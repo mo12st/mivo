@@ -25,7 +25,7 @@ CHROME_TEXTS = {
     "Search every source at once", "Search titles and sources", "Nothing saved yet",
     "ابدأ", "اللي بعده", "تخطي الإعداد", "Next", "Skip", "Done", "تم", "متابعة", "Continue",
 }
-PLAY_TEXTS = ("Play", "تشغيل", "شاهد الآن", "Continue", "كمّل", "أكمل")
+PLAY_TEXTS = ("Play", "تشغيل", "شاهد الآن", "Continue", "كمّل", "أكمل", "متابعة", "Resume")
 # Labels only the Mivo player chrome shows (values + values-arz mira_player_* strings).
 PLAYER_TEXTS = ("Audio & Subtitles", "الصوت والترجمة", "Sources", "المصادر",
                 "Next episode", "الحلقة اللي جاية", "Lock", "قفل")
