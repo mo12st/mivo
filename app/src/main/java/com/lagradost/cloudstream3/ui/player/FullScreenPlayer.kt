@@ -1168,6 +1168,15 @@ open class FullScreenPlayer : AbstractPlayerFragment<FragmentPlayerBinding>(
                 playerEpisodesButtonRoot.isGone = true
                 playerEpisodesButton.isGone = true
                 shadowOverlay.isGone = true
+                // Mivo action row sits BELOW the scrub bar: lift the bar
+                // (times + progress) by the row height to make room.
+                (bottomPlayerBar.layoutParams as? ViewGroup.MarginLayoutParams)?.let { params ->
+                    val lift = (84 * resources.displayMetrics.density).toInt()
+                    if (params.bottomMargin != lift) {
+                        params.bottomMargin = lift
+                        bottomPlayerBar.layoutParams = params
+                    }
+                }
             }
         }
         refreshMiraPlayerState()

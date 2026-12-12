@@ -252,8 +252,9 @@ fun MiraPlayerOverlay(state: MiraPlayerState, actions: MiraPlayerActions) {
                 }
             }
 
-            // Bottom scrim + action row, sitting above the inherited
-            // scrub bar (times + red progress) at the very bottom.
+            // Bottom scrim + action row BELOW the scrub bar (Mostafa:
+            // actions under the bar). FullScreenPlayer lifts the inherited
+            // scrub bar by the row height when this surface is enabled.
             Box(
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
@@ -287,22 +288,22 @@ fun MiraPlayerOverlay(state: MiraPlayerState, actions: MiraPlayerActions) {
                     onClick = actions.onTracks,
                 ),
                 MiraPlayerActionItem(
-                    iconRes = R.drawable.ic_baseline_speed_24,
+                    iconRes = R.drawable.mira_ic_speed,
                     label = speedTextLabel,
                     onClick = actions.onSpeed,
                 ),
                 if (state.hasEpisodes) MiraPlayerActionItem(
-                    iconRes = R.drawable.ic_baseline_playlist_play_24,
+                    iconRes = R.drawable.mira_ic_episodes,
                     label = episodesLabel,
                     onClick = actions.onEpisodes,
                 ) else null,
                 if (state.hasNextEpisode) MiraPlayerActionItem(
-                    iconRes = R.drawable.ic_baseline_skip_next_24,
+                    iconRes = R.drawable.mira_ic_next,
                     label = nextEpisodeLabel,
                     onClick = actions.onNextEpisode,
                 ) else null,
                 if (state.showSkipOp) MiraPlayerActionItem(
-                    iconRes = R.drawable.ic_baseline_fast_forward_24,
+                    iconRes = R.drawable.mira_ic_skip,
                     label = skipOpLabel,
                     onClick = actions.onSkipOp,
                 ) else null,
@@ -312,27 +313,27 @@ fun MiraPlayerOverlay(state: MiraPlayerState, actions: MiraPlayerActions) {
                     onClick = actions.onSubtitleOffset,
                 ) else null,
                 if (state.showResize) MiraPlayerActionItem(
-                    iconRes = R.drawable.ic_baseline_aspect_ratio_24,
+                    iconRes = R.drawable.mira_ic_resize,
                     label = resizeLabel,
                     onClick = actions.onResize,
                 ) else null,
                 if (state.showRotate) MiraPlayerActionItem(
-                    iconRes = R.drawable.screen_rotation,
+                    iconRes = R.drawable.mira_ic_rotate,
                     label = rotateLabel,
                     onClick = actions.onRotate,
                 ) else null,
                 if (state.showCompressor) MiraPlayerActionItem(
-                    iconRes = R.drawable.ic_compressor_24,
+                    iconRes = R.drawable.mira_ic_sliders,
                     label = compressorLabel,
                     onClick = actions.onCompressor,
                 ) else null,
                 MiraPlayerActionItem(
-                    iconRes = R.drawable.ic_baseline_equalizer_24,
+                    iconRes = R.drawable.mira_ic_sources,
                     label = sourcesLabel,
                     onClick = actions.onSources,
                 ),
                 MiraPlayerActionItem(
-                    iconRes = R.drawable.video_unlocked,
+                    iconRes = R.drawable.mira_ic_lock,
                     label = lockLabel,
                     onClick = actions.onLockToggle,
                 ),
@@ -341,9 +342,9 @@ fun MiraPlayerOverlay(state: MiraPlayerState, actions: MiraPlayerActions) {
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
                     .fillMaxWidth()
-                    .padding(bottom = 54.dp),
-                contentPadding = PaddingValues(horizontal = 16.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    .padding(bottom = 10.dp),
+                contentPadding = PaddingValues(horizontal = 24.dp),
+                horizontalArrangement = Arrangement.spacedBy(20.dp),
             ) {
                 items(items) { item ->
                     Column(
@@ -360,7 +361,7 @@ fun MiraPlayerOverlay(state: MiraPlayerState, actions: MiraPlayerActions) {
                             painter = painterResource(item.iconRes),
                             contentDescription = item.label,
                             tint = MiraColors.Ivory,
-                            modifier = Modifier.size(26.dp),
+                            modifier = Modifier.size(24.dp),
                         )
                         Spacer(modifier = Modifier.height(4.dp))
                         MiraText(
