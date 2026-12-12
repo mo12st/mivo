@@ -58,6 +58,9 @@ object MiraFirstRun {
     /** Two rounds is enough when the second one finds nothing; more is a fetch per repository. */
     private const val MAX_ROUNDS = 4
 
+    /** No single extension may take more than this share of the cap. */
+    private const val MAX_PLUGIN_BYTES = 4L * 1024L * 1024L
+
     /** Past this many repositories the list is whole, and waiting for more buys nothing. */
     private const val ENOUGH_REPOSITORIES = 30
 
@@ -282,6 +285,10 @@ object MiraFirstRun {
         try {
             for ((repository, plugin) in ordered) {
                 val size = plugin.fileSize ?: 0L
+                if (size > MAX_PLUGIN_BYTES) {
+                    skipped++
+                    continue
+                }
                 if (size > 0 && used + size > MiraPluginBudget.MAX_BYTES) {
                     skipped++
                     continue
@@ -292,6 +299,20 @@ object MiraFirstRun {
                     // plugin with no declared size used to skip the check entirely, so the only
                     // honest test is the directory after the file landed.
                     val after = MiraPluginBudget.installedBytes(application)
+                    // One fat plugin must not eat the whole cap: a plugin with no
+                    // declared size once landed at ~20 MB and starved every other
+                    // source, leaving Home with no provider. Cap each plugin.
+                    if (after - used > MAX_PLUGIN_BYTES) {
+                        val path = PluginManager.getPluginPath(application, plugin.internalName, repository.url)
+                        runCatching {
+                            PluginManager.unloadPlugin(path.absolutePath)
+                            path.delete()
+                        }
+                        used = MiraPluginBudget.installedBytes(application)
+                        skipped++
+                        Log.i(TAG, "${plugin.internalName}: too large alone, taken out again ($used bytes)")
+                        continue
+                    }
                     if (after > MiraPluginBudget.MAX_BYTES) {
                         val path = PluginManager.getPluginPath(application, plugin.internalName, repository.url)
                         runCatching {
