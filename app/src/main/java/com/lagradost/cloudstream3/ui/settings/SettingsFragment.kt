@@ -251,7 +251,7 @@ class SettingsFragment : BaseFragment<MainSettingsBinding>(
                 getString(R.string.settings_group_about),
                 getString(R.string.settings_group_about_desc),
                 R.drawable.ic_set_about,
-            ) { CloudStreamApp.openBrowser("https://github.com/mo12st/mira") },
+            ) { CloudStreamApp.openBrowser("https://github.com/mo12st/mivo") },
         )
 
         val compose = ComposeView(ctx).apply {

@@ -32,12 +32,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
 
 /** One title on the Home page. Plain data, so the screen can be drawn without the app. */
@@ -83,6 +80,8 @@ data class MiraHomeState(
     val emptyTitle: String? = null,
     val emptyBody: String? = null,
     val playLabel: String = "Play",
+    val myListLabel: String = "My List",
+    val infoLabel: String = "Info",
     val continueLabel: String = "Continue watching",
     val seeAllLabel: String = "See all",
     val discoverLabel: String = "Discover",
@@ -93,11 +92,14 @@ data class MiraHomeState(
 
 class MiraHomeActions(
     val onPlay: (MiraHomeItem) -> Unit = {},
+    val onAddToList: (MiraHomeItem) -> Unit = {},
     val onOpen: (MiraHomeItem) -> Unit = {},
     val onSeeAll: (String) -> Unit = {},
     val onChip: (String) -> Unit = {},
     val onRetry: () -> Unit = {},
     val onEmptyAction: () -> Unit = {},
+    /** Top-bar search icon: opens the existing search tab. */
+    val onSearch: () -> Unit = {},
 )
 
 /** The one poster shape: 2:3, radius 6, and the 3px Signal progress on its bottom edge. */
@@ -105,7 +107,7 @@ class MiraHomeActions(
 fun MiraPosterCard(
     item: MiraHomeItem,
     modifier: Modifier = Modifier,
-    width: Int? = 132,
+    width: Int? = 124,
     onClick: () -> Unit = {},
 ) {
     Column(
@@ -164,61 +166,8 @@ fun MiraPosterCard(
     }
 }
 
-/** The landscape card Continue Watching uses: 16:9, radius 10, progress and time left. */
-@Composable
-private fun LandscapeCard(item: MiraHomeItem, onClick: () -> Unit) {
-    Column(modifier = Modifier.width(232.dp).clickable(onClick = onClick)) {
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .aspectRatio(16f / 9f)
-                .clip(RoundedCornerShape(MiraRadius.Media))
-                .background(MiraToken.bgSurface2)
-        ) {
-            AsyncImage(
-                model = item.backdrop ?: item.poster,
-                contentDescription = null,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxSize(),
-            )
-            if (item.progress != null && item.progress > 0f) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(3.dp)
-                        .align(Alignment.BottomCenter)
-                        .background(MiraToken.bgCanvas)
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth(item.progress.coerceIn(0f, 1f))
-                            .height(3.dp)
-                            .background(MiraToken.signal)
-                    )
-                }
-            }
-        }
-        Spacer(Modifier.height(MiraScale.s2))
-        MiraText(
-            text = item.title,
-            style = MiraTypeTokens.List,
-            color = MiraToken.textPrimary,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
-        if (item.remaining != null) {
-            Spacer(Modifier.height(2.dp))
-            MiraText(
-                text = item.remaining,
-                style = MiraTypeTokens.Caption,
-                color = MiraToken.textSecondary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
-    }
-}
-
+// Continue Watching is now MivoContinueCard() in MivoNetflix.kt (240dp 16:9,
+// 3dp red progress on the bottom edge, circular Info button).
 @Composable
 private fun SectionHeading(title: String, seeAll: String?, onSeeAll: () -> Unit) {
     Row(
@@ -243,62 +192,9 @@ private fun SectionHeading(title: String, seeAll: String?, onSeeAll: () -> Unit)
     }
 }
 
-/** The hero: one title, its metadata, and the page's one primary action. */
-@Composable
-private fun Hero(item: MiraHomeItem, label: String?, playLabel: String, onPlay: () -> Unit, onOpen: () -> Unit) {
-    Column(modifier = Modifier.fillMaxWidth().clickable(onClick = onOpen)) {
-        Box(modifier = Modifier.fillMaxWidth().aspectRatio(4f / 5f)) {
-            AsyncImage(
-                model = item.backdrop ?: item.poster,
-                contentDescription = null,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxSize(),
-            )
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(
-                        Brush.verticalGradient(
-                            0.45f to MiraToken.bgCanvas.copy(alpha = 0f),
-                            1f to MiraToken.bgCanvas
-                        )
-                    )
-            )
-            Column(
-                modifier = Modifier
-                    .align(Alignment.BottomStart)
-                    .padding(start = MiraScale.ScreenMargin, end = MiraScale.ScreenMargin),
-                verticalArrangement = Arrangement.spacedBy(MiraScale.s3)
-            ) {
-                if (label != null) {
-                    MiraText(
-                        text = label,
-                        style = MiraTypeTokens.Label,
-                        color = MiraToken.textSecondary,
-                        maxLines = 1,
-                    )
-                }
-                MiraText(
-                    text = item.title,
-                    style = MiraTypeTokens.Display,
-                    color = MiraToken.textPrimary,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                if (item.meta != null) {
-                    MiraText(
-                        text = item.meta,
-                        style = MiraTypeTokens.Caption,
-                        color = MiraToken.textSecondary,
-                        maxLines = 1,
-                    )
-                }
-                MiraPillButton(text = playLabel, onClick = onPlay)
-            }
-        }
-    }
-}
-
+// The hero is now MivoHero() in MivoNetflix.kt: 16:9 backdrop, 3-stop fade,
+// meta row, Ivory Play full width + My List / Info. The old 4:5 hero and its
+// red-vs-Ivory Play disagreement are gone.
 @Composable
 private fun Chips(labels: List<String>, selected: String?, onChip: (String) -> Unit) {
     LazyRow(
@@ -372,59 +268,8 @@ private fun CollectionBand(band: MiraHomeBand, onOpen: () -> Unit) {
     }
 }
 
-/** Trending is ranked: the number is the layout, not decoration. */
-@Composable
-private fun RankedRow(rank: Int, item: MiraHomeItem, onClick: () -> Unit) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable(onClick = onClick)
-            .padding(horizontal = MiraScale.ScreenMargin, vertical = MiraScale.s2),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(MiraScale.s3)
-    ) {
-        MiraText(
-            text = rank.toString(),
-            style = MiraTypeTokens.Section,
-            color = MiraToken.textTertiary,
-            maxLines = 1
-        )
-        Box(
-            modifier = Modifier
-                .width(44.dp)
-                .aspectRatio(2f / 3f)
-                .clip(RoundedCornerShape(MiraRadius.Poster))
-                .background(MiraToken.bgSurface2)
-        ) {
-            AsyncImage(
-                model = item.poster,
-                contentDescription = null,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxSize(),
-            )
-        }
-        Column(modifier = Modifier.weight(1f)) {
-            MiraText(
-                text = item.title,
-                style = MiraTypeTokens.List,
-                color = MiraToken.textPrimary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-            if (item.meta != null) {
-                Spacer(Modifier.height(2.dp))
-                MiraText(
-                    text = item.meta,
-                    style = MiraTypeTokens.Caption,
-                    color = MiraToken.textSecondary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-        }
-    }
-}
-
+// Trending is now MivoTop10Rail() in MivoNetflix.kt: horizontal rail, 88sp
+// tertiary numeral, poster overlapping it by 16dp, ranked 1-10.
 /** The Home page: hero, Continue Watching, Discover, the collection band, Trending, then rows. */
 @Composable
 fun MiraHomeScreen(
@@ -432,8 +277,12 @@ fun MiraHomeScreen(
     actions: MiraHomeActions = MiraHomeActions(),
 ) {
     Column(modifier = Modifier.fillMaxSize().background(MiraToken.bgCanvas)) {
-        when {
-            state.error != null -> Message(
+        // Pinned top bar from the approved design: the Mivo mark +
+        // wordmark, and a search icon that opens the search tab.
+        MivoTopBar(onSearch = actions.onSearch)
+        Box(modifier = Modifier.weight(1f)) {
+            when {
+                state.error != null -> Message(
                 title = state.error,
                 body = null,
                 actionLabel = state.retryLabel,
@@ -456,11 +305,17 @@ fun MiraHomeScreen(
             ) {
                 state.hero?.let { hero ->
                     item {
-                        Hero(
+                        // Netflix-pattern cinematic hero: 16:9 backdrop, 3-stop
+                        // fade, meta row, Ivory Play full width + My List / Info.
+                        MivoHero(
                             item = hero,
                             label = state.heroLabel,
                             playLabel = state.playLabel,
+                            myListLabel = state.myListLabel,
+                            infoLabel = state.infoLabel,
                             onPlay = { actions.onPlay(hero) },
+                            onMyList = { actions.onAddToList(hero) },
+                            onInfo = { actions.onOpen(hero) },
                             onOpen = { actions.onOpen(hero) }
                         )
                     }
@@ -479,7 +334,11 @@ fun MiraHomeScreen(
                                 horizontalArrangement = Arrangement.spacedBy(MiraScale.s3)
                             ) {
                                 items(state.continueWatching) { item ->
-                                    LandscapeCard(item) { actions.onOpen(item) }
+                                    MivoContinueCard(
+                                        item = item,
+                                        onOpen = { actions.onOpen(item) },
+                                        onInfo = { actions.onOpen(item) }
+                                    )
                                 }
                             }
                         }
@@ -529,37 +388,30 @@ fun MiraHomeScreen(
 
                 if (state.trending.isNotEmpty()) {
                     item {
-                        Column(verticalArrangement = Arrangement.spacedBy(MiraScale.s2)) {
-                            SectionHeading(
-                                title = state.trendingLabel,
-                                seeAll = state.seeAllLabel,
-                                onSeeAll = { actions.onSeeAll(state.trendingLabel) }
-                            )
-                            state.trending.forEachIndexed { index, item ->
-                                RankedRow(index + 1, item) { actions.onOpen(item) }
-                            }
-                        }
+                        // Netflix Top 10: horizontal rail, 88sp numeral, poster
+                        // overlapping it by 16dp, ranked 1-10 from trending.
+                        MivoTop10Rail(
+                            title = state.trendingLabel,
+                            items = state.trending,
+                            seeAllLabel = state.seeAllLabel,
+                            onSeeAll = { actions.onSeeAll(state.trendingLabel) },
+                            onOpen = { actions.onOpen(it) }
+                        )
                     }
                 }
 
                 itemsIndexed(state.rails) { _, rail ->
-                    Column(verticalArrangement = Arrangement.spacedBy(MiraScale.s3)) {
-                        SectionHeading(
-                            title = rail.title,
-                            seeAll = state.seeAllLabel,
-                            onSeeAll = { actions.onSeeAll(rail.title) }
-                        )
-                        LazyRow(
-                            contentPadding = PaddingValues(horizontal = MiraScale.ScreenMargin),
-                            horizontalArrangement = Arrangement.spacedBy(MiraScale.s3)
-                        ) {
-                            items(rail.items) { item ->
-                                MiraPosterCard(item, onClick = { actions.onOpen(item) })
-                            }
-                        }
-                    }
+                    // One poster-rail contract everywhere: 20sp section,
+                    // 124dp posters, 12dp gaps, "See all".
+                    MivoPosterRail(
+                        rail = rail,
+                        seeAllLabel = state.seeAllLabel,
+                        onSeeAll = { actions.onSeeAll(rail.title) },
+                        onOpen = { actions.onOpen(it) }
+                    )
                 }
             }
+        }
         }
     }
 }
@@ -594,7 +446,7 @@ private fun Skeleton() {
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .aspectRatio(4f / 5f)
+                .aspectRatio(16f / 9f)
                 .clip(RoundedCornerShape(MiraRadius.Surface))
                 .background(MiraToken.bgSurface2)
         )

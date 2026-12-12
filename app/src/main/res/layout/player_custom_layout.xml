@@ -774,7 +774,7 @@
                         android:layout_width="0dp"
                         android:layout_height="30dp"
                         android:layout_weight="1"
-                        app:bar_height="2dp"
+                        app:bar_height="4dp"
                         app:layout_constraintBottom_toBottomOf="@id/exo_position"
                         app:layout_constraintEnd_toStartOf="@id/exo_duration"
                         app:layout_constraintStart_toEndOf="@+id/exo_position"
@@ -963,6 +963,14 @@
             </LinearLayout>
         </androidx.constraintlayout.widget.ConstraintLayout>
 
+        <!-- Mivo player surface (Compose). Lives inside piphide so PiP hides
+             it with the rest of the chrome, and inside player_holder so
+             touches it does not consume still reach the gesture listener. -->
+        <androidx.compose.ui.platform.ComposeView
+            android:id="@+id/mira_player_compose"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent" />
+
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="match_parent"
@@ -1021,7 +1029,7 @@
                     android:max="100"
                     android:progress="0"
                     android:progressDrawable="@drawable/progress_drawable_vertical"
-                    android:progressTint="@color/colorPrimaryOrange"
+                    android:progressTint="@color/colorPrimary"
                     android:progressTintMode="src_in"
                     tools:progress="0"
                     style="@android:style/Widget.Material.ProgressBar.Horizontal" />
@@ -1082,7 +1090,7 @@
                     android:max="100"
                     android:progress="0"
                     android:progressDrawable="@drawable/progress_drawable_vertical"
-                    android:progressTint="@color/colorPrimaryOrange"
+                    android:progressTint="@color/colorPrimary"
                     android:progressTintMode="src_in" />
             </RelativeLayout>
         </LinearLayout>

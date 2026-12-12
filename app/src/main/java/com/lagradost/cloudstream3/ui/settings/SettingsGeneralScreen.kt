@@ -253,10 +253,10 @@ object SettingsGeneralScreen : SearchableSettings {
                 preferenceItems = persistentListOf(
                     Preference.PreferenceItem.TextPreference(
                         title = stringResource(R.string.github),
-                        subtitle = "https://github.com/mo12st/mira",
+                        subtitle = "https://github.com/mo12st/mivo",
                         icon = painterResource(R.drawable.ic_github_logo),
                         onClick = {
-                            CloudStreamApp.openBrowser("https://github.com/mo12st/mira")
+                            CloudStreamApp.openBrowser("https://github.com/mo12st/mivo")
                         }
                     ),
                 )

@@ -7,7 +7,6 @@
  */
 package com.lagradost.cloudstream3.ui.home
 
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -52,13 +51,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
@@ -90,6 +85,10 @@ import com.lagradost.cloudstream3.ui.mira.MiraShape
 import com.lagradost.cloudstream3.ui.mira.MiraSpace
 import com.lagradost.cloudstream3.ui.mira.MiraText
 import com.lagradost.cloudstream3.ui.mira.MiraType
+import com.lagradost.cloudstream3.ui.mira.MiraTypeTokens
+import com.lagradost.cloudstream3.ui.mira.MivoNetflix
+import com.lagradost.cloudstream3.ui.mira.MivoPlayButton
+import com.lagradost.cloudstream3.ui.mira.MivoSecondaryButton
 import com.mira.app.R
 
 /** Home screen layouts. The id is the stored preference value. */
@@ -300,12 +299,12 @@ private fun ContinueCard(item: SearchResponse, onOpen: () -> Unit) {
 private fun PosterRail(section: HomeSection, actions: HomeComposeActions) {
     LazyRow(
         contentPadding = PaddingValues(horizontal = MiraSpace.Screen),
-        horizontalArrangement = Arrangement.spacedBy(MiraSpace.RailGap)
+        horizontalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         items(section.items) { item ->
             Column(
                 modifier = Modifier
-                    .width(130.dp)
+                    .width(124.dp)
                     .clickable { actions.onOpen(item) }
             ) {
                 Poster(item, Modifier.fillMaxWidth().aspectRatio(2f / 3f))
@@ -328,7 +327,7 @@ private fun WideRail(section: HomeSection, actions: HomeComposeActions) {
         items(section.items) { item ->
             Column(
                 modifier = Modifier
-                    .width(226.dp)
+                    .width(240.dp)
                     .clickable { actions.onOpen(item) }
             ) {
                 Poster(item, Modifier.fillMaxWidth().aspectRatio(16f / 9f))
@@ -444,9 +443,12 @@ private fun HomeEmpty(state: HomeComposeState, actions: HomeComposeActions) {
 }
 
 /**
- * The hero as the Figma draws it: a centred 2:3 poster on the page ground, and the screen's one
- * action under it. The poster is the first title the source returned, so it is real artwork rather
- * than a chosen showcase, and the action opens that title.
+ * The hero, Netflix-pattern in Mivo colours: a 16:9 backdrop with a top scrim
+ * and a 3-stop bottom fade, then the title, the kind line and the actions
+ * below the image so long Arabic / Latin titles stay legible. Play is Ivory
+ * (the one primary action); red is signal only, never a button fill.
+ * The backdrop is the first title the source returned, so it is real artwork
+ * rather than a chosen showcase.
  */
 @Composable
 private fun HeroPoster(
@@ -455,47 +457,70 @@ private fun HeroPoster(
     onAddToList: () -> Unit,
     onInfo: () -> Unit,
 ) {
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(
+    Column(modifier = Modifier.fillMaxWidth()) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .aspectRatio(MivoNetflix.HERO_ASPECT_W / MivoNetflix.HERO_ASPECT_H)
+        ) {
+            MiraPoster(
+                item = item,
+                modifier = Modifier.fillMaxSize(),
+                shape = MiraShape.Card
+            )
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(MivoNetflix.heroTopScrim)
+            )
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(MivoNetflix.heroScrim)
+            )
+        }
+        Column(
+            modifier = Modifier.padding(
                 start = MiraSpace.Screen,
                 end = MiraSpace.Screen,
-                top = 6.dp,
+                top = 12.dp,
                 bottom = 6.dp
             ),
-        horizontalAlignment = Alignment.CenterHorizontally
-    ) {
-        MiraPoster(
-            item = item,
-            modifier = Modifier
-                .fillMaxWidth(0.72f)
-                .aspectRatio(2f / 3f),
-            shape = MiraShape.Poster
-        )
-        val kind = heroKind(item.type)
-        if (kind != null) {
-            Spacer(Modifier.height(12.dp))
-            MiraText(text = kind, style = MiraType.Meta, color = Muted)
-        }
-        Spacer(Modifier.height(12.dp))
-        // The sheet's three actions. Play is the one red action on the screen.
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceEvenly,
-            verticalAlignment = Alignment.CenterVertically
+            verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            HeroAction(
-                icon = HeroIcon.ADD,
-                label = stringResource(R.string.home_layout_my_list),
-                onClick = onAddToList
+            MiraText(
+                text = item.name,
+                style = MiraTypeTokens.Heading,
+                color = Ivory,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
             )
-            HeroPlayButton(onClick = onPlay)
-            HeroAction(
-                icon = HeroIcon.INFO,
-                label = stringResource(R.string.home_layout_info),
-                onClick = onInfo
+            heroKind(item.type)?.let { kind ->
+                MiraText(text = kind, style = MiraType.Meta, color = Muted, maxLines = 1)
+            }
+            MivoPlayButton(
+                text = stringResource(R.string.home_layout_play),
+                onClick = onPlay
             )
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Box(Modifier.weight(1f)) {
+                    MivoSecondaryButton(
+                        text = stringResource(R.string.home_layout_my_list),
+                        onClick = onAddToList,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+                Box(Modifier.weight(1f)) {
+                    MivoSecondaryButton(
+                        text = stringResource(R.string.home_layout_info),
+                        onClick = onInfo,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            }
         }
     }
 }
@@ -509,95 +534,10 @@ private fun heroKind(type: TvType?): String? = when (type) {
     else -> null
 }
 
-private enum class HeroIcon { ADD, INFO }
-
-/** An icon with its word under it, the way the sheet draws the two quiet hero actions. */
-@Composable
-private fun HeroAction(icon: HeroIcon, label: String, onClick: () -> Unit) {
-    Column(
-        modifier = Modifier
-            .clip(MiraShape.Pill)
-            .clickable(onClick = onClick)
-            .padding(horizontal = 12.dp, vertical = 6.dp),
-        horizontalAlignment = Alignment.CenterHorizontally
-    ) {
-        Canvas(modifier = Modifier.size(24.dp)) {
-            val stroke = size.minDimension * 0.1f
-            when (icon) {
-                HeroIcon.ADD -> {
-                    drawLine(
-                        color = Ivory,
-                        start = Offset(size.width * 0.5f, size.height * 0.16f),
-                        end = Offset(size.width * 0.5f, size.height * 0.84f),
-                        strokeWidth = stroke,
-                        cap = StrokeCap.Round
-                    )
-                    drawLine(
-                        color = Ivory,
-                        start = Offset(size.width * 0.16f, size.height * 0.5f),
-                        end = Offset(size.width * 0.84f, size.height * 0.5f),
-                        strokeWidth = stroke,
-                        cap = StrokeCap.Round
-                    )
-                }
-
-                HeroIcon.INFO -> {
-                    drawCircle(
-                        color = Ivory,
-                        radius = size.minDimension * 0.42f,
-                        center = center,
-                        style = Stroke(width = stroke)
-                    )
-                    drawCircle(
-                        color = Ivory,
-                        radius = stroke * 0.7f,
-                        center = Offset(size.width * 0.5f, size.height * 0.34f)
-                    )
-                    drawLine(
-                        color = Ivory,
-                        start = Offset(size.width * 0.5f, size.height * 0.47f),
-                        end = Offset(size.width * 0.5f, size.height * 0.7f),
-                        strokeWidth = stroke,
-                        cap = StrokeCap.Round
-                    )
-                }
-            }
-        }
-        Spacer(Modifier.height(6.dp))
-        MiraText(text = label, style = MiraType.Label, color = Ivory)
-    }
-}
-
-/** Play: the filled red pill with the triangle, and the one action the hero leads with. */
-@Composable
-private fun HeroPlayButton(onClick: () -> Unit) {
-    Row(
-        modifier = Modifier
-            .width(136.dp)
-            .height(42.dp)
-            .clip(MiraShape.Pill)
-            .background(VividRed)
-            .clickable(onClick = onClick),
-        horizontalArrangement = Arrangement.Center,
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Canvas(modifier = Modifier.size(15.dp)) {
-            val triangle = Path().apply {
-                moveTo(0f, 0f)
-                lineTo(size.width, size.height / 2f)
-                lineTo(0f, size.height)
-                close()
-            }
-            drawPath(triangle, Obsidian)
-        }
-        Spacer(Modifier.width(8.dp))
-        MiraText(
-            text = stringResource(R.string.home_layout_play),
-            style = MiraType.Button,
-            color = Obsidian
-        )
-    }
-}
+// Hero actions are now MivoPlayButton (Ivory, full width) and
+// MivoSecondaryButton (My List / Info) in MivoNetflix.kt. The old red
+// 136x42dp Play pill and the canvas-drawn ADD / INFO icons are gone —
+// red is signal only, never a button fill.
 
 @Composable
 private fun MiraHome(state: HomeComposeState, actions: HomeComposeActions) {
@@ -850,7 +790,7 @@ private fun ShelvesHome(state: HomeComposeState, actions: HomeComposeActions) {
                 items(section.items) { item ->
                     Column(
                         modifier = Modifier
-                            .width(128.dp)
+                            .width(124.dp)
                             .clickable { actions.onOpen(item) }
                     ) {
                         Poster(item, Modifier.fillMaxWidth().aspectRatio(2f / 3f))

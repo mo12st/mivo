@@ -9,12 +9,15 @@ package com.lagradost.cloudstream3.ui.mira
 
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -25,10 +28,13 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.clickable
 import androidx.compose.ui.res.stringResource
 import com.mira.app.R
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -69,12 +75,21 @@ fun MiraLibrary(
     /** Downloads is a tab inside Library, so the shelf carries the way in. */
     onDownloads: (() -> Unit)? = null,
 ) {
+    // Filter chips from the approved design: All plus one chip per real
+    // library list. Tapping a chip shows only that shelf; All shows every
+    // non-empty shelf, as before. The chips come from the lists the user
+    // actually has, so a list is never offered while it is empty.
+    var selected by remember { mutableStateOf<String?>(null) }
+    val visibleSections =
+        if (selected == null) state.sections
+        else state.sections.filter { it.title == selected }
+
     Column(
         modifier = Modifier
             .fillMaxSize()
             .background(MiraColors.Obsidian)
     ) {
-        Row(
+        Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(
@@ -83,19 +98,33 @@ fun MiraLibrary(
                     top = 18.dp,
                     bottom = 4.dp
                 ),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
         ) {
-            MiraText(text = title, style = MiraType.Screen)
-            if (onDownloads != null) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                MiraText(text = title, style = MiraType.Screen)
+                if (onDownloads != null) {
+                    MivoSecondaryButton(
+                        text = stringResource(R.string.title_downloads),
+                        onClick = onDownloads
+                    )
+                }
+            }
+            if (state.sections.isNotEmpty()) {
+                val total = state.sections.sumOf { it.items.size }
                 MiraText(
-                    text = stringResource(R.string.title_downloads),
-                    style = MiraTypeTokens.Tab,
+                    text = stringResource(R.string.mira_discover_titles_count, total),
+                    style = MiraTypeTokens.Caption,
                     color = MiraToken.textSecondary,
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(50))
-                        .clickable(onClick = onDownloads)
-                        .padding(horizontal = 12.dp, vertical = 6.dp)
+                    modifier = Modifier.padding(top = 4.dp),
+                )
+                Spacer(Modifier.height(12.dp))
+                LibraryChips(
+                    labels = listOf(null) + state.sections.map { it.title },
+                    selected = selected,
+                    onSelect = { selected = it },
                 )
             }
         }
@@ -108,7 +137,7 @@ fun MiraLibrary(
                 modifier = Modifier.fillMaxSize(),
                 contentPadding = PaddingValues(bottom = MiraSpace.Bottom),
             ) {
-                items(state.sections) { section ->
+                items(visibleSections) { section ->
                     MiraSectionHeader(title = section.title, trailing = section.count)
                     LazyRow(
                         contentPadding = PaddingValues(
@@ -131,8 +160,8 @@ fun MiraLibrary(
     }
 }
 
-private val CardWidth = 118.dp
-private val CardHeight = 177.dp
+private val CardWidth = 124.dp
+private val CardHeight = 186.dp
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -157,15 +186,65 @@ private fun MiraLibraryCard(
                     .height(CardHeight)
             )
             if (total > 0 && done in 1 until total) {
-                MiraProgressBar(
-                    fraction = done.toFloat() / total.toFloat(),
+                // One progress rule everywhere: 3dp red fill on the card's
+                // bottom edge, on an Obsidian track — not an inset pill.
+                Box(
                     modifier = Modifier
+                        .fillMaxWidth()
+                        .height(3.dp)
                         .align(Alignment.BottomCenter)
-                        .padding(horizontal = 10.dp, vertical = 10.dp)
-                )
+                        .background(MiraToken.bgCanvas)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth((done.toFloat() / total.toFloat()).coerceIn(0f, 1f))
+                            .height(3.dp)
+                            .background(MiraToken.signal)
+                    )
+                }
             }
         }
         MiraPosterTitle(text = item.name, sub = item.apiName)
+    }
+}
+
+/** Filter chips: All plus one chip per library list the user has.
+ *  A null label is the All chip. The selected chip is Signal red,
+ *  as in the approved design; unselected chips are quiet. */
+@Composable
+private fun LibraryChips(
+    labels: List<String?>,
+    selected: String?,
+    onSelect: (String?) -> Unit,
+) {
+    // The header column already carries the screen margin, so the row
+    // itself takes no extra padding.
+    LazyRow(
+        horizontalArrangement = Arrangement.spacedBy(MiraSpace.RailGap),
+    ) {
+        items(labels) { label ->
+            val active = label == selected
+            val text = label ?: stringResource(R.string.mira_discover_chip_all)
+            Box(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(50))
+                    .background(if (active) MiraToken.signal else MiraToken.bgSurface)
+                    .border(
+                        1.dp,
+                        if (active) MiraToken.signal else MiraToken.borderStrong,
+                        RoundedCornerShape(50)
+                    )
+                    .clickable { onSelect(label) }
+                    .padding(horizontal = 16.dp, vertical = 9.dp)
+            ) {
+                MiraText(
+                    text = text,
+                    style = MiraTypeTokens.Caption,
+                    color = if (active) MiraToken.textPrimary else MiraToken.textSecondary,
+                    maxLines = 1,
+                )
+            }
+        }
     }
 }
 

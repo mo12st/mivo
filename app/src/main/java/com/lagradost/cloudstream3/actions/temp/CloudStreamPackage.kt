@@ -38,7 +38,7 @@ import kotlinx.serialization.Serializable
  */
 @Suppress("Unused")
 object CloudStreamPackage : OpenInAppAction(
-    appName = txt("MIRA"),
+    appName = txt("Mivo"),
     packageName = BuildConfig.APPLICATION_ID, //"com.lagradost.cloudstream3" or "com.lagradost.cloudstream3.prerelease"
     intentClass = "com.lagradost.cloudstream3.ui.player.DownloadedPlayerActivity"
 ) {

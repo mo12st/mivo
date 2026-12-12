@@ -71,6 +71,7 @@ import com.lagradost.cloudstream3.mvvm.Resource
 import com.lagradost.cloudstream3.mvvm.logError
 import com.lagradost.cloudstream3.mvvm.observe
 import com.lagradost.cloudstream3.mvvm.observeNullable
+import com.lagradost.cloudstream3.plugins.MiraFirstRun
 import com.lagradost.cloudstream3.plugins.Plugin
 import com.lagradost.cloudstream3.ui.APIRepository.Companion.noneApi
 import com.lagradost.cloudstream3.ui.APIRepository.Companion.randomApi
@@ -744,6 +745,8 @@ class HomeFragment : BaseFragment<FragmentHomeBinding>(
                 else -> null
             },
             playLabel = getString(R.string.mira_play),
+            myListLabel = getString(R.string.home_layout_my_list),
+            infoLabel = getString(R.string.home_layout_info),
             continueLabel = getString(R.string.continue_watching),
             seeAllLabel = getString(R.string.home_layout_see_all),
             discoverLabel = getString(R.string.title_discover),
@@ -940,6 +943,7 @@ class HomeFragment : BaseFragment<FragmentHomeBinding>(
                     state = miraState.value,
                     actions = MiraHomeActions(
                         onPlay = { item -> miraLookup[item.id]?.let { actions.onPlay(it) } },
+                        onAddToList = { item -> miraLookup[item.id]?.let { actions.onAddToList(it) } },
                         onOpen = { item -> miraLookup[item.id]?.let { actions.onOpen(it) } },
                         onSeeAll = { name ->
                             miraSections.firstOrNull { it.name == name }
@@ -953,6 +957,7 @@ class HomeFragment : BaseFragment<FragmentHomeBinding>(
                         },
                         onRetry = { actions.onReload() },
                         onEmptyAction = { actions.onSwitchSource() },
+                        onSearch = { activity?.navigate(R.id.navigation_search, Bundle()) },
                     )
                 )
             }
@@ -1081,6 +1086,32 @@ class HomeFragment : BaseFragment<FragmentHomeBinding>(
 
         observe(homeViewModel.resumeWatching) { items ->
             homeComposeState.resume = items
+        }
+
+        // The first run installs the sources in the background, after this page has already asked
+        // and been told there is none. When it finishes, ask again instead of leaving "no source"
+        // on the screen until the person navigates away and comes back.
+        viewLifecycleOwner.lifecycleScope.launch {
+            var asked = false
+            MiraFirstRun.finished.collect { done ->
+                if (done && !asked) {
+                    asked = true
+                    // Asking again with the name the screen already holds asks for "None" again:
+                    // when the page was built there was no source at all, so that is what it
+                    // stored. Pick a real one now that the install has put some in place.
+                    val current = homeViewModel.apiName.value
+                    val pick = if (current == null || current == noneApi.name) {
+                        context?.filterProviderByPreferredMedia()?.firstOrNull()?.name ?: current
+                    } else {
+                        current
+                    }
+                    homeViewModel.loadAndCancel(
+                        pick ?: noneApi.name,
+                        forceReload = true,
+                        fromUI = true
+                    )
+                }
+            }
         }
 
         observe(homeViewModel.apiName) { apiName ->

@@ -7,7 +7,6 @@
  */
 package com.lagradost.cloudstream3.ui.mira
 
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -52,7 +51,6 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalFocusManager
@@ -200,12 +198,15 @@ fun MiraDiscover(state: MiraDiscoverState, actions: MiraDiscoverActions) {
                     item(span = { GridItemSpan(maxLineSpan) }) {
                         SectionHead(section)
                     }
-                    gridItems(items = section.items) { item ->
-                        ResultRow(
-                            item = item,
-                            source = section.name,
-                            onOpen = { actions.onOpen(item) },
-                            onPlay = { actions.onPlay(item) },
+                    // Netflix browse grid: 3-column 2:3 posters with the
+                    // source under the title. Search, chips, history,
+                    // suggestions and the filter panel are untouched; only
+                    // the RESULT presentation changed. Play stays on the
+                    // details screen — no red circle on every card.
+                    item(span = { GridItemSpan(maxLineSpan) }) {
+                        MivoDiscoverGrid(
+                            items = section.items,
+                            onOpen = { actions.onOpen(it) }
                         )
                     }
                     if (section.hasNext) {
@@ -441,75 +442,9 @@ private fun SectionHead(section: MiraSearchSection) {
     }
 }
 
-@Composable
-private fun ResultRow(
-    item: SearchResponse,
-    source: String,
-    onOpen: () -> Unit,
-    onPlay: () -> Unit,
-) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(10.dp))
-            .clickable { onOpen() }
-            .padding(vertical = 7.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        MiraPoster(
-            item = item,
-            modifier = Modifier.width(116.dp).aspectRatio(16f / 9f),
-            shape = RoundedCornerShape(8.dp),
-        )
-        Spacer(Modifier.width(12.dp))
-        Column(modifier = Modifier.weight(1f)) {
-            MiraText(
-                text = item.name,
-                style = MiraType.RowTitle,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-            )
-            val kind = item.type?.let { typeLabel(it) } ?: ""
-            val sub = listOf(kind, source).filter { it.isNotBlank() }.joinToString(" · ")
-            if (sub.isNotBlank()) {
-                Spacer(Modifier.height(4.dp))
-                MiraText(
-                    text = sub,
-                    style = MiraType.Meta,
-                    color = Muted,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-        }
-        Spacer(Modifier.width(10.dp))
-        PlayCircle(onClick = onPlay)
-    }
-}
-
-/** The red circle at the end of a row: play this title now. */
-@Composable
-private fun PlayCircle(onClick: () -> Unit) {
-    Box(
-        modifier = Modifier
-            .size(38.dp)
-            .clip(CircleShape)
-            .background(Red)
-            .clickable(onClick = onClick),
-        contentAlignment = Alignment.Center,
-    ) {
-        Canvas(modifier = Modifier.size(13.dp)) {
-            val triangle = Path().apply {
-                moveTo(0f, 0f)
-                lineTo(size.width, size.height / 2f)
-                lineTo(0f, size.height)
-                close()
-            }
-            drawPath(triangle, Obsidian)
-        }
-    }
-}
-
+// Results are now MivoDiscoverGrid() in MivoNetflix.kt: a 3-column 2:3
+// poster grid. The old single-column ResultRow and its red PlayCircle
+// are gone — red is signal only, and Play lives on the details screen.
 @Composable
 private fun LoadingRow() {
     Row(

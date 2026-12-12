@@ -2131,6 +2131,10 @@ class GeneratorPlayer : FullScreenPlayer() {
         }
     }
 
+    override fun hasNextEpisodeForUi(): Boolean {
+        return viewModel.hasNextEpisode() == true
+    }
+
     override fun isThereEpisodes(): Boolean {
         // Checks if there is a second episode of type ResultEpisode
         // => There exists more than 1 episode, and they are all ResultEpisode

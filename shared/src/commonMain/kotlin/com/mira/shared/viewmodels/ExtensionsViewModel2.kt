@@ -469,7 +469,7 @@ class ExtensionsViewModel2(
         info = RepositoryInfo(
             iconUrl = null,
             name = "Local plugins",
-            url = "https://github.com/mo12st/mira",
+            url = "https://github.com/mo12st/mivo",
             description = "Locally installed plugins"
         ),
         status = RepositoryStatus.Success,

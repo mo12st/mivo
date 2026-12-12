@@ -168,6 +168,13 @@ class PlayerView @JvmOverloads constructor(
     /** Player state */
 
     var player: IPlayer = CS3IPlayer()
+
+    /**
+     * True when the Mivo Compose overlay is the visible chrome: the XML
+     * centre play/pause holder and buffering spinner stay hidden so the
+     * two surfaces never draw at once. Playback state is unaffected.
+     */
+    var miraComposeControls: Boolean = false
     var resizeMode: Int = 0
     var hasPipModeSupport: Boolean = true
     var currentPlayerStatus: CSPlayerLoading = CSPlayerLoading.IsBuffering
@@ -580,9 +587,9 @@ class PlayerView @JvmOverloads constructor(
 
         if (isBuffering) {
             playerPausePlayHolderHolder?.isVisible = false
-            playerBuffering?.isVisible = true
+            playerBuffering?.isVisible = !miraComposeControls
         } else {
-            playerPausePlayHolderHolder?.isVisible = true
+            playerPausePlayHolderHolder?.isVisible = !miraComposeControls
             playerBuffering?.isVisible = false
 
             if (isPlaying == CSPlayerLoading.IsEnded && isLayout(PHONE)) {

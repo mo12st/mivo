@@ -13,6 +13,8 @@ import android.content.res.Configuration
 import android.graphics.Color
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.text.Editable
 import android.view.KeyEvent
 import android.view.LayoutInflater
@@ -26,6 +28,10 @@ import android.view.animation.AlphaAnimation
 import android.view.animation.DecelerateInterpolator
 import android.widget.LinearLayout
 import androidx.annotation.OptIn
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.ViewCompositionStrategy
 import androidx.appcompat.app.AlertDialog
 import androidx.core.graphics.blue
 import androidx.core.graphics.green
@@ -47,6 +53,9 @@ import com.mira.app.databinding.PlayerCustomLayoutBinding
 import com.mira.app.databinding.SpeedDialogBinding
 import com.mira.app.databinding.SubtitleOffsetBinding
 import com.lagradost.cloudstream3.mvvm.logError
+import com.lagradost.cloudstream3.ui.mira.MiraPlayerActions
+import com.lagradost.cloudstream3.ui.mira.MiraPlayerOverlay
+import com.lagradost.cloudstream3.ui.mira.MiraPlayerState
 import com.lagradost.cloudstream3.ui.player.GeneratorPlayer.Companion.subsProvidersIsActive
 import com.lagradost.cloudstream3.ui.player.source_priority.QualityDataHelper
 import com.lagradost.cloudstream3.ui.settings.Globals.EMULATOR
@@ -86,6 +95,20 @@ open class FullScreenPlayer : AbstractPlayerFragment<FragmentPlayerBinding>(
     private var metadataVisibilityToken = 0
     protected var hasEpisodes = false
         private set
+
+    // Mivo Compose player surface (phone layout only). The inherited XML
+    // chrome stays in the hierarchy for PlayerView binding, gestures and
+    // the preview scrub bar; the overlay replaces its visible controls.
+    protected var miraComposeEnabled = false
+        private set
+    private var miraPlayerState by mutableStateOf(MiraPlayerState())
+    private val miraStateHandler = Handler(Looper.getMainLooper())
+    private val miraStatePoll = object : Runnable {
+        override fun run() {
+            refreshMiraPlayerState()
+            miraStateHandler.postDelayed(this, 500L)
+        }
+    }
 
     /**
      * Default profile 1
@@ -232,6 +255,8 @@ open class FullScreenPlayer : AbstractPlayerFragment<FragmentPlayerBinding>(
     }
 
     override fun onDestroyView() {
+        miraStateHandler.removeCallbacks(miraStatePoll)
+        playerHostView?.miraComposeControls = false
         playerHostView?.releaseOverlayLayoutListener()
         playerBinding = null
         super.onDestroyView()
@@ -259,6 +284,72 @@ open class FullScreenPlayer : AbstractPlayerFragment<FragmentPlayerBinding>(
 
     open fun isThereEpisodes(): Boolean {
         return false
+    }
+
+    /** Whether a next episode exists, for the Mivo action row. */
+    open fun hasNextEpisodeForUi(): Boolean {
+        return false
+    }
+
+    private fun refreshMiraPlayerState() {
+        if (!miraComposeEnabled) return
+        val next = MiraPlayerState(
+            visible = isShowing,
+            locked = isLocked,
+            isPlaying = player.getIsPlaying(),
+            isBuffering = currentPlayerStatus == CSPlayerLoading.IsBuffering,
+            isEnded = currentPlayerStatus == CSPlayerLoading.IsEnded,
+            title = playerBinding?.playerVideoTitle?.text?.toString() ?: "",
+            speed = player.getPlaybackSpeed(),
+            seekSeconds = ((playerHostView?.seekTime ?: 10_000L) / 1000L).toInt(),
+            hasNextEpisode = hasNextEpisodeForUi(),
+            hasEpisodes = isThereEpisodes(),
+            showSkipOp = playerBinding?.playerSkipOp?.isVisible == true,
+            showSubtitleOffset = playerBinding?.playerSubtitleOffsetBtt?.isVisible == true,
+            showCompressor = playBackCompressorEnabled,
+            showRotate = playerRotateEnabled && !isLayout(TV or EMULATOR),
+            showResize = playerResizeEnabled,
+        )
+        if (next != miraPlayerState) miraPlayerState = next
+    }
+
+    private fun setupMiraPlayer() {
+        val compose = playerBinding?.miraPlayerCompose ?: return
+        miraComposeEnabled = true
+        playerHostView?.miraComposeControls = true
+        compose.setViewCompositionStrategy(
+            ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed
+        )
+        val actions = MiraPlayerActions(
+            onBack = { activity?.popCurrentPage("FullScreenPlayer") },
+            onPlayPause = {
+                if (currentPlayerStatus == CSPlayerLoading.IsEnded && isLayout(PHONE)) {
+                    player.handleEvent(CSPlayerEvent.Restart, PlayerEventSource.UI)
+                } else {
+                    player.handleEvent(CSPlayerEvent.PlayPauseToggle, PlayerEventSource.UI)
+                }
+            },
+            onRewind = { player.seekTime(-(playerHostView?.seekTime ?: 10_000L)) },
+            onFastForward = { player.seekTime(playerHostView?.seekTime ?: 10_000L) },
+            onTracks = { showTracksDialogue() },
+            onSpeed = { showSpeedDialog() },
+            onEpisodes = { toggleEpisodesOverlay(show = true) },
+            onNextEpisode = { player.handleEvent(CSPlayerEvent.NextEpisode) },
+            onSkipOp = { skipOp() },
+            onResize = { nextResize() },
+            onRotate = { toggleRotate() },
+            onSubtitleOffset = { showSubtitleOffsetDialog() },
+            onCompressor = { showCompressorDialog() },
+            onSources = { showMirrorsDialogue() },
+            onLockToggle = { toggleLock() },
+            onUserInteraction = { autoHide() },
+        )
+        compose.setContent {
+            MiraPlayerOverlay(state = miraPlayerState, actions = actions)
+        }
+        refreshMiraPlayerState()
+        miraStateHandler.removeCallbacks(miraStatePoll)
+        miraStateHandler.postDelayed(miraStatePoll, 500L)
     }
 
     override fun exitedPipMode() {
@@ -346,7 +437,8 @@ open class FullScreenPlayer : AbstractPlayerFragment<FragmentPlayerBinding>(
 
             if (!isLocked) {
                 playerHostView?.gestureHelper?.animateCenterControls(fadeTo)
-                shadowOverlay.isVisible = true
+                // The Compose overlay draws its own scrims.
+                shadowOverlay.isVisible = !miraComposeEnabled
                 shadowOverlay.startAnimation(fadeAnimation)
                 downloadBothHeader.startAnimation(fadeAnimation)
             }
@@ -975,6 +1067,7 @@ open class FullScreenPlayer : AbstractPlayerFragment<FragmentPlayerBinding>(
         if (isShowing) autoHide()
         activity?.hideSystemUI()
         animateLayoutChanges()
+        refreshMiraPlayerState()
         if (playerBinding?.playerEpisodeOverlay?.isGone == true) playerBinding?.playerPausePlay?.requestFocus()
     }
 
@@ -1024,6 +1117,7 @@ open class FullScreenPlayer : AbstractPlayerFragment<FragmentPlayerBinding>(
             shadowOverlay.startAnimation(fadeAnimation)
         }
         updateLockUI()
+        refreshMiraPlayerState()
     }
 
     private fun updateUIVisibility() {
@@ -1055,7 +1149,28 @@ open class FullScreenPlayer : AbstractPlayerFragment<FragmentPlayerBinding>(
             playerSourcesBtt.isGone = isGone
             shadowOverlay.isGone = isGone
             playerSkipEpisode.isClickable = !isGone
+
+            if (miraComposeEnabled) {
+                // The Compose overlay is the visible chrome; the XML
+                // controls stay bound but hidden. The scrub bar
+                // (playerVideoBar inside bottomPlayerBar), skip-chapter
+                // button, download header and episodes overlay remain.
+                playerTopHolder.isGone = true
+                playerGoBackHolder.isGone = true
+                playerVideoTitleHolder.isGone = true
+                playerVideoTitleRez.isGone = true
+                playerRewHolder.isGone = true
+                playerFfwdHolder.isGone = true
+                playerPausePlayHolderHolder.isGone = true
+                playerControlsScroll.isGone = true
+                playerLockHolder.isGone = true
+                playerSourcesBtt.isGone = true
+                playerEpisodesButtonRoot.isGone = true
+                playerEpisodesButton.isGone = true
+                shadowOverlay.isGone = true
+            }
         }
+        refreshMiraPlayerState()
     }
 
     private fun updateLockUI() {
@@ -1124,6 +1239,7 @@ open class FullScreenPlayer : AbstractPlayerFragment<FragmentPlayerBinding>(
     override fun playerStatusChanged() {
         super.playerStatusChanged()
         scheduleMetadataVisibility()
+        refreshMiraPlayerState()
     }
 
     // When the hold-speedup gesture fires, hide controls so the video is unobstructed.
@@ -1580,6 +1696,9 @@ open class FullScreenPlayer : AbstractPlayerFragment<FragmentPlayerBinding>(
                 toggleEpisodesOverlay(show = true)
             }
         }
+        // Mivo Compose surface on top of the inherited chrome.
+        setupMiraPlayer()
+
         // init UI
         try {
             uiReset()

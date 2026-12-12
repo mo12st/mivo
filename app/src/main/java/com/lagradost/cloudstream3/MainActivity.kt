@@ -91,6 +91,7 @@ import com.lagradost.cloudstream3.mvvm.safe
 import com.lagradost.cloudstream3.mvvm.observe
 import com.lagradost.cloudstream3.mvvm.observeNullable
 import com.lagradost.cloudstream3.network.initClient
+import com.lagradost.cloudstream3.plugins.MiraFirstRun
 import com.lagradost.cloudstream3.plugins.PluginManager
 import com.lagradost.cloudstream3.plugins.PluginManager.___DO_NOT_CALL_FROM_A_PLUGIN_loadAllOnlinePlugins
 import com.lagradost.cloudstream3.plugins.PluginManager.loadSinglePlugin
@@ -1231,6 +1232,7 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
 
         window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN)
         updateTv()
+        seedMiraRepository()
 
         // backup when we update the app, I don't trust myself to not boot lock users, might want to make this a setting?
         safe {
@@ -2145,6 +2147,18 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
             false
         }
     }
+    /**
+     * The first run, handed to the process, not to this activity.
+     *
+     * It adds the repository, installs the one extension that brings the rest, and then fills the
+     * cap with providers. It is application-scoped and idempotent: rotating the phone or opening a
+     * second activity cannot cancel it, cannot run it twice, and cannot hand a destroyed activity
+     * to the plugin manager. It never blocks the first frame: start() only launches a coroutine.
+     */
+    private fun seedMiraRepository() {
+        MiraFirstRun.start(application)
+    }
+
     /**
      * The intro from pages 12 to 14 of the identity, shown once per install. It is built from code,
      * as the document asks, and it only ever appears over the phone layout.

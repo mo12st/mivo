@@ -44,7 +44,7 @@ object InAppUpdater {
     private const val GITHUB_USER_NAME = "mo12st"
     private const val GITHUB_REPO = "mira"
     /** MIRA publishes every test build as a release here; the newest published one is the update. */
-    private const val MIRA_RELEASES_URL = "https://api.github.com/repos/mo12st/mira/releases"
+    private const val MIRA_RELEASES_URL = "https://api.github.com/repos/mo12st/mivo/releases"
 
     /** Minutes between compiling an APK and publishing its release, with room to spare. */
     private const val MIRA_RELEASE_GRACE_MS = 20 * 60 * 1000L
@@ -244,7 +244,7 @@ object InAppUpdater {
     private suspend fun Activity.downloadUpdate(url: String): Boolean {
         try {
             Log.d(LOG_TAG, "Downloading update: $url")
-            val appUpdateName = "MIRA"
+            val appUpdateName = "Mivo"
             val appUpdateSuffix = "apk"
 
             // Delete all old updates
