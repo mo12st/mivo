@@ -195,10 +195,64 @@ def playback_probe():
     shot("probe-home")
 
     # Open a title and play it. A title can open fine and still have no stream links
-    # (the player opens and toasts "no links found"), so try several titles: scroll
-    # Home between attempts to reach different shelves.
+    # (the player opens and toasts "no links found"), so try several titles.
+    def wait_for_player():
+        landscape_checks = 0
+        deadline = time.time() + 120
+        while time.time() < deadline:
+            time.sleep(8)
+            nodes = dump()
+            if player_visible(nodes):
+                return "player"
+            if find(nodes, "لم يتم العثور على روابط", "No links", "no links") is not None:
+                return "no-links"
+            w, h = screen_size(nodes)
+            if w > h:
+                # The player is open (landscape) but its chrome is not showing: either
+                # buffering or the no-links error, whose toast never reaches the UI
+                # tree. Tap centre to reveal controls; if several checks pass with no
+                # chrome, this title has no playable links.
+                landscape_checks += 1
+                tap(w // 2, h // 2)
+                if landscape_checks >= 5:
+                    return "no-links"
+                continue
+            again = find_play(nodes)
+            if again is not None:
+                tap(again["cx"], again["cy"])
+                log("play-retap", "intermediate screen still had Play")
+                continue
+            rows = content_candidates(nodes)
+            if rows:
+                tap(rows[0]["cx"], rows[0]["cy"])
+                log("picker-tap", "tapped first row of an intermediate picker")
+                continue
+            if w and h:
+                tap(w // 2, h // 2)
+        return "timeout"
+
+    def try_card(card, label):
+        tap(card["cx"], card["cy"])
+        play, nodes = wait_for(lambda ns: find_play(ns), timeout=60)
+        if play is None:
+            log("details-miss", "%s led nowhere with a Play button" % label)
+            shot("probe-details-miss")
+            return "no-details"
+        log("details", "%s opened, Play at %d,%d" % (label, play["cx"], play["cy"]))
+        shot("probe-details")
+        tap(play["cx"], play["cy"])
+        log("play-tapped", label)
+        return wait_for_player()
+
+    def back_to_nav():
+        for _ in range(4):
+            if find(dump(), "الرئيسية", "Home", "البحث", "Search") is not None:
+                return
+            back()
+            time.sleep(2)
+
     outcome = None
-    for attempt in range(4):
+    for attempt in range(2):
         if attempt:
             w, h = screen_size(dump())
             if w and h:
@@ -210,61 +264,47 @@ def playback_probe():
         if not candidates:
             break
         card = candidates[min(attempt, len(candidates) - 1)]
-        tap(card["cx"], card["cy"])
-        play, nodes = wait_for(lambda ns: find_play(ns), timeout=60)
-        if play is None:
-            log("details-miss", "attempt %d led nowhere with a Play button" % attempt)
-            shot("probe-details-miss")
-            back()
-            time.sleep(3)
-            continue
-        log("details", "attempt %d opened, Play at %d,%d" % (attempt, play["cx"], play["cy"]))
-        shot("probe-details")
-        tap(play["cx"], play["cy"])
-        log("play-tapped", "")
-
-        # Playback may pass through an episode/source picker before the player. Bounded
-        # loop: look for player chrome; bail out early on a no-links toast so the next
-        # title gets its turn instead of retapping a dead player for minutes.
-        outcome = None
-        deadline = time.time() + 120
-        while time.time() < deadline:
-            time.sleep(8)
-            nodes = dump()
-            if player_visible(nodes):
-                outcome = "player"
-                break
-            if find(nodes, "لم يتم العثور على روابط", "No links", "no links") is not None:
-                outcome = "no-links"
-                break
-            again = find_play(nodes)
-            if again is not None:
-                tap(again["cx"], again["cy"])
-                log("play-retap", "intermediate screen still had Play")
-                continue
-            rows = content_candidates(nodes)
-            if rows:
-                tap(rows[0]["cx"], rows[0]["cy"])
-                log("picker-tap", "tapped first row of an intermediate picker")
-                continue
-            # Nothing actionable: video may be buffering with chrome hidden. Tap centre
-            # to reveal controls, then look again.
-            w, h = screen_size(nodes)
-            if w and h:
-                tap(w // 2, h // 2)
+        outcome = try_card(card, "home attempt %d" % attempt)
         if outcome == "player":
             break
-        log("attempt-failed", "attempt %d: %s" % (attempt, outcome or "timeout"))
+        log("attempt-failed", "home attempt %d: %s" % (attempt, outcome))
         shot("probe-attempt-failed")
-        # Back out of the player/details to Home for the next attempt.
-        for _ in range(3):
-            back()
+        back_to_nav()
+
+    if outcome != "player":
+        # Home only offers the hero and thin shelves on a fresh install. Search across
+        # every installed source for a popular title and try its results instead.
+        log("search-fallback", "trying search results")
+        search_tab = find(dump(), "البحث", "Search")
+        if search_tab is not None:
+            tap(search_tab["cx"], search_tab["cy"])
+            time.sleep(4)
+        field = find(dump(), "Search titles", "ابحث", "بحث عن")
+        if field is not None:
+            tap(field["cx"], field["cy"])
             time.sleep(2)
-            if find(dump(), "الرئيسية", "Home") is not None:
-                break
-    else:
-        log("FAIL no-player", "no title reached the player")
-        return
+            subprocess.run(["adb", "shell", "input", "text", "one%spiece"],
+                           capture_output=True)
+            time.sleep(3)
+            subprocess.run(["adb", "shell", "input", "keyevent", "66"],
+                           capture_output=True)
+        results, nodes = wait_for(lambda ns: content_candidates(ns) or None, timeout=120)
+        if results:
+            log("search-results", "%d candidate cards" % len(results))
+            shot("probe-search")
+            for attempt in range(4):
+                if attempt:
+                    results = content_candidates(dump()) or results
+                card = results[min(attempt, len(results) - 1)]
+                outcome = try_card(card, "search attempt %d" % attempt)
+                if outcome == "player":
+                    break
+                log("attempt-failed", "search attempt %d: %s" % (attempt, outcome))
+                shot("probe-attempt-failed")
+                back_to_nav()
+        else:
+            shot("probe-no-search-results")
+            log("search-fallback", "no results")
     if outcome != "player":
         log("FAIL no-player", "no title reached the player")
         return
