@@ -208,6 +208,8 @@ def playback_probe():
     # (the player opens and toasts "no links found"), so try several titles.
     def wait_for_player():
         landscape_checks = 0
+        no_skip_checks = 0
+        retaps = 0
         deadline = time.time() + 220
         while time.time() < deadline:
             time.sleep(8)
@@ -226,15 +228,32 @@ def playback_probe():
                 landscape_checks += 1
                 skip = find(nodes, "Skip Loading", "تخطي التحميل")
                 if skip is not None:
+                    no_skip_checks = 0
                     tap(skip["cx"], skip["cy"])
                     log("skip-loading", "tapped Skip Loading")
                 else:
+                    no_skip_checks += 1
+                    # Landscape with no loading countdown for several checks means
+                    # video is playing and the chrome auto-hid (proven 2026-12-13:
+                    # a playing frame with subtitles, no chrome labels in tree).
+                    # Capture the playing frame, tap centre to reveal controls,
+                    # capture again immediately, and call it the player.
+                    if no_skip_checks >= 4:
+                        shot("probe-player")
+                        tap(max(w, h) // 2, min(w, h) // 2)
+                        time.sleep(2)
+                        shot("probe-player-controls")
+                        log("player-playing", "landscape, no loading UI; captured frames")
+                        return "player"
                     tap(max(w, h) // 2, min(w, h) // 2)
                 if landscape_checks >= 18:
                     return "no-links"
                 continue
             again = find_play(nodes)
             if again is not None:
+                retaps += 1
+                if retaps > 3:
+                    return "no-links"
                 tap(again["cx"], again["cy"])
                 log("play-retap", "intermediate screen still had Play")
                 continue
@@ -337,7 +356,7 @@ def playback_probe():
     nodes = dump()
     w, h = screen_size(nodes)
     if w and h and not player_visible(nodes):
-        tap(w // 2, h // 2)
+        tap(max(w, h) // 2, min(w, h) // 2)
         time.sleep(2)
     shot("probe-player-controls")
     log("OK player", "player chrome visible; see probe-player-controls frame")
