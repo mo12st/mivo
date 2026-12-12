@@ -89,6 +89,16 @@ def screen_size(nodes):
     return (max((n["x2"] for n in nodes), default=0),
             max((n["y2"] for n in nodes), default=0))
 
+def display_is_landscape():
+    # The UI tree keeps portrait bounds for fragments behind the player, so node
+    # extents cannot tell the player rotated. The framebuffer can.
+    png = subprocess.run(["adb", "exec-out", "screencap", "-p"], capture_output=True).stdout
+    if len(png) < 24:
+        return False
+    w = int.from_bytes(png[16:20], "big")
+    h = int.from_bytes(png[20:24], "big")
+    return w > h
+
 def content_candidates(nodes):
     """Clickable poster/hero-sized cards in the content area, best first.
 
@@ -207,13 +217,13 @@ def playback_probe():
             if find(nodes, "لم يتم العثور على روابط", "No links", "no links") is not None:
                 return "no-links"
             w, h = screen_size(nodes)
-            if w > h:
+            if display_is_landscape():
                 # The player is open (landscape) but its chrome is not showing: either
                 # buffering or the no-links error, whose toast never reaches the UI
                 # tree. Tap centre to reveal controls; if several checks pass with no
                 # chrome, this title has no playable links.
                 landscape_checks += 1
-                tap(w // 2, h // 2)
+                tap(max(w, h) // 2, min(w, h) // 2)
                 if landscape_checks >= 5:
                     return "no-links"
                 continue
@@ -233,7 +243,7 @@ def playback_probe():
 
     def try_card(card, label):
         tap(card["cx"], card["cy"])
-        play, nodes = wait_for(lambda ns: find_play(ns), timeout=60)
+        play, nodes = wait_for(lambda ns: find_play(ns), timeout=35)
         if play is None:
             log("details-miss", "%s led nowhere with a Play button" % label)
             shot("probe-details-miss")
@@ -252,7 +262,7 @@ def playback_probe():
             time.sleep(2)
 
     outcome = None
-    for attempt in range(2):
+    for attempt in range(1):
         if attempt:
             w, h = screen_size(dump())
             if w and h:
@@ -292,8 +302,14 @@ def playback_probe():
         if results:
             log("search-results", "%d candidate cards" % len(results))
             shot("probe-search")
-            for attempt in range(4):
+            for attempt in range(6):
                 if attempt:
+                    w, h = screen_size(dump())
+                    if w and h:
+                        subprocess.run(["adb", "shell", "input", "swipe", str(w // 2),
+                                        str(int(h * 0.75)), str(w // 2), str(int(h * 0.3)), "400"],
+                                       capture_output=True)
+                        time.sleep(3)
                     results = content_candidates(dump()) or results
                 card = results[min(attempt, len(results) - 1)]
                 outcome = try_card(card, "search attempt %d" % attempt)
