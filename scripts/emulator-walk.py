@@ -208,7 +208,7 @@ def playback_probe():
     # (the player opens and toasts "no links found"), so try several titles.
     def wait_for_player():
         landscape_checks = 0
-        deadline = time.time() + 120
+        deadline = time.time() + 220
         while time.time() < deadline:
             time.sleep(8)
             nodes = dump()
@@ -218,13 +218,19 @@ def playback_probe():
                 return "no-links"
             w, h = screen_size(nodes)
             if display_is_landscape():
-                # The player is open (landscape) but its chrome is not showing: either
-                # buffering or the no-links error, whose toast never reaches the UI
-                # tree. Tap centre to reveal controls; if several checks pass with no
-                # chrome, this title has no playable links.
+                # The player is open (landscape) but its chrome is not showing yet.
+                # Link loading on the emulator routinely takes over a minute (many
+                # extractors, 12s timeouts each) and shows a "Skip Loading (n)"
+                # countdown; tap it to stop waiting for stragglers, then keep
+                # waiting for the chrome instead of declaring no-links early.
                 landscape_checks += 1
-                tap(max(w, h) // 2, min(w, h) // 2)
-                if landscape_checks >= 5:
+                skip = find(nodes, "Skip Loading", "تخطي التحميل")
+                if skip is not None:
+                    tap(skip["cx"], skip["cy"])
+                    log("skip-loading", "tapped Skip Loading")
+                else:
+                    tap(max(w, h) // 2, min(w, h) // 2)
+                if landscape_checks >= 18:
                     return "no-links"
                 continue
             again = find_play(nodes)
