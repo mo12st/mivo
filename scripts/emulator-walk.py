@@ -194,53 +194,79 @@ def playback_probe():
     log("home-content", "%d candidate cards" % len(candidates))
     shot("probe-home")
 
-    # Open a title. Try a few cards: a tap can land on a section header or a dead rail item.
-    play = None
-    for attempt, card in enumerate(candidates[:3]):
+    # Open a title and play it. A title can open fine and still have no stream links
+    # (the player opens and toasts "no links found"), so try several titles: scroll
+    # Home between attempts to reach different shelves.
+    outcome = None
+    for attempt in range(4):
+        if attempt:
+            w, h = screen_size(dump())
+            if w and h:
+                subprocess.run(["adb", "shell", "input", "swipe", str(w // 2),
+                                str(int(h * 0.75)), str(w // 2), str(int(h * 0.3)), "400"],
+                               capture_output=True)
+                time.sleep(3)
+            candidates = content_candidates(dump()) or candidates
+        if not candidates:
+            break
+        card = candidates[min(attempt, len(candidates) - 1)]
         tap(card["cx"], card["cy"])
         play, nodes = wait_for(lambda ns: find_play(ns), timeout=60)
-        if play is not None:
-            log("details", "card %d opened, Play at %d,%d" % (attempt, play["cx"], play["cy"]))
-            shot("probe-details")
-            break
-        log("details-miss", "card %d led nowhere with a Play button" % attempt)
-        shot("probe-details-miss")
-        back()
-        time.sleep(3)
-        candidates = content_candidates(dump()) or candidates
-    if play is None:
-        log("FAIL no-details", "no card opened a details page with Play")
-        return
-
-    tap(play["cx"], play["cy"])
-    log("play-tapped", "")
-
-    # Playback may pass through an episode/source picker before the player. Bounded loop:
-    # look for player chrome; otherwise tap Play again or the first list row and retry.
-    deadline = time.time() + 180
-    while time.time() < deadline:
-        time.sleep(8)
-        nodes = dump()
-        if player_visible(nodes):
-            break
-        again = find_play(nodes)
-        if again is not None:
-            tap(again["cx"], again["cy"])
-            log("play-retap", "intermediate screen still had Play")
+        if play is None:
+            log("details-miss", "attempt %d led nowhere with a Play button" % attempt)
+            shot("probe-details-miss")
+            back()
+            time.sleep(3)
             continue
-        rows = content_candidates(nodes)
-        if rows:
-            tap(rows[0]["cx"], rows[0]["cy"])
-            log("picker-tap", "tapped first row of an intermediate picker")
-            continue
-        # Nothing actionable: video may be buffering with chrome hidden. Tap centre to
-        # reveal controls, then look again.
-        w, h = screen_size(nodes)
-        if w and h:
-            tap(w // 2, h // 2)
+        log("details", "attempt %d opened, Play at %d,%d" % (attempt, play["cx"], play["cy"]))
+        shot("probe-details")
+        tap(play["cx"], play["cy"])
+        log("play-tapped", "")
+
+        # Playback may pass through an episode/source picker before the player. Bounded
+        # loop: look for player chrome; bail out early on a no-links toast so the next
+        # title gets its turn instead of retapping a dead player for minutes.
+        outcome = None
+        deadline = time.time() + 120
+        while time.time() < deadline:
+            time.sleep(8)
+            nodes = dump()
+            if player_visible(nodes):
+                outcome = "player"
+                break
+            if find(nodes, "لم يتم العثور على روابط", "No links", "no links") is not None:
+                outcome = "no-links"
+                break
+            again = find_play(nodes)
+            if again is not None:
+                tap(again["cx"], again["cy"])
+                log("play-retap", "intermediate screen still had Play")
+                continue
+            rows = content_candidates(nodes)
+            if rows:
+                tap(rows[0]["cx"], rows[0]["cy"])
+                log("picker-tap", "tapped first row of an intermediate picker")
+                continue
+            # Nothing actionable: video may be buffering with chrome hidden. Tap centre
+            # to reveal controls, then look again.
+            w, h = screen_size(nodes)
+            if w and h:
+                tap(w // 2, h // 2)
+        if outcome == "player":
+            break
+        log("attempt-failed", "attempt %d: %s" % (attempt, outcome or "timeout"))
+        shot("probe-attempt-failed")
+        # Back out of the player/details to Home for the next attempt.
+        for _ in range(3):
+            back()
+            time.sleep(2)
+            if find(dump(), "الرئيسية", "Home") is not None:
+                break
     else:
-        shot("probe-no-player")
-        log("FAIL no-player", "player chrome never appeared after Play (180s)")
+        log("FAIL no-player", "no title reached the player")
+        return
+    if outcome != "player":
+        log("FAIL no-player", "no title reached the player")
         return
 
     # Let real video run, frame it, then tap centre so the controls are in the shot.
