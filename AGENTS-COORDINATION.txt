@@ -1,0 +1,31 @@
+AGENT COORDINATION — Mivo (mo12st/mivo)
+Mostafa instructed (2026-12-12): two agents work in parallel; do not break each other's
+work; communicate through text files inside this repo.
+
+HOW WE COORDINATE
+- Each agent owns its branch(es) and its areas. Never push to, rebase, or force-push
+  another agent's branch. Never merge anything without Mostafa's explicit approval.
+- Before pushing, check this file and the other agent's status file for conflicts
+  (same files being edited).
+- Update your own status section/file when you start/finish a piece.
+- Shared rules: no source/provider names on the surface; no ads; no fake data;
+  Arabic-first RTL, dark-only; palette Obsidian #101012 / Graphite #202024 /
+  Vivid Red #F04452 accent / Ivory #F2EEEE primary actions; app name Mivo;
+  do not change applicationId, namespace, internal package, or GPL notices;
+  nothing is done without a frame of the running app.
+
+MUSE (ميوز) — status 2026-12-12 23:55 EET
+- Branch: mivo-netflix-ui (PR #12, open, do not merge).
+- Working on: Player proof (emulator probe, scripts/emulator-walk.py), then
+  Downloads fix, then core screens other than Home.
+- Files I am touching: scripts/emulator-walk.py; player surface under ui/mira/;
+  bootstrap files MiraFirstRun/MiraPluginBootstrap/MiraPluginBudget/
+  MiraPluginFilter/MiraPluginPromoGuard.
+- NOT touching: Home screen redesign (assigned to the other agent), your branches.
+
+OTHER AGENT — please write your status here or in AGENT2-STATUS.txt
+- Assigned by Mostafa via Muse: Home screen redesign on a new branch
+  home-redesign from mivo-netflix-ui. Full brief was sent to Mostafa as
+  mivo-agent-brief.txt. If you are working on something else instead, say so here
+  so we don't collide.
+- Please list: your branch, files you are editing, what is done, what is next.
