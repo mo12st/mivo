@@ -10,6 +10,7 @@
 
 use serde::Serialize;
 use serde_json::Value;
+use std::collections::HashMap;
 use std::sync::Mutex;
 use std::time::Duration;
 
@@ -30,6 +31,27 @@ pub struct Item {
     pub cast: Vec<String>,
     pub runtime: Option<String>,
     pub trailer_youtube_id: Option<String>,
+    pub logo_url: Option<String>,
+    pub directors: Vec<String>,
+    pub writers: Vec<String>,
+    pub country: Option<String>,
+    pub language: Option<String>,
+    pub awards: Option<String>,
+    pub status: Option<String>,
+    pub released: Option<String>,
+    pub episodes: Vec<Episode>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct Episode {
+    pub id: String,
+    pub season: i64,
+    pub episode: i64,
+    pub name: String,
+    pub overview: Option<String>,
+    pub thumbnail_url: Option<String>,
+    pub released: Option<String>,
+    pub rating: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -52,6 +74,7 @@ pub struct AppInfo {
 }
 
 static HOME_CACHE: Mutex<Option<HomeData>> = Mutex::new(None);
+static DETAILS_CACHE: Mutex<Option<HashMap<String, Item>>> = Mutex::new(None);
 
 fn client() -> Result<reqwest::Client, String> {
     reqwest::Client::builder()
@@ -99,6 +122,52 @@ fn trailer_id(v: &Value) -> Option<String> {
     None
 }
 
+/// Field that may be a string, a list of strings, or null (director/writer).
+fn str_or_list(v: &Value, key: &str) -> Vec<String> {
+    match v.get(key) {
+        Some(Value::String(x)) if !x.trim().is_empty() => vec![x.clone()],
+        Some(Value::Array(a)) => a
+            .iter()
+            .filter_map(|x| x.as_str().map(|t| t.to_string()))
+            .collect(),
+        _ => Vec::new(),
+    }
+}
+
+fn num(v: &Value, key: &str) -> i64 {
+    v.get(key).and_then(|x| x.as_i64()).unwrap_or(0)
+}
+
+fn episodes_of(v: &Value) -> Vec<Episode> {
+    let mut eps: Vec<Episode> = v
+        .get("videos")
+        .and_then(|x| x.as_array())
+        .map(|a| {
+            a.iter()
+                .filter_map(|e| {
+                    let season = num(e, "season");
+                    let episode = {
+                        let n = num(e, "episode");
+                        if n == 0 { num(e, "number") } else { n }
+                    };
+                    Some(Episode {
+                        id: s(e, "id").unwrap_or_default(),
+                        season,
+                        episode,
+                        name: s(e, "name").unwrap_or_else(|| format!("Episode {episode}")),
+                        overview: s(e, "overview").or_else(|| s(e, "description")),
+                        thumbnail_url: s(e, "thumbnail"),
+                        released: s(e, "released").or_else(|| s(e, "firstAired")),
+                        rating: s(e, "rating"),
+                    })
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    eps.sort_by_key(|e| (e.season, e.episode));
+    eps
+}
+
 fn item_of(v: &Value) -> Option<Item> {
     let id = s(v, "imdb_id").or_else(|| s(v, "id"))?;
     let title = s(v, "name")?;
@@ -118,10 +187,22 @@ fn item_of(v: &Value) -> Option<Item> {
         overview: s(v, "description"),
         poster_url: s(v, "poster"),
         backdrop_url: s(v, "background"),
-        genres: str_list(v, "genre"),
+        genres: {
+            let g = str_list(v, "genre");
+            if g.is_empty() { str_list(v, "genres") } else { g }
+        },
         cast: str_list(v, "cast"),
         runtime: s(v, "runtime"),
         trailer_youtube_id: trailer_id(v),
+        logo_url: s(v, "logo"),
+        directors: str_or_list(v, "director"),
+        writers: str_or_list(v, "writer"),
+        country: s(v, "country"),
+        language: s(v, "language"),
+        awards: s(v, "awards"),
+        status: s(v, "status"),
+        released: s(v, "released"),
+        episodes: episodes_of(v),
     })
 }
 
@@ -197,10 +278,49 @@ async fn get_home() -> Result<HomeData, String> {
 #[tauri::command]
 async fn get_details(id: String, media_type: String) -> Result<Item, String> {
     let kind = if media_type == "series" { "series" } else { "movie" };
+    let key = format!("{kind}/{id}");
+    if let Ok(cache) = DETAILS_CACHE.lock() {
+        if let Some(item) = cache.as_ref().and_then(|m| m.get(&key)) {
+            return Ok(item.clone());
+        }
+    }
     let url = format!("{BASE}/meta/{kind}/{id}.json");
     let data = fetch_json(&url).await?;
     let meta = data.get("meta").ok_or("Title not found")?;
-    item_of(meta).ok_or_else(|| "Title not found".to_string())
+    let item = item_of(meta).ok_or_else(|| "Title not found".to_string())?;
+    if let Ok(mut cache) = DETAILS_CACHE.lock() {
+        cache
+            .get_or_insert_with(HashMap::new)
+            .insert(key, item.clone());
+    }
+    Ok(item)
+}
+
+/// Fetch a user-added source manifest (Stremio addon protocol).
+/// Returns the parsed manifest JSON; the frontend validates name/resources.
+#[tauri::command]
+async fn get_manifest(url: String) -> Result<Value, String> {
+    let url = url.trim().to_string();
+    if !url.starts_with("https://") && !url.starts_with("http://") {
+        return Err("Source URL must start with http:// or https://".to_string());
+    }
+    fetch_json(&url).await
+}
+
+/// Fetch streams for a title/episode from a user-added source.
+/// id is an IMDb id, or imdb:season:episode for an episode.
+#[tauri::command]
+async fn get_streams(base_url: String, media_type: String, id: String) -> Result<Value, String> {
+    let mut base = base_url.trim().trim_end_matches('/').to_string();
+    if let Some(stripped) = base.strip_suffix("/manifest.json") {
+        base = stripped.to_string();
+    }
+    if !base.starts_with("https://") && !base.starts_with("http://") {
+        return Err("Source URL must start with http:// or https://".to_string());
+    }
+    let kind = if media_type == "series" { "series" } else { "movie" };
+    let url = format!("{base}/stream/{kind}/{id}.json");
+    fetch_json(&url).await
 }
 
 #[tauri::command]
@@ -215,7 +335,7 @@ fn app_info() -> AppInfo {
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
-        .invoke_handler(tauri::generate_handler![get_home, get_details, app_info])
+        .invoke_handler(tauri::generate_handler![get_home, get_details, get_manifest, get_streams, app_info])
         .run(tauri::generate_context!())
         .expect("error while running Mivo desktop");
 }

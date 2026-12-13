@@ -45,6 +45,15 @@ const STR = {
     retry:"Retry",loadFail:"Could not load content. Please try again.",needApp:"The desktop app is required to load content.",loading:"Loading…",
     keysTitle:"Keyboard shortcuts",keysBody:"Move around MIVO without leaving the keyboard.",gotIt:"Got it",
     kSearch:"Search",kSidebar:"Toggle sidebar",kBack:"Back / close",kPlay:"Play / pause",kSeek:"Seek ±10 seconds",kMute:"Mute",kFull:"Fullscreen",kPanel:"Show this panel",
+    director:"Director",writer:"Writer",country:"Country",awards:"Awards",status:"Status",released:"Released",
+    episodes:"Episodes",season:(n)=>n===0?"Specials":`Season ${n}`,episodeN:(n)=>`Episode ${n}`,play:"Play",watchTrailer:"Watch Trailer",
+    sources:"Sources",chooseSource:"Choose a source",noSources:"No sources yet",noSourcesBody:"Add a source in Extensions and its streams will appear here when you press Play.",
+    addSource:"Add source",sourceUrl:"Source manifest URL",sourceUrlPh:"https://example.com/manifest.json",
+    installedSources:"Installed sources",enabled:"Enabled",disabled:"Disabled",sourceAdded:"Source added",sourceRemoved:"Source removed",
+    invalidSource:"That URL did not return a valid source manifest.",noStreams:"No streams found from this source.",
+    streamError:"Could not load streams from this source.",torrent:"Torrent",openMagnet:"Open magnet link",
+    customStreamRow:"Custom stream (Settings)",loadingStreams:"Loading streams…",extAddBody:"Paste a source manifest URL to install it. Streams from enabled sources appear when you press Play.",
+    noExt:"No sources installed",noExtBody:"Add your first source above. Nothing is preinstalled.",
     rails:{"Trending Movies":"Trending Movies","Trending Series":"Trending Series",Anime:"Anime",Action:"Action",Drama:"Drama"},
   },
   ar: {
@@ -78,6 +87,15 @@ const STR = {
     retry:"إعادة المحاولة",loadFail:"مقدرناش نحمّل المحتوى. حاول تاني.",needApp:"لازم تطبيق الكمبيوتر لتحميل المحتوى.",loading:"جارٍ التحميل…",
     keysTitle:"اختصارات لوحة المفاتيح",keysBody:"اتحرك في MIVO من غير ما تسيب لوحة المفاتيح.",gotIt:"تمام",
     kSearch:"بحث",kSidebar:"طي/فتح الشريط الجانبي",kBack:"رجوع / إغلاق",kPlay:"تشغيل / إيقاف",kSeek:"تقديم/تأخير 10 ثوانٍ",kMute:"كتم",kFull:"ملء الشاشة",kPanel:"عرض اللوحة دي",
+    director:"المخرج",writer:"الكاتب",country:"البلد",awards:"الجوائز",status:"الحالة",released:"تاريخ الإصدار",
+    episodes:"الحلقات",season:(n)=>n===0?"حلقات خاصة":`الموسم ${n}`,episodeN:(n)=>`الحلقة ${n}`,play:"تشغيل",watchTrailer:"شاهد الإعلان",
+    sources:"المصادر",chooseSource:"اختر مصدرًا",noSources:"لا توجد مصادر بعد",noSourcesBody:"ضيف مصدر في الإضافات وروابطه هتظهر هنا لما تدوس تشغيل.",
+    addSource:"إضافة مصدر",sourceUrl:"رابط بيان المصدر",sourceUrlPh:"https://example.com/manifest.json",
+    installedSources:"المصادر المثبتة",enabled:"مفعّل",disabled:"معطّل",sourceAdded:"اتضاف المصدر",sourceRemoved:"اتشال المصدر",
+    invalidSource:"الرابط ده مرجّعش بيان مصدر صالح.",noStreams:"لا توجد روابط من المصدر ده.",
+    streamError:"مقدرناش نحمّل الروابط من المصدر ده.",torrent:"تورنت",openMagnet:"فتح رابط المغناطيس",
+    customStreamRow:"رابط مخصص (الإعدادات)",loadingStreams:"جارٍ تحميل الروابط…",extAddBody:"الصق رابط بيان مصدر عشان تثبته. روابط المصادر المفعّلة هتظهر لما تدوس تشغيل.",
+    noExt:"لا توجد مصادر مثبتة",noExtBody:"ضيف أول مصدر فوق. مفيش حاجة مثبتة مسبقًا.",
     rails:{"Trending Movies":"أفلام رائجة","Trending Series":"مسلسلات رائجة",Anime:"أنمي",Action:"أكشن",Drama:"دراما"},
   },
 };
@@ -95,7 +113,7 @@ const kindLabel = (i) => (i.media_type === "series" ? t("series") : t("movie"));
 const isAnime = (i) => i.genres?.includes("Animation");
 
 let home = null, allItems = [], view = "home", currentItem = null, spIdx = 0, spTimer = null;
-let libTab = "overview", setSec = "general";
+let libTab = "overview", setSec = "general", selSeason = null;
 const D = { cat: "all", q: "", genres: new Set(), year: "any", rating: 0, sort: "pop", mode: "grid" };
 
 const store = (k, d) => { try { return JSON.parse(localStorage.getItem(k) || JSON.stringify(d)); } catch { return d; } };
@@ -112,10 +130,13 @@ function toggleStore(key, item) {
 }
 function recordHistory(item) {
   if (!item?.id || item.id === "__test__") return;
-  const list = historyList().filter((h) => h.item.id !== item.id);
+  const list = historyList().filter((h) => h.item.id !== item.id || (h.item.episode_label || "") !== (item.episode_label || ""));
   list.unshift({ item, at: Date.now() });
   localStorage.setItem("mivo-history", JSON.stringify(list.slice(0, 100)));
 }
+const sourcesList = () => store("mivo-sources", []);
+const saveSources = (a) => localStorage.setItem("mivo-sources", JSON.stringify(a));
+let streamPool = [], sourcesCtx = null;
 const byId = (id) => allItems.find((i) => i.id === id) || myList().find((i) => i.id === id) || favs().find((i) => i.id === id) || historyList().find((h) => h.item.id === id)?.item;
 const yearNum = (i) => parseInt(String(i.year || "").slice(0, 4), 10) || 0;
 const ratingNum = (i) => parseFloat(i.rating) || 0;
@@ -178,11 +199,11 @@ function toast(msg, icon = "check") {
   $("#toasts").appendChild(el);
   setTimeout(() => { el.style.transition = "opacity .3s"; el.style.opacity = 0; setTimeout(() => el.remove(), 300); }, 2600);
 }
-function modal(html) {
+function modal(html, wide = false) {
   closeModal();
   const s = document.createElement("div");
   s.className = "scrim"; s.id = "modal";
-  s.innerHTML = `<div class="modal" role="dialog" aria-modal="true">${html}</div>`;
+  s.innerHTML = `<div class="modal ${wide ? "wide" : ""}" role="dialog" aria-modal="true">${html}</div>`;
   s.addEventListener("mousedown", (e) => { if (e.target === s) closeModal(); });
   $("#layer").appendChild(s);
 }
@@ -288,6 +309,22 @@ function paintResults() {
         ${wlBtn(i)}<button class="btn p sm" data-a="watch" data-id="${esc(i.id)}">${ic("play")}${t("watchNow")}</button></div>`).join("");
 }
 
+const fmtDate = (x) => {
+  if (!x) return "";
+  const d = new Date(x);
+  return isNaN(d) ? String(x).slice(0, 10) : d.toLocaleDateString(settings.lang === "ar" ? "ar-EG" : "en-GB", { day: "numeric", month: "short", year: "numeric" });
+};
+function episodesHtml(item, season) {
+  const eps = (item.episodes || []).filter((e) => e.season === season);
+  if (!eps.length) return "";
+  return `<div class="eplist">${eps.map((e) => `
+    <button class="eprow" data-a="episode" data-season="${e.season}" data-ep="${e.episode}">
+      <span class="epth">${e.thumbnail_url ? `<img loading="lazy" src="${esc(e.thumbnail_url)}" alt="">` : ""}<span class="epplay">${ic("play")}</span></span>
+      <span class="eptx"><b>${e.episode}. ${esc(e.name)}</b>
+      <small>S${e.season} · E${e.episode}${e.released ? " · " + esc(fmtDate(e.released)) : ""}${e.rating ? " · ★ " + esc(e.rating) : ""}</small>
+      ${e.overview ? `<span class="epov">${esc(e.overview)}</span>` : ""}</span>
+    </button>`).join("")}</div>`;
+}
 async function vDetails(id, mediaType) {
   let item = byId(id);
   if (invoke) {
@@ -299,22 +336,39 @@ async function vDetails(id, mediaType) {
   const rec = allItems.filter((i) => i.id !== id && i.genres?.some((g) => item.genres?.includes(g)))
     .sort((a, b) => ratingNum(b) - ratingNum(a)).slice(0, 12);
   const kv = [[t("type"), kindLabel(item)], [t("year"), item.year], [t("runtime"), item.runtime],
-    [t("rating"), item.rating ? `${item.rating} / 10` : null], [t("genres"), item.genres?.join(", ")]]
+    [t("rating"), item.rating ? `${item.rating} / 10` : null], [t("genres"), item.genres?.join(", ")],
+    [t("director"), item.directors?.join(", ")], [t("writer"), item.writers?.join(", ")],
+    [t("country"), item.country], [t("language"), item.language], [t("status"), item.status],
+    [t("released"), item.released ? fmtDate(item.released) : null], [t("awards"), item.awards]]
     .filter(([, v]) => v);
+  const seasons = [...new Set((item.episodes || []).map((e) => e.season))].sort((a, b) => a - b);
+  if (selSeason === null || !seasons.includes(selSeason))
+    selSeason = seasons.find((x) => x > 0) ?? seasons[0] ?? null;
+  const credits = [[t("director"), item.directors], [t("writer"), item.writers]]
+    .filter(([, v]) => v?.length)
+    .map(([k, v]) => `<div class="credit"><small>${k}</small><b>${esc(v.join(", "))}</b></div>`).join("");
   return `<div class="vin dwrap">
     <div class="dback"><img class="bg" src="${esc(item.backdrop_url || item.poster_url || "")}" alt=""></div>
     <div class="dtop"><button class="btn s sm" data-a="back"><span class="flip">${ic("chevL")}</span>${t("back")}</button></div>
     <div class="dmain"><div class="dposter">${art(item)}</div>
-      <div class="dinfo"><div class="tagrow"><span>${kindLabel(item)}</span></div>
-      <h1>${esc(item.title)}</h1>${meta(item)}
+      <div class="dinfo"><div class="tagrow"><span>${kindLabel(item)}</span>${item.status ? `<span>${esc(item.status)}</span>` : ""}</div>
+      ${item.logo_url ? `<img class="dlogo" src="${esc(item.logo_url)}" alt="${esc(item.title)}" onerror="this.remove();document.querySelector('.logo-fallback')?.removeAttribute('hidden')"><h1 class="logo-fallback" hidden>${esc(item.title)}</h1>` : `<h1>${esc(item.title)}</h1>`}
+      ${meta(item)}
+      ${item.country || item.language ? `<div class="meta">${item.country ? `<span>${esc(item.country)}</span>` : ""}${item.language ? `<span>${esc(item.language)}</span>` : ""}</div>` : ""}
       ${item.genres?.length ? `<div class="gen">${item.genres.map((g) => `<span>${esc(g)}</span>`).join("")}</div>` : ""}
       <p>${esc(item.overview || "")}</p>
+      ${credits ? `<div class="credits">${credits}</div>` : ""}
       ${item.rating ? `<div class="rt"><div class="sc2">${ic("star","f")}${esc(item.rating)}<small>/ 10</small></div></div>` : ""}
-      <div class="acts"><button class="btn p" data-a="watch" data-id="${esc(id)}">${ic("play")}${t("watchNow")}</button>
+      <div class="acts"><button class="btn p" data-a="watch" data-id="${esc(id)}">${ic("play")}${t("play")}</button>
+      ${item.trailer_youtube_id ? `<button class="btn s" data-a="trailer" data-id="${esc(id)}">${ic("film")}${t("watchTrailer")}</button>` : ""}
       <button class="btn s" data-a="wl" data-id="${esc(id)}">${ic(inList(id) ? "check" : "plus")}${inList(id) ? t("inLib") : t("addLib")}</button>
       <button class="rb ${inFavs(id) ? "on" : ""}" style="width:42px;height:42px;background:rgba(255,255,255,.09)" data-a="fav" data-id="${esc(id)}" aria-label="${t("favorite")}">${ic("heart")}</button></div>
       </div></div>
     <div class="dbody">
+      ${seasons.length ? `<div class="sec"><h3>${t("episodes")}</h3>
+        <div class="tabs" id="seasons">${seasons.map((x) =>
+          `<button class="${x === selSeason ? "on" : ""}" data-a="season" data-k="${x}">${t("season")(x)}</button>`).join("")}</div>
+        <div id="episodes">${episodesHtml(item, selSeason)}</div></div>` : ""}
       <div class="sec"><h3>${t("details")}</h3><div class="kv">${kv.map(([k, v]) => `<div><small>${k}</small><b>${esc(v)}</b></div>`).join("")}</div></div>
       ${item.cast?.length ? `<div class="sec"><h3>${t("cast")}</h3><div class="cast">${item.cast.map((c) =>
         `<div class="cm"><div class="cav" style="background:linear-gradient(135deg,#28282D,#202024)">${esc(c.split(" ").map((x) => x[0]).slice(0,2).join(""))}</div><b>${esc(c)}</b></div>`).join("")}</div></div>` : ""}
@@ -354,7 +408,7 @@ function vHistory() {
       const a = hist.filter((h) => grpOf(h.at) === g);
       return a.length ? `<div class="rh" style="margin-top:28px"><h2>${g}</h2></div>${a.map(({ item: i }) => `
         <div class="row"><div class="th" data-a="open" data-id="${esc(i.id)}" data-type="${esc(i.media_type)}" style="cursor:pointer">${art(i, true)}</div>
-        <div class="tx"><b>${esc(i.title)}</b><small>${kindLabel(i)}${i.year ? " · " + esc(i.year) : ""}</small></div>
+        <div class="tx"><b>${esc(i.title)}</b><small>${kindLabel(i)}${i.year ? " · " + esc(i.year) : ""}${i.episode_label ? " · " + esc(i.episode_label) : ""}</small></div>
         <button class="btn p sm" data-a="watch" data-id="${esc(i.id)}">${ic("play")}${t("resume")}</button>
         <button class="ib" data-a="rmhist" data-id="${esc(i.id)}" aria-label="${t("remove")}">${ic("x")}</button></div>`).join("")}` : "";
     }).join("")}</div>`;
@@ -370,12 +424,24 @@ function vDownloads() {
 }
 
 function vExtensions() {
+  const srcs = sourcesList();
   return `<div class="vin"><div class="ph"><div><h1>${t("extensions")}</h1><p>${t("extSub")}</p></div></div>
-    <div class="egrid"><div class="ex"><div class="hd"><div class="eic" style="background:linear-gradient(135deg,#B92D40,#761D2C)">${ic("film")}</div>
+    <div class="pnl"><h3 style="margin:0 0 6px">${t("addSource")}</h3>
+      <p class="src-note" style="margin:0 0 14px">${t("extAddBody")}</p>
+      <div class="addsrc"><input class="set-input" id="src-url" type="url" dir="ltr" placeholder="${esc(t("sourceUrlPh"))}" aria-label="${t("sourceUrl")}">
+      <button class="btn p" data-a="source-add">${ic("plus")}${t("addSource")}</button></div></div>
+    <div class="rh" style="margin-top:28px"><h2>${t("installedSources")}</h2></div>
+    ${srcs.length ? `<div class="egrid">${srcs.map((x) => `
+      <div class="ex"><div class="hd"><div class="eic" style="background:linear-gradient(135deg,#B92D40,#761D2C)">${ic("puzzle")}</div>
+        <div style="flex:1;min-width:0"><b>${esc(x.name)}</b><small dir="ltr" style="display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(x.baseUrl)}</small></div>
+        <span class="pill ${x.enabled ? "ok" : ""}"><i></i>${x.enabled ? t("enabled") : t("disabled")}</span></div>
+        ${x.description ? `<p>${esc(x.description)}</p>` : ""}
+        <div class="ft"><button class="btn s sm" data-a="source-toggle" data-id="${esc(x.id)}">${x.enabled ? t("disabled") : t("enabled")}</button>
+        <button class="btn d sm" data-a="source-remove" data-id="${esc(x.id)}">${ic("trash")}${t("remove")}</button></div></div>`).join("")}</div>`
+    : `<div class="pnl">${Empty("puzzle", t("noExt"), t("noExtBody"))}</div>`}
+    <div class="egrid" style="margin-top:14px"><div class="ex"><div class="hd"><div class="eic" style="background:linear-gradient(135deg,#28282D,#202024)">${ic("film")}</div>
       <div style="flex:1"><b>${t("catalog")}</b><small>${t("movies")} · ${t("tv")} · ${t("anime")}</small></div>
-      <span class="pill ok"><i></i>${t("connected")}</span></div>
-      <p>${t("extSoonBody")}</p></div></div>
-    <div style="margin-top:26px"><div class="pnl">${Empty("puzzle", t("extSoon"), t("extSoonBody"))}</div></div></div>`;
+      <span class="pill ok"><i></i>${t("connected")}</span></div></div></div></div>`;
 }
 
 const R = (l, d, c) => `<div class="sr"><div><b>${l}</b>${d ? `<small>${d}</small>` : ""}</div><div class="ctl2">${c}</div></div>`;
@@ -421,6 +487,74 @@ async function vSettings() {
     <div class="spn"><h2>${t(setSec)}</h2><p>${sub}</p>${b}</div></div></div>`;
 }
 
+// ---------- sources (user-installed, addon protocol) ----------
+const qualityOf = (st) => {
+  const m = `${st.name || ""} ${st.title || ""}`.match(/2160p|1080p|720p|480p|360p|4K/i);
+  return m ? m[0].toUpperCase().replace("4K", "4K") : "";
+};
+const sizeOf = (st) => {
+  const m = `${st.title || ""} ${st.name || ""}`.match(/(\d+(?:\.\d+)?)\s*(GB|MB)/i);
+  return m ? `${m[1]} ${m[2].toUpperCase()}` : "";
+};
+function streamRow(st) {
+  const idx = streamPool.push(st) - 1;
+  const q = qualityOf(st), size = sizeOf(st);
+  const title = (st.title || st.name || "Stream").split("\n")[0];
+  const sub = [st.name && st.title ? st.name.split("\n")[0] : "", size].filter(Boolean).join(" · ");
+  const badges = `${q ? `<span class="qbadge">${esc(q)}</span>` : ""}${!st.url && st.infoHash ? `<span class="tbadge">${t("torrent")}</span>` : ""}`;
+  if (st.url && /^https?:\/\//i.test(st.url))
+    return `<button class="stream" data-a="stream" data-i="${idx}">${ic("play")}<span class="stx"><b>${esc(title)}</b>${sub ? `<small>${esc(sub)}</small>` : ""}</span>${badges}</button>`;
+  if (st.infoHash) {
+    const magnet = `magnet:?xt=urn:btih:${encodeURIComponent(st.infoHash)}${st.fileIdx != null ? `&so=${st.fileIdx}` : ""}`;
+    return `<a class="stream" href="${esc(magnet)}" target="_blank" rel="noreferrer">${ic("download")}<span class="stx"><b>${esc(title)}</b><small>${esc(sub ? sub + " · " : "")}${t("openMagnet")}</small></span>${badges}</a>`;
+  }
+  return "";
+}
+async function openSources(item, episode = null) {
+  sourcesCtx = { item, episode };
+  streamPool = [];
+  const enabled = sourcesList().filter((x) => x.enabled);
+  const streamId = episode ? (episode.id || `${item.id}:${episode.season}:${episode.episode}`) : item.id;
+  const titleLine = esc(item.title) + (episode ? ` · S${episode.season} E${episode.episode}` : "");
+  modal(`<h3>${t("chooseSource")}</h3><p>${titleLine}</p>
+    <div id="src-body">
+    ${settings.streamUrl ? `<div class="src-group"><h4>${t("customStreamRow")}</h4>
+      <button class="stream" data-a="stream-custom">${ic("play")}<span class="stx"><b dir="ltr">${esc(settings.streamUrl)}</b></span></button></div>` : ""}
+    ${enabled.length ? enabled.map((x) => `<div class="src-group" id="src-${esc(x.id)}"><h4>${esc(x.name)}</h4>
+      <p class="src-note">${t("loadingStreams")}</p></div>`).join("")
+      : settings.streamUrl ? "" : `<div class="src-group"><h4>${t("noSources")}</h4><p class="src-note">${t("noSourcesBody")}</p></div>`}
+    </div>
+    <div class="src-actions">
+      ${item.trailer_youtube_id ? `<button class="btn s" data-a="src-trailer">${ic("film")}${t("watchTrailer")}</button>` : `<span id="src-trailer-slot"></span>`}
+      <button class="btn s" data-a="src-extensions">${ic("puzzle")}${t("addSource")}</button>
+      <button class="btn g" data-a="close">${t("cancel")}</button>
+    </div>`, true);
+  // trailer may only exist on full details
+  if (!item.trailer_youtube_id && invoke) {
+    invoke("get_details", { id: item.id, mediaType: item.media_type }).then((d) => {
+      if (d?.trailer_youtube_id && sourcesCtx?.item === item) {
+        item.trailer_youtube_id = d.trailer_youtube_id;
+        const slot = $("#src-trailer-slot");
+        if (slot) slot.outerHTML = `<button class="btn s" data-a="src-trailer">${ic("film")}${t("watchTrailer")}</button>`;
+      }
+    }).catch(() => {});
+  }
+  await Promise.all(enabled.map(async (x) => {
+    const box = document.getElementById(`src-${x.id}`);
+    try {
+      const data = await invoke("get_streams", { baseUrl: x.baseUrl, mediaType: item.media_type, id: streamId });
+      const streams = (data?.streams || []).filter((st) => st.url || st.infoHash);
+      if (!box || !document.body.contains(box)) return;
+      box.innerHTML = `<h4>${esc(x.name)}</h4>` + (streams.length
+        ? streams.slice(0, 40).map(streamRow).join("")
+        : `<p class="src-note">${t("noStreams")}</p>`);
+    } catch {
+      if (box && document.body.contains(box))
+        box.innerHTML = `<h4>${esc(x.name)}</h4><p class="src-note">${t("streamError")}</p>`;
+    }
+  }));
+}
+
 // ---------- player (design chrome, real playback) ----------
 let playerCleanup = null;
 const fmtTime = (s) => {
@@ -433,14 +567,17 @@ function closePlayer() {
   const el = $("#player"); el.className = "pl"; el.innerHTML = "";
   if (document.fullscreenElement) document.exitFullscreen?.().catch(() => {});
 }
-async function openPlayer(item) {
+async function openPlayer(item, opts = {}) {
   closePlayer();
   let full = item;
-  if (!settings.streamUrl && !item.trailer_youtube_id && invoke && item.id !== "__test__") {
+  if (!opts.streamUrl && !item.trailer_youtube_id && invoke && item.id !== "__test__") {
     try { full = { ...item, ...(await invoke("get_details", { id: item.id, mediaType: item.media_type })) }; } catch { /* keep */ }
   }
+  if (opts.episode) full = { ...full, episode_label: opts.episode.label };
   recordHistory(full);
-  if (settings.streamUrl) return renderVideoPlayer(full, settings.streamUrl);
+  if (opts.streamUrl) return renderVideoPlayer(full, opts.streamUrl);
+  if (opts.trailerOnly && full.trailer_youtube_id) return renderTrailerPlayer(full);
+  if (settings.streamUrl && item.id === "__test__") return renderVideoPlayer(full, settings.streamUrl);
   if (full.trailer_youtube_id) return renderTrailerPlayer(full);
   const el = $("#player");
   el.className = "pl show ready";
@@ -477,7 +614,7 @@ function renderVideoPlayer(item, url) {
   el.innerHTML = `<div class="vid"><video id="p-video" playsinline></video></div>
     <div class="vshade"></div>
     <div class="top"><button class="pib" data-a="pclose" aria-label="${t("back")}"><span class="flip">${ic("chevL")}</span></button>
-      <div><h4>${esc(item.title)}</h4><small>${kindLabel(item)}${item.year ? " · " + esc(item.year) : ""}</small></div></div>
+      <div><h4>${esc(item.title)}${item.episode_label ? " · " + esc(item.episode_label) : ""}</h4><small>${kindLabel(item)}${item.year ? " · " + esc(item.year) : ""}</small></div></div>
     <div class="ov l"><div class="in"><div class="spin"></div><p>${t("loading")}</p><div class="ldb"><i></i></div></div></div>
     <div class="ov e"><div class="in"><div class="eic2">${ic("alert")}</div><h3>${t("streamFail")}</h3>
       <div style="display:flex;gap:10px"><button class="btn p" data-a="psettings">${t("settings")}</button>
@@ -656,7 +793,54 @@ document.addEventListener("click", async (e) => {
       if (car) car.scrollBy({ left: (settings.lang === "ar" ? -1 : 1) * +el.dataset.d * car.clientWidth * 0.8, behavior: "smooth" });
     },
     open: () => openDetails(id, el.dataset.type),
-    watch: () => { e.stopPropagation(); if (item) openPlayer(item); },
+    watch: () => { e.stopPropagation(); if (item) openSources(item); },
+    episode: () => {
+      if (!currentItem) return;
+      const ep = (currentItem.episodes || []).find((x) => x.season === +el.dataset.season && x.episode === +el.dataset.ep);
+      if (ep) openSources(currentItem, { ...ep, label: `S${ep.season} E${ep.episode}` });
+    },
+    stream: () => {
+      const st = streamPool[+el.dataset.i];
+      if (!st?.url || !sourcesCtx) return;
+      closeModal();
+      openPlayer(sourcesCtx.item, { streamUrl: st.url, episode: sourcesCtx.episode });
+    },
+    "stream-custom": () => {
+      if (!sourcesCtx) return;
+      closeModal();
+      openPlayer(sourcesCtx.item, { streamUrl: settings.streamUrl, episode: sourcesCtx.episode });
+    },
+    "src-trailer": () => { if (sourcesCtx) { closeModal(); openPlayer(sourcesCtx.item, { trailerOnly: true }); } },
+    "src-extensions": () => { closeModal(); go("extensions"); },
+    "source-add": async () => {
+      const url = $("#src-url").value.trim();
+      if (!url || !invoke) return;
+      el.disabled = true;
+      try {
+        const man = await invoke("get_manifest", { url });
+        const resources = (man?.resources || []).map((r) => (typeof r === "string" ? r : r?.name));
+        if (!man?.name || !resources.includes("stream")) throw new Error("invalid");
+        const baseUrl = url.replace(/\/manifest\.json$/i, "").replace(/\/$/, "");
+        const list = sourcesList().filter((x) => x.baseUrl !== baseUrl);
+        list.push({ id: baseUrl, baseUrl, name: man.name, description: man.description || "",
+          version: man.version || "", enabled: true });
+        saveSources(list);
+        toast(t("sourceAdded"), "puzzle");
+        render();
+      } catch {
+        toast(t("invalidSource"), "alert");
+        el.disabled = false;
+      }
+    },
+    "source-toggle": () => {
+      saveSources(sourcesList().map((x) => x.id === id ? { ...x, enabled: !x.enabled } : x));
+      render();
+    },
+    "source-remove": () => {
+      saveSources(sourcesList().filter((x) => x.id !== id));
+      toast(t("sourceRemoved"), "trash");
+      render();
+    },
     wl: () => {
       e.stopPropagation();
       if (!item) return;
@@ -683,6 +867,13 @@ document.addEventListener("click", async (e) => {
       localStorage.setItem("mivo-history", "[]"); toast(t("histCleared"), "trash"); render();
     }),
     sec: () => { setSec = el.dataset.k; render(); },
+    season: () => {
+      selSeason = +el.dataset.k;
+      $$("#seasons button").forEach((b) => b.classList.toggle("on", +b.dataset.k === selSeason));
+      const box = $("#episodes");
+      if (box && currentItem) box.innerHTML = episodesHtml(currentItem, selSeason);
+    },
+    trailer: () => { if (item) openPlayer(item, { trailerOnly: true }); },
     lang: () => { settings.lang = el.dataset.v; saveSettings(); applyLang(); render(); },
     "stream-save": () => {
       settings.streamUrl = $("#stream-url").value.trim(); saveSettings();
