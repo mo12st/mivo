@@ -8,51 +8,15 @@
 </head>
 <body>
   <header class="topbar">
-    <div class="logo" aria-label="mivo">m<span class="logo-i">ı<span class="logo-dot"></span></span>vo</div>
+    <div class="logo">m<span class="logo-i">i</span>vo</div>
     <nav class="nav">
-      <a href="#" class="nav-link active">الرئيسية</a>
-      <a href="#" class="nav-link">اكتشف</a>
-      <a href="#" class="nav-link">مكتبتي</a>
-      <a href="#" class="nav-link">بحث</a>
+      <button class="nav-btn active" data-view="home">الرئيسية</button>
+      <button class="nav-btn" data-view="discover">اكتشف</button>
+      <button class="nav-btn" data-view="library">مكتبتي</button>
+      <button class="nav-btn" data-view="search">بحث</button>
     </nav>
   </header>
-
-  <main>
-    <section class="hero" id="hero">
-      <div class="hero-gradient"></div>
-      <div class="hero-content">
-        <p class="hero-eyebrow">ميفو للكمبيوتر</p>
-        <h1 class="hero-title" id="hero-title">أهلًا بيك في ميفو</h1>
-        <p class="hero-plot" id="hero-plot">
-          تجربة سينمائية عربية على ويندوز. المحتوى لسه بيتحضّر — أول ما المصادر تتوصل هتظهر هنا.
-        </p>
-        <div class="hero-actions">
-          <button class="btn btn-play" id="hero-play" disabled>
-            <span class="play-triangle" aria-hidden="true"></span>
-            تشغيل
-          </button>
-          <button class="btn btn-ghost" id="hero-list" disabled>قائمتي</button>
-        </div>
-      </div>
-    </section>
-
-    <section class="rail-section">
-      <h2 class="rail-title">الأكثر مشاهدة</h2>
-      <div class="rail" id="rail-trending"></div>
-      <p class="empty-state" id="empty-trending" hidden>لا يوجد محتوى بعد. هنضيف العناوين هنا أول ما تتوصل المصادر.</p>
-    </section>
-
-    <section class="rail-section">
-      <h2 class="rail-title">أكمل المشاهدة</h2>
-      <div class="rail" id="rail-continue"></div>
-      <p class="empty-state" id="empty-continue" hidden>لسه ما بدأتش مشاهدة حاجة. اللي هتشوفه هيظهر هنا عشان تكمل من مكان ما وقفت.</p>
-    </section>
-  </main>
-
-  <footer class="footer">
-    <span id="app-info">Mivo</span>
-  </footer>
-
+  <main id="app"></main>
   <script src="main.js"></script>
 </body>
 </html>
