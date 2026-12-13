@@ -84,9 +84,9 @@ fn item_of(v: &Value) -> Option<Item> {
     let title = s(v, "name")?;
     let media_type = s(v, "type").unwrap_or_else(|| "movie".to_string());
     let kind = if media_type == "series" {
-        "مسلسل".to_string()
+        "Series".to_string()
     } else {
-        "فيلم".to_string()
+        "Movie".to_string()
     };
     Some(Item {
         id,
@@ -109,13 +109,13 @@ async fn fetch_json(url: &str) -> Result<Value, String> {
         .get(url)
         .send()
         .await
-        .map_err(|_| "تعذر الاتصال بالإنترنت".to_string())?;
+        .map_err(|_| "Could not connect to the internet".to_string())?;
     if !resp.status().is_success() {
-        return Err(format!("الخادم رد بـ {}", resp.status().as_u16()));
+        return Err(format!("Server responded with {}", resp.status().as_u16()));
     }
     resp.json::<Value>()
         .await
-        .map_err(|_| "وصلت بيانات غير صالحة".to_string())
+        .map_err(|_| "Received invalid data".to_string())
 }
 
 async fn fetch_rail(title: &str, url: &str) -> Option<Rail> {
@@ -146,10 +146,10 @@ async fn get_home() -> Result<HomeData, String> {
         }
     }
     let specs: [(&str, String); 4] = [
-        ("أفلام رائجة", format!("{BASE}/catalog/movie/top.json")),
-        ("مسلسلات رائجة", format!("{BASE}/catalog/series/top.json")),
-        ("أكشن", format!("{BASE}/catalog/movie/top/genre=Action.json")),
-        ("دراما", format!("{BASE}/catalog/series/top/genre=Drama.json")),
+        ("Trending Movies", format!("{BASE}/catalog/movie/top.json")),
+        ("Trending Series", format!("{BASE}/catalog/series/top.json")),
+        ("Action", format!("{BASE}/catalog/movie/top/genre=Action.json")),
+        ("Drama", format!("{BASE}/catalog/series/top/genre=Drama.json")),
     ];
     let mut rails: Vec<Rail> = Vec::new();
     for (title, url) in specs.iter() {
@@ -158,7 +158,7 @@ async fn get_home() -> Result<HomeData, String> {
         }
     }
     if rails.is_empty() {
-        return Err("تعذر تحميل المحتوى. اتأكد من الإنترنت وحاول تاني.".to_string());
+        return Err("Could not load content. Check your connection and try again.".to_string());
     }
     let hero = rails
         .iter()
@@ -177,8 +177,8 @@ async fn get_details(id: String, media_type: String) -> Result<Item, String> {
     let kind = if media_type == "series" { "series" } else { "movie" };
     let url = format!("{BASE}/meta/{kind}/{id}.json");
     let data = fetch_json(&url).await?;
-    let meta = data.get("meta").ok_or("العنوان غير موجود")?;
-    item_of(meta).ok_or_else(|| "العنوان غير موجود".to_string())
+    let meta = data.get("meta").ok_or("Title not found")?;
+    item_of(meta).ok_or_else(|| "Title not found".to_string())
 }
 
 #[tauri::command]

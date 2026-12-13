@@ -43,8 +43,9 @@ function renderHome() {
       <div class="meta">${metaLine(h)}</div>
       <p class="overview">${esc(h.overview || "")}</p>
       <div class="actions">
-        <button class="btn btn-play" id="hero-play">▶ تشغيل</button>
-        <button class="btn btn-ghost" id="hero-list">${inList(h.id) ? "✓ في قائمتي" : "+ قائمتي"}</button>
+        <button class="btn btn-play" id="hero-play">▶ Play</button>
+        <button class="btn btn-ghost" id="hero-info">ⓘ More Info</button>
+        <button class="btn btn-ghost" id="hero-list">${inList(h.id) ? "✓ In My List" : "+ My List"}</button>
       </div></div></section>` : ""}
     <div class="rails">${home.rails.map((r) => `
       <section class="rail"><h2>${esc(r.title)}</h2>
@@ -53,7 +54,8 @@ function renderHome() {
   bindCards();
   if (h) {
     document.getElementById("hero-play").onclick = () => openDetails(h.id, h.media_type);
-    document.getElementById("hero-list").onclick = (e) => { toggleList(h); e.target.textContent = inList(h.id) ? "✓ في قائمتي" : "+ قائمتي"; };
+    document.getElementById("hero-info").onclick = () => openDetails(h.id, h.media_type);
+    document.getElementById("hero-list").onclick = (e) => { toggleList(h); e.target.textContent = inList(h.id) ? "✓ In My List" : "+ My List"; };
   }
   window.scrollTo(0, 0);
 }
@@ -69,16 +71,16 @@ function renderGrid(view, title, items, emptyText) {
 
 function renderSearch() {
   setNav("search");
-  app.innerHTML = `<div class="page"><h1>بحث</h1>
-    <input class="searchbox" id="q" type="search" placeholder="ابحث عن فيلم أو مسلسل…" autofocus>
+  app.innerHTML = `<div class="page"><h1>Search</h1>
+    <input class="searchbox" id="q" type="search" placeholder="Search movies and series…" autofocus>
     <div id="results"></div></div>`;
   const q = document.getElementById("q"), res = document.getElementById("results");
   const draw = () => {
     const needle = q.value.trim().toLowerCase();
     const hits = needle ? allItems.filter((i) => i.title.toLowerCase().includes(needle)) : [];
-    res.innerHTML = !needle ? `<div class="empty">اكتب اسم العنوان للبحث في الكتالوج</div>`
+    res.innerHTML = !needle ? `<div class="empty">Type a title to search the catalog</div>`
       : hits.length ? `<div class="grid">${hits.map(card).join("")}</div>`
-      : `<div class="empty">لا توجد نتائج لـ «${esc(q.value.trim())}»</div>`;
+      : `<div class="empty">No results for "${esc(q.value.trim())}"</div>`;
     bindCards(res);
   };
   q.addEventListener("input", draw);
@@ -95,7 +97,7 @@ async function openDetails(id, mediaType) {
   if (!item) return;
   setNav("");
   app.innerHTML = `
-    <button class="btn btn-ghost back" id="back">→ رجوع</button>
+    <button class="btn btn-ghost back" id="back">← Back</button>
     <section class="details-hero" style="background-image:url('${esc(item.backdrop_url || item.poster_url)}')">
       <div class="details-inner">
         <img class="poster" src="${esc(item.poster_url)}" alt="${esc(item.title)}">
@@ -103,12 +105,12 @@ async function openDetails(id, mediaType) {
         <div class="meta">${metaLine(item)}</div>
         <p class="overview">${esc(item.overview || "")}</p>
         <div class="actions">
-          <button class="btn btn-ghost" id="d-list">${inList(item.id) ? "✓ في قائمتي" : "+ قائمتي"}</button>
+          <button class="btn btn-ghost" id="d-list">${inList(item.id) ? "✓ In My List" : "+ My List"}</button>
         </div>
-        ${item.cast?.length ? `<p class="cast">بطولة: ${esc(item.cast.join("، "))}</p>` : ""}
+        ${item.cast?.length ? `<p class="cast">Starring: ${esc(item.cast.join(", "))}</p>` : ""}
         </div></div></section>`;
   document.getElementById("back").onclick = renderHome;
-  document.getElementById("d-list").onclick = (e) => { toggleList(item); e.target.textContent = inList(item.id) ? "✓ في قائمتي" : "+ قائمتي"; };
+  document.getElementById("d-list").onclick = (e) => { toggleList(item); e.target.textContent = inList(item.id) ? "✓ In My List" : "+ My List"; };
   window.scrollTo(0, 0);
 }
 
@@ -117,20 +119,20 @@ function skeleton() {
 }
 function errorState(msg) {
   app.innerHTML = `<div class="error"><p>${esc(msg)}</p>
-    <button class="btn btn-play" id="retry">إعادة المحاولة</button></div>`;
+    <button class="btn btn-play" id="retry">Retry</button></div>`;
   document.getElementById("retry").onclick = load;
 }
 
 async function load() {
   skeleton();
-  if (!invoke) { errorState("التطبيق يحتاج بيئة سطح المكتب لتحميل المحتوى."); return; }
+  if (!invoke) { errorState("The desktop app is required to load content."); return; }
   try {
     home = await invoke("get_home");
     const seen = new Set();
     allItems = home.rails.flatMap((r) => r.items).filter((i) => !seen.has(i.id) && seen.add(i.id));
     renderHome();
   } catch (e) {
-    errorState(typeof e === "string" ? e : "تعذر تحميل المحتوى. حاول تاني.");
+    errorState(typeof e === "string" ? e : "Could not load content. Please try again.");
   }
 }
 
@@ -138,8 +140,8 @@ document.querySelectorAll(".nav-btn").forEach((b) => b.addEventListener("click",
   if (!home) return;
   const v = b.dataset.view;
   if (v === "home") renderHome();
-  else if (v === "discover") renderGrid("discover", "اكتشف", allItems, "لا يوجد محتوى بعد");
-  else if (v === "library") renderGrid("library", "مكتبتي", myList(), "قائمتك فاضية. ضيف عناوين من زر «قائمتي».");
+  else if (v === "discover") renderGrid("discover", "Discover", allItems, "No content yet");
+  else if (v === "library") renderGrid("library", "My List", myList(), "Your list is empty. Add titles with the My List button.");
   else if (v === "search") renderSearch();
 }));
 
