@@ -210,7 +210,7 @@ def playback_probe():
         landscape_checks = 0
         no_skip_checks = 0
         retaps = 0
-        deadline = time.time() + 220
+        deadline = time.time() + 340
         while time.time() < deadline:
             time.sleep(8)
             nodes = dump()
@@ -242,11 +242,17 @@ def playback_probe():
                         shot("probe-player")
                         tap(max(w, h) // 2, min(w, h) // 2)
                         time.sleep(2)
-                        shot("probe-player-controls")
-                        log("player-playing", "landscape, no loading UI; captured frames")
-                        return "player"
+                        # Verify the chrome actually appeared: a buffering
+                        # spinner is also landscape with no loading UI in the
+                        # tree, and declaring "playing" then captures nothing.
+                        if player_visible(dump()):
+                            shot("probe-player-controls")
+                            log("player-playing", "chrome verified after centre tap")
+                            return "player"
+                        log("player-wait", "landscape but no chrome yet; still loading")
+                        no_skip_checks = 0
                     tap(max(w, h) // 2, min(w, h) // 2)
-                if landscape_checks >= 18:
+                if landscape_checks >= 32:
                     return "no-links"
                 continue
             again = find_play(nodes)
