@@ -323,6 +323,240 @@ async fn get_streams(base_url: String, media_type: String, id: String) -> Result
     fetch_json(&url).await
 }
 
+
+// ---------- native providers (Rust) ----------
+// Provider engine: each built-in provider implements search + links over
+// plain HTTP. First provider: TopCinema (Arabic, WordPress search,
+// watch page carries a static embed iframe). Verified 2026-12-14:
+//   GET https://topcineema.com/?s=<query>          -> result links
+//   GET <title>/watch/                             -> <iframe src=embed>
+// The embed host is Cloudflare-gated for plain HTTP, so links are
+// returned as kind="embed" and played in an iframe by the frontend
+// (WebView2 is a real browser), never faked as direct streams.
+
+#[derive(Debug, Clone, Serialize)]
+pub struct ProviderResult {
+    pub provider: String,
+    pub title: String,
+    pub url: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct ProviderStream {
+    pub provider: String,
+    pub name: String,
+    pub quality: Option<String>,
+    pub url: String,
+    pub kind: String, // "embed" | "hls" | "mp4"
+}
+
+async fn fetch_text(url: &str) -> Result<String, String> {
+    let resp = client()?
+        .get(url)
+        .header("Accept-Language", "ar,en;q=0.8")
+        .send()
+        .await
+        .map_err(|e| e.to_string())?;
+    if !resp.status().is_success() {
+        return Err(format!("HTTP {}", resp.status()));
+    }
+    resp.text().await.map_err(|e| e.to_string())
+}
+
+fn url_encode(q: &str) -> String {
+    let mut out = String::new();
+    for b in q.bytes() {
+        match b {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => {
+                out.push(b as char)
+            }
+            b' ' => out.push('+'),
+            _ => out.push_str(&format!("%{b:02X}")),
+        }
+    }
+    out
+}
+
+/// All href="..." values in document order (no regex crate needed).
+fn hrefs(html: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut rest = html;
+    while let Some(i) = rest.find("href=\"") {
+        rest = &rest[i + 6..];
+        if let Some(j) = rest.find('"') {
+            out.push(rest[..j].to_string());
+            rest = &rest[j..];
+        } else {
+            break;
+        }
+    }
+    out
+}
+
+fn html_unescape(t: &str) -> String {
+    t.replace("&amp;", "&")
+        .replace("&quot;", "\"")
+        .replace("&#039;", "'")
+        .replace("&lt;", "<")
+        .replace("&gt;", ">")
+}
+
+/// Percent-decode a URL path segment for display/matching.
+fn pct_decode(t: &str) -> String {
+    let bytes = t.as_bytes();
+    let mut out: Vec<u8> = Vec::new();
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'%' && i + 2 < bytes.len() {
+            if let Ok(n) = u8::from_str_radix(&t[i + 1..i + 3], 16) {
+                out.push(n);
+                i += 3;
+                continue;
+            }
+        }
+        out.push(bytes[i]);
+        i += 1;
+    }
+    String::from_utf8_lossy(&out).to_string()
+}
+
+const TOPCINEMA: &str = "https://topcineema.com";
+
+async fn topcinema_search(query: &str) -> Result<Vec<ProviderResult>, String> {
+    let url = format!("{TOPCINEMA}/?s={}", url_encode(query));
+    let html = fetch_text(&url).await?;
+    let mut seen = std::collections::HashSet::new();
+    let mut out = Vec::new();
+    for h in hrefs(&html) {
+        let h = html_unescape(&h);
+        // Title pages live at topcineema.com/<slug>/ ; skip nav/search/watch.
+        if !h.starts_with(&format!("{TOPCINEMA}/")) || h.contains("?s=") || h.ends_with("/watch/") {
+            continue;
+        }
+        let slug = h.trim_start_matches(&format!("{TOPCINEMA}/")).trim_matches('/');
+        if slug.is_empty() || slug.contains('/') || slug.len() < 8 {
+            continue;
+        }
+        if !seen.insert(h.clone()) {
+            continue;
+        }
+        let title = pct_decode(slug).replace('-', " ");
+        out.push(ProviderResult {
+            provider: "TopCinema".to_string(),
+            title,
+            url: h,
+        });
+        if out.len() >= 30 {
+            break;
+        }
+    }
+    Ok(out)
+}
+
+async fn topcinema_links(page_url: &str) -> Result<Vec<ProviderStream>, String> {
+    let watch = if page_url.ends_with("/watch/") {
+        page_url.to_string()
+    } else {
+        format!("{}/watch/", page_url.trim_end_matches('/'))
+    };
+    let html = fetch_text(&watch).await?;
+    let mut out = Vec::new();
+    let mut rest = html.as_str();
+    while let Some(i) = rest.find("<iframe") {
+        rest = &rest[i..];
+        if let Some(j) = rest.find("src=\"") {
+            let after = &rest[j + 5..];
+            if let Some(k) = after.find('"') {
+                let src = html_unescape(&after[..k]);
+                if src.starts_with("http") && !src.contains("youtube") {
+                    out.push(ProviderStream {
+                        provider: "TopCinema".to_string(),
+                        name: "Watch".to_string(),
+                        quality: None,
+                        url: src,
+                        kind: "embed".to_string(),
+                    });
+                }
+                rest = &after[k..];
+                continue;
+            }
+        }
+        break;
+    }
+    Ok(out)
+}
+
+/// Built-in native providers available on desktop (internalName match
+/// lights up repository extensions with the same internalName).
+#[tauri::command]
+fn native_providers() -> Vec<Value> {
+    vec![serde_json::json!({
+        "internalName": "TopCinema",
+        "name": "TopCinema",
+        "language": "ar",
+        "description": "Arabic movies and series, native desktop provider."
+    })]
+}
+
+#[tauri::command]
+async fn provider_search(provider: String, query: String) -> Result<Vec<ProviderResult>, String> {
+    match provider.as_str() {
+        "TopCinema" => topcinema_search(&query).await,
+        _ => Err("Provider not available on desktop yet".to_string()),
+    }
+}
+
+#[tauri::command]
+async fn provider_links(provider: String, url: String) -> Result<Vec<ProviderStream>, String> {
+    match provider.as_str() {
+        "TopCinema" => topcinema_links(&url).await,
+        _ => Err("Provider not available on desktop yet".to_string()),
+    }
+}
+
+// ---------- CloudStream repository import (MegaRepo etc.) ----------
+// repo.json: {name, description, manifestVersion, pluginLists:[url...]}
+// each plugin list: [{name, internalName, version, url, description,
+// language, tvTypes, iconUrl, fileSize, status, authors, apiVersion}]
+// Android .cs3 plugins cannot execute in Tauri; the frontend shows
+// them honestly and lights up ones with a native implementation.
+
+#[tauri::command]
+async fn fetch_repository(url: String) -> Result<Value, String> {
+    let mut url = url.trim().to_string();
+    if let Some(rest) = url.strip_prefix("cloudstreamrepo://") {
+        url = format!("https://{rest}");
+    }
+    if !url.starts_with("https://") && !url.starts_with("http://") {
+        return Err("Repository URL must start with https:// or cloudstreamrepo://".to_string());
+    }
+    let repo = fetch_json(&url).await?;
+    let lists = repo
+        .get("pluginLists")
+        .and_then(|x| x.as_array())
+        .cloned()
+        .unwrap_or_default();
+    if lists.is_empty() {
+        return Err("Not a repository: no pluginLists found".to_string());
+    }
+    let mut plugins: Vec<Value> = Vec::new();
+    for l in &lists {
+        if let Some(u) = l.as_str() {
+            if let Ok(data) = fetch_json(u).await {
+                if let Some(arr) = data.as_array() {
+                    plugins.extend(arr.iter().cloned());
+                }
+            }
+        }
+    }
+    Ok(serde_json::json!({
+        "name": s(&repo, "name").unwrap_or_else(|| "Repository".to_string()),
+        "description": s(&repo, "description"),
+        "url": url,
+        "plugins": plugins,
+    }))
+}
+
 #[tauri::command]
 fn app_info() -> AppInfo {
     AppInfo {
@@ -335,7 +569,7 @@ fn app_info() -> AppInfo {
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
-        .invoke_handler(tauri::generate_handler![get_home, get_details, get_manifest, get_streams, app_info])
+        .invoke_handler(tauri::generate_handler![get_home, get_details, get_manifest, get_streams, native_providers, provider_search, provider_links, fetch_repository, app_info])
         .run(tauri::generate_context!())
         .expect("error while running Mivo desktop");
 }

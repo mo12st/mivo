@@ -55,6 +55,7 @@ const STR = {
     customStreamRow:"Custom stream (Settings)",loadingStreams:"Loading streams…",extAddBody:"Paste a source manifest URL to install it. Streams from enabled sources appear when you press Play.",
     noExt:"No sources installed",noExtBody:"Add your first source above. Nothing is preinstalled.",
     trailersExtras:"Trailers & Extras",playTrailer:"Play trailer",castCrew:"Cast & Crew",episodesCount:(n)=>`${n} episode${n===1?"":"s"}`,oldestFirst:"Oldest first",newestFirst:"Newest first",watched:"Watched",upNext:"Up next",startHere:"Start here",resumeEp:(se,ep)=>`Resume S${se} · E${ep}`,spoilerBlur:"Blur unwatched episode summaries",spoilerBlurBody:"Hover an episode to reveal its summary.",downloadEp:"Download episode",
+    builtIn:"Built-in providers",ready:"Ready",notDesktop:"Not yet available on desktop",addRepo:"Add repository",repoUrlPh:"https://…/repo.json or cloudstreamrepo://…",repoBody:"Paste a repository URL (like MegaRepo). Its extensions are listed here; ones with a native desktop provider light up as Ready and work in Play. Android plugin code itself cannot run on desktop.",repositories:"Repositories",extensionsCount:(n)=>`${n} extensions`,searchExt:"Search extensions…",repoAdded:"Repository added",repoRemoved:"Repository removed",invalidRepo:"That URL did not return a valid repository.",removeRepo:"Remove repository",refresh:"Refresh",
     rails:{"Trending Movies":"Trending Movies","Trending Series":"Trending Series",Anime:"Anime",Action:"Action",Drama:"Drama"},
   },
   ar: {
@@ -98,6 +99,7 @@ const STR = {
     customStreamRow:"رابط مخصص (الإعدادات)",loadingStreams:"جارٍ تحميل الروابط…",extAddBody:"الصق رابط بيان مصدر عشان تثبته. روابط المصادر المفعّلة هتظهر لما تدوس تشغيل.",
     noExt:"لا توجد مصادر مثبتة",noExtBody:"ضيف أول مصدر فوق. مفيش حاجة مثبتة مسبقًا.",
     trailersExtras:"الإعلانات والإضافات",playTrailer:"تشغيل الإعلان",castCrew:"الطاقم وفريق العمل",episodesCount:(n)=>`${n} حلقة`,oldestFirst:"الأقدم أولًا",newestFirst:"الأحدث أولًا",watched:"تمت مشاهدتها",upNext:"التالي",startHere:"ابدأ من هنا",resumeEp:(se,ep)=>`متابعة م${se} · ح${ep}`,spoilerBlur:"تمويه ملخصات الحلقات غير المشاهدة",spoilerBlurBody:"مرّر فوق الحلقة عشان يظهر ملخصها.",downloadEp:"تنزيل الحلقة",
+    builtIn:"المصادر المدمجة",ready:"جاهز",notDesktop:"غير متاح على الكمبيوتر بعد",addRepo:"إضافة مستودع",repoUrlPh:"https://…/repo.json أو cloudstreamrepo://…",repoBody:"الصق رابط مستودع (زي MegaRepo). إضافاته هتظهر هنا؛ اللي ليها نسخة أصلية للكمبيوتر هتنوّر «جاهز» وتشتغل في التشغيل. كود إضافات الأندرويد نفسه مبيشتغلش على الكمبيوتر.",repositories:"المستودعات",extensionsCount:(n)=>`${n} إضافة`,searchExt:"ابحث في الإضافات…",repoAdded:"اتضاف المستودع",repoRemoved:"اتشال المستودع",invalidRepo:"الرابط ده مرجّعش مستودع صالح.",removeRepo:"حذف المستودع",refresh:"تحديث",
     rails:{"Trending Movies":"أفلام رائجة","Trending Series":"مسلسلات رائجة",Anime:"أنمي",Action:"أكشن",Drama:"دراما"},
   },
 };
@@ -138,6 +140,13 @@ function recordHistory(item) {
 }
 const sourcesList = () => store("mivo-sources", []);
 const saveSources = (a) => localStorage.setItem("mivo-sources", JSON.stringify(a));
+const NATIVE_PROVIDERS = [{ internalName: "TopCinema", name: "TopCinema", language: "ar",
+  description: "Arabic movies and series, native desktop provider." }];
+const providerState = () => store("mivo-providers", {});
+const providerEnabled = (n) => providerState()[n] !== false;
+const reposList = () => store("mivo-repos", []);
+const saveRepos = (a) => localStorage.setItem("mivo-repos", JSON.stringify(a));
+const extState = () => store("mivo-ext-state", {});
 let streamPool = [], sourcesCtx = null;
 const byId = (id) => allItems.find((i) => i.id === id) || myList().find((i) => i.id === id) || favs().find((i) => i.id === id) || historyList().find((h) => h.item.id === id)?.item;
 const yearNum = (i) => parseInt(String(i.year || "").slice(0, 4), 10) || 0;
@@ -492,8 +501,46 @@ function vDownloads() {
 
 function vExtensions() {
   const srcs = sourcesList();
+  const repos = reposList();
+  const exts = extState();
+  const nativeNames = new Set(NATIVE_PROVIDERS.map((x) => x.internalName));
+  const repoSection = (repo) => {
+    const q = (window.__extQ || "").toLowerCase();
+    const plugins = (repo.plugins || []).filter((pl) =>
+      !q || `${pl.name || ""} ${pl.internalName || ""}`.toLowerCase().includes(q));
+    return `<div class="rh" style="margin-top:28px"><h2>${esc(repo.name)}</h2>
+      <span class="src-note">${t("extensionsCount")((repo.plugins || []).length)}</span>
+      <span style="flex:1"></span>
+      <input class="set-input" id="ext-q" type="search" placeholder="${esc(t("searchExt"))}" value="${esc(window.__extQ || "")}" style="max-width:240px">
+      <button class="btn d sm" data-a="repo-remove" data-id="${esc(repo.url)}">${ic("trash")}${t("removeRepo")}</button></div>
+      ${repo.description ? `<p class="src-note">${esc(repo.description)}</p>` : ""}
+      <div class="egrid">${plugins.slice(0, 120).map((pl) => {
+        const ready = nativeNames.has(pl.internalName);
+        const on = exts[pl.internalName] !== false;
+        return `<div class="ex"><div class="hd">
+          ${pl.iconUrl ? `<img class="eic" src="${esc(pl.iconUrl)}" alt="" style="object-fit:cover">`
+            : `<div class="eic" style="background:linear-gradient(135deg,#28282D,#202024)">${ic("puzzle")}</div>`}
+          <div style="flex:1;min-width:0"><b>${esc(pl.name || pl.internalName || "")}</b>
+          <small dir="ltr" style="display:block">${esc(pl.internalName || "")}${pl.version ? " · v" + esc(pl.version) : ""}${pl.language ? " · " + esc(pl.language) : ""}</small></div>
+          <span class="pill ${ready ? "ok" : ""}"><i></i>${ready ? t("ready") : t("notDesktop")}</span></div>
+          ${pl.description ? `<p>${esc(String(pl.description).slice(0, 160))}</p>` : ""}
+          <div class="ft"><button class="btn s sm" data-a="ext-toggle" data-id="${esc(pl.internalName || "")}">${on ? t("disabled") : t("enabled")}</button></div></div>`;
+      }).join("")}</div>`;
+  };
   return `<div class="vin"><div class="ph"><div><h1>${t("extensions")}</h1><p>${t("extSub")}</p></div></div>
-    <div class="pnl"><h3 style="margin:0 0 6px">${t("addSource")}</h3>
+    <div class="rh"><h2>${t("builtIn")}</h2></div>
+    <div class="egrid">${NATIVE_PROVIDERS.map((x) => `
+      <div class="ex"><div class="hd"><div class="eic" style="background:linear-gradient(135deg,#B92D40,#761D2C)">${ic("film")}</div>
+        <div style="flex:1;min-width:0"><b>${esc(x.name)}</b><small dir="ltr" style="display:block">${esc(x.internalName)} · ${esc(x.language)}</small></div>
+        <span class="pill ok"><i></i>${t("ready")}</span></div>
+        <p>${esc(x.description)}</p>
+        <div class="ft"><button class="btn s sm" data-a="provider-toggle" data-id="${esc(x.internalName)}">${providerEnabled(x.internalName) ? t("disabled") : t("enabled")}</button></div></div>`).join("")}</div>
+    <div class="pnl" style="margin-top:28px"><h3 style="margin:0 0 6px">${t("addRepo")}</h3>
+      <p class="src-note" style="margin:0 0 14px">${t("repoBody")}</p>
+      <div class="addsrc"><input class="set-input" id="repo-url" type="url" dir="ltr" placeholder="${esc(t("repoUrlPh"))}">
+      <button class="btn p" data-a="repo-add">${ic("plus")}${t("addRepo")}</button></div></div>
+    ${repos.map(repoSection).join("")}
+    <div class="pnl" style="margin-top:28px"><h3 style="margin:0 0 6px">${t("addSource")}</h3>
       <p class="src-note" style="margin:0 0 14px">${t("extAddBody")}</p>
       <div class="addsrc"><input class="set-input" id="src-url" type="url" dir="ltr" placeholder="${esc(t("sourceUrlPh"))}" aria-label="${t("sourceUrl")}">
       <button class="btn p" data-a="source-add">${ic("plus")}${t("addSource")}</button></div></div>
@@ -584,15 +631,18 @@ async function openSources(item, episode = null) {
   sourcesCtx = { item, episode };
   streamPool = [];
   const enabled = sourcesList().filter((x) => x.enabled);
+  const providers = NATIVE_PROVIDERS.filter((x) => providerEnabled(x.internalName) && extState()[x.internalName] !== false);
   const streamId = episode ? (episode.id || `${item.id}:${episode.season}:${episode.episode}`) : item.id;
   const titleLine = esc(item.title) + (episode ? ` · S${episode.season} E${episode.episode}` : "");
   modal(`<h3>${t("chooseSource")}</h3><p>${titleLine}</p>
     <div id="src-body">
     ${settings.streamUrl ? `<div class="src-group"><h4>${t("customStreamRow")}</h4>
       <button class="stream" data-a="stream-custom">${ic("play")}<span class="stx"><b dir="ltr">${esc(settings.streamUrl)}</b></span></button></div>` : ""}
+    ${providers.map((x) => `<div class="src-group" id="prov-${esc(x.internalName)}"><h4>${esc(x.name)}</h4>
+      <p class="src-note">${t("loadingStreams")}</p></div>`).join("")}
     ${enabled.length ? enabled.map((x) => `<div class="src-group" id="src-${esc(x.id)}"><h4>${esc(x.name)}</h4>
       <p class="src-note">${t("loadingStreams")}</p></div>`).join("")
-      : settings.streamUrl ? "" : `<div class="src-group"><h4>${t("noSources")}</h4><p class="src-note">${t("noSourcesBody")}</p></div>`}
+      : providers.length || settings.streamUrl ? "" : `<div class="src-group"><h4>${t("noSources")}</h4><p class="src-note">${t("noSourcesBody")}</p></div>`}
     </div>
     <div class="src-actions">
       ${item.trailer_youtube_id ? `<button class="btn s" data-a="src-trailer">${ic("film")}${t("watchTrailer")}</button>` : `<span id="src-trailer-slot"></span>`}
@@ -609,6 +659,34 @@ async function openSources(item, episode = null) {
       }
     }).catch(() => {});
   }
+  await Promise.all(providers.map(async (prov) => {
+    const box = document.getElementById(`prov-${prov.internalName}`);
+    try {
+      const q = episode ? `${item.title} ${episode.season} ${episode.episode}` : `${item.title} ${item.year || ""}`.trim();
+      const results = await invoke("provider_search", { provider: prov.internalName, query: q });
+      const norm = (x) => x.toLowerCase().replace(/[^a-z0-9 ]/g, " ").split(/\s+/).filter(Boolean);
+      const want = norm(item.title);
+      const scored = (results || []).map((r) => {
+        const got = norm(r.title);
+        let score = want.filter((w) => got.includes(w)).length;
+        if (episode && got.includes(String(episode.episode))) score += 2;
+        return { r, score };
+      }).filter((x) => x.score >= Math.min(2, want.length)).sort((a, b) => b.score - a.score);
+      if (!box || !document.body.contains(box)) return;
+      if (!scored.length) { box.innerHTML = `<h4>${esc(prov.name)}</h4><p class="src-note">${t("noStreams")}</p>`; return; }
+      const links = await invoke("provider_links", { provider: prov.internalName, url: scored[0].r.url });
+      if (!box || !document.body.contains(box)) return;
+      box.innerHTML = `<h4>${esc(prov.name)}</h4>` + ((links || []).length
+        ? links.map((l) => {
+            const idx = streamPool.push({ url: l.url, name: l.name, title: scored[0].r.title, kind: l.kind }) - 1;
+            return `<button class="stream" data-a="stream" data-i="${idx}">${ic("play")}<span class="stx"><b>${esc(l.name)}</b><small dir="auto">${esc(scored[0].r.title)}</small></span>${l.quality ? `<span class="qbadge">${esc(l.quality)}</span>` : ""}</button>`;
+          }).join("")
+        : `<p class="src-note">${t("noStreams")}</p>`);
+    } catch {
+      if (box && document.body.contains(box))
+        box.innerHTML = `<h4>${esc(prov.name)}</h4><p class="src-note">${t("streamError")}</p>`;
+    }
+  }));
   await Promise.all(enabled.map(async (x) => {
     const box = document.getElementById(`src-${x.id}`);
     try {
@@ -645,6 +723,7 @@ async function openPlayer(item, opts = {}) {
   }
   if (opts.episode) full = { ...full, episode_label: opts.episode.label };
   recordHistory(full);
+  if (opts.streamUrl && opts.embed) return renderEmbedPlayer(full, opts.streamUrl);
   if (opts.streamUrl) return renderVideoPlayer(full, opts.streamUrl);
   if (opts.trailerOnly && full.trailer_youtube_id) return renderTrailerPlayer(full);
   if (settings.streamUrl && item.id === "__test__") return renderVideoPlayer(full, settings.streamUrl);
@@ -657,6 +736,23 @@ async function openPlayer(item, opts = {}) {
       <h3>${t("noStream")}</h3><p>${t("noStreamBody")}</p>
       <button class="btn p" data-a="psettings">${t("addStream")}</button></div></div>`;
   const onKey = (e) => { if (e.key === "Escape") closePlayer(); };
+  document.addEventListener("keydown", onKey);
+  playerCleanup = () => document.removeEventListener("keydown", onKey);
+}
+function renderEmbedPlayer(item, url) {
+  const el = $("#player");
+  el.className = "pl show ready on";
+  el.innerHTML = `<div class="vid" id="p-frame">
+      <iframe src="${esc(url)}" allow="autoplay; encrypted-media; fullscreen; picture-in-picture" allowfullscreen referrerpolicy="origin"></iframe></div>
+    <div class="top"><button class="pib" data-a="pclose" aria-label="${t("back")}"><span class="flip">${ic("chevL")}</span></button>
+      <div><h4>${esc(item.title)}${item.episode_label ? " · " + esc(item.episode_label) : ""}</h4></div>
+      <div class="sp" style="flex:1"></div>
+      <button class="pib nb" id="p-fs" aria-label="Fullscreen">${ic("full")}</button></div>`;
+  $("#p-fs").onclick = () => $("#p-frame").requestFullscreen?.().catch(() => {});
+  const onKey = (e) => {
+    if (e.key === "Escape" && !document.fullscreenElement) closePlayer();
+    if (e.key === "f" || e.key === "F") $("#p-fs").click();
+  };
   document.addEventListener("keydown", onKey);
   playerCleanup = () => document.removeEventListener("keydown", onKey);
 }
@@ -826,6 +922,14 @@ async function render() {
   v.scrollTop = 0;
   v.onscroll = null;
   if (view === "details") setupSpy();
+  if (view === "extensions") {
+    const q = $("#ext-q");
+    if (q) q.addEventListener("input", () => {
+      window.__extQ = q.value;
+      const pos = q.selectionStart;
+      render().then(() => { const nq = $("#ext-q"); if (nq) { nq.focus(); nq.setSelectionRange(pos, pos); } });
+    });
+  }
   if (view === "home") startSpot();
   if (["discover", "movies", "tv", "anime"].includes(view)) {
     paintResults();
@@ -888,7 +992,7 @@ document.addEventListener("click", async (e) => {
       const st = streamPool[+el.dataset.i];
       if (!st?.url || !sourcesCtx) return;
       closeModal();
-      openPlayer(sourcesCtx.item, { streamUrl: st.url, episode: sourcesCtx.episode });
+      openPlayer(sourcesCtx.item, { streamUrl: st.url, embed: st.kind === "embed", episode: sourcesCtx.episode });
     },
     "stream-custom": () => {
       if (!sourcesCtx) return;
@@ -916,6 +1020,34 @@ document.addEventListener("click", async (e) => {
         toast(t("invalidSource"), "alert");
         el.disabled = false;
       }
+    },
+    "provider-toggle": () => {
+      const st = providerState(); st[id] = !providerEnabled(id);
+      localStorage.setItem("mivo-providers", JSON.stringify(st)); render();
+    },
+    "ext-toggle": () => {
+      const st = extState(); st[id] = st[id] === false ? true : false;
+      localStorage.setItem("mivo-ext-state", JSON.stringify(st)); render();
+    },
+    "repo-add": async () => {
+      const url = $("#repo-url").value.trim();
+      if (!url || !invoke) return;
+      el.disabled = true;
+      try {
+        const repo = await invoke("fetch_repository", { url });
+        if (!repo?.plugins) throw new Error("invalid");
+        saveRepos([...reposList().filter((x) => x.url !== repo.url), repo]);
+        toast(t("repoAdded"), "puzzle");
+        render();
+      } catch {
+        toast(t("invalidRepo"), "alert");
+        el.disabled = false;
+      }
+    },
+    "repo-remove": () => {
+      saveRepos(reposList().filter((x) => x.url !== id));
+      toast(t("repoRemoved"), "trash");
+      render();
     },
     "source-toggle": () => {
       saveSources(sourcesList().map((x) => x.id === id ? { ...x, enabled: !x.enabled } : x));
