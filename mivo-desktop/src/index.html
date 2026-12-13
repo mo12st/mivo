@@ -5,18 +5,21 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Mivo</title>
   <link rel="stylesheet" href="styles.css" />
+  <script src="https://cdn.jsdelivr.net/npm/hls.js@1"></script>
 </head>
 <body>
-  <header class="topbar">
+  <header class="topbar" id="topbar">
     <div class="logo">m<span class="logo-i">i</span>vo</div>
     <nav class="nav">
       <button class="nav-btn active" data-view="home">Home</button>
       <button class="nav-btn" data-view="discover">Discover</button>
       <button class="nav-btn" data-view="library">My List</button>
       <button class="nav-btn" data-view="search">Search</button>
+      <button class="nav-btn" data-view="settings" title="Settings">⚙ <span data-nav-label="settings">Settings</span></button>
     </nav>
   </header>
   <main id="app"></main>
+  <div id="player-root"></div>
   <script src="main.js"></script>
 </body>
 </html>

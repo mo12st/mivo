@@ -29,6 +29,7 @@ pub struct Item {
     pub genres: Vec<String>,
     pub cast: Vec<String>,
     pub runtime: Option<String>,
+    pub trailer_youtube_id: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -79,6 +80,25 @@ fn str_list(v: &Value, key: &str) -> Vec<String> {
         .unwrap_or_default()
 }
 
+/// First YouTube trailer id: meta.trailers[].source, fallback trailerStreams[].ytId.
+fn trailer_id(v: &Value) -> Option<String> {
+    if let Some(a) = v.get("trailers").and_then(|x| x.as_array()) {
+        for t in a {
+            if let Some(id) = s(t, "source") {
+                return Some(id);
+            }
+        }
+    }
+    if let Some(a) = v.get("trailerStreams").and_then(|x| x.as_array()) {
+        for t in a {
+            if let Some(id) = s(t, "ytId") {
+                return Some(id);
+            }
+        }
+    }
+    None
+}
+
 fn item_of(v: &Value) -> Option<Item> {
     let id = s(v, "imdb_id").or_else(|| s(v, "id"))?;
     let title = s(v, "name")?;
@@ -101,6 +121,7 @@ fn item_of(v: &Value) -> Option<Item> {
         genres: str_list(v, "genre"),
         cast: str_list(v, "cast"),
         runtime: s(v, "runtime"),
+        trailer_youtube_id: trailer_id(v),
     })
 }
 
