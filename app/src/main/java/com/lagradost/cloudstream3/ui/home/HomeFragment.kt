@@ -726,7 +726,9 @@ class HomeFragment : BaseFragment<FragmentHomeBinding>(
         val noSource = screenState == HomeScreenState.NO_SOURCE
         miraState.value = MiraHomeState(
             hero = sections.firstOrNull()?.items?.firstOrNull()?.let(::itemOf),
-            heroLabel = homeComposeState.sourceName,
+            heroLabel = null,
+            myListLabel = getString(R.string.home_layout_my_list),
+            infoLabel = getString(R.string.home_layout_info),
             continueWatching = resume,
             chips = sections.drop(1).take(4).map { it.name },
             discovery = sections.firstOrNull()?.items.orEmpty().drop(1).map(::itemOf),

@@ -1,0 +1,230 @@
+:root {
+  --obsidian: #101012;
+  --graphite: #202024;
+  --ivory: #f2eeee;
+  --red: #f04452;
+  --muted: #a8a3a3;
+  --line: #2c2c31;
+}
+
+* {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+}
+
+html,
+body {
+  background: var(--obsidian);
+  color: var(--ivory);
+  font-family: "Cairo", "Tajawal", "Segoe UI", Tahoma, sans-serif;
+  min-height: 100vh;
+}
+
+/* ---------- Top bar ---------- */
+.topbar {
+  position: fixed;
+  inset-block-start: 0;
+  inset-inline: 0;
+  z-index: 10;
+  display: flex;
+  align-items: center;
+  gap: 32px;
+  padding: 16px 48px;
+  background: linear-gradient(to bottom, rgba(16, 16, 18, 0.92), transparent);
+}
+
+.logo {
+  font-family: "Bricolage Grotesque", "Manrope", "Segoe UI", sans-serif;
+  font-weight: 800;
+  font-size: 32px;
+  letter-spacing: -1px;
+  direction: ltr;
+  user-select: none;
+}
+
+.logo-i {
+  position: relative;
+}
+
+.logo-dot {
+  position: absolute;
+  inset-block-start: 2px;
+  inset-inline-start: 50%;
+  transform: translateX(-50%);
+  width: 0;
+  height: 0;
+  border-block-start: 5px solid transparent;
+  border-block-end: 5px solid transparent;
+  border-inline-start: 8px solid var(--red);
+}
+
+.nav {
+  display: flex;
+  gap: 24px;
+}
+
+.nav-link {
+  color: var(--muted);
+  text-decoration: none;
+  font-size: 16px;
+  font-weight: 600;
+  transition: color 0.15s ease;
+}
+
+.nav-link:hover,
+.nav-link.active {
+  color: var(--ivory);
+}
+
+/* ---------- Hero ---------- */
+.hero {
+  position: relative;
+  min-height: 72vh;
+  display: flex;
+  align-items: flex-end;
+  background:
+    radial-gradient(120% 90% at 80% 0%, #2a1218 0%, transparent 55%),
+    linear-gradient(135deg, #1b1b1f 0%, var(--obsidian) 70%);
+  overflow: hidden;
+}
+
+.hero-gradient {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(to top, var(--obsidian) 4%, transparent 55%);
+}
+
+.hero-content {
+  position: relative;
+  padding: 0 48px 64px;
+  max-width: 640px;
+}
+
+.hero-eyebrow {
+  color: var(--red);
+  font-weight: 800;
+  font-size: 14px;
+  letter-spacing: 1px;
+  margin-bottom: 12px;
+}
+
+.hero-title {
+  font-size: 56px;
+  font-weight: 800;
+  line-height: 1.15;
+  margin-bottom: 16px;
+}
+
+.hero-plot {
+  color: var(--muted);
+  font-size: 18px;
+  line-height: 1.7;
+  margin-bottom: 24px;
+}
+
+.hero-actions {
+  display: flex;
+  gap: 12px;
+}
+
+.btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  border: none;
+  border-radius: 8px;
+  padding: 12px 32px;
+  font-family: inherit;
+  font-size: 18px;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.btn:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.btn-play {
+  background: var(--ivory);
+  color: var(--obsidian);
+}
+
+.play-triangle {
+  width: 0;
+  height: 0;
+  border-block-start: 8px solid transparent;
+  border-block-end: 8px solid transparent;
+  border-inline-start: 13px solid var(--obsidian);
+}
+
+.btn-ghost {
+  background: rgba(32, 32, 36, 0.8);
+  color: var(--ivory);
+  border: 1px solid var(--line);
+}
+
+/* ---------- Rails ---------- */
+.rail-section {
+  padding: 8px 48px 32px;
+}
+
+.rail-title {
+  font-size: 24px;
+  font-weight: 800;
+  margin-bottom: 16px;
+}
+
+.rail {
+  display: flex;
+  gap: 12px;
+  overflow-x: auto;
+  padding-bottom: 8px;
+  scrollbar-width: thin;
+  scrollbar-color: var(--line) transparent;
+}
+
+.poster-card {
+  flex: 0 0 auto;
+  width: 160px;
+}
+
+.poster-art {
+  width: 160px;
+  height: 240px;
+  border-radius: 12px;
+  background: var(--graphite);
+  object-fit: cover;
+  display: block;
+}
+
+.poster-title {
+  margin-top: 8px;
+  font-size: 15px;
+  font-weight: 700;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.poster-meta {
+  color: var(--muted);
+  font-size: 13px;
+  margin-top: 2px;
+}
+
+.empty-state {
+  color: var(--muted);
+  font-size: 16px;
+  background: var(--graphite);
+  border: 1px dashed var(--line);
+  border-radius: 12px;
+  padding: 24px;
+}
+
+.footer {
+  padding: 24px 48px 40px;
+  color: var(--muted);
+  font-size: 13px;
+}

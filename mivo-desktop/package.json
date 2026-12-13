@@ -1,0 +1,1 @@
+{"description":"Mivo for Windows — Tauri 2 desktop app with a Rust core","devDependencies":{"@tauri-apps/cli":"^2"},"name":"mivo-desktop","private":true,"scripts":{"build":"tauri build","dev":"tauri dev","tauri":"tauri"},"version":"0.1.0"}
