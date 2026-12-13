@@ -1,372 +1,559 @@
-// Mivo desktop frontend — real catalog via Rust commands (get_home/get_details),
-// Settings (EN/AR, quality, custom stream) and a real player (HLS/mp4/trailer).
+// MIVO Desktop — design applied from Mostafa's MIVO-Desktop preview,
+// wired to real catalog data via Rust commands (get_home/get_details).
+// No sample data, no provider names on the surface.
+"use strict";
 const invoke = window.__TAURI__?.core?.invoke;
-const app = document.getElementById("app");
-let home = null;
-let allItems = [];
-let currentView = "home";
-let currentItem = null;
+const $ = (s, r = document) => r.querySelector(s);
+const $$ = (s, r = document) => [...r.querySelectorAll(s)];
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+
+// ---------- icons (from design) ----------
+const P = {home:'M3 11l9-8 9 8v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z',compass:'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM15.5 8.5l-2 5-5 2 2-5z',film:'M4 4h16v16H4zM8 4v16M16 4v16M4 9h4M16 9h4M4 15h4M16 15h4',tv:'M3 7h18v12H3zM8 3l4 4 4-4',spark:'M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8zM19 16l.8 2.2L22 19l-2.2.8L19 22l-.8-2.2L16 19l2.2-.8z',library:'M4 4h4v16H4zM10 4h4v16h-4zM16.5 5.5l3.5.9-3.6 13.6-3.4-.9z',clock:'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 7v5l3 2',download:'M12 4v11M7 11l5 5 5-5M5 20h14',puzzle:'M10 4a2 2 0 1 1 4 0v2h4v4h-2a2 2 0 1 0 0 4h2v4h-4v-2a2 2 0 1 0-4 0v2H6v-4h2a2 2 0 1 0 0-4H6V6h4z',settings:'M4 7h10M18 7h2M4 17h2M10 17h10M16 4v6M8 14v6',search:'M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14zM21 21l-4.5-4.5',play:'M7 4.5v15l13-7.5z',pause:'M7 5h3.5v14H7zM13.5 5H17v14h-3.5z',plus:'M12 5v14M5 12h14',check:'M5 12.5l4.5 4.5L19 7.5',bookmark:'M6 4h12v17l-6-4-6 4z',heart:'M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.5A4 4 0 0 1 19 10c0 5.6-7 10-7 10z',star:'M12 3.5l2.7 5.6 6.1.8-4.5 4.2 1.1 6-5.4-3-5.4 3 1.1-6L3.2 9.9l6.1-.8z',chevL:'M15 5l-7 7 7 7',chevR:'M9 5l7 7-7 7',x:'M6 6l12 12M18 6L6 18',vol:'M4 10v4h4l5 4V6L8 10zM16.5 9a4 4 0 0 1 0 6M19 6.5a8 8 0 0 1 0 11',mute:'M4 10v4h4l5 4V6L8 10zM17 9l5 6M22 9l-5 6',full:'M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5',side:'M3 5h18v14H3zM9 5v14',grid:'M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z',rows:'M4 5h16v5H4zM4 14h16v5H4z',info:'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 11v6M12 7.5h.01',trash:'M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13',folder:'M3 6h6l2 2h10v11H3z',alert:'M12 4l10 17H2zM12 10v5M12 18h.01',globe:'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM3 12h18M12 3c3 3 3 15 0 18M12 3c-3 3-3 15 0 18',box:'M3 7l9-4 9 4v10l-9 4-9-4zM3 7l9 4 9-4M12 11v10',keys:'M3 7h18v10H3zM7 11h.01M11 11h.01M15 11h.01M7 14h10',b10:'M4 12a8 8 0 1 0 3-6.2M4 4v4h4',f10:'M20 12a8 8 0 1 1-3-6.2M20 4v4h-4'};
+const FILL = new Set(["play", "pause"]);
+const ic = (n, c = "") => `<svg class="i ${FILL.has(n) ? "f" : ""} ${c}" viewBox="0 0 24 24" aria-hidden="true"><path d="${P[n]}"/></svg>`;
 
 // ---------- i18n ----------
 const STR = {
   en: {
-    home: "Home", discover: "Discover", library: "My List", search: "Search", settings: "Settings",
-    play: "Play", moreInfo: "More Info", myList: "My List", inMyList: "In My List", back: "Back",
-    starring: "Starring:", moreLikeThis: "More Like This", trailer: "Trailer", watchTrailer: "Watch Trailer",
-    searchPh: "Search movies and series…", searchHint: "Type a title to search the catalog",
-    noResults: (q) => `No results for "${q}"`, noContent: "No content yet",
-    listEmpty: "Your list is empty. Add titles with the My List button.",
-    retry: "Retry", loadFail: "Could not load content. Please try again.",
-    needApp: "The desktop app is required to load content.",
-    noStream: "No stream available yet for this title",
-    noStreamBody: "Add a custom stream URL in Settings and it will play when you press Play.",
-    addStream: "Add a stream URL in Settings",
-    streamFail: "This stream could not be played. Check the URL in Settings.",
-    language: "Language", playback: "Playback", defaultQuality: "Default quality", auto: "Auto",
-    customStream: "Custom stream URL",
-    customStreamHelp: "Plays when you press Play, if set. Supports HLS (.m3u8) and MP4 links.",
-    save: "Save", clear: "Clear", testStream: "Test stream", saved: "Saved ✓",
-    about: "About", version: "Version",
-    gpl: "Mivo is free software under the GNU General Public License v3.",
-    rails: { "Trending Movies": "Trending Movies", "Trending Series": "Trending Series", Action: "Action", Drama: "Drama" },
-    kinds: { Movie: "Movie", Series: "Series" },
+    home:"Home",discover:"Discover",movies:"Movies",tv:"TV Shows",anime:"Anime",library:"Library",history:"History",downloads:"Downloads",extensions:"Extensions",settings:"Settings",
+    guest:"Guest",localProfile:"Local profile",searchPh:"Search movies, shows, anime…",featured:"Featured",
+    watchNow:"Watch Now",moreDetails:"More Details",addLib:"Add to Library",inLib:"In Library",seeAll:"See all",
+    trending:"Trending Now",popMovies:"Popular Movies",popTv:"Popular TV Shows",animeColl:"Anime Collection",recent:"Recently Added",recommended:"Recommended For You",contWatch:"Continue Watching",
+    discoverSub:"Search the entire catalogue, then narrow it down.",moviesSub:"Browse the full catalogue of movies.",tvSub:"Browse the full catalogue of TV shows.",animeSub:"Browse the full catalogue of anime.",
+    all:"All",genre:"Genre",filter:"Filter",anyYear:"Any year",before2023:"Before 2023",anyRating:"Any rating",mostPop:"Most popular",topRated:"Top rated",newest:"Newest",az:"A–Z",reset:"Reset",
+    titles:(n)=>`${n} title${n===1?"":"s"}`,noMatch:"No titles match",noMatchBody:"Try removing a filter or searching for something different.",clearFilters:"Clear all filters",
+    back:"Back",cast:"Cast",moreLike:"More Like This",details:"Details",type:"Type",year:"Year",runtime:"Runtime",genres:"Genres",rating:"Rating",
+    movie:"Movie",series:"Series",favorite:"Favorite",addedLib:"Added to your library",removedLib:"Removed from your library",addedFav:"Added to favorites",removedFav:"Removed from favorites",
+    watchlist:"Watchlist",favorites:"Favorites",overview:"Overview",libSub:"Your personal collection on this PC.",
+    wlEmpty:"Your watchlist is empty",wlEmptyBody:"Tap the + on any title to save it for later.",favEmpty:"No favorites yet",favEmptyBody:"Mark titles you love with the heart on their details page.",
+    contEmpty:"Nothing in progress",contEmptyBody:"Titles you open in the player will show up here.",discoverTitles:"Discover titles",
+    histEmpty:"No watch history",histEmptyBody:"Titles you watch will appear here so you can pick up where you left off.",findWatch:"Find something to watch",
+    clearHistory:"Clear history",clearHistQ:"Clear watch history?",clearHistBody:"This removes every entry from History. Your library is not affected.",cancel:"Cancel",
+    removedHist:"Removed from history",histCleared:"History cleared",today:"Today",yesterday:"Yesterday",earlier:"Earlier",resume:"Resume",remove:"Remove",
+    dlSub:"Available offline on this PC.",dlNone:"No downloads yet",dlNoneBody:"Downloads are not available in this version yet. When the download engine lands, titles you save will appear here with real progress.",
+    extSub:"Add sources, subtitle providers and tools.",catalog:"Catalog",connected:"Connected",extSoon:"Extensions coming soon",extSoonBody:"The catalog is connected and powering Home, Discover and search. Installable extensions are not available in this version yet — nothing here is a fake toggle.",
+    general:"General",playback:"Playback",language:"Language",about:"About",
+    genSub:"Startup and app behaviour.",startup:"Open MIVO on",shortcuts:"Keyboard shortcuts",shortcutsBody:"See every shortcut available.",viewShortcuts:"View shortcuts",
+    playSub:"Defaults for the video player.",defQuality:"Default quality",auto:"Auto",customStream:"Custom stream URL",
+    customStreamHelp:"Plays when you press Play, if set. Supports HLS (.m3u8) and MP4 links.",save:"Save",clear:"Clear",testStream:"Test stream",saved:"Saved ✓",
+    langSub:"Interface language.",ifaceLang:"Interface language",ifaceLangBody:"Arabic switches the whole layout to right-to-left.",
+    aboutSub:"About MIVO Desktop.",version:"Version",platform:"Platform",
+    gpl:"Mivo is free software under the GNU General Public License v3.",
+    trailer:"Trailer",noStream:"No stream available yet for this title",
+    noStreamBody:"Add a custom stream URL in Settings and it will play when you press Play.",addStream:"Add a stream URL in Settings",
+    streamFail:"This stream could not be played. Check the URL in Settings.",
+    retry:"Retry",loadFail:"Could not load content. Please try again.",needApp:"The desktop app is required to load content.",loading:"Loading…",
+    keysTitle:"Keyboard shortcuts",keysBody:"Move around MIVO without leaving the keyboard.",gotIt:"Got it",
+    kSearch:"Search",kSidebar:"Toggle sidebar",kBack:"Back / close",kPlay:"Play / pause",kSeek:"Seek ±10 seconds",kMute:"Mute",kFull:"Fullscreen",kPanel:"Show this panel",
+    rails:{"Trending Movies":"Trending Movies","Trending Series":"Trending Series",Anime:"Anime",Action:"Action",Drama:"Drama"},
   },
   ar: {
-    home: "الرئيسية", discover: "اكتشف", library: "قائمتي", search: "بحث", settings: "الإعدادات",
-    play: "تشغيل", moreInfo: "معلومات أكتر", myList: "قائمتي", inMyList: "في قائمتي", back: "رجوع",
-    starring: "بطولة:", moreLikeThis: "المزيد زي ده", trailer: "الإعلان", watchTrailer: "شاهد الإعلان",
-    searchPh: "ابحث عن أفلام ومسلسلات…", searchHint: "اكتب عنوان للبحث في الكتالوج",
-    noResults: (q) => `لا توجد نتائج عن "${q}"`, noContent: "لا يوجد محتوى بعد",
-    listEmpty: "قائمتك فاضية. ضيف عناوين بزر قائمتي.",
-    retry: "إعادة المحاولة", loadFail: "مقدرناش نحمّل المحتوى. حاول تاني.",
-    needApp: "لازم تطبيق الكمبيوتر لتحميل المحتوى.",
-    noStream: "لا يوجد بث متاح للعنوان ده لسه",
-    noStreamBody: "ضيف رابط بث مخصص في الإعدادات وهيشتغل لما تدوس تشغيل.",
-    addStream: "ضيف رابط بث في الإعدادات",
-    streamFail: "مقدرناش نشغّل البث ده. راجع الرابط في الإعدادات.",
-    language: "اللغة", playback: "التشغيل", defaultQuality: "الجودة الافتراضية", auto: "تلقائي",
-    customStream: "رابط بث مخصص",
-    customStreamHelp: "بيشتغل لما تدوس تشغيل، لو محطوط. يدعم روابط HLS (.m3u8) وMP4.",
-    save: "حفظ", clear: "مسح", testStream: "اختبار البث", saved: "اتحفظ ✓",
-    about: "عن التطبيق", version: "الإصدار",
-    gpl: "ميفو برنامج حر تحت رخصة GNU العامة الإصدار الثالث.",
-    rails: { "Trending Movies": "أفلام رائجة", "Trending Series": "مسلسلات رائجة", Action: "أكشن", Drama: "دراما" },
-    kinds: { Movie: "فيلم", Series: "مسلسل" },
+    home:"الرئيسية",discover:"استكشف",movies:"أفلام",tv:"مسلسلات",anime:"أنمي",library:"المكتبة",history:"السجل",downloads:"التنزيلات",extensions:"الإضافات",settings:"الإعدادات",
+    guest:"ضيف",localProfile:"ملف محلي",searchPh:"ابحث عن أفلام ومسلسلات وأنمي…",featured:"مميز",
+    watchNow:"شاهد الآن",moreDetails:"مزيد من التفاصيل",addLib:"أضف إلى المكتبة",inLib:"في المكتبة",seeAll:"عرض الكل",
+    trending:"الأكثر رواجًا",popMovies:"أفلام شائعة",popTv:"مسلسلات شائعة",animeColl:"مجموعة الأنمي",recent:"أضيف حديثًا",recommended:"مقترح لك",contWatch:"متابعة المشاهدة",
+    discoverSub:"ابحث في الكتالوج كله وبعدين ضيّق النتائج.",moviesSub:"تصفح كتالوج الأفلام كله.",tvSub:"تصفح كتالوج المسلسلات كله.",animeSub:"تصفح كتالوج الأنمي كله.",
+    all:"الكل",genre:"النوع",filter:"تصفية",anyYear:"أي سنة",before2023:"قبل 2023",anyRating:"أي تقييم",mostPop:"الأكثر شعبية",topRated:"الأعلى تقييمًا",newest:"الأحدث",az:"أ–ي",reset:"إعادة تعيين",
+    titles:(n)=>`${n} عنوان`,noMatch:"لا توجد عناوين مطابقة",noMatchBody:"جرّب تشيل تصفية أو تبحث عن حاجة تانية.",clearFilters:"مسح كل التصفية",
+    back:"رجوع",cast:"طاقم التمثيل",moreLike:"أعمال مشابهة",details:"التفاصيل",type:"النوع",year:"السنة",runtime:"المدة",genres:"الأنواع",rating:"التقييم",
+    movie:"فيلم",series:"مسلسل",favorite:"المفضلة",addedLib:"اتضاف لمكتبتك",removedLib:"اتشال من مكتبتك",addedFav:"اتضاف للمفضلة",removedFav:"اتشال من المفضلة",
+    watchlist:"قائمة المشاهدة",favorites:"المفضلة",overview:"نظرة عامة",libSub:"مجموعتك الشخصية على الجهاز ده.",
+    wlEmpty:"قائمة المشاهدة فاضية",wlEmptyBody:"دوس + على أي عنوان عشان تحفظه لبعدين.",favEmpty:"لا توجد مفضلة بعد",favEmptyBody:"علّم على العناوين اللي بتحبها بالقلب في صفحة التفاصيل.",
+    contEmpty:"لا يوجد شيء قيد المشاهدة",contEmptyBody:"العناوين اللي تفتحها في المشغل هتظهر هنا.",discoverTitles:"استكشف العناوين",
+    histEmpty:"لا يوجد سجل مشاهدة",histEmptyBody:"العناوين اللي تشاهدها هتظهر هنا عشان تكمل من مكان ما وقفت.",findWatch:"دوّر على حاجة تشاهدها",
+    clearHistory:"مسح السجل",clearHistQ:"مسح سجل المشاهدة؟",clearHistBody:"ده بيشيل كل عناصر السجل. مكتبتك مش هتتأثر.",cancel:"إلغاء",
+    removedHist:"اتشال من السجل",histCleared:"اتمسح السجل",today:"اليوم",yesterday:"أمس",earlier:"قبل كده",resume:"متابعة",remove:"إزالة",
+    dlSub:"متاح دون اتصال على الجهاز ده.",dlNone:"لا توجد تنزيلات بعد",dlNoneBody:"التنزيلات مش متاحة في النسخة دي لسه. لما محرك التنزيل يجهز، العناوين اللي تحفظها هتظهر هنا بتقدم حقيقي.",
+    extSub:"ضيف مصادر ومقدمي ترجمة وأدوات.",catalog:"الكتالوج",connected:"متصل",extSoon:"الإضافات قريبًا",extSoonBody:"الكتالوج متصل وبيشغّل الرئيسية والاستكشاف والبحث. الإضافات القابلة للتثبيت مش متاحة في النسخة دي لسه — مفيش هنا مفاتيح وهمية.",
+    general:"عام",playback:"التشغيل",language:"اللغة",about:"حول",
+    genSub:"بدء التشغيل وسلوك التطبيق.",startup:"افتح MIVO على",shortcuts:"اختصارات لوحة المفاتيح",shortcutsBody:"شوف كل الاختصارات المتاحة.",viewShortcuts:"عرض الاختصارات",
+    playSub:"إعدادات المشغل الافتراضية.",defQuality:"الجودة الافتراضية",auto:"تلقائي",customStream:"رابط بث مخصص",
+    customStreamHelp:"بيشتغل لما تدوس تشغيل، لو محطوط. يدعم روابط HLS (.m3u8) وMP4.",save:"حفظ",clear:"مسح",testStream:"اختبار البث",saved:"اتحفظ ✓",
+    langSub:"لغة الواجهة.",ifaceLang:"لغة الواجهة",ifaceLangBody:"العربي بيحوّل التخطيط كله لليمين لليسار.",
+    aboutSub:"حول MIVO للكمبيوتر.",version:"الإصدار",platform:"المنصة",
+    gpl:"ميفو برنامج حر تحت رخصة GNU العامة الإصدار الثالث.",
+    trailer:"الإعلان",noStream:"لا يوجد بث متاح للعنوان ده لسه",
+    noStreamBody:"ضيف رابط بث مخصص في الإعدادات وهيشتغل لما تدوس تشغيل.",addStream:"ضيف رابط بث في الإعدادات",
+    streamFail:"مقدرناش نشغّل البث ده. راجع الرابط في الإعدادات.",
+    retry:"إعادة المحاولة",loadFail:"مقدرناش نحمّل المحتوى. حاول تاني.",needApp:"لازم تطبيق الكمبيوتر لتحميل المحتوى.",loading:"جارٍ التحميل…",
+    keysTitle:"اختصارات لوحة المفاتيح",keysBody:"اتحرك في MIVO من غير ما تسيب لوحة المفاتيح.",gotIt:"تمام",
+    kSearch:"بحث",kSidebar:"طي/فتح الشريط الجانبي",kBack:"رجوع / إغلاق",kPlay:"تشغيل / إيقاف",kSeek:"تقديم/تأخير 10 ثوانٍ",kMute:"كتم",kFull:"ملء الشاشة",kPanel:"عرض اللوحة دي",
+    rails:{"Trending Movies":"أفلام رائجة","Trending Series":"مسلسلات رائجة",Anime:"أنمي",Action:"أكشن",Drama:"دراما"},
   },
 };
 
-// ---------- settings ----------
+// ---------- state ----------
 const settings = (() => {
-  const d = { lang: "en", quality: "auto", streamUrl: "" };
+  const d = { lang: "en", quality: "auto", streamUrl: "", startup: "home", collapsed: false };
   try { return { ...d, ...JSON.parse(localStorage.getItem("mivo-settings") || "{}") }; }
   catch { return d; }
 })();
-function saveSettings() { localStorage.setItem("mivo-settings", JSON.stringify(settings)); }
+const saveSettings = () => localStorage.setItem("mivo-settings", JSON.stringify(settings));
 const t = (k) => STR[settings.lang][k] ?? STR.en[k] ?? k;
-const railTitle = (title) => STR[settings.lang].rails[title] || title;
-const kindLabel = (k) => STR[settings.lang].kinds[k] || k;
+const railTitle = (x) => STR[settings.lang].rails[x] || x;
+const kindLabel = (i) => (i.media_type === "series" ? t("series") : t("movie"));
+const isAnime = (i) => i.genres?.includes("Animation");
 
+let home = null, allItems = [], view = "home", currentItem = null, spIdx = 0, spTimer = null;
+let libTab = "overview", setSec = "general";
+const D = { cat: "all", q: "", genres: new Set(), year: "any", rating: 0, sort: "pop", mode: "grid" };
+
+const store = (k, d) => { try { return JSON.parse(localStorage.getItem(k) || JSON.stringify(d)); } catch { return d; } };
+const myList = () => store("mivo-list", []);
+const favs = () => store("mivo-favs", []);
+const historyList = () => store("mivo-history", []);
+const inList = (id) => myList().some((i) => i.id === id);
+const inFavs = (id) => favs().some((i) => i.id === id);
+function toggleStore(key, item) {
+  const list = store(key, []);
+  const has = list.some((i) => i.id === item.id);
+  localStorage.setItem(key, JSON.stringify(has ? list.filter((i) => i.id !== item.id) : [item, ...list]));
+  return !has;
+}
+function recordHistory(item) {
+  if (!item?.id || item.id === "__test__") return;
+  const list = historyList().filter((h) => h.item.id !== item.id);
+  list.unshift({ item, at: Date.now() });
+  localStorage.setItem("mivo-history", JSON.stringify(list.slice(0, 100)));
+}
+const byId = (id) => allItems.find((i) => i.id === id) || myList().find((i) => i.id === id) || favs().find((i) => i.id === id) || historyList().find((h) => h.item.id === id)?.item;
+const yearNum = (i) => parseInt(String(i.year || "").slice(0, 4), 10) || 0;
+const ratingNum = (i) => parseFloat(i.rating) || 0;
+
+// ---------- chrome ----------
+const NAV = [["home","home"],["discover","compass"],["movies","film"],["tv","tv"],["anime","spark"],["library","library"],["history","clock"],["downloads","download"]];
+function renderSide() {
+  const c = settings.collapsed;
+  const item = ([k, i]) => `<button class="ni ${view === k ? "on" : ""}" data-a="nav" data-to="${k}" ${c ? `data-tip="${esc(t(k))}"` : ""}>${ic(i)}<span class="lbl">${t(k)}</span></button>`;
+  $("#side").innerHTML = `
+    <div class="brand"><span class="logo">m<i>i</i>vo</span></div>
+    <nav class="nav">${NAV.map(item).join("")}</nav>
+    <div class="sp"></div>
+    <nav class="nav">${[["extensions","puzzle"],["settings","settings"]].map(item).join("")}</nav>
+    <div class="prof" data-a="nav" data-to="settings"><div class="av">${settings.lang === "ar" ? "ض" : "G"}</div>
+      <div class="prof-t"><b>${t("guest")}</b><small>${t("localProfile")}</small></div></div>`;
+  $("#app").classList.toggle("collapsed", c);
+}
+function renderTop() {
+  $("#top").innerHTML = `
+    <button class="ib" data-a="sidebar" aria-label="Toggle sidebar">${ic("side")}</button>
+    <button class="ib" data-a="back" aria-label="${t("back")}"><span class="flip">${ic("chevL")}</span></button>
+    <div class="sbar">${ic("search")}<input id="tsearch" placeholder="${esc(t("searchPh"))}" autocomplete="off" aria-label="${t("discover")}"><kbd>Ctrl K</kbd></div>
+    <div class="sp" style="flex:1"></div>
+    <button class="ib" data-a="keys" aria-label="${t("shortcuts")}">${ic("keys")}</button>`;
+  const inp = $("#tsearch");
+  inp.addEventListener("keydown", (e) => {
+    if (e.key === "Enter") { D.cat = "all"; D.q = inp.value.trim(); go("discover"); }
+  });
+}
 function applyLang() {
   document.documentElement.lang = settings.lang;
   document.documentElement.dir = settings.lang === "ar" ? "rtl" : "ltr";
-  document.querySelectorAll(".nav-btn").forEach((b) => {
-    const label = b.querySelector("[data-nav-label]");
-    if (label) label.textContent = t(b.dataset.view);
-    else b.textContent = t(b.dataset.view);
-  });
 }
 
-// ---------- helpers ----------
-const esc = (x) => String(x ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
-const myList = () => { try { return JSON.parse(localStorage.getItem("mivo-list") || "[]"); } catch { return []; } };
-const inList = (id) => myList().some((i) => i.id === id);
-function toggleList(item) {
-  const list = myList();
-  const next = inList(item.id) ? list.filter((i) => i.id !== item.id) : [item, ...list];
-  localStorage.setItem("mivo-list", JSON.stringify(next));
-}
-const listBtnText = (item) => (inList(item.id) ? `✓ ${t("inMyList")}` : `+ ${t("myList")}`);
-const metaLine = (i) => [
-  i.rating ? `<span class="star">★ ${esc(i.rating)}</span>` : "",
-  i.year ? `<span>${esc(i.year)}</span>` : "",
-  `<span>${esc(kindLabel(i.kind))}</span>`,
-  i.runtime ? `<span>${esc(i.runtime)}</span>` : "",
-  i.genres?.length ? `<span>${esc(i.genres.join(" · "))}</span>` : "",
-].filter(Boolean).join("");
-
+// ---------- components ----------
+const art = (i, backdrop) => `<div class="art"><img loading="lazy" src="${esc((backdrop ? i.backdrop_url || i.poster_url : i.poster_url) || "")}" alt=""></div>`;
+const meta = (i) => `<div class="meta">${i.rating ? `<span class="rate">${ic("star","f")}${esc(i.rating)}</span>` : ""}${i.year ? `<span>${esc(i.year)}</span>` : ""}<span>${kindLabel(i)}</span>${i.runtime ? `<span>${esc(i.runtime)}</span>` : ""}${i.genres?.length ? `<span>${esc(i.genres.slice(0,3).join(" · "))}</span>` : ""}</div>`;
+const wlBtn = (i) => `<button class="rb ${inList(i.id) ? "on" : ""}" data-a="wl" data-id="${esc(i.id)}" aria-label="${t("addLib")}">${ic(inList(i.id) ? "check" : "plus")}</button>`;
 function card(i) {
-  return `<div class="card" data-open="${esc(i.id)}" data-type="${esc(i.media_type)}">
-    <img loading="lazy" src="${esc(i.poster_url)}" alt="${esc(i.title)}">
-    <div class="card-overlay"><div class="t">${esc(i.title)}</div>
-    <div class="y">${esc(i.year || "")}${i.rating ? ` · ★ ${esc(i.rating)}` : ""}</div></div></div>`;
+  return `<div class="mc" tabindex="0" data-a="open" data-id="${esc(i.id)}" data-type="${esc(i.media_type)}">
+    <div class="poster">${art(i)}<div class="po"><div class="top">${wlBtn(i)}</div>
+      <div class="mid"><button class="rb" data-a="watch" data-id="${esc(i.id)}" aria-label="${t("watchNow")}">${ic("play")}</button></div>
+      <div class="bot">${i.rating ? `${ic("star","f")}${esc(i.rating)}` : ""}<span>${esc(i.year || "")}</span></div></div></div>
+    <div class="cap"><b>${esc(i.title)}</b><span>${esc(i.year || "")} · ${kindLabel(i)}</span></div></div>`;
 }
-function bindCards(root = app) {
-  root.querySelectorAll("[data-open]").forEach((el) =>
-    el.addEventListener("click", () => openDetails(el.dataset.open, el.dataset.type)));
+const Grid = (items) => `<div class="grid">${items.map(card).join("")}</div>`;
+function Carousel(title, items, o = {}) {
+  if (!items.length) return "";
+  return `<div class="rh"><h2>${esc(title)}</h2><div class="ra">
+    ${o.all ? `<button class="btn g sm" data-a="nav" data-to="${o.all}">${t("seeAll")}</button>` : ""}
+    <button class="ib" data-a="car" data-d="-1" aria-label="Previous"><span class="flip">${ic("chevL")}</span></button>
+    <button class="ib" data-a="car" data-d="1" aria-label="Next"><span class="flip">${ic("chevR")}</span></button></div></div>
+    <div class="car">${items.map(card).join("")}</div>`;
 }
-function railHtml(title, items) {
-  return `<section class="rail"><h2>${esc(title)}</h2>
-    <div class="rail-wrap">
-      <button class="rail-arrow prev" aria-label="Previous">‹</button>
-      <div class="rail-row">${items.map(card).join("")}</div>
-      <button class="rail-arrow next" aria-label="Next">›</button>
-    </div></section>`;
+const Empty = (icon, h, p, btn = "") => `<div class="es"><div class="ei">${ic(icon)}</div><h3>${esc(h)}</h3><p>${esc(p)}</p>${btn}</div>`;
+function toast(msg, icon = "check") {
+  const el = document.createElement("div");
+  el.className = "toast"; el.innerHTML = ic(icon) + esc(msg);
+  $("#toasts").appendChild(el);
+  setTimeout(() => { el.style.transition = "opacity .3s"; el.style.opacity = 0; setTimeout(() => el.remove(), 300); }, 2600);
 }
-function bindRails(root = app) {
-  const sign = settings.lang === "ar" ? -1 : 1;
-  root.querySelectorAll(".rail-wrap").forEach((wrap) => {
-    const row = wrap.querySelector(".rail-row");
-    wrap.querySelector(".prev").onclick = () => row.scrollBy({ left: -sign * row.clientWidth * 0.8, behavior: "smooth" });
-    wrap.querySelector(".next").onclick = () => row.scrollBy({ left: sign * row.clientWidth * 0.8, behavior: "smooth" });
-  });
+function modal(html) {
+  closeModal();
+  const s = document.createElement("div");
+  s.className = "scrim"; s.id = "modal";
+  s.innerHTML = `<div class="modal" role="dialog" aria-modal="true">${html}</div>`;
+  s.addEventListener("mousedown", (e) => { if (e.target === s) closeModal(); });
+  $("#layer").appendChild(s);
 }
-function setNav(view) {
-  document.querySelectorAll(".nav-btn").forEach((b) => b.classList.toggle("active", b.dataset.view === view));
+const closeModal = () => $("#modal")?.remove();
+let confirmCb = null;
+function confirmDlg(title, body, ok, cb) {
+  confirmCb = cb;
+  modal(`<h3>${esc(title)}</h3><p>${esc(body)}</p><div class="ma">
+    <button class="btn s" data-a="close">${t("cancel")}</button>
+    <button class="btn d" data-a="confirm">${esc(ok)}</button></div>`);
+}
+function shortcuts() {
+  const row = (l, k) => `<span>${l}</span><kbd>${k}</kbd>`;
+  modal(`<h3>${t("keysTitle")}</h3><p>${t("keysBody")}</p><dl class="shl">
+    ${row(t("kSearch"),"Ctrl K")}${row(t("kSidebar"),"Ctrl B")}${row(t("kBack"),"Esc")}
+    ${row(t("kPlay"),"Space")}${row(t("kSeek"),"← →")}${row(t("kMute"),"M")}${row(t("kFull"),"F")}${row(t("kPanel"),"?")}
+    </dl><div class="ma"><button class="btn p" data-a="close">${t("gotIt")}</button></div>`);
 }
 
 // ---------- views ----------
-function renderHome() {
-  currentView = "home"; currentItem = null;
-  setNav("home");
-  const h = home.hero;
-  app.innerHTML = `
-    ${h ? `<section class="hero" style="background-image:url('${esc(h.backdrop_url || h.poster_url)}')">
-      <div class="hero-inner"><h1>${esc(h.title)}</h1>
-      <div class="meta">${metaLine(h)}</div>
-      <p class="overview">${esc(h.overview || "")}</p>
-      <div class="actions">
-        <button class="btn btn-play" id="hero-play">▶ ${t("play")}</button>
-        <button class="btn btn-ghost" id="hero-info">ⓘ ${t("moreInfo")}</button>
-        <button class="btn btn-ghost" id="hero-list">${listBtnText(h)}</button>
-      </div></div></section>` : ""}
-    <div class="rails">${home.rails.map((r) => railHtml(railTitle(r.title), r.items)).join("")}</div>`;
-  bindCards(); bindRails();
-  if (h) {
-    document.getElementById("hero-play").onclick = () => openPlayer(h);
-    document.getElementById("hero-info").onclick = () => openDetails(h.id, h.media_type);
-    document.getElementById("hero-list").onclick = (e) => { toggleList(h); e.target.textContent = listBtnText(h); };
-  }
-  window.scrollTo(0, 0);
+const railItems = (title) => home?.rails.find((r) => r.title === title)?.items || [];
+function vHome() {
+  const spot = allItems.filter((i) => i.backdrop_url && i.overview).slice(0, 4);
+  const hist = historyList().map((h) => h.item).slice(0, 12);
+  const byRating = [...allItems].sort((a, b) => ratingNum(b) - ratingNum(a));
+  const recent = [...allItems].sort((a, b) => yearNum(b) - yearNum(a)).slice(0, 12);
+  const html = spot.length ? `<section class="spot" id="spot">${spot.map((i, k) => `
+    <div class="slide ${k === spIdx % spot.length ? "on" : ""}">${art(i, true)}<div class="shade"></div>
+      <div class="sc"><div class="tagrow"><span class="tag">${t("featured")}</span><span>${kindLabel(i)}</span></div>
+      <h1>${esc(i.title)}</h1>${meta(i)}<p>${esc(i.overview || "")}</p>
+      <div class="acts"><button class="btn p" data-a="watch" data-id="${esc(i.id)}">${ic("play")}${t("watchNow")}</button>
+      <button class="btn s" data-a="open" data-id="${esc(i.id)}" data-type="${esc(i.media_type)}">${ic("info")}${t("moreDetails")}</button>
+      <button class="btn s" data-a="wl" data-id="${esc(i.id)}">${ic(inList(i.id) ? "check" : "plus")}${inList(i.id) ? t("inLib") : t("addLib")}</button></div></div></div>`).join("")}
+    <div class="dots">${spot.map((_, k) => `<button class="${k === spIdx % spot.length ? "on" : ""}" data-a="spot" data-i="${k}" aria-label="Slide ${k + 1}"></button>`).join("")}</div></section>` : "";
+  return html
+    + Carousel(t("contWatch"), hist)
+    + Carousel(t("trending"), byRating.slice(0, 12), { all: "discover" })
+    + Carousel(t("popMovies"), railItems("Trending Movies"), { all: "movies" })
+    + Carousel(t("popTv"), railItems("Trending Series"), { all: "tv" })
+    + Carousel(t("animeColl"), railItems("Anime"), { all: "anime" })
+    + Carousel(t("recent"), recent, { all: "discover" })
+    + Carousel(t("recommended"), [...allItems].reverse().slice(0, 12));
+}
+function startSpot() {
+  clearInterval(spTimer);
+  const s = $("#spot"); if (!s) return;
+  const n = $$(".slide", s).length; if (n < 2) return;
+  spTimer = setInterval(() => {
+    if (s.matches(":hover")) return;
+    spIdx = (spIdx + 1) % n;
+    $$(".slide", s).forEach((e, k) => e.classList.toggle("on", k === spIdx));
+    $$(".dots button", s).forEach((e, k) => e.classList.toggle("on", k === spIdx));
+  }, 7000);
 }
 
-function renderGrid(view, title, items, emptyText) {
-  currentView = view; currentItem = null;
-  setNav(view);
-  app.innerHTML = `<div class="page"><h1>${esc(title)}</h1>
-    ${items.length ? `<div class="grid">${items.map(card).join("")}</div>`
-      : `<div class="empty">${esc(emptyText)}</div>`}</div>`;
-  bindCards();
-  window.scrollTo(0, 0);
+function filterData() {
+  let a = allItems.filter((i) =>
+    (D.cat === "all" || (D.cat === "movie" && i.media_type === "movie" && !isAnime(i)) ||
+     (D.cat === "tv" && i.media_type === "series" && !isAnime(i)) || (D.cat === "anime" && isAnime(i))) &&
+    (!D.q || (i.title + " " + (i.genres || []).join(" ")).toLowerCase().includes(D.q.toLowerCase())) &&
+    [...D.genres].every((g) => i.genres?.includes(g)) &&
+    ratingNum(i) >= D.rating &&
+    (D.year === "any" || (D.year === "older" ? yearNum(i) < 2023 : yearNum(i) === +D.year)));
+  const s = { pop: (x, y) => ratingNum(y) - ratingNum(x), rate: (x, y) => ratingNum(y) - ratingNum(x),
+    new: (x, y) => yearNum(y) - yearNum(x), az: (x, y) => x.title.localeCompare(y.title) };
+  return a.sort(s[D.sort]);
+}
+function vDiscover(preset) {
+  if (preset) D.cat = preset;
+  const title = preset ? t(preset === "movie" ? "movies" : preset === "tv" ? "tv" : "anime") : t("discover");
+  const sub = preset ? t(preset === "movie" ? "moviesSub" : preset === "tv" ? "tvSub" : "animeSub") : t("discoverSub");
+  const genres = [...new Set(allItems.flatMap((i) => i.genres || []))].sort();
+  const years = [...new Set(allItems.map(yearNum).filter(Boolean))].sort((a, b) => b - a).slice(0, 6);
+  const catBtn = (k, l) => `<button class="${D.cat === k ? "on" : ""}" data-a="cat" data-k="${k}">${l}</button>`;
+  return `<div class="vin"><div class="ph"><div><h1>${title}</h1><p>${sub}</p></div></div>
+  <div class="big"><div class="f">${ic("search")}<input id="bigq" value="${esc(D.q)}" placeholder="${esc(t("searchPh"))}" autocomplete="off"><kbd>Esc</kbd></div></div>
+  <div class="tabs">${catBtn("all", t("all"))}${catBtn("movie", t("movies"))}${catBtn("tv", t("tv"))}${catBtn("anime", t("anime"))}</div>
+  <div class="fp"><div class="fr"><span class="fl">${t("genre")}</span><div class="ch">${genres.map((g) =>
+    `<button class="chip ${D.genres.has(g) ? "on" : ""}" data-a="genre" data-g="${esc(g)}">${esc(g)}</button>`).join("")}</div></div>
+  <div class="fr"><span class="fl">${t("filter")}</span>
+    <select class="sel" data-a="sel2" data-k="year"><option value="any">${t("anyYear")}</option>
+      ${years.map((y) => `<option ${D.year == y ? "selected" : ""}>${y}</option>`).join("")}
+      <option value="older" ${D.year === "older" ? "selected" : ""}>${t("before2023")}</option></select>
+    <select class="sel" data-a="sel2" data-k="rating">${[[0,t("anyRating")],[7,"7.0+"],[8,"8.0+"],[8.5,"8.5+"]].map(([v,l]) =>
+      `<option value="${v}" ${D.rating == v ? "selected" : ""}>${l}</option>`).join("")}</select>
+    <select class="sel" data-a="sel2" data-k="sort">${[["pop",t("mostPop")],["rate",t("topRated")],["new",t("newest")],["az",t("az")]].map(([v,l]) =>
+      `<option value="${v}" ${D.sort === v ? "selected" : ""}>${l}</option>`).join("")}</select>
+    <div style="flex:1"></div><button class="btn g sm" data-a="reset">${t("reset")}</button>
+    <div class="seg"><button class="${D.mode === "grid" ? "on" : ""}" data-a="view" data-k="grid" aria-label="Grid">${ic("grid")}</button>
+    <button class="${D.mode === "list" ? "on" : ""}" data-a="view" data-k="list" aria-label="List">${ic("rows")}</button></div></div></div>
+  <div class="rc" id="rc"></div><div id="results"></div></div>`;
+}
+function paintResults() {
+  const el = $("#results"); if (!el) return;
+  const a = filterData();
+  $("#rc").textContent = t("titles")(a.length);
+  el.innerHTML = !a.length
+    ? Empty("search", t("noMatch"), t("noMatchBody"), `<button class="btn p sm" data-a="reset">${t("clearFilters")}</button>`)
+    : D.mode === "grid" ? Grid(a)
+    : a.map((i) => `<div class="lrow" data-a="open" data-id="${esc(i.id)}" data-type="${esc(i.media_type)}">
+        <div class="th">${art(i)}</div><div class="tx"><b>${esc(i.title)}</b>
+        <div style="margin-top:3px">${meta(i)}</div><p>${esc(i.overview || "")}</p></div>
+        ${wlBtn(i)}<button class="btn p sm" data-a="watch" data-id="${esc(i.id)}">${ic("play")}${t("watchNow")}</button></div>`).join("");
 }
 
-function renderSearch() {
-  currentView = "search"; currentItem = null;
-  setNav("search");
-  app.innerHTML = `<div class="page"><h1>${t("search")}</h1>
-    <input class="searchbox" id="q" type="search" placeholder="${esc(t("searchPh"))}" autofocus>
-    <div id="results"></div></div>`;
-  const q = document.getElementById("q"), res = document.getElementById("results");
-  const draw = () => {
-    const needle = q.value.trim().toLowerCase();
-    const hits = needle ? allItems.filter((i) => i.title.toLowerCase().includes(needle)) : [];
-    res.innerHTML = !needle ? `<div class="empty">${t("searchHint")}</div>`
-      : hits.length ? `<div class="grid">${hits.map(card).join("")}</div>`
-      : `<div class="empty">${esc(t("noResults")(q.value.trim()))}</div>`;
-    bindCards(res);
-  };
-  q.addEventListener("input", draw);
-  draw();
-  window.scrollTo(0, 0);
-}
-
-async function renderSettings() {
-  currentView = "settings"; currentItem = null;
-  setNav("settings");
-  let version = "";
-  if (invoke) { try { version = (await invoke("app_info")).version; } catch { /* ignore */ } }
-  app.innerHTML = `<div class="page settings"><h1>${t("settings")}</h1>
-
-    <section class="set-block"><h2>${t("language")}</h2>
-      <div class="seg">
-        <button class="seg-btn ${settings.lang === "en" ? "active" : ""}" id="lang-en">English</button>
-        <button class="seg-btn ${settings.lang === "ar" ? "active" : ""}" id="lang-ar">العربية</button>
-      </div></section>
-
-    <section class="set-block"><h2>${t("playback")}</h2>
-      <label class="set-label">${t("defaultQuality")}
-        <select id="quality" class="set-select">
-          ${["auto", "1080", "720", "480"].map((q) =>
-            `<option value="${q}" ${settings.quality === q ? "selected" : ""}>${q === "auto" ? t("auto") : q + "p"}</option>`).join("")}
-        </select></label></section>
-
-    <section class="set-block"><h2>${t("customStream")}</h2>
-      <p class="set-help">${t("customStreamHelp")}</p>
-      <input class="searchbox" id="stream-url" type="url" dir="ltr"
-        placeholder="https://example.com/stream.m3u8" value="${esc(settings.streamUrl)}">
-      <div class="actions">
-        <button class="btn btn-play" id="stream-save">${t("save")}</button>
-        <button class="btn btn-ghost" id="stream-test">${t("testStream")}</button>
-        <button class="btn btn-ghost" id="stream-clear">${t("clear")}</button>
-        <span class="saved" id="stream-saved"></span>
-      </div></section>
-
-    <section class="set-block"><h2>${t("about")}</h2>
-      <p class="set-help">Mivo${version ? ` · ${t("version")} ${esc(version)}` : ""}<br>${t("gpl")}</p>
-    </section></div>`;
-
-  const setLang = (lang) => { settings.lang = lang; saveSettings(); applyLang(); renderSettings(); };
-  document.getElementById("lang-en").onclick = () => setLang("en");
-  document.getElementById("lang-ar").onclick = () => setLang("ar");
-  document.getElementById("quality").onchange = (e) => { settings.quality = e.target.value; saveSettings(); };
-  const urlInput = document.getElementById("stream-url");
-  const saved = document.getElementById("stream-saved");
-  document.getElementById("stream-save").onclick = () => {
-    settings.streamUrl = urlInput.value.trim(); saveSettings();
-    saved.textContent = t("saved"); setTimeout(() => (saved.textContent = ""), 2000);
-  };
-  document.getElementById("stream-clear").onclick = () => {
-    urlInput.value = ""; settings.streamUrl = ""; saveSettings();
-  };
-  document.getElementById("stream-test").onclick = () => {
-    settings.streamUrl = urlInput.value.trim(); saveSettings();
-    openPlayer({ id: "__test__", title: t("testStream"), media_type: "movie", kind: "Movie" });
-  };
-  window.scrollTo(0, 0);
-}
-
-async function openDetails(id, mediaType) {
-  const cached = allItems.find((i) => i.id === id) || myList().find((i) => i.id === id);
-  let item = cached;
+async function vDetails(id, mediaType) {
+  let item = byId(id);
   if (invoke) {
-    try { item = { ...cached, ...(await invoke("get_details", { id, mediaType })) }; } catch { /* keep cached */ }
+    try { item = { ...item, ...(await invoke("get_details", { id, mediaType: mediaType || item?.media_type || "movie" })) }; } catch { /* cached */ }
   }
-  if (!item) return;
-  currentView = "details"; currentItem = item;
-  setNav("");
-  const similar = allItems
-    .filter((i) => i.id !== item.id && (i.media_type === item.media_type ||
-      i.genres?.some((g) => item.genres?.includes(g))))
-    .slice(0, 18);
-  app.innerHTML = `
-    <section class="details-hero" style="background-image:url('${esc(item.backdrop_url || item.poster_url)}')">
-      <button class="btn btn-ghost back" id="back">${settings.lang === "ar" ? "→" : "←"} ${t("back")}</button>
-      <div class="details-inner">
-        <img class="poster" src="${esc(item.poster_url)}" alt="${esc(item.title)}">
-        <div><h1>${esc(item.title)}</h1>
-        <div class="meta">${metaLine(item)}</div>
-        <p class="overview">${esc(item.overview || "")}</p>
-        <div class="actions">
-          <button class="btn btn-play btn-big" id="d-play">▶ ${t("play")}</button>
-          <button class="btn btn-ghost" id="d-list">${listBtnText(item)}</button>
-        </div>
-        ${item.cast?.length ? `<p class="cast">${t("starring")} ${esc(item.cast.join(", "))}</p>` : ""}
-        </div></div></section>
-    ${similar.length ? `<div class="rails details-rails">${railHtml(t("moreLikeThis"), similar)}</div>` : ""}`;
-  bindCards(); bindRails();
-  document.getElementById("back").onclick = renderHome;
-  document.getElementById("d-play").onclick = () => openPlayer(item);
-  document.getElementById("d-list").onclick = (e) => { toggleList(item); e.target.textContent = listBtnText(item); };
-  window.scrollTo(0, 0);
+  if (!item) return Empty("alert", t("noMatch"), t("noMatchBody"), `<button class="btn p sm" data-a="nav" data-to="home">${t("home")}</button>`);
+  currentItem = item;
+  const rel = allItems.filter((i) => i.id !== id && i.media_type === item.media_type).slice(0, 12);
+  const rec = allItems.filter((i) => i.id !== id && i.genres?.some((g) => item.genres?.includes(g)))
+    .sort((a, b) => ratingNum(b) - ratingNum(a)).slice(0, 12);
+  const kv = [[t("type"), kindLabel(item)], [t("year"), item.year], [t("runtime"), item.runtime],
+    [t("rating"), item.rating ? `${item.rating} / 10` : null], [t("genres"), item.genres?.join(", ")]]
+    .filter(([, v]) => v);
+  return `<div class="vin dwrap">
+    <div class="dback"><img class="bg" src="${esc(item.backdrop_url || item.poster_url || "")}" alt=""></div>
+    <div class="dtop"><button class="btn s sm" data-a="back"><span class="flip">${ic("chevL")}</span>${t("back")}</button></div>
+    <div class="dmain"><div class="dposter">${art(item)}</div>
+      <div class="dinfo"><div class="tagrow"><span>${kindLabel(item)}</span></div>
+      <h1>${esc(item.title)}</h1>${meta(item)}
+      ${item.genres?.length ? `<div class="gen">${item.genres.map((g) => `<span>${esc(g)}</span>`).join("")}</div>` : ""}
+      <p>${esc(item.overview || "")}</p>
+      ${item.rating ? `<div class="rt"><div class="sc2">${ic("star","f")}${esc(item.rating)}<small>/ 10</small></div></div>` : ""}
+      <div class="acts"><button class="btn p" data-a="watch" data-id="${esc(id)}">${ic("play")}${t("watchNow")}</button>
+      <button class="btn s" data-a="wl" data-id="${esc(id)}">${ic(inList(id) ? "check" : "plus")}${inList(id) ? t("inLib") : t("addLib")}</button>
+      <button class="rb ${inFavs(id) ? "on" : ""}" style="width:42px;height:42px;background:rgba(255,255,255,.09)" data-a="fav" data-id="${esc(id)}" aria-label="${t("favorite")}">${ic("heart")}</button></div>
+      </div></div>
+    <div class="dbody">
+      <div class="sec"><h3>${t("details")}</h3><div class="kv">${kv.map(([k, v]) => `<div><small>${k}</small><b>${esc(v)}</b></div>`).join("")}</div></div>
+      ${item.cast?.length ? `<div class="sec"><h3>${t("cast")}</h3><div class="cast">${item.cast.map((c) =>
+        `<div class="cm"><div class="cav" style="background:linear-gradient(135deg,#28282D,#202024)">${esc(c.split(" ").map((x) => x[0]).slice(0,2).join(""))}</div><b>${esc(c)}</b></div>`).join("")}</div></div>` : ""}
+      <div class="sec" style="margin-top:20px">${Carousel(t("moreLike"), rel)}</div>
+      <div>${Carousel(t("recommended"), rec)}</div>
+    </div></div>`;
 }
 
-// ---------- player ----------
-const playerRoot = document.getElementById("player-root");
-let playerCleanup = null;
+function vLibrary() {
+  const tabs = [["overview", t("overview")], ["watchlist", t("watchlist")], ["favorites", t("favorites")], ["continue", t("contWatch")]];
+  const cont = historyList().map((h) => h.item);
+  let body = "";
+  if (libTab === "overview") {
+    body = Carousel(t("contWatch"), cont) + Carousel(t("watchlist"), myList()) + Carousel(t("favorites"), favs());
+    if (!body) body = Empty("library", t("wlEmpty"), t("wlEmptyBody"), `<button class="btn p sm" data-a="nav" data-to="discover">${t("discoverTitles")}</button>`);
+  } else {
+    const items = libTab === "watchlist" ? myList() : libTab === "favorites" ? favs() : cont;
+    const msg = { watchlist: ["bookmark", t("wlEmpty"), t("wlEmptyBody")],
+      favorites: ["heart", t("favEmpty"), t("favEmptyBody")],
+      continue: ["clock", t("contEmpty"), t("contEmptyBody")] }[libTab];
+    body = `<div style="margin-top:24px">${items.length ? Grid(items)
+      : Empty(msg[0], msg[1], msg[2], `<button class="btn p sm" data-a="nav" data-to="discover">${t("discoverTitles")}</button>`)}</div>`;
+  }
+  return `<div class="vin"><div class="ph"><div><h1>${t("library")}</h1><p>${t("libSub")}</p></div></div>
+    <div class="tabs">${tabs.map(([k, l]) => `<button class="${libTab === k ? "on" : ""}" data-a="lib" data-k="${k}">${l}</button>`).join("")}</div>${body}</div>`;
+}
 
+function vHistory() {
+  const hist = historyList();
+  if (!hist.length) return `<div class="vin"><div class="ph"><div><h1>${t("history")}</h1></div></div>
+    ${Empty("clock", t("histEmpty"), t("histEmptyBody"), `<button class="btn p sm" data-a="nav" data-to="discover">${t("findWatch")}</button>`)}</div>`;
+  const day = 86400000, now = new Date(); now.setHours(0, 0, 0, 0);
+  const grpOf = (at) => at >= now.getTime() ? t("today") : at >= now.getTime() - day ? t("yesterday") : t("earlier");
+  return `<div class="vin"><div class="ph"><div><h1>${t("history")}</h1></div>
+    <button class="btn d sm" data-a="clearhist">${ic("trash")}${t("clearHistory")}</button></div>
+    ${[t("today"), t("yesterday"), t("earlier")].map((g) => {
+      const a = hist.filter((h) => grpOf(h.at) === g);
+      return a.length ? `<div class="rh" style="margin-top:28px"><h2>${g}</h2></div>${a.map(({ item: i }) => `
+        <div class="row"><div class="th" data-a="open" data-id="${esc(i.id)}" data-type="${esc(i.media_type)}" style="cursor:pointer">${art(i, true)}</div>
+        <div class="tx"><b>${esc(i.title)}</b><small>${kindLabel(i)}${i.year ? " · " + esc(i.year) : ""}</small></div>
+        <button class="btn p sm" data-a="watch" data-id="${esc(i.id)}">${ic("play")}${t("resume")}</button>
+        <button class="ib" data-a="rmhist" data-id="${esc(i.id)}" aria-label="${t("remove")}">${ic("x")}</button></div>`).join("")}` : "";
+    }).join("")}</div>`;
+}
+
+function vDownloads() {
+  return `<div class="vin"><div class="ph"><div><h1>${t("downloads")}</h1><p>${t("dlSub")}</p></div></div>
+    <div class="stats">
+      <div class="stat"><small>${t("downloads")}</small><b>0</b><div class="bar"><i style="width:0%"></i></div></div>
+      <div class="stat"><small>${t("catalog")}</small><b>${t("connected")}</b><div class="bar ok"><i style="width:100%"></i></div></div>
+    </div>
+    <div class="pnl">${Empty("download", t("dlNone"), t("dlNoneBody"))}</div></div>`;
+}
+
+function vExtensions() {
+  return `<div class="vin"><div class="ph"><div><h1>${t("extensions")}</h1><p>${t("extSub")}</p></div></div>
+    <div class="egrid"><div class="ex"><div class="hd"><div class="eic" style="background:linear-gradient(135deg,#B92D40,#761D2C)">${ic("film")}</div>
+      <div style="flex:1"><b>${t("catalog")}</b><small>${t("movies")} · ${t("tv")} · ${t("anime")}</small></div>
+      <span class="pill ok"><i></i>${t("connected")}</span></div>
+      <p>${t("extSoonBody")}</p></div></div>
+    <div style="margin-top:26px"><div class="pnl">${Empty("puzzle", t("extSoon"), t("extSoonBody"))}</div></div></div>`;
+}
+
+const R = (l, d, c) => `<div class="sr"><div><b>${l}</b>${d ? `<small>${d}</small>` : ""}</div><div class="ctl2">${c}</div></div>`;
+async function vSettings() {
+  let version = "", platform = "";
+  if (invoke) { try { const a = await invoke("app_info"); version = a.version; platform = a.platform; } catch { /* ignore */ } }
+  const secs = [["general","settings"],["playback","play"],["language","globe"],["about","info"]];
+  let b = "", sub = "";
+  if (setSec === "general") {
+    sub = t("genSub");
+    b = `<div class="grp">${R(t("startup"), "", `<select class="sel" data-a="sel" data-k="startup">
+        ${[["home",t("home")],["discover",t("discover")],["library",t("library")]].map(([v,l]) =>
+          `<option value="${v}" ${settings.startup === v ? "selected" : ""}>${l}</option>`).join("")}</select>`)}
+      ${R(t("shortcuts"), t("shortcutsBody"), `<button class="btn s sm" data-a="keys">${t("viewShortcuts")}</button>`)}</div>`;
+  } else if (setSec === "playback") {
+    sub = t("playSub");
+    b = `<div class="grp">${R(t("defQuality"), "", `<select class="sel" data-a="sel" data-k="quality">
+        ${["auto","1080","720","480"].map((q) => `<option value="${q}" ${settings.quality === q ? "selected" : ""}>${q === "auto" ? t("auto") : q + "p"}</option>`).join("")}</select>`)}</div>
+      <div class="grp"><div class="sr"><div><b>${t("customStream")}</b><small>${t("customStreamHelp")}</small></div></div>
+        <div class="sr"><input class="set-input" id="stream-url" type="url" dir="ltr" placeholder="https://example.com/stream.m3u8" value="${esc(settings.streamUrl)}">
+        <div class="ctl2"><button class="btn p sm" data-a="stream-save">${t("save")}</button>
+        <button class="btn s sm" data-a="stream-test">${t("testStream")}</button>
+        <button class="btn s sm" data-a="stream-clear">${t("clear")}</button>
+        <span class="saved" id="stream-saved"></span></div></div></div>`;
+  } else if (setSec === "language") {
+    sub = t("langSub");
+    b = `<div class="grp"><div class="sr"><div><b>${t("ifaceLang")}</b><small>${t("ifaceLangBody")}</small></div></div>
+      <div class="opts">
+        <button class="oc ${settings.lang === "en" ? "on" : ""}" data-a="lang" data-v="en"><b>English</b><small>Left-to-right</small></button>
+        <button class="oc ${settings.lang === "ar" ? "on" : ""}" data-a="lang" data-v="ar"><b>العربية</b><small>Right-to-left</small></button>
+      </div></div>`;
+  } else {
+    sub = t("aboutSub");
+    b = `<div class="grp"><div class="sr"><div style="display:flex;gap:16px;align-items:center">
+        <span class="logo" style="font-weight:800;font-size:30px">m<span style="color:var(--red)">i</span>vo</span>
+        <div><b style="font-size:18px">MIVO Desktop</b><small>${version ? `${t("version")} ${esc(version)}` : ""}</small></div></div></div>
+      ${platform ? R(t("platform"), esc(platform), " ") : ""}
+      ${R(t("about"), t("gpl"), " ")}</div>`;
+  }
+  return `<div class="vin"><div class="ph"><div><h1>${t("settings")}</h1></div></div>
+    <div class="set"><nav class="snav">${secs.map(([k, i]) =>
+      `<button class="${setSec === k ? "on" : ""}" data-a="sec" data-k="${k}">${ic(i)}${t(k)}</button>`).join("")}</nav>
+    <div class="spn"><h2>${t(setSec)}</h2><p>${sub}</p>${b}</div></div></div>`;
+}
+
+// ---------- player (design chrome, real playback) ----------
+let playerCleanup = null;
+const fmtTime = (s) => {
+  if (!isFinite(s) || s < 0) return "0:00";
+  const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), sec = Math.floor(s % 60);
+  return (h ? `${h}:` : "") + `${h ? String(m).padStart(2, "0") : m}:${String(sec).padStart(2, "0")}`;
+};
 function closePlayer() {
   if (playerCleanup) { playerCleanup(); playerCleanup = null; }
-  playerRoot.innerHTML = "";
-  document.body.classList.remove("player-open");
+  const el = $("#player"); el.className = "pl"; el.innerHTML = "";
+  if (document.fullscreenElement) document.exitFullscreen?.().catch(() => {});
 }
-
 async function openPlayer(item) {
   closePlayer();
   let full = item;
   if (!settings.streamUrl && !item.trailer_youtube_id && invoke && item.id !== "__test__") {
     try { full = { ...item, ...(await invoke("get_details", { id: item.id, mediaType: item.media_type })) }; } catch { /* keep */ }
   }
-  document.body.classList.add("player-open");
-  const backArrow = settings.lang === "ar" ? "→" : "←";
-
-  if (settings.streamUrl) return renderVideoPlayer(full, settings.streamUrl, backArrow);
-  if (full.trailer_youtube_id) return renderTrailerPlayer(full, backArrow);
-
-  playerRoot.innerHTML = `<div class="player">
-    <div class="player-top"><button class="p-btn" id="p-back">${backArrow}</button>
-      <div class="p-title">${esc(full.title)}</div></div>
-    <div class="player-empty">
-      <h2>${t("noStream")}</h2><p>${t("noStreamBody")}</p>
-      <button class="btn btn-play" id="p-settings">${t("addStream")}</button>
-    </div></div>`;
-  document.getElementById("p-back").onclick = closePlayer;
-  document.getElementById("p-settings").onclick = () => { closePlayer(); renderSettings(); };
+  recordHistory(full);
+  if (settings.streamUrl) return renderVideoPlayer(full, settings.streamUrl);
+  if (full.trailer_youtube_id) return renderTrailerPlayer(full);
+  const el = $("#player");
+  el.className = "pl show ready";
+  el.innerHTML = `<div class="top"><button class="pib" data-a="pclose" aria-label="${t("back")}"><span class="flip">${ic("chevL")}</span></button>
+      <div><h4>${esc(full.title)}</h4></div></div>
+    <div class="ov e" style="display:grid"><div class="in"><div class="eic2">${ic("alert")}</div>
+      <h3>${t("noStream")}</h3><p>${t("noStreamBody")}</p>
+      <button class="btn p" data-a="psettings">${t("addStream")}</button></div></div>`;
   const onKey = (e) => { if (e.key === "Escape") closePlayer(); };
   document.addEventListener("keydown", onKey);
   playerCleanup = () => document.removeEventListener("keydown", onKey);
 }
-
-function renderTrailerPlayer(item, backArrow) {
-  playerRoot.innerHTML = `<div class="player">
-    <div class="player-top"><button class="p-btn" id="p-back">${backArrow}</button>
-      <div class="p-title">${esc(item.title)} <span class="p-badge">${t("trailer")}</span></div>
-      <button class="p-btn" id="p-fs" title="Fullscreen">⛶</button></div>
-    <div class="player-frame" id="p-frame">
+function renderTrailerPlayer(item) {
+  const el = $("#player");
+  el.className = "pl show ready on";
+  el.innerHTML = `<div class="vid" id="p-frame">
       <iframe src="https://www.youtube-nocookie.com/embed/${encodeURIComponent(item.trailer_youtube_id)}?autoplay=1&rel=0"
-        allow="autoplay; encrypted-media; fullscreen" allowfullscreen></iframe>
-    </div></div>`;
-  document.getElementById("p-back").onclick = closePlayer;
-  document.getElementById("p-fs").onclick = () =>
-    document.getElementById("p-frame").requestFullscreen?.().catch(() => {});
-  const onKey = (e) => { if (e.key === "Escape" && !document.fullscreenElement) closePlayer(); };
+        allow="autoplay; encrypted-media; fullscreen" allowfullscreen></iframe></div>
+    <div class="top"><button class="pib" data-a="pclose" aria-label="${t("back")}"><span class="flip">${ic("chevL")}</span></button>
+      <div><h4>${esc(item.title)} <span class="pbadge">${t("trailer")}</span></h4></div>
+      <div class="sp" style="flex:1"></div>
+      <button class="pib nb" id="p-fs" aria-label="Fullscreen">${ic("full")}</button></div>`;
+  $("#p-fs").onclick = () => $("#p-frame").requestFullscreen?.().catch(() => {});
+  const onKey = (e) => {
+    if (e.key === "Escape" && !document.fullscreenElement) closePlayer();
+    if (e.key === "f" || e.key === "F") $("#p-fs").click();
+  };
   document.addEventListener("keydown", onKey);
   playerCleanup = () => document.removeEventListener("keydown", onKey);
 }
-
-const fmtTime = (s) => {
-  if (!isFinite(s) || s < 0) return "0:00";
-  const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), sec = Math.floor(s % 60);
-  return (h ? `${h}:` : "") + `${h ? String(m).padStart(2, "0") : m}:${String(sec).padStart(2, "0")}`;
-};
-
-function renderVideoPlayer(item, url, backArrow) {
-  playerRoot.innerHTML = `<div class="player" id="player">
-    <video id="p-video" playsinline></video>
-    <div class="player-top chrome"><button class="p-btn" id="p-back">${backArrow}</button>
-      <div class="p-title">${esc(item.title)}</div></div>
-    <div class="player-error" id="p-error" hidden>
-      <h2>${t("streamFail")}</h2>
-      <div class="actions">
-        <button class="btn btn-play" id="p-err-settings">${t("settings")}</button>
-        <button class="btn btn-ghost" id="p-err-back">${t("back")}</button>
-      </div></div>
-    <div class="player-bottom chrome">
-      <input type="range" id="p-seek" min="0" max="1000" value="0" step="1">
-      <div class="player-controls">
-        <button class="p-btn" id="p-play">⏸</button>
-        <button class="p-btn" id="p-back10">↺10</button>
-        <button class="p-btn" id="p-fwd10">10↻</button>
-        <span class="p-time" id="p-time">0:00 / 0:00</span>
-        <span class="p-spacer"></span>
-        <input type="range" id="p-vol" min="0" max="100" value="100">
-        <select id="p-quality" class="p-select" hidden></select>
-        <button class="p-btn" id="p-fs">⛶</button>
+function renderVideoPlayer(item, url) {
+  const el = $("#player");
+  el.className = "pl show loading";
+  el.innerHTML = `<div class="vid"><video id="p-video" playsinline></video></div>
+    <div class="vshade"></div>
+    <div class="top"><button class="pib" data-a="pclose" aria-label="${t("back")}"><span class="flip">${ic("chevL")}</span></button>
+      <div><h4>${esc(item.title)}</h4><small>${kindLabel(item)}${item.year ? " · " + esc(item.year) : ""}</small></div></div>
+    <div class="ov l"><div class="in"><div class="spin"></div><p>${t("loading")}</p><div class="ldb"><i></i></div></div></div>
+    <div class="ov e"><div class="in"><div class="eic2">${ic("alert")}</div><h3>${t("streamFail")}</h3>
+      <div style="display:flex;gap:10px"><button class="btn p" data-a="psettings">${t("settings")}</button>
+      <button class="btn s" data-a="pclose">${t("back")}</button></div></div></div>
+    <div class="ctl">
+      <div class="tl" id="p-tl"><div class="tb"><div class="buf" id="p-buf"></div><div class="fl2" id="p-fill"></div>
+        <div class="kn" id="p-kn"></div></div><div class="tip" id="p-tip">0:00</div></div>
+      <div class="crow">
+        <button class="pib nb" id="p-play" aria-label="Play/Pause">${ic("pause")}</button>
+        <button class="pib nb" id="p-back10" aria-label="-10s">${ic("b10")}</button>
+        <button class="pib nb" id="p-fwd10" aria-label="+10s">${ic("f10")}</button>
+        <div class="vol"><button class="pib nb" id="p-mute" aria-label="Mute">${ic("vol")}</button>
+          <input type="range" id="p-vol" min="0" max="100" value="100" aria-label="Volume"></div>
+        <span class="tm" id="p-time">0:00 / 0:00</span>
+        <div class="sp" style="flex:1"></div>
+        <select id="p-quality" class="sel" hidden></select>
+        <button class="pib nb" id="p-fs" aria-label="Fullscreen">${ic("full")}</button>
       </div>
-    </div></div>`;
-
-  const video = document.getElementById("p-video");
-  const player = document.getElementById("player");
-  const playBtn = document.getElementById("p-play");
-  const seek = document.getElementById("p-seek");
-  const timeEl = document.getElementById("p-time");
-  const qualitySel = document.getElementById("p-quality");
-  let hls = null;
-  let hideTimer = null;
-
-  const showError = () => { document.getElementById("p-error").hidden = false; };
-  document.getElementById("p-err-settings").onclick = () => { closePlayer(); renderSettings(); };
-  document.getElementById("p-err-back").onclick = closePlayer;
-  document.getElementById("p-back").onclick = closePlayer;
-
+    </div>`;
+  const video = $("#p-video"), playBtn = $("#p-play"), tl = $("#p-tl");
+  const fill = $("#p-fill"), buf = $("#p-buf"), kn = $("#p-kn"), tip = $("#p-tip"), timeEl = $("#p-time");
+  const qualitySel = $("#p-quality");
+  let hls = null, idleTimer = null;
+  const setState = (s) => { el.classList.remove("loading", "ready", "error"); el.classList.add(s); };
+  const syncPlay = () => {
+    playBtn.innerHTML = ic(video.paused ? "play" : "pause");
+    el.classList.toggle("on", !video.paused);
+  };
+  const togglePlay = () => { video.paused ? video.play().catch(() => {}) : video.pause(); };
+  playBtn.onclick = togglePlay;
+  video.onclick = togglePlay;
+  video.addEventListener("play", syncPlay);
+  video.addEventListener("pause", syncPlay);
+  video.addEventListener("canplay", () => setState("ready"));
+  video.addEventListener("waiting", () => { if (!video.paused) setState("loading"); });
+  video.addEventListener("playing", () => setState("ready"));
+  video.addEventListener("error", () => setState("error"));
+  video.addEventListener("timeupdate", () => {
+    const p = video.duration ? (video.currentTime / video.duration) * 100 : 0;
+    fill.style.width = p + "%"; kn.style.left = p + "%";
+    timeEl.textContent = `${fmtTime(video.currentTime)} / ${fmtTime(video.duration)}`;
+    try {
+      if (video.buffered.length && video.duration)
+        buf.style.width = (video.buffered.end(video.buffered.length - 1) / video.duration) * 100 + "%";
+    } catch { /* ignore */ }
+  });
+  const seekAt = (e) => {
+    const r = tl.getBoundingClientRect();
+    const p = Math.min(1, Math.max(0, (e.clientX - r.left) / r.width));
+    if (video.duration) video.currentTime = p * video.duration;
+    return p;
+  };
+  tl.addEventListener("click", seekAt);
+  tl.addEventListener("mousemove", (e) => {
+    const r = tl.getBoundingClientRect();
+    const p = Math.min(1, Math.max(0, (e.clientX - r.left) / r.width));
+    tip.style.left = p * 100 + "%";
+    tip.textContent = fmtTime(p * (video.duration || 0));
+  });
+  $("#p-back10").onclick = () => { video.currentTime = Math.max(0, video.currentTime - 10); };
+  $("#p-fwd10").onclick = () => { video.currentTime = Math.min(video.duration || 0, video.currentTime + 10); };
+  const volBtn = $("#p-mute"), vol = $("#p-vol");
+  const syncVol = () => { volBtn.innerHTML = ic(video.muted || video.volume === 0 ? "mute" : "vol"); };
+  volBtn.onclick = () => { video.muted = !video.muted; syncVol(); };
+  vol.oninput = () => { video.volume = vol.value / 100; video.muted = false; syncVol(); };
+  $("#p-fs").onclick = () => {
+    if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
+    else el.requestFullscreen?.().catch(() => {});
+  };
+  const wake = () => {
+    el.classList.remove("idle");
+    clearTimeout(idleTimer);
+    idleTimer = setTimeout(() => { if (!video.paused) el.classList.add("idle"); }, 2600);
+  };
+  el.addEventListener("mousemove", wake);
+  wake();
   const isHls = /\.m3u8(\?|$)/i.test(url);
   if (isHls && window.Hls?.isSupported()) {
     hls = new window.Hls();
@@ -388,93 +575,177 @@ function renderVideoPlayer(item, url, backArrow) {
       }
       video.play().catch(() => {});
     });
-    hls.on(window.Hls.Events.ERROR, (_e, data) => { if (data?.fatal) showError(); });
+    hls.on(window.Hls.Events.ERROR, (_e, data) => { if (data?.fatal) setState("error"); });
   } else {
     video.src = url;
     video.play().catch(() => {});
   }
-  video.addEventListener("error", showError);
-
-  const syncPlay = () => { playBtn.textContent = video.paused ? "▶" : "⏸"; };
-  const togglePlay = () => { video.paused ? video.play().catch(() => {}) : video.pause(); };
-  playBtn.onclick = togglePlay;
-  video.onclick = togglePlay;
-  video.addEventListener("play", syncPlay);
-  video.addEventListener("pause", syncPlay);
-  document.getElementById("p-back10").onclick = () => { video.currentTime = Math.max(0, video.currentTime - 10); };
-  document.getElementById("p-fwd10").onclick = () => { video.currentTime = Math.min(video.duration || 0, video.currentTime + 10); };
-  document.getElementById("p-vol").oninput = (e) => { video.volume = e.target.value / 100; };
-  document.getElementById("p-fs").onclick = () => {
-    if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
-    else player.requestFullscreen?.().catch(() => {});
-  };
-  video.addEventListener("timeupdate", () => {
-    if (video.duration) seek.value = Math.round((video.currentTime / video.duration) * 1000);
-    timeEl.textContent = `${fmtTime(video.currentTime)} / ${fmtTime(video.duration)}`;
-  });
-  seek.oninput = () => { if (video.duration) video.currentTime = (seek.value / 1000) * video.duration; };
-
-  const wake = () => {
-    player.classList.remove("hide-chrome");
-    clearTimeout(hideTimer);
-    hideTimer = setTimeout(() => { if (!video.paused) player.classList.add("hide-chrome"); }, 2500);
-  };
-  player.addEventListener("mousemove", wake);
-  wake();
-
   const onKey = (e) => {
     if (e.key === " ") { e.preventDefault(); togglePlay(); }
     else if (e.key === "ArrowRight") video.currentTime += 10;
     else if (e.key === "ArrowLeft") video.currentTime -= 10;
-    else if (e.key === "f" || e.key === "F") document.getElementById("p-fs").click();
+    else if (e.key === "m" || e.key === "M") volBtn.click();
+    else if (e.key === "f" || e.key === "F") $("#p-fs").click();
     else if (e.key === "Escape" && !document.fullscreenElement) closePlayer();
     wake();
   };
   document.addEventListener("keydown", onKey);
   playerCleanup = () => {
     document.removeEventListener("keydown", onKey);
-    clearTimeout(hideTimer);
+    clearTimeout(idleTimer);
     if (hls) hls.destroy();
-    video.pause();
-    video.removeAttribute("src");
+    video.pause(); video.removeAttribute("src");
   };
 }
 
-// ---------- boot ----------
-function skeleton() {
-  app.innerHTML = `<div class="skeleton"><div class="sk sk-hero"></div><div class="sk sk-row"></div></div>`;
+// ---------- routing / actions ----------
+async function render() {
+  clearInterval(spTimer);
+  renderSide(); renderTop();
+  const v = $("#view");
+  let h = "";
+  if (view === "home") h = `<div class="vin">${vHome()}</div>`;
+  else if (view === "discover") h = vDiscover(null);
+  else if (view === "movies") h = vDiscover("movie");
+  else if (view === "tv") h = vDiscover("tv");
+  else if (view === "anime") h = vDiscover("anime");
+  else if (view === "details") h = await vDetails(currentItem?.id, currentItem?.media_type);
+  else if (view === "library") h = vLibrary();
+  else if (view === "history") h = vHistory();
+  else if (view === "downloads") h = vDownloads();
+  else if (view === "extensions") h = vExtensions();
+  else if (view === "settings") h = await vSettings();
+  v.innerHTML = h;
+  v.scrollTop = 0;
+  if (view === "home") startSpot();
+  if (["discover", "movies", "tv", "anime"].includes(view)) {
+    paintResults();
+    const q = $("#bigq");
+    q.addEventListener("input", () => { D.q = q.value; paintResults(); });
+    q.addEventListener("keydown", (e) => { if (e.key === "Escape") { D.q = ""; q.value = ""; paintResults(); } });
+    if (D.q) q.focus();
+  }
 }
-function errorState(msg) {
-  app.innerHTML = `<div class="error"><p>${esc(msg)}</p>
-    <button class="btn btn-play" id="retry">${t("retry")}</button></div>`;
-  document.getElementById("retry").onclick = load;
+function go(to) {
+  if (!home && to !== "settings") return;
+  view = to;
+  if (to === "discover") D.cat = "all";
+  render();
+}
+async function openDetails(id, type) {
+  currentItem = byId(id) || { id, media_type: type };
+  view = "details";
+  await render();
 }
 
+document.addEventListener("click", async (e) => {
+  const el = e.target.closest("[data-a]");
+  if (!el) return;
+  const a = el.dataset.a, id = el.dataset.id;
+  const item = id ? byId(id) || currentItem : null;
+  const acts = {
+    nav: () => go(el.dataset.to),
+    sidebar: () => { settings.collapsed = !settings.collapsed; saveSettings(); renderSide(); },
+    back: () => go("home"),
+    keys: () => shortcuts(),
+    close: () => closeModal(),
+    confirm: () => { closeModal(); confirmCb?.(); },
+    spot: () => { spIdx = +el.dataset.i; render(); },
+    car: () => {
+      const car = el.closest(".rh")?.nextElementSibling;
+      if (car) car.scrollBy({ left: (settings.lang === "ar" ? -1 : 1) * +el.dataset.d * car.clientWidth * 0.8, behavior: "smooth" });
+    },
+    open: () => openDetails(id, el.dataset.type),
+    watch: () => { e.stopPropagation(); if (item) openPlayer(item); },
+    wl: () => {
+      e.stopPropagation();
+      if (!item) return;
+      const added = toggleStore("mivo-list", item);
+      toast(added ? t("addedLib") : t("removedLib"), "bookmark");
+      render();
+    },
+    fav: () => {
+      if (!item) return;
+      const added = toggleStore("mivo-favs", item);
+      toast(added ? t("addedFav") : t("removedFav"), "heart");
+      render();
+    },
+    cat: () => { D.cat = el.dataset.k; render(); },
+    genre: () => { const g = el.dataset.g; D.genres.has(g) ? D.genres.delete(g) : D.genres.add(g); el.classList.toggle("on"); paintResults(); },
+    view: () => { D.mode = el.dataset.k; render(); },
+    reset: () => { D.q = ""; D.genres.clear(); D.year = "any"; D.rating = 0; D.sort = "pop"; render(); },
+    lib: () => { libTab = el.dataset.k; render(); },
+    rmhist: () => {
+      localStorage.setItem("mivo-history", JSON.stringify(historyList().filter((h) => h.item.id !== id)));
+      toast(t("removedHist"), "x"); render();
+    },
+    clearhist: () => confirmDlg(t("clearHistQ"), t("clearHistBody"), t("clearHistory"), () => {
+      localStorage.setItem("mivo-history", "[]"); toast(t("histCleared"), "trash"); render();
+    }),
+    sec: () => { setSec = el.dataset.k; render(); },
+    lang: () => { settings.lang = el.dataset.v; saveSettings(); applyLang(); render(); },
+    "stream-save": () => {
+      settings.streamUrl = $("#stream-url").value.trim(); saveSettings();
+      const s = $("#stream-saved"); s.textContent = t("saved");
+      setTimeout(() => (s.textContent = ""), 2000);
+    },
+    "stream-clear": () => { $("#stream-url").value = ""; settings.streamUrl = ""; saveSettings(); },
+    "stream-test": () => {
+      settings.streamUrl = $("#stream-url").value.trim(); saveSettings();
+      openPlayer({ id: "__test__", title: t("testStream"), media_type: "movie" });
+    },
+    pclose: () => closePlayer(),
+    psettings: () => { closePlayer(); setSec = "playback"; go("settings"); },
+    retry: () => load(),
+  };
+  if (acts[a]) { if (a !== "watch" && a !== "wl") e.preventDefault(); acts[a](); }
+});
+document.addEventListener("change", (e) => {
+  const el = e.target.closest("[data-a]");
+  if (!el) return;
+  if (el.dataset.a === "sel2") { D[el.dataset.k] = el.dataset.k === "rating" ? +el.value : el.value; paintResults(); }
+  if (el.dataset.a === "sel") { settings[el.dataset.k] = el.value; saveSettings(); }
+});
+document.addEventListener("keydown", (e) => {
+  const playerOpen = $("#player").classList.contains("show");
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
+    e.preventDefault();
+    const inp = $("#tsearch"); inp?.focus(); inp?.select();
+    return;
+  }
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "b") {
+    e.preventDefault();
+    settings.collapsed = !settings.collapsed; saveSettings(); renderSide();
+    return;
+  }
+  if (playerOpen) return;
+  const typing = /INPUT|TEXTAREA|SELECT/.test(document.activeElement?.tagName || "");
+  if (e.key === "?" && !typing) shortcuts();
+  if (e.key === "Escape") { if ($("#modal")) closeModal(); else if (view === "details") go("home"); }
+});
+
+// ---------- boot ----------
+function skeleton() {
+  $("#view").innerHTML = `<div class="vin"><div class="sk skspot"></div>
+    <div class="rh"><h2>&nbsp;</h2></div><div class="skrow">${'<div class="sk skc"></div>'.repeat(6)}</div></div>`;
+}
 async function load() {
+  renderSide(); renderTop();
+  if (!invoke) {
+    $("#view").innerHTML = Empty("alert", t("needApp"), "", `<button class="btn p" data-a="retry">${t("retry")}</button>`);
+    return;
+  }
   skeleton();
-  if (!invoke) { errorState(t("needApp")); return; }
   try {
     home = await invoke("get_home");
     const seen = new Set();
     allItems = home.rails.flatMap((r) => r.items).filter((i) => !seen.has(i.id) && seen.add(i.id));
-    renderHome();
-  } catch (e) {
-    errorState(typeof e === "string" ? e : t("loadFail"));
+    view = ["home", "discover", "library"].includes(settings.startup) ? settings.startup : "home";
+    render();
+  } catch (err) {
+    $("#view").innerHTML = Empty("alert", typeof err === "string" ? err : t("loadFail"), "",
+      `<button class="btn p" data-a="retry">${t("retry")}</button>`);
   }
 }
-
-document.querySelectorAll(".nav-btn").forEach((b) => b.addEventListener("click", () => {
-  const v = b.dataset.view;
-  if (v === "settings") return renderSettings();
-  if (!home) return;
-  if (v === "home") renderHome();
-  else if (v === "discover") renderGrid("discover", t("discover"), allItems, t("noContent"));
-  else if (v === "library") renderGrid("library", t("library"), myList(), t("listEmpty"));
-  else if (v === "search") renderSearch();
-}));
-
-window.addEventListener("scroll", () =>
-  document.getElementById("topbar").classList.toggle("scrolled", window.scrollY > 10), { passive: true });
-
 applyLang();
 load();

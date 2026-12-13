@@ -166,9 +166,10 @@ async fn get_home() -> Result<HomeData, String> {
             return Ok(home.clone());
         }
     }
-    let specs: [(&str, String); 4] = [
+    let specs: [(&str, String); 5] = [
         ("Trending Movies", format!("{BASE}/catalog/movie/top.json")),
         ("Trending Series", format!("{BASE}/catalog/series/top.json")),
+        ("Anime", format!("{BASE}/catalog/series/top/genre=Animation.json")),
         ("Action", format!("{BASE}/catalog/movie/top/genre=Action.json")),
         ("Drama", format!("{BASE}/catalog/series/top/genre=Drama.json")),
     ];

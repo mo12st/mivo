@@ -3,23 +3,20 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Mivo</title>
+  <title>MIVO Desktop</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800&family=Manrope:wght@400;500;600;700;800&display=swap">
   <link rel="stylesheet" href="styles.css" />
   <script src="https://cdn.jsdelivr.net/npm/hls.js@1"></script>
 </head>
 <body>
-  <header class="topbar" id="topbar">
-    <div class="logo">m<span class="logo-i">i</span>vo</div>
-    <nav class="nav">
-      <button class="nav-btn active" data-view="home">Home</button>
-      <button class="nav-btn" data-view="discover">Discover</button>
-      <button class="nav-btn" data-view="library">My List</button>
-      <button class="nav-btn" data-view="search">Search</button>
-      <button class="nav-btn" data-view="settings" title="Settings">⚙ <span data-nav-label="settings">Settings</span></button>
-    </nav>
-  </header>
-  <main id="app"></main>
-  <div id="player-root"></div>
+  <div class="app" id="app">
+    <aside id="side"></aside>
+    <div class="col"><header id="top"></header><main id="view"></main></div>
+  </div>
+  <div class="pl" id="player"></div>
+  <div id="layer"></div>
+  <div id="toasts" aria-live="polite"></div>
   <script src="main.js"></script>
 </body>
 </html>
