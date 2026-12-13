@@ -56,6 +56,11 @@ const STR = {
     noExt:"No sources installed",noExtBody:"Add your first source above. Nothing is preinstalled.",
     trailersExtras:"Trailers & Extras",playTrailer:"Play trailer",castCrew:"Cast & Crew",episodesCount:(n)=>`${n} episode${n===1?"":"s"}`,oldestFirst:"Oldest first",newestFirst:"Newest first",watched:"Watched",upNext:"Up next",startHere:"Start here",resumeEp:(se,ep)=>`Resume S${se} · E${ep}`,spoilerBlur:"Blur unwatched episode summaries",spoilerBlurBody:"Hover an episode to reveal its summary.",downloadEp:"Download episode",
     builtIn:"Built-in providers",ready:"Ready",notDesktop:"Not yet available on desktop",addRepo:"Add repository",repoUrlPh:"https://…/repo.json or cloudstreamrepo://…",repoBody:"Paste a repository URL (like MegaRepo). Its extensions are listed here; ones with a native desktop provider light up as Ready and work in Play. Android plugin code itself cannot run on desktop.",repositories:"Repositories",extensionsCount:(n)=>`${n} extensions`,searchExt:"Search extensions…",repoAdded:"Repository added",repoRemoved:"Repository removed",invalidRepo:"That URL did not return a valid repository.",removeRepo:"Remove repository",refresh:"Refresh",
+    enable:"Enable",disable:"Disable",megaAddAll:"Add all repositories",megaActive:"Active — repositories added",
+    megaNote:"Adds every known repository, like on mobile. Disabling MegaProvider afterwards does not remove the repositories it added.",
+    megaImporting:(d,n)=>`Adding repositories… ${d}/${n}`,megaDone:(a,n,f)=>`Added ${a} of ${n} repositories${f?` (${f} could not be reached)`:""}`,
+    megaFail:"Could not load the repository list. Check your connection and try again.",
+    moreExt:(n)=>`+${n} more — search to filter`,
     rails:{"Trending Movies":"Trending Movies","Trending Series":"Trending Series",Anime:"Anime",Action:"Action",Drama:"Drama"},
   },
   ar: {
@@ -100,6 +105,11 @@ const STR = {
     noExt:"لا توجد مصادر مثبتة",noExtBody:"ضيف أول مصدر فوق. مفيش حاجة مثبتة مسبقًا.",
     trailersExtras:"الإعلانات والإضافات",playTrailer:"تشغيل الإعلان",castCrew:"الطاقم وفريق العمل",episodesCount:(n)=>`${n} حلقة`,oldestFirst:"الأقدم أولًا",newestFirst:"الأحدث أولًا",watched:"تمت مشاهدتها",upNext:"التالي",startHere:"ابدأ من هنا",resumeEp:(se,ep)=>`متابعة م${se} · ح${ep}`,spoilerBlur:"تمويه ملخصات الحلقات غير المشاهدة",spoilerBlurBody:"مرّر فوق الحلقة عشان يظهر ملخصها.",downloadEp:"تنزيل الحلقة",
     builtIn:"المصادر المدمجة",ready:"جاهز",notDesktop:"غير متاح على الكمبيوتر بعد",addRepo:"إضافة مستودع",repoUrlPh:"https://…/repo.json أو cloudstreamrepo://…",repoBody:"الصق رابط مستودع (زي MegaRepo). إضافاته هتظهر هنا؛ اللي ليها نسخة أصلية للكمبيوتر هتنوّر «جاهز» وتشتغل في التشغيل. كود إضافات الأندرويد نفسه مبيشتغلش على الكمبيوتر.",repositories:"المستودعات",extensionsCount:(n)=>`${n} إضافة`,searchExt:"ابحث في الإضافات…",repoAdded:"اتضاف المستودع",repoRemoved:"اتشال المستودع",invalidRepo:"الرابط ده مرجّعش مستودع صالح.",removeRepo:"حذف المستودع",refresh:"تحديث",
+    enable:"تفعيل",disable:"تعطيل",megaAddAll:"إضافة كل المستودعات",megaActive:"شغال — اتضافت المستودعات",
+    megaNote:"بيضيف كل المستودعات المعروفة زي الموبايل. تعطيل MegaProvider بعد كده مش هيشيل المستودعات اللي ضافها.",
+    megaImporting:(d,n)=>`جارٍ إضافة المستودعات… ${d}/${n}`,megaDone:(a,n,f)=>`اتضاف ${a} من ${n} مستودع${f?` (${f} مقدرناش نوصلهم)`:""}`,
+    megaFail:"مقدرناش نحمّل قائمة المستودعات. راجع الاتصال وحاول تاني.",
+    moreExt:(n)=>`+${n} كمان — ابحث للتصفية`,
     rails:{"Trending Movies":"أفلام رائجة","Trending Series":"مسلسلات رائجة",Anime:"أنمي",Action:"أكشن",Drama:"دراما"},
   },
 };
@@ -147,6 +157,58 @@ const providerEnabled = (n) => providerState()[n] !== false;
 const reposList = () => store("mivo-repos", []);
 const saveRepos = (a) => localStorage.setItem("mivo-repos", JSON.stringify(a));
 const extState = () => store("mivo-ext-state", {});
+const megaState = () => store("mivo-mega", null);
+let megaRunning = false;
+const normRepoUrl = (u) => String(u || "").trim().toLowerCase().replace(/\/$/, "");
+const trimPlugin = (pl) => ({ name: pl.name, internalName: pl.internalName, version: pl.version,
+  language: pl.language, description: pl.description ? String(pl.description).slice(0, 200) : undefined,
+  iconUrl: pl.iconUrl });
+// Native MegaProvider: import every repository from the live CloudStream
+// repos database (same list the mobile plugin uses), deduped by URL.
+async function runMegaProvider() {
+  if (megaRunning || !invoke) return;
+  megaRunning = true;
+  const prog = (txt) => { const n = $("#mega-progress"); if (n) n.textContent = txt; };
+  try {
+    prog(t("megaImporting")(0, "…"));
+    const urls = await invoke("fetch_mega_repositories");
+    const have = new Set(reposList().map((r) => normRepoUrl(r.url)));
+    let done = 0, added = 0, failed = 0;
+    const queue = [...urls];
+    const worker = async () => {
+      while (queue.length) {
+        const url = queue.shift();
+        if (!have.has(normRepoUrl(url))) {
+          try {
+            const repo = await invoke("fetch_repository", { url });
+            if (!repo?.plugins) throw new Error("invalid");
+            repo.plugins = repo.plugins.map(trimPlugin);
+            const cur = reposList();
+            if (!cur.some((r) => normRepoUrl(r.url) === normRepoUrl(repo.url))) {
+              saveRepos([...cur, repo]); added++;
+            }
+            have.add(normRepoUrl(repo.url));
+          } catch { failed++; }
+        }
+        done++;
+        prog(t("megaImporting")(done, urls.length));
+      }
+    };
+    await Promise.all(Array.from({ length: 5 }, worker));
+    localStorage.setItem("mivo-mega", JSON.stringify(
+      { at: Date.now(), added, total: urls.length, failed }));
+    const st = extState(); st.MegaProvider = true;
+    localStorage.setItem("mivo-ext-state", JSON.stringify(st));
+    toast(t("megaDone")(added, urls.length, failed), "puzzle");
+  } catch {
+    toast(t("megaFail"), "alert");
+  } finally {
+    megaRunning = false;
+    const sc = $("#view")?.scrollTop || 0;
+    await render();
+    const v = $("#view"); if (v) v.scrollTop = sc;
+  }
+}
 let streamPool = [], sourcesCtx = null;
 const byId = (id) => allItems.find((i) => i.id === id) || myList().find((i) => i.id === id) || favs().find((i) => i.id === id) || historyList().find((h) => h.item.id === id)?.item;
 const yearNum = (i) => parseInt(String(i.year || "").slice(0, 4), 10) || 0;
@@ -514,18 +576,24 @@ function vExtensions() {
       <input class="set-input" id="ext-q" type="search" placeholder="${esc(t("searchExt"))}" value="${esc(window.__extQ || "")}" style="max-width:240px">
       <button class="btn d sm" data-a="repo-remove" data-id="${esc(repo.url)}">${ic("trash")}${t("removeRepo")}</button></div>
       ${repo.description ? `<p class="src-note">${esc(repo.description)}</p>` : ""}
-      <div class="egrid">${plugins.slice(0, 120).map((pl) => {
-        const ready = nativeNames.has(pl.internalName);
+      <div class="egrid">${plugins.slice(0, q ? 120 : 30).map((pl) => {
+        const mega = pl.internalName === "MegaProvider";
+        const ready = mega || nativeNames.has(pl.internalName);
         const on = exts[pl.internalName] !== false;
+        const badge = mega && megaState() ? t("megaActive") : ready ? t("ready") : t("notDesktop");
         return `<div class="ex"><div class="hd">
           ${pl.iconUrl ? `<img class="eic" src="${esc(pl.iconUrl)}" alt="" style="object-fit:cover">`
             : `<div class="eic" style="background:linear-gradient(135deg,#28282D,#202024)">${ic("puzzle")}</div>`}
           <div style="flex:1;min-width:0"><b>${esc(pl.name || pl.internalName || "")}</b>
           <small dir="ltr" style="display:block">${esc(pl.internalName || "")}${pl.version ? " · v" + esc(pl.version) : ""}${pl.language ? " · " + esc(pl.language) : ""}</small></div>
-          <span class="pill ${ready ? "ok" : ""}"><i></i>${ready ? t("ready") : t("notDesktop")}</span></div>
+          <span class="pill ${ready ? "ok" : ""}"><i></i>${badge}</span></div>
           ${pl.description ? `<p>${esc(String(pl.description).slice(0, 160))}</p>` : ""}
-          <div class="ft"><button class="btn s sm" data-a="ext-toggle" data-id="${esc(pl.internalName || "")}">${on ? t("disabled") : t("enabled")}</button></div></div>`;
-      }).join("")}</div>`;
+          ${mega ? `<p class="src-note">${t("megaNote")}</p>
+          <p class="src-note" id="mega-progress">${megaRunning ? t("megaImporting")("…", "…") : ""}</p>` : ""}
+          <div class="ft">${mega ? `<button class="btn p sm" data-a="mega-run" ${megaRunning ? "disabled" : ""}>${ic("plus")}${t("megaAddAll")}</button>` : ""}
+          <button class="btn s sm" data-a="ext-toggle" data-id="${esc(pl.internalName || "")}">${on ? t("disable") : t("enable")}</button></div></div>`;
+      }).join("")}</div>
+      ${!q && plugins.length > 30 ? `<p class="src-note">${t("moreExt")(plugins.length - 30)}</p>` : ""}`;
   };
   return `<div class="vin"><div class="ph"><div><h1>${t("extensions")}</h1><p>${t("extSub")}</p></div></div>
     <div class="rh"><h2>${t("builtIn")}</h2></div>
@@ -534,7 +602,7 @@ function vExtensions() {
         <div style="flex:1;min-width:0"><b>${esc(x.name)}</b><small dir="ltr" style="display:block">${esc(x.internalName)} · ${esc(x.language)}</small></div>
         <span class="pill ok"><i></i>${t("ready")}</span></div>
         <p>${esc(x.description)}</p>
-        <div class="ft"><button class="btn s sm" data-a="provider-toggle" data-id="${esc(x.internalName)}">${providerEnabled(x.internalName) ? t("disabled") : t("enabled")}</button></div></div>`).join("")}</div>
+        <div class="ft"><button class="btn s sm" data-a="provider-toggle" data-id="${esc(x.internalName)}">${providerEnabled(x.internalName) ? t("disable") : t("enable")}</button></div></div>`).join("")}</div>
     <div class="pnl" style="margin-top:28px"><h3 style="margin:0 0 6px">${t("addRepo")}</h3>
       <p class="src-note" style="margin:0 0 14px">${t("repoBody")}</p>
       <div class="addsrc"><input class="set-input" id="repo-url" type="url" dir="ltr" placeholder="${esc(t("repoUrlPh"))}">
@@ -550,7 +618,7 @@ function vExtensions() {
         <div style="flex:1;min-width:0"><b>${esc(x.name)}</b><small dir="ltr" style="display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(x.baseUrl)}</small></div>
         <span class="pill ${x.enabled ? "ok" : ""}"><i></i>${x.enabled ? t("enabled") : t("disabled")}</span></div>
         ${x.description ? `<p>${esc(x.description)}</p>` : ""}
-        <div class="ft"><button class="btn s sm" data-a="source-toggle" data-id="${esc(x.id)}">${x.enabled ? t("disabled") : t("enabled")}</button>
+        <div class="ft"><button class="btn s sm" data-a="source-toggle" data-id="${esc(x.id)}">${x.enabled ? t("disable") : t("enable")}</button>
         <button class="btn d sm" data-a="source-remove" data-id="${esc(x.id)}">${ic("trash")}${t("remove")}</button></div></div>`).join("")}</div>`
     : `<div class="pnl">${Empty("puzzle", t("noExt"), t("noExtBody"))}</div>`}
     <div class="egrid" style="margin-top:14px"><div class="ex"><div class="hd"><div class="eic" style="background:linear-gradient(135deg,#28282D,#202024)">${ic("film")}</div>
@@ -1025,9 +1093,12 @@ document.addEventListener("click", async (e) => {
       const st = providerState(); st[id] = !providerEnabled(id);
       localStorage.setItem("mivo-providers", JSON.stringify(st)); render();
     },
+    "mega-run": () => runMegaProvider(),
     "ext-toggle": () => {
       const st = extState(); st[id] = st[id] === false ? true : false;
-      localStorage.setItem("mivo-ext-state", JSON.stringify(st)); render();
+      localStorage.setItem("mivo-ext-state", JSON.stringify(st));
+      if (id === "MegaProvider" && st[id]) { render(); runMegaProvider(); return; }
+      render();
     },
     "repo-add": async () => {
       const url = $("#repo-url").value.trim();

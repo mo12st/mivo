@@ -445,10 +445,10 @@ input[type=range]{accent-color:var(--red);width:180px}
 .dback img.bg{transform:translateX(6%) scale(1.08)}
 [dir=rtl] .dback img.bg{transform:translateX(-6%) scale(1.08)}
 .dbody{padding-top:34px}
-.bplay{position:absolute;top:150px;inset-inline-end:13%;z-index:3;display:flex;flex-direction:column;align-items:center;gap:10px;border:0;background:none;color:#fff;font-weight:700;font-size:13px;text-shadow:0 2px 12px rgba(0,0,0,.6)}
+.bplay{position:absolute;top:72px;inset-inline-end:56px;z-index:3;display:flex;flex-direction:column;align-items:center;gap:10px;border:0;background:none;color:#fff;font-weight:700;font-size:13px;text-shadow:0 2px 12px rgba(0,0,0,.6)}
 .bplay i{width:78px;height:78px;border-radius:50%;background:rgba(16,16,18,.6);border:1.5px solid rgba(255,255,255,.55);display:grid;place-items:center;transition:all var(--t) var(--ease)}
 .bplay:hover i{background:var(--red);border-color:var(--red);transform:scale(1.07)}
-.bplay svg{width:30px;height:30px}
+.bplay svg{width:30px;height:30px;margin-inline-start:4px}
 .dtabs{position:sticky;top:-28px;z-index:6;display:flex;gap:30px;margin:0 -32px;padding:0 32px;background:var(--bg);border-bottom:1px solid var(--line);overflow-x:auto;scrollbar-width:none}
 .dtabs button{background:none;border:0;padding:15px 0;color:var(--muted);font-weight:700;position:relative;white-space:nowrap;transition:color var(--t)}
 .dtabs button:hover,.dtabs button.on{color:var(--text)}
@@ -476,22 +476,30 @@ input[type=range]{accent-color:var(--red);width:180px}
 .er:hover .tx p.spo{filter:none}
 .er .ea{display:flex;align-items:center;gap:8px;flex:none}
 .pill svg{width:13px;height:13px}
-.tc{flex:none;width:300px;scroll-snap-align:start;cursor:pointer;outline:0;background:none;border:0;color:inherit;text-align:start;padding:0}
-.tc .poster{position:relative;aspect-ratio:16/9;border-radius:12px;overflow:hidden;background:var(--card);transition:transform var(--t) var(--ease),box-shadow var(--t)}
-.tc .poster img{width:100%;height:100%;object-fit:cover;display:block}
+/* trailer card: spans inside <button> are inline by default, so every
+   box must be display:block or aspect-ratio/margins silently break */
+.tc{display:block;flex:none;width:min(300px,78vw);scroll-snap-align:start;cursor:pointer;outline:0;background:none;border:0;color:inherit;text-align:start;padding:0}
+.tc .poster{display:block;position:relative;width:100%;aspect-ratio:16/9;border-radius:12px;overflow:hidden;background:var(--card);transition:transform var(--t) var(--ease),box-shadow var(--t)}
+.tc .poster img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;display:block}
 .tc:hover .poster,.tc:focus-visible .poster{transform:translateY(-4px) scale(1.03);box-shadow:0 18px 38px rgba(0,0,0,.55)}
 .tc .tplay{position:absolute;inset:0;display:grid;place-items:center;background:linear-gradient(0deg,rgba(0,0,0,.55),transparent 55%)}
-.tc .tplay i{width:46px;height:46px;border-radius:50%;background:rgba(16,16,18,.72);display:grid;place-items:center;color:#fff}
-.tc .cap{margin-top:10px}
-.tc .cap b{display:block;font-size:14px}
-.tc .cap span{color:var(--muted);font-size:12.5px;font-weight:600}
-.trl{position:fixed;inset:0;z-index:250;background:rgba(0,0,0,.84);display:grid;place-items:center;animation:fade .2s}
-.trb{width:min(980px,94vw);background:var(--bg2);border-radius:18px;overflow:hidden;box-shadow:0 40px 100px rgba(0,0,0,.7);border:1px solid var(--line)}
-.trv{position:relative;aspect-ratio:16/9;background:#000;overflow:hidden}
-.trv iframe{position:absolute;inset:0;width:100%;height:100%;border:0}
+.tc .tplay i{width:46px;height:46px;border-radius:50%;background:rgba(16,16,18,.72);border:1px solid rgba(255,255,255,.35);display:grid;place-items:center;color:#fff}
+.tc .tplay svg{width:18px;height:18px;margin-inline-start:3px}
+.tc .cap{display:block;margin-top:10px;min-width:0}
+.tc .cap b{display:block;font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tc .cap span{display:block;color:var(--muted);font-size:12.5px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+/* trailer modal: width also bounded by viewport height so the 16:9
+   player + info bar never overflow/clip on short windows */
+.trl{position:fixed;inset:0;z-index:250;background:rgba(0,0,0,.84);display:grid;place-items:center;padding:24px;animation:fade .2s}
+.trb{display:flex;flex-direction:column;width:min(980px,100%,calc((100vh - 190px)*16/9));width:min(980px,100%,calc((100dvh - 190px)*16/9));max-height:calc(100vh - 48px);max-height:calc(100dvh - 48px);background:var(--bg2);border-radius:18px;overflow:hidden;box-shadow:0 40px 100px rgba(0,0,0,.7);border:1px solid var(--line)}
+.trv{position:relative;flex:none;width:100%;aspect-ratio:16/9;background:#000;overflow:hidden}
+.trv iframe{position:absolute;inset:0;width:100%;height:100%;border:0;display:block}
 .trv .xb{position:absolute;top:14px;inset-inline-end:14px;z-index:2;width:40px;height:40px;border-radius:50%;border:0;background:rgba(0,0,0,.55);color:#fff;display:grid;place-items:center}
 .trv .xb:hover{background:var(--red)}
 .trv .lbl2{position:absolute;top:18px;inset-inline-start:20px;z-index:2;font-weight:800;letter-spacing:.1em;font-size:12px;text-transform:uppercase;background:rgba(0,0,0,.55);padding:4px 12px;border-radius:7px;pointer-events:none}
-.trinfo{display:flex;gap:16px;align-items:center;justify-content:space-between;padding:18px 22px;flex-wrap:wrap}
-.trinfo b{font-size:17px}.trinfo small{display:block;color:var(--muted)}
-@media(max-width:720px){.er .th{width:120px}.er .tx p,.er .en{display:none}.bplay{display:none}.dtabs{margin:0 -16px;padding:0 16px;top:-20px}.tc{width:240px}}
+.trinfo{display:flex;gap:16px;align-items:center;justify-content:space-between;padding:18px 22px;flex-wrap:wrap;flex:none}
+.trinfo>div:first-child{min-width:0}
+.trinfo b{display:block;font-size:17px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.trinfo small{display:block;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+@media(max-width:1100px){.bplay{top:56px;inset-inline-end:32px}.bplay i{width:62px;height:62px}}
+@media(max-width:720px){.er .th{width:120px}.er .tx p,.er .en{display:none}.bplay{display:none}.dtabs{margin:0 -16px;padding:0 16px;top:-20px}.tc{width:min(240px,78vw)}.trl{padding:12px}.trinfo{padding:14px 16px}}

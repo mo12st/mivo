@@ -557,6 +557,40 @@ async fn fetch_repository(url: String) -> Result<Value, String> {
     }))
 }
 
+/// MegaProvider (native desktop implementation): the mobile plugin adds
+/// every repository listed in the CloudStream repos database each time
+/// the app opens. We do the same: return that live list (strings or
+/// {url, verified} objects) for the frontend to import one by one via
+/// fetch_repository, deduping against already-added repositories.
+#[tauri::command]
+async fn fetch_mega_repositories() -> Result<Vec<String>, String> {
+    let data = fetch_json(
+        "https://raw.githubusercontent.com/recloudstream/cs-repos/master/repos-db.json",
+    )
+    .await?;
+    let arr = data
+        .as_array()
+        .ok_or_else(|| "Repository database is not a list".to_string())?;
+    let mut out: Vec<String> = Vec::new();
+    for item in arr {
+        let url = match item {
+            Value::String(u) => Some(u.clone()),
+            Value::Object(_) => s(item, "url"),
+            _ => None,
+        };
+        if let Some(u) = url {
+            let u = u.trim().to_string();
+            if (u.starts_with("https://") || u.starts_with("http://")) && !out.contains(&u) {
+                out.push(u);
+            }
+        }
+    }
+    if out.is_empty() {
+        return Err("Repository database returned no repositories".to_string());
+    }
+    Ok(out)
+}
+
 #[tauri::command]
 fn app_info() -> AppInfo {
     AppInfo {
@@ -569,7 +603,7 @@ fn app_info() -> AppInfo {
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
-        .invoke_handler(tauri::generate_handler![get_home, get_details, get_manifest, get_streams, native_providers, provider_search, provider_links, fetch_repository, app_info])
+        .invoke_handler(tauri::generate_handler![get_home, get_details, get_manifest, get_streams, native_providers, provider_search, provider_links, fetch_repository, fetch_mega_repositories, app_info])
         .run(tauri::generate_context!())
         .expect("error while running Mivo desktop");
 }
