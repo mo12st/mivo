@@ -54,6 +54,7 @@ const STR = {
     streamError:"Could not load streams from this source.",torrent:"Torrent",openMagnet:"Open magnet link",
     customStreamRow:"Custom stream (Settings)",loadingStreams:"Loading streams…",extAddBody:"Paste a source manifest URL to install it. Streams from enabled sources appear when you press Play.",
     noExt:"No sources installed",noExtBody:"Add your first source above. Nothing is preinstalled.",
+    trailersExtras:"Trailers & Extras",playTrailer:"Play trailer",castCrew:"Cast & Crew",episodesCount:(n)=>`${n} episode${n===1?"":"s"}`,oldestFirst:"Oldest first",newestFirst:"Newest first",watched:"Watched",upNext:"Up next",startHere:"Start here",resumeEp:(se,ep)=>`Resume S${se} · E${ep}`,spoilerBlur:"Blur unwatched episode summaries",spoilerBlurBody:"Hover an episode to reveal its summary.",downloadEp:"Download episode",
     rails:{"Trending Movies":"Trending Movies","Trending Series":"Trending Series",Anime:"Anime",Action:"Action",Drama:"Drama"},
   },
   ar: {
@@ -96,13 +97,14 @@ const STR = {
     streamError:"مقدرناش نحمّل الروابط من المصدر ده.",torrent:"تورنت",openMagnet:"فتح رابط المغناطيس",
     customStreamRow:"رابط مخصص (الإعدادات)",loadingStreams:"جارٍ تحميل الروابط…",extAddBody:"الصق رابط بيان مصدر عشان تثبته. روابط المصادر المفعّلة هتظهر لما تدوس تشغيل.",
     noExt:"لا توجد مصادر مثبتة",noExtBody:"ضيف أول مصدر فوق. مفيش حاجة مثبتة مسبقًا.",
+    trailersExtras:"الإعلانات والإضافات",playTrailer:"تشغيل الإعلان",castCrew:"الطاقم وفريق العمل",episodesCount:(n)=>`${n} حلقة`,oldestFirst:"الأقدم أولًا",newestFirst:"الأحدث أولًا",watched:"تمت مشاهدتها",upNext:"التالي",startHere:"ابدأ من هنا",resumeEp:(se,ep)=>`متابعة م${se} · ح${ep}`,spoilerBlur:"تمويه ملخصات الحلقات غير المشاهدة",spoilerBlurBody:"مرّر فوق الحلقة عشان يظهر ملخصها.",downloadEp:"تنزيل الحلقة",
     rails:{"Trending Movies":"أفلام رائجة","Trending Series":"مسلسلات رائجة",Anime:"أنمي",Action:"أكشن",Drama:"دراما"},
   },
 };
 
 // ---------- state ----------
 const settings = (() => {
-  const d = { lang: "en", quality: "auto", streamUrl: "", startup: "home", collapsed: false };
+  const d = { lang: "en", quality: "auto", streamUrl: "", startup: "home", collapsed: false, spoilers: true };
   try { return { ...d, ...JSON.parse(localStorage.getItem("mivo-settings") || "{}") }; }
   catch { return d; }
 })();
@@ -113,7 +115,7 @@ const kindLabel = (i) => (i.media_type === "series" ? t("series") : t("movie"));
 const isAnime = (i) => i.genres?.includes("Animation");
 
 let home = null, allItems = [], view = "home", currentItem = null, spIdx = 0, spTimer = null;
-let libTab = "overview", setSec = "general", selSeason = null;
+let libTab = "overview", setSec = "general", selSeason = null, epDesc = false;
 const D = { cat: "all", q: "", genres: new Set(), year: "any", rating: 0, sort: "pop", mode: "grid" };
 
 const store = (k, d) => { try { return JSON.parse(localStorage.getItem(k) || JSON.stringify(d)); } catch { return d; } };
@@ -314,16 +316,62 @@ const fmtDate = (x) => {
   const d = new Date(x);
   return isNaN(d) ? String(x).slice(0, 10) : d.toLocaleDateString(settings.lang === "ar" ? "ar-EG" : "en-GB", { day: "numeric", month: "short", year: "numeric" });
 };
+const watchedEps = (item) => new Set(historyList()
+  .filter((h) => h.item.id === item.id && h.item.episode_label)
+  .map((h) => h.item.episode_label));
+const nextEpisode = (item) => {
+  const eps = [...(item.episodes || [])].sort((a, b) => a.season - b.season || a.episode - b.episode);
+  const seen = watchedEps(item);
+  return eps.find((e) => !seen.has(`S${e.season} E${e.episode}`)) || null;
+};
 function episodesHtml(item, season) {
-  const eps = (item.episodes || []).filter((e) => e.season === season);
+  let eps = (item.episodes || []).filter((e) => e.season === season);
   if (!eps.length) return "";
-  return `<div class="eplist">${eps.map((e) => `
-    <button class="eprow" data-a="episode" data-season="${e.season}" data-ep="${e.episode}">
-      <span class="epth">${e.thumbnail_url ? `<img loading="lazy" src="${esc(e.thumbnail_url)}" alt="">` : ""}<span class="epplay">${ic("play")}</span></span>
-      <span class="eptx"><b>${e.episode}. ${esc(e.name)}</b>
-      <small>S${e.season} · E${e.episode}${e.released ? " · " + esc(fmtDate(e.released)) : ""}${e.rating ? " · ★ " + esc(e.rating) : ""}</small>
-      ${e.overview ? `<span class="epov">${esc(e.overview)}</span>` : ""}</span>
-    </button>`).join("")}</div>`;
+  if (epDesc) eps = [...eps].reverse();
+  const seen = watchedEps(item), nx = nextEpisode(item);
+  return `<div class="ep-list">${eps.map((e) => {
+    const label = `S${e.season} E${e.episode}`;
+    const isWatched = seen.has(label);
+    const isNext = nx && nx.season === e.season && nx.episode === e.episode;
+    const pill = isWatched ? `<span class="pill ok">${ic("check")}${t("watched")}</span>`
+      : isNext ? `<span class="pill rd"><i></i>${seen.size ? t("upNext") : t("startHere")}</span>` : "";
+    return `<div class="er ${isNext ? "nx" : ""}" tabindex="0" role="button" data-a="episode" data-season="${e.season}" data-ep="${e.episode}">
+      <span class="en">${e.episode}</span>
+      <span class="th">${e.thumbnail_url ? `<img loading="lazy" src="${esc(e.thumbnail_url)}" alt="">` : ""}<span class="pl2">${ic("play")}</span></span>
+      <span class="tx"><span class="eh"><b>${esc(e.name)}</b>${e.rating ? `<span class="rt3">★ ${esc(e.rating)}</span>` : ""}</span>
+      <small>S${e.season} · E${e.episode}${e.released ? " · " + esc(fmtDate(e.released)) : ""}</small>
+      ${e.overview ? `<p class="${settings.spoilers && !isWatched ? "spo" : ""}">${esc(e.overview)}</p>` : ""}</span>
+      <span class="ea">${pill}<button class="ib" data-a="epdl" aria-label="${t("downloadEp")}" title="${t("downloadEp")}">${ic("download")}</button></span>
+    </div>`;
+  }).join("")}</div>`;
+}
+function openTrailerModal(item) {
+  if (!item?.trailer_youtube_id) return;
+  closeTrailerModal();
+  const el = document.createElement("div");
+  el.className = "trl"; el.id = "trl";
+  el.innerHTML = `<div class="trb" role="dialog" aria-modal="true" aria-label="${t("trailer")}">
+    <div class="trv"><span class="lbl2">${t("trailer")}</span>
+      <button class="xb" data-a="trclose" aria-label="${t("cancel")}">${ic("x")}</button>
+      <iframe src="https://www.youtube-nocookie.com/embed/${encodeURIComponent(item.trailer_youtube_id)}?autoplay=1&rel=0" title="${esc(item.title)} — ${t("trailer")}" allow="autoplay; encrypted-media; fullscreen" allowfullscreen></iframe></div>
+    <div class="trinfo"><div><b>${esc(item.title)}</b><small>${t("trailer")} · ${kindLabel(item)}${item.year ? " · " + esc(item.year) : ""}</small></div>
+      <div style="display:flex;gap:10px;flex-wrap:wrap">
+        <button class="btn p" data-a="watch" data-id="${esc(item.id)}">${ic("play")}${t("watchNow")}</button>
+        <button class="btn s" data-a="wl" data-id="${esc(item.id)}">${ic(inList(item.id) ? "check" : "plus")}${inList(item.id) ? t("inLib") : t("addLib")}</button>
+      </div></div></div>`;
+  el.addEventListener("mousedown", (e) => { if (e.target === el) closeTrailerModal(); });
+  $("#layer").appendChild(el);
+}
+const closeTrailerModal = () => $("#trl")?.remove();
+function setupSpy() {
+  const v = $("#view"), tabs = $$(".dtabs button");
+  if (!tabs.length) return;
+  const ids = tabs.map((b) => b.dataset.t);
+  v.onscroll = () => {
+    let cur = ids[0];
+    ids.forEach((i) => { const e = document.getElementById(i); if (e && e.getBoundingClientRect().top <= 150) cur = i; });
+    tabs.forEach((b) => b.classList.toggle("on", b.dataset.t === cur));
+  };
 }
 async function vDetails(id, mediaType) {
   let item = byId(id);
@@ -344,11 +392,21 @@ async function vDetails(id, mediaType) {
   const seasons = [...new Set((item.episodes || []).map((e) => e.season))].sort((a, b) => a - b);
   if (selSeason === null || !seasons.includes(selSeason))
     selSeason = seasons.find((x) => x > 0) ?? seasons[0] ?? null;
+  const nx = seasons.length ? nextEpisode(item) : null;
+  const hasHistory = watchedEps(item).size > 0;
+  const playLabel = nx ? (hasHistory ? t("resumeEp")(nx.season, nx.episode) : t("watchNow")) : t("play");
+  const playEp = nx ? ` data-season="${nx.season}" data-ep="${nx.episode}"` : "";
+  const tabs = [["sec-ov", t("overview")],
+    ...(seasons.length ? [["sec-ep", t("episodes")]] : []),
+    ...(item.trailer_youtube_id ? [["sec-tr", t("trailersExtras")]] : []),
+    ...(item.cast?.length ? [["sec-cast", t("castCrew")]] : []),
+    ["sec-rel", t("moreLike")]];
   const credits = [[t("director"), item.directors], [t("writer"), item.writers]]
     .filter(([, v]) => v?.length)
     .map(([k, v]) => `<div class="credit"><small>${k}</small><b>${esc(v.join(", "))}</b></div>`).join("");
   return `<div class="vin dwrap">
     <div class="dback"><img class="bg" src="${esc(item.backdrop_url || item.poster_url || "")}" alt=""></div>
+    ${item.trailer_youtube_id ? `<button class="bplay" data-a="trailer" data-id="${esc(id)}" aria-label="${t("playTrailer")}"><i>${ic("play")}</i>${t("playTrailer")}</button>` : ""}
     <div class="dtop"><button class="btn s sm" data-a="back"><span class="flip">${ic("chevL")}</span>${t("back")}</button></div>
     <div class="dmain"><div class="dposter">${art(item)}</div>
       <div class="dinfo"><div class="tagrow"><span>${kindLabel(item)}</span>${item.status ? `<span>${esc(item.status)}</span>` : ""}</div>
@@ -359,20 +417,29 @@ async function vDetails(id, mediaType) {
       <p>${esc(item.overview || "")}</p>
       ${credits ? `<div class="credits">${credits}</div>` : ""}
       ${item.rating ? `<div class="rt"><div class="sc2">${ic("star","f")}${esc(item.rating)}<small>/ 10</small></div></div>` : ""}
-      <div class="acts"><button class="btn p" data-a="watch" data-id="${esc(id)}">${ic("play")}${t("play")}</button>
+      <div class="acts"><button class="btn p" data-a="watch" data-id="${esc(id)}"${playEp}>${ic("play")}${playLabel}</button>
       ${item.trailer_youtube_id ? `<button class="btn s" data-a="trailer" data-id="${esc(id)}">${ic("film")}${t("watchTrailer")}</button>` : ""}
       <button class="btn s" data-a="wl" data-id="${esc(id)}">${ic(inList(id) ? "check" : "plus")}${inList(id) ? t("inLib") : t("addLib")}</button>
       <button class="rb ${inFavs(id) ? "on" : ""}" style="width:42px;height:42px;background:rgba(255,255,255,.09)" data-a="fav" data-id="${esc(id)}" aria-label="${t("favorite")}">${ic("heart")}</button></div>
       </div></div>
     <div class="dbody">
-      ${seasons.length ? `<div class="sec"><h3>${t("episodes")}</h3>
-        <div class="tabs" id="seasons">${seasons.map((x) =>
-          `<button class="${x === selSeason ? "on" : ""}" data-a="season" data-k="${x}">${t("season")(x)}</button>`).join("")}</div>
+      <div class="dtabs">${tabs.map(([k, l], i) =>
+        `<button class="${i ? "" : "on"}" data-a="dscroll" data-t="${k}">${l}</button>`).join("")}</div>
+      <div class="sec" id="sec-ov"><h3>${t("details")}</h3><div class="kv">${kv.map(([k, v]) => `<div><small>${k}</small><b>${esc(v)}</b></div>`).join("")}</div></div>
+      ${seasons.length ? `<div class="sec" id="sec-ep"><h3>${t("episodes")}
+        <span style="display:flex;gap:6px;align-items:center"><span class="src-note">${t("episodesCount")((item.episodes || []).filter((e) => e.season === selSeason).length)}</span>
+        <button class="btn g sm" data-a="epsort">${ic("rows")}${epDesc ? t("newestFirst") : t("oldestFirst")}</button></span></h3>
+        <div class="ssel" id="seasons">${seasons.map((x) =>
+          `<button class="chip ${x === selSeason ? "on" : ""}" data-a="season" data-k="${x}">${t("season")(x)}</button>`).join("")}</div>
         <div id="episodes">${episodesHtml(item, selSeason)}</div></div>` : ""}
-      <div class="sec"><h3>${t("details")}</h3><div class="kv">${kv.map(([k, v]) => `<div><small>${k}</small><b>${esc(v)}</b></div>`).join("")}</div></div>
-      ${item.cast?.length ? `<div class="sec"><h3>${t("cast")}</h3><div class="cast">${item.cast.map((c) =>
+      ${item.trailer_youtube_id ? `<div class="sec" id="sec-tr"><h3>${t("trailersExtras")}</h3>
+        <div class="car"><button class="tc" data-a="trailer" data-id="${esc(id)}">
+          <span class="poster"><img loading="lazy" src="${esc(item.backdrop_url || item.poster_url || "")}" alt="">
+          <span class="tplay"><i>${ic("play")}</i></span></span>
+          <span class="cap"><b>${t("trailer")}</b><span>${esc(item.title)}</span></span></button></div></div>` : ""}
+      ${item.cast?.length ? `<div class="sec" id="sec-cast"><h3>${t("castCrew")}</h3><div class="cast">${item.cast.map((c) =>
         `<div class="cm"><div class="cav" style="background:linear-gradient(135deg,#28282D,#202024)">${esc(c.split(" ").map((x) => x[0]).slice(0,2).join(""))}</div><b>${esc(c)}</b></div>`).join("")}</div></div>` : ""}
-      <div class="sec" style="margin-top:20px">${Carousel(t("moreLike"), rel)}</div>
+      <div class="sec" id="sec-rel" style="margin-top:20px">${Carousel(t("moreLike"), rel)}</div>
       <div>${Carousel(t("recommended"), rec)}</div>
     </div></div>`;
 }
@@ -458,7 +525,10 @@ async function vSettings() {
       ${R(t("shortcuts"), t("shortcutsBody"), `<button class="btn s sm" data-a="keys">${t("viewShortcuts")}</button>`)}</div>`;
   } else if (setSec === "playback") {
     sub = t("playSub");
-    b = `<div class="grp">${R(t("defQuality"), "", `<select class="sel" data-a="sel" data-k="quality">
+    b = `<div class="grp">${R(t("spoilerBlur"), t("spoilerBlurBody"), `<select class="sel" data-a="sel" data-k="spoilers">
+        ${[["on", t("enabled")], ["off", t("disabled")]].map(([v, l]) =>
+          `<option value="${v}" ${(settings.spoilers !== false) === (v === "on") ? "selected" : ""}>${l}</option>`).join("")}</select>`)}
+      ${R(t("defQuality"), "", `<select class="sel" data-a="sel" data-k="quality">
         ${["auto","1080","720","480"].map((q) => `<option value="${q}" ${settings.quality === q ? "selected" : ""}>${q === "auto" ? t("auto") : q + "p"}</option>`).join("")}</select>`)}</div>
       <div class="grp"><div class="sr"><div><b>${t("customStream")}</b><small>${t("customStreamHelp")}</small></div></div>
         <div class="sr"><input class="set-input" id="stream-url" type="url" dir="ltr" placeholder="https://example.com/stream.m3u8" value="${esc(settings.streamUrl)}">
@@ -754,6 +824,8 @@ async function render() {
   else if (view === "settings") h = await vSettings();
   v.innerHTML = h;
   v.scrollTop = 0;
+  v.onscroll = null;
+  if (view === "details") setupSpy();
   if (view === "home") startSpot();
   if (["discover", "movies", "tv", "anime"].includes(view)) {
     paintResults();
@@ -764,6 +836,7 @@ async function render() {
   }
 }
 function go(to) {
+  closeTrailerModal();
   if (!home && to !== "settings") return;
   view = to;
   if (to === "discover") D.cat = "all";
@@ -793,7 +866,19 @@ document.addEventListener("click", async (e) => {
       if (car) car.scrollBy({ left: (settings.lang === "ar" ? -1 : 1) * +el.dataset.d * car.clientWidth * 0.8, behavior: "smooth" });
     },
     open: () => openDetails(id, el.dataset.type),
-    watch: () => { e.stopPropagation(); if (item) openSources(item); },
+    watch: () => {
+      e.stopPropagation(); closeTrailerModal();
+      if (!item) return;
+      if (el.dataset.season && currentItem?.id === item.id) {
+        const ep = (currentItem.episodes || []).find((x) => x.season === +el.dataset.season && x.episode === +el.dataset.ep);
+        if (ep) return openSources(currentItem, { ...ep, label: `S${ep.season} E${ep.episode}` });
+      }
+      openSources(item);
+    },
+    dscroll: () => document.getElementById(el.dataset.t)?.scrollIntoView({ behavior: "smooth", block: "start" }),
+    epsort: () => { epDesc = !epDesc; const box = $("#episodes"); if (box && currentItem) box.innerHTML = episodesHtml(currentItem, selSeason); el.innerHTML = ic("rows") + (epDesc ? t("newestFirst") : t("oldestFirst")); },
+    epdl: () => { e.stopPropagation(); toast(t("dlNone"), "download"); },
+    trclose: () => closeTrailerModal(),
     episode: () => {
       if (!currentItem) return;
       const ep = (currentItem.episodes || []).find((x) => x.season === +el.dataset.season && x.episode === +el.dataset.ep);
@@ -870,10 +955,12 @@ document.addEventListener("click", async (e) => {
     season: () => {
       selSeason = +el.dataset.k;
       $$("#seasons button").forEach((b) => b.classList.toggle("on", +b.dataset.k === selSeason));
+      const cnt = $("#sec-ep .src-note");
+      if (cnt && currentItem) cnt.textContent = t("episodesCount")((currentItem.episodes || []).filter((x) => x.season === selSeason).length);
       const box = $("#episodes");
       if (box && currentItem) box.innerHTML = episodesHtml(currentItem, selSeason);
     },
-    trailer: () => { if (item) openPlayer(item, { trailerOnly: true }); },
+    trailer: () => { if (item) openTrailerModal(item?.trailer_youtube_id ? item : currentItem); },
     lang: () => { settings.lang = el.dataset.v; saveSettings(); applyLang(); render(); },
     "stream-save": () => {
       settings.streamUrl = $("#stream-url").value.trim(); saveSettings();
@@ -895,7 +982,7 @@ document.addEventListener("change", (e) => {
   const el = e.target.closest("[data-a]");
   if (!el) return;
   if (el.dataset.a === "sel2") { D[el.dataset.k] = el.dataset.k === "rating" ? +el.value : el.value; paintResults(); }
-  if (el.dataset.a === "sel") { settings[el.dataset.k] = el.value; saveSettings(); }
+  if (el.dataset.a === "sel") { settings[el.dataset.k] = el.dataset.k === "spoilers" ? el.value === "on" : el.value; saveSettings(); }
 });
 document.addEventListener("keydown", (e) => {
   const playerOpen = $("#player").classList.contains("show");
@@ -912,7 +999,8 @@ document.addEventListener("keydown", (e) => {
   if (playerOpen) return;
   const typing = /INPUT|TEXTAREA|SELECT/.test(document.activeElement?.tagName || "");
   if (e.key === "?" && !typing) shortcuts();
-  if (e.key === "Escape") { if ($("#modal")) closeModal(); else if (view === "details") go("home"); }
+  if (e.key === "Escape") { if ($("#trl")) closeTrailerModal(); else if ($("#modal")) closeModal(); else if (view === "details") go("home"); }
+  if (e.key === "Enter" && document.activeElement?.classList?.contains("er")) document.activeElement.click();
 });
 
 // ---------- boot ----------
