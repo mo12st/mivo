@@ -204,7 +204,7 @@ private fun MiraLibraryCard(
                 }
             }
         }
-        MiraPosterTitle(text = item.name, sub = item.apiName)
+        MiraPosterTitle(text = item.name)
     }
 }
 

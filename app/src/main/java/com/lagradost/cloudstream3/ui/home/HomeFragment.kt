@@ -60,6 +60,7 @@ import com.lagradost.cloudstream3.AllLanguagesName
 import com.lagradost.cloudstream3.CommonActivity.showToast
 import com.lagradost.cloudstream3.MainAPI
 import com.mira.app.R
+import com.lagradost.cloudstream3.MovieSearchResponse
 import com.lagradost.cloudstream3.SearchResponse
 import com.lagradost.cloudstream3.TvType
 import kotlinx.coroutines.delay
@@ -697,7 +698,7 @@ class HomeFragment : BaseFragment<FragmentHomeBinding>(
                 title = src.name,
                 poster = src.posterUrl,
                 backdrop = src.posterUrl,
-                meta = src.apiName,
+                meta = (src as? MovieSearchResponse)?.year?.toString(),
             )
         }
 

@@ -545,20 +545,6 @@ private fun FilterPanel(state: MiraDiscoverState, actions: MiraDiscoverActions) 
                     )
                 }
             }
-            Spacer(Modifier.height(14.dp))
-            LazyVerticalGrid(
-                columns = GridCells.Fixed(1),
-                modifier = Modifier.weight(1f).fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(2.dp),
-            ) {
-                gridItems(items = state.providers) { provider ->
-                    ProviderRow(
-                        name = provider,
-                        selected = state.selectedProviders.contains(provider),
-                        onClick = { actions.onProviderToggle(provider) }
-                    )
-                }
-            }
             Spacer(Modifier.height(16.dp))
             MiraPillButton(
                 text = stringResource(R.string.mira_discover_apply),
@@ -569,34 +555,3 @@ private fun FilterPanel(state: MiraDiscoverState, actions: MiraDiscoverActions) 
     }
 }
 
-@Composable
-private fun ProviderRow(name: String, selected: Boolean, onClick: () -> Unit) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(MiraShape.Card)
-            .clickable { onClick() }
-            .padding(vertical = 12.dp, horizontal = 4.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Box(
-            modifier = Modifier
-                .size(20.dp)
-                .clip(CircleShape)
-                .background(if (selected) Ivory else Obsidian)
-                .border(1.dp, if (selected) Ivory else Line, CircleShape),
-            contentAlignment = Alignment.Center,
-        ) {
-            if (selected) {
-                Box(
-                    modifier = Modifier
-                        .size(8.dp)
-                        .clip(CircleShape)
-                        .background(Obsidian)
-                )
-            }
-        }
-        Spacer(Modifier.width(12.dp))
-        MiraText(name, style = MiraType.RowTitle)
-    }
-}

@@ -683,7 +683,7 @@ fun MivoDiscoverGrid(
                                     .fillMaxWidth()
                                     .aspectRatio(MivoNetflix.POSTER_RATIO),
                             )
-                            MiraPosterTitle(item.name, item.apiName)
+                            MiraPosterTitle(item.name)
                         }
                     }
                 }

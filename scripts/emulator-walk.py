@@ -210,7 +210,7 @@ def playback_probe():
         landscape_checks = 0
         no_skip_checks = 0
         retaps = 0
-        deadline = time.time() + 340
+        deadline = time.time() + 240
         while time.time() < deadline:
             time.sleep(8)
             nodes = dump()
@@ -252,7 +252,7 @@ def playback_probe():
                         log("player-wait", "landscape but no chrome yet; still loading")
                         no_skip_checks = 0
                     tap(max(w, h) // 2, min(w, h) // 2)
-                if landscape_checks >= 32:
+                if landscape_checks >= 24:
                     return "no-links"
                 continue
             again = find_play(nodes)
@@ -356,16 +356,23 @@ def playback_probe():
         log("FAIL no-player", "no title reached the player")
         return
 
-    # Let real video run, frame it, then tap centre so the controls are in the shot.
-    time.sleep(10)
+    # Frame the playing video, then capture the controls. The chrome auto-hides
+    # and buffering can return, so only declare OK when the player labels are
+    # in the tree at capture time; a spinner frame must never read as proof
+    # (staging-mivo68 logged OK over a loading-spinner frame).
     shot("probe-player")
-    nodes = dump()
-    w, h = screen_size(nodes)
-    if w and h and not player_visible(nodes):
-        tap(max(w, h) // 2, min(w, h) // 2)
+    for _ in range(6):
+        nodes = dump()
+        if player_visible(nodes):
+            shot("probe-player-controls")
+            log("OK player", "player chrome verified in tree at capture; see probe-player-controls frame")
+            return
+        w, h = screen_size(nodes)
+        if w and h:
+            tap(max(w, h) // 2, min(w, h) // 2)
         time.sleep(2)
-    shot("probe-player-controls")
-    log("OK player", "player chrome visible; see probe-player-controls frame")
+    shot("probe-player-controls-missing")
+    log("FAIL chrome-not-captured", "player reached but chrome labels never in tree at capture")
 
 def main():
     subprocess.run(["adb", "shell", "am", "start", "-W", "-n",

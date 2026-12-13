@@ -12,6 +12,12 @@
     <string name="mira_downloads_cancel">إلغاء</string>
     <string name="mira_downloads_empty_title">مفيش تحميلات لسه</string>
     <string name="mira_downloads_empty_body">أي فيلم أو حلقة تحمّلها هتلاقيها هنا وتشتغل من غير نت.</string>
+    <string name="mira_downloads_loading">بنحمّل قائمة التنزيلات…</string>
+    <string name="mira_downloads_status_downloading">بيتحمّل دلوقتي</string>
+    <string name="mira_downloads_status_pending">في الانتظار</string>
+    <string name="mira_downloads_status_paused">متوقف مؤقتًا</string>
+    <string name="mira_downloads_status_failed">فشل التحميل</string>
+    <string name="mira_downloads_status_done">اتحمّل</string>
     <string name="mira_profile_title">الملف الشخصي</string>
     <string name="mira_profile_name_hint">اكتب اسمك</string>
     <string name="mira_profile_row_library">مكتبتي</string>

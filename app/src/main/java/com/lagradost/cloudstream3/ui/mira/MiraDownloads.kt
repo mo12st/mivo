@@ -34,6 +34,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.res.stringResource
 import coil3.compose.AsyncImage
+import androidx.compose.material3.CircularProgressIndicator
 
 /**
  * One downloaded title as the screen needs it. The fragment maps its downloader types into this,
@@ -45,6 +46,8 @@ data class MiraDownloadRow(
     val poster: String?,
     val detail: String,
     val progress: Float?,
+    val status: String? = null,
+    val failed: Boolean = false,
     val selected: Boolean,
 )
 
@@ -55,6 +58,7 @@ data class MiraDownloadRow(
 @Composable
 fun MiraDownloads(
     rows: List<MiraDownloadRow>,
+    loading: Boolean = false,
     usedText: String,
     freeText: String,
     appText: String,
@@ -122,7 +126,27 @@ fun MiraDownloads(
             StorageCard(usedText = usedText, freeText = freeText, appText = appText, fraction = usedFraction)
         }
 
-        if (rows.isEmpty()) {
+        if (loading && rows.isEmpty()) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = MiraSpace.Screen, vertical = 48.dp),
+                horizontalArrangement = Arrangement.Center,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                CircularProgressIndicator(
+                    color = MiraColors.Red,
+                    strokeWidth = 2.dp,
+                    modifier = Modifier.size(20.dp)
+                )
+                Spacer(Modifier.width(12.dp))
+                MiraText(
+                    text = stringResource(R.string.mira_downloads_loading),
+                    style = MiraType.Body,
+                    color = MiraColors.Muted,
+                )
+            }
+        } else if (rows.isEmpty()) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -222,6 +246,15 @@ private fun DownloadRow(
             )
             Spacer(Modifier.height(4.dp))
             MiraText(text = row.detail, style = MiraType.Meta, maxLines = 1)
+            if (!row.status.isNullOrBlank()) {
+                Spacer(Modifier.height(2.dp))
+                MiraText(
+                    text = row.status,
+                    style = MiraType.Meta,
+                    color = if (row.failed) MiraColors.Red else MiraColors.Muted,
+                    maxLines = 1,
+                )
+            }
             if (row.progress != null) {
                 Spacer(Modifier.height(8.dp))
                 MiraProgressBar(fraction = row.progress)

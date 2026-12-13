@@ -872,6 +872,12 @@
     <string name="mira_downloads_cancel">Cancel</string>
     <string name="mira_downloads_empty_title">No downloads yet</string>
     <string name="mira_downloads_empty_body">Anything you download shows up here and plays without internet.</string>
+    <string name="mira_downloads_loading">Loading downloads…</string>
+    <string name="mira_downloads_status_downloading">Downloading</string>
+    <string name="mira_downloads_status_pending">Waiting</string>
+    <string name="mira_downloads_status_paused">Paused</string>
+    <string name="mira_downloads_status_failed">Failed</string>
+    <string name="mira_downloads_status_done">Downloaded</string>
     <string name="mira_profile_title">Profile</string>
     <string name="mira_profile_name_hint">Type your name</string>
     <string name="mira_profile_row_library">My library</string>
