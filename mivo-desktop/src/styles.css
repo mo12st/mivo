@@ -2,7 +2,21 @@
 :root{--bg:#101012;--bg2:#151518;--card:#202024;--elev:#28282D;--red:#F04452;--crimson:#761D2C;--red2:#B92D40;--text:#F2EEEE;--muted:#99999F;--line:rgba(255,255,255,.07);--r:14px;--sw:236px;--card-w:176px;--ease:cubic-bezier(.2,.7,.2,1);--t:200ms;color-scheme:dark}
 *{box-sizing:border-box}
 html,body{height:100%}
-body{margin:0;background:var(--bg);color:var(--text);font:14px/1.5 Manrope,Cairo,system-ui,sans-serif;overflow:hidden;-webkit-font-smoothing:antialiased}
+body{margin:0;background:var(--bg);color:var(--text);font:14px/1.5 Manrope,Cairo,system-ui,sans-serif;overflow:hidden;-webkit-font-smoothing:antialiased;display:flex;flex-direction:column}
+/* custom titlebar (window decorations off — no OS accent bar) */
+.titlebar{height:36px;flex:none;display:flex;align-items:stretch;background:var(--bg);border-bottom:1px solid var(--line);direction:ltr;user-select:none;-webkit-user-select:none;z-index:60}
+.tb-brand{display:flex;align-items:center;padding:0 14px}
+.tb-brand .logo{font-weight:800;font-size:15px;letter-spacing:-.02em;color:var(--text)}
+.tb-brand .logo i{font-style:normal;color:var(--red)}
+.tb-drag{flex:1;min-width:0}
+.tb-controls{display:flex;align-items:stretch;margin-left:auto}
+.tb-btn{width:46px;border:0;background:none;color:var(--muted);display:grid;place-items:center;transition:background var(--t),color var(--t)}
+.tb-btn svg{width:10px;height:10px;fill:none;stroke:currentColor;stroke-width:1.1;stroke-linecap:square}
+.tb-btn:hover{background:rgba(255,255,255,.08);color:var(--text)}
+.tb-btn:active{background:rgba(255,255,255,.14)}
+.tb-close:hover{background:#C42B1C;color:#fff}
+.tb-close:active{background:#B92D40;color:#fff}
+.tb-btn:focus-visible{outline-offset:-2px}
 [dir=rtl] body{font-family:Cairo,Manrope,system-ui,sans-serif}
 button,select,input{font:inherit;color:inherit}
 button{cursor:pointer}
@@ -12,7 +26,7 @@ svg.i.f{fill:currentColor;stroke:none}
 :focus-visible{outline:2px solid var(--red);outline-offset:2px}
 ::-webkit-scrollbar{width:10px;height:10px}::-webkit-scrollbar-thumb{background:#2c2c32;border-radius:10px;border:3px solid var(--bg)}::-webkit-scrollbar-track{background:transparent}
 .reduce *{animation-duration:.001ms!important;transition-duration:.001ms!important}
-.app{display:flex;height:100%}
+.app{display:flex;flex:1;min-height:0}
 .col{flex:1;min-width:0;display:flex;flex-direction:column}
 /* sidebar */
 #side{width:var(--sw);flex:none;background:var(--bg2);border-inline-end:1px solid var(--line);display:flex;flex-direction:column;padding:14px 12px;transition:width var(--t) var(--ease);z-index:20}

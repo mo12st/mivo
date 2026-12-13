@@ -10,6 +10,15 @@
   <script src="https://cdn.jsdelivr.net/npm/hls.js@1"></script>
 </head>
 <body>
+  <div class="titlebar" id="titlebar" data-tauri-drag-region>
+    <div class="tb-brand" data-tauri-drag-region><span class="logo" data-tauri-drag-region>m<i data-tauri-drag-region>i</i>vo</span></div>
+    <div class="tb-drag" data-tauri-drag-region></div>
+    <div class="tb-controls">
+      <button class="tb-btn" id="tb-min" aria-label="Minimize" title="Minimize"><svg viewBox="0 0 10 10" aria-hidden="true"><path d="M1 5h8"/></svg></button>
+      <button class="tb-btn" id="tb-max" aria-label="Maximize" title="Maximize"><svg viewBox="0 0 10 10" aria-hidden="true"><path id="tb-max-path" d="M1.5 1.5h7v7h-7z"/></svg></button>
+      <button class="tb-btn tb-close" id="tb-close" aria-label="Close" title="Close"><svg viewBox="0 0 10 10" aria-hidden="true"><path d="M1 1l8 8M9 1L1 9"/></svg></button>
+    </div>
+  </div>
   <div class="app" id="app">
     <aside id="side"></aside>
     <div class="col"><header id="top"></header><main id="view"></main></div>
