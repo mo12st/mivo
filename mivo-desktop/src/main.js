@@ -61,6 +61,10 @@ const STR = {
     megaImporting:(d,n)=>`Adding repositories… ${d}/${n}`,megaDone:(a,n,f)=>`Added ${a} of ${n} repositories${f?` (${f} could not be reached)`:""}`,
     megaFail:"Could not load the repository list. Check your connection and try again.",
     moreExt:(n)=>`+${n} more — search to filter`,
+    server:(n)=>`Server ${n}`,servers:"Playback servers",
+    serversBody:"Built-in servers below actually play movies, series and anime when you press Play. Imported repository extensions further down are Android plugins: they are listed for reference and cannot run on desktop unless marked Ready.",
+    embedNote:"Plays in the built-in player · may show ads",
+    serverDesc:"Instant playback server for movies, series and anime.",
     rails:{"Trending Movies":"Trending Movies","Trending Series":"Trending Series",Anime:"Anime",Action:"Action",Drama:"Drama"},
   },
   ar: {
@@ -110,6 +114,10 @@ const STR = {
     megaImporting:(d,n)=>`جارٍ إضافة المستودعات… ${d}/${n}`,megaDone:(a,n,f)=>`اتضاف ${a} من ${n} مستودع${f?` (${f} مقدرناش نوصلهم)`:""}`,
     megaFail:"مقدرناش نحمّل قائمة المستودعات. راجع الاتصال وحاول تاني.",
     moreExt:(n)=>`+${n} كمان — ابحث للتصفية`,
+    server:(n)=>`سيرفر ${n}`,servers:"سيرفرات التشغيل",
+    serversBody:"السيرفرات المدمجة اللي تحت دي بتشغّل أفلام ومسلسلات وأنمي فعليًا لما تدوس تشغيل. إضافات المستودعات اللي تحتها إضافات أندرويد: معروضة للمعرفة ومبتشتغلش على الكمبيوتر إلا لو مكتوب عليها «جاهز».",
+    embedNote:"بيشتغل في المشغل المدمج · ممكن تظهر إعلانات",
+    serverDesc:"سيرفر تشغيل فوري للأفلام والمسلسلات والأنمي.",
     rails:{"Trending Movies":"أفلام رائجة","Trending Series":"مسلسلات رائجة",Anime:"أنمي",Action:"أكشن",Drama:"دراما"},
   },
 };
@@ -152,6 +160,25 @@ const sourcesList = () => store("mivo-sources", []);
 const saveSources = (a) => localStorage.setItem("mivo-sources", JSON.stringify(a));
 const NATIVE_PROVIDERS = [{ internalName: "TopCinema", name: "TopCinema", language: "ar",
   description: "Arabic movies and series, native desktop provider." }];
+// Built-in embed servers keyed by IMDb id (verified responding 2026-12-14:
+// vidsrc.to 200, vidsrc.sh 200, 2embed.cc 200, multiembed.mov 302).
+// Generic labels only on the surface (no source names rule).
+const EMBED_SERVERS = [
+  { id: "srv-1", n: 1,
+    movie: (id) => `https://vidsrc.to/embed/movie/${id}`,
+    tv: (id, se, ep) => `https://vidsrc.to/embed/tv/${id}/${se}/${ep}` },
+  { id: "srv-2", n: 2,
+    movie: (id) => `https://vidsrc.sh/embed/movie?imdb=${id}`,
+    tv: (id, se, ep) => `https://vidsrc.sh/embed/tv?imdb=${id}&season=${se}&episode=${ep}` },
+  { id: "srv-3", n: 3,
+    movie: (id) => `https://www.2embed.cc/embed/${id}`,
+    tv: (id, se, ep) => `https://www.2embed.cc/embedtv/${id}&s=${se}&e=${ep}` },
+  { id: "srv-4", n: 4,
+    movie: (id) => `https://multiembed.mov/?video_id=${id}&tmdb=0`,
+    tv: (id, se, ep) => `https://multiembed.mov/?video_id=${id}&tmdb=0&s=${se}&e=${ep}` },
+];
+const embedUrl = (srv, item, episode) => episode
+  ? srv.tv(item.id, episode.season, episode.episode) : srv.movie(item.id);
 const providerState = () => store("mivo-providers", {});
 const providerEnabled = (n) => providerState()[n] !== false;
 const reposList = () => store("mivo-repos", []);
@@ -597,7 +624,14 @@ function vExtensions() {
   };
   return `<div class="vin"><div class="ph"><div><h1>${t("extensions")}</h1><p>${t("extSub")}</p></div></div>
     <div class="rh"><h2>${t("builtIn")}</h2></div>
-    <div class="egrid">${NATIVE_PROVIDERS.map((x) => `
+    <p class="src-note" style="margin:0 0 14px">${t("serversBody")}</p>
+    <div class="egrid">${EMBED_SERVERS.map((x) => `
+      <div class="ex"><div class="hd"><div class="eic" style="background:linear-gradient(135deg,#B92D40,#761D2C)">${ic("play")}</div>
+        <div style="flex:1;min-width:0"><b>${t("server")(x.n)}</b><small style="display:block">${t("movies")} · ${t("tv")} · ${t("anime")}</small></div>
+        <span class="pill ok"><i></i>${t("ready")}</span></div>
+        <p>${t("serverDesc")}</p>
+        <div class="ft"><button class="btn s sm" data-a="provider-toggle" data-id="${esc(x.id)}">${providerEnabled(x.id) ? t("disable") : t("enable")}</button></div></div>`).join("")}
+    ${NATIVE_PROVIDERS.map((x) => `
       <div class="ex"><div class="hd"><div class="eic" style="background:linear-gradient(135deg,#B92D40,#761D2C)">${ic("film")}</div>
         <div style="flex:1;min-width:0"><b>${esc(x.name)}</b><small dir="ltr" style="display:block">${esc(x.internalName)} · ${esc(x.language)}</small></div>
         <span class="pill ok"><i></i>${t("ready")}</span></div>
@@ -711,6 +745,11 @@ async function openSources(item, episode = null) {
     ${enabled.length ? enabled.map((x) => `<div class="src-group" id="src-${esc(x.id)}"><h4>${esc(x.name)}</h4>
       <p class="src-note">${t("loadingStreams")}</p></div>`).join("")
       : providers.length || settings.streamUrl ? "" : `<div class="src-group"><h4>${t("noSources")}</h4><p class="src-note">${t("noSourcesBody")}</p></div>`}
+    ${/^tt\d+$/.test(item.id) && EMBED_SERVERS.some((x) => providerEnabled(x.id)) ? `<div class="src-group"><h4>${t("servers")}</h4>
+      ${EMBED_SERVERS.filter((x) => providerEnabled(x.id)).map((srv) => {
+        const idx = streamPool.push({ url: embedUrl(srv, item, episode), name: t("server")(srv.n), kind: "embed" }) - 1;
+        return `<button class="stream" data-a="stream" data-i="${idx}">${ic("play")}<span class="stx"><b>${t("server")(srv.n)}</b><small>${t("embedNote")}</small></span></button>`;
+      }).join("")}</div>` : ""}
     </div>
     <div class="src-actions">
       ${item.trailer_youtube_id ? `<button class="btn s" data-a="src-trailer">${ic("film")}${t("watchTrailer")}</button>` : `<span id="src-trailer-slot"></span>`}
@@ -730,16 +769,25 @@ async function openSources(item, episode = null) {
   await Promise.all(providers.map(async (prov) => {
     const box = document.getElementById(`prov-${prov.internalName}`);
     try {
-      const q = episode ? `${item.title} ${episode.season} ${episode.episode}` : `${item.title} ${item.year || ""}`.trim();
-      const results = await invoke("provider_search", { provider: prov.internalName, query: q });
       const norm = (x) => x.toLowerCase().replace(/[^a-z0-9 ]/g, " ").split(/\s+/).filter(Boolean);
       const want = norm(item.title);
-      const scored = (results || []).map((r) => {
-        const got = norm(r.title);
-        let score = want.filter((w) => got.includes(w)).length;
-        if (episode && got.includes(String(episode.episode))) score += 2;
-        return { r, score };
-      }).filter((x) => x.score >= Math.min(2, want.length)).sort((a, b) => b.score - a.score);
+      const clean = item.title.replace(/['’:.\-]/g, " ").replace(/\s+/g, " ").trim();
+      const queries = [...new Set([
+        episode ? `${item.title} ${episode.season} ${episode.episode}` : `${item.title} ${item.year || ""}`.trim(),
+        clean,
+        want.slice(0, 3).join(" "),
+      ].filter(Boolean))];
+      let scored = [];
+      for (const q of queries) {
+        const results = await invoke("provider_search", { provider: prov.internalName, query: q });
+        scored = (results || []).map((r) => {
+          const got = norm(r.title);
+          let score = want.filter((w) => got.includes(w)).length;
+          if (episode && got.includes(String(episode.episode))) score += 2;
+          return { r, score };
+        }).filter((x) => x.score >= Math.min(2, want.length)).sort((a, b) => b.score - a.score);
+        if (scored.length) break;
+      }
       if (!box || !document.body.contains(box)) return;
       if (!scored.length) { box.innerHTML = `<h4>${esc(prov.name)}</h4><p class="src-note">${t("noStreams")}</p>`; return; }
       const links = await invoke("provider_links", { provider: prov.internalName, url: scored[0].r.url });
