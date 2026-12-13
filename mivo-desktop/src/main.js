@@ -536,7 +536,7 @@ async function vDetails(id, mediaType) {
           <span class="tplay"><i>${ic("play")}</i></span></span>
           <span class="cap"><b>${t("trailer")}</b><span>${esc(item.title)}</span></span></button></div></div>` : ""}
       ${item.cast?.length ? `<div class="sec" id="sec-cast"><h3>${t("castCrew")}</h3><div class="cast">${item.cast.map((c) =>
-        `<div class="cm"><div class="cav" style="background:linear-gradient(135deg,#28282D,#202024)">${esc(c.split(" ").map((x) => x[0]).slice(0,2).join(""))}</div><b>${esc(c)}</b></div>`).join("")}</div></div>` : ""}
+        `<div class="cm"><div class="cav" data-cast-name="${esc(c)}" style="background:linear-gradient(135deg,#28282D,#202024)">${esc(c.split(" ").map((x) => x[0]).slice(0,2).join(""))}</div><b>${esc(c)}</b></div>`).join("")}</div></div>` : ""}
       <div class="sec" id="sec-rel" style="margin-top:20px">${Carousel(t("moreLike"), rel)}</div>
       <div>${Carousel(t("recommended"), rec)}</div>
     </div></div>`;
@@ -1018,6 +1018,30 @@ function renderVideoPlayer(item, url) {
 }
 
 // ---------- routing / actions ----------
+
+const castPhotoCache = {};
+async function loadCastPhotos() {
+  if (!invoke) return;
+  const els = [...document.querySelectorAll("[data-cast-name]")];
+  if (!els.length) return;
+  const names = [...new Set(els.map((e) => e.dataset.castName))];
+  const missing = names.filter((n) => !(n in castPhotoCache));
+  if (missing.length) {
+    try {
+      const photos = await invoke("cast_photos", { names: missing });
+      for (const n of missing) castPhotoCache[n] = photos?.[n] || null;
+    } catch { for (const n of missing) castPhotoCache[n] = null; }
+  }
+  for (const el of els) {
+    const url = castPhotoCache[el.dataset.castName];
+    if (!url || el.querySelector("img")) continue;
+    const img = document.createElement("img");
+    img.loading = "lazy"; img.alt = el.dataset.castName; img.src = url;
+    img.onerror = () => img.remove();
+    el.appendChild(img);
+  }
+}
+
 async function render() {
   clearInterval(spTimer);
   renderSide(); renderTop();
@@ -1037,7 +1061,7 @@ async function render() {
   v.innerHTML = h;
   v.scrollTop = 0;
   v.onscroll = null;
-  if (view === "details") setupSpy();
+  if (view === "details") { setupSpy(); loadCastPhotos(); }
   if (view === "extensions") {
     const q = $("#ext-q");
     if (q) q.addEventListener("input", () => {

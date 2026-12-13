@@ -75,6 +75,7 @@ pub struct AppInfo {
 
 static HOME_CACHE: Mutex<Option<HomeData>> = Mutex::new(None);
 static DETAILS_CACHE: Mutex<Option<HashMap<String, Item>>> = Mutex::new(None);
+static CAST_PHOTO_CACHE: Mutex<Option<HashMap<String, Option<String>>>> = Mutex::new(None);
 
 fn client() -> Result<reqwest::Client, String> {
     reqwest::Client::builder()
@@ -591,6 +592,54 @@ async fn fetch_mega_repositories() -> Result<Vec<String>, String> {
     Ok(out)
 }
 
+/// Real cast photos from Wikipedia (exact-name match only; missing or
+/// ambiguous names are omitted so the UI keeps its initials fallback).
+#[tauri::command]
+async fn cast_photos(names: Vec<String>) -> HashMap<String, String> {
+    let mut out: HashMap<String, String> = HashMap::new();
+    let mut todo: Vec<String> = Vec::new();
+    {
+        let cache = CAST_PHOTO_CACHE.lock().unwrap();
+        for name in names.iter().take(24) {
+            let key = name.trim().to_string();
+            if key.is_empty() || out.contains_key(&key) || todo.contains(&key) {
+                continue;
+            }
+            match cache.as_ref().and_then(|c| c.get(&key)) {
+                Some(Some(url)) => { out.insert(key, url.clone()); }
+                Some(None) => {}
+                None => todo.push(key),
+            }
+        }
+    }
+    for name in todo {
+        let title = url_encode(&name).replace('+', "_");
+        let url = format!("https://en.wikipedia.org/api/rest_v1/page/summary/{title}");
+        let photo = match fetch_json(&url).await {
+            Ok(v) => {
+                let is_standard = s(&v, "type").as_deref() == Some("standard");
+                let title_matches = s(&v, "title")
+                    .map(|t| t.trim().eq_ignore_ascii_case(name.trim()))
+                    .unwrap_or(false);
+                if is_standard && title_matches {
+                    v.get("thumbnail")
+                        .and_then(|t| s(t, "source"))
+                        .filter(|u| u.starts_with("https://"))
+                } else {
+                    None
+                }
+            }
+            Err(_) => None,
+        };
+        if let Some(u) = &photo {
+            out.insert(name.clone(), u.clone());
+        }
+        let mut cache = CAST_PHOTO_CACHE.lock().unwrap();
+        cache.get_or_insert_with(HashMap::new).insert(name, photo);
+    }
+    out
+}
+
 #[tauri::command]
 fn app_info() -> AppInfo {
     AppInfo {
@@ -603,7 +652,7 @@ fn app_info() -> AppInfo {
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
-        .invoke_handler(tauri::generate_handler![get_home, get_details, get_manifest, get_streams, native_providers, provider_search, provider_links, fetch_repository, fetch_mega_repositories, app_info])
+        .invoke_handler(tauri::generate_handler![get_home, get_details, get_manifest, get_streams, native_providers, provider_search, provider_links, fetch_repository, fetch_mega_repositories, cast_photos, app_info])
         .run(tauri::generate_context!())
         .expect("error while running Mivo desktop");
 }
