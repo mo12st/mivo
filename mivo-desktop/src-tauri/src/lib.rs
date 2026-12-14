@@ -2652,25 +2652,186 @@ async fn check_update() -> Result<UpdateInfo, String> {
     })
 }
 
+
+// ---------- crash / startup logging ----------
+// The app is a GUI-subsystem binary: a panic or an early exit used to
+// vanish with no trace ("opens then closes"). Every launch now leaves
+// breadcrumbs in %APPDATA%\Mivo\crash.log (Windows) so the exact step
+// that died is visible after the fact. Logging itself must never
+// crash the app: every failure here is swallowed.
+fn crash_log_path() -> std::path::PathBuf {
+    if let Ok(appdata) = std::env::var("APPDATA") {
+        if !appdata.trim().is_empty() {
+            return std::path::PathBuf::from(appdata).join("Mivo").join("crash.log");
+        }
+    }
+    if let Ok(home) = std::env::var("HOME") {
+        return std::path::PathBuf::from(home).join(".mivo").join("crash.log");
+    }
+    std::env::temp_dir().join("mivo-crash.log")
+}
+
+fn log_line(tag: &str, msg: &str) {
+    let path = crash_log_path();
+    if let Some(dir) = path.parent() {
+        let _ = std::fs::create_dir_all(dir);
+    }
+    // Keep the log bounded: rotate once past ~512 KB.
+    if let Ok(meta) = std::fs::metadata(&path) {
+        if meta.len() > 512 * 1024 {
+            let _ = std::fs::rename(&path, path.with_extension("log.old"));
+        }
+    }
+    let secs = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0);
+    use std::io::Write;
+    if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(&path) {
+        let _ = writeln!(f, "[{secs} pid={} {tag}] {msg}", std::process::id());
+        let _ = f.flush();
+    }
+}
+
+fn install_panic_hook() {
+    let previous = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |info| {
+        let payload = if let Some(s) = info.payload().downcast_ref::<&str>() {
+            s.to_string()
+        } else if let Some(s) = info.payload().downcast_ref::<String>() {
+            s.clone()
+        } else {
+            "non-string panic payload".to_string()
+        };
+        let location = info
+            .location()
+            .map(|l| format!("{}:{}:{}", l.file(), l.line(), l.column()))
+            .unwrap_or_else(|| "unknown location".to_string());
+        let thread = std::thread::current();
+        let name = thread.name().unwrap_or("<unnamed>").to_string();
+        log_line(
+            "panic",
+            &format!("thread '{name}' panicked at {location}: {payload}\n{}", std::backtrace::Backtrace::force_capture()),
+        );
+        previous(info);
+    }));
+}
+
+/// Frontend breadcrumbs / JS errors land in the same crash.log, so a
+/// frontend boot failure is distinguishable from a native exit.
+#[tauri::command]
+fn app_log(level: String, message: String) {
+    let level: String = level.chars().take(16).collect();
+    let message: String = message.chars().take(4000).collect();
+    log_line(&format!("js:{level}"), &message);
+}
+
+#[tauri::command]
+fn crash_log_file() -> String {
+    crash_log_path().to_string_lossy().into_owned()
+}
+
+/// Build the main window with a fallback chain. Each attempt is
+/// logged; only if every attempt fails does setup give up (and the
+/// log says exactly why). Callable from setup and from the
+/// single-instance callback (zombie first instance with no window).
+fn build_main_window(app: &tauri::AppHandle) -> Result<(), String> {
+    use tauri::Manager;
+    if let Some(window) = app.get_webview_window("main") {
+        log_line("window", "main window already exists; showing it");
+        let _ = window.show();
+        let _ = window.unminimize();
+        let _ = window.set_focus();
+        return Ok(());
+    }
+    // 1) Preferred: frameless, dark, popup-denying (embed ad popups).
+    log_line("window", "building main window (frameless)");
+    match tauri::WebviewWindowBuilder::new(app, "main", tauri::WebviewUrl::App("index.html".into()))
+        .title("Mivo")
+        .inner_size(1280.0, 800.0)
+        .min_inner_size(960.0, 600.0)
+        .resizable(true)
+        .decorations(false)
+        .theme(Some(tauri::Theme::Dark))
+        .center()
+        .visible(true)
+        .focused(true)
+        .on_new_window(|_url, _features| tauri::webview::NewWindowResponse::Deny)
+        .build()
+    {
+        Ok(window) => {
+            log_line("window", "main window built (frameless)");
+            let _ = window.show();
+            let _ = window.set_focus();
+            return Ok(());
+        }
+        Err(e) => log_line("window", &format!("frameless build failed: {e}")),
+    }
+    // 2) Plain decorated window.
+    log_line("window", "building main window (plain fallback)");
+    match tauri::WebviewWindowBuilder::new(app, "main", tauri::WebviewUrl::App("index.html".into()))
+        .title("Mivo")
+        .inner_size(1280.0, 800.0)
+        .visible(true)
+        .build()
+    {
+        Ok(window) => {
+            log_line("window", "main window built (plain fallback)");
+            let _ = window.show();
+            let _ = window.set_focus();
+            return Ok(());
+        }
+        Err(e) => log_line("window", &format!("plain build failed: {e}")),
+    }
+    // 3) Minimal window: no size/position demands at all. If this
+    // fails too, the webview runtime itself is broken/missing and
+    // the log line above carries the OS error.
+    log_line("window", "building main window (minimal fallback)");
+    match tauri::WebviewWindowBuilder::new(app, "main", tauri::WebviewUrl::App("index.html".into()))
+        .title("Mivo")
+        .visible(true)
+        .build()
+    {
+        Ok(window) => {
+            log_line("window", "main window built (minimal fallback)");
+            let _ = window.show();
+            Ok(())
+        }
+        Err(e) => {
+            log_line("window", &format!("minimal build failed: {e}"));
+            Err(e.to_string())
+        }
+    }
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    install_panic_hook();
+    log_line("boot", &format!(
+        "launch v{} args={:?}",
+        env!("CARGO_PKG_VERSION"),
+        std::env::args().skip(1).collect::<Vec<_>>()
+    ));
     let mut builder = tauri::Builder::default();
     // Single instance: a second launch must not spawn another window
-    // (taskbar filled with identical Mivo icons). The plugin closes the
-    // new instance and runs this callback in the existing one, which
-    // brings the main window forward. Registered first, before setup.
+    // (taskbar filled with identical Mivo icons). The plugin closes
+    // the new instance and runs this callback in the existing one.
+    // NOTE: that also means a wedged/zombie first instance (process
+    // alive, window gone) makes every later launch "open then close"
+    // instantly. The callback therefore rebuilds the window if it is
+    // missing, and both sides log, so crash.log shows which case it
+    // was: a launch line with no setup line after it = this plugin
+    // handed off to an existing instance.
     #[cfg(desktop)]
     {
         builder = builder.plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
-            use tauri::Manager;
-            if let Some(window) = app.get_webview_window("main") {
-                let _ = window.show();
-                let _ = window.unminimize();
-                let _ = window.set_focus();
+            log_line("boot", "second launch received by existing instance; focusing main window");
+            if let Err(e) = build_main_window(app) {
+                log_line("boot", &format!("second-launch window rebuild failed: {e}"));
             }
         }));
     }
-    builder
+    let app = builder
         .register_asynchronous_uri_scheme_protocol("mivo-stream", |_ctx, request, responder| {
             let uri = request.uri().to_string();
             let query = uri.split('?').nth(1).unwrap_or("").to_string();
@@ -2704,33 +2865,58 @@ pub fn run() {
             });
         })
         .setup(|app| {
-            // Downloads init must never block window creation.
+            log_line("boot", "setup entered");
             let handle = app.handle().clone();
-            let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(move || downloads::init(&handle)));
-            // Window is built in Rust (not tauri.conf.json) so popup/new-window
-            // requests from embed players (ad popups) can be denied at the
-            // webview level, without sandboxing the embed iframe itself.
-            tauri::WebviewWindowBuilder::new(app, "main", tauri::WebviewUrl::App("index.html".into()))
-                .title("Mivo")
-                .inner_size(1280.0, 800.0)
-                .min_inner_size(960.0, 600.0)
-                .resizable(true)
-                .decorations(false)
-                .theme(Some(tauri::Theme::Dark))
-                .center()
-                .on_new_window(|_url, _features| tauri::webview::NewWindowResponse::Deny)
-                .build()
-                .or_else(|_| {
-                    // Fallback: plainest possible window. A themed/
-                    // frameless build failure must not close the app.
-                    tauri::WebviewWindowBuilder::new(app, "main", tauri::WebviewUrl::App("index.html".into()))
-                        .title("Mivo")
-                        .inner_size(1280.0, 800.0)
-                        .build()
-                })?;
+            // Window first, everything else after it is on screen.
+            // A setup error here used to exit the process silently
+            // via .expect(); now the failure is logged verbatim.
+            build_main_window(&handle).map_err(|e| {
+                log_line("boot", &format!("FATAL: could not build main window: {e}"));
+                e
+            })?;
+            log_line("boot", "main window on screen; deferring downloads init");
+            // Downloads init (disk index scan) runs off the startup
+            // path, after the window exists, and can never block or
+            // kill window creation.
+            let dl_handle = handle.clone();
+            std::thread::spawn(move || {
+                let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                    downloads::init(&dl_handle)
+                }));
+                match result {
+                    Ok(()) => log_line("boot", "downloads init done"),
+                    Err(_) => log_line("boot", "downloads init panicked (caught, app continues)"),
+                }
+            });
+            log_line("boot", "setup done");
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![get_home, get_catalog_page, search_titles, get_details, get_manifest, get_streams, native_providers, provider_search, provider_links, provider_search_ext, provider_links_ext, extract_stream, fetch_repository, fetch_mega_repositories, cast_photos, search_subtitles, download_subtitle, search_subtitles_free, download_subtitle_free, google_sign_in, google_refresh, open_external, app_info, check_update, downloads::download_start, downloads::download_list, downloads::download_pause, downloads::download_resume, downloads::download_cancel, downloads::download_delete, downloads::download_get_dir, downloads::download_set_dir, settings::settings_get, settings::settings_set, settings::settings_defaults, settings::settings_reset])
-        .run(tauri::generate_context!())
-        .expect("error while running Mivo desktop");
+        .invoke_handler(tauri::generate_handler![app_log, crash_log_file, get_home, get_catalog_page, search_titles, get_details, get_manifest, get_streams, native_providers, provider_search, provider_links, provider_search_ext, provider_links_ext, extract_stream, fetch_repository, fetch_mega_repositories, cast_photos, search_subtitles, download_subtitle, search_subtitles_free, download_subtitle_free, google_sign_in, google_refresh, open_external, app_info, check_update, downloads::download_start, downloads::download_list, downloads::download_pause, downloads::download_resume, downloads::download_cancel, downloads::download_delete, downloads::download_get_dir, downloads::download_set_dir, settings::settings_get, settings::settings_set, settings::settings_defaults, settings::settings_reset])
+        .build(tauri::generate_context!());
+    let app = match app {
+        Ok(app) => app,
+        Err(e) => {
+            log_line("boot", &format!("FATAL: tauri build failed: {e}"));
+            std::process::exit(1);
+        }
+    };
+    log_line("boot", "entering event loop");
+    app.run(|_app, event| match event {
+        tauri::RunEvent::Ready => log_line("boot", "event loop ready"),
+        tauri::RunEvent::ExitRequested { code, .. } => {
+            log_line("boot", &format!("exit requested code={code:?}"))
+        }
+        tauri::RunEvent::Exit => log_line("boot", "event loop exited"),
+        tauri::RunEvent::WindowEvent { label, event, .. } => match event {
+            tauri::WindowEvent::CloseRequested { .. } => {
+                log_line("window", &format!("close requested ({label})"))
+            }
+            tauri::WindowEvent::Destroyed => {
+                log_line("window", &format!("window destroyed ({label})"))
+            }
+            _ => {}
+        },
+        _ => {}
+    });
+    log_line("boot", "run() returned; process exiting normally");
 }

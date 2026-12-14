@@ -6,9 +6,9 @@
   <link rel="icon" href="logo-crimson.png">
   <title>MIVO Desktop</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800&family=Manrope:wght@400;500;600;700;800&display=swap">
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800&family=Manrope:wght@400;500;600;700;800&display=swap" media="print" onload="this.media='all'">
   <link rel="stylesheet" href="styles.css" />
-  <script src="https://cdn.jsdelivr.net/npm/hls.js@1"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/hls.js@1"></script>
 </head>
 <body>
   <div class="titlebar" id="titlebar" data-tauri-drag-region>
@@ -21,11 +21,39 @@
   </div>
   <div class="app" id="app">
     <aside id="side"></aside>
-    <div class="col"><header id="top"></header><main id="view"></main></div>
+    <div class="col"><header id="top"></header><main id="view"><div style="padding:48px;color:#F2EEEE;font-family:Manrope,sans-serif">Mivo…</div></main></div>
   </div>
   <div class="pl" id="player"></div>
   <div id="layer"></div>
   <div id="toasts" aria-live="polite"></div>
-  <script src="main.js"></script>
+  <div id="boot-error" hidden style="position:fixed;inset:auto 16px 16px 16px;z-index:9999;background:#202024;color:#F2EEEE;border:1px solid #F04452;border-radius:12px;padding:16px;font-family:Manrope,sans-serif">
+    <strong>Mivo hit a startup error</strong>
+    <pre id="boot-error-msg" style="white-space:pre-wrap;word-break:break-word;max-height:160px;overflow:auto"></pre>
+    <div>Details were written to <code>%APPDATA%\Mivo\crash.log</code></div>
+    <button onclick="location.reload()" style="margin-top:10px;padding:8px 16px;border-radius:8px;border:0;background:#F2EEEE;color:#101012;cursor:pointer">Reload</button>
+  </div>
+  <script>
+    // Startup guard: a JS error must show an overlay, never a dead
+    // window. Registered before main.js so even a main.js parse
+    // failure is reported. Also forwards to the Rust crash.log.
+    window.__mivoBootError = function (msg) {
+      try {
+        if (window.__mivoBooted) throw new Error("post-boot: log only");
+        var box = document.getElementById("boot-error");
+        var pre = document.getElementById("boot-error-msg");
+        if (box && pre) { pre.textContent += String(msg) + "\n"; box.hidden = false; }
+      } catch (e) { /* overlay is best-effort */ }
+      try {
+        window.__TAURI__?.core?.invoke?.("app_log", { level: "error", message: String(msg) });
+      } catch (e) { /* logging is best-effort */ }
+    };
+    window.addEventListener("error", function (e) {
+      window.__mivoBootError((e.message || "script error") + (e.filename ? " @ " + e.filename + ":" + e.lineno : ""));
+    });
+    window.addEventListener("unhandledrejection", function (e) {
+      window.__mivoBootError("unhandled rejection: " + (e.reason?.stack || e.reason || "unknown"));
+    });
+  </script>
+  <script defer src="main.js"></script>
 </body>
 </html>

@@ -26,10 +26,13 @@
       "nsis": {
         "installMode": "currentUser",
         "installerHooks": "windows/hooks.nsh"
+      },
+      "webviewInstallMode": {
+        "type": "embedBootstrapper"
       }
     }
   },
   "identifier": "com.mivo.desktop",
   "productName": "Mivo",
-  "version": "0.5.0"
+  "version": "0.5.1"
 }

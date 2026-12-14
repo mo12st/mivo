@@ -6194,18 +6194,40 @@ async function refreshGoogle() {
 window.addEventListener("gamepadconnected", (e) => {
   if (settings.gamepad) toast(t("gamepadConnected")(String(e.gamepad.id).slice(0, 40)), "keys");
 });
-// Boot isolation: no single step (settings, appearance, downloads)
- // may prevent the window content from loading.
-const bootStep = (name, fn) => { try { return fn(); } catch (e) { logEvent("boot " + name + " failed: " + e); } };
+// Boot isolation + deferral: paint first, then run every init step
+// isolated and after the first frame. No single step (settings,
+// appearance, downloads, Google) may block or kill first paint, and
+// a JS failure shows the boot-error overlay instead of a dead
+// window. Breadcrumbs go to %APPDATA%\Mivo\crash.log via app_log.
+const bootLog = (msg) => { try { invoke?.("app_log", { level: "boot", message: msg }); } catch { /* best-effort */ } };
+const bootStep = (name, fn) => {
+  try { return fn(); }
+  catch (e) {
+    logEvent("boot " + name + " failed: " + e);
+    bootLog("step " + name + " failed: " + (e?.stack || e));
+    window.__mivoBootError?.("boot " + name + ": " + e);
+  }
+};
+bootLog("main.js parsed, invoke=" + !!invoke);
 bootStep("lang", applyLang);
 bootStep("appearance", () => applyAppearance());
 bootStep("titlebar", initTitlebar);
-(async () => {
+bootStep("paint", () => { renderSide(); renderTop(); skeleton(); });
+const afterPaint = (fn) => requestAnimationFrame(() => setTimeout(fn, 0));
+afterPaint(async () => {
+  bootLog("first frame painted; starting deferred init");
   await bootStep("settings", syncSettingsFromRust);
   bootStep("lang", applyLang);
   bootStep("appearance", () => applyAppearance());
-  bootStep("downloads", () => { initDownloads().catch((e) => logEvent("downloads failed: " + e)); });
-  bootStep("load", load);
-  bootStep("google", refreshGoogle);
-  if (settings.notifyNewEpisodes) bootStep("episodes", () => checkNewEpisodes(false));
-})();
+  // Content first; downloads/Google/episode checks trail behind and
+  // never gate the home screen.
+  bootStep("load", () => load().finally(() => {
+    window.__mivoBooted = true;
+    bootLog("boot complete");
+  }));
+  afterPaint(() => {
+    bootStep("downloads", () => { initDownloads().catch((e) => logEvent("downloads failed: " + e)); });
+    bootStep("google", refreshGoogle);
+    if (settings.notifyNewEpisodes) bootStep("episodes", () => checkNewEpisodes(false));
+  });
+});
