@@ -67,8 +67,8 @@ object MivoNetflix {
 
     /** Rail poster width on a 360dp phone; 3 fit + a peek of the 4th. */
     val posterWidth = 124.dp
-    val posterGap = 12.dp
-    val railGap = 12.dp
+    val posterGap = 16.dp // desktop .car gap
+    val railGap = 16.dp
     val continueCardWidth = 240.dp
 
     /** Top-10 numeral: Bricolage 800, very large, tertiary — the number
@@ -85,9 +85,9 @@ object MivoNetflix {
     // --- Buttons ---------------------------------------------------------
     /** Primary Play: Ivory fill, Obsidian text, 52dp tall, 12dp radius
      *  (Netflix Play is white; Mivo's white is Ivory). */
-    val playHeight = 52.dp
+    val playHeight = 48.dp
     /** Secondary (My List / Download): transparent, 1dp Strong border. */
-    val secondaryHeight = 52.dp
+    val secondaryHeight = 48.dp
 
     // --- Metadata row ----------------------------------------------------
     /** "97% Match" — Netflix uses green; Mivo's success token is the
@@ -99,14 +99,52 @@ object MivoNetflix {
     // --- Progress --------------------------------------------------------
     /** Progress track: Ivory at 16% (Netflix) — the existing Mira
      *  `Line` (Ivory 12%) is close; keep Mira's, do not invent a new one. */
-    val progressHeight = 3.dp
+    val progressHeight = 4.dp // desktop .pbar
     val progressFill: Color get() = MiraToken.signal // Vivid Red #F04452
 
     // --- Bottom navigation -----------------------------------------------
     /** Netflix bottom bar: 4 tabs, icon + 11–12sp label, active = Ivory
      *  with a 2dp signal underline. The existing MiraBottomBar already
      *  does exactly this — keep it, do not rebuild it. */
-    val bottomBarHeightMin = 64.dp
+    val bottomBarHeightMin = 68.dp
+
+    // --- Shared chrome, matched to desktop --------------------------------
+    /** Gem identity gradient (desktop .av / .share-card): ruby into crimson. */
+    val gemBrush: Brush
+        get() = Brush.linearGradient(
+            listOf(MiraColors.Red, MiraColors.Ruby, MiraColors.Crimson)
+        )
+
+    /** Avatar fill (desktop .av): ruby -> crimson diagonal. */
+    val avatarBrush: Brush
+        get() = Brush.linearGradient(listOf(MiraColors.Ruby, MiraColors.Crimson))
+
+    /** Graphite card fill: --bg2 lifting into --card, no crimson flood. */
+    val cardBrush: Brush
+        get() = Brush.verticalGradient(listOf(MiraColors.Graphite, MiraColors.Bg2))
+
+    /** Active nav wash (desktop .ni.on): red 17% fading to red 4%. */
+    val navActiveBrush: Brush
+        get() = Brush.horizontalGradient(
+            listOf(MiraColors.Red.copy(alpha = 0.17f), MiraColors.Red.copy(alpha = 0.04f))
+        )
+
+    /** Player bottom chrome (desktop .pl .ctl): clear -> 55% -> 92% black. */
+    val playerBottomScrim: Brush
+        get() = Brush.verticalGradient(
+            0.00f to Color.Transparent,
+            0.45f to Color.Black.copy(alpha = 0.55f),
+            1.00f to Color.Black.copy(alpha = 0.92f),
+        )
+
+    /** Player top chrome (desktop .pl .top): 75% black -> clear. */
+    val playerTopScrim: Brush
+        get() = Brush.verticalGradient(
+            listOf(Color.Black.copy(alpha = 0.75f), Color.Transparent)
+        )
+
+    /** Settings group surface (desktop .grp): --bg2, 16 radius, hairline. */
+    val settingsGroup: Color get() = MiraColors.Bg2
 }
 
 /**
@@ -135,9 +173,9 @@ object MivoSharedThemePatch {
     val background = Color(0xFF101012)
     val surfaceVariant = Color(0xFF202024)
     val surface = Color(0xFF202024)
-    val surfaceContainer = Color(0xFF2A2A30)
+    val surfaceContainer = Color(0xFF28282D)
     val onBackground = Color(0xFFF2EEEE)
-    val onSurfaceVariant = Color(0xFFA3A0A1)
+    val onSurfaceVariant = Color(0xFF99999F)
     val primary = Color(0xFFF04452)
     val ongoing = Color(0xFFF04452)
 }

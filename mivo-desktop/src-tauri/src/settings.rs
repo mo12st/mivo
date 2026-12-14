@@ -19,7 +19,7 @@ pub const SETTINGS_VERSION: u32 = 1;
 fn d_true() -> bool { true }
 fn d_lang() -> String { "en".into() }
 fn d_startup() -> String { "home".into() }
-fn d_accent() -> String { "red".into() }
+fn d_accent() -> String { "crimson".into() }
 fn d_density() -> String { "comfortable".into() }
 fn d_reduced_motion() -> String { "auto".into() }
 fn d_quality() -> String { "auto".into() }
@@ -147,7 +147,7 @@ impl Settings {
             "amber" => "gold".into(),
             "teal" => "green".into(),
             "ivory" => "red".into(),
-            _ => one_of(&self.accent, &["red", "purple", "gold", "blue", "green", "crimson"], "red"),
+            _ => one_of(&self.accent, &["red", "purple", "gold", "blue", "green", "crimson"], "crimson"),
         };
         self.density = one_of(&self.density, &["comfortable", "compact"], "comfortable");
         self.reduced_motion = one_of(&self.reduced_motion, &["auto", "on", "off"], "auto");
@@ -311,7 +311,7 @@ mod tests {
         assert_eq!(s.quality, "720");
         assert!(!s.spoilers);
         assert_eq!(s.sub_style.size, 130);
-        assert_eq!(s.accent, "red");
+        assert_eq!(s.accent, "crimson");
         assert_eq!(s.seek_step, 10);
         assert!(s.autoplay_next);
         // Episode opening behaviour is new: older files must keep

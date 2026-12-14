@@ -28,6 +28,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
@@ -46,7 +47,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.draw.scale
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.integerArrayResource
 import androidx.compose.ui.res.painterResource
@@ -72,6 +77,8 @@ import com.lagradost.cloudstream3.mvvm.logError
 import com.lagradost.cloudstream3.network.initClient
 import com.lagradost.cloudstream3.services.BackupWorkManager
 import com.lagradost.cloudstream3.ui.mira.MiraAppIcon
+import com.lagradost.cloudstream3.ui.mira.MiraAvatar
+import com.lagradost.cloudstream3.ui.mira.MiraGemMark
 import com.lagradost.cloudstream3.ui.mira.MiraColors
 import com.lagradost.cloudstream3.ui.mira.MiraContentFilter
 import com.lagradost.cloudstream3.ui.mira.MiraPillButton
@@ -111,6 +118,8 @@ private data class CenterRow(
     val id: String,
     val title: String,
     val description: String? = null,
+    /** Whole-row entry action for navigation rows (same destination as the chevron). */
+    val onClick: (() -> Unit)? = null,
     val content: @Composable () -> Unit,
 )
 
@@ -174,7 +183,8 @@ fun MivoSettingsCenter() {
     if (showBatteryDialog) {
         AlertDialog(
             onDismissRequest = { showBatteryDialog = false },
-            containerColor = MiraColors.Graphite,
+            containerColor = MiraColors.Elevated,
+            shape = RoundedCornerShape(18.dp),
             title = { MiraText(stringResource(R.string.mivo_set_battery), style = MiraType.CardTitle) },
             text = {
                 MiraText(
@@ -219,15 +229,22 @@ fun MivoSettingsCenter() {
             .fillMaxSize()
             .background(MiraColors.Obsidian)
             .verticalScroll(rememberScrollState())
-            .padding(horizontal = 16.dp),
+            .padding(horizontal = MiraSpace.Screen),
         verticalArrangement = Arrangement.spacedBy(MiraSpace.CardGap),
     ) {
-        Spacer(Modifier.height(18.dp))
-        MiraText(
-            text = stringResource(R.string.settings_title),
-            style = MiraType.Screen,
-            color = MiraColors.Ivory,
-        )
+        Spacer(Modifier.height(20.dp))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            MiraText(
+                text = stringResource(R.string.settings_title),
+                style = MiraType.Screen,
+                color = MiraColors.Ivory,
+            )
+            MiraGemMark(width = 76.dp)
+        }
         MiraText(
             text = stringResource(R.string.settings_subtitle),
             style = MiraType.Body,
@@ -288,18 +305,25 @@ fun MivoSettingsCenter() {
                 if (section == null) {
                     selectedSection = null
                 } else {
+                    val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
                     Row(
                         modifier = Modifier
-                            .fillMaxWidth()
+                            .clip(MiraShape.Pill)
+                            .background(MiraColors.Graphite)
+                            .border(1.dp, MiraColors.Line, MiraShape.Pill)
                             .clickable { selectedSection = null }
-                            .padding(vertical = 6.dp),
+                            .padding(horizontal = 12.dp, vertical = 7.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Icon(
                             painter = painterResource(R.drawable.ic_set_chevron),
                             contentDescription = null,
                             tint = MiraColors.Muted,
-                            modifier = Modifier.size(16.dp),
+                            modifier = Modifier
+                                .size(16.dp)
+                                // Glyph points to inline-end (forward);
+                                // back is the opposite direction.
+                                .scale(scaleX = if (rtl) -1f else 1f, scaleY = 1f),
                         )
                         Spacer(Modifier.width(6.dp))
                         MiraText(
@@ -395,12 +419,15 @@ private fun buildSections(
                             Box(
                                 modifier = Modifier
                                     .size(52.dp)
-                                    .clip(CircleShape)
-                                    .background(MiraColors.Obsidian)
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .background(
+                                        if (selected) MiraColors.RedSoft
+                                        else MiraColors.Graphite
+                                    )
                                     .border(
                                         width = if (selected) 2.dp else 1.dp,
                                         color = if (selected) MiraColors.Red else MiraColors.Line,
-                                        shape = CircleShape,
+                                        shape = RoundedCornerShape(14.dp),
                                     ),
                                 contentAlignment = Alignment.Center,
                             ) {
@@ -918,6 +945,7 @@ private fun navRow(
     id = id,
     title = stringResource(titleRes),
     description = description ?: descriptionRes?.let { stringResource(it) },
+    onClick = onClick,
 ) { ChevronButton(onClick) }
 
 // --- Pieces ---
@@ -927,8 +955,10 @@ private fun SearchField(query: String, onQuery: (String) -> Unit) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .background(MiraColors.Graphite, MiraShape.Pill)
-            .padding(horizontal = 14.dp, vertical = 12.dp),
+            .height(48.dp)
+            .background(MiraColors.Graphite, MiraShape.Input)
+            .border(1.dp, MiraColors.Line, MiraShape.Input)
+            .padding(horizontal = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Icon(
@@ -971,25 +1001,19 @@ private fun ProfileCard(name: String, onClick: () -> Unit) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .background(MiraColors.Graphite, MiraShape.Card)
+            .clip(MiraShape.Card)
+            .background(
+                Brush.linearGradient(
+                    listOf(MiraColors.Graphite, MiraColors.Bg2, MiraColors.Crimson)
+                )
+            )
+            .border(1.dp, MiraColors.Line, MiraShape.Card)
             .clickable(onClick = onClick)
-            .padding(horizontal = 16.dp, vertical = 14.dp),
+            .padding(horizontal = 16.dp, vertical = 16.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Box(
-            modifier = Modifier
-                .size(44.dp)
-                .clip(CircleShape)
-                .background(MiraColors.Crimson),
-            contentAlignment = Alignment.Center,
-        ) {
-            MiraText(
-                text = name.trim().take(1).uppercase(),
-                style = MiraType.CardTitle,
-                color = MiraColors.Ivory,
-            )
-        }
-        Spacer(Modifier.width(12.dp))
+        MiraAvatar(initial = name.trim().take(1).uppercase(), size = 52.dp)
+        Spacer(Modifier.width(14.dp))
         Column(Modifier.weight(1f)) {
             MiraText(name, style = MiraType.CardTitle, color = MiraColors.Ivory)
             MiraText(
@@ -1007,29 +1031,48 @@ private fun SectionCard(section: CenterSection, onClick: () -> Unit) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .background(MiraColors.Graphite, MiraShape.Card)
+            .clip(MiraShape.Card)
+            .background(MiraColors.Bg2)
+            .border(1.dp, MiraColors.Line, MiraShape.Card)
             .clickable(onClick = onClick)
-            .padding(horizontal = 16.dp, vertical = 14.dp),
+            .padding(horizontal = 14.dp, vertical = 13.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Icon(
-            painter = painterResource(section.glyph),
-            contentDescription = null,
-            tint = MiraColors.Ivory,
-            modifier = Modifier.size(20.dp),
-        )
-        Spacer(Modifier.width(12.dp))
+        // Desktop .snav: the section glyph sits red on a graphite tile.
+        Box(
+            modifier = Modifier
+                .size(38.dp)
+                .clip(RoundedCornerShape(10.dp))
+                .background(MiraColors.Graphite)
+                .border(1.dp, MiraColors.Line, RoundedCornerShape(10.dp)),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                painter = painterResource(section.glyph),
+                contentDescription = null,
+                tint = MiraColors.Red,
+                modifier = Modifier.size(20.dp),
+            )
+        }
+        Spacer(Modifier.width(13.dp))
         MiraText(
             text = section.title,
             style = MiraType.CardTitle,
             color = MiraColors.Ivory,
             modifier = Modifier.weight(1f),
         )
-        MiraText(
-            text = section.rows.size.toString(),
-            style = MiraType.Label,
-            color = MiraColors.Muted,
-        )
+        Box(
+            modifier = Modifier
+                .clip(MiraShape.Pill)
+                .background(MiraColors.Graphite)
+                .padding(horizontal = 8.dp, vertical = 2.dp)
+        ) {
+            MiraText(
+                text = section.rows.size.toString(),
+                style = MiraType.Label,
+                color = MiraColors.Muted,
+            )
+        }
         Spacer(Modifier.width(8.dp))
         Chevron()
     }
@@ -1039,9 +1082,9 @@ private fun SectionCard(section: CenterSection, onClick: () -> Unit) {
 private fun SectionHeading(title: String) {
     MiraText(
         text = title,
-        style = MiraType.CardTitle,
+        style = MiraType.Section,
         color = MiraColors.Ivory,
-        modifier = Modifier.padding(top = 10.dp, bottom = 2.dp),
+        modifier = Modifier.padding(top = 14.dp, bottom = 2.dp),
     )
 }
 
@@ -1050,8 +1093,10 @@ private fun RowsCard(rows: List<CenterRow>) {
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .background(MiraColors.Graphite, MiraShape.Card)
-            .padding(horizontal = 16.dp, vertical = 4.dp),
+            .clip(MiraShape.Card)
+            .background(MiraColors.Bg2)
+            .border(1.dp, MiraColors.Line, MiraShape.Card)
+            .padding(horizontal = 18.dp, vertical = 4.dp),
     ) {
         rows.forEachIndexed { index, row ->
             if (index > 0) {
@@ -1060,7 +1105,17 @@ private fun RowsCard(rows: List<CenterRow>) {
                 )
             }
             Row(
-                modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .then(
+                        row.onClick?.let { rowClick ->
+                            Modifier
+                                .clip(RoundedCornerShape(12.dp))
+                                .clickable(onClick = rowClick)
+                                .padding(horizontal = 6.dp)
+                        } ?: Modifier
+                    )
+                    .padding(vertical = 15.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Column(Modifier.weight(1f)) {
@@ -1079,19 +1134,26 @@ private fun RowsCard(rows: List<CenterRow>) {
 
 @Composable
 private fun Chevron() {
+    val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     Icon(
         painter = painterResource(R.drawable.ic_set_chevron),
         contentDescription = null,
         tint = MiraColors.Muted,
-        modifier = Modifier.size(16.dp),
+        modifier = Modifier
+            .size(16.dp)
+            .scale(scaleX = if (rtl) 1f else -1f, scaleY = 1f),
     )
 }
 
 @Composable
 private fun ChevronButton(onClick: () -> Unit) {
+    // Nav rows read as Mivo entries, not stock list rows: graphite disc.
     Box(
         modifier = Modifier
-            .size(36.dp)
+            .size(34.dp)
+            .clip(CircleShape)
+            .background(MiraColors.Graphite)
+            .border(1.dp, MiraColors.Line, CircleShape)
             .clickable(onClick = onClick),
         contentAlignment = Alignment.Center,
     ) { Chevron() }
@@ -1103,10 +1165,11 @@ private fun MivoSwitch(checked: Boolean, onCheckedChange: (Boolean) -> Unit) {
         checked = checked,
         onCheckedChange = onCheckedChange,
         colors = SwitchDefaults.colors(
-            checkedThumbColor = MiraColors.Obsidian,
+            checkedThumbColor = Color.White,
             checkedTrackColor = MiraColors.Red,
-            uncheckedThumbColor = MiraColors.Ivory,
-            uncheckedTrackColor = MiraColors.Line,
+            checkedBorderColor = Color.Transparent,
+            uncheckedThumbColor = Color.White,
+            uncheckedTrackColor = Color(0xFF3A3A41),
             uncheckedBorderColor = Color.Transparent,
         ),
     )
@@ -1118,6 +1181,7 @@ private fun StepButton(text: String, onClick: () -> Unit) {
         modifier = Modifier
             .size(32.dp)
             .clip(CircleShape)
+            .background(MiraColors.Graphite)
             .border(1.dp, MiraColors.Line, CircleShape)
             .clickable(onClick = onClick),
         contentAlignment = Alignment.Center,
@@ -1130,7 +1194,8 @@ private fun StepButton(text: String, onClick: () -> Unit) {
 private fun Segmented(options: List<String>, selected: Int, onSelect: (Int) -> Unit) {
     Row(
         modifier = Modifier
-            .background(MiraColors.Obsidian, MiraShape.Pill)
+            .background(MiraColors.Graphite, RoundedCornerShape(11.dp))
+            .border(1.dp, MiraColors.Line, RoundedCornerShape(11.dp))
             .padding(3.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -1138,17 +1203,24 @@ private fun Segmented(options: List<String>, selected: Int, onSelect: (Int) -> U
             val isSelected = index == selected
             Box(
                 modifier = Modifier
+                    .clip(RoundedCornerShape(8.dp))
                     .background(
-                        if (isSelected) MiraColors.Ivory else Color.Transparent,
-                        MiraShape.Pill,
+                        if (isSelected) MiraColors.Elevated else Color.Transparent
+                    )
+                    .then(
+                        if (isSelected) {
+                            Modifier.border(1.dp, MiraColors.LineStrong, RoundedCornerShape(8.dp))
+                        } else {
+                            Modifier
+                        }
                     )
                     .clickable { onSelect(index) }
-                    .padding(horizontal = 10.dp, vertical = 5.dp),
+                    .padding(horizontal = 12.dp, vertical = 6.dp),
             ) {
                 MiraText(
                     text = label,
                     style = MiraType.Button,
-                    color = if (isSelected) MiraColors.Obsidian else MiraColors.Muted,
+                    color = if (isSelected) MiraColors.Ivory else MiraColors.Muted,
                 )
             }
         }
@@ -1165,16 +1237,23 @@ private fun <T> ChoiceButton(
     var open by remember { mutableStateOf(false) }
     Box(
         modifier = Modifier
-            .background(MiraColors.Obsidian, MiraShape.Pill)
+            .clip(MiraShape.Input)
+            .background(MiraColors.Graphite)
+            .border(1.dp, MiraColors.Line, MiraShape.Input)
             .clickable { open = true }
-            .padding(horizontal = 12.dp, vertical = 7.dp),
+            .padding(horizontal = 12.dp, vertical = 8.dp),
     ) {
-        MiraText(currentLabel, style = MiraType.Button, color = MiraColors.Ivory)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            MiraText(currentLabel, style = MiraType.Button, color = MiraColors.Ivory)
+            Spacer(Modifier.width(6.dp))
+            Chevron()
+        }
     }
     if (open) {
         AlertDialog(
             onDismissRequest = { open = false },
-            containerColor = MiraColors.Graphite,
+            containerColor = MiraColors.Elevated,
+            shape = RoundedCornerShape(18.dp),
             title = null,
             text = {
                 Column(
@@ -1185,11 +1264,16 @@ private fun <T> ChoiceButton(
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(
+                                    if (value == selected) MiraColors.RedSoft
+                                    else Color.Transparent
+                                )
                                 .clickable {
                                     onChoose(value)
                                     open = false
                                 }
-                                .padding(vertical = 10.dp),
+                                .padding(horizontal = 12.dp, vertical = 11.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             MiraText(
@@ -1229,7 +1313,9 @@ private fun MultiChoiceButton(
     var draft by remember(selected) { mutableStateOf(selected) }
     Box(
         modifier = Modifier
-            .background(MiraColors.Obsidian, MiraShape.Pill)
+            .clip(MiraShape.Input)
+            .background(MiraColors.Graphite)
+            .border(1.dp, MiraColors.Line, MiraShape.Input)
             .clickable {
                 draft = selected
                 open = true
@@ -1241,7 +1327,8 @@ private fun MultiChoiceButton(
     if (open) {
         AlertDialog(
             onDismissRequest = { open = false },
-            containerColor = MiraColors.Graphite,
+            containerColor = MiraColors.Elevated,
+            shape = RoundedCornerShape(18.dp),
             title = null,
             text = {
                 Column(
@@ -1251,10 +1338,15 @@ private fun MultiChoiceButton(
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(
+                                    if (value in draft) MiraColors.RedSoft
+                                    else Color.Transparent
+                                )
                                 .clickable {
                                     draft = if (value in draft) draft - value else draft + value
                                 }
-                                .padding(vertical = 6.dp),
+                                .padding(horizontal = 6.dp, vertical = 4.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Checkbox(
@@ -1304,9 +1396,10 @@ private fun ContentFilterControl(
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Box(
                     modifier = Modifier
-                        .width(120.dp)
-                        .background(MiraColors.Obsidian, MiraShape.Pill)
-                        .padding(horizontal = 12.dp, vertical = 9.dp),
+                        .width(130.dp)
+                        .background(MiraColors.Graphite, MiraShape.Input)
+                        .border(1.dp, MiraColors.Line, MiraShape.Input)
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
                 ) {
                     BasicTextField(
                         value = draft,
@@ -1343,7 +1436,12 @@ private fun ContentFilterControl(
             } else {
                 words.forEach { word ->
                     Row(
-                        modifier = Modifier.padding(top = 8.dp),
+                        modifier = Modifier
+                            .padding(top = 8.dp)
+                            .clip(MiraShape.Pill)
+                            .background(MiraColors.Graphite)
+                            .border(1.dp, MiraColors.Line, MiraShape.Pill)
+                            .padding(horizontal = 12.dp, vertical = 6.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         MiraText(word, style = MiraType.Body, color = MiraColors.Ivory)

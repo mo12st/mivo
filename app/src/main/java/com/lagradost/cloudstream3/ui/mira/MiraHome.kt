@@ -4,9 +4,20 @@
  * GNU General Public License version 3, or (at your option) any later version.
  * It is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY.
  * See the LICENSE file for the full text.
+ *
+ * Home, rebuilt to the desktop masterpiece (mivo-desktop/src/styles.css):
+ * gem+wordmark top bar, inset spotlight hero, elegant rails, 12dp poster
+ * cards with hairline borders, pill chips. Arabic RTL throughout; no
+ * source/provider names and no invented data on the surface — every
+ * label, poster and progress value comes from MiraHomeState as before.
  */
 package com.lagradost.cloudstream3.ui.mira
 
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -21,20 +32,26 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
 
 /** One title on the Home page. Plain data, so the screen can be drawn without the app. */
@@ -106,12 +123,17 @@ class MiraHomeActions(
     val onSearch: () -> Unit = {},
 )
 
-/** The one poster shape: 2:3, radius 6, and the 3px Signal progress on its bottom edge. */
+/**
+ * The one poster card (desktop .mc/.poster/.cap): 2:3, 12dp radius,
+ * hairline border, designed crimson fallback under the art, subtle
+ * bottom scrim, 4dp red progress, 14sp bold title, 12sp muted meta.
+ * The meta line is reserved so rails and grid rows stay aligned.
+ */
 @Composable
 fun MiraPosterCard(
     item: MiraHomeItem,
     modifier: Modifier = Modifier,
-    width: Int? = 124,
+    width: Int? = 128,
     onClick: () -> Unit = {},
 ) {
     Column(
@@ -123,106 +145,88 @@ fun MiraPosterCard(
             modifier = Modifier
                 .fillMaxWidth()
                 .aspectRatio(2f / 3f)
-                .clip(RoundedCornerShape(MiraRadius.Poster))
-                .background(MiraToken.bgSurface2)
+                .clip(MivoDesk.PosterShape)
+                .background(MivoDesk.Card)
+                .border(1.dp, MivoDesk.Line, MivoDesk.PosterShape)
         ) {
+            MivoArtFallback(item.title, Modifier.fillMaxSize())
             AsyncImage(
                 model = item.poster,
                 contentDescription = null,
                 contentScale = ContentScale.Crop,
                 modifier = Modifier.fillMaxSize(),
             )
-            if (item.progress != null && item.progress > 0f) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(3.dp)
-                        .align(Alignment.BottomCenter)
-                        .background(MiraToken.bgCanvas)
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth(item.progress.coerceIn(0f, 1f))
-                            .height(3.dp)
-                            .background(MiraToken.signal)
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(
+                        Brush.verticalGradient(
+                            0.74f to Color.Transparent,
+                            1.00f to Color.Black.copy(alpha = 0.34f),
+                        )
                     )
-                }
+            )
+            item.progress?.takeIf { it > 0f }?.let { progress ->
+                MivoProgress(progress, Modifier.align(Alignment.BottomCenter))
             }
         }
-        Spacer(Modifier.height(MiraScale.s2))
+        Spacer(Modifier.height(9.dp))
         MiraText(
             text = item.title,
             style = MiraTypeTokens.List,
-            color = MiraToken.textPrimary,
+            color = MivoDesk.Ivory,
+            fontWeight = FontWeight.Bold,
+            fontSize = 14.sp,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
-        if (item.meta != null) {
+        if (!item.meta.isNullOrBlank()) {
             Spacer(Modifier.height(2.dp))
             MiraText(
                 text = item.meta,
                 style = MiraTypeTokens.Caption,
-                color = MiraToken.textSecondary,
+                color = MivoDesk.Muted,
+                fontSize = 12.sp,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
+        } else {
+            Spacer(Modifier.height(16.dp))
         }
     }
 }
 
-// Continue Watching is now MivoContinueCard() in MivoNetflix.kt (240dp 16:9,
-// 3dp red progress on the bottom edge, circular Info button).
-@Composable
-private fun SectionHeading(title: String, seeAll: String?, onSeeAll: () -> Unit) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(start = MiraScale.ScreenMargin, end = MiraScale.ScreenMargin),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.SpaceBetween,
-    ) {
-        MiraText(text = title, style = MiraTypeTokens.Section)
-        if (seeAll != null) {
-            MiraText(
-                text = seeAll,
-                style = MiraTypeTokens.Caption,
-                color = MiraToken.textSecondary,
-                modifier = Modifier
-                    .clip(RoundedCornerShape(50))
-                    .clickable(onClick = onSeeAll)
-                    .padding(horizontal = MiraScale.s2, vertical = MiraScale.s1),
-            )
-        }
-    }
-}
-
-// The hero is now MivoHero() in MivoNetflix.kt: 16:9 backdrop, 3-stop fade,
-// meta row, Ivory Play full width + My List / Info. The old 4:5 hero and its
-// red-vs-Ivory Play disagreement are gone.
+/** Desktop chips (.chip): graphite pill, muted; selected = red tint. */
 @Composable
 private fun Chips(labels: List<String>, selected: String?, onChip: (String) -> Unit) {
     LazyRow(
-        contentPadding = PaddingValues(horizontal = MiraScale.ScreenMargin),
-        horizontalArrangement = Arrangement.spacedBy(MiraScale.s2)
+        contentPadding = PaddingValues(horizontal = MivoDesk.Margin),
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         items(labels) { label ->
             val active = label == selected
             Box(
                 modifier = Modifier
-                    .clip(RoundedCornerShape(50))
-                    .background(if (active) MiraToken.bgAccent else MiraToken.bgSurface)
+                    .height(34.dp)
+                    .clip(CircleShape)
+                    .background(
+                        if (active) MivoDesk.Red.copy(alpha = 0.15f) else MivoDesk.Card
+                    )
                     .border(
                         1.dp,
-                        if (active) MiraToken.bgAccent else MiraToken.borderStrong,
-                        RoundedCornerShape(50)
+                        if (active) MivoDesk.Red.copy(alpha = 0.5f) else MivoDesk.Line,
+                        CircleShape
                     )
                     .clickable { onChip(label) }
-                    .padding(horizontal = MiraScale.s4, vertical = MiraScale.s2)
+                    .padding(horizontal = 14.dp),
+                contentAlignment = Alignment.Center,
             ) {
                 MiraText(
                     text = label,
                     style = MiraTypeTokens.Caption,
-                    color = MiraToken.textPrimary,
+                    color = if (active) MivoDesk.Ivory else MivoDesk.Muted,
+                    fontWeight = FontWeight.SemiBold,
+                    fontSize = 13.sp,
                     maxLines = 1,
                 )
             }
@@ -230,38 +234,63 @@ private fun Chips(labels: List<String>, selected: String?, onChip: (String) -> U
     }
 }
 
-/** The collection band: one Dark Crimson surface, one title, one poster. */
+/** Collection band (desktop .fc): crimson depth gradient, one poster. */
 @Composable
 private fun CollectionBand(band: MiraHomeBand, onOpen: () -> Unit) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = MiraScale.ScreenMargin)
-            .clip(RoundedCornerShape(MiraRadius.Surface))
-            .background(MiraToken.bgAccent)
+            .padding(horizontal = MivoDesk.Margin)
+            .clip(MivoDesk.SpotShape)
+            .background(
+                Brush.linearGradient(
+                    listOf(MivoDesk.Crimson, Color(0xFF2A1218), MivoDesk.Bg2)
+                )
+            )
+            .border(1.dp, MivoDesk.Line, MivoDesk.SpotShape)
             .clickable(onClick = onOpen)
-            .padding(MiraScale.CardPadding),
+            .padding(18.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(MiraScale.s3)
+        horizontalArrangement = Arrangement.spacedBy(16.dp)
     ) {
-        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(MiraScale.s1)) {
-            MiraText(text = band.title, style = MiraTypeTokens.Section, color = MiraToken.textPrimary, maxLines = 2)
-            if (band.sub != null) {
+        Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .width(26.dp)
+                    .height(3.dp)
+                    .clip(RoundedCornerShape(3.dp))
+                    .background(MivoDesk.Red)
+            )
+            MiraText(
+                text = band.title,
+                style = MiraTypeTokens.Section,
+                color = MivoDesk.Ivory,
+                fontSize = 19.sp,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+            if (!band.sub.isNullOrBlank()) {
                 MiraText(
                     text = band.sub,
                     style = MiraTypeTokens.Caption,
-                    color = MiraToken.textSecondary,
-                    maxLines = 1
+                    color = Color(0xFFD7D3D4),
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
                 )
             }
         }
         Box(
             modifier = Modifier
-                .width(64.dp)
+                .width(72.dp)
                 .aspectRatio(2f / 3f)
-                .clip(RoundedCornerShape(MiraRadius.Poster))
-                .background(MiraToken.bgSurface2)
+                .clip(MivoDesk.PosterShape)
+                .background(MivoDesk.Card)
+                .border(1.dp, MivoDesk.Line, MivoDesk.PosterShape)
         ) {
+            MivoArtFallback(band.title, Modifier.fillMaxSize())
             AsyncImage(
                 model = band.poster,
                 contentDescription = null,
@@ -272,220 +301,218 @@ private fun CollectionBand(band: MiraHomeBand, onOpen: () -> Unit) {
     }
 }
 
-// Trending is now MivoTop10Rail() in MivoNetflix.kt: horizontal rail, 88sp
-// tertiary numeral, poster overlapping it by 16dp, ranked 1-10.
-/** The Home page: hero, Continue Watching, Discover, the collection band, Trending, then rows. */
+/**
+ * Home: gem top bar, spotlight hero, Continue Watching, personal rails,
+ * Discover chips + grid, collection band, Top 10, then category rails.
+ * Same state and callbacks as before — only the surface changed.
+ */
 @Composable
 fun MiraHomeScreen(
     state: MiraHomeState,
     actions: MiraHomeActions = MiraHomeActions(),
 ) {
-    Column(modifier = Modifier.fillMaxSize().background(MiraToken.bgCanvas)) {
-        // Pinned top bar from the approved design: the Mivo mark +
-        // wordmark, and a search icon that opens the search tab.
+    Column(modifier = Modifier.fillMaxSize().background(MivoDesk.Bg)) {
         MivoTopBar(onSearch = actions.onSearch)
         Box(modifier = Modifier.weight(1f)) {
             when {
-                state.error != null -> Message(
-                title = state.error,
-                body = null,
-                actionLabel = state.retryLabel,
-                onAction = actions.onRetry
-            )
+                state.error != null -> MivoEmptyState(
+                    title = state.error,
+                    body = null,
+                    actionLabel = state.retryLabel,
+                    onAction = actions.onRetry,
+                )
 
-            state.loading -> Skeleton()
+                state.loading -> Skeleton()
 
-            state.hero == null && state.rails.isEmpty() && state.discovery.isEmpty() &&
-                state.continueWatching.isEmpty() && state.personalRails.isEmpty() -> Message(
-                title = state.emptyTitle ?: "",
-                body = state.emptyBody,
-                actionLabel = state.emptyActionLabel,
-                onAction = actions.onEmptyAction
-            )
+                state.hero == null && state.rails.isEmpty() && state.discovery.isEmpty() &&
+                    state.continueWatching.isEmpty() && state.personalRails.isEmpty() ->
+                    MivoEmptyState(
+                        title = state.emptyTitle ?: "",
+                        body = state.emptyBody,
+                        actionLabel = state.emptyActionLabel,
+                        onAction = actions.onEmptyAction,
+                    )
 
-            else -> LazyColumn(
-                modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(bottom = MiraScale.s6),
-                verticalArrangement = Arrangement.spacedBy(MiraScale.s5)
-            ) {
-                state.hero?.let { hero ->
-                    item {
-                        // Netflix-pattern cinematic hero: 16:9 backdrop, 3-stop
-                        // fade, meta row, Ivory Play full width + My List / Info.
-                        MivoHero(
-                            item = hero,
-                            label = state.heroLabel,
-                            playLabel = state.playLabel,
-                            myListLabel = state.myListLabel,
-                            infoLabel = state.infoLabel,
-                            onPlay = { actions.onPlay(hero) },
-                            onMyList = { actions.onAddToList(hero) },
-                            onInfo = { actions.onOpen(hero) },
-                            onOpen = { actions.onOpen(hero) }
+                else -> LazyColumn(
+                    modifier = Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(top = 16.dp, bottom = 40.dp),
+                    verticalArrangement = Arrangement.spacedBy(30.dp)
+                ) {
+                    state.hero?.let { hero ->
+                        item {
+                            MivoHero(
+                                item = hero,
+                                label = state.heroLabel,
+                                playLabel = state.playLabel,
+                                myListLabel = state.myListLabel,
+                                infoLabel = state.infoLabel,
+                                onPlay = { actions.onPlay(hero) },
+                                onMyList = { actions.onAddToList(hero) },
+                                onInfo = { actions.onOpen(hero) },
+                                onOpen = { actions.onOpen(hero) }
+                            )
+                        }
+                    }
+
+                    if (state.continueWatching.isNotEmpty()) {
+                        item {
+                            Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                                MivoSectionHead(
+                                    title = state.continueLabel,
+                                    seeAllLabel = state.seeAllLabel,
+                                    onSeeAll = { actions.onSeeAll(state.continueLabel) }
+                                )
+                                LazyRow(
+                                    contentPadding = PaddingValues(horizontal = MivoDesk.Margin),
+                                    horizontalArrangement = Arrangement.spacedBy(14.dp)
+                                ) {
+                                    items(state.continueWatching) { item ->
+                                        MivoContinueCard(
+                                            item = item,
+                                            onOpen = { actions.onOpen(item) },
+                                            onInfo = { actions.onOpen(item) }
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // Personalized rows (From your list / Top picks) sit
+                    // right under Continue Watching, before discovery.
+                    itemsIndexed(state.personalRails) { _, rail ->
+                        MivoPosterRail(
+                            rail = rail,
+                            seeAllLabel = if (rail.showSeeAll) state.seeAllLabel else null,
+                            onSeeAll = if (rail.showSeeAll) {
+                                { actions.onSeeAll(rail.title) }
+                            } else null,
+                            onOpen = { actions.onOpen(it) }
                         )
                     }
-                }
 
-                if (state.continueWatching.isNotEmpty()) {
-                    item {
-                        Column(verticalArrangement = Arrangement.spacedBy(MiraScale.s3)) {
-                            SectionHeading(
-                                title = state.continueLabel,
-                                seeAll = state.seeAllLabel,
-                                onSeeAll = { actions.onSeeAll(state.continueLabel) }
-                            )
-                            LazyRow(
-                                contentPadding = PaddingValues(horizontal = MiraScale.ScreenMargin),
-                                horizontalArrangement = Arrangement.spacedBy(MiraScale.s3)
+                    if (state.discovery.isNotEmpty()) {
+                        item {
+                            Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                                MivoSectionHead(
+                                    title = state.discoverLabel,
+                                    seeAllLabel = state.seeAllLabel,
+                                    onSeeAll = { actions.onSeeAll(state.discoverLabel) }
+                                )
+                                if (state.chips.isNotEmpty()) {
+                                    Chips(state.chips, state.selectedChip, actions.onChip)
+                                }
+                            }
+                        }
+                        // Discovery is a 3-column grid led by the chips.
+                        // Each row is its own list item so a long section
+                        // never composes every poster at once.
+                        items(state.discovery.take(DISCOVERY_LIMIT).chunked(3)) { row ->
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = MivoDesk.Margin),
+                                horizontalArrangement = Arrangement.spacedBy(12.dp)
                             ) {
-                                items(state.continueWatching) { item ->
-                                    MivoContinueCard(
-                                        item = item,
-                                        onOpen = { actions.onOpen(item) },
-                                        onInfo = { actions.onOpen(item) }
-                                    )
+                                row.forEach { item ->
+                                    Box(Modifier.weight(1f)) {
+                                        MiraPosterCard(
+                                            item,
+                                            width = null,
+                                            onClick = { actions.onOpen(item) }
+                                        )
+                                    }
                                 }
+                                repeat(3 - row.size) { Spacer(Modifier.weight(1f)) }
                             }
                         }
                     }
-                }
 
-                // Personalized rows (From your list / Top picks) sit right
-                // under Continue Watching, before provider discovery.
-                itemsIndexed(state.personalRails) { _, rail ->
-                    MivoPosterRail(
-                        rail = rail,
-                        seeAllLabel = if (rail.showSeeAll) state.seeAllLabel else null,
-                        onSeeAll = if (rail.showSeeAll) {
-                            { actions.onSeeAll(rail.title) }
-                        } else null,
-                        onOpen = { actions.onOpen(it) }
-                    )
-                }
+                    state.band?.let { band ->
+                        item { CollectionBand(band) { actions.onSeeAll(band.title) } }
+                    }
 
-                if (state.discovery.isNotEmpty()) {
-                    item {
-                        Column(verticalArrangement = Arrangement.spacedBy(MiraScale.s3)) {
-                            SectionHeading(
-                                title = state.discoverLabel,
-                                seeAll = state.seeAllLabel,
-                                onSeeAll = { actions.onSeeAll(state.discoverLabel) }
+                    if (state.trending.isNotEmpty()) {
+                        item {
+                            MivoTop10Rail(
+                                title = state.trendingLabel,
+                                items = state.trending,
+                                seeAllLabel = state.seeAllLabel,
+                                onSeeAll = { actions.onSeeAll(state.trendingLabel) },
+                                onOpen = { actions.onOpen(it) }
                             )
-                            if (state.chips.isNotEmpty()) {
-                                Chips(state.chips, state.selectedChip, actions.onChip)
-                            }
                         }
                     }
-                    // The concept's discovery is a grid led by the chips, not a rail. Each row is
-                    // its own list item: a source can hand Home a hundred titles, and composing
-                    // every poster at once is what made the screen stall on a phone.
-                    items(state.discovery.take(DISCOVERY_LIMIT).chunked(3)) { row ->
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = MiraScale.ScreenMargin),
-                            horizontalArrangement = Arrangement.spacedBy(MiraScale.s3)
-                        ) {
-                            row.forEach { item ->
-                                Box(Modifier.weight(1f)) {
-                                    MiraPosterCard(
-                                        item,
-                                        width = null,
-                                        onClick = { actions.onOpen(item) }
-                                    )
-                                }
-                            }
-                            repeat(3 - row.size) { Spacer(Modifier.weight(1f)) }
-                        }
-                    }
-                }
 
-                state.band?.let { band ->
-                    item { CollectionBand(band) { actions.onSeeAll(band.title) } }
-                }
-
-                if (state.trending.isNotEmpty()) {
-                    item {
-                        // Netflix Top 10: horizontal rail, 88sp numeral, poster
-                        // overlapping it by 16dp, ranked 1-10 from trending.
-                        MivoTop10Rail(
-                            title = state.trendingLabel,
-                            items = state.trending,
+                    itemsIndexed(state.rails) { _, rail ->
+                        MivoPosterRail(
+                            rail = rail,
                             seeAllLabel = state.seeAllLabel,
-                            onSeeAll = { actions.onSeeAll(state.trendingLabel) },
+                            onSeeAll = { actions.onSeeAll(rail.title) },
                             onOpen = { actions.onOpen(it) }
                         )
                     }
                 }
-
-                itemsIndexed(state.rails) { _, rail ->
-                    // One poster-rail contract everywhere: 20sp section,
-                    // 124dp posters, 12dp gaps, "See all".
-                    MivoPosterRail(
-                        rail = rail,
-                        seeAllLabel = state.seeAllLabel,
-                        onSeeAll = { actions.onSeeAll(rail.title) },
-                        onOpen = { actions.onOpen(it) }
-                    )
-                }
             }
         }
-        }
     }
 }
 
-@Composable
-private fun Message(title: String, body: String?, actionLabel: String, onAction: () -> Unit) {
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(start = MiraScale.ScreenMargin, end = MiraScale.ScreenMargin, top = MiraScale.s7),
-        verticalArrangement = Arrangement.spacedBy(MiraScale.s3)
-    ) {
-        MiraText(text = title, style = MiraTypeTokens.Section)
-        if (body != null) {
-            MiraText(text = body, style = MiraTypeTokens.Body, color = MiraToken.textSecondary)
-        }
-        Box(modifier = Modifier.padding(top = MiraScale.s2)) {
-            MiraPillButton(text = actionLabel, onClick = onAction)
-        }
-    }
-}
-
-/** Loading is the page's own shapes in surface2, never a spinner. */
+/** Loading is the page's own shapes breathing (desktop .sk), no spinner. */
 @Composable
 private fun Skeleton() {
+    val transition = rememberInfiniteTransition(label = "mivoSkeleton")
+    val pulse by transition.animateFloat(
+        initialValue = 0.45f,
+        targetValue = 0.9f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 900),
+            repeatMode = RepeatMode.Reverse,
+        ),
+        label = "mivoSkeletonPulse",
+    )
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = MiraScale.ScreenMargin),
-        verticalArrangement = Arrangement.spacedBy(MiraScale.s4)
+            .padding(horizontal = MivoDesk.Margin, vertical = 16.dp)
+            .alpha(pulse),
+        verticalArrangement = Arrangement.spacedBy(28.dp)
     ) {
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .aspectRatio(16f / 9f)
-                .clip(RoundedCornerShape(MiraRadius.Surface))
-                .background(MiraToken.bgSurface2)
+                .aspectRatio(4f / 5f)
+                .clip(MivoDesk.SpotShape)
+                .background(MivoDesk.Card)
+                .border(1.dp, MivoDesk.Line, MivoDesk.SpotShape)
         )
         repeat(2) {
-            Column(verticalArrangement = Arrangement.spacedBy(MiraScale.s3)) {
+            Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
                 Box(
                     modifier = Modifier
-                        .width(120.dp)
-                        .height(14.dp)
-                        .clip(RoundedCornerShape(MiraRadius.Poster))
-                        .background(MiraToken.bgSurface2)
+                        .width(130.dp)
+                        .height(16.dp)
+                        .clip(RoundedCornerShape(6.dp))
+                        .background(MivoDesk.Elev)
                 )
-                Row(horizontalArrangement = Arrangement.spacedBy(MiraScale.s3)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                     repeat(3) {
-                        Box(
-                            modifier = Modifier
-                                .width(104.dp)
-                                .height(156.dp)
-                                .clip(RoundedCornerShape(MiraRadius.Poster))
-                                .background(MiraToken.bgSurface2)
-                        )
+                        Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
+                            Box(
+                                modifier = Modifier
+                                    .width(112.dp)
+                                    .aspectRatio(2f / 3f)
+                                    .clip(MivoDesk.PosterShape)
+                                    .background(MivoDesk.Card)
+                            )
+                            Box(
+                                modifier = Modifier
+                                    .width(88.dp)
+                                    .height(12.dp)
+                                    .clip(RoundedCornerShape(6.dp))
+                                    .background(MivoDesk.Elev)
+                            )
+                        }
                     }
                 }
             }

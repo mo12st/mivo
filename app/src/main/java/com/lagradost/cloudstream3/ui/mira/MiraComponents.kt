@@ -7,6 +7,7 @@
  */
 package com.lagradost.cloudstream3.ui.mira
 
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -22,6 +23,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -31,15 +33,18 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.TextUnit
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
@@ -48,6 +53,7 @@ import coil3.network.httpHeaders
 import coil3.request.ImageRequest
 import com.lagradost.cloudstream3.SearchResponse
 import com.lagradost.cloudstream3.USER_AGENT
+import com.mira.app.R
 
 /**
  * The components every MIRA screen is built from, so a screen cannot drift into
@@ -79,7 +85,13 @@ fun MiraPoster(
     Box(
         modifier = modifier
             .clip(shape)
-            .background(Brush.linearGradient(listOf(MiraColors.Crimson, MiraColors.Graphite, MiraColors.Obsidian)))
+            .border(1.dp, MiraColors.Line, shape)
+            .background(
+                // Desktop .art-ph: crimson glow over a crimson->obsidian fall.
+                Brush.linearGradient(
+                    listOf(MiraColors.Crimson, MiraColors.Graphite, MiraColors.Obsidian)
+                )
+            )
     ) {
         if (!url.isNullOrBlank()) {
             AsyncImage(
@@ -87,6 +99,25 @@ fun MiraPoster(
                 contentDescription = item.name,
                 contentScale = ContentScale.Crop,
                 modifier = Modifier.fillMaxSize()
+            )
+        } else {
+            // Designed placeholder, never a broken/empty box: the gem
+            // lockup plus the work's real title (desktop .ph-mark + b).
+            MiraGemMark(
+                modifier = Modifier
+                    .align(Alignment.TopStart)
+                    .padding(10.dp),
+                width = 44.dp,
+            )
+            MiraText(
+                text = item.name,
+                style = MiraType.CardTitle,
+                color = MiraColors.Ivory,
+                maxLines = 4,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier
+                    .align(Alignment.BottomStart)
+                    .padding(12.dp),
             )
         }
     }
@@ -106,8 +137,8 @@ fun MiraSectionHeader(
             .padding(
                 start = MiraSpace.Screen,
                 end = MiraSpace.Screen,
-                top = MiraSpace.Block,
-                bottom = 12.dp
+                top = 36.dp,
+                bottom = 14.dp
             ),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.Bottom
@@ -120,11 +151,13 @@ fun MiraSectionHeader(
             modifier = Modifier.weight(1f, fill = false)
         )
         if (trailing != null) {
-            MiraText(
-                text = trailing,
-                style = MiraType.Meta,
+            // Trailing action as a quiet desktop chip (.chip), not bare text.
+            Box(
                 modifier = Modifier
                     .padding(start = 12.dp)
+                    .clip(MiraShape.Pill)
+                    .background(MiraColors.Graphite)
+                    .border(1.dp, MiraColors.Line, MiraShape.Pill)
                     .then(
                         if (onTrailingClick != null) {
                             Modifier.clickable(onClick = onTrailingClick)
@@ -132,7 +165,10 @@ fun MiraSectionHeader(
                             Modifier
                         }
                     )
-            )
+                    .padding(horizontal = 12.dp, vertical = 6.dp)
+            ) {
+                MiraText(text = trailing, style = MiraType.Meta, color = MiraColors.Ivory)
+            }
         }
     }
 }
@@ -140,7 +176,7 @@ fun MiraSectionHeader(
 /** Title under artwork, with an optional second line. */
 @Composable
 fun MiraPosterTitle(text: String, sub: String? = null) {
-    Column(modifier = Modifier.padding(top = 8.dp)) {
+    Column(modifier = Modifier.padding(top = 10.dp, start = 2.dp, end = 2.dp)) {
         MiraText(
             text = text,
             style = MiraType.PosterTitle,
@@ -166,21 +202,24 @@ fun MiraPillButton(
 ) {
     Box(
         modifier = modifier
-            .height(44.dp)
-            .clip(MiraShape.Pill)
-            .background(if (filled) MiraToken.interactivePrimary else Color.Transparent)
+            .height(46.dp)
+            .clip(MiraShape.Button)
+            .background(
+                if (filled) MiraToken.interactivePrimary
+                else MiraColors.Ivory.copy(alpha = 0.09f) // desktop .btn.s
+            )
             .border(
                 width = 1.dp,
-                color = if (filled) Color.Transparent else MiraToken.borderStrong,
-                shape = MiraShape.Pill
+                color = if (filled) Color.Transparent else MiraColors.Line,
+                shape = MiraShape.Button
             )
             .clickable(onClick = onClick)
-            .padding(horizontal = 22.dp),
+            .padding(horizontal = 20.dp),
         contentAlignment = Alignment.Center
     ) {
         MiraText(
             text = text,
-            style = MiraType.RowTitle,
+            style = MiraType.Button,
             color = if (filled) MiraToken.textOnIvory else MiraToken.textPrimary
         )
     }
@@ -196,11 +235,8 @@ fun MiraCard(
     Box(
         modifier = modifier
             .clip(shape)
-            .background(
-                Brush.linearGradient(
-                    listOf(MiraColors.Crimson, MiraColors.Graphite, MiraColors.Obsidian)
-                )
-            ),
+            .background(MivoNetflix.cardBrush)
+            .border(1.dp, MiraColors.Line, shape),
         content = content
     )
 }
@@ -211,29 +247,86 @@ fun MiraProgressBar(fraction: Float, modifier: Modifier = Modifier) {
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .height(5.dp)
+            .height(4.dp)
             .clip(MiraShape.Pill)
-            .background(MiraColors.Line)
+            .background(MiraColors.Ivory.copy(alpha = 0.14f))
     ) {
         Box(
             modifier = Modifier
                 .fillMaxWidth(fraction.coerceIn(0f, 1f))
                 .fillMaxHeight()
-                .background(MiraColors.Red)
+                .clip(MiraShape.Pill)
+                .background(
+                    Brush.horizontalGradient(listOf(MiraColors.Ruby, MiraColors.Red))
+                )
         )
     }
 }
 
-/** The red dot that carries the app-wide actions on the sheet's header. */
+/**
+ * The gem lockup (ruby gem + mivo wordmark, red play dot), untinted so it
+ * keeps its own colours. This is the identity mark on every chrome surface.
+ */
+@Composable
+fun MiraGemMark(modifier: Modifier = Modifier, width: Dp = 72.dp) {
+    Icon(
+        painter = painterResource(R.drawable.ic_mira_mark_24),
+        contentDescription = null,
+        tint = Color.Unspecified,
+        modifier = modifier
+            .size(width = width, height = width * 28f / 64f),
+    )
+}
+
+/** Desktop .av: ruby->crimson gradient disc with the ivory initial. */
+@Composable
+fun MiraAvatar(initial: String, modifier: Modifier = Modifier, size: Dp = 52.dp) {
+    Box(
+        modifier = modifier
+            .size(size)
+            .clip(CircleShape)
+            .background(MivoNetflix.avatarBrush)
+            .border(1.dp, MiraColors.LineStrong, CircleShape),
+        contentAlignment = Alignment.Center,
+    ) {
+        if (initial.isBlank()) {
+            MiraGemMark(width = size * 0.72f)
+        } else {
+            MiraText(
+                text = initial,
+                style = MiraType.Section,
+                color = MiraColors.Ivory,
+                maxLines = 1,
+            )
+        }
+    }
+}
+
+/**
+ * The app-wide header action: a gem-gradient disc carrying the ivory play
+ * triangle (the dot of the i), not a plain red dot.
+ */
 @Composable
 fun MiraDot(onClick: () -> Unit, modifier: Modifier = Modifier) {
     Box(
         modifier = modifier
-            .size(30.dp)
+            .size(34.dp)
             .clip(CircleShape)
-            .background(MiraColors.Red)
-            .clickable(onClick = onClick)
-    )
+            .background(MivoNetflix.gemBrush)
+            .border(1.dp, MiraColors.LineStrong, CircleShape)
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        Canvas(modifier = Modifier.size(13.dp)) {
+            val path = Path().apply {
+                moveTo(size.width * 0.22f, size.height * 0.08f)
+                lineTo(size.width * 0.22f, size.height * 0.92f)
+                lineTo(size.width * 0.92f, size.height * 0.5f)
+                close()
+            }
+            drawPath(path, MiraColors.Ivory)
+        }
+    }
 }
 
 /**

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Generate Mivo desktop icons (red ruby gem on Obsidian).
+"""Generate Mivo desktop icons (crimson gem tile, the default icon).
 
 Icons are generated in CI instead of committed as binaries. The gem artwork
 lives as base64 text in assets/mivo-gem.png.b64 at the repo root (text-only
@@ -30,12 +30,9 @@ def gem(color: str = "red") -> Image.Image:
 
 
 def draw(size: int) -> Image.Image:
-    img = Image.new("RGBA", (size, size), OBSIDIAN)
-    g = gem()
-    target = int(size * 0.78)
-    g.thumbnail((target, target), Image.LANCZOS)
-    img.alpha_composite(g, ((size - g.width) // 2, (size - g.height) // 2))
-    return img
+    # Crimson is the default icon; its asset is a full gradient tile,
+    # so it fills the whole icon instead of sitting on Obsidian.
+    return gem("crimson").resize((size, size), Image.LANCZOS)
 
 
 def main() -> None:
@@ -53,7 +50,7 @@ def main() -> None:
         g = gem(color)
         g.thumbnail((128, 128), Image.LANCZOS)
         g.save(os.path.join(SRC, f"logo-{color}.png"))
-    g = gem()
+    g = gem("crimson")
     g.thumbnail((128, 128), Image.LANCZOS)
     g.save(os.path.join(SRC, "logo.png"))
     print("icons written to", os.path.abspath(OUT))

@@ -74,6 +74,12 @@ data class MiraTasteStats(
     val isEmpty: Boolean
         get() = totalTitles == 0 && favoritesCount == 0 &&
             notInterestedCount == 0 && favoriteCharactersCount == 0
+
+    /** Watched share of everything saved, for the Taste DNA bar.
+     *  Zero when nothing is saved — never an invented proportion. */
+    val watchedFraction: Float
+        get() = if (totalTitles <= 0) 0f
+        else (watchedCount.toFloat() / totalTitles.toFloat()).coerceIn(0f, 1f)
 }
 
 /**

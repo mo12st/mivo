@@ -13,7 +13,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -22,11 +21,14 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
@@ -34,20 +36,24 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.vector.PathParser
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
 /**
- * The bar, per the UI concept: four tabs, one line set on a 24px grid with a 1.75 stroke, the
- * active label in Ivory over a 2px Signal underline, the inactive label in Secondary. No pill,
- * no fill, no red beyond the signal rule.
+ * Premium bottom navigation, matched to the desktop sidebar (.ni): a
+ * near-opaque obsidian bar (blur-like, no blur pass), the active tab washed
+ * in the red 17%->4% gradient with a red icon, ivory label and a short red
+ * indicator; inactive tabs in desktop muted. Four tabs, one line set on a
+ * 24px grid with a 1.8 stroke (desktop svg.i).
  *
- * 64dp is the resting height, not a cap: the bar grows with a larger system font scale instead of
- * clipping a label's descenders against its edge. The system navigation inset is applied as
- * padding on the host view, not here, because Compose's navigationBars inset resolves to zero
- * inside this view on an edge-to-edge window.
+ * 68dp is the resting height, not a cap: the bar grows with a larger system
+ * font scale instead of clipping a label. The system navigation inset is
+ * applied as padding on the host view, not here, because Compose's
+ * navigationBars inset resolves to zero inside this view edge-to-edge.
  */
 private fun barPath(data: String): Path = PathParser().parsePathString(data).toPath()
 
@@ -55,7 +61,7 @@ private fun DrawScope.mark(data: String, color: Color) {
     drawPath(
         barPath(data),
         color,
-        style = Stroke(width = 1.75f, cap = StrokeCap.Round, join = StrokeJoin.Round)
+        style = Stroke(width = 1.8f, cap = StrokeCap.Round, join = StrokeJoin.Round)
     )
 }
 
@@ -69,7 +75,7 @@ private fun DrawScope.barMark(index: Int, tint: Color) {
         }
         1 -> {
             // search: a lens and its handle
-            drawCircle(color = tint, radius = 6.6f, center = Offset(10.6f, 10.6f), style = Stroke(width = 1.75f))
+            drawCircle(color = tint, radius = 6.6f, center = Offset(10.6f, 10.6f), style = Stroke(width = 1.8f))
             mark("M15.4,15.4 L19.6,19.6", tint)
         }
         2 -> {
@@ -78,7 +84,7 @@ private fun DrawScope.barMark(index: Int, tint: Color) {
         }
         else -> {
             // you: a head and shoulders
-            drawCircle(color = tint, radius = 3.6f, center = Offset(12f, 8.4f), style = Stroke(width = 1.75f))
+            drawCircle(color = tint, radius = 3.6f, center = Offset(12f, 8.4f), style = Stroke(width = 1.8f))
             mark("M5.4,19.6 C6.2,16.2 9.0,14.4 12.0,14.4 C15.0,14.4 17.8,16.2 18.6,19.6", tint)
         }
     }
@@ -92,43 +98,53 @@ private fun BarTab(
     active: Boolean,
     onClick: () -> Unit,
 ) {
+    val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+    // Desktop .ni.on gradient runs from the inline-start edge; mirror in RTL.
+    val activeBrush = if (rtl) {
+        Brush.horizontalGradient(
+            listOf(MiraColors.Red.copy(alpha = 0.04f), MiraColors.Red.copy(alpha = 0.17f))
+        )
+    } else {
+        MivoNetflix.navActiveBrush
+    }
     Column(
         modifier = modifier
-            .heightIn(min = 64.dp)
+            .padding(horizontal = 3.dp, vertical = 6.dp)
+            .clip(RoundedCornerShape(12.dp))
+            .then(
+                if (active) Modifier.background(activeBrush) else Modifier
+            )
             .clickable(onClick = onClick)
-            .padding(vertical = MiraScale.s1),
+            .heightIn(min = 56.dp)
+            .padding(vertical = 6.dp, horizontal = 4.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {
         Canvas(modifier = Modifier.size(24.dp)) {
             val s = size.minDimension / 24f
             scale(s, s, pivot = Offset.Zero) {
-                barMark(index, if (active) MiraToken.textPrimary else MiraToken.textSecondary)
+                barMark(index, if (active) MiraToken.signal else MiraToken.textSecondary)
             }
         }
-        Spacer(Modifier.height(MiraScale.s1))
-        Column(
-            modifier = Modifier.width(IntrinsicSize.Max),
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            MiraText(
-                text = label,
-                style = MiraTypeTokens.Tab,
-                color = if (active) MiraToken.textPrimary else MiraToken.textSecondary,
-                maxLines = 1,
-                fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
-                fontSize = 12.sp,
-                letterSpacing = 0.sp,
-            )
-            Spacer(Modifier.height(MiraScale.s1))
-            // the Signal underline: the label's own width, never the tab's
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(2.dp)
-                    .background(if (active) MiraToken.signal else Color.Transparent)
-            )
-        }
+        Spacer(Modifier.height(3.dp))
+        MiraText(
+            text = label,
+            style = MiraTypeTokens.Tab,
+            color = if (active) MiraToken.textPrimary else MiraToken.textSecondary,
+            maxLines = 1,
+            fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
+            fontSize = 12.sp,
+            letterSpacing = 0.sp,
+        )
+        Spacer(Modifier.height(4.dp))
+        // The red indicator: a short rounded rule, centred under the label.
+        Box(
+            modifier = Modifier
+                .width(18.dp)
+                .height(3.dp)
+                .clip(RoundedCornerShape(3.dp))
+                .background(if (active) MiraToken.signal else Color.Transparent)
+        )
     }
 }
 
@@ -143,8 +159,20 @@ fun MiraBottomBar(
     onSelect: (Int) -> Unit,
     bottomInset: Dp = 0.dp,
 ) {
-    Column(modifier = Modifier.fillMaxWidth().background(MiraToken.bgSurface)) {
-        // the bar's top edge, one hairline
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            // Blur-like dark chrome: graphite lifting off near-opaque obsidian.
+            .background(
+                Brush.verticalGradient(
+                    listOf(
+                        MiraColors.Graphite.copy(alpha = 0.92f),
+                        MiraToken.chromeBar,
+                    )
+                )
+            )
+    ) {
+        // the bar's top edge, one hairline (desktop --line)
         Box(
             modifier = Modifier
                 .fillMaxWidth()
@@ -167,7 +195,6 @@ fun MiraBottomBar(
                 )
             }
         }
-        Spacer(Modifier.height(MiraScale.s2))
         Spacer(Modifier.height(bottomInset.coerceAtLeast(0.dp)))
     }
 }

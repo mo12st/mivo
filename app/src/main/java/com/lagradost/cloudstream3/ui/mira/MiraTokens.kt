@@ -19,30 +19,41 @@ import androidx.compose.ui.unit.sp
  * a size or a radius of its own, so one change moves every screen.
  */
 object MiraToken {
-    // backgrounds
-    val bgCanvas = Color(0xFF101012)
+    // Backgrounds: the desktop custom properties, verbatim
+    // (mivo-desktop/src/styles.css :root). One palette, both platforms.
+    val bgCanvas = Color(0xFF101012) // --bg obsidian
     val bgSunken = Color(0xFF0B0B0D)
-    val bgSurface = Color(0xFF202024)
-    val bgSurface2 = Color(0xFF2A2A30)
-    val bgAccent = Color(0xFF761D2C)
+    val bgGroup = Color(0xFF151518) // --bg2: settings groups, sidebar
+    val bgSurface = Color(0xFF202024) // --card graphite
+    val bgSurface2 = Color(0xFF28282D) // --elev elevated
+    val bgAccent = Color(0xFF761D2C) // --crimson depth
 
     // text
-    val textPrimary = Color(0xFFF2EEEE)
-    val textSecondary = Color(0xFFA3A0A1)
-    val textTertiary = Color(0xFF8C8A8D)
+    val textPrimary = Color(0xFFF2EEEE) // --text ivory
+    val textSecondary = Color(0xFF99999F) // --muted
+    val textTertiary = Color(0xFF6F6F76)
     val textOnIvory = Color(0xFF101012)
 
-    // borders
-    val borderSubtle = Color(0xFF2A2A2F)
-    val borderStrong = Color(0xFF44444B)
-    val borderFocus = Color(0xFFF2EEEE)
+    // borders: desktop --line is ivory at 7%, never a solid grey
+    val borderSubtle = Color(0xFFF2EEEE).copy(alpha = 0.07f)
+    val borderStrong = Color(0xFFF2EEEE).copy(alpha = 0.16f)
+    val borderFocus = Color(0xFFF04452)
 
-    // interactive
+    // interactive: ivory is Play/primary, red is the signal on top of it
     val interactivePrimary = Color(0xFFF2EEEE)
     val interactivePrimaryPressed = Color(0xFFD9D4D4)
 
     // signal and states: red is signal, not decoration
-    val signal = Color(0xFFF04452)
+    val signal = Color(0xFFF04452) // --red
+    val signalPressed = Color(0xFFB92D40) // --red2 ruby
+    val crimson = Color(0xFF761D2C) // --crimson
+    val signalSoft = Color(0xFFF04452).copy(alpha = 0.14f)
+    val toggleOff = Color(0xFF3A3A41) // desktop .toggle track
+    // Blur-like chrome: near-opaque obsidian so artwork reads through
+    // faintly under the bottom bar / player menus without a real blur pass
+    // (cheap on low-end devices, same read as desktop backdrop-filter).
+    val chromeBar = Color(0xFF101012).copy(alpha = 0.94f)
+    val chromeMenu = Color(0xFF1C1C20).copy(alpha = 0.97f)
     val stateSuccess = Color(0xFF6FB58A)
     val stateWarning = Color(0xFFD9A441)
     val stateError = Color(0xFFF04452)
@@ -60,18 +71,21 @@ object MiraScale {
     val s8 = 64.dp
     val s9 = 96.dp
 
-    val ScreenMargin = s4
+    val ScreenMargin = 20.dp
     val SectionGap = s6
     val CardPadding = s4
 }
 
 /** Radius by role. Posters stay almost square on purpose. */
 object MiraRadius {
-    val Poster = 6.dp
-    val Media = 10.dp
-    val Surface = 14.dp
-    val Input = 12.dp
-    val Sheet = 24.dp
+    // Desktop radii: poster 12, card/group 16 (--r is 14, groups use 16),
+    // button 11, input 11, modal 18.
+    val Poster = 12.dp
+    val Media = 12.dp
+    val Surface = 16.dp
+    val Input = 11.dp
+    val Button = 11.dp
+    val Sheet = 18.dp
 }
 
 /** Motion: five durations and two curves, no bounce. */
@@ -82,8 +96,8 @@ object MiraMotion {
     const val Page = 420
     const val Hero = 640
 
-    val EnterEase = CubicBezierEasing(0.2f, 0.7f, 0.1f, 1f)
-    val StandardEase = CubicBezierEasing(0.3f, 0f, 0f, 1f)
+    val EnterEase = CubicBezierEasing(0.2f, 0.7f, 0.2f, 1f) // desktop --ease
+    val StandardEase = CubicBezierEasing(0.2f, 0.7f, 0.2f, 1f)
 }
 
 /**
@@ -105,35 +119,35 @@ object MiraTypeTokens {
     val Heading = TextStyle(
         fontFamily = MiraFonts.Display,
         fontWeight = FontWeight.ExtraBold,
-        fontSize = 36.sp,
-        lineHeight = 40.sp,
+        fontSize = 28.sp,
+        lineHeight = 34.sp,
         color = MiraToken.textPrimary
     )
 
-    /** Bricolage 800, 20/26 in sections. */
+    /** Desktop section heading (.rh h2): 18/24, extra-bold. */
     val Section = TextStyle(
         fontFamily = MiraFonts.Display,
         fontWeight = FontWeight.ExtraBold,
-        fontSize = 20.sp,
-        lineHeight = 26.sp,
+        fontSize = 18.sp,
+        lineHeight = 24.sp,
         color = MiraToken.textPrimary
     )
 
-    /** Manrope 400, 17/28 for reading. */
+    /** Desktop body is 14/1.5 Manrope (Cairo in Arabic); 15/23 on phone. */
     val Body = TextStyle(
         fontFamily = MiraFonts.Text,
         fontWeight = FontWeight.Normal,
-        fontSize = 17.sp,
-        lineHeight = 28.sp,
+        fontSize = 15.sp,
+        lineHeight = 23.sp,
         color = MiraToken.textPrimary
     )
 
-    /** Manrope 400, 16/24 for lists and buttons. */
+    /** Manrope 600, 14/20 for lists and buttons (desktop .btn/.ni). */
     val List = TextStyle(
         fontFamily = MiraFonts.Text,
-        fontWeight = FontWeight.Normal,
-        fontSize = 16.sp,
-        lineHeight = 24.sp,
+        fontWeight = FontWeight.SemiBold,
+        fontSize = 14.sp,
+        lineHeight = 20.sp,
         color = MiraToken.textPrimary
     )
 

@@ -16,7 +16,7 @@ import com.mira.app.R
 /**
  * Selectable Mivo gem launcher icons. Each colour is an <activity-alias>
  * in the manifest targeting AccountSelectActivity2; exactly one alias is
- * enabled at a time (red by default). Switching enables the new alias
+ * enabled at a time (crimson by default). Switching enables the new alias
  * first, then disables the rest, with DONT_KILL_APP so the running app
  * is not restarted. Launchers may take a few seconds to refresh, and a
  * home-screen shortcut pinned to the old alias may need re-adding.
@@ -32,6 +32,8 @@ object MiraAppIcon {
     )
 
     val choices = listOf(
+        Choice("crimson", "com.lagradost.cloudstream3.LauncherCrimson",
+            R.drawable.ic_launcher_foreground_crimson, R.string.mivo_icon_crimson),
         Choice("red", "com.lagradost.cloudstream3.LauncherRed",
             R.drawable.ic_launcher_foreground, R.string.mivo_icon_red),
         Choice("purple", "com.lagradost.cloudstream3.LauncherPurple",
@@ -42,8 +44,6 @@ object MiraAppIcon {
             R.drawable.ic_launcher_foreground_blue, R.string.mivo_icon_blue),
         Choice("green", "com.lagradost.cloudstream3.LauncherGreen",
             R.drawable.ic_launcher_foreground_green, R.string.mivo_icon_green),
-        Choice("crimson", "com.lagradost.cloudstream3.LauncherCrimson",
-            R.drawable.ic_launcher_foreground_crimson, R.string.mivo_icon_crimson),
     )
 
     /** Current choice: the enabled alias wins; the saved pref is the fallback. */
@@ -56,8 +56,8 @@ object MiraAppIcon {
             if (state == PackageManager.COMPONENT_ENABLED_STATE_ENABLED) return choice.id
         }
         val saved = PreferenceManager.getDefaultSharedPreferences(context)
-            .getString(PREF_KEY, "red")
-        return if (choices.any { it.id == saved }) saved!! else "red"
+            .getString(PREF_KEY, "crimson")
+        return if (choices.any { it.id == saved }) saved!! else "crimson"
     }
 
     fun select(context: Context, id: String) {

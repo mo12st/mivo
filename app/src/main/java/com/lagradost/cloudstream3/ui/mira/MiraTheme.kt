@@ -26,13 +26,20 @@ import com.mira.app.R
  * Red is an action colour. It is never used as decoration.
  */
 object MiraColors {
+    // Desktop :root, verbatim: --bg/--bg2/--card/--elev/--red/--red2/
+    // --crimson/--text/--muted/--line. Android chrome reads the same values.
     val Obsidian = Color(0xFF101012)
+    val Bg2 = Color(0xFF151518)
     val Graphite = Color(0xFF202024)
+    val Elevated = Color(0xFF28282D)
     val Crimson = Color(0xFF761D2C)
+    val Ruby = Color(0xFFB92D40)
     val Red = Color(0xFFF04452)
     val Ivory = Color(0xFFF2EEEE)
-    val Muted = Color(0xFFF2EEEE).copy(alpha = 0.66f)
-    val Line = Color(0xFFF2EEEE).copy(alpha = 0.12f)
+    val Muted = Color(0xFF99999F)
+    val Line = Color(0xFFF2EEEE).copy(alpha = 0.07f)
+    val LineStrong = Color(0xFFF2EEEE).copy(alpha = 0.16f)
+    val RedSoft = Color(0xFFF04452).copy(alpha = 0.14f)
 }
 
 /**
@@ -112,63 +119,81 @@ object MiraType {
     val Screen = TextStyle(
         fontFamily = MiraFonts.Display,
         fontWeight = FontWeight.ExtraBold,
-        fontSize = 26.sp,
-        lineHeight = 32.sp,
+        fontSize = 28.sp,
+        lineHeight = 34.sp,
         color = MiraColors.Ivory
     )
     val Wordmark = TextStyle(
         fontFamily = MiraFonts.Display,
         fontWeight = FontWeight.ExtraBold,
-        fontSize = 28.sp,
-        letterSpacing = 0.4.sp,
+        fontSize = 22.sp,
+        letterSpacing = (-0.44).sp,
         color = MiraColors.Ivory
     )
     val Section = TextStyle(
         fontFamily = MiraFonts.Display,
-        fontWeight = FontWeight.Bold,
-        fontSize = 20.sp,
+        fontWeight = FontWeight.ExtraBold,
+        fontSize = 18.sp,
+        lineHeight = 24.sp,
         color = MiraColors.Ivory
     )
+    // Desktop card/row titles are Manrope bold, not display type.
     val CardTitle = TextStyle(
-        fontFamily = MiraFonts.Display,
-        fontWeight = FontWeight.ExtraBold,
-        fontSize = 22.sp,
-        lineHeight = 25.sp,
+        fontFamily = MiraFonts.Text,
+        fontWeight = FontWeight.Bold,
+        fontSize = 15.sp,
+        lineHeight = 20.sp,
         color = MiraColors.Ivory
     )
     val RowTitle = TextStyle(
         fontFamily = MiraFonts.Text,
         fontWeight = FontWeight.Bold,
-        fontSize = 16.sp,
+        fontSize = 15.sp,
+        lineHeight = 20.sp,
         color = MiraColors.Ivory
     )
     val PosterTitle = TextStyle(
         fontFamily = MiraFonts.Text,
         fontWeight = FontWeight.Bold,
-        fontSize = 15.sp,
-        lineHeight = 19.sp,
+        fontSize = 14.sp,
+        lineHeight = 18.sp,
         color = MiraColors.Ivory
     )
     val Body = TextStyle(
         fontFamily = MiraFonts.Text,
-        fontSize = 16.sp,
-        lineHeight = 26.sp,
+        fontSize = 14.sp,
+        lineHeight = 21.sp,
         color = MiraColors.Muted
     )
     val Button = TextStyle(
         fontFamily = MiraFonts.Text,
-        fontWeight = FontWeight.Medium,
-        fontSize = 16.sp,
+        fontWeight = FontWeight.Bold,
+        fontSize = 14.sp,
+        lineHeight = 18.sp,
         color = MiraColors.Ivory
     )
     /** 12sp is the floor the identity sets for any text, labels included. */
     val Meta = TextStyle(
         fontFamily = MiraFonts.Text,
+        fontWeight = FontWeight.SemiBold,
         fontSize = 12.sp,
+        lineHeight = 16.sp,
         color = MiraColors.Muted
     )
-    /** Labels are capitals with 14 percent tracking: 12sp * 0.14. */
+    /**
+     * Secondary/descriptive text (settings descriptions, counts). No
+     * tracking: letter-spacing breaks Arabic joining, and the desktop
+     * .sr small / .cap span carry none either.
+     */
     val Label = TextStyle(
+        fontFamily = MiraFonts.Text,
+        fontWeight = FontWeight.Medium,
+        fontSize = 12.sp,
+        lineHeight = 17.sp,
+        color = MiraColors.Muted
+    )
+    /** Latin eyebrows only: capitals with tracking, as desktop .tagrow. */
+    val Eyebrow = TextStyle(
         fontFamily = MiraFonts.Text,
         fontWeight = FontWeight.Bold,
         fontSize = 12.sp,
@@ -176,20 +201,23 @@ object MiraType {
         letterSpacing = 1.68.sp,
         color = MiraColors.Muted
     )
-    val Eyebrow = Label
 }
 
 /** Spacing measured off the sheet: 24dp screen margins, 14dp between cards. */
 object MiraSpace {
-    val Screen = 24.dp
-    val RailGap = 14.dp
-    val Block = 28.dp
-    val CardGap = 10.dp
-    val Bottom = 120.dp
+    // Desktop view padding is 32, phone 16; 20 is the Android screen margin.
+    val Screen = 20.dp
+    val RailGap = 16.dp
+    val Block = 32.dp
+    val CardGap = 12.dp
+    val Bottom = 112.dp
 }
 
 object MiraShape {
-    val Card = RoundedCornerShape(14.dp)
-    val Poster = RoundedCornerShape(10.dp)
+    val Card = RoundedCornerShape(16.dp)
+    val Poster = RoundedCornerShape(12.dp)
+    val Button = RoundedCornerShape(11.dp)
+    val Input = RoundedCornerShape(11.dp)
+    val Sheet = RoundedCornerShape(18.dp)
     val Pill = RoundedCornerShape(50)
 }

@@ -34,6 +34,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
@@ -132,7 +133,8 @@ fun MiraPlayerOverlay(state: MiraPlayerState, actions: MiraPlayerActions) {
                         .padding(bottom = 72.dp)
                         .size(64.dp)
                         .clip(CircleShape)
-                        .background(MiraColors.Graphite.copy(alpha = 0.72f))
+                        .background(MiraColors.Obsidian.copy(alpha = 0.82f))
+                        .border(1.dp, MiraColors.Ivory.copy(alpha = 0.16f), CircleShape)
                         .clickable(onClick = {
                             actions.onUserInteraction()
                             actions.onLockToggle()
@@ -155,27 +157,23 @@ fun MiraPlayerOverlay(state: MiraPlayerState, actions: MiraPlayerActions) {
                     .align(Alignment.TopCenter)
                     .fillMaxWidth()
                     .height(120.dp)
-                    .background(
-                        Brush.verticalGradient(
-                            colors = listOf(
-                                MiraColors.Obsidian.copy(alpha = 0.78f),
-                                Color.Transparent,
-                            )
-                        )
-                    )
+                    .background(MivoNetflix.playerTopScrim)
             )
             Row(
                 modifier = Modifier
                     .align(Alignment.TopCenter)
                     .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                    .padding(horizontal = 20.dp, vertical = 14.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+                // Desktop .pib: 42dp disc, ivory 10% fill, hairline edge.
                 Box(
                     modifier = Modifier
-                        .size(48.dp)
+                        .size(44.dp)
                         .clip(CircleShape)
+                        .background(MiraColors.Ivory.copy(alpha = 0.10f))
+                        .border(1.dp, MiraColors.Ivory.copy(alpha = 0.12f), CircleShape)
                         .clickable(onClick = {
                             actions.onUserInteraction()
                             actions.onBack()
@@ -187,14 +185,14 @@ fun MiraPlayerOverlay(state: MiraPlayerState, actions: MiraPlayerActions) {
                         contentDescription = stringResource(R.string.go_back_img_des),
                         tint = MiraColors.Ivory,
                         modifier = Modifier
-                            .size(28.dp)
+                            .size(24.dp)
                             .scale(scaleX = if (rtl) -1f else 1f, scaleY = 1f),
                     )
                 }
                 Spacer(modifier = Modifier.width(8.dp))
                 MiraText(
                     text = state.title,
-                    style = MiraType.Section,
+                    style = MiraType.RowTitle,
                     color = MiraColors.Ivory,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
@@ -208,7 +206,7 @@ fun MiraPlayerOverlay(state: MiraPlayerState, actions: MiraPlayerActions) {
                 Row(
                     modifier = Modifier.align(Alignment.Center),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(56.dp),
+                    horizontalArrangement = Arrangement.spacedBy(48.dp),
                 ) {
                     MiraPlayerSeekButton(
                         seconds = state.seekSeconds,
@@ -221,9 +219,10 @@ fun MiraPlayerOverlay(state: MiraPlayerState, actions: MiraPlayerActions) {
                     if (state.isBuffering) {
                         Box(
                             modifier = Modifier
-                                .size(76.dp)
+                                .size(72.dp)
                                 .clip(CircleShape)
-                                .background(MiraColors.Graphite.copy(alpha = 0.72f)),
+                                .background(MiraColors.Obsidian.copy(alpha = 0.72f))
+                                .border(1.dp, MiraColors.Ivory.copy(alpha = 0.14f), CircleShape),
                             contentAlignment = Alignment.Center,
                         ) {
                             CircularProgressIndicator(
@@ -235,9 +234,10 @@ fun MiraPlayerOverlay(state: MiraPlayerState, actions: MiraPlayerActions) {
                     } else {
                         Box(
                             modifier = Modifier
-                                .size(76.dp)
+                                .size(72.dp)
                                 .clip(CircleShape)
                                 .background(MiraColors.Ivory)
+                                .border(1.dp, MiraColors.Ivory.copy(alpha = 0.35f), CircleShape)
                                 .clickable(onClick = {
                                     actions.onUserInteraction()
                                     actions.onPlayPause()
@@ -254,7 +254,7 @@ fun MiraPlayerOverlay(state: MiraPlayerState, actions: MiraPlayerActions) {
                                 ),
                                 contentDescription = null,
                                 tint = MiraColors.Obsidian,
-                                modifier = Modifier.size(42.dp),
+                                modifier = Modifier.size(38.dp),
                             )
                         }
                     }
@@ -276,15 +276,8 @@ fun MiraPlayerOverlay(state: MiraPlayerState, actions: MiraPlayerActions) {
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
                     .fillMaxWidth()
-                    .height(150.dp)
-                    .background(
-                        Brush.verticalGradient(
-                            colors = listOf(
-                                Color.Transparent,
-                                MiraColors.Obsidian.copy(alpha = 0.82f),
-                            )
-                        )
-                    )
+                    .height(170.dp)
+                    .background(MivoNetflix.playerBottomScrim)
             )
             val speedLabel = "%.2fx".format(state.speed).replace(".0x", "x")
             val audioSubtitlesLabel = stringResource(R.string.mira_player_audio_subtitles)
@@ -373,32 +366,52 @@ fun MiraPlayerOverlay(state: MiraPlayerState, actions: MiraPlayerActions) {
                     .align(Alignment.BottomCenter)
                     .fillMaxWidth()
                     .padding(bottom = 10.dp),
-                contentPadding = PaddingValues(horizontal = 24.dp),
-                horizontalArrangement = Arrangement.spacedBy(20.dp),
+                contentPadding = PaddingValues(horizontal = 16.dp),
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 items(items) { item ->
                     Column(
                         modifier = Modifier
-                            .clip(MiraShape.Card)
+                            .width(68.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .then(
+                                if (item.active) {
+                                    Modifier.background(MiraColors.RedSoft)
+                                } else {
+                                    Modifier
+                                }
+                            )
                             .clickable(onClick = {
                                 actions.onUserInteraction()
                                 item.onClick()
                             })
-                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                            .padding(horizontal = 4.dp, vertical = 7.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
                     ) {
-                        Icon(
-                            painter = painterResource(item.iconRes),
-                            contentDescription = item.label,
-                            tint = if (item.active) MiraColors.Red else MiraColors.Ivory,
-                            modifier = Modifier.size(24.dp),
-                        )
-                        Spacer(modifier = Modifier.height(4.dp))
+                        // Desktop .crow .pib.nb: bare 24dp icon in a 44dp
+                        // target; the label stays under it for Arabic clarity.
+                        Box(
+                            modifier = Modifier.size(40.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(
+                                painter = painterResource(item.iconRes),
+                                contentDescription = item.label,
+                                tint = if (item.active) MiraColors.Red else MiraColors.Ivory,
+                                modifier = Modifier.size(24.dp),
+                            )
+                        }
+                        Spacer(modifier = Modifier.height(2.dp))
                         MiraText(
                             text = item.label,
                             style = MiraType.Meta,
-                            color = if (item.active) MiraColors.Red else MiraColors.Ivory,
+                            color = if (item.active) {
+                                MiraColors.Red
+                            } else {
+                                MiraColors.Ivory.copy(alpha = 0.82f)
+                            },
                             maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
                             textAlign = TextAlign.Center,
                         )
                     }
@@ -412,15 +425,15 @@ fun MiraPlayerOverlay(state: MiraPlayerState, actions: MiraPlayerActions) {
         Row(
             modifier = Modifier
                 .align(Alignment.BottomEnd)
-                .padding(end = 24.dp, bottom = 104.dp)
-                .clip(MiraShape.Pill)
-                .background(MiraColors.Graphite.copy(alpha = 0.88f))
-                .border(1.dp, MiraColors.Ivory.copy(alpha = 0.55f), MiraShape.Pill)
+                .padding(end = 20.dp, bottom = 108.dp)
+                .clip(MiraShape.Button)
+                .background(MiraColors.Obsidian.copy(alpha = 0.72f))
+                .border(1.dp, MiraColors.Ivory.copy(alpha = 0.55f), MiraShape.Button)
                 .clickable(onClick = {
                     actions.onUserInteraction()
                     actions.onSkipIntro()
                 })
-                .padding(horizontal = 18.dp, vertical = 10.dp),
+                .padding(horizontal = 20.dp, vertical = 11.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
@@ -445,11 +458,11 @@ fun MiraPlayerOverlay(state: MiraPlayerState, actions: MiraPlayerActions) {
         Column(
             modifier = Modifier
                 .align(Alignment.BottomEnd)
-                .padding(end = 24.dp, bottom = 104.dp)
+                .padding(end = 20.dp, bottom = 108.dp)
                 .clip(MiraShape.Card)
-                .background(MiraColors.Graphite.copy(alpha = 0.92f))
+                .background(Color(0xFF121215).copy(alpha = 0.94f))
                 .border(1.dp, MiraColors.Line, MiraShape.Card)
-                .padding(horizontal = 18.dp, vertical = 14.dp),
+                .padding(horizontal = 16.dp, vertical = 14.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             MiraText(
@@ -463,22 +476,26 @@ fun MiraPlayerOverlay(state: MiraPlayerState, actions: MiraPlayerActions) {
             Box(
                 modifier = Modifier
                     .width(196.dp)
-                    .height(3.dp)
+                    .height(4.dp)
                     .clip(MiraShape.Pill)
                     .background(MiraColors.Line)
             ) {
                 Box(
                     modifier = Modifier
                         .fillMaxWidth((countdown / 15f).coerceIn(0f, 1f))
-                        .height(3.dp)
-                        .background(MiraColors.Red)
+                        .height(4.dp)
+                        .background(
+                            Brush.horizontalGradient(
+                                listOf(MiraColors.Ruby, MiraColors.Red)
+                            )
+                        )
                 )
             }
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 Box(
                     modifier = Modifier
-                        .clip(MiraShape.Pill)
-                        .background(MiraColors.Ivory)
+                        .clip(MiraShape.Button)
+                        .background(MiraColors.Red)
                         .clickable(onClick = {
                             actions.onUserInteraction()
                             actions.onPlayNextNow()
@@ -487,16 +504,17 @@ fun MiraPlayerOverlay(state: MiraPlayerState, actions: MiraPlayerActions) {
                 ) {
                     MiraText(
                         text = stringResource(R.string.mira_player_play_now),
-                        style = MiraType.Body,
-                        color = MiraColors.Obsidian,
+                        style = MiraType.Button,
+                        color = Color.White,
                         fontWeight = FontWeight.Bold,
                         maxLines = 1,
                     )
                 }
                 Box(
                     modifier = Modifier
-                        .clip(MiraShape.Pill)
-                        .border(1.dp, MiraColors.Ivory.copy(alpha = 0.55f), MiraShape.Pill)
+                        .clip(MiraShape.Button)
+                        .background(MiraColors.Ivory.copy(alpha = 0.09f))
+                        .border(1.dp, MiraColors.Line, MiraShape.Button)
                         .clickable(onClick = {
                             actions.onUserInteraction()
                             actions.onCancelNext()
@@ -520,8 +538,10 @@ fun MiraPlayerOverlay(state: MiraPlayerState, actions: MiraPlayerActions) {
 private fun MiraPlayerSeekButton(seconds: Int, forward: Boolean, onClick: () -> Unit) {
     Box(
         modifier = Modifier
-            .size(72.dp)
+            .size(64.dp)
             .clip(CircleShape)
+            .background(MiraColors.Obsidian.copy(alpha = 0.45f))
+            .border(1.dp, MiraColors.Ivory.copy(alpha = 0.10f), CircleShape)
             .clickable(onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
@@ -530,7 +550,7 @@ private fun MiraPlayerSeekButton(seconds: Int, forward: Boolean, onClick: () -> 
             contentDescription = null,
             tint = MiraColors.Ivory,
             modifier = Modifier
-                .size(52.dp)
+                .size(46.dp)
                 .scale(scaleX = if (forward) 1f else -1f, scaleY = 1f),
         )
         MiraText(

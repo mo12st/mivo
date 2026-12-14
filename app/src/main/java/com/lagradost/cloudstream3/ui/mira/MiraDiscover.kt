@@ -4,6 +4,12 @@
  * GNU General Public License version 3, or (at your option) any later version.
  * It is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY.
  * See the LICENSE file for the full text.
+ *
+ * Discover, rebuilt to the desktop masterpiece (mivo-desktop/src/styles.css
+ * .ph/.big/.chip/.grid/.es): gem + big title, 58dp graphite search field
+ * with a red focus ring, pill type chips, poster-grid results. Arabic RTL;
+ * the engine behind search is untouched, but no source/provider name is
+ * ever shown — result groups carry only their real title count.
  */
 package com.lagradost.cloudstream3.ui.mira
 
@@ -28,16 +34,13 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.items as gridItems
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -47,24 +50,27 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.mira.app.R
+import androidx.compose.ui.unit.sp
 import com.lagradost.cloudstream3.SearchResponse
 import com.lagradost.cloudstream3.TvType
 import com.lagradost.cloudstream3.ui.search.SearchHistoryItem
+import com.mira.app.R
 
-/** One source's results for the current query. */
+/** One result group for the current query. Its name is an engine key for
+ *  load-more only — it is never rendered on the surface. */
 class MiraSearchSection(
     val name: String,
     val items: List<SearchResponse>,
@@ -88,7 +94,7 @@ class MiraDiscoverState {
     var providers by mutableStateOf<List<String>>(emptyList())
     var selectedProviders by mutableStateOf<Set<String>>(emptySet())
     var filterOpen by mutableStateOf(false)
-    /** Sources that did not answer the last search. */
+    /** Sources that did not answer the last search (count only, never named). */
     var failedProviders by mutableStateOf<List<String>>(emptyList())
 }
 
@@ -113,41 +119,26 @@ class MiraDiscoverActions(
     val onMore: (String) -> Unit,
 )
 
-private val Obsidian = MiraColors.Obsidian
-private val Graphite = MiraColors.Graphite
-private val Red = MiraColors.Red
-private val Ivory = MiraColors.Ivory
-private val Muted = MiraColors.Muted
-private val Line = MiraColors.Line
-
 /**
- * Screen 02 of the sheet. A search field, the type chips, then results. With an empty field it
- * shows real search history, never invented picks, and the count in a header is the real count.
+ * Discover: page head, big search field, type chips, then real history,
+ * suggestions, or poster-grid results. Nothing invented; counts are real.
  */
 @Composable
 fun MiraDiscover(state: MiraDiscoverState, actions: MiraDiscoverActions) {
-    Box(modifier = Modifier.fillMaxSize().background(Obsidian)) {
+    Box(modifier = Modifier.fillMaxSize().background(MivoDesk.Bg)) {
         LazyVerticalGrid(
             columns = GridCells.Fixed(1),
             contentPadding = PaddingValues(
-                start = MiraSpace.Screen,
-                end = MiraSpace.Screen,
-                top = 12.dp,
-                bottom = MiraSpace.Bottom,
+                start = MivoDesk.Margin,
+                end = MivoDesk.Margin,
+                top = 18.dp,
+                bottom = 110.dp,
             ),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
             modifier = Modifier.fillMaxSize(),
         ) {
             item(span = { GridItemSpan(maxLineSpan) }) {
-                Column {
-                    MiraText(stringResource(R.string.mira_discover_title), style = MiraType.Screen)
-                    Spacer(Modifier.height(4.dp))
-                    MiraText(
-                        stringResource(R.string.mira_discover_subtitle),
-                        style = MiraType.Body
-                    )
-                }
+                PageHead()
             }
 
             item(span = { GridItemSpan(maxLineSpan) }) {
@@ -165,14 +156,32 @@ fun MiraDiscover(state: MiraDiscoverState, actions: MiraDiscoverActions) {
 
             if (state.failedProviders.isNotEmpty()) {
                 item(span = { GridItemSpan(maxLineSpan) }) {
-                    MiraText(
-                        text = stringResource(
-                            R.string.mira_discover_failed_sources,
-                            state.failedProviders.size
-                        ),
-                        style = MiraType.Meta,
-                        color = Muted,
-                    )
+                    Row(
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .background(MivoDesk.Card)
+                            .border(1.dp, MivoDesk.Line, CircleShape)
+                            .padding(horizontal = 12.dp, vertical = 7.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(7.dp)
+                                .clip(CircleShape)
+                                .background(MivoDesk.Red)
+                        )
+                        MiraText(
+                            text = stringResource(
+                                R.string.mira_discover_failed_sources,
+                                state.failedProviders.size
+                            ),
+                            style = MiraTypeTokens.Caption,
+                            color = MivoDesk.Muted,
+                            fontSize = 12.sp,
+                            maxLines = 1,
+                        )
+                    }
                 }
             }
 
@@ -185,9 +194,10 @@ fun MiraDiscover(state: MiraDiscoverState, actions: MiraDiscoverActions) {
                     if (state.history.isEmpty()) IdleEmpty(actions) else History(state, actions)
                 }
 
-                state.loading && state.sections.isEmpty() -> item(span = { GridItemSpan(maxLineSpan) }) {
-                    LoadingRow()
-                }
+                state.loading && state.sections.isEmpty() ->
+                    item(span = { GridItemSpan(maxLineSpan) }) {
+                        LoadingGrid()
+                    }
 
                 state.searched && state.sections.isEmpty() && !state.loading ->
                     item(span = { GridItemSpan(maxLineSpan) }) {
@@ -198,11 +208,6 @@ fun MiraDiscover(state: MiraDiscoverState, actions: MiraDiscoverActions) {
                     item(span = { GridItemSpan(maxLineSpan) }) {
                         SectionHead(section)
                     }
-                    // Netflix browse grid: 3-column 2:3 posters with the
-                    // source under the title. Search, chips, history,
-                    // suggestions and the filter panel are untouched; only
-                    // the RESULT presentation changed. Play stays on the
-                    // details screen — no red circle on every card.
                     item(span = { GridItemSpan(maxLineSpan) }) {
                         MivoDiscoverGrid(
                             items = section.items,
@@ -212,14 +217,28 @@ fun MiraDiscover(state: MiraDiscoverState, actions: MiraDiscoverActions) {
                     if (section.hasNext) {
                         item(span = { GridItemSpan(maxLineSpan) }) {
                             Box(
-                                modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
-                                contentAlignment = Alignment.CenterStart
+                                modifier = Modifier.fillMaxWidth(),
+                                contentAlignment = Alignment.Center
                             ) {
-                                MiraPillButton(
-                                    text = stringResource(R.string.mira_discover_load_more),
-                                    onClick = { actions.onMore(section.name) },
-                                    filled = false
-                                )
+                                Box(
+                                    modifier = Modifier
+                                        .height(42.dp)
+                                        .clip(MivoDesk.ButtonShape)
+                                        .background(MivoDesk.Card)
+                                        .border(1.dp, MivoDesk.Line, MivoDesk.ButtonShape)
+                                        .clickable { actions.onMore(section.name) }
+                                        .padding(horizontal = 20.dp),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    MiraText(
+                                        text = stringResource(R.string.mira_discover_load_more),
+                                        style = MiraTypeTokens.List,
+                                        color = MivoDesk.Ivory,
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 14.sp,
+                                        maxLines = 1,
+                                    )
+                                }
                             }
                         }
                     }
@@ -233,37 +252,83 @@ fun MiraDiscover(state: MiraDiscoverState, actions: MiraDiscoverActions) {
     }
 }
 
-// ---------- search field ----------
+/** Desktop .ph: gem lockup, 28sp title, muted subtitle, red signal bar. */
+@Composable
+private fun PageHead() {
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Icon(
+            painter = painterResource(R.drawable.ic_mira_mark_24),
+            contentDescription = null,
+            tint = Color.Unspecified,
+            modifier = Modifier.width(72.dp).height(32.dp),
+        )
+        Spacer(Modifier.height(6.dp))
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Box(
+                modifier = Modifier
+                    .width(3.dp)
+                    .height(24.dp)
+                    .clip(RoundedCornerShape(3.dp))
+                    .background(MivoDesk.Red)
+            )
+            MiraText(
+                text = stringResource(R.string.mira_discover_title),
+                style = MiraTypeTokens.Heading,
+                color = MivoDesk.Ivory,
+                fontSize = 28.sp,
+                maxLines = 1,
+            )
+        }
+        MiraText(
+            text = stringResource(R.string.mira_discover_subtitle),
+            style = MiraTypeTokens.Body,
+            color = MivoDesk.Muted,
+            fontSize = 14.sp,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+// ---------- search field (desktop .big) ----------
 
 @Composable
 private fun SearchField(state: MiraDiscoverState, actions: MiraDiscoverActions) {
     val focus = remember { FocusRequester() }
     val focusManager = LocalFocusManager.current
+    var focused by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { focus.requestFocus() }
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .height(52.dp)
-            .clip(MiraShape.Pill)
-            .background(Graphite)
-            .border(1.dp, Line, MiraShape.Pill)
+            .height(58.dp)
+            .clip(RoundedCornerShape(15.dp))
+            .background(MivoDesk.Card)
+            .border(
+                1.dp,
+                if (focused) MivoDesk.Red.copy(alpha = 0.55f) else MivoDesk.Line,
+                RoundedCornerShape(15.dp)
+            )
             .padding(horizontal = 16.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Icon(
             painter = painterResource(R.drawable.search_icon),
             contentDescription = null,
-            tint = Muted,
-            modifier = Modifier.size(20.dp)
+            tint = if (focused) MivoDesk.Red else MivoDesk.Muted,
+            modifier = Modifier.size(21.dp)
         )
-        Spacer(Modifier.width(10.dp))
+        Spacer(Modifier.width(12.dp))
         Box(modifier = Modifier.weight(1f)) {
             BasicTextField(
                 value = state.query,
                 onValueChange = actions.onQuery,
                 singleLine = true,
-                textStyle = MiraType.RowTitle,
-                cursorBrush = SolidColor(Red),
+                textStyle = MiraType.RowTitle.copy(fontSize = 16.sp),
+                cursorBrush = SolidColor(MivoDesk.Red),
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                 keyboardActions = KeyboardActions(
                     onSearch = {
@@ -271,43 +336,65 @@ private fun SearchField(state: MiraDiscoverState, actions: MiraDiscoverActions) 
                         actions.onSubmit(state.query)
                     }
                 ),
-                modifier = Modifier.fillMaxWidth().focusRequester(focus),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .focusRequester(focus)
+                    .onFocusChanged { focused = it.isFocused },
             )
             if (state.query.isBlank()) {
                 MiraText(
-                    stringResource(R.string.mira_discover_hint),
-                    style = MiraType.Body,
+                    text = stringResource(R.string.mira_discover_hint),
+                    style = MiraTypeTokens.Body,
+                    color = Color(0xFF6F6F76),
+                    fontSize = 15.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.fillMaxWidth()
                 )
             }
         }
         if (state.query.isNotBlank()) {
-            Icon(
-                painter = painterResource(R.drawable.ic_baseline_close_24),
-                contentDescription = stringResource(R.string.mira_discover_clear),
-                tint = Muted,
-                modifier = Modifier.size(18.dp).clickable { actions.onClear() }
+            FieldAction(
+                icon = R.drawable.ic_baseline_close_24,
+                description = stringResource(R.string.mira_discover_clear),
+                onClick = actions.onClear,
             )
-            Spacer(Modifier.width(12.dp))
+            Spacer(Modifier.width(8.dp))
         }
-        Icon(
-            painter = painterResource(R.drawable.ic_baseline_filter_list_24),
-            contentDescription = stringResource(R.string.mira_discover_filter),
-            tint = Muted,
-            modifier = Modifier.size(20.dp).clickable { actions.onOpenFilter() }
+        FieldAction(
+            icon = R.drawable.ic_baseline_filter_list_24,
+            description = stringResource(R.string.mira_discover_filter),
+            onClick = actions.onOpenFilter,
         )
-        Spacer(Modifier.width(12.dp))
-        // The sheet ends the field with the mic.
-        Icon(
-            painter = painterResource(R.drawable.ic_mic),
-            contentDescription = stringResource(R.string.mira_discover_voice),
-            tint = Muted,
-            modifier = Modifier.size(20.dp).clickable { actions.onVoice() }
+        Spacer(Modifier.width(8.dp))
+        FieldAction(
+            icon = R.drawable.ic_mic,
+            description = stringResource(R.string.mira_discover_voice),
+            onClick = actions.onVoice,
         )
     }
 }
 
-// ---------- type chips ----------
+@Composable
+private fun FieldAction(icon: Int, description: String, onClick: () -> Unit) {
+    Box(
+        modifier = Modifier
+            .size(34.dp)
+            .clip(CircleShape)
+            .background(MivoDesk.Elev)
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(
+            painter = painterResource(icon),
+            contentDescription = description,
+            tint = MivoDesk.Ivory,
+            modifier = Modifier.size(17.dp)
+        )
+    }
+}
+
+// ---------- type chips (desktop .chip) ----------
 
 @Composable
 private fun TypeChips(state: MiraDiscoverState, actions: MiraDiscoverActions) {
@@ -334,16 +421,25 @@ private fun TypeChips(state: MiraDiscoverState, actions: MiraDiscoverActions) {
 private fun Chip(text: String, selected: Boolean, onClick: () -> Unit) {
     Box(
         modifier = Modifier
-            .clip(MiraShape.Pill)
-            .background(if (selected) Ivory else Graphite)
-            .border(1.dp, if (selected) Ivory else Line, MiraShape.Pill)
+            .height(34.dp)
+            .clip(CircleShape)
+            .background(if (selected) MivoDesk.Red.copy(alpha = 0.15f) else MivoDesk.Card)
+            .border(
+                1.dp,
+                if (selected) MivoDesk.Red.copy(alpha = 0.5f) else MivoDesk.Line,
+                CircleShape
+            )
             .clickable { onClick() }
-            .padding(horizontal = 16.dp, vertical = 9.dp)
+            .padding(horizontal = 14.dp),
+        contentAlignment = Alignment.Center,
     ) {
         MiraText(
             text = text,
-            style = MiraType.Meta,
-            color = if (selected) Obsidian else Muted
+            style = MiraTypeTokens.Caption,
+            color = if (selected) MivoDesk.Ivory else MivoDesk.Muted,
+            fontWeight = FontWeight.SemiBold,
+            fontSize = 13.sp,
+            maxLines = 1,
         )
     }
 }
@@ -356,45 +452,71 @@ private fun typeLabel(type: TvType): String = when (type) {
     else -> type.name
 }
 
-// ---------- idle: history, or a designed empty state ----------
+// ---------- idle: history panel, or a designed empty state ----------
 
 @Composable
 private fun History(state: MiraDiscoverState, actions: MiraDiscoverActions) {
-    Column(modifier = Modifier.fillMaxWidth().padding(top = 6.dp)) {
-        MiraSectionHeader(
-            title = stringResource(R.string.mira_discover_recent),
-            trailing = stringResource(R.string.mira_discover_clear),
-            onTrailingClick = actions.onHistoryClear
-        )
-        Spacer(Modifier.height(6.dp))
-        state.history.forEach { item ->
-            Row(
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Box(
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(MiraShape.Card)
-                    .clickable { actions.onHistoryOpen(item) }
-                    .padding(horizontal = 4.dp, vertical = 12.dp),
-                verticalAlignment = Alignment.CenterVertically,
+                    .width(3.dp)
+                    .height(18.dp)
+                    .clip(RoundedCornerShape(3.dp))
+                    .background(MivoDesk.Red)
+            )
+            MiraText(
+                text = stringResource(R.string.mira_discover_recent),
+                style = MiraTypeTokens.Section,
+                color = MivoDesk.Ivory,
+                fontSize = 18.sp,
+                maxLines = 1,
+                modifier = Modifier.weight(1f),
+            )
+            Box(
+                modifier = Modifier
+                    .clip(CircleShape)
+                    .background(MivoDesk.Card)
+                    .border(1.dp, MivoDesk.Line, CircleShape)
+                    .clickable(onClick = actions.onHistoryClear)
+                    .padding(horizontal = 12.dp, vertical = 6.dp)
             ) {
-                Icon(
-                    painter = painterResource(R.drawable.search_icon),
-                    contentDescription = null,
-                    tint = Muted,
-                    modifier = Modifier.size(16.dp)
-                )
-                Spacer(Modifier.width(12.dp))
                 MiraText(
-                    text = item.searchText,
-                    style = MiraType.RowTitle,
-                    modifier = Modifier.weight(1f)
+                    text = stringResource(R.string.mira_discover_clear),
+                    style = MiraTypeTokens.Caption,
+                    color = MivoDesk.Muted,
+                    fontSize = 12.sp,
+                    maxLines = 1,
                 )
-                Icon(
-                    painter = painterResource(R.drawable.ic_baseline_close_24),
-                    contentDescription = stringResource(R.string.mira_discover_remove),
-                    tint = Muted,
-                    modifier = Modifier
-                        .size(16.dp)
-                        .clickable { actions.onHistoryRemove(item) }
+            }
+        }
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(16.dp))
+                .background(MivoDesk.Bg2)
+                .border(1.dp, MivoDesk.Line, RoundedCornerShape(16.dp))
+                .padding(vertical = 6.dp)
+        ) {
+            state.history.forEachIndexed { index, item ->
+                if (index > 0) RowDivider()
+                SearchRow(
+                    text = item.searchText,
+                    onClick = { actions.onHistoryOpen(item) },
+                    trailing = {
+                        Icon(
+                            painter = painterResource(R.drawable.ic_baseline_close_24),
+                            contentDescription = stringResource(R.string.mira_discover_remove),
+                            tint = MivoDesk.Muted,
+                            modifier = Modifier
+                                .size(16.dp)
+                                .clickable { actions.onHistoryRemove(item) }
+                        )
+                    }
                 )
             }
         }
@@ -402,156 +524,241 @@ private fun History(state: MiraDiscoverState, actions: MiraDiscoverActions) {
 }
 
 @Composable
-private fun IdleEmpty(actions: MiraDiscoverActions) {
-    Column(modifier = Modifier.fillMaxWidth().padding(top = 24.dp)) {
+private fun RowDivider() {
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp)
+            .height(1.dp)
+            .background(MivoDesk.Line)
+    )
+}
+
+@Composable
+private fun SearchRow(
+    text: String,
+    onClick: () -> Unit,
+    trailing: @Composable (() -> Unit)? = null,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .padding(horizontal = 14.dp, vertical = 11.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Box(
+            modifier = Modifier
+                .size(32.dp)
+                .clip(RoundedCornerShape(9.dp))
+                .background(MivoDesk.Card),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                painter = painterResource(R.drawable.search_icon),
+                contentDescription = null,
+                tint = MivoDesk.Muted,
+                modifier = Modifier.size(15.dp)
+            )
+        }
         MiraText(
-            stringResource(R.string.mira_discover_empty_title),
-            style = MiraType.Section
+            text = text,
+            style = MiraTypeTokens.List,
+            color = MivoDesk.Ivory,
+            fontWeight = FontWeight.SemiBold,
+            fontSize = 15.sp,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f),
         )
-        Spacer(Modifier.height(8.dp))
-        MiraText(
-            stringResource(R.string.mira_discover_empty_body),
-            style = MiraType.Body
-        )
-        Spacer(Modifier.height(20.dp))
-        MiraPillButton(
-            text = stringResource(R.string.mira_discover_empty_action),
-            onClick = actions.onOpenFilter,
-            filled = true
-        )
+        trailing?.invoke()
     }
+}
+
+@Composable
+private fun IdleEmpty(actions: MiraDiscoverActions) {
+    MivoEmptyState(
+        title = stringResource(R.string.mira_discover_empty_title),
+        body = stringResource(R.string.mira_discover_empty_body),
+        actionLabel = stringResource(R.string.mira_discover_empty_action),
+        onAction = actions.onOpenFilter,
+    )
 }
 
 // ---------- results ----------
 
+/** Result-group head: red bar + real count. The group key (a provider
+ *  name) stays in the engine and is never displayed. */
 @Composable
 private fun SectionHead(section: MiraSearchSection) {
     Row(
-        modifier = Modifier.fillMaxWidth().padding(top = 10.dp),
-        verticalAlignment = Alignment.Bottom,
+        modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        MiraText(section.name, style = MiraType.Section, modifier = Modifier.weight(1f))
+        Box(
+            modifier = Modifier
+                .width(3.dp)
+                .height(18.dp)
+                .clip(RoundedCornerShape(3.dp))
+                .background(MivoDesk.Red)
+        )
         MiraText(
             text = if (section.items.size == 1) {
                 stringResource(R.string.mira_discover_one_title)
             } else {
                 stringResource(R.string.mira_discover_titles_count, section.items.size)
             },
-            style = MiraType.Meta
+            style = MiraTypeTokens.Section,
+            color = MivoDesk.Ivory,
+            fontSize = 18.sp,
+            maxLines = 1,
+            modifier = Modifier.weight(1f),
         )
     }
 }
 
-// Results are now MivoDiscoverGrid() in MivoNetflix.kt: a 3-column 2:3
-// poster grid. The old single-column ResultRow and its red PlayCircle
-// are gone — red is signal only, and Play lives on the details screen.
+/** Loading is poster-shaped skeletons (desktop .sk), never a stock spinner. */
 @Composable
-private fun LoadingRow() {
-    Row(
-        modifier = Modifier.fillMaxWidth().padding(vertical = 24.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        CircularProgressIndicator(
-            color = Red,
-            strokeWidth = 2.dp,
-            modifier = Modifier.size(20.dp)
-        )
-        Spacer(Modifier.width(12.dp))
-        MiraText(stringResource(R.string.mira_discover_searching), style = MiraType.Body)
-    }
-}
-
-@Composable
-private fun NoResults(state: MiraDiscoverState, actions: MiraDiscoverActions) {
-    Column(modifier = Modifier.fillMaxWidth().padding(top = 24.dp)) {
+private fun LoadingGrid() {
+    Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
         MiraText(
-            stringResource(R.string.mira_discover_no_results_title, state.query),
-            style = MiraType.Section
+            text = stringResource(R.string.mira_discover_searching),
+            style = MiraTypeTokens.Body,
+            color = MivoDesk.Muted,
+            fontSize = 14.sp,
         )
-        Spacer(Modifier.height(8.dp))
-        MiraText(stringResource(R.string.mira_discover_no_results_body), style = MiraType.Body)
-        Spacer(Modifier.height(20.dp))
-        MiraPillButton(
-            text = stringResource(R.string.mira_discover_empty_action),
-            onClick = actions.onOpenFilter,
-            filled = true
-        )
-    }
-}
-
-// ---------- suggestions ----------
-
-@Composable
-private fun Suggestions(state: MiraDiscoverState, actions: MiraDiscoverActions) {
-    Column(modifier = Modifier.fillMaxWidth().padding(top = 6.dp)) {
-        state.suggestions.forEach { suggestion ->
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(MiraShape.Card)
-                    .clickable { actions.onSuggestion(suggestion) }
-                    .padding(horizontal = 4.dp, vertical = 12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Icon(
-                    painter = painterResource(R.drawable.search_icon),
-                    contentDescription = null,
-                    tint = Muted,
-                    modifier = Modifier.size(16.dp)
-                )
-                Spacer(Modifier.width(12.dp))
-                MiraText(suggestion, style = MiraType.RowTitle)
+        repeat(2) {
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                repeat(3) {
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(9.dp),
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .aspectRatio(2f / 3f)
+                                .clip(MivoDesk.PosterShape)
+                                .background(MivoDesk.Card)
+                                .border(1.dp, MivoDesk.Line, MivoDesk.PosterShape)
+                        )
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth(0.72f)
+                                .height(12.dp)
+                                .clip(RoundedCornerShape(6.dp))
+                                .background(MivoDesk.Elev)
+                        )
+                    }
+                }
             }
         }
     }
 }
 
-// ---------- source and type filter ----------
+@Composable
+private fun NoResults(state: MiraDiscoverState, actions: MiraDiscoverActions) {
+    MivoEmptyState(
+        title = stringResource(R.string.mira_discover_no_results_title, state.query),
+        body = stringResource(R.string.mira_discover_no_results_body),
+        actionLabel = stringResource(R.string.mira_discover_empty_action),
+        onAction = actions.onOpenFilter,
+    )
+}
+
+// ---------- suggestions (desktop .sugg) ----------
+
+@Composable
+private fun Suggestions(state: MiraDiscoverState, actions: MiraDiscoverActions) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(16.dp))
+            .background(MivoDesk.Elev)
+            .border(1.dp, MivoDesk.Line, RoundedCornerShape(16.dp))
+            .padding(vertical = 6.dp)
+    ) {
+        state.suggestions.forEachIndexed { index, suggestion ->
+            if (index > 0) RowDivider()
+            SearchRow(
+                text = suggestion,
+                onClick = { actions.onSuggestion(suggestion) },
+            )
+        }
+    }
+}
+
+// ---------- type filter sheet ----------
 
 @Composable
 private fun FilterPanel(state: MiraDiscoverState, actions: MiraDiscoverActions) {
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(Obsidian)
+            .background(MivoDesk.Bg)
             .pointerInput(Unit) { detectTapGestures { } }
     ) {
-        Column(modifier = Modifier.fillMaxSize().padding(MiraSpace.Screen)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                MiraText(
-                    stringResource(R.string.mira_discover_filter),
-                    style = MiraType.Section,
-                    modifier = Modifier.weight(1f)
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(horizontal = MivoDesk.Margin, vertical = 18.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Box(
+                    modifier = Modifier
+                        .width(3.dp)
+                        .height(20.dp)
+                        .clip(RoundedCornerShape(3.dp))
+                        .background(MivoDesk.Red)
                 )
-                Icon(
-                    painter = painterResource(R.drawable.ic_baseline_close_24),
-                    contentDescription = stringResource(R.string.mira_discover_close),
-                    tint = Muted,
-                    modifier = Modifier.size(20.dp).clickable { actions.onCloseFilter() }
+                MiraText(
+                    text = stringResource(R.string.mira_discover_filter),
+                    style = MiraTypeTokens.Section,
+                    color = MivoDesk.Ivory,
+                    fontSize = 20.sp,
+                    maxLines = 1,
+                    modifier = Modifier.weight(1f),
+                )
+                FieldAction(
+                    icon = R.drawable.ic_baseline_close_24,
+                    description = stringResource(R.string.mira_discover_close),
+                    onClick = actions.onCloseFilter,
                 )
             }
-            Spacer(Modifier.height(16.dp))
-            Row(
+            Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(MivoDesk.Bg2)
+                    .border(1.dp, MivoDesk.Line, RoundedCornerShape(16.dp))
+                    .padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp),
             ) {
-                state.types.forEach { type ->
-                    Chip(
-                        text = typeLabel(type),
-                        selected = state.selectedTypes.contains(type),
-                        onClick = { actions.onTypeToggle(type) }
-                    )
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    state.types.forEach { type ->
+                        Chip(
+                            text = typeLabel(type),
+                            selected = state.selectedTypes.contains(type),
+                            onClick = { actions.onTypeToggle(type) }
+                        )
+                    }
                 }
+                MivoPlayButton(
+                    text = stringResource(R.string.mira_discover_apply),
+                    onClick = actions.onApplyFilter,
+                )
             }
-            Spacer(Modifier.height(16.dp))
-            MiraPillButton(
-                text = stringResource(R.string.mira_discover_apply),
-                onClick = actions.onApplyFilter,
-                filled = true
-            )
         }
     }
 }
-
