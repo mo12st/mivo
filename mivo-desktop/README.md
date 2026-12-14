@@ -1,0 +1,52 @@
+# Mivo Desktop
+
+The Windows desktop version of Mivo, built with **Tauri 2**: a Rust core with a lightweight web frontend. English by default, with an Arabic/RTL toggle in Settings. Dark-only, in Mivo's identity (Obsidian `#101012`, Graphite `#202024`, Ivory `#F2EEEE`, red `#F04452` accent).
+
+> نسخة الويندوز من ميفو: قلب Rust وواجهة ويب خفيفة بـ Tauri 2. الإنجليزي هو الافتراضي، والعربي (RTL) متاح من الإعدادات.
+
+## Features
+
+- **Catalog**: real movies/TV/anime data (Cinemeta) — home spotlight and genre rails, Movies / TV / Anime / Discover with infinite scroll, smart search (including romaji anime titles).
+- **Details**: backdrop, logo art, episodes/seasons, cast with photos, trailer (separate from Play), genuinely similar recommendations.
+- **Playback**: Play plays the work itself in Mivo's own player, fullscreen on start. Sources are tried automatically — best quality first, silent fallback, no server picker. Only dubbings that actually exist for a title are offered; Arabic/English subtitles are fetched online when available. Seamless server switching, fast seeking, 8D audio option, Skip Intro/Recap, autoplay next episode, Picture-in-Picture and mini-player.
+- **Sources**: import MegaRepo repositories and enable extensions; a native provider engine tries enabled sources on PC. Note: Android plugin code cannot run on desktop, and some protected servers fall back to their own embed player — not every source can play directly.
+- **Library**: My List, Favorites, Watched, Not Interested, Favorite Characters, Continue Watching, Scene Bookmarks, history without duplicates.
+- **Anime**: currently-airing titles and newly released episodes.
+- **Downloads**: real download engine with progress, pause/resume/cancel, offline playback, automatic next-episode downloads.
+- **Personalization**: recommendations from viewing history, Taste DNA profile, Cinema Wrapped monthly report.
+- **Settings Center**: 12 searchable sections (General, Appearance, Playback, Player, Downloads, Keyboard & Controls, Library & Data, Network & Sources, Notifications, Privacy & Security, Advanced, About), typed versioned config, every control wired to real behavior. Includes Episode Opening Behavior (Cinematic / Watch Page / Fullscreen).
+- **Account**: optional Google sign-in.
+
+No ads, and no fake ratings, cast, dubbings or placeholder data.
+
+## Run in dev
+
+Requirements: Node.js, Rust (stable), and Windows build tools (MSVC) on Windows.
+
+```bash
+cd mivo-desktop
+npm install
+npm run dev
+```
+
+## Build the Windows installer
+
+```bash
+cd mivo-desktop
+npm install
+npm run build
+```
+
+Output: NSIS (`.exe`) and MSI (`.msi`) installers in `src-tauri/target/release/bundle/`. The **Mivo desktop (Windows)** GitHub Actions workflow builds the same installers and uploads them as the `mivo-desktop-windows` artifact.
+
+## Architecture
+
+- `src/` — frontend (HTML/CSS/JS, no framework): `index.html`, `main.js`, `styles.css`.
+- `src-tauri/src/lib.rs` — Rust core: catalog/details/search, native provider engine, stream extraction and local proxy, subtitles, Google OAuth.
+- `src-tauri/src/downloads.rs` — download engine (direct + HLS, resume, progress events).
+- `src-tauri/src/settings.rs` — typed, versioned settings model with validation and migration.
+- `src-tauri/tauri.conf.json` — app/window/installer configuration.
+
+## License
+
+GPL v3, same as the rest of Mivo (derived in part from CloudStream, GPL v3). See `LICENSE` in the repo root.

@@ -828,6 +828,21 @@ object PluginManager {
             // The plugin file needs to be salted with the repository url hash as to allow multiple repositories with the same internal plugin names
             val newFile = downloadPluginToFile(activity, pluginUrl, file, pluginHash) ?: return false
 
+            // A rule, not a one-time edit: this runs on every install, including a later top-up,
+            // so a repository refresh cannot put one back. The freed budget is spent on the next
+            // candidates, which is why the count does not drop.
+            if (MiraPluginFilter.carriesAdvert(newFile)) {
+                Log.i(TAG, "not installing $internalName: it carries the AllForU announcer")
+                // Also on disk: the log buffer rolls during a long first run, and a list that only
+                // exists in logcat is a list that disappears exactly when it is wanted.
+                runCatching {
+                    File(activity.filesDir, "refused-plugins.txt")
+                        .appendText("$internalName\n")
+                }
+                newFile.delete()
+                return false
+            }
+
             val data = PluginData(
                 internalName,
                 pluginUrl,

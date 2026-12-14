@@ -83,10 +83,10 @@
         <Preference
             android:icon="@drawable/ic_github_logo"
             android:title="@string/github"
-            app:summary="https://github.com/mo12st/mira">
+            app:summary="https://github.com/mo12st/mivo">
             <intent
                 android:action="android.intent.action.VIEW"
-                android:data="https://github.com/mo12st/mira" />
+                android:data="https://github.com/mo12st/mivo" />
         </Preference>
 
         <Preference

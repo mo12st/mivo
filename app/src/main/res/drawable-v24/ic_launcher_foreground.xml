@@ -4,5 +4,32 @@
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
-<path android:fillColor="#F04452" android:pathData="M39.050,41.933L68.950,41.933C71.589,41.933 73.728,44.073 73.728,46.712L73.728,49.029C70.982,49.029 68.757,51.254 68.757,54.000C68.757,56.746 70.982,58.971 73.728,58.971L73.728,61.288C73.728,63.927 71.589,66.067 68.950,66.067L39.050,66.067C36.411,66.067 34.272,63.927 34.272,61.288L34.272,58.971C37.018,58.971 39.243,56.746 39.243,54.000C39.243,51.254 37.018,49.029 34.272,49.029L34.272,46.712C34.272,44.073 36.411,41.933 39.050,41.933Z"/>
+    <!-- Mivo wordmark: lowercase rounded "mivo" in Ivory, Vivid Red play triangle as the dot of the "i". Stroke extents x 21.5-85, y 40-68.5, inside the 66dp adaptive-icon safe zone. -->
+    <path
+        android:strokeColor="#F2EEEE"
+        android:strokeWidth="5"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M24,66 L24,54 A4,4,0,0,1,32,54 L32,66 M32,54 A4,4,0,0,1,40,54 L40,66" />
+    <path
+        android:strokeColor="#F2EEEE"
+        android:strokeWidth="5"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M47.5,50 L47.5,66" />
+    <path
+        android:strokeColor="#F2EEEE"
+        android:strokeWidth="5"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M54.5,50 L60,66 L65.5,50" />
+    <path
+        android:strokeColor="#F2EEEE"
+        android:strokeWidth="5"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M72.5,58 A5,8,0,1,1,82.5,58 A5,8,0,1,1,72.5,58 Z" />
+    <path
+        android:fillColor="#F04452"
+        android:pathData="M44.5,40 L44.5,47 L51.5,43.5 Z" />
 </vector>

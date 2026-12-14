@@ -1,0 +1,26 @@
+[package]
+name = "mivo-desktop"
+version = "0.4.0"
+description = "Mivo for Windows — Tauri 2 desktop app with a Rust core"
+authors = ["Mostafa"]
+edition = "2021"
+
+[lib]
+name = "mivo_desktop_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+tauri-plugin-single-instance = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls", "stream"] }
+sha2 = "0.10"
+base64 = "0.22"
+rand = "0.8"
+flate2 = "1"
+encoding_rs = "0.8"
+tokio = { version = "1", features = ["time"] }

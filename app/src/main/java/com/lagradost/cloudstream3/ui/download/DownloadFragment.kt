@@ -60,6 +60,7 @@ import com.lagradost.cloudstream3.utils.UIHelper.fixSystemBarsPadding
 import com.lagradost.cloudstream3.utils.UIHelper.hideKeyboard
 import com.lagradost.cloudstream3.utils.UIHelper.navigate
 import com.lagradost.cloudstream3.utils.UIHelper.setAppBarNoScrollFlagsOnTV
+import com.lagradost.cloudstream3.utils.downloader.VideoDownloadManager
 import java.net.URI
 
 const val DOWNLOAD_NAVIGATE_TO = "downloadpage"
@@ -78,6 +79,13 @@ class DownloadFragment : BaseFragment<FragmentDownloadsBinding>(
             maxOf((weight / 1000000000f), 0.1f) // 100mb
         )
         this.layoutParams = param
+    }
+
+    override fun onResume() {
+        super.onResume()
+        // Downloads change while the user is elsewhere (queue, player, result
+        // page); always re-read the real list when this screen comes back.
+        context?.let { downloadViewModel.updateHeaderList(it) }
     }
 
     override fun onDestroyView() {
@@ -282,17 +290,25 @@ class DownloadFragment : BaseFragment<FragmentDownloadsBinding>(
     private fun showComposeDownloads(binding: FragmentDownloadsBinding) {
         val ctx = context ?: return
         var headers by mutableStateOf<List<VisualDownloadCached.Header>>(emptyList())
+        var loading by mutableStateOf(true)
         var selected by mutableStateOf<Set<Int>?>(null)
         var usedBytes by mutableStateOf(0L)
         var freeBytes by mutableStateOf(0L)
         var appBytes by mutableStateOf(0L)
 
         observe(downloadViewModel.headerCards) { cards ->
-            headers = when (cards) {
-                is Resource.Success -> cards.value.orEmpty()
-                else -> emptyList()
+            when (cards) {
+                is Resource.Success -> {
+                    headers = cards.value.orEmpty()
+                    loading = false
+                }
+                is Resource.Loading -> loading = headers.isEmpty()
+                is Resource.Failure -> loading = false
             }
         }
+        // The phone path used to return before ever asking for the list, so a
+        // fresh entry showed a false empty screen. Load it now.
+        downloadViewModel.updateHeaderList(ctx)
         observeNullable(downloadViewModel.selectedItemIds) { selection ->
             selected = selection
         }
@@ -307,23 +323,42 @@ class DownloadFragment : BaseFragment<FragmentDownloadsBinding>(
             )
             setContent {
                 val rows = headers.map { header ->
-                    val ongoing = header.currentOngoingDownloads > 0 && header.totalBytes > 0
+                    val partial = header.totalBytes > 0 &&
+                            header.currentBytes + 1024L < header.totalBytes
                     MiraDownloadRow(
                         id = header.data.id,
                         name = header.data.name,
                         poster = header.data.poster,
                         detail = formatShortFileSize(ctx, header.currentBytes) + " / " +
                                 formatShortFileSize(ctx, header.totalBytes),
-                        progress = if (ongoing) {
-                            header.currentBytes.toFloat() / header.totalBytes.toFloat()
+                        progress = if (partial) {
+                            (header.currentBytes.toFloat() / header.totalBytes.toFloat())
+                                .coerceIn(0f, 1f)
                         } else {
                             null
                         },
+                        status = when (header.status) {
+                            VideoDownloadManager.DownloadType.IsDownloading ->
+                                getString(R.string.mira_downloads_status_downloading)
+                            VideoDownloadManager.DownloadType.IsPending ->
+                                getString(R.string.mira_downloads_status_pending)
+                            VideoDownloadManager.DownloadType.IsPaused,
+                            VideoDownloadManager.DownloadType.IsStopped ->
+                                getString(R.string.mira_downloads_status_paused)
+                            VideoDownloadManager.DownloadType.IsFailed ->
+                                getString(R.string.mira_downloads_status_failed)
+                            VideoDownloadManager.DownloadType.IsDone ->
+                                getString(R.string.mira_downloads_status_done)
+                            null -> null
+                        },
+                        failed = header.status ==
+                                VideoDownloadManager.DownloadType.IsFailed,
                         selected = selected?.contains(header.data.id) == true,
                     )
                 }
                 MiraDownloads(
                     rows = rows,
+                    loading = loading,
                     usedText = getString(R.string.used_storage) + " " + formatShortFileSize(ctx, usedBytes),
                     freeText = getString(R.string.free_storage) + " " + formatShortFileSize(ctx, freeBytes),
                     appText = getString(R.string.app_storage) + " " + formatShortFileSize(ctx, appBytes),
@@ -338,16 +373,27 @@ class DownloadFragment : BaseFragment<FragmentDownloadsBinding>(
                     allSelected = headers.isNotEmpty() && selected?.size == headers.size,
                     onOpen = { id ->
                         headers.firstOrNull { it.data.id == id }?.let { header ->
-                            handleItemClick(
-                                DownloadHeaderClickEvent(
-                                    if (header.data.type.isEpisodeBased()) {
-                                        DOWNLOAD_ACTION_GO_TO_CHILD
-                                    } else {
-                                        DOWNLOAD_ACTION_LOAD_RESULT
-                                    },
-                                    header.data
+                            val child = header.child
+                            when {
+                                header.data.type.isEpisodeBased() -> handleItemClick(
+                                    DownloadHeaderClickEvent(
+                                        DOWNLOAD_ACTION_GO_TO_CHILD,
+                                        header.data
+                                    )
                                 )
-                            )
+                                // A downloaded movie plays its local file, the
+                                // same path the episode list uses. Online
+                                // details only if the file record is missing.
+                                child != null -> handleDownloadClick(
+                                    DownloadClickEvent(DOWNLOAD_ACTION_PLAY_FILE, child)
+                                )
+                                else -> handleItemClick(
+                                    DownloadHeaderClickEvent(
+                                        DOWNLOAD_ACTION_LOAD_RESULT,
+                                        header.data
+                                    )
+                                )
+                            }
                         }
                     },
                     onToggleSelect = { id ->

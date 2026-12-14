@@ -38,6 +38,7 @@ import com.lagradost.cloudstream3.utils.downloader.DownloadObjects
 import com.lagradost.cloudstream3.utils.downloader.DownloadQueueManager
 import com.lagradost.cloudstream3.utils.downloader.VideoDownloadManager.deleteFilesAndUpdateSettings
 import com.lagradost.cloudstream3.utils.downloader.VideoDownloadManager.downloadDeleteEvent
+import com.lagradost.cloudstream3.utils.downloader.VideoDownloadManager
 import com.lagradost.cloudstream3.utils.downloader.VideoDownloadManager.getDownloadFileInfo
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -240,9 +241,7 @@ class DownloadViewModel : ViewModel() {
             createVisualDownloadList(
                 context,
                 cached,
-                downloadStats.totalBytesUsedByChild,
-                downloadStats.currentBytesUsedByChild,
-                downloadStats.totalDownloads
+                downloadStats
             )
         }
 
@@ -278,6 +277,8 @@ class DownloadViewModel : ViewModel() {
         val totalBytesUsedByChild: Map<Int, Long>,
         val currentBytesUsedByChild: Map<Int, Long>,
         val totalDownloads: Map<Int, Int>,
+        val ongoingDownloads: Map<Int, Int>,
+        val statusByParent: Map<Int, VideoDownloadManager.DownloadType>,
         /** Parent ID to child ID. Keys to be removed. */
         val redundantDownloads: List<Pair<Int, Int>>
     )
@@ -292,6 +293,8 @@ class DownloadViewModel : ViewModel() {
         val currentBytesUsedByChild = mutableMapOf<Int, Long>()
         // parentId : downloadsCount
         val totalDownloads = mutableMapOf<Int, Int>()
+        val ongoingDownloads = mutableMapOf<Int, Int>()
+        val statusByParent = mutableMapOf<Int, VideoDownloadManager.DownloadType>()
         val redundantDownloads = mutableListOf<Pair<Int, Int>>()
 
         children.forEach { child ->
@@ -314,11 +317,38 @@ class DownloadViewModel : ViewModel() {
             totalBytesUsedByChild.merge(child.parentId, len, Long::plus)
             currentBytesUsedByChild.merge(child.parentId, flen, Long::plus)
             totalDownloads.merge(child.parentId, 1, Int::plus)
+
+            // Real engine state, mirroring BaseFetchButton.getStatus: the live
+            // status map wins, otherwise a complete file is done and anything
+            // partial is paused. Never invent a status.
+            val status = VideoDownloadManager.downloadStatus[child.id]
+                ?: if (flen > 1024L && flen + 1024L >= len) {
+                    VideoDownloadManager.DownloadType.IsDone
+                } else VideoDownloadManager.DownloadType.IsPaused
+            if (status == VideoDownloadManager.DownloadType.IsDownloading ||
+                status == VideoDownloadManager.DownloadType.IsPending
+            ) {
+                ongoingDownloads.merge(child.parentId, 1, Int::plus)
+            }
+            val priority = listOf(
+                VideoDownloadManager.DownloadType.IsDownloading,
+                VideoDownloadManager.DownloadType.IsPending,
+                VideoDownloadManager.DownloadType.IsPaused,
+                VideoDownloadManager.DownloadType.IsFailed,
+                VideoDownloadManager.DownloadType.IsStopped,
+                VideoDownloadManager.DownloadType.IsDone,
+            )
+            val existing = statusByParent[child.parentId]
+            if (existing == null || priority.indexOf(status) < priority.indexOf(existing)) {
+                statusByParent[child.parentId] = status
+            }
         }
         return DownloadStats(
             totalBytesUsedByChild,
             currentBytesUsedByChild,
             totalDownloads,
+            ongoingDownloads,
+            statusByParent,
             redundantDownloads
         )
     }
@@ -326,14 +356,12 @@ class DownloadViewModel : ViewModel() {
     private fun createVisualDownloadList(
         context: Context,
         cached: List<DownloadObjects.DownloadHeaderCached>,
-        totalBytesUsedByChild: Map<Int, Long>,
-        currentBytesUsedByChild: Map<Int, Long>,
-        totalDownloads: Map<Int, Int>
+        stats: DownloadStats
     ): List<VisualDownloadCached.Header> {
         return cached.mapNotNull {
-            val downloads = totalDownloads[it.id] ?: 0
-            val bytes = totalBytesUsedByChild[it.id] ?: 0
-            val currentBytes = currentBytesUsedByChild[it.id] ?: 0
+            val downloads = stats.totalDownloads[it.id] ?: 0
+            val bytes = stats.totalBytesUsedByChild[it.id] ?: 0
+            val currentBytes = stats.currentBytesUsedByChild[it.id] ?: 0
 
             if (bytes <= 0 || downloads <= 0) {
                 return@mapNotNull null
@@ -351,8 +379,9 @@ class DownloadViewModel : ViewModel() {
                 totalBytes = bytes,
                 data = it,
                 child = movieEpisode,
-                currentOngoingDownloads = 0,
+                currentOngoingDownloads = stats.ongoingDownloads[it.id] ?: 0,
                 totalDownloads = downloads,
+                status = stats.statusByParent[it.id],
                 isSelected = isSelected,
             )
             // Prevent order being almost completely random,

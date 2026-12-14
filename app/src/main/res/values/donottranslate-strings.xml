@@ -126,7 +126,6 @@
     <string name="rating_format" formatted="true">%s/10.0</string>
     <string name="year_format" formatted="true">%d</string>
 
-    <string name="episode_play_img_des">@string/play_episode</string>
     <string name="change_providers_img_des">@string/home_change_provider_img_des</string>
     <string name="result_plot">@string/synopsis</string>
 
@@ -149,14 +148,14 @@
 
         \n\nThe app is purely for educational and personal use.
 
-        \n\nMIRA does not host any content on the app, and has no control over what media is put up or taken down.
-        MIRA functions like any other search engine, such as Google. MIRA does not host, upload or
+        \n\nMivo does not host any content on the app, and has no control over what media is put up or taken down.
+        Mivo functions like any other search engine, such as Google. Mivo does not host, upload or
         manage any videos, films or content. It simply crawls, aggregates and displays links in a convenient,
         user-friendly interface.
 
         \n\nIt merely scrapes 3rd-party websites that are publicly accessible via any regular web browser. It is the
         responsibility of user to avoid any actions that might violate the laws governing his/her locality. Use
-        MIRA at your own risk.
+        Mivo at your own risk.
     </string>
 
     <plurals name="episodes">

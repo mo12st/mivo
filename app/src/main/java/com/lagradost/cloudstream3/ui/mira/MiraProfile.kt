@@ -29,6 +29,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -42,7 +44,7 @@ data class MiraProfileRow(
 )
 
 /**
- * الملف الشخصي, from page 17 of the identity: the ticket as the avatar, the name, and three
+ * الملف الشخصي, from page 17 of the identity: the wordmark as the avatar, the name, and three
  * rows. The name is his and it is editable in place; nothing here is a placeholder that stays.
  */
 @Composable
@@ -73,11 +75,16 @@ fun MiraProfile(
                     .background(MiraColors.Graphite),
                 contentAlignment = Alignment.Center,
             ) {
+                // The wordmark drawable is the whole logo; keep its own
+                // colours (including the red triangle) instead of tinting
+                // it Ivory, and size it wide so the letters stay legible.
                 Icon(
                     painter = painterResource(R.drawable.ic_mira_mark_24),
                     contentDescription = null,
-                    tint = MiraColors.Ivory,
-                    modifier = Modifier.size(30.dp),
+                    tint = Color.Unspecified,
+                    modifier = Modifier
+                        .width(48.dp)
+                        .height(21.dp),
                 )
             }
             Spacer(Modifier.width(16.dp))
@@ -89,6 +96,9 @@ fun MiraProfile(
                     textStyle = MiraType.Section.forScript(name).copy(
                         color = MiraColors.Ivory,
                     ),
+                    // Every other text field in the app uses the Signal
+                    // cursor; without it the caret is invisible on Obsidian.
+                    cursorBrush = SolidColor(MiraColors.Red),
                     modifier = Modifier.fillMaxWidth(),
                 )
                 if (name.isBlank()) {

@@ -206,9 +206,9 @@ fun Preview() {
                         uuid1 to Repository(
                             uuid = uuid1,
                             info = RepositoryInfo(
-                                name = "MIRA providers repository",
+                                name = "Mivo providers repository",
                                 description = "hello",
-                                url = "https://raw.githubusercontent.com/mo12st/mira/master/repo.json",
+                                url = "https://raw.githubusercontent.com/mo12st/mivo/master/repo.json",
                                 iconUrl = null
                             ),
                             status = RepositoryStatus.Loading,

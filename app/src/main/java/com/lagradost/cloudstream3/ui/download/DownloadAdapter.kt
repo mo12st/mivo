@@ -54,6 +54,7 @@ sealed class VisualDownloadCached {
         val child: DownloadObjects.DownloadEpisodeCached?,
         val currentOngoingDownloads: Int,
         val totalDownloads: Int,
+        val status: DownloadStatusTell? = null,
     ) : VisualDownloadCached()
 }
 

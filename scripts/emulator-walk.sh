@@ -27,9 +27,11 @@ adb exec-out uiautomator dump /sdcard/ui.xml >/dev/null 2>&1; adb pull /sdcard/u
 # If the app is not in front, ask the launcher for it instead of tapping a home screen.
 if ! adb shell dumpsys window | grep -q 'com.mira.app'; then adb shell monkey -p com.mira.app -c android.intent.category.LAUNCHER 1 > "$OUT/monkey.txt" 2>&1; sleep 10; fi
 adb exec-out screencap -p > "$OUT/02-after-launch.png"
-# Tap through whatever is on screen: setup, intro, account picker. A screenshot after each tap.
-for i in 3 4 5 6 7 8; do adb shell input tap $BTN_X $BTN_Y; sleep 5; adb exec-out screencap -p > "$OUT/0$i-tap.png"; adb shell dumpsys window | grep -E 'mCurrentFocus' >> "$OUT/01-focus.txt"; adb exec-out uiautomator dump /sdcard/ui.xml >/dev/null 2>&1; adb pull /sdcard/ui.xml "$OUT/0$i-ui.xml" || true; done
-# The bottom bar: four tabs across 1080, at the bar's height.
-for i in 1 2 3 4; do x=$(( W * (2*i-1) / 8 )); adb shell input tap $x $TAB_Y; sleep 6; adb exec-out screencap -p > "$OUT/1$i-tab.png"; adb exec-out uiautomator dump /sdcard/ui.xml >/dev/null 2>&1; adb pull /sdcard/ui.xml "$OUT/1$i-ui.xml" || true; done
+# No blind coordinate taps here: at 78% of the height they land on the setup language
+# list and silently switch the app locale (staging-mivo62 frames came back Catalan/English
+# although the Arabic strings exist). emulator-walk.py drives setup, tabs and the playback
+# probe by on-screen text instead.
 python3 scripts/emulator-walk.py "$OUT" || true
-adb logcat -d -t 800 > "$OUT/logcat.txt" || true
+adb logcat -d -t 6000 > "$OUT/logcat.txt" || true
+# The bootstrap's own log, kept whole: the rolling buffer above loses it on a long first run.
+adb logcat -d -s MiraBootstrap:I > "$OUT/logcat-bootstrap.txt" || true

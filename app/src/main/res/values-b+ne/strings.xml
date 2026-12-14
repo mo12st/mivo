@@ -18,8 +18,8 @@
     <string name="new_update_format" formatted="true">नयाँ अपडेट भेटियो! \n%1$s -&gt; %2$s</string>
     <string name="filler" formatted="true">फिलर</string>
     <string name="duration_format" formatted="true">%d मिनेट</string>
-    <string name="app_name">MIRA</string>
-    <string name="play_with_app_name">MIRAमा प्ले गर्नुहोस्</string>
+    <string name="app_name">Mivo</string>
+    <string name="play_with_app_name">Mivoमा प्ले गर्नुहोस्</string>
     <string name="title_home">होम्</string>
     <string name="title_search">खोजी</string>
     <string name="title_downloads">डाउनलोडस</string>

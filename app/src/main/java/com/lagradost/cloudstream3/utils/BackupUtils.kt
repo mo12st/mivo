@@ -214,7 +214,7 @@ object BackupUtils {
             val date = SimpleDateFormat("yyyy_MM_dd_HH_mm", Locale.getDefault()).format(
                 Date(currentTimeMillis())
             )
-            val displayName = "MIRA_Backup_${date}"
+            val displayName = "Mivo_Backup_${date}"
             val backupFile = getBackup(context)
             val stream = setupBackupStream(context, displayName)
 

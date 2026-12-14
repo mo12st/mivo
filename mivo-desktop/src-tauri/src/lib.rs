@@ -1,0 +1,2634 @@
+//! Mivo desktop core (Rust).
+//!
+//! Real catalog data from public Cinemeta catalogs (no key):
+//!   https://v3-cinemeta.strem.io/catalog/movie/top.json
+//!   https://v3-cinemeta.strem.io/catalog/series/top.json
+//!   https://v3-cinemeta.strem.io/catalog/movie/top/genre=Action.json
+//!   https://v3-cinemeta.strem.io/catalog/series/top/genre=Drama.json
+//!   https://v3-cinemeta.strem.io/meta/{movie|series}/{imdb_id}.json
+//! No source/provider name is ever sent to the frontend surface.
+
+mod downloads;
+mod settings;
+
+use serde::Serialize;
+use serde_json::Value;
+use std::collections::HashMap;
+use std::sync::{Mutex, OnceLock};
+use std::time::Duration;
+
+const BASE: &str = "https://v3-cinemeta.strem.io";
+
+#[derive(Debug, Clone, Serialize)]
+pub struct Item {
+    pub id: String,
+    pub title: String,
+    pub year: Option<String>,
+    pub media_type: String,
+    pub kind: String,
+    pub rating: Option<String>,
+    pub overview: Option<String>,
+    pub poster_url: Option<String>,
+    pub backdrop_url: Option<String>,
+    pub genres: Vec<String>,
+    pub cast: Vec<String>,
+    pub runtime: Option<String>,
+    pub trailer_youtube_id: Option<String>,
+    pub logo_url: Option<String>,
+    pub directors: Vec<String>,
+    pub writers: Vec<String>,
+    pub country: Option<String>,
+    pub language: Option<String>,
+    pub awards: Option<String>,
+    pub status: Option<String>,
+    pub released: Option<String>,
+    pub episodes: Vec<Episode>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct Episode {
+    pub id: String,
+    pub season: i64,
+    pub episode: i64,
+    pub name: String,
+    pub overview: Option<String>,
+    pub thumbnail_url: Option<String>,
+    pub released: Option<String>,
+    pub rating: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct Rail {
+    pub title: String,
+    pub items: Vec<Item>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct HomeData {
+    pub hero: Option<Item>,
+    pub rails: Vec<Rail>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct AppInfo {
+    pub name: String,
+    pub version: String,
+    pub platform: String,
+}
+
+static HOME_CACHE: Mutex<Option<HomeData>> = Mutex::new(None);
+static DETAILS_CACHE: Mutex<Option<HashMap<String, Item>>> = Mutex::new(None);
+static CAST_PHOTO_CACHE: Mutex<Option<HashMap<String, Option<String>>>> = Mutex::new(None);
+static PAGE_CACHE: Mutex<Option<HashMap<String, Vec<Item>>>> = Mutex::new(None);
+
+fn client() -> Result<reqwest::Client, String> {
+    reqwest::Client::builder()
+        .timeout(Duration::from_secs(20))
+        .user_agent("MivoDesktop/0.2")
+        .build()
+        .map_err(|e| e.to_string())
+}
+
+fn s(v: &Value, key: &str) -> Option<String> {
+    match v.get(key) {
+        Some(Value::String(x)) if !x.trim().is_empty() => Some(x.clone()),
+        Some(Value::Number(n)) => Some(n.to_string()),
+        _ => None,
+    }
+}
+
+fn str_list(v: &Value, key: &str) -> Vec<String> {
+    v.get(key)
+        .and_then(|x| x.as_array())
+        .map(|a| {
+            a.iter()
+                .filter_map(|x| x.as_str().map(|t| t.to_string()))
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+/// First YouTube trailer id: meta.trailers[].source, fallback trailerStreams[].ytId.
+fn trailer_id(v: &Value) -> Option<String> {
+    if let Some(a) = v.get("trailers").and_then(|x| x.as_array()) {
+        for t in a {
+            if let Some(id) = s(t, "source") {
+                return Some(id);
+            }
+        }
+    }
+    if let Some(a) = v.get("trailerStreams").and_then(|x| x.as_array()) {
+        for t in a {
+            if let Some(id) = s(t, "ytId") {
+                return Some(id);
+            }
+        }
+    }
+    None
+}
+
+/// Field that may be a string, a list of strings, or null (director/writer).
+fn str_or_list(v: &Value, key: &str) -> Vec<String> {
+    match v.get(key) {
+        Some(Value::String(x)) if !x.trim().is_empty() => vec![x.clone()],
+        Some(Value::Array(a)) => a
+            .iter()
+            .filter_map(|x| x.as_str().map(|t| t.to_string()))
+            .collect(),
+        _ => Vec::new(),
+    }
+}
+
+fn num(v: &Value, key: &str) -> i64 {
+    v.get(key).and_then(|x| x.as_i64()).unwrap_or(0)
+}
+
+fn episodes_of(v: &Value) -> Vec<Episode> {
+    let mut eps: Vec<Episode> = v
+        .get("videos")
+        .and_then(|x| x.as_array())
+        .map(|a| {
+            a.iter()
+                .filter_map(|e| {
+                    let season = num(e, "season");
+                    let episode = {
+                        let n = num(e, "episode");
+                        if n == 0 { num(e, "number") } else { n }
+                    };
+                    Some(Episode {
+                        id: s(e, "id").unwrap_or_default(),
+                        season,
+                        episode,
+                        name: s(e, "name").unwrap_or_else(|| format!("Episode {episode}")),
+                        overview: s(e, "overview").or_else(|| s(e, "description")),
+                        thumbnail_url: s(e, "thumbnail"),
+                        released: s(e, "released").or_else(|| s(e, "firstAired")),
+                        rating: s(e, "rating"),
+                    })
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    eps.sort_by_key(|e| (e.season, e.episode));
+    eps
+}
+
+fn item_of(v: &Value) -> Option<Item> {
+    let id = s(v, "imdb_id").or_else(|| s(v, "id"))?;
+    let title = s(v, "name")?;
+    let media_type = s(v, "type").unwrap_or_else(|| "movie".to_string());
+    let kind = if media_type == "series" {
+        "Series".to_string()
+    } else {
+        "Movie".to_string()
+    };
+    Some(Item {
+        id,
+        title,
+        year: s(v, "year"),
+        media_type,
+        kind,
+        rating: s(v, "imdbRating"),
+        overview: s(v, "description"),
+        poster_url: s(v, "poster"),
+        backdrop_url: s(v, "background"),
+        genres: {
+            let g = str_list(v, "genre");
+            if g.is_empty() { str_list(v, "genres") } else { g }
+        },
+        cast: str_list(v, "cast"),
+        runtime: s(v, "runtime"),
+        trailer_youtube_id: trailer_id(v),
+        logo_url: s(v, "logo"),
+        directors: str_or_list(v, "director"),
+        writers: str_or_list(v, "writer"),
+        country: s(v, "country"),
+        language: s(v, "language"),
+        awards: s(v, "awards"),
+        status: s(v, "status"),
+        released: s(v, "released"),
+        episodes: episodes_of(v),
+    })
+}
+
+async fn fetch_json(url: &str) -> Result<Value, String> {
+    let resp = client()?
+        .get(url)
+        .send()
+        .await
+        .map_err(|_| "Could not connect to the internet".to_string())?;
+    if !resp.status().is_success() {
+        return Err(format!("Server responded with {}", resp.status().as_u16()));
+    }
+    resp.json::<Value>()
+        .await
+        .map_err(|_| "Received invalid data".to_string())
+}
+
+async fn fetch_rail(title: &str, url: &str) -> Option<Rail> {
+    let data = fetch_json(url).await.ok()?;
+    let items: Vec<Item> = data
+        .get("metas")?
+        .as_array()?
+        .iter()
+        .filter_map(item_of)
+        .filter(|i| i.poster_url.is_some())
+        .take(30)
+        .collect();
+    if items.is_empty() {
+        None
+    } else {
+        Some(Rail {
+            title: title.to_string(),
+            items,
+        })
+    }
+}
+
+#[tauri::command]
+async fn get_home() -> Result<HomeData, String> {
+    if let Ok(cache) = HOME_CACHE.lock() {
+        if let Some(home) = cache.as_ref() {
+            return Ok(home.clone());
+        }
+    }
+    // Core rails fetched in parallel; more rails lazy-load in the
+    // frontend via get_catalog_page as the user scrolls.
+    let specs: [(&str, String); 9] = [
+        ("Trending Movies", format!("{BASE}/catalog/movie/top.json")),
+        ("Trending Series", format!("{BASE}/catalog/series/top.json")),
+        ("Anime", format!("{BASE}/catalog/series/top/genre=Animation.json")),
+        ("Action Movies", format!("{BASE}/catalog/movie/top/genre=Action.json")),
+        ("Drama Series", format!("{BASE}/catalog/series/top/genre=Drama.json")),
+        ("Comedy Movies", format!("{BASE}/catalog/movie/top/genre=Comedy.json")),
+        ("Horror Movies", format!("{BASE}/catalog/movie/top/genre=Horror.json")),
+        ("Sci-Fi Movies", format!("{BASE}/catalog/movie/top/genre=Sci-Fi.json")),
+        ("Thriller Movies", format!("{BASE}/catalog/movie/top/genre=Thriller.json")),
+    ];
+    let mut handles = Vec::new();
+    for (title, url) in specs.into_iter() {
+        handles.push(tauri::async_runtime::spawn(async move {
+            fetch_rail(title, &url).await
+        }));
+    }
+    let mut rails: Vec<Rail> = Vec::new();
+    for h in handles {
+        if let Ok(Some(rail)) = h.await {
+            rails.push(rail);
+        }
+    }
+    if rails.is_empty() {
+        return Err("Could not load content. Check your connection and try again.".to_string());
+    }
+    let hero = rails
+        .iter()
+        .flat_map(|r| r.items.iter())
+        .find(|i| i.backdrop_url.is_some() && i.overview.is_some())
+        .cloned();
+    let home = HomeData { hero, rails };
+    if let Ok(mut cache) = HOME_CACHE.lock() {
+        *cache = Some(home.clone());
+    }
+    Ok(home)
+}
+
+/// One catalog page (50 items) for infinite scroll / lazy rails.
+/// Cinemeta extras verified 2026-12-14:
+///   catalog/movie/top/skip=50.json, genre=Action&skip=50,
+///   search=batman, deep pagination to skip=1000+.
+#[tauri::command]
+async fn get_catalog_page(
+    media_type: String,
+    genre: Option<String>,
+    skip: u32,
+    search: Option<String>,
+) -> Result<Vec<Item>, String> {
+    let kind = if media_type == "series" { "series" } else { "movie" };
+    let mut extras: Vec<String> = Vec::new();
+    if let Some(q) = search.as_deref().map(str::trim).filter(|q| !q.is_empty()) {
+        extras.push(format!("search={}", url_encode(q)));
+    }
+    if let Some(g) = genre.as_deref().map(str::trim).filter(|g| !g.is_empty()) {
+        if !g.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == ' ') {
+            return Err("Invalid genre".to_string());
+        }
+        extras.push(format!("genre={}", url_encode(g)));
+    }
+    if skip > 0 {
+        extras.push(format!("skip={skip}"));
+    }
+    let url = if extras.is_empty() {
+        format!("{BASE}/catalog/{kind}/top.json")
+    } else {
+        format!("{BASE}/catalog/{kind}/top/{}.json", extras.join("&"))
+    };
+    if let Ok(cache) = PAGE_CACHE.lock() {
+        if let Some(items) = cache.as_ref().and_then(|m| m.get(&url)) {
+            return Ok(items.clone());
+        }
+    }
+    let data = fetch_json(&url).await?;
+    let items: Vec<Item> = data
+        .get("metas")
+        .and_then(|m| m.as_array())
+        .map(|a| {
+            a.iter()
+                .filter_map(item_of)
+                .filter(|i| i.poster_url.is_some())
+                .collect()
+        })
+        .unwrap_or_default();
+    if let Ok(mut cache) = PAGE_CACHE.lock() {
+        cache
+            .get_or_insert_with(HashMap::new)
+            .insert(url, items.clone());
+    }
+    Ok(items)
+}
+
+// ---------- smart search ----------
+// Progressive shortening: a full romaji title often matches nothing in
+// Cinemeta, while its first words do (verified 2026-12-14:
+// "Class de 2-banme" -> tt37532971). AniList/Jikan are best-effort
+// anime fallbacks only (both were unreachable from the dev network).
+
+fn norm_tokens(t: &str) -> Vec<String> {
+    t.to_lowercase()
+        .split(|c: char| !c.is_alphanumeric())
+        .filter(|w| !w.is_empty())
+        .map(|w| w.to_string())
+        .collect()
+}
+
+fn query_variants(query: &str) -> Vec<String> {
+    let words: Vec<&str> = query.split_whitespace().collect();
+    let mut out: Vec<String> = Vec::new();
+    let mut push = |v: String| {
+        let v = v.trim().to_string();
+        if v.len() >= 2 && !out.iter().any(|x| x.eq_ignore_ascii_case(&v)) {
+            out.push(v);
+        }
+    };
+    push(query.to_string());
+    for n in [4usize, 3, 2] {
+        if words.len() > n {
+            push(words[..n].join(" "));
+        }
+    }
+    // Punctuation-free variant ("2-banme" -> "2 banme" handled by tokens,
+    // but Cinemeta search is literal, so try the cleaned form too).
+    let cleaned = norm_tokens(query).join(" ");
+    if cleaned != query.to_lowercase() {
+        push(cleaned.clone());
+        let cw: Vec<&str> = cleaned.split_whitespace().collect();
+        for n in [4usize, 3, 2] {
+            if cw.len() > n {
+                push(cw[..n].join(" "));
+            }
+        }
+    }
+    out
+}
+
+fn fuzzy_score(query_tokens: &[String], title: &str) -> i64 {
+    if query_tokens.is_empty() {
+        return 0;
+    }
+    let tt = norm_tokens(title);
+    if tt.is_empty() {
+        return 0;
+    }
+    let mut score: i64 = 0;
+    for q in query_tokens {
+        if tt.iter().any(|w| w == q) {
+            score += 10;
+        } else if q.len() >= 4 && tt.iter().any(|w| w.starts_with(q.as_str()) || q.starts_with(w.as_str())) {
+            score += 6;
+        } else if q.len() >= 5 && tt.iter().any(|w| levenshtein_le1(q, w)) {
+            score += 4;
+        }
+    }
+    // Bonus when the title starts with the query's first tokens in order.
+    let lead = query_tokens.iter().zip(tt.iter()).take_while(|(a, b)| a == b).count();
+    score += (lead as i64) * 3;
+    if tt.join(" ") == query_tokens.join(" ") {
+        score += 50;
+    }
+    score
+}
+
+fn levenshtein_le1(a: &str, b: &str) -> bool {
+    let (a, b): (Vec<char>, Vec<char>) = (a.chars().collect(), b.chars().collect());
+    if a.len().abs_diff(b.len()) > 1 {
+        return false;
+    }
+    let mut i = 0;
+    let mut j = 0;
+    let mut edits = 0;
+    while i < a.len() && j < b.len() {
+        if a[i] == b[j] {
+            i += 1;
+            j += 1;
+        } else {
+            edits += 1;
+            if edits > 1 {
+                return false;
+            }
+            if a.len() > b.len() {
+                i += 1;
+            } else if b.len() > a.len() {
+                j += 1;
+            } else {
+                i += 1;
+                j += 1;
+            }
+        }
+    }
+    edits + (a.len() - i) + (b.len() - j) <= 1
+}
+
+fn blank_item(id: String, title: String, media_type: &str) -> Item {
+    Item {
+        id,
+        title,
+        year: None,
+        media_type: media_type.to_string(),
+        kind: if media_type == "series" { "Series".into() } else { "Movie".into() },
+        rating: None,
+        overview: None,
+        poster_url: None,
+        backdrop_url: None,
+        genres: vec!["Animation".to_string()],
+        cast: Vec::new(),
+        runtime: None,
+        trailer_youtube_id: None,
+        logo_url: None,
+        directors: Vec::new(),
+        writers: Vec::new(),
+        country: None,
+        language: None,
+        awards: None,
+        status: None,
+        released: None,
+        episodes: Vec::new(),
+    }
+}
+
+async fn anilist_search(query: &str) -> Vec<Item> {
+    let gql = "query ($s: String) { Page(perPage: 12) { media(search: $s, type: ANIME, sort: SEARCH_MATCH) { id idMal title { romaji english native } coverImage { extraLarge large } bannerImage seasonYear averageScore episodes format description(asHtml: false) genres status duration } } }";
+    let body = serde_json::json!({ "query": gql, "variables": { "s": query } });
+    let resp = match client() {
+        Ok(c) => c.post("https://graphql.anilist.co").json(&body).send().await,
+        Err(_) => return Vec::new(),
+    };
+    let Ok(resp) = resp else { return Vec::new() };
+    if !resp.status().is_success() {
+        return Vec::new();
+    }
+    let Ok(data) = resp.json::<Value>().await else { return Vec::new() };
+    let Some(arr) = data.pointer("/data/Page/media").and_then(|x| x.as_array()) else {
+        return Vec::new();
+    };
+    arr.iter()
+        .filter_map(|m| {
+            let id = m.get("id")?.as_i64()?;
+            let title = m
+                .pointer("/title/english")
+                .and_then(|x| x.as_str())
+                .or_else(|| m.pointer("/title/romaji").and_then(|x| x.as_str()))?
+                .to_string();
+            let is_movie = s(m, "format").as_deref() == Some("MOVIE");
+            let mut item = blank_item(format!("anilist:{id}"), title, if is_movie { "movie" } else { "series" });
+            item.year = m.get("seasonYear").and_then(|x| x.as_i64()).map(|y| y.to_string());
+            item.rating = m.get("averageScore").and_then(|x| x.as_f64()).map(|v| format!("{:.1}", v / 10.0));
+            item.overview = s(m, "description").map(|d| {
+                d.replace("<br>", " ").replace("<i>", "").replace("</i>", "")
+            });
+            item.poster_url = m.pointer("/coverImage/extraLarge").and_then(|x| x.as_str()).map(|x| x.to_string())
+                .or_else(|| m.pointer("/coverImage/large").and_then(|x| x.as_str()).map(|x| x.to_string()));
+            item.backdrop_url = s(m, "bannerImage");
+            let g = str_list(m, "genres");
+            if !g.is_empty() {
+                item.genres = {
+                    let mut v = vec!["Animation".to_string()];
+                    v.extend(g.into_iter().filter(|x| x != "Animation"));
+                    v
+                };
+            }
+            item.status = s(m, "status");
+            if let Some(eps) = m.get("episodes").and_then(|x| x.as_i64()) {
+                if eps > 1 && !is_movie {
+                    item.episodes = (1..=eps)
+                        .map(|e| Episode {
+                            id: format!("anilist:{id}:1:{e}"),
+                            season: 1,
+                            episode: e,
+                            name: format!("Episode {e}"),
+                            overview: None,
+                            thumbnail_url: None,
+                            released: None,
+                            rating: None,
+                        })
+                        .collect();
+                }
+            }
+            Some(item)
+        })
+        .collect()
+}
+
+async fn jikan_search(query: &str) -> Vec<Item> {
+    let url = format!(
+        "https://api.jikan.moe/v4/anime?q={}&limit=12&order_by=score&sort=desc",
+        url_encode(query)
+    );
+    let Ok(data) = fetch_json(&url).await else { return Vec::new() };
+    let Some(arr) = data.get("data").and_then(|x| x.as_array()) else {
+        return Vec::new();
+    };
+    arr.iter()
+        .filter_map(|m| {
+            let id = m.get("mal_id")?.as_i64()?;
+            let title = s(m, "title_english").or_else(|| s(m, "title"))?;
+            let is_movie = s(m, "type").as_deref() == Some("Movie");
+            let mut item = blank_item(format!("mal:{id}"), title, if is_movie { "movie" } else { "series" });
+            item.year = m.get("year").and_then(|x| x.as_i64()).map(|y| y.to_string())
+                .or_else(|| m.pointer("/aired/prop/from/year").and_then(|x| x.as_i64()).map(|y| y.to_string()));
+            item.rating = m.get("score").and_then(|x| x.as_f64()).map(|v| format!("{v:.1}"));
+            item.overview = s(m, "synopsis");
+            item.poster_url = m.pointer("/images/jpg/large_image_url").and_then(|x| x.as_str()).map(|x| x.to_string())
+                .or_else(|| m.pointer("/images/jpg/image_url").and_then(|x| x.as_str()).map(|x| x.to_string()));
+            item.status = s(m, "status");
+            if let Some(eps) = m.get("episodes").and_then(|x| x.as_i64()) {
+                if eps > 1 && !is_movie {
+                    item.episodes = (1..=eps)
+                        .map(|e| Episode {
+                            id: format!("mal:{id}:1:{e}"),
+                            season: 1,
+                            episode: e,
+                            name: format!("Episode {e}"),
+                            overview: None,
+                            thumbnail_url: None,
+                            released: None,
+                            rating: None,
+                        })
+                        .collect();
+                }
+            }
+            Some(item)
+        })
+        .collect()
+}
+
+/// Smart title search: progressive query shortening against Cinemeta
+/// (movie + series), token/fuzzy re-ranking, AniList then Jikan anime
+/// fallback when the catalog has no strong match. Results are merged
+/// and deduped; catalog (IMDb) items rank above anime-database items
+/// with equal score because they can actually play via embed servers.
+#[tauri::command]
+async fn search_titles(query: String) -> Result<Vec<Item>, String> {
+    let query = query.trim().to_string();
+    if query.is_empty() {
+        return Ok(Vec::new());
+    }
+    let qtokens = norm_tokens(&query);
+    let variants = query_variants(&query);
+    let mut handles = Vec::new();
+    for (vi, v) in variants.iter().enumerate() {
+        for kind in ["movie", "series"] {
+            let url = format!("{BASE}/catalog/{kind}/top/search={}.json", url_encode(v));
+            handles.push(tauri::async_runtime::spawn(async move {
+                let items = fetch_json(&url)
+                    .await
+                    .ok()
+                    .and_then(|d| {
+                        d.get("metas").and_then(|m| m.as_array()).map(|a| {
+                            a.iter().filter_map(item_of).filter(|i| i.poster_url.is_some()).collect::<Vec<_>>()
+                        })
+                    })
+                    .unwrap_or_default();
+                (vi, items)
+            }));
+        }
+    }
+    // (score, variant index, item); keep best score per id.
+    let mut best: HashMap<String, (i64, usize, Item)> = HashMap::new();
+    for h in handles {
+        if let Ok((vi, items)) = h.await {
+            for item in items {
+                let score = fuzzy_score(&qtokens, &item.title);
+                // Shorter-variant-only hits still count, slightly less.
+                let score = score - (vi as i64) * 2;
+                let entry = best.entry(item.id.clone()).or_insert((i64::MIN, vi, item.clone()));
+                if score > entry.0 {
+                    *entry = (score, vi, item);
+                }
+            }
+        }
+    }
+    let mut ranked: Vec<(i64, Item)> = best.into_values().map(|(sc, _, it)| (sc, it)).collect();
+    let strong = ranked.iter().any(|(sc, _)| *sc >= 20);
+    if !strong || ranked.len() < 3 {
+        let mut anime = anilist_search(&query).await;
+        if anime.is_empty() {
+            // Jikan with the full title, then a shortened variant.
+            anime = jikan_search(&query).await;
+            if anime.is_empty() {
+                if let Some(short) = variants.get(1) {
+                    anime = jikan_search(short).await;
+                }
+            }
+        }
+        for item in anime {
+            if ranked.iter().any(|(_, i)| i.id == item.id) {
+                continue;
+            }
+            // Anime DB titles match the romaji query literally, so they
+            // score high; keep them just below an equal catalog hit.
+            let score = fuzzy_score(&qtokens, &item.title) - 1;
+            ranked.push((score, item));
+        }
+    }
+    ranked.sort_by(|a, b| {
+        b.0.cmp(&a.0).then_with(|| {
+            b.1.rating
+                .as_deref()
+                .unwrap_or("0")
+                .parse::<f64>()
+                .unwrap_or(0.0)
+                .partial_cmp(&a.1.rating.as_deref().unwrap_or("0").parse::<f64>().unwrap_or(0.0))
+                .unwrap_or(std::cmp::Ordering::Equal)
+        })
+    });
+    Ok(ranked.into_iter().map(|(_, i)| i).take(60).collect())
+}
+
+#[tauri::command]
+async fn get_details(id: String, media_type: String) -> Result<Item, String> {
+    let kind = if media_type == "series" { "series" } else { "movie" };
+    let key = format!("{kind}/{id}");
+    if let Ok(cache) = DETAILS_CACHE.lock() {
+        if let Some(item) = cache.as_ref().and_then(|m| m.get(&key)) {
+            return Ok(item.clone());
+        }
+    }
+    let url = format!("{BASE}/meta/{kind}/{id}.json");
+    let data = fetch_json(&url).await?;
+    let meta = data.get("meta").ok_or("Title not found")?;
+    let item = item_of(meta).ok_or_else(|| "Title not found".to_string())?;
+    if let Ok(mut cache) = DETAILS_CACHE.lock() {
+        cache
+            .get_or_insert_with(HashMap::new)
+            .insert(key, item.clone());
+    }
+    Ok(item)
+}
+
+/// Fetch a user-added source manifest (Stremio addon protocol).
+/// Returns the parsed manifest JSON; the frontend validates name/resources.
+#[tauri::command]
+async fn get_manifest(url: String) -> Result<Value, String> {
+    let url = url.trim().to_string();
+    if !url.starts_with("https://") && !url.starts_with("http://") {
+        return Err("Source URL must start with http:// or https://".to_string());
+    }
+    fetch_json(&url).await
+}
+
+/// Fetch streams for a title/episode from a user-added source.
+/// id is an IMDb id, or imdb:season:episode for an episode.
+#[tauri::command]
+async fn get_streams(base_url: String, media_type: String, id: String) -> Result<Value, String> {
+    let mut base = base_url.trim().trim_end_matches('/').to_string();
+    if let Some(stripped) = base.strip_suffix("/manifest.json") {
+        base = stripped.to_string();
+    }
+    if !base.starts_with("https://") && !base.starts_with("http://") {
+        return Err("Source URL must start with http:// or https://".to_string());
+    }
+    let kind = if media_type == "series" { "series" } else { "movie" };
+    let url = format!("{base}/stream/{kind}/{id}.json");
+    fetch_json(&url).await
+}
+
+
+// ---------- native providers (Rust) ----------
+// Provider engine: curated native re-implementations of CloudStream
+// sources (search + links over plain HTTP) plus a generic best-effort
+// engine for repository extensions whose icon reveals their domain.
+// Embed links are played in an iframe by the frontend (WebView2 is a
+// real browser), never faked as direct streams.
+
+#[derive(Debug, Clone, Serialize)]
+pub struct ProviderResult {
+    pub provider: String,
+    pub title: String,
+    pub url: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct ProviderStream {
+    pub provider: String,
+    pub name: String,
+    pub quality: Option<String>,
+    pub url: String,
+    pub kind: String, // "embed" | "direct"
+    /// Page the stream was extracted from; CDNs often 403 without it
+    /// as Referer, so the frontend plays these through the local
+    /// mivo-stream proxy which replays it.
+    pub referer: Option<String>,
+}
+
+
+fn url_encode(q: &str) -> String {
+    let mut out = String::new();
+    for b in q.bytes() {
+        match b {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => {
+                out.push(b as char)
+            }
+            b' ' => out.push('+'),
+            _ => out.push_str(&format!("%{b:02X}")),
+        }
+    }
+    out
+}
+
+
+fn html_unescape(t: &str) -> String {
+    t.replace("&amp;", "&")
+        .replace("&quot;", "\"")
+        .replace("&#039;", "'")
+        .replace("&lt;", "<")
+        .replace("&gt;", ">")
+}
+
+/// Percent-decode a URL path segment for display/matching.
+fn pct_decode(t: &str) -> String {
+    let bytes = t.as_bytes();
+    let mut out: Vec<u8> = Vec::new();
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'%' && i + 2 < bytes.len() {
+            if let Ok(n) = u8::from_str_radix(&t[i + 1..i + 3], 16) {
+                out.push(n);
+                i += 3;
+                continue;
+            }
+        }
+        out.push(bytes[i]);
+        i += 1;
+    }
+    String::from_utf8_lossy(&out).to_string()
+}
+
+// ---------- generic native provider engine ----------
+// CloudStream .cs3 plugins are Android dex and cannot run in Tauri.
+// Instead, each source is re-implemented natively: a curated spec
+// (base URL + search templates + watch suffixes) drives one generic
+// engine that searches the site, parses result anchors, opens the
+// title page and extracts embed iframes / direct streams. Extensions
+// without a curated spec still get a best-effort attempt when their
+// repository icon reveals the site domain (favicon service parameter
+// or site-hosted icon) — those are labelled honestly in the UI and
+// only curated, verified providers are marked Ready.
+
+#[derive(Clone, Copy)]
+struct ProviderSpec {
+    internal: &'static str,
+    name: &'static str,
+    language: &'static str,
+    base: &'static str,
+    /// Mirror base URLs tried after `base` (sites move domains often).
+    mirrors: &'static [&'static str],
+    /// Search URL templates; "{q}" is replaced with the encoded query.
+    search: &'static [&'static str],
+    /// Suffixes appended to a title page to reach its watch page.
+    watch: &'static [&'static str],
+    verified: bool,
+}
+
+const PROVIDERS: &[ProviderSpec] = &[
+    ProviderSpec {
+        internal: "TopCinema", name: "TopCinema", language: "ar",
+        base: "https://topcineema.com", mirrors: &[],
+        search: &["/?s={q}"],
+        watch: &["/watch/"],
+        verified: true,
+    },
+    ProviderSpec { internal: "Egibest", name: "EgyBest", language: "ar",
+        base: "https://egybesttv.net", mirrors: &["https://egybest.co.in", "https://egybest.vip"], search: &["/?s={q}"], watch: &["/watch/", ""], verified: true },
+    ProviderSpec { internal: "EgyBest", name: "EgyBest", language: "ar",
+        base: "https://egybest.co.in", mirrors: &["https://egybest.vip", "https://egybesttv.net"], search: &["/search/{q}", "/?s={q}"], watch: &["/watch/", ""], verified: false },
+    ProviderSpec { internal: "Aradrama", name: "Aradrama", language: "ar",
+        base: "https://aradramatv.cc", mirrors: &[], search: &["/?s={q}"], watch: &["/watch/", ""], verified: true },
+    ProviderSpec { internal: "Lodynet", name: "Lodynet", language: "ar",
+        base: "https://lodynet.top", mirrors: &[], search: &["/?s={q}"], watch: &["/watch/", ""], verified: true },
+    ProviderSpec { internal: "ConanAraby", name: "Conan Araby", language: "ar",
+        base: "https://conanaraby.com", mirrors: &[], search: &["/?s={q}"], watch: &["/watch/", ""], verified: true },
+    ProviderSpec { internal: "Aflaam", name: "Aflaam", language: "ar",
+        base: "https://aflaam.com", mirrors: &[], search: &["/search?q={q}", "/?s={q}"], watch: &["/watch/", ""], verified: false },
+    ProviderSpec { internal: "StarDima", name: "StarDima", language: "ar",
+        base: "https://www.stardima.com", mirrors: &[], search: &["/?s={q}", "/search?q={q}"], watch: &["/watch/", ""], verified: false },
+    ProviderSpec { internal: "Anime4up", name: "Anime4up", language: "ar",
+        base: "https://anime4up.bond", mirrors: &["https://anime4up.tv", "https://anime4up.cc"], search: &["/?s={q}"], watch: &["/watch/", ""], verified: false },
+    ProviderSpec { internal: "Faselhd", name: "FaselHD", language: "ar",
+        base: "https://faselhd.tv", mirrors: &["https://faselhd.online", "https://faselhd.club", "https://faselhd.co", "https://faselhd.cc"], search: &["/?s={q}", "/search?q={q}"], watch: &["/watch/", ""], verified: false },
+    ProviderSpec { internal: "FaselHDX", name: "FaselHD", language: "ar",
+        base: "https://faselhd.tv", mirrors: &["https://faselhd.online", "https://faselhd.club", "https://faselhd.co", "https://faselhd.cc"], search: &["/?s={q}", "/search?q={q}"], watch: &["/watch/", ""], verified: false },
+    ProviderSpec { internal: "Wecima", name: "Wecima", language: "ar",
+        base: "https://wecima.cc", mirrors: &["https://wecima.ac", "https://wecima.tv"], search: &["/search?q={q}", "/?s={q}"], watch: &["/watch/", ""], verified: false },
+    ProviderSpec { internal: "MyCimaProvider", name: "MyCima", language: "ar",
+        base: "https://mycima.io", mirrors: &["https://mycima.cc", "https://mycima.tv"], search: &["/?s={q}", "/search?q={q}"], watch: &["/watch/", ""], verified: false },
+    ProviderSpec { internal: "Shahid4u", name: "Shahid4u", language: "ar",
+        base: "https://shahid4u.com", mirrors: &["https://shahid4u.net", "https://shahid4u.cc"], search: &["/?s={q}", "/search?q={q}"], watch: &["/watch/", ""], verified: false },
+    ProviderSpec { internal: "Cimalight", name: "Cimalight", language: "ar",
+        base: "https://cimalight.com", mirrors: &[], search: &["/?s={q}", "/search?q={q}"], watch: &["/watch/", ""], verified: false },
+    ProviderSpec { internal: "cinemana", name: "Cinemana", language: "ar",
+        base: "https://cinemana.shabakaty.com", mirrors: &[], search: &["/search?q={q}", "/?s={q}"], watch: &["/watch/", ""], verified: false },
+    ProviderSpec { internal: "Topcima", name: "TopCinema", language: "ar",
+        base: "https://web.topcinema.io", mirrors: &[], search: &["/?s={q}"], watch: &["/watch/", ""], verified: false },
+    ProviderSpec { internal: "Topcinema", name: "TopCinema", language: "ar",
+        base: "https://web8.topcinema.cam", mirrors: &[], search: &["/?s={q}"], watch: &["/watch/", ""], verified: false },
+    ProviderSpec { internal: "HiAnime", name: "HiAnime", language: "en",
+        base: "https://hianime.fm", mirrors: &[], search: &["/search?keyword={q}", "/search?q={q}"], watch: &[""], verified: true },
+    ProviderSpec { internal: "AnimeGG", name: "AnimeGG", language: "en",
+        base: "https://www.animegg.org", mirrors: &[], search: &["/search?q={q}"], watch: &[""], verified: true },
+    ProviderSpec { internal: "GogoAnime", name: "GogoAnime", language: "en",
+        base: "https://gogoanime.by", mirrors: &[], search: &["/?s={q}"], watch: &["/watch/", ""], verified: true },
+    ProviderSpec { internal: "Reanime", name: "Reanime", language: "en",
+        base: "https://reanime.cz", mirrors: &[], search: &["/search?q={q}"], watch: &[""], verified: true },
+    ProviderSpec { internal: "SuperStream", name: "SuperStream", language: "en",
+        base: "https://www.showbox.media", mirrors: &[], search: &["/search?q={q}", "/?s={q}"], watch: &["/watch/", ""], verified: false },
+];
+
+const GENERIC_SEARCH: &[&str] = &["/?s={q}", "/search?q={q}", "/search/{q}"];
+const GENERIC_WATCH: &[&str] = &["/watch/", "/watch", ""];
+
+fn provider_client() -> Result<reqwest::Client, String> {
+    reqwest::Client::builder()
+        .timeout(Duration::from_secs(6))
+        .user_agent("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36")
+        .build()
+        .map_err(|e| e.to_string())
+}
+
+async fn fetch_page(url: &str) -> Result<String, String> {
+    fetch_page_ref(url, None).await
+}
+
+async fn fetch_page_ref(url: &str, referer: Option<&str>) -> Result<String, String> {
+    let mut req = provider_client()?
+        .get(url)
+        .header("Accept-Language", "ar,en;q=0.8")
+        .header("Accept", "text/html,application/xhtml+xml,application/json;q=0.9,*/*;q=0.8")
+        .header("sec-ch-ua", "\"Chromium\";v=\"124\", \"Google Chrome\";v=\"124\", \"Not-A.Brand\";v=\"99\"")
+        .header("sec-ch-ua-mobile", "?0")
+        .header("sec-ch-ua-platform", "\"Windows\"");
+    if let Some(r) = referer {
+        req = req.header("Referer", r);
+    }
+    let resp = req.send().await.map_err(|e| e.to_string())?;
+    if !resp.status().is_success() {
+        return Err(format!("HTTP {}", resp.status().as_u16()));
+    }
+    resp.text().await.map_err(|e| e.to_string())
+}
+
+pub(crate) fn host_of(url: &str) -> String {
+    let rest = url.split("://").nth(1).unwrap_or(url);
+    rest.split('/').next().unwrap_or("").split('?').next().unwrap_or("")
+        .trim_start_matches("www.").to_lowercase()
+}
+
+pub(crate) fn absolutize(base: &str, href: &str) -> Option<String> {
+    let href = html_unescape(href.trim());
+    if href.is_empty() || href.starts_with('#') || href.starts_with("javascript:")
+        || href.starts_with("mailto:") || href.starts_with("magnet:") {
+        return None;
+    }
+    if href.starts_with("http://") || href.starts_with("https://") {
+        return Some(href);
+    }
+    let scheme = if base.starts_with("http://") { "http" } else { "https" };
+    if let Some(rest) = href.strip_prefix("//") {
+        return Some(format!("{scheme}://{rest}"));
+    }
+    let origin = format!("{scheme}://{}", host_of(base));
+    if href.starts_with('/') {
+        return Some(format!("{origin}{href}"));
+    }
+    Some(format!("{}/{}", base.trim_end_matches('/'), href))
+}
+
+fn attr_of(tag: &str, name: &str) -> Option<String> {
+    for quote in ['"', '\''] {
+        let needle = format!("{name}={quote}");
+        if let Some(i) = tag.to_lowercase().find(&needle) {
+            let after = &tag[i + needle.len()..];
+            if let Some(j) = after.find(quote) {
+                return Some(html_unescape(&after[..j]));
+            }
+        }
+    }
+    None
+}
+
+fn strip_tags(html: &str) -> String {
+    let mut out = String::new();
+    let mut in_tag = false;
+    for c in html.chars() {
+        match c {
+            '<' => in_tag = true,
+            '>' => { in_tag = false; out.push(' '); }
+            _ if !in_tag => out.push(c),
+            _ => {}
+        }
+    }
+    html_unescape(&out).split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+/// (href, visible text or title/alt) for every anchor, document order.
+fn anchors(html: &str) -> Vec<(String, String)> {
+    let lower = html.to_lowercase();
+    let mut out = Vec::new();
+    let mut pos = 0usize;
+    while let Some(rel) = lower[pos..].find("<a ") {
+        let start = pos + rel;
+        let Some(gt_rel) = html[start..].find('>') else { break };
+        let tag = &html[start..start + gt_rel];
+        let body_start = start + gt_rel + 1;
+        let body_end = lower[body_start..].find("</a>")
+            .map(|i| body_start + i).unwrap_or(body_start);
+        if let Some(href) = attr_of(tag, "href") {
+            let mut text = strip_tags(&html[body_start..body_end]);
+            if text.is_empty() {
+                text = attr_of(tag, "title").unwrap_or_default();
+            }
+            if text.is_empty() {
+                // Poster-only cards: img alt inside the anchor.
+                let inner = &html[body_start..body_end];
+                if let Some(i) = inner.to_lowercase().find("<img") {
+                    if let Some(j) = inner[i..].find('>') {
+                        text = attr_of(&inner[i..i + j], "alt").unwrap_or_default();
+                    }
+                }
+            }
+            out.push((href, text));
+        }
+        pos = body_end + 4;
+        if pos >= html.len() { break; }
+    }
+    out
+}
+
+const NAV_WORDS: &[&str] = &[
+    "login", "register", "sign", "home", "category", "categories", "genre",
+    "genres", "tag", "tags", "page", "about", "contact", "privacy", "terms",
+    "dmca", "faq", "search", "watch", "download", "trailer", "actor",
+    "director", "country", "year", "quality", "movies", "series", "anime",
+    "cartoon", "tv", "live", "news", "blog", "profile", "settings",
+];
+
+fn parse_results(html: &str, base: &str, internal: &str, query: &str) -> Vec<ProviderResult> {
+    let base_host = host_of(base);
+    let qtokens = norm_tokens(query);
+    let mut seen = std::collections::HashSet::new();
+    let mut scored: Vec<(i64, ProviderResult)> = Vec::new();
+    for (href, text) in anchors(html) {
+        let Some(url) = absolutize(base, &href) else { continue };
+        if host_of(&url) != base_host { continue; }
+        let path = url.split("://").nth(1).unwrap_or("")
+            .splitn(2, '/').nth(1).unwrap_or("")
+            .split('?').next().unwrap_or("").trim_matches('/');
+        if path.is_empty() || path.len() < 4 { continue; }
+        let first = path.split('/').next().unwrap_or("").to_lowercase();
+        if ["category", "categories", "tag", "tags", "genre", "genres", "search",
+            "page", "feed", "author", "actor", "director", "country"]
+            .contains(&first.as_str()) {
+            continue;
+        }
+        if NAV_WORDS.contains(&first.as_str()) && !path.contains('/') { continue; }
+        if url.contains("?s=") || url.contains("/search") || url.ends_with("/watch/")
+            || url.ends_with("/watch") || url.contains("/page/") || url.contains("/feed") {
+            continue;
+        }
+        let slug_title = pct_decode(path.rsplit('/').next().unwrap_or(path))
+            .replace(['-', '_'], " ");
+        let title = if text.chars().count() >= 3 { text } else { slug_title.clone() };
+        if title.chars().count() < 3 { continue; }
+        let clean_url = url.split('#').next().unwrap_or(&url).to_string();
+        if !seen.insert(clean_url.clone()) { continue; }
+        let score = fuzzy_score(&qtokens, &title).max(fuzzy_score(&qtokens, &slug_title));
+        scored.push((score, ProviderResult {
+            provider: internal.to_string(),
+            title,
+            url: clean_url,
+        }));
+    }
+    // Keep query-relevant results when any exist; otherwise return the
+    // first results as-is (site search already filtered server-side).
+    if scored.iter().any(|(s, _)| *s > 0) {
+        scored.retain(|(s, _)| *s > 0);
+        scored.sort_by(|a, b| b.0.cmp(&a.0));
+    }
+    scored.into_iter().map(|(_, r)| r).take(30).collect()
+}
+
+async fn generic_search(
+    internal: &str,
+    base: &str,
+    templates: &[&str],
+    query: &str,
+) -> Result<Vec<ProviderResult>, String> {
+    let mut last_err = "No search page responded".to_string();
+    for tpl in templates {
+        let url = if tpl.starts_with("http") {
+            tpl.replace("{q}", &url_encode(query))
+        } else {
+            format!("{}{}", base.trim_end_matches('/'), tpl.replace("{q}", &url_encode(query)))
+        };
+        match fetch_page(&url).await {
+            Ok(html) => {
+                let results = parse_results(&html, base, internal, query);
+                if !results.is_empty() {
+                    return Ok(results);
+                }
+                last_err = "No results on search page".to_string();
+            }
+            Err(e) => last_err = e,
+        }
+    }
+    Err(last_err)
+}
+
+const AD_HOSTS: &[&str] = &[
+    "youtube.com", "youtu.be", "facebook.com", "twitter.com", "x.com",
+    "instagram.com", "t.me", "telegram", "doubleclick", "googlesyndication",
+    "googleadservices", "popads", "propellerads", "adsterra", "exoclick",
+    "juicyads", "trafficjunky", "hilltopads", "clickadu", "pushground",
+];
+
+fn quality_of_url(url: &str) -> Option<String> {
+    for q in ["2160", "1080", "720", "480", "360"] {
+        if url.contains(q) {
+            return Some(format!("{q}p"));
+        }
+    }
+    None
+}
+
+// ---------- stream extraction: video only, no embed UI ----------
+// The user asked for just the video from the server, played in Mivo's
+// own player. So embed pages are opened server-side and mined for the
+// direct .m3u8/.mp4: iframe chains are followed with browser headers
+// and Referer, JS configs are scanned through decoding layers
+// (escaped slashes/unicode, base64 blobs, atob(), Dean Edwards
+// eval-packed scripts), and known gate APIs are followed (data-api
+// JSON src, window.CFG playerUrl + metaApi stream host). Direct
+// streams carry the page they came from as `referer`; the frontend
+// plays them through the local mivo-stream proxy (below) so CDN
+// Referer/CORS checks pass. The iframe embed remains only as a
+// fallback when extraction finds nothing.
+
+fn unescape_js(t: &str) -> String {
+    t.replace("\\/", "/")
+        .replace("\\u0026", "&")
+        .replace("\\u002F", "/")
+        .replace("\\u002f", "/")
+        .replace("&amp;", "&")
+        .replace("&quot;", "\"")
+        .replace("&#039;", "'")
+}
+
+/// Decode base64-ish blobs (standard + urlsafe, padded or not).
+fn b64_decode(t: &str) -> Option<String> {
+    use base64::Engine;
+    let clean: String = t.chars().filter(|c| !c.is_whitespace()).collect();
+    for engine in [
+        &base64::engine::general_purpose::STANDARD,
+        &base64::engine::general_purpose::URL_SAFE,
+        &base64::engine::general_purpose::STANDARD_NO_PAD,
+        &base64::engine::general_purpose::URL_SAFE_NO_PAD,
+    ] {
+        if let Ok(bytes) = engine.decode(&clean) {
+            if let Ok(text) = String::from_utf8(bytes) {
+                return Some(text);
+            }
+        }
+    }
+    None
+}
+
+/// Dean Edwards packer: eval(function(p,a,c,k,e,d){...}('payload',radix,count,'kw|kw'.split('|')))
+fn unpack_packed(html: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut pos = 0usize;
+    while let Some(rel) = html[pos..].find("eval(function(p,a,c,k,e") {
+        let start = pos + rel;
+        let seg = &html[start..];
+        // payload is the first quoted string after "}("
+        let Some(open) = seg.find("}('").or_else(|| seg.find("}(\"")) else { break };
+        let quote = seg.as_bytes()[open + 2] as char;
+        let payload_start = open + 3;
+        let mut payload = String::new();
+        let mut chars = seg[payload_start..].chars().peekable();
+        let mut consumed = 0usize;
+        while let Some(c) = chars.next() {
+            consumed += c.len_utf8();
+            if c == '\\' {
+                if let Some(n) = chars.next() {
+                    consumed += n.len_utf8();
+                    payload.push(n);
+                }
+            } else if c == quote {
+                break;
+            } else {
+                payload.push(c);
+            }
+        }
+        let rest = &seg[payload_start + consumed..];
+        // ,radix,count,'keywords'.split('|')
+        let parts: Vec<&str> = rest.splitn(4, ',').collect();
+        if parts.len() == 4 {
+            if let (Ok(radix), Ok(_count)) = (
+                parts[1].trim().parse::<u32>(),
+                parts[2].trim().parse::<u32>(),
+            ) {
+                if let Some(kw_start) = parts[3].find(['\'', '"']) {
+                    let q = parts[3].as_bytes()[kw_start] as char;
+                    if let Some(kw_end) = parts[3][kw_start + 1..].find(q) {
+                        let keywords: Vec<&str> =
+                            parts[3][kw_start + 1..kw_start + 1 + kw_end].split('|').collect();
+                        let decode_word = |w: &str| -> String {
+                            let mut n: usize = 0;
+                            for c in w.chars() {
+                                let d = match c {
+                                    '0'..='9' => c as usize - '0' as usize,
+                                    'a'..='z' => c as usize - 'a' as usize + 10,
+                                    'A'..='Z' => c as usize - 'A' as usize + 36,
+                                    _ => return w.to_string(),
+                                };
+                                if d >= radix as usize {
+                                    return w.to_string();
+                                }
+                                n = n * radix as usize + d;
+                            }
+                            keywords
+                                .get(n)
+                                .filter(|k| !k.is_empty())
+                                .map(|k| k.to_string())
+                                .unwrap_or_else(|| w.to_string())
+                        };
+                        let mut text = String::new();
+                        let mut word = String::new();
+                        for c in payload.chars() {
+                            if c.is_ascii_alphanumeric() || c == '_' {
+                                word.push(c);
+                            } else {
+                                if !word.is_empty() {
+                                    text.push_str(&decode_word(&word));
+                                    word.clear();
+                                }
+                                text.push(c);
+                            }
+                        }
+                        if !word.is_empty() {
+                            text.push_str(&decode_word(&word));
+                        }
+                        out.push(text);
+                    }
+                }
+            }
+        }
+        pos = start + 10;
+        if pos >= html.len() {
+            break;
+        }
+    }
+    out
+}
+
+/// Text layers worth scanning for stream URLs: the page itself, its
+/// JS-unescaped form, decoded base64 blobs / atob() payloads, and
+/// eval-packed scripts unpacked.
+fn decode_layers(html: &str) -> Vec<String> {
+    let mut layers = vec![html.to_string(), unescape_js(html)];
+    for text in unpack_packed(html) {
+        layers.push(unescape_js(&text));
+    }
+    // Long base64-ish tokens anywhere (player configs hide URLs there).
+    let mut token = String::new();
+    let mut tokens: Vec<String> = Vec::new();
+    for c in html.chars() {
+        if c.is_ascii_alphanumeric() || matches!(c, '+' | '/' | '=' | '-' | '_') {
+            token.push(c);
+        } else {
+            if token.len() >= 40 {
+                tokens.push(std::mem::take(&mut token));
+            } else {
+                token.clear();
+            }
+        }
+    }
+    if token.len() >= 40 {
+        tokens.push(token);
+    }
+    for t in tokens.into_iter().take(80) {
+        if let Some(decoded) = b64_decode(&t) {
+            if decoded.contains("http") || decoded.contains(".m3u8") || decoded.contains(".mp4") {
+                layers.push(unescape_js(&decoded));
+                // Double-encoded blobs exist; one more round.
+                if let Some(again) = b64_decode(decoded.trim()) {
+                    if again.contains("http") {
+                        layers.push(unescape_js(&again));
+                    }
+                }
+            }
+        }
+    }
+    layers
+}
+
+fn extract_streams(html: &str, base: &str, internal: &str) -> Vec<ProviderStream> {
+    let mut out: Vec<ProviderStream> = Vec::new();
+    let mut seen = std::collections::HashSet::new();
+    let mut push = |out: &mut Vec<ProviderStream>, raw: &str, kind: &str, name: &str| {
+        if let Some(url) = absolutize(base, raw) {
+            let host = host_of(&url);
+            if AD_HOSTS.iter().any(|a| host.contains(a)) {
+                return;
+            }
+            if seen.insert(url.clone()) {
+                out.push(ProviderStream {
+                    provider: internal.to_string(),
+                    name: name.to_string(),
+                    quality: quality_of_url(&url),
+                    url,
+                    kind: kind.to_string(),
+                    referer: None,
+                });
+            }
+        }
+    };
+    let lower = html.to_lowercase();
+    // iframes (embed players) + video/source tags (direct).
+    for (tag_name, kind, name) in [("<iframe", "embed", "Watch"), ("<video", "direct", "Direct"), ("<source", "direct", "Direct")] {
+        let mut pos = 0usize;
+        while let Some(rel) = lower[pos..].find(tag_name) {
+            let start = pos + rel;
+            let Some(gt) = html[start..].find('>') else { break };
+            let tag = &html[start..start + gt];
+            for attr in ["src", "data-src", "data-lazy-src", "data-embed", "data-url"] {
+                if let Some(v) = attr_of(tag, attr) {
+                    if v.starts_with("http") || v.starts_with("//") || v.starts_with('/') {
+                        push(&mut out, &v, kind, name);
+                    }
+                }
+            }
+            pos = start + gt + 1;
+            if pos >= html.len() {
+                break;
+            }
+        }
+    }
+    // Direct .m3u8 / .mp4 URLs in every decoding layer (JS configs,
+    // base64 blobs, packed scripts). Query strings are kept: signed
+    // playlist URLs need them.
+    for layer in decode_layers(html) {
+        let ll = layer.to_lowercase();
+        for ext in [".m3u8", ".mp4"] {
+            let mut pos = 0usize;
+            while let Some(rel) = ll[pos..].find(ext) {
+                let at = pos + rel;
+                let end = at + ext.len();
+                // Walk back to the opening quote / delimiter.
+                let mut start = at;
+                while start > 0 {
+                    let c = layer.as_bytes()[start - 1] as char;
+                    if matches!(c, '"' | '\'' | '<' | '>' | ' ' | '(' | '=' | '`' | '\n' | '\r' | '\t') {
+                        break;
+                    }
+                    start -= 1;
+                    if at - start > 800 {
+                        break;
+                    }
+                }
+                // Walk forward over the query string.
+                let mut stop = end;
+                while stop < layer.len() {
+                    let c = layer.as_bytes()[stop] as char;
+                    if matches!(c, '"' | '\'' | '<' | '>' | ' ' | ')' | '`' | '\\' | '\n' | '\r' | '\t') {
+                        break;
+                    }
+                    stop += 1;
+                }
+                while start > 0 && !layer.is_char_boundary(start) {
+                    start -= 1;
+                }
+                while stop < layer.len() && !layer.is_char_boundary(stop) {
+                    stop += 1;
+                }
+                let candidate = layer[start..stop]
+                    .trim_end_matches(['.', ',', ';'])
+                    .to_string();
+                if candidate.contains(ext)
+                    && (candidate.starts_with("http") || candidate.starts_with("//") || candidate.starts_with('/'))
+                {
+                    push(&mut out, &candidate, "direct", "Direct");
+                }
+                pos = end;
+                if pos >= ll.len() {
+                    break;
+                }
+            }
+        }
+    }
+    // Direct streams first, embeds after (ranking also handles this).
+    out.sort_by_key(|s| if s.kind == "direct" { 0 } else { 1 });
+    out.truncate(16);
+    out
+}
+
+/// URLs a gate page points at without an iframe: data-api JSON
+/// endpoints ({"src": "..."}), window.CFG playerUrl/metaApi pairs.
+fn gate_targets(html: &str, base: &str) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    let mut push = |raw: &str| {
+        if let Some(u) = absolutize(base, &unescape_js(raw)) {
+            if !out.contains(&u) {
+                out.push(u);
+            }
+        }
+    };
+    let lower = html.to_lowercase();
+    for attr in ["data-api", "data-src", "data-url", "data-embed"] {
+        let mut pos = 0usize;
+        while let Some(rel) = lower[pos..].find(attr) {
+            let start = pos + rel;
+            let mut seg_end = (start + 400).min(html.len());
+            while seg_end > start && !html.is_char_boundary(seg_end) {
+                seg_end -= 1;
+            }
+            let seg = &html[start..seg_end];
+            if let Some(v) = attr_of(seg, attr) {
+                if v.contains(".php") || v.contains("/api") || v.starts_with("http") {
+                    push(&v);
+                }
+            }
+            pos = start + attr.len();
+            if pos >= html.len() {
+                break;
+            }
+        }
+    }
+    // window.CFG = {"metaApi":"...","playerUrl":"/embed/player/...?vs=..."}
+    if let Some(i) = html.find("\"playerUrl\"") {
+        let mut seg_end = (i + 600).min(html.len());
+        while seg_end > i && !html.is_char_boundary(seg_end) {
+            seg_end -= 1;
+        }
+        let seg = &html[i..seg_end];
+        if let Some(v) = json_string_value(seg, "playerUrl") {
+            push(&v);
+        }
+    }
+    out
+}
+
+fn json_string_value(text: &str, key: &str) -> Option<String> {
+    let needle = format!("\"{key}\"");
+    let i = text.find(&needle)?;
+    let rest = &text[i + needle.len()..];
+    let colon = rest.find(':')?;
+    let rest = rest[colon + 1..].trim_start();
+    let quote = rest.chars().next()?;
+    if quote != '"' && quote != '\'' {
+        return None;
+    }
+    let mut out = String::new();
+    let mut chars = rest[1..].chars();
+    while let Some(c) = chars.next() {
+        if c == '\\' {
+            if let Some(n) = chars.next() {
+                out.push(n);
+            }
+        } else if c == quote {
+            return Some(unescape_js(&out));
+        } else {
+            out.push(c);
+        }
+    }
+    None
+}
+
+/// Follow an embed page (and its iframe/gate chain) until direct
+/// stream URLs appear. Returns direct streams only, each tagged with
+/// the page it was extracted from as Referer.
+fn resolve_embed<'a>(
+    url: &'a str,
+    internal: &'a str,
+    referer: Option<&'a str>,
+    depth: usize,
+    visited: &'a mut std::collections::HashSet<String>,
+) -> std::pin::Pin<Box<dyn std::future::Future<Output = Vec<ProviderStream>> + Send + 'a>> {
+    Box::pin(async move {
+        let mut out: Vec<ProviderStream> = Vec::new();
+        if depth > 6 || !visited.insert(url.to_string()) {
+            return out;
+        }
+        let Ok(body) = fetch_page_ref(url, referer).await else {
+            return out;
+        };
+        // JSON gate response: {"src":"https://.../embed/..."} etc.
+        let trimmed = body.trim_start();
+        if trimmed.starts_with('{') {
+            for key in ["src", "url", "file", "stream", "player"] {
+                if let Some(v) = json_string_value(&body, key) {
+                    if v.contains(".m3u8") || v.contains(".mp4") {
+                        out.push(ProviderStream {
+                            provider: internal.to_string(),
+                            name: "Direct".to_string(),
+                            quality: quality_of_url(&v),
+                            url: v,
+                            kind: "direct".to_string(),
+                            referer: Some(url.to_string()),
+                        });
+                    } else if v.starts_with("http") {
+                        let mut sub = resolve_embed(&v, internal, Some(url), depth + 1, visited).await;
+                        out.append(&mut sub);
+                    }
+                }
+            }
+            if !out.is_empty() {
+                return out;
+            }
+        }
+        let streams = extract_streams(&body, url, internal);
+        for s in &streams {
+            if s.kind == "direct" {
+                let mut s = s.clone();
+                s.referer = Some(url.to_string());
+                out.push(s);
+            }
+        }
+        if !out.is_empty() {
+            return out;
+        }
+        // Ungated vidsrc-style player: window.CONFIG carries an
+        // apiToken; the stream API then returns playlist URLs over
+        // plain HTTP. (Gated pages mint the token via Turnstile in a
+        // real browser — reqwest cannot, and we fall back to embed.)
+        if let Some(token) = json_string_value(&body, "apiToken") {
+            if !token.is_empty() {
+                if let Some(base) = json_string_value(&body, "streamBase") {
+                    let host = json_string_value(&body, "streamApiHost");
+                    let api = match &host {
+                        Some(h) if !h.is_empty() => {
+                            let path = base.splitn(4, '/').nth(3).unwrap_or("");
+                            format!("https://{h}/{path}")
+                        }
+                        _ => base.clone(),
+                    };
+                    let sep = if api.contains('?') { "&" } else { "?" };
+                    // streamBase may already carry season/episode; the
+                    // stream_urls flag + token complete the call.
+                    let call = format!("{api}{sep}stream_urls&api_token={token}");
+                    if let Ok(resp) = fetch_page_ref(&call, Some(url)).await {
+                        for layer in decode_layers(&resp) {
+                            let streams = extract_streams(&layer, url, internal);
+                            for mut st in streams.into_iter().filter(|x| x.kind == "direct") {
+                                st.referer = Some(url.to_string());
+                                if !out.iter().any(|x: &ProviderStream| x.url == st.url) {
+                                    out.push(st);
+                                }
+                            }
+                        }
+                        if !out.is_empty() {
+                            return out;
+                        }
+                    }
+                }
+            }
+        }
+        // window.CFG metaApi tells the stream host to append as ?sah=
+        let mut sah: Option<String> = None;
+        if let Some(meta) = json_string_value(&body, "metaApi") {
+            if let Ok(meta_body) = fetch_page_ref(&meta, Some(url)).await {
+                // Title not in this server's catalogue: fail fast.
+                if meta_body.contains("\"status_code\":404")
+                    || meta_body.contains("\"status_code\":\"404\"")
+                {
+                    return out;
+                }
+                sah = json_string_value(&meta_body, "stream_urls_api_host");
+            }
+        }
+        // Follow iframe embeds and gate targets one level deeper.
+        let mut next: Vec<String> = streams
+            .iter()
+            .filter(|s| s.kind == "embed")
+            .map(|s| s.url.clone())
+            .collect();
+        for t in gate_targets(&body, url) {
+            if !next.contains(&t) {
+                next.push(t);
+            }
+        }
+        for target in next.into_iter().take(6) {
+            let target = match (&sah, target.contains("/embed/player/")) {
+                (Some(host), true) => format!(
+                    "{}{}sah={}",
+                    target,
+                    if target.contains('?') { "&" } else { "?" },
+                    host
+                ),
+                _ => target,
+            };
+            let referer_owned;
+            let referer = if target.contains("/embed/player/") {
+                let scheme = if url.starts_with("http://") { "http" } else { "https" };
+                referer_owned = format!("{scheme}://{}/", host_of(url));
+                referer_owned.as_str()
+            } else {
+                url
+            };
+            let mut sub = resolve_embed(&target, internal, Some(referer), depth + 1, visited).await;
+            out.append(&mut sub);
+            if out.len() >= 8 {
+                break;
+            }
+        }
+        out
+    })
+}
+
+/// Extract just the video stream(s) from an embed/server page so the
+/// frontend can play them in Mivo's own player. Empty = extraction
+/// failed and the caller falls back to the iframe embed.
+#[tauri::command]
+async fn extract_stream(url: String) -> Result<Vec<ProviderStream>, String> {
+    if !url.starts_with("https://") && !url.starts_with("http://") {
+        return Err("Stream page URL must start with http:// or https://".to_string());
+    }
+    let mut visited = std::collections::HashSet::new();
+    let streams = resolve_embed(&url, "Server", None, 0, &mut visited).await;
+    if streams.is_empty() {
+        return Err("No direct stream found on this server".to_string());
+    }
+    Ok(streams)
+}
+
+async fn generic_links(
+    internal: &str,
+    page_url: &str,
+    watch_suffixes: &[&str],
+) -> Result<Vec<ProviderStream>, String> {
+    let mut last_err = "No player found on page".to_string();
+    let mut tried: Vec<String> = Vec::new();
+    for suffix in watch_suffixes {
+        let url = if suffix.is_empty() || page_url.ends_with(suffix) {
+            page_url.to_string()
+        } else {
+            format!("{}{}", page_url.trim_end_matches('/'), suffix)
+        };
+        if tried.contains(&url) {
+            continue;
+        }
+        tried.push(url.clone());
+        match fetch_page(&url).await {
+            Ok(html) => {
+                let streams = extract_streams(&html, &url, internal);
+                if streams.is_empty() {
+                    continue;
+                }
+                // Video only: mine embed iframes for their direct
+                // stream; keep the iframe itself only as fallback.
+                let mut out: Vec<ProviderStream> = Vec::new();
+                let mut seen = std::collections::HashSet::new();
+                for s in &streams {
+                    if s.kind == "direct" && seen.insert(s.url.clone()) {
+                        let mut s = s.clone();
+                        s.referer = Some(url.clone());
+                        out.push(s);
+                    }
+                }
+                let mut visited = std::collections::HashSet::new();
+                for s in streams.iter().filter(|s| s.kind == "embed").take(4) {
+                    let found =
+                        resolve_embed(&s.url, internal, Some(&url), 0, &mut visited).await;
+                    for d in found {
+                        if seen.insert(d.url.clone()) {
+                            out.push(d);
+                        }
+                    }
+                }
+                for s in &streams {
+                    if s.kind == "embed" && seen.insert(s.url.clone()) {
+                        out.push(s.clone());
+                    }
+                }
+                out.sort_by_key(|s| if s.kind == "direct" { 0 } else { 1 });
+                out.truncate(16);
+                return Ok(out);
+            }
+            Err(e) => last_err = e,
+        }
+    }
+    Err(last_err)
+}
+
+/// Recover a site domain from repository icon metadata: favicon-service
+/// parameters carry the exact domain; a site-hosted icon reveals its
+/// host. Generic CDNs/thumbnail hosts return None.
+fn domain_from_icon(icon: &str) -> Option<String> {
+    let icon = icon.trim();
+    if icon.is_empty() { return None; }
+    if let Some(i) = icon.find("domain=") {
+        let d = icon[i + 7..].split(['&', '/', '?']).next().unwrap_or("");
+        if d.contains('.') { return Some(d.trim_start_matches("www.").to_lowercase()); }
+    }
+    if icon.contains("faviconV2") {
+        if let Some(i) = icon.find("url=") {
+            let raw = pct_decode(icon[i + 4..].split('&').next().unwrap_or(""));
+            let h = host_of(&raw);
+            if h.contains('.') { return Some(h); }
+        }
+    }
+    if let Some(i) = icon.find("a.favicon.im/") {
+        let d = icon[i + 13..].split(['/', '?']).next().unwrap_or("");
+        if d.contains('.') { return Some(d.trim_start_matches("www.").to_lowercase()); }
+    }
+    let host = host_of(icon);
+    const GENERIC_ICON_HOSTS: &[&str] = &[
+        "raw.githubusercontent.com", "github.com", "github.io", "gstatic.com",
+        "googleusercontent.com", "imgur.com", "wikimedia.org", "jsdelivr.net",
+        "licdn.com", "wccftech.com", "utdstc.com", "pngtree.com", "pngall.com",
+        "medium.com", "catbox.moe", "wp.com", "aptoide.com", "podchaser.com",
+        "teamtailor-cdn.com", "wallpapers.com", "google.com", "drive.google.com",
+    ];
+    if host.contains('.') && !GENERIC_ICON_HOSTS.iter().any(|g| host == *g || host.ends_with(&format!(".{g}"))) {
+        // Strip obvious asset subdomains to reach the site itself.
+        let site = host
+            .trim_start_matches("images.").trim_start_matches("image.")
+            .trim_start_matches("cdn.").trim_start_matches("media.")
+            .trim_start_matches("static.").trim_start_matches("amd.")
+            .to_string();
+        return Some(site);
+    }
+    None
+}
+
+/// Search a curated provider across its base + mirror domains.
+async fn spec_search(spec: &ProviderSpec, query: &str) -> Result<Vec<ProviderResult>, String> {
+    let mut last_err = "No search page responded".to_string();
+    for base in std::iter::once(spec.base).chain(spec.mirrors.iter().copied()) {
+        match generic_search(spec.internal, base, spec.search, query).await {
+            Ok(r) if !r.is_empty() => return Ok(r),
+            Ok(_) => last_err = "No results on search page".to_string(),
+            Err(e) => last_err = e,
+        }
+    }
+    Err(last_err)
+}
+
+fn spec_of(internal: &str) -> Option<&'static ProviderSpec> {
+    PROVIDERS.iter().find(|p| p.internal.eq_ignore_ascii_case(internal))
+}
+
+/// Curated native providers (internalName match lights up repository
+/// extensions with the same internalName as Ready when verified).
+#[tauri::command]
+fn native_providers() -> Vec<Value> {
+    PROVIDERS.iter().map(|p| serde_json::json!({
+        "internalName": p.internal,
+        "name": p.name,
+        "language": p.language,
+        "verified": p.verified,
+        "description": format!("{} movies and series, native desktop provider.",
+            if p.language == "ar" { "Arabic" } else { "English" }),
+    })).collect()
+}
+
+#[tauri::command]
+async fn provider_search(provider: String, query: String) -> Result<Vec<ProviderResult>, String> {
+    let spec = spec_of(&provider).ok_or("Provider not available on desktop yet")?;
+    spec_search(spec, &query).await
+}
+
+#[tauri::command]
+async fn provider_links(provider: String, url: String) -> Result<Vec<ProviderStream>, String> {
+    let spec = spec_of(&provider).ok_or("Provider not available on desktop yet")?;
+    generic_links(spec.internal, &url, spec.watch).await
+}
+
+/// Best-effort search for any repository extension whose icon reveals
+/// its site domain. Not a curated provider: generic patterns only.
+#[tauri::command]
+async fn provider_search_ext(
+    internal: String,
+    icon_url: Option<String>,
+    domain: Option<String>,
+    query: String,
+) -> Result<Vec<ProviderResult>, String> {
+    if let Some(spec) = spec_of(&internal) {
+        return spec_search(spec, &query).await;
+    }
+    // Frontend derives the domain (icon / description URL / name guess);
+    // fall back to icon derivation for older callers.
+    let domain = domain
+        .map(|d| d.trim().trim_start_matches("www.").to_lowercase())
+        .filter(|d| d.contains('.')
+            && d.chars().all(|c| c.is_ascii_alphanumeric() || c == '.' || c == '-'))
+        .or_else(|| icon_url.as_deref().and_then(domain_from_icon))
+        .ok_or("No site domain known for this extension")?;
+    let base = format!("https://{domain}");
+    generic_search(&internal, &base, GENERIC_SEARCH, &query).await
+}
+
+#[tauri::command]
+async fn provider_links_ext(
+    internal: String,
+    url: String,
+) -> Result<Vec<ProviderStream>, String> {
+    if let Some(spec) = spec_of(&internal) {
+        return generic_links(spec.internal, &url, spec.watch).await;
+    }
+    generic_links(&internal, &url, GENERIC_WATCH).await
+}
+
+// ---------- CloudStream repository import (MegaRepo etc.) ----------
+// repo.json: {name, description, manifestVersion, pluginLists:[url...]}
+// each plugin list: [{name, internalName, version, url, description,
+// language, tvTypes, iconUrl, fileSize, status, authors, apiVersion}]
+// Android .cs3 plugins cannot execute in Tauri; the frontend shows
+// them honestly and lights up ones with a native implementation.
+
+#[tauri::command]
+async fn fetch_repository(url: String) -> Result<Value, String> {
+    let mut url = url.trim().to_string();
+    if let Some(rest) = url.strip_prefix("cloudstreamrepo://") {
+        url = format!("https://{rest}");
+    }
+    if !url.starts_with("https://") && !url.starts_with("http://") {
+        return Err("Repository URL must start with https:// or cloudstreamrepo://".to_string());
+    }
+    let repo = fetch_json(&url).await?;
+    let lists = repo
+        .get("pluginLists")
+        .and_then(|x| x.as_array())
+        .cloned()
+        .unwrap_or_default();
+    if lists.is_empty() {
+        return Err("Not a repository: no pluginLists found".to_string());
+    }
+    let mut plugins: Vec<Value> = Vec::new();
+    for l in &lists {
+        if let Some(u) = l.as_str() {
+            if let Ok(data) = fetch_json(u).await {
+                if let Some(arr) = data.as_array() {
+                    plugins.extend(arr.iter().cloned());
+                }
+            }
+        }
+    }
+    Ok(serde_json::json!({
+        "name": s(&repo, "name").unwrap_or_else(|| "Repository".to_string()),
+        "description": s(&repo, "description"),
+        "url": url,
+        "plugins": plugins,
+    }))
+}
+
+/// MegaProvider (native desktop implementation): the mobile plugin adds
+/// every repository listed in the CloudStream repos database each time
+/// the app opens. We do the same: return that live list (strings or
+/// {url, verified} objects) for the frontend to import one by one via
+/// fetch_repository, deduping against already-added repositories.
+#[tauri::command]
+async fn fetch_mega_repositories() -> Result<Vec<String>, String> {
+    let data = fetch_json(
+        "https://raw.githubusercontent.com/recloudstream/cs-repos/master/repos-db.json",
+    )
+    .await?;
+    let arr = data
+        .as_array()
+        .ok_or_else(|| "Repository database is not a list".to_string())?;
+    let mut out: Vec<String> = Vec::new();
+    for item in arr {
+        let url = match item {
+            Value::String(u) => Some(u.clone()),
+            Value::Object(_) => s(item, "url"),
+            _ => None,
+        };
+        if let Some(u) = url {
+            let u = u.trim().to_string();
+            if (u.starts_with("https://") || u.starts_with("http://")) && !out.contains(&u) {
+                out.push(u);
+            }
+        }
+    }
+    if out.is_empty() {
+        return Err("Repository database returned no repositories".to_string());
+    }
+    Ok(out)
+}
+
+/// Real cast photos from Wikipedia (exact-name match only; missing or
+/// ambiguous names are omitted so the UI keeps its initials fallback).
+#[tauri::command]
+async fn cast_photos(names: Vec<String>) -> HashMap<String, String> {
+    let mut out: HashMap<String, String> = HashMap::new();
+    let mut todo: Vec<String> = Vec::new();
+    {
+        let cache = CAST_PHOTO_CACHE.lock().unwrap();
+        for name in names.iter().take(24) {
+            let key = name.trim().to_string();
+            if key.is_empty() || out.contains_key(&key) || todo.contains(&key) {
+                continue;
+            }
+            match cache.as_ref().and_then(|c| c.get(&key)) {
+                Some(Some(url)) => { out.insert(key, url.clone()); }
+                Some(None) => {}
+                None => todo.push(key),
+            }
+        }
+    }
+    for name in todo {
+        let title = url_encode(&name).replace('+', "_");
+        let url = format!("https://en.wikipedia.org/api/rest_v1/page/summary/{title}");
+        let photo = match fetch_json(&url).await {
+            Ok(v) => {
+                let is_standard = s(&v, "type").as_deref() == Some("standard");
+                let title_matches = s(&v, "title")
+                    .map(|t| t.trim().eq_ignore_ascii_case(name.trim()))
+                    .unwrap_or(false);
+                if is_standard && title_matches {
+                    v.get("thumbnail")
+                        .and_then(|t| s(t, "source"))
+                        .filter(|u| u.starts_with("https://"))
+                } else {
+                    None
+                }
+            }
+            Err(_) => None,
+        };
+        if let Some(u) = &photo {
+            out.insert(name.clone(), u.clone());
+        }
+        let mut cache = CAST_PHOTO_CACHE.lock().unwrap();
+        cache.get_or_insert_with(HashMap::new).insert(name, photo);
+    }
+    out
+}
+
+// ---------- Google sign-in (OAuth 2.0 loopback + PKCE) ----------
+// Desktop flow per RFC 8252: system browser, http://127.0.0.1:{port}
+// redirect captured by a one-shot local TCP listener, PKCE S256.
+// The OAuth client belongs to the user (created in Google Cloud Console,
+// "Desktop app" type); nothing is hardcoded here.
+
+#[derive(Debug, Clone, Serialize)]
+pub struct GoogleSession {
+    pub name: Option<String>,
+    pub email: Option<String>,
+    pub picture: Option<String>,
+    pub access_token: String,
+    pub refresh_token: Option<String>,
+    pub expires_in: i64,
+}
+
+fn b64url(bytes: &[u8]) -> String {
+    use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine as _};
+    URL_SAFE_NO_PAD.encode(bytes)
+}
+
+fn random_token() -> String {
+    use rand::RngCore;
+    let mut buf = [0u8; 48];
+    rand::thread_rng().fill_bytes(&mut buf);
+    b64url(&buf)
+}
+
+fn open_in_browser(url: &str) -> Result<(), String> {
+    #[cfg(target_os = "windows")]
+    let mut cmd = {
+        let mut c = std::process::Command::new("rundll32");
+        c.args(["url.dll,FileProtocolHandler", url]);
+        c
+    };
+    #[cfg(target_os = "macos")]
+    let mut cmd = {
+        let mut c = std::process::Command::new("open");
+        c.arg(url);
+        c
+    };
+    #[cfg(not(any(target_os = "windows", target_os = "macos")))]
+    let mut cmd = {
+        let mut c = std::process::Command::new("xdg-open");
+        c.arg(url);
+        c
+    };
+    cmd.spawn()
+        .map(|_| ())
+        .map_err(|e| format!("Could not open the browser: {e}"))
+}
+
+#[tauri::command]
+fn open_external(url: String) -> Result<(), String> {
+    if !url.starts_with("https://") {
+        return Err("Only https links can be opened".to_string());
+    }
+    open_in_browser(&url)
+}
+
+/// Wait (blocking, run via spawn_blocking) for Google's redirect on the
+/// loopback listener and return the authorization code.
+fn wait_for_code(listener: std::net::TcpListener, want_state: &str) -> Result<String, String> {
+    use std::io::{Read, Write};
+    listener
+        .set_nonblocking(true)
+        .map_err(|e| e.to_string())?;
+    let deadline = std::time::Instant::now() + Duration::from_secs(300);
+    loop {
+        match listener.accept() {
+            Ok((mut stream, _)) => {
+                let _ = stream.set_read_timeout(Some(Duration::from_secs(10)));
+                let mut buf = [0u8; 8192];
+                let n = stream.read(&mut buf).unwrap_or(0);
+                let req = String::from_utf8_lossy(&buf[..n]).to_string();
+                let target = req
+                    .lines()
+                    .next()
+                    .and_then(|l| l.split_whitespace().nth(1))
+                    .unwrap_or("")
+                    .to_string();
+                let param = |key: &str| -> Option<String> {
+                    target
+                        .split(['?', '&'])
+                        .find_map(|kv| kv.strip_prefix(&format!("{key}=")))
+                        .map(|v| {
+                            percent_decode(v.split('#').next().unwrap_or(v))
+                        })
+                };
+                let (code, state, error) = (param("code"), param("state"), param("error"));
+                let ok = code.is_some() && state.as_deref() == Some(want_state);
+                let body = if ok {
+                    "<h1>Signed in to Mivo</h1><p>You can close this tab and return to the app.</p>"
+                } else {
+                    "<h1>Sign-in failed</h1><p>Return to Mivo and try again.</p>"
+                };
+                let resp = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                    body.len(),
+                    body
+                );
+                let _ = stream.write_all(resp.as_bytes());
+                if let Some(e) = error {
+                    return Err(format!("Google sign-in was cancelled or denied ({e})"));
+                }
+                if state.as_deref() != Some(want_state) {
+                    return Err("Sign-in state mismatch; please try again".to_string());
+                }
+                return code.ok_or_else(|| "Google did not return a code".to_string());
+            }
+            Err(ref e) if e.kind() == std::io::ErrorKind::WouldBlock => {
+                if std::time::Instant::now() > deadline {
+                    return Err("Sign-in timed out; please try again".to_string());
+                }
+                std::thread::sleep(Duration::from_millis(200));
+            }
+            Err(e) => return Err(e.to_string()),
+        }
+    }
+}
+
+fn percent_decode(v: &str) -> String {
+    let bytes = v.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'%' && i + 2 < bytes.len() {
+            let hex = std::str::from_utf8(&bytes[i + 1..i + 3]).unwrap_or("");
+            if let Ok(b) = u8::from_str_radix(hex, 16) {
+                out.push(b);
+                i += 3;
+                continue;
+            }
+        }
+        out.push(if bytes[i] == b'+' { b' ' } else { bytes[i] });
+        i += 1;
+    }
+    String::from_utf8_lossy(&out).to_string()
+}
+
+async fn google_token(
+    params: &[(&str, &str)],
+) -> Result<Value, String> {
+    let resp = client()?
+        .post("https://oauth2.googleapis.com/token")
+        .form(params)
+        .send()
+        .await
+        .map_err(|_| "Could not connect to Google".to_string())?;
+    let status = resp.status();
+    let v: Value = resp
+        .json()
+        .await
+        .map_err(|_| "Google returned invalid data".to_string())?;
+    if !status.is_success() {
+        let msg = s(&v, "error_description")
+            .or_else(|| s(&v, "error"))
+            .unwrap_or_else(|| format!("Google responded with {}", status.as_u16()));
+        return Err(msg);
+    }
+    Ok(v)
+}
+
+async fn google_session(token: &Value, keep_refresh: Option<String>) -> Result<GoogleSession, String> {
+    let access = s(token, "access_token")
+        .ok_or_else(|| "Google did not return an access token".to_string())?;
+    let info: Value = client()?
+        .get("https://openidconnect.googleapis.com/v1/userinfo")
+        .bearer_auth(&access)
+        .send()
+        .await
+        .map_err(|_| "Could not connect to Google".to_string())?
+        .json()
+        .await
+        .map_err(|_| "Google returned invalid profile data".to_string())?;
+    Ok(GoogleSession {
+        name: s(&info, "name"),
+        email: s(&info, "email"),
+        picture: s(&info, "picture"),
+        access_token: access,
+        refresh_token: s(token, "refresh_token").or(keep_refresh),
+        expires_in: token
+            .get("expires_in")
+            .and_then(|x| x.as_i64())
+            .unwrap_or(3600),
+    })
+}
+
+#[tauri::command]
+async fn google_sign_in(
+    client_id: String,
+    client_secret: Option<String>,
+) -> Result<GoogleSession, String> {
+    use sha2::{Digest, Sha256};
+    let client_id = client_id.trim().to_string();
+    if client_id.is_empty() {
+        return Err("Add your Google Client ID first".to_string());
+    }
+    let verifier = random_token();
+    let challenge = b64url(&Sha256::digest(verifier.as_bytes()));
+    let state = random_token();
+    let listener = std::net::TcpListener::bind("127.0.0.1:0")
+        .map_err(|e| format!("Could not start the local sign-in listener: {e}"))?;
+    let port = listener.local_addr().map_err(|e| e.to_string())?.port();
+    let redirect = format!("http://127.0.0.1:{port}/callback");
+    let auth_url = format!(
+        "https://accounts.google.com/o/oauth2/v2/auth?client_id={}&redirect_uri={}&response_type=code&scope={}&code_challenge={}&code_challenge_method=S256&state={}&access_type=offline&prompt=consent",
+        url_encode(&client_id),
+        url_encode(&redirect),
+        url_encode("openid email profile"),
+        url_encode(&challenge),
+        url_encode(&state),
+    );
+    open_in_browser(&auth_url)?;
+    let want_state = state.clone();
+    let code = tauri::async_runtime::spawn_blocking(move || wait_for_code(listener, &want_state))
+        .await
+        .map_err(|e| e.to_string())??;
+    let secret = client_secret.unwrap_or_default();
+    let mut params: Vec<(&str, &str)> = vec![
+        ("code", &code),
+        ("client_id", &client_id),
+        ("redirect_uri", &redirect),
+        ("grant_type", "authorization_code"),
+        ("code_verifier", &verifier),
+    ];
+    if !secret.trim().is_empty() {
+        params.push(("client_secret", secret.trim()));
+    }
+    let token = google_token(&params).await?;
+    google_session(&token, None).await
+}
+
+#[tauri::command]
+async fn google_refresh(
+    client_id: String,
+    client_secret: Option<String>,
+    refresh_token: String,
+) -> Result<GoogleSession, String> {
+    let client_id = client_id.trim().to_string();
+    if client_id.is_empty() || refresh_token.trim().is_empty() {
+        return Err("Missing Google client or refresh token".to_string());
+    }
+    let secret = client_secret.unwrap_or_default();
+    let mut params: Vec<(&str, &str)> = vec![
+        ("client_id", &client_id),
+        ("refresh_token", refresh_token.trim()),
+        ("grant_type", "refresh_token"),
+    ];
+    if !secret.trim().is_empty() {
+        params.push(("client_secret", secret.trim()));
+    }
+    let token = google_token(&params).await?;
+    google_session(&token, Some(refresh_token)).await
+}
+
+
+// ---------- subtitles (OpenSubtitles API, user's own free key) ----------
+// Verified 2026-12-14: api.opensubtitles.com requires an Api-Key header
+// (403 without); wyzie/subdl also require keys. No key is bundled.
+
+#[derive(Debug, Clone, Serialize)]
+pub struct SubtitleHit {
+    pub file_id: i64,
+    pub language: String,
+    pub release: Option<String>,
+    pub downloads: i64,
+    pub download_url: Option<String>,
+    pub encoding: Option<String>,
+}
+
+#[tauri::command]
+async fn search_subtitles(
+    api_key: String,
+    imdb_id: String,
+    season: Option<i64>,
+    episode: Option<i64>,
+    language: String,
+) -> Result<Vec<SubtitleHit>, String> {
+    let key = api_key.trim().to_string();
+    if key.is_empty() {
+        return Err("Add your OpenSubtitles API key first".to_string());
+    }
+    let numeric = imdb_id.trim().trim_start_matches("tt").to_string();
+    if numeric.is_empty() || !numeric.chars().all(|c| c.is_ascii_digit()) {
+        return Err("Invalid title id".to_string());
+    }
+    let lang = if language == "ar" { "ar" } else { "en" };
+    let mut url = format!(
+        "https://api.opensubtitles.com/api/v1/subtitles?imdb_id={numeric}&languages={lang}&order_by=download_count&order_direction=desc"
+    );
+    if let (Some(se), Some(ep)) = (season, episode) {
+        url.push_str(&format!("&season_number={se}&episode_number={ep}"));
+    }
+    let resp = client()?
+        .get(&url)
+        .header("Api-Key", &key)
+        .header("User-Agent", "MivoDesktop v0.3")
+        .send()
+        .await
+        .map_err(|_| "Could not connect to the subtitle service".to_string())?;
+    if !resp.status().is_success() {
+        return Err(format!("Subtitle service responded with {}", resp.status().as_u16()));
+    }
+    let data: Value = resp.json().await.map_err(|_| "Invalid subtitle data".to_string())?;
+    let mut out = Vec::new();
+    if let Some(rows) = data.get("data").and_then(|d| d.as_array()) {
+        for row in rows {
+            let attrs = row.get("attributes").cloned().unwrap_or(Value::Null);
+            let file_id = attrs
+                .get("files")
+                .and_then(|f| f.as_array())
+                .and_then(|f| f.first())
+                .and_then(|f| f.get("file_id"))
+                .and_then(|f| f.as_i64());
+            if let Some(file_id) = file_id {
+                out.push(SubtitleHit {
+                    file_id,
+                    language: s(&attrs, "language").unwrap_or_else(|| lang.to_string()),
+                    release: s(&attrs, "release"),
+                    downloads: attrs.get("download_count").and_then(|d| d.as_i64()).unwrap_or(0),
+                    download_url: None,
+                    encoding: None,
+                });
+            }
+        }
+    }
+    Ok(out)
+}
+
+#[tauri::command]
+async fn download_subtitle(api_key: String, file_id: i64) -> Result<String, String> {
+    let key = api_key.trim().to_string();
+    if key.is_empty() {
+        return Err("Add your OpenSubtitles API key first".to_string());
+    }
+    let resp = client()?
+        .post("https://api.opensubtitles.com/api/v1/download")
+        .header("Api-Key", &key)
+        .header("User-Agent", "MivoDesktop v0.3")
+        .json(&serde_json::json!({ "file_id": file_id }))
+        .send()
+        .await
+        .map_err(|_| "Could not connect to the subtitle service".to_string())?;
+    if !resp.status().is_success() {
+        return Err(format!("Subtitle download responded with {}", resp.status().as_u16()));
+    }
+    let data: Value = resp.json().await.map_err(|_| "Invalid subtitle data".to_string())?;
+    let link = s(&data, "link").ok_or_else(|| "Subtitle service returned no link".to_string())?;
+    let text = client()?
+        .get(&link)
+        .send()
+        .await
+        .map_err(|_| "Could not download the subtitle file".to_string())?
+        .text()
+        .await
+        .map_err(|_| "Could not read the subtitle file".to_string())?;
+    Ok(text)
+}
+
+// Free subtitles, no API key: legacy OpenSubtitles REST.
+// Verified 2026-12-14 via curl: rest.opensubtitles.org returns Arabic
+// hits for tt1375666 and dl.opensubtitles.org serves the .srt.gz.
+// Wyzie/SubDL require keys (401/403), so they are not used.
+#[tauri::command]
+async fn search_subtitles_free(
+    imdb_id: String,
+    season: Option<i64>,
+    episode: Option<i64>,
+    language: String,
+) -> Result<Vec<SubtitleHit>, String> {
+    let numeric = imdb_id.trim().trim_start_matches("tt").to_string();
+    if numeric.is_empty() || !numeric.chars().all(|c| c.is_ascii_digit()) {
+        return Err("Invalid title id".to_string());
+    }
+    let lang = if language == "ar" { "ara" } else { "eng" };
+    let mut url = format!(
+        "https://rest.opensubtitles.org/search/imdbid-{numeric}/sublanguageid-{lang}"
+    );
+    if let (Some(se), Some(ep)) = (season, episode) {
+        url = format!(
+            "https://rest.opensubtitles.org/search/episode-{ep}/imdbid-{numeric}/season-{se}/sublanguageid-{lang}"
+        );
+    }
+    let resp = client()?
+        .get(&url)
+        .header("User-Agent", "MivoDesktop v0.4")
+        .timeout(Duration::from_secs(10))
+        .send()
+        .await
+        .map_err(|_| "Could not connect to the subtitle service".to_string())?;
+    if !resp.status().is_success() {
+        return Err(format!("Subtitle service responded with {}", resp.status().as_u16()));
+    }
+    let data: Value = resp.json().await.map_err(|_| "Invalid subtitle data".to_string())?;
+    let mut out = Vec::new();
+    if let Some(rows) = data.as_array() {
+        for row in rows {
+            let link = s(row, "SubDownloadLink");
+            let format = s(row, "SubFormat").unwrap_or_default();
+            if link.is_none() || (!format.is_empty() && format.to_lowercase() != "srt") {
+                continue;
+            }
+            out.push(SubtitleHit {
+                file_id: 0,
+                language: if language == "ar" { "ar".to_string() } else { "en".to_string() },
+                release: s(row, "SubFileName"),
+                downloads: s(row, "SubDownloadsCnt")
+                    .and_then(|d| d.parse::<i64>().ok())
+                    .unwrap_or(0),
+                download_url: link,
+                encoding: s(row, "SubEncoding"),
+            });
+        }
+    }
+    out.sort_by(|a, b| b.downloads.cmp(&a.downloads));
+    out.truncate(20);
+    Ok(out)
+}
+
+#[tauri::command]
+async fn download_subtitle_free(url: String, encoding: Option<String>) -> Result<String, String> {
+    if !url.starts_with("https://dl.opensubtitles.org/") {
+        return Err("Invalid subtitle link".to_string());
+    }
+    let bytes = client()?
+        .get(&url)
+        .header("User-Agent", "MivoDesktop v0.4")
+        .timeout(Duration::from_secs(15))
+        .send()
+        .await
+        .map_err(|_| "Could not download the subtitle file".to_string())?
+        .bytes()
+        .await
+        .map_err(|_| "Could not read the subtitle file".to_string())?;
+    let raw: Vec<u8> = if bytes.starts_with(&[0x1f, 0x8b]) {
+        use std::io::Read;
+        let mut dec = flate2::read::GzDecoder::new(&bytes[..]);
+        let mut buf = Vec::new();
+        dec.read_to_end(&mut buf)
+            .map_err(|_| "Could not unpack the subtitle file".to_string())?;
+        buf
+    } else {
+        bytes.to_vec()
+    };
+    let enc_name = encoding.unwrap_or_default().to_uppercase();
+    let text = if enc_name.contains("1256") {
+        encoding_rs::WINDOWS_1256.decode(&raw).0.into_owned()
+    } else if enc_name.contains("1252") || enc_name.contains("ISO") {
+        encoding_rs::WINDOWS_1252.decode(&raw).0.into_owned()
+    } else {
+        String::from_utf8_lossy(&raw).into_owned()
+    };
+    Ok(text)
+}
+
+// ---------- mivo-stream proxy ----------
+// Extracted streams usually sit behind CDN Referer checks and CORS,
+// so hls.js/<video> cannot fetch them directly from the app origin.
+// The frontend plays them as http://mivo-stream.localhost/?u=<stream>
+// &r=<referer> (Windows custom-protocol form); this handler replays
+// the request in Rust with browser headers + Referer, forwards Range
+// for mp4 seeking, and rewrites HLS playlists so segments, variant
+// playlists and keys also come through the proxy.
+
+fn proxy_url(stream: &str, referer: &str) -> String {
+    format!(
+        "http://mivo-stream.localhost/?u={}&r={}",
+        url_encode(stream),
+        url_encode(referer)
+    )
+}
+
+fn rewrite_playlist(text: &str, playlist_url: &str, referer: &str) -> String {
+    let mut out = String::with_capacity(text.len() + 1024);
+    for line in text.lines() {
+        let trimmed = line.trim();
+        if trimmed.is_empty() {
+            out.push('\n');
+            continue;
+        }
+        if let Some(rest) = trimmed.strip_prefix('#') {
+            // #EXT-X-KEY / #EXT-X-MAP carry URI="..." attributes.
+            if rest.contains("URI=\"") {
+                let mut rebuilt = String::from("#");
+                let mut rest = rest;
+                while let Some(i) = rest.find("URI=\"") {
+                    rebuilt.push_str(&rest[..i + 5]);
+                    let after = &rest[i + 5..];
+                    match after.find('"') {
+                        Some(j) => {
+                            let uri = &after[..j];
+                            if let Some(abs) = absolutize(playlist_url, uri) {
+                                rebuilt.push_str(&proxy_url(&abs, referer));
+                            } else {
+                                rebuilt.push_str(uri);
+                            }
+                            rebuilt.push('"');
+                            rest = &after[j + 1..];
+                        }
+                        None => {
+                            rebuilt.push_str(after);
+                            rest = "";
+                        }
+                    }
+                }
+                rebuilt.push_str(rest);
+                out.push_str(&rebuilt);
+            } else {
+                out.push_str(trimmed);
+            }
+            out.push('\n');
+            continue;
+        }
+        match absolutize(playlist_url, trimmed) {
+            Some(abs) => out.push_str(&proxy_url(&abs, referer)),
+            None => out.push_str(trimmed),
+        }
+        out.push('\n');
+    }
+    out
+}
+
+fn query_param(query: &str, key: &str) -> Option<String> {
+    for pair in query.split('&') {
+        if let Some((k, v)) = pair.split_once('=') {
+            if k == key {
+                return Some(pct_decode(&v.replace('+', "%20")));
+            }
+        }
+    }
+    None
+}
+
+// One pooled client for every proxied segment/range request:
+// keep-alive connections to the CDN instead of a fresh TLS
+// handshake per segment (the main seek-buffering cost).
+fn proxy_client() -> &'static reqwest::Client {
+    static CLIENT: OnceLock<reqwest::Client> = OnceLock::new();
+    CLIENT.get_or_init(|| {
+        reqwest::Client::builder()
+            .timeout(Duration::from_secs(30))
+            .connect_timeout(Duration::from_secs(8))
+            .pool_max_idle_per_host(16)
+            .pool_idle_timeout(Duration::from_secs(90))
+            .tcp_keepalive(Duration::from_secs(30))
+            .user_agent("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36")
+            .build()
+            .unwrap_or_else(|_| reqwest::Client::new())
+    })
+}
+
+// Parse "bytes=start-end" / "bytes=start-" / "bytes=-suffix".
+pub(crate) fn parse_range(range: &str, total: usize) -> Option<(usize, usize)> {
+    let spec = range.trim().strip_prefix("bytes=")?;
+    let (a, b) = spec.split_once('-')?;
+    if total == 0 {
+        return None;
+    }
+    if a.is_empty() {
+        let suffix: usize = b.parse().ok()?;
+        if suffix == 0 {
+            return None;
+        }
+        return Some((total.saturating_sub(suffix), total - 1));
+    }
+    let start: usize = a.parse().ok()?;
+    if start >= total {
+        return None;
+    }
+    let end = if b.is_empty() {
+        total - 1
+    } else {
+        b.parse::<usize>().ok()?.min(total - 1)
+    };
+    if end < start {
+        return None;
+    }
+    Some((start, end))
+}
+
+async fn proxy_fetch(
+    stream: &str,
+    referer: &str,
+    range: Option<String>,
+) -> Result<(u16, Vec<(String, String)>, Vec<u8>), String> {
+    if !stream.starts_with("https://") && !stream.starts_with("http://") {
+        return Err("bad stream url".to_string());
+    }
+    let mut req = proxy_client()
+        .get(stream)
+        .header("Accept", "*/*")
+        .header("Accept-Language", "ar,en;q=0.8");
+    if !referer.is_empty() {
+        req = req.header("Referer", referer);
+        // Origin matching the referer page, as a browser would send.
+        let scheme = if referer.starts_with("http://") { "http" } else { "https" };
+        req = req.header("Origin", format!("{scheme}://{}", host_of(referer)));
+    }
+    if let Some(r) = range.as_deref() {
+        req = req.header("Range", r);
+    }
+    let resp = req.send().await.map_err(|e| e.to_string())?;
+    let status = resp.status().as_u16();
+    let content_type = resp
+        .headers()
+        .get("content-type")
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or("")
+        .to_string();
+    let content_range = resp
+        .headers()
+        .get("content-range")
+        .and_then(|v| v.to_str().ok())
+        .map(|v| v.to_string());
+    let bytes = resp.bytes().await.map_err(|e| e.to_string())?.to_vec();
+    let is_playlist = stream.contains(".m3u8")
+        || content_type.contains("mpegurl")
+        || bytes.starts_with(b"#EXTM3U");
+    let mut headers = vec![
+        ("Access-Control-Allow-Origin".to_string(), "*".to_string()),
+        // Segments are immutable: let WebView2 cache them so seeking
+        // back into buffered territory is instant. Playlists must
+        // stay fresh.
+        ("Cache-Control".to_string(), if is_playlist {
+            "no-store".to_string()
+        } else {
+            "private, max-age=3600".to_string()
+        }),
+        ("Accept-Ranges".to_string(), "bytes".to_string()),
+    ];
+    if is_playlist && status < 400 {
+        let text = String::from_utf8_lossy(&bytes);
+        let rewritten = rewrite_playlist(&text, stream, referer);
+        headers.push((
+            "Content-Type".to_string(),
+            "application/vnd.apple.mpegurl".to_string(),
+        ));
+        return Ok((status, headers, rewritten.into_bytes()));
+    }
+    if !content_type.is_empty() {
+        headers.push(("Content-Type".to_string(), content_type));
+    }
+    // Upstream ignored our Range (200 full body): slice locally and
+    // answer 206, otherwise every mp4 seek re-downloads from zero
+    // and the player stalls.
+    if status == 200 {
+        if let Some(r) = range.as_deref() {
+            if let Some((start, end)) = parse_range(r, bytes.len()) {
+                if start > 0 || end + 1 < bytes.len() {
+                    let total = bytes.len();
+                    let slice = bytes[start..=end].to_vec();
+                    headers.push((
+                        "Content-Range".to_string(),
+                        format!("bytes {start}-{end}/{total}"),
+                    ));
+                    headers.push(("Content-Length".to_string(), slice.len().to_string()));
+                    return Ok((206, headers, slice));
+                }
+            }
+        }
+    }
+    if let Some(cr) = content_range {
+        headers.push(("Content-Range".to_string(), cr));
+    }
+    headers.push(("Content-Length".to_string(), bytes.len().to_string()));
+    Ok((status, headers, bytes))
+}
+
+#[tauri::command]
+fn app_info() -> AppInfo {
+    AppInfo {
+        name: "Mivo".to_string(),
+        version: env!("CARGO_PKG_VERSION").to_string(),
+        platform: std::env::consts::OS.to_string(),
+    }
+}
+
+#[cfg_attr(mobile, tauri::mobile_entry_point)]
+pub fn run() {
+    let mut builder = tauri::Builder::default();
+    // Single instance: a second launch must not spawn another window
+    // (taskbar filled with identical Mivo icons). The plugin closes the
+    // new instance and runs this callback in the existing one, which
+    // brings the main window forward. Registered first, before setup.
+    #[cfg(desktop)]
+    {
+        builder = builder.plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
+            use tauri::Manager;
+            if let Some(window) = app.get_webview_window("main") {
+                let _ = window.show();
+                let _ = window.unminimize();
+                let _ = window.set_focus();
+            }
+        }));
+    }
+    builder
+        .register_asynchronous_uri_scheme_protocol("mivo-stream", |_ctx, request, responder| {
+            let uri = request.uri().to_string();
+            let query = uri.split('?').nth(1).unwrap_or("").to_string();
+            let stream = query_param(&query, "u").unwrap_or_default();
+            let referer = query_param(&query, "r").unwrap_or_default();
+            let local_id = query_param(&query, "f").unwrap_or_default();
+            let local_file = query_param(&query, "file").unwrap_or_default();
+            let range = request
+                .headers()
+                .get("range")
+                .and_then(|v| v.to_str().ok())
+                .map(|v| v.to_string());
+            tauri::async_runtime::spawn(async move {
+                let (status, headers, body) = if !local_id.is_empty() {
+                    downloads::serve_local(&local_id, &local_file, range)
+                } else { match proxy_fetch(&stream, &referer, range).await {
+                    Ok(x) => x,
+                    Err(e) => (502, vec![("Content-Type".to_string(), "text/plain".to_string())], e.into_bytes()),
+                } };
+                let mut builder = tauri::http::Response::builder().status(status);
+                for (k, v) in headers {
+                    builder = builder.header(k, v);
+                }
+                let response = builder.body(body).unwrap_or_else(|_| {
+                    tauri::http::Response::builder()
+                        .status(502)
+                        .body(Vec::new())
+                        .expect("static response")
+                });
+                responder.respond(response);
+            });
+        })
+        .setup(|app| {
+            downloads::init(app.handle());
+            // Window is built in Rust (not tauri.conf.json) so popup/new-window
+            // requests from embed players (ad popups) can be denied at the
+            // webview level, without sandboxing the embed iframe itself.
+            tauri::WebviewWindowBuilder::new(app, "main", tauri::WebviewUrl::App("index.html".into()))
+                .title("Mivo")
+                .inner_size(1280.0, 800.0)
+                .min_inner_size(960.0, 600.0)
+                .resizable(true)
+                .decorations(false)
+                .theme(Some(tauri::Theme::Dark))
+                .center()
+                .on_new_window(|_url, _features| tauri::webview::NewWindowResponse::Deny)
+                .build()?;
+            Ok(())
+        })
+        .invoke_handler(tauri::generate_handler![get_home, get_catalog_page, search_titles, get_details, get_manifest, get_streams, native_providers, provider_search, provider_links, provider_search_ext, provider_links_ext, extract_stream, fetch_repository, fetch_mega_repositories, cast_photos, search_subtitles, download_subtitle, search_subtitles_free, download_subtitle_free, google_sign_in, google_refresh, open_external, app_info, downloads::download_start, downloads::download_list, downloads::download_pause, downloads::download_resume, downloads::download_cancel, downloads::download_delete, downloads::download_get_dir, downloads::download_set_dir, settings::settings_get, settings::settings_set, settings::settings_defaults, settings::settings_reset])
+        .run(tauri::generate_context!())
+        .expect("error while running Mivo desktop");
+}

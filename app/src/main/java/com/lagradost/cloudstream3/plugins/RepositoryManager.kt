@@ -159,9 +159,13 @@ object RepositoryManager {
     }
 
     suspend fun parseRepository(url: String): Repository? {
+        // A repository can be stored as it was typed: cloudstreamrepo://host/path is a real form,
+        // and it is not something the network layer can open. Resolve it to https first, or the
+        // fetch fails and the repository looks like it publishes nothing at all.
+        val cleanUrl = parseRepoUrl(url) ?: return null
         return safeAsync {
             // Take manifestVersion and such into account later
-            app.get(convertRawGitUrl(url), cacheTime = 15, cacheUnit = TimeUnit.MINUTES)
+            app.get(convertRawGitUrl(cleanUrl), cacheTime = 15, cacheUnit = TimeUnit.MINUTES)
                 .parsedSafe<Repository>()
         }
     }

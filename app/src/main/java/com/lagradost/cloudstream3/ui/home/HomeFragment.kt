@@ -60,8 +60,10 @@ import com.lagradost.cloudstream3.AllLanguagesName
 import com.lagradost.cloudstream3.CommonActivity.showToast
 import com.lagradost.cloudstream3.MainAPI
 import com.mira.app.R
+import com.lagradost.cloudstream3.MovieSearchResponse
 import com.lagradost.cloudstream3.SearchResponse
 import com.lagradost.cloudstream3.TvType
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import com.mira.app.databinding.FragmentHomeBinding
 import com.mira.app.databinding.HomeEpisodesExpandedBinding
@@ -71,6 +73,7 @@ import com.lagradost.cloudstream3.mvvm.Resource
 import com.lagradost.cloudstream3.mvvm.logError
 import com.lagradost.cloudstream3.mvvm.observe
 import com.lagradost.cloudstream3.mvvm.observeNullable
+import com.lagradost.cloudstream3.plugins.MiraFirstRun
 import com.lagradost.cloudstream3.plugins.Plugin
 import com.lagradost.cloudstream3.ui.APIRepository.Companion.noneApi
 import com.lagradost.cloudstream3.ui.APIRepository.Companion.randomApi
@@ -695,7 +698,7 @@ class HomeFragment : BaseFragment<FragmentHomeBinding>(
                 title = src.name,
                 poster = src.posterUrl,
                 backdrop = src.posterUrl,
-                meta = src.apiName,
+                meta = (src as? MovieSearchResponse)?.year?.toString(),
             )
         }
 
@@ -723,7 +726,9 @@ class HomeFragment : BaseFragment<FragmentHomeBinding>(
         val noSource = screenState == HomeScreenState.NO_SOURCE
         miraState.value = MiraHomeState(
             hero = sections.firstOrNull()?.items?.firstOrNull()?.let(::itemOf),
-            heroLabel = homeComposeState.sourceName,
+            heroLabel = null,
+            myListLabel = getString(R.string.home_layout_my_list),
+            infoLabel = getString(R.string.home_layout_info),
             continueWatching = resume,
             chips = sections.drop(1).take(4).map { it.name },
             discovery = sections.firstOrNull()?.items.orEmpty().drop(1).map(::itemOf),
@@ -744,6 +749,8 @@ class HomeFragment : BaseFragment<FragmentHomeBinding>(
                 else -> null
             },
             playLabel = getString(R.string.mira_play),
+            myListLabel = getString(R.string.home_layout_my_list),
+            infoLabel = getString(R.string.home_layout_info),
             continueLabel = getString(R.string.continue_watching),
             seeAllLabel = getString(R.string.home_layout_see_all),
             discoverLabel = getString(R.string.title_discover),
@@ -940,6 +947,7 @@ class HomeFragment : BaseFragment<FragmentHomeBinding>(
                     state = miraState.value,
                     actions = MiraHomeActions(
                         onPlay = { item -> miraLookup[item.id]?.let { actions.onPlay(it) } },
+                        onAddToList = { item -> miraLookup[item.id]?.let { actions.onAddToList(it) } },
                         onOpen = { item -> miraLookup[item.id]?.let { actions.onOpen(it) } },
                         onSeeAll = { name ->
                             miraSections.firstOrNull { it.name == name }
@@ -953,6 +961,7 @@ class HomeFragment : BaseFragment<FragmentHomeBinding>(
                         },
                         onRetry = { actions.onReload() },
                         onEmptyAction = { actions.onSwitchSource() },
+                        onSearch = { activity?.navigate(R.id.navigation_search, Bundle()) },
                     )
                 )
             }
@@ -1081,6 +1090,33 @@ class HomeFragment : BaseFragment<FragmentHomeBinding>(
 
         observe(homeViewModel.resumeWatching) { items ->
             homeComposeState.resume = items
+        }
+
+        // The first run installs the sources in the background, after this page has already asked
+        // and been told there is none. When it finishes, ask again instead of leaving "no source"
+        // on the screen until the person navigates away and comes back.
+        viewLifecycleOwner.lifecycleScope.launch {
+            MiraFirstRun.finished.collect { done ->
+                if (!done) return@collect
+                // Asking again with the name the screen already holds asks for "None" again:
+                // when the page was built there was no source at all, so that is what it
+                // stored. Pick a real one now that the install has put some in place.
+                // The install rebuilds the activity, and this screen can be recreated before
+                // the freshly installed sources have registered themselves, so one ask can
+                // still find none. Keep asking for a while instead of settling for "None":
+                // settling also saved "None" as the home page, which kept Home empty on
+                // every later launch.
+                repeat(30) {
+                    val current = homeViewModel.apiName.value
+                    if (current != null && current != noneApi.name) return@collect
+                    val pick = context?.filterProviderByPreferredMedia()?.firstOrNull()?.name
+                    if (pick != null) {
+                        homeViewModel.loadAndCancel(pick, forceReload = true, fromUI = true)
+                        return@collect
+                    }
+                    delay(2_000)
+                }
+            }
         }
 
         observe(homeViewModel.apiName) { apiName ->

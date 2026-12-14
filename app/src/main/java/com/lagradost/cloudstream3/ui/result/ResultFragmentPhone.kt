@@ -59,6 +59,7 @@ import com.lagradost.cloudstream3.ui.BaseFragment
 import com.lagradost.cloudstream3.ui.WatchType
 import com.lagradost.cloudstream3.ui.download.DOWNLOAD_ACTION_DOWNLOAD
 import com.lagradost.cloudstream3.ui.mira.MiraDetailsAction
+import com.lagradost.cloudstream3.ui.mira.MiraDetailsCastMember
 import com.lagradost.cloudstream3.ui.mira.MiraDetailsEpisode
 import com.lagradost.cloudstream3.ui.mira.MiraDetailsHandlers
 import com.lagradost.cloudstream3.ui.mira.MiraDetailsScreen
@@ -988,7 +989,7 @@ open class ResultFragmentPhone : BaseFragment<FragmentResultSwipeBinding>(
                     resultInfo.setText(d.metaText)
                     resultNoEpisodes.setText(d.noEpisodesFoundText)
                     resultTitle.setText(d.titleText)
-                    resultMetaSite.setText(d.apiName)
+                    resultMetaSite.setText(null)
                     resultMetaType.setText(d.typeText)
                     resultMetaYear.setText(d.yearText)
                     resultMetaDuration.setText(d.durationText)
@@ -1594,7 +1595,7 @@ open class ResultFragmentPhone : BaseFragment<FragmentResultSwipeBinding>(
                 title = rec.name,
                 poster = rec.posterUrl,
                 backdrop = rec.posterUrl,
-                meta = rec.apiName,
+                meta = null,
             )
         }
 
@@ -1658,7 +1659,6 @@ open class ResultFragmentPhone : BaseFragment<FragmentResultSwipeBinding>(
 
         val kind = listOfNotNull(
             page?.typeText?.asStringNull(ctx),
-            page?.apiName?.asStringNull(ctx),
         )
         val meta = listOfNotNull(
             page?.metaText?.asStringNull(ctx),
@@ -1667,13 +1667,30 @@ open class ResultFragmentPhone : BaseFragment<FragmentResultSwipeBinding>(
             page?.contentRatingText?.asStringNull(ctx),
         ).distinct()
 
+        // The old details page honoured the "show cast" setting; the new
+        // one does the same. Actors only arrive with photos when the source
+        // gave images; otherwise the names arrive as one "Cast: ..." line.
+        val showCast = androidx.preference.PreferenceManager.getDefaultSharedPreferences(ctx)
+            .getBoolean(ctx.getString(R.string.show_cast_in_details_key), true)
+
         miraDetails.value = MiraDetailsState(
             title = page?.title ?: "",
             poster = page?.posterImage,
             backdrop = page?.backgroundPosterUrl ?: page?.posterBackgroundImage ?: page?.posterImage,
             kind = kind.takeIf { it.isNotEmpty() }?.joinToString(" · "),
             meta = meta.takeIf { it.isNotEmpty() }?.joinToString(" · "),
+            rating = page?.ratingText?.asStringNull(ctx),
             plot = page?.plotText?.asStringNull(ctx),
+            cast = if (showCast) page?.actors?.map { actor ->
+                MiraDetailsCastMember(
+                    name = actor.actor.name,
+                    image = actor.actor.image,
+                    role = actor.roleString,
+                )
+            }.orEmpty() else emptyList(),
+            castText = if (showCast && page?.actors.isNullOrEmpty()) page?.actorsText?.asStringNull(ctx) else null,
+            castLabel = ctx.getString(R.string.mira_cast),
+            tags = page?.tags.orEmpty(),
             primaryLabel = primaryLabel,
             secondary = secondary,
             seasons = seasons.mapIndexed { index, pair ->

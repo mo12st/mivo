@@ -84,16 +84,22 @@ class CloudStreamColorScheme(
     )
 }
 
+// Mivo: the default Dark scheme is remapped to the Mivo palette
+// (Obsidian / Graphite / Ivory / Vivid Red) so the shared screens
+// (Extensions store, Settings, Plugins) stop looking like upstream
+// CloudStream (background #111111, primary blue #3D50FA).
+// Only this scheme is changed; light / Dracula / Lavender /
+// SilentBlue / Amoled schemes are untouched.
 internal fun darkScheme() = CloudStreamColorScheme(
-    background = CloudStreamPalette.DarkBlackBg,
-    surfaceVariant = CloudStreamPalette.DarkPrimaryGrayBg,
-    surface = CloudStreamPalette.DarkIconGrayBg,
-    surfaceContainer = CloudStreamPalette.DarkBoxItemBg,
-    onBackground = CloudStreamPalette.DarkText,
-    onSurfaceVariant = CloudStreamPalette.DarkGrayText,
-    icon = CloudStreamPalette.DarkIcon,
-    primary = CloudStreamPalette.Primary,
-    ongoing = CloudStreamPalette.Ongoing,
+    background = Color(0xFF101012), // Obsidian
+    surfaceVariant = Color(0xFF202024), // Graphite
+    surface = Color(0xFF202024), // Graphite
+    surfaceContainer = Color(0xFF2A2A30), // Graphite 2
+    onBackground = Color(0xFFF2EEEE), // Ivory
+    onSurfaceVariant = Color(0xFFA3A0A1),
+    icon = Color(0xFFA3A0A1),
+    primary = Color(0xFFF04452), // Vivid Red
+    ongoing = Color(0xFFF04452), // Vivid Red
     isLight = false,
 )
 
