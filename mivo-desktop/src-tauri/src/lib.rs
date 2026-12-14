@@ -2731,6 +2731,82 @@ fn crash_log_file() -> String {
     crash_log_path().to_string_lossy().into_owned()
 }
 
+
+/// Log everything needed to tell "window exists but user can't see
+/// it" apart from a real crash: geometry, visibility, focus, monitor.
+fn log_window_state(window: &tauri::WebviewWindow, when: &str) {
+    let pos = window.outer_position().map(|p| format!("({},{})", p.x, p.y)).unwrap_or_else(|e| format!("err:{e}"));
+    let outer = window.outer_size().map(|z| format!("{}x{}", z.width, z.height)).unwrap_or_else(|e| format!("err:{e}"));
+    let inner = window.inner_size().map(|z| format!("{}x{}", z.width, z.height)).unwrap_or_else(|e| format!("err:{e}"));
+    let monitor = window.primary_monitor().ok().flatten()
+        .or_else(|| window.current_monitor().ok().flatten())
+        .map(|m| {
+            let mp = m.position();
+            let ms = m.size();
+            format!("{} pos=({},{}) size={}x{} scale={}",
+                m.name().map(|n| n.as_str()).unwrap_or("?"), mp.x, mp.y, ms.width, ms.height, m.scale_factor())
+        })
+        .unwrap_or_else(|| "none".to_string());
+    log_line("window", &format!(
+        "state[{when}] pos={pos} outer={outer} inner={inner} visible={:?} minimized={:?} maximized={:?} focused={:?} monitor[{monitor}]",
+        window.is_visible(), window.is_minimized(), window.is_maximized(), window.is_focused()
+    ));
+}
+
+/// Force the window where the user can actually see it: sane size,
+/// centered on the primary monitor (physical pixels, so a stale or
+/// off-screen position / odd DPI can't hide it), unminimized,
+/// shown, focused, and briefly always-on-top so Windows foreground
+/// restrictions can't leave it buried behind other windows.
+fn present_main_window(window: &tauri::WebviewWindow, reason: &str) {
+    log_window_state(window, &format!("{reason}:before"));
+    let _ = window.unminimize();
+    if window.is_maximized().unwrap_or(false) {
+        let _ = window.unmaximize();
+    }
+    if let Some(monitor) = window.primary_monitor().ok().flatten()
+        .or_else(|| window.current_monitor().ok().flatten())
+    {
+        let scale = monitor.scale_factor().max(0.5);
+        let ms = monitor.size();
+        let mp = monitor.position();
+        // Target 1280x800 logical, clamped to 92% of the monitor.
+        let want_w = ((1280.0 * scale) as u32).min((ms.width as f64 * 0.92) as u32).max(640);
+        let want_h = ((800.0 * scale) as u32).min((ms.height as f64 * 0.92) as u32).max(480);
+        let cur = window.outer_size().unwrap_or(tauri::PhysicalSize { width: want_w, height: want_h });
+        // Resize only when clearly wrong (tiny, or bigger than screen).
+        let (w, h) = if cur.width < 640 || cur.height < 480
+            || cur.width > ms.width || cur.height > ms.height {
+            let _ = window.set_size(tauri::PhysicalSize { width: want_w, height: want_h });
+            (want_w, want_h)
+        } else {
+            (cur.width, cur.height)
+        };
+        let x = mp.x + ((ms.width.saturating_sub(w)) / 2) as i32;
+        let y = mp.y + ((ms.height.saturating_sub(h)) / 2) as i32;
+        let _ = window.set_position(tauri::PhysicalPosition { x, y });
+    } else {
+        let _ = window.center();
+    }
+    let _ = window.show();
+    let _ = window.set_always_on_top(true);
+    let _ = window.set_focus();
+    log_window_state(window, &format!("{reason}:after"));
+    // Release always-on-top shortly after, and re-assert focus once
+    // the OS has settled (first show can race window creation).
+    let w = window.clone();
+    std::thread::spawn(move || {
+        std::thread::sleep(std::time::Duration::from_millis(600));
+        let _ = w.show();
+        let _ = w.unminimize();
+        let _ = w.set_focus();
+        std::thread::sleep(std::time::Duration::from_millis(1200));
+        let _ = w.set_always_on_top(false);
+        let _ = w.set_focus();
+        log_window_state(&w, "present:settled");
+    });
+}
+
 /// Build the main window with a fallback chain. Each attempt is
 /// logged; only if every attempt fails does setup give up (and the
 /// log says exactly why). Callable from setup and from the
@@ -2738,10 +2814,8 @@ fn crash_log_file() -> String {
 fn build_main_window(app: &tauri::AppHandle) -> Result<(), String> {
     use tauri::Manager;
     if let Some(window) = app.get_webview_window("main") {
-        log_line("window", "main window already exists; showing it");
-        let _ = window.show();
-        let _ = window.unminimize();
-        let _ = window.set_focus();
+        log_line("window", "main window already exists; presenting it");
+        present_main_window(&window, "existing");
         return Ok(());
     }
     // 1) Preferred: frameless, dark, popup-denying (embed ad popups).
@@ -2761,8 +2835,7 @@ fn build_main_window(app: &tauri::AppHandle) -> Result<(), String> {
     {
         Ok(window) => {
             log_line("window", "main window built (frameless)");
-            let _ = window.show();
-            let _ = window.set_focus();
+            present_main_window(&window, "built-frameless");
             return Ok(());
         }
         Err(e) => log_line("window", &format!("frameless build failed: {e}")),
@@ -2777,8 +2850,7 @@ fn build_main_window(app: &tauri::AppHandle) -> Result<(), String> {
     {
         Ok(window) => {
             log_line("window", "main window built (plain fallback)");
-            let _ = window.show();
-            let _ = window.set_focus();
+            present_main_window(&window, "built-plain");
             return Ok(());
         }
         Err(e) => log_line("window", &format!("plain build failed: {e}")),
@@ -2794,12 +2866,81 @@ fn build_main_window(app: &tauri::AppHandle) -> Result<(), String> {
     {
         Ok(window) => {
             log_line("window", "main window built (minimal fallback)");
-            let _ = window.show();
+            present_main_window(&window, "built-minimal");
             Ok(())
         }
         Err(e) => {
             log_line("window", &format!("minimal build failed: {e}"));
             Err(e.to_string())
+        }
+    }
+}
+
+
+// ---------- single-instance guard (own, plugin-independent) ----------
+// crash.log from v0.5.1 showed six PIDs all building windows: the
+// single-instance plugin did not stop duplicates on the user's PC.
+// So enforce it ourselves with a loopback TCP rendezvous: the first
+// instance binds the port and listens; a later launch connects,
+// asks the first instance to present its window, and exits before
+// building anything. Handshake reply distinguishes our listener
+// from some unrelated process that happens to hold the port.
+const SINGLE_INSTANCE_ADDR: &str = "127.0.0.1:47829";
+static APP_HANDLE: std::sync::OnceLock<tauri::AppHandle> = std::sync::OnceLock::new();
+
+/// Returns true if this process is the primary instance (listener
+/// spawned), false if an existing instance was notified and this
+/// process should exit immediately.
+fn claim_single_instance() -> bool {
+    use std::io::{Read, Write};
+    match std::net::TcpListener::bind(SINGLE_INSTANCE_ADDR) {
+        Ok(listener) => {
+            log_line("boot", "single-instance: primary instance (rendezvous bound)");
+            std::thread::spawn(move || {
+                for stream in listener.incoming() {
+                    let Ok(mut stream) = stream else { continue };
+                    let _ = stream.set_read_timeout(Some(std::time::Duration::from_millis(500)));
+                    let mut buf = [0u8; 64];
+                    let n = stream.read(&mut buf).unwrap_or(0);
+                    if &buf[..n] == b"MIVO_FOCUS\n" {
+                        let _ = stream.write_all(b"MIVO_OK\n");
+                        log_line("boot", "single-instance: later launch asked us to present window");
+                        if let Some(app) = APP_HANDLE.get() {
+                            let app = app.clone();
+                            let _ = app.clone().run_on_main_thread(move || {
+                                if let Err(e) = build_main_window(&app) {
+                                    log_line("boot", &format!("single-instance present failed: {e}"));
+                                }
+                            });
+                        } else {
+                            log_line("boot", "single-instance: app handle not ready yet");
+                        }
+                    }
+                }
+            });
+            true
+        }
+        Err(e) => {
+            // Port taken: is it us? Ask, and only exit on a real reply.
+            let addr: std::net::SocketAddr = SINGLE_INSTANCE_ADDR.parse().expect("static addr");
+            let notified = std::net::TcpStream::connect_timeout(&addr, std::time::Duration::from_millis(700))
+                .and_then(|mut stream| {
+                    stream.set_read_timeout(Some(std::time::Duration::from_millis(700)))?;
+                    stream.write_all(b"MIVO_FOCUS\n")?;
+                    let mut buf = [0u8; 64];
+                    let n = stream.read(&mut buf)?;
+                    Ok(&buf[..n] == b"MIVO_OK\n")
+                })
+                .unwrap_or(false);
+            if notified {
+                log_line("boot", "single-instance: existing instance notified; exiting this launch");
+                false
+            } else {
+                log_line("boot", &format!(
+                    "single-instance: rendezvous unavailable ({e}) and no Mivo reply; continuing as primary"
+                ));
+                true
+            }
         }
     }
 }
@@ -2812,6 +2953,9 @@ pub fn run() {
         env!("CARGO_PKG_VERSION"),
         std::env::args().skip(1).collect::<Vec<_>>()
     ));
+    if !claim_single_instance() {
+        return;
+    }
     let mut builder = tauri::Builder::default();
     // Single instance: a second launch must not spawn another window
     // (taskbar filled with identical Mivo icons). The plugin closes
@@ -2867,6 +3011,7 @@ pub fn run() {
         .setup(|app| {
             log_line("boot", "setup entered");
             let handle = app.handle().clone();
+            let _ = APP_HANDLE.set(handle.clone());
             // Window first, everything else after it is on screen.
             // A setup error here used to exit the process silently
             // via .expect(); now the failure is logged verbatim.
