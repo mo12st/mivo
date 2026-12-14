@@ -527,5 +527,9 @@ input[type=range]{accent-color:var(--red);width:180px}
 .pl video::cue{background:rgba(0,0,0,.75);color:#F2EEEE;font-size:1.05em}
 
 .gjson{height:auto;min-height:96px;padding-block:12px;resize:vertical;font-family:ui-monospace,Consolas,monospace;font-size:12px}
-.embed-next{position:absolute;bottom:18px;inset-inline-end:18px;z-index:5;opacity:.85}
-.embed-next:hover{opacity:1}
+/* Embed mode: no title bar/gradient over the embed's own chrome —
+   only solid pills, auto-hidden via .pl.idle .top. */
+.pl.embed .top{background:none;padding:16px 20px;pointer-events:none}
+.pl.embed .top>*{pointer-events:auto}
+.pl.embed .top .pib,.pl.embed .top .btn.s{background:rgba(16,16,18,.92);border:1px solid rgba(255,255,255,.14);border-radius:999px;box-shadow:0 6px 20px rgba(0,0,0,.45)}
+.pl.embed .top .pib:hover,.pl.embed .top .btn.s:hover{background:rgba(32,32,36,.95)}

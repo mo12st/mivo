@@ -729,7 +729,11 @@ pub struct ProviderStream {
     pub name: String,
     pub quality: Option<String>,
     pub url: String,
-    pub kind: String, // "embed" | "hls" | "mp4"
+    pub kind: String, // "embed" | "direct"
+    /// Page the stream was extracted from; CDNs often 403 without it
+    /// as Referer, so the frontend plays these through the local
+    /// mivo-stream proxy which replays it.
+    pub referer: Option<String>,
 }
 
 
@@ -867,13 +871,21 @@ fn provider_client() -> Result<reqwest::Client, String> {
 }
 
 async fn fetch_page(url: &str) -> Result<String, String> {
-    let resp = provider_client()?
+    fetch_page_ref(url, None).await
+}
+
+async fn fetch_page_ref(url: &str, referer: Option<&str>) -> Result<String, String> {
+    let mut req = provider_client()?
         .get(url)
         .header("Accept-Language", "ar,en;q=0.8")
-        .header("Accept", "text/html,application/xhtml+xml")
-        .send()
-        .await
-        .map_err(|e| e.to_string())?;
+        .header("Accept", "text/html,application/xhtml+xml,application/json;q=0.9,*/*;q=0.8")
+        .header("sec-ch-ua", "\"Chromium\";v=\"124\", \"Google Chrome\";v=\"124\", \"Not-A.Brand\";v=\"99\"")
+        .header("sec-ch-ua-mobile", "?0")
+        .header("sec-ch-ua-platform", "\"Windows\"");
+    if let Some(r) = referer {
+        req = req.header("Referer", r);
+    }
+    let resp = req.send().await.map_err(|e| e.to_string())?;
     if !resp.status().is_success() {
         return Err(format!("HTTP {}", resp.status().as_u16()));
     }
@@ -1063,13 +1075,187 @@ fn quality_of_url(url: &str) -> Option<String> {
     None
 }
 
+// ---------- stream extraction: video only, no embed UI ----------
+// The user asked for just the video from the server, played in Mivo's
+// own player. So embed pages are opened server-side and mined for the
+// direct .m3u8/.mp4: iframe chains are followed with browser headers
+// and Referer, JS configs are scanned through decoding layers
+// (escaped slashes/unicode, base64 blobs, atob(), Dean Edwards
+// eval-packed scripts), and known gate APIs are followed (data-api
+// JSON src, window.CFG playerUrl + metaApi stream host). Direct
+// streams carry the page they came from as `referer`; the frontend
+// plays them through the local mivo-stream proxy (below) so CDN
+// Referer/CORS checks pass. The iframe embed remains only as a
+// fallback when extraction finds nothing.
+
+fn unescape_js(t: &str) -> String {
+    t.replace("\\/", "/")
+        .replace("\\u0026", "&")
+        .replace("\\u002F", "/")
+        .replace("\\u002f", "/")
+        .replace("&amp;", "&")
+        .replace("&quot;", "\"")
+        .replace("&#039;", "'")
+}
+
+/// Decode base64-ish blobs (standard + urlsafe, padded or not).
+fn b64_decode(t: &str) -> Option<String> {
+    use base64::Engine;
+    let clean: String = t.chars().filter(|c| !c.is_whitespace()).collect();
+    for engine in [
+        &base64::engine::general_purpose::STANDARD,
+        &base64::engine::general_purpose::URL_SAFE,
+        &base64::engine::general_purpose::STANDARD_NO_PAD,
+        &base64::engine::general_purpose::URL_SAFE_NO_PAD,
+    ] {
+        if let Ok(bytes) = engine.decode(&clean) {
+            if let Ok(text) = String::from_utf8(bytes) {
+                return Some(text);
+            }
+        }
+    }
+    None
+}
+
+/// Dean Edwards packer: eval(function(p,a,c,k,e,d){...}('payload',radix,count,'kw|kw'.split('|')))
+fn unpack_packed(html: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut pos = 0usize;
+    while let Some(rel) = html[pos..].find("eval(function(p,a,c,k,e") {
+        let start = pos + rel;
+        let seg = &html[start..];
+        // payload is the first quoted string after "}("
+        let Some(open) = seg.find("}('").or_else(|| seg.find("}(\"")) else { break };
+        let quote = seg.as_bytes()[open + 2] as char;
+        let payload_start = open + 3;
+        let mut payload = String::new();
+        let mut chars = seg[payload_start..].chars().peekable();
+        let mut consumed = 0usize;
+        while let Some(c) = chars.next() {
+            consumed += c.len_utf8();
+            if c == '\\' {
+                if let Some(n) = chars.next() {
+                    consumed += n.len_utf8();
+                    payload.push(n);
+                }
+            } else if c == quote {
+                break;
+            } else {
+                payload.push(c);
+            }
+        }
+        let rest = &seg[payload_start + consumed..];
+        // ,radix,count,'keywords'.split('|')
+        let parts: Vec<&str> = rest.splitn(4, ',').collect();
+        if parts.len() == 4 {
+            if let (Ok(radix), Ok(_count)) = (
+                parts[1].trim().parse::<u32>(),
+                parts[2].trim().parse::<u32>(),
+            ) {
+                if let Some(kw_start) = parts[3].find(['\'', '"']) {
+                    let q = parts[3].as_bytes()[kw_start] as char;
+                    if let Some(kw_end) = parts[3][kw_start + 1..].find(q) {
+                        let keywords: Vec<&str> =
+                            parts[3][kw_start + 1..kw_start + 1 + kw_end].split('|').collect();
+                        let decode_word = |w: &str| -> String {
+                            let mut n: usize = 0;
+                            for c in w.chars() {
+                                let d = match c {
+                                    '0'..='9' => c as usize - '0' as usize,
+                                    'a'..='z' => c as usize - 'a' as usize + 10,
+                                    'A'..='Z' => c as usize - 'A' as usize + 36,
+                                    _ => return w.to_string(),
+                                };
+                                if d >= radix as usize {
+                                    return w.to_string();
+                                }
+                                n = n * radix as usize + d;
+                            }
+                            keywords
+                                .get(n)
+                                .filter(|k| !k.is_empty())
+                                .map(|k| k.to_string())
+                                .unwrap_or_else(|| w.to_string())
+                        };
+                        let mut text = String::new();
+                        let mut word = String::new();
+                        for c in payload.chars() {
+                            if c.is_ascii_alphanumeric() || c == '_' {
+                                word.push(c);
+                            } else {
+                                if !word.is_empty() {
+                                    text.push_str(&decode_word(&word));
+                                    word.clear();
+                                }
+                                text.push(c);
+                            }
+                        }
+                        if !word.is_empty() {
+                            text.push_str(&decode_word(&word));
+                        }
+                        out.push(text);
+                    }
+                }
+            }
+        }
+        pos = start + 10;
+        if pos >= html.len() {
+            break;
+        }
+    }
+    out
+}
+
+/// Text layers worth scanning for stream URLs: the page itself, its
+/// JS-unescaped form, decoded base64 blobs / atob() payloads, and
+/// eval-packed scripts unpacked.
+fn decode_layers(html: &str) -> Vec<String> {
+    let mut layers = vec![html.to_string(), unescape_js(html)];
+    for text in unpack_packed(html) {
+        layers.push(unescape_js(&text));
+    }
+    // Long base64-ish tokens anywhere (player configs hide URLs there).
+    let mut token = String::new();
+    let mut tokens: Vec<String> = Vec::new();
+    for c in html.chars() {
+        if c.is_ascii_alphanumeric() || matches!(c, '+' | '/' | '=' | '-' | '_') {
+            token.push(c);
+        } else {
+            if token.len() >= 40 {
+                tokens.push(std::mem::take(&mut token));
+            } else {
+                token.clear();
+            }
+        }
+    }
+    if token.len() >= 40 {
+        tokens.push(token);
+    }
+    for t in tokens.into_iter().take(80) {
+        if let Some(decoded) = b64_decode(&t) {
+            if decoded.contains("http") || decoded.contains(".m3u8") || decoded.contains(".mp4") {
+                layers.push(unescape_js(&decoded));
+                // Double-encoded blobs exist; one more round.
+                if let Some(again) = b64_decode(decoded.trim()) {
+                    if again.contains("http") {
+                        layers.push(unescape_js(&again));
+                    }
+                }
+            }
+        }
+    }
+    layers
+}
+
 fn extract_streams(html: &str, base: &str, internal: &str) -> Vec<ProviderStream> {
     let mut out: Vec<ProviderStream> = Vec::new();
     let mut seen = std::collections::HashSet::new();
     let mut push = |out: &mut Vec<ProviderStream>, raw: &str, kind: &str, name: &str| {
         if let Some(url) = absolutize(base, raw) {
             let host = host_of(&url);
-            if AD_HOSTS.iter().any(|a| host.contains(a)) { return; }
+            if AD_HOSTS.iter().any(|a| host.contains(a)) {
+                return;
+            }
             if seen.insert(url.clone()) {
                 out.push(ProviderStream {
                     provider: internal.to_string(),
@@ -1077,6 +1263,7 @@ fn extract_streams(html: &str, base: &str, internal: &str) -> Vec<ProviderStream
                     quality: quality_of_url(&url),
                     url,
                     kind: kind.to_string(),
+                    referer: None,
                 });
             }
         }
@@ -1089,42 +1276,304 @@ fn extract_streams(html: &str, base: &str, internal: &str) -> Vec<ProviderStream
             let start = pos + rel;
             let Some(gt) = html[start..].find('>') else { break };
             let tag = &html[start..start + gt];
-            for attr in ["src", "data-src", "data-lazy-src", "data-embed"] {
+            for attr in ["src", "data-src", "data-lazy-src", "data-embed", "data-url"] {
                 if let Some(v) = attr_of(tag, attr) {
-                    if v.starts_with("http") || v.starts_with("//") {
+                    if v.starts_with("http") || v.starts_with("//") || v.starts_with('/') {
                         push(&mut out, &v, kind, name);
                     }
                 }
             }
             pos = start + gt + 1;
-            if pos >= html.len() { break; }
+            if pos >= html.len() {
+                break;
+            }
         }
     }
-    // Bare .m3u8 / .mp4 URLs anywhere in the page (players' JS config).
-    for ext in [".m3u8", ".mp4"] {
-        let mut pos = 0usize;
-        while let Some(rel) = lower[pos..].find(ext) {
-            let end = pos + rel + ext.len();
-            let window_start = end.saturating_sub(600);
-            let window = &html[window_start..end];
-            if let Some(h) = window.rfind("http") {
-                let candidate: String = window[h..]
-                    .chars()
-                    .take_while(|c| !matches!(c, '"' | '\'' | '<' | '>' | ' ' | '\\' | ')'))
-                    .collect();
-                let candidate = candidate.replace("\\/", "/");
-                if candidate.contains(ext) {
+    // Direct .m3u8 / .mp4 URLs in every decoding layer (JS configs,
+    // base64 blobs, packed scripts). Query strings are kept: signed
+    // playlist URLs need them.
+    for layer in decode_layers(html) {
+        let ll = layer.to_lowercase();
+        for ext in [".m3u8", ".mp4"] {
+            let mut pos = 0usize;
+            while let Some(rel) = ll[pos..].find(ext) {
+                let at = pos + rel;
+                let end = at + ext.len();
+                // Walk back to the opening quote / delimiter.
+                let mut start = at;
+                while start > 0 {
+                    let c = layer.as_bytes()[start - 1] as char;
+                    if matches!(c, '"' | '\'' | '<' | '>' | ' ' | '(' | '=' | '`' | '\n' | '\r' | '\t') {
+                        break;
+                    }
+                    start -= 1;
+                    if at - start > 800 {
+                        break;
+                    }
+                }
+                // Walk forward over the query string.
+                let mut stop = end;
+                while stop < layer.len() {
+                    let c = layer.as_bytes()[stop] as char;
+                    if matches!(c, '"' | '\'' | '<' | '>' | ' ' | ')' | '`' | '\\' | '\n' | '\r' | '\t') {
+                        break;
+                    }
+                    stop += 1;
+                }
+                while start > 0 && !layer.is_char_boundary(start) {
+                    start -= 1;
+                }
+                while stop < layer.len() && !layer.is_char_boundary(stop) {
+                    stop += 1;
+                }
+                let candidate = layer[start..stop]
+                    .trim_end_matches(['.', ',', ';'])
+                    .to_string();
+                if candidate.contains(ext)
+                    && (candidate.starts_with("http") || candidate.starts_with("//") || candidate.starts_with('/'))
+                {
                     push(&mut out, &candidate, "direct", "Direct");
                 }
+                pos = end;
+                if pos >= ll.len() {
+                    break;
+                }
             }
-            pos = end;
-            if pos >= html.len() { break; }
         }
     }
     // Direct streams first, embeds after (ranking also handles this).
     out.sort_by_key(|s| if s.kind == "direct" { 0 } else { 1 });
-    out.truncate(12);
+    out.truncate(16);
     out
+}
+
+/// URLs a gate page points at without an iframe: data-api JSON
+/// endpoints ({"src": "..."}), window.CFG playerUrl/metaApi pairs.
+fn gate_targets(html: &str, base: &str) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    let mut push = |raw: &str| {
+        if let Some(u) = absolutize(base, &unescape_js(raw)) {
+            if !out.contains(&u) {
+                out.push(u);
+            }
+        }
+    };
+    let lower = html.to_lowercase();
+    for attr in ["data-api", "data-src", "data-url", "data-embed"] {
+        let mut pos = 0usize;
+        while let Some(rel) = lower[pos..].find(attr) {
+            let start = pos + rel;
+            let mut seg_end = (start + 400).min(html.len());
+            while seg_end > start && !html.is_char_boundary(seg_end) {
+                seg_end -= 1;
+            }
+            let seg = &html[start..seg_end];
+            if let Some(v) = attr_of(seg, attr) {
+                if v.contains(".php") || v.contains("/api") || v.starts_with("http") {
+                    push(&v);
+                }
+            }
+            pos = start + attr.len();
+            if pos >= html.len() {
+                break;
+            }
+        }
+    }
+    // window.CFG = {"metaApi":"...","playerUrl":"/embed/player/...?vs=..."}
+    if let Some(i) = html.find("\"playerUrl\"") {
+        let mut seg_end = (i + 600).min(html.len());
+        while seg_end > i && !html.is_char_boundary(seg_end) {
+            seg_end -= 1;
+        }
+        let seg = &html[i..seg_end];
+        if let Some(v) = json_string_value(seg, "playerUrl") {
+            push(&v);
+        }
+    }
+    out
+}
+
+fn json_string_value(text: &str, key: &str) -> Option<String> {
+    let needle = format!("\"{key}\"");
+    let i = text.find(&needle)?;
+    let rest = &text[i + needle.len()..];
+    let colon = rest.find(':')?;
+    let rest = rest[colon + 1..].trim_start();
+    let quote = rest.chars().next()?;
+    if quote != '"' && quote != '\'' {
+        return None;
+    }
+    let mut out = String::new();
+    let mut chars = rest[1..].chars();
+    while let Some(c) = chars.next() {
+        if c == '\\' {
+            if let Some(n) = chars.next() {
+                out.push(n);
+            }
+        } else if c == quote {
+            return Some(unescape_js(&out));
+        } else {
+            out.push(c);
+        }
+    }
+    None
+}
+
+/// Follow an embed page (and its iframe/gate chain) until direct
+/// stream URLs appear. Returns direct streams only, each tagged with
+/// the page it was extracted from as Referer.
+fn resolve_embed<'a>(
+    url: &'a str,
+    internal: &'a str,
+    referer: Option<&'a str>,
+    depth: usize,
+    visited: &'a mut std::collections::HashSet<String>,
+) -> std::pin::Pin<Box<dyn std::future::Future<Output = Vec<ProviderStream>> + Send + 'a>> {
+    Box::pin(async move {
+        let mut out: Vec<ProviderStream> = Vec::new();
+        if depth > 6 || !visited.insert(url.to_string()) {
+            return out;
+        }
+        let Ok(body) = fetch_page_ref(url, referer).await else {
+            return out;
+        };
+        // JSON gate response: {"src":"https://.../embed/..."} etc.
+        let trimmed = body.trim_start();
+        if trimmed.starts_with('{') {
+            for key in ["src", "url", "file", "stream", "player"] {
+                if let Some(v) = json_string_value(&body, key) {
+                    if v.contains(".m3u8") || v.contains(".mp4") {
+                        out.push(ProviderStream {
+                            provider: internal.to_string(),
+                            name: "Direct".to_string(),
+                            quality: quality_of_url(&v),
+                            url: v,
+                            kind: "direct".to_string(),
+                            referer: Some(url.to_string()),
+                        });
+                    } else if v.starts_with("http") {
+                        let mut sub = resolve_embed(&v, internal, Some(url), depth + 1, visited).await;
+                        out.append(&mut sub);
+                    }
+                }
+            }
+            if !out.is_empty() {
+                return out;
+            }
+        }
+        let streams = extract_streams(&body, url, internal);
+        for s in &streams {
+            if s.kind == "direct" {
+                let mut s = s.clone();
+                s.referer = Some(url.to_string());
+                out.push(s);
+            }
+        }
+        if !out.is_empty() {
+            return out;
+        }
+        // Ungated vidsrc-style player: window.CONFIG carries an
+        // apiToken; the stream API then returns playlist URLs over
+        // plain HTTP. (Gated pages mint the token via Turnstile in a
+        // real browser — reqwest cannot, and we fall back to embed.)
+        if let Some(token) = json_string_value(&body, "apiToken") {
+            if !token.is_empty() {
+                if let Some(base) = json_string_value(&body, "streamBase") {
+                    let host = json_string_value(&body, "streamApiHost");
+                    let api = match &host {
+                        Some(h) if !h.is_empty() => {
+                            let path = base.splitn(4, '/').nth(3).unwrap_or("");
+                            format!("https://{h}/{path}")
+                        }
+                        _ => base.clone(),
+                    };
+                    let sep = if api.contains('?') { "&" } else { "?" };
+                    // streamBase may already carry season/episode; the
+                    // stream_urls flag + token complete the call.
+                    let call = format!("{api}{sep}stream_urls&api_token={token}");
+                    if let Ok(resp) = fetch_page_ref(&call, Some(url)).await {
+                        for layer in decode_layers(&resp) {
+                            let streams = extract_streams(&layer, url, internal);
+                            for mut st in streams.into_iter().filter(|x| x.kind == "direct") {
+                                st.referer = Some(url.to_string());
+                                if !out.iter().any(|x: &ProviderStream| x.url == st.url) {
+                                    out.push(st);
+                                }
+                            }
+                        }
+                        if !out.is_empty() {
+                            return out;
+                        }
+                    }
+                }
+            }
+        }
+        // window.CFG metaApi tells the stream host to append as ?sah=
+        let mut sah: Option<String> = None;
+        if let Some(meta) = json_string_value(&body, "metaApi") {
+            if let Ok(meta_body) = fetch_page_ref(&meta, Some(url)).await {
+                // Title not in this server's catalogue: fail fast.
+                if meta_body.contains("\"status_code\":404")
+                    || meta_body.contains("\"status_code\":\"404\"")
+                {
+                    return out;
+                }
+                sah = json_string_value(&meta_body, "stream_urls_api_host");
+            }
+        }
+        // Follow iframe embeds and gate targets one level deeper.
+        let mut next: Vec<String> = streams
+            .iter()
+            .filter(|s| s.kind == "embed")
+            .map(|s| s.url.clone())
+            .collect();
+        for t in gate_targets(&body, url) {
+            if !next.contains(&t) {
+                next.push(t);
+            }
+        }
+        for target in next.into_iter().take(6) {
+            let target = match (&sah, target.contains("/embed/player/")) {
+                (Some(host), true) => format!(
+                    "{}{}sah={}",
+                    target,
+                    if target.contains('?') { "&" } else { "?" },
+                    host
+                ),
+                _ => target,
+            };
+            let referer_owned;
+            let referer = if target.contains("/embed/player/") {
+                let scheme = if url.starts_with("http://") { "http" } else { "https" };
+                referer_owned = format!("{scheme}://{}/", host_of(url));
+                referer_owned.as_str()
+            } else {
+                url
+            };
+            let mut sub = resolve_embed(&target, internal, Some(referer), depth + 1, visited).await;
+            out.append(&mut sub);
+            if out.len() >= 8 {
+                break;
+            }
+        }
+        out
+    })
+}
+
+/// Extract just the video stream(s) from an embed/server page so the
+/// frontend can play them in Mivo's own player. Empty = extraction
+/// failed and the caller falls back to the iframe embed.
+#[tauri::command]
+async fn extract_stream(url: String) -> Result<Vec<ProviderStream>, String> {
+    if !url.starts_with("https://") && !url.starts_with("http://") {
+        return Err("Stream page URL must start with http:// or https://".to_string());
+    }
+    let mut visited = std::collections::HashSet::new();
+    let streams = resolve_embed(&url, "Server", None, 0, &mut visited).await;
+    if streams.is_empty() {
+        return Err("No direct stream found on this server".to_string());
+    }
+    Ok(streams)
 }
 
 async fn generic_links(
@@ -1140,14 +1589,45 @@ async fn generic_links(
         } else {
             format!("{}{}", page_url.trim_end_matches('/'), suffix)
         };
-        if tried.contains(&url) { continue; }
+        if tried.contains(&url) {
+            continue;
+        }
         tried.push(url.clone());
         match fetch_page(&url).await {
             Ok(html) => {
                 let streams = extract_streams(&html, &url, internal);
-                if !streams.is_empty() {
-                    return Ok(streams);
+                if streams.is_empty() {
+                    continue;
                 }
+                // Video only: mine embed iframes for their direct
+                // stream; keep the iframe itself only as fallback.
+                let mut out: Vec<ProviderStream> = Vec::new();
+                let mut seen = std::collections::HashSet::new();
+                for s in &streams {
+                    if s.kind == "direct" && seen.insert(s.url.clone()) {
+                        let mut s = s.clone();
+                        s.referer = Some(url.clone());
+                        out.push(s);
+                    }
+                }
+                let mut visited = std::collections::HashSet::new();
+                for s in streams.iter().filter(|s| s.kind == "embed").take(4) {
+                    let found =
+                        resolve_embed(&s.url, internal, Some(&url), 0, &mut visited).await;
+                    for d in found {
+                        if seen.insert(d.url.clone()) {
+                            out.push(d);
+                        }
+                    }
+                }
+                for s in &streams {
+                    if s.kind == "embed" && seen.insert(s.url.clone()) {
+                        out.push(s.clone());
+                    }
+                }
+                out.sort_by_key(|s| if s.kind == "direct" { 0 } else { 1 });
+                out.truncate(16);
+                return Ok(out);
             }
             Err(e) => last_err = e,
         }
@@ -1855,6 +2335,149 @@ async fn download_subtitle_free(url: String, encoding: Option<String>) -> Result
     Ok(text)
 }
 
+// ---------- mivo-stream proxy ----------
+// Extracted streams usually sit behind CDN Referer checks and CORS,
+// so hls.js/<video> cannot fetch them directly from the app origin.
+// The frontend plays them as http://mivo-stream.localhost/?u=<stream>
+// &r=<referer> (Windows custom-protocol form); this handler replays
+// the request in Rust with browser headers + Referer, forwards Range
+// for mp4 seeking, and rewrites HLS playlists so segments, variant
+// playlists and keys also come through the proxy.
+
+fn proxy_url(stream: &str, referer: &str) -> String {
+    format!(
+        "http://mivo-stream.localhost/?u={}&r={}",
+        url_encode(stream),
+        url_encode(referer)
+    )
+}
+
+fn rewrite_playlist(text: &str, playlist_url: &str, referer: &str) -> String {
+    let mut out = String::with_capacity(text.len() + 1024);
+    for line in text.lines() {
+        let trimmed = line.trim();
+        if trimmed.is_empty() {
+            out.push('\n');
+            continue;
+        }
+        if let Some(rest) = trimmed.strip_prefix('#') {
+            // #EXT-X-KEY / #EXT-X-MAP carry URI="..." attributes.
+            if rest.contains("URI=\"") {
+                let mut rebuilt = String::from("#");
+                let mut rest = rest;
+                while let Some(i) = rest.find("URI=\"") {
+                    rebuilt.push_str(&rest[..i + 5]);
+                    let after = &rest[i + 5..];
+                    match after.find('"') {
+                        Some(j) => {
+                            let uri = &after[..j];
+                            if let Some(abs) = absolutize(playlist_url, uri) {
+                                rebuilt.push_str(&proxy_url(&abs, referer));
+                            } else {
+                                rebuilt.push_str(uri);
+                            }
+                            rebuilt.push('"');
+                            rest = &after[j + 1..];
+                        }
+                        None => {
+                            rebuilt.push_str(after);
+                            rest = "";
+                        }
+                    }
+                }
+                rebuilt.push_str(rest);
+                out.push_str(&rebuilt);
+            } else {
+                out.push_str(trimmed);
+            }
+            out.push('\n');
+            continue;
+        }
+        match absolutize(playlist_url, trimmed) {
+            Some(abs) => out.push_str(&proxy_url(&abs, referer)),
+            None => out.push_str(trimmed),
+        }
+        out.push('\n');
+    }
+    out
+}
+
+fn query_param(query: &str, key: &str) -> Option<String> {
+    for pair in query.split('&') {
+        if let Some((k, v)) = pair.split_once('=') {
+            if k == key {
+                return Some(pct_decode(&v.replace('+', "%20")));
+            }
+        }
+    }
+    None
+}
+
+async fn proxy_fetch(
+    stream: &str,
+    referer: &str,
+    range: Option<String>,
+) -> Result<(u16, Vec<(String, String)>, Vec<u8>), String> {
+    if !stream.starts_with("https://") && !stream.starts_with("http://") {
+        return Err("bad stream url".to_string());
+    }
+    let mut req = reqwest::Client::builder()
+        .timeout(Duration::from_secs(30))
+        .user_agent("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36")
+        .build()
+        .map_err(|e| e.to_string())?
+        .get(stream)
+        .header("Accept", "*/*")
+        .header("Accept-Language", "ar,en;q=0.8");
+    if !referer.is_empty() {
+        req = req.header("Referer", referer);
+        // Origin matching the referer page, as a browser would send.
+        let scheme = if referer.starts_with("http://") { "http" } else { "https" };
+        req = req.header("Origin", format!("{scheme}://{}", host_of(referer)));
+    }
+    if let Some(r) = range {
+        req = req.header("Range", r);
+    }
+    let resp = req.send().await.map_err(|e| e.to_string())?;
+    let status = resp.status().as_u16();
+    let content_type = resp
+        .headers()
+        .get("content-type")
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or("")
+        .to_string();
+    let content_range = resp
+        .headers()
+        .get("content-range")
+        .and_then(|v| v.to_str().ok())
+        .map(|v| v.to_string());
+    let bytes = resp.bytes().await.map_err(|e| e.to_string())?.to_vec();
+    let is_playlist = stream.contains(".m3u8")
+        || content_type.contains("mpegurl")
+        || bytes.starts_with(b"#EXTM3U");
+    let mut headers = vec![
+        ("Access-Control-Allow-Origin".to_string(), "*".to_string()),
+        ("Cache-Control".to_string(), "no-store".to_string()),
+        ("Accept-Ranges".to_string(), "bytes".to_string()),
+    ];
+    if is_playlist && status < 400 {
+        let text = String::from_utf8_lossy(&bytes);
+        let rewritten = rewrite_playlist(&text, stream, referer);
+        headers.push((
+            "Content-Type".to_string(),
+            "application/vnd.apple.mpegurl".to_string(),
+        ));
+        return Ok((status, headers, rewritten.into_bytes()));
+    }
+    if !content_type.is_empty() {
+        headers.push(("Content-Type".to_string(), content_type));
+    }
+    if let Some(cr) = content_range {
+        headers.push(("Content-Range".to_string(), cr));
+    }
+    Ok((status, headers, bytes))
+}
+
 #[tauri::command]
 fn app_info() -> AppInfo {
     AppInfo {
@@ -1883,6 +2506,34 @@ pub fn run() {
         }));
     }
     builder
+        .register_asynchronous_uri_scheme_protocol("mivo-stream", |_ctx, request, responder| {
+            let uri = request.uri().to_string();
+            let query = uri.split('?').nth(1).unwrap_or("").to_string();
+            let stream = query_param(&query, "u").unwrap_or_default();
+            let referer = query_param(&query, "r").unwrap_or_default();
+            let range = request
+                .headers()
+                .get("range")
+                .and_then(|v| v.to_str().ok())
+                .map(|v| v.to_string());
+            tauri::async_runtime::spawn(async move {
+                let (status, headers, body) = match proxy_fetch(&stream, &referer, range).await {
+                    Ok(x) => x,
+                    Err(e) => (502, vec![("Content-Type".to_string(), "text/plain".to_string())], e.into_bytes()),
+                };
+                let mut builder = tauri::http::Response::builder().status(status);
+                for (k, v) in headers {
+                    builder = builder.header(k, v);
+                }
+                let response = builder.body(body).unwrap_or_else(|_| {
+                    tauri::http::Response::builder()
+                        .status(502)
+                        .body(Vec::new())
+                        .expect("static response")
+                });
+                responder.respond(response);
+            });
+        })
         .setup(|app| {
             // Window is built in Rust (not tauri.conf.json) so popup/new-window
             // requests from embed players (ad popups) can be denied at the
@@ -1899,7 +2550,7 @@ pub fn run() {
                 .build()?;
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![get_home, get_catalog_page, search_titles, get_details, get_manifest, get_streams, native_providers, provider_search, provider_links, provider_search_ext, provider_links_ext, fetch_repository, fetch_mega_repositories, cast_photos, search_subtitles, download_subtitle, search_subtitles_free, download_subtitle_free, google_sign_in, google_refresh, open_external, app_info])
+        .invoke_handler(tauri::generate_handler![get_home, get_catalog_page, search_titles, get_details, get_manifest, get_streams, native_providers, provider_search, provider_links, provider_search_ext, provider_links_ext, extract_stream, fetch_repository, fetch_mega_repositories, cast_photos, search_subtitles, download_subtitle, search_subtitles_free, download_subtitle_free, google_sign_in, google_refresh, open_external, app_info])
         .run(tauri::generate_context!())
         .expect("error while running Mivo desktop");
 }

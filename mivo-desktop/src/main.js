@@ -63,7 +63,7 @@ const STR = {
     moreExt:(n)=>`+${n} more — search to filter`,
     server:(n)=>`Server ${n}`,servers:"Playback servers",
     serversBody:"Built-in servers below actually play movies, series and anime when you press Play. Imported repository extensions further down are Android plugins: their code cannot run on desktop, so Play tries every enabled one through the PC engine (its site is searched natively) and the Sources list shows each plugin\u2019s status.",
-    embedNote:"Plays in the built-in player · may show ads",
+    embedNote:"Plays in the built-in player · may show ads",directNote:"Direct stream · Mivo player",
     serverDesc:"Instant playback server for movies, series and anime.",
     account:"Account",accountSub:"Sign in with Google to use your profile in Mivo.",
     signInGoogle:"Sign in with Google",signOut:"Sign out",signingIn:"Waiting for Google sign-in in your browser…",
@@ -143,7 +143,7 @@ const STR = {
     moreExt:(n)=>`+${n} كمان — ابحث للتصفية`,
     server:(n)=>`سيرفر ${n}`,servers:"سيرفرات التشغيل",
     serversBody:"السيرفرات المدمجة اللي تحت دي بتشغّل أفلام ومسلسلات وأنمي فعليًا لما تدوس تشغيل. إضافات المستودعات اللي تحتها إضافات أندرويد: كودها مبيشتغلش على الكمبيوتر، فالتشغيل بيجرّب كل إضافة مفعّلة بمحرك الكمبيوتر (بيبحث في موقعها أصلًا) وقائمة المصادر بتوضّح حالة كل إضافة.",
-    embedNote:"بيشتغل في المشغل المدمج · ممكن تظهر إعلانات",
+    embedNote:"بيشتغل في المشغل المدمج · ممكن تظهر إعلانات",directNote:"بث مباشر · مشغل ميفو",
     serverDesc:"سيرفر تشغيل فوري للأفلام والمسلسلات والأنمي.",
     account:"الحساب",accountSub:"سجّل دخول بجوجل عشان تستخدم ملفك في ميفو.",
     signInGoogle:"تسجيل الدخول بجوجل",signOut:"تسجيل الخروج",signingIn:"مستني تسجيل دخول جوجل في المتصفح…",
@@ -430,6 +430,16 @@ const EMBED_SERVERS = [
 ];
 const embedUrl = (srv, item, episode) => episode
   ? srv.tv(item.id, episode.season, episode.episode) : srv.movie(item.id);
+// Extracted streams sit behind CDN Referer/CORS checks: play them
+// through the Rust mivo-stream proxy, which replays the Referer and
+// rewrites HLS playlists. Just the video, in Mivo's own player.
+const proxyStreamUrl = (url, referer) => referer
+  ? `http://mivo-stream.localhost/?u=${encodeURIComponent(url)}&r=${encodeURIComponent(referer)}`
+  : url;
+const directCandidate = (l, extra = {}) => ({
+  url: proxyStreamUrl(l.url, l.referer), rawUrl: l.url, kind: "direct",
+  hls: /\.m3u8(\?|$)/i.test(l.url), quality: l.quality, name: l.name, ...extra,
+});
 const providerState = () => store("mivo-providers", {});
 const providerEnabled = (n) => providerState()[n] !== false;
 const reposList = () => store("mivo-repos", []);
@@ -528,7 +538,39 @@ function applyLang() {
 // ---------- components ----------
 const art = (i, backdrop) => `<div class="art"><img loading="lazy" src="${esc((backdrop ? i.backdrop_url || i.poster_url : i.poster_url) || "")}" alt=""></div>`;
 const meta = (i) => `<div class="meta">${i.rating ? `<span class="rate">${ic("star","f")}${esc(i.rating)}</span>` : ""}${i.year ? `<span>${esc(i.year)}</span>` : ""}<span>${kindLabel(i)}</span>${i.runtime ? `<span>${esc(i.runtime)}</span>` : ""}${i.genres?.length ? `<span>${esc(i.genres.slice(0,3).join(" · "))}</span>` : ""}</div>`;
-const wlBtn = (i) => `<button class="rb ${inList(i.id) ? "on" : ""}" data-a="wl" data-id="${esc(i.id)}" aria-label="${t("addLib")}">${ic(inList(i.id) ? "check" : "plus")}</button>`;
+const wlBtn = (i) => `<button class="rb ${inList(i.id) ? "on" : ""}" data-a="wl" data-id="${esc(i.id)}" aria-label="${inList(i.id) ? t("inLib") : t("addLib")}" aria-pressed="${inList(i.id)}">${ic(inList(i.id) ? "check" : "plus")}</button>`;
+// My List / Favorite toggles update every matching button in place
+// (card +, spotlight, trailer modal, details) instead of render():
+// a full rerender rebuilt the view and reset scroll to the top, so
+// adding a title from a home rail / Discover / Details jumped away.
+function syncToggleButtons(action, id, active) {
+  document.querySelectorAll(`[data-a="${action}"]`).forEach((b) => {
+    if (b.dataset.id !== id) return;
+    b.classList.toggle("on", active);
+    b.setAttribute("aria-pressed", String(active));
+    if (action === "wl") {
+      const labelled = b.classList.contains("btn");
+      b.innerHTML = ic(active ? "check" : "plus") + (labelled ? (active ? t("inLib") : t("addLib")) : "");
+      if (!labelled) b.setAttribute("aria-label", active ? t("inLib") : t("addLib"));
+    }
+  });
+}
+// Removing from the Library page itself: drop just that card from the
+// watchlist rail/grid (same title may also sit in Continue/Favorites,
+// those stay) and an emptied carousel header with it — no rerender,
+// so scroll position is preserved.
+function dropLibraryCard(id) {
+  if (view !== "library") return;
+  document.querySelectorAll('[data-rail="watchlist"] .mc').forEach((c) => {
+    if (c.dataset.id !== id) return;
+    const box = c.parentElement;
+    c.remove();
+    if (box?.classList.contains("car") && !box.children.length) {
+      if (box.previousElementSibling?.classList.contains("rh")) box.previousElementSibling.remove();
+      box.remove();
+    }
+  });
+}
 function card(i) {
   return `<div class="mc" tabindex="0" data-a="open" data-id="${esc(i.id)}" data-type="${esc(i.media_type)}">
     <div class="poster">${art(i)}<div class="po"><div class="top">${wlBtn(i)}</div>
@@ -540,7 +582,7 @@ const uniqItems = (items) => {
   const seen = new Set();
   return (items || []).filter((i) => i?.id && !seen.has(normHistId(i.id)) && seen.add(normHistId(i.id)));
 };
-const Grid = (items) => `<div class="grid">${uniqItems(items).map(card).join("")}</div>`;
+const Grid = (items, rail) => `<div class="grid"${rail ? ` data-rail="${rail}"` : ""}>${uniqItems(items).map(card).join("")}</div>`;
 function Carousel(title, items, o = {}) {
   items = uniqItems(items);
   if (!items.length) return "";
@@ -548,7 +590,7 @@ function Carousel(title, items, o = {}) {
     ${o.all ? `<button class="btn g sm" data-a="nav" data-to="${o.all}"${o.cat ? ` data-cat="${o.cat}"` : ""}${o.genre ? ` data-genre="${esc(o.genre)}"` : ""}>${t("seeAll")}</button>` : ""}
     <button class="ib" data-a="car" data-d="-1" aria-label="Previous"><span class="flip">${ic("chevL")}</span></button>
     <button class="ib" data-a="car" data-d="1" aria-label="Next"><span class="flip">${ic("chevR")}</span></button></div></div>
-    <div class="car">${items.map(card).join("")}</div>`;
+    <div class="car"${o.rail ? ` data-rail="${o.rail}"` : ""}>${items.map(card).join("")}</div>`;
 }
 const Empty = (icon, h, p, btn = "") => `<div class="es"><div class="ei">${ic(icon)}</div><h3>${esc(h)}</h3><p>${esc(p)}</p>${btn}</div>`;
 function toast(msg, icon = "check") {
@@ -594,7 +636,7 @@ function vHome() {
       <h1>${esc(i.title)}</h1>${meta(i)}<p>${esc(i.overview || "")}</p>
       <div class="acts"><button class="btn p" data-a="watch" data-id="${esc(i.id)}">${ic("play")}${t("watchNow")}</button>
       <button class="btn s" data-a="open" data-id="${esc(i.id)}" data-type="${esc(i.media_type)}">${ic("info")}${t("moreDetails")}</button>
-      <button class="btn s" data-a="wl" data-id="${esc(i.id)}">${ic(inList(i.id) ? "check" : "plus")}${inList(i.id) ? t("inLib") : t("addLib")}</button></div></div></div>`).join("")}
+      <button class="btn s" data-a="wl" data-id="${esc(i.id)}" aria-pressed="${inList(i.id)}">${ic(inList(i.id) ? "check" : "plus")}${inList(i.id) ? t("inLib") : t("addLib")}</button></div></div></div>`).join("")}
     <div class="dots">${spot.map((_, k) => `<button class="${k === spIdx % spot.length ? "on" : ""}" data-a="spot" data-i="${k}" aria-label="Slide ${k + 1}"></button>`).join("")}</div></section>` : "";
   return html
     + Carousel(t("contWatch"), hist)
@@ -868,7 +910,7 @@ function openTrailerModal(item) {
     <div class="trinfo"><div><b>${esc(item.title)}</b><small>${t("trailer")} · ${kindLabel(item)}${item.year ? " · " + esc(item.year) : ""}</small></div>
       <div style="display:flex;gap:10px;flex-wrap:wrap">
         <button class="btn p" data-a="watch" data-id="${esc(item.id)}">${ic("play")}${t("watchNow")}</button>
-        <button class="btn s" data-a="wl" data-id="${esc(item.id)}">${ic(inList(item.id) ? "check" : "plus")}${inList(item.id) ? t("inLib") : t("addLib")}</button>
+        <button class="btn s" data-a="wl" data-id="${esc(item.id)}" aria-pressed="${inList(item.id)}">${ic(inList(item.id) ? "check" : "plus")}${inList(item.id) ? t("inLib") : t("addLib")}</button>
       </div></div></div>`;
   el.addEventListener("mousedown", (e) => { if (e.target === el) closeTrailerModal(); });
   $("#layer").appendChild(el);
@@ -1049,8 +1091,8 @@ async function vDetails(id, mediaType) {
       ${item.rating ? `<div class="rt"><div class="sc2">${ic("star","f")}${esc(item.rating)}<small>/ 10</small></div></div>` : ""}
       <div class="acts"><button class="btn p" data-a="watch" data-id="${esc(id)}"${playEp}>${ic("play")}${playLabel}</button>
       ${item.trailer_youtube_id ? `<button class="btn s" data-a="trailer" data-id="${esc(id)}">${ic("film")}${t("watchTrailer")}</button>` : ""}
-      <button class="btn s" data-a="wl" data-id="${esc(id)}">${ic(inList(id) ? "check" : "plus")}${inList(id) ? t("inLib") : t("addLib")}</button>
-      <button class="rb ${inFavs(id) ? "on" : ""}" style="width:42px;height:42px;background:rgba(255,255,255,.09)" data-a="fav" data-id="${esc(id)}" aria-label="${t("favorite")}">${ic("heart")}</button></div>
+      <button class="btn s" data-a="wl" data-id="${esc(id)}" aria-pressed="${inList(id)}">${ic(inList(id) ? "check" : "plus")}${inList(id) ? t("inLib") : t("addLib")}</button>
+      <button class="rb ${inFavs(id) ? "on" : ""}" style="width:42px;height:42px;background:rgba(255,255,255,.09)" data-a="fav" data-id="${esc(id)}" aria-label="${t("favorite")}" aria-pressed="${inFavs(id)}">${ic("heart")}</button></div>
       </div></div>
     <div class="dbody">
       <div class="dtabs">${tabs.map(([k, l], i) =>
@@ -1079,14 +1121,14 @@ function vLibrary() {
   const cont = continueWatching();
   let body = "";
   if (libTab === "overview") {
-    body = Carousel(t("contWatch"), cont) + Carousel(t("watchlist"), myList()) + Carousel(t("favorites"), favs());
+    body = Carousel(t("contWatch"), cont) + Carousel(t("watchlist"), myList(), { rail: "watchlist" }) + Carousel(t("favorites"), favs());
     if (!body) body = Empty("library", t("wlEmpty"), t("wlEmptyBody"), `<button class="btn p sm" data-a="nav" data-to="discover">${t("discoverTitles")}</button>`);
   } else {
     const items = libTab === "watchlist" ? myList() : libTab === "favorites" ? favs() : cont;
     const msg = { watchlist: ["bookmark", t("wlEmpty"), t("wlEmptyBody")],
       favorites: ["heart", t("favEmpty"), t("favEmptyBody")],
       continue: ["clock", t("contEmpty"), t("contEmptyBody")] }[libTab];
-    body = `<div style="margin-top:24px">${items.length ? Grid(items)
+    body = `<div style="margin-top:24px">${items.length ? Grid(items, libTab)
       : Empty(msg[0], msg[1], msg[2], `<button class="btn p sm" data-a="nav" data-to="discover">${t("discoverTitles")}</button>`)}</div>`;
   }
   return `<div class="vin"><div class="ph"><div><h1>${t("library")}</h1><p>${t("libSub")}</p></div></div>
@@ -1367,7 +1409,9 @@ async function openSources(item, episode = null) {
       if (!box || !document.body.contains(box)) return;
       box.innerHTML = `<h4>${esc(prov.name)}</h4>` + ((links || []).length
         ? links.map((l) => {
-            const idx = streamPool.push({ url: l.url, name: l.name, title: scored[0].r.title, kind: l.kind }) - 1;
+            const idx = streamPool.push(l.kind === "embed"
+              ? { url: l.url, name: l.name, title: scored[0].r.title, kind: "embed" }
+              : { ...directCandidate(l), name: l.name, title: scored[0].r.title }) - 1;
             return `<button class="stream" data-a="stream" data-i="${idx}">${ic("play")}<span class="stx"><b>${esc(l.name)}</b><small dir="auto">${esc(scored[0].r.title)}</small></span>${l.quality ? `<span class="qbadge">${esc(l.quality)}</span>` : ""}</button>`;
           }).join("")
         : `<p class="src-note">${t("noStreams")}</p>`);
@@ -1499,9 +1543,11 @@ async function collectCandidates(item, episode) {
         try { links = await withTimeout(invoke("provider_links",
           { provider: prov.internalName, url: scored[0].r.url }), 9000); } catch { /* failed */ }
         for (const l of links || []) {
-          out.push({ url: l.url, kind: l.kind === "embed" ? "embed" : "direct", native: true,
-            label: prov.name, source: prov.name, name: l.name,
-            title: scored[0].r.title, quality: l.quality, order: 1 });
+          out.push(l.kind === "embed"
+            ? { url: l.url, kind: "embed", native: true, label: prov.name, source: prov.name,
+                name: l.name, title: scored[0].r.title, quality: l.quality, order: 1 }
+            : directCandidate(l, { native: true, label: prov.name, source: prov.name,
+                title: scored[0].r.title, order: 1 }));
           found++;
         }
         if (found) break;
@@ -1537,9 +1583,11 @@ async function collectCandidates(item, episode) {
           const links = await withTimeout(invoke("provider_links_ext",
             { internal: ext.internalName, url: scored[0].r.url }), 9000);
           for (const l of links || []) {
-            out.push({ url: l.url, kind: l.kind === "embed" ? "embed" : "direct", native: true,
-              label: ext.name, source: ext.name, name: l.name,
-              title: scored[0].r.title, quality: l.quality, order: 2 });
+            out.push(l.kind === "embed"
+              ? { url: l.url, kind: "embed", native: true, label: ext.name, source: ext.name,
+                  name: l.name, title: scored[0].r.title, quality: l.quality, order: 2 }
+              : directCandidate(l, { native: true, label: ext.name, source: ext.name,
+                  title: scored[0].r.title, order: 2 }));
             found++;
           }
         }
@@ -1570,11 +1618,32 @@ async function collectCandidates(item, episode) {
         found ? "found" : responded ? "no-results" : "failed", { count: found });
     })().catch(() => setStatus(`addon:${x.id}`, x.name, "failed")));
   }
+  // Built-in servers: extract just the video stream first and play
+  // it in Mivo's player; the server's own embed UI is only a
+  // fallback when extraction finds nothing.
+  let extractionPending = 0;
   if (/^tt\d+$/.test(item.id))
     EMBED_SERVERS.filter((x) => providerEnabled(x.id)).forEach((srv, i) => {
-      out.push({ url: embedUrl(srv, item, episode), kind: "embed",
-        label: t("server")(srv.n), source: t("server")(srv.n), order: 10 + i });
-      setStatus(`srv:${srv.id}`, t("server")(srv.n), "found", { count: 1 });
+      const page = embedUrl(srv, item, episode);
+      extractionPending++;
+      setStatus(`srv:${srv.id}`, t("server")(srv.n), "searching");
+      jobs.push((async () => {
+        let links = null;
+        try { links = await withTimeout(invoke("extract_stream", { url: page }), 9000); }
+        catch { /* extraction failed: embed fallback below */ }
+        extractionPending--;
+        const direct = (links || []).filter((l) => l.kind !== "embed");
+        if (direct.length) {
+          for (const l of direct)
+            out.push(directCandidate(l, { label: t("server")(srv.n),
+              source: t("server")(srv.n), title: t("directNote"), order: 3 + i }));
+          setStatus(`srv:${srv.id}`, t("server")(srv.n), "found", { count: direct.length });
+        } else {
+          out.push({ url: page, kind: "embed",
+            label: t("server")(srv.n), source: t("server")(srv.n), order: 10 + i });
+          setStatus(`srv:${srv.id}`, t("server")(srv.n), "found", { count: 1 });
+        }
+      })().catch(() => { extractionPending--; }));
     });
 
   const rankedNow = () => {
@@ -1589,12 +1658,13 @@ async function collectCandidates(item, episode) {
   const t0 = Date.now();
   let settled = false;
   const allJobs = Promise.all(jobs).then(() => { settled = true; run.done = true; });
-  while (!settled && Date.now() - t0 < 7000) {
+  while (!settled && Date.now() - t0 < 9500) {
     const el = Date.now() - t0;
     if (el > 700 && out.some((c) => c.kind === "direct" && effQ(c) >= 720)) break;
     if (el > 3500 && out.some((c) => c.kind === "direct")) break;
-    if (el > 2500 && out.some((c) => c.native)) break;
-    if (el > 4000 && out.length > 4) break;
+    if (el > 2500 && !extractionPending && out.some((c) => c.native)) break;
+    if (el > 6000 && out.some((c) => c.native)) break;
+    if (el > 4000 && !extractionPending && out.length > 4) break;
     await new Promise((r) => setTimeout(r, 200));
   }
   const ranked = rankedNow();
@@ -1636,7 +1706,7 @@ function playCandidate(idx) {
   if (!playCtx || idx >= playCtx.candidates.length) { toast(t("allSourcesFailed"), "alert"); return; }
   playCtx.idx = idx;
   const c = playCtx.candidates[idx];
-  openPlayer(playCtx.item, { streamUrl: c.url, embed: c.kind === "embed",
+  openPlayer(playCtx.item, { streamUrl: c.url, embed: c.kind === "embed", hls: !!c.hls,
     episode: playCtx.episode, candidates: playCtx.candidates, candIdx: idx });
 }
 function failNext(opts) {
@@ -1671,7 +1741,7 @@ function openCandidateSheet() {
     ${entries.length ? `<p class="src-note" style="margin:-12px 0 12px">${esc(t("srcSummary")(tried, entries.length, foundSrc, noDom))}${searching ? `<br>${esc(t("srcStillSearching"))}` : ""}</p>` : ""}
     <div id="src-body">${playCtx.candidates.map((c, i) => `
       <button class="stream" data-a="cand" data-i="${i}">${ic(i === playCtx.idx ? "check" : "play")}
-      <span class="stx"><b>${esc(c.source || c.label || c.name || "Stream")}</b><small>${c.kind === "embed" ? t("embedNote") : esc(c.title || c.label || "")}</small></span>
+      <span class="stx"><b>${esc(c.source || c.label || c.name || "Stream")}</b><small>${c.kind === "embed" ? t("embedNote") : esc(c.title && c.title !== c.label ? c.title : t("directNote"))}</small></span>
       ${qNum(c) ? `<span class="qbadge">${qNum(c)}p</span>` : ""}</button>`).join("")}
     ${entries.length ? `<details ${wasOpen ? "open" : ""} style="margin-top:14px"><summary class="src-note" style="cursor:pointer">${esc(t("srcSummary")(tried, entries.length, foundSrc, noDom))}</summary>
       <div style="margin-top:10px">${statusRows}</div></details>` : ""}</div>
@@ -1728,18 +1798,16 @@ async function openPlayer(item, opts = {}) {
 }
 function renderEmbedPlayer(item, url, opts = {}) {
   const el = $("#player");
-  el.className = "pl show ready on";
+  el.className = "pl show ready on embed";
   const hasNext = opts.candidates && opts.candIdx + 1 < opts.candidates.length;
+  // Embed shows its own title/chrome — Mivo adds no title overlay here,
+  // only back + Sources + Next pills (auto-hidden with .top on idle).
   el.innerHTML = `<div class="vid" id="p-frame">
       <iframe src="${esc(url)}" allow="autoplay; encrypted-media; fullscreen; picture-in-picture" allowfullscreen referrerpolicy="origin"></iframe></div>
     <div class="top"><button class="pib" data-a="pclose" aria-label="${t("back")}"><span class="flip">${ic("chevL")}</span></button>
-      <div><h4>${esc(item.title)}${item.episode_label ? " · " + esc(item.episode_label) : ""}</h4>
-      <small>${t("embedSubsNote")}</small></div>
       <div class="sp" style="flex:1"></div>
       ${opts.candidates ? `<button class="btn s sm" id="p-sources">${t("sources")}</button>` : ""}
-      ${hasNext ? `<button class="btn s sm" id="p-next">${t("nextServer")}</button>` : ""}
-      <button class="pib nb" id="p-fs" aria-label="Fullscreen">${ic("full")}</button></div>`;
-  $("#p-fs").onclick = () => $("#p-frame").requestFullscreen?.().catch(() => {});
+      ${hasNext ? `<button class="btn s sm" id="p-next">${t("nextServer")}</button>` : ""}</div>`;
   const srcBtn = $("#p-sources"); if (srcBtn) srcBtn.onclick = openCandidateSheet;
   const nextBtn = $("#p-next");
   if (nextBtn) nextBtn.onclick = () => { toast(t("switchingServer"), "play"); playCandidate(opts.candIdx + 1); };
@@ -1752,22 +1820,16 @@ function renderEmbedPlayer(item, url, opts = {}) {
   const loadTimer = setTimeout(() => { if (!loaded) failNext(opts); }, 10000);
   const onKey = (e) => {
     if (e.key === "Escape" && !document.fullscreenElement) closePlayer();
-    if (e.key === "f" || e.key === "F") $("#p-fs").click();
+    if (e.key === "f" || e.key === "F") $("#p-frame")?.requestFullscreen?.().catch(() => {});
   };
   document.addEventListener("keydown", onKey);
-  // Own-player sources: Mivo chrome fades away, next-source stays
-  // reachable in the corner.
+  // Own-player sources: the pill buttons fade away on idle.
   let idleT = null;
   const wake = () => { el.classList.remove("idle"); clearTimeout(idleT);
     idleT = setTimeout(() => el.classList.add("idle"), 3000); };
   el.addEventListener("mousemove", wake); wake();
-  if (hasNext) {
-    const nb = document.createElement("button");
-    nb.className = "btn s sm embed-next"; nb.textContent = t("nextServer");
-    nb.onclick = () => { toast(t("switchingServer"), "play"); playCandidate(opts.candIdx + 1); };
-    el.appendChild(nb);
-  }
-  playerCleanup = () => { document.removeEventListener("keydown", onKey); clearTimeout(loadTimer); clearTimeout(idleT); };
+  playerCleanup = () => { document.removeEventListener("keydown", onKey);
+    el.removeEventListener("mousemove", wake); clearTimeout(loadTimer); clearTimeout(idleT); };
 }
 function renderTrailerPlayer(item) {
   const el = $("#player");
@@ -1900,7 +1962,8 @@ function renderVideoPlayer(item, url, opts = {}) {
   };
   el.addEventListener("mousemove", wake);
   wake();
-  const isHls = /\.m3u8(\?|$)/i.test(url);
+  const isHls = !!opts.hls || /\.m3u8(\?|$)/i.test(url)
+    || (() => { try { return /\.m3u8/i.test(decodeURIComponent(url)); } catch { return false; } })();
   if (isHls && window.Hls?.isSupported()) {
     hls = new window.Hls();
     hls.loadSource(url);
@@ -2168,11 +2231,25 @@ document.addEventListener("click", async (e) => {
       const ep = (currentItem.episodes || []).find((x) => x.season === +el.dataset.season && x.episode === +el.dataset.ep);
       if (ep) autoPlay(currentItem, { ...ep, label: `S${ep.season} E${ep.episode}` });
     },
-    stream: () => {
+    stream: async () => {
       const st = streamPool[+el.dataset.i];
       if (!st?.url || !sourcesCtx) return;
+      const { item, episode } = sourcesCtx;
       closeModal();
-      openPlayer(sourcesCtx.item, { streamUrl: st.url, embed: st.kind === "embed", episode: sourcesCtx.episode });
+      // Just the video: try extracting the direct stream from the
+      // server page first; its own player is only the fallback.
+      if (st.kind === "embed" && invoke) {
+        toast(t("findingBest"), "play");
+        try {
+          const links = await withTimeout(invoke("extract_stream", { url: st.url }), 9000);
+          const direct = (links || []).find((l) => l.kind !== "embed");
+          if (direct) {
+            const c = directCandidate(direct);
+            return openPlayer(item, { streamUrl: c.url, hls: c.hls, episode });
+          }
+        } catch { /* fall through to embed */ }
+      }
+      openPlayer(item, { streamUrl: st.url, embed: st.kind === "embed", hls: !!st.hls, episode });
     },
     "stream-custom": () => {
       if (!sourcesCtx) return;
@@ -2247,13 +2324,14 @@ document.addEventListener("click", async (e) => {
       if (!item) return;
       const added = toggleStore("mivo-list", item);
       toast(added ? t("addedLib") : t("removedLib"), "bookmark");
-      render();
+      syncToggleButtons("wl", item.id, added);
+      if (!added) dropLibraryCard(item.id);
     },
     fav: () => {
       if (!item) return;
       const added = toggleStore("mivo-favs", item);
       toast(added ? t("addedFav") : t("removedFav"), "heart");
-      render();
+      syncToggleButtons("fav", item.id, added);
     },
     cat: () => {
       // Switch page with the tab so title/sidebar stay in sync and
