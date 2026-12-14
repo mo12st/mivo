@@ -11,7 +11,7 @@
 use serde::Serialize;
 use serde_json::Value;
 use std::collections::HashMap;
-use std::sync::Mutex;
+use std::sync::{Mutex, OnceLock};
 use std::time::Duration;
 
 const BASE: &str = "https://v3-cinemeta.strem.io";
@@ -2413,6 +2413,53 @@ fn query_param(query: &str, key: &str) -> Option<String> {
     None
 }
 
+// One pooled client for every proxied segment/range request:
+// keep-alive connections to the CDN instead of a fresh TLS
+// handshake per segment (the main seek-buffering cost).
+fn proxy_client() -> &'static reqwest::Client {
+    static CLIENT: OnceLock<reqwest::Client> = OnceLock::new();
+    CLIENT.get_or_init(|| {
+        reqwest::Client::builder()
+            .timeout(Duration::from_secs(30))
+            .connect_timeout(Duration::from_secs(8))
+            .pool_max_idle_per_host(16)
+            .pool_idle_timeout(Duration::from_secs(90))
+            .tcp_keepalive(Duration::from_secs(30))
+            .user_agent("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36")
+            .build()
+            .unwrap_or_else(|_| reqwest::Client::new())
+    })
+}
+
+// Parse "bytes=start-end" / "bytes=start-" / "bytes=-suffix".
+fn parse_range(range: &str, total: usize) -> Option<(usize, usize)> {
+    let spec = range.trim().strip_prefix("bytes=")?;
+    let (a, b) = spec.split_once('-')?;
+    if total == 0 {
+        return None;
+    }
+    if a.is_empty() {
+        let suffix: usize = b.parse().ok()?;
+        if suffix == 0 {
+            return None;
+        }
+        return Some((total.saturating_sub(suffix), total - 1));
+    }
+    let start: usize = a.parse().ok()?;
+    if start >= total {
+        return None;
+    }
+    let end = if b.is_empty() {
+        total - 1
+    } else {
+        b.parse::<usize>().ok()?.min(total - 1)
+    };
+    if end < start {
+        return None;
+    }
+    Some((start, end))
+}
+
 async fn proxy_fetch(
     stream: &str,
     referer: &str,
@@ -2421,11 +2468,7 @@ async fn proxy_fetch(
     if !stream.starts_with("https://") && !stream.starts_with("http://") {
         return Err("bad stream url".to_string());
     }
-    let mut req = reqwest::Client::builder()
-        .timeout(Duration::from_secs(30))
-        .user_agent("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36")
-        .build()
-        .map_err(|e| e.to_string())?
+    let mut req = proxy_client()
         .get(stream)
         .header("Accept", "*/*")
         .header("Accept-Language", "ar,en;q=0.8");
@@ -2457,7 +2500,14 @@ async fn proxy_fetch(
         || bytes.starts_with(b"#EXTM3U");
     let mut headers = vec![
         ("Access-Control-Allow-Origin".to_string(), "*".to_string()),
-        ("Cache-Control".to_string(), "no-store".to_string()),
+        // Segments are immutable: let WebView2 cache them so seeking
+        // back into buffered territory is instant. Playlists must
+        // stay fresh.
+        ("Cache-Control".to_string(), if is_playlist {
+            "no-store".to_string()
+        } else {
+            "private, max-age=3600".to_string()
+        }),
         ("Accept-Ranges".to_string(), "bytes".to_string()),
     ];
     if is_playlist && status < 400 {
@@ -2472,9 +2522,29 @@ async fn proxy_fetch(
     if !content_type.is_empty() {
         headers.push(("Content-Type".to_string(), content_type));
     }
+    // Upstream ignored our Range (200 full body): slice locally and
+    // answer 206, otherwise every mp4 seek re-downloads from zero
+    // and the player stalls.
+    if status == 200 {
+        if let Some(r) = range.as_deref() {
+            if let Some((start, end)) = parse_range(r, bytes.len()) {
+                if start > 0 || end + 1 < bytes.len() {
+                    let total = bytes.len();
+                    let slice = bytes[start..=end].to_vec();
+                    headers.push((
+                        "Content-Range".to_string(),
+                        format!("bytes {start}-{end}/{total}"),
+                    ));
+                    headers.push(("Content-Length".to_string(), slice.len().to_string()));
+                    return Ok((206, headers, slice));
+                }
+            }
+        }
+    }
     if let Some(cr) = content_range {
         headers.push(("Content-Range".to_string(), cr));
     }
+    headers.push(("Content-Length".to_string(), bytes.len().to_string()));
     Ok((status, headers, bytes))
 }
 

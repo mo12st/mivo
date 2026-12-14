@@ -343,24 +343,32 @@ input[type=range]{accent-color:var(--red);width:180px}
 .pl .pib:hover{background:rgba(255,255,255,.2)}
 .pl .pib.nb{background:none;width:40px;height:40px}
 .pl .pib.nb:hover{background:rgba(255,255,255,.12)}
-.pl .ctl{position:absolute;bottom:0;inset-inline:0;padding:40px 28px 20px;background:linear-gradient(transparent,rgba(0,0,0,.85));transition:opacity .25s,transform .25s}
+.pl .ctl{position:absolute;bottom:0;inset-inline:0;padding:72px 28px 14px;background:linear-gradient(transparent,rgba(0,0,0,.55) 45%,rgba(0,0,0,.92));transition:opacity .3s,transform .3s;z-index:6}
 .pl.idle.on .top{opacity:0;transform:translateY(-10px);pointer-events:none}
 .pl.idle.on .ctl{opacity:0;transform:translateY(10px);pointer-events:none}
-.pl:not(.ready) .ctl{display:none}
-.tl{height:20px;display:flex;align-items:center;cursor:pointer;position:relative}
-.tl .tb{height:4px;width:100%;background:rgba(255,255,255,.22);border-radius:4px;position:relative;transition:height .15s}
-.tl:hover .tb{height:7px}
+.pl.error .ctl{display:none}
+.tl{height:22px;display:flex;align-items:center;cursor:pointer;position:relative;touch-action:none}
+.tl .tb{height:3px;width:100%;background:rgba(255,255,255,.28);border-radius:4px;position:relative;transition:height .15s}
+.tl:hover .tb,.tl.scrub .tb{height:6px}
 .tl .buf{position:absolute;inset:0 auto 0 0;background:rgba(255,255,255,.22);border-radius:4px}
 .tl .fl2{position:absolute;inset:0 auto 0 0;background:var(--red);border-radius:4px}
-.tl .kn{position:absolute;top:50%;width:14px;height:14px;border-radius:50%;background:#fff;transform:translate(-50%,-50%) scale(0);transition:transform .15s}
-.tl:hover .kn{transform:translate(-50%,-50%) scale(1)}
-.tl .tip{position:absolute;bottom:22px;transform:translateX(-50%);background:rgba(20,20,22,.95);padding:3px 9px;border-radius:7px;font-size:12px;font-weight:700;display:none;font-variant-numeric:tabular-nums}
-.tl:hover .tip{display:block}
-.crow{display:flex;align-items:center;gap:6px;margin-top:6px}
-.crow .tm{font-variant-numeric:tabular-nums;font-weight:600;font-size:13px;margin-inline:10px;color:#e4e0e1;white-space:nowrap}
+.tl .kn{position:absolute;top:50%;width:15px;height:15px;border-radius:50%;background:var(--red);box-shadow:0 1px 6px rgba(0,0,0,.6);transform:translate(-50%,-50%) scale(0);transition:transform .15s}
+.tl:hover .kn,.tl.scrub .kn{transform:translate(-50%,-50%) scale(1)}
+.tl .tip{opacity:0;transition:opacity .15s}.tl:hover .tip,.tl.scrub .tip{opacity:1}
+.tl .tip{position:absolute;bottom:24px;transform:translateX(-50%);background:rgba(20,20,22,.95);border:1px solid rgba(255,255,255,.12);padding:4px 10px;border-radius:7px;font-size:12px;font-weight:700;font-variant-numeric:tabular-nums;pointer-events:none}
+
+.crow{display:flex;align-items:center;gap:2px;margin-top:2px}
+.crow .pib.nb{width:44px;height:44px;border-radius:50%}
+.crow .pib.nb svg{width:24px;height:24px}
+.crow .pib.nb:hover{background:rgba(255,255,255,.14)}
+.crow .pib.qbtn{width:auto;padding:0 10px;border-radius:999px;gap:5px;display:flex;align-items:center}
+.crow .pib.qbtn[hidden]{display:none}
+.crow .pib.qbtn span{font-size:12.5px;font-weight:800;font-variant-numeric:tabular-nums}
+.crow .tm{font-variant-numeric:tabular-nums;font-weight:600;font-size:13.5px;margin-inline:12px 4px;color:#e4e0e1;white-space:nowrap;text-shadow:0 1px 4px rgba(0,0,0,.8)}
 .vol{display:flex;align-items:center}
 .vol input{width:0;opacity:0;transition:width .2s var(--ease),opacity .2s;margin:0}
-.vol:hover input,.vol:focus-within input{width:90px;opacity:1;margin-inline:4px 8px}
+.vol:hover input,.vol:focus-within input{width:84px;opacity:1;margin-inline:2px 10px}
+.vol input{accent-color:var(--red);height:4px;cursor:pointer}
 .pmenu{position:absolute;bottom:84px;inset-inline-end:28px;min-width:200px;background:rgba(28,28,32,.97);border:1px solid var(--line);border-radius:14px;padding:6px;box-shadow:0 20px 50px rgba(0,0,0,.6);animation:pop .15s var(--ease);z-index:5}
 .pmenu h6{margin:6px 10px;font-size:11px;letter-spacing:.1em;text-transform:uppercase;color:var(--muted)}
 .pmenu button{display:flex;align-items:center;justify-content:space-between;gap:16px;width:100%;height:36px;border:0;background:none;color:#fff;padding-inline:11px;border-radius:8px;font-weight:600;font-size:13px}
@@ -518,13 +526,13 @@ input[type=range]{accent-color:var(--red);width:180px}
 .prof-t small{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:150px}
 .loadmore{text-align:center;color:var(--muted);padding:28px 0 8px;font-size:14px;min-height:20px}
 .lazy-rail{min-height:220px}
-.aspanel{position:absolute;inset-inline-end:20px;bottom:96px;z-index:30;width:min(340px,90vw);background:rgba(21,21,24,.96);border:1px solid var(--line);border-radius:14px;padding:16px;display:flex;flex-direction:column;gap:10px;box-shadow:0 18px 50px rgba(0,0,0,.55)}
+.aspanel{position:absolute;inset-inline-end:20px;bottom:104px;z-index:30;width:min(340px,90vw);background:rgba(21,21,24,.96);border:1px solid var(--line);border-radius:14px;padding:16px;display:flex;flex-direction:column;gap:10px;box-shadow:0 18px 50px rgba(0,0,0,.55)}
 .aspanel[hidden]{display:none}
 .aspanel h4{margin:0;font-size:15px}
 .aspanel label{font-size:12px;color:var(--muted);font-weight:700}
 .aspanel .sel{width:100%}
 #p-subresults{display:flex;flex-direction:column;gap:6px;max-height:220px;overflow:auto}
-.pl video::cue{background:rgba(0,0,0,.75);color:#F2EEEE;font-size:1.05em}
+.pl video::cue{background:rgba(0,0,0,.72);color:#F2EEEE;font-size:.95em;line-height:1.35;text-shadow:0 1px 3px #000}
 
 .gjson{height:auto;min-height:96px;padding-block:12px;resize:vertical;font-family:ui-monospace,Consolas,monospace;font-size:12px}
 /* Embed mode: no title bar/gradient over the embed's own chrome —
@@ -533,3 +541,8 @@ input[type=range]{accent-color:var(--red);width:180px}
 .pl.embed .top>*{pointer-events:auto}
 .pl.embed .top .pib,.pl.embed .top .btn.s{background:rgba(16,16,18,.92);border:1px solid rgba(255,255,255,.14);border-radius:999px;box-shadow:0 6px 20px rgba(0,0,0,.45)}
 .pl.embed .top .pib:hover,.pl.embed .top .btn.s:hover{background:rgba(32,32,36,.95)}
+
+/* Direct player: Netflix-clean bottom chrome */
+.pl .pmenu.qmenu{bottom:104px;inset-inline-end:64px;z-index:30}
+.pl .pmenu.qmenu[hidden]{display:none}
+.pl.idle.on .pmenu.qmenu{opacity:0;pointer-events:none}
