@@ -343,6 +343,323 @@ async fn get_catalog_page(
     Ok(items)
 }
 
+// ---------- smart search ----------
+// Progressive shortening: a full romaji title often matches nothing in
+// Cinemeta, while its first words do (verified 2026-12-14:
+// "Class de 2-banme" -> tt37532971). AniList/Jikan are best-effort
+// anime fallbacks only (both were unreachable from the dev network).
+
+fn norm_tokens(t: &str) -> Vec<String> {
+    t.to_lowercase()
+        .split(|c: char| !c.is_alphanumeric())
+        .filter(|w| !w.is_empty())
+        .map(|w| w.to_string())
+        .collect()
+}
+
+fn query_variants(query: &str) -> Vec<String> {
+    let words: Vec<&str> = query.split_whitespace().collect();
+    let mut out: Vec<String> = Vec::new();
+    let mut push = |v: String| {
+        let v = v.trim().to_string();
+        if v.len() >= 2 && !out.iter().any(|x| x.eq_ignore_ascii_case(&v)) {
+            out.push(v);
+        }
+    };
+    push(query.to_string());
+    for n in [4usize, 3, 2] {
+        if words.len() > n {
+            push(words[..n].join(" "));
+        }
+    }
+    // Punctuation-free variant ("2-banme" -> "2 banme" handled by tokens,
+    // but Cinemeta search is literal, so try the cleaned form too).
+    let cleaned = norm_tokens(query).join(" ");
+    if cleaned != query.to_lowercase() {
+        push(cleaned.clone());
+        let cw: Vec<&str> = cleaned.split_whitespace().collect();
+        for n in [4usize, 3, 2] {
+            if cw.len() > n {
+                push(cw[..n].join(" "));
+            }
+        }
+    }
+    out
+}
+
+fn fuzzy_score(query_tokens: &[String], title: &str) -> i64 {
+    if query_tokens.is_empty() {
+        return 0;
+    }
+    let tt = norm_tokens(title);
+    if tt.is_empty() {
+        return 0;
+    }
+    let mut score: i64 = 0;
+    for q in query_tokens {
+        if tt.iter().any(|w| w == q) {
+            score += 10;
+        } else if q.len() >= 4 && tt.iter().any(|w| w.starts_with(q.as_str()) || q.starts_with(w.as_str())) {
+            score += 6;
+        } else if q.len() >= 5 && tt.iter().any(|w| levenshtein_le1(q, w)) {
+            score += 4;
+        }
+    }
+    // Bonus when the title starts with the query's first tokens in order.
+    let lead = query_tokens.iter().zip(tt.iter()).take_while(|(a, b)| a == b).count();
+    score += (lead as i64) * 3;
+    if tt.join(" ") == query_tokens.join(" ") {
+        score += 50;
+    }
+    score
+}
+
+fn levenshtein_le1(a: &str, b: &str) -> bool {
+    let (a, b): (Vec<char>, Vec<char>) = (a.chars().collect(), b.chars().collect());
+    if a.len().abs_diff(b.len()) > 1 {
+        return false;
+    }
+    let mut i = 0;
+    let mut j = 0;
+    let mut edits = 0;
+    while i < a.len() && j < b.len() {
+        if a[i] == b[j] {
+            i += 1;
+            j += 1;
+        } else {
+            edits += 1;
+            if edits > 1 {
+                return false;
+            }
+            if a.len() > b.len() {
+                i += 1;
+            } else if b.len() > a.len() {
+                j += 1;
+            } else {
+                i += 1;
+                j += 1;
+            }
+        }
+    }
+    edits + (a.len() - i) + (b.len() - j) <= 1
+}
+
+fn blank_item(id: String, title: String, media_type: &str) -> Item {
+    Item {
+        id,
+        title,
+        year: None,
+        media_type: media_type.to_string(),
+        kind: if media_type == "series" { "Series".into() } else { "Movie".into() },
+        rating: None,
+        overview: None,
+        poster_url: None,
+        backdrop_url: None,
+        genres: vec!["Animation".to_string()],
+        cast: Vec::new(),
+        runtime: None,
+        trailer_youtube_id: None,
+        logo_url: None,
+        directors: Vec::new(),
+        writers: Vec::new(),
+        country: None,
+        language: None,
+        awards: None,
+        status: None,
+        released: None,
+        episodes: Vec::new(),
+    }
+}
+
+async fn anilist_search(query: &str) -> Vec<Item> {
+    let gql = "query ($s: String) { Page(perPage: 12) { media(search: $s, type: ANIME, sort: SEARCH_MATCH) { id idMal title { romaji english native } coverImage { extraLarge large } bannerImage seasonYear averageScore episodes format description(asHtml: false) genres status duration } } }";
+    let body = serde_json::json!({ "query": gql, "variables": { "s": query } });
+    let resp = match client() {
+        Ok(c) => c.post("https://graphql.anilist.co").json(&body).send().await,
+        Err(_) => return Vec::new(),
+    };
+    let Ok(resp) = resp else { return Vec::new() };
+    if !resp.status().is_success() {
+        return Vec::new();
+    }
+    let Ok(data) = resp.json::<Value>().await else { return Vec::new() };
+    let Some(arr) = data.pointer("/data/Page/media").and_then(|x| x.as_array()) else {
+        return Vec::new();
+    };
+    arr.iter()
+        .filter_map(|m| {
+            let id = m.get("id")?.as_i64()?;
+            let title = m
+                .pointer("/title/english")
+                .and_then(|x| x.as_str())
+                .or_else(|| m.pointer("/title/romaji").and_then(|x| x.as_str()))?
+                .to_string();
+            let is_movie = s(m, "format").as_deref() == Some("MOVIE");
+            let mut item = blank_item(format!("anilist:{id}"), title, if is_movie { "movie" } else { "series" });
+            item.year = m.get("seasonYear").and_then(|x| x.as_i64()).map(|y| y.to_string());
+            item.rating = m.get("averageScore").and_then(|x| x.as_f64()).map(|v| format!("{:.1}", v / 10.0));
+            item.overview = s(m, "description").map(|d| {
+                d.replace("<br>", " ").replace("<i>", "").replace("</i>", "")
+            });
+            item.poster_url = m.pointer("/coverImage/extraLarge").and_then(|x| x.as_str()).map(|x| x.to_string())
+                .or_else(|| m.pointer("/coverImage/large").and_then(|x| x.as_str()).map(|x| x.to_string()));
+            item.backdrop_url = s(m, "bannerImage");
+            let g = str_list(m, "genres");
+            if !g.is_empty() {
+                item.genres = {
+                    let mut v = vec!["Animation".to_string()];
+                    v.extend(g.into_iter().filter(|x| x != "Animation"));
+                    v
+                };
+            }
+            item.status = s(m, "status");
+            if let Some(eps) = m.get("episodes").and_then(|x| x.as_i64()) {
+                if eps > 1 && !is_movie {
+                    item.episodes = (1..=eps)
+                        .map(|e| Episode {
+                            id: format!("anilist:{id}:1:{e}"),
+                            season: 1,
+                            episode: e,
+                            name: format!("Episode {e}"),
+                            overview: None,
+                            thumbnail_url: None,
+                            released: None,
+                            rating: None,
+                        })
+                        .collect();
+                }
+            }
+            Some(item)
+        })
+        .collect()
+}
+
+async fn jikan_search(query: &str) -> Vec<Item> {
+    let url = format!(
+        "https://api.jikan.moe/v4/anime?q={}&limit=12&order_by=score&sort=desc",
+        url_encode(query)
+    );
+    let Ok(data) = fetch_json(&url).await else { return Vec::new() };
+    let Some(arr) = data.get("data").and_then(|x| x.as_array()) else {
+        return Vec::new();
+    };
+    arr.iter()
+        .filter_map(|m| {
+            let id = m.get("mal_id")?.as_i64()?;
+            let title = s(m, "title_english").or_else(|| s(m, "title"))?;
+            let is_movie = s(m, "type").as_deref() == Some("Movie");
+            let mut item = blank_item(format!("mal:{id}"), title, if is_movie { "movie" } else { "series" });
+            item.year = m.get("year").and_then(|x| x.as_i64()).map(|y| y.to_string())
+                .or_else(|| m.pointer("/aired/prop/from/year").and_then(|x| x.as_i64()).map(|y| y.to_string()));
+            item.rating = m.get("score").and_then(|x| x.as_f64()).map(|v| format!("{v:.1}"));
+            item.overview = s(m, "synopsis");
+            item.poster_url = m.pointer("/images/jpg/large_image_url").and_then(|x| x.as_str()).map(|x| x.to_string())
+                .or_else(|| m.pointer("/images/jpg/image_url").and_then(|x| x.as_str()).map(|x| x.to_string()));
+            item.status = s(m, "status");
+            if let Some(eps) = m.get("episodes").and_then(|x| x.as_i64()) {
+                if eps > 1 && !is_movie {
+                    item.episodes = (1..=eps)
+                        .map(|e| Episode {
+                            id: format!("mal:{id}:1:{e}"),
+                            season: 1,
+                            episode: e,
+                            name: format!("Episode {e}"),
+                            overview: None,
+                            thumbnail_url: None,
+                            released: None,
+                            rating: None,
+                        })
+                        .collect();
+                }
+            }
+            Some(item)
+        })
+        .collect()
+}
+
+/// Smart title search: progressive query shortening against Cinemeta
+/// (movie + series), token/fuzzy re-ranking, AniList then Jikan anime
+/// fallback when the catalog has no strong match. Results are merged
+/// and deduped; catalog (IMDb) items rank above anime-database items
+/// with equal score because they can actually play via embed servers.
+#[tauri::command]
+async fn search_titles(query: String) -> Result<Vec<Item>, String> {
+    let query = query.trim().to_string();
+    if query.is_empty() {
+        return Ok(Vec::new());
+    }
+    let qtokens = norm_tokens(&query);
+    let variants = query_variants(&query);
+    let mut handles = Vec::new();
+    for (vi, v) in variants.iter().enumerate() {
+        for kind in ["movie", "series"] {
+            let url = format!("{BASE}/catalog/{kind}/top/search={}.json", url_encode(v));
+            handles.push(tauri::async_runtime::spawn(async move {
+                let items = fetch_json(&url)
+                    .await
+                    .ok()
+                    .and_then(|d| {
+                        d.get("metas").and_then(|m| m.as_array()).map(|a| {
+                            a.iter().filter_map(item_of).filter(|i| i.poster_url.is_some()).collect::<Vec<_>>()
+                        })
+                    })
+                    .unwrap_or_default();
+                (vi, items)
+            }));
+        }
+    }
+    // (score, variant index, item); keep best score per id.
+    let mut best: HashMap<String, (i64, usize, Item)> = HashMap::new();
+    for h in handles {
+        if let Ok((vi, items)) = h.await {
+            for item in items {
+                let score = fuzzy_score(&qtokens, &item.title);
+                // Shorter-variant-only hits still count, slightly less.
+                let score = score - (vi as i64) * 2;
+                let entry = best.entry(item.id.clone()).or_insert((i64::MIN, vi, item.clone()));
+                if score > entry.0 {
+                    *entry = (score, vi, item);
+                }
+            }
+        }
+    }
+    let mut ranked: Vec<(i64, Item)> = best.into_values().map(|(sc, _, it)| (sc, it)).collect();
+    let strong = ranked.iter().any(|(sc, _)| *sc >= 20);
+    if !strong || ranked.len() < 3 {
+        let mut anime = anilist_search(&query).await;
+        if anime.is_empty() {
+            // Jikan with the full title, then a shortened variant.
+            anime = jikan_search(&query).await;
+            if anime.is_empty() {
+                if let Some(short) = variants.get(1) {
+                    anime = jikan_search(short).await;
+                }
+            }
+        }
+        for item in anime {
+            if ranked.iter().any(|(_, i)| i.id == item.id) {
+                continue;
+            }
+            // Anime DB titles match the romaji query literally, so they
+            // score high; keep them just below an equal catalog hit.
+            let score = fuzzy_score(&qtokens, &item.title) - 1;
+            ranked.push((score, item));
+        }
+    }
+    ranked.sort_by(|a, b| {
+        b.0.cmp(&a.0).then_with(|| {
+            b.1.rating
+                .as_deref()
+                .unwrap_or("0")
+                .parse::<f64>()
+                .unwrap_or(0.0)
+                .partial_cmp(&a.1.rating.as_deref().unwrap_or("0").parse::<f64>().unwrap_or(0.0))
+                .unwrap_or(std::cmp::Ordering::Equal)
+        })
+    });
+    Ok(ranked.into_iter().map(|(_, i)| i).take(60).collect())
+}
+
 #[tauri::command]
 async fn get_details(id: String, media_type: String) -> Result<Item, String> {
     let kind = if media_type == "series" { "series" } else { "movie" };
@@ -393,14 +710,11 @@ async fn get_streams(base_url: String, media_type: String, id: String) -> Result
 
 
 // ---------- native providers (Rust) ----------
-// Provider engine: each built-in provider implements search + links over
-// plain HTTP. First provider: TopCinema (Arabic, WordPress search,
-// watch page carries a static embed iframe). Verified 2026-12-14:
-//   GET https://topcineema.com/?s=<query>          -> result links
-//   GET <title>/watch/                             -> <iframe src=embed>
-// The embed host is Cloudflare-gated for plain HTTP, so links are
-// returned as kind="embed" and played in an iframe by the frontend
-// (WebView2 is a real browser), never faked as direct streams.
+// Provider engine: curated native re-implementations of CloudStream
+// sources (search + links over plain HTTP) plus a generic best-effort
+// engine for repository extensions whose icon reveals their domain.
+// Embed links are played in an iframe by the frontend (WebView2 is a
+// real browser), never faked as direct streams.
 
 #[derive(Debug, Clone, Serialize)]
 pub struct ProviderResult {
@@ -418,18 +732,6 @@ pub struct ProviderStream {
     pub kind: String, // "embed" | "hls" | "mp4"
 }
 
-async fn fetch_text(url: &str) -> Result<String, String> {
-    let resp = client()?
-        .get(url)
-        .header("Accept-Language", "ar,en;q=0.8")
-        .send()
-        .await
-        .map_err(|e| e.to_string())?;
-    if !resp.status().is_success() {
-        return Err(format!("HTTP {}", resp.status()));
-    }
-    resp.text().await.map_err(|e| e.to_string())
-}
 
 fn url_encode(q: &str) -> String {
     let mut out = String::new();
@@ -445,21 +747,6 @@ fn url_encode(q: &str) -> String {
     out
 }
 
-/// All href="..." values in document order (no regex crate needed).
-fn hrefs(html: &str) -> Vec<String> {
-    let mut out = Vec::new();
-    let mut rest = html;
-    while let Some(i) = rest.find("href=\"") {
-        rest = &rest[i + 6..];
-        if let Some(j) = rest.find('"') {
-            out.push(rest[..j].to_string());
-            rest = &rest[j..];
-        } else {
-            break;
-        }
-    }
-    out
-}
 
 fn html_unescape(t: &str) -> String {
     t.replace("&amp;", "&")
@@ -488,98 +775,484 @@ fn pct_decode(t: &str) -> String {
     String::from_utf8_lossy(&out).to_string()
 }
 
-const TOPCINEMA: &str = "https://topcineema.com";
+// ---------- generic native provider engine ----------
+// CloudStream .cs3 plugins are Android dex and cannot run in Tauri.
+// Instead, each source is re-implemented natively: a curated spec
+// (base URL + search templates + watch suffixes) drives one generic
+// engine that searches the site, parses result anchors, opens the
+// title page and extracts embed iframes / direct streams. Extensions
+// without a curated spec still get a best-effort attempt when their
+// repository icon reveals the site domain (favicon service parameter
+// or site-hosted icon) — those are labelled honestly in the UI and
+// only curated, verified providers are marked Ready.
 
-async fn topcinema_search(query: &str) -> Result<Vec<ProviderResult>, String> {
-    let url = format!("{TOPCINEMA}/?s={}", url_encode(query));
-    let html = fetch_text(&url).await?;
-    let mut seen = std::collections::HashSet::new();
-    let mut out = Vec::new();
-    for h in hrefs(&html) {
-        let h = html_unescape(&h);
-        // Title pages live at topcineema.com/<slug>/ ; skip nav/search/watch.
-        if !h.starts_with(&format!("{TOPCINEMA}/")) || h.contains("?s=") || h.ends_with("/watch/") {
-            continue;
-        }
-        let slug = h.trim_start_matches(&format!("{TOPCINEMA}/")).trim_matches('/');
-        if slug.is_empty() || slug.contains('/') || slug.len() < 8 {
-            continue;
-        }
-        if !seen.insert(h.clone()) {
-            continue;
-        }
-        let title = pct_decode(slug).replace('-', " ");
-        out.push(ProviderResult {
-            provider: "TopCinema".to_string(),
-            title,
-            url: h,
-        });
-        if out.len() >= 30 {
-            break;
-        }
-    }
-    Ok(out)
+#[derive(Clone, Copy)]
+struct ProviderSpec {
+    internal: &'static str,
+    name: &'static str,
+    language: &'static str,
+    base: &'static str,
+    /// Search URL templates; "{q}" is replaced with the encoded query.
+    search: &'static [&'static str],
+    /// Suffixes appended to a title page to reach its watch page.
+    watch: &'static [&'static str],
+    verified: bool,
 }
 
-async fn topcinema_links(page_url: &str) -> Result<Vec<ProviderStream>, String> {
-    let watch = if page_url.ends_with("/watch/") {
-        page_url.to_string()
-    } else {
-        format!("{}/watch/", page_url.trim_end_matches('/'))
-    };
-    let html = fetch_text(&watch).await?;
-    let mut out = Vec::new();
-    let mut rest = html.as_str();
-    while let Some(i) = rest.find("<iframe") {
-        rest = &rest[i..];
-        if let Some(j) = rest.find("src=\"") {
-            let after = &rest[j + 5..];
-            if let Some(k) = after.find('"') {
-                let src = html_unescape(&after[..k]);
-                if src.starts_with("http") && !src.contains("youtube") {
-                    out.push(ProviderStream {
-                        provider: "TopCinema".to_string(),
-                        name: "Watch".to_string(),
-                        quality: None,
-                        url: src,
-                        kind: "embed".to_string(),
-                    });
-                }
-                rest = &after[k..];
-                continue;
+const PROVIDERS: &[ProviderSpec] = &[
+    ProviderSpec {
+        internal: "TopCinema", name: "TopCinema", language: "ar",
+        base: "https://topcineema.com",
+        search: &["/?s={q}"],
+        watch: &["/watch/"],
+        verified: true,
+    },
+    ProviderSpec { internal: "Egibest", name: "EgyBest", language: "ar",
+        base: "https://egybesttv.net", search: &["/?s={q}"], watch: &["/watch/", ""], verified: true },
+    ProviderSpec { internal: "EgyBest", name: "EgyBest", language: "ar",
+        base: "https://egybest.co.in", search: &["/search/{q}", "/?s={q}"], watch: &["/watch/", ""], verified: false },
+    ProviderSpec { internal: "Aradrama", name: "Aradrama", language: "ar",
+        base: "https://aradramatv.cc", search: &["/?s={q}"], watch: &["/watch/", ""], verified: true },
+    ProviderSpec { internal: "Lodynet", name: "Lodynet", language: "ar",
+        base: "https://lodynet.top", search: &["/?s={q}"], watch: &["/watch/", ""], verified: true },
+    ProviderSpec { internal: "ConanAraby", name: "Conan Araby", language: "ar",
+        base: "https://conanaraby.com", search: &["/?s={q}"], watch: &["/watch/", ""], verified: true },
+    ProviderSpec { internal: "Aflaam", name: "Aflaam", language: "ar",
+        base: "https://aflaam.com", search: &["/search?q={q}", "/?s={q}"], watch: &["/watch/", ""], verified: false },
+    ProviderSpec { internal: "StarDima", name: "StarDima", language: "ar",
+        base: "https://www.stardima.com", search: &["/?s={q}", "/search?q={q}"], watch: &["/watch/", ""], verified: false },
+    ProviderSpec { internal: "Anime4up", name: "Anime4up", language: "ar",
+        base: "https://anime4up.bond", search: &["/?s={q}"], watch: &["/watch/", ""], verified: false },
+    ProviderSpec { internal: "Faselhd", name: "FaselHD", language: "ar",
+        base: "https://faselhd.cc", search: &["/?s={q}", "/search?q={q}"], watch: &["/watch/", ""], verified: false },
+    ProviderSpec { internal: "FaselHDX", name: "FaselHD", language: "ar",
+        base: "https://faselhd.cc", search: &["/?s={q}", "/search?q={q}"], watch: &["/watch/", ""], verified: false },
+    ProviderSpec { internal: "Wecima", name: "Wecima", language: "ar",
+        base: "https://wecima.ac", search: &["/search?q={q}", "/?s={q}"], watch: &["/watch/", ""], verified: false },
+    ProviderSpec { internal: "MyCimaProvider", name: "MyCima", language: "ar",
+        base: "https://mycima.io", search: &["/?s={q}", "/search?q={q}"], watch: &["/watch/", ""], verified: false },
+    ProviderSpec { internal: "Shahid4u", name: "Shahid4u", language: "ar",
+        base: "https://shahid4u.com", search: &["/?s={q}", "/search?q={q}"], watch: &["/watch/", ""], verified: false },
+    ProviderSpec { internal: "Cimalight", name: "Cimalight", language: "ar",
+        base: "https://cimalight.com", search: &["/?s={q}", "/search?q={q}"], watch: &["/watch/", ""], verified: false },
+    ProviderSpec { internal: "cinemana", name: "Cinemana", language: "ar",
+        base: "https://cinemana.shabakaty.com", search: &["/search?q={q}", "/?s={q}"], watch: &["/watch/", ""], verified: false },
+    ProviderSpec { internal: "Topcima", name: "TopCinema", language: "ar",
+        base: "https://web.topcinema.io", search: &["/?s={q}"], watch: &["/watch/", ""], verified: false },
+    ProviderSpec { internal: "Topcinema", name: "TopCinema", language: "ar",
+        base: "https://web8.topcinema.cam", search: &["/?s={q}"], watch: &["/watch/", ""], verified: false },
+    ProviderSpec { internal: "HiAnime", name: "HiAnime", language: "en",
+        base: "https://hianime.fm", search: &["/search?keyword={q}", "/search?q={q}"], watch: &[""], verified: true },
+    ProviderSpec { internal: "AnimeGG", name: "AnimeGG", language: "en",
+        base: "https://www.animegg.org", search: &["/search?q={q}"], watch: &[""], verified: true },
+    ProviderSpec { internal: "GogoAnime", name: "GogoAnime", language: "en",
+        base: "https://gogoanime.by", search: &["/?s={q}"], watch: &["/watch/", ""], verified: true },
+    ProviderSpec { internal: "Reanime", name: "Reanime", language: "en",
+        base: "https://reanime.cz", search: &["/search?q={q}"], watch: &[""], verified: true },
+    ProviderSpec { internal: "SuperStream", name: "SuperStream", language: "en",
+        base: "https://www.showbox.media", search: &["/search?q={q}", "/?s={q}"], watch: &["/watch/", ""], verified: false },
+];
+
+const GENERIC_SEARCH: &[&str] = &[
+    "/?s={q}", "/search?q={q}", "/search/{q}", "/?search={q}",
+    "/search?query={q}", "/find?q={q}",
+];
+const GENERIC_WATCH: &[&str] = &["/watch/", "/watch", ""];
+
+fn provider_client() -> Result<reqwest::Client, String> {
+    reqwest::Client::builder()
+        .timeout(Duration::from_secs(9))
+        .user_agent("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36")
+        .build()
+        .map_err(|e| e.to_string())
+}
+
+async fn fetch_page(url: &str) -> Result<String, String> {
+    let resp = provider_client()?
+        .get(url)
+        .header("Accept-Language", "ar,en;q=0.8")
+        .header("Accept", "text/html,application/xhtml+xml")
+        .send()
+        .await
+        .map_err(|e| e.to_string())?;
+    if !resp.status().is_success() {
+        return Err(format!("HTTP {}", resp.status().as_u16()));
+    }
+    resp.text().await.map_err(|e| e.to_string())
+}
+
+fn host_of(url: &str) -> String {
+    let rest = url.split("://").nth(1).unwrap_or(url);
+    rest.split('/').next().unwrap_or("").split('?').next().unwrap_or("")
+        .trim_start_matches("www.").to_lowercase()
+}
+
+fn absolutize(base: &str, href: &str) -> Option<String> {
+    let href = html_unescape(href.trim());
+    if href.is_empty() || href.starts_with('#') || href.starts_with("javascript:")
+        || href.starts_with("mailto:") || href.starts_with("magnet:") {
+        return None;
+    }
+    if href.starts_with("http://") || href.starts_with("https://") {
+        return Some(href);
+    }
+    let scheme = if base.starts_with("http://") { "http" } else { "https" };
+    if let Some(rest) = href.strip_prefix("//") {
+        return Some(format!("{scheme}://{rest}"));
+    }
+    let origin = format!("{scheme}://{}", host_of(base));
+    if href.starts_with('/') {
+        return Some(format!("{origin}{href}"));
+    }
+    Some(format!("{}/{}", base.trim_end_matches('/'), href))
+}
+
+fn attr_of(tag: &str, name: &str) -> Option<String> {
+    for quote in ['"', '\''] {
+        let needle = format!("{name}={quote}");
+        if let Some(i) = tag.to_lowercase().find(&needle) {
+            let after = &tag[i + needle.len()..];
+            if let Some(j) = after.find(quote) {
+                return Some(html_unescape(&after[..j]));
             }
         }
-        break;
     }
-    Ok(out)
+    None
 }
 
-/// Built-in native providers available on desktop (internalName match
-/// lights up repository extensions with the same internalName).
+fn strip_tags(html: &str) -> String {
+    let mut out = String::new();
+    let mut in_tag = false;
+    for c in html.chars() {
+        match c {
+            '<' => in_tag = true,
+            '>' => { in_tag = false; out.push(' '); }
+            _ if !in_tag => out.push(c),
+            _ => {}
+        }
+    }
+    html_unescape(&out).split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+/// (href, visible text or title/alt) for every anchor, document order.
+fn anchors(html: &str) -> Vec<(String, String)> {
+    let lower = html.to_lowercase();
+    let mut out = Vec::new();
+    let mut pos = 0usize;
+    while let Some(rel) = lower[pos..].find("<a ") {
+        let start = pos + rel;
+        let Some(gt_rel) = html[start..].find('>') else { break };
+        let tag = &html[start..start + gt_rel];
+        let body_start = start + gt_rel + 1;
+        let body_end = lower[body_start..].find("</a>")
+            .map(|i| body_start + i).unwrap_or(body_start);
+        if let Some(href) = attr_of(tag, "href") {
+            let mut text = strip_tags(&html[body_start..body_end]);
+            if text.is_empty() {
+                text = attr_of(tag, "title").unwrap_or_default();
+            }
+            if text.is_empty() {
+                // Poster-only cards: img alt inside the anchor.
+                let inner = &html[body_start..body_end];
+                if let Some(i) = inner.to_lowercase().find("<img") {
+                    if let Some(j) = inner[i..].find('>') {
+                        text = attr_of(&inner[i..i + j], "alt").unwrap_or_default();
+                    }
+                }
+            }
+            out.push((href, text));
+        }
+        pos = body_end + 4;
+        if pos >= html.len() { break; }
+    }
+    out
+}
+
+const NAV_WORDS: &[&str] = &[
+    "login", "register", "sign", "home", "category", "categories", "genre",
+    "genres", "tag", "tags", "page", "about", "contact", "privacy", "terms",
+    "dmca", "faq", "search", "watch", "download", "trailer", "actor",
+    "director", "country", "year", "quality", "movies", "series", "anime",
+    "cartoon", "tv", "live", "news", "blog", "profile", "settings",
+];
+
+fn parse_results(html: &str, base: &str, internal: &str, query: &str) -> Vec<ProviderResult> {
+    let base_host = host_of(base);
+    let qtokens = norm_tokens(query);
+    let mut seen = std::collections::HashSet::new();
+    let mut scored: Vec<(i64, ProviderResult)> = Vec::new();
+    for (href, text) in anchors(html) {
+        let Some(url) = absolutize(base, &href) else { continue };
+        if host_of(&url) != base_host { continue; }
+        let path = url.split("://").nth(1).unwrap_or("")
+            .splitn(2, '/').nth(1).unwrap_or("")
+            .split('?').next().unwrap_or("").trim_matches('/');
+        if path.is_empty() || path.len() < 4 { continue; }
+        let first = path.split('/').next().unwrap_or("").to_lowercase();
+        if ["category", "categories", "tag", "tags", "genre", "genres", "search",
+            "page", "feed", "author", "actor", "director", "country"]
+            .contains(&first.as_str()) {
+            continue;
+        }
+        if NAV_WORDS.contains(&first.as_str()) && !path.contains('/') { continue; }
+        if url.contains("?s=") || url.contains("/search") || url.ends_with("/watch/")
+            || url.ends_with("/watch") || url.contains("/page/") || url.contains("/feed") {
+            continue;
+        }
+        let slug_title = pct_decode(path.rsplit('/').next().unwrap_or(path))
+            .replace(['-', '_'], " ");
+        let title = if text.chars().count() >= 3 { text } else { slug_title.clone() };
+        if title.chars().count() < 3 { continue; }
+        let clean_url = url.split('#').next().unwrap_or(&url).to_string();
+        if !seen.insert(clean_url.clone()) { continue; }
+        let score = fuzzy_score(&qtokens, &title).max(fuzzy_score(&qtokens, &slug_title));
+        scored.push((score, ProviderResult {
+            provider: internal.to_string(),
+            title,
+            url: clean_url,
+        }));
+    }
+    // Keep query-relevant results when any exist; otherwise return the
+    // first results as-is (site search already filtered server-side).
+    if scored.iter().any(|(s, _)| *s > 0) {
+        scored.retain(|(s, _)| *s > 0);
+        scored.sort_by(|a, b| b.0.cmp(&a.0));
+    }
+    scored.into_iter().map(|(_, r)| r).take(30).collect()
+}
+
+async fn generic_search(
+    internal: &str,
+    base: &str,
+    templates: &[&str],
+    query: &str,
+) -> Result<Vec<ProviderResult>, String> {
+    let mut last_err = "No search page responded".to_string();
+    for tpl in templates {
+        let url = if tpl.starts_with("http") {
+            tpl.replace("{q}", &url_encode(query))
+        } else {
+            format!("{}{}", base.trim_end_matches('/'), tpl.replace("{q}", &url_encode(query)))
+        };
+        match fetch_page(&url).await {
+            Ok(html) => {
+                let results = parse_results(&html, base, internal, query);
+                if !results.is_empty() {
+                    return Ok(results);
+                }
+                last_err = "No results on search page".to_string();
+            }
+            Err(e) => last_err = e,
+        }
+    }
+    Err(last_err)
+}
+
+const AD_HOSTS: &[&str] = &[
+    "youtube.com", "youtu.be", "facebook.com", "twitter.com", "x.com",
+    "instagram.com", "t.me", "telegram", "doubleclick", "googlesyndication",
+    "googleadservices", "popads", "propellerads", "adsterra", "exoclick",
+    "juicyads", "trafficjunky", "hilltopads", "clickadu", "pushground",
+];
+
+fn quality_of_url(url: &str) -> Option<String> {
+    for q in ["2160", "1080", "720", "480", "360"] {
+        if url.contains(q) {
+            return Some(format!("{q}p"));
+        }
+    }
+    None
+}
+
+fn extract_streams(html: &str, base: &str, internal: &str) -> Vec<ProviderStream> {
+    let mut out: Vec<ProviderStream> = Vec::new();
+    let mut seen = std::collections::HashSet::new();
+    let mut push = |out: &mut Vec<ProviderStream>, raw: &str, kind: &str, name: &str| {
+        if let Some(url) = absolutize(base, raw) {
+            let host = host_of(&url);
+            if AD_HOSTS.iter().any(|a| host.contains(a)) { return; }
+            if seen.insert(url.clone()) {
+                out.push(ProviderStream {
+                    provider: internal.to_string(),
+                    name: name.to_string(),
+                    quality: quality_of_url(&url),
+                    url,
+                    kind: kind.to_string(),
+                });
+            }
+        }
+    };
+    let lower = html.to_lowercase();
+    // iframes (embed players) + video/source tags (direct).
+    for (tag_name, kind, name) in [("<iframe", "embed", "Watch"), ("<video", "direct", "Direct"), ("<source", "direct", "Direct")] {
+        let mut pos = 0usize;
+        while let Some(rel) = lower[pos..].find(tag_name) {
+            let start = pos + rel;
+            let Some(gt) = html[start..].find('>') else { break };
+            let tag = &html[start..start + gt];
+            for attr in ["src", "data-src", "data-lazy-src", "data-embed"] {
+                if let Some(v) = attr_of(tag, attr) {
+                    if v.starts_with("http") || v.starts_with("//") {
+                        push(&mut out, &v, kind, name);
+                    }
+                }
+            }
+            pos = start + gt + 1;
+            if pos >= html.len() { break; }
+        }
+    }
+    // Bare .m3u8 / .mp4 URLs anywhere in the page (players' JS config).
+    for ext in [".m3u8", ".mp4"] {
+        let mut pos = 0usize;
+        while let Some(rel) = lower[pos..].find(ext) {
+            let end = pos + rel + ext.len();
+            let window_start = end.saturating_sub(600);
+            let window = &html[window_start..end];
+            if let Some(h) = window.rfind("http") {
+                let candidate: String = window[h..]
+                    .chars()
+                    .take_while(|c| !matches!(c, '"' | '\'' | '<' | '>' | ' ' | '\\' | ')'))
+                    .collect();
+                let candidate = candidate.replace("\\/", "/");
+                if candidate.contains(ext) {
+                    push(&mut out, &candidate, "direct", "Direct");
+                }
+            }
+            pos = end;
+            if pos >= html.len() { break; }
+        }
+    }
+    // Direct streams first, embeds after (ranking also handles this).
+    out.sort_by_key(|s| if s.kind == "direct" { 0 } else { 1 });
+    out.truncate(12);
+    out
+}
+
+async fn generic_links(
+    internal: &str,
+    page_url: &str,
+    watch_suffixes: &[&str],
+) -> Result<Vec<ProviderStream>, String> {
+    let mut last_err = "No player found on page".to_string();
+    let mut tried: Vec<String> = Vec::new();
+    for suffix in watch_suffixes {
+        let url = if suffix.is_empty() || page_url.ends_with(suffix) {
+            page_url.to_string()
+        } else {
+            format!("{}{}", page_url.trim_end_matches('/'), suffix)
+        };
+        if tried.contains(&url) { continue; }
+        tried.push(url.clone());
+        match fetch_page(&url).await {
+            Ok(html) => {
+                let streams = extract_streams(&html, &url, internal);
+                if !streams.is_empty() {
+                    return Ok(streams);
+                }
+            }
+            Err(e) => last_err = e,
+        }
+    }
+    Err(last_err)
+}
+
+/// Recover a site domain from repository icon metadata: favicon-service
+/// parameters carry the exact domain; a site-hosted icon reveals its
+/// host. Generic CDNs/thumbnail hosts return None.
+fn domain_from_icon(icon: &str) -> Option<String> {
+    let icon = icon.trim();
+    if icon.is_empty() { return None; }
+    if let Some(i) = icon.find("domain=") {
+        let d = icon[i + 7..].split(['&', '/', '?']).next().unwrap_or("");
+        if d.contains('.') { return Some(d.trim_start_matches("www.").to_lowercase()); }
+    }
+    if icon.contains("faviconV2") {
+        if let Some(i) = icon.find("url=") {
+            let raw = pct_decode(icon[i + 4..].split('&').next().unwrap_or(""));
+            let h = host_of(&raw);
+            if h.contains('.') { return Some(h); }
+        }
+    }
+    if let Some(i) = icon.find("a.favicon.im/") {
+        let d = icon[i + 13..].split(['/', '?']).next().unwrap_or("");
+        if d.contains('.') { return Some(d.trim_start_matches("www.").to_lowercase()); }
+    }
+    let host = host_of(icon);
+    const GENERIC_ICON_HOSTS: &[&str] = &[
+        "raw.githubusercontent.com", "github.com", "github.io", "gstatic.com",
+        "googleusercontent.com", "imgur.com", "wikimedia.org", "jsdelivr.net",
+        "licdn.com", "wccftech.com", "utdstc.com", "pngtree.com", "pngall.com",
+        "medium.com", "catbox.moe", "wp.com", "aptoide.com", "podchaser.com",
+        "teamtailor-cdn.com", "wallpapers.com", "google.com", "drive.google.com",
+    ];
+    if host.contains('.') && !GENERIC_ICON_HOSTS.iter().any(|g| host == *g || host.ends_with(&format!(".{g}"))) {
+        // Strip obvious asset subdomains to reach the site itself.
+        let site = host
+            .trim_start_matches("images.").trim_start_matches("image.")
+            .trim_start_matches("cdn.").trim_start_matches("media.")
+            .trim_start_matches("static.").trim_start_matches("amd.")
+            .to_string();
+        return Some(site);
+    }
+    None
+}
+
+fn spec_of(internal: &str) -> Option<&'static ProviderSpec> {
+    PROVIDERS.iter().find(|p| p.internal.eq_ignore_ascii_case(internal))
+}
+
+/// Curated native providers (internalName match lights up repository
+/// extensions with the same internalName as Ready when verified).
 #[tauri::command]
 fn native_providers() -> Vec<Value> {
-    vec![serde_json::json!({
-        "internalName": "TopCinema",
-        "name": "TopCinema",
-        "language": "ar",
-        "description": "Arabic movies and series, native desktop provider."
-    })]
+    PROVIDERS.iter().map(|p| serde_json::json!({
+        "internalName": p.internal,
+        "name": p.name,
+        "language": p.language,
+        "verified": p.verified,
+        "description": format!("{} movies and series, native desktop provider.",
+            if p.language == "ar" { "Arabic" } else { "English" }),
+    })).collect()
 }
 
 #[tauri::command]
 async fn provider_search(provider: String, query: String) -> Result<Vec<ProviderResult>, String> {
-    match provider.as_str() {
-        "TopCinema" => topcinema_search(&query).await,
-        _ => Err("Provider not available on desktop yet".to_string()),
-    }
+    let spec = spec_of(&provider).ok_or("Provider not available on desktop yet")?;
+    generic_search(spec.internal, spec.base, spec.search, &query).await
 }
 
 #[tauri::command]
 async fn provider_links(provider: String, url: String) -> Result<Vec<ProviderStream>, String> {
-    match provider.as_str() {
-        "TopCinema" => topcinema_links(&url).await,
-        _ => Err("Provider not available on desktop yet".to_string()),
+    let spec = spec_of(&provider).ok_or("Provider not available on desktop yet")?;
+    generic_links(spec.internal, &url, spec.watch).await
+}
+
+/// Best-effort search for any repository extension whose icon reveals
+/// its site domain. Not a curated provider: generic patterns only.
+#[tauri::command]
+async fn provider_search_ext(
+    internal: String,
+    icon_url: Option<String>,
+    query: String,
+) -> Result<Vec<ProviderResult>, String> {
+    if let Some(spec) = spec_of(&internal) {
+        return generic_search(spec.internal, spec.base, spec.search, &query).await;
     }
+    let domain = icon_url.as_deref().and_then(domain_from_icon)
+        .ok_or("No site domain known for this extension")?;
+    let base = format!("https://{domain}");
+    generic_search(&internal, &base, GENERIC_SEARCH, &query).await
+}
+
+#[tauri::command]
+async fn provider_links_ext(
+    internal: String,
+    url: String,
+) -> Result<Vec<ProviderStream>, String> {
+    if let Some(spec) = spec_of(&internal) {
+        return generic_links(spec.internal, &url, spec.watch).await;
+    }
+    generic_links(&internal, &url, GENERIC_WATCH).await
 }
 
 // ---------- CloudStream repository import (MegaRepo etc.) ----------
@@ -1107,7 +1780,7 @@ pub fn run() {
                 .build()?;
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![get_home, get_catalog_page, get_details, get_manifest, get_streams, native_providers, provider_search, provider_links, fetch_repository, fetch_mega_repositories, cast_photos, search_subtitles, download_subtitle, google_sign_in, google_refresh, open_external, app_info])
+        .invoke_handler(tauri::generate_handler![get_home, get_catalog_page, search_titles, get_details, get_manifest, get_streams, native_providers, provider_search, provider_links, provider_search_ext, provider_links_ext, fetch_repository, fetch_mega_repositories, cast_photos, search_subtitles, download_subtitle, google_sign_in, google_refresh, open_external, app_info])
         .run(tauri::generate_context!())
         .expect("error while running Mivo desktop");
 }

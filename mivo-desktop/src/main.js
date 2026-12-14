@@ -55,7 +55,7 @@ const STR = {
     customStreamRow:"Custom stream (Settings)",loadingStreams:"Loading streams…",extAddBody:"Paste a source manifest URL to install it. Streams from enabled sources appear when you press Play.",
     noExt:"No sources installed",noExtBody:"Add your first source above. Nothing is preinstalled.",
     trailersExtras:"Trailers & Extras",playTrailer:"Play trailer",castCrew:"Cast & Crew",episodesCount:(n)=>`${n} episode${n===1?"":"s"}`,oldestFirst:"Oldest first",newestFirst:"Newest first",watched:"Watched",upNext:"Up next",startHere:"Start here",resumeEp:(se,ep)=>`Resume S${se} · E${ep}`,spoilerBlur:"Blur unwatched episode summaries",spoilerBlurBody:"Hover an episode to reveal its summary.",downloadEp:"Download episode",
-    builtIn:"Built-in providers",ready:"Ready",notDesktop:"Not yet available on desktop",addRepo:"Add repository",repoUrlPh:"https://…/repo.json or cloudstreamrepo://…",repoBody:"Paste a repository URL (like MegaRepo). Its extensions are listed here; ones with a native desktop provider light up as Ready and work in Play. Android plugin code itself cannot run on desktop.",repositories:"Repositories",extensionsCount:(n)=>`${n} extensions`,searchExt:"Search extensions…",repoAdded:"Repository added",repoRemoved:"Repository removed",invalidRepo:"That URL did not return a valid repository.",removeRepo:"Remove repository",refresh:"Refresh",
+    builtIn:"Built-in providers",ready:"Ready",pcEngine:"PC engine",notDesktop:"Not yet available on desktop",addRepo:"Add repository",repoUrlPh:"https://…/repo.json or cloudstreamrepo://…",repoBody:"Paste a repository URL (like MegaRepo). Its extensions are listed here; ones with a native desktop provider light up as Ready, and ones whose site is known run through the PC engine in Play. Android plugin code itself cannot run on desktop.",repositories:"Repositories",extensionsCount:(n)=>`${n} extensions`,searchExt:"Search extensions…",repoAdded:"Repository added",repoRemoved:"Repository removed",invalidRepo:"That URL did not return a valid repository.",removeRepo:"Remove repository",refresh:"Refresh",
     enable:"Enable",disable:"Disable",megaAddAll:"Add all repositories",megaActive:"Active — repositories added",
     megaNote:"Adds every known repository, like on mobile. Disabling MegaProvider afterwards does not remove the repositories it added.",
     megaImporting:(d,n)=>`Adding repositories… ${d}/${n}`,megaDone:(a,n,f)=>`Added ${a} of ${n} repositories${f?` (${f} could not be reached)`:""}`,
@@ -132,7 +132,7 @@ const STR = {
     customStreamRow:"رابط مخصص (الإعدادات)",loadingStreams:"جارٍ تحميل الروابط…",extAddBody:"الصق رابط بيان مصدر عشان تثبته. روابط المصادر المفعّلة هتظهر لما تدوس تشغيل.",
     noExt:"لا توجد مصادر مثبتة",noExtBody:"ضيف أول مصدر فوق. مفيش حاجة مثبتة مسبقًا.",
     trailersExtras:"الإعلانات والإضافات",playTrailer:"تشغيل الإعلان",castCrew:"الطاقم وفريق العمل",episodesCount:(n)=>`${n} حلقة`,oldestFirst:"الأقدم أولًا",newestFirst:"الأحدث أولًا",watched:"تمت مشاهدتها",upNext:"التالي",startHere:"ابدأ من هنا",resumeEp:(se,ep)=>`متابعة م${se} · ح${ep}`,spoilerBlur:"تمويه ملخصات الحلقات غير المشاهدة",spoilerBlurBody:"مرّر فوق الحلقة عشان يظهر ملخصها.",downloadEp:"تنزيل الحلقة",
-    builtIn:"المصادر المدمجة",ready:"جاهز",notDesktop:"غير متاح على الكمبيوتر بعد",addRepo:"إضافة مستودع",repoUrlPh:"https://…/repo.json أو cloudstreamrepo://…",repoBody:"الصق رابط مستودع (زي MegaRepo). إضافاته هتظهر هنا؛ اللي ليها نسخة أصلية للكمبيوتر هتنوّر «جاهز» وتشتغل في التشغيل. كود إضافات الأندرويد نفسه مبيشتغلش على الكمبيوتر.",repositories:"المستودعات",extensionsCount:(n)=>`${n} إضافة`,searchExt:"ابحث في الإضافات…",repoAdded:"اتضاف المستودع",repoRemoved:"اتشال المستودع",invalidRepo:"الرابط ده مرجّعش مستودع صالح.",removeRepo:"حذف المستودع",refresh:"تحديث",
+    builtIn:"المصادر المدمجة",ready:"جاهز",pcEngine:"محرك كمبيوتر",notDesktop:"غير متاح على الكمبيوتر بعد",addRepo:"إضافة مستودع",repoUrlPh:"https://…/repo.json أو cloudstreamrepo://…",repoBody:"الصق رابط مستودع (زي MegaRepo). إضافاته هتظهر هنا؛ اللي ليها نسخة أصلية للكمبيوتر هتنوّر «جاهز»، واللي موقعها معروف هتشتغل بمحرك الكمبيوتر في التشغيل. كود إضافات الأندرويد نفسه مبيشتغلش على الكمبيوتر.",repositories:"المستودعات",extensionsCount:(n)=>`${n} إضافة`,searchExt:"ابحث في الإضافات…",repoAdded:"اتضاف المستودع",repoRemoved:"اتشال المستودع",invalidRepo:"الرابط ده مرجّعش مستودع صالح.",removeRepo:"حذف المستودع",refresh:"تحديث",
     enable:"تفعيل",disable:"تعطيل",megaAddAll:"إضافة كل المستودعات",megaActive:"شغال — اتضافت المستودعات",
     megaNote:"بيضيف كل المستودعات المعروفة زي الموبايل. تعطيل MegaProvider بعد كده مش هيشيل المستودعات اللي ضافها.",
     megaImporting:(d,n)=>`جارٍ إضافة المستودعات… ${d}/${n}`,megaDone:(a,n,f)=>`اتضاف ${a} من ${n} مستودع${f?` (${f} مقدرناش نوصلهم)`:""}`,
@@ -196,6 +196,11 @@ let libTab = "overview", setSec = "general", selSeason = null, epDesc = false, g
 const D = { cat: "all", q: "", genres: new Set(), year: "any", rating: 0, sort: "pop", mode: "grid" };
 // Infinite-scroll state for Discover (server pages of 50, deduped).
 const EXP = { skip: 0, loading: false, done: false, key: "", gen: 0 };
+// Smart-search results for the current query (relevance order from Rust:
+// progressive shortening + fuzzy + anime fallback). Kept separate from
+// allItems because a romaji query legitimately matches an English title
+// that does not contain the query text.
+const SEARCH = { key: "", items: [] };
 const mergeItems = (items) => {
   const seen = new Set(allItems.map((i) => i.id));
   let added = 0;
@@ -207,20 +212,55 @@ const store = (k, d) => { try { return JSON.parse(localStorage.getItem(k) || JSO
 const myList = () => store("mivo-list", []);
 const favs = () => store("mivo-favs", []);
 const rawHistory = () => store("mivo-history", []);
-const histKey = (h) => `${h.item.id}|${h.item.episode_label || ""}`;
+// History identity is the title (IMDb id when present) + episode, never the
+// server/source that happened to play it. Legacy entries may carry the same
+// episode in different label formats ("S1 E1", "S1E1", "1x01") or an id with
+// extra decoration, so both parts are normalized before comparing.
+const normHistId = (id) => {
+  const s = String(id || "").trim().toLowerCase();
+  const m = s.match(/tt\d+/);
+  return m ? m[0] : s;
+};
+const normEpLabel = (label) => {
+  const s = String(label || "").trim();
+  if (!s) return "";
+  const m = s.match(/s(?:eason)?\s*(\d+)\D{0,12}e(?:pisode)?\s*(\d+)/i) || s.match(/^(\d+)\s*x\s*(\d+)$/i);
+  return m ? `S${parseInt(m[1], 10)} E${parseInt(m[2], 10)}` : s.toLowerCase();
+};
+const histKeyOf = (id, episodeLabel) => `${normHistId(id)}|${normEpLabel(episodeLabel)}`;
+const histKey = (h) => histKeyOf(h?.item?.id, h?.item?.episode_label);
 function dedupeHistory(list) {
-  const seen = new Set(), labeled = new Set(list.filter((h) => h.item.episode_label).map((h) => h.item.id));
-  return list.filter((h) => {
-    if (!h.item.episode_label && labeled.has(h.item.id)) return false;
-    const k = histKey(h);
-    if (seen.has(k)) return false;
-    seen.add(k); return true;
-  });
+  const valid = (Array.isArray(list) ? list : []).filter((h) => h?.item?.id);
+  const labeled = new Set(valid.filter((h) => normEpLabel(h.item.episode_label))
+    .map((h) => normHistId(h.item.id)));
+  const best = new Map();
+  for (const h of valid) {
+    const id = normHistId(h.item.id), ep = normEpLabel(h.item.episode_label);
+    // An unlabeled entry for a series we have episode entries for is a
+    // leftover from a server attempt, not a separate watch.
+    if (!ep && labeled.has(id)) continue;
+    const k = `${id}|${ep}`, prev = best.get(k);
+    if (!prev || (h.at || 0) > (prev.at || 0)) best.set(k, h);
+  }
+  return [...best.values()].sort((a, b) => (b.at || 0) - (a.at || 0));
 }
 const historyList = () => {
   const raw = rawHistory(), clean = dedupeHistory(raw);
-  if (clean.length !== raw.length) localStorage.setItem("mivo-history", JSON.stringify(clean));
+  if (JSON.stringify(clean) !== JSON.stringify(raw))
+    localStorage.setItem("mivo-history", JSON.stringify(clean));
   return clean;
+};
+// Continue Watching shows each title once (its most recent episode),
+// however many episodes/servers were tried for it.
+const continueWatching = (limit = 100) => {
+  const seen = new Set(), out = [];
+  for (const h of historyList()) {
+    const id = normHistId(h.item.id);
+    if (seen.has(id)) continue;
+    seen.add(id); out.push(h.item);
+    if (out.length >= limit) break;
+  }
+  return out;
 };
 const inList = (id) => myList().some((i) => i.id === id);
 const inFavs = (id) => favs().some((i) => i.id === id);
@@ -232,15 +272,106 @@ function toggleStore(key, item) {
 }
 function recordHistory(item) {
   if (!item?.id || item.id === "__test__") return;
-  const list = historyList().filter((h) => histKey(h) !== `${item.id}|${item.episode_label || ""}`
-    && !(item.episode_label && h.item.id === item.id && !h.item.episode_label));
+  const key = histKeyOf(item.id, item.episode_label), id = normHistId(item.id);
+  const list = historyList().filter((h) => histKey(h) !== key
+    && !(normEpLabel(item.episode_label) && normHistId(h.item.id) === id
+      && !normEpLabel(h.item.episode_label)));
   list.unshift({ item, at: Date.now() });
   localStorage.setItem("mivo-history", JSON.stringify(list.slice(0, 100)));
 }
 const sourcesList = () => store("mivo-sources", []);
 const saveSources = (a) => localStorage.setItem("mivo-sources", JSON.stringify(a));
-const NATIVE_PROVIDERS = [{ internalName: "TopCinema", name: "TopCinema", language: "ar",
-  description: "Arabic movies and series, native desktop provider." }];
+// Mirror of the Rust curated provider table; verified = search returned
+// real title links from the dev network (2026-12-14). Unverified entries
+// still run through the engine but are labelled PC engine, not Ready.
+const NATIVE_PROVIDERS = [
+  { internalName: "TopCinema", name: "TopCinema", language: "ar", verified: true,
+    description: "Arabic movies and series, native desktop provider." },
+  { internalName: "Egibest", name: "EgyBest", language: "ar", verified: true,
+    description: "Arabic movies and series, native desktop provider." },
+  { internalName: "EgyBest", name: "EgyBest", language: "ar", verified: false,
+    description: "Arabic movies and series, native desktop provider." },
+  { internalName: "Aradrama", name: "Aradrama", language: "ar", verified: true,
+    description: "Arabic movies and series, native desktop provider." },
+  { internalName: "Lodynet", name: "Lodynet", language: "ar", verified: true,
+    description: "Arabic movies and series, native desktop provider." },
+  { internalName: "ConanAraby", name: "Conan Araby", language: "ar", verified: true,
+    description: "Arabic movies and series, native desktop provider." },
+  { internalName: "Aflaam", name: "Aflaam", language: "ar", verified: false,
+    description: "Arabic movies and series, native desktop provider." },
+  { internalName: "StarDima", name: "StarDima", language: "ar", verified: false,
+    description: "Arabic movies and series, native desktop provider." },
+  { internalName: "Anime4up", name: "Anime4up", language: "ar", verified: false,
+    description: "Arabic movies and series, native desktop provider." },
+  { internalName: "Faselhd", name: "FaselHD", language: "ar", verified: false,
+    description: "Arabic movies and series, native desktop provider." },
+  { internalName: "FaselHDX", name: "FaselHD", language: "ar", verified: false,
+    description: "Arabic movies and series, native desktop provider." },
+  { internalName: "Wecima", name: "Wecima", language: "ar", verified: false,
+    description: "Arabic movies and series, native desktop provider." },
+  { internalName: "MyCimaProvider", name: "MyCima", language: "ar", verified: false,
+    description: "Arabic movies and series, native desktop provider." },
+  { internalName: "Shahid4u", name: "Shahid4u", language: "ar", verified: false,
+    description: "Arabic movies and series, native desktop provider." },
+  { internalName: "Cimalight", name: "Cimalight", language: "ar", verified: false,
+    description: "Arabic movies and series, native desktop provider." },
+  { internalName: "cinemana", name: "Cinemana", language: "ar", verified: false,
+    description: "Arabic movies and series, native desktop provider." },
+  { internalName: "Topcima", name: "TopCinema", language: "ar", verified: false,
+    description: "Arabic movies and series, native desktop provider." },
+  { internalName: "Topcinema", name: "TopCinema", language: "ar", verified: false,
+    description: "Arabic movies and series, native desktop provider." },
+  { internalName: "HiAnime", name: "HiAnime", language: "en", verified: true,
+    description: "English movies and series, native desktop provider." },
+  { internalName: "AnimeGG", name: "AnimeGG", language: "en", verified: true,
+    description: "English movies and series, native desktop provider." },
+  { internalName: "GogoAnime", name: "GogoAnime", language: "en", verified: true,
+    description: "English movies and series, native desktop provider." },
+  { internalName: "Reanime", name: "Reanime", language: "en", verified: true,
+    description: "English movies and series, native desktop provider." },
+  { internalName: "SuperStream", name: "SuperStream", language: "en", verified: false,
+    description: "English movies and series, native desktop provider." },
+];
+// Mirror of the Rust domain_from_icon: recover a site domain from
+// repository icon metadata (favicon parameters / site-hosted icon).
+const GENERIC_ICON_HOSTS = ["raw.githubusercontent.com","github.com","github.io","gstatic.com",
+  "googleusercontent.com","imgur.com","wikimedia.org","jsdelivr.net","licdn.com","wccftech.com",
+  "utdstc.com","pngtree.com","pngall.com","medium.com","catbox.moe","wp.com","aptoide.com",
+  "podchaser.com","teamtailor-cdn.com","wallpapers.com","google.com","drive.google.com"];
+function domainFromIcon(icon) {
+  icon = String(icon || "").trim();
+  if (!icon) return null;
+  let m = icon.match(/domain=([^&/?]+)/);
+  if (m && m[1].includes(".")) return m[1].replace(/^www\./, "").toLowerCase();
+  if (icon.includes("faviconV2") && (m = icon.match(/url=([^&]+)/))) {
+    try { return new URL(decodeURIComponent(m[1])).hostname.replace(/^www\./, ""); } catch { /* fall through */ }
+  }
+  if ((m = icon.match(/a\.favicon\.im\/([^/?]+)/)) && m[1].includes("."))
+    return m[1].replace(/^www\./, "").toLowerCase();
+  try {
+    const host = new URL(icon).hostname.replace(/^www\./, "").toLowerCase();
+    if (host.includes(".") && !GENERIC_ICON_HOSTS.some((g) => host === g || host.endsWith("." + g)))
+      return host.replace(/^(images?|cdn|media|static|amd)\./, "");
+  } catch { /* not a URL */ }
+  return null;
+}
+// Enabled repository extensions the PC engine can attempt: known site
+// domain, Arabic first then English, capped so Play stays fast.
+function engineExtensions() {
+  const native = new Set(NATIVE_PROVIDERS.map((x) => x.internalName.toLowerCase()));
+  const seen = new Set(), out = [];
+  for (const repo of reposList()) for (const pl of repo.plugins || []) {
+    const name = pl.internalName;
+    if (!name || name === "MegaProvider" || native.has(name.toLowerCase()) || seen.has(name.toLowerCase())) continue;
+    seen.add(name.toLowerCase());
+    if (extState()[name] === false) continue;
+    const lang = (pl.language || "").toLowerCase();
+    if (lang && lang !== "ar" && lang !== "en") continue;
+    if (!domainFromIcon(pl.iconUrl)) continue;
+    out.push({ internalName: name, name: pl.name || name, language: lang || "en", iconUrl: pl.iconUrl });
+  }
+  return out.sort((a, b) => (a.language === "ar" ? 0 : 1) - (b.language === "ar" ? 0 : 1)).slice(0, 20);
+}
 // Built-in embed servers keyed by IMDb id (verified responding 2026-12-14:
 // vidsrc.to 200, vidsrc.sh 200, 2embed.cc 200, multiembed.mov 302).
 // Generic labels only on the surface (no source names rule).
@@ -366,8 +497,13 @@ function card(i) {
       <div class="bot">${i.rating ? `${ic("star","f")}${esc(i.rating)}` : ""}<span>${esc(i.year || "")}</span></div></div></div>
     <div class="cap"><b>${esc(i.title)}</b><span>${esc(i.year || "")} · ${kindLabel(i)}</span></div></div>`;
 }
-const Grid = (items) => `<div class="grid">${items.map(card).join("")}</div>`;
+const uniqItems = (items) => {
+  const seen = new Set();
+  return (items || []).filter((i) => i?.id && !seen.has(normHistId(i.id)) && seen.add(normHistId(i.id)));
+};
+const Grid = (items) => `<div class="grid">${uniqItems(items).map(card).join("")}</div>`;
 function Carousel(title, items, o = {}) {
+  items = uniqItems(items);
   if (!items.length) return "";
   return `<div class="rh"><h2>${esc(title)}</h2><div class="ra">
     ${o.all ? `<button class="btn g sm" data-a="nav" data-to="${o.all}"${o.cat ? ` data-cat="${o.cat}"` : ""}${o.genre ? ` data-genre="${esc(o.genre)}"` : ""}>${t("seeAll")}</button>` : ""}
@@ -410,7 +546,7 @@ function shortcuts() {
 const railItems = (title) => home?.rails.find((r) => r.title === title)?.items || [];
 function vHome() {
   const spot = allItems.filter((i) => i.backdrop_url && i.overview).slice(0, 4);
-  const hist = historyList().map((h) => h.item).slice(0, 12);
+  const hist = continueWatching(12);
   const byRating = [...allItems].sort((a, b) => ratingNum(b) - ratingNum(a));
   const recent = [...allItems].sort((a, b) => yearNum(b) - yearNum(a)).slice(0, 12);
   const html = spot.length ? `<section class="spot" id="spot">${spot.map((i, k) => `
@@ -484,13 +620,17 @@ function startSpot() {
 }
 
 function filterData() {
-  let a = allItems.filter((i) =>
+  const q = D.q.trim().toLowerCase();
+  const searching = !!q && SEARCH.key === q;
+  const base = searching ? SEARCH.items : allItems;
+  let a = base.filter((i) =>
     (D.cat === "all" || (D.cat === "movie" && i.media_type === "movie" && (!isAnime(i) || D.genres.has("Animation"))) ||
      (D.cat === "tv" && i.media_type === "series" && (!isAnime(i) || D.genres.has("Animation"))) || (D.cat === "anime" && isAnime(i))) &&
-    (!D.q || (i.title + " " + (i.genres || []).join(" ")).toLowerCase().includes(D.q.toLowerCase())) &&
+    (searching || !q || (i.title + " " + (i.genres || []).join(" ")).toLowerCase().includes(q)) &&
     [...D.genres].every((g) => i.genres?.includes(g)) &&
     ratingNum(i) >= D.rating &&
     (D.year === "any" || (D.year === "older" ? yearNum(i) < 2023 : yearNum(i) === +D.year)));
+  if (searching && D.sort === "pop") return a; // relevance order
   const s = { pop: (x, y) => ratingNum(y) - ratingNum(x), rate: (x, y) => ratingNum(y) - ratingNum(x),
     new: (x, y) => yearNum(y) - yearNum(x), az: (x, y) => x.title.localeCompare(y.title) };
   return a.sort(s[D.sort]);
@@ -561,6 +701,20 @@ async function loadMore() {
   const gen = EXP.gen;
   EXP.loading = true;
   const sent = $("#sentinel"); if (sent) sent.textContent = t("loadingMore");
+  const q = D.q.trim();
+  if (q) {
+    try {
+      const items = await invoke("search_titles", { query: q });
+      if (gen !== EXP.gen) return;
+      SEARCH.key = q.toLowerCase();
+      SEARCH.items = items || [];
+      mergeItems(SEARCH.items);
+    } catch { SEARCH.key = q.toLowerCase(); SEARCH.items = []; }
+    EXP.done = true;
+    EXP.loading = false;
+    if (["discover", "movies", "tv", "anime"].includes(view)) paintResults();
+    return;
+  }
   try {
     const pages = await Promise.all(exploreRequests(EXP.skip)
       .map((r) => invoke("get_catalog_page", r).catch(() => [])));
@@ -593,8 +747,8 @@ const fmtDate = (x) => {
   return isNaN(d) ? String(x).slice(0, 10) : d.toLocaleDateString(settings.lang === "ar" ? "ar-EG" : "en-GB", { day: "numeric", month: "short", year: "numeric" });
 };
 const watchedEps = (item) => new Set(historyList()
-  .filter((h) => h.item.id === item.id && h.item.episode_label)
-  .map((h) => h.item.episode_label));
+  .filter((h) => normHistId(h.item.id) === normHistId(item.id) && h.item.episode_label)
+  .map((h) => normEpLabel(h.item.episode_label)));
 const nextEpisode = (item) => {
   const eps = [...(item.episodes || [])].sort((a, b) => a.season - b.season || a.episode - b.episode);
   const seen = watchedEps(item);
@@ -722,7 +876,7 @@ async function vDetails(id, mediaType) {
 
 function vLibrary() {
   const tabs = [["overview", t("overview")], ["watchlist", t("watchlist")], ["favorites", t("favorites")], ["continue", t("contWatch")]];
-  const cont = [...new Map(historyList().map((h) => [h.item.id, h.item])).values()];
+  const cont = continueWatching();
   let body = "";
   if (libTab === "overview") {
     body = Carousel(t("contWatch"), cont) + Carousel(t("watchlist"), myList()) + Carousel(t("favorites"), favs());
@@ -770,7 +924,8 @@ function vExtensions() {
   const srcs = sourcesList();
   const repos = reposList();
   const exts = extState();
-  const nativeNames = new Set(NATIVE_PROVIDERS.map((x) => x.internalName));
+  const nativeNames = new Set(NATIVE_PROVIDERS.filter((x) => x.verified).map((x) => x.internalName));
+  const engineNames = new Set(NATIVE_PROVIDERS.map((x) => x.internalName));
   const repoSection = (repo) => {
     const q = (window.__extQ || "").toLowerCase();
     const plugins = (repo.plugins || []).filter((pl) =>
@@ -784,14 +939,16 @@ function vExtensions() {
       <div class="egrid">${plugins.slice(0, q ? 120 : 30).map((pl) => {
         const mega = pl.internalName === "MegaProvider";
         const ready = mega || nativeNames.has(pl.internalName);
+        const engine = !ready && (engineNames.has(pl.internalName) || !!domainFromIcon(pl.iconUrl));
         const on = exts[pl.internalName] !== false;
-        const badge = mega && megaState() ? t("megaActive") : ready ? t("ready") : t("notDesktop");
+        const badge = mega && megaState() ? t("megaActive") : ready ? t("ready")
+          : engine ? t("pcEngine") : t("notDesktop");
         return `<div class="ex"><div class="hd">
           ${pl.iconUrl ? `<img class="eic" src="${esc(pl.iconUrl)}" alt="" style="object-fit:cover">`
             : `<div class="eic" style="background:linear-gradient(135deg,#28282D,#202024)">${ic("puzzle")}</div>`}
           <div style="flex:1;min-width:0"><b>${esc(pl.name || pl.internalName || "")}</b>
           <small dir="ltr" style="display:block">${esc(pl.internalName || "")}${pl.version ? " · v" + esc(pl.version) : ""}${pl.language ? " · " + esc(pl.language) : ""}</small></div>
-          <span class="pill ${ready ? "ok" : ""}"><i></i>${badge}</span></div>
+          <span class="pill ${ready || engine ? "ok" : ""}"><i></i>${badge}</span></div>
           ${pl.description ? `<p>${esc(String(pl.description).slice(0, 160))}</p>` : ""}
           ${mega ? `<p class="src-note">${t("megaNote")}</p>
           <p class="src-note" id="mega-progress">${megaRunning ? t("megaImporting")("…", "…") : ""}</p>` : ""}
@@ -812,7 +969,7 @@ function vExtensions() {
     ${NATIVE_PROVIDERS.map((x) => `
       <div class="ex"><div class="hd"><div class="eic" style="background:linear-gradient(135deg,#B92D40,#761D2C)">${ic("film")}</div>
         <div style="flex:1;min-width:0"><b>${esc(x.name)}</b><small dir="ltr" style="display:block">${esc(x.internalName)} · ${esc(x.language)}</small></div>
-        <span class="pill ok"><i></i>${t("ready")}</span></div>
+        <span class="pill ok"><i></i>${x.verified ? t("ready") : t("pcEngine")}</span></div>
         <p>${esc(x.description)}</p>
         <div class="ft"><button class="btn s sm" data-a="provider-toggle" data-id="${esc(x.internalName)}">${providerEnabled(x.internalName) ? t("disable") : t("enable")}</button></div></div>`).join("")}</div>
     <div class="pnl" style="margin-top:28px"><h3 style="margin:0 0 6px">${t("addRepo")}</h3>
@@ -1085,6 +1242,31 @@ async function collectCandidates(item, episode) {
       for (const l of links || [])
         out.push({ url: l.url, kind: l.kind === "embed" ? "embed" : "direct", native: true,
           label: l.name, name: l.name, title: scored[0].r.title, quality: l.quality, order: 1 });
+      break;
+    }
+  })().catch(() => {}));
+  for (const ext of engineExtensions()) jobs.push((async () => {
+    const norm = (x) => x.toLowerCase().replace(/[^a-z0-9 ]/g, " ").split(/\s+/).filter(Boolean);
+    const want = norm(item.title);
+    const clean = item.title.replace(/['’:.-]/g, " ").replace(/\s+/g, " ").trim();
+    const queries = [...new Set([
+      episode ? `${item.title} ${episode.season} ${episode.episode}` : `${item.title} ${item.year || ""}`.trim(),
+      clean, want.slice(0, 3).join(" ")].filter(Boolean))];
+    for (const q of queries) {
+      const results = await invoke("provider_search_ext",
+        { internal: ext.internalName, iconUrl: ext.iconUrl || null, query: q });
+      const scored = (results || []).map((r) => {
+        const got = norm(r.title);
+        let score = want.filter((w) => got.includes(w)).length;
+        if (episode && got.includes(String(episode.episode))) score += 2;
+        return { r, score };
+      }).filter((x) => x.score >= Math.min(2, want.length)).sort((a, b) => b.score - a.score);
+      if (!scored.length) continue;
+      const links = await invoke("provider_links_ext",
+        { internal: ext.internalName, url: scored[0].r.url });
+      for (const l of links || [])
+        out.push({ url: l.url, kind: l.kind === "embed" ? "embed" : "direct", native: true,
+          label: l.name, name: l.name, title: scored[0].r.title, quality: l.quality, order: 2 });
       break;
     }
   })().catch(() => {}));
