@@ -4,6 +4,16 @@ Mivo is a private, cinematic media app for **Android** and **Windows** — dark-
 
 > ملحوظة: ميفو تطبيق وسائط خاص للأندرويد والويندوز، داكن دائمًا، العربي أولًا على الأندرويد، والإنجليزي هو الافتراضي على الكمبيوتر مع إمكانية التبديل للعربي.
 
+## Download / تحميل
+
+[![Download for Android](https://img.shields.io/badge/Download-Android%20APK-3DDC84?style=for-the-badge&logo=android&logoColor=white)](https://github.com/mo12st/mivo/releases/latest)
+[![Download for Windows](https://img.shields.io/badge/Download-Windows%20Desktop-0078D4?style=for-the-badge&logo=windows&logoColor=white)](https://github.com/mo12st/mivo/actions/workflows/mivo-desktop-windows.yml)
+
+- **Android:** download the APK from the [latest release](https://github.com/mo12st/mivo/releases/latest) (all builds: [Releases](https://github.com/mo12st/mivo/releases)).
+- **Windows:** open the [Mivo desktop (Windows) workflow](https://github.com/mo12st/mivo/actions/workflows/mivo-desktop-windows.yml), pick the latest successful run, and download the `mivo-desktop-windows` artifact (NSIS `.exe` + MSI installers inside). Desktop installers ship as Actions artifacts for now, not as release assets.
+
+These are test builds under active development, not final releases.
+
 ## Platforms
 
 ### Android
