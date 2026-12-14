@@ -563,3 +563,19 @@ input[type=range]{accent-color:var(--red);width:180px}
 .pl .pmenu.qmenu{bottom:104px;inset-inline-end:64px;z-index:30}
 .pl .pmenu.qmenu[hidden]{display:none}
 .pl.idle.on .pmenu.qmenu{opacity:0;pointer-events:none}
+
+/* Audio/subtitles panel: only options that really exist */
+.asopts{display:flex;flex-direction:column;gap:6px}
+.asopt{display:flex;align-items:center;gap:8px;width:100%;text-align:start;background:rgba(255,255,255,.05);border:1px solid var(--line);border-radius:10px;padding:10px 12px;color:inherit;cursor:pointer;font:inherit}
+.asopt:hover{background:rgba(255,255,255,.09)}
+.asopt span{flex:1;font-size:14px;font-weight:600}
+.asopt small{color:var(--muted);font-size:12px}
+.asopt.on{border-color:var(--red);background:rgba(240,68,82,.12)}
+.asopt svg{width:16px;height:16px;color:var(--red)}
+.aspanel .src-note{margin:2px 0 0}
+/* Seamless server switching: freeze frame crossfade + hidden preload */
+.pl .freeze{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;background:#000;z-index:2;pointer-events:none;transition:opacity .45s}
+.pl .freeze.out{opacity:0}
+.pl .vid video{transition:opacity .45s}
+.pl .preloadvid{position:absolute;width:2px;height:2px;opacity:0;pointer-events:none}
+.pl .ov{z-index:7}

@@ -85,6 +85,8 @@ const STR = {
     audioSubs:"Audio & Subtitles",audio:"Audio / Dubbing",subtitles:"Subtitles",dubOriginal:"Original audio",dubArabic:"Arabic dub",dubEnglish:"English dub",
     subOff:"Off",subArabic:"Arabic",subEnglish:"English",subSearch:"Search subtitles online",subNone:"No subtitles found online for this title.",
     subLoaded:"Subtitles loaded",subFail:"Could not load subtitles.",noDubSource:"No source with that dubbing was found; keeping current audio.",
+    serversCount:(n)=>`${n} server${n===1?"":"s"}`,onlyOriginal:"Only original audio was found for this title.",
+    searchingDub:"Searching for that dubbing… will switch automatically when found.",
     subKey:"OpenSubtitles API key",subKeyHelp:"Optional. Arabic subtitles work without a key; a free OpenSubtitles key is only a fallback.",
     subNeedKey:"Add your OpenSubtitles API key in Settings → Playback first.",
     fullscreen:"Fullscreen",fullscreenOnPlay:"Fullscreen when playback starts",fullscreenOnPlayBody:"The window goes fullscreen automatically when you press Play.",
@@ -165,6 +167,8 @@ const STR = {
     audioSubs:"الصوت والترجمة",audio:"الصوت / الدبلجة",subtitles:"الترجمة",dubOriginal:"الصوت الأصلي",dubArabic:"دبلجة عربي",dubEnglish:"دبلجة إنجليزي",
     subOff:"إيقاف",subArabic:"عربي",subEnglish:"إنجليزي",subSearch:"ابحث عن ترجمة على النت",subNone:"لا توجد ترجمة على النت للعنوان ده.",
     subLoaded:"اتحمّلت الترجمة",subFail:"مقدرناش نحمّل الترجمة.",noDubSource:"ملقيناش مصدر بالدبلجة دي؛ هنكمل بالصوت الحالي.",
+    serversCount:(n)=>`${n} سيرفر`,onlyOriginal:"الصوت الأصلي بس هو اللي لقيناه للعمل ده.",
+    searchingDub:"بندور على الدبلجة دي… هنبدل تلقائيًا أول ما نلاقيها.",
     subKey:"مفتاح OpenSubtitles API",subKeyHelp:"اختياري. الترجمة العربي شغالة من غير مفتاح؛ مفتاح OpenSubtitles المجاني احتياطي بس.",
     subNeedKey:"ضيف مفتاح OpenSubtitles في الإعدادات ← التشغيل الأول.",
     fullscreen:"ملء الشاشة",fullscreenOnPlay:"ملء الشاشة عند بدء التشغيل",fullscreenOnPlayBody:"النافذة بتبقى ملء الشاشة تلقائيًا لما تدوس تشغيل.",
@@ -408,7 +412,8 @@ function engineExtensions() {
     out.push({ internalName: name, name: pl.name || name, language: lang || "en",
       iconUrl: pl.iconUrl, domain, guessed });
   }
-  const rank = (x) => x.language === "ar" ? 0 : x.language === "en" ? 1 : 2;
+  const wantLang = settings.dubLang === "en" ? "en" : "ar";
+  const rank = (x) => x.language === wantLang ? 0 : x.language === "ar" || x.language === "en" ? 1 : 2;
   return out.sort((a, b) => rank(a) - rank(b));
 }
 // Built-in embed servers keyed by IMDb id (verified responding 2026-12-14:
@@ -1531,13 +1536,33 @@ const qNum = (c) => {
 const effQ = (c) => qNum(c) || (c.kind === "embed" ? 720 : 480);
 const prefQ = () => settings.quality === "auto" ? 9999 : parseInt(settings.quality, 10) || 9999;
 const qScore = (c) => { const q = effQ(c), cap = prefQ(); return q <= cap ? q : cap - (q - cap) / 4; };
-const dubMatch = (c, lang) => {
-  if (!lang || lang === "original") return false;
-  const txt = `${c.name || ""} ${c.title || ""} ${c.label || ""}`.toLowerCase();
-  return lang === "ar"
-    ? /arabic\s*(dub|dubbed|audio)?|مدبلج|دبلجة|دبلجه|عربي|بالعربية|dual[\s-]*audio.*(ar|arabic)|\bar\b.*dub/.test(txt)
-    : /english\s*dub|dubbed|\bdub\b|dual[\s-]*audio/.test(txt);
+// What audio a found stream actually carries, from its labels.
+// Explicit dub markers only: Arabic sites mostly serve مترجم
+// (subtitled, original audio) — that must never read as a dub.
+const audioKind = (c) => {
+  const txt = `${c?.name || ""} ${c?.title || ""} ${c?.label || ""} ${c?.source || ""}`.toLowerCase();
+  const subOnly = /مترجم|arabic\s*(sub|subtitle)|english\s*(sub|subtitle)|\bsubbed\b/.test(txt);
+  if (/مدبلج|دبلجة|دبلجه|دبلاج|arabic\s*(dub|dubbed|audio)|dubbed\s*(in\s*)?arabic|\bar\b[^\n]{0,16}\bdub\b|\bdub\b[^\n]{0,16}\bar\b|dual[\s-]*audio[^\n]{0,24}(arabic|\bar\b)/.test(txt)
+      || (!subOnly && /\barabic\b/.test(txt) && !/subtitle|\bsubs?\b/.test(txt)))
+    return "ar";
+  if (/english\s*(dub|dubbed|audio)|dubbed\s*(in\s*)?english|\beng\b[^\n]{0,16}\bdub\b|\bdub\b[^\n]{0,16}\beng\b|dual[\s-]*audio/.test(txt)
+      || (!subOnly && /\bdub(bed)?\b/.test(txt)))
+    return "en";
+  return "original";
 };
+const dubMatch = (c, lang) => !!lang && audioKind(c) === lang;
+// Real audio options for this title: only kinds present among the
+// found streams, with how many servers carry each.
+function availableAudio(candidates) {
+  const map = new Map();
+  (candidates || []).forEach((c, i) => {
+    const kind = audioKind(c);
+    if (!map.has(kind)) map.set(kind, { kind, count: 0, idx: i });
+    map.get(kind).count++;
+  });
+  const order = { original: 0, ar: 1, en: 2 };
+  return [...map.values()].sort((a, b) => order[a.kind] - order[b.kind]);
+}
 const withTimeout = (p, ms) => Promise.race([p, new Promise((r) => setTimeout(() => r(null), ms))]);
 const candidateCache = new Map();
 const workKey = (item, episode) => `${item.id}:${episode ? episode.season + "x" + episode.episode : "movie"}`;
@@ -1590,9 +1615,10 @@ function rankCandidates(list, preferred = "") {
     : (c.hls || /\.m3u8/i.test(c.rawUrl || c.url)) ? 3
     : /\.mp4/i.test(c.rawUrl || c.url) ? 2 : 1;
   return [...list].sort((a, b) =>
-    // The server that worked last time goes first, instantly.
-    ((b.url === preferred) - (a.url === preferred)) ||
+    // A chosen dub outranks everything: never settle on the wrong
+    // audio just because that server worked last time.
     (dubMatch(b, settings.dubLang) - dubMatch(a, settings.dubLang)) ||
+    ((b.url === preferred) - (a.url === preferred)) ||
     (qScore(b) - qScore(a)) ||
     (seekRank(b) - seekRank(a)) ||
     (kindRank(a) - kindRank(b)) ||
@@ -1669,7 +1695,8 @@ async function collectCandidatesInner(item, episode, run) {
   const jobs = [];
   const seenNames = new Set();
   const providers = NATIVE_PROVIDERS.filter((x) => providerEnabled(x.internalName))
-    .filter((x) => !seenNames.has(x.name.toLowerCase()) && seenNames.add(x.name.toLowerCase()));
+    .filter((x) => !seenNames.has(x.name.toLowerCase()) && seenNames.add(x.name.toLowerCase()))
+    .sort((a, b) => (b.language === settings.dubLang) - (a.language === settings.dubLang));
   for (const prov of providers) {
     setStatus(`cur:${prov.internalName}`, prov.name, "queued");
     jobs.push((async () => {
@@ -1807,14 +1834,20 @@ async function collectCandidatesInner(item, episode, run) {
   // reappears, a good direct stream almost immediately, anything
   // playable by 2s. The plugin pool never blocks playback — late
   // results enrich the cache and Sources sheet in the background.
-  while (!settled && Date.now() - t0 < 3000) {
+  // With a dub preference, don't settle early on non-dub audio:
+  // give dub servers up to ~7s to appear (progress still shows),
+  // then start anyway and keep hunting in the background — the
+  // player switches seamlessly when the dub lands.
+  const dubPref = settings.dubLang !== "original" ? settings.dubLang : null;
+  while (!settled && Date.now() - t0 < (dubPref ? 7000 : 3000)) {
     const el = Date.now() - t0;
     run.onProgress?.(el, new Set(out.map((c) => c.url)).size);
-    if (remembered && out.some((c) => c.url === remembered)) break;
-    if (el > 300 && out.some((c) => c.kind === "direct" && effQ(c) >= 720)) break;
-    if (el > 1200 && out.some((c) => c.kind === "direct")) break;
-    if (el > 1500 && !extractionPending && out.some((c) => c.native)) break;
-    if (el > 2000 && out.length) break;
+    const dubReady = !dubPref || out.some((c) => dubMatch(c, dubPref));
+    if (dubReady && remembered && out.some((c) => c.url === remembered)) break;
+    if (dubReady && el > 300 && out.some((c) => c.kind === "direct" && effQ(c) >= 720)) break;
+    if (dubReady && el > 1200 && out.some((c) => c.kind === "direct")) break;
+    if (dubReady && el > 1500 && !extractionPending && out.some((c) => c.native)) break;
+    if (el > (dubPref ? 6000 : 2000) && out.length) break;
     await new Promise((r) => setTimeout(r, 100));
   }
   const ranked = rankedNow();
@@ -1874,12 +1907,36 @@ async function autoPlay(item, episode = null) {
   playCtx = { item, episode, candidates, idx: 0, sourceRun: lastSourceRun };
   playCandidate(0);
 }
+// Last loaded subtitle, carried across seamless server switches so
+// the track never drops while the new stream buffers.
+let lastSubtitle = null;
+// Freeze-frame of the outgoing video: the incoming stream crossfades
+// in over it, so switching servers has no black flash or spinner.
+function captureSwitchState() {
+  const v = $("#p-video");
+  if (!v) return {};
+  let freeze = null;
+  try {
+    if (v.videoWidth) {
+      const c = document.createElement("canvas");
+      c.width = v.videoWidth; c.height = v.videoHeight;
+      c.getContext("2d").drawImage(v, 0, 0);
+      freeze = c.toDataURL("image/jpeg", 0.72);
+    }
+  } catch { /* tainted canvas: crossfade without a freeze frame */ }
+  return { seamless: true, freeze, startAt: v.currentTime || 0,
+    paused: v.paused, volume: v.volume, muted: v.muted };
+}
 function playCandidate(idx, extra = {}) {
   if (!playCtx || idx >= playCtx.candidates.length) { toast(t("allSourcesFailed"), "alert"); return; }
+  const switching = $("#p-video") && playCtx.idx !== idx && !extra.noSeamless;
+  const sw = switching ? { ...captureSwitchState(), ...extra } : extra;
   playCtx.idx = idx;
   const c = playCtx.candidates[idx];
+  const key = workKey(playCtx.item, playCtx.episode);
   openPlayer(playCtx.item, { streamUrl: c.url, embed: c.kind === "embed", hls: !!c.hls,
-    episode: playCtx.episode, candidates: playCtx.candidates, candIdx: idx, ...extra });
+    episode: playCtx.episode, candidates: playCtx.candidates, candIdx: idx,
+    subCarry: lastSubtitle?.key === key ? lastSubtitle : null, ...sw });
 }
 function failNext(opts) {
   if (opts?.candidates && opts.candIdx + 1 < opts.candidates.length) {
@@ -1971,11 +2028,12 @@ async function openPlayer(item, opts = {}) {
 function renderEmbedPlayer(item, url, opts = {}) {
   const el = $("#player");
   el.className = "pl show ready on embed";
+  const freezeImg = opts.freeze ? `<img class="freeze" src="${opts.freeze}" alt="">` : "";
   const hasNext = opts.candidates && opts.candIdx + 1 < opts.candidates.length;
   // Embed shows its own title/chrome — Mivo adds no title overlay here,
   // only back + Sources + Next pills (auto-hidden with .top on idle).
   el.innerHTML = `<div class="vid" id="p-frame">
-      <iframe src="${esc(url)}" allow="autoplay; encrypted-media; fullscreen; picture-in-picture" allowfullscreen referrerpolicy="origin"></iframe></div>
+      <iframe src="${esc(url)}" allow="autoplay; encrypted-media; fullscreen; picture-in-picture" allowfullscreen referrerpolicy="origin"></iframe>${freezeImg}</div>
     <div class="top"><button class="pib" data-a="pclose" aria-label="${t("back")}"><span class="flip">${ic("chevL")}</span></button>
       <div class="sp" style="flex:1"></div>
       ${opts.candidates ? `<button class="btn s sm" id="p-sources">${t("sources")}</button>` : ""}
@@ -1988,7 +2046,9 @@ function renderEmbedPlayer(item, url, opts = {}) {
   // the Next server button covers the rest honestly.
   let loaded = false;
   const frame = el.querySelector("iframe");
-  frame.addEventListener("load", () => { loaded = true; rememberSource(item, opts.episode, url); });
+  frame.addEventListener("load", () => { loaded = true; rememberSource(item, opts.episode, url);
+    const fz = el.querySelector(".freeze");
+    if (fz) { fz.classList.add("out"); setTimeout(() => fz.remove(), 500); } });
   const loadTimer = setTimeout(() => { if (!loaded) failNext(opts); }, 10000);
   const onKey = (e) => {
     if (e.key === "Escape" && !document.fullscreenElement) closePlayer();
@@ -2024,7 +2084,7 @@ function renderTrailerPlayer(item) {
 function renderVideoPlayer(item, url, opts = {}) {
   const el = $("#player");
   el.className = "pl show";
-  el.innerHTML = `<div class="vid"><video id="p-video" playsinline preload="auto"></video></div>
+  el.innerHTML = `<div class="vid"><video id="p-video" playsinline preload="auto"${opts.freeze ? ' style="opacity:0"' : ""}></video>${opts.freeze ? `<img class="freeze" src="${opts.freeze}" alt="">` : ""}</div>
     <div class="vshade"></div>
     <div class="top"><button class="pib" data-a="pclose" aria-label="${t("back")}"><span class="flip">${ic("chevL")}</span></button>
       <div><h4>${esc(item.title)}${item.episode_label ? " · " + esc(item.episode_label) : ""}</h4><small>${kindLabel(item)}${item.year ? " · " + esc(item.year) : ""} <span class="qbadge" id="p-qbadge">${opts.candidates?.[opts.candIdx] && qNum(opts.candidates[opts.candIdx]) ? qNum(opts.candidates[opts.candIdx]) + "p" : ""}</span></small></div></div>
@@ -2054,30 +2114,35 @@ function renderVideoPlayer(item, url, opts = {}) {
     <div class="aspanel" id="p-aspanel" hidden>
       <h4>${t("audioSubs")}</h4>
       <label>${t("audio")}</label>
-      <select class="sel" id="p-dub">
-        ${[["original",t("dubOriginal")],["ar",t("dubArabic")],["en",t("dubEnglish")]].map(([v,l]) =>
-          `<option value="${v}" ${settings.dubLang === v ? "selected" : ""}>${l}</option>`).join("")}
-      </select>
+      <div class="asopts" id="p-audioopts"></div>
       <label>${t("subtitles")}</label>
-      <select class="sel" id="p-sublang">
-        ${[["off",t("subOff")],["ar",t("subArabic")],["en",t("subEnglish")]].map(([v,l]) =>
-          `<option value="${v}" ${settings.subLang === v ? "selected" : ""}>${l}</option>`).join("")}
-      </select>
-      <button class="btn p sm" id="p-subsearch">${t("subSearch")}</button>
+      <div class="asopts" id="p-subopts"></div>
       <div id="p-subresults"></div>
     </div>`;
   const video = $("#p-video"), playBtn = $("#p-play"), tl = $("#p-tl");
   const fill = $("#p-fill"), buf = $("#p-buf"), kn = $("#p-kn"), tip = $("#p-tip"), timeEl = $("#p-time");
   const qualityBtn = $("#p-quality"), qLabel = $("#p-qlabel"), qMenu = $("#p-qmenu");
   let hls = null, idleTimer = null, loadTimer = null, upgradeTimer = null;
+  let preloadVideo = null, preloadHls = null, preloadIdx = -1;
+  let revealed = !opts.freeze;
+  const reveal = () => {
+    if (revealed) return;
+    revealed = true;
+    video.style.opacity = "1";
+    const fz = el.querySelector(".freeze");
+    if (fz) { fz.classList.add("out"); setTimeout(() => fz.remove(), 500); }
+  };
   // Spinner only if buffering actually lasts >400ms — brief seeks
   // and source switches stay clean instead of flashing Loading.
   const setState = (s) => {
     clearTimeout(loadTimer);
     if (s === "loading") {
+      // Seamless switch: freeze frame covers buffering — no spinner
+      // unless the new stream really stalls (>8s).
       loadTimer = setTimeout(() => {
+        if (!revealed) reveal();
         el.classList.remove("ready", "error"); el.classList.add("loading");
-      }, 400);
+      }, opts.seamless && !revealed ? 8000 : 400);
       return;
     }
     el.classList.remove("loading", "ready", "error"); el.classList.add(s);
@@ -2087,12 +2152,14 @@ function renderVideoPlayer(item, url, opts = {}) {
     playBtn.innerHTML = ic(video.paused ? "play" : "pause");
     el.classList.toggle("on", !video.paused);
   };
+  if (opts.volume != null) video.volume = opts.volume;
+  if (opts.muted != null) video.muted = opts.muted;
   const togglePlay = () => { video.paused ? video.play().catch(() => {}) : video.pause(); };
   playBtn.onclick = togglePlay;
   video.onclick = togglePlay;
   video.addEventListener("play", syncPlay);
   video.addEventListener("pause", syncPlay);
-  video.addEventListener("canplay", () => setState("ready"));
+  video.addEventListener("canplay", () => { reveal(); setState("ready"); });
   video.addEventListener("loadedmetadata", () => {
     const badge = $("#p-qbadge");
     if (badge && video.videoHeight) badge.textContent = video.videoHeight + "p";
@@ -2110,7 +2177,7 @@ function renderVideoPlayer(item, url, opts = {}) {
           i !== playCtx.idx && c.kind === "direct" && effQ(c) >= Math.max(720, floor + 240));
         if (idx >= 0) {
           toast(t("switchingServer"), "play");
-          playCandidate(idx, { startAt: video.currentTime, qualityUpgraded: true });
+          switchTo(idx, { qualityUpgraded: true });
           return;
         }
         upgradeTimer = setTimeout(check, 2000);
@@ -2237,111 +2304,283 @@ function renderVideoPlayer(item, url, opts = {}) {
           if (chosen < 0 && lvl?.height) qLabel.textContent = lvl.height + "p";
         });
       }
-      video.play().catch(() => {});
+      if (!opts.paused) video.play().catch(() => {});
     });
     hls.on(window.Hls.Events.ERROR, (_e, data) => { if (data?.fatal && !failNext(opts)) setState("error"); });
   } else {
     video.src = url;
-    video.play().catch(() => {});
+    if (!opts.paused) video.play().catch(() => {});
   }
   const srcBtn = $("#p-sources"); if (srcBtn) srcBtn.onclick = openCandidateSheet;
   const nextBtn = $("#p-next");
-  if (nextBtn) nextBtn.onclick = () => { toast(t("switchingServer"), "play"); playCandidate(opts.candIdx + 1); };
+  if (nextBtn) nextBtn.onclick = () => { toast(t("switchingServer"), "play"); switchTo(opts.candIdx + 1); };
   const asPanel = $("#p-aspanel");
+  // ---- seamless switching: preload the next candidate in a hidden
+  // video element so switching (next server / dub / quality) starts
+  // buffered at the same timestamp, crossfading over the freeze
+  // frame with subtitles and volume carried over.
+  function destroyPreload() {
+    if (preloadHls) { preloadHls.destroy(); preloadHls = null; }
+    if (preloadVideo) { preloadVideo.pause(); preloadVideo.removeAttribute("src"); preloadVideo.remove(); preloadVideo = null; }
+    preloadIdx = -1;
+  }
+  function preloadCandidate(idx) {
+    const c = playCtx?.candidates?.[idx];
+    if (!c || c.kind !== "direct") return null;
+    if (preloadIdx === idx && preloadVideo) return preloadVideo;
+    destroyPreload();
+    const pv = document.createElement("video");
+    pv.className = "preloadvid";
+    pv.muted = true; pv.playsInline = true; pv.preload = "metadata";
+    pv.setAttribute("aria-hidden", "true");
+    el.appendChild(pv);
+    preloadVideo = pv; preloadIdx = idx;
+    const seekNear = () => { try { pv.currentTime = Math.max(0, video.currentTime + 2); } catch { /* ignore */ } };
+    pv.addEventListener("loadedmetadata", seekNear, { once: true });
+    const cHls = !!c.hls || /\.m3u8(\?|$)/i.test(c.url)
+      || (() => { try { return /\.m3u8/i.test(decodeURIComponent(c.url)); } catch { return false; } })();
+    if (cHls && window.Hls?.isSupported()) {
+      pv.preload = "auto";
+      preloadHls = new window.Hls({ maxBufferLength: 30, backBufferLength: 30 });
+      preloadHls.loadSource(c.url);
+      preloadHls.attachMedia(pv);
+    } else pv.src = c.url;
+    return pv;
+  }
+  // Preload the likely next server right away; keep it near the
+  // playhead so a switch never re-buffers from zero.
+  const nextDirectIdx = () => (playCtx?.candidates || [])
+    .findIndex((c, i) => i > (playCtx?.idx ?? opts.candIdx ?? 0) && c.kind === "direct");
+  if (nextDirectIdx() >= 0) preloadCandidate(nextDirectIdx());
+  video.addEventListener("timeupdate", () => {
+    if (preloadVideo?.readyState >= 1
+        && Math.abs(preloadVideo.currentTime - (video.currentTime + 3)) > 10) {
+      try { preloadVideo.currentTime = video.currentTime + 3; } catch { /* ignore */ }
+    }
+  });
+  function switchTo(idx, extra = {}) {
+    const c = playCtx?.candidates?.[idx];
+    if (!c) return;
+    if (c.kind !== "direct") { playCandidate(idx, extra); return; }
+    const pv = preloadCandidate(idx);
+    let done = false;
+    const go = () => {
+      if (done || !document.body.contains(video)) return;
+      done = true;
+      playCandidate(idx, { ...extra, startAt: video.currentTime, paused: video.paused });
+    };
+    // Current stream keeps playing while the next buffers; switch
+    // the moment it can play (2.5s cap), never a spinner.
+    if (!pv || pv.readyState >= 3) go();
+    else { pv.addEventListener("canplay", go, { once: true }); setTimeout(go, 2500); }
+  }
+  // ---- audio / subtitles panel: only what actually exists ----
+  let pendingDub = null, dubTimer = null, asTimer = null;
+  let loadedSubLang = null;
+  const subProbe = { state: "idle", hits: { ar: [], en: [] } };
+  const currentCandidate = () => playCtx?.candidates?.[playCtx.idx]
+    || opts.candidates?.[opts.candIdx] || {};
+  const currentAudioKind = () => audioKind(currentCandidate());
+  const dubLabel = (k) => k === "ar" ? t("dubArabic") : k === "en" ? t("dubEnglish") : t("dubOriginal");
+  const stateLine = document.createElement("p");
+  stateLine.className = "src-note";
+  const paintState = () => { stateLine.textContent =
+    `${t("currentState")}: ${t("audio")} ${dubLabel(currentAudioKind())} · ${t("subtitles")} ${loadedSubLang === "ar" ? t("subArabic") : loadedSubLang === "en" ? t("subEnglish") : t("subOff")}`; };
+  asPanel.appendChild(stateLine);
+  function paintAudio() {
+    const box = $("#p-audioopts");
+    if (!box) return;
+    const avail = availableAudio(playCtx?.candidates || opts.candidates || []);
+    const cur = currentAudioKind();
+    const searching = playCtx?.sourceRun && !playCtx.sourceRun.done;
+    box.innerHTML = avail.map((a) =>
+      `<button class="asopt ${a.kind === cur ? "on" : ""}" data-dub="${a.kind}">
+        <span>${dubLabel(a.kind)}</span><small>${t("serversCount")(a.count)}</small>
+        ${a.kind === cur ? ic("check") : ""}</button>`).join("")
+      + (pendingDub && pendingDub !== cur
+        ? `<p class="src-note">${t("searchingDub")}</p>` : "")
+      + (avail.length === 1 && avail[0].kind === "original" && !pendingDub
+        ? `<p class="src-note">${t("onlyOriginal")}${searching ? ` ${t("srcStillSearching")}` : ""}</p>` : "");
+    box.querySelectorAll("[data-dub]").forEach((b) => b.onclick = () => chooseDub(b.dataset.dub));
+    paintState();
+  }
+  function paintSubs() {
+    const box = $("#p-subopts");
+    if (!box) return;
+    const optsList = [{ lang: "off", label: t("subOff"), count: 0 },
+      ...["ar", "en"].filter((l) => subProbe.hits[l]?.length)
+        .map((l) => ({ lang: l, label: l === "ar" ? t("subArabic") : t("subEnglish"),
+          count: subProbe.hits[l].length }))];
+    const cur = loadedSubLang || "off";
+    box.innerHTML = optsList.map((o) =>
+      `<button class="asopt ${o.lang === cur ? "on" : ""}" data-sub="${o.lang}">
+        <span>${o.label}</span>${o.count ? `<small>${o.count}</small>` : ""}
+        ${o.lang === cur ? ic("check") : ""}</button>`).join("")
+      + (subProbe.state === "searching"
+        ? `<p class="src-note">${t("subSearching")}</p>`
+        : subProbe.state === "done" && optsList.length === 1
+          ? `<p class="src-note">${t("subNone")}</p>` : "");
+    box.querySelectorAll("[data-sub]").forEach((b) => b.onclick = () => chooseSub(b.dataset.sub));
+    paintState();
+  }
   // Native cues sit above the control bar, never under it.
-  const addSubTrack = (vtt) => {
+  const addSubTrack = (vtt, lang = settings.subLang) => {
+    for (const old of video.querySelectorAll("track")) old.remove();
     const track = document.createElement("track");
-    track.kind = "subtitles"; track.label = settings.subLang; track.srclang = settings.subLang;
+    track.kind = "subtitles"; track.label = lang; track.srclang = lang;
+    track.dataset.lang = lang;
     track.src = URL.createObjectURL(new Blob([vtt], { type: "text/vtt" }));
     track.default = true;
     const lift = () => {
       try {
         const tt = track.track;
         if (tt?.cues) for (const cue of tt.cues) { cue.line = -4; cue.snapToLines = true; }
-        if (tt) tt.mode = settings.subLang === "off" ? "disabled" : "showing";
+        if (tt) tt.mode = loadedSubLang === lang ? "showing" : "disabled";
       } catch { /* cue styling is best-effort */ }
     };
     track.addEventListener("load", lift);
     video.appendChild(track);
     setTimeout(lift, 150); setTimeout(lift, 800);
+    loadedSubLang = lang;
+    lastSubtitle = { key: workKey(item, opts.episode), vtt, lang };
+    paintSubs();
   };
-  const stateLine = document.createElement("p");
-  stateLine.className = "src-note";
-  const paintState = () => { stateLine.textContent =
-    `${t("currentState")}: ${t("audio")} ${settings.dubLang === "ar" ? t("dubArabic") : settings.dubLang === "en" ? t("dubEnglish") : t("dubOriginal")} · ${t("subtitles")} ${settings.subLang === "off" ? t("subOff") : settings.subLang === "ar" ? t("subArabic") : t("subEnglish")}`; };
-  paintState(); asPanel.appendChild(stateLine);
-  // Auto-load preferred subtitles (Arabic by default, no key needed).
-  if (settings.subLang !== "off" && invoke && /^tt\d+$/.test(item.id)) {
-    (async () => {
-      try {
-        const subs = await invoke("search_subtitles_free", {
-          imdbId: item.id, season: opts.episode?.season ?? null,
-          episode: opts.episode?.episode ?? null, language: settings.subLang,
-        });
-        if (!subs?.length) return;
-        // Legacy episode search can return a wrong title; only auto-load
-        // when the filename plausibly matches (movies are id-exact).
-        if (opts.episode) {
-          const words = item.title.toLowerCase().split(/[^a-z0-9]+/).filter((w) => w.length > 3);
-          const hit = subs.find((x) => words.some((w) => (x.release || "").toLowerCase().includes(w)));
-          if (!hit) return;
-          subs[0] = hit;
-        }
-        const text = await invoke("download_subtitle_free",
-          { url: subs[0].download_url, encoding: subs[0].encoding || null });
-        if (!document.body.contains(video)) return;
-        const vtt = text.trimStart().startsWith("WEBVTT") ? text : srtToVtt(text);
-        addSubTrack(vtt);
-        toast(t("subLoaded"), "check");
-      } catch { /* subtitles are best-effort */ }
-    })();
-  }
-  $("#p-audiosubs").onclick = () => { asPanel.hidden = !asPanel.hidden; qMenu.hidden = true; wake(); };
-  $("#p-dub").onchange = (e) => {
-    settings.dubLang = e.target.value; saveSettings(); paintState();
-    if (settings.dubLang === "original" || !playCtx) return;
-    const idx = playCtx.candidates.findIndex((c, i) => i !== playCtx.idx && dubMatch(c, settings.dubLang));
-    if (idx >= 0) { toast(t("switchingServer"), "play"); playCandidate(idx); }
-    else toast(t("noDubSource"), "alert");
+  const bestSubHit = (hits) => {
+    if (!opts.episode) return hits[0];
+    const words = item.title.toLowerCase().split(/[^a-z0-9]+/).filter((w) => w.length > 3);
+    return hits.find((x) => words.some((w) => (x.release || "").toLowerCase().includes(w))) || null;
   };
-  $("#p-sublang").onchange = (e) => {
-    settings.subLang = e.target.value; saveSettings(); paintState();
-    for (const tr of video.textTracks) tr.mode = settings.subLang === "off" ? "disabled" : "showing";
-  };
-  $("#p-subsearch").onclick = async () => {
-    const box = $("#p-subresults");
-    if (settings.subLang === "off") { box.innerHTML = `<p class="src-note">${t("subtitles")}: ${t("subOff")}</p>`; return; }
-    if (!invoke || !/^tt\d+$/.test(item.id)) { box.innerHTML = `<p class="src-note">${t("subNone")}</p>`; return; }
-    box.innerHTML = `<p class="src-note">${t("subSearching")}</p>`;
+  async function loadSub(lang) {
+    const hit = bestSubHit(subProbe.hits[lang] || []);
+    if (!hit) return;
     try {
-      let subs = await invoke("search_subtitles_free", {
-        imdbId: item.id,
-        season: opts.episode?.season ?? null, episode: opts.episode?.episode ?? null,
-        language: settings.subLang,
-      }).catch(() => []);
-      if (!subs?.length && settings.osApiKey)
-        subs = await invoke("search_subtitles", {
-          apiKey: settings.osApiKey, imdbId: item.id,
-          season: opts.episode?.season ?? null, episode: opts.episode?.episode ?? null,
-          language: settings.subLang,
-        });
-      if (!subs?.length) { box.innerHTML = `<p class="src-note">${t("subNone")}</p>`; return; }
-      box.innerHTML = subs.slice(0, 12).map((sb, i) =>
-        `<button class="stream" data-sub="${i}"><span class="stx"><b>${esc(sb.release || sb.language)}</b><small>${esc(sb.language)}${sb.downloads ? " · " + sb.downloads : ""}</small></span></button>`).join("");
-      box.querySelectorAll("[data-sub]").forEach((btn) => btn.onclick = async () => {
-        try {
-          const hit = subs[+btn.dataset.sub];
-          const text = hit.download_url
-            ? await invoke("download_subtitle_free", { url: hit.download_url, encoding: hit.encoding || null })
-            : await invoke("download_subtitle", { apiKey: settings.osApiKey, fileId: hit.file_id });
-          const vtt = text.trimStart().startsWith("WEBVTT") ? text : srtToVtt(text);
-          addSubTrack(vtt);
-          toast(t("subLoaded"), "check");
-          asPanel.hidden = true;
-        } catch { toast(t("subFail"), "alert"); }
-      });
-    } catch { box.innerHTML = `<p class="src-note">${t("subFail")}</p>`; }
+      const text = hit.download_url
+        ? await invoke("download_subtitle_free", { url: hit.download_url, encoding: hit.encoding || null })
+        : await invoke("download_subtitle", { apiKey: settings.osApiKey, fileId: hit.file_id });
+      if (!document.body.contains(video)) return;
+      addSubTrack(text.trimStart().startsWith("WEBVTT") ? text : srtToVtt(text), lang);
+      toast(t("subLoaded"), "check");
+    } catch { toast(t("subFail"), "alert"); }
+  }
+  function chooseSub(lang) {
+    settings.subLang = lang; saveSettings();
+    if (lang === "off") {
+      loadedSubLang = null;
+      for (const tr of video.textTracks) tr.mode = "disabled";
+      paintSubs();
+      return;
+    }
+    const existing = video.querySelector(`track[data-lang="${lang}"]`);
+    if (existing) {
+      loadedSubLang = lang;
+      for (const tr of video.textTracks) tr.mode = tr === existing.track ? "showing" : "disabled";
+      paintSubs();
+      return;
+    }
+    loadSub(lang);
+  }
+  // Probe which subtitle languages really exist for this title, so
+  // the panel never offers a language that then says "not found".
+  async function probeSubs() {
+    if (!invoke || !/^tt\d+$/.test(item.id)) { subProbe.state = "done"; paintSubs(); return; }
+    subProbe.state = "searching"; paintSubs();
+    await Promise.all(["ar", "en"].map(async (lang) => {
+      try {
+        let subs = await invoke("search_subtitles_free", {
+          imdbId: item.id, season: opts.episode?.season ?? null,
+          episode: opts.episode?.episode ?? null, language: lang,
+        }).catch(() => []);
+        if (!subs?.length && settings.osApiKey)
+          subs = await invoke("search_subtitles", {
+            apiKey: settings.osApiKey, imdbId: item.id,
+            season: opts.episode?.season ?? null, episode: opts.episode?.episode ?? null,
+            language: lang,
+          }).catch(() => []);
+        // Legacy episode search can return a wrong title; only count
+        // hits whose release plausibly matches (movies are id-exact).
+        subProbe.hits[lang] = opts.episode
+          ? (bestSubHit(subs || []) ? subs : []) : (subs || []);
+      } catch { subProbe.hits[lang] = []; }
+    }));
+    subProbe.state = "done";
+    paintSubs();
+    // Auto-load the preferred language when it really exists.
+    if (settings.subLang !== "off" && !loadedSubLang
+        && subProbe.hits[settings.subLang]?.length)
+      loadSub(settings.subLang);
+  }
+  // Carried subtitle from the previous server: instant, no re-search.
+  if (opts.subCarry?.vtt && settings.subLang !== "off")
+    addSubTrack(opts.subCarry.vtt, opts.subCarry.lang);
+  probeSubs();
+  // ---- dub picking: switch to a server that actually has it, or
+  // keep hunting in the background and switch seamlessly when found.
+  function startDubHunt() {
+    if (dubTimer || !pendingDub) return;
+    const deadline = Date.now() + 180000;
+    let triggered = false;
+    const check = () => {
+      if (!document.body.contains(video) || !pendingDub) {
+        clearInterval(dubTimer); dubTimer = null; return;
+      }
+      const idx = (playCtx?.candidates || []).findIndex((c, i) =>
+        i !== playCtx.idx && audioKind(c) === pendingDub);
+      if (idx >= 0) {
+        clearInterval(dubTimer); dubTimer = null;
+        pendingDub = null;
+        toast(t("switchingServer"), "play");
+        switchTo(idx);
+        return;
+      }
+      // Actively fetch more servers if no hunt is running.
+      const key = workKey(item, opts.episode);
+      if (!triggered && invoke && !inflightCandidates.has(key)) {
+        triggered = true;
+        collectCandidates(item, opts.episode).catch(() => {});
+      }
+      if (Date.now() > deadline) {
+        clearInterval(dubTimer); dubTimer = null;
+        pendingDub = null;
+        toast(t("noDubSource"), "alert");
+        paintAudio();
+      }
+    };
+    dubTimer = setInterval(check, 1200);
+    check();
+  }
+  function chooseDub(kind) {
+    settings.dubLang = kind; saveSettings();
+    if (kind === currentAudioKind()) { pendingDub = null; paintAudio(); return; }
+    const idx = (playCtx?.candidates || []).findIndex((c, i) =>
+      i !== playCtx.idx && audioKind(c) === kind);
+    if (idx >= 0) {
+      pendingDub = null;
+      toast(t("switchingServer"), "play");
+      switchTo(idx);
+    } else {
+      // Not among found streams yet: keep searching, switch when it
+      // lands. The panel only listed real options, so this is the
+      // preference-driven hunt (or late background results).
+      pendingDub = kind;
+      toast(t("searchingDub"), "play");
+      paintAudio();
+      startDubHunt();
+    }
+  }
+  paintAudio(); paintSubs();
+  // Preference set but current audio isn't it: hunt silently and
+  // switch seamlessly when a dub server appears.
+  if (settings.dubLang !== "original" && currentAudioKind() !== settings.dubLang) {
+    pendingDub = settings.dubLang;
+    paintAudio();
+    startDubHunt();
+  }
+  $("#p-audiosubs").onclick = () => {
+    asPanel.hidden = !asPanel.hidden; qMenu.hidden = true; wake();
+    if (!asPanel.hidden) { paintAudio(); paintSubs(); }
   };
+  // Late background candidates change what's really available.
+  asTimer = setInterval(() => { if (!asPanel.hidden) paintAudio(); }, 2000);
   const onKey = (e) => {
     if (e.key === " ") { e.preventDefault(); togglePlay(); }
     else if (e.key === "ArrowRight") jump(10);
@@ -2356,6 +2595,8 @@ function renderVideoPlayer(item, url, opts = {}) {
     document.removeEventListener("keydown", onKey);
     clearTimeout(idleTimer); clearTimeout(loadTimer);
     clearTimeout(upgradeTimer); clearTimeout(seekTimer);
+    clearInterval(dubTimer); clearInterval(asTimer);
+    destroyPreload();
     if (hls) hls.destroy();
     video.pause(); video.removeAttribute("src");
   };
