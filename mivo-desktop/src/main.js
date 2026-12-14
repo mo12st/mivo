@@ -414,8 +414,8 @@ window.addEventListener("unhandledrejection", (e) => logEvent("rejection: " + (e
 const googleCreds = () => settings.googleClientId
   ? { clientId: settings.googleClientId, clientSecret: settings.googleClientSecret || null }
   : { clientId: DEFAULT_GOOGLE_CLIENT_ID, clientSecret: DEFAULT_GOOGLE_CLIENT_SECRET };
-const t = (k) => STR[settings.lang][k] ?? STR.en[k] ?? k;
-const railTitle = (x) => STR[settings.lang].rails[x] || x;
+const t = (k) => (STR[settings.lang] || STR.en)[k] ?? STR.en[k] ?? k;
+const railTitle = (x) => (STR[settings.lang] || STR.en).rails[x] || x;
 const kindLabel = (i) => (i.media_type === "series" ? t("series") : t("movie"));
 const isAnime = (i) => i.genres?.includes("Animation");
 
@@ -969,17 +969,25 @@ let lastWindowIcon = "";
 async function applyWindowIcon(key) {
   // Runtime window/taskbar icon (Tauri setIcon). The installed
   // shortcut/installer icon is fixed at build time and stays crimson.
+  // NEVER called at boot: a native setIcon fault must not be able to
+  // take the app down on open. Only an explicit picker choice runs it,
+  // and only with verified PNG bytes (a missing asset must not feed
+  // an HTML fallback page to the native image decoder).
   if (key === lastWindowIcon) return;
-  lastWindowIcon = key;
   try {
     const win = window.__TAURI__?.window?.getCurrentWindow?.();
     const Image = window.__TAURI__?.image?.Image;
     if (!win?.setIcon || !Image?.fromBytes) return;
-    const bytes = new Uint8Array(await (await fetch(`logo-${key}.png`)).arrayBuffer());
+    const res = await fetch(`logo-${key}.png`);
+    if (!res.ok) return;
+    const bytes = new Uint8Array(await res.arrayBuffer());
+    const png = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
+    if (bytes.length < 100 || !png.every((b, i) => bytes[i] === b)) return;
     await win.setIcon(await Image.fromBytes(bytes));
+    lastWindowIcon = key;
   } catch (e) { logEvent("window icon failed: " + e); }
 }
-function applyAppearance() {
+function applyAppearance(opts = {}) {
   const key = accentKey();
   if (settings.accent !== key) settings.accent = key;
   const a = ACCENTS[key];
@@ -990,7 +998,7 @@ function applyAppearance() {
   document.querySelectorAll("img.brand-gem").forEach((img) => { img.src = `logo-${key}.png`; });
   const favicon = document.querySelector('link[rel="icon"]');
   if (favicon) favicon.href = `logo-${key}.png`;
-  applyWindowIcon(key);
+  if (opts.windowIcon) applyWindowIcon(key);
   document.body.classList.toggle("density-compact", settings.density === "compact");
   document.body.classList.toggle("reduce", reducedMotion());
 }
@@ -5952,7 +5960,7 @@ document.addEventListener("click", async (e) => {
       saveSettings();
       logEvent(`setting ${k} = ${settings[k]}`);
       if (k === "lang") { applyLang(); render(); return; }
-      applyAppearance();
+      applyAppearance({ windowIcon: k === "accent" });
       el.parentElement?.querySelectorAll("[data-a='set-seg']").forEach((b) => {
         const on = b.dataset.v === settings[k];
         b.classList.toggle("on", on);
@@ -6182,15 +6190,18 @@ async function refreshGoogle() {
 window.addEventListener("gamepadconnected", (e) => {
   if (settings.gamepad) toast(t("gamepadConnected")(String(e.gamepad.id).slice(0, 40)), "keys");
 });
-applyLang();
-applyAppearance();
-initTitlebar();
+// Boot isolation: no single step (settings, appearance, downloads)
+ // may prevent the window content from loading.
+const bootStep = (name, fn) => { try { return fn(); } catch (e) { logEvent("boot " + name + " failed: " + e); } };
+bootStep("lang", applyLang);
+bootStep("appearance", () => applyAppearance());
+bootStep("titlebar", initTitlebar);
 (async () => {
-  await syncSettingsFromRust();
-  applyLang();
-  applyAppearance();
-  initDownloads();
-  load();
-  refreshGoogle();
-  if (settings.notifyNewEpisodes) checkNewEpisodes(false);
+  await bootStep("settings", syncSettingsFromRust);
+  bootStep("lang", applyLang);
+  bootStep("appearance", () => applyAppearance());
+  bootStep("downloads", () => { initDownloads().catch((e) => logEvent("downloads failed: " + e)); });
+  bootStep("load", load);
+  bootStep("google", refreshGoogle);
+  if (settings.notifyNewEpisodes) bootStep("episodes", () => checkNewEpisodes(false));
 })();

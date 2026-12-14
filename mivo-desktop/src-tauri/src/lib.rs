@@ -2704,7 +2704,9 @@ pub fn run() {
             });
         })
         .setup(|app| {
-            downloads::init(app.handle());
+            // Downloads init must never block window creation.
+            let handle = app.handle().clone();
+            let _ = std::panic::catch_unwind(move || downloads::init(&handle));
             // Window is built in Rust (not tauri.conf.json) so popup/new-window
             // requests from embed players (ad popups) can be denied at the
             // webview level, without sandboxing the embed iframe itself.
@@ -2717,7 +2719,15 @@ pub fn run() {
                 .theme(Some(tauri::Theme::Dark))
                 .center()
                 .on_new_window(|_url, _features| tauri::webview::NewWindowResponse::Deny)
-                .build()?;
+                .build()
+                .or_else(|_| {
+                    // Fallback: plainest possible window. A themed/
+                    // frameless build failure must not close the app.
+                    tauri::WebviewWindowBuilder::new(app, "main", tauri::WebviewUrl::App("index.html".into()))
+                        .title("Mivo")
+                        .inner_size(1280.0, 800.0)
+                        .build()
+                })?;
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![get_home, get_catalog_page, search_titles, get_details, get_manifest, get_streams, native_providers, provider_search, provider_links, provider_search_ext, provider_links_ext, extract_stream, fetch_repository, fetch_mega_repositories, cast_photos, search_subtitles, download_subtitle, search_subtitles_free, download_subtitle_free, google_sign_in, google_refresh, open_external, app_info, check_update, downloads::download_start, downloads::download_list, downloads::download_pause, downloads::download_resume, downloads::download_cancel, downloads::download_delete, downloads::download_get_dir, downloads::download_set_dir, settings::settings_get, settings::settings_set, settings::settings_defaults, settings::settings_reset])
