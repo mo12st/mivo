@@ -162,15 +162,30 @@
             android:resizeableActivity="true"
             android:supportsPictureInPicture="true" />
 
+        <!--
+          NEW Mivo shell (ui.mivo2). All launcher aliases target this
+          activity. Deep links land here too: MivoActivity must consume
+          intent.dataString on create/new-intent (cloudstreamplayer://,
+          cloudstreamapp://, cloudstreamrepo://, csshare://,
+          cloudstreamsearch://, cloudstreamcontinuewatching://,
+          https://cs.repo/...) and either handle them in the new UI or
+          forward the intent to MainActivity, which still implements
+          handleAppIntentUrl. Account selection / default-account init
+          that AccountSelectActivity2 used to do before MainActivity
+          is now the shell's responsibility on first launch.
+        -->
         <activity
-            android:name="com.lagradost.cloudstream3.ui.account.AccountSelectActivity2"
-            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden"
-            android:exported="true">
+            android:name="com.lagradost.cloudstream3.ui.mivo2.MivoActivity"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden|navigation|uiMode"
+            android:exported="true"
+            android:launchMode="singleTask"
+            android:resizeableActivity="true"
+            android:supportsPictureInPicture="true"
+            android:windowSoftInputMode="adjustResize">
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
             </intent-filter>
-
             <!-- cloudstreamplayer://encodedUrl?name=Dune -->
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />
@@ -213,9 +228,8 @@
 
                 <data android:scheme="cloudstreamsearch" />
             </intent-filter>
-
             <!--
-            Allow opening from continue watching with intents: cloudstreamsearch://1234
+            Allow opening from continue watching with intents: cloudstreamcontinuewatching://1234
             Used on Android TV Watch Next
              -->
             <intent-filter>
@@ -226,7 +240,6 @@
 
                 <data android:scheme="cloudstreamcontinuewatching" />
             </intent-filter>
-
             <intent-filter android:autoVerify="false">
                 <action android:name="android.intent.action.VIEW" />
 
@@ -240,6 +253,16 @@
             </intent-filter>
         </activity>
 
+        <!--
+          Kept declared (no launcher / deep-link filters anymore) so
+          explicit intents to account selection/editing keep working
+          until the new shell replaces that surface.
+        -->
+        <activity
+            android:name="com.lagradost.cloudstream3.ui.account.AccountSelectActivity2"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden"
+            android:exported="true" />
+
         <!-- Selectable Mivo gem launcher icon (red); Settings -> Appearance switches the enabled alias. -->
         <activity-alias
             android:name="com.lagradost.cloudstream3.LauncherRed"
@@ -248,7 +271,7 @@
             android:icon="@mipmap/ic_launcher"
             android:label="@string/app_name"
             android:roundIcon="@mipmap/ic_launcher_round"
-            android:targetActivity="com.lagradost.cloudstream3.ui.account.AccountSelectActivity2">
+            android:targetActivity="com.lagradost.cloudstream3.ui.mivo2.MivoActivity">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
@@ -264,7 +287,7 @@
             android:icon="@mipmap/ic_launcher_purple"
             android:label="@string/app_name"
             android:roundIcon="@mipmap/ic_launcher_purple_round"
-            android:targetActivity="com.lagradost.cloudstream3.ui.account.AccountSelectActivity2">
+            android:targetActivity="com.lagradost.cloudstream3.ui.mivo2.MivoActivity">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
@@ -280,7 +303,7 @@
             android:icon="@mipmap/ic_launcher_gold"
             android:label="@string/app_name"
             android:roundIcon="@mipmap/ic_launcher_gold_round"
-            android:targetActivity="com.lagradost.cloudstream3.ui.account.AccountSelectActivity2">
+            android:targetActivity="com.lagradost.cloudstream3.ui.mivo2.MivoActivity">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
@@ -296,7 +319,7 @@
             android:icon="@mipmap/ic_launcher_blue"
             android:label="@string/app_name"
             android:roundIcon="@mipmap/ic_launcher_blue_round"
-            android:targetActivity="com.lagradost.cloudstream3.ui.account.AccountSelectActivity2">
+            android:targetActivity="com.lagradost.cloudstream3.ui.mivo2.MivoActivity">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
@@ -312,7 +335,7 @@
             android:icon="@mipmap/ic_launcher_green"
             android:label="@string/app_name"
             android:roundIcon="@mipmap/ic_launcher_green_round"
-            android:targetActivity="com.lagradost.cloudstream3.ui.account.AccountSelectActivity2">
+            android:targetActivity="com.lagradost.cloudstream3.ui.mivo2.MivoActivity">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
@@ -329,7 +352,7 @@
             android:icon="@mipmap/ic_launcher_crimson"
             android:label="@string/app_name"
             android:roundIcon="@mipmap/ic_launcher_crimson_round"
-            android:targetActivity="com.lagradost.cloudstream3.ui.account.AccountSelectActivity2">
+            android:targetActivity="com.lagradost.cloudstream3.ui.mivo2.MivoActivity">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
