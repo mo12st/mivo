@@ -31,7 +31,6 @@ import com.lagradost.cloudstream3.utils.DataStore.setKey
 import com.lagradost.cloudstream3.utils.ImageLoader.buildImageLoader
 import kotlinx.coroutines.runBlocking
 import java.io.File
-import java.io.FileNotFoundException
 import java.io.PrintStream
 import java.lang.ref.WeakReference
 import java.util.Locale
@@ -42,6 +41,39 @@ class ExceptionHandler(
     val errorFile: File,
     val onError: (() -> Unit)
 ) : Thread.UncaughtExceptionHandler {
+
+    /**
+     * Restart-loop guard. The handler below relaunches the app after every
+     * uncaught exception; if the crash is in startup itself (for example a
+     * bootstrap/plugin path that runs on every launch), unconditional restart
+     * becomes an infinite crash/restart loop. Allow a few rapid restarts for
+     * transient faults, then stop relaunching and leave last_error on disk for
+     * diagnosis. A later manual launch after the window expires is unaffected.
+     */
+    private fun shouldRestart(now: Long = System.currentTimeMillis()): Boolean {
+        return try {
+            val historyFile = errorFile.resolveSibling("restart_history")
+            val recent = if (historyFile.isFile) {
+                historyFile.readLines().mapNotNull { it.trim().toLongOrNull() }
+                    .filter { now - it in 0..RESTART_WINDOW_MS }
+            } else {
+                emptyList()
+            }
+            if (recent.size >= MAX_RAPID_RESTARTS) {
+                // Keep the evidence bounded and do not extend the lockout by
+                // recording suppressed restarts.
+                historyFile.writeText(recent.joinToString("\n"))
+                false
+            } else {
+                historyFile.writeText((recent + now).joinToString("\n"))
+                true
+            }
+        } catch (_: Throwable) {
+            // If the guard itself cannot read/write, preserve the old behaviour
+            // rather than masking the original crash path.
+            true
+        }
+    }
 
     override fun uncaughtException(thread: Thread, error: Throwable) {
         try {
@@ -57,13 +89,23 @@ class ExceptionHandler(
                 ps.println("Fatal exception on thread ${thread.name} ($threadId)")
                 error.printStackTrace(ps)
             }
-        } catch (_: FileNotFoundException) {
+        } catch (_: Throwable) {
+            // Error reporting must never replace the original fatal exception
+            // with a secondary handler crash or leave a zombie process.
         }
         try {
-            onError()
-        } catch (_: Exception) {
+            if (shouldRestart()) {
+                onError()
+            }
+        } catch (_: Throwable) {
+        } finally {
+            exitProcess(1)
         }
-        exitProcess(1)
+    }
+
+    private companion object {
+        const val RESTART_WINDOW_MS = 2 * 60 * 1000L
+        const val MAX_RAPID_RESTARTS = 3
     }
 }
 

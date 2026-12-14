@@ -13,6 +13,7 @@ import android.util.Log
 import com.lagradost.cloudstream3.CommonActivity
 import com.lagradost.cloudstream3.MainActivity
 import com.lagradost.cloudstream3.ui.settings.extensions.RepositoryData
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -93,7 +94,15 @@ object MiraFirstRun {
             if (started) return
             started = true
         }
-        scope.launch { run(application) }
+        try {
+            scope.launch { run(application) }
+        } catch (error: Throwable) {
+            // Bootstrap is best-effort. A failure to even schedule it must never
+            // take the process down or trigger the global restart handler.
+            synchronized(this) { started = false }
+            _finished.value = true
+            Log.e(TAG, "first run could not be scheduled; continuing without it", error)
+        }
     }
 
     /** The current activity, or null when none is alive. Never hold one across a suspension. */
@@ -102,15 +111,27 @@ object MiraFirstRun {
     private fun currentActivity() = runCatching { CommonActivity.activity }.getOrNull()
 
     private suspend fun run(application: Application) {
-        lock.withLock {
-            try {
+        try {
+            lock.withLock {
                 val prefs = application.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-                val repository = seedRepository(application, prefs) ?: return@withLock
-                installDefaultPlugins(prefs, repository)
-                installProviders(application, prefs)
+                val repository = try {
+                    seedRepository(application, prefs)
+                } catch (error: CancellationException) {
+                    throw error
+                } catch (error: Throwable) {
+                    Log.e(TAG, "repository seed failed; retrying on next launch", error)
+                    null
+                } ?: return@withLock
+
+                // Isolate each phase: one broken repository/plugin path must not
+                // prevent the remaining bootstrap work, and none of it may escape
+                // into CloudStreamApp's uncaught-exception restart handler.
+                runPhase("default plugins") { installDefaultPlugins(prefs, repository) }
+                runPhase("starter providers") { installProviders(application, prefs) }
                 // The last plugin to load can leave its own page on the screen; the app's chrome
                 // has to be what the person sees when the install is over.
-                withContext(Dispatchers.Main) {
+                runPhase("post-install cleanup") {
+                  withContext(Dispatchers.Main) {
                     val activity = currentActivity()
                     MiraPluginPromoGuard.closeForeignDialogs(activity)
                     // A source can also put a dialog up that is not a fragment, and it stays on
@@ -123,10 +144,29 @@ object MiraFirstRun {
                         Log.i(TAG, "rebuilding the activity after the install")
                         activity.recreate()
                     }
+                  }
                 }
-            } finally {
-                _finished.value = true
             }
+        } catch (error: CancellationException) {
+            throw error
+        } catch (error: Throwable) {
+            // Last line of defence. SupervisorJob alone does not stop a launch
+            // exception reaching Thread.UncaughtExceptionHandler, which in this
+            // app saves last_error and restarts the process. Bootstrap failure
+            // is recoverable on the next launch; a restart loop is not.
+            Log.e(TAG, "first run failed; continuing without bootstrap", error)
+        } finally {
+            _finished.value = true
+        }
+    }
+
+    private suspend fun runPhase(name: String, block: suspend () -> Unit) {
+        try {
+            block()
+        } catch (error: CancellationException) {
+            throw error
+        } catch (error: Throwable) {
+            Log.e(TAG, "$name phase failed; continuing bootstrap", error)
         }
     }
 
