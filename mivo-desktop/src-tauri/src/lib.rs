@@ -8,6 +8,8 @@
 //!   https://v3-cinemeta.strem.io/meta/{movie|series}/{imdb_id}.json
 //! No source/provider name is ever sent to the frontend surface.
 
+mod downloads;
+
 use serde::Serialize;
 use serde_json::Value;
 use std::collections::HashMap;
@@ -892,13 +894,13 @@ async fn fetch_page_ref(url: &str, referer: Option<&str>) -> Result<String, Stri
     resp.text().await.map_err(|e| e.to_string())
 }
 
-fn host_of(url: &str) -> String {
+pub(crate) fn host_of(url: &str) -> String {
     let rest = url.split("://").nth(1).unwrap_or(url);
     rest.split('/').next().unwrap_or("").split('?').next().unwrap_or("")
         .trim_start_matches("www.").to_lowercase()
 }
 
-fn absolutize(base: &str, href: &str) -> Option<String> {
+pub(crate) fn absolutize(base: &str, href: &str) -> Option<String> {
     let href = html_unescape(href.trim());
     if href.is_empty() || href.starts_with('#') || href.starts_with("javascript:")
         || href.starts_with("mailto:") || href.starts_with("magnet:") {
@@ -2432,7 +2434,7 @@ fn proxy_client() -> &'static reqwest::Client {
 }
 
 // Parse "bytes=start-end" / "bytes=start-" / "bytes=-suffix".
-fn parse_range(range: &str, total: usize) -> Option<(usize, usize)> {
+pub(crate) fn parse_range(range: &str, total: usize) -> Option<(usize, usize)> {
     let spec = range.trim().strip_prefix("bytes=")?;
     let (a, b) = spec.split_once('-')?;
     if total == 0 {
@@ -2478,7 +2480,7 @@ async fn proxy_fetch(
         let scheme = if referer.starts_with("http://") { "http" } else { "https" };
         req = req.header("Origin", format!("{scheme}://{}", host_of(referer)));
     }
-    if let Some(r) = range {
+    if let Some(r) = range.as_deref() {
         req = req.header("Range", r);
     }
     let resp = req.send().await.map_err(|e| e.to_string())?;
@@ -2581,16 +2583,20 @@ pub fn run() {
             let query = uri.split('?').nth(1).unwrap_or("").to_string();
             let stream = query_param(&query, "u").unwrap_or_default();
             let referer = query_param(&query, "r").unwrap_or_default();
+            let local_id = query_param(&query, "f").unwrap_or_default();
+            let local_file = query_param(&query, "file").unwrap_or_default();
             let range = request
                 .headers()
                 .get("range")
                 .and_then(|v| v.to_str().ok())
                 .map(|v| v.to_string());
             tauri::async_runtime::spawn(async move {
-                let (status, headers, body) = match proxy_fetch(&stream, &referer, range).await {
+                let (status, headers, body) = if !local_id.is_empty() {
+                    downloads::serve_local(&local_id, &local_file, range)
+                } else { match proxy_fetch(&stream, &referer, range).await {
                     Ok(x) => x,
                     Err(e) => (502, vec![("Content-Type".to_string(), "text/plain".to_string())], e.into_bytes()),
-                };
+                } };
                 let mut builder = tauri::http::Response::builder().status(status);
                 for (k, v) in headers {
                     builder = builder.header(k, v);
@@ -2605,6 +2611,7 @@ pub fn run() {
             });
         })
         .setup(|app| {
+            downloads::init(app.handle());
             // Window is built in Rust (not tauri.conf.json) so popup/new-window
             // requests from embed players (ad popups) can be denied at the
             // webview level, without sandboxing the embed iframe itself.
@@ -2620,7 +2627,7 @@ pub fn run() {
                 .build()?;
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![get_home, get_catalog_page, search_titles, get_details, get_manifest, get_streams, native_providers, provider_search, provider_links, provider_search_ext, provider_links_ext, extract_stream, fetch_repository, fetch_mega_repositories, cast_photos, search_subtitles, download_subtitle, search_subtitles_free, download_subtitle_free, google_sign_in, google_refresh, open_external, app_info])
+        .invoke_handler(tauri::generate_handler![get_home, get_catalog_page, search_titles, get_details, get_manifest, get_streams, native_providers, provider_search, provider_links, provider_search_ext, provider_links_ext, extract_stream, fetch_repository, fetch_mega_repositories, cast_photos, search_subtitles, download_subtitle, search_subtitles_free, download_subtitle_free, google_sign_in, google_refresh, open_external, app_info, downloads::download_start, downloads::download_list, downloads::download_pause, downloads::download_resume, downloads::download_cancel, downloads::download_delete, downloads::download_get_dir, downloads::download_set_dir])
         .run(tauri::generate_context!())
         .expect("error while running Mivo desktop");
 }
