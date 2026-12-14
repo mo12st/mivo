@@ -8,7 +8,7 @@ const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 
 // ---------- icons (from design) ----------
-const P = {home:'M3 11l9-8 9 8v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z',compass:'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM15.5 8.5l-2 5-5 2 2-5z',film:'M4 4h16v16H4zM8 4v16M16 4v16M4 9h4M16 9h4M4 15h4M16 15h4',tv:'M3 7h18v12H3zM8 3l4 4 4-4',spark:'M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8zM19 16l.8 2.2L22 19l-2.2.8L19 22l-.8-2.2L16 19l2.2-.8z',library:'M4 4h4v16H4zM10 4h4v16h-4zM16.5 5.5l3.5.9-3.6 13.6-3.4-.9z',clock:'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 7v5l3 2',download:'M12 4v11M7 11l5 5 5-5M5 20h14',puzzle:'M10 4a2 2 0 1 1 4 0v2h4v4h-2a2 2 0 1 0 0 4h2v4h-4v-2a2 2 0 1 0-4 0v2H6v-4h2a2 2 0 1 0 0-4H6V6h4z',settings:'M4 7h10M18 7h2M4 17h2M10 17h10M16 4v6M8 14v6',search:'M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14zM21 21l-4.5-4.5',play:'M7 4.5v15l13-7.5z',pause:'M7 5h3.5v14H7zM13.5 5H17v14h-3.5z',plus:'M12 5v14M5 12h14',check:'M5 12.5l4.5 4.5L19 7.5',bookmark:'M6 4h12v17l-6-4-6 4z',heart:'M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.5A4 4 0 0 1 19 10c0 5.6-7 10-7 10z',star:'M12 3.5l2.7 5.6 6.1.8-4.5 4.2 1.1 6-5.4-3-5.4 3 1.1-6L3.2 9.9l6.1-.8z',chevL:'M15 5l-7 7 7 7',chevR:'M9 5l7 7-7 7',x:'M6 6l12 12M18 6L6 18',vol:'M4 10v4h4l5 4V6L8 10zM16.5 9a4 4 0 0 1 0 6M19 6.5a8 8 0 0 1 0 11',mute:'M4 10v4h4l5 4V6L8 10zM17 9l5 6M22 9l-5 6',full:'M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5',side:'M3 5h18v14H3zM9 5v14',grid:'M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z',rows:'M4 5h16v5H4zM4 14h16v5H4z',info:'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 11v6M12 7.5h.01',trash:'M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13',folder:'M3 6h6l2 2h10v11H3z',alert:'M12 4l10 17H2zM12 10v5M12 18h.01',globe:'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM3 12h18M12 3c3 3 3 15 0 18M12 3c-3 3-3 15 0 18',box:'M3 7l9-4 9 4v10l-9 4-9-4zM3 7l9 4 9-4M12 11v10',keys:'M3 7h18v10H3zM7 11h.01M11 11h.01M15 11h.01M7 14h10',b10:'M4 12a8 8 0 1 0 3-6.2M4 4v4h4',f10:'M20 12a8 8 0 1 1-3-6.2M20 4v4h-4'};
+const P = {home:'M3 11l9-8 9 8v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z',compass:'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM15.5 8.5l-2 5-5 2 2-5z',film:'M4 4h16v16H4zM8 4v16M16 4v16M4 9h4M16 9h4M4 15h4M16 15h4',tv:'M3 7h18v12H3zM8 3l4 4 4-4',spark:'M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8zM19 16l.8 2.2L22 19l-2.2.8L19 22l-.8-2.2L16 19l2.2-.8z',library:'M4 4h4v16H4zM10 4h4v16h-4zM16.5 5.5l3.5.9-3.6 13.6-3.4-.9z',clock:'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 7v5l3 2',download:'M12 4v11M7 11l5 5 5-5M5 20h14',puzzle:'M10 4a2 2 0 1 1 4 0v2h4v4h-2a2 2 0 1 0 0 4h2v4h-4v-2a2 2 0 1 0-4 0v2H6v-4h2a2 2 0 1 0 0-4H6V6h4z',settings:'M4 7h10M18 7h2M4 17h2M10 17h10M16 4v6M8 14v6',search:'M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14zM21 21l-4.5-4.5',play:'M7 4.5v15l13-7.5z',pause:'M7 5h3.5v14H7zM13.5 5H17v14h-3.5z',plus:'M12 5v14M5 12h14',check:'M5 12.5l4.5 4.5L19 7.5',bookmark:'M6 4h12v17l-6-4-6 4z',heart:'M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.5A4 4 0 0 1 19 10c0 5.6-7 10-7 10z',star:'M12 3.5l2.7 5.6 6.1.8-4.5 4.2 1.1 6-5.4-3-5.4 3 1.1-6L3.2 9.9l6.1-.8z',chevL:'M15 5l-7 7 7 7',chevR:'M9 5l7 7-7 7',x:'M6 6l12 12M18 6L6 18',vol:'M4 10v4h4l5 4V6L8 10zM16.5 9a4 4 0 0 1 0 6M19 6.5a8 8 0 0 1 0 11',mute:'M4 10v4h4l5 4V6L8 10zM17 9l5 6M22 9l-5 6',full:'M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5',side:'M3 5h18v14H3zM9 5v14',grid:'M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z',rows:'M4 5h16v5H4zM4 14h16v5H4z',info:'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 11v6M12 7.5h.01',trash:'M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13',folder:'M3 6h6l2 2h10v11H3z',alert:'M12 4l10 17H2zM12 10v5M12 18h.01',globe:'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM3 12h18M12 3c3 3 3 15 0 18M12 3c-3 3-3 15 0 18',box:'M3 7l9-4 9 4v10l-9 4-9-4zM3 7l9 4 9-4M12 11v10',user:'M12 12a4.5 4.5 0 1 0 0-9 4.5 4.5 0 0 0 0 9zM4.5 21a7.5 7.5 0 0 1 15 0',keys:'M3 7h18v10H3zM7 11h.01M11 11h.01M15 11h.01M7 14h10',b10:'M4 12a8 8 0 1 0 3-6.2M4 4v4h4',f10:'M20 12a8 8 0 1 1-3-6.2M20 4v4h-4'};
 const FILL = new Set(["play", "pause"]);
 const ic = (n, c = "") => `<svg class="i ${FILL.has(n) ? "f" : ""} ${c}" viewBox="0 0 24 24" aria-hidden="true"><path d="${P[n]}"/></svg>`;
 
@@ -65,7 +65,23 @@ const STR = {
     serversBody:"Built-in servers below actually play movies, series and anime when you press Play. Imported repository extensions further down are Android plugins: they are listed for reference and cannot run on desktop unless marked Ready.",
     embedNote:"Plays in the built-in player · may show ads",
     serverDesc:"Instant playback server for movies, series and anime.",
-    rails:{"Trending Movies":"Trending Movies","Trending Series":"Trending Series",Anime:"Anime",Action:"Action",Drama:"Drama"},
+    account:"Account",accountSub:"Sign in with Google to use your profile in Mivo.",
+    signInGoogle:"Sign in with Google",signOut:"Sign out",signingIn:"Waiting for Google sign-in in your browser…",
+    signedInAs:"Signed in with Google",signedOut:"Signed out",signInFail:"Google sign-in failed",
+    googleClientId:"Google Client ID",googleClientSecret:"Google Client Secret (optional)",
+    googleSetup:"One-time setup: create an OAuth client (Desktop app) in Google Cloud Console, then paste its Client ID here. The secret is only needed if Google asks for it.",
+    googleConsole:"Open Google Cloud Console",googleSaveFirst:"Save your Client ID first, then sign in.",
+    googleProfile:"Google profile",
+    loadingMore:"Loading more titles…",endCatalog:"You reached the end of this catalogue.",
+    findingBest:"Finding the best server…",switchingServer:"Switching to another server…",nextServer:"Next server",
+    audioSubs:"Audio & Subtitles",audio:"Audio / Dubbing",subtitles:"Subtitles",dubOriginal:"Original audio",dubArabic:"Arabic dub",dubEnglish:"English dub",
+    subOff:"Off",subArabic:"Arabic",subEnglish:"English",subSearch:"Search subtitles online",subNone:"No subtitles found online for this title.",
+    subLoaded:"Subtitles loaded",subFail:"Could not load subtitles.",noDubSource:"No source with that dubbing was found; keeping current audio.",
+    subKey:"OpenSubtitles API key",subKeyHelp:"Free key from opensubtitles.com — needed to download subtitles from the internet.",
+    subNeedKey:"Add your OpenSubtitles API key in Settings → Playback first.",
+    fullscreenOnPlay:"Fullscreen when playback starts",fullscreenOnPlayBody:"The window goes fullscreen automatically when you press Play.",
+    embedSubsNote:"Audio and subtitles for this server are inside its own player.",allSourcesFailed:"All servers failed for this title.",
+    rails:{"Trending Movies":"Trending Movies","Trending Series":"Trending Series",Anime:"Anime","Action Movies":"Action Movies","Drama Series":"Drama Series","Comedy Movies":"Comedy Movies","Horror Movies":"Horror Movies","Sci-Fi Movies":"Sci-Fi Movies","Thriller Movies":"Thriller Movies","Romance Movies":"Romance Movies","Animation Movies":"Animation Movies","Comedy Series":"Comedy Series","Crime Movies":"Crime Movies","Adventure Movies":"Adventure Movies","Family Movies":"Family Movies","Crime Series":"Crime Series","Horror Series":"Horror Series","Sci-Fi Series":"Sci-Fi Series","Romance Series":"Romance Series","Thriller Series":"Thriller Series"},
   },
   ar: {
     home:"الرئيسية",discover:"استكشف",movies:"أفلام",tv:"مسلسلات",anime:"أنمي",library:"المكتبة",history:"السجل",downloads:"التنزيلات",extensions:"الإضافات",settings:"الإعدادات",
@@ -118,13 +134,29 @@ const STR = {
     serversBody:"السيرفرات المدمجة اللي تحت دي بتشغّل أفلام ومسلسلات وأنمي فعليًا لما تدوس تشغيل. إضافات المستودعات اللي تحتها إضافات أندرويد: معروضة للمعرفة ومبتشتغلش على الكمبيوتر إلا لو مكتوب عليها «جاهز».",
     embedNote:"بيشتغل في المشغل المدمج · ممكن تظهر إعلانات",
     serverDesc:"سيرفر تشغيل فوري للأفلام والمسلسلات والأنمي.",
-    rails:{"Trending Movies":"أفلام رائجة","Trending Series":"مسلسلات رائجة",Anime:"أنمي",Action:"أكشن",Drama:"دراما"},
+    account:"الحساب",accountSub:"سجّل دخول بجوجل عشان تستخدم ملفك في ميفو.",
+    signInGoogle:"تسجيل الدخول بجوجل",signOut:"تسجيل الخروج",signingIn:"مستني تسجيل دخول جوجل في المتصفح…",
+    signedInAs:"مسجل دخول بجوجل",signedOut:"تم تسجيل الخروج",signInFail:"فشل تسجيل دخول جوجل",
+    googleClientId:"معرّف عميل جوجل (Client ID)",googleClientSecret:"سر عميل جوجل (اختياري)",
+    googleSetup:"إعداد مرة واحدة: اعمل OAuth client من نوع Desktop app في Google Cloud Console، وبعدين الصق الـClient ID هنا. السر مطلوب بس لو جوجل طلبته.",
+    googleConsole:"فتح Google Cloud Console",googleSaveFirst:"احفظ الـClient ID الأول، وبعدين سجّل دخول.",
+    googleProfile:"ملف جوجل",
+    loadingMore:"جارٍ تحميل عناوين أكتر…",endCatalog:"وصلت لنهاية الكتالوج ده.",
+    findingBest:"جارٍ البحث عن أفضل سيرفر…",switchingServer:"جارٍ التحويل لسيرفر تاني…",nextServer:"السيرفر التالي",
+    audioSubs:"الصوت والترجمة",audio:"الصوت / الدبلجة",subtitles:"الترجمة",dubOriginal:"الصوت الأصلي",dubArabic:"دبلجة عربي",dubEnglish:"دبلجة إنجليزي",
+    subOff:"إيقاف",subArabic:"عربي",subEnglish:"إنجليزي",subSearch:"ابحث عن ترجمة على النت",subNone:"لا توجد ترجمة على النت للعنوان ده.",
+    subLoaded:"اتحمّلت الترجمة",subFail:"مقدرناش نحمّل الترجمة.",noDubSource:"ملقيناش مصدر بالدبلجة دي؛ هنكمل بالصوت الحالي.",
+    subKey:"مفتاح OpenSubtitles API",subKeyHelp:"مفتاح مجاني من opensubtitles.com — مطلوب لتنزيل الترجمة من النت.",
+    subNeedKey:"ضيف مفتاح OpenSubtitles في الإعدادات ← التشغيل الأول.",
+    fullscreenOnPlay:"ملء الشاشة عند بدء التشغيل",fullscreenOnPlayBody:"النافذة بتبقى ملء الشاشة تلقائيًا لما تدوس تشغيل.",
+    embedSubsNote:"الصوت والترجمة في السيرفر ده من مشغّله نفسه.",allSourcesFailed:"كل السيرفرات فشلت للعنوان ده.",
+    rails:{"Trending Movies":"أفلام رائجة","Trending Series":"مسلسلات رائجة",Anime:"أنمي","Action Movies":"أفلام أكشن","Drama Series":"مسلسلات دراما","Comedy Movies":"أفلام كوميدية","Horror Movies":"أفلام رعب","Sci-Fi Movies":"أفلام خيال علمي","Thriller Movies":"أفلام إثارة","Romance Movies":"أفلام رومانسية","Animation Movies":"أفلام رسوم متحركة","Comedy Series":"مسلسلات كوميدية","Crime Movies":"أفلام جريمة","Adventure Movies":"أفلام مغامرات","Family Movies":"أفلام عائلية","Crime Series":"مسلسلات جريمة","Horror Series":"مسلسلات رعب","Sci-Fi Series":"مسلسلات خيال علمي","Romance Series":"مسلسلات رومانسية","Thriller Series":"مسلسلات إثارة"},
   },
 };
 
 // ---------- state ----------
 const settings = (() => {
-  const d = { lang: "en", quality: "auto", streamUrl: "", startup: "home", collapsed: false, spoilers: true };
+  const d = { lang: "en", quality: "auto", streamUrl: "", startup: "home", collapsed: false, spoilers: true, googleClientId: "", googleClientSecret: "", fullscreenOnPlay: true, dubLang: "original", subLang: "ar", osApiKey: "" };
   try { return { ...d, ...JSON.parse(localStorage.getItem("mivo-settings") || "{}") }; }
   catch { return d; }
 })();
@@ -137,11 +169,34 @@ const isAnime = (i) => i.genres?.includes("Animation");
 let home = null, allItems = [], view = "home", currentItem = null, spIdx = 0, spTimer = null;
 let libTab = "overview", setSec = "general", selSeason = null, epDesc = false;
 const D = { cat: "all", q: "", genres: new Set(), year: "any", rating: 0, sort: "pop", mode: "grid" };
+// Infinite-scroll state for Discover (server pages of 50, deduped).
+const EXP = { skip: 0, loading: false, done: false, key: "", gen: 0 };
+const mergeItems = (items) => {
+  const seen = new Set(allItems.map((i) => i.id));
+  let added = 0;
+  for (const i of items || []) if (!seen.has(i.id)) { seen.add(i.id); allItems.push(i); added++; }
+  return added;
+};
 
 const store = (k, d) => { try { return JSON.parse(localStorage.getItem(k) || JSON.stringify(d)); } catch { return d; } };
 const myList = () => store("mivo-list", []);
 const favs = () => store("mivo-favs", []);
-const historyList = () => store("mivo-history", []);
+const rawHistory = () => store("mivo-history", []);
+const histKey = (h) => `${h.item.id}|${h.item.episode_label || ""}`;
+function dedupeHistory(list) {
+  const seen = new Set(), labeled = new Set(list.filter((h) => h.item.episode_label).map((h) => h.item.id));
+  return list.filter((h) => {
+    if (!h.item.episode_label && labeled.has(h.item.id)) return false;
+    const k = histKey(h);
+    if (seen.has(k)) return false;
+    seen.add(k); return true;
+  });
+}
+const historyList = () => {
+  const raw = rawHistory(), clean = dedupeHistory(raw);
+  if (clean.length !== raw.length) localStorage.setItem("mivo-history", JSON.stringify(clean));
+  return clean;
+};
 const inList = (id) => myList().some((i) => i.id === id);
 const inFavs = (id) => favs().some((i) => i.id === id);
 function toggleStore(key, item) {
@@ -152,7 +207,8 @@ function toggleStore(key, item) {
 }
 function recordHistory(item) {
   if (!item?.id || item.id === "__test__") return;
-  const list = historyList().filter((h) => h.item.id !== item.id || (h.item.episode_label || "") !== (item.episode_label || ""));
+  const list = historyList().filter((h) => histKey(h) !== `${item.id}|${item.episode_label || ""}`
+    && !(item.episode_label && h.item.id === item.id && !h.item.episode_label));
   list.unshift({ item, at: Date.now() });
   localStorage.setItem("mivo-history", JSON.stringify(list.slice(0, 100)));
 }
@@ -185,6 +241,8 @@ const reposList = () => store("mivo-repos", []);
 const saveRepos = (a) => localStorage.setItem("mivo-repos", JSON.stringify(a));
 const extState = () => store("mivo-ext-state", {});
 const megaState = () => store("mivo-mega", null);
+const googleAccount = () => store("mivo-google", null);
+const saveGoogleAccount = (a) => a ? localStorage.setItem("mivo-google", JSON.stringify(a)) : localStorage.removeItem("mivo-google");
 let megaRunning = false;
 const normRepoUrl = (u) => String(u || "").trim().toLowerCase().replace(/\/$/, "");
 const trimPlugin = (pl) => ({ name: pl.name, internalName: pl.internalName, version: pl.version,
@@ -251,8 +309,8 @@ function renderSide() {
     <nav class="nav">${NAV.map(item).join("")}</nav>
     <div class="sp"></div>
     <nav class="nav">${[["extensions","puzzle"],["settings","settings"]].map(item).join("")}</nav>
-    <div class="prof" data-a="nav" data-to="settings"><div class="av">${settings.lang === "ar" ? "ض" : "G"}</div>
-      <div class="prof-t"><b>${t("guest")}</b><small>${t("localProfile")}</small></div></div>`;
+    ${(() => { const g = googleAccount(); return `<div class="prof" data-a="prof"><div class="av">${g?.picture ? `<img src="${esc(g.picture)}" alt="" referrerpolicy="no-referrer" onerror="this.remove()">` : esc((g?.name || (settings.lang === "ar" ? "ض" : "G")).trim().charAt(0).toUpperCase())}</div>
+      <div class="prof-t"><b>${esc(g?.name || t("guest"))}</b><small>${esc(g?.email || t("localProfile"))}</small></div></div>`; })()}`;
   $("#app").classList.toggle("collapsed", c);
 }
 function renderTop() {
@@ -287,7 +345,7 @@ const Grid = (items) => `<div class="grid">${items.map(card).join("")}</div>`;
 function Carousel(title, items, o = {}) {
   if (!items.length) return "";
   return `<div class="rh"><h2>${esc(title)}</h2><div class="ra">
-    ${o.all ? `<button class="btn g sm" data-a="nav" data-to="${o.all}">${t("seeAll")}</button>` : ""}
+    ${o.all ? `<button class="btn g sm" data-a="nav" data-to="${o.all}"${o.cat ? ` data-cat="${o.cat}"` : ""}${o.genre ? ` data-genre="${esc(o.genre)}"` : ""}>${t("seeAll")}</button>` : ""}
     <button class="ib" data-a="car" data-d="-1" aria-label="Previous"><span class="flip">${ic("chevL")}</span></button>
     <button class="ib" data-a="car" data-d="1" aria-label="Next"><span class="flip">${ic("chevR")}</span></button></div></div>
     <div class="car">${items.map(card).join("")}</div>`;
@@ -345,7 +403,48 @@ function vHome() {
     + Carousel(t("popTv"), railItems("Trending Series"), { all: "tv" })
     + Carousel(t("animeColl"), railItems("Anime"), { all: "anime" })
     + Carousel(t("recent"), recent, { all: "discover" })
+    + Carousel(railTitle("Action Movies"), railItems("Action Movies"), { all: "movies", genre: "Action" })
+    + Carousel(railTitle("Comedy Movies"), railItems("Comedy Movies"), { all: "movies", genre: "Comedy" })
+    + Carousel(railTitle("Horror Movies"), railItems("Horror Movies"), { all: "movies", genre: "Horror" })
+    + Carousel(railTitle("Sci-Fi Movies"), railItems("Sci-Fi Movies"), { all: "movies", genre: "Sci-Fi" })
+    + Carousel(railTitle("Thriller Movies"), railItems("Thriller Movies"), { all: "movies", genre: "Thriller" })
+    + Carousel(railTitle("Drama Series"), railItems("Drama Series"), { all: "tv", genre: "Drama" })
+    + LAZY_RAILS.map((r) => `<div class="lazy-rail" data-title="${esc(r.title)}" data-type="${r.type}" data-genre="${esc(r.genre)}">
+        <div class="rh"><h2>${esc(railTitle(r.title))}</h2></div>
+        <div class="skrow">${'<div class="sk skc"></div>'.repeat(6)}</div></div>`).join("")
     + Carousel(t("recommended"), [...allItems].reverse().slice(0, 12));
+}
+const LAZY_RAILS = [
+  { title: "Romance Movies", type: "movie", genre: "Romance", all: "movies" },
+  { title: "Animation Movies", type: "movie", genre: "Animation", all: "movies" },
+  { title: "Comedy Series", type: "series", genre: "Comedy", all: "tv" },
+  { title: "Crime Movies", type: "movie", genre: "Crime", all: "movies" },
+  { title: "Adventure Movies", type: "movie", genre: "Adventure", all: "movies" },
+  { title: "Family Movies", type: "movie", genre: "Family", all: "movies" },
+  { title: "Crime Series", type: "series", genre: "Crime", all: "tv" },
+  { title: "Horror Series", type: "series", genre: "Horror", all: "tv" },
+  { title: "Sci-Fi Series", type: "series", genre: "Sci-Fi", all: "tv" },
+  { title: "Romance Series", type: "series", genre: "Romance", all: "tv" },
+  { title: "Thriller Series", type: "series", genre: "Thriller", all: "tv" },
+];
+function setupLazyRails() {
+  const els = $$(".lazy-rail");
+  if (!els.length || !invoke) return;
+  const io = new IntersectionObserver((entries) => {
+    for (const en of entries) {
+      if (!en.isIntersecting) continue;
+      io.unobserve(en.target);
+      const el = en.target, spec = LAZY_RAILS.find((r) => r.title === el.dataset.title);
+      invoke("get_catalog_page", { mediaType: spec.type, genre: spec.genre, skip: 0, search: null })
+        .then((items) => {
+          mergeItems(items);
+          el.outerHTML = Carousel(railTitle(spec.title), items.slice(0, 30),
+            { all: spec.all, genre: spec.genre });
+        })
+        .catch(() => el.remove());
+    }
+  }, { root: $("#view"), rootMargin: "600px" });
+  els.forEach((el) => io.observe(el));
 }
 function startSpot() {
   clearInterval(spTimer);
@@ -361,8 +460,8 @@ function startSpot() {
 
 function filterData() {
   let a = allItems.filter((i) =>
-    (D.cat === "all" || (D.cat === "movie" && i.media_type === "movie" && !isAnime(i)) ||
-     (D.cat === "tv" && i.media_type === "series" && !isAnime(i)) || (D.cat === "anime" && isAnime(i))) &&
+    (D.cat === "all" || (D.cat === "movie" && i.media_type === "movie" && (!isAnime(i) || D.genres.has("Animation"))) ||
+     (D.cat === "tv" && i.media_type === "series" && (!isAnime(i) || D.genres.has("Animation"))) || (D.cat === "anime" && isAnime(i))) &&
     (!D.q || (i.title + " " + (i.genres || []).join(" ")).toLowerCase().includes(D.q.toLowerCase())) &&
     [...D.genres].every((g) => i.genres?.includes(g)) &&
     ratingNum(i) >= D.rating &&
@@ -375,7 +474,8 @@ function vDiscover(preset) {
   if (preset) D.cat = preset;
   const title = preset ? t(preset === "movie" ? "movies" : preset === "tv" ? "tv" : "anime") : t("discover");
   const sub = preset ? t(preset === "movie" ? "moviesSub" : preset === "tv" ? "tvSub" : "animeSub") : t("discoverSub");
-  const genres = [...new Set(allItems.flatMap((i) => i.genres || []))].sort();
+  const genres = [...new Set(["Action","Adventure","Animation","Comedy","Crime","Drama","Family","Horror","Romance","Sci-Fi","Thriller",
+    ...allItems.flatMap((i) => i.genres || [])])].sort();
   const years = [...new Set(allItems.map(yearNum).filter(Boolean))].sort((a, b) => b - a).slice(0, 6);
   const catBtn = (k, l) => `<button class="${D.cat === k ? "on" : ""}" data-a="cat" data-k="${k}">${l}</button>`;
   return `<div class="vin"><div class="ph"><div><h1>${title}</h1><p>${sub}</p></div></div>
@@ -400,13 +500,66 @@ function paintResults() {
   const el = $("#results"); if (!el) return;
   const a = filterData();
   $("#rc").textContent = t("titles")(a.length);
-  el.innerHTML = !a.length
+  const tail = EXP.done
+    ? (a.length ? `<div class="loadmore">${t("endCatalog")}</div>` : "")
+    : `<div class="loadmore" id="sentinel">${EXP.loading ? t("loadingMore") : ""}</div>`;
+  el.innerHTML = (!a.length && EXP.done
     ? Empty("search", t("noMatch"), t("noMatchBody"), `<button class="btn p sm" data-a="reset">${t("clearFilters")}</button>`)
     : D.mode === "grid" ? Grid(a)
     : a.map((i) => `<div class="lrow" data-a="open" data-id="${esc(i.id)}" data-type="${esc(i.media_type)}">
         <div class="th">${art(i)}</div><div class="tx"><b>${esc(i.title)}</b>
         <div style="margin-top:3px">${meta(i)}</div><p>${esc(i.overview || "")}</p></div>
-        ${wlBtn(i)}<button class="btn p sm" data-a="watch" data-id="${esc(i.id)}">${ic("play")}${t("watchNow")}</button></div>`).join("");
+        ${wlBtn(i)}<button class="btn p sm" data-a="watch" data-id="${esc(i.id)}">${ic("play")}${t("watchNow")}</button></div>`).join("")) + tail;
+  setupSentinel();
+}
+
+// Server-side pagination for Discover: pages of 50 from the catalogs
+// matching the current category / single genre / search text.
+function exploreKey() {
+  return [D.cat, D.q.trim().toLowerCase(), [...D.genres].sort().join(",")].join("|");
+}
+function exploreRequests(skip) {
+  const genre = D.genres.size === 1 ? [...D.genres][0] : null;
+  const q = D.q.trim() || null;
+  const types = D.cat === "movie" ? ["movie"] : D.cat === "tv" ? ["series"]
+    : D.cat === "anime" ? ["series"] : ["movie", "series"];
+  return types.map((type) => ({
+    mediaType: type,
+    genre: D.cat === "anime" ? "Animation" : genre,
+    skip, search: q,
+  }));
+}
+async function loadMore() {
+  if (!invoke || EXP.loading || EXP.done) return;
+  const key = exploreKey();
+  if (EXP.key !== key) { EXP.key = key; EXP.skip = 0; EXP.done = false; EXP.gen++; }
+  const gen = EXP.gen;
+  EXP.loading = true;
+  const sent = $("#sentinel"); if (sent) sent.textContent = t("loadingMore");
+  try {
+    const pages = await Promise.all(exploreRequests(EXP.skip)
+      .map((r) => invoke("get_catalog_page", r).catch(() => [])));
+    if (gen !== EXP.gen) return; // filters changed mid-flight
+    const total = pages.reduce((n, p) => n + p.length, 0);
+    mergeItems(pages.flat());
+    EXP.skip += 50;
+    if (total === 0 || pages.every((p) => p.length < 10)) EXP.done = true;
+  } catch { EXP.done = true; }
+  EXP.loading = false;
+  if (["discover", "movies", "tv", "anime"].includes(view)) paintResults();
+}
+let sentinelIO = null;
+function setupSentinel() {
+  sentinelIO?.disconnect();
+  const el = $("#sentinel");
+  if (!el) return;
+  sentinelIO = new IntersectionObserver((entries) => {
+    if (entries.some((e) => e.isIntersecting)) loadMore();
+  }, { root: $("#view"), rootMargin: "800px" });
+  sentinelIO.observe(el);
+}
+function resetExplore() {
+  EXP.key = ""; EXP.skip = 0; EXP.done = false; EXP.gen++;
 }
 
 const fmtDate = (x) => {
@@ -544,7 +697,7 @@ async function vDetails(id, mediaType) {
 
 function vLibrary() {
   const tabs = [["overview", t("overview")], ["watchlist", t("watchlist")], ["favorites", t("favorites")], ["continue", t("contWatch")]];
-  const cont = historyList().map((h) => h.item);
+  const cont = [...new Map(historyList().map((h) => [h.item.id, h.item])).values()];
   let body = "";
   if (libTab === "overview") {
     body = Carousel(t("contWatch"), cont) + Carousel(t("watchlist"), myList()) + Carousel(t("favorites"), favs());
@@ -664,9 +817,26 @@ const R = (l, d, c) => `<div class="sr"><div><b>${l}</b>${d ? `<small>${d}</smal
 async function vSettings() {
   let version = "", platform = "";
   if (invoke) { try { const a = await invoke("app_info"); version = a.version; platform = a.platform; } catch { /* ignore */ } }
-  const secs = [["general","settings"],["playback","play"],["language","globe"],["about","info"]];
+  const secs = [["account","user"],["general","settings"],["playback","play"],["language","globe"],["about","info"]];
   let b = "", sub = "";
-  if (setSec === "general") {
+  if (setSec === "account") {
+    sub = t("accountSub");
+    const g = googleAccount();
+    b = `${g ? `<div class="grp"><div class="sr"><div class="acct">
+          <div class="av big">${g.picture ? `<img src="${esc(g.picture)}" alt="" referrerpolicy="no-referrer" onerror="this.remove()">` : esc((g.name || "G").trim().charAt(0).toUpperCase())}</div>
+          <div><b>${esc(g.name || t("googleProfile"))}</b><small dir="ltr">${esc(g.email || "")}</small><small>${t("signedInAs")}</small></div></div>
+          <div class="ctl2"><button class="btn d sm" data-a="google-signout">${t("signOut")}</button></div></div></div>` : ""}
+      <div class="grp"><div class="sr"><div><b>${t("googleClientId")}</b><small>${t("googleSetup")}</small></div></div>
+        <div class="sr"><input class="set-input" id="g-client-id" type="text" dir="ltr" placeholder="xxxx.apps.googleusercontent.com" value="${esc(settings.googleClientId)}"></div>
+        <div class="sr"><input class="set-input" id="g-client-secret" type="password" dir="ltr" placeholder="${esc(t("googleClientSecret"))}" value="${esc(settings.googleClientSecret)}">
+        <div class="ctl2"><button class="btn s sm" data-a="google-save">${t("save")}</button>
+        <button class="btn s sm" data-a="google-console">${t("googleConsole")}</button>
+        <span class="saved" id="g-saved"></span></div></div>
+        ${g ? "" : `<div class="sr"><div><b>${t("signInGoogle")}</b></div>
+          <div class="ctl2"><button class="btn p" data-a="google-signin" id="g-signin">${t("signInGoogle")}</button></div></div>
+          <div class="sr"><small class="src-note" id="g-status"></small></div>`}
+      </div>`;
+  } else if (setSec === "general") {
     sub = t("genSub");
     b = `<div class="grp">${R(t("startup"), "", `<select class="sel" data-a="sel" data-k="startup">
         ${[["home",t("home")],["discover",t("discover")],["library",t("library")]].map(([v,l]) =>
@@ -677,6 +847,15 @@ async function vSettings() {
     b = `<div class="grp">${R(t("spoilerBlur"), t("spoilerBlurBody"), `<select class="sel" data-a="sel" data-k="spoilers">
         ${[["on", t("enabled")], ["off", t("disabled")]].map(([v, l]) =>
           `<option value="${v}" ${(settings.spoilers !== false) === (v === "on") ? "selected" : ""}>${l}</option>`).join("")}</select>`)}
+      ${R(t("fullscreenOnPlay"), t("fullscreenOnPlayBody"), `<select class="sel" data-a="sel" data-k="fullscreenOnPlay">
+        ${[["on", t("enabled")], ["off", t("disabled")]].map(([v, l]) =>
+          `<option value="${v}" ${(settings.fullscreenOnPlay !== false) === (v === "on") ? "selected" : ""}>${l}</option>`).join("")}</select>`)}
+      ${R(t("audio"), "", `<select class="sel" data-a="sel" data-k="dubLang">
+        ${[["original",t("dubOriginal")],["ar",t("dubArabic")],["en",t("dubEnglish")]].map(([v,l]) =>
+          `<option value="${v}" ${settings.dubLang === v ? "selected" : ""}>${l}</option>`).join("")}</select>`)}
+      ${R(t("subtitles"), "", `<select class="sel" data-a="sel" data-k="subLang">
+        ${[["off",t("subOff")],["ar",t("subArabic")],["en",t("subEnglish")]].map(([v,l]) =>
+          `<option value="${v}" ${settings.subLang === v ? "selected" : ""}>${l}</option>`).join("")}</select>`)}
       ${R(t("defQuality"), "", `<select class="sel" data-a="sel" data-k="quality">
         ${["auto","1080","720","480"].map((q) => `<option value="${q}" ${settings.quality === q ? "selected" : ""}>${q === "auto" ? t("auto") : q + "p"}</option>`).join("")}</select>`)}</div>
       <div class="grp"><div class="sr"><div><b>${t("customStream")}</b><small>${t("customStreamHelp")}</small></div></div>
@@ -684,7 +863,11 @@ async function vSettings() {
         <div class="ctl2"><button class="btn p sm" data-a="stream-save">${t("save")}</button>
         <button class="btn s sm" data-a="stream-test">${t("testStream")}</button>
         <button class="btn s sm" data-a="stream-clear">${t("clear")}</button>
-        <span class="saved" id="stream-saved"></span></div></div></div>`;
+        <span class="saved" id="stream-saved"></span></div></div>
+        <div class="sr"><div><b>${t("subKey")}</b><small>${t("subKeyHelp")}</small></div></div>
+        <div class="sr"><input class="set-input" id="os-key" type="password" dir="ltr" placeholder="OpenSubtitles API key" value="${esc(settings.osApiKey)}">
+        <div class="ctl2"><button class="btn p sm" data-a="os-save">${t("save")}</button>
+        <span class="saved" id="os-saved"></span></div></div></div>`;
   } else if (setSec === "language") {
     sub = t("langSub");
     b = `<div class="grp"><div class="sr"><div><b>${t("ifaceLang")}</b><small>${t("ifaceLangBody")}</small></div></div>
@@ -819,6 +1002,110 @@ async function openSources(item, episode = null) {
   }));
 }
 
+
+// ---------- auto-play: best source, highest quality, auto-fallback ----------
+let playCtx = null;
+const qNum = (c) => {
+  const m = `${c.quality || ""} ${c.name || ""} ${c.title || ""}`.match(/2160|1080|720|480|360|4K/i);
+  if (!m) return 0;
+  return /4k/i.test(m[0]) ? 2160 : parseInt(m[0], 10);
+};
+const dubMatch = (c, lang) => {
+  if (!lang || lang === "original") return false;
+  const txt = `${c.name || ""} ${c.title || ""}`.toLowerCase();
+  return lang === "ar"
+    ? /arabic|مدبلج|دبلجة|عربي/.test(txt)
+    : /english dub|dubbed|dub\b/.test(txt);
+};
+function rankCandidates(list) {
+  const kindRank = (c) => c.kind === "direct" ? 0 : c.native ? 1 : 2;
+  return [...list].sort((a, b) =>
+    (dubMatch(b, settings.dubLang) - dubMatch(a, settings.dubLang)) ||
+    (kindRank(a) - kindRank(b)) ||
+    (qNum(b) - qNum(a)) ||
+    ((a.order ?? 99) - (b.order ?? 99)));
+}
+async function collectCandidates(item, episode) {
+  const out = [];
+  if (settings.streamUrl && item.id !== "__test__")
+    out.push({ url: settings.streamUrl, kind: "direct", label: t("customStreamRow"), order: 0 });
+  const streamId = episode ? (episode.id || `${item.id}:${episode.season}:${episode.episode}`) : item.id;
+  const jobs = [];
+  const providers = NATIVE_PROVIDERS.filter((x) => providerEnabled(x.internalName) && extState()[x.internalName] !== false);
+  for (const prov of providers) jobs.push((async () => {
+    const norm = (x) => x.toLowerCase().replace(/[^a-z0-9 ]/g, " ").split(/\s+/).filter(Boolean);
+    const want = norm(item.title);
+    const clean = item.title.replace(/['’:.\-]/g, " ").replace(/\s+/g, " ").trim();
+    const queries = [...new Set([
+      episode ? `${item.title} ${episode.season} ${episode.episode}` : `${item.title} ${item.year || ""}`.trim(),
+      clean, want.slice(0, 3).join(" ")].filter(Boolean))];
+    for (const q of queries) {
+      const results = await invoke("provider_search", { provider: prov.internalName, query: q });
+      const scored = (results || []).map((r) => {
+        const got = norm(r.title);
+        let score = want.filter((w) => got.includes(w)).length;
+        if (episode && got.includes(String(episode.episode))) score += 2;
+        return { r, score };
+      }).filter((x) => x.score >= Math.min(2, want.length)).sort((a, b) => b.score - a.score);
+      if (!scored.length) continue;
+      const links = await invoke("provider_links", { provider: prov.internalName, url: scored[0].r.url });
+      for (const l of links || [])
+        out.push({ url: l.url, kind: l.kind === "embed" ? "embed" : "direct", native: true,
+          label: l.name, name: l.name, title: scored[0].r.title, quality: l.quality, order: 1 });
+      break;
+    }
+  })().catch(() => {}));
+  for (const x of sourcesList().filter((y) => y.enabled)) jobs.push((async () => {
+    const data = await invoke("get_streams", { baseUrl: x.baseUrl, mediaType: item.media_type, id: streamId });
+    for (const st of (data?.streams || []).filter((st) => st.url && /^https?:\/\//i.test(st.url)).slice(0, 40))
+      out.push({ url: st.url, kind: "direct", label: (st.title || st.name || x.name).split("\n")[0],
+        name: st.name, title: st.title, quality: qualityOf(st), order: 2 });
+  })().catch(() => {}));
+  if (/^tt\d+$/.test(item.id))
+    EMBED_SERVERS.filter((x) => providerEnabled(x.id)).forEach((srv, i) =>
+      out.push({ url: embedUrl(srv, item, episode), kind: "embed", label: t("server")(srv.n), order: 10 + i }));
+  await Promise.race([
+    Promise.all(jobs),
+    new Promise((r) => setTimeout(r, 15000)),
+  ]);
+  const seen = new Set();
+  return rankCandidates(out.filter((c) => c.url && !seen.has(c.url) && seen.add(c.url)));
+}
+async function autoPlay(item, episode = null) {
+  closeTrailerModal(); closeModal();
+  toast(t("findingBest"), "play");
+  const candidates = invoke ? await collectCandidates(item, episode) : [];
+  if (!candidates.length) return openSources(item, episode);
+  playCtx = { item, episode, candidates, idx: 0 };
+  playCandidate(0);
+}
+function playCandidate(idx) {
+  if (!playCtx || idx >= playCtx.candidates.length) { toast(t("allSourcesFailed"), "alert"); return; }
+  playCtx.idx = idx;
+  const c = playCtx.candidates[idx];
+  openPlayer(playCtx.item, { streamUrl: c.url, embed: c.kind === "embed",
+    episode: playCtx.episode, candidates: playCtx.candidates, candIdx: idx });
+}
+function failNext(opts) {
+  if (opts?.candidates && opts.candIdx + 1 < opts.candidates.length) {
+    toast(t("switchingServer"), "play");
+    playCandidate(opts.candIdx + 1);
+    return true;
+  }
+  return false;
+}
+function openCandidateSheet() {
+  if (!playCtx) return;
+  modal(`<h3>${t("sources")}</h3><p>${esc(playCtx.item.title)}${playCtx.episode ? ` · S${playCtx.episode.season} E${playCtx.episode.episode}` : ""}</p>
+    <div id="src-body">${playCtx.candidates.map((c, i) => `
+      <button class="stream" data-a="cand" data-i="${i}">${ic(i === playCtx.idx ? "check" : "play")}
+      <span class="stx"><b>${esc(c.label || c.name || "Stream")}</b><small>${c.kind === "embed" ? t("embedNote") : esc(c.title || "")}</small></span>
+      ${qNum(c) ? `<span class="qbadge">${qNum(c)}p</span>` : ""}</button>`).join("")}</div>
+    <div class="src-actions"><button class="btn g" data-a="close">${t("cancel")}</button></div>`, true);
+}
+const srtToVtt = (txt) => "WEBVTT\n\n" + String(txt).replace(/^\uFEFF/, "")
+  .replace(/\r+/g, "").replace(/(\d{2}:\d{2}:\d{2}),(\d{3})/g, "$1.$2");
+
 // ---------- player (design chrome, real playback) ----------
 let playerCleanup = null;
 const fmtTime = (s) => {
@@ -826,21 +1113,30 @@ const fmtTime = (s) => {
   const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), sec = Math.floor(s % 60);
   return (h ? `${h}:` : "") + `${h ? String(m).padStart(2, "0") : m}:${String(sec).padStart(2, "0")}`;
 };
-function closePlayer() {
+const tauriWin = () => window.__TAURI__?.window?.getCurrentWindow?.();
+let fsByPlayer = false;
+async function setWindowFullscreen(on) {
+  const win = tauriWin();
+  if (!win?.setFullscreen) return;
+  try { await win.setFullscreen(on); fsByPlayer = on; } catch { /* keep windowed */ }
+}
+function closePlayer(keepFs = false) {
   if (playerCleanup) { playerCleanup(); playerCleanup = null; }
   const el = $("#player"); el.className = "pl"; el.innerHTML = "";
   if (document.fullscreenElement) document.exitFullscreen?.().catch(() => {});
+  if (!keepFs && fsByPlayer) setWindowFullscreen(false);
 }
 async function openPlayer(item, opts = {}) {
-  closePlayer();
+  closePlayer(true);
+  if (settings.fullscreenOnPlay !== false) setWindowFullscreen(true);
   let full = item;
   if (!opts.streamUrl && !item.trailer_youtube_id && invoke && item.id !== "__test__") {
     try { full = { ...item, ...(await invoke("get_details", { id: item.id, mediaType: item.media_type })) }; } catch { /* keep */ }
   }
   if (opts.episode) full = { ...full, episode_label: opts.episode.label };
   recordHistory(full);
-  if (opts.streamUrl && opts.embed) return renderEmbedPlayer(full, opts.streamUrl);
-  if (opts.streamUrl) return renderVideoPlayer(full, opts.streamUrl);
+  if (opts.streamUrl && opts.embed) return renderEmbedPlayer(full, opts.streamUrl, opts);
+  if (opts.streamUrl) return renderVideoPlayer(full, opts.streamUrl, opts);
   if (opts.trailerOnly && full.trailer_youtube_id) return renderTrailerPlayer(full);
   if (settings.streamUrl && item.id === "__test__") return renderVideoPlayer(full, settings.streamUrl);
   if (full.trailer_youtube_id) return renderTrailerPlayer(full);
@@ -855,22 +1151,36 @@ async function openPlayer(item, opts = {}) {
   document.addEventListener("keydown", onKey);
   playerCleanup = () => document.removeEventListener("keydown", onKey);
 }
-function renderEmbedPlayer(item, url) {
+function renderEmbedPlayer(item, url, opts = {}) {
   const el = $("#player");
   el.className = "pl show ready on";
+  const hasNext = opts.candidates && opts.candIdx + 1 < opts.candidates.length;
   el.innerHTML = `<div class="vid" id="p-frame">
-      <iframe src="${esc(url)}" allow="autoplay; encrypted-media; fullscreen; picture-in-picture" allowfullscreen referrerpolicy="origin"></iframe></div>
+      <iframe src="${esc(url)}" sandbox="allow-scripts allow-same-origin allow-presentation" allow="autoplay; encrypted-media; fullscreen; picture-in-picture" allowfullscreen referrerpolicy="origin"></iframe></div>
     <div class="top"><button class="pib" data-a="pclose" aria-label="${t("back")}"><span class="flip">${ic("chevL")}</span></button>
-      <div><h4>${esc(item.title)}${item.episode_label ? " · " + esc(item.episode_label) : ""}</h4></div>
+      <div><h4>${esc(item.title)}${item.episode_label ? " · " + esc(item.episode_label) : ""}</h4>
+      <small>${t("embedSubsNote")}</small></div>
       <div class="sp" style="flex:1"></div>
+      ${opts.candidates ? `<button class="btn s sm" id="p-sources">${t("sources")}</button>` : ""}
+      ${hasNext ? `<button class="btn s sm" id="p-next">${t("nextServer")}</button>` : ""}
       <button class="pib nb" id="p-fs" aria-label="Fullscreen">${ic("full")}</button></div>`;
   $("#p-fs").onclick = () => $("#p-frame").requestFullscreen?.().catch(() => {});
+  const srcBtn = $("#p-sources"); if (srcBtn) srcBtn.onclick = openCandidateSheet;
+  const nextBtn = $("#p-next");
+  if (nextBtn) nextBtn.onclick = () => { toast(t("switchingServer"), "play"); playCandidate(opts.candIdx + 1); };
+  // Best-effort failure detection: cross-origin embeds can't report
+  // "no content", so only a load that never fires triggers fallback;
+  // the Next server button covers the rest honestly.
+  let loaded = false;
+  const frame = el.querySelector("iframe");
+  frame.addEventListener("load", () => { loaded = true; });
+  const loadTimer = setTimeout(() => { if (!loaded) failNext(opts); }, 20000);
   const onKey = (e) => {
     if (e.key === "Escape" && !document.fullscreenElement) closePlayer();
     if (e.key === "f" || e.key === "F") $("#p-fs").click();
   };
   document.addEventListener("keydown", onKey);
-  playerCleanup = () => document.removeEventListener("keydown", onKey);
+  playerCleanup = () => { document.removeEventListener("keydown", onKey); clearTimeout(loadTimer); };
 }
 function renderTrailerPlayer(item) {
   const el = $("#player");
@@ -890,7 +1200,7 @@ function renderTrailerPlayer(item) {
   document.addEventListener("keydown", onKey);
   playerCleanup = () => document.removeEventListener("keydown", onKey);
 }
-function renderVideoPlayer(item, url) {
+function renderVideoPlayer(item, url, opts = {}) {
   const el = $("#player");
   el.className = "pl show loading";
   el.innerHTML = `<div class="vid"><video id="p-video" playsinline></video></div>
@@ -912,9 +1222,27 @@ function renderVideoPlayer(item, url) {
           <input type="range" id="p-vol" min="0" max="100" value="100" aria-label="Volume"></div>
         <span class="tm" id="p-time">0:00 / 0:00</span>
         <div class="sp" style="flex:1"></div>
+        <button class="btn s sm" id="p-audiosubs">${t("audioSubs")}</button>
+        ${opts.candidates ? `<button class="btn s sm" id="p-sources">${t("sources")}</button>` : ""}
+        ${opts.candidates && opts.candIdx + 1 < opts.candidates.length ? `<button class="btn s sm" id="p-next">${t("nextServer")}</button>` : ""}
         <select id="p-quality" class="sel" hidden></select>
         <button class="pib nb" id="p-fs" aria-label="Fullscreen">${ic("full")}</button>
       </div>
+    </div>
+    <div class="aspanel" id="p-aspanel" hidden>
+      <h4>${t("audioSubs")}</h4>
+      <label>${t("audio")}</label>
+      <select class="sel" id="p-dub">
+        ${[["original",t("dubOriginal")],["ar",t("dubArabic")],["en",t("dubEnglish")]].map(([v,l]) =>
+          `<option value="${v}" ${settings.dubLang === v ? "selected" : ""}>${l}</option>`).join("")}
+      </select>
+      <label>${t("subtitles")}</label>
+      <select class="sel" id="p-sublang">
+        ${[["off",t("subOff")],["ar",t("subArabic")],["en",t("subEnglish")]].map(([v,l]) =>
+          `<option value="${v}" ${settings.subLang === v ? "selected" : ""}>${l}</option>`).join("")}
+      </select>
+      <button class="btn p sm" id="p-subsearch">${t("subSearch")}</button>
+      <div id="p-subresults"></div>
     </div>`;
   const video = $("#p-video"), playBtn = $("#p-play"), tl = $("#p-tl");
   const fill = $("#p-fill"), buf = $("#p-buf"), kn = $("#p-kn"), tip = $("#p-tip"), timeEl = $("#p-time");
@@ -933,7 +1261,7 @@ function renderVideoPlayer(item, url) {
   video.addEventListener("canplay", () => setState("ready"));
   video.addEventListener("waiting", () => { if (!video.paused) setState("loading"); });
   video.addEventListener("playing", () => setState("ready"));
-  video.addEventListener("error", () => setState("error"));
+  video.addEventListener("error", () => { if (!failNext(opts)) setState("error"); });
   video.addEventListener("timeupdate", () => {
     const p = video.duration ? (video.currentTime / video.duration) * 100 : 0;
     fill.style.width = p + "%"; kn.style.left = p + "%";
@@ -994,11 +1322,58 @@ function renderVideoPlayer(item, url) {
       }
       video.play().catch(() => {});
     });
-    hls.on(window.Hls.Events.ERROR, (_e, data) => { if (data?.fatal) setState("error"); });
+    hls.on(window.Hls.Events.ERROR, (_e, data) => { if (data?.fatal && !failNext(opts)) setState("error"); });
   } else {
     video.src = url;
     video.play().catch(() => {});
   }
+  const srcBtn = $("#p-sources"); if (srcBtn) srcBtn.onclick = openCandidateSheet;
+  const nextBtn = $("#p-next");
+  if (nextBtn) nextBtn.onclick = () => { toast(t("switchingServer"), "play"); playCandidate(opts.candIdx + 1); };
+  const asPanel = $("#p-aspanel");
+  $("#p-audiosubs").onclick = () => { asPanel.hidden = !asPanel.hidden; wake(); };
+  $("#p-dub").onchange = (e) => {
+    settings.dubLang = e.target.value; saveSettings();
+    if (settings.dubLang === "original" || !playCtx) return;
+    const idx = playCtx.candidates.findIndex((c, i) => i !== playCtx.idx && dubMatch(c, settings.dubLang));
+    if (idx >= 0) { toast(t("switchingServer"), "play"); playCandidate(idx); }
+    else toast(t("noDubSource"), "alert");
+  };
+  $("#p-sublang").onchange = (e) => {
+    settings.subLang = e.target.value; saveSettings();
+    for (const tr of video.textTracks) tr.mode = settings.subLang === "off" ? "disabled" : "showing";
+  };
+  $("#p-subsearch").onclick = async () => {
+    const box = $("#p-subresults");
+    if (settings.subLang === "off") { box.innerHTML = `<p class="src-note">${t("subtitles")}: ${t("subOff")}</p>`; return; }
+    if (!settings.osApiKey) { box.innerHTML = `<p class="src-note">${t("subNeedKey")}</p>`; return; }
+    if (!invoke || !/^tt\d+$/.test(item.id)) { box.innerHTML = `<p class="src-note">${t("subNone")}</p>`; return; }
+    box.innerHTML = `<p class="src-note">${t("loading")}</p>`;
+    try {
+      const subs = await invoke("search_subtitles", {
+        apiKey: settings.osApiKey, imdbId: item.id,
+        season: opts.episode?.season ?? null, episode: opts.episode?.episode ?? null,
+        language: settings.subLang,
+      });
+      if (!subs?.length) { box.innerHTML = `<p class="src-note">${t("subNone")}</p>`; return; }
+      box.innerHTML = subs.slice(0, 12).map((sb, i) =>
+        `<button class="stream" data-sub="${i}"><span class="stx"><b>${esc(sb.release || sb.language)}</b><small>${esc(sb.language)}${sb.downloads ? " · " + sb.downloads : ""}</small></span></button>`).join("");
+      box.querySelectorAll("[data-sub]").forEach((btn) => btn.onclick = async () => {
+        try {
+          const text = await invoke("download_subtitle", { apiKey: settings.osApiKey, fileId: subs[+btn.dataset.sub].file_id });
+          const vtt = text.trimStart().startsWith("WEBVTT") ? text : srtToVtt(text);
+          const track = document.createElement("track");
+          track.kind = "subtitles"; track.label = settings.subLang; track.srclang = settings.subLang;
+          track.src = URL.createObjectURL(new Blob([vtt], { type: "text/vtt" }));
+          track.default = true;
+          video.appendChild(track);
+          setTimeout(() => { for (const tr of video.textTracks) tr.mode = "showing"; }, 100);
+          toast(t("subLoaded"), "check");
+          asPanel.hidden = true;
+        } catch { toast(t("subFail"), "alert"); }
+      });
+    } catch { box.innerHTML = `<p class="src-note">${t("subFail")}</p>`; }
+  };
   const onKey = (e) => {
     if (e.key === " ") { e.preventDefault(); togglePlay(); }
     else if (e.key === "ArrowRight") video.currentTime += 10;
@@ -1070,11 +1445,16 @@ async function render() {
       render().then(() => { const nq = $("#ext-q"); if (nq) { nq.focus(); nq.setSelectionRange(pos, pos); } });
     });
   }
-  if (view === "home") startSpot();
+  if (view === "home") { startSpot(); setupLazyRails(); }
   if (["discover", "movies", "tv", "anime"].includes(view)) {
     paintResults();
     const q = $("#bigq");
-    q.addEventListener("input", () => { D.q = q.value; paintResults(); });
+    let qTimer = null;
+    q.addEventListener("input", () => {
+      D.q = q.value; paintResults();
+      clearTimeout(qTimer);
+      qTimer = setTimeout(() => { resetExplore(); loadMore(); }, 500);
+    });
     q.addEventListener("keydown", (e) => { if (e.key === "Escape") { D.q = ""; q.value = ""; paintResults(); } });
     if (D.q) q.focus();
   }
@@ -1098,7 +1478,10 @@ document.addEventListener("click", async (e) => {
   const a = el.dataset.a, id = el.dataset.id;
   const item = id ? byId(id) || currentItem : null;
   const acts = {
-    nav: () => go(el.dataset.to),
+    nav: () => {
+      if (el.dataset.genre) { D.genres = new Set([el.dataset.genre]); D.q = ""; resetExplore(); }
+      go(el.dataset.to);
+    },
     sidebar: () => { settings.collapsed = !settings.collapsed; saveSettings(); renderSide(); },
     back: () => go("home"),
     keys: () => shortcuts(),
@@ -1115,9 +1498,9 @@ document.addEventListener("click", async (e) => {
       if (!item) return;
       if (el.dataset.season && currentItem?.id === item.id) {
         const ep = (currentItem.episodes || []).find((x) => x.season === +el.dataset.season && x.episode === +el.dataset.ep);
-        if (ep) return openSources(currentItem, { ...ep, label: `S${ep.season} E${ep.episode}` });
+        if (ep) return autoPlay(currentItem, { ...ep, label: `S${ep.season} E${ep.episode}` });
       }
-      openSources(item);
+      autoPlay(item);
     },
     dscroll: () => document.getElementById(el.dataset.t)?.scrollIntoView({ behavior: "smooth", block: "start" }),
     epsort: () => { epDesc = !epDesc; const box = $("#episodes"); if (box && currentItem) box.innerHTML = episodesHtml(currentItem, selSeason); el.innerHTML = ic("rows") + (epDesc ? t("newestFirst") : t("oldestFirst")); },
@@ -1126,7 +1509,7 @@ document.addEventListener("click", async (e) => {
     episode: () => {
       if (!currentItem) return;
       const ep = (currentItem.episodes || []).find((x) => x.season === +el.dataset.season && x.episode === +el.dataset.ep);
-      if (ep) openSources(currentItem, { ...ep, label: `S${ep.season} E${ep.episode}` });
+      if (ep) autoPlay(currentItem, { ...ep, label: `S${ep.season} E${ep.episode}` });
     },
     stream: () => {
       const st = streamPool[+el.dataset.i];
@@ -1140,6 +1523,7 @@ document.addEventListener("click", async (e) => {
       openPlayer(sourcesCtx.item, { streamUrl: settings.streamUrl, episode: sourcesCtx.episode });
     },
     "src-trailer": () => { if (sourcesCtx) { closeModal(); openPlayer(sourcesCtx.item, { trailerOnly: true }); } },
+    cand: () => { closeModal(); playCandidate(+el.dataset.i); },
     "src-extensions": () => { closeModal(); go("extensions"); },
     "source-add": async () => {
       const url = $("#src-url").value.trim();
@@ -1214,10 +1598,10 @@ document.addEventListener("click", async (e) => {
       toast(added ? t("addedFav") : t("removedFav"), "heart");
       render();
     },
-    cat: () => { D.cat = el.dataset.k; render(); },
-    genre: () => { const g = el.dataset.g; D.genres.has(g) ? D.genres.delete(g) : D.genres.add(g); el.classList.toggle("on"); paintResults(); },
+    cat: () => { D.cat = el.dataset.k; resetExplore(); render(); },
+    genre: () => { const g = el.dataset.g; D.genres.has(g) ? D.genres.delete(g) : D.genres.add(g); el.classList.toggle("on"); resetExplore(); paintResults(); },
     view: () => { D.mode = el.dataset.k; render(); },
-    reset: () => { D.q = ""; D.genres.clear(); D.year = "any"; D.rating = 0; D.sort = "pop"; render(); },
+    reset: () => { D.q = ""; D.genres.clear(); D.year = "any"; D.rating = 0; D.sort = "pop"; resetExplore(); render(); },
     lib: () => { libTab = el.dataset.k; render(); },
     rmhist: () => {
       localStorage.setItem("mivo-history", JSON.stringify(historyList().filter((h) => h.item.id !== id)));
@@ -1243,10 +1627,50 @@ document.addEventListener("click", async (e) => {
       setTimeout(() => (s.textContent = ""), 2000);
     },
     "stream-clear": () => { $("#stream-url").value = ""; settings.streamUrl = ""; saveSettings(); },
+    "os-save": () => {
+      settings.osApiKey = $("#os-key").value.trim(); saveSettings();
+      const n = $("#os-saved"); if (n) { n.textContent = t("saved"); setTimeout(() => (n.textContent = ""), 2000); }
+    },
     "stream-test": () => {
       settings.streamUrl = $("#stream-url").value.trim(); saveSettings();
       openPlayer({ id: "__test__", title: t("testStream"), media_type: "movie" });
     },
+    prof: () => { setSec = "account"; go("settings"); },
+    "google-save": () => {
+      settings.googleClientId = $("#g-client-id").value.trim();
+      settings.googleClientSecret = $("#g-client-secret").value.trim();
+      saveSettings();
+      const n = $("#g-saved"); if (n) { n.textContent = t("saved"); setTimeout(() => (n.textContent = ""), 2000); }
+    },
+    "google-console": async () => {
+      try { await invoke?.("open_external", { url: "https://console.cloud.google.com/apis/credentials" }); }
+      catch (e) { toast(String(e), "alert"); }
+    },
+    "google-signin": async () => {
+      settings.googleClientId = $("#g-client-id").value.trim();
+      settings.googleClientSecret = $("#g-client-secret").value.trim();
+      saveSettings();
+      if (!settings.googleClientId) { toast(t("googleSaveFirst"), "alert"); return; }
+      if (!invoke) { toast(t("needApp"), "alert"); return; }
+      const btn = $("#g-signin"), st = $("#g-status");
+      if (btn) btn.disabled = true;
+      if (st) st.textContent = t("signingIn");
+      try {
+        const r = await invoke("google_sign_in", {
+          clientId: settings.googleClientId,
+          clientSecret: settings.googleClientSecret || null,
+        });
+        saveGoogleAccount({ name: r.name, email: r.email, picture: r.picture,
+          accessToken: r.access_token, refreshToken: r.refresh_token,
+          expiresAt: Date.now() + (r.expires_in || 3600) * 1000 });
+        toast(t("signedInAs"), "check");
+        render();
+      } catch (e) {
+        if (st) st.textContent = `${t("signInFail")}: ${e}`;
+        if (btn) btn.disabled = false;
+      }
+    },
+    "google-signout": () => { saveGoogleAccount(null); toast(t("signedOut"), "check"); render(); },
     pclose: () => closePlayer(),
     psettings: () => { closePlayer(); setSec = "playback"; go("settings"); },
     retry: () => load(),
@@ -1257,7 +1681,7 @@ document.addEventListener("change", (e) => {
   const el = e.target.closest("[data-a]");
   if (!el) return;
   if (el.dataset.a === "sel2") { D[el.dataset.k] = el.dataset.k === "rating" ? +el.value : el.value; paintResults(); }
-  if (el.dataset.a === "sel") { settings[el.dataset.k] = el.dataset.k === "spoilers" ? el.value === "on" : el.value; saveSettings(); }
+  if (el.dataset.a === "sel") { settings[el.dataset.k] = ["spoilers","fullscreenOnPlay"].includes(el.dataset.k) ? el.value === "on" : el.value; saveSettings(); }
 });
 document.addEventListener("keydown", (e) => {
   const playerOpen = $("#player").classList.contains("show");
@@ -1325,6 +1749,25 @@ async function load() {
       `<button class="btn p" data-a="retry">${t("retry")}</button>`);
   }
 }
+// Refresh an expired Google session silently at boot (refresh token local).
+async function refreshGoogle() {
+  const g = googleAccount();
+  if (!invoke || !g?.refreshToken || !settings.googleClientId) return;
+  if (g.expiresAt && g.expiresAt > Date.now() + 60000) return;
+  try {
+    const r = await invoke("google_refresh", {
+      clientId: settings.googleClientId,
+      clientSecret: settings.googleClientSecret || null,
+      refreshToken: g.refreshToken,
+    });
+    saveGoogleAccount({ name: r.name || g.name, email: r.email || g.email,
+      picture: r.picture || g.picture, accessToken: r.access_token,
+      refreshToken: r.refresh_token || g.refreshToken,
+      expiresAt: Date.now() + (r.expires_in || 3600) * 1000 });
+    renderSide();
+  } catch { /* keep profile; user can sign in again from Settings */ }
+}
 applyLang();
 initTitlebar();
 load();
+refreshGoogle();

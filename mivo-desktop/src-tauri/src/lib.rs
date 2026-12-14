@@ -76,6 +76,7 @@ pub struct AppInfo {
 static HOME_CACHE: Mutex<Option<HomeData>> = Mutex::new(None);
 static DETAILS_CACHE: Mutex<Option<HashMap<String, Item>>> = Mutex::new(None);
 static CAST_PHOTO_CACHE: Mutex<Option<HashMap<String, Option<String>>>> = Mutex::new(None);
+static PAGE_CACHE: Mutex<Option<HashMap<String, Vec<Item>>>> = Mutex::new(None);
 
 fn client() -> Result<reqwest::Client, String> {
     reqwest::Client::builder()
@@ -248,16 +249,28 @@ async fn get_home() -> Result<HomeData, String> {
             return Ok(home.clone());
         }
     }
-    let specs: [(&str, String); 5] = [
+    // Core rails fetched in parallel; more rails lazy-load in the
+    // frontend via get_catalog_page as the user scrolls.
+    let specs: [(&str, String); 9] = [
         ("Trending Movies", format!("{BASE}/catalog/movie/top.json")),
         ("Trending Series", format!("{BASE}/catalog/series/top.json")),
         ("Anime", format!("{BASE}/catalog/series/top/genre=Animation.json")),
-        ("Action", format!("{BASE}/catalog/movie/top/genre=Action.json")),
-        ("Drama", format!("{BASE}/catalog/series/top/genre=Drama.json")),
+        ("Action Movies", format!("{BASE}/catalog/movie/top/genre=Action.json")),
+        ("Drama Series", format!("{BASE}/catalog/series/top/genre=Drama.json")),
+        ("Comedy Movies", format!("{BASE}/catalog/movie/top/genre=Comedy.json")),
+        ("Horror Movies", format!("{BASE}/catalog/movie/top/genre=Horror.json")),
+        ("Sci-Fi Movies", format!("{BASE}/catalog/movie/top/genre=Sci-Fi.json")),
+        ("Thriller Movies", format!("{BASE}/catalog/movie/top/genre=Thriller.json")),
     ];
+    let mut handles = Vec::new();
+    for (title, url) in specs.into_iter() {
+        handles.push(tauri::async_runtime::spawn(async move {
+            fetch_rail(title, &url).await
+        }));
+    }
     let mut rails: Vec<Rail> = Vec::new();
-    for (title, url) in specs.iter() {
-        if let Some(rail) = fetch_rail(title, url).await {
+    for h in handles {
+        if let Ok(Some(rail)) = h.await {
             rails.push(rail);
         }
     }
@@ -274,6 +287,60 @@ async fn get_home() -> Result<HomeData, String> {
         *cache = Some(home.clone());
     }
     Ok(home)
+}
+
+/// One catalog page (50 items) for infinite scroll / lazy rails.
+/// Cinemeta extras verified 2026-12-14:
+///   catalog/movie/top/skip=50.json, genre=Action&skip=50,
+///   search=batman, deep pagination to skip=1000+.
+#[tauri::command]
+async fn get_catalog_page(
+    media_type: String,
+    genre: Option<String>,
+    skip: u32,
+    search: Option<String>,
+) -> Result<Vec<Item>, String> {
+    let kind = if media_type == "series" { "series" } else { "movie" };
+    let mut extras: Vec<String> = Vec::new();
+    if let Some(q) = search.as_deref().map(str::trim).filter(|q| !q.is_empty()) {
+        extras.push(format!("search={}", url_encode(q)));
+    }
+    if let Some(g) = genre.as_deref().map(str::trim).filter(|g| !g.is_empty()) {
+        if !g.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == ' ') {
+            return Err("Invalid genre".to_string());
+        }
+        extras.push(format!("genre={}", url_encode(g)));
+    }
+    if skip > 0 {
+        extras.push(format!("skip={skip}"));
+    }
+    let url = if extras.is_empty() {
+        format!("{BASE}/catalog/{kind}/top.json")
+    } else {
+        format!("{BASE}/catalog/{kind}/top/{}.json", extras.join("&"))
+    };
+    if let Ok(cache) = PAGE_CACHE.lock() {
+        if let Some(items) = cache.as_ref().and_then(|m| m.get(&url)) {
+            return Ok(items.clone());
+        }
+    }
+    let data = fetch_json(&url).await?;
+    let items: Vec<Item> = data
+        .get("metas")
+        .and_then(|m| m.as_array())
+        .map(|a| {
+            a.iter()
+                .filter_map(item_of)
+                .filter(|i| i.poster_url.is_some())
+                .collect()
+        })
+        .unwrap_or_default();
+    if let Ok(mut cache) = PAGE_CACHE.lock() {
+        cache
+            .get_or_insert_with(HashMap::new)
+            .insert(url, items.clone());
+    }
+    Ok(items)
 }
 
 #[tauri::command]
@@ -640,6 +707,362 @@ async fn cast_photos(names: Vec<String>) -> HashMap<String, String> {
     out
 }
 
+// ---------- Google sign-in (OAuth 2.0 loopback + PKCE) ----------
+// Desktop flow per RFC 8252: system browser, http://127.0.0.1:{port}
+// redirect captured by a one-shot local TCP listener, PKCE S256.
+// The OAuth client belongs to the user (created in Google Cloud Console,
+// "Desktop app" type); nothing is hardcoded here.
+
+#[derive(Debug, Clone, Serialize)]
+pub struct GoogleSession {
+    pub name: Option<String>,
+    pub email: Option<String>,
+    pub picture: Option<String>,
+    pub access_token: String,
+    pub refresh_token: Option<String>,
+    pub expires_in: i64,
+}
+
+fn b64url(bytes: &[u8]) -> String {
+    use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine as _};
+    URL_SAFE_NO_PAD.encode(bytes)
+}
+
+fn random_token() -> String {
+    use rand::RngCore;
+    let mut buf = [0u8; 48];
+    rand::thread_rng().fill_bytes(&mut buf);
+    b64url(&buf)
+}
+
+fn open_in_browser(url: &str) -> Result<(), String> {
+    #[cfg(target_os = "windows")]
+    let mut cmd = {
+        let mut c = std::process::Command::new("rundll32");
+        c.args(["url.dll,FileProtocolHandler", url]);
+        c
+    };
+    #[cfg(target_os = "macos")]
+    let mut cmd = {
+        let mut c = std::process::Command::new("open");
+        c.arg(url);
+        c
+    };
+    #[cfg(not(any(target_os = "windows", target_os = "macos")))]
+    let mut cmd = {
+        let mut c = std::process::Command::new("xdg-open");
+        c.arg(url);
+        c
+    };
+    cmd.spawn()
+        .map(|_| ())
+        .map_err(|e| format!("Could not open the browser: {e}"))
+}
+
+#[tauri::command]
+fn open_external(url: String) -> Result<(), String> {
+    if !url.starts_with("https://") {
+        return Err("Only https links can be opened".to_string());
+    }
+    open_in_browser(&url)
+}
+
+/// Wait (blocking, run via spawn_blocking) for Google's redirect on the
+/// loopback listener and return the authorization code.
+fn wait_for_code(listener: std::net::TcpListener, want_state: &str) -> Result<String, String> {
+    use std::io::{Read, Write};
+    listener
+        .set_nonblocking(true)
+        .map_err(|e| e.to_string())?;
+    let deadline = std::time::Instant::now() + Duration::from_secs(300);
+    loop {
+        match listener.accept() {
+            Ok((mut stream, _)) => {
+                let _ = stream.set_read_timeout(Some(Duration::from_secs(10)));
+                let mut buf = [0u8; 8192];
+                let n = stream.read(&mut buf).unwrap_or(0);
+                let req = String::from_utf8_lossy(&buf[..n]).to_string();
+                let target = req
+                    .lines()
+                    .next()
+                    .and_then(|l| l.split_whitespace().nth(1))
+                    .unwrap_or("")
+                    .to_string();
+                let param = |key: &str| -> Option<String> {
+                    target
+                        .split(['?', '&'])
+                        .find_map(|kv| kv.strip_prefix(&format!("{key}=")))
+                        .map(|v| {
+                            percent_decode(v.split('#').next().unwrap_or(v))
+                        })
+                };
+                let (code, state, error) = (param("code"), param("state"), param("error"));
+                let ok = code.is_some() && state.as_deref() == Some(want_state);
+                let body = if ok {
+                    "<h1>Signed in to Mivo</h1><p>You can close this tab and return to the app.</p>"
+                } else {
+                    "<h1>Sign-in failed</h1><p>Return to Mivo and try again.</p>"
+                };
+                let resp = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                    body.len(),
+                    body
+                );
+                let _ = stream.write_all(resp.as_bytes());
+                if let Some(e) = error {
+                    return Err(format!("Google sign-in was cancelled or denied ({e})"));
+                }
+                if state.as_deref() != Some(want_state) {
+                    return Err("Sign-in state mismatch; please try again".to_string());
+                }
+                return code.ok_or_else(|| "Google did not return a code".to_string());
+            }
+            Err(ref e) if e.kind() == std::io::ErrorKind::WouldBlock => {
+                if std::time::Instant::now() > deadline {
+                    return Err("Sign-in timed out; please try again".to_string());
+                }
+                std::thread::sleep(Duration::from_millis(200));
+            }
+            Err(e) => return Err(e.to_string()),
+        }
+    }
+}
+
+fn percent_decode(v: &str) -> String {
+    let bytes = v.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'%' && i + 2 < bytes.len() {
+            let hex = std::str::from_utf8(&bytes[i + 1..i + 3]).unwrap_or("");
+            if let Ok(b) = u8::from_str_radix(hex, 16) {
+                out.push(b);
+                i += 3;
+                continue;
+            }
+        }
+        out.push(if bytes[i] == b'+' { b' ' } else { bytes[i] });
+        i += 1;
+    }
+    String::from_utf8_lossy(&out).to_string()
+}
+
+async fn google_token(
+    params: &[(&str, &str)],
+) -> Result<Value, String> {
+    let resp = client()?
+        .post("https://oauth2.googleapis.com/token")
+        .form(params)
+        .send()
+        .await
+        .map_err(|_| "Could not connect to Google".to_string())?;
+    let status = resp.status();
+    let v: Value = resp
+        .json()
+        .await
+        .map_err(|_| "Google returned invalid data".to_string())?;
+    if !status.is_success() {
+        let msg = s(&v, "error_description")
+            .or_else(|| s(&v, "error"))
+            .unwrap_or_else(|| format!("Google responded with {}", status.as_u16()));
+        return Err(msg);
+    }
+    Ok(v)
+}
+
+async fn google_session(token: &Value, keep_refresh: Option<String>) -> Result<GoogleSession, String> {
+    let access = s(token, "access_token")
+        .ok_or_else(|| "Google did not return an access token".to_string())?;
+    let info: Value = client()?
+        .get("https://openidconnect.googleapis.com/v1/userinfo")
+        .bearer_auth(&access)
+        .send()
+        .await
+        .map_err(|_| "Could not connect to Google".to_string())?
+        .json()
+        .await
+        .map_err(|_| "Google returned invalid profile data".to_string())?;
+    Ok(GoogleSession {
+        name: s(&info, "name"),
+        email: s(&info, "email"),
+        picture: s(&info, "picture"),
+        access_token: access,
+        refresh_token: s(token, "refresh_token").or(keep_refresh),
+        expires_in: token
+            .get("expires_in")
+            .and_then(|x| x.as_i64())
+            .unwrap_or(3600),
+    })
+}
+
+#[tauri::command]
+async fn google_sign_in(
+    client_id: String,
+    client_secret: Option<String>,
+) -> Result<GoogleSession, String> {
+    use sha2::{Digest, Sha256};
+    let client_id = client_id.trim().to_string();
+    if client_id.is_empty() {
+        return Err("Add your Google Client ID first".to_string());
+    }
+    let verifier = random_token();
+    let challenge = b64url(&Sha256::digest(verifier.as_bytes()));
+    let state = random_token();
+    let listener = std::net::TcpListener::bind("127.0.0.1:0")
+        .map_err(|e| format!("Could not start the local sign-in listener: {e}"))?;
+    let port = listener.local_addr().map_err(|e| e.to_string())?.port();
+    let redirect = format!("http://127.0.0.1:{port}/callback");
+    let auth_url = format!(
+        "https://accounts.google.com/o/oauth2/v2/auth?client_id={}&redirect_uri={}&response_type=code&scope={}&code_challenge={}&code_challenge_method=S256&state={}&access_type=offline&prompt=consent",
+        url_encode(&client_id),
+        url_encode(&redirect),
+        url_encode("openid email profile"),
+        url_encode(&challenge),
+        url_encode(&state),
+    );
+    open_in_browser(&auth_url)?;
+    let want_state = state.clone();
+    let code = tauri::async_runtime::spawn_blocking(move || wait_for_code(listener, &want_state))
+        .await
+        .map_err(|e| e.to_string())??;
+    let secret = client_secret.unwrap_or_default();
+    let mut params: Vec<(&str, &str)> = vec![
+        ("code", &code),
+        ("client_id", &client_id),
+        ("redirect_uri", &redirect),
+        ("grant_type", "authorization_code"),
+        ("code_verifier", &verifier),
+    ];
+    if !secret.trim().is_empty() {
+        params.push(("client_secret", secret.trim()));
+    }
+    let token = google_token(&params).await?;
+    google_session(&token, None).await
+}
+
+#[tauri::command]
+async fn google_refresh(
+    client_id: String,
+    client_secret: Option<String>,
+    refresh_token: String,
+) -> Result<GoogleSession, String> {
+    let client_id = client_id.trim().to_string();
+    if client_id.is_empty() || refresh_token.trim().is_empty() {
+        return Err("Missing Google client or refresh token".to_string());
+    }
+    let secret = client_secret.unwrap_or_default();
+    let mut params: Vec<(&str, &str)> = vec![
+        ("client_id", &client_id),
+        ("refresh_token", refresh_token.trim()),
+        ("grant_type", "refresh_token"),
+    ];
+    if !secret.trim().is_empty() {
+        params.push(("client_secret", secret.trim()));
+    }
+    let token = google_token(&params).await?;
+    google_session(&token, Some(refresh_token)).await
+}
+
+
+// ---------- subtitles (OpenSubtitles API, user's own free key) ----------
+// Verified 2026-12-14: api.opensubtitles.com requires an Api-Key header
+// (403 without); wyzie/subdl also require keys. No key is bundled.
+
+#[derive(Debug, Clone, Serialize)]
+pub struct SubtitleHit {
+    pub file_id: i64,
+    pub language: String,
+    pub release: Option<String>,
+    pub downloads: i64,
+}
+
+#[tauri::command]
+async fn search_subtitles(
+    api_key: String,
+    imdb_id: String,
+    season: Option<i64>,
+    episode: Option<i64>,
+    language: String,
+) -> Result<Vec<SubtitleHit>, String> {
+    let key = api_key.trim().to_string();
+    if key.is_empty() {
+        return Err("Add your OpenSubtitles API key first".to_string());
+    }
+    let numeric = imdb_id.trim().trim_start_matches("tt").to_string();
+    if numeric.is_empty() || !numeric.chars().all(|c| c.is_ascii_digit()) {
+        return Err("Invalid title id".to_string());
+    }
+    let lang = if language == "ar" { "ar" } else { "en" };
+    let mut url = format!(
+        "https://api.opensubtitles.com/api/v1/subtitles?imdb_id={numeric}&languages={lang}&order_by=download_count&order_direction=desc"
+    );
+    if let (Some(se), Some(ep)) = (season, episode) {
+        url.push_str(&format!("&season_number={se}&episode_number={ep}"));
+    }
+    let resp = client()?
+        .get(&url)
+        .header("Api-Key", &key)
+        .header("User-Agent", "MivoDesktop v0.3")
+        .send()
+        .await
+        .map_err(|_| "Could not connect to the subtitle service".to_string())?;
+    if !resp.status().is_success() {
+        return Err(format!("Subtitle service responded with {}", resp.status().as_u16()));
+    }
+    let data: Value = resp.json().await.map_err(|_| "Invalid subtitle data".to_string())?;
+    let mut out = Vec::new();
+    if let Some(rows) = data.get("data").and_then(|d| d.as_array()) {
+        for row in rows {
+            let attrs = row.get("attributes").cloned().unwrap_or(Value::Null);
+            let file_id = attrs
+                .get("files")
+                .and_then(|f| f.as_array())
+                .and_then(|f| f.first())
+                .and_then(|f| f.get("file_id"))
+                .and_then(|f| f.as_i64());
+            if let Some(file_id) = file_id {
+                out.push(SubtitleHit {
+                    file_id,
+                    language: s(&attrs, "language").unwrap_or_else(|| lang.to_string()),
+                    release: s(&attrs, "release"),
+                    downloads: attrs.get("download_count").and_then(|d| d.as_i64()).unwrap_or(0),
+                });
+            }
+        }
+    }
+    Ok(out)
+}
+
+#[tauri::command]
+async fn download_subtitle(api_key: String, file_id: i64) -> Result<String, String> {
+    let key = api_key.trim().to_string();
+    if key.is_empty() {
+        return Err("Add your OpenSubtitles API key first".to_string());
+    }
+    let resp = client()?
+        .post("https://api.opensubtitles.com/api/v1/download")
+        .header("Api-Key", &key)
+        .header("User-Agent", "MivoDesktop v0.3")
+        .json(&serde_json::json!({ "file_id": file_id }))
+        .send()
+        .await
+        .map_err(|_| "Could not connect to the subtitle service".to_string())?;
+    if !resp.status().is_success() {
+        return Err(format!("Subtitle download responded with {}", resp.status().as_u16()));
+    }
+    let data: Value = resp.json().await.map_err(|_| "Invalid subtitle data".to_string())?;
+    let link = s(&data, "link").ok_or_else(|| "Subtitle service returned no link".to_string())?;
+    let text = client()?
+        .get(&link)
+        .send()
+        .await
+        .map_err(|_| "Could not download the subtitle file".to_string())?
+        .text()
+        .await
+        .map_err(|_| "Could not read the subtitle file".to_string())?;
+    Ok(text)
+}
+
 #[tauri::command]
 fn app_info() -> AppInfo {
     AppInfo {
@@ -652,7 +1075,7 @@ fn app_info() -> AppInfo {
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
-        .invoke_handler(tauri::generate_handler![get_home, get_details, get_manifest, get_streams, native_providers, provider_search, provider_links, fetch_repository, fetch_mega_repositories, cast_photos, app_info])
+        .invoke_handler(tauri::generate_handler![get_home, get_catalog_page, get_details, get_manifest, get_streams, native_providers, provider_search, provider_links, fetch_repository, fetch_mega_repositories, cast_photos, search_subtitles, download_subtitle, google_sign_in, google_refresh, open_external, app_info])
         .run(tauri::generate_context!())
         .expect("error while running Mivo desktop");
 }
