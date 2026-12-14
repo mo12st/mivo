@@ -802,3 +802,32 @@ body.density-compact .grp{margin-bottom:12px}
 .pl:fullscreen{left:0!important;top:0!important;width:100%!important;height:100%!important;border-radius:0;clip-path:none!important}
 @media(max-width:1180px){.watch-grid{grid-template-columns:minmax(0,1fr)}.watch-side{position:static;max-height:none;overflow:visible}}
 @media(max-width:720px){.watch-head{flex-wrap:wrap}.watch-info h1{font-size:24px}.watch-side .er .th{width:96px}.pmode-seg button{padding:0 9px}.pmode-seg button span{display:none}.pl .pmode-seg button span{display:none}}
+
+/* Watched / Not Interested / Favorite Characters / Anime rows */
+.po .top{gap:6px}
+.watched-bdg{position:absolute;top:8px;inset-inline-start:8px;z-index:2;display:inline-flex;gap:4px;align-items:center;background:rgba(16,16,18,.82);color:#fff;font-size:11px;font-weight:800;padding:3px 8px;border-radius:999px}
+.watched-bdg svg{width:12px;height:12px}
+.btn.s.on{background:var(--red);color:#fff;border-color:transparent}
+.cm{position:relative;cursor:pointer}
+.char-heart{width:30px;height:30px;border-radius:50%;border:1px solid var(--line);background:rgba(16,16,18,.75);color:#fff;display:grid;place-items:center;transition:all var(--t);flex:none}
+.char-heart svg{width:15px;height:15px}
+.char-heart:hover{transform:scale(1.1)}
+.char-heart.on{background:var(--red);border-color:transparent}
+.cm .char-heart{position:absolute;top:0;inset-inline-end:2px}
+.char-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:16px;margin-bottom:8px}
+.char-card{position:relative;background:var(--bg2);border:1px solid var(--line);border-radius:14px;padding:18px 12px 14px;text-align:center;cursor:pointer;transition:background var(--t),transform var(--t) var(--ease)}
+.char-card:hover{background:var(--card);transform:translateY(-2px)}
+.char-card .char-heart{position:absolute;top:8px;inset-inline-end:8px}
+.char-card b{display:block;font-size:13.5px;margin-top:10px}
+.char-card small{color:var(--muted);font-weight:600;display:block;margin-top:3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.cav.big{width:96px;height:96px;border-radius:50%;margin:0 auto;display:grid;place-items:center;font-weight:800;font-size:24px;background:linear-gradient(135deg,#28282D,#202024);border:1px solid var(--line);position:relative;overflow:hidden}
+.cav.big img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;border-radius:50%}
+.char-modal{text-align:center}
+.char-modal h3{margin:12px 0 4px}
+.char-works{text-align:start;margin-top:14px;max-height:46vh;overflow-y:auto}
+.char-works .row{align-items:center}
+.ep-bdg{position:absolute;top:8px;inset-inline-start:8px;z-index:2;background:var(--red);color:#fff;font-size:11px;font-weight:800;padding:3px 8px;border-radius:6px}
+.mc.lc{width:300px}
+.mc.lc .poster{aspect-ratio:16/9}
+.mc.lc .poster>img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.air-note{display:block;color:var(--muted);font-size:11.5px;font-weight:700;margin-top:2px}
