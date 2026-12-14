@@ -296,6 +296,14 @@ private fun DetailsBody(
         if (selectedSeason !in seasons) selectedSeason = seasons.firstOrNull()
     }
     val visibleEpisodes = allEpisodes.filter { it.season == selectedSeason }
+    var plotExpanded by remember(response) { mutableStateOf(false) }
+    val similar = remember(response, listRevision) {
+        MiraLibraryLists.hideNotInterested(
+            response?.recommendations.orEmpty(),
+            name = { it.name },
+            url = { it.url },
+        )
+    }
 
     val title = response?.name ?: current.name
     val poster = response?.posterUrl ?: current.posterUrl
@@ -304,7 +312,7 @@ private fun DetailsBody(
     val isMovieLike = response is MovieLoadResponse ||
         type == TvType.Movie || type == TvType.AnimeMovie ||
         type == TvType.Live || type == TvType.Torrent || type == TvType.Video
-    val canPlay = response != null && !response.comingSoon &&
+    val canPlay = response?.let { !it.comingSoon } == true &&
         (isMovieLike || allEpisodes.isNotEmpty())
 
     val playLabel = when {
@@ -427,25 +435,24 @@ private fun DetailsBody(
                     }
 
                     response?.plot?.takeIf { it.isNotBlank() }?.let { plot ->
-                        var expanded by remember(response) { mutableStateOf(false) }
                         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             Text(
                                 text = plot,
                                 color = Ivory.copy(alpha = 0.84f),
                                 fontSize = 15.sp,
                                 lineHeight = 25.sp,
-                                maxLines = if (expanded) Int.MAX_VALUE else 4,
+                                maxLines = if (plotExpanded) Int.MAX_VALUE else 4,
                                 overflow = TextOverflow.Ellipsis,
                             )
                             if (plot.length > 220) {
                                 Text(
-                                    text = if (expanded) "اقرأ أقل" else "اقرأ المزيد",
+                                    text = if (plotExpanded) "اقرأ أقل" else "اقرأ المزيد",
                                     color = AccentRed,
                                     fontSize = 13.sp,
                                     fontWeight = FontWeight.Bold,
                                     modifier = Modifier
                                         .clip(RoundedCornerShape(6.dp))
-                                        .clickable { expanded = !expanded }
+                                        .clickable { plotExpanded = !plotExpanded }
                                         .padding(vertical = 2.dp),
                                 )
                             }
@@ -675,13 +682,6 @@ private fun DetailsBody(
             }
 
             // --- More like this ---
-            val similar = remember(response, listRevision) {
-                MiraLibraryLists.hideNotInterested(
-                    response?.recommendations.orEmpty(),
-                    name = { it.name },
-                    url = { it.url },
-                )
-            }
             if (similar.isNotEmpty()) {
                 item {
                     SectionHeader("المزيد زي ده", top = 36.dp)

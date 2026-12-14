@@ -109,10 +109,10 @@ object Mivo2Fonts {
 }
 
 object Mivo2Shapes {
-    val Poster: Shape = RoundedCornerShape(12.dp)
-    val Card: Shape = RoundedCornerShape(14.dp)
-    val Field: Shape = RoundedCornerShape(15.dp)
-    val Pill: Shape = RoundedCornerShape(99.dp)
+    val Poster = RoundedCornerShape(12.dp)
+    val Card = RoundedCornerShape(14.dp)
+    val Field = RoundedCornerShape(15.dp)
+    val Pill = RoundedCornerShape(99.dp)
 }
 
 private val Mivo2Typography = Typography(
