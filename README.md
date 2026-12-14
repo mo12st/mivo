@@ -1,10 +1,60 @@
 # Mivo
 
-Mivo is a private media app for Android. It is a derived copy of CloudStream, which is licensed under the GNU General Public License v3.
+Mivo is a private, cinematic media app for **Android** and **Windows** — dark-only, minimal, with red as a signal accent. The Android app is Arabic-first (RTL); the Windows desktop app defaults to English with an Arabic/RTL toggle.
 
-Previously branded MIRA; renamed Mivo in December 2026. Application ID remains `com.mira.app`.
+> ملحوظة: ميفو تطبيق وسائط خاص للأندرويد والويندوز، داكن دائمًا، العربي أولًا على الأندرويد، والإنجليزي هو الافتراضي على الكمبيوتر مع إمكانية التبديل للعربي.
 
-On first run the app adds the MegaRepo extension repository and installs a starter set of extensions in the background, capped at 20 MB, Arabic providers first. Extensions remain optional after that: they can be removed, and more can be installed by the user.
+## Platforms
+
+### Android
+
+Derived from [CloudStream](https://github.com/recloudstream/cloudstream) (GPL v3), rebuilt with Mivo's own identity: Obsidian `#101012` background, Graphite `#202024` cards, Ivory `#F2EEEE` primary actions, red `#F04452` accent, Bricolage Grotesque headings, Manrope body, Cairo/Tajawal for Arabic.
+
+- Netflix-pattern home, details, library and player surfaces in Mivo's identity (no Netflix assets).
+- On first run, the MegaRepo extension repository is added and a starter set of extensions installs in the background (size-capped, Arabic providers first). Extensions are user-managed after that.
+- Player with Mivo controls below the progress bar, Arabic labels, subtitles and episode navigation.
+- Downloads, library, history and search built on the inherited CloudStream engine.
+- No ads. No source/provider names on the app surface. No fake ratings, cast or placeholder data.
+
+### Windows desktop (`mivo-desktop/`)
+
+A Tauri 2 app (Rust core, web UI) — see [`mivo-desktop/README.md`](mivo-desktop/README.md).
+
+- Real catalog (Cinemeta), home spotlight and rails, Movies / TV / Anime / Discover, rich details with episodes, cast and trailer.
+- Playback in Mivo's own player: automatic best-quality source selection with fallback, real dubbing/subtitle options only, Arabic subtitles fetched online when available, fullscreen on play, seamless server switching, 8D audio option.
+- MegaRepo repositories can be imported on desktop; extensions are tried through a native provider engine (Android plugin code itself cannot run on PC, and protected servers may fall back to their own embed player).
+- Smart Downloads, Skip Intro/Recap, autoplay and Continue Watching, personalized recommendations, Scene Bookmarks, Picture-in-Picture, Taste DNA, Cinema Wrapped monthly report.
+- Library lists: My List, Favorites, Watched, Not Interested, Favorite Characters; Anime section with currently-airing titles and newly released episodes.
+- Full Settings Center (12 searchable sections), Episode Opening Behavior modes, Google sign-in.
+
+## Building
+
+### Android
+
+Requirements: JDK 17 and the Android SDK. Create `local.properties` with `sdk.dir` pointing to your SDK (not committed).
+
+```bash
+./gradlew assembleDebug
+```
+
+Application ID is `com.mira.app` (kept from the project's earlier MIRA branding for install continuity); user-visible branding is Mivo.
+
+### Windows desktop
+
+Requirements: Node.js, Rust (stable), and Windows build tools (MSVC) on Windows.
+
+```bash
+cd mivo-desktop
+npm install
+npm run dev     # development
+npm run build   # NSIS (.exe) + MSI installers
+```
+
+Installers are also built by the **Mivo desktop (Windows)** GitHub Actions workflow; download the `mivo-desktop-windows` artifact from a run.
+
+## Status
+
+Active development. Android test builds are published as pre-releases on the [Releases](https://github.com/mo12st/mivo/releases) page; desktop builds come from GitHub Actions artifacts. These are test builds, not final releases — expect rough edges, especially around source availability, which depends on third-party sites.
 
 ## Origin and license
 
@@ -13,42 +63,4 @@ On first run the app adds the MegaRepo extension repository and installs a start
 
 Mivo is free software: you can redistribute it and/or modify it under the terms of the GNU General Public License version 3, as published by the Free Software Foundation, or (at your option) any later version. It is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the [LICENSE](LICENSE) file for the full text.
 
-The original copyright notices in the source files are kept. Changes made for Mivo are described below.
-
-## Changes from CloudStream
-
-- App name, application id (`com.mira.app`), and visible strings changed to Mivo, including Arabic translations.
-- Resource and build references updated to the `com.mira.app` namespace. The shared module uses the `com.mira.shared` package.
-- Mivo colour palette applied to the theme and the home screens (Obsidian, Graphite, Crimson, Vivid Red, Ruby, Ivory).
-- Manrope (text) and Bricolage Grotesque (headings) fonts added and used in the styles.
-- New Mivo logo for the launcher icon, round icon, TV icon and splash.
-- Three home layouts (Spotlight, Grid, Shelves) with a picker in Settings. Spotlight is the default.
-- Weak titles hidden from home lists behind a setting that is on by default.
-- Visible CloudStream identity removed: names, icons, links and the update source. Upstream in-app update checks are disabled, so the app does not offer CloudStream updates.
-- Settings and extension links point to this repository instead of the upstream project.
-
-## What is done and what is not
-
-Done: the Mivo identity (name, icons, fonts, palette), the three home layouts with their Settings picker, the weak-title filter, and the settings and extension links.
-
-Not yet brought in line with the Mivo design: discovery, title details, video player, library, extensions store.
-
-Planned, not implemented: ratings from public sources.
-
-## Building
-
-Requirements: JDK 17 and the Android SDK.
-
-```
-./gradlew assembleDebug
-```
-
-Create a `local.properties` file with `sdk.dir` pointing to your Android SDK. This file is not committed.
-
-## Status
-
-The app builds and installs on Android phones. The version is 4.9.1 (versionCode 68), carried over from CloudStream.
-
-Checks run on GitHub Actions. The Artifact Build workflow runs on every pull request: the Kotlin binary-compatibility check, the debug build, lint and the unit tests. The debug build workflow and the test build release workflow can be started by hand from the Actions tab.
-
-Test builds are published on the [Releases](https://github.com/mo12st/mivo/releases) page as pre-releases, each with the version and the sha256 of the APK in its notes. They are test builds, not the final app.
+Original copyright notices in source files are kept. Mivo's changes include the rebrand and identity, the redesigned surfaces, the first-run extension bootstrap, and the Windows desktop app.

@@ -1,16 +1,27 @@
-# Mivo Desktop — نسخة الويندوز
+# Mivo Desktop
 
-نسخة كمبيوتر (ويندوز) من ميفو مبنية بـ **Tauri 2**: قلب التطبيق بلغة **Rust**
-والواجهة ويب خفيفة، عربي أولًا (RTL) وداكنة دائمًا بهوية ميفو.
+The Windows desktop version of Mivo, built with **Tauri 2**: a Rust core with a lightweight web frontend. English by default, with an Arabic/RTL toggle in Settings. Dark-only, in Mivo's identity (Obsidian `#101012`, Graphite `#202024`, Ivory `#F2EEEE`, red `#F04452` accent).
 
-A Windows desktop version of Mivo built with **Tauri 2**: a **Rust** core with a
-lightweight web frontend, Arabic-first (RTL), dark-only, in Mivo's identity
-(Obsidian `#101012`, Graphite `#202024`, Ivory `#F2EEEE`, red `#F04452` accent).
+> نسخة الويندوز من ميفو: قلب Rust وواجهة ويب خفيفة بـ Tauri 2. الإنجليزي هو الافتراضي، والعربي (RTL) متاح من الإعدادات.
 
-## التشغيل أثناء التطوير / Run in dev
+## Features
 
-المتطلبات: Node.js و Rust (stable) وأدوات بناء ويندوز (MSVC) على ويندوز،
-أو نفس المتطلبات على أي نظام للتجربة المحلية.
+- **Catalog**: real movies/TV/anime data (Cinemeta) — home spotlight and genre rails, Movies / TV / Anime / Discover with infinite scroll, smart search (including romaji anime titles).
+- **Details**: backdrop, logo art, episodes/seasons, cast with photos, trailer (separate from Play), genuinely similar recommendations.
+- **Playback**: Play plays the work itself in Mivo's own player, fullscreen on start. Sources are tried automatically — best quality first, silent fallback, no server picker. Only dubbings that actually exist for a title are offered; Arabic/English subtitles are fetched online when available. Seamless server switching, fast seeking, 8D audio option, Skip Intro/Recap, autoplay next episode, Picture-in-Picture and mini-player.
+- **Sources**: import MegaRepo repositories and enable extensions; a native provider engine tries enabled sources on PC. Note: Android plugin code cannot run on desktop, and some protected servers fall back to their own embed player — not every source can play directly.
+- **Library**: My List, Favorites, Watched, Not Interested, Favorite Characters, Continue Watching, Scene Bookmarks, history without duplicates.
+- **Anime**: currently-airing titles and newly released episodes.
+- **Downloads**: real download engine with progress, pause/resume/cancel, offline playback, automatic next-episode downloads.
+- **Personalization**: recommendations from viewing history, Taste DNA profile, Cinema Wrapped monthly report.
+- **Settings Center**: 12 searchable sections (General, Appearance, Playback, Player, Downloads, Keyboard & Controls, Library & Data, Network & Sources, Notifications, Privacy & Security, Advanced, About), typed versioned config, every control wired to real behavior. Includes Episode Opening Behavior (Cinematic / Watch Page / Fullscreen).
+- **Account**: optional Google sign-in.
+
+No ads, and no fake ratings, cast, dubbings or placeholder data.
+
+## Run in dev
+
+Requirements: Node.js, Rust (stable), and Windows build tools (MSVC) on Windows.
 
 ```bash
 cd mivo-desktop
@@ -18,7 +29,7 @@ npm install
 npm run dev
 ```
 
-## بناء مثبّت ويندوز / Build the Windows installer
+## Build the Windows installer
 
 ```bash
 cd mivo-desktop
@@ -26,26 +37,16 @@ npm install
 npm run build
 ```
 
-الناتج مثبّتات NSIS (`.exe`) و MSI (`.msi`) في
-`src-tauri/target/release/bundle/`. أو شغّل workflow
-**Mivo desktop (Windows)** من GitHub Actions وهتلاقي المثبّتات في الـ artifact.
+Output: NSIS (`.exe`) and MSI (`.msi`) installers in `src-tauri/target/release/bundle/`. The **Mivo desktop (Windows)** GitHub Actions workflow builds the same installers and uploads them as the `mivo-desktop-windows` artifact.
 
-## البنية / Architecture
+## Architecture
 
-- `src/` — الواجهة (HTML/CSS/JS بدون إطار): شريط علوي، هيرو سينمائي، ورفوف بوسترات.
-- `src-tauri/src/lib.rs` — قلب Rust وأوامر Tauri اللي الواجهة بتناديها:
-  - `get_catalog` — بيرجع قائمة العناوين (فاضية حاليًا لحد ما تتوصل المصادر).
-  - `app_info` — اسم وإصدار ونظام التشغيل.
-- `src-tauri/tauri.conf.json` — إعدادات التطبيق والنافذة (1280×800) والمثبّتات.
+- `src/` — frontend (HTML/CSS/JS, no framework): `index.html`, `main.js`, `styles.css`.
+- `src-tauri/src/lib.rs` — Rust core: catalog/details/search, native provider engine, stream extraction and local proxy, subtitles, Google OAuth.
+- `src-tauri/src/downloads.rs` — download engine (direct + HLS, resume, progress events).
+- `src-tauri/src/settings.rs` — typed, versioned settings model with validation and migration.
+- `src-tauri/tauri.conf.json` — app/window/installer configuration.
 
-المراحل الجاية: توصيل المصادر والمحتوى الحقيقي، البحث، المكتبة، ثم المشغّل.
-لا أسماء مصادر/مزودين على السطح أبدًا، ولا بيانات وهمية.
+## License
 
-Next phases: providers and real catalog, search, library, then the player.
-No source/provider names on the surface, ever; no fake data.
-
-## الترخيص / License
-
-GPL v3، زي باقي مشروع ميفو. شوف ملف `LICENSE` في جذر الريبو.
-
-GPL v3, same as the rest of Mivo. See `LICENSE` in the repo root.
+GPL v3, same as the rest of Mivo (derived in part from CloudStream, GPL v3). See `LICENSE` in the repo root.
