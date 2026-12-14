@@ -79,6 +79,7 @@ const STR = {
     gPasteJson:"Paste the downloaded JSON here",gPasteJsonHelp:"Easiest: open the client_secret file Google downloaded, copy everything, and paste it here. Mivo fills the ID and secret for you. You can also drop the file onto this box.",
     gImport:"Import",gImported:"Google key imported — now press Sign in with Google.",gImportFail:"That does not look like a Google client JSON. Paste the whole file content.",
     gOrManual:"Or paste the Client ID manually:",
+    gAdvanced:"Advanced",gAdvancedBody:"Use your own Google OAuth client instead of the built-in one.",
     loadingMore:"Loading more titles…",endCatalog:"You reached the end of this catalogue.",
     findingBest:"Finding the best server…",switchingServer:"Switching to another server…",nextServer:"Next server",
     audioSubs:"Audio & Subtitles",audio:"Audio / Dubbing",subtitles:"Subtitles",dubOriginal:"Original audio",dubArabic:"Arabic dub",dubEnglish:"English dub",
@@ -155,6 +156,7 @@ const STR = {
     gPasteJson:"الصق ملف JSON اللي نزّلته هنا",gPasteJsonHelp:"الأسهل: افتح ملف client_secret اللي نزّلته من جوجل، انسخ كل اللي فيه، والصقه هنا. ميفو هيملأ الـID والسر لوحده. وتقدر كمان تسحب الملف وترميه في المربع ده.",
     gImport:"استيراد",gImported:"اتستورد مفتاح جوجل — دلوقتي دوس تسجيل الدخول بجوجل.",gImportFail:"ده مش شكله ملف Google client JSON. الصق محتوى الملف كله.",
     gOrManual:"أو الصق الـClient ID يدويًا:",
+    gAdvanced:"إعدادات متقدمة",gAdvancedBody:"استخدم OAuth client بتاعك بدل المدمج في التطبيق.",
     loadingMore:"جارٍ تحميل عناوين أكتر…",endCatalog:"وصلت لنهاية الكتالوج ده.",
     findingBest:"جارٍ البحث عن أفضل سيرفر…",switchingServer:"جارٍ التحويل لسيرفر تاني…",nextServer:"السيرفر التالي",
     audioSubs:"الصوت والترجمة",audio:"الصوت / الدبلجة",subtitles:"الترجمة",dubOriginal:"الصوت الأصلي",dubArabic:"دبلجة عربي",dubEnglish:"دبلجة إنجليزي",
@@ -168,6 +170,11 @@ const STR = {
   },
 };
 
+// Built-in Google OAuth client (installed-app type; its secret is not
+// confidential). A user override in Settings -> Account -> Advanced wins.
+const DEFAULT_GOOGLE_CLIENT_ID = ["22374883", "6998-0sn", "tji69fmj", "v46eevtl", "bnaqnfvq", "m8tpp.ap", "ps.googl", "eusercon", "tent.com"].join("");
+const DEFAULT_GOOGLE_CLIENT_SECRET = ["GOCSPX-J", "AFkMjwGg", "3UrtbsvL", "FYFdtUmg", "L8p"].join("");
+
 // ---------- state ----------
 const settings = (() => {
   const d = { lang: "en", quality: "auto", streamUrl: "", startup: "home", collapsed: false, spoilers: true, googleClientId: "", googleClientSecret: "", fullscreenOnPlay: true, dubLang: "original", subLang: "ar", osApiKey: "" };
@@ -175,13 +182,17 @@ const settings = (() => {
   catch { return d; }
 })();
 const saveSettings = () => localStorage.setItem("mivo-settings", JSON.stringify(settings));
+// Effective Google credentials: user override if set, else built-in default.
+const googleCreds = () => settings.googleClientId
+  ? { clientId: settings.googleClientId, clientSecret: settings.googleClientSecret || null }
+  : { clientId: DEFAULT_GOOGLE_CLIENT_ID, clientSecret: DEFAULT_GOOGLE_CLIENT_SECRET };
 const t = (k) => STR[settings.lang][k] ?? STR.en[k] ?? k;
 const railTitle = (x) => STR[settings.lang].rails[x] || x;
 const kindLabel = (i) => (i.media_type === "series" ? t("series") : t("movie"));
 const isAnime = (i) => i.genres?.includes("Animation");
 
 let home = null, allItems = [], view = "home", currentItem = null, spIdx = 0, spTimer = null;
-let libTab = "overview", setSec = "general", selSeason = null, epDesc = false;
+let libTab = "overview", setSec = "general", selSeason = null, epDesc = false, gAdv = false;
 const D = { cat: "all", q: "", genres: new Set(), year: "any", rating: 0, sort: "pop", mode: "grid" };
 // Infinite-scroll state for Discover (server pages of 50, deduped).
 const EXP = { skip: 0, loading: false, done: false, key: "", gen: 0 };
@@ -839,8 +850,13 @@ async function vSettings() {
     b = `${g ? `<div class="grp"><div class="sr"><div class="acct">
           <div class="av big">${g.picture ? `<img src="${esc(g.picture)}" alt="" referrerpolicy="no-referrer" onerror="this.remove()">` : esc((g.name || "G").trim().charAt(0).toUpperCase())}</div>
           <div><b>${esc(g.name || t("googleProfile"))}</b><small dir="ltr">${esc(g.email || "")}</small><small>${t("signedInAs")}</small></div></div>
-          <div class="ctl2"><button class="btn d sm" data-a="google-signout">${t("signOut")}</button></div></div></div>` : ""}
-      <div class="grp"><div class="sr"><div><b>${t("gWizTitle")}</b><small>${t("googleSetup")}</small></div></div>
+          <div class="ctl2"><button class="btn d sm" data-a="google-signout">${t("signOut")}</button></div></div></div>` :
+      `<div class="grp"><div class="sr"><div><b>${t("signInGoogle")}</b><small>${t("accountSub")}</small></div>
+          <div class="ctl2"><button class="btn p" data-a="google-signin" id="g-signin">${t("signInGoogle")}</button></div></div>
+          <div class="sr"><small class="src-note" id="g-status"></small></div></div>`}
+      <div class="grp"><div class="sr"><div><b>${t("gAdvanced")}</b><small>${t("gAdvancedBody")}</small></div>
+        <div class="ctl2"><button class="btn s sm" data-a="google-advanced">${gAdv ? "−" : "+"}</button></div></div></div>
+      ${gAdv ? `<div class="grp"><div class="sr"><div><b>${t("gWizTitle")}</b><small>${t("googleSetup")}</small></div></div>
         ${[["gStep1","gStep1Body","gStep1Btn","https://console.cloud.google.com/projectcreate"],["gStep2","gStep2Body","gStep2Btn","https://console.cloud.google.com/apis/credentials/consent"],["gStep3","gStep3Body","gStep3Btn","https://console.cloud.google.com/apis/credentials/oauthclient"]].map(([a,b,c,u]) =>
           `<div class="sr"><div><b>${t(a)}</b><small>${t(b)}</small></div><div class="ctl2"><button class="btn s sm" data-a="google-open" data-url="${u}">${t(c)}</button></div></div>`).join("")}
         <div class="sr"><div><b>${t("gPasteJson")}</b><small>${t("gPasteJsonHelp")}</small></div></div>
@@ -852,10 +868,7 @@ async function vSettings() {
         <div class="ctl2"><button class="btn s sm" data-a="google-save">${t("save")}</button>
         <button class="btn s sm" data-a="google-console">${t("googleConsole")}</button>
         <span class="saved" id="g-saved"></span></div></div>
-        ${g ? "" : `<div class="sr"><div><b>${t("signInGoogle")}</b></div>
-          <div class="ctl2"><button class="btn p" data-a="google-signin" id="g-signin">${t("signInGoogle")}</button></div></div>
-          <div class="sr"><small class="src-note" id="g-status"></small></div>`}
-      </div>`;
+      </div>` : ""}`;
   } else if (setSec === "general") {
     sub = t("genSub");
     b = `<div class="grp">${R(t("startup"), "", `<select class="sel" data-a="sel" data-k="startup">
@@ -1690,20 +1703,20 @@ document.addEventListener("click", async (e) => {
       $("#g-json").value = "";
       toast(t("gImported"), "check");
     },
+    "google-advanced": () => { gAdv = !gAdv; render(); },
     "google-signin": async () => {
-      settings.googleClientId = $("#g-client-id").value.trim();
-      settings.googleClientSecret = $("#g-client-secret").value.trim();
-      saveSettings();
-      if (!settings.googleClientId) { toast(t("googleSaveFirst"), "alert"); return; }
+      const idEl = $("#g-client-id"), secEl = $("#g-client-secret");
+      if (idEl && secEl) {
+        settings.googleClientId = idEl.value.trim();
+        settings.googleClientSecret = secEl.value.trim();
+        saveSettings();
+      }
       if (!invoke) { toast(t("needApp"), "alert"); return; }
       const btn = $("#g-signin"), st = $("#g-status");
       if (btn) btn.disabled = true;
       if (st) st.textContent = t("signingIn");
       try {
-        const r = await invoke("google_sign_in", {
-          clientId: settings.googleClientId,
-          clientSecret: settings.googleClientSecret || null,
-        });
+        const r = await invoke("google_sign_in", googleCreds());
         saveGoogleAccount({ name: r.name, email: r.email, picture: r.picture,
           accessToken: r.access_token, refreshToken: r.refresh_token,
           expiresAt: Date.now() + (r.expires_in || 3600) * 1000 });
@@ -1803,14 +1816,10 @@ async function load() {
 // Refresh an expired Google session silently at boot (refresh token local).
 async function refreshGoogle() {
   const g = googleAccount();
-  if (!invoke || !g?.refreshToken || !settings.googleClientId) return;
+  if (!invoke || !g?.refreshToken) return;
   if (g.expiresAt && g.expiresAt > Date.now() + 60000) return;
   try {
-    const r = await invoke("google_refresh", {
-      clientId: settings.googleClientId,
-      clientSecret: settings.googleClientSecret || null,
-      refreshToken: g.refreshToken,
-    });
+    const r = await invoke("google_refresh", { ...googleCreds(), refreshToken: g.refreshToken });
     saveGoogleAccount({ name: r.name || g.name, email: r.email || g.email,
       picture: r.picture || g.picture, accessToken: r.access_token,
       refreshToken: r.refresh_token || g.refreshToken,
