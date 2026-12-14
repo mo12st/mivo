@@ -172,6 +172,10 @@ const STR = {
     resetAll:"Reset all settings",resetAllBody:"Every section returns to defaults. Library, history and downloads are not touched.",resetAllQ:"Reset all settings?",
     configVersion:"Settings format",configPath:"Settings file",localOnly:"Stored only on this PC",
     saveChanges:"Save changes",discard:"Discard",unsaved:"Unsaved changes",
+    updates:"Updates",updatesBody:"Check GitHub for a newer Mivo Desktop version.",checkUpdates:"Check for updates",checkingUpdates:"Checking for updates…",
+    upToDate:(v)=>`You are on the latest version (${v}).`,updateAvailable:(v)=>`Version ${v} is available.`,
+    downloadUpdate:"Download update",openBuildPage:"Open download page",updateFail:"Could not check for updates. Check your connection and try again.",
+    lastChecked:(d)=>`Last checked ${d}`,currentVersion:(v)=>`Current version ${v}`,
     rails:{"Trending Movies":"Trending Movies","Trending Series":"Trending Series",Anime:"Anime","Action Movies":"Action Movies","Drama Series":"Drama Series","Comedy Movies":"Comedy Movies","Horror Movies":"Horror Movies","Sci-Fi Movies":"Sci-Fi Movies","Thriller Movies":"Thriller Movies","Romance Movies":"Romance Movies","Animation Movies":"Animation Movies","Comedy Series":"Comedy Series","Crime Movies":"Crime Movies","Adventure Movies":"Adventure Movies","Family Movies":"Family Movies","Crime Series":"Crime Series","Horror Series":"Horror Series","Sci-Fi Series":"Sci-Fi Series","Romance Series":"Romance Series","Thriller Series":"Thriller Series"},
   },
   ar: {
@@ -332,6 +336,10 @@ const STR = {
     resetAll:"إعادة ضبط كل الإعدادات",resetAllBody:"كل الأقسام بترجع للافتراضي. المكتبة والسجل والتنزيلات مش بيتلمسوا.",resetAllQ:"نعيد ضبط كل الإعدادات؟",
     configVersion:"صيغة الإعدادات",configPath:"ملف الإعدادات",localOnly:"محفوظ على الجهاز ده بس",
     saveChanges:"حفظ التغييرات",discard:"تجاهل",unsaved:"تغييرات غير محفوظة",
+    updates:"التحديثات",updatesBody:"دور في GitHub على نسخة أحدث من ميفو للكمبيوتر.",checkUpdates:"دور على تحديث",checkingUpdates:"بندور على تحديث…",
+    upToDate:(v)=>`إنت على أحدث نسخة (${v}).`,updateAvailable:(v)=>`النسخة ${v} متاحة.`,
+    downloadUpdate:"نزّل التحديث",openBuildPage:"افتح صفحة التنزيل",updateFail:"مقدرناش ندور على تحديث. راجع الاتصال وحاول تاني.",
+    lastChecked:(d)=>`آخر فحص ${d}`,currentVersion:(v)=>`النسخة الحالية ${v}`,
     rails:{"Trending Movies":"أفلام رائجة","Trending Series":"مسلسلات رائجة",Anime:"أنمي","Action Movies":"أفلام أكشن","Drama Series":"مسلسلات دراما","Comedy Movies":"أفلام كوميدية","Horror Movies":"أفلام رعب","Sci-Fi Movies":"أفلام خيال علمي","Thriller Movies":"أفلام إثارة","Romance Movies":"أفلام رومانسية","Animation Movies":"أفلام رسوم متحركة","Comedy Series":"مسلسلات كوميدية","Crime Movies":"أفلام جريمة","Adventure Movies":"أفلام مغامرات","Family Movies":"أفلام عائلية","Crime Series":"مسلسلات جريمة","Horror Series":"مسلسلات رعب","Sci-Fi Series":"مسلسلات خيال علمي","Romance Series":"مسلسلات رومانسية","Thriller Series":"مسلسلات إثارة"},
   },
 };
@@ -2859,6 +2867,45 @@ function releaseAudio8d(video) {
   }
   if (audio8dVideo === video) { audio8dVideo = null; audio8dEligible = false; audio8dCorsClean = false; }
 }
+
+// ---------- app updates (GitHub) ----------
+let updateState = { status: "idle", info: null, at: 0 };
+try { const u = JSON.parse(localStorage.getItem("mivo-update-check") || "null");
+  if (u && u.info) updateState = { status: "done", info: u.info, at: u.at || 0 }; } catch { /* ignore */ }
+async function checkForUpdates() {
+  if (!invoke) { toast(t("needApp"), "alert"); return; }
+  updateState = { ...updateState, status: "checking" };
+  render();
+  try {
+    const info = await invoke("check_update");
+    updateState = { status: "done", info, at: Date.now() };
+    try { localStorage.setItem("mivo-update-check",
+      JSON.stringify({ info, at: updateState.at })); } catch { /* quota */ }
+    toast(info.update_available ? t("updateAvailable")(info.latest_version)
+      : t("upToDate")(info.current_version), info.update_available ? "bell" : "check");
+  } catch (e) {
+    updateState = { ...updateState, status: "error" };
+    toast(t("updateFail"), "alert");
+    logEvent(`update check failed: ${e}`);
+  }
+  render();
+}
+function updateRow() {
+  const u = updateState, info = u.info;
+  const checking = u.status === "checking";
+  let desc = t("updatesBody");
+  if (checking) desc = t("checkingUpdates");
+  else if (u.status === "error") desc = t("updateFail");
+  else if (info) desc = `${info.update_available
+      ? t("updateAvailable")(info.latest_version)
+      : t("upToDate")(info.current_version)} · ${t("currentVersion")(info.current_version)}`
+    + (u.at ? ` · ${t("lastChecked")(new Date(u.at).toLocaleString(settings.lang === "ar" ? "ar-EG" : "en"))}` : "");
+  const btns = `<button class="btn s sm" data-a="check-updates" ${checking ? "disabled" : ""}>${esc(checking ? t("checkingUpdates") : t("checkUpdates"))}</button>`
+    + (info?.update_available && info.download_url
+      ? `<button class="btn p sm" data-a="download-update">${esc(info.source === "release" ? t("downloadUpdate") : t("openBuildPage"))}</button>` : "");
+  return sRow(t("updates"), desc, btns, "update github version download تحديث");
+}
+
 // ---------- Settings Center ----------
 // 12 sections, searchable, reusable controls. Safe settings apply
 // immediately; text/folder fields save or discard explicitly;
@@ -3070,7 +3117,7 @@ function settingsSection(sec, version, platform) {
         [["home", t("home")], ["discover", t("discover")], ["library", t("library")]])),
       sRow(t("sidebarCollapsed"), t("sidebarCollapsedBody"), sToggle("collapsed", t("sidebarCollapsed"))),
       sRow(t("spoilerBlur"), t("spoilersBody"), sToggle("spoilers", t("spoilerBlur"))),
-    ]);
+    ]) + sGroup([updateRow()]);
   } else if (sec === "appearance") {
     const swatches = `<span class="accent-row">${Object.entries(ACCENTS).map(([k, a]) =>
       `<button class="accent-sw ${settings.accent === k ? "on" : ""}" data-a="set-seg"
@@ -3269,7 +3316,7 @@ function settingsSection(sec, version, platform) {
       sRow(t("resetAll"), t("resetAllBody"), sBtn("set-reset-all", t("restoreDefaults"), "btn d sm", "alert")),
     ]);
   } else if (sec === "about") {
-    groups = setMatch(`${t("secAbout")} mivo ${version}`) ? `<div class="grp">
+    groups = setMatch(`${t("secAbout")} mivo ${version} ${t("updates")} update`) ? `<div class="grp">
       <div class="sr"><div style="display:flex;gap:16px;align-items:center">
         <span class="logo" style="font-weight:800;font-size:30px">m<span style="color:var(--red)">i</span>vo</span>
         <div><b style="font-size:18px">MIVO Desktop</b>
@@ -3277,7 +3324,7 @@ function settingsSection(sec, version, platform) {
       ${platform ? sRow(t("platform"), esc(platform), "") : ""}
       ${sRow(t("configVersion"), `v${settings.version} · ${t("localOnly")}`, "")}
       ${settingsPath ? sRow(t("configPath"), `<span dir="ltr">${esc(settingsPath)}</span>`, "") : ""}
-      ${sRow(t("about"), t("gpl"), "")}</div>` : "";
+      ${sRow(t("about"), t("gpl"), "")}${updateRow()}</div>` : "";
   }
   if (!groups) return "";
   const restore = SECTION_KEYS[sec].length
@@ -5772,6 +5819,13 @@ document.addEventListener("click", async (e) => {
     },
     "google-open": async () => {
       try { await invoke?.("open_external", { url: el.dataset.url }); }
+      catch (e) { toast(String(e), "alert"); }
+    },
+    "check-updates": () => checkForUpdates(),
+    "download-update": async () => {
+      const url = updateState.info?.download_url;
+      if (!url) return;
+      try { await invoke?.("open_external", { url }); }
       catch (e) { toast(String(e), "alert"); }
     },
     "google-import": () => {

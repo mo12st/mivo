@@ -2560,6 +2560,98 @@ fn app_info() -> AppInfo {
     }
 }
 
+#[derive(Debug, Clone, Serialize)]
+pub struct UpdateInfo {
+    pub current_version: String,
+    pub latest_version: String,
+    pub update_available: bool,
+    pub download_url: String,
+    pub page_url: String,
+    pub published_at: String,
+    pub source: String,
+}
+
+fn version_parts(v: &str) -> Vec<u64> {
+    v.trim().trim_start_matches('v')
+        .split(|c: char| !c.is_ascii_digit())
+        .filter(|x| !x.is_empty())
+        .map(|x| x.parse::<u64>().unwrap_or(0))
+        .collect()
+}
+fn version_newer(latest: &str, current: &str) -> bool {
+    let (a, b) = (version_parts(latest), version_parts(current));
+    for i in 0..a.len().max(b.len()) {
+        let (x, y) = (a.get(i).copied().unwrap_or(0), b.get(i).copied().unwrap_or(0));
+        if x != y { return x > y; }
+    }
+    false
+}
+
+/// Check for a newer desktop build on GitHub (public API, no token).
+/// Prefers a desktop installer asset (.exe/.msi) on a release; otherwise
+/// reads the version on main and points at the latest successful Windows
+/// build run, where the installer artifact lives.
+#[tauri::command]
+async fn check_update() -> Result<UpdateInfo, String> {
+    let current = env!("CARGO_PKG_VERSION").to_string();
+    let c = client()?;
+    let gh = |url: &str| c.get(url)
+        .header("Accept", "application/vnd.github+json")
+        .header("X-GitHub-Api-Version", "2022-11-28");
+    // 1) Release with a desktop installer asset.
+    if let Ok(resp) = gh("https://api.github.com/repos/mo12st/mivo/releases?per_page=20").send().await {
+        if let Ok(list) = resp.json::<Value>().await {
+            if let Some(releases) = list.as_array() {
+                for rel in releases {
+                    let assets = rel.get("assets").and_then(|a| a.as_array());
+                    let asset = assets.and_then(|a| a.iter().find(|x| {
+                        let n = s(x, "name").unwrap_or_default().to_lowercase();
+                        (n.ends_with(".exe") || n.ends_with(".msi")) && n.contains("mivo")
+                    }));
+                    if let Some(asset) = asset {
+                        let tag = s(rel, "tag_name").unwrap_or_default();
+                        let latest = tag.trim_start_matches('v').to_string();
+                        return Ok(UpdateInfo {
+                            update_available: version_newer(&latest, &current),
+                            current_version: current,
+                            latest_version: latest,
+                            download_url: s(asset, "browser_download_url").unwrap_or_default(),
+                            page_url: s(rel, "html_url").unwrap_or_default(),
+                            published_at: s(rel, "published_at").unwrap_or_default(),
+                            source: "release".to_string(),
+                        });
+                    }
+                }
+            }
+        }
+    }
+    // 2) Version on main + latest successful Windows build run.
+    let conf: Value = c.get("https://raw.githubusercontent.com/mo12st/mivo/main/mivo-desktop/src-tauri/tauri.conf.json")
+        .send().await.map_err(|e| e.to_string())?
+        .error_for_status().map_err(|e| e.to_string())?
+        .json().await.map_err(|e| e.to_string())?;
+    let latest = s(&conf, "version").ok_or("No version found on GitHub")?;
+    let mut page = "https://github.com/mo12st/mivo/actions/workflows/mivo-desktop-windows.yml".to_string();
+    let mut published = String::new();
+    if let Ok(resp) = gh("https://api.github.com/repos/mo12st/mivo/actions/workflows/mivo-desktop-windows.yml/runs?branch=main&status=success&per_page=1").send().await {
+        if let Ok(v) = resp.json::<Value>().await {
+            if let Some(run) = v.get("workflow_runs").and_then(|r| r.as_array()).and_then(|r| r.first()) {
+                if let Some(u) = s(run, "html_url") { page = u; }
+                published = s(run, "created_at").unwrap_or_default();
+            }
+        }
+    }
+    Ok(UpdateInfo {
+        update_available: version_newer(&latest, &current),
+        current_version: current,
+        latest_version: latest,
+        download_url: page.clone(),
+        page_url: page,
+        published_at: published,
+        source: "build".to_string(),
+    })
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let mut builder = tauri::Builder::default();
@@ -2628,7 +2720,7 @@ pub fn run() {
                 .build()?;
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![get_home, get_catalog_page, search_titles, get_details, get_manifest, get_streams, native_providers, provider_search, provider_links, provider_search_ext, provider_links_ext, extract_stream, fetch_repository, fetch_mega_repositories, cast_photos, search_subtitles, download_subtitle, search_subtitles_free, download_subtitle_free, google_sign_in, google_refresh, open_external, app_info, downloads::download_start, downloads::download_list, downloads::download_pause, downloads::download_resume, downloads::download_cancel, downloads::download_delete, downloads::download_get_dir, downloads::download_set_dir, settings::settings_get, settings::settings_set, settings::settings_defaults, settings::settings_reset])
+        .invoke_handler(tauri::generate_handler![get_home, get_catalog_page, search_titles, get_details, get_manifest, get_streams, native_providers, provider_search, provider_links, provider_search_ext, provider_links_ext, extract_stream, fetch_repository, fetch_mega_repositories, cast_photos, search_subtitles, download_subtitle, search_subtitles_free, download_subtitle_free, google_sign_in, google_refresh, open_external, app_info, check_update, downloads::download_start, downloads::download_list, downloads::download_pause, downloads::download_resume, downloads::download_cancel, downloads::download_delete, downloads::download_get_dir, downloads::download_set_dir, settings::settings_get, settings::settings_set, settings::settings_defaults, settings::settings_reset])
         .run(tauri::generate_context!())
         .expect("error while running Mivo desktop");
 }
