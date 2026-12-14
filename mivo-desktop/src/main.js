@@ -623,11 +623,16 @@ function filterData() {
   const q = D.q.trim().toLowerCase();
   const searching = !!q && SEARCH.key === q;
   const base = searching ? SEARCH.items : allItems;
+  // An active search shows its results regardless of the tab category /
+  // genre chips: catalog search metas carry no genre list, so e.g. an
+  // anime found from the Anime tab (genres: []) would otherwise be
+  // hidden by the Animation category check. Explicit year/rating
+  // filters below still apply.
   let a = base.filter((i) =>
-    (D.cat === "all" || (D.cat === "movie" && i.media_type === "movie" && (!isAnime(i) || D.genres.has("Animation"))) ||
+    (searching || D.cat === "all" || (D.cat === "movie" && i.media_type === "movie" && (!isAnime(i) || D.genres.has("Animation"))) ||
      (D.cat === "tv" && i.media_type === "series" && (!isAnime(i) || D.genres.has("Animation"))) || (D.cat === "anime" && isAnime(i))) &&
     (searching || !q || (i.title + " " + (i.genres || []).join(" ")).toLowerCase().includes(q)) &&
-    [...D.genres].every((g) => i.genres?.includes(g)) &&
+    (searching || [...D.genres].every((g) => i.genres?.includes(g))) &&
     ratingNum(i) >= D.rating &&
     (D.year === "any" || (D.year === "older" ? yearNum(i) < 2023 : yearNum(i) === +D.year)));
   if (searching && D.sort === "pop") return a; // relevance order
@@ -665,10 +670,20 @@ function paintResults() {
   const el = $("#results"); if (!el) return;
   const a = filterData();
   $("#rc").textContent = t("titles")(a.length);
-  const tail = EXP.done
-    ? (a.length ? `<div class="loadmore">${t("endCatalog")}</div>` : "")
+  // Query typed but its search has not landed yet: show the loader, not
+  // a false "no titles match" (EXP.done may still be set from the
+  // previous search/catalogue).
+  const q = D.q.trim().toLowerCase();
+  const pending = !!q && SEARCH.key !== q;
+  // No sentinel id while pending: the input debounce (or render, when
+  // arriving with a query) drives the search, not the scroll observer,
+  // so each keystroke does not fire a full smart search.
+  const tail = pending
+    ? `<div class="loadmore">${t("loadingMore")}</div>`
+    : EXP.done
+    ? (a.length && !q ? `<div class="loadmore">${t("endCatalog")}</div>` : "")
     : `<div class="loadmore" id="sentinel">${EXP.loading ? t("loadingMore") : ""}</div>`;
-  el.innerHTML = (!a.length && EXP.done
+  el.innerHTML = (!a.length && EXP.done && !pending
     ? Empty("search", t("noMatch"), t("noMatchBody"), `<button class="btn p sm" data-a="reset">${t("clearFilters")}</button>`)
     : D.mode === "grid" ? Grid(a)
     : a.map((i) => `<div class="lrow" data-a="open" data-id="${esc(i.id)}" data-type="${esc(i.media_type)}">
@@ -695,22 +710,37 @@ function exploreRequests(skip) {
   }));
 }
 async function loadMore() {
-  if (!invoke || EXP.loading || EXP.done) return;
   const key = exploreKey();
+  // A load for the current key is already running, or this catalogue is
+  // exhausted: nothing to do. A load for a *stale* key (query/category
+  // changed mid-flight) must not block the new one — previously the
+  // stale completion returned without clearing EXP.loading, so every
+  // later loadMore() was refused and "Loading more titles…" stuck
+  // forever with 0 titles.
+  if (EXP.key === key && (EXP.loading || EXP.done)) return;
   if (EXP.key !== key) { EXP.key = key; EXP.skip = 0; EXP.done = false; EXP.gen++; }
   const gen = EXP.gen;
+  if (!invoke) { EXP.done = true; EXP.loading = false; paintResults(); return; }
+  const q = D.q.trim();
+  if (q && SEARCH.key === q.toLowerCase()) {
+    // This query already searched (e.g. tab switch): results are in
+    // SEARCH, no pages to load.
+    EXP.done = true; EXP.loading = false; paintResults(); return;
+  }
   EXP.loading = true;
   const sent = $("#sentinel"); if (sent) sent.textContent = t("loadingMore");
-  const q = D.q.trim();
   if (q) {
     try {
       const items = await invoke("search_titles", { query: q });
-      if (gen !== EXP.gen) return;
+      if (gen !== EXP.gen) return; // superseded; newer load owns the flags
       SEARCH.key = q.toLowerCase();
       SEARCH.items = items || [];
       mergeItems(SEARCH.items);
-    } catch { SEARCH.key = q.toLowerCase(); SEARCH.items = []; }
-    EXP.done = true;
+    } catch {
+      if (gen !== EXP.gen) return;
+      SEARCH.key = q.toLowerCase(); SEARCH.items = [];
+    }
+    EXP.done = true; // search is one shot, no further pages
     EXP.loading = false;
     if (["discover", "movies", "tv", "anime"].includes(view)) paintResults();
     return;
@@ -723,7 +753,8 @@ async function loadMore() {
     mergeItems(pages.flat());
     EXP.skip += 50;
     if (total === 0 || pages.every((p) => p.length < 10)) EXP.done = true;
-  } catch { EXP.done = true; }
+  } catch { if (gen === EXP.gen) EXP.done = true; }
+  if (gen !== EXP.gen) return;
   EXP.loading = false;
   if (["discover", "movies", "tv", "anime"].includes(view)) paintResults();
 }
@@ -1670,8 +1701,12 @@ async function render() {
       clearTimeout(qTimer);
       qTimer = setTimeout(() => { resetExplore(); loadMore(); }, 500);
     });
-    q.addEventListener("keydown", (e) => { if (e.key === "Escape") { D.q = ""; q.value = ""; paintResults(); } });
+    q.addEventListener("keydown", (e) => { if (e.key === "Escape") { D.q = ""; q.value = ""; resetExplore(); paintResults(); loadMore(); } });
     if (D.q) q.focus();
+    // Arriving on a catalogue tab with a query whose search has not run
+    // (or a category change reset the explore state): run it now
+    // instead of leaving the pending loader up forever.
+    if (D.q.trim() && SEARCH.key !== D.q.trim().toLowerCase()) loadMore();
   }
 }
 function go(to) {
@@ -1813,10 +1848,10 @@ document.addEventListener("click", async (e) => {
       toast(added ? t("addedFav") : t("removedFav"), "heart");
       render();
     },
-    cat: () => { D.cat = el.dataset.k; resetExplore(); render(); },
-    genre: () => { const g = el.dataset.g; D.genres.has(g) ? D.genres.delete(g) : D.genres.add(g); el.classList.toggle("on"); resetExplore(); paintResults(); },
+    cat: () => { D.cat = el.dataset.k; resetExplore(); render(); loadMore(); },
+    genre: () => { const g = el.dataset.g; D.genres.has(g) ? D.genres.delete(g) : D.genres.add(g); el.classList.toggle("on"); resetExplore(); paintResults(); loadMore(); },
     view: () => { D.mode = el.dataset.k; render(); },
-    reset: () => { D.q = ""; D.genres.clear(); D.year = "any"; D.rating = 0; D.sort = "pop"; resetExplore(); render(); },
+    reset: () => { D.q = ""; D.genres.clear(); D.year = "any"; D.rating = 0; D.sort = "pop"; resetExplore(); render(); loadMore(); },
     lib: () => { libTab = el.dataset.k; render(); },
     rmhist: () => {
       localStorage.setItem("mivo-history", JSON.stringify(historyList().filter((h) => h.item.id !== id)));
