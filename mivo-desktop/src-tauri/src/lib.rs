@@ -2706,7 +2706,7 @@ pub fn run() {
         .setup(|app| {
             // Downloads init must never block window creation.
             let handle = app.handle().clone();
-            let _ = std::panic::catch_unwind(move || downloads::init(&handle));
+            let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(move || downloads::init(&handle)));
             // Window is built in Rust (not tauri.conf.json) so popup/new-window
             // requests from embed players (ad popups) can be denied at the
             // webview level, without sandboxing the embed iframe itself.
