@@ -5,9 +5,6 @@ html,body{height:100%}
 body{margin:0;background:var(--bg);color:var(--text);font:14px/1.5 Manrope,Cairo,system-ui,sans-serif;overflow:hidden;-webkit-font-smoothing:antialiased;display:flex;flex-direction:column}
 /* custom titlebar (window decorations off — no OS accent bar) */
 .titlebar{height:36px;flex:none;display:flex;align-items:stretch;background:var(--bg);border-bottom:1px solid var(--line);direction:ltr;user-select:none;-webkit-user-select:none;z-index:60}
-.tb-brand{display:flex;align-items:center;padding:0 14px}
-.tb-brand .logo{font-weight:800;font-size:15px;letter-spacing:-.02em;color:var(--text)}
-.tb-brand .logo i{font-style:normal;color:var(--red)}
 .tb-drag{flex:1;min-width:0}
 .tb-controls{display:flex;align-items:stretch;margin-left:auto}
 .tb-btn{width:46px;border:0;background:none;color:var(--muted);display:grid;place-items:center;transition:background var(--t),color var(--t)}
@@ -107,17 +104,13 @@ kbd{font:600 11px Manrope,sans-serif;background:rgba(255,255,255,.07);border-rad
    404 the img is removed and this remains — never a broken icon or
    an empty black box */
 .art-ph{position:absolute;inset:0;display:flex;flex-direction:column;justify-content:flex-end;gap:5px;padding:14px;background:radial-gradient(ellipse at 78% 18%,rgba(240,68,82,.28),transparent 60%),linear-gradient(155deg,var(--ph1,#761D2C),var(--ph2,#101012) 72%)}
-.art-ph .ph-mark{position:absolute;top:12px;inset-inline-start:14px;font-weight:800;font-size:15px;letter-spacing:-.02em;color:rgba(242,238,238,.92)}
-.art-ph .ph-mark i{font-style:normal;color:var(--red)}
 .art-ph b{font-size:16px;font-weight:800;line-height:1.15;letter-spacing:-.01em;color:var(--text);display:-webkit-box;-webkit-line-clamp:4;-webkit-box-orient:vertical;overflow:hidden;text-wrap:balance}
 .art-ph small{font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:rgba(242,238,238,.62)}
-.dposter .art-ph{padding:20px}.dposter .art-ph b{font-size:27px}.dposter .art-ph .ph-mark{font-size:19px}
+.dposter .art-ph{padding:20px}.dposter .art-ph b{font-size:27px}
 .slide .art-ph,.dback .art-ph{padding:clamp(24px,4vw,52px);justify-content:center;align-items:flex-end;text-align:end}
 .slide .art-ph b,.dback .art-ph b{font-size:clamp(26px,3.4vw,44px);max-width:14ch}
-.slide .art-ph .ph-mark,.dback .art-ph .ph-mark{top:20px;inset-inline-start:auto;inset-inline-end:24px;font-size:20px}
 [dir=rtl] .slide .art-ph,[dir=rtl] .dback .art-ph{align-items:flex-start;text-align:start}
 .sg .art-ph,.lrow .art-ph,.row .art-ph{padding:7px}.sg .art-ph b,.lrow .art-ph b,.row .art-ph b{font-size:10px;-webkit-line-clamp:3}
-.sg .art-ph .ph-mark,.lrow .art-ph .ph-mark,.row .art-ph .ph-mark{display:none}
 .sg .art-ph small,.lrow .art-ph small,.row .art-ph small{display:none}
 .er .th .art-ph{padding:10px}.er .th .art-ph b{font-size:13px}
 .art svg{width:100%;height:100%;display:block}
@@ -424,8 +417,7 @@ input[type=range]{accent-color:var(--red);width:180px}
 .pl video,.pl iframe{position:absolute;inset:0;width:100%;height:100%;border:0;background:#000}
 .pl .vid{cursor:default}
 .pbadge{background:var(--red);color:#fff;border-radius:6px;padding:2px 9px;font-size:11px;font-weight:800;letter-spacing:.06em;text-transform:uppercase}
-.brand{display:flex;align-items:center;gap:9px}.brand-gem{width:30px;height:30px;object-fit:contain}.tb-brand{display:flex;align-items:center;gap:7px}.tb-brand .brand-gem{width:20px;height:20px}.brand .logo{font-weight:800;font-size:22px;letter-spacing:-.02em}
-.brand .logo i{font-style:normal;color:var(--red)}
+.brand{display:flex;align-items:center;gap:9px}.brand-gem{width:34px;height:34px;object-fit:contain}
 .set-input{width:min(520px,100%);height:44px;border-radius:11px;background:var(--card);border:1px solid var(--line);padding-inline:14px;outline:0;color:var(--text)}
 .set-input:focus{border-color:rgba(240,68,82,.55)}
 .saved{color:#5fd08c;font-weight:700}
@@ -684,8 +676,6 @@ input[type=range]{accent-color:var(--red);width:180px}
 .month-nav .ib:disabled{opacity:.3;cursor:default}
 .share-card{max-width:560px;padding:34px 36px;border-radius:24px;border:1px solid rgba(255,255,255,.12);background:radial-gradient(130% 150% at 90% -30%,rgba(240,68,82,.45),transparent 55%),linear-gradient(150deg,var(--crimson),#202024 58%,#101012);box-shadow:0 30px 70px rgba(0,0,0,.5);animation:rise .4s var(--ease)}
 .sc-brand{display:flex;justify-content:space-between;align-items:center;color:#ffb3ba;font-weight:700}
-.sc-brand .logo{font-weight:800;font-size:22px;letter-spacing:-.02em;color:var(--text)}
-.sc-brand .logo i{font-style:normal;color:var(--red)}
 .sc-month{margin-top:22px;color:#ffb3ba;font-weight:800;letter-spacing:.06em;text-transform:uppercase;font-size:13px}
 .sc-hours{display:flex;align-items:baseline;gap:14px;margin:4px 0 20px}
 .sc-hours b{font-size:76px;font-weight:800;line-height:1;letter-spacing:-.03em}

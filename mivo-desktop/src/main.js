@@ -926,7 +926,7 @@ function renderSide() {
   const item = ([k, i]) => { const active = k === "downloads" ? downloadsList.filter((d) => d.status === "downloading" || d.status === "queued").length : 0;
     return `<button class="ni ${view === k ? "on" : ""}" data-a="nav" data-to="${k}" ${c ? `data-tip="${esc(t(k))}"` : ""}>${ic(i)}<span class="lbl">${t(k)}</span>${active ? `<span class="cnt">${active}</span>` : ""}</button>`; };
   $("#side").innerHTML = `
-    <div class="brand"><img class="brand-gem" src="logo-${accentKey()}.png" alt=""><span class="logo">m<i>i</i>vo</span></div>
+    <div class="brand"><img class="brand-gem" src="logo-${accentKey()}.png" alt="Mivo"></div>
     <nav class="nav">${NAV.map(item).join("")}</nav>
     <div class="sp"></div>
     <nav class="nav">${[["extensions","puzzle"],["settings","settings"]].map(item).join("")}</nav>
@@ -1012,7 +1012,7 @@ function applyAppearance(opts = {}) {
 // the other meta fields, other metahub sizes, the live.metahub host,
 // and metahub URLs built from the IMDb id when fields are missing.
 // When every candidate fails the <img> is removed and the placeholder
-// (gradient + title typography + mivo mark) is what remains.
+// (gradient + title typography) is what remains.
 const PH_GRADS = [["#761D2C", "#101012"], ["#B92D40", "#202024"], ["#28282D", "#101012"],
   ["#4A1420", "#16161A"], ["#202024", "#761D2C"], ["#101012", "#B92D40"]];
 const phGrad = (title) => {
@@ -1068,7 +1068,7 @@ const artImg = (i, backdrop, cls = "") => {
 const art = (i, backdrop) => {
   const [g1, g2] = phGrad(i.title);
   return `<div class="art"><div class="art-ph" style="--ph1:${g1};--ph2:${g2}" aria-hidden="true">
-    <span class="ph-mark">m<i>i</i>vo</span><b>${esc(i.title || "")}</b>
+    <b>${esc(i.title || "")}</b>
     ${i.year || i.genres?.length ? `<small>${esc([i.year, ...(i.genres || []).slice(0, 2)].filter(Boolean).join(" · "))}</small>` : ""}
     </div>${artImg(i, backdrop)}</div>`;
 };
@@ -2358,7 +2358,7 @@ function vWrapped() {
   const topTitle = st.topTitles[0];
   return `<div class="vin">${head}
     <section class="share-card" id="share-card">
-      <div class="sc-brand"><span class="logo">m<i>i</i>vo</span><span>${t("wrapped")}</span></div>
+      <div class="sc-brand"><img class="brand-gem" src="logo-${accentKey()}.png" alt="Mivo"><span>${t("wrapped")}</span></div>
       <div class="sc-month">${esc(monthLabel(month))}</div>
       <div class="sc-hours"><b>${fmtHours(st.hours)}</b><span>${t("hoursWatched")}${st.estimated ? " · " + t("estimated") : ""}</span></div>
       <div class="sc-grid">
@@ -2432,7 +2432,7 @@ async function copyWrapped() {
 }
 // Shareable PNG drawn on canvas (no external renderer): same real
 // numbers as the on-screen card.
-function downloadWrappedPng() {
+async function downloadWrappedPng() {
   const { month, st, arch } = wrappedData();
   const W = 1080, H = 1350, cv = document.createElement("canvas");
   cv.width = W; cv.height = H;
@@ -2447,8 +2447,12 @@ function downloadWrappedPng() {
   c.direction = rtl ? "rtl" : "ltr";
   c.textAlign = rtl ? "right" : "left";
   const font = (w, s) => `${w} ${s}px Cairo, Manrope, system-ui, sans-serif`;
-  c.fillStyle = "#F2EEEE"; c.font = font(800, 54);
-  c.fillText("mivo", x, 130);
+  try {
+    const gem = new Image();
+    await new Promise((res, rej) => { gem.onload = res; gem.onerror = rej;
+      gem.src = `logo-${accentKey()}.png`; });
+    c.drawImage(gem, rtl ? x - 84 : x, 62, 84, 84);
+  } catch { /* gem asset missing: card stays clean, no old wordmark */ }
   c.font = font(700, 34); c.fillStyle = "#ffb3ba";
   c.fillText(`${t("wrapped")} · ${monthLabel(month)}`, x, 195);
   c.fillStyle = "#F2EEEE"; c.font = font(800, 190);
@@ -3352,7 +3356,7 @@ function settingsSection(sec, version, platform) {
   } else if (sec === "about") {
     groups = setMatch(`${t("secAbout")} mivo ${version} ${t("updates")} update`) ? `<div class="grp">
       <div class="sr"><div style="display:flex;gap:16px;align-items:center">
-        <span class="logo" style="font-weight:800;font-size:30px">m<span style="color:var(--red)">i</span>vo</span>
+        <img class="brand-gem" src="logo-${accentKey()}.png" alt="Mivo" style="width:44px;height:44px">
         <div><b style="font-size:18px">MIVO Desktop</b>
         <small>${version ? `${t("version")} ${esc(version)}` : ""}</small></div></div></div>
       ${platform ? sRow(t("platform"), esc(platform), "") : ""}
