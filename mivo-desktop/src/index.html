@@ -5,47 +5,120 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <link rel="icon" href="logo-crimson.png">
   <title>Mivo</title>
+  <!-- Critical CSS, inline on purpose: the very first paint must be
+       the dark Mivo shell even if styles.css or the network is slow,
+       broken, or offline. Nothing here depends on a fetch. -->
+  <style>
+    html,body{height:100%}
+    body{margin:0;background:#101012;color:#F2EEEE;overflow:hidden;
+      font:14px/1.5 Manrope,Cairo,system-ui,-apple-system,"Segoe UI",sans-serif;
+      display:flex;flex-direction:column;color-scheme:dark}
+    .app{display:flex;flex:1;min-height:0;background:#101012}
+    #side{width:236px;flex:none;background:#151518;border-inline-end:1px solid rgba(255,255,255,.07)}
+    .col{flex:1;min-width:0;display:flex;flex-direction:column;background:#101012}
+    #top{height:64px;flex:none;background:#101012;border-bottom:1px solid rgba(255,255,255,.07)}
+    #view{flex:1;overflow-y:auto;overflow-x:hidden;background:#101012;position:relative}
+    .boot{display:flex;flex-direction:column;align-items:center;justify-content:center;
+      gap:18px;height:100%;min-height:320px;text-align:center;padding:48px}
+    .boot img{width:72px;height:72px;border-radius:18px}
+    .boot b{font-size:22px;font-weight:800;letter-spacing:.14em}
+    .boot span{color:#99999F;font-weight:600}
+    .boot-bar{width:180px;height:4px;border-radius:99px;background:#202024;overflow:hidden}
+    .boot-bar i{display:block;height:100%;width:40%;border-radius:99px;background:#F04452;
+      animation:boot-slide 1.1s ease-in-out infinite alternate}
+    @keyframes boot-slide{from{transform:translateX(-60%)}to{transform:translateX(210%)}}
+    .pl{display:none}
+    #boot-error{position:fixed;inset:0;z-index:9999;background:rgba(16,16,18,.94);
+      display:grid;place-items:center;padding:24px}
+    #boot-error[hidden]{display:none}
+    #boot-error .box{max-width:560px;width:100%;background:#202024;color:#F2EEEE;
+      border:1px solid #F04452;border-radius:16px;padding:24px}
+    #boot-error pre{white-space:pre-wrap;word-break:break-word;max-height:220px;overflow:auto;
+      background:#101012;border-radius:10px;padding:12px;font-size:12px}
+    #boot-error button{margin-top:14px;padding:10px 20px;border-radius:10px;border:0;
+      background:#F2EEEE;color:#101012;font-weight:700;cursor:pointer}
+  </style>
+  <!-- Fonts are decoration only: loaded async, never render-blocking.
+       If Google Fonts is unreachable the system stack above is used. -->
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800&family=Manrope:wght@400;500;600;700;800&display=swap" media="print" onload="this.media='all'">
   <link rel="stylesheet" href="styles.css" />
-  <script defer src="https://cdn.jsdelivr.net/npm/hls.js@1"></script>
+  <!-- No external script in <head>: a deferred CDN script (hls.js)
+       blocks every later deferred script in order, so a hanging CDN
+       used to be able to stop main.js from ever running and leave a
+       blank white window. hls.js is now loaded lazily by main.js
+       after boot, only for playback. -->
 </head>
 <body>
   <div class="app" id="app">
     <aside id="side"></aside>
-    <div class="col"><header id="top"></header><main id="view"><div style="padding:48px;color:#F2EEEE;font-family:Manrope,sans-serif">Mivo…</div></main></div>
+    <div class="col"><header id="top"></header><main id="view">
+      <div class="boot" id="boot">
+        <img src="logo-crimson.png" alt="">
+        <b>MIVO</b>
+        <div class="boot-bar"><i></i></div>
+        <span>Loading…</span>
+      </div>
+    </main></div>
   </div>
   <div class="pl" id="player"></div>
   <div id="layer"></div>
   <div id="toasts" aria-live="polite"></div>
-  <div id="boot-error" hidden style="position:fixed;inset:auto 16px 16px 16px;z-index:9999;background:#202024;color:#F2EEEE;border:1px solid #F04452;border-radius:12px;padding:16px;font-family:Manrope,sans-serif">
-    <strong>Mivo hit a startup error</strong>
-    <pre id="boot-error-msg" style="white-space:pre-wrap;word-break:break-word;max-height:160px;overflow:auto"></pre>
-    <div>Details were written to <code>%APPDATA%\Mivo\crash.log</code></div>
-    <button onclick="location.reload()" style="margin-top:10px;padding:8px 16px;border-radius:8px;border:0;background:#F2EEEE;color:#101012;cursor:pointer">Reload</button>
+  <div id="boot-error" hidden>
+    <div class="box">
+      <strong>Mivo hit a startup error</strong>
+      <pre id="boot-error-msg"></pre>
+      <div>Details were written to <code>%APPDATA%\Mivo\crash.log</code></div>
+      <button onclick="location.reload()">Reload</button>
+    </div>
   </div>
   <script>
-    // Startup guard: a JS error must show an overlay, never a dead
-    // window. Registered before main.js so even a main.js parse
-    // failure is reported. Also forwards to the Rust crash.log.
+    // Startup guard: a JS error must show a visible overlay, never a
+    // dead/blank window. Registered before main.js so even a main.js
+    // parse/load failure is reported. Also forwards to crash.log.
     window.__mivoBootError = function (msg) {
       try {
-        if (window.__mivoBooted) throw new Error("post-boot: log only");
         var box = document.getElementById("boot-error");
         var pre = document.getElementById("boot-error-msg");
-        if (box && pre) { pre.textContent += String(msg) + "\n"; box.hidden = false; }
+        if (box && pre && !window.__mivoBooted) {
+          pre.textContent += String(msg) + "\n";
+          box.hidden = false;
+        }
       } catch (e) { /* overlay is best-effort */ }
       try {
         window.__TAURI__?.core?.invoke?.("app_log", { level: "error", message: String(msg) });
       } catch (e) { /* logging is best-effort */ }
     };
     window.addEventListener("error", function (e) {
+      // Resource errors (img/script/link) have a target but no message;
+      // a failed main.js/styles.css must still surface, other assets not.
+      var t = e.target;
+      if (t && t !== window && t.tagName) {
+        var src = t.src || t.href || "";
+        if (/main\.js|styles\.css/.test(src))
+          window.__mivoBootError("failed to load " + src);
+        return;
+      }
       window.__mivoBootError((e.message || "script error") + (e.filename ? " @ " + e.filename + ":" + e.lineno : ""));
-    });
+    }, true);
     window.addEventListener("unhandledrejection", function (e) {
       window.__mivoBootError("unhandled rejection: " + (e.reason?.stack || e.reason || "unknown"));
     });
+    // Watchdog: if the UI has not painted real chrome shortly after
+    // launch, say so on screen (and in crash.log) instead of sitting
+    // on a blank window forever.
+    setTimeout(function () {
+      if (!window.__mivoMainParsed)
+        window.__mivoBootError("main.js did not run within 4s (script load blocked or failed)");
+    }, 4000);
+    setTimeout(function () {
+      if (!window.__mivoBooted && document.getElementById("boot"))
+        window.__mivoBootError("startup did not finish within 20s (content/settings load stuck)");
+    }, 20000);
   </script>
-  <script defer src="main.js"></script>
+  <!-- Plain script at end of body, no defer: DOM above is parsed,
+       execution is immediate and cannot be queued behind any other
+       deferred/network script. -->
+  <script src="main.js"></script>
 </body>
 </html>

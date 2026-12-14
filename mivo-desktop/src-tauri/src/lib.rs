@@ -2764,6 +2764,28 @@ fn present_main_window(window: &tauri::WebviewWindow, reason: &str) {
     // v0.5.3: normal decorated window, presented maximized so it
     // cannot hide off-screen/behind; restore bounds are centered
     // below first, so un-maximizing lands mid-screen.
+    // Never set_position/set_size on a maximized window: on Windows
+    // that can un-maximize/move it mid-present. Geometry below is
+    // only for the restore bounds of a non-maximized window.
+    if window.is_maximized().unwrap_or(false) {
+        let _ = window.show();
+        let _ = window.set_always_on_top(true);
+        let _ = window.set_focus();
+        log_window_state(window, &format!("{reason}:after-maximized"));
+        let w = window.clone();
+        std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_millis(600));
+            let _ = w.show();
+            let _ = w.unminimize();
+            let _ = w.maximize();
+            let _ = w.set_focus();
+            std::thread::sleep(std::time::Duration::from_millis(1200));
+            let _ = w.set_always_on_top(false);
+            let _ = w.set_focus();
+            log_window_state(&w, "present:settled");
+        });
+        return;
+    }
     if let Some(monitor) = window.primary_monitor().ok().flatten()
         .or_else(|| window.current_monitor().ok().flatten())
     {
@@ -2832,6 +2854,7 @@ fn build_main_window(app: &tauri::AppHandle) -> Result<(), String> {
         .resizable(true)
         .decorations(true)
         .transparent(false)
+        .background_color(tauri::window::Color(16, 16, 18, 255))
         .skip_taskbar(false)
         .maximized(true)
         .theme(Some(tauri::Theme::Dark))
@@ -2855,6 +2878,7 @@ fn build_main_window(app: &tauri::AppHandle) -> Result<(), String> {
         .inner_size(1280.0, 800.0)
         .decorations(true)
         .transparent(false)
+        .background_color(tauri::window::Color(16, 16, 18, 255))
         .skip_taskbar(false)
         .maximized(true)
         .center()
@@ -2877,6 +2901,7 @@ fn build_main_window(app: &tauri::AppHandle) -> Result<(), String> {
         .title("Mivo")
         .decorations(true)
         .transparent(false)
+        .background_color(tauri::window::Color(16, 16, 18, 255))
         .skip_taskbar(false)
         .visible(true)
         .focused(true)
@@ -2905,6 +2930,8 @@ fn build_main_window(app: &tauri::AppHandle) -> Result<(), String> {
 // from some unrelated process that happens to hold the port.
 const SINGLE_INSTANCE_ADDR: &str = "127.0.0.1:47829";
 static APP_HANDLE: std::sync::OnceLock<tauri::AppHandle> = std::sync::OnceLock::new();
+static USER_CLOSE_REQUESTED: std::sync::atomic::AtomicBool =
+    std::sync::atomic::AtomicBool::new(false);
 
 /// Returns true if this process is the primary instance (listener
 /// spawned), false if an existing instance was notified and this
@@ -2974,25 +3001,12 @@ pub fn run() {
     if !claim_single_instance() {
         return;
     }
-    let mut builder = tauri::Builder::default();
-    // Single instance: a second launch must not spawn another window
-    // (taskbar filled with identical Mivo icons). The plugin closes
-    // the new instance and runs this callback in the existing one.
-    // NOTE: that also means a wedged/zombie first instance (process
-    // alive, window gone) makes every later launch "open then close"
-    // instantly. The callback therefore rebuilds the window if it is
-    // missing, and both sides log, so crash.log shows which case it
-    // was: a launch line with no setup line after it = this plugin
-    // handed off to an existing instance.
-    #[cfg(desktop)]
-    {
-        builder = builder.plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
-            log_line("boot", "second launch received by existing instance; focusing main window");
-            if let Err(e) = build_main_window(app) {
-                log_line("boot", &format!("second-launch window rebuild failed: {e}"));
-            }
-        }));
-    }
+    // Single instance is enforced ONLY by our own rendezvous above.
+    // The tauri single-instance plugin used to run as a second,
+    // competing guard: if an old instance was still alive it exited
+    // the new launch and focused the old window, which reads as
+    // "opens white, then closes immediately". Do not re-add it.
+    let builder = tauri::Builder::default();
     let app = builder
         .register_asynchronous_uri_scheme_protocol("mivo-stream", |_ctx, request, responder| {
             let uri = request.uri().to_string();
@@ -3064,14 +3078,32 @@ pub fn run() {
         }
     };
     log_line("boot", "entering event loop");
-    app.run(|_app, event| match event {
+    let boot_at = std::time::Instant::now();
+    app.run(move |app, event| match event {
         tauri::RunEvent::Ready => log_line("boot", "event loop ready"),
-        tauri::RunEvent::ExitRequested { code, .. } => {
-            log_line("boot", &format!("exit requested code={code:?}"))
+        tauri::RunEvent::ExitRequested { code, api, .. } => {
+            let early = boot_at.elapsed() < std::time::Duration::from_secs(15);
+            let user_close = USER_CLOSE_REQUESTED.load(std::sync::atomic::Ordering::SeqCst);
+            log_line("boot", &format!(
+                "exit requested code={code:?} early={early} user_close={user_close}"));
+            if early && !user_close {
+                // Nothing in Mivo asks to exit at boot. Refuse a
+                // mystery early exit and re-present the window
+                // instead of vanishing right after opening.
+                api.prevent_exit();
+                log_line("boot", "early exit prevented; re-presenting main window");
+                let handle = app.clone();
+                let _ = app.clone().run_on_main_thread(move || {
+                    if let Err(e) = build_main_window(&handle) {
+                        log_line("boot", &format!("early-exit re-present failed: {e}"));
+                    }
+                });
+            }
         }
         tauri::RunEvent::Exit => log_line("boot", "event loop exited"),
         tauri::RunEvent::WindowEvent { label, event, .. } => match event {
             tauri::WindowEvent::CloseRequested { .. } => {
+                USER_CLOSE_REQUESTED.store(true, std::sync::atomic::Ordering::SeqCst);
                 log_line("window", &format!("close requested ({label})"))
             }
             tauri::WindowEvent::Destroyed => {

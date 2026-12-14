@@ -2,10 +2,34 @@
 // wired to real catalog data via Rust commands (get_home/get_details).
 // No sample data, no provider names on the surface.
 "use strict";
+window.__mivoMainParsed = true;
 const invoke = window.__TAURI__?.core?.invoke;
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+// hls.js is playback-only and loaded lazily: it must never sit in
+// the boot path (a deferred CDN script blocks later deferred
+// scripts in order, so a hanging CDN once could blank the window).
+let hlsLoadPromise = null;
+function ensureHls(timeoutMs = 8000) {
+  if (window.Hls) return Promise.resolve(true);
+  if (!hlsLoadPromise) {
+    hlsLoadPromise = new Promise((resolve) => {
+      const sc = document.createElement("script");
+      sc.src = "https://cdn.jsdelivr.net/npm/hls.js@1";
+      sc.async = true;
+      sc.onload = () => resolve(!!window.Hls);
+      sc.onerror = () => { hlsLoadPromise = null; resolve(false); };
+      document.head.appendChild(sc);
+    });
+  }
+  return Promise.race([hlsLoadPromise,
+    new Promise((r) => setTimeout(() => r(!!window.Hls), timeoutMs))]);
+}
+// Race any boot invoke against a deadline so a hung command can
+// never leave the shell on the loading screen forever.
+const bootTimeout = (promise, ms, label) => Promise.race([promise,
+  new Promise((_, rej) => setTimeout(() => rej(new Error(label + " timed out")), ms))]);
 
 // ---------- icons (from design) ----------
 const P = {home:'M3 11l9-8 9 8v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z',compass:'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM15.5 8.5l-2 5-5 2 2-5z',film:'M4 4h16v16H4zM8 4v16M16 4v16M4 9h4M16 9h4M4 15h4M16 15h4',tv:'M3 7h18v12H3zM8 3l4 4 4-4',spark:'M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8zM19 16l.8 2.2L22 19l-2.2.8L19 22l-.8-2.2L16 19l2.2-.8z',library:'M4 4h4v16H4zM10 4h4v16h-4zM16.5 5.5l3.5.9-3.6 13.6-3.4-.9z',clock:'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 7v5l3 2',download:'M12 4v11M7 11l5 5 5-5M5 20h14',puzzle:'M10 4a2 2 0 1 1 4 0v2h4v4h-2a2 2 0 1 0 0 4h2v4h-4v-2a2 2 0 1 0-4 0v2H6v-4h2a2 2 0 1 0 0-4H6V6h4z',settings:'M4 7h10M18 7h2M4 17h2M10 17h10M16 4v6M8 14v6',search:'M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14zM21 21l-4.5-4.5',play:'M7 4.5v15l13-7.5z',pause:'M7 5h3.5v14H7zM13.5 5H17v14h-3.5z',plus:'M12 5v14M5 12h14',check:'M5 12.5l4.5 4.5L19 7.5',bookmark:'M6 4h12v17l-6-4-6 4z',heart:'M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.5A4 4 0 0 1 19 10c0 5.6-7 10-7 10z',star:'M12 3.5l2.7 5.6 6.1.8-4.5 4.2 1.1 6-5.4-3-5.4 3 1.1-6L3.2 9.9l6.1-.8z',chevL:'M15 5l-7 7 7 7',chevR:'M9 5l7 7-7 7',x:'M6 6l12 12M18 6L6 18',vol:'M4 10v4h4l5 4V6L8 10zM16.5 9a4 4 0 0 1 0 6M19 6.5a8 8 0 0 1 0 11',mute:'M4 10v4h4l5 4V6L8 10zM17 9l5 6M22 9l-5 6',full:'M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5',side:'M3 5h18v14H3zM9 5v14',grid:'M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z',rows:'M4 5h16v5H4zM4 14h16v5H4z',info:'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 11v6M12 7.5h.01',trash:'M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13',folder:'M3 6h6l2 2h10v11H3z',alert:'M12 4l10 17H2zM12 10v5M12 18h.01',globe:'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM3 12h18M12 3c3 3 3 15 0 18M12 3c-3 3-3 15 0 18',box:'M3 7l9-4 9 4v10l-9 4-9-4zM3 7l9 4 9-4M12 11v10',user:'M12 12a4.5 4.5 0 1 0 0-9 4.5 4.5 0 0 0 0 9zM4.5 21a7.5 7.5 0 0 1 15 0',keys:'M3 7h18v10H3zM7 11h.01M11 11h.01M15 11h.01M7 14h10',b10:'M4 12a8 8 0 1 0 3-6.2M4 4v4h4',f10:'M20 12a8 8 0 1 1-3-6.2M20 4v4h-4',subs:'M3 5h18v14H3zM7 15h4M13.5 15H17M7 11.5h2.5M12 11.5h5',layers:'M12 3l9 5-9 5-9-5zM3 13l9 5 9-5',next:'M6 5l8 7-8 7zM17 5v14',pip:'M3 5h18v14H3zM12 12h6v4h-6z',mini:'M4 4h16v12H4zM12 16v4M8 20h8',gauge:'M4 15a8 8 0 1 1 16 0M12 15l4-5M3 19h18',dna:'M8 3c0 6 8 6 8 9s-8 3-8 9M16 3c0 6-8 6-8 9s8 3 8 9M8.5 6h7M8.5 18h7M10 12h4',copy:'M9 9h11v11H9zM5 15H4V4h11v1',bell:'M6 16v-5a6 6 0 0 1 12 0v5l1.5 3h-15zM10 21a2.2 2.2 0 0 0 4 0',shield:'M12 3l7 3v5c0 5-3 8.5-7 10-4-1.5-7-5-7-10V6zM9 12l2 2 4-4',eye:'M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6S2 12 2 12zM12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6z',eyeOff:'M4 4l16 16M9.9 5.2A9.5 9.5 0 0 1 12 5c6.5 0 10 7 10 7a17 17 0 0 1-3.2 3.8M6.1 6.9A16.5 16.5 0 0 0 2 12s3.5 7 10 7a9.6 9.6 0 0 0 3-.5M9.9 9.9a3 3 0 0 0 4.2 4.2'};
@@ -391,7 +415,7 @@ async function syncSettingsFromRust() {
   try {
     let legacy = null;
     try { legacy = JSON.parse(localStorage.getItem("mivo-settings") || "null"); } catch { /* none */ }
-    const info = await invoke("settings_get", { legacy });
+    const info = await bootTimeout(invoke("settings_get", { legacy }), 4000, "settings_get");
     if (info?.settings) {
       Object.assign(settings, info.settings);
       settings.subStyle = { ...SETTINGS_DEFAULTS.subStyle, ...(settings.subStyle || {}) };
@@ -4330,7 +4354,10 @@ async function openPlayer(item, opts = {}) {
     }
   }
   if (opts.streamUrl && opts.embed) return renderEmbedPlayer(full, opts.streamUrl, opts);
-  if (opts.streamUrl) return renderVideoPlayer(full, opts.streamUrl, opts);
+  if (opts.streamUrl) {
+    if (opts.hls || /\.m3u8(\?|$)/i.test(opts.streamUrl)) await ensureHls();
+    return renderVideoPlayer(full, opts.streamUrl, opts);
+  }
   if (opts.trailerOnly && full.trailer_youtube_id) return renderTrailerPlayer(full);
   if (settings.streamUrl && item.id === "__test__") return renderVideoPlayer(full, settings.streamUrl);
   if (full.trailer_youtube_id) return renderTrailerPlayer(full);
@@ -6149,11 +6176,14 @@ async function load() {
   }
   skeleton();
   try {
-    home = await invoke("get_home");
+    home = await bootTimeout(invoke("get_home"), 20000, "get_home");
     const seen = new Set();
     allItems = home.rails.flatMap((r) => r.items).filter((i) => !seen.has(i.id) && seen.add(i.id));
     view = ["home", "discover", "library"].includes(settings.startup) ? settings.startup : "home";
-    render();
+    try { render(); } catch (e) {
+      window.__mivoBootError?.("render failed: " + (e?.stack || e));
+      throw e;
+    }
   } catch (err) {
     $("#view").innerHTML = Empty("alert", typeof err === "string" ? err : t("loadFail"), "",
       `<button class="btn p" data-a="retry">${t("retry")}</button>`);
@@ -6195,6 +6225,11 @@ bootStep("lang", applyLang);
 bootStep("appearance", () => applyAppearance());
 bootStep("titlebar", initTitlebar);
 bootStep("paint", () => { renderSide(); renderTop(); skeleton(); });
+if (!document.querySelector("#side .brand")) {
+  // Paint step failed or produced nothing: keep the dark boot shell
+  // visible and surface the error instead of a blank window.
+  window.__mivoBootError?.("first paint produced no sidebar");
+}
 const afterPaint = (fn) => requestAnimationFrame(() => setTimeout(fn, 0));
 afterPaint(async () => {
   bootLog("first frame painted; starting deferred init");
@@ -6208,6 +6243,7 @@ afterPaint(async () => {
     bootLog("boot complete");
   }));
   afterPaint(() => {
+    ensureHls(15000); // warm playback lib off the boot path
     bootStep("downloads", () => { initDownloads().catch((e) => logEvent("downloads failed: " + e)); });
     bootStep("google", refreshGoogle);
     if (settings.notifyNewEpisodes) bootStep("episodes", () => checkNewEpisodes(false));
