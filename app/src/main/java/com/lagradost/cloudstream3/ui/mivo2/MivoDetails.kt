@@ -1204,14 +1204,18 @@ private fun EpisodeCard(
     onClick: () -> Unit,
 ) {
     val episode = row.episode
+    // runTime/date are mutable vars on Episode, so smart-cast doesn't apply;
+    // capture them in locals first.
+    val runTime = episode.runTime
+    val date = episode.date
     val caption = when {
-        (row.progress ?: 0f) in 0.01f..0.95f && episode.runTime != null ->
-            "فاضل ${((1f - (row.progress ?: 0f)) * episode.runTime).toInt()} دقيقة"
+        (row.progress ?: 0f) in 0.01f..0.95f && runTime != null ->
+            "فاضل ${((1f - (row.progress ?: 0f)) * runTime).toInt()} دقيقة"
         (row.progress ?: 0f) in 0.01f..0.95f -> "بدأتها قبل كده"
         row.watched -> "اتشافت"
-        episode.runTime != null -> "${episode.runTime} دقيقة"
-        episode.date != null -> SimpleDateFormat("d MMM yyyy", Locale("ar"))
-            .format(Date(episode.date))
+        runTime != null -> "$runTime دقيقة"
+        date != null -> SimpleDateFormat("d MMM yyyy", Locale("ar"))
+            .format(Date(date))
         else -> null
     }
     Row(
