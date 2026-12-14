@@ -81,7 +81,7 @@ const STR = {
     gOrManual:"Or paste the Client ID manually:",
     gAdvanced:"Advanced",gAdvancedBody:"Use your own Google OAuth client instead of the built-in one.",
     loadingMore:"Loading more titles…",endCatalog:"You reached the end of this catalogue.",
-    findingBest:"Finding the best server…",switchingServer:"Switching to another server…",nextServer:"Next server",
+    findingBest:"Finding the best server…",findingProgress:(sec,n)=>`${sec}s · ${n} server${n===1?"":"s"} found`,switchingServer:"Switching to another server…",nextServer:"Next server",
     audioSubs:"Audio & Subtitles",audio:"Audio / Dubbing",subtitles:"Subtitles",dubOriginal:"Original audio",dubArabic:"Arabic dub",dubEnglish:"English dub",
     subOff:"Off",subArabic:"Arabic",subEnglish:"English",subSearch:"Search subtitles online",subNone:"No subtitles found online for this title.",
     subLoaded:"Subtitles loaded",subFail:"Could not load subtitles.",noDubSource:"No source with that dubbing was found; keeping current audio.",
@@ -161,7 +161,7 @@ const STR = {
     gOrManual:"أو الصق الـClient ID يدويًا:",
     gAdvanced:"إعدادات متقدمة",gAdvancedBody:"استخدم OAuth client بتاعك بدل المدمج في التطبيق.",
     loadingMore:"جارٍ تحميل عناوين أكتر…",endCatalog:"وصلت لنهاية الكتالوج ده.",
-    findingBest:"جارٍ البحث عن أفضل سيرفر…",switchingServer:"جارٍ التحويل لسيرفر تاني…",nextServer:"السيرفر التالي",
+    findingBest:"جارٍ البحث عن أفضل سيرفر…",findingProgress:(sec,n)=>`${sec} ث · لقينا ${n} سيرفر`,switchingServer:"جارٍ التحويل لسيرفر تاني…",nextServer:"السيرفر التالي",
     audioSubs:"الصوت والترجمة",audio:"الصوت / الدبلجة",subtitles:"الترجمة",dubOriginal:"الصوت الأصلي",dubArabic:"دبلجة عربي",dubEnglish:"دبلجة إنجليزي",
     subOff:"إيقاف",subArabic:"عربي",subEnglish:"إنجليزي",subSearch:"ابحث عن ترجمة على النت",subNone:"لا توجد ترجمة على النت للعنوان ده.",
     subLoaded:"اتحمّلت الترجمة",subFail:"مقدرناش نحمّل الترجمة.",noDubSource:"ملقيناش مصدر بالدبلجة دي؛ هنكمل بالصوت الحالي.",
@@ -1127,6 +1127,10 @@ async function vDetails(id, mediaType) {
   }
   if (!item) return Empty("alert", t("noMatch"), t("noMatchBody"), `<button class="btn p sm" data-a="nav" data-to="home">${t("home")}</button>`);
   currentItem = item;
+  // Hunt for servers in the background while the user reads Details;
+  // by the time they press Play the candidates are usually cached.
+  const nx0 = (item.episodes || []).length ? nextEpisode(item) : null;
+  prefetchCandidates(item, nx0 ? { ...nx0, label: `S${nx0.season} E${nx0.episode}` } : null);
   const sim = await similarFor(item);
   const rel = sim.slice(0, 12);
   const rec = sim.slice(12, 24);
@@ -1537,6 +1541,36 @@ const dubMatch = (c, lang) => {
 const withTimeout = (p, ms) => Promise.race([p, new Promise((r) => setTimeout(() => r(null), ms))]);
 const candidateCache = new Map();
 const workKey = (item, episode) => `${item.id}:${episode ? episode.season + "x" + episode.episode : "movie"}`;
+// Persistent candidate cache: replaying a title is instant instead of
+// re-searching hundreds of sources. Signed stream URLs expire, so
+// entries live 2 hours; the list is capped and pruned oldest-first.
+const CAND_TTL = 2 * 60 * 60 * 1000;
+const candStore = () => { try { return JSON.parse(localStorage.getItem("mivo.candidateCache") || "{}"); } catch { return {}; } };
+function loadPersistedCandidates(item, episode) {
+  const key = workKey(item, episode);
+  const entry = candStore()[key];
+  if (!entry?.candidates?.length) return null;
+  if (Date.now() - entry.at > CAND_TTL) return null;
+  const list = entry.candidates.filter((c) => c.url);
+  if (settings.streamUrl && item.id !== "__test__")
+    list.unshift({ url: settings.streamUrl, kind: "direct", label: t("customStreamRow"),
+      source: t("customStreamRow"), order: 0 });
+  return { candidates: rankCandidates(list, rememberedSource(item, episode)), at: entry.at };
+}
+function persistCandidates(key, candidates) {
+  try {
+    const all = candStore();
+    const now = Date.now();
+    for (const k of Object.keys(all))
+      if (now - (all[k].at || 0) > CAND_TTL) delete all[k];
+    // The custom-stream row depends on current settings; never persist it.
+    all[key] = { at: now, candidates: candidates
+      .filter((c) => c.url !== settings.streamUrl).slice(0, 30) };
+    const keys = Object.keys(all).sort((a, b) => all[b].at - all[a].at);
+    for (const k of keys.slice(40)) delete all[k];
+    localStorage.setItem("mivo.candidateCache", JSON.stringify(all));
+  } catch { try { localStorage.removeItem("mivo.candidateCache"); } catch { /* ignore */ } }
+}
 const rememberedSource = (item, episode) => {
   try { return JSON.parse(localStorage.getItem("mivo.workingSource") || "{}")[workKey(item, episode)] || ""; }
   catch { return ""; }
@@ -1556,9 +1590,10 @@ function rankCandidates(list, preferred = "") {
     : (c.hls || /\.m3u8/i.test(c.rawUrl || c.url)) ? 3
     : /\.mp4/i.test(c.rawUrl || c.url) ? 2 : 1;
   return [...list].sort((a, b) =>
+    // The server that worked last time goes first, instantly.
+    ((b.url === preferred) - (a.url === preferred)) ||
     (dubMatch(b, settings.dubLang) - dubMatch(a, settings.dubLang)) ||
     (qScore(b) - qScore(a)) ||
-    ((b.url === preferred) - (a.url === preferred)) ||
     (seekRank(b) - seekRank(a)) ||
     (kindRank(a) - kindRank(b)) ||
     ((a.order ?? 99) - (b.order ?? 99)));
@@ -1573,9 +1608,35 @@ function refreshCandidateSheet() {
   sheetRefreshAt = now;
   if ($("#src-body") && playCtx) openCandidateSheet();
 }
-async function collectCandidates(item, episode) {
+const inflightCandidates = new Map();
+// One hunt per title+episode at a time: Details prefetch and Play
+// share it, so pressing Play mid-prefetch waits only for what's left.
+function collectCandidates(item, episode, opts = {}) {
+  const key = workKey(item, episode);
+  const existing = inflightCandidates.get(key);
+  if (existing) {
+    if (opts.onProgress) existing.run.onProgress = opts.onProgress;
+    return existing.promise;
+  }
+  const run = { key, status: new Map(), done: false,
+    startedAt: Date.now(), onProgress: opts.onProgress || null };
+  const promise = collectCandidatesInner(item, episode, run)
+    .finally(() => inflightCandidates.delete(key));
+  inflightCandidates.set(key, { promise, run });
+  return promise;
+}
+// Background hunt when Details opens, so Play is usually instant.
+function prefetchCandidates(item, episode = null) {
+  if (!invoke || !item?.id) return;
+  if (candidateCache.get(workKey(item, episode))?.candidates?.length) return;
+  if (loadPersistedCandidates(item, episode)) return;
+  // One background hunt at a time: browsing Details rapidly must not
+  // stack hundreds of plugin searches per title.
+  if (inflightCandidates.size) return;
+  collectCandidates(item, episode).catch(() => {});
+}
+async function collectCandidatesInner(item, episode, run) {
   const out = [];
-  const run = { key: workKey(item, episode), status: new Map(), done: false };
   lastSourceRun = run;
   const setStatus = (key, name, state, extra = {}) => {
     run.status.set(key, { name, state, ...extra });
@@ -1617,13 +1678,13 @@ async function collectCandidates(item, episode) {
       for (const q of queries) {
         let results = null;
         try { results = await withTimeout(invoke("provider_search",
-          { provider: prov.internalName, query: q }), 9000); } catch { /* failed */ }
+          { provider: prov.internalName, query: q }), 4000); } catch { /* failed */ }
         if (results) responded = true;
         const scored = scoreResults(results);
         if (!scored.length) continue;
         let links = null;
         try { links = await withTimeout(invoke("provider_links",
-          { provider: prov.internalName, url: scored[0].r.url }), 9000); } catch { /* failed */ }
+          { provider: prov.internalName, url: scored[0].r.url }), 4000); } catch { /* failed */ }
         for (const l of links || []) {
           out.push(l.kind === "embed"
             ? { url: l.url, kind: "embed", native: true, label: prov.name, source: prov.name,
@@ -1658,12 +1719,12 @@ async function collectCandidates(item, episode) {
         const q = episode ? `${clean} ${episode.season} ${episode.episode}` : clean;
         const results = await withTimeout(invoke("provider_search_ext",
           { internal: ext.internalName, iconUrl: ext.iconUrl || null,
-            domain: ext.domain, query: q }), 15000);
+            domain: ext.domain, query: q }), 6000);
         if (results) responded = true;
         const scored = scoreResults(results);
         if (scored.length) {
           const links = await withTimeout(invoke("provider_links_ext",
-            { internal: ext.internalName, url: scored[0].r.url }), 9000);
+            { internal: ext.internalName, url: scored[0].r.url }), 4000);
           for (const l of links || []) {
             out.push(l.kind === "embed"
               ? { url: l.url, kind: "embed", native: true, label: ext.name, source: ext.name,
@@ -1687,7 +1748,7 @@ async function collectCandidates(item, episode) {
       let found = 0, responded = false;
       try {
         const data = await withTimeout(invoke("get_streams",
-          { baseUrl: x.baseUrl, mediaType: item.media_type, id: streamId }), 9000);
+          { baseUrl: x.baseUrl, mediaType: item.media_type, id: streamId }), 4000);
         if (data) responded = true;
         for (const st of (data?.streams || []).filter((st) => st.url && /^https?:\/\//i.test(st.url)).slice(0, 40)) {
           out.push({ url: st.url, kind: "direct",
@@ -1707,11 +1768,15 @@ async function collectCandidates(item, episode) {
   if (/^tt\d+$/.test(item.id))
     EMBED_SERVERS.filter((x) => providerEnabled(x.id)).forEach((srv, i) => {
       const page = embedUrl(srv, item, episode);
+      // Playable right now; extraction below adds the direct stream
+      // (preferred in ranking) when it succeeds within 4s.
+      out.push({ url: page, kind: "embed",
+        label: t("server")(srv.n), source: t("server")(srv.n), order: 10 + i });
       extractionPending++;
       setStatus(`srv:${srv.id}`, t("server")(srv.n), "searching");
       jobs.push((async () => {
         let links = null;
-        try { links = await withTimeout(invoke("extract_stream", { url: page }), 9000); }
+        try { links = await withTimeout(invoke("extract_stream", { url: page }), 4000); }
         catch { /* extraction failed: embed fallback below */ }
         extractionPending--;
         const direct = (links || []).filter((l) => l.kind !== "embed");
@@ -1721,8 +1786,6 @@ async function collectCandidates(item, episode) {
               source: t("server")(srv.n), title: t("directNote"), order: 3 + i }));
           setStatus(`srv:${srv.id}`, t("server")(srv.n), "found", { count: direct.length });
         } else {
-          out.push({ url: page, kind: "embed",
-            label: t("server")(srv.n), source: t("server")(srv.n), order: 10 + i });
           setStatus(`srv:${srv.id}`, t("server")(srv.n), "found", { count: 1 });
         }
       })().catch(() => { extractionPending--; }));
@@ -1734,27 +1797,34 @@ async function collectCandidates(item, episode) {
       rememberedSource(item, episode));
   };
   // Race: start as soon as something playable appears instead of
-  // waiting for every plugin. Direct stream wins fast; a native embed
-  // after a short grace; hard cap 7s (embed servers are instant
-  // fallback already in `out`). The rest keep searching in background.
-  const t0 = Date.now();
+  // waiting for every plugin (embed servers are instant fallback
+  // already in `out`). The rest keep searching in background.
+  const t0 = run.startedAt;
   let settled = false;
   const allJobs = Promise.all(jobs).then(() => { settled = true; run.done = true; });
-  while (!settled && Date.now() - t0 < 9500) {
+  const remembered = rememberedSource(item, episode);
+  // First playable in ~2s: the remembered server the moment it
+  // reappears, a good direct stream almost immediately, anything
+  // playable by 2s. The plugin pool never blocks playback — late
+  // results enrich the cache and Sources sheet in the background.
+  while (!settled && Date.now() - t0 < 3000) {
     const el = Date.now() - t0;
-    if (el > 700 && out.some((c) => c.kind === "direct" && effQ(c) >= 720)) break;
-    if (el > 3500 && out.some((c) => c.kind === "direct")) break;
-    if (el > 2500 && !extractionPending && out.some((c) => c.native)) break;
-    if (el > 6000 && out.some((c) => c.native)) break;
-    if (el > 4000 && !extractionPending && out.length > 4) break;
-    await new Promise((r) => setTimeout(r, 200));
+    run.onProgress?.(el, new Set(out.map((c) => c.url)).size);
+    if (remembered && out.some((c) => c.url === remembered)) break;
+    if (el > 300 && out.some((c) => c.kind === "direct" && effQ(c) >= 720)) break;
+    if (el > 1200 && out.some((c) => c.kind === "direct")) break;
+    if (el > 1500 && !extractionPending && out.some((c) => c.native)) break;
+    if (el > 2000 && out.length) break;
+    await new Promise((r) => setTimeout(r, 100));
   }
   const ranked = rankedNow();
   candidateCache.set(run.key, { candidates: ranked, run });
+  if (ranked.length) persistCandidates(run.key, ranked);
   // Late results enrich the cache and the open Sources sheet.
   allJobs.then(() => {
     const late = rankedNow();
     candidateCache.set(run.key, { candidates: late, run });
+    if (late.length) persistCandidates(run.key, late);
     if (playCtx && playCtx.item.id === item.id) {
       const curUrl = playCtx.candidates[playCtx.idx]?.url;
       playCtx.candidates = late;
@@ -1770,16 +1840,36 @@ async function autoPlay(item, episode = null) {
   closeTrailerModal(); closeModal();
   const cached = candidateCache.get(workKey(item, episode));
   if (cached?.candidates?.length) {
-    playCtx = { item, episode, candidates: cached.candidates, idx: 0, sourceRun: cached.run };
+    playCtx = { item, episode,
+      candidates: rankCandidates(cached.candidates, rememberedSource(item, episode)),
+      idx: 0, sourceRun: cached.run };
     playCandidate(0);
     return;
   }
-  // Show the player shell immediately so Play feels instant.
+  // Replay from the persistent cache: instant, no re-search. A
+  // background refresh (only if the entry is getting old) keeps the
+  // Sources sheet and next replay fresh without blocking playback.
+  const persisted = loadPersistedCandidates(item, episode);
+  if (persisted?.candidates?.length) {
+    const run = { key: workKey(item, episode), status: new Map(), done: true };
+    candidateCache.set(run.key, { candidates: persisted.candidates, run });
+    playCtx = { item, episode, candidates: persisted.candidates, idx: 0, sourceRun: run };
+    playCandidate(0);
+    if (invoke && Date.now() - persisted.at > 15 * 60 * 1000)
+      collectCandidates(item, episode).catch(() => {});
+    return;
+  }
+  // Show the player shell immediately so Play feels instant, with
+  // live progress (elapsed + servers found) while the hunt runs.
   const el = $("#player");
   el.className = "pl show loading on";
-  el.innerHTML = `<div class="ov l" style="display:grid"><div class="in"><div class="spin"></div><p>${t("findingBest")}</p></div></div>`;
+  el.innerHTML = `<div class="ov l" style="display:grid"><div class="in"><div class="spin"></div><p>${t("findingBest")}</p><p id="find-progress">${t("findingProgress")("0.0", 0)}</p></div></div>`;
   if (settings.fullscreenOnPlay !== false) setWindowFullscreen(true);
-  const candidates = invoke ? await collectCandidates(item, episode) : [];
+  const onProgress = (ms, n) => {
+    const box = $("#find-progress");
+    if (box) box.textContent = t("findingProgress")((ms / 1000).toFixed(1), n);
+  };
+  const candidates = invoke ? await collectCandidates(item, episode, { onProgress }) : [];
   if (!candidates.length) return openSources(item, episode);
   playCtx = { item, episode, candidates, idx: 0, sourceRun: lastSourceRun };
   playCandidate(0);
@@ -2410,7 +2500,7 @@ document.addEventListener("click", async (e) => {
       if (st.kind === "embed" && invoke) {
         toast(t("findingBest"), "play");
         try {
-          const links = await withTimeout(invoke("extract_stream", { url: st.url }), 9000);
+          const links = await withTimeout(invoke("extract_stream", { url: st.url }), 4000);
           const direct = (links || []).find((l) => l.kind !== "embed");
           if (direct) {
             const c = directCandidate(direct);
