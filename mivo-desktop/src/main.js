@@ -884,6 +884,125 @@ function setupSpy() {
     tabs.forEach((b) => b.classList.toggle("on", b.dataset.t === cur));
   };
 }
+// ---------- More Like This: genuinely similar, never random ----------
+// Candidates come from the item's own genre catalog pages (same media
+// type) plus everything already in memory, then are ranked by a
+// similarity score. Hard rules: same type (movie/series), anime stays
+// anime (and non-anime never gets anime), at least one shared genre
+// (a non-Animation one when the item has any), never the item itself.
+const GENRE_ALIAS = { "science fiction": "sci-fi", "sci fi": "sci-fi", "science-fiction": "sci-fi" };
+const normGenre = (g) => { const x = String(g || "").trim().toLowerCase(); return GENRE_ALIAS[x] || x; };
+const genreSet = (i) => new Set((i?.genres || []).map(normGenre).filter(Boolean));
+const SIM_STOP = new Set("the a an and or of to in on for with his her their he she they it is are was were be been at by from as after before when who whom this that into over under about between through young old man woman world life story series film movie season".split(" "));
+const overviewWords = (i) => new Set(String(i?.overview || "").toLowerCase().replace(/[^a-z0-9 ]/g, " ").split(/\s+/)
+  .filter((w) => w.length > 3 && !SIM_STOP.has(w)));
+const nameSet = (list) => new Set((list || []).map((x) => String(x).trim().toLowerCase()).filter(Boolean));
+function simScore(item, cand) {
+  if (!cand?.id || normHistId(cand.id) === normHistId(item.id)) return -1;
+  if (item.media_type && cand.media_type && cand.media_type !== item.media_type) return -1;
+  if (isAnime(item) !== isAnime(cand)) return -1; // anime stays anime
+  const a = genreSet(item), b = genreSet(cand);
+  const shared = [...a].filter((g) => b.has(g));
+  const sharedReal = shared.filter((g) => g !== "animation");
+  const aReal = [...a].filter((g) => g !== "animation");
+  if (aReal.length && !sharedReal.length) return -1; // must share a real genre
+  if (a.size && !shared.length) return -1;
+  let score = 0;
+  // Genre overlap dominates: Jaccard + raw shared count + primary match.
+  const union = new Set([...a, ...b]).size || 1;
+  score += (shared.length / union) * 60 + sharedReal.length * 12;
+  const primary = (i) => [...genreSet(i)].find((g) => g !== "animation") || [...genreSet(i)][0];
+  if (primary(item) && primary(item) === primary(cand)) score += 10;
+  // Same people: director is the strongest signal, then cast/writers.
+  const dirs = nameSet(item.directors), cast = nameSet(item.cast), wrs = nameSet(item.writers);
+  score += [...nameSet(cand.directors)].filter((x) => dirs.has(x)).length * 18;
+  score += Math.min(24, [...nameSet(cand.cast)].filter((x) => cast.has(x)).length * 8);
+  score += Math.min(10, [...nameSet(cand.writers)].filter((x) => wrs.has(x)).length * 5);
+  // Era: same decade / close years.
+  const ya = yearNum(item), yb = yearNum(cand);
+  if (ya && yb) {
+    const diff = Math.abs(ya - yb);
+    score += Math.max(0, 14 - diff * 1.4);
+    if (Math.floor(ya / 10) === Math.floor(yb / 10)) score += 4;
+  }
+  // Rating: close to the item's, with a small quality nudge.
+  const ra = ratingNum(item), rb = ratingNum(cand);
+  if (ra && rb) score += Math.max(0, 8 - Math.abs(ra - rb) * 3);
+  if (rb) score += Math.min(4, rb / 2.5);
+  // Same country/language (keeps e.g. Japanese anime together).
+  if (item.country && cand.country && item.country === cand.country) score += 6;
+  if (item.language && cand.language && item.language === cand.language) score += 4;
+  // Overview theme words.
+  const wa = overviewWords(item);
+  if (wa.size) score += Math.min(10, [...overviewWords(cand)].filter((w) => wa.has(w)).length * 2);
+  return score;
+}
+function rankSimilar(item, pool, limit = 24) {
+  // Merge duplicate copies (same title from several genre pages / home
+  // rails), unioning genres and people so metadata gaps in one copy
+  // (catalog metas often carry no genre list) don't hide a match.
+  const byKey = new Map();
+  for (const c of pool || []) {
+    if (!c?.id) continue;
+    const k = normHistId(c.id);
+    const prev = byKey.get(k);
+    if (!prev) { byKey.set(k, { ...c, genres: [...(c.genres || [])] }); continue; }
+    prev.genres = [...new Set([...(prev.genres || []), ...(c.genres || [])])];
+    for (const f of ["cast", "directors", "writers"])
+      if (!(prev[f]?.length) && c[f]?.length) prev[f] = c[f];
+    for (const f of ["year", "rating", "overview", "country", "language", "poster_url", "backdrop_url"])
+      if (!prev[f] && c[f]) prev[f] = c[f];
+  }
+  return [...byKey.values()]
+    .map((c) => [simScore(item, c), c])
+    .filter(([sc]) => sc > 0)
+    .sort((x, y) => y[0] - x[0] || ratingNum(y[1]) - ratingNum(x[1]))
+    .slice(0, limit)
+    .map(([, c]) => c);
+}
+const SIM_CACHE = new Map();
+const CATALOG_GENRES = { action:"Action", adventure:"Adventure", animation:"Animation", biography:"Biography",
+  comedy:"Comedy", crime:"Crime", documentary:"Documentary", drama:"Drama", family:"Family", fantasy:"Fantasy",
+  history:"History", horror:"Horror", music:"Music", musical:"Musical", mystery:"Mystery", romance:"Romance",
+  "sci-fi":"Sci-Fi", sport:"Sport", thriller:"Thriller", war:"War", western:"Western" };
+async function similarFor(item) {
+  const key = normHistId(item.id);
+  if (SIM_CACHE.has(key)) return SIM_CACHE.get(key);
+  let pool = [...allItems];
+  if (invoke && item.genres?.length) {
+    // Fetch the item's own genre pages, same type. Non-Animation genres
+    // first (they define the classification); Animation always included
+    // for anime so candidates carry the anime tag.
+    const gs = [...genreSet(item)].sort((x, y) => (x === "animation") - (y === "animation"))
+      .map((g) => CATALOG_GENRES[g]).filter(Boolean);
+    let fetchGenres = gs.slice(0, 3);
+    if (isAnime(item) && gs.includes("Animation") && !fetchGenres.includes("Animation"))
+      fetchGenres = [...fetchGenres.slice(0, 2), "Animation"];
+    const type = item.media_type === "series" ? "series" : "movie";
+    const fetchPage = (genre, skip) => invoke("get_catalog_page",
+      { mediaType: type, genre, skip, search: null })
+      .then((items) => (items || []).map((c) => ({
+        ...c, genres: [...new Set([...(c.genres || []), genre])] })))
+      .catch(() => []);
+    if (fetchGenres.length) {
+      const reqs = fetchGenres.map((g) => fetchPage(g, 0));
+      reqs.push(fetchPage(fetchGenres[0], 50)); // deeper pool, same genre
+      const pages = await Promise.all(reqs);
+      pool = [...pool, ...pages.flat()];
+      mergeItems(pages.flat());
+      if (rankSimilar(item, pool).length < 8) { // widen once, same genres
+        const more = await Promise.all([
+          fetchPage(fetchGenres[0], 100),
+          ...fetchGenres.slice(1).map((g) => fetchPage(g, 50))]);
+        pool = [...pool, ...more.flat()];
+        mergeItems(more.flat());
+      }
+    }
+  }
+  const ranked = rankSimilar(item, pool);
+  SIM_CACHE.set(key, ranked);
+  return ranked;
+}
 async function vDetails(id, mediaType) {
   let item = byId(id);
   if (invoke) {
@@ -891,9 +1010,9 @@ async function vDetails(id, mediaType) {
   }
   if (!item) return Empty("alert", t("noMatch"), t("noMatchBody"), `<button class="btn p sm" data-a="nav" data-to="home">${t("home")}</button>`);
   currentItem = item;
-  const rel = allItems.filter((i) => i.id !== id && i.media_type === item.media_type).slice(0, 12);
-  const rec = allItems.filter((i) => i.id !== id && i.genres?.some((g) => item.genres?.includes(g)))
-    .sort((a, b) => ratingNum(b) - ratingNum(a)).slice(0, 12);
+  const sim = await similarFor(item);
+  const rel = sim.slice(0, 12);
+  const rec = sim.slice(12, 24);
   const kv = [[t("type"), kindLabel(item)], [t("year"), item.year], [t("runtime"), item.runtime],
     [t("rating"), item.rating ? `${item.rating} / 10` : null], [t("genres"), item.genres?.join(", ")],
     [t("director"), item.directors?.join(", ")], [t("writer"), item.writers?.join(", ")],
@@ -911,7 +1030,7 @@ async function vDetails(id, mediaType) {
     ...(seasons.length ? [["sec-ep", t("episodes")]] : []),
     ...(item.trailer_youtube_id ? [["sec-tr", t("trailersExtras")]] : []),
     ...(item.cast?.length ? [["sec-cast", t("castCrew")]] : []),
-    ["sec-rel", t("moreLike")]];
+    ...(rel.length ? [["sec-rel", t("moreLike")]] : [])];
   const credits = [[t("director"), item.directors], [t("writer"), item.writers]]
     .filter(([, v]) => v?.length)
     .map(([k, v]) => `<div class="credit"><small>${k}</small><b>${esc(v.join(", "))}</b></div>`).join("");
@@ -950,7 +1069,7 @@ async function vDetails(id, mediaType) {
           <span class="cap"><b>${t("trailer")}</b><span>${esc(item.title)}</span></span></button></div></div>` : ""}
       ${item.cast?.length ? `<div class="sec" id="sec-cast"><h3>${t("castCrew")}</h3><div class="cast">${item.cast.map((c) =>
         `<div class="cm"><div class="cav" data-cast-name="${esc(c)}" style="background:linear-gradient(135deg,#28282D,#202024)">${esc(c.split(" ").map((x) => x[0]).slice(0,2).join(""))}</div><b>${esc(c)}</b></div>`).join("")}</div></div>` : ""}
-      <div class="sec" id="sec-rel" style="margin-top:20px">${Carousel(t("moreLike"), rel)}</div>
+      ${rel.length ? `<div class="sec" id="sec-rel" style="margin-top:20px">${Carousel(t("moreLike"), rel)}</div>` : ""}
       <div>${Carousel(t("recommended"), rec)}</div>
     </div></div>`;
 }
