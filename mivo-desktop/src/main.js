@@ -414,8 +414,8 @@ async function syncSettingsFromRust() {
   if (!invoke) { settingsSyncReady = true; return; }
   try {
     let legacy = null;
-    try { legacy = JSON.parse(localStorage.getItem("mivo-settings") || "null"); } catch { /* none */ }
-    const info = await bootTimeout(invoke("settings_get", { legacy }), 4000, "settings_get");
+    try { const raw = localStorage.getItem("mivo-settings") || "null"; if (raw.length < 65536) legacy = JSON.parse(raw); } catch { /* none */ }
+    const info = await bootTimeout(invoke("settings_get", { legacy }), 2500, "settings_get");
     if (info?.settings) {
       Object.assign(settings, info.settings);
       settings.subStyle = { ...SETTINGS_DEFAULTS.subStyle, ...(settings.subStyle || {}) };
@@ -6252,9 +6252,17 @@ if (!document.querySelector("#side .brand")) {
 const afterPaint = (fn) => requestAnimationFrame(() => setTimeout(fn, 0));
 afterPaint(async () => {
   bootLog("first frame painted; starting deferred init");
-  await bootStep("settings", syncSettingsFromRust);
-  bootStep("lang", applyLang);
-  bootStep("appearance", () => applyAppearance());
+  // Settings sync runs in parallel and NEVER gates content: on the
+  // user's PC the settings step hung (crash.log v0.5.5 stops at
+  // "step settings start" twice) and the awaited boot never reached
+  // load(). Local mirror already painted; when Rust answers we
+  // re-apply lang/appearance and re-render in place.
+  bootStep("settings", () => syncSettingsFromRust().then(() => {
+    bootStep("lang", applyLang);
+    bootStep("appearance", () => applyAppearance());
+    renderSide(); renderTop();
+    if (home) render();
+  }));
   // Content first; downloads/Google/episode checks trail behind and
   // never gate the home screen.
   bootStep("load", () => load().finally(() => {

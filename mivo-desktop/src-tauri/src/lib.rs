@@ -2720,7 +2720,7 @@ fn install_panic_hook() {
 /// Frontend breadcrumbs / JS errors land in the same crash.log, so a
 /// frontend boot failure is distinguishable from a native exit.
 #[tauri::command]
-fn app_log(level: String, message: String) {
+async fn app_log(level: String, message: String) {
     let level: String = level.chars().take(16).collect();
     let message: String = message.chars().take(4000).collect();
     log_line(&format!("js:{level}"), &message);
@@ -2744,7 +2744,7 @@ fn now_ms() -> u64 {
 /// exactly the v0.5.4 signature. The watchdog below detects the
 /// silence, logs it, and reloads the webview.
 #[tauri::command]
-fn render_heartbeat() {
+async fn render_heartbeat() {
     LAST_HEARTBEAT_MS.store(now_ms(), std::sync::atomic::Ordering::SeqCst);
     let n = HEARTBEAT_COUNT.fetch_add(1, std::sync::atomic::Ordering::SeqCst) + 1;
     if n == 1 || n % 15 == 0 {

@@ -11,7 +11,6 @@
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::path::PathBuf;
-use std::sync::Mutex;
 use tauri::Manager;
 
 pub const SETTINGS_VERSION: u32 = 1;
@@ -201,20 +200,18 @@ impl Settings {
     }
 }
 
-static PATH: Mutex<Option<PathBuf>> = Mutex::new(None);
-
 fn settings_path(app: &tauri::AppHandle) -> Result<PathBuf, String> {
-    if let Ok(guard) = PATH.lock() {
-        if let Some(p) = guard.as_ref() { return Ok(p.clone()); }
-    }
+    // No cached path, no lock: a poisoned/held mutex must never be
+    // able to wedge boot (v0.5.5 hung at the settings step).
     let dir = app.path().app_data_dir().map_err(|e| e.to_string())?;
-    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-    let path = dir.join("settings.json");
-    if let Ok(mut guard) = PATH.lock() { *guard = Some(path.clone()); }
-    Ok(path)
+    let _ = std::fs::create_dir_all(&dir);
+    Ok(dir.join("settings.json"))
 }
 
 fn load_from(path: &PathBuf) -> Option<Settings> {
+    if std::fs::metadata(path).map(|m| m.len()).unwrap_or(0) > 1_048_576 {
+        return None;
+    }
     let text = std::fs::read_to_string(path).ok()?;
     let value: Value = serde_json::from_str(&text).ok()?;
     Some(Settings::migrate(&value))
@@ -239,18 +236,15 @@ pub struct SettingsInfo {
 
 /// Load settings. If no file exists yet and the frontend passes its
 /// legacy localStorage object, migrate + persist it (`migrated: true`).
-#[tauri::command]
-pub fn settings_get(
-    app: tauri::AppHandle,
-    legacy: Option<Value>,
-) -> Result<SettingsInfo, String> {
-    let path = settings_path(&app)?;
+fn settings_get_blocking(app: tauri::AppHandle, legacy: Option<Value>) -> SettingsInfo {
+    // Total: every failure path yields defaults, never Err/panic.
+    let path = settings_path(&app).unwrap_or_else(|_| PathBuf::from("settings.json"));
     if let Some(existing) = load_from(&path) {
-        return Ok(SettingsInfo {
+        return SettingsInfo {
             settings: existing,
             path: path.to_string_lossy().into_owned(),
             migrated: false,
-        });
+        };
     }
     let settings = match &legacy {
         Some(v) if v.is_object() && !v.as_object().map(|m| m.is_empty()).unwrap_or(true) => {
@@ -258,25 +252,54 @@ pub fn settings_get(
         }
         _ => Settings::default().validated(),
     };
-    save_to(&path, &settings)?;
-    Ok(SettingsInfo {
+    let _ = save_to(&path, &settings);
+    SettingsInfo {
         settings,
         path: path.to_string_lossy().into_owned(),
         migrated: legacy.is_some(),
-    })
+    }
+}
+
+/// Async + blocking-pool + hard timeout: a hung disk/AV scan in
+/// settings file IO can never block the main thread or boot.
+/// On timeout the frontend gets defaults and keeps its local mirror.
+#[tauri::command]
+pub async fn settings_get(
+    app: tauri::AppHandle,
+    legacy: Option<Value>,
+) -> SettingsInfo {
+    let task = tauri::async_runtime::spawn_blocking(move || {
+        settings_get_blocking(app, legacy)
+    });
+    match tokio::time::timeout(std::time::Duration::from_secs(3), task).await {
+        Ok(Ok(info)) => info,
+        _ => SettingsInfo {
+            settings: Settings::default().validated(),
+            path: String::new(),
+            migrated: false,
+        },
+    }
 }
 
 /// Validate + persist a full settings object; returns the stored copy
 /// so the frontend can adopt any clamped values.
 #[tauri::command]
-pub fn settings_set(
+pub async fn settings_set(
     app: tauri::AppHandle,
     settings: Settings,
-) -> Result<Settings, String> {
-    let path = settings_path(&app)?;
+) -> Settings {
     let settings = settings.validated();
-    save_to(&path, &settings)?;
-    Ok(settings)
+    let out = settings.clone();
+    let _ = tokio::time::timeout(
+        std::time::Duration::from_secs(3),
+        tauri::async_runtime::spawn_blocking(move || {
+            if let Ok(path) = settings_path(&app) {
+                let _ = save_to(&path, &settings);
+            }
+        }),
+    )
+    .await;
+    out
 }
 
 #[tauri::command]
@@ -287,11 +310,19 @@ pub fn settings_defaults() -> Settings {
 /// Reset everything to defaults (per-section restore is done by the
 /// frontend merging defaults for that section, then settings_set).
 #[tauri::command]
-pub fn settings_reset(app: tauri::AppHandle) -> Result<Settings, String> {
-    let path = settings_path(&app)?;
+pub async fn settings_reset(app: tauri::AppHandle) -> Settings {
     let settings = Settings::default().validated();
-    save_to(&path, &settings)?;
-    Ok(settings)
+    let out = settings.clone();
+    let _ = tokio::time::timeout(
+        std::time::Duration::from_secs(3),
+        tauri::async_runtime::spawn_blocking(move || {
+            if let Ok(path) = settings_path(&app) {
+                let _ = save_to(&path, &settings);
+            }
+        }),
+    )
+    .await;
+    out
 }
 
 #[cfg(test)]
