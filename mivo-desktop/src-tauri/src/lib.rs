@@ -1075,6 +1075,22 @@ fn app_info() -> AppInfo {
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
+        .setup(|app| {
+            // Window is built in Rust (not tauri.conf.json) so popup/new-window
+            // requests from embed players (ad popups) can be denied at the
+            // webview level, without sandboxing the embed iframe itself.
+            tauri::WebviewWindowBuilder::new(app, "main", tauri::WebviewUrl::App("index.html".into()))
+                .title("Mivo")
+                .inner_size(1280.0, 800.0)
+                .min_inner_size(960.0, 600.0)
+                .resizable(true)
+                .decorations(false)
+                .theme(Some(tauri::Theme::Dark))
+                .center()
+                .on_new_window(|_url, _features| tauri::webview::NewWindowResponse::Deny)
+                .build()?;
+            Ok(())
+        })
         .invoke_handler(tauri::generate_handler![get_home, get_catalog_page, get_details, get_manifest, get_streams, native_providers, provider_search, provider_links, fetch_repository, fetch_mega_repositories, cast_photos, search_subtitles, download_subtitle, google_sign_in, google_refresh, open_external, app_info])
         .run(tauri::generate_context!())
         .expect("error while running Mivo desktop");

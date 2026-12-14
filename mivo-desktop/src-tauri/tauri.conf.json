@@ -4,18 +4,7 @@
     "security": {
       "csp": null
     },
-    "windows": [
-      {
-        "height": 800,
-        "minHeight": 600,
-        "minWidth": 960,
-        "resizable": true,
-        "title": "Mivo",
-        "width": 1280,
-        "decorations": false,
-        "theme": "Dark"
-      }
-    ],
+    "windows": [],
     "withGlobalTauri": true
   },
   "build": {

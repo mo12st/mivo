@@ -71,7 +71,14 @@ const STR = {
     googleClientId:"Google Client ID",googleClientSecret:"Google Client Secret (optional)",
     googleSetup:"One-time setup: create an OAuth client (Desktop app) in Google Cloud Console, then paste its Client ID here. The secret is only needed if Google asks for it.",
     googleConsole:"Open Google Cloud Console",googleSaveFirst:"Save your Client ID first, then sign in.",
-    googleProfile:"Google profile",
+        googleProfile:"Google profile",
+    gWizTitle:"Set up Google sign-in (one time, 3 steps)",
+    gStep1:"Step 1 — Create a project",gStep1Body:"Open Google Cloud, name the project Mivo, and create it.",gStep1Btn:"Create project",
+    gStep2:"Step 2 — Allow sign-in",gStep2Body:"OAuth consent screen: choose External, fill the app name and your email, then add your own email as a test user.",gStep2Btn:"Open consent screen",
+    gStep3:"Step 3 — Create the key",gStep3Body:"Create credentials → OAuth client ID → Desktop app. Then download the JSON file Google gives you.",gStep3Btn:"Create OAuth client",
+    gPasteJson:"Paste the downloaded JSON here",gPasteJsonHelp:"Easiest: open the client_secret file Google downloaded, copy everything, and paste it here. Mivo fills the ID and secret for you. You can also drop the file onto this box.",
+    gImport:"Import",gImported:"Google key imported — now press Sign in with Google.",gImportFail:"That does not look like a Google client JSON. Paste the whole file content.",
+    gOrManual:"Or paste the Client ID manually:",
     loadingMore:"Loading more titles…",endCatalog:"You reached the end of this catalogue.",
     findingBest:"Finding the best server…",switchingServer:"Switching to another server…",nextServer:"Next server",
     audioSubs:"Audio & Subtitles",audio:"Audio / Dubbing",subtitles:"Subtitles",dubOriginal:"Original audio",dubArabic:"Arabic dub",dubEnglish:"English dub",
@@ -140,7 +147,14 @@ const STR = {
     googleClientId:"معرّف عميل جوجل (Client ID)",googleClientSecret:"سر عميل جوجل (اختياري)",
     googleSetup:"إعداد مرة واحدة: اعمل OAuth client من نوع Desktop app في Google Cloud Console، وبعدين الصق الـClient ID هنا. السر مطلوب بس لو جوجل طلبته.",
     googleConsole:"فتح Google Cloud Console",googleSaveFirst:"احفظ الـClient ID الأول، وبعدين سجّل دخول.",
-    googleProfile:"ملف جوجل",
+        googleProfile:"ملف جوجل",
+    gWizTitle:"إعداد تسجيل دخول جوجل (مرة واحدة، 3 خطوات)",
+    gStep1:"الخطوة 1 — اعمل مشروع",gStep1Body:"افتح Google Cloud، سمّي المشروع Mivo، واعمله.",gStep1Btn:"إنشاء مشروع",
+    gStep2:"الخطوة 2 — اسمح بتسجيل الدخول",gStep2Body:"شاشة موافقة OAuth: اختار External، املأ اسم التطبيق وإيميلك، وبعدين ضيف إيميلك كـTest user.",gStep2Btn:"فتح شاشة الموافقة",
+    gStep3:"الخطوة 3 — اعمل المفتاح",gStep3Body:"Create credentials ← OAuth client ID ← Desktop app. وبعدين نزّل ملف JSON اللي جوجل هيديهولك.",gStep3Btn:"إنشاء OAuth client",
+    gPasteJson:"الصق ملف JSON اللي نزّلته هنا",gPasteJsonHelp:"الأسهل: افتح ملف client_secret اللي نزّلته من جوجل، انسخ كل اللي فيه، والصقه هنا. ميفو هيملأ الـID والسر لوحده. وتقدر كمان تسحب الملف وترميه في المربع ده.",
+    gImport:"استيراد",gImported:"اتستورد مفتاح جوجل — دلوقتي دوس تسجيل الدخول بجوجل.",gImportFail:"ده مش شكله ملف Google client JSON. الصق محتوى الملف كله.",
+    gOrManual:"أو الصق الـClient ID يدويًا:",
     loadingMore:"جارٍ تحميل عناوين أكتر…",endCatalog:"وصلت لنهاية الكتالوج ده.",
     findingBest:"جارٍ البحث عن أفضل سيرفر…",switchingServer:"جارٍ التحويل لسيرفر تاني…",nextServer:"السيرفر التالي",
     audioSubs:"الصوت والترجمة",audio:"الصوت / الدبلجة",subtitles:"الترجمة",dubOriginal:"الصوت الأصلي",dubArabic:"دبلجة عربي",dubEnglish:"دبلجة إنجليزي",
@@ -826,7 +840,13 @@ async function vSettings() {
           <div class="av big">${g.picture ? `<img src="${esc(g.picture)}" alt="" referrerpolicy="no-referrer" onerror="this.remove()">` : esc((g.name || "G").trim().charAt(0).toUpperCase())}</div>
           <div><b>${esc(g.name || t("googleProfile"))}</b><small dir="ltr">${esc(g.email || "")}</small><small>${t("signedInAs")}</small></div></div>
           <div class="ctl2"><button class="btn d sm" data-a="google-signout">${t("signOut")}</button></div></div></div>` : ""}
-      <div class="grp"><div class="sr"><div><b>${t("googleClientId")}</b><small>${t("googleSetup")}</small></div></div>
+      <div class="grp"><div class="sr"><div><b>${t("gWizTitle")}</b><small>${t("googleSetup")}</small></div></div>
+        ${[["gStep1","gStep1Body","gStep1Btn","https://console.cloud.google.com/projectcreate"],["gStep2","gStep2Body","gStep2Btn","https://console.cloud.google.com/apis/credentials/consent"],["gStep3","gStep3Body","gStep3Btn","https://console.cloud.google.com/apis/credentials/oauthclient"]].map(([a,b,c,u]) =>
+          `<div class="sr"><div><b>${t(a)}</b><small>${t(b)}</small></div><div class="ctl2"><button class="btn s sm" data-a="google-open" data-url="${u}">${t(c)}</button></div></div>`).join("")}
+        <div class="sr"><div><b>${t("gPasteJson")}</b><small>${t("gPasteJsonHelp")}</small></div></div>
+        <div class="sr"><textarea class="set-input gjson" id="g-json" dir="ltr" rows="4" placeholder='{"installed":{"client_id":"…","client_secret":"…"}}'></textarea>
+        <div class="ctl2"><button class="btn p sm" data-a="google-import">${t("gImport")}</button></div></div>
+        <div class="sr"><div><b>${t("gOrManual")}</b></div></div>
         <div class="sr"><input class="set-input" id="g-client-id" type="text" dir="ltr" placeholder="xxxx.apps.googleusercontent.com" value="${esc(settings.googleClientId)}"></div>
         <div class="sr"><input class="set-input" id="g-client-secret" type="password" dir="ltr" placeholder="${esc(t("googleClientSecret"))}" value="${esc(settings.googleClientSecret)}">
         <div class="ctl2"><button class="btn s sm" data-a="google-save">${t("save")}</button>
@@ -1156,7 +1176,7 @@ function renderEmbedPlayer(item, url, opts = {}) {
   el.className = "pl show ready on";
   const hasNext = opts.candidates && opts.candIdx + 1 < opts.candidates.length;
   el.innerHTML = `<div class="vid" id="p-frame">
-      <iframe src="${esc(url)}" sandbox="allow-scripts allow-same-origin allow-presentation" allow="autoplay; encrypted-media; fullscreen; picture-in-picture" allowfullscreen referrerpolicy="origin"></iframe></div>
+      <iframe src="${esc(url)}" allow="autoplay; encrypted-media; fullscreen; picture-in-picture" allowfullscreen referrerpolicy="origin"></iframe></div>
     <div class="top"><button class="pib" data-a="pclose" aria-label="${t("back")}"><span class="flip">${ic("chevL")}</span></button>
       <div><h4>${esc(item.title)}${item.episode_label ? " · " + esc(item.episode_label) : ""}</h4>
       <small>${t("embedSubsNote")}</small></div>
@@ -1646,6 +1666,30 @@ document.addEventListener("click", async (e) => {
       try { await invoke?.("open_external", { url: "https://console.cloud.google.com/apis/credentials" }); }
       catch (e) { toast(String(e), "alert"); }
     },
+    "google-open": async () => {
+      try { await invoke?.("open_external", { url: el.dataset.url }); }
+      catch (e) { toast(String(e), "alert"); }
+    },
+    "google-import": () => {
+      const raw = $("#g-json").value.trim();
+      let id = "", secret = "";
+      try {
+        const j = JSON.parse(raw);
+        const c = j.installed || j.web || j;
+        id = (c.client_id || "").trim(); secret = (c.client_secret || "").trim();
+      } catch {
+        const m = raw.match(/[\w-]+\.apps\.googleusercontent\.com/);
+        if (m) id = m[0];
+      }
+      if (!id) { toast(t("gImportFail"), "alert"); return; }
+      settings.googleClientId = id;
+      if (secret) settings.googleClientSecret = secret;
+      saveSettings();
+      $("#g-client-id").value = id;
+      if (secret) $("#g-client-secret").value = secret;
+      $("#g-json").value = "";
+      toast(t("gImported"), "check");
+    },
     "google-signin": async () => {
       settings.googleClientId = $("#g-client-id").value.trim();
       settings.googleClientSecret = $("#g-client-secret").value.trim();
@@ -1676,6 +1720,13 @@ document.addEventListener("click", async (e) => {
     retry: () => load(),
   };
   if (acts[a]) { if (a !== "watch" && a !== "wl") e.preventDefault(); acts[a](); }
+});
+document.addEventListener("dragover", (e) => { if (e.target.id === "g-json") e.preventDefault(); });
+document.addEventListener("drop", async (e) => {
+  if (e.target.id !== "g-json") return;
+  e.preventDefault();
+  const f = e.dataTransfer?.files?.[0];
+  if (f) e.target.value = await f.text();
 });
 document.addEventListener("change", (e) => {
   const el = e.target.closest("[data-a]");
