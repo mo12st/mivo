@@ -823,8 +823,6 @@ class HomeFragment : BaseFragment<FragmentHomeBinding>(
                 else -> null
             },
             playLabel = getString(R.string.mira_play),
-            myListLabel = getString(R.string.home_layout_my_list),
-            infoLabel = getString(R.string.home_layout_info),
             continueLabel = getString(R.string.continue_watching),
             seeAllLabel = getString(R.string.home_layout_see_all),
             discoverLabel = getString(R.string.title_discover),
