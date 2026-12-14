@@ -17,6 +17,7 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -70,6 +71,13 @@ data class MiraPlayerState(
     val showCompressor: Boolean = false,
     val showRotate: Boolean = false,
     val showResize: Boolean = true,
+    /** Netflix-style Skip Intro pill, shown in the first 90s of an episode. */
+    val showSkipIntro: Boolean = false,
+    /** Seconds until the next episode autoplays; null hides the countdown card. */
+    val nextCountdownSeconds: Int? = null,
+    /** Real Virtualizer spatial widening; only offered when an audio session exists. */
+    val showSpatial: Boolean = false,
+    val spatialOn: Boolean = false,
 )
 
 /** Real inherited actions, wired in FullScreenPlayer. No dead buttons. */
@@ -91,16 +99,25 @@ class MiraPlayerActions(
     val onLockToggle: () -> Unit,
     /** Any tap on the chrome reschedules the inherited auto-hide timer. */
     val onUserInteraction: () -> Unit,
+    val onSkipIntro: () -> Unit = {},
+    val onPlayNextNow: () -> Unit = {},
+    val onCancelNext: () -> Unit = {},
+    val onScenes: () -> Unit = {},
+    val onToggleSpatial: () -> Unit = {},
 )
 
 private data class MiraPlayerActionItem(
     val iconRes: Int,
     val label: String,
     val onClick: () -> Unit,
+    val active: Boolean = false,
 )
 
 @Composable
 fun MiraPlayerOverlay(state: MiraPlayerState, actions: MiraPlayerActions) {
+    // Skip Intro and the next-episode countdown live outside the auto-hiding
+    // chrome: like Netflix, they must be reachable without waking the controls.
+    Box(modifier = Modifier.fillMaxSize()) {
     AnimatedVisibility(
         visible = state.visible,
         enter = fadeIn(),
@@ -281,6 +298,8 @@ fun MiraPlayerOverlay(state: MiraPlayerState, actions: MiraPlayerActions) {
             val compressorLabel = stringResource(R.string.compressor)
             val sourcesLabel = stringResource(R.string.mira_player_sources)
             val lockLabel = stringResource(R.string.mira_player_lock)
+            val scenesLabel = stringResource(R.string.mira_player_scenes)
+            val spatialLabel = stringResource(R.string.mira_player_spatial)
             val items = listOfNotNull(
                 MiraPlayerActionItem(
                     iconRes = R.drawable.ic_outline_subtitles_24,
@@ -328,6 +347,17 @@ fun MiraPlayerOverlay(state: MiraPlayerState, actions: MiraPlayerActions) {
                     onClick = actions.onCompressor,
                 ) else null,
                 MiraPlayerActionItem(
+                    iconRes = R.drawable.ic_baseline_bookmark_border_24,
+                    label = scenesLabel,
+                    onClick = actions.onScenes,
+                ),
+                if (state.showSpatial) MiraPlayerActionItem(
+                    iconRes = R.drawable.baseline_headphones_24,
+                    label = spatialLabel,
+                    onClick = actions.onToggleSpatial,
+                    active = state.spatialOn,
+                ) else null,
+                MiraPlayerActionItem(
                     iconRes = R.drawable.mira_ic_sources,
                     label = sourcesLabel,
                     onClick = actions.onSources,
@@ -360,14 +390,14 @@ fun MiraPlayerOverlay(state: MiraPlayerState, actions: MiraPlayerActions) {
                         Icon(
                             painter = painterResource(item.iconRes),
                             contentDescription = item.label,
-                            tint = MiraColors.Ivory,
+                            tint = if (item.active) MiraColors.Red else MiraColors.Ivory,
                             modifier = Modifier.size(24.dp),
                         )
                         Spacer(modifier = Modifier.height(4.dp))
                         MiraText(
                             text = item.label,
                             style = MiraType.Meta,
-                            color = MiraColors.Ivory,
+                            color = if (item.active) MiraColors.Red else MiraColors.Ivory,
                             maxLines = 1,
                             textAlign = TextAlign.Center,
                         )
@@ -375,6 +405,114 @@ fun MiraPlayerOverlay(state: MiraPlayerState, actions: MiraPlayerActions) {
                 }
             }
         }
+    }
+
+    if (!state.locked && state.showSkipIntro) {
+        // Above the scrub bar + action row, end-aligned (RTL-aware).
+        Row(
+            modifier = Modifier
+                .align(Alignment.BottomEnd)
+                .padding(end = 24.dp, bottom = 104.dp)
+                .clip(MiraShape.Pill)
+                .background(MiraColors.Graphite.copy(alpha = 0.88f))
+                .border(1.dp, MiraColors.Ivory.copy(alpha = 0.55f), MiraShape.Pill)
+                .clickable(onClick = {
+                    actions.onUserInteraction()
+                    actions.onSkipIntro()
+                })
+                .padding(horizontal = 18.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Icon(
+                painter = painterResource(R.drawable.mira_ic_skip),
+                contentDescription = null,
+                tint = MiraColors.Ivory,
+                modifier = Modifier.size(20.dp),
+            )
+            MiraText(
+                text = stringResource(R.string.mira_player_skip_intro),
+                style = MiraType.Body,
+                color = MiraColors.Ivory,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+            )
+        }
+    }
+
+    val countdown = state.nextCountdownSeconds
+    if (!state.locked && countdown != null) {
+        Column(
+            modifier = Modifier
+                .align(Alignment.BottomEnd)
+                .padding(end = 24.dp, bottom = 104.dp)
+                .clip(MiraShape.Card)
+                .background(MiraColors.Graphite.copy(alpha = 0.92f))
+                .border(1.dp, MiraColors.Line, MiraShape.Card)
+                .padding(horizontal = 18.dp, vertical = 14.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            MiraText(
+                text = stringResource(R.string.mira_player_next_in_format, countdown),
+                style = MiraType.Body,
+                color = MiraColors.Ivory,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+            )
+            // Real remaining-time fraction of the 15s countdown window.
+            Box(
+                modifier = Modifier
+                    .width(196.dp)
+                    .height(3.dp)
+                    .clip(MiraShape.Pill)
+                    .background(MiraColors.Line)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth((countdown / 15f).coerceIn(0f, 1f))
+                        .height(3.dp)
+                        .background(MiraColors.Red)
+                )
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Box(
+                    modifier = Modifier
+                        .clip(MiraShape.Pill)
+                        .background(MiraColors.Ivory)
+                        .clickable(onClick = {
+                            actions.onUserInteraction()
+                            actions.onPlayNextNow()
+                        })
+                        .padding(horizontal = 18.dp, vertical = 9.dp),
+                ) {
+                    MiraText(
+                        text = stringResource(R.string.mira_player_play_now),
+                        style = MiraType.Body,
+                        color = MiraColors.Obsidian,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                    )
+                }
+                Box(
+                    modifier = Modifier
+                        .clip(MiraShape.Pill)
+                        .border(1.dp, MiraColors.Ivory.copy(alpha = 0.55f), MiraShape.Pill)
+                        .clickable(onClick = {
+                            actions.onUserInteraction()
+                            actions.onCancelNext()
+                        })
+                        .padding(horizontal = 18.dp, vertical = 9.dp),
+                ) {
+                    MiraText(
+                        text = stringResource(R.string.cancel),
+                        style = MiraType.Body,
+                        color = MiraColors.Ivory,
+                        maxLines = 1,
+                    )
+                }
+            }
+        }
+    }
     }
 }
 

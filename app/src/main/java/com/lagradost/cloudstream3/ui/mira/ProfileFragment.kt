@@ -12,6 +12,7 @@ import android.os.Bundle
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -23,6 +24,8 @@ import com.lagradost.cloudstream3.ui.account.AccountSelectActivity2
 import com.lagradost.cloudstream3.utils.DataStoreHelper
 import com.lagradost.cloudstream3.utils.UIHelper.navigate
 import com.mira.app.R
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 /**
  * الملف الشخصي: the ticket, his name, and the rows the identity draws. The name is his and it is
@@ -56,6 +59,12 @@ class ProfileFragment : Fragment() {
                 var name by remember {
                     mutableStateOf(prefs().getString(nameKey, null) ?: accountName().orEmpty())
                 }
+                var taste by remember { mutableStateOf<MiraTasteStats?>(null) }
+                LaunchedEffect(Unit) {
+                    taste = withContext(Dispatchers.IO) {
+                        runCatching { MiraLibraryLists.tasteStats() }.getOrNull()
+                    }
+                }
                 MiraProfile(
                     name = name,
                     onNameChange = { value ->
@@ -63,6 +72,7 @@ class ProfileFragment : Fragment() {
                         prefs().edit().putString(nameKey, value).apply()
                     },
                     hint = stringResource(R.string.mira_profile_name_hint),
+                    taste = taste,
                     rows = buildList {
                         add(MiraProfileRow(stringResource(R.string.mira_profile_row_library)) {
                             activity?.navigate(R.id.navigation_library, Bundle())

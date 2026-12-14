@@ -61,6 +61,14 @@ import kotlin.math.abs
 import com.lagradost.cloudstream3.ui.mira.MiraLibrarySection
 import com.lagradost.cloudstream3.ui.mira.MiraLibrary
 import com.lagradost.cloudstream3.ui.mira.MiraLibraryState
+import com.lagradost.cloudstream3.TvType
+import com.lagradost.cloudstream3.ui.WatchType
+import com.lagradost.cloudstream3.ui.mira.MiraLibraryLists
+import com.lagradost.cloudstream3.utils.DataStoreHelper
+import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import androidx.compose.ui.platform.ViewCompositionStrategy
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.runtime.mutableStateOf
@@ -105,6 +113,103 @@ class LibraryFragment : BaseFragment<FragmentLibraryBinding>(
 
     /** The shelf screen's whole state, so the page never shows a blank behind an overlay. */
     private val miraLibraryState = mutableStateOf(MiraLibraryState(loading = true))
+
+    /** Shelves from the current library list, minus Completed: that list is
+     *  re-drawn as شاهدتها from the local watch states (the same store the
+     *  Details "Watched it" toggle writes), so it is always present. */
+    private var miraBaseSections: List<MiraLibrarySection> = emptyList()
+    private var miraLibraryLoaded = false
+
+    override fun onResume() {
+        super.onResume()
+        // Returning from Details may have changed Watched / Not Interested /
+        // Favorite Characters; re-read those shelves.
+        if (miraLibraryLoaded) publishMiraLibrary()
+    }
+
+    /**
+     * Assemble the shelf state: Watched (local COMPLETED bookmarks) first,
+     * then the library's own lists, then Not Interested, plus the favorite
+     * characters rail and Taste DNA / Cinema Wrapped. The store reads run
+     * off the main thread; labels are captured here first.
+     */
+    private fun publishMiraLibrary() {
+        val ctx = context ?: return
+        val watchedLabel = ctx.getString(R.string.mira_list_watched)
+        val notInterestedLabel = ctx.getString(R.string.mira_list_not_interested)
+        val watchedHint = ctx.getString(R.string.mira_list_empty_watched)
+        val notInterestedHint = ctx.getString(R.string.mira_list_empty_not_interested)
+        val emptyTitle = ctx.getString(R.string.library_empty_title)
+        val emptyBody = ctx.getString(
+            if (libraryViewModel.availableApiNames.size > 1)
+                R.string.empty_library_logged_in_message
+            else R.string.empty_library_no_accounts_message
+        )
+        val base = miraBaseSections
+        viewLifecycleOwner.lifecycleScope.launch {
+            val assembled = withContext(Dispatchers.IO) {
+                runCatching {
+                    val watchedItems = DataStoreHelper.getAllBookmarkedData()
+                        .filter { entry ->
+                            val id = entry.id
+                            id != null &&
+                                DataStoreHelper.getResultWatchState(id) == WatchType.COMPLETED
+                        }
+                        .sortedByDescending { it.latestUpdatedTime }
+                        .map { entry -> entry.toLibraryItem(entry.id.toString()) }
+                    val notInterestedItems = MiraLibraryLists.notInterested().map { title ->
+                        SyncAPI.LibraryItem(
+                            name = title.name,
+                            url = title.url,
+                            syncId = "mira-ni:" + MiraLibraryLists.normalise(title.name),
+                            episodesCompleted = null,
+                            episodesTotal = null,
+                            personalRating = null,
+                            lastUpdatedUnixTime = title.addedTime,
+                            apiName = title.apiName,
+                            type = title.typeName?.let { name ->
+                                runCatching { TvType.valueOf(name) }.getOrNull()
+                            },
+                            posterUrl = title.posterUrl,
+                            posterHeaders = null,
+                            quality = null,
+                            releaseDate = null,
+                            tags = title.tags,
+                        )
+                    }
+                    Triple(
+                        listOf(
+                            MiraLibrarySection(
+                                title = watchedLabel,
+                                count = java.text.NumberFormat.getInstance()
+                                    .format(watchedItems.size),
+                                items = watchedItems,
+                                emptyHint = watchedHint,
+                            )
+                        ) + base + listOf(
+                            MiraLibrarySection(
+                                title = notInterestedLabel,
+                                count = java.text.NumberFormat.getInstance()
+                                    .format(notInterestedItems.size),
+                                items = notInterestedItems,
+                                emptyHint = notInterestedHint,
+                            )
+                        ),
+                        MiraLibraryLists.favoriteCharacters(),
+                        MiraLibraryLists.tasteStats(),
+                    )
+                }.getOrNull()
+            } ?: return@launch
+            miraLibraryState.value = MiraLibraryState(
+                loading = false,
+                sections = assembled.first,
+                emptyTitle = emptyTitle,
+                emptyBody = emptyBody,
+                favoriteCharacters = assembled.second,
+                taste = assembled.third,
+            )
+        }
+    }
 
     override fun pickLayout(): Int? =
         if (isLayout(PHONE)) R.layout.fragment_library else R.layout.fragment_library_tv
@@ -158,14 +263,50 @@ class LibraryFragment : BaseFragment<FragmentLibraryBinding>(
                     state = miraLibraryState.value,
                     title = getString(R.string.library_title),
                     onOpen = { item ->
-                        libraryViewModel.currentSyncApi?.syncIdName?.let { syncName ->
-                            loadLibraryItem(syncName, item.syncId, item)
+                        if (item.syncId.startsWith("mira-ni:")) {
+                            // A hidden title reopens through its own stored
+                            // link, never through a library sync list.
+                            if (item.url.isNotBlank() && item.apiName.isNotBlank()) {
+                                activity?.loadResult(item.url, item.apiName, item.name)
+                            } else {
+                                QuickSearchFragment.pushSearch(activity, item.name)
+                            }
+                        } else {
+                            libraryViewModel.currentSyncApi?.syncIdName?.let { syncName ->
+                                loadLibraryItem(syncName, item.syncId, item)
+                            }
                         }
                     },
                     onLongPress = { item ->
-                        (activity as? MainActivity)?.loadPopup(item, load = false)
+                        if (item.syncId.startsWith("mira-ni:")) {
+                            // Long-press on a hidden title un-hides it.
+                            MiraLibraryLists.removeNotInterested(item.name)
+                            publishMiraLibrary()
+                        } else {
+                            (activity as? MainActivity)?.loadPopup(item, load = false)
+                        }
                     },
                     onDownloads = { activity?.navigate(R.id.navigation_downloads, Bundle()) },
+                    onOpenCharacter = { character ->
+                        val fromUrl = character.fromUrl
+                        val fromApi = character.fromApiName
+                        if (!fromUrl.isNullOrBlank() && !fromApi.isNullOrBlank()) {
+                            activity?.loadResult(
+                                fromUrl,
+                                fromApi,
+                                character.fromTitle ?: character.name,
+                            )
+                        } else {
+                            QuickSearchFragment.pushSearch(
+                                activity,
+                                character.fromTitle ?: character.name,
+                            )
+                        }
+                    },
+                    onRemoveCharacter = { character ->
+                        MiraLibraryLists.removeFavoriteCharacter(character.name)
+                        publishMiraLibrary()
+                    },
                 )
             }
         }
@@ -385,29 +526,25 @@ class LibraryFragment : BaseFragment<FragmentLibraryBinding>(
                 is Resource.Success -> {
                     handler.removeCallbacks(startLoading)
                     val pages = resource.value
-                    val showNotice = pages.all { it.items.isEmpty() }
 
-                    miraLibraryState.value = MiraLibraryState(
-                        loading = false,
-                        // An empty library gets the designed empty state, not shelf headers
-                        // counting zero.
-                        sections = if (showNotice) emptyList() else pages
-                            .filter { it.items.isNotEmpty() }
-                            .map { page ->
-                                MiraLibrarySection(
-                                    title = page.title.asString(requireContext()),
-                                    count = java.text.NumberFormat.getInstance()
-                                        .format(page.items.size),
-                                    items = page.items,
-                                )
-                            },
-                        emptyTitle = getString(R.string.library_empty_title),
-                        emptyBody = getString(
-                            if (libraryViewModel.availableApiNames.size > 1)
-                                R.string.empty_library_logged_in_message
-                            else R.string.empty_library_no_accounts_message
-                        ),
-                    )
+                    // Completed is drawn as شاهدتها from the local watch
+                    // states in publishMiraLibrary(), so it is dropped here
+                    // to avoid showing the same titles twice.
+                    val completedTitle = getString(R.string.type_completed)
+                    miraBaseSections = pages
+                        .filter { it.items.isNotEmpty() }
+                        .mapNotNull { page ->
+                            val pageTitle = page.title.asString(requireContext())
+                            if (pageTitle == completedTitle) null
+                            else MiraLibrarySection(
+                                title = pageTitle,
+                                count = java.text.NumberFormat.getInstance()
+                                    .format(page.items.size),
+                                items = page.items,
+                            )
+                        }
+                    miraLibraryLoaded = true
+                    publishMiraLibrary()
 
                     binding.apply {
 
@@ -517,7 +654,7 @@ class LibraryFragment : BaseFragment<FragmentLibraryBinding>(
                 }
 
                 is Resource.Failure -> {
-                    miraLibraryState.value = MiraLibraryState(
+                    miraLibraryState.value = miraLibraryState.value.copy(
                         loading = false,
                         error = resource.errorString,
                         emptyTitle = getString(R.string.library_error_title),

@@ -685,9 +685,28 @@ class HomeFragment : BaseFragment<FragmentHomeBinding>(
     private val miraLookup = mutableMapOf<String, SearchResponse>()
     private val miraState = mutableStateOf(MiraHomeState(loading = true))
     private var miraSections: List<HomeSection> = emptyList()
+    private var miraScreenState: HomeScreenState = HomeScreenState.LOADING
+    private var miraBookmarksCache: List<DataStoreHelper.BookmarkedData> = emptyList()
+    private var miraBookmarksCacheAtMs: Long = 0L
+
+    /** Bookmarks are read from disk-backed prefs; refresh at most every 30s. */
+    private fun miraBookmarks(): List<DataStoreHelper.BookmarkedData> {
+        val now = System.currentTimeMillis()
+        if (now - miraBookmarksCacheAtMs > 30_000L) {
+            miraBookmarksCacheAtMs = now
+            miraBookmarksCache = try {
+                DataStoreHelper.getAllBookmarkedData()
+            } catch (e: Throwable) {
+                logError(e)
+                emptyList()
+            }
+        }
+        return miraBookmarksCache
+    }
 
     private fun publishMiraHome(sections: List<HomeSection>, screenState: HomeScreenState) {
         miraSections = sections
+        miraScreenState = screenState
         miraLookup.clear()
         fun keyOf(src: SearchResponse) = src.url + "|" + src.apiName
         fun itemOf(src: SearchResponse): MiraHomeItem {
@@ -723,6 +742,60 @@ class HomeFragment : BaseFragment<FragmentHomeBinding>(
             )
         }
 
+        // ── Personalization from real data only ──────────────────────────
+        // SearchResponse carries no genres, so there is no honest
+        // "Because you watched X" genre match against provider rows.
+        // What is real: the user's own list (bookmarks), and Top Picks
+        // re-ranking provider titles by the media types the user actually
+        // watches/saves (resume + bookmarks). No invented similarity.
+        val bookmarks = miraBookmarks()
+            .filter { !isHiddenItem(it) }
+            .sortedByDescending { it.bookmarkedTime }
+        val personalRails = mutableListOf<MiraHomeRail>()
+        if (bookmarks.size >= 2) {
+            personalRails += MiraHomeRail(
+                title = getString(R.string.mira_home_from_your_list),
+                items = bookmarks.take(20).map(::itemOf),
+                showSeeAll = false,
+            )
+        }
+        val typeAffinity = mutableMapOf<TvType, Int>()
+        homeComposeState.resume.forEach { item ->
+            item.type?.let { typeAffinity[it] = (typeAffinity[it] ?: 0) + 2 }
+        }
+        bookmarks.forEach { item ->
+            item.type?.let { typeAffinity[it] = (typeAffinity[it] ?: 0) + 1 }
+        }
+        if (typeAffinity.isNotEmpty()) {
+            val alreadyShown = mutableSetOf<String>()
+            sections.firstOrNull()?.items?.firstOrNull()?.let { alreadyShown += keyOf(it) }
+            resume.forEach { alreadyShown += it.id }
+            bookmarks.forEach { alreadyShown += keyOf(it) }
+            sections.firstOrNull()?.items?.drop(1)?.forEach { alreadyShown += keyOf(it) }
+            sections.getOrNull(1)?.items?.take(5)?.forEach { alreadyShown += keyOf(it) }
+            val picks = sections
+                .flatMap { it.items }
+                .distinctBy(::keyOf)
+                .filter { keyOf(it) !in alreadyShown && !isHiddenItem(it) }
+                .mapIndexed { index, item ->
+                    Triple(item, typeAffinity[item.type] ?: 0, index)
+                }
+                .filter { it.second > 0 }
+                .sortedWith(
+                    compareByDescending<Triple<SearchResponse, Int, Int>> { it.second }
+                        .thenBy { it.third }
+                )
+                .take(12)
+                .map { it.first }
+            if (picks.size >= 4) {
+                personalRails += MiraHomeRail(
+                    title = getString(R.string.mira_home_top_picks),
+                    items = picks.map(::itemOf),
+                    showSeeAll = false,
+                )
+            }
+        }
+
         val noSource = screenState == HomeScreenState.NO_SOURCE
         miraState.value = MiraHomeState(
             hero = sections.firstOrNull()?.items?.firstOrNull()?.let(::itemOf),
@@ -730,6 +803,7 @@ class HomeFragment : BaseFragment<FragmentHomeBinding>(
             myListLabel = getString(R.string.home_layout_my_list),
             infoLabel = getString(R.string.home_layout_info),
             continueWatching = resume,
+            personalRails = personalRails,
             chips = sections.drop(1).take(4).map { it.name },
             discovery = sections.firstOrNull()?.items.orEmpty().drop(1).map(::itemOf),
             trending = sections.getOrNull(1)?.items.orEmpty().take(5).map(::itemOf),
@@ -1090,6 +1164,10 @@ class HomeFragment : BaseFragment<FragmentHomeBinding>(
 
         observe(homeViewModel.resumeWatching) { items ->
             homeComposeState.resume = items
+            // Continue Watching / personalization read resume at publish
+            // time; without this the Mira page kept the stale list until
+            // the provider sections happened to change.
+            publishMiraHome(miraSections, miraScreenState)
         }
 
         // The first run installs the sources in the background, after this page has already asked

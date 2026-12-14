@@ -267,6 +267,11 @@ object ExtensionsScreen : Screen {
                 }
             }
         }
+        if (isLayout(PHONE)) {
+            // Mivo surface on phones; TV keeps the stock screen below.
+            MivoExtensions(state = state, onAction = viewModel::onAction)
+            return
+        }
         Content(state = state, onAction = viewModel::onAction, highLightState = highLight)
     }
 

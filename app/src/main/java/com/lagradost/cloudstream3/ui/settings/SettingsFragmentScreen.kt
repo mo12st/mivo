@@ -79,10 +79,6 @@ import com.lagradost.cloudstream3.utils.GitInfo.currentCommitHash
 import com.lagradost.cloudstream3.utils.UIHelper.clipboardHelper
 import com.lagradost.cloudstream3.utils.UIHelper.navigate
 import com.lagradost.cloudstream3.utils.txt
-import com.lagradost.cloudstream3.ui.mira.MiraPrefGroup
-import com.lagradost.cloudstream3.ui.mira.MiraPrefRow
-import com.lagradost.cloudstream3.ui.mira.MiraSettingsPage
-import com.lagradost.cloudstream3.ui.mira.MiraSettingsPageState
 import com.mira.shared.compose.PHONE
 import com.mira.shared.compose.Screen
 import com.mira.shared.compose.TV
@@ -207,7 +203,7 @@ object SettingsFragmentScreen : Screen {
     @SuppressLint("UnusedMaterial3ScaffoldPaddingParameter")
     override fun Content() {
         if (isLayout(PHONE)) {
-            MiraSettings()
+            MivoSettingsCenter()
             return
         }
 
@@ -453,71 +449,6 @@ object SettingsFragmentScreen : Screen {
                 SearchableSettings.highlightKey = null
                 activity?.navigate(settingsTab.navigation)
             })
-    }
-
-    /**
-     * The MIRA settings page on phones: one row per settings section, the profile on top,
-     * the build at the bottom. The sections it opens are still upstream screens.
-     */
-    @Composable
-    fun MiraSettings() {
-        val context = LocalContext.current
-        val flow by DataStoreHelper.selectedAccountNumberFlow.collectAsState()
-        val account = remember(flow) {
-            DataStoreHelper.getCurrentAccount() ?: DataStoreHelper.getDefaultAccount(context)
-        }
-        val navByRow = remember { screens.associate { it.title.toString() to it.navigation } }
-        val commit = remember { activity?.currentCommitHash() ?: "" }
-
-        val state = MiraSettingsPageState(
-            title = stringResource(R.string.title_settings),
-            profileName = account.name,
-            profileImage = account.customImage,
-            profileHint = stringResource(R.string.pref_category_accounts),
-            groups = listOf(
-                MiraPrefGroup(
-                    title = stringResource(R.string.title_settings),
-                    rows = screens.map { section ->
-                        MiraPrefRow(
-                            id = section.title.toString(),
-                            label = stringResource(section.title),
-                        )
-                    },
-                ),
-                MiraPrefGroup(
-                    title = null,
-                    rows = listOf(
-                        MiraPrefRow(
-                            id = "profile",
-                            label = stringResource(R.string.pref_category_accounts),
-                            value = account.name,
-                        ),
-                    ),
-                ),
-            ),
-            version = BuildConfig.VERSION_NAME,
-            buildInfo = commit.take(8).ifEmpty { null },
-        )
-
-        MiraSettingsPage(
-            state = state,
-            onRow = { id ->
-                if (id == "profile") {
-                    activity?.navigate(
-                        R.id.accountSelectActivity,
-                        Bundle().apply { putBoolean("isFromMainActivity", true) },
-                    )
-                } else {
-                    navByRow[id]?.let { activity?.navigate(it) }
-                }
-            },
-            onProfile = {
-                activity?.navigate(
-                    R.id.accountSelectActivity,
-                    Bundle().apply { putBoolean("isFromMainActivity", true) },
-                )
-            },
-        )
     }
 
     @Composable

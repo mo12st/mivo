@@ -11,6 +11,7 @@ import android.content.pm.ActivityInfo
 import android.content.res.ColorStateList
 import android.content.res.Configuration
 import android.graphics.Color
+import android.media.audiofx.Virtualizer
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
@@ -27,6 +28,7 @@ import android.view.animation.AccelerateDecelerateInterpolator
 import android.view.animation.AlphaAnimation
 import android.view.animation.DecelerateInterpolator
 import android.widget.LinearLayout
+import android.widget.Toast
 import androidx.annotation.OptIn
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -41,6 +43,7 @@ import androidx.core.view.isGone
 import androidx.core.view.isVisible
 import androidx.core.widget.doOnTextChanged
 import androidx.media3.common.MimeTypes
+import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.common.util.UnstableApi
 import androidx.preference.PreferenceManager
 import androidx.recyclerview.widget.SimpleItemAnimator
@@ -75,9 +78,14 @@ import com.lagradost.cloudstream3.utils.UIHelper.popCurrentPage
 import com.lagradost.cloudstream3.utils.UIHelper.toPx
 import com.lagradost.cloudstream3.utils.setText
 import com.lagradost.cloudstream3.utils.txt
+import org.json.JSONArray
+import org.json.JSONObject
 import kotlin.math.roundToInt
 
 private const val SUBTITLE_DELAY_BUNDLE_KEY = "subtitle_delay"
+private const val SPATIAL_AUDIO_PREF = "mira_spatial_audio"
+private const val SCENE_BOOKMARKS_PREF = "mira_scene_bookmarks"
+private const val MAX_SCENE_BOOKMARKS = 200
 
 // All the UI Logic for the player
 @OptIn(UnstableApi::class)
@@ -102,6 +110,23 @@ open class FullScreenPlayer : AbstractPlayerFragment<FragmentPlayerBinding>(
     protected var miraComposeEnabled = false
         private set
     private var miraPlayerState by mutableStateOf(MiraPlayerState())
+
+    // Premium player state (Task C). Keyed by the on-screen title, which
+    // carries the episode label, so flags reset when the episode changes.
+    private var premiumTitle: String? = null
+    private var skipIntroDoneFor: String? = null
+    private var countdownCancelledFor: String? = null
+    private var spatialOn = false
+    private var virtualizer: Virtualizer? = null
+    private var virtualizerSession = 0
+    protected var selectScenesDialog: Dialog? = null
+        set(value) {
+            val prevField = field
+            field = value
+            if (value == null && prevField != null) {
+                autoHide()
+            }
+        }
     private val miraStateHandler = Handler(Looper.getMainLooper())
     private val miraStatePoll = object : Runnable {
         override fun run() {
@@ -198,6 +223,7 @@ open class FullScreenPlayer : AbstractPlayerFragment<FragmentPlayerBinding>(
                 || selectSpeedDialog?.isShowing == true
                 || selectSubtitlesDialog?.isShowing == true
                 || selectCompressorDialog?.isShowing == true
+                || selectScenesDialog?.isShowing == true
                 || isShowingEpisodeOverlay
 
     private fun scheduleMetadataVisibility() {
@@ -256,6 +282,7 @@ open class FullScreenPlayer : AbstractPlayerFragment<FragmentPlayerBinding>(
 
     override fun onDestroyView() {
         miraStateHandler.removeCallbacks(miraStatePoll)
+        releaseVirtualizer()
         playerHostView?.miraComposeControls = false
         playerHostView?.releaseOverlayLayoutListener()
         playerBinding = null
@@ -293,29 +320,272 @@ open class FullScreenPlayer : AbstractPlayerFragment<FragmentPlayerBinding>(
 
     private fun refreshMiraPlayerState() {
         if (!miraComposeEnabled) return
+        val title = playerBinding?.playerVideoTitle?.text?.toString() ?: ""
+        if (title.isNotEmpty() && title != premiumTitle) {
+            // New episode/title: Skip Intro and the countdown may show again.
+            premiumTitle = title
+            skipIntroDoneFor = null
+            countdownCancelledFor = null
+        }
+        val position = player.getPosition() ?: 0L
+        val duration = player.getDuration() ?: 0L
+        val hasNext = hasNextEpisodeForUi()
+        val skipOpVisible = playerBinding?.playerSkipOp?.isVisible == true
+
+        // Skip Intro: first 90s of a real episode (or anime OP), +85s seek.
+        // No learned stamp is reachable from here, so no fake precision.
+        val showSkipIntro = !isLocked &&
+            title.isNotEmpty() &&
+            skipIntroDoneFor != title &&
+            position in 3_000L..90_000L &&
+            duration > 600_000L &&
+            position + 85_000L < duration &&
+            (isThereEpisodes() || skipOpVisible)
+
+        // Next-episode countdown over the inherited autoplay (CS3IPlayer
+        // advances on STATE_ENDED when the autoplay preference is on).
+        val autoplayNext = context?.let { ctx ->
+            PreferenceManager.getDefaultSharedPreferences(ctx)
+                .getBoolean(ctx.getString(R.string.autoplay_next_key), true)
+        } ?: true
+        val remaining = duration - position
+        val countdownSeconds = if (
+            !isLocked && hasNext && autoplayNext &&
+            countdownCancelledFor != title &&
+            currentPlayerStatus != CSPlayerLoading.IsEnded &&
+            duration >= 300_000L && remaining in 1L..15_000L
+        ) {
+            ((remaining + 999L) / 1000L).toInt().coerceIn(1, 15)
+        } else null
+
+        // A cancelled countdown must really stop autoplay: pause just
+        // before the end so STATE_ENDED (and its NextEpisode) never fires.
+        if (countdownCancelledFor == title && hasNext && autoplayNext &&
+            remaining in 1L..1_200L && player.getIsPlaying()
+        ) {
+            player.handleEvent(CSPlayerEvent.Pause, PlayerEventSource.UI)
+        }
+
+        val sessionId = audioSessionId()
+        if (spatialOn) ensureVirtualizer(sessionId)
+
         val next = MiraPlayerState(
             visible = isShowing,
             locked = isLocked,
             isPlaying = player.getIsPlaying(),
             isBuffering = currentPlayerStatus == CSPlayerLoading.IsBuffering,
             isEnded = currentPlayerStatus == CSPlayerLoading.IsEnded,
-            title = playerBinding?.playerVideoTitle?.text?.toString() ?: "",
+            title = title,
             speed = player.getPlaybackSpeed(),
             seekSeconds = ((playerHostView?.seekTime ?: 10_000L) / 1000L).toInt(),
-            hasNextEpisode = hasNextEpisodeForUi(),
+            hasNextEpisode = hasNext,
             hasEpisodes = isThereEpisodes(),
-            showSkipOp = playerBinding?.playerSkipOp?.isVisible == true,
+            // The pill replaces the row item while it is on screen.
+            showSkipOp = skipOpVisible && !showSkipIntro,
             showSubtitleOffset = playerBinding?.playerSubtitleOffsetBtt?.isVisible == true,
             showCompressor = playBackCompressorEnabled,
             showRotate = playerRotateEnabled && !isLayout(TV or EMULATOR),
             showResize = playerResizeEnabled,
+            showSkipIntro = showSkipIntro,
+            nextCountdownSeconds = countdownSeconds,
+            showSpatial = sessionId > 0,
+            spatialOn = spatialOn,
         )
         if (next != miraPlayerState) miraPlayerState = next
+    }
+
+    private fun audioSessionId(): Int =
+        (playerHostView?.exoPlayerView?.player as? ExoPlayer)?.audioSessionId ?: 0
+
+    /**
+     * Spatial audio via the platform Virtualizer on the player's real audio
+     * session. This is genuine stereo widening; it is not a rotating "8D"
+     * panner (that would need a DSP stage in the audio processor chain),
+     * so the UI honestly calls it Spatial audio. Returns false when the
+     * device/session cannot provide the effect.
+     */
+    private fun ensureVirtualizer(sessionId: Int = audioSessionId()): Boolean {
+        if (!spatialOn) {
+            releaseVirtualizer()
+            return false
+        }
+        if (sessionId <= 0) return false
+        if (virtualizer != null && virtualizerSession == sessionId) return true
+        releaseVirtualizer()
+        return try {
+            virtualizer = Virtualizer(0, sessionId).apply {
+                if (strengthSupported) setStrength(1000.toShort())
+                enabled = true
+            }
+            virtualizerSession = sessionId
+            true
+        } catch (e: Exception) {
+            logError(e)
+            virtualizer = null
+            virtualizerSession = 0
+            false
+        }
+    }
+
+    private fun releaseVirtualizer() {
+        try {
+            virtualizer?.release()
+        } catch (e: Exception) {
+            logError(e)
+        }
+        virtualizer = null
+        virtualizerSession = 0
+    }
+
+    private fun toggleSpatial() {
+        val ctx = context ?: return
+        spatialOn = !spatialOn
+        if (spatialOn && !ensureVirtualizer()) {
+            spatialOn = false
+            Toast.makeText(
+                ctx,
+                R.string.mira_player_spatial_unavailable,
+                Toast.LENGTH_SHORT
+            ).show()
+        } else if (!spatialOn) {
+            releaseVirtualizer()
+        }
+        PreferenceManager.getDefaultSharedPreferences(ctx)
+            .edit()
+            .putBoolean(SPATIAL_AUDIO_PREF, spatialOn)
+            .apply()
+        refreshMiraPlayerState()
+    }
+
+    // ── Scene bookmarks ──────────────────────────────────────────────────
+    // Persisted as a JSON array in the default preferences:
+    // [{t: title, p: positionMs, at: savedAtMs}]. The title is the
+    // on-screen title (episode label included), so scenes list per episode.
+
+    private data class SceneBookmark(val title: String, val positionMs: Long, val savedAtMs: Long)
+
+    private fun loadSceneBookmarks(): MutableList<SceneBookmark> {
+        val ctx = context ?: return mutableListOf()
+        val raw = PreferenceManager.getDefaultSharedPreferences(ctx)
+            .getString(SCENE_BOOKMARKS_PREF, null) ?: return mutableListOf()
+        return try {
+            val array = JSONArray(raw)
+            MutableList(array.length()) { i ->
+                val obj = array.getJSONObject(i)
+                SceneBookmark(
+                    title = obj.optString("t"),
+                    positionMs = obj.optLong("p"),
+                    savedAtMs = obj.optLong("at"),
+                )
+            }.filter { it.title.isNotEmpty() }.toMutableList()
+        } catch (e: Exception) {
+            logError(e)
+            mutableListOf()
+        }
+    }
+
+    private fun saveSceneBookmarks(scenes: List<SceneBookmark>) {
+        val ctx = context ?: return
+        val array = JSONArray()
+        scenes.takeLast(MAX_SCENE_BOOKMARKS).forEach { scene ->
+            array.put(
+                JSONObject()
+                    .put("t", scene.title)
+                    .put("p", scene.positionMs)
+                    .put("at", scene.savedAtMs)
+            )
+        }
+        PreferenceManager.getDefaultSharedPreferences(ctx)
+            .edit()
+            .putString(SCENE_BOOKMARKS_PREF, array.toString())
+            .apply()
+    }
+
+    private fun formatSceneTime(positionMs: Long): String {
+        val totalSeconds = (positionMs / 1000L).coerceAtLeast(0L)
+        val hours = totalSeconds / 3600L
+        val minutes = (totalSeconds % 3600L) / 60L
+        val seconds = totalSeconds % 60L
+        return if (hours > 0L) {
+            "%d:%02d:%02d".format(hours, minutes, seconds)
+        } else {
+            "%d:%02d".format(minutes, seconds)
+        }
+    }
+
+    private fun showScenesDialog() {
+        val ctx = context ?: return
+        val title = playerBinding?.playerVideoTitle?.text?.toString().orEmpty()
+        if (title.isEmpty()) return
+        // Captured at open so the "Save scene at …" label is exact.
+        val currentPosition = player.getPosition() ?: 0L
+        val scenes = loadSceneBookmarks()
+            .filter { it.title == title }
+            .sortedBy { it.positionMs }
+        val labels = mutableListOf(
+            getString(
+                R.string.mira_player_save_scene_format,
+                formatSceneTime(currentPosition)
+            )
+        )
+        if (scenes.isEmpty()) {
+            labels += getString(R.string.mira_player_no_scenes)
+        } else {
+            scenes.forEach { labels += formatSceneTime(it.positionMs) }
+        }
+        val builder = AlertDialog.Builder(ctx)
+            .setTitle(R.string.mira_player_scenes)
+            .setItems(Array<CharSequence>(labels.size) { labels[it] }) { _, which ->
+                when {
+                    which == 0 -> {
+                        val all = loadSceneBookmarks()
+                        // One bookmark per spot: re-saving near the same
+                        // second replaces the old one instead of stacking.
+                        all.removeAll {
+                            it.title == title &&
+                                kotlin.math.abs(it.positionMs - currentPosition) < 2_000L
+                        }
+                        all += SceneBookmark(
+                            title = title,
+                            positionMs = currentPosition,
+                            savedAtMs = System.currentTimeMillis(),
+                        )
+                        saveSceneBookmarks(all)
+                        Toast.makeText(
+                            ctx,
+                            getString(
+                                R.string.mira_player_scene_saved_format,
+                                formatSceneTime(currentPosition)
+                            ),
+                            Toast.LENGTH_SHORT
+                        ).show()
+                    }
+                    scenes.isNotEmpty() -> {
+                        scenes.getOrNull(which - 1)?.let { scene ->
+                            player.seekTo(scene.positionMs, PlayerEventSource.UI)
+                        }
+                    }
+                }
+                selectScenesDialog = null
+            }
+            .setNegativeButton(R.string.cancel) { _, _ -> selectScenesDialog = null }
+            .setOnCancelListener { selectScenesDialog = null }
+        if (scenes.isNotEmpty()) {
+            builder.setNeutralButton(R.string.mira_player_clear_scenes) { _, _ ->
+                saveSceneBookmarks(loadSceneBookmarks().filter { it.title != title })
+                selectScenesDialog = null
+            }
+        }
+        selectScenesDialog = builder.show()
     }
 
     private fun setupMiraPlayer() {
         val compose = playerBinding?.miraPlayerCompose ?: return
         miraComposeEnabled = true
+        spatialOn = context?.let { ctx ->
+            PreferenceManager.getDefaultSharedPreferences(ctx)
+                .getBoolean(SPATIAL_AUDIO_PREF, false)
+        } ?: false
         playerHostView?.miraComposeControls = true
         compose.setViewCompositionStrategy(
             ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed
@@ -343,6 +613,22 @@ open class FullScreenPlayer : AbstractPlayerFragment<FragmentPlayerBinding>(
             onSources = { showMirrorsDialogue() },
             onLockToggle = { toggleLock() },
             onUserInteraction = { autoHide() },
+            onSkipIntro = {
+                skipIntroDoneFor =
+                    playerBinding?.playerVideoTitle?.text?.toString().orEmpty()
+                skipOp() // inherited +85s seek
+                refreshMiraPlayerState()
+            },
+            onPlayNextNow = {
+                player.handleEvent(CSPlayerEvent.NextEpisode)
+            },
+            onCancelNext = {
+                countdownCancelledFor =
+                    playerBinding?.playerVideoTitle?.text?.toString().orEmpty()
+                refreshMiraPlayerState()
+            },
+            onScenes = { showScenesDialog() },
+            onToggleSpatial = { toggleSpatial() },
         )
         compose.setContent {
             MiraPlayerOverlay(state = miraPlayerState, actions = actions)

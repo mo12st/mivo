@@ -53,6 +53,8 @@ fun MiraProfile(
     onNameChange: (String) -> Unit,
     rows: List<MiraProfileRow>,
     hint: String,
+    /** Taste DNA + Cinema Wrapped from the real library; hidden while empty. */
+    taste: MiraTasteStats? = null,
 ) {
     Column(
         modifier = Modifier
@@ -134,6 +136,10 @@ fun MiraProfile(
                     .height(1.dp)
                     .background(MiraColors.Line)
             )
+        }
+
+        taste?.takeIf { !it.isEmpty }?.let { stats ->
+            MiraTasteWrappedCard(stats, horizontalPadding = 0.dp)
         }
 
         Spacer(Modifier.height(MiraSpace.Bottom))

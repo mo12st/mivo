@@ -27,8 +27,15 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Icon
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextOverflow
+import coil3.compose.AsyncImage
 import com.mira.app.R
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -37,16 +44,19 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.lagradost.cloudstream3.syncproviders.SyncAPI
 
-/** One library list as the shelf screen needs it. */
+/** One library list as the shelf screen needs it. A section may be empty
+ *  (Watched / Not Interested always exist as chips); [emptyHint] is what
+ *  its shelf says instead of posters when it is. */
 data class MiraLibrarySection(
     val title: String,
     val count: String,
     val items: List<SyncAPI.LibraryItem>,
+    val emptyHint: String? = null,
 )
 
 /**
@@ -59,12 +69,18 @@ data class MiraLibraryState(
     val sections: List<MiraLibrarySection> = emptyList(),
     val emptyTitle: String = "",
     val emptyBody: String = "",
+    /** Hearted cast members; their own rail, not a poster shelf. */
+    val favoriteCharacters: List<MiraFavoriteCharacter> = emptyList(),
+    /** Taste DNA + Cinema Wrapped, counted from the real library.
+     *  Null while loading; the card hides itself when there is no data. */
+    val taste: MiraTasteStats? = null,
 )
 
 /**
- * مكتبتي: the saved titles as shelves, one shelf per library list, which is how the identity
- * document draws every list of titles. Every card carries the source name under the title.
- * Red stays out of here: nothing on this screen is an action.
+ * مكتبتي: the saved titles as shelves, one shelf per library list. Watched,
+ * Not Interested and Favorite Characters are always offered as chips — even
+ * while empty, with a hint on their shelf — so the lists can be discovered
+ * before anything is in them. Taste DNA + Cinema Wrapped close the All view.
  */
 @Composable
 fun MiraLibrary(
@@ -74,15 +90,22 @@ fun MiraLibrary(
     onLongPress: (SyncAPI.LibraryItem) -> Unit,
     /** Downloads is a tab inside Library, so the shelf carries the way in. */
     onDownloads: (() -> Unit)? = null,
+    onOpenCharacter: (MiraFavoriteCharacter) -> Unit = {},
+    onRemoveCharacter: (MiraFavoriteCharacter) -> Unit = {},
 ) {
-    // Filter chips from the approved design: All plus one chip per real
-    // library list. Tapping a chip shows only that shelf; All shows every
-    // non-empty shelf, as before. The chips come from the lists the user
-    // actually has, so a list is never offered while it is empty.
+    val charactersLabel = stringResource(R.string.mira_list_favorite_characters)
+    // Filter chips: All, one per library list (Watched / Not Interested are
+    // always among them, empty or not), then Favorite Characters.
     var selected by remember { mutableStateOf<String?>(null) }
-    val visibleSections =
-        if (selected == null) state.sections
-        else state.sections.filter { it.title == selected }
+    val showingCharacters = selected == charactersLabel
+    val visibleSections = when {
+        selected == null -> state.sections.filter { it.items.isNotEmpty() }
+        showingCharacters -> emptyList()
+        else -> state.sections.filter { it.title == selected }
+    }
+    val nothingAtAll = state.sections.all { it.items.isEmpty() } &&
+        state.favoriteCharacters.isEmpty() &&
+        (state.taste == null || state.taste.isEmpty)
 
     Column(
         modifier = Modifier
@@ -112,7 +135,7 @@ fun MiraLibrary(
                     )
                 }
             }
-            if (state.sections.isNotEmpty()) {
+            if (state.sections.isNotEmpty() || state.favoriteCharacters.isNotEmpty()) {
                 val total = state.sections.sumOf { it.items.size }
                 MiraText(
                     text = stringResource(R.string.mira_discover_titles_count, total),
@@ -122,7 +145,9 @@ fun MiraLibrary(
                 )
                 Spacer(Modifier.height(12.dp))
                 LibraryChips(
-                    labels = listOf(null) + state.sections.map { it.title },
+                    labels = listOf(null) +
+                        state.sections.map { it.title }.distinct() +
+                        charactersLabel,
                     selected = selected,
                     onSelect = { selected = it },
                 )
@@ -131,30 +156,280 @@ fun MiraLibrary(
 
         when {
             state.error != null -> Message(state.emptyTitle, state.error)
-            state.sections.isEmpty() && state.loading -> Loading()
-            state.sections.isEmpty() -> Message(state.emptyTitle, state.emptyBody)
+            state.loading && nothingAtAll -> Loading()
+            selected == null && nothingAtAll ->
+                Message(state.emptyTitle, state.emptyBody)
             else -> LazyColumn(
                 modifier = Modifier.fillMaxSize(),
                 contentPadding = PaddingValues(bottom = MiraSpace.Bottom),
             ) {
                 items(visibleSections) { section ->
                     MiraSectionHeader(title = section.title, trailing = section.count)
-                    LazyRow(
-                        contentPadding = PaddingValues(
-                            start = MiraSpace.Screen,
-                            end = MiraSpace.Screen
-                        ),
-                        horizontalArrangement = Arrangement.spacedBy(MiraSpace.RailGap),
-                    ) {
-                        items(section.items, key = { it.syncId }) { item ->
-                            MiraLibraryCard(
-                                item = item,
-                                onOpen = { onOpen(item) },
-                                onLongPress = { onLongPress(item) },
+                    if (section.items.isEmpty()) {
+                        section.emptyHint?.let { hint ->
+                            MiraText(
+                                text = hint,
+                                style = MiraType.Body,
+                                color = MiraToken.textSecondary,
+                                modifier = Modifier.padding(
+                                    start = MiraSpace.Screen,
+                                    end = MiraSpace.Screen,
+                                ),
                             )
+                        }
+                    } else {
+                        LazyRow(
+                            contentPadding = PaddingValues(
+                                start = MiraSpace.Screen,
+                                end = MiraSpace.Screen
+                            ),
+                            horizontalArrangement = Arrangement.spacedBy(MiraSpace.RailGap),
+                        ) {
+                            items(section.items, key = { it.syncId }) { item ->
+                                MiraLibraryCard(
+                                    item = item,
+                                    onOpen = { onOpen(item) },
+                                    onLongPress = { onLongPress(item) },
+                                )
+                            }
                         }
                     }
                 }
+                if (selected == null || showingCharacters) {
+                    item(key = "favorite-characters") {
+                        FavoriteCharactersRail(
+                            characters = state.favoriteCharacters,
+                            showEmptyHint = showingCharacters,
+                            onOpen = onOpenCharacter,
+                            onRemove = onRemoveCharacter,
+                        )
+                    }
+                }
+                if (selected == null) {
+                    state.taste?.takeIf { !it.isEmpty }?.let { taste ->
+                        item(key = "taste-wrapped") { MiraTasteWrappedCard(taste) }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** شخصياتي المفضلة: hearted cast members as circles, like the cast rail
+ *  they came from. The filled heart removes; tapping the person reopens
+ *  the title they were found in. */
+@Composable
+private fun FavoriteCharactersRail(
+    characters: List<MiraFavoriteCharacter>,
+    showEmptyHint: Boolean,
+    onOpen: (MiraFavoriteCharacter) -> Unit,
+    onRemove: (MiraFavoriteCharacter) -> Unit,
+) {
+    if (characters.isEmpty() && !showEmptyHint) return
+    MiraSectionHeader(
+        title = stringResource(R.string.mira_list_favorite_characters),
+        trailing = if (characters.isEmpty()) null
+        else java.text.NumberFormat.getInstance().format(characters.size),
+    )
+    if (characters.isEmpty()) {
+        MiraText(
+            text = stringResource(R.string.mira_list_empty_characters),
+            style = MiraType.Body,
+            color = MiraToken.textSecondary,
+            modifier = Modifier.padding(
+                start = MiraSpace.Screen,
+                end = MiraSpace.Screen,
+            ),
+        )
+        return
+    }
+    LazyRow(
+        contentPadding = PaddingValues(horizontal = MiraSpace.Screen),
+        horizontalArrangement = Arrangement.spacedBy(MiraSpace.RailGap),
+    ) {
+        items(characters, key = { it.name }) { character ->
+            Column(
+                modifier = Modifier
+                    .width(84.dp)
+                    .clickable { onOpen(character) },
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Box(
+                        modifier = Modifier
+                            .size(72.dp)
+                            .clip(CircleShape)
+                            .background(MiraColors.Graphite),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        MiraText(
+                            text = character.name.firstOrNull()?.toString() ?: "",
+                            style = MiraType.Section,
+                            color = MiraToken.textTertiary,
+                        )
+                        if (!character.image.isNullOrBlank()) {
+                            AsyncImage(
+                                model = character.image,
+                                contentDescription = null,
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .clip(CircleShape),
+                            )
+                        }
+                    }
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.BottomEnd)
+                            .size(28.dp)
+                            .clip(CircleShape)
+                            .background(MiraColors.Obsidian)
+                            .clickable { onRemove(character) },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            painter = painterResource(R.drawable.ic_baseline_favorite_24),
+                            contentDescription = stringResource(R.string.mira_list_remove),
+                            tint = MiraToken.signal,
+                            modifier = Modifier.size(17.dp),
+                        )
+                    }
+                }
+                MiraText(
+                    text = character.name,
+                    style = MiraTypeTokens.Caption,
+                    color = MiraToken.textPrimary,
+                    maxLines = 2,
+                    textAlign = TextAlign.Center,
+                )
+                val sub = character.role?.takeIf { it.isNotBlank() }
+                    ?: character.fromTitle?.takeIf { it.isNotBlank() }
+                        ?.let { stringResource(R.string.mira_list_character_from, it) }
+                sub?.let {
+                    MiraText(
+                        text = it,
+                        style = MiraTypeTokens.Caption,
+                        color = MiraToken.textSecondary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        textAlign = TextAlign.Center,
+                    )
+                }
+            }
+        }
+    }
+}
+
+/** Taste DNA + Cinema Wrapped on one Graphite card. Every number is a real
+ *  count from the stored library (see MiraLibraryLists.tasteStats). */
+@Composable
+fun MiraTasteWrappedCard(
+    taste: MiraTasteStats,
+    horizontalPadding: Dp = MiraSpace.Screen,
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(
+                start = horizontalPadding,
+                end = horizontalPadding,
+                top = MiraSpace.Block,
+            )
+            .clip(MiraShape.Card)
+            .background(MiraColors.Graphite)
+            .padding(18.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        MiraText(
+            text = stringResource(R.string.mira_taste_title),
+            style = MiraType.Section,
+        )
+        val counts = listOf(
+            stringResource(R.string.mira_taste_saved, taste.totalTitles),
+            stringResource(R.string.mira_taste_watched, taste.watchedCount),
+            stringResource(R.string.mira_taste_watching, taste.watchingCount),
+            stringResource(R.string.mira_taste_planned, taste.plannedCount),
+        )
+        MiraText(
+            text = counts.joinToString(" · "),
+            style = MiraType.Body,
+            color = MiraToken.textSecondary,
+        )
+        val kinds = listOfNotNull(
+            taste.kindCounts[MiraTasteKind.MOVIE]?.takeIf { it > 0 }?.let {
+                stringResource(R.string.home_layout_kind_movie) + " " + it
+            },
+            taste.kindCounts[MiraTasteKind.SERIES]?.takeIf { it > 0 }?.let {
+                stringResource(R.string.home_layout_kind_series) + " " + it
+            },
+            taste.kindCounts[MiraTasteKind.ANIME]?.takeIf { it > 0 }?.let {
+                stringResource(R.string.home_layout_kind_anime) + " " + it
+            },
+        )
+        if (kinds.isNotEmpty()) {
+            MiraText(
+                text = kinds.joinToString(" · "),
+                style = MiraType.Body,
+                color = MiraToken.textSecondary,
+            )
+        }
+        if (taste.topTags.isNotEmpty()) {
+            MiraText(
+                text = stringResource(R.string.mira_taste_top_genres),
+                style = MiraType.Meta,
+                color = MiraToken.textSecondary,
+            )
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                items(taste.topTags, key = { it.first }) { (tag, count) ->
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(50))
+                            .border(1.dp, MiraToken.borderStrong, RoundedCornerShape(50))
+                            .padding(horizontal = 12.dp, vertical = 6.dp)
+                    ) {
+                        MiraText(
+                            text = tag + " · " + count,
+                            style = MiraTypeTokens.Caption,
+                            color = MiraToken.textPrimary,
+                            maxLines = 1,
+                        )
+                    }
+                }
+            }
+        }
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(1.dp)
+                .background(MiraColors.Line)
+        )
+        MiraText(
+            text = stringResource(R.string.mira_wrapped_title),
+            style = MiraType.Section,
+        )
+        if (taste.addedThisMonth == 0 && taste.watchedThisMonth == 0) {
+            MiraText(
+                text = stringResource(R.string.mira_wrapped_empty),
+                style = MiraType.Body,
+                color = MiraToken.textSecondary,
+            )
+        } else {
+            MiraText(
+                text = stringResource(
+                    R.string.mira_wrapped_month,
+                    taste.addedThisMonth,
+                    taste.watchedThisMonth,
+                ),
+                style = MiraType.Body,
+                color = MiraToken.textSecondary,
+            )
+            taste.topTagThisMonth?.let { tag ->
+                MiraText(
+                    text = stringResource(R.string.mira_wrapped_top_genre, tag),
+                    style = MiraType.Body,
+                    color = MiraToken.signal,
+                )
             }
         }
     }

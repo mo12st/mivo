@@ -54,6 +54,8 @@ data class MiraDetailsEpisode(
 data class MiraDetailsAction(
     val label: String,
     val icon: Int,
+    /** On-state (in my list / watched / hidden): drawn in Signal red. */
+    val active: Boolean = false,
     val onClick: () -> Unit,
 )
 
@@ -62,6 +64,8 @@ data class MiraDetailsCastMember(
     val name: String,
     val image: String? = null,
     val role: String? = null,
+    /** Hearted into Favorite Characters; the heart badge fills red. */
+    val favorite: Boolean = false,
 )
 
 /**
@@ -104,6 +108,7 @@ class MiraDetailsHandlers(
     val onSeason: (Int) -> Unit = {},
     val onSimilar: (MiraHomeItem) -> Unit = {},
     val onRetry: () -> Unit = {},
+    val onToggleFavoriteCharacter: (MiraDetailsCastMember) -> Unit = {},
 )
 
 @Composable
@@ -190,7 +195,7 @@ fun MiraDetailsScreen(
                                 bottom = MiraScale.s2
                             )
                         )
-                        CastRail(members = state.cast)
+                        CastRail(members = state.cast, onToggleFavorite = handlers.onToggleFavoriteCharacter)
                     }
                 } else if (state.castText?.isNotBlank() == true) {
                     // The source named the cast but gave no photos: keep
@@ -373,33 +378,35 @@ private fun DetailsHeader(state: MiraDetailsState, onBack: () -> Unit) {
     }
 }
 
-/** Download, My list, Trailer, Share: icon over a label, four to the row. */
+/** Download, My list, Watched, Not for me, Trailer, Share: icon over a
+ *  label, equal shares of the row however many there are. An action that
+ *  is on (watched, hidden, in my list) is Signal red, never a filled pill. */
 @Composable
 private fun SecondaryActions(actions: List<MiraDetailsAction>) {
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween
-    ) {
+    Row(modifier = Modifier.fillMaxWidth()) {
         actions.forEach { action ->
             Column(
                 modifier = Modifier
+                    .weight(1f)
                     .clip(RoundedCornerShape(MiraRadius.Surface))
                     .clickable(onClick = action.onClick)
-                    .padding(horizontal = MiraScale.s2, vertical = MiraScale.s2),
+                    .padding(horizontal = MiraScale.s1, vertical = MiraScale.s2),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(MiraScale.s1)
             ) {
                 Icon(
                     painter = painterResource(action.icon),
                     contentDescription = null,
-                    tint = MiraToken.textPrimary,
+                    tint = if (action.active) MiraToken.signal else MiraToken.textPrimary,
                     modifier = Modifier.size(22.dp)
                 )
                 MiraText(
                     text = action.label,
                     style = MiraTypeTokens.Caption,
-                    color = MiraToken.textSecondary,
+                    color = if (action.active) MiraToken.signal else MiraToken.textSecondary,
                     maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    textAlign = TextAlign.Center,
                 )
             }
         }
@@ -410,7 +417,10 @@ private fun SecondaryActions(actions: List<MiraDetailsAction>) {
  *  the name under each one and the role under that. A member with no
  *  photo gets a Graphite circle with their initial, never a broken image. */
 @Composable
-private fun CastRail(members: List<MiraDetailsCastMember>) {
+private fun CastRail(
+    members: List<MiraDetailsCastMember>,
+    onToggleFavorite: (MiraDetailsCastMember) -> Unit = {},
+) {
     LazyRow(
         contentPadding = PaddingValues(horizontal = MiraScale.ScreenMargin),
         horizontalArrangement = Arrangement.spacedBy(MiraScale.s3),
@@ -421,6 +431,7 @@ private fun CastRail(members: List<MiraDetailsCastMember>) {
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(MiraScale.s1),
             ) {
+              Box {
                 Box(
                     modifier = Modifier
                         .size(64.dp)
@@ -442,6 +453,29 @@ private fun CastRail(members: List<MiraDetailsCastMember>) {
                             .clip(CircleShape),
                     )
                 }
+                // Heart badge: tap to keep this person in Favorite
+                // Characters (شخصياتي المفضلة in Library), tap again to let go.
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .size(26.dp)
+                        .clip(CircleShape)
+                        .background(MiraToken.bgCanvas.copy(alpha = 0.85f))
+                        .clickable { onToggleFavorite(member) },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        painter = painterResource(
+                            if (member.favorite) R.drawable.ic_baseline_favorite_24
+                            else R.drawable.ic_baseline_favorite_border_24
+                        ),
+                        contentDescription = null,
+                        tint = if (member.favorite) MiraToken.signal
+                        else MiraToken.textPrimary,
+                        modifier = Modifier.size(15.dp),
+                    )
+                }
+              }
                 MiraText(
                     text = member.name,
                     style = MiraTypeTokens.Caption,

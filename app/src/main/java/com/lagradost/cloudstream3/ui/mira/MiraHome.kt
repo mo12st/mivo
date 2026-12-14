@@ -52,6 +52,8 @@ data class MiraHomeItem(
 data class MiraHomeRail(
     val title: String,
     val items: List<MiraHomeItem>,
+    /** Personal rails have no provider page behind them, so no See all. */
+    val showSeeAll: Boolean = true,
 )
 
 /** How many posters the discovery grid shows before See all takes over. */
@@ -69,6 +71,8 @@ data class MiraHomeState(
     val hero: MiraHomeItem? = null,
     val heroLabel: String? = null,
     val continueWatching: List<MiraHomeItem> = emptyList(),
+    /** Real personalization only: the user's list + picks ranked by watched types. */
+    val personalRails: List<MiraHomeRail> = emptyList(),
     val chips: List<String> = emptyList(),
     val selectedChip: String? = null,
     val discovery: List<MiraHomeItem> = emptyList(),
@@ -291,7 +295,8 @@ fun MiraHomeScreen(
 
             state.loading -> Skeleton()
 
-            state.hero == null && state.rails.isEmpty() && state.discovery.isEmpty() -> Message(
+            state.hero == null && state.rails.isEmpty() && state.discovery.isEmpty() &&
+                state.continueWatching.isEmpty() && state.personalRails.isEmpty() -> Message(
                 title = state.emptyTitle ?: "",
                 body = state.emptyBody,
                 actionLabel = state.emptyActionLabel,
@@ -343,6 +348,19 @@ fun MiraHomeScreen(
                             }
                         }
                     }
+                }
+
+                // Personalized rows (From your list / Top picks) sit right
+                // under Continue Watching, before provider discovery.
+                itemsIndexed(state.personalRails) { _, rail ->
+                    MivoPosterRail(
+                        rail = rail,
+                        seeAllLabel = if (rail.showSeeAll) state.seeAllLabel else null,
+                        onSeeAll = if (rail.showSeeAll) {
+                            { actions.onSeeAll(rail.title) }
+                        } else null,
+                        onOpen = { actions.onOpen(it) }
+                    )
                 }
 
                 if (state.discovery.isNotEmpty()) {

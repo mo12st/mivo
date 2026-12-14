@@ -65,6 +65,9 @@ import com.lagradost.cloudstream3.ui.mira.MiraDetailsHandlers
 import com.lagradost.cloudstream3.ui.mira.MiraDetailsScreen
 import com.lagradost.cloudstream3.ui.mira.MiraDetailsState
 import com.lagradost.cloudstream3.ui.mira.MiraHomeItem
+import com.lagradost.cloudstream3.ui.mira.MiraFavoriteCharacter
+import com.lagradost.cloudstream3.ui.mira.MiraLibraryLists
+import com.lagradost.cloudstream3.ui.mira.MiraNotInterestedTitle
 import com.lagradost.cloudstream3.ui.download.DOWNLOAD_ACTION_LONG_CLICK
 import com.lagradost.cloudstream3.ui.download.DownloadButtonSetup
 import com.lagradost.cloudstream3.ui.player.CS3IPlayer
@@ -1512,6 +1515,22 @@ open class ResultFragmentPhone : BaseFragment<FragmentResultSwipeBinding>(
                         miraSimilarLookup[item.id]?.let { activity?.loadSearchResult(it) }
                     },
                     onRetry = { reloadViewModel(true) },
+                    onToggleFavoriteCharacter = { member ->
+                        val page = (viewModel.page.value as? Resource.Success)?.value
+                        MiraLibraryLists.toggleFavoriteCharacter(
+                            MiraFavoriteCharacter(
+                                name = member.name,
+                                image = member.image,
+                                role = member.role,
+                                fromTitle = page?.title,
+                                fromUrl = page?.url,
+                                // Stored only so Library can reopen the title;
+                                // a source name is never drawn on the surface.
+                                fromApiName = page?.apiName?.asStringNull(context),
+                            )
+                        )
+                        publishMiraDetails()
+                    },
                 )
             )
         }
@@ -1587,7 +1606,11 @@ open class ResultFragmentPhone : BaseFragment<FragmentResultSwipeBinding>(
         }
 
         miraSimilarLookup.clear()
-        val similar = recommendations.map { rec ->
+        val similar = MiraLibraryLists.hideNotInterested(
+            recommendations,
+            name = { it.name },
+            url = { it.url },
+        ).map { rec ->
             val key = rec.url + "|" + rec.apiName
             miraSimilarLookup[key] = rec
             MiraHomeItem(
@@ -1630,15 +1653,71 @@ open class ResultFragmentPhone : BaseFragment<FragmentResultSwipeBinding>(
             add(
                 MiraDetailsAction(
                     label = ctx.getString(
-                        if (watch == WatchType.NONE) R.string.home_layout_my_list
-                        else R.string.home_layout_in_list
+                        if (watch == WatchType.PLANTOWATCH) R.string.home_layout_in_list
+                        else R.string.home_layout_my_list
                     ),
                     icon = R.drawable.ic_baseline_bookmark_24,
+                    active = watch == WatchType.PLANTOWATCH,
                 ) {
-                    val next = if (watch == WatchType.NONE) WatchType.PLANTOWATCH else WatchType.NONE
+                    val next = if (watch == WatchType.PLANTOWATCH) {
+                        WatchType.NONE
+                    } else {
+                        WatchType.PLANTOWATCH
+                    }
                     viewModel.updateWatchStatus(next, ctx)
                 }
             )
+            if (page != null) {
+                // شاهدتها: the real COMPLETED watch state, the same store
+                // the Library shelf reads. Un-marking returns the title to
+                // My List instead of deleting its bookmark.
+                add(
+                    MiraDetailsAction(
+                        label = ctx.getString(
+                            if (watch == WatchType.COMPLETED) {
+                                R.string.mira_list_marked_watched
+                            } else {
+                                R.string.mira_list_mark_watched
+                            }
+                        ),
+                        icon = R.drawable.ic_baseline_check_24,
+                        active = watch == WatchType.COMPLETED,
+                    ) {
+                        val next = if (watch == WatchType.COMPLETED) {
+                            WatchType.PLANTOWATCH
+                        } else {
+                            WatchType.COMPLETED
+                        }
+                        viewModel.updateWatchStatus(next, ctx)
+                    }
+                )
+                // مش مهتم: persisted in MiraLibraryLists; Home/search hide
+                // it through the same store, Library keeps it under مش مهتم.
+                val notInterested = MiraLibraryLists.isNotInterested(page.title, page.url)
+                add(
+                    MiraDetailsAction(
+                        label = ctx.getString(
+                            if (notInterested) R.string.mira_list_not_interested_on
+                            else R.string.mira_list_not_interested_action
+                        ),
+                        icon = R.drawable.ic_baseline_visibility_off_24,
+                        active = notInterested,
+                    ) {
+                        MiraLibraryLists.toggleNotInterested(
+                            MiraNotInterestedTitle(
+                                name = page.title,
+                                url = page.url,
+                                // Stored only so Library can reopen the title;
+                                // a source name is never drawn on the surface.
+                                apiName = page.apiName.asStringNull(ctx).orEmpty(),
+                                posterUrl = page.posterImage,
+                                tags = page.tags,
+                            )
+                        )
+                        publishMiraDetails()
+                    }
+                )
+            }
             if (trailers.isNotEmpty()) {
                 add(
                     MiraDetailsAction(
@@ -1686,6 +1765,7 @@ open class ResultFragmentPhone : BaseFragment<FragmentResultSwipeBinding>(
                     name = actor.actor.name,
                     image = actor.actor.image,
                     role = actor.roleString,
+                    favorite = MiraLibraryLists.isFavoriteCharacter(actor.actor.name),
                 )
             }.orEmpty() else emptyList(),
             castText = if (showCast && page?.actors.isNullOrEmpty()) page?.actorsText?.asStringNull(ctx) else null,
