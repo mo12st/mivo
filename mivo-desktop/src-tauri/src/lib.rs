@@ -1647,6 +1647,8 @@ pub struct SubtitleHit {
     pub language: String,
     pub release: Option<String>,
     pub downloads: i64,
+    pub download_url: Option<String>,
+    pub encoding: Option<String>,
 }
 
 #[tauri::command]
@@ -1699,6 +1701,8 @@ async fn search_subtitles(
                     language: s(&attrs, "language").unwrap_or_else(|| lang.to_string()),
                     release: s(&attrs, "release"),
                     downloads: attrs.get("download_count").and_then(|d| d.as_i64()).unwrap_or(0),
+                    download_url: None,
+                    encoding: None,
                 });
             }
         }
@@ -1733,6 +1737,102 @@ async fn download_subtitle(api_key: String, file_id: i64) -> Result<String, Stri
         .text()
         .await
         .map_err(|_| "Could not read the subtitle file".to_string())?;
+    Ok(text)
+}
+
+// Free subtitles, no API key: legacy OpenSubtitles REST.
+// Verified 2026-12-14 via curl: rest.opensubtitles.org returns Arabic
+// hits for tt1375666 and dl.opensubtitles.org serves the .srt.gz.
+// Wyzie/SubDL require keys (401/403), so they are not used.
+#[tauri::command]
+async fn search_subtitles_free(
+    imdb_id: String,
+    season: Option<i64>,
+    episode: Option<i64>,
+    language: String,
+) -> Result<Vec<SubtitleHit>, String> {
+    let numeric = imdb_id.trim().trim_start_matches("tt").to_string();
+    if numeric.is_empty() || !numeric.chars().all(|c| c.is_ascii_digit()) {
+        return Err("Invalid title id".to_string());
+    }
+    let lang = if language == "ar" { "ara" } else { "eng" };
+    let mut url = format!(
+        "https://rest.opensubtitles.org/search/imdbid-{numeric}/sublanguageid-{lang}"
+    );
+    if let (Some(se), Some(ep)) = (season, episode) {
+        url = format!(
+            "https://rest.opensubtitles.org/search/episode-{ep}/imdbid-{numeric}/season-{se}/sublanguageid-{lang}"
+        );
+    }
+    let resp = client()?
+        .get(&url)
+        .header("User-Agent", "MivoDesktop v0.4")
+        .timeout(Duration::from_secs(10))
+        .send()
+        .await
+        .map_err(|_| "Could not connect to the subtitle service".to_string())?;
+    if !resp.status().is_success() {
+        return Err(format!("Subtitle service responded with {}", resp.status().as_u16()));
+    }
+    let data: Value = resp.json().await.map_err(|_| "Invalid subtitle data".to_string())?;
+    let mut out = Vec::new();
+    if let Some(rows) = data.as_array() {
+        for row in rows {
+            let link = s(row, "SubDownloadLink");
+            let format = s(row, "SubFormat").unwrap_or_default();
+            if link.is_none() || (!format.is_empty() && format.to_lowercase() != "srt") {
+                continue;
+            }
+            out.push(SubtitleHit {
+                file_id: 0,
+                language: if language == "ar" { "ar".to_string() } else { "en".to_string() },
+                release: s(row, "SubFileName"),
+                downloads: s(row, "SubDownloadsCnt")
+                    .and_then(|d| d.parse::<i64>().ok())
+                    .unwrap_or(0),
+                download_url: link,
+                encoding: s(row, "SubEncoding"),
+            });
+        }
+    }
+    out.sort_by(|a, b| b.downloads.cmp(&a.downloads));
+    out.truncate(20);
+    Ok(out)
+}
+
+#[tauri::command]
+async fn download_subtitle_free(url: String, encoding: Option<String>) -> Result<String, String> {
+    if !url.starts_with("https://dl.opensubtitles.org/") {
+        return Err("Invalid subtitle link".to_string());
+    }
+    let bytes = client()?
+        .get(&url)
+        .header("User-Agent", "MivoDesktop v0.4")
+        .timeout(Duration::from_secs(15))
+        .send()
+        .await
+        .map_err(|_| "Could not download the subtitle file".to_string())?
+        .bytes()
+        .await
+        .map_err(|_| "Could not read the subtitle file".to_string())?;
+    let raw: Vec<u8> = if bytes.starts_with(&[0x1f, 0x8b]) {
+        use std::io::Read;
+        let mut dec = flate2::read::GzDecoder::new(&bytes[..]);
+        let mut buf = Vec::new();
+        dec.read_to_end(&mut buf)
+            .map_err(|_| "Could not unpack the subtitle file".to_string())?;
+        buf
+    } else {
+        bytes.to_vec()
+    };
+    let enc_name = encoding.unwrap_or_default().to_uppercase();
+    let text = if enc_name.contains("1256") {
+        encoding_rs::WINDOWS_1256.decode(&raw).0.into_owned()
+    } else if enc_name.contains("1252") || enc_name.contains("ISO") {
+        encoding_rs::WINDOWS_1252.decode(&raw).0.into_owned()
+    } else {
+        String::from_utf8_lossy(&raw).into_owned()
+    };
     Ok(text)
 }
 
@@ -1780,7 +1880,7 @@ pub fn run() {
                 .build()?;
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![get_home, get_catalog_page, search_titles, get_details, get_manifest, get_streams, native_providers, provider_search, provider_links, provider_search_ext, provider_links_ext, fetch_repository, fetch_mega_repositories, cast_photos, search_subtitles, download_subtitle, google_sign_in, google_refresh, open_external, app_info])
+        .invoke_handler(tauri::generate_handler![get_home, get_catalog_page, search_titles, get_details, get_manifest, get_streams, native_providers, provider_search, provider_links, provider_search_ext, provider_links_ext, fetch_repository, fetch_mega_repositories, cast_photos, search_subtitles, download_subtitle, search_subtitles_free, download_subtitle_free, google_sign_in, google_refresh, open_external, app_info])
         .run(tauri::generate_context!())
         .expect("error while running Mivo desktop");
 }

@@ -34,7 +34,7 @@ const STR = {
     extSub:"Add sources, subtitle providers and tools.",catalog:"Catalog",connected:"Connected",extSoon:"Extensions coming soon",extSoonBody:"The catalog is connected and powering Home, Discover and search. Installable extensions are not available in this version yet — nothing here is a fake toggle.",
     general:"General",playback:"Playback",language:"Language",about:"About",
     genSub:"Startup and app behaviour.",startup:"Open MIVO on",shortcuts:"Keyboard shortcuts",shortcutsBody:"See every shortcut available.",viewShortcuts:"View shortcuts",
-    playSub:"Defaults for the video player.",defQuality:"Default quality",auto:"Auto",customStream:"Custom stream URL",
+    playSub:"Defaults for the video player.",defQuality:"Default quality",auto:"Auto (best)",customStream:"Custom stream URL",
     customStreamHelp:"Plays when you press Play, if set. Supports HLS (.m3u8) and MP4 links.",save:"Save",clear:"Clear",testStream:"Test stream",saved:"Saved ✓",
     langSub:"Interface language.",ifaceLang:"Interface language",ifaceLangBody:"Arabic switches the whole layout to right-to-left.",
     aboutSub:"About MIVO Desktop.",version:"Version",platform:"Platform",
@@ -85,10 +85,10 @@ const STR = {
     audioSubs:"Audio & Subtitles",audio:"Audio / Dubbing",subtitles:"Subtitles",dubOriginal:"Original audio",dubArabic:"Arabic dub",dubEnglish:"English dub",
     subOff:"Off",subArabic:"Arabic",subEnglish:"English",subSearch:"Search subtitles online",subNone:"No subtitles found online for this title.",
     subLoaded:"Subtitles loaded",subFail:"Could not load subtitles.",noDubSource:"No source with that dubbing was found; keeping current audio.",
-    subKey:"OpenSubtitles API key",subKeyHelp:"Free key from opensubtitles.com — needed to download subtitles from the internet.",
+    subKey:"OpenSubtitles API key",subKeyHelp:"Optional. Arabic subtitles work without a key; a free OpenSubtitles key is only a fallback.",
     subNeedKey:"Add your OpenSubtitles API key in Settings → Playback first.",
     fullscreenOnPlay:"Fullscreen when playback starts",fullscreenOnPlayBody:"The window goes fullscreen automatically when you press Play.",
-    embedSubsNote:"Audio and subtitles for this server are inside its own player.",allSourcesFailed:"All servers failed for this title.",
+    embedSubsNote:"Audio and subtitles for this server are inside its own player.",allSourcesFailed:"All servers failed for this title.",subAuto:"Arabic subtitles load automatically when available.",subSearching:"Searching subtitles…",currentState:"Current",
     rails:{"Trending Movies":"Trending Movies","Trending Series":"Trending Series",Anime:"Anime","Action Movies":"Action Movies","Drama Series":"Drama Series","Comedy Movies":"Comedy Movies","Horror Movies":"Horror Movies","Sci-Fi Movies":"Sci-Fi Movies","Thriller Movies":"Thriller Movies","Romance Movies":"Romance Movies","Animation Movies":"Animation Movies","Comedy Series":"Comedy Series","Crime Movies":"Crime Movies","Adventure Movies":"Adventure Movies","Family Movies":"Family Movies","Crime Series":"Crime Series","Horror Series":"Horror Series","Sci-Fi Series":"Sci-Fi Series","Romance Series":"Romance Series","Thriller Series":"Thriller Series"},
   },
   ar: {
@@ -162,10 +162,10 @@ const STR = {
     audioSubs:"الصوت والترجمة",audio:"الصوت / الدبلجة",subtitles:"الترجمة",dubOriginal:"الصوت الأصلي",dubArabic:"دبلجة عربي",dubEnglish:"دبلجة إنجليزي",
     subOff:"إيقاف",subArabic:"عربي",subEnglish:"إنجليزي",subSearch:"ابحث عن ترجمة على النت",subNone:"لا توجد ترجمة على النت للعنوان ده.",
     subLoaded:"اتحمّلت الترجمة",subFail:"مقدرناش نحمّل الترجمة.",noDubSource:"ملقيناش مصدر بالدبلجة دي؛ هنكمل بالصوت الحالي.",
-    subKey:"مفتاح OpenSubtitles API",subKeyHelp:"مفتاح مجاني من opensubtitles.com — مطلوب لتنزيل الترجمة من النت.",
+    subKey:"مفتاح OpenSubtitles API",subKeyHelp:"اختياري. الترجمة العربي شغالة من غير مفتاح؛ مفتاح OpenSubtitles المجاني احتياطي بس.",
     subNeedKey:"ضيف مفتاح OpenSubtitles في الإعدادات ← التشغيل الأول.",
     fullscreenOnPlay:"ملء الشاشة عند بدء التشغيل",fullscreenOnPlayBody:"النافذة بتبقى ملء الشاشة تلقائيًا لما تدوس تشغيل.",
-    embedSubsNote:"الصوت والترجمة في السيرفر ده من مشغّله نفسه.",allSourcesFailed:"كل السيرفرات فشلت للعنوان ده.",
+    embedSubsNote:"الصوت والترجمة في السيرفر ده من مشغّله نفسه.",allSourcesFailed:"كل السيرفرات فشلت للعنوان ده.",subAuto:"الترجمة العربي بتتحمّل تلقائيًا لو متاحة.",subSearching:"بندور على ترجمة…",currentState:"الحالي",
     rails:{"Trending Movies":"أفلام رائجة","Trending Series":"مسلسلات رائجة",Anime:"أنمي","Action Movies":"أفلام أكشن","Drama Series":"مسلسلات دراما","Comedy Movies":"أفلام كوميدية","Horror Movies":"أفلام رعب","Sci-Fi Movies":"أفلام خيال علمي","Thriller Movies":"أفلام إثارة","Romance Movies":"أفلام رومانسية","Animation Movies":"أفلام رسوم متحركة","Comedy Series":"مسلسلات كوميدية","Crime Movies":"أفلام جريمة","Adventure Movies":"أفلام مغامرات","Family Movies":"أفلام عائلية","Crime Series":"مسلسلات جريمة","Horror Series":"مسلسلات رعب","Sci-Fi Series":"مسلسلات خيال علمي","Romance Series":"مسلسلات رومانسية","Thriller Series":"مسلسلات إثارة"},
   },
 };
@@ -1078,7 +1078,7 @@ async function vSettings() {
         ${[["off",t("subOff")],["ar",t("subArabic")],["en",t("subEnglish")]].map(([v,l]) =>
           `<option value="${v}" ${settings.subLang === v ? "selected" : ""}>${l}</option>`).join("")}</select>`)}
       ${R(t("defQuality"), "", `<select class="sel" data-a="sel" data-k="quality">
-        ${["auto","1080","720","480"].map((q) => `<option value="${q}" ${settings.quality === q ? "selected" : ""}>${q === "auto" ? t("auto") : q + "p"}</option>`).join("")}</select>`)}</div>
+        ${["auto","1080","720"].map((q) => `<option value="${q}" ${settings.quality === q ? "selected" : ""}>${q === "auto" ? t("auto") : q + "p"}</option>`).join("")}</select>`)}</div>
       <div class="grp"><div class="sr"><div><b>${t("customStream")}</b><small>${t("customStreamHelp")}</small></div></div>
         <div class="sr"><input class="set-input" id="stream-url" type="url" dir="ltr" placeholder="https://example.com/stream.m3u8" value="${esc(settings.streamUrl)}">
         <div class="ctl2"><button class="btn p sm" data-a="stream-save">${t("save")}</button>
@@ -1183,7 +1183,7 @@ async function openSources(item, episode = null) {
       ].filter(Boolean))];
       let scored = [];
       for (const q of queries) {
-        const results = await invoke("provider_search", { provider: prov.internalName, query: q });
+        const results = await withTimeout(invoke("provider_search", { provider: prov.internalName, query: q }), 6000);
         scored = (results || []).map((r) => {
           const got = norm(r.title);
           let score = want.filter((w) => got.includes(w)).length;
@@ -1194,7 +1194,7 @@ async function openSources(item, episode = null) {
       }
       if (!box || !document.body.contains(box)) return;
       if (!scored.length) { box.innerHTML = `<h4>${esc(prov.name)}</h4><p class="src-note">${t("noStreams")}</p>`; return; }
-      const links = await invoke("provider_links", { provider: prov.internalName, url: scored[0].r.url });
+      const links = await withTimeout(invoke("provider_links", { provider: prov.internalName, url: scored[0].r.url }), 6000);
       if (!box || !document.body.contains(box)) return;
       box.innerHTML = `<h4>${esc(prov.name)}</h4>` + ((links || []).length
         ? links.map((l) => {
@@ -1210,7 +1210,7 @@ async function openSources(item, episode = null) {
   await Promise.all(enabled.map(async (x) => {
     const box = document.getElementById(`src-${x.id}`);
     try {
-      const data = await invoke("get_streams", { baseUrl: x.baseUrl, mediaType: item.media_type, id: streamId });
+      const data = await withTimeout(invoke("get_streams", { baseUrl: x.baseUrl, mediaType: item.media_type, id: streamId }), 6000);
       const streams = (data?.streams || []).filter((st) => st.url || st.infoHash);
       if (!box || !document.body.contains(box)) return;
       box.innerHTML = `<h4>${esc(x.name)}</h4>` + (streams.length
@@ -1227,23 +1227,45 @@ async function openSources(item, episode = null) {
 // ---------- auto-play: best source, highest quality, auto-fallback ----------
 let playCtx = null;
 const qNum = (c) => {
-  const m = `${c.quality || ""} ${c.name || ""} ${c.title || ""}`.match(/2160|1080|720|480|360|4K/i);
+  const txt = `${c.quality || ""} ${c.name || ""} ${c.title || ""} ${c.label || ""} ${c.url || ""}`;
+  const m = txt.match(/2160|1440|1080|720|576|480|360|240|4K|FHD|UHD|\bHD\b|\bSD\b/i);
   if (!m) return 0;
-  return /4k/i.test(m[0]) ? 2160 : parseInt(m[0], 10);
+  const v = m[0].toUpperCase();
+  return v === "4K" || v === "UHD" ? 2160 : v === "FHD" ? 1080 : v === "HD" ? 720 : v === "SD" ? 480 : parseInt(v, 10);
 };
+// Embed players usually serve HD; a known 240p direct stream must
+// never beat an embed/unknown source (Monster-all-240p complaint).
+const effQ = (c) => qNum(c) || (c.kind === "embed" ? 720 : 480);
+const prefQ = () => settings.quality === "auto" ? 9999 : parseInt(settings.quality, 10) || 9999;
+const qScore = (c) => { const q = effQ(c), cap = prefQ(); return q <= cap ? q : cap - (q - cap) / 4; };
 const dubMatch = (c, lang) => {
   if (!lang || lang === "original") return false;
-  const txt = `${c.name || ""} ${c.title || ""}`.toLowerCase();
+  const txt = `${c.name || ""} ${c.title || ""} ${c.label || ""}`.toLowerCase();
   return lang === "ar"
-    ? /arabic|مدبلج|دبلجة|عربي/.test(txt)
-    : /english dub|dubbed|dub\b/.test(txt);
+    ? /arabic\s*(dub|dubbed|audio)?|مدبلج|دبلجة|دبلجه|عربي|بالعربية|dual[\s-]*audio.*(ar|arabic)|\bar\b.*dub/.test(txt)
+    : /english\s*dub|dubbed|\bdub\b|dual[\s-]*audio/.test(txt);
 };
-function rankCandidates(list) {
+const withTimeout = (p, ms) => Promise.race([p, new Promise((r) => setTimeout(() => r(null), ms))]);
+const candidateCache = new Map();
+const workKey = (item, episode) => `${item.id}:${episode ? episode.season + "x" + episode.episode : "movie"}`;
+const rememberedSource = (item, episode) => {
+  try { return JSON.parse(localStorage.getItem("mivo.workingSource") || "{}")[workKey(item, episode)] || ""; }
+  catch { return ""; }
+};
+function rememberSource(item, episode, url) {
+  try {
+    const all = JSON.parse(localStorage.getItem("mivo.workingSource") || "{}");
+    all[workKey(item, episode)] = url;
+    localStorage.setItem("mivo.workingSource", JSON.stringify(all));
+  } catch { /* ignore */ }
+}
+function rankCandidates(list, preferred = "") {
   const kindRank = (c) => c.kind === "direct" ? 0 : c.native ? 1 : 2;
   return [...list].sort((a, b) =>
     (dubMatch(b, settings.dubLang) - dubMatch(a, settings.dubLang)) ||
+    (qScore(b) - qScore(a)) ||
+    ((b.url === preferred) - (a.url === preferred)) ||
     (kindRank(a) - kindRank(b)) ||
-    (qNum(b) - qNum(a)) ||
     ((a.order ?? 99) - (b.order ?? 99)));
 }
 async function collectCandidates(item, episode) {
@@ -1261,7 +1283,7 @@ async function collectCandidates(item, episode) {
       episode ? `${item.title} ${episode.season} ${episode.episode}` : `${item.title} ${item.year || ""}`.trim(),
       clean, want.slice(0, 3).join(" ")].filter(Boolean))];
     for (const q of queries) {
-      const results = await invoke("provider_search", { provider: prov.internalName, query: q });
+      const results = await withTimeout(invoke("provider_search", { provider: prov.internalName, query: q }), 6000);
       const scored = (results || []).map((r) => {
         const got = norm(r.title);
         let score = want.filter((w) => got.includes(w)).length;
@@ -1269,14 +1291,14 @@ async function collectCandidates(item, episode) {
         return { r, score };
       }).filter((x) => x.score >= Math.min(2, want.length)).sort((a, b) => b.score - a.score);
       if (!scored.length) continue;
-      const links = await invoke("provider_links", { provider: prov.internalName, url: scored[0].r.url });
+      const links = await withTimeout(invoke("provider_links", { provider: prov.internalName, url: scored[0].r.url }), 6000);
       for (const l of links || [])
         out.push({ url: l.url, kind: l.kind === "embed" ? "embed" : "direct", native: true,
           label: l.name, name: l.name, title: scored[0].r.title, quality: l.quality, order: 1 });
       break;
     }
   })().catch(() => {}));
-  for (const ext of engineExtensions()) jobs.push((async () => {
+  for (const ext of engineExtensions()) jobs.push((async () => { await new Promise((r) => setTimeout(r, 1500)); if (out.some((c) => c.kind === "direct")) return;
     const norm = (x) => x.toLowerCase().replace(/[^a-z0-9 ]/g, " ").split(/\s+/).filter(Boolean);
     const want = norm(item.title);
     const clean = item.title.replace(/['’:.-]/g, " ").replace(/\s+/g, " ").trim();
@@ -1284,8 +1306,8 @@ async function collectCandidates(item, episode) {
       episode ? `${item.title} ${episode.season} ${episode.episode}` : `${item.title} ${item.year || ""}`.trim(),
       clean, want.slice(0, 3).join(" ")].filter(Boolean))];
     for (const q of queries) {
-      const results = await invoke("provider_search_ext",
-        { internal: ext.internalName, iconUrl: ext.iconUrl || null, query: q });
+      const results = await withTimeout(invoke("provider_search_ext",
+        { internal: ext.internalName, iconUrl: ext.iconUrl || null, query: q }), 6000);
       const scored = (results || []).map((r) => {
         const got = norm(r.title);
         let score = want.filter((w) => got.includes(w)).length;
@@ -1293,8 +1315,8 @@ async function collectCandidates(item, episode) {
         return { r, score };
       }).filter((x) => x.score >= Math.min(2, want.length)).sort((a, b) => b.score - a.score);
       if (!scored.length) continue;
-      const links = await invoke("provider_links_ext",
-        { internal: ext.internalName, url: scored[0].r.url });
+      const links = await withTimeout(invoke("provider_links_ext",
+        { internal: ext.internalName, url: scored[0].r.url }), 6000);
       for (const l of links || [])
         out.push({ url: l.url, kind: l.kind === "embed" ? "embed" : "direct", native: true,
           label: l.name, name: l.name, title: scored[0].r.title, quality: l.quality, order: 2 });
@@ -1302,7 +1324,7 @@ async function collectCandidates(item, episode) {
     }
   })().catch(() => {}));
   for (const x of sourcesList().filter((y) => y.enabled)) jobs.push((async () => {
-    const data = await invoke("get_streams", { baseUrl: x.baseUrl, mediaType: item.media_type, id: streamId });
+    const data = await withTimeout(invoke("get_streams", { baseUrl: x.baseUrl, mediaType: item.media_type, id: streamId }), 6000);
     for (const st of (data?.streams || []).filter((st) => st.url && /^https?:\/\//i.test(st.url)).slice(0, 40))
       out.push({ url: st.url, kind: "direct", label: (st.title || st.name || x.name).split("\n")[0],
         name: st.name, title: st.title, quality: qualityOf(st), order: 2 });
@@ -1310,16 +1332,49 @@ async function collectCandidates(item, episode) {
   if (/^tt\d+$/.test(item.id))
     EMBED_SERVERS.filter((x) => providerEnabled(x.id)).forEach((srv, i) =>
       out.push({ url: embedUrl(srv, item, episode), kind: "embed", label: t("server")(srv.n), order: 10 + i }));
-  await Promise.race([
-    Promise.all(jobs),
-    new Promise((r) => setTimeout(r, 15000)),
-  ]);
+  // Race: start as soon as something playable appears instead of
+  // waiting for every provider. Direct stream wins fast; a native
+  // embed after a short grace; hard cap 7s (embed servers are instant
+  // fallback already in `out`).
+  const t0 = Date.now();
+  let settled = false;
+  Promise.all(jobs).then(() => { settled = true; });
+  while (!settled && Date.now() - t0 < 7000) {
+    const el = Date.now() - t0;
+    if (el > 700 && out.some((c) => c.kind === "direct" && effQ(c) >= 720)) break;
+    if (el > 3500 && out.some((c) => c.kind === "direct")) break;
+    if (el > 2500 && out.some((c) => c.native)) break;
+    if (el > 4000 && out.length > 4) break;
+    await new Promise((r) => setTimeout(r, 200));
+  }
   const seen = new Set();
-  return rankCandidates(out.filter((c) => c.url && !seen.has(c.url) && seen.add(c.url)));
+  const ranked = rankCandidates(out.filter((c) => c.url && !seen.has(c.url) && seen.add(c.url)),
+    rememberedSource(item, episode));
+  candidateCache.set(workKey(item, episode), ranked);
+  // Late results enrich the cache for next time / source sheet.
+  Promise.all(jobs).then(() => {
+    const seen2 = new Set();
+    candidateCache.set(workKey(item, episode),
+      rankCandidates(out.filter((c) => c.url && !seen2.has(c.url) && seen2.add(c.url)),
+        rememberedSource(item, episode)));
+    if (playCtx && playCtx.item.id === item.id)
+      playCtx.candidates = candidateCache.get(workKey(item, episode));
+  }).catch(() => {});
+  return ranked;
 }
 async function autoPlay(item, episode = null) {
   closeTrailerModal(); closeModal();
-  toast(t("findingBest"), "play");
+  const cached = candidateCache.get(workKey(item, episode));
+  if (cached?.length) {
+    playCtx = { item, episode, candidates: cached, idx: 0 };
+    playCandidate(0);
+    return;
+  }
+  // Show the player shell immediately so Play feels instant.
+  const el = $("#player");
+  el.className = "pl show loading on";
+  el.innerHTML = `<div class="ov l" style="display:grid"><div class="in"><div class="spin"></div><p>${t("findingBest")}</p></div></div>`;
+  if (settings.fullscreenOnPlay !== false) setWindowFullscreen(true);
   const candidates = invoke ? await collectCandidates(item, episode) : [];
   if (!candidates.length) return openSources(item, episode);
   playCtx = { item, episode, candidates, idx: 0 };
@@ -1419,14 +1474,26 @@ function renderEmbedPlayer(item, url, opts = {}) {
   // the Next server button covers the rest honestly.
   let loaded = false;
   const frame = el.querySelector("iframe");
-  frame.addEventListener("load", () => { loaded = true; });
-  const loadTimer = setTimeout(() => { if (!loaded) failNext(opts); }, 20000);
+  frame.addEventListener("load", () => { loaded = true; rememberSource(item, opts.episode, url); });
+  const loadTimer = setTimeout(() => { if (!loaded) failNext(opts); }, 10000);
   const onKey = (e) => {
     if (e.key === "Escape" && !document.fullscreenElement) closePlayer();
     if (e.key === "f" || e.key === "F") $("#p-fs").click();
   };
   document.addEventListener("keydown", onKey);
-  playerCleanup = () => { document.removeEventListener("keydown", onKey); clearTimeout(loadTimer); };
+  // Own-player sources: Mivo chrome fades away, next-source stays
+  // reachable in the corner.
+  let idleT = null;
+  const wake = () => { el.classList.remove("idle"); clearTimeout(idleT);
+    idleT = setTimeout(() => el.classList.add("idle"), 3000); };
+  el.addEventListener("mousemove", wake); wake();
+  if (hasNext) {
+    const nb = document.createElement("button");
+    nb.className = "btn s sm embed-next"; nb.textContent = t("nextServer");
+    nb.onclick = () => { toast(t("switchingServer"), "play"); playCandidate(opts.candIdx + 1); };
+    el.appendChild(nb);
+  }
+  playerCleanup = () => { document.removeEventListener("keydown", onKey); clearTimeout(loadTimer); clearTimeout(idleT); };
 }
 function renderTrailerPlayer(item) {
   const el = $("#player");
@@ -1452,7 +1519,7 @@ function renderVideoPlayer(item, url, opts = {}) {
   el.innerHTML = `<div class="vid"><video id="p-video" playsinline></video></div>
     <div class="vshade"></div>
     <div class="top"><button class="pib" data-a="pclose" aria-label="${t("back")}"><span class="flip">${ic("chevL")}</span></button>
-      <div><h4>${esc(item.title)}${item.episode_label ? " · " + esc(item.episode_label) : ""}</h4><small>${kindLabel(item)}${item.year ? " · " + esc(item.year) : ""}</small></div></div>
+      <div><h4>${esc(item.title)}${item.episode_label ? " · " + esc(item.episode_label) : ""}</h4><small>${kindLabel(item)}${item.year ? " · " + esc(item.year) : ""} <span class="qbadge" id="p-qbadge">${opts.candidates?.[opts.candIdx] && qNum(opts.candidates[opts.candIdx]) ? qNum(opts.candidates[opts.candIdx]) + "p" : ""}</span></small></div></div>
     <div class="ov l"><div class="in"><div class="spin"></div><p>${t("loading")}</p><div class="ldb"><i></i></div></div></div>
     <div class="ov e"><div class="in"><div class="eic2">${ic("alert")}</div><h3>${t("streamFail")}</h3>
       <div style="display:flex;gap:10px"><button class="btn p" data-a="psettings">${t("settings")}</button>
@@ -1505,8 +1572,20 @@ function renderVideoPlayer(item, url, opts = {}) {
   video.addEventListener("play", syncPlay);
   video.addEventListener("pause", syncPlay);
   video.addEventListener("canplay", () => setState("ready"));
+  let lowQChecked = false;
+  video.addEventListener("loadedmetadata", () => {
+    const badge = $("#p-qbadge");
+    if (badge && video.videoHeight) badge.textContent = video.videoHeight + "p";
+    // Only 240p here but another source may do better: move on once.
+    if (!lowQChecked && video.videoHeight && video.videoHeight <= 260 &&
+        opts.candidates && opts.candidates.slice(opts.candIdx + 1).some((c) => effQ(c) > 360)) {
+      lowQChecked = true;
+      toast(t("switchingServer"), "play");
+      playCandidate(opts.candIdx + 1);
+    }
+  });
   video.addEventListener("waiting", () => { if (!video.paused) setState("loading"); });
-  video.addEventListener("playing", () => setState("ready"));
+  video.addEventListener("playing", () => { setState("ready"); rememberSource(item, opts.episode, url); });
   video.addEventListener("error", () => { if (!failNext(opts)) setState("error"); });
   video.addEventListener("timeupdate", () => {
     const p = video.duration ? (video.currentTime / video.duration) * 100 : 0;
@@ -1565,6 +1644,10 @@ function renderVideoPlayer(item, url, opts = {}) {
           if (best >= 0) { hls.currentLevel = best; qualitySel.value = String(best); }
         }
         qualitySel.onchange = () => { hls.currentLevel = parseInt(qualitySel.value, 10); };
+        hls.on(window.Hls.Events.LEVEL_SWITCHED, (_e, d) => {
+          const badge = $("#p-qbadge"), lvl = levels[d.level];
+          if (badge && lvl?.height) badge.textContent = lvl.height + "p";
+        });
       }
       video.play().catch(() => {});
     });
@@ -1577,36 +1660,80 @@ function renderVideoPlayer(item, url, opts = {}) {
   const nextBtn = $("#p-next");
   if (nextBtn) nextBtn.onclick = () => { toast(t("switchingServer"), "play"); playCandidate(opts.candIdx + 1); };
   const asPanel = $("#p-aspanel");
+  const stateLine = document.createElement("p");
+  stateLine.className = "src-note";
+  const paintState = () => { stateLine.textContent =
+    `${t("currentState")}: ${t("audio")} ${settings.dubLang === "ar" ? t("dubArabic") : settings.dubLang === "en" ? t("dubEnglish") : t("dubOriginal")} · ${t("subtitles")} ${settings.subLang === "off" ? t("subOff") : settings.subLang === "ar" ? t("subArabic") : t("subEnglish")}`; };
+  paintState(); asPanel.appendChild(stateLine);
+  // Auto-load preferred subtitles (Arabic by default, no key needed).
+  if (settings.subLang !== "off" && invoke && /^tt\d+$/.test(item.id)) {
+    (async () => {
+      try {
+        const subs = await invoke("search_subtitles_free", {
+          imdbId: item.id, season: opts.episode?.season ?? null,
+          episode: opts.episode?.episode ?? null, language: settings.subLang,
+        });
+        if (!subs?.length) return;
+        // Legacy episode search can return a wrong title; only auto-load
+        // when the filename plausibly matches (movies are id-exact).
+        if (opts.episode) {
+          const words = item.title.toLowerCase().split(/[^a-z0-9]+/).filter((w) => w.length > 3);
+          const hit = subs.find((x) => words.some((w) => (x.release || "").toLowerCase().includes(w)));
+          if (!hit) return;
+          subs[0] = hit;
+        }
+        const text = await invoke("download_subtitle_free",
+          { url: subs[0].download_url, encoding: subs[0].encoding || null });
+        if (!document.body.contains(video)) return;
+        const vtt = text.trimStart().startsWith("WEBVTT") ? text : srtToVtt(text);
+        const track = document.createElement("track");
+        track.kind = "subtitles"; track.label = settings.subLang; track.srclang = settings.subLang;
+        track.src = URL.createObjectURL(new Blob([vtt], { type: "text/vtt" }));
+        track.default = true;
+        video.appendChild(track);
+        setTimeout(() => { for (const tr of video.textTracks) tr.mode = "showing"; }, 100);
+        toast(t("subLoaded"), "check");
+      } catch { /* subtitles are best-effort */ }
+    })();
+  }
   $("#p-audiosubs").onclick = () => { asPanel.hidden = !asPanel.hidden; wake(); };
   $("#p-dub").onchange = (e) => {
-    settings.dubLang = e.target.value; saveSettings();
+    settings.dubLang = e.target.value; saveSettings(); paintState();
     if (settings.dubLang === "original" || !playCtx) return;
     const idx = playCtx.candidates.findIndex((c, i) => i !== playCtx.idx && dubMatch(c, settings.dubLang));
     if (idx >= 0) { toast(t("switchingServer"), "play"); playCandidate(idx); }
     else toast(t("noDubSource"), "alert");
   };
   $("#p-sublang").onchange = (e) => {
-    settings.subLang = e.target.value; saveSettings();
+    settings.subLang = e.target.value; saveSettings(); paintState();
     for (const tr of video.textTracks) tr.mode = settings.subLang === "off" ? "disabled" : "showing";
   };
   $("#p-subsearch").onclick = async () => {
     const box = $("#p-subresults");
     if (settings.subLang === "off") { box.innerHTML = `<p class="src-note">${t("subtitles")}: ${t("subOff")}</p>`; return; }
-    if (!settings.osApiKey) { box.innerHTML = `<p class="src-note">${t("subNeedKey")}</p>`; return; }
     if (!invoke || !/^tt\d+$/.test(item.id)) { box.innerHTML = `<p class="src-note">${t("subNone")}</p>`; return; }
-    box.innerHTML = `<p class="src-note">${t("loading")}</p>`;
+    box.innerHTML = `<p class="src-note">${t("subSearching")}</p>`;
     try {
-      const subs = await invoke("search_subtitles", {
-        apiKey: settings.osApiKey, imdbId: item.id,
+      let subs = await invoke("search_subtitles_free", {
+        imdbId: item.id,
         season: opts.episode?.season ?? null, episode: opts.episode?.episode ?? null,
         language: settings.subLang,
-      });
+      }).catch(() => []);
+      if (!subs?.length && settings.osApiKey)
+        subs = await invoke("search_subtitles", {
+          apiKey: settings.osApiKey, imdbId: item.id,
+          season: opts.episode?.season ?? null, episode: opts.episode?.episode ?? null,
+          language: settings.subLang,
+        });
       if (!subs?.length) { box.innerHTML = `<p class="src-note">${t("subNone")}</p>`; return; }
       box.innerHTML = subs.slice(0, 12).map((sb, i) =>
         `<button class="stream" data-sub="${i}"><span class="stx"><b>${esc(sb.release || sb.language)}</b><small>${esc(sb.language)}${sb.downloads ? " · " + sb.downloads : ""}</small></span></button>`).join("");
       box.querySelectorAll("[data-sub]").forEach((btn) => btn.onclick = async () => {
         try {
-          const text = await invoke("download_subtitle", { apiKey: settings.osApiKey, fileId: subs[+btn.dataset.sub].file_id });
+          const hit = subs[+btn.dataset.sub];
+          const text = hit.download_url
+            ? await invoke("download_subtitle_free", { url: hit.download_url, encoding: hit.encoding || null })
+            : await invoke("download_subtitle", { apiKey: settings.osApiKey, fileId: hit.file_id });
           const vtt = text.trimStart().startsWith("WEBVTT") ? text : srtToVtt(text);
           const track = document.createElement("track");
           track.kind = "subtitles"; track.label = settings.subLang; track.srclang = settings.subLang;
