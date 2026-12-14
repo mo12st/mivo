@@ -536,7 +536,74 @@ function applyLang() {
 }
 
 // ---------- components ----------
-const art = (i, backdrop) => `<div class="art"><img loading="lazy" src="${esc((backdrop ? i.backdrop_url || i.poster_url : i.poster_url) || "")}" alt=""></div>`;
+// Artwork fallback chain. Cinemeta hands out metahub URLs even when no
+// image exists yet (e.g. Steel Ball Run tt38268282: poster/background/
+// logo all 404), so a bare <img> showed the broken-image icon over an
+// empty black box. Every artwork slot now renders a designed
+// placeholder underneath and walks alternate candidates on error:
+// the other meta fields, other metahub sizes, the live.metahub host,
+// and metahub URLs built from the IMDb id when fields are missing.
+// When every candidate fails the <img> is removed and the placeholder
+// (gradient + title typography + mivo mark) is what remains.
+const PH_GRADS = [["#761D2C", "#101012"], ["#B92D40", "#202024"], ["#28282D", "#101012"],
+  ["#4A1420", "#16161A"], ["#202024", "#761D2C"], ["#101012", "#B92D40"]];
+const phGrad = (title) => {
+  let h = 0;
+  for (const c of String(title || "mivo")) h = (h * 31 + c.codePointAt(0)) >>> 0;
+  return PH_GRADS[h % PH_GRADS.length];
+};
+const metahubVariants = (url) => {
+  const m = String(url || "").match(/^(https?:\/\/)(?:images|live)\.metahub\.space\/(poster|background|logo)\/(small|medium|large)\/(tt\d+)\/img(.*)$/);
+  if (!m) return [];
+  const [, scheme, kind, , id, rest] = m;
+  const out = [];
+  for (const host of ["images.metahub.space", "live.metahub.space"])
+    for (const size of ["large", "medium", "small"])
+      out.push(`${scheme}${host}/${kind}/${size}/${id}/img${rest}`);
+  return out;
+};
+const artCandidates = (i, backdrop) => {
+  const fields = backdrop
+    ? [i.backdrop_url, i.poster_url, i.logo_url]
+    : [i.poster_url, i.backdrop_url, i.logo_url];
+  const out = [];
+  const push = (u) => { if (u && !out.includes(u)) out.push(u); };
+  for (const f of fields) { push(f); metahubVariants(f).forEach(push); }
+  const tt = String(i.id || "").match(/tt\d+/)?.[0];
+  if (tt) {
+    const kinds = backdrop ? ["background", "poster", "logo"] : ["poster", "background", "logo"];
+    for (const kind of kinds)
+      for (const size of ["large", "medium", "small"])
+        push(`https://images.metahub.space/${kind}/${size}/${tt}/img`);
+  }
+  return out;
+};
+// Inline onerror target: try the next candidate, else drop the <img>
+// so the placeholder shows (logo: reveal the text title instead).
+window.imgFallback = (el) => {
+  let next = [];
+  try { next = JSON.parse(el.dataset.fallbacks || "[]"); } catch { /* none */ }
+  if (next.length) {
+    el.dataset.fallbacks = JSON.stringify(next.slice(1));
+    el.src = next[0];
+    return;
+  }
+  if (el.classList.contains("dlogo"))
+    document.querySelector(".logo-fallback")?.removeAttribute("hidden");
+  el.remove();
+};
+const artImg = (i, backdrop, cls = "") => {
+  const [first, ...rest] = artCandidates(i, backdrop);
+  if (!first) return "";
+  return `<img${cls ? ` class="${cls}"` : ""} loading="lazy" src="${esc(first)}" alt="" data-fallbacks="${esc(JSON.stringify(rest))}" onload="this.classList.add('ok')" onerror="imgFallback(this)">`;
+};
+const art = (i, backdrop) => {
+  const [g1, g2] = phGrad(i.title);
+  return `<div class="art"><div class="art-ph" style="--ph1:${g1};--ph2:${g2}" aria-hidden="true">
+    <span class="ph-mark">m<i>i</i>vo</span><b>${esc(i.title || "")}</b>
+    ${i.year || i.genres?.length ? `<small>${esc([i.year, ...(i.genres || []).slice(0, 2)].filter(Boolean).join(" · "))}</small>` : ""}
+    </div>${artImg(i, backdrop)}</div>`;
+};
 const meta = (i) => `<div class="meta">${i.rating ? `<span class="rate">${ic("star","f")}${esc(i.rating)}</span>` : ""}${i.year ? `<span>${esc(i.year)}</span>` : ""}<span>${kindLabel(i)}</span>${i.runtime ? `<span>${esc(i.runtime)}</span>` : ""}${i.genres?.length ? `<span>${esc(i.genres.slice(0,3).join(" · "))}</span>` : ""}</div>`;
 const wlBtn = (i) => `<button class="rb ${inList(i.id) ? "on" : ""}" data-a="wl" data-id="${esc(i.id)}" aria-label="${inList(i.id) ? t("inLib") : t("addLib")}" aria-pressed="${inList(i.id)}">${ic(inList(i.id) ? "check" : "plus")}</button>`;
 // My List / Favorite toggles update every matching button in place
@@ -626,7 +693,7 @@ function shortcuts() {
 // ---------- views ----------
 const railItems = (title) => home?.rails.find((r) => r.title === title)?.items || [];
 function vHome() {
-  const spot = allItems.filter((i) => i.backdrop_url && i.overview).slice(0, 4);
+  const spot = allItems.filter((i) => i.overview && (i.backdrop_url || i.poster_url)).slice(0, 4);
   const hist = continueWatching(12);
   const byRating = [...allItems].sort((a, b) => ratingNum(b) - ratingNum(a));
   const recent = [...allItems].sort((a, b) => yearNum(b) - yearNum(a)).slice(0, 12);
@@ -890,7 +957,7 @@ function episodesHtml(item, season) {
       : isNext ? `<span class="pill rd"><i></i>${seen.size ? t("upNext") : t("startHere")}</span>` : "";
     return `<div class="er ${isNext ? "nx" : ""}" tabindex="0" role="button" data-a="episode" data-season="${e.season}" data-ep="${e.episode}">
       <span class="en">${e.episode}</span>
-      <span class="th">${e.thumbnail_url ? `<img loading="lazy" src="${esc(e.thumbnail_url)}" alt="">` : ""}<span class="pl2">${ic("play")}</span></span>
+      <span class="th">${art({ ...item, title: e.name || item.title, backdrop_url: e.thumbnail_url || item.backdrop_url }, true)}<span class="pl2">${ic("play")}</span></span>
       <span class="tx"><span class="eh"><b>${esc(e.name)}</b>${e.rating ? `<span class="rt3">★ ${esc(e.rating)}</span>` : ""}</span>
       <small>S${e.season} · E${e.episode}${e.released ? " · " + esc(fmtDate(e.released)) : ""}</small>
       ${e.overview ? `<p class="${settings.spoilers && !isWatched ? "spo" : ""}">${esc(e.overview)}</p>` : ""}</span>
@@ -1048,7 +1115,15 @@ async function similarFor(item) {
 async function vDetails(id, mediaType) {
   let item = byId(id);
   if (invoke) {
-    try { item = { ...item, ...(await invoke("get_details", { id, mediaType: mediaType || item?.media_type || "movie" })) }; } catch { /* cached */ }
+    try {
+      const det = await invoke("get_details", { id, mediaType: mediaType || item?.media_type || "movie" });
+      const prev = item;
+      item = { ...prev, ...det };
+      // A null image field in meta must not erase artwork we already
+      // have from the catalog/search copy.
+      for (const f of ["poster_url", "backdrop_url", "logo_url"])
+        if (!item[f]) item[f] = prev?.[f] || null;
+    } catch { /* cached */ }
   }
   if (!item) return Empty("alert", t("noMatch"), t("noMatchBody"), `<button class="btn p sm" data-a="nav" data-to="home">${t("home")}</button>`);
   currentItem = item;
@@ -1077,12 +1152,13 @@ async function vDetails(id, mediaType) {
     .filter(([, v]) => v?.length)
     .map(([k, v]) => `<div class="credit"><small>${k}</small><b>${esc(v.join(", "))}</b></div>`).join("");
   return `<div class="vin dwrap">
-    <div class="dback"><img class="bg" src="${esc(item.backdrop_url || item.poster_url || "")}" alt=""></div>
+    <div class="dback">${art(item, true)}</div>
     ${item.trailer_youtube_id ? `<button class="bplay" data-a="trailer" data-id="${esc(id)}" aria-label="${t("playTrailer")}"><i>${ic("play")}</i>${t("playTrailer")}</button>` : ""}
     <div class="dtop"><button class="btn s sm" data-a="back"><span class="flip">${ic("chevL")}</span>${t("back")}</button></div>
     <div class="dmain"><div class="dposter">${art(item)}</div>
       <div class="dinfo"><div class="tagrow"><span>${kindLabel(item)}</span>${item.status ? `<span>${esc(item.status)}</span>` : ""}</div>
-      ${item.logo_url ? `<img class="dlogo" src="${esc(item.logo_url)}" alt="${esc(item.title)}" onerror="this.remove();document.querySelector('.logo-fallback')?.removeAttribute('hidden')"><h1 class="logo-fallback" hidden>${esc(item.title)}</h1>` : `<h1>${esc(item.title)}</h1>`}
+      ${(() => { const [first, ...rest] = [...new Set([item.logo_url, ...metahubVariants(item.logo_url)].filter(Boolean))];
+        return first ? `<img class="dlogo" src="${esc(first)}" alt="${esc(item.title)}" data-fallbacks="${esc(JSON.stringify(rest))}" onload="this.classList.add('ok')" onerror="imgFallback(this)"><h1 class="logo-fallback" hidden>${esc(item.title)}</h1>` : `<h1>${esc(item.title)}</h1>`; })()}
       ${meta(item)}
       ${item.country || item.language ? `<div class="meta">${item.country ? `<span>${esc(item.country)}</span>` : ""}${item.language ? `<span>${esc(item.language)}</span>` : ""}</div>` : ""}
       ${item.genres?.length ? `<div class="gen">${item.genres.map((g) => `<span>${esc(g)}</span>`).join("")}</div>` : ""}
@@ -1106,7 +1182,7 @@ async function vDetails(id, mediaType) {
         <div id="episodes">${episodesHtml(item, selSeason)}</div></div>` : ""}
       ${item.trailer_youtube_id ? `<div class="sec" id="sec-tr"><h3>${t("trailersExtras")}</h3>
         <div class="car"><button class="tc" data-a="trailer" data-id="${esc(id)}">
-          <span class="poster"><img loading="lazy" src="${esc(item.backdrop_url || item.poster_url || "")}" alt="">
+          <span class="poster">${art(item, true)}
           <span class="tplay"><i>${ic("play")}</i></span></span>
           <span class="cap"><b>${t("trailer")}</b><span>${esc(item.title)}</span></span></button></div></div>` : ""}
       ${item.cast?.length ? `<div class="sec" id="sec-cast"><h3>${t("castCrew")}</h3><div class="cast">${item.cast.map((c) =>

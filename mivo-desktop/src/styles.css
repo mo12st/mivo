@@ -102,7 +102,24 @@ kbd{font:600 11px Manrope,sans-serif;background:rgba(255,255,255,.07);border-rad
 .meta .rate svg{width:15px;height:15px;color:#F5B83D}
 .age{border:1px solid rgba(255,255,255,.2);border-radius:5px;padding:0 6px;font-size:11px}
 /* art */
-.art{position:absolute;inset:0;overflow:hidden;background:var(--card)}.art img{width:100%;height:100%;object-fit:cover;display:block}
+.art{position:absolute;inset:0;overflow:hidden;background:var(--card)}.art img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;display:block;z-index:1;opacity:0;transition:opacity .3s ease}.art img.ok{opacity:1}
+/* designed placeholder under every artwork img: when all candidates
+   404 the img is removed and this remains — never a broken icon or
+   an empty black box */
+.art-ph{position:absolute;inset:0;display:flex;flex-direction:column;justify-content:flex-end;gap:5px;padding:14px;background:radial-gradient(ellipse at 78% 18%,rgba(240,68,82,.28),transparent 60%),linear-gradient(155deg,var(--ph1,#761D2C),var(--ph2,#101012) 72%)}
+.art-ph .ph-mark{position:absolute;top:12px;inset-inline-start:14px;font-weight:800;font-size:15px;letter-spacing:-.02em;color:rgba(242,238,238,.92)}
+.art-ph .ph-mark i{font-style:normal;color:var(--red)}
+.art-ph b{font-size:16px;font-weight:800;line-height:1.15;letter-spacing:-.01em;color:var(--text);display:-webkit-box;-webkit-line-clamp:4;-webkit-box-orient:vertical;overflow:hidden;text-wrap:balance}
+.art-ph small{font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:rgba(242,238,238,.62)}
+.dposter .art-ph{padding:20px}.dposter .art-ph b{font-size:27px}.dposter .art-ph .ph-mark{font-size:19px}
+.slide .art-ph,.dback .art-ph{padding:clamp(24px,4vw,52px);justify-content:center;align-items:flex-end;text-align:end}
+.slide .art-ph b,.dback .art-ph b{font-size:clamp(26px,3.4vw,44px);max-width:14ch}
+.slide .art-ph .ph-mark,.dback .art-ph .ph-mark{top:20px;inset-inline-start:auto;inset-inline-end:24px;font-size:20px}
+[dir=rtl] .slide .art-ph,[dir=rtl] .dback .art-ph{align-items:flex-start;text-align:start}
+.sg .art-ph,.lrow .art-ph,.row .art-ph{padding:7px}.sg .art-ph b,.lrow .art-ph b,.row .art-ph b{font-size:10px;-webkit-line-clamp:3}
+.sg .art-ph .ph-mark,.lrow .art-ph .ph-mark,.row .art-ph .ph-mark{display:none}
+.sg .art-ph small,.lrow .art-ph small,.row .art-ph small{display:none}
+.er .th .art-ph{padding:10px}.er .th .art-ph b{font-size:13px}
 .art svg{width:100%;height:100%;display:block}
 .art .m1{fill:var(--c)}.art .m2{fill:var(--a)}.art .st{fill:none;stroke:var(--c)}
 /* spotlight */
@@ -399,8 +416,8 @@ input[type=range]{accent-color:var(--red);width:180px}
 @media(max-width:720px){#view{padding:20px 16px 56px}.dwrap{margin:-20px -16px 0}.dmain,.dbody{padding-inline:16px}.dmain{grid-template-columns:1fr;margin-top:-150px}.dposter{max-width:150px}#top{padding-inline:12px;gap:8px}.sbar kbd{display:none}.sc{width:100%}.spot .shade{background:linear-gradient(0deg,rgba(16,16,18,.95),rgba(16,16,18,.3))}.eps{grid-template-columns:1fr}.ec .th{width:112px}.lc{width:250px}.sr{flex-direction:column;align-items:flex-start;gap:12px}.crumb{display:none}.pl .ctl{padding-inline:14px}.fl{width:100%}}
 
 /* real-app additions */
-.slide .art img{transform:translateX(6%) scale(1.05);transition:transform 8s linear}
-[dir=rtl] .slide .art img{transform:translateX(-6%) scale(1.05)}
+.slide .art img{transform:translateX(6%) scale(1.05);transition:transform 8s linear,opacity .3s ease}
+[dir=rtl] .slide .art img{transform:translateX(-6%) scale(1.05);transition:transform 8s linear,opacity .3s ease}
 .slide.on .art img{transform:translateX(3%) scale(1.12)}
 [dir=rtl] .slide.on .art img{transform:translateX(-3%) scale(1.12)}
 .dback img.bg{width:100%;height:100%;object-fit:cover;object-position:center 20%;display:block}
@@ -416,8 +433,8 @@ input[type=range]{accent-color:var(--red);width:180px}
 .skspot{height:clamp(360px,50vh,480px);border-radius:16px}
 
 /* details enrichment + sources */
-.dlogo{max-width:min(420px,80%);max-height:110px;object-fit:contain;object-position:left center;filter:drop-shadow(0 4px 18px rgba(0,0,0,.55))}
-[dir=rtl] .dlogo{object-position:right center}
+.dlogo{opacity:0;transition:opacity .3s ease;max-width:min(420px,80%);max-height:110px;object-fit:contain;object-position:left center;filter:drop-shadow(0 4px 18px rgba(0,0,0,.55))}
+[dir=rtl] .dlogo{object-position:right center}.dlogo.ok{opacity:1}
 .credits{display:flex;gap:36px;flex-wrap:wrap}
 .credit small{display:block;color:var(--muted);font-size:11px;letter-spacing:.09em;text-transform:uppercase;font-weight:700;margin-bottom:2px}
 .credit b{font-weight:600}
