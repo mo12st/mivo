@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Mivo gold gem logo (faceted vector approximation of assets/mivo-gem.png.b64), inside adaptive safe zone. -->
+    <path android:fillColor="#F5B83D" android:pathData="M48.5,23.8 L61.4,20.4 L57.7,42.8 L43.0,49.5 L35.6,38.3 Z" />
+    <path android:fillColor="#E89B1C" android:pathData="M61.4,20.4 L72.4,29.4 L70.6,47.3 L57.7,42.8 Z" />
+    <path android:fillColor="#F0A832" android:pathData="M43.0,49.5 L57.7,42.8 L70.6,47.3 L65.0,69.7 L44.8,74.2 L37.4,60.7 Z" />
+    <path android:fillColor="#C47F10" android:pathData="M35.6,38.3 L43.0,49.5 L37.4,60.7 L31.9,51.8 Z" />
+    <path android:fillColor="#9A6208" android:pathData="M70.6,47.3 L76.1,58.5 L68.7,83.1 L65.0,69.7 Z" />
+    <path android:fillColor="#B5760E" android:pathData="M37.4,60.7 L44.8,74.2 L65.0,69.7 L68.7,83.1 L52.2,88.7 L39.3,78.6 Z" />
+    <path android:fillColor="#7E4F06" android:pathData="M31.9,51.8 L37.4,60.7 L39.3,78.6 L32.8,69.7 Z" />
+    <path android:strokeColor="#FFD97A" android:strokeWidth="1.2" android:pathData="M43.0,49.5 L57.7,42.8 L70.6,47.3" />
+</vector>

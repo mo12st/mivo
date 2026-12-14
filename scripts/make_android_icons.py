@@ -17,12 +17,18 @@ OBSIDIAN = (16, 16, 18, 255)
 SIZES = {"mdpi": 48, "hdpi": 72, "xhdpi": 96, "xxhdpi": 144, "xxxhdpi": 192}
 
 
-def gem() -> Image.Image:
-    with open(os.path.join(ROOT, "assets", "mivo-gem.png.b64")) as f:
+COLORS = ["red", "purple", "gold", "blue", "green"]
+
+
+def gem(color: str = "red") -> Image.Image:
+    path = os.path.join(ROOT, "assets", f"mivo-gem-{color}.png.b64")
+    if not os.path.exists(path):  # red also lives under the original name
+        path = os.path.join(ROOT, "assets", "mivo-gem.png.b64")
+    with open(path) as f:
         return Image.open(io.BytesIO(base64.b64decode(f.read()))).convert("RGBA")
 
 
-def icon(size: int, round_: bool) -> Image.Image:
+def icon(size: int, round_: bool, color: str = "red") -> Image.Image:
     img = Image.new("RGBA", (size, size), (0, 0, 0, 0))
     bg = Image.new("RGBA", (size, size), OBSIDIAN)
     if round_:
@@ -31,7 +37,7 @@ def icon(size: int, round_: bool) -> Image.Image:
         img.paste(bg, (0, 0), mask)
     else:
         img.paste(bg, (0, 0))
-    g = gem()
+    g = gem(color)
     target = int(size * 0.72)
     g.thumbnail((target, target), Image.LANCZOS)
     img.alpha_composite(g, ((size - g.width) // 2, (size - g.height) // 2))
@@ -44,6 +50,9 @@ def main() -> None:
         os.makedirs(out, exist_ok=True)
         icon(size, False).save(os.path.join(out, "ic_launcher.png"))
         icon(size, True).save(os.path.join(out, "ic_launcher_round.png"))
+        for color in COLORS[1:]:
+            icon(size, False, color).save(os.path.join(out, f"ic_launcher_{color}.png"))
+            icon(size, True, color).save(os.path.join(out, f"ic_launcher_{color}_round.png"))
     print("android mipmaps written")
 
 

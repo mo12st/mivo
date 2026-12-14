@@ -1083,6 +1083,13 @@
     <string name="mivo_set_search_suggestions_desc">Suggest titles while you type</string>
     <string name="mivo_set_redo_setup">Redo setup</string>
     <string name="mivo_set_redo_setup_desc">Language and first-run choices again</string>
+    <string name="mivo_set_app_icon">App icon</string>
+    <string name="mivo_set_app_icon_desc">Pick the gem colour on your home screen. The launcher may take a few seconds to refresh.</string>
+    <string name="mivo_icon_red">Ruby</string>
+    <string name="mivo_icon_purple">Amethyst</string>
+    <string name="mivo_icon_gold">Gold</string>
+    <string name="mivo_icon_blue">Sapphire</string>
+    <string name="mivo_icon_green">Emerald</string>
     <string name="mivo_set_poster_rating">Rating on posters</string>
     <string name="mivo_set_poster_title">Title on posters</string>
     <string name="mivo_set_poster_episode">Episode info on posters</string>

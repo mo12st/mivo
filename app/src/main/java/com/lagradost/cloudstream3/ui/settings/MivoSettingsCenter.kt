@@ -71,6 +71,7 @@ import com.lagradost.cloudstream3.insecureApp
 import com.lagradost.cloudstream3.mvvm.logError
 import com.lagradost.cloudstream3.network.initClient
 import com.lagradost.cloudstream3.services.BackupWorkManager
+import com.lagradost.cloudstream3.ui.mira.MiraAppIcon
 import com.lagradost.cloudstream3.ui.mira.MiraColors
 import com.lagradost.cloudstream3.ui.mira.MiraContentFilter
 import com.lagradost.cloudstream3.ui.mira.MiraPillButton
@@ -370,11 +371,56 @@ private fun buildSections(
     val layoutValue by settings.ui.layout.collectAsState()
     val posterChoices = intArrayOf(0, 7, 15) // small, medium, large on the 0..15 scale
     val posterValue by settings.ui.posterSize.collectAsState()
+    var appIcon by remember { mutableStateOf(MiraAppIcon.current(context)) }
     val appearance = CenterSection(
         id = "appearance",
         title = stringResource(R.string.mivo_set_sec_appearance),
         glyph = R.drawable.ic_set_about,
         rows = listOf(
+            CenterRow(
+                id = "app icon gem launcher",
+                title = stringResource(R.string.mivo_set_app_icon),
+                description = stringResource(R.string.mivo_set_app_icon_desc),
+            ) {
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    MiraAppIcon.choices.forEach { choice ->
+                        val selected = appIcon == choice.id
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            modifier = Modifier.clickable {
+                                MiraAppIcon.select(context, choice.id)
+                                appIcon = choice.id
+                            },
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(52.dp)
+                                    .clip(CircleShape)
+                                    .background(MiraColors.Obsidian)
+                                    .border(
+                                        width = if (selected) 2.dp else 1.dp,
+                                        color = if (selected) MiraColors.Red else MiraColors.Line,
+                                        shape = CircleShape,
+                                    ),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Icon(
+                                    painter = painterResource(choice.foreground),
+                                    contentDescription = stringResource(choice.label),
+                                    tint = Color.Unspecified,
+                                    modifier = Modifier.size(44.dp),
+                                )
+                            }
+                            Spacer(Modifier.height(4.dp))
+                            MiraText(
+                                text = stringResource(choice.label),
+                                style = MiraType.Label,
+                                color = if (selected) MiraColors.Ivory else MiraColors.Muted,
+                            )
+                        }
+                    }
+                }
+            },
             CenterRow(
                 id = "layout phone tv",
                 title = stringResource(R.string.settings_layout_title),

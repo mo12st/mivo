@@ -166,12 +166,6 @@
             android:name="com.lagradost.cloudstream3.ui.account.AccountSelectActivity2"
             android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden"
             android:exported="true">
-            <intent-filter android:exported="true">
-                <action android:name="android.intent.action.MAIN" />
-
-                <category android:name="android.intent.category.LAUNCHER" />
-                <category android:name="android.intent.category.LEANBACK_LAUNCHER" />
-            </intent-filter>
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
@@ -245,6 +239,86 @@
                     android:scheme="https" />
             </intent-filter>
         </activity>
+
+        <!-- Selectable Mivo gem launcher icon (red); Settings -> Appearance switches the enabled alias. -->
+        <activity-alias
+            android:name="com.lagradost.cloudstream3.LauncherRed"
+            android:enabled="true"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher"
+            android:label="@string/app_name"
+            android:roundIcon="@mipmap/ic_launcher_round"
+            android:targetActivity="com.lagradost.cloudstream3.ui.account.AccountSelectActivity2">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+                <category android:name="android.intent.category.LEANBACK_LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+
+        <!-- Selectable Mivo gem launcher icon (purple); Settings -> Appearance switches the enabled alias. -->
+        <activity-alias
+            android:name="com.lagradost.cloudstream3.LauncherPurple"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_purple"
+            android:label="@string/app_name"
+            android:roundIcon="@mipmap/ic_launcher_purple_round"
+            android:targetActivity="com.lagradost.cloudstream3.ui.account.AccountSelectActivity2">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+                <category android:name="android.intent.category.LEANBACK_LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+
+        <!-- Selectable Mivo gem launcher icon (gold); Settings -> Appearance switches the enabled alias. -->
+        <activity-alias
+            android:name="com.lagradost.cloudstream3.LauncherGold"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_gold"
+            android:label="@string/app_name"
+            android:roundIcon="@mipmap/ic_launcher_gold_round"
+            android:targetActivity="com.lagradost.cloudstream3.ui.account.AccountSelectActivity2">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+                <category android:name="android.intent.category.LEANBACK_LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+
+        <!-- Selectable Mivo gem launcher icon (blue); Settings -> Appearance switches the enabled alias. -->
+        <activity-alias
+            android:name="com.lagradost.cloudstream3.LauncherBlue"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_blue"
+            android:label="@string/app_name"
+            android:roundIcon="@mipmap/ic_launcher_blue_round"
+            android:targetActivity="com.lagradost.cloudstream3.ui.account.AccountSelectActivity2">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+                <category android:name="android.intent.category.LEANBACK_LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+
+        <!-- Selectable Mivo gem launcher icon (green); Settings -> Appearance switches the enabled alias. -->
+        <activity-alias
+            android:name="com.lagradost.cloudstream3.LauncherGreen"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_green"
+            android:label="@string/app_name"
+            android:roundIcon="@mipmap/ic_launcher_green_round"
+            android:targetActivity="com.lagradost.cloudstream3.ui.account.AccountSelectActivity2">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+                <category android:name="android.intent.category.LEANBACK_LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
 
         <receiver
             android:name="com.lagradost.cloudstream3.receivers.VideoDownloadRestartReceiver"

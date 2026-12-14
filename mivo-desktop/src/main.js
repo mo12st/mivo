@@ -145,7 +145,7 @@ const STR = {
     setSearchPh:"Search settings…",setNoMatch:"No settings match your search.",restoreDefaults:"Restore defaults",restoreQ:"Restore this section to defaults?",restoreBody:"Only this section's settings go back to their default values.",restored:"Defaults restored",appliedNow:"Applies immediately",confirmNeeded:"Needs confirmation",
     genSub2:"Language, startup and everyday behaviour.",appSub:"Accent, density and motion.",playerSub:"Controls, seeking and subtitle appearance.",kbSub:"Shortcuts, seek step and gamepad.",libDataSub:"Your list, history, resume points and backups.",netSub:"How sources are searched and which ones run.",notifSub:"What Mivo tells you about, and for how long.",privSub:"Your account, your history, your data on this PC.",advSub:"Caches, diagnostics and full resets.",
     sidebarCollapsed:"Collapse sidebar",sidebarCollapsedBody:"Start with the slim icon-only sidebar.",spoilersBody:"Blur episode descriptions you have not watched yet.",
-    accent:"Accent colour",accentBody:"The signal colour used across the interface.",accentRed:"Mivo Red",accentViolet:"Violet",accentTeal:"Teal",accentAmber:"Amber",accentIvory:"Ivory",
+    accent:"App icon",accentBody:"Pick the gem colour. It changes the logo and accent across Mivo and the window/taskbar icon while the app runs; the installed shortcut icon stays ruby.",accentRed:"Ruby",accentPurple:"Amethyst",accentGold:"Gold",accentBlue:"Sapphire",accentGreen:"Emerald",accentViolet:"Violet",accentTeal:"Teal",accentAmber:"Amber",accentIvory:"Ivory",
     density:"Density",densityBody:"Compact fits more posters on screen.",densityComfortable:"Comfortable",densityCompact:"Compact",
     reducedMotion:"Reduced motion",reducedMotionBody:"Calms animations and stops the home spotlight rotating.",rmAuto:"Match system",rmOn:"On",rmOff:"Off",
     spotlightRotate:"Rotate home spotlight",spotlightRotateBody:"Cycle the featured titles on Home automatically.",
@@ -309,7 +309,7 @@ const STR = {
     setSearchPh:"ابحث في الإعدادات…",setNoMatch:"مفيش إعدادات مطابقة لبحثك.",restoreDefaults:"استعادة الافتراضي",restoreQ:"نرجّع القسم ده للافتراضي؟",restoreBody:"إعدادات القسم ده بس هترجع لقيمها الافتراضية.",restored:"رجعنا الافتراضي",appliedNow:"بيتطبق فورًا",confirmNeeded:"محتاج تأكيد",
     genSub2:"اللغة وبدء التشغيل والسلوك اليومي.",appSub:"لون التمييز والكثافة والحركة.",playerSub:"التحكم والتقديم ومظهر الترجمة.",kbSub:"الاختصارات وخطوة التقديم ويد التحكم.",libDataSub:"قائمتك وسجلك ونقاط الاستكمال والنسخ الاحتياطي.",netSub:"إزاي بندور في المصادر وأيها شغال.",notifSub:"ميفو يبلغك بإيه، ولمدة قد إيه.",privSub:"حسابك وسجلك وبياناتك على الجهاز ده.",advSub:"الكاش والتشخيص وإعادة الضبط الكاملة.",
     sidebarCollapsed:"طي الشريط الجانبي",sidebarCollapsedBody:"ابدأ بالشريط الجانبي الرفيع بالأيقونات بس.",spoilersBody:"تمويه وصف الحلقات اللي لسه مشاهدتهاش.",
-    accent:"لون التمييز",accentBody:"لون الإشارة المستخدم في الواجهة كلها.",accentRed:"أحمر ميفو",accentViolet:"بنفسجي",accentTeal:"فيروزي",accentAmber:"كهرماني",accentIvory:"عاجي",
+    accent:"أيقونة التطبيق",accentBody:"اختار لون الياقوتة. بيغيّر اللوجو ولون التمييز في ميفو وأيقونة النافذة وشريط المهام أثناء التشغيل؛ أيقونة الاختصار المثبتة بتفضل ياقوتية.",accentRed:"ياقوت",accentPurple:"أميثيست",accentGold:"دهبي",accentBlue:"زفير",accentGreen:"زمرد",accentViolet:"بنفسجي",accentTeal:"فيروزي",accentAmber:"كهرماني",accentIvory:"عاجي",
     density:"الكثافة",densityBody:"المضغوط بيحط بوسترات أكتر على الشاشة.",densityComfortable:"مريح",densityCompact:"مضغوط",
     reducedMotion:"تقليل الحركة",reducedMotionBody:"بيهدّي الأنيميشن ويوقف تدوير واجهة الرئيسية.",rmAuto:"حسب النظام",rmOn:"تشغيل",rmOff:"إيقاف",
     spotlightRotate:"تدوير واجهة الرئيسية",spotlightRotateBody:"بدّل العناوين المميزة في الرئيسية تلقائيًا.",
@@ -926,7 +926,7 @@ function renderSide() {
   const item = ([k, i]) => { const active = k === "downloads" ? downloadsList.filter((d) => d.status === "downloading" || d.status === "queued").length : 0;
     return `<button class="ni ${view === k ? "on" : ""}" data-a="nav" data-to="${k}" ${c ? `data-tip="${esc(t(k))}"` : ""}>${ic(i)}<span class="lbl">${t(k)}</span>${active ? `<span class="cnt">${active}</span>` : ""}</button>`; };
   $("#side").innerHTML = `
-    <div class="brand"><img class="brand-gem" src="logo.png" alt=""><span class="logo">m<i>i</i>vo</span></div>
+    <div class="brand"><img class="brand-gem" src="logo-${accentKey()}.png" alt=""><span class="logo">m<i>i</i>vo</span></div>
     <nav class="nav">${NAV.map(item).join("")}</nav>
     <div class="sp"></div>
     <nav class="nav">${[["extensions","puzzle"],["settings","settings"]].map(item).join("")}</nav>
@@ -952,19 +952,44 @@ function applyLang() {
 }
 // Appearance: accent palette -> CSS vars, density + reduced-motion
 // body classes. Called at boot and on every appearance change.
+// Selectable gem app icons: one choice drives the in-app logo, the
+// accent palette, and (best-effort) the live window/taskbar icon.
 const ACCENTS = {
   red:    { red: "#F04452", red2: "#B92D40", crimson: "#761D2C" },
-  violet: { red: "#9B7BFF", red2: "#7A55E8", crimson: "#3D2A6E" },
-  teal:   { red: "#2DD4BF", red2: "#14A08C", crimson: "#0B4A42" },
-  amber:  { red: "#F5B83D", red2: "#D99A1F", crimson: "#6E4D0B" },
-  ivory:  { red: "#F2EEEE", red2: "#CFC9C9", crimson: "#4A4646" },
+  purple: { red: "#9D5CFF", red2: "#7A2FE0", crimson: "#3D1A6E" },
+  gold:   { red: "#F5B83D", red2: "#D99A1F", crimson: "#6E4D0B" },
+  blue:   { red: "#3373F5", red2: "#1D4FB8", crimson: "#122E6E" },
+  green:  { red: "#17C978", red2: "#0A9E57", crimson: "#065F34" },
 };
+const ACCENT_LEGACY = { violet: "purple", amber: "gold", teal: "green", ivory: "red" };
+const accentKey = () => ACCENTS[settings.accent] ? settings.accent
+  : (ACCENT_LEGACY[settings.accent] || "red");
+let lastWindowIcon = "";
+async function applyWindowIcon(key) {
+  // Runtime window/taskbar icon (Tauri setIcon). The installed
+  // shortcut/installer icon is fixed at build time and stays ruby.
+  if (key === lastWindowIcon) return;
+  lastWindowIcon = key;
+  try {
+    const win = window.__TAURI__?.window?.getCurrentWindow?.();
+    const Image = window.__TAURI__?.image?.Image;
+    if (!win?.setIcon || !Image?.fromBytes) return;
+    const bytes = new Uint8Array(await (await fetch(`logo-${key}.png`)).arrayBuffer());
+    await win.setIcon(await Image.fromBytes(bytes));
+  } catch (e) { logEvent("window icon failed: " + e); }
+}
 function applyAppearance() {
-  const a = ACCENTS[settings.accent] || ACCENTS.red;
+  const key = accentKey();
+  if (settings.accent !== key) settings.accent = key;
+  const a = ACCENTS[key];
   const root = document.documentElement.style;
   root.setProperty("--red", a.red);
   root.setProperty("--red2", a.red2);
   root.setProperty("--crimson", a.crimson);
+  document.querySelectorAll("img.brand-gem").forEach((img) => { img.src = `logo-${key}.png`; });
+  const favicon = document.querySelector('link[rel="icon"]');
+  if (favicon) favicon.href = `logo-${key}.png`;
+  applyWindowIcon(key);
   document.body.classList.toggle("density-compact", settings.density === "compact");
   document.body.classList.toggle("reduce", reducedMotion());
 }
@@ -3119,11 +3144,11 @@ function settingsSection(sec, version, platform) {
       sRow(t("spoilerBlur"), t("spoilersBody"), sToggle("spoilers", t("spoilerBlur"))),
     ]) + sGroup([updateRow()]);
   } else if (sec === "appearance") {
-    const swatches = `<span class="accent-row">${Object.entries(ACCENTS).map(([k, a]) =>
-      `<button class="accent-sw ${settings.accent === k ? "on" : ""}" data-a="set-seg"
-        data-k="accent" data-v="${k}" style="--sw:${a.red}" aria-pressed="${settings.accent === k}"
+    const swatches = `<span class="accent-row">${Object.keys(ACCENTS).map((k) =>
+      `<button class="accent-sw gem ${accentKey() === k ? "on" : ""}" data-a="set-seg"
+        data-k="accent" data-v="${k}" aria-pressed="${accentKey() === k}"
         title="${esc(t("accent" + k[0].toUpperCase() + k.slice(1)))}"
-        aria-label="${esc(t("accent" + k[0].toUpperCase() + k.slice(1)))}"></button>`).join("")}</span>`;
+        aria-label="${esc(t("accent" + k[0].toUpperCase() + k.slice(1)))}"><img src="logo-${k}.png" alt=""></button>`).join("")}</span>`;
     groups = sGroup([
       sRow(t("accent"), t("accentBody"), swatches),
       sRow(t("density"), t("densityBody"),

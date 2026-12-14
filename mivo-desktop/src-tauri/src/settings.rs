@@ -141,7 +141,14 @@ impl Settings {
         self.version = SETTINGS_VERSION;
         self.lang = one_of(&self.lang, &["en", "ar"], "en");
         self.startup = one_of(&self.startup, &["home", "discover", "library"], "home");
-        self.accent = one_of(&self.accent, &["red", "violet", "teal", "amber", "ivory"], "red");
+        // Gem app-icon colours; legacy accent names migrate to their gem.
+        self.accent = match self.accent.as_str() {
+            "violet" => "purple".into(),
+            "amber" => "gold".into(),
+            "teal" => "green".into(),
+            "ivory" => "red".into(),
+            _ => one_of(&self.accent, &["red", "purple", "gold", "blue", "green"], "red"),
+        };
         self.density = one_of(&self.density, &["comfortable", "compact"], "comfortable");
         self.reduced_motion = one_of(&self.reduced_motion, &["auto", "on", "off"], "auto");
         self.episode_open_mode =

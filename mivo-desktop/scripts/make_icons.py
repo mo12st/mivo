@@ -16,12 +16,16 @@ from PIL import Image
 HERE = os.path.dirname(__file__)
 OUT = os.path.join(HERE, "..", "src-tauri", "icons")
 SRC = os.path.join(HERE, "..", "src")
-B64 = os.path.join(HERE, "..", "..", "assets", "mivo-gem.png.b64")
+ASSETS = os.path.join(HERE, "..", "..", "assets")
+COLORS = ["red", "purple", "gold", "blue", "green"]
 OBSIDIAN = (16, 16, 18, 255)
 
 
-def gem() -> Image.Image:
-    with open(B64) as f:
+def gem(color: str = "red") -> Image.Image:
+    path = os.path.join(ASSETS, f"mivo-gem-{color}.png.b64")
+    if not os.path.exists(path):
+        path = os.path.join(ASSETS, "mivo-gem.png.b64")
+    with open(path) as f:
         return Image.open(io.BytesIO(base64.b64decode(f.read()))).convert("RGBA")
 
 
@@ -45,6 +49,10 @@ def main() -> None:
         os.path.join(OUT, "icon.ico"),
         sizes=[(16, 16), (32, 32), (48, 48), (64, 64), (128, 128), (256, 256)],
     )
+    for color in COLORS:
+        g = gem(color)
+        g.thumbnail((128, 128), Image.LANCZOS)
+        g.save(os.path.join(SRC, f"logo-{color}.png"))
     g = gem()
     g.thumbnail((128, 128), Image.LANCZOS)
     g.save(os.path.join(SRC, "logo.png"))

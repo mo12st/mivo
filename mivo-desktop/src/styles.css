@@ -831,3 +831,5 @@ body.density-compact .grp{margin-bottom:12px}
 .mc.lc .poster{aspect-ratio:16/9}
 .mc.lc .poster>img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
 .air-note{display:block;color:var(--muted);font-size:11.5px;font-weight:700;margin-top:2px}
+.accent-sw.gem{width:46px;height:46px;background:var(--bg);display:grid;place-items:center}
+.accent-sw.gem img{width:34px;height:34px;object-fit:contain;pointer-events:none}

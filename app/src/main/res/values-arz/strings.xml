@@ -263,6 +263,13 @@
     <string name="mivo_set_search_suggestions_desc">يقترح عناوين وانت بتكتب</string>
     <string name="mivo_set_redo_setup">إعادة الإعداد من الأول</string>
     <string name="mivo_set_redo_setup_desc">اختيارات اللغة وأول تشغيل من جديد</string>
+    <string name="mivo_set_app_icon">أيقونة التطبيق</string>
+    <string name="mivo_set_app_icon_desc">اختار لون الياقوتة على الشاشة الرئيسية. ممكن اللانشر ياخد ثواني عشان يحدّث.</string>
+    <string name="mivo_icon_red">ياقوت</string>
+    <string name="mivo_icon_purple">أميثيست</string>
+    <string name="mivo_icon_gold">دهبي</string>
+    <string name="mivo_icon_blue">زفير</string>
+    <string name="mivo_icon_green">زمرد</string>
     <string name="mivo_set_poster_rating">التقييم على البوسترات</string>
     <string name="mivo_set_poster_title">الاسم على البوسترات</string>
     <string name="mivo_set_poster_episode">معلومات الحلقة على البوسترات</string>
