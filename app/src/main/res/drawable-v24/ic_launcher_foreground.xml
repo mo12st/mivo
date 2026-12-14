@@ -4,32 +4,13 @@
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
-    <!-- Mivo wordmark: lowercase rounded "mivo" in Ivory, Vivid Red play triangle as the dot of the "i". Stroke extents x 21.5-85, y 40-68.5, inside the 66dp adaptive-icon safe zone. -->
-    <path
-        android:strokeColor="#F2EEEE"
-        android:strokeWidth="5"
-        android:strokeLineCap="round"
-        android:strokeLineJoin="round"
-        android:pathData="M24,66 L24,54 A4,4,0,0,1,32,54 L32,66 M32,54 A4,4,0,0,1,40,54 L40,66" />
-    <path
-        android:strokeColor="#F2EEEE"
-        android:strokeWidth="5"
-        android:strokeLineCap="round"
-        android:strokeLineJoin="round"
-        android:pathData="M47.5,50 L47.5,66" />
-    <path
-        android:strokeColor="#F2EEEE"
-        android:strokeWidth="5"
-        android:strokeLineCap="round"
-        android:strokeLineJoin="round"
-        android:pathData="M54.5,50 L60,66 L65.5,50" />
-    <path
-        android:strokeColor="#F2EEEE"
-        android:strokeWidth="5"
-        android:strokeLineCap="round"
-        android:strokeLineJoin="round"
-        android:pathData="M72.5,58 A5,8,0,1,1,82.5,58 A5,8,0,1,1,72.5,58 Z" />
-    <path
-        android:fillColor="#F04452"
-        android:pathData="M44.5,40 L44.5,47 L51.5,43.5 Z" />
+    <!-- Mivo ruby gem logo (faceted vector approximation of assets/mivo-gem.png.b64), inside adaptive safe zone. -->
+    <path android:fillColor="#C1273F" android:pathData="M48.5,23.8 L61.4,20.4 L57.7,42.8 L43.0,49.5 L35.6,38.3 Z" />
+    <path android:fillColor="#A31E35" android:pathData="M61.4,20.4 L72.4,29.4 L70.6,47.3 L57.7,42.8 Z" />
+    <path android:fillColor="#B9253D" android:pathData="M43.0,49.5 L57.7,42.8 L70.6,47.3 L65.0,69.7 L44.8,74.2 L37.4,60.7 Z" />
+    <path android:fillColor="#8E1B30" android:pathData="M35.6,38.3 L43.0,49.5 L37.4,60.7 L31.9,51.8 Z" />
+    <path android:fillColor="#6E1426" android:pathData="M70.6,47.3 L76.1,58.5 L68.7,83.1 L65.0,69.7 Z" />
+    <path android:fillColor="#7E182C" android:pathData="M37.4,60.7 L44.8,74.2 L65.0,69.7 L68.7,83.1 L52.2,88.7 L39.3,78.6 Z" />
+    <path android:fillColor="#5E1220" android:pathData="M31.9,51.8 L37.4,60.7 L39.3,78.6 L32.8,69.7 Z" />
+    <path android:strokeColor="#F45B68" android:strokeWidth="1.2" android:pathData="M43.0,49.5 L57.7,42.8 L70.6,47.3" />
 </vector>

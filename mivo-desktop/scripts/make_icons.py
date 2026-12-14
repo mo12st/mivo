@@ -1,36 +1,36 @@
 #!/usr/bin/env python3
-"""Generate Mivo desktop icons (ivory m + red play triangle on Obsidian).
+"""Generate Mivo desktop icons (red ruby gem on Obsidian).
 
-Icons are generated in CI instead of committed as binaries.
+Icons are generated in CI instead of committed as binaries. The gem artwork
+lives as base64 text in assets/mivo-gem.png.b64 at the repo root (text-only
+pushes cannot carry binaries); this script decodes it, writes the Tauri
+icon set, and drops src/logo.png for the sidebar brand mark.
 Requires Pillow: pip install pillow
 """
+import base64
+import io
 import os
 
-from PIL import Image, ImageDraw
+from PIL import Image
 
-OUT = os.path.join(os.path.dirname(__file__), "..", "src-tauri", "icons")
+HERE = os.path.dirname(__file__)
+OUT = os.path.join(HERE, "..", "src-tauri", "icons")
+SRC = os.path.join(HERE, "..", "src")
+B64 = os.path.join(HERE, "..", "..", "assets", "mivo-gem.png.b64")
 OBSIDIAN = (16, 16, 18, 255)
-IVORY = (242, 238, 238, 255)
-RED = (240, 68, 82, 255)
+
+
+def gem() -> Image.Image:
+    with open(B64) as f:
+        return Image.open(io.BytesIO(base64.b64decode(f.read()))).convert("RGBA")
 
 
 def draw(size: int) -> Image.Image:
     img = Image.new("RGBA", (size, size), OBSIDIAN)
-    d = ImageDraw.Draw(img)
-    s = size / 512.0
-    # Lowercase m: three vertical stems joined by arches (simple geometry).
-    stem_w = 56 * s
-    top = 150 * s
-    bottom = 380 * s
-    xs = [90 * s, 228 * s, 366 * s]
-    for x in xs:
-        d.rectangle([x, top, x + stem_w, bottom], fill=IVORY)
-    # Arch tops connecting stems.
-    d.rectangle([xs[0], top, xs[1] + stem_w, top + stem_w], fill=IVORY)
-    d.rectangle([xs[1], top, xs[2] + stem_w, top + stem_w], fill=IVORY)
-    # Red play triangle, top-right (the dot of the i in the wordmark).
-    cx, cy, r = 400 * s, 92 * s, 44 * s
-    d.polygon([(cx - r * 0.7, cy - r), (cx - r * 0.7, cy + r), (cx + r, cy)], fill=RED)
+    g = gem()
+    target = int(size * 0.78)
+    g.thumbnail((target, target), Image.LANCZOS)
+    img.alpha_composite(g, ((size - g.width) // 2, (size - g.height) // 2))
     return img
 
 
@@ -45,6 +45,9 @@ def main() -> None:
         os.path.join(OUT, "icon.ico"),
         sizes=[(16, 16), (32, 32), (48, 48), (64, 64), (128, 128), (256, 256)],
     )
+    g = gem()
+    g.thumbnail((128, 128), Image.LANCZOS)
+    g.save(os.path.join(SRC, "logo.png"))
     print("icons written to", os.path.abspath(OUT))
 
 

@@ -1,3 +1,5 @@
+<p align="center"><img src="docs/mivo-logo.png" width="140" alt="Mivo ruby gem logo"></p>
+
 # Mivo
 
 Mivo is a private, cinematic media app for **Android** and **Windows** — dark-only, minimal, with red as a signal accent. The Android app is Arabic-first (RTL); the Windows desktop app defaults to English with an Arabic/RTL toggle.

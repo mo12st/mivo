@@ -4,5 +4,13 @@
     android:height="180dp"
     android:viewportWidth="320"
     android:viewportHeight="180">
-<path android:fillColor="#F04452" android:pathData="M118.776,56.726L201.224,56.726C208.501,56.726 214.400,62.625 214.400,69.903L214.400,76.291C206.829,76.291 200.691,82.429 200.691,90.000C200.691,97.571 206.829,103.709 214.400,103.709L214.400,110.097C214.400,117.375 208.501,123.274 201.224,123.274L118.776,123.274C111.499,123.274 105.600,117.375 105.600,110.097L105.600,103.709C113.171,103.709 119.309,97.571 119.309,90.000C119.309,82.429 113.171,76.291 105.600,76.291L105.600,69.903C105.600,62.625 111.499,56.726 118.776,56.726Z"/>
+    <!-- Mivo ruby gem, TV banner foreground. -->
+    <path android:fillColor="#C1273F" android:pathData="M150.7,38.7 L172.6,32.9 L166.3,71.0 L141.3,82.3 L128.7,63.3 Z" />
+    <path android:fillColor="#A31E35" android:pathData="M172.6,32.9 L191.3,48.2 L188.2,78.6 L166.3,71.0 Z" />
+    <path android:fillColor="#B9253D" android:pathData="M141.3,82.3 L166.3,71.0 L188.2,78.6 L178.7,116.7 L144.4,124.3 L131.8,101.4 Z" />
+    <path android:fillColor="#8E1B30" android:pathData="M128.7,63.3 L141.3,82.3 L131.8,101.4 L122.4,86.3 Z" />
+    <path android:fillColor="#6E1426" android:pathData="M188.2,78.6 L197.6,97.7 L185.0,139.5 L178.7,116.7 Z" />
+    <path android:fillColor="#7E182C" android:pathData="M131.8,101.4 L144.4,124.3 L178.7,116.7 L185.0,139.5 L156.9,149.0 L135.0,131.8 Z" />
+    <path android:fillColor="#5E1220" android:pathData="M122.4,86.3 L131.8,101.4 L135.0,131.8 L124.0,116.7 Z" />
+    <path android:strokeColor="#F45B68" android:strokeWidth="1.2" android:pathData="M141.3,82.3 L166.3,71.0 L188.2,78.6" />
 </vector>

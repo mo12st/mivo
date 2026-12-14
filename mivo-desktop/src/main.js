@@ -926,7 +926,7 @@ function renderSide() {
   const item = ([k, i]) => { const active = k === "downloads" ? downloadsList.filter((d) => d.status === "downloading" || d.status === "queued").length : 0;
     return `<button class="ni ${view === k ? "on" : ""}" data-a="nav" data-to="${k}" ${c ? `data-tip="${esc(t(k))}"` : ""}>${ic(i)}<span class="lbl">${t(k)}</span>${active ? `<span class="cnt">${active}</span>` : ""}</button>`; };
   $("#side").innerHTML = `
-    <div class="brand"><span class="logo">m<i>i</i>vo</span></div>
+    <div class="brand"><img class="brand-gem" src="logo.png" alt=""><span class="logo">m<i>i</i>vo</span></div>
     <nav class="nav">${NAV.map(item).join("")}</nav>
     <div class="sp"></div>
     <nav class="nav">${[["extensions","puzzle"],["settings","settings"]].map(item).join("")}</nav>
