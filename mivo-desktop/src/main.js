@@ -62,7 +62,7 @@ const STR = {
     megaFail:"Could not load the repository list. Check your connection and try again.",
     moreExt:(n)=>`+${n} more — search to filter`,
     server:(n)=>`Server ${n}`,servers:"Playback servers",
-    serversBody:"Built-in servers below actually play movies, series and anime when you press Play. Imported repository extensions further down are Android plugins: they are listed for reference and cannot run on desktop unless marked Ready.",
+    serversBody:"Built-in servers below actually play movies, series and anime when you press Play. Imported repository extensions further down are Android plugins: their code cannot run on desktop, so Play tries every enabled one through the PC engine (its site is searched natively) and the Sources list shows each plugin\u2019s status.",
     embedNote:"Plays in the built-in player · may show ads",
     serverDesc:"Instant playback server for movies, series and anime.",
     account:"Account",accountSub:"Sign in with Google to use your profile in Mivo.",
@@ -88,7 +88,10 @@ const STR = {
     subKey:"OpenSubtitles API key",subKeyHelp:"Optional. Arabic subtitles work without a key; a free OpenSubtitles key is only a fallback.",
     subNeedKey:"Add your OpenSubtitles API key in Settings → Playback first.",
     fullscreenOnPlay:"Fullscreen when playback starts",fullscreenOnPlayBody:"The window goes fullscreen automatically when you press Play.",
-    embedSubsNote:"Audio and subtitles for this server are inside its own player.",allSourcesFailed:"All servers failed for this title.",subAuto:"Arabic subtitles load automatically when available.",subSearching:"Searching subtitles…",currentState:"Current",
+    embedSubsNote:"Audio and subtitles for this server are inside its own player.",allSourcesFailed:"All servers failed for this title.",
+    srcSummary:(tried,total,found,noDom)=>`Tried ${tried} of ${total} sources · ${found} found streams${noDom?` · ${noDom} with no known site`:""}`,
+    srcStillSearching:"Still searching the rest in the background — new streams appear here.",
+    stQueued:"Queued",stSearching:"Searching…",stFound:(n)=>`Found ${n} stream${n===1?"":"s"}`,stNoResults:"No match for this title",stFailed:"Site did not respond",stNoDomain:"No known site domain",stGuessed:"guessed domain",stReady:"Ready to play",subAuto:"Arabic subtitles load automatically when available.",subSearching:"Searching subtitles…",currentState:"Current",
     rails:{"Trending Movies":"Trending Movies","Trending Series":"Trending Series",Anime:"Anime","Action Movies":"Action Movies","Drama Series":"Drama Series","Comedy Movies":"Comedy Movies","Horror Movies":"Horror Movies","Sci-Fi Movies":"Sci-Fi Movies","Thriller Movies":"Thriller Movies","Romance Movies":"Romance Movies","Animation Movies":"Animation Movies","Comedy Series":"Comedy Series","Crime Movies":"Crime Movies","Adventure Movies":"Adventure Movies","Family Movies":"Family Movies","Crime Series":"Crime Series","Horror Series":"Horror Series","Sci-Fi Series":"Sci-Fi Series","Romance Series":"Romance Series","Thriller Series":"Thriller Series"},
   },
   ar: {
@@ -139,7 +142,7 @@ const STR = {
     megaFail:"مقدرناش نحمّل قائمة المستودعات. راجع الاتصال وحاول تاني.",
     moreExt:(n)=>`+${n} كمان — ابحث للتصفية`,
     server:(n)=>`سيرفر ${n}`,servers:"سيرفرات التشغيل",
-    serversBody:"السيرفرات المدمجة اللي تحت دي بتشغّل أفلام ومسلسلات وأنمي فعليًا لما تدوس تشغيل. إضافات المستودعات اللي تحتها إضافات أندرويد: معروضة للمعرفة ومبتشتغلش على الكمبيوتر إلا لو مكتوب عليها «جاهز».",
+    serversBody:"السيرفرات المدمجة اللي تحت دي بتشغّل أفلام ومسلسلات وأنمي فعليًا لما تدوس تشغيل. إضافات المستودعات اللي تحتها إضافات أندرويد: كودها مبيشتغلش على الكمبيوتر، فالتشغيل بيجرّب كل إضافة مفعّلة بمحرك الكمبيوتر (بيبحث في موقعها أصلًا) وقائمة المصادر بتوضّح حالة كل إضافة.",
     embedNote:"بيشتغل في المشغل المدمج · ممكن تظهر إعلانات",
     serverDesc:"سيرفر تشغيل فوري للأفلام والمسلسلات والأنمي.",
     account:"الحساب",accountSub:"سجّل دخول بجوجل عشان تستخدم ملفك في ميفو.",
@@ -165,7 +168,10 @@ const STR = {
     subKey:"مفتاح OpenSubtitles API",subKeyHelp:"اختياري. الترجمة العربي شغالة من غير مفتاح؛ مفتاح OpenSubtitles المجاني احتياطي بس.",
     subNeedKey:"ضيف مفتاح OpenSubtitles في الإعدادات ← التشغيل الأول.",
     fullscreenOnPlay:"ملء الشاشة عند بدء التشغيل",fullscreenOnPlayBody:"النافذة بتبقى ملء الشاشة تلقائيًا لما تدوس تشغيل.",
-    embedSubsNote:"الصوت والترجمة في السيرفر ده من مشغّله نفسه.",allSourcesFailed:"كل السيرفرات فشلت للعنوان ده.",subAuto:"الترجمة العربي بتتحمّل تلقائيًا لو متاحة.",subSearching:"بندور على ترجمة…",currentState:"الحالي",
+    embedSubsNote:"الصوت والترجمة في السيرفر ده من مشغّله نفسه.",allSourcesFailed:"كل السيرفرات فشلت للعنوان ده.",
+    srcSummary:(tried,total,found,noDom)=>`اتجرّب ${tried} من ${total} مصدر · ${found} لقوا روابط${noDom?` · ${noDom} من غير موقع معروف`:""}`,
+    srcStillSearching:"لسه بندور في الباقي في الخلفية — الروابط الجديدة هتظهر هنا.",
+    stQueued:"في الانتظار",stSearching:"جارٍ البحث…",stFound:(n)=>`لقى ${n} رابط`,stNoResults:"مفيش نتيجة للعنوان ده",stFailed:"الموقع مردّش",stNoDomain:"مفيش دومين معروف للموقع",stGuessed:"دومين متخمّن",stReady:"جاهز للتشغيل",subAuto:"الترجمة العربي بتتحمّل تلقائيًا لو متاحة.",subSearching:"بندور على ترجمة…",currentState:"الحالي",
     rails:{"Trending Movies":"أفلام رائجة","Trending Series":"مسلسلات رائجة",Anime:"أنمي","Action Movies":"أفلام أكشن","Drama Series":"مسلسلات دراما","Comedy Movies":"أفلام كوميدية","Horror Movies":"أفلام رعب","Sci-Fi Movies":"أفلام خيال علمي","Thriller Movies":"أفلام إثارة","Romance Movies":"أفلام رومانسية","Animation Movies":"أفلام رسوم متحركة","Comedy Series":"مسلسلات كوميدية","Crime Movies":"أفلام جريمة","Adventure Movies":"أفلام مغامرات","Family Movies":"أفلام عائلية","Crime Series":"مسلسلات جريمة","Horror Series":"مسلسلات رعب","Sci-Fi Series":"مسلسلات خيال علمي","Romance Series":"مسلسلات رومانسية","Thriller Series":"مسلسلات إثارة"},
   },
 };
@@ -355,8 +361,40 @@ function domainFromIcon(icon) {
   } catch { /* not a URL */ }
   return null;
 }
-// Enabled repository extensions the PC engine can attempt: known site
-// domain, Arabic first then English, capped so Play stays fast.
+// Recover a domain from free text (plugin description / name often
+// carry the site URL or bare domain).
+function domainFromText(text) {
+  const txt = String(text || "");
+  const candidates = [];
+  for (const m of txt.matchAll(/https?:\/\/([^\s\/"'<>]+)/gi)) candidates.push(m[1]);
+  for (const m of txt.matchAll(/\b((?:[a-z0-9-]+\.)+(?:com|net|org|io|cc|tv|me|top|site|online|club|xyz|bond|ac|vip|co|info|live|stream|watch|fun|pro|one|to|sh|gg|cz|by|fm))\b/gi))
+    candidates.push(m[1]);
+  for (const raw of candidates) {
+    const host = raw.toLowerCase().replace(/^www\./, "").split(":")[0];
+    if (!host.includes(".")) continue;
+    if (GENERIC_ICON_HOSTS.some((g) => host === g || host.endsWith("." + g))) continue;
+    if (/\.(json|cs3|png|jpe?g|gif|svg|webp|ico)$/.test(host)) continue;
+    return host.replace(/^(images?|cdn|media|static|amd)\./, "");
+  }
+  return null;
+}
+// Site domain for a plugin: icon metadata, then description/name URLs,
+// then a name-based guess (slug + .com, labelled as guessed in the UI).
+function domainForPlugin(pl) {
+  const fromIcon = domainFromIcon(pl.iconUrl);
+  if (fromIcon) return { domain: fromIcon, guessed: false };
+  const fromText = domainFromText(pl.description) || domainFromText(pl.name);
+  if (fromText) return { domain: fromText, guessed: false };
+  const slug = String(pl.internalName || pl.name || "")
+    .replace(/(provider|plugin)$/i, "").toLowerCase().replace(/[^a-z0-9]/g, "");
+  if (slug.length >= 4 && /^[a-z]/.test(slug)) return { domain: `${slug}.com`, guessed: true };
+  return { domain: null, guessed: false };
+}
+// EVERY enabled repository extension gets a PC-engine attempt — no cap,
+// no language filter, no domain requirement (no-domain ones are listed
+// honestly in the Sources sheet). Curated providers are attempted
+// separately and always, so they are excluded here to avoid duplicates.
+// Arabic first, then English, then the rest (priority, not a filter).
 function engineExtensions() {
   const native = new Set(NATIVE_PROVIDERS.map((x) => x.internalName.toLowerCase()));
   const seen = new Set(), out = [];
@@ -366,11 +404,12 @@ function engineExtensions() {
     seen.add(name.toLowerCase());
     if (extState()[name] === false) continue;
     const lang = (pl.language || "").toLowerCase();
-    if (lang && lang !== "ar" && lang !== "en") continue;
-    if (!domainFromIcon(pl.iconUrl)) continue;
-    out.push({ internalName: name, name: pl.name || name, language: lang || "en", iconUrl: pl.iconUrl });
+    const { domain, guessed } = domainForPlugin(pl);
+    out.push({ internalName: name, name: pl.name || name, language: lang || "en",
+      iconUrl: pl.iconUrl, domain, guessed });
   }
-  return out.sort((a, b) => (a.language === "ar" ? 0 : 1) - (b.language === "ar" ? 0 : 1)).slice(0, 20);
+  const rank = (x) => x.language === "ar" ? 0 : x.language === "en" ? 1 : 2;
+  return out.sort((a, b) => rank(a) - rank(b));
 }
 // Built-in embed servers keyed by IMDb id (verified responding 2026-12-14:
 // vidsrc.to 200, vidsrc.sh 200, 2embed.cc 200, multiembed.mov 302).
@@ -970,7 +1009,7 @@ function vExtensions() {
       <div class="egrid">${plugins.slice(0, q ? 120 : 30).map((pl) => {
         const mega = pl.internalName === "MegaProvider";
         const ready = mega || nativeNames.has(pl.internalName);
-        const engine = !ready && (engineNames.has(pl.internalName) || !!domainFromIcon(pl.iconUrl));
+        const engine = !ready && (engineNames.has(pl.internalName) || !!domainForPlugin(pl).domain);
         const on = exts[pl.internalName] !== false;
         const badge = mega && megaState() ? t("megaActive") : ready ? t("ready")
           : engine ? t("pcEngine") : t("notDesktop");
@@ -1268,77 +1307,158 @@ function rankCandidates(list, preferred = "") {
     (kindRank(a) - kindRank(b)) ||
     ((a.order ?? 99) - (b.order ?? 99)));
 }
+// Per-source status for the current/last Play run, so the Sources
+// sheet can show every plugin that was considered and what happened.
+let lastSourceRun = null;
+let sheetRefreshAt = 0;
+function refreshCandidateSheet() {
+  const now = Date.now();
+  if (now - sheetRefreshAt < 600) return;
+  sheetRefreshAt = now;
+  if ($("#src-body") && playCtx) openCandidateSheet();
+}
 async function collectCandidates(item, episode) {
   const out = [];
-  if (settings.streamUrl && item.id !== "__test__")
-    out.push({ url: settings.streamUrl, kind: "direct", label: t("customStreamRow"), order: 0 });
+  const run = { key: workKey(item, episode), status: new Map(), done: false };
+  lastSourceRun = run;
+  const setStatus = (key, name, state, extra = {}) => {
+    run.status.set(key, { name, state, ...extra });
+    refreshCandidateSheet();
+  };
+  if (settings.streamUrl && item.id !== "__test__") {
+    out.push({ url: settings.streamUrl, kind: "direct", label: t("customStreamRow"),
+      source: t("customStreamRow"), order: 0 });
+    setStatus("custom", t("customStreamRow"), "found", { count: 1 });
+  }
   const streamId = episode ? (episode.id || `${item.id}:${episode.season}:${episode.episode}`) : item.id;
+  const norm = (x) => x.toLowerCase().replace(/[^a-z0-9 ]/g, " ").split(/\s+/).filter(Boolean);
+  const want = norm(item.title);
+  const clean = item.title.replace(/['’:.\-]/g, " ").replace(/\s+/g, " ").trim();
+  const queries = [...new Set([
+    episode ? `${item.title} ${episode.season} ${episode.episode}` : `${item.title} ${item.year || ""}`.trim(),
+    clean, want.slice(0, 3).join(" ")].filter(Boolean))];
+  const scoreResults = (results) => (results || []).map((r) => {
+    const got = norm(r.title);
+    let score = want.filter((w) => got.includes(w)).length;
+    if (episode && got.includes(String(episode.episode))) score += 2;
+    return { r, score };
+  }).filter((x) => x.score >= Math.min(2, want.length)).sort((a, b) => b.score - a.score);
+
+  // Curated providers ALWAYS run (FaselHD, EgyBest, MyCima, Shahid4u,
+  // Wecima, Anime4up, …) — even if the matching repository extension
+  // is disabled or not installed at all. Only the explicit Built-in
+  // provider toggle in Extensions turns one off. Aliases that share a
+  // display name (Faselhd/FaselHDX, TopCinema variants) run once.
   const jobs = [];
-  const providers = NATIVE_PROVIDERS.filter((x) => providerEnabled(x.internalName) && extState()[x.internalName] !== false);
-  for (const prov of providers) jobs.push((async () => {
-    const norm = (x) => x.toLowerCase().replace(/[^a-z0-9 ]/g, " ").split(/\s+/).filter(Boolean);
-    const want = norm(item.title);
-    const clean = item.title.replace(/['’:.\-]/g, " ").replace(/\s+/g, " ").trim();
-    const queries = [...new Set([
-      episode ? `${item.title} ${episode.season} ${episode.episode}` : `${item.title} ${item.year || ""}`.trim(),
-      clean, want.slice(0, 3).join(" ")].filter(Boolean))];
-    for (const q of queries) {
-      const results = await withTimeout(invoke("provider_search", { provider: prov.internalName, query: q }), 6000);
-      const scored = (results || []).map((r) => {
-        const got = norm(r.title);
-        let score = want.filter((w) => got.includes(w)).length;
-        if (episode && got.includes(String(episode.episode))) score += 2;
-        return { r, score };
-      }).filter((x) => x.score >= Math.min(2, want.length)).sort((a, b) => b.score - a.score);
-      if (!scored.length) continue;
-      const links = await withTimeout(invoke("provider_links", { provider: prov.internalName, url: scored[0].r.url }), 6000);
-      for (const l of links || [])
-        out.push({ url: l.url, kind: l.kind === "embed" ? "embed" : "direct", native: true,
-          label: l.name, name: l.name, title: scored[0].r.title, quality: l.quality, order: 1 });
-      break;
+  const seenNames = new Set();
+  const providers = NATIVE_PROVIDERS.filter((x) => providerEnabled(x.internalName))
+    .filter((x) => !seenNames.has(x.name.toLowerCase()) && seenNames.add(x.name.toLowerCase()));
+  for (const prov of providers) {
+    setStatus(`cur:${prov.internalName}`, prov.name, "queued");
+    jobs.push((async () => {
+      setStatus(`cur:${prov.internalName}`, prov.name, "searching");
+      let found = 0, responded = false;
+      for (const q of queries) {
+        let results = null;
+        try { results = await withTimeout(invoke("provider_search",
+          { provider: prov.internalName, query: q }), 9000); } catch { /* failed */ }
+        if (results) responded = true;
+        const scored = scoreResults(results);
+        if (!scored.length) continue;
+        let links = null;
+        try { links = await withTimeout(invoke("provider_links",
+          { provider: prov.internalName, url: scored[0].r.url }), 9000); } catch { /* failed */ }
+        for (const l of links || []) {
+          out.push({ url: l.url, kind: l.kind === "embed" ? "embed" : "direct", native: true,
+            label: prov.name, source: prov.name, name: l.name,
+            title: scored[0].r.title, quality: l.quality, order: 1 });
+          found++;
+        }
+        if (found) break;
+      }
+      setStatus(`cur:${prov.internalName}`, prov.name,
+        found ? "found" : responded ? "no-results" : "failed", { count: found });
+    })().catch(() => setStatus(`cur:${prov.internalName}`, prov.name, "failed")));
+  }
+
+  // EVERY enabled repository extension, no cap and no skip: a worker
+  // pool (16 at a time, Arabic first) so hundreds of plugins are all
+  // attempted without flooding the network. Playback races ahead on
+  // curated/embed results; late plugin streams enrich the sheet.
+  const exts = engineExtensions();
+  for (const ext of exts)
+    setStatus(`ext:${ext.internalName}`, ext.name,
+      ext.domain ? "queued" : "no-domain", { guessed: ext.guessed, domain: ext.domain });
+  const extQueue = exts.filter((x) => x.domain);
+  const extWorker = async () => {
+    while (extQueue.length) {
+      const ext = extQueue.shift();
+      setStatus(`ext:${ext.internalName}`, ext.name, "searching",
+        { guessed: ext.guessed, domain: ext.domain });
+      let found = 0, responded = false;
+      try {
+        const q = episode ? `${clean} ${episode.season} ${episode.episode}` : clean;
+        const results = await withTimeout(invoke("provider_search_ext",
+          { internal: ext.internalName, iconUrl: ext.iconUrl || null,
+            domain: ext.domain, query: q }), 15000);
+        if (results) responded = true;
+        const scored = scoreResults(results);
+        if (scored.length) {
+          const links = await withTimeout(invoke("provider_links_ext",
+            { internal: ext.internalName, url: scored[0].r.url }), 9000);
+          for (const l of links || []) {
+            out.push({ url: l.url, kind: l.kind === "embed" ? "embed" : "direct", native: true,
+              label: ext.name, source: ext.name, name: l.name,
+              title: scored[0].r.title, quality: l.quality, order: 2 });
+            found++;
+          }
+        }
+      } catch { /* failed */ }
+      setStatus(`ext:${ext.internalName}`, ext.name,
+        found ? "found" : responded ? "no-results" : "failed",
+        { count: found, guessed: ext.guessed, domain: ext.domain });
     }
-  })().catch(() => {}));
-  for (const ext of engineExtensions()) jobs.push((async () => { await new Promise((r) => setTimeout(r, 1500)); if (out.some((c) => c.kind === "direct")) return;
-    const norm = (x) => x.toLowerCase().replace(/[^a-z0-9 ]/g, " ").split(/\s+/).filter(Boolean);
-    const want = norm(item.title);
-    const clean = item.title.replace(/['’:.-]/g, " ").replace(/\s+/g, " ").trim();
-    const queries = [...new Set([
-      episode ? `${item.title} ${episode.season} ${episode.episode}` : `${item.title} ${item.year || ""}`.trim(),
-      clean, want.slice(0, 3).join(" ")].filter(Boolean))];
-    for (const q of queries) {
-      const results = await withTimeout(invoke("provider_search_ext",
-        { internal: ext.internalName, iconUrl: ext.iconUrl || null, query: q }), 6000);
-      const scored = (results || []).map((r) => {
-        const got = norm(r.title);
-        let score = want.filter((w) => got.includes(w)).length;
-        if (episode && got.includes(String(episode.episode))) score += 2;
-        return { r, score };
-      }).filter((x) => x.score >= Math.min(2, want.length)).sort((a, b) => b.score - a.score);
-      if (!scored.length) continue;
-      const links = await withTimeout(invoke("provider_links_ext",
-        { internal: ext.internalName, url: scored[0].r.url }), 6000);
-      for (const l of links || [])
-        out.push({ url: l.url, kind: l.kind === "embed" ? "embed" : "direct", native: true,
-          label: l.name, name: l.name, title: scored[0].r.title, quality: l.quality, order: 2 });
-      break;
-    }
-  })().catch(() => {}));
-  for (const x of sourcesList().filter((y) => y.enabled)) jobs.push((async () => {
-    const data = await withTimeout(invoke("get_streams", { baseUrl: x.baseUrl, mediaType: item.media_type, id: streamId }), 6000);
-    for (const st of (data?.streams || []).filter((st) => st.url && /^https?:\/\//i.test(st.url)).slice(0, 40))
-      out.push({ url: st.url, kind: "direct", label: (st.title || st.name || x.name).split("\n")[0],
-        name: st.name, title: st.title, quality: qualityOf(st), order: 2 });
-  })().catch(() => {}));
+  };
+  jobs.push(Promise.all(Array.from({ length: 16 }, extWorker)).catch(() => {}));
+
+  for (const x of sourcesList().filter((y) => y.enabled)) {
+    setStatus(`addon:${x.id}`, x.name, "searching");
+    jobs.push((async () => {
+      let found = 0, responded = false;
+      try {
+        const data = await withTimeout(invoke("get_streams",
+          { baseUrl: x.baseUrl, mediaType: item.media_type, id: streamId }), 9000);
+        if (data) responded = true;
+        for (const st of (data?.streams || []).filter((st) => st.url && /^https?:\/\//i.test(st.url)).slice(0, 40)) {
+          out.push({ url: st.url, kind: "direct",
+            label: (st.title || st.name || x.name).split("\n")[0], source: x.name,
+            name: st.name, title: st.title, quality: qualityOf(st), order: 2 });
+          found++;
+        }
+      } catch { /* failed */ }
+      setStatus(`addon:${x.id}`, x.name,
+        found ? "found" : responded ? "no-results" : "failed", { count: found });
+    })().catch(() => setStatus(`addon:${x.id}`, x.name, "failed")));
+  }
   if (/^tt\d+$/.test(item.id))
-    EMBED_SERVERS.filter((x) => providerEnabled(x.id)).forEach((srv, i) =>
-      out.push({ url: embedUrl(srv, item, episode), kind: "embed", label: t("server")(srv.n), order: 10 + i }));
+    EMBED_SERVERS.filter((x) => providerEnabled(x.id)).forEach((srv, i) => {
+      out.push({ url: embedUrl(srv, item, episode), kind: "embed",
+        label: t("server")(srv.n), source: t("server")(srv.n), order: 10 + i });
+      setStatus(`srv:${srv.id}`, t("server")(srv.n), "found", { count: 1 });
+    });
+
+  const rankedNow = () => {
+    const seen = new Set();
+    return rankCandidates(out.filter((c) => c.url && !seen.has(c.url) && seen.add(c.url)),
+      rememberedSource(item, episode));
+  };
   // Race: start as soon as something playable appears instead of
-  // waiting for every provider. Direct stream wins fast; a native
-  // embed after a short grace; hard cap 7s (embed servers are instant
-  // fallback already in `out`).
+  // waiting for every plugin. Direct stream wins fast; a native embed
+  // after a short grace; hard cap 7s (embed servers are instant
+  // fallback already in `out`). The rest keep searching in background.
   const t0 = Date.now();
   let settled = false;
-  Promise.all(jobs).then(() => { settled = true; });
+  const allJobs = Promise.all(jobs).then(() => { settled = true; run.done = true; });
   while (!settled && Date.now() - t0 < 7000) {
     const el = Date.now() - t0;
     if (el > 700 && out.some((c) => c.kind === "direct" && effQ(c) >= 720)) break;
@@ -1347,26 +1467,28 @@ async function collectCandidates(item, episode) {
     if (el > 4000 && out.length > 4) break;
     await new Promise((r) => setTimeout(r, 200));
   }
-  const seen = new Set();
-  const ranked = rankCandidates(out.filter((c) => c.url && !seen.has(c.url) && seen.add(c.url)),
-    rememberedSource(item, episode));
-  candidateCache.set(workKey(item, episode), ranked);
-  // Late results enrich the cache for next time / source sheet.
-  Promise.all(jobs).then(() => {
-    const seen2 = new Set();
-    candidateCache.set(workKey(item, episode),
-      rankCandidates(out.filter((c) => c.url && !seen2.has(c.url) && seen2.add(c.url)),
-        rememberedSource(item, episode)));
-    if (playCtx && playCtx.item.id === item.id)
-      playCtx.candidates = candidateCache.get(workKey(item, episode));
+  const ranked = rankedNow();
+  candidateCache.set(run.key, { candidates: ranked, run });
+  // Late results enrich the cache and the open Sources sheet.
+  allJobs.then(() => {
+    const late = rankedNow();
+    candidateCache.set(run.key, { candidates: late, run });
+    if (playCtx && playCtx.item.id === item.id) {
+      const curUrl = playCtx.candidates[playCtx.idx]?.url;
+      playCtx.candidates = late;
+      const ni = late.findIndex((c) => c.url === curUrl);
+      if (ni >= 0) playCtx.idx = ni;
+      playCtx.sourceRun = run;
+    }
+    refreshCandidateSheet();
   }).catch(() => {});
   return ranked;
 }
 async function autoPlay(item, episode = null) {
   closeTrailerModal(); closeModal();
   const cached = candidateCache.get(workKey(item, episode));
-  if (cached?.length) {
-    playCtx = { item, episode, candidates: cached, idx: 0 };
+  if (cached?.candidates?.length) {
+    playCtx = { item, episode, candidates: cached.candidates, idx: 0, sourceRun: cached.run };
     playCandidate(0);
     return;
   }
@@ -1377,7 +1499,7 @@ async function autoPlay(item, episode = null) {
   if (settings.fullscreenOnPlay !== false) setWindowFullscreen(true);
   const candidates = invoke ? await collectCandidates(item, episode) : [];
   if (!candidates.length) return openSources(item, episode);
-  playCtx = { item, episode, candidates, idx: 0 };
+  playCtx = { item, episode, candidates, idx: 0, sourceRun: lastSourceRun };
   playCandidate(0);
 }
 function playCandidate(idx) {
@@ -1397,12 +1519,34 @@ function failNext(opts) {
 }
 function openCandidateSheet() {
   if (!playCtx) return;
+  const run = playCtx.sourceRun || lastSourceRun;
+  const entries = run ? [...run.status.values()] : [];
+  const tried = entries.filter((e) => e.state !== "queued" && e.state !== "no-domain").length;
+  const foundSrc = entries.filter((e) => e.state === "found").length;
+  const noDom = entries.filter((e) => e.state === "no-domain").length;
+  const searching = entries.some((e) => e.state === "searching" || e.state === "queued");
+  const stateLabel = (e) => e.state === "found" ? t("stFound")(e.count || 1)
+    : e.state === "searching" ? t("stSearching")
+    : e.state === "queued" ? t("stQueued")
+    : e.state === "no-results" ? t("stNoResults")
+    : e.state === "no-domain" ? t("stNoDomain") : t("stFailed");
+  const order = { found: 0, searching: 1, queued: 2, "no-results": 3, failed: 4, "no-domain": 5 };
+  const wasOpen = $("#src-body details")?.open;
+  const scroll = $(".modal")?.scrollTop || 0;
+  const statusRows = [...entries].sort((a, b) =>
+    (order[a.state] - order[b.state]) || a.name.localeCompare(b.name)).map((e) => `
+    <div class="stream" style="cursor:default">${ic(e.state === "found" ? "check" : e.state === "searching" || e.state === "queued" ? "clock" : "x")}
+    <span class="stx"><b>${esc(e.name)}</b><small>${esc(stateLabel(e))}${e.guessed ? ` · ${t("stGuessed")}` : ""}${e.domain ? ` · ${esc(e.domain)}` : ""}</small></span></div>`).join("");
   modal(`<h3>${t("sources")}</h3><p>${esc(playCtx.item.title)}${playCtx.episode ? ` · S${playCtx.episode.season} E${playCtx.episode.episode}` : ""}</p>
+    ${entries.length ? `<p class="src-note" style="margin:-12px 0 12px">${esc(t("srcSummary")(tried, entries.length, foundSrc, noDom))}${searching ? `<br>${esc(t("srcStillSearching"))}` : ""}</p>` : ""}
     <div id="src-body">${playCtx.candidates.map((c, i) => `
       <button class="stream" data-a="cand" data-i="${i}">${ic(i === playCtx.idx ? "check" : "play")}
-      <span class="stx"><b>${esc(c.label || c.name || "Stream")}</b><small>${c.kind === "embed" ? t("embedNote") : esc(c.title || "")}</small></span>
-      ${qNum(c) ? `<span class="qbadge">${qNum(c)}p</span>` : ""}</button>`).join("")}</div>
+      <span class="stx"><b>${esc(c.source || c.label || c.name || "Stream")}</b><small>${c.kind === "embed" ? t("embedNote") : esc(c.title || c.label || "")}</small></span>
+      ${qNum(c) ? `<span class="qbadge">${qNum(c)}p</span>` : ""}</button>`).join("")}
+    ${entries.length ? `<details ${wasOpen ? "open" : ""} style="margin-top:14px"><summary class="src-note" style="cursor:pointer">${esc(t("srcSummary")(tried, entries.length, foundSrc, noDom))}</summary>
+      <div style="margin-top:10px">${statusRows}</div></details>` : ""}</div>
     <div class="src-actions"><button class="btn g" data-a="close">${t("cancel")}</button></div>`, true);
+  const m = $(".modal"); if (m && scroll) m.scrollTop = scroll;
 }
 const srtToVtt = (txt) => "WEBVTT\n\n" + String(txt).replace(/^\uFEFF/, "")
   .replace(/\r+/g, "").replace(/(\d{2}:\d{2}:\d{2}),(\d{3})/g, "$1.$2");

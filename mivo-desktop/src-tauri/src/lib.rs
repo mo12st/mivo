@@ -792,6 +792,8 @@ struct ProviderSpec {
     name: &'static str,
     language: &'static str,
     base: &'static str,
+    /// Mirror base URLs tried after `base` (sites move domains often).
+    mirrors: &'static [&'static str],
     /// Search URL templates; "{q}" is replaced with the encoded query.
     search: &'static [&'static str],
     /// Suffixes appended to a title page to reach its watch page.
@@ -802,66 +804,63 @@ struct ProviderSpec {
 const PROVIDERS: &[ProviderSpec] = &[
     ProviderSpec {
         internal: "TopCinema", name: "TopCinema", language: "ar",
-        base: "https://topcineema.com",
+        base: "https://topcineema.com", mirrors: &[],
         search: &["/?s={q}"],
         watch: &["/watch/"],
         verified: true,
     },
     ProviderSpec { internal: "Egibest", name: "EgyBest", language: "ar",
-        base: "https://egybesttv.net", search: &["/?s={q}"], watch: &["/watch/", ""], verified: true },
+        base: "https://egybesttv.net", mirrors: &["https://egybest.co.in", "https://egybest.vip"], search: &["/?s={q}"], watch: &["/watch/", ""], verified: true },
     ProviderSpec { internal: "EgyBest", name: "EgyBest", language: "ar",
-        base: "https://egybest.co.in", search: &["/search/{q}", "/?s={q}"], watch: &["/watch/", ""], verified: false },
+        base: "https://egybest.co.in", mirrors: &["https://egybest.vip", "https://egybesttv.net"], search: &["/search/{q}", "/?s={q}"], watch: &["/watch/", ""], verified: false },
     ProviderSpec { internal: "Aradrama", name: "Aradrama", language: "ar",
-        base: "https://aradramatv.cc", search: &["/?s={q}"], watch: &["/watch/", ""], verified: true },
+        base: "https://aradramatv.cc", mirrors: &[], search: &["/?s={q}"], watch: &["/watch/", ""], verified: true },
     ProviderSpec { internal: "Lodynet", name: "Lodynet", language: "ar",
-        base: "https://lodynet.top", search: &["/?s={q}"], watch: &["/watch/", ""], verified: true },
+        base: "https://lodynet.top", mirrors: &[], search: &["/?s={q}"], watch: &["/watch/", ""], verified: true },
     ProviderSpec { internal: "ConanAraby", name: "Conan Araby", language: "ar",
-        base: "https://conanaraby.com", search: &["/?s={q}"], watch: &["/watch/", ""], verified: true },
+        base: "https://conanaraby.com", mirrors: &[], search: &["/?s={q}"], watch: &["/watch/", ""], verified: true },
     ProviderSpec { internal: "Aflaam", name: "Aflaam", language: "ar",
-        base: "https://aflaam.com", search: &["/search?q={q}", "/?s={q}"], watch: &["/watch/", ""], verified: false },
+        base: "https://aflaam.com", mirrors: &[], search: &["/search?q={q}", "/?s={q}"], watch: &["/watch/", ""], verified: false },
     ProviderSpec { internal: "StarDima", name: "StarDima", language: "ar",
-        base: "https://www.stardima.com", search: &["/?s={q}", "/search?q={q}"], watch: &["/watch/", ""], verified: false },
+        base: "https://www.stardima.com", mirrors: &[], search: &["/?s={q}", "/search?q={q}"], watch: &["/watch/", ""], verified: false },
     ProviderSpec { internal: "Anime4up", name: "Anime4up", language: "ar",
-        base: "https://anime4up.bond", search: &["/?s={q}"], watch: &["/watch/", ""], verified: false },
+        base: "https://anime4up.bond", mirrors: &["https://anime4up.tv", "https://anime4up.cc"], search: &["/?s={q}"], watch: &["/watch/", ""], verified: false },
     ProviderSpec { internal: "Faselhd", name: "FaselHD", language: "ar",
-        base: "https://faselhd.cc", search: &["/?s={q}", "/search?q={q}"], watch: &["/watch/", ""], verified: false },
+        base: "https://faselhd.tv", mirrors: &["https://faselhd.online", "https://faselhd.club", "https://faselhd.co", "https://faselhd.cc"], search: &["/?s={q}", "/search?q={q}"], watch: &["/watch/", ""], verified: false },
     ProviderSpec { internal: "FaselHDX", name: "FaselHD", language: "ar",
-        base: "https://faselhd.cc", search: &["/?s={q}", "/search?q={q}"], watch: &["/watch/", ""], verified: false },
+        base: "https://faselhd.tv", mirrors: &["https://faselhd.online", "https://faselhd.club", "https://faselhd.co", "https://faselhd.cc"], search: &["/?s={q}", "/search?q={q}"], watch: &["/watch/", ""], verified: false },
     ProviderSpec { internal: "Wecima", name: "Wecima", language: "ar",
-        base: "https://wecima.ac", search: &["/search?q={q}", "/?s={q}"], watch: &["/watch/", ""], verified: false },
+        base: "https://wecima.cc", mirrors: &["https://wecima.ac", "https://wecima.tv"], search: &["/search?q={q}", "/?s={q}"], watch: &["/watch/", ""], verified: false },
     ProviderSpec { internal: "MyCimaProvider", name: "MyCima", language: "ar",
-        base: "https://mycima.io", search: &["/?s={q}", "/search?q={q}"], watch: &["/watch/", ""], verified: false },
+        base: "https://mycima.io", mirrors: &["https://mycima.cc", "https://mycima.tv"], search: &["/?s={q}", "/search?q={q}"], watch: &["/watch/", ""], verified: false },
     ProviderSpec { internal: "Shahid4u", name: "Shahid4u", language: "ar",
-        base: "https://shahid4u.com", search: &["/?s={q}", "/search?q={q}"], watch: &["/watch/", ""], verified: false },
+        base: "https://shahid4u.com", mirrors: &["https://shahid4u.net", "https://shahid4u.cc"], search: &["/?s={q}", "/search?q={q}"], watch: &["/watch/", ""], verified: false },
     ProviderSpec { internal: "Cimalight", name: "Cimalight", language: "ar",
-        base: "https://cimalight.com", search: &["/?s={q}", "/search?q={q}"], watch: &["/watch/", ""], verified: false },
+        base: "https://cimalight.com", mirrors: &[], search: &["/?s={q}", "/search?q={q}"], watch: &["/watch/", ""], verified: false },
     ProviderSpec { internal: "cinemana", name: "Cinemana", language: "ar",
-        base: "https://cinemana.shabakaty.com", search: &["/search?q={q}", "/?s={q}"], watch: &["/watch/", ""], verified: false },
+        base: "https://cinemana.shabakaty.com", mirrors: &[], search: &["/search?q={q}", "/?s={q}"], watch: &["/watch/", ""], verified: false },
     ProviderSpec { internal: "Topcima", name: "TopCinema", language: "ar",
-        base: "https://web.topcinema.io", search: &["/?s={q}"], watch: &["/watch/", ""], verified: false },
+        base: "https://web.topcinema.io", mirrors: &[], search: &["/?s={q}"], watch: &["/watch/", ""], verified: false },
     ProviderSpec { internal: "Topcinema", name: "TopCinema", language: "ar",
-        base: "https://web8.topcinema.cam", search: &["/?s={q}"], watch: &["/watch/", ""], verified: false },
+        base: "https://web8.topcinema.cam", mirrors: &[], search: &["/?s={q}"], watch: &["/watch/", ""], verified: false },
     ProviderSpec { internal: "HiAnime", name: "HiAnime", language: "en",
-        base: "https://hianime.fm", search: &["/search?keyword={q}", "/search?q={q}"], watch: &[""], verified: true },
+        base: "https://hianime.fm", mirrors: &[], search: &["/search?keyword={q}", "/search?q={q}"], watch: &[""], verified: true },
     ProviderSpec { internal: "AnimeGG", name: "AnimeGG", language: "en",
-        base: "https://www.animegg.org", search: &["/search?q={q}"], watch: &[""], verified: true },
+        base: "https://www.animegg.org", mirrors: &[], search: &["/search?q={q}"], watch: &[""], verified: true },
     ProviderSpec { internal: "GogoAnime", name: "GogoAnime", language: "en",
-        base: "https://gogoanime.by", search: &["/?s={q}"], watch: &["/watch/", ""], verified: true },
+        base: "https://gogoanime.by", mirrors: &[], search: &["/?s={q}"], watch: &["/watch/", ""], verified: true },
     ProviderSpec { internal: "Reanime", name: "Reanime", language: "en",
-        base: "https://reanime.cz", search: &["/search?q={q}"], watch: &[""], verified: true },
+        base: "https://reanime.cz", mirrors: &[], search: &["/search?q={q}"], watch: &[""], verified: true },
     ProviderSpec { internal: "SuperStream", name: "SuperStream", language: "en",
-        base: "https://www.showbox.media", search: &["/search?q={q}", "/?s={q}"], watch: &["/watch/", ""], verified: false },
+        base: "https://www.showbox.media", mirrors: &[], search: &["/search?q={q}", "/?s={q}"], watch: &["/watch/", ""], verified: false },
 ];
 
-const GENERIC_SEARCH: &[&str] = &[
-    "/?s={q}", "/search?q={q}", "/search/{q}", "/?search={q}",
-    "/search?query={q}", "/find?q={q}",
-];
+const GENERIC_SEARCH: &[&str] = &["/?s={q}", "/search?q={q}", "/search/{q}"];
 const GENERIC_WATCH: &[&str] = &["/watch/", "/watch", ""];
 
 fn provider_client() -> Result<reqwest::Client, String> {
     reqwest::Client::builder()
-        .timeout(Duration::from_secs(9))
+        .timeout(Duration::from_secs(6))
         .user_agent("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36")
         .build()
         .map_err(|e| e.to_string())
@@ -1197,6 +1196,19 @@ fn domain_from_icon(icon: &str) -> Option<String> {
     None
 }
 
+/// Search a curated provider across its base + mirror domains.
+async fn spec_search(spec: &ProviderSpec, query: &str) -> Result<Vec<ProviderResult>, String> {
+    let mut last_err = "No search page responded".to_string();
+    for base in std::iter::once(spec.base).chain(spec.mirrors.iter().copied()) {
+        match generic_search(spec.internal, base, spec.search, query).await {
+            Ok(r) if !r.is_empty() => return Ok(r),
+            Ok(_) => last_err = "No results on search page".to_string(),
+            Err(e) => last_err = e,
+        }
+    }
+    Err(last_err)
+}
+
 fn spec_of(internal: &str) -> Option<&'static ProviderSpec> {
     PROVIDERS.iter().find(|p| p.internal.eq_ignore_ascii_case(internal))
 }
@@ -1218,7 +1230,7 @@ fn native_providers() -> Vec<Value> {
 #[tauri::command]
 async fn provider_search(provider: String, query: String) -> Result<Vec<ProviderResult>, String> {
     let spec = spec_of(&provider).ok_or("Provider not available on desktop yet")?;
-    generic_search(spec.internal, spec.base, spec.search, &query).await
+    spec_search(spec, &query).await
 }
 
 #[tauri::command]
@@ -1233,12 +1245,19 @@ async fn provider_links(provider: String, url: String) -> Result<Vec<ProviderStr
 async fn provider_search_ext(
     internal: String,
     icon_url: Option<String>,
+    domain: Option<String>,
     query: String,
 ) -> Result<Vec<ProviderResult>, String> {
     if let Some(spec) = spec_of(&internal) {
-        return generic_search(spec.internal, spec.base, spec.search, &query).await;
+        return spec_search(spec, &query).await;
     }
-    let domain = icon_url.as_deref().and_then(domain_from_icon)
+    // Frontend derives the domain (icon / description URL / name guess);
+    // fall back to icon derivation for older callers.
+    let domain = domain
+        .map(|d| d.trim().trim_start_matches("www.").to_lowercase())
+        .filter(|d| d.contains('.')
+            && d.chars().all(|c| c.is_ascii_alphanumeric() || c == '.' || c == '-'))
+        .or_else(|| icon_url.as_deref().and_then(domain_from_icon))
         .ok_or("No site domain known for this extension")?;
     let base = format!("https://{domain}");
     generic_search(&internal, &base, GENERIC_SEARCH, &query).await
