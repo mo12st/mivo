@@ -6213,13 +6213,32 @@ window.addEventListener("gamepadconnected", (e) => {
 // window. Breadcrumbs go to %APPDATA%\Mivo\crash.log via app_log.
 const bootLog = (msg) => { try { invoke?.("app_log", { level: "boot", message: msg }); } catch { /* best-effort */ } };
 const bootStep = (name, fn) => {
-  try { return fn(); }
-  catch (e) {
+  bootLog("step " + name + " start");
+  try {
+    const r = fn();
+    if (r && typeof r.then === "function")
+      return r.then(
+        (v) => { bootLog("step " + name + " done"); return v; },
+        (e) => {
+          bootLog("step " + name + " failed: " + (e?.stack || e));
+          window.__mivoBootError?.("boot " + name + ": " + e);
+        });
+    bootLog("step " + name + " done");
+    return r;
+  } catch (e) {
     logEvent("boot " + name + " failed: " + e);
     bootLog("step " + name + " failed: " + (e?.stack || e));
     window.__mivoBootError?.("boot " + name + ": " + e);
   }
 };
+// Renderer heartbeat: if WebView2's renderer/GPU process dies, these
+// pings stop and the Rust watchdog logs + reloads instead of leaving
+// a silent white window.
+const heartbeat = () => { try { invoke?.("render_heartbeat"); } catch { /* best-effort */ } };
+heartbeat();
+setInterval(heartbeat, 2000);
+document.addEventListener("DOMContentLoaded", () => bootLog("DOMContentLoaded"));
+window.addEventListener("load", () => bootLog("window load complete"));
 bootLog("main.js parsed, invoke=" + !!invoke);
 bootStep("lang", applyLang);
 bootStep("appearance", () => applyAppearance());

@@ -2726,6 +2726,82 @@ fn app_log(level: String, message: String) {
     log_line(&format!("js:{level}"), &message);
 }
 
+static LAST_HEARTBEAT_MS: std::sync::atomic::AtomicU64 =
+    std::sync::atomic::AtomicU64::new(0);
+static HEARTBEAT_COUNT: std::sync::atomic::AtomicU64 =
+    std::sync::atomic::AtomicU64::new(0);
+
+fn now_ms() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis() as u64)
+        .unwrap_or(0)
+}
+
+/// Renderer heartbeat: JS pings every 2s. If the WebView2 renderer
+/// (GPU process) dies or hangs, pings stop while the native process
+/// stays alive with a white window and no exit lines in crash.log --
+/// exactly the v0.5.4 signature. The watchdog below detects the
+/// silence, logs it, and reloads the webview.
+#[tauri::command]
+fn render_heartbeat() {
+    LAST_HEARTBEAT_MS.store(now_ms(), std::sync::atomic::Ordering::SeqCst);
+    let n = HEARTBEAT_COUNT.fetch_add(1, std::sync::atomic::Ordering::SeqCst) + 1;
+    if n == 1 || n % 15 == 0 {
+        log_line("heartbeat", &format!("renderer alive (ping #{n})"));
+    }
+}
+
+fn spawn_render_watchdog(app: tauri::AppHandle) {
+    use tauri::Manager;
+    std::thread::spawn(move || {
+        let started = now_ms();
+        let mut reloads = 0u32;
+        let mut last_reload = 0u64;
+        loop {
+            std::thread::sleep(std::time::Duration::from_secs(3));
+            if USER_CLOSE_REQUESTED.load(std::sync::atomic::Ordering::SeqCst) {
+                return;
+            }
+            let last = LAST_HEARTBEAT_MS.load(std::sync::atomic::Ordering::SeqCst);
+            let reference = if last == 0 { started } else { last };
+            let silent_for = now_ms().saturating_sub(reference);
+            let threshold = if last == 0 { 25_000 } else { 12_000 };
+            if silent_for > threshold && reloads < 3
+                && now_ms().saturating_sub(last_reload) > 20_000
+            {
+                reloads += 1;
+                last_reload = now_ms();
+                log_line("heartbeat", &format!(
+                    "renderer silent for {}s (pings={}); reloading webview (attempt {reloads}/3) -- WebView2 renderer/GPU process likely died",
+                    silent_for / 1000,
+                    HEARTBEAT_COUNT.load(std::sync::atomic::Ordering::SeqCst)
+                ));
+                if let Some(window) = app.get_webview_window("main") {
+                    let _ = window.eval("location.reload()");
+                    present_main_window(&window, "watchdog-reload");
+                } else {
+                    log_line("heartbeat", "watchdog: main window missing; rebuilding");
+                    let handle = app.clone();
+                    let _ = app.clone().run_on_main_thread(move || {
+                        if let Err(e) = build_main_window(&handle) {
+                            log_line("heartbeat", &format!("watchdog rebuild failed: {e}"));
+                        }
+                    });
+                }
+                // Give the reloaded renderer a fresh window to ping in.
+                LAST_HEARTBEAT_MS.store(now_ms(), std::sync::atomic::Ordering::SeqCst);
+            } else if silent_for > threshold && reloads >= 3 {
+                log_line("heartbeat", &format!(
+                    "renderer still silent for {}s after 3 reloads; leaving window as-is for diagnosis",
+                    silent_for / 1000
+                ));
+                return;
+            }
+        }
+    });
+}
+
 #[tauri::command]
 fn crash_log_file() -> String {
     crash_log_path().to_string_lossy().into_owned()
@@ -2862,6 +2938,13 @@ fn build_main_window(app: &tauri::AppHandle) -> Result<(), String> {
         .visible(true)
         .focused(true)
         .on_new_window(|_url, _features| tauri::webview::NewWindowResponse::Deny)
+        .on_page_load(|_window, payload| {
+            log_line("webview", &format!(
+                "page load {:?}: {}",
+                payload.event(),
+                payload.url()
+            ));
+        })
         .build()
     {
         Ok(window) => {
@@ -2884,6 +2967,13 @@ fn build_main_window(app: &tauri::AppHandle) -> Result<(), String> {
         .center()
         .visible(true)
         .focused(true)
+        .on_page_load(|_window, payload| {
+            log_line("webview", &format!(
+                "page load {:?}: {}",
+                payload.event(),
+                payload.url()
+            ));
+        })
         .build()
     {
         Ok(window) => {
@@ -2905,6 +2995,13 @@ fn build_main_window(app: &tauri::AppHandle) -> Result<(), String> {
         .skip_taskbar(false)
         .visible(true)
         .focused(true)
+        .on_page_load(|_window, payload| {
+            log_line("webview", &format!(
+                "page load {:?}: {}",
+                payload.event(),
+                payload.url()
+            ));
+        })
         .build()
     {
         Ok(window) => {
@@ -3001,6 +3098,22 @@ pub fn run() {
     if !claim_single_instance() {
         return;
     }
+    // v0.5.5: force WebView2 software rendering. On the user's PC the
+    // window builds maximized+visible and JS paints a first frame,
+    // then the surface goes white and the process vanishes with no
+    // exit/panic lines -- the classic WebView2 GPU-process crash on
+    // some drivers. Disabling GPU compositing/acceleration trades a
+    // little smoothness for a renderer that stays alive. Must be set
+    // before the first webview is created; respect a user override.
+    if std::env::var_os("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS").is_none() {
+        std::env::set_var(
+            "WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS",
+            "--disable-gpu --disable-gpu-compositing              --disable-accelerated-2d-canvas --disable-accelerated-video-decode              --use-angle=swiftshader",
+        );
+        log_line("boot", "WebView2 software rendering forced (disable-gpu)");
+    } else {
+        log_line("boot", "WebView2 browser arguments overridden by environment");
+    }
     // Single instance is enforced ONLY by our own rendezvous above.
     // The tauri single-instance plugin used to run as a second,
     // competing guard: if an old instance was still alive it exited
@@ -3052,6 +3165,7 @@ pub fn run() {
                 e
             })?;
             log_line("boot", "main window on screen; deferring downloads init");
+            spawn_render_watchdog(handle.clone());
             // Downloads init (disk index scan) runs off the startup
             // path, after the window exists, and can never block or
             // kill window creation.
@@ -3068,7 +3182,7 @@ pub fn run() {
             log_line("boot", "setup done");
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![app_log, crash_log_file, get_home, get_catalog_page, search_titles, get_details, get_manifest, get_streams, native_providers, provider_search, provider_links, provider_search_ext, provider_links_ext, extract_stream, fetch_repository, fetch_mega_repositories, cast_photos, search_subtitles, download_subtitle, search_subtitles_free, download_subtitle_free, google_sign_in, google_refresh, open_external, app_info, check_update, downloads::download_start, downloads::download_list, downloads::download_pause, downloads::download_resume, downloads::download_cancel, downloads::download_delete, downloads::download_get_dir, downloads::download_set_dir, settings::settings_get, settings::settings_set, settings::settings_defaults, settings::settings_reset])
+        .invoke_handler(tauri::generate_handler![app_log, render_heartbeat, crash_log_file, get_home, get_catalog_page, search_titles, get_details, get_manifest, get_streams, native_providers, provider_search, provider_links, provider_search_ext, provider_links_ext, extract_stream, fetch_repository, fetch_mega_repositories, cast_photos, search_subtitles, download_subtitle, search_subtitles_free, download_subtitle_free, google_sign_in, google_refresh, open_external, app_info, check_update, downloads::download_start, downloads::download_list, downloads::download_pause, downloads::download_resume, downloads::download_cancel, downloads::download_delete, downloads::download_get_dir, downloads::download_set_dir, settings::settings_get, settings::settings_set, settings::settings_defaults, settings::settings_reset])
         .build(tauri::generate_context!());
     let app = match app {
         Ok(app) => app,
