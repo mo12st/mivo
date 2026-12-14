@@ -1074,7 +1074,23 @@ fn app_info() -> AppInfo {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    tauri::Builder::default()
+    let mut builder = tauri::Builder::default();
+    // Single instance: a second launch must not spawn another window
+    // (taskbar filled with identical Mivo icons). The plugin closes the
+    // new instance and runs this callback in the existing one, which
+    // brings the main window forward. Registered first, before setup.
+    #[cfg(desktop)]
+    {
+        builder = builder.plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
+            use tauri::Manager;
+            if let Some(window) = app.get_webview_window("main") {
+                let _ = window.show();
+                let _ = window.unminimize();
+                let _ = window.set_focus();
+            }
+        }));
+    }
+    builder
         .setup(|app| {
             // Window is built in Rust (not tauri.conf.json) so popup/new-window
             // requests from embed players (ad popups) can be denied at the
