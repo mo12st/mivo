@@ -17,7 +17,7 @@ HERE = os.path.dirname(__file__)
 OUT = os.path.join(HERE, "..", "src-tauri", "icons")
 SRC = os.path.join(HERE, "..", "src")
 ASSETS = os.path.join(HERE, "..", "..", "assets")
-COLORS = ["red", "purple", "gold", "blue", "green"]
+COLORS = ["red", "purple", "gold", "blue", "green", "crimson"]
 OBSIDIAN = (16, 16, 18, 255)
 
 

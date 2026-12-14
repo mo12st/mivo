@@ -42,6 +42,8 @@ object MiraAppIcon {
             R.drawable.ic_launcher_foreground_blue, R.string.mivo_icon_blue),
         Choice("green", "com.lagradost.cloudstream3.LauncherGreen",
             R.drawable.ic_launcher_foreground_green, R.string.mivo_icon_green),
+        Choice("crimson", "com.lagradost.cloudstream3.LauncherCrimson",
+            R.drawable.ic_launcher_foreground_crimson, R.string.mivo_icon_crimson),
     )
 
     /** Current choice: the enabled alias wins; the saved pref is the fallback. */

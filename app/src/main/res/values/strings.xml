@@ -1090,6 +1090,7 @@
     <string name="mivo_icon_gold">Gold</string>
     <string name="mivo_icon_blue">Sapphire</string>
     <string name="mivo_icon_green">Emerald</string>
+    <string name="mivo_icon_crimson">Crimson</string>
     <string name="mivo_set_poster_rating">Rating on posters</string>
     <string name="mivo_set_poster_title">Title on posters</string>
     <string name="mivo_set_poster_episode">Episode info on posters</string>

@@ -147,7 +147,7 @@ impl Settings {
             "amber" => "gold".into(),
             "teal" => "green".into(),
             "ivory" => "red".into(),
-            _ => one_of(&self.accent, &["red", "purple", "gold", "blue", "green"], "red"),
+            _ => one_of(&self.accent, &["red", "purple", "gold", "blue", "green", "crimson"], "red"),
         };
         self.density = one_of(&self.density, &["comfortable", "compact"], "comfortable");
         self.reduced_motion = one_of(&self.reduced_motion, &["auto", "on", "off"], "auto");

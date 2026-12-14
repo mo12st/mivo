@@ -320,6 +320,23 @@
             </intent-filter>
         </activity-alias>
 
+
+        <!-- Selectable Mivo gem launcher icon (crimson gradient); Settings -> Appearance switches the enabled alias. -->
+        <activity-alias
+            android:name="com.lagradost.cloudstream3.LauncherCrimson"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_crimson"
+            android:label="@string/app_name"
+            android:roundIcon="@mipmap/ic_launcher_crimson_round"
+            android:targetActivity="com.lagradost.cloudstream3.ui.account.AccountSelectActivity2">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+                <category android:name="android.intent.category.LEANBACK_LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+
         <receiver
             android:name="com.lagradost.cloudstream3.receivers.VideoDownloadRestartReceiver"
             android:enabled="false"

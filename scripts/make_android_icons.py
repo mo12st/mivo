@@ -17,7 +17,7 @@ OBSIDIAN = (16, 16, 18, 255)
 SIZES = {"mdpi": 48, "hdpi": 72, "xhdpi": 96, "xxhdpi": 144, "xxxhdpi": 192}
 
 
-COLORS = ["red", "purple", "gold", "blue", "green"]
+COLORS = ["red", "purple", "gold", "blue", "green", "crimson"]
 
 
 def gem(color: str = "red") -> Image.Image:
@@ -38,6 +38,16 @@ def icon(size: int, round_: bool, color: str = "red") -> Image.Image:
     else:
         img.paste(bg, (0, 0))
     g = gem(color)
+    if color == "crimson":
+        # Crimson asset is a full gradient tile, not a transparent gem:
+        # it fills the whole icon (circular mask applied above for round).
+        tile = g.resize((size, size), Image.LANCZOS)
+        if round_:
+            img.alpha_composite(tile)
+            img.putalpha(mask)
+        else:
+            img.alpha_composite(tile)
+        return img
     target = int(size * 0.72)
     g.thumbnail((target, target), Image.LANCZOS)
     img.alpha_composite(g, ((size - g.width) // 2, (size - g.height) // 2))
