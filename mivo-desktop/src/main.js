@@ -1087,7 +1087,7 @@ window.imgFallback = (el) => {
 const artImg = (i, backdrop, cls = "") => {
   const [first, ...rest] = artCandidates(i, backdrop);
   if (!first) return "";
-  return `<img${cls ? ` class="${cls}"` : ""} loading="lazy" src="${esc(first)}" alt="" data-fallbacks="${esc(JSON.stringify(rest))}" onload="this.classList.add('ok')" onerror="imgFallback(this)">`;
+  return `<img${cls ? ` class="${cls}"` : ""} loading="lazy" decoding="async" fetchpriority="low" src="${esc(first)}" alt="" data-fallbacks="${esc(JSON.stringify(rest))}" onload="this.classList.add('ok')" onerror="imgFallback(this)">`;
 };
 const art = (i, backdrop) => {
   const [g1, g2] = phGrad(i.title);
@@ -1179,7 +1179,7 @@ const hideNotInt = (items) => { const hide = notIntIds();
   return hide.size ? items.filter((i) => !hide.has(normHistId(i.id))) : items; };
 const Grid = (items, rail, showHidden = false) => `<div class="grid"${rail ? ` data-rail="${rail}"` : ""}>${uniqItems(showHidden ? items : hideNotInt(items)).map(card).join("")}</div>`;
 function Carousel(title, items, o = {}) {
-  items = uniqItems(o.showHidden ? items : hideNotInt(items));
+  items = uniqItems(o.showHidden ? items : hideNotInt(items)).slice(0, o.cap || 18);
   if (!items.length) return "";
   return `<div class="rh"><div><h2>${esc(title)}</h2>${o.sub ? `<span class="rsub">${esc(o.sub)}</span>` : ""}</div><div class="ra">
     ${o.all ? `<button class="btn g sm" data-a="nav" data-to="${o.all}"${o.cat ? ` data-cat="${o.cat}"` : ""}${o.genre ? ` data-genre="${esc(o.genre)}"` : ""}>${t("seeAll")}</button>` : ""}
@@ -1581,6 +1581,11 @@ function vHome() {
 
 }
 const LAZY_RAILS = [
+  { title: "Drama Series", type: "series", genre: "Drama", all: "tv" },
+  { title: "Comedy Movies", type: "movie", genre: "Comedy", all: "movies" },
+  { title: "Horror Movies", type: "movie", genre: "Horror", all: "movies" },
+  { title: "Sci-Fi Movies", type: "movie", genre: "Sci-Fi", all: "movies" },
+  { title: "Thriller Movies", type: "movie", genre: "Thriller", all: "movies" },
   { title: "Romance Movies", type: "movie", genre: "Romance", all: "movies" },
   { title: "Animation Movies", type: "movie", genre: "Animation", all: "movies" },
   { title: "Comedy Series", type: "series", genre: "Comedy", all: "tv" },
@@ -1604,12 +1609,12 @@ function setupLazyRails() {
       invoke("get_catalog_page", { mediaType: spec.type, genre: spec.genre, skip: 0, search: null })
         .then((items) => {
           mergeItems(items);
-          el.outerHTML = Carousel(railTitle(spec.title), items.slice(0, 30),
+          el.outerHTML = Carousel(railTitle(spec.title), items.slice(0, 18),
             { all: spec.all, genre: spec.genre });
         })
         .catch(() => el.remove());
     }
-  }, { root: $("#view"), rootMargin: "600px" });
+  }, { root: $("#view"), rootMargin: "200px" });
   els.forEach((el) => io.observe(el));
 }
 function startSpot() {
@@ -6176,7 +6181,12 @@ async function load() {
   }
   skeleton();
   try {
-    home = await bootTimeout(invoke("get_home"), 20000, "get_home");
+    const cached = store("mivo-home-cache", null);
+    if (cached?.rails?.length) { home = cached; allItems = home.rails.flatMap((r) => r.items); render(); }
+  } catch { /* cache is best-effort */ }
+  try {
+    home = await bootTimeout(invoke("get_home"), 12000, "get_home");
+    try { localStorage.setItem("mivo-home-cache", JSON.stringify(home)); } catch { /* quota */ }
     const seen = new Set();
     allItems = home.rails.flatMap((r) => r.items).filter((i) => !seen.has(i.id) && seen.add(i.id));
     view = ["home", "discover", "library"].includes(settings.startup) ? settings.startup : "home";

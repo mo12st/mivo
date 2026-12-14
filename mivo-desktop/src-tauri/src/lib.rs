@@ -233,7 +233,7 @@ async fn fetch_rail(title: &str, url: &str) -> Option<Rail> {
         .iter()
         .filter_map(item_of)
         .filter(|i| i.poster_url.is_some())
-        .take(30)
+        .take(18)
         .collect();
     if items.is_empty() {
         None
@@ -254,16 +254,11 @@ async fn get_home() -> Result<HomeData, String> {
     }
     // Core rails fetched in parallel; more rails lazy-load in the
     // frontend via get_catalog_page as the user scrolls.
-    let specs: [(&str, String); 9] = [
+    let specs: [(&str, String); 4] = [
         ("Trending Movies", format!("{BASE}/catalog/movie/top.json")),
         ("Trending Series", format!("{BASE}/catalog/series/top.json")),
         ("Anime", format!("{BASE}/catalog/series/top/genre=Animation.json")),
         ("Action Movies", format!("{BASE}/catalog/movie/top/genre=Action.json")),
-        ("Drama Series", format!("{BASE}/catalog/series/top/genre=Drama.json")),
-        ("Comedy Movies", format!("{BASE}/catalog/movie/top/genre=Comedy.json")),
-        ("Horror Movies", format!("{BASE}/catalog/movie/top/genre=Horror.json")),
-        ("Sci-Fi Movies", format!("{BASE}/catalog/movie/top/genre=Sci-Fi.json")),
-        ("Thriller Movies", format!("{BASE}/catalog/movie/top/genre=Thriller.json")),
     ];
     let mut handles = Vec::new();
     for (title, url) in specs.into_iter() {
@@ -1032,7 +1027,7 @@ fn parse_results(html: &str, base: &str, internal: &str, query: &str) -> Vec<Pro
         scored.retain(|(s, _)| *s > 0);
         scored.sort_by(|a, b| b.0.cmp(&a.0));
     }
-    scored.into_iter().map(|(_, r)| r).take(30).collect()
+    scored.into_iter().map(|(_, r)| r).take(18).collect()
 }
 
 async fn generic_search(
