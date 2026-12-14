@@ -705,7 +705,7 @@ private class MivoPlayerController(
     /** Heuristic skip-intro (+85s), same rule FullScreenPlayer used. */
     fun skipIntro() = player.seekTime(85_000L, PlayerEventSource.UI)
 
-    fun setSpeed(value: Float) {
+    fun applySpeed(value: Float) {
         speed = value
         player.setPlaybackSpeed(value)
     }
@@ -1733,7 +1733,7 @@ fun MivoPlayerHost(
                                             sub = null,
                                             selected = controller.speed == value,
                                         ) {
-                                            controller.setSpeed(value)
+                                            controller.applySpeed(value)
                                             sheet = MivoSheet.None
                                             poke()
                                         }
