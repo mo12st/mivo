@@ -667,9 +667,13 @@ function filterData() {
   // anime found from the Anime tab (genres: []) would otherwise be
   // hidden by the Animation category check. Explicit year/rating
   // filters below still apply.
+  // Category split is by type/genre only: Movies = every movie,
+  // TV Shows = every series, Anime = Animation (either type),
+  // All = both. (Previously animated titles were also excluded from
+  // Movies/TV, which made those tabs look unfiltered/wrong.)
   let a = base.filter((i) =>
-    (searching || D.cat === "all" || (D.cat === "movie" && i.media_type === "movie" && (!isAnime(i) || D.genres.has("Animation"))) ||
-     (D.cat === "tv" && i.media_type === "series" && (!isAnime(i) || D.genres.has("Animation"))) || (D.cat === "anime" && isAnime(i))) &&
+    (searching || D.cat === "all" || (D.cat === "movie" && i.media_type === "movie") ||
+     (D.cat === "tv" && i.media_type === "series") || (D.cat === "anime" && isAnime(i))) &&
     (searching || !q || (i.title + " " + (i.genres || []).join(" ")).toLowerCase().includes(q)) &&
     (searching || [...D.genres].every((g) => i.genres?.includes(g))) &&
     ratingNum(i) >= D.rating &&
@@ -679,10 +683,13 @@ function filterData() {
     new: (x, y) => yearNum(y) - yearNum(x), az: (x, y) => x.title.localeCompare(y.title) };
   return a.sort(s[D.sort]);
 }
-function vDiscover(preset) {
-  if (preset) D.cat = preset;
-  const title = preset ? t(preset === "movie" ? "movies" : preset === "tv" ? "tv" : "anime") : t("discover");
-  const sub = preset ? t(preset === "movie" ? "moviesSub" : preset === "tv" ? "tvSub" : "animeSub") : t("discoverSub");
+function vDiscover() {
+  // Title follows the selected category tab (D.cat), never a page
+  // preset: previously vDiscover("anime") forced D.cat back to
+  // "anime" on every render, so picking Movies/TV Shows inside the
+  // Anime (or Movies/TV) page just refreshed the same page.
+  const title = t(D.cat === "movie" ? "movies" : D.cat === "tv" ? "tv" : D.cat === "anime" ? "anime" : "discover");
+  const sub = t(D.cat === "movie" ? "moviesSub" : D.cat === "tv" ? "tvSub" : D.cat === "anime" ? "animeSub" : "discoverSub");
   const genres = [...new Set(["Action","Adventure","Animation","Comedy","Crime","Drama","Family","Horror","Romance","Sci-Fi","Thriller",
     ...allItems.flatMap((i) => i.genres || [])])].sort();
   const years = [...new Set(allItems.map(yearNum).filter(Boolean))].sort((a, b) => b - a).slice(0, 6);
@@ -740,8 +747,12 @@ function exploreKey() {
 function exploreRequests(skip) {
   const genre = D.genres.size === 1 ? [...D.genres][0] : null;
   const q = D.q.trim() || null;
+  // Fetch the correct catalog kind(s) for the tab server-side, not
+  // just client-filter a mixed page: Movies -> movie catalog only,
+  // TV -> series only, Anime -> Animation from both catalogs,
+  // All -> both catalogs.
   const types = D.cat === "movie" ? ["movie"] : D.cat === "tv" ? ["series"]
-    : D.cat === "anime" ? ["series"] : ["movie", "series"];
+    : ["movie", "series"];
   return types.map((type) => ({
     mediaType: type,
     genre: D.cat === "anime" ? "Animation" : genre,
@@ -1940,10 +1951,7 @@ async function render() {
   const v = $("#view");
   let h = "";
   if (view === "home") h = `<div class="vin">${vHome()}</div>`;
-  else if (view === "discover") h = vDiscover(null);
-  else if (view === "movies") h = vDiscover("movie");
-  else if (view === "tv") h = vDiscover("tv");
-  else if (view === "anime") h = vDiscover("anime");
+  else if (["discover", "movies", "tv", "anime"].includes(view)) h = vDiscover();
   else if (view === "details") h = await vDetails(currentItem?.id, currentItem?.media_type);
   else if (view === "library") h = vLibrary();
   else if (view === "history") h = vHistory();
@@ -1978,13 +1986,21 @@ async function render() {
     // (or a category change reset the explore state): run it now
     // instead of leaving the pending loader up forever.
     if (D.q.trim() && SEARCH.key !== D.q.trim().toLowerCase()) loadMore();
+    // Arriving on a catalogue tab (sidebar / category tab) must fetch
+    // that tab's catalog kind; previously only the scroll sentinel
+    // loaded pages, so the tab merely client-filtered whatever mixed
+    // home items were already in memory.
+    else if (!D.q.trim() && EXP.key !== exploreKey()) loadMore();
   }
 }
+const CAT_VIEW = { all: "discover", movie: "movies", tv: "tv", anime: "anime" };
+const VIEW_CAT = { discover: "all", movies: "movie", tv: "tv", anime: "anime" };
 function go(to) {
   closeTrailerModal();
   if (!home && to !== "settings") return;
   view = to;
-  if (to === "discover") D.cat = "all";
+  const cat = VIEW_CAT[to];
+  if (cat && cat !== D.cat) { D.cat = cat; resetExplore(); }
   render();
 }
 async function openDetails(id, type) {
@@ -2001,6 +2017,7 @@ document.addEventListener("click", async (e) => {
   const acts = {
     nav: () => {
       if (el.dataset.genre) { D.genres = new Set([el.dataset.genre]); D.q = ""; resetExplore(); }
+      else if (VIEW_CAT[el.dataset.to] && D.genres.size) { D.genres.clear(); resetExplore(); }
       go(el.dataset.to);
     },
     sidebar: () => { settings.collapsed = !settings.collapsed; saveSettings(); renderSide(); },
@@ -2119,7 +2136,12 @@ document.addEventListener("click", async (e) => {
       toast(added ? t("addedFav") : t("removedFav"), "heart");
       render();
     },
-    cat: () => { D.cat = el.dataset.k; resetExplore(); render(); loadMore(); },
+    cat: () => {
+      // Switch page with the tab so title/sidebar stay in sync and
+      // the render preset can never override the choice.
+      D.cat = el.dataset.k; view = CAT_VIEW[D.cat] || "discover";
+      resetExplore(); render(); loadMore();
+    },
     genre: () => { const g = el.dataset.g; D.genres.has(g) ? D.genres.delete(g) : D.genres.add(g); el.classList.toggle("on"); resetExplore(); paintResults(); loadMore(); },
     view: () => { D.mode = el.dataset.k; render(); },
     reset: () => { D.q = ""; D.genres.clear(); D.year = "any"; D.rating = 0; D.sort = "pop"; resetExplore(); render(); loadMore(); },
