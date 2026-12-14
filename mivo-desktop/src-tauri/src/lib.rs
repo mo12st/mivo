@@ -82,11 +82,15 @@ static CAST_PHOTO_CACHE: Mutex<Option<HashMap<String, Option<String>>>> = Mutex:
 static PAGE_CACHE: Mutex<Option<HashMap<String, Vec<Item>>>> = Mutex::new(None);
 
 fn client() -> Result<reqwest::Client, String> {
-    reqwest::Client::builder()
-        .timeout(Duration::from_secs(20))
+    static CLIENT: OnceLock<reqwest::Client> = OnceLock::new();
+    if let Some(c) = CLIENT.get() { return Ok(c.clone()); }
+    let built = reqwest::Client::builder()
+        .timeout(Duration::from_secs(5))
+        .connect_timeout(Duration::from_secs(3))
         .user_agent("MivoDesktop/0.2")
         .build()
-        .map_err(|e| e.to_string())
+        .map_err(|e| e.to_string())?;
+    Ok(CLIENT.get_or_init(|| built).clone())
 }
 
 fn s(v: &Value, key: &str) -> Option<String> {
@@ -212,6 +216,12 @@ fn item_of(v: &Value) -> Option<Item> {
 }
 
 async fn fetch_json(url: &str) -> Result<Value, String> {
+    match tokio::time::timeout(Duration::from_secs(5), fetch_json_inner(url)).await {
+        Ok(r) => r,
+        Err(_) => Err("Request timed out".to_string()),
+    }
+}
+async fn fetch_json_inner(url: &str) -> Result<Value, String> {
     let resp = client()?
         .get(url)
         .send()
@@ -233,7 +243,7 @@ async fn fetch_rail(title: &str, url: &str) -> Option<Rail> {
         .iter()
         .filter_map(item_of)
         .filter(|i| i.poster_url.is_some())
-        .take(18)
+        .take(12)
         .collect();
     if items.is_empty() {
         None
@@ -247,6 +257,7 @@ async fn fetch_rail(title: &str, url: &str) -> Option<Rail> {
 
 #[tauri::command]
 async fn get_home() -> Result<HomeData, String> {
+    log_line("net", "get_home start");
     if let Ok(cache) = HOME_CACHE.lock() {
         if let Some(home) = cache.as_ref() {
             return Ok(home.clone());
@@ -1027,7 +1038,7 @@ fn parse_results(html: &str, base: &str, internal: &str, query: &str) -> Vec<Pro
         scored.retain(|(s, _)| *s > 0);
         scored.sort_by(|a, b| b.0.cmp(&a.0));
     }
-    scored.into_iter().map(|(_, r)| r).take(18).collect()
+    scored.into_iter().map(|(_, r)| r).take(12).collect()
 }
 
 async fn generic_search(
@@ -2848,7 +2859,7 @@ fn present_main_window(window: &tauri::WebviewWindow, reason: &str) {
             std::thread::sleep(std::time::Duration::from_millis(600));
             let _ = w.show();
             let _ = w.unminimize();
-            let _ = w.maximize();
+            let _ = w.unmaximize();
             let _ = w.set_focus();
             std::thread::sleep(std::time::Duration::from_millis(1200));
             let _ = w.set_always_on_top(false);
@@ -2864,8 +2875,8 @@ fn present_main_window(window: &tauri::WebviewWindow, reason: &str) {
         let ms = monitor.size();
         let mp = monitor.position();
         // Target 1280x800 logical, clamped to 92% of the monitor.
-        let want_w = ((1280.0 * scale) as u32).min((ms.width as f64 * 0.92) as u32).max(640);
-        let want_h = ((800.0 * scale) as u32).min((ms.height as f64 * 0.92) as u32).max(480);
+        let want_w = ((1100.0 * scale) as u32).min((ms.width as f64 * 0.92) as u32).max(640);
+        let want_h = ((700.0 * scale) as u32).min((ms.height as f64 * 0.92) as u32).max(480);
         let cur = window.outer_size().unwrap_or(tauri::PhysicalSize { width: want_w, height: want_h });
         // Resize only when clearly wrong (tiny, or bigger than screen).
         let (w, h) = if cur.width < 640 || cur.height < 480
@@ -2882,7 +2893,7 @@ fn present_main_window(window: &tauri::WebviewWindow, reason: &str) {
         let _ = window.center();
     }
     let _ = window.show();
-    let _ = window.maximize();
+    let _ = window.unmaximize();
     let _ = window.set_always_on_top(true);
     let _ = window.set_focus();
     log_window_state(window, &format!("{reason}:after"));
@@ -2893,7 +2904,7 @@ fn present_main_window(window: &tauri::WebviewWindow, reason: &str) {
         std::thread::sleep(std::time::Duration::from_millis(600));
         let _ = w.show();
         let _ = w.unminimize();
-        let _ = w.maximize();
+        let _ = w.unmaximize();
         let _ = w.set_focus();
         std::thread::sleep(std::time::Duration::from_millis(1200));
         let _ = w.set_always_on_top(false);
@@ -2917,17 +2928,17 @@ fn build_main_window(app: &tauri::AppHandle) -> Result<(), String> {
     // frameless/custom-titlebar window built and painted on the
     // user's PC but was never seen; a standard window with a
     // visible title + taskbar button cannot hide that way.
-    log_line("window", "building main window (decorated, maximized)");
+    log_line("window", "building main window (decorated, 1100x700)");
     match tauri::WebviewWindowBuilder::new(app, "main", tauri::WebviewUrl::App("index.html".into()))
         .title("Mivo")
-        .inner_size(1280.0, 800.0)
-        .min_inner_size(960.0, 600.0)
+        .inner_size(1100.0, 700.0)
+        .min_inner_size(900.0, 560.0)
         .resizable(true)
         .decorations(true)
         .transparent(false)
         .background_color(tauri::window::Color(16, 16, 18, 255))
         .skip_taskbar(false)
-        .maximized(true)
+        .maximized(false)
         .theme(Some(tauri::Theme::Dark))
         .center()
         .visible(true)
@@ -2943,7 +2954,7 @@ fn build_main_window(app: &tauri::AppHandle) -> Result<(), String> {
         .build()
     {
         Ok(window) => {
-            log_line("window", "main window built (decorated, maximized)");
+            log_line("window", "main window built (decorated, 1100x700)");
             present_main_window(&window, "built-decorated");
             return Ok(());
         }
@@ -2953,12 +2964,12 @@ fn build_main_window(app: &tauri::AppHandle) -> Result<(), String> {
     log_line("window", "building main window (plain fallback)");
     match tauri::WebviewWindowBuilder::new(app, "main", tauri::WebviewUrl::App("index.html".into()))
         .title("Mivo")
-        .inner_size(1280.0, 800.0)
+        .inner_size(1100.0, 700.0)
         .decorations(true)
         .transparent(false)
         .background_color(tauri::window::Color(16, 16, 18, 255))
         .skip_taskbar(false)
-        .maximized(true)
+        .maximized(false)
         .center()
         .visible(true)
         .focused(true)

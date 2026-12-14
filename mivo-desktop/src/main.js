@@ -1179,7 +1179,7 @@ const hideNotInt = (items) => { const hide = notIntIds();
   return hide.size ? items.filter((i) => !hide.has(normHistId(i.id))) : items; };
 const Grid = (items, rail, showHidden = false) => `<div class="grid"${rail ? ` data-rail="${rail}"` : ""}>${uniqItems(showHidden ? items : hideNotInt(items)).map(card).join("")}</div>`;
 function Carousel(title, items, o = {}) {
-  items = uniqItems(o.showHidden ? items : hideNotInt(items)).slice(0, o.cap || 18);
+  items = uniqItems(o.showHidden ? items : hideNotInt(items)).slice(0, o.cap || 12);
   if (!items.length) return "";
   return `<div class="rh"><div><h2>${esc(title)}</h2>${o.sub ? `<span class="rsub">${esc(o.sub)}</span>` : ""}</div><div class="ra">
     ${o.all ? `<button class="btn g sm" data-a="nav" data-to="${o.all}"${o.cat ? ` data-cat="${o.cat}"` : ""}${o.genre ? ` data-genre="${esc(o.genre)}"` : ""}>${t("seeAll")}</button>` : ""}
@@ -6185,7 +6185,7 @@ async function load() {
     if (cached?.rails?.length) { home = cached; allItems = home.rails.flatMap((r) => r.items); render(); }
   } catch { /* cache is best-effort */ }
   try {
-    home = await bootTimeout(invoke("get_home"), 12000, "get_home");
+    home = await bootTimeout(invoke("get_home"), 5000, "get_home");
     try { localStorage.setItem("mivo-home-cache", JSON.stringify(home)); } catch { /* quota */ }
     const seen = new Set();
     allItems = home.rails.flatMap((r) => r.items).filter((i) => !seen.has(i.id) && seen.add(i.id));
@@ -6195,7 +6195,8 @@ async function load() {
       throw e;
     }
   } catch (err) {
-    $("#view").innerHTML = Empty("alert", typeof err === "string" ? err : t("loadFail"), "",
+    if (home?.rails?.length) { render(); toast(t("loadFail")); }
+    else $("#view").innerHTML = Empty("alert", typeof err === "string" ? err : t("loadFail"), "",
       `<button class="btn p" data-a="retry">${t("retry")}</button>`);
   }
 }
