@@ -2761,9 +2761,9 @@ fn log_window_state(window: &tauri::WebviewWindow, when: &str) {
 fn present_main_window(window: &tauri::WebviewWindow, reason: &str) {
     log_window_state(window, &format!("{reason}:before"));
     let _ = window.unminimize();
-    if window.is_maximized().unwrap_or(false) {
-        let _ = window.unmaximize();
-    }
+    // v0.5.3: normal decorated window, presented maximized so it
+    // cannot hide off-screen/behind; restore bounds are centered
+    // below first, so un-maximizing lands mid-screen.
     if let Some(monitor) = window.primary_monitor().ok().flatten()
         .or_else(|| window.current_monitor().ok().flatten())
     {
@@ -2789,6 +2789,7 @@ fn present_main_window(window: &tauri::WebviewWindow, reason: &str) {
         let _ = window.center();
     }
     let _ = window.show();
+    let _ = window.maximize();
     let _ = window.set_always_on_top(true);
     let _ = window.set_focus();
     log_window_state(window, &format!("{reason}:after"));
@@ -2799,6 +2800,7 @@ fn present_main_window(window: &tauri::WebviewWindow, reason: &str) {
         std::thread::sleep(std::time::Duration::from_millis(600));
         let _ = w.show();
         let _ = w.unminimize();
+        let _ = w.maximize();
         let _ = w.set_focus();
         std::thread::sleep(std::time::Duration::from_millis(1200));
         let _ = w.set_always_on_top(false);
@@ -2818,14 +2820,20 @@ fn build_main_window(app: &tauri::AppHandle) -> Result<(), String> {
         present_main_window(&window, "existing");
         return Ok(());
     }
-    // 1) Preferred: frameless, dark, popup-denying (embed ad popups).
-    log_line("window", "building main window (frameless)");
+    // 1) Preferred: NORMAL decorated OS window (v0.5.3). The
+    // frameless/custom-titlebar window built and painted on the
+    // user's PC but was never seen; a standard window with a
+    // visible title + taskbar button cannot hide that way.
+    log_line("window", "building main window (decorated, maximized)");
     match tauri::WebviewWindowBuilder::new(app, "main", tauri::WebviewUrl::App("index.html".into()))
         .title("Mivo")
         .inner_size(1280.0, 800.0)
         .min_inner_size(960.0, 600.0)
         .resizable(true)
-        .decorations(false)
+        .decorations(true)
+        .transparent(false)
+        .skip_taskbar(false)
+        .maximized(true)
         .theme(Some(tauri::Theme::Dark))
         .center()
         .visible(true)
@@ -2834,18 +2842,24 @@ fn build_main_window(app: &tauri::AppHandle) -> Result<(), String> {
         .build()
     {
         Ok(window) => {
-            log_line("window", "main window built (frameless)");
-            present_main_window(&window, "built-frameless");
+            log_line("window", "main window built (decorated, maximized)");
+            present_main_window(&window, "built-decorated");
             return Ok(());
         }
-        Err(e) => log_line("window", &format!("frameless build failed: {e}")),
+        Err(e) => log_line("window", &format!("decorated build failed: {e}")),
     }
     // 2) Plain decorated window.
     log_line("window", "building main window (plain fallback)");
     match tauri::WebviewWindowBuilder::new(app, "main", tauri::WebviewUrl::App("index.html".into()))
         .title("Mivo")
         .inner_size(1280.0, 800.0)
+        .decorations(true)
+        .transparent(false)
+        .skip_taskbar(false)
+        .maximized(true)
+        .center()
         .visible(true)
+        .focused(true)
         .build()
     {
         Ok(window) => {
@@ -2861,7 +2875,11 @@ fn build_main_window(app: &tauri::AppHandle) -> Result<(), String> {
     log_line("window", "building main window (minimal fallback)");
     match tauri::WebviewWindowBuilder::new(app, "main", tauri::WebviewUrl::App("index.html".into()))
         .title("Mivo")
+        .decorations(true)
+        .transparent(false)
+        .skip_taskbar(false)
         .visible(true)
+        .focused(true)
         .build()
     {
         Ok(window) => {

@@ -6130,29 +6130,11 @@ document.addEventListener("keydown", (e) => {
     document.activeElement.click();
 });
 
-// ---------- custom titlebar (decorations off) ----------
-function initTitlebar() {
-  const win = window.__TAURI__?.window?.getCurrentWindow?.();
-  const bar = $("#titlebar");
-  if (!bar) return;
-  if (!win) { bar.style.display = "none"; return; } // plain-browser preview: no fake controls
-  const maxBtn = $("#tb-max"), maxPath = $("#tb-max-path");
-  const syncMax = async () => {
-    try {
-      const maxed = await win.isMaximized();
-      maxPath.setAttribute("d", maxed ? "M3.5 1.5h5v5h-5zM1.5 3.5h5v5h-5z" : "M1.5 1.5h7v7h-7z");
-      maxBtn.setAttribute("aria-label", maxed ? "Restore" : "Maximize");
-      maxBtn.title = maxed ? "Restore" : "Maximize";
-    } catch { /* keep default icon */ }
-  };
-  $("#tb-min").addEventListener("click", () => win.minimize().catch(() => {}));
-  maxBtn.addEventListener("click", () => win.toggleMaximize().then(syncMax).catch(() => {}));
-  $("#tb-close").addEventListener("click", () => win.close().catch(() => {}));
-  // Double-click on the drag region toggles maximize via Tauri's built-in
-  // drag-region handling; onResized keeps the icon in sync.
-  win.onResized?.(() => syncMax());
-  syncMax();
-}
+// ---------- window chrome ----------
+// v0.5.3: normal decorated OS window; native title bar owns
+// minimize/maximize/close. No custom titlebar, no JS window
+// hide/minimize/close calls at boot or anywhere in chrome.
+function initTitlebar() { document.querySelector("#titlebar")?.remove(); }
 
 // ---------- boot ----------
 function skeleton() {
