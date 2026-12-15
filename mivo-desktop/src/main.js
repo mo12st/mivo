@@ -48,6 +48,208 @@ const idleMain = (fn, ms = 1500) => {
   else setTimeout(fn, ms);
 };
 
+// ---------- catalog via JS fetch (v0.6.1) ----------
+// v0.6.0 died inside the Rust get_home invoke on the Core 2 Duo
+// (JS idle, phase log stops at "get_home start", process gone).
+// Catalog now fetches Cinemeta directly from JS (CORS is *);
+// Rust catalog commands are fallback only when JS fetch fails.
+const CINEMETA = "https://v3-cinemeta.strem.io";
+const _str = (v) => (typeof v === "string" && v.trim()) ? v
+  : (typeof v === "number" ? String(v) : null);
+const _strList = (v) => Array.isArray(v) ? v.filter((x) => typeof x === "string") : [];
+const _strOrList = (v) => typeof v === "string" && v.trim() ? [v] : _strList(v);
+function cinemetaItem(v) {
+  const id = _str(v?.imdb_id) || _str(v?.id), title = _str(v?.name);
+  if (!id || !title) return null;
+  const media_type = _str(v.type) || "movie";
+  const trailer = (v.trailers || []).map((x) => _str(x?.source)).find(Boolean)
+    || (v.trailerStreams || []).map((x) => _str(x?.ytId)).find(Boolean) || null;
+  const episodes = (Array.isArray(v.videos) ? v.videos : []).map((e) => {
+    const season = +e.season || 0, episode = +e.episode || +e.number || 0;
+    return { id: _str(e.id) || "", season, episode,
+      name: _str(e.name) || ("Episode " + episode),
+      overview: _str(e.overview) || _str(e.description),
+      thumbnail_url: _str(e.thumbnail),
+      released: _str(e.released) || _str(e.firstAired), rating: _str(e.rating) };
+  }).sort((a, b) => a.season - b.season || a.episode - b.episode);
+  const genres = _strList(v.genre).length ? _strList(v.genre) : _strList(v.genres);
+  return { id, title, year: _str(v.year), media_type,
+    kind: media_type === "series" ? "Series" : "Movie",
+    rating: _str(v.imdbRating), overview: _str(v.description),
+    poster_url: _str(v.poster), backdrop_url: _str(v.background),
+    genres, cast: _strList(v.cast), runtime: _str(v.runtime),
+    trailer_youtube_id: trailer, logo_url: _str(v.logo),
+    directors: _strOrList(v.director), writers: _strOrList(v.writer),
+    country: _str(v.country), language: _str(v.language),
+    awards: _str(v.awards), status: _str(v.status),
+    released: _str(v.released), episodes };
+}
+async function fetchJsonLogged(url, label, ms = 6000) {
+  phaseLog(`fetch ${label} start`);
+  const t0 = performance.now();
+  const ctl = new AbortController();
+  const timer = setTimeout(() => ctl.abort(), ms);
+  try {
+    const r = await fetch(url, { signal: ctl.signal });
+    if (!r.ok) throw new Error("HTTP " + r.status);
+    const data = await r.json();
+    phaseLog(`fetch ${label} done ${Math.round(performance.now() - t0)}ms`);
+    return data;
+  } catch (e) {
+    phaseLog(`fetch ${label} failed ${Math.round(performance.now() - t0)}ms ${e?.name || e}`);
+    throw e;
+  } finally { clearTimeout(timer); }
+}
+const catalogUrl = ({ mediaType, genre, skip, search }) => {
+  const kind = mediaType === "series" ? "series" : "movie";
+  const extras = [];
+  if (search?.trim()) extras.push("search=" + encodeURIComponent(search.trim()).replace(/%20/g, "+"));
+  if (genre?.trim()) extras.push("genre=" + encodeURIComponent(genre.trim()).replace(/%20/g, "+"));
+  if (skip > 0) extras.push("skip=" + skip);
+  return extras.length ? `${CINEMETA}/catalog/${kind}/top/${extras.join("&")}.json`
+    : `${CINEMETA}/catalog/${kind}/top.json`;
+};
+const _pageCache = new Map(), _detailsCache = new Map();
+async function catalogPage(args, noFallback) {
+  const url = catalogUrl(args);
+  if (_pageCache.has(url)) return _pageCache.get(url);
+  try {
+    const data = await fetchJsonLogged(url, `page ${args.mediaType}/${args.genre || args.search || "top"}/${args.skip || 0}`);
+    const items = (data.metas || []).map(cinemetaItem).filter((i) => i?.poster_url);
+    _pageCache.set(url, items);
+    return items;
+  } catch (e) {
+    if (!invoke || noFallback) throw e;
+    phaseLog("fetch page rust-fallback");
+    return invoke("get_catalog_page", args);
+  }
+}
+async function catalogDetails({ id, mediaType }) {
+  const kind = mediaType === "series" ? "series" : "movie";
+  const key = kind + "/" + id;
+  if (_detailsCache.has(key)) return _detailsCache.get(key);
+  if (/^tt\d+$/.test(id)) {
+    try {
+      const data = await fetchJsonLogged(`${CINEMETA}/meta/${kind}/${id}.json`, "details " + id);
+      const item = cinemetaItem(data.meta);
+      if (!item) throw new Error("Title not found");
+      _detailsCache.set(key, item);
+      return item;
+    } catch (e) { if (!invoke) throw e; phaseLog("fetch details rust-fallback"); }
+  }
+  return invoke("get_details", { id, mediaType });
+}
+async function catalogHome() {
+  const specs = [
+    ["Trending Movies", { mediaType: "movie" }],
+    ["Trending Series", { mediaType: "series" }],
+    ["Anime", { mediaType: "series", genre: "Animation" }],
+    ["Action Movies", { mediaType: "movie", genre: "Action" }],
+  ];
+  const rails = [];
+  for (const [title, args] of specs) { // sequential: gentle on old CPU
+    try {
+      const data = await fetchJsonLogged(catalogUrl(args), "home " + title);
+      const items = (data.metas || []).map(cinemetaItem)
+        .filter((i) => i?.poster_url).slice(0, 12);
+      if (items.length) rails.push({ title, items });
+    } catch { /* rail skipped; others may succeed */ }
+    await yieldMain();
+  }
+  if (!rails.length) {
+    if (!invoke) throw new Error("Could not load content. Check your connection and try again.");
+    phaseLog("fetch home rust-fallback");
+    return bootTimeout(invoke("get_home"), 5000, "get_home");
+  }
+  const hero = rails.flatMap((r) => r.items)
+    .find((i) => i.backdrop_url && i.overview) || null;
+  phaseLog(`fetch home done rails=${rails.length}`);
+  return { hero, rails };
+}
+
+async function anilistSearchJS(q) {
+  phaseLog("fetch anilist start");
+  const t0 = performance.now();
+  const ctl = new AbortController();
+  const timer = setTimeout(() => ctl.abort(), 6000);
+  try {
+    const gql = "query ($s: String) { Page(perPage: 12) { media(search: $s, type: ANIME, sort: SEARCH_MATCH) { id title { romaji english } coverImage { extraLarge large } bannerImage seasonYear averageScore episodes format description(asHtml: false) genres status } } }";
+    const r = await fetch("https://graphql.anilist.co", { method: "POST",
+      headers: { "Content-Type": "application/json", Accept: "application/json" },
+      body: JSON.stringify({ query: gql, variables: { s: q } }), signal: ctl.signal });
+    if (!r.ok) throw new Error("HTTP " + r.status);
+    const data = await r.json();
+    phaseLog(`fetch anilist done ${Math.round(performance.now() - t0)}ms`);
+    return (data?.data?.Page?.media || []).map((m) => {
+      const title = m.title?.english || m.title?.romaji;
+      if (!m.id || !title) return null;
+      const isMovie = m.format === "MOVIE";
+      return { id: "anilist:" + m.id, title,
+        year: m.seasonYear ? String(m.seasonYear) : null,
+        media_type: isMovie ? "movie" : "series",
+        kind: isMovie ? "Movie" : "Series",
+        rating: m.averageScore ? (m.averageScore / 10).toFixed(1) : null,
+        overview: m.description?.replace(/<[^>]+>/g, " ") || null,
+        poster_url: m.coverImage?.extraLarge || m.coverImage?.large || null,
+        backdrop_url: m.bannerImage || null,
+        genres: ["Animation", ...(m.genres || []).filter((g) => g !== "Animation")],
+        cast: [], runtime: null, trailer_youtube_id: null, logo_url: null,
+        directors: [], writers: [], country: null, language: null,
+        awards: null, status: m.status || null, released: null,
+        episodes: (!isMovie && m.episodes > 1)
+          ? Array.from({ length: m.episodes }, (_, i) => ({
+              id: `anilist:${m.id}:1:${i + 1}`, season: 1, episode: i + 1,
+              name: "Episode " + (i + 1), overview: null,
+              thumbnail_url: null, released: null, rating: null }))
+          : [] };
+    }).filter(Boolean);
+  } catch (e) {
+    phaseLog(`fetch anilist failed ${Math.round(performance.now() - t0)}ms ${e?.name || e}`);
+    return [];
+  } finally { clearTimeout(timer); }
+}
+async function catalogSearch({ query }) {
+  const q = (query || "").trim();
+  if (!q) return [];
+  const words = q.split(/\s+/);
+  const variants = [...new Set([q, words.slice(0, 4).join(" "),
+    words.slice(0, 3).join(" "), words.slice(0, 2).join(" ")].filter(Boolean))];
+  const qtokens = q.toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
+  const best = new Map();
+  for (const [vi, v] of variants.entries()) {
+    for (const mediaType of ["movie", "series"]) {
+      try {
+        const items = await catalogPage({ mediaType, search: v, skip: 0 }, true);
+        for (const item of items) {
+          const ttokens = item.title.toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
+          const matched = qtokens.filter((tok) => ttokens.includes(tok)).length;
+          const score = matched * 10 + (matched === qtokens.length ? 15 : 0) - vi * 2;
+          if (!best.has(item.id) || score > best.get(item.id).score)
+            best.set(item.id, { score, item });
+        }
+      } catch { /* variant skipped */ }
+    }
+    if ([...best.values()].some((x) => x.score >= 20)) break;
+    await yieldMain();
+  }
+  const strong = [...best.values()].some((x) => x.score >= qtokens.length * 10 + 15);
+  if (!strong) {
+    for (const item of await anilistSearchJS(q)) {
+      if (best.has(item.id)) continue;
+      // Romaji query matches AniList titles literally; rank just
+      // below an equal catalog hit, above partial catalog matches.
+      best.set(item.id, { score: qtokens.length * 10 + 14, item });
+    }
+  }
+  const ranked = [...best.values()]
+    .sort((a, b) => b.score - a.score
+      || (parseFloat(b.item.rating) || 0) - (parseFloat(a.item.rating) || 0))
+    .slice(0, 60).map((x) => x.item);
+  if (ranked.length || !invoke) return ranked;
+  phaseLog("fetch search rust-fallback");
+  return invoke("search_titles", { query: q });
+}
+
 // ---------- icons (from design) ----------
 const P = {home:'M3 11l9-8 9 8v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z',compass:'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM15.5 8.5l-2 5-5 2 2-5z',film:'M4 4h16v16H4zM8 4v16M16 4v16M4 9h4M16 9h4M4 15h4M16 15h4',tv:'M3 7h18v12H3zM8 3l4 4 4-4',spark:'M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8zM19 16l.8 2.2L22 19l-2.2.8L19 22l-.8-2.2L16 19l2.2-.8z',library:'M4 4h4v16H4zM10 4h4v16h-4zM16.5 5.5l3.5.9-3.6 13.6-3.4-.9z',clock:'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 7v5l3 2',download:'M12 4v11M7 11l5 5 5-5M5 20h14',puzzle:'M10 4a2 2 0 1 1 4 0v2h4v4h-2a2 2 0 1 0 0 4h2v4h-4v-2a2 2 0 1 0-4 0v2H6v-4h2a2 2 0 1 0 0-4H6V6h4z',settings:'M4 7h10M18 7h2M4 17h2M10 17h10M16 4v6M8 14v6',search:'M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14zM21 21l-4.5-4.5',play:'M7 4.5v15l13-7.5z',pause:'M7 5h3.5v14H7zM13.5 5H17v14h-3.5z',plus:'M12 5v14M5 12h14',check:'M5 12.5l4.5 4.5L19 7.5',bookmark:'M6 4h12v17l-6-4-6 4z',heart:'M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.5A4 4 0 0 1 19 10c0 5.6-7 10-7 10z',star:'M12 3.5l2.7 5.6 6.1.8-4.5 4.2 1.1 6-5.4-3-5.4 3 1.1-6L3.2 9.9l6.1-.8z',chevL:'M15 5l-7 7 7 7',chevR:'M9 5l7 7-7 7',x:'M6 6l12 12M18 6L6 18',vol:'M4 10v4h4l5 4V6L8 10zM16.5 9a4 4 0 0 1 0 6M19 6.5a8 8 0 0 1 0 11',mute:'M4 10v4h4l5 4V6L8 10zM17 9l5 6M22 9l-5 6',full:'M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5',side:'M3 5h18v14H3zM9 5v14',grid:'M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z',rows:'M4 5h16v5H4zM4 14h16v5H4z',info:'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 11v6M12 7.5h.01',trash:'M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13',folder:'M3 6h6l2 2h10v11H3z',alert:'M12 4l10 17H2zM12 10v5M12 18h.01',globe:'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM3 12h18M12 3c3 3 3 15 0 18M12 3c-3 3-3 15 0 18',box:'M3 7l9-4 9 4v10l-9 4-9-4zM3 7l9 4 9-4M12 11v10',user:'M12 12a4.5 4.5 0 1 0 0-9 4.5 4.5 0 0 0 0 9zM4.5 21a7.5 7.5 0 0 1 15 0',keys:'M3 7h18v10H3zM7 11h.01M11 11h.01M15 11h.01M7 14h10',b10:'M4 12a8 8 0 1 0 3-6.2M4 4v4h4',f10:'M20 12a8 8 0 1 1-3-6.2M20 4v4h-4',subs:'M3 5h18v14H3zM7 15h4M13.5 15H17M7 11.5h2.5M12 11.5h5',layers:'M12 3l9 5-9 5-9-5zM3 13l9 5 9-5',next:'M6 5l8 7-8 7zM17 5v14',pip:'M3 5h18v14H3zM12 12h6v4h-6z',mini:'M4 4h16v12H4zM12 16v4M8 20h8',gauge:'M4 15a8 8 0 1 1 16 0M12 15l4-5M3 19h18',dna:'M8 3c0 6 8 6 8 9s-8 3-8 9M16 3c0 6-8 6-8 9s8 3 8 9M8.5 6h7M8.5 18h7M10 12h4',copy:'M9 9h11v11H9zM5 15H4V4h11v1',bell:'M6 16v-5a6 6 0 0 1 12 0v5l1.5 3h-15zM10 21a2.2 2.2 0 0 0 4 0',shield:'M12 3l7 3v5c0 5-3 8.5-7 10-4-1.5-7-5-7-10V6zM9 12l2 2 4-4',eye:'M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6S2 12 2 12zM12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6z',eyeOff:'M4 4l16 16M9.9 5.2A9.5 9.5 0 0 1 12 5c6.5 0 10 7 10 7a17 17 0 0 1-3.2 3.8M6.1 6.9A16.5 16.5 0 0 0 2 12s3.5 7 10 7a9.6 9.6 0 0 0 3-.5M9.9 9.9a3 3 0 0 0 4.2 4.2'};
 const FILL = new Set(["play", "pause"]);
@@ -1853,7 +2055,7 @@ function setupLazyRails() {
       io.unobserve(en.target);
       const el = en.target, spec = LAZY_RAILS.find((r) => r.title === el.dataset.title);
       renderLog("lazy rail fetch " + spec.title);
-      invoke("get_catalog_page", { mediaType: spec.type, genre: spec.genre, skip: 0, search: null })
+      catalogPage( { mediaType: spec.type, genre: spec.genre, skip: 0, search: null })
         .then((items) => {
           mergeItems(items);
           el.outerHTML = Carousel(railTitle(spec.title), items.slice(0, 8),
@@ -1931,7 +2133,7 @@ async function loadAnimeRows() {
     <div class="skrow">${'<div class="sk skc"></div>'.repeat(6)}</div>`;
   try {
     const pages = await Promise.all([0, 50].map((skip) =>
-      invoke("get_catalog_page", { mediaType: "series", genre: "Animation", skip, search: null })
+      catalogPage( { mediaType: "series", genre: "Animation", skip, search: null })
         .catch(() => [])));
     mergeItems(pages.flat());
     const year = new Date().getFullYear();
@@ -1953,7 +2155,7 @@ async function loadAnimeRows() {
     // Bounded parallelism: details carry the episode release dates.
     for (let k = 0; k < cand.length; k += 7) {
       const dets = await Promise.all(cand.slice(k, k + 7).map((i) =>
-        invoke("get_details", { id: i.id, mediaType: "series" })
+        catalogDetails( { id: i.id, mediaType: "series" })
           .then((d) => ({ ...i, ...d })).catch(() => null)));
       for (const item of dets) {
         if (!item?.episodes?.length) continue;
@@ -2112,7 +2314,7 @@ async function loadMore() {
   const sent = $("#sentinel"); if (sent) sent.textContent = t("loadingMore");
   if (q) {
     try {
-      const items = await invoke("search_titles", { query: q });
+      const items = await catalogSearch( { query: q });
       if (gen !== EXP.gen) return; // superseded; newer load owns the flags
       SEARCH.key = q.toLowerCase();
       SEARCH.items = items || [];
@@ -2128,7 +2330,7 @@ async function loadMore() {
   }
   try {
     const pages = await Promise.all(exploreRequests(EXP.skip)
-      .map((r) => invoke("get_catalog_page", r).catch(() => [])));
+      .map((r) => catalogPage( r).catch(() => [])));
     if (gen !== EXP.gen) return; // filters changed mid-flight
     const total = pages.reduce((n, p) => n + p.length, 0);
     mergeItems(pages.flat());
@@ -2326,7 +2528,7 @@ async function similarFor(item) {
     if (isAnime(item) && gs.includes("Animation") && !fetchGenres.includes("Animation"))
       fetchGenres = [...fetchGenres.slice(0, 2), "Animation"];
     const type = item.media_type === "series" ? "series" : "movie";
-    const fetchPage = (genre, skip) => invoke("get_catalog_page",
+    const fetchPage = (genre, skip) => catalogPage(
       { mediaType: type, genre, skip, search: null })
       .then((items) => (items || []).map((c) => ({
         ...c, genres: [...new Set([...(c.genres || []), genre])] })))
@@ -2354,7 +2556,7 @@ async function vDetails(id, mediaType) {
   let item = byId(id);
   if (invoke) {
     try {
-      const det = await invoke("get_details", { id, mediaType: mediaType || item?.media_type || "movie" });
+      const det = await catalogDetails( { id, mediaType: mediaType || item?.media_type || "movie" });
       const prev = item;
       item = { ...prev, ...det };
       // A null image field in meta must not erase artwork we already
@@ -2968,7 +3170,7 @@ async function resolveNextEpisode(item, ep) {
   if (!full.episodes?.length && currentItem?.id === item.id) full = currentItem;
   if (!full.episodes?.length && invoke) {
     try {
-      const det = await invoke("get_details", { id: item.id, mediaType: item.media_type || "series" });
+      const det = await catalogDetails( { id: item.id, mediaType: item.media_type || "series" });
       full = { ...item, ...det };
     } catch { return null; }
   }
@@ -3009,7 +3211,7 @@ async function onPlaybackEnded(item, opts = {}) {
   if (!full.episodes?.length && currentItem?.id === item.id) full = currentItem;
   if (!full.episodes?.length) {
     try {
-      const det = await invoke("get_details", { id: item.id, mediaType: item.media_type || "series" });
+      const det = await catalogDetails( { id: item.id, mediaType: item.media_type || "series" });
       full = { ...item, ...det };
     } catch { return; }
   }
@@ -3378,7 +3580,7 @@ async function checkNewEpisodes(manual) {
   let found = 0;
   for (const item of series) {
     try {
-      const det = await invoke("get_details",
+      const det = await catalogDetails(
         { id: item.id, mediaType: "series" });
       const today = new Date().toISOString().slice(0, 10);
       const eps = (det.episodes || []).filter((e) =>
@@ -3702,7 +3904,7 @@ async function openSources(item, episode = null) {
     </div>`, true);
   // trailer may only exist on full details
   if (!item.trailer_youtube_id && invoke) {
-    invoke("get_details", { id: item.id, mediaType: item.media_type }).then((d) => {
+    catalogDetails( { id: item.id, mediaType: item.media_type }).then((d) => {
       if (d?.trailer_youtube_id && sourcesCtx?.item === item) {
         item.trailer_youtube_id = d.trailer_youtube_id;
         const slot = $("#src-trailer-slot");
@@ -4266,7 +4468,7 @@ async function enrichWatch(gen) {
       || (item.media_type === "series" && !item.episodes?.length));
   if (needsDetails) {
     try {
-      const det = await invoke("get_details",
+      const det = await catalogDetails(
         { id: item.id, mediaType: item.media_type || "movie" });
       if (watchCtx !== ctx || ctx.gen !== gen) return;
       const prev = item;
@@ -4586,7 +4788,7 @@ async function openPlayer(item, opts = {}) {
   closePlayer(true);
   let full = item;
   if (!opts.streamUrl && !item.trailer_youtube_id && invoke && item.id !== "__test__") {
-    try { full = { ...item, ...(await invoke("get_details", { id: item.id, mediaType: item.media_type })) }; } catch { /* keep */ }
+    try { full = { ...item, ...(await catalogDetails( { id: item.id, mediaType: item.media_type })) }; } catch { /* keep */ }
   }
   if (opts.episode) full = { ...full, episode_label: opts.episode.label };
   // Episode opening behaviour applies to episodes and movies alike
@@ -6458,8 +6660,8 @@ async function load() {
   } catch { /* cache is best-effort */ }
   try {
     const t0 = performance.now();
-    home = await bootTimeout(invoke("get_home"), 5000, "get_home");
-    phaseLog(`load get_home wait ${Math.round(performance.now() - t0)}ms rails=${home?.rails?.length || 0}`);
+    home = await bootTimeout(catalogHome(), 20000, "catalogHome");
+    phaseLog(`load catalog wait ${Math.round(performance.now() - t0)}ms rails=${home?.rails?.length || 0}`);
     await yieldMain();
     const seen = new Set();
     allItems = home.rails.flatMap((r) => r.items).filter((i) => !seen.has(i.id) && seen.add(i.id));
