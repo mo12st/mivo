@@ -720,7 +720,7 @@ const mergeItems = (items) => {
 // user-data keys are never refused (returning a default would let a
 // later save overwrite real data) — they parse once, then cache.
 const STORE_CAPS = { "mivo-home-cache": 600000, "mivo-anime-rows": 600000,
-  "mivo.candidateCache": 512000, "mivo.workingSource": 65536,
+  "mivo.candidateCache": 512000, "mivo.workingSource": 65536, "mivo.serverStats": 131072,
   "mivo-update-check": 65536 };
 const storeCache = new Map();
 const store = (k, d) => {
@@ -1437,10 +1437,10 @@ window.imgFallback = (el) => {
 // first. On the Core 2 Duo, dozens of simultaneous poster decodes
 // during home paint killed the WebView2 renderer (boot complete,
 // then close, no JS error).
-const artImg = (i, backdrop, cls = "") => {
+const artImg = (i, backdrop, cls = "", priority = false) => {
   const [first, ...rest] = artCandidates(i, backdrop);
   if (!first) return "";
-  return `<img class="deferred-art${cls ? " " + cls : ""}" loading="lazy" decoding="async" fetchpriority="low" alt="" data-src="${esc(first)}" data-fallbacks="${esc(JSON.stringify(rest))}">`;
+  return `<img class="deferred-art${cls ? " " + cls : ""}" loading="${priority ? "eager" : "lazy"}" decoding="async" fetchpriority="${priority ? "high" : "low"}"${priority ? ' data-priority="1"' : ""} alt="" data-src="${esc(first)}" data-fallbacks="${esc(JSON.stringify(rest))}">`;
 };
 const ART_MAX = 6, ART_STAGGER_MS = 60;
 // v0.6.3: no poster decode at all in the first seconds after boot —
@@ -1456,11 +1456,12 @@ function artPump() {
       renderLog("posters start (boot delay over)"); artPump(); }, waitMs);
     return;
   }
-  let next = artQueue.findIndex((el) => el.isConnected && el.dataset.src);
+  let next = artQueue.findIndex((el) => el.isConnected && el.dataset.src && el.dataset.priority);
+  if (next < 0) next = artQueue.findIndex((el) => el.isConnected && el.dataset.src);
   // Visible posters first: FIFO left on-screen cards waiting behind
   // hundreds of off-screen ones queued from earlier rails/pages.
   const vh = window.innerHeight || 800;
-  for (let k = 0; k < Math.min(artQueue.length, 80); k++) {
+  for (let k = 0; k < (artQueue[next]?.dataset.priority ? 0 : Math.min(artQueue.length, 80)); k++) {
     const el = artQueue[k];
     if (!el.isConnected || !el.dataset.src) continue;
     const r = el.getBoundingClientRect();
@@ -1508,7 +1509,8 @@ function scheduleArtwork(root = document) {
   // box), so placeholders stayed forever. The queue itself is the
   // throttle (staggered, max concurrent), IO gating is redundant.
   let added = 0;
-  imgs.forEach((el) => { el.dataset.queued = "1"; artQueue.push(el); added++; });
+  imgs.forEach((el) => { el.dataset.queued = "1";
+    if (el.dataset.priority) artQueue.unshift(el); else artQueue.push(el); added++; });
   if (added) { renderLog(`posters queued +${added} total=${artQueue.length} active=${artActive}`); artPump(); }
 }
 // Any later DOM insertion (lazy rails, discover pages, modals,
@@ -1521,12 +1523,12 @@ new MutationObserver((ms) => {
   clearTimeout(artScanTimer);
   artScanTimer = setTimeout(() => scheduleArtwork(document), 30);
 }).observe(document.body, { childList: true, subtree: true });
-const art = (i, backdrop) => {
+const art = (i, backdrop, priority = false) => {
   const [g1, g2] = phGrad(i.title);
   return `<div class="art"><div class="art-ph" style="--ph1:${g1};--ph2:${g2}" aria-hidden="true">
     <b>${esc(i.title || "")}</b>
     ${i.year || i.genres?.length ? `<small>${esc([i.year, ...(i.genres || []).slice(0, 2)].filter(Boolean).join(" · "))}</small>` : ""}
-    </div>${artImg(i, backdrop)}</div>`;
+    </div>${artImg(i, backdrop, "", priority)}</div>`;
 };
 const meta = (i) => `<div class="meta">${i.rating ? `<span class="rate">${ic("star","f")}${esc(i.rating)}</span>` : ""}${i.year ? `<span>${esc(i.year)}</span>` : ""}<span>${kindLabel(i)}</span>${i.runtime ? `<span>${esc(i.runtime)}</span>` : ""}${i.genres?.length ? `<span>${esc(i.genres.slice(0,3).join(" · "))}</span>` : ""}</div>`;
 const wlBtn = (i) => { const on = inList(i.id);
@@ -2662,17 +2664,17 @@ async function vDetails(id, mediaType) {
     .filter(([, v]) => v?.length)
     .map(([k, v]) => `<div class="credit"><small>${k}</small><b>${esc(v.join(", "))}</b></div>`).join("");
   return `<div class="vin dwrap">
-    <div class="dback"><div class="dback-in">${art(item, true)}</div></div>
+    <div class="dback"><div class="dback-in">${art(item, true, true)}</div></div>
     ${item.trailer_youtube_id ? `<button class="bplay" data-a="trailer" data-id="${esc(id)}" aria-label="${t("playTrailer")}"><i>${ic("play")}</i>${t("playTrailer")}</button>` : ""}
     <div class="dtop"><button class="btn s sm" data-a="back"><span class="flip">${ic("chevL")}</span>${t("back")}</button></div>
-    <div class="dmain"><div class="dposter">${art(item)}</div>
+    <div class="dmain"><div class="dposter">${art(item, false, true)}</div>
       <div class="dinfo"><div class="tagrow"><span>${kindLabel(item)}</span>${item.status ? `<span>${esc(item.status)}</span>` : ""}${(() => {
         const m = historyList().some((h) => normHistId(h.item.id) === normHistId(item.id))
           ? null : matchFor(item, affinity());
         return m ? `<span class="match-pill">${t("matchPct")(m.pct)}</span>` : "";
       })()}</div>
       ${(() => { const [first, ...rest] = [...new Set([item.logo_url, ...metahubVariants(item.logo_url)].filter(Boolean))];
-        return first ? `<img class="dlogo" src="${esc(first)}" alt="${esc(item.title)}" data-fallbacks="${esc(JSON.stringify(rest))}" onload="this.classList.add('ok')" onerror="imgFallback(this)"><h1 class="logo-fallback" hidden>${esc(item.title)}</h1>` : `<h1>${esc(item.title)}</h1>`; })()}
+        return first ? `<img class="dlogo" fetchpriority="high" src="${esc(first)}" alt="${esc(item.title)}" data-fallbacks="${esc(JSON.stringify(rest))}" onload="this.classList.add('ok')" onerror="imgFallback(this)"><h1 class="logo-fallback" hidden>${esc(item.title)}</h1>` : `<h1>${esc(item.title)}</h1>`; })()}
       ${meta(item)}
       ${item.country || item.language ? `<div class="meta">${item.country ? `<span>${esc(item.country)}</span>` : ""}${item.language ? `<span>${esc(item.language)}</span>` : ""}</div>` : ""}
       ${item.genres?.length ? `<div class="gen">${item.genres.map((g) => `<button data-a="dgenre" data-g="${esc(g)}">${esc(genreLabel(g))}</button>`).join("")}</div>` : ""}
@@ -3629,6 +3631,7 @@ const cacheBytes = () => ["mivo.candidateCache", "mivo.workingSource"]
 function clearSourceCache() {
   localStorage.removeItem("mivo.candidateCache");
   localStorage.removeItem("mivo.workingSource");
+  localStorage.removeItem("mivo.serverStats");
   candidateCache.clear();
 }
 function clearHistoryData() {
@@ -4179,6 +4182,55 @@ function rememberSource(item, episode, url) {
     localStorage.setItem("mivo.workingSource", JSON.stringify(all));
   } catch { /* ignore */ }
 }
+
+// Remembered server reputation: extraction/playback success, speed
+// and delivered quality decide which servers are tried first next
+// time. Stats are local only and keyed by source + stream host, so
+// a fast reliable server rises while flaky/slow ones sink — without
+// ever overriding a chosen dub or a much higher quality stream.
+const serverHost = (c) => {
+  try { return new URL(c?.rawUrl || c?.url || "").hostname; } catch { return ""; }
+};
+const serverKey = (c) => `${String(c?.source || c?.label || c?.name || "server").toLowerCase()}|${serverHost(c)}`;
+const serverStats = () => store("mivo.serverStats", {});
+function recordServer(c, event, ms = null) {
+  if (!c) return;
+  try {
+    const all = { ...serverStats() };
+    const key = serverKey(c);
+    const st = { ok: 0, fail: 0, extractOk: 0, extractFail: 0,
+      msTotal: 0, msSamples: 0, quality: 0, last: 0, ...(all[key] || {}) };
+    if (event === "play-ok") st.ok++;
+    else if (event === "play-fail") st.fail++;
+    else if (event === "extract-ok") st.extractOk++;
+    else if (event === "extract-fail") st.extractFail++;
+    if (ms != null && ms >= 0 && ms < 120000) { st.msTotal += ms; st.msSamples++; }
+    const q = qNum(c); if (q) st.quality = Math.max(st.quality || 0, q);
+    st.last = Date.now();
+    all[key] = st;
+    const keys = Object.keys(all).sort((a, b) => (all[b].last || 0) - (all[a].last || 0));
+    for (const k of keys.slice(200)) delete all[k];
+    localStorage.setItem("mivo.serverStats", JSON.stringify(all));
+  } catch { /* ignore */ }
+}
+function serverScore(c) {
+  const st = serverStats()[serverKey(c)];
+  if (!st) return 0;
+  const playRate = (st.ok + 1) / (st.ok + st.fail + 2);       // Bayesian
+  const extractRate = (st.extractOk + 1) / (st.extractOk + st.extractFail + 2);
+  const avgMs = st.msSamples ? st.msTotal / st.msSamples : 6000;
+  const speed = Math.max(0, 1 - avgMs / 15000);
+  const recency = Math.max(0, 1 - (Date.now() - (st.last || 0)) / (30 * 864e5));
+  return Math.round((playRate - .5) * 260 + (extractRate - .5) * 140
+    + speed * 70 + recency * 20 + Math.min(40, (st.quality || 0) / 54));
+}
+const serverNameScore = (name) => {
+  const prefix = String(name || "").toLowerCase() + "|";
+  let best = 0;
+  for (const [k, st] of Object.entries(serverStats()))
+    if (k.startsWith(prefix)) best = Math.max(best, serverScore({ source: name, url: "https://" + k.slice(prefix.length) }));
+  return best;
+};
 function rankCandidates(list, preferred = "") {
   const kindRank = (c) => c.kind === "direct" ? 0 : c.native ? 1 : 2;
   // Fast seek: segmented HLS and range-served mp4 scrub instantly;
@@ -4186,15 +4238,18 @@ function rankCandidates(list, preferred = "") {
   const seekRank = (c) => c.kind !== "direct" ? 0
     : (c.hls || /\.m3u8/i.test(c.rawUrl || c.url)) ? 3
     : /\.mp4/i.test(c.rawUrl || c.url) ? 2 : 1;
+  const composite = (c) => qScore(c)
+    + (c.url === preferred ? 180 : 0)
+    + serverScore(c)
+    + (c.kind === "direct" ? 90 : c.native ? 35 : 0)
+    + seekRank(c) * 12
+    - (c.order ?? 99) * 2;
   return [...list].sort((a, b) =>
     // A chosen dub outranks everything: never settle on the wrong
     // audio just because that server worked last time.
     (dubMatch(b, settings.dubLang) - dubMatch(a, settings.dubLang)) ||
-    ((b.url === preferred) - (a.url === preferred)) ||
-    (qScore(b) - qScore(a)) ||
-    (seekRank(b) - seekRank(a)) ||
-    (kindRank(a) - kindRank(b)) ||
-    ((a.order ?? 99) - (b.order ?? 99)));
+    (composite(b) - composite(a)) ||
+    (kindRank(a) - kindRank(b)));
 }
 // Per-source status for the current/last Play run, so the Sources
 // sheet can show every plugin that was considered and what happened.
@@ -4268,7 +4323,8 @@ async function collectCandidatesInner(item, episode, run) {
   const seenNames = new Set();
   const providers = NATIVE_PROVIDERS.filter((x) => providerEnabled(x.internalName))
     .filter((x) => !seenNames.has(x.name.toLowerCase()) && seenNames.add(x.name.toLowerCase()))
-    .sort((a, b) => (b.language === settings.dubLang) - (a.language === settings.dubLang));
+    .sort((a, b) => ((b.language === settings.dubLang) - (a.language === settings.dubLang))
+      || (serverNameScore(b.name) - serverNameScore(a.name)));
   for (const prov of providers) {
     setStatus(`cur:${prov.internalName}`, prov.name, "queued");
     jobs.push((async () => {
@@ -4307,7 +4363,8 @@ async function collectCandidatesInner(item, episode, run) {
   for (const ext of exts)
     setStatus(`ext:${ext.internalName}`, ext.name,
       ext.domain ? "queued" : "no-domain", { guessed: ext.guessed, domain: ext.domain });
-  const extQueue = exts.filter((x) => x.domain);
+  const extQueue = exts.filter((x) => x.domain)
+    .sort((a, b) => serverNameScore(b.name) - serverNameScore(a.name));
   const extWorker = async () => {
     while (extQueue.length) {
       const ext = extQueue.shift();
@@ -4365,7 +4422,9 @@ async function collectCandidatesInner(item, episode, run) {
   // fallback when extraction finds nothing.
   let extractionPending = 0;
   if (/^tt\d+$/.test(item.id))
-    EMBED_SERVERS.filter((x) => providerEnabled(x.id)).forEach((srv, i) => {
+    EMBED_SERVERS.filter((x) => providerEnabled(x.id))
+      .sort((a, b) => serverNameScore(t("server")(b.n)) - serverNameScore(t("server")(a.n)))
+      .forEach((srv, i) => {
       const page = embedUrl(srv, item, episode);
       // Playable right now; extraction below adds the direct stream
       // (preferred in ranking) when it succeeds within 4s.
@@ -4375,10 +4434,13 @@ async function collectCandidatesInner(item, episode, run) {
       setStatus(`srv:${srv.id}`, t("server")(srv.n), "searching");
       jobs.push((async () => {
         let links = null;
+        const extractT0 = Date.now();
         try { links = await withTimeout(invoke("extract_stream", { url: page }), Math.max(2000, settings.sourceTimeoutSec * 667)); }
         catch { /* extraction failed: embed fallback below */ }
         extractionPending--;
         const direct = (links || []).filter((l) => l.kind !== "embed");
+        recordServer({ source: t("server")(srv.n), url: page },
+          direct.length ? "extract-ok" : "extract-fail", Date.now() - extractT0);
         if (direct.length) {
           for (const l of direct)
             out.push(directCandidate(l, { label: t("server")(srv.n),
@@ -4783,6 +4845,7 @@ function playCandidate(idx, extra = {}) {
     internal: extra.internal !== false });
 }
 function failNext(opts) {
+  if (opts?.candidates?.[opts.candIdx]) recordServer(opts.candidates[opts.candIdx], "play-fail");
   if (opts?.candidates && opts.candIdx + 1 < opts.candidates.length) {
     toast(t("switchingServer"), "play");
     playCandidate(opts.candIdx + 1);
@@ -4982,8 +5045,10 @@ function renderEmbedPlayer(item, url, opts = {}) {
   // "no content", so only a load that never fires triggers fallback;
   // the Next server button covers the rest honestly.
   let loaded = false;
+  const embedT0 = Date.now();
   const frame = el.querySelector("iframe");
   frame.addEventListener("load", () => { loaded = true; rememberSource(item, opts.episode, url);
+    if (opts.candidates?.[opts.candIdx]) recordServer(opts.candidates[opts.candIdx], "play-ok", Date.now() - embedT0);
     const fz = el.querySelector(".freeze");
     if (fz) { fz.classList.add("out"); setTimeout(() => fz.remove(), 500); } });
   const loadTimer = setTimeout(() => { if (!loaded) failNext(opts); }, 10000);
@@ -5209,7 +5274,15 @@ function renderVideoPlayer(item, url, opts = {}) {
     }
   });
   video.addEventListener("waiting", () => { if (!video.paused) setState("loading"); });
-  video.addEventListener("playing", () => { setState("ready"); rememberSource(item, opts.episode, url); });
+  let playRecorded = false;
+  const playT0 = Date.now();
+  video.addEventListener("playing", () => { setState("ready"); rememberSource(item, opts.episode, url);
+    if (!playRecorded && opts.candidates?.[opts.candIdx]) {
+      playRecorded = true;
+      recordServer({ ...opts.candidates[opts.candIdx],
+        quality: video.videoHeight ? video.videoHeight + "p" : opts.candidates[opts.candIdx].quality },
+        "play-ok", Date.now() - playT0);
+    } });
   video.addEventListener("error", () => { if (!failNext(opts)) setState("error"); });
   let endedHandled = false;
   video.addEventListener("ended", () => {
