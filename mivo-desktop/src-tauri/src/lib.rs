@@ -2872,6 +2872,9 @@ fn log_window_state(window: &tauri::WebviewWindow, when: &str) {
 /// shown, focused, and briefly always-on-top so Windows foreground
 /// restrictions can't leave it buried behind other windows.
 fn present_main_window(window: &tauri::WebviewWindow, reason: &str) {
+    // Dark titlebar regardless of Windows accent colour (blue bar
+    // in screenshot): force dark theme on every present.
+    let _ = window.set_theme(Some(tauri::Theme::Dark));
     log_window_state(window, &format!("{reason}:before"));
     let _ = window.unminimize();
     // v0.5.3: normal decorated window, presented maximized so it
@@ -2976,6 +2979,7 @@ fn build_main_window(app: &tauri::AppHandle) -> Result<(), String> {
         .background_color(tauri::window::Color(16, 16, 18, 255))
         .skip_taskbar(false)
         .maximized(false)
+        .theme(Some(tauri::Theme::Dark))
         .center()
         .visible(true)
         .focused(true)
@@ -3005,6 +3009,7 @@ fn build_main_window(app: &tauri::AppHandle) -> Result<(), String> {
         .transparent(false)
         .background_color(tauri::window::Color(16, 16, 18, 255))
         .skip_taskbar(false)
+        .theme(Some(tauri::Theme::Dark))
         .visible(true)
         .focused(true)
         .on_page_load(|_window, payload| {

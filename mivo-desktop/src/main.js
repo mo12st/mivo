@@ -602,7 +602,7 @@ const DEFAULT_GOOGLE_CLIENT_SECRET = ["GOCSPX-J", "AFkMjwGg", "3UrtbsvL", "FYFdt
 // nothing ever reads it back, so a hung/killed invoke cannot gate
 // or take down startup.
 const SETTINGS_DEFAULTS = { version: 1, lang: "en", startup: "home", collapsed: false,
-  spoilers: true, accent: "crimson", density: "comfortable", reducedMotion: "auto",
+  spoilers: true, accent: "crimson", accentMigrated: false, density: "comfortable", reducedMotion: "auto",
   spotlightRotate: true, episodeOpenMode: "cinematic", rememberPlaybackMode: false,
   quality: "auto", dubLang: "original", subLang: "ar",
   autoplayNext: true, skipIntro: true, playbackRate: 1, audio8d: false,
@@ -626,6 +626,10 @@ const settings = (() => {
   } catch { return { ...SETTINGS_DEFAULTS }; }
 })();
 settings.subStyle = { ...SETTINGS_DEFAULTS.subStyle, ...(settings.subStyle || {}) };
+// One-time migration: older builds persisted a non-crimson accent
+// (blue gem/logo in screenshot) before crimson became the default.
+// Force crimson once; explicit picker choices after this stick.
+if (!settings.accentMigrated) { settings.accent = "crimson"; settings.accentMigrated = true; }
 let settingsSaveTimer = null, settingsSetInFlight = false, settingsSetPending = false;
 const saveSettings = () => {
   try { localStorage.setItem("mivo-settings", JSON.stringify(settings)); } catch { /* quota */ }
@@ -1422,11 +1426,11 @@ const artImg = (i, backdrop, cls = "") => {
   if (!first) return "";
   return `<img class="deferred-art${cls ? " " + cls : ""}" loading="lazy" decoding="async" fetchpriority="low" alt="" data-src="${esc(first)}" data-fallbacks="${esc(JSON.stringify(rest))}">`;
 };
-const ART_MAX = 2, ART_STAGGER_MS = 600;
+const ART_MAX = 3, ART_STAGGER_MS = 250;
 // v0.6.3: no poster decode at all in the first seconds after boot —
 // v0.6.2 died right after poster #1. Placeholder cards paint first;
 // posters trickle in after the shell has settled.
-const ART_NOT_BEFORE = Date.now() + 5000;
+const ART_NOT_BEFORE = Date.now() + 1500;
 let artQueue = [], artActive = 0, artLoaded = 0, artFailed = 0, artTimer = null, artIO = null;
 function artPump() {
   if (artTimer || artActive >= ART_MAX) return;
@@ -1474,22 +1478,13 @@ function artPump() {
 function scheduleArtwork(root = document) {
   const imgs = root.querySelectorAll?.("img.deferred-art[data-src]:not([data-queued])") || [];
   if (!imgs.length) return;
-  if (!artIO && "IntersectionObserver" in window) {
-    artIO = new IntersectionObserver((entries) => {
-      let added = 0;
-      for (const en of entries) {
-        if (!en.isIntersecting) continue;
-        artIO.unobserve(en.target);
-        if (en.target.isConnected && en.target.dataset.src) { artQueue.push(en.target); added++; }
-      }
-      if (added) { renderLog(`posters queued +${added} total=${artQueue.length} active=${artActive}`); artPump(); }
-    }, { rootMargin: "120px" });
-  }
-  imgs.forEach((el) => {
-    el.dataset.queued = "1";
-    if (artIO) artIO.observe(el); else artQueue.push(el);
-  });
-  if (!artIO) artPump();
+  // Queue directly: IntersectionObserver never fired for posters
+  // inside content-visibility:auto cards (skipped subtrees have no
+  // box), so placeholders stayed forever. The queue itself is the
+  // throttle (staggered, max concurrent), IO gating is redundant.
+  let added = 0;
+  imgs.forEach((el) => { el.dataset.queued = "1"; artQueue.push(el); added++; });
+  if (added) { renderLog(`posters queued +${added} total=${artQueue.length} active=${artActive}`); artPump(); }
 }
 // Any later DOM insertion (lazy rails, discover pages, modals,
 // details) gets its posters queued the same staggered way.
@@ -6461,6 +6456,7 @@ document.addEventListener("click", async (e) => {
       saveSettings();
       logEvent(`setting ${k} = ${settings[k]}`);
       if (k === "lang") { applyLang(); render(); return; }
+      if (k === "accent") { settings.accentMigrated = true; saveSettings(); }
       applyAppearance({ windowIcon: k === "accent" });
       el.parentElement?.querySelectorAll("[data-a='set-seg']").forEach((b) => {
         const on = b.dataset.v === settings[k];
@@ -6495,6 +6491,10 @@ document.addEventListener("click", async (e) => {
         Object.assign(settings,
           { ...SETTINGS_DEFAULTS, subStyle: { ...SETTINGS_DEFAULTS.subStyle } });
         settings.subStyle = { ...SETTINGS_DEFAULTS.subStyle, ...(settings.subStyle || {}) };
+// One-time migration: older builds persisted a non-crimson accent
+// (blue gem/logo in screenshot) before crimson became the default.
+// Force crimson once; explicit picker choices after this stick.
+if (!settings.accentMigrated) { settings.accent = "crimson"; settings.accentMigrated = true; }
         saveSettings(); applyLang(); applyAppearance(); renderSide();
         toast(t("restored")); render();
       }),

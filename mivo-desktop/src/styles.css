@@ -821,7 +821,7 @@ body.density-compact .grp{margin-bottom:12px}
    deferred + staggered by the JS queue (max 4, small size). */
 .spot-lite{height:auto;min-height:230px;background:linear-gradient(120deg,#28282D,#101012 70%)}
 .spot-lite .sc{position:relative;width:min(640px,100%);padding:34px clamp(24px,4vw,52px)}
-.rail{content-visibility:auto;contain-intrinsic-size:auto 340px}
+.rail{}
 .lazy-rail{min-height:64px}
-.grid .mc,.car .mc{content-visibility:auto;contain-intrinsic-size:176px 330px}
+
 img.deferred-art{background:transparent}
