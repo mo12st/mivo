@@ -2752,11 +2752,119 @@ async fn check_update() -> Result<UpdateInfo, String> {
         update_available: version_newer(&latest, &current),
         current_version: current,
         latest_version: latest,
-        download_url: page.clone(),
+        // Direct installer download: nightly.link serves the latest
+        // successful main-branch artifact zip without GitHub auth, so
+        // the app can download + install the update itself.
+        download_url: "https://nightly.link/mo12st/mivo/workflows/mivo-desktop-windows/main/mivo-desktop-windows.zip".to_string(),
         page_url: page,
         published_at: published,
         source: "build".to_string(),
     })
+}
+
+
+#[derive(Debug, Clone, Serialize)]
+pub struct UpdateProgress {
+    pub downloaded: u64,
+    pub total: u64,
+    pub pct: u64,
+    pub stage: String,
+}
+
+/// Download the update installer inside the app (v0.8.0): streams the
+/// release .exe or the build artifact .zip to %TEMP%\MivoUpdate with
+/// progress events, extracts the NSIS setup.exe from the zip, and
+/// returns its path. Only GitHub / nightly.link URLs are accepted.
+#[tauri::command]
+async fn download_update(app: tauri::AppHandle, url: String) -> Result<String, String> {
+    use std::io::Write;
+    use tauri::Emitter;
+    let ok_host = ["https://github.com/", "https://nightly.link/",
+        "https://objects.githubusercontent.com/",
+        "https://release-assets.githubusercontent.com/"]
+        .iter().any(|h| url.starts_with(h));
+    if !ok_host { return Err("Update URL is not from GitHub".to_string()); }
+    let dir = std::env::temp_dir().join("MivoUpdate");
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    let is_zip = url.to_lowercase().contains(".zip");
+    let file = dir.join(if is_zip { "mivo-update.zip" } else { "Mivo-setup.exe" });
+    let c = reqwest::Client::builder()
+        .connect_timeout(Duration::from_secs(15))
+        .user_agent("MivoDesktop-Updater")
+        .build().map_err(|e| e.to_string())?;
+    let mut resp = c.get(&url).send().await.map_err(|e| e.to_string())?
+        .error_for_status().map_err(|e| e.to_string())?;
+    let total = resp.content_length().unwrap_or(0);
+    let mut out = std::fs::File::create(&file).map_err(|e| e.to_string())?;
+    let mut downloaded: u64 = 0;
+    let mut last_emit = std::time::Instant::now();
+    while let Some(chunk) = resp.chunk().await.map_err(|e| e.to_string())? {
+        out.write_all(&chunk).map_err(|e| e.to_string())?;
+        downloaded += chunk.len() as u64;
+        if last_emit.elapsed() >= Duration::from_millis(200) {
+            last_emit = std::time::Instant::now();
+            let _ = app.emit("update-progress", UpdateProgress {
+                downloaded, total,
+                pct: if total > 0 { downloaded * 100 / total } else { 0 },
+                stage: "download".to_string() });
+        }
+    }
+    drop(out);
+    if downloaded < 1_000_000 { return Err("Downloaded update looks incomplete".to_string()); }
+    let _ = app.emit("update-progress", UpdateProgress {
+        downloaded, total: downloaded, pct: 100, stage: "extract".to_string() });
+    if !is_zip { return Ok(file.to_string_lossy().to_string()); }
+    // Extract with PowerShell (built into Windows; no new dependency).
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        let status = std::process::Command::new("powershell")
+            .args(["-NoProfile", "-NonInteractive", "-Command",
+                &format!("Expand-Archive -LiteralPath '{}' -DestinationPath '{}' -Force",
+                    file.to_string_lossy(), dir.to_string_lossy())])
+            .creation_flags(0x0800_0000) // CREATE_NO_WINDOW
+            .status().map_err(|e| e.to_string())?;
+        if !status.success() { return Err("Could not extract the update".to_string()); }
+    }
+    // Find the NSIS setup.exe (never the .msi) in the extracted tree.
+    fn find_setup(dir: &std::path::Path, depth: u32) -> Option<std::path::PathBuf> {
+        if depth > 4 { return None; }
+        let mut fallback = None;
+        for e in std::fs::read_dir(dir).ok()?.flatten() {
+            let path = e.path();
+            if path.is_dir() {
+                if let Some(f) = find_setup(&path, depth + 1) { return Some(f); }
+            } else {
+                let n = path.file_name().unwrap_or_default()
+                    .to_string_lossy().to_lowercase();
+                if n.ends_with("-setup.exe") { return Some(path); }
+                if n.ends_with(".exe") && n.contains("mivo") { fallback = Some(path); }
+            }
+        }
+        fallback
+    }
+    find_setup(&dir, 0).map(|f| f.to_string_lossy().to_string())
+        .ok_or_else(|| "No installer found in the update".to_string())
+}
+
+/// Launch the downloaded installer and quit so it can replace the app.
+#[tauri::command]
+fn install_update(app: tauri::AppHandle, path: String) -> Result<(), String> {
+    let p = std::path::PathBuf::from(&path);
+    let in_temp = p.starts_with(std::env::temp_dir().join("MivoUpdate"));
+    let name = p.file_name().unwrap_or_default().to_string_lossy().to_lowercase();
+    if !in_temp || !name.ends_with(".exe") || !p.exists() {
+        return Err("Installer not found".to_string());
+    }
+    std::process::Command::new(&p).spawn()
+        .map_err(|e| format!("Could not start the installer: {e}"))?;
+    let handle = app.clone();
+    std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_millis(800));
+        handle.exit(0);
+    });
+    Ok(())
 }
 
 
@@ -3348,7 +3456,7 @@ pub fn run() {
             log_line("boot", "setup done");
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![app_log, render_heartbeat, crash_log_file, get_home, get_catalog_page, search_titles, get_details, get_manifest, get_streams, native_providers, provider_search, provider_links, provider_search_ext, provider_links_ext, extract_stream, probe_embed, fetch_repository, fetch_mega_repositories, cast_photos, search_subtitles, download_subtitle, search_subtitles_free, download_subtitle_free, google_sign_in, google_refresh, open_external, app_info, check_update, downloads::download_start, downloads::download_list, downloads::download_pause, downloads::download_resume, downloads::download_cancel, downloads::download_delete, downloads::download_get_dir, downloads::download_set_dir])
+        .invoke_handler(tauri::generate_handler![app_log, render_heartbeat, crash_log_file, get_home, get_catalog_page, search_titles, get_details, get_manifest, get_streams, native_providers, provider_search, provider_links, provider_search_ext, provider_links_ext, extract_stream, probe_embed, fetch_repository, fetch_mega_repositories, cast_photos, search_subtitles, download_subtitle, search_subtitles_free, download_subtitle_free, google_sign_in, google_refresh, open_external, app_info, check_update, download_update, install_update, downloads::download_start, downloads::download_list, downloads::download_pause, downloads::download_resume, downloads::download_cancel, downloads::download_delete, downloads::download_get_dir, downloads::download_set_dir])
         .build(tauri::generate_context!());
     let app = match app {
         Ok(app) => app,

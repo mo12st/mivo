@@ -419,6 +419,12 @@ const STR = {
     updates:"Updates",updatesBody:"Check GitHub for a newer Mivo Desktop version.",checkUpdates:"Check for updates",checkingUpdates:"Checking for updates…",
     upToDate:(v)=>`You are on the latest version (${v}).`,updateAvailable:(v)=>`Version ${v} is available.`,
     downloadUpdate:"Download update",openBuildPage:"Open download page",updateFail:"Could not check for updates. Check your connection and try again.",
+    autoUpdates:"Check for updates automatically",autoUpdatesBody:"On launch, Mivo checks GitHub and offers to download and install a newer version itself.",
+    updatePrompt:(v)=>`Mivo ${v} is available. Download and install it now? The app will close while the installer runs.`,
+    updateNow:"Download & install",updateLater:"Later",updateSkip:"Skip this version",
+    updateDownloading:(v)=>`Downloading Mivo ${v}…`,updateExtracting:"Preparing the installer…",
+    updateReady:(v)=>`Mivo ${v} is downloaded. Install now? The app will close and the installer will open.`,
+    installNow:"Install now",updateDownloadFail:"The update download failed. Check your connection and try again.",
     lastChecked:(d)=>`Last checked ${d}`,currentVersion:(v)=>`Current version ${v}`,
     rails:{"Trending Movies":"Trending Movies","Trending Series":"Trending Series",Anime:"Anime","Action Movies":"Action Movies","Drama Series":"Drama Series","Comedy Movies":"Comedy Movies","Horror Movies":"Horror Movies","Sci-Fi Movies":"Sci-Fi Movies","Thriller Movies":"Thriller Movies","Romance Movies":"Romance Movies","Animation Movies":"Animation Movies","Comedy Series":"Comedy Series","Crime Movies":"Crime Movies","Adventure Movies":"Adventure Movies","Family Movies":"Family Movies","Crime Series":"Crime Series","Horror Series":"Horror Series","Sci-Fi Series":"Sci-Fi Series","Romance Series":"Romance Series","Thriller Series":"Thriller Series"},
   },
@@ -583,6 +589,12 @@ const STR = {
     updates:"التحديثات",updatesBody:"دور في GitHub على نسخة أحدث من ميفو للكمبيوتر.",checkUpdates:"دور على تحديث",checkingUpdates:"بندور على تحديث…",
     upToDate:(v)=>`إنت على أحدث نسخة (${v}).`,updateAvailable:(v)=>`النسخة ${v} متاحة.`,
     downloadUpdate:"نزّل التحديث",openBuildPage:"افتح صفحة التنزيل",updateFail:"مقدرناش ندور على تحديث. راجع الاتصال وحاول تاني.",
+    autoUpdates:"دور على تحديثات تلقائيًا",autoUpdatesBody:"عند الفتح، ميفو بيدور في GitHub ويعرض عليك ينزّل ويثبّت النسخة الأحدث بنفسه.",
+    updatePrompt:(v)=>`نسخة ميفو ${v} متاحة. تنزّلها وتثبّتها دلوقتي؟ التطبيق هيقفل أثناء التثبيت.`,
+    updateNow:"نزّل وثبّت",updateLater:"بعدين",updateSkip:"تخطي النسخة دي",
+    updateDownloading:(v)=>`بينزّل ميفو ${v}…`,updateExtracting:"بيجهّز المثبّت…",
+    updateReady:(v)=>`ميفو ${v} اتنزّلت. تثبّت دلوقتي؟ التطبيق هيقفل والمثبّت هيفتح.`,
+    installNow:"ثبّت دلوقتي",updateDownloadFail:"تنزيل التحديث فشل. راجع الاتصال وحاول تاني.",
     lastChecked:(d)=>`آخر فحص ${d}`,currentVersion:(v)=>`النسخة الحالية ${v}`,
     rails:{"Trending Movies":"أفلام رائجة","Trending Series":"مسلسلات رائجة",Anime:"أنمي","Action Movies":"أفلام أكشن","Drama Series":"مسلسلات دراما","Comedy Movies":"أفلام كوميدية","Horror Movies":"أفلام رعب","Sci-Fi Movies":"أفلام خيال علمي","Thriller Movies":"أفلام إثارة","Romance Movies":"أفلام رومانسية","Animation Movies":"أفلام رسوم متحركة","Comedy Series":"مسلسلات كوميدية","Crime Movies":"أفلام جريمة","Adventure Movies":"أفلام مغامرات","Family Movies":"أفلام عائلية","Crime Series":"مسلسلات جريمة","Horror Series":"مسلسلات رعب","Sci-Fi Series":"مسلسلات خيال علمي","Romance Series":"مسلسلات رومانسية","Thriller Series":"مسلسلات إثارة"},
   },
@@ -648,7 +660,7 @@ const SETTINGS_DEFAULTS = { version: 1, lang: "en", startup: "home", collapsed: 
   prefetchSources: true, streamUrl: "", osApiKey: "", notifyDownloadComplete: true,
   notifyDownloadFailed: true, notifyNewEpisodes: false, toastSec: 3,
   confirmDestructive: true, googleClientId: "", googleClientSecret: "",
-  candidateCache: true, rememberSource: true };
+  candidateCache: true, rememberSource: true, autoCheckUpdates: true };
 const settings = (() => {
   const t0 = performance.now();
   try {
@@ -3502,7 +3514,7 @@ function releaseAudio8d(video) {
 let updateState = { status: "idle", info: null, at: 0 };
 try { const u = JSON.parse(localStorage.getItem("mivo-update-check") || "null");
   if (u && u.info) updateState = { status: "done", info: u.info, at: u.at || 0 }; } catch { /* ignore */ }
-async function checkForUpdates() {
+async function checkForUpdates(silent = false) {
   if (!invoke) { toast(t("needApp"), "alert"); return; }
   updateState = { ...updateState, status: "checking" };
   render();
@@ -3511,14 +3523,59 @@ async function checkForUpdates() {
     updateState = { status: "done", info, at: Date.now() };
     try { localStorage.setItem("mivo-update-check",
       JSON.stringify({ info, at: updateState.at })); } catch { /* quota */ }
-    toast(info.update_available ? t("updateAvailable")(info.latest_version)
-      : t("upToDate")(info.current_version), info.update_available ? "bell" : "check");
+    if (info.update_available && info.download_url
+        && localStorage.getItem("mivo-update-skip") !== info.latest_version)
+      promptUpdate(info);
+    else if (!silent)
+      toast(info.update_available ? t("updateAvailable")(info.latest_version)
+        : t("upToDate")(info.current_version), info.update_available ? "bell" : "check");
   } catch (e) {
     updateState = { ...updateState, status: "error" };
-    toast(t("updateFail"), "alert");
+    if (!silent) toast(t("updateFail"), "alert");
     logEvent(`update check failed: ${e}`);
   }
   render();
+}
+
+let updateInstallerPath = "";
+function promptUpdate(info) {
+  modal(`<h3>${esc(t("updates"))}</h3><p>${esc(t("updatePrompt")(info.latest_version))}</p>
+    <div class="ma"><button class="btn s" data-a="update-skip">${esc(t("updateSkip"))}</button>
+    <button class="btn s" data-a="close">${esc(t("updateLater"))}</button>
+    <button class="btn p" data-a="update-now">${esc(t("updateNow"))}</button></div>`);
+}
+async function downloadAndInstallUpdate() {
+  const info = updateState.info;
+  if (!info?.download_url || !invoke) return;
+  const mb = (b) => (b / 1048576).toFixed(1);
+  modal(`<h3>${esc(t("updates"))}</h3><p id="upd-msg">${esc(t("updateDownloading")(info.latest_version))}</p>
+    <div style="height:8px;border-radius:99px;background:var(--graphite,#202024);overflow:hidden;margin:14px 0 8px">
+      <div id="upd-bar" style="height:100%;width:0%;background:#F04452;transition:width .2s"></div></div>
+    <p id="upd-pct" style="opacity:.75;font-size:13px">0%</p>`);
+  let unlisten = null;
+  try {
+    unlisten = await window.__TAURI__?.event?.listen("update-progress", (e) => {
+      const d = e.payload || {}, bar = $("#upd-bar"), pct = $("#upd-pct"), msg = $("#upd-msg");
+      if (!bar) return;
+      if (d.stage === "extract") { bar.style.width = "100%"; if (msg) msg.textContent = t("updateExtracting"); }
+      else { bar.style.width = (d.pct || 0) + "%";
+        if (pct) pct.textContent = `${d.pct || 0}% · ${mb(d.downloaded || 0)}${d.total ? " / " + mb(d.total) : ""} MB`; }
+    });
+    updateInstallerPath = await invoke("download_update", { url: info.download_url });
+    // The build artifact can lag the version on main while CI runs;
+    // never install an installer that is not actually newer.
+    const got = (updateInstallerPath.match(/Mivo_([0-9.]+)_/) || [])[1];
+    const parts = (v) => String(v || "0").split(".").map(Number);
+    const newer = got && parts(got).some((n, i) => n > (parts(info.current_version)[i] || 0)
+      && parts(got).slice(0, i).every((m, j) => m === (parts(info.current_version)[j] || 0)));
+    if (got && !newer) { closeModal(); toast(t("updateDownloadFail"), "alert"); return; }
+    modal(`<h3>${esc(t("updates"))}</h3><p>${esc(t("updateReady")(info.latest_version))}</p>
+      <div class="ma"><button class="btn s" data-a="close">${esc(t("updateLater"))}</button>
+      <button class="btn p" data-a="update-install">${esc(t("installNow"))}</button></div>`);
+  } catch (e) {
+    closeModal(); toast(t("updateDownloadFail"), "alert");
+    logEvent("update download failed: " + e);
+  } finally { try { unlisten?.(); } catch { /* gone */ } }
 }
 function updateRow() {
   const u = updateState, info = u.info;
@@ -3532,8 +3589,9 @@ function updateRow() {
     + (u.at ? ` · ${t("lastChecked")(new Date(u.at).toLocaleString(settings.lang === "ar" ? "ar-EG" : "en"))}` : "");
   const btns = `<button class="btn s sm" data-a="check-updates" ${checking ? "disabled" : ""}>${esc(checking ? t("checkingUpdates") : t("checkUpdates"))}</button>`
     + (info?.update_available && info.download_url
-      ? `<button class="btn p sm" data-a="download-update">${esc(info.source === "release" ? t("downloadUpdate") : t("openBuildPage"))}</button>` : "");
-  return sRow(t("updates"), desc, btns, "update github version download تحديث");
+      ? `<button class="btn p sm" data-a="update-now">${esc(t("updateNow"))}</button>` : "");
+  return sRow(t("updates"), desc, btns, "update github version download تحديث")
+    + sRow(t("autoUpdates"), t("autoUpdatesBody"), sToggle("autoCheckUpdates", t("autoUpdates")));
 }
 
 // ---------- Settings Center ----------
@@ -6549,10 +6607,13 @@ document.addEventListener("click", async (e) => {
       catch (e) { toast(String(e), "alert"); }
     },
     "check-updates": () => checkForUpdates(),
-    "download-update": async () => {
-      const url = updateState.info?.download_url;
-      if (!url) return;
-      try { await invoke?.("open_external", { url }); }
+    "update-now": () => downloadAndInstallUpdate(),
+    "update-skip": () => {
+      try { localStorage.setItem("mivo-update-skip", updateState.info?.latest_version || ""); } catch { /* quota */ }
+      closeModal();
+    },
+    "update-install": async () => {
+      try { await invoke?.("install_update", { path: updateInstallerPath }); }
       catch (e) { toast(String(e), "alert"); }
     },
     "google-import": () => {
@@ -6989,6 +7050,11 @@ afterPaint(async () => {
     if (settings.notifyNewEpisodes) {
       await yieldMain();
       bootStep("episodes", () => checkNewEpisodes(false));
+    }
+    if (settings.autoCheckUpdates !== false && invoke) {
+      // Silent launch check (v0.8.0): never gates boot, prompts only
+      // when a newer version really exists.
+      setTimeout(() => checkForUpdates(true).catch(() => {}), 6000);
     }
   });
 });
