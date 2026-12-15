@@ -312,7 +312,7 @@ const STR = {
     notInterested:"Not Interested",markNotInt:"Not interested",addedNotInt:"Hidden — we will show less like this",removedNotInt:"Removed from Not Interested",
     notIntEmpty:"Nothing hidden",notIntEmptyBody:"Titles you mark Not Interested are hidden from Home and recommendations, and managed here.",
     favCharacters:"Favorite Characters",characters:"Characters",charEmpty:"No favorite characters yet",charEmptyBody:"Heart a character in the Cast section of any title and they will live here.",
-    appearances:"Appearances",knownAppearances:"Known appearances in your catalogue and library.",addedChar:"Character added to favorites",removedChar:"Character removed from favorites",
+    appearances:"Appearances",knownAppearances:"Known appearances in your catalogue and library.",worksByStudio:(n)=>`Works by ${n}`,worksByPerson:(n)=>`Works by ${n}`,allWorks:(n)=>`All works by ${n}`,worksLoading:"Loading works…",worksEmpty:"No works found",worksEmptyBody:"We could not find other works for this name in the catalogue or its public source.",worksCount:(n)=>`${n} work${n===1?"":"s"}`,studioWorksSub:"Every anime from this studio, most popular first.",personWorksSub:"Filmography from public sources and your catalogue.",addedChar:"Character added to favorites",removedChar:"Character removed from favorites",
     currentlyAiring:"Currently Airing",newEpisodes:"New Episodes",airingSub:"This season, still releasing.",newEpSub:"Released in the last two weeks.",
     animeTrending:"أنمي رائج",animePopSeason:"الأشهر هذا الموسم",animeRecent:"أضيف حديثًا",animeUpcoming:"أنمي قادم",animeGems:"جواهر مخفية",animeClassics:"كلاسيكيات الأنمي",animeEditors:"اختيارات المحرر",animeGenres:"استكشف أنواع الأنمي",animeGenresSub:"اختار نوع — النتائج تتحدث تحت.",animeLibrary:"مكتبة الأنمي بتاعتي",animeLibSub:"بتشاهده وكملته ومخطط له وموقوف وسيبته — متزامن مع مشاهدتك.",alWatching:"بتشاهده",alCompleted:"كملته",alPlanning:"مخطط أشاهده",alHold:"موقوف",alDropped:"سيبته",alNone:"بدون حالة",alEmpty:"لسه فاضي",alEmptyBody:"حط حالة من صفحة أي أنمي، أو ابدأ المشاهدة وهيظهر هنا لوحده.",animeDiscovery:"اكتشاف الأنمي",animeLoading:"بنحمّل الأنمي…",animeLoadFail:"مش قادرين نحمّل الأنمي دلوقتي. شيك على الاتصال وافتح الصفحة تاني.",studio:"الاستوديو",sourceMaterial:"المصدر",nativeTitle:"الاسم الياباني",romajiTitle:"الاسم بالروماجي",tags:"وسوم",popularity:"الشعبية",format:"الصيغة",airingStatus:"حالة العرض",anyFormat:"أي صيغة",anyStatus:"أي حالة",anySeason:"أي موسم",anyStudio:"أي استوديو",anyEps:"أي طول",epsShort:"≤ ١٣ حلقة",epsMid:"١٤–٢٦ حلقة",epsLong:"٢٧+ حلقة",sortPopularity:"الأشهر",allGenres:"كل الأنواع",epProgress:(a,b)=>b?`${a}/${b} حلقة`:`${a} حلقة`,seasonalAnime:"أنمي المواسم",seasonalSub:"تصفح الأنمي حسب الموسم والسنة — الشعبية والصيغة وعدد الحلقات وميعاد الحلقة الجاية.",winter:"شتاء",spring:"ربيع",summer:"صيف",fall:"خريف",thisSeason:"الموسم الحالي",prevSeason:"الموسم اللي فات",nextSeason:"الموسم الجاي",seasonLoading:"بنحمّل الموسم ده…",seasonEmpty:"لسه مفيش أنمي للموسم ده.",animeEps:(n)=>`${n} حلقة`,nextAiring:(ep,date)=>`الحلقة ${ep} · ${date}`,dlTryingServers:(n)=>`بنجرّب ${n} سيرفر تحميل — أول سيرفر شغال هيكسب…`,dlRetryFresh:"بندور على سيرفرات تحميل جديدة…",
     animeTrending:"Trending Anime",animePopSeason:"Popular This Season",animeRecent:"Recently Added",animeUpcoming:"Upcoming Anime",animeGems:"Hidden Gems",animeClassics:"Anime Classics",animeEditors:"Editor's Picks",animeGenres:"Explore Anime Genres",animeGenresSub:"Pick a genre — results update below.",animeLibrary:"My Anime Library",animeLibSub:"Watching, completed, planned, on hold and dropped — synced with your playback.",alWatching:"Watching",alCompleted:"Completed",alPlanning:"Plan to Watch",alHold:"On Hold",alDropped:"Dropped",alNone:"No status",alEmpty:"Nothing here yet",alEmptyBody:"Set a status on any anime details page, or just start watching — it lands here automatically.",animeDiscovery:"Anime Discovery",animeLoading:"Loading anime…",animeLoadFail:"Could not load anime right now. Check your connection and reopen this page.",studio:"Studio",sourceMaterial:"Source",nativeTitle:"Native title",romajiTitle:"Romaji title",tags:"Tags",popularity:"Popularity",format:"Format",airingStatus:"Airing status",anyFormat:"Any format",anyStatus:"Any status",anySeason:"Any season",anyStudio:"Any studio",anyEps:"Any length",epsShort:"≤ 13 eps",epsMid:"14–26 eps",epsLong:"27+ eps",sortPopularity:"Most popular",allGenres:"All genres",epProgress:(a,b)=>b?`${a}/${b} eps`:`${a} eps`,seasonalAnime:"Seasonal Anime",seasonalSub:"Browse anime by season and year — popularity, format, episodes and next airing.",winter:"Winter",spring:"Spring",summer:"Summer",fall:"Fall",thisSeason:"This season",prevSeason:"Previous season",nextSeason:"Next season",seasonLoading:"Loading this season…",seasonEmpty:"No anime found for this season yet.",animeEps:(n)=>`${n} eps`,nextAiring:(ep,date)=>`Ep ${ep} · ${date}`,dlTryingServers:(n)=>`Checking ${n} download server${n===1?"":"s"} — the first working one wins…`,dlRetryFresh:"Finding fresh download servers…",
@@ -485,7 +485,7 @@ const STR = {
     notInterested:"مش مهتم",markNotInt:"مش مهتم",addedNotInt:"اتخفى — هنقلل اللي شبهه",removedNotInt:"اتشال من مش مهتم",
     notIntEmpty:"مفيش حاجة مخفية",notIntEmptyBody:"العناوين اللي تعلّمها مش مهتم بتتخفى من الرئيسية والتوصيات، وتديرها من هنا.",
     favCharacters:"الشخصيات المفضلة",characters:"الشخصيات",charEmpty:"لا توجد شخصيات مفضلة بعد",charEmptyBody:"علّم بالقلب على شخصية في قسم الطاقم في أي عمل وهتعيش هنا.",
-    appearances:"الظهور",knownAppearances:"ظهور معروف في الكتالوج ومكتبتك.",addedChar:"الشخصية اتضافت للمفضلة",removedChar:"الشخصية اتشالت من المفضلة",
+    appearances:"الظهور",knownAppearances:"ظهور معروف في الكتالوج ومكتبتك.",worksByStudio:(n)=>`أعمال ${n}`,worksByPerson:(n)=>`أعمال ${n}`,allWorks:(n)=>`كل أعمال ${n}`,worksLoading:"بنحمّل الأعمال…",worksEmpty:"مفيش أعمال لقيناها",worksEmptyBody:"ملقيناش أعمال تانية للاسم ده في الكتالوج ولا في مصدره العام.",worksCount:(n)=>`${n} عمل`,studioWorksSub:"كل الأنمي من الاستوديو ده، الأشهر الأول.",personWorksSub:"أعماله من المصادر العامة ومن الكتالوج بتاعك.",addedChar:"الشخصية اتضافت للمفضلة",removedChar:"الشخصية اتشالت من المفضلة",
     currentlyAiring:"يعرض حاليًا",newEpisodes:"حلقات جديدة",airingSub:"الموسم ده ولسه بينزل.",newEpSub:"نزلت في آخر أسبوعين.",
     epReleased:(label,date)=>`${label} · ${date}`,nextEpOn:(label,date)=>`التالي ${label} · ${date}`,latestEp:(label,date)=>`الأحدث ${label} · ${date}`,
     contEmpty:"لا يوجد شيء قيد المشاهدة",contEmptyBody:"العناوين اللي تفتحها في المشغل هتظهر هنا.",discoverTitles:"استكشف العناوين",
@@ -3374,7 +3374,9 @@ const castCardsHtml = (list, item) => { CAST_LISTS.set(normHistId(item.id), list
   const initials = main.split(" ").map((x) => x[0]).slice(0, 2).join("");
   const sub = character && actor
     ? `${c.voice ? t("voiceBy") : t("playedBy")} ${actor}` : "";
-  return `<div class="cm" data-a="char-open" data-idx="${idx}" data-name="${esc(actor || character)}" data-character="${esc(character)}" data-id="${esc(item.id)}" tabindex="0" role="button" title="${esc(sub ? main + " — " + sub : main)}"><div class="cav" ${c.photo ? "" : `data-cast-name="${esc(actor || character)}"`} style="background:linear-gradient(135deg,#28282D,#202024)">${c.photo ? `<img src="${esc(c.photo)}" alt="" loading="lazy" onerror="this.remove()">` : ""}${esc(initials)}</div><b>${esc(main)}</b>${sub ? `<span class="cm-actor">${esc(sub)}</span>` : ""}${c.role ? `<span class="cm-role">${esc(c.role)}</span>` : ""}<button class="char-heart ${inFavChars(actor || character, item.id) ? "on" : ""}" data-a="char-fav" data-name="${esc(actor || character)}" data-character="${esc(character)}" data-id="${esc(item.id)}" aria-label="${t("favCharacters")}" aria-pressed="${inFavChars(actor || character, item.id)}">${ic("heart")}</button></div>`;
+  const subHtml = character && actor
+    ? `<span class="cm-actor">${c.voice ? t("voiceBy") : t("playedBy")} <button class="name-link" data-a="person-works" data-name="${esc(actor)}" title="${esc(t("allWorks")(actor))}">${esc(actor)}</button></span>` : "";
+  return `<div class="cm" data-a="char-open" data-idx="${idx}" data-name="${esc(actor || character)}" data-character="${esc(character)}" data-id="${esc(item.id)}" tabindex="0" role="button" title="${esc(sub ? main + " — " + sub : main)}"><div class="cav" ${c.photo ? "" : `data-cast-name="${esc(actor || character)}"`} style="background:linear-gradient(135deg,#28282D,#202024)">${c.photo ? `<img src="${esc(c.photo)}" alt="" loading="lazy" onerror="this.remove()">` : ""}${esc(initials)}</div><b>${esc(main)}</b>${subHtml}${c.role ? `<span class="cm-role">${esc(c.role)}</span>` : ""}<button class="char-heart ${inFavChars(actor || character, item.id) ? "on" : ""}" data-a="char-fav" data-name="${esc(actor || character)}" data-character="${esc(character)}" data-id="${esc(item.id)}" aria-label="${t("favCharacters")}" aria-pressed="${inFavChars(actor || character, item.id)}">${ic("heart")}</button></div>`;
 }).join(""); };
 async function charactersViaAniList(item) {
   const fields = "characters(sort:ROLE,perPage:25){edges{role node{id name{full native} image{large} description(asHtml:false) age gender dateOfBirth{year month day} bloodType favourites} voiceActors(language:JAPANESE){name{full} image{large}}}}";
@@ -4068,13 +4070,13 @@ async function vDetails(id, mediaType) {
   const rec = sim.slice(12, 24);
   const kv = [[t("type"), kindLabel(item)], [t("year"), item.year], [t("runtime"), item.runtime],
     [t("rating"), item.rating ? `${item.rating} / 10` : null], [t("genres"), item.genres?.join(", ")],
-    [t("director"), item.directors?.join(", ")], [t("writer"), item.writers?.join(", ")],
+    [t("director"), item.directors?.join(", "), item.directors, "person-works"], [t("writer"), item.writers?.join(", "), item.writers, "person-works"],
     [t("country"), item.country], [t("language"), item.language], [t("status"), item.status],
     ...(item.season && item.seasonYear ? [[t("seasonalAnime"), seasonLabel(item.season, item.seasonYear)]] : []),
     ...(item.format ? [[t("type"), item.format.replace(/_/g, " ")]] : []),
     ...(item.episodesTotal ? [[t("episodes"), t("episodesCount")(item.episodesTotal)]] : []),
     [t("nativeTitle"), item.nativeTitle], [t("romajiTitle"), item.romajiTitle !== item.title ? item.romajiTitle : null],
-    [t("studio"), item.studio], [t("sourceMaterial"), item.source],
+    [t("studio"), item.studio, item.studio ? [item.studio] : null, "studio-works"], [t("sourceMaterial"), item.source],
     [t("tags"), item.tags?.join(", ")],
     [t("popularity"), item.popularity ? Number(item.popularity).toLocaleString() : null],
     [t("released"), item.released ? fmtDate(item.released) : null], [t("awards"), item.awards]]
@@ -4100,9 +4102,13 @@ async function vDetails(id, mediaType) {
     ...((item.cast?.length || /^tt\d+$/.test(id) || String(id).startsWith("anilist:")) ? [["sec-cast", t("castCrew")]] : []),
     ...(itemBookmarks.length ? [["sec-bm", t("bookmarks")]] : []),
     ...(rel.length ? [["sec-rel", t("moreLike")]] : [])];
-  const credits = [[t("director"), item.directors], [t("writer"), item.writers]]
+  const nameLinks = (names, act) => names.map((n) =>
+    `<button class="name-link" data-a="${act}" data-name="${esc(n)}" title="${esc(t("allWorks")(n))}">${esc(n)}</button>`).join(", ");
+  const credits = [[t("director"), item.directors, "person-works"],
+      [t("writer"), item.writers, "person-works"],
+      [t("studio"), item.studio ? [item.studio] : null, "studio-works"]]
     .filter(([, v]) => v?.length)
-    .map(([k, v]) => `<div class="credit"><small>${k}</small><b>${esc(v.join(", "))}</b></div>`).join("");
+    .map(([k, v, act]) => `<div class="credit"><small>${k}</small><b>${nameLinks(v, act)}</b></div>`).join("");
   return `<div class="vin dwrap">
     <div class="dback"><div class="dback-in">${art(item, true, true)}</div>${item.trailer_youtube_id ? `<button class="dbanner-trailer" data-a="trailer" data-id="${esc(id)}" aria-label="${t("watchTrailer")}"><span class="dbanner-trailer-ic">${ic("play")}</span><span>${t("watchTrailer")}</span></button>` : ""}</div>
     <div class="dtop"><button class="btn s sm" data-a="back"><span class="flip">${ic("chevL")}</span>${t("back")}</button></div>
@@ -4121,7 +4127,6 @@ async function vDetails(id, mediaType) {
       <p>${esc(item.overview || "")}</p>
       ${credits ? `<div class="credits">${credits}</div>` : ""}
       <div class="acts"><button class="btn p lg" data-a="watch" data-id="${esc(id)}"${playEp}>${ic("play")}${playLabel}</button>
-      ${item.trailer_youtube_id ? `<button class="btn s lg" data-a="trailer" data-id="${esc(id)}">${ic("film")}${t("watchTrailer")}</button>` : ""}
       <button class="btn s lg" data-a="dl" data-id="${esc(id)}"${playEp}>${ic("download")}${nx ? t("downloadEp") : t("download")}</button></div>
       <div class="acts sub">
       ${isLikelyAnime(item) ? `<select class="sel" data-a="anime-lib-status" data-id="${esc(id)}" aria-label="${t("animeLibrary")}">
@@ -4130,7 +4135,6 @@ async function vDetails(id, mediaType) {
         </select>` : `<button class="btn s" data-a="wl" data-id="${esc(id)}" aria-pressed="${inList(id)}">${ic(inList(id) ? "check" : "plus")}${inList(id) ? t("inLib") : t("addLib")}</button>
       <button class="btn s ${inWatched(id) ? "on" : ""}" data-a="watched" data-id="${esc(id)}" aria-pressed="${inWatched(id)}">${ic("eye")}${t("watchedList")}</button>`}
       <button class="btn s ${inFavs(id) ? "on" : ""}" data-a="fav" data-id="${esc(id)}" aria-pressed="${inFavs(id)}">${ic("heart")}${t("favorite")}</button>
-      <button class="btn s ${inNotInt(id) ? "on" : ""}" data-a="notint" data-id="${esc(id)}" aria-pressed="${inNotInt(id)}">${ic("eyeOff")}${t("notInterested")}</button>
       </div>
       ${extRatingsHtml(item)}
       ${inProg ? `<div class="dprog">${progressBar(inProg, "wide")}<small>${t("resume")}${inProg.label ? " · " + esc(inProg.label) : ""} · ${fmtTime(inProg.pos)}${inProg.dur ? " / " + fmtTime(inProg.dur) + " · " + t("timeLeft")(fmtTime(Math.max(0, inProg.dur - inProg.pos))) : ""}</small></div>` : ""}
@@ -4138,7 +4142,7 @@ async function vDetails(id, mediaType) {
     <div class="dbody">
       <div class="dtabs">${tabs.map(([k, l], i) =>
         `<button class="${i ? "" : "on"}" data-a="dscroll" data-t="${k}">${l}</button>`).join("")}</div>
-      <div class="sec" id="sec-ov"><h3>${t("details")}</h3><div class="kv">${kv.map(([k, v]) => `<div><small>${k}</small><b>${esc(v)}</b></div>`).join("")}</div></div>
+      <div class="sec" id="sec-ov"><h3>${t("details")}</h3><div class="kv">${kv.map(([k, v, names, act]) => `<div><small>${k}</small><b>${names?.length && act ? nameLinks(names, act) : esc(v)}</b></div>`).join("")}</div></div>
       ${seasons.length ? episodesSectionHtml(item, seasons) : ""}
       ${item.trailer_youtube_id ? `<div class="sec" id="sec-tr"><h3>${t("trailersExtras")}</h3>
         <div class="car"><button class="tc" data-a="trailer" data-id="${esc(id)}">
@@ -4189,7 +4193,7 @@ function openCharModal(name, workId, character, idx) {
   modal(`<div class="char-modal">
     <div class="cav big" data-cast-name="${esc(name)}">${(info.photo || photo0) ? `<img src="${esc(info.photo || photo0)}" alt="" onerror="this.remove()">` : ""}${esc(initials)}</div>
     <h3>${esc(character || entry?.character || name)}</h3>
-    ${(character || entry?.character) ? `<p class="char-actor">${esc(info.voice ? t("voiceBy") : t("playedBy"))} ${esc(name)}</p>` : ""}
+    ${(character || entry?.character) ? `<p class="char-actor">${esc(info.voice ? t("voiceBy") : t("playedBy"))} <button class="name-link" data-a="person-works" data-name="${esc(name)}">${esc(name)}</button></p>` : ""}
     ${info.native ? `<p class="char-native">${esc(info.native)}</p>` : ""}
     ${facts.length ? `<div class="char-facts">${facts.map(([k, v]) => `<span><small>${esc(k)}</small><b>${esc(v)}</b></span>`).join("")}</div>` : ""}
     <h4 class="char-bio-h">${t("aboutCharacter")}</h4>
@@ -4200,7 +4204,7 @@ function openCharModal(name, workId, character, idx) {
       <div class="tx"><b>${esc(w.title)}</b><small>${kindLabel(w)}${w.year ? " · " + esc(w.year) : ""}</small></div>
       <button class="char-heart ${inFavChars(name, w.id) ? "on" : ""}" data-a="char-fav" data-name="${esc(name)}" data-id="${esc(w.id)}" aria-label="${t("favCharacters")}" aria-pressed="${inFavChars(name, w.id)}">${ic("heart")}</button>
     </div>`).join("")}</div>
-    <div class="ma"><button class="btn p" data-a="close">${t("gotIt")}</button></div></div>`, true);
+    <div class="ma"><button class="btn s" data-a="person-works" data-name="${esc(name)}">${t("allWorks")(esc(name))}</button><button class="btn p" data-a="close">${t("gotIt")}</button></div></div>`, true);
   loadCastPhotos();
   if (!info.bio) {
     // Last resort at open time: Jikan character search by exact name
@@ -4222,6 +4226,125 @@ function openCharModal(name, workId, character, idx) {
     })();
   }
 }
+
+// ---------- studio / person works page ----------
+// Clicking a studio, director, writer or actor name opens every
+// work we can really attribute to them: AniList for studios and
+// anime staff/voice actors, Wikidata (IMDb-id works where they are
+// cast/director/writer) for live-action people, merged with local
+// catalogue copies that already credit the name. Nothing invented:
+// an empty result says so honestly.
+let worksCtx = null;
+const nameEq = (a, b) => String(a || "").trim().toLowerCase()
+  === String(b || "").trim().toLowerCase();
+function localWorksFor(kind, name) {
+  const out = [];
+  for (const i of itemIndex().values()) {
+    const hit = kind === "studio" ? nameEq(i.studio, name)
+      : [...(i.cast || []), ...(i.directors || []), ...(i.writers || [])]
+          .some((n) => nameEq(n, name));
+    if (hit) out.push(i);
+  }
+  return out;
+}
+async function studioWorksViaAniList(name) {
+  const d = await anilistRaw(
+    `query ($s: String) { Studio(search: $s) { id name media(isMain: true, sort: POPULARITY_DESC, perPage: 36) { nodes { isAdult ${ANILIST_FIELDS} } } } }`,
+    { s: name }, "studio works");
+  const st = d?.Studio;
+  if (!st || !nameEq(st.name, name)) return [];
+  return (st.media?.nodes || []).filter((m) => m && !m.isAdult)
+    .map(anilistItem).filter(Boolean);
+}
+async function personWorksViaAniList(name) {
+  const d = await anilistRaw(
+    `query ($s: String) { Staff(search: $s) { id name { full } characterMedia(sort: POPULARITY_DESC, perPage: 36) { nodes { isAdult ${ANILIST_FIELDS} } } staffMedia(sort: POPULARITY_DESC, perPage: 36) { nodes { isAdult ${ANILIST_FIELDS} } } } }`,
+    { s: name }, "staff works");
+  const st = d?.Staff;
+  if (!st || !nameEq(st.name?.full, name)) return [];
+  const nodes = [...(st.characterMedia?.nodes || []),
+    ...(st.staffMedia?.nodes || [])];
+  return nodes.filter((m) => m && !m.isAdult).map(anilistItem).filter(Boolean);
+}
+async function personWorksViaWikidata(name) {
+  const search = await malFetchJson(
+    "https://www.wikidata.org/w/api.php?action=wbsearchentities&format=json&language=en&type=item&limit=5&search="
+    + encodeURIComponent(name));
+  const hit = (search?.search || []).find((r) => nameEq(r.label, name))
+    || (search?.search || [])[0];
+  if (!hit?.id || !/^Q\d+$/.test(hit.id)) return [];
+  const q = `SELECT ?imdb ?workLabel ?year ?image ?type WHERE {
+    ?work wdt:P345 ?imdb.
+    { ?work wdt:P161 wd:${hit.id} } UNION { ?work wdt:P57 wd:${hit.id} }
+    UNION { ?work wdt:P58 wd:${hit.id} }
+    OPTIONAL { ?work wdt:P577 ?date. BIND(YEAR(?date) AS ?year) }
+    OPTIONAL { ?work wdt:P18 ?image }
+    OPTIONAL { ?work wdt:P31 ?type }
+    SERVICE wikibase:label { bd:serviceParam wikibase:language "en". }
+  } LIMIT 120`;
+  const d = await malFetchJson("https://query.wikidata.org/sparql?format=json&query="
+    + encodeURIComponent(q));
+  const byImdb = new Map();
+  for (const b of d?.results?.bindings || []) {
+    const imdb = b.imdb?.value, title = b.workLabel?.value;
+    if (!/^tt\d+$/.test(imdb || "") || !title || /^Q\d+$/.test(title)) continue;
+    const isSeries = /Q5398426|Q1259759|Q15416/.test(b.type?.value || "");
+    const prev = byImdb.get(imdb);
+    const row = { id: imdb, title,
+      year: b.year?.value ? String(b.year.value) : (prev?.year || null),
+      media_type: isSeries ? "series" : (prev?.media_type || "movie"),
+      kind: isSeries ? "Series" : "Movie", rating: null, overview: null,
+      poster_url: prev?.poster_url || b.image?.value || null,
+      backdrop_url: null, genres: [], cast: [name], directors: [],
+      writers: [], trailer_youtube_id: null, logo_url: null };
+    byImdb.set(imdb, row);
+  }
+  return [...byImdb.values()]
+    .sort((a, b) => (parseInt(b.year) || 0) - (parseInt(a.year) || 0))
+    .slice(0, 48);
+}
+async function loadWorks() {
+  const ctx = worksCtx;
+  if (!ctx || ctx.items) return;
+  let found = [];
+  try {
+    found = ctx.kind === "studio"
+      ? await studioWorksViaAniList(ctx.name)
+      : [...await personWorksViaAniList(ctx.name).catch(() => []),
+         ...await personWorksViaWikidata(ctx.name).catch(() => [])];
+  } catch { found = []; }
+  if (worksCtx !== ctx) return;
+  const merged = uniqItems([...localWorksFor(ctx.kind, ctx.name), ...found]);
+  for (const i of merged) relatedItemIndex.set(i.id, i);
+  mergeItems(merged);
+  ctx.items = merged;
+  if (view === "works") render();
+}
+function openWorks(kind, name) {
+  if (!name) return;
+  closeModal(); closeTrailerModal();
+  worksCtx = { kind, name, items: null };
+  view = "works";
+  render();
+}
+function vWorks() {
+  const ctx = worksCtx;
+  if (!ctx) return Empty("alert", t("noMatch"), t("noMatchBody"),
+    `<button class="btn p sm" data-a="nav" data-to="home">${t("home")}</button>`);
+  const head = `<div class="works-head">
+    <button class="btn s sm" data-a="back"><span class="flip">${ic("chevL")}</span>${t("back")}</button>
+    <small>${ctx.kind === "studio" ? t("studio") : t("castCrew")}</small>
+    <h1>${esc(ctx.kind === "studio" ? t("worksByStudio")(ctx.name) : t("worksByPerson")(ctx.name))}</h1>
+    <p>${ctx.kind === "studio" ? t("studioWorksSub") : t("personWorksSub")}${ctx.items ? ` · ${t("worksCount")(ctx.items.length)}` : ""}</p></div>`;
+  if (!ctx.items)
+    return `<div class="vin">${head}<p class="src-note">${t("worksLoading")}</p>
+      <div class="grid">${Array.from({ length: 12 }, () => `<div class="sk" style="aspect-ratio:2/3"></div>`).join("")}</div></div>`;
+  if (!ctx.items.length)
+    return `<div class="vin">${head}${Empty("search", t("worksEmpty"), t("worksEmptyBody"),
+      `<button class="btn p sm" data-a="nav" data-to="discover">${t("discoverTitles")}</button>`)}</div>`;
+  return `<div class="vin">${head}${Grid(ctx.items)}</div>`;
+}
+
 // ---------- profile (Google account + local lists/stats) ----------
 // Identity comes from the existing Google sign-in (mivo-google:
 // name/email/picture). Lists, history and stats are the real local
@@ -8085,6 +8208,7 @@ async function render() {
   else if (["discover", "movies", "tv", "anime"].includes(view)) h = vDiscover();
   else if (view === "details") h = await vDetails(currentItem?.id, currentItem?.media_type);
   else if (view === "season") h = vSeasonPage();
+  else if (view === "works") h = vWorks();
   else if (view === "profile") h = vProfile();
   else if (view === "library") h = vLibrary();
   else if (view === "history") h = vHistory();
@@ -8102,6 +8226,7 @@ async function render() {
   v.onscroll = null;
   if (view === "details") { setupSpy(); loadCastPhotos(); loadMalBox(); loadImdbRating(); loadCharacters(); loadRelated(); }
   if (view === "season") { loadRelated(); loadMalBox(); loadImdbRating(); loadSeasonExtras(); }
+  if (view === "works") loadWorks();
   if (view === "library" || view === "profile") loadCastPhotos();
   if (view === "downloads") refreshDownloads();
   if (view === "extensions") {
@@ -8176,6 +8301,8 @@ document.addEventListener("click", async (e) => {
     },
     sidebar: () => { settings.collapsed = !settings.collapsed; saveSettings(); renderSide(); },
     back: () => go("home"),
+    "studio-works": () => openWorks("studio", el.dataset.name),
+    "person-works": () => openWorks("person", el.dataset.name),
     keys: () => shortcuts(),
     close: () => closeModal(),
     confirm: () => { closeModal(); confirmCb?.(); },
