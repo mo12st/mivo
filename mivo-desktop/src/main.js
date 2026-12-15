@@ -3288,7 +3288,7 @@ const castCardsHtml = (list, item) => { CAST_LISTS.set(normHistId(item.id), list
   return `<div class="cm" data-a="char-open" data-idx="${idx}" data-name="${esc(actor || character)}" data-character="${esc(character)}" data-id="${esc(item.id)}" tabindex="0" role="button" title="${esc(sub ? main + " — " + sub : main)}"><div class="cav" ${c.photo ? "" : `data-cast-name="${esc(actor || character)}"`} style="background:linear-gradient(135deg,#28282D,#202024)">${c.photo ? `<img src="${esc(c.photo)}" alt="" loading="lazy" onerror="this.remove()">` : ""}${esc(initials)}</div><b>${esc(main)}</b>${sub ? `<span class="cm-actor">${esc(sub)}</span>` : ""}${c.role ? `<span class="cm-role">${esc(c.role)}</span>` : ""}<button class="char-heart ${inFavChars(actor || character, item.id) ? "on" : ""}" data-a="char-fav" data-name="${esc(actor || character)}" data-character="${esc(character)}" data-id="${esc(item.id)}" aria-label="${t("favCharacters")}" aria-pressed="${inFavChars(actor || character, item.id)}">${ic("heart")}</button></div>`;
 }).join(""); };
 async function charactersViaAniList(item) {
-  const fields = "characters(sort:ROLE,perPage:25){edges{role node{name{full native} image{large} description(asHtml:false) age gender dateOfBirth{year month day} bloodType favourites} voiceActors(language:JAPANESE){name{full} image{large}}}}";
+  const fields = "characters(sort:ROLE,perPage:25){edges{role node{id name{full native} image{large} description(asHtml:false) age gender dateOfBirth{year month day} bloodType favourites} voiceActors(language:JAPANESE){name{full} image{large}}}}";
   let arg = null;
   const m = String(item.id).match(/^anilist:(\d+)$/);
   if (m) arg = `id:${m[1]}`;
@@ -3310,8 +3310,9 @@ async function charactersViaAniList(item) {
   }
   const d = await malFetchJson("https://graphql.anilist.co", { method: "POST",
     headers: { "Content-Type": "application/json", Accept: "application/json" },
-    body: JSON.stringify({ query: `query{Media(${arg},type:ANIME){${fields}}}` }) });
-  return (d?.data?.Media?.characters?.edges || []).map((e) => ({
+    body: JSON.stringify({ query: `query{Media(${arg},type:ANIME){idMal ${fields}}}` }) });
+  const malId = d?.data?.Media?.idMal || item.mal_id || null;
+  return (d?.data?.Media?.characters?.edges || []).map((e) => ({ _malId: malId, _anilistCharId: e.node?.id || null,
     character: e.node?.name?.full || null,
     actor: e.voiceActors?.[0]?.name?.full || null,
     photo: e.node?.image?.large || e.voiceActors?.[0]?.image?.large || null,
@@ -3321,6 +3322,56 @@ async function charactersViaAniList(item) {
     favourites: e.node?.favourites || null, native: e.node?.name?.native || null,
     birthday: e.node?.dateOfBirth?.month ? `${e.node.dateOfBirth.day || ""}/${e.node.dateOfBirth.month}${e.node.dateOfBirth.year ? "/" + e.node.dateOfBirth.year : ""}` : null,
     voice: true })).filter((c) => c.character);
+}
+
+// Jikan (public MyAnimeList API) character fallback: AniList is the
+// only bio source for anime, so when it is blocked, rate-limited or
+// a character description is empty, MAL character "about" text fills
+// the gap. MAL lists names as "Family, Given" — match on token sets.
+const charNameKey = (v) => String(v || "").toLowerCase()
+  .replace(/[^a-z0-9 ]/g, " ").split(/\s+/).filter(Boolean).sort().join(" ");
+async function jikanCharAbout(malCharId) {
+  const d = await malFetchJson(`https://api.jikan.moe/v4/characters/${malCharId}`);
+  return cleanBio(d?.data?.about);
+}
+async function charactersViaJikan(item, malId) {
+  if (!malId) { try { malId = (await malLookup(item))?.malId; } catch { /* none */ } }
+  if (!malId) return [];
+  const d = await malFetchJson(`https://api.jikan.moe/v4/anime/${malId}/characters`);
+  const rows = (d?.data || []).slice(0, 25).map((e) => {
+    const va = (e.voice_actors || []).find((v) => v.language === "Japanese")
+      || (e.voice_actors || [])[0];
+    const raw = e.character?.name || "";
+    const character = raw.includes(",")
+      ? raw.split(",").map((x) => x.trim()).reverse().join(" ") : raw;
+    return { character, actor: va?.person?.name || null, voice: true,
+      photo: e.character?.images?.jpg?.image_url || null,
+      role: e.role || null, _malCharId: e.character?.mal_id || null,
+      _malId: malId };
+  }).filter((c) => c.character);
+  // Fill bios for the first rows only, in small batches, so a slow
+  // Jikan never stalls Details (rate limit is ~3 req/s).
+  for (let i = 0; i < Math.min(rows.length, 12); i += 3) {
+    await Promise.all(rows.slice(i, i + 3).map(async (r) => {
+      if (r._malCharId) { try { r.bio = await jikanCharAbout(r._malCharId); } catch { /* keep */ } }
+    }));
+  }
+  return rows;
+}
+// Fill missing bios/facts on AniList rows from Jikan by name match.
+async function fillBiosViaJikan(item, rows) {
+  const missing = rows.filter((c) => c.character && !c.bio);
+  if (!missing.length) return rows;
+  let extra = [];
+  try { extra = await charactersViaJikan(item, rows.find((c) => c._malId)?._malId); }
+  catch { return rows; }
+  const byKey = new Map(extra.map((c) => [charNameKey(c.character), c]));
+  for (const r of missing) {
+    const hit = byKey.get(charNameKey(r.character));
+    if (hit?.bio) r.bio = hit.bio;
+    if (hit && !r.photo) r.photo = hit.photo;
+  }
+  return rows;
 }
 async function charactersViaTvMaze(item) {
   const show = await malFetchJson("https://api.tvmaze.com/singlesearch/shows?q="
@@ -3368,19 +3419,23 @@ async function charactersViaWikidata(item) {
   return [...byActor.values()];
 }
 async function charactersFor(item) {
-  const key = normHistId(item.id) + "|" + (settings.lang === "ar" ? "ar" : "en");
+  const key = "v3|" + normHistId(item.id) + "|" + (settings.lang === "ar" ? "ar" : "en");
   const cache = store("mivo-characters-cache", {});
   const hit = cache[key];
   if (hit && Date.now() - hit.at < 7 * 86400000) return hit.data;
   let found = [];
   const tries = isLikelyAnime(item)
-    ? [charactersViaAniList]
+    ? [charactersViaAniList, charactersViaJikan]
     : item.media_type === "series"
       ? [charactersViaTvMaze, charactersViaWikidata]
       : [charactersViaWikidata];
   for (const fn of tries) {
     try { found = await fn(item); } catch { found = []; }
     if (found.some((c) => c.character)) break;
+  }
+  // AniList rows with empty descriptions get MAL bios filled in.
+  if (isLikelyAnime(item) && found.some((c) => c.character && !c.bio)) {
+    try { found = await fillBiosViaJikan(item, found); } catch { /* keep rows */ }
   }
   if (!found.length) return null;
   // Merge with the known cast: enriched rows first in cast order,
@@ -3820,7 +3875,7 @@ function openCharModal(name, workId, character, idx) {
     ${info.native ? `<p class="char-native">${esc(info.native)}</p>` : ""}
     ${facts.length ? `<div class="char-facts">${facts.map(([k, v]) => `<span><small>${esc(k)}</small><b>${esc(v)}</b></span>`).join("")}</div>` : ""}
     <h4 class="char-bio-h">${t("aboutCharacter")}</h4>
-    <p class="char-bio">${esc(info.bio || t("noBio"))}</p>
+    <p class="char-bio" id="char-bio">${esc(info.bio || t("loadingCharacters"))}</p>
     <p>${t("knownAppearances")}</p>
     <div class="char-works">${list.map((w) => `<div class="row">
       <div class="th" data-a="char-work" data-id="${esc(w.id)}" data-type="${esc(w.media_type || "movie")}" style="cursor:pointer">${art(w, true)}</div>
@@ -3829,6 +3884,25 @@ function openCharModal(name, workId, character, idx) {
     </div>`).join("")}</div>
     <div class="ma"><button class="btn p" data-a="close">${t("gotIt")}</button></div></div>`, true);
   loadCastPhotos();
+  if (!info.bio) {
+    // Last resort at open time: Jikan character search by exact name
+    // (covers stale lists / Library favorites opened cold).
+    (async () => {
+      let bio = null;
+      try {
+        const q = character || entry?.character || name;
+        const d = await malFetchJson("https://api.jikan.moe/v4/characters?limit=5&q="
+          + encodeURIComponent(q));
+        const hit = (d?.data || []).find((c) =>
+          charNameKey(c.name) === charNameKey(q));
+        bio = cleanBio(hit?.about)
+          || (hit?.mal_id ? await jikanCharAbout(hit.mal_id) : null);
+      } catch { bio = null; }
+      const el = document.getElementById("char-bio");
+      if (el) el.textContent = bio || t("noBio");
+      if (bio) info.bio = bio;
+    })();
+  }
 }
 // ---------- profile (Google account + local lists/stats) ----------
 // Identity comes from the existing Google sign-in (mivo-google:
