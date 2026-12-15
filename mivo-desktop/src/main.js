@@ -4451,7 +4451,7 @@ function paintWatchPage() {
     <div class="watch-head">
       <button class="btn s sm" data-a="pclose"><span class="flip">${ic("chevL")}</span>${t("back")}</button>
       <b class="watch-head-title">${esc(item.title)}${episode ? ` · S${episode.season} E${episode.episode}` : ""}</b>
-      <div class="sp" style="flex:1"></div>${modeSwitchHtml()}</div>
+      </div>
     <div class="watch-grid">
       <div class="watch-main">
         <div class="watch-slot" id="watch-slot">${art(item, true)}</div>
@@ -4621,7 +4621,7 @@ async function autoPlay(item, episode = null, opts = {}) {
   el.innerHTML = `<div class="ov l" style="display:grid"><div class="in"><div class="spin"></div><p>${t("findingBest")}</p><p id="find-progress">${t("findingProgress")("0.0", 0)}</p></div></div>
     <div class="top"><button class="pib" data-a="pclose" aria-label="${t("back")}"><span class="flip">${ic("chevL")}</span></button>
       <div><h4>${esc(item.title)}${episode ? " · " + esc(epLabelOf(episode, item)) : ""}</h4></div>
-      <div class="sp" style="flex:1"></div>${modeSwitchHtml(true)}</div>`;
+    </div>`;
   syncWatchRect();
   const onProgress = (ms, n) => {
     const box = $("#find-progress");
@@ -4832,7 +4832,7 @@ async function openPlayer(item, opts = {}) {
   el.className = "pl show ready " + modeClass();
   el.innerHTML = `<div class="top"><button class="pib" data-a="pclose" aria-label="${t("back")}"><span class="flip">${ic("chevL")}</span></button>
       <div><h4>${esc(full.title)}</h4></div>
-      <div class="sp" style="flex:1"></div>${modeSwitchHtml(true)}</div>
+    </div>
     <div class="ov e" style="display:grid"><div class="in"><div class="eic2">${ic("alert")}</div>
       <h3>${t("noStream")}</h3><p>${t("noStreamBody")}</p>
       <button class="btn p" data-a="psettings">${t("addStream")}</button></div></div>`;
@@ -4845,19 +4845,25 @@ function renderEmbedPlayer(item, url, opts = {}) {
   el.className = "pl show ready on embed " + modeClass() + (playerMini ? " mini" : "");
   const freezeImg = opts.freeze ? `<img class="freeze" src="${opts.freeze}" alt="">` : "";
   const hasNext = opts.candidates && opts.candIdx + 1 < opts.candidates.length;
-  // Embed shows its own title/chrome — Mivo adds no title overlay here,
-  // only back + Sources + Next pills (auto-hidden with .top on idle).
+  // All Mivo controls live in ONE bottom bar (mode, audio/subtitles,
+  // sources, 8D, next) — nothing settings-like sits on top of the
+  // video. The bar auto-hides on idle like the direct player.
   el.innerHTML = `<div class="vid" id="p-frame">
       <iframe src="${esc(url)}" sandbox="allow-scripts allow-same-origin allow-presentation allow-forms" allow="autoplay; encrypted-media; fullscreen; picture-in-picture" allowfullscreen referrerpolicy="origin"></iframe>${freezeImg}</div>
-    <div class="top"><button class="pib" data-a="pclose" aria-label="${t("back")}"><span class="flip">${ic("chevL")}</span></button>
+    <div class="ctl embed-ctl"><div class="crow">
+      <button class="pib nb" data-a="pclose" data-tip="${t("back")}" aria-label="${t("back")}"><span class="flip">${ic("chevL")}</span></button>
       <div class="sp" style="flex:1"></div>${modeSwitchHtml(true)}
-      ${opts.candidates ? `<button class="btn s sm" id="p-sources">${t("sources")}</button>` : ""}
-      <button class="btn s sm" id="p-8d-embed" title="${esc(t("audio8dEmbed"))}">8D</button>
-      ${hasNext ? `<button class="btn s sm" id="p-next">${t("nextServer")}</button>` : ""}</div>${miniBarHtml(item, true)}`;
+      <button class="pib nb" id="p-audiosubs-embed" data-tip="${t("audioSubs")}" aria-label="${t("audioSubs")}">${ic("subs")}</button>
+      ${opts.candidates ? `<button class="pib nb" id="p-sources" data-tip="${t("sources")}" aria-label="${t("sources")}">${ic("layers")}</button>` : ""}
+      <button class="pib nb qbtn" id="p-8d-embed" data-tip="8D" aria-label="8D" title="${esc(t("audio8dEmbed"))}"><span>8D</span></button>
+      ${hasNext ? `<button class="pib nb" id="p-next" data-tip="${t("nextServer")}" aria-label="${t("nextServer")}">${ic("next")}</button>` : ""}
+    </div></div>${miniBarHtml(item, true)}`;
   syncWatchRect();
   const srcBtn = $("#p-sources"); if (srcBtn) srcBtn.onclick = openCandidateSheet;
   const nextBtn = $("#p-next");
   if (nextBtn) nextBtn.onclick = () => { toast(t("switchingServer"), "play"); playCandidate(opts.candIdx + 1); };
+  const embedAS = $("#p-audiosubs-embed");
+  if (embedAS) embedAS.onclick = () => toast(t("embedSubsNote"), "alert");
   const embed8d = $("#p-8d-embed");
   if (embed8d) embed8d.onclick = () => toast(t("audio8dEmbed"), "alert");
   if (settings.audio8d) toast(t("audio8dEmbed"), "alert");
@@ -4917,7 +4923,7 @@ function renderVideoPlayer(item, url, opts = {}) {
     <div class="nextup" id="p-nextup" hidden></div>
     <div class="top"><button class="pib" data-a="pclose" aria-label="${t("back")}"><span class="flip">${ic("chevL")}</span></button>
       <div><h4>${esc(item.title)}${item.episode_label ? " · " + esc(item.episode_label) : ""}</h4><small>${kindLabel(item)}${item.year ? " · " + esc(item.year) : ""} <span class="qbadge" id="p-qbadge">${opts.candidates?.[opts.candIdx] && qNum(opts.candidates[opts.candIdx]) ? qNum(opts.candidates[opts.candIdx]) + "p" : ""}</span></small></div>
-      <div class="sp" style="flex:1"></div>${modeSwitchHtml(true)}</div>
+    </div>
     <div class="ov l"><div class="in"><div class="spin"></div><p>${t("loading")}</p><div class="ldb"><i></i></div></div></div>
     <div class="ov e"><div class="in"><div class="eic2">${ic("alert")}</div><h3>${t("streamFail")}</h3>
       <div style="display:flex;gap:10px"><button class="btn p" data-a="psettings">${t("settings")}</button>
@@ -4932,7 +4938,7 @@ function renderVideoPlayer(item, url, opts = {}) {
         <div class="vol"><button class="pib nb" id="p-mute" aria-label="Mute">${ic("vol")}</button>
           <input type="range" id="p-vol" min="0" max="100" value="100" aria-label="Volume"></div>
         <span class="tm" id="p-time">0:00 / 0:00</span>
-        <div class="sp" style="flex:1"></div>
+        <div class="sp" style="flex:1"></div>${modeSwitchHtml(true)}
         <button class="pib nb" id="p-audiosubs" data-tip="${t("audioSubs")}" aria-label="${t("audioSubs")}">${ic("subs")}</button>
         ${opts.candidates ? `<button class="pib nb" id="p-sources" data-tip="${t("sources")}" aria-label="${t("sources")}">${ic("layers")}</button>` : ""}
         ${opts.candidates && opts.candIdx + 1 < opts.candidates.length ? `<button class="pib nb" id="p-next" data-tip="${t("nextServer")}" aria-label="${t("nextServer")}">${ic("next")}</button>` : ""}

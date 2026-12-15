@@ -825,3 +825,11 @@ body.density-compact .grp{margin-bottom:12px}
 .lazy-rail{min-height:calc(var(--card-w)*1.5 + 150px)}
 
 img.deferred-art{background:transparent}
+
+/* Player controls: one uncrowded bottom bar; top keeps back+title only */
+.pl.embed .ctl.embed-ctl{padding:44px 20px 10px;pointer-events:none}
+.pl.embed .ctl.embed-ctl .crow{pointer-events:auto;background:rgba(16,16,18,.88);border:1px solid rgba(255,255,255,.12);border-radius:999px;padding:4px 8px;box-shadow:0 10px 30px rgba(0,0,0,.5)}
+.pl.mode-watch.embed .ctl.embed-ctl{padding:36px 12px 8px}
+.pl .crow .pmode-seg{margin-inline:4px}
+.pl.mode-watch .crow #p-bookmark,.pl.mode-watch .crow #p-mini{display:none}
+@media(max-width:900px){.pl .crow #p-bookmark,.pl .crow #p-mini{display:none}.pl .crow .tm{display:none}}
