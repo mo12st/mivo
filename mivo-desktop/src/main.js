@@ -6586,6 +6586,12 @@ async function popOutMini() {
     await invoke("open_mini_player", { payload: JSON.stringify(payload) });
   } catch { miniPopping = false; return false; }
   miniPopping = false;
+  // Expanded/closed again while the window was opening: don't
+  // kill the restored player or leave an orphan mini behind.
+  if (!playerMini) {
+    invoke("mini_close", { position: 0, expand: false }).catch(() => {});
+    return true;
+  }
   miniReturn = { item, episode, candIdx: playCtx?.idx ?? 0,
     url, embed: payload.embed, hls: payload.hls };
   if (v && item) saveProgress(item, episode, v.currentTime || 0, v.duration || 0);
@@ -6608,25 +6614,27 @@ window.__TAURI__?.event?.listen?.("mini-closed", (e) => {
 function minimizePlayer() {
   const el = $("#player");
   if (!el.classList.contains("show") || miniPopping) return;
-  if (invoke) {
-    // Pop out above all apps; in-app corner mini is only the
-    // fallback if the desktop window cannot be created.
-    playerMini = true;
-    popOutMini().then((ok) => {
-      if (!ok && $("#player").classList.contains("show")) shrinkToMini();
-      else if (!ok) playerMini = false;
-    });
-    return;
-  }
+  // Shrink synchronously FIRST. The pop-out below is async, and
+  // leaving the player at its watch-page rect while it runs pins
+  // a huge overlay (with its black video box) over whatever page
+  // the user navigated to. The corner mini is also the fallback
+  // if the desktop window cannot be created.
   shrinkToMini();
+  if (invoke) {
+    popOutMini().then((ok) => {
+      if (!ok && !$("#player").classList.contains("show")) playerMini = false;
+    });
+  }
 }
 function shrinkToMini() {
   const el = $("#player");
   if (!el.classList.contains("show")) return;
   playerMini = true;
+  // Drop the inline watch-page rect before going mini, or it
+  // overrides the mini size/position and the player stays huge.
+  clearWatchRect();
   el.classList.add("mini");
   el.classList.remove("idle");
-  clearWatchRect();
   if (document.fullscreenElement) document.exitFullscreen?.().catch(() => {});
   if (fsByPlayer) setWindowFullscreen(false);
   // Minimizing out of the watch page lands on Details underneath;
