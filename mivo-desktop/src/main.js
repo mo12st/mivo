@@ -394,7 +394,7 @@ const STR = {
     srcSummary:(tried,total,found,noDom)=>`Tried ${tried} of ${total} sources · ${found} found streams${noDom?` · ${noDom} with no known site`:""}`,
     srcStillSearching:"Still searching the rest in the background — new streams appear here.",
     stQueued:"Queued",stSearching:"Searching…",stFound:(n)=>`Found ${n} stream${n===1?"":"s"}`,stNoResults:"No match for this title",stFailed:"Site did not respond",stNoDomain:"No known site domain",stGuessed:"guessed domain",stReady:"Ready to play",subAuto:"Arabic subtitles load automatically when available.",subSearching:"Searching subtitles…",currentState:"Current",
-    skipIntro:"Skip Intro",skipRecap:"Skip Recap",skipIntroSet:"Skip Intro / Recap",skipIntroBody:"Show a skip button during intros and recaps. The intro end is learned per series from your seeks.",
+    skipIntro:"Skip Intro",skipRecap:"Skip Recap",skipEnding:"Skip Ending",skipIntroSet:"Skip Intro / Recap",skipIntroBody:"Show a skip button only during the real intro, recap or ending (exact AniSkip timings for anime). It never appears over a normal scene.",
     autoplayNext:"Autoplay next episode",autoplayNextBody:"Show a countdown at the end of an episode and start the next one automatically.",
     nextEpIn:(n)=>`Next episode in ${n}`,playNow:"Play now",nextEpisode:"Next episode",prevEpisode:"Previous episode",resumedAt:(x)=>`Resumed at ${x}`,timeLeft:(x)=>`${x} left`,
     subStyle:"Subtitle appearance",subSize:"Size",subColor:"Color",subBg:"Background",subPos:"Position",subDelay:"Delay",subPreview:"The quick brown fox jumps over the lazy dog.",
@@ -566,7 +566,7 @@ const STR = {
     srcSummary:(tried,total,found,noDom)=>`اتجرّب ${tried} من ${total} مصدر · ${found} لقوا روابط${noDom?` · ${noDom} من غير موقع معروف`:""}`,
     srcStillSearching:"لسه بندور في الباقي في الخلفية — الروابط الجديدة هتظهر هنا.",
     stQueued:"في الانتظار",stSearching:"جارٍ البحث…",stFound:(n)=>`لقى ${n} رابط`,stNoResults:"مفيش نتيجة للعنوان ده",stFailed:"الموقع مردّش",stNoDomain:"مفيش دومين معروف للموقع",stGuessed:"دومين متخمّن",stReady:"جاهز للتشغيل",subAuto:"الترجمة العربي بتتحمّل تلقائيًا لو متاحة.",subSearching:"بندور على ترجمة…",currentState:"الحالي",
-    skipIntro:"تخطي المقدمة",skipRecap:"تخطي الملخص",skipIntroSet:"تخطي المقدمة / الملخص",skipIntroBody:"إظهار زرار تخطي أثناء المقدمة والملخص. نهاية المقدمة بتتعلّم لكل مسلسل من تقديمك.",
+    skipIntro:"تخطي المقدمة",skipRecap:"تخطي الملخص",skipEnding:"تخطي النهاية",skipIntroSet:"تخطي المقدمة / الملخص",skipIntroBody:"إظهار زرار تخطي بس وقت المقدمة أو الملخص أو النهاية الحقيقية (توقيتات AniSkip الدقيقة للأنمي). عمره ما بيظهر على مشهد عادي.",
     autoplayNext:"تشغيل الحلقة التالية تلقائيًا",autoplayNextBody:"إظهار عدّ تنازلي في نهاية الحلقة وبدء الحلقة اللي بعدها تلقائيًا.",
     nextEpIn:(n)=>`الحلقة التالية خلال ${n}`,playNow:"شغّل دلوقتي",nextEpisode:"الحلقة التالية",prevEpisode:"الحلقة السابقة",resumedAt:(x)=>`كملنا من ${x}`,timeLeft:(x)=>`باقي ${x}`,
     subStyle:"مظهر الترجمة",subSize:"الحجم",subColor:"اللون",subBg:"الخلفية",subPos:"الموضع",subDelay:"التأخير",subPreview:"الترجمة هتظهر بالشكل ده أثناء المشاهدة.",
@@ -1156,16 +1156,23 @@ const latestProgress = (item) => {
 const progressPct = (e) => e?.dur > 0 ? Math.min(100, Math.max(0, (e.pos / e.dur) * 100)) : 0;
 const progressBar = (e, cls = "") => e && progressPct(e) > 0
   ? `<span class="pbar ${cls}"><i style="width:${progressPct(e).toFixed(1)}%"></i></span>` : "";
-// Learned intro end per series (seconds), from the user's own seeks.
+// Learned intro segment per series, from the user's own seek: both
+// ends are stored, because an end alone would put the button over
+// the normal scene before the intro (his complaint). Legacy entries
+// stored only an end second; with no known start they are ignored
+// rather than guessed from 0:01.
 const learnedIntro = (item) => {
   const v = store("mivo-skip-intro", {})[normHistId(item?.id)];
-  return isFinite(v) && v > 5 ? v : null;
+  return v && isFinite(v.start) && isFinite(v.end)
+    && v.start >= 0 && v.end > v.start + 5 ? v : null;
 };
-function learnIntro(item, sec) {
-  if (!item?.id || !(sec > 5 && sec <= 360)) return;
+function learnIntro(item, from, to) {
+  if (!item?.id || !(from >= 0 && to > from + 30 && to <= 420)) return;
   const all = store("mivo-skip-intro", {});
-  if (Math.abs((all[normHistId(item.id)] || 0) - sec) < 3) return;
-  all[normHistId(item.id)] = Math.round(sec);
+  const prev = all[normHistId(item.id)];
+  if (prev && Math.abs((prev.start ?? -99) - from) < 3
+      && Math.abs((prev.end ?? -99) - to) < 3) return;
+  all[normHistId(item.id)] = { start: Math.round(from), end: Math.round(to) };
   try { localStorage.setItem("mivo-skip-intro", JSON.stringify(all)); } catch { /* quota */ }
   toast(t("skipPointSaved"), "check");
 }
@@ -3488,6 +3495,88 @@ async function malLookup(item) {
   }
   return data;
 }
+
+// ---------- AniSkip exact skip timings (anime) ----------
+// The skip button must appear only while the real OP/ED/recap is on
+// screen — never over the normal scene before it. AniSkip
+// (api.aniskip.com, no key) holds crowd-sourced start/end seconds
+// per MAL entry + episode; episodeLength is required so it can pick
+// the submission matching this encode. No data = no button, never a
+// guessed 90-second intro.
+const ANISKIP_TYPES = ["op", "mixed-op", "recap", "ed", "mixed-ed"];
+const seasonMarkerRe = (n) => {
+  const ord = { 2: "2nd", 3: "3rd" }[n] || `${n}th`;
+  const roman = { 2: "ii", 3: "iii", 4: "iv", 5: "v", 6: "vi" }[n];
+  const parts = [`season ${n}`, `${ord} season`, `part ${n}`];
+  if (roman) parts.push(roman);
+  return new RegExp(`(^| )(${parts.join("|")})( |$)`);
+};
+// MAL entry for this exact season. AniList entries are per-season, so
+// an anilist:/mal_id item is already exact. A Cinemeta series is one
+// entry for all seasons while MAL splits them, so season > 1 needs a
+// candidate whose title actually carries that season marker —
+// falling back to the season-1 entry would show season-1 timings on
+// season-2 scenes, which is the bug being fixed. No marker = null.
+async function aniskipMalId(item, ep) {
+  if (item.mal_id) return +item.mal_id;
+  const season = ep?.season || 1;
+  if (season <= 1) {
+    try { return (await malLookup(item))?.malId || null; } catch { return null; }
+  }
+  try {
+    const gql = "query ($s: String) { Page(perPage: 15) { media(search: $s, type: ANIME, sort: SEARCH_MATCH) { idMal title { romaji english native } synonyms seasonYear format } } }";
+    const data = await malFetchJson("https://graphql.anilist.co", { method: "POST",
+      headers: { "Content-Type": "application/json", Accept: "application/json" },
+      body: JSON.stringify({ query: gql,
+        variables: { s: `${item.title} Season ${season}` } }) });
+    const marker = seasonMarkerRe(season);
+    let best = null;
+    for (const m of data?.data?.Page?.media || []) {
+      if (!m.idMal) continue;
+      const titles = [m.title?.romaji, m.title?.english, m.title?.native,
+        ...(m.synonyms || [])].filter(Boolean);
+      if (!titles.some((x) => marker.test(" " + malNorm(x) + " "))) continue;
+      const score = malTitleScore(item, titles, null, m.format);
+      if (!best || score > best.score) best = { score, malId: m.idMal };
+    }
+    return best && best.score >= 40 ? best.malId : null;
+  } catch { return null; }
+}
+// Segments [{type,start,end}] for this episode, or [] when AniSkip
+// has none / the title is not anime. Cached: hits 30 days, misses
+// 3 days, keyed by MAL entry + episode; a cached answer fetched for
+// a very different encode length is refetched.
+async function fetchSkipSegments(item, ep, duration) {
+  if (!ep?.episode || !(duration > 60) || !isLikelyAnime(item)) return [];
+  const malId = await aniskipMalId(item, ep);
+  if (!malId) return [];
+  const key = `${malId}:${ep.episode}`;
+  const cache = store("mivo-aniskip", {});
+  const hit = cache[key];
+  if (hit && Math.abs((hit.len || 0) - duration) <= 45
+      && Date.now() - hit.at < (hit.segs?.length ? 30 : 3) * 86400000)
+    return hit.segs || [];
+  let segs = [];
+  try {
+    const qs = ANISKIP_TYPES.map((x) => `types[]=${x}`).join("&");
+    const d = await malFetchJson(
+      `https://api.aniskip.com/v2/skip-times/${malId}/${ep.episode}?${qs}`
+      + `&episodeLength=${Math.round(duration)}`);
+    segs = (d?.results || [])
+      .map((r) => ({ type: r.skipType,
+        start: r.interval?.startTime, end: r.interval?.endTime }))
+      .filter((x) => ANISKIP_TYPES.includes(x.type)
+        && isFinite(x.start) && isFinite(x.end)
+        && x.start >= 0 && x.end > x.start + 3 && x.end <= duration + 30)
+      .sort((a, b) => a.start - b.start);
+  } catch { return []; /* offline/404: no button, retry next play */ }
+  const next = { ...cache, [key]: { at: Date.now(), len: Math.round(duration), segs } };
+  const keys = Object.keys(next);
+  if (keys.length > 300) for (const k of keys.slice(0, keys.length - 300)) delete next[k];
+  try { localStorage.setItem("mivo-aniskip", JSON.stringify(next)); } catch { /* quota */ }
+  return segs;
+}
+
 const malFmt = (n) => n == null ? null
   : n >= 1e6 ? (n / 1e6).toFixed(1).replace(/\.0$/, "") + "M"
   : n >= 1e3 ? (n / 1e3).toFixed(1).replace(/\.0$/, "") + "K" : String(n);
@@ -5549,7 +5638,7 @@ function clearSourceCache() {
 }
 function clearHistoryData() {
   for (const k of ["mivo-history", "mivo-progress", "mivo-watchlog",
-    "mivo-bookmarks", "mivo-skip-intro"]) localStorage.removeItem(k);
+    "mivo-bookmarks", "mivo-skip-intro", "mivo-aniskip"]) localStorage.removeItem(k);
   progressCache = null;
 }
 const downloadJson = (name, obj) => {
@@ -7637,40 +7726,63 @@ function renderVideoPlayer(item, url, opts = {}) {
   const onUnload = () => savePos();
   window.addEventListener("beforeunload", onUnload);
 
-  // Skip Intro / Recap. Intro end is learned per series; recap is
-  // detected from subtitle cues ("previously on…" / Arabic equivalents).
+  // Skip Intro / Recap / Ending — exact segments only. Anime uses
+  // AniSkip start/end seconds for this episode; recap can also come
+  // from subtitle cues ("previously on…" / Arabic equivalents); a
+  // segment learned from his own seek is the last resort. There is
+  // deliberately NO default intro window: a normal opening scene is
+  // not an intro, so with no real segment there is no button.
   const skipBtn = $("#p-skip");
   let recapSeg = null, skipTarget = 0, suppressLearn = false;
-  const introEnd = () => learnedIntro(item) ?? 90;
+  let skipSegs = [], skipSegsAsked = false;
+  const skipLabel = (type) => type === "recap" ? t("skipRecap")
+    : type === "ed" || type === "mixed-ed" ? t("skipEnding") : t("skipIntro");
   function paintSkip() {
     if (!skipBtn) return;
     const now = video.currentTime;
     if (settings.skipIntro === false || !ep || video.ended || playerMini) {
       skipBtn.hidden = true; return;
     }
-    if (recapSeg && now >= recapSeg.start - 1 && now < recapSeg.end - 2) {
-      skipTarget = recapSeg.end;
-      skipBtn.textContent = t("skipRecap");
-      skipBtn.hidden = false;
-    } else if (now >= 1 && now < introEnd() - 2
-        && (!video.duration || video.duration > introEnd() + 120)) {
-      skipTarget = introEnd();
-      skipBtn.textContent = t("skipIntro");
-      skipBtn.hidden = false;
-    } else skipBtn.hidden = true;
+    const seg = skipSegs.find((x) => now >= x.start && now < x.end - 1)
+      || (recapSeg && now >= recapSeg.start && now < recapSeg.end - 1
+        ? { type: "recap", ...recapSeg } : null)
+      || (() => { const l = learnedIntro(item);
+          return l && now >= l.start && now < l.end - 1
+            ? { type: "op", ...l } : null; })();
+    if (!seg) { skipBtn.hidden = true; return; }
+    skipTarget = seg.end;
+    skipBtn.textContent = skipLabel(seg.type);
+    skipBtn.hidden = false;
   }
+  // AniSkip needs the real episode length to pick the right
+  // submission, so fetch once duration is known (usually at
+  // loadedmetadata, before the OP even starts). If the segments
+  // land mid-intro, the next timeupdate paints the button.
+  const ensureSkipSegs = () => {
+    if (skipSegsAsked || settings.skipIntro === false || !ep
+        || !(video.duration > 60)) return;
+    skipSegsAsked = true;
+    fetchSkipSegments(item, ep, video.duration)
+      .then((segs) => { skipSegs = segs; paintSkip(); })
+      .catch(() => { /* no segments: no button */ });
+  };
+  video.addEventListener("loadedmetadata", ensureSkipSegs);
+  video.addEventListener("durationchange", ensureSkipSegs);
+  ensureSkipSegs();
   skipBtn.onclick = () => {
-    suppressLearn = true; // jumping to the default must not "learn" it
+    suppressLearn = true; // the skip jump itself must not "learn" a segment
     scheduleSeek(skipTarget, 0);
     skipBtn.hidden = true;
     wake();
   };
   learnFromSeek = (from, to) => {
     if (suppressLearn) { suppressLearn = false; return; }
-    // A deliberate >30s forward seek inside the first 3 minutes marks
-    // where this series' intro ends.
-    if (ep && settings.skipIntro !== false && from < 180 && to - from > 30 && to <= 360)
-      learnIntro(item, to);
+    // A deliberate >30s forward seek inside the first 6 minutes
+    // teaches the segment he jumped over (start AND end), used only
+    // when AniSkip has nothing for this title.
+    if (ep && settings.skipIntro !== false && !skipSegs.length
+        && from < 360 && to - from > 30 && to <= 420)
+      learnIntro(item, from, to);
   };
   detectRecap = (cues) => {
     if (!cues?.length || recapSeg) return;
