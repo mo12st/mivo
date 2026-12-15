@@ -174,7 +174,7 @@ async function anilistSearchJS(q) {
   const ctl = new AbortController();
   const timer = setTimeout(() => ctl.abort(), 6000);
   try {
-    const gql = "query ($s: String) { Page(perPage: 12) { media(search: $s, type: ANIME, sort: SEARCH_MATCH) { id title { romaji english } coverImage { extraLarge large } bannerImage seasonYear averageScore episodes format description(asHtml: false) genres status } } }";
+    const gql = "query ($s: String) { Page(perPage: 12) { media(search: $s, type: ANIME, sort: SEARCH_MATCH) { id idMal title { romaji english } coverImage { extraLarge large } bannerImage seasonYear averageScore episodes format description(asHtml: false) genres status } } }";
     const r = await fetch("https://graphql.anilist.co", { method: "POST",
       headers: { "Content-Type": "application/json", Accept: "application/json" },
       body: JSON.stringify({ query: gql, variables: { s: q } }), signal: ctl.signal });
@@ -185,7 +185,7 @@ async function anilistSearchJS(q) {
       const title = m.title?.english || m.title?.romaji;
       if (!m.id || !title) return null;
       const isMovie = m.format === "MOVIE";
-      return { id: "anilist:" + m.id, title,
+      return { id: "anilist:" + m.id, mal_id: m.idMal || null, title,
         year: m.seasonYear ? String(m.seasonYear) : null,
         media_type: isMovie ? "movie" : "series",
         kind: isMovie ? "Movie" : "Series",
@@ -267,6 +267,7 @@ const STR = {
     all:"All",genre:"Genre",filter:"Filter",anyYear:"Any year",before2023:"Before 2023",anyRating:"Any rating",mostPop:"Most popular",topRated:"Top rated",newest:"Newest",az:"A–Z",reset:"Reset",
     titles:(n)=>`${n} title${n===1?"":"s"}`,noMatch:"No titles match",noMatchBody:"Try removing a filter or searching for something different.",clearFilters:"Clear all filters",
     back:"Back",cast:"Cast",moreLike:"More Like This",details:"Details",type:"Type",year:"Year",runtime:"Runtime",genres:"Genres",rating:"Rating",
+    malScore:"MAL score",malRank:"Rank",malPopularity:"Popularity",malMembers:"Members",malScoredBy:(n)=>`by ${n} users`,malOpen:"Open on MyAnimeList",malAdd:"Add to my MAL list",malSearch:"Search on MyAnimeList",malLoading:"Linking MyAnimeList…",malNotFound:"No confident MyAnimeList match for this title yet.",malScoreNa:"MAL score unavailable right now.",anilistScore:"AniList",
     movie:"Movie",series:"Series",favorite:"Favorite",addedLib:"Added to your library",removedLib:"Removed from your library",addedFav:"Added to favorites",removedFav:"Removed from favorites",
     watchlist:"Watchlist",favorites:"Favorites",overview:"Overview",libSub:"Your personal collection on this PC.",
     wlEmpty:"Your watchlist is empty",wlEmptyBody:"Tap the + on any title to save it for later.",favEmpty:"No favorites yet",favEmptyBody:"Mark titles you love with the heart on their details page.",
@@ -437,6 +438,7 @@ const STR = {
     all:"الكل",genre:"النوع",filter:"تصفية",anyYear:"أي سنة",before2023:"قبل 2023",anyRating:"أي تقييم",mostPop:"الأكثر شعبية",topRated:"الأعلى تقييمًا",newest:"الأحدث",az:"أ–ي",reset:"إعادة تعيين",
     titles:(n)=>`${n} عنوان`,noMatch:"لا توجد عناوين مطابقة",noMatchBody:"جرّب تشيل تصفية أو تبحث عن حاجة تانية.",clearFilters:"مسح كل التصفية",
     back:"رجوع",cast:"طاقم التمثيل",moreLike:"أعمال مشابهة",details:"التفاصيل",type:"النوع",year:"السنة",runtime:"المدة",genres:"الأنواع",rating:"التقييم",
+    malScore:"تقييم MAL",malRank:"الترتيب",malPopularity:"الشعبية",malMembers:"الأعضاء",malScoredBy:(n)=>`من ${n} مستخدم`,malOpen:"افتح على MyAnimeList",malAdd:"أضف لقائمتك على MAL",malSearch:"ابحث على MyAnimeList",malLoading:"بنربط MyAnimeList…",malNotFound:"لسه مفيش مطابقة أكيدة على MyAnimeList للعمل ده.",malScoreNa:"تقييم MAL مش متاح دلوقتي.",anilistScore:"AniList",
     movie:"فيلم",series:"مسلسل",favorite:"المفضلة",addedLib:"اتضاف لمكتبتك",removedLib:"اتشال من مكتبتك",addedFav:"اتضاف للمفضلة",removedFav:"اتشال من المفضلة",
     watchlist:"قائمة المشاهدة",favorites:"المفضلة",overview:"نظرة عامة",libSub:"مجموعتك الشخصية على الجهاز ده.",
     wlEmpty:"قائمة المشاهدة فاضية",wlEmptyBody:"دوس + على أي عنوان عشان تحفظه لبعدين.",favEmpty:"لا توجد مفضلة بعد",favEmptyBody:"علّم على العناوين اللي بتحبها بالقلب في صفحة التفاصيل.",
@@ -2611,6 +2613,165 @@ async function similarFor(item) {
   SIM_CACHE.set(key, ranked);
   return ranked;
 }
+
+// ---------- MyAnimeList link + score (anime details) ----------
+// AniList GraphQL maps a title to its MAL id (idMal); Jikan (the
+// public MAL API, no key) then supplies the real MAL score / rank /
+// members. Nothing is invented: if either hop fails the panel falls
+// back to a plain MAL search link, and an AniList percentage is only
+// ever shown labelled as AniList, never as a MAL score. Results are
+// cached 7 days so reopening Details is instant and Jikan's rate
+// limit is respected. All of this runs after Details paints.
+const malSearchUrl = (title) =>
+  "https://myanimelist.net/anime.php?q=" + encodeURIComponent(title || "");
+const isLikelyAnime = (i) => !!i && (String(i.id).startsWith("anilist:")
+  || (isAnime(i) && !((i.country && !/japan/i.test(i.country))
+    && !(i.language && /japanese/i.test(i.language)))));
+const malNorm = (x) => String(x || "").toLowerCase()
+  .replace(/[^a-z0-9\u3040-\u30ff\u4e00-\u9fff]+/g, " ").trim();
+function malTitleScore(item, titles, year, type) {
+  const want = malNorm(item.title), wt = new Set(want.split(" ").filter(Boolean));
+  let best = 0;
+  for (const raw of titles || []) {
+    const got = malNorm(raw);
+    if (!got) continue;
+    if (got === want) best = Math.max(best, 100);
+    else if (got.includes(want) || want.includes(got)) best = Math.max(best, 70);
+    else {
+      const gt = new Set(got.split(" ").filter(Boolean));
+      const hit = [...wt].filter((w) => gt.has(w)).length;
+      if (wt.size) best = Math.max(best, Math.round(60 * hit / Math.max(wt.size, gt.size)));
+    }
+  }
+  const y = parseInt(item.year, 10);
+  if (y && year) best += Math.abs(y - year) <= 1 ? 12 : Math.abs(y - year) > 3 ? -25 : 0;
+  if (type) best += (item.media_type === "movie") === /movie/i.test(type) ? 6 : -6;
+  return best;
+}
+async function malFetchJson(url, opts) {
+  const ctl = new AbortController();
+  const timer = setTimeout(() => ctl.abort(), 7000);
+  try {
+    const r = await fetch(url, { ...opts, signal: ctl.signal });
+    if (!r.ok) throw new Error("HTTP " + r.status);
+    return await r.json();
+  } finally { clearTimeout(timer); }
+}
+async function malViaAniList(item) {
+  const gql = "query ($s: String) { Page(perPage: 10) { media(search: $s, type: ANIME, sort: SEARCH_MATCH) { idMal title { romaji english native } synonyms seasonYear format averageScore } } }";
+  const data = await malFetchJson("https://graphql.anilist.co", { method: "POST",
+    headers: { "Content-Type": "application/json", Accept: "application/json" },
+    body: JSON.stringify({ query: gql, variables: { s: item.title } }) });
+  let best = null;
+  for (const m of data?.data?.Page?.media || []) {
+    const score = malTitleScore(item,
+      [m.title?.romaji, m.title?.english, m.title?.native, ...(m.synonyms || [])],
+      m.seasonYear, m.format);
+    if (!best || score > best.score) best = { score, m };
+  }
+  if (!best || best.score < 55) return null;
+  return { malId: best.m.idMal || null, anilistScore: best.m.averageScore || null };
+}
+const malFromJikan = (a) => a?.mal_id ? {
+  malId: a.mal_id, url: a.url || `https://myanimelist.net/anime/${a.mal_id}`,
+  title: a.title || null, titleEnglish: a.title_english || null,
+  score: typeof a.score === "number" ? a.score : null,
+  scoredBy: a.scored_by || null, rank: a.rank || null,
+  popularity: a.popularity || null, members: a.members || null,
+  type: a.type || null, episodes: a.episodes || null,
+  status: a.status || null, year: a.year || a.aired?.prop?.from?.year || null,
+  season: a.season || null } : null;
+async function malLookup(item) {
+  const key = normHistId(item.id) + "|" + malNorm(item.title);
+  const cache = store("mivo-mal-cache", {});
+  const hit = cache[key];
+  if (hit && Date.now() - hit.at < 7 * 86400000) return hit.data;
+  let malId = item.mal_id || null, anilistScore = null;
+  if (!malId) {
+    try { const a = await malViaAniList(item);
+      if (a) { malId = a.malId; anilistScore = a.anilistScore; } } catch { /* try Jikan search */ }
+  }
+  let data = null;
+  try {
+    if (malId) {
+      const j = await malFetchJson(`https://api.jikan.moe/v4/anime/${malId}`);
+      data = malFromJikan(j?.data);
+    }
+    if (!data) {
+      const j = await malFetchJson("https://api.jikan.moe/v4/anime?limit=10&q="
+        + encodeURIComponent(item.title));
+      let best = null;
+      for (const a of j?.data || []) {
+        const score = malTitleScore(item,
+          [a.title, a.title_english, a.title_japanese,
+           ...(a.title_synonyms || [])],
+          a.year || a.aired?.prop?.from?.year, a.type);
+        if (!best || score > best.score) best = { score, a };
+      }
+      if (best && best.score >= 55) data = malFromJikan(best.a);
+    }
+  } catch { /* Jikan down/rate-limited: link-only fallback below */ }
+  if (!data && malId) data = { malId, score: null,
+    url: `https://myanimelist.net/anime/${malId}` };
+  if (data && anilistScore) data.anilistScore = anilistScore;
+  if (data) {
+    const next = { ...cache, [key]: { at: Date.now(), data } };
+    const keys = Object.keys(next);
+    if (keys.length > 120) for (const k of keys.slice(0, keys.length - 120)) delete next[k];
+    try { localStorage.setItem("mivo-mal-cache", JSON.stringify(next)); } catch { /* quota */ }
+  }
+  return data;
+}
+const malFmt = (n) => n == null ? null
+  : n >= 1e6 ? (n / 1e6).toFixed(1).replace(/\.0$/, "") + "M"
+  : n >= 1e3 ? (n / 1e3).toFixed(1).replace(/\.0$/, "") + "K" : String(n);
+function malBoxHtml(item) {
+  return `<div class="mal-box" id="mal-box">
+    <span class="mal-badge">MAL</span>
+    <span class="mal-note">${t("malLoading")}</span>
+    <span class="mal-acts"><button class="btn s sm" data-a="ext-open"
+      data-url="${esc(malSearchUrl(item.title))}">${ic("search")}${t("malSearch")}</button></span>
+  </div>`;
+}
+function malPaint(item, d) {
+  const box = document.getElementById("mal-box");
+  if (!box || view !== "details" || currentItem?.id !== item.id) return;
+  const searchBtn = `<button class="btn g sm" data-a="ext-open"
+    data-url="${esc(malSearchUrl(item.title))}">${ic("search")}${t("malSearch")}</button>`;
+  if (!d) {
+    box.innerHTML = `<span class="mal-badge">MAL</span>
+      <span class="mal-note">${t("malNotFound")}</span>
+      <span class="mal-acts">${searchBtn}</span>`;
+    return;
+  }
+  const stats = [
+    d.rank ? `${t("malRank")} #${d.rank}` : null,
+    d.popularity ? `${t("malPopularity")} #${d.popularity}` : null,
+    d.members ? `${malFmt(d.members)} ${t("malMembers")}` : null,
+    [d.type, d.episodes ? `${d.episodes} ep` : null,
+     d.season && d.year ? `${d.season} ${d.year}` : d.year].filter(Boolean).join(" · ") || null,
+    d.anilistScore ? `${t("anilistScore")} ${d.anilistScore}%` : null,
+  ].filter(Boolean);
+  box.innerHTML = `<span class="mal-badge">MAL</span>
+    ${d.score != null
+      ? `<span class="mal-score">${ic("star", "f")}${d.score.toFixed(2)}<small>/ 10 · ${t("malScore")}${d.scoredBy ? " " + t("malScoredBy")(malFmt(d.scoredBy)) : ""}</small></span>`
+      : `<span class="mal-note">${t("malScoreNa")}</span>`}
+    ${stats.length ? `<span class="mal-stats">${stats.map(esc).join(" · ")}</span>` : ""}
+    <span class="mal-acts">
+      <button class="btn s sm" data-a="ext-open" data-url="${esc(d.url)}">${ic("globe")}${t("malOpen")}</button>
+      <button class="btn g sm" data-a="ext-open"
+        data-url="https://myanimelist.net/ownlist/anime/add?selected_series_id=${d.malId}">${ic("plus")}${t("malAdd")}</button>
+      ${searchBtn}
+    </span>`;
+}
+async function loadMalBox() {
+  const item = currentItem;
+  if (!item || !document.getElementById("mal-box")) return;
+  let d = null;
+  try { d = await malLookup(item); } catch { d = null; }
+  malPaint(item, d);
+}
+
 async function vDetails(id, mediaType) {
   let item = byId(id);
   if (invoke) {
@@ -2688,6 +2849,7 @@ async function vDetails(id, mediaType) {
       <button class="rb ${inFavs(id) ? "on" : ""}" style="width:42px;height:42px;background:rgba(255,255,255,.09)" data-a="fav" data-id="${esc(id)}" aria-label="${t("favorite")}" aria-pressed="${inFavs(id)}">${ic("heart")}</button>
       <button class="btn s ${inWatched(id) ? "on" : ""}" data-a="watched" data-id="${esc(id)}" aria-pressed="${inWatched(id)}">${ic("eye")}${t("watchedList")}</button>
       <button class="btn s ${inNotInt(id) ? "on" : ""}" data-a="notint" data-id="${esc(id)}" aria-pressed="${inNotInt(id)}">${ic("eyeOff")}${t("notInterested")}</button></div>
+      ${isLikelyAnime(item) ? malBoxHtml(item) : ""}
       ${inProg ? `<div class="dprog">${progressBar(inProg, "wide")}<small>${t("resume")}${inProg.label ? " · " + esc(inProg.label) : ""} · ${fmtTime(inProg.pos)}${inProg.dur ? " / " + fmtTime(inProg.dur) + " · " + t("timeLeft")(fmtTime(Math.max(0, inProg.dur - inProg.pos))) : ""}</small></div>` : ""}
       </div></div>
     <div class="dbody">
@@ -6323,7 +6485,7 @@ async function render() {
   requestAnimationFrame(() => renderLog(`render ${view} first paint`));
   v.scrollTop = 0;
   v.onscroll = null;
-  if (view === "details") { setupSpy(); loadCastPhotos(); }
+  if (view === "details") { setupSpy(); loadCastPhotos(); loadMalBox(); }
   if (view === "library" || view === "profile") loadCastPhotos();
   if (view === "downloads") refreshDownloads();
   if (view === "extensions") {
@@ -6692,6 +6854,10 @@ document.addEventListener("click", async (e) => {
     },
     "google-console": async () => {
       try { await invoke?.("open_external", { url: "https://console.cloud.google.com/apis/credentials" }); }
+      catch (e) { toast(String(e), "alert"); }
+    },
+    "ext-open": async () => {
+      try { await invoke?.("open_external", { url: el.dataset.url }); }
       catch (e) { toast(String(e), "alert"); }
     },
     "google-open": async () => {

@@ -207,6 +207,14 @@ kbd{font:600 11px Manrope,sans-serif;background:rgba(255,255,255,.07);border-rad
 .rt .sc2{display:flex;align-items:center;gap:8px;font-size:26px;font-weight:800}
 .rt .sc2 svg{width:26px;height:26px;color:#F5B83D}
 .rt .sc2 small{font-size:13px;color:var(--muted);font-weight:600}
+.mal-box{display:flex;align-items:center;gap:12px;flex-wrap:wrap;background:var(--bg2);border:1px solid var(--line);border-radius:14px;padding:10px 14px}
+.mal-badge{background:#2e51a2;color:#fff;font-weight:800;font-size:12px;letter-spacing:.04em;border-radius:7px;padding:4px 8px;flex:none}
+.mal-score{display:flex;align-items:center;gap:7px;font-size:22px;font-weight:800}
+.mal-score svg{width:21px;height:21px;color:#F5B83D}
+.mal-score small{font-size:12px;color:var(--muted);font-weight:600}
+.mal-stats{color:var(--muted);font-size:13px;font-weight:600}
+.mal-note{color:var(--muted);font-size:13px}
+.mal-acts{margin-inline-start:auto;display:flex;gap:8px;flex-wrap:wrap}
 .dbody{padding:10px 32px 0;max-width:1480px;margin-inline:auto;width:100%}
 .sec{margin-top:44px}
 .sec>h3{margin:0 0 16px;font-size:18px;font-weight:800;display:flex;align-items:center;justify-content:space-between;gap:12px}
