@@ -287,7 +287,36 @@
   }
   const isSeasonRelation = () => false; // relations are works, not seasons
 
+  // ---------- anime library / filter model ----------
+  const ANIME_LIB_STATUSES = ["watching","completed","planning","hold","dropped"];
+  const animeLibStatus = (v) => ANIME_LIB_STATUSES.includes(v) ? v : null;
+  function animeMatches(item, f = {}) {
+    if (!item) return false;
+    if (f.genre && !(item.genres || []).includes(f.genre)
+        && !(item.tags || []).includes(f.genre)) return false;
+    if (f.format && f.format !== "any" && item.format !== f.format) return false;
+    if (f.status && f.status !== "any" && item.status !== f.status) return false;
+    if (f.season && f.season !== "any" && item.season !== f.season) return false;
+    if (f.studio && f.studio !== "any" && item.studio !== f.studio) return false;
+    if (f.eps && f.eps !== "any") { const n = item.episodesTotal || 0;
+      if (!n) return false;
+      if (f.eps === "short" && n > 13) return false;
+      if (f.eps === "mid" && (n < 14 || n > 26)) return false;
+      if (f.eps === "long" && n < 27) return false; }
+    return true;
+  }
+  function sortAnime(items, mode) {
+    const r = (i) => parseFloat(i.rating) || 0;
+    const y = (i) => parseInt(i.year, 10) || 0;
+    const cmp = { popularity: (a,b) => (b.popularity||0)-(a.popularity||0),
+      rating: (a,b) => r(b)-r(a), date: (a,b) => y(b)-y(a),
+      az: (a,b) => String(a.title).localeCompare(String(b.title)) }[mode]
+      || ((a,b) => (b.popularity||0)-(a.popularity||0));
+    return [...(items || [])].sort(cmp);
+  }
+
   return { canonicalMediaId, canonicalEpisodeId, dedupeMedia,
+    ANIME_LIB_STATUSES, animeLibStatus, animeMatches, sortAnime,
     seriesNavMode, seasonsOf, seasonSummary, relationKind, isSeasonRelation,
     normalizeSource, dedupeSources, createRegistry,
     selectSource, PlaybackSession, DEFAULT_POLICY };

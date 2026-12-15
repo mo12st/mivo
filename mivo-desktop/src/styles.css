@@ -975,3 +975,8 @@ img.deferred-art{background:transparent}
 .rel-tx small{color:var(--muted)}
 .rel-tag{border-color:rgba(240,68,82,.55)!important;color:var(--text)!important}
 @media(max-width:720px){.season-hero{flex-direction:column}.season-poster{width:110px}}
+
+.agenres{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px;margin:14px 0 8px}
+.agenre{padding:16px 14px;border-radius:14px;border:1px solid var(--border,rgba(255,255,255,.1));background:var(--card);color:var(--text);font-weight:800;text-align:start;cursor:pointer;transition:transform var(--t) var(--ease),border-color var(--t)}
+.agenre:hover{transform:translateY(-2px);border-color:rgba(240,68,82,.6)}
+.agenre.on{border-color:var(--red);background:rgba(240,68,82,.14)}

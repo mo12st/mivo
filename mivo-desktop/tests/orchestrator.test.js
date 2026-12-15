@@ -152,3 +152,31 @@ test("related works: spin-offs/sequels are never seasons", () => {
   for (const r of ["SEQUEL", "SPIN_OFF", "PARENT", "SIDE_STORY", "OTHER"])
     assert.equal(O.isSeasonRelation(r), false);
 });
+
+test("anime library: statuses normalize, junk rejected", () => {
+  for (const s of ["watching","completed","planning","hold","dropped"])
+    assert.equal(O.animeLibStatus(s), s);
+  assert.equal(O.animeLibStatus("bogus"), null);
+  assert.equal(O.ANIME_LIB_STATUSES.length, 5);
+});
+
+test("anime filters: genre/tag, format, status, season, studio, length", () => {
+  const a = { genres: ["Animation","Action"], tags: ["Shounen"], format: "TV",
+    status: "RELEASING", season: "FALL", studio: "MAPPA", episodesTotal: 24 };
+  assert.equal(O.animeMatches(a, { genre: "Shounen" }), true);
+  assert.equal(O.animeMatches(a, { genre: "Romance" }), false);
+  assert.equal(O.animeMatches(a, { format: "TV", status: "RELEASING",
+    season: "FALL", studio: "MAPPA", eps: "mid" }), true);
+  assert.equal(O.animeMatches(a, { eps: "short" }), false);
+  assert.equal(O.animeMatches({ episodesTotal: null }, { eps: "long" }), false);
+  assert.equal(O.animeMatches(a, {}), true);
+});
+
+test("anime sort: popularity, rating, date, az", () => {
+  const items = [{ title: "B", rating: "9.0", year: "2020", popularity: 10 },
+    { title: "A", rating: "7.0", year: "2024", popularity: 99 }];
+  assert.equal(O.sortAnime(items, "popularity")[0].title, "A");
+  assert.equal(O.sortAnime(items, "rating")[0].title, "B");
+  assert.equal(O.sortAnime(items, "date")[0].title, "A");
+  assert.equal(O.sortAnime(items, "az")[0].title, "A");
+});
