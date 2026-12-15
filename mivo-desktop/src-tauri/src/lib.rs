@@ -2753,7 +2753,7 @@ fn now_ms() -> u64 {
 async fn render_heartbeat() {
     LAST_HEARTBEAT_MS.store(now_ms(), std::sync::atomic::Ordering::SeqCst);
     let n = HEARTBEAT_COUNT.fetch_add(1, std::sync::atomic::Ordering::SeqCst) + 1;
-    if n == 1 || n % 15 == 0 {
+    if n <= 10 || n % 15 == 0 {
         log_line("heartbeat", &format!("renderer alive (ping #{n})"));
     }
 }
@@ -2779,22 +2779,14 @@ fn spawn_render_watchdog(app: tauri::AppHandle) {
                 reloads += 1;
                 last_reload = now_ms();
                 log_line("heartbeat", &format!(
-                    "renderer silent for {}s (pings={}); reloading webview (attempt {reloads}/3) -- WebView2 renderer/GPU process likely died",
+                    "renderer silent for {}s (pings={}); log-only (attempt {reloads}/3) -- WebView2 renderer/GPU process likely died",
                     silent_for / 1000,
                     HEARTBEAT_COUNT.load(std::sync::atomic::Ordering::SeqCst)
                 ));
-                if let Some(window) = app.get_webview_window("main") {
-                    let _ = window.eval("location.reload()");
-                    present_main_window(&window, "watchdog-reload");
-                } else {
-                    log_line("heartbeat", "watchdog: main window missing; rebuilding");
-                    let handle = app.clone();
-                    let _ = app.clone().run_on_main_thread(move || {
-                        if let Err(e) = build_main_window(&handle) {
-                            log_line("heartbeat", &format!("watchdog rebuild failed: {e}"));
-                        }
-                    });
-                }
+                // v0.6.4: watchdog is log-only. Reload/rebuild/present
+                // from this thread are themselves suspects in the
+                // post-boot death; never touch the window here.
+                log_line("heartbeat", "watchdog: log-only, not reloading");
                 // Give the reloaded renderer a fresh window to ping in.
                 LAST_HEARTBEAT_MS.store(now_ms(), std::sync::atomic::Ordering::SeqCst);
             } else if silent_for > threshold && reloads >= 3 {
@@ -2851,21 +2843,8 @@ fn present_main_window(window: &tauri::WebviewWindow, reason: &str) {
     // only for the restore bounds of a non-maximized window.
     if window.is_maximized().unwrap_or(false) {
         let _ = window.show();
-        let _ = window.set_always_on_top(true);
         let _ = window.set_focus();
         log_window_state(window, &format!("{reason}:after-maximized"));
-        let w = window.clone();
-        std::thread::spawn(move || {
-            std::thread::sleep(std::time::Duration::from_millis(600));
-            let _ = w.show();
-            let _ = w.unminimize();
-            let _ = w.unmaximize();
-            let _ = w.set_focus();
-            std::thread::sleep(std::time::Duration::from_millis(1200));
-            let _ = w.set_always_on_top(false);
-            let _ = w.set_focus();
-            log_window_state(&w, "present:settled");
-        });
         return;
     }
     if let Some(monitor) = window.primary_monitor().ok().flatten()
@@ -2892,25 +2871,13 @@ fn present_main_window(window: &tauri::WebviewWindow, reason: &str) {
     } else {
         let _ = window.center();
     }
+    // v0.6.4: plain show+focus only. No always-on-top toggling and
+    // no delayed background-thread window ops: crash.log v0.6.3
+    // never reached "present:settled", so that thread's window
+    // calls are suspects in the ~1s post-boot death.
     let _ = window.show();
-    let _ = window.unmaximize();
-    let _ = window.set_always_on_top(true);
     let _ = window.set_focus();
     log_window_state(window, &format!("{reason}:after"));
-    // Release always-on-top shortly after, and re-assert focus once
-    // the OS has settled (first show can race window creation).
-    let w = window.clone();
-    std::thread::spawn(move || {
-        std::thread::sleep(std::time::Duration::from_millis(600));
-        let _ = w.show();
-        let _ = w.unminimize();
-        let _ = w.unmaximize();
-        let _ = w.set_focus();
-        std::thread::sleep(std::time::Duration::from_millis(1200));
-        let _ = w.set_always_on_top(false);
-        let _ = w.set_focus();
-        log_window_state(&w, "present:settled");
-    });
 }
 
 /// Build the main window with a fallback chain. Each attempt is
@@ -3114,7 +3081,7 @@ pub fn run() {
     if std::env::var_os("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS").is_none() {
         std::env::set_var(
             "WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS",
-            "--disable-gpu --disable-gpu-compositing              --disable-accelerated-2d-canvas --disable-accelerated-video-decode              --use-angle=swiftshader",
+            "--disable-gpu",
         );
         log_line("boot", "WebView2 software rendering forced (disable-gpu)");
     } else {

@@ -6752,6 +6752,10 @@ setInterval(() => {
   if (gap > 3500) phaseLog(`heartbeat gap ${gap}ms main-thread blocked`);
   heartbeat();
 }, 2000);
+// Timer milestones: prove how long the renderer stays alive after
+// boot (v0.6.3 died ~1s after boot complete, before posters/refresh).
+[1000,2000,3000,5000,8000,12000,20000].forEach((ms)=>
+  setTimeout(()=>phaseLog(`timer alive ${ms}ms`), ms));
 document.addEventListener("DOMContentLoaded", () => bootLog("DOMContentLoaded"));
 window.addEventListener("load", () => bootLog("window load complete"));
 bootLog("main.js parsed, invoke=" + !!invoke);
@@ -6774,7 +6778,10 @@ afterPaint(async () => {
   // re-apply lang/appearance and re-render in place.
   const preSync = { lang: settings.lang, accent: settings.accent,
     collapsed: settings.collapsed };
-  bootStep("settings", () => syncSettingsFromRust().then(() => {
+  // v0.6.4: settings sync delayed 15s. v0.6.3 log never showed
+  // "step settings done" before death; local mirror already paints.
+  phaseLog("settings sync scheduled delay=15000ms");
+  setTimeout(() => bootStep("settings", () => syncSettingsFromRust().then(() => {
     // Only repaint when Rust actually changed something visible:
     // an unconditional render() here rebuilt the whole home view a
     // second time while load() was still in flight.
@@ -6787,7 +6794,7 @@ afterPaint(async () => {
     bootStep("appearance", () => applyAppearance());
     renderSide(); renderTop();
     if (home) render();
-  }));
+  })), 15000);
   // Content first; downloads/Google/episode checks trail behind and
   // never gate the home screen. v0.6.0: they also no longer compete
   // with load() — each starts after load settles, separated by
