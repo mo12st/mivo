@@ -2677,24 +2677,43 @@ fn crash_log_path() -> std::path::PathBuf {
     std::env::temp_dir().join("mivo-crash.log")
 }
 
+// v0.6.5 diagnostics: every launch gets a session id, timestamps
+// carry milliseconds + elapsed-since-launch, and all writes go
+// through one lock as a single write_all. Before this, concurrent
+// threads (JS app_log invokes, watchdog, present, single-instance)
+// each opened/appended independently and crash.log lines visibly
+// interleaved mid-line, corrupting the exact evidence needed.
+static LOG_LOCK: Mutex<()> = Mutex::new(());
+static SESSION_ID: OnceLock<String> = OnceLock::new();
+static LAUNCH_AT: OnceLock<std::time::Instant> = OnceLock::new();
+
+fn session_id() -> &'static str {
+    SESSION_ID.get_or_init(|| {
+        let ms = now_ms();
+        format!("{:x}-{:x}", std::process::id(), ms & 0xffff_ffff)
+    })
+}
+
 fn log_line(tag: &str, msg: &str) {
+    let _guard = LOG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let path = crash_log_path();
     if let Some(dir) = path.parent() {
         let _ = std::fs::create_dir_all(dir);
     }
-    // Keep the log bounded: rotate once past ~512 KB.
+    // Keep the log bounded: rotate once past ~512 KB (under lock).
     if let Ok(meta) = std::fs::metadata(&path) {
         if meta.len() > 512 * 1024 {
             let _ = std::fs::rename(&path, path.with_extension("log.old"));
         }
     }
-    let secs = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_secs())
-        .unwrap_or(0);
+    let elapsed_ms = LAUNCH_AT.get().map(|t| t.elapsed().as_millis()).unwrap_or(0);
     use std::io::Write;
     if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(&path) {
-        let _ = writeln!(f, "[{secs} pid={} {tag}] {msg}", std::process::id());
+        let line = format!(
+            "[{} pid={} sid={} +{}ms {tag}] {msg}\n",
+            now_ms(), std::process::id(), session_id(), elapsed_ms
+        );
+        let _ = f.write_all(line.as_bytes());
         let _ = f.flush();
     }
 }
@@ -2758,6 +2777,26 @@ async fn render_heartbeat() {
     }
 }
 
+/// Rust-side process-alive ticker for the first 90s. This is the
+/// discriminator crash.log lacked: if JS heartbeat/timer lines stop
+/// but these continue, the WebView2 renderer died and the native
+/// process lived; if both stop together, the whole process was
+/// terminated (native crash / OS / external kill).
+fn spawn_process_ticker() {
+    std::thread::spawn(|| {
+        for i in 1..=30u32 {
+            std::thread::sleep(std::time::Duration::from_secs(3));
+            if USER_CLOSE_REQUESTED.load(std::sync::atomic::Ordering::SeqCst) {
+                return;
+            }
+            log_line("alive", &format!(
+                "native process alive tick #{i} heartbeat_pings={}",
+                HEARTBEAT_COUNT.load(std::sync::atomic::Ordering::SeqCst)
+            ));
+        }
+    });
+}
+
 fn spawn_render_watchdog(app: tauri::AppHandle) {
     use tauri::Manager;
     std::thread::spawn(move || {
@@ -2791,7 +2830,7 @@ fn spawn_render_watchdog(app: tauri::AppHandle) {
                 LAST_HEARTBEAT_MS.store(now_ms(), std::sync::atomic::Ordering::SeqCst);
             } else if silent_for > threshold && reloads >= 3 {
                 log_line("heartbeat", &format!(
-                    "renderer still silent for {}s after 3 reloads; leaving window as-is for diagnosis",
+                    "renderer still silent for {}s after 3 log-only attempts; leaving window as-is for diagnosis",
                     silent_for / 1000
                 ));
                 return;
@@ -3049,23 +3088,29 @@ fn claim_single_instance() -> bool {
                 .unwrap_or(false);
             if notified {
                 log_line("boot", "single-instance: existing instance notified; exiting this launch");
-                false
             } else {
+                // Fail closed: continuing here created a second
+                // primary (duplicate windows, log corruption). If
+                // the port holder is a hung Mivo, user kills it in
+                // Task Manager; the log says exactly that.
                 log_line("boot", &format!(
-                    "single-instance: rendezvous unavailable ({e}) and no Mivo reply; continuing as primary"
+                    "single-instance: rendezvous unavailable ({e}) and no Mivo reply; exiting instead of becoming a second primary (kill any hung Mivo in Task Manager and relaunch)"
                 ));
-                true
             }
+            false
         }
     }
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    let _ = LAUNCH_AT.set(std::time::Instant::now());
     install_panic_hook();
     log_line("boot", &format!(
-        "launch v{} args={:?}",
+        "launch v{} sid={} exe={} args={:?}",
         env!("CARGO_PKG_VERSION"),
+        session_id(),
+        std::env::current_exe().map(|p| p.to_string_lossy().into_owned()).unwrap_or_else(|_| "?".into()),
         std::env::args().skip(1).collect::<Vec<_>>()
     ));
     if !claim_single_instance() {
@@ -3139,6 +3184,7 @@ pub fn run() {
             })?;
             log_line("boot", "main window on screen; deferring downloads init");
             spawn_render_watchdog(handle.clone());
+            spawn_process_ticker();
             // Downloads init (disk index scan) runs off the startup
             // path, after the window exists, and can never block or
             // kill window creation.
@@ -3195,6 +3241,9 @@ pub fn run() {
             }
             tauri::WindowEvent::Destroyed => {
                 log_line("window", &format!("window destroyed ({label})"))
+            }
+            tauri::WindowEvent::Focused(focused) => {
+                log_line("window", &format!("window focused={focused} ({label})"))
             }
             _ => {}
         },
