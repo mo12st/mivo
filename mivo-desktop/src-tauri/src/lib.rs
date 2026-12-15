@@ -1061,7 +1061,10 @@ async fn generic_search(
         } else {
             format!("{}{}", base.trim_end_matches('/'), tpl.replace("{q}", &url_encode(query)))
         };
-        match fetch_page(&url).await {
+        // Restricted-domain embeds decide by the embedding page's
+    // Referer: the WebView sends tauri.localhost, so probe with the
+    // same referer or the restriction page never shows up here.
+    match fetch_page_ref(&url, Some("http://tauri.localhost/")).await {
             Ok(html) => {
                 let results = parse_results(&html, base, internal, query);
                 if !results.is_empty() {
@@ -1635,7 +1638,10 @@ async fn probe_embed(url: String) -> String {
     if !url.starts_with("https://") && !url.starts_with("http://") {
         return "unknown".to_string();
     }
-    match fetch_page(&url).await {
+    // Restricted-domain embeds decide by the embedding page's
+    // Referer: the WebView sends tauri.localhost, so probe with the
+    // same referer or the restriction page never shows up here.
+    match fetch_page_ref(&url, Some("http://tauri.localhost/")).await {
         Ok(html) => {
             let low = html.to_lowercase();
             const DEAD: &[&str] = &[
@@ -1650,6 +1656,17 @@ async fn probe_embed(url: String) -> String {
                 "episode not found", "title not found",
                 "not available yet", "this title is not available",
                 "no playable", "stream not found", "source not found",
+                // The white "Video embed restricted for this domain"
+                // page (Re:Zero screenshot): the server refuses to
+                // play inside Mivo's domain at all — dead for us.
+                "embed restricted", "restricted for this domain",
+                "embedding is restricted", "embedding is disabled",
+                "embedding is not allowed", "not allowed to embed",
+                "domain not allowed", "domain is not allowed",
+                "playback restricted", "playback is restricted",
+                "cannot be played here", "can't be played here",
+                "not available in your region", "geo restricted",
+                "georestricted", "region restricted",
             ];
             if DEAD.iter().any(|p| low.contains(p)) {
                 "not-found".to_string()
@@ -1761,7 +1778,10 @@ async fn generic_links(
             continue;
         }
         tried.push(url.clone());
-        match fetch_page(&url).await {
+        // Restricted-domain embeds decide by the embedding page's
+    // Referer: the WebView sends tauri.localhost, so probe with the
+    // same referer or the restriction page never shows up here.
+    match fetch_page_ref(&url, Some("http://tauri.localhost/")).await {
             Ok(html) => {
                 let streams = extract_streams(&html, &url, internal);
                 if streams.is_empty() {

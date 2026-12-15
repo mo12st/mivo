@@ -2880,6 +2880,22 @@ function episodesHtml(item, season, currentEp = null) {
   if (!eps.length) return "";
   if (epDesc) eps = [...eps].reverse();
   const seen = watchedEps(item), nx = nextEpisode(item);
+  // Duplicate episode thumbnails: Cinemeta often repeats one series
+  // image (or none, and the fallback chain landed on the backdrop)
+  // for every episode, so the list was the same picture 25 times.
+  // A thumbnail only counts when it is the episode's own: present,
+  // not the series poster/backdrop, and not shared by 3+ episodes.
+  const thumbCount = new Map();
+  for (const e of item.episodes || [])
+    if (e.thumbnail_url) thumbCount.set(e.thumbnail_url, (thumbCount.get(e.thumbnail_url) || 0) + 1);
+  const epThumb = (e) => (e.thumbnail_url
+    && e.thumbnail_url !== item.backdrop_url && e.thumbnail_url !== item.poster_url
+    && (thumbCount.get(e.thumbnail_url) || 0) < 3) ? e.thumbnail_url : null;
+  const epArt = (e) => { const th = epThumb(e);
+    // No fallback to series art (that is the duplicate); without an
+    // own still, a distinct designed placeholder per episode.
+    return art({ id: "", title: th ? (e.name || item.title) : `E${e.episode} · ${e.name || item.title}`,
+      year: null, genres: [], backdrop_url: th, poster_url: null, logo_url: null }, true); };
   return `<div class="ep-list">${eps.map((e) => {
     const label = `S${e.season} E${e.episode}`;
     const isWatched = seen.has(label);
@@ -2890,7 +2906,7 @@ function episodesHtml(item, season, currentEp = null) {
       : isNext ? `<span class="pill rd"><i></i>${seen.size ? t("upNext") : t("startHere")}</span>` : "";
     return `<div class="er ${isNext ? "nx" : ""} ${isCur ? "cur" : ""} ${isWatched ? "seen" : ""}" tabindex="0" role="button" data-a="episode" data-season="${e.season}" data-ep="${e.episode}"${isCur ? ' aria-current="true"' : ""}>
       <span class="en">${e.episode}</span>
-      <span class="th">${art({ ...item, title: e.name || item.title, backdrop_url: e.thumbnail_url || item.backdrop_url }, true)}<span class="pl2">${ic("play")}</span>${progressBar(progressFor(item, e))}</span>
+      <span class="th">${epArt(e)}<span class="pl2">${ic("play")}</span>${progressBar(progressFor(item, e))}</span>
       <span class="tx"><span class="eh"><b>${esc(e.name)}</b>${e.rating ? `<span class="rt3">★ ${esc(e.rating)}</span>` : ""}</span>
       <small>S${e.season} · E${e.episode}${e.released ? " · " + esc(fmtDate(e.released)) : ""}</small>
       ${e.overview ? `<p class="${settings.spoilers && !isWatched ? "spo" : ""}">${esc(e.overview)}</p>` : ""}</span>

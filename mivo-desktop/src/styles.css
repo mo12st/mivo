@@ -993,7 +993,7 @@ img.deferred-art{background:transparent}
    centre stays clickable so play/pause still reaches the video.
    The iframe is slightly overscanned so edge logos crop out. */
 .pl.embed .embed-vid{overflow:hidden;background:#000}
-.pl.embed .embed-vid iframe{transform:scale(1.045);transform-origin:center}
+.pl.embed .embed-vid iframe{transform:scale(1.045);transform-origin:center;background:#000}
 .embed-mask{position:absolute;z-index:3;pointer-events:auto}
 .embed-mask.top{top:0;left:0;right:0;height:76px;background:linear-gradient(rgba(0,0,0,.92),rgba(0,0,0,.55) 55%,transparent)}
 .embed-mask.bottom{bottom:0;left:0;right:0;height:96px;background:linear-gradient(transparent,rgba(0,0,0,.72) 45%,rgba(0,0,0,.96))}
