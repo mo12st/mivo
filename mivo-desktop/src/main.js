@@ -364,7 +364,7 @@ const STR = {
     subOff:"Off",subArabic:"Arabic",subEnglish:"English",subSearch:"Search subtitles online",subNone:"No subtitles found online for this title.",
     subLoaded:"Subtitles loaded",subFail:"Could not load subtitles.",noDubSource:"No source with that dubbing was found; keeping current audio.",
     serversCount:(n)=>`${n} server${n===1?"":"s"}`,onlyOriginal:"Only original audio was found for this title.",
-    searchingDub:"Searching for that dubbing… will switch automatically when found.",
+    searchingDub:"Searching for that dubbing… will switch automatically when found.",searchingDubAll:"Searching all servers for dubbing in every language…",searchDubbingBtn:"Search all servers for dubbing",
     subKey:"OpenSubtitles API key",subKeyHelp:"Optional. Arabic subtitles work without a key; a free OpenSubtitles key is only a fallback.",
     subNeedKey:"Add your OpenSubtitles API key in Settings → Playback first.",
     fullscreen:"Fullscreen",fullscreenOnPlay:"Fullscreen when playback starts",fullscreenOnPlayBody:"The window goes fullscreen automatically when you press Play.",
@@ -535,7 +535,7 @@ const STR = {
     subOff:"إيقاف",subArabic:"عربي",subEnglish:"إنجليزي",subSearch:"ابحث عن ترجمة على النت",subNone:"لا توجد ترجمة على النت للعنوان ده.",
     subLoaded:"اتحمّلت الترجمة",subFail:"مقدرناش نحمّل الترجمة.",noDubSource:"ملقيناش مصدر بالدبلجة دي؛ هنكمل بالصوت الحالي.",
     serversCount:(n)=>`${n} سيرفر`,onlyOriginal:"الصوت الأصلي بس هو اللي لقيناه للعمل ده.",
-    searchingDub:"بندور على الدبلجة دي… هنبدل تلقائيًا أول ما نلاقيها.",
+    searchingDub:"بندور على الدبلجة دي… هنبدل تلقائيًا أول ما نلاقيها.",searchingDubAll:"بندور في كل السيرفرات على دبلجة بكل اللغات…",searchDubbingBtn:"دور في كل السيرفرات على دبلجة",
     subKey:"مفتاح OpenSubtitles API",subKeyHelp:"اختياري. الترجمة العربي شغالة من غير مفتاح؛ مفتاح OpenSubtitles المجاني احتياطي بس.",
     subNeedKey:"ضيف مفتاح OpenSubtitles في الإعدادات ← التشغيل الأول.",
     fullscreen:"ملء الشاشة",fullscreenOnPlay:"ملء الشاشة عند بدء التشغيل",fullscreenOnPlayBody:"النافذة بتبقى ملء الشاشة تلقائيًا لما تدوس تشغيل.",
@@ -756,7 +756,7 @@ const mergeItems = (items) => {
 // user-data keys are never refused (returning a default would let a
 // later save overwrite real data) — they parse once, then cache.
 const STORE_CAPS = { "mivo-home-cache": 600000, "mivo-anime-rows": 600000,
-  "mivo.candidateCache": 512000, "mivo.workingSource": 65536, "mivo.serverStats": 131072,
+  "mivo.candidateCache.v2": 512000, "mivo.workingSource": 65536, "mivo.serverStats": 131072,
   "mivo-update-check": 65536 };
 const storeCache = new Map();
 const store = (k, d) => {
@@ -1276,8 +1276,8 @@ function engineExtensions() {
     out.push({ internalName: name, name: pl.name || name, language: lang || "en",
       iconUrl: pl.iconUrl, domain, guessed });
   }
-  const wantLang = settings.dubLang === "en" ? "en" : "ar";
-  const rank = (x) => x.language === wantLang ? 0 : x.language === "ar" || x.language === "en" ? 1 : 2;
+  const rank = (x) => x.language === settings.dubLang ? 0
+    : x.language === "ar" || x.language === "en" ? 1 : 2;
   return out.sort((a, b) => rank(a) - rank(b));
 }
 // Built-in embed servers keyed by IMDb id (verified responding 2026-12-14:
@@ -4171,10 +4171,10 @@ const sTextField = (id, value, placeholder, saveAction, extraBtns = "", type = "
     <button class="btn s sm" data-a="set-discard" title="${esc(t("confirmNeeded"))}">${t("discard")}</button>
     ${extraBtns}</div></div>` : "";
 
-const cacheBytes = () => ["mivo.candidateCache", "mivo.workingSource"]
+const cacheBytes = () => ["mivo.candidateCache.v2", "mivo.workingSource"]
   .reduce((n, k) => n + (localStorage.getItem(k)?.length || 0) * 2, 0);
 function clearSourceCache() {
-  localStorage.removeItem("mivo.candidateCache");
+  localStorage.removeItem("mivo.candidateCache.v2");
   localStorage.removeItem("mivo.workingSource");
   localStorage.removeItem("mivo.serverStats");
   candidateCache.clear();
@@ -4662,16 +4662,30 @@ const qScore = (c) => { const q = effQ(c), cap = prefQ(); return q <= cap ? q : 
 // Explicit dub markers only: Arabic sites mostly serve مترجم
 // (subtitled, original audio) — that must never read as a dub.
 const audioKind = (c) => {
-  const txt = `${c?.name || ""} ${c?.title || ""} ${c?.label || ""} ${c?.source || ""}`.toLowerCase();
-  const subOnly = /مترجم|\bsubbed\b|subtitle/.test(txt);
+  if (c?.audioLang && c.audioLang !== "original") return c.audioLang;
+  const txt = `${c?.name || ""} ${c?.title || ""} ${c?.label || ""} ${c?.source || ""} ${c?.quality || ""}`.toLowerCase();
+  const urlTxt = decodeURIComponent(String(c?.rawUrl || c?.url || "")).toLowerCase()
+    .replace(/https?:\/\/[^/]+/, " ").replace(/[^a-z\u0600-\u06FF]+/g, " ");
+  const all = `${txt} ${urlTxt}`;
+  const subOnly = /مترجم|\bsubbed\b|subtitle|\bsub\b/.test(txt) && !/مدبلج|دبلجة|dub/.test(txt);
+  // Standalone native dub words are unambiguous on their own.
+  const nativeDub = [[/مدبلج|دبلجة|دبلجه/,"ar"],[/دوبله/,"fa"],[/מדובב/,"he"],
+    [/dublado|dublada/,"pt"],[/doblado|doblada/,"es"],[/doublé|doublage|\bvf\b/,"fr"],
+    [/dublaj/,"tr"],[/吹替/,"ja"],[/더빙/,"ko"],[/พากย์/,"th"],[/szinkron/,"hu"],
+    [/dabing/,"cs"],[/lektor/,"pl"],[/thuyết minh/,"vi"],[/sincronizat/,"ro"],
+    [/дубльован/,"uk"],[/озвучка|озвучено|дубляж/,"ru"]];
+  for (const [re, code] of nativeDub) if (re.test(all)) return code;
+  const dubWord = "dub|dubbed|audio|voice|voiced|دبلجة|مدبلج|dublado|dublaj|дубляж|吹替|더빙|พากย์|szinkron|dabing|lektor|doblado|doublé|озвучка";
   for (const [code,, ,kw] of LANGS) {
-    const re = new RegExp(`(${kw})[^\\n]{0,20}(dub|dubbed|audio|voice|دبلجة|مدبلج)|(dub|dubbed|audio)[^\\n]{0,20}(${kw})`,"i");
-    if (re.test(txt)) return code;
-    if (!subOnly && code!=="en" && new RegExp(`(^|[^a-z])(${kw})([^a-z]|$)`,"i").test(txt)
-        && /dub|audio|voice|مدبلج|دبلجة|dublado|dublaj|дубляж|吹替|더빙/.test(txt)) return code;
+    const re = new RegExp(`(${kw})[^\\n]{0,24}(${dubWord})|(${dubWord})[^\\n]{0,24}(${kw})`,"i");
+    if (re.test(all)) return code;
   }
-  if (/مدبلج|دبلجة|دبلجه/.test(txt)) return "ar";
-  if (!subOnly && /\bdub(bed)?\b|dual[\s-]*audio/.test(txt)) return "en";
+  // Flag markers in addon stream titles.
+  const flags = {"🇸🇦":"ar","🇪🇬":"ar","🇬🇧":"en","🇺🇸":"en","🇫🇷":"fr","🇪🇸":"es","🇩🇪":"de","🇮🇹":"it","🇵🇹":"pt","🇧🇷":"pt","🇷🇺":"ru","🇹🇷":"tr","🇮🇷":"fa","🇮🇳":"hi","🇯🇵":"ja","🇰🇷":"ko","🇨🇳":"zh"};
+  if (/dub|audio|مدبلج/.test(all))
+    for (const [flag, code] of Object.entries(flags)) if (all.includes(flag)) return code;
+  if (!subOnly && /\bdub(bed)?\b|dual[\s-]*audio/.test(all))
+    return c?.sourceLang && c.sourceLang !== "original" ? c.sourceLang : "en";
   return "original";
 };
 const dubMatch = (c, lang) => !!lang && audioKind(c) === lang;
@@ -4693,7 +4707,7 @@ const workKey = (item, episode) => `${item.id}:${episode ? episode.season + "x" 
 // re-searching hundreds of sources. Signed stream URLs expire, so
 // entries live 2 hours; the list is capped and pruned oldest-first.
 const CAND_TTL = 2 * 60 * 60 * 1000;
-const candStore = () => store("mivo.candidateCache", {});
+const candStore = () => store("mivo.candidateCache.v2", {});
 function loadPersistedCandidates(item, episode) {
   if (!settings.candidateCache) return null;
   const key = workKey(item, episode);
@@ -4718,8 +4732,8 @@ function persistCandidates(key, candidates) {
       .filter((c) => c.url !== settings.streamUrl).slice(0, 30) };
     const keys = Object.keys(all).sort((a, b) => all[b].at - all[a].at);
     for (const k of keys.slice(40)) delete all[k];
-    localStorage.setItem("mivo.candidateCache", JSON.stringify(all));
-  } catch { try { localStorage.removeItem("mivo.candidateCache"); } catch { /* ignore */ } }
+    localStorage.setItem("mivo.candidateCache.v2", JSON.stringify(all));
+  } catch { try { localStorage.removeItem("mivo.candidateCache.v2"); } catch { /* ignore */ } }
 }
 const rememberedSource = (item, episode) => settings.rememberSource
   ? store("mivo.workingSource", {})[workKey(item, episode)] || "" : "";
@@ -4857,7 +4871,24 @@ async function collectCandidatesInner(item, episode, run) {
   const clean = item.title.replace(/['’:.\-]/g, " ").replace(/\s+/g, " ").trim();
   const queries = [...new Set([
     episode ? `${item.title} ${episode.season} ${episode.episode}` : `${item.title} ${item.year || ""}`.trim(),
-    clean, want.slice(0, 3).join(" ")].filter(Boolean))];
+    clean, want.slice(0, 3).join(" "),
+    // Dub variants are separate pages on most sites (مدبلج vs مترجم,
+    // "(Dub)" vs "(Sub)"): hunt them explicitly, every language.
+    `${clean} مدبلج`, `${clean} dubbed`,
+    ...(settings.dubLang !== "original" && settings.dubLang !== "ar" && settings.dubLang !== "en"
+      ? [`${clean} ${LANGS.find((l) => l[0] === settings.dubLang)?.[1] || ""} dub`] : []),
+  ].filter(Boolean))];
+  // Best page + dub-labelled pages + runner-up: taking only the top
+  // search result is exactly how dub copies were missed.
+  const pickResults = (scored, seenPages) => {
+    const fresh = scored.filter((x) => !seenPages.has(x.r.url));
+    const picks = [];
+    const add = (x) => { if (x && picks.length < 3 && !picks.includes(x)) picks.push(x); };
+    add(fresh[0]);
+    add(fresh.find((x) => audioKind({ title: x.r.title }) !== "original"));
+    add(fresh[1]);
+    return picks;
+  };
   const scoreResults = (results) => (results || []).map((r) => {
     const got = norm(r.title);
     let score = want.filter((w) => got.includes(w)).length;
@@ -4880,26 +4911,35 @@ async function collectCandidatesInner(item, episode, run) {
     setStatus(`cur:${prov.internalName}`, prov.name, "queued");
     jobs.push((async () => {
       setStatus(`cur:${prov.internalName}`, prov.name, "searching");
-      let found = 0, responded = false;
+      let found = 0, responded = false, dubFound = false;
+      const seenPages = new Set();
       for (const q of queries) {
+        if (seenPages.size >= 4) break;
         let results = null;
         try { results = await withTimeout(invoke("provider_search",
           { provider: prov.internalName, query: q }), Math.max(2000, settings.sourceTimeoutSec * 667)); } catch { /* failed */ }
         if (results) responded = true;
-        const scored = scoreResults(results);
-        if (!scored.length) continue;
-        let links = null;
-        try { links = await withTimeout(invoke("provider_links",
-          { provider: prov.internalName, url: scored[0].r.url }), Math.max(2000, settings.sourceTimeoutSec * 667)); } catch { /* failed */ }
-        for (const l of links || []) {
-          out.push(l.kind === "embed"
-            ? { url: l.url, kind: "embed", native: true, label: prov.name, source: prov.name,
-                name: l.name, title: scored[0].r.title, quality: l.quality, order: 1 }
-            : directCandidate(l, { native: true, label: prov.name, source: prov.name,
-                title: scored[0].r.title, order: 1 }));
-          found++;
+        const picks = pickResults(scoreResults(results), seenPages);
+        for (const pick of picks) {
+          if (seenPages.size >= 4) break;
+          seenPages.add(pick.r.url);
+          let links = null;
+          try { links = await withTimeout(invoke("provider_links",
+            { provider: prov.internalName, url: pick.r.url }), Math.max(2000, settings.sourceTimeoutSec * 667)); } catch { /* failed */ }
+          for (const l of links || []) {
+            const cand = l.kind === "embed"
+              ? { url: l.url, kind: "embed", native: true, label: prov.name, source: prov.name,
+                  name: l.name, title: pick.r.title, quality: l.quality, order: 1, sourceLang: prov.language }
+              : directCandidate(l, { native: true, label: prov.name, source: prov.name,
+                  title: pick.r.title, order: 1, sourceLang: prov.language });
+            out.push(cand);
+            if (audioKind(cand) !== "original") dubFound = true;
+            found++;
+          }
         }
-        if (found) break;
+        // Keep hunting the dub queries even after a subtitled copy
+        // was found; stop once a real dub is in hand.
+        if (found && dubFound) break;
       }
       setStatus(`cur:${prov.internalName}`, prov.name,
         found ? "found" : responded ? "no-results" : "failed", { count: found });
@@ -4921,24 +4961,35 @@ async function collectCandidatesInner(item, episode, run) {
       const ext = extQueue.shift();
       setStatus(`ext:${ext.internalName}`, ext.name, "searching",
         { guessed: ext.guessed, domain: ext.domain });
-      let found = 0, responded = false;
+      let found = 0, responded = false, dubFound = false;
       try {
-        const q = episode ? `${clean} ${episode.season} ${episode.episode}` : clean;
-        const results = await withTimeout(invoke("provider_search_ext",
-          { internal: ext.internalName, iconUrl: ext.iconUrl || null,
-            domain: ext.domain, query: q }), settings.sourceTimeoutSec * 1000);
-        if (results) responded = true;
-        const scored = scoreResults(results);
-        if (scored.length) {
-          const links = await withTimeout(invoke("provider_links_ext",
-            { internal: ext.internalName, url: scored[0].r.url }), Math.max(2000, settings.sourceTimeoutSec * 667));
-          for (const l of links || []) {
-            out.push(l.kind === "embed"
-              ? { url: l.url, kind: "embed", native: true, label: ext.name, source: ext.name,
-                  name: l.name, title: scored[0].r.title, quality: l.quality, order: 2 }
-              : directCandidate(l, { native: true, label: ext.name, source: ext.name,
-                  title: scored[0].r.title, order: 2 }));
-            found++;
+        const baseQ = episode ? `${clean} ${episode.season} ${episode.episode}` : clean;
+        const extQueries = [baseQ,
+          ...(ext.language === "ar" ? [`${clean} مدبلج`]
+            : ext.language === "en" || ext.language === settings.dubLang
+              ? [`${clean} dubbed`] : [])];
+        const seenPages = new Set();
+        for (const q of extQueries) {
+          if (seenPages.size >= 3 || (found && dubFound)) break;
+          const results = await withTimeout(invoke("provider_search_ext",
+            { internal: ext.internalName, iconUrl: ext.iconUrl || null,
+              domain: ext.domain, query: q }), settings.sourceTimeoutSec * 1000);
+          if (results) responded = true;
+          for (const pick of pickResults(scoreResults(results), seenPages)) {
+            if (seenPages.size >= 3) break;
+            seenPages.add(pick.r.url);
+            const links = await withTimeout(invoke("provider_links_ext",
+              { internal: ext.internalName, url: pick.r.url }), Math.max(2000, settings.sourceTimeoutSec * 667));
+            for (const l of links || []) {
+              const cand = l.kind === "embed"
+                ? { url: l.url, kind: "embed", native: true, label: ext.name, source: ext.name,
+                    name: l.name, title: pick.r.title, quality: l.quality, order: 2, sourceLang: ext.language }
+                : directCandidate(l, { native: true, label: ext.name, source: ext.name,
+                    title: pick.r.title, order: 2, sourceLang: ext.language });
+              out.push(cand);
+              if (audioKind(cand) !== "original") dubFound = true;
+              found++;
+            }
           }
         }
       } catch { /* failed */ }
@@ -4957,7 +5008,10 @@ async function collectCandidatesInner(item, episode, run) {
         const data = await withTimeout(invoke("get_streams",
           { baseUrl: x.baseUrl, mediaType: item.media_type, id: streamId }), Math.max(2000, settings.sourceTimeoutSec * 667));
         if (data) responded = true;
-        for (const st of (data?.streams || []).filter((st) => st.url && /^https?:\/\//i.test(st.url)).slice(0, 40)) {
+        const addonStreams = (data?.streams || []).filter((st) => st.url && /^https?:\/\//i.test(st.url))
+          .sort((a, b) => (audioKind({ name: b.name, title: b.title }) !== "original")
+            - (audioKind({ name: a.name, title: a.title }) !== "original"));
+        for (const st of addonStreams.slice(0, 80)) {
           out.push({ url: st.url, kind: "direct",
             label: (st.title || st.name || x.name).split("\n")[0], source: x.name,
             name: st.name, title: st.title, quality: qualityOf(st), order: 2 });
@@ -6470,9 +6524,19 @@ function renderVideoPlayer(item, url, opts = {}) {
         ${a.kind === cur ? ic("check") : ""}</button>`).join("")
       + (pendingDub && pendingDub !== cur
         ? `<p class="src-note">${t("searchingDub")}</p>` : "")
-      + (avail.length === 1 && avail[0].kind === "original" && !pendingDub
-        ? `<p class="src-note">${t("onlyOriginal")}${searching ? ` ${t("srcStillSearching")}` : ""}</p>` : "");
+      + (searching && !pendingDub
+        ? `<p class="src-note">${t("searchingDubAll")}</p>` : "")
+      + (avail.length === 1 && avail[0].kind === "original" && !pendingDub && !searching
+        ? `<p class="src-note">${t("onlyOriginal")}</p>
+           <button class="asopt" data-dub-hunt="1"><span>${t("searchDubbingBtn")}</span></button>` : "");
     box.querySelectorAll("[data-dub]").forEach((b) => b.onclick = () => chooseDub(b.dataset.dub));
+    const huntBtn = box.querySelector("[data-dub-hunt]");
+    if (huntBtn) huntBtn.onclick = () => {
+      huntBtn.disabled = true;
+      toast(t("searchingDubAll"), "play");
+      collectCandidates(item, opts.episode).then(() => paintAudio()).catch(() => paintAudio());
+      paintAudio();
+    };
     paintState();
   }
   function paintSubs() {
