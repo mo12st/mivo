@@ -253,14 +253,15 @@
   }
 
 
-  // ---------- series navigation model (presentation only) ----------
-  // A season is part of its parent series in both layouts; a
-  // sequel/spin-off/derived work is an independent work and must
-  // never be classified as a season. These pure helpers keep that
-  // distinction testable outside the UI.
-  function seriesNavMode(value) {
-    return value === "separate" ? "separate" : "unified";
-  }
+  // ---------- seasons vs derived part-entries ----------
+  // No user option (user correction, v1.1.8): an ordinary season
+  // always lives inside its series page. Only a season/part that
+  // was released with its own identity package — its own title
+  // (e.g. JoJo's "Stone Ocean", "Steel Ball Run"), its own poster,
+  // and its own banner/trailer — also appears as a derived entry
+  // beside the parent work, labelled as the sequel of the season
+  // before it. A sequel/spin-off/derived work from relations data
+  // is an independent work and is never classified as a season.
   function seasonsOf(episodes) {
     return [...new Set((episodes || []).map((e) => e.season))]
       .filter((x) => Number.isFinite(x)).sort((a, b) => a - b);
@@ -286,12 +287,8 @@
     return RELATION_KINDS[String(raw || "").toUpperCase()] || "other";
   }
   const isSeasonRelation = () => false; // relations are works, not seasons
-  // Separate-entries mode (user clarification, v1.0.9/v1.1.0): "separate"
-  // does not mean season cards inside the series page. It means
-  // each season is its own catalog entry (Home / Discover / search
-  // / library), opening its own season page, while the unified
-  // mode keeps one entry per series with every season inside its
-  // page. Entries are presentation clones: same parent id, so
+  // Season structure learned from details fetches. Derived
+  // part-entries are presentation clones: same parent id, so
   // lists, favorites and watch progress stay canonical.
   function seasonIndexEntry(episodes) {
     const bySeason = new Map();
@@ -307,7 +304,8 @@
           .find((y) => /^\d{4}$/.test(y)) || null;
         return { season, count: sorted.length, year,
           thumb: sorted.find((e) => e.thumbnail_url)?.thumbnail_url || null,
-          poster: null, summary: null, name: null };
+          poster: null, backdrop: null, trailer: null,
+          summary: null, name: null };
       });
   }
   // indexById: { [parentId]: seasonIndexEntry(...) } learned from
@@ -322,12 +320,13 @@
   const entryKey = (i) => canonicalMediaId(i) + "|"
     + (i?._seasonEntry ? i._seasonEntry.season : "");
   function dedupeCatalogEntries(items) {
-    const withSeasons = new Set((items || [])
-      .filter((i) => i?._seasonEntry).map((i) => canonicalMediaId(i)));
+    // The parent work and its derived part-entries coexist (the
+    // parent is the whole series; a derived entry is the named
+    // part released with its own identity). Only true duplicates
+    // of the same (work, season) collapse.
     const byKey = new Map(), order = [];
     for (const i of items || []) {
       if (!i) continue;
-      if (!i._seasonEntry && withSeasons.has(canonicalMediaId(i))) continue;
       const k = entryKey(i), prev = byKey.get(k);
       if (!prev) { byKey.set(k, i); order.push(k); continue; }
       const rich = (x) => [x.poster_url, x.backdrop_url, x.overview,
@@ -336,42 +335,59 @@
     }
     return order.map((k) => byKey.get(k));
   }
-  function expandSeasonEntries(items, indexById, mode) {
-    if (seriesNavMode(mode) !== "separate")
-      return dedupeCatalogEntries(items || []);
+  // A season qualifies as a derived entry only with proof of its
+  // own identity package: a poster different from the parent's,
+  // plus either its own (non-generic) title — the JoJo-part case —
+  // or both its own banner and its own trailer. An ordinary new
+  // season with fresh key art alone never splits.
+  const GENERIC_SEASON_NAME =
+    /^(season|series|part|volume|chapter|cour|book)\s*\d+$/i;
+  function isDerivedSeason(item, s) {
+    if (!item || !s || !(s.season > 0)) return false;
+    const posterOwn = !!s.poster && s.poster !== item.poster_url;
+    if (!posterOwn) return false;
+    const name = String(s.name || "").trim();
+    const nameOwn = !!name && !GENERIC_SEASON_NAME.test(name)
+      && name.toLowerCase() !== String(item.title || "").trim().toLowerCase();
+    const bannerOwn = !!s.backdrop && s.backdrop !== item.backdrop_url;
+    const trailerOwn = !!s.trailer
+      && s.trailer !== item.trailer_youtube_id;
+    return nameOwn || (bannerOwn && trailerOwn);
+  }
+  function expandSeasonEntries(items, indexById) {
     const out = [];
     for (const item of items || []) {
       if (!item || item.media_type !== "series" || item._seasonEntry) {
         out.push(item); continue;
       }
-      // Index rows learned with TVMaze season art win over the
-      // episode-derived rows (same seasons, richer metadata).
+      out.push(item); // the parent work always stays one entry
       const learned = indexById?.[item.id] || [];
       const seasons = learned.length > 1 ? learned
         : item.episodes?.length ? seasonIndexEntry(item.episodes) : learned;
-      if (seasons.length <= 1) { out.push(item); continue; }
-      const nums = seasons.map((s) => s.season).filter((n) => n > 0);
+      if (seasons.length <= 1) continue;
+      const nums = seasons.map((x) => x.season).filter((n) => n > 0);
       for (const s of seasons) {
-        // A season is a derived work of its own (user, v1.1.0):
-        // season 2+ is the sequel/continuation of the season
-        // before it, with its own poster, summary and page.
         const prev = nums.filter((n) => n < s.season).at(-1) ?? null;
+        // The first season is the original work the parent already
+        // represents; only a later named part becomes derived.
+        if (prev === null || !isDerivedSeason(item, s)) continue;
         out.push({ ...item,
+          title: s.name || item.title,
           year: s.year || item.year,
-          poster_url: s.poster || item.poster_url,
-          // Backdrop stays the series landscape backdrop; an
-          // episode thumb (often the portrait poster repeated)
-          // must never become the wide banner (v1.1.7).
-          backdrop_url: item.backdrop_url || s.thumb || null,
+          poster_url: s.poster,
+          // Banner: the part's own landscape banner when known,
+          // else the series backdrop — never a stretched poster.
+          backdrop_url: s.backdrop || item.backdrop_url || null,
+          trailer_youtube_id: s.trailer || item.trailer_youtube_id || null,
           overview: s.summary || item.overview,
           episodes: item.episodes?.length
             ? item.episodes.filter((e) => e.season === s.season) : item.episodes,
           _seasonEntry: { season: s.season, count: s.count,
-            year: s.year, thumb: s.thumb, poster: s.poster || null,
+            year: s.year, thumb: s.thumb, poster: s.poster,
+            backdrop: s.backdrop || null, trailer: s.trailer || null,
             summary: s.summary || null, name: s.name || null,
             parentTitle: item.title,
-            relationKind: s.season > 0 && prev !== null ? "sequel" : "original",
-            sequelOfSeason: prev } });
+            relationKind: "sequel", sequelOfSeason: prev } });
       }
     }
     return dedupeCatalogEntries(out);
@@ -445,7 +461,7 @@
 
   return { canonicalMediaId, canonicalEpisodeId, dedupeMedia,
     ANIME_LIB_STATUSES, animeLibStatus, animeMatches, sortAnime,
-    seriesNavMode, seasonsOf, seasonSummary, seasonIndexEntry,
+    seasonsOf, seasonSummary, seasonIndexEntry, isDerivedSeason,
     expandSeasonEntries, dedupeCatalogEntries, relationKind, isSeasonRelation,
     relationGroup, groupRelatedWorks,
     normalizeSource, dedupeSources, createRegistry,

@@ -1765,16 +1765,28 @@ async fn mal_details(mal_id: i64) -> Option<Value> {
 /// server-side (the WebView cannot read youtube.com cross-origin)
 /// and returns the best-matching video id, or None. The query is
 /// built here from title+season only — no arbitrary URL fetching.
-/// A result must actually mention the season (or "final season")
-/// and "trailer"/"teaser" to be accepted, so a random clip or the
-/// series trailer is never passed off as the season's own.
+/// A result must actually mention the season — or, for a named
+/// part released with its own identity (JoJo's "Stone Ocean"),
+/// the part's own name — and "trailer"/"teaser" to be accepted,
+/// so a random clip or the series trailer is never passed off as
+/// the part's own.
 #[tauri::command]
-async fn find_season_trailer(title: String, season: i64) -> Option<String> {
+async fn find_season_trailer(
+    title: String,
+    season: i64,
+    name: Option<String>,
+) -> Option<String> {
     let title = title.trim();
-    if title.is_empty() || title.len() > 120 || !(0..=99).contains(&season) {
+    let part = name.as_deref().map(str::trim).filter(|n| !n.is_empty());
+    if title.is_empty() || title.len() > 120 || !(0..=99).contains(&season)
+        || part.map(|n| n.len() > 120).unwrap_or(false)
+    {
         return None;
     }
-    let query = format!("{title} season {season} official trailer");
+    let query = match part {
+        Some(n) => format!("{title} {n} official trailer"),
+        None => format!("{title} season {season} official trailer"),
+    };
     let url = format!(
         "https://www.youtube.com/results?search_query={}",
         url_encode(&query)
@@ -1806,6 +1818,19 @@ async fn find_season_trailer(title: String, season: i64) -> Option<String> {
             continue;
         }
         let mut score = 0i64;
+        // Named part: the trailer must carry the part's own name
+        // (significant-token overlap), standing in for the season
+        // mention an ordinary season trailer would have.
+        if let Some(part_name) = part {
+            let ptoks: Vec<String> = part_name.to_lowercase()
+                .split(|c: char| !c.is_alphanumeric())
+                .filter(|w| w.len() > 2).map(|w| w.to_string()).collect();
+            let phits = ptoks.iter()
+                .filter(|w| name.contains(w.as_str())).count();
+            if !ptoks.is_empty() && phits >= ptoks.len().min(2) {
+                score += 4;
+            }
+        }
         if name.contains(&format!("season {season}"))
             || name.contains(&format!("season{season}"))
             || name.contains(&format!("s{season} "))

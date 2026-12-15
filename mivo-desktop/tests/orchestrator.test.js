@@ -117,11 +117,28 @@ test("session exhausts cleanly when every source failed", () => {
   assert.equal(s.diagnostics().history.at(-1).reason, "no-sources");
 });
 
-test("series navigation: mode normalization is presentation only", () => {
-  assert.equal(O.seriesNavMode("separate"), "separate");
-  assert.equal(O.seriesNavMode("unified"), "unified");
-  assert.equal(O.seriesNavMode("bogus"), "unified");
-  assert.equal(O.seriesNavMode(undefined), "unified");
+test("derived parts: only a named part with own identity qualifies", () => {
+  const jojo = { id: "tt1", title: "JoJo's Bizarre Adventure",
+    media_type: "series", poster_url: "parent.jpg",
+    backdrop_url: "parent-bg.jpg", trailer_youtube_id: "seriesTr" };
+  // Named part + own poster (Stone Ocean case): derived.
+  assert.equal(O.isDerivedSeason(jojo,
+    { season: 5, name: "Stone Ocean", poster: "stone.jpg" }), true);
+  // Ordinary season, fresh poster only (Rick and Morty S8): no.
+  assert.equal(O.isDerivedSeason(jojo,
+    { season: 8, name: null, poster: "s8.jpg" }), false);
+  assert.equal(O.isDerivedSeason(jojo,
+    { season: 8, name: "Season 8", poster: "s8.jpg" }), false);
+  // Named part but parent's poster: no proof of own identity.
+  assert.equal(O.isDerivedSeason(jojo,
+    { season: 5, name: "Stone Ocean", poster: "parent.jpg" }), false);
+  // Unnamed season with own poster+banner+trailer package: derived.
+  assert.equal(O.isDerivedSeason(jojo,
+    { season: 3, name: null, poster: "p3.jpg",
+      backdrop: "bg3.jpg", trailer: "tr3" }), true);
+  // Banner without trailer (or vice versa) is not the package.
+  assert.equal(O.isDerivedSeason(jojo,
+    { season: 3, name: null, poster: "p3.jpg", backdrop: "bg3.jpg" }), false);
 });
 
 test("series navigation: seasons derive from episodes, specials first", () => {
@@ -143,71 +160,52 @@ test("series navigation: season summary keeps parent progress", () => {
   assert.equal(s2.complete, true); assert.equal(s2.next, null);
 });
 
-test("separate entries: seasons split in catalog, parent id kept", () => {
+test("derived parts: parent stays, named part added beside it", () => {
   const eps = [
-    { season: 1, episode: 1, released: "2018-07-14", thumbnail_url: "a.jpg" },
-    { season: 1, episode: 2, released: "2018-07-21" },
-    { season: 2, episode: 1, released: "2025-07-07", thumbnail_url: "b.jpg" },
+    { season: 1, episode: 1, released: "2012-10-06", thumbnail_url: "a.jpg" },
+    { season: 5, episode: 1, released: "2021-12-01", thumbnail_url: "b.jpg" },
+    { season: 6, episode: 1, released: "2026-03-01", thumbnail_url: "c.jpg" },
   ];
   assert.deepEqual(O.seasonIndexEntry(eps), [
-    { season: 1, count: 2, year: "2018", thumb: "a.jpg",
-      poster: null, summary: null, name: null },
-    { season: 2, count: 1, year: "2025", thumb: "b.jpg",
-      poster: null, summary: null, name: null },
+    { season: 1, count: 1, year: "2012", thumb: "a.jpg",
+      poster: null, backdrop: null, trailer: null, summary: null, name: null },
+    { season: 5, count: 1, year: "2021", thumb: "b.jpg",
+      poster: null, backdrop: null, trailer: null, summary: null, name: null },
+    { season: 6, count: 1, year: "2026", thumb: "c.jpg",
+      poster: null, backdrop: null, trailer: null, summary: null, name: null },
   ]);
-  const show = { id: "tt1", title: "Grand Blue", media_type: "series", year: "2018" };
+  const show = { id: "tt1", title: "JoJo's Bizarre Adventure",
+    media_type: "series", year: "2012", poster_url: "parent.jpg" };
   const movie = { id: "tt2", title: "Film", media_type: "movie" };
-  const index = { tt1: O.seasonIndexEntry(eps) };
-  // Unified: one entry per series, untouched.
-  assert.deepEqual(O.expandSeasonEntries([show, movie], index, "unified"),
-    [show, movie]);
-  // Separate: one catalog entry per season, same canonical parent
-  // id (lists/progress stay attached), season year on the entry.
-  const out = O.expandSeasonEntries([show, movie], index, "separate");
+  // Ordinary seasons (no own name/poster): one entry, untouched —
+  // there is no layout option that splits every season.
+  const plain = { tt1: O.seasonIndexEntry(eps) };
+  assert.deepEqual(O.expandSeasonEntries([show, movie], plain), [show, movie]);
+  // Stone Ocean learned with its own name+poster: parent entry
+  // plus one derived entry under the part's own title, same
+  // canonical id, sequel-of-previous-season label data.
+  const index = { tt1: O.seasonIndexEntry(eps).map((x) => x.season === 5
+    ? { ...x, name: "Stone Ocean", poster: "stone.jpg",
+        summary: "Jolyne's story" } : x) };
+  const out = O.expandSeasonEntries([show, show, movie], index);
   assert.equal(out.length, 3);
-  assert.deepEqual(out.slice(0, 2).map((i) => [i.id, i._seasonEntry.season, i.year]),
-    [["tt1", 1, "2018"], ["tt1", 2, "2025"]]);
-  assert.equal(out[0]._seasonEntry.parentTitle, "Grand Blue");
+  assert.equal(out[0], show);
+  assert.equal(out[1].title, "Stone Ocean");
+  assert.equal(out[1].poster_url, "stone.jpg");
+  assert.equal(out[1].overview, "Jolyne's story");
+  assert.equal(out[1].id, "tt1");
+  assert.equal(out[1]._seasonEntry.season, 5);
+  assert.equal(out[1]._seasonEntry.relationKind, "sequel");
+  assert.equal(out[1]._seasonEntry.sequelOfSeason, 1);
+  assert.equal(out[1]._seasonEntry.parentTitle, show.title);
   assert.equal(out[2], movie);
   // Unknown or single-season series are never guessed apart.
   const unknown = { id: "tt3", title: "New Show", media_type: "series" };
-  assert.deepEqual(O.expandSeasonEntries([unknown], index, "separate"), [unknown]);
-  const single = { ...show, id: "tt4" };
-  assert.deepEqual(O.expandSeasonEntries([single],
-    { tt4: [{ season: 1, count: 12, year: "2020", thumb: null }] }, "separate"),
-    [single]);
-  // Episodes carried on the item itself also expand, filtered.
-  const withEps = { ...show, episodes: eps };
-  const split = O.expandSeasonEntries([withEps], {}, "separate");
-  assert.deepEqual(split.map((i) => i.episodes.length), [2, 1]);
-});
-
-test("season entries: derived sequel label, own poster, no duplicates", () => {
-  const eps = [
-    { season: 1, episode: 1, released: "2018-07-14", thumbnail_url: "a.jpg" },
-    { season: 2, episode: 1, released: "2025-07-07", thumbnail_url: "b.jpg" },
-    { season: 3, episode: 1, released: "2026-07-06", thumbnail_url: "c.jpg" },
-  ];
-  const show = { id: "tt1", title: "Grand Blue", media_type: "series",
-    year: "2018", poster_url: "parent.jpg", overview: "parent" };
-  const index = { tt1: O.seasonIndexEntry(eps).map((s) => s.season === 2
-    ? { ...s, poster: "s2.jpg", summary: "season two" } : s) };
-  const out = O.expandSeasonEntries([show, show, { ...show }], index, "separate");
-  // Parent repeated three times still yields exactly one entry
-  // per season — no duplicate cards, no bare parent beside them.
-  assert.deepEqual(out.map((i) => i._seasonEntry.season), [1, 2, 3]);
-  assert.equal(out[0]._seasonEntry.relationKind, "original");
-  assert.equal(out[1]._seasonEntry.relationKind, "sequel");
-  assert.equal(out[1]._seasonEntry.sequelOfSeason, 1);
-  assert.equal(out[2]._seasonEntry.sequelOfSeason, 2);
-  // Season 2 carries its own poster/summary; others fall back.
-  assert.equal(out[1].poster_url, "s2.jpg");
-  assert.equal(out[1].overview, "season two");
-  assert.equal(out[0].poster_url, "parent.jpg");
-  // A pre-expanded entry plus its parent collapses the same way.
-  const mixed = O.expandSeasonEntries([out[1], show], index, "separate");
-  assert.deepEqual(mixed.map((i) => i._seasonEntry.season), [2, 1, 3]);
-  assert.equal(O.dedupeCatalogEntries([show, out[0], out[0]]).length, 1);
+  assert.deepEqual(O.expandSeasonEntries([unknown], index), [unknown]);
+  // Parent + derived entry + duplicate derived collapse cleanly;
+  // the parent is never dropped beside its derived part.
+  const mixed = O.expandSeasonEntries([out[1], show, out[1]], index);
+  assert.deepEqual(mixed.map((i) => i._seasonEntry?.season || 0), [5, 0]);
 });
 
 test("related works: spin-offs/sequels are never seasons", () => {
