@@ -2947,10 +2947,44 @@ fn log_window_state(window: &tauri::WebviewWindow, when: &str) {
 /// off-screen position / odd DPI can't hide it), unminimized,
 /// shown, focused, and briefly always-on-top so Windows foreground
 /// restrictions can't leave it buried behind other windows.
+
+/// Windows paints the titlebar with the user's accent colour when
+/// "show accent colour on title bars" is on (blue bar in every
+/// screenshot) — Theme::Dark alone does not override that. Set the
+/// DWM caption/text/border colours explicitly (Win11 attributes;
+/// older Windows ignores unknown attributes harmlessly).
+#[cfg(windows)]
+fn force_dark_titlebar(window: &tauri::WebviewWindow) {
+    #[link(name = "dwmapi")]
+    extern "system" {
+        fn DwmSetWindowAttribute(
+            hwnd: isize,
+            attr: u32,
+            value: *const core::ffi::c_void,
+            size: u32,
+        ) -> i32;
+    }
+    if let Ok(hwnd) = window.hwnd() {
+        let h = hwnd.0 as isize;
+        let dark: i32 = 1; // DWMWA_USE_IMMERSIVE_DARK_MODE = 20
+        let caption: u32 = 0x0012_1010; // COLORREF BGR of #101012
+        let text: u32 = 0x00EE_EEF2; // COLORREF BGR of #F2EEEE
+        unsafe {
+            DwmSetWindowAttribute(h, 20, &dark as *const _ as *const _, 4);
+            DwmSetWindowAttribute(h, 35, &caption as *const _ as *const _, 4);
+            DwmSetWindowAttribute(h, 36, &text as *const _ as *const _, 4);
+            DwmSetWindowAttribute(h, 34, &caption as *const _ as *const _, 4);
+        }
+    }
+}
+#[cfg(not(windows))]
+fn force_dark_titlebar(_window: &tauri::WebviewWindow) {}
+
 fn present_main_window(window: &tauri::WebviewWindow, reason: &str) {
     // Dark titlebar regardless of Windows accent colour (blue bar
     // in screenshot): force dark theme on every present.
     let _ = window.set_theme(Some(tauri::Theme::Dark));
+    force_dark_titlebar(window);
     log_window_state(window, &format!("{reason}:before"));
     let _ = window.unminimize();
     // v0.5.3: normal decorated window, presented maximized so it

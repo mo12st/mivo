@@ -147,15 +147,16 @@ async function catalogHome(onRail) {
     ["Action Movies", { mediaType: "movie", genre: "Action" }],
   ];
   const rails = [];
-  for (const [title, args] of specs) { // sequential: gentle on old CPU
+  // 4 small JSON fetches in parallel (was sequential + 2s pauses:
+  // content took ~20s to fill in). Each rail renders as it lands.
+  await Promise.all(specs.map(async ([title, args]) => {
     try {
       const data = await fetchJsonLogged(catalogUrl(args), "home " + title);
       const items = (data.metas || []).map(cinemetaItem)
         .filter((i) => i?.poster_url).slice(0, 12);
       if (items.length) { const rail={ title, items }; rails.push(rail); try{ await onRail?.(rail); }catch{} }
     } catch { /* rail skipped; others may succeed */ }
-    await yieldMain();
-  }
+  }));
   if (!rails.length) {
     if (!invoke) throw new Error("Could not load content. Check your connection and try again.");
     phaseLog("fetch home rust-fallback");
@@ -1407,11 +1408,11 @@ const artImg = (i, backdrop, cls = "") => {
   if (!first) return "";
   return `<img class="deferred-art${cls ? " " + cls : ""}" loading="lazy" decoding="async" fetchpriority="low" alt="" data-src="${esc(first)}" data-fallbacks="${esc(JSON.stringify(rest))}">`;
 };
-const ART_MAX = 3, ART_STAGGER_MS = 250;
+const ART_MAX = 6, ART_STAGGER_MS = 60;
 // v0.6.3: no poster decode at all in the first seconds after boot —
 // v0.6.2 died right after poster #1. Placeholder cards paint first;
 // posters trickle in after the shell has settled.
-const ART_NOT_BEFORE = Date.now() + 1500;
+const ART_NOT_BEFORE = Date.now() + 400;
 let artQueue = [], artActive = 0, artLoaded = 0, artFailed = 0, artTimer = null, artIO = null;
 function artPump() {
   if (artTimer || artActive >= ART_MAX) return;
@@ -1421,7 +1422,16 @@ function artPump() {
       renderLog("posters start (boot delay over)"); artPump(); }, waitMs);
     return;
   }
-  const next = artQueue.findIndex((el) => el.isConnected && el.dataset.src);
+  let next = artQueue.findIndex((el) => el.isConnected && el.dataset.src);
+  // Visible posters first: FIFO left on-screen cards waiting behind
+  // hundreds of off-screen ones queued from earlier rails/pages.
+  const vh = window.innerHeight || 800;
+  for (let k = 0; k < Math.min(artQueue.length, 80); k++) {
+    const el = artQueue[k];
+    if (!el.isConnected || !el.dataset.src) continue;
+    const r = el.getBoundingClientRect();
+    if (r.bottom > -200 && r.top < vh + 200) { next = k; break; }
+  }
   if (next < 0) {
     artQueue = artQueue.filter((el) => el.isConnected && el.dataset.src);
     if (!artQueue.length && !artActive && (artLoaded || artFailed))
@@ -2053,7 +2063,7 @@ function setupLazyRails() {
         })
         .catch(() => el.remove());
     }
-  }, { root: $("#view"), rootMargin: "80px" });
+  }, { root: $("#view"), rootMargin: "700px" });
   els.forEach((el) => io.observe(el));
 }
 function startSpot() {
@@ -4849,7 +4859,7 @@ function renderEmbedPlayer(item, url, opts = {}) {
   // sources, 8D, next) — nothing settings-like sits on top of the
   // video. The bar auto-hides on idle like the direct player.
   el.innerHTML = `<div class="vid" id="p-frame">
-      <iframe src="${esc(url)}" sandbox="allow-scripts allow-same-origin allow-presentation allow-forms" allow="autoplay; encrypted-media; fullscreen; picture-in-picture" allowfullscreen referrerpolicy="origin"></iframe>${freezeImg}</div>
+      <iframe src="${esc(url)}" allow="autoplay; encrypted-media; fullscreen; picture-in-picture" allowfullscreen referrerpolicy="origin"></iframe>${freezeImg}</div>
     <div class="ctl embed-ctl"><div class="crow">
       <button class="pib nb" data-a="pclose" data-tip="${t("back")}" aria-label="${t("back")}"><span class="flip">${ic("chevL")}</span></button>
       <div class="sp" style="flex:1"></div>${modeSwitchHtml(true)}
@@ -6684,8 +6694,8 @@ async function load() {
   } catch (e) { phaseLog("offline render failed "+(e?.message||e)); }
   if (!rendered) $("#view").innerHTML = Empty("alert", t("loadFail"), "", `<button class="btn p" data-a="retry">${t("retry")}</button>`);
   // Stage isolation v0.6.2: no network during boot. Refresh starts
-  // after 10s idle, one rail at a time, rendering between rails.
-  phaseLog("network refresh scheduled delay=10000ms");
+  // after 2.5s, rails in parallel, rendering as each lands.
+  phaseLog("network refresh scheduled delay=2500ms");
   setTimeout(() => idleMain(async () => {
     networkAllowed=true; phaseLog("network refresh start"); setupLazyRails();
     try {
@@ -6694,14 +6704,14 @@ async function load() {
         if(i>=0) home.rails[i]=rail; else home.rails.push(rail);
         allItems=home.rails.flatMap(r=>r.items);
         if(view==="home") await phase("refresh rail render "+rail.title,()=>render());
-        await new Promise(r=>setTimeout(r,2000));
+        await new Promise(r=>setTimeout(r,250));
       });
       home=fresh; allItems=home.rails.flatMap(r=>r.items);
       if(view==="home") render();
       idleMain(() => { try{localStorage.setItem("mivo-home-cache",JSON.stringify(slimHomeCache(home)));}catch{} });
       phaseLog("network refresh done");
     } catch(e){ phaseLog("network refresh failed "+(e?.message||e)); }
-  }, 5000), 10000);
+  }, 1000), 2500);
 }
 // Refresh an expired Google session silently at boot (refresh token local).
 async function refreshGoogle() {
