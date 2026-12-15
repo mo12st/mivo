@@ -359,7 +359,10 @@
         out.push({ ...item,
           year: s.year || item.year,
           poster_url: s.poster || item.poster_url,
-          backdrop_url: s.thumb || item.backdrop_url,
+          // Backdrop stays the series landscape backdrop; an
+          // episode thumb (often the portrait poster repeated)
+          // must never become the wide banner (v1.1.7).
+          backdrop_url: item.backdrop_url || s.thumb || null,
           overview: s.summary || item.overview,
           episodes: item.episodes?.length
             ? item.episodes.filter((e) => e.season === s.season) : item.episodes,

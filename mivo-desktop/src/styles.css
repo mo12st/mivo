@@ -1084,3 +1084,13 @@ img.deferred-art{background:transparent}
 .works-head small{color:var(--red);font-size:11px;letter-spacing:.14em;text-transform:uppercase;font-weight:800}
 .works-head h1{margin:0;font-size:clamp(28px,3.4vw,42px);font-weight:800;letter-spacing:-.02em}
 .works-head p{margin:0;color:var(--muted)}
+
+/* v1.1.7: season poster/trailer art must stay inside its box.
+   .art is position:absolute inset:0, but .season-poster and the
+   season trailer thumb (.tth) were not positioned, so the season
+   poster escaped and filled the whole window (Rick and Morty S8
+   screenshot: giant stretched poster over the season page). */
+.season-poster{position:relative}
+.tc .tth{display:block;position:relative;width:100%;aspect-ratio:16/9;border-radius:12px;overflow:hidden;background:var(--card)}
+.tc .tth .pl2{position:absolute;inset:0;display:grid;place-items:center;background:linear-gradient(0deg,rgba(0,0,0,.55),transparent 55%);color:#fff}
+.tc .tth .pl2 svg{width:34px;height:34px}

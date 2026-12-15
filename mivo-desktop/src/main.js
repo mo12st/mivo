@@ -3809,7 +3809,7 @@ function vSeasonPage() {
   const seasonItem = { ...item,
     title: `${item.title} · ${t("season")(season)}`,
     poster_url: meta?.poster || item.poster_url,
-    backdrop_url: meta?.thumb || st.thumb?.thumbnail_url || item.backdrop_url,
+    backdrop_url: item.backdrop_url || meta?.thumb || st.thumb?.thumbnail_url || null,
     overview: meta?.summary || item.overview };
   const cachedTrailer = store("mivo-season-trailers", {})[item.id + "|S" + season] || null;
   const trailerId = cachedTrailer || item.trailer_youtube_id || null;
@@ -3882,7 +3882,7 @@ async function loadSeasonExtras() {
     const meta = seasonMetaOf(item, season);
     const seasonItem = { ...item, title: `${item.title} · ${t("season")(season)}`,
       poster_url: meta?.poster || item.poster_url,
-      backdrop_url: meta?.thumb || item.backdrop_url };
+      backdrop_url: item.backdrop_url || meta?.thumb || null };
     sec.outerHTML = `<div class="sec" id="sec-tr"><h3>${t("trailersExtras")}</h3>
       <div class="car"><button class="tc" data-a="season-trailer" data-yt="${esc(id)}">
         <span class="tth">${art(seasonItem, true)}<span class="pl2">${ic("play")}</span></span>
