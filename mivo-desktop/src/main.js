@@ -139,7 +139,7 @@ async function catalogDetails({ id, mediaType }) {
   }
   return invoke("get_details", { id, mediaType });
 }
-async function catalogHome() {
+async function catalogHome(onRail) {
   const specs = [
     ["Trending Movies", { mediaType: "movie" }],
     ["Trending Series", { mediaType: "series" }],
@@ -152,7 +152,7 @@ async function catalogHome() {
       const data = await fetchJsonLogged(catalogUrl(args), "home " + title);
       const items = (data.metas || []).map(cinemetaItem)
         .filter((i) => i?.poster_url).slice(0, 12);
-      if (items.length) rails.push({ title, items });
+      if (items.length) { const rail={ title, items }; rails.push(rail); try{ await onRail?.(rail); }catch{} }
     } catch { /* rail skipped; others may succeed */ }
     await yieldMain();
   }
@@ -2046,7 +2046,9 @@ const LAZY_RAILS = [
   { title: "Romance Series", type: "series", genre: "Romance", all: "tv" },
   { title: "Thriller Series", type: "series", genre: "Thriller", all: "tv" },
 ];
+let networkAllowed=false;
 function setupLazyRails() {
+  if(!networkAllowed){ phaseLog("lazy rails deferred until network stage"); return; }
   const els = $$(".lazy-rail");
   if (!els.length || !invoke) return;
   const io = new IntersectionObserver((entries) => {
@@ -6648,41 +6650,38 @@ async function load() {
   }
   skeleton();
   await yieldMain(); // skeleton paints; timers/heartbeat run
+  let rendered=false;
   try {
     const cached = phase("load home-cache parse", () => store("mivo-home-cache", null));
-    if (cached?.rails?.length) {
-      home = cached;
-      allItems = home.rails.flatMap((r) => r.items);
-      renderLog("home cache render");
-      await phase("load cache render", () => render());
-      await yieldMain();
+    const snap = window.__MIVO_HOME_SNAPSHOT;
+    const offline = cached?.rails?.length ? cached : (snap?.rails?.length ? { rails: snap.rails.map(r=>({title:r.title,items:r.items.map(cinemetaItem).filter(Boolean)})) } : null);
+    if (offline?.rails?.length) {
+      home = offline; allItems = home.rails.flatMap((r) => r.items);
+      view = ["home", "discover", "library"].includes(settings.startup) ? settings.startup : "home";
+      renderLog((cached?.rails?.length?"home cache":"home snapshot")+" render rails="+home.rails.length);
+      await phase("load offline render", () => render()); rendered=true; await yieldMain();
     }
-  } catch { /* cache is best-effort */ }
-  try {
-    const t0 = performance.now();
-    home = await bootTimeout(catalogHome(), 20000, "catalogHome");
-    phaseLog(`load catalog wait ${Math.round(performance.now() - t0)}ms rails=${home?.rails?.length || 0}`);
-    await yieldMain();
-    const seen = new Set();
-    allItems = home.rails.flatMap((r) => r.items).filter((i) => !seen.has(i.id) && seen.add(i.id));
-    view = ["home", "discover", "library"].includes(settings.startup) ? settings.startup : "home";
-    renderLog("home fresh render view=" + view);
-    try { await phase("load fresh render", () => render()); } catch (e) {
-      window.__mivoBootError?.("render failed: " + (e?.stack || e));
-      throw e;
-    }
-    // Cache write is deferred to idle: stringify must not sit
-    // between get_home resolving and first content paint.
-    idleMain(() => phase("load home-cache write", () => {
-      try { localStorage.setItem("mivo-home-cache", JSON.stringify(slimHomeCache(home))); }
-      catch { /* quota */ }
-    }));
-  } catch (err) {
-    phaseLog("load failed: " + (err?.message || err));
-    if (home?.rails?.length) { render(); toast(t("loadFail")); }
-    else $("#view").innerHTML = Empty("alert", typeof err === "string" ? err : t("loadFail"), "",
-      `<button class="btn p" data-a="retry">${t("retry")}</button>`);
-  }
+  } catch (e) { phaseLog("offline render failed "+(e?.message||e)); }
+  if (!rendered) $("#view").innerHTML = Empty("alert", t("loadFail"), "", `<button class="btn p" data-a="retry">${t("retry")}</button>`);
+  // Stage isolation v0.6.2: no network during boot. Refresh starts
+  // after 10s idle, one rail at a time, rendering between rails.
+  phaseLog("network refresh scheduled delay=10000ms");
+  setTimeout(() => idleMain(async () => {
+    networkAllowed=true; phaseLog("network refresh start"); setupLazyRails();
+    try {
+      const fresh = await catalogHome(async (rail) => {
+        const i=home.rails.findIndex(r=>r.title===rail.title);
+        if(i>=0) home.rails[i]=rail; else home.rails.push(rail);
+        allItems=home.rails.flatMap(r=>r.items);
+        if(view==="home") await phase("refresh rail render "+rail.title,()=>render());
+        await new Promise(r=>setTimeout(r,2000));
+      });
+      home=fresh; allItems=home.rails.flatMap(r=>r.items);
+      if(view==="home") render();
+      idleMain(() => { try{localStorage.setItem("mivo-home-cache",JSON.stringify(slimHomeCache(home)));}catch{} });
+      phaseLog("network refresh done");
+    } catch(e){ phaseLog("network refresh failed "+(e?.message||e)); }
+  }, 5000), 10000);
 }
 // Refresh an expired Google session silently at boot (refresh token local).
 async function refreshGoogle() {
