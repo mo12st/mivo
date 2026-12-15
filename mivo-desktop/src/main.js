@@ -2111,14 +2111,9 @@ function vHome() {
   const byRating = [...allItems].sort((a, b) => ratingNum(b) - ratingNum(a)).slice(0, 8);
   const recent = [...allItems].sort((a, b) => yearNum(b) - yearNum(a)).slice(0, 8);
   const i = spot[0];
-  const heroInList = i ? inList(i.id) : false;
-  const html = i ? `<section class="spot spot-hero" id="spot">
-      ${art(i, true, true)}<div class="shade"></div>
-      <div class="sc"><div class="tagrow"><span class="tag">${t("featured")}</span><span>${kindLabel(i)}</span></div>
-      <h1>${esc(i.title)}</h1>${meta(i)}<p>${esc(i.overview || "")}</p>
-      <div class="acts"><button class="btn p" data-a="watch" data-id="${esc(i.id)}">${ic("play")}${t("watchNow")}</button>
-      <button class="btn s" data-a="open" data-id="${esc(i.id)}" data-type="${esc(i.media_type)}">${ic("info")}${t("moreDetails")}</button>
-      <button class="btn s" data-a="wl" data-id="${esc(i.id)}" aria-pressed="${heroInList}">${ic(heroInList ? "check" : "plus")}${heroInList ? t("inLib") : t("addLib")}</button></div></div></section>` : "";
+  // Hero is image only (user request): no title/overview/buttons overlay.
+  // Whole image opens details; aria-label carries title for a11y.
+  const html = i ? `<section class="spot spot-hero" id="spot"><button class="spot-img" data-a="open" data-id="${esc(i.id)}" data-type="${esc(i.media_type)}" aria-label="${esc(i.title)}">${art(i, true, true)}</button></section>` : "";
   // Personalized rows (affinity/picks/because/wrapped) are NOT built
   // in first paint: v0.6.0 defers them to idle time, chunked with
   // yields, into #home-personal. They were the heaviest synchronous
