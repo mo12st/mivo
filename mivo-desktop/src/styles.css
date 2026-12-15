@@ -813,8 +813,29 @@ body.density-compact .grp{margin-bottom:12px}
 .accent-sw.gem{width:46px;height:46px;background:var(--bg);display:grid;place-items:center}
 .accent-sw.gem img{width:34px;height:34px;object-fit:contain;pointer-events:none}
 
-/* v0.5.8 low-power (Core 2 Duo): no animation/blur/shadow cost */
-*{animation:none!important;transition:none!important;backdrop-filter:none!important;-webkit-backdrop-filter:none!important;box-shadow:none!important;text-shadow:none!important;filter:none!important;scroll-behavior:auto!important}
+/* Low-power motion (Core 2 Duo): transform/opacity only, short and
+   one-shot. No blur, shadow, filter, parallax or infinite shimmer. */
+*{backdrop-filter:none!important;-webkit-backdrop-filter:none!important;box-shadow:none!important;text-shadow:none!important;filter:none!important;scroll-behavior:auto!important}
+.vin{animation:rise .22s var(--ease)}
+.mc,.poster,.ec,.er,.char-card,.ex,.cc{transition:transform .18s var(--ease),background-color .18s}
+.mc:hover,.char-card:hover{transform:translateY(-3px)}
+.poster:hover{transform:scale(1.02)}
+.btn,.chip,.ni,.ib,.rb,.pib{transition:background-color .16s,color .16s,transform .16s var(--ease),opacity .16s}
+.btn:active,.chip:active,.pib:active{transform:scale(.96)}
+.art img{transition:opacity .25s ease}
+.pl.show{animation:fade .2s ease}
+.pl .top,.pl .ctl{transition:opacity .22s ease,transform .22s var(--ease)}
+.pl.idle .top{transform:translateY(-6px)}
+.pl.idle .ctl{transform:translateY(8px)}
+.modal,.ctx,.pmenu,.sugg{animation:pop .18s var(--ease)}
+.scrim,.trl{animation:fade .16s ease}
+.toast{animation:rise .2s var(--ease)}
+.sk{animation:none;background:var(--card)}
+.slide{transition:opacity .35s ease,visibility .35s}
+.slide .art img,.slide .art svg{transition:opacity .25s ease;transform:none}
+.pl .vid .art svg{animation:none;transform:none}
+.reduce *,.reduce *::before,.reduce *::after{animation:none!important;transition:none!important}
+@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 
 /* v0.5.9 ultra-light home (Core 2 Duo): text hero, capped DOM,
    offscreen rails/cards skipped by content-visibility, posters
