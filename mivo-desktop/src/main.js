@@ -667,7 +667,7 @@ const LANGS=[
 ["gl","Galician","Galego","galician|galego"],["is","Icelandic","Íslenska","icelandic|íslenska"]];
 const langName=(c)=>{const l=LANGS.find(x=>x[0]===c);return l?(settings.lang==="ar"?l[2]:`${l[1]} · ${l[2]}`):c;};
 const SETTINGS_DEFAULTS = { version: 1, lang: "en", startup: "home", collapsed: false,
-  spoilers: true, accent: "crimson", accentMigrated: false, density: "comfortable", reducedMotion: "auto",
+  spoilers: true, spoilerBlurRestored: false, accent: "crimson", accentMigrated: false, density: "comfortable", reducedMotion: "auto",
   spotlightRotate: true, episodeOpenMode: "cinematic", rememberPlaybackMode: false,
   quality: "auto", dubLang: "original", subLang: "ar",
   autoplayNext: true, skipIntro: true, playbackRate: 1, audio8d: false,
@@ -695,6 +695,10 @@ settings.subStyle = { ...SETTINGS_DEFAULTS.subStyle, ...(settings.subStyle || {}
 // (blue gem/logo in screenshot) before crimson became the default.
 // Force crimson once; explicit picker choices after this stick.
 if (!settings.accentMigrated) { settings.accent = "crimson"; settings.accentMigrated = true; }
+// One-time restore: the low-power global filter reset had silently
+// killed the episode spoiler blur. Turn it back on once; the
+// Settings toggle still sticks afterwards.
+if (!settings.spoilerBlurRestored) { settings.spoilers = true; settings.spoilerBlurRestored = true; }
 // Local-only save (v0.6.9): no Rust invoke of any kind. The old
 // debounced settings_set backup write is gone — it was the last
 // settings invoke left and the prime suspect for the v0.6.6 death

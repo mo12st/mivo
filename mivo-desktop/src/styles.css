@@ -824,6 +824,10 @@ body.density-compact .grp{margin-bottom:12px}
 /* Low-power motion (Core 2 Duo): transform/opacity only, short and
    one-shot. No blur, shadow, filter, parallax or infinite shimmer. */
 *{backdrop-filter:none!important;-webkit-backdrop-filter:none!important;box-shadow:none!important;text-shadow:none!important;filter:none!important;scroll-behavior:auto!important}
+/* Spoiler blur is the one deliberate filter: unwatched episode
+   summaries stay blurred until the episode row is hovered/focused. */
+.er .tx p.spo{filter:blur(5px)!important;transition:filter .18s ease}
+.er:hover .tx p.spo,.er:focus-within .tx p.spo{filter:none!important}
 .vin{animation:rise .22s var(--ease)}
 .mc,.poster,.ec,.er,.char-card,.ex,.cc{transition:transform .18s var(--ease),background-color .18s}
 .mc:hover,.char-card:hover{transform:translateY(-3px)}
