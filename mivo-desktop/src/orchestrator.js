@@ -459,11 +459,129 @@
     return [...(items || [])].sort(cmp);
   }
 
+
+  // ---------- smart algorithms (v1.2.2) ----------
+  // Pure, unit-tested scoring used by recommendations and by the
+  // server hunt: title/episode matching, Bayesian server health with
+  // failure-streak cooldown, MMR diversity re-ranking, and failover
+  // host interleaving. No I/O, no UI, no provider specifics.
+  const titleTokens = (s) => normTitle(s).split(" ").filter(Boolean);
+  function titleMatchScore(wantTitle, gotTitle, opts = {}) {
+    const want = titleTokens(wantTitle), got = titleTokens(gotTitle);
+    if (!want.length || !got.length) return -Infinity;
+    const gotSet = new Set(got);
+    const covered = want.filter((w) => gotSet.has(w)).length;
+    let score = (covered / want.length) * 10;
+    // Exact phrase (in order) is a much stronger signal than the
+    // same words scattered across an unrelated page title.
+    if (normTitle(gotTitle).includes(normTitle(wantTitle))) score += 3;
+    else if (covered === want.length) score += 1;
+    const raw = String(gotTitle || "").toLowerCase();
+    const year = parseInt(opts.year, 10) || 0;
+    const years = [...raw.matchAll(/\b(19|20)\d{2}\b/g)].map((m) => +m[0]);
+    if (year && years.length) score += years.includes(year) ? 2 : -4;
+    const ep = opts.episode, se = opts.season;
+    if (ep != null) {
+      const epPatterns = [
+        new RegExp(`\\bs0*${se ?? "\\d+"}\\s*e0*${ep}\\b`),
+        new RegExp(`\\b${se ?? "\\d+"}\\s*x\\s*0*${ep}\\b`),
+        new RegExp(`(?:episode|ep|الحلقة|حلقة)\\s*0*${ep}\\b`),
+      ];
+      if (epPatterns.some((r) => r.test(raw))) score += 4;
+      else if (/(?:episode|ep|الحلقة|حلقة)\s*\d+/.test(raw)) score -= 5;
+    }
+    if (se != null && se > 0) {
+      const sePatterns = [
+        new RegExp(`\\bs0*${se}\\b`),
+        new RegExp(`(?:season|الموسم|موسم)\\s*0*${se}\\b`),
+      ];
+      if (sePatterns.some((r) => r.test(raw))) score += 2;
+      else if (/(?:season|الموسم|موسم)\s*\d+/.test(raw)) score -= 3;
+    }
+    // A stray sequel/part number the wanted title does not carry
+    // (want "Dune", got "Dune Part Two" / "Dune 2") is the classic
+    // wrong-work trap; penalize numbers unexplained by year/episode.
+    const explained = new Set([year, ep, se].filter((n) => n != null).map(String));
+    for (const tok of got) {
+      if (/^\d+$/.test(tok) && !want.includes(tok) && !explained.has(tok)
+          && !years.includes(+tok)) score -= 2.5;
+    }
+    return score;
+  }
+  const bayesianRate = (ok, fail, prior = 0.5, strength = 2) =>
+    ((ok || 0) + prior * strength) / ((ok || 0) + (fail || 0) + strength);
+  // Server health on the same scale the ranker already used, plus a
+  // failure-streak cooldown: a server that just failed repeatedly is
+  // demoted hard, and the demotion decays over ~30 minutes so a
+  // recovered server climbs back on its own.
+  function serverHealthScore(st, now = Date.now()) {
+    if (!st) return 0;
+    const playRate = bayesianRate(st.ok, st.fail);
+    const extractRate = bayesianRate(st.extractOk, st.extractFail);
+    const avgMs = st.msSamples ? st.msTotal / st.msSamples : 6000;
+    const speed = Math.max(0, 1 - avgMs / 15000);
+    const recency = Math.max(0, 1 - (now - (st.last || 0)) / (30 * 864e5));
+    let cooldown = 0;
+    if (st.streak > 0 && st.lastFail) {
+      const ageMin = Math.max(0, (now - st.lastFail) / 60000);
+      cooldown = Math.min(3, st.streak) * 90 * Math.exp(-ageMin / 30);
+    }
+    return Math.round((playRate - .5) * 260 + (extractRate - .5) * 140
+      + speed * 70 + recency * 20
+      + Math.min(40, (st.quality || 0) / 54) - cooldown);
+  }
+  // Maximal Marginal Relevance: relevance minus similarity to what
+  // is already picked, so a recommendation row is not five copies
+  // of the same genre/franchise wearing different posters.
+  function mmrRerank(items, scoreOf, similarityOf, opts = {}) {
+    const lambda = opts.lambda ?? 0.72;
+    const limit = opts.limit ?? (items || []).length;
+    const pool = [...(items || [])];
+    const picked = [];
+    while (pool.length && picked.length < limit) {
+      let best = null, bestVal = -Infinity;
+      for (const item of pool) {
+        const sim = picked.length
+          ? Math.max(...picked.map((p) => similarityOf(item, p) || 0)) : 0;
+        const val = lambda * (scoreOf(item) || 0) - (1 - lambda) * sim;
+        if (val > bestVal) { bestVal = val; best = item; }
+      }
+      picked.push(best);
+      pool.splice(pool.indexOf(best), 1);
+    }
+    return picked;
+  }
+  // Failover diversity: after ranking, alternate hosts so "next
+  // server" is never the same dead host three times in a row. The
+  // overall winner stays first; group order follows each host's
+  // best-ranked candidate.
+  function interleaveByHost(candidates, hostOf) {
+    const groups = new Map();
+    for (const c of candidates || []) {
+      const h = hostOf(c) || c.url;
+      if (!groups.has(h)) groups.set(h, []);
+      groups.get(h).push(c);
+    }
+    if (groups.size <= 1) return [...(candidates || [])];
+    const queues = [...groups.values()];
+    const out = [];
+    let progressed = true;
+    while (progressed) {
+      progressed = false;
+      for (const q of queues) {
+        if (q.length) { out.push(q.shift()); progressed = true; }
+      }
+    }
+    return out;
+  }
+
   return { canonicalMediaId, canonicalEpisodeId, dedupeMedia,
     ANIME_LIB_STATUSES, animeLibStatus, animeMatches, sortAnime,
     seasonsOf, seasonSummary, seasonIndexEntry, isDerivedSeason,
     expandSeasonEntries, dedupeCatalogEntries, relationKind, isSeasonRelation,
     relationGroup, groupRelatedWorks,
     normalizeSource, dedupeSources, createRegistry,
-    selectSource, PlaybackSession, DEFAULT_POLICY };
+    selectSource, PlaybackSession, DEFAULT_POLICY,
+    titleMatchScore, bayesianRate, serverHealthScore,
+    mmrRerank, interleaveByHost };
 });

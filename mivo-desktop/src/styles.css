@@ -1094,3 +1094,31 @@ img.deferred-art{background:transparent}
 .tc .tth{display:block;position:relative;width:100%;aspect-ratio:16/9;border-radius:12px;overflow:hidden;background:var(--card)}
 .tc .tth .pl2{position:absolute;inset:0;display:grid;place-items:center;background:linear-gradient(0deg,rgba(0,0,0,.55),transparent 55%);color:#fff}
 .tc .tth .pl2 svg{width:34px;height:34px}
+
+/* v1.2.2 details harmony: the old chic trailer button is back
+   (big translucent circle on the banner, "Play trailer" under it,
+   like the original design), IMDb/MAL rating cards live under the
+   poster in its column instead of floating under the action row,
+   and the banner/poster overlap is calmer so the page reads as one
+   composition. */
+.dbanner-trailer{top:50%;transform:translateY(-72%);inset-inline-end:44px;height:auto;padding:0;border:0;background:none;flex-direction:column;gap:10px}
+[dir=rtl] .dbanner-trailer{padding:0}
+.dbanner-trailer:hover{background:none;border-color:transparent;transform:translateY(-72%) scale(1.04)}
+.dbanner-trailer-ic{width:76px;height:76px;background:rgba(16,16,18,.55);border:1.5px solid rgba(255,255,255,.65);color:#fff;transition:background var(--t),border-color var(--t)}
+.dbanner-trailer:hover .dbanner-trailer-ic{background:rgba(240,68,82,.85);border-color:rgba(255,255,255,.9)}
+.dbanner-trailer-ic svg{width:30px;height:30px;margin-inline-start:4px}
+.dbanner-trailer-lbl{font-size:13.5px;font-weight:700;color:#fff;text-shadow:0 2px 10px rgba(0,0,0,.8)}
+@media(max-width:720px){.dbanner-trailer{inset-inline-end:18px}.dbanner-trailer-ic{width:58px;height:58px}.dbanner-trailer-ic svg{width:23px;height:23px}}
+.dback{height:clamp(320px,46vh,480px)}
+.dmain{margin-top:-196px;gap:clamp(24px,3vw,36px)}
+.dside{display:flex;flex-direction:column;gap:14px;min-width:0}
+.dside .ext-row{flex-direction:column;flex-wrap:nowrap}
+.dside .ext-card{flex:none;width:100%;max-width:none}
+.season-side{width:210px;flex:none}
+.season-side .season-poster{width:100%}
+.dinfo{gap:13px}
+.dinfo .acts{margin-top:4px}
+.acts.sub .status-sel{height:44px;border-radius:11px;font-size:14px;font-weight:700;min-width:168px}
+.season-info .acts .status-sel{height:54px;border-radius:13px;font-size:15px;font-weight:700;min-width:176px}
+@media(max-width:1100px){.dmain{margin-top:-150px}}
+@media(max-width:720px){.dmain{margin-top:-120px}.dside{max-width:220px}.season-side{width:180px}}

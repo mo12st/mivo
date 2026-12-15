@@ -1210,6 +1210,11 @@ const saveSources = (a) => localStorage.setItem("mivo-sources", JSON.stringify(a
 // real title links from the dev network (2026-12-14). Unverified entries
 // still run through the engine but are labelled PC engine, not Ready.
 const NATIVE_PROVIDERS = [
+  // عرب أنمي first: the stable Arabic-anime source, tried before
+  // every other provider for anime (see provider scheduling in the
+  // hunt). Its repository (re-3arabi) is also seeded by default.
+  { internalName: "Anim3rb", name: "Anime3rb", language: "ar", verified: false, animeOnly: true,
+    description: "Arabic anime (عرب أنمي), native desktop provider." },
   { internalName: "TopCinema", name: "TopCinema", language: "ar", verified: true,
     description: "Arabic movies and series, native desktop provider." },
   { internalName: "Egibest", name: "EgyBest", language: "ar", verified: true,
@@ -1220,13 +1225,13 @@ const NATIVE_PROVIDERS = [
     description: "Arabic movies and series, native desktop provider." },
   { internalName: "Lodynet", name: "Lodynet", language: "ar", verified: true,
     description: "Arabic movies and series, native desktop provider." },
-  { internalName: "ConanAraby", name: "Conan Araby", language: "ar", verified: true,
+  { internalName: "ConanAraby", name: "Conan Araby", language: "ar", verified: true, animeOnly: true,
     description: "Arabic movies and series, native desktop provider." },
   { internalName: "Aflaam", name: "Aflaam", language: "ar", verified: false,
     description: "Arabic movies and series, native desktop provider." },
   { internalName: "StarDima", name: "StarDima", language: "ar", verified: false,
     description: "Arabic movies and series, native desktop provider." },
-  { internalName: "Anime4up", name: "Anime4up", language: "ar", verified: false,
+  { internalName: "Anime4up", name: "Anime4up", language: "ar", verified: false, animeOnly: true,
     description: "Arabic movies and series, native desktop provider." },
   { internalName: "Faselhd", name: "FaselHD", language: "ar", verified: false,
     description: "Arabic movies and series, native desktop provider." },
@@ -1246,13 +1251,13 @@ const NATIVE_PROVIDERS = [
     description: "Arabic movies and series, native desktop provider." },
   { internalName: "Topcinema", name: "TopCinema", language: "ar", verified: false,
     description: "Arabic movies and series, native desktop provider." },
-  { internalName: "HiAnime", name: "HiAnime", language: "en", verified: true,
+  { internalName: "HiAnime", name: "HiAnime", language: "en", verified: true, animeOnly: true,
     description: "English movies and series, native desktop provider." },
-  { internalName: "AnimeGG", name: "AnimeGG", language: "en", verified: true,
+  { internalName: "AnimeGG", name: "AnimeGG", language: "en", verified: true, animeOnly: true,
     description: "English movies and series, native desktop provider." },
-  { internalName: "GogoAnime", name: "GogoAnime", language: "en", verified: true,
+  { internalName: "GogoAnime", name: "GogoAnime", language: "en", verified: true, animeOnly: true,
     description: "English movies and series, native desktop provider." },
-  { internalName: "Reanime", name: "Reanime", language: "en", verified: true,
+  { internalName: "Reanime", name: "Reanime", language: "en", verified: true, animeOnly: true,
     description: "English movies and series, native desktop provider." },
   { internalName: "SuperStream", name: "SuperStream", language: "en", verified: false,
     description: "English movies and series, native desktop provider." },
@@ -1314,11 +1319,12 @@ function domainForPlugin(pl) {
 // honestly in the Sources sheet). Curated providers are attempted
 // separately and always, so they are excluded here to avoid duplicates.
 // Arabic first, then English, then the rest (priority, not a filter).
-function engineExtensions() {
+function engineExtensions(item = null) {
   const native = new Set(NATIVE_PROVIDERS.map((x) => x.internalName.toLowerCase()));
   const ext = extState(); // once: this loop runs over ~800 plugins
   const seen = new Set(), out = [];
-  for (const repo of reposList()) for (const pl of repo.plugins || []) {
+  const anime = item ? isLikelyAnime(item) : false;
+  reposList().forEach((repo, repoIdx) => { for (const pl of repo.plugins || []) {
     const name = pl.internalName;
     if (!name || name === "MegaProvider" || native.has(name.toLowerCase()) || seen.has(name.toLowerCase())) continue;
     seen.add(name.toLowerCase());
@@ -1326,11 +1332,20 @@ function engineExtensions() {
     const lang = (pl.language || "").toLowerCase();
     const { domain, guessed } = domainForPlugin(pl);
     out.push({ internalName: name, name: pl.name || name, language: lang || "en",
-      iconUrl: pl.iconUrl, domain, guessed });
-  }
-  const rank = (x) => x.language === settings.dubLang ? 0
-    : x.language === "ar" || x.language === "en" ? 1 : 2;
-  return out.sort((a, b) => rank(a) - rank(b));
+      iconUrl: pl.iconUrl, domain, guessed, repoIdx,
+      arabRepo: /re-3arabi|3rabi|عربي/i.test(`${repo.url || ""} ${repo.name || ""}`),
+      animePlugin: /anime|أنمي|انمي/i.test(`${name} ${pl.name || ""}`) });
+  } });
+  // Scheduling priority, not a filter: for anime the عرب أنمي
+  // repository's plugins go first, then other anime plugins, then
+  // dub-language / Arabic / English; for everything else anime
+  // plugins sink to the back instead of wasting early hunt slots.
+  const rank = (x) => (anime && x.arabRepo && x.animePlugin ? 0
+    : anime && x.animePlugin ? 1
+    : x.language === settings.dubLang ? 2
+    : x.language === "ar" || x.language === "en" ? 3 : 4)
+    + (!anime && x.animePlugin ? 10 : 0);
+  return out.sort((a, b) => rank(a) - rank(b) || a.repoIdx - b.repoIdx);
 }
 // Built-in embed servers keyed by IMDb id (verified responding 2026-12-14:
 // vidsrc.to 200, vidsrc.sh 200, 2embed.cc 200, multiembed.mov 302).
@@ -1370,6 +1385,29 @@ const megaState = () => store("mivo-mega", null);
 const googleAccount = () => store("mivo-google", null);
 const saveGoogleAccount = (a) => a ? localStorage.setItem("mivo-google", JSON.stringify(a)) : localStorage.removeItem("mivo-google");
 let megaRunning = false;
+// Default repository, seeded automatically on first launches and
+// kept FIRST in the list: the عرب أنمي repository (re-3arabi —
+// Anime3rb, Anime4up, Witanime and the Arabic catalogue), stable
+// for anime. Seeding trails boot, never gates it, retries next
+// launch on failure, and respects an explicit user removal.
+const DEFAULT_REPO_URL =
+  "https://raw.githubusercontent.com/Abodabodd/re-3arabi/refs/heads/main/repo.json";
+async function seedDefaultRepo() {
+  if (!invoke) return;
+  const removed = store("mivo-repos-removed", []);
+  if (removed.some((u) => normRepoUrl(u) === normRepoUrl(DEFAULT_REPO_URL))) return;
+  if (reposList().some((r) => normRepoUrl(r.url) === normRepoUrl(DEFAULT_REPO_URL))) return;
+  try {
+    const repo = await invoke("fetch_repository", { url: DEFAULT_REPO_URL });
+    if (!repo?.plugins?.length) return;
+    repo.plugins = repo.plugins.map(trimPlugin);
+    const rest = reposList().filter((r) =>
+      normRepoUrl(r.url) !== normRepoUrl(repo.url));
+    saveRepos([repo, ...rest]);
+    logEvent(`default repository seeded first: ${repo.name} (${repo.plugins.length} extensions)`);
+    if (view === "extensions") render();
+  } catch { /* offline: retry next launch, hunt still has natives */ }
+}
 const normRepoUrl = (u) => String(u || "").trim().toLowerCase().replace(/\/$/, "");
 const trimPlugin = (pl) => ({ name: pl.name, internalName: pl.internalName, version: pl.version,
   language: pl.language, description: pl.description ? String(pl.description).slice(0, 200) : undefined,
@@ -1932,8 +1970,27 @@ function signalTitles(idx) {
   for (const i of favs()) get(i).w += 3;
   for (const i of myList()) get(i).w += 1.2;
   for (const i of watchedItems()) { const s = get(i); s.w += 2.5; s.watched = true; }
-  // Not Interested titles never feed recommendations.
+  // Explicit status is the cleanest taste signal there is.
+  const statusW = { watching: 2.2, completed: 2.5, planning: 1.2, hold: 0.4 };
+  for (const storeObj of [animeLibStore(), workStatusStore()])
+    for (const e of Object.values(storeObj)) {
+      if (!e?.item?.id || !statusW[e.status]) continue;
+      get(e.item).w += statusW[e.status];
+    }
+  // Abandonment: started long ago, barely progressed, never
+  // finished — that title's flavour is a negative signal, not a
+  // recommendation seed.
+  for (const s of sig.values()) {
+    const ageDays = s.lastAt ? (now - s.lastAt) / 86400000 : 0;
+    if (s.watched && !s.finished && s.ratio > 0 && s.ratio < 0.25 && ageDays > 30)
+      s.w -= 1.5;
+  }
+  // Not Interested / Dropped titles never feed recommendations
+  // positively; affinity() reads them as negative taste instead.
   for (const e of notIntList()) sig.delete(normHistId(e.item.id));
+  for (const storeObj of [animeLibStore(), workStatusStore()])
+    for (const e of Object.values(storeObj))
+      if (e?.item?.id && e.status === "dropped") sig.delete(normHistId(e.item.id));
   return sig;
 }
 
@@ -1962,6 +2019,24 @@ function affinity() {
   }
   for (const c of favChars())
     bump(maps.cast, c.name.trim().toLowerCase(), c.name, 2.5);
+  // Negative taste: genres/cast of Not Interested + Dropped works
+  // push similar titles DOWN in matchFor instead of merely being
+  // absent from the positive signal.
+  const neg = { genre: new Map(), cast: new Map() };
+  const negItems = [...notIntList().map((e) => e.item),
+    ...[animeLibStore(), workStatusStore()].flatMap((o) =>
+      Object.values(o).filter((e) => e?.status === "dropped").map((e) => e.item))];
+  for (const raw of negItems) {
+    if (!raw?.id) continue;
+    const i = enrich(idx, raw), gs = i.genres || [];
+    for (const g of gs) bump(neg.genre, normGenre(g), g, 1 / Math.sqrt(gs.length || 1));
+    (i.cast || []).slice(0, 5).forEach((c) =>
+      bump(neg.cast, c.trim().toLowerCase(), c, 0.5));
+  }
+  for (const map of Object.values(neg)) {
+    const max = Math.max(1, ...[...map.values()].map((e) => e.raw));
+    for (const e of map.values()) e.norm = e.raw / max;
+  }
   const sorted = {};
   for (const [name, map] of Object.entries(maps)) {
     const arr = [...map.values()].sort((a, b) => b.raw - a.raw);
@@ -1970,7 +2045,7 @@ function affinity() {
     sorted[name] = arr;
     maps[name] = new Map(arr.map((e) => [e.key, e]));
   }
-  return { idx, sig, maps, sorted, signals: usable.length,
+  return { idx, sig, maps, neg, sorted, signals: usable.length,
     ready: usable.length >= 2 && sorted.genre.length > 0 };
 }
 
@@ -1995,7 +2070,14 @@ function matchFor(item, aff) {
   if (i.media_type) parts.push([0.05, aff.maps.type.get(i.media_type)?.norm || 0]);
   if (!parts.length) return null;
   const wSum = parts.reduce((n, [w]) => n + w, 0);
-  const score = parts.reduce((n, [w, v]) => n + w * v, 0) / wSum;
+  let score = parts.reduce((n, [w, v]) => n + w * v, 0) / wSum;
+  if (aff.neg) {
+    const negGenre = i.genres?.length
+      ? avg(i.genres.map((g) => aff.neg.genre.get(normGenre(g))?.norm || 0)) : 0;
+    const negCast = i.cast?.length
+      ? avg(i.cast.slice(0, 5).map((c) => aff.neg.cast.get(c.trim().toLowerCase())?.norm || 0)) : 0;
+    score -= 0.3 * negGenre + 0.15 * negCast;
+  }
   if (score < 0.18) return null;
   return { score, pct: Math.round(52 + 47 * score) };
 }
@@ -2003,14 +2085,30 @@ function matchFor(item, aff) {
 function topPicks(aff, exclude, limit = 14) {
   if (!aff.ready) return [];
   const seen = new Set();
-  return allItems.slice(0, 300)
+  const pool = allItems.slice(0, 300)
     .filter((i) => i.genres?.length && !exclude.has(normHistId(i.id))
       && !seen.has(normHistId(i.id)) && seen.add(normHistId(i.id)))
     .map((i) => ({ i, m: matchFor(i, aff) }))
     .filter((x) => x.m)
-    .sort((a, b) => (b.m.score + ratingNum(b.i) / 200)
-      - (a.m.score + ratingNum(a.i) / 200))
-    .slice(0, limit);
+    .map((x) => ({ ...x, rel: x.m.score + ratingNum(x.i) / 200 }))
+    .sort((a, b) => b.rel - a.rel)
+    .slice(0, Math.max(limit * 3, limit));
+  if (!ORCH?.mmrRerank) return pool.slice(0, limit);
+  // MMR: relevance minus similarity (genre overlap, same franchise
+  // stem, shared director) to already-picked titles, so Top Picks
+  // is a spread of his taste, not one genre repeated 14 times.
+  const sim = (a, b) => {
+    const ga = new Set((a.i.genres || []).map(normGenre));
+    const gb = new Set((b.i.genres || []).map(normGenre));
+    const inter = [...ga].filter((g) => gb.has(g)).length;
+    const jaccard = inter / Math.max(1, ga.size + gb.size - inter);
+    const stem = (t) => String(t || "").toLowerCase().split(/[:\-]/)[0].trim();
+    const franchise = stem(a.i.title) && stem(a.i.title) === stem(b.i.title) ? 0.6 : 0;
+    const director = (a.i.directors || []).some((d) =>
+      (b.i.directors || []).includes(d)) ? 0.3 : 0;
+    return Math.min(1, jaccard * 0.7 + franchise + director);
+  };
+  return ORCH.mmrRerank(pool, (x) => x.rel, sim, { lambda: 0.72, limit });
 }
 
 // Two "Because you watched" rows from the most recent distinct
@@ -2571,7 +2669,10 @@ function animeLibEntries() {
   for (const item of continueWatching(60)) {
     if (!isAnime(item) && !String(item.id).startsWith("anilist:")) continue;
     const k = normHistId(item.id);
-    if (!map.has(k)) map.set(k, { item, status: inWatched(item.id) ? "completed" : "watching", at: 0, auto: true });
+    // An explicit status (including explicit "No status") wins over
+    // playback-derived Watching/Completed.
+    if (!map.has(k) && !animeLibStore()[k])
+      map.set(k, { item, status: inWatched(item.id) ? "completed" : "watching", at: 0, auto: true });
   }
   return [...map.values()].map((e) => ({ ...e,
     progress: e.item.episodes?.length ? watchedEps(e.item).size : (e.progress || 0),
@@ -2586,6 +2687,56 @@ function setAnimeLibStatus(item, status) {
   try { localStorage.setItem("mivo-anime-library", JSON.stringify(all)); } catch { /* quota */ }
 }
 const animeLibStatusOf = (item) => animeLibStore()[normHistId(item.id)]?.status || "";
+// One status control for EVERY work, like anime always had:
+// Watching / Watched (completed) / Plan to Watch / On Hold /
+// Dropped / No status. Anime keeps its library store; other works
+// use mivo-work-status. Both sync to the real lists underneath:
+// plan/watching/hold = My List, completed = Watched list.
+const workStatusStore = () => store("mivo-work-status", {});
+const statusStoreFor = (item) => isLikelyAnime(item)
+  ? ["mivo-anime-library", animeLibStore()] : ["mivo-work-status", workStatusStore()];
+function workStatusOf(item) {
+  if (!item?.id) return "";
+  const [, all] = statusStoreFor(item);
+  const explicit = all[normHistId(item.id)];
+  if (explicit) return explicit.status || ""; // "" = explicit none
+  if (inWatched(item.id)) return "completed";
+  const started = historyList().some((h) => normHistId(h.item.id) === normHistId(item.id))
+    || Object.values(progressStore()).some((e) => normHistId(e.id) === normHistId(item.id));
+  if (started) return "watching";
+  if (inList(item.id)) return "planning";
+  return "";
+}
+function setWorkStatus(item, status) {
+  const [key, all0] = statusStoreFor(item);
+  const all = { ...all0 }, k = normHistId(item.id);
+  // Tombstone for explicit "No status" so derivation from history
+  // does not immediately resurrect a status the user just cleared.
+  all[k] = { item, status: status || "", at: Date.now(),
+    progress: item.episodes?.length ? watchedEps(item).size : 0 };
+  try { localStorage.setItem(key, JSON.stringify(all)); } catch { /* quota */ }
+  if (["planning", "watching", "hold"].includes(status)) {
+    if (inWatched(item.id)) { toggleWatched(item);
+      syncToggleButtons("watched", item.id, false); }
+    if (!inList(item.id)) { toggleStore("mivo-list", item);
+      syncToggleButtons("wl", item.id, true); }
+  } else if (status === "completed") {
+    if (!inWatched(item.id)) { toggleWatched(item);
+      syncToggleButtons("watched", item.id, true); }
+    syncToggleButtons("wl", item.id, false);
+  } else { // dropped / no status: off My List, not Watched
+    if (inList(item.id)) { toggleStore("mivo-list", item);
+      syncToggleButtons("wl", item.id, false); }
+    if (inWatched(item.id)) { toggleWatched(item);
+      syncToggleButtons("watched", item.id, false); }
+  }
+}
+const statusSelectHtml = (item) => { const cur = workStatusOf(item);
+  return `<select class="sel status-sel"
+  data-a="work-status" data-id="${esc(item.id)}" aria-label="${t("alNone")}">
+  <option value="" ${cur === "" ? "selected" : ""}>${t("alNone")}</option>
+  ${ANIME_LIB_STATUSES.map((k) => `<option value="${k}" ${cur === k ? "selected" : ""}>${k === "completed" ? t("watchedList") : t("al" + k[0].toUpperCase() + k.slice(1))}</option>`).join("")}
+  </select>`; };
 function animeGenreCardsHtml() {
   return `<div class="rh"><div><h2>${t("animeGenres")}</h2><span class="rsub">${t("animeGenresSub")}</span></div></div>
   <div class="agenres">${ANIME_GENRE_CARDS.map(([g]) =>
@@ -3833,7 +3984,8 @@ function vSeasonPage() {
   return `<div class="vin season-page">
     <div class="dtop" style="position:static"><button class="btn s sm" data-a="season-back">
       <span class="flip">${ic("chevL")}</span>${t("backToSeries")}</button></div>
-    <div class="season-hero"><div class="season-poster">${art(seasonItem, false, true)}</div>
+    <div class="season-hero"><div class="dside season-side"><div class="season-poster">${art(seasonItem, false, true)}</div>
+      ${extRatingsHtml(item)}</div>
       <div class="season-info">
         <div class="tagrow"><span>${esc(t("derivedSeason"))}</span>
           <span>${esc(sequelLine)}</span></div>
@@ -3848,10 +4000,9 @@ function vSeasonPage() {
         ${st.watched ? `<div class="season-bar wide"><i style="width:${pct}%"></i></div>` : ""}
         <div class="acts"><button class="btn p lg" data-a="watch" data-id="${esc(item.id)}"${playEp}>${ic("play")}${playLabel}</button>
         <span id="season-trailer-slot">${trailerId ? `<button class="btn s lg" data-a="season-trailer" data-yt="${esc(trailerId)}">${ic("film")}${cachedTrailer ? t("seasonTrailer") : t("watchTrailer")}</button>` : ""}</span>
-        <button class="btn s lg" data-a="wl" data-id="${esc(item.id)}" aria-pressed="${inList(item.id)}">${ic(inList(item.id) ? "check" : "plus")}${inList(item.id) ? t("inLib") : t("addLib")}</button>
+        ${statusSelectHtml(item)}
         <button class="rb ${inFavs(item.id) ? "on" : ""}" style="width:52px;height:52px;background:rgba(255,255,255,.09)" data-a="fav" data-id="${esc(item.id)}" aria-label="${t("favorite")}" aria-pressed="${inFavs(item.id)}">${ic("heart")}</button>
         </div>
-        ${extRatingsHtml(item)}
       </div></div>
     <div class="sec" id="sec-ep"><h3>${t("episodes")}
       <span style="display:flex;gap:6px;align-items:center">
@@ -4126,9 +4277,10 @@ async function vDetails(id, mediaType) {
     .filter(([, v]) => v?.length)
     .map(([k, v, act]) => `<div class="credit"><small>${k}</small><b>${nameLinks(v, act)}</b></div>`).join("");
   return `<div class="vin dwrap">
-    <div class="dback"><div class="dback-in">${art(item, true, true)}</div>${item.trailer_youtube_id ? `<button class="dbanner-trailer" data-a="trailer" data-id="${esc(id)}" aria-label="${t("watchTrailer")}"><span class="dbanner-trailer-ic">${ic("play")}</span><span>${t("watchTrailer")}</span></button>` : ""}</div>
+    <div class="dback"><div class="dback-in">${art(item, true, true)}</div>${item.trailer_youtube_id ? `<button class="dbanner-trailer" data-a="trailer" data-id="${esc(id)}" aria-label="${t("playTrailer")}"><span class="dbanner-trailer-ic">${ic("play")}</span><span class="dbanner-trailer-lbl">${t("playTrailer")}</span></button>` : ""}</div>
     <div class="dtop"><button class="btn s sm" data-a="back"><span class="flip">${ic("chevL")}</span>${t("back")}</button></div>
-    <div class="dmain"><div class="dposter">${art(item, false, true)}</div>
+    <div class="dmain"><div class="dside"><div class="dposter">${art(item, false, true)}</div>
+      ${extRatingsHtml(item)}</div>
       <div class="dinfo"><div class="tagrow"><span>${kindLabel(item)}</span>${item._relationKind ? `<span class="rel-tag">${esc(relationLabel(item._relationKind))} · ${t("independentWork")}</span>` : ""}${item.status ? `<span>${esc(item.status)}</span>` : ""}${(() => {
         const m = historyList().some((h) => normHistId(h.item.id) === normHistId(item.id))
           ? null : matchFor(item, affinity());
@@ -4145,14 +4297,9 @@ async function vDetails(id, mediaType) {
       <div class="acts"><button class="btn p lg" data-a="watch" data-id="${esc(id)}"${playEp}>${ic("play")}${playLabel}</button>
       <button class="btn s lg" data-a="dl" data-id="${esc(id)}"${playEp}>${ic("download")}${nx ? t("downloadEp") : t("download")}</button></div>
       <div class="acts sub">
-      ${isLikelyAnime(item) ? `<select class="sel" data-a="anime-lib-status" data-id="${esc(id)}" aria-label="${t("animeLibrary")}">
-        <option value="">${t("alNone")}</option>
-        ${ANIME_LIB_STATUSES.map((k) => `<option value="${k}" ${animeLibStatusOf(item) === k ? "selected" : ""}>${t("al" + k[0].toUpperCase() + k.slice(1))}</option>`).join("")}
-        </select>` : `<button class="btn s" data-a="wl" data-id="${esc(id)}" aria-pressed="${inList(id)}">${ic(inList(id) ? "check" : "plus")}${inList(id) ? t("inLib") : t("addLib")}</button>
-      <button class="btn s ${inWatched(id) ? "on" : ""}" data-a="watched" data-id="${esc(id)}" aria-pressed="${inWatched(id)}">${ic("eye")}${t("watchedList")}</button>`}
+      ${statusSelectHtml(item)}
       <button class="btn s ${inFavs(id) ? "on" : ""}" data-a="fav" data-id="${esc(id)}" aria-pressed="${inFavs(id)}">${ic("heart")}${t("favorite")}</button>
       </div>
-      ${extRatingsHtml(item)}
       ${inProg ? `<div class="dprog">${progressBar(inProg, "wide")}<small>${t("resume")}${inProg.label ? " · " + esc(inProg.label) : ""} · ${fmtTime(inProg.pos)}${inProg.dur ? " / " + fmtTime(inProg.dur) + " · " + t("timeLeft")(fmtTime(Math.max(0, inProg.dur - inProg.pos))) : ""}</small></div>` : ""}
       </div></div>
     <div class="dbody">
@@ -5961,10 +6108,12 @@ function recordServer(c, event, ms = null) {
     const key = serverKey(c);
     const st = { ok: 0, fail: 0, extractOk: 0, extractFail: 0,
       msTotal: 0, msSamples: 0, quality: 0, last: 0, ...(all[key] || {}) };
-    if (event === "play-ok") st.ok++;
-    else if (event === "play-fail") st.fail++;
+    if (event === "play-ok") { st.ok++; st.streak = 0; st.lastOk = Date.now(); }
+    else if (event === "play-fail") { st.fail++;
+      st.streak = (st.streak || 0) + 1; st.lastFail = Date.now(); }
     else if (event === "extract-ok") st.extractOk++;
-    else if (event === "extract-fail") st.extractFail++;
+    else if (event === "extract-fail") { st.extractFail++;
+      st.streak = (st.streak || 0) + 1; st.lastFail = Date.now(); }
     if (ms != null && ms >= 0 && ms < 120000) { st.msTotal += ms; st.msSamples++; }
     const q = qNum(c); if (q) st.quality = Math.max(st.quality || 0, q);
     st.last = Date.now();
@@ -5977,7 +6126,11 @@ function recordServer(c, event, ms = null) {
 function serverScore(c) {
   const st = serverStats()[serverKey(c)];
   if (!st) return 0;
-  const playRate = (st.ok + 1) / (st.ok + st.fail + 2);       // Bayesian
+  // Bayesian play/extract rates + speed + recency + delivered
+  // quality, minus a failure-streak cooldown that decays over
+  // ~30 minutes (pure model in orchestrator.js, unit-tested).
+  if (ORCH?.serverHealthScore) return ORCH.serverHealthScore(st);
+  const playRate = (st.ok + 1) / (st.ok + st.fail + 2);
   const extractRate = (st.extractOk + 1) / (st.extractOk + st.extractFail + 2);
   const avgMs = st.msSamples ? st.msTotal / st.msSamples : 6000;
   const speed = Math.max(0, 1 - avgMs / 15000);
@@ -6005,12 +6158,20 @@ function rankCandidates(list, preferred = "") {
     + (c.kind === "direct" ? 200 : c.native ? 35 : 0)
     + seekRank(c) * 12
     - (c.order ?? 99) * 2;
-  return [...list].sort((a, b) =>
+  const sorted = [...list].sort((a, b) =>
     // A chosen dub outranks everything: never settle on the wrong
     // audio just because that server worked last time.
     (dubMatch(b, settings.dubLang) - dubMatch(a, settings.dubLang)) ||
     (composite(b) - composite(a)) ||
     (kindRank(a) - kindRank(b)));
+  // Failover diversity: alternate hosts after the winner so the
+  // next-server chain is not the same dead host repeatedly. A
+  // chosen-dub winner stays first regardless.
+  if (!ORCH?.interleaveByHost) return sorted;
+  const dubTier = sorted.filter((c) => dubMatch(c, settings.dubLang));
+  const rest = sorted.filter((c) => !dubMatch(c, settings.dubLang));
+  return [...ORCH.interleaveByHost(dubTier, serverHost),
+    ...ORCH.interleaveByHost(rest, serverHost)];
 }
 // Per-source status for the current/last Play run, so the Sources
 // sheet can show every plugin that was considered and what happened.
@@ -6086,11 +6247,16 @@ async function collectCandidatesInner(item, episode, run) {
     return picks;
   };
   const scoreResults = (results) => (results || []).map((r) => {
-    const got = norm(r.title);
-    let score = want.filter((w) => got.includes(w)).length;
-    if (episode && got.includes(String(episode.episode))) score += 2;
+    // Title/episode/year match model (orchestrator.js): exact
+    // phrase + right episode + right year win; wrong episode,
+    // wrong year and stray sequel numbers are penalized, so the
+    // hunt opens the right work's page first on every server.
+    const score = ORCH?.titleMatchScore
+      ? ORCH.titleMatchScore(item.title, r.title,
+          { year: item.year, season: episode?.season, episode: episode?.episode })
+      : want.filter((w) => norm(r.title).includes(w)).length * 3;
     return { r, score };
-  }).filter((x) => x.score >= Math.min(2, want.length)).sort((a, b) => b.score - a.score);
+  }).filter((x) => x.score >= 4).sort((a, b) => b.score - a.score);
 
   // Curated providers ALWAYS run (FaselHD, EgyBest, MyCima, Shahid4u,
   // Wecima, Anime4up, …) — even if the matching repository extension
@@ -6121,10 +6287,20 @@ async function collectCandidatesInner(item, episode, run) {
     })().catch(() => { extractionPending--; }));
   };
   const seenNames = new Set();
+  const animeTitle = isLikelyAnime(item);
+  const providerFit = (x) =>
+    (animeTitle && x.internalName === "Anim3rb" ? 1000 : 0)
+    + (animeTitle && x.animeOnly ? 120 : 0)
+    + (x.verified ? 60 : 0)
+    + (x.language === settings.dubLang ? 50 : 0)
+    + (x.language === "ar" ? 20 : 0)
+    + serverNameScore(x.name);
   const providers = NATIVE_PROVIDERS.filter((x) => providerEnabled(x.internalName))
+    // Anime-only sources never waste hunt slots on live-action,
+    // and live-action hunts start faster for it.
+    .filter((x) => animeTitle || !x.animeOnly)
     .filter((x) => !seenNames.has(x.name.toLowerCase()) && seenNames.add(x.name.toLowerCase()))
-    .sort((a, b) => ((b.language === settings.dubLang) - (a.language === settings.dubLang))
-      || (serverNameScore(b.name) - serverNameScore(a.name)));
+    .sort((a, b) => providerFit(b) - providerFit(a));
   for (const prov of providers) {
     setStatus(`cur:${prov.internalName}`, prov.name, "queued");
     jobs.push((async () => {
@@ -6169,12 +6345,16 @@ async function collectCandidatesInner(item, episode, run) {
   // pool (16 at a time, Arabic first) so hundreds of plugins are all
   // attempted without flooding the network. Playback races ahead on
   // curated/embed results; late plugin streams enrich the sheet.
-  const exts = engineExtensions();
+  const exts = engineExtensions(item);
   for (const ext of exts)
     setStatus(`ext:${ext.internalName}`, ext.name,
       ext.domain ? "queued" : "no-domain", { guessed: ext.guessed, domain: ext.domain });
   const extQueue = exts.filter((x) => x.domain)
-    .sort((a, b) => serverNameScore(b.name) - serverNameScore(a.name));
+    .map((x, i) => ({ x, i }))
+    .sort((a, b) => (a.i - b.i)
+      + Math.max(-40, Math.min(40,
+          (serverNameScore(b.x.name) - serverNameScore(a.x.name)) / 10)))
+    .map(({ x }) => x);
   const extWorker = async () => {
     while (extQueue.length) {
       const ext = extQueue.shift();
@@ -6312,7 +6492,8 @@ async function collectCandidatesInner(item, episode, run) {
     const dubReady = !dubPref || out.some((c) => dubMatch(c, dubPref));
     if (dubReady && remembered && out.some((c) => c.url === remembered)) break;
     if (dubReady && el > 300 && out.some((c) => c.kind === "direct" && effQ(c) >= 720)) break;
-    if (dubReady && el > 1200 && out.some((c) => c.kind === "direct")) break;
+    if (dubReady && el > 1200 && out.some((c) =>
+      c.kind === "direct" && (effQ(c) >= 480 || el > 2500))) break;
     if (dubReady && el > 1500 && !extractionPending && out.some((c) => c.native)) break;
     // A bare built-in embed is the weakest result (it may even be a
     // "no content" page): give extraction/native servers up to ~4.5s
@@ -8566,6 +8747,9 @@ document.addEventListener("click", async (e) => {
         const repo = await invoke("fetch_repository", { url });
         if (!repo?.plugins) throw new Error("invalid");
         saveRepos([...reposList().filter((x) => x.url !== repo.url), repo]);
+        try { localStorage.setItem("mivo-repos-removed", JSON.stringify(
+          store("mivo-repos-removed", []).filter((u) =>
+            normRepoUrl(u) !== normRepoUrl(repo.url)))); } catch { /* ignore */ }
         toast(t("repoAdded"), "puzzle");
         render();
       } catch {
@@ -8575,6 +8759,9 @@ document.addEventListener("click", async (e) => {
     },
     "repo-remove": () => {
       saveRepos(reposList().filter((x) => x.url !== id));
+      try { const rm = store("mivo-repos-removed", []);
+        if (!rm.includes(id)) localStorage.setItem("mivo-repos-removed",
+          JSON.stringify([...rm, id].slice(-20))); } catch { /* ignore */ }
       toast(t("repoRemoved"), "trash");
       render();
     },
@@ -8966,15 +9153,10 @@ document.addEventListener("change", async (e) => {
   if (!el) return;
   if (el.dataset.a === "sel2") { D[el.dataset.k] = el.dataset.k === "rating" ? +el.value : el.value; paintResults(); }
   if (el.dataset.a === "anime-season-filter") { animeSeasonFilter[el.dataset.k] = el.value; loadSeasonalAnime(); }
-  if (el.dataset.a === "anime-lib-status" && currentItem) {
-    setAnimeLibStatus(currentItem, el.value || null);
-    // One list control for anime: Plan/Watching/On Hold = in My List,
-    // Completed = Watched. No separate duplicate buttons on Details.
-    if (["planning", "watching", "hold"].includes(el.value) && !inList(currentItem.id)) {
-      toggleStore("mivo-list", currentItem); syncToggleButtons("wl", currentItem.id, true); }
-    if (el.value === "completed" && !inWatched(currentItem.id)) {
-      toggleWatched(currentItem); syncToggleButtons("watched", currentItem.id, true); }
-    toast(el.value ? t("al" + el.value[0].toUpperCase() + el.value.slice(1)) : t("alNone")); }
+  if ((el.dataset.a === "work-status" || el.dataset.a === "anime-lib-status") && currentItem) {
+    setWorkStatus(currentItem, el.value || "");
+    toast(el.value === "completed" ? t("watchedList")
+      : el.value ? t("al" + el.value[0].toUpperCase() + el.value.slice(1)) : t("alNone")); }
   if (el.dataset.a === "set-sel") {
     settings[el.dataset.k] = el.dataset.type === "num" ? +el.value : el.value;
     saveSettings();
@@ -9208,6 +9390,9 @@ afterPaint(async () => {
     bootStep("downloads", () => { initDownloads().catch((e) => logEvent("downloads failed: " + e)); });
     await yieldMain();
     bootStep("google", refreshGoogle);
+    await yieldMain();
+    // عرب أنمي repository: automatic, first, trailing boot.
+    setTimeout(() => bootStep("default-repo", seedDefaultRepo), 4000);
     if (settings.notifyNewEpisodes) {
       await yieldMain();
       bootStep("episodes", () => checkNewEpisodes(false));

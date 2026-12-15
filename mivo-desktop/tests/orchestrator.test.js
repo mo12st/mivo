@@ -263,3 +263,50 @@ test("related works: grouped, deduped across providers, chronological", () => {
   assert.equal(O.relationGroup("basedOn"), "derived");
   assert.equal(O.relationGroup("whatever"), "versions");
 });
+
+
+test("smart title match: exact episode beats wrong episode/sequel/year", () => {
+  const want = "Grand Blue Dreaming";
+  const exact = O.titleMatchScore(want, "Grand Blue Dreaming الحلقة 3",
+    { season: 1, episode: 3, year: 2018 });
+  const wrongEp = O.titleMatchScore(want, "Grand Blue Dreaming الحلقة 4",
+    { season: 1, episode: 3, year: 2018 });
+  const partial = O.titleMatchScore(want, "Grand Blue",
+    { season: 1, episode: 3, year: 2018 });
+  assert.ok(exact > wrongEp && exact > partial);
+  assert.ok(O.titleMatchScore("Dune", "Dune 2021", { year: 2021 })
+    > O.titleMatchScore("Dune", "Dune 2 2024", { year: 2021 }));
+  assert.ok(O.titleMatchScore("JoJo", "JoJo S6E2", { season: 6, episode: 2 })
+    > O.titleMatchScore("JoJo", "JoJo S6E3", { season: 6, episode: 2 }));
+});
+
+test("server health: proven fast server beats flaky, streak cools down", () => {
+  const now = 1_000_000_000_000;
+  const good = { ok: 9, fail: 1, extractOk: 8, extractFail: 1,
+    msTotal: 20000, msSamples: 10, quality: 1080, last: now };
+  const flaky = { ok: 1, fail: 9, extractOk: 1, extractFail: 8,
+    msTotal: 120000, msSamples: 10, quality: 480, last: now };
+  assert.ok(O.serverHealthScore(good, now) > O.serverHealthScore(flaky, now));
+  const streak = { ...good, streak: 3, lastFail: now };
+  const recovered = { ...good, streak: 3, lastFail: now - 2 * 3600000 };
+  assert.ok(O.serverHealthScore(streak, now) < O.serverHealthScore(good, now) - 100);
+  assert.ok(O.serverHealthScore(recovered, now) > O.serverHealthScore(streak, now));
+  assert.equal(O.bayesianRate(0, 0), 0.5);
+});
+
+test("MMR rerank diversifies and host interleave alternates failover", () => {
+  const items = [
+    { id: "a", g: "action", s: 1 }, { id: "b", g: "action", s: .99 },
+    { id: "c", g: "drama", s: .9 }, { id: "d", g: "action", s: .8 },
+  ];
+  const out = O.mmrRerank(items, (i) => i.s,
+    (x, y) => x.g === y.g ? 1 : 0, { lambda: .6, limit: 3 });
+  assert.deepEqual(out.map((i) => i.id), ["a", "c", "b"]);
+  const cands = [
+    { url: "https://h1/1" }, { url: "https://h1/2" },
+    { url: "https://h1/3" }, { url: "https://h2/1" },
+  ];
+  const mixed = O.interleaveByHost(cands, (c) => new URL(c.url).hostname);
+  assert.deepEqual(mixed.map((c) => c.url),
+    ["https://h1/1", "https://h2/1", "https://h1/2", "https://h1/3"]);
+});
