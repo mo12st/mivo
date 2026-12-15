@@ -341,7 +341,7 @@ const STR = {
     gOrManual:"Or paste the Client ID manually:",
     gAdvanced:"Advanced",gAdvancedBody:"Use your own Google OAuth client instead of the built-in one.",
     loadingMore:"Loading more titles…",endCatalog:"You reached the end of this catalogue.",
-    findingBest:"Finding the best server…",findingProgress:(sec,n)=>`${sec}s · ${n} server${n===1?"":"s"} found`,switchingServer:"Switching to another server…",nextServer:"Next server",
+    more:"More",findingBest:"Finding the best server…",findingProgress:(sec,n)=>`${sec}s · ${n} server${n===1?"":"s"} found`,switchingServer:"Switching to another server…",nextServer:"Next server",
     audioSubs:"Audio & Subtitles",audio:"Audio / Dubbing",subtitles:"Subtitles",dubOriginal:"Original audio",dubArabic:"Arabic dub",dubEnglish:"English dub",
     subOff:"Off",subArabic:"Arabic",subEnglish:"English",subSearch:"Search subtitles online",subNone:"No subtitles found online for this title.",
     subLoaded:"Subtitles loaded",subFail:"Could not load subtitles.",noDubSource:"No source with that dubbing was found; keeping current audio.",
@@ -511,7 +511,7 @@ const STR = {
     gOrManual:"أو الصق الـClient ID يدويًا:",
     gAdvanced:"إعدادات متقدمة",gAdvancedBody:"استخدم OAuth client بتاعك بدل المدمج في التطبيق.",
     loadingMore:"جارٍ تحميل عناوين أكتر…",endCatalog:"وصلت لنهاية الكتالوج ده.",
-    findingBest:"جارٍ البحث عن أفضل سيرفر…",findingProgress:(sec,n)=>`${sec} ث · لقينا ${n} سيرفر`,switchingServer:"جارٍ التحويل لسيرفر تاني…",nextServer:"السيرفر التالي",
+    more:"المزيد",findingBest:"جارٍ البحث عن أفضل سيرفر…",findingProgress:(sec,n)=>`${sec} ث · لقينا ${n} سيرفر`,switchingServer:"جارٍ التحويل لسيرفر تاني…",nextServer:"السيرفر التالي",
     audioSubs:"الصوت والترجمة",audio:"الصوت / الدبلجة",subtitles:"الترجمة",dubOriginal:"الصوت الأصلي",dubArabic:"دبلجة عربي",dubEnglish:"دبلجة إنجليزي",
     subOff:"إيقاف",subArabic:"عربي",subEnglish:"إنجليزي",subSearch:"ابحث عن ترجمة على النت",subNone:"لا توجد ترجمة على النت للعنوان ده.",
     subLoaded:"اتحمّلت الترجمة",subFail:"مقدرناش نحمّل الترجمة.",noDubSource:"ملقيناش مصدر بالدبلجة دي؛ هنكمل بالصوت الحالي.",
@@ -5084,21 +5084,30 @@ function renderEmbedPlayer(item, url, opts = {}) {
   // video. The bar auto-hides on idle like the direct player.
   el.innerHTML = `<div class="vid" id="p-frame">
       <iframe src="${esc(url)}" allow="autoplay; encrypted-media; fullscreen; picture-in-picture" allowfullscreen referrerpolicy="origin"></iframe>${freezeImg}</div>
-    <div class="ctl embed-ctl"><div class="crow pbar2">
-      <button class="plb ico" data-a="pclose" aria-label="${t("back")}" title="${t("back")}"><span class="flip">${ic("chevL")}</span></button>
-      <span class="psep"></span>${modeSwitchHtml(true)}
-      <span class="psep"></span>
-      <button class="plb ico" id="p-audiosubs-embed" aria-label="${t("audioSubs")}" title="${t("audioSubs")}">${ic("subs")}</button>
-      ${opts.candidates ? `<button class="plb ico" id="p-sources" aria-label="${t("sources")}" title="${t("sources")}">${ic("layers")}</button>` : ""}
-      <button class="plb ico" id="p-8d-embed" aria-label="8D" title="${esc(t("audio8dEmbed"))}"><span>8D</span></button>
+    <div class="ctl embed-ctl"><div class="crow">
+      <button class="pib nb" data-a="pclose" aria-label="${t("back")}" title="${t("back")}"><span class="flip">${ic("chevL")}</span></button>
+      <span class="ptitle-c">${esc(item.title)}${item.episode_label ? " · " + esc(item.episode_label) : ""}</span>
+      <div class="sp" style="flex:1"></div>
+      <button class="pib nb" id="p-audiosubs-embed" aria-label="${t("audioSubs")}" title="${t("audioSubs")}">${ic("subs")}</button>
       ${hasNext ? `<button class="plb accent" id="p-next" aria-label="${t("nextServer")}">${ic("next")}<span>${t("nextServer")}</span></button>` : ""}
-    </div></div>${miniBarHtml(item, true)}`;
+      <button class="pib nb" id="p-more" aria-label="${t("more")}" title="${t("more")}">${ic("settings")}</button>
+      <button class="pib nb" id="p-fs" aria-label="${t("fullscreen")}" title="${t("fullscreen")}">${ic("full")}</button>
+    </div></div>
+    <div class="pmenu moremenu" id="p-moremenu" hidden>
+      <h6>${t("episodeOpen")}</h6>${modeSwitchHtml(false)}
+      ${opts.candidates ? `<button class="mrow" id="p-sources">${ic("layers")}<span>${t("sources")}</span></button>` : ""}
+      <button class="mrow" id="p-8d-embed">${ic("gauge")}<span>8D</span></button>
+    </div>${miniBarHtml(item, true)}`;
   syncWatchRect();
   const srcBtn = $("#p-sources"); if (srcBtn) srcBtn.onclick = openCandidateSheet;
   const nextBtn = $("#p-next");
   if (nextBtn) nextBtn.onclick = () => { toast(t("switchingServer"), "play"); playCandidate(opts.candIdx + 1); };
   const embedAS = $("#p-audiosubs-embed");
   if (embedAS) embedAS.onclick = () => toast(t("embedSubsNote"), "alert");
+  const moreBtn = $("#p-more"), moreMenu = $("#p-moremenu");
+  if (moreBtn) moreBtn.onclick = () => { moreMenu.hidden = !moreMenu.hidden; wake(); };
+  const embedFs = $("#p-fs");
+  if (embedFs) embedFs.onclick = () => $("#p-frame")?.requestFullscreen?.().catch(() => {});
   const embed8d = $("#p-8d-embed");
   if (embed8d) embed8d.onclick = () => toast(t("audio8dEmbed"), "alert");
   if (settings.audio8d) toast(t("audio8dEmbed"), "alert");
@@ -5112,14 +5121,14 @@ function renderEmbedPlayer(item, url, opts = {}) {
     if (opts.candidates?.[opts.candIdx]) recordServer(opts.candidates[opts.candIdx], "play-ok", Date.now() - embedT0);
     const fz = el.querySelector(".freeze");
     if (fz) { fz.classList.add("out"); setTimeout(() => fz.remove(), 500); } });
-  const loadTimer = setTimeout(() => { if (!loaded) failNext(opts); }, 10000);
+  const loadTimer = setTimeout(() => { if (!loaded) failNext(opts); }, 7000);
   // "MEDIA NOT FOUND" lives inside a cross-origin iframe JS cannot
   // read. Probe the embed page from Rust instead: only a strong
   // not-found signal auto-advances, unknown pages keep playing.
   let probeAlive = true;
   let probeTimer = null;
   if (invoke && opts.candidates) {
-    withTimeout(invoke("probe_embed", { url }), 8000)
+    withTimeout(invoke("probe_embed", { url }), 5000)
       .then((st) => {
         if (!probeAlive || st !== "not-found" || !document.body.contains(frame)) return;
         if (failNext(opts)) return;
@@ -5200,17 +5209,22 @@ function renderVideoPlayer(item, url, opts = {}) {
         <div class="vol"><button class="pib nb" id="p-mute" aria-label="Mute">${ic("vol")}</button>
           <input type="range" id="p-vol" min="0" max="100" value="100" aria-label="Volume"></div>
         <span class="tm" id="p-time">0:00 / 0:00</span>
-        <div class="sp" style="flex:1"></div>${modeSwitchHtml(true)}
-        <button class="plb ico" id="p-audiosubs" aria-label="${t("audioSubs")}" title="${t("audioSubs")}">${ic("subs")}</button>
-        ${opts.candidates ? `<button class="plb ico" id="p-sources" aria-label="${t("sources")}" title="${t("sources")}">${ic("layers")}</button>` : ""}
-        ${opts.candidates && opts.candIdx + 1 < opts.candidates.length ? `<button class="plb accent" id="p-next" aria-label="${t("nextServer")}">${ic("next")}<span>${t("nextServer")}</span></button>` : ""}
-        <button class="pib nb qbtn" id="p-quality" data-tip="${t("defQuality")}" aria-label="${t("defQuality")}" hidden>${ic("gauge")}<span id="p-qlabel"></span></button>
-        <button class="pib nb" id="p-bookmark" data-tip="${t("bookmarkScene")}" aria-label="${t("bookmarkScene")}">${ic("bookmark")}</button>
+        <span class="ptitle-c">${esc(item.title)}${item.episode_label ? " · " + esc(item.episode_label) : ""}</span>
+        <div class="sp" style="flex:1"></div>
+        <button class="pib nb" id="p-audiosubs" aria-label="${t("audioSubs")}" title="${t("audioSubs")}">${ic("subs")}</button>
         <button class="pib nb qbtn" id="p-speed" data-tip="${t("playbackSpeed")}" aria-label="${t("playbackSpeed")}"><span id="p-speedlabel">1×</span></button>
-        <button class="pib nb" id="p-pip" data-tip="${t("pip")}" aria-label="${t("pip")}">${ic("pip")}</button>
-        <button class="pib nb" id="p-mini" data-tip="${t("miniPlayer")}" aria-label="${t("miniPlayer")}">${ic("mini")}</button>
+        <button class="pib nb" id="p-more" aria-label="${t("more")}" title="${t("more")}">${ic("settings")}</button>
         <button class="pib nb" id="p-fs" data-tip="${t("fullscreen")}" aria-label="${t("fullscreen")}">${ic("full")}</button>
       </div>
+    </div>
+    <div class="pmenu moremenu" id="p-moremenu" hidden>
+      <h6>${t("episodeOpen")}</h6>${modeSwitchHtml(false)}
+      ${opts.candidates && opts.candIdx + 1 < opts.candidates.length ? `<button class="mrow accent" id="p-next">${ic("next")}<span>${t("nextServer")}</span></button>` : ""}
+      ${opts.candidates ? `<button class="mrow" id="p-sources">${ic("layers")}<span>${t("sources")}</span></button>` : ""}
+      <button class="mrow" id="p-quality" hidden>${ic("gauge")}<span>${t("defQuality")}</span><b id="p-qlabel"></b></button>
+      <button class="mrow" id="p-bookmark">${ic("bookmark")}<span>${t("bookmarkScene")}</span></button>
+      <button class="mrow" id="p-pip">${ic("pip")}<span>${t("pip")}</span></button>
+      <button class="mrow" id="p-mini">${ic("mini")}<span>${t("miniPlayer")}</span></button>
     </div>
     <div class="pmenu qmenu" id="p-qmenu" hidden></div>
     <div class="pmenu smenu" id="p-smenu" hidden></div>
@@ -5359,7 +5373,24 @@ function renderVideoPlayer(item, url, opts = {}) {
       upgradeTimer = setTimeout(check, 1500);
     }
   });
-  video.addEventListener("waiting", () => { if (!video.paused) setState("loading"); });
+  // Stall watchdog: a server that buffers without advancing for
+  // 12s (or never starts within 15s) is abandoned for the next
+  // candidate automatically — no sitting on a spinner.
+  let stallTimer = null, stallAt = -1, stallFired = false;
+  const armStall = (ms) => {
+    clearTimeout(stallTimer);
+    stallAt = video.currentTime;
+    stallTimer = setTimeout(() => {
+      if (stallFired || video.paused || video.ended || !document.body.contains(video)) return;
+      if (video.currentTime > stallAt + 0.5) return; // it recovered
+      stallFired = true;
+      if (!failNext(opts)) setState("loading");
+    }, ms);
+  };
+  video.addEventListener("waiting", () => { if (!video.paused) { setState("loading"); armStall(12000); } });
+  video.addEventListener("stalled", () => { if (!video.paused) armStall(12000); });
+  video.addEventListener("playing", () => clearTimeout(stallTimer));
+  armStall(15000);
   let playRecorded = false;
   const playT0 = Date.now();
   video.addEventListener("playing", () => { setState("ready"); rememberSource(item, opts.episode, url);
@@ -5460,12 +5491,13 @@ function renderVideoPlayer(item, url, opts = {}) {
     || (() => { try { return /\.m3u8/i.test(decodeURIComponent(url)); } catch { return false; } })();
   if (isHls && window.Hls?.isSupported()) {
     hls = new window.Hls({
-      maxBufferLength: 60, maxMaxBufferLength: 120,
-      backBufferLength: 90, maxBufferSize: 120 * 1000 * 1000,
+      maxBufferLength: 30, maxMaxBufferLength: 60,
+      backBufferLength: 30, maxBufferSize: 60 * 1000 * 1000,
       maxBufferHole: 0.5, lowLatencyMode: false,
-      // Optimistic start estimate so ABR opens at a high level
-      // instead of ramping up from 240p.
-      abrEwmaDefaultEstimate: 8000000,
+      capLevelToPlayerSize: true,
+      abrBandWidthFactor: 0.8, abrBandWidthUpFactor: 0.7,
+      maxStarvationDelay: 4,
+      abrEwmaDefaultEstimate: 4000000,
       fragLoadingMaxRetry: 6, manifestLoadingMaxRetry: 4,
       levelLoadingMaxRetry: 6, fragLoadingRetryDelay: 500,
     });
@@ -5496,7 +5528,7 @@ function renderVideoPlayer(item, url, opts = {}) {
           });
         };
         paintQ();
-        qualityBtn.onclick = () => { qMenu.hidden = !qMenu.hidden; asPanel.hidden = true; $("#p-smenu").hidden = true; wake(); };
+        qualityBtn.onclick = () => { qMenu.hidden = !qMenu.hidden; asPanel.hidden = true; $("#p-smenu").hidden = true; $("#p-moremenu").hidden = true; wake(); };
         hls.on(window.Hls.Events.LEVEL_SWITCHED, (_e, d) => {
           const badge = $("#p-qbadge"), lvl = levels[d.level];
           if (badge && lvl?.height) badge.textContent = lvl.height + "p";
@@ -5514,6 +5546,9 @@ function renderVideoPlayer(item, url, opts = {}) {
   const nextBtn = $("#p-next");
   if (nextBtn) nextBtn.onclick = () => { toast(t("switchingServer"), "play"); switchTo(opts.candIdx + 1); };
   const asPanel = $("#p-aspanel");
+  const moreMenu = $("#p-moremenu");
+  $("#p-more").onclick = () => { moreMenu.hidden = !moreMenu.hidden;
+    qMenu.hidden = true; $("#p-smenu").hidden = true; asPanel.hidden = true; wake(); };
   // ---- seamless switching: preload the next candidate in a hidden
   // video element so switching (next server / dub / quality) starts
   // buffered at the same timestamp, crossfading over the freeze
@@ -5721,7 +5756,7 @@ function renderVideoPlayer(item, url, opts = {}) {
   paintSpeed();
   $("#p-speed").onclick = () => {
     sMenu.hidden = !sMenu.hidden;
-    qMenu.hidden = true; asPanel.hidden = true; wake();
+    qMenu.hidden = true; asPanel.hidden = true; $("#p-moremenu").hidden = true; wake();
   };
 
   // Picture-in-Picture: native video PiP, Document PiP fallback.
@@ -6192,7 +6227,7 @@ function renderVideoPlayer(item, url, opts = {}) {
     clearTimeout(padTimer);
     releaseAudio8d(video);
     clearTimeout(idleTimer); clearTimeout(loadTimer);
-    clearTimeout(upgradeTimer); clearTimeout(seekTimer);
+    clearTimeout(upgradeTimer); clearTimeout(seekTimer); clearTimeout(stallTimer);
     clearInterval(dubTimer); clearInterval(asTimer);
     premiumCleanup();
     destroyPreload();

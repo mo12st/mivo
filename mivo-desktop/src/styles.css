@@ -889,3 +889,31 @@ img.deferred-art{background:transparent}
 .prof-top.on{border-color:var(--red);background:var(--bg2)}
 .collapsed .prof-top{padding:7px 0}
 .brand{margin-bottom:12px}
+
+/* v0.8.2 Netflix-normal player: plain full-width bottom bar,
+   big familiar icons, title in the middle, extras in More menu */
+.pl .top{padding:18px 24px}
+.pl .top .pib{background:none;width:44px;height:44px}
+.pl .top .pib:hover{background:rgba(255,255,255,.14)}
+.pl .ctl{padding:64px 24px 10px}
+.pl .crow{gap:4px}
+.pl .crow .pib.nb{width:46px;height:46px}
+.pl .crow .pib.nb svg{width:27px;height:27px}
+.ptitle-c{flex:1;min-width:0;text-align:center;font-size:15px;font-weight:700;color:#f2eeee;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;padding-inline:14px;text-shadow:0 1px 4px rgba(0,0,0,.8)}
+.pl.embed .ctl.embed-ctl{padding:56px 20px 10px;pointer-events:none;background:linear-gradient(transparent,rgba(0,0,0,.88));display:block}
+.pl.embed .ctl.embed-ctl .crow{pointer-events:auto;width:auto;max-width:none;background:none;border:0;border-radius:0;padding:0;box-shadow:none;justify-content:flex-start}
+.pl .pmenu.moremenu{bottom:92px;inset-inline-end:20px;z-index:31;min-width:248px;padding:8px}
+.pl .pmenu.moremenu[hidden]{display:none}
+.pl.idle.on .pmenu.moremenu{opacity:0;pointer-events:none}
+.pl .moremenu .pmode-seg{display:flex;background:rgba(255,255,255,.06);border-radius:10px;padding:3px;margin:2px 4px 8px}
+.pl .moremenu .pmode-seg button{flex:1;display:inline-flex;align-items:center;justify-content:center;gap:6px;height:34px;border:0;border-radius:8px;background:none;color:#cfcacc;font:600 12.5px inherit;cursor:pointer}
+.pl .moremenu .pmode-seg button svg{width:16px;height:16px}
+.pl .moremenu .pmode-seg button.on{background:var(--red);color:#fff}
+.pl .moremenu .mrow{display:flex;align-items:center;gap:12px;width:100%;height:42px;border:0;background:none;color:#fff;padding:0 12px;border-radius:9px;font:600 14px inherit;cursor:pointer;text-align:start}
+.pl .moremenu .mrow:hover{background:rgba(255,255,255,.1)}
+.pl .moremenu .mrow svg{width:20px;height:20px;flex:none}
+.pl .moremenu .mrow span{flex:1}
+.pl .moremenu .mrow b{color:var(--muted);font-size:12.5px}
+.pl .moremenu .mrow.accent{color:#ff8a94}
+.pl .moremenu .mrow[hidden]{display:none}
+@media(max-width:900px){.ptitle-c{display:none}}
