@@ -1680,6 +1680,86 @@ async fn probe_embed(url: String) -> String {
 }
 
 
+/// MAL score/details for one anime id (v1.1.4). The WebView fetch
+/// to Jikan alone kept failing (rate limit / network) and the card
+/// showed "MAL score unavailable" even though the MAL id was known.
+/// Server-side there are two independent sources, tried in order:
+/// Jikan (retried once after a pause, it rate-limits hard), then the
+/// MyAnimeList page itself, whose score/rank/members are in the
+/// HTML. Returns the same shape the frontend builds from Jikan, or
+/// None when neither source produced a real score — never a guess.
+fn mal_num_after(html: &str, marker: &str) -> Option<f64> {
+    let at = html.find(marker)? + marker.len();
+    let rest = &html[at..];
+    // Marker may end right at the number ("Ranked <strong>#1019")
+    // or before the tag closes (itemprop="ratingValue" class=…>7.87).
+    let start = if rest.starts_with(|c: char| c.is_ascii_digit()) {
+        0
+    } else {
+        rest.find('>')? + 1
+    };
+    let text: String = rest[start..]
+        .chars()
+        .take_while(|c| c.is_ascii_digit() || *c == '.' || *c == ',')
+        .collect();
+    text.replace(',', "").parse::<f64>().ok()
+}
+fn mal_int_after(html: &str, marker: &str) -> Option<i64> {
+    mal_num_after(html, marker).map(|n| n as i64)
+}
+#[tauri::command]
+async fn mal_details(mal_id: i64) -> Option<Value> {
+    if mal_id <= 0 {
+        return None;
+    }
+    let url = format!("https://myanimelist.net/anime/{mal_id}");
+    // Source 1: Jikan, two attempts (429s are common when several
+    // lookups race; a short pause usually clears them).
+    for attempt in 0..2 {
+        if attempt > 0 {
+            tokio::time::sleep(Duration::from_millis(1200)).await;
+        }
+        let Ok(j) = fetch_json(&format!("https://api.jikan.moe/v4/anime/{mal_id}")).await
+        else {
+            continue;
+        };
+        let Some(a) = j.get("data") else { continue };
+        let Some(score) = a.get("score").and_then(|v| v.as_f64()) else {
+            continue;
+        };
+        let pick = |k: &str| a.get(k).cloned().unwrap_or(Value::Null);
+        return Some(serde_json::json!({
+            "malId": mal_id, "url": url, "score": score,
+            "scoredBy": pick("scored_by"), "rank": pick("rank"),
+            "popularity": pick("popularity"), "members": pick("members"),
+            "type": pick("type"), "episodes": pick("episodes"),
+            "status": pick("status"),
+            "year": a.get("year").cloned()
+                .filter(|v| !v.is_null())
+                .or_else(|| a.pointer("/aired/prop/from/year").cloned())
+                .unwrap_or(Value::Null),
+            "season": pick("season"),
+            "title": pick("title"), "titleEnglish": pick("title_english"),
+        }));
+    }
+    // Source 2: the MAL page itself (score is schema.org markup).
+    let html = fetch_page(&url).await.ok()?;
+    let score = mal_num_after(&html, "itemprop=\"ratingValue\"")?;
+    if !(0.0..=10.0).contains(&score) || score == 0.0 {
+        return None;
+    }
+    Some(serde_json::json!({
+        "malId": mal_id, "url": url, "score": score,
+        "scoredBy": mal_int_after(&html, "itemprop=\"ratingCount\""),
+        "rank": mal_int_after(&html, "Ranked <strong>#"),
+        "popularity": mal_int_after(&html, "Popularity <strong>#"),
+        "members": mal_int_after(&html, "Members <strong>"),
+        "type": Value::Null, "episodes": Value::Null,
+        "status": Value::Null, "year": Value::Null, "season": Value::Null,
+        "title": Value::Null, "titleEnglish": Value::Null,
+    }))
+}
+
 /// Season's own trailer (v1.1.0): a season is a derived work with
 /// its own trailer. Searches YouTube for "<title> season N trailer"
 /// server-side (the WebView cannot read youtube.com cross-origin)
@@ -3646,7 +3726,7 @@ pub fn run() {
             log_line("boot", "setup done");
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![app_log, render_heartbeat, crash_log_file, get_home, get_catalog_page, search_titles, get_details, get_manifest, get_streams, native_providers, provider_search, provider_links, provider_search_ext, provider_links_ext, extract_stream, probe_embed, find_season_trailer, fetch_repository, fetch_mega_repositories, cast_photos, search_subtitles, download_subtitle, search_subtitles_free, download_subtitle_free, google_sign_in, google_refresh, open_external, app_info, check_update, download_update, install_update, open_mini_player, mini_payload, mini_progress, mini_close, downloads::download_start, downloads::download_list, downloads::download_pause, downloads::download_resume, downloads::download_cancel, downloads::download_delete, downloads::download_get_dir, downloads::download_set_dir])
+        .invoke_handler(tauri::generate_handler![app_log, render_heartbeat, crash_log_file, get_home, get_catalog_page, search_titles, get_details, get_manifest, get_streams, native_providers, provider_search, provider_links, provider_search_ext, provider_links_ext, extract_stream, probe_embed, find_season_trailer, mal_details, fetch_repository, fetch_mega_repositories, cast_photos, search_subtitles, download_subtitle, search_subtitles_free, download_subtitle_free, google_sign_in, google_refresh, open_external, app_info, check_update, download_update, install_update, open_mini_player, mini_payload, mini_progress, mini_close, downloads::download_start, downloads::download_list, downloads::download_pause, downloads::download_resume, downloads::download_cancel, downloads::download_delete, downloads::download_get_dir, downloads::download_set_dir])
         .build(tauri::generate_context!());
     let app = match app {
         Ok(app) => app,

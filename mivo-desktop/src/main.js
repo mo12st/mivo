@@ -3214,24 +3214,53 @@ const malFromJikan = (a) => a?.mal_id ? {
   type: a.type || null, episodes: a.episodes || null,
   status: a.status || null, year: a.year || a.aired?.prop?.from?.year || null,
   season: a.season || null } : null;
+// Jikan rate-limits hard (~3 req/s) and Details fires several
+// lookups at once, so one 429 used to kill the whole MAL lookup —
+// and the scoreless fallback was then cached for 7 days, which is
+// why the card kept saying "MAL score unavailable" (JoJo screenshot).
+// Now every source is tried independently with retries, the Rust
+// side adds Jikan-retry + the MAL page itself as sources, and a
+// scoreless result is never cached.
+const malSleep = (ms) => new Promise((r) => setTimeout(r, ms));
+async function malFetchRetry(url, tries = 3) {
+  let err = null;
+  for (let i = 0; i < tries; i++) {
+    try { return await malFetchJson(url); } catch (e) {
+      err = e;
+      if (i + 1 < tries) await malSleep(900 * (i + 1));
+    }
+  }
+  throw err;
+}
+async function malById(malId) {
+  // Rust source first: Jikan with retry, then myanimelist.net page.
+  if (invoke) {
+    try {
+      const d = await invoke("mal_details", { malId: +malId });
+      if (d && typeof d.score === "number") return d;
+    } catch { /* fall through to the WebView fetch */ }
+  }
+  try {
+    const j = await malFetchRetry(`https://api.jikan.moe/v4/anime/${malId}`);
+    const d = malFromJikan(j?.data);
+    if (d?.score != null) return d;
+  } catch { /* caller tries the next source */ }
+  return null;
+}
 async function malLookup(item) {
-  const key = "v2|" + normHistId(item.id) + "|" + malNorm(item.title);
+  const key = "v3|" + normHistId(item.id) + "|" + malNorm(item.title);
   const cache = store("mivo-mal-cache", {});
   const hit = cache[key];
-  if (hit && Date.now() - hit.at < 7 * 86400000) return hit.data;
+  if (hit?.data?.score != null && Date.now() - hit.at < 7 * 86400000) return hit.data;
   let malId = item.mal_id || null, anilistScore = null;
   if (!malId) {
     try { const a = await malViaAniList(item);
       if (a) { malId = a.malId; anilistScore = a.anilistScore; } } catch { /* try Jikan search */ }
   }
-  let data = null;
-  try {
-    if (malId) {
-      const j = await malFetchJson(`https://api.jikan.moe/v4/anime/${malId}`);
-      data = malFromJikan(j?.data);
-    }
-    if (!data) {
-      const j = await malFetchJson("https://api.jikan.moe/v4/anime?limit=10&q="
+  let data = malId ? await malById(malId) : null;
+  if (!data) {
+    try {
+      const j = await malFetchRetry("https://api.jikan.moe/v4/anime?limit=10&q="
         + encodeURIComponent(item.title));
       let best = null;
       for (const a of j?.data || []) {
@@ -3241,13 +3270,17 @@ async function malLookup(item) {
           a.year || a.aired?.prop?.from?.year, a.type);
         if (!best || score > best.score) best = { score, a };
       }
-      if (best && best.score >= 55) data = malFromJikan(best.a);
-    }
-  } catch { /* Jikan down/rate-limited: link-only fallback below */ }
+      if (best && best.score >= 55) {
+        data = malFromJikan(best.a);
+        if (data && data.score == null) data = await malById(data.malId) || data;
+        if (data) malId = data.malId;
+      }
+    } catch { /* search down too: link-only fallback below */ }
+  }
   if (!data && malId) data = { malId, score: null,
     url: `https://myanimelist.net/anime/${malId}` };
   if (data && anilistScore) data.anilistScore = anilistScore;
-  if (data) {
+  if (data?.score != null) {
     const next = { ...cache, [key]: { at: Date.now(), data } };
     const keys = Object.keys(next);
     if (keys.length > 120) for (const k of keys.slice(0, keys.length - 120)) delete next[k];
@@ -3310,6 +3343,18 @@ async function loadMalBox() {
   let d = null;
   try { d = await malLookup(item); } catch { d = null; }
   malPaint(item, d);
+  // Known MAL id but still no score (all sources were rate-limited
+  // in the same burst): one quiet retry a few seconds later, and
+  // repaint in place if it lands — no refresh needed from him.
+  if (d?.malId && d.score == null) {
+    await malSleep(6000);
+    if (currentItem?.id !== item.id || !document.getElementById("mal-box")) return;
+    const retry = await malById(d.malId).catch(() => null);
+    if (retry?.score != null) {
+      if (d.anilistScore) retry.anilistScore = d.anilistScore;
+      malPaint(item, retry);
+    }
+  }
 }
 
 // ---------- characters & their actors ----------
