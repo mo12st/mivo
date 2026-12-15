@@ -2203,6 +2203,9 @@ async fn google_refresh(
 // Verified 2026-12-14: api.opensubtitles.com requires an Api-Key header
 // (403 without); wyzie/subdl also require keys. No key is bundled.
 
+
+fn os_lang(code:&str)->(&'static str,&'static str){
+ match code{"ar"=>("ar","ara"),"en"=>("en","eng"),"fr"=>("fr","fre"),"es"=>("es","spa"),"de"=>("de","ger"),"it"=>("it","ita"),"pt"=>("pt","por"),"ru"=>("ru","rus"),"tr"=>("tr","tur"),"fa"=>("fa","per"),"ur"=>("ur","urd"),"hi"=>("hi","hin"),"ja"=>("ja","jpn"),"ko"=>("ko","kor"),"zh"=>("zh","chi"),"nl"=>("nl","dut"),"pl"=>("pl","pol"),"sv"=>("sv","swe"),"da"=>("da","dan"),"no"=>("no","nor"),"fi"=>("fi","fin"),"cs"=>("cs","cze"),"sk"=>("sk","slo"),"hu"=>("hu","hun"),"ro"=>("ro","rum"),"bg"=>("bg","bul"),"hr"=>("hr","hrv"),"sr"=>("sr","srp"),"uk"=>("uk","ukr"),"el"=>("el","ell"),"he"=>("he","heb"),"id"=>("id","ind"),"ms"=>("ms","may"),"th"=>("th","tha"),"vi"=>("vi","vie"),"bn"=>("bn","ben"),"ta"=>("ta","tam"),"te"=>("te","tel"),"ml"=>("ml","mal"),"kn"=>("kn","kan"),"pa"=>("pa","pan"),"mr"=>("mr","mar"),"fil"=>("fil","tgl"),"ku"=>("ku","kur"),"ps"=>("ps","pus"),"am"=>("am","amh"),"sw"=>("sw","swa"),"lt"=>("lt","lit"),"lv"=>("lv","lav"),"et"=>("et","est"),"sl"=>("sl","slv"),"mk"=>("mk","mac"),"sq"=>("sq","alb"),"ka"=>("ka","geo"),"hy"=>("hy","arm"),"az"=>("az","aze"),"kk"=>("kk","kaz"),"uz"=>("uz","uzb"),"ca"=>("ca","cat"),"eu"=>("eu","baq"),"gl"=>("gl","glg"),"is"=>("is","ice"),_=>("en","eng")}}
 #[derive(Debug, Clone, Serialize)]
 pub struct SubtitleHit {
     pub file_id: i64,
@@ -2229,7 +2232,7 @@ async fn search_subtitles(
     if numeric.is_empty() || !numeric.chars().all(|c| c.is_ascii_digit()) {
         return Err("Invalid title id".to_string());
     }
-    let lang = if language == "ar" { "ar" } else { "en" };
+    let (lang,_) = os_lang(&language);
     let mut url = format!(
         "https://api.opensubtitles.com/api/v1/subtitles?imdb_id={numeric}&languages={lang}&order_by=download_count&order_direction=desc"
     );
@@ -2317,7 +2320,7 @@ async fn search_subtitles_free(
     if numeric.is_empty() || !numeric.chars().all(|c| c.is_ascii_digit()) {
         return Err("Invalid title id".to_string());
     }
-    let lang = if language == "ar" { "ara" } else { "eng" };
+    let (_,lang) = os_lang(&language);
     let mut url = format!(
         "https://rest.opensubtitles.org/search/imdbid-{numeric}/sublanguageid-{lang}"
     );
@@ -2347,7 +2350,7 @@ async fn search_subtitles_free(
             }
             out.push(SubtitleHit {
                 file_id: 0,
-                language: if language == "ar" { "ar".to_string() } else { "en".to_string() },
+                language: os_lang(&language).0.to_string(),
                 release: s(row, "SubFileName"),
                 downloads: s(row, "SubDownloadsCnt")
                     .and_then(|d| d.parse::<i64>().ok())

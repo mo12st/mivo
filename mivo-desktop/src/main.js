@@ -601,6 +601,40 @@ const DEFAULT_GOOGLE_CLIENT_SECRET = ["GOCSPX-J", "AFkMjwGg", "3UrtbsvL", "FYFdt
 // fired the debounced settings_set backup invoke. As of v0.6.9
 // there are NO Rust settings invokes at all (commands deregistered
 // Rust-side too); settings live and die in localStorage only.
+// All subtitle/dub languages (ISO 639-1, English, native, dub keywords)
+const LANGS=[
+["ar","Arabic","العربية","arabic|مدبلج|دبلجة"],["en","English","English","english"],
+["fr","French","Français","french|français|francais|vf"],["es","Spanish","Español","spanish|español|espanol|castellano|latino"],
+["de","German","Deutsch","german|deutsch"],["it","Italian","Italiano","italian|italiano"],
+["pt","Portuguese","Português","portuguese|português|portugues|dublado"],["ru","Russian","Русский","russian|русский|дубляж"],
+["tr","Turkish","Türkçe","turkish|türkçe|turkce|dublaj"],["fa","Persian","فارسی","persian|farsi|فارسی|دوبله"],
+["ur","Urdu","اردو","urdu|اردو"],["hi","Hindi","हिन्दी","hindi|हिन्दी"],
+["ja","Japanese","日本語","japanese|日本語|吹替"],["ko","Korean","한국어","korean|한국어|더빙"],
+["zh","Chinese","中文","chinese|中文|国语|普通话"],["nl","Dutch","Nederlands","dutch|nederlands"],
+["pl","Polish","Polski","polish|polski|lektor"],["sv","Swedish","Svenska","swedish|svenska"],
+["da","Danish","Dansk","danish|dansk"],["no","Norwegian","Norsk","norwegian|norsk"],
+["fi","Finnish","Suomi","finnish|suomi"],["cs","Czech","Čeština","czech|čeština|cestina|dabing"],
+["sk","Slovak","Slovenčina","slovak|slovenčina"],["hu","Hungarian","Magyar","hungarian|magyar|szinkron"],
+["ro","Romanian","Română","romanian|română|romana"],["bg","Bulgarian","Български","bulgarian|български"],
+["hr","Croatian","Hrvatski","croatian|hrvatski"],["sr","Serbian","Српски","serbian|српски|srpski"],
+["uk","Ukrainian","Українська","ukrainian|українська|дубляж"],["el","Greek","Ελληνικά","greek|ελληνικά"],
+["he","Hebrew","עברית","hebrew|עברית|מדובב"],["id","Indonesian","Bahasa Indonesia","indonesian|bahasa indonesia"],
+["ms","Malay","Bahasa Melayu","malay|bahasa melayu"],["th","Thai","ไทย","thai|ไทย|พากย์"],
+["vi","Vietnamese","Tiếng Việt","vietnamese|tiếng việt|thuyết minh"],["bn","Bengali","বাংলা","bengali|বাংলা"],
+["ta","Tamil","தமிழ்","tamil|தமிழ்"],["te","Telugu","తెలుగు","telugu|తెలుగు"],
+["ml","Malayalam","മലയാളം","malayalam|മലയാളം"],["kn","Kannada","ಕನ್ನಡ","kannada|ಕನ್ನಡ"],
+["pa","Punjabi","ਪੰਜਾਬੀ","punjabi|ਪੰਜਾਬੀ"],["mr","Marathi","मराठी","marathi|मराठी"],
+["fil","Filipino","Filipino","filipino|tagalog"],["ku","Kurdish","کوردی","kurdish|کوردی"],
+["ps","Pashto","پښتو","pashto|پښتو"],["am","Amharic","አማርኛ","amharic|አማርኛ"],
+["sw","Swahili","Kiswahili","swahili|kiswahili"],["lt","Lithuanian","Lietuvių","lithuanian|lietuvių"],
+["lv","Latvian","Latviešu","latvian|latviešu"],["et","Estonian","Eesti","estonian|eesti"],
+["sl","Slovenian","Slovenščina","slovenian|slovenščina"],["mk","Macedonian","Македонски","macedonian|македонски"],
+["sq","Albanian","Shqip","albanian|shqip"],["ka","Georgian","ქართული","georgian|ქართული"],
+["hy","Armenian","Հայերեն","armenian|հայերեն"],["az","Azerbaijani","Azərbaycan","azerbaijani|azərbaycan"],
+["kk","Kazakh","Қазақша","kazakh|қазақша"],["uz","Uzbek","Oʻzbek","uzbek|oʻzbek|ozbek"],
+["ca","Catalan","Català","catalan|català"],["eu","Basque","Euskara","basque|euskara"],
+["gl","Galician","Galego","galician|galego"],["is","Icelandic","Íslenska","icelandic|íslenska"]];
+const langName=(c)=>{const l=LANGS.find(x=>x[0]===c);return l?(settings.lang==="ar"?l[2]:`${l[1]} · ${l[2]}`):c;};
 const SETTINGS_DEFAULTS = { version: 1, lang: "en", startup: "home", collapsed: false,
   spoilers: true, accent: "crimson", accentMigrated: false, density: "comfortable", reducedMotion: "auto",
   spotlightRotate: true, episodeOpenMode: "cinematic", rememberPlaybackMode: false,
@@ -3750,9 +3784,9 @@ function settingsSection(sec, version, platform) {
       sRow(t("defQuality"), "", sSelect("quality",
         [["auto", t("auto")], ["2160", "2160p"], ["1080", "1080p"], ["720", "720p"], ["480", "480p"]])),
       sRow(t("audio"), "", sSelect("dubLang",
-        [["original", t("dubOriginal")], ["ar", t("dubArabic")], ["en", t("dubEnglish")]])),
+        [["original", t("dubOriginal")], ...LANGS.map(l=>[l[0],langName(l[0])])])),
       sRow(t("subtitles"), "", sSelect("subLang",
-        [["off", t("subOff")], ["ar", t("subArabic")], ["en", t("subEnglish")]])),
+        [["off", t("subOff")], ...LANGS.map(l=>[l[0],langName(l[0])])])),
       sRow(t("autoplayNext"), t("autoplayNextBody"), sToggle("autoplayNext", t("autoplayNext"))),
       sRow(t("skipIntroSet"), t("skipIntroBody"), sToggle("skipIntro", t("skipIntroSet"))),
       sRow(t("playbackSpeed"), "", sSelect("playbackRate",
@@ -4075,13 +4109,15 @@ const qScore = (c) => { const q = effQ(c), cap = prefQ(); return q <= cap ? q : 
 // (subtitled, original audio) — that must never read as a dub.
 const audioKind = (c) => {
   const txt = `${c?.name || ""} ${c?.title || ""} ${c?.label || ""} ${c?.source || ""}`.toLowerCase();
-  const subOnly = /مترجم|arabic\s*(sub|subtitle)|english\s*(sub|subtitle)|\bsubbed\b/.test(txt);
-  if (/مدبلج|دبلجة|دبلجه|دبلاج|arabic\s*(dub|dubbed|audio)|dubbed\s*(in\s*)?arabic|\bar\b[^\n]{0,16}\bdub\b|\bdub\b[^\n]{0,16}\bar\b|dual[\s-]*audio[^\n]{0,24}(arabic|\bar\b)/.test(txt)
-      || (!subOnly && /\barabic\b/.test(txt) && !/subtitle|\bsubs?\b/.test(txt)))
-    return "ar";
-  if (/english\s*(dub|dubbed|audio)|dubbed\s*(in\s*)?english|\beng\b[^\n]{0,16}\bdub\b|\bdub\b[^\n]{0,16}\beng\b|dual[\s-]*audio/.test(txt)
-      || (!subOnly && /\bdub(bed)?\b/.test(txt)))
-    return "en";
+  const subOnly = /مترجم|\bsubbed\b|subtitle/.test(txt);
+  for (const [code,, ,kw] of LANGS) {
+    const re = new RegExp(`(${kw})[^\\n]{0,20}(dub|dubbed|audio|voice|دبلجة|مدبلج)|(dub|dubbed|audio)[^\\n]{0,20}(${kw})`,"i");
+    if (re.test(txt)) return code;
+    if (!subOnly && code!=="en" && new RegExp(`(^|[^a-z])(${kw})([^a-z]|$)`,"i").test(txt)
+        && /dub|audio|voice|مدبلج|دبلجة|dublado|dublaj|дубляж|吹替|더빙/.test(txt)) return code;
+  }
+  if (/مدبلج|دبلجة|دبلجه/.test(txt)) return "ar";
+  if (!subOnly && /\bdub(bed)?\b|dual[\s-]*audio/.test(txt)) return "en";
   return "original";
 };
 const dubMatch = (c, lang) => !!lang && audioKind(c) === lang;
@@ -4094,8 +4130,7 @@ function availableAudio(candidates) {
     if (!map.has(kind)) map.set(kind, { kind, count: 0, idx: i });
     map.get(kind).count++;
   });
-  const order = { original: 0, ar: 1, en: 2 };
-  return [...map.values()].sort((a, b) => order[a.kind] - order[b.kind]);
+  return [...map.values()].sort((a,b)=>(a.kind!=="original")-(b.kind!=="original")||b.count-a.count);
 }
 const withTimeout = (p, ms) => Promise.race([p, new Promise((r) => setTimeout(() => r(null), ms))]);
 const candidateCache = new Map();
@@ -5678,15 +5713,15 @@ function renderVideoPlayer(item, url, opts = {}) {
   // ---- audio / subtitles panel: only what actually exists ----
   let pendingDub = null, dubTimer = null, asTimer = null;
   let loadedSubLang = null;
-  const subProbe = { state: "idle", hits: { ar: [], en: [] } };
+  const subProbe = { state: "idle", hits: {} };
   const currentCandidate = () => playCtx?.candidates?.[playCtx.idx]
     || opts.candidates?.[opts.candIdx] || {};
   const currentAudioKind = () => audioKind(currentCandidate());
-  const dubLabel = (k) => k === "ar" ? t("dubArabic") : k === "en" ? t("dubEnglish") : t("dubOriginal");
+  const dubLabel = (k) => k === "original" ? t("dubOriginal") : `${langName(k)} dub`;
   const stateLine = document.createElement("p");
   stateLine.className = "src-note";
   const paintState = () => { stateLine.textContent =
-    `${t("currentState")}: ${t("audio")} ${dubLabel(currentAudioKind())} · ${t("subtitles")} ${loadedSubLang === "ar" ? t("subArabic") : loadedSubLang === "en" ? t("subEnglish") : t("subOff")}`; };
+    `${t("currentState")}: ${t("audio")} ${dubLabel(currentAudioKind())} · ${t("subtitles")} ${loadedSubLang ? langName(loadedSubLang) : t("subOff")}`; };
   asPanel.appendChild(stateLine);
   function paintAudio() {
     const box = $("#p-audioopts");
@@ -5709,9 +5744,8 @@ function renderVideoPlayer(item, url, opts = {}) {
     const box = $("#p-subopts");
     if (!box) return;
     const optsList = [{ lang: "off", label: t("subOff"), count: 0 },
-      ...["ar", "en"].filter((l) => subProbe.hits[l]?.length)
-        .map((l) => ({ lang: l, label: l === "ar" ? t("subArabic") : t("subEnglish"),
-          count: subProbe.hits[l].length }))];
+      ...LANGS.map(l=>l[0]).filter((l) => subProbe.hits[l]?.length)
+        .map((l) => ({ lang: l, label: langName(l), count: subProbe.hits[l].length }))];
     const cur = loadedSubLang || "off";
     box.innerHTML = optsList.map((o) =>
       `<button class="asopt ${o.lang === cur ? "on" : ""}" data-sub="${o.lang}">
@@ -5787,7 +5821,9 @@ function renderVideoPlayer(item, url, opts = {}) {
   async function probeSubs() {
     if (!invoke || !/^tt\d+$/.test(item.id)) { subProbe.state = "done"; paintSubs(); return; }
     subProbe.state = "searching"; paintSubs();
-    await Promise.all(["ar", "en"].map(async (lang) => {
+    const order=[...new Set([settings.subLang,"ar","en",...LANGS.map(l=>l[0])])].filter(l=>l&&l!=="off");
+    for(let i=0;i<order.length;i+=4){ if(!document.body.contains(video)) return;
+    await Promise.all(order.slice(i,i+4).map(async (lang) => {
       try {
         let subs = await invoke("search_subtitles_free", {
           imdbId: item.id, season: opts.episode?.season ?? null,
@@ -5804,7 +5840,9 @@ function renderVideoPlayer(item, url, opts = {}) {
         subProbe.hits[lang] = opts.episode
           ? (bestSubHit(subs || []) ? subs : []) : (subs || []);
       } catch { subProbe.hits[lang] = []; }
-    }));
+    })); paintSubs();
+    if(settings.subLang!=="off"&&!loadedSubLang&&subProbe.hits[settings.subLang]?.length) loadSub(settings.subLang);
+    }
     subProbe.state = "done";
     paintSubs();
     // Auto-load the preferred language when it really exists.
