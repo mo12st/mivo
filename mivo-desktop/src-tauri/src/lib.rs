@@ -9,7 +9,11 @@
 //! No source/provider name is ever sent to the frontend surface.
 
 mod downloads;
-mod settings;
+// NOTE: no `mod settings` (v0.6.9). The Rust settings commands were
+// deregistered entirely: settings_get killed v0.6.5 at 16.7s and
+// settings_set is the prime suspect for v0.6.6 dying in Settings
+// after ~3min. Settings are localStorage-only in the frontend;
+// settings.rs stays in the tree uncompiled for reference.
 
 use serde::Serialize;
 use serde_json::Value;
@@ -2842,15 +2846,22 @@ async fn render_heartbeat() {
     }
 }
 
-/// Rust-side process-alive ticker for the first 90s. This is the
-/// discriminator crash.log lacked: if JS heartbeat/timer lines stop
-/// but these continue, the WebView2 renderer died and the native
-/// process lived; if both stop together, the whole process was
-/// terminated (native crash / OS / external kill).
+/// Rust-side process-alive ticker. This is the discriminator
+/// crash.log lacked: if JS heartbeat/timer lines stop but these
+/// continue, the WebView2 renderer died and the native process
+/// lived; if both stop together, the whole process was terminated
+/// (native crash / OS / external kill). v0.6.9: no longer stops at
+/// 90s — v0.6.6 died in Settings after ~3min, past the old ticker's
+/// end, leaving no liveness evidence. Ticks every 3s for the first
+/// 90s, then every 10s for the life of the process (crash.log
+/// rotation bounds growth; ~360 short lines/hour).
 fn spawn_process_ticker() {
     std::thread::spawn(|| {
-        for i in 1..=30u32 {
-            std::thread::sleep(std::time::Duration::from_secs(3));
+        let mut i = 0u32;
+        loop {
+            i += 1;
+            let secs = if i <= 30 { 3 } else { 10 };
+            std::thread::sleep(std::time::Duration::from_secs(secs));
             if USER_CLOSE_REQUESTED.load(std::sync::atomic::Ordering::SeqCst) {
                 return;
             }
@@ -3271,7 +3282,7 @@ pub fn run() {
             log_line("boot", "setup done");
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![app_log, render_heartbeat, crash_log_file, get_home, get_catalog_page, search_titles, get_details, get_manifest, get_streams, native_providers, provider_search, provider_links, provider_search_ext, provider_links_ext, extract_stream, fetch_repository, fetch_mega_repositories, cast_photos, search_subtitles, download_subtitle, search_subtitles_free, download_subtitle_free, google_sign_in, google_refresh, open_external, app_info, check_update, downloads::download_start, downloads::download_list, downloads::download_pause, downloads::download_resume, downloads::download_cancel, downloads::download_delete, downloads::download_get_dir, downloads::download_set_dir, settings::settings_get, settings::settings_set, settings::settings_defaults, settings::settings_reset])
+        .invoke_handler(tauri::generate_handler![app_log, render_heartbeat, crash_log_file, get_home, get_catalog_page, search_titles, get_details, get_manifest, get_streams, native_providers, provider_search, provider_links, provider_search_ext, provider_links_ext, extract_stream, fetch_repository, fetch_mega_repositories, cast_photos, search_subtitles, download_subtitle, search_subtitles_free, download_subtitle_free, google_sign_in, google_refresh, open_external, app_info, check_update, downloads::download_start, downloads::download_list, downloads::download_pause, downloads::download_resume, downloads::download_cancel, downloads::download_delete, downloads::download_get_dir, downloads::download_set_dir])
         .build(tauri::generate_context!());
     let app = match app {
         Ok(app) => app,

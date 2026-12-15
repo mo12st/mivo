@@ -593,14 +593,13 @@ const DEFAULT_GOOGLE_CLIENT_ID = ["22374883", "6998-0sn", "tji69fmj", "v46eevtl"
 const DEFAULT_GOOGLE_CLIENT_SECRET = ["GOCSPX-J", "AFkMjwGg", "3UrtbsvL", "FYFdtUmg", "L8p"].join("");
 
 // ---------- state ----------
-// Typed config (defaults kept in sync with src-tauri/src/settings.rs).
-// localStorage is the ONLY copy read at boot: v0.6.5 stayed alive
-// 16.7s navigating, then died the moment the delayed boot step ran
-// syncSettingsFromRust() -> invoke("settings_get"). The Rust settings
-// sync is therefore removed from boot entirely; saveSettings() still
-// writes a debounced, fire-and-forget settings_set backup copy, but
-// nothing ever reads it back, so a hung/killed invoke cannot gate
-// or take down startup.
+// Typed config. localStorage is the ONLY settings copy, read and
+// written: v0.6.5 stayed alive 16.7s navigating, then died the
+// moment the delayed boot step invoked the Rust settings_get, and
+// v0.6.6 died in Settings after ~3min, where every control change
+// fired the debounced settings_set backup invoke. As of v0.6.9
+// there are NO Rust settings invokes at all (commands deregistered
+// Rust-side too); settings live and die in localStorage only.
 const SETTINGS_DEFAULTS = { version: 1, lang: "en", startup: "home", collapsed: false,
   spoilers: true, accent: "crimson", accentMigrated: false, density: "comfortable", reducedMotion: "auto",
   spotlightRotate: true, episodeOpenMode: "cinematic", rememberPlaybackMode: false,
@@ -630,30 +629,12 @@ settings.subStyle = { ...SETTINGS_DEFAULTS.subStyle, ...(settings.subStyle || {}
 // (blue gem/logo in screenshot) before crimson became the default.
 // Force crimson once; explicit picker choices after this stick.
 if (!settings.accentMigrated) { settings.accent = "crimson"; settings.accentMigrated = true; }
-let settingsSaveTimer = null, settingsSetInFlight = false, settingsSetPending = false;
+// Local-only save (v0.6.9): no Rust invoke of any kind. The old
+// debounced settings_set backup write is gone — it was the last
+// settings invoke left and the prime suspect for the v0.6.6 death
+// in Settings after ~3min.
 const saveSettings = () => {
   try { localStorage.setItem("mivo-settings", JSON.stringify(settings)); } catch { /* quota */ }
-  if (!invoke) return;
-  clearTimeout(settingsSaveTimer);
-  settingsSaveTimer = setTimeout(() => {
-    // Fire-and-forget backup write, fully guarded: never awaited, one
-    // invoke in flight at a time (a hung one just coalesces later
-    // saves into a single retry), sync throws and rejections alike
-    // are swallowed into the local log.
-    if (settingsSetInFlight) { settingsSetPending = true; return; }
-    settingsSetInFlight = true;
-    try {
-      Promise.resolve(invoke("settings_set", { settings: { ...settings } }))
-        .catch((e) => logEvent("settings_set failed: " + e))
-        .finally(() => {
-          settingsSetInFlight = false;
-          if (settingsSetPending) { settingsSetPending = false; saveSettings(); }
-        });
-    } catch (e) {
-      settingsSetInFlight = false;
-      logEvent("settings_set threw: " + e);
-    }
-  }, 250);
 };
 // Diagnostics ring buffer (Advanced -> Copy log). Local only.
 const mivoLog = [];
@@ -6485,9 +6466,8 @@ document.addEventListener("click", async (e) => {
     },
     "set-reset-all": () => confirmDlg(t("resetAllQ"), t("resetAllBody"),
       t("restoreDefaults"), () => {
-        // Local-only reset (v0.6.6): no settings_reset invoke; the
-        // saveSettings() below overwrites the Rust backup copy via
-        // the guarded fire-and-forget settings_set.
+        // Local-only reset: no Rust settings invoke of any kind
+        // (v0.6.9); saveSettings() writes localStorage only.
         Object.assign(settings,
           { ...SETTINGS_DEFAULTS, subStyle: { ...SETTINGS_DEFAULTS.subStyle } });
         settings.subStyle = { ...SETTINGS_DEFAULTS.subStyle, ...(settings.subStyle || {}) };
@@ -6770,12 +6750,11 @@ if (!document.querySelector("#side .brand")) {
 const afterPaint = (fn) => requestAnimationFrame(() => setTimeout(fn, 0));
 afterPaint(async () => {
   bootLog("first frame painted; starting deferred init");
-  // v0.6.6: NO Rust settings sync at boot, at any delay. v0.6.5
-  // stayed alive 16.7s navigating, then died exactly when the 15s
-  // timer fired "step settings start" (invoke settings_get). The
-  // localStorage mirror parsed above is the only settings source;
-  // settings_set remains a guarded fire-and-forget backup write.
-  phaseLog("settings local mirror only, no rust sync");
+  // v0.6.9: NO Rust settings invokes anywhere, at any delay.
+  // v0.6.5 died when the 15s timer invoked settings_get; v0.6.6
+  // died in Settings after ~3min with settings_set on every
+  // control change. localStorage is the only settings store.
+  phaseLog("settings local only, no rust invokes");
   // Content first; downloads/Google/episode checks trail behind and
   // never gate the home screen. v0.6.0: they also no longer compete
   // with load() — each starts after load settles, separated by
