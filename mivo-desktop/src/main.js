@@ -5024,13 +5024,14 @@ function renderEmbedPlayer(item, url, opts = {}) {
   // video. The bar auto-hides on idle like the direct player.
   el.innerHTML = `<div class="vid" id="p-frame">
       <iframe src="${esc(url)}" allow="autoplay; encrypted-media; fullscreen; picture-in-picture" allowfullscreen referrerpolicy="origin"></iframe>${freezeImg}</div>
-    <div class="ctl embed-ctl"><div class="crow">
-      <button class="pib nb" data-a="pclose" data-tip="${t("back")}" aria-label="${t("back")}"><span class="flip">${ic("chevL")}</span></button>
-      <div class="sp" style="flex:1"></div>${modeSwitchHtml(true)}
-      <button class="pib nb" id="p-audiosubs-embed" data-tip="${t("audioSubs")}" aria-label="${t("audioSubs")}">${ic("subs")}</button>
-      ${opts.candidates ? `<button class="pib nb" id="p-sources" data-tip="${t("sources")}" aria-label="${t("sources")}">${ic("layers")}</button>` : ""}
-      <button class="pib nb qbtn" id="p-8d-embed" data-tip="8D" aria-label="8D" title="${esc(t("audio8dEmbed"))}"><span>8D</span></button>
-      ${hasNext ? `<button class="pib nb" id="p-next" data-tip="${t("nextServer")}" aria-label="${t("nextServer")}">${ic("next")}</button>` : ""}
+    <div class="ctl embed-ctl"><div class="crow pbar2">
+      <button class="plb" data-a="pclose" aria-label="${t("back")}"><span class="flip">${ic("chevL")}</span><span>${t("back")}</span></button>
+      <span class="ptitle" title="${esc(item.title)}${item.episode_label ? " · " + esc(item.episode_label) : ""}">${esc(item.title)}${item.episode_label ? " · " + esc(item.episode_label) : ""}</span>
+      <span class="psep"></span>${modeSwitchHtml()}
+      <button class="plb" id="p-audiosubs-embed" aria-label="${t("audioSubs")}">${ic("subs")}<span>${t("audioSubs")}</span></button>
+      ${opts.candidates ? `<button class="plb" id="p-sources" aria-label="${t("sources")}">${ic("layers")}<span>${t("sources")}</span></button>` : ""}
+      <button class="plb" id="p-8d-embed" aria-label="8D" title="${esc(t("audio8dEmbed"))}"><span>8D</span></button>
+      ${hasNext ? `<button class="plb accent" id="p-next" aria-label="${t("nextServer")}">${ic("next")}<span>${t("nextServer")}</span></button>` : ""}
     </div></div>${miniBarHtml(item, true)}`;
   syncWatchRect();
   const srcBtn = $("#p-sources"); if (srcBtn) srcBtn.onclick = openCandidateSheet;
@@ -5052,6 +5053,15 @@ function renderEmbedPlayer(item, url, opts = {}) {
     const fz = el.querySelector(".freeze");
     if (fz) { fz.classList.add("out"); setTimeout(() => fz.remove(), 500); } });
   const loadTimer = setTimeout(() => { if (!loaded) failNext(opts); }, 10000);
+  // "MEDIA NOT FOUND" lives inside a cross-origin iframe JS cannot
+  // read. Probe the embed page from Rust instead: only a strong
+  // not-found signal auto-advances, unknown pages keep playing.
+  let probeAlive = true;
+  if (hasNext && invoke) {
+    withTimeout(invoke("probe_embed", { url }), 8000)
+      .then((st) => { if (probeAlive && st === "not-found" && document.body.contains(frame)) failNext(opts); })
+      .catch(() => {});
+  }
   const onKey = (e) => {
     if (watchPageFocus()) return;
     if (e.key === "Escape" && !document.fullscreenElement) {
@@ -5067,7 +5077,7 @@ function renderEmbedPlayer(item, url, opts = {}) {
   const wake = () => { el.classList.remove("idle"); clearTimeout(idleT);
     idleT = setTimeout(() => el.classList.add("idle"), 3000); };
   el.addEventListener("mousemove", wake); wake();
-  playerCleanup = () => { document.removeEventListener("keydown", onKey);
+  playerCleanup = () => { probeAlive = false; document.removeEventListener("keydown", onKey);
     el.removeEventListener("mousemove", wake); clearTimeout(loadTimer); clearTimeout(idleT); };
 }
 function renderTrailerPlayer(item) {
@@ -5115,9 +5125,9 @@ function renderVideoPlayer(item, url, opts = {}) {
           <input type="range" id="p-vol" min="0" max="100" value="100" aria-label="Volume"></div>
         <span class="tm" id="p-time">0:00 / 0:00</span>
         <div class="sp" style="flex:1"></div>${modeSwitchHtml(true)}
-        <button class="pib nb" id="p-audiosubs" data-tip="${t("audioSubs")}" aria-label="${t("audioSubs")}">${ic("subs")}</button>
-        ${opts.candidates ? `<button class="pib nb" id="p-sources" data-tip="${t("sources")}" aria-label="${t("sources")}">${ic("layers")}</button>` : ""}
-        ${opts.candidates && opts.candIdx + 1 < opts.candidates.length ? `<button class="pib nb" id="p-next" data-tip="${t("nextServer")}" aria-label="${t("nextServer")}">${ic("next")}</button>` : ""}
+        <button class="plb" id="p-audiosubs" aria-label="${t("audioSubs")}">${ic("subs")}<span>${t("audioSubs")}</span></button>
+        ${opts.candidates ? `<button class="plb" id="p-sources" aria-label="${t("sources")}">${ic("layers")}<span>${t("sources")}</span></button>` : ""}
+        ${opts.candidates && opts.candIdx + 1 < opts.candidates.length ? `<button class="plb accent" id="p-next" aria-label="${t("nextServer")}">${ic("next")}<span>${t("nextServer")}</span></button>` : ""}
         <button class="pib nb qbtn" id="p-quality" data-tip="${t("defQuality")}" aria-label="${t("defQuality")}" hidden>${ic("gauge")}<span id="p-qlabel"></span></button>
         <button class="pib nb" id="p-bookmark" data-tip="${t("bookmarkScene")}" aria-label="${t("bookmarkScene")}">${ic("bookmark")}</button>
         <button class="pib nb qbtn" id="p-speed" data-tip="${t("playbackSpeed")}" aria-label="${t("playbackSpeed")}"><span id="p-speedlabel">1×</span></button>

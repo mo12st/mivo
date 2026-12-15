@@ -848,8 +848,23 @@ body.density-compact .grp{margin-bottom:12px}
 img.deferred-art{background:transparent}
 
 /* Player controls: one uncrowded bottom bar; top keeps back+title only */
-.pl.embed .ctl.embed-ctl{padding:44px 20px 10px;pointer-events:none}
-.pl.embed .ctl.embed-ctl .crow{pointer-events:auto;background:rgba(16,16,18,.88);border:1px solid rgba(255,255,255,.12);border-radius:999px;padding:4px 8px;box-shadow:0 10px 30px rgba(0,0,0,.5)}
+.pl.embed .ctl.embed-ctl{padding:44px 16px 14px;pointer-events:none;background:none;display:flex;justify-content:center}
+.pl.embed .ctl.embed-ctl .crow{pointer-events:auto;width:fit-content;max-width:100%;background:rgba(16,16,18,.92);border:1px solid rgba(255,255,255,.14);border-radius:16px;padding:6px;gap:4px;flex-wrap:wrap;justify-content:center}
+/* Compact labeled player buttons: icon + word, no mystery icons */
+.plb{display:inline-flex;align-items:center;gap:7px;height:38px;padding:0 13px;border:0;border-radius:11px;background:rgba(255,255,255,.07);color:#fff;font:600 13px inherit;cursor:pointer;white-space:nowrap;transition:background-color .16s,transform .16s}
+.plb:hover{background:rgba(255,255,255,.16)}
+.plb:active{transform:scale(.97)}
+.plb svg{width:18px;height:18px;flex:none}
+.plb.accent{background:var(--red)}
+.plb.accent:hover{background:var(--red2,var(--red))}
+.ptitle{max-width:220px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:13px;font-weight:700;color:#e4e0e1;padding-inline:6px}
+.psep{width:1px;height:24px;background:rgba(255,255,255,.16);margin-inline:2px;flex:none}
+.pl .crow .pmode-seg{display:inline-flex;gap:2px;background:rgba(255,255,255,.07);border-radius:11px;padding:3px}
+.pl .crow .pmode-seg button{display:inline-flex;align-items:center;gap:6px;height:32px;padding:0 10px;border:0;border-radius:8px;background:none;color:#cfcacc;font:600 12.5px inherit;cursor:pointer;white-space:nowrap}
+.pl .crow .pmode-seg button svg{width:16px;height:16px}
+.pl .crow .pmode-seg button.on{background:var(--red);color:#fff}
+@media(max-width:1100px){.ptitle{display:none}}
+@media(max-width:900px){.plb span:last-child{display:none}.plb{padding:0 10px}.pl .crow .pmode-seg button span{display:none}}
 .pl.mode-watch.embed .ctl.embed-ctl{padding:36px 12px 8px}
 .pl .crow .pmode-seg{margin-inline:4px}
 .pl.mode-watch .crow #p-bookmark,.pl.mode-watch .crow #p-mini{display:none}

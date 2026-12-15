@@ -1626,6 +1626,35 @@ fn resolve_embed<'a>(
 /// Extract just the video stream(s) from an embed/server page so the
 /// frontend can play them in Mivo's own player. Empty = extraction
 /// failed and the caller falls back to the iframe embed.
+/// Detect a dead embed ("MEDIA NOT FOUND" and friends) server-side:
+/// the iframe is cross-origin so JS can never read that text.
+/// Returns "not-found" only on a strong signal, else "unknown" —
+/// unknown must never interrupt a server that might be playing.
+#[tauri::command]
+async fn probe_embed(url: String) -> String {
+    if !url.starts_with("https://") && !url.starts_with("http://") {
+        return "unknown".to_string();
+    }
+    match fetch_page(&url).await {
+        Ok(html) => {
+            let low = html.to_lowercase();
+            const DEAD: &[&str] = &[
+                "media not found", "file not found", "video not found",
+                "no media found", "media was deleted", "file was deleted",
+                "video was deleted", "this video is unavailable",
+                "video unavailable", "content not found",
+            ];
+            if DEAD.iter().any(|p| low.contains(p)) {
+                "not-found".to_string()
+            } else {
+                "unknown".to_string()
+            }
+        }
+        Err(e) if e == "HTTP 404" || e == "HTTP 410" => "not-found".to_string(),
+        Err(_) => "unknown".to_string(),
+    }
+}
+
 #[tauri::command]
 async fn extract_stream(url: String) -> Result<Vec<ProviderStream>, String> {
     if !url.starts_with("https://") && !url.starts_with("http://") {
@@ -3319,7 +3348,7 @@ pub fn run() {
             log_line("boot", "setup done");
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![app_log, render_heartbeat, crash_log_file, get_home, get_catalog_page, search_titles, get_details, get_manifest, get_streams, native_providers, provider_search, provider_links, provider_search_ext, provider_links_ext, extract_stream, fetch_repository, fetch_mega_repositories, cast_photos, search_subtitles, download_subtitle, search_subtitles_free, download_subtitle_free, google_sign_in, google_refresh, open_external, app_info, check_update, downloads::download_start, downloads::download_list, downloads::download_pause, downloads::download_resume, downloads::download_cancel, downloads::download_delete, downloads::download_get_dir, downloads::download_set_dir])
+        .invoke_handler(tauri::generate_handler![app_log, render_heartbeat, crash_log_file, get_home, get_catalog_page, search_titles, get_details, get_manifest, get_streams, native_providers, provider_search, provider_links, provider_search_ext, provider_links_ext, extract_stream, probe_embed, fetch_repository, fetch_mega_repositories, cast_photos, search_subtitles, download_subtitle, search_subtitles_free, download_subtitle_free, google_sign_in, google_refresh, open_external, app_info, check_update, downloads::download_start, downloads::download_list, downloads::download_pause, downloads::download_resume, downloads::download_cancel, downloads::download_delete, downloads::download_get_dir, downloads::download_set_dir])
         .build(tauri::generate_context!());
     let app = match app {
         Ok(app) => app,
