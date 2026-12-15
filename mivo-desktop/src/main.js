@@ -332,7 +332,7 @@ const STR = {
     streamError:"Could not load streams from this source.",torrent:"Torrent",openMagnet:"Open magnet link",
     customStreamRow:"Custom stream (Settings)",loadingStreams:"Loading streams…",extAddBody:"Paste a source manifest URL to install it. Streams from enabled sources appear when you press Play.",
     noExt:"No sources installed",noExtBody:"Add your first source above. Nothing is preinstalled.",
-    trailersExtras:"Trailers & Extras",playTrailer:"Play trailer",castCrew:"Cast & Crew",episodesCount:(n)=>`${n} episode${n===1?"":"s"}`,oldestFirst:"Oldest first",newestFirst:"Newest first",watched:"Watched",upNext:"Up next",startHere:"Start here",resumeEp:(se,ep)=>`Resume S${se} · E${ep}`,spoilerBlur:"Blur unwatched episode summaries",spoilerBlurBody:"Hover an episode to reveal its summary.",downloadEp:"Download episode",
+    trailersExtras:"Trailers & Extras",playTrailer:"Play trailer",castCrew:"Characters & Cast",playedBy:"played by",voiceBy:"voiced by",loadingCharacters:"Loading characters…",episodesCount:(n)=>`${n} episode${n===1?"":"s"}`,oldestFirst:"Oldest first",newestFirst:"Newest first",watched:"Watched",upNext:"Up next",startHere:"Start here",resumeEp:(se,ep)=>`Resume S${se} · E${ep}`,spoilerBlur:"Blur unwatched episode summaries",spoilerBlurBody:"Hover an episode to reveal its summary.",downloadEp:"Download episode",
     builtIn:"Built-in providers",ready:"Ready",pcEngine:"PC engine",notDesktop:"Not yet available on desktop",addRepo:"Add repository",repoUrlPh:"https://…/repo.json or cloudstreamrepo://…",repoBody:"Paste a repository URL (like MegaRepo). Its extensions are listed here; ones with a native desktop provider light up as Ready, and ones whose site is known run through the PC engine in Play. Android plugin code itself cannot run on desktop.",repositories:"Repositories",extensionsCount:(n)=>`${n} extensions`,searchExt:"Search extensions…",repoAdded:"Repository added",repoRemoved:"Repository removed",invalidRepo:"That URL did not return a valid repository.",removeRepo:"Remove repository",refresh:"Refresh",
     enable:"Enable",disable:"Disable",megaAddAll:"Add all repositories",megaActive:"Active — repositories added",
     megaNote:"Adds every known repository, like on mobile. Disabling MegaProvider afterwards does not remove the repositories it added.",
@@ -503,7 +503,7 @@ const STR = {
     streamError:"مقدرناش نحمّل الروابط من المصدر ده.",torrent:"تورنت",openMagnet:"فتح رابط المغناطيس",
     customStreamRow:"رابط مخصص (الإعدادات)",loadingStreams:"جارٍ تحميل الروابط…",extAddBody:"الصق رابط بيان مصدر عشان تثبته. روابط المصادر المفعّلة هتظهر لما تدوس تشغيل.",
     noExt:"لا توجد مصادر مثبتة",noExtBody:"ضيف أول مصدر فوق. مفيش حاجة مثبتة مسبقًا.",
-    trailersExtras:"الإعلانات والإضافات",playTrailer:"تشغيل الإعلان",castCrew:"الطاقم وفريق العمل",episodesCount:(n)=>`${n} حلقة`,oldestFirst:"الأقدم أولًا",newestFirst:"الأحدث أولًا",watched:"تمت مشاهدتها",upNext:"التالي",startHere:"ابدأ من هنا",resumeEp:(se,ep)=>`متابعة م${se} · ح${ep}`,spoilerBlur:"تمويه ملخصات الحلقات غير المشاهدة",spoilerBlurBody:"مرّر فوق الحلقة عشان يظهر ملخصها.",downloadEp:"تنزيل الحلقة",
+    trailersExtras:"الإعلانات والإضافات",playTrailer:"تشغيل الإعلان",castCrew:"الشخصيات والممثلين",playedBy:"تمثيل",voiceBy:"أداء صوتي",loadingCharacters:"جاري تحميل الشخصيات…",episodesCount:(n)=>`${n} حلقة`,oldestFirst:"الأقدم أولًا",newestFirst:"الأحدث أولًا",watched:"تمت مشاهدتها",upNext:"التالي",startHere:"ابدأ من هنا",resumeEp:(se,ep)=>`متابعة م${se} · ح${ep}`,spoilerBlur:"تمويه ملخصات الحلقات غير المشاهدة",spoilerBlurBody:"مرّر فوق الحلقة عشان يظهر ملخصها.",downloadEp:"تنزيل الحلقة",
     builtIn:"المصادر المدمجة",ready:"جاهز",pcEngine:"محرك كمبيوتر",notDesktop:"غير متاح على الكمبيوتر بعد",addRepo:"إضافة مستودع",repoUrlPh:"https://…/repo.json أو cloudstreamrepo://…",repoBody:"الصق رابط مستودع (زي MegaRepo). إضافاته هتظهر هنا؛ اللي ليها نسخة أصلية للكمبيوتر هتنوّر «جاهز»، واللي موقعها معروف هتشتغل بمحرك الكمبيوتر في التشغيل. كود إضافات الأندرويد نفسه مبيشتغلش على الكمبيوتر.",repositories:"المستودعات",extensionsCount:(n)=>`${n} إضافة`,searchExt:"ابحث في الإضافات…",repoAdded:"اتضاف المستودع",repoRemoved:"اتشال المستودع",invalidRepo:"الرابط ده مرجّعش مستودع صالح.",removeRepo:"حذف المستودع",refresh:"تحديث",
     enable:"تفعيل",disable:"تعطيل",megaAddAll:"إضافة كل المستودعات",megaActive:"شغال — اتضافت المستودعات",
     megaNote:"بيضيف كل المستودعات المعروفة زي الموبايل. تعطيل MegaProvider بعد كده مش هيشيل المستودعات اللي ضافها.",
@@ -925,16 +925,16 @@ function toggleNotInt(item) {
   localStorage.setItem("mivo-not-interested", JSON.stringify(list));
   return !has;
 }
-// Favorite characters: identity is actor + work (the character in
-// that work; Cinemeta cast carries actor names only, no role names).
+// Favorite characters: identity is actor + work; the character
+// name (enriched below) is stored alongside when known.
 const charKey = (name, workId) => `${String(name || "").trim().toLowerCase()}|${normHistId(workId)}`;
 const inFavChars = (name, workId) => favChars().some((c) => c.key === charKey(name, workId));
-function toggleFavChar(name, item, photo) {
+function toggleFavChar(name, item, photo, character) {
   const key = charKey(name, item.id);
   const list = favChars();
   const has = list.some((c) => c.key === key);
   saveFavChars(has ? list.filter((c) => c.key !== key)
-    : [{ key, name, photo: photo || null, at: Date.now(),
+    : [{ key, name, character: character || null, photo: photo || null, at: Date.now(),
         work: { id: item.id, title: item.title, year: item.year || "",
           media_type: item.media_type, poster_url: item.poster_url || null,
           backdrop_url: item.backdrop_url || null } }, ...list]);
@@ -2943,6 +2943,139 @@ async function loadMalBox() {
   malPaint(item, d);
 }
 
+// ---------- characters & their actors ----------
+// Cinemeta cast carries actor names only. The character each actor
+// plays is enriched after Details paints, from real public sources:
+// AniList (anime: character + Japanese voice actor + character art),
+// TVMaze (series: character + actor + art), Wikidata (movies/series:
+// cast member P161 with character-role qualifier P453). Results are
+// merged with the known cast (nobody disappears), cached 7 days, and
+// a failed lookup simply leaves the actor-only cards. No invented
+// character names, ever.
+const castCardsHtml = (list, item) => list.map((c) => {
+  const actor = c.actor || "", character = c.character || "";
+  const main = character || actor;
+  const initials = main.split(" ").map((x) => x[0]).slice(0, 2).join("");
+  const sub = character && actor
+    ? `${c.voice ? t("voiceBy") : t("playedBy")} ${actor}` : "";
+  return `<div class="cm" data-a="char-open" data-name="${esc(actor || character)}" data-character="${esc(character)}" data-id="${esc(item.id)}" tabindex="0" role="button" title="${esc(sub ? main + " — " + sub : main)}"><div class="cav" ${c.photo ? "" : `data-cast-name="${esc(actor || character)}"`} style="background:linear-gradient(135deg,#28282D,#202024)">${c.photo ? `<img src="${esc(c.photo)}" alt="" loading="lazy" onerror="this.remove()">` : ""}${esc(initials)}</div><b>${esc(main)}</b>${sub ? `<span class="cm-actor">${esc(sub)}</span>` : ""}${c.role ? `<span class="cm-role">${esc(c.role)}</span>` : ""}<button class="char-heart ${inFavChars(actor || character, item.id) ? "on" : ""}" data-a="char-fav" data-name="${esc(actor || character)}" data-character="${esc(character)}" data-id="${esc(item.id)}" aria-label="${t("favCharacters")}" aria-pressed="${inFavChars(actor || character, item.id)}">${ic("heart")}</button></div>`;
+}).join("");
+async function charactersViaAniList(item) {
+  const fields = "characters(sort:ROLE,perPage:24){edges{role node{name{full} image{large}} voiceActors(language:JAPANESE){name{full} image{large}}}}";
+  let arg = null;
+  const m = String(item.id).match(/^anilist:(\d+)$/);
+  if (m) arg = `id:${m[1]}`;
+  else if (item.mal_id) arg = `idMal:${+item.mal_id}`;
+  else {
+    const d = await malFetchJson("https://graphql.anilist.co", { method: "POST",
+      headers: { "Content-Type": "application/json", Accept: "application/json" },
+      body: JSON.stringify({ query: "query($s:String){Page(perPage:10){media(search:$s,type:ANIME,sort:SEARCH_MATCH){id title{romaji english native} synonyms seasonYear format}}}",
+        variables: { s: item.title } }) });
+    let best = null;
+    for (const x of d?.data?.Page?.media || []) {
+      const score = malTitleScore(item,
+        [x.title?.romaji, x.title?.english, x.title?.native, ...(x.synonyms || [])],
+        x.seasonYear, x.format);
+      if (!best || score > best.score) best = { score, x };
+    }
+    if (!best || best.score < 55) return [];
+    arg = `id:${best.x.id}`;
+  }
+  const d = await malFetchJson("https://graphql.anilist.co", { method: "POST",
+    headers: { "Content-Type": "application/json", Accept: "application/json" },
+    body: JSON.stringify({ query: `query{Media(${arg},type:ANIME){${fields}}}` }) });
+  return (d?.data?.Media?.characters?.edges || []).map((e) => ({
+    character: e.node?.name?.full || null,
+    actor: e.voiceActors?.[0]?.name?.full || null,
+    photo: e.node?.image?.large || e.voiceActors?.[0]?.image?.large || null,
+    role: e.role ? e.role.charAt(0) + e.role.slice(1).toLowerCase() : null,
+    voice: true })).filter((c) => c.character);
+}
+async function charactersViaTvMaze(item) {
+  const show = await malFetchJson("https://api.tvmaze.com/singlesearch/shows?q="
+    + encodeURIComponent(item.title));
+  if (!show?.id) return [];
+  const ext = show.externals?.imdb;
+  if (ext && ext !== item.id) return [];
+  if (!ext && malTitleScore(item, [show.name],
+    show.premiered ? +show.premiered.slice(0, 4) : null, "TV") < 55) return [];
+  const cast = await malFetchJson(`https://api.tvmaze.com/shows/${show.id}/cast`);
+  const seen = new Set(), out = [];
+  for (const c of cast || []) {
+    const character = c.character?.name, actor = c.person?.name;
+    if (!character || !actor) continue;
+    const k = (character + "|" + actor).toLowerCase();
+    if (seen.has(k)) continue;
+    seen.add(k);
+    out.push({ character, actor, voice: !!c.voice,
+      photo: c.character?.image?.medium || c.person?.image?.medium || null });
+    if (out.length >= 24) break;
+  }
+  return out;
+}
+async function charactersViaWikidata(item) {
+  const lang = settings.lang === "ar" ? "ar,en" : "en";
+  const q = `SELECT ?actorLabel ?charLabel ?image WHERE { ?w wdt:P345 "${item.id}". ?w p:P161 ?s. ?s ps:P161 ?actor. OPTIONAL { ?s pq:P453 ?char. } OPTIONAL { ?actor wdt:P18 ?image. } SERVICE wikibase:label { bd:serviceParam wikibase:language "${lang}". } } LIMIT 60`;
+  const d = await malFetchJson("https://query.wikidata.org/sparql?format=json&query="
+    + encodeURIComponent(q));
+  const clean = (v) => v && !/^Q\d+$/.test(v) ? v : null;
+  const byActor = new Map();
+  for (const b of d?.results?.bindings || []) {
+    const actor = clean(b.actorLabel?.value);
+    if (!actor) continue;
+    const prev = byActor.get(actor.toLowerCase());
+    const row = { actor, character: clean(b.charLabel?.value),
+      photo: b.image?.value || null };
+    if (!prev || (!prev.character && row.character)) byActor.set(actor.toLowerCase(), row);
+  }
+  return [...byActor.values()];
+}
+async function charactersFor(item) {
+  const key = normHistId(item.id) + "|" + (settings.lang === "ar" ? "ar" : "en");
+  const cache = store("mivo-characters-cache", {});
+  const hit = cache[key];
+  if (hit && Date.now() - hit.at < 7 * 86400000) return hit.data;
+  let found = [];
+  const tries = isLikelyAnime(item)
+    ? [charactersViaAniList]
+    : item.media_type === "series"
+      ? [charactersViaTvMaze, charactersViaWikidata]
+      : [charactersViaWikidata];
+  for (const fn of tries) {
+    try { found = await fn(item); } catch { found = []; }
+    if (found.some((c) => c.character)) break;
+  }
+  if (!found.length) return null;
+  // Merge with the known cast: enriched rows first in cast order,
+  // then any known actor the source did not mention.
+  const order = new Map((item.cast || []).map((n, i) => [n.trim().toLowerCase(), i]));
+  found.sort((a, b) =>
+    (order.get((a.actor || "").trim().toLowerCase()) ?? 99)
+    - (order.get((b.actor || "").trim().toLowerCase()) ?? 99));
+  const have = new Set(found.map((c) => (c.actor || "").trim().toLowerCase()));
+  const merged = [...found, ...(item.cast || [])
+    .filter((n) => !have.has(n.trim().toLowerCase()))
+    .map((actor) => ({ actor, character: null }))].slice(0, 24);
+  if (merged.some((c) => c.character)) {
+    const next = { ...cache, [key]: { at: Date.now(), data: merged } };
+    const keys = Object.keys(next);
+    if (keys.length > 80) for (const k of keys.slice(0, keys.length - 80)) delete next[k];
+    try { localStorage.setItem("mivo-characters-cache", JSON.stringify(next)); } catch { /* quota */ }
+  }
+  return merged;
+}
+async function loadCharacters() {
+  const item = currentItem;
+  const box = document.getElementById("cast-list");
+  if (!item || !box) return;
+  let list = null;
+  try { list = await charactersFor(item); } catch { list = null; }
+  if (!list?.some((c) => c.character)) return;
+  if (view !== "details" || currentItem?.id !== item.id) return;
+  const el = document.getElementById("cast-list");
+  if (el) { el.innerHTML = castCardsHtml(list, item); loadCastPhotos(); }
+}
+
 async function vDetails(id, mediaType) {
   let item = byId(id);
   if (invoke) {
@@ -2992,7 +3125,7 @@ async function vDetails(id, mediaType) {
   const tabs = [["sec-ov", t("overview")],
     ...(seasons.length ? [["sec-ep", t("episodes")]] : []),
     ...(item.trailer_youtube_id ? [["sec-tr", t("trailersExtras")]] : []),
-    ...(item.cast?.length ? [["sec-cast", t("castCrew")]] : []),
+    ...((item.cast?.length || /^tt\d+$/.test(id) || String(id).startsWith("anilist:")) ? [["sec-cast", t("castCrew")]] : []),
     ...(itemBookmarks.length ? [["sec-bm", t("bookmarks")]] : []),
     ...(rel.length ? [["sec-rel", t("moreLike")]] : [])];
   const credits = [[t("director"), item.directors], [t("writer"), item.writers]]
@@ -3041,8 +3174,7 @@ async function vDetails(id, mediaType) {
           <span class="poster">${art(item, true)}
           <span class="tplay"><i>${ic("play")}</i></span></span>
           <span class="cap"><b>${t("trailer")}</b><span>${esc(item.title)}</span></span></button></div></div>` : ""}
-      ${item.cast?.length ? `<div class="sec" id="sec-cast"><h3>${t("castCrew")}</h3><div class="cast">${item.cast.map((c) =>
-        `<div class="cm" data-a="char-open" data-name="${esc(c)}" data-id="${esc(id)}" tabindex="0" role="button" title="${esc(c)}"><div class="cav" data-cast-name="${esc(c)}" style="background:linear-gradient(135deg,#28282D,#202024)">${esc(c.split(" ").map((x) => x[0]).slice(0,2).join(""))}</div><b>${esc(c)}</b><button class="char-heart ${inFavChars(c, id) ? "on" : ""}" data-a="char-fav" data-name="${esc(c)}" data-id="${esc(id)}" aria-label="${t("favCharacters")}" aria-pressed="${inFavChars(c, id)}">${ic("heart")}</button></div>`).join("")}</div></div>` : ""}
+      ${(item.cast?.length || /^tt\d+$/.test(id) || String(id).startsWith("anilist:")) ? `<div class="sec" id="sec-cast"><h3>${t("castCrew")}</h3><div class="cast" id="cast-list">${item.cast?.length ? castCardsHtml(item.cast.map((actor) => ({ actor })), item) : `<span class="src-note">${t("loadingCharacters")}</span>`}</div></div>` : ""}
       ${itemBookmarks.length ? `<div class="sec" id="sec-bm"><h3>${t("bookmarks")}</h3>${bookmarksHtml(itemBookmarks)}</div>` : ""}
       ${rel.length ? `<div class="sec" id="sec-rel" style="margin-top:20px">${Carousel(t("moreLike"), rel)}</div>` : ""}
       <div>${Carousel(t("recommended"), rec)}</div>
@@ -3054,14 +3186,14 @@ function charCard(c) {
   const initials = c.name.split(" ").map((x) => x[0]).slice(0, 2).join("");
   return `<div class="char-card" tabindex="0" role="button" data-a="char-open" data-name="${esc(c.name)}" data-id="${esc(c.work.id)}">
     <div class="cav big" data-cast-name="${esc(c.name)}">${c.photo ? `<img src="${esc(c.photo)}" alt="" loading="lazy" onerror="this.remove()">` : ""}${esc(initials)}</div>
-    <b>${esc(c.name)}</b><small>${esc(c.work.title)}${c.work.year ? " · " + esc(c.work.year) : ""}</small>
+    <b>${esc(c.character || c.name)}</b>${c.character ? `<small>${esc(c.name)}</small>` : ""}<small>${esc(c.work.title)}${c.work.year ? " · " + esc(c.work.year) : ""}</small>
     <button class="char-heart on" data-a="char-fav" data-name="${esc(c.name)}" data-id="${esc(c.work.id)}" aria-label="${t("favCharacters")}" aria-pressed="true">${ic("heart")}</button></div>`;
 }
 const charsHtml = (list) => list.length
   ? `<div class="char-grid">${list.map(charCard).join("")}</div>` : "";
 // Character modal: photo, actor, every known appearance (saved works
 // + catalogue/library titles whose cast includes this actor).
-function openCharModal(name, workId) {
+function openCharModal(name, workId, character) {
   const saved = favChars().filter((c) => c.name.trim().toLowerCase() === name.trim().toLowerCase());
   const entry = saved.find((c) => normHistId(c.work.id) === normHistId(workId)) || saved[0];
   const photo = entry?.photo || castPhotoCache[name] || null;
@@ -3076,7 +3208,8 @@ function openCharModal(name, workId) {
   const initials = name.split(" ").map((x) => x[0]).slice(0, 2).join("");
   modal(`<div class="char-modal">
     <div class="cav big" data-cast-name="${esc(name)}">${photo ? `<img src="${esc(photo)}" alt="" onerror="this.remove()">` : ""}${esc(initials)}</div>
-    <h3>${esc(name)}</h3>
+    <h3>${esc(character || entry?.character || name)}</h3>
+    ${(character || entry?.character) ? `<p class="char-actor">${esc(name)}</p>` : ""}
     <p>${t("knownAppearances")}</p>
     <div class="char-works">${list.map((w) => `<div class="row">
       <div class="th" data-a="char-work" data-id="${esc(w.id)}" data-type="${esc(w.media_type || "movie")}" style="cursor:pointer">${art(w, true)}</div>
@@ -6705,7 +6838,7 @@ async function render() {
   requestAnimationFrame(() => renderLog(`render ${view} first paint`));
   v.scrollTop = 0;
   v.onscroll = null;
-  if (view === "details") { setupSpy(); loadCastPhotos(); loadMalBox(); }
+  if (view === "details") { setupSpy(); loadCastPhotos(); loadMalBox(); loadCharacters(); }
   if (view === "library" || view === "profile") loadCastPhotos();
   if (view === "downloads") refreshDownloads();
   if (view === "extensions") {
@@ -7013,7 +7146,7 @@ document.addEventListener("click", async (e) => {
       if (!name || !work) return;
       const photo = castPhotoCache[name]
         || el.closest(".cm, .char-card, .char-modal")?.querySelector(".cav img")?.src || null;
-      const added = toggleFavChar(name, work, photo);
+      const added = toggleFavChar(name, work, photo, el.dataset.character || null);
       toast(added ? t("addedChar") : t("removedChar"), "heart");
       document.querySelectorAll('[data-a="char-fav"]').forEach((b) => {
         if (b.dataset.name === name && normHistId(b.dataset.id) === normHistId(id)) {
@@ -7024,7 +7157,7 @@ document.addEventListener("click", async (e) => {
       if (!added && view === "library" && libTab === "characters")
         el.closest(".char-card")?.remove();
     },
-    "char-open": () => openCharModal(el.dataset.name, id),
+    "char-open": () => openCharModal(el.dataset.name, id, el.dataset.character || null),
     "anime-ep": () => {
       e.stopPropagation();
       const it = ANIME_EP_ITEMS.get(normHistId(id)) || byId(id);

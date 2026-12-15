@@ -937,3 +937,9 @@ img.deferred-art{background:transparent}
 
 .er.seen .th img{opacity:.55}
 .er .epw.on{color:#5fd08c;background:rgba(70,200,120,.14)}
+
+/* Characters & cast: character name first, actor underneath */
+.cm{width:118px}
+.cm-actor{display:block;font-size:11.5px;color:var(--muted);font-weight:600;margin-top:2px;line-height:1.3}
+.cm-role{display:inline-block;font-size:10px;font-weight:800;letter-spacing:.04em;text-transform:uppercase;color:var(--red2,#F45B68);border:1px solid var(--line);border-radius:999px;padding:1px 7px;margin-top:5px}
+.char-modal .char-actor{color:var(--muted);font-weight:700;margin:0 0 2px}
