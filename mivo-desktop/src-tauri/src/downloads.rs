@@ -1,7 +1,11 @@
 //! Smart Downloads engine (Rust).
 //!
-//! Real downloads of direct streams only (the frontend resolves the
-//! best direct candidate first; embed-only titles never reach here):
+//! Real downloads of direct streams only (the frontend resolves a
+//! ranked list of direct candidates; embed-only titles never reach
+//! here). Download servers are treated like playback servers: each
+//! source is probed before committing, transient failures retry
+//! with resume, and a dead/expired source falls back to the next
+//! server instead of failing the whole download:
 //!   * Progressive files (mp4/mkv/webm/…): streamed to disk in chunks
 //!     with HTTP Range resume — pausing or quitting keeps the partial
 //!     file and resuming continues from its exact length.
@@ -62,6 +66,12 @@ pub struct DownloadRecord {
     pub source_url: String,
     #[serde(default)]
     pub referer: Option<String>,
+    /// Display name of the server actually in use (reputation only).
+    #[serde(default)]
+    pub source: Option<String>,
+    /// Ranked fallback servers for this download.
+    #[serde(default)]
+    pub sources: Vec<DownloadSource>,
     /// Absolute path of the playable file (video.mp4 / index.m3u8).
     pub file_path: String,
     /// Absolute path of this download's folder.
@@ -86,6 +96,18 @@ pub struct DownloadRecord {
     pub updated_at: u64,
 }
 
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DownloadSource {
+    pub url: String,
+    #[serde(default)]
+    pub referer: Option<String>,
+    #[serde(default)]
+    pub quality: Option<String>,
+    #[serde(default)]
+    pub source: Option<String>,
+}
+
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct DownloadRequest {
@@ -100,6 +122,10 @@ pub struct DownloadRequest {
     pub quality: Option<String>,
     pub url: String,
     pub referer: Option<String>,
+    /// Ranked fallback servers (best first); `url` mirrors sources[0]
+    /// for older frontends. Empty means single-source.
+    #[serde(default)]
+    pub sources: Vec<DownloadSource>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -318,6 +344,7 @@ fn download_client() -> Result<reqwest::Client, String> {
     // time. Connect timeout only; stalls surface as chunk errors.
     reqwest::Client::builder()
         .connect_timeout(Duration::from_secs(15))
+        .read_timeout(Duration::from_secs(45))
         .pool_max_idle_per_host(8)
         .tcp_keepalive(Duration::from_secs(30))
         .user_agent("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36")
@@ -448,7 +475,11 @@ async fn run_file(app: &tauri::AppHandle, rec: &DownloadRecord, ctrl: &AtomicU8)
         Ok(c) => c,
         Err(e) => return Outcome::Failed(e),
     };
-    let mut req = request(&client, &rec.source_url, rec.referer.as_deref());
+    let referer_owned = rec
+        .referer
+        .clone()
+        .or_else(|| Some(rec.source_url.clone()));
+    let mut req = request(&client, &rec.source_url, referer_owned.as_deref());
     if have > 0 {
         req = req.header("Range", format!("bytes={have}-"));
     }
@@ -474,6 +505,40 @@ async fn run_file(app: &tauri::AppHandle, rec: &DownloadRecord, ctrl: &AtomicU8)
         return Outcome::Failed(
             "This source returned a web page, not a video file".to_string(),
         );
+    }
+    // A 206 whose range does not start where our partial ends would
+    // append a different encode: refuse instead of corrupting.
+    if status == 206 && have > 0 {
+        let start = resp
+            .headers()
+            .get("content-range")
+            .and_then(|v| v.to_str().ok())
+            .and_then(|v| {
+                v.trim_start_matches("bytes ")
+                    .split('-')
+                    .next()
+                    .and_then(|n| n.trim().parse::<u64>().ok())
+            });
+        if start != Some(have) {
+            return Outcome::Failed(
+                "Server resumed from the wrong position".to_string(),
+            );
+        }
+    }
+    // Error/ad pages often arrive as a tiny "video": never truncate
+    // a real partial for one, and let the caller try the next server.
+    let declared_total = resp
+        .headers()
+        .get("content-range")
+        .and_then(|v| v.to_str().ok())
+        .and_then(|v| v.rsplit('/').next().and_then(|t| t.parse::<u64>().ok()))
+        .or_else(|| resp.content_length().map(|n| n + if status == 206 { have } else { 0 }));
+    if let Some(t) = declared_total {
+        if t < 256 * 1024 {
+            return Outcome::Failed(
+                "This source sent a file too small to be the video".to_string(),
+            );
+        }
     }
     // 200 to a Range request means the server ignored it: restart.
     let append = status == 206 && have > 0;
@@ -699,19 +764,34 @@ async fn fetch_text(
     url: &str,
     referer: Option<&str>,
 ) -> Result<(String, String), String> {
-    let resp = request(client, url, referer)
-        .send()
-        .await
-        .map_err(|e| format!("Connection failed: {e}"))?;
-    if !resp.status().is_success() {
-        return Err(format!("Server responded with {}", resp.status().as_u16()));
+    let mut last_err = String::new();
+    for attempt in 0..3 {
+        if attempt > 0 {
+            tokio::time::sleep(Duration::from_millis(700 * attempt)).await;
+        }
+        let resp = match request(client, url, referer).send().await {
+            Ok(r) => r,
+            Err(e) => {
+                last_err = format!("Connection failed: {e}");
+                continue;
+            }
+        };
+        let status = resp.status().as_u16();
+        if !resp.status().is_success() {
+            last_err = format!("Server responded with {status}");
+            // Expired/forbidden links will not heal by retrying.
+            if matches!(status, 401 | 403 | 404 | 410) {
+                return Err(last_err);
+            }
+            continue;
+        }
+        let final_url = resp.url().to_string();
+        match resp.text().await {
+            Ok(text) => return Ok((text, final_url)),
+            Err(e) => last_err = format!("Could not read playlist: {e}"),
+        }
     }
-    let final_url = resp.url().to_string();
-    let text = resp
-        .text()
-        .await
-        .map_err(|e| format!("Could not read playlist: {e}"))?;
-    Ok((text, final_url))
+    Err(last_err)
 }
 
 async fn run_hls(app: &tauri::AppHandle, rec: &DownloadRecord, ctrl: &AtomicU8) -> Outcome {
@@ -723,7 +803,11 @@ async fn run_hls(app: &tauri::AppHandle, rec: &DownloadRecord, ctrl: &AtomicU8) 
         Ok(c) => c,
         Err(e) => return Outcome::Failed(e),
     };
-    let referer = rec.referer.as_deref();
+    let referer_owned = rec
+        .referer
+        .clone()
+        .or_else(|| Some(rec.source_url.clone()));
+    let referer = referer_owned.as_deref();
     let (mut text, mut base) = match fetch_text(&client, &rec.source_url, referer).await {
         Ok(x) => x,
         Err(e) => return Outcome::Failed(e),
@@ -791,71 +875,115 @@ async fn run_hls(app: &tauri::AppHandle, rec: &DownloadRecord, ctrl: &AtomicU8) 
             continue; // whole segment from an earlier run
         }
         let part = dir.join(format!("{name}.part"));
-        let _ = std::fs::remove_file(&part);
-        let mut resp = match request(&client, remote, referer).send().await {
-            Ok(r) => r,
-            Err(e) => {
-                return Outcome::Failed(format!(
-                    "Connection interrupted ({e}). Resume to continue."
-                ))
-            }
-        };
-        if !resp.status().is_success() {
-            return Outcome::Failed(format!(
-                "Segment request failed with {}. Resume to retry.",
-                resp.status().as_u16()
-            ));
-        }
-        let mut file = match std::fs::File::create(&part) {
-            Ok(f) => f,
-            Err(e) => return Outcome::Failed(format!("Could not write segment: {e}")),
-        };
+        // One bad segment must not kill a whole download: retry it
+        // (whole segments already on disk are kept either way).
         let mut seg_bytes: u64 = 0;
-        loop {
-            // Pause/cancel mid-segment: drop the partial segment;
-            // whole segments already on disk are kept for resume.
+        let mut seg_err = String::new();
+        let mut seg_ok = false;
+        for attempt in 0..3 {
+            if attempt > 0 {
+                tokio::time::sleep(Duration::from_millis(800 * attempt)).await;
+            }
             match ctrl.load(Ordering::SeqCst) {
                 CTRL_PAUSE => {
-                    drop(file);
-                    let _ = std::fs::remove_file(&part);
                     prog.report(downloaded, estimate(downloaded, done), done, plan.segment_count, true);
                     return Outcome::Paused;
                 }
                 CTRL_CANCEL => {
-                    drop(file);
                     clear_download_files(&dir);
                     return Outcome::Cancelled;
                 }
                 _ => {}
             }
-            match resp.chunk().await {
-                Ok(Some(chunk)) => {
-                    if let Err(e) = file.write_all(&chunk) {
-                        return Outcome::Failed(format!("Could not write segment: {e}"));
-                    }
-                    seg_bytes += chunk.len() as u64;
-                    prog.report(
-                        downloaded + seg_bytes,
-                        estimate(downloaded, done),
-                        done,
-                        plan.segment_count,
-                        false,
-                    );
-                }
-                Ok(None) => break,
+            let _ = std::fs::remove_file(&part);
+            let mut resp = match request(&client, remote, referer).send().await {
+                Ok(r) => r,
                 Err(e) => {
-                    drop(file);
-                    let _ = std::fs::remove_file(&part);
-                    return Outcome::Failed(format!(
-                        "Connection interrupted ({e}). Resume to continue."
-                    ));
+                    seg_err = format!("Connection interrupted ({e}). Resume to continue.");
+                    continue;
+                }
+            };
+            if !resp.status().is_success() {
+                let status = resp.status().as_u16();
+                seg_err = format!("Segment request failed with {status}. Resume to retry.");
+                if matches!(status, 401 | 403 | 404 | 410) {
+                    break; // expired segment link: caller tries next server
+                }
+                continue;
+            }
+            let ctype = resp
+                .headers()
+                .get("content-type")
+                .and_then(|v| v.to_str().ok())
+                .unwrap_or("")
+                .to_lowercase();
+            if ctype.contains("text/html") {
+                seg_err = "Segment request returned a web page, not video".to_string();
+                break;
+            }
+            let mut file = match std::fs::File::create(&part) {
+                Ok(f) => f,
+                Err(e) => return Outcome::Failed(format!("Could not write segment: {e}")),
+            };
+            seg_bytes = 0;
+            let mut chunk_err: Option<String> = None;
+            loop {
+                match ctrl.load(Ordering::SeqCst) {
+                    CTRL_PAUSE => {
+                        drop(file);
+                        let _ = std::fs::remove_file(&part);
+                        prog.report(downloaded, estimate(downloaded, done), done, plan.segment_count, true);
+                        return Outcome::Paused;
+                    }
+                    CTRL_CANCEL => {
+                        drop(file);
+                        clear_download_files(&dir);
+                        return Outcome::Cancelled;
+                    }
+                    _ => {}
+                }
+                match resp.chunk().await {
+                    Ok(Some(chunk)) => {
+                        if let Err(e) = file.write_all(&chunk) {
+                            return Outcome::Failed(format!("Could not write segment: {e}"));
+                        }
+                        seg_bytes += chunk.len() as u64;
+                        prog.report(
+                            downloaded + seg_bytes,
+                            estimate(downloaded, done),
+                            done,
+                            plan.segment_count,
+                            false,
+                        );
+                    }
+                    Ok(None) => break,
+                    Err(e) => {
+                        chunk_err = Some(format!(
+                            "Connection interrupted ({e}). Resume to continue."
+                        ));
+                        break;
+                    }
                 }
             }
+            drop(file);
+            if let Some(e) = chunk_err {
+                seg_err = e;
+                continue;
+            }
+            if seg_bytes == 0 {
+                seg_err = "A segment arrived empty. Resume to retry.".to_string();
+                continue;
+            }
+            seg_ok = true;
+            break;
         }
-        drop(file);
-        if seg_bytes == 0 {
+        if !seg_ok {
             let _ = std::fs::remove_file(&part);
-            return Outcome::Failed("A segment arrived empty. Resume to retry.".to_string());
+            return Outcome::Failed(if seg_err.is_empty() {
+                "Segment download failed. Resume to retry.".to_string()
+            } else {
+                seg_err
+            });
         }
         if let Err(e) = std::fs::rename(&part, &dest) {
             return Outcome::Failed(format!("Could not save segment: {e}"));
@@ -877,6 +1005,126 @@ fn clear_download_files(dir: &Path) {
             }
         }
     }
+}
+
+/// Probe one download server before committing to it: HLS must
+/// return a real playlist; a file must answer a ranged request
+/// (or a plain one, some CDNs reject Range) with video bytes, not
+/// an HTML error/ad page or a tiny stub. Dead/expired signed URLs
+/// are rejected here so the next server gets its chance.
+async fn probe_source(client: &reqwest::Client, src: &DownloadSource) -> Result<(), String> {
+    let referer_owned = src.referer.clone().or_else(|| Some(src.url.clone()));
+    let referer = referer_owned.as_deref();
+    if is_hls_url(&src.url) {
+        let (text, _) = fetch_text(client, &src.url, referer).await?;
+        if text.contains("#EXTM3U") {
+            return Ok(());
+        }
+        return Err("This source did not return an HLS playlist".to_string());
+    }
+    for ranged in [true, false] {
+        let mut req = request(client, &src.url, referer)
+            .timeout(Duration::from_secs(12));
+        if ranged {
+            req = req.header("Range", "bytes=0-1023");
+        }
+        let mut resp = match req.send().await {
+            Ok(r) => r,
+            Err(e) => return Err(format!("Connection failed: {e}")),
+        };
+        let status = resp.status().as_u16();
+        if ranged && matches!(status, 403 | 405 | 416) {
+            continue; // Range rejected: judge by a plain request
+        }
+        if status != 200 && status != 206 {
+            return Err(format!("Server responded with {status}"));
+        }
+        let ctype = resp
+            .headers()
+            .get("content-type")
+            .and_then(|v| v.to_str().ok())
+            .unwrap_or("")
+            .to_lowercase();
+        if ctype.contains("text/html") || ctype.contains("application/json") {
+            return Err("This source returned a web page, not a video file".to_string());
+        }
+        let total = resp
+            .headers()
+            .get("content-range")
+            .and_then(|v| v.to_str().ok())
+            .and_then(|v| v.rsplit('/').next().and_then(|t| t.parse::<u64>().ok()))
+            .or_else(|| resp.content_length());
+        if let Some(t) = total {
+            if t < 256 * 1024 {
+                return Err("This source sent a file too small to be the video".to_string());
+            }
+        }
+        // Read one chunk to prove bytes actually flow, then drop the
+        // response (never download the whole file as a "probe").
+        match resp.chunk().await {
+            Ok(Some(chunk)) if !chunk.is_empty() => return Ok(()),
+            Ok(_) => return Err("The server sent an empty file".to_string()),
+            Err(e) => return Err(format!("Connection interrupted ({e})")),
+        }
+    }
+    Err("Server rejected the download request".to_string())
+}
+
+/// True when retrying the same server (with resume) can plausibly
+/// heal; false when the link itself is dead and the next server
+/// should be tried instead.
+fn retry_same_server(msg: &str) -> bool {
+    let m = msg.to_lowercase();
+    if m.contains("responded with 401")
+        || m.contains("responded with 403")
+        || m.contains("responded with 404")
+        || m.contains("responded with 410")
+        || m.contains("failed with 401")
+        || m.contains("failed with 403")
+        || m.contains("failed with 404")
+        || m.contains("failed with 410")
+        || m.contains("web page")
+        || m.contains("too small")
+        || m.contains("drm")
+        || m.contains("no segments")
+        || m.contains("wrong position")
+    {
+        return false;
+    }
+    true
+}
+
+/// Point a record at a chosen server. Switching kind (HLS <-> file)
+/// clears the other kind's artifacts; a same-kind switch with only
+/// a small partial also clears, since segments/bytes from a
+/// different encode cannot be mixed.
+fn apply_source(id: &str, src: &DownloadSource, clear_partial: bool) -> Option<DownloadRecord> {
+    let kind = if is_hls_url(&src.url) { "hls" } else { "file" }.to_string();
+    let rec = update_record(id, |r| {
+        if clear_partial || r.kind != kind {
+            clear_download_files(Path::new(&r.dir_path));
+            r.downloaded_bytes = 0;
+            r.total_bytes = None;
+            r.segments_done = 0;
+            r.segments_total = 0;
+        }
+        r.source_url = src.url.clone();
+        r.referer = src.referer.clone();
+        r.source = src.source.clone();
+        if src.quality.is_some() {
+            r.quality = src.quality.clone();
+        }
+        r.kind = kind.clone();
+        r.file_path = Path::new(&r.dir_path)
+            .join(if kind == "hls" {
+                "index.m3u8".to_string()
+            } else {
+                format!("video.{}", file_ext(&src.url))
+            })
+            .to_string_lossy()
+            .to_string();
+    })?;
+    Some(rec)
 }
 
 async fn run_download(app: tauri::AppHandle, id: String) {
@@ -914,13 +1162,96 @@ async fn run_download(app: tauri::AppHandle, id: String) {
         emit(&app, &r);
     }
     fetch_poster(&rec).await;
-    let outcome = if rec.kind == "hls" {
-        run_hls(&app, &rec, &ctrl).await
-    } else {
-        run_file(&app, &rec, &ctrl).await
-    };
+    let outcome = run_with_fallback(&app, &rec, &ctrl).await;
     release_slot();
     finish(&app, &id, outcome);
+}
+
+/// Try download servers in ranked order, invisibly: probe, then
+/// download with same-server resume retries for transient drops.
+/// A dead server falls through to the next one while the partial
+/// is still small enough to discard safely; a large partial is
+/// kept and reported honestly (Retry re-hunts fresh servers).
+async fn run_with_fallback(
+    app: &tauri::AppHandle,
+    rec: &DownloadRecord,
+    ctrl: &AtomicU8,
+) -> Outcome {
+    let mut sources: Vec<DownloadSource> = rec
+        .sources
+        .iter()
+        .filter(|x| x.url.starts_with("https://") || x.url.starts_with("http://"))
+        .cloned()
+        .collect();
+    if sources.is_empty() {
+        sources.push(DownloadSource {
+            url: rec.source_url.clone(),
+            referer: rec.referer.clone(),
+            quality: rec.quality.clone(),
+            source: rec.source.clone(),
+        });
+    }
+    let client = match download_client() {
+        Ok(c) => c,
+        Err(e) => return Outcome::Failed(e),
+    };
+    let total_sources = sources.len();
+    let mut last_err = String::new();
+    for (idx, src) in sources.iter().enumerate() {
+        match ctrl.load(Ordering::SeqCst) {
+            CTRL_PAUSE => return Outcome::Paused,
+            CTRL_CANCEL => return Outcome::Cancelled,
+            _ => {}
+        }
+        // Resume of a large partial must stay on its own server:
+        // only the first source may inherit existing bytes.
+        let partial = dir_size(Path::new(&rec.dir_path));
+        if idx > 0 && partial >= 4 * 1024 * 1024 {
+            break;
+        }
+        if let Err(e) = probe_source(&client, src).await {
+            last_err = e;
+            continue;
+        }
+        let Some(current) = apply_source(&rec.id, src, idx > 0) else {
+            return Outcome::Failed("Download not found".to_string());
+        };
+        if let Some(r) = get_record(&rec.id) {
+            emit(app, &r);
+        }
+        for attempt in 0..3 {
+            if attempt > 0 {
+                tokio::time::sleep(Duration::from_millis(1200 * attempt)).await;
+            }
+            let Some(current) = get_record(&rec.id).or_else(|| Some(current.clone())) else {
+                return Outcome::Failed("Download not found".to_string());
+            };
+            let outcome = if current.kind == "hls" {
+                run_hls(app, &current, ctrl).await
+            } else {
+                run_file(app, &current, ctrl).await
+            };
+            match outcome {
+                Outcome::Failed(e) => {
+                    last_err = e.clone();
+                    if retry_same_server(&e) && attempt < 2 {
+                        continue;
+                    }
+                    break; // next server, if the partial allows it
+                }
+                done => return done,
+            }
+        }
+    }
+    if total_sources > 1 {
+        Outcome::Failed(format!(
+            "All {total_sources} download servers failed ({last_err}). Retry to find fresh servers."
+        ))
+    } else if last_err.is_empty() {
+        Outcome::Failed("Download failed. Retry to find fresh servers.".to_string())
+    } else {
+        Outcome::Failed(last_err)
+    }
 }
 
 fn release_slot() {
@@ -983,6 +1314,35 @@ pub fn download_start(
     if url.contains("mivo-stream.localhost") {
         return Err("Internal proxy URLs cannot be downloaded".to_string());
     }
+    // Ranked fallback servers, deduped; the single url/referer pair
+    // is the fallback for older frontends.
+    let mut sources: Vec<DownloadSource> = Vec::new();
+    for src in request.sources.iter().chain(std::iter::once(&DownloadSource {
+        url: url.clone(),
+        referer: request.referer.clone(),
+        quality: request.quality.clone(),
+        source: None,
+    })) {
+        let u = src.url.trim().to_string();
+        if (u.starts_with("https://") || u.starts_with("http://"))
+            && !u.contains("mivo-stream.localhost")
+            && !sources.iter().any(|x: &DownloadSource| x.url == u)
+        {
+            sources.push(DownloadSource {
+                url: u,
+                referer: src.referer.clone(),
+                quality: src.quality.clone(),
+                source: src.source.clone(),
+            });
+        }
+        if sources.len() >= 8 {
+            break;
+        }
+    }
+    if sources.is_empty() {
+        return Err("Only direct http(s) streams can be downloaded".to_string());
+    }
+    let primary = sources[0].clone();
     let id = download_id(&request.item_id, request.season, request.episode);
     if let Some(existing) = get_record(&id) {
         match existing.status.as_str() {
@@ -990,15 +1350,17 @@ pub fn download_start(
             _ => {
                 // Failed/cancelled: retry with the fresh source URL.
                 let rec = update_record(&id, |r| {
-                    r.source_url = url.clone();
-                    r.referer = request.referer.clone();
-                    r.quality = request.quality.clone();
-                    r.kind = if is_hls_url(&url) { "hls" } else { "file" }.to_string();
+                    r.source_url = primary.url.clone();
+                    r.referer = primary.referer.clone();
+                    r.source = primary.source.clone();
+                    r.sources = sources.clone();
+                    r.quality = primary.quality.clone().or_else(|| request.quality.clone());
+                    r.kind = if is_hls_url(&primary.url) { "hls" } else { "file" }.to_string();
                     r.file_path = Path::new(&r.dir_path)
                         .join(if r.kind == "hls" {
                             "index.m3u8".to_string()
                         } else {
-                            format!("video.{}", file_ext(&url))
+                            format!("video.{}", file_ext(&primary.url))
                         })
                         .to_string_lossy()
                         .to_string();
@@ -1011,7 +1373,7 @@ pub fn download_start(
             }
         }
     }
-    let kind = if is_hls_url(&url) { "hls" } else { "file" }.to_string();
+    let kind = if is_hls_url(&primary.url) { "hls" } else { "file" }.to_string();
     let folder = {
         let mut name = sanitize(&request.title);
         if let Some(label) = &request.episode_label {
@@ -1024,7 +1386,7 @@ pub fn download_start(
     let file_path = dir.join(if kind == "hls" {
         "index.m3u8".to_string()
     } else {
-        format!("video.{}", file_ext(&url))
+        format!("video.{}", file_ext(&primary.url))
     });
     let rec = DownloadRecord {
         id: id.clone(),
@@ -1037,11 +1399,13 @@ pub fn download_start(
         episode_name: request.episode_name,
         poster_url: request.poster_url,
         poster_file: None,
-        quality: request.quality,
+        quality: primary.quality.clone().or(request.quality),
         status: "queued".to_string(),
         kind,
-        source_url: url,
-        referer: request.referer,
+        source_url: primary.url.clone(),
+        referer: primary.referer.clone(),
+        source: primary.source.clone(),
+        sources,
         file_path: file_path.to_string_lossy().to_string(),
         dir_path: dir.to_string_lossy().to_string(),
         downloaded_bytes: 0,

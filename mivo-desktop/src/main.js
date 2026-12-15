@@ -168,46 +168,61 @@ async function catalogHome(onRail) {
   return { hero, rails };
 }
 
-async function anilistSearchJS(q) {
-  phaseLog("fetch anilist start");
+function anilistItem(m) {
+  const title = m?.title?.english || m?.title?.romaji;
+  if (!m?.id || !title) return null;
+  const isMovie = m.format === "MOVIE";
+  const nextEp = m.nextAiringEpisode?.episode || null;
+  const epCount = m.episodes || (nextEp > 1 ? nextEp - 1 : 0);
+  return { id: "anilist:" + m.id, mal_id: m.idMal || null, title,
+    year: m.seasonYear ? String(m.seasonYear) : null,
+    media_type: isMovie ? "movie" : "series",
+    kind: isMovie ? "Movie" : "Series",
+    rating: m.averageScore ? (m.averageScore / 10).toFixed(1) : null,
+    overview: m.description?.replace(/<[^>]+>/g, " ") || null,
+    poster_url: m.coverImage?.extraLarge || m.coverImage?.large || null,
+    backdrop_url: m.bannerImage || null,
+    genres: ["Animation", ...(m.genres || []).filter((g) => g !== "Animation")],
+    cast: [], runtime: m.duration ? m.duration + " min" : null,
+    trailer_youtube_id: null, logo_url: null,
+    directors: [], writers: [], country: "Japan", language: "Japanese",
+    awards: null, status: m.status || null, released: null,
+    format: m.format || null, season: m.season || null,
+    seasonYear: m.seasonYear || null, episodesTotal: m.episodes || null,
+    popularity: m.popularity || null,
+    nextAiring: nextEp ? { episode: nextEp,
+      at: m.nextAiringEpisode.airingAt ? m.nextAiringEpisode.airingAt * 1000 : null } : null,
+    episodes: (!isMovie && epCount > 0)
+      ? Array.from({ length: epCount }, (_, i) => ({
+          id: `anilist:${m.id}:1:${i + 1}`, season: 1, episode: i + 1,
+          name: "Episode " + (i + 1), overview: null,
+          thumbnail_url: null, released: null, rating: null }))
+      : [] };
+}
+async function anilistFetch(gql, variables, label) {
+  phaseLog("fetch anilist " + label + " start");
   const t0 = performance.now();
   const ctl = new AbortController();
-  const timer = setTimeout(() => ctl.abort(), 6000);
+  const timer = setTimeout(() => ctl.abort(), 8000);
   try {
-    const gql = "query ($s: String) { Page(perPage: 12) { media(search: $s, type: ANIME, sort: SEARCH_MATCH) { id idMal title { romaji english } coverImage { extraLarge large } bannerImage seasonYear averageScore episodes format description(asHtml: false) genres status } } }";
     const r = await fetch("https://graphql.anilist.co", { method: "POST",
       headers: { "Content-Type": "application/json", Accept: "application/json" },
-      body: JSON.stringify({ query: gql, variables: { s: q } }), signal: ctl.signal });
+      body: JSON.stringify({ query: gql, variables }), signal: ctl.signal });
     if (!r.ok) throw new Error("HTTP " + r.status);
     const data = await r.json();
-    phaseLog(`fetch anilist done ${Math.round(performance.now() - t0)}ms`);
-    return (data?.data?.Page?.media || []).map((m) => {
-      const title = m.title?.english || m.title?.romaji;
-      if (!m.id || !title) return null;
-      const isMovie = m.format === "MOVIE";
-      return { id: "anilist:" + m.id, mal_id: m.idMal || null, title,
-        year: m.seasonYear ? String(m.seasonYear) : null,
-        media_type: isMovie ? "movie" : "series",
-        kind: isMovie ? "Movie" : "Series",
-        rating: m.averageScore ? (m.averageScore / 10).toFixed(1) : null,
-        overview: m.description?.replace(/<[^>]+>/g, " ") || null,
-        poster_url: m.coverImage?.extraLarge || m.coverImage?.large || null,
-        backdrop_url: m.bannerImage || null,
-        genres: ["Animation", ...(m.genres || []).filter((g) => g !== "Animation")],
-        cast: [], runtime: null, trailer_youtube_id: null, logo_url: null,
-        directors: [], writers: [], country: null, language: null,
-        awards: null, status: m.status || null, released: null,
-        episodes: (!isMovie && m.episodes > 1)
-          ? Array.from({ length: m.episodes }, (_, i) => ({
-              id: `anilist:${m.id}:1:${i + 1}`, season: 1, episode: i + 1,
-              name: "Episode " + (i + 1), overview: null,
-              thumbnail_url: null, released: null, rating: null }))
-          : [] };
-    }).filter(Boolean);
+    phaseLog(`fetch anilist ${label} done ${Math.round(performance.now() - t0)}ms`);
+    return data?.data?.Page?.media || [];
   } catch (e) {
-    phaseLog(`fetch anilist failed ${Math.round(performance.now() - t0)}ms ${e?.name || e}`);
-    return [];
+    phaseLog(`fetch anilist ${label} failed ${Math.round(performance.now() - t0)}ms ${e?.name || e}`);
+    return null;
   } finally { clearTimeout(timer); }
+}
+const ANILIST_FIELDS = "id idMal title { romaji english } coverImage { extraLarge large } bannerImage season seasonYear averageScore popularity episodes duration format description(asHtml: false) genres status nextAiringEpisode { episode airingAt }";
+async function anilistSearchJS(q) {
+  const media = await anilistFetch(
+    `query ($s: String) { Page(perPage: 12) { media(search: $s, type: ANIME, sort: SEARCH_MATCH) { ${ANILIST_FIELDS} } } }`,
+    { s: q }, "search");
+  return (media || []).map(anilistItem).filter(Boolean);
 }
 async function catalogSearch({ query }) {
   const q = (query || "").trim();
@@ -278,6 +293,8 @@ const STR = {
     favCharacters:"Favorite Characters",characters:"Characters",charEmpty:"No favorite characters yet",charEmptyBody:"Heart a character in the Cast section of any title and they will live here.",
     appearances:"Appearances",knownAppearances:"Known appearances in your catalogue and library.",addedChar:"Character added to favorites",removedChar:"Character removed from favorites",
     currentlyAiring:"Currently Airing",newEpisodes:"New Episodes",airingSub:"This season, still releasing.",newEpSub:"Released in the last two weeks.",
+    seasonalAnime:"أنمي المواسم",seasonalSub:"تصفح الأنمي حسب الموسم والسنة — الشعبية والصيغة وعدد الحلقات وميعاد الحلقة الجاية.",winter:"شتاء",spring:"ربيع",summer:"صيف",fall:"خريف",thisSeason:"الموسم الحالي",prevSeason:"الموسم اللي فات",nextSeason:"الموسم الجاي",seasonLoading:"بنحمّل الموسم ده…",seasonEmpty:"لسه مفيش أنمي للموسم ده.",animeEps:(n)=>`${n} حلقة`,nextAiring:(ep,date)=>`الحلقة ${ep} · ${date}`,dlTryingServers:(n)=>`بنجرّب ${n} سيرفر تحميل — أول سيرفر شغال هيكسب…`,dlRetryFresh:"بندور على سيرفرات تحميل جديدة…",
+    seasonalAnime:"Seasonal Anime",seasonalSub:"Browse anime by season and year — popularity, format, episodes and next airing.",winter:"Winter",spring:"Spring",summer:"Summer",fall:"Fall",thisSeason:"This season",prevSeason:"Previous season",nextSeason:"Next season",seasonLoading:"Loading this season…",seasonEmpty:"No anime found for this season yet.",animeEps:(n)=>`${n} eps`,nextAiring:(ep,date)=>`Ep ${ep} · ${date}`,dlTryingServers:(n)=>`Checking ${n} download server${n===1?"":"s"} — the first working one wins…`,dlRetryFresh:"Finding fresh download servers…",
     epReleased:(label,date)=>`${label} · ${date}`,nextEpOn:(label,date)=>`Next ${label} · ${date}`,latestEp:(label,date)=>`Latest ${label} · ${date}`,
     contEmpty:"Nothing in progress",contEmptyBody:"Titles you open in the player will show up here.",discoverTitles:"Discover titles",
     histEmpty:"No watch history",histEmptyBody:"Titles you watch will appear here so you can pick up where you left off.",findWatch:"Find something to watch",
@@ -2224,6 +2241,95 @@ async function loadAnimeRows() {
   } catch { box.innerHTML = ""; }
   finally { animeRowsLoading = false; }
 }
+// ---------- Anime: Seasonal browser (season + year) ----------
+// Real AniList seasonal chart: Winter/Spring/Summer/Fall of any
+// year, popularity order, with format/episode count/next airing.
+// Cached 6h per season so reopening Anime is instant and light.
+const ANIME_SEASONS = ["WINTER", "SPRING", "SUMMER", "FALL"];
+const seasonLabel = (season, year) =>
+  `${t(season.toLowerCase())} ${year}`;
+function currentAnimeSeason(now = new Date()) {
+  const m = now.getMonth(); // AniList: WINTER Jan-Mar ... FALL Oct-Dec
+  return { season: ANIME_SEASONS[Math.floor(m / 3)], year: now.getFullYear() };
+}
+function shiftAnimeSeason(sel, delta) {
+  const idx = ANIME_SEASONS.indexOf(sel.season) + delta;
+  return { season: ANIME_SEASONS[((idx % 4) + 4) % 4],
+    year: sel.year + Math.floor(idx / 4) };
+}
+let animeSeasonSel = currentAnimeSeason();
+let animeSeasonLoading = false;
+const animeSeasonCache = new Map();
+function seasonalHeadHtml() {
+  const cur = currentAnimeSeason();
+  const isCur = animeSeasonSel.season === cur.season && animeSeasonSel.year === cur.year;
+  return `<div class="rh"><div><h2>${t("seasonalAnime")}</h2><span class="rsub">${t("seasonalSub")}</span></div></div>
+  <div class="ssel season-sel">
+    <button class="chip" data-a="anime-season-shift" data-d="-1" title="${t("prevSeason")}" aria-label="${t("prevSeason")}"><span class="flip">${ic("chevL")}</span></button>
+    ${ANIME_SEASONS.map((x) => `<button class="chip ${x === animeSeasonSel.season ? "on" : ""}" data-a="anime-season" data-k="${x}">${t(x.toLowerCase())}</button>`).join("")}
+    <span class="season-year">${animeSeasonSel.year}</span>
+    <button class="chip" data-a="anime-season-year" data-d="-1" aria-label="${animeSeasonSel.year - 1}">−</button>
+    <button class="chip" data-a="anime-season-year" data-d="1" aria-label="${animeSeasonSel.year + 1}">+</button>
+    <button class="chip" data-a="anime-season-shift" data-d="1" title="${t("nextSeason")}" aria-label="${t("nextSeason")}"><span class="flip">${ic("chevR")}</span></button>
+    ${isCur ? "" : `<button class="chip on" data-a="anime-season-now">${t("thisSeason")}</button>`}
+  </div>`;
+}
+function paintSeasonalAnime(box, items) {
+  const list = hideNotInt(uniqItems(items || []));
+  mergeItems(list);
+  box.innerHTML = seasonalHeadHtml() + (list.length
+    ? `<div class="car">${list.map((item) => {
+        const note = [item.format ? item.format.replace(/_/g, " ") : null,
+          item.episodesTotal ? t("animeEps")(item.episodesTotal) : null,
+          item.nextAiring?.at ? t("nextAiring")(item.nextAiring.episode,
+            fmtDate(new Date(item.nextAiring.at).toISOString())) : null,
+        ].filter(Boolean).join(" · ");
+        const c = card(item);
+        return note ? c.replace(/<\/div><\/div>$/, `<span class="air-note">${esc(note)}</span></div></div>`) : c;
+      }).join("")}</div>`
+    : `<p class="src-note">${t("seasonEmpty")}</p>`);
+  scheduleArtwork(box);
+}
+async function loadSeasonalAnime() {
+  const box = $("#anime-seasonal");
+  if (!box || D.cat !== "anime" || D.q.trim()) return;
+  const sel = { ...animeSeasonSel };
+  const key = `${sel.season}-${sel.year}`;
+  if (animeSeasonCache.has(key)) { paintSeasonalAnime(box, animeSeasonCache.get(key)); return; }
+  const stored = store("mivo-anime-seasonal", {});
+  if (stored[key]?.at && Date.now() - stored[key].at < 6 * 3600000 && stored[key].items?.length) {
+    animeSeasonCache.set(key, stored[key].items);
+    paintSeasonalAnime(box, stored[key].items);
+    return;
+  }
+  if (animeSeasonLoading) return;
+  animeSeasonLoading = true;
+  box.innerHTML = seasonalHeadHtml()
+    + `<p class="src-note">${t("seasonLoading")}</p><div class="skrow">${'<div class="sk skc"></div>'.repeat(6)}</div>`;
+  try {
+    const media = await anilistFetch(
+      `query ($season: MediaSeason, $year: Int) { Page(perPage: 24) { media(season: $season, seasonYear: $year, type: ANIME, isAdult: false, sort: POPULARITY_DESC) { ${ANILIST_FIELDS} } } }`,
+      { season: sel.season, year: sel.year }, "seasonal");
+    const items = (media || []).map(anilistItem).filter((i) => i?.poster_url);
+    // User may have flipped season while this was in flight.
+    if (animeSeasonSel.season !== sel.season || animeSeasonSel.year !== sel.year) return;
+    if (items.length) {
+      animeSeasonCache.set(key, items);
+      try {
+        const all = { ...store("mivo-anime-seasonal", {}), [key]: { at: Date.now(), items } };
+        for (const k of Object.keys(all).sort((a, b) => all[b].at - all[a].at).slice(6)) delete all[k];
+        localStorage.setItem("mivo-anime-seasonal", JSON.stringify(all));
+      } catch { /* quota: in-memory cache still works */ }
+    }
+    const live = $("#anime-seasonal");
+    if (live && D.cat === "anime" && !D.q.trim()) paintSeasonalAnime(live, items);
+  } finally {
+    animeSeasonLoading = false;
+    // A season flip during the fetch queued nothing: load it now.
+    if (animeSeasonSel.season !== sel.season || animeSeasonSel.year !== sel.year)
+      loadSeasonalAnime();
+  }
+}
 function paintAnimeRows(box, rows) {
   const airing = (rows.airing || []).filter((r) => !inNotInt(r.item.id));
   const fresh = (rows.fresh || []).filter((r) => !inNotInt(r.item.id));
@@ -2242,7 +2348,7 @@ function paintAnimeRows(box, rows) {
       <button class="ib" data-a="car" data-d="1" aria-label="Next"><span class="flip">${ic("chevR")}</span></button></div></div>
       <div class="car">${airing.map(({ item, latest, next }) => {
         const c = card(item);
-        return c.replace("</div></div>", `<span class="air-note">${esc(next
+        return c.replace(/<\/div><\/div>$/, `<span class="air-note">${esc(next
           ? t("nextEpOn")(`S${next.season} E${next.episode}`, fmtDate(next.released))
           : t("latestEp")(`S${latest.season} E${latest.episode}`, fmtDate(latest.released)))}</span></div></div>`);
       }).join("")}</div>` : "")
@@ -2278,7 +2384,7 @@ function vDiscover() {
     <div style="flex:1"></div><button class="btn g sm" data-a="reset">${t("reset")}</button>
     <div class="seg"><button class="${D.mode === "grid" ? "on" : ""}" data-a="view" data-k="grid" aria-label="Grid">${ic("grid")}</button>
     <button class="${D.mode === "list" ? "on" : ""}" data-a="view" data-k="list" aria-label="List">${ic("rows")}</button></div></div></div>
-  ${D.cat === "anime" ? `<div id="anime-rows"></div>` : ""}
+  ${D.cat === "anime" ? `<div id="anime-seasonal"></div><div id="anime-rows"></div>` : ""}
   <div class="rc" id="rc"></div><div id="results"></div></div>`;
 }
 function paintResults() {
@@ -2798,6 +2904,9 @@ async function vDetails(id, mediaType) {
     [t("rating"), item.rating ? `${item.rating} / 10` : null], [t("genres"), item.genres?.join(", ")],
     [t("director"), item.directors?.join(", ")], [t("writer"), item.writers?.join(", ")],
     [t("country"), item.country], [t("language"), item.language], [t("status"), item.status],
+    ...(item.season && item.seasonYear ? [[t("seasonalAnime"), seasonLabel(item.season, item.seasonYear)]] : []),
+    ...(item.format ? [[t("type"), item.format.replace(/_/g, " ")]] : []),
+    ...(item.episodesTotal ? [[t("episodes"), t("episodesCount")(item.episodesTotal)]] : []),
     [t("released"), item.released ? fmtDate(item.released) : null], [t("awards"), item.awards]]
     .filter(([, v]) => v);
   const seasons = [...new Set((item.episodes || []).map((e) => e.season))].sort((a, b) => a - b);
@@ -2860,7 +2969,7 @@ async function vDetails(id, mediaType) {
         <span style="display:flex;gap:6px;align-items:center"><span class="src-note">${t("episodesCount")((item.episodes || []).filter((e) => e.season === selSeason).length)}</span>
         <button class="btn g sm" data-a="epsort">${ic("rows")}${epDesc ? t("newestFirst") : t("oldestFirst")}</button></span></h3>
         <div class="ssel" id="seasons">${seasons.map((x) =>
-          `<button class="chip ${x === selSeason ? "on" : ""}" data-a="season" data-k="${x}">${t("season")(x)}</button>`).join("")}</div>
+          `<button class="chip ${x === selSeason ? "on" : ""}" data-a="season" data-k="${x}">${t("season")(x)} · ${(item.episodes || []).filter((e) => e.season === x).length}</button>`).join("")}</div>
         <div id="episodes">${episodesHtml(item, selSeason)}</div></div>` : ""}
       ${item.trailer_youtube_id ? `<div class="sec" id="sec-tr"><h3>${t("trailersExtras")}</h3>
         <div class="car"><button class="tc" data-a="trailer" data-id="${esc(id)}">
@@ -3365,9 +3474,12 @@ function upsertDownload(rec) {
   const i = downloadsList.findIndex((d) => d.id === rec.id);
   const prev = i >= 0 ? downloadsList[i] : null;
   if (i >= 0) downloadsList[i] = rec; else downloadsList.unshift(rec);
-  if (prev && prev.status !== "completed" && rec.status === "completed"
-      && settings.notifyDownloadComplete)
-    toast(t("dlDone")(rec.title), "download");
+  if (prev && prev.status !== "completed" && rec.status === "completed") {
+    recordServer({ source: rec.source || "download", url: rec.source_url }, "play-ok");
+    if (settings.notifyDownloadComplete) toast(t("dlDone")(rec.title), "download");
+  }
+  if (prev && prev.status !== "failed" && rec.status === "failed")
+    recordServer({ source: rec.source || "download", url: rec.source_url }, "play-fail");
   if (prev && prev.status !== "failed" && rec.status === "failed" && rec.error
       && settings.notifyDownloadFailed)
     toast(rec.error, "alert");
@@ -3399,28 +3511,54 @@ async function startDownload(item, episode = null, opts = {}) {
     if (!opts.smart) { toast(t("dlAlready"), "download"); go("downloads"); }
     return;
   }
-  if (!opts.smart) toast(t("dlFinding"), "download");
-  let candidates = candidateCache.get(workKey(item, episode))?.candidates
-    || loadPersistedCandidates(item, episode)?.candidates || [];
-  if (!candidates.some((c) => c.kind === "direct"))
+  if (!opts.smart) toast(opts.retry ? t("dlRetryFresh") : t("dlFinding"), "download");
+  // A retry must hunt FRESH servers: the old record's signed URL is
+  // usually expired, which is why retrying a failed download used
+  // to fail again on the same dead server. Cached candidates are
+  // only a starting point and are never the only option.
+  let candidates = opts.retry ? []
+    : candidateCache.get(workKey(item, episode))?.candidates
+      || loadPersistedCandidates(item, episode)?.candidates || [];
+  const directOf = (list) => rankCandidates(list.filter((c) =>
+    c.kind === "direct" && /^https?:\/\//i.test(candidateRaw(c).url)
+    && !/mivo-stream\.localhost/.test(candidateRaw(c).url)));
+  if (directOf(candidates).length < 3)
     candidates = await collectCandidates(item, episode).catch(() => candidates);
-  const dlCap = settings.downloadQuality === "auto" ? 9999 : parseInt(settings.downloadQuality, 10) || 9999;
-  const directCands = candidates.filter((c) => c.kind === "direct" && /^https?:\/\//i.test(candidateRaw(c).url));
-  let best = directCands.filter((c) => !qNum(c) || qNum(c) <= dlCap)
-      .sort((a, b) => (qNum(b) || 0) - (qNum(a) || 0))[0] || directCands[0];
-  if (!best) {
-    // Embed-only so far: try extracting the direct stream from the
-    // embed pages themselves before giving up honestly.
-    for (const c of candidates.filter((x) => x.kind === "embed").slice(0, 3)) {
+  // Extract direct streams from embed pages too (not just the
+  // first): every extra working server is a fallback the download
+  // engine can switch to instead of dying on one dead link.
+  if (directOf(candidates).length < 3) {
+    const embeds = candidates.filter((x) => x.kind === "embed").slice(0, 4);
+    const extracted = await Promise.all(embeds.map(async (c) => {
       try {
-        const links = await withTimeout(invoke("extract_stream", { url: c.url }), settings.sourceTimeoutSec * 1000);
-        const direct = (links || []).find((l) => l.kind !== "embed");
-        if (direct) { best = directCandidate(direct); break; }
-      } catch { /* try next embed */ }
-    }
+        const links = await withTimeout(invoke("extract_stream", { url: c.url }),
+          settings.sourceTimeoutSec * 1000);
+        return (links || []).filter((l) => l.kind !== "embed")
+          .map((l) => directCandidate(l, { label: c.label, source: c.source || c.label }));
+      } catch { return []; }
+    }));
+    candidates = [...candidates, ...extracted.flat()];
   }
-  if (!best) { toast(t("dlEmbedOnly"), "alert"); return; }
-  const { url, referer } = candidateRaw(best);
+  const dlCap = settings.downloadQuality === "auto" ? 9999 : parseInt(settings.downloadQuality, 10) || 9999;
+  // Ranked like playback (quality within cap, server reputation,
+  // dub preference), deduped by URL and by host so fallbacks are
+  // genuinely different servers, capped for a light request.
+  const seenUrl = new Set(), seenHost = new Set(), sources = [];
+  for (const c of directOf(candidates)) {
+    if (qNum(c) && qNum(c) > dlCap && sources.length) continue;
+    const { url, referer } = candidateRaw(c);
+    let host = ""; try { host = new URL(url).hostname; } catch { /* keep */ }
+    if (seenUrl.has(url)) continue;
+    if (host && seenHost.has(host) && sources.length >= 2) continue;
+    seenUrl.add(url); if (host) seenHost.add(host);
+    sources.push({ url, referer: referer || null,
+      quality: qNum(c) ? `${qNum(c)}p` : (c.quality || null),
+      source: c.source || c.label || null });
+    if (sources.length >= 8) break;
+  }
+  if (!sources.length) { toast(t("dlEmbedOnly"), "alert"); return; }
+  if (!opts.smart && sources.length > 1) toast(t("dlTryingServers")(sources.length), "download");
+  const best = sources[0];
   try {
     const rec = await invoke("download_start", { request: {
       itemId: item.id, mediaType: item.media_type || "movie", title: item.title,
@@ -3428,8 +3566,8 @@ async function startDownload(item, episode = null, opts = {}) {
       season: episode?.season ?? null, episode: episode?.episode ?? null,
       episodeName: episode?.name || null,
       posterUrl: item.poster_url || item.backdrop_url || null,
-      quality: qNum(best) ? `${qNum(best)}p` : (best.quality || null),
-      url, referer: referer || null,
+      quality: best.quality, url: best.url, referer: best.referer,
+      sources,
     } });
     upsertDownload(rec);
     toast(opts.smart
@@ -4825,7 +4963,7 @@ function watchSideHtml(item, episode) {
   return `${seasons.length ? `<div class="watch-sec"><h3>${t("episodes")}
       <span class="src-note">${t("episodesCount")((item.episodes || []).filter((e) => e.season === season).length)}</span></h3>
       <div class="ssel" id="seasons">${seasons.map((x) =>
-        `<button class="chip ${x === season ? "on" : ""}" data-a="season" data-k="${x}">${t("season")(x)}</button>`).join("")}</div>
+        `<button class="chip ${x === season ? "on" : ""}" data-a="season" data-k="${x}">${t("season")(x)} · ${(item.episodes || []).filter((e) => e.season === x).length}</button>`).join("")}</div>
       <div id="episodes">${episodesHtml(item, season, episode)}</div></div>` : ""}
     ${sim === null || sim === undefined || sim.length
       ? `<div class="watch-sec"><h3>${t("moreLike")}</h3>${recs}</div>` : ""}`;
@@ -6499,7 +6637,7 @@ async function render() {
   if (view === "home") { startSpot(); setupLazyRails(); queueHomePersonal(); }
   if (["discover", "movies", "tv", "anime"].includes(view)) {
     paintResults();
-    if (view === "anime") loadAnimeRows();
+    if (view === "anime") { loadSeasonalAnime(); loadAnimeRows(); }
     const q = $("#bigq");
     let qTimer = null;
     q.addEventListener("input", () => {
@@ -6592,6 +6730,17 @@ document.addEventListener("click", async (e) => {
       catch (err) { toast(String(err), "alert"); }
     },
     "dl-resume": async () => {
+      const d = downloadsList.find((x) => x.id === id);
+      // Failed/cancelled: re-hunt fresh servers (old signed URL is
+      // dead). Paused: true resume of the partial file.
+      if (d && (d.status === "failed" || d.status === "cancelled")) {
+        const item = byId(d.item_id) || { id: d.item_id, title: d.title,
+          media_type: d.media_type, poster_url: d.poster_url, genres: [] };
+        const ep = d.season != null && d.episode != null
+          ? { season: d.season, episode: d.episode, name: d.episode_name,
+              label: d.episode_label || `S${d.season} E${d.episode}` } : null;
+        return startDownload(item, ep, { retry: true });
+      }
       try { upsertDownload(await invoke("download_resume", { id })); toast(t("dlResumed"), "download"); }
       catch (err) { toast(String(err), "alert"); }
     },
@@ -6813,6 +6962,10 @@ document.addEventListener("click", async (e) => {
       localStorage.setItem("mivo-history", "[]"); toast(t("histCleared"), "trash"); render();
     }),
     sec: () => { setSec = el.dataset.k; setQ = ""; render(); },
+    "anime-season": () => { animeSeasonSel = { ...animeSeasonSel, season: el.dataset.k }; loadSeasonalAnime(); },
+    "anime-season-shift": () => { animeSeasonSel = shiftAnimeSeason(animeSeasonSel, +el.dataset.d); loadSeasonalAnime(); },
+    "anime-season-year": () => { animeSeasonSel = { ...animeSeasonSel, year: animeSeasonSel.year + (+el.dataset.d) }; loadSeasonalAnime(); },
+    "anime-season-now": () => { animeSeasonSel = currentAnimeSeason(); loadSeasonalAnime(); },
     season: () => {
       selSeason = +el.dataset.k;
       if (view === "watch" && watchCtx) watchCtx.season = selSeason;

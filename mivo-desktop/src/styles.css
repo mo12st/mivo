@@ -927,3 +927,6 @@ img.deferred-art{background:transparent}
 @media(max-width:900px){.ptitle-c{display:none}}
 
 .po .bot{flex-direction:column;align-items:stretch;gap:8px}.po .bmeta{display:flex;gap:8px;align-items:center}.po .acts{display:flex;gap:6px}.po .acts .btn{flex:1;justify-content:center;padding:7px 6px;font-size:12px;white-space:nowrap}.po .acts .btn svg{width:14px;height:14px}
+
+.season-sel{align-items:center;margin-bottom:6px}
+.season-year{font-weight:800;font-size:15px;padding:0 2px;white-space:nowrap}
