@@ -29,9 +29,16 @@ def gem(color: str = "red") -> Image.Image:
         return Image.open(io.BytesIO(base64.b64decode(f.read()))).convert("RGBA")
 
 
+def isolated_gem() -> Image.Image:
+    """Gem stone cut out from its background (transparent), for in-app logo."""
+    path = os.path.join(ASSETS, "mivo-gem-isolated.png.b64")
+    with open(path) as f:
+        return Image.open(io.BytesIO(base64.b64decode(f.read()))).convert("RGBA")
+
+
 def draw(size: int) -> Image.Image:
-    # Crimson is the default icon; its asset is a full gradient tile,
-    # so it fills the whole icon instead of sitting on Obsidian.
+    # Default app icon: crimson gem on black rounded tile (full-bleed asset,
+    # transparent corners), supplied by Mostafa 2026-12-15.
     return gem("crimson").resize((size, size), Image.LANCZOS)
 
 
@@ -47,10 +54,12 @@ def main() -> None:
         sizes=[(16, 16), (32, 32), (48, 48), (64, 64), (128, 128), (256, 256)],
     )
     for color in COLORS:
-        g = gem(color)
+        # Crimson (default) logo is the isolated transparent gem, no tile;
+        # other colours keep their tile artwork in the picker.
+        g = isolated_gem() if color == "crimson" else gem(color)
         g.thumbnail((128, 128), Image.LANCZOS)
         g.save(os.path.join(SRC, f"logo-{color}.png"))
-    g = gem("crimson")
+    g = isolated_gem()
     g.thumbnail((128, 128), Image.LANCZOS)
     g.save(os.path.join(SRC, "logo.png"))
     print("icons written to", os.path.abspath(OUT))
