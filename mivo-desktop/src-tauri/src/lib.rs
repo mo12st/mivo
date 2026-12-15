@@ -1643,6 +1643,13 @@ async fn probe_embed(url: String) -> String {
                 "no media found", "media was deleted", "file was deleted",
                 "video was deleted", "this video is unavailable",
                 "video unavailable", "content not found",
+                // The exact dead page from the JoJo S6 screenshot:
+                "no content available", "please check back later",
+                "content unavailable", "no sources available",
+                "no stream available", "no video available",
+                "episode not found", "title not found",
+                "not available yet", "this title is not available",
+                "no playable", "stream not found", "source not found",
             ];
             if DEAD.iter().any(|p| low.contains(p)) {
                 "not-found".to_string()

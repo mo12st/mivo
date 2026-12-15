@@ -350,7 +350,7 @@ const STR = {
     subKey:"OpenSubtitles API key",subKeyHelp:"Optional. Arabic subtitles work without a key; a free OpenSubtitles key is only a fallback.",
     subNeedKey:"Add your OpenSubtitles API key in Settings → Playback first.",
     fullscreen:"Fullscreen",fullscreenOnPlay:"Fullscreen when playback starts",fullscreenOnPlayBody:"The window goes fullscreen automatically when you press Play.",
-    embedSubsNote:"Audio and subtitles for this server are inside its own player.",allSourcesFailed:"All servers failed for this title.",
+    embedSubsNote:"Audio and subtitles for this server are inside its own player.",allSourcesFailed:"All servers failed for this title.",notReleasedYet:(d)=>`This episode is not released yet — it airs ${d}.`,
     srcSummary:(tried,total,found,noDom)=>`Tried ${tried} of ${total} sources · ${found} found streams${noDom?` · ${noDom} with no known site`:""}`,
     srcStillSearching:"Still searching the rest in the background — new streams appear here.",
     stQueued:"Queued",stSearching:"Searching…",stFound:(n)=>`Found ${n} stream${n===1?"":"s"}`,stNoResults:"No match for this title",stFailed:"Site did not respond",stNoDomain:"No known site domain",stGuessed:"guessed domain",stReady:"Ready to play",subAuto:"Arabic subtitles load automatically when available.",subSearching:"Searching subtitles…",currentState:"Current",
@@ -520,7 +520,7 @@ const STR = {
     subKey:"مفتاح OpenSubtitles API",subKeyHelp:"اختياري. الترجمة العربي شغالة من غير مفتاح؛ مفتاح OpenSubtitles المجاني احتياطي بس.",
     subNeedKey:"ضيف مفتاح OpenSubtitles في الإعدادات ← التشغيل الأول.",
     fullscreen:"ملء الشاشة",fullscreenOnPlay:"ملء الشاشة عند بدء التشغيل",fullscreenOnPlayBody:"النافذة بتبقى ملء الشاشة تلقائيًا لما تدوس تشغيل.",
-    embedSubsNote:"الصوت والترجمة في السيرفر ده من مشغّله نفسه.",allSourcesFailed:"كل السيرفرات فشلت للعنوان ده.",
+    embedSubsNote:"الصوت والترجمة في السيرفر ده من مشغّله نفسه.",allSourcesFailed:"كل السيرفرات فشلت للعنوان ده.",notReleasedYet:(d)=>`الحلقة دي لسه منزلتش — هتنزل ${d}.`,
     srcSummary:(tried,total,found,noDom)=>`اتجرّب ${tried} من ${total} مصدر · ${found} لقوا روابط${noDom?` · ${noDom} من غير موقع معروف`:""}`,
     srcStillSearching:"لسه بندور في الباقي في الخلفية — الروابط الجديدة هتظهر هنا.",
     stQueued:"في الانتظار",stSearching:"جارٍ البحث…",stFound:(n)=>`لقى ${n} رابط`,stNoResults:"مفيش نتيجة للعنوان ده",stFailed:"الموقع مردّش",stNoDomain:"مفيش دومين معروف للموقع",stGuessed:"دومين متخمّن",stReady:"جاهز للتشغيل",subAuto:"الترجمة العربي بتتحمّل تلقائيًا لو متاحة.",subSearching:"بندور على ترجمة…",currentState:"الحالي",
@@ -1307,11 +1307,11 @@ function renderSide() {
     return `<button class="ni ${view === k ? "on" : ""}" data-a="nav" data-to="${k}" ${c ? `data-tip="${esc(t(k))}"` : ""}>${ic(i)}<span class="lbl">${t(k)}</span>${active ? `<span class="cnt">${active}</span>` : ""}</button>`; };
   $("#side").innerHTML = `
     <div class="brand"><img class="brand-gem" src="logo-${accentKey()}.png" alt="Mivo"></div>
+    ${(() => { const g = googleAccount(); return `<div class="prof prof-top ${view === "profile" ? "on" : ""}" data-a="prof" role="button" title="${t("profile")}"><div class="av">${g?.picture ? `<img src="${esc(g.picture)}" alt="" referrerpolicy="no-referrer" onerror="this.remove()">` : esc((g?.name || (settings.lang === "ar" ? "ض" : "G")).trim().charAt(0).toUpperCase())}</div>
+      <div class="prof-t"><b>${esc(g?.name || t("guest"))}</b><small>${esc(g?.email || t("localProfile"))}</small></div></div>`; })()}
     <nav class="nav">${NAV.map(item).join("")}</nav>
     <div class="sp"></div>
-    <nav class="nav">${[["extensions","puzzle"],["settings","settings"]].map(item).join("")}</nav>
-    ${(() => { const g = googleAccount(); return `<div class="prof ${view === "profile" ? "on" : ""}" data-a="prof" role="button" title="${t("profile")}"><div class="av">${g?.picture ? `<img src="${esc(g.picture)}" alt="" referrerpolicy="no-referrer" onerror="this.remove()">` : esc((g?.name || (settings.lang === "ar" ? "ض" : "G")).trim().charAt(0).toUpperCase())}</div>
-      <div class="prof-t"><b>${esc(g?.name || t("guest"))}</b><small>${esc(g?.email || t("localProfile"))}</small></div></div>`; })()}`;
+    <nav class="nav">${[["extensions","puzzle"],["settings","settings"]].map(item).join("")}</nav>`;
   $("#app").classList.toggle("collapsed", c);
 }
 function renderTop() {
@@ -4518,7 +4518,7 @@ async function collectCandidatesInner(item, episode, run) {
   // then start anyway and keep hunting in the background — the
   // player switches seamlessly when the dub lands.
   const dubPref = settings.dubLang !== "original" ? settings.dubLang : null;
-  while (!settled && Date.now() - t0 < (dubPref ? 7000 : 3000)) {
+  while (!settled && Date.now() - t0 < (dubPref ? 7000 : 5000)) {
     const el = Date.now() - t0;
     run.onProgress?.(el, new Set(out.map((c) => c.url)).size);
     const dubReady = !dubPref || out.some((c) => dubMatch(c, dubPref));
@@ -4526,7 +4526,11 @@ async function collectCandidatesInner(item, episode, run) {
     if (dubReady && el > 300 && out.some((c) => c.kind === "direct" && effQ(c) >= 720)) break;
     if (dubReady && el > 1200 && out.some((c) => c.kind === "direct")) break;
     if (dubReady && el > 1500 && !extractionPending && out.some((c) => c.native)) break;
-    if (el > (dubPref ? 6000 : 2000) && out.length) break;
+    // A bare built-in embed is the weakest result (it may even be a
+    // "no content" page): give extraction/native servers up to ~4.5s
+    // to beat it before settling. Direct/native settle as before.
+    const onlyEmbeds = out.length && out.every((c) => c.kind === "embed" && !c.native);
+    if (el > (dubPref ? 6000 : onlyEmbeds ? 4500 : 2000) && out.length) break;
     await new Promise((r) => setTimeout(r, 100));
   }
   const ranked = rankedNow();
@@ -4804,6 +4808,13 @@ function setPlayerMode(mode) {
 }
 async function autoPlay(item, episode = null, opts = {}) {
   closeTrailerModal(); closeModal();
+  // Unreleased episode: every server would answer "no content", so
+  // say when it airs instead of opening a dead player.
+  const relAt = episode?.released ? Date.parse(episode.released) : NaN;
+  if (isFinite(relAt) && relAt > Date.now() + 86400000) {
+    toast(t("notReleasedYet")(fmtDate(episode.released)), "clock");
+    return;
+  }
   const gen = ++autoPlayGen;
   const mode = resolveOpenMode(opts);
   nowPlaying = { item, episode };
@@ -4891,6 +4902,10 @@ function playCandidate(idx, extra = {}) {
 }
 function failNext(opts) {
   if (opts?.candidates?.[opts.candIdx]) recordServer(opts.candidates[opts.candIdx], "play-fail");
+  // Late hunt results replace playCtx.candidates in place; the opts
+  // snapshot can be shorter, so advance on the live list when it is.
+  if (playCtx && opts?.candIdx != null && playCtx.candidates.length > (opts.candidates?.length || 0))
+    opts = { ...opts, candidates: playCtx.candidates };
   if (opts?.candidates && opts.candIdx + 1 < opts.candidates.length) {
     toast(t("switchingServer"), "play");
     playCandidate(opts.candIdx + 1);
@@ -5070,12 +5085,12 @@ function renderEmbedPlayer(item, url, opts = {}) {
   el.innerHTML = `<div class="vid" id="p-frame">
       <iframe src="${esc(url)}" allow="autoplay; encrypted-media; fullscreen; picture-in-picture" allowfullscreen referrerpolicy="origin"></iframe>${freezeImg}</div>
     <div class="ctl embed-ctl"><div class="crow pbar2">
-      <button class="plb" data-a="pclose" aria-label="${t("back")}"><span class="flip">${ic("chevL")}</span><span>${t("back")}</span></button>
-      <span class="ptitle" title="${esc(item.title)}${item.episode_label ? " · " + esc(item.episode_label) : ""}">${esc(item.title)}${item.episode_label ? " · " + esc(item.episode_label) : ""}</span>
-      <span class="psep"></span>${modeSwitchHtml()}
-      <button class="plb" id="p-audiosubs-embed" aria-label="${t("audioSubs")}">${ic("subs")}<span>${t("audioSubs")}</span></button>
-      ${opts.candidates ? `<button class="plb" id="p-sources" aria-label="${t("sources")}">${ic("layers")}<span>${t("sources")}</span></button>` : ""}
-      <button class="plb" id="p-8d-embed" aria-label="8D" title="${esc(t("audio8dEmbed"))}"><span>8D</span></button>
+      <button class="plb ico" data-a="pclose" aria-label="${t("back")}" title="${t("back")}"><span class="flip">${ic("chevL")}</span></button>
+      <span class="psep"></span>${modeSwitchHtml(true)}
+      <span class="psep"></span>
+      <button class="plb ico" id="p-audiosubs-embed" aria-label="${t("audioSubs")}" title="${t("audioSubs")}">${ic("subs")}</button>
+      ${opts.candidates ? `<button class="plb ico" id="p-sources" aria-label="${t("sources")}" title="${t("sources")}">${ic("layers")}</button>` : ""}
+      <button class="plb ico" id="p-8d-embed" aria-label="8D" title="${esc(t("audio8dEmbed"))}"><span>8D</span></button>
       ${hasNext ? `<button class="plb accent" id="p-next" aria-label="${t("nextServer")}">${ic("next")}<span>${t("nextServer")}</span></button>` : ""}
     </div></div>${miniBarHtml(item, true)}`;
   syncWatchRect();
@@ -5102,9 +5117,24 @@ function renderEmbedPlayer(item, url, opts = {}) {
   // read. Probe the embed page from Rust instead: only a strong
   // not-found signal auto-advances, unknown pages keep playing.
   let probeAlive = true;
-  if (hasNext && invoke) {
+  let probeTimer = null;
+  if (invoke && opts.candidates) {
     withTimeout(invoke("probe_embed", { url }), 8000)
-      .then((st) => { if (probeAlive && st === "not-found" && document.body.contains(frame)) failNext(opts); })
+      .then((st) => {
+        if (!probeAlive || st !== "not-found" || !document.body.contains(frame)) return;
+        if (failNext(opts)) return;
+        // No next server yet: the hunt may still be running and late
+        // candidates replace playCtx.candidates — keep checking for
+        // ~20s, then say so honestly instead of leaving a dead page.
+        let tries = 0;
+        const retry = () => {
+          if (!probeAlive || !document.body.contains(frame)) return;
+          if (failNext(opts)) return;
+          if (++tries < 5) probeTimer = setTimeout(retry, 4000);
+          else toast(t("allSourcesFailed"), "alert");
+        };
+        probeTimer = setTimeout(retry, 4000);
+      })
       .catch(() => {});
   }
   const onKey = (e) => {
@@ -5123,7 +5153,8 @@ function renderEmbedPlayer(item, url, opts = {}) {
     idleT = setTimeout(() => el.classList.add("idle"), 3000); };
   el.addEventListener("mousemove", wake); wake();
   playerCleanup = () => { probeAlive = false; document.removeEventListener("keydown", onKey);
-    el.removeEventListener("mousemove", wake); clearTimeout(loadTimer); clearTimeout(idleT); };
+    el.removeEventListener("mousemove", wake); clearTimeout(loadTimer); clearTimeout(idleT);
+    clearTimeout(probeTimer); };
 }
 function renderTrailerPlayer(item) {
   const el = $("#player");
@@ -5170,8 +5201,8 @@ function renderVideoPlayer(item, url, opts = {}) {
           <input type="range" id="p-vol" min="0" max="100" value="100" aria-label="Volume"></div>
         <span class="tm" id="p-time">0:00 / 0:00</span>
         <div class="sp" style="flex:1"></div>${modeSwitchHtml(true)}
-        <button class="plb" id="p-audiosubs" aria-label="${t("audioSubs")}">${ic("subs")}<span>${t("audioSubs")}</span></button>
-        ${opts.candidates ? `<button class="plb" id="p-sources" aria-label="${t("sources")}">${ic("layers")}<span>${t("sources")}</span></button>` : ""}
+        <button class="plb ico" id="p-audiosubs" aria-label="${t("audioSubs")}" title="${t("audioSubs")}">${ic("subs")}</button>
+        ${opts.candidates ? `<button class="plb ico" id="p-sources" aria-label="${t("sources")}" title="${t("sources")}">${ic("layers")}</button>` : ""}
         ${opts.candidates && opts.candIdx + 1 < opts.candidates.length ? `<button class="plb accent" id="p-next" aria-label="${t("nextServer")}">${ic("next")}<span>${t("nextServer")}</span></button>` : ""}
         <button class="pib nb qbtn" id="p-quality" data-tip="${t("defQuality")}" aria-label="${t("defQuality")}" hidden>${ic("gauge")}<span id="p-qlabel"></span></button>
         <button class="pib nb" id="p-bookmark" data-tip="${t("bookmarkScene")}" aria-label="${t("bookmarkScene")}">${ic("bookmark")}</button>
