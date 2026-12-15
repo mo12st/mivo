@@ -1589,9 +1589,10 @@ function card(i, matchPct) {
   if (!(matchPct >= 52 && matchPct <= 99)) matchPct = 0;
   const prog = latestProgress(i);
   return `<div class="mc" tabindex="0" data-a="open" data-id="${esc(i.id)}" data-type="${esc(i.media_type)}">
-    <div class="poster">${art(i)}${matchPct ? `<span class="match-bdg">${t("matchPct")(matchPct)}</span>` : ""}${inWatched(i.id) ? `<span class="watched-bdg">${ic("eye")}${t("watchedList")}</span>` : ""}<div class="po"><div class="top">${notIntBtn(i)}${watchedBtn(i)}${wlBtn(i)}</div>
+    <div class="poster">${art(i)}${matchPct ? `<span class="match-bdg">${t("matchPct")(matchPct)}</span>` : ""}${inWatched(i.id) ? `<span class="watched-bdg">${ic("eye")}${t("watchedList")}</span>` : ""}<div class="po"><div class="top">${notIntBtn(i)}${watchedBtn(i)}</div>
       <div class="mid"><button class="rb" data-a="watch" data-id="${esc(i.id)}" aria-label="${t("watchNow")}">${ic("play")}</button></div>
-      <div class="bot">${i.rating ? `${ic("star","f")}${esc(i.rating)}` : ""}<span>${esc(i.year || "")}</span></div></div>${progressBar(prog)}</div>
+      <div class="bot"><div class="bmeta">${i.rating ? `${ic("star","f")}${esc(i.rating)}` : ""}<span>${esc(i.year || "")}</span></div>
+      <div class="acts"><button class="btn p sm" data-a="watch" data-id="${esc(i.id)}">${ic("play")}${t("play")}</button><button class="btn s sm ${inList(i.id) ? "on" : ""}" data-a="wl" data-id="${esc(i.id)}" aria-pressed="${inList(i.id)}">${ic(inList(i.id) ? "check" : "plus")}${inList(i.id) ? t("inLib") : t("addLib")}</button></div></div></div>${progressBar(prog)}</div>
     <div class="cap"><b>${esc(i.title)}</b><span>${prog
       ? `${t("resume")}${prog.label ? " · " + esc(prog.label) : ""} · ${fmtTime(prog.pos)}${prog.dur ? " · " + t("timeLeft")(fmtTime(Math.max(0, prog.dur - prog.pos))) : ""}`
       : `${esc(i.year || "")} · ${kindLabel(i)}`}</span></div></div>`;
@@ -5230,6 +5231,8 @@ function renderVideoPlayer(item, url, opts = {}) {
     <div class="pmenu smenu" id="p-smenu" hidden></div>
     <div class="aspanel" id="p-aspanel" hidden>
       <h4>${t("audioSubs")}</h4>
+      <label>${t("defQuality")}</label>
+      <div class="asopts" id="p-qopts"></div>
       <label>${t("audio")}</label>
       <div class="asopts" id="p-audioopts"></div>
       <div class="as8d">
@@ -5917,6 +5920,29 @@ function renderVideoPlayer(item, url, opts = {}) {
   const paintState = () => { stateLine.textContent =
     `${t("currentState")}: ${t("audio")} ${dubLabel(currentAudioKind())} · ${t("subtitles")} ${loadedSubLang ? langName(loadedSubLang) : t("subOff")}`; };
   asPanel.appendChild(stateLine);
+  function paintQuality() {
+    const box = $("#p-qopts");
+    if (!box) return;
+    const cands = playCtx?.candidates || opts.candidates || [];
+    const byQ = new Map();
+    cands.forEach((c, idx) => { const q = qNum(c); if (!q) return;
+      if (!byQ.has(q)) byQ.set(q, []);
+      byQ.get(q).push(idx); });
+    const curQ = qNum(currentCandidate());
+    const qs = [...byQ.keys()].sort((a, b) => b - a);
+    box.innerHTML = `<button class="asopt ${settings.quality === "auto" ? "on" : ""}" data-q="auto"><span>${t("auto")}</span>${curQ ? `<small>${curQ}p</small>` : ""}${settings.quality === "auto" ? ic("check") : ""}</button>`
+      + qs.map((q) => `<button class="asopt ${q === curQ && settings.quality !== "auto" ? "on" : ""}" data-q="${q}"><span>${q}p</span><small>${t("serversCount")(byQ.get(q).length)}</small>${q === curQ ? ic("check") : ""}</button>`).join("")
+      + (!qs.length ? `<p class="src-note">${t("srcStillSearching")}</p>` : "");
+    box.querySelectorAll("[data-q]").forEach((b) => b.onclick = () => {
+      const q = b.dataset.q;
+      settings.quality = q; saveSettings();
+      if (q === "auto") { paintQuality(); return; }
+      const idxs = byQ.get(+q) || [];
+      const best = idxs.sort((a, b2) => (cands[b2].kind === "direct") - (cands[a].kind === "direct"))[0];
+      if (best != null && cands[best] !== currentCandidate()) switchTo(best);
+      paintQuality();
+    });
+  }
   function paintAudio() {
     const box = $("#p-audioopts");
     if (!box) return;
@@ -6132,7 +6158,7 @@ function renderVideoPlayer(item, url, opts = {}) {
   paint8d();
   video.addEventListener("play", () => applyAudio8dToPlayer());
   if (settings.audio8d) applyAudio8dToPlayer();
-  paintAudio(); paintSubs();
+  paintAudio(); paintSubs(); paintQuality();
   // Preference set but current audio isn't it: hunt silently and
   // switch seamlessly when a dub server appears.
   if (settings.dubLang !== "original" && currentAudioKind() !== settings.dubLang) {
@@ -6142,10 +6168,10 @@ function renderVideoPlayer(item, url, opts = {}) {
   }
   $("#p-audiosubs").onclick = () => {
     asPanel.hidden = !asPanel.hidden; qMenu.hidden = true; $("#p-smenu").hidden = true; wake();
-    if (!asPanel.hidden) { paintAudio(); paintSubs(); applyCueStyle(); }
+    if (!asPanel.hidden) { paintAudio(); paintSubs(); paintQuality(); applyCueStyle(); }
   };
   // Late background candidates change what's really available.
-  asTimer = setInterval(() => { if (!asPanel.hidden) paintAudio(); }, 2000);
+  asTimer = setInterval(() => { if (!asPanel.hidden) { paintAudio(); paintQuality(); } }, 2000);
   const onKey = (e) => {
     if (/INPUT|TEXTAREA|SELECT/.test(document.activeElement?.tagName || "")) return;
     if (watchPageFocus()) return;
