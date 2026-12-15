@@ -1748,7 +1748,13 @@ function Carousel(title, items, o = {}) {
     <div class="car"${o.rail ? ` data-rail="${o.rail}"` : ""}>${items.map((i) => card(i, o.match?.get(i.id))).join("")}</div></section>`;
 }
 const Empty = (icon, h, p, btn = "") => `<div class="es"><div class="ei">${ic(icon)}</div><h3>${esc(h)}</h3><p>${esc(p)}</p>${btn}</div>`;
+let lastToast = { msg: "", at: 0 };
 function toast(msg, icon = "check") {
+  // Dedupe identical toasts fired in a burst (e.g. subtitles loading
+  // per track, double download clicks) — one message, one log line.
+  const now = Date.now();
+  if (msg === lastToast.msg && now - lastToast.at < 4000) return;
+  lastToast = { msg, at: now };
   logEvent("toast: " + msg);
   const el = document.createElement("div");
   el.className = "toast"; el.innerHTML = ic(icon) + esc(msg);
