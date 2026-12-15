@@ -302,7 +302,7 @@ const STR = {
     all:"All",genre:"Genre",filter:"Filter",anyYear:"Any year",before2023:"Before 2023",anyRating:"Any rating",mostPop:"Most popular",topRated:"Top rated",newest:"Newest",az:"A–Z",reset:"Reset",
     titles:(n)=>`${n} title${n===1?"":"s"}`,noMatch:"No titles match",noMatchBody:"Try removing a filter or searching for something different.",clearFilters:"Clear all filters",
     back:"Back",cast:"Cast",moreLike:"More Like This",details:"Details",type:"Type",year:"Year",runtime:"Runtime",genres:"Genres",rating:"Rating",
-    malScore:"MAL score",malRank:"Rank",malPopularity:"Popularity",malMembers:"Members",malScoredBy:(n)=>`by ${n} users`,malOpen:"Open on MyAnimeList",malAdd:"Add to my MAL list",malSearch:"Search on MyAnimeList",malLoading:"Linking MyAnimeList…",malNotFound:"No confident MyAnimeList match for this title yet.",malScoreNa:"MAL score unavailable right now.",anilistScore:"AniList",
+    imdbOpen:"Open on IMDb",imdbSearch:"Search on IMDb",malScore:"MAL score",malRank:"Rank",malPopularity:"Popularity",malMembers:"Members",malScoredBy:(n)=>`by ${n} users`,malOpen:"Open on MyAnimeList",malAdd:"Add to my MAL list",malSearch:"Search on MyAnimeList",malLoading:"Linking MyAnimeList…",malNotFound:"No confident MyAnimeList match for this title yet.",malScoreNa:"MAL score unavailable right now.",anilistScore:"AniList",
     movie:"Movie",series:"Series",favorite:"Favorite",addedLib:"Added to your library",removedLib:"Removed from your library",addedFav:"Added to favorites",removedFav:"Removed from favorites",
     watchlist:"Watchlist",favorites:"Favorites",overview:"Overview",libSub:"Your personal collection on this PC.",
     wlEmpty:"Your watchlist is empty",wlEmptyBody:"Tap the + on any title to save it for later.",favEmpty:"No favorites yet",favEmptyBody:"Mark titles you love with the heart on their details page.",
@@ -475,7 +475,7 @@ const STR = {
     all:"الكل",genre:"النوع",filter:"تصفية",anyYear:"أي سنة",before2023:"قبل 2023",anyRating:"أي تقييم",mostPop:"الأكثر شعبية",topRated:"الأعلى تقييمًا",newest:"الأحدث",az:"أ–ي",reset:"إعادة تعيين",
     titles:(n)=>`${n} عنوان`,noMatch:"لا توجد عناوين مطابقة",noMatchBody:"جرّب تشيل تصفية أو تبحث عن حاجة تانية.",clearFilters:"مسح كل التصفية",
     back:"رجوع",cast:"طاقم التمثيل",moreLike:"أعمال مشابهة",details:"التفاصيل",type:"النوع",year:"السنة",runtime:"المدة",genres:"الأنواع",rating:"التقييم",
-    malScore:"تقييم MAL",malRank:"الترتيب",malPopularity:"الشعبية",malMembers:"الأعضاء",malScoredBy:(n)=>`من ${n} مستخدم`,malOpen:"افتح على MyAnimeList",malAdd:"أضف لقائمتك على MAL",malSearch:"ابحث على MyAnimeList",malLoading:"بنربط MyAnimeList…",malNotFound:"لسه مفيش مطابقة أكيدة على MyAnimeList للعمل ده.",malScoreNa:"تقييم MAL مش متاح دلوقتي.",anilistScore:"AniList",
+    imdbOpen:"افتح على IMDb",imdbSearch:"ابحث على IMDb",malScore:"تقييم MAL",malRank:"الترتيب",malPopularity:"الشعبية",malMembers:"الأعضاء",malScoredBy:(n)=>`من ${n} مستخدم`,malOpen:"افتح على MyAnimeList",malAdd:"أضف لقائمتك على MAL",malSearch:"ابحث على MyAnimeList",malLoading:"بنربط MyAnimeList…",malNotFound:"لسه مفيش مطابقة أكيدة على MyAnimeList للعمل ده.",malScoreNa:"تقييم MAL مش متاح دلوقتي.",anilistScore:"AniList",
     movie:"فيلم",series:"مسلسل",favorite:"المفضلة",addedLib:"اتضاف لمكتبتك",removedLib:"اتشال من مكتبتك",addedFav:"اتضاف للمفضلة",removedFav:"اتشال من المفضلة",
     watchlist:"قائمة المشاهدة",favorites:"المفضلة",overview:"نظرة عامة",libSub:"مجموعتك الشخصية على الجهاز ده.",
     wlEmpty:"قائمة المشاهدة فاضية",wlEmptyBody:"دوس + على أي عنوان عشان تحفظه لبعدين.",favEmpty:"لا توجد مفضلة بعد",favEmptyBody:"علّم على العناوين اللي بتحبها بالقلب في صفحة التفاصيل.",
@@ -2979,6 +2979,26 @@ async function similarFor(item) {
   return ranked;
 }
 
+// ---------- IMDb link (work details) ----------
+// Cinemeta titles carry their canonical IMDb id, so those open the
+// exact IMDb title page. AniList-only works have no IMDb id in their
+// metadata; for them the button is an honest IMDb title search
+// (title + year) rather than a guessed title page.
+const imdbIdOf = (item) => {
+  const raw = String(item?.imdb_id || item?.canonicalId || item?.id || "");
+  const m = raw.match(/(?:^|:)tt\d+$/);
+  return m ? m[0].replace(/^:/, "") : null;
+};
+const imdbUrlOf = (item) => {
+  const id = imdbIdOf(item);
+  if (id) return `https://www.imdb.com/title/${id}/`;
+  const year = String(item?.year || "").match(/\d{4}/)?.[0];
+  const q = [item?.title, year].filter(Boolean).join(" ");
+  return "https://www.imdb.com/find/?s=tt&q=" + encodeURIComponent(q);
+};
+const imdbLinkHtml = (item) => `<button class="btn s sm" data-a="ext-open"
+  data-url="${esc(imdbUrlOf(item))}" title="${esc(imdbIdOf(item) ? t("imdbOpen") : t("imdbSearch"))}"><span class="imdb-badge">IMDb</span>${imdbIdOf(item) ? t("imdbOpen") : t("imdbSearch")}</button>`;
+
 // ---------- MyAnimeList link + score (anime details) ----------
 // AniList GraphQL maps a title to its MAL id (idMal); Jikan (the
 // public MAL API, no key) then supplies the real MAL score / rank /
@@ -3369,7 +3389,8 @@ function vSeasonPage() {
         ${st.watched ? `<div class="season-bar wide"><i style="width:${pct}%"></i></div>` : ""}
         <div class="acts"><button class="btn p" data-a="watch" data-id="${esc(item.id)}"${playEp}>${ic("play")}${playLabel}</button>
         <button class="btn s" data-a="wl" data-id="${esc(item.id)}" aria-pressed="${inList(item.id)}">${ic(inList(item.id) ? "check" : "plus")}${inList(item.id) ? t("inLib") : t("addLib")}</button>
-        <button class="rb ${inFavs(item.id) ? "on" : ""}" style="width:42px;height:42px;background:rgba(255,255,255,.09)" data-a="fav" data-id="${esc(item.id)}" aria-label="${t("favorite")}" aria-pressed="${inFavs(item.id)}">${ic("heart")}</button></div>
+        <button class="rb ${inFavs(item.id) ? "on" : ""}" style="width:42px;height:42px;background:rgba(255,255,255,.09)" data-a="fav" data-id="${esc(item.id)}" aria-label="${t("favorite")}" aria-pressed="${inFavs(item.id)}">${ic("heart")}</button>
+        ${imdbLinkHtml(item)}</div>
       </div></div>
     <div class="sec" id="sec-ep"><h3>${t("episodes")}
       <span style="display:flex;gap:6px;align-items:center">
@@ -3622,7 +3643,8 @@ async function vDetails(id, mediaType) {
         </select>` : `<button class="btn s sm" data-a="wl" data-id="${esc(id)}" aria-pressed="${inList(id)}">${ic(inList(id) ? "check" : "plus")}${inList(id) ? t("inLib") : t("addLib")}</button>
       <button class="btn s sm ${inWatched(id) ? "on" : ""}" data-a="watched" data-id="${esc(id)}" aria-pressed="${inWatched(id)}">${ic("eye")}${t("watchedList")}</button>`}
       <button class="btn s sm ${inFavs(id) ? "on" : ""}" data-a="fav" data-id="${esc(id)}" aria-pressed="${inFavs(id)}">${ic("heart")}${t("favorite")}</button>
-      <button class="btn s sm ${inNotInt(id) ? "on" : ""}" data-a="notint" data-id="${esc(id)}" aria-pressed="${inNotInt(id)}">${ic("eyeOff")}${t("notInterested")}</button></div>
+      <button class="btn s sm ${inNotInt(id) ? "on" : ""}" data-a="notint" data-id="${esc(id)}" aria-pressed="${inNotInt(id)}">${ic("eyeOff")}${t("notInterested")}</button>
+      ${imdbLinkHtml(item)}</div>
       ${isLikelyAnime(item) ? malBoxHtml(item) : ""}
       ${inProg ? `<div class="dprog">${progressBar(inProg, "wide")}<small>${t("resume")}${inProg.label ? " · " + esc(inProg.label) : ""} · ${fmtTime(inProg.pos)}${inProg.dur ? " / " + fmtTime(inProg.dur) + " · " + t("timeLeft")(fmtTime(Math.max(0, inProg.dur - inProg.pos))) : ""}</small></div>` : ""}
       </div></div>

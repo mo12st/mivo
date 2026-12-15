@@ -206,6 +206,7 @@ kbd{font:600 11px Manrope,sans-serif;background:rgba(255,255,255,.07);border-rad
 .rt .sc2{display:flex;align-items:center;gap:8px;font-size:26px;font-weight:800}
 .rt .sc2 svg{width:26px;height:26px;color:#F5B83D}
 .rt .sc2 small{font-size:13px;color:var(--muted);font-weight:600}
+.imdb-badge{background:#f5c518;color:#111;font-weight:900;font-size:11px;letter-spacing:.02em;border-radius:5px;padding:2px 5px;flex:none}
 .mal-box{display:flex;align-items:center;gap:12px;flex-wrap:wrap;background:var(--bg2);border:1px solid var(--line);border-radius:14px;padding:10px 14px}
 .mal-badge{background:#2e51a2;color:#fff;font-weight:800;font-size:12px;letter-spacing:.04em;border-radius:7px;padding:4px 8px;flex:none}
 .mal-score{display:flex;align-items:center;gap:7px;font-size:22px;font-weight:800}
