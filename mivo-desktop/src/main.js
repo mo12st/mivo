@@ -388,6 +388,7 @@ const STR = {
     searchingDub:"Searching for that dubbing… will switch automatically when found.",searchingDubAll:"Searching all servers for dubbing in every language…",searchDubbingBtn:"Search all servers for dubbing",
     subKey:"OpenSubtitles API key",subKeyHelp:"Optional. Arabic subtitles work without a key; a free OpenSubtitles key is only a fallback.",
     subNeedKey:"Add your OpenSubtitles API key in Settings → Playback first.",
+    autoMiniPlayer:"Automatic mini player",autoMiniPlayerBody:"When you go back or navigate away while watching, keep playing in the mini player. Off: playback just closes. The Mini player button in the player always works.",
     fullscreen:"Fullscreen",fullscreenOnPlay:"Fullscreen when playback starts",fullscreenOnPlayBody:"The window goes fullscreen automatically when you press Play.",
     embedSubsNote:"Audio and subtitles for this server are inside its own player.",allSourcesFailed:"All servers failed for this title.",notReleasedYet:(d)=>`This episode is not released yet — it airs ${d}.`,
     srcSummary:(tried,total,found,noDom)=>`Tried ${tried} of ${total} sources · ${found} found streams${noDom?` · ${noDom} with no known site`:""}`,
@@ -559,6 +560,7 @@ const STR = {
     searchingDub:"بندور على الدبلجة دي… هنبدل تلقائيًا أول ما نلاقيها.",searchingDubAll:"بندور في كل السيرفرات على دبلجة بكل اللغات…",searchDubbingBtn:"دور في كل السيرفرات على دبلجة",
     subKey:"مفتاح OpenSubtitles API",subKeyHelp:"اختياري. الترجمة العربي شغالة من غير مفتاح؛ مفتاح OpenSubtitles المجاني احتياطي بس.",
     subNeedKey:"ضيف مفتاح OpenSubtitles في الإعدادات ← التشغيل الأول.",
+    autoMiniPlayer:"المشغل المصغر التلقائي",autoMiniPlayerBody:"لما ترجع أو تنقّل وانت بتشاهد، التشغيل يكمل في المشغل المصغر. لو مقفول: التشغيل بيقفل على طول. وزرار المشغل المصغر جوه المشغل شغال دايمًا.",
     fullscreen:"ملء الشاشة",fullscreenOnPlay:"ملء الشاشة عند بدء التشغيل",fullscreenOnPlayBody:"النافذة بتبقى ملء الشاشة تلقائيًا لما تدوس تشغيل.",
     embedSubsNote:"الصوت والترجمة في السيرفر ده من مشغّله نفسه.",allSourcesFailed:"كل السيرفرات فشلت للعنوان ده.",notReleasedYet:(d)=>`الحلقة دي لسه منزلتش — هتنزل ${d}.`,
     srcSummary:(tried,total,found,noDom)=>`اتجرّب ${tried} من ${total} مصدر · ${found} لقوا روابط${noDom?` · ${noDom} من غير موقع معروف`:""}`,
@@ -693,7 +695,7 @@ const SETTINGS_DEFAULTS = { version: 1, lang: "en", startup: "home", collapsed: 
   quality: "auto", dubLang: "original", subLang: "ar",
   autoplayNext: true, skipIntro: true, playbackRate: 1, audio8d: false,
   audio8dIntensity: 70, defaultVolume: 100, rememberVolume: true,
-  fullscreenOnPlay: true, seekStep: 10, volumeStep: 10, controlsHideSec: 3,
+  fullscreenOnPlay: true, autoMiniPlayer: false, seekStep: 10, volumeStep: 10, controlsHideSec: 3,
   doubleClickSeek: true, subStyle: { size: 100, color: "#F2EEEE", bg: 72, line: -4, delay: 0 },
   smartDownloads: false, deleteWatched: false, downloadQuality: "auto", gamepad: true,
   historyEnabled: true, resumeEnabled: true, historyLimit: 100, sourceTimeoutSec: 6,
@@ -5282,7 +5284,7 @@ const SECTION_KEYS = {
   playback: ["episodeOpenMode",
     "quality", "dubLang", "subLang", "autoplayNext", "skipIntro",
     "playbackRate", "audio8d", "audio8dIntensity", "defaultVolume", "rememberVolume"],
-  player: ["fullscreenOnPlay", "seekStep", "volumeStep", "controlsHideSec",
+  player: ["fullscreenOnPlay", "autoMiniPlayer", "seekStep", "volumeStep", "controlsHideSec",
     "doubleClickSeek", "subStyle"],
   downloads: ["smartDownloads", "deleteWatched", "downloadQuality"],
   keyboard: ["seekStep", "volumeStep", "gamepad"],
@@ -5521,6 +5523,7 @@ function settingsSection(sec, version, platform) {
     };
     groups = sGroup([
       sRow(t("fullscreenOnPlay"), t("fullscreenOnPlayBody"), sToggle("fullscreenOnPlay", t("fullscreenOnPlay"))),
+      sRow(t("autoMiniPlayer"), t("autoMiniPlayerBody"), sToggle("autoMiniPlayer", t("autoMiniPlayer")), "mini player automatic"),
       sRow(t("seekStep"), t("seekStepBody"), sSlider("seekStep", 5, 60, 5, "s")),
       sRow(t("volumeStep"), "", sSlider("volumeStep", 5, 25, 5, "pct")),
       sRow(t("controlsHide"), t("controlsHideBody"), sSlider("controlsHideSec", 1, 10, 1, "s")),
@@ -6708,8 +6711,9 @@ async function setWindowFullscreen(on) {
     if (seq === fsSeq) fsByPlayer = on; // latest mode switch wins
   } catch { /* keep windowed */ }
 }
-// Mini-player: navigating away (back) while playing shrinks the same
-// player element into a floating window — playback never restarts.
+// Mini-player: explicit button always works. Going back /
+// navigating away only shrinks to mini when the user enabled
+// Automatic mini player in Settings (default off: playback closes).
 let playerMini = false;
 const miniBarHtml = (item, embed = false) => `<div class="mini-bar">
     ${embed ? "" : `<button class="pib nb" data-a="mini-play" aria-label="${t("play")}">${ic("pause")}</button>`}
@@ -6807,6 +6811,12 @@ function expandPlayer() {
   if (nowPlaying) preparePlayerMode(playerMode || "cinematic",
     nowPlaying.item, nowPlaying.episode);
   else if (settings.fullscreenOnPlay !== false) setWindowFullscreen(true);
+}
+const autoMini = () => settings.autoMiniPlayer === true;
+// Back / Escape / gamepad-B: mini only if the user opted in.
+function backFromPlayer() {
+  if (autoMini() && canMinimize()) minimizePlayer();
+  else closePlayer();
 }
 const canMinimize = () => {
   const el = $("#player"), v = $("#p-video");
@@ -6990,8 +7000,7 @@ function renderEmbedPlayer(item, url, opts = {}) {
     if (watchPageFocus()) return;
     if (e.key === "Escape" && !document.fullscreenElement) {
       if (playerMini) expandPlayer();
-      else if (canMinimize()) minimizePlayer();
-      else closePlayer();
+      else backFromPlayer();
     }
     if ((e.key === "f" || e.key === "F") && !playerMini) $("#p-frame")?.requestFullscreen?.().catch(() => {});
     if (!playerMini && (e.key === "n" || e.key === "N")) {
@@ -8085,8 +8094,7 @@ function renderVideoPlayer(item, url, opts = {}) {
     else if (/^[0-9]$/.test(k) && video.duration) scheduleSeek(video.duration * (+k) / 10, 0);
     else if (k === "Escape" && !document.fullscreenElement) {
       if (playerMini) expandPlayer();
-      else if (canMinimize()) minimizePlayer();
-      else closePlayer();
+      else backFromPlayer();
     }
     wake();
   };
@@ -8109,7 +8117,7 @@ function renderVideoPlayer(item, url, opts = {}) {
         };
         if (!playerMini) {
           edge(0, togglePlay);
-          edge(1, () => canMinimize() ? minimizePlayer() : closePlayer());
+          edge(1, () => backFromPlayer());
           edge(3, () => $("#p-fs")?.click());
           edge(4, () => jump(-settings.seekStep));
           edge(5, () => jump(settings.seekStep));
@@ -8178,8 +8186,10 @@ async function render() {
   // genre…) shrinks the embedded player to mini instead of leaving
   // it pinned over a page that no longer has its slot.
   if (view !== "watch" && playerMode === "watch" && !playerMini
-      && $("#player").classList.contains("show"))
-    minimizePlayer();
+      && $("#player").classList.contains("show")) {
+    if (autoMini()) minimizePlayer();
+    else closePlayer(false, { noNav: true });
+  }
   renderSide(); renderTop();
   const v = $("#view");
   if (view === "watch" && watchCtx) {
@@ -8705,7 +8715,7 @@ document.addEventListener("click", async (e) => {
       }
     },
     "google-signout": () => { saveGoogleAccount(null); toast(t("signedOut"), "check"); render(); },
-    pclose: () => { if (canMinimize()) minimizePlayer(); else closePlayer(); },
+    pclose: () => backFromPlayer(),
     "mini-expand": () => expandPlayer(),
     "mini-close": () => closePlayer(),
     "mini-play": () => {
