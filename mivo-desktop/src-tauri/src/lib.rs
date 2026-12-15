@@ -1662,6 +1662,75 @@ async fn probe_embed(url: String) -> String {
     }
 }
 
+
+/// Season's own trailer (v1.1.0): a season is a derived work with
+/// its own trailer. Searches YouTube for "<title> season N trailer"
+/// server-side (the WebView cannot read youtube.com cross-origin)
+/// and returns the best-matching video id, or None. The query is
+/// built here from title+season only — no arbitrary URL fetching.
+/// A result must actually mention the season (or "final season")
+/// and "trailer"/"teaser" to be accepted, so a random clip or the
+/// series trailer is never passed off as the season's own.
+#[tauri::command]
+async fn find_season_trailer(title: String, season: i64) -> Option<String> {
+    let title = title.trim();
+    if title.is_empty() || title.len() > 120 || !(0..=99).contains(&season) {
+        return None;
+    }
+    let query = format!("{title} season {season} official trailer");
+    let url = format!(
+        "https://www.youtube.com/results?search_query={}",
+        url_encode(&query)
+    );
+    let html = fetch_page(&url).await.ok()?;
+    // videoRenderer blocks: "videoId":"...","title":{"runs":[{"text":"..."}]}
+    let mut best: Option<(i64, String)> = None;
+    for chunk in html.split("\"videoId\":\"").skip(1).take(40) {
+        let Some(id) = chunk.split('"').next() else { continue };
+        if id.len() != 11
+            || !id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
+        {
+            continue;
+        }
+        let Some(tpos) = chunk.find("\"title\":{\"runs\":[{\"text\":\"") else {
+            continue;
+        };
+        let rest = &chunk[tpos + 26..];
+        let Some(raw) = rest.split('"').next() else { continue };
+        let name = html_unescape(&raw.replace("\\u0026", "&")).to_lowercase();
+        // Title match by significant-token overlap: catalog titles
+        // carry suffixes trailers drop ("Grand Blue Dreaming" vs
+        // "Grand Blue Season 2 - Official Trailer").
+        let tokens: Vec<String> = title.to_lowercase()
+            .split(|c: char| !c.is_alphanumeric())
+            .filter(|w| w.len() > 2).map(|w| w.to_string()).collect();
+        let hits = tokens.iter().filter(|w| name.contains(w.as_str())).count();
+        if tokens.is_empty() || hits < tokens.len().min(2) {
+            continue;
+        }
+        let mut score = 0i64;
+        if name.contains(&format!("season {season}"))
+            || name.contains(&format!("season{season}"))
+            || name.contains(&format!("s{season} "))
+            || name.contains(&format!("s{season}:"))
+        {
+            score += 4;
+        }
+        if name.contains("trailer") { score += 3; }
+        if name.contains("teaser") { score += 2; }
+        if name.contains("official") { score += 1; }
+        if name.contains("reaction") || name.contains("review")
+            || name.contains("explained") || name.contains("recap")
+        {
+            score -= 5;
+        }
+        if score >= 7 && best.as_ref().map(|(s, _)| score > *s).unwrap_or(true) {
+            best = Some((score, id.to_string()));
+        }
+    }
+    best.map(|(_, id)| id)
+}
+
 #[tauri::command]
 async fn extract_stream(url: String) -> Result<Vec<ProviderStream>, String> {
     if !url.starts_with("https://") && !url.starts_with("http://") {
@@ -3557,7 +3626,7 @@ pub fn run() {
             log_line("boot", "setup done");
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![app_log, render_heartbeat, crash_log_file, get_home, get_catalog_page, search_titles, get_details, get_manifest, get_streams, native_providers, provider_search, provider_links, provider_search_ext, provider_links_ext, extract_stream, probe_embed, fetch_repository, fetch_mega_repositories, cast_photos, search_subtitles, download_subtitle, search_subtitles_free, download_subtitle_free, google_sign_in, google_refresh, open_external, app_info, check_update, download_update, install_update, open_mini_player, mini_payload, mini_progress, mini_close, downloads::download_start, downloads::download_list, downloads::download_pause, downloads::download_resume, downloads::download_cancel, downloads::download_delete, downloads::download_get_dir, downloads::download_set_dir])
+        .invoke_handler(tauri::generate_handler![app_log, render_heartbeat, crash_log_file, get_home, get_catalog_page, search_titles, get_details, get_manifest, get_streams, native_providers, provider_search, provider_links, provider_search_ext, provider_links_ext, extract_stream, probe_embed, find_season_trailer, fetch_repository, fetch_mega_repositories, cast_photos, search_subtitles, download_subtitle, search_subtitles_free, download_subtitle_free, google_sign_in, google_refresh, open_external, app_info, check_update, download_update, install_update, open_mini_player, mini_payload, mini_progress, mini_close, downloads::download_start, downloads::download_list, downloads::download_pause, downloads::download_resume, downloads::download_cancel, downloads::download_delete, downloads::download_get_dir, downloads::download_set_dir])
         .build(tauri::generate_context!());
     let app = match app {
         Ok(app) => app,

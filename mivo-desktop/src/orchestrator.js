@@ -286,7 +286,7 @@
     return RELATION_KINDS[String(raw || "").toUpperCase()] || "other";
   }
   const isSeasonRelation = () => false; // relations are works, not seasons
-  // Separate-entries mode (user clarification, v1.0.9): "separate"
+  // Separate-entries mode (user clarification, v1.0.9/v1.1.0): "separate"
   // does not mean season cards inside the series page. It means
   // each season is its own catalog entry (Home / Discover / search
   // / library), opening its own season page, while the unified
@@ -306,32 +306,72 @@
         const year = sorted.map((e) => String(e.released || "").slice(0, 4))
           .find((y) => /^\d{4}$/.test(y)) || null;
         return { season, count: sorted.length, year,
-          thumb: sorted.find((e) => e.thumbnail_url)?.thumbnail_url || null };
+          thumb: sorted.find((e) => e.thumbnail_url)?.thumbnail_url || null,
+          poster: null, summary: null, name: null };
       });
   }
   // indexById: { [parentId]: seasonIndexEntry(...) } learned from
   // details fetches (catalog metas carry no episode/season data).
   // A series whose seasons are not known yet, or that has a single
   // season, stays one entry — never a guessed split.
+  // Duplicate fix (v1.1.0): one entry per (canonical id, season).
+  // A bare parent card never sits beside its own season entries,
+  // and the same season arriving twice (two rails/feeds merged, a
+  // pre-expanded entry plus its parent) collapses to one card,
+  // keeping the richer copy.
+  const entryKey = (i) => canonicalMediaId(i) + "|"
+    + (i?._seasonEntry ? i._seasonEntry.season : "");
+  function dedupeCatalogEntries(items) {
+    const withSeasons = new Set((items || [])
+      .filter((i) => i?._seasonEntry).map((i) => canonicalMediaId(i)));
+    const byKey = new Map(), order = [];
+    for (const i of items || []) {
+      if (!i) continue;
+      if (!i._seasonEntry && withSeasons.has(canonicalMediaId(i))) continue;
+      const k = entryKey(i), prev = byKey.get(k);
+      if (!prev) { byKey.set(k, i); order.push(k); continue; }
+      const rich = (x) => [x.poster_url, x.backdrop_url, x.overview,
+        x.rating, x._seasonEntry?.poster].filter(Boolean).length;
+      if (rich(i) > rich(prev)) byKey.set(k, { ...prev, ...i });
+    }
+    return order.map((k) => byKey.get(k));
+  }
   function expandSeasonEntries(items, indexById, mode) {
-    if (seriesNavMode(mode) !== "separate") return [...(items || [])];
+    if (seriesNavMode(mode) !== "separate")
+      return dedupeCatalogEntries(items || []);
     const out = [];
     for (const item of items || []) {
       if (!item || item.media_type !== "series" || item._seasonEntry) {
         out.push(item); continue;
       }
-      const seasons = item.episodes?.length
-        ? seasonIndexEntry(item.episodes)
-        : (indexById?.[item.id] || []);
+      // Index rows learned with TVMaze season art win over the
+      // episode-derived rows (same seasons, richer metadata).
+      const learned = indexById?.[item.id] || [];
+      const seasons = learned.length > 1 ? learned
+        : item.episodes?.length ? seasonIndexEntry(item.episodes) : learned;
       if (seasons.length <= 1) { out.push(item); continue; }
-      for (const s of seasons) out.push({ ...item,
-        year: s.year || item.year,
-        episodes: item.episodes?.length
-          ? item.episodes.filter((e) => e.season === s.season) : item.episodes,
-        _seasonEntry: { season: s.season, count: s.count,
-          year: s.year, thumb: s.thumb, parentTitle: item.title } });
+      const nums = seasons.map((s) => s.season).filter((n) => n > 0);
+      for (const s of seasons) {
+        // A season is a derived work of its own (user, v1.1.0):
+        // season 2+ is the sequel/continuation of the season
+        // before it, with its own poster, summary and page.
+        const prev = nums.filter((n) => n < s.season).at(-1) ?? null;
+        out.push({ ...item,
+          year: s.year || item.year,
+          poster_url: s.poster || item.poster_url,
+          backdrop_url: s.thumb || item.backdrop_url,
+          overview: s.summary || item.overview,
+          episodes: item.episodes?.length
+            ? item.episodes.filter((e) => e.season === s.season) : item.episodes,
+          _seasonEntry: { season: s.season, count: s.count,
+            year: s.year, thumb: s.thumb, poster: s.poster || null,
+            summary: s.summary || null, name: s.name || null,
+            parentTitle: item.title,
+            relationKind: s.season > 0 && prev !== null ? "sequel" : "original",
+            sequelOfSeason: prev } });
+      }
     }
-    return out;
+    return dedupeCatalogEntries(out);
   }
   // Polish: related works are grouped for display (mainline story,
   // spin-offs, derived/adapted works, alternative versions), deduped
@@ -403,7 +443,7 @@
   return { canonicalMediaId, canonicalEpisodeId, dedupeMedia,
     ANIME_LIB_STATUSES, animeLibStatus, animeMatches, sortAnime,
     seriesNavMode, seasonsOf, seasonSummary, seasonIndexEntry,
-    expandSeasonEntries, relationKind, isSeasonRelation,
+    expandSeasonEntries, dedupeCatalogEntries, relationKind, isSeasonRelation,
     relationGroup, groupRelatedWorks,
     normalizeSource, dedupeSources, createRegistry,
     selectSource, PlaybackSession, DEFAULT_POLICY };

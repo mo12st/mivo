@@ -150,8 +150,10 @@ test("separate entries: seasons split in catalog, parent id kept", () => {
     { season: 2, episode: 1, released: "2025-07-07", thumbnail_url: "b.jpg" },
   ];
   assert.deepEqual(O.seasonIndexEntry(eps), [
-    { season: 1, count: 2, year: "2018", thumb: "a.jpg" },
-    { season: 2, count: 1, year: "2025", thumb: "b.jpg" },
+    { season: 1, count: 2, year: "2018", thumb: "a.jpg",
+      poster: null, summary: null, name: null },
+    { season: 2, count: 1, year: "2025", thumb: "b.jpg",
+      poster: null, summary: null, name: null },
   ]);
   const show = { id: "tt1", title: "Grand Blue", media_type: "series", year: "2018" };
   const movie = { id: "tt2", title: "Film", media_type: "movie" };
@@ -178,6 +180,34 @@ test("separate entries: seasons split in catalog, parent id kept", () => {
   const withEps = { ...show, episodes: eps };
   const split = O.expandSeasonEntries([withEps], {}, "separate");
   assert.deepEqual(split.map((i) => i.episodes.length), [2, 1]);
+});
+
+test("season entries: derived sequel label, own poster, no duplicates", () => {
+  const eps = [
+    { season: 1, episode: 1, released: "2018-07-14", thumbnail_url: "a.jpg" },
+    { season: 2, episode: 1, released: "2025-07-07", thumbnail_url: "b.jpg" },
+    { season: 3, episode: 1, released: "2026-07-06", thumbnail_url: "c.jpg" },
+  ];
+  const show = { id: "tt1", title: "Grand Blue", media_type: "series",
+    year: "2018", poster_url: "parent.jpg", overview: "parent" };
+  const index = { tt1: O.seasonIndexEntry(eps).map((s) => s.season === 2
+    ? { ...s, poster: "s2.jpg", summary: "season two" } : s) };
+  const out = O.expandSeasonEntries([show, show, { ...show }], index, "separate");
+  // Parent repeated three times still yields exactly one entry
+  // per season — no duplicate cards, no bare parent beside them.
+  assert.deepEqual(out.map((i) => i._seasonEntry.season), [1, 2, 3]);
+  assert.equal(out[0]._seasonEntry.relationKind, "original");
+  assert.equal(out[1]._seasonEntry.relationKind, "sequel");
+  assert.equal(out[1]._seasonEntry.sequelOfSeason, 1);
+  assert.equal(out[2]._seasonEntry.sequelOfSeason, 2);
+  // Season 2 carries its own poster/summary; others fall back.
+  assert.equal(out[1].poster_url, "s2.jpg");
+  assert.equal(out[1].overview, "season two");
+  assert.equal(out[0].poster_url, "parent.jpg");
+  // A pre-expanded entry plus its parent collapses the same way.
+  const mixed = O.expandSeasonEntries([out[1], show], index, "separate");
+  assert.deepEqual(mixed.map((i) => i._seasonEntry.season), [2, 1, 3]);
+  assert.equal(O.dedupeCatalogEntries([show, out[0], out[0]]).length, 1);
 });
 
 test("related works: spin-offs/sequels are never seasons", () => {
