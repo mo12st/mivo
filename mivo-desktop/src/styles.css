@@ -930,3 +930,6 @@ img.deferred-art{background:transparent}
 
 .season-sel{align-items:center;margin-bottom:6px}
 .season-year{font-weight:800;font-size:15px;padding:0 2px;white-space:nowrap}
+
+.er.seen .th img{opacity:.55}
+.er .epw.on{color:#5fd08c;background:rgba(70,200,120,.14)}

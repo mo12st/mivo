@@ -286,7 +286,7 @@ const STR = {
     movie:"Movie",series:"Series",favorite:"Favorite",addedLib:"Added to your library",removedLib:"Removed from your library",addedFav:"Added to favorites",removedFav:"Removed from favorites",
     watchlist:"Watchlist",favorites:"Favorites",overview:"Overview",libSub:"Your personal collection on this PC.",
     wlEmpty:"Your watchlist is empty",wlEmptyBody:"Tap the + on any title to save it for later.",favEmpty:"No favorites yet",favEmptyBody:"Mark titles you love with the heart on their details page.",
-    watchedList:"Watched",markWatched:"Mark as watched",addedWatched:"Marked as watched",removedWatched:"Removed from Watched",
+    watchedList:"Watched",markEpWatched:"Mark episode as watched",unmarkEpWatched:"Mark episode as not watched",epWatchedToast:"Episode marked as watched",epUnwatchedToast:"Episode marked as not watched",markWatched:"Mark as watched",addedWatched:"Marked as watched",removedWatched:"Removed from Watched",
     watchedEmpty:"Nothing watched yet",watchedEmptyBody:"Mark titles as watched, or finish something in the player and it lands here automatically.",
     notInterested:"Not Interested",markNotInt:"Not interested",addedNotInt:"Hidden — we will show less like this",removedNotInt:"Removed from Not Interested",
     notIntEmpty:"Nothing hidden",notIntEmptyBody:"Titles you mark Not Interested are hidden from Home and recommendations, and managed here.",
@@ -459,7 +459,7 @@ const STR = {
     movie:"فيلم",series:"مسلسل",favorite:"المفضلة",addedLib:"اتضاف لمكتبتك",removedLib:"اتشال من مكتبتك",addedFav:"اتضاف للمفضلة",removedFav:"اتشال من المفضلة",
     watchlist:"قائمة المشاهدة",favorites:"المفضلة",overview:"نظرة عامة",libSub:"مجموعتك الشخصية على الجهاز ده.",
     wlEmpty:"قائمة المشاهدة فاضية",wlEmptyBody:"دوس + على أي عنوان عشان تحفظه لبعدين.",favEmpty:"لا توجد مفضلة بعد",favEmptyBody:"علّم على العناوين اللي بتحبها بالقلب في صفحة التفاصيل.",
-    watchedList:"شاهدتها",markWatched:"علّم كمشاهَد",addedWatched:"اتعلّم كمشاهَد",removedWatched:"اتشال من شاهدتها",
+    watchedList:"شاهدتها",markEpWatched:"علّم الحلقة كمشاهَدة",unmarkEpWatched:"علّم الحلقة كغير مشاهَدة",epWatchedToast:"اتعلّمت الحلقة كمشاهَدة",epUnwatchedToast:"اتعلّمت الحلقة كغير مشاهَدة",markWatched:"علّم كمشاهَد",addedWatched:"اتعلّم كمشاهَد",removedWatched:"اتشال من شاهدتها",
     watchedEmpty:"لسه ما شاهدتش حاجة",watchedEmptyBody:"علّم على العناوين كمشاهَدة، أو خلّص حاجة في المشغل وهتيجي هنا تلقائيًا.",
     notInterested:"مش مهتم",markNotInt:"مش مهتم",addedNotInt:"اتخفى — هنقلل اللي شبهه",removedNotInt:"اتشال من مش مهتم",
     notIntEmpty:"مفيش حاجة مخفية",notIntEmptyBody:"العناوين اللي تعلّمها مش مهتم بتتخفى من الرئيسية والتوصيات، وتديرها من هنا.",
@@ -1019,6 +1019,67 @@ const progressFor = (item, episode) => {
   const e = progressStore()[progressKey(item, episode)];
   return e && e.pos >= 5 ? e : null;
 };
+// Per-episode watched state. Explicit toggles live in
+// mivo-ep-watched (watched:false is a real override, so un-marking
+// sticks); an episode also counts once 5 minutes of it have
+// actually played (accumulated across sessions, seeks don't count),
+// or legacy progress/watch-log shows it reached that far / finished.
+// Merely opening an episode (a history entry) no longer marks it.
+const EP_WATCHED_AFTER_SEC = 300;
+const epWatchedStore = () => store("mivo-ep-watched", {});
+function writeEpWatched(all) {
+  const keys = Object.keys(all).sort((a, b) => (all[b].at || 0) - (all[a].at || 0));
+  for (const k of keys.slice(3000)) delete all[k];
+  try { localStorage.setItem("mivo-ep-watched", JSON.stringify(all)); } catch { /* quota */ }
+}
+function epWatchedEntry(item, episode) {
+  if (!item?.id || !episode) return null;
+  return epWatchedStore()[progressKey(item, episode)] || null;
+}
+function isEpWatched(item, episode) {
+  if (!item?.id || !episode) return false;
+  const e = epWatchedEntry(item, episode);
+  if (e?.manual) return !!e.watched;
+  if (e?.watched) return true;
+  const key = progressKey(item, episode);
+  if ((progressStore()[key]?.pos || 0) >= EP_WATCHED_AFTER_SEC) return true;
+  return watchLog().some((x) => x.k === key && (x.done || (x.pos || 0) >= EP_WATCHED_AFTER_SEC));
+}
+function setEpWatched(item, episode, watched, auto = false) {
+  if (!item?.id || !episode) return false;
+  const all = { ...epWatchedStore() }, key = progressKey(item, episode);
+  const prev = all[key] || {};
+  if (!!prev.watched === !!watched && prev.at && auto) return watched;
+  all[key] = { ...prev, id: item.id, label: epLabelOf(episode, item),
+    watched: !!watched, auto: !!auto, manual: !auto,
+    played: watched ? (prev.played || 0) : 0, at: Date.now() };
+  writeEpWatched(all);
+  refreshEpisodeList(item);
+  return watched;
+}
+const toggleEpWatched = (item, episode) =>
+  setEpWatched(item, episode, !isEpWatched(item, episode));
+// Accumulate real played seconds (called from the player tick with
+// the playhead delta, so seeking forward never inflates it); at
+// 5 minutes the episode marks itself watched.
+function noteEpPlayed(item, episode, deltaSec) {
+  if (!item?.id || !episode || !(deltaSec > 0)) return;
+  const all = { ...epWatchedStore() }, key = progressKey(item, episode);
+  const prev = all[key] || {};
+  if (prev.watched) return;
+  const played = Math.floor((prev.played || 0) + deltaSec);
+  all[key] = { ...prev, id: item.id, label: epLabelOf(episode, item),
+    watched: played >= EP_WATCHED_AFTER_SEC, auto: played >= EP_WATCHED_AFTER_SEC,
+    played, at: Date.now() };
+  writeEpWatched(all);
+  if (all[key].watched) refreshEpisodeList(item);
+}
+function refreshEpisodeList(item) {
+  const box = document.querySelector("#episodes");
+  if (box && currentItem && normHistId(currentItem.id) === normHistId(item.id))
+    box.innerHTML = episodesHtml(currentItem, selSeason,
+      view === "watch" ? watchCtx?.episode : null);
+}
 let latestProgCache = { ref: null, map: new Map() };
 const latestProgress = (item) => {
   if (!item?.id) return null;
@@ -2527,9 +2588,9 @@ const fmtDate = (x) => {
   const d = new Date(x);
   return isNaN(d) ? String(x).slice(0, 10) : d.toLocaleDateString(settings.lang === "ar" ? "ar-EG" : "en-GB", { day: "numeric", month: "short", year: "numeric" });
 };
-const watchedEps = (item) => new Set(historyList()
-  .filter((h) => normHistId(h.item.id) === normHistId(item.id) && h.item.episode_label)
-  .map((h) => normEpLabel(h.item.episode_label)));
+const watchedEps = (item) => new Set((item.episodes || [])
+  .filter((e) => isEpWatched(item, e))
+  .map((e) => `S${e.season} E${e.episode}`));
 const nextEpisode = (item) => {
   const eps = [...(item.episodes || [])].sort((a, b) => a.season - b.season || a.episode - b.episode);
   const seen = watchedEps(item);
@@ -2548,13 +2609,13 @@ function episodesHtml(item, season, currentEp = null) {
     const pill = isCur ? `<span class="pill rd"><i></i>${t("nowPlaying")}</span>`
       : isWatched ? `<span class="pill ok">${ic("check")}${t("watched")}</span>`
       : isNext ? `<span class="pill rd"><i></i>${seen.size ? t("upNext") : t("startHere")}</span>` : "";
-    return `<div class="er ${isNext ? "nx" : ""} ${isCur ? "cur" : ""}" tabindex="0" role="button" data-a="episode" data-season="${e.season}" data-ep="${e.episode}"${isCur ? ' aria-current="true"' : ""}>
+    return `<div class="er ${isNext ? "nx" : ""} ${isCur ? "cur" : ""} ${isWatched ? "seen" : ""}" tabindex="0" role="button" data-a="episode" data-season="${e.season}" data-ep="${e.episode}"${isCur ? ' aria-current="true"' : ""}>
       <span class="en">${e.episode}</span>
       <span class="th">${art({ ...item, title: e.name || item.title, backdrop_url: e.thumbnail_url || item.backdrop_url }, true)}<span class="pl2">${ic("play")}</span>${progressBar(progressFor(item, e))}</span>
       <span class="tx"><span class="eh"><b>${esc(e.name)}</b>${e.rating ? `<span class="rt3">★ ${esc(e.rating)}</span>` : ""}</span>
       <small>S${e.season} · E${e.episode}${e.released ? " · " + esc(fmtDate(e.released)) : ""}</small>
       ${e.overview ? `<p class="${settings.spoilers && !isWatched ? "spo" : ""}">${esc(e.overview)}</p>` : ""}</span>
-      <span class="ea">${pill}<button class="ib" data-a="epdl" data-season="${e.season}" data-ep="${e.episode}" aria-label="${t("downloadEp")}" title="${t("downloadEp")}">${ic("download")}</button></span>
+      <span class="ea">${pill}<button class="ib epw ${isWatched ? "on" : ""}" data-a="ep-watched" data-season="${e.season}" data-ep="${e.episode}" aria-pressed="${isWatched}" aria-label="${isWatched ? t("unmarkEpWatched") : t("markEpWatched")}" title="${isWatched ? t("unmarkEpWatched") : t("markEpWatched")}">${ic(isWatched ? "check" : "eye")}</button><button class="ib" data-a="epdl" data-season="${e.season}" data-ep="${e.episode}" aria-label="${t("downloadEp")}" title="${t("downloadEp")}">${ic("download")}</button></span>
     </div>`;
   }).join("")}</div>`;
 }
@@ -3619,6 +3680,7 @@ let pendingBookmark = null;
 async function onPlaybackEnded(item, opts = {}) {
   const ep = opts.episode || null;
   touchWatch(item, ep, 0, 0, true);
+  if (ep) setEpWatched(item, ep, true, true);
   if (settings.deleteWatched && invoke) {
     const rec = downloadsList.find((d) => d.id === opts.downloadId)
       || dlFor(item.id, ep?.season, ep?.episode);
@@ -3997,7 +4059,7 @@ const exportLibraryData = () => downloadJson("mivo-library.json", {
   app: "mivo", kind: "library", version: 1, exportedAt: new Date().toISOString(),
   list: myList(), favs: favs(), watched: watchedStored(),
   notInterested: notIntList(), characters: favChars(), history: historyList(),
-  bookmarks: bookmarksList(), progress: progressStore(), watchlog: watchLog(),
+  bookmarks: bookmarksList(), progress: progressStore(), watchlog: watchLog(), epWatched: epWatchedStore(),
 });
 function importLibraryData(j) {
   if (!j || j.app !== "mivo" || j.kind !== "library") throw new Error("invalid");
@@ -4020,6 +4082,12 @@ function importLibraryData(j) {
   mergeBy("mivo-history", j.history, (h) => h?.item?.id && histKey(h));
   mergeBy("mivo-bookmarks", j.bookmarks, (b) => b?.id);
   mergeBy("mivo-watchlog", j.watchlog, (e) => e?.k && `${e.k}|${e.at}`);
+  if (j.epWatched && typeof j.epWatched === "object") {
+    const cur = { ...epWatchedStore() };
+    for (const [k, v] of Object.entries(j.epWatched))
+      if (v && (!cur[k] || (v.at || 0) > (cur[k].at || 0))) { cur[k] = v; n++; }
+    writeEpWatched(cur);
+  }
   if (j.progress && typeof j.progress === "object") {
     const cur = { ...progressStore() };
     for (const [k, v] of Object.entries(j.progress))
@@ -5918,7 +5986,17 @@ function renderVideoPlayer(item, url, opts = {}) {
     if (video.currentTime > 0)
       saveProgress(item, ep, video.currentTime, video.duration || 0);
   };
-  const posTimer = setInterval(() => { if (!video.paused) savePos(); }, 5000);
+  let lastPlayPos = video.currentTime || 0;
+  const posTimer = setInterval(() => {
+    if (video.paused) { lastPlayPos = video.currentTime || 0; return; }
+    const delta = (video.currentTime || 0) - lastPlayPos;
+    lastPlayPos = video.currentTime || 0;
+    // Only real playhead advance counts toward the 5-minute
+    // auto-watched mark; a seek jump is not watching.
+    if (ep && delta > 0 && delta <= 12 && !video.seeking)
+      noteEpPlayed(item, ep, delta);
+    savePos();
+  }, 5000);
   const onUnload = () => savePos();
   window.addEventListener("beforeunload", onUnload);
 
@@ -6709,6 +6787,14 @@ document.addEventListener("click", async (e) => {
     },
     dscroll: () => document.getElementById(el.dataset.t)?.scrollIntoView({ behavior: "smooth", block: "start" }),
     epsort: () => { epDesc = !epDesc; const box = $("#episodes"); if (box && currentItem) box.innerHTML = episodesHtml(currentItem, selSeason, view === "watch" ? watchCtx?.episode : null); el.innerHTML = ic("rows") + (epDesc ? t("newestFirst") : t("oldestFirst")); },
+    "ep-watched": () => {
+      e.stopPropagation();
+      if (!currentItem) return;
+      const ep = (currentItem.episodes || []).find((x) => x.season === +el.dataset.season && x.episode === +el.dataset.ep);
+      if (!ep) return;
+      const on = toggleEpWatched(currentItem, ep);
+      toast(on ? t("epWatchedToast") : t("epUnwatchedToast"), on ? "check" : "eyeOff");
+    },
     epdl: () => {
       e.stopPropagation();
       if (!currentItem) return;
@@ -7177,6 +7263,7 @@ if (!settings.accentMigrated) { settings.accent = "crimson"; settings.accentMigr
         localStorage.setItem("mivo-watched", "[]");
         localStorage.setItem("mivo-not-interested", "[]");
         localStorage.setItem("mivo-fav-characters", "[]");
+        localStorage.setItem("mivo-ep-watched", "{}");
         watchedCache.refs = null;
         toast(t("libraryCleared"), "trash"); render();
       }),
