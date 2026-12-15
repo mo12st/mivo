@@ -119,9 +119,11 @@ kbd{font:600 11px Manrope,sans-serif;background:rgba(255,255,255,.07);border-rad
 .acts{display:flex;gap:10px;flex-wrap:wrap;margin-top:6px}
 .acts.sub{gap:8px;margin-top:10px;align-items:center}
 .acts.sub .sel{height:34px;border-radius:9px}
-.dots{position:absolute;bottom:20px;inset-inline-start:clamp(24px,4vw,52px);display:flex;gap:7px}
-.dots button{width:8px;height:8px;border-radius:8px;border:0;background:rgba(255,255,255,.3);padding:0;transition:all .3s var(--ease)}
-.dots button.on{width:26px;background:var(--red)}
+.dots{position:absolute;z-index:2;bottom:16px;left:50%;transform:translateX(-50%);display:flex;gap:7px;padding:7px 10px;border-radius:999px;background:rgba(16,16,18,.38)}
+.dots button{width:9px;height:9px;border-radius:9px;border:0;background:rgba(255,255,255,.45);padding:0;cursor:pointer;transition:all .3s var(--ease)}
+.dots button:hover{background:rgba(255,255,255,.8)}
+.dots button.on{width:28px;background:var(--red)}
+.dots button:focus-visible{outline:2px solid #fff;outline-offset:2px}
 /* rows */
 .rh{display:flex;justify-content:space-between;align-items:center;margin:38px 0 14px}
 .rh h2{margin:0;font-size:18px;font-weight:800;letter-spacing:-.01em}
@@ -860,14 +862,15 @@ body.density-compact .grp{margin-bottom:12px}
 /* v0.5.9 ultra-light home (Core 2 Duo): text hero, capped DOM,
    offscreen rails/cards skipped by content-visibility, posters
    deferred + staggered by the JS queue (max 4, small size). */
-/* hero backdrop (v0.9.7): one medium image, cover, shade for text.
-   Placeholder (all candidates 404) aligns its title to the empty
-   side like the old slides, so the panel is never blank. */
+/* hero carousel (v1.0.6): rotating image-only slides + dots, no
+   text overlay. Hidden slides load lazy/low; placeholder title is
+   hidden so a slide is image (or designed gradient) only. */
 .spot-lite{height:auto;min-height:230px;background:linear-gradient(120deg,#28282D,#101012 70%)}
 .spot-lite .sc{position:relative;width:min(640px,100%);padding:34px clamp(24px,4vw,52px)}
 .spot-hero{height:clamp(320px,44vh,440px)}
 .spot-hero .art img{object-position:center 20%}
 .spot-img{display:block;width:100%;height:100%;padding:0;border:0;background:none;cursor:pointer}.spot-img .art{height:100%}.spot-hero .art-ph b,.spot-hero .art-ph small{display:none}
+.spot-img:focus-visible{outline:2px solid var(--red);outline-offset:-2px}
 .rail{}
 .lazy-rail{min-height:calc(var(--card-w)*1.5 + 150px)}
 

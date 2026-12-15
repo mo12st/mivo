@@ -1595,11 +1595,13 @@ const rememberArt = (url) => {
   } catch { /* quota: session cache still works */ } }, 1500);
 };
 window.artOk = (el) => { el.classList.add("ok"); rememberArt(el.currentSrc || el.src); };
-const artImg = (i, backdrop, cls = "", priority = false) => {
+const artImg = (i, backdrop, cls = "", priority = false, low = false) => {
   const [first, ...rest] = artCandidates(i, backdrop);
   if (!first) return "";
   const known = artKnown.has(first);
-  return `<img class="deferred-art${known ? " ok" : ""}${cls ? " " + cls : ""}" loading="eager" decoding="async" fetchpriority="high"${priority ? ' data-priority="1"' : ""} alt="" src="${esc(first)}" data-fallbacks="${esc(JSON.stringify(rest))}" onload="artOk(this)" onerror="imgFallback(this)">`;
+  // low = off-screen hero slides: lazy + low priority so only the
+  // visible slide competes for bandwidth/decode on the Core 2 Duo.
+  return `<img class="deferred-art${known ? " ok" : ""}${cls ? " " + cls : ""}" loading="${low ? "lazy" : "eager"}" decoding="async" fetchpriority="${low ? "low" : "high"}"${priority ? ' data-priority="1"' : ""}${low ? ' data-defer="1"' : ""} alt="" src="${esc(first)}" data-fallbacks="${esc(JSON.stringify(rest))}" onload="artOk(this)" onerror="imgFallback(this)">`;
 };
 // Prefetch: warm the browser cache for posters of items we hold but
 // have not painted yet (next grid page, rails below the fold), at low
@@ -1637,6 +1639,7 @@ function scheduleArtwork(root = document) {
   let visible = 0;
   imgs.forEach((el) => {
     if (el.complete && el.naturalWidth) { window.artOk(el); return; }
+    if (el.dataset.defer) return; // hidden hero slide: stays lazy/low
     const r = el.getBoundingClientRect();
     const near = r.bottom > -300 && r.top < vh + 300 && r.right > -300 && r.left < vw + 300;
     if (near || el.dataset.priority) { el.loading = "eager"; el.fetchPriority = "high"; visible++; }
@@ -1644,12 +1647,12 @@ function scheduleArtwork(root = document) {
   });
   renderLog(`posters instant visible=${visible} total=${imgs.length}`);
 }
-const art = (i, backdrop, priority = false) => {
+const art = (i, backdrop, priority = false, low = false) => {
   const [g1, g2] = phGrad(i.title);
   return `<div class="art"><div class="art-ph" style="--ph1:${g1};--ph2:${g2}" aria-hidden="true">
     <b>${esc(i.title || "")}</b>
     ${i.year || i.genres?.length ? `<small>${esc([i.year, ...(i.genres || []).slice(0, 2)].filter(Boolean).join(" · "))}</small>` : ""}
-    </div>${artImg(i, backdrop, "", priority)}</div>`;
+    </div>${artImg(i, backdrop, "", priority, low)}</div>`;
 };
 const meta = (i) => `<div class="meta">${i.rating ? `<span class="rate">${ic("star","f")}${esc(i.rating)}</span>` : ""}${i.year ? `<span>${esc(i.year)}</span>` : ""}<span>${kindLabel(i)}</span>${i.runtime ? `<span>${esc(i.runtime)}</span>` : ""}${i.genres?.length ? `<span>${esc(i.genres.slice(0,3).join(" · "))}</span>` : ""}</div>`;
 const wlBtn = (i) => { const on = inList(i.id);
@@ -2097,23 +2100,31 @@ let homePersonalToken = 0;
 function vHome() {
   const t0 = performance.now();
   renderLog(`home build start items=${allItems.length}`);
-  // Hero: ONE featured title with ONE backdrop image — no slides/
-  // dots/rotation (the 4 stacked slides were part of the renderer
-  // death on the Core 2 Duo; a single medium backdrop is not).
-  // Pick a title that actually has artwork: backdrop first, then
-  // poster, so the hero never renders as an empty panel. If every
-  // candidate 404s, art() walks backdrop -> poster -> logo ->
-  // constructed metahub URLs and finally the designed placeholder.
+  // Hero: rotating image-only carousel (user request: several
+  // heroes that change, image only, dots). Up to 5 distinct titles
+  // that actually have artwork — backdrop first, then poster — so a
+  // slide never renders as an empty panel. If every candidate 404s,
+  // art() walks backdrop -> poster -> logo -> constructed metahub
+  // URLs and finally the designed placeholder. Only the visible
+  // slide loads eager/high; hidden slides are lazy/low (Core 2 Duo).
   const heroPool = hideNotInt(allItems.filter((i) => i.overview));
-  const spot = [heroPool.find((i) => i.backdrop_url)
-    || heroPool.find((i) => i.poster_url) || heroPool[0]].filter(Boolean);
+  const spot = [], spotSeen = new Set();
+  for (const pass of [(i) => i.backdrop_url, (i) => i.poster_url, () => true]) {
+    for (const i of heroPool) {
+      if (spot.length >= 5) break;
+      const key = normHistId(i.id) || String(i.title || "").toLowerCase();
+      if (!pass(i) || spotSeen.has(key)) continue;
+      spotSeen.add(key); spot.push(i);
+    }
+    if (spot.length >= 5) break;
+  }
+  if (spot.length) spIdx = ((spIdx % spot.length) + spot.length) % spot.length;
   const hist = continueWatching(8);
   const byRating = [...allItems].sort((a, b) => ratingNum(b) - ratingNum(a)).slice(0, 8);
   const recent = [...allItems].sort((a, b) => yearNum(b) - yearNum(a)).slice(0, 8);
-  const i = spot[0];
-  // Hero is image only (user request): no title/overview/buttons overlay.
-  // Whole image opens details; aria-label carries title for a11y.
-  const html = i ? `<section class="spot spot-hero" id="spot"><button class="spot-img" data-a="open" data-id="${esc(i.id)}" data-type="${esc(i.media_type)}" aria-label="${esc(i.title)}">${art(i, true, true)}</button></section>` : "";
+  // No title/overview/buttons overlay. Whole image opens details;
+  // aria-label carries the title for a11y. Dots switch slides.
+  const html = spot.length ? `<section class="spot spot-hero" id="spot" aria-roledescription="carousel">${spot.map((i, k) => `<div class="slide${k === spIdx ? " on" : ""}" aria-hidden="${k !== spIdx}"><button class="spot-img" data-a="open" data-id="${esc(i.id)}" data-type="${esc(i.media_type)}" aria-label="${esc(i.title)}" tabindex="${k === spIdx ? 0 : -1}">${art(i, true, k === spIdx, k !== spIdx)}</button></div>`).join("")}${spot.length > 1 ? `<div class="dots">${spot.map((i, k) => `<button data-a="spot" data-i="${k}" class="${k === spIdx ? "on" : ""}" aria-label="${esc(i.title)}"${k === spIdx ? ' aria-current="true"' : ""}></button>`).join("")}</div>` : ""}</section>` : "";
   // Personalized rows (affinity/picks/because/wrapped) are NOT built
   // in first paint: v0.6.0 defers them to idle time, chunked with
   // yields, into #home-personal. They were the heaviest synchronous
@@ -2237,16 +2248,44 @@ function setupLazyRails() {
   }, { root: $("#view"), rootMargin: "700px" });
   els.forEach((el) => io.observe(el));
 }
+// Paint the active hero slide + dot in place (no rerender, so
+// switching slides never resets home scroll). The newly visible
+// slide's image is promoted from lazy/low to eager/high.
+function paintSpot(s) {
+  $$(".slide", s).forEach((e, k) => {
+    const on = k === spIdx;
+    e.classList.toggle("on", on);
+    e.setAttribute("aria-hidden", String(!on));
+    const btn = e.querySelector(".spot-img");
+    if (btn) btn.tabIndex = on ? 0 : -1;
+    if (on) {
+      const img = e.querySelector("img.deferred-art");
+      if (img && img.dataset.defer) {
+        delete img.dataset.defer;
+        img.loading = "eager"; img.fetchPriority = "high";
+      }
+    }
+  });
+  $$(".dots button", s).forEach((e, k) => {
+    e.classList.toggle("on", k === spIdx);
+    if (k === spIdx) e.setAttribute("aria-current", "true");
+    else e.removeAttribute("aria-current");
+  });
+}
 function startSpot() {
   clearInterval(spTimer);
-  if (reducedMotion() || !settings.spotlightRotate) return;
   const s = $("#spot"); if (!s) return;
   const n = $$(".slide", s).length; if (n < 2) return;
+  spIdx = ((spIdx % n) + n) % n;
+  paintSpot(s);
+  if (reducedMotion() || !settings.spotlightRotate) return;
   spTimer = setInterval(() => {
-    if (s.matches(":hover")) return;
+    // Pause while the user is interacting with the hero or the
+    // window is hidden; resume on the next tick.
+    if (document.hidden || s.matches(":hover")
+        || (s.contains(document.activeElement) && document.activeElement.matches(":focus-visible"))) return;
     spIdx = (spIdx + 1) % n;
-    $$(".slide", s).forEach((e, k) => e.classList.toggle("on", k === spIdx));
-    $$(".dots button", s).forEach((e, k) => e.classList.toggle("on", k === spIdx));
+    paintSpot(s);
   }, 7000);
 }
 
@@ -7712,7 +7751,7 @@ document.addEventListener("click", async (e) => {
     keys: () => shortcuts(),
     close: () => closeModal(),
     confirm: () => { closeModal(); confirmCb?.(); },
-    spot: () => { spIdx = +el.dataset.i; render(); },
+    spot: () => { spIdx = +el.dataset.i; const s = $("#spot"); if (s) { paintSpot(s); startSpot(); } },
     car: () => {
       const car = el.closest(".rh")?.nextElementSibling;
       if (car) car.scrollBy({ left: (settings.lang === "ar" ? -1 : 1) * +el.dataset.d * car.clientWidth * 0.8, behavior: "smooth" });
