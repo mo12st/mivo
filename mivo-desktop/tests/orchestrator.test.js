@@ -34,8 +34,8 @@ test("normalizeSource rejects non-http and tags container/seekable", () => {
   assert.equal(O.normalizeSource(null, "a"), null);
   const h = src("https://cdn.example/v.m3u8");
   assert.equal(h.container, "hls"); assert.equal(h.seekable, true);
-  const e = O.normalizeSource({ url: "https://p.example/e", kind: "embed" }, "b");
-  assert.equal(e.seekable, false);
+  // Embed pages are extractor inputs, never playable sources.
+  assert.equal(O.normalizeSource({ url: "https://p.example/e", kind: "embed" }, "b"), null);
 });
 
 test("duplicate sources dedupe by URL, provenance kept", () => {
@@ -73,7 +73,7 @@ test("discovery concurrency is bounded", async () => {
   assert.ok(peak <= 3, `peak ${peak}`);
 });
 
-test("source selection: quality, cap, dub, embed policy, downgrade flag", () => {
+test("source selection: quality, cap, dub, no-embed rule, downgrade flag", () => {
   const pool = [
     src("https://cdn.example/240.mp4", { qualityNum: 240 }),
     src("https://cdn.example/1080.mp4", { qualityNum: 1080 }),
@@ -84,9 +84,10 @@ test("source selection: quality, cap, dub, embed policy, downgrade flag", () => 
   const dubbed = src("https://cdn.example/dub.mp4", { qualityNum: 480, audioLang: "ar" });
   assert.equal(O.selectSource([...pool, dubbed], { preferredAudio: "ar" }).source, dubbed);
   assert.equal(O.selectSource(pool, { minQuality: 2160 }).downgraded, true);
-  const embedOnly = [O.normalizeSource({ url: "https://p.example/e", kind: "embed" }, "b")];
-  assert.equal(O.selectSource(embedOnly, { allowEmbedFallback: false }), null);
-  assert.ok(O.selectSource(embedOnly));
+  const embedOnly = [{ url: "https://p.example/e", kind: "embed", quality: 1080 }];
+  assert.equal(O.selectSource(embedOnly), null);
+  // Even an explicit allowEmbedFallback cannot revive an embed.
+  assert.equal(O.selectSource(embedOnly, { allowEmbedFallback: true }), null);
 });
 
 test("playback recovery: bounded retries, position preserved, no repeats", () => {

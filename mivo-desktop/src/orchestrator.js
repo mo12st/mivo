@@ -82,7 +82,11 @@
   function normalizeSource(raw, adapterId) {
     if (!raw || typeof raw.url !== "string" || !/^https?:\/\//i.test(raw.url))
       return null;
-    const kind = raw.kind === "embed" ? "embed" : "direct";
+    // CloudStream model: an embed page is an extractor input, not
+    // a playable source. It never enters the source model; only
+    // the direct stream extraction resolves from it does.
+    if (raw.kind === "embed") return null;
+    const kind = "direct";
     const url = raw.url;
     const hls = !!raw.hls || /\.m3u8(\?|$)/i.test(raw.rawUrl || url);
     return {
@@ -90,9 +94,8 @@
       id: `${adapterId || raw.adapterId || "unknown"}|${url}`,
       adapterId: adapterId || raw.adapterId || "unknown",
       kind, url, hls,
-      container: hls ? "hls" : /\.mp4(\?|$)/i.test(raw.rawUrl || url) ? "mp4"
-        : kind === "embed" ? "embed" : "stream",
-      seekable: kind === "direct",
+      container: hls ? "hls" : /\.mp4(\?|$)/i.test(raw.rawUrl || url) ? "mp4" : "stream",
+      seekable: true,
       quality: Number(raw.qualityNum) || 0,
       audioLang: raw.audioLang || "original",
       order: raw.order ?? 99,
@@ -175,17 +178,19 @@
     qualityCap: 9999,
     preferredAudio: "original",
     minQuality: 0,
-    allowEmbedFallback: true,
+    allowEmbedFallback: false,
   };
   function selectSource(sources, policy = {}, score = () => 0, triedIds = new Set()) {
     const p = { ...DEFAULT_POLICY, ...policy };
+    // Hard rule, not a policy knob: embed pages never play. Even
+    // a caller passing allowEmbedFallback:true cannot revive them.
     const pool = (sources || []).filter((s) => s?.url && !triedIds.has(s.id ?? s.url)
-      && (p.allowEmbedFallback || s.kind !== "embed"));
+      && s.kind !== "embed");
     if (!pool.length) return null;
     const audioRank = (s) => p.preferredAudio !== "original"
       && s.audioLang === p.preferredAudio ? 1 : 0;
     const qScore = (s) => {
-      const q = s.quality || (s.kind === "embed" ? 720 : 480);
+      const q = s.quality || 480;
       return q <= p.qualityCap ? q : p.qualityCap - (q - p.qualityCap) / 4;
     };
     const ranked = [...pool].sort((a, b) =>
@@ -194,7 +199,7 @@
         - (qScore(a) + score(a) + (a.kind === "direct" ? 90 : a.native ? 35 : 0))) ||
       ((a.order ?? 99) - (b.order ?? 99)));
     const best = ranked[0];
-    const effQ = best.quality || (best.kind === "embed" ? 720 : 480);
+    const effQ = best.quality || 480;
     return { source: best, downgraded: effQ < p.minQuality, alternatives: ranked.length - 1 };
   }
 

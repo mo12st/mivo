@@ -726,8 +726,10 @@ async fn get_streams(base_url: String, media_type: String, id: String) -> Result
 // Provider engine: curated native re-implementations of CloudStream
 // sources (search + links over plain HTTP) plus a generic best-effort
 // engine for repository extensions whose icon reveals their domain.
-// Embed links are played in an iframe by the frontend (WebView2 is a
-// real browser), never faked as direct streams.
+// CloudStream model, strictly: a provider returns embed pages, the
+// extractor registry (load_extractor) resolves each to direct
+// streams, and ONLY those reach the frontend. No server player is
+// ever rendered — there is no embed fallback anywhere.
 
 #[derive(Debug, Clone, Serialize)]
 pub struct ProviderResult {
@@ -1121,18 +1123,25 @@ fn quality_of_url(url: &str) -> Option<String> {
     None
 }
 
-// ---------- stream extraction: video only, no embed UI ----------
-// The user asked for just the video from the server, played in Mivo's
-// own player. So embed pages are opened server-side and mined for the
-// direct .m3u8/.mp4: iframe chains are followed with browser headers
-// and Referer, JS configs are scanned through decoding layers
-// (escaped slashes/unicode, base64 blobs, atob(), Dean Edwards
-// eval-packed scripts), and known gate APIs are followed (data-api
-// JSON src, window.CFG playerUrl + metaApi stream host). Direct
-// streams carry the page they came from as `referer`; the frontend
-// plays them through the local mivo-stream proxy (below) so CDN
-// Referer/CORS checks pass. The iframe embed remains only as a
-// fallback when extraction finds nothing.
+// ---------- extractor registry: CloudStream architecture ----------
+// How CloudStream organizes servers (library/.../utils/ExtractorApi.kt):
+// a provider's loadLinks hands embed URLs to loadExtractor(url,
+// referer, subtitleCallback, callback), which dispatches by host to
+// a registered ExtractorApi (name + mainUrl + requiresReferer; exact
+// host match first, then a fuzzy mirror-domain match), and the
+// extractor emits ExtractorLink { source, name, url, referer,
+// quality, headers, type: VIDEO|M3U8|DASH } — direct streams only,
+// played by CloudStream's own ExoPlayer. An embed page is never
+// displayed. This is that architecture in Rust:
+//   EXTRACTORS      registry table (name, main hosts, referer)
+//   load_extractor  dispatch: exact host -> fuzzy mirror -> generic
+//   specialized     YouTube (trailers), Doodstream, Streamtape
+//   generic         iframe/gate chains + JS-config mining through
+//                   decoding layers (base64, atob(), eval-packed),
+//                   data-api JSON, window.CFG/metaApi, apiToken API
+// Direct streams carry their page as `referer`; the frontend plays
+// them through the local mivo-stream proxy so CDN checks pass.
+// Extraction failure = that server contributes nothing. Ever.
 
 fn unescape_js(t: &str) -> String {
     t.replace("\\/", "/")
@@ -1565,7 +1574,7 @@ fn resolve_embed<'a>(
         // Ungated vidsrc-style player: window.CONFIG carries an
         // apiToken; the stream API then returns playlist URLs over
         // plain HTTP. (Gated pages mint the token via Turnstile in a
-        // real browser — reqwest cannot, and we fall back to embed.)
+        // real browser — reqwest cannot; that server is dropped.)
         if let Some(token) = json_string_value(&body, "apiToken") {
             if !token.is_empty() {
                 if let Some(base) = json_string_value(&body, "streamBase") {
@@ -1649,60 +1658,6 @@ fn resolve_embed<'a>(
         out
     })
 }
-
-/// Extract just the video stream(s) from an embed/server page so the
-/// frontend can play them in Mivo's own player. Empty = extraction
-/// failed and the caller falls back to the iframe embed.
-/// Detect a dead embed ("MEDIA NOT FOUND" and friends) server-side:
-/// the iframe is cross-origin so JS can never read that text.
-/// Returns "not-found" only on a strong signal, else "unknown" —
-/// unknown must never interrupt a server that might be playing.
-#[tauri::command]
-async fn probe_embed(url: String) -> String {
-    if !url.starts_with("https://") && !url.starts_with("http://") {
-        return "unknown".to_string();
-    }
-    // Restricted-domain embeds decide by the embedding page's
-    // Referer: the WebView sends tauri.localhost, so probe with the
-    // same referer or the restriction page never shows up here.
-    match fetch_page_ref(&url, Some("http://tauri.localhost/")).await {
-        Ok(html) => {
-            let low = html.to_lowercase();
-            const DEAD: &[&str] = &[
-                "media not found", "file not found", "video not found",
-                "no media found", "media was deleted", "file was deleted",
-                "video was deleted", "this video is unavailable",
-                "video unavailable", "content not found",
-                // The exact dead page from the JoJo S6 screenshot:
-                "no content available", "please check back later",
-                "content unavailable", "no sources available",
-                "no stream available", "no video available",
-                "episode not found", "title not found",
-                "not available yet", "this title is not available",
-                "no playable", "stream not found", "source not found",
-                // The white "Video embed restricted for this domain"
-                // page (Re:Zero screenshot): the server refuses to
-                // play inside Mivo's domain at all — dead for us.
-                "embed restricted", "restricted for this domain",
-                "embedding is restricted", "embedding is disabled",
-                "embedding is not allowed", "not allowed to embed",
-                "domain not allowed", "domain is not allowed",
-                "playback restricted", "playback is restricted",
-                "cannot be played here", "can't be played here",
-                "not available in your region", "geo restricted",
-                "georestricted", "region restricted",
-            ];
-            if DEAD.iter().any(|p| low.contains(p)) {
-                "not-found".to_string()
-            } else {
-                "unknown".to_string()
-            }
-        }
-        Err(e) if e == "HTTP 404" || e == "HTTP 410" => "not-found".to_string(),
-        Err(_) => "unknown".to_string(),
-    }
-}
-
 
 /// MAL score/details for one anime id (v1.1.4). The WebView fetch
 /// to Jikan alone kept failing (rate limit / network) and the card
@@ -1877,13 +1832,199 @@ async fn find_season_trailer(
     best.map(|(_, id)| id)
 }
 
+
+// ---------- extractor registry (loadExtractor dispatch) ----------
+
+struct ExtractorSpec {
+    name: &'static str,
+    /// Main hosts, CloudStream ExtractorApi.mainUrl equivalents.
+    hosts: &'static [&'static str],
+    requires_referer: bool,
+}
+
+const EXTRACTORS: &[ExtractorSpec] = &[
+    ExtractorSpec { name: "YouTube", hosts: &["youtube.com", "youtube-nocookie.com", "youtu.be"], requires_referer: false },
+    ExtractorSpec { name: "Doodstream", hosts: &["doodstream.com", "dood.to", "dood.so", "dood.la", "dood.pm", "dood.sh", "dood.watch", "dood.wf", "dood.yt", "dood.cx", "d0000d.com", "d000d.com", "doods.pro"], requires_referer: true },
+    ExtractorSpec { name: "Streamtape", hosts: &["streamtape.com", "streamtape.net", "streamtape.to", "strtape.cloud", "strtpe.link"], requires_referer: true },
+    ExtractorSpec { name: "MixDrop", hosts: &["mixdrop.co", "mixdrop.to", "mixdrop.bz", "mixdrop.ch", "mixdrop.ag", "mixdrop.ps", "mdy48tn97.com"], requires_referer: true },
+    ExtractorSpec { name: "Filemoon", hosts: &["filemoon.sx", "filemoon.in", "filemoon.to", "byse.sx"], requires_referer: true },
+    ExtractorSpec { name: "Mp4Upload", hosts: &["mp4upload.com"], requires_referer: true },
+    ExtractorSpec { name: "Vidsrc", hosts: &["vidsrc.to", "vidsrc.sh", "vidsrc.xyz", "vidsrc.cc", "vidsrc.net", "vidsrc.in", "2embed.cc", "multiembed.mov", "streamingnow.mov"], requires_referer: true },
+    ExtractorSpec { name: "Vid3rb", hosts: &["video.vid3rb.com", "vid3rb.com"], requires_referer: true },
+    ExtractorSpec { name: "VidTube", hosts: &["down.vidtube.one", "vidtube.one"], requires_referer: true },
+];
+
+fn extractor_for(url: &str) -> Option<&'static ExtractorSpec> {
+    let host = host_of(url);
+    // Exact / subdomain match first (CloudStream: mainUrl prefix).
+    for spec in EXTRACTORS {
+        if spec.hosts.iter().any(|h| host == *h || host.ends_with(&format!(".{h}"))) {
+            return Some(spec);
+        }
+    }
+    // Mirror domains (doodstream mirrors move TLDs constantly):
+    // same registrable label under another TLD, like CloudStream's
+    // fuzzy partial-ratio pass.
+    let label = host.split('.').next().unwrap_or("");
+    if label.len() >= 5 {
+        for spec in EXTRACTORS {
+            if spec.hosts.iter().any(|h| h.split('.').next() == Some(label)) {
+                return Some(spec);
+            }
+        }
+    }
+    None
+}
+
+fn direct_stream(internal: &str, name: &str, url: String,
+                 quality: Option<String>, referer: &str) -> ProviderStream {
+    ProviderStream {
+        provider: internal.to_string(),
+        name: name.to_string(),
+        quality: quality.or_else(|| quality_of_url(&url)),
+        url,
+        kind: "direct".to_string(),
+        referer: Some(referer.to_string()),
+    }
+}
+
+/// YouTube extractor (trailers): innertube player API with mobile
+/// clients, which return plain muxed format URLs (no cipher).
+/// Only formats carrying both audio+video are emitted — a silent
+/// adaptive video track is never passed off as the trailer.
+async fn extract_youtube(url: &str, internal: &str) -> Vec<ProviderStream> {
+    let id = url.split("v=").nth(1)
+        .or_else(|| url.split("/embed/").nth(1))
+        .or_else(|| url.split("youtu.be/").nth(1))
+        .map(|t| t.chars().take_while(|c| c.is_ascii_alphanumeric() || *c == '-' || *c == '_')
+            .collect::<String>())
+        .unwrap_or_default();
+    if id.len() != 11 {
+        return Vec::new();
+    }
+    let clients: [(&str, &str, &str); 2] = [
+        ("ANDROID", "19.09.37", "com.google.android.youtube/19.09.37 (Linux; U; Android 11) gzip"),
+        ("IOS", "19.09.3", "com.google.ios.youtube/19.09.3 (iPhone14,3; U; CPU iOS 15_6 like Mac OS X)"),
+    ];
+    for (client_name, client_version, ua) in clients {
+        let body = serde_json::json!({
+            "context": { "client": {
+                "clientName": client_name, "clientVersion": client_version,
+                "hl": "en", "gl": "US" } },
+            "videoId": id,
+            "playbackContext": { "contentPlaybackContext": { "html5Preference": "HTML5_PREF_WANTS" } },
+        });
+        let Ok(client) = provider_client() else { continue };
+        let Ok(resp) = client
+            .post("https://www.youtube.com/youtubei/v1/player?prettyPrint=false")
+            .header("Content-Type", "application/json")
+            .header("User-Agent", ua)
+            .header("X-YouTube-Client-Name", if client_name == "ANDROID" { "3" } else { "5" })
+            .header("X-YouTube-Client-Version", client_version)
+            .json(&body)
+            .send().await else { continue };
+        let Ok(data) = resp.json::<Value>().await else { continue };
+        let Some(streaming) = data.get("streamingData") else { continue };
+        let mut out: Vec<ProviderStream> = Vec::new();
+        if let Some(hls) = streaming.get("hlsManifestUrl").and_then(|v| v.as_str()) {
+            out.push(direct_stream(internal, "YouTube", hls.to_string(),
+                Some("720p".to_string()), url));
+        }
+        if let Some(formats) = streaming.get("formats").and_then(|v| v.as_array()) {
+            for f in formats {
+                let Some(u) = f.get("url").and_then(|v| v.as_str()) else { continue };
+                let height = f.get("height").and_then(|v| v.as_i64()).unwrap_or(0);
+                out.push(direct_stream(internal, "YouTube", u.to_string(),
+                    if height > 0 { Some(format!("{height}p")) } else { None }, url));
+            }
+        }
+        if !out.is_empty() {
+            out.sort_by_key(|s| std::cmp::Reverse(
+                s.quality.as_deref().and_then(|q| q.trim_end_matches('p').parse::<i64>().ok()).unwrap_or(0)));
+            return out;
+        }
+    }
+    Vec::new()
+}
+
+/// Doodstream extractor: /e/{id} page -> /pass_md5/{hash}/{token}
+/// -> CDN base URL + token/expiry (CloudStream DoodExtractor flow).
+async fn extract_dood(url: &str, internal: &str, referer: Option<&str>) -> Vec<ProviderStream> {
+    let Ok(html) = fetch_page_ref(url, referer).await else { return Vec::new() };
+    let Some(at) = html.find("/pass_md5/") else { return Vec::new() };
+    let rest = &html[at..];
+    let path: String = rest.chars()
+        .take_while(|c| !matches!(c, '"' | '\'' | '<' | '>' | ' ' | ')'))
+        .collect();
+    let token = path.rsplit('/').next().unwrap_or("").to_string();
+    if token.is_empty() {
+        return Vec::new();
+    }
+    let Some(pass_url) = absolutize(url, &path) else { return Vec::new() };
+    let Ok(base) = fetch_page_ref(&pass_url, Some(url)).await else { return Vec::new() };
+    let base = base.trim();
+    if !base.starts_with("http") {
+        return Vec::new();
+    }
+    let expiry = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis()).unwrap_or(0);
+    vec![direct_stream(internal, "Doodstream",
+        format!("{base}1234567890?token={token}&expiry={expiry}"),
+        None, url)]
+}
+
+/// Streamtape extractor: the get_video URL is assembled in page JS;
+/// when a complete one is present in any decoding layer, take it.
+async fn extract_streamtape(url: &str, internal: &str, referer: Option<&str>) -> Vec<ProviderStream> {
+    let Ok(html) = fetch_page_ref(url, referer).await else { return Vec::new() };
+    for layer in decode_layers(&html) {
+        if let Some(at) = layer.find("get_video?") {
+            let tail: String = layer[at..].chars()
+                .take_while(|c| !matches!(c, '"' | '\'' | '<' | '>' | ' ' | ')'))
+                .collect();
+            if tail.contains("token=") {
+                if let Some(u) = absolutize(url, &format!("/{tail}")) {
+                    return vec![direct_stream(internal, "Streamtape", u, None, url)];
+                }
+            }
+        }
+    }
+    Vec::new()
+}
+
+/// loadExtractor: dispatch an embed/server page to its registered
+/// extractor (exact host, then mirror label), falling back to the
+/// generic chain miner. Returns direct streams ONLY — an empty
+/// result means this server does not play, never an embed fallback.
+async fn load_extractor(url: &str, internal: &str,
+                        referer: Option<&str>) -> Vec<ProviderStream> {
+    if let Some(spec) = extractor_for(url) {
+        let found = match spec.name {
+            "YouTube" => extract_youtube(url, internal).await,
+            "Doodstream" => extract_dood(url, internal, referer).await,
+            "Streamtape" => extract_streamtape(url, internal, referer).await,
+            _ => Vec::new(),
+        };
+        if !found.is_empty() {
+            return found;
+        }
+        // Registered host but specialized flow found nothing: the
+        // generic miner still gets its chance (packed scripts,
+        // gate APIs) before the server is dropped.
+        let _ = spec.requires_referer;
+    }
+    let mut visited = std::collections::HashSet::new();
+    resolve_embed(url, internal, referer, 0, &mut visited).await
+        .into_iter().filter(|s| s.kind == "direct").collect()
+}
+
 #[tauri::command]
 async fn extract_stream(url: String) -> Result<Vec<ProviderStream>, String> {
     if !url.starts_with("https://") && !url.starts_with("http://") {
         return Err("Stream page URL must start with http:// or https://".to_string());
     }
-    let mut visited = std::collections::HashSet::new();
-    let streams = resolve_embed(&url, "Server", None, 0, &mut visited).await;
+    let streams = load_extractor(&url, "Server", None).await;
     if streams.is_empty() {
         return Err("No direct stream found on this server".to_string());
     }
@@ -1920,8 +2061,8 @@ async fn generic_links(
                 if streams.is_empty() && gates.is_empty() {
                     continue;
                 }
-                // Video only: mine embed iframes for their direct
-                // stream; keep the iframe itself only as fallback.
+                // Video only: every embed iframe goes through the
+                // extractor registry; only direct streams return.
                 let mut out: Vec<ProviderStream> = Vec::new();
                 let mut seen = std::collections::HashSet::new();
                 for s in &streams {
@@ -1931,10 +2072,9 @@ async fn generic_links(
                         out.push(s);
                     }
                 }
-                let mut visited = std::collections::HashSet::new();
-                for s in streams.iter().filter(|s| s.kind == "embed").take(4) {
+                for s in streams.iter().filter(|s| s.kind == "embed").take(8) {
                     let found =
-                        resolve_embed(&s.url, internal, Some(&url), 0, &mut visited).await;
+                        load_extractor(&s.url, internal, Some(&url)).await;
                     for d in found {
                         if seen.insert(d.url.clone()) {
                             out.push(d);
@@ -1942,23 +2082,17 @@ async fn generic_links(
                     }
                 }
                 for target in gates.iter().take(4) {
-                    let found = resolve_embed(target, internal,
-                        Some(&url), 0, &mut visited).await;
+                    let found = load_extractor(target, internal,
+                        Some(&url)).await;
                     for d in found {
                         if seen.insert(d.url.clone()) {
                             out.push(d);
                         }
                     }
                 }
-                for s in &streams {
-                    if s.kind == "embed" && seen.insert(s.url.clone()) {
-                        out.push(s.clone());
-                    }
-                }
                 if out.is_empty() {
                     continue;
                 }
-                out.sort_by_key(|s| if s.kind == "direct" { 0 } else { 1 });
                 out.truncate(16);
                 return Ok(out);
             }
@@ -3962,7 +4096,7 @@ pub fn run() {
             log_line("boot", "setup done");
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![app_log, render_heartbeat, crash_log_file, get_home, get_catalog_page, search_titles, get_details, get_manifest, get_streams, native_providers, provider_search, provider_links, provider_search_ext, provider_links_ext, extract_stream, probe_embed, find_season_trailer, mal_details, fetch_repository, fetch_mega_repositories, cast_photos, search_subtitles, download_subtitle, search_subtitles_free, download_subtitle_free, google_sign_in, google_refresh, open_external, app_info, check_update, download_update, install_update, open_mini_player, mini_payload, mini_progress, mini_close, downloads::download_start, downloads::download_list, downloads::download_pause, downloads::download_resume, downloads::download_cancel, downloads::download_delete, downloads::download_get_dir, downloads::download_set_dir])
+        .invoke_handler(tauri::generate_handler![app_log, render_heartbeat, crash_log_file, get_home, get_catalog_page, search_titles, get_details, get_manifest, get_streams, native_providers, provider_search, provider_links, provider_search_ext, provider_links_ext, extract_stream, find_season_trailer, mal_details, fetch_repository, fetch_mega_repositories, cast_photos, search_subtitles, download_subtitle, search_subtitles_free, download_subtitle_free, google_sign_in, google_refresh, open_external, app_info, check_update, download_update, install_update, open_mini_player, mini_payload, mini_progress, mini_close, downloads::download_start, downloads::download_list, downloads::download_pause, downloads::download_resume, downloads::download_cancel, downloads::download_delete, downloads::download_get_dir, downloads::download_set_dir])
         .build(tauri::generate_context!());
     let app = match app {
         Ok(app) => app,

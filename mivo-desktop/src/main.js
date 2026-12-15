@@ -322,7 +322,7 @@ const STR = {
     clearHistory:"Clear history",clearHistQ:"Clear watch history?",clearHistBody:"This removes every entry from History and your resume points. Your library lists are not affected.",cancel:"Cancel",
     storageFull:"Storage is full — that change could not be saved.",removedHist:"Removed from history",histCleared:"History cleared",today:"Today",yesterday:"Yesterday",earlier:"Earlier",resume:"Resume",remove:"Remove",
     dlSub:"Available offline on this PC.",dlNone:"No downloads yet",dlNoneBody:"Use the Download button on a title or episode and it will be saved here for offline playback, with real progress, pause and resume.",
-    download:"Download",dlFinding:"Finding a downloadable stream…",dlStarted:"Download started",dlAlready:"Already in Downloads",dlEmbedOnly:"This title only has embed servers, so it cannot be downloaded. Try again later or pick another title.",dlStartFail:"Could not start the download",
+    download:"Download",dlFinding:"Finding a downloadable stream…",dlStarted:"Download started",dlAlready:"Already in Downloads",dlEmbedOnly:"No direct stream could be extracted for this title, so it cannot be downloaded. Try again later or pick another title.",dlStartFail:"Could not start the download",
     dlPaused:"Download paused",dlResumed:"Download resumed",dlCancelled:"Download cancelled",dlDeleted:"Download deleted",dlDeleteQ:"Delete this download?",dlDeleteBody:"The downloaded files will be removed from this PC.",
     dlPlayOffline:"Play offline",dlPause:"Pause",dlResume:"Resume",dlCancel:"Cancel download",dlRetry:"Retry",
     dlQueued:"Queued",dlDownloading:"Downloading",dlPausedSt:"Paused",dlCompleted:"Downloaded",dlFailed:"Failed",dlCancelledSt:"Cancelled",
@@ -338,7 +338,7 @@ const STR = {
     langSub:"Interface language.",ifaceLang:"Interface language",ifaceLangBody:"Arabic switches the whole layout to right-to-left.",
     aboutSub:"About MIVO Desktop.",version:"Version",platform:"Platform",
     gpl:"Mivo is free software under the GNU General Public License v3.",
-    trailer:"Trailer",noStream:"No stream available yet for this title",
+    trailer:"Trailer",trailerFail:"Could not extract the trailer into the Mivo player.",noStream:"No stream available yet for this title",
     noStreamBody:"Add a custom stream URL in Settings and it will play when you press Play.",addStream:"Add a stream URL in Settings",
     streamFail:"This stream could not be played. Check the URL in Settings.",
     retry:"Retry",loadFail:"Could not load content. Please try again.",needApp:"The desktop app is required to load content.",loading:"Loading…",
@@ -362,7 +362,7 @@ const STR = {
     moreExt:(n)=>`+${n} more — search to filter`,
     server:(n)=>`Server ${n}`,servers:"Playback servers",
     serversBody:"Built-in servers below actually play movies, series and anime when you press Play. Imported repository extensions further down are Android plugins: their code cannot run on desktop, so Play tries every enabled one through the PC engine (its site is searched natively) and the Sources list shows each plugin\u2019s status.",
-    embedNote:"Plays in the built-in player · may show ads",directNote:"Direct stream · Mivo player",
+    embedNote:"Video extracted for the Mivo player",directNote:"Direct stream · Mivo player",
     serverDesc:"Instant playback server for movies, series and anime.",
     account:"Account",accountSub:"Sign in with Google to use your profile in Mivo.",
     signInGoogle:"Sign in with Google",signOut:"Sign out",signingIn:"Waiting for Google sign-in in your browser…",
@@ -390,7 +390,7 @@ const STR = {
     subNeedKey:"Add your OpenSubtitles API key in Settings → Playback first.",
     autoMiniPlayer:"Automatic mini player",autoMiniPlayerBody:"When you go back or navigate away while watching, keep playing in the mini player. Off: playback just closes. The Mini player button in the player always works.",
     fullscreen:"Fullscreen",fullscreenOnPlay:"Fullscreen when playback starts",fullscreenOnPlayBody:"The window goes fullscreen automatically when you press Play.",
-    embedSubsNote:"Audio and subtitles for this server are inside its own player.",allSourcesFailed:"All servers failed for this title.",notReleasedYet:(d)=>`This episode is not released yet — it airs ${d}.`,
+    embedSubsNote:"Audio and subtitles are handled in the Mivo player.",allSourcesFailed:"All servers failed for this title.",notReleasedYet:(d)=>`This episode is not released yet — it airs ${d}.`,
     srcSummary:(tried,total,found,noDom)=>`Tried ${tried} of ${total} sources · ${found} found streams${noDom?` · ${noDom} with no known site`:""}`,
     srcStillSearching:"Still searching the rest in the background — new streams appear here.",
     stQueued:"Queued",stSearching:"Searching…",stFound:(n)=>`Found ${n} stream${n===1?"":"s"}`,stNoResults:"No match for this title",stFailed:"Site did not respond",stNoDomain:"No known site domain",stGuessed:"guessed domain",stReady:"Ready to play",subAuto:"Arabic subtitles load automatically when available.",subSearching:"Searching subtitles…",currentState:"Current",
@@ -436,7 +436,7 @@ const STR = {
     episodeOpen:"Episode opening behavior",episodeOpenBody:"How episodes and movies open. Cinematic is the dedicated player (it follows “Fullscreen when playback starts”), Watch Page embeds the player beside the episode list and recommendations, Fullscreen always opens fullscreen.",
     modeCinematic:"Cinematic",modeWatch:"Watch Page",modeFullscreen:"Fullscreen",nowPlaying:"Now playing",
     rememberMode:"Remember last playback mode",rememberModeBody:"Switching mode in the player updates the opening behavior above for next time.",
-    audio8d:"8D audio",audio8dBody:"Rotating spatial sound with light reverb, best with headphones. Works in the Mivo player; embed servers keep their own audio.",audio8dIntensity:"8D intensity",audio8dOn:"8D audio on",audio8dOff:"8D audio off",audio8dEmbed:"8D needs the Mivo player — this embed server controls its own audio.",audio8dNext:"8D will apply from the next playback of this title.",
+    audio8d:"8D audio",audio8dBody:"Rotating spatial sound with light reverb, best with headphones. Works in the Mivo player.",audio8dIntensity:"8D intensity",audio8dOn:"8D audio on",audio8dOff:"8D audio off",audio8dEmbed:"8D needs a direct stream in the Mivo player.",audio8dNext:"8D will apply from the next playback of this title.",
     defVolume:"Default volume",rememberVolume:"Remember volume",rememberVolumeBody:"Volume changes in the player become the new default.",
     seekStep:"Seek step",seekStepBody:"How far the seek buttons, arrow keys, double-click and gamepad jump.",secondsUnit:(n)=>`${n}s`,volumeStep:"Volume step",controlsHide:"Hide controls after",controlsHideBody:"Seconds of mouse stillness before player controls fade.",doubleClickSeek:"Double-click to seek",doubleClickSeekBody:"Double-click the left or right side of the video to jump; centre toggles fullscreen. Off: double-click always toggles fullscreen.",
     downloadQuality:"Download quality",downloadQualityBody:"Highest quality a download may use when several are available.",dlFolderQ:"Change download folder?",dlFolderQBody:"New downloads will be saved in the new folder. Existing downloads stay where they are.",
@@ -445,7 +445,7 @@ const STR = {
     exportData:"Export library & history",exportDataBody:"Save My List, favorites, history, bookmarks and resume points as a JSON file.",exportBtn:"Export",importData:"Import library & history",importDataBody:"Merge a previously exported JSON file into this PC's data.",importBtn:"Import",importDone:(n)=>`Imported ${n} entries`,importFail:"That file is not a valid Mivo export.",dataCounts:(a,b,c)=>`${a} in My List · ${b} favorites · ${c} history entries`,
     clearLibrary:"Clear My List & favorites",clearLibraryBody:"Removes saved titles only — history and downloads stay.",clearLibraryQ:"Clear My List and favorites?",libraryCleared:"Library cleared",
     sourceTimeout:"Source timeout",sourceTimeoutBody:"How long each source may take to answer before Mivo moves on. Longer finds more, slower.",prefetchSources:"Prefetch sources",prefetchSourcesBody:"Start searching sources when you open a title, so Play is faster.",
-    embedServers:"Built-in servers",embedServersBody:"Generic embed servers tried alongside other sources.",openExtensions:"Open Extensions",sourcesSummary:(a,b)=>`${a} of ${b} built-in providers enabled`,
+    embedServers:"Built-in servers",embedServersBody:"Generic servers whose video is extracted into the Mivo player. Their own player is never shown.",openExtensions:"Open Extensions",sourcesSummary:(a,b)=>`${a} of ${b} built-in providers enabled`,
     notifyDlDone:"Download finished",notifyDlDoneBody:"Tell me when a download completes.",notifyDlFail:"Download failed",notifyDlFailBody:"Tell me when a download fails.",notifyNewEp:"New episodes",notifyNewEpBody:"Check series in your library for new episodes when Mivo starts.",checkNow:"Check now",newEpFound:(title,ep)=>`New episode: ${title} · ${ep}`,newEpNone:"No new episodes found.",toastSec:"Message duration",toastSecBody:"How long on-screen messages stay visible.",
     confirmDestructive:"Ask before destructive actions",confirmDestructiveBody:"Show a confirmation before clearing data, deleting downloads or resetting.",
     clearHistoryData:"Clear history & resume points",clearHistoryDataBody:"Removes history, resume points, watch log, scene bookmarks and learned skip points.",clearDataQ:"Clear this data?",dataCleared:"Data cleared",
@@ -494,7 +494,7 @@ const STR = {
     clearHistory:"مسح السجل",clearHistQ:"مسح سجل المشاهدة؟",clearHistBody:"ده بيشيل كل عناصر السجل ونقاط الاستكمال. قوائم مكتبتك مش هتتأثر.",cancel:"إلغاء",
     storageFull:"المساحة مليانة — التغيير ده متسجلش.",removedHist:"اتشال من السجل",histCleared:"اتمسح السجل",today:"اليوم",yesterday:"أمس",earlier:"قبل كده",resume:"متابعة",remove:"إزالة",
     dlSub:"متاح دون اتصال على الجهاز ده.",dlNone:"لا توجد تنزيلات بعد",dlNoneBody:"استخدم زرار التنزيل في أي عمل أو حلقة وهيتحفظ هنا للمشاهدة دون اتصال، بتقدم حقيقي وإيقاف واستئناف.",
-    download:"تنزيل",dlFinding:"بندور على رابط قابل للتنزيل…",dlStarted:"بدأ التنزيل",dlAlready:"موجود في التنزيلات بالفعل",dlEmbedOnly:"العمل ده متاح بسيرفرات مضمّنة بس، فمش قابل للتنزيل. جرّب تاني بعدين أو اختار عمل تاني.",dlStartFail:"مقدرناش نبدأ التنزيل",
+    download:"تنزيل",dlFinding:"بندور على رابط قابل للتنزيل…",dlStarted:"بدأ التنزيل",dlAlready:"موجود في التنزيلات بالفعل",dlEmbedOnly:"مقدرناش نستخرج بث مباشر للعمل ده، فمش قابل للتنزيل. جرّب تاني بعدين أو اختار عمل تاني.",dlStartFail:"مقدرناش نبدأ التنزيل",
     dlPaused:"اتوقف التنزيل مؤقتًا",dlResumed:"استؤنف التنزيل",dlCancelled:"اتلغى التنزيل",dlDeleted:"اتحذف التنزيل",dlDeleteQ:"حذف التنزيل ده؟",dlDeleteBody:"الملفات المنزّلة هتتشال من الجهاز ده.",
     dlPlayOffline:"تشغيل دون اتصال",dlPause:"إيقاف مؤقت",dlResume:"استئناف",dlCancel:"إلغاء التنزيل",dlRetry:"إعادة المحاولة",
     dlQueued:"في الانتظار",dlDownloading:"جارٍ التنزيل",dlPausedSt:"متوقف مؤقتًا",dlCompleted:"تم التنزيل",dlFailed:"فشل",dlCancelledSt:"ملغي",
@@ -510,7 +510,7 @@ const STR = {
     langSub:"لغة الواجهة.",ifaceLang:"لغة الواجهة",ifaceLangBody:"العربي بيحوّل التخطيط كله لليمين لليسار.",
     aboutSub:"حول MIVO للكمبيوتر.",version:"الإصدار",platform:"المنصة",
     gpl:"ميفو برنامج حر تحت رخصة GNU العامة الإصدار الثالث.",
-    trailer:"الإعلان",noStream:"لا يوجد بث متاح للعنوان ده لسه",
+    trailer:"الإعلان",trailerFail:"مقدرناش نستخرج الإعلان لمشغل ميفو.",noStream:"لا يوجد بث متاح للعنوان ده لسه",
     noStreamBody:"ضيف رابط بث مخصص في الإعدادات وهيشتغل لما تدوس تشغيل.",addStream:"ضيف رابط بث في الإعدادات",
     streamFail:"مقدرناش نشغّل البث ده. راجع الرابط في الإعدادات.",
     retry:"إعادة المحاولة",loadFail:"مقدرناش نحمّل المحتوى. حاول تاني.",needApp:"لازم تطبيق الكمبيوتر لتحميل المحتوى.",loading:"جارٍ التحميل…",
@@ -534,7 +534,7 @@ const STR = {
     moreExt:(n)=>`+${n} كمان — ابحث للتصفية`,
     server:(n)=>`سيرفر ${n}`,servers:"سيرفرات التشغيل",
     serversBody:"السيرفرات المدمجة اللي تحت دي بتشغّل أفلام ومسلسلات وأنمي فعليًا لما تدوس تشغيل. إضافات المستودعات اللي تحتها إضافات أندرويد: كودها مبيشتغلش على الكمبيوتر، فالتشغيل بيجرّب كل إضافة مفعّلة بمحرك الكمبيوتر (بيبحث في موقعها أصلًا) وقائمة المصادر بتوضّح حالة كل إضافة.",
-    embedNote:"بيشتغل في المشغل المدمج · ممكن تظهر إعلانات",directNote:"بث مباشر · مشغل ميفو",
+    embedNote:"الفيديو بيستخرج لمشغل ميفو",directNote:"بث مباشر · مشغل ميفو",
     serverDesc:"سيرفر تشغيل فوري للأفلام والمسلسلات والأنمي.",
     account:"الحساب",accountSub:"سجّل دخول بجوجل عشان تستخدم ملفك في ميفو.",
     signInGoogle:"تسجيل الدخول بجوجل",signOut:"تسجيل الخروج",signingIn:"مستني تسجيل دخول جوجل في المتصفح…",
@@ -562,7 +562,7 @@ const STR = {
     subNeedKey:"ضيف مفتاح OpenSubtitles في الإعدادات ← التشغيل الأول.",
     autoMiniPlayer:"المشغل المصغر التلقائي",autoMiniPlayerBody:"لما ترجع أو تنقّل وانت بتشاهد، التشغيل يكمل في المشغل المصغر. لو مقفول: التشغيل بيقفل على طول. وزرار المشغل المصغر جوه المشغل شغال دايمًا.",
     fullscreen:"ملء الشاشة",fullscreenOnPlay:"ملء الشاشة عند بدء التشغيل",fullscreenOnPlayBody:"النافذة بتبقى ملء الشاشة تلقائيًا لما تدوس تشغيل.",
-    embedSubsNote:"الصوت والترجمة في السيرفر ده من مشغّله نفسه.",allSourcesFailed:"كل السيرفرات فشلت للعنوان ده.",notReleasedYet:(d)=>`الحلقة دي لسه منزلتش — هتنزل ${d}.`,
+    embedSubsNote:"الصوت والترجمة من مشغل ميفو.",allSourcesFailed:"كل السيرفرات فشلت للعنوان ده.",notReleasedYet:(d)=>`الحلقة دي لسه منزلتش — هتنزل ${d}.`,
     srcSummary:(tried,total,found,noDom)=>`اتجرّب ${tried} من ${total} مصدر · ${found} لقوا روابط${noDom?` · ${noDom} من غير موقع معروف`:""}`,
     srcStillSearching:"لسه بندور في الباقي في الخلفية — الروابط الجديدة هتظهر هنا.",
     stQueued:"في الانتظار",stSearching:"جارٍ البحث…",stFound:(n)=>`لقى ${n} رابط`,stNoResults:"مفيش نتيجة للعنوان ده",stFailed:"الموقع مردّش",stNoDomain:"مفيش دومين معروف للموقع",stGuessed:"دومين متخمّن",stReady:"جاهز للتشغيل",subAuto:"الترجمة العربي بتتحمّل تلقائيًا لو متاحة.",subSearching:"بندور على ترجمة…",currentState:"الحالي",
@@ -608,7 +608,7 @@ const STR = {
     episodeOpen:"طريقة فتح الحلقة",episodeOpenBody:"الحلقات والأفلام بتتفتح إزاي. السينمائي هو المشغل المخصص (وبيتبع «ملء الشاشة عند بدء التشغيل»)، وصفحة المشاهدة بتحط المشغل جنب قائمة الحلقات والأعمال المشابهة، وملء الشاشة بيفتح ملء شاشة دايمًا.",
     modeCinematic:"سينمائي",modeWatch:"صفحة المشاهدة",modeFullscreen:"ملء الشاشة",nowPlaying:"بيتشغّل دلوقتي",
     rememberMode:"تذكّر آخر وضع تشغيل",rememberModeBody:"تبديل الوضع من المشغل بيحدّث طريقة الفتح اللي فوق للمرة الجاية.",
-    audio8d:"صوت 8D",audio8dBody:"صوت محيطي دوّار مع صدى خفيف، أحسن بسماعات. بيشتغل في مشغل ميفو؛ سيرفرات التضمين صوتها منها.",audio8dIntensity:"قوة 8D",audio8dOn:"صوت 8D شغال",audio8dOff:"صوت 8D مقفول",audio8dEmbed:"8D محتاج مشغل ميفو — سيرفر التضمين ده متحكم في صوته.",audio8dNext:"8D هيتطبق من التشغيل الجاي للعنوان ده.",
+    audio8d:"صوت 8D",audio8dBody:"صوت محيطي دوّار مع صدى خفيف، أحسن بسماعات. بيشتغل في مشغل ميفو.",audio8dIntensity:"قوة 8D",audio8dOn:"صوت 8D شغال",audio8dOff:"صوت 8D مقفول",audio8dEmbed:"8D محتاج بث مباشر في مشغل ميفو.",audio8dNext:"8D هيتطبق من التشغيل الجاي للعنوان ده.",
     defVolume:"مستوى الصوت الافتراضي",rememberVolume:"تذكّر مستوى الصوت",rememberVolumeBody:"تغيير الصوت في المشغل يبقى هو الافتراضي الجديد.",
     seekStep:"خطوة التقديم",seekStepBody:"أزرار التقديم والأسهم والنقر المزدوج ويد التحكم بيقفزوا قد إيه.",secondsUnit:(n)=>`${n} ث`,volumeStep:"خطوة الصوت",controlsHide:"إخفاء التحكم بعد",controlsHideBody:"ثواني سكون الماوس قبل ما تحكم المشغل يختفي.",doubleClickSeek:"نقر مزدوج للتقديم",doubleClickSeekBody:"نقر مزدوج على يمين أو شمال الفيديو للقفز؛ النص لملء الشاشة. مقفول: النقر المزدوج دايمًا ملء شاشة.",
     downloadQuality:"جودة التنزيل",downloadQualityBody:"أعلى جودة مسموحة للتنزيل لما يكون فيه أكتر من اختيار.",dlFolderQ:"نغيّر مجلد التنزيلات؟",dlFolderQBody:"التنزيلات الجديدة هتتحفظ في المجلد الجديد. التنزيلات الحالية هتفضل مكانها.",
@@ -617,7 +617,7 @@ const STR = {
     exportData:"تصدير المكتبة والسجل",exportDataBody:"احفظ قائمتي والمفضلة والسجل والمشاهد المحفوظة ونقاط الاستكمال في ملف JSON.",exportBtn:"تصدير",importData:"استيراد المكتبة والسجل",importDataBody:"ادمج ملف JSON اتصدّر قبل كده في بيانات الجهاز ده.",importBtn:"استيراد",importDone:(n)=>`استوردنا ${n} عنصر`,importFail:"الملف ده مش تصدير ميفو صالح.",dataCounts:(a,b,c)=>`${a} في قائمتي · ${b} مفضلة · ${c} في السجل`,
     clearLibrary:"مسح قائمتي والمفضلة",clearLibraryBody:"بيشيل العناوين المحفوظة بس — السجل والتنزيلات بيفضلوا.",clearLibraryQ:"نمسح قائمتي والمفضلة؟",libraryCleared:"اتمسحت المكتبة",
     sourceTimeout:"مهلة المصدر",sourceTimeoutBody:"كل مصدر يستنى قد إيه قبل ما ميفو يكمل. الأطول بيلاقي أكتر بس أبطأ.",prefetchSources:"بحث مسبق في المصادر",prefetchSourcesBody:"ابدأ البحث في المصادر لما تفتح عنوان، عشان التشغيل يبقى أسرع.",
-    embedServers:"السيرفرات المدمجة",embedServersBody:"سيرفرات تضمين عامة بتتجرب جنب باقي المصادر.",openExtensions:"افتح الإضافات",sourcesSummary:(a,b)=>`${a} من ${b} مزود مدمج مفعّل`,
+    embedServers:"السيرفرات المدمجة",embedServersBody:"سيرفرات عامة بيستخرج منها الفيديو لمشغل ميفو. مشغلها هي عمره ما بيظهر.",openExtensions:"افتح الإضافات",sourcesSummary:(a,b)=>`${a} من ${b} مزود مدمج مفعّل`,
     notifyDlDone:"اكتمال التنزيل",notifyDlDoneBody:"بلغني لما تنزيل يخلص.",notifyDlFail:"فشل التنزيل",notifyDlFailBody:"بلغني لما تنزيل يفشل.",notifyNewEp:"حلقات جديدة",notifyNewEpBody:"دور في مسلسلات مكتبتك على حلقات جديدة لما ميفو يبدأ.",checkNow:"دور دلوقتي",newEpFound:(title,ep)=>`حلقة جديدة: ${title} · ${ep}`,newEpNone:"مفيش حلقات جديدة.",toastSec:"مدة الرسائل",toastSecBody:"الرسائل على الشاشة بتفضل ظاهرة قد إيه.",
     confirmDestructive:"اسأل قبل الإجراءات الخطيرة",confirmDestructiveBody:"إظهار تأكيد قبل مسح البيانات أو حذف التنزيلات أو إعادة الضبط.",
     clearHistoryData:"مسح السجل ونقاط الاستكمال",clearHistoryDataBody:"بيشيل السجل ونقاط الاستكمال وسجل الجلسات والمشاهد المحفوظة ونقاط التخطي المتعلمة.",clearDataQ:"نمسح البيانات دي؟",dataCleared:"اتمسحت البيانات",
@@ -796,7 +796,7 @@ const mergeItems = (items) => {
 // user-data keys are never refused (returning a default would let a
 // later save overwrite real data) — they parse once, then cache.
 const STORE_CAPS = { "mivo-home-cache": 600000, "mivo-anime-rows": 600000,
-  "mivo.candidateCache.v2": 512000, "mivo.workingSource": 65536, "mivo.serverStats": 131072,
+  "mivo.candidateCache.v3": 512000, "mivo.workingSource": 65536, "mivo.serverStats": 131072,
   "mivo-update-check": 65536 };
 const storeCache = new Map();
 const store = (k, d) => {
@@ -1347,9 +1347,13 @@ function engineExtensions(item = null) {
     + (!anime && x.animePlugin ? 10 : 0);
   return out.sort((a, b) => rank(a) - rank(b) || a.repoIdx - b.repoIdx);
 }
-// Built-in embed servers keyed by IMDb id (verified responding 2026-12-14:
-// vidsrc.to 200, vidsrc.sh 200, 2embed.cc 200, multiembed.mov 302).
-// Generic labels only on the surface (no source names rule).
+// Built-in extractor inputs keyed by IMDb id (verified responding
+// 2026-12-14). CloudStream model: a provider hands over an embed
+// page, an extractor resolves it to a direct ExtractorLink
+// (m3u8/mp4 + referer), and only that plays — in Mivo's player.
+// The server's own player is NEVER shown, not even as a fallback:
+// if extraction finds nothing, that server simply does not exist
+// as a candidate. Generic labels only (no source names rule).
 const EMBED_SERVERS = [
   { id: "srv-1", n: 1,
     movie: (id) => `https://vidsrc.to/embed/movie/${id}`,
@@ -3106,15 +3110,19 @@ function episodesHtml(item, season, currentEp = null) {
     </div>`;
   }).join("")}</div>`;
 }
+let trailerModalItem = null;
 function openTrailerModal(item) {
   if (!item?.trailer_youtube_id) return;
+  trailerModalItem = item;
   closeTrailerModal();
   const el = document.createElement("div");
   el.className = "trl"; el.id = "trl";
   el.innerHTML = `<div class="trb" role="dialog" aria-modal="true" aria-label="${t("trailer")}">
     <div class="trv"><span class="lbl2">${t("trailer")}</span>
       <button class="xb" data-a="trclose" aria-label="${t("cancel")}">${ic("x")}</button>
-      <iframe src="https://www.youtube-nocookie.com/embed/${encodeURIComponent(item.trailer_youtube_id)}?autoplay=1&rel=0" title="${esc(item.title)} — ${t("trailer")}" allow="autoplay; encrypted-media; fullscreen" allowfullscreen></iframe></div>
+      <button class="trplay" data-a="trailer-play" aria-label="${t("playTrailer")}">
+        <img src="https://i.ytimg.com/vi/${encodeURIComponent(item.trailer_youtube_id)}/hqdefault.jpg" alt="">
+        <span class="dbanner-trailer-ic">${ic("play")}</span><span>${t("playTrailer")}</span></button></div>
     <div class="trinfo"><div><b>${esc(item.title)}</b><small>${t("trailer")} · ${kindLabel(item)}${item.year ? " · " + esc(item.year) : ""}</small></div>
       <div style="display:flex;gap:10px;flex-wrap:wrap">
         <button class="btn p" data-a="watch" data-id="${esc(item.id)}">${ic("play")}${t("watchNow")}</button>
@@ -5057,21 +5065,8 @@ async function startDownload(item, episode = null, opts = {}) {
     && !/mivo-stream\.localhost/.test(candidateRaw(c).url)));
   if (directOf(candidates).length < 3)
     candidates = await collectCandidates(item, episode).catch(() => candidates);
-  // Extract direct streams from embed pages too (not just the
-  // first): every extra working server is a fallback the download
-  // engine can switch to instead of dying on one dead link.
-  if (directOf(candidates).length < 3) {
-    const embeds = candidates.filter((x) => x.kind === "embed").slice(0, 4);
-    const extracted = await Promise.all(embeds.map(async (c) => {
-      try {
-        const links = await withTimeout(invoke("extract_stream", { url: c.url }),
-          settings.sourceTimeoutSec * 1000);
-        return (links || []).filter((l) => l.kind !== "embed")
-          .map((l) => directCandidate(l, { label: c.label, source: c.source || c.label }));
-      } catch { return []; }
-    }));
-    candidates = [...candidates, ...extracted.flat()];
-  }
+  // Candidates are direct streams only (extraction already ran
+  // inside the hunt, CloudStream-style); nothing to mine here.
   const dlCap = settings.downloadQuality === "auto" ? 9999 : parseInt(settings.downloadQuality, 10) || 9999;
   // Ranked like playback (quality within cap, server reputation,
   // dub preference), deduped by URL and by host so fallbacks are
@@ -5544,10 +5539,10 @@ const sTextField = (id, value, placeholder, saveAction, extraBtns = "", type = "
     <button class="btn s sm" data-a="set-discard" title="${esc(t("confirmNeeded"))}">${t("discard")}</button>
     ${extraBtns}</div></div>` : "";
 
-const cacheBytes = () => ["mivo.candidateCache.v2", "mivo.workingSource"]
+const cacheBytes = () => ["mivo.candidateCache.v3", "mivo.workingSource"]
   .reduce((n, k) => n + (localStorage.getItem(k)?.length || 0) * 2, 0);
 function clearSourceCache() {
-  localStorage.removeItem("mivo.candidateCache.v2");
+  localStorage.removeItem("mivo.candidateCache.v3");
   localStorage.removeItem("mivo.workingSource");
   localStorage.removeItem("mivo.serverStats");
   candidateCache.clear();
@@ -5992,7 +5987,7 @@ async function openSources(item, episode = null) {
             const idx = streamPool.push(l.kind === "embed"
               ? { url: l.url, name: l.name, title: scored[0].r.title, kind: "embed" }
               : { ...directCandidate(l), name: l.name, title: scored[0].r.title }) - 1;
-            return `<button class="stream" data-a="stream" data-i="${idx}">${ic("play")}<span class="stx"><b>${esc(l.name)}</b><small dir="auto">${esc(scored[0].r.title)}</small></span>${l.quality ? `<span class="qbadge">${esc(l.quality)}</span>` : ""}</button>`;
+            return `<button class="stream" data-a="stream" data-i="${idx}">${ic("play")}<span class="stx"><b>${esc(l.name)}</b><small dir="auto">${l.kind === "embed" ? t("embedNote") : esc(scored[0].r.title)}</small></span>${l.quality ? `<span class="qbadge">${esc(l.quality)}</span>` : ""}</button>`;
           }).join("")
         : `<p class="src-note">${t("noStreams")}</p>`);
     } catch {
@@ -6026,9 +6021,10 @@ const qNum = (c) => {
   const v = m[0].toUpperCase();
   return v === "4K" || v === "UHD" ? 2160 : v === "FHD" ? 1080 : v === "HD" ? 720 : v === "SD" ? 480 : parseInt(v, 10);
 };
-// Embed players usually serve HD; a known 240p direct stream must
-// never beat an embed/unknown source (Monster-all-240p complaint).
-const effQ = (c) => qNum(c) || (c.kind === "embed" ? 540 : 480);
+// Candidates are direct streams only; unknown quality counts as
+// 480 so a known 240p stream never wins by default.
+const effQ = (c) => qNum(c) || 480;
+const isPlayable = (c) => !!c?.url && c.kind === "direct";
 const prefQ = () => settings.quality === "auto" ? 9999 : parseInt(settings.quality, 10) || 9999;
 const qScore = (c) => { const q = effQ(c), cap = prefQ(); return q <= cap ? q : cap - (q - cap) / 4; };
 // What audio a found stream actually carries, from its labels.
@@ -6080,14 +6076,14 @@ const workKey = (item, episode) => `${item.id}:${episode ? episode.season + "x" 
 // re-searching hundreds of sources. Signed stream URLs expire, so
 // entries live 2 hours; the list is capped and pruned oldest-first.
 const CAND_TTL = 2 * 60 * 60 * 1000;
-const candStore = () => store("mivo.candidateCache.v2", {});
+const candStore = () => store("mivo.candidateCache.v3", {});
 function loadPersistedCandidates(item, episode) {
   if (!settings.candidateCache) return null;
   const key = workKey(item, episode);
   const entry = candStore()[key];
   if (!entry?.candidates?.length) return null;
   if (Date.now() - entry.at > CAND_TTL) return null;
-  const list = entry.candidates.filter((c) => c.url);
+  const list = entry.candidates.filter(isPlayable);
   if (settings.streamUrl && item.id !== "__test__")
     list.unshift({ url: settings.streamUrl, kind: "direct", label: t("customStreamRow"),
       source: t("customStreamRow"), order: 0 });
@@ -6102,11 +6098,11 @@ function persistCandidates(key, candidates) {
       if (now - (all[k].at || 0) > CAND_TTL) delete all[k];
     // The custom-stream row depends on current settings; never persist it.
     all[key] = { at: now, candidates: candidates
-      .filter((c) => c.url !== settings.streamUrl).slice(0, 30) };
+      .filter((c) => isPlayable(c) && c.url !== settings.streamUrl).slice(0, 30) };
     const keys = Object.keys(all).sort((a, b) => all[b].at - all[a].at);
     for (const k of keys.slice(40)) delete all[k];
-    localStorage.setItem("mivo.candidateCache.v2", JSON.stringify(all));
-  } catch { try { localStorage.removeItem("mivo.candidateCache.v2"); } catch { /* ignore */ } }
+    localStorage.setItem("mivo.candidateCache.v3", JSON.stringify(all));
+  } catch { try { localStorage.removeItem("mivo.candidateCache.v3"); } catch { /* ignore */ } }
 }
 const rememberedSource = (item, episode) => settings.rememberSource
   ? store("mivo.workingSource", {})[workKey(item, episode)] || "" : "";
@@ -6176,16 +6172,14 @@ const serverNameScore = (name) => {
   return best;
 };
 function rankCandidates(list, preferred = "") {
-  const kindRank = (c) => c.kind === "direct" ? 0 : c.native ? 1 : 2;
-  // Fast seek: segmented HLS and range-served mp4 scrub instantly;
-  // embed players seek worst. Tie-break only, quality still rules.
-  const seekRank = (c) => c.kind !== "direct" ? 0
-    : (c.hls || /\.m3u8/i.test(c.rawUrl || c.url)) ? 3
+  const kindRank = (c) => c.native ? 0 : 1;
+  // Fast seek: segmented HLS and range-served mp4 scrub instantly.
+  const seekRank = (c) => (c.hls || /\.m3u8/i.test(c.rawUrl || c.url)) ? 3
     : /\.mp4/i.test(c.rawUrl || c.url) ? 2 : 1;
   const composite = (c) => qScore(c)
     + (c.url === preferred ? 180 : 0)
     + serverScore(c)
-    + (c.kind === "direct" ? 200 : c.native ? 35 : 0)
+    + (c.native ? 35 : 0)
     + seekRank(c) * 12
     - (c.order ?? 99) * 2;
   const sorted = [...list].sort((a, b) =>
@@ -6294,19 +6288,19 @@ async function collectCandidatesInner(item, episode, run) {
   // provider toggle in Extensions turns one off. Aliases that share a
   // display name (Faselhd/FaselHDX, TopCinema variants) run once.
   const jobs = [];
-  // Extraction priority: EVERY embed link found (curated, extension,
-  // built-in) gets a direct-stream extraction attempt, so playback
-  // lands in Mivo's own player; the server's embed UI is last resort.
+  // CloudStream extractor stage: EVERY embed link a provider
+  // returns is an extractor input, never a playable candidate.
+  // Only the direct streams extraction resolves enter `out`.
   let extractionPending = 0, extractionTried = 0;
   const extractEmbed = (cand) => {
-    if (!invoke || cand.kind !== "embed" || extractionTried >= 24) return;
+    if (!invoke || cand.kind !== "embed" || extractionTried >= 40) return;
     extractionTried++;
     extractionPending++;
     jobs.push((async () => {
       let links = null;
       const t0x = Date.now();
       try { links = await withTimeout(invoke("extract_stream", { url: cand.url }),
-        Math.max(2000, settings.sourceTimeoutSec * 667)); } catch { /* embed fallback */ }
+        Math.max(2000, settings.sourceTimeoutSec * 667)); } catch { /* extraction failed: server dropped */ }
       extractionPending--;
       const direct = (links || []).filter((l) => l.kind !== "embed");
       recordServer(cand, direct.length ? "extract-ok" : "extract-fail", Date.now() - t0x);
@@ -6356,10 +6350,9 @@ async function collectCandidatesInner(item, episode, run) {
                   name: l.name, title: pick.r.title, quality: l.quality, order: 1, sourceLang: prov.language }
               : directCandidate(l, { native: true, label: prov.name, source: prov.name,
                   title: pick.r.title, order: 1, sourceLang: prov.language });
-            out.push(cand);
-            extractEmbed(cand);
+            if (isPlayable(cand)) { out.push(cand); found++; }
+            else extractEmbed(cand);
             if (audioKind(cand) !== "original") dubFound = true;
-            found++;
           }
         }
         // Keep hunting the dub queries even after a subtitled copy
@@ -6415,10 +6408,9 @@ async function collectCandidatesInner(item, episode, run) {
                     name: l.name, title: pick.r.title, quality: l.quality, order: 2, sourceLang: ext.language }
                 : directCandidate(l, { native: true, label: ext.name, source: ext.name,
                     title: pick.r.title, order: 2, sourceLang: ext.language });
-              out.push(cand);
-              extractEmbed(cand);
+              if (isPlayable(cand)) { out.push(cand); found++; }
+              else extractEmbed(cand);
               if (audioKind(cand) !== "original") dubFound = true;
-              found++;
             }
           }
         }
@@ -6452,25 +6444,21 @@ async function collectCandidatesInner(item, episode, run) {
         found ? "found" : responded ? "no-results" : "failed", { count: found });
     })().catch(() => setStatus(`addon:${x.id}`, x.name, "failed")));
   }
-  // Built-in servers: extract just the video stream first and play
-  // it in Mivo's player; the server's own embed UI is only a
-  // fallback when extraction finds nothing.
+  // Built-in servers: extractor inputs only. The video is pulled
+  // out and played in Mivo's player; if extraction finds nothing
+  // the server contributes no candidate at all.
   if (/^tt\d+$/.test(item.id))
     EMBED_SERVERS.filter((x) => providerEnabled(x.id))
       .sort((a, b) => serverNameScore(t("server")(b.n)) - serverNameScore(t("server")(a.n)))
       .forEach((srv, i) => {
       const page = embedUrl(srv, item, episode);
-      // Playable right now; extraction below adds the direct stream
-      // (preferred in ranking) when it succeeds within 4s.
-      out.push({ url: page, kind: "embed",
-        label: t("server")(srv.n), source: t("server")(srv.n), order: 10 + i });
       extractionPending++;
       setStatus(`srv:${srv.id}`, t("server")(srv.n), "searching");
       jobs.push((async () => {
         let links = null;
         const extractT0 = Date.now();
         try { links = await withTimeout(invoke("extract_stream", { url: page }), Math.max(2000, settings.sourceTimeoutSec * 667)); }
-        catch { /* extraction failed: embed fallback below */ }
+        catch { /* extraction failed: server dropped, never shown */ }
         extractionPending--;
         const direct = (links || []).filter((l) => l.kind !== "embed");
         recordServer({ source: t("server")(srv.n), url: page },
@@ -6481,7 +6469,7 @@ async function collectCandidatesInner(item, episode, run) {
               source: t("server")(srv.n), title: t("directNote"), order: 3 + i }));
           setStatus(`srv:${srv.id}`, t("server")(srv.n), "found", { count: direct.length });
         } else {
-          setStatus(`srv:${srv.id}`, t("server")(srv.n), "found", { count: 1 });
+          setStatus(`srv:${srv.id}`, t("server")(srv.n), "failed", { count: 0 });
         }
       })().catch(() => { extractionPending--; }));
     });
@@ -6497,12 +6485,12 @@ async function collectCandidatesInner(item, episode, run) {
           c.source || c.label || "source")).filter(Boolean))
       : out;
     const seen = new Set();
-    return rankCandidates(normalized.filter((c) => c.url && !seen.has(c.url) && seen.add(c.url)),
+    return rankCandidates(normalized.filter((c) => isPlayable(c) && !seen.has(c.url) && seen.add(c.url)),
       rememberedSource(item, episode));
   };
-  // Race: start as soon as something playable appears instead of
-  // waiting for every plugin (embed servers are instant fallback
-  // already in `out`). The rest keep searching in background.
+  // Race: start as soon as a direct stream appears instead of
+  // waiting for every plugin/extractor. The rest keep searching
+  // and extracting in the background.
   const t0 = run.startedAt;
   let settled = false;
   const allJobs = Promise.all(jobs).then(() => { settled = true; run.done = true; });
@@ -6516,7 +6504,7 @@ async function collectCandidatesInner(item, episode, run) {
   // then start anyway and keep hunting in the background — the
   // player switches seamlessly when the dub lands.
   const dubPref = settings.dubLang !== "original" ? settings.dubLang : null;
-  while (!settled && Date.now() - t0 < (dubPref ? 10000 : 8000)) {
+  while (!settled && Date.now() - t0 < (dubPref ? 14000 : 12000)) {
     const el = Date.now() - t0;
     run.onProgress?.(el, new Set(out.map((c) => c.url)).size);
     const dubReady = !dubPref || out.some((c) => dubMatch(c, dubPref));
@@ -6525,14 +6513,11 @@ async function collectCandidatesInner(item, episode, run) {
     if (dubReady && el > 1200 && out.some((c) =>
       c.kind === "direct" && (effQ(c) >= 480 || el > 2500))) break;
     if (dubReady && el > 1500 && !extractionPending && out.some((c) => c.native)) break;
-    // A bare built-in embed is the weakest result (it may even be a
-    // "no content" page): give extraction/native servers up to ~4.5s
-    // to beat it before settling. Direct/native settle as before.
-    const onlyEmbeds = out.length && out.every((c) => c.kind === "embed");
-    // Extraction first: an embed (server UI) only settles once every
-    // extraction attempt finished or the bounded wait expires.
-    if (onlyEmbeds && extractionPending && el < (dubPref ? 9000 : 7500)) { /* keep waiting */ }
-    else if (el > (dubPref ? 6000 : onlyEmbeds ? 4500 : 2000) && out.length) break;
+    // Nothing playable yet but extractors are still working: keep
+    // waiting (bounded by the loop cap) — there is no embed
+    // fallback to settle on, by design.
+    if (!out.length && extractionPending) { /* keep waiting */ }
+    else if (el > (dubPref ? 6000 : 2000) && out.length) break;
     await new Promise((r) => setTimeout(r, 100));
   }
   const ranked = rankedNow();
@@ -6564,8 +6549,7 @@ async function collectCandidatesInner(item, episode, run) {
 // and fullscreen fill the window, watch pins the same node over a
 // 16:9 slot in the watch page (synced to the slot rect, clipped to
 // the scrolling view). Position, source, subtitles, volume and
-// even a cross-origin embed iframe therefore survive switching —
-// reparenting an iframe would reload it and lose the position.
+// position/source/subtitles therefore survive switching.
 const OPEN_MODES = ["cinematic", "watch", "fullscreen"];
 const normOpenMode = (v) => OPEN_MODES.includes(v) ? v : "cinematic";
 const resolveOpenMode = (opts = {}) => normOpenMode(opts.mode || settings.episodeOpenMode);
@@ -6860,6 +6844,8 @@ function captureSwitchState() {
 }
 function playCandidate(idx, extra = {}) {
   if (!playCtx || idx >= playCtx.candidates.length) { toast(t("allSourcesFailed"), "alert"); return; }
+  // Hard rule: only direct streams ever play, in Mivo's player.
+  if (!isPlayable(playCtx.candidates[idx])) return playCandidate(idx + 1, extra);
   const switching = $("#p-video") && playCtx.idx !== idx && !extra.noSeamless;
   const sw = switching ? { ...captureSwitchState(), ...extra } : extra;
   playCtx.idx = idx;
@@ -6880,7 +6866,7 @@ function playCandidate(idx, extra = {}) {
   // Source/dub/quality switches are internal: same mode, same
   // mini state. Only autoPlay's first candidate is a fresh open
   // (it passes internal:false unless advancing to the next episode).
-  openPlayer(playCtx.item, { streamUrl: c.url, embed: c.kind === "embed", hls: !!c.hls,
+  openPlayer(playCtx.item, { streamUrl: c.url, hls: !!c.hls,
     episode: playCtx.episode, candidates: playCtx.candidates, candIdx: idx,
     subCarry: lastSubtitle?.key === key ? lastSubtitle : null, ...sw,
     mode: extra.mode || playCtx.mode || playerMode,
@@ -6931,7 +6917,7 @@ function openCandidateSheet() {
     ${playCtx.session ? `<p class="src-note" style="margin:-6px 0 12px">${esc(playCtx.session.mediaId)} · ${t("diagAttempts")(playCtx.session.attempts, playCtx.session.policy.maxAttempts)}${playCtx.candidates[playCtx.idx] ? ` · ${esc(playCtx.candidates[playCtx.idx].container || playCtx.candidates[playCtx.idx].kind)}${qNum(playCtx.candidates[playCtx.idx]) ? ` · ${qNum(playCtx.candidates[playCtx.idx])}p` : ""} · ${esc(audioKind(playCtx.candidates[playCtx.idx]))}` : ""}</p>` : ""}
     <div id="src-body">${playCtx.candidates.map((c, i) => `
       <button class="stream" data-a="cand" data-i="${i}">${ic(i === playCtx.idx ? "check" : "play")}
-      <span class="stx"><b>${esc(c.source || c.label || c.name || "Stream")}</b><small>${c.kind === "embed" ? t("embedNote") : esc(c.title && c.title !== c.label ? c.title : t("directNote"))}</small></span>
+      <span class="stx"><b>${esc(c.source || c.label || c.name || "Stream")}</b><small>${esc(c.title && c.title !== c.label ? c.title : t("directNote"))}</small></span>
       ${qNum(c) ? `<span class="qbadge">${qNum(c)}p</span>` : ""}</button>`).join("")}
     ${entries.length ? `<details ${wasOpen ? "open" : ""} style="margin-top:14px"><summary class="src-note" style="cursor:pointer">${esc(t("srcSummary")(tried, entries.length, foundSrc, noDom))}</summary>
       <div style="margin-top:10px">${statusRows}</div></details>` : ""}</div>
@@ -6964,8 +6950,8 @@ async function setWindowFullscreen(on) {
 // navigating away only shrinks to mini when the user enabled
 // Automatic mini player in Settings (default off: playback closes).
 let playerMini = false;
-const miniBarHtml = (item, embed = false) => `<div class="mini-bar">
-    ${embed ? "" : `<button class="pib nb" data-a="mini-play" aria-label="${t("play")}">${ic("pause")}</button>`}
+const miniBarHtml = (item) => `<div class="mini-bar">
+    <button class="pib nb" data-a="mini-play" aria-label="${t("play")}">${ic("pause")}</button>
     <button class="mini-title" data-a="mini-expand" title="${t("expand")}"><b>${esc(item.title)}${item.episode_label ? " · " + esc(item.episode_label) : ""}</b></button>
     <button class="pib nb" data-a="mini-expand" aria-label="${t("expand")}" title="${t("expand")}">${ic("full")}</button>
     <button class="pib nb" data-a="mini-close" aria-label="${t("cancel")}">${ic("x")}</button></div>`;
@@ -6973,15 +6959,15 @@ let miniReturn = null, miniPopping = false;
 async function popOutMini() {
   // Real desktop mini player: a separate always-on-top OS window
   // floating above every app (like PiP), not a corner of Mivo.
-  const v = $("#p-video"), frame = $("#player iframe");
+  const v = $("#p-video");
   const cand = playCtx?.candidates?.[playCtx.idx];
-  const url = cand?.url || frame?.src || v?.currentSrc || v?.src;
+  const url = cand?.url || v?.currentSrc || v?.src;
   if (!invoke || !url || miniPopping) return false;
   miniPopping = true;
   const item = nowPlaying?.item || playCtx?.item || currentItem;
   const episode = nowPlaying?.episode || playCtx?.episode || null;
   const payload = {
-    url, embed: cand ? cand.kind === "embed" : !!frame,
+    url,
     hls: !!(cand?.hls || /\.m3u8(\?|$)/i.test(url)),
     title: (item?.title || "Mivo") + (episode ? " · " + epLabelOf(episode, item) : ""),
     startAt: v?.currentTime || 0, paused: v ? v.paused : false,
@@ -7000,7 +6986,7 @@ async function popOutMini() {
     return true;
   }
   miniReturn = { item, episode, candIdx: playCtx?.idx ?? 0,
-    url, embed: payload.embed, hls: payload.hls };
+    url, hls: payload.hls };
   if (v && item) saveProgress(item, episode, v.currentTime || 0, v.duration || 0);
   closePlayer();
   return true;
@@ -7024,7 +7010,7 @@ window.__TAURI__?.event?.listen?.("mini-closed", (e) => {
       && playCtx.candidates?.[ret.candIdx])
     playCandidate(ret.candIdx, { ...carry, internal: false });
   else if (ret.item)
-    openPlayer(ret.item, { streamUrl: ret.url, embed: ret.embed,
+    openPlayer(ret.item, { streamUrl: ret.url,
       hls: ret.hls, episode: ret.episode, ...carry });
 }).catch?.(() => {});
 function minimizePlayer() {
@@ -7036,11 +7022,8 @@ function minimizePlayer() {
   // the user navigated to. The corner mini is also the fallback
   // if the desktop window cannot be created.
   shrinkToMini();
-  // Embeds stay in the corner mini: an OS pop-out reloads the iframe
-  // and loses the position (cross-origin, unreadable). Direct
-  // streams pop out above every app with position preserved.
-  const isEmbed = !$("#p-video") && !!$("#player iframe");
-  if (invoke && !isEmbed) {
+  // Direct streams pop out above every app with position preserved.
+  if (invoke && $("#p-video")) {
     popOutMini().then((ok) => {
       if (!ok && !$("#player").classList.contains("show")) playerMini = false;
     });
@@ -7083,8 +7066,7 @@ function backFromPlayer() {
 const canMinimize = () => {
   const el = $("#player"), v = $("#p-video");
   if (!el.classList.contains("show") || playerMini) return false;
-  if (v) return !v.paused && !v.ended && v.currentTime > 0;
-  return el.classList.contains("embed"); // embed keeps playing in mini
+  return !!v && !v.paused && !v.ended && v.currentTime > 0;
 };
 // keepFs=true is the internal close inside openPlayer (source
 // switch / next episode): mode, watch page and window state carry
@@ -7140,22 +7122,31 @@ async function openPlayer(item, opts = {}) {
   recordHistory(full);
   // Exact resume: an explicit startAt (bookmark, seamless switch)
   // wins; otherwise pick up the saved position for this title+episode.
-  if (opts.streamUrl && !opts.embed && opts.startAt == null) {
+  if (opts.streamUrl && opts.startAt == null) {
     const prog = progressFor(full, opts.episode);
     if (prog?.pos > 10) {
       opts = { ...opts, startAt: prog.pos };
       toast(t("resumedAt")(fmtTime(prog.pos)), "clock");
     }
   }
-  if (opts.streamUrl && opts.embed) return renderEmbedPlayer(full, opts.streamUrl, opts);
+  if (opts.streamUrl && opts.embed) {
+    // Hard rule: a server page is an extractor input, never a
+    // player. Resolve it to a direct stream or fail honestly.
+    const direct = await extractDirect(opts.streamUrl);
+    if (gen !== autoPlayGen) return;
+    if (!direct) { toast(t("allSourcesFailed"), "alert"); closePlayer(); return; }
+    return openPlayer(item, { ...opts, embed: false,
+      streamUrl: direct.url, hls: direct.hls });
+  }
   if (opts.streamUrl) {
     if (opts.hls || /\.m3u8(\?|$)/i.test(opts.streamUrl)) await ensureHls();
     if (gen !== autoPlayGen) return; // closed/superseded while loading
     return renderVideoPlayer(full, opts.streamUrl, opts);
   }
-  if (opts.trailerOnly && full.trailer_youtube_id) return renderTrailerPlayer(full);
+  if (opts.trailerOnly && full.trailer_youtube_id)
+    return playTrailerInMivo(full, gen);
   if (settings.streamUrl && item.id === "__test__") return renderVideoPlayer(full, settings.streamUrl);
-  if (full.trailer_youtube_id) return renderTrailerPlayer(full);
+  if (full.trailer_youtube_id) return playTrailerInMivo(full, gen);
   const el = $("#player");
   el.className = "pl show ready " + modeClass();
   el.innerHTML = `<div class="top"><button class="pib" data-a="pclose" aria-label="${t("back")}"><span class="flip">${ic("chevL")}</span></button>
@@ -7168,148 +7159,33 @@ async function openPlayer(item, opts = {}) {
   document.addEventListener("keydown", onKey);
   playerCleanup = () => document.removeEventListener("keydown", onKey);
 }
-function renderEmbedPlayer(item, url, opts = {}) {
-  const el = $("#player");
-  el.className = "pl show ready on embed " + modeClass() + (playerMini ? " mini" : "");
-  const freezeImg = opts.freeze ? `<img class="freeze" src="${opts.freeze}" alt="">` : "";
-  const hasNext = opts.candidates && opts.candIdx + 1 < opts.candidates.length;
-  // All Mivo controls live in ONE bottom bar (back, title, prev/next,
-  // audio/subtitles, sources, 8D, next) — there is deliberately NO
-  // Mivo top bar: the watch page head already carries back + title,
-  // and a second title layer over the server player's own title read
-  // as two players stacked. The solid masks hide the server's top
-  // title/menus and bottom controls. Bar auto-hides on idle.
-  el.innerHTML = `<div class="vid embed-vid" id="p-frame">
-      <iframe src="${esc(url)}" allow="autoplay; encrypted-media; fullscreen; picture-in-picture" allowfullscreen referrerpolicy="origin"></iframe>${freezeImg}
-      <div class="embed-mask top" aria-hidden="true"></div>
-      <div class="embed-mask bottom" aria-hidden="true"></div>
-      <div class="embed-mask corner tl" aria-hidden="true"></div>
-      <div class="embed-mask corner tr" aria-hidden="true"></div>
-    </div>
-    <div class="ctl embed-ctl"><div class="crow">
-      <button class="pib nb" data-a="pclose" aria-label="${t("back")}" title="${t("back")}"><span class="flip">${ic("chevL")}</span></button>
-      <span class="ptitle-c">${esc(item.title)}${item.episode_label ? " · " + esc(item.episode_label) : ""}</span>
-      <div class="sp" style="flex:1"></div>
-      ${opts.episode || item.episode_label ? `<button class="pib nb" id="p-prev-ep" disabled aria-label="${t("prevEpisode")}" title="${t("prevEpisode")}"><span class="flip">${ic("prev")}</span></button>
-      <button class="pib nb" id="p-next-ep" disabled aria-label="${t("nextEpisode")}" title="${t("nextEpisode")}"><span class="flip">${ic("next")}</span></button>` : ""}
-      <button class="plb accent" id="p-upgrade" hidden>${ic("play")}<span>Mivo</span></button>
-      <button class="pib nb" id="p-audiosubs-embed" aria-label="${t("audioSubs")}" title="${t("audioSubs")}">${ic("subs")}</button>
-      ${hasNext ? `<button class="plb accent" id="p-next" aria-label="${t("nextServer")}">${ic("next")}<span>${t("nextServer")}</span></button>` : ""}
-      <button class="pib nb" id="p-more" aria-label="${t("more")}" title="${t("more")}">${ic("settings")}</button>
-      <button class="pib nb" id="p-fs" aria-label="${t("fullscreen")}" title="${t("fullscreen")}">${ic("full")}</button>
-    </div></div>
-    <div class="pmenu moremenu" id="p-moremenu" hidden>
-      ${opts.candidates ? `<button class="mrow" id="p-sources">${ic("layers")}<span>${t("sources")}</span></button>` : ""}
-      <button class="mrow" id="p-8d-embed">${ic("gauge")}<span>8D</span></button>
-    </div>${miniBarHtml(item, true)}`;
-  syncWatchRect();
-  const epNav = wireEpisodeNav(item, opts.episode || parseEpLabel(item.episode_label),
-    (info) => playAdjacentEpisode(info));
-  const srcBtn = $("#p-sources"); if (srcBtn) srcBtn.onclick = openCandidateSheet;
-  const nextBtn = $("#p-next");
-  if (nextBtn) nextBtn.onclick = () => { toast(t("switchingServer"), "play"); playCandidate(opts.candIdx + 1); };
-  const embedAS = $("#p-audiosubs-embed");
-  if (embedAS) embedAS.onclick = () => toast(t("embedSubsNote"), "alert");
-  const moreBtn = $("#p-more"), moreMenu = $("#p-moremenu");
-  if (moreBtn) moreBtn.onclick = () => { moreMenu.hidden = !moreMenu.hidden; wake(); };
-  const embedFs = $("#p-fs");
-  if (embedFs) embedFs.onclick = () => $("#p-frame")?.requestFullscreen?.().catch(() => {});
-  const embed8d = $("#p-8d-embed");
-  if (embed8d) embed8d.onclick = () => toast(t("audio8dEmbed"), "alert");
-  if (settings.audio8d) toast(t("audio8dEmbed"), "alert");
-  // Best-effort failure detection: cross-origin embeds can't report
-  // "no content", so only a load that never fires triggers fallback;
-  // the Next server button covers the rest honestly.
-  let loaded = false;
-  const embedT0 = Date.now();
-  const frame = el.querySelector("iframe");
-  frame.addEventListener("load", () => { loaded = true; rememberSource(item, opts.episode, url);
-    if (opts.candidates?.[opts.candIdx]) recordServer(opts.candidates[opts.candIdx], "play-ok", Date.now() - embedT0);
-    const fz = el.querySelector(".freeze");
-    if (fz) { fz.classList.add("out"); setTimeout(() => fz.remove(), 500); } });
-  const loadTimer = setTimeout(() => { if (!loaded) failNext(opts); }, 7000);
-  // "MEDIA NOT FOUND" lives inside a cross-origin iframe JS cannot
-  // read. Probe the embed page from Rust instead: only a strong
-  // not-found signal auto-advances, unknown pages keep playing.
-  let probeAlive = true;
-  let probeTimer = null;
-  if (invoke && opts.candidates) {
-    withTimeout(invoke("probe_embed", { url }), 5000)
-      .then((st) => {
-        if (!probeAlive || st !== "not-found" || !document.body.contains(frame)) return;
-        if (failNext(opts)) return;
-        // No next server yet: the hunt may still be running and late
-        // candidates replace playCtx.candidates — keep checking for
-        // ~20s, then say so honestly instead of leaving a dead page.
-        let tries = 0;
-        const retry = () => {
-          if (!probeAlive || !document.body.contains(frame)) return;
-          if (failNext(opts)) return;
-          if (++tries < 5) probeTimer = setTimeout(retry, 4000);
-          else toast(t("allSourcesFailed"), "alert");
-        };
-        probeTimer = setTimeout(retry, 4000);
-      })
-      .catch(() => {});
-  }
-  // Extraction priority, live: if a direct stream lands while the
-  // embed is playing, move into Mivo's player automatically (first
-  // 90s, position approximated by elapsed time); later, offer it as
-  // a button instead of yanking the viewer mid-scene.
-  let upgradeTimer = null;
-  const checkUpgrade = () => {
-    if (!document.body.contains(frame) || !playCtx) return;
-    const cur = playCtx.candidates[playCtx.idx];
-    if (!cur || cur.kind !== "embed") return;
-    const di = playCtx.candidates.findIndex((c) => c.kind === "direct"
-      && (!settings.dubLang || settings.dubLang === "original" || dubMatch(c, settings.dubLang)));
-    if (di < 0) { upgradeTimer = setTimeout(checkUpgrade, 2000); return; }
-    const elapsed = Math.max(0, (Date.now() - embedT0) / 1000 - 3);
-    if (elapsed < 90) { playCandidate(di, { startAt: elapsed }); return; }
-    const up = $("#p-upgrade");
-    if (up) { up.hidden = false;
-      up.onclick = () => playCandidate(di, { startAt: Math.max(0, (Date.now() - embedT0) / 1000 - 3) }); }
-  };
-  upgradeTimer = setTimeout(checkUpgrade, 2500);
-  const onKey = (e) => {
-    if (watchPageFocus() || $("#modal") || $("#trl")) return;
-    if (e.key === "Escape" && !document.fullscreenElement) {
-      if (playerMini) expandPlayer();
-      else backFromPlayer();
-    }
-    if ((e.key === "f" || e.key === "F") && !playerMini) $("#p-frame")?.requestFullscreen?.().catch(() => {});
-    if (!playerMini && (e.key === "n" || e.key === "N")) {
-      const info = e.shiftKey ? epNav.prev : epNav.next;
-      if (info) playAdjacentEpisode(info);
-    }
-  };
-  document.addEventListener("keydown", onKey);
-  // Own-player sources: the pill buttons fade away on idle.
-  let idleT = null;
-  const wake = () => { el.classList.remove("idle"); clearTimeout(idleT);
-    idleT = setTimeout(() => el.classList.add("idle"), 3000); };
-  el.addEventListener("mousemove", wake); wake();
-  playerCleanup = () => { probeAlive = false; document.removeEventListener("keydown", onKey);
-    el.removeEventListener("mousemove", wake); clearTimeout(loadTimer); clearTimeout(idleT);
-    clearTimeout(probeTimer); clearTimeout(upgradeTimer); };
+// CloudStream extractor stage, frontend side: resolve a server
+// page to a direct stream candidate, or null. The page itself is
+// never rendered — no iframe player exists in this app anymore.
+async function extractDirect(url) {
+  if (!invoke || !url) return null;
+  try {
+    const links = await withTimeout(invoke("extract_stream", { url }),
+      Math.max(3000, settings.sourceTimeoutSec * 1000));
+    const direct = (links || []).filter((l) => l.kind === "direct");
+    if (!direct.length) return null;
+    direct.sort((a, b) => (parseInt(b.quality) || 0) - (parseInt(a.quality) || 0));
+    return directCandidate(direct[0]);
+  } catch { return null; }
 }
-function renderTrailerPlayer(item) {
+// Trailers obey the same rule: extract the direct stream and play
+// it in Mivo's player, or say so honestly. No YouTube iframe.
+async function playTrailerInMivo(item, gen) {
   const el = $("#player");
-  el.className = "pl show ready on " + modeClass();
-  el.innerHTML = `<div class="vid" id="p-frame">
-      <iframe src="https://www.youtube-nocookie.com/embed/${encodeURIComponent(item.trailer_youtube_id)}?autoplay=1&rel=0"
-        allow="autoplay; encrypted-media; fullscreen" allowfullscreen></iframe></div>
+  el.className = "pl show loading on " + modeClass();
+  el.innerHTML = `<div class="ov l" style="display:grid"><div class="in"><div class="spin"></div><p>${t("findingBest")}</p></div></div>
     <div class="top"><button class="pib" data-a="pclose" aria-label="${t("back")}"><span class="flip">${ic("chevL")}</span></button>
-      <div><h4>${esc(item.title)} <span class="pbadge">${t("trailer")}</span></h4></div>
-      <div class="sp" style="flex:1"></div>
-      <button class="pib nb" id="p-fs" aria-label="Fullscreen">${ic("full")}</button></div>`;
-  $("#p-fs").onclick = () => $("#p-frame").requestFullscreen?.().catch(() => {});
-  const onKey = (e) => {
-    if (e.key === "Escape" && !document.fullscreenElement) closePlayer();
-    if (e.key === "f" || e.key === "F") $("#p-fs").click();
-  };
-  document.addEventListener("keydown", onKey);
-  playerCleanup = () => document.removeEventListener("keydown", onKey);
+      <div><h4>${esc(item.title)} <span class="pbadge">${t("trailer")}</span></h4></div></div>`;
+  const direct = await extractDirect(
+    `https://www.youtube.com/watch?v=${encodeURIComponent(item.trailer_youtube_id)}`);
+  if (gen !== autoPlayGen) return;
+  if (!direct) { toast(t("trailerFail"), "alert"); closePlayer(); return; }
+  return renderVideoPlayer(item, direct.url, { hls: direct.hls, trailerOnly: true });
 }
 function renderVideoPlayer(item, url, opts = {}) {
   const el = $("#player");
@@ -8711,20 +8587,16 @@ document.addEventListener("click", async (e) => {
       if (!st?.url || !sourcesCtx) return;
       const { item, episode } = sourcesCtx;
       closeModal();
-      // Just the video: try extracting the direct stream from the
-      // server page first; its own player is only the fallback.
-      if (st.kind === "embed" && invoke) {
+      // Just the video, in Mivo's player: a server page is an
+      // extractor input. If extraction finds no direct stream,
+      // that server does not play at all — no embed fallback.
+      if (st.kind === "embed") {
         toast(t("findingBest"), "play");
-        try {
-          const links = await withTimeout(invoke("extract_stream", { url: st.url }), Math.max(2000, settings.sourceTimeoutSec * 667));
-          const direct = (links || []).find((l) => l.kind !== "embed");
-          if (direct) {
-            const c = directCandidate(direct);
-            return openPlayer(item, { streamUrl: c.url, hls: c.hls, episode });
-          }
-        } catch { /* fall through to embed */ }
+        const c = await extractDirect(st.url);
+        if (!c) { toast(t("allSourcesFailed"), "alert"); return; }
+        return openPlayer(item, { streamUrl: c.url, hls: c.hls, episode });
       }
-      openPlayer(item, { streamUrl: st.url, embed: st.kind === "embed", hls: !!st.hls, episode });
+      openPlayer(item, { streamUrl: st.url, hls: !!st.hls, episode });
     },
     "stream-custom": () => {
       if (!sourcesCtx) return;
@@ -8926,6 +8798,8 @@ document.addEventListener("click", async (e) => {
         view === "watch" ? watchCtx?.episode : null);
     },
     trailer: () => { if (item) openTrailerModal(item?.trailer_youtube_id ? item : currentItem); },
+    "trailer-play": () => { const it = trailerModalItem; closeTrailerModal();
+      if (it) openPlayer(it, { trailerOnly: true }); },
     "season-trailer": () => { if (currentItem && el.dataset.yt)
       openTrailerModal({ ...currentItem,
         title: `${currentItem.title} · ${t("season")(seasonPage?.season ?? selSeason ?? "")}`,

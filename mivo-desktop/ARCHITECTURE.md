@@ -96,12 +96,44 @@ exhaustion.
 - Provider families still live in `main.js`; the registry exists and
   is tested, but discovery wiring migrates incrementally (step 2
   above) to avoid breaking working providers in one rewrite.
-- Embed fallback remains for sources whose stream cannot be
-  extracted (protected/JS-gated players); normal mode hides this
-  behind the same player chrome, Advanced shows `container: embed`.
-- Quality for embeds is an estimate (assumed HD) until playback
-  reports a real height; codec info is container-level only.
+- (Superseded in v1.2.4, see below.)
 - Attempt bound is 20 per session; the manual "Next server" button
   remains as the user's explicit override path in Advanced use.
 - No Rust changes; CI Windows build + Mostafa's machine are the
   runtime proof, as with every desktop release.
+
+## 6. No-embed rule (v1.2.4) — CloudStream extractor architecture
+
+Mostafa's hard rule: no video ever plays in a player that is not
+Mivo's. This is exactly how CloudStream organizes servers
+(`library/.../utils/ExtractorApi.kt`): a provider's `loadLinks`
+hands embed URLs to `loadExtractor(url, referer, ...)`, which
+dispatches by host to a registered `ExtractorApi` (name + mainUrl +
+requiresReferer; exact host first, then fuzzy mirror match), and
+the extractor emits `ExtractorLink` direct streams (m3u8/mp4 +
+referer/headers/quality) for CloudStream's own player. An embed
+page is never displayed.
+
+Desktop now mirrors that end to end:
+
+- Rust `EXTRACTORS` registry + `load_extractor` dispatch (exact
+  host, then mirror label, then generic chain miner). Specialized
+  extractors: YouTube (trailers, innertube muxed formats),
+  Doodstream (pass_md5 flow), Streamtape (get_video); registered
+  hosts MixDrop/Filemoon/Mp4Upload/Vidsrc/Vid3rb/VidTube go
+  through the generic miner (iframe/gate chains, packed scripts,
+  data-api, window.CFG/metaApi, apiToken API).
+- `generic_links` returns direct streams only; providers resolve
+  their embeds through the registry before anything reaches JS.
+- Frontend candidates are direct-only (`isPlayable` guard in
+  ranking, cache v3 purge, playCandidate skip, openPlayer
+  extraction-or-fail). `normalizeSource` rejects embed outright
+  and `selectSource` cannot revive one, even with
+  `allowEmbedFallback: true`.
+- The embed player, overlay masks, dead-embed probe, mini-player
+  iframe and YouTube trailer iframe are deleted. Trailers extract
+  to a direct stream and play in Mivo's player, or fail honestly.
+- Extraction failure means that server contributes nothing. There
+  is no fallback player, by design. Protected/Turnstile-gated
+  servers therefore simply do not appear until an extractor can
+  resolve them — the honest cost of the rule.
