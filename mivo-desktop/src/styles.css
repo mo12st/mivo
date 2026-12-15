@@ -854,3 +854,15 @@ img.deferred-art{background:transparent}
 .pl .crow .pmode-seg{margin-inline:4px}
 .pl.mode-watch .crow #p-bookmark,.pl.mode-watch .crow #p-mini{display:none}
 @media(max-width:900px){.pl .crow #p-bookmark,.pl .crow #p-mini{display:none}.pl .crow .tm{display:none}}
+
+/* profile */
+.profile-hero{display:flex;gap:22px;align-items:center;padding:28px 30px;border-radius:20px;border:1px solid var(--line);background:radial-gradient(120% 160% at 85% -20%,rgba(185,45,64,.5),transparent 55%),linear-gradient(140deg,#28282D,var(--bg2) 70%);margin-bottom:22px;animation:rise .35s var(--ease)}
+.av.huge{width:96px;height:96px;font-size:38px;flex:none}
+.av.huge img{width:100%;height:100%;object-fit:cover;border-radius:50%}
+.profile-id{flex:1;min-width:0}
+.profile-id h1{margin:0;font-size:clamp(26px,3vw,38px);font-weight:800;letter-spacing:-.02em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.profile-id p{margin:4px 0 12px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.profile-id .gen{margin-bottom:10px}
+.profile-acts{display:flex;flex-direction:column;gap:8px;align-items:stretch;flex:none}
+.prof.on{background:var(--bg2)}
+@media(max-width:720px){.profile-hero{flex-wrap:wrap}.profile-acts{flex-direction:row;flex-wrap:wrap}}

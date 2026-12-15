@@ -260,7 +260,7 @@ const ic = (n, c = "") => `<svg class="i ${FILL.has(n) ? "f" : ""} ${c}" viewBox
 const STR = {
   en: {
     home:"Home",discover:"Discover",movies:"Movies",tv:"TV Shows",anime:"Anime",library:"Library",history:"History",downloads:"Downloads",extensions:"Extensions",settings:"Settings",
-    guest:"Guest",localProfile:"Local profile",searchPh:"Search movies, shows, anime…",featured:"Featured",
+    guest:"Guest",localProfile:"Local profile",profile:"Profile",profileSub:"Your Google account, lists and viewing stats in one place.",moviesWatched:"Movies watched",seriesWatched:"Series watched",finishedTitles:"Finished",yourLists:"Your lists",recentHistory:"Recent history",profileLocalNote:"Lists and stats live on this PC and are shown under your Google profile.",profileGuestBody:"Sign in with Google and this page becomes your profile — your avatar and name, with your lists and stats under them.",searchPh:"Search movies, shows, anime…",featured:"Featured",
     watchNow:"Watch Now",moreDetails:"More Details",addLib:"Add to Library",inLib:"In Library",seeAll:"See all",
     trending:"Trending Now",popMovies:"Popular Movies",popTv:"Popular TV Shows",animeColl:"Anime Collection",recent:"Recently Added",recommended:"Recommended For You",contWatch:"Continue Watching",
     discoverSub:"Search the entire catalogue, then narrow it down.",moviesSub:"Browse the full catalogue of movies.",tvSub:"Browse the full catalogue of TV shows.",animeSub:"Browse the full catalogue of anime.",
@@ -424,7 +424,7 @@ const STR = {
   },
   ar: {
     home:"الرئيسية",discover:"استكشف",movies:"أفلام",tv:"مسلسلات",anime:"أنمي",library:"المكتبة",history:"السجل",downloads:"التنزيلات",extensions:"الإضافات",settings:"الإعدادات",
-    guest:"ضيف",localProfile:"ملف محلي",searchPh:"ابحث عن أفلام ومسلسلات وأنمي…",featured:"مميز",
+    guest:"ضيف",localProfile:"ملف محلي",profile:"الملف الشخصي",profileSub:"حساب جوجل وقوائمك وإحصائيات مشاهدتك في مكان واحد.",moviesWatched:"أفلام شاهدتها",seriesWatched:"مسلسلات شاهدتها",finishedTitles:"خلّصتها",yourLists:"قوائمك",recentHistory:"آخر مشاهداتك",profileLocalNote:"القوائم والإحصائيات محفوظة على الجهاز ده وبتظهر تحت بروفايل جوجل بتاعك.",profileGuestBody:"سجّل دخول بجوجل والصفحة دي تبقى بروفايلك — صورتك واسمك، وتحتاهم قوائمك وإحصائياتك.",searchPh:"ابحث عن أفلام ومسلسلات وأنمي…",featured:"مميز",
     watchNow:"شاهد الآن",moreDetails:"مزيد من التفاصيل",addLib:"أضف إلى المكتبة",inLib:"في المكتبة",seeAll:"عرض الكل",
     trending:"الأكثر رواجًا",popMovies:"أفلام شائعة",popTv:"مسلسلات شائعة",animeColl:"مجموعة الأنمي",recent:"أضيف حديثًا",recommended:"مقترح لك",contWatch:"متابعة المشاهدة",
     discoverSub:"ابحث في الكتالوج كله وبعدين ضيّق النتائج.",moviesSub:"تصفح كتالوج الأفلام كله.",tvSub:"تصفح كتالوج المسلسلات كله.",animeSub:"تصفح كتالوج الأنمي كله.",
@@ -1263,7 +1263,7 @@ function renderSide() {
     <nav class="nav">${NAV.map(item).join("")}</nav>
     <div class="sp"></div>
     <nav class="nav">${[["extensions","puzzle"],["settings","settings"]].map(item).join("")}</nav>
-    ${(() => { const g = googleAccount(); return `<div class="prof" data-a="prof"><div class="av">${g?.picture ? `<img src="${esc(g.picture)}" alt="" referrerpolicy="no-referrer" onerror="this.remove()">` : esc((g?.name || (settings.lang === "ar" ? "ض" : "G")).trim().charAt(0).toUpperCase())}</div>
+    ${(() => { const g = googleAccount(); return `<div class="prof ${view === "profile" ? "on" : ""}" data-a="prof" role="button" title="${t("profile")}"><div class="av">${g?.picture ? `<img src="${esc(g.picture)}" alt="" referrerpolicy="no-referrer" onerror="this.remove()">` : esc((g?.name || (settings.lang === "ar" ? "ض" : "G")).trim().charAt(0).toUpperCase())}</div>
       <div class="prof-t"><b>${esc(g?.name || t("guest"))}</b><small>${esc(g?.email || t("localProfile"))}</small></div></div>`; })()}`;
   $("#app").classList.toggle("collapsed", c);
 }
@@ -2714,6 +2714,72 @@ function openCharModal(name, workId) {
     <div class="ma"><button class="btn p" data-a="close">${t("gotIt")}</button></div></div>`, true);
   loadCastPhotos();
 }
+// ---------- profile (Google account + local lists/stats) ----------
+// Identity comes from the existing Google sign-in (mivo-google:
+// name/email/picture). Lists, history and stats are the real local
+// stores on this PC, presented under that profile; nothing is
+// invented and no data leaves the device.
+function vProfile() {
+  const g = googleAccount();
+  const hist = historyList();
+  const aff = affinity();
+  const st = watchStats(hist, aff);
+  const arch = aff.signals ? archetype(aff) : null;
+  const movieIds = new Set(), seriesIds = new Set();
+  for (const h of hist)
+    (h.item.media_type === "series" ? seriesIds : movieIds).add(normHistId(h.item.id));
+  const initial = esc((g?.name || (settings.lang === "ar" ? "ض" : "G")).trim().charAt(0).toUpperCase());
+  const hero = `<section class="profile-hero">
+    <div class="av huge">${g?.picture ? `<img src="${esc(g.picture)}" alt="" referrerpolicy="no-referrer" onerror="this.remove()">` : initial}</div>
+    <div class="profile-id">
+      <h1>${esc(g?.name || t("guest"))}</h1>
+      <p>${esc(g?.email || t("localProfile"))}</p>
+      <div class="gen">
+        <span>${g ? t("signedInAs") : t("localProfile")}</span>
+        ${arch ? `<span>${esc(arch.label)}</span>` : ""}
+        ${st.genres[0] ? `<span>${esc(genreLabel(st.genres[0].label))}</span>` : ""}
+      </div>
+      <small class="src-note">${g ? t("profileLocalNote") : t("profileGuestBody")}</small>
+    </div>
+    <div class="profile-acts">
+      ${g ? `<button class="btn d sm" data-a="google-signout">${t("signOut")}</button>`
+          : `<button class="btn p" data-a="google-signin" id="g-signin">${t("signInGoogle")}</button>
+             <small class="src-note" id="g-status"></small>`}
+      <button class="btn s sm" data-a="nav" data-to="taste">${ic("dna")}${t("tasteDna")}</button>
+      <button class="btn s sm" data-a="nav" data-to="wrapped">${ic("spark")}${t("wrapped")}</button>
+    </div>
+  </section>`;
+  const stats = `<div class="stats taste-stats">
+    ${statCard(t("hoursWatched"), fmtHours(st.hours), st.estimated ? t("estimateNote") : "")}
+    ${statCard(t("episodesWatched"), st.episodes)}
+    ${statCard(t("moviesWatched"), movieIds.size)}
+    ${statCard(t("seriesWatched"), seriesIds.size)}
+    ${statCard(t("finishedTitles"), st.finished)}
+    ${statCard(t("dayStreak"), st.streak)}
+  </div>`;
+  const chars = favChars(), bms = bookmarksList();
+  const lists = Carousel(t("contWatch"), continueWatching(), { all: "library", rail: "continue" })
+    + Carousel(t("myList"), myList(), { all: "library", rail: "mylist" })
+    + Carousel(t("favorites"), favs(), { all: "library" })
+    + Carousel(t("watchedList"), watchedItems(), { all: "library", rail: "watched", showHidden: true })
+    + (chars.length ? `<div class="rh"><h2>${t("favCharacters")}</h2></div>${charsHtml(chars.slice(0, 12))}` : "")
+    + (bms.length ? `<div class="rh"><h2>${t("bookmarks")}</h2></div>${bookmarksHtml(bms.slice(0, 8))}` : "");
+  const recent = hist.slice(0, 8);
+  const history = recent.length ? `<div class="rh"><h2>${t("recentHistory")}</h2>
+      <div class="ra"><button class="btn g sm" data-a="nav" data-to="history">${t("seeAll")}</button></div></div>
+    ${recent.map(({ item: i, at }) => `<div class="row">
+      <div class="th" data-a="open" data-id="${esc(i.id)}" data-type="${esc(i.media_type)}" style="cursor:pointer">${art(i, true)}${progressBar(progressFor(i, null))}</div>
+      <div class="tx"><b>${esc(i.title)}</b><small>${kindLabel(i)}${i.year ? " · " + esc(i.year) : ""}${i.episode_label ? " · " + esc(i.episode_label) : ""}${at ? " · " + esc(fmtDate(at)) : ""}</small></div>
+      <button class="btn p sm" data-a="watch" data-id="${esc(i.id)}">${ic("play")}${t("resume")}</button></div>`).join("")}`
+    : Empty("clock", t("histEmpty"), t("histEmptyBody"),
+        `<button class="btn p sm" data-a="nav" data-to="discover">${t("findWatch")}</button>`);
+  return `<div class="vin"><div class="ph"><div><h1>${t("profile")}</h1><p>${t("profileSub")}</p></div></div>
+    ${hero}${stats}
+    ${lists ? `<div class="rh"><h2>${t("yourLists")}</h2>
+      <div class="ra"><button class="btn g sm" data-a="nav" data-to="library">${t("library")}</button></div></div>${lists}` : ""}
+    ${history}</div>`;
+}
+
 function vLibrary() {
   const tabs = [["overview", t("overview")], ["watchlist", t("watchlist")], ["favorites", t("favorites")], ["watched", t("watchedList")], ["notint", t("notInterested")], ["characters", t("favCharacters")], ["continue", t("contWatch")], ["bookmarks", t("bookmarks")]];
   const cont = continueWatching();
@@ -5984,6 +6050,7 @@ async function render() {
   if (view === "home") h = `<div class="vin">${vHome()}</div>`;
   else if (["discover", "movies", "tv", "anime"].includes(view)) h = vDiscover();
   else if (view === "details") h = await vDetails(currentItem?.id, currentItem?.media_type);
+  else if (view === "profile") h = vProfile();
   else if (view === "library") h = vLibrary();
   else if (view === "history") h = vHistory();
   else if (view === "taste") h = vTaste();
@@ -5999,7 +6066,7 @@ async function render() {
   v.scrollTop = 0;
   v.onscroll = null;
   if (view === "details") { setupSpy(); loadCastPhotos(); }
-  if (view === "library") loadCastPhotos();
+  if (view === "library" || view === "profile") loadCastPhotos();
   if (view === "downloads") refreshDownloads();
   if (view === "extensions") {
     const q = $("#ext-q");
@@ -6037,7 +6104,7 @@ const CAT_VIEW = { all: "discover", movie: "movies", tv: "tv", anime: "anime" };
 const VIEW_CAT = { discover: "all", movies: "movie", tv: "tv", anime: "anime" };
 function go(to) {
   closeTrailerModal();
-  if (!home && !["settings", "taste", "wrapped", "library", "history"].includes(to)) return;
+  if (!home && !["settings", "taste", "wrapped", "library", "history", "profile"].includes(to)) return;
   view = to;
   const cat = VIEW_CAT[to];
   if (cat && cat !== D.cat) { D.cat = cat; resetExplore(); }
@@ -6349,7 +6416,7 @@ document.addEventListener("click", async (e) => {
       settings.streamUrl = $("#stream-url").value.trim(); saveSettings();
       openPlayer({ id: "__test__", title: t("testStream"), media_type: "movie" });
     },
-    prof: () => { setSec = "privacy"; setQ = ""; go("settings"); },
+    prof: () => go("profile"),
     dgenre: () => {
       D.cat = "all"; D.q = ""; D.genres = new Set([el.dataset.g]);
       resetExplore(); go("discover");
