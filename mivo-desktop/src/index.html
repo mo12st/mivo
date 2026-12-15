@@ -41,6 +41,11 @@
   <!-- Fonts are decoration only: loaded async, never render-blocking.
        If Google Fonts is unreachable the system stack above is used. -->
   <link rel="preconnect" href="https://fonts.googleapis.com">
+  <!-- Poster hosts: connect early so the first posters are instant. -->
+  <link rel="preconnect" href="https://images.metahub.space" crossorigin>
+  <link rel="preconnect" href="https://live.metahub.space" crossorigin>
+  <link rel="dns-prefetch" href="https://images.metahub.space">
+  <link rel="dns-prefetch" href="https://live.metahub.space">
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800&family=Manrope:wght@400;500;600;700;800&display=swap" media="print" onload="this.media='all'">
   <link rel="stylesheet" href="styles.css" />
   <!-- No external script in <head>: a deferred CDN script (hls.js)

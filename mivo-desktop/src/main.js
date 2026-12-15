@@ -706,6 +706,7 @@ const mergeItems = (items) => {
   const seen = new Set(allItems.map((i) => i.id));
   let added = 0;
   for (const i of items || []) if (!seen.has(i.id)) { seen.add(i.id); allItems.push(i); added++; }
+  if (added && typeof prefetchPosters === "function") prefetchPosters(items);
   return added;
 };
 
@@ -1431,98 +1432,81 @@ window.imgFallback = (el) => {
     document.querySelector(".logo-fallback")?.removeAttribute("hidden");
   el.remove();
 };
-// Deferred artwork: first paint is text/placeholder cards only — no
-// <img src> in the initial HTML at all. Posters enter a queue when
-// near the viewport and load staggered, max 2 concurrent, small size
-// first. On the Core 2 Duo, dozens of simultaneous poster decodes
-// during home paint killed the WebView2 renderer (boot complete,
-// then close, no JS error).
+// Instant artwork (v0.7.9): posters render with a real src,
+// loading=eager and fetchpriority=high — no queue, no stagger, no
+// boot delay. The old staggered queue (6 concurrent, 60ms apart,
+// visible-scan capped at 80) left whole grids of placeholders on
+// screen; the browser's own per-host connection limit is the only
+// throttle now, and posters are the small metahub size, async decode.
+// URLs that have loaded before are remembered (session + persisted,
+// capped) and render already-visible (class ok, no fade), so repeat
+// views and relaunches paint posters from cache immediately.
+const artKnown = new Set();
+try {
+  for (const u of JSON.parse(localStorage.getItem("mivo-art-ok") || "[]"))
+    if (typeof u === "string") artKnown.add(u);
+} catch { /* cache is best-effort */ }
+let artKnownTimer = null;
+const rememberArt = (url) => {
+  if (!url || artKnown.has(url)) return;
+  artKnown.add(url);
+  if (artKnown.size > 800) // drop oldest half, keep it tiny
+    for (const u of [...artKnown].slice(0, 400)) artKnown.delete(u);
+  clearTimeout(artKnownTimer);
+  artKnownTimer = setTimeout(() => { try {
+    localStorage.setItem("mivo-art-ok", JSON.stringify([...artKnown]));
+  } catch { /* quota: session cache still works */ } }, 1500);
+};
+window.artOk = (el) => { el.classList.add("ok"); rememberArt(el.currentSrc || el.src); };
 const artImg = (i, backdrop, cls = "", priority = false) => {
   const [first, ...rest] = artCandidates(i, backdrop);
   if (!first) return "";
-  return `<img class="deferred-art${cls ? " " + cls : ""}" loading="${priority ? "eager" : "lazy"}" decoding="async" fetchpriority="${priority ? "high" : "low"}"${priority ? ' data-priority="1"' : ""} alt="" data-src="${esc(first)}" data-fallbacks="${esc(JSON.stringify(rest))}">`;
+  const known = artKnown.has(first);
+  return `<img class="deferred-art${known ? " ok" : ""}${cls ? " " + cls : ""}" loading="eager" decoding="async" fetchpriority="high"${priority ? ' data-priority="1"' : ""} alt="" src="${esc(first)}" data-fallbacks="${esc(JSON.stringify(rest))}" onload="artOk(this)" onerror="imgFallback(this)">`;
 };
-const ART_MAX = 6, ART_STAGGER_MS = 60;
-// v0.6.3: no poster decode at all in the first seconds after boot —
-// v0.6.2 died right after poster #1. Placeholder cards paint first;
-// posters trickle in after the shell has settled.
-const ART_NOT_BEFORE = Date.now() + 400;
-let artQueue = [], artActive = 0, artLoaded = 0, artFailed = 0, artTimer = null, artIO = null;
-function artPump() {
-  if (artTimer || artActive >= ART_MAX) return;
-  const waitMs = ART_NOT_BEFORE - Date.now();
-  if (waitMs > 0) {
-    artTimer = setTimeout(() => { artTimer = null;
-      renderLog("posters start (boot delay over)"); artPump(); }, waitMs);
-    return;
+// Prefetch: warm the browser cache for posters of items we hold but
+// have not painted yet (next grid page, rails below the fold), at low
+// priority during idle time so visible posters always win bandwidth.
+const artPrefetching = new Set();
+function prefetchPosters(items, limit = 60) {
+  const urls = [];
+  for (const i of items || []) {
+    if (urls.length >= limit) break;
+    const u = artCandidates(i, false)[0];
+    if (u && !artKnown.has(u) && !artPrefetching.has(u)) urls.push(u);
   }
-  let next = artQueue.findIndex((el) => el.isConnected && el.dataset.src && el.dataset.priority);
-  if (next < 0) next = artQueue.findIndex((el) => el.isConnected && el.dataset.src);
-  // Visible posters first: FIFO left on-screen cards waiting behind
-  // hundreds of off-screen ones queued from earlier rails/pages.
-  const vh = window.innerHeight || 800;
-  for (let k = 0; k < (artQueue[next]?.dataset.priority ? 0 : Math.min(artQueue.length, 80)); k++) {
-    const el = artQueue[k];
-    if (!el.isConnected || !el.dataset.src) continue;
-    const r = el.getBoundingClientRect();
-    if (r.bottom > -200 && r.top < vh + 200) { next = k; break; }
-  }
-  if (next < 0) {
-    artQueue = artQueue.filter((el) => el.isConnected && el.dataset.src);
-    if (!artQueue.length && !artActive && (artLoaded || artFailed))
-      renderLog(`posters drained loaded=${artLoaded} failed=${artFailed}`);
-    return;
-  }
-  const el = artQueue.splice(next, 1)[0];
-  artActive++;
-  let settled = false;
-  const done = (ok) => {
-    if (settled) return; settled = true; artActive--;
-    if (ok) { artLoaded++; if (artLoaded === 1 || artLoaded % 12 === 0) renderLog(`posters loaded=${artLoaded} active=${artActive} queued=${artQueue.length}`); }
-    else artFailed++;
-    artPump();
-  };
-  el.onload = () => { el.classList.add("ok"); done(true); };
-  el.onerror = () => {
-    let rest = [];
-    try { rest = JSON.parse(el.dataset.fallbacks || "[]"); } catch { /* none */ }
-    if (rest.length && el.isConnected) {
-      el.dataset.fallbacks = JSON.stringify(rest.slice(1));
-      el.src = rest[0]; // same queue slot, next candidate
-      return;
+  if (!urls.length) return;
+  const warm = () => {
+    for (const u of urls.splice(0, 12)) {
+      artPrefetching.add(u);
+      const im = new Image();
+      im.fetchPriority = "low";
+      im.onload = () => { artPrefetching.delete(u); rememberArt(u); };
+      im.onerror = () => artPrefetching.delete(u);
+      im.src = u;
     }
-    if (el.classList.contains("dlogo"))
-      document.querySelector(".logo-fallback")?.removeAttribute("hidden");
-    el.remove(); done(false);
+    if (urls.length) idleMain(warm, 800);
   };
-  el.src = el.dataset.src;
-  delete el.dataset.src;
-  // Stagger starts so decodes never land in one burst.
-  artTimer = setTimeout(() => { artTimer = null; artPump(); }, ART_STAGGER_MS);
-  if (artActive < ART_MAX) artPump();
+  idleMain(warm, 800);
 }
+// Kept for existing callers: no queueing any more. Visible/near
+// posters stay eager+high; far off-screen ones drop to low priority
+// (still loading, just behind the visible ones) and their URLs join
+// the prefetch set so a scroll finds them cached.
 function scheduleArtwork(root = document) {
-  const imgs = root.querySelectorAll?.("img.deferred-art[data-src]:not([data-queued])") || [];
+  const imgs = root?.querySelectorAll?.("img.deferred-art:not(.ok)") || [];
   if (!imgs.length) return;
-  // Queue directly: IntersectionObserver never fired for posters
-  // inside content-visibility:auto cards (skipped subtrees have no
-  // box), so placeholders stayed forever. The queue itself is the
-  // throttle (staggered, max concurrent), IO gating is redundant.
-  let added = 0;
-  imgs.forEach((el) => { el.dataset.queued = "1";
-    if (el.dataset.priority) artQueue.unshift(el); else artQueue.push(el); added++; });
-  if (added) { renderLog(`posters queued +${added} total=${artQueue.length} active=${artActive}`); artPump(); }
+  const vh = window.innerHeight || 800, vw = window.innerWidth || 1280;
+  let visible = 0;
+  imgs.forEach((el) => {
+    if (el.complete && el.naturalWidth) { window.artOk(el); return; }
+    const r = el.getBoundingClientRect();
+    const near = r.bottom > -300 && r.top < vh + 300 && r.right > -300 && r.left < vw + 300;
+    if (near || el.dataset.priority) { el.loading = "eager"; el.fetchPriority = "high"; visible++; }
+    else el.fetchPriority = "low";
+  });
+  renderLog(`posters instant visible=${visible} total=${imgs.length}`);
 }
-// Any later DOM insertion (lazy rails, discover pages, modals,
-// details) gets its posters queued the same staggered way.
-let artScanTimer = null;
-new MutationObserver((ms) => {
-  const hit = ms.some((m) => [...m.addedNodes].some((n) => n.nodeType === 1
-    && (n.matches?.("img.deferred-art") || n.querySelector?.("img.deferred-art"))));
-  if (!hit) return;
-  clearTimeout(artScanTimer);
-  artScanTimer = setTimeout(() => scheduleArtwork(document), 30);
-}).observe(document.body, { childList: true, subtree: true });
 const art = (i, backdrop, priority = false) => {
   const [g1, g2] = phGrad(i.title);
   return `<div class="art"><div class="art-ph" style="--ph1:${g1};--ph2:${g2}" aria-hidden="true">
@@ -1588,6 +1572,9 @@ function dropCards(id) {
   });
 }
 function card(i, matchPct) {
+  // Only a real matchFor score (52..99) may show; anything else
+  // (e.g. an array index leaking in via .map(card)) is hidden.
+  if (!(matchPct >= 52 && matchPct <= 99)) matchPct = 0;
   const prog = latestProgress(i);
   return `<div class="mc" tabindex="0" data-a="open" data-id="${esc(i.id)}" data-type="${esc(i.media_type)}">
     <div class="poster">${art(i)}${matchPct ? `<span class="match-bdg">${t("matchPct")(matchPct)}</span>` : ""}${inWatched(i.id) ? `<span class="watched-bdg">${ic("eye")}${t("watchedList")}</span>` : ""}<div class="po"><div class="top">${notIntBtn(i)}${watchedBtn(i)}${wlBtn(i)}</div>
@@ -1616,7 +1603,7 @@ const uniqItems = (items) => {
 };
 const hideNotInt = (items) => { const hide = notIntIds();
   return hide.size ? items.filter((i) => !hide.has(normHistId(i.id))) : items; };
-const Grid = (items, rail, showHidden = false) => `<div class="grid"${rail ? ` data-rail="${rail}"` : ""}>${uniqItems(showHidden ? items : hideNotInt(items)).map(card).join("")}</div>`;
+const Grid = (items, rail, showHidden = false) => `<div class="grid"${rail ? ` data-rail="${rail}"` : ""}>${uniqItems(showHidden ? items : hideNotInt(items)).map((i) => card(i)).join("")}</div>`;
 function Carousel(title, items, o = {}) {
   items = uniqItems(o.showHidden ? items : hideNotInt(items)).slice(0, o.cap || 8); // ultra-light cap
   if (!items.length) return "";
@@ -2308,7 +2295,7 @@ function paintResults() {
     const wantIds = want.map((i) => normHistId(i.id));
     if (shown.length && shown.every((id, k) => wantIds[k] === id)) {
       const fresh = want.slice(shown.length);
-      if (fresh.length) grid.insertAdjacentHTML("beforeend", fresh.map(card).join(""));
+      if (fresh.length) grid.insertAdjacentHTML("beforeend", fresh.map((i) => card(i)).join(""));
       const oldTail = el.querySelector(":scope > .loadmore");
       if (oldTail) oldTail.outerHTML = tail; else el.insertAdjacentHTML("beforeend", tail);
       scheduleArtwork(el);
