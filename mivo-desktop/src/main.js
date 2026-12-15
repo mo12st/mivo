@@ -138,6 +138,7 @@ async function catalogDetails({ id, mediaType }) {
       const item = cinemetaItem(data.meta);
       if (!item) throw new Error("Title not found");
       _detailsCache.set(key, item);
+      try { recordSeasonIndex(item); } catch { /* index is best-effort */ }
       return item;
     } catch (e) { if (!invoke) throw e; phaseLog("fetch details rust-fallback"); }
   }
@@ -423,7 +424,7 @@ const STR = {
     archDrama:"Heartfelt Storyteller",archComedy:"Mood Lifter",archWorlds:"World Builder",
     archCrime:"Case Solver",archCurious:"Curious Mind",archClassic:"Classic Connoisseur",
     archBinge:"Series Devotee",archEclectic:"Eclectic Explorer",
-    secGeneral:"General",secContent:"Content",secAppearance:"Appearance",contentSub:"How series, seasons and related works are presented.",seriesNav:"Series Navigation",seriesNavBody:"Presentation only — seasons, watch progress, favorites and metadata stay attached to the same series either way.",seriesNavUnified:"Unified Series Page",seriesNavSeparate:"Separate Season Pages",seriesNavUnifiedBody:"All seasons live inside the main series page, with a season selector and a dynamically updated episode list.",seriesNavSeparateBody:"Each season opens as its own independent page, accessible from the main series page.",seasons:"Seasons",openSeason:"Open season",backToSeries:"Back to series",seasonOfSeries:(n,title)=>`Season ${n} of ${title}`,specialsOfSeries:(title)=>`Specials of ${title}`,partOfSeries:"Part of this series — not a separate work",watchedOf:(a,b)=>`${a} of ${b} watched`,relatedWorks:"Related Works / Derived From",relatedWorksBody:"Sequels, spin-offs and derived works are independent works with their own pages — never seasons of this series.",loadingRelated:"Loading related works…",independentWork:"Independent work",relGroupMainline:"Main story",relGroupSpinoff:"Spin-offs & side stories",relGroupDerived:"Derived & adapted works",relGroupVersions:"Alternative versions & more",derivedFrom:(title)=>`Derived from ${title}`,relWorksCount:(n)=>`${n} related ${n===1?"work":"works"}`,seriesNavQuick:"Seasons view",relSequel:"Sequel",relPrequel:"Prequel",relSpinOff:"Spin-off",relSideStory:"Side story",relParent:"Parent series",relAlternative:"Alternative version",relSummary:"Summary",relAdaptation:"Adaptation",relSource:"Source material",relCharacter:"Shared characters",relOther:"Related work",relPartOf:"Part of the series",relFollows:"Follows",relFollowedBy:"Followed by",relBasedOn:"Based on",relDerivative:"Derivative work",relInspiredBy:"Inspired by",secPlayback:"Playback",secPlayer:"Player",secDownloads:"Downloads",secKeyboard:"Keyboard & Controls",secLibrary:"Library & Data",secNetwork:"Network & Sources",secNotifications:"Notifications",secPrivacy:"Privacy & Security",secAdvanced:"Advanced",secAbout:"About",
+    secGeneral:"General",secContent:"Content",secAppearance:"Appearance",contentSub:"How series, seasons and related works are presented.",seriesNav:"Series Navigation",seriesNavBody:"Presentation only — seasons, watch progress, favorites and metadata stay attached to the same series either way.",seriesNavUnified:"Unified Series Page",seriesNavSeparate:"Seasons as Separate Entries",seriesNavUnifiedBody:"One entry per series in the catalog. All seasons live inside the main series page, with a season selector and a dynamically updated episode list.",seriesNavSeparateBody:"Each season appears as its own entry in Home, Discover, search and your library, and opens its own season page. Lists, favorites and watch progress stay attached to the series.",seasons:"Seasons",openSeason:"Open season",backToSeries:"Back to series",seasonOfSeries:(n,title)=>`Season ${n} of ${title}`,specialsOfSeries:(title)=>`Specials of ${title}`,partOfSeries:"Part of this series — not a separate work",watchedOf:(a,b)=>`${a} of ${b} watched`,relatedWorks:"Related Works / Derived From",relatedWorksBody:"Sequels, spin-offs and derived works are independent works with their own pages — never seasons of this series.",loadingRelated:"Loading related works…",independentWork:"Independent work",relGroupMainline:"Main story",relGroupSpinoff:"Spin-offs & side stories",relGroupDerived:"Derived & adapted works",relGroupVersions:"Alternative versions & more",derivedFrom:(title)=>`Derived from ${title}`,relWorksCount:(n)=>`${n} related ${n===1?"work":"works"}`,seriesNavQuick:"Seasons view",relSequel:"Sequel",relPrequel:"Prequel",relSpinOff:"Spin-off",relSideStory:"Side story",relParent:"Parent series",relAlternative:"Alternative version",relSummary:"Summary",relAdaptation:"Adaptation",relSource:"Source material",relCharacter:"Shared characters",relOther:"Related work",relPartOf:"Part of the series",relFollows:"Follows",relFollowedBy:"Followed by",relBasedOn:"Based on",relDerivative:"Derivative work",relInspiredBy:"Inspired by",secPlayback:"Playback",secPlayer:"Player",secDownloads:"Downloads",secKeyboard:"Keyboard & Controls",secLibrary:"Library & Data",secNetwork:"Network & Sources",secNotifications:"Notifications",secPrivacy:"Privacy & Security",secAdvanced:"Advanced",secAbout:"About",
     setSearchPh:"Search settings…",setNoMatch:"No settings match your search.",restoreDefaults:"Restore defaults",restoreQ:"Restore this section to defaults?",restoreBody:"Only this section's settings go back to their default values.",restored:"Defaults restored",appliedNow:"Applies immediately",confirmNeeded:"Needs confirmation",
     genSub2:"Language, startup and everyday behaviour.",appSub:"Accent, density and motion.",playerSub:"Controls, seeking and subtitle appearance.",kbSub:"Shortcuts, seek step and gamepad.",libDataSub:"Your list, history, resume points and backups.",netSub:"How sources are searched and which ones run.",notifSub:"What Mivo tells you about, and for how long.",privSub:"Your account, your history, your data on this PC.",advSub:"Caches, diagnostics and full resets.",
     sidebarCollapsed:"Collapse sidebar",sidebarCollapsedBody:"Start with the slim icon-only sidebar.",spoilersBody:"Blur episode descriptions you have not watched yet.",
@@ -594,7 +595,7 @@ const STR = {
     archDrama:"راوي القصص المؤثرة",archComedy:"صانع البهجة",archWorlds:"باني العوالم",
     archCrime:"حلّال القضايا",archCurious:"عقل فضولي",archClassic:"عاشق الكلاسيكيات",
     archBinge:"عاشق المسلسلات",archEclectic:"مستكشف متنوع الذوق",
-    secGeneral:"عام",secContent:"المحتوى",secAppearance:"المظهر",contentSub:"إزاي المسلسلات والمواسم والأعمال المرتبطة بتتعرض.",seriesNav:"تنقّل المسلسلات",seriesNavBody:"تغيير في العرض بس — المواسم وتقدم المشاهدة والمفضلة والبيانات بتفضل مربوطة بنفس المسلسل في الحالتين.",seriesNavUnified:"صفحة مسلسل موحدة",seriesNavSeparate:"صفحات مواسم منفصلة",seriesNavUnifiedBody:"كل المواسم جوه صفحة المسلسل الرئيسية، مع مختار موسم وقائمة حلقات بتتحدث ديناميكيًا.",seriesNavSeparateBody:"كل موسم بيفتح كصفحة مستقلة لوحده، من صفحة المسلسل الرئيسية.",seasons:"المواسم",openSeason:"افتح الموسم",backToSeries:"رجوع للمسلسل",seasonOfSeries:(n,title)=>`الموسم ${n} من ${title}`,specialsOfSeries:(title)=>`حلقات خاصة من ${title}`,partOfSeries:"جزء من المسلسل ده — مش عمل منفصل",watchedOf:(a,b)=>`شوفت ${a} من ${b}`,relatedWorks:"أعمال مرتبطة / مشتقة من",relatedWorksBody:"الأجزاء التالية والأعمال المشتقة والسبين أوف أعمال مستقلة ليها صفحاتها — عمرها ما تبقى مواسم من المسلسل ده.",loadingRelated:"جاري تحميل الأعمال المرتبطة…",independentWork:"عمل مستقل",relGroupMainline:"القصة الرئيسية",relGroupSpinoff:"سبين أوف وقصص جانبية",relGroupDerived:"أعمال مشتقة ومقتبسة",relGroupVersions:"نسخ بديلة وأعمال أخرى",derivedFrom:(title)=>`مشتق من ${title}`,relWorksCount:(n)=>`${n} عمل مرتبط`,seriesNavQuick:"عرض المواسم",relSequel:"جزء تالي",relPrequel:"جزء سابق",relSpinOff:"سبين أوف",relSideStory:"قصة جانبية",relParent:"المسلسل الأصلي",relAlternative:"نسخة بديلة",relSummary:"ملخص",relAdaptation:"اقتباس",relSource:"المادة الأصلية",relCharacter:"شخصيات مشتركة",relOther:"عمل مرتبط",relPartOf:"جزء من السلسلة",relFollows:"بيكمل بعد",relFollowedBy:"بيتكمل في",relBasedOn:"مبني على",relDerivative:"عمل مشتق",relInspiredBy:"مستوحى من",secPlayback:"التشغيل",secPlayer:"المشغل",secDownloads:"التنزيلات",secKeyboard:"لوحة المفاتيح والتحكم",secLibrary:"المكتبة والبيانات",secNetwork:"الشبكة والمصادر",secNotifications:"الإشعارات",secPrivacy:"الخصوصية والأمان",secAdvanced:"متقدم",secAbout:"حول",
+    secGeneral:"عام",secContent:"المحتوى",secAppearance:"المظهر",contentSub:"إزاي المسلسلات والمواسم والأعمال المرتبطة بتتعرض.",seriesNav:"تنقّل المسلسلات",seriesNavBody:"تغيير في العرض بس — المواسم وتقدم المشاهدة والمفضلة والبيانات بتفضل مربوطة بنفس المسلسل في الحالتين.",seriesNavUnified:"صفحة مسلسل موحدة",seriesNavSeparate:"كل موسم عمل منفصل",seriesNavUnifiedBody:"مدخل واحد لكل مسلسل في الكتالوج، وكل المواسم جوه صفحة المسلسل الرئيسية مع مختار موسم وقائمة حلقات بتتحدث ديناميكيًا.",seriesNavSeparateBody:"كل موسم بيظهر كعمل منفصل في الرئيسية والاستكشاف والبحث ومكتبتك، وبيفتح صفحة الموسم بتاعته. القوائم والمفضلة وتقدم المشاهدة بيفضلوا مربوطين بالمسلسل.",seasons:"المواسم",openSeason:"افتح الموسم",backToSeries:"رجوع للمسلسل",seasonOfSeries:(n,title)=>`الموسم ${n} من ${title}`,specialsOfSeries:(title)=>`حلقات خاصة من ${title}`,partOfSeries:"جزء من المسلسل ده — مش عمل منفصل",watchedOf:(a,b)=>`شوفت ${a} من ${b}`,relatedWorks:"أعمال مرتبطة / مشتقة من",relatedWorksBody:"الأجزاء التالية والأعمال المشتقة والسبين أوف أعمال مستقلة ليها صفحاتها — عمرها ما تبقى مواسم من المسلسل ده.",loadingRelated:"جاري تحميل الأعمال المرتبطة…",independentWork:"عمل مستقل",relGroupMainline:"القصة الرئيسية",relGroupSpinoff:"سبين أوف وقصص جانبية",relGroupDerived:"أعمال مشتقة ومقتبسة",relGroupVersions:"نسخ بديلة وأعمال أخرى",derivedFrom:(title)=>`مشتق من ${title}`,relWorksCount:(n)=>`${n} عمل مرتبط`,seriesNavQuick:"عرض المواسم",relSequel:"جزء تالي",relPrequel:"جزء سابق",relSpinOff:"سبين أوف",relSideStory:"قصة جانبية",relParent:"المسلسل الأصلي",relAlternative:"نسخة بديلة",relSummary:"ملخص",relAdaptation:"اقتباس",relSource:"المادة الأصلية",relCharacter:"شخصيات مشتركة",relOther:"عمل مرتبط",relPartOf:"جزء من السلسلة",relFollows:"بيكمل بعد",relFollowedBy:"بيتكمل في",relBasedOn:"مبني على",relDerivative:"عمل مشتق",relInspiredBy:"مستوحى من",secPlayback:"التشغيل",secPlayer:"المشغل",secDownloads:"التنزيلات",secKeyboard:"لوحة المفاتيح والتحكم",secLibrary:"المكتبة والبيانات",secNetwork:"الشبكة والمصادر",secNotifications:"الإشعارات",secPrivacy:"الخصوصية والأمان",secAdvanced:"متقدم",secAbout:"حول",
     setSearchPh:"ابحث في الإعدادات…",setNoMatch:"مفيش إعدادات مطابقة لبحثك.",restoreDefaults:"استعادة الافتراضي",restoreQ:"نرجّع القسم ده للافتراضي؟",restoreBody:"إعدادات القسم ده بس هترجع لقيمها الافتراضية.",restored:"رجعنا الافتراضي",appliedNow:"بيتطبق فورًا",confirmNeeded:"محتاج تأكيد",
     genSub2:"اللغة وبدء التشغيل والسلوك اليومي.",appSub:"لون التمييز والكثافة والحركة.",playerSub:"التحكم والتقديم ومظهر الترجمة.",kbSub:"الاختصارات وخطوة التقديم ويد التحكم.",libDataSub:"قائمتك وسجلك ونقاط الاستكمال والنسخ الاحتياطي.",netSub:"إزاي بندور في المصادر وأيها شغال.",notifSub:"ميفو يبلغك بإيه، ولمدة قد إيه.",privSub:"حسابك وسجلك وبياناتك على الجهاز ده.",advSub:"الكاش والتشخيص وإعادة الضبط الكاملة.",
     sidebarCollapsed:"طي الشريط الجانبي",sidebarCollapsedBody:"ابدأ بالشريط الجانبي الرفيع بالأيقونات بس.",spoilersBody:"تمويه وصف الحلقات اللي لسه مشاهدتهاش.",
@@ -1732,14 +1733,20 @@ function card(i, matchPct) {
   // Only a real matchFor score (52..99) may show; anything else
   // (e.g. an array index leaking in via .map(card)) is hidden.
   if (!(matchPct >= 52 && matchPct <= 99)) matchPct = 0;
-  const prog = latestProgress(i);
-  return `<div class="mc" tabindex="0" data-a="open" data-id="${esc(i.id)}" data-type="${esc(i.media_type)}">
-    <div class="poster">${art(i)}${matchPct ? `<span class="match-bdg">${t("matchPct")(matchPct)}</span>` : ""}${inWatched(i.id) ? `<span class="watched-bdg">${ic("eye")}${t("watchedList")}</span>` : ""}<div class="po"><div class="top">${notIntBtn(i)}${watchedBtn(i)}</div>
-      <div class="mid"><button class="rb" data-a="watch" data-id="${esc(i.id)}" aria-label="${t("watchNow")}">${ic("play")}</button></div>
+  const se = i._seasonEntry || null;
+  let prog = latestProgress(i);
+  // A season entry only carries its own season's resume point.
+  if (se && prog?.label
+      && !normEpLabel(prog.label).startsWith(`S${se.season} `)) prog = null;
+  const seAttr = se ? ` data-season="${se.season}"` : "";
+  return `<div class="mc" tabindex="0" data-a="open" data-id="${esc(i.id)}" data-type="${esc(i.media_type)}"${seAttr}>
+    <div class="poster">${art(i)}${se ? `<span class="season-bdg">${esc(t("season")(se.season))}</span>` : ""}${matchPct ? `<span class="match-bdg">${t("matchPct")(matchPct)}</span>` : ""}${inWatched(i.id) ? `<span class="watched-bdg">${ic("eye")}${t("watchedList")}</span>` : ""}<div class="po"><div class="top">${notIntBtn(i)}${watchedBtn(i)}</div>
+      <div class="mid"><button class="rb" data-a="watch" data-id="${esc(i.id)}"${seAttr} aria-label="${t("watchNow")}">${ic("play")}</button></div>
       <div class="bot"><div class="bmeta">${i.rating ? `${ic("star","f")}${esc(i.rating)}` : ""}<span>${esc(i.year || "")}</span></div>
-      <div class="acts"><button class="btn p sm" data-a="watch" data-id="${esc(i.id)}">${ic("play")}${t("play")}</button><button class="btn s sm ${inList(i.id) ? "on" : ""}" data-a="wl" data-id="${esc(i.id)}" aria-pressed="${inList(i.id)}">${ic(inList(i.id) ? "check" : "plus")}${inList(i.id) ? t("inLib") : t("addLib")}</button></div></div></div>${progressBar(prog)}</div>
+      <div class="acts"><button class="btn p sm" data-a="watch" data-id="${esc(i.id)}"${seAttr}>${ic("play")}${t("play")}</button><button class="btn s sm ${inList(i.id) ? "on" : ""}" data-a="wl" data-id="${esc(i.id)}" aria-pressed="${inList(i.id)}">${ic(inList(i.id) ? "check" : "plus")}${inList(i.id) ? t("inLib") : t("addLib")}</button></div></div></div>${progressBar(prog)}</div>
     <div class="cap"><b>${esc(i.title)}</b><span>${prog
       ? `${t("resume")}${prog.label ? " · " + esc(prog.label) : ""} · ${fmtTime(prog.pos)}${prog.dur ? " · " + t("timeLeft")(fmtTime(Math.max(0, prog.dur - prog.pos))) : ""}`
+      : se ? `${esc(i.year || "")} · ${esc(t("season")(se.season))}${se.count ? " · " + t("episodesCount")(se.count) : ""}`
       : `${esc(i.year || "")} · ${kindLabel(i)}`}</span></div></div>`;
 }
 // Scene bookmark card (Library + Details): frame, moment, note.
@@ -1761,9 +1768,14 @@ const uniqItems = (items) => ORCH
       return (items || []).filter((i) => i?.id && !seen.has(normHistId(i.id)) && seen.add(normHistId(i.id))); })();
 const hideNotInt = (items) => { const hide = notIntIds();
   return hide.size ? items.filter((i) => !hide.has(normHistId(i.id))) : items; };
-const Grid = (items, rail, showHidden = false) => `<div class="grid"${rail ? ` data-rail="${rail}"` : ""}>${uniqItems(showHidden ? items : hideNotInt(items)).map((i) => card(i)).join("")}</div>`;
+const Grid = (items, rail, showHidden = false) => `<div class="grid"${rail ? ` data-rail="${rail}"` : ""}>${catalogEntries(uniqItems(showHidden ? items : hideNotInt(items))).map((i) => card(i)).join("")}</div>`;
 function Carousel(title, items, o = {}) {
-  items = uniqItems(o.showHidden ? items : hideNotInt(items)).slice(0, o.cap || 8); // ultra-light cap
+  items = uniqItems(o.showHidden ? items : hideNotInt(items));
+  // Separate-entries mode splits known multi-season series into one
+  // card per season; Continue Watching opts out (it points at one
+  // specific episode, not at a season entry).
+  if (!o.noExpand) items = catalogEntries(items);
+  items = items.slice(0, o.cap || 8); // ultra-light cap
   if (!items.length) return "";
   return `<section class="rail"><div class="rh"><div><h2>${esc(title)}</h2>${o.sub ? `<span class="rsub">${esc(o.sub)}</span>` : ""}</div><div class="ra">
     ${o.all ? `<button class="btn g sm" data-a="nav" data-to="${o.all}"${o.cat ? ` data-cat="${o.cat}"` : ""}${o.genre ? ` data-genre="${esc(o.genre)}"` : ""}>${t("seeAll")}</button>` : ""}
@@ -2162,7 +2174,7 @@ function vHome() {
     if (out) { railCount++; budget -= cap; }
     return out;
   };
-  const body = add(t("contWatch"), hist)
+  const body = add(t("contWatch"), hist, { noExpand: true })
     + (hasSignals ? `<div id="home-personal"></div>` : "")
     + add(t("myList"), myList(), { all: "library", rail: "mylist" })
     + add(t("trending"), byRating, { all: "discover" })
@@ -2580,7 +2592,7 @@ function paintAnimeDiscovery(box, rails) {
     .map((x) => x.i).filter((i) => isAnime(i));
   const order = [["trending","animeTrending"],["season","animePopSeason"],["recent","animeRecent"],
     ["upcoming","animeUpcoming"],["gems","animeGems"],["classics","animeClassics"],["editors","animeEditors"]];
-  box.innerHTML = Carousel(t("contWatch"), cont, { cap: 12 })
+  box.innerHTML = Carousel(t("contWatch"), cont, { cap: 12, noExpand: true })
     + order.map(([k, label]) => Carousel(t(label), rails?.[k] || [], { cap: 12 })).join("")
     + Carousel(t("recommended"), rec, { cap: 12 });
   scheduleArtwork(box);
@@ -2702,7 +2714,8 @@ function vDiscover() {
 function paintResults() {
   const el = $("#results"); if (!el) return;
   const a = filterData();
-  $("#rc").textContent = t("titles")(a.length);
+  const entries = catalogEntries(uniqItems(hideNotInt(a)));
+  $("#rc").textContent = t("titles")(entries.length);
   // Query typed but its search has not landed yet: show the loader, not
   // a false "no titles match" (EXP.done may still be set from the
   // previous search/catalogue).
@@ -2723,9 +2736,11 @@ function paintResults() {
   // like the page refreshed itself at the end.
   const grid = el.querySelector(":scope > .grid");
   if (grid && D.mode === "grid" && a.length) {
-    const shown = [...grid.querySelectorAll(":scope > .mc")].map((c) => normHistId(c.dataset.id));
-    const want = uniqItems(hideNotInt(a));
-    const wantIds = want.map((i) => normHistId(i.id));
+    const ekey = (id, season) => normHistId(id) + "|" + (season ?? "");
+    const shown = [...grid.querySelectorAll(":scope > .mc")]
+      .map((c) => ekey(c.dataset.id, c.dataset.season));
+    const want = entries;
+    const wantIds = want.map((i) => ekey(i.id, i._seasonEntry?.season));
     if (shown.length && shown.every((id, k) => wantIds[k] === id)) {
       const fresh = want.slice(shown.length);
       if (fresh.length) grid.insertAdjacentHTML("beforeend", fresh.map((i) => card(i)).join(""));
@@ -2733,6 +2748,7 @@ function paintResults() {
       if (oldTail) oldTail.outerHTML = tail; else el.insertAdjacentHTML("beforeend", tail);
       scheduleArtwork(el);
       setupSentinel();
+      maybeLearnSeasons(a);
       return;
     }
   }
@@ -2741,14 +2757,26 @@ function paintResults() {
   el.innerHTML = (!a.length && EXP.done && !pending
     ? Empty("search", t("noMatch"), t("noMatchBody"), `<button class="btn p sm" data-a="reset">${t("clearFilters")}</button>`)
     : D.mode === "grid" ? Grid(a)
-    : a.map((i) => `<div class="lrow" data-a="open" data-id="${esc(i.id)}" data-type="${esc(i.media_type)}">
+    : entries.map((i) => `<div class="lrow" data-a="open" data-id="${esc(i.id)}" data-type="${esc(i.media_type)}"${i._seasonEntry ? ` data-season="${i._seasonEntry.season}"` : ""}>
         <div class="th">${art(i)}</div><div class="tx"><b>${esc(i.title)}</b>
         <div style="margin-top:3px">${meta(i)}</div><p>${esc(i.overview || "")}</p></div>
-        ${wlBtn(i)}<button class="btn p sm" data-a="watch" data-id="${esc(i.id)}">${ic("play")}${t("watchNow")}</button></div>`).join("")) + tail;
+        ${wlBtn(i)}<button class="btn p sm" data-a="watch" data-id="${esc(i.id)}"${i._seasonEntry ? ` data-season="${i._seasonEntry.season}"` : ""}>${ic("play")}${t("watchNow")}</button></div>`).join("")) + tail;
   if (viewEl && keepScroll) viewEl.scrollTop = keepScroll;
   requestAnimationFrame(() => { el.style.minHeight = ""; });
   scheduleArtwork(el);
   setupSentinel();
+  maybeLearnSeasons(a);
+}
+// Separate-entries learning hook for browse/search: learn the
+// season structure of the first unknown series on screen, then
+// repaint once so their season entries replace the parent card.
+// Attempted ids are remembered, so this never loops or refetches.
+function maybeLearnSeasons(items) {
+  if (seriesNavMode() !== "separate") return;
+  learnSeasonsFor(items, 16).then((learned) => {
+    if (learned && ["discover", "movies", "tv", "anime"].includes(view)
+        && document.getElementById("results")) paintResults();
+  }).catch(() => {});
 }
 
 // Server-side pagination for Discover: pages of 50 from the catalogs
@@ -3468,7 +3496,11 @@ async function loadCharacters() {
   if (el) { el.innerHTML = castCardsHtml(list, item); loadCastPhotos(); }
 }
 
-// ---------- series navigation: unified vs separate season pages ----------
+// ---------- series navigation: unified vs separate entries ----------
+// Unified: one catalog entry per series, every season inside its
+// page. Separate (user clarification v1.0.9 — NOT season cards
+// inside the series page): each season is its own catalog entry in
+// Home / Discover / search / library, opening its own season page.
 // Presentation only. A season is always part of its parent series
 // (same canonical id, episode relationships, watch progress and
 // favorites in both layouts); a sequel/spin-off/derived work is an
@@ -3493,37 +3525,129 @@ function seasonStats(item, season) {
 }
 const seasonTitleOf = (item, season) => season === 0
   ? t("specialsOfSeries")(item.title) : t("seasonOfSeries")(season, item.title);
-// Separate mode: the series page lists season cards; each opens an
-// independent season page. Unified mode keeps the season selector +
-// dynamically updated episode list inside the series page.
-const seriesNavToggleHtml = () => `<span class="seg sm" role="group" aria-label="${esc(t("seriesNavQuick"))}">
-  ${[["unified", t("seriesNavUnified")], ["separate", t("seriesNavSeparate")]].map(([v, l]) =>
-    `<button class="${seriesNavMode() === v ? "on" : ""}" data-a="series-nav-mode" data-v="${v}"
-      aria-pressed="${seriesNavMode() === v}" title="${esc(t("seriesNav"))}">${esc(l)}</button>`).join("")}</span>`;
-function episodesSectionHtml(item, seasons) {
-  if (seriesNavMode() === "separate") {
-    return `<div class="sec" id="sec-ep"><h3>${t("seasons")}
-      <span style="display:flex;gap:10px;align-items:center"><span class="src-note">${t("episodesCount")((item.episodes || []).length)}</span>${seriesNavToggleHtml()}</span></h3>
-      <div class="season-grid">${seasons.map((x) => {
-        const st = seasonStats(item, x);
-        const pct = st.total ? Math.round(100 * st.watched / st.total) : 0;
-        return `<div class="season-card" tabindex="0" role="button" data-a="season-page" data-k="${x}"
-          aria-label="${esc(t("openSeason"))} · ${esc(t("season")(x))}">
-          <span class="season-th">${art({ ...item, title: t("season")(x),
-            backdrop_url: st.thumb?.thumbnail_url || item.backdrop_url }, true)}
-            <span class="pl2">${ic("play")}</span></span>
-          <span class="season-tx"><b>${esc(t("season")(x))}</b>
-          <small>${[t("episodesCount")(st.total), st.years,
-            st.watched ? t("watchedOf")(st.watched, st.total) : null]
-            .filter(Boolean).join(" · ")}</small>
-          ${st.watched ? `<span class="season-bar"><i style="width:${pct}%"></i></span>` : ""}
-          <small class="season-open">${t("openSeason")} <span class="flip">${ic("chevR")}</span></small>
-          </span></div>`;
-      }).join("")}</div></div>`;
+// Season structure index: catalog metas carry no episodes, so the
+// seasons of a series are learned from details fetches (opening a
+// work, airing rows, bounded background learning below) and kept
+// locally. Unknown series stay one entry — never a guessed split.
+// AniList entries are already one entry per season, so only IMDb
+// series are indexed.
+function seasonIndex() {
+  const raw = store("mivo-season-index", {});
+  const out = {};
+  for (const [id, v] of Object.entries(raw || {}))
+    if (Array.isArray(v?.seasons) && v.seasons.length) out[id] = v.seasons;
+  return out;
+}
+function recordSeasonIndex(item) {
+  if (!item || item.media_type !== "series" || !/^tt\d+$/.test(item.id)
+      || !item.episodes?.length) return;
+  const seasons = ORCH?.seasonIndexEntry
+    ? ORCH.seasonIndexEntry(item.episodes)
+    : seasonsOf(item).map((season) => ({ season,
+        count: item.episodes.filter((e) => e.season === season).length,
+        year: null, thumb: null }));
+  if (!seasons.length) return;
+  const raw = store("mivo-season-index", {});
+  if (JSON.stringify(raw[item.id]?.seasons) === JSON.stringify(seasons)) return;
+  raw[item.id] = { seasons, at: Date.now() };
+  const ids = Object.keys(raw);
+  if (ids.length > 300) // cap: drop the oldest learned structures
+    ids.sort((a, b) => (raw[a].at || 0) - (raw[b].at || 0))
+      .slice(0, ids.length - 300).forEach((id) => delete raw[id]);
+  try { localStorage.setItem("mivo-season-index", JSON.stringify(raw)); }
+  catch { /* index is best-effort */ }
+}
+// Catalog presentation: in separate mode a known multi-season
+// series becomes one entry per season ("Title · Season 2", season
+// year, episode count). Clones keep the parent id, so My List,
+// favorites, watched state and progress remain canonical.
+function catalogEntries(items) {
+  if (seriesNavMode() !== "separate" || !ORCH?.expandSeasonEntries)
+    return items || [];
+  return ORCH.expandSeasonEntries(items || [], seasonIndex(), "separate")
+    .map((i) => i._seasonEntry
+      ? { ...i, title: `${i._seasonEntry.parentTitle} · ${t("season")(i._seasonEntry.season)}` }
+      : i);
+}
+// Bounded background learning so separate entries actually appear
+// in search / browse / library without opening every series first:
+// at most `cap` unknown series per call, 4 fetches at a time, each
+// id attempted once per session, details cached as usual.
+const seasonLearnTried = new Set();
+let seasonLearnBudget = 128;
+async function learnSeasonsFor(items, cap = 16) {
+  if (seriesNavMode() !== "separate" || seasonLearnBudget <= 0) return false;
+  const known = seasonIndex();
+  const want = [];
+  for (const i of items || []) {
+    if (want.length >= Math.min(cap, seasonLearnBudget)) break;
+    if (!i || i.media_type !== "series" || !/^tt\d+$/.test(i.id)
+        || known[i.id] || seasonLearnTried.has(i.id)
+        || seasonsOf(i).length > 1) continue;
+    seasonLearnTried.add(i.id); want.push(i);
   }
+  if (!want.length) return false;
+  seasonLearnBudget -= want.length;
+  let learned = false, at = 0;
+  const worker = async () => {
+    while (at < want.length) {
+      const i = want[at++];
+      try {
+        const det = await catalogDetails({ id: i.id, mediaType: "series" });
+        if (det?.episodes?.length) { recordSeasonIndex(det); learned = true; }
+      } catch { /* stays one entry */ }
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(4, want.length) }, worker));
+  return learned;
+}
+// Open a season entry straight on its own season page, loading the
+// parent series details first when the catalog copy has no episodes.
+async function openSeasonEntry(id, type, season) {
+  let item = byId(id) || { id, media_type: type || "series" };
+  if (!item.episodes?.length) {
+    try {
+      const det = await catalogDetails({ id, mediaType: "series" });
+      item = { ...item, ...det };
+      for (const f of ["poster_url", "backdrop_url", "logo_url"])
+        if (!item[f]) item[f] = byId(id)?.[f] || null;
+    } catch { /* season page shows its honest empty state */ }
+  }
+  recordSeasonIndex(item);
+  currentItem = item;
+  selSeason = season;
+  seasonPage = { id: item.id, season };
+  view = "season";
+  await render();
+}
+// Play from a season entry card: resume inside that season when a
+// progress point exists there, else its first unwatched episode.
+async function playSeasonEntry(item, season) {
+  let full = item;
+  if (!full.episodes?.length) {
+    try { full = { ...item, ...(await catalogDetails({ id: item.id, mediaType: "series" })) }; }
+    catch { /* fall through to the generic play path */ }
+  }
+  recordSeasonIndex(full);
+  const eps = (full.episodes || []).filter((e) => e.season === season)
+    .sort((a, b) => a.episode - b.episode);
+  if (!eps.length) return autoPlay(full, null);
+  const prog = latestProgress(full);
+  const resume = prog?.label ? eps.find((e) =>
+    `S${e.season} E${e.episode}` === normEpLabel(prog.label)) : null;
+  const seen = watchedEps(full);
+  const ep = resume || eps.find((e) => !seen.has(`S${e.season} E${e.episode}`)) || eps[0];
+  currentItem = full;
+  return autoPlay(full, { ...ep, label: `S${ep.season} E${ep.episode}` });
+}
+// The work page itself always shows every season with a selector
+// (unified layout) in both modes — the mode only decides how
+// seasons appear in the catalog. The choice lives in Settings →
+// Content → Series Navigation, not as a toggle on the work page.
+function episodesSectionHtml(item, seasons) {
   return `<div class="sec" id="sec-ep"><h3>${t("episodes")}
     <span style="display:flex;gap:6px;align-items:center"><span class="src-note">${t("episodesCount")((item.episodes || []).filter((e) => e.season === selSeason).length)}</span>
-    <button class="btn g sm" data-a="epsort">${ic("rows")}${epDesc ? t("newestFirst") : t("oldestFirst")}</button>${seriesNavToggleHtml()}</span></h3>
+    <button class="btn g sm" data-a="epsort">${ic("rows")}${epDesc ? t("newestFirst") : t("oldestFirst")}</button></span></h3>
     <div class="ssel" id="seasons">${seasons.map((x) =>
       `<button class="chip ${x === selSeason ? "on" : ""}" data-a="season" data-k="${x}">${t("season")(x)} · ${(item.episodes || []).filter((e) => e.season === x).length}</button>`).join("")}</div>
     <div id="episodes">${episodesHtml(item, selSeason)}</div></div>`;
@@ -3741,6 +3865,7 @@ async function vDetails(id, mediaType) {
   }
   if (!item) return Empty("alert", t("noMatch"), t("noMatchBody"), `<button class="btn p sm" data-a="nav" data-to="home">${t("home")}</button>`);
   currentItem = item;
+  recordSeasonIndex(item);
   // Hunt for servers in the background while the user reads Details;
   // by the time they press Play the candidates are usually cached.
   const nx0 = (item.episodes || []).length ? nextEpisode(item) : null;
@@ -3777,7 +3902,7 @@ async function vDetails(id, mediaType) {
   const playEp = playTarget ? ` data-season="${playTarget.season}" data-ep="${playTarget.episode}"` : "";
   const itemBookmarks = bookmarksFor(item);
   const tabs = [["sec-ov", t("overview")],
-    ...(seasons.length ? [["sec-ep", seriesNavMode() === "separate" ? t("seasons") : t("episodes")]] : []),
+    ...(seasons.length ? [["sec-ep", t("episodes")]] : []),
     ...(item.trailer_youtube_id ? [["sec-tr", t("trailersExtras")]] : []),
     ...((item.cast?.length || /^tt\d+$/.test(id) || String(id).startsWith("anilist:")) ? [["sec-cast", t("castCrew")]] : []),
     ...(itemBookmarks.length ? [["sec-bm", t("bookmarks")]] : []),
@@ -3948,7 +4073,7 @@ function vProfile() {
     ${statCard(t("dayStreak"), st.streak)}
   </div>`;
   const chars = favChars(), bms = bookmarksList();
-  const lists = Carousel(t("contWatch"), continueWatching(), { all: "library", rail: "continue" })
+  const lists = Carousel(t("contWatch"), continueWatching(), { all: "library", rail: "continue", noExpand: true })
     + Carousel(t("myList"), myList(), { all: "library", rail: "mylist" })
     + Carousel(t("favorites"), favs(), { all: "library" })
     + Carousel(t("watchedList"), watchedItems(), { all: "library", rail: "watched", showHidden: true })
@@ -3977,7 +4102,7 @@ function vLibrary() {
   if (libTab === "overview") {
     const bms = bookmarksList();
     const chars = favChars();
-    body = Carousel(t("contWatch"), cont) + Carousel(t("watchlist"), myList(), { rail: "watchlist" }) + Carousel(t("favorites"), favs())
+    body = Carousel(t("contWatch"), cont, { noExpand: true }) + Carousel(t("watchlist"), myList(), { rail: "watchlist" }) + Carousel(t("favorites"), favs())
       + Carousel(t("watchedList"), watchedItems(), { rail: "watched", showHidden: true })
       + (chars.length ? `<div class="rh"><h2>${t("favCharacters")}</h2></div>${charsHtml(chars.slice(0, 12))}` : "")
       + Carousel(t("notInterested"), notIntList().map((e) => e.item), { rail: "notint", showHidden: true })
@@ -5058,7 +5183,7 @@ function settingsSection(sec, version, platform) {
       sRow(t("seriesNav"), t("seriesNavBody"),
         sSeg("seriesNavMode", [["unified", t("seriesNavUnified")],
           ["separate", t("seriesNavSeparate")]]),
-        "series navigation seasons unified separate season pages مواسم سيزون صفحة موحدة صفحات منفصلة"),
+        "series navigation seasons unified separate entries catalog مواسم سيزون صفحة موحدة كل موسم عمل منفصل كتالوج"),
       sRow(t("seriesNavUnified"), t("seriesNavUnifiedBody"), ""),
       sRow(t("seriesNavSeparate"), t("seriesNavSeparateBody"), ""),
     ]);
@@ -7787,6 +7912,15 @@ async function render() {
     });
   }
   if (view === "home") { startSpot(); setupLazyRails(); queueHomePersonal(); }
+  if (["home", "library", "profile"].includes(view)
+      && seriesNavMode() === "separate") {
+    const v0 = view;
+    learnSeasonsFor([...myList(), ...favs(), ...allItems], 16)
+      .then((learned) => {
+        // Repaint only near the top so learning never yanks scroll.
+        if (learned && view === v0 && ($("#view")?.scrollTop || 0) < 80) render();
+      }).catch(() => {});
+  }
   if (["discover", "movies", "tv", "anime"].includes(view)) {
     paintResults();
     if (view === "anime") { loadAnimeDiscovery(); loadSeasonalAnime(); loadAnimeRows(); }
@@ -7849,10 +7983,16 @@ document.addEventListener("click", async (e) => {
       const car = el.closest(".rh")?.nextElementSibling;
       if (car) car.scrollBy({ left: (settings.lang === "ar" ? -1 : 1) * +el.dataset.d * car.clientWidth * 0.8, behavior: "smooth" });
     },
-    open: () => openDetails(id, el.dataset.type),
+    open: () => el.dataset.season != null
+      ? openSeasonEntry(id, el.dataset.type, +el.dataset.season)
+      : openDetails(id, el.dataset.type),
     watch: () => {
       e.stopPropagation(); closeTrailerModal();
       if (!item) return;
+      // Season-entry card Play (data-season, no data-ep): play that
+      // season, not the series' generic next episode.
+      if (el.dataset.season != null && !el.dataset.ep)
+        return playSeasonEntry(item, +el.dataset.season);
       if (el.dataset.season && currentItem?.id === item.id) {
         const ep = (currentItem.episodes || []).find((x) => x.season === +el.dataset.season && x.episode === +el.dataset.ep);
         if (ep) return autoPlay(currentItem, { ...ep, label: `S${ep.season} E${ep.episode}` },
@@ -8142,18 +8282,6 @@ document.addEventListener("click", async (e) => {
       render();
     },
     "season-back": () => { seasonPage = null; view = "details"; render(); },
-    "series-nav-mode": () => {
-      // Same setting as Settings → Content → Series Navigation,
-      // reachable from the work page. Presentation only: switching
-      // never touches episodes, progress, favorites or metadata.
-      settings.seriesNavMode = el.dataset.v === "separate" ? "separate" : "unified";
-      saveSettings();
-      logEvent(`setting seriesNavMode = ${settings.seriesNavMode}`);
-      if (view === "season" && settings.seriesNavMode === "unified") {
-        seasonPage = null; view = "details";
-      }
-      render();
-    },
     season: () => {
       selSeason = +el.dataset.k;
       if (view === "watch" && watchCtx) watchCtx.season = selSeason;
@@ -8491,7 +8619,7 @@ document.addEventListener("keydown", (e) => {
   if (e.key === "Escape") { if ($("#trl")) closeTrailerModal(); else if ($("#modal")) closeModal(); else if (view === "season") { seasonPage = null; view = "details"; render(); }
     else if (view === "details") go("home"); }
   if (e.key === "Enter" && (document.activeElement?.classList?.contains("er")
-      || document.activeElement?.classList?.contains("season-card")
+      || document.activeElement?.classList?.contains("mc")
       || document.activeElement?.classList?.contains("rel-card")
       || document.activeElement?.classList?.contains("watch-rec")))
     document.activeElement.click();

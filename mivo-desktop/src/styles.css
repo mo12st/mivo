@@ -963,19 +963,7 @@ img.deferred-art{background:transparent}
 .cm-actor{display:block;font-size:11.5px;color:var(--muted);font-weight:600;margin-top:2px;line-height:1.3}
 .cm-role{display:inline-block;font-size:10px;font-weight:800;letter-spacing:.04em;text-transform:uppercase;color:var(--red2,#F45B68);border:1px solid var(--line);border-radius:999px;padding:1px 7px;margin-top:5px}
 .char-modal .char-actor{color:var(--muted);font-weight:700;margin:0 0 2px}
-/* series navigation: separate season pages + related works */
-.season-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:14px}
-.season-card{display:flex;gap:14px;padding:12px;border-radius:14px;background:var(--bg2);border:1px solid var(--line);cursor:pointer;transition:background var(--t),transform var(--t) var(--ease)}
-.season-card:hover{background:var(--card);transform:translateY(-2px)}
-.season-th{position:relative;width:104px;flex:none;aspect-ratio:16/9;border-radius:10px;overflow:hidden;background:var(--card)}
-.season-th img{width:100%;height:100%;object-fit:cover;display:block}
-.season-th .pl2{position:absolute;inset:0;display:grid;place-items:center;color:#fff;opacity:0;transition:opacity var(--t)}
-.season-card:hover .pl2{opacity:1}
-.season-tx{display:flex;flex-direction:column;gap:4px;min-width:0}
-.season-tx b{font-size:16px}
-.season-tx small{color:var(--muted)}
-.season-open{display:inline-flex;align-items:center;gap:2px;color:var(--red)!important;font-weight:700}
-.season-open svg{width:14px;height:14px}
+/* series navigation: season entries + season page + related works */
 .season-bar{display:block;height:4px;border-radius:99px;background:rgba(255,255,255,.12);overflow:hidden;margin-top:4px}
 .season-bar i{display:block;height:100%;background:var(--red);border-radius:99px}
 .season-bar.wide{max-width:420px;margin:10px 0 14px}
@@ -1026,7 +1014,6 @@ img.deferred-art{background:transparent}
 .rel-grid{margin-top:10px}
 .rel-card:focus-visible{outline:2px solid var(--red);outline-offset:3px}
 .rel-from{color:var(--muted)}
-.season-card:focus-visible{outline:2px solid var(--red);outline-offset:3px}
 
 /* Characters carousel v1.0.0 */
 #sec-cast .rh h3{margin:0}
@@ -1056,3 +1043,8 @@ img.deferred-art{background:transparent}
 .aspanel details{display:flex;flex-direction:column;gap:8px}
 .aspanel details:not([open])>*:not(summary){display:none}
 #qsec[hidden],#p-qsec[hidden],#p-8d-row[hidden]{display:none!important}
+
+/* v1.0.9 seasons as separate catalog entries */
+.season-bdg{position:absolute;top:10px;inset-inline-start:10px;z-index:3;background:var(--red);color:#fff;font-size:11.5px;font-weight:800;padding:3px 9px;border-radius:99px;letter-spacing:.02em;pointer-events:none}
+.mc:focus-visible{outline:2px solid var(--red);outline-offset:3px}
+.season-bdg + .match-bdg{top:40px}

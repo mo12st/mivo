@@ -143,6 +143,43 @@ test("series navigation: season summary keeps parent progress", () => {
   assert.equal(s2.complete, true); assert.equal(s2.next, null);
 });
 
+test("separate entries: seasons split in catalog, parent id kept", () => {
+  const eps = [
+    { season: 1, episode: 1, released: "2018-07-14", thumbnail_url: "a.jpg" },
+    { season: 1, episode: 2, released: "2018-07-21" },
+    { season: 2, episode: 1, released: "2025-07-07", thumbnail_url: "b.jpg" },
+  ];
+  assert.deepEqual(O.seasonIndexEntry(eps), [
+    { season: 1, count: 2, year: "2018", thumb: "a.jpg" },
+    { season: 2, count: 1, year: "2025", thumb: "b.jpg" },
+  ]);
+  const show = { id: "tt1", title: "Grand Blue", media_type: "series", year: "2018" };
+  const movie = { id: "tt2", title: "Film", media_type: "movie" };
+  const index = { tt1: O.seasonIndexEntry(eps) };
+  // Unified: one entry per series, untouched.
+  assert.deepEqual(O.expandSeasonEntries([show, movie], index, "unified"),
+    [show, movie]);
+  // Separate: one catalog entry per season, same canonical parent
+  // id (lists/progress stay attached), season year on the entry.
+  const out = O.expandSeasonEntries([show, movie], index, "separate");
+  assert.equal(out.length, 3);
+  assert.deepEqual(out.slice(0, 2).map((i) => [i.id, i._seasonEntry.season, i.year]),
+    [["tt1", 1, "2018"], ["tt1", 2, "2025"]]);
+  assert.equal(out[0]._seasonEntry.parentTitle, "Grand Blue");
+  assert.equal(out[2], movie);
+  // Unknown or single-season series are never guessed apart.
+  const unknown = { id: "tt3", title: "New Show", media_type: "series" };
+  assert.deepEqual(O.expandSeasonEntries([unknown], index, "separate"), [unknown]);
+  const single = { ...show, id: "tt4" };
+  assert.deepEqual(O.expandSeasonEntries([single],
+    { tt4: [{ season: 1, count: 12, year: "2020", thumb: null }] }, "separate"),
+    [single]);
+  // Episodes carried on the item itself also expand, filtered.
+  const withEps = { ...show, episodes: eps };
+  const split = O.expandSeasonEntries([withEps], {}, "separate");
+  assert.deepEqual(split.map((i) => i.episodes.length), [2, 1]);
+});
+
 test("related works: spin-offs/sequels are never seasons", () => {
   assert.equal(O.relationKind("SPIN_OFF"), "spinOff");
   assert.equal(O.relationKind("SEQUEL"), "sequel");

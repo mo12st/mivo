@@ -286,6 +286,53 @@
     return RELATION_KINDS[String(raw || "").toUpperCase()] || "other";
   }
   const isSeasonRelation = () => false; // relations are works, not seasons
+  // Separate-entries mode (user clarification, v1.0.9): "separate"
+  // does not mean season cards inside the series page. It means
+  // each season is its own catalog entry (Home / Discover / search
+  // / library), opening its own season page, while the unified
+  // mode keeps one entry per series with every season inside its
+  // page. Entries are presentation clones: same parent id, so
+  // lists, favorites and watch progress stay canonical.
+  function seasonIndexEntry(episodes) {
+    const bySeason = new Map();
+    for (const e of episodes || []) {
+      if (!Number.isFinite(e?.season)) continue;
+      if (!bySeason.has(e.season)) bySeason.set(e.season, []);
+      bySeason.get(e.season).push(e);
+    }
+    return [...bySeason.entries()].sort((a, b) => a[0] - b[0])
+      .map(([season, eps]) => {
+        const sorted = [...eps].sort((a, b) => a.episode - b.episode);
+        const year = sorted.map((e) => String(e.released || "").slice(0, 4))
+          .find((y) => /^\d{4}$/.test(y)) || null;
+        return { season, count: sorted.length, year,
+          thumb: sorted.find((e) => e.thumbnail_url)?.thumbnail_url || null };
+      });
+  }
+  // indexById: { [parentId]: seasonIndexEntry(...) } learned from
+  // details fetches (catalog metas carry no episode/season data).
+  // A series whose seasons are not known yet, or that has a single
+  // season, stays one entry — never a guessed split.
+  function expandSeasonEntries(items, indexById, mode) {
+    if (seriesNavMode(mode) !== "separate") return [...(items || [])];
+    const out = [];
+    for (const item of items || []) {
+      if (!item || item.media_type !== "series" || item._seasonEntry) {
+        out.push(item); continue;
+      }
+      const seasons = item.episodes?.length
+        ? seasonIndexEntry(item.episodes)
+        : (indexById?.[item.id] || []);
+      if (seasons.length <= 1) { out.push(item); continue; }
+      for (const s of seasons) out.push({ ...item,
+        year: s.year || item.year,
+        episodes: item.episodes?.length
+          ? item.episodes.filter((e) => e.season === s.season) : item.episodes,
+        _seasonEntry: { season: s.season, count: s.count,
+          year: s.year, thumb: s.thumb, parentTitle: item.title } });
+    }
+    return out;
+  }
   // Polish: related works are grouped for display (mainline story,
   // spin-offs, derived/adapted works, alternative versions), deduped
   // across providers, and ordered chronologically inside each group.
@@ -355,7 +402,8 @@
 
   return { canonicalMediaId, canonicalEpisodeId, dedupeMedia,
     ANIME_LIB_STATUSES, animeLibStatus, animeMatches, sortAnime,
-    seriesNavMode, seasonsOf, seasonSummary, relationKind, isSeasonRelation,
+    seriesNavMode, seasonsOf, seasonSummary, seasonIndexEntry,
+    expandSeasonEntries, relationKind, isSeasonRelation,
     relationGroup, groupRelatedWorks,
     normalizeSource, dedupeSources, createRegistry,
     selectSource, PlaybackSession, DEFAULT_POLICY };
