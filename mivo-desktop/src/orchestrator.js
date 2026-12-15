@@ -252,7 +252,43 @@
     }
   }
 
+
+  // ---------- series navigation model (presentation only) ----------
+  // A season is part of its parent series in both layouts; a
+  // sequel/spin-off/derived work is an independent work and must
+  // never be classified as a season. These pure helpers keep that
+  // distinction testable outside the UI.
+  function seriesNavMode(value) {
+    return value === "separate" ? "separate" : "unified";
+  }
+  function seasonsOf(episodes) {
+    return [...new Set((episodes || []).map((e) => e.season))]
+      .filter((x) => Number.isFinite(x)).sort((a, b) => a - b);
+  }
+  // watchedLabels: Set of "S<season> E<episode>" for the parent series.
+  function seasonSummary(episodes, season, watchedLabels) {
+    const eps = (episodes || []).filter((e) => e.season === season)
+      .sort((a, b) => a.episode - b.episode);
+    const watched = eps.filter((e) =>
+      watchedLabels?.has(`S${e.season} E${e.episode}`)).length;
+    return { season, total: eps.length, watched,
+      complete: eps.length > 0 && watched === eps.length,
+      next: eps.find((e) => !watchedLabels?.has(`S${e.season} E${e.episode}`)) || null };
+  }
+  // AniList MediaRelation -> Mivo relation kind. Unknown/other
+  // relations stay "other" (related work), never a season.
+  const RELATION_KINDS = { SEQUEL: "sequel", PREQUEL: "prequel",
+    SPIN_OFF: "spinOff", SIDE_STORY: "sideStory", PARENT: "parent",
+    ALTERNATIVE: "alternative", SUMMARY: "summary", COMPILATION: "summary",
+    ADAPTATION: "adaptation", SOURCE: "source", CHARACTER: "character",
+    CONTAINS: "other", OTHER: "other" };
+  function relationKind(raw) {
+    return RELATION_KINDS[String(raw || "").toUpperCase()] || "other";
+  }
+  const isSeasonRelation = () => false; // relations are works, not seasons
+
   return { canonicalMediaId, canonicalEpisodeId, dedupeMedia,
+    seriesNavMode, seasonsOf, seasonSummary, relationKind, isSeasonRelation,
     normalizeSource, dedupeSources, createRegistry,
     selectSource, PlaybackSession, DEFAULT_POLICY };
 });

@@ -116,3 +116,39 @@ test("session exhausts cleanly when every source failed", () => {
   assert.equal(s.next(pool), null);
   assert.equal(s.diagnostics().history.at(-1).reason, "no-sources");
 });
+
+test("series navigation: mode normalization is presentation only", () => {
+  assert.equal(O.seriesNavMode("separate"), "separate");
+  assert.equal(O.seriesNavMode("unified"), "unified");
+  assert.equal(O.seriesNavMode("bogus"), "unified");
+  assert.equal(O.seriesNavMode(undefined), "unified");
+});
+
+test("series navigation: seasons derive from episodes, specials first", () => {
+  const eps = [{ season: 2, episode: 1 }, { season: 0, episode: 1 },
+    { season: 1, episode: 2 }, { season: 1, episode: 1 }];
+  assert.deepEqual(O.seasonsOf(eps), [0, 1, 2]);
+  assert.deepEqual(O.seasonsOf([]), []);
+  assert.deepEqual(O.seasonsOf(null), []);
+});
+
+test("series navigation: season summary keeps parent progress", () => {
+  const eps = [{ season: 1, episode: 1 }, { season: 1, episode: 2 },
+    { season: 2, episode: 1 }];
+  const watched = new Set(["S1 E1"]);
+  const s1 = O.seasonSummary(eps, 1, watched);
+  assert.equal(s1.total, 2); assert.equal(s1.watched, 1);
+  assert.equal(s1.complete, false); assert.equal(s1.next.episode, 2);
+  const s2 = O.seasonSummary(eps, 2, new Set(["S2 E1"]));
+  assert.equal(s2.complete, true); assert.equal(s2.next, null);
+});
+
+test("related works: spin-offs/sequels are never seasons", () => {
+  assert.equal(O.relationKind("SPIN_OFF"), "spinOff");
+  assert.equal(O.relationKind("SEQUEL"), "sequel");
+  assert.equal(O.relationKind("PARENT"), "parent");
+  assert.equal(O.relationKind("SIDE_STORY"), "sideStory");
+  assert.equal(O.relationKind("WHATEVER"), "other");
+  for (const r of ["SEQUEL", "SPIN_OFF", "PARENT", "SIDE_STORY", "OTHER"])
+    assert.equal(O.isSeasonRelation(r), false);
+});
