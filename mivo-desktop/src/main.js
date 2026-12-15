@@ -1246,7 +1246,7 @@ const NATIVE_PROVIDERS = [
     description: "Arabic movies and series, native desktop provider." },
   { internalName: "Wecima", name: "Wecima", language: "ar", verified: false,
     description: "Arabic movies and series, native desktop provider." },
-  { internalName: "MyCimaProvider", name: "MyCima", language: "ar", verified: false,
+  { internalName: "MyCimaProvider", name: "MyCima", language: "ar", verified: true,
     description: "Arabic movies and series, native desktop provider." },
   { internalName: "Shahid4u", name: "Shahid4u", language: "ar", verified: false,
     description: "Arabic movies and series, native desktop provider." },
@@ -6389,7 +6389,7 @@ async function collectCandidatesInner(item, episode, run) {
       let links = null;
       const t0x = Date.now();
       try { links = await withTimeout(invoke("extract_stream", { url: cand.url }),
-        Math.max(2000, settings.sourceTimeoutSec * 667)); } catch { /* extraction failed: server dropped */ }
+        Math.max(4000, settings.sourceTimeoutSec * 2000)); } catch { /* extraction failed: server dropped */ }
       extractionPending--;
       const direct = (links || []).filter((l) => l.kind !== "embed");
       recordServer(cand, direct.length ? "extract-ok" : "extract-fail", Date.now() - t0x);
@@ -6432,7 +6432,7 @@ async function collectCandidatesInner(item, episode, run) {
           seenPages.add(pick.r.url);
           let links = null;
           try { links = await withTimeout(invoke("provider_links",
-            { provider: prov.internalName, url: pick.r.url }), Math.max(2000, settings.sourceTimeoutSec * 667)); } catch { /* failed */ }
+            { provider: prov.internalName, url: pick.r.url }), Math.max(4000, settings.sourceTimeoutSec * 2000)); } catch { /* failed */ }
           for (const l of links || []) {
             const cand = l.kind === "embed"
               ? { url: l.url, kind: "embed", native: true, label: prov.name, source: prov.name,
@@ -6490,7 +6490,7 @@ async function collectCandidatesInner(item, episode, run) {
             if (seenPages.size >= 3) break;
             seenPages.add(pick.r.url);
             const links = await withTimeout(invoke("provider_links_ext",
-              { internal: ext.internalName, url: pick.r.url }), Math.max(2000, settings.sourceTimeoutSec * 667));
+              { internal: ext.internalName, url: pick.r.url }), Math.max(4000, settings.sourceTimeoutSec * 2000));
             for (const l of links || []) {
               const cand = l.kind === "embed"
                 ? { url: l.url, kind: "embed", native: true, label: ext.name, source: ext.name,
@@ -6546,7 +6546,7 @@ async function collectCandidatesInner(item, episode, run) {
       jobs.push((async () => {
         let links = null;
         const extractT0 = Date.now();
-        try { links = await withTimeout(invoke("extract_stream", { url: page }), Math.max(2000, settings.sourceTimeoutSec * 667)); }
+        try { links = await withTimeout(invoke("extract_stream", { url: page }), Math.max(4000, settings.sourceTimeoutSec * 2000)); }
         catch { /* extraction failed: server dropped, never shown */ }
         extractionPending--;
         const direct = (links || []).filter((l) => l.kind !== "embed");
@@ -6582,7 +6582,20 @@ async function collectCandidatesInner(item, episode, run) {
   // and extracting in the background.
   const t0 = run.startedAt;
   let settled = false;
-  const allJobs = Promise.all(jobs).then(() => { settled = true; run.done = true; });
+  // Extraction jobs are pushed while provider jobs run, so a plain
+  // Promise.all(jobs) snapshot settled BEFORE extraction finished —
+  // the race then declared "no servers" with extraction still in
+  // flight. Wait until the job list stops growing and no extractor
+  // is pending.
+  const allJobs = (async () => {
+    let seen = 0;
+    while (jobs.length > seen || extractionPending > 0) {
+      seen = jobs.length;
+      await Promise.allSettled(jobs.slice());
+      if (extractionPending > 0)
+        await new Promise((r) => setTimeout(r, 120));
+    }
+  })().then(() => { settled = true; run.done = true; });
   const remembered = rememberedSource(item, episode);
   // First playable in ~2s: the remembered server the moment it
   // reappears, a good direct stream almost immediately, anything
@@ -6593,7 +6606,7 @@ async function collectCandidatesInner(item, episode, run) {
   // then start anyway and keep hunting in the background — the
   // player switches seamlessly when the dub lands.
   const dubPref = settings.dubLang !== "original" ? settings.dubLang : null;
-  while (!settled && Date.now() - t0 < (dubPref ? 14000 : 12000)) {
+  while (!settled && Date.now() - t0 < (out.length ? (dubPref ? 14000 : 12000) : 30000)) {
     const el = Date.now() - t0;
     run.onProgress?.(el, new Set(out.map((c) => c.url)).size);
     const dubReady = !dubPref || out.some((c) => dubMatch(c, dubPref));
@@ -6932,7 +6945,26 @@ function captureSwitchState() {
     paused: v.paused, volume: v.volume, muted: v.muted };
 }
 function playCandidate(idx, extra = {}) {
-  if (!playCtx || idx >= playCtx.candidates.length) { toast(t("allSourcesFailed"), "alert"); return; }
+  if (!playCtx || idx >= playCtx.candidates.length) {
+    // Every candidate failed — often expired signed URLs from the
+    // persistent cache. One automatic fresh hunt before giving up.
+    if (playCtx && invoke && !playCtx.retriedFresh) {
+      playCtx.retriedFresh = true;
+      const { item, episode } = playCtx;
+      candidateCache.delete(workKey(item, episode));
+      toast(t("switchingServer"), "play");
+      collectCandidates(item, episode).then((fresh) => {
+        if (!playCtx || playCtx.item.id !== item.id) return;
+        if (fresh.length) {
+          playCtx.candidates = fresh;
+          playCtx.session = null;
+          playCandidate(0, { ...extra, noSeamless: true });
+        } else toast(t("allSourcesFailed"), "alert");
+      }).catch(() => toast(t("allSourcesFailed"), "alert"));
+      return;
+    }
+    toast(t("allSourcesFailed"), "alert"); return;
+  }
   // Hard rule: only direct streams ever play, in Mivo's player.
   if (!isPlayable(playCtx.candidates[idx])) return playCandidate(idx + 1, extra);
   const switching = $("#p-video") && playCtx.idx !== idx && !extra.noSeamless;

@@ -854,13 +854,13 @@ const PROVIDERS: &[ProviderSpec] = &[
     ProviderSpec { internal: "Anime4up", name: "Anime4up", language: "ar",
         base: "https://anime4up.bond", mirrors: &["https://anime4up.tv", "https://anime4up.cc"], search: &["/?s={q}"], watch: &["/watch/", ""], verified: false },
     ProviderSpec { internal: "Faselhd", name: "FaselHD", language: "ar",
-        base: "https://faselhd.tv", mirrors: &["https://faselhd.online", "https://faselhd.club", "https://faselhd.co", "https://faselhd.cc"], search: &["/?s={q}", "/search?q={q}"], watch: &["/watch/", ""], verified: false },
+        base: "https://faselhd.tv", mirrors: &["https://faselhd.watch", "https://faselhd.online", "https://faselhd.club", "https://faselhd.co", "https://faselhd.cc"], search: &["/?s={q}", "/search?q={q}"], watch: &["/watch/", ""], verified: false },
     ProviderSpec { internal: "FaselHDX", name: "FaselHD", language: "ar",
-        base: "https://faselhd.tv", mirrors: &["https://faselhd.online", "https://faselhd.club", "https://faselhd.co", "https://faselhd.cc"], search: &["/?s={q}", "/search?q={q}"], watch: &["/watch/", ""], verified: false },
+        base: "https://faselhd.tv", mirrors: &["https://faselhd.watch", "https://faselhd.online", "https://faselhd.club", "https://faselhd.co", "https://faselhd.cc"], search: &["/?s={q}", "/search?q={q}"], watch: &["/watch/", ""], verified: false },
     ProviderSpec { internal: "Wecima", name: "Wecima", language: "ar",
-        base: "https://wecima.cc", mirrors: &["https://wecima.ac", "https://wecima.tv"], search: &["/search?q={q}", "/?s={q}"], watch: &["/watch/", ""], verified: false },
+        base: "https://wecima.cc", mirrors: &["https://wecima.ac", "https://wecima.tv"], search: &["/search/{q}", "/?s={q}", "/search?q={q}"], watch: &["", "/watch/"], verified: false },
     ProviderSpec { internal: "MyCimaProvider", name: "MyCima", language: "ar",
-        base: "https://mycima.io", mirrors: &["https://mycima.cc", "https://mycima.tv"], search: &["/?s={q}", "/search?q={q}"], watch: &["/watch/", ""], verified: false },
+        base: "https://mycima.io", mirrors: &["https://mycima.fly", "https://mycima.cc", "https://mycima.tv"], search: &["/?s={q}", "/search?q={q}"], watch: &["", "/watch/"], verified: true },
     ProviderSpec { internal: "Shahid4u", name: "Shahid4u", language: "ar",
         base: "https://shahid4u.com", mirrors: &["https://shahid4u.net", "https://shahid4u.cc"], search: &["/?s={q}", "/search?q={q}"], watch: &["/watch/", ""], verified: false },
     ProviderSpec { internal: "Cimalight", name: "Cimalight", language: "ar",
@@ -887,11 +887,23 @@ const GENERIC_SEARCH: &[&str] = &["/?s={q}", "/search?q={q}", "/search/{q}"];
 const GENERIC_WATCH: &[&str] = &["/watch/", "/watch", ""];
 
 fn provider_client() -> Result<reqwest::Client, String> {
-    reqwest::Client::builder()
+    // ONE shared client for every provider/extractor fetch: building
+    // a fresh client per request meant a new TLS handshake for every
+    // page of every server hunt — slow on old hardware and a common
+    // cause of hunt timeouts. The shared pool reuses connections.
+    static CLIENT: std::sync::OnceLock<reqwest::Client> = std::sync::OnceLock::new();
+    if let Some(c) = CLIENT.get() {
+        return Ok(c.clone());
+    }
+    let client = reqwest::Client::builder()
         .timeout(Duration::from_secs(6))
+        .connect_timeout(Duration::from_secs(4))
+        .pool_idle_timeout(Duration::from_secs(60))
         .user_agent("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36")
         .build()
-        .map_err(|e| e.to_string())
+        .map_err(|e| e.to_string())?;
+    let _ = CLIENT.set(client.clone());
+    Ok(client)
 }
 
 async fn fetch_page(url: &str) -> Result<String, String> {
@@ -899,21 +911,40 @@ async fn fetch_page(url: &str) -> Result<String, String> {
 }
 
 async fn fetch_page_ref(url: &str, referer: Option<&str>) -> Result<String, String> {
-    let mut req = provider_client()?
-        .get(url)
-        .header("Accept-Language", "ar,en;q=0.8")
-        .header("Accept", "text/html,application/xhtml+xml,application/json;q=0.9,*/*;q=0.8")
-        .header("sec-ch-ua", "\"Chromium\";v=\"124\", \"Google Chrome\";v=\"124\", \"Not-A.Brand\";v=\"99\"")
-        .header("sec-ch-ua-mobile", "?0")
-        .header("sec-ch-ua-platform", "\"Windows\"");
-    if let Some(r) = referer {
-        req = req.header("Referer", r);
+    // Embed hosts frequently drop the first connection ("remote end
+    // closed"); a GET is idempotent, so one retry rescues servers
+    // that would otherwise be dropped from the hunt entirely.
+    let mut last_err = String::new();
+    for attempt in 0..2 {
+        if attempt > 0 {
+            tokio::time::sleep(Duration::from_millis(250)).await;
+        }
+        let mut req = provider_client()?
+            .get(url)
+            .header("Accept-Language", "ar,en;q=0.8")
+            .header("Accept", "text/html,application/xhtml+xml,application/json;q=0.9,*/*;q=0.8")
+            .header("sec-ch-ua", "\"Chromium\";v=\"124\", \"Google Chrome\";v=\"124\", \"Not-A.Brand\";v=\"99\"")
+            .header("sec-ch-ua-mobile", "?0")
+            .header("sec-ch-ua-platform", "\"Windows\"");
+        if let Some(r) = referer {
+            req = req.header("Referer", r);
+        }
+        match req.send().await {
+            Ok(resp) => {
+                if !resp.status().is_success() {
+                    // A real HTTP answer (403/404) will not change on
+                    // retry; only transport failures are retried.
+                    return Err(format!("HTTP {}", resp.status().as_u16()));
+                }
+                match resp.text().await {
+                    Ok(body) => return Ok(body),
+                    Err(e) => last_err = e.to_string(),
+                }
+            }
+            Err(e) => last_err = e.to_string(),
+        }
     }
-    let resp = req.send().await.map_err(|e| e.to_string())?;
-    if !resp.status().is_success() {
-        return Err(format!("HTTP {}", resp.status().as_u16()));
-    }
-    resp.text().await.map_err(|e| e.to_string())
+    Err(last_err)
 }
 
 pub(crate) fn host_of(url: &str) -> String {
@@ -931,25 +962,65 @@ pub(crate) fn absolutize(base: &str, href: &str) -> Option<String> {
     if href.starts_with("http://") || href.starts_with("https://") {
         return Some(href);
     }
+    // Origin from the base URL itself — host_of() strips "www." and
+    // ports, which silently rewrote www.* sites to a different host.
     let scheme = if base.starts_with("http://") { "http" } else { "https" };
+    let authority = base.split("://").nth(1).unwrap_or(base)
+        .split('/').next().unwrap_or("");
+    if authority.is_empty() {
+        return None;
+    }
     if let Some(rest) = href.strip_prefix("//") {
         return Some(format!("{scheme}://{rest}"));
     }
-    let origin = format!("{scheme}://{}", host_of(base));
     if href.starts_with('/') {
-        return Some(format!("{origin}{href}"));
+        return Some(format!("{scheme}://{authority}{href}"));
     }
-    Some(format!("{}/{}", base.trim_end_matches('/'), href))
+    // Relative to the base page's directory, with ./ and ../ folded.
+    let base_path = base.split("://").nth(1).unwrap_or("")
+        .splitn(2, '/').nth(1).unwrap_or("");
+    let base_path = base_path.split(['?', '#']).next().unwrap_or("");
+    let dir = if base_path.ends_with('/') {
+        base_path.to_string()
+    } else {
+        base_path.rsplit_once('/').map(|(d, _)| format!("{d}/"))
+            .unwrap_or_default()
+    };
+    let mut parts: Vec<&str> = dir.split('/').filter(|p| !p.is_empty()).collect();
+    let (rel, suffix) = match href.find(['?', '#']) {
+        Some(i) => (&href[..i], &href[i..]),
+        None => (href.as_str(), ""),
+    };
+    for seg in rel.split('/') {
+        match seg {
+            "" | "." => {}
+            ".." => { parts.pop(); }
+            s => parts.push(s),
+        }
+    }
+    Some(format!("{scheme}://{authority}/{}{suffix}", parts.join("/")))
 }
 
 fn attr_of(tag: &str, name: &str) -> Option<String> {
+    // Boundary-aware: searching "src" must not match the tail of
+    // "data-src", and the scan runs on an ASCII-lowercased copy so
+    // byte offsets always line up with the original tag.
+    let lower = tag.to_ascii_lowercase();
     for quote in ['"', '\''] {
         let needle = format!("{name}={quote}");
-        if let Some(i) = tag.to_lowercase().find(&needle) {
-            let after = &tag[i + needle.len()..];
-            if let Some(j) = after.find(quote) {
-                return Some(html_unescape(&after[..j]));
+        let mut pos = 0usize;
+        while let Some(rel) = lower[pos..].find(&needle) {
+            let i = pos + rel;
+            let boundary = i == 0
+                || matches!(lower.as_bytes()[i - 1], b' ' | b'\t' | b'\n' | b'\r' | b'<');
+            if boundary {
+                let after = &tag[i + needle.len()..];
+                if let Some(j) = after.find(quote) {
+                    return Some(html_unescape(&after[..j]));
+                }
+                return None;
             }
+            pos = i + needle.len();
         }
     }
     None
@@ -971,7 +1042,7 @@ fn strip_tags(html: &str) -> String {
 
 /// (href, visible text or title/alt) for every anchor, document order.
 fn anchors(html: &str) -> Vec<(String, String)> {
-    let lower = html.to_lowercase();
+    let lower = html.to_ascii_lowercase();
     let mut out = Vec::new();
     let mut pos = 0usize;
     while let Some(rel) = lower[pos..].find("<a ") {
@@ -1018,7 +1089,15 @@ fn parse_results(html: &str, base: &str, internal: &str, query: &str) -> Vec<Pro
     let mut scored: Vec<(i64, ProviderResult)> = Vec::new();
     for (href, text) in anchors(html) {
         let Some(url) = absolutize(base, &href) else { continue };
-        if host_of(&url) != base_host { continue; }
+        // Sites redirect to mirror TLDs (mycima.io -> mycima.fly):
+        // result links live on the mirror host, so an exact-host
+        // check threw away every result. Same registrable label
+        // under another TLD is the same site.
+        let url_host = host_of(&url);
+        if url_host != base_host
+            && url_host.split('.').next() != base_host.split('.').next() {
+            continue;
+        }
         let path = url.split("://").nth(1).unwrap_or("")
             .splitn(2, '/').nth(1).unwrap_or("")
             .split('?').next().unwrap_or("").trim_matches('/');
@@ -1325,7 +1404,7 @@ fn extract_streams(html: &str, base: &str, internal: &str) -> Vec<ProviderStream
             }
         }
     };
-    let lower = html.to_lowercase();
+    let lower = html.to_ascii_lowercase();
     // iframes (embed players) + video/source tags (direct).
     for (tag_name, kind, name) in [("<iframe", "embed", "Watch"), ("<video", "direct", "Direct"), ("<source", "direct", "Direct")] {
         let mut pos = 0usize;
@@ -1341,6 +1420,50 @@ fn extract_streams(html: &str, base: &str, internal: &str) -> Vec<ProviderStream
                 }
             }
             pos = start + gt + 1;
+            if pos >= html.len() {
+                break;
+            }
+        }
+    }
+    // Server lists that never render an iframe until clicked: the
+    // embed URL sits in a data-* attribute on an <li>/<button>/<div>
+    // (MyCima/Wecima theme: <li data-watch="https://…/e/…">). This
+    // was the main Arabic-source failure — the page plainly listed
+    // five servers and the engine saw none of them.
+    for attr in ["data-watch", "data-embed", "data-url", "data-src",
+                 "data-file", "data-video", "data-stream", "data-hls",
+                 "data-lazy-src", "data-link", "data-player"] {
+        let mut pos = 0usize;
+        while let Some(rel) = lower[pos..].find(attr) {
+            let start = pos + rel;
+            let mut seg_end = (start + 600).min(html.len());
+            while seg_end > start && !html.is_char_boundary(seg_end) {
+                seg_end -= 1;
+            }
+            if let Some(v) = attr_of(&html[start..seg_end], attr) {
+                if v.starts_with("http") || v.starts_with("//") {
+                    let kind = if v.contains(".m3u8") || v.contains(".mp4")
+                        || v.contains(".webm") { "direct" } else { "embed" };
+                    push(&mut out, &v, kind, "Watch");
+                    // Wrapper URLs hide the real embed base64-encoded
+                    // in a query value (?mycimafsd=aHR0cHM6Ly9…):
+                    // decode it and queue the target directly.
+                    if let Some(q) = v.split('?').nth(1) {
+                        for pair in q.split('&') {
+                            if let Some(val) = pair.split('=').nth(1) {
+                                if val.len() >= 24 {
+                                    if let Some(dec) = b64_decode(val) {
+                                        if dec.starts_with("http") {
+                                            push(&mut out, &dec, "embed", "Watch");
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            pos = start + attr.len();
             if pos >= html.len() {
                 break;
             }
@@ -1439,7 +1562,7 @@ fn gate_targets(html: &str, base: &str) -> Vec<String> {
             }
         }
     };
-    let lower = html.to_lowercase();
+    let lower = html.to_ascii_lowercase();
     for attr in ["data-api", "data-src", "data-url", "data-embed"] {
         let mut pos = 0usize;
         while let Some(rel) = lower[pos..].find(attr) {
@@ -1571,6 +1694,21 @@ fn resolve_embed<'a>(
         if !out.is_empty() {
             return out;
         }
+        // Mirror-proof specialized flows, keyed on page content:
+        // Doodstream mirrors (d0o0d.com…) and Streamtape mirrors
+        // are recognized by their markers, not their domain.
+        if body.contains("/pass_md5/") {
+            let found = extract_dood_html(&body, url, internal).await;
+            if !found.is_empty() {
+                return found;
+            }
+        }
+        if body.contains("get_video?") {
+            let found = extract_streamtape_html(&body, url, internal);
+            if !found.is_empty() {
+                return found;
+            }
+        }
         // Ungated vidsrc-style player: window.CONFIG carries an
         // apiToken; the stream API then returns playlist URLs over
         // plain HTTP. (Gated pages mint the token via Turnstile in a
@@ -1631,6 +1769,9 @@ fn resolve_embed<'a>(
                 next.push(t);
             }
         }
+        // Follow the chain in parallel: sequential depth-first
+        // resolution meant one slow/dead iframe starved the rest.
+        let mut jobs = Vec::new();
         for target in next.into_iter().take(6) {
             let target = match (&sah, target.contains("/embed/player/")) {
                 (Some(host), true) => format!(
@@ -1641,15 +1782,23 @@ fn resolve_embed<'a>(
                 ),
                 _ => target,
             };
-            let referer_owned;
+            if !visited.insert(target.clone()) {
+                continue;
+            }
             let referer = if target.contains("/embed/player/") {
                 let scheme = if url.starts_with("http://") { "http" } else { "https" };
-                referer_owned = format!("{scheme}://{}/", host_of(url));
-                referer_owned.as_str()
+                format!("{scheme}://{}/", host_of(url))
             } else {
-                url
+                url.to_string()
             };
-            let mut sub = resolve_embed(&target, internal, Some(referer), depth + 1, visited).await;
+            let internal_owned = internal.to_string();
+            let mut branch_visited = visited.clone();
+            jobs.push(async move {
+                resolve_embed(&target, &internal_owned, Some(&referer),
+                    depth + 1, &mut branch_visited).await
+            });
+        }
+        for mut sub in futures::future::join_all(jobs).await {
             out.append(&mut sub);
             if out.len() >= 8 {
                 break;
@@ -1852,6 +2001,14 @@ const EXTRACTORS: &[ExtractorSpec] = &[
     ExtractorSpec { name: "Vidsrc", hosts: &["vidsrc.to", "vidsrc.sh", "vidsrc.xyz", "vidsrc.cc", "vidsrc.net", "vidsrc.in", "2embed.cc", "multiembed.mov", "streamingnow.mov"], requires_referer: true },
     ExtractorSpec { name: "Vid3rb", hosts: &["video.vid3rb.com", "vid3rb.com"], requires_referer: true },
     ExtractorSpec { name: "VidTube", hosts: &["down.vidtube.one", "vidtube.one"], requires_referer: true },
+    // Packed-script hosts (JWPlayer config in eval-packed JS): the
+    // generic miner unpacks them; registration keeps referer rules
+    // and mirror-label dispatch pointed at the right family.
+    ExtractorSpec { name: "LuluStream", hosts: &["lulustream.com", "luluvdo.com", "luplaylu.com"], requires_referer: true },
+    ExtractorSpec { name: "EarnVids", hosts: &["earnvids.xyz", "earnvids.com"], requires_referer: true },
+    ExtractorSpec { name: "FastVip", hosts: &["fastvip.space"], requires_referer: true },
+    ExtractorSpec { name: "OkStream", hosts: &["okstream.online"], requires_referer: true },
+    ExtractorSpec { name: "FireStream", hosts: &["firestream.to", "firefreestream.space"], requires_referer: true },
 ];
 
 fn extractor_for(url: &str) -> Option<&'static ExtractorSpec> {
@@ -1873,7 +2030,28 @@ fn extractor_for(url: &str) -> Option<&'static ExtractorSpec> {
             }
         }
     }
-    None
+    // Mirror families that rotate the whole label, not just the TLD
+    // (d0o0d.com for Doodstream, byseqekaho.com for Filemoon/Byse,
+    // strtape/strtpe for Streamtape): prefix dispatch, like
+    // CloudStream's fuzzy pass over registered extractors.
+    let family: Option<&str> = if label.starts_with("dood") || label.starts_with("d0o0d")
+        || label.starts_with("doods") {
+        Some("Doodstream")
+    } else if label.starts_with("byse") || label.starts_with("filemoon") {
+        Some("Filemoon")
+    } else if label.starts_with("streamtape") || label.starts_with("strtape")
+        || label.starts_with("strtpe") {
+        Some("Streamtape")
+    } else if label.starts_with("mixdrop") || label.starts_with("mdy") {
+        Some("MixDrop")
+    } else if label.starts_with("lulu") {
+        Some("LuluStream")
+    } else if label.starts_with("earnvids") {
+        Some("EarnVids")
+    } else {
+        None
+    };
+    family.and_then(|name| EXTRACTORS.iter().find(|spec| spec.name == name))
 }
 
 fn direct_stream(internal: &str, name: &str, url: String,
@@ -1951,6 +2129,13 @@ async fn extract_youtube(url: &str, internal: &str) -> Vec<ProviderStream> {
 /// -> CDN base URL + token/expiry (CloudStream DoodExtractor flow).
 async fn extract_dood(url: &str, internal: &str, referer: Option<&str>) -> Vec<ProviderStream> {
     let Ok(html) = fetch_page_ref(url, referer).await else { return Vec::new() };
+    extract_dood_html(&html, url, internal).await
+}
+
+/// Dood flow from an already-fetched page: mirror domains change
+/// constantly (d0o0d.com today), so the /pass_md5/ marker in the
+/// page — not the host — is what identifies a Doodstream embed.
+async fn extract_dood_html(html: &str, url: &str, internal: &str) -> Vec<ProviderStream> {
     let Some(at) = html.find("/pass_md5/") else { return Vec::new() };
     let rest = &html[at..];
     let path: String = rest.chars()
@@ -1978,7 +2163,11 @@ async fn extract_dood(url: &str, internal: &str, referer: Option<&str>) -> Vec<P
 /// when a complete one is present in any decoding layer, take it.
 async fn extract_streamtape(url: &str, internal: &str, referer: Option<&str>) -> Vec<ProviderStream> {
     let Ok(html) = fetch_page_ref(url, referer).await else { return Vec::new() };
-    for layer in decode_layers(&html) {
+    extract_streamtape_html(&html, url, internal)
+}
+
+fn extract_streamtape_html(html: &str, url: &str, internal: &str) -> Vec<ProviderStream> {
+    for layer in decode_layers(html) {
         if let Some(at) = layer.find("get_video?") {
             let tail: String = layer[at..].chars()
                 .take_while(|c| !matches!(c, '"' | '\'' | '<' | '>' | ' ' | ')'))
@@ -2031,6 +2220,94 @@ async fn extract_stream(url: String) -> Result<Vec<ProviderStream>, String> {
     Ok(streams)
 }
 
+/// AJAX server lists (movies2023 theme — TopCinema and clones):
+/// the watch page renders only the first server's iframe; the rest
+/// are <li data-id="67515" data-server="1"> items whose embed is
+/// fetched on click via POST {MyAjaxURL}Single/Server.php {id, i}.
+/// Verified live against topcineema.com (8 servers, Dune Part Two).
+/// Returns every server's embed URL so each goes through the
+/// extractor registry like any other embed.
+async fn ajax_server_embeds(html: &str, page_url: &str) -> Vec<String> {
+    let Some(at) = html.find("MyAjaxURL") else { return Vec::new() };
+    let mut seg_end = (at + 300).min(html.len());
+    while seg_end > at && !html.is_char_boundary(seg_end) {
+        seg_end -= 1;
+    }
+    let seg = &html[at..seg_end];
+    // MyAjaxURL = "https://…/Ajaxat/"; (spacing varies by theme)
+    let Some(ajax_base) = ["\"", "'"].iter().find_map(|q| {
+        let needle = format!("{q}http");
+        let start = seg.find(&needle)?;
+        let rest = &seg[start + q.len()..];
+        rest.split(*q).next().map(|v| v.to_string())
+    }) else { return Vec::new() };
+    if !ajax_base.starts_with("http") {
+        return Vec::new();
+    }
+    // (post id, server index) pairs from the server list items.
+    let lower = html.to_ascii_lowercase();
+    let mut pairs: Vec<(String, String)> = Vec::new();
+    let mut pos = 0usize;
+    while let Some(rel) = lower[pos..].find("data-server=") {
+        let start = pos + rel;
+        let from = start.saturating_sub(200);
+        let mut seg_end = (start + 200).min(html.len());
+        while seg_end > start && !html.is_char_boundary(seg_end) {
+            seg_end -= 1;
+        }
+        let mut seg_start = from;
+        while seg_start < start && !html.is_char_boundary(seg_start) {
+            seg_start += 1;
+        }
+        // data-id sits before data-server in the same <li>; take
+        // the LAST one before it so a neighbouring item's id can
+        // never pair with this server index.
+        let before = &html[seg_start..start];
+        let id = before.rfind("data-id=").and_then(|at| {
+            attr_of(&before[at..], "data-id")
+        });
+        let seg = &html[start..seg_end];
+        if let (Some(id), Some(i)) = (id, attr_of(seg, "data-server")) {
+            if id.chars().all(|c| c.is_ascii_digit())
+                && i.chars().all(|c| c.is_ascii_digit())
+                && !pairs.contains(&(id.clone(), i.clone())) {
+                pairs.push((id, i));
+            }
+        }
+        pos = start + 12;
+        if pos >= html.len() || pairs.len() >= 10 {
+            break;
+        }
+    }
+    if pairs.is_empty() {
+        return Vec::new();
+    }
+    let endpoint = format!("{}Single/Server.php", ajax_base.trim_end_matches('/').to_string() + "/");
+    let fetches = pairs.into_iter().map(|(id, i)| {
+        let endpoint = endpoint.clone();
+        let page = page_url.to_string();
+        async move {
+            let client = provider_client().ok()?;
+            // id/i are digit-validated above; manual form body avoids
+            // pulling reqwest's "form" feature for two fields.
+            let resp = client.post(&endpoint)
+                .header("Referer", &page)
+                .header("X-Requested-With", "XMLHttpRequest")
+                .header("Content-Type", "application/x-www-form-urlencoded")
+                .body(format!("id={id}&i={i}"))
+                .send().await.ok()?;
+            if !resp.status().is_success() {
+                return None;
+            }
+            let body = resp.text().await.ok()?;
+            // Response is an iframe snippet; reuse the stream miner.
+            extract_streams(&body, &page, "Server").into_iter()
+                .find(|s| s.kind == "embed").map(|s| s.url)
+        }
+    });
+    futures::future::join_all(fetches).await.into_iter().flatten().collect()
+}
+
 async fn generic_links(
     internal: &str,
     page_url: &str,
@@ -2049,20 +2326,25 @@ async fn generic_links(
         }
         tried.push(url.clone());
         // Restricted-domain embeds decide by the embedding page's
-    // Referer: the WebView sends tauri.localhost, so probe with the
-    // same referer or the restriction page never shows up here.
-    match fetch_page_ref(&url, Some("http://tauri.localhost/")).await {
+        // Referer: the WebView sends tauri.localhost, so probe with
+        // the same referer or the restriction page never shows up.
+        match fetch_page_ref(&url, Some("http://tauri.localhost/")).await {
             Ok(html) => {
                 let streams = extract_streams(&html, &url, internal);
                 // Gate targets hidden in page text (e.g. Anime3rb's
                 // video.vid3rb.com/player/... URL) are followed even
                 // when no iframe/stream was on the page itself.
                 let gates = gate_targets(&html, &url);
-                if streams.is_empty() && gates.is_empty() {
+                // AJAX-loaded servers (only the first is an iframe).
+                let ajax_embeds = ajax_server_embeds(&html, &url).await;
+                if streams.is_empty() && gates.is_empty() && ajax_embeds.is_empty() {
                     continue;
                 }
-                // Video only: every embed iframe goes through the
-                // extractor registry; only direct streams return.
+                // Video only: every embed goes through the extractor
+                // registry; only direct streams return. Extraction
+                // runs in PARALLEL — sequentially resolving 8-12
+                // servers blew the frontend timeout, so hunts came
+                // back empty even when servers were right there.
                 let mut out: Vec<ProviderStream> = Vec::new();
                 let mut seen = std::collections::HashSet::new();
                 for s in &streams {
@@ -2072,18 +2354,26 @@ async fn generic_links(
                         out.push(s);
                     }
                 }
-                for s in streams.iter().filter(|s| s.kind == "embed").take(8) {
-                    let found =
-                        load_extractor(&s.url, internal, Some(&url)).await;
-                    for d in found {
-                        if seen.insert(d.url.clone()) {
-                            out.push(d);
-                        }
+                let mut targets: Vec<String> = Vec::new();
+                for s in streams.iter().filter(|s| s.kind == "embed") {
+                    if !targets.contains(&s.url) {
+                        targets.push(s.url.clone());
                     }
                 }
-                for target in gates.iter().take(4) {
-                    let found = load_extractor(target, internal,
-                        Some(&url)).await;
+                for t in gates.iter().chain(ajax_embeds.iter()) {
+                    if !targets.contains(t) {
+                        targets.push(t.clone());
+                    }
+                }
+                targets.truncate(16);
+                let internal_owned = internal.to_string();
+                let page_owned = url.clone();
+                let jobs = targets.into_iter().map(|target| {
+                    let internal = internal_owned.clone();
+                    let page = page_owned.clone();
+                    async move { load_extractor(&target, &internal, Some(&page)).await }
+                });
+                for found in futures::future::join_all(jobs).await {
                     for d in found {
                         if seen.insert(d.url.clone()) {
                             out.push(d);
@@ -2093,7 +2383,7 @@ async fn generic_links(
                 if out.is_empty() {
                     continue;
                 }
-                out.truncate(16);
+                out.truncate(24);
                 return Ok(out);
             }
             Err(e) => last_err = e,
