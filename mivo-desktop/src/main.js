@@ -2906,7 +2906,7 @@ function episodesHtml(item, season, currentEp = null) {
     return `<div class="er ${isNext ? "nx" : ""} ${isCur ? "cur" : ""} ${isWatched ? "seen" : ""}" tabindex="0" role="button" data-a="episode" data-season="${e.season}" data-ep="${e.episode}"${isCur ? ' aria-current="true"' : ""}>
       <span class="en">${e.episode}</span>
       <span class="th">${epArt(e)}<span class="pl2">${ic("play")}</span>${progressBar(progressFor(item, e))}</span>
-      <span class="tx"><span class="eh"><b>${esc(e.name)}</b>${e.rating ? `<span class="rt3">★ ${esc(e.rating)}</span>` : ""}</span>
+      <span class="tx"><span class="eh"><b>${esc(e.name || t("episodeN")(e.episode))}</b>${+e.rating > 0 ? `<span class="rt3">★ ${esc(e.rating)}</span>` : ""}</span>
       <small>S${e.season} · E${e.episode}${e.released ? " · " + esc(fmtDate(e.released)) : ""}</small>
       ${e.overview ? `<p class="${settings.spoilers && !isWatched ? "spo" : ""}">${esc(e.overview)}</p>` : ""}</span>
       <span class="ea">${pill}<button class="ib epw ${isWatched ? "on" : ""}" data-a="ep-watched" data-season="${e.season}" data-ep="${e.episode}" aria-pressed="${isWatched}" aria-label="${isWatched ? t("unmarkEpWatched") : t("markEpWatched")}" title="${isWatched ? t("unmarkEpWatched") : t("markEpWatched")}">${ic(isWatched ? "check" : "eye")}</button><button class="ib" data-a="epdl" data-season="${e.season}" data-ep="${e.episode}" aria-label="${t("downloadEp")}" title="${t("downloadEp")}">${ic("download")}</button></span>
@@ -6888,18 +6888,18 @@ function renderEmbedPlayer(item, url, opts = {}) {
   el.className = "pl show ready on embed " + modeClass() + (playerMini ? " mini" : "");
   const freezeImg = opts.freeze ? `<img class="freeze" src="${opts.freeze}" alt="">` : "";
   const hasNext = opts.candidates && opts.candIdx + 1 < opts.candidates.length;
-  // All Mivo controls live in ONE bottom bar (mode, audio/subtitles,
-  // sources, 8D, next) — nothing settings-like sits on top of the
-  // video. The bar auto-hides on idle like the direct player.
+  // All Mivo controls live in ONE bottom bar (back, title, prev/next,
+  // audio/subtitles, sources, 8D, next) — there is deliberately NO
+  // Mivo top bar: the watch page head already carries back + title,
+  // and a second title layer over the server player's own title read
+  // as two players stacked. The solid masks hide the server's top
+  // title/menus and bottom controls. Bar auto-hides on idle.
   el.innerHTML = `<div class="vid embed-vid" id="p-frame">
       <iframe src="${esc(url)}" allow="autoplay; encrypted-media; fullscreen; picture-in-picture" allowfullscreen referrerpolicy="origin"></iframe>${freezeImg}
       <div class="embed-mask top" aria-hidden="true"></div>
       <div class="embed-mask bottom" aria-hidden="true"></div>
       <div class="embed-mask corner tl" aria-hidden="true"></div>
       <div class="embed-mask corner tr" aria-hidden="true"></div>
-    </div>
-    <div class="top embed-top"><button class="pib" data-a="pclose" aria-label="${t("back")}"><span class="flip">${ic("chevL")}</span></button>
-      <div><h4>${esc(item.title)}${item.episode_label ? " · " + esc(item.episode_label) : ""}</h4></div>
     </div>
     <div class="ctl embed-ctl"><div class="crow">
       <button class="pib nb" data-a="pclose" aria-label="${t("back")}" title="${t("back")}"><span class="flip">${ic("chevL")}</span></button>
