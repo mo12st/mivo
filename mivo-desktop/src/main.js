@@ -319,8 +319,8 @@ const STR = {
     epReleased:(label,date)=>`${label} · ${date}`,nextEpOn:(label,date)=>`Next ${label} · ${date}`,latestEp:(label,date)=>`Latest ${label} · ${date}`,
     contEmpty:"Nothing in progress",contEmptyBody:"Titles you open in the player will show up here.",discoverTitles:"Discover titles",
     histEmpty:"No watch history",histEmptyBody:"Titles you watch will appear here so you can pick up where you left off.",findWatch:"Find something to watch",
-    clearHistory:"Clear history",clearHistQ:"Clear watch history?",clearHistBody:"This removes every entry from History. Your library is not affected.",cancel:"Cancel",
-    removedHist:"Removed from history",histCleared:"History cleared",today:"Today",yesterday:"Yesterday",earlier:"Earlier",resume:"Resume",remove:"Remove",
+    clearHistory:"Clear history",clearHistQ:"Clear watch history?",clearHistBody:"This removes every entry from History and your resume points. Your library lists are not affected.",cancel:"Cancel",
+    storageFull:"Storage is full — that change could not be saved.",removedHist:"Removed from history",histCleared:"History cleared",today:"Today",yesterday:"Yesterday",earlier:"Earlier",resume:"Resume",remove:"Remove",
     dlSub:"Available offline on this PC.",dlNone:"No downloads yet",dlNoneBody:"Use the Download button on a title or episode and it will be saved here for offline playback, with real progress, pause and resume.",
     download:"Download",dlFinding:"Finding a downloadable stream…",dlStarted:"Download started",dlAlready:"Already in Downloads",dlEmbedOnly:"This title only has embed servers, so it cannot be downloaded. Try again later or pick another title.",dlStartFail:"Could not start the download",
     dlPaused:"Download paused",dlResumed:"Download resumed",dlCancelled:"Download cancelled",dlDeleted:"Download deleted",dlDeleteQ:"Delete this download?",dlDeleteBody:"The downloaded files will be removed from this PC.",
@@ -491,8 +491,8 @@ const STR = {
     epReleased:(label,date)=>`${label} · ${date}`,nextEpOn:(label,date)=>`التالي ${label} · ${date}`,latestEp:(label,date)=>`الأحدث ${label} · ${date}`,
     contEmpty:"لا يوجد شيء قيد المشاهدة",contEmptyBody:"العناوين اللي تفتحها في المشغل هتظهر هنا.",discoverTitles:"استكشف العناوين",
     histEmpty:"لا يوجد سجل مشاهدة",histEmptyBody:"العناوين اللي تشاهدها هتظهر هنا عشان تكمل من مكان ما وقفت.",findWatch:"دوّر على حاجة تشاهدها",
-    clearHistory:"مسح السجل",clearHistQ:"مسح سجل المشاهدة؟",clearHistBody:"ده بيشيل كل عناصر السجل. مكتبتك مش هتتأثر.",cancel:"إلغاء",
-    removedHist:"اتشال من السجل",histCleared:"اتمسح السجل",today:"اليوم",yesterday:"أمس",earlier:"قبل كده",resume:"متابعة",remove:"إزالة",
+    clearHistory:"مسح السجل",clearHistQ:"مسح سجل المشاهدة؟",clearHistBody:"ده بيشيل كل عناصر السجل ونقاط الاستكمال. قوائم مكتبتك مش هتتأثر.",cancel:"إلغاء",
+    storageFull:"المساحة مليانة — التغيير ده متسجلش.",removedHist:"اتشال من السجل",histCleared:"اتمسح السجل",today:"اليوم",yesterday:"أمس",earlier:"قبل كده",resume:"متابعة",remove:"إزالة",
     dlSub:"متاح دون اتصال على الجهاز ده.",dlNone:"لا توجد تنزيلات بعد",dlNoneBody:"استخدم زرار التنزيل في أي عمل أو حلقة وهيتحفظ هنا للمشاهدة دون اتصال، بتقدم حقيقي وإيقاف واستئناف.",
     download:"تنزيل",dlFinding:"بندور على رابط قابل للتنزيل…",dlStarted:"بدأ التنزيل",dlAlready:"موجود في التنزيلات بالفعل",dlEmbedOnly:"العمل ده متاح بسيرفرات مضمّنة بس، فمش قابل للتنزيل. جرّب تاني بعدين أو اختار عمل تاني.",dlStartFail:"مقدرناش نبدأ التنزيل",
     dlPaused:"اتوقف التنزيل مؤقتًا",dlResumed:"استؤنف التنزيل",dlCancelled:"اتلغى التنزيل",dlDeleted:"اتحذف التنزيل",dlDeleteQ:"حذف التنزيل ده؟",dlDeleteBody:"الملفات المنزّلة هتتشال من الجهاز ده.",
@@ -815,6 +815,11 @@ const store = (k, d) => {
   const t0 = performance.now();
   try {
     const value = JSON.parse(raw);
+    // Wrong-shape corruption (or a bad import) must not crash renders:
+    // an array store that parsed to an object (or vice versa) is junk.
+    if (Array.isArray(d) && !Array.isArray(value)) return d;
+    if (d && typeof d === "object" && !Array.isArray(d)
+        && (!value || typeof value !== "object" || Array.isArray(value))) return d;
     storeCache.set(k, { raw, value });
     const ms = Math.round(performance.now() - t0);
     if (raw.length > 20000 || ms >= 5)
@@ -833,6 +838,12 @@ const idSet = (list, pick = (i) => i?.id) => {
     idSetCache.set(list, set);
   }
   return set;
+};
+// Quota-safe write for user data: returns false (and tells the user)
+// instead of throwing mid-toggle and stranding half-applied state.
+const safeSet = (key, value) => {
+  try { localStorage.setItem(key, JSON.stringify(value)); return true; }
+  catch { logEvent("storage write failed: " + key); toast(t("storageFull"), "alert"); return false; }
 };
 const myList = () => store("mivo-list", []);
 const favs = () => store("mivo-favs", []);
@@ -904,7 +915,7 @@ const inFavs = (id) => idSet(favs()).has(normHistId(id));
 function toggleStore(key, item) {
   const list = store(key, []);
   const has = list.some((i) => i.id === item.id);
-  localStorage.setItem(key, JSON.stringify(has ? list.filter((i) => i.id !== item.id) : [item, ...list]));
+  if (!safeSet(key, has ? list.filter((i) => i.id !== item.id) : [item, ...list])) return null;
   return !has;
 }
 // Watched = manually marked + anything actually finished in the
@@ -940,29 +951,30 @@ const notIntIds = () => idSet(notIntList(), (e) => e?.item?.id);
 function toggleWatched(item) {
   const has = inWatched(item.id);
   const stored = watchedStored().filter((e) => normHistId(e.item?.id) !== normHistId(item.id));
-  if (!has) {
-    stored.unshift({ item, at: Date.now() });
-    // Watched titles leave My List / Not Interested.
-    localStorage.setItem("mivo-list", JSON.stringify(myList().filter((i) => normHistId(i.id) !== normHistId(item.id))));
-    localStorage.setItem("mivo-not-interested", JSON.stringify(notIntList().filter((e) => normHistId(e.item.id) !== normHistId(item.id))));
-  } else {
+  if (!has) stored.unshift({ item, at: Date.now() });
+  else {
     // Un-marking an auto entry: also clear its finished flags so it
     // does not immediately reappear from the watch log.
     const log = watchLog().map((e) => normHistId(e.id) === normHistId(item.id) ? { ...e, done: false } : e);
     try { localStorage.setItem("mivo-watchlog", JSON.stringify(log)); } catch { /* quota */ }
   }
-  localStorage.setItem("mivo-watched", JSON.stringify(stored));
+  // Watched first: if this write fails, My List / Not Interested stay
+  // untouched instead of the title vanishing from every list.
+  if (!safeSet("mivo-watched", stored)) return null;
+  if (!has) {
+    // Watched titles leave My List / Not Interested.
+    safeSet("mivo-list", myList().filter((i) => normHistId(i.id) !== normHistId(item.id)));
+    safeSet("mivo-not-interested", notIntList().filter((e) => normHistId(e.item.id) !== normHistId(item.id)));
+  }
   watchedCache.refs = null;
   return !has;
 }
 function toggleNotInt(item) {
   const has = inNotInt(item.id);
   const list = notIntList().filter((e) => normHistId(e.item?.id) !== normHistId(item.id));
-  if (!has) {
-    list.unshift({ item, at: Date.now() });
-    localStorage.setItem("mivo-list", JSON.stringify(myList().filter((i) => normHistId(i.id) !== normHistId(item.id))));
-  }
-  localStorage.setItem("mivo-not-interested", JSON.stringify(list));
+  if (!has) list.unshift({ item, at: Date.now() });
+  if (!safeSet("mivo-not-interested", list)) return null;
+  if (!has) safeSet("mivo-list", myList().filter((i) => normHistId(i.id) !== normHistId(item.id)));
   return !has;
 }
 // Favorite characters: identity is actor + work; the character
@@ -1451,7 +1463,7 @@ function renderTop() {
     </button>`;
   const inp = $("#tsearch");
   inp.addEventListener("keydown", (e) => {
-    if (e.key === "Enter") { D.cat = "all"; D.q = inp.value.trim(); go("discover"); }
+    if (e.key === "Enter") { D.cat = "all"; D.q = inp.value.trim(); D.genres.clear(); D.year = "any"; D.rating = 0; D.aGenre = ""; resetExplore(); go("discover"); }
   });
 }
 function applyLang() {
@@ -2515,8 +2527,10 @@ async function loadSeasonalAnime() {
         genre: animeSeasonFilter.genre === "any" ? null : animeSeasonFilter.genre,
         status: animeSeasonFilter.status === "any" ? null : animeSeasonFilter.status }, "seasonal");
     const items = (media || []).map(anilistItem).filter((i) => i?.poster_url);
-    // User may have flipped season while this was in flight.
-    if (animeSeasonSel.season !== sel.season || animeSeasonSel.year !== sel.year) return;
+    // User may have flipped season/filter while this was in flight:
+    // never paint old-filter items under the new filter's header.
+    const nowKey = `${animeSeasonSel.season}-${animeSeasonSel.year}-${animeSeasonFilter.genre}-${animeSeasonFilter.status}`;
+    if (nowKey !== key) return;
     if (items.length) {
       animeSeasonCache.set(key, items);
       try {
@@ -2529,9 +2543,10 @@ async function loadSeasonalAnime() {
     if (live && D.cat === "anime" && !D.q.trim()) paintSeasonalAnime(live, items);
   } finally {
     animeSeasonLoading = false;
-    // A season flip during the fetch queued nothing: load it now.
-    if (animeSeasonSel.season !== sel.season || animeSeasonSel.year !== sel.year)
-      loadSeasonalAnime();
+    // A season/filter flip during the fetch queued nothing: load the
+    // now-current selection.
+    const nowKey = `${animeSeasonSel.season}-${animeSeasonSel.year}-${animeSeasonFilter.genre}-${animeSeasonFilter.status}`;
+    if (nowKey !== key) loadSeasonalAnime();
   }
 }
 
@@ -2716,7 +2731,9 @@ function vDiscover() {
 function paintResults() {
   const el = $("#results"); if (!el) return;
   const a = filterData();
-  const entries = catalogEntries(uniqItems(hideNotInt(a)));
+  // Searching must find Not-Interested titles too (that is how you
+  // un-hide them); browse still hides them.
+  const entries = catalogEntries(uniqItems(D.q.trim() ? a : hideNotInt(a)));
   $("#rc").textContent = t("titles")(entries.length);
   // Query typed but its search has not landed yet: show the loader, not
   // a false "no titles match" (EXP.done may still be set from the
@@ -4158,6 +4175,7 @@ async function vDetails(id, mediaType) {
 
 // Favorite character card (Library): photo/initials, actor, work.
 function charCard(c) {
+  if (!c?.name || !c.work?.id) return "";
   const initials = c.name.split(" ").map((x) => x[0]).slice(0, 2).join("");
   return `<div class="char-card" tabindex="0" role="button" data-a="char-open" data-name="${esc(c.name)}" data-id="${esc(c.work.id)}">
     <div class="cav big" data-cast-name="${esc(c.name)}">${c.photo ? `<img src="${esc(c.photo)}" alt="" loading="lazy" onerror="this.remove()">` : ""}${esc(initials)}</div>
@@ -4390,7 +4408,7 @@ function vProfile() {
   const chars = favChars(), bms = bookmarksList();
   const lists = Carousel(t("contWatch"), continueWatching(), { all: "library", rail: "continue", noExpand: true })
     + Carousel(t("myList"), myList(), { all: "library", rail: "mylist" })
-    + Carousel(t("favorites"), favs(), { all: "library" })
+    + Carousel(t("favorites"), favs(), { all: "library", rail: "favorites" })
     + Carousel(t("watchedList"), watchedItems(), { all: "library", rail: "watched", showHidden: true })
     + (chars.length ? `<div class="rh"><h2>${t("favCharacters")}</h2></div>${charsHtml(chars.slice(0, 12))}` : "")
     + (bms.length ? `<div class="rh"><h2>${t("bookmarks")}</h2></div>${bookmarksHtml(bms.slice(0, 8))}` : "");
@@ -4417,7 +4435,7 @@ function vLibrary() {
   if (libTab === "overview") {
     const bms = bookmarksList();
     const chars = favChars();
-    body = Carousel(t("contWatch"), cont, { noExpand: true }) + Carousel(t("watchlist"), myList(), { rail: "watchlist" }) + Carousel(t("favorites"), favs())
+    body = Carousel(t("contWatch"), cont, { noExpand: true }) + Carousel(t("watchlist"), myList(), { rail: "watchlist" }) + Carousel(t("favorites"), favs(), { rail: "favorites" })
       + Carousel(t("watchedList"), watchedItems(), { rail: "watched", showHidden: true })
       + (chars.length ? `<div class="rh"><h2>${t("favCharacters")}</h2></div>${charsHtml(chars.slice(0, 12))}` : "")
       + Carousel(t("notInterested"), notIntList().map((e) => e.item), { rail: "notint", showHidden: true })
@@ -4463,7 +4481,7 @@ function vHistory() {
         <div class="row"><div class="th" data-a="open" data-id="${esc(i.id)}" data-type="${esc(i.media_type)}" style="cursor:pointer">${art(i, true)}${progressBar(progressFor(i, null))}</div>
         <div class="tx"><b>${esc(i.title)}</b><small>${kindLabel(i)}${i.year ? " · " + esc(i.year) : ""}${i.episode_label ? " · " + esc(i.episode_label) : ""}${progressFor(i, null) ? " · " + fmtTime(progressFor(i, null).pos) : ""}</small></div>
         <button class="btn p sm" data-a="watch" data-id="${esc(i.id)}">${ic("play")}${t("resume")}</button>
-        <button class="ib" data-a="rmhist" data-id="${esc(i.id)}" aria-label="${t("remove")}">${ic("x")}</button></div>`).join("")}` : "";
+        <button class="ib" data-a="rmhist" data-id="${esc(i.id)}" data-ep="${esc(i.episode_label || "")}" aria-label="${t("remove")}">${ic("x")}</button></div>`).join("")}` : "";
     }).join("")}</div>`;
 }
 
@@ -4786,7 +4804,20 @@ function paintDownloads(force = false) {
 async function refreshDownloads() {
   if (!invoke) return;
   try {
-    downloadsList = await invoke("download_list") || [];
+    const fresh = await invoke("download_list") || [];
+    // A progress event may have landed while this snapshot was in
+    // flight: never let the older snapshot overwrite a terminal
+    // state (completed/failed) or a newer progress record.
+    const byId = new Map(fresh.map((d) => [d.id, d]));
+    for (const cur of downloadsList) {
+      const f = byId.get(cur.id);
+      if (!f) { byId.set(cur.id, cur); continue; }
+      const terminal = (d) => d.status === "completed" || d.status === "failed";
+      if ((terminal(cur) && !terminal(f))
+          || (cur.status === f.status && (cur.downloaded || 0) > (f.downloaded || 0)))
+        byId.set(cur.id, cur);
+    }
+    downloadsList = [...byId.values()];
     dlDirInfo = await invoke("download_get_dir").catch(() => dlDirInfo);
   } catch { /* keep last known list */ }
   paintDownloads(true);
@@ -4811,10 +4842,12 @@ function upsertDownload(rec) {
   paintDownloads(rec.status !== "downloading");
 }
 async function initDownloads() {
-  await refreshDownloads();
+  // Listener first, then the snapshot: no completion can fall in
+  // the gap between them.
   try {
     await window.__TAURI__?.event?.listen("download-progress", (e) => upsertDownload(e.payload));
   } catch { /* list still refreshes when the page opens */ }
+  await refreshDownloads();
 }
 // Raw downloadable URL + referer behind a candidate (extracted streams
 // play through the proxy; the download engine needs the origin URL).
@@ -5021,7 +5054,7 @@ function vExtensions() {
     return `<div class="rh" style="margin-top:28px"><h2>${esc(repo.name)}</h2>
       <span class="src-note">${t("extensionsCount")((repo.plugins || []).length)}</span>
       <span style="flex:1"></span>
-      <input class="set-input" id="ext-q" type="search" placeholder="${esc(t("searchExt"))}" value="${esc(window.__extQ || "")}" style="max-width:240px">
+      <input class="set-input ext-q" type="search" placeholder="${esc(t("searchExt"))}" value="${esc(window.__extQ || "")}" style="max-width:240px">
       <button class="btn d sm" data-a="repo-remove" data-id="${esc(repo.url)}">${ic("trash")}${t("removeRepo")}</button></div>
       ${repo.description ? `<p class="src-note">${esc(repo.description)}</p>` : ""}
       <div class="egrid">${plugins.slice(0, q ? 120 : 30).map((pl) => {
@@ -5371,15 +5404,15 @@ function importLibraryData(j) {
       const k = keyOf(item);
       if (k && !seen.has(k)) { cur.push(item); seen.add(k); n++; }
     }
-    localStorage.setItem(key, JSON.stringify(cur));
+    safeSet(key, cur);
   };
-  mergeBy("mivo-list", j.list, (i) => i?.id);
-  mergeBy("mivo-favs", j.favs, (i) => i?.id);
-  mergeBy("mivo-watched", j.watched, (e) => e?.item?.id && normHistId(e.item.id));
-  mergeBy("mivo-not-interested", j.notInterested, (e) => e?.item?.id && normHistId(e.item.id));
-  mergeBy("mivo-fav-characters", j.characters, (c) => c?.key);
+  mergeBy("mivo-list", j.list, (i) => i?.id && i.title && i.id);
+  mergeBy("mivo-favs", j.favs, (i) => i?.id && i.title && i.id);
+  mergeBy("mivo-watched", j.watched, (e) => e?.item?.id && e.item.title && normHistId(e.item.id));
+  mergeBy("mivo-not-interested", j.notInterested, (e) => e?.item?.id && e.item.title && normHistId(e.item.id));
+  mergeBy("mivo-fav-characters", j.characters, (c) => c?.key && c.name && c.work?.id && c.work.title && c.key);
   watchedCache.refs = null;
-  mergeBy("mivo-history", j.history, (h) => h?.item?.id && histKey(h));
+  mergeBy("mivo-history", j.history, (h) => h?.item?.id && h.item.title && histKey(h));
   mergeBy("mivo-bookmarks", j.bookmarks, (b) => b?.id);
   mergeBy("mivo-watchlog", j.watchlog, (e) => e?.k && `${e.k}|${e.at}`);
   if (j.epWatched && typeof j.epWatched === "object") {
@@ -6299,7 +6332,11 @@ async function collectCandidatesInner(item, episode, run) {
     const late = rankedNow();
     candidateCache.set(run.key, { candidates: late, run });
     if (late.length) persistCandidates(run.key, late);
-    if (playCtx && playCtx.item.id === item.id) {
+    // Same title is not enough: a late hunt for episode 1 must never
+    // overwrite episode 2's server list after the viewer moved on.
+    const sameEp = (playCtx?.episode?.season ?? null) === (episode?.season ?? null)
+      && (playCtx?.episode?.episode ?? null) === (episode?.episode ?? null);
+    if (playCtx && playCtx.item.id === item.id && sameEp) {
       const curUrl = playCtx.candidates[playCtx.idx]?.url;
       playCtx.candidates = late;
       const ni = late.findIndex((c) => c.url === curUrl);
@@ -6706,10 +6743,11 @@ async function setWindowFullscreen(on) {
   const win = tauriWin();
   if (!win?.setFullscreen) return;
   const seq = ++fsSeq;
-  try {
-    await win.setFullscreen(on);
-    if (seq === fsSeq) fsByPlayer = on; // latest mode switch wins
-  } catch { /* keep windowed */ }
+  fsByPlayer = on; // desired state, synchronous: a close/minimize
+  // before the Tauri call resolves must still queue the restore,
+  // whose newer seq invalidates the pending fullscreen(true).
+  try { await win.setFullscreen(on); } catch { /* keep windowed */ }
+  void seq;
 }
 // Mini-player: explicit button always works. Going back /
 // navigating away only shrinks to mini when the user enabled
@@ -6737,7 +6775,7 @@ async function popOutMini() {
     title: (item?.title || "Mivo") + (episode ? " · " + epLabelOf(episode, item) : ""),
     startAt: v?.currentTime || 0, paused: v ? v.paused : false,
     volume: v?.volume ?? 1, muted: !!v?.muted,
-    subVtt: item && lastSubtitle?.key === workKey(item, episode) ? lastSubtitle.vtt : null,
+    subVtt: item && settings.subLang !== "off" && lastSubtitle?.lang === settings.subLang && lastSubtitle?.key === workKey(item, episode) ? lastSubtitle.vtt : null,
     subLang: lastSubtitle?.lang || null,
   };
   try {
@@ -6760,14 +6798,23 @@ window.__TAURI__?.event?.listen?.("mini-closed", (e) => {
   const ret = miniReturn; miniReturn = null;
   if (!ret) return;
   const pos = Number(e.payload?.position) || 0;
-  if (pos > 0 && ret.item) saveProgress(ret.item, ret.episode, pos, 0);
+  const dur = Number(e.payload?.duration) || 0;
+  if (e.payload?.ended && ret.item) {
+    // Finished in the mini window: watched/smart-download/autoplay
+    // bookkeeping runs, and no resume point is saved at the very end.
+    onPlaybackEnded(ret.item, { episode: ret.episode });
+    return;
+  }
+  if (pos > 0 && ret.item) saveProgress(ret.item, ret.episode, pos, dur);
   if (!e.payload?.expand) return;
+  const carry = { startAt: pos, paused: !!e.payload?.paused,
+    volume: e.payload?.volume, muted: !!e.payload?.muted };
   if (playCtx && playCtx.item?.id === ret.item?.id
       && playCtx.candidates?.[ret.candIdx])
-    playCandidate(ret.candIdx, { startAt: pos, internal: false });
+    playCandidate(ret.candIdx, { ...carry, internal: false });
   else if (ret.item)
     openPlayer(ret.item, { streamUrl: ret.url, embed: ret.embed,
-      hls: ret.hls, episode: ret.episode, startAt: pos });
+      hls: ret.hls, episode: ret.episode, ...carry });
 }).catch?.(() => {});
 function minimizePlayer() {
   const el = $("#player");
@@ -6778,7 +6825,11 @@ function minimizePlayer() {
   // the user navigated to. The corner mini is also the fallback
   // if the desktop window cannot be created.
   shrinkToMini();
-  if (invoke) {
+  // Embeds stay in the corner mini: an OS pop-out reloads the iframe
+  // and loses the position (cross-origin, unreadable). Direct
+  // streams pop out above every app with position preserved.
+  const isEmbed = !$("#p-video") && !!$("#player iframe");
+  if (invoke && !isEmbed) {
     popOutMini().then((ok) => {
       if (!ok && !$("#player").classList.contains("show")) playerMini = false;
     });
@@ -6849,11 +6900,23 @@ function closePlayer(keepFs = false, opts = {}) {
   }
 }
 async function openPlayer(item, opts = {}) {
-  autoPlayGen++; // a manual open supersedes any running hunt
+  const gen = ++autoPlayGen; // a manual open supersedes any running hunt
+  // A manually picked stream (Sources sheet, download, custom URL,
+  // trailer) carries no candidate list: drop a previous title's
+  // playCtx so Next-server/Sources can never play the wrong work.
+  // Same title+episode keeps its hunt list; playCandidate passes
+  // candidates explicitly. (Mini return relies on playCtx surviving
+  // closePlayer, so it is cleared here, not there.)
+  if (!opts.candidates && playCtx
+      && (playCtx.item?.id !== item.id
+        || (playCtx.episode?.season ?? null) !== (opts.episode?.season ?? null)
+        || (playCtx.episode?.episode ?? null) !== (opts.episode?.episode ?? null)))
+    playCtx = null;
   closePlayer(true);
   let full = item;
   if (!opts.streamUrl && !item.trailer_youtube_id && invoke && item.id !== "__test__") {
     try { full = { ...item, ...(await catalogDetails( { id: item.id, mediaType: item.media_type })) }; } catch { /* keep */ }
+    if (gen !== autoPlayGen) return; // closed/superseded while loading
   }
   if (opts.episode) full = { ...full, episode_label: opts.episode.label };
   // Episode opening behaviour applies to episodes and movies alike
@@ -6876,6 +6939,7 @@ async function openPlayer(item, opts = {}) {
   if (opts.streamUrl && opts.embed) return renderEmbedPlayer(full, opts.streamUrl, opts);
   if (opts.streamUrl) {
     if (opts.hls || /\.m3u8(\?|$)/i.test(opts.streamUrl)) await ensureHls();
+    if (gen !== autoPlayGen) return; // closed/superseded while loading
     return renderVideoPlayer(full, opts.streamUrl, opts);
   }
   if (opts.trailerOnly && full.trailer_youtube_id) return renderTrailerPlayer(full);
@@ -6997,7 +7061,7 @@ function renderEmbedPlayer(item, url, opts = {}) {
   };
   upgradeTimer = setTimeout(checkUpgrade, 2500);
   const onKey = (e) => {
-    if (watchPageFocus()) return;
+    if (watchPageFocus() || $("#modal") || $("#trl")) return;
     if (e.key === "Escape" && !document.fullscreenElement) {
       if (playerMini) expandPlayer();
       else backFromPlayer();
@@ -7257,7 +7321,7 @@ function renderVideoPlayer(item, url, opts = {}) {
         quality: video.videoHeight ? video.videoHeight + "p" : opts.candidates[opts.candIdx].quality },
         "play-ok", Date.now() - playT0);
     } });
-  video.addEventListener("error", () => { if (!failNext(opts)) setState("error"); });
+  video.addEventListener("error", () => { if (document.body.contains(video) && !failNext(opts)) setState("error"); });
   let endedHandled = false;
   video.addEventListener("ended", () => {
     if (endedHandled) return;
@@ -7791,7 +7855,7 @@ function renderVideoPlayer(item, url, opts = {}) {
 
   // ---- audio / subtitles panel: only what actually exists ----
   let pendingDub = null, dubTimer = null, asTimer = null;
-  let loadedSubLang = null;
+  let loadedSubLang = null, subLoadGen = 0, subLoadingLang = null;
   const subProbe = { state: "idle", hits: {} };
   const currentCandidate = () => playCtx?.candidates?.[playCtx.idx]
     || opts.candidates?.[opts.candIdx] || {};
@@ -7900,19 +7964,27 @@ function renderVideoPlayer(item, url, opts = {}) {
     return hits.find((x) => words.some((w) => (x.release || "").toLowerCase().includes(w))) || null;
   };
   async function loadSub(lang) {
+    if (subLoadingLang === lang || loadedSubLang === lang) return;
     const hit = bestSubHit(subProbe.hits[lang] || []);
     if (!hit) return;
+    const gen = ++subLoadGen;
+    subLoadingLang = lang;
     try {
       const text = hit.download_url
         ? await invoke("download_subtitle_free", { url: hit.download_url, encoding: hit.encoding || null })
         : await invoke("download_subtitle", { apiKey: settings.osApiKey, fileId: hit.file_id });
-      if (!document.body.contains(video)) return;
+      // A newer choice (other language / off) superseded this load:
+      // never override what the user picked last.
+      if (!document.body.contains(video) || gen !== subLoadGen
+          || settings.subLang !== lang) return;
       addSubTrack(text.trimStart().startsWith("WEBVTT") ? text : srtToVtt(text), lang);
       toast(t("subLoaded"), "check");
-    } catch { toast(t("subFail"), "alert"); }
+    } catch { if (gen === subLoadGen) toast(t("subFail"), "alert"); }
+    finally { if (subLoadingLang === lang) subLoadingLang = null; }
   }
   function chooseSub(lang) {
     settings.subLang = lang; saveSettings();
+    subLoadGen++; subLoadingLang = null; // cancel any in-flight load
     if (lang === "off") {
       loadedSubLang = null;
       for (const tr of video.textTracks) tr.mode = "disabled";
@@ -8070,7 +8142,7 @@ function renderVideoPlayer(item, url, opts = {}) {
     if (/INPUT|TEXTAREA|SELECT/.test(document.activeElement?.tagName || "")) return;
     if (watchPageFocus()) return;
     if (playerMini && e.key !== "Escape") return;
-    if ($("#modal")) { if (e.key === "Escape") closeModal(); return; }
+    if ($("#modal") || $("#trl")) { if (e.key === "Escape") { closeModal(); closeTrailerModal(); } return; }
     const k = e.key, lk = k.toLowerCase();
     if (k === " " || lk === "k") { e.preventDefault(); togglePlay(); }
     else if (k === "ArrowRight" || lk === "l") jump(settings.seekStep);
@@ -8143,7 +8215,8 @@ function renderVideoPlayer(item, url, opts = {}) {
   }
   playerCleanup = () => {
     document.removeEventListener("keydown", onKey);
-    clearTimeout(padTimer);
+    el.removeEventListener("mousemove", wake);
+    clearTimeout(clickTimer); clearTimeout(padTimer);
     releaseAudio8d(video);
     clearTimeout(idleTimer); clearTimeout(loadTimer);
     clearTimeout(upgradeTimer); clearTimeout(seekTimer); clearTimeout(stallTimer);
@@ -8151,7 +8224,9 @@ function renderVideoPlayer(item, url, opts = {}) {
     premiumCleanup();
     destroyPreload();
     if (hls) hls.destroy();
-    video.pause(); video.removeAttribute("src");
+    // load() after removing src: without it a direct stream can keep
+    // playing as ghost audio with no visible player.
+    video.pause(); video.removeAttribute("src"); video.load();
   };
 }
 
@@ -8180,7 +8255,9 @@ async function loadCastPhotos() {
   }
 }
 
+let renderGen = 0;
 async function render() {
+  const gen = ++renderGen;
   clearInterval(spTimer);
   // Navigating away from the watch page (sidebar, recommendation,
   // genre…) shrinks the embedded player to mini instead of leaving
@@ -8213,6 +8290,9 @@ async function render() {
   else if (view === "downloads") h = vDownloads();
   else if (view === "extensions") h = vExtensions();
   else if (view === "settings") h = await vSettings();
+  // A newer navigation superseded this render while it awaited
+  // (Details/Settings fetch): never paint stale HTML over it.
+  if (gen !== renderGen) return;
   renderLog(`render ${view} html=${h.length} start`);
   phase(`render ${view} innerHTML`, () => { v.innerHTML = h; });
   renderLog(`render ${view} dom nodes=${v.querySelectorAll("*").length} cards=${v.querySelectorAll(".mc").length} posters=${v.querySelectorAll("img.deferred-art").length}`);
@@ -8226,11 +8306,15 @@ async function render() {
   if (view === "library" || view === "profile") loadCastPhotos();
   if (view === "downloads") refreshDownloads();
   if (view === "extensions") {
-    const q = $("#ext-q");
-    if (q) q.addEventListener("input", () => {
-      window.__extQ = q.value;
-      const pos = q.selectionStart;
-      render().then(() => { const nq = $("#ext-q"); if (nq) { nq.focus(); nq.setSelectionRange(pos, pos); } });
+    // One search box per repository section: bind them all (a shared
+    // id would only ever wire the first), restore focus to the same box.
+    document.querySelectorAll(".ext-q").forEach((q, qi) => {
+      q.addEventListener("input", () => {
+        window.__extQ = q.value;
+        const pos = q.selectionStart;
+        render().then(() => { const nq = document.querySelectorAll(".ext-q")[qi];
+          if (nq) { nq.focus(); nq.setSelectionRange(pos, pos); } });
+      });
     });
   }
   if (view === "home") { startSpot(); setupLazyRails(); queueHomePersonal(); }
@@ -8507,6 +8591,7 @@ document.addEventListener("click", async (e) => {
       e.stopPropagation();
       if (!item) return;
       const added = toggleStore("mivo-list", item);
+      if (added === null) return;
       toast(added ? t("addedLib") : t("removedLib"), "bookmark");
       syncToggleButtons("wl", item.id, added);
       if (!added) dropLibraryCard(item.id);
@@ -8514,13 +8599,16 @@ document.addEventListener("click", async (e) => {
     fav: () => {
       if (!item) return;
       const added = toggleStore("mivo-favs", item);
+      if (added === null) return;
       toast(added ? t("addedFav") : t("removedFav"), "heart");
       syncToggleButtons("fav", item.id, added);
+      if (!added) dropLibraryCard(item.id, ["favorites"]);
     },
     watched: () => {
       e.stopPropagation();
       if (!item) return;
       const added = toggleWatched(item);
+      if (added === null) return;
       toast(added ? t("addedWatched") : t("removedWatched"), "eye");
       syncToggleButtons("watched", item.id, added);
       if (added) { syncToggleButtons("wl", item.id, false); syncToggleButtons("notint", item.id, false);
@@ -8531,6 +8619,7 @@ document.addEventListener("click", async (e) => {
       e.stopPropagation();
       if (!item) return;
       const added = toggleNotInt(item);
+      if (added === null) return;
       toast(added ? t("addedNotInt") : t("removedNotInt"), "eyeOff");
       syncToggleButtons("notint", item.id, added);
       if (added) {
@@ -8538,7 +8627,7 @@ document.addEventListener("click", async (e) => {
         // Hide it right here (Home/Discover/Library overview), in place.
         if (!(view === "library" && libTab === "notint") && view !== "details") dropCards(item.id);
         else dropLibraryCard(item.id, ["watchlist", "mylist"]);
-      } else if (view === "library" && libTab === "notint") dropLibraryCard(item.id, ["notint"]);
+      } else dropLibraryCard(item.id, ["notint"]);
     },
     "char-fav": () => {
       e.stopPropagation();
@@ -8555,8 +8644,9 @@ document.addEventListener("click", async (e) => {
           b.setAttribute("aria-pressed", String(added));
         }
       });
-      if (!added && view === "library" && libTab === "characters")
-        el.closest(".char-card")?.remove();
+      // Favorite-character cards only exist in Library/Profile lists
+      // (Details cast uses .cm), so dropping is always right there.
+      if (!added) el.closest(".char-card")?.remove();
     },
     "char-open": () => openCharModal(el.dataset.name, id, el.dataset.character || null, +el.dataset.idx),
     "cast-all": () => { const it = byId(id) || currentItem; const list = CAST_LISTS.get(normHistId(id)) || [];
@@ -8586,11 +8676,14 @@ document.addEventListener("click", async (e) => {
       const box = $("#anime-library"); if (box) { box.innerHTML = animeLibraryHtml(); scheduleArtwork(box); } },
     lib: () => { libTab = el.dataset.k; render(); },
     rmhist: () => {
-      localStorage.setItem("mivo-history", JSON.stringify(historyList().filter((h) => h.item.id !== id)));
+      // Rows are per-episode: remove only this episode's row.
+      const ep = el.dataset.ep || "";
+      safeSet("mivo-history", historyList().filter((h) =>
+        !(h.item.id === id && (h.item.episode_label || "") === ep)));
       toast(t("removedHist"), "x"); render();
     },
     clearhist: () => confirmDlg(t("clearHistQ"), t("clearHistBody"), t("clearHistory"), () => {
-      localStorage.setItem("mivo-history", "[]"); toast(t("histCleared"), "trash"); render();
+      clearHistoryData(); toast(t("histCleared"), "trash"); render();
     }),
     sec: () => { setSec = el.dataset.k; setQ = ""; render(); },
     "anime-season": () => { animeSeasonSel = { ...animeSeasonSel, season: el.dataset.k }; loadSeasonalAnime(); },

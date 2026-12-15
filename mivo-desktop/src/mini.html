@@ -38,7 +38,12 @@ const invoke = window.__TAURI__?.core?.invoke;
 let payload = null, video = null;
 const pos = () => video ? (video.currentTime || 0) : (payload?.startAt || 0);
 async function finish(expand) {
-  try { await invoke?.("mini_close", { position: pos(), expand: !!expand }); }
+  try { await invoke?.("mini_close", { position: pos(), expand: !!expand,
+    paused: video ? video.paused : false,
+    volume: video ? video.volume : null,
+    muted: video ? video.muted : false,
+    ended: !!(video && video.ended),
+    duration: video && isFinite(video.duration) ? video.duration : 0 }); }
   catch { window.close(); }
 }
 document.getElementById("close").onclick = () => finish(false);
@@ -110,6 +115,7 @@ function loadHls() {
   video.addEventListener("play", syncPlay);
   video.addEventListener("pause", () => { syncPlay();
     invoke?.("mini_progress", { position: pos() }).catch(() => {}); });
+  video.addEventListener("ended", () => { syncPlay(); finish(false); });
   video.addEventListener("click", () => playBtn.click());
   video.addEventListener("dblclick", () => finish(true));
   setInterval(() => { if (!video.paused)

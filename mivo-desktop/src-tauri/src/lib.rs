@@ -3498,13 +3498,29 @@ static MINI_CLOSED_EMITTED: std::sync::atomic::AtomicBool =
     std::sync::atomic::AtomicBool::new(false);
 
 fn emit_mini_closed(app: &tauri::AppHandle, position: f64, expand: bool) {
+    emit_mini_closed_full(app, position, expand, None, None, None, None, None);
+}
+
+#[allow(clippy::too_many_arguments)]
+fn emit_mini_closed_full(
+    app: &tauri::AppHandle,
+    position: f64,
+    expand: bool,
+    paused: Option<bool>,
+    volume: Option<f64>,
+    muted: Option<bool>,
+    ended: Option<bool>,
+    duration: Option<f64>,
+) {
     use tauri::Emitter;
     if MINI_CLOSED_EMITTED.swap(true, std::sync::atomic::Ordering::SeqCst) {
         return; // mini_close and the window-close event race; emit once
     }
     let _ = app.emit(
         "mini-closed",
-        serde_json::json!({ "position": position, "expand": expand }),
+        serde_json::json!({ "position": position, "expand": expand,
+            "paused": paused, "volume": volume, "muted": muted,
+            "ended": ended, "duration": duration }),
     );
 }
 
@@ -3570,10 +3586,19 @@ fn mini_progress(position: f64) {
 }
 
 #[tauri::command]
-fn mini_close(app: tauri::AppHandle, position: f64, expand: bool) {
+fn mini_close(
+    app: tauri::AppHandle,
+    position: f64,
+    expand: bool,
+    paused: Option<bool>,
+    volume: Option<f64>,
+    muted: Option<bool>,
+    ended: Option<bool>,
+    duration: Option<f64>,
+) {
     use tauri::Manager;
     *MINI_POSITION.lock().unwrap() = position;
-    emit_mini_closed(&app, position, expand);
+    emit_mini_closed_full(&app, position, expand, paused, volume, muted, ended, duration);
     if let Some(window) = app.get_webview_window("mini") {
         let _ = window.close();
     }
