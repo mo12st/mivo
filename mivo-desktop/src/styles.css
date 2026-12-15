@@ -61,6 +61,7 @@ kbd{font:600 11px Manrope,sans-serif;background:rgba(255,255,255,.07);border-rad
 .btn.g{background:none;color:var(--muted);padding:0 12px}.btn.g:hover{color:var(--text);background:rgba(255,255,255,.05)}
 .btn.d{background:rgba(240,68,82,.14);color:#ff8a94}.btn.d:hover{background:rgba(240,68,82,.24)}
 .btn.sm{height:34px;padding:0 14px;font-size:13px;border-radius:9px}
+.btn.lg{height:54px;padding:0 30px;font-size:16px;border-radius:13px;gap:11px}.btn.lg svg{width:21px;height:21px}
 .btn[disabled]{opacity:.5;pointer-events:none}
 .chip{height:34px;padding:0 14px;border-radius:99px;background:var(--card);border:1px solid transparent;color:var(--muted);font-weight:600;font-size:13px;white-space:nowrap;transition:all var(--t)}
 .chip:hover{color:var(--text);background:var(--elev)}
@@ -118,7 +119,8 @@ kbd{font:600 11px Manrope,sans-serif;background:rgba(255,255,255,.07);border-rad
 .tag{background:var(--red);color:#fff;border-radius:6px;padding:2px 9px}
 .acts{display:flex;gap:10px;flex-wrap:wrap;margin-top:6px}
 .acts.sub{gap:8px;margin-top:10px;align-items:center}
-.acts.sub .sel{height:34px;border-radius:9px}
+.acts.sub .sel{height:44px;border-radius:11px;padding:0 14px;font-size:14px;font-weight:700}
+.dinfo .acts.sub .btn,.season-info .acts .btn{font-size:14.5px}
 .dots{position:absolute;z-index:2;bottom:16px;left:50%;transform:translateX(-50%);display:flex;gap:7px;padding:7px 10px;border-radius:999px;background:rgba(16,16,18,.38)}
 .dots button{width:9px;height:9px;border-radius:9px;border:0;background:rgba(255,255,255,.45);padding:0;cursor:pointer;transition:all .3s var(--ease)}
 .dots button:hover{background:rgba(255,255,255,.8)}
@@ -867,9 +869,16 @@ body.density-compact .grp{margin-bottom:12px}
    hidden so a slide is image (or designed gradient) only. */
 .spot-lite{height:auto;min-height:230px;background:linear-gradient(120deg,#28282D,#101012 70%)}
 .spot-lite .sc{position:relative;width:min(640px,100%);padding:34px clamp(24px,4vw,52px)}
-.spot-hero{height:clamp(320px,44vh,440px)}
+.spot-hero{height:clamp(400px,52vh,520px)}
 .spot-hero .art img{object-position:center 20%}
-.spot-img{display:block;width:100%;height:100%;padding:0;border:0;background:none;cursor:pointer}.spot-img .art{height:100%}.spot-hero .art-ph b,.spot-hero .art-ph small{display:none}
+.spot-hero .shade{pointer-events:none}
+.spot-hero .sc{pointer-events:none;padding-bottom:52px;gap:16px;width:min(620px,88%)}
+.spot-hero .sc .acts .btn{pointer-events:auto}
+.spot-hero .sc h1{font-size:clamp(36px,4.2vw,56px);text-shadow:0 4px 24px rgba(0,0,0,.6)}
+.spot-logo{max-width:min(460px,92%);max-height:130px}
+.spot-hero .meta{font-size:14px;text-shadow:0 2px 12px rgba(0,0,0,.7)}
+.spot-hero .sc p{font-size:15.5px;line-height:1.55;text-shadow:0 2px 12px rgba(0,0,0,.7)}
+.spot-img{display:block;width:100%;height:100%;padding:0;border:0;background:none;cursor:pointer}.spot-img .art{height:100%}
 .spot-img:focus-visible{outline:2px solid var(--red);outline-offset:-2px}
 .rail{}
 .lazy-rail{min-height:calc(var(--card-w)*1.5 + 150px)}

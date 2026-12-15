@@ -1566,7 +1566,8 @@ window.imgFallback = (el) => {
     return;
   }
   if (el.classList.contains("dlogo"))
-    document.querySelector(".logo-fallback")?.removeAttribute("hidden");
+    (el.closest(".slide,.dinfo") || document)
+      .querySelector(".logo-fallback")?.removeAttribute("hidden");
   el.remove();
 };
 // Instant artwork (v0.7.9): posters render with a real src,
@@ -1655,6 +1656,22 @@ const art = (i, backdrop, priority = false, low = false) => {
     </div>${artImg(i, backdrop, "", priority, low)}</div>`;
 };
 const meta = (i) => `<div class="meta">${i.rating ? `<span class="rate">${ic("star","f")}${esc(i.rating)}</span>` : ""}${i.year ? `<span>${esc(i.year)}</span>` : ""}<span>${kindLabel(i)}</span>${i.runtime ? `<span>${esc(i.runtime)}</span>` : ""}${i.genres?.length ? `<span>${esc(i.genres.slice(0,3).join(" · "))}</span>` : ""}</div>`;
+// Hero/details title treatment: the work's own logo artwork (name
+// as designed) when it exists — from metadata, else constructed
+// metahub logo URLs from the IMDb id — with the plain title text
+// as the fallback if every logo candidate 404s.
+const titleLogoHtml = (i, active = true) => {
+  const cands = [];
+  const push = (u) => { if (u && !cands.includes(u)) cands.push(u); };
+  metahubVariants(i.logo_url).forEach(push); push(i.logo_url);
+  const tt = String(i.id || "").match(/tt\d+/)?.[0];
+  if (tt) for (const size of ["medium", "large", "small"])
+    for (const host of ["images.metahub.space", "live.metahub.space"])
+      push(`https://${host}/logo/${size}/${tt}/img`);
+  if (!cands.length) return `<h1>${esc(i.title)}</h1>`;
+  const [first, ...rest] = cands;
+  return `<img class="dlogo spot-logo" loading="${active ? "eager" : "lazy"}" decoding="async" fetchpriority="${active ? "high" : "low"}" src="${esc(first)}" alt="${esc(i.title)}" data-fallbacks="${esc(JSON.stringify(rest))}" onload="this.classList.add('ok')" onerror="imgFallback(this)"><h1 class="logo-fallback" hidden>${esc(i.title)}</h1>`;
+};
 const wlBtn = (i) => { const on = inList(i.id);
   return `<button class="rb ${on ? "on" : ""}" data-a="wl" data-id="${esc(i.id)}" aria-label="${on ? t("inLib") : t("addLib")}" aria-pressed="${on}">${ic(on ? "check" : "plus")}</button>`; };
 const watchedBtn = (i) => { const on = inWatched(i.id);
@@ -2100,8 +2117,8 @@ let homePersonalToken = 0;
 function vHome() {
   const t0 = performance.now();
   renderLog(`home build start items=${allItems.length}`);
-  // Hero: rotating image-only carousel (user request: several
-  // heroes that change, image only, dots). Up to 5 distinct titles
+  // Hero: rotating carousel (several heroes that change, dots),
+  // each slide the backdrop image with the work's name/logo over it. Up to 5 distinct titles
   // that actually have artwork — backdrop first, then poster — so a
   // slide never renders as an empty panel. If every candidate 404s,
   // art() walks backdrop -> poster -> logo -> constructed metahub
@@ -2122,9 +2139,11 @@ function vHome() {
   const hist = continueWatching(8);
   const byRating = [...allItems].sort((a, b) => ratingNum(b) - ratingNum(a)).slice(0, 8);
   const recent = [...allItems].sort((a, b) => yearNum(b) - yearNum(a)).slice(0, 8);
-  // No title/overview/buttons overlay. Whole image opens details;
-  // aria-label carries the title for a11y. Dots switch slides.
-  const html = spot.length ? `<section class="spot spot-hero" id="spot" aria-roledescription="carousel">${spot.map((i, k) => `<div class="slide${k === spIdx ? " on" : ""}" aria-hidden="${k !== spIdx}"><button class="spot-img" data-a="open" data-id="${esc(i.id)}" data-type="${esc(i.media_type)}" aria-label="${esc(i.title)}" tabindex="${k === spIdx ? 0 : -1}">${art(i, true, k === spIdx, k !== spIdx)}</button></div>`).join("")}${spot.length > 1 ? `<div class="dots">${spot.map((i, k) => `<button data-a="spot" data-i="${k}" class="${k === spIdx ? "on" : ""}" aria-label="${esc(i.title)}"${k === spIdx ? ' aria-current="true"' : ""}></button>`).join("")}</div>` : ""}</section>` : "";
+  // Image with the work's name/logo over it (user correction: not
+  // image-only): logo artwork or big title, meta, overview and big
+  // Watch / Details / Library buttons. Clicking the image itself
+  // still opens details; dots switch slides.
+  const html = spot.length ? `<section class="spot spot-hero" id="spot" aria-roledescription="carousel">${spot.map((i, k) => `<div class="slide${k === spIdx ? " on" : ""}" aria-hidden="${k !== spIdx}"><button class="spot-img" data-a="open" data-id="${esc(i.id)}" data-type="${esc(i.media_type)}" aria-label="${esc(i.title)}" tabindex="${k === spIdx ? 0 : -1}">${art(i, true, k === spIdx, k !== spIdx)}</button><div class="shade"></div><div class="sc"><div class="tagrow"><span class="tag">${t("featured")}</span><span>${kindLabel(i)}</span></div>${titleLogoHtml(i, k === spIdx)}${meta(i)}${i.overview ? `<p>${esc(i.overview)}</p>` : ""}<div class="acts"><button class="btn p lg" data-a="watch" data-id="${esc(i.id)}">${ic("play")}${t("watchNow")}</button><button class="btn s lg" data-a="open" data-id="${esc(i.id)}" data-type="${esc(i.media_type)}">${ic("info")}${t("moreDetails")}</button><button class="btn s lg ${inList(i.id) ? "on" : ""}" data-a="wl" data-id="${esc(i.id)}" aria-pressed="${inList(i.id)}">${ic(inList(i.id) ? "check" : "plus")}${inList(i.id) ? t("inLib") : t("addLib")}</button></div></div></div>`).join("")}${spot.length > 1 ? `<div class="dots">${spot.map((i, k) => `<button data-a="spot" data-i="${k}" class="${k === spIdx ? "on" : ""}" aria-label="${esc(i.title)}"${k === spIdx ? ' aria-current="true"' : ""}></button>`).join("")}</div>` : ""}</section>` : "";
   // Personalized rows (affinity/picks/because/wrapped) are NOT built
   // in first paint: v0.6.0 defers them to idle time, chunked with
   // yields, into #home-personal. They were the heaviest synchronous
@@ -3482,9 +3501,9 @@ function vSeasonPage() {
           ${st.years ? `<span>${esc(st.years)}</span>` : ""}
           <span>${t("watchedOf")(st.watched, st.total)}</span></div>
         ${st.watched ? `<div class="season-bar wide"><i style="width:${pct}%"></i></div>` : ""}
-        <div class="acts"><button class="btn p" data-a="watch" data-id="${esc(item.id)}"${playEp}>${ic("play")}${playLabel}</button>
-        <button class="btn s" data-a="wl" data-id="${esc(item.id)}" aria-pressed="${inList(item.id)}">${ic(inList(item.id) ? "check" : "plus")}${inList(item.id) ? t("inLib") : t("addLib")}</button>
-        <button class="rb ${inFavs(item.id) ? "on" : ""}" style="width:42px;height:42px;background:rgba(255,255,255,.09)" data-a="fav" data-id="${esc(item.id)}" aria-label="${t("favorite")}" aria-pressed="${inFavs(item.id)}">${ic("heart")}</button>
+        <div class="acts"><button class="btn p lg" data-a="watch" data-id="${esc(item.id)}"${playEp}>${ic("play")}${playLabel}</button>
+        <button class="btn s lg" data-a="wl" data-id="${esc(item.id)}" aria-pressed="${inList(item.id)}">${ic(inList(item.id) ? "check" : "plus")}${inList(item.id) ? t("inLib") : t("addLib")}</button>
+        <button class="rb ${inFavs(item.id) ? "on" : ""}" style="width:52px;height:52px;background:rgba(255,255,255,.09)" data-a="fav" data-id="${esc(item.id)}" aria-label="${t("favorite")}" aria-pressed="${inFavs(item.id)}">${ic("heart")}</button>
         </div>
         ${extRatingsHtml(item)}
       </div></div>
@@ -3728,17 +3747,17 @@ async function vDetails(id, mediaType) {
       ${item.genres?.length ? `<div class="gen">${item.genres.map((g) => `<button data-a="dgenre" data-g="${esc(g)}">${esc(genreLabel(g))}</button>`).join("")}</div>` : ""}
       <p>${esc(item.overview || "")}</p>
       ${credits ? `<div class="credits">${credits}</div>` : ""}
-      <div class="acts"><button class="btn p" data-a="watch" data-id="${esc(id)}"${playEp}>${ic("play")}${playLabel}</button>
-      ${item.trailer_youtube_id ? `<button class="btn s" data-a="trailer" data-id="${esc(id)}">${ic("film")}${t("watchTrailer")}</button>` : ""}
-      <button class="btn s" data-a="dl" data-id="${esc(id)}"${playEp}>${ic("download")}${nx ? t("downloadEp") : t("download")}</button></div>
+      <div class="acts"><button class="btn p lg" data-a="watch" data-id="${esc(id)}"${playEp}>${ic("play")}${playLabel}</button>
+      ${item.trailer_youtube_id ? `<button class="btn s lg" data-a="trailer" data-id="${esc(id)}">${ic("film")}${t("watchTrailer")}</button>` : ""}
+      <button class="btn s lg" data-a="dl" data-id="${esc(id)}"${playEp}>${ic("download")}${nx ? t("downloadEp") : t("download")}</button></div>
       <div class="acts sub">
       ${isLikelyAnime(item) ? `<select class="sel" data-a="anime-lib-status" data-id="${esc(id)}" aria-label="${t("animeLibrary")}">
         <option value="">${t("alNone")}</option>
         ${ANIME_LIB_STATUSES.map((k) => `<option value="${k}" ${animeLibStatusOf(item) === k ? "selected" : ""}>${t("al" + k[0].toUpperCase() + k.slice(1))}</option>`).join("")}
-        </select>` : `<button class="btn s sm" data-a="wl" data-id="${esc(id)}" aria-pressed="${inList(id)}">${ic(inList(id) ? "check" : "plus")}${inList(id) ? t("inLib") : t("addLib")}</button>
-      <button class="btn s sm ${inWatched(id) ? "on" : ""}" data-a="watched" data-id="${esc(id)}" aria-pressed="${inWatched(id)}">${ic("eye")}${t("watchedList")}</button>`}
-      <button class="btn s sm ${inFavs(id) ? "on" : ""}" data-a="fav" data-id="${esc(id)}" aria-pressed="${inFavs(id)}">${ic("heart")}${t("favorite")}</button>
-      <button class="btn s sm ${inNotInt(id) ? "on" : ""}" data-a="notint" data-id="${esc(id)}" aria-pressed="${inNotInt(id)}">${ic("eyeOff")}${t("notInterested")}</button>
+        </select>` : `<button class="btn s" data-a="wl" data-id="${esc(id)}" aria-pressed="${inList(id)}">${ic(inList(id) ? "check" : "plus")}${inList(id) ? t("inLib") : t("addLib")}</button>
+      <button class="btn s ${inWatched(id) ? "on" : ""}" data-a="watched" data-id="${esc(id)}" aria-pressed="${inWatched(id)}">${ic("eye")}${t("watchedList")}</button>`}
+      <button class="btn s ${inFavs(id) ? "on" : ""}" data-a="fav" data-id="${esc(id)}" aria-pressed="${inFavs(id)}">${ic("heart")}${t("favorite")}</button>
+      <button class="btn s ${inNotInt(id) ? "on" : ""}" data-a="notint" data-id="${esc(id)}" aria-pressed="${inNotInt(id)}">${ic("eyeOff")}${t("notInterested")}</button>
       </div>
       ${extRatingsHtml(item)}
       ${inProg ? `<div class="dprog">${progressBar(inProg, "wide")}<small>${t("resume")}${inProg.label ? " · " + esc(inProg.label) : ""} · ${fmtTime(inProg.pos)}${inProg.dur ? " / " + fmtTime(inProg.dur) + " · " + t("timeLeft")(fmtTime(Math.max(0, inProg.dur - inProg.pos))) : ""}</small></div>` : ""}
