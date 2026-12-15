@@ -1,0 +1,258 @@
+// Mivo unified streaming architecture (v0.9.1).
+//
+// One provider-adapter boundary + one playback orchestrator, as a
+// pure dependency-free module: it runs in the WebView (window.
+// MivoOrchestrator) and under `node --test` (module.exports), so the
+// selection/recovery policy is unit-tested without a UI.
+//
+// What lives here: canonical media identity, catalog deduplication,
+// the normalized MediaSource model, the adapter registry with
+// bounded-concurrency discovery + per-adapter timeouts + structured
+// errors, and the PlaybackSession state machine (bounded retries,
+// quality-downgrade policy, position-preserving recovery).
+// What does NOT live here: any provider-specific API, URL shape, or
+// UI. Adapters (in main.js) translate their provider into
+// MediaSource objects; the UI only ever sees the unified model.
+// Only sources the user has enabled are ever queried; nothing here
+// bypasses DRM, authentication, or provider restrictions.
+(function (root, factory) {
+  const api = factory();
+  if (typeof module === "object" && module.exports) module.exports = api;
+  else root.MivoOrchestrator = api;
+})(typeof self !== "undefined" ? self : this, function () {
+  "use strict";
+
+  // ---------- canonical media identity ----------
+  const normTitle = (s) => String(s || "").toLowerCase()
+    .normalize("NFKD").replace(/[\u0300-\u036f]/g, "")
+    .replace(/[^a-z0-9\u0600-\u06FF ]/g, " ").replace(/\s+/g, " ").trim();
+  // IMDb ids are the strongest identity Mivo has; AniList/MAL ids are
+  // kept in their own namespaces so an anime found via AniList never
+  // collides with an unrelated IMDb entry. Title+year+type is the
+  // last-resort key for entries with no external id at all.
+  function canonicalMediaId(item) {
+    if (!item) return "";
+    const id = String(item.id || "");
+    const imdb = id.match(/tt\d{5,}/);
+    if (imdb) return "imdb:" + imdb[0];
+    if (/^(anilist|mal):\d+$/.test(id)) return id;
+    if (item.mal_id) return "mal:" + item.mal_id;
+    const title = normTitle(item.title);
+    if (!title) return id ? "raw:" + id : "";
+    const year = String(item.year || "").slice(0, 4);
+    return `title:${item.media_type || "movie"}:${title}:${year}`;
+  }
+  function canonicalEpisodeId(item, episode) {
+    const base = canonicalMediaId(item);
+    if (!episode) return base;
+    const s = String(episode.season ?? 0).padStart(2, "0");
+    const e = String(episode.episode ?? 0).padStart(2, "0");
+    return `${base}:S${s}E${e}`;
+  }
+
+  // ---------- unified catalog: dedupe + metadata merge ----------
+  const richness = (i) => ["poster", "backdrop", "overview", "rating",
+    "year", "runtime", "genres", "cast", "episodes"]
+    .reduce((n, k) => n + (i?.[k] && (!Array.isArray(i[k]) || i[k].length) ? 1 : 0), 0);
+  // Identical movies/episodes from different catalog feeds collapse
+  // to one entry; the richer record wins and missing fields are
+  // filled from the duplicate. Order of first appearance is kept.
+  function dedupeMedia(items) {
+    const byKey = new Map();
+    for (const item of items || []) {
+      if (!item?.id && !item?.title) continue;
+      const key = canonicalMediaId(item);
+      if (!key) continue;
+      const prev = byKey.get(key);
+      if (!prev) { byKey.set(key, item); continue; }
+      const [rich, poor] = richness(item) > richness(prev) ? [item, prev] : [prev, item];
+      const merged = { ...poor, ...rich };
+      for (const k of Object.keys(poor))
+        if (merged[k] == null || merged[k] === "" ||
+            (Array.isArray(merged[k]) && !merged[k].length)) merged[k] = poor[k];
+      merged.canonicalId = key;
+      byKey.set(key, merged);
+    }
+    return [...byKey.values()];
+  }
+
+  // ---------- normalized media source model ----------
+  // Every adapter result becomes this shape. `label`/`source` are
+  // internal diagnostics only; normal UI must not render them.
+  function normalizeSource(raw, adapterId) {
+    if (!raw || typeof raw.url !== "string" || !/^https?:\/\//i.test(raw.url))
+      return null;
+    const kind = raw.kind === "embed" ? "embed" : "direct";
+    const url = raw.url;
+    const hls = !!raw.hls || /\.m3u8(\?|$)/i.test(raw.rawUrl || url);
+    return {
+      ...raw,
+      id: `${adapterId || raw.adapterId || "unknown"}|${url}`,
+      adapterId: adapterId || raw.adapterId || "unknown",
+      kind, url, hls,
+      container: hls ? "hls" : /\.mp4(\?|$)/i.test(raw.rawUrl || url) ? "mp4"
+        : kind === "embed" ? "embed" : "stream",
+      seekable: kind === "direct",
+      quality: Number(raw.qualityNum) || 0,
+      audioLang: raw.audioLang || "original",
+      order: raw.order ?? 99,
+      native: !!raw.native,
+    };
+  }
+  // Same playable URL from two adapters is one source; keep the
+  // first (adapters are queried best-first) and remember the rest.
+  function dedupeSources(sources) {
+    const seen = new Map();
+    for (const s of sources || []) {
+      if (!s?.url) continue;
+      const prev = seen.get(s.url);
+      if (!prev) { seen.set(s.url, s); continue; }
+      prev.alsoFrom = [...(prev.alsoFrom || []), s.adapterId];
+    }
+    return [...seen.values()];
+  }
+
+  // ---------- provider adapter registry + discovery ----------
+  // Adapter: { id, discover(ctx) -> Promise<rawSource[]> }.
+  // ctx is opaque to the registry (media, episode, preferences).
+  // Discovery never throws: a failing/hanging adapter yields a
+  // structured error and the others still deliver. Concurrency is
+  // bounded so hundreds of enabled sources cannot flood the network.
+  function createRegistry() {
+    const adapters = new Map();
+    return {
+      register(adapter) {
+        if (!adapter?.id || typeof adapter.discover !== "function")
+          throw new TypeError("adapter needs {id, discover(ctx)}");
+        adapters.set(adapter.id, adapter);
+        return this;
+      },
+      ids: () => [...adapters.keys()],
+      async discoverAll(ctx, opts = {}) {
+        const timeoutMs = opts.timeoutMs ?? 8000;
+        const concurrency = Math.max(1, opts.concurrency ?? 8);
+        const queue = [...adapters.values()];
+        const sources = [], errors = [];
+        const runOne = async (adapter) => {
+          let timer;
+          try {
+            const raw = await Promise.race([
+              Promise.resolve().then(() => adapter.discover(ctx)),
+              new Promise((_, reject) => {
+                timer = setTimeout(() =>
+                  reject(Object.assign(new Error("timeout"), { code: "timeout" })), timeoutMs);
+              }),
+            ]);
+            for (const r of raw || []) {
+              const s = normalizeSource(r, adapter.id);
+              if (s) sources.push(s);
+            }
+          } catch (err) {
+            errors.push({ adapterId: adapter.id,
+              code: err?.code || "error",
+              message: String(err?.message || err).slice(0, 200) });
+          } finally { clearTimeout(timer); }
+        };
+        const workers = Array.from(
+          { length: Math.min(concurrency, queue.length) }, async () => {
+            while (queue.length) await runOne(queue.shift());
+          });
+        await Promise.all(workers);
+        return { sources: dedupeSources(sources), errors };
+      },
+    };
+  }
+
+  // ---------- playback orchestrator ----------
+  // Policy is explicit: bounded attempts (never an infinite retry
+  // loop), a quality cap the user chose, a preferred audio language,
+  // and a downgrade floor — a source below `minQuality` is only used
+  // when nothing better exists, and the session flags it instead of
+  // silently downgrading. `score(source)` is injected by the app
+  // (reputation/health live there); selection itself is pure.
+  const DEFAULT_POLICY = {
+    maxAttempts: 20,
+    qualityCap: 9999,
+    preferredAudio: "original",
+    minQuality: 0,
+    allowEmbedFallback: true,
+  };
+  function selectSource(sources, policy = {}, score = () => 0, triedIds = new Set()) {
+    const p = { ...DEFAULT_POLICY, ...policy };
+    const pool = (sources || []).filter((s) => s?.url && !triedIds.has(s.id ?? s.url)
+      && (p.allowEmbedFallback || s.kind !== "embed"));
+    if (!pool.length) return null;
+    const audioRank = (s) => p.preferredAudio !== "original"
+      && s.audioLang === p.preferredAudio ? 1 : 0;
+    const qScore = (s) => {
+      const q = s.quality || (s.kind === "embed" ? 720 : 480);
+      return q <= p.qualityCap ? q : p.qualityCap - (q - p.qualityCap) / 4;
+    };
+    const ranked = [...pool].sort((a, b) =>
+      (audioRank(b) - audioRank(a)) ||
+      ((qScore(b) + score(b) + (b.kind === "direct" ? 90 : b.native ? 35 : 0))
+        - (qScore(a) + score(a) + (a.kind === "direct" ? 90 : a.native ? 35 : 0))) ||
+      ((a.order ?? 99) - (b.order ?? 99)));
+    const best = ranked[0];
+    const effQ = best.quality || (best.kind === "embed" ? 720 : 480);
+    return { source: best, downgraded: effQ < p.minQuality, alternatives: ranked.length - 1 };
+  }
+
+  // One consistent playback session across source failures: position
+  // is carried by the session, attempts are counted and bounded,
+  // and every transition is recorded for Advanced diagnostics.
+  class PlaybackSession {
+    constructor(mediaId, policy = {}, score = () => 0) {
+      this.mediaId = mediaId;
+      this.policy = { ...DEFAULT_POLICY, ...policy };
+      this.score = score;
+      this.tried = new Set();
+      this.attempts = 0;
+      this.positionSec = 0;
+      this.current = null;
+      this.downgraded = false;
+      this.history = [];
+    }
+    // Pick the next source to try, or null when exhausted/bounded.
+    next(sources) {
+      if (this.attempts >= this.policy.maxAttempts) {
+        this.history.push({ event: "exhausted", reason: "max-attempts" });
+        return null;
+      }
+      const pick = selectSource(sources, this.policy, this.score, this.tried);
+      if (!pick) {
+        this.history.push({ event: "exhausted", reason: "no-sources" });
+        return null;
+      }
+      this.attempts++;
+      this.tried.add(pick.source.id ?? pick.source.url);
+      this.current = pick.source;
+      this.downgraded = pick.downgraded;
+      this.history.push({ event: "select", adapterId: pick.source.adapterId,
+        kind: pick.source.kind, quality: pick.source.quality,
+        attempt: this.attempts, downgraded: pick.downgraded });
+      return pick;
+    }
+    // A source failed mid-playback: remember where we were so the
+    // replacement resumes at the same position.
+    fail(positionSec) {
+      if (Number.isFinite(positionSec) && positionSec > 0)
+        this.positionSec = positionSec;
+      this.history.push({ event: "fail", adapterId: this.current?.adapterId,
+        atSec: Math.round(this.positionSec) });
+      this.current = null;
+    }
+    diagnostics() {
+      return { mediaId: this.mediaId, attempts: this.attempts,
+        maxAttempts: this.policy.maxAttempts,
+        current: this.current ? { adapterId: this.current.adapterId,
+          kind: this.current.kind, container: this.current.container,
+          quality: this.current.quality, audioLang: this.current.audioLang } : null,
+        downgraded: this.downgraded, history: [...this.history] };
+    }
+  }
+
+  return { canonicalMediaId, canonicalEpisodeId, dedupeMedia,
+    normalizeSource, dedupeSources, createRegistry,
+    selectSource, PlaybackSession, DEFAULT_POLICY };
+});

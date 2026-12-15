@@ -1,5 +1,5 @@
 {
-  "description": "Mivo for Windows — Tauri 2 desktop app with a Rust core",
+  "description": "Mivo for Windows \u2014 Tauri 2 desktop app with a Rust core",
   "devDependencies": {
     "@tauri-apps/cli": "^2"
   },
@@ -8,7 +8,8 @@
   "scripts": {
     "build": "tauri build",
     "dev": "tauri dev",
-    "tauri": "tauri"
+    "tauri": "tauri",
+    "test": "node --test tests/orchestrator.test.js"
   },
-  "version": "0.9.0"
+  "version": "0.9.1"
 }

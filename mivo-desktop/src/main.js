@@ -4,6 +4,10 @@
 "use strict";
 window.__mivoMainParsed = true;
 const invoke = window.__TAURI__?.core?.invoke;
+// Unified streaming architecture (src/orchestrator.js): canonical
+// media identity, catalog/source dedupe, bounded playback recovery.
+// Guarded so a failed module load degrades to the old behaviour.
+const ORCH = window.MivoOrchestrator || null;
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -359,7 +363,7 @@ const STR = {
     gOrManual:"Or paste the Client ID manually:",
     gAdvanced:"Advanced",gAdvancedBody:"Use your own Google OAuth client instead of the built-in one.",
     loadingMore:"Loading more titles…",endCatalog:"You reached the end of this catalogue.",
-    more:"More",findingBest:"Finding the best server…",findingProgress:(sec,n)=>`${sec}s · ${n} server${n===1?"":"s"} found`,switchingServer:"Switching to another server…",nextServer:"Next server",
+    more:"More",findingBest:"Finding the best quality…",findingProgress:(sec,n)=>`${sec}s · ${n} source${n===1?"":"s"} checked`,diagAttempts:(a,m)=>`attempt ${a}/${m}`,switchingServer:"Switching to another server…",nextServer:"Next server",
     audioSubs:"Audio & Subtitles",audio:"Audio / Dubbing",subtitles:"Subtitles",dubOriginal:"Original audio",dubArabic:"Arabic dub",dubEnglish:"English dub",
     subOff:"Off",subArabic:"Arabic",subEnglish:"English",subSearch:"Search subtitles online",subNone:"No subtitles found online for this title.",
     subLoaded:"Subtitles loaded",subFail:"Could not load subtitles.",noDubSource:"No source with that dubbing was found; keeping current audio.",
@@ -530,7 +534,7 @@ const STR = {
     gOrManual:"أو الصق الـClient ID يدويًا:",
     gAdvanced:"إعدادات متقدمة",gAdvancedBody:"استخدم OAuth client بتاعك بدل المدمج في التطبيق.",
     loadingMore:"جارٍ تحميل عناوين أكتر…",endCatalog:"وصلت لنهاية الكتالوج ده.",
-    more:"المزيد",findingBest:"جارٍ البحث عن أفضل سيرفر…",findingProgress:(sec,n)=>`${sec} ث · لقينا ${n} سيرفر`,switchingServer:"جارٍ التحويل لسيرفر تاني…",nextServer:"السيرفر التالي",
+    more:"المزيد",findingBest:"جارٍ البحث عن أفضل جودة…",findingProgress:(sec,n)=>`${sec} ث · فحصنا ${n} مصدر`,diagAttempts:(a,m)=>`محاولة ${a}/${m}`,switchingServer:"جارٍ التحويل لسيرفر تاني…",nextServer:"السيرفر التالي",
     audioSubs:"الصوت والترجمة",audio:"الصوت / الدبلجة",subtitles:"الترجمة",dubOriginal:"الصوت الأصلي",dubArabic:"دبلجة عربي",dubEnglish:"دبلجة إنجليزي",
     subOff:"إيقاف",subArabic:"عربي",subEnglish:"إنجليزي",subSearch:"ابحث عن ترجمة على النت",subNone:"لا توجد ترجمة على النت للعنوان ده.",
     subLoaded:"اتحمّلت الترجمة",subFail:"مقدرناش نحمّل الترجمة.",noDubSource:"ملقيناش مصدر بالدبلجة دي؛ هنكمل بالصوت الحالي.",
@@ -738,9 +742,15 @@ const EXP = { skip: 0, loading: false, done: false, key: "", gen: 0 };
 // that does not contain the query text.
 const SEARCH = { key: "", items: [] };
 const mergeItems = (items) => {
-  const seen = new Set(allItems.map((i) => i.id));
+  // Unified catalog: duplicates across feeds (same canonical id)
+  // never enter twice; richer metadata wins inside dedupeMedia.
+  const incoming = ORCH ? ORCH.dedupeMedia(items || []) : (items || []);
+  const seen = new Set(allItems.map((i) => ORCH ? ORCH.canonicalMediaId(i) : i.id));
   let added = 0;
-  for (const i of items || []) if (!seen.has(i.id)) { seen.add(i.id); allItems.push(i); added++; }
+  for (const i of incoming) {
+    const key = ORCH ? ORCH.canonicalMediaId(i) : i.id;
+    if (!seen.has(key)) { seen.add(key); allItems.push(i); added++; }
+  }
   if (added && typeof prefetchPosters === "function") prefetchPosters(items);
   return added;
 };
@@ -1694,10 +1704,10 @@ function bookmarkCard(b) {
 }
 const bookmarksHtml = (list) => list.length
   ? `<div class="bmk-grid">${list.map(bookmarkCard).join("")}</div>` : "";
-const uniqItems = (items) => {
-  const seen = new Set();
-  return (items || []).filter((i) => i?.id && !seen.has(normHistId(i.id)) && seen.add(normHistId(i.id)));
-};
+const uniqItems = (items) => ORCH
+  ? ORCH.dedupeMedia((items || []).filter((i) => i?.id))
+  : (() => { const seen = new Set();
+      return (items || []).filter((i) => i?.id && !seen.has(normHistId(i.id)) && seen.add(normHistId(i.id))); })();
 const hideNotInt = (items) => { const hide = notIntIds();
   return hide.size ? items.filter((i) => !hide.has(normHistId(i.id))) : items; };
 const Grid = (items, rail, showHidden = false) => `<div class="grid"${rail ? ` data-rail="${rail}"` : ""}>${uniqItems(showHidden ? items : hideNotInt(items)).map((i) => card(i)).join("")}</div>`;
@@ -5096,8 +5106,17 @@ async function collectCandidatesInner(item, episode, run) {
     });
 
   const rankedNow = () => {
+    // Normalize every adapter result into the unified MediaSource
+    // model (adapter id, container, seekable, quality, audio) and
+    // dedupe identical URLs before ranking; provider shapes never
+    // reach the player UI.
+    const normalized = ORCH
+      ? ORCH.dedupeSources(out.map((c) => ORCH.normalizeSource(
+          { ...c, qualityNum: qNum(c), audioLang: audioKind(c) },
+          c.source || c.label || "source")).filter(Boolean))
+      : out;
     const seen = new Set();
-    return rankCandidates(out.filter((c) => c.url && !seen.has(c.url) && seen.add(c.url)),
+    return rankCandidates(normalized.filter((c) => c.url && !seen.has(c.url) && seen.add(c.url)),
       rememberedSource(item, episode));
   };
   // Race: start as soon as something playable appears instead of
@@ -5488,6 +5507,18 @@ function playCandidate(idx, extra = {}) {
   const sw = switching ? { ...captureSwitchState(), ...extra } : extra;
   playCtx.idx = idx;
   const c = playCtx.candidates[idx];
+  // PlaybackSession: one consistent session across source failures,
+  // bounded attempts (no infinite retry loop), position preserved.
+  if (ORCH && !playCtx.session)
+    playCtx.session = new ORCH.PlaybackSession(
+      ORCH.canonicalEpisodeId(playCtx.item, playCtx.episode),
+      { maxAttempts: 20, qualityCap: prefQ(),
+        preferredAudio: settings.dubLang || "original" });
+  if (playCtx.session && !playCtx.session.tried.has(c.id ?? c.url)) {
+    playCtx.session.attempts++;
+    playCtx.session.tried.add(c.id ?? c.url);
+    playCtx.session.current = c;
+  }
   const key = workKey(playCtx.item, playCtx.episode);
   // Source/dub/quality switches are internal: same mode, same
   // mini state. Only autoPlay's first candidate is a fresh open
@@ -5500,6 +5531,13 @@ function playCandidate(idx, extra = {}) {
 }
 function failNext(opts) {
   if (opts?.candidates?.[opts.candIdx]) recordServer(opts.candidates[opts.candIdx], "play-fail");
+  if (playCtx?.session) {
+    playCtx.session.fail($("#p-video")?.currentTime);
+    if (playCtx.session.attempts >= playCtx.session.policy.maxAttempts) {
+      toast(t("allSourcesFailed"), "alert");
+      return false;
+    }
+  }
   // Late hunt results replace playCtx.candidates in place; the opts
   // snapshot can be shorter, so advance on the live list when it is.
   if (playCtx && opts?.candIdx != null && playCtx.candidates.length > (opts.candidates?.length || 0))
@@ -5533,6 +5571,7 @@ function openCandidateSheet() {
     <span class="stx"><b>${esc(e.name)}</b><small>${esc(stateLabel(e))}${e.guessed ? ` · ${t("stGuessed")}` : ""}${e.domain ? ` · ${esc(e.domain)}` : ""}</small></span></div>`).join("");
   modal(`<h3>${t("sources")}</h3><p>${esc(playCtx.item.title)}${playCtx.episode ? ` · S${playCtx.episode.season} E${playCtx.episode.episode}` : ""}</p>
     ${entries.length ? `<p class="src-note" style="margin:-12px 0 12px">${esc(t("srcSummary")(tried, entries.length, foundSrc, noDom))}${searching ? `<br>${esc(t("srcStillSearching"))}` : ""}</p>` : ""}
+    ${playCtx.session ? `<p class="src-note" style="margin:-6px 0 12px">${esc(playCtx.session.mediaId)} · ${t("diagAttempts")(playCtx.session.attempts, playCtx.session.policy.maxAttempts)}${playCtx.candidates[playCtx.idx] ? ` · ${esc(playCtx.candidates[playCtx.idx].container || playCtx.candidates[playCtx.idx].kind)}${qNum(playCtx.candidates[playCtx.idx]) ? ` · ${qNum(playCtx.candidates[playCtx.idx])}p` : ""} · ${esc(audioKind(playCtx.candidates[playCtx.idx]))}` : ""}</p>` : ""}
     <div id="src-body">${playCtx.candidates.map((c, i) => `
       <button class="stream" data-a="cand" data-i="${i}">${ic(i === playCtx.idx ? "check" : "play")}
       <span class="stx"><b>${esc(c.source || c.label || c.name || "Stream")}</b><small>${c.kind === "embed" ? t("embedNote") : esc(c.title && c.title !== c.label ? c.title : t("directNote"))}</small></span>

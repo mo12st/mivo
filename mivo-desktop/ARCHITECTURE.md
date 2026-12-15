@@ -1,0 +1,107 @@
+# Mivo Desktop — Unified Streaming Architecture (v0.9.1)
+
+## 1. Audit (before this change)
+
+Playback worked, but the architecture was implicit and tangled in one
+7,800-line `src/main.js`:
+
+- **Discovery** (`collectCandidatesInner`) mixed four provider families
+  inline — curated native providers, hundreds of repository extensions
+  (16-worker pool), user Stremio addons, built-in embed servers with
+  stream extraction — each hand-building candidate objects in slightly
+  different shapes. Provider logic leaked into ranking and the player.
+- **Ranking** (`rankCandidates`) was sound (dub first, quality,
+  remembered source, server reputation, direct > native > embed,
+  seekability) but operated on un-normalized shapes.
+- **Recovery** (`failNext`) advanced by array index with no attempt
+  bound: a pathological candidate list could retry for a very long
+  time, and there was no session object holding position/policy.
+- **Catalog** dedupe was by raw `id` only (`mergeItems`, `uniqItems`),
+  so the same title arriving with different id forms could duplicate.
+- **UX**: normal mode mostly hid servers already (one Play button,
+  auto-selection), but loading copy said "Finding the best server…"
+  and the Sources sheet was the only diagnostics surface.
+- Already good and preserved: race-to-first-playable (no waiting for
+  every plugin), dub hunting, server reputation/health stats,
+  seamless switching with freeze-frame + position/subtitle carry,
+  dead-embed probing, stall watchdog, candidate cache, one player
+  node across cinematic/watch/fullscreen/mini.
+
+## 2. Component structure (after)
+
+```
+src/orchestrator.js   Pure, dependency-free, unit-tested (UMD:
+                      window.MivoOrchestrator + Node require)
+  canonicalMediaId / canonicalEpisodeId
+                      imdb:tt… | anilist:N | mal:N | title:type:name:year
+  dedupeMedia         unified catalog: duplicates collapse, richer
+                      metadata wins, gaps filled from the duplicate
+  normalizeSource     every adapter result -> one MediaSource model
+                      {id, adapterId, kind, container, seekable,
+                       quality, audioLang, order, native, url}
+  dedupeSources       same URL from two adapters = one source
+  createRegistry      provider adapters {id, discover(ctx)};
+                      bounded concurrency, per-adapter timeout,
+                      structured errors, discovery never throws
+  selectSource        pure policy selection: preferred audio >
+                      quality (user cap) + injected health score >
+                      direct/native; downgrade below minQuality is
+                      flagged, never silent
+  PlaybackSession     one session across failures: bounded attempts,
+                      no source retried, position preserved,
+                      diagnostics() for Advanced mode
+src/main.js           Adapters + UI. Existing provider families feed
+                      normalizeSource/dedupeSources in rankedNow();
+                      mergeItems/uniqItems dedupe by canonical id;
+                      playCandidate/failNext run through a
+                      PlaybackSession (max 20 attempts);
+                      Sources sheet = Advanced diagnostics (canonical
+                      id, attempt n/20, container, quality, audio,
+                      per-source status). Normal mode copy no longer
+                      mentions servers.
+tests/orchestrator.test.js   node --test (npm test)
+```
+
+Only sources the user has enabled are queried. Nothing here bypasses
+DRM, authentication, or provider restrictions; no new providers were
+added and existing ones were not changed.
+
+## 3. Migration plan
+
+1. **Done (v0.9.1):** extract the pure policy layer; normalize at the
+   ranking boundary; canonical dedupe in the catalog; bounded
+   session recovery; diagnostics in the Sources sheet; tests.
+2. **Next:** move each provider family behind `createRegistry`
+   adapters one at a time (addons first — already a clean boundary —
+   then built-in embeds, curated providers, extension pool), keeping
+   the race-to-first-playable behaviour by streaming adapter results
+   into the session instead of awaiting `discoverAll`.
+3. **Then:** health monitoring summary (success rate / latency per
+   adapter from the existing `mivo.serverStats`) in Advanced
+   diagnostics; codec reporting where the container exposes it
+   (HLS variant codecs), still diagnostics-only.
+
+## 4. Tests
+
+`npm test` — 9 tests, all passing: canonical ids; duplicate media
+collapse + metadata merge; source normalization/validation; source
+dedupe with provenance; provider failure + timeout isolation;
+bounded discovery concurrency; selection (quality, user cap,
+preferred dub audio, embed policy, downgrade flag); playback
+recovery (bounded retries, no repeats, position preserved); clean
+exhaustion.
+
+## 5. Remaining limitations (honest)
+
+- Provider families still live in `main.js`; the registry exists and
+  is tested, but discovery wiring migrates incrementally (step 2
+  above) to avoid breaking working providers in one rewrite.
+- Embed fallback remains for sources whose stream cannot be
+  extracted (protected/JS-gated players); normal mode hides this
+  behind the same player chrome, Advanced shows `container: embed`.
+- Quality for embeds is an estimate (assumed HD) until playback
+  reports a real height; codec info is container-level only.
+- Attempt bound is 20 per session; the manual "Next server" button
+  remains as the user's explicit override path in Advanced use.
+- No Rust changes; CI Windows build + Mostafa's machine are the
+  runtime proof, as with every desktop release.
