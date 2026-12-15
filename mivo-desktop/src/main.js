@@ -2093,16 +2093,23 @@ let homePersonalToken = 0;
 function vHome() {
   const t0 = performance.now();
   renderLog(`home build start items=${allItems.length}`);
-  // Ultra-light hero: ONE featured title, text only — no backdrop
-  // image, no slides/dots/rotation. The backdrop decode + 4 stacked
-  // slides were part of the renderer death on the Core 2 Duo.
-  const spot = hideNotInt(allItems.filter((i) => i.overview)).slice(0, 1);
+  // Hero: ONE featured title with ONE backdrop image — no slides/
+  // dots/rotation (the 4 stacked slides were part of the renderer
+  // death on the Core 2 Duo; a single medium backdrop is not).
+  // Pick a title that actually has artwork: backdrop first, then
+  // poster, so the hero never renders as an empty panel. If every
+  // candidate 404s, art() walks backdrop -> poster -> logo ->
+  // constructed metahub URLs and finally the designed placeholder.
+  const heroPool = hideNotInt(allItems.filter((i) => i.overview));
+  const spot = [heroPool.find((i) => i.backdrop_url)
+    || heroPool.find((i) => i.poster_url) || heroPool[0]].filter(Boolean);
   const hist = continueWatching(8);
   const byRating = [...allItems].sort((a, b) => ratingNum(b) - ratingNum(a)).slice(0, 8);
   const recent = [...allItems].sort((a, b) => yearNum(b) - yearNum(a)).slice(0, 8);
   const i = spot[0];
   const heroInList = i ? inList(i.id) : false;
-  const html = i ? `<section class="spot spot-lite" id="spot">
+  const html = i ? `<section class="spot spot-hero" id="spot">
+      ${art(i, true, true)}<div class="shade"></div>
       <div class="sc"><div class="tagrow"><span class="tag">${t("featured")}</span><span>${kindLabel(i)}</span></div>
       <h1>${esc(i.title)}</h1>${meta(i)}<p>${esc(i.overview || "")}</p>
       <div class="acts"><button class="btn p" data-a="watch" data-id="${esc(i.id)}">${ic("play")}${t("watchNow")}</button>

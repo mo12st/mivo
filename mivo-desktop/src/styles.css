@@ -852,8 +852,16 @@ body.density-compact .grp{margin-bottom:12px}
 /* v0.5.9 ultra-light home (Core 2 Duo): text hero, capped DOM,
    offscreen rails/cards skipped by content-visibility, posters
    deferred + staggered by the JS queue (max 4, small size). */
+/* hero backdrop (v0.9.7): one medium image, cover, shade for text.
+   Placeholder (all candidates 404) aligns its title to the empty
+   side like the old slides, so the panel is never blank. */
 .spot-lite{height:auto;min-height:230px;background:linear-gradient(120deg,#28282D,#101012 70%)}
 .spot-lite .sc{position:relative;width:min(640px,100%);padding:34px clamp(24px,4vw,52px)}
+.spot-hero{height:clamp(320px,44vh,440px)}
+.spot-hero .art img{object-position:center 20%}
+.spot-hero .art-ph{padding:clamp(24px,4vw,52px);justify-content:center;align-items:flex-end;text-align:end}
+.spot-hero .art-ph b{font-size:clamp(26px,3.4vw,44px);max-width:14ch}
+[dir=rtl] .spot-hero .art-ph{align-items:flex-start;text-align:start}
 .rail{}
 .lazy-rail{min-height:calc(var(--card-w)*1.5 + 150px)}
 

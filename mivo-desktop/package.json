@@ -11,5 +11,5 @@
     "tauri": "tauri",
     "test": "node --test tests/orchestrator.test.js"
   },
-  "version": "0.9.6"
+  "version": "0.9.7"
 }
