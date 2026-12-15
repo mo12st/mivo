@@ -30,6 +30,23 @@ function ensureHls(timeoutMs = 8000) {
 // never leave the shell on the loading screen forever.
 const bootTimeout = (promise, ms, label) => Promise.race([promise,
   new Promise((_, rej) => setTimeout(() => rej(new Error(label + " timed out")), ms))]);
+// v0.6.0: on the Core 2 Duo the renderer froze inside load() and
+// even the 5s get_home timeout timer never fired, which means the
+// main thread was blocked by synchronous work. Every boot/load sync
+// phase is now timed into crash.log (level "phase"), heavy phases
+// yield to the main thread between chunks, and localStorage values
+// are parsed once and cached (see store()).
+const phaseLog = (msg) => { try { invoke?.("app_log", { level: "phase", message: msg }); } catch { /* best-effort */ } };
+const phase = (name, fn) => {
+  const t0 = performance.now();
+  try { return fn(); }
+  finally { phaseLog(`${name} ${Math.round(performance.now() - t0)}ms`); }
+};
+const yieldMain = () => new Promise((r) => setTimeout(r, 0));
+const idleMain = (fn, ms = 1500) => {
+  if (window.requestIdleCallback) requestIdleCallback(fn, { timeout: ms });
+  else setTimeout(fn, ms);
+};
 
 // ---------- icons (from design) ----------
 const P = {home:'M3 11l9-8 9 8v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z',compass:'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM15.5 8.5l-2 5-5 2 2-5z',film:'M4 4h16v16H4zM8 4v16M16 4v16M4 9h4M16 9h4M4 15h4M16 15h4',tv:'M3 7h18v12H3zM8 3l4 4 4-4',spark:'M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8zM19 16l.8 2.2L22 19l-2.2.8L19 22l-.8-2.2L16 19l2.2-.8z',library:'M4 4h4v16H4zM10 4h4v16h-4zM16.5 5.5l3.5.9-3.6 13.6-3.4-.9z',clock:'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 7v5l3 2',download:'M12 4v11M7 11l5 5 5-5M5 20h14',puzzle:'M10 4a2 2 0 1 1 4 0v2h4v4h-2a2 2 0 1 0 0 4h2v4h-4v-2a2 2 0 1 0-4 0v2H6v-4h2a2 2 0 1 0 0-4H6V6h4z',settings:'M4 7h10M18 7h2M4 17h2M10 17h10M16 4v6M8 14v6',search:'M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14zM21 21l-4.5-4.5',play:'M7 4.5v15l13-7.5z',pause:'M7 5h3.5v14H7zM13.5 5H17v14h-3.5z',plus:'M12 5v14M5 12h14',check:'M5 12.5l4.5 4.5L19 7.5',bookmark:'M6 4h12v17l-6-4-6 4z',heart:'M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.5A4 4 0 0 1 19 10c0 5.6-7 10-7 10z',star:'M12 3.5l2.7 5.6 6.1.8-4.5 4.2 1.1 6-5.4-3-5.4 3 1.1-6L3.2 9.9l6.1-.8z',chevL:'M15 5l-7 7 7 7',chevR:'M9 5l7 7-7 7',x:'M6 6l12 12M18 6L6 18',vol:'M4 10v4h4l5 4V6L8 10zM16.5 9a4 4 0 0 1 0 6M19 6.5a8 8 0 0 1 0 11',mute:'M4 10v4h4l5 4V6L8 10zM17 9l5 6M22 9l-5 6',full:'M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5',side:'M3 5h18v14H3zM9 5v14',grid:'M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z',rows:'M4 5h16v5H4zM4 14h16v5H4z',info:'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 11v6M12 7.5h.01',trash:'M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13',folder:'M3 6h6l2 2h10v11H3z',alert:'M12 4l10 17H2zM12 10v5M12 18h.01',globe:'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM3 12h18M12 3c3 3 3 15 0 18M12 3c-3 3-3 15 0 18',box:'M3 7l9-4 9 4v10l-9 4-9-4zM3 7l9 4 9-4M12 11v10',user:'M12 12a4.5 4.5 0 1 0 0-9 4.5 4.5 0 0 0 0 9zM4.5 21a7.5 7.5 0 0 1 15 0',keys:'M3 7h18v10H3zM7 11h.01M11 11h.01M15 11h.01M7 14h10',b10:'M4 12a8 8 0 1 0 3-6.2M4 4v4h4',f10:'M20 12a8 8 0 1 1-3-6.2M20 4v4h-4',subs:'M3 5h18v14H3zM7 15h4M13.5 15H17M7 11.5h2.5M12 11.5h5',layers:'M12 3l9 5-9 5-9-5zM3 13l9 5 9-5',next:'M6 5l8 7-8 7zM17 5v14',pip:'M3 5h18v14H3zM12 12h6v4h-6z',mini:'M4 4h16v12H4zM12 16v4M8 20h8',gauge:'M4 15a8 8 0 1 1 16 0M12 15l4-5M3 19h18',dna:'M8 3c0 6 8 6 8 9s-8 3-8 9M16 3c0 6-8 6-8 9s8 3 8 9M8.5 6h7M8.5 18h7M10 12h4',copy:'M9 9h11v11H9zM5 15H4V4h11v1',bell:'M6 16v-5a6 6 0 0 1 12 0v5l1.5 3h-15zM10 21a2.2 2.2 0 0 0 4 0',shield:'M12 3l7 3v5c0 5-3 8.5-7 10-4-1.5-7-5-7-10V6zM9 12l2 2 4-4',eye:'M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6S2 12 2 12zM12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6z',eyeOff:'M4 4l16 16M9.9 5.2A9.5 9.5 0 0 1 12 5c6.5 0 10 7 10 7a17 17 0 0 1-3.2 3.8M6.1 6.9A16.5 16.5 0 0 0 2 12s3.5 7 10 7a9.6 9.6 0 0 0 3-.5M9.9 9.9a3 3 0 0 0 4.2 4.2'};
@@ -394,8 +411,14 @@ const SETTINGS_DEFAULTS = { version: 1, lang: "en", startup: "home", collapsed: 
   confirmDestructive: true, googleClientId: "", googleClientSecret: "",
   candidateCache: true, rememberSource: true };
 const settings = (() => {
-  try { return { ...SETTINGS_DEFAULTS, ...JSON.parse(localStorage.getItem("mivo-settings") || "{}") }; }
-  catch { return { ...SETTINGS_DEFAULTS }; }
+  const t0 = performance.now();
+  try {
+    const raw = localStorage.getItem("mivo-settings") || "{}";
+    if (raw.length > 65536) return { ...SETTINGS_DEFAULTS };
+    const out = { ...SETTINGS_DEFAULTS, ...JSON.parse(raw) };
+    phaseLog(`settings mirror parse ${raw.length}B ${Math.round(performance.now() - t0)}ms`);
+    return out;
+  } catch { return { ...SETTINGS_DEFAULTS }; }
 })();
 settings.subStyle = { ...SETTINGS_DEFAULTS.subStyle, ...(settings.subStyle || {}) };
 let settingsPath = "", settingsSyncReady = false, settingsSaveTimer = null;
@@ -464,7 +487,55 @@ const mergeItems = (items) => {
   return added;
 };
 
-const store = (k, d) => { try { return JSON.parse(localStorage.getItem(k) || JSON.stringify(d)); } catch { return d; } };
+// Parsed-once localStorage cache. Before v0.6.0 every store() call
+// re-parsed the raw JSON, and one home render called it hundreds of
+// times (per card: inList/inWatched/inNotInt; affinity/watchStats
+// re-parsed history/bookmarks/watchlog per title) — on a Core 2 Duo
+// with a large mivo-repos/bookmarks blob that is a main-thread
+// freeze. Cache is keyed by the raw string, so any write (including
+// the many direct localStorage.setItem sites) invalidates naturally.
+// Disposable caches are size-capped and dropped when oversized;
+// user-data keys are never refused (returning a default would let a
+// later save overwrite real data) — they parse once, then cache.
+const STORE_CAPS = { "mivo-home-cache": 600000, "mivo-anime-rows": 600000,
+  "mivo.candidateCache": 512000, "mivo.workingSource": 65536,
+  "mivo-update-check": 65536 };
+const storeCache = new Map();
+const store = (k, d) => {
+  let raw = null;
+  try { raw = localStorage.getItem(k); } catch { return d; }
+  if (raw == null) { storeCache.delete(k); return d; }
+  const hit = storeCache.get(k);
+  if (hit && hit.raw === raw) return hit.value;
+  const cap = STORE_CAPS[k];
+  if (cap && raw.length > cap) {
+    phaseLog(`store ${k} oversized ${raw.length}B > cap ${cap}B, dropped`);
+    try { localStorage.removeItem(k); } catch { /* ignore */ }
+    storeCache.delete(k);
+    return d;
+  }
+  const t0 = performance.now();
+  try {
+    const value = JSON.parse(raw);
+    storeCache.set(k, { raw, value });
+    const ms = Math.round(performance.now() - t0);
+    if (raw.length > 20000 || ms >= 5)
+      phaseLog(`store parse ${k} ${raw.length}B ${ms}ms`);
+    return value;
+  } catch { return d; }
+};
+// Identity-keyed id sets: list refs are stable while the raw store
+// string is unchanged, so per-card membership becomes a Set lookup.
+const idSetCache = new WeakMap();
+const idSet = (list, pick = (i) => i?.id) => {
+  let set = idSetCache.get(list);
+  if (!set) {
+    set = new Set();
+    for (const e of list || []) { const id = pick(e); if (id) set.add(normHistId(id)); }
+    idSetCache.set(list, set);
+  }
+  return set;
+};
 const myList = () => store("mivo-list", []);
 const favs = () => store("mivo-favs", []);
 const watchedStored = () => store("mivo-watched", []);
@@ -504,10 +575,18 @@ function dedupeHistory(list) {
   }
   return [...best.values()].sort((a, b) => (b.at || 0) - (a.at || 0));
 }
+let historyCache = { raw: null, clean: [] };
 const historyList = () => {
-  const raw = rawHistory(), clean = dedupeHistory(raw);
-  if (JSON.stringify(clean) !== JSON.stringify(raw))
-    localStorage.setItem("mivo-history", JSON.stringify(clean));
+  const raw = rawHistory();
+  if (historyCache.raw === raw) return historyCache.clean;
+  const clean = dedupeHistory(raw);
+  const unchanged = Array.isArray(raw) && clean.length === raw.length
+    && clean.every((h, i) => h === raw[i]);
+  if (!unchanged) {
+    try { localStorage.setItem("mivo-history", JSON.stringify(clean)); } catch { /* quota */ }
+    // Re-read through the cache so the next call hits the fast path.
+    historyCache = { raw: rawHistory(), clean };
+  } else historyCache = { raw, clean };
   return clean;
 };
 // Continue Watching shows each title once (its most recent episode),
@@ -522,8 +601,8 @@ const continueWatching = (limit = 100) => {
   }
   return out;
 };
-const inList = (id) => myList().some((i) => i.id === id);
-const inFavs = (id) => favs().some((i) => i.id === id);
+const inList = (id) => idSet(myList()).has(normHistId(id));
+const inFavs = (id) => idSet(favs()).has(normHistId(id));
 function toggleStore(key, item) {
   const list = store(key, []);
   const has = list.some((i) => i.id === item.id);
@@ -534,12 +613,14 @@ function toggleStore(key, item) {
 // player (watch log done), resolved through history copies so titles
 // finished before this list existed appear too. Cached on the raw
 // store strings so card rendering stays cheap.
-let watchedCache = { key: "", list: [] };
+let watchedCache = { refs: null, list: [], ids: new Set() };
 function watchedList() {
-  const key = [localStorage.getItem("mivo-watched") || "",
-    localStorage.getItem("mivo-history") || "",
-    localStorage.getItem("mivo-watchlog") || ""].join("|");
-  if (watchedCache.key === key) return watchedCache.list;
+  // Ref-keyed: store() returns the same array while raw is unchanged.
+  // (The old key joined the three entire raw JSON strings on every
+  // call — per card — allocating megabytes to compare them.)
+  const refs = [watchedStored(), historyList(), watchLog()];
+  if (watchedCache.refs && refs.every((r, i) => r === watchedCache.refs[i]))
+    return watchedCache.list;
   const byNorm = new Map();
   for (const e of watchedStored()) if (e?.item?.id)
     byNorm.set(normHistId(e.item.id), e);
@@ -551,13 +632,13 @@ function watchedList() {
       byNorm.set(k, { item: h.item, at: h.at || 0, auto: true });
   }
   const list = [...byNorm.values()].sort((a, b) => (b.at || 0) - (a.at || 0));
-  watchedCache = { key, list };
+  watchedCache = { refs, list, ids: new Set(list.map((e) => normHistId(e.item.id))) };
   return list;
 }
 const watchedItems = () => watchedList().map((e) => e.item);
-const inWatched = (id) => watchedList().some((e) => normHistId(e.item.id) === normHistId(id));
-const inNotInt = (id) => notIntList().some((e) => normHistId(e.item.id) === normHistId(id));
-const notIntIds = () => new Set(notIntList().map((e) => normHistId(e.item.id)));
+const inWatched = (id) => { watchedList(); return watchedCache.ids.has(normHistId(id)); };
+const inNotInt = (id) => idSet(notIntList(), (e) => e?.item?.id).has(normHistId(id));
+const notIntIds = () => idSet(notIntList(), (e) => e?.item?.id);
 function toggleWatched(item) {
   const has = inWatched(item.id);
   const stored = watchedStored().filter((e) => normHistId(e.item?.id) !== normHistId(item.id));
@@ -573,7 +654,7 @@ function toggleWatched(item) {
     try { localStorage.setItem("mivo-watchlog", JSON.stringify(log)); } catch { /* quota */ }
   }
   localStorage.setItem("mivo-watched", JSON.stringify(stored));
-  watchedCache.key = "";
+  watchedCache.refs = null;
   return !has;
 }
 function toggleNotInt(item) {
@@ -636,7 +717,7 @@ function touchWatch(item, episode, pos, dur, done) {
       stored.unshift({ item, at: Date.now(), auto: true });
       try { localStorage.setItem("mivo-watched", JSON.stringify(stored)); } catch { /* quota */ }
       localStorage.setItem("mivo-list", JSON.stringify(myList().filter((i) => normHistId(i.id) !== normHistId(item.id))));
-      watchedCache.key = "";
+      watchedCache.refs = null;
       syncToggleButtons("watched", item.id, true);
     } }
   e.last = now;
@@ -684,13 +765,22 @@ const progressFor = (item, episode) => {
   const e = progressStore()[progressKey(item, episode)];
   return e && e.pos >= 5 ? e : null;
 };
+let latestProgCache = { ref: null, map: new Map() };
 const latestProgress = (item) => {
   if (!item?.id) return null;
   if (item.episode_label) return progressFor(item, null);
-  const id = normHistId(item.id);
-  return Object.values(progressStore())
-    .filter((e) => normHistId(e.id) === id && e.pos >= 5)
-    .sort((a, b) => (b.at || 0) - (a.at || 0))[0] || null;
+  const all = progressStore();
+  if (latestProgCache.ref !== all) {
+    // One pass per progress change instead of scan+sort per card.
+    const map = new Map();
+    for (const e of Object.values(all)) {
+      if (!e.id || !(e.pos >= 5)) continue;
+      const k = normHistId(e.id), prev = map.get(k);
+      if (!prev || (e.at || 0) > (prev.at || 0)) map.set(k, e);
+    }
+    latestProgCache = { ref: all, map };
+  }
+  return latestProgCache.map.get(normHistId(item.id)) || null;
 };
 const progressPct = (e) => e?.dur > 0 ? Math.min(100, Math.max(0, (e.pos / e.dur) * 100)) : 0;
 const progressBar = (e, cls = "") => e && progressPct(e) > 0
@@ -710,15 +800,31 @@ function learnIntro(item, sec) {
 }
 const bookmarksList = () => store("mivo-bookmarks", []);
 const saveBookmarks = (a) => {
-  try { localStorage.setItem("mivo-bookmarks", JSON.stringify(a.slice(0, 300))); }
-  catch { // frame dataURLs are the bulk: drop oldest frames, keep entries
+  // Frame dataURLs are the bulk of this blob and it is parsed on the
+  // home path: keep frames only for the newest 20, cap entries at
+  // 100, always — not just after a quota failure.
+  const slim = a.slice(0, 100).map((b, i) => i < 20 ? b : { ...b, frame: null });
+  try { localStorage.setItem("mivo-bookmarks", JSON.stringify(slim)); }
+  catch {
     try { localStorage.setItem("mivo-bookmarks",
-      JSON.stringify(a.slice(0, 100).map((b, i) => i < 20 ? b : { ...b, frame: null }))); }
+      JSON.stringify(slim.map((b) => ({ ...b, frame: null })))); }
     catch { /* give up silently */ }
   }
 };
-const bookmarksFor = (item) => bookmarksList()
-  .filter((b) => normHistId(b.item?.id) === normHistId(item?.id));
+let bookmarksById = { ref: null, map: new Map() };
+const bookmarksFor = (item) => {
+  const list = bookmarksList();
+  if (bookmarksById.ref !== list) {
+    const map = new Map();
+    for (const b of list) {
+      const k = normHistId(b.item?.id);
+      if (!map.has(k)) map.set(k, []);
+      map.get(k).push(b);
+    }
+    bookmarksById = { ref: list, map };
+  }
+  return bookmarksById.map.get(normHistId(item?.id)) || [];
+};
 const subStyle = () => settings.subStyle;
 function applySubVars(el) {
   if (!el) return;
@@ -839,12 +945,13 @@ function domainForPlugin(pl) {
 // Arabic first, then English, then the rest (priority, not a filter).
 function engineExtensions() {
   const native = new Set(NATIVE_PROVIDERS.map((x) => x.internalName.toLowerCase()));
+  const ext = extState(); // once: this loop runs over ~800 plugins
   const seen = new Set(), out = [];
   for (const repo of reposList()) for (const pl of repo.plugins || []) {
     const name = pl.internalName;
     if (!name || name === "MegaProvider" || native.has(name.toLowerCase()) || seen.has(name.toLowerCase())) continue;
     seen.add(name.toLowerCase());
-    if (extState()[name] === false) continue;
+    if (ext[name] === false) continue;
     const lang = (pl.language || "").toLowerCase();
     const { domain, guessed } = domainForPlugin(pl);
     out.push({ internalName: name, name: pl.name || name, language: lang || "en",
@@ -907,6 +1014,11 @@ async function runMegaProvider() {
     const urls = await invoke("fetch_mega_repositories");
     const have = new Set(reposList().map((r) => normRepoUrl(r.url)));
     let done = 0, added = 0, failed = 0;
+    const pendingRepos = [];
+    const flushRepos = () => {
+      if (!pendingRepos.length) return;
+      saveRepos([...reposList(), ...pendingRepos.splice(0)]);
+    };
     const queue = [...urls];
     const worker = async () => {
       while (queue.length) {
@@ -918,16 +1030,21 @@ async function runMegaProvider() {
             repo.plugins = repo.plugins.map(trimPlugin);
             const cur = reposList();
             if (!cur.some((r) => normRepoUrl(r.url) === normRepoUrl(repo.url))) {
-              saveRepos([...cur, repo]); added++;
+              // saveRepos stringifies the whole (growing, ~MB) blob:
+              // batch it instead of paying that per repository.
+              pendingRepos.push(repo); added++;
+              if (pendingRepos.length >= 10) flushRepos();
             }
             have.add(normRepoUrl(repo.url));
           } catch { failed++; }
         }
         done++;
         prog(t("megaImporting")(done, urls.length));
+        await yieldMain(); // never monopolise the main thread
       }
     };
     await Promise.all(Array.from({ length: 5 }, worker));
+    flushRepos();
     localStorage.setItem("mivo-mega", JSON.stringify(
       { at: Date.now(), added, total: urls.length, failed }));
     const st = extState(); st.MegaProvider = true;
@@ -1180,9 +1297,12 @@ const art = (i, backdrop) => {
     </div>${artImg(i, backdrop)}</div>`;
 };
 const meta = (i) => `<div class="meta">${i.rating ? `<span class="rate">${ic("star","f")}${esc(i.rating)}</span>` : ""}${i.year ? `<span>${esc(i.year)}</span>` : ""}<span>${kindLabel(i)}</span>${i.runtime ? `<span>${esc(i.runtime)}</span>` : ""}${i.genres?.length ? `<span>${esc(i.genres.slice(0,3).join(" · "))}</span>` : ""}</div>`;
-const wlBtn = (i) => `<button class="rb ${inList(i.id) ? "on" : ""}" data-a="wl" data-id="${esc(i.id)}" aria-label="${inList(i.id) ? t("inLib") : t("addLib")}" aria-pressed="${inList(i.id)}">${ic(inList(i.id) ? "check" : "plus")}</button>`;
-const watchedBtn = (i) => `<button class="rb ${inWatched(i.id) ? "on" : ""}" data-a="watched" data-id="${esc(i.id)}" aria-label="${t("markWatched")}" title="${t("markWatched")}" aria-pressed="${inWatched(i.id)}">${ic("eye")}</button>`;
-const notIntBtn = (i) => `<button class="rb ${inNotInt(i.id) ? "on" : ""}" data-a="notint" data-id="${esc(i.id)}" aria-label="${t("markNotInt")}" title="${t("markNotInt")}" aria-pressed="${inNotInt(i.id)}">${ic("eyeOff")}</button>`;
+const wlBtn = (i) => { const on = inList(i.id);
+  return `<button class="rb ${on ? "on" : ""}" data-a="wl" data-id="${esc(i.id)}" aria-label="${on ? t("inLib") : t("addLib")}" aria-pressed="${on}">${ic(on ? "check" : "plus")}</button>`; };
+const watchedBtn = (i) => { const on = inWatched(i.id);
+  return `<button class="rb ${on ? "on" : ""}" data-a="watched" data-id="${esc(i.id)}" aria-label="${t("markWatched")}" title="${t("markWatched")}" aria-pressed="${on}">${ic("eye")}</button>`; };
+const notIntBtn = (i) => { const on = inNotInt(i.id);
+  return `<button class="rb ${on ? "on" : ""}" data-a="notint" data-id="${esc(i.id)}" aria-label="${t("markNotInt")}" title="${t("markNotInt")}" aria-pressed="${on}">${ic("eyeOff")}</button>`; };
 // My List / Favorite toggles update every matching button in place
 // (card +, spotlight, trailer modal, details) instead of render():
 // a full rerender rebuilt the view and reset scroll to the top, so
@@ -1356,7 +1476,7 @@ function itemIndex() {
   allItems.forEach(add); myList().forEach(add); favs().forEach(add);
   watchedItems().forEach(add); notIntList().forEach((e) => add(e.item));
   historyList().forEach((h) => add(h.item));
-  bookmarksList().forEach((b) => add(b.item));
+  bookmarksList().slice(0, 100).forEach((b) => add(b.item));
   return idx;
 }
 const enrich = (idx, i) => idx.get(normHistId(i?.id)) || i;
@@ -1389,7 +1509,7 @@ function signalTitles(idx) {
   }
   for (const e of watchLog()) if (e.done && e.id) get({ id: e.id }).finished = true;
   const bmCount = new Map();
-  for (const b of bookmarksList())
+  for (const b of bookmarksList().slice(0, 100))
     if (b.item?.id) bmCount.set(normHistId(b.item.id),
       (bmCount.get(normHistId(b.item.id)) || 0) + 1);
   for (const s of sig.values()) {
@@ -1470,7 +1590,7 @@ function matchFor(item, aff) {
 function topPicks(aff, exclude, limit = 14) {
   if (!aff.ready) return [];
   const seen = new Set();
-  return allItems
+  return allItems.slice(0, 300)
     .filter((i) => i.genres?.length && !exclude.has(normHistId(i.id))
       && !seen.has(normHistId(i.id)) && seen.add(normHistId(i.id)))
     .map((i) => ({ i, m: matchFor(i, aff) }))
@@ -1492,7 +1612,7 @@ function becauseRows(aff, exclude) {
     seeds.add(k);
     const seed = enrich(aff.idx, h.item);
     if (!seed.genres?.length) continue;
-    const items = rankSimilar(seed, allItems, 30)
+    const items = rankSimilar(seed, allItems.slice(0, 300), 30)
       .filter((i) => !exclude.has(normHistId(i.id))).slice(0, 14);
     if (items.length < 5) continue;
     items.forEach((i) => exclude.add(normHistId(i.id)));
@@ -1606,7 +1726,9 @@ const monthLabel = (d) => d.toLocaleDateString(
 
 // ---------- views ----------
 const railItems = (title) => home?.rails.find((r) => r.title === title)?.items || [];
+let homePersonalToken = 0;
 function vHome() {
+  const t0 = performance.now();
   renderLog(`home build start items=${allItems.length}`);
   // Ultra-light hero: ONE featured title, text only — no backdrop
   // image, no slides/dots/rotation. The backdrop decode + 4 stacked
@@ -1616,50 +1738,34 @@ function vHome() {
   const byRating = [...allItems].sort((a, b) => ratingNum(b) - ratingNum(a)).slice(0, 8);
   const recent = [...allItems].sort((a, b) => yearNum(b) - yearNum(a)).slice(0, 8);
   const i = spot[0];
+  const heroInList = i ? inList(i.id) : false;
   const html = i ? `<section class="spot spot-lite" id="spot">
       <div class="sc"><div class="tagrow"><span class="tag">${t("featured")}</span><span>${kindLabel(i)}</span></div>
       <h1>${esc(i.title)}</h1>${meta(i)}<p>${esc(i.overview || "")}</p>
       <div class="acts"><button class="btn p" data-a="watch" data-id="${esc(i.id)}">${ic("play")}${t("watchNow")}</button>
       <button class="btn s" data-a="open" data-id="${esc(i.id)}" data-type="${esc(i.media_type)}">${ic("info")}${t("moreDetails")}</button>
-      <button class="btn s" data-a="wl" data-id="${esc(i.id)}" aria-pressed="${inList(i.id)}">${ic(inList(i.id) ? "check" : "plus")}${inList(i.id) ? t("inLib") : t("addLib")}</button></div></div></section>` : "";
-  // Personalized rows, all from real signals; each renders only when
-  // the data behind it exists. Dedupe across rows via `used`.
-  const aff = affinity();
-  const used = new Set([...aff.sig.values()].filter((x) => x.watched)
-    .map((x) => normHistId(x.item.id)));
-  myList().forEach((x) => used.add(normHistId(x.id)));
-  notIntIds().forEach((id) => used.add(id));
-  watchedItems().forEach((x) => used.add(normHistId(x.id)));
-  const because = aff.ready ? becauseRows(aff, used).slice(0, 1) : [];
-  const picks = topPicks(aff, used);
-  picks.forEach(({ i: x }) => used.add(normHistId(x.id)));
-  const monthSt = historyList().length
-    ? watchStats(monthEntries(wrappedMonth()), aff) : null;
-  const wrappedCard = monthSt?.sessions ? `<section class="wrap-card">
-      <div class="wc-ic">${ic("spark")}</div>
-      <div class="tx"><h2>${t("wrapped")} · ${esc(monthLabel(wrappedMonth()))}</h2>
-      <p>${t("wrappedCardBody")(fmtHours(monthSt.hours), monthSt.titles)}</p></div>
-      <button class="btn p" data-a="nav" data-to="wrapped">${t("viewWrapped")}</button>
-      <button class="btn s" data-a="nav" data-to="taste">${ic("dna")}${t("tasteDna")}</button>
-    </section>` : "";
-  // DOM budget: max 5 rails / 40 cards in first paint (was ~12 rails
-  // x 12 cards + 16 lazy placeholders x 6 skeletons). More content
-  // arrives via lazy rails on scroll and the See-All pages.
-  let budget = 40, railCount = 0;
+      <button class="btn s" data-a="wl" data-id="${esc(i.id)}" aria-pressed="${heroInList}">${ic(heroInList ? "check" : "plus")}${heroInList ? t("inLib") : t("addLib")}</button></div></div></section>` : "";
+  // Personalized rows (affinity/picks/because/wrapped) are NOT built
+  // in first paint: v0.6.0 defers them to idle time, chunked with
+  // yields, into #home-personal. They were the heaviest synchronous
+  // block in load() — affinity + watchStats re-walked history,
+  // bookmarks and watchlog while the get_home timeout timer starved.
+  const hasSignals = historyList().length > 0 || favs().length > 0
+    || watchedItems().length > 0;
+  // DOM budget: max 5 rails / 40 cards total. With signals, core
+  // paints 3 rails and personal fills the other 2 after paint.
+  let budget = hasSignals ? 24 : 40, railCount = 0;
+  const maxRails = hasSignals ? 3 : 5;
   const add = (title, items, opts = {}) => {
-    if (railCount >= 5 || budget <= 0 || !items?.length) return "";
+    if (railCount >= maxRails || budget <= 0 || !items?.length) return "";
     const cap = Math.min(8, budget);
     const out = Carousel(title, items, { ...opts, cap });
     if (out) { railCount++; budget -= cap; }
     return out;
   };
   const body = add(t("contWatch"), hist)
-    + add(t("topPicks"), picks.map(({ i: x }) => x),
-        { sub: t("topPicksSub"), match: new Map(picks.map(({ i: x, m }) => [x.id, m.pct])) })
-    + because.map(({ seed, items }) => add(t("becauseWatched")(seed.title),
-        items, { match: matchMap(aff, items) })).join("")
+    + (hasSignals ? `<div id="home-personal"></div>` : "")
     + add(t("myList"), myList(), { all: "library", rail: "mylist" })
-    + (railCount < 5 ? wrappedCard : "")
     + add(t("trending"), byRating, { all: "discover" })
     + add(t("popMovies"), railItems("Trending Movies"), { all: "movies" })
     + add(t("popTv"), railItems("Trending Series"), { all: "tv" })
@@ -1669,8 +1775,56 @@ function vHome() {
   // Lazy placeholders: header only, no skeleton cards, max 6.
   const lazy = LAZY_RAILS.slice(0, 6).map((r) => `<section class="rail lazy-rail" data-title="${esc(r.title)}" data-type="${r.type}" data-genre="${esc(r.genre)}">
         <div class="rh"><h2>${esc(railTitle(r.title))}</h2></div></section>`).join("");
-  renderLog(`home build done rails=${railCount} cards<=${40 - budget} lazy=6 hero=${i ? 1 : 0}`);
+  phaseLog(`home core build ${Math.round(performance.now() - t0)}ms rails=${railCount} personal=${hasSignals ? "deferred" : "none"}`);
   return html + body + lazy;
+}
+// Chunked personalized fill: each sync phase is timed and separated
+// by a main-thread yield so heartbeat/timeout timers always run.
+async function fillHomePersonal(token) {
+  const alive = () => token === homePersonalToken && view === "home"
+    && document.querySelector("#home-personal");
+  if (!alive()) return;
+  const aff = phase("personal affinity", () => affinity());
+  await yieldMain(); if (!alive()) return;
+  const used = new Set([...aff.sig.values()].filter((x) => x.watched)
+    .map((x) => normHistId(x.item.id)));
+  myList().forEach((x) => used.add(normHistId(x.id)));
+  notIntIds().forEach((id) => used.add(id));
+  watchedItems().forEach((x) => used.add(normHistId(x.id)));
+  const picks = phase("personal picks", () => topPicks(aff, used));
+  picks.forEach(({ i: x }) => used.add(normHistId(x.id)));
+  await yieldMain(); if (!alive()) return;
+  const because = phase("personal because",
+    () => aff.ready ? becauseRows(aff, used).slice(0, 1) : []);
+  await yieldMain(); if (!alive()) return;
+  const monthSt = phase("personal wrapped stats", () => historyList().length
+    ? watchStats(monthEntries(wrappedMonth()), aff) : null);
+  await yieldMain(); if (!alive()) return;
+  const wrappedCard = monthSt?.sessions ? `<section class="wrap-card">
+      <div class="wc-ic">${ic("spark")}</div>
+      <div class="tx"><h2>${t("wrapped")} · ${esc(monthLabel(wrappedMonth()))}</h2>
+      <p>${t("wrappedCardBody")(fmtHours(monthSt.hours), monthSt.titles)}</p></div>
+      <button class="btn p" data-a="nav" data-to="wrapped">${t("viewWrapped")}</button>
+      <button class="btn s" data-a="nav" data-to="taste">${ic("dna")}${t("tasteDna")}</button>
+    </section>` : "";
+  const html = phase("personal html", () =>
+    Carousel(t("topPicks"), picks.map(({ i: x }) => x),
+      { sub: t("topPicksSub"), cap: 8,
+        match: new Map(picks.map(({ i: x, m }) => [x.id, m.pct])) })
+    + because.map(({ seed, items }) => Carousel(t("becauseWatched")(seed.title),
+        items, { cap: 8, match: matchMap(aff, items) })).join("")
+    + wrappedCard);
+  const box = document.querySelector("#home-personal");
+  if (!box || token !== homePersonalToken || view !== "home") return;
+  box.innerHTML = html;
+  phaseLog(`personal inserted html=${html.length}`);
+  scheduleArtwork(box);
+}
+function queueHomePersonal() {
+  const token = ++homePersonalToken;
+  if (!document.querySelector("#home-personal")) return;
+  idleMain(() => fillHomePersonal(token).catch((e) =>
+    phaseLog("personal failed: " + (e?.message || e))));
 }
 const LAZY_RAILS = [
   { title: "Drama Series", type: "series", genre: "Drama", all: "tv" },
@@ -3188,7 +3342,7 @@ function importLibraryData(j) {
   mergeBy("mivo-watched", j.watched, (e) => e?.item?.id && normHistId(e.item.id));
   mergeBy("mivo-not-interested", j.notInterested, (e) => e?.item?.id && normHistId(e.item.id));
   mergeBy("mivo-fav-characters", j.characters, (c) => c?.key);
-  watchedCache.key = "";
+  watchedCache.refs = null;
   mergeBy("mivo-history", j.history, (h) => h?.item?.id && histKey(h));
   mergeBy("mivo-bookmarks", j.bookmarks, (b) => b?.id);
   mergeBy("mivo-watchlog", j.watchlog, (e) => e?.k && `${e.k}|${e.at}`);
@@ -3660,7 +3814,7 @@ const workKey = (item, episode) => `${item.id}:${episode ? episode.season + "x" 
 // re-searching hundreds of sources. Signed stream URLs expire, so
 // entries live 2 hours; the list is capped and pruned oldest-first.
 const CAND_TTL = 2 * 60 * 60 * 1000;
-const candStore = () => { try { return JSON.parse(localStorage.getItem("mivo.candidateCache") || "{}"); } catch { return {}; } };
+const candStore = () => store("mivo.candidateCache", {});
 function loadPersistedCandidates(item, episode) {
   if (!settings.candidateCache) return null;
   const key = workKey(item, episode);
@@ -3688,16 +3842,15 @@ function persistCandidates(key, candidates) {
     localStorage.setItem("mivo.candidateCache", JSON.stringify(all));
   } catch { try { localStorage.removeItem("mivo.candidateCache"); } catch { /* ignore */ } }
 }
-const rememberedSource = (item, episode) => {
-  if (!settings.rememberSource) return "";
-  try { return JSON.parse(localStorage.getItem("mivo.workingSource") || "{}")[workKey(item, episode)] || ""; }
-  catch { return ""; }
-};
+const rememberedSource = (item, episode) => settings.rememberSource
+  ? store("mivo.workingSource", {})[workKey(item, episode)] || "" : "";
 function rememberSource(item, episode, url) {
   if (!settings.rememberSource) return;
   try {
-    const all = JSON.parse(localStorage.getItem("mivo.workingSource") || "{}");
+    const all = { ...store("mivo.workingSource", {}) };
     all[workKey(item, episode)] = url;
+    const keys = Object.keys(all);
+    for (const k of keys.slice(0, Math.max(0, keys.length - 100))) delete all[k];
     localStorage.setItem("mivo.workingSource", JSON.stringify(all));
   } catch { /* ignore */ }
 }
@@ -5609,7 +5762,7 @@ async function render() {
   else if (view === "extensions") h = vExtensions();
   else if (view === "settings") h = await vSettings();
   renderLog(`render ${view} html=${h.length} start`);
-  v.innerHTML = h;
+  phase(`render ${view} innerHTML`, () => { v.innerHTML = h; });
   renderLog(`render ${view} dom nodes=${v.querySelectorAll("*").length} cards=${v.querySelectorAll(".mc").length} posters=${v.querySelectorAll("img.deferred-art").length}`);
   scheduleArtwork(v);
   requestAnimationFrame(() => renderLog(`render ${view} first paint`));
@@ -5626,7 +5779,7 @@ async function render() {
       render().then(() => { const nq = $("#ext-q"); if (nq) { nq.focus(); nq.setSelectionRange(pos, pos); } });
     });
   }
-  if (view === "home") { startSpot(); setupLazyRails(); }
+  if (view === "home") { startSpot(); setupLazyRails(); queueHomePersonal(); }
   if (["discover", "movies", "tv", "anime"].includes(view)) {
     paintResults();
     if (view === "anime") loadAnimeRows();
@@ -6143,7 +6296,7 @@ document.addEventListener("click", async (e) => {
         localStorage.setItem("mivo-watched", "[]");
         localStorage.setItem("mivo-not-interested", "[]");
         localStorage.setItem("mivo-fav-characters", "[]");
-        watchedCache.key = "";
+        watchedCache.refs = null;
         toast(t("libraryCleared"), "trash"); render();
       }),
     "set-clear-history": () => confirmDlg(t("clearDataQ"), t("clearHistoryDataBody"),
@@ -6274,29 +6427,56 @@ function skeleton() {
     <div class="tagrow"><span class="tag">MIVO</span></div><h1>&nbsp;</h1><p>${t("loadingMore")}</p>
     </div></section></div>`;
 }
+// Slim copy for the home cache: only fields home paint needs, capped
+// rails/items, truncated overview. The old full-payload stringify on
+// the load path (and re-parse next launch) was pure main-thread cost.
+const slimHomeCache = (h) => ({ rails: (h?.rails || []).slice(0, 4).map((r) => ({
+  title: r.title,
+  items: (r.items || []).slice(0, 12).map((i) => ({ id: i.id, title: i.title,
+    year: i.year, media_type: i.media_type, rating: i.rating,
+    overview: i.overview ? String(i.overview).slice(0, 300) : null,
+    poster_url: i.poster_url, backdrop_url: i.backdrop_url,
+    genres: (i.genres || []).slice(0, 4), runtime: i.runtime })),
+})) });
 async function load() {
-  renderSide(); renderTop();
+  phase("load chrome", () => { renderSide(); renderTop(); });
   if (!invoke) {
     $("#view").innerHTML = Empty("alert", t("needApp"), "", `<button class="btn p" data-a="retry">${t("retry")}</button>`);
     return;
   }
   skeleton();
+  await yieldMain(); // skeleton paints; timers/heartbeat run
   try {
-    const cached = store("mivo-home-cache", null);
-    if (cached?.rails?.length) { home = cached; allItems = home.rails.flatMap((r) => r.items); renderLog("home cache render"); render(); }
+    const cached = phase("load home-cache parse", () => store("mivo-home-cache", null));
+    if (cached?.rails?.length) {
+      home = cached;
+      allItems = home.rails.flatMap((r) => r.items);
+      renderLog("home cache render");
+      await phase("load cache render", () => render());
+      await yieldMain();
+    }
   } catch { /* cache is best-effort */ }
   try {
+    const t0 = performance.now();
     home = await bootTimeout(invoke("get_home"), 5000, "get_home");
-    try { localStorage.setItem("mivo-home-cache", JSON.stringify(home)); } catch { /* quota */ }
+    phaseLog(`load get_home wait ${Math.round(performance.now() - t0)}ms rails=${home?.rails?.length || 0}`);
+    await yieldMain();
     const seen = new Set();
     allItems = home.rails.flatMap((r) => r.items).filter((i) => !seen.has(i.id) && seen.add(i.id));
     view = ["home", "discover", "library"].includes(settings.startup) ? settings.startup : "home";
     renderLog("home fresh render view=" + view);
-    try { render(); } catch (e) {
+    try { await phase("load fresh render", () => render()); } catch (e) {
       window.__mivoBootError?.("render failed: " + (e?.stack || e));
       throw e;
     }
+    // Cache write is deferred to idle: stringify must not sit
+    // between get_home resolving and first content paint.
+    idleMain(() => phase("load home-cache write", () => {
+      try { localStorage.setItem("mivo-home-cache", JSON.stringify(slimHomeCache(home))); }
+      catch { /* quota */ }
+    }));
   } catch (err) {
+    phaseLog("load failed: " + (err?.message || err));
     if (home?.rails?.length) { render(); toast(t("loadFail")); }
     else $("#view").innerHTML = Empty("alert", typeof err === "string" ? err : t("loadFail"), "",
       `<button class="btn p" data-a="retry">${t("retry")}</button>`);
@@ -6327,16 +6507,18 @@ window.addEventListener("gamepadconnected", (e) => {
 const bootLog = (msg) => { try { invoke?.("app_log", { level: "boot", message: msg }); } catch { /* best-effort */ } };
 const bootStep = (name, fn) => {
   bootLog("step " + name + " start");
+  const t0 = performance.now();
+  const doneMs = () => Math.round(performance.now() - t0);
   try {
     const r = fn();
     if (r && typeof r.then === "function")
       return r.then(
-        (v) => { bootLog("step " + name + " done"); return v; },
+        (v) => { bootLog(`step ${name} done ${doneMs()}ms`); return v; },
         (e) => {
           bootLog("step " + name + " failed: " + (e?.stack || e));
           window.__mivoBootError?.("boot " + name + ": " + e);
         });
-    bootLog("step " + name + " done");
+    bootLog(`step ${name} done ${doneMs()}ms`);
     return r;
   } catch (e) {
     logEvent("boot " + name + " failed: " + e);
@@ -6349,7 +6531,16 @@ const bootStep = (name, fn) => {
 // a silent white window.
 const heartbeat = () => { try { invoke?.("render_heartbeat"); } catch { /* best-effort */ } };
 heartbeat();
-setInterval(heartbeat, 2000);
+let lastBeat = performance.now();
+setInterval(() => {
+  const now = performance.now(), gap = Math.round(now - lastBeat);
+  lastBeat = now;
+  // A gap far beyond the 2s interval proves the main thread was
+  // blocked synchronously (or the renderer was frozen) — log it so
+  // the next crash.log distinguishes freeze from renderer death.
+  if (gap > 3500) phaseLog(`heartbeat gap ${gap}ms main-thread blocked`);
+  heartbeat();
+}, 2000);
 document.addEventListener("DOMContentLoaded", () => bootLog("DOMContentLoaded"));
 window.addEventListener("load", () => bootLog("window load complete"));
 bootLog("main.js parsed, invoke=" + !!invoke);
@@ -6370,22 +6561,40 @@ afterPaint(async () => {
   // "step settings start" twice) and the awaited boot never reached
   // load(). Local mirror already painted; when Rust answers we
   // re-apply lang/appearance and re-render in place.
+  const preSync = { lang: settings.lang, accent: settings.accent,
+    collapsed: settings.collapsed };
   bootStep("settings", () => syncSettingsFromRust().then(() => {
+    // Only repaint when Rust actually changed something visible:
+    // an unconditional render() here rebuilt the whole home view a
+    // second time while load() was still in flight.
+    if (settings.lang === preSync.lang && settings.accent === preSync.accent
+        && settings.collapsed === preSync.collapsed) {
+      phaseLog("settings sync no visible change, skip rerender");
+      return;
+    }
     bootStep("lang", applyLang);
     bootStep("appearance", () => applyAppearance());
     renderSide(); renderTop();
     if (home) render();
   }));
   // Content first; downloads/Google/episode checks trail behind and
-  // never gate the home screen.
-  bootStep("load", () => load().finally(() => {
+  // never gate the home screen. v0.6.0: they also no longer compete
+  // with load() — each starts after load settles, separated by
+  // yields, and the hls.js warmup (a ~500KB script parse) waits for
+  // idle time instead of landing mid-load on the Core 2 Duo.
+  const loadDone = bootStep("load", () => load().finally(() => {
     window.__mivoBooted = true;
     bootLog("boot complete");
   }));
-  afterPaint(() => {
-    ensureHls(15000); // warm playback lib off the boot path
+  Promise.resolve(loadDone).catch(() => {}).then(async () => {
+    await yieldMain();
     bootStep("downloads", () => { initDownloads().catch((e) => logEvent("downloads failed: " + e)); });
+    await yieldMain();
     bootStep("google", refreshGoogle);
-    if (settings.notifyNewEpisodes) bootStep("episodes", () => checkNewEpisodes(false));
+    if (settings.notifyNewEpisodes) {
+      await yieldMain();
+      bootStep("episodes", () => checkNewEpisodes(false));
+    }
+    idleMain(() => { phaseLog("hls warmup start"); ensureHls(15000); }, 5000);
   });
 });
