@@ -527,10 +527,10 @@ input[type=range]{accent-color:var(--red);width:180px}
 .acct small{display:block;color:var(--muted)}
 .loadmore{text-align:center;color:var(--muted);padding:28px 0 8px;font-size:14px;min-height:20px}
 .lazy-rail{min-height:220px}
-.aspanel{position:absolute;inset-inline-end:20px;bottom:104px;z-index:30;width:min(340px,90vw);background:rgba(21,21,24,.96);border:1px solid var(--line);border-radius:14px;padding:16px;display:flex;flex-direction:column;gap:10px;box-shadow:0 18px 50px rgba(0,0,0,.55)}
+.aspanel{position:absolute;inset-inline-end:20px;bottom:104px;z-index:30;width:min(320px,90vw);background:rgba(21,21,24,.96);border:1px solid var(--line);border-radius:14px;padding:14px;display:flex;flex-direction:column;gap:8px;box-shadow:0 18px 50px rgba(0,0,0,.55)}
 .aspanel[hidden]{display:none}
 .aspanel h4{margin:0;font-size:15px}
-.aspanel label{font-size:12px;color:var(--muted);font-weight:700}
+.aspanel label{display:block;font-size:11px;letter-spacing:.06em;text-transform:uppercase;color:var(--muted);font-weight:800;margin:6px 0 6px}
 .aspanel .sel{width:100%}
 #p-subresults{display:flex;flex-direction:column;gap:6px;max-height:220px;overflow:auto}
 .pl video::cue{background:rgba(0,0,0,.72);color:#F2EEEE;font-size:.95em;line-height:1.35;text-shadow:0 1px 3px #000}
@@ -1019,3 +1019,11 @@ img.deferred-art{background:transparent}
 .char-native{color:var(--muted);margin:2px 0}
 .char-modal .cav.big{width:132px;height:164px;border-radius:16px}
 .char-modal .cav.big img{border-radius:16px;object-position:top center}
+
+/* audio/subtitles panel: compact, no dead options */
+.asopt.compact{padding:7px 12px;background:none;border-style:dashed}
+.asopt.compact span{font-size:12.5px;color:var(--muted);font-weight:600}
+.aspanel details summary{font-size:11px;letter-spacing:.06em;text-transform:uppercase;color:var(--muted);font-weight:800;cursor:pointer;padding:6px 0}
+.aspanel details{display:flex;flex-direction:column;gap:8px}
+.aspanel details:not([open])>*:not(summary){display:none}
+#qsec[hidden],#p-qsec[hidden],#p-8d-row[hidden]{display:none!important}

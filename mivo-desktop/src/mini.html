@@ -1,0 +1,122 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Mivo Mini</title>
+<style>
+  *{box-sizing:border-box}
+  html,body{height:100%;margin:0;background:#000;color:#F2EEEE;overflow:hidden;
+    font:13px/1.4 Manrope,Cairo,system-ui,"Segoe UI",sans-serif;color-scheme:dark}
+  #stage{position:fixed;inset:0;background:#000}
+  video,iframe{width:100%;height:100%;border:0;display:block;background:#000}
+  video{object-fit:contain}
+  #bar{position:fixed;left:0;right:0;top:0;z-index:5;display:flex;align-items:center;gap:4px;
+    padding:6px 8px;background:linear-gradient(rgba(0,0,0,.82),transparent);
+    opacity:0;transition:opacity .18s}
+  body:hover #bar,body.paused #bar{opacity:1}
+  #title{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
+    font-weight:700;text-shadow:0 1px 4px #000;padding:6px 4px;cursor:move}
+  button{flex:none;width:34px;height:34px;border:0;border-radius:9px;cursor:pointer;
+    background:rgba(32,32,36,.85);color:#F2EEEE;font-size:15px;line-height:1}
+  button:hover{background:#F04452}
+  #err{position:fixed;inset:0;display:none;place-items:center;text-align:center;padding:20px;color:#99999F}
+</style>
+</head>
+<body>
+<div id="stage"></div>
+<div id="err">Nothing to play.</div>
+<div id="bar">
+  <button id="play" title="Play/Pause">❚❚</button>
+  <div id="title" data-tauri-drag-region></div>
+  <button id="expand" title="Expand">⛶</button>
+  <button id="close" title="Close">✕</button>
+</div>
+<script>
+"use strict";
+const invoke = window.__TAURI__?.core?.invoke;
+let payload = null, video = null;
+const pos = () => video ? (video.currentTime || 0) : (payload?.startAt || 0);
+async function finish(expand) {
+  try { await invoke?.("mini_close", { position: pos(), expand: !!expand }); }
+  catch { window.close(); }
+}
+document.getElementById("close").onclick = () => finish(false);
+document.getElementById("expand").onclick = () => finish(true);
+document.getElementById("title").ondblclick = () => finish(true);
+const playBtn = document.getElementById("play");
+function syncPlay() {
+  playBtn.textContent = video && !video.paused ? "❚❚" : "▶";
+  document.body.classList.toggle("paused", !video || video.paused);
+}
+playBtn.onclick = () => {
+  if (!video) return;
+  if (video.paused) video.play().catch(() => {}); else video.pause();
+};
+document.addEventListener("keydown", (e) => {
+  if (e.key === " ") { e.preventDefault(); playBtn.click(); }
+  else if (e.key === "Enter") finish(true);
+  else if (e.key === "Escape") finish(false);
+});
+function loadHls() {
+  return new Promise((resolve) => {
+    if (window.Hls) return resolve(true);
+    const sc = document.createElement("script");
+    sc.src = "https://cdn.jsdelivr.net/npm/hls.js@1";
+    sc.onload = () => resolve(!!window.Hls);
+    sc.onerror = () => resolve(false);
+    document.head.appendChild(sc);
+  });
+}
+(async () => {
+  try { payload = JSON.parse(await invoke("mini_payload") || "null"); } catch { payload = null; }
+  if (!payload?.url) { document.getElementById("err").style.display = "grid"; return; }
+  document.title = payload.title || "Mivo Mini";
+  document.getElementById("title").textContent = payload.title || "Mivo";
+  const stage = document.getElementById("stage");
+  if (payload.embed) {
+    playBtn.style.display = "none";
+    const f = document.createElement("iframe");
+    f.src = payload.url;
+    f.allow = "autoplay; encrypted-media; fullscreen; picture-in-picture";
+    f.allowFullscreen = true;
+    f.referrerPolicy = "origin";
+    stage.appendChild(f);
+    return;
+  }
+  video = document.createElement("video");
+  video.playsInline = true;
+  video.volume = payload.volume ?? 1;
+  video.muted = !!payload.muted;
+  stage.appendChild(video);
+  if (payload.subVtt) {
+    const tr = document.createElement("track");
+    tr.kind = "subtitles"; tr.label = payload.subLang || "sub";
+    tr.srclang = payload.subLang || "en"; tr.default = true;
+    tr.src = URL.createObjectURL(new Blob([payload.subVtt], { type: "text/vtt" }));
+    video.appendChild(tr);
+    tr.addEventListener("load", () => { try { tr.track.mode = "showing"; } catch {} });
+  }
+  const isHls = payload.hls || /\.m3u8(\?|$)/i.test(payload.url);
+  if (isHls && await loadHls() && window.Hls?.isSupported()) {
+    const hls = new window.Hls({ maxBufferLength: 30, backBufferLength: 30,
+      capLevelToPlayerSize: true });
+    hls.loadSource(payload.url);
+    hls.attachMedia(video);
+  } else video.src = payload.url;
+  video.addEventListener("loadedmetadata", () => {
+    if (payload.startAt > 0) { try { video.currentTime = payload.startAt; } catch {} }
+  }, { once: true });
+  video.addEventListener("play", syncPlay);
+  video.addEventListener("pause", () => { syncPlay();
+    invoke?.("mini_progress", { position: pos() }).catch(() => {}); });
+  video.addEventListener("click", () => playBtn.click());
+  video.addEventListener("dblclick", () => finish(true));
+  setInterval(() => { if (!video.paused)
+    invoke?.("mini_progress", { position: pos() }).catch(() => {}); }, 5000);
+  if (!payload.paused) video.play().catch(() => {});
+  syncPlay();
+})();
+</script>
+</body>
+</html>

@@ -6079,7 +6079,65 @@ const miniBarHtml = (item, embed = false) => `<div class="mini-bar">
     <button class="mini-title" data-a="mini-expand" title="${t("expand")}"><b>${esc(item.title)}${item.episode_label ? " · " + esc(item.episode_label) : ""}</b></button>
     <button class="pib nb" data-a="mini-expand" aria-label="${t("expand")}" title="${t("expand")}">${ic("full")}</button>
     <button class="pib nb" data-a="mini-close" aria-label="${t("cancel")}">${ic("x")}</button></div>`;
+let miniReturn = null, miniPopping = false;
+async function popOutMini() {
+  // Real desktop mini player: a separate always-on-top OS window
+  // floating above every app (like PiP), not a corner of Mivo.
+  const v = $("#p-video"), frame = $("#player iframe");
+  const cand = playCtx?.candidates?.[playCtx.idx];
+  const url = cand?.url || frame?.src || v?.currentSrc || v?.src;
+  if (!invoke || !url || miniPopping) return false;
+  miniPopping = true;
+  const item = nowPlaying?.item || playCtx?.item || currentItem;
+  const episode = nowPlaying?.episode || playCtx?.episode || null;
+  const payload = {
+    url, embed: cand ? cand.kind === "embed" : !!frame,
+    hls: !!(cand?.hls || /\.m3u8(\?|$)/i.test(url)),
+    title: (item?.title || "Mivo") + (episode ? " · " + epLabelOf(episode, item) : ""),
+    startAt: v?.currentTime || 0, paused: v ? v.paused : false,
+    volume: v?.volume ?? 1, muted: !!v?.muted,
+    subVtt: item && lastSubtitle?.key === workKey(item, episode) ? lastSubtitle.vtt : null,
+    subLang: lastSubtitle?.lang || null,
+  };
+  try {
+    await invoke("open_mini_player", { payload: JSON.stringify(payload) });
+  } catch { miniPopping = false; return false; }
+  miniPopping = false;
+  miniReturn = { item, episode, candIdx: playCtx?.idx ?? 0,
+    url, embed: payload.embed, hls: payload.hls };
+  if (v && item) saveProgress(item, episode, v.currentTime || 0, v.duration || 0);
+  closePlayer();
+  return true;
+}
+window.__TAURI__?.event?.listen?.("mini-closed", (e) => {
+  const ret = miniReturn; miniReturn = null;
+  if (!ret) return;
+  const pos = Number(e.payload?.position) || 0;
+  if (pos > 0 && ret.item) saveProgress(ret.item, ret.episode, pos, 0);
+  if (!e.payload?.expand) return;
+  if (playCtx && playCtx.item?.id === ret.item?.id
+      && playCtx.candidates?.[ret.candIdx])
+    playCandidate(ret.candIdx, { startAt: pos, internal: false });
+  else if (ret.item)
+    openPlayer(ret.item, { streamUrl: ret.url, embed: ret.embed,
+      hls: ret.hls, episode: ret.episode, startAt: pos });
+}).catch?.(() => {});
 function minimizePlayer() {
+  const el = $("#player");
+  if (!el.classList.contains("show") || miniPopping) return;
+  if (invoke) {
+    // Pop out above all apps; in-app corner mini is only the
+    // fallback if the desktop window cannot be created.
+    playerMini = true;
+    popOutMini().then((ok) => {
+      if (!ok && $("#player").classList.contains("show")) shrinkToMini();
+      else if (!ok) playerMini = false;
+    });
+    return;
+  }
+  shrinkToMini();
+}
+function shrinkToMini() {
   const el = $("#player");
   if (!el.classList.contains("show")) return;
   playerMini = true;
@@ -6372,8 +6430,8 @@ function renderVideoPlayer(item, url, opts = {}) {
     <div class="pmenu smenu" id="p-smenu" hidden></div>
     <div class="aspanel" id="p-aspanel" hidden>
       <h4>${t("audioSubs")}</h4>
-      <label>${t("defQuality")}</label>
-      <div class="asopts" id="p-qopts"></div>
+      <div id="p-qsec" hidden><label>${t("defQuality")}</label>
+      <div class="asopts" id="p-qopts"></div></div>
       <label>${t("audio")}</label>
       <div class="asopts" id="p-audioopts"></div>
       <div class="as8d">
@@ -6381,7 +6439,7 @@ function renderVideoPlayer(item, url, opts = {}) {
           aria-checked="${!!settings.audio8d}"><span>${t("audio8d")}</span>
           <small>${settings.audio8d ? t("enabled") : t("disabled")}</small>
           ${settings.audio8d ? ic("check") : ""}</button>
-        <div class="ssrow"><span>${t("audio8dIntensity")}</span>
+        <div class="ssrow" id="p-8d-row" ${settings.audio8d ? "" : "hidden"}><span>${t("audio8dIntensity")}</span>
           <input type="range" id="p-8d-range" min="0" max="100" step="5"
             value="${settings.audio8dIntensity}" aria-label="${esc(t("audio8dIntensity"))}">
           <b id="p-8d-v">${settings.audio8dIntensity}%</b></div>
@@ -6390,7 +6448,7 @@ function renderVideoPlayer(item, url, opts = {}) {
       <label>${t("subtitles")}</label>
       <div class="asopts" id="p-subopts"></div>
       <div id="p-subresults"></div>
-      <label>${t("subStyle")}</label>
+      <details id="p-substyle" hidden><summary>${t("subStyle")}</summary>
       <div class="subprev" id="ss-prev"><span>${t("subPreview")}</span></div>
       <div class="ssrow"><span>${t("subSize")}</span>
         <input type="range" id="ss-size" min="50" max="200" step="5" value="${subStyle().size}">
@@ -6410,6 +6468,7 @@ function renderVideoPlayer(item, url, opts = {}) {
         <input type="range" id="ss-delay" min="-5" max="5" step="0.1" value="${subStyle().delay}">
         <button class="ssstep" id="ss-delay-p" aria-label="+0.1s">+</button>
         <b id="ss-delay-v">${Number(subStyle().delay).toFixed(1)}s</b></div>
+      </details>
     </div>${miniBarHtml(item)}`;
   syncWatchRect();
   const video = $("#p-video"), playBtn = $("#p-play"), tl = $("#p-tl");
@@ -7084,11 +7143,7 @@ function renderVideoPlayer(item, url, opts = {}) {
     || opts.candidates?.[opts.candIdx] || {};
   const currentAudioKind = () => audioKind(currentCandidate());
   const dubLabel = (k) => k === "original" ? t("dubOriginal") : `${langName(k)} dub`;
-  const stateLine = document.createElement("p");
-  stateLine.className = "src-note";
-  const paintState = () => { stateLine.textContent =
-    `${t("currentState")}: ${t("audio")} ${dubLabel(currentAudioKind())} · ${t("subtitles")} ${loadedSubLang ? langName(loadedSubLang) : t("subOff")}`; };
-  asPanel.appendChild(stateLine);
+  const paintState = () => {}; // selection checkmarks already say it
   function paintQuality() {
     const box = $("#p-qopts");
     if (!box) return;
@@ -7099,9 +7154,12 @@ function renderVideoPlayer(item, url, opts = {}) {
       byQ.get(q).push(idx); });
     const curQ = qNum(currentCandidate());
     const qs = [...byQ.keys()].sort((a, b) => b - a);
+    // One quality only = no choice to offer; hide the whole section
+    // instead of Auto + the same quality both ticked.
+    const sec = $("#p-qsec"); if (sec) sec.hidden = qs.length < 2;
+    if (qs.length < 2) { box.innerHTML = ""; return; }
     box.innerHTML = `<button class="asopt ${settings.quality === "auto" ? "on" : ""}" data-q="auto"><span>${t("auto")}</span>${curQ ? `<small>${curQ}p</small>` : ""}${settings.quality === "auto" ? ic("check") : ""}</button>`
-      + qs.map((q) => `<button class="asopt ${q === curQ && settings.quality !== "auto" ? "on" : ""}" data-q="${q}"><span>${q}p</span><small>${t("serversCount")(byQ.get(q).length)}</small>${q === curQ ? ic("check") : ""}</button>`).join("")
-      + (!qs.length ? `<p class="src-note">${t("srcStillSearching")}</p>` : "");
+      + qs.map((q) => `<button class="asopt ${String(q) === String(settings.quality) ? "on" : ""}" data-q="${q}"><span>${q}p</span><small>${t("serversCount")(byQ.get(q).length)}</small>${String(q) === String(settings.quality) ? ic("check") : ""}</button>`).join("");
     box.querySelectorAll("[data-q]").forEach((b) => b.onclick = () => {
       const q = b.dataset.q;
       settings.quality = q; saveSettings();
@@ -7128,7 +7186,7 @@ function renderVideoPlayer(item, url, opts = {}) {
         ? `<p class="src-note">${t("searchingDubAll")}</p>` : "")
       + (avail.length === 1 && avail[0].kind === "original" && !pendingDub && !searching
         ? `<p class="src-note">${t("onlyOriginal")}</p>
-           <button class="asopt" data-dub-hunt="1"><span>${t("searchDubbingBtn")}</span></button>` : "");
+           <button class="asopt compact" data-dub-hunt="1"><span>${t("searchDubbingBtn")}</span></button>` : "");
     box.querySelectorAll("[data-dub]").forEach((b) => b.onclick = () => chooseDub(b.dataset.dub));
     const huntBtn = box.querySelector("[data-dub-hunt]");
     if (huntBtn) huntBtn.onclick = () => {
@@ -7155,6 +7213,8 @@ function renderVideoPlayer(item, url, opts = {}) {
         : subProbe.state === "done" && optsList.length === 1
           ? `<p class="src-note">${t("subNone")}</p>` : "");
     box.querySelectorAll("[data-sub]").forEach((b) => b.onclick = () => chooseSub(b.dataset.sub));
+    const styleBox = $("#p-substyle");
+    if (styleBox) styleBox.hidden = !(loadedSubLang || optsList.length > 1);
     paintState();
   }
   // Native cues sit above the control bar, never under it.
@@ -7314,6 +7374,7 @@ function renderVideoPlayer(item, url, opts = {}) {
     b.classList.toggle("on", !!settings.audio8d);
     b.setAttribute("aria-checked", String(!!settings.audio8d));
     b.innerHTML = `<span>${t("audio8d")}</span><small>${settings.audio8d ? t("enabled") : t("disabled")}</small>${settings.audio8d ? ic("check") : ""}`;
+    const row = $("#p-8d-row"); if (row) row.hidden = !settings.audio8d;
     const note = $("#p-8d-note");
     if (note) {
       note.hidden = audio8dCorsClean || !settings.audio8d;
