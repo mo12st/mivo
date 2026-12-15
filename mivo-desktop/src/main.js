@@ -4842,7 +4842,7 @@ function renderEmbedPlayer(item, url, opts = {}) {
   // Embed shows its own title/chrome — Mivo adds no title overlay here,
   // only back + Sources + Next pills (auto-hidden with .top on idle).
   el.innerHTML = `<div class="vid" id="p-frame">
-      <iframe src="${esc(url)}" allow="autoplay; encrypted-media; fullscreen; picture-in-picture" allowfullscreen referrerpolicy="origin"></iframe>${freezeImg}</div>
+      <iframe src="${esc(url)}" sandbox="allow-scripts allow-same-origin allow-presentation allow-forms" allow="autoplay; encrypted-media; fullscreen; picture-in-picture" allowfullscreen referrerpolicy="origin"></iframe>${freezeImg}</div>
     <div class="top"><button class="pib" data-a="pclose" aria-label="${t("back")}"><span class="flip">${ic("chevL")}</span></button>
       <div class="sp" style="flex:1"></div>${modeSwitchHtml(true)}
       ${opts.candidates ? `<button class="btn s sm" id="p-sources">${t("sources")}</button>` : ""}

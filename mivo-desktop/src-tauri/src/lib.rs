@@ -765,6 +765,9 @@ fn html_unescape(t: &str) -> String {
     t.replace("&amp;", "&")
         .replace("&quot;", "\"")
         .replace("&#039;", "'")
+        .replace("\\u003a", ":").replace("\\u003A", ":")
+        .replace("\\u0026", "&").replace("\\x2f", "/").replace("\\x2F", "/")
+        .replace("\\x3a", ":").replace("\\x3A", ":")
         .replace("&lt;", "<")
         .replace("&gt;", ">")
 }
@@ -1073,7 +1076,28 @@ const AD_HOSTS: &[&str] = &[
     "instagram.com", "t.me", "telegram", "doubleclick", "googlesyndication",
     "googleadservices", "popads", "propellerads", "adsterra", "exoclick",
     "juicyads", "trafficjunky", "hilltopads", "clickadu", "pushground",
+    "adcash", "adskeeper", "mgid", "outbrain", "taboola", "revcontent",
+    "popcash", "popmyads", "adsterra", "a-ads", "coinzilla", "bitmedia",
+    "adform", "smartadserver", "criteo", "amazon-adsystem", "media.net",
+    "infolinks", "viglink", "skimresources", "sharethrough", "teads",
+    "spotx", "springserve", "connatix", "undertone", "33across",
+    "bet365", "1xbet", "casino", "gambling", "betting",
 ];
+
+/// True for ad-network hosts and obvious ad/preroll media URLs.
+/// Path checks use delimited tokens so titles containing "ad"
+/// (e.g. /adventure/) are never filtered.
+fn is_ad_url(url: &str) -> bool {
+    let host = host_of(url);
+    if AD_HOSTS.iter().any(|a| host.contains(a)) {
+        return true;
+    }
+    let lower = url.to_lowercase();
+    let path = lower.split('?').next().unwrap_or("");
+    ["/ads/", "/ad/", "/preroll", "/pre-roll", "/vast", "/vpaid",
+     "/banner", "/popunder", "/popup", "/adserver", "/adclick"]
+        .iter().any(|t| path.contains(t))
+}
 
 fn quality_of_url(url: &str) -> Option<String> {
     for q in ["2160", "1080", "720", "480", "360"] {
@@ -1105,6 +1129,9 @@ fn unescape_js(t: &str) -> String {
         .replace("&amp;", "&")
         .replace("&quot;", "\"")
         .replace("&#039;", "'")
+        .replace("\\u003a", ":").replace("\\u003A", ":")
+        .replace("\\u0026", "&").replace("\\x2f", "/").replace("\\x2F", "/")
+        .replace("\\x3a", ":").replace("\\x3A", ":")
 }
 
 /// Decode base64-ish blobs (standard + urlsafe, padded or not).
@@ -1261,8 +1288,7 @@ fn extract_streams(html: &str, base: &str, internal: &str) -> Vec<ProviderStream
     let mut seen = std::collections::HashSet::new();
     let mut push = |out: &mut Vec<ProviderStream>, raw: &str, kind: &str, name: &str| {
         if let Some(url) = absolutize(base, raw) {
-            let host = host_of(&url);
-            if AD_HOSTS.iter().any(|a| host.contains(a)) {
+            if is_ad_url(&url) {
                 return;
             }
             if seen.insert(url.clone()) {
@@ -1285,7 +1311,7 @@ fn extract_streams(html: &str, base: &str, internal: &str) -> Vec<ProviderStream
             let start = pos + rel;
             let Some(gt) = html[start..].find('>') else { break };
             let tag = &html[start..start + gt];
-            for attr in ["src", "data-src", "data-lazy-src", "data-embed", "data-url"] {
+            for attr in ["src", "data-src", "data-lazy-src", "data-embed", "data-url", "data-file", "data-video", "data-stream", "data-hls", "content"] {
                 if let Some(v) = attr_of(tag, attr) {
                     if v.starts_with("http") || v.starts_with("//") || v.starts_with('/') {
                         push(&mut out, &v, kind, name);
@@ -1303,7 +1329,7 @@ fn extract_streams(html: &str, base: &str, internal: &str) -> Vec<ProviderStream
     // playlist URLs need them.
     for layer in decode_layers(html) {
         let ll = layer.to_lowercase();
-        for ext in [".m3u8", ".mp4"] {
+        for ext in [".m3u8", ".mp4", ".webm"] {
             let mut pos = 0usize;
             while let Some(rel) = ll[pos..].find(ext) {
                 let at = pos + rel;
@@ -1347,6 +1373,30 @@ fn extract_streams(html: &str, base: &str, internal: &str) -> Vec<ProviderStream
                 if pos >= ll.len() {
                     break;
                 }
+            }
+        }
+    }
+    // Player configs (JWPlayer/Video.js/Clappr/Plyr): file/source/
+    // src keys whose value is a stream or embed URL, even without a
+    // file extension (signed token URLs).
+    for layer in decode_layers(html) {
+        for key in ["file", "source", "src", "stream", "hls", "videoUrl", "playbackUrl"] {
+            let mut pos = 0usize;
+            while let Some(rel) = layer[pos..].find(&format!("\"{key}\"")) {
+                let at = pos + rel;
+                let mut seg_end = (at + 500).min(layer.len());
+                while seg_end > at && !layer.is_char_boundary(seg_end) { seg_end -= 1; }
+                if let Some(v) = json_string_value(&layer[at..seg_end], key) {
+                    if (v.starts_with("http") || v.starts_with("//"))
+                        && (v.contains(".m3u8") || v.contains(".mp4") || v.contains(".webm")
+                            || v.contains("/embed") || v.contains("token=") || v.contains("/stream"))
+                    {
+                        let kind = if v.contains("/embed") && !v.contains(".m3u8") { "embed" } else { "direct" };
+                        push(&mut out, &v, kind, "Direct");
+                    }
+                }
+                pos = at + key.len();
+                if pos >= layer.len() { break; }
             }
         }
     }
@@ -2363,6 +2413,9 @@ fn proxy_url(stream: &str, referer: &str) -> String {
 
 fn rewrite_playlist(text: &str, playlist_url: &str, referer: &str) -> String {
     let mut out = String::with_capacity(text.len() + 1024);
+    // Buffer #EXTINF so ad segments (ad-host/preroll URLs) can be
+    // dropped together with their duration line.
+    let mut pending_extinf: Option<String> = None;
     for line in text.lines() {
         let trimmed = line.trim();
         if trimmed.is_empty() {
@@ -2396,13 +2449,25 @@ fn rewrite_playlist(text: &str, playlist_url: &str, referer: &str) -> String {
                 }
                 rebuilt.push_str(rest);
                 out.push_str(&rebuilt);
+            } else if rest.starts_with("EXTINF") {
+                pending_extinf = Some(trimmed.to_string());
+                continue;
             } else {
                 out.push_str(trimmed);
             }
             out.push('\n');
             continue;
         }
-        match absolutize(playlist_url, trimmed) {
+        let abs = absolutize(playlist_url, trimmed);
+        if abs.as_deref().map(is_ad_url).unwrap_or(false) {
+            pending_extinf = None;
+            continue;
+        }
+        if let Some(extinf) = pending_extinf.take() {
+            out.push_str(&extinf);
+            out.push('\n');
+        }
+        match abs {
             Some(abs) => out.push_str(&proxy_url(&abs, referer)),
             None => out.push_str(trimmed),
         }
