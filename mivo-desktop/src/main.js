@@ -423,7 +423,7 @@ const STR = {
     archDrama:"Heartfelt Storyteller",archComedy:"Mood Lifter",archWorlds:"World Builder",
     archCrime:"Case Solver",archCurious:"Curious Mind",archClassic:"Classic Connoisseur",
     archBinge:"Series Devotee",archEclectic:"Eclectic Explorer",
-    secGeneral:"General",secContent:"Content",secAppearance:"Appearance",contentSub:"How series, seasons and related works are presented.",seriesNav:"Series Navigation",seriesNavBody:"Presentation only — seasons, watch progress, favorites and metadata stay attached to the same series either way.",seriesNavUnified:"Unified Series Page",seriesNavSeparate:"Separate Season Pages",seriesNavUnifiedBody:"All seasons live inside the main series page, with a season selector and a dynamically updated episode list.",seriesNavSeparateBody:"Each season opens as its own independent page, accessible from the main series page.",seasons:"Seasons",openSeason:"Open season",backToSeries:"Back to series",seasonOfSeries:(n,title)=>`Season ${n} of ${title}`,specialsOfSeries:(title)=>`Specials of ${title}`,partOfSeries:"Part of this series — not a separate work",watchedOf:(a,b)=>`${a} of ${b} watched`,relatedWorks:"Related Works / Derived From",relatedWorksBody:"Sequels, spin-offs and derived works are independent works with their own pages — never seasons of this series.",loadingRelated:"Loading related works…",independentWork:"Independent work",relSequel:"Sequel",relPrequel:"Prequel",relSpinOff:"Spin-off",relSideStory:"Side story",relParent:"Parent series",relAlternative:"Alternative version",relSummary:"Summary",relAdaptation:"Adaptation",relSource:"Source material",relCharacter:"Shared characters",relOther:"Related work",relPartOf:"Part of the series",relFollows:"Follows",relFollowedBy:"Followed by",relBasedOn:"Based on",relDerivative:"Derivative work",relInspiredBy:"Inspired by",secPlayback:"Playback",secPlayer:"Player",secDownloads:"Downloads",secKeyboard:"Keyboard & Controls",secLibrary:"Library & Data",secNetwork:"Network & Sources",secNotifications:"Notifications",secPrivacy:"Privacy & Security",secAdvanced:"Advanced",secAbout:"About",
+    secGeneral:"General",secContent:"Content",secAppearance:"Appearance",contentSub:"How series, seasons and related works are presented.",seriesNav:"Series Navigation",seriesNavBody:"Presentation only — seasons, watch progress, favorites and metadata stay attached to the same series either way.",seriesNavUnified:"Unified Series Page",seriesNavSeparate:"Separate Season Pages",seriesNavUnifiedBody:"All seasons live inside the main series page, with a season selector and a dynamically updated episode list.",seriesNavSeparateBody:"Each season opens as its own independent page, accessible from the main series page.",seasons:"Seasons",openSeason:"Open season",backToSeries:"Back to series",seasonOfSeries:(n,title)=>`Season ${n} of ${title}`,specialsOfSeries:(title)=>`Specials of ${title}`,partOfSeries:"Part of this series — not a separate work",watchedOf:(a,b)=>`${a} of ${b} watched`,relatedWorks:"Related Works / Derived From",relatedWorksBody:"Sequels, spin-offs and derived works are independent works with their own pages — never seasons of this series.",loadingRelated:"Loading related works…",independentWork:"Independent work",relGroupMainline:"Main story",relGroupSpinoff:"Spin-offs & side stories",relGroupDerived:"Derived & adapted works",relGroupVersions:"Alternative versions & more",derivedFrom:(title)=>`Derived from ${title}`,relWorksCount:(n)=>`${n} related ${n===1?"work":"works"}`,seriesNavQuick:"Seasons view",relSequel:"Sequel",relPrequel:"Prequel",relSpinOff:"Spin-off",relSideStory:"Side story",relParent:"Parent series",relAlternative:"Alternative version",relSummary:"Summary",relAdaptation:"Adaptation",relSource:"Source material",relCharacter:"Shared characters",relOther:"Related work",relPartOf:"Part of the series",relFollows:"Follows",relFollowedBy:"Followed by",relBasedOn:"Based on",relDerivative:"Derivative work",relInspiredBy:"Inspired by",secPlayback:"Playback",secPlayer:"Player",secDownloads:"Downloads",secKeyboard:"Keyboard & Controls",secLibrary:"Library & Data",secNetwork:"Network & Sources",secNotifications:"Notifications",secPrivacy:"Privacy & Security",secAdvanced:"Advanced",secAbout:"About",
     setSearchPh:"Search settings…",setNoMatch:"No settings match your search.",restoreDefaults:"Restore defaults",restoreQ:"Restore this section to defaults?",restoreBody:"Only this section's settings go back to their default values.",restored:"Defaults restored",appliedNow:"Applies immediately",confirmNeeded:"Needs confirmation",
     genSub2:"Language, startup and everyday behaviour.",appSub:"Accent, density and motion.",playerSub:"Controls, seeking and subtitle appearance.",kbSub:"Shortcuts, seek step and gamepad.",libDataSub:"Your list, history, resume points and backups.",netSub:"How sources are searched and which ones run.",notifSub:"What Mivo tells you about, and for how long.",privSub:"Your account, your history, your data on this PC.",advSub:"Caches, diagnostics and full resets.",
     sidebarCollapsed:"Collapse sidebar",sidebarCollapsedBody:"Start with the slim icon-only sidebar.",spoilersBody:"Blur episode descriptions you have not watched yet.",
@@ -594,7 +594,7 @@ const STR = {
     archDrama:"راوي القصص المؤثرة",archComedy:"صانع البهجة",archWorlds:"باني العوالم",
     archCrime:"حلّال القضايا",archCurious:"عقل فضولي",archClassic:"عاشق الكلاسيكيات",
     archBinge:"عاشق المسلسلات",archEclectic:"مستكشف متنوع الذوق",
-    secGeneral:"عام",secContent:"المحتوى",secAppearance:"المظهر",contentSub:"إزاي المسلسلات والمواسم والأعمال المرتبطة بتتعرض.",seriesNav:"تنقّل المسلسلات",seriesNavBody:"تغيير في العرض بس — المواسم وتقدم المشاهدة والمفضلة والبيانات بتفضل مربوطة بنفس المسلسل في الحالتين.",seriesNavUnified:"صفحة مسلسل موحدة",seriesNavSeparate:"صفحات مواسم منفصلة",seriesNavUnifiedBody:"كل المواسم جوه صفحة المسلسل الرئيسية، مع مختار موسم وقائمة حلقات بتتحدث ديناميكيًا.",seriesNavSeparateBody:"كل موسم بيفتح كصفحة مستقلة لوحده، من صفحة المسلسل الرئيسية.",seasons:"المواسم",openSeason:"افتح الموسم",backToSeries:"رجوع للمسلسل",seasonOfSeries:(n,title)=>`الموسم ${n} من ${title}`,specialsOfSeries:(title)=>`حلقات خاصة من ${title}`,partOfSeries:"جزء من المسلسل ده — مش عمل منفصل",watchedOf:(a,b)=>`شوفت ${a} من ${b}`,relatedWorks:"أعمال مرتبطة / مشتقة من",relatedWorksBody:"الأجزاء التالية والأعمال المشتقة والسبين أوف أعمال مستقلة ليها صفحاتها — عمرها ما تبقى مواسم من المسلسل ده.",loadingRelated:"جاري تحميل الأعمال المرتبطة…",independentWork:"عمل مستقل",relSequel:"جزء تالي",relPrequel:"جزء سابق",relSpinOff:"سبين أوف",relSideStory:"قصة جانبية",relParent:"المسلسل الأصلي",relAlternative:"نسخة بديلة",relSummary:"ملخص",relAdaptation:"اقتباس",relSource:"المادة الأصلية",relCharacter:"شخصيات مشتركة",relOther:"عمل مرتبط",relPartOf:"جزء من السلسلة",relFollows:"بيكمل بعد",relFollowedBy:"بيتكمل في",relBasedOn:"مبني على",relDerivative:"عمل مشتق",relInspiredBy:"مستوحى من",secPlayback:"التشغيل",secPlayer:"المشغل",secDownloads:"التنزيلات",secKeyboard:"لوحة المفاتيح والتحكم",secLibrary:"المكتبة والبيانات",secNetwork:"الشبكة والمصادر",secNotifications:"الإشعارات",secPrivacy:"الخصوصية والأمان",secAdvanced:"متقدم",secAbout:"حول",
+    secGeneral:"عام",secContent:"المحتوى",secAppearance:"المظهر",contentSub:"إزاي المسلسلات والمواسم والأعمال المرتبطة بتتعرض.",seriesNav:"تنقّل المسلسلات",seriesNavBody:"تغيير في العرض بس — المواسم وتقدم المشاهدة والمفضلة والبيانات بتفضل مربوطة بنفس المسلسل في الحالتين.",seriesNavUnified:"صفحة مسلسل موحدة",seriesNavSeparate:"صفحات مواسم منفصلة",seriesNavUnifiedBody:"كل المواسم جوه صفحة المسلسل الرئيسية، مع مختار موسم وقائمة حلقات بتتحدث ديناميكيًا.",seriesNavSeparateBody:"كل موسم بيفتح كصفحة مستقلة لوحده، من صفحة المسلسل الرئيسية.",seasons:"المواسم",openSeason:"افتح الموسم",backToSeries:"رجوع للمسلسل",seasonOfSeries:(n,title)=>`الموسم ${n} من ${title}`,specialsOfSeries:(title)=>`حلقات خاصة من ${title}`,partOfSeries:"جزء من المسلسل ده — مش عمل منفصل",watchedOf:(a,b)=>`شوفت ${a} من ${b}`,relatedWorks:"أعمال مرتبطة / مشتقة من",relatedWorksBody:"الأجزاء التالية والأعمال المشتقة والسبين أوف أعمال مستقلة ليها صفحاتها — عمرها ما تبقى مواسم من المسلسل ده.",loadingRelated:"جاري تحميل الأعمال المرتبطة…",independentWork:"عمل مستقل",relGroupMainline:"القصة الرئيسية",relGroupSpinoff:"سبين أوف وقصص جانبية",relGroupDerived:"أعمال مشتقة ومقتبسة",relGroupVersions:"نسخ بديلة وأعمال أخرى",derivedFrom:(title)=>`مشتق من ${title}`,relWorksCount:(n)=>`${n} عمل مرتبط`,seriesNavQuick:"عرض المواسم",relSequel:"جزء تالي",relPrequel:"جزء سابق",relSpinOff:"سبين أوف",relSideStory:"قصة جانبية",relParent:"المسلسل الأصلي",relAlternative:"نسخة بديلة",relSummary:"ملخص",relAdaptation:"اقتباس",relSource:"المادة الأصلية",relCharacter:"شخصيات مشتركة",relOther:"عمل مرتبط",relPartOf:"جزء من السلسلة",relFollows:"بيكمل بعد",relFollowedBy:"بيتكمل في",relBasedOn:"مبني على",relDerivative:"عمل مشتق",relInspiredBy:"مستوحى من",secPlayback:"التشغيل",secPlayer:"المشغل",secDownloads:"التنزيلات",secKeyboard:"لوحة المفاتيح والتحكم",secLibrary:"المكتبة والبيانات",secNetwork:"الشبكة والمصادر",secNotifications:"الإشعارات",secPrivacy:"الخصوصية والأمان",secAdvanced:"متقدم",secAbout:"حول",
     setSearchPh:"ابحث في الإعدادات…",setNoMatch:"مفيش إعدادات مطابقة لبحثك.",restoreDefaults:"استعادة الافتراضي",restoreQ:"نرجّع القسم ده للافتراضي؟",restoreBody:"إعدادات القسم ده بس هترجع لقيمها الافتراضية.",restored:"رجعنا الافتراضي",appliedNow:"بيتطبق فورًا",confirmNeeded:"محتاج تأكيد",
     genSub2:"اللغة وبدء التشغيل والسلوك اليومي.",appSub:"لون التمييز والكثافة والحركة.",playerSub:"التحكم والتقديم ومظهر الترجمة.",kbSub:"الاختصارات وخطوة التقديم ويد التحكم.",libDataSub:"قائمتك وسجلك ونقاط الاستكمال والنسخ الاحتياطي.",netSub:"إزاي بندور في المصادر وأيها شغال.",notifSub:"ميفو يبلغك بإيه، ولمدة قد إيه.",privSub:"حسابك وسجلك وبياناتك على الجهاز ده.",advSub:"الكاش والتشخيص وإعادة الضبط الكاملة.",
     sidebarCollapsed:"طي الشريط الجانبي",sidebarCollapsedBody:"ابدأ بالشريط الجانبي الرفيع بالأيقونات بس.",spoilersBody:"تمويه وصف الحلقات اللي لسه مشاهدتهاش.",
@@ -3295,10 +3295,14 @@ const seasonTitleOf = (item, season) => season === 0
 // Separate mode: the series page lists season cards; each opens an
 // independent season page. Unified mode keeps the season selector +
 // dynamically updated episode list inside the series page.
+const seriesNavToggleHtml = () => `<span class="seg sm" role="group" aria-label="${esc(t("seriesNavQuick"))}">
+  ${[["unified", t("seriesNavUnified")], ["separate", t("seriesNavSeparate")]].map(([v, l]) =>
+    `<button class="${seriesNavMode() === v ? "on" : ""}" data-a="series-nav-mode" data-v="${v}"
+      aria-pressed="${seriesNavMode() === v}" title="${esc(t("seriesNav"))}">${esc(l)}</button>`).join("")}</span>`;
 function episodesSectionHtml(item, seasons) {
   if (seriesNavMode() === "separate") {
     return `<div class="sec" id="sec-ep"><h3>${t("seasons")}
-      <span class="src-note">${t("episodesCount")((item.episodes || []).length)}</span></h3>
+      <span style="display:flex;gap:10px;align-items:center"><span class="src-note">${t("episodesCount")((item.episodes || []).length)}</span>${seriesNavToggleHtml()}</span></h3>
       <div class="season-grid">${seasons.map((x) => {
         const st = seasonStats(item, x);
         const pct = st.total ? Math.round(100 * st.watched / st.total) : 0;
@@ -3318,7 +3322,7 @@ function episodesSectionHtml(item, seasons) {
   }
   return `<div class="sec" id="sec-ep"><h3>${t("episodes")}
     <span style="display:flex;gap:6px;align-items:center"><span class="src-note">${t("episodesCount")((item.episodes || []).filter((e) => e.season === selSeason).length)}</span>
-    <button class="btn g sm" data-a="epsort">${ic("rows")}${epDesc ? t("newestFirst") : t("oldestFirst")}</button></span></h3>
+    <button class="btn g sm" data-a="epsort">${ic("rows")}${epDesc ? t("newestFirst") : t("oldestFirst")}</button>${seriesNavToggleHtml()}</span></h3>
     <div class="ssel" id="seasons">${seasons.map((x) =>
       `<button class="chip ${x === selSeason ? "on" : ""}" data-a="season" data-k="${x}">${t("season")(x)} · ${(item.episodes || []).filter((e) => e.season === x).length}</button>`).join("")}</div>
     <div id="episodes">${episodesHtml(item, selSeason)}</div></div>`;
@@ -3462,17 +3466,20 @@ async function relatedViaWikidata(item) {
   return out.slice(0, 24);
 }
 async function relatedFor(item) {
-  const key = normHistId(item.id) + "|" + (settings.lang === "ar" ? "ar" : "en");
+  const key = "v2|" + normHistId(item.id) + "|" + (settings.lang === "ar" ? "ar" : "en");
   const cache = store("mivo-related-cache", {});
   const hit = cache[key];
   if (hit && Date.now() - hit.at < 7 * 86400000) return hit.data;
   let found = [];
   const tries = isLikelyAnime(item)
     ? [relatedViaAniList, relatedViaWikidata] : [relatedViaWikidata];
+  // Merge every provider's relations (AniList + Wikidata) instead
+  // of stopping at the first hit; grouping dedupes the same work.
   for (const fn of tries) {
-    try { found = await fn(item); } catch { found = []; }
-    if (found.length) break;
+    try { found.push(...await fn(item)); } catch { /* other provider */ }
   }
+  found = ORCH?.groupRelatedWorks
+    ? ORCH.groupRelatedWorks(found).flatMap((g) => g.items) : found;
   if (found.length) {
     const next = { ...cache, [key]: { at: Date.now(), data: found } };
     const keys = Object.keys(next);
@@ -3481,13 +3488,27 @@ async function relatedFor(item) {
   }
   return found;
 }
-const relatedHtml = (list) => `<div class="rel-grid">${list.map((i) => `
+const REL_GROUP_LABEL = { mainline: "relGroupMainline",
+  spinoff: "relGroupSpinoff", derived: "relGroupDerived",
+  versions: "relGroupVersions" };
+const relatedCardHtml = (i) => `
   <div class="rel-card" tabindex="0" role="button" data-a="open" data-id="${esc(i.id)}"
-    data-type="${esc(i.media_type || "movie")}">
+    data-type="${esc(i.media_type || "movie")}"
+    aria-label="${esc(i.title)} · ${esc(relationLabel(i._relationKind))} · ${esc(t("independentWork"))}">
     <span class="rel-th">${art(i)}<span class="rel-bdg">${esc(relationLabel(i._relationKind))}</span></span>
     <span class="rel-tx"><b>${esc(i.title)}</b>
-    <small>${[i.year, kindLabel(i), i.rating ? "★ " + i.rating : null].filter(Boolean).join(" · ")}</small>
-    <small>${t("independentWork")}</small></span></div>`).join("")}</div>`;
+    <small>${[i.year, i.format || kindLabel(i),
+      i.episodesTotal ? t("episodesCount")(i.episodesTotal) : null,
+      i.rating ? "★ " + i.rating : null].filter(Boolean).join(" · ")}</small>
+    <small class="rel-from">${["derived","spinoff"].includes(ORCH?.relationGroup?.(i._relationKind)) && i._derivedFromTitle
+      ? esc(t("derivedFrom")(i._derivedFromTitle)) + " · " : ""}${t("independentWork")}</small></span></div>`;
+const relatedHtml = (list) => {
+  const groups = ORCH?.groupRelatedWorks ? ORCH.groupRelatedWorks(list)
+    : [{ group: "versions", items: list }];
+  return `<p class="src-note rel-count">${t("relWorksCount")(list.length)}</p>`
+    + groups.map((g) => `<h4 class="rel-group-h">${t(REL_GROUP_LABEL[g.group] || "relGroupVersions")}</h4>
+      <div class="rel-grid">${g.items.map(relatedCardHtml).join("")}</div>`).join("");
+};
 async function loadRelated() {
   const item = currentItem;
   if (!item || !document.getElementById("related-list")) return;
@@ -4803,7 +4824,7 @@ function settingsSection(sec, version, platform) {
       sRow(t("seriesNav"), t("seriesNavBody"),
         sSeg("seriesNavMode", [["unified", t("seriesNavUnified")],
           ["separate", t("seriesNavSeparate")]]),
-        "series navigation seasons unified separate season pages"),
+        "series navigation seasons unified separate season pages مواسم سيزون صفحة موحدة صفحات منفصلة"),
       sRow(t("seriesNavUnified"), t("seriesNavUnifiedBody"), ""),
       sRow(t("seriesNavSeparate"), t("seriesNavSeparateBody"), ""),
     ]);
@@ -7861,6 +7882,18 @@ document.addEventListener("click", async (e) => {
       render();
     },
     "season-back": () => { seasonPage = null; view = "details"; render(); },
+    "series-nav-mode": () => {
+      // Same setting as Settings → Content → Series Navigation,
+      // reachable from the work page. Presentation only: switching
+      // never touches episodes, progress, favorites or metadata.
+      settings.seriesNavMode = el.dataset.v === "separate" ? "separate" : "unified";
+      saveSettings();
+      logEvent(`setting seriesNavMode = ${settings.seriesNavMode}`);
+      if (view === "season" && settings.seriesNavMode === "unified") {
+        seasonPage = null; view = "details";
+      }
+      render();
+    },
     season: () => {
       selSeason = +el.dataset.k;
       if (view === "watch" && watchCtx) watchCtx.season = selSeason;

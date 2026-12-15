@@ -1004,3 +1004,12 @@ img.deferred-art{background:transparent}
 .pl.mode-watch .embed-mask.top{height:60px}
 .pl.mode-watch .embed-mask.bottom{height:78px}
 .pl.mode-watch .embed-mask.corner{width:150px;height:118px}
+
+/* v0.9.9 derived works polish + seasons view toggle */
+.seg.sm button{padding:6px 10px;font-size:12px}
+.rel-count{margin:10px 0 0}
+.rel-group-h{margin:18px 0 2px;font-size:15px}
+.rel-grid{margin-top:10px}
+.rel-card:focus-visible{outline:2px solid var(--red);outline-offset:3px}
+.rel-from{color:var(--muted)}
+.season-card:focus-visible{outline:2px solid var(--red);outline-offset:3px}

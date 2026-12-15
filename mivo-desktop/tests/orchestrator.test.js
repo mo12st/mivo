@@ -180,3 +180,21 @@ test("anime sort: popularity, rating, date, az", () => {
   assert.equal(O.sortAnime(items, "date")[0].title, "A");
   assert.equal(O.sortAnime(items, "az")[0].title, "A");
 });
+
+test("related works: grouped, deduped across providers, chronological", () => {
+  const groups = O.groupRelatedWorks([
+    { id: "tt2", title: "Sequel", year: "2020", _relationKind: "sequel" },
+    { id: "tt1", title: "Prequel", year: "2010", _relationKind: "prequel" },
+    { id: "tt3", title: "Spin", year: "2015", _relationKind: "spinOff" },
+    { id: "tt3", title: "Spin", year: null, rating: "8.0", _relationKind: "other" },
+    { id: "tt4", title: "Remake", year: "2024", _relationKind: "derivative" },
+    { id: "", title: "Junk", _relationKind: "sequel" },
+  ]);
+  assert.deepEqual(groups.map((g) => g.group), ["mainline", "spinoff", "derived"]);
+  assert.deepEqual(groups[0].items.map((i) => i.title), ["Prequel", "Sequel"]);
+  assert.equal(groups[1].items.length, 1); // duplicate card removed
+  assert.equal(groups[1].items[0]._relationKind, "spinOff"); // specific kind kept
+  assert.equal(groups[1].items[0].rating, "8.0"); // richer metadata merged
+  assert.equal(O.relationGroup("basedOn"), "derived");
+  assert.equal(O.relationGroup("whatever"), "versions");
+});

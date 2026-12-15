@@ -286,6 +286,44 @@
     return RELATION_KINDS[String(raw || "").toUpperCase()] || "other";
   }
   const isSeasonRelation = () => false; // relations are works, not seasons
+  // Polish: related works are grouped for display (mainline story,
+  // spin-offs, derived/adapted works, alternative versions), deduped
+  // across providers, and ordered chronologically inside each group.
+  const RELATION_GROUPS = { prequel: "mainline", parent: "mainline",
+    follows: "mainline", sequel: "mainline", followedBy: "mainline",
+    partOf: "mainline", spinOff: "spinoff", sideStory: "spinoff",
+    character: "spinoff", derivative: "derived", basedOn: "derived",
+    inspiredBy: "derived", adaptation: "derived", source: "derived",
+    alternative: "versions", summary: "versions", other: "versions" };
+  const relationGroup = (kind) => RELATION_GROUPS[kind] || "versions";
+  const REL_PRIORITY = ["parent","prequel","follows","sequel","followedBy",
+    "partOf","spinOff","sideStory","derivative","basedOn","inspiredBy",
+    "adaptation","source","character","alternative","summary","other"];
+  function groupRelatedWorks(list) {
+    const byKey = new Map();
+    for (const i of list || []) {
+      if (!i?.id || !i?.title) continue;
+      const key = String(i.id).toLowerCase();
+      const prev = byKey.get(key);
+      if (!prev) { byKey.set(key, { ...i }); continue; }
+      // Same work from two providers: keep richer metadata and the
+      // most specific relation kind, never a duplicate card.
+      const merged = { ...i, ...Object.fromEntries(Object.entries(prev)
+        .filter(([, v]) => v !== null && v !== undefined && v !== "")) };
+      const rank = (k) => { const n = REL_PRIORITY.indexOf(k);
+        return n < 0 ? 99 : n; };
+      merged._relationKind = rank(prev._relationKind) <= rank(i._relationKind)
+        ? prev._relationKind : i._relationKind;
+      byKey.set(key, merged);
+    }
+    const order = ["mainline", "spinoff", "derived", "versions"];
+    const year = (i) => parseInt(i.year, 10) || 9999;
+    return order.map((group) => ({ group, items: [...byKey.values()]
+      .filter((i) => relationGroup(i._relationKind) === group)
+      .sort((a, b) => year(a) - year(b)
+        || String(a.title).localeCompare(String(b.title))) }))
+      .filter((g) => g.items.length);
+  }
 
   // ---------- anime library / filter model ----------
   const ANIME_LIB_STATUSES = ["watching","completed","planning","hold","dropped"];
@@ -318,6 +356,7 @@
   return { canonicalMediaId, canonicalEpisodeId, dedupeMedia,
     ANIME_LIB_STATUSES, animeLibStatus, animeMatches, sortAnime,
     seriesNavMode, seasonsOf, seasonSummary, relationKind, isSeasonRelation,
+    relationGroup, groupRelatedWorks,
     normalizeSource, dedupeSources, createRegistry,
     selectSource, PlaybackSession, DEFAULT_POLICY };
 });
