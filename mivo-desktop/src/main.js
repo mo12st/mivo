@@ -302,7 +302,7 @@ const STR = {
     all:"All",genre:"Genre",filter:"Filter",anyYear:"Any year",before2023:"Before 2023",anyRating:"Any rating",mostPop:"Most popular",topRated:"Top rated",newest:"Newest",az:"A–Z",reset:"Reset",
     titles:(n)=>`${n} title${n===1?"":"s"}`,noMatch:"No titles match",noMatchBody:"Try removing a filter or searching for something different.",clearFilters:"Clear all filters",
     back:"Back",cast:"Cast",moreLike:"More Like This",details:"Details",type:"Type",year:"Year",runtime:"Runtime",genres:"Genres",rating:"Rating",
-    imdbOpen:"Open on IMDb",imdbSearch:"Search on IMDb",malScore:"MAL score",malRank:"Rank",malPopularity:"Popularity",malMembers:"Members",malScoredBy:(n)=>`by ${n} users`,malOpen:"Open on MyAnimeList",malAdd:"Add to my MAL list",malSearch:"Search on MyAnimeList",malLoading:"Linking MyAnimeList…",malNotFound:"No confident MyAnimeList match for this title yet.",malScoreNa:"MAL score unavailable right now.",anilistScore:"AniList",
+    imdbOpen:"Open on IMDb",imdbSearch:"Search on IMDb",imdbRating:"IMDb rating",extNoRating:"No rating yet",malScore:"MAL score",malRank:"Rank",malPopularity:"Popularity",malMembers:"Members",malScoredBy:(n)=>`by ${n} users`,malOpen:"Open on MyAnimeList",malAdd:"Add to my MAL list",malSearch:"Search on MyAnimeList",malLoading:"Linking MyAnimeList…",malNotFound:"No confident MyAnimeList match for this title yet.",malScoreNa:"MAL score unavailable right now.",anilistScore:"AniList",
     movie:"Movie",series:"Series",favorite:"Favorite",addedLib:"Added to your library",removedLib:"Removed from your library",addedFav:"Added to favorites",removedFav:"Removed from favorites",
     watchlist:"Watchlist",favorites:"Favorites",overview:"Overview",libSub:"Your personal collection on this PC.",
     wlEmpty:"Your watchlist is empty",wlEmptyBody:"Tap the + on any title to save it for later.",favEmpty:"No favorites yet",favEmptyBody:"Mark titles you love with the heart on their details page.",
@@ -475,7 +475,7 @@ const STR = {
     all:"الكل",genre:"النوع",filter:"تصفية",anyYear:"أي سنة",before2023:"قبل 2023",anyRating:"أي تقييم",mostPop:"الأكثر شعبية",topRated:"الأعلى تقييمًا",newest:"الأحدث",az:"أ–ي",reset:"إعادة تعيين",
     titles:(n)=>`${n} عنوان`,noMatch:"لا توجد عناوين مطابقة",noMatchBody:"جرّب تشيل تصفية أو تبحث عن حاجة تانية.",clearFilters:"مسح كل التصفية",
     back:"رجوع",cast:"طاقم التمثيل",moreLike:"أعمال مشابهة",details:"التفاصيل",type:"النوع",year:"السنة",runtime:"المدة",genres:"الأنواع",rating:"التقييم",
-    imdbOpen:"افتح على IMDb",imdbSearch:"ابحث على IMDb",malScore:"تقييم MAL",malRank:"الترتيب",malPopularity:"الشعبية",malMembers:"الأعضاء",malScoredBy:(n)=>`من ${n} مستخدم`,malOpen:"افتح على MyAnimeList",malAdd:"أضف لقائمتك على MAL",malSearch:"ابحث على MyAnimeList",malLoading:"بنربط MyAnimeList…",malNotFound:"لسه مفيش مطابقة أكيدة على MyAnimeList للعمل ده.",malScoreNa:"تقييم MAL مش متاح دلوقتي.",anilistScore:"AniList",
+    imdbOpen:"افتح على IMDb",imdbSearch:"ابحث على IMDb",imdbRating:"تقييم IMDb",extNoRating:"لسه مفيش تقييم",malScore:"تقييم MAL",malRank:"الترتيب",malPopularity:"الشعبية",malMembers:"الأعضاء",malScoredBy:(n)=>`من ${n} مستخدم`,malOpen:"افتح على MyAnimeList",malAdd:"أضف لقائمتك على MAL",malSearch:"ابحث على MyAnimeList",malLoading:"بنربط MyAnimeList…",malNotFound:"لسه مفيش مطابقة أكيدة على MyAnimeList للعمل ده.",malScoreNa:"تقييم MAL مش متاح دلوقتي.",anilistScore:"AniList",
     movie:"فيلم",series:"مسلسل",favorite:"المفضلة",addedLib:"اتضاف لمكتبتك",removedLib:"اتشال من مكتبتك",addedFav:"اتضاف للمفضلة",removedFav:"اتشال من المفضلة",
     watchlist:"قائمة المشاهدة",favorites:"المفضلة",overview:"نظرة عامة",libSub:"مجموعتك الشخصية على الجهاز ده.",
     wlEmpty:"قائمة المشاهدة فاضية",wlEmptyBody:"دوس + على أي عنوان عشان تحفظه لبعدين.",favEmpty:"لا توجد مفضلة بعد",favEmptyBody:"علّم على العناوين اللي بتحبها بالقلب في صفحة التفاصيل.",
@@ -2996,8 +2996,59 @@ const imdbUrlOf = (item) => {
   const q = [item?.title, year].filter(Boolean).join(" ");
   return "https://www.imdb.com/find/?s=tt&q=" + encodeURIComponent(q);
 };
-const imdbLinkHtml = (item) => `<button class="btn s sm" data-a="ext-open"
-  data-url="${esc(imdbUrlOf(item))}" title="${esc(imdbIdOf(item) ? t("imdbOpen") : t("imdbSearch"))}"><span class="imdb-badge">IMDb</span>${imdbIdOf(item) ? t("imdbOpen") : t("imdbSearch")}</button>`;
+// Creative external rating cards: every work gets an IMDb card with
+// its real IMDb rating (Cinemeta's imdbRating for tt ids; fetched
+// from Cinemeta when only a canonical id is known — an AniList
+// average is never passed off as an IMDb rating). Anime also gets
+// the matching MyAnimeList card beside it (malBoxHtml below), each
+// showing its own score and opening the work's page there.
+const imdbRatingOf = (item) => {
+  if (item?._imdbRating) return item._imdbRating;
+  if (/^tt\d+$/.test(String(item?.id || ""))) {
+    const r = parseFloat(item.rating);
+    return Number.isFinite(r) ? r : null;
+  }
+  return null;
+};
+const extScoreHtml = (score) => score != null
+  ? `${ic("star", "f")}${score.toFixed(1)}<small>/ 10</small>`
+  : `<span class="ext-none">—</span>`;
+const imdbCardHtml = (item) => {
+  const id = imdbIdOf(item), score = imdbRatingOf(item);
+  return `<button class="ext-card imdb" data-a="ext-open" data-url="${esc(imdbUrlOf(item))}"
+    title="${esc(id ? t("imdbOpen") : t("imdbSearch"))}">
+    <span class="ext-top"><span class="imdb-badge">IMDb</span>
+      <span class="ext-go">${ic("globe")}</span></span>
+    <span class="ext-score" id="imdb-score">${score != null ? extScoreHtml(score)
+      : id ? `<span class="ext-none">…</span>` : extScoreHtml(null)}</span>
+    <span class="ext-bar"><i id="imdb-bar" style="width:${score != null ? Math.round(score * 10) : 0}%"></i></span>
+    <span class="ext-sub" id="imdb-sub">${score != null ? t("imdbRating") : id ? t("imdbRating") : t("extNoRating")} · ${id ? t("imdbOpen") : t("imdbSearch")}</span>
+  </button>`;
+};
+const extRatingsHtml = (item) => `<div class="ext-row">${imdbCardHtml(item)}${isLikelyAnime(item) ? malBoxHtml(item) : ""}</div>`;
+async function loadImdbRating() {
+  const item = currentItem, el = document.getElementById("imdb-score");
+  if (!item || !el || imdbRatingOf(item) != null) return;
+  const id = imdbIdOf(item);
+  if (!id) return;
+  try {
+    const kind = item.media_type === "series" ? "series" : "movie";
+    const data = await malFetchJson(`${CINEMETA}/meta/${kind}/${id}.json`);
+    const r = parseFloat(data?.meta?.imdbRating);
+    if (!Number.isFinite(r) || currentItem?.id !== item.id) return;
+    item._imdbRating = r;
+    const score = document.getElementById("imdb-score");
+    if (score) score.innerHTML = extScoreHtml(r);
+    const bar = document.getElementById("imdb-bar");
+    if (bar) bar.style.width = Math.round(r * 10) + "%";
+  } catch { /* fall through to the honest placeholder below */ }
+  if (currentItem?.id === item.id && imdbRatingOf(item) == null) {
+    const score = document.getElementById("imdb-score");
+    if (score) score.innerHTML = extScoreHtml(null);
+    const sub = document.getElementById("imdb-sub");
+    if (sub) sub.textContent = `${t("extNoRating")} · ${t("imdbOpen")}`;
+  }
+}
 
 // ---------- MyAnimeList link + score (anime details) ----------
 // AniList GraphQL maps a title to its MAL id (idMal); Jikan (the
@@ -3111,19 +3162,25 @@ const malFmt = (n) => n == null ? null
   : n >= 1e6 ? (n / 1e6).toFixed(1).replace(/\.0$/, "") + "M"
   : n >= 1e3 ? (n / 1e3).toFixed(1).replace(/\.0$/, "") + "K" : String(n);
 function malBoxHtml(item) {
-  return `<div class="mal-box" id="mal-box">
-    <span class="mal-badge">MAL</span>
-    <span class="mal-note">${t("malLoading")}</span>
+  return `<div class="ext-card mal" id="mal-box">
+    <span class="ext-top"><span class="mal-badge">MAL</span>
+      <span class="ext-go">${ic("globe")}</span></span>
+    <span class="ext-score"><span class="ext-none">…</span></span>
+    <span class="ext-bar"><i style="width:0%"></i></span>
+    <span class="ext-sub">${t("malLoading")}</span>
   </div>`;
 }
 function malPaint(item, d) {
   const box = document.getElementById("mal-box");
-  if (!box || view !== "details" || currentItem?.id !== item.id) return;
+  if (!box || !["details", "season"].includes(view) || currentItem?.id !== item.id) return;
   const searchBtn = `<button class="btn g sm" data-a="ext-open"
     data-url="${esc(malSearchUrl(item.title))}">${ic("search")}${t("malSearch")}</button>`;
   if (!d) {
-    box.innerHTML = `<span class="mal-badge">MAL</span>
-      <span class="mal-note">${t("malNotFound")}</span>
+    box.innerHTML = `<span class="ext-top"><span class="mal-badge">MAL</span>
+        <span class="ext-go">${ic("globe")}</span></span>
+      <span class="ext-score">${extScoreHtml(null)}</span>
+      <span class="ext-bar"><i style="width:0%"></i></span>
+      <span class="ext-sub">${t("malNotFound")}</span>
       <span class="mal-acts">${searchBtn}</span>`;
     return;
   }
@@ -3135,11 +3192,15 @@ function malPaint(item, d) {
      d.season && d.year ? `${d.season} ${d.year}` : d.year].filter(Boolean).join(" · ") || null,
     d.anilistScore ? `${t("anilistScore")} ${d.anilistScore}%` : null,
   ].filter(Boolean);
-  box.innerHTML = `<span class="mal-badge">MAL</span>
-    ${d.score != null
-      ? `<span class="mal-score">${ic("star", "f")}${d.score.toFixed(2)}<small>/ 10 · ${t("malScore")}${d.scoredBy ? " " + t("malScoredBy")(malFmt(d.scoredBy)) : ""}</small></span>`
-      : `<span class="mal-note">${t("malScoreNa")}</span>`}
-    ${stats.length ? `<span class="mal-stats">${stats.map(esc).join(" · ")}</span>` : ""}
+  box.innerHTML = `<span class="ext-top"><span class="mal-badge">MAL</span>
+      <span class="ext-go">${ic("globe")}</span></span>
+    <span class="ext-score">${d.score != null
+      ? `${ic("star", "f")}${d.score.toFixed(2)}<small>/ 10</small>`
+      : extScoreHtml(null)}</span>
+    <span class="ext-bar"><i style="width:${d.score != null ? Math.round(d.score * 10) : 0}%"></i></span>
+    <span class="ext-sub">${d.score != null
+      ? `${t("malScore")}${d.scoredBy ? " " + t("malScoredBy")(malFmt(d.scoredBy)) : ""}`
+      : t("malScoreNa")}${stats.length ? " · " + stats.map(esc).join(" · ") : ""}</span>
     <span class="mal-acts">
       <button class="btn s sm" data-a="ext-open" data-url="${esc(d.url)}">${ic("globe")}${t("malOpen")}</button>
       <button class="btn g sm" data-a="ext-open"
@@ -3390,7 +3451,8 @@ function vSeasonPage() {
         <div class="acts"><button class="btn p" data-a="watch" data-id="${esc(item.id)}"${playEp}>${ic("play")}${playLabel}</button>
         <button class="btn s" data-a="wl" data-id="${esc(item.id)}" aria-pressed="${inList(item.id)}">${ic(inList(item.id) ? "check" : "plus")}${inList(item.id) ? t("inLib") : t("addLib")}</button>
         <button class="rb ${inFavs(item.id) ? "on" : ""}" style="width:42px;height:42px;background:rgba(255,255,255,.09)" data-a="fav" data-id="${esc(item.id)}" aria-label="${t("favorite")}" aria-pressed="${inFavs(item.id)}">${ic("heart")}</button>
-        ${imdbLinkHtml(item)}</div>
+        </div>
+        ${extRatingsHtml(item)}
       </div></div>
     <div class="sec" id="sec-ep"><h3>${t("episodes")}
       <span style="display:flex;gap:6px;align-items:center">
@@ -3632,7 +3694,6 @@ async function vDetails(id, mediaType) {
       ${item.genres?.length ? `<div class="gen">${item.genres.map((g) => `<button data-a="dgenre" data-g="${esc(g)}">${esc(genreLabel(g))}</button>`).join("")}</div>` : ""}
       <p>${esc(item.overview || "")}</p>
       ${credits ? `<div class="credits">${credits}</div>` : ""}
-      ${item.rating ? `<div class="rt"><div class="sc2">${ic("star","f")}${esc(item.rating)}<small>/ 10</small></div></div>` : ""}
       <div class="acts"><button class="btn p" data-a="watch" data-id="${esc(id)}"${playEp}>${ic("play")}${playLabel}</button>
       ${item.trailer_youtube_id ? `<button class="btn s" data-a="trailer" data-id="${esc(id)}">${ic("film")}${t("watchTrailer")}</button>` : ""}
       <button class="btn s" data-a="dl" data-id="${esc(id)}"${playEp}>${ic("download")}${nx ? t("downloadEp") : t("download")}</button></div>
@@ -3644,8 +3705,8 @@ async function vDetails(id, mediaType) {
       <button class="btn s sm ${inWatched(id) ? "on" : ""}" data-a="watched" data-id="${esc(id)}" aria-pressed="${inWatched(id)}">${ic("eye")}${t("watchedList")}</button>`}
       <button class="btn s sm ${inFavs(id) ? "on" : ""}" data-a="fav" data-id="${esc(id)}" aria-pressed="${inFavs(id)}">${ic("heart")}${t("favorite")}</button>
       <button class="btn s sm ${inNotInt(id) ? "on" : ""}" data-a="notint" data-id="${esc(id)}" aria-pressed="${inNotInt(id)}">${ic("eyeOff")}${t("notInterested")}</button>
-      ${imdbLinkHtml(item)}</div>
-      ${isLikelyAnime(item) ? malBoxHtml(item) : ""}
+      </div>
+      ${extRatingsHtml(item)}
       ${inProg ? `<div class="dprog">${progressBar(inProg, "wide")}<small>${t("resume")}${inProg.label ? " · " + esc(inProg.label) : ""} · ${fmtTime(inProg.pos)}${inProg.dur ? " / " + fmtTime(inProg.dur) + " · " + t("timeLeft")(fmtTime(Math.max(0, inProg.dur - inProg.pos))) : ""}</small></div>` : ""}
       </div></div>
     <div class="dbody">
@@ -7586,8 +7647,8 @@ async function render() {
   requestAnimationFrame(() => renderLog(`render ${view} first paint`));
   v.scrollTop = 0;
   v.onscroll = null;
-  if (view === "details") { setupSpy(); loadCastPhotos(); loadMalBox(); loadCharacters(); loadRelated(); }
-  if (view === "season") loadRelated();
+  if (view === "details") { setupSpy(); loadCastPhotos(); loadMalBox(); loadImdbRating(); loadCharacters(); loadRelated(); }
+  if (view === "season") { loadRelated(); loadMalBox(); loadImdbRating(); }
   if (view === "library" || view === "profile") loadCastPhotos();
   if (view === "downloads") refreshDownloads();
   if (view === "extensions") {
