@@ -688,7 +688,7 @@ const LANGS=[
 const langName=(c)=>{const l=LANGS.find(x=>x[0]===c);return l?(settings.lang==="ar"?l[2]:`${l[1]} · ${l[2]}`):c;};
 const SETTINGS_DEFAULTS = { version: 1, lang: "en", startup: "home", collapsed: false,
   spoilers: true, spoilerBlurRestored: false, accent: "crimson", accentMigrated: false, density: "comfortable", reducedMotion: "auto",
-  spotlightRotate: true, episodeOpenMode: "cinematic", rememberPlaybackMode: false,
+  spotlightRotate: true, episodeOpenMode: "cinematic",
   quality: "auto", dubLang: "original", subLang: "ar",
   autoplayNext: true, skipIntro: true, playbackRate: 1, audio8d: false,
   audio8dIntensity: 70, defaultVolume: 100, rememberVolume: true,
@@ -4633,7 +4633,7 @@ const SECTION_KEYS = {
   general: ["lang", "startup", "collapsed", "spoilers"],
   appearance: ["accent", "density", "reducedMotion", "spotlightRotate"],
   content: ["seriesNavMode"],
-  playback: ["episodeOpenMode", "rememberPlaybackMode",
+  playback: ["episodeOpenMode",
     "quality", "dubLang", "subLang", "autoplayNext", "skipIntro",
     "playbackRate", "audio8d", "audio8dIntensity", "defaultVolume", "rememberVolume"],
   player: ["fullscreenOnPlay", "seekStep", "volumeStep", "controlsHideSec",
@@ -4858,8 +4858,6 @@ function settingsSection(sec, version, platform) {
         sSelect("episodeOpenMode", [["cinematic", t("modeCinematic")],
           ["watch", t("modeWatch")], ["fullscreen", t("modeFullscreen")]]),
         "cinematic watch page fullscreen"),
-      sRow(t("rememberMode"), t("rememberModeBody"),
-        sToggle("rememberPlaybackMode", t("rememberMode"))),
       sRow(t("defQuality"), "", sSelect("quality",
         [["auto", t("auto")], ["2160", "2160p"], ["1080", "1080p"], ["720", "720p"], ["480", "480p"]])),
       sRow(t("audio"), "", sSelect("dubLang",
@@ -5687,22 +5685,7 @@ let playerMode = null; // active presentation, kept while mini
 let nowPlaying = null; // { item, episode } the player is showing
 let autoPlayGen = 0; // closing/manual open cancels a running hunt
 let watchCtx = null; // { item, episode, season, similar, gen }
-const modeLabel = (m) => t(m === "watch" ? "modeWatch"
-  : m === "fullscreen" ? "modeFullscreen" : "modeCinematic");
-const modeIcon = (m) => m === "watch" ? "side" : m === "fullscreen" ? "full" : "film";
 const modeClass = () => "mode-" + (playerMode || "cinematic");
-const modeSwitchHtml = (iconOnly = false) =>
-  `<span class="pmode-seg" role="group" aria-label="${esc(t("episodeOpen"))}">${OPEN_MODES.map((m) =>
-    `<button class="${playerMode === m ? "on" : ""}" data-a="pmode" data-v="${m}"
-      aria-pressed="${playerMode === m}" title="${esc(modeLabel(m))}"
-      aria-label="${esc(modeLabel(m))}">${ic(modeIcon(m))}${iconOnly ? "" : `<span>${esc(modeLabel(m))}</span>`}</button>`).join("")}</span>`;
-function paintModeSwitchers() {
-  $$('[data-a="pmode"]').forEach((b) => {
-    const on = b.dataset.v === playerMode;
-    b.classList.toggle("on", on);
-    b.setAttribute("aria-pressed", String(on));
-  });
-}
 function applyWindowForMode(mode) {
   if (document.fullscreenElement) document.exitFullscreen?.().catch(() => {});
   if (mode === "fullscreen") setWindowFullscreen(true);
@@ -5808,7 +5791,6 @@ function paintWatchPage() {
     watchSlotRO.observe(slot);
   }
   syncWatchRect();
-  paintModeSwitchers();
 }
 // Fill in real details + recommendations around the already-playing
 // embedded player; only the info/side sections repaint, the player
@@ -5868,7 +5850,7 @@ function enterWatch(item, episode) {
     // season and recommendations exactly as they are.
     watchCtx.item = item; watchCtx.episode = episode;
     currentItem = item;
-    syncWatchRect(); paintModeSwitchers();
+    syncWatchRect();
     return;
   }
   const seasons = [...new Set((item.episodes || []).map((e) => e.season))].sort((a, b) => a - b);
@@ -5893,7 +5875,7 @@ function preparePlayerMode(mode, item, episode, opts = {}) {
   const el = $("#player");
   el.classList.remove("mode-cinematic", "mode-watch", "mode-fullscreen");
   el.classList.add("mode-" + mode);
-  if (opts.internal && playerMini) { paintModeSwitchers(); return; }
+  if (opts.internal && playerMini) return;
   playerMini = false;
   el.classList.remove("mini");
   if (mode === "watch") enterWatch(item, episode);
@@ -5908,23 +5890,7 @@ function preparePlayerMode(mode, item, episode, opts = {}) {
     }
   }
   applyWindowForMode(mode);
-  paintModeSwitchers();
   syncWatchRect();
-}
-// Mode switcher (player chrome + watch page header). Switching
-// never rebuilds the player, so playback continues in place; with
-// Remember on it also rewrites the opening-behaviour setting.
-function setPlayerMode(mode) {
-  mode = normOpenMode(mode);
-  if (!$("#player").classList.contains("show") || !nowPlaying) return;
-  if (mode === playerMode && !playerMini) return;
-  if (settings.rememberPlaybackMode && settings.episodeOpenMode !== mode) {
-    settings.episodeOpenMode = mode;
-    saveSettings();
-    logEvent(`setting episodeOpenMode = ${mode} (remembered)`);
-  }
-  if (playCtx) playCtx.mode = mode;
-  preparePlayerMode(mode, nowPlaying.item, nowPlaying.episode);
 }
 async function autoPlay(item, episode = null, opts = {}) {
   closeTrailerModal(); closeModal();
@@ -6245,7 +6211,6 @@ function renderEmbedPlayer(item, url, opts = {}) {
       <button class="pib nb" id="p-fs" aria-label="${t("fullscreen")}" title="${t("fullscreen")}">${ic("full")}</button>
     </div></div>
     <div class="pmenu moremenu" id="p-moremenu" hidden>
-      <h6>${t("episodeOpen")}</h6>${modeSwitchHtml(false)}
       ${opts.candidates ? `<button class="mrow" id="p-sources">${ic("layers")}<span>${t("sources")}</span></button>` : ""}
       <button class="mrow" id="p-8d-embed">${ic("gauge")}<span>8D</span></button>
     </div>${miniBarHtml(item, true)}`;
@@ -6396,7 +6361,6 @@ function renderVideoPlayer(item, url, opts = {}) {
       </div>
     </div>
     <div class="pmenu moremenu" id="p-moremenu" hidden>
-      <h6>${t("episodeOpen")}</h6>${modeSwitchHtml(false)}
       ${opts.candidates && opts.candIdx + 1 < opts.candidates.length ? `<button class="mrow accent" id="p-next">${ic("next")}<span>${t("nextServer")}</span></button>` : ""}
       ${opts.candidates ? `<button class="mrow" id="p-sources">${ic("layers")}<span>${t("sources")}</span></button>` : ""}
       <button class="mrow" id="p-quality" hidden>${ic("gauge")}<span>${t("defQuality")}</span><b id="p-qlabel"></b></button>
@@ -7713,7 +7677,6 @@ document.addEventListener("click", async (e) => {
       autoPlay(currentItem, { ...ep, label: `S${ep.season} E${ep.episode}` },
         view === "watch" ? { mode: "watch" } : {});
     },
-    pmode: () => { setPlayerMode(el.dataset.v); el.blur?.(); },
     stream: async () => {
       const st = streamPool[+el.dataset.i];
       if (!st?.url || !sourcesCtx) return;

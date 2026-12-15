@@ -730,13 +730,7 @@ body.density-compact .grp{margin-bottom:12px}
 .as8d .ssrow{display:flex;align-items:center;gap:10px}
 .as8d .ssrow input[type=range]{flex:1;width:auto}
 
-/* episode opening behaviour: mode switcher + watch page */
-.pmode-seg{display:inline-flex;flex:none;background:rgba(20,20,22,.78);border:1px solid rgba(255,255,255,.16);border-radius:999px;padding:3px;gap:2px;backdrop-filter:blur(8px)}
-.pmode-seg button{height:30px;padding:0 12px;border:0;background:none;border-radius:999px;color:#c9c5c6;font-weight:700;font-size:12.5px;display:inline-flex;align-items:center;gap:7px;transition:background var(--t),color var(--t);white-space:nowrap}
-.pmode-seg button svg{width:16px;height:16px}
-.pmode-seg button:hover{color:#fff}
-.pmode-seg button.on{background:var(--red);color:#fff}
-.pl .pmode-seg button{height:28px;padding:0 9px}
+/* episode opening behaviour: watch page */
 .watch-wrap{max-width:1560px;margin:0 auto}
 .watch-head{display:flex;align-items:center;gap:14px;margin-bottom:18px}
 .watch-head-title{font-size:15px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -783,7 +777,7 @@ body.density-compact .grp{margin-bottom:12px}
 .pl.mode-watch.embed .top{padding:10px 12px}
 .pl:fullscreen{left:0!important;top:0!important;width:100%!important;height:100%!important;border-radius:0;clip-path:none!important}
 @media(max-width:1180px){.watch-grid{grid-template-columns:minmax(0,1fr)}.watch-side{position:static;max-height:none;overflow:visible}}
-@media(max-width:720px){.watch-head{flex-wrap:wrap}.watch-info h1{font-size:24px}.watch-side .er .th{width:96px}.pmode-seg button{padding:0 9px}.pmode-seg button span{display:none}.pl .pmode-seg button span{display:none}}
+@media(max-width:720px){.watch-head{flex-wrap:wrap}.watch-info h1{font-size:24px}.watch-side .er .th{width:96px}}
 
 /* Watched / Not Interested / Favorite Characters / Anime rows */
 .po .top{gap:6px}
@@ -875,14 +869,9 @@ img.deferred-art{background:transparent}
 .plb.accent:hover{background:var(--red2,var(--red))}
 .ptitle{max-width:220px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:13px;font-weight:700;color:#e4e0e1;padding-inline:6px}
 .psep{width:1px;height:24px;background:rgba(255,255,255,.16);margin-inline:2px;flex:none}
-.pl .crow .pmode-seg{display:inline-flex;gap:2px;background:rgba(255,255,255,.06);border-radius:999px;padding:3px}
-.pl .crow .pmode-seg button{display:inline-flex;align-items:center;gap:6px;height:28px;padding:0 9px;border:0;border-radius:999px;background:none;color:#cfcacc;font:600 12.5px inherit;cursor:pointer;white-space:nowrap}
-.pl .crow .pmode-seg button svg{width:16px;height:16px}
-.pl .crow .pmode-seg button.on{background:var(--red);color:#fff}
 @media(max-width:1100px){.ptitle{display:none}}
-@media(max-width:900px){.plb span:last-child{display:none}.plb{padding:0 10px}.pl .crow .pmode-seg button span{display:none}}
+@media(max-width:900px){.plb span:last-child{display:none}.plb{padding:0 10px}}
 .pl.mode-watch.embed .ctl.embed-ctl{padding:36px 12px 8px}
-.pl .crow .pmode-seg{margin-inline:4px}
 .pl.mode-watch .crow #p-bookmark,.pl.mode-watch .crow #p-mini{display:none}
 @media(max-width:900px){.pl .crow #p-bookmark,.pl .crow #p-mini{display:none}.pl .crow .tm{display:none}}
 
@@ -923,10 +912,6 @@ img.deferred-art{background:transparent}
 .pl .pmenu.moremenu{bottom:92px;inset-inline-end:20px;z-index:31;min-width:248px;padding:8px}
 .pl .pmenu.moremenu[hidden]{display:none}
 .pl.idle.on .pmenu.moremenu{opacity:0;pointer-events:none}
-.pl .moremenu .pmode-seg{display:flex;background:rgba(255,255,255,.06);border-radius:10px;padding:3px;margin:2px 4px 8px}
-.pl .moremenu .pmode-seg button{flex:1;display:inline-flex;align-items:center;justify-content:center;gap:6px;height:34px;border:0;border-radius:8px;background:none;color:#cfcacc;font:600 12.5px inherit;cursor:pointer}
-.pl .moremenu .pmode-seg button svg{width:16px;height:16px}
-.pl .moremenu .pmode-seg button.on{background:var(--red);color:#fff}
 .pl .moremenu .mrow{display:flex;align-items:center;gap:12px;width:100%;height:42px;border:0;background:none;color:#fff;padding:0 12px;border-radius:9px;font:600 14px inherit;cursor:pointer;text-align:start}
 .pl .moremenu .mrow:hover{background:rgba(255,255,255,.1)}
 .pl .moremenu .mrow svg{width:20px;height:20px;flex:none}
