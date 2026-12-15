@@ -2250,6 +2250,28 @@ function paintResults() {
     : EXP.done
     ? (a.length && !q ? `<div class="loadmore">${t("endCatalog")}</div>` : "")
     : `<div class="loadmore" id="sentinel">${EXP.loading ? t("loadingMore") : ""}</div>`;
+  // Append-only fast path for infinite scroll: when the new result
+  // list extends what is already painted (same filters, next page),
+  // append just the new cards. Replacing #results wholesale on every
+  // page collapsed the scroll height, clamped scrollTop and looked
+  // like the page refreshed itself at the end.
+  const grid = el.querySelector(":scope > .grid");
+  if (grid && D.mode === "grid" && a.length) {
+    const shown = [...grid.querySelectorAll(":scope > .mc")].map((c) => normHistId(c.dataset.id));
+    const want = uniqItems(hideNotInt(a));
+    const wantIds = want.map((i) => normHistId(i.id));
+    if (shown.length && shown.every((id, k) => wantIds[k] === id)) {
+      const fresh = want.slice(shown.length);
+      if (fresh.length) grid.insertAdjacentHTML("beforeend", fresh.map(card).join(""));
+      const oldTail = el.querySelector(":scope > .loadmore");
+      if (oldTail) oldTail.outerHTML = tail; else el.insertAdjacentHTML("beforeend", tail);
+      scheduleArtwork(el);
+      setupSentinel();
+      return;
+    }
+  }
+  const viewEl = $("#view"), keepScroll = viewEl?.scrollTop || 0;
+  el.style.minHeight = el.offsetHeight ? el.offsetHeight + "px" : "";
   el.innerHTML = (!a.length && EXP.done && !pending
     ? Empty("search", t("noMatch"), t("noMatchBody"), `<button class="btn p sm" data-a="reset">${t("clearFilters")}</button>`)
     : D.mode === "grid" ? Grid(a)
@@ -2257,6 +2279,9 @@ function paintResults() {
         <div class="th">${art(i)}</div><div class="tx"><b>${esc(i.title)}</b>
         <div style="margin-top:3px">${meta(i)}</div><p>${esc(i.overview || "")}</p></div>
         ${wlBtn(i)}<button class="btn p sm" data-a="watch" data-id="${esc(i.id)}">${ic("play")}${t("watchNow")}</button></div>`).join("")) + tail;
+  if (viewEl && keepScroll) viewEl.scrollTop = keepScroll;
+  requestAnimationFrame(() => { el.style.minHeight = ""; });
+  scheduleArtwork(el);
   setupSentinel();
 }
 

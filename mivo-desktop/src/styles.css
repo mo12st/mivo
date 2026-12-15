@@ -822,6 +822,6 @@ body.density-compact .grp{margin-bottom:12px}
 .spot-lite{height:auto;min-height:230px;background:linear-gradient(120deg,#28282D,#101012 70%)}
 .spot-lite .sc{position:relative;width:min(640px,100%);padding:34px clamp(24px,4vw,52px)}
 .rail{}
-.lazy-rail{min-height:64px}
+.lazy-rail{min-height:calc(var(--card-w)*1.5 + 150px)}
 
 img.deferred-art{background:transparent}
