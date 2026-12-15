@@ -432,6 +432,10 @@ function logEvent(msg) {
   mivoLog.push(`${new Date().toISOString()} ${String(msg).slice(0, 300)}`);
   if (mivoLog.length > 200) mivoLog.splice(0, mivoLog.length - 200);
 }
+// Render breadcrumbs in crash.log: on the Core 2 Duo the process died
+// while painting home posters with no JS error, so each render stage
+// and poster-queue milestone is logged (throttled by the callers).
+const renderLog = (msg) => { try { invoke?.("app_log", { level: "render", message: msg }); } catch { /* best-effort */ } };
 window.addEventListener("error", (e) => logEvent("error: " + (e.message || e.type)));
 window.addEventListener("unhandledrejection", (e) => logEvent("rejection: " + (e.reason?.message || e.reason)));
 // Effective Google credentials: user override if set, else built-in default.
@@ -1044,13 +1048,17 @@ const phGrad = (title) => {
   for (const c of String(title || "mivo")) h = (h * 31 + c.codePointAt(0)) >>> 0;
   return PH_GRADS[h % PH_GRADS.length];
 };
-const metahubVariants = (url) => {
+const metahubVariants = (url, backdrop) => {
   const m = String(url || "").match(/^(https?:\/\/)(?:images|live)\.metahub\.space\/(poster|background|logo)\/(small|medium|large)\/(tt\d+)\/img(.*)$/);
   if (!m) return [];
   const [, scheme, kind, , id, rest] = m;
   const out = [];
-  for (const host of ["images.metahub.space", "live.metahub.space"])
-    for (const size of ["large", "medium", "small"])
+  // Ultra-light (Core 2 Duo): posters decode the SMALL metahub size
+  // first (~176px card), backdrops medium. Large is only a last
+  // fallback if small/medium 404 — never the first decode.
+  const sizes = backdrop ? ["medium", "small", "large"] : ["small", "medium", "large"];
+  for (const size of sizes)
+    for (const host of ["images.metahub.space", "live.metahub.space"])
       out.push(`${scheme}${host}/${kind}/${size}/${id}/img${rest}`);
   return out;
 };
@@ -1060,12 +1068,12 @@ const artCandidates = (i, backdrop) => {
     : [i.poster_url, i.backdrop_url, i.logo_url];
   const out = [];
   const push = (u) => { if (u && !out.includes(u)) out.push(u); };
-  for (const f of fields) { push(f); metahubVariants(f).forEach(push); }
+  for (const f of fields) { const v = metahubVariants(f, backdrop); if (v.length) v.forEach(push); else push(f); }
   const tt = String(i.id || "").match(/tt\d+/)?.[0];
   if (tt) {
     const kinds = backdrop ? ["background", "poster", "logo"] : ["poster", "background", "logo"];
     for (const kind of kinds)
-      for (const size of ["large", "medium", "small"])
+      for (const size of (backdrop ? ["medium", "small", "large"] : ["small", "medium", "large"]))
         push(`https://images.metahub.space/${kind}/${size}/${tt}/img`);
   }
   return out;
@@ -1084,11 +1092,86 @@ window.imgFallback = (el) => {
     document.querySelector(".logo-fallback")?.removeAttribute("hidden");
   el.remove();
 };
+// Deferred artwork: first paint is text/placeholder cards only — no
+// <img src> in the initial HTML at all. Posters enter a queue when
+// near the viewport and load staggered, max 4 concurrent, small size
+// first. On the Core 2 Duo, dozens of simultaneous poster decodes
+// during home paint killed the WebView2 renderer (boot complete,
+// then close, no JS error).
 const artImg = (i, backdrop, cls = "") => {
   const [first, ...rest] = artCandidates(i, backdrop);
   if (!first) return "";
-  return `<img${cls ? ` class="${cls}"` : ""} loading="lazy" decoding="async" fetchpriority="low" src="${esc(first)}" alt="" data-fallbacks="${esc(JSON.stringify(rest))}" onload="this.classList.add('ok')" onerror="imgFallback(this)">`;
+  return `<img class="deferred-art${cls ? " " + cls : ""}" loading="lazy" decoding="async" fetchpriority="low" alt="" data-src="${esc(first)}" data-fallbacks="${esc(JSON.stringify(rest))}">`;
 };
+const ART_MAX = 4, ART_STAGGER_MS = 150;
+let artQueue = [], artActive = 0, artLoaded = 0, artFailed = 0, artTimer = null, artIO = null;
+function artPump() {
+  if (artTimer || artActive >= ART_MAX) return;
+  const next = artQueue.findIndex((el) => el.isConnected && el.dataset.src);
+  if (next < 0) {
+    artQueue = artQueue.filter((el) => el.isConnected && el.dataset.src);
+    if (!artQueue.length && !artActive && (artLoaded || artFailed))
+      renderLog(`posters drained loaded=${artLoaded} failed=${artFailed}`);
+    return;
+  }
+  const el = artQueue.splice(next, 1)[0];
+  artActive++;
+  let settled = false;
+  const done = (ok) => {
+    if (settled) return; settled = true; artActive--;
+    if (ok) { artLoaded++; if (artLoaded === 1 || artLoaded % 12 === 0) renderLog(`posters loaded=${artLoaded} active=${artActive} queued=${artQueue.length}`); }
+    else artFailed++;
+    artPump();
+  };
+  el.onload = () => { el.classList.add("ok"); done(true); };
+  el.onerror = () => {
+    let rest = [];
+    try { rest = JSON.parse(el.dataset.fallbacks || "[]"); } catch { /* none */ }
+    if (rest.length && el.isConnected) {
+      el.dataset.fallbacks = JSON.stringify(rest.slice(1));
+      el.src = rest[0]; // same queue slot, next candidate
+      return;
+    }
+    if (el.classList.contains("dlogo"))
+      document.querySelector(".logo-fallback")?.removeAttribute("hidden");
+    el.remove(); done(false);
+  };
+  el.src = el.dataset.src;
+  delete el.dataset.src;
+  // Stagger starts so decodes never land in one burst.
+  artTimer = setTimeout(() => { artTimer = null; artPump(); }, ART_STAGGER_MS);
+  if (artActive < ART_MAX) artPump();
+}
+function scheduleArtwork(root = document) {
+  const imgs = root.querySelectorAll?.("img.deferred-art[data-src]:not([data-queued])") || [];
+  if (!imgs.length) return;
+  if (!artIO && "IntersectionObserver" in window) {
+    artIO = new IntersectionObserver((entries) => {
+      let added = 0;
+      for (const en of entries) {
+        if (!en.isIntersecting) continue;
+        artIO.unobserve(en.target);
+        if (en.target.isConnected && en.target.dataset.src) { artQueue.push(en.target); added++; }
+      }
+      if (added) { renderLog(`posters queued +${added} total=${artQueue.length} active=${artActive}`); artPump(); }
+    }, { rootMargin: "120px" });
+  }
+  imgs.forEach((el) => {
+    el.dataset.queued = "1";
+    if (artIO) artIO.observe(el); else artQueue.push(el);
+  });
+  if (!artIO) artPump();
+}
+// Any later DOM insertion (lazy rails, discover pages, modals,
+// details) gets its posters queued the same staggered way.
+let artScanTimer = null;
+new MutationObserver((ms) => {
+  const hit = ms.some((m) => [...m.addedNodes].some((n) => n.nodeType === 1
+    && (n.matches?.("img.deferred-art") || n.querySelector?.("img.deferred-art"))));
+  if (!hit) return;
+  clearTimeout(artScanTimer);
+  artScanTimer = setTimeout(() => scheduleArtwork(document), 30);
+}).observe(document.body, { childList: true, subtree: true });
 const art = (i, backdrop) => {
   const [g1, g2] = phGrad(i.title);
   return `<div class="art"><div class="art-ph" style="--ph1:${g1};--ph2:${g2}" aria-hidden="true">
@@ -1130,8 +1213,9 @@ function dropLibraryCard(id, rails = ["watchlist", "mylist"]) {
     const box = c.parentElement;
     c.remove();
     if (box?.classList.contains("car") && !box.children.length) {
+      const wrap = box.closest(".rail");
       if (box.previousElementSibling?.classList.contains("rh")) box.previousElementSibling.remove();
-      box.remove();
+      box.remove(); wrap?.remove();
     }
   });
 }
@@ -1143,8 +1227,9 @@ function dropCards(id) {
     const box = c.parentElement;
     c.remove();
     if (box?.classList.contains("car") && !box.children.length) {
+      const wrap = box.closest(".rail");
       if (box.previousElementSibling?.classList.contains("rh")) box.previousElementSibling.remove();
-      box.remove();
+      box.remove(); wrap?.remove();
     }
   });
 }
@@ -1179,13 +1264,13 @@ const hideNotInt = (items) => { const hide = notIntIds();
   return hide.size ? items.filter((i) => !hide.has(normHistId(i.id))) : items; };
 const Grid = (items, rail, showHidden = false) => `<div class="grid"${rail ? ` data-rail="${rail}"` : ""}>${uniqItems(showHidden ? items : hideNotInt(items)).map(card).join("")}</div>`;
 function Carousel(title, items, o = {}) {
-  items = uniqItems(o.showHidden ? items : hideNotInt(items)).slice(0, o.cap || 12);
+  items = uniqItems(o.showHidden ? items : hideNotInt(items)).slice(0, o.cap || 8); // ultra-light cap
   if (!items.length) return "";
-  return `<div class="rh"><div><h2>${esc(title)}</h2>${o.sub ? `<span class="rsub">${esc(o.sub)}</span>` : ""}</div><div class="ra">
+  return `<section class="rail"><div class="rh"><div><h2>${esc(title)}</h2>${o.sub ? `<span class="rsub">${esc(o.sub)}</span>` : ""}</div><div class="ra">
     ${o.all ? `<button class="btn g sm" data-a="nav" data-to="${o.all}"${o.cat ? ` data-cat="${o.cat}"` : ""}${o.genre ? ` data-genre="${esc(o.genre)}"` : ""}>${t("seeAll")}</button>` : ""}
     <button class="ib" data-a="car" data-d="-1" aria-label="Previous"><span class="flip">${ic("chevL")}</span></button>
     <button class="ib" data-a="car" data-d="1" aria-label="Next"><span class="flip">${ic("chevR")}</span></button></div></div>
-    <div class="car"${o.rail ? ` data-rail="${o.rail}"` : ""}>${items.map((i) => card(i, o.match?.get(i.id))).join("")}</div>`;
+    <div class="car"${o.rail ? ` data-rail="${o.rail}"` : ""}>${items.map((i) => card(i, o.match?.get(i.id))).join("")}</div></section>`;
 }
 const Empty = (icon, h, p, btn = "") => `<div class="es"><div class="ei">${ic(icon)}</div><h3>${esc(h)}</h3><p>${esc(p)}</p>${btn}</div>`;
 function toast(msg, icon = "check") {
@@ -1522,31 +1607,32 @@ const monthLabel = (d) => d.toLocaleDateString(
 // ---------- views ----------
 const railItems = (title) => home?.rails.find((r) => r.title === title)?.items || [];
 function vHome() {
-  const spot = hideNotInt(allItems.filter((i) => i.overview && (i.backdrop_url || i.poster_url))).slice(0, 4);
-  const hist = continueWatching(12);
-  const byRating = [...allItems].sort((a, b) => ratingNum(b) - ratingNum(a));
-  const recent = [...allItems].sort((a, b) => yearNum(b) - yearNum(a)).slice(0, 12);
-  const html = spot.length ? `<section class="spot" id="spot">${spot.map((i, k) => `
-    <div class="slide ${k === spIdx % spot.length ? "on" : ""}">${art(i, true)}<div class="shade"></div>
+  renderLog(`home build start items=${allItems.length}`);
+  // Ultra-light hero: ONE featured title, text only — no backdrop
+  // image, no slides/dots/rotation. The backdrop decode + 4 stacked
+  // slides were part of the renderer death on the Core 2 Duo.
+  const spot = hideNotInt(allItems.filter((i) => i.overview)).slice(0, 1);
+  const hist = continueWatching(8);
+  const byRating = [...allItems].sort((a, b) => ratingNum(b) - ratingNum(a)).slice(0, 8);
+  const recent = [...allItems].sort((a, b) => yearNum(b) - yearNum(a)).slice(0, 8);
+  const i = spot[0];
+  const html = i ? `<section class="spot spot-lite" id="spot">
       <div class="sc"><div class="tagrow"><span class="tag">${t("featured")}</span><span>${kindLabel(i)}</span></div>
       <h1>${esc(i.title)}</h1>${meta(i)}<p>${esc(i.overview || "")}</p>
       <div class="acts"><button class="btn p" data-a="watch" data-id="${esc(i.id)}">${ic("play")}${t("watchNow")}</button>
       <button class="btn s" data-a="open" data-id="${esc(i.id)}" data-type="${esc(i.media_type)}">${ic("info")}${t("moreDetails")}</button>
-      <button class="btn s" data-a="wl" data-id="${esc(i.id)}" aria-pressed="${inList(i.id)}">${ic(inList(i.id) ? "check" : "plus")}${inList(i.id) ? t("inLib") : t("addLib")}</button></div></div></div>`).join("")}
-    <div class="dots">${spot.map((_, k) => `<button class="${k === spIdx % spot.length ? "on" : ""}" data-a="spot" data-i="${k}" aria-label="Slide ${k + 1}"></button>`).join("")}</div></section>` : "";
+      <button class="btn s" data-a="wl" data-id="${esc(i.id)}" aria-pressed="${inList(i.id)}">${ic(inList(i.id) ? "check" : "plus")}${inList(i.id) ? t("inLib") : t("addLib")}</button></div></div></section>` : "";
   // Personalized rows, all from real signals; each renders only when
   // the data behind it exists. Dedupe across rows via `used`.
   const aff = affinity();
   const used = new Set([...aff.sig.values()].filter((x) => x.watched)
     .map((x) => normHistId(x.item.id)));
-  myList().forEach((i) => used.add(normHistId(i.id)));
+  myList().forEach((x) => used.add(normHistId(x.id)));
   notIntIds().forEach((id) => used.add(id));
-  watchedItems().forEach((i) => used.add(normHistId(i.id)));
-  // Because rows first (they are seed-specific), then Top Picks
-  // fills from what is left — display order is the reverse.
-  const because = aff.ready ? becauseRows(aff, used) : [];
+  watchedItems().forEach((x) => used.add(normHistId(x.id)));
+  const because = aff.ready ? becauseRows(aff, used).slice(0, 1) : [];
   const picks = topPicks(aff, used);
-  picks.forEach(({ i }) => used.add(normHistId(i.id)));
+  picks.forEach(({ i: x }) => used.add(normHistId(x.id)));
   const monthSt = historyList().length
     ? watchStats(monthEntries(wrappedMonth()), aff) : null;
   const wrappedCard = monthSt?.sessions ? `<section class="wrap-card">
@@ -1556,29 +1642,35 @@ function vHome() {
       <button class="btn p" data-a="nav" data-to="wrapped">${t("viewWrapped")}</button>
       <button class="btn s" data-a="nav" data-to="taste">${ic("dna")}${t("tasteDna")}</button>
     </section>` : "";
-  return html
-    + Carousel(t("contWatch"), hist)
-    + Carousel(t("topPicks"), picks.map(({ i }) => i),
-        { sub: t("topPicksSub"), match: new Map(picks.map(({ i, m }) => [i.id, m.pct])) })
-    + because.map(({ seed, items }) => Carousel(t("becauseWatched")(seed.title),
+  // DOM budget: max 5 rails / 40 cards in first paint (was ~12 rails
+  // x 12 cards + 16 lazy placeholders x 6 skeletons). More content
+  // arrives via lazy rails on scroll and the See-All pages.
+  let budget = 40, railCount = 0;
+  const add = (title, items, opts = {}) => {
+    if (railCount >= 5 || budget <= 0 || !items?.length) return "";
+    const cap = Math.min(8, budget);
+    const out = Carousel(title, items, { ...opts, cap });
+    if (out) { railCount++; budget -= cap; }
+    return out;
+  };
+  const body = add(t("contWatch"), hist)
+    + add(t("topPicks"), picks.map(({ i: x }) => x),
+        { sub: t("topPicksSub"), match: new Map(picks.map(({ i: x, m }) => [x.id, m.pct])) })
+    + because.map(({ seed, items }) => add(t("becauseWatched")(seed.title),
         items, { match: matchMap(aff, items) })).join("")
-    + Carousel(t("myList"), myList(), { all: "library", rail: "mylist" })
-    + wrappedCard
-    + Carousel(t("trending"), byRating.slice(0, 12), { all: "discover" })
-    + Carousel(t("popMovies"), railItems("Trending Movies"), { all: "movies" })
-    + Carousel(t("popTv"), railItems("Trending Series"), { all: "tv" })
-    + Carousel(t("animeColl"), railItems("Anime"), { all: "anime" })
-    + Carousel(t("recent"), recent, { all: "discover" })
-    + Carousel(railTitle("Action Movies"), railItems("Action Movies"), { all: "movies", genre: "Action" })
-    + Carousel(railTitle("Comedy Movies"), railItems("Comedy Movies"), { all: "movies", genre: "Comedy" })
-    + Carousel(railTitle("Horror Movies"), railItems("Horror Movies"), { all: "movies", genre: "Horror" })
-    + Carousel(railTitle("Sci-Fi Movies"), railItems("Sci-Fi Movies"), { all: "movies", genre: "Sci-Fi" })
-    + Carousel(railTitle("Thriller Movies"), railItems("Thriller Movies"), { all: "movies", genre: "Thriller" })
-    + Carousel(railTitle("Drama Series"), railItems("Drama Series"), { all: "tv", genre: "Drama" })
-    + LAZY_RAILS.map((r) => `<div class="lazy-rail" data-title="${esc(r.title)}" data-type="${r.type}" data-genre="${esc(r.genre)}">
-        <div class="rh"><h2>${esc(railTitle(r.title))}</h2></div>
-        <div class="skrow">${'<div class="sk skc"></div>'.repeat(6)}</div></div>`).join("")
-
+    + add(t("myList"), myList(), { all: "library", rail: "mylist" })
+    + (railCount < 5 ? wrappedCard : "")
+    + add(t("trending"), byRating, { all: "discover" })
+    + add(t("popMovies"), railItems("Trending Movies"), { all: "movies" })
+    + add(t("popTv"), railItems("Trending Series"), { all: "tv" })
+    + add(t("animeColl"), railItems("Anime"), { all: "anime" })
+    + add(t("recent"), recent, { all: "discover" })
+    + add(railTitle("Action Movies"), railItems("Action Movies"), { all: "movies", genre: "Action" });
+  // Lazy placeholders: header only, no skeleton cards, max 6.
+  const lazy = LAZY_RAILS.slice(0, 6).map((r) => `<section class="rail lazy-rail" data-title="${esc(r.title)}" data-type="${r.type}" data-genre="${esc(r.genre)}">
+        <div class="rh"><h2>${esc(railTitle(r.title))}</h2></div></section>`).join("");
+  renderLog(`home build done rails=${railCount} cards<=${40 - budget} lazy=6 hero=${i ? 1 : 0}`);
+  return html + body + lazy;
 }
 const LAZY_RAILS = [
   { title: "Drama Series", type: "series", genre: "Drama", all: "tv" },
@@ -1606,15 +1698,18 @@ function setupLazyRails() {
       if (!en.isIntersecting) continue;
       io.unobserve(en.target);
       const el = en.target, spec = LAZY_RAILS.find((r) => r.title === el.dataset.title);
+      renderLog("lazy rail fetch " + spec.title);
       invoke("get_catalog_page", { mediaType: spec.type, genre: spec.genre, skip: 0, search: null })
         .then((items) => {
           mergeItems(items);
-          el.outerHTML = Carousel(railTitle(spec.title), items.slice(0, 18),
+          el.outerHTML = Carousel(railTitle(spec.title), items.slice(0, 8),
             { all: spec.all, genre: spec.genre });
+          renderLog("lazy rail rendered " + spec.title);
+          scheduleArtwork($("#view"));
         })
         .catch(() => el.remove());
     }
-  }, { root: $("#view"), rootMargin: "200px" });
+  }, { root: $("#view"), rootMargin: "80px" });
   els.forEach((el) => io.observe(el));
 }
 function startSpot() {
@@ -5513,7 +5608,11 @@ async function render() {
   else if (view === "downloads") h = vDownloads();
   else if (view === "extensions") h = vExtensions();
   else if (view === "settings") h = await vSettings();
+  renderLog(`render ${view} html=${h.length} start`);
   v.innerHTML = h;
+  renderLog(`render ${view} dom nodes=${v.querySelectorAll("*").length} cards=${v.querySelectorAll(".mc").length} posters=${v.querySelectorAll("img.deferred-art").length}`);
+  scheduleArtwork(v);
+  requestAnimationFrame(() => renderLog(`render ${view} first paint`));
   v.scrollTop = 0;
   v.onscroll = null;
   if (view === "details") { setupSpy(); loadCastPhotos(); }
@@ -6170,8 +6269,10 @@ function initTitlebar() { document.querySelector("#titlebar")?.remove(); }
 
 // ---------- boot ----------
 function skeleton() {
-  $("#view").innerHTML = `<div class="vin"><div class="sk skspot"></div>
-    <div class="rh"><h2>&nbsp;</h2></div><div class="skrow">${'<div class="sk skc"></div>'.repeat(6)}</div></div>`;
+  renderLog("skeleton paint");
+  $("#view").innerHTML = `<div class="vin"><section class="spot spot-lite"><div class="sc">
+    <div class="tagrow"><span class="tag">MIVO</span></div><h1>&nbsp;</h1><p>${t("loadingMore")}</p>
+    </div></section></div>`;
 }
 async function load() {
   renderSide(); renderTop();
@@ -6182,7 +6283,7 @@ async function load() {
   skeleton();
   try {
     const cached = store("mivo-home-cache", null);
-    if (cached?.rails?.length) { home = cached; allItems = home.rails.flatMap((r) => r.items); render(); }
+    if (cached?.rails?.length) { home = cached; allItems = home.rails.flatMap((r) => r.items); renderLog("home cache render"); render(); }
   } catch { /* cache is best-effort */ }
   try {
     home = await bootTimeout(invoke("get_home"), 5000, "get_home");
@@ -6190,6 +6291,7 @@ async function load() {
     const seen = new Set();
     allItems = home.rails.flatMap((r) => r.items).filter((i) => !seen.has(i.id) && seen.add(i.id));
     view = ["home", "discover", "library"].includes(settings.startup) ? settings.startup : "home";
+    renderLog("home fresh render view=" + view);
     try { render(); } catch (e) {
       window.__mivoBootError?.("render failed: " + (e?.stack || e));
       throw e;
