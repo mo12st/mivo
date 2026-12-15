@@ -4104,7 +4104,7 @@ async function vDetails(id, mediaType) {
     .filter(([, v]) => v?.length)
     .map(([k, v]) => `<div class="credit"><small>${k}</small><b>${esc(v.join(", "))}</b></div>`).join("");
   return `<div class="vin dwrap">
-    <div class="dback"><div class="dback-in">${art(item, true, true)}</div></div>
+    <div class="dback"><div class="dback-in">${art(item, true, true)}</div>${item.trailer_youtube_id ? `<button class="dbanner-trailer" data-a="trailer" data-id="${esc(id)}" aria-label="${t("watchTrailer")}"><span class="dbanner-trailer-ic">${ic("play")}</span><span>${t("watchTrailer")}</span></button>` : ""}</div>
     <div class="dtop"><button class="btn s sm" data-a="back"><span class="flip">${ic("chevL")}</span>${t("back")}</button></div>
     <div class="dmain"><div class="dposter">${art(item, false, true)}</div>
       <div class="dinfo"><div class="tagrow"><span>${kindLabel(item)}</span>${item._relationKind ? `<span class="rel-tag">${esc(relationLabel(item._relationKind))} · ${t("independentWork")}</span>` : ""}${item.status ? `<span>${esc(item.status)}</span>` : ""}${(() => {
