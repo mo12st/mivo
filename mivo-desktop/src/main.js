@@ -1413,7 +1413,7 @@ window.imgFallback = (el) => {
 };
 // Deferred artwork: first paint is text/placeholder cards only — no
 // <img src> in the initial HTML at all. Posters enter a queue when
-// near the viewport and load staggered, max 4 concurrent, small size
+// near the viewport and load staggered, max 2 concurrent, small size
 // first. On the Core 2 Duo, dozens of simultaneous poster decodes
 // during home paint killed the WebView2 renderer (boot complete,
 // then close, no JS error).
@@ -1422,10 +1422,20 @@ const artImg = (i, backdrop, cls = "") => {
   if (!first) return "";
   return `<img class="deferred-art${cls ? " " + cls : ""}" loading="lazy" decoding="async" fetchpriority="low" alt="" data-src="${esc(first)}" data-fallbacks="${esc(JSON.stringify(rest))}">`;
 };
-const ART_MAX = 4, ART_STAGGER_MS = 150;
+const ART_MAX = 2, ART_STAGGER_MS = 600;
+// v0.6.3: no poster decode at all in the first seconds after boot —
+// v0.6.2 died right after poster #1. Placeholder cards paint first;
+// posters trickle in after the shell has settled.
+const ART_NOT_BEFORE = Date.now() + 5000;
 let artQueue = [], artActive = 0, artLoaded = 0, artFailed = 0, artTimer = null, artIO = null;
 function artPump() {
   if (artTimer || artActive >= ART_MAX) return;
+  const waitMs = ART_NOT_BEFORE - Date.now();
+  if (waitMs > 0) {
+    artTimer = setTimeout(() => { artTimer = null;
+      renderLog("posters start (boot delay over)"); artPump(); }, waitMs);
+    return;
+  }
   const next = artQueue.findIndex((el) => el.isConnected && el.dataset.src);
   if (next < 0) {
     artQueue = artQueue.filter((el) => el.isConnected && el.dataset.src);
@@ -6781,8 +6791,9 @@ afterPaint(async () => {
   // Content first; downloads/Google/episode checks trail behind and
   // never gate the home screen. v0.6.0: they also no longer compete
   // with load() — each starts after load settles, separated by
-  // yields, and the hls.js warmup (a ~500KB script parse) waits for
-  // idle time instead of landing mid-load on the Core 2 Duo.
+  // yields. hls.js is NEVER warmed up: v0.6.2 died right after
+  // "hls warmup start" + first poster, so the ~500KB script loads
+  // only when Play is pressed (openPlayer -> ensureHls).
   const loadDone = bootStep("load", () => load().finally(() => {
     window.__mivoBooted = true;
     bootLog("boot complete");
@@ -6796,6 +6807,5 @@ afterPaint(async () => {
       await yieldMain();
       bootStep("episodes", () => checkNewEpisodes(false));
     }
-    idleMain(() => { phaseLog("hls warmup start"); ensureHls(15000); }, 5000);
   });
 });
