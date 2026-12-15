@@ -1428,20 +1428,24 @@ function renderSide() {
     return `<button class="ni ${view === k ? "on" : ""}" data-a="nav" data-to="${k}" ${c ? `data-tip="${esc(t(k))}"` : ""}>${ic(i)}<span class="lbl">${t(k)}</span>${active ? `<span class="cnt">${active}</span>` : ""}</button>`; };
   $("#side").innerHTML = `
     <div class="brand"><img class="brand-gem" src="logo-${accentKey()}.png" alt="Mivo"></div>
-    ${(() => { const g = googleAccount(); return `<div class="prof prof-top ${view === "profile" ? "on" : ""}" data-a="prof" role="button" title="${t("profile")}"><div class="av">${g?.picture ? `<img src="${esc(g.picture)}" alt="" referrerpolicy="no-referrer" onerror="this.remove()">` : esc((g?.name || (settings.lang === "ar" ? "ض" : "G")).trim().charAt(0).toUpperCase())}</div>
-      <div class="prof-t"><b>${esc(g?.name || t("guest"))}</b><small>${esc(g?.email || t("localProfile"))}</small></div></div>`; })()}
     <nav class="nav">${NAV.map(item).join("")}</nav>
     <div class="sp"></div>
     <nav class="nav">${[["extensions","puzzle"],["settings","settings"]].map(item).join("")}</nav>`;
   $("#app").classList.toggle("collapsed", c);
 }
 function renderTop() {
+  const g = googleAccount();
+  const profName = g?.name || t("guest");
   $("#top").innerHTML = `
     <button class="ib" data-a="sidebar" aria-label="Toggle sidebar">${ic("side")}</button>
     <button class="ib" data-a="back" aria-label="${t("back")}"><span class="flip">${ic("chevL")}</span></button>
     <div class="sbar">${ic("search")}<input id="tsearch" placeholder="${esc(t("searchPh"))}" autocomplete="off" aria-label="${t("discover")}"><kbd>Ctrl K</kbd></div>
     <div class="sp" style="flex:1"></div>
-    <button class="ib" data-a="keys" aria-label="${t("shortcuts")}">${ic("keys")}</button>`;
+    <button class="ib" data-a="keys" aria-label="${t("shortcuts")}">${ic("keys")}</button>
+    <button class="prof-bar ${view === "profile" ? "on" : ""}" data-a="prof" title="${esc(t("profile"))}" aria-label="${esc(t("profile"))}">
+      <span class="av">${g?.picture ? `<img src="${esc(g.picture)}" alt="" referrerpolicy="no-referrer" onerror="this.remove()">` : esc(profName.trim().charAt(0).toUpperCase() || "G")}</span>
+      <span class="prof-bar-t"><b>${esc(profName)}</b><small>${esc(g?.email || t("localProfile"))}</small></span>
+    </button>`;
   const inp = $("#tsearch");
   inp.addEventListener("keydown", (e) => {
     if (e.key === "Enter") { D.cat = "all"; D.q = inp.value.trim(); go("discover"); }
