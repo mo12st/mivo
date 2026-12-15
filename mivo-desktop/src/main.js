@@ -3083,8 +3083,6 @@ function malBoxHtml(item) {
   return `<div class="mal-box" id="mal-box">
     <span class="mal-badge">MAL</span>
     <span class="mal-note">${t("malLoading")}</span>
-    <span class="mal-acts"><button class="btn s sm" data-a="ext-open"
-      data-url="${esc(malSearchUrl(item.title))}">${ic("search")}${t("malSearch")}</button></span>
   </div>`;
 }
 function malPaint(item, d) {
@@ -3115,7 +3113,6 @@ function malPaint(item, d) {
       <button class="btn s sm" data-a="ext-open" data-url="${esc(d.url)}">${ic("globe")}${t("malOpen")}</button>
       <button class="btn g sm" data-a="ext-open"
         data-url="https://myanimelist.net/ownlist/anime/add?selected_series_id=${d.malId}">${ic("plus")}${t("malAdd")}</button>
-      ${searchBtn}
     </span>`;
 }
 async function loadMalBox() {
@@ -3555,7 +3552,6 @@ async function vDetails(id, mediaType) {
     .map(([k, v]) => `<div class="credit"><small>${k}</small><b>${esc(v.join(", "))}</b></div>`).join("");
   return `<div class="vin dwrap">
     <div class="dback"><div class="dback-in">${art(item, true, true)}</div></div>
-    ${item.trailer_youtube_id ? `<button class="bplay" data-a="trailer" data-id="${esc(id)}" aria-label="${t("playTrailer")}"><i>${ic("play")}</i>${t("playTrailer")}</button>` : ""}
     <div class="dtop"><button class="btn s sm" data-a="back"><span class="flip">${ic("chevL")}</span>${t("back")}</button></div>
     <div class="dmain"><div class="dposter">${art(item, false, true)}</div>
       <div class="dinfo"><div class="tagrow"><span>${kindLabel(item)}</span>${item._relationKind ? `<span class="rel-tag">${esc(relationLabel(item._relationKind))} · ${t("independentWork")}</span>` : ""}${item.status ? `<span>${esc(item.status)}</span>` : ""}${(() => {
@@ -3574,15 +3570,16 @@ async function vDetails(id, mediaType) {
       ${item.rating ? `<div class="rt"><div class="sc2">${ic("star","f")}${esc(item.rating)}<small>/ 10</small></div></div>` : ""}
       <div class="acts"><button class="btn p" data-a="watch" data-id="${esc(id)}"${playEp}>${ic("play")}${playLabel}</button>
       ${item.trailer_youtube_id ? `<button class="btn s" data-a="trailer" data-id="${esc(id)}">${ic("film")}${t("watchTrailer")}</button>` : ""}
-      <button class="btn s" data-a="wl" data-id="${esc(id)}" aria-pressed="${inList(id)}">${ic(inList(id) ? "check" : "plus")}${inList(id) ? t("inLib") : t("addLib")}</button>
-      <button class="btn s" data-a="dl" data-id="${esc(id)}"${playEp}>${ic("download")}${nx ? t("downloadEp") : t("download")}</button>
-      <button class="rb ${inFavs(id) ? "on" : ""}" style="width:42px;height:42px;background:rgba(255,255,255,.09)" data-a="fav" data-id="${esc(id)}" aria-label="${t("favorite")}" aria-pressed="${inFavs(id)}">${ic("heart")}</button>
-      <button class="btn s ${inWatched(id) ? "on" : ""}" data-a="watched" data-id="${esc(id)}" aria-pressed="${inWatched(id)}">${ic("eye")}${t("watchedList")}</button>
-      <button class="btn s ${inNotInt(id) ? "on" : ""}" data-a="notint" data-id="${esc(id)}" aria-pressed="${inNotInt(id)}">${ic("eyeOff")}${t("notInterested")}</button></div>
-      ${isLikelyAnime(item) ? `<div class="acts"><select class="sel" data-a="anime-lib-status" data-id="${esc(id)}" aria-label="${t("animeLibrary")}">
+      <button class="btn s" data-a="dl" data-id="${esc(id)}"${playEp}>${ic("download")}${nx ? t("downloadEp") : t("download")}</button></div>
+      <div class="acts sub">
+      ${isLikelyAnime(item) ? `<select class="sel" data-a="anime-lib-status" data-id="${esc(id)}" aria-label="${t("animeLibrary")}">
         <option value="">${t("alNone")}</option>
         ${ANIME_LIB_STATUSES.map((k) => `<option value="${k}" ${animeLibStatusOf(item) === k ? "selected" : ""}>${t("al" + k[0].toUpperCase() + k.slice(1))}</option>`).join("")}
-        </select></div>` + malBoxHtml(item) : ""}
+        </select>` : `<button class="btn s sm" data-a="wl" data-id="${esc(id)}" aria-pressed="${inList(id)}">${ic(inList(id) ? "check" : "plus")}${inList(id) ? t("inLib") : t("addLib")}</button>
+      <button class="btn s sm ${inWatched(id) ? "on" : ""}" data-a="watched" data-id="${esc(id)}" aria-pressed="${inWatched(id)}">${ic("eye")}${t("watchedList")}</button>`}
+      <button class="btn s sm ${inFavs(id) ? "on" : ""}" data-a="fav" data-id="${esc(id)}" aria-pressed="${inFavs(id)}">${ic("heart")}${t("favorite")}</button>
+      <button class="btn s sm ${inNotInt(id) ? "on" : ""}" data-a="notint" data-id="${esc(id)}" aria-pressed="${inNotInt(id)}">${ic("eyeOff")}${t("notInterested")}</button></div>
+      ${isLikelyAnime(item) ? malBoxHtml(item) : ""}
       ${inProg ? `<div class="dprog">${progressBar(inProg, "wide")}<small>${t("resume")}${inProg.label ? " · " + esc(inProg.label) : ""} · ${fmtTime(inProg.pos)}${inProg.dur ? " / " + fmtTime(inProg.dur) + " · " + t("timeLeft")(fmtTime(Math.max(0, inProg.dur - inProg.pos))) : ""}</small></div>` : ""}
       </div></div>
     <div class="dbody">
@@ -8119,6 +8116,12 @@ document.addEventListener("change", async (e) => {
   if (el.dataset.a === "anime-season-filter") { animeSeasonFilter[el.dataset.k] = el.value; loadSeasonalAnime(); }
   if (el.dataset.a === "anime-lib-status" && currentItem) {
     setAnimeLibStatus(currentItem, el.value || null);
+    // One list control for anime: Plan/Watching/On Hold = in My List,
+    // Completed = Watched. No separate duplicate buttons on Details.
+    if (["planning", "watching", "hold"].includes(el.value) && !inList(currentItem.id)) {
+      toggleStore("mivo-list", currentItem); syncToggleButtons("wl", currentItem.id, true); }
+    if (el.value === "completed" && !inWatched(currentItem.id)) {
+      toggleWatched(currentItem); syncToggleButtons("watched", currentItem.id, true); }
     toast(el.value ? t("al" + el.value[0].toUpperCase() + el.value.slice(1)) : t("alNone")); }
   if (el.dataset.a === "set-sel") {
     settings[el.dataset.k] = el.dataset.type === "num" ? +el.value : el.value;
