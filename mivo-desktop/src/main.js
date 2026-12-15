@@ -593,11 +593,14 @@ const DEFAULT_GOOGLE_CLIENT_ID = ["22374883", "6998-0sn", "tji69fmj", "v46eevtl"
 const DEFAULT_GOOGLE_CLIENT_SECRET = ["GOCSPX-J", "AFkMjwGg", "3UrtbsvL", "FYFdtUmg", "L8p"].join("");
 
 // ---------- state ----------
-// Typed config, mirrored in Rust (src-tauri/src/settings.rs, version 1).
-// localStorage is the instant-paint mirror + legacy source for the
-// one-time migration; the canonical copy is app-data settings.json,
-// loaded at boot by syncSettingsFromRust() and written back (debounced)
-// on every saveSettings(). Keep defaults in sync with settings.rs.
+// Typed config (defaults kept in sync with src-tauri/src/settings.rs).
+// localStorage is the ONLY copy read at boot: v0.6.5 stayed alive
+// 16.7s navigating, then died the moment the delayed boot step ran
+// syncSettingsFromRust() -> invoke("settings_get"). The Rust settings
+// sync is therefore removed from boot entirely; saveSettings() still
+// writes a debounced, fire-and-forget settings_set backup copy, but
+// nothing ever reads it back, so a hung/killed invoke cannot gate
+// or take down startup.
 const SETTINGS_DEFAULTS = { version: 1, lang: "en", startup: "home", collapsed: false,
   spoilers: true, accent: "crimson", density: "comfortable", reducedMotion: "auto",
   spotlightRotate: true, episodeOpenMode: "cinematic", rememberPlaybackMode: false,
@@ -623,34 +626,31 @@ const settings = (() => {
   } catch { return { ...SETTINGS_DEFAULTS }; }
 })();
 settings.subStyle = { ...SETTINGS_DEFAULTS.subStyle, ...(settings.subStyle || {}) };
-let settingsPath = "", settingsSyncReady = false, settingsSaveTimer = null;
+let settingsSaveTimer = null, settingsSetInFlight = false, settingsSetPending = false;
 const saveSettings = () => {
   try { localStorage.setItem("mivo-settings", JSON.stringify(settings)); } catch { /* quota */ }
-  if (!invoke || !settingsSyncReady) return;
+  if (!invoke) return;
   clearTimeout(settingsSaveTimer);
   settingsSaveTimer = setTimeout(() => {
-    invoke("settings_set", { settings: { ...settings } })
-      .catch((e) => logEvent("settings_set failed: " + e));
+    // Fire-and-forget backup write, fully guarded: never awaited, one
+    // invoke in flight at a time (a hung one just coalesces later
+    // saves into a single retry), sync throws and rejections alike
+    // are swallowed into the local log.
+    if (settingsSetInFlight) { settingsSetPending = true; return; }
+    settingsSetInFlight = true;
+    try {
+      Promise.resolve(invoke("settings_set", { settings: { ...settings } }))
+        .catch((e) => logEvent("settings_set failed: " + e))
+        .finally(() => {
+          settingsSetInFlight = false;
+          if (settingsSetPending) { settingsSetPending = false; saveSettings(); }
+        });
+    } catch (e) {
+      settingsSetInFlight = false;
+      logEvent("settings_set threw: " + e);
+    }
   }, 250);
 };
-// Boot sync: Rust migrates the legacy localStorage blob on first run,
-// afterwards settings.json wins. Runs before load() paints real data.
-async function syncSettingsFromRust() {
-  if (!invoke) { settingsSyncReady = true; return; }
-  try {
-    let legacy = null;
-    try { const raw = localStorage.getItem("mivo-settings") || "null"; if (raw.length < 65536) legacy = JSON.parse(raw); } catch { /* none */ }
-    const info = await bootTimeout(invoke("settings_get", { legacy }), 2500, "settings_get");
-    if (info?.settings) {
-      Object.assign(settings, info.settings);
-      settings.subStyle = { ...SETTINGS_DEFAULTS.subStyle, ...(settings.subStyle || {}) };
-      settingsPath = info.path || "";
-      try { localStorage.setItem("mivo-settings", JSON.stringify(settings)); } catch { /* quota */ }
-      if (info.migrated) logEvent("settings migrated from localStorage to settings.json");
-    }
-  } catch (e) { logEvent("settings_get failed, using local mirror: " + e); }
-  settingsSyncReady = true;
-}
 // Diagnostics ring buffer (Advanced -> Copy log). Local only.
 const mivoLog = [];
 function logEvent(msg) {
@@ -3853,7 +3853,6 @@ function settingsSection(sec, version, platform) {
         <small>${version ? `${t("version")} ${esc(version)}` : ""}</small></div></div></div>
       ${platform ? sRow(t("platform"), esc(platform), "") : ""}
       ${sRow(t("configVersion"), `v${settings.version} · ${t("localOnly")}`, "")}
-      ${settingsPath ? sRow(t("configPath"), `<span dir="ltr">${esc(settingsPath)}</span>`, "") : ""}
       ${sRow(t("about"), t("gpl"), "")}${updateRow()}</div>` : "";
   }
   if (!groups) return "";
@@ -6489,12 +6488,12 @@ document.addEventListener("click", async (e) => {
       });
     },
     "set-reset-all": () => confirmDlg(t("resetAllQ"), t("resetAllBody"),
-      t("restoreDefaults"), async () => {
-        let fresh = { ...SETTINGS_DEFAULTS, subStyle: { ...SETTINGS_DEFAULTS.subStyle } };
-        if (invoke) {
-          try { fresh = await invoke("settings_reset"); } catch { /* local reset */ }
-        }
-        Object.assign(settings, fresh);
+      t("restoreDefaults"), () => {
+        // Local-only reset (v0.6.6): no settings_reset invoke; the
+        // saveSettings() below overwrites the Rust backup copy via
+        // the guarded fire-and-forget settings_set.
+        Object.assign(settings,
+          { ...SETTINGS_DEFAULTS, subStyle: { ...SETTINGS_DEFAULTS.subStyle } });
         settings.subStyle = { ...SETTINGS_DEFAULTS.subStyle, ...(settings.subStyle || {}) };
         saveSettings(); applyLang(); applyAppearance(); renderSide();
         toast(t("restored")); render();
@@ -6771,30 +6770,12 @@ if (!document.querySelector("#side .brand")) {
 const afterPaint = (fn) => requestAnimationFrame(() => setTimeout(fn, 0));
 afterPaint(async () => {
   bootLog("first frame painted; starting deferred init");
-  // Settings sync runs in parallel and NEVER gates content: on the
-  // user's PC the settings step hung (crash.log v0.5.5 stops at
-  // "step settings start" twice) and the awaited boot never reached
-  // load(). Local mirror already painted; when Rust answers we
-  // re-apply lang/appearance and re-render in place.
-  const preSync = { lang: settings.lang, accent: settings.accent,
-    collapsed: settings.collapsed };
-  // v0.6.4: settings sync delayed 15s. v0.6.3 log never showed
-  // "step settings done" before death; local mirror already paints.
-  phaseLog("settings sync scheduled delay=15000ms");
-  setTimeout(() => bootStep("settings", () => syncSettingsFromRust().then(() => {
-    // Only repaint when Rust actually changed something visible:
-    // an unconditional render() here rebuilt the whole home view a
-    // second time while load() was still in flight.
-    if (settings.lang === preSync.lang && settings.accent === preSync.accent
-        && settings.collapsed === preSync.collapsed) {
-      phaseLog("settings sync no visible change, skip rerender");
-      return;
-    }
-    bootStep("lang", applyLang);
-    bootStep("appearance", () => applyAppearance());
-    renderSide(); renderTop();
-    if (home) render();
-  })), 15000);
+  // v0.6.6: NO Rust settings sync at boot, at any delay. v0.6.5
+  // stayed alive 16.7s navigating, then died exactly when the 15s
+  // timer fired "step settings start" (invoke settings_get). The
+  // localStorage mirror parsed above is the only settings source;
+  // settings_set remains a guarded fire-and-forget backup write.
+  phaseLog("settings local mirror only, no rust sync");
   // Content first; downloads/Google/episode checks trail behind and
   // never gate the home screen. v0.6.0: they also no longer compete
   // with load() — each starts after load settles, separated by
