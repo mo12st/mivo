@@ -267,8 +267,8 @@ async function catalogSearch({ query }) {
 }
 
 // ---------- icons (from design) ----------
-const P = {home:'M3 11l9-8 9 8v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z',compass:'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM15.5 8.5l-2 5-5 2 2-5z',film:'M4 4h16v16H4zM8 4v16M16 4v16M4 9h4M16 9h4M4 15h4M16 15h4',tv:'M3 7h18v12H3zM8 3l4 4 4-4',spark:'M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8zM19 16l.8 2.2L22 19l-2.2.8L19 22l-.8-2.2L16 19l2.2-.8z',library:'M4 4h4v16H4zM10 4h4v16h-4zM16.5 5.5l3.5.9-3.6 13.6-3.4-.9z',clock:'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 7v5l3 2',download:'M12 4v11M7 11l5 5 5-5M5 20h14',puzzle:'M10 4a2 2 0 1 1 4 0v2h4v4h-2a2 2 0 1 0 0 4h2v4h-4v-2a2 2 0 1 0-4 0v2H6v-4h2a2 2 0 1 0 0-4H6V6h4z',settings:'M4 7h10M18 7h2M4 17h2M10 17h10M16 4v6M8 14v6',search:'M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14zM21 21l-4.5-4.5',play:'M7 4.5v15l13-7.5z',pause:'M7 5h3.5v14H7zM13.5 5H17v14h-3.5z',plus:'M12 5v14M5 12h14',check:'M5 12.5l4.5 4.5L19 7.5',bookmark:'M6 4h12v17l-6-4-6 4z',heart:'M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.5A4 4 0 0 1 19 10c0 5.6-7 10-7 10z',star:'M12 3.5l2.7 5.6 6.1.8-4.5 4.2 1.1 6-5.4-3-5.4 3 1.1-6L3.2 9.9l6.1-.8z',chevL:'M15 5l-7 7 7 7',chevR:'M9 5l7 7-7 7',x:'M6 6l12 12M18 6L6 18',vol:'M4 10v4h4l5 4V6L8 10zM16.5 9a4 4 0 0 1 0 6M19 6.5a8 8 0 0 1 0 11',mute:'M4 10v4h4l5 4V6L8 10zM17 9l5 6M22 9l-5 6',full:'M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5',side:'M3 5h18v14H3zM9 5v14',grid:'M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z',rows:'M4 5h16v5H4zM4 14h16v5H4z',info:'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 11v6M12 7.5h.01',trash:'M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13',folder:'M3 6h6l2 2h10v11H3z',alert:'M12 4l10 17H2zM12 10v5M12 18h.01',globe:'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM3 12h18M12 3c3 3 3 15 0 18M12 3c-3 3-3 15 0 18',box:'M3 7l9-4 9 4v10l-9 4-9-4zM3 7l9 4 9-4M12 11v10',user:'M12 12a4.5 4.5 0 1 0 0-9 4.5 4.5 0 0 0 0 9zM4.5 21a7.5 7.5 0 0 1 15 0',keys:'M3 7h18v10H3zM7 11h.01M11 11h.01M15 11h.01M7 14h10',b10:'M4 12a8 8 0 1 0 3-6.2M4 4v4h4',f10:'M20 12a8 8 0 1 1-3-6.2M20 4v4h-4',subs:'M3 5h18v14H3zM7 15h4M13.5 15H17M7 11.5h2.5M12 11.5h5',layers:'M12 3l9 5-9 5-9-5zM3 13l9 5 9-5',next:'M6 5l8 7-8 7zM17 5v14',pip:'M3 5h18v14H3zM12 12h6v4h-6z',mini:'M4 4h16v12H4zM12 16v4M8 20h8',gauge:'M4 15a8 8 0 1 1 16 0M12 15l4-5M3 19h18',dna:'M8 3c0 6 8 6 8 9s-8 3-8 9M16 3c0 6-8 6-8 9s8 3 8 9M8.5 6h7M8.5 18h7M10 12h4',copy:'M9 9h11v11H9zM5 15H4V4h11v1',bell:'M6 16v-5a6 6 0 0 1 12 0v5l1.5 3h-15zM10 21a2.2 2.2 0 0 0 4 0',shield:'M12 3l7 3v5c0 5-3 8.5-7 10-4-1.5-7-5-7-10V6zM9 12l2 2 4-4',eye:'M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6S2 12 2 12zM12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6z',eyeOff:'M4 4l16 16M9.9 5.2A9.5 9.5 0 0 1 12 5c6.5 0 10 7 10 7a17 17 0 0 1-3.2 3.8M6.1 6.9A16.5 16.5 0 0 0 2 12s3.5 7 10 7a9.6 9.6 0 0 0 3-.5M9.9 9.9a3 3 0 0 0 4.2 4.2'};
-const FILL = new Set(["play", "pause"]);
+const P = {home:'M3 11l9-8 9 8v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z',compass:'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM15.5 8.5l-2 5-5 2 2-5z',film:'M4 4h16v16H4zM8 4v16M16 4v16M4 9h4M16 9h4M4 15h4M16 15h4',tv:'M3 7h18v12H3zM8 3l4 4 4-4',spark:'M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8zM19 16l.8 2.2L22 19l-2.2.8L19 22l-.8-2.2L16 19l2.2-.8z',library:'M4 4h4v16H4zM10 4h4v16h-4zM16.5 5.5l3.5.9-3.6 13.6-3.4-.9z',clock:'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 7v5l3 2',download:'M12 4v11M7 11l5 5 5-5M5 20h14',puzzle:'M10 4a2 2 0 1 1 4 0v2h4v4h-2a2 2 0 1 0 0 4h2v4h-4v-2a2 2 0 1 0-4 0v2H6v-4h2a2 2 0 1 0 0-4H6V6h4z',settings:'M4 7h10M18 7h2M4 17h2M10 17h10M16 4v6M8 14v6',search:'M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14zM21 21l-4.5-4.5',play:'M7 4.5v15l13-7.5z',pause:'M7 5h3.5v14H7zM13.5 5H17v14h-3.5z',plus:'M12 5v14M5 12h14',check:'M5 12.5l4.5 4.5L19 7.5',bookmark:'M6 4h12v17l-6-4-6 4z',heart:'M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.5A4 4 0 0 1 19 10c0 5.6-7 10-7 10z',star:'M12 3.5l2.7 5.6 6.1.8-4.5 4.2 1.1 6-5.4-3-5.4 3 1.1-6L3.2 9.9l6.1-.8z',chevL:'M15 5l-7 7 7 7',chevR:'M9 5l7 7-7 7',x:'M6 6l12 12M18 6L6 18',vol:'M4 10v4h4l5 4V6L8 10zM16.5 9a4 4 0 0 1 0 6M19 6.5a8 8 0 0 1 0 11',mute:'M4 10v4h4l5 4V6L8 10zM17 9l5 6M22 9l-5 6',full:'M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5',side:'M3 5h18v14H3zM9 5v14',grid:'M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z',rows:'M4 5h16v5H4zM4 14h16v5H4z',info:'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 11v6M12 7.5h.01',trash:'M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13',folder:'M3 6h6l2 2h10v11H3z',alert:'M12 4l10 17H2zM12 10v5M12 18h.01',globe:'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM3 12h18M12 3c3 3 3 15 0 18M12 3c-3 3-3 15 0 18',box:'M3 7l9-4 9 4v10l-9 4-9-4zM3 7l9 4 9-4M12 11v10',user:'M12 12a4.5 4.5 0 1 0 0-9 4.5 4.5 0 0 0 0 9zM4.5 21a7.5 7.5 0 0 1 15 0',keys:'M3 7h18v10H3zM7 11h.01M11 11h.01M15 11h.01M7 14h10',b10:'M4 12a8 8 0 1 0 3-6.2M4 4v4h4',f10:'M20 12a8 8 0 1 1-3-6.2M20 4v4h-4',subs:'M3 5h18v14H3zM7 15h4M13.5 15H17M7 11.5h2.5M12 11.5h5',layers:'M12 3l9 5-9 5-9-5zM3 13l9 5 9-5',next:'M6 5l8 7-8 7zM17 5v14',prev:'M18 5l-8 7 8 7zM7 5v14',pip:'M3 5h18v14H3zM12 12h6v4h-6z',mini:'M4 4h16v12H4zM12 16v4M8 20h8',gauge:'M4 15a8 8 0 1 1 16 0M12 15l4-5M3 19h18',dna:'M8 3c0 6 8 6 8 9s-8 3-8 9M16 3c0 6-8 6-8 9s8 3 8 9M8.5 6h7M8.5 18h7M10 12h4',copy:'M9 9h11v11H9zM5 15H4V4h11v1',bell:'M6 16v-5a6 6 0 0 1 12 0v5l1.5 3h-15zM10 21a2.2 2.2 0 0 0 4 0',shield:'M12 3l7 3v5c0 5-3 8.5-7 10-4-1.5-7-5-7-10V6zM9 12l2 2 4-4',eye:'M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6S2 12 2 12zM12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6z',eyeOff:'M4 4l16 16M9.9 5.2A9.5 9.5 0 0 1 12 5c6.5 0 10 7 10 7a17 17 0 0 1-3.2 3.8M6.1 6.9A16.5 16.5 0 0 0 2 12s3.5 7 10 7a9.6 9.6 0 0 0 3-.5M9.9 9.9a3 3 0 0 0 4.2 4.2'};
+const FILL = new Set(["play", "pause", "next", "prev"]);
 const ic = (n, c = "") => `<svg class="i ${FILL.has(n) ? "f" : ""} ${c}" viewBox="0 0 24 24" aria-hidden="true"><path d="${P[n]}"/></svg>`;
 
 // ---------- i18n ----------
@@ -374,12 +374,12 @@ const STR = {
     stQueued:"Queued",stSearching:"Searching…",stFound:(n)=>`Found ${n} stream${n===1?"":"s"}`,stNoResults:"No match for this title",stFailed:"Site did not respond",stNoDomain:"No known site domain",stGuessed:"guessed domain",stReady:"Ready to play",subAuto:"Arabic subtitles load automatically when available.",subSearching:"Searching subtitles…",currentState:"Current",
     skipIntro:"Skip Intro",skipRecap:"Skip Recap",skipIntroSet:"Skip Intro / Recap",skipIntroBody:"Show a skip button during intros and recaps. The intro end is learned per series from your seeks.",
     autoplayNext:"Autoplay next episode",autoplayNextBody:"Show a countdown at the end of an episode and start the next one automatically.",
-    nextEpIn:(n)=>`Next episode in ${n}`,playNow:"Play now",nextEpisode:"Next episode",resumedAt:(x)=>`Resumed at ${x}`,timeLeft:(x)=>`${x} left`,
+    nextEpIn:(n)=>`Next episode in ${n}`,playNow:"Play now",nextEpisode:"Next episode",prevEpisode:"Previous episode",resumedAt:(x)=>`Resumed at ${x}`,timeLeft:(x)=>`${x} left`,
     subStyle:"Subtitle appearance",subSize:"Size",subColor:"Color",subBg:"Background",subPos:"Position",subDelay:"Delay",subPreview:"The quick brown fox jumps over the lazy dog.",
     speed:"Speed",playbackSpeed:"Playback speed",pip:"Picture in Picture",miniPlayer:"Mini player",expand:"Expand",
     bookmarkScene:"Bookmark scene",bookmarks:"Scene Bookmarks",bookmarkNote:"Note (optional)",bookmarkNotePh:"Why this moment?",bookmarkSaved:"Scene bookmarked",bookmarkDeleted:"Bookmark deleted",
     bmEmpty:"No scene bookmarks yet",bmEmptyBody:"Press the bookmark button in the player to save a moment and jump back to it anytime.",
-    kBookmark:"Bookmark scene",kSkip:"Skip intro / recap",kNextEp:"Next episode",kSpeed:"Playback speed",kPip:"Picture in Picture",kVolume:"Volume",
+    kBookmark:"Bookmark scene",kSkip:"Skip intro / recap",kNextEp:"Next episode",kPrevEp:"Previous episode",kSpeed:"Playback speed",kPip:"Picture in Picture",kVolume:"Volume",
     pipUnavailable:"Picture in Picture is not available for this stream.",skipPointSaved:"Intro skip point saved for this series",
     taste:"Taste DNA",tasteDna:"Taste DNA",tasteSub:"Your viewing taste, computed on this PC from what you actually watch, finish, save and bookmark.",
     topPicks:"Top Picks for You",topPicksSub:"Ranked by your genre, era, country and cast affinities.",
@@ -545,12 +545,12 @@ const STR = {
     stQueued:"في الانتظار",stSearching:"جارٍ البحث…",stFound:(n)=>`لقى ${n} رابط`,stNoResults:"مفيش نتيجة للعنوان ده",stFailed:"الموقع مردّش",stNoDomain:"مفيش دومين معروف للموقع",stGuessed:"دومين متخمّن",stReady:"جاهز للتشغيل",subAuto:"الترجمة العربي بتتحمّل تلقائيًا لو متاحة.",subSearching:"بندور على ترجمة…",currentState:"الحالي",
     skipIntro:"تخطي المقدمة",skipRecap:"تخطي الملخص",skipIntroSet:"تخطي المقدمة / الملخص",skipIntroBody:"إظهار زرار تخطي أثناء المقدمة والملخص. نهاية المقدمة بتتعلّم لكل مسلسل من تقديمك.",
     autoplayNext:"تشغيل الحلقة التالية تلقائيًا",autoplayNextBody:"إظهار عدّ تنازلي في نهاية الحلقة وبدء الحلقة اللي بعدها تلقائيًا.",
-    nextEpIn:(n)=>`الحلقة التالية خلال ${n}`,playNow:"شغّل دلوقتي",nextEpisode:"الحلقة التالية",resumedAt:(x)=>`كملنا من ${x}`,timeLeft:(x)=>`باقي ${x}`,
+    nextEpIn:(n)=>`الحلقة التالية خلال ${n}`,playNow:"شغّل دلوقتي",nextEpisode:"الحلقة التالية",prevEpisode:"الحلقة السابقة",resumedAt:(x)=>`كملنا من ${x}`,timeLeft:(x)=>`باقي ${x}`,
     subStyle:"مظهر الترجمة",subSize:"الحجم",subColor:"اللون",subBg:"الخلفية",subPos:"الموضع",subDelay:"التأخير",subPreview:"الترجمة هتظهر بالشكل ده أثناء المشاهدة.",
     speed:"السرعة",playbackSpeed:"سرعة التشغيل",pip:"صورة داخل صورة",miniPlayer:"المشغل المصغر",expand:"تكبير",
     bookmarkScene:"حفظ المشهد",bookmarks:"مشاهد محفوظة",bookmarkNote:"ملاحظة (اختياري)",bookmarkNotePh:"ليه اللحظة دي؟",bookmarkSaved:"اتحفظ المشهد",bookmarkDeleted:"اتحذف المشهد المحفوظ",
     bmEmpty:"لا توجد مشاهد محفوظة بعد",bmEmptyBody:"دوس زرار الحفظ في المشغل عشان تحفظ لحظة وترجعلها في أي وقت.",
-    kBookmark:"حفظ المشهد",kSkip:"تخطي المقدمة / الملخص",kNextEp:"الحلقة التالية",kSpeed:"سرعة التشغيل",kPip:"صورة داخل صورة",kVolume:"الصوت",
+    kBookmark:"حفظ المشهد",kSkip:"تخطي المقدمة / الملخص",kNextEp:"الحلقة التالية",kPrevEp:"الحلقة السابقة",kSpeed:"سرعة التشغيل",kPip:"صورة داخل صورة",kVolume:"الصوت",
     pipUnavailable:"صورة داخل صورة مش متاحة للبث ده.",skipPointSaved:"اتحفظت نقطة تخطي المقدمة للمسلسل ده",
     taste:"بصمة ذوقك",tasteDna:"بصمة ذوقك",tasteSub:"ذوقك في المشاهدة، محسوب على الجهاز ده من اللي بتشاهده وبتخلصه وبتحفظه فعلًا.",
     topPicks:"أفضل اختيارات ليك",topPicksSub:"مرتبة حسب ميولك للأنواع والعصور والبلاد وطاقم التمثيل.",
@@ -1740,7 +1740,7 @@ function shortcuts() {
   modal(`<h3>${t("keysTitle")}</h3><p>${t("keysBody")}</p><dl class="shl">
     ${row(t("kSearch"),"Ctrl K")}${row(t("kSidebar"),"Ctrl B")}${row(t("kBack"),"Esc")}
     ${row(t("kPlay"),"Space / K")}${row(`${t("kSeek")} · ${t("secondsUnit")(settings.seekStep)}`,"← → / J L")}${row(t("kVolume"),"↑ ↓")}${row(t("kMute"),"M")}${row(t("kFull"),"F")}
-    ${row(t("kSkip"),"S")}${row(t("kNextEp"),"N")}${row(t("kBookmark"),"B")}${row(t("kSpeed"),"[ ]")}${row(t("kPip"),"P")}${row(t("kPanel"),"?")}
+    ${row(t("kSkip"),"S")}${row(t("kNextEp"),"N")}${row(t("kPrevEp"),"Shift N")}${row(t("kBookmark"),"B")}${row(t("kSpeed"),"[ ]")}${row(t("kPip"),"P")}${row(t("kPanel"),"?")}
     </dl><div class="ma"><button class="btn p" data-a="close">${t("gotIt")}</button></div>`);
 }
 
@@ -3786,8 +3786,9 @@ function playDownload(d, opts = {}) {
       poster_url: d.poster_url, backdrop_url: d.poster_url },
     { streamUrl: localDlUrl(d, file), hls: d.kind === "hls", episode, downloadId: d.id, ...opts });
 }
-// The episode after `ep`, with a full item (episodes list) attached.
-async function resolveNextEpisode(item, ep) {
+// The episode before/after `ep` (dir -1/+1, crossing season
+// boundaries), with a full item (episodes list) attached.
+async function resolveAdjacentEpisode(item, ep, dir) {
   if (!ep) return null;
   let full = item;
   if (!full.episodes?.length && currentItem?.id === item.id) full = currentItem;
@@ -3799,8 +3800,45 @@ async function resolveNextEpisode(item, ep) {
   }
   const eps = [...(full.episodes || [])].sort((a, b) => a.season - b.season || a.episode - b.episode);
   const idx = eps.findIndex((e) => e.season === ep.season && e.episode === ep.episode);
-  const next = idx >= 0 ? eps[idx + 1] : null;
-  return next ? { item: full, episode: { ...next, label: `S${next.season} E${next.episode}` } } : null;
+  const adj = idx >= 0 ? eps[idx + dir] : null;
+  return adj ? { item: full, episode: { ...adj, label: `S${adj.season} E${adj.episode}` } } : null;
+}
+// Play a resolved adjacent episode, keeping the current presentation
+// (watch page stays a watch page, mini stays mini); a completed
+// download plays offline. Unreleased episodes toast via autoPlay.
+function playAdjacentEpisode(info) {
+  if (!info) return false;
+  const dl = dlFor(info.item.id, info.episode.season, info.episode.episode);
+  if (dl?.status === "completed") playDownload(dl, { mode: playerMode, internal: true });
+  else autoPlay(info.item, info.episode, { mode: playerMode, internal: true });
+  return true;
+}
+// Wire prev/next episode buttons (rendered disabled) in either
+// player: resolve both neighbours, enable the ones that exist with
+// an S/E + name tooltip, and prefetch the next episode's servers.
+function wireEpisodeNav(item, ep, onGo, onResolve) {
+  const prevBtn = $("#p-prev-ep"), nextBtn = $("#p-next-ep");
+  if (!ep || (!prevBtn && !nextBtn)) return { prev: null, next: null };
+  const nav = { prev: null, next: null };
+  const paint = (btn, info, label) => {
+    if (!btn) return;
+    btn.disabled = !info;
+    const tip = info ? `${label} · S${info.episode.season} E${info.episode.episode}${info.episode.name ? " · " + info.episode.name : ""}` : label;
+    btn.title = tip; btn.setAttribute("aria-label", tip);
+  };
+  paint(prevBtn, null, t("prevEpisode")); paint(nextBtn, null, t("nextEpisode"));
+  resolveAdjacentEpisode(item, ep, -1).then((info) => {
+    nav.prev = info; onResolve?.(-1, info);
+    if (document.body.contains(prevBtn)) paint(prevBtn, info, t("prevEpisode"));
+  }).catch(() => {});
+  resolveAdjacentEpisode(item, ep, 1).then((info) => {
+    nav.next = info; onResolve?.(1, info);
+    if (document.body.contains(nextBtn)) paint(nextBtn, info, t("nextEpisode"));
+    if (info) prefetchCandidates(info.item, info.episode);
+  }).catch(() => {});
+  if (prevBtn) prevBtn.onclick = () => { if (nav.prev) onGo(nav.prev); };
+  if (nextBtn) nextBtn.onclick = () => { if (nav.next) onGo(nav.next); };
+  return nav;
 }
 // Jump to a saved scene moment, offline copy first when downloaded.
 function playBookmark(b) {
@@ -4408,7 +4446,7 @@ function settingsSection(sec, version, platform) {
       ${row(t("kSearch"), "Ctrl K")}${row(t("kSidebar"), "Ctrl B")}${row(t("kBack"), "Esc")}
       ${row(t("kPlay"), "Space / K")}${row(t("kSeek"), `← → / J L · ${t("secondsUnit")(settings.seekStep)}`)}
       ${row(t("kVolume"), "↑ ↓")}${row(t("kMute"), "M")}${row(t("kFull"), "F")}
-      ${row(t("kSkip"), "S")}${row(t("kNextEp"), "N")}${row(t("kBookmark"), "B")}
+      ${row(t("kSkip"), "S")}${row(t("kNextEp"), "N")}${row(t("kPrevEp"), "Shift N")}${row(t("kBookmark"), "B")}
       ${row(t("kSpeed"), "[ ]")}${row(t("kPip"), "P")}${row(t("kPanel"), "?")}
       </dl></div></div>` : "");
   } else if (sec === "library") {
@@ -5648,6 +5686,8 @@ function renderEmbedPlayer(item, url, opts = {}) {
       <button class="pib nb" data-a="pclose" aria-label="${t("back")}" title="${t("back")}"><span class="flip">${ic("chevL")}</span></button>
       <span class="ptitle-c">${esc(item.title)}${item.episode_label ? " · " + esc(item.episode_label) : ""}</span>
       <div class="sp" style="flex:1"></div>
+      ${opts.episode || item.episode_label ? `<button class="pib nb" id="p-prev-ep" disabled aria-label="${t("prevEpisode")}" title="${t("prevEpisode")}"><span class="flip">${ic("prev")}</span></button>
+      <button class="pib nb" id="p-next-ep" disabled aria-label="${t("nextEpisode")}" title="${t("nextEpisode")}"><span class="flip">${ic("next")}</span></button>` : ""}
       <button class="pib nb" id="p-audiosubs-embed" aria-label="${t("audioSubs")}" title="${t("audioSubs")}">${ic("subs")}</button>
       ${hasNext ? `<button class="plb accent" id="p-next" aria-label="${t("nextServer")}">${ic("next")}<span>${t("nextServer")}</span></button>` : ""}
       <button class="pib nb" id="p-more" aria-label="${t("more")}" title="${t("more")}">${ic("settings")}</button>
@@ -5659,6 +5699,8 @@ function renderEmbedPlayer(item, url, opts = {}) {
       <button class="mrow" id="p-8d-embed">${ic("gauge")}<span>8D</span></button>
     </div>${miniBarHtml(item, true)}`;
   syncWatchRect();
+  const epNav = wireEpisodeNav(item, opts.episode || parseEpLabel(item.episode_label),
+    (info) => playAdjacentEpisode(info));
   const srcBtn = $("#p-sources"); if (srcBtn) srcBtn.onclick = openCandidateSheet;
   const nextBtn = $("#p-next");
   if (nextBtn) nextBtn.onclick = () => { toast(t("switchingServer"), "play"); playCandidate(opts.candIdx + 1); };
@@ -5714,6 +5756,10 @@ function renderEmbedPlayer(item, url, opts = {}) {
       else closePlayer();
     }
     if ((e.key === "f" || e.key === "F") && !playerMini) $("#p-frame")?.requestFullscreen?.().catch(() => {});
+    if (!playerMini && (e.key === "n" || e.key === "N")) {
+      const info = e.shiftKey ? epNav.prev : epNav.next;
+      if (info) playAdjacentEpisode(info);
+    }
   };
   document.addEventListener("keydown", onKey);
   // Own-player sources: the pill buttons fade away on idle.
@@ -5764,6 +5810,8 @@ function renderVideoPlayer(item, url, opts = {}) {
         <div class="kn" id="p-kn"></div></div><div class="tip" id="p-tip">0:00</div></div>
       <div class="crow">
         <button class="pib nb" id="p-play" data-tip="Play/Pause" aria-label="Play/Pause">${ic("pause")}</button>
+        ${opts.episode || item.episode_label ? `<button class="pib nb" id="p-prev-ep" disabled aria-label="${t("prevEpisode")}" title="${t("prevEpisode")}"><span class="flip">${ic("prev")}</span></button>
+        <button class="pib nb" id="p-next-ep" disabled aria-label="${t("nextEpisode")}" title="${t("nextEpisode")}"><span class="flip">${ic("next")}</span></button>` : ""}
         <button class="pib nb" id="p-back10" data-tip="-${settings.seekStep}s" aria-label="-${settings.seekStep}s">${ic("b10")}</button>
         <button class="pib nb" id="p-fwd10" data-tip="+${settings.seekStep}s" aria-label="+${settings.seekStep}s">${ic("f10")}</button>
         <div class="vol"><button class="pib nb" id="p-mute" aria-label="Mute">${ic("vol")}</button>
@@ -6246,20 +6294,37 @@ function renderVideoPlayer(item, url, opts = {}) {
   // Seamless autoplay next episode: countdown overlay in the last
   // 30s (or on ended), Play now / Cancel, setting-respecting.
   const nextUpEl = $("#p-nextup");
-  let nextInfo = null, nextCancelled = false, nextShown = false;
+  let nextInfo = null, prevInfo = null, nextCancelled = false, nextShown = false;
   let nextTimer = null, nextDeadline = 0, advancing = false;
-  if (ep) resolveNextEpisode(item, ep).then((n) => { nextInfo = n; }).catch(() => {});
+  // Prev/next episode buttons in the bottom bar (Netflix-style,
+  // beside Play): neighbours resolve async and enable when they
+  // exist; nextInfo also feeds the autoplay countdown below.
+  wireEpisodeNav(item, ep, (info) => goAdjacent(info), (dir, info) => {
+    if (dir > 0) nextInfo = info; else prevInfo = info;
+  });
+  const epUnreleased = (info) => {
+    const at = info?.episode?.released ? Date.parse(info.episode.released) : NaN;
+    return isFinite(at) && at > Date.now() + 86400000
+      && dlFor(info.item.id, info.episode.season, info.episode.episode)?.status !== "completed";
+  };
+  // Manual prev/next: keep this episode's resume point (it is not
+  // finished), cancel any countdown, keep the current presentation.
+  function goAdjacent(info) {
+    if (advancing || !info) return;
+    if (epUnreleased(info)) { playAdjacentEpisode(info); return; } // honest toast, stay put
+    advancing = true;
+    clearInterval(nextTimer); nextTimer = null;
+    nextUpEl.hidden = true;
+    savePos();
+    playAdjacentEpisode(info);
+  }
   function goNext() {
     if (advancing || !nextInfo) return;
+    if (epUnreleased(nextInfo)) { playAdjacentEpisode(nextInfo); return; }
     advancing = true;
     clearInterval(nextTimer); nextTimer = null;
     saveProgress(item, ep, 0, 0); // finished: drop resume entry
-    const dl = dlFor(nextInfo.item.id, nextInfo.episode.season, nextInfo.episode.episode);
-    // Advancing keeps the presentation the user is in (watch page
-    // stays a watch page, mini stays mini) rather than re-applying
-    // the opening-behaviour setting mid-session.
-    if (dl?.status === "completed") playDownload(dl, { mode: playerMode, internal: true });
-    else autoPlay(nextInfo.item, nextInfo.episode, { mode: playerMode, internal: true });
+    playAdjacentEpisode(nextInfo);
   }
   function showNextUp() {
     if (!nextInfo || nextShown || nextCancelled || advancing) return;
@@ -6459,7 +6524,8 @@ function renderVideoPlayer(item, url, opts = {}) {
 
   premiumKeys = {
     skip: () => { if (!skipBtn.hidden) skipBtn.click(); },
-    next: () => { if (nextInfo) goNext(); },
+    next: () => { if (nextInfo) goAdjacent(nextInfo); },
+    prev: () => { if (prevInfo) goAdjacent(prevInfo); },
     bookmark: addBookmark,
     pip: togglePip,
     rate: (d) => {
@@ -6771,7 +6837,7 @@ function renderVideoPlayer(item, url, opts = {}) {
     else if (lk === "f") $("#p-fs").click();
     else if (k === "?") shortcuts();
     else if (lk === "s") premiumKeys?.skip();
-    else if (lk === "n") premiumKeys?.next();
+    else if (lk === "n") { if (e.shiftKey) premiumKeys?.prev(); else premiumKeys?.next(); }
     else if (lk === "b") premiumKeys?.bookmark();
     else if (lk === "p") premiumKeys?.pip();
     else if (k === "[") premiumKeys?.rate(-1);
