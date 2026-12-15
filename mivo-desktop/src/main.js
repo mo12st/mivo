@@ -5127,7 +5127,7 @@ const qNum = (c) => {
 };
 // Embed players usually serve HD; a known 240p direct stream must
 // never beat an embed/unknown source (Monster-all-240p complaint).
-const effQ = (c) => qNum(c) || (c.kind === "embed" ? 720 : 480);
+const effQ = (c) => qNum(c) || (c.kind === "embed" ? 540 : 480);
 const prefQ = () => settings.quality === "auto" ? 9999 : parseInt(settings.quality, 10) || 9999;
 const qScore = (c) => { const q = effQ(c), cap = prefQ(); return q <= cap ? q : cap - (q - cap) / 4; };
 // What audio a found stream actually carries, from its labels.
@@ -5278,7 +5278,7 @@ function rankCandidates(list, preferred = "") {
   const composite = (c) => qScore(c)
     + (c.url === preferred ? 180 : 0)
     + serverScore(c)
-    + (c.kind === "direct" ? 90 : c.native ? 35 : 0)
+    + (c.kind === "direct" ? 200 : c.native ? 35 : 0)
     + seekRank(c) * 12
     - (c.order ?? 99) * 2;
   return [...list].sort((a, b) =>
@@ -5374,6 +5374,28 @@ async function collectCandidatesInner(item, episode, run) {
   // provider toggle in Extensions turns one off. Aliases that share a
   // display name (Faselhd/FaselHDX, TopCinema variants) run once.
   const jobs = [];
+  // Extraction priority: EVERY embed link found (curated, extension,
+  // built-in) gets a direct-stream extraction attempt, so playback
+  // lands in Mivo's own player; the server's embed UI is last resort.
+  let extractionPending = 0, extractionTried = 0;
+  const extractEmbed = (cand) => {
+    if (!invoke || cand.kind !== "embed" || extractionTried >= 24) return;
+    extractionTried++;
+    extractionPending++;
+    jobs.push((async () => {
+      let links = null;
+      const t0x = Date.now();
+      try { links = await withTimeout(invoke("extract_stream", { url: cand.url }),
+        Math.max(2000, settings.sourceTimeoutSec * 667)); } catch { /* embed fallback */ }
+      extractionPending--;
+      const direct = (links || []).filter((l) => l.kind !== "embed");
+      recordServer(cand, direct.length ? "extract-ok" : "extract-fail", Date.now() - t0x);
+      for (const l of direct)
+        out.push(directCandidate(l, { native: cand.native, label: cand.label,
+          source: cand.source, title: cand.title, order: Math.max(0, (cand.order ?? 2) - 1),
+          sourceLang: cand.sourceLang }));
+    })().catch(() => { extractionPending--; }));
+  };
   const seenNames = new Set();
   const providers = NATIVE_PROVIDERS.filter((x) => providerEnabled(x.internalName))
     .filter((x) => !seenNames.has(x.name.toLowerCase()) && seenNames.add(x.name.toLowerCase()))
@@ -5405,6 +5427,7 @@ async function collectCandidatesInner(item, episode, run) {
               : directCandidate(l, { native: true, label: prov.name, source: prov.name,
                   title: pick.r.title, order: 1, sourceLang: prov.language });
             out.push(cand);
+            extractEmbed(cand);
             if (audioKind(cand) !== "original") dubFound = true;
             found++;
           }
@@ -5459,6 +5482,7 @@ async function collectCandidatesInner(item, episode, run) {
                 : directCandidate(l, { native: true, label: ext.name, source: ext.name,
                     title: pick.r.title, order: 2, sourceLang: ext.language });
               out.push(cand);
+              extractEmbed(cand);
               if (audioKind(cand) !== "original") dubFound = true;
               found++;
             }
@@ -5497,7 +5521,6 @@ async function collectCandidatesInner(item, episode, run) {
   // Built-in servers: extract just the video stream first and play
   // it in Mivo's player; the server's own embed UI is only a
   // fallback when extraction finds nothing.
-  let extractionPending = 0;
   if (/^tt\d+$/.test(item.id))
     EMBED_SERVERS.filter((x) => providerEnabled(x.id))
       .sort((a, b) => serverNameScore(t("server")(b.n)) - serverNameScore(t("server")(a.n)))
@@ -5559,7 +5582,7 @@ async function collectCandidatesInner(item, episode, run) {
   // then start anyway and keep hunting in the background — the
   // player switches seamlessly when the dub lands.
   const dubPref = settings.dubLang !== "original" ? settings.dubLang : null;
-  while (!settled && Date.now() - t0 < (dubPref ? 7000 : 5000)) {
+  while (!settled && Date.now() - t0 < (dubPref ? 10000 : 8000)) {
     const el = Date.now() - t0;
     run.onProgress?.(el, new Set(out.map((c) => c.url)).size);
     const dubReady = !dubPref || out.some((c) => dubMatch(c, dubPref));
@@ -5570,8 +5593,11 @@ async function collectCandidatesInner(item, episode, run) {
     // A bare built-in embed is the weakest result (it may even be a
     // "no content" page): give extraction/native servers up to ~4.5s
     // to beat it before settling. Direct/native settle as before.
-    const onlyEmbeds = out.length && out.every((c) => c.kind === "embed" && !c.native);
-    if (el > (dubPref ? 6000 : onlyEmbeds ? 4500 : 2000) && out.length) break;
+    const onlyEmbeds = out.length && out.every((c) => c.kind === "embed");
+    // Extraction first: an embed (server UI) only settles once every
+    // extraction attempt finished or the bounded wait expires.
+    if (onlyEmbeds && extractionPending && el < (dubPref ? 9000 : 7500)) { /* keep waiting */ }
+    else if (el > (dubPref ? 6000 : onlyEmbeds ? 4500 : 2000) && out.length) break;
     await new Promise((r) => setTimeout(r, 100));
   }
   const ranked = rankedNow();
@@ -6143,14 +6169,23 @@ function renderEmbedPlayer(item, url, opts = {}) {
   // All Mivo controls live in ONE bottom bar (mode, audio/subtitles,
   // sources, 8D, next) — nothing settings-like sits on top of the
   // video. The bar auto-hides on idle like the direct player.
-  el.innerHTML = `<div class="vid" id="p-frame">
-      <iframe src="${esc(url)}" allow="autoplay; encrypted-media; fullscreen; picture-in-picture" allowfullscreen referrerpolicy="origin"></iframe>${freezeImg}</div>
+  el.innerHTML = `<div class="vid embed-vid" id="p-frame">
+      <iframe src="${esc(url)}" allow="autoplay; encrypted-media; fullscreen; picture-in-picture" allowfullscreen referrerpolicy="origin"></iframe>${freezeImg}
+      <div class="embed-mask top" aria-hidden="true"></div>
+      <div class="embed-mask bottom" aria-hidden="true"></div>
+      <div class="embed-mask corner tl" aria-hidden="true"></div>
+      <div class="embed-mask corner tr" aria-hidden="true"></div>
+    </div>
+    <div class="top embed-top"><button class="pib" data-a="pclose" aria-label="${t("back")}"><span class="flip">${ic("chevL")}</span></button>
+      <div><h4>${esc(item.title)}${item.episode_label ? " · " + esc(item.episode_label) : ""}</h4></div>
+    </div>
     <div class="ctl embed-ctl"><div class="crow">
       <button class="pib nb" data-a="pclose" aria-label="${t("back")}" title="${t("back")}"><span class="flip">${ic("chevL")}</span></button>
       <span class="ptitle-c">${esc(item.title)}${item.episode_label ? " · " + esc(item.episode_label) : ""}</span>
       <div class="sp" style="flex:1"></div>
       ${opts.episode || item.episode_label ? `<button class="pib nb" id="p-prev-ep" disabled aria-label="${t("prevEpisode")}" title="${t("prevEpisode")}"><span class="flip">${ic("prev")}</span></button>
       <button class="pib nb" id="p-next-ep" disabled aria-label="${t("nextEpisode")}" title="${t("nextEpisode")}"><span class="flip">${ic("next")}</span></button>` : ""}
+      <button class="plb accent" id="p-upgrade" hidden>${ic("play")}<span>Mivo</span></button>
       <button class="pib nb" id="p-audiosubs-embed" aria-label="${t("audioSubs")}" title="${t("audioSubs")}">${ic("subs")}</button>
       ${hasNext ? `<button class="plb accent" id="p-next" aria-label="${t("nextServer")}">${ic("next")}<span>${t("nextServer")}</span></button>` : ""}
       <button class="pib nb" id="p-more" aria-label="${t("more")}" title="${t("more")}">${ic("settings")}</button>
@@ -6211,6 +6246,25 @@ function renderEmbedPlayer(item, url, opts = {}) {
       })
       .catch(() => {});
   }
+  // Extraction priority, live: if a direct stream lands while the
+  // embed is playing, move into Mivo's player automatically (first
+  // 90s, position approximated by elapsed time); later, offer it as
+  // a button instead of yanking the viewer mid-scene.
+  let upgradeTimer = null;
+  const checkUpgrade = () => {
+    if (!document.body.contains(frame) || !playCtx) return;
+    const cur = playCtx.candidates[playCtx.idx];
+    if (!cur || cur.kind !== "embed") return;
+    const di = playCtx.candidates.findIndex((c) => c.kind === "direct"
+      && (!settings.dubLang || settings.dubLang === "original" || dubMatch(c, settings.dubLang)));
+    if (di < 0) { upgradeTimer = setTimeout(checkUpgrade, 2000); return; }
+    const elapsed = Math.max(0, (Date.now() - embedT0) / 1000 - 3);
+    if (elapsed < 90) { playCandidate(di, { startAt: elapsed }); return; }
+    const up = $("#p-upgrade");
+    if (up) { up.hidden = false;
+      up.onclick = () => playCandidate(di, { startAt: Math.max(0, (Date.now() - embedT0) / 1000 - 3) }); }
+  };
+  upgradeTimer = setTimeout(checkUpgrade, 2500);
   const onKey = (e) => {
     if (watchPageFocus()) return;
     if (e.key === "Escape" && !document.fullscreenElement) {
@@ -6232,7 +6286,7 @@ function renderEmbedPlayer(item, url, opts = {}) {
   el.addEventListener("mousemove", wake); wake();
   playerCleanup = () => { probeAlive = false; document.removeEventListener("keydown", onKey);
     el.removeEventListener("mousemove", wake); clearTimeout(loadTimer); clearTimeout(idleT);
-    clearTimeout(probeTimer); };
+    clearTimeout(probeTimer); clearTimeout(upgradeTimer); };
 }
 function renderTrailerPlayer(item) {
   const el = $("#player");
