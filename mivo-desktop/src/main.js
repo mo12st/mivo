@@ -3039,16 +3039,38 @@ const fmtDate = (x) => {
 const watchedEps = (item) => new Set((item.episodes || [])
   .filter((e) => isEpWatched(item, e))
   .map((e) => `S${e.season} E${e.episode}`));
+// The one episode the user is standing on / continues from.
+// An unfinished resume point wins (standing on E7 must not also
+// mark E1 "Start here" just because E1-E6 were never marked
+// watched); otherwise continue after the furthest watched episode
+// instead of jumping back to the first unwatched one. Only a
+// series with no position at all starts at its first unwatched.
 const nextEpisode = (item) => {
   const eps = [...(item.episodes || [])].sort((a, b) => a.season - b.season || a.episode - b.episode);
+  if (!eps.length) return null;
   const seen = watchedEps(item);
+  const prog = latestProgress(item);
+  const resume = prog?.label ? eps.find((e) =>
+    `S${e.season} E${e.episode}` === normEpLabel(prog.label)) : null;
+  if (resume) return resume;
+  let furthest = -1;
+  eps.forEach((e, i) => { if (seen.has(`S${e.season} E${e.episode}`)) furthest = i; });
+  if (furthest >= 0) {
+    const after = eps.slice(furthest + 1)
+      .find((e) => !seen.has(`S${e.season} E${e.episode}`));
+    if (after) return after;
+  }
   return eps.find((e) => !seen.has(`S${e.season} E${e.episode}`)) || null;
 };
 function episodesHtml(item, season, currentEp = null) {
   let eps = (item.episodes || []).filter((e) => e.season === season);
   if (!eps.length) return "";
   if (epDesc) eps = [...eps].reverse();
-  const seen = watchedEps(item), nx = nextEpisode(item);
+  const seen = watchedEps(item);
+  // Exactly one highlighted episode: while one is playing (watch
+  // page) it alone is marked — no second "Start here / Up next"
+  // highlight on another episode at the same time.
+  const nx = currentEp ? null : nextEpisode(item);
   // Duplicate episode thumbnails: Cinemeta often repeats one series
   // image (or none, and the fallback chain landed on the backdrop)
   // for every episode, so the list was the same picture 25 times.
@@ -3068,9 +3090,10 @@ function episodesHtml(item, season, currentEp = null) {
   return `<div class="ep-list">${eps.map((e) => {
     const label = `S${e.season} E${e.episode}`;
     const isWatched = seen.has(label);
-    const isNext = nx && nx.season === e.season && nx.episode === e.episode;
     const isCur = !!currentEp && currentEp.season === e.season && currentEp.episode === e.episode;
+    const isNext = !isCur && !!nx && nx.season === e.season && nx.episode === e.episode;
     const pill = isCur ? `<span class="pill rd"><i></i>${t("nowPlaying")}</span>`
+      : isNext && progressFor(item, e) ? `<span class="pill rd"><i></i>${t("resume")}</span>`
       : isWatched ? `<span class="pill ok">${ic("check")}${t("watched")}</span>`
       : isNext ? `<span class="pill rd"><i></i>${seen.size ? t("upNext") : t("startHere")}</span>` : "";
     return `<div class="er ${isNext ? "nx" : ""} ${isCur ? "cur" : ""} ${isWatched ? "seen" : ""}" tabindex="0" role="button" data-a="episode" data-season="${e.season}" data-ep="${e.episode}"${isCur ? ' aria-current="true"' : ""}>
@@ -3916,7 +3939,9 @@ async function openSeasonEntry(id, type, season) {
   await render();
 }
 // Play from a season entry card: resume inside that season when a
-// progress point exists there, else its first unwatched episode.
+// progress point exists there, else continue after the furthest
+// watched episode in it (never jump back to E1), else its first
+// unwatched episode.
 async function playSeasonEntry(item, season) {
   let full = item;
   if (!full.episodes?.length) {
@@ -3931,7 +3956,12 @@ async function playSeasonEntry(item, season) {
   const resume = prog?.label ? eps.find((e) =>
     `S${e.season} E${e.episode}` === normEpLabel(prog.label)) : null;
   const seen = watchedEps(full);
-  const ep = resume || eps.find((e) => !seen.has(`S${e.season} E${e.episode}`)) || eps[0];
+  let furthest = -1;
+  eps.forEach((e, i) => { if (seen.has(`S${e.season} E${e.episode}`)) furthest = i; });
+  const ep = resume
+    || (furthest >= 0 ? eps.slice(furthest + 1)
+      .find((e) => !seen.has(`S${e.season} E${e.episode}`)) : null)
+    || eps.find((e) => !seen.has(`S${e.season} E${e.episode}`)) || eps[0];
   currentItem = full;
   return autoPlay(full, { ...ep, label: `S${ep.season} E${ep.episode}` });
 }
