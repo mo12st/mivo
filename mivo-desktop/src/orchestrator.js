@@ -1822,6 +1822,130 @@
       historicalSuccessRate: ok + fail > 0 ? ok / (ok + fail) : null };
   }
 
+  // ---------- Arabic title search (v1.5.4) ----------
+  // Mostafa searched «الحرب العالميه التالته» and got only a Katt
+  // Williams stand-up: substring matching missed the Egyptian film
+  // (التالته ≠ الثالثة), it was absent from the Egyptian list, and
+  // the remote catalogue was asked in Arabic, which it does not
+  // index. Matching is now token-based with dialect folding, and
+  // an Arabic query is also translated word-by-word into the
+  // English title words the catalogue actually indexes.
+  const AR_ORDINALS = { "الاول": "1", "الاولي": "1", "اول": "1",
+    "الثاني": "2", "التاني": "2", "الثانيه": "2", "التانيه": "2",
+    "الثالث": "3", "الثالثه": "3", "التالت": "3", "التالته": "3",
+    "الرابع": "4", "الرابعه": "4", "الخامس": "5", "الخامسه": "5",
+    "السادس": "6", "السادسه": "6", "السابع": "7", "السابعه": "7",
+    "الثامن": "8", "الثامنه": "8", "التاسع": "9", "التاسعه": "9",
+    "العاشر": "10", "العاشره": "10" };
+  const AR_WORDS = { "حرب": "war", "عالميه": "world", "عالمي": "world",
+    "فيل": "elephant", "ازرق": "blue", "اسود": "black", "ابيض": "white",
+    "احمر": "red", "حب": "love", "قلب": "heart", "ليل": "night",
+    "نهار": "day", "شمس": "sun", "قمر": "moon", "نجوم": "stars",
+    "مدينه": "city", "قاهره": "cairo", "مصر": "egypt", "ملك": "king",
+    "ملكه": "queen", "امير": "prince", "رجل": "man", "ست": "woman",
+    "بنت": "girl", "ولد": "boy", "ابن": "son", "اخ": "brother",
+    "اخت": "sister", "اب": "father", "ام": "mother", "عائله": "family",
+    "بيت": "house", "باب": "door", "طريق": "road", "سفر": "journey",
+    "موت": "death", "حياه": "life", "زمن": "time", "وقت": "time",
+    "سر": "secret", "حلم": "dream", "خوف": "fear", "دم": "blood",
+    "نار": "fire", "ماء": "water", "ارض": "earth", "سماء": "sky",
+    "بحر": "sea", "نهر": "river", "جبل": "mountain", "صحراء": "desert",
+    "جزيره": "island", "قصر": "palace", "سجن": "prison", "مدرسه": "school",
+    "جامعه": "university", "مستشفي": "hospital", "شرطي": "police",
+    "حرامي": "thief", "قاتل": "killer", "جريمه": "crime",
+    "مغامره": "adventure", "اسطوره": "legend", "بطل": "hero",
+    "ابطال": "heroes", "وحش": "monster", "شبح": "ghost",
+    "ساحر": "wizard", "اميره": "princess", "زواج": "marriage",
+    "طلاق": "divorce", "صديق": "friend", "عدو": "enemy",
+    "انتصار": "victory", "هزيمه": "defeat", "ثوره": "revolution",
+    "حريه": "freedom", "عداله": "justice", "سلام": "peace",
+    "كبير": "big", "صغير": "small", "جديد": "new", "قديم": "old",
+    "اخير": "last", "وحيد": "lonely", "مجنون": "crazy",
+    "جميل": "beautiful", "قوي": "strong", "ضعيف": "weak",
+    "سريع": "fast", "بطيء": "slow", "غريب": "stranger",
+    "مفقود": "lost", "منسي": "forgotten", "مظلم": "dark",
+    "موسم": "season", "حلقه": "episode", "جزء": "part",
+    "عوده": "return", "بدايه": "beginning", "نهايه": "end",
+    "قصه": "story", "حكايه": "tale", "اغنيه": "song",
+    "رقص": "dance", "كوره": "football", "لعبه": "game" };
+  const AR_ORDINAL_EN = { "1": ["first", "1", "i"], "2": ["second", "2", "ii"],
+    "3": ["third", "3", "iii"], "4": ["fourth", "4", "iv"],
+    "5": ["fifth", "5", "v"], "6": ["sixth", "6", "vi"],
+    "7": ["seventh", "7", "vii"], "8": ["eighth", "8", "viii"],
+    "9": ["ninth", "9", "ix"], "10": ["tenth", "10", "x"] };
+  function arabicTokens(s) {
+    return String(s || "").toLowerCase()
+      .replace(/[\u064B-\u0652\u0640]/g, "")
+      .replace(/[إأآ]/g, "ا").replace(/ة/g, "ه").replace(/ى/g, "ي")
+      .replace(/ؤ/g, "و").replace(/ئ/g, "ي")
+      .replace(/[^a-z0-9\u0600-\u06FF]+/g, " ").trim().split(/\s+/)
+      .filter(Boolean)
+      .map((w) => AR_ORDINALS[w] || w.replace(/^ال/, ""));
+  }
+  const edit1 = (a, b) => {
+    if (Math.abs(a.length - b.length) > 1) return false;
+    let i = 0, j = 0, edits = 0;
+    while (i < a.length && j < b.length) {
+      if (a[i] === b[j]) { i++; j++; continue; }
+      if (++edits > 1) return false;
+      if (a.length > b.length) i++;
+      else if (b.length > a.length) j++;
+      else { i++; j++; }
+    }
+    return edits + (a.length - i) + (b.length - j) <= 1;
+  };
+  // Every query token must match a title token (exact, prefix, or
+  // one-edit for longer words): «التالته» finds «الثالثة» via the
+  // ordinal fold, and word order/ال no longer decide the result.
+  function arabicTitleMatches(query, title) {
+    const q = arabicTokens(query), t = arabicTokens(title);
+    if (!q.length || !t.length) return false;
+    return q.every((w) => t.some((x) => x === w
+      || (w.length >= 3 && x.startsWith(w))
+      || (w.length >= 4 && edit1(w, x))));
+  }
+  // English variants for the remote catalogue: translated words in
+  // catalogue order («الحرب العالمية الثالثة» -> "world war iii" /
+  // "world war 3" / "world war third"). Untranslated words are
+  // dropped; a query with no known word yields no variant rather
+  // than asking the catalogue in Arabic and ranking the junk.
+  function arabicQueryVariants(query) {
+    const toks = arabicTokens(query);
+    if (!toks.some((w) => /[\u0600-\u06FF]/.test(w))) return [];
+    const parts = toks.map((w) => AR_ORDINAL_EN[w]
+      ? { ord: AR_ORDINAL_EN[w] }
+      : AR_WORDS[w] ? { word: AR_WORDS[w] } : null).filter(Boolean);
+    if (!parts.length) return [];
+    // Arabic adjective order (حرب عالمية) is English noun order
+    // reversed (world war): emit both orders, catalogue order first.
+    const build = (list, ordIdx) => list.map((p) =>
+      p.ord ? p.ord[ordIdx] : p.word).join(" ");
+    const out = [];
+    // Reverse the descriptive words but keep an ordinal last:
+    // حرب عالمية ثالثة -> "world war iii", never "iii world war".
+    const ords = parts.filter((p) => p.ord);
+    const words = parts.filter((p) => p.word);
+    for (const list of [[...words].reverse().concat(ords), parts])
+      for (let k = 2; k >= 0; k--) {
+        const v = build(list, k);
+        if (v && !out.includes(v)) out.push(v);
+      }
+    return out.slice(0, 4);
+  }
+  // AniList format codes are not display text: TV_SHORT read as a
+  // raw enum on every derived-work card in his screenshot.
+  const FORMAT_LABELS = { TV: "TV", TV_SHORT: "TV Short", MOVIE: "Movie",
+    SPECIAL: "Special", OVA: "OVA", ONA: "ONA", MUSIC: "Music",
+    CM: "CM", PV: "PV" };
+  const formatLabel = (f) => FORMAT_LABELS[String(f || "").toUpperCase()]
+    || (f ? String(f).replace(/_/g, " ") : null);
+  // Fullscreen belongs to the EPISODE (the #player element), never
+  // the whole app window: window fullscreen in watch mode made the
+  // entire app fullscreen with the episode still in its slot.
+  const playerFullscreenPlan = (mode, fsOnPlay) =>
+    mode === "fullscreen" || (mode === "cinematic" && fsOnPlay !== false)
+      ? "element" : "none";
+
   return { canonicalMediaId, canonicalEpisodeId, dedupeMedia,
     adultContentReason, isAdultContent, filterAdultContent,
     isAdultPlugin, isAdultCandidate,
@@ -1851,5 +1975,7 @@
     SERVER_MEMORY_VERSION, decayServerStats, migrateServerMemory,
     pruneServerMemory, streamProtocol, serverScopeKeys,
     classifyPlaybackFailure, recordServerMemory, serverReliability,
-    providerReliability, planServerTiers, serverMemoryDiagnostics };
+    providerReliability, planServerTiers, serverMemoryDiagnostics,
+    arabicTokens, arabicTitleMatches, arabicQueryVariants,
+    formatLabel, playerFullscreenPlan };
 });

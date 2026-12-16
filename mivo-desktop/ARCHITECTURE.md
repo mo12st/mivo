@@ -772,3 +772,31 @@ exact-episode Play, Details opening, remove, content-filter hiding,
 and library export/import/clear coverage. Tests:
 `tests/v153.test.js` plus the updated CSP assertion in
 `tests/security.test.js`.
+
+## v1.5.4 — episode fullscreen, Arabic search, derived works
+
+Fullscreen is the `#player` element alone, never the native app
+window: window fullscreen in watch mode fullscreened the whole app
+with the episode still in its slot (his report). Toggle, double-
+click, fullscreen-on-play and fullscreen opening mode all enter
+element fullscreen through the serialized sequencer (waiting for
+`.show`, since mode preparation runs before the player paints);
+Escape exits natively and `fullscreenchange` re-syncs the watch
+slot. `.pl:fullscreen` overrides the inline slot rect/clip.
+
+Arabic search: token matching with dialect folding (التالته =
+الثالثة, hamza/ة/ى, ال-stripping, one-edit tolerance) for local
+Arabic titles and suggestions, plus word-by-word translation
+variants for the remote catalogue («الحرب العالميه التالته» ->
+"world war iii") — raw Arabic is no longer sent to a catalogue
+that does not index it, zero-word-match results are dropped, exact
+titles and Arabic/Egyptian works rank first. «الحرب العالمية
+الثالثة» (tt3957098, verified Egypt 2014 on Cinemeta) joined the
+Egyptian catalogue.
+
+Derived works: AniList small cover first (extraLarge was leaving
+whole grids as placeholders on his line), `TV_SHORT` reads "TV
+Short", cards show Anime kind before format, placeholder genre
+says Anime for Japanese works, the Related section has its own
+details tab, and sticky details tabs sit below the floating search
+pill with opaque background instead of overlapping the heading.

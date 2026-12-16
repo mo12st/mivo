@@ -280,7 +280,11 @@ function anilistItem(m) {
     kind: isMovie ? "Movie" : "Series",
     rating: m.averageScore ? (m.averageScore / 10).toFixed(1) : null,
     overview: m.description?.replace(/<[^>]+>/g, " ") || null,
-    poster_url: m.coverImage?.extraLarge || m.coverImage?.large || null,
+    // Small cover first: extraLarge posters left whole related-
+    // works grids as red placeholders on his line; large paints
+    // fast and extraLarge stays as the fallback candidate.
+    poster_url: m.coverImage?.large || m.coverImage?.extraLarge || null,
+    poster_alt_url: m.coverImage?.extraLarge || null,
     backdrop_url: m.bannerImage || null,
     genres: ["Animation", ...(m.genres || []).filter((g) => g !== "Animation")],
     cast: [], runtime: m.duration ? m.duration + " min" : null,
@@ -347,6 +351,9 @@ const normAr = (s) => String(s || "").toLowerCase()
   .replace(/[إأآ]/g, "ا").replace(/ة/g, "ه").replace(/ى/g, "ي")
   .replace(/ؤ/g, "و").replace(/ئ/g, "ي").trim();
 const titleMatches = (i, q) => {
+  if (ORCH?.arabicTitleMatches)
+    return ORCH.arabicTitleMatches(q, i.title)
+      || (i.ar_title && ORCH.arabicTitleMatches(q, i.ar_title));
   const nq = normAr(q);
   return normAr(i.title).includes(nq)
     || (i.ar_title && normAr(i.ar_title).includes(nq));
@@ -357,16 +364,27 @@ async function catalogSearch({ query }) {
   // Arabic query: known Arabic titles (Egyptian catalogue) match
   // locally by their Arabic name, and the remote catalogue is asked
   // by the English title it actually indexes.
-  let arHits = [];
-  if (/[\u0600-\u06FF]/.test(q)) {
+  let arHits = [], arVariants = [];
+  const isArabicQuery = /[\u0600-\u06FF]/.test(q);
+  if (isArabicQuery) {
     try {
-      arHits = filterContent([...egyptianItems("movie"), ...egyptianItems("series")])
+      const pool = new Map();
+      for (const i of [...egyptianItems("movie"), ...egyptianItems("series"),
+          ...(typeof allItems !== "undefined" ? allItems : [])])
+        if (i?.id && !pool.has(i.id)) pool.set(i.id, i);
+      arHits = filterContent([...pool.values()])
         .filter((i) => titleMatches(i, q));
     } catch { /* list not ready */ }
+    // The remote catalogue does not index Arabic: ask it by the
+    // known Arabic title's English name and/or the word-by-word
+    // translation («الحرب العالميه التالته» -> "world war iii"),
+    // never by the raw Arabic string, which ranked junk first.
+    arVariants = ORCH?.arabicQueryVariants ? ORCH.arabicQueryVariants(q) : [];
     if (arHits.length) q = arHits[0].title;
+    else if (arVariants.length) q = arVariants[0];
   }
   const words = q.split(/\s+/);
-  const variants = [...new Set([q, words.slice(0, 4).join(" "),
+  const variants = [...new Set([q, ...arVariants, words.slice(0, 4).join(" "),
     words.slice(0, 3).join(" "), words.slice(0, 2).join(" ")].filter(Boolean))];
   const qtokens = q.toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
   const best = new Map();
@@ -377,7 +395,16 @@ async function catalogSearch({ query }) {
         for (const item of items) {
           const ttokens = item.title.toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
           const matched = qtokens.filter((tok) => ttokens.includes(tok)).length;
-          const score = matched * 10 + (matched === qtokens.length ? 15 : 0) - vi * 2;
+          // An Arabic query asked in translation: a result sharing
+          // no word with it is catalogue junk, not a result.
+          if (isArabicQuery && arVariants.length && !matched) continue;
+          let score = matched * 10 + (matched === qtokens.length ? 15 : 0) - vi * 2;
+          // Exact title beats a prefixed one ("World War III" the
+          // Egyptian film over "Katt Williams: World War III"), and
+          // an Arabic query prefers the Arabic work itself.
+          if (ttokens.join(" ") === qtokens.join(" ")) score += 12;
+          if (isArabicQuery && (/egypt/i.test(item.country || "")
+              || /arabic/i.test(item.language || "") || item.ar_title)) score += 20;
           if (!best.has(item.id) || score > best.get(item.id).score)
             best.set(item.id, { score, item });
         }
@@ -1985,8 +2012,8 @@ const metahubVariants = (url, backdrop) => {
 };
 const artCandidates = (i, backdrop) => {
   const fields = backdrop
-    ? [i.backdrop_url, i.poster_url, i.logo_url]
-    : [i.poster_url, i.backdrop_url, i.logo_url];
+    ? [i.backdrop_url, i.poster_url, i.poster_alt_url, i.logo_url]
+    : [i.poster_url, i.poster_alt_url, i.backdrop_url, i.logo_url];
   const out = [];
   const push = (u) => { if (u && !out.includes(u)) out.push(u); };
   for (const f of fields) { const v = metahubVariants(f, backdrop); if (v.length) v.forEach(push); else push(f); }
@@ -2197,7 +2224,8 @@ const art = (i, backdrop, priority = false, low = false, eager = false, upgradeU
   const [g1, g2] = phGrad(i.title);
   return `<div class="art"><div class="art-ph" style="--ph1:${g1};--ph2:${g2}" aria-hidden="true">
     <b>${esc(i.title || "")}</b>
-    ${i.year || i.genres?.length ? `<small>${esc([i.year, ...(i.genres || []).slice(0, 2)].filter(Boolean).join(" · "))}</small>` : ""}
+    ${i.year || i.genres?.length ? `<small>${esc([i.year, ...(i.genres || []).slice(0, 2)
+      .map((g) => g === "Animation" && isAnime(i) ? t("anime") : genreLabel(g))].filter(Boolean).join(" · "))}</small>` : ""}
     </div>${artImg(i, backdrop, "", priority, low, eager, upgradeUrl)}</div>`;
 };
 // Details banner, parallel progressive: the small backdrop
@@ -2842,6 +2870,7 @@ const EGYPTIAN = [
   ["tt4840206","Sons of Rizk","ولاد رزق","2015","movie"],
   ["tt10151260","Sons of Rizk 2","ولاد رزق 2","2019","movie"],
   ["tt3461252","The Blue Elephant","الفيل الأزرق","2014","movie"],
+  ["tt3957098","World War III","الحرب العالمية الثالثة","2014","movie"],
   ["tt10443808","The Passage","الممر","2019","movie"],
   ["tt0417202","Tito","تيتو","2004","movie"],
   ["tt1459040","Ibrahim Labyad","إبراهيم الأبيض","2009","movie"],
@@ -5187,7 +5216,7 @@ async function relatedViaWikidata(item) {
   return out.slice(0, 24);
 }
 async function relatedFor(item) {
-  const key = "v2|" + normHistId(item.id) + "|" + (settings.lang === "ar" ? "ar" : "en");
+  const key = "v3|" + normHistId(item.id) + "|" + (settings.lang === "ar" ? "ar" : "en");
   const cache = store("mivo-related-cache", {});
   const hit = cache[key];
   if (hit && Date.now() - hit.at < 7 * 86400000) return hit.data;
@@ -5218,7 +5247,8 @@ const relatedCardHtml = (i) => `
     aria-label="${esc(i.title)} · ${esc(relationLabel(i._relationKind))} · ${esc(t("independentWork"))}">
     <span class="rel-th">${art(i)}${hoverActs(i)}<span class="rel-bdg">${esc(relationLabel(i._relationKind))}</span></span>
     <span class="rel-tx"><b>${esc(i.title)}</b>
-    <small>${[i.year, i.format || kindLabel(i),
+    <small>${[i.year, kindLabel(i),
+      ORCH?.formatLabel ? ORCH.formatLabel(i.format) : i.format,
       i.episodesTotal ? t("episodesCount")(i.episodesTotal) : null,
       i.rating ? "★ " + i.rating : null].filter(Boolean).join(" · ")}</small>
     <small class="rel-from">${["derived","spinoff"].includes(ORCH?.relationGroup?.(i._relationKind)) && i._derivedFromTitle
@@ -5290,7 +5320,7 @@ async function vDetails(id, mediaType) {
     [t("director"), item.directors?.join(", "), item.directors, "person-works"], [t("writer"), item.writers?.join(", "), item.writers, "person-works"],
     [t("country"), item.country], [t("language"), item.language], [t("status"), item.status],
     ...(item.season && item.seasonYear ? [[t("seasonalAnime"), seasonLabel(item.season, item.seasonYear)]] : []),
-    ...(item.format ? [[t("type"), item.format.replace(/_/g, " ")]] : []),
+    ...(item.format ? [[t("type"), ORCH?.formatLabel ? ORCH.formatLabel(item.format) : item.format.replace(/_/g, " ")]] : []),
     ...(item.episodesTotal ? [[t("episodes"), t("episodesCount")(item.episodesTotal)]] : []),
     [t("nativeTitle"), item.nativeTitle], [t("romajiTitle"), item.romajiTitle !== item.title ? item.romajiTitle : null],
     [t("studio"), item.studio, item.studio ? [item.studio] : null, "studio-works"], [t("sourceMaterial"), item.source],
@@ -5319,6 +5349,7 @@ async function vDetails(id, mediaType) {
     ...(seasons.length ? [["sec-ep", t("episodes")]] : []),
     ...((item.trailer_youtube_id || isLikelyAnime(item)) ? [["sec-tr", t("trailersExtras")]] : []),
     ...((item.cast?.length || /^tt\d+$/.test(id) || String(id).startsWith("anilist:")) ? [["sec-cast", t("castCrew")]] : []),
+    ...(relatedPossible(item) ? [["sec-related", t("relatedWorks")]] : []),
     ...(itemBookmarks.length ? [["sec-bm", t("bookmarks")]] : []),
     ...(rel.length ? [["sec-rel", t("moreLike")]] : [])];
   const nameLinks = (names, act) => names.map((n) =>
@@ -8585,14 +8616,18 @@ let autoPlayGen = 0; // closing/manual open cancels a running hunt
 let watchCtx = null; // { item, episode, season, similar, gen }
 const modeClass = () => "mode-" + (playerMode || "cinematic");
 function applyWindowForMode(mode) {
-  if (document.fullscreenElement) document.exitFullscreen?.().catch(() => {});
-  if (mode === "fullscreen") setWindowFullscreen(true);
-  else if (mode === "watch") { if (fsByPlayer) setWindowFullscreen(false); }
-  // Cinematic is the pre-existing dedicated player: it keeps
-  // honouring "Fullscreen when playback starts". Fullscreen mode
-  // is the guarantee regardless of that toggle.
-  else if (settings.fullscreenOnPlay !== false) setWindowFullscreen(true);
-  else if (fsByPlayer) setWindowFullscreen(false);
+  // Fullscreen is the EPISODE's (the #player element), never the
+  // whole app window (v1.5.4, his report): window fullscreen in
+  // watch mode fullscreened the entire app with the episode still
+  // sitting in its slot. Cinematic keeps honouring "Fullscreen
+  // when playback starts"; fullscreen mode guarantees it.
+  const plan = ORCH?.playerFullscreenPlan
+    ? ORCH.playerFullscreenPlan(mode, settings.fullscreenOnPlay)
+    : (mode === "fullscreen" || settings.fullscreenOnPlay !== false)
+      ? "element" : "none";
+  if (plan === "element") setPlayerFullscreen(true);
+  else if (document.fullscreenElement)
+    document.exitFullscreen?.().catch(() => {});
 }
 function clearWatchRect() {
   const el = $("#player");
@@ -9096,23 +9131,44 @@ const fmtTime = (s) => {
   return (h ? `${h}:` : "") + `${h ? String(m).padStart(2, "0") : m}:${String(sec).padStart(2, "0")}`;
 };
 const tauriWin = () => window.__TAURI__?.window?.getCurrentWindow?.();
-// Fullscreen transitions are serialized (orchestrator sequencer,
-// unit-tested): rapid open/close/source-switch can no longer let a
-// slow setFullscreen(true) land after the close's restore.
+// Episode fullscreen (v1.5.4): ONLY the #player element goes
+// fullscreen — the app window, sidebar and page stay as they are
+// underneath. The old native-window fullscreen made the whole
+// app fullscreen (in watch mode the episode stayed slot-sized
+// inside a fullscreen app: his exact report). Transitions stay
+// serialized through the orchestrator sequencer so a slow enter
+// can never land after a close's exit.
+let fsByPlayer = false;
 const fsSequencer = ORCH?.createFullscreenSequencer
   ? ORCH.createFullscreenSequencer(async (on) => {
-      const win = tauriWin();
-      if (win?.setFullscreen) await win.setFullscreen(on);
+      const el = $("#player");
+      if (on) {
+        // preparePlayerMode runs before the player is shown; a
+        // display:none element cannot enter fullscreen, so wait
+        // briefly for .show (the Play click's activation lasts).
+        for (let k = 0; k < 20 && !el.classList.contains("show"); k++)
+          await new Promise((r) => setTimeout(r, 50));
+        if (el.classList.contains("show")
+            && document.fullscreenElement !== el)
+          await el.requestFullscreen();
+      } else if (document.fullscreenElement) {
+        await document.exitFullscreen();
+      }
     })
   : null;
-let fsByPlayer = false;
-function setWindowFullscreen(on) {
+function setPlayerFullscreen(on) {
   fsByPlayer = !!on; // desired state, synchronous for close paths
   if (fsSequencer) return fsSequencer.set(on);
-  const win = tauriWin();
-  return win?.setFullscreen
-    ? win.setFullscreen(on).catch(() => {}) : Promise.resolve();
+  const el = $("#player");
+  return on ? (el.requestFullscreen?.().catch(() => {}) || Promise.resolve())
+    : (document.exitFullscreen?.().catch(() => {}) || Promise.resolve());
 }
+// Escape / browser exit and watch-slot geometry stay in sync: on
+// exit the embedded player snaps back to its slot rect.
+document.addEventListener("fullscreenchange", () => {
+  fsByPlayer = !!document.fullscreenElement;
+  if (!document.fullscreenElement) syncWatchRect();
+});
 // Back / Escape / gamepad-B closes playback and returns to the
 // page Play was pressed on. There is no mini player.
 function backFromPlayer() { closePlayer(); }
@@ -9127,8 +9183,8 @@ function closePlayer(keepFs = false, opts = {}) {
   }
   const el = $("#player"); el.className = "pl"; el.innerHTML = "";
   clearWatchRect();
-  if (document.fullscreenElement) document.exitFullscreen?.().catch(() => {});
-  if (!keepFs && fsByPlayer) setWindowFullscreen(false);
+  if (!keepFs && (fsByPlayer || document.fullscreenElement))
+    setPlayerFullscreen(false);
   if (!keepFs) {
     autoPlayGen++;
     playSessions?.invalidate();
@@ -9619,14 +9675,9 @@ function renderVideoPlayer(item, url, opts = {}) {
   volBtn.onclick = () => { video.muted = !video.muted; syncVol(); };
   vol.oninput = () => { video.volume = vol.value / 100; video.muted = false; syncVol(); rememberVol(); };
   $("#p-fs").onclick = () => {
-    // One fullscreen system: the native window (same as
-    // fullscreen-on-play). HTML element fullscreen on top of it
-    // desynced Escape/close restore. Element fullscreen is only
-    // the non-Tauri fallback.
-    if (tauriWin()?.setFullscreen) setWindowFullscreen(!fsByPlayer);
-    else if (document.fullscreenElement)
-      document.exitFullscreen().catch(() => {});
-    else el.requestFullscreen?.().catch(() => {});
+    // The episode alone goes fullscreen (the #player element),
+    // never the whole app window (v1.5.4).
+    setPlayerFullscreen(!document.fullscreenElement);
   };
   const wake = () => {
     el.classList.remove("idle");
