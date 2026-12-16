@@ -4665,7 +4665,7 @@ async function vDetails(id, mediaType) {
   prefetchCandidates(item, nx0 ? { ...nx0, label: `S${nx0.season} E${nx0.episode}` } : null);
   // Warm hls.js while reading Details so Play's first frame is not
   // gated on a CDN script fetch (script load only, no player).
-  if (window.requestIdleCallback) requestIdleCallback(() => ensureHls().catch(() => {}), { timeout: 4000 });
+  ensureHls().catch(() => {});
   const sim = await similarFor(item);
   const rel = sim.slice(0, 12);
   const rec = sim.slice(12, 24);
@@ -6702,6 +6702,26 @@ function persistCandidates(key, candidates) {
     }
   } catch { /* ignore */ }
 }
+// Warm the winning stream before Play: fetch the HLS manifest
+// (or the first bytes of a file) through the same proxy URL the
+// player will use, so DNS/TLS/CDN + the Rust proxy pool are hot
+// and the first frame does not pay a cold connection. Best-effort,
+// deduped per URL, body cancelled as soon as headers land.
+const warmedStreams = new Set();
+function warmStream(c) {
+  const url = c?.url;
+  if (!url || warmedStreams.has(url) || !/^https?:\/\//i.test(url)) return;
+  warmedStreams.add(url);
+  if (warmedStreams.size > 60) warmedStreams.clear();
+  try {
+    const ctl = new AbortController();
+    const timer = setTimeout(() => ctl.abort(), 3000);
+    fetch(url, { signal: ctl.signal,
+      headers: c.hls || /\.m3u8/i.test(url) ? {} : { Range: "bytes=0-65535" } })
+      .then((r) => { clearTimeout(timer); r.body?.cancel?.().catch(() => {}); })
+      .catch(() => clearTimeout(timer));
+  } catch { /* warming is best-effort */ }
+}
 const rememberedSource = (item, episode) => settings.rememberSource
   ? store("mivo.workingSource", {})[workKey(item, episode)] || "" : "";
 function rememberSource(item, episode, url) {
@@ -6845,10 +6865,13 @@ let queuedPrefetch = null;
 // new queries/pages/extensions (in-flight requests finish or time
 // out; nothing new is started). A hunt Play claimed is never
 // abandoned, and found candidates still land in the cache.
-function abandonBackgroundHunts(keepItemId = null) {
+function abandonBackgroundHunts(keepItemId = null, keepKey = null) {
   for (const { run } of inflightCandidates.values())
-    if (run.background && run.itemId !== keepItemId) run.abandoned = true;
-  if (queuedPrefetch && queuedPrefetch.item.id !== keepItemId)
+    if (run.background && (keepKey ? run.key !== keepKey
+        : run.itemId !== keepItemId)) run.abandoned = true;
+  if (queuedPrefetch && (keepKey
+      ? workKey(queuedPrefetch.item, queuedPrefetch.episode) !== keepKey
+      : queuedPrefetch.item.id !== keepItemId))
     queuedPrefetch = null;
 }
 function drainPrefetchQueue() {
@@ -6888,7 +6911,7 @@ function intentPrefetch(item, episode) {
         const nx = nextEpisode(full);
         if (nx) prefetchCandidates(full, { ...nx, label: `S${nx.season} E${nx.episode}` }); })
       .catch(() => {});
-  }, 180);
+  }, 100);
 }
 let bannerWarmTimer = null, bannerWarmId = "";
 for (const ev of ["pointerover", "focusin"]) document.addEventListener(ev, (e) => {
@@ -6897,6 +6920,14 @@ for (const ev of ["pointerover", "focusin"]) document.addEventListener(ev, (e) =
     bannerWarmId = cardEl.dataset.id;
     clearTimeout(bannerWarmTimer);
     bannerWarmTimer = setTimeout(() => warmBanner(byId(bannerWarmId)), 250);
+    // Hovering the card itself is intent too: start its hunt (and
+    // warm the HLS engine) before the click, so opening the work
+    // — or Play straight from the card — is already prepared.
+    const cardItem = byId(cardEl.dataset.id);
+    if (cardItem) {
+      ensureHls().catch(() => {});
+      intentPrefetch(cardItem, parseEpLabel(cardItem.episode_label));
+    }
   }
   const el = e.target.closest?.('[data-a="watch"], [data-a="episode"]');
   if (!el) return;
@@ -7054,14 +7085,23 @@ function startReadiness(item, episode) {
   readinessCtx = { key, itemId: item.id, item, episode };
   paintReadiness();
   if (!settings.prefetchSources) return;
+  ensureHls().catch(() => {}); // engine ready before Play, not during
   prefetchCandidates(item, episode);
-  // Subtitles: preferred languages are the first batch; a short
-  // delay keeps the source hunt's fast lane uncontended on slow PCs.
-  setTimeout(() => {
-    if (readinessCtx?.key !== key) return;
-    discoverSubtitles(item, episode, () => paintReadiness());
-    paintReadiness();
-  }, 600);
+  // Subtitles wait until a stream is actually ready (or 2.5s):
+  // probing ~60 languages in batches competed with the source
+  // hunt's fast lane for the same slow connection, delaying the
+  // very stream the user is waiting for.
+  const subT0 = Date.now();
+  const subWait = setInterval(() => {
+    if (readinessCtx?.key !== key) { clearInterval(subWait); return; }
+    const ready = candidateCache.get(key)?.candidates?.length
+      || loadPersistedCandidates(item, episode)?.candidates?.length;
+    if (ready || Date.now() - subT0 > 2500) {
+      clearInterval(subWait);
+      discoverSubtitles(item, episode, () => paintReadiness());
+      paintReadiness();
+    }
+  }, 300);
   clearInterval(readinessTimer);
   const t0 = Date.now();
   readinessTimer = setInterval(() => {
@@ -7082,19 +7122,25 @@ function startReadiness(item, episode) {
           || !["details", "season"].includes(view)) return;
       prefetchCandidates(item,
         { ...next, label: `S${next.season} E${next.episode}` });
-    }, 5000);
+    }, 1500);
   }
 }
 
 async function collectCandidatesInner(item, episode, run, opts = {}) {
   const out = [];
+  // Event-driven first stream: every found candidate wakes the
+  // race below immediately instead of waiting for the next poll
+  // tick plus an artificial quality threshold (that alone added
+  // up to ~700ms after a stream was already in hand).
+  let wakeRace = () => {};
+  const pushOut = (c) => { out.push(c); wakeRace(); };
   lastSourceRun = run;
   const setStatus = (key, name, state, extra = {}) => {
     run.status.set(key, { name, state, ...extra });
     refreshCandidateSheet();
   };
   if (settings.streamUrl && item.id !== "__test__") {
-    out.push({ url: settings.streamUrl, kind: "direct", label: t("customStreamRow"),
+    pushOut({ url: settings.streamUrl, kind: "direct", label: t("customStreamRow"),
       source: t("customStreamRow"), order: 0 });
     setStatus("custom", t("customStreamRow"), "found", { count: 1 });
   }
@@ -7183,12 +7229,12 @@ async function collectCandidatesInner(item, episode, run, opts = {}) {
       let links = null;
       const t0x = Date.now();
       try { links = await withTimeout(invoke("extract_stream", { url: cand.url }),
-        Math.max(4000, settings.sourceTimeoutSec * 1400)); } catch { /* extraction failed: server dropped */ }
+        Math.min(5000, Math.max(3000, settings.sourceTimeoutSec * 1400))); } catch { /* extraction failed: server dropped */ }
       extractionPending--;
       const direct = (links || []).filter((l) => l.kind !== "embed");
       recordServer(cand, direct.length ? "extract-ok" : "extract-fail", Date.now() - t0x);
       for (const l of direct)
-        out.push(directCandidate(l, { native: cand.native, label: cand.label,
+        pushOut(directCandidate(l, { native: cand.native, label: cand.label,
           source: cand.source, title: cand.title, order: Math.max(0, (cand.order ?? 2) - 1),
           sourceLang: cand.sourceLang }));
       extractRelease();
@@ -7217,7 +7263,7 @@ async function collectCandidatesInner(item, episode, run, opts = {}) {
   // and enriches behind playback.
   const laneGate = async (idx) => {
     if (idx < 8) return;
-    const until = Date.now() + 900;
+    const until = Date.now() + 600;
     while (!out.length && Date.now() < until)
       await new Promise((r) => setTimeout(r, 100));
   };
@@ -7232,15 +7278,19 @@ async function collectCandidatesInner(item, episode, run, opts = {}) {
         if (run.abandoned || seenPages.size >= 5) break;
         let results = null;
         try { results = await withTimeout(invoke("provider_search",
-          { provider: prov.internalName, query: q }), Math.max(2000, settings.sourceTimeoutSec * 667)); } catch { /* failed */ }
+          { provider: prov.internalName, query: q }), Math.min(2600, Math.max(1800, settings.sourceTimeoutSec * 667))); } catch { /* failed */ }
         if (results) responded = true;
         const picks = pickResults(scoreResults(results), seenPages);
-        for (const pick of picks) {
-          if (seenPages.size >= 5) break;
+        // Open the picked pages in PARALLEL: sequentially, a slow
+        // top page (links fetch up to its full timeout) gated the
+        // runner-up/dub page behind it, so the first stream waited
+        // on the slowest page instead of the fastest.
+        await Promise.all(picks.map(async (pick) => {
+          if (seenPages.size >= 5) return;
           seenPages.add(pick.r.url);
           let links = null;
           try { links = await withTimeout(invoke("provider_links",
-            { provider: prov.internalName, url: pick.r.url }), Math.max(4000, settings.sourceTimeoutSec * 1400)); } catch { /* failed */ }
+            { provider: prov.internalName, url: pick.r.url }), Math.min(5000, Math.max(3000, settings.sourceTimeoutSec * 1400))); } catch { /* failed */ }
           for (const l of links || []) {
             anyLinks = true;
             const cand = l.kind === "embed"
@@ -7248,14 +7298,11 @@ async function collectCandidatesInner(item, episode, run, opts = {}) {
                   name: l.name, title: pick.r.title, quality: l.quality, order: 1, sourceLang: prov.language }
               : directCandidate(l, { native: true, label: prov.name, source: prov.name,
                   title: pick.r.title, order: 1, sourceLang: prov.language });
-            if (isPlayable(cand)) { out.push(cand); found++; }
+            if (isPlayable(cand)) { pushOut(cand); found++; }
             else extractEmbed(cand);
             if (audioKind(cand) !== "original") dubFound = true;
           }
-          // One good page is enough: opening the runner-up pages
-          // too (each up to a 12s links fetch) was pure contention.
-          if (anyLinks && (!dubChosen || dubFound)) break;
-        }
+        }));
         // Satisfied: with Original audio a found stream ends this
         // provider (it used to burn every remaining query hunting
         // a dub nobody asked for). With a dub chosen, only the dub
@@ -7306,13 +7353,16 @@ async function collectCandidatesInner(item, episode, run, opts = {}) {
               && (wantDub === "original" || !wantDub || dubFound))) break;
           const results = await withTimeout(invoke("provider_search_ext",
             { internal: ext.internalName, iconUrl: ext.iconUrl || null,
-              domain: ext.domain, query: q }), settings.sourceTimeoutSec * 1000);
+              domain: ext.domain, query: q }), Math.min(3500, settings.sourceTimeoutSec * 1000));
           if (results) responded = true;
-          for (const pick of pickResults(scoreResults(results), seenPages)) {
-            if (seenPages.size >= 4) break;
+          // Picked pages in parallel, same as curated providers:
+          // the fastest page wins, not the slowest.
+          await Promise.all(pickResults(scoreResults(results), seenPages)
+            .map(async (pick) => {
+            if (seenPages.size >= 4) return;
             seenPages.add(pick.r.url);
             const links = await withTimeout(invoke("provider_links_ext",
-              { internal: ext.internalName, url: pick.r.url }), Math.max(4000, settings.sourceTimeoutSec * 1400));
+              { internal: ext.internalName, url: pick.r.url }), Math.min(5000, Math.max(3000, settings.sourceTimeoutSec * 1400)));
             for (const l of links || []) {
               anyLinks = true;
               const cand = l.kind === "embed"
@@ -7320,12 +7370,11 @@ async function collectCandidatesInner(item, episode, run, opts = {}) {
                     name: l.name, title: pick.r.title, quality: l.quality, order: 2, sourceLang: ext.language }
                 : directCandidate(l, { native: true, label: ext.name, source: ext.name,
                     title: pick.r.title, order: 2, sourceLang: ext.language });
-              if (isPlayable(cand)) { out.push(cand); found++; }
+              if (isPlayable(cand)) { pushOut(cand); found++; }
               else extractEmbed(cand);
               if (audioKind(cand) !== "original") dubFound = true;
             }
-            if (anyLinks && (wantDub === "original" || !wantDub || dubFound)) break;
-          }
+          }));
         }
       } catch { /* failed */ }
       setStatus(`ext:${ext.internalName}`, ext.name,
@@ -7333,14 +7382,12 @@ async function collectCandidatesInner(item, episode, run, opts = {}) {
         { count: found, guessed: ext.guessed, domain: ext.domain });
     }
   };
-  // The plugin pool is enrichment, not the fast lane: it starts
-  // 800ms in (or the moment a stream exists) with 10 workers, so
-  // hundreds of guessed-domain searches never delay first frame.
+  // The plugin pool starts immediately (the top plugins — عرب
+  // أنمي repo first for anime — are often the fastest source),
+  // with 8 workers so hundreds of guessed-domain searches enrich
+  // behind the fast lane without strangling it.
   jobs.push((async () => {
-    const until = Date.now() + 400;
-    while (!out.length && Date.now() < until)
-      await new Promise((r) => setTimeout(r, 100));
-    await Promise.all(Array.from({ length: 10 }, extWorker));
+    await Promise.all(Array.from({ length: 8 }, extWorker));
   })().catch(() => {}));
 
   for (const x of sourcesList().filter((y) => y.enabled)) {
@@ -7349,13 +7396,13 @@ async function collectCandidatesInner(item, episode, run, opts = {}) {
       let found = 0, responded = false;
       try {
         const data = await withTimeout(invoke("get_streams",
-          { baseUrl: x.baseUrl, mediaType: item.media_type, id: streamId }), Math.max(2000, settings.sourceTimeoutSec * 667));
+          { baseUrl: x.baseUrl, mediaType: item.media_type, id: streamId }), Math.min(2600, Math.max(1800, settings.sourceTimeoutSec * 667)));
         if (data) responded = true;
         const addonStreams = (data?.streams || []).filter((st) => st.url && /^https?:\/\//i.test(st.url))
           .sort((a, b) => (audioKind({ name: b.name, title: b.title }) !== "original")
             - (audioKind({ name: a.name, title: a.title }) !== "original"));
         for (const st of addonStreams.slice(0, 80)) {
-          out.push({ url: st.url, kind: "direct",
+          pushOut({ url: st.url, kind: "direct",
             label: (st.title || st.name || x.name).split("\n")[0], source: x.name,
             name: st.name, title: st.title, quality: qualityOf(st), order: 2 });
           found++;
@@ -7378,7 +7425,7 @@ async function collectCandidatesInner(item, episode, run, opts = {}) {
       jobs.push((async () => {
         let links = null;
         const extractT0 = Date.now();
-        try { links = await withTimeout(invoke("extract_stream", { url: page }), Math.max(4000, settings.sourceTimeoutSec * 1400)); }
+        try { links = await withTimeout(invoke("extract_stream", { url: page }), Math.min(5000, Math.max(3000, settings.sourceTimeoutSec * 1400))); }
         catch { /* extraction failed: server dropped, never shown */ }
         extractionPending--;
         const direct = (links || []).filter((l) => l.kind !== "embed");
@@ -7386,7 +7433,7 @@ async function collectCandidatesInner(item, episode, run, opts = {}) {
           direct.length ? "extract-ok" : "extract-fail", Date.now() - extractT0);
         if (direct.length) {
           for (const l of direct)
-            out.push(directCandidate(l, { label: t("server")(srv.n),
+            pushOut(directCandidate(l, { label: t("server")(srv.n),
               source: t("server")(srv.n), title: t("directNote"), order: 3 + i }));
           setStatus(`srv:${srv.id}`, t("server")(srv.n), "found", { count: direct.length });
         } else {
@@ -7429,42 +7476,46 @@ async function collectCandidatesInner(item, episode, run, opts = {}) {
         await new Promise((r) => setTimeout(r, 120));
     }
   })().then(() => { settled = true; run.done = true; });
-  const remembered = rememberedSource(item, episode);
-  // First playable in ~2s: the remembered server the moment it
-  // reappears, a good direct stream almost immediately, anything
-  // playable by 2s. The plugin pool never blocks playback — late
-  // results enrich the cache and Sources sheet in the background.
-  // With a dub preference, don't settle early on non-dub audio:
-  // give dub servers up to ~7s to appear (progress still shows),
-  // then start anyway and keep hunting in the background — the
-  // player switches seamlessly when the dub lands.
+  // Ready in at most ~2s: the FIRST direct stream starts playback
+  // the moment it lands (event-driven via pushOut, 40ms grace so
+  // same-tick arrivals still rank against each other). No quality
+  // threshold wait — a 360p start that upgrades seamlessly beats
+  // staring at "Finding the best quality…" (the quality-floor
+  // upgrade in the player already handles that). The plugin pool
+  // never blocks playback; late results enrich behind it.
+  // With a dub preference, a non-dub stream gets at most 800ms
+  // for a real dub to appear, then starts anyway and switches
+  // seamlessly when the dub lands.
   const dubPref = settings.dubLang !== "original" ? settings.dubLang : null;
   const huntCap = () => out.length ? (dubPref ? 14000 : 12000)
     : Math.max(30000, (run.playDeadlineAt || 0) - t0);
+  let firstAt = 0;
   while (!settled && !run.abandoned && Date.now() - t0 < huntCap()) {
     const el = Date.now() - t0;
     const checked = [...run.status.values()]
       .filter((e) => !["queued", "searching", "no-domain"].includes(e.state)).length;
     run.onProgress?.(el, checked, new Set(out.map((c) => c.url)).size);
-    if (out.length && !candidateCache.get(run.key)?.candidates?.length)
-      candidateCache.set(run.key, { candidates: rankedNow(), run });
+    if (out.length) {
+      if (!firstAt) firstAt = Date.now();
+      if (!candidateCache.get(run.key)?.candidates?.length) {
+        const nowRanked = rankedNow();
+        candidateCache.set(run.key, { candidates: nowRanked, run });
+        // Warm the winning stream (manifest / first bytes through
+        // the proxy) while the grace runs, so Play's first frame
+        // does not pay a cold CDN connection.
+        if (run.background && nowRanked[0]) warmStream(nowRanked[0]);
+      }
+    }
     const dubReady = !dubPref || out.some((c) => dubMatch(c, dubPref));
-    if (dubReady && remembered && out.some((c) => c.url === remembered)) break;
-    // Near-instant start (YouTube-like): the first good direct
-    // stream plays immediately; better/late servers, dubs and the
-    // plugin pool keep enriching behind playback and the player
-    // upgrades seamlessly. Waiting for a theoretically better
-    // server is what made Play feel slow.
-    if (dubReady && el > 120 && out.some((c) => c.kind === "direct" && effQ(c) >= 720)) break;
-    if (dubReady && el > 250 && out.some((c) =>
-      c.kind === "direct" && (effQ(c) >= 480 || el > 700))) break;
-    if (dubReady && el > 700 && !extractionPending && out.some((c) => c.native)) break;
-    // Nothing playable yet but extractors are still working: keep
-    // waiting (bounded by the loop cap) — there is no embed
-    // fallback to settle on, by design.
-    if (!out.length && extractionPending) { /* keep waiting */ }
-    else if (el > (dubPref ? 1200 : 600) && out.length) break;
-    await new Promise((r) => setTimeout(r, 50));
+    if (out.length && dubReady && Date.now() - firstAt >= 40) break;
+    if (out.length && !dubReady && Date.now() - firstAt >= 800) break;
+    // Sleep until the next candidate lands (pushOut wakes us) or
+    // a short tick for progress/grace bookkeeping.
+    await new Promise((r) => {
+      const timer = setTimeout(r, out.length ? 45 : 120);
+      wakeRace = () => { clearTimeout(timer); r(); };
+    });
+    wakeRace = () => {};
   }
   const ranked = rankedNow();
   candidateCache.set(run.key, { candidates: ranked, run });
@@ -7748,6 +7799,10 @@ async function autoPlay(item, episode = null, opts = {}) {
   }
   const gen = ++autoPlayGen;
   ensureHls().catch(() => {}); // warm the engine while servers hunt
+  // Play owns the connection now: background hunts for other
+  // titles/episodes stop taking new work instead of competing
+  // with the episode the user actually opened.
+  abandonBackgroundHunts(item.id, workKey(item, episode));
   const mode = resolveOpenMode(opts);
   nowPlaying = { item, episode };
   const cached = candidateCache.get(workKey(item, episode));
@@ -8282,10 +8337,10 @@ function renderVideoPlayer(item, url, opts = {}) {
       if (!failNext(opts)) setState("loading");
     }, ms);
   };
-  video.addEventListener("waiting", () => { if (!video.paused) { setState("loading"); armStall((playCtx?.candidates?.length || 0) > 1 ? 7000 : 12000); } });
-  video.addEventListener("stalled", () => { if (!video.paused) armStall((playCtx?.candidates?.length || 0) > 1 ? 7000 : 12000); });
+  video.addEventListener("waiting", () => { if (!video.paused) { setState("loading"); armStall((playCtx?.candidates?.length || 0) > 1 ? 4500 : 12000); } });
+  video.addEventListener("stalled", () => { if (!video.paused) armStall((playCtx?.candidates?.length || 0) > 1 ? 4500 : 12000); });
   video.addEventListener("playing", () => clearTimeout(stallTimer));
-  armStall((playCtx?.candidates?.length || 0) > 1 ? 8000 : 15000);
+  armStall((playCtx?.candidates?.length || 0) > 1 ? 3500 : 15000);
   let playRecorded = false;
   const playT0 = Date.now();
   video.addEventListener("playing", () => { setState("ready"); rememberSource(item, opts.episode, url);
@@ -8386,13 +8441,22 @@ function renderVideoPlayer(item, url, opts = {}) {
     || (() => { try { return /\.m3u8/i.test(decodeURIComponent(url)); } catch { return false; } })();
   if (isHls && window.Hls?.isSupported()) {
     hls = new window.Hls({
+      // First frame fast: prefetch the first fragment while the
+      // level playlist loads, start from a conservative bandwidth
+      // estimate (a fat first segment on a slow line is what made
+      // opening an episode feel stuck; ABR climbs within seconds),
+      // and fail a dead manifest/fragment fast so the next server
+      // takes over instead of a long spinner.
+      startFragPrefetch: true,
       maxBufferLength: 30, maxMaxBufferLength: 60,
       backBufferLength: 30, maxBufferSize: 60 * 1000 * 1000,
       maxBufferHole: 0.5, lowLatencyMode: false,
       capLevelToPlayerSize: true,
       abrBandWidthFactor: 0.8, abrBandWidthUpFactor: 0.7,
       maxStarvationDelay: 4,
-      abrEwmaDefaultEstimate: 2500000,
+      abrEwmaDefaultEstimate: 1200000,
+      manifestLoadingTimeOut: 6000, levelLoadingTimeOut: 6000,
+      fragLoadingTimeOut: 12000,
       fragLoadingMaxRetry: 6, manifestLoadingMaxRetry: 4,
       levelLoadingMaxRetry: 6, fragLoadingRetryDelay: 500,
     });

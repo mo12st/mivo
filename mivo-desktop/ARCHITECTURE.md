@@ -215,3 +215,24 @@ from a cold hunt.
   always-on-top window): Back/navigation closes playback. PiP stays.
 - IMDb/MAL chips sit beside Favorite and wrap/grow instead of
   clipping the score or MAL add-to-list button.
+
+## Episode ready in ~2s (v1.3.9)
+
+First-stream latency pass, root causes removed instead of caps
+raised: Rust extraction (`generic_links`, embed chains, AJAX
+server lists) and provider search templates now race and return
+on the first direct stream/result with a short grace, instead of
+`join_all`/sequential templates gating the answer on the slowest
+dead server; Anime3rb reuses a pooled client + cached Livewire
+session (one round trip per search, stale-session retry). In JS
+the hunt race is event-driven (first direct stream starts, 40ms
+grace; chosen-dub grace capped at 800ms) instead of poll +
+quality thresholds, picked result pages open in parallel, the
+plugin pool starts immediately, card hover starts the hunt and
+warms hls.js, subtitle discovery waits for a ready stream, Play
+abandons competing background hunts, the winning stream is warmed
+through the proxy before Play, and HLS starts with fragment
+prefetch + a conservative ABR estimate + faster dead-server
+failover. Honest limit: a cold title no fast source carries still
+depends on provider network latency; cache/prefetch/hover paths
+are the instant ones.

@@ -957,8 +957,10 @@ fn provider_client() -> Result<reqwest::Client, String> {
     }
     let client = reqwest::Client::builder()
         .timeout(Duration::from_secs(6))
-        .connect_timeout(Duration::from_secs(4))
-        .pool_idle_timeout(Duration::from_secs(60))
+        .connect_timeout(Duration::from_secs(2500))
+        .pool_max_idle_per_host(32)
+        .pool_idle_timeout(Duration::from_secs(90))
+        .tcp_keepalive(Duration::from_secs(30))
         .user_agent("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36")
         .build()
         .map_err(|e| e.to_string())?;
@@ -1292,24 +1294,45 @@ async fn generic_search(
     templates: &[&str],
     query: &str,
 ) -> Result<Vec<ProviderResult>, String> {
-    let mut last_err = "No search page responded".to_string();
+    // Race the search templates instead of trying them one by one:
+    // sequentially, a hanging first template (6s client timeout)
+    // gated every result behind it, so an episode could not be
+    // ready in ~2s even when another template answers in 300ms.
+    // First template with real results wins; dropping the rest
+    // cancels their requests.
+    use futures::stream::{FuturesUnordered, StreamExt};
+    let mut jobs = FuturesUnordered::new();
     for tpl in templates {
         let url = if tpl.starts_with("http") {
             tpl.replace("{q}", &url_encode(query))
         } else {
             format!("{}{}", base.trim_end_matches('/'), tpl.replace("{q}", &url_encode(query)))
         };
-        // Restricted-domain embeds decide by the embedding page's
-    // Referer: the WebView sends tauri.localhost, so probe with the
-    // same referer or the restriction page never shows up here.
-    match fetch_page_ref(&url, Some("http://tauri.localhost/")).await {
-            Ok(html) => {
-                let results = parse_results(&html, base, internal, query);
-                if !results.is_empty() {
-                    return Ok(results);
+        let base = base.to_string();
+        let internal = internal.to_string();
+        let query = query.to_string();
+        jobs.push(async move {
+            // Restricted-domain embeds decide by the embedding
+            // page's Referer: the WebView sends tauri.localhost,
+            // so probe with the same referer or the restriction
+            // page never shows up here.
+            match fetch_page_ref(&url, Some("http://tauri.localhost/")).await {
+                Ok(html) => {
+                    let results = parse_results(&html, &base, &internal, &query);
+                    if results.is_empty() {
+                        Err("No results on search page".to_string())
+                    } else {
+                        Ok(results)
+                    }
                 }
-                last_err = "No results on search page".to_string();
+                Err(e) => Err(e),
             }
+        });
+    }
+    let mut last_err = "No search page responded".to_string();
+    while let Some(res) = jobs.next().await {
+        match res {
+            Ok(results) => return Ok(results),
             Err(e) => last_err = e,
         }
     }
@@ -1949,10 +1972,34 @@ fn resolve_embed<'a>(
                     depth + 1, &mut branch_visited).await
             });
         }
-        for mut sub in futures::future::join_all(jobs).await {
-            out.append(&mut sub);
-            if out.len() >= 8 {
+        // Race the chain branches: join_all waited for the slowest
+        // (often a dead iframe burning its full timeout) even when
+        // a sibling branch had a direct stream in 300ms. First
+        // direct stream wins, with a short grace to collect
+        // near-simultaneous qualities from sibling branches.
+        use futures::stream::{FuturesUnordered, StreamExt};
+        let mut pending: FuturesUnordered<_> = jobs.into_iter().collect();
+        let mut grace_until: Option<std::time::Instant> = None;
+        while !pending.is_empty() {
+            let wait = match grace_until {
+                Some(t) => t.saturating_duration_since(std::time::Instant::now()),
+                None => Duration::from_secs(6),
+            };
+            if wait.is_zero() {
                 break;
+            }
+            match tokio::time::timeout(wait, pending.next()).await {
+                Ok(Some(mut sub)) => {
+                    if !sub.is_empty() && grace_until.is_none() {
+                        grace_until = Some(
+                            std::time::Instant::now() + Duration::from_millis(150));
+                    }
+                    out.append(&mut sub);
+                    if out.len() >= 8 {
+                        break;
+                    }
+                }
+                _ => break,
             }
         }
         out
@@ -2456,7 +2503,37 @@ async fn ajax_server_embeds(html: &str, page_url: &str) -> Vec<String> {
                 .find(|s| s.kind == "embed").map(|s| s.url)
         }
     });
-    futures::future::join_all(fetches).await.into_iter().flatten().collect()
+    // Race the AJAX server list too: these are extra servers (the
+    // first is already an iframe on the page), so waiting for the
+    // slowest of 10 POSTs before extraction even starts was pure
+    // delay. Collect the first few, brief grace, move on.
+    use futures::stream::{FuturesUnordered, StreamExt};
+    let mut pending: FuturesUnordered<_> = fetches.into_iter().collect();
+    let mut embeds: Vec<String> = Vec::new();
+    let mut grace_until: Option<std::time::Instant> = None;
+    while !pending.is_empty() && embeds.len() < 6 {
+        let wait = match grace_until {
+            Some(t) => t.saturating_duration_since(std::time::Instant::now()),
+            None => Duration::from_millis(1500),
+        };
+        if wait.is_zero() {
+            break;
+        }
+        match tokio::time::timeout(wait, pending.next()).await {
+            Ok(Some(Some(embed))) => {
+                if grace_until.is_none() {
+                    grace_until = Some(
+                        std::time::Instant::now() + Duration::from_millis(200));
+                }
+                if !embeds.contains(&embed) {
+                    embeds.push(embed);
+                }
+            }
+            Ok(Some(None)) => {}
+            _ => break,
+        }
+    }
+    embeds
 }
 
 async fn generic_links(
@@ -2493,9 +2570,15 @@ async fn generic_links(
                 }
                 // Video only: every embed goes through the extractor
                 // registry; only direct streams return. Extraction
-                // runs in PARALLEL — sequentially resolving 8-12
-                // servers blew the frontend timeout, so hunts came
-                // back empty even when servers were right there.
+                // races in PARALLEL and returns on the FIRST direct
+                // stream (short grace for near-simultaneous
+                // qualities): join_all used to gate the answer on
+                // the slowest of up to 16 extractors — a dead server
+                // burning its full timeout — even when a playable
+                // stream was already in hand in 300ms, and even
+                // when the page itself carried a direct stream.
+                // Other providers / the background hunt enrich the
+                // server list behind playback.
                 let mut out: Vec<ProviderStream> = Vec::new();
                 let mut seen = std::collections::HashSet::new();
                 for s in &streams {
@@ -2519,16 +2602,44 @@ async fn generic_links(
                 targets.truncate(16);
                 let internal_owned = internal.to_string();
                 let page_owned = url.clone();
-                let jobs = targets.into_iter().map(|target| {
+                use futures::stream::{FuturesUnordered, StreamExt};
+                let mut pending: FuturesUnordered<_> = targets.into_iter().map(|target| {
                     let internal = internal_owned.clone();
                     let page = page_owned.clone();
                     async move { load_extractor(&target, &internal, Some(&page)).await }
-                });
-                for found in futures::future::join_all(jobs).await {
-                    for d in found {
-                        if seen.insert(d.url.clone()) {
-                            out.push(d);
+                }).collect();
+                // Direct stream already on the page: only a brief
+                // grace for extractor extras. Otherwise wait for
+                // the first extracted stream, then the same grace.
+                let mut grace_until: Option<std::time::Instant> = if out.is_empty() {
+                    None
+                } else {
+                    Some(std::time::Instant::now() + Duration::from_millis(300))
+                };
+                while !pending.is_empty() {
+                    let wait = match grace_until {
+                        Some(t) => t.saturating_duration_since(std::time::Instant::now()),
+                        None => Duration::from_secs(6),
+                    };
+                    if wait.is_zero() {
+                        break;
+                    }
+                    match tokio::time::timeout(wait, pending.next()).await {
+                        Ok(Some(found)) => {
+                            if !found.is_empty() && grace_until.is_none() {
+                                grace_until = Some(std::time::Instant::now()
+                                    + Duration::from_millis(200));
+                            }
+                            for d in found {
+                                if seen.insert(d.url.clone()) {
+                                    out.push(d);
+                                }
+                            }
+                            if out.len() >= 24 {
+                                break;
+                            }
                         }
+                        _ => break,
                     }
                 }
                 if out.is_empty() {
@@ -2603,15 +2714,55 @@ fn html_attr_value(html: &str, name: &str) -> Option<String> {
 /// When the query names an episode ("Title 1 3" / "Title 3"), the
 /// top title's episode page is resolved directly so provider_links
 /// lands on the right episode's player.
-async fn anim3rb_search(query: &str) -> Result<Vec<ProviderResult>, String> {
-    const BASE: &str = "https://anime3rb.com";
-    const UA: &str = "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Mobile Safari/537.36";
+const ANIM3RB_BASE: &str = "https://anime3rb.com";
+
+fn anim3rb_client() -> Result<reqwest::Client, String> {
+    // Shared pooled client: a fresh client per search meant a new
+    // TLS handshake + home-page fetch before the search POST even
+    // started — three sequential round trips for the first anime
+    // source. The pool + the session cache below cut it to one.
+    static CLIENT: OnceLock<reqwest::Client> = OnceLock::new();
+    if let Some(c) = CLIENT.get() {
+        return Ok(c.clone());
+    }
     let client = reqwest::Client::builder()
-        .timeout(Duration::from_secs(8))
-        .user_agent(UA)
+        .timeout(Duration::from_secs(5))
+        .connect_timeout(Duration::from_millis(2500))
+        .pool_max_idle_per_host(8)
+        .pool_idle_timeout(Duration::from_secs(90))
+        .user_agent("Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Mobile Safari/537.36")
         .build()
         .map_err(|e| e.to_string())?;
-    let home = client.get(format!("{BASE}/")).send().await
+    let _ = CLIENT.set(client.clone());
+    Ok(client)
+}
+
+#[derive(Clone)]
+struct Anim3rbSession {
+    csrf: String,
+    update_url: String,
+    snapshot: String,
+    cookies: Vec<String>,
+    at: std::time::Instant,
+}
+
+fn anim3rb_session_cache() -> &'static Mutex<Option<Anim3rbSession>> {
+    static CACHE: OnceLock<Mutex<Option<Anim3rbSession>>> = OnceLock::new();
+    CACHE.get_or_init(|| Mutex::new(None))
+}
+
+async fn anim3rb_session(force: bool) -> Result<Anim3rbSession, String> {
+    if !force {
+        if let Ok(guard) = anim3rb_session_cache().lock() {
+            if let Some(s) = guard.as_ref() {
+                if s.at.elapsed() < Duration::from_secs(600) {
+                    return Ok(s.clone());
+                }
+            }
+        }
+    }
+    let client = anim3rb_client()?;
+    let home = client.get(format!("{ANIM3RB_BASE}/")).send().await
         .map_err(|e| e.to_string())?;
     if !home.status().is_success() {
         return Err(format!("HTTP {}", home.status().as_u16()));
@@ -2626,10 +2777,39 @@ async fn anim3rb_search(query: &str) -> Result<Vec<ProviderResult>, String> {
         .ok_or("Anime3rb search token not found")?;
     let update_uri = html_attr_value(&home_html, "data-update-uri")
         .unwrap_or_else(|| "/livewire/update".to_string());
-    let update_url = absolutize(BASE, &update_uri)
-        .unwrap_or_else(|| format!("{BASE}/livewire/update"));
+    let update_url = absolutize(ANIM3RB_BASE, &update_uri)
+        .unwrap_or_else(|| format!("{ANIM3RB_BASE}/livewire/update"));
     let snapshot = html_attr_value(&home_html, "wire:snapshot")
         .ok_or("Anime3rb search component not found")?;
+    let session = Anim3rbSession {
+        csrf, update_url, snapshot, cookies, at: std::time::Instant::now() };
+    if let Ok(mut guard) = anim3rb_session_cache().lock() {
+        *guard = Some(session.clone());
+    }
+    Ok(session)
+}
+
+async fn anim3rb_search(query: &str) -> Result<Vec<ProviderResult>, String> {
+    // Cached session first; a stale CSRF/snapshot (419/401/403)
+    // invalidates the cache and retries once with a fresh home
+    // fetch instead of failing the hunt.
+    match anim3rb_search_inner(query, false).await {
+        Ok(r) => Ok(r),
+        Err(e) if e.contains("419") || e.contains("401") || e.contains("403")
+            || e.contains("token") => anim3rb_search_inner(query, true).await,
+        Err(e) => Err(e),
+    }
+}
+
+async fn anim3rb_search_inner(
+    query: &str,
+    force_session: bool,
+) -> Result<Vec<ProviderResult>, String> {
+    const BASE: &str = ANIM3RB_BASE;
+    let client = anim3rb_client()?;
+    let session = anim3rb_session(force_session).await?;
+    let (csrf, update_url, snapshot, cookies) =
+        (session.csrf, session.update_url, session.snapshot, session.cookies);
     // Strip trailing season/episode numbers from the search text;
     // remember the episode so its page can be resolved below.
     let tokens: Vec<&str> = query.split_whitespace().collect();
