@@ -1705,3 +1705,29 @@ artwork (most AniList anime) get a designed gradient title
 treatment instead of flat text. Honest limits: extraLarge is
 the same artwork sharper — a textless cover stays textless, no
 logo is invented — and proof is his PC screenshot.
+
+## v1.8.16 Per-provider session cookies
+
+Extraction could succeed and playback still die 401/403 on the
+playlist, segments or keys: the proxy header allowlist excluded
+Cookie/Authorization by design and no cookie jar existed, so a
+session minted while fetching the provider/embed page never
+reached the stream requests. Rust now keeps a per-provider
+session jar (process-local, never persisted): provider/embed
+fetches and the stream proxy follow redirects manually so every
+hop's Set-Cookie is captured, a 401/403 that just minted a cookie
+retries exactly once with the jar attached, and replay obeys
+Domain/Path/Secure/Max-Age/Expires scoping — one provider's jar
+never answers for another. Add-on behaviorHints Cookie/
+Authorization registers straight into the jar scoped to the
+stream's exact host/scheme. JS candidates, the candidate cache,
+the proxy URL and logs carry only an opaque random session id
+(sid), never a cookie value; persisted candidates strip even
+that. Downloads and the size probe replay the same jar in
+memory; the downloads index never stores the session id, so a
+restart re-hunts instead of resurrecting credentials from disk.
+Honest limits: sessions die with the process, DASH stays
+unsupported-manifest (no DASH engine), Turnstile/browser-only
+gates still drop out under the own-player rule, and proof is
+his PC playback plus source-attempt/stream-classification/ttff
+log lines — not code alone.

@@ -1741,19 +1741,53 @@ const embedUrl = (srv, item, episode) => { const id = imdbIdOf(item) || item.id;
 // Extracted streams sit behind CDN Referer/CORS checks: play them
 // through the Rust mivo-stream proxy, which replays the Referer and
 // rewrites HLS playlists. Just the video, in Mivo's own player.
-const proxyStreamUrl = (url, referer, headers) => {
+const proxyStreamUrl = (url, referer, headers, sessionId) => {
   const clean = ORCH?.sanitizeStreamHeaders
     ? ORCH.sanitizeStreamHeaders(headers) : {};
-  if (!referer && !Object.keys(clean).length) return url;
+  const sid = ORCH?.validSessionId ? ORCH.validSessionId(sessionId) : null;
+  if (!referer && !Object.keys(clean).length && !sid) return url;
   let out = `http://mivo-stream.localhost/?u=${encodeURIComponent(url)}`;
   if (referer) out += `&r=${encodeURIComponent(referer)}`;
   if (Object.keys(clean).length)
     out += `&h=${encodeURIComponent(JSON.stringify(clean))}`;
+  // Opaque id only: cookie values live in the Rust jar (v1.8.16).
+  if (sid) out += `&sid=${encodeURIComponent(sid)}`;
   return out;
 };
+// Add-on session context (behaviorHints.proxyHeaders.request
+// Cookie/Authorization) is registered straight into the Rust
+// per-provider jar; the candidate keeps only the opaque session
+// id. Registration also mints an empty jar when no secret was
+// declared, so playlist/segment Set-Cookie responses are captured
+// and replayed behind playback instead of dying at segment 2.
+async function prepareAddonCandidate(st, sourceName) {
+  const reqH = st.behaviorHints?.proxyHeaders?.request || {};
+  const referer = reqH.Referer || reqH.referer || st.referer || null;
+  const cookie = reqH.Cookie || reqH.cookie || null;
+  const authorization = reqH.Authorization || reqH.authorization || null;
+  let sessionId = ORCH?.validSessionId
+    ? ORCH.validSessionId(st.sessionId) : null;
+  if (!sessionId && invoke) {
+    try {
+      sessionId = await invoke("register_stream_session", {
+        provider: sourceName || st.source || st.name || "addon",
+        url: st.rawUrl || st.url, cookie, authorization });
+    } catch { sessionId = null; }
+  }
+  const clean = { ...st };
+  delete clean.behaviorHints;
+  delete clean.sessionSecrets;
+  return { ...clean, rawUrl: st.rawUrl || st.url, referer,
+    headers: ORCH?.sanitizeStreamHeaders
+      ? ORCH.sanitizeStreamHeaders(reqH) : {},
+    sessionId: sessionId || null,
+    url: proxyStreamUrl(st.rawUrl || st.url, referer, reqH, sessionId) };
+}
 const directCandidate = (l, extra = {}) => ({
-  url: proxyStreamUrl(l.url, l.referer, l.headers), rawUrl: l.url,
-  headers: l.headers || null, kind: "direct",
+  url: proxyStreamUrl(l.url, l.referer, l.headers, l.sessionId),
+  rawUrl: l.url,
+  headers: l.headers || null, sessionId: l.sessionId || null,
+  kind: "direct",
   hls: /\.m3u8(\?|$)/i.test(l.url), quality: l.quality, name: l.name, referer: l.referer || null,
   // Real track metadata when the provider supplies it; normalized
   // in rankedNow, never invented when absent.
@@ -6711,10 +6745,19 @@ async function initDownloads() {
 function candidateRaw(c) {
   const url = c?.rawUrl || c?.url || "";
   let referer = c?.referer || null;
-  if (!referer && /mivo-stream\.localhost/.test(c?.url || "")) {
-    try { referer = new URL(c.url).searchParams.get("r"); } catch { /* ignore */ }
+  let sessionId = ORCH?.validSessionId
+    ? ORCH.validSessionId(c?.sessionId) : null;
+  if (/mivo-stream\.localhost/.test(c?.url || "")) {
+    try {
+      const u = new URL(c.url);
+      if (!referer) referer = u.searchParams.get("r");
+      if (!sessionId && ORCH?.validSessionId)
+        sessionId = ORCH.validSessionId(u.searchParams.get("sid"));
+    } catch { /* ignore */ }
   }
-  return { url, referer };
+  const headers = ORCH?.sanitizeStreamHeaders
+    ? ORCH.sanitizeStreamHeaders(c?.headers) : {};
+  return { url, referer, headers, sessionId };
 }
 async function startDownload(item, episode = null, opts = {}) {
   if (!item?.id) return;
@@ -6756,12 +6799,13 @@ async function startDownload(item, episode = null, opts = {}) {
     // A quality the user explicitly picked is a hard cap: never
     // silently deliver higher (settings cap keeps old leniency).
     if (qNum(c) && qNum(c) > dlCap && (opts.quality || sources.length)) continue;
-    const { url, referer } = candidateRaw(c);
+    const { url, referer, headers, sessionId } = candidateRaw(c);
     let host = ""; try { host = new URL(url).hostname; } catch { /* keep */ }
     if (seenUrl.has(url)) continue;
     if (host && seenHost.has(host) && sources.length >= 2) continue;
     seenUrl.add(url); if (host) seenHost.add(host);
     sources.push({ url, referer: referer || null,
+      headers, sessionId: sessionId || null,
       // Stamp the chosen tier on unknown/HLS sources so the HLS
       // variant picker caps at what the user asked for.
       quality: qNum(c) ? `${qNum(c)}p`
@@ -6781,6 +6825,7 @@ async function startDownload(item, episode = null, opts = {}) {
       posterUrl: item.poster_url || item.backdrop_url || null,
       adult: isAdultItem(item),
       quality: best.quality, url: best.url, referer: best.referer,
+      headers: best.headers || {}, sessionId: best.sessionId || null,
       // Explicit quality pick (download dialog) may replace a
       // completed download of another quality instead of no-oping.
       force: !!opts.quality,
@@ -6809,12 +6854,14 @@ const estBytesFor = (q, mins) => {
   return mins ? mbps * 1e6 / 8 * mins * 60 : 0;
 };
 async function probeCandidateSize(c, q, mins) {
-  const { url, referer } = candidateRaw(c);
+  const { url, referer, headers, sessionId } = candidateRaw(c);
   // Addon titles often carry the real size in text.
   const m = `${c.title || ""} ${c.name || ""}`.match(/(\d+(?:\.\d+)?)\s*(GB|MB)/i);
   if (m) return { bytes: parseFloat(m[1]) * (m[2].toUpperCase() === "GB" ? 1073741824 : 1048576), approx: true };
   try {
-    const probe = await withTimeout(invoke("probe_stream_size", { url, referer: referer || null }), 7000);
+    const probe = await withTimeout(invoke("probe_stream_size",
+      { url, referer: referer || null, sessionId: sessionId || null,
+        headers }), 7000);
     if (probe?.bytes) return { bytes: probe.bytes, approx: false };
     if (probe?.variants?.length && probe.duration) {
       const v = probe.variants.filter((x) => x.bandwidth)
@@ -8060,7 +8107,7 @@ const sizeOf = (st) => {
   const m = `${st.title || ""} ${st.name || ""}`.match(/(\d+(?:\.\d+)?)\s*(GB|MB)/i);
   return m ? `${m[1]} ${m[2].toUpperCase()}` : "";
 };
-function streamRow(st) {
+function streamRow(st, sourceName) {
   if (!visibleCandidates([st]).length) return "";
   const idx = streamPool.push(st) - 1;
   const q = qualityOf(st), size = sizeOf(st);
@@ -8070,11 +8117,15 @@ function streamRow(st) {
   if (st.url && /^https?:\/\//i.test(st.url)) {
     const reqH = st.behaviorHints?.proxyHeaders?.request || {};
     const referer = reqH.Referer || reqH.referer || null;
-    if (referer || Object.keys(reqH).length) {
-      st = { ...st, rawUrl: st.url, referer, headers: reqH,
-        url: proxyStreamUrl(st.url, referer, reqH) };
-      streamPool[idx] = st;
-    }
+    // Cookie/Authorization stay in the pool object only until the
+    // click registers them into the Rust jar; the row/candidate
+    // never renders or persists them (v1.8.16).
+    st = { ...st, rawUrl: st.url, referer,
+      source: sourceName || st.source || st.name,
+      headers: ORCH?.sanitizeStreamHeaders
+        ? ORCH.sanitizeStreamHeaders(reqH) : {},
+      url: proxyStreamUrl(st.url, referer, reqH) };
+    streamPool[idx] = st;
     return `<button class="stream" data-a="stream" data-i="${idx}">${ic("play")}<span class="stx"><b>${esc(title)}</b>${sub ? `<small>${esc(sub)}</small>` : ""}</span>${badges}</button>`;
   }
   if (st.infoHash) {
@@ -8222,7 +8273,7 @@ async function openSources(item, episode = null) {
       const streams = (data?.streams || []).filter((st) => st.url || st.infoHash);
       if (!live() || !box || !document.body.contains(box)) return;
       box.innerHTML = `<h4>${esc(x.name)}</h4>` + (streams.length
-        ? streams.slice(0, 40).map(streamRow).join("")
+        ? streams.slice(0, 40).map((st) => streamRow(st, x.name)).join("")
         : `<p class="src-note">${t("noStreams")}</p>`);
       setGroupState(box, streams.length ? "ready" : "empty");
     } catch {
@@ -8381,7 +8432,8 @@ function loadPersistedCandidates(item, episode) {
     : null;
   const list = (decision?.candidates || entry?.candidates || [])
     .filter((c) => isPlayable(c) && !candidateExpired(c))
-    .map(annotateCandidate);
+    .map((c) => annotateCandidate(ORCH?.sanitizeCandidateForCache
+      ? ORCH.sanitizeCandidateForCache(c) : c));
   if (settings.streamUrl && item.id !== "__test__")
     list.unshift({ url: settings.streamUrl, kind: "direct", label: t("customStreamRow"),
       source: t("customStreamRow"), order: 0 });
@@ -8407,7 +8459,8 @@ function persistCandidates(key, candidates) {
     const kept = candidates
       .filter((c) => isPlayable(c) && c.url !== settings.streamUrl
         && !candidateExpired(c, now))
-      .map(annotateCandidate).slice(0, 20);
+      .map((c) => annotateCandidate(ORCH?.sanitizeCandidateForCache
+        ? ORCH.sanitizeCandidateForCache(c) : c)).slice(0, 20);
     all[key] = { at: now, cfg: discoveryFingerprint(), candidates: kept };
     metaAll[key] = { at: now, cfg: discoveryFingerprint(),
       metadata: ORCH?.candidateMetadata ? ORCH.candidateMetadata(kept) : [] };
@@ -9172,7 +9225,7 @@ async function collectCandidatesInner(item, episode, run, opts = {}) {
           // it must not compete with the first frame (v1.8.3).
           await waitFirstFrameGate();
           let links = null;
-          try { links = await withTimeout(invoke("extract_stream", { url: cand.url }),
+          try { links = await withTimeout(invoke("extract_stream", { url: cand.url, provider: cand.source || cand.label || "Server" }),
             Math.min(9000, Math.max(5000, settings.sourceTimeoutSec * 2200))); }
           catch { /* extraction failed: server dropped */ }
           const direct = (links || []).filter((l) => l.kind !== "embed");
@@ -9478,13 +9531,31 @@ async function collectCandidatesInner(item, episode, run, opts = {}) {
         const addonStreams = (data?.streams || []).filter((st) => st.url && /^https?:\/\//i.test(st.url))
           .sort((a, b) => (audioKind({ name: b.name, title: b.title }) !== "original")
             - (audioKind({ name: a.name, title: a.title }) !== "original"));
+        const sessionByHost = new Map();
         for (const st of addonStreams.slice(0, 80)) {
+          let host = "";
+          try { host = new URL(st.url).hostname; } catch { /* keep */ }
           const reqH = st.behaviorHints?.proxyHeaders?.request || {};
-          const referer = reqH.Referer || reqH.referer || null;
-          pushOut({ url: proxyStreamUrl(st.url, referer, reqH),
-            rawUrl: st.url, referer, headers: reqH, kind: "direct",
-            label: (st.title || st.name || x.name).split("\n")[0], source: x.name,
-            name: st.name, title: st.title, quality: qualityOf(st), order: 2,
+          // Dedupe key is a hash: secret values themselves are
+          // never retained in hunt state.
+          const secretRaw = `${host}|${reqH.Cookie || reqH.cookie || ""}`
+            + `|${reqH.Authorization || reqH.authorization || ""}`;
+          let secretHash = 5381;
+          for (let i = 0; i < secretRaw.length; i++)
+            secretHash = ((secretHash * 33) ^ secretRaw.charCodeAt(i)) >>> 0;
+          const secretKey = `${host}|${secretHash}`;
+          let prepared = sessionByHost.get(secretKey);
+          if (!prepared) {
+            prepared = await prepareAddonCandidate(st, x.name);
+            sessionByHost.set(secretKey, prepared);
+          } else {
+            prepared = await prepareAddonCandidate(
+              { ...st, sessionId: prepared.sessionId }, x.name);
+          }
+          pushOut({ ...prepared, kind: "direct",
+            label: (st.title || st.name || x.name).split("\n")[0],
+            source: x.name, name: st.name, title: st.title,
+            quality: qualityOf(st), order: 2,
             subtitles: st.subtitles || null,
             audioTracks: st.audioTracks || null });
           found++;
@@ -9513,7 +9584,7 @@ async function collectCandidatesInner(item, episode, run, opts = {}) {
           setStatus(`srv:${srv.id}`, t("server")(srv.n), "searching");
           let links = null;
           const extractT0 = Date.now();
-          try { links = await withTimeout(invoke("extract_stream", { url: page }), Math.min(9000, Math.max(5000, settings.sourceTimeoutSec * 2200))); }
+          try { links = await withTimeout(invoke("extract_stream", { url: page, provider: srv.id }), Math.min(9000, Math.max(5000, settings.sourceTimeoutSec * 2200))); }
           catch { /* extraction failed: server dropped, never shown */ }
           const direct = (links || []).filter((l) => l.kind !== "embed");
           recordPlaybackMetric(direct.length ? "extract-ok" : "extract-fail");
@@ -10514,10 +10585,11 @@ async function openPlayer(item, opts = {}) {
 // CloudStream extractor stage, frontend side: resolve a server
 // page to a direct stream candidate, or null. The page itself is
 // never rendered — no iframe player exists in this app anymore.
-async function extractDirect(url) {
+async function extractDirect(url, provider) {
   if (!invoke || !url) return null;
   try {
-    const links = await withTimeout(invoke("extract_stream", { url }),
+    const links = await withTimeout(invoke("extract_stream",
+      { url, provider: provider || null }),
       Math.max(3000, settings.sourceTimeoutSec * 1000));
     const direct = (links || []).filter((l) => l.kind === "direct");
     if (!direct.length) return null;
@@ -12424,12 +12496,13 @@ document.addEventListener("click", async (e) => {
       // that server does not play at all — no embed fallback.
       if (st.kind === "embed") {
         toast(t("findingBest"), "play");
-        const c = await extractDirect(st.url);
+        const c = await extractDirect(st.url, st.source || st.name);
         if (!c) { toast(t("allSourcesFailed"), "alert"); return; }
         return playManualCandidate(item, episode,
           { ...c, source: st.source || st.name, title: st.title });
       }
-      playManualCandidate(item, episode, st);
+      playManualCandidate(item, episode,
+        await prepareAddonCandidate(st, st.source || st.name));
     },
     "stream-custom": () => {
       if (!sourcesCtx) return;

@@ -27,7 +27,7 @@ test("header contract is allowlisted in JS and Rust alike", () => {
 });
 
 test("headers survive provider -> candidate -> proxy -> segments", () => {
-  assert.ok(main.includes("proxyStreamUrl(l.url, l.referer, l.headers)"));
+  assert.ok(main.includes("proxyStreamUrl(l.url, l.referer, l.headers, l.sessionId)"));
   assert.ok(main.includes("behaviorHints?.proxyHeaders?.request"));
   assert.ok(main.includes("&h=${encodeURIComponent(JSON.stringify(clean))}"));
   assert.ok(rust.includes("proxy_fetch_h(&stream, &referer, range,"));
@@ -81,9 +81,9 @@ test("sources UI reflects real state, never fake success", () => {
   assert.ok(main.includes("candidateState(c, { playing:"));
 });
 
-test("version is 1.8.15 everywhere", () => {
-  assert.strictEqual(JSON.parse(read("package.json")).version, "1.8.15");
-  assert.ok(read("src-tauri/Cargo.toml").includes('version = "1.8.15"'));
+test("version is 1.8.16 everywhere", () => {
+  assert.strictEqual(JSON.parse(read("package.json")).version, "1.8.16");
+  assert.ok(read("src-tauri/Cargo.toml").includes('version = "1.8.16"'));
   assert.strictEqual(
-    JSON.parse(read("src-tauri/tauri.conf.json")).version, "1.8.15");
+    JSON.parse(read("src-tauri/tauri.conf.json")).version, "1.8.16");
 });

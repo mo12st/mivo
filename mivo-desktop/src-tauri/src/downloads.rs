@@ -75,6 +75,14 @@ pub struct DownloadRecord {
     pub source_url: String,
     #[serde(default)]
     pub referer: Option<String>,
+    /// Allowlisted per-stream headers (v1.8.16); sanitized in Rust.
+    #[serde(default)]
+    pub headers: std::collections::BTreeMap<String, String>,
+    /// Opaque provider-session id. Process-local: never written
+    /// to the downloads index, so a restart re-hunts instead of
+    /// resurrecting a credential-bearing session from disk.
+    #[serde(default, skip_serializing)]
+    pub session_id: Option<String>,
     /// Display name of the server actually in use (reputation only).
     #[serde(default)]
     pub source: Option<String>,
@@ -112,6 +120,10 @@ pub struct DownloadSource {
     #[serde(default)]
     pub referer: Option<String>,
     #[serde(default)]
+    pub headers: std::collections::BTreeMap<String, String>,
+    #[serde(default, skip_serializing)]
+    pub session_id: Option<String>,
+    #[serde(default)]
     pub quality: Option<String>,
     #[serde(default)]
     pub source: Option<String>,
@@ -133,6 +145,10 @@ pub struct DownloadRequest {
     pub quality: Option<String>,
     pub url: String,
     pub referer: Option<String>,
+    #[serde(default)]
+    pub headers: std::collections::BTreeMap<String, String>,
+    #[serde(default)]
+    pub session_id: Option<String>,
     /// Ranked fallback servers (best first); `url` mirrors sources[0]
     /// for older frontends. Empty means single-source.
     #[serde(default)]
@@ -497,6 +513,15 @@ fn request(
     url: &str,
     referer: Option<&str>,
 ) -> reqwest::RequestBuilder {
+    request_ctx(client, url, referer, &Default::default(), None)
+}
+fn request_ctx(
+    client: &reqwest::Client,
+    url: &str,
+    referer: Option<&str>,
+    headers: &std::collections::BTreeMap<String, String>,
+    session_id: Option<&str>,
+) -> reqwest::RequestBuilder {
     let mut req = client
         .get(url)
         .header("Accept", "*/*")
@@ -506,7 +531,10 @@ fn request(
         let scheme = if r.starts_with("http://") { "http" } else { "https" };
         req = req.header("Origin", format!("{scheme}://{}", crate::host_of(r)));
     }
-    req
+    for (name, value) in crate::sanitize_stream_headers(headers) {
+        req = req.header(name.as_str(), value.as_str());
+    }
+    crate::apply_session_id_to_request(req, session_id, url)
 }
 
 /// Progress reporter: throttled record updates + events with a
@@ -619,7 +647,8 @@ async fn run_file(app: &tauri::AppHandle, rec: &DownloadRecord, ctrl: &AtomicU8)
         .referer
         .clone()
         .or_else(|| Some(rec.source_url.clone()));
-    let mut req = request(&client, &rec.source_url, referer_owned.as_deref());
+    let mut req = request_ctx(&client, &rec.source_url,
+        referer_owned.as_deref(), &rec.headers, rec.session_id.as_deref());
     if have > 0 {
         req = req.header("Range", format!("bytes={have}-"));
     }
@@ -628,6 +657,8 @@ async fn run_file(app: &tauri::AppHandle, rec: &DownloadRecord, ctrl: &AtomicU8)
         Ok(Err(e)) => return Outcome::Failed(format!("Connection failed: {e}")),
         Err(c) => return ctrl_outcome(c),
     };
+    crate::capture_set_cookies_for_session_id(rec.session_id.as_deref(),
+        resp.url().as_str(), resp.headers());
     let status = resp.status().as_u16();
     if status == 416 && have > 0 {
         // Range beyond EOF: the partial file is already complete.
@@ -911,6 +942,17 @@ async fn fetch_text(
     referer: Option<&str>,
     ctrl: &AtomicU8,
 ) -> Result<(String, String), String> {
+    fetch_text_ctx(client, url, referer, ctrl,
+        &Default::default(), None).await
+}
+async fn fetch_text_ctx(
+    client: &reqwest::Client,
+    url: &str,
+    referer: Option<&str>,
+    ctrl: &AtomicU8,
+    headers: &std::collections::BTreeMap<String, String>,
+    session_id: Option<&str>,
+) -> Result<(String, String), String> {
     let mut last_err = String::new();
     for attempt in 0..3 {
         if attempt > 0 {
@@ -920,7 +962,9 @@ async fn fetch_text(
                 return Err(CTRL_STOPPED.to_string());
             }
         }
-        let resp = match controlled(ctrl, request(client, url, referer).send()).await {
+        let resp = match controlled(ctrl,
+            request_ctx(client, url, referer, headers, session_id)
+                .send()).await {
             Ok(Ok(r)) => r,
             Ok(Err(e)) => {
                 last_err = format!("Connection failed: {e}");
@@ -928,6 +972,8 @@ async fn fetch_text(
             }
             Err(_) => return Err(CTRL_STOPPED.to_string()),
         };
+        crate::capture_set_cookies_for_session_id(session_id,
+            resp.url().as_str(), resp.headers());
         let status = resp.status().as_u16();
         if !resp.status().is_success() {
             last_err = format!("Server responded with {status}");
@@ -961,7 +1007,8 @@ async fn run_hls(app: &tauri::AppHandle, rec: &DownloadRecord, ctrl: &AtomicU8) 
         .clone()
         .or_else(|| Some(rec.source_url.clone()));
     let referer = referer_owned.as_deref();
-    let (mut text, mut base) = match fetch_text(&client, &rec.source_url, referer, ctrl).await {
+    let (mut text, mut base) = match fetch_text_ctx(&client, &rec.source_url,
+        referer, ctrl, &rec.headers, rec.session_id.as_deref()).await {
         Ok(x) => x,
         Err(e) if e == CTRL_STOPPED => {
             return ctrl_outcome(ctrl.load(Ordering::SeqCst));
@@ -975,7 +1022,8 @@ async fn run_hls(app: &tauri::AppHandle, rec: &DownloadRecord, ctrl: &AtomicU8) 
         let Some(variant) = pick_variant(&text, &base, rec.quality.as_deref()) else {
             return Outcome::Failed("No playable variant in playlist".to_string());
         };
-        match fetch_text(&client, &variant, referer, ctrl).await {
+        match fetch_text_ctx(&client, &variant, referer, ctrl,
+            &rec.headers, rec.session_id.as_deref()).await {
             Ok((t, b)) => {
                 text = t;
                 base = b;
@@ -1066,6 +1114,9 @@ async fn run_hls(app: &tauri::AppHandle, rec: &DownloadRecord, ctrl: &AtomicU8) 
                 }
                 Err(c) => return ctrl_outcome(c),
             };
+            crate::capture_set_cookies_for_session_id(
+                rec.session_id.as_deref(), resp.url().as_str(),
+                resp.headers());
             if !resp.status().is_success() {
                 let status = resp.status().as_u16();
                 seg_err = format!("Segment request failed with {status}. Resume to retry.");
@@ -1184,14 +1235,16 @@ async fn probe_source(client: &reqwest::Client, src: &DownloadSource, ctrl: &Ato
     let referer_owned = src.referer.clone().or_else(|| Some(src.url.clone()));
     let referer = referer_owned.as_deref();
     if is_hls_url(&src.url) {
-        let (text, _) = fetch_text(client, &src.url, referer, ctrl).await?;
+        let (text, _) = fetch_text_ctx(client, &src.url, referer, ctrl,
+            &src.headers, src.session_id.as_deref()).await?;
         if text.contains("#EXTM3U") {
             return Ok(());
         }
         return Err("This source did not return an HLS playlist".to_string());
     }
     for ranged in [true, false] {
-        let mut req = request(client, &src.url, referer)
+        let mut req = request_ctx(client, &src.url, referer,
+            &src.headers, src.session_id.as_deref())
             .timeout(Duration::from_secs(12));
         if ranged {
             req = req.header("Range", "bytes=0-1023");
@@ -1201,6 +1254,9 @@ async fn probe_source(client: &reqwest::Client, src: &DownloadSource, ctrl: &Ato
             Ok(Err(e)) => return Err(format!("Connection failed: {e}")),
             Err(_) => return Err(CTRL_STOPPED.to_string()),
         };
+        crate::capture_set_cookies_for_session_id(
+            src.session_id.as_deref(), resp.url().as_str(),
+            resp.headers());
         let status = resp.status().as_u16();
         if ranged && matches!(status, 403 | 405 | 416) {
             continue; // Range rejected: judge by a plain request
@@ -1280,6 +1336,9 @@ fn apply_source(id: &str, src: &DownloadSource, clear_partial: bool) -> Option<D
         }
         r.source_url = src.url.clone();
         r.referer = src.referer.clone();
+        r.headers = crate::sanitize_stream_headers(&src.headers);
+        r.session_id = src.session_id.clone()
+            .filter(|v| crate::valid_session_id(v));
         r.source = src.source.clone();
         if src.quality.is_some() {
             r.quality = src.quality.clone();
@@ -1671,6 +1730,8 @@ pub fn download_start(
     for src in request.sources.iter().chain(std::iter::once(&DownloadSource {
         url: url.clone(),
         referer: request.referer.clone(),
+        headers: request.headers.clone(),
+        session_id: request.session_id.clone(),
         quality: request.quality.clone(),
         source: None,
     })) {
@@ -1682,6 +1743,9 @@ pub fn download_start(
             sources.push(DownloadSource {
                 url: u,
                 referer: src.referer.clone(),
+                headers: crate::sanitize_stream_headers(&src.headers),
+                session_id: src.session_id.clone()
+                    .filter(|v| crate::valid_session_id(v)),
                 quality: src.quality.clone(),
                 source: src.source.clone(),
             });
@@ -1720,6 +1784,8 @@ pub fn download_start(
                 let rec = update_record(&id, |r| {
                     r.source_url = primary.url.clone();
                     r.referer = primary.referer.clone();
+                    r.headers = primary.headers.clone();
+                    r.session_id = primary.session_id.clone();
                     r.source = primary.source.clone();
                     r.sources = sources.clone();
                     r.quality = primary.quality.clone().or_else(|| request.quality.clone());
@@ -1784,6 +1850,8 @@ pub fn download_start(
         kind,
         source_url: primary.url.clone(),
         referer: primary.referer.clone(),
+        headers: primary.headers.clone(),
+        session_id: primary.session_id.clone(),
         source: primary.source.clone(),
         sources,
         file_path: file_path.to_string_lossy().to_string(),

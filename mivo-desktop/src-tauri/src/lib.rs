@@ -923,6 +923,11 @@ pub struct ProviderStream {
     /// never enter this contract, the proxy URL or any log.
     #[serde(default)]
     pub headers: std::collections::BTreeMap<String, String>,
+    /// Opaque per-provider session id (v1.8.16). Cookie values
+    /// stay in the Rust jar; only this random id crosses to JS.
+    #[serde(default, skip_serializing_if = "Option::is_none",
+        rename = "sessionId")]
+    pub session_id: Option<String>,
 }
 
 /// Same allowlist as orchestrator.js sanitizeStreamHeaders,
@@ -961,6 +966,452 @@ fn parse_proxy_headers(raw: &str) -> std::collections::BTreeMap<String, String> 
     let parsed: std::collections::BTreeMap<String, String> =
         serde_json::from_str(raw).unwrap_or_default();
     sanitize_stream_headers(&parsed)
+}
+
+
+// ---------- per-provider session cookies (v1.8.16) ----------
+// CloudStream's NiceHttp keeps a cookie jar; Mivo's shared reqwest
+// clients had none, so a provider/embed/CDN that set a session
+// cookie during search/extraction returned 401/403 (or an HTML
+// gate) for the playlist/segments even though extraction had
+// "succeeded". The jar lives ONLY in Rust memory, keyed by
+// provider identity: cookie values never enter JS candidates,
+// proxy URLs, candidate cache, downloads index or logs. JS and
+// the local proxy carry only an opaque random session id; Rust
+// replays a cookie only when its Domain/Path/Secure/expiry rules
+// match the exact request URL, and captures Set-Cookie on every
+// hop (redirects are followed manually for provider/proxy
+// fetches, because reqwest's automatic following drops the
+// intermediate Set-Cookie headers). Sessions are process-local
+// by design: a restart re-hunts and re-mints them instead of
+// persisting credentials to disk.
+#[derive(Clone)]
+struct StoredCookie {
+    name: String,
+    value: String,
+    domain: String,
+    host_only: bool,
+    path: String,
+    secure: bool,
+    expires_at: i64,
+}
+#[derive(Clone)]
+struct SecretHeader {
+    scheme: String,
+    host: String,
+    name: String,
+    value: String,
+}
+#[derive(Clone)]
+struct ProviderSession {
+    id: String,
+    provider: String,
+    cookies: Vec<StoredCookie>,
+    secret_headers: Vec<SecretHeader>,
+    updated: std::time::Instant,
+}
+static PROVIDER_SESSIONS: Mutex<Option<HashMap<String, ProviderSession>>> =
+    Mutex::new(None);
+const SESSION_IDLE_TTL: Duration = Duration::from_secs(24 * 3600);
+const SESSION_COOKIE_TTL: i64 = 12 * 3600;
+const SESSION_COOKIE_MAX_TTL: i64 = 30 * 24 * 3600;
+
+fn session_provider_key(provider: &str) -> String {
+    let key: String = provider.trim().to_ascii_lowercase().chars()
+        .map(|c| if c.is_ascii_alphanumeric() || c == '-' || c == '_' {
+            c
+        } else { '-' })
+        .take(80).collect();
+    let key = key.trim_matches('-').to_string();
+    if key.is_empty() { "server".to_string() } else { key }
+}
+fn session_now() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs() as i64).unwrap_or(0)
+}
+fn prune_sessions(map: &mut HashMap<String, ProviderSession>) {
+    let now = session_now();
+    map.retain(|_, s| s.updated.elapsed() < SESSION_IDLE_TTL);
+    for s in map.values_mut() {
+        s.cookies.retain(|c| c.expires_at > now);
+    }
+    // Bounded memory on old hardware: oldest sessions go first.
+    while map.len() > 128 {
+        let oldest = map.iter()
+            .min_by_key(|(_, s)| s.updated)
+            .map(|(k, _)| k.clone());
+        match oldest {
+            Some(k) => { map.remove(&k); }
+            None => break,
+        }
+    }
+}
+fn ensure_provider_session(provider: &str) -> String {
+    let key = session_provider_key(provider);
+    let mut guard = PROVIDER_SESSIONS.lock()
+        .unwrap_or_else(|e| e.into_inner());
+    let map = guard.get_or_insert_with(HashMap::new);
+    prune_sessions(map);
+    if let Some(s) = map.get_mut(&key) {
+        s.updated = std::time::Instant::now();
+        return s.id.clone();
+    }
+    let id = format!("{:032x}", rand::random::<u128>());
+    map.insert(key.clone(), ProviderSession {
+        id: id.clone(), provider: key, cookies: Vec::new(),
+        secret_headers: Vec::new(), updated: std::time::Instant::now(),
+    });
+    id
+}
+fn session_id_for_provider(provider: &str) -> Option<String> {
+    Some(ensure_provider_session(provider))
+}
+fn provider_for_session_id(session_id: &str) -> Option<String> {
+    if session_id.len() != 32
+        || !session_id.chars().all(|c| c.is_ascii_hexdigit()) {
+        return None;
+    }
+    let mut guard = PROVIDER_SESSIONS.lock()
+        .unwrap_or_else(|e| e.into_inner());
+    let map = guard.as_mut()?;
+    prune_sessions(map);
+    map.values().find(|s| s.id == session_id)
+        .map(|s| s.provider.clone())
+}
+/// (scheme, host, path) for a public http(s) URL; host keeps www.
+fn http_url_parts(url: &str) -> Option<(String, String, String)> {
+    if !is_public_http_url(url) { return None; }
+    let (scheme, rest) = url.split_once("://")?;
+    let scheme = scheme.to_ascii_lowercase();
+    if scheme != "http" && scheme != "https" { return None; }
+    let (authority, path) = match rest.find('/') {
+        Some(i) => (&rest[..i], &rest[i..]),
+        None => (rest, "/"),
+    };
+    if authority.contains('@') { return None; }
+    let host = if authority.starts_with('[') {
+        authority.split(']').next()?.trim_start_matches('[')
+    } else {
+        authority.split(':').next()?
+    }.trim_end_matches('.').to_ascii_lowercase();
+    if host.is_empty() { return None; }
+    let path = path.split(['?', '#']).next().unwrap_or("/");
+    Some((scheme, host,
+        if path.is_empty() { "/".to_string() } else { path.to_string() }))
+}
+fn cookie_domain_matches(host: &str, domain: &str, host_only: bool) -> bool {
+    if host_only { return host == domain; }
+    host == domain || host.ends_with(&format!(".{domain}"))
+}
+fn cookie_path_matches(request_path: &str, cookie_path: &str) -> bool {
+    if request_path == cookie_path { return true; }
+    if !request_path.starts_with(cookie_path) { return false; }
+    cookie_path.ends_with('/')
+        || request_path.as_bytes().get(cookie_path.len()) == Some(&b'/')
+}
+fn valid_cookie_name(name: &str) -> bool {
+    !name.is_empty() && name.len() <= 128 && name.chars().all(|c|
+        c.is_ascii_alphanumeric()
+        || "!#$%&'*+-.^_`|~".contains(c))
+}
+fn valid_cookie_value(value: &str) -> bool {
+    value.len() <= 4096
+        && !value.chars().any(|c| c.is_control() || c == ';')
+}
+/// IMF-fixdate ("Wed, 21 Oct 2015 07:28:00 GMT") -> unix seconds.
+fn parse_http_date(value: &str) -> Option<i64> {
+    let parts: Vec<&str> = value.split_whitespace().collect();
+    if parts.len() < 5 { return None; }
+    let day: i64 = parts[1].parse().ok()?;
+    let month = match parts[2] {
+        "Jan" => 1, "Feb" => 2, "Mar" => 3, "Apr" => 4,
+        "May" => 5, "Jun" => 6, "Jul" => 7, "Aug" => 8,
+        "Sep" => 9, "Oct" => 10, "Nov" => 11, "Dec" => 12,
+        _ => return None,
+    };
+    let year: i64 = parts[3].parse().ok()?;
+    let mut hms = parts[4].split(':');
+    let hour: i64 = hms.next()?.parse().ok()?;
+    let min: i64 = hms.next()?.parse().ok()?;
+    let sec: i64 = hms.next()?.parse().ok()?;
+    if !(1..=31).contains(&day) || !(1970..=2100).contains(&year)
+        || hour > 23 || min > 59 || sec > 60 {
+        return None;
+    }
+    // Days from civil date (Howard Hinnant's algorithm).
+    let y = if month <= 2 { year - 1 } else { year };
+    let era = if y >= 0 { y } else { y - 399 } / 400;
+    let yoe = y - era * 400;
+    let mp = (month + 9) % 12;
+    let doy = (153 * mp + 2) / 5 + day - 1;
+    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+    let days = era * 146097 + doe - 719468;
+    Some(days * 86400 + hour * 3600 + min * 60 + sec)
+}
+fn parse_set_cookie(header: &str, request_url: &str)
+    -> Option<(StoredCookie, bool)>
+{
+    let (scheme, host, req_path) = http_url_parts(request_url)?;
+    let mut parts = header.split(';');
+    let (name, value) = parts.next()?.trim().split_once('=')?;
+    let name = name.trim().to_string();
+    let value = value.trim().trim_matches('"').to_string();
+    if !valid_cookie_name(&name) || !valid_cookie_value(&value) {
+        return None;
+    }
+    let mut domain = host.clone();
+    let mut host_only = true;
+    let mut path: Option<String> = None;
+    let mut secure = false;
+    let mut max_age: Option<i64> = None;
+    let mut expires: Option<i64> = None;
+    for attr in parts {
+        let attr = attr.trim();
+        let (k, v) = match attr.split_once('=') {
+            Some((k, v)) => (k.trim().to_ascii_lowercase(),
+                v.trim().trim_matches('"').to_string()),
+            None => (attr.to_ascii_lowercase(), String::new()),
+        };
+        match k.as_str() {
+            "domain" => {
+                let d = v.trim_start_matches('.')
+                    .trim_end_matches('.').to_ascii_lowercase();
+                // A site may widen to a parent domain, never to a
+                // public suffix or an unrelated host.
+                const PUBLIC_SUFFIXES: &[&str] = &[
+                    "com", "net", "org", "io", "co", "me", "tv", "cc",
+                    "co.uk", "org.uk", "com.eg", "com.sa", "com.au",
+                    "co.jp", "com.br", "github.io",
+                ];
+                if d.contains('.') && !PUBLIC_SUFFIXES.contains(&d.as_str())
+                    && cookie_domain_matches(&host, &d, false)
+                    && d.chars().all(|c| c.is_ascii_alphanumeric()
+                        || c == '.' || c == '-') {
+                    domain = d;
+                    host_only = false;
+                } else {
+                    return None;
+                }
+            }
+            "path" => {
+                if v.starts_with('/') && v.len() <= 512
+                    && !v.chars().any(|c| c.is_control()) {
+                    path = Some(v);
+                }
+            }
+            "secure" => secure = true,
+            "max-age" => max_age = v.parse::<i64>().ok(),
+            "expires" => expires = parse_http_date(&v),
+            _ => {}
+        }
+    }
+    if name.starts_with("__Secure-") && (!secure || scheme != "https") {
+        return None;
+    }
+    if name.starts_with("__Host-")
+        && (!secure || scheme != "https" || !host_only
+            || path.as_deref() != Some("/")) {
+        return None;
+    }
+    let path = path.unwrap_or_else(|| {
+        // RFC 6265 default-path: the request directory.
+        match req_path.rfind('/') {
+            Some(0) | None => "/".to_string(),
+            Some(i) => req_path[..i].to_string(),
+        }
+    });
+    let now = session_now();
+    let delete = max_age.map(|m| m <= 0).unwrap_or(false)
+        || expires.map(|e| e <= now).unwrap_or(false);
+    let expires_at = if let Some(m) = max_age {
+        now.saturating_add(m.min(SESSION_COOKIE_MAX_TTL))
+    } else if let Some(e) = expires {
+        e.min(now + SESSION_COOKIE_MAX_TTL)
+    } else {
+        now + SESSION_COOKIE_TTL
+    };
+    Some((StoredCookie { name, value, domain, host_only, path,
+        secure, expires_at }, delete))
+}
+fn store_cookie(session: &mut ProviderSession, cookie: StoredCookie,
+                delete: bool) -> bool {
+    let before = session.cookies.len();
+    session.cookies.retain(|c| !(c.name == cookie.name
+        && c.domain == cookie.domain && c.path == cookie.path));
+    if delete {
+        return session.cookies.len() != before;
+    }
+    session.cookies.push(cookie);
+    if session.cookies.len() > 200 {
+        let excess = session.cookies.len() - 200;
+        session.cookies.drain(..excess);
+    }
+    session.updated = std::time::Instant::now();
+    true
+}
+/// Capture every Set-Cookie on a response into the provider jar.
+/// Returns true when a cookie was stored/removed (a 401/403 that
+/// just minted a session cookie is worth exactly one retry).
+fn capture_set_cookies(provider: &str, final_url: &str,
+                       headers: &reqwest::header::HeaderMap) -> bool {
+    let values: Vec<String> = headers
+        .get_all(reqwest::header::SET_COOKIE).iter()
+        .filter_map(|v| v.to_str().ok().map(|s| s.to_string()))
+        .collect();
+    if values.is_empty() { return false; }
+    let key = session_provider_key(provider);
+    ensure_provider_session(provider);
+    let mut guard = PROVIDER_SESSIONS.lock()
+        .unwrap_or_else(|e| e.into_inner());
+    let Some(map) = guard.as_mut() else { return false };
+    prune_sessions(map);
+    let Some(session) = map.get_mut(&key) else { return false };
+    let mut changed = false;
+    for value in &values {
+        if let Some((cookie, delete)) = parse_set_cookie(value, final_url) {
+            changed |= store_cookie(session, cookie, delete);
+        }
+    }
+    changed
+}
+fn cookie_header_for(provider: &str, url: &str) -> Option<String> {
+    let (scheme, host, path) = http_url_parts(url)?;
+    let key = session_provider_key(provider);
+    let mut guard = PROVIDER_SESSIONS.lock()
+        .unwrap_or_else(|e| e.into_inner());
+    let map = guard.as_mut()?;
+    prune_sessions(map);
+    let session = map.get(&key)?;
+    let now = session_now();
+    let mut pairs: Vec<String> = Vec::new();
+    let mut total = 0usize;
+    // Longest path first, as browsers order the Cookie header.
+    let mut cookies: Vec<&StoredCookie> = session.cookies.iter()
+        .filter(|c| c.expires_at > now
+            && (!c.secure || scheme == "https")
+            && cookie_domain_matches(&host, &c.domain, c.host_only)
+            && cookie_path_matches(&path, &c.path))
+        .collect();
+    cookies.sort_by_key(|c| std::cmp::Reverse(c.path.len()));
+    for c in cookies {
+        let pair = format!("{}={}", c.name, c.value);
+        if total + pair.len() > 8192 { break; }
+        total += pair.len() + 2;
+        pairs.push(pair);
+    }
+    if pairs.is_empty() { None } else { Some(pairs.join("; ")) }
+}
+fn secret_headers_for(provider: &str, url: &str)
+    -> Vec<(String, String)>
+{
+    let Some((scheme, host, _)) = http_url_parts(url) else {
+        return Vec::new();
+    };
+    let key = session_provider_key(provider);
+    let guard = PROVIDER_SESSIONS.lock()
+        .unwrap_or_else(|e| e.into_inner());
+    let Some(map) = guard.as_ref() else { return Vec::new() };
+    let Some(session) = map.get(&key) else { return Vec::new() };
+    session.secret_headers.iter()
+        .filter(|h| h.scheme == scheme && h.host == host)
+        .map(|h| (h.name.clone(), h.value.clone())).collect()
+}
+/// Replay the provider jar on one outbound request. Only cookies
+/// whose scope matches this URL and secret headers declared for
+/// this exact scheme+host are attached -- nothing crosses sites.
+fn apply_session_to_request(mut req: reqwest::RequestBuilder,
+                            provider: &str, url: &str)
+    -> reqwest::RequestBuilder
+{
+    if let Some(cookie) = cookie_header_for(provider, url) {
+        req = req.header(reqwest::header::COOKIE, cookie);
+    }
+    for (name, value) in secret_headers_for(provider, url) {
+        req = req.header(name.as_str(), value.as_str());
+    }
+    req
+}
+fn apply_session_id_to_request(req: reqwest::RequestBuilder,
+                               session_id: Option<&str>, url: &str)
+    -> reqwest::RequestBuilder
+{
+    match session_id.and_then(provider_for_session_id) {
+        Some(provider) => apply_session_to_request(req, &provider, url),
+        None => req,
+    }
+}
+/// Explicit session context declared by an add-on
+/// (behaviorHints.proxyHeaders.request Cookie/Authorization).
+/// It is registered straight into the Rust jar, scoped to the
+/// stream's exact host; JS keeps only the opaque session id and
+/// the candidate/cache/log never see the values. An empty
+/// registration still mints a jar so playlist/segment Set-Cookie
+/// responses are captured and replayed behind playback.
+fn register_explicit_session(provider: &str, url: &str,
+                             cookie: Option<&str>,
+                             authorization: Option<&str>)
+    -> Option<String>
+{
+    let (scheme, host, _) = http_url_parts(url)?;
+    let id = ensure_provider_session(provider);
+    let key = session_provider_key(provider);
+    let mut guard = PROVIDER_SESSIONS.lock()
+        .unwrap_or_else(|e| e.into_inner());
+    let session = guard.as_mut()?.get_mut(&key)?;
+    if let Some(raw) = cookie.map(str::trim).filter(|v| !v.is_empty()) {
+        for pair in raw.split(';').take(64) {
+            let Some((name, value)) = pair.trim().split_once('=') else {
+                continue;
+            };
+            let name = name.trim().to_string();
+            let value = value.trim().trim_matches('"').to_string();
+            if valid_cookie_name(&name) && valid_cookie_value(&value) {
+                store_cookie(session, StoredCookie {
+                    name, value, domain: host.clone(), host_only: true,
+                    path: "/".to_string(), secure: scheme == "https",
+                    expires_at: session_now() + SESSION_COOKIE_TTL,
+                }, false);
+            }
+        }
+    }
+    if let Some(value) = authorization.map(str::trim)
+        .filter(|v| !v.is_empty() && v.len() <= 4096
+            && !v.chars().any(|c| c.is_control())) {
+        session.secret_headers.retain(|h| !(h.scheme == scheme
+            && h.host == host && h.name == "Authorization"));
+        session.secret_headers.push(SecretHeader {
+            scheme, host, name: "Authorization".to_string(),
+            value: value.to_string(),
+        });
+        if session.secret_headers.len() > 16 {
+            let excess = session.secret_headers.len() - 16;
+            session.secret_headers.drain(..excess);
+        }
+    }
+    session.updated = std::time::Instant::now();
+    Some(id)
+}
+#[tauri::command]
+fn register_stream_session(provider: String, url: String,
+                           cookie: Option<String>,
+                           authorization: Option<String>)
+    -> Option<String>
+{
+    register_explicit_session(&provider, &url,
+        cookie.as_deref(), authorization.as_deref())
+}
+pub(crate) fn capture_set_cookies_for_session_id(
+    session_id: Option<&str>, final_url: &str,
+    headers: &reqwest::header::HeaderMap) -> bool
+{
+    match session_id.and_then(provider_for_session_id) {
+        Some(provider) => capture_set_cookies(&provider, final_url, headers),
+        None => false,
+    }
+}
+pub(crate) fn valid_session_id(session_id: &str) -> bool {
+    provider_for_session_id(session_id).is_some()
 }
 
 
@@ -1125,6 +1576,27 @@ fn provider_client() -> Result<reqwest::Client, String> {
     Ok(client)
 }
 
+fn provider_client_manual() -> Result<reqwest::Client, String> {
+    // Redirects are followed manually in fetch_page_ctx so every
+    // hop's Set-Cookie lands in the provider jar; reqwest's
+    // automatic following would drop the intermediate headers.
+    static CLIENT: std::sync::OnceLock<reqwest::Client> =
+        std::sync::OnceLock::new();
+    if let Some(c) = CLIENT.get() { return Ok(c.clone()); }
+    let client = reqwest::Client::builder()
+        .redirect(reqwest::redirect::Policy::none())
+        .timeout(Duration::from_secs(6))
+        .connect_timeout(Duration::from_millis(2500))
+        .pool_max_idle_per_host(32)
+        .pool_idle_timeout(Duration::from_secs(90))
+        .tcp_keepalive(Duration::from_secs(30))
+        .user_agent("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36")
+        .build()
+        .map_err(|e| e.to_string())?;
+    let _ = CLIENT.set(client.clone());
+    Ok(client)
+}
+
 async fn fetch_page(url: &str) -> Result<String, String> {
     fetch_page_ref(url, None).await
 }
@@ -1139,6 +1611,73 @@ fn fetch_error_retryable(err: &str) -> bool {
 }
 
 async fn fetch_page_ref(url: &str, referer: Option<&str>) -> Result<String, String> {
+    fetch_page_ctx(url, referer, None).await
+}
+
+enum FetchPageError {
+    Http(u16),
+    /// 401/403 that just minted a session cookie we had not sent:
+    /// exactly one retry with the jar attached can heal it.
+    CookieGate,
+    Transport(String),
+}
+
+async fn fetch_page_once(url: &str, referer: Option<&str>,
+                         provider: Option<&str>)
+    -> Result<String, FetchPageError>
+{
+    let mut current = url.to_string();
+    for _hop in 0..=10 {
+        let mut req = provider_client_manual()
+            .map_err(FetchPageError::Transport)?
+            .get(&current)
+            .header("Accept-Language", "ar,en;q=0.8")
+            .header("Accept", "text/html,application/xhtml+xml,application/json;q=0.9,*/*;q=0.8")
+            .header("sec-ch-ua", "\"Chromium\";v=\"124\", \"Google Chrome\";v=\"124\", \"Not-A.Brand\";v=\"99\"")
+            .header("sec-ch-ua-mobile", "?0")
+            .header("sec-ch-ua-platform", "\"Windows\"");
+        if let Some(r) = referer {
+            req = req.header("Referer", r);
+        }
+        let sent_cookie = provider
+            .map(|p| cookie_header_for(p, &current).is_some())
+            .unwrap_or(false);
+        if let Some(p) = provider {
+            req = apply_session_to_request(req, p, &current);
+        }
+        let resp = req.send().await
+            .map_err(|e| FetchPageError::Transport(e.to_string()))?;
+        let status = resp.status().as_u16();
+        let final_url = resp.url().to_string();
+        let captured = provider
+            .map(|p| capture_set_cookies(p, &final_url, resp.headers()))
+            .unwrap_or(false);
+        if matches!(status, 301 | 302 | 303 | 307 | 308) {
+            if let Some(location) = resp.headers()
+                .get(reqwest::header::LOCATION)
+                .and_then(|v| v.to_str().ok())
+                .and_then(|v| absolutize(&final_url, v))
+                .filter(|v| is_public_http_url(v)) {
+                current = location;
+                continue;
+            }
+            return Err(FetchPageError::Http(status));
+        }
+        if !resp.status().is_success() {
+            if provider.is_some() && matches!(status, 401 | 403)
+                && captured && !sent_cookie {
+                return Err(FetchPageError::CookieGate);
+            }
+            return Err(FetchPageError::Http(status));
+        }
+        return resp.text().await
+            .map_err(|e| FetchPageError::Transport(e.to_string()));
+    }
+    Err(FetchPageError::Transport("too many redirects".to_string()))
+}
+
+async fn fetch_page_ctx(url: &str, referer: Option<&str>,
+                        provider: Option<&str>) -> Result<String, String> {
     if !is_public_http_url(url) {
         return Err("Refused non-public URL".to_string());
     }
@@ -1149,36 +1688,28 @@ async fn fetch_page_ref(url: &str, referer: Option<&str>) -> Result<String, Stri
     // the full client timeout, and the JS side has abandoned the
     // invoke — retrying only held pool connections behind the hunt.
     let mut last_err = String::new();
-    for attempt in 0..2 {
-        if attempt > 0 {
-            if !fetch_error_retryable(&last_err) {
-                break;
+    let mut transport_retried = false;
+    let mut cookie_retried = false;
+    loop {
+        match fetch_page_once(url, referer, provider).await {
+            Ok(body) => return Ok(body),
+            Err(FetchPageError::CookieGate) if !cookie_retried => {
+                cookie_retried = true;
             }
-            tokio::time::sleep(Duration::from_millis(250)).await;
-        }
-        let mut req = provider_client()?
-            .get(url)
-            .header("Accept-Language", "ar,en;q=0.8")
-            .header("Accept", "text/html,application/xhtml+xml,application/json;q=0.9,*/*;q=0.8")
-            .header("sec-ch-ua", "\"Chromium\";v=\"124\", \"Google Chrome\";v=\"124\", \"Not-A.Brand\";v=\"99\"")
-            .header("sec-ch-ua-mobile", "?0")
-            .header("sec-ch-ua-platform", "\"Windows\"");
-        if let Some(r) = referer {
-            req = req.header("Referer", r);
-        }
-        match req.send().await {
-            Ok(resp) => {
-                if !resp.status().is_success() {
-                    // A real HTTP answer (403/404) will not change on
-                    // retry; only transport failures are retried.
-                    return Err(format!("HTTP {}", resp.status().as_u16()));
-                }
-                match resp.text().await {
-                    Ok(body) => return Ok(body),
-                    Err(e) => last_err = e.to_string(),
-                }
+            Err(FetchPageError::CookieGate) => {
+                return Err("HTTP 403".to_string());
             }
-            Err(e) => last_err = e.to_string(),
+            Err(FetchPageError::Http(status)) => {
+                return Err(format!("HTTP {status}"));
+            }
+            Err(FetchPageError::Transport(e)) => {
+                last_err = e;
+                if transport_retried || !fetch_error_retryable(&last_err) {
+                    break;
+                }
+                transport_retried = true;
+                tokio::time::sleep(Duration::from_millis(250)).await;
+            }
         }
     }
     Err(last_err)
@@ -1199,11 +1730,16 @@ struct SizeVariant {
     bandwidth: Option<u64>,
 }
 #[tauri::command]
-async fn probe_stream_size(url: String, referer: Option<String>) -> Result<SizeProbe, String> {
+async fn probe_stream_size(url: String, referer: Option<String>,
+    session_id: Option<String>,
+    headers: Option<std::collections::BTreeMap<String, String>>)
+    -> Result<SizeProbe, String> {
+    let provider = session_id.as_deref()
+        .and_then(provider_for_session_id);
     let client = provider_client()?;
     let is_hls = url.to_lowercase().contains(".m3u8");
     if is_hls {
-        let body = fetch_page_ref(&url, referer.as_deref()).await?;
+        let body = fetch_page_ctx(&url, referer.as_deref(), provider.as_deref()).await?;
         let mut variants = Vec::new();
         let mut best: Option<(u64, String)> = None;
         let lines: Vec<&str> = body.lines().collect();
@@ -1227,7 +1763,7 @@ async fn probe_stream_size(url: String, referer: Option<String>) -> Result<SizeP
         // Duration from the best variant's media playlist (or this
         // playlist itself when it is already a media playlist).
         let media = match &best {
-            Some((_, u)) => fetch_page_ref(u, referer.as_deref()).await.unwrap_or_default(),
+            Some((_, u)) => fetch_page_ctx(u, referer.as_deref(), provider.as_deref()).await.unwrap_or_default(),
             None => body.clone(),
         };
         let mut duration = 0f64;
@@ -1245,6 +1781,11 @@ async fn probe_stream_size(url: String, referer: Option<String>) -> Result<SizeP
         });
     }
     let mut req = client.get(&url).header("Range", "bytes=0-0");
+    for (name, value) in sanitize_stream_headers(
+        &headers.unwrap_or_default()) {
+        req = req.header(name.as_str(), value.as_str());
+    }
+    req = apply_session_id_to_request(req, session_id.as_deref(), &url);
     if let Some(r) = &referer {
         req = req.header("Referer", r);
         let origin = r.split('/').take(3).collect::<Vec<_>>().join("/");
@@ -1253,6 +1794,8 @@ async fn probe_stream_size(url: String, referer: Option<String>) -> Result<SizeP
         }
     }
     let resp = req.send().await.map_err(|e| e.to_string())?;
+    capture_set_cookies_for_session_id(session_id.as_deref(),
+        resp.url().as_str(), resp.headers());
     if !resp.status().is_success() && resp.status().as_u16() != 206 {
         return Ok(SizeProbe { bytes: None, duration: None, variants: Vec::new() });
     }
@@ -1495,7 +2038,7 @@ async fn generic_search(
             // page's Referer: the WebView sends tauri.localhost,
             // so probe with the same referer or the restriction
             // page never shows up here.
-            match fetch_page_ref(&url, Some("http://tauri.localhost/")).await {
+            match fetch_page_ctx(&url, Some("http://tauri.localhost/"), Some(&internal)).await {
                 Ok(html) => {
                     let results = parse_results(&html, &base, &internal, &query);
                     if results.is_empty() {
@@ -1754,6 +2297,7 @@ fn extract_streams(html: &str, base: &str, internal: &str) -> Vec<ProviderStream
                     kind: kind.to_string(),
                     referer: None,
                     headers: Default::default(),
+                    session_id: session_id_for_provider(internal),
                 });
             }
         }
@@ -2079,7 +2623,7 @@ async fn extract_buzz_race(
     let Some(api) = buzz_race_url(html, url, &refs) else {
         return Vec::new();
     };
-    let Ok(resp) = fetch_page_ref(&api, Some(url)).await else {
+    let Ok(resp) = fetch_page_ctx(&api, Some(url), Some(internal)).await else {
         return Vec::new();
     };
     let mut out: Vec<ProviderStream> = Vec::new();
@@ -2113,7 +2657,7 @@ fn resolve_embed<'a>(
         if depth > 6 || !visited.insert(url.to_string()) {
             return out;
         }
-        let Ok(body) = fetch_page_ref(url, referer).await else {
+        let Ok(body) = fetch_page_ctx(url, referer, Some(internal)).await else {
             return out;
         };
         // JSON gate response: {"src":"https://.../embed/..."} etc.
@@ -2130,6 +2674,7 @@ fn resolve_embed<'a>(
                             kind: "direct".to_string(),
                             referer: Some(url.to_string()),
                             headers: Default::default(),
+                            session_id: session_id_for_provider(internal),
                         });
                     } else if v.starts_with("http") {
                         let mut sub = resolve_embed(&v, internal, Some(url), depth + 1, visited).await;
@@ -2198,7 +2743,7 @@ fn resolve_embed<'a>(
                     // streamBase may already carry season/episode; the
                     // stream_urls flag + token complete the call.
                     let call = format!("{api}{sep}stream_urls&api_token={token}");
-                    if let Ok(resp) = fetch_page_ref(&call, Some(url)).await {
+                    if let Ok(resp) = fetch_page_ctx(&call, Some(url), Some(internal)).await {
                         for layer in decode_layers(&resp) {
                             let streams = extract_streams(&layer, url, internal);
                             for mut st in streams.into_iter().filter(|x| x.kind == "direct") {
@@ -2218,7 +2763,7 @@ fn resolve_embed<'a>(
         // window.CFG metaApi tells the stream host to append as ?sah=
         let mut sah: Option<String> = None;
         if let Some(meta) = json_string_value(&body, "metaApi") {
-            if let Ok(meta_body) = fetch_page_ref(&meta, Some(url)).await {
+            if let Ok(meta_body) = fetch_page_ctx(&meta, Some(url), Some(internal)).await {
                 // Title not in this server's catalogue: fail fast.
                 if meta_body.contains("\"status_code\":404")
                     || meta_body.contains("\"status_code\":\"404\"")
@@ -2564,6 +3109,7 @@ fn direct_stream(internal: &str, name: &str, url: String,
             ("Origin".to_string(),
              referer.split('/').take(3).collect::<Vec<_>>().join("/")),
         ])),
+        session_id: session_id_for_provider(internal),
     }
 }
 
@@ -2629,7 +3175,7 @@ async fn extract_youtube(url: &str, internal: &str) -> Vec<ProviderStream> {
 /// Doodstream extractor: /e/{id} page -> /pass_md5/{hash}/{token}
 /// -> CDN base URL + token/expiry (CloudStream DoodExtractor flow).
 async fn extract_dood(url: &str, internal: &str, referer: Option<&str>) -> Vec<ProviderStream> {
-    let Ok(html) = fetch_page_ref(url, referer).await else { return Vec::new() };
+    let Ok(html) = fetch_page_ctx(url, referer, Some(internal)).await else { return Vec::new() };
     extract_dood_html(&html, url, internal).await
 }
 
@@ -2647,7 +3193,7 @@ async fn extract_dood_html(html: &str, url: &str, internal: &str) -> Vec<Provide
         return Vec::new();
     }
     let Some(pass_url) = absolutize(url, &path) else { return Vec::new() };
-    let Ok(base) = fetch_page_ref(&pass_url, Some(url)).await else { return Vec::new() };
+    let Ok(base) = fetch_page_ctx(&pass_url, Some(url), Some(internal)).await else { return Vec::new() };
     let base = base.trim();
     if !base.starts_with("http") {
         return Vec::new();
@@ -2663,7 +3209,7 @@ async fn extract_dood_html(html: &str, url: &str, internal: &str) -> Vec<Provide
 /// Streamtape extractor: the get_video URL is assembled in page JS;
 /// when a complete one is present in any decoding layer, take it.
 async fn extract_streamtape(url: &str, internal: &str, referer: Option<&str>) -> Vec<ProviderStream> {
-    let Ok(html) = fetch_page_ref(url, referer).await else { return Vec::new() };
+    let Ok(html) = fetch_page_ctx(url, referer, Some(internal)).await else { return Vec::new() };
     extract_streamtape_html(&html, url, internal)
 }
 
@@ -2727,11 +3273,14 @@ async fn load_extractor(url: &str, internal: &str,
 }
 
 #[tauri::command]
-async fn extract_stream(url: String) -> Result<Vec<ProviderStream>, String> {
+async fn extract_stream(url: String, provider: Option<String>)
+    -> Result<Vec<ProviderStream>, String> {
     if !url.starts_with("https://") && !url.starts_with("http://") {
         return Err("Stream page URL must start with http:// or https://".to_string());
     }
-    let streams = load_extractor(&url, "Server", None).await;
+    let internal = provider.as_deref().map(str::trim)
+        .filter(|p| !p.is_empty()).unwrap_or("Server");
+    let streams = load_extractor(&url, internal, None).await;
     if streams.is_empty() {
         return Err("No direct stream found on this server".to_string());
     }
@@ -2745,7 +3294,7 @@ async fn extract_stream(url: String) -> Result<Vec<ProviderStream>, String> {
 /// Verified live against topcineema.com (8 servers, Dune Part Two).
 /// Returns every server's embed URL so each goes through the
 /// extractor registry like any other embed.
-async fn ajax_server_embeds(html: &str, page_url: &str) -> Vec<String> {
+async fn ajax_server_embeds(html: &str, page_url: &str, internal: &str) -> Vec<String> {
     let Some(at) = html.find("MyAjaxURL") else { return Vec::new() };
     let mut seg_end = (at + 300).min(html.len());
     while seg_end > at && !html.is_char_boundary(seg_end) {
@@ -2804,22 +3353,26 @@ async fn ajax_server_embeds(html: &str, page_url: &str) -> Vec<String> {
     let fetches = pairs.into_iter().map(|(id, i)| {
         let endpoint = endpoint.clone();
         let page = page_url.to_string();
+        let internal = internal.to_string();
         async move {
             let client = provider_client().ok()?;
             // id/i are digit-validated above; manual form body avoids
             // pulling reqwest's "form" feature for two fields.
-            let resp = client.post(&endpoint)
+            let req = client.post(&endpoint)
                 .header("Referer", &page)
                 .header("X-Requested-With", "XMLHttpRequest")
                 .header("Content-Type", "application/x-www-form-urlencoded")
-                .body(format!("id={id}&i={i}"))
-                .send().await.ok()?;
+                .body(format!("id={id}&i={i}"));
+            let req = apply_session_to_request(req, &internal, &endpoint);
+            let resp = req.send().await.ok()?;
+            capture_set_cookies(&internal, resp.url().as_str(),
+                resp.headers());
             if !resp.status().is_success() {
                 return None;
             }
             let body = resp.text().await.ok()?;
             // Response is an iframe snippet; reuse the stream miner.
-            extract_streams(&body, &page, "Server").into_iter()
+            extract_streams(&body, &page, &internal).into_iter()
                 .find(|s| s.kind == "embed").map(|s| s.url)
         }
     });
@@ -3058,6 +3611,7 @@ fn zoko_streams(html: &str, page_url: &str, internal: &str) -> Vec<ProviderStrea
                     kind: "direct".to_string(),
                     referer: Some(page_url.to_string()),
                     headers: Default::default(),
+                    session_id: session_id_for_provider(internal),
                 });
             }
         }
@@ -3072,7 +3626,7 @@ fn zoko_streams(html: &str, page_url: &str, internal: &str) -> Vec<ProviderStrea
 /// items whose data-hash is the base64 embed URL — ZokoAnime and
 /// MegaPlay sub/dub). Returns embed URLs for the extractor
 /// registry; playback still only ever happens in Mivo's player.
-async fn hianime_embeds(page_url: &str, episode: Option<i64>) -> Vec<String> {
+async fn hianime_embeds(page_url: &str, episode: Option<i64>, internal: &str) -> Vec<String> {
     let host = host_of(page_url);
     if !host.starts_with("hianime.") {
         return Vec::new();
@@ -3099,7 +3653,7 @@ async fn hianime_embeds(page_url: &str, episode: Option<i64>) -> Vec<String> {
                 .map(|v| v.to_string());
             let Some(anime_id) = anime_id else { return Vec::new() };
             let list_url = format!("{origin}/api/theme/episode/list/{anime_id}");
-            let Ok(body) = fetch_page_ref(&list_url, Some(page_url)).await else {
+            let Ok(body) = fetch_page_ctx(&list_url, Some(page_url), Some(internal)).await else {
                 return Vec::new();
             };
             // Items: data-number="5" data-id="14553" (order varies).
@@ -3130,7 +3684,7 @@ async fn hianime_embeds(page_url: &str, episode: Option<i64>) -> Vec<String> {
     };
     let Some(episode_id) = episode_id else { return Vec::new() };
     let servers_url = format!("{origin}/api/theme/episode/servers?episodeId={episode_id}");
-    let Ok(body) = fetch_page_ref(&servers_url, Some(page_url)).await else {
+    let Ok(body) = fetch_page_ctx(&servers_url, Some(page_url), Some(internal)).await else {
         return Vec::new();
     };
     // data-hash="<base64 embed url>", sub block before dub block in
@@ -3193,7 +3747,7 @@ async fn generic_links(
         // Restricted-domain embeds decide by the embedding page's
         // Referer: the WebView sends tauri.localhost, so probe with
         // the same referer or the restriction page never shows up.
-        match fetch_page_ref(&url, Some("http://tauri.localhost/")).await {
+        match fetch_page_ctx(&url, Some("http://tauri.localhost/"), Some(internal)).await {
             Ok(html) => {
                 let streams = extract_streams(&html, &url, internal);
                 // Gate targets hidden in page text (e.g. Anime3rb's
@@ -3201,10 +3755,10 @@ async fn generic_links(
                 // when no iframe/stream was on the page itself.
                 let gates = gate_targets(&html, &url);
                 // AJAX-loaded servers (only the first is an iframe).
-                let ajax_embeds = ajax_server_embeds(&html, &url).await;
+                let ajax_embeds = ajax_server_embeds(&html, &url, internal).await;
                 // HiAnime: servers come from its episode API, never
                 // from the watch page markup.
-                let api_embeds = hianime_embeds(&url, episode).await;
+                let api_embeds = hianime_embeds(&url, episode, internal).await;
                 // Series index page: follow the wanted episode's
                 // own page (AnimeGG/GogoAnime/Arabic season pages).
                 // Only when the page itself yielded no player —
@@ -3441,6 +3995,10 @@ async fn anim3rb_session(force: bool) -> Result<Anim3rbSession, String> {
         .unwrap_or_else(|| format!("{ANIM3RB_BASE}/livewire/update"));
     let snapshot = html_attr_value(&home_html, "wire:snapshot")
         .ok_or("Anime3rb search component not found")?;
+    if !cookies.is_empty() {
+        register_explicit_session("Anim3rb", ANIM3RB_BASE,
+            Some(&cookies.join("; ")), None);
+    }
     let session = Anim3rbSession {
         csrf, update_url, snapshot, cookies, at: std::time::Instant::now() };
     if let Ok(mut guard) = anim3rb_session_cache().lock() {
@@ -3504,9 +4062,12 @@ async fn anim3rb_search_inner(
         .header("Referer", format!("{BASE}/"))
         .json(&payload);
     if !cookies.is_empty() {
-        req = req.header(reqwest::header::COOKIE, cookies.join("; "));
+        register_explicit_session("Anim3rb", ANIM3RB_BASE,
+            Some(&cookies.join("; ")), None);
     }
+    req = apply_session_to_request(req, "Anim3rb", &update_url);
     let resp = req.send().await.map_err(|e| e.to_string())?;
+    capture_set_cookies("Anim3rb", resp.url().as_str(), resp.headers());
     if !resp.status().is_success() {
         return Err(format!("HTTP {}", resp.status().as_u16()));
     }
@@ -3538,7 +4099,7 @@ async fn anim3rb_search_inner(
     // Resolve the wanted episode page for the top title so links
     // extraction starts on that episode, not the series page.
     if let Some(ep) = ep_wanted {
-        if let Ok(page) = fetch_page(&out[0].url).await {
+        if let Ok(page) = fetch_page_ctx(&out[0].url, None, Some("Anim3rb")).await {
             for (href, label) in anchors(&page) {
                 let digits: String = label.chars()
                     .filter(|c| c.is_ascii_digit()).collect();
@@ -4440,10 +5001,11 @@ async fn download_subtitle_free(url: String, encoding: Option<String>) -> Result
 // playlists and keys also come through the proxy.
 
 fn proxy_url(stream: &str, referer: &str) -> String {
-    proxy_url_h(stream, referer, &Default::default())
+    proxy_url_h(stream, referer, &Default::default(), None)
 }
 fn proxy_url_h(stream: &str, referer: &str,
-    headers: &std::collections::BTreeMap<String, String>) -> String {
+    headers: &std::collections::BTreeMap<String, String>,
+    session_id: Option<&str>) -> String {
     let mut out = format!(
         "http://mivo-stream.localhost/?u={}&r={}",
         url_encode(stream), url_encode(referer));
@@ -4453,14 +5015,20 @@ fn proxy_url_h(stream: &str, referer: &str,
             url_encode(&serde_json::to_string(&clean)
                 .unwrap_or_default())));
     }
+    // Only the opaque id rides the local proxy URL; the cookies
+    // themselves stay in the Rust jar (v1.8.16).
+    if let Some(sid) = session_id.filter(|v| valid_session_id(v)) {
+        out.push_str(&format!("&sid={}", url_encode(sid)));
+    }
     out
 }
 
 fn rewrite_playlist(text: &str, playlist_url: &str, referer: &str) -> String {
-    rewrite_playlist_h(text, playlist_url, referer, &Default::default())
+    rewrite_playlist_h(text, playlist_url, referer, &Default::default(), None)
 }
 fn rewrite_playlist_h(text: &str, playlist_url: &str, referer: &str,
-    headers: &std::collections::BTreeMap<String, String>) -> String {
+    headers: &std::collections::BTreeMap<String, String>,
+    session_id: Option<&str>) -> String {
     let mut out = String::with_capacity(text.len() + 1024);
     // Buffer #EXTINF so ad segments (ad-host/preroll URLs) can be
     // dropped together with their duration line.
@@ -4483,7 +5051,7 @@ fn rewrite_playlist_h(text: &str, playlist_url: &str, referer: &str,
                         Some(j) => {
                             let uri = &after[..j];
                             if let Some(abs) = absolutize(playlist_url, uri) {
-                                rebuilt.push_str(&proxy_url_h(&abs, referer, headers));
+                                rebuilt.push_str(&proxy_url_h(&abs, referer, headers, session_id));
                             } else {
                                 rebuilt.push_str(uri);
                             }
@@ -4517,7 +5085,7 @@ fn rewrite_playlist_h(text: &str, playlist_url: &str, referer: &str,
             out.push('\n');
         }
         match abs {
-            Some(abs) => out.push_str(&proxy_url_h(&abs, referer, headers)),
+            Some(abs) => out.push_str(&proxy_url_h(&abs, referer, headers, session_id)),
             None => out.push_str(trimmed),
         }
         out.push('\n');
@@ -4540,10 +5108,13 @@ fn query_param(query: &str, key: &str) -> Option<String> {
 // keep-alive connections to the CDN instead of a fresh TLS
 // handshake per segment (the main seek-buffering cost).
 fn proxy_client() -> &'static reqwest::Client {
+    // Manual redirects (v1.8.16): every hop's Set-Cookie must land
+    // in the provider jar and the next hop must replay only the
+    // cookies scoped to its own host.
     static CLIENT: OnceLock<reqwest::Client> = OnceLock::new();
     CLIENT.get_or_init(|| {
         reqwest::Client::builder()
-            .redirect(safe_redirect_policy())
+            .redirect(reqwest::redirect::Policy::none())
             .timeout(Duration::from_secs(30))
             .connect_timeout(Duration::from_secs(8))
             .pool_max_idle_per_host(16)
@@ -4708,39 +5279,62 @@ async fn proxy_fetch(
     referer: &str,
     range: Option<String>,
 ) -> Result<(u16, Vec<(String, String)>, Vec<u8>), String> {
-    proxy_fetch_h(stream, referer, range, &Default::default()).await
+    proxy_fetch_h(stream, referer, range, &Default::default(), None).await
 }
 async fn proxy_fetch_h(
     stream: &str,
     referer: &str,
     range: Option<String>,
     stream_headers: &std::collections::BTreeMap<String, String>,
+    session_id: Option<&str>,
 ) -> Result<(u16, Vec<(String, String)>, Vec<u8>), String> {
     // Stream URLs come from providers, not the user: public hosts
     // only (no loopback/private SSRF through the local protocol).
     if !is_public_http_url(stream) {
         return Err("bad stream url".to_string());
     }
-    let mut req = proxy_client()
-        .get(stream)
-        .header("Accept", "*/*")
-        .header("Accept-Language", "ar,en;q=0.8");
-    if !referer.is_empty() && is_public_http_url(referer) {
-        req = req.header("Referer", referer);
-        // Origin matching the referer page, as a browser would send.
-        let scheme = if referer.starts_with("http://") { "http" } else { "https" };
-        req = req.header("Origin", format!("{scheme}://{}", host_of(referer)));
-    }
-    // Explicit per-stream context (allowlisted in Rust): an
-    // Origin/User-Agent the extractor/add-on declared wins over
-    // the referer-derived defaults above.
-    for (name, value) in sanitize_stream_headers(stream_headers) {
-        req = req.header(name.as_str(), value.as_str());
-    }
-    if let Some(r) = range.as_deref() {
-        req = req.header("Range", r);
-    }
-    let mut resp = req.send().await.map_err(|e| e.to_string())?;
+    let mut current = stream.to_string();
+    let mut resp = loop {
+        let mut req = proxy_client()
+            .get(&current)
+            .header("Accept", "*/*")
+            .header("Accept-Language", "ar,en;q=0.8");
+        if !referer.is_empty() && is_public_http_url(referer) {
+            req = req.header("Referer", referer);
+            // Origin matching the referer page, as a browser would send.
+            let scheme = if referer.starts_with("http://") { "http" } else { "https" };
+            req = req.header("Origin", format!("{scheme}://{}", host_of(referer)));
+        }
+        // Explicit per-stream context (allowlisted in Rust): an
+        // Origin/User-Agent the extractor/add-on declared wins over
+        // the referer-derived defaults above.
+        for (name, value) in sanitize_stream_headers(stream_headers) {
+            req = req.header(name.as_str(), value.as_str());
+        }
+        // Session jar: cookies/secret headers replay only where
+        // their scope matches this hop's URL (v1.8.16).
+        req = apply_session_id_to_request(req, session_id, &current);
+        if let Some(r) = range.as_deref() {
+            req = req.header("Range", r);
+        }
+        let resp = req.send().await.map_err(|e| e.to_string())?;
+        capture_set_cookies_for_session_id(session_id,
+            resp.url().as_str(), resp.headers());
+        if matches!(resp.status().as_u16(), 301 | 302 | 303 | 307 | 308) {
+            if let Some(location) = resp.headers()
+                .get(reqwest::header::LOCATION)
+                .and_then(|v| v.to_str().ok())
+                .and_then(|v| absolutize(resp.url().as_str(), v))
+                .filter(|v| is_public_http_url(v)) {
+                current = location;
+                continue;
+            }
+        }
+        break resp;
+    };
+    // Relative playlist entries and classification resolve against
+    // the final URL after redirects, not the pre-redirect one.
+    let stream = current.as_str();
     let status = resp.status().as_u16();
     let content_type = resp
         .headers()
@@ -4837,7 +5431,7 @@ async fn proxy_fetch_h(
     if is_playlist && status < 400 {
         let text = String::from_utf8_lossy(&bytes);
         let rewritten = rewrite_playlist_h(&text, stream, referer,
-            stream_headers);
+            stream_headers, session_id);
         headers.push((
             "Content-Type".to_string(),
             "application/vnd.apple.mpegurl".to_string(),
@@ -6297,6 +6891,8 @@ pub fn run() {
             let referer = query_param(&query, "r").unwrap_or_default();
             let stream_headers = parse_proxy_headers(
                 &query_param(&query, "h").unwrap_or_default());
+            let session_id = query_param(&query, "sid")
+                .filter(|v| valid_session_id(v));
             let local_id = query_param(&query, "f").unwrap_or_default();
             let local_file = query_param(&query, "file").unwrap_or_default();
             let range = request
@@ -6308,7 +6904,7 @@ pub fn run() {
                 let (status, headers, body) = if !local_id.is_empty() {
                     downloads::serve_local(&local_id, &local_file, range)
                 } else { match proxy_fetch_h(&stream, &referer, range,
-                    &stream_headers).await {
+                    &stream_headers, session_id.as_deref()).await {
                     Ok(x) => x,
                     Err(e) => (502, vec![("Content-Type".to_string(), "text/plain".to_string())], e.into_bytes()),
                 } };
@@ -6355,7 +6951,7 @@ pub fn run() {
             log_line("boot", "setup done");
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![app_log, render_heartbeat, set_gpu_pref, get_home, get_catalog_page, search_titles, get_details, get_manifest, get_streams, provider_search, provider_links, provider_search_ext, provider_links_ext, extract_stream, probe_stream_size, find_season_trailer, mal_details, fetch_repository, fetch_mega_repositories, cast_photos, search_subtitles, download_subtitle, search_subtitles_free, download_subtitle_free, google_sign_in, google_refresh, google_token_store, google_token_delete, google_drive_load, google_drive_save, open_external, app_info, check_update, download_update, install_update, downloads::download_start, downloads::download_list, downloads::download_pause, downloads::download_resume, downloads::download_cancel, downloads::download_delete, downloads::download_get_dir, downloads::download_set_dir])
+        .invoke_handler(tauri::generate_handler![app_log, render_heartbeat, set_gpu_pref, get_home, get_catalog_page, search_titles, get_details, get_manifest, get_streams, provider_search, provider_links, provider_search_ext, provider_links_ext, extract_stream, register_stream_session, probe_stream_size, find_season_trailer, mal_details, fetch_repository, fetch_mega_repositories, cast_photos, search_subtitles, download_subtitle, search_subtitles_free, download_subtitle_free, google_sign_in, google_refresh, google_token_store, google_token_delete, google_drive_load, google_drive_save, open_external, app_info, check_update, download_update, install_update, downloads::download_start, downloads::download_list, downloads::download_pause, downloads::download_resume, downloads::download_cancel, downloads::download_delete, downloads::download_get_dir, downloads::download_set_dir])
         .build(tauri::generate_context!());
     let app = match app {
         Ok(app) => app,
@@ -6682,7 +7278,7 @@ mod tests {
         assert!(!clean.contains_key("Host"));
         assert!(!clean["User-Agent"].contains('\n'));
         let url = proxy_url_h("https://cdn.example/v.m3u8",
-            "https://site.example/watch", &raw);
+            "https://site.example/watch", &raw, None);
         assert!(url.contains("&h=") && !url.contains("secret"));
         let parsed = parse_proxy_headers(
             &query_param(url.split('?').nth(1).unwrap(), "h")
@@ -6693,10 +7289,89 @@ mod tests {
         let pl = rewrite_playlist_h(
             "#EXTM3U\n#EXTINF:4,\nseg1.ts\n",
             "https://cdn.example/master.m3u8",
-            "https://site.example/watch", &raw);
+            "https://site.example/watch", &raw, None);
         assert!(pl.contains("seg1.ts") && pl.contains("&h="));
     }
 
+
+    #[test]
+    fn provider_session_cookies_are_scoped_and_isolated() {
+        // v1.8.16: jar replay obeys Domain/Path/Secure/expiry,
+        // providers cannot read each other's cookies, explicit
+        // add-on secrets stay exact-host, and only the opaque id
+        // ever rides a proxy URL / rewritten playlist.
+        let provider = "test-provider-1816";
+        let other = "test-other-1816";
+        let mut headers = reqwest::header::HeaderMap::new();
+        headers.append(reqwest::header::SET_COOKIE,
+            "sess=abc; Domain=example.com; Path=/watch; Secure; Max-Age=3600"
+                .parse().unwrap());
+        headers.append(reqwest::header::SET_COOKIE,
+            "hostonly=xyz; Path=/; Max-Age=3600".parse().unwrap());
+        headers.append(reqwest::header::SET_COOKIE,
+            "evil=no; Domain=other.com; Path=/".parse().unwrap());
+        headers.append(reqwest::header::SET_COOKIE,
+            "wide=no; Domain=com; Path=/".parse().unwrap());
+        assert!(capture_set_cookies(provider,
+            "https://www.example.com/watch/1", &headers));
+        assert_eq!(cookie_header_for(provider,
+            "https://cdn.example.com/watch/seg.ts").as_deref(),
+            Some("sess=abc"));
+        assert_eq!(cookie_header_for(provider,
+            "https://www.example.com/watch/seg.ts").as_deref(),
+            Some("sess=abc; hostonly=xyz"));
+        assert_eq!(cookie_header_for(provider,
+            "http://www.example.com/watch/seg.ts").as_deref(),
+            Some("hostonly=xyz")); // Secure cookie withheld on http
+        assert_eq!(cookie_header_for(provider,
+            "https://www.example.com/other/seg.ts").as_deref(),
+            Some("hostonly=xyz")); // Path scope
+        assert_eq!(cookie_header_for(other,
+            "https://www.example.com/watch/seg.ts"), None);
+        assert_eq!(cookie_header_for(provider,
+            "https://example.com.evil.com/watch/seg.ts"), None);
+        // Deletion + expiry are honoured.
+        let mut del = reqwest::header::HeaderMap::new();
+        del.append(reqwest::header::SET_COOKIE,
+            "sess=gone; Domain=example.com; Path=/watch; Max-Age=0"
+                .parse().unwrap());
+        assert!(capture_set_cookies(provider,
+            "https://www.example.com/watch/1", &del));
+        assert_eq!(cookie_header_for(provider,
+            "https://cdn.example.com/watch/seg.ts"), None);
+        assert_eq!(parse_http_date("Wed, 21 Oct 2015 07:28:00 GMT"),
+            Some(1445412480));
+        // Explicit add-on context: exact host/scheme only.
+        let sid = register_explicit_session(provider,
+            "https://cdn.example.com/v.m3u8",
+            Some("tok=secret; theme=dark"), Some("Bearer hidden"))
+            .expect("session id");
+        assert_eq!(sid.len(), 32);
+        assert!(cookie_header_for(provider,
+            "https://cdn.example.com/seg.ts").unwrap()
+            .contains("tok=secret"));
+        assert!(!cookie_header_for(provider,
+            "https://other.example.com/seg.ts").unwrap_or_default()
+            .contains("tok=secret"));
+        assert_eq!(secret_headers_for(provider,
+            "https://cdn.example.com/seg.ts").len(), 1);
+        assert!(secret_headers_for(provider,
+            "https://other.example.com/seg.ts").is_empty());
+        assert!(secret_headers_for(provider,
+            "http://cdn.example.com/seg.ts").is_empty());
+        let url = proxy_url_h("https://cdn.example.com/v.m3u8",
+            "https://site.example/watch", &Default::default(),
+            Some(&sid));
+        assert!(url.contains(&format!("&sid={sid}")));
+        assert!(!url.contains("secret") && !url.contains("hidden"));
+        let pl = rewrite_playlist_h(
+            "#EXTM3U\n#EXTINF:4,\nseg1.ts\n",
+            "https://cdn.example.com/v.m3u8",
+            "https://site.example/watch", &Default::default(),
+            Some(&sid));
+        assert!(pl.contains(&format!("&sid={sid}")));
+        assert!(!pl.contains("secret"));
+    }
 
     #[test]
     fn episode_anchor_follows_series_index() {

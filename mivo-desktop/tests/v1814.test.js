@@ -1,4 +1,4 @@
-// v1.8.15 dead sources: his Sources sheet was a wall of
+// v1.8.14 dead sources: his Sources sheet was a wall of
 // "Site did not respond" rows (Cinemacity, Coflix guessed domain,
 // DailymotionProvider guessed domain, …) re-hunted on every Play.
 const test = require("node:test");
@@ -76,9 +76,9 @@ test("hunt wiring: plan, health recording, dead summary line", () => {
   assert.ok(main.includes("entries.filter((e) => e.state in order)"));
 });
 
-test("version is 1.8.15 everywhere", () => {
-  assert.strictEqual(JSON.parse(read("package.json")).version, "1.8.15");
-  assert.ok(read("src-tauri/Cargo.toml").includes('version = "1.8.15"'));
+test("version is 1.8.16 everywhere", () => {
+  assert.strictEqual(JSON.parse(read("package.json")).version, "1.8.16");
+  assert.ok(read("src-tauri/Cargo.toml").includes('version = "1.8.16"'));
   assert.strictEqual(
-    JSON.parse(read("src-tauri/tauri.conf.json")).version, "1.8.15");
+    JSON.parse(read("src-tauri/tauri.conf.json")).version, "1.8.16");
 });

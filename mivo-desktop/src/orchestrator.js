@@ -242,6 +242,38 @@
     return names.map((n) => n === "Origin" ? `Origin@${originHost}` : n)
       .join("+");
   }
+  const SESSION_ID_RE = /^[a-f0-9]{32}$/i;
+  function validSessionId(v) {
+    return typeof v === "string" && SESSION_ID_RE.test(v) ? v : null;
+  }
+  // Strip credential-shaped fields from a candidate object.
+  // Cookie/Authorization belong in the Rust session jar only;
+  // a raw adapter object must never carry them into ranking,
+  // the candidate cache, logs or the player (v1.8.16).
+  function stripCandidateSecrets(c) {
+    if (!c || typeof c !== "object") return c;
+    const out = { ...c };
+    for (const k of Object.keys(out)) {
+      if (/^(cookie|authorization|sessionsecrets|proxyheaders)$/i.test(k))
+        delete out[k];
+    }
+    if (out.headers && typeof out.headers === "object")
+      out.headers = sanitizeStreamHeaders(out.headers);
+    if (out.behaviorHints && typeof out.behaviorHints === "object") {
+      const hints = { ...out.behaviorHints };
+      delete hints.proxyHeaders;
+      out.behaviorHints = hints;
+    }
+    return out;
+  }
+  // Persistent cache form: no session id either. Sessions are
+  // process-local in Rust; a persisted id would be dead weight
+  // after restart and must never be replayed as if still valid.
+  function sanitizeCandidateForCache(c) {
+    const out = stripCandidateSecrets(c);
+    if (out && typeof out === "object") delete out.sessionId;
+    return out;
+  }
   function normalizeSource(raw, adapterId) {
     if (!raw || typeof raw.url !== "string" || !/^https?:\/\//i.test(raw.url))
       return null;
@@ -265,7 +297,7 @@
     const audioLang = raw.audioLang || audioLanguages[0] || "original";
     if (!audioLanguages.includes(audioLang)) audioLanguages.unshift(audioLang);
     return {
-      ...raw,
+      ...stripCandidateSecrets(raw),
       id: `${providerId}|${url}`,
       sourceId: raw.sourceId || `${providerId}|${url}`,
       adapterId: providerId,
@@ -290,6 +322,7 @@
       failureCategory: raw.failureCategory || null,
       headers: sanitizeStreamHeaders(raw.headers
         || raw.behaviorHints?.proxyHeaders?.request),
+      sessionId: validSessionId(raw.sessionId),
       referer: raw.referer || null,
       extractorId: raw.extractorId || raw.extractor || null,
       validationState: raw.validationState || "discovered",
@@ -326,7 +359,11 @@
         .sort(([a],[b]) => a.localeCompare(b))
         .map(([k,v]) => `${k}=${v}`).join("&");
       const ctx = headerContextKey(source.headers);
-      return `${host}${path}${variant ? "?" + variant : ""}|${source.audioLang || "original"}${ctx ? "|" + ctx : ""}`;
+      // Session-bound and anonymous copies of one path are
+      // operationally different; the id value itself never
+      // enters identity/logs.
+      const sess = validSessionId(source.sessionId) ? "|session" : "";
+      return `${host}${path}${variant ? "?" + variant : ""}|${source.audioLang || "original"}${ctx ? "|" + ctx : ""}${sess}`;
     } catch {
       return raw.split(/[?#]/)[0] + "|" + (source.audioLang || "original");
     }
@@ -3528,7 +3565,8 @@
     formatLabel, playerFullscreenPlan,
     failureReasonCategory, sourceAttemptLine, formatPenalty,
     classifyStreamResponse, validateHlsPlaylist, validateDashManifest,
-    sanitizeStreamHeaders, headerContextKey, candidateState, mapBounded, isNonTransientFailure, syncConsentGate, currentAnimeSeason, seasonAnimeTitle,
+    sanitizeStreamHeaders, headerContextKey, validSessionId,
+    stripCandidateSecrets, sanitizeCandidateForCache, candidateState, mapBounded, isNonTransientFailure, syncConsentGate, currentAnimeSeason, seasonAnimeTitle,
     heroScore, selectHeroes, mergePagedItems, filterSeasonCatalog, overviewPlan, qualityOptions,
     artUpgradeUrl, isStripBanner,
     genericEpisodeName, streamingEpisodeRow, episodeArtNeeds, mergeEpisodeMetadata,

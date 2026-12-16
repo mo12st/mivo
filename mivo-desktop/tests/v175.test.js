@@ -73,11 +73,14 @@ test("rust: adapter kinds, redirect guard, direct-media short-circuit", () => {
   assert.ok(lib.includes("spec.kind == ProviderKind::Livewire"));
   assert.ok(!lib.includes('spec.internal == "Anim3rb"'));
   assert.equal((lib.match(/kind: ProviderKind::/g) || []).length, 20);
-  // Every pooled client refuses private-host redirects; the
-  // updater keeps its own stricter allowlist (Policy::none).
+  // Pooled clients refuse private-host redirects; since v1.8.16
+  // provider/proxy fetches follow redirects manually (to capture
+  // Set-Cookie per hop) and validate every hop is public instead.
   assert.ok(lib.includes("fn safe_redirect_policy()"));
   assert.ok((lib.match(/\.redirect\(safe_redirect_policy\(\)\)/g) || [])
-    .length >= 4);
+    .length >= 1);
+  assert.ok(lib.includes("provider_client_manual"));
+  assert.ok((lib.match(/is_public_http_url\(v\)/g) || []).length >= 2);
   assert.ok(downloads.includes("crate::safe_redirect_policy()"));
   assert.ok(lib.includes("redirect(reqwest::redirect::Policy::none())"));
   assert.ok(lib.includes('return Err("Refused non-public URL".to_string())'));
