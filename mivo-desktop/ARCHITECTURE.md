@@ -2043,3 +2043,20 @@ inside 5 minutes of a known `drive-consent-needed` failure is
 answered locally with the Reconnect instruction
 (`manual-cooldown`) — no Drive call, toast spam or log lines;
 after the cooldown, or after Reconnect, sync retries normally.
+
+## v1.8.28 — handoff-brief open items
+- Probe mime gate: `playCandidate` probes an unvalidated candidate
+  (1.5s bound) before the session claim; a definitive non-media
+  verdict (JSON/HTML/…) rejects it with `probe-reject …
+  attempt-spent=0`, inconclusive proceeds, prepared skips.
+- Backdrop priority: known IMDb id -> metahub background
+  small/medium ahead of AniList banner/poster (fallbacks kept);
+  derived season entries never construct from the parent tt id.
+- Empty hero: no backdrop/poster -> deliberate titled gradient;
+  derived season page with an own poster but no backdrop paints
+  a soft hero from that poster (never the parent's art).
+- Sync consent gate: manual presses answered locally until
+  Reconnect or an account change — no time expiry.
+- Restored `aspect-ratio:16/9` in the 12 rules v1.8.26 had
+  rewritten to `height:37.5%` (trailer-preview keeps 37.5%,
+  which is 16:9 over a 2:3 poster).

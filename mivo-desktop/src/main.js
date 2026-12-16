@@ -2211,6 +2211,19 @@ const artCandidates = (i, backdrop) => {
     : [i.poster_url, i.poster_alt_url, i.backdrop_url, i.logo_url];
   const out = [];
   const push = (u) => { if (u && !out.includes(u)) out.push(u); };
+  // v1.8.28 backdrop priority: a known IMDb id means a real
+  // 1920px metahub background exists ahead of an AniList banner
+  // strip (1900x400) or a stretched poster. Small paints first,
+  // medium upgrades in place; the banner/poster stay as fallbacks
+  // if metahub 404s. Derived season entries never construct from
+  // the parent tt id — that would borrow the parent's banner.
+  const ttKnown = String(i.imdb_id || i.canonicalId || i.id || "")
+    .match(/(?:^|:)tt\d+$/)?.[0]?.replace(/^:/, "");
+  if (backdrop && ttKnown && !i._seasonEntry && !i._derivedPage
+      && !/metahub\.space\/background\//.test(i.backdrop_url || "")) {
+    push(`https://images.metahub.space/background/small/${ttKnown}/img`);
+    push(`https://images.metahub.space/background/medium/${ttKnown}/img`);
+  }
   for (const f of fields) { const v = metahubVariants(f, backdrop); if (v.length) v.forEach(push); else push(f); }
   const tt = String(i.id || "").match(/tt\d+/)?.[0];
   if (tt && !out.length) {
@@ -2437,6 +2450,11 @@ const bannerArt = (i) => {
   const [g1, g2] = phGrad(i.title);
   const ph = `<div class="art-ph" style="--ph1:${g1};--ph2:${g2}" aria-hidden="true"><b>${esc(i.title || "")}</b></div>`;
   const cands = artCandidates(i, true);
+  // v1.8.28: no backdrop and no poster at all — a deliberate
+  // titled gradient hero, not an empty panel (the dback
+  // placeholder title is CSS-hidden when art is expected).
+  if (!cands.length)
+    return `<div class="art empty-hero"><div class="art-ph" style="--ph1:${g1};--ph2:${g2}" aria-hidden="true"><b>${esc(i.title || "")}</b>${i.year ? `<small>${esc(i.year)}</small>` : ""}</div></div>`;
   const small = cands.find((u) => /\/background\/small\//.test(u));
   const big = cands.find((u) => /\/background\/(medium|large)\//.test(u));
   if (!small || !big || small === big) {
@@ -5743,9 +5761,14 @@ function vSeasonPage() {
   // The part's own banner, melted into the page like Details.
   // Only its own backdrop/episode still is painted — with none
   // learned yet there is no banner rather than the parent's.
+  // v1.8.28: no own backdrop but an OWN poster -> deliberate
+  // soft hero from that poster instead of no banner at all.
+  // The parent's poster/backdrop are never borrowed here.
   const banner = seasonItem.backdrop_url
-    ? `<div class="season-banner"><div class="dback-in">${bannerArt({ ...seasonItem, poster_url: null, logo_url: null })}</div></div>`
-    : "";
+    ? `<div class="season-banner"><div class="dback-in">${bannerArt({ ...seasonItem, poster_url: null, logo_url: null, _derivedPage: true })}</div></div>`
+    : own.posterOwn
+      ? `<div class="season-banner"><div class="dback-in">${bannerArt({ title: seasonItem.title, year: seasonItem.year, poster_url: own.poster, poster_alt_url: null, backdrop_url: null, logo_url: null, _derivedPage: true })}</div></div>`
+      : "";
   return `<div class="vin season-page">${banner}
     <div class="dtop season-dtop"><button class="btn s sm" data-a="season-back">
       <span class="flip">${ic("chevL")}</span>${t("backToSeries")}</button></div>
@@ -10828,6 +10851,40 @@ function playCandidate(idx, extra = {}) {
   if (!isPlayable(playCtx.candidates[idx])
       || !visibleCandidates([playCtx.candidates[idx]]).length)
     return playCandidate(idx + 1, extra);
+  // v1.8.28 probe mime gate: a candidate whose endpoint answers
+  // JSON/HTML (Aniworld/MyCima in his log) is rejected BEFORE it
+  // is offered to the player and spends NO attempt. Bounded
+  // 1.5s; only a definitive non-media verdict rejects —
+  // inconclusive/timeout proceeds exactly as before, and a
+  // prepared (already validated) candidate skips the gate.
+  const gateCand = playCtx.candidates[idx];
+  if (invoke && ORCH?.probeVerdict && !extra.probePassed
+      && gateCand.validationState !== "prepared"
+      && !gateCand.failureCategory) {
+    const ctx = playCtx;
+    withTimeout(invoke("probe_stream_size", {
+      url: gateCand.rawUrl || gateCand.url,
+      referer: gateCand.referer || null,
+      sessionId: gateCand.sessionId || null,
+      headers: gateCand.headers || null }), 1500, null)
+      .catch(() => null)
+      .then((probe) => {
+        if (playCtx !== ctx) return; // session moved on
+        const verdict = ORCH.probeVerdict(probe, gateCand);
+        if (verdict.state === "invalid") {
+          markCandidateFailed(gateCand, verdict.category);
+          logEvent(`probe-reject provider=${gateCand.source || gateCand.label || "?"}`
+            + ` category=${verdict.category} attempt-spent=0`);
+          toast(t("switchingServer"), "play");
+          playCandidate(idx + 1, extra);
+          return;
+        }
+        if (verdict.state === "validated")
+          gateCand.validationState = "prepared";
+        playCandidate(idx, { ...extra, probePassed: true });
+      });
+    return;
+  }
   const switching = $("#p-video") && playCtx.idx !== idx && !extra.noSeamless;
   const sw = switching ? { ...captureSwitchState(), ...extra } : extra;
   playCtx.idx = idx;

@@ -985,6 +985,7 @@
     return {
       title: meta?.name || null,
       poster: meta?.poster || item?.poster_url || null,
+      posterOwn: !!meta?.poster,
       backdrop: meta?.backdrop || thumbUrl || null,
       overview: meta?.summary || null,
     };
@@ -3782,8 +3783,11 @@
           aliases.add("google-email:" + a);
       // Only the same account is cooled down; a switched account
       // syncs immediately.
+      // v1.8.28: no time expiry — consent cannot appear by
+      // waiting or re-syncing, only Reconnect (new token) or an
+      // account change clears this. Manual presses are answered
+      // locally until then.
       if (state.consentNeeded && Number(state.consentAt) > 0
-          && now - Number(state.consentAt) < 5 * 60 * 1000
           && mine.some((m) => aliases.has(m)
             || (m.includes("@") && aliases.has("google-email:" + m))))
         return { allowed: false, reason: "manual-cooldown" };

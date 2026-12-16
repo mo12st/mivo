@@ -1,4 +1,4 @@
-// v1.8.27: Dec 16 log pass — JSON/HTML probe answers are invalid
+// v1.8.28: Dec 16 log pass — JSON/HTML probe answers are invalid
 // (not inconclusive), proven-dead candidates never rank again,
 // manual Google sync inside the consent cooldown answers locally.
 const test = require("node:test");
@@ -70,9 +70,9 @@ test("manual sync inside consent cooldown answers locally", () => {
   const gate = ORCH.syncConsentGate(state, ["google:abc", "a@b.c"], true, now);
   assert.equal(gate.allowed, false);
   assert.equal(gate.reason, "manual-cooldown");
-  // After the cooldown a manual press retries for real.
+  // v1.8.28: no time expiry — blocked until Reconnect/account change.
   assert.equal(ORCH.syncConsentGate(state, ["google:abc"], true,
-    now + 6 * 60 * 1000).allowed, true);
+    now + 6 * 60 * 1000).allowed, false);
   // A different account is never cooled down by the previous one.
   assert.equal(ORCH.syncConsentGate(state, ["google:xyz", "x@y.z"], true, now).allowed, true);
   // No consent failure recorded: manual always allowed.
@@ -83,11 +83,11 @@ test("manual sync inside consent cooldown answers locally", () => {
   assert.ok(main.includes("consentAt: Date.now()"));
 });
 
-test("version is 1.8.27 everywhere", () => {
-  assert.strictEqual(JSON.parse(read("package.json")).version, "1.8.27");
-  assert.ok(read("src-tauri/Cargo.toml").includes('version = "1.8.27"'));
+test("version is 1.8.28 everywhere", () => {
+  assert.strictEqual(JSON.parse(read("package.json")).version, "1.8.28");
+  assert.ok(read("src-tauri/Cargo.toml").includes('version = "1.8.28"'));
   assert.strictEqual(
-    JSON.parse(read("src-tauri/tauri.conf.json")).version, "1.8.27");
+    JSON.parse(read("src-tauri/tauri.conf.json")).version, "1.8.28");
   assert.ok(read("src-tauri/Cargo.lock").includes(
-    'name = "mivo-desktop"\nversion = "1.8.27"'));
+    'name = "mivo-desktop"\nversion = "1.8.28"'));
 });

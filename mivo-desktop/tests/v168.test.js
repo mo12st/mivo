@@ -34,7 +34,7 @@ test("derived chip navigates to its own page, ordinary switches in place", () =>
 
 test("season page art is the part's own, never the parent's", () => {
   assert.deepEqual(O.seasonPageArt(jojo, sbr, "ep-still"),
-    { title: "Steel Ball Run", poster: "sbr-poster",
+    { title: "Steel Ball Run", poster: "sbr-poster", posterOwn: true,
       backdrop: "sbr-banner", overview: "SBR summary" });
   // No own backdrop learned: its episode still stands in.
   assert.equal(O.seasonPageArt(jojo, { ...sbr, backdrop: null }, "ep-still").backdrop, "ep-still");
