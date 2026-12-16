@@ -307,9 +307,16 @@ fn load_index() {
     if guard.is_some() {
         return;
     }
+    // Fall back to the .bak copy: a crash mid-write must not
+    // silently empty the download library (v1.8.18 hardening).
     let parsed = index_path()
-        .and_then(|p| std::fs::read_to_string(p).ok())
-        .and_then(|t| serde_json::from_str::<IndexFile>(&t).ok())
+        .and_then(|p| {
+            std::fs::read_to_string(&p).ok()
+                .and_then(|t| serde_json::from_str::<IndexFile>(&t).ok())
+                .or_else(|| std::fs::read_to_string(
+                        p.with_extension("json.bak")).ok()
+                    .and_then(|t| serde_json::from_str::<IndexFile>(&t).ok()))
+        })
         .unwrap_or_default();
     *guard = Some(parsed);
 }
@@ -323,14 +330,50 @@ fn save_index() {
             None => return,
         }
     };
-    let tmp = path.with_extension("json.tmp");
-    if std::fs::write(&tmp, &text).is_ok()
-        && std::fs::rename(&tmp, &path).is_err() {
-        // Windows rename can fail while the target is briefly held;
-        // fall back to a direct write so the index never silently
-        // reverts to a stale state after restart.
-        let _ = std::fs::write(&path, &text);
+    // Atomic write (v1.8.18 hardening): unique temp name (two
+    // transfers no longer share one .tmp), flush+fsync, keep the
+    // previous index as .bak, then rename. Errors are logged,
+    // never silently swallowed into a stale index.
+    use std::sync::atomic::AtomicU64 as AU64;
+    static TMP_SEQ: AU64 = AU64::new(0);
+    let seq = TMP_SEQ.fetch_add(1, Ordering::Relaxed);
+    let tmp = path.with_extension(
+        format!("json.{}.{seq}.tmp", std::process::id()));
+    let write_tmp = (|| -> std::io::Result<()> {
+        let mut f = std::fs::File::create(&tmp)?;
+        f.write_all(text.as_bytes())?;
+        f.flush()?;
+        f.sync_all()
+    })();
+    if let Err(e) = write_tmp {
+        eprintln!("downloads index write failed: {e}");
         let _ = std::fs::remove_file(&tmp);
+        return;
+    }
+    if path.exists() {
+        let _ = std::fs::copy(&path, path.with_extension("json.bak"));
+    }
+    if let Err(e) = std::fs::rename(&tmp, &path) {
+        // Windows rename can fail while the target is briefly
+        // held; fall back to a direct write so the index never
+        // silently reverts to a stale state after restart.
+        eprintln!("downloads index rename failed ({e}); direct write");
+        if let Err(e2) = std::fs::write(&path, &text) {
+            eprintln!("downloads index direct write failed: {e2}");
+        }
+        let _ = std::fs::remove_file(&tmp);
+    }
+    LAST_INDEX_SAVE.store(now_secs(), Ordering::Relaxed);
+}
+
+/// Progress updates fire ~2x/s per transfer; rewriting the whole
+/// JSON index each time is wasted disk/CPU on low-end hardware.
+/// State changes still force a save via save_index() directly.
+static LAST_INDEX_SAVE: AtomicU64 = AtomicU64::new(0);
+fn save_index_throttled() {
+    let now = now_secs();
+    if now.saturating_sub(LAST_INDEX_SAVE.load(Ordering::Relaxed)) >= 2 {
+        save_index();
     }
 }
 
@@ -374,7 +417,7 @@ fn update_record<F: FnOnce(&mut DownloadRecord)>(id: &str, f: F) -> Option<Downl
         r.updated_at = now_secs();
         r.clone()
     };
-    save_index();
+    save_index_throttled();
     Some(rec)
 }
 
@@ -1521,6 +1564,7 @@ fn finish(app: &tauri::AppHandle, id: &str, outcome: Outcome) {
             }
         }
     });
+    save_index();
     if let Some(rec) = rec {
         emit(app, &rec);
     }

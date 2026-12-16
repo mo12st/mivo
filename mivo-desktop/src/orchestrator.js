@@ -667,6 +667,7 @@
         + Math.random().toString(36).slice(2, 8);
       this.attemptSeq = 0;
       this.currentAttemptId = null;
+      this.exhausted = false; // one atomic exhaustion decision
       this.failedCombos = new Set();
     }
     transition(state, meta = {}) {
@@ -681,7 +682,36 @@
       this.history.push({ event: "state", state, ...meta });
       return this.phase;
     }
-    confirmPlaying(positionSec, ttffMs) {
+    // Attempt ownership (v1.8.17): an event only counts for the
+    // attempt that is live right now. A late `playing` from a
+    // replaced/exhausted attempt must not confirm, resurrect, or
+    // feed reliability for a dead source.
+    isCurrentAttempt(attemptId) {
+      return !!attemptId && attemptId === this.currentAttemptId
+        && this.phase !== "failed" && this.phase !== "completed";
+    }
+    invalidateAttempt(attemptId) {
+      if (attemptId && attemptId !== this.currentAttemptId) return false;
+      const had = this.currentAttemptId;
+      this.currentAttemptId = null;
+      return !!had;
+    }
+    // Authoritative exhaustion: never while an attempt can still
+    // reach first frame, never over confirmed playback, and only
+    // once — UI and session derive from this single decision.
+    exhaust(reason = "all-sources-failed") {
+      if (this.exhausted || this.currentAttemptId) return false;
+      if (this.confirmed && this.phase === "playing") return false;
+      this.exhausted = true;
+      this.history.push({ event: "exhausted", reason });
+      this.transition("failed", { reason });
+      return true;
+    }
+    confirmPlaying(positionSec, ttffMs, attemptId) {
+      if (this.phase === "failed" || this.phase === "completed")
+        return this.phase; // stale success cannot resurrect
+      if (attemptId && !this.isCurrentAttempt(attemptId))
+        return this.phase; // belongs to a replaced attempt
       this.confirmed = true;
       if (Number.isFinite(positionSec) && positionSec > 0)
         this.positionSec = positionSec;
@@ -691,6 +721,7 @@
       return this.phase;
     }
     complete(reason = "ended") {
+      this.currentAttemptId = null;
       this.transition("completed", { reason });
       return this.phase;
     }
@@ -782,7 +813,11 @@
     // A source failed mid-playback: remember where we were so the
     // replacement resumes at the same position with the same
     // pause/volume/rate/audio/subtitle state.
-    fail(positionSec, state = {}, category = "unknown") {
+    fail(positionSec, state = {}, category = "unknown", attemptId) {
+      // A stale failure must never punish the live attempt.
+      if (attemptId && attemptId !== this.currentAttemptId)
+        return false;
+      this.currentAttemptId = null; // dead attempt owns nothing
       if (Number.isFinite(positionSec) && positionSec > 0)
         this.positionSec = positionSec;
       if (state && typeof state === "object")
@@ -795,6 +830,7 @@
       this.current = null;
       this.transition(this.attempts >= this.policy.maxAttempts
         ? "failed" : "recovering", { category: cat });
+      return true;
     }
     diagnostics() {
       return { mediaId: this.mediaId, phase: this.phase,
@@ -1332,7 +1368,21 @@
         new RegExp(`(?:episode|ep|الحلقة|حلقة)\\s*0*${ep}\\b`),
       ];
       if (epPatterns.some((r) => r.test(raw))) score += 4;
-      else if (/(?:episode|ep|الحلقة|حلقة)\s*\d+/.test(raw)) score -= 5;
+      else {
+        // Explicit wrong episode is a different work, not a weaker
+        // match (v1.8.18 hardening): "Episode 11" must never serve
+        // E1. A pack range naming several episodes that includes
+        // the wanted one stays allowed.
+        const named = [...raw.matchAll(
+          /(?:\bs\d{1,2}\s*e|\b\d{1,2}\s*x\s*|(?:episode|ep|الحلقة|حلقة)\s*)0*(\d{1,4})\b/g)]
+          .map((m) => +m[1]);
+        const pack = raw.match(
+          /(?:episodes?|الحلقات)\s*0*(\d{1,4})\s*-\s*0*(\d{1,4})/);
+        const inPack = !!pack && ep >= +pack[1] && ep <= +pack[2];
+        if (named.length && !named.includes(ep) && !inPack)
+          return -Infinity;
+        if (named.length) score -= 5;
+      }
     }
     if (se != null && se > 0) {
       const gotSeason = explicitSeasonOf(gotTitle);
@@ -2758,6 +2808,18 @@
   }
   const diagField = (v, max = 48) => String(v ?? "")
     .replace(/[\s|]+/g, "-").replace(/[^\w.:@/-]/g, "").slice(0, max) || "-";
+  // Which HLS stage actually died (v1.8.17): manifest vs level
+  // playlist vs segment/key, from hls.js error details — a stall
+  // after MANIFEST_PARSED is a segment problem, not a manifest one.
+  function hlsFailureStage(details) {
+    const d = String(details || "").toLowerCase();
+    if (d.includes("manifest")) return "manifest";
+    if (d.includes("level")) return "level";
+    if (d.includes("frag") || d.includes("segment")
+        || d.includes("key")) return "segment";
+    if (d.includes("buffer")) return "buffer";
+    return "playback";
+  }
   function sourceAttemptLine(a = {}) {
     // Host only: strip scheme, path and every query parameter so a
     // signed stream URL can never land in crash.log.
@@ -2782,7 +2844,8 @@
       + (a.firstFrame != null
           ? ` firstFrame=${a.firstFrame ? 1 : 0}` : "")
       + (a.recovered != null
-          ? ` recovered=${a.recovered ? 1 : 0}` : "");
+          ? ` recovered=${a.recovered ? 1 : 0}` : "")
+      + (a.stale ? " stale=1 rejected=1" : "");
   }
 
   // ---------- unified playback engine support (v1.6.5) ----------
@@ -3563,7 +3626,7 @@
     providerReliability, planServerTiers, serverMemoryDiagnostics,
     arabicTokens, arabicTitleMatches, arabicQueryVariants,
     formatLabel, playerFullscreenPlan,
-    failureReasonCategory, sourceAttemptLine, formatPenalty,
+    failureReasonCategory, sourceAttemptLine, hlsFailureStage, formatPenalty,
     classifyStreamResponse, validateHlsPlaylist, validateDashManifest,
     sanitizeStreamHeaders, headerContextKey, validSessionId,
     stripCandidateSecrets, sanitizeCandidateForCache, candidateState, mapBounded, isNonTransientFailure, syncConsentGate, currentAnimeSeason, seasonAnimeTitle,

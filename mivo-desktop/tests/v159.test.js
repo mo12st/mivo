@@ -28,7 +28,7 @@ test("attempt log line never leaks signed URL or query", () => {
 });
 
 test("failover paths pass a real reason into the log", () => {
-  assert.match(main, /failOnce\(\{ stall: true \}\)/);
+  assert.match(main, /failOnce\(\{ stall: true,/);
   assert.match(main, /errorCode: video\.error\?\.code/);
   assert.match(main, /httpStatus: data\.response\?\.code/);
   assert.match(main, /result: "selected"/);

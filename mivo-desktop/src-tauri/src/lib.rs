@@ -305,6 +305,38 @@ fn item_of(v: &Value) -> Option<Item> {
 /// private/loopback/link-local IPs and localhost names are refused.
 /// User-entered source/repository URLs stay allowed (a local Stremio
 /// addon on 127.0.0.1 is a legitimate explicit choice).
+/// Public-range test shared by literal IPs and IPv4-mapped IPv6
+/// (v1.8.18 hardening): CGNAT, benchmarking, documentation and
+/// reserved ranges are not public destinations either.
+fn ip_is_public(ip: std::net::IpAddr) -> bool {
+    match ip {
+        std::net::IpAddr::V4(v4) => {
+            let o = v4.octets();
+            !(v4.is_private() || v4.is_loopback()
+                || v4.is_link_local() || v4.is_unspecified()
+                || v4.is_multicast() || v4.is_broadcast()
+                || o[0] == 0
+                || (o[0] == 100 && (64..=127).contains(&o[1])) // CGNAT
+                || (o[0] == 192 && o[1] == 0)                  // 192.0.0/24 + TEST-NET-1
+                || (o[0] == 198 && (o[1] == 18 || o[1] == 19)) // benchmarking
+                || (o[0] == 198 && o[1] == 51)                 // TEST-NET-2
+                || (o[0] == 203 && o[1] == 0)                  // TEST-NET-3
+                || o[0] >= 240)                                // reserved
+        }
+        std::net::IpAddr::V6(v6) => {
+            if let Some(mapped) = v6.to_ipv4_mapped() {
+                return ip_is_public(std::net::IpAddr::V4(mapped));
+            }
+            !(v6.is_loopback() || v6.is_unspecified()
+                || v6.is_multicast()
+                || (v6.segments()[0] & 0xfe00) == 0xfc00
+                || (v6.segments()[0] & 0xffc0) == 0xfe80
+                || (v6.segments()[0] == 0x2001
+                    && v6.segments()[1] == 0x0db8)) // documentation
+        }
+    }
+}
+
 fn is_public_http_url(url: &str) -> bool {
     let lower = url.trim().to_lowercase();
     if !lower.starts_with("https://") && !lower.starts_with("http://") {
@@ -325,16 +357,16 @@ fn is_public_http_url(url: &str) -> bool {
         return false;
     }
     if let Ok(ip) = host.parse::<std::net::IpAddr>() {
-        return match ip {
-            std::net::IpAddr::V4(v4) => !(v4.is_private() || v4.is_loopback()
-                || v4.is_link_local() || v4.is_unspecified()
-                || v4.is_multicast() || v4.is_broadcast()
-                || v4.octets()[0] == 0),
-            std::net::IpAddr::V6(v6) => !(v6.is_loopback()
-                || v6.is_unspecified() || v6.is_multicast()
-                || (v6.segments()[0] & 0xfe00) == 0xfc00
-                || (v6.segments()[0] & 0xffc0) == 0xfe80),
-        };
+        return ip_is_public(ip);
+    }
+    // Numeric host forms that are not a dotted quad (decimal
+    // 2130706433, hex 0x7f000001, octal/short 127.1) are how
+    // SSRF filters get bypassed: resolvers accept them as IPs
+    // even though IpAddr::parse does not. No legitimate provider
+    // hostname is all-numeric, so refuse them outright.
+    if host.chars().all(|c| c.is_ascii_digit() || c == '.')
+        || host.starts_with("0x") {
+        return false;
     }
     true
 }
@@ -1670,8 +1702,38 @@ async fn fetch_page_once(url: &str, referer: Option<&str>,
             }
             return Err(FetchPageError::Http(status));
         }
-        return resp.text().await
-            .map_err(|e| FetchPageError::Transport(e.to_string()));
+        // Bounded body (v1.8.18 hardening): provider/embed HTML
+        // is untrusted; an endless or gigantic page must not be
+        // streamed whole into RAM on a low-end machine.
+        const MAX_PAGE_BYTES: usize = 8 * 1024 * 1024;
+        if resp.content_length()
+            .map(|n| n as usize > MAX_PAGE_BYTES).unwrap_or(false) {
+            return Err(FetchPageError::Transport(
+                "page too large".to_string()));
+        }
+        let charset = resp.headers()
+            .get(reqwest::header::CONTENT_TYPE)
+            .and_then(|v| v.to_str().ok())
+            .and_then(|v| v.to_ascii_lowercase()
+                .split("charset=").nth(1)
+                .map(|s| s.trim().trim_matches('"').to_string()));
+        let mut resp = resp;
+        let mut body: Vec<u8> = Vec::new();
+        while let Some(chunk) = resp.chunk().await
+            .map_err(|e| FetchPageError::Transport(e.to_string()))? {
+            if body.len() + chunk.len() > MAX_PAGE_BYTES {
+                return Err(FetchPageError::Transport(
+                    "page too large".to_string()));
+            }
+            body.extend_from_slice(&chunk);
+        }
+        return Ok(match charset.as_deref() {
+            Some(c) if c.contains("1256") =>
+                encoding_rs::WINDOWS_1256.decode(&body).0.into_owned(),
+            Some(c) if c.contains("1252") || c.contains("iso-8859") =>
+                encoding_rs::WINDOWS_1252.decode(&body).0.into_owned(),
+            _ => String::from_utf8_lossy(&body).into_owned(),
+        });
     }
     Err(FetchPageError::Transport("too many redirects".to_string()))
 }
@@ -4960,25 +5022,37 @@ async fn download_subtitle_free(url: String, encoding: Option<String>) -> Result
     if !url.starts_with("https://dl.opensubtitles.org/") {
         return Err("Invalid subtitle link".to_string());
     }
-    let bytes = client()?
+    // Bounded download + decompression (v1.8.18 hardening): a
+    // subtitle is KBs; caps stop a gzip bomb or endless body.
+    const MAX_SUB_BYTES: usize = 4 * 1024 * 1024;
+    const MAX_SUB_TEXT: usize = 8 * 1024 * 1024;
+    let mut resp = client()?
         .get(&url)
         .header("User-Agent", "MivoDesktop v0.4")
         .timeout(Duration::from_secs(15))
         .send()
         .await
-        .map_err(|_| "Could not download the subtitle file".to_string())?
-        .bytes()
-        .await
-        .map_err(|_| "Could not read the subtitle file".to_string())?;
+        .map_err(|_| "Could not download the subtitle file".to_string())?;
+    let mut bytes: Vec<u8> = Vec::new();
+    while let Some(chunk) = resp.chunk().await
+        .map_err(|_| "Could not read the subtitle file".to_string())? {
+        if bytes.len() + chunk.len() > MAX_SUB_BYTES {
+            return Err("Subtitle file too large".to_string());
+        }
+        bytes.extend_from_slice(&chunk);
+    }
     let raw: Vec<u8> = if bytes.starts_with(&[0x1f, 0x8b]) {
         use std::io::Read;
-        let mut dec = flate2::read::GzDecoder::new(&bytes[..]);
+        let dec = flate2::read::GzDecoder::new(&bytes[..]);
         let mut buf = Vec::new();
-        dec.read_to_end(&mut buf)
+        dec.take((MAX_SUB_TEXT + 1) as u64).read_to_end(&mut buf)
             .map_err(|_| "Could not unpack the subtitle file".to_string())?;
+        if buf.len() > MAX_SUB_TEXT {
+            return Err("Subtitle file too large".to_string());
+        }
         buf
     } else {
-        bytes.to_vec()
+        bytes
     };
     let enc_name = encoding.unwrap_or_default().to_uppercase();
     let text = if enc_name.contains("1256") {
@@ -5953,11 +6027,12 @@ async fn download_update(
     let expected = expected_sha256.unwrap_or_default()
         .trim().trim_start_matches("sha256:").to_lowercase();
     let is_zip = start.path().to_lowercase().ends_with(".zip");
-    if is_zip && !is_sha256_hex(&expected) {
+    // Digest is mandatory for EVERY asset type (v1.8.18
+    // hardening): a direct release EXE without GitHub's published
+    // SHA-256 is withheld exactly like a CI zip. No missing
+    // check may mean success.
+    if !is_sha256_hex(&expected) {
         return Err("integrity: update has no verified checksum; check for updates again".to_string());
-    }
-    if !expected.is_empty() && !is_sha256_hex(&expected) {
-        return Err("integrity: malformed update checksum".to_string());
     }
     let dir = std::env::temp_dir().join("MivoUpdate");
     let file = dir.join(if is_zip { "mivo-update.zip" } else { "Mivo-setup.exe" });
@@ -7107,6 +7182,16 @@ mod tests {
         assert!(!is_public_http_url("https://user:pass@example.com/x"));
         assert!(!is_public_http_url("file:///etc/passwd"));
         assert!(!is_public_http_url("https://host.internal/x"));
+        // v1.8.18 hardening ranges + numeric-host bypass forms.
+        assert!(!is_public_http_url("http://100.64.0.1/x")); // CGNAT
+        assert!(!is_public_http_url("http://198.18.0.1/x")); // benchmarking
+        assert!(!is_public_http_url("http://240.0.0.1/x")); // reserved
+        assert!(!is_public_http_url("http://[::ffff:127.0.0.1]/x"));
+        assert!(!is_public_http_url("http://[2001:db8::1]/x"));
+        assert!(!is_public_http_url("http://2130706433/x")); // decimal
+        assert!(!is_public_http_url("http://0x7f000001/x")); // hex
+        assert!(!is_public_http_url("http://127.1/x")); // short form
+        assert!(is_public_http_url("https://8.8.8.8/x"));
     }
 
     #[test]

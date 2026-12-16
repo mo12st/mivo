@@ -1731,3 +1731,25 @@ unsupported-manifest (no DASH engine), Turnstile/browser-only
 gates still drop out under the own-player rule, and proof is
 his PC playback plus source-attempt/stream-classification/ttff
 log lines — not code alone.
+
+## v1.8.17 Playback session race conditions
+
+Dec 16 log: attempt 4 stall-timeout, "All servers failed", then
+attempt 3 reported first-frame success five seconds later in the
+same session. The `playing` confirm path checked only the session
+token, `confirmPlaying` set confirmed=true even on a failed
+session, exhaustion could be declared while an attempt could
+still succeed, the dead player was never torn down on terminal
+failure, and playerCleanup called a logger that never existed —
+throwing before HLS destroy/video pause. Now every player event
+carries session+attempt identity (`attemptIsLive` gate in main.js,
+`isCurrentAttempt`/`invalidateAttempt`/`exhaust` on
+PlaybackSession): a stale playing/error/stall/ended/HLS event is
+rejected with a `stale=1 rejected=1` source-attempt line and
+touches neither state, UI, nor reliability memory; exhaustion is
+one atomic decision that refuses while an attempt is live or
+playback is confirmed, and terminal failure tears the player
+down. HLS failures carry their stage (manifest/level/segment)
+instead of one generic stall. Cleanup logging is best-effort and
+can never block teardown. Proof is his PC log: no success line
+after an all-failed line in the same session.

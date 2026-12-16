@@ -10166,10 +10166,49 @@ function captureSwitchState() {
 // Terminal playback failure, recorded once per Play session:
 // every candidate exhausted (and the fresh hunt, if any, too).
 function recordTerminalFailure(ctx) {
-  if (!ctx || ctx.terminalRecorded) return;
+  if (!ctx || ctx.terminalRecorded) return false;
+  // One authoritative decision (v1.8.17): while an attempt is
+  // still live it can reach first frame, so "all servers failed"
+  // must not be declared over it (the Dec 16 log showed exactly
+  // that, then a late success five seconds later).
+  if (ctx.session?.exhaust && !ctx.session.exhaust()) return false;
   ctx.terminalRecorded = true;
-  ctx.session?.transition("failed", { reason: "all-sources-failed" });
+  ctx.currentAttemptId = null;
+  if (!ctx.session?.exhaust)
+    ctx.session?.transition("failed", { reason: "all-sources-failed" });
   recordPlaybackMetric("failed");
+  // Kill the dead player so no late event can resurrect the
+  // session visually or in diagnostics.
+  if (ctx === playCtx && playerCleanup) {
+    try { playerCleanup(); } catch { /* teardown continues */ }
+    playerCleanup = null;
+  }
+  return true;
+}
+// Attempt ownership gate: every player event (playing, error,
+// stall, ended, HLS) must belong to the live attempt of the live
+// session before it may touch state, UI, or reliability memory.
+function attemptIsLive(opts) {
+  if (!opts?.candidates || opts.candIdx == null) return true;
+  if (!playCtx) return false;
+  if (opts.token && playCtx.token !== opts.token) return false;
+  if (opts.attemptId)
+    return opts.attemptId === playCtx.currentAttemptId
+      && (playCtx.session?.isCurrentAttempt
+        ? playCtx.session.isCurrentAttempt(opts.attemptId) : true);
+  return playCtx.idx === opts.candIdx;
+}
+function logStaleEvent(opts, event) {
+  const cand = opts?.candidates?.[opts.candIdx];
+  if (ORCH?.sourceAttemptLine) logEvent(ORCH.sourceAttemptLine({
+    attempt: playCtx?.session?.attempts || 0,
+    maxAttempts: playCtx?.session?.policy?.maxAttempts || 20,
+    provider: cand?.source || cand?.label || "unknown",
+    url: cand?.url, type: cand?.hls ? "hls" : "direct",
+    stage: "playback", result: "stale", reason: event,
+    sessionId: playCtx?.session?.sessionId,
+    attemptId: opts?.attemptId, stale: true,
+    firstFrame: !!playCtx?.session?.confirmed }));
 }
 // ONE pipeline (v1.8.9): a manual pick from the Sources sheet —
 // direct, extracted-from-embed, add-on or custom stream — enters
@@ -10241,17 +10280,17 @@ function playCandidate(idx, extra = {}) {
           // identity; the attempt budget is not reset.
           ctx.session?.freshHunt();
           playCandidate(0, { ...extra, noSeamless: true });
-        } else { recordTerminalFailure(ctx); toast(t("allSourcesFailed"), "alert"); }
+        } else if (recordTerminalFailure(ctx)) toast(t("allSourcesFailed"), "alert");
       }).catch(() => {
-        if (playCtx === ctx && playSessionCurrent(token)) {
-          recordTerminalFailure(ctx);
+        if (playCtx === ctx && playSessionCurrent(token)
+            && recordTerminalFailure(ctx))
           toast(t("allSourcesFailed"), "alert");
-        }
       });
       return;
     }
-    recordTerminalFailure(playCtx);
-    toast(t("allSourcesFailed"), "alert"); return;
+    if (recordTerminalFailure(playCtx))
+      toast(t("allSourcesFailed"), "alert");
+    return;
   }
   // Hard rule: only direct streams ever play, in Mivo's player.
   if (!isPlayable(playCtx.candidates[idx])
@@ -10271,11 +10310,12 @@ function playCandidate(idx, extra = {}) {
       if (claim.reason === "duplicate"
           || claim.reason === "duplicate-provider-failure")
         return playCandidate(idx + 1, extra); // same stream/combo
-      playCtx.currentAttemptId = claim.attemptId || null;
-      recordTerminalFailure(playCtx);
-      toast(t("allSourcesFailed"), "alert");
+      playCtx.currentAttemptId = null;
+      if (recordTerminalFailure(playCtx))
+        toast(t("allSourcesFailed"), "alert");
       return;
     }
+    playCtx.currentAttemptId = claim.attemptId || null;
   }
   playCtx.timing?.mark("candidateSelected");
   if (playCtx.timing) playCtx.timing.providerHost = serverHost(c);
@@ -10290,6 +10330,7 @@ function playCandidate(idx, extra = {}) {
   // (it passes internal:false unless advancing to the next episode).
   openPlayer(playCtx.item, { streamUrl: c.url, hls: !!c.hls,
     episode: playCtx.episode, candidates: playCtx.candidates, candIdx: idx,
+    attemptId: playCtx.currentAttemptId || null,
     timing: playCtx.timing || null,
     subCarry: lastSubtitle?.key === key ? lastSubtitle : null,
     token: playCtx.token, ...sw,
@@ -10300,12 +10341,16 @@ function failNext(opts, reason = "unknown") {
   // Stale player events (an old element/HLS instance firing after
   // a switch or episode change) must never fail the CURRENT
   // candidate: the failing opts must still be the live attempt.
-  if (playCtx && opts?.candIdx != null) {
-    const live = playCtx.candidates[playCtx.idx];
-    const failing = opts.candidates?.[opts.candIdx];
-    if (playCtx.idx !== opts.candIdx
-        && live?.url !== failing?.url) return true; // already moved on
-    if (opts.token && playCtx.token !== opts.token) return true;
+  if (playCtx && opts?.candIdx != null && !attemptIsLive(opts)) {
+    logStaleEvent(opts, "fail");
+    return true; // a replaced attempt owns nothing anymore
+  }
+  const deadAttemptId = opts?.attemptId || playCtx?.currentAttemptId;
+  if (playCtx) {
+    // Invalidate immediately: late playing/error/stall events
+    // from this attempt are stale from this instant, even while
+    // the fresh hunt or the next candidate is still loading.
+    playCtx.currentAttemptId = null;
   }
   const failedCand = opts?.candidates?.[opts.candIdx];
   if (failedCand) recordServer(failedCand, "play-fail");
@@ -10324,9 +10369,10 @@ function failNext(opts, reason = "unknown") {
     maxAttempts: playCtx?.session?.policy?.maxAttempts || 20,
     provider: failedCand?.source || failedCand?.label || "unknown",
     url: failedCand?.url, type: failedCand?.hls ? "hls" : "direct",
-    stage: "playback", result: "fail", reason: category,
+    stage: (typeof reason === "object" && reason.stage) || "playback",
+    result: "fail", reason: category,
     sessionId: playCtx?.session?.sessionId,
-    attemptId: playCtx?.currentAttemptId,
+    attemptId: deadAttemptId,
     extractor: failedCand?.extractor || failedCand?.adapterId,
     firstFrame: !!playCtx?.session?.confirmed,
     position: $("#p-video")?.currentTime || 0 }));
@@ -10337,10 +10383,10 @@ function failNext(opts, reason = "unknown") {
       paused: v.paused, volume: v.volume, muted: v.muted,
       rate: v.playbackRate || 1,
       audioLang: settings.dubLang, subLang: settings.subLang } : {},
-      category);
+      category, deadAttemptId);
     if (playCtx.session.attempts >= playCtx.session.policy.maxAttempts) {
-      recordTerminalFailure(playCtx);
-      toast(t("allSourcesFailed"), "alert");
+      if (recordTerminalFailure(playCtx))
+        toast(t("allSourcesFailed"), "alert");
       return false;
     }
   }
@@ -10883,9 +10929,10 @@ function renderVideoPlayer(item, url, opts = {}) {
         stallDeadline = 0; armStall("playback"); return;
       }
       stallFired = true;
-      if (opts.candidates?.[opts.candIdx])
+      if (opts.candidates?.[opts.candIdx] && attemptIsLive(opts))
         recordServer(opts.candidates[opts.candIdx], "stall");
-      if (!failOnce({ stall: true })) setState("loading");
+      if (!failOnce({ stall: true,
+          stage: opts.hlsStage || "startup" })) setState("loading");
     }, Math.max(50, stallDeadline - Date.now()));
   };
   let hasPlayed = false, rebufferAt = 0;
@@ -10900,6 +10947,7 @@ function renderVideoPlayer(item, url, opts = {}) {
   });
   video.addEventListener("stalled", () => { if (!video.paused) armStall("playback"); });
   video.addEventListener("playing", () => {
+    if (!attemptIsLive(opts)) return; // stale: owns nothing
     clearTimeout(stallTimer);
     stallDeadline = 0;
     firstFrameGateUntil = 0; // discovery may enrich behind playback
@@ -10916,11 +10964,16 @@ function renderVideoPlayer(item, url, opts = {}) {
   // playing (not paused/buffering) for the current candidate.
   const stableTimer = setInterval(() => {
     if (!document.body.contains(video) || video.paused || video.ended
-        || video.readyState < 3) return;
+        || video.readyState < 3 || !attemptIsLive(opts)) return;
     if (opts.candidates?.[opts.candIdx])
       recordServer(opts.candidates[opts.candIdx], "stable", 30);
   }, 30000);
-  video.addEventListener("playing", () => { setState("ready"); rememberSource(item, opts.episode, url);
+  video.addEventListener("playing", () => {
+    if (!document.body.contains(video) || !attemptIsLive(opts)) {
+      if (opts.candidates) logStaleEvent(opts, "playing");
+      return; // never confirm/record a replaced attempt
+    }
+    setState("ready"); rememberSource(item, opts.episode, url);
     if (!playRecorded && opts.candidates?.[opts.candIdx]) {
       playRecorded = true;
       // Confirmed playback (v1.6.5): only a real `playing` event
@@ -10929,7 +10982,8 @@ function renderVideoPlayer(item, url, opts = {}) {
       if (playCtx && opts.token && playCtx.token === opts.token) {
         const recovered = (playCtx.session?.failovers || 0) > 0;
         playCtx.session?.confirmPlaying(video.currentTime,
-          opts.timing?.report?.().total ?? (Date.now() - playT0));
+          opts.timing?.report?.().total ?? (Date.now() - playT0),
+          opts.attemptId);
         if (!playCtx.confirmedRecorded) {
           playCtx.confirmedRecorded = true;
           recordPlaybackMetric("confirmed", { recovered,
@@ -10948,7 +11002,7 @@ function renderVideoPlayer(item, url, opts = {}) {
         type: opts.candidates[opts.candIdx].hls ? "hls" : "direct",
         stage: "first-frame", result: "selected", reason: "playing",
         sessionId: playCtx?.session?.sessionId,
-        attemptId: playCtx?.currentAttemptId, firstFrame: true,
+        attemptId: opts.attemptId, firstFrame: true,
         recovered: (playCtx?.session?.failovers || 0) > 0,
         ms: Date.now() - playT0, position: video.currentTime || 0 }));
     } });
@@ -10961,7 +11015,8 @@ function renderVideoPlayer(item, url, opts = {}) {
   });
   let endedHandled = false;
   video.addEventListener("ended", () => {
-    if (endedHandled) return;
+    if (endedHandled || !document.body.contains(video)
+        || !attemptIsLive(opts)) return;
     endedHandled = true;
     if (playCtx && opts.token && playCtx.token === opts.token)
       playCtx.session?.complete("ended");
@@ -11085,9 +11140,12 @@ function renderVideoPlayer(item, url, opts = {}) {
       fragLoadingMaxRetry: 1, manifestLoadingMaxRetry: 1,
       levelLoadingMaxRetry: 1, fragLoadingRetryDelay: 300,
     });
+    opts.hlsStage = "manifest";
     hls.loadSource(url);
     hls.attachMedia(video);
     hls.on(window.Hls.Events.MANIFEST_PARSED, () => {
+      if (!document.body.contains(video) || !attemptIsLive(opts)) return;
+      opts.hlsStage = "segment";
       opts.timing?.mark("manifestParsed");
       const levels = hls.levels || [];
       // Actual rendition heights from the manifest replace the
@@ -11144,7 +11202,10 @@ function renderVideoPlayer(item, url, opts = {}) {
         return;
       }
       if (!failOnce({ message: `${data.type || ""} ${data.details || ""}`,
-          httpStatus: data.response?.code })) setState("error");
+          httpStatus: data.response?.code,
+          stage: ORCH?.hlsFailureStage
+            ? ORCH.hlsFailureStage(data.details) : opts.hlsStage }))
+        setState("error");
     });
     // Multi-audio HLS: the dub is an audio rendition of THIS
     // stream — surface it in the panel, no server switch needed.
@@ -11161,8 +11222,10 @@ function renderVideoPlayer(item, url, opts = {}) {
       }
       if (!$("#p-aspanel")?.hidden) paintAudio();
     });
-    hls.on(window.Hls.Events.FRAG_LOADED,
-      () => opts.timing?.mark("firstSegment"));
+    hls.on(window.Hls.Events.FRAG_LOADED, () => {
+      opts.hlsStage = "playing";
+      opts.timing?.mark("firstSegment");
+    });
   };
   if (isHls && window.Hls?.isSupported()) attachHls();
   else if (isHls) {
@@ -12042,8 +12105,13 @@ function renderVideoPlayer(item, url, opts = {}) {
     pollPad();
   }
   playerCleanup = () => {
-    if (opts.timing?.rebuffers)
-      logLine(`rebuffer count=${opts.timing.rebuffers} totalMs=${opts.timing.rebufferMs} host=${opts.timing.providerHost || "-"}`);
+    // Diagnostics must never break teardown (v1.8.17): this called
+    // a logger that never existed, and because it threw first,
+    // HLS destroy + video pause below never ran (ghost audio).
+    try {
+      if (opts.timing?.rebuffers)
+        logEvent(`rebuffer count=${opts.timing.rebuffers} totalMs=${opts.timing.rebufferMs} host=${opts.timing.providerHost || "-"}`);
+    } catch { /* logging is best-effort; cleanup continues */ }
     document.removeEventListener("keydown", onKey);
     el.removeEventListener("mousemove", wake);
     clearTimeout(clickTimer); clearTimeout(padTimer);

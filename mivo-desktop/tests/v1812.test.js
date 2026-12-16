@@ -68,9 +68,9 @@ test("details, season and watch pages trigger episode enrichment", () => {
   assert.ok(main.includes("else if (maxSeason > 1) return [];"));
 });
 
-test("version is 1.8.16 everywhere", () => {
-  assert.strictEqual(JSON.parse(read("package.json")).version, "1.8.16");
-  assert.ok(read("src-tauri/Cargo.toml").includes('version = "1.8.16"'));
+test("version is 1.8.18 everywhere", () => {
+  assert.strictEqual(JSON.parse(read("package.json")).version, "1.8.18");
+  assert.ok(read("src-tauri/Cargo.toml").includes('version = "1.8.18"'));
   assert.strictEqual(
-    JSON.parse(read("src-tauri/tauri.conf.json")).version, "1.8.16");
+    JSON.parse(read("src-tauri/tauri.conf.json")).version, "1.8.18");
 });
