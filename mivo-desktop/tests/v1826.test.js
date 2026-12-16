@@ -121,9 +121,9 @@ test("item12: side stories only, empty renders nothing", () => {
   assert.ok(main.includes("sideStories.length"));
 });
 
-test("version is 1.8.28 everywhere", () => {
-  assert.strictEqual(JSON.parse(read("package.json")).version, "1.8.28");
-  assert.ok(read("src-tauri/Cargo.toml").includes('version = "1.8.28"'));
+test("version is 1.8.29 everywhere", () => {
+  assert.strictEqual(JSON.parse(read("package.json")).version, "1.8.29");
+  assert.ok(read("src-tauri/Cargo.toml").includes('version = "1.8.29"'));
   assert.strictEqual(
-    JSON.parse(read("src-tauri/tauri.conf.json")).version, "1.8.28");
+    JSON.parse(read("src-tauri/tauri.conf.json")).version, "1.8.29");
 });

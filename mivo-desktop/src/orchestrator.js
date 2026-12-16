@@ -1684,6 +1684,34 @@
     return i >= 0 ? (eps[i + 1] || null) : null;
   }
 
+  // v1.8.29 (fixes-dec16 bundle item 6): the Play/prep target.
+  // Specials (season 0) sort before season 1, so a plain sort made
+  // the target flip between S1E1 and S0E1. An exact resume point
+  // still wins (even a special); otherwise regular seasons decide
+  // and specials only count when there is no regular episode.
+  function nextEpisodeTarget(episodes, seen, resumeLabel) {
+    const eps = [...(episodes || [])]
+      .filter((e) => e && e.season != null && e.episode != null)
+      .sort((a, b) => a.season - b.season || a.episode - b.episode);
+    if (!eps.length) return null;
+    const key = (e) => `S${e.season} E${e.episode}`;
+    if (resumeLabel) {
+      const resume = eps.find((e) => key(e) === resumeLabel);
+      if (resume) return resume;
+    }
+    const regular = eps.filter((e) => e.season > 0);
+    const pool = regular.length ? regular : eps;
+    const seenSet = seen instanceof Set ? seen : new Set(seen || []);
+    let furthest = -1;
+    pool.forEach((e, i) => { if (seenSet.has(key(e))) furthest = i; });
+    if (furthest >= 0) {
+      const after = pool.slice(furthest + 1).find((e) => !seenSet.has(key(e)));
+      if (after) return after;
+      if (regular.length) return null; // finished: never fall into specials
+    }
+    return pool.find((e) => !seenSet.has(key(e))) || null;
+  }
+
 
 
   // ---------- playback reliability policies (v1.4.6) ----------
@@ -4102,7 +4130,7 @@
     huntLaneTargetMs, resultSlugTitle,
     bayesianRate, serverHealthScore,
     mmrRerank, interleaveByHost,
-    configFingerprint, discoveryCacheKey, summarizeReadiness, nextEpisodeOf,
+    configFingerprint, discoveryCacheKey, summarizeReadiness, nextEpisodeOf, nextEpisodeTarget,
     preparationIdentity, probeVerdict, preparationPhase,
     pickValidationCandidate, preparationAccepts,
     createFullscreenSequencer, createPlaybackSessions,

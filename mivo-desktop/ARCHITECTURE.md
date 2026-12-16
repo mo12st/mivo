@@ -2060,3 +2060,20 @@ after the cooldown, or after Reconnect, sync retries normally.
 - Restored `aspect-ratio:16/9` in the 12 rules v1.8.26 had
   rewritten to `height:37.5%` (trailer-preview keeps 37.5%,
   which is 16:9 over a 2:3 poster).
+
+## v1.8.29 — fixes-dec16 bundle integration
+The parallel agent's bundle (base v1.8.26, 6 commits) overlapped
+v1.8.27/v1.8.28, which already carry its probe gate, backdrop
+priority, empty-hero, sync-gate and aspect-ratio items. The
+remaining items land here, reimplemented against current main:
+- Play/prep target (`ORCH.nextEpisodeTarget`): specials (S0) no
+  longer win on sort order (target flipped S1E1 <-> S0E1); an
+  exact resume point still wins, specials-only works still work,
+  a finished series returns null instead of falling into specials.
+- AniList items resolve an IMDb id once via Cinemeta catalog
+  search gated by `malTitleScore` >= 70 (cached 7 days for
+  misses, `mivo-imdb-art-v1`), so the hero reaches the metahub
+  background; banner repaints in place only on that work's page.
+- Metahub poster (small/medium) is the last real image candidate
+  behind a failing AniList CDN; derived/season entries still
+  never construct from a parent tt id.

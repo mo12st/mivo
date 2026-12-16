@@ -2225,6 +2225,12 @@ const artCandidates = (i, backdrop) => {
     push(`https://images.metahub.space/background/medium/${ttKnown}/img`);
   }
   for (const f of fields) { const v = metahubVariants(f, backdrop); if (v.length) v.forEach(push); else push(f); }
+  // v1.8.29 (bundle item 3): metahub poster as the last real image
+  // behind a failing AniList CDN, when the IMDb id is known.
+  if (ttKnown && !i._seasonEntry && !i._derivedPage) {
+    push(`https://images.metahub.space/poster/small/${ttKnown}/img`);
+    push(`https://images.metahub.space/poster/medium/${ttKnown}/img`);
+  }
   const tt = String(i.id || "").match(/tt\d+/)?.[0];
   if (tt && !out.length) {
     // Constructed URLs only when metadata gave us nothing: when
@@ -4202,21 +4208,15 @@ const watchedEps = (item) => new Set((item.episodes || [])
 // instead of jumping back to the first unwatched one. Only a
 // series with no position at all starts at its first unwatched.
 const nextEpisode = (item) => {
-  const eps = [...(item.episodes || [])].sort((a, b) => a.season - b.season || a.episode - b.episode);
-  if (!eps.length) return null;
-  const seen = watchedEps(item);
+  // v1.8.29: specials (S0) never win the Play/prep target on sort
+  // order — the target flipped S1E1 <-> S0E1 (prep ep=0x1 in his
+  // log). Exact resume still wins; see ORCH.nextEpisodeTarget.
   const prog = latestProgress(item);
-  const resume = prog?.label ? eps.find((e) =>
-    `S${e.season} E${e.episode}` === normEpLabel(prog.label)) : null;
-  if (resume) return resume;
-  let furthest = -1;
-  eps.forEach((e, i) => { if (seen.has(`S${e.season} E${e.episode}`)) furthest = i; });
-  if (furthest >= 0) {
-    const after = eps.slice(furthest + 1)
-      .find((e) => !seen.has(`S${e.season} E${e.episode}`));
-    if (after) return after;
-  }
-  return eps.find((e) => !seen.has(`S${e.season} E${e.episode}`)) || null;
+  if (ORCH?.nextEpisodeTarget)
+    return ORCH.nextEpisodeTarget(item.episodes, watchedEps(item),
+      prog?.label ? normEpLabel(prog.label) : null);
+  const eps = [...(item.episodes || [])].sort((a, b) => a.season - b.season || a.episode - b.episode);
+  return eps[0] || null;
 };
 function episodesHtml(item, season, currentEp = null) {
   let eps = (item.episodes || []).filter((e) => e.season === season);
@@ -6008,6 +6008,55 @@ async function loadRelated() {
   if (box) { box.innerHTML = relatedHtml(list); scheduleArtwork(box); }
 }
 
+// v1.8.29 (bundle item 2): AniList items carry no IMDb id, so the
+// hero could never reach the metahub background and settled for
+// the banner strip / stretched poster. Resolve the tt id once via
+// the Cinemeta catalog search, gated by malTitleScore, cache it,
+// and repaint the banner in place when it lands. Derived/season
+// pages never use this (they keep their own art).
+const _imdbArtCache = () => {
+  try { return JSON.parse(localStorage.getItem("mivo-imdb-art-v1") || "{}"); }
+  catch { return {}; }
+};
+function resolveImdbForArt(item) {
+  if (!item || !String(item.id || "").startsWith("anilist:")) return;
+  if (/tt\d+/.test(String(item.imdb_id || ""))) return;
+  const cache = _imdbArtCache();
+  const hit = cache[item.id];
+  if (hit?.tt) { item.imdb_id = hit.tt; return; }
+  if (hit && Date.now() - (hit.at || 0) < 7 * 86400e3) return;
+  (async () => {
+    let tt = null;
+    const titles = [...new Set([item.title, item.romajiTitle].filter(Boolean))];
+    for (const q of titles) {
+      try {
+        const cands = await catalogPage(
+          { mediaType: item.media_type === "movie" ? "movie" : "series", search: q, skip: 0 }, true);
+        let best = null;
+        for (const c of cands || []) {
+          if (!/^tt\d+$/.test(String(c.id || ""))) continue;
+          const score = malTitleScore(item, [c.title], c.year, c.media_type);
+          if (!best || score > best.score) best = { score, tt: c.id };
+        }
+        if (best && best.score >= 70) { tt = best.tt; break; }
+      } catch { /* art resolution is best-effort */ }
+    }
+    try {
+      const next = _imdbArtCache();
+      next[item.id] = { tt, at: Date.now() };
+      const keys = Object.keys(next);
+      if (keys.length > 300) for (const k of keys.slice(0, keys.length - 300)) delete next[k];
+      localStorage.setItem("mivo-imdb-art-v1", JSON.stringify(next));
+    } catch { /* cache is best-effort */ }
+    if (!tt) return;
+    item.imdb_id = tt;
+    if (currentItem?.id === item.id) {
+      currentItem.imdb_id = tt;
+      const box = $(".dback-in");
+      if (box && view === "details") { box.innerHTML = bannerArt(currentItem); scheduleArtwork(box); }
+    }
+  })().catch(() => {});
+}
 let detailsPlayTarget = null, seasonPlayTarget = null;
 async function vDetails(id, mediaType) {
   let item = byId(id);
@@ -6018,6 +6067,7 @@ async function vDetails(id, mediaType) {
   // meta + similar fetches below — art used to start only after
   // both finished and the page painted.
   if (item) warmDetailsArt(item);
+  if (item) resolveImdbForArt(item);
   // Movies need no episode resolution: start the hunt NOW, in
   // parallel with the details fetch, not after it.
   if (item && item.media_type !== "series") prefetchCandidates(item, null);
