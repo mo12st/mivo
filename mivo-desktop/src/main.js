@@ -1703,14 +1703,19 @@ window.artOk = (el) => { el.classList.add("ok"); rememberArt(el.currentSrc || el
     const im = new Image(); im.onload = () => { el.src = up; rememberArt(up); };
     im.src = up; } };
 const artImg = (i, backdrop, cls = "", priority = false, low = false) => {
-  const [first, ...rest] = artCandidates(i, backdrop);
+  let cands = artCandidates(i, backdrop);
+  if (priority && !backdrop) { // details poster: medium first (retina)
+    const med = cands.findIndex((u) => /\/poster\/medium\//.test(u));
+    if (med > 0) cands = [cands[med], ...cands.filter((_, x) => x !== med)];
+  }
+  const [first, ...rest] = cands;
   if (!first) return "";
   const known = artKnown.has(first);
   const upgrade = backdrop && /\/background\/small\//.test(first)
     ? first.replace("/background/small/", "/background/medium/") : null;
   // low = off-screen hero slides: lazy + low priority so only the
   // visible slide competes for bandwidth/decode on the Core 2 Duo.
-  return `<img class="deferred-art${known ? " ok" : ""}${cls ? " " + cls : ""}" loading="${low ? "lazy" : "eager"}" decoding="async" fetchpriority="${low ? "low" : "high"}"${priority ? ' data-priority="1"' : ""}${low ? ' data-defer="1"' : ""} alt="" src="${esc(first)}"${upgrade ? ` data-upgrade="${esc(upgrade)}"` : ""} data-fallbacks="${esc(JSON.stringify(rest))}" onload="artOk(this)" onerror="imgFallback(this)">`;
+  return `<img class="deferred-art${known ? " ok" : ""}${cls ? " " + cls : ""}" loading="${low ? "lazy" : "eager"}" decoding="async" fetchpriority="${low ? "low" : priority ? "high" : "auto"}"${priority ? ' data-priority="1"' : ""}${low ? ' data-defer="1"' : ""} alt="" src="${esc(first)}"${upgrade ? ` data-upgrade="${esc(upgrade)}"` : ""} data-fallbacks="${esc(JSON.stringify(rest))}" onload="artOk(this)" onerror="imgFallback(this)">`;
 };
 // Prefetch: warm the browser cache for posters of items we hold but
 // have not painted yet (next grid page, rails below the fold), at low
@@ -1751,7 +1756,7 @@ function scheduleArtwork(root = document) {
     if (el.dataset.defer) return; // hidden hero slide: stays lazy/low
     const r = el.getBoundingClientRect();
     const near = r.bottom > -300 && r.top < vh + 300 && r.right > -300 && r.left < vw + 300;
-    if (near || el.dataset.priority) { el.loading = "eager"; el.fetchPriority = "high"; visible++; }
+    if (near || el.dataset.priority) { el.loading = "eager"; el.fetchPriority = el.dataset.priority ? "high" : "auto"; visible++; }
     else el.fetchPriority = "low";
   });
   renderLog(`posters instant visible=${visible} total=${imgs.length}`);
@@ -1763,6 +1768,44 @@ const art = (i, backdrop, priority = false, low = false) => {
     ${i.year || i.genres?.length ? `<small>${esc([i.year, ...(i.genres || []).slice(0, 2)].filter(Boolean).join(" · "))}</small>` : ""}
     </div>${artImg(i, backdrop, "", priority, low)}</div>`;
 };
+// Details banner, parallel progressive: the small backdrop
+// (480px, ~34KB) and the medium one (1920px, ~900KB) start at the
+// SAME time and crossfade. The old path loaded small first and only
+// then started medium (serial), so on a slow line he stared at a
+// red placeholder, then a pixelated 480px banner stretched across
+// the window ("late and pixelated"). Medium already cached -> it
+// paints alone, immediately. Non-metahub backdrops (AniList banner)
+// are already full-size and render as one image.
+const bannerArt = (i) => {
+  const [g1, g2] = phGrad(i.title);
+  const ph = `<div class="art-ph" style="--ph1:${g1};--ph2:${g2}" aria-hidden="true"><b>${esc(i.title || "")}</b></div>`;
+  const cands = artCandidates(i, true);
+  const small = cands.find((u) => /\/background\/small\//.test(u));
+  const big = cands.find((u) => /\/background\/(medium|large)\//.test(u));
+  if (!small || !big || small === big) return art(i, true, true);
+  const rest = cands.filter((u) => u !== small && u !== big);
+  const img = (src, cls, fb) => `<img class="deferred-art ${cls}${artKnown.has(src) ? " ok" : ""}" loading="eager" decoding="async" fetchpriority="high" data-priority="1" alt="" src="${esc(src)}" data-fallbacks="${esc(JSON.stringify(fb))}" onload="artOk(this)" onerror="imgFallback(this)">`;
+  if (artKnown.has(big))
+    return `<div class="art banner-art">${ph}${img(big, "banner-big", rest)}</div>`;
+  return `<div class="art banner-art">${ph}${img(small, "banner-small", [])}${img(big, "banner-big", rest)}</div>`;
+};
+// Warm a title's banner while the pointer rests on its card, so
+// opening Details finds small+medium already in cache instead of
+// starting a ~900KB download at click time. Deduped per URL.
+const bannerWarmed = new Set();
+function warmBanner(item) {
+  if (!item?.id) return;
+  const cands = artCandidates(item, true);
+  for (const u of [cands.find((x) => /\/background\/small\//.test(x)),
+                   cands.find((x) => /\/background\/(medium|large)\//.test(x))]) {
+    if (!u || artKnown.has(u) || bannerWarmed.has(u)) continue;
+    bannerWarmed.add(u);
+    const im = new Image(); im.fetchPriority = "low";
+    im.onload = () => rememberArt(u);
+    im.onerror = () => bannerWarmed.delete(u);
+    im.src = u;
+  }
+}
 const meta = (i) => `<div class="meta">${i.rating ? `<span class="rate">${ic("star","f")}${esc(i.rating)}</span>` : ""}${i.year ? `<span>${esc(i.year)}</span>` : ""}<span>${kindLabel(i)}</span>${i.runtime ? `<span>${esc(i.runtime)}</span>` : ""}${i.genres?.length ? `<span>${esc(i.genres.slice(0,3).join(" · "))}</span>` : ""}</div>`;
 // Hero/details title treatment: the work's own logo artwork (name
 // as designed) when it exists — from metadata, else constructed
@@ -4554,7 +4597,7 @@ async function vDetails(id, mediaType) {
     .filter(([, v]) => v?.length)
     .map(([k, v, act]) => `<div class="credit"><small>${k}</small><b>${nameLinks(v, act)}</b></div>`).join("");
   return `<div class="vin dwrap">
-    <div class="dback"><div class="dback-in">${art(item, true, true)}</div>${item.trailer_youtube_id ? `<button class="dbanner-trailer" data-a="trailer" data-id="${esc(id)}" aria-label="${t("playTrailer")}"><span class="dbanner-trailer-ic">${ic("play")}</span><span class="dbanner-trailer-lbl">${t("playTrailer")}</span></button>` : ""}</div>
+    <div class="dback"><div class="dback-in">${bannerArt(item)}</div>${item.trailer_youtube_id ? `<button class="dbanner-trailer" data-a="trailer" data-id="${esc(id)}" aria-label="${t("playTrailer")}"><span class="dbanner-trailer-ic">${ic("play")}</span><span class="dbanner-trailer-lbl">${t("playTrailer")}</span></button>` : ""}</div>
     <div class="dtop"><button class="btn s sm" data-a="back"><span class="flip">${ic("chevL")}</span>${t("back")}</button></div>
     <div class="dmain"><div class="dside"><div class="dposter">${art(item, false, true)}</div></div>
       <div class="dinfo"><div class="tagrow"><span>${kindLabel(item)}</span>${item._relationKind ? `<span class="rel-tag">${esc(relationLabel(item._relationKind))} · ${t("independentWork")}</span>` : ""}${item.status ? `<span>${esc(item.status)}</span>` : ""}${(() => {
@@ -6716,7 +6759,14 @@ function intentPrefetch(item, episode) {
       .catch(() => {});
   }, 180);
 }
+let bannerWarmTimer = null, bannerWarmId = "";
 for (const ev of ["pointerover", "focusin"]) document.addEventListener(ev, (e) => {
+  const cardEl = e.target.closest?.(".mc[data-id], .rel-card[data-id], .lrow[data-id]");
+  if (cardEl && cardEl.dataset.id !== bannerWarmId) {
+    bannerWarmId = cardEl.dataset.id;
+    clearTimeout(bannerWarmTimer);
+    bannerWarmTimer = setTimeout(() => warmBanner(byId(bannerWarmId)), 250);
+  }
   const el = e.target.closest?.('[data-a="watch"], [data-a="episode"]');
   if (!el) return;
   const item = (currentItem && el.dataset.id === currentItem.id) ? currentItem

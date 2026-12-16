@@ -1213,3 +1213,65 @@ img.deferred-art{background:transparent}
 .mini-row .hov-acts .hov-play,.watch-rec .hov-acts .hov-play{width:30px;height:30px}
 .mini-row .hov-acts svg,.watch-rec .hov-acts svg{width:13px;height:13px}
 .ready-chip.dub-on{border-color:rgba(23,201,120,.55);color:#7fe6b6}
+
+/* v1.3.5 — poster hover, banner, visible details redesign.
+   Hover bug root cause: .art img carried z-index:1 inside a
+   non-stacking .art, so the poster image painted ABOVE the .po
+   hover overlay. Cards whose poster had loaded showed no options
+   at all; placeholder cards (no img) showed them — exactly his
+   screenshot. Art is now its own stacking layer under every
+   overlay/badge, on every card/thumb type. */
+.poster,.rel-th,.lrow .th,.er .th,.tc .poster,.tc .tth,.bmk-th{isolation:isolate}
+.art{z-index:0}
+.art img{z-index:auto}
+.po{z-index:2;pointer-events:none}
+.mc:hover .po,.mc:focus-visible .po,.mc:focus-within .po{opacity:1;pointer-events:auto}
+.po .rb,.po .btn{pointer-events:auto}
+.bdg,.season-bdg,.match-bdg,.watched-bdg,.rel-bdg,.pg{z-index:3}
+.hov-acts{z-index:4}
+.er .th .pl2,.tc .tplay,.bmk-th .pl2{z-index:2}
+/* Banner layers: small paints fast, medium crossfades over it;
+   neither ever blanks the banner. */
+.banner-art .banner-small{z-index:1}
+.banner-art .banner-big{z-index:2;transition:opacity .45s ease}
+/* ---- Details, visibly redesigned: cinematic banner with the
+   whole work presented in one solid panel overlapping it —
+   poster, title, meta, overview, actions, readiness — instead of
+   text floating over a fading backdrop. Proportions are calm:
+   210px poster, readable info column, one accent (red) + ivory
+   Play. Season page gets the same panel treatment. ---- */
+.dback{height:clamp(440px,64vh,660px)}
+.dback .art img{object-position:center 18%}
+.dback::after{background:linear-gradient(0deg,var(--bg) 0%,rgba(16,16,18,.55) 34%,rgba(16,16,18,.08) 68%,rgba(16,16,18,.35) 100%),linear-gradient(90deg,rgba(16,16,18,.55),transparent 55%)}
+[dir=rtl] .dback::after{background:linear-gradient(0deg,var(--bg) 0%,rgba(16,16,18,.55) 34%,rgba(16,16,18,.08) 68%,rgba(16,16,18,.35) 100%),linear-gradient(270deg,rgba(16,16,18,.55),transparent 55%)}
+.dbanner-trailer{top:34%;inset-inline-end:48px}
+.dmain{width:min(1380px,calc(100% - 64px));margin:-208px auto 0;padding:30px;grid-template-columns:210px minmax(0,1fr);gap:34px;background:linear-gradient(180deg,#19191d,var(--bg2) 46%);border:1px solid rgba(255,255,255,.09);border-radius:24px;box-shadow:0 34px 80px rgba(0,0,0,.55);align-items:start}
+.dposter{max-width:210px;margin-top:0;border-radius:16px;border-color:rgba(255,255,255,.14);box-shadow:0 22px 48px rgba(0,0,0,.55)}
+.dinfo{gap:13px;padding-top:2px;max-width:none}
+.dinfo .tagrow{gap:8px;letter-spacing:.1em}
+.dinfo .tagrow>span{border:1px solid rgba(255,255,255,.14);border-radius:99px;padding:3px 11px;color:var(--text)}
+.dinfo .tagrow>span:first-child{background:var(--red);border-color:var(--red);color:#fff}
+.dtitle{min-height:0;align-items:flex-end}
+.dinfo .dlogo{max-height:104px;max-width:min(480px,88%)}
+.dinfo h1{font-size:clamp(36px,3.8vw,54px);line-height:1.02}
+.dinfo .meta{font-size:14px;color:#c9c5c6}
+.dinfo p{font-size:16px;line-height:1.7;max-width:64ch;color:#d8d3d4}
+.dinfo .gen button{padding:6px 15px;font-size:13px}
+.dinfo .credits{gap:14px 44px;padding-top:2px}
+.dinfo .acts{margin-top:8px;gap:12px}
+.dinfo .acts .btn.lg{height:56px;border-radius:14px;padding:0 34px;font-size:16.5px}
+.dinfo .acts .btn.p{background:var(--text);color:#141416;box-shadow:0 12px 30px rgba(0,0,0,.4)}
+.dinfo .acts .btn.p svg{color:var(--red)}
+.dinfo .acts .btn.p:hover{background:#fff;box-shadow:0 14px 34px rgba(0,0,0,.45)}
+.dinfo .acts .btn.s{background:rgba(255,255,255,.07);border:1px solid rgba(255,255,255,.13)}
+.dinfo .acts.sub{margin-top:4px;padding-top:16px;border-top:1px solid rgba(255,255,255,.08)}
+.dinfo .ready-strip{margin-top:2px;padding:11px 14px;background:rgba(255,255,255,.035);border:1px solid rgba(255,255,255,.07);border-radius:13px}
+.dbody{width:min(1380px,calc(100% - 64px));margin-inline:auto;padding-inline:2px;padding-top:26px}
+.dtabs{margin:0;padding:4px 10px;background:var(--bg2);border:1px solid rgba(255,255,255,.07);border-radius:15px;gap:6px}
+.dtabs button{padding:10px 16px;border-radius:10px}
+.dtabs button.on{background:rgba(240,68,82,.16);color:var(--text)}
+.dtabs button.on::after{display:none}
+.dbody .kv{border:1px solid rgba(255,255,255,.06)}
+.season-hero{background:linear-gradient(180deg,#19191d,var(--bg2) 46%);border:1px solid rgba(255,255,255,.09);border-radius:24px;padding:28px;box-shadow:0 28px 64px rgba(0,0,0,.45)}
+@media(max-width:1100px){.dmain{grid-template-columns:176px minmax(0,1fr);gap:26px;padding:24px;margin-top:-176px}.dposter{max-width:176px}.dback{height:clamp(400px,58vh,560px)}}
+@media(max-width:720px){.dback{height:clamp(320px,46vh,440px)}.dmain{width:calc(100% - 24px);grid-template-columns:1fr;margin-top:-128px;padding:20px;gap:20px}.dposter{max-width:150px}.dbody{width:calc(100% - 24px)}.dbanner-trailer{top:26%;inset-inline-end:18px}.season-hero{padding:20px}}
