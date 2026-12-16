@@ -562,3 +562,59 @@ HLS segment downloads remain sequential.
   No match/API down removes the placeholder section/tab; nothing
   is invented. AnimeThemes JSON API is deprecated upstream; if
   it is removed, this needs the GraphQL endpoint.
+
+## v1.4.9 — YouTube-level instant playback (predictive + staged)
+
+Mostafa reported ~1 minute to first frame on v1.4.7. Code audit
+found the waits, in order of impact:
+
+1. **Discovery flooding**: the provider/plugin/embed tail was
+   released after only 600ms, so every search landed at once and
+   strangled the fast source on a slow line/old PC. Now staged
+   lanes (`laneReleaseMs`): fast lane (8 providers, 3 plugin
+   workers, 2 embed extractors, 3 addons) immediately; the tail
+   releases after the first stream or a real deadline
+   (1.8–2.5s), staggered. Nothing is skipped; the tail enriches
+   behind playback. Fast-lane providers run their first two
+   queries in parallel (one hanging search no longer burns its
+   timeout before the query that returns). Next-episode discovery
+   no longer competes with the current first frame: it waits for
+   a 12s buffer cushion (`playbackBufferCushion` + drain on the
+   position timer).
+2. **Stale signed URLs replayed blindly**: persisted candidates
+   were trusted up to 24h. Now multi-layer cache: signed URLs
+   fresh 15min, stale fallback with parallel refresh up to 24h,
+   known expiry (epoch/SigV4/JWT, proxy-unwrapped) dropped
+   outright (`streamUrlExpiry`, `candidateCacheDecision`).
+   Metadata (host/quality/audio/expiry, no signed URLs) persists
+   separately in `mivo.candidateMeta.v1`. In-memory cache has the
+   same fresh/stale treatment.
+3. **MP4 proxy buffering**: `proxy_fetch` could collect 64MB
+   before returning. Progressive files now return a 4MB
+   first-frame window as a correct bounded 206
+   (`proxy_body_cap`, Rust-tested); HLS segments stay whole.
+4. **Duplicate hunt on failover**: exhausting candidates launched
+   a second full hunt beside the still-running background tail.
+   Runs stay joinable (`activeCandidateRuns.waitForCandidates`);
+   failover waits up to 6s for late finds first.
+5. **HLS startup retries**: manifest/level 3.5s, fragment 7s,
+   retries 1/2/2 (was 6/6/12s, 4/6/6). An active background hunt
+   counts as alternatives for the stall window. Chosen-dub wait
+   800→450ms, then seamless switch when the dub lands. Next
+   candidate is connection-warmed 350ms after the winner starts.
+
+Predictive preparation: intent (Play/episode 80ms, card 320ms),
+Details readiness, next episode behind buffer cushion, plus
+bounded viewport prefetch (IntersectionObserver, 900ms dwell,
+max 2, none on save-data/<1.5Mbps, intent preempts). Cold Play
+shows the responsive shell with live progress and Sources access
+while discovery continues; first direct stream still starts after
+40ms grace without waiting for all providers.
+
+Diagnostics: TTFF lines now carry cache state
+(cold/intent/memory-fresh/memory-stale/persisted-fresh/
+persisted-stale), provider host, rebuffer count/ms, stage gaps
+and largest gap; a `ttff-summary` line reports cold/warm
+median/p75 from recorded samples only (ring 40). No 1–3s claim
+until `ttff` lines from Mostafa's machine prove it; first-open
+speed still depends on provider/network latency.

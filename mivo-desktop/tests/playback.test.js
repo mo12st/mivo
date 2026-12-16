@@ -229,3 +229,84 @@ test("official OP/ED: AnimeThemes payload normalizes to real sequences only", ()
   assert.deepEqual(O.normalizeAnimeThemes(null), []);
   assert.deepEqual(O.normalizeAnimeThemes({ anime: [] }), []);
 });
+
+test("signed URL expiry: epoch, SigV4, JWT, proxy unwrap, unknown stays null", () => {
+  const expSec = 1893456000; // 2030-01-01
+  assert.equal(O.streamUrlExpiry(`https://cdn.example/v.m3u8?exp=${expSec}`),
+    expSec * 1000);
+  assert.equal(O.streamUrlExpiry(
+    "https://cdn.example/v.m3u8?X-Amz-Date=20300101T000000Z&X-Amz-Expires=3600"),
+    Date.UTC(2030, 0, 1, 1));
+  const jwt = "x." + Buffer.from(JSON.stringify({ exp: expSec }))
+    .toString("base64url") + ".y";
+  assert.equal(O.streamUrlExpiry(`https://cdn.example/v.m3u8?token=${jwt}`),
+    expSec * 1000);
+  const wrapped = "http://mivo-stream.localhost/?u="
+    + encodeURIComponent(`https://cdn.example/v.mp4?expires=${expSec}`);
+  assert.equal(O.streamUrlExpiry(wrapped), expSec * 1000);
+  assert.equal(O.streamUrlExpiry("https://cdn.example/v.m3u8?quality=1080"), null);
+});
+
+test("candidate cache: fresh, stale-with-refresh, expired dropped, metadata has no URLs", () => {
+  const now = Date.UTC(2030, 0, 1);
+  const cand = { url: "https://cdn.example/ep.m3u8?exp=1893459600",
+    rawUrl: "https://cdn.example/ep.m3u8?exp=1893459600", qualityNum: 720 };
+  const fresh = O.candidateCacheDecision(
+    { at: now - 60_000, cfg: "x", candidates: [cand] }, now);
+  assert.equal(fresh.state, "fresh");
+  assert.equal(fresh.refresh, false);
+  const stale = O.candidateCacheDecision(
+    { at: now - 60 * 60_000, cfg: "x", candidates: [cand] }, now);
+  assert.equal(stale.state, "stale");
+  assert.equal(stale.refresh, true);
+  assert.equal(stale.candidates.length, 1); // fallback while refresh runs
+  const expired = O.candidateCacheDecision(
+    { at: now - 60_000, cfg: "x",
+      candidates: [{ url: "https://cdn.example/ep.m3u8?exp=1893450000" }] }, now);
+  assert.equal(expired.state, "expired");
+  assert.deepEqual(expired.candidates, []);
+  const meta = O.candidateMetadata([cand]);
+  assert.equal(meta[0].host, "cdn.example");
+  assert.equal(meta[0].quality, 720);
+  assert.ok(!JSON.stringify(meta).includes("exp="));
+});
+
+test("viewport prefetch: at most two, priority first, save-data/slow/dupes excluded", () => {
+  const cards = [
+    { key: "a", index: 0, priority: 1 },
+    { key: "b", index: 1, priority: 3 },
+    { key: "b", index: 2, priority: 3 },
+    { key: "c", index: 3, priority: 2, cached: true },
+    { key: "d", index: 4, priority: 2, inflight: true },
+    { key: "e", index: 5, priority: 2 },
+  ];
+  assert.deepEqual(O.viewportPrefetchPlan(cards, {}).map((c) => c.key),
+    ["b", "e"]);
+  assert.deepEqual(O.viewportPrefetchPlan(cards, { saveData: true }), []);
+  assert.deepEqual(O.viewportPrefetchPlan(cards, { downlinkMbps: 1 }), []);
+  assert.deepEqual(O.viewportPrefetchPlan(cards, { enabled: false }), []);
+});
+
+test("staged lanes: fast lane now, tail after deadline or first stream, staggered", () => {
+  assert.equal(O.laneReleaseMs(0), 0);
+  assert.equal(O.laneReleaseMs(7), 0);
+  assert.equal(O.laneReleaseMs(8), 2500);
+  assert.ok(O.laneReleaseMs(12) > O.laneReleaseMs(8));
+  assert.equal(O.laneReleaseMs(40, { hasStream: true }), 0);
+});
+
+test("TTFF summary: cold vs warm medians from real samples only", () => {
+  const out = O.summarizeTtffSamples([
+    { source: "cold", total: 9000, largest: { stage: "discovery" } },
+    { source: "cold", total: 7000, largest: { stage: "discovery" },
+      rebuffers: 2 },
+    { source: "persisted-fresh", total: 900, largest: { stage: "manifest" } },
+    { source: "persisted-fresh", total: 1100, largest: { stage: "manifest" } },
+    { source: "broken" },
+  ]);
+  assert.equal(out.cold.count, 2);
+  assert.equal(out.cold.largestGap, "discovery");
+  assert.equal(out.cold.rebuffers, 2);
+  assert.ok(out["persisted-fresh"].medianMs <= 1100);
+  assert.equal(out.broken, undefined);
+});

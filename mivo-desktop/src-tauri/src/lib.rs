@@ -3776,6 +3776,28 @@ pub(crate) fn parse_range(range: &str, total: usize) -> Option<(usize, usize)> {
     Some((start, end))
 }
 
+const MAX_PLAYLIST_BODY: usize = 4 * 1024 * 1024;
+const MAX_SEGMENT_BODY: usize = 64 * 1024 * 1024;
+const MAX_FILE_WINDOW: usize = 4 * 1024 * 1024;
+
+/// First-frame window policy: progressive files (MP4/WebM/MOV)
+/// return at most 4 MB per response as a correct bounded 206, so
+/// WebView2 never waits for a 64 MB proxy collection before the
+/// first frame. HLS segments stay whole (hls.js expects complete
+/// segments) under the larger segment cap.
+fn proxy_body_cap(stream: &str, content_type: &str, looks_playlist: bool) -> usize {
+    if looks_playlist {
+        return MAX_PLAYLIST_BODY;
+    }
+    let path = stream.split(['?', '#']).next().unwrap_or(stream).to_lowercase();
+    let ct = content_type.to_lowercase();
+    let progressive = [".mp4", ".m4v", ".webm", ".mov", ".mkv"]
+        .iter().any(|ext| path.ends_with(ext))
+        || ct.contains("video/mp4") || ct.contains("video/webm")
+        || ct.contains("video/quicktime") || ct.contains("video/x-matroska");
+    if progressive { MAX_FILE_WINDOW } else { MAX_SEGMENT_BODY }
+}
+
 async fn proxy_fetch(
     stream: &str,
     referer: &str,
@@ -3827,15 +3849,13 @@ async fn proxy_fetch(
         }),
         ("Accept-Ranges".to_string(), "bytes".to_string()),
     ];
-    // Bounded reads (v1.3.0): the Tauri protocol responder takes a
+    // Bounded reads: the Tauri protocol responder takes a
     // Vec<u8>, so memory is bounded by what we collect, never by
-    // the whole media file. Playlists cap at 4 MB; a ranged reply
-    // collects only the requested slice (discarding the prefix
-    // while streaming when upstream ignored Range); an unranged
-    // body caps at 64 MB (HLS segments are far smaller; mp4
-    // playback requests ranges).
-    const MAX_PLAYLIST: usize = 4 * 1024 * 1024;
-    const MAX_BODY: usize = 64 * 1024 * 1024;
+    // the whole media file. Playlists cap at 4 MB and never
+    // truncate; HLS segments stay whole under 64 MB; progressive
+    // MP4/WebM returns a 4 MB first-frame window as bounded 206
+    // (the player ranges for the rest itself).
+    let body_cap = proxy_body_cap(stream, &content_type, looks_playlist);
     // Upstream ignored our Range (200 full body): slice locally and
     // answer 206, otherwise every mp4 seek re-downloads from zero
     // and the player stalls. Unsatisfiable range -> real 416.
@@ -3843,7 +3863,7 @@ async fn proxy_fetch(
         if let (Some(r), Some(total)) = (range.as_deref(), total_len) {
             match parse_range(r, total) {
                 Some((start, end)) if start > 0 || end + 1 < total => {
-                    let end = end.min(start + 32 * 1024 * 1024 - 1);
+                    let end = end.min(start + body_cap - 1);
                     let mut slice: Vec<u8> = Vec::with_capacity(end - start + 1);
                     let mut seen: usize = 0;
                     while seen <= end {
@@ -3874,7 +3894,7 @@ async fn proxy_fetch(
             }
         }
     }
-    let cap = if looks_playlist { MAX_PLAYLIST } else { MAX_BODY };
+    let cap = body_cap;
     let mut bytes: Vec<u8> = Vec::new();
     let mut truncated = false;
     while let Some(chunk) = resp.chunk().await.map_err(|e| e.to_string())? {
@@ -5072,6 +5092,20 @@ mod tests {
         assert_eq!(parse_range("bytes=500-400", 1000), None);
         assert_eq!(parse_range("bytes=0-", 0), None);
         assert_eq!(parse_range("nonsense", 1000), None);
+    }
+
+    #[test]
+    fn proxy_window_policy() {
+        // Progressive files: small first-frame window.
+        assert_eq!(proxy_body_cap("https://cdn.example.com/v.mp4?sig=x", "video/mp4", false),
+            MAX_FILE_WINDOW);
+        assert_eq!(proxy_body_cap("https://cdn.example.com/watch", "video/webm", false),
+            MAX_FILE_WINDOW);
+        // HLS segments stay whole; playlists never truncate.
+        assert_eq!(proxy_body_cap("https://cdn.example.com/seg12.ts", "video/mp2t", false),
+            MAX_SEGMENT_BODY);
+        assert_eq!(proxy_body_cap("https://cdn.example.com/master.m3u8", "application/vnd.apple.mpegurl", true),
+            MAX_PLAYLIST_BODY);
     }
 
     #[test]

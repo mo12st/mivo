@@ -1150,6 +1150,157 @@
       || (a.version ?? 0) - (b.version ?? 0));
   }
 
+  // ---------- YouTube-level instant playback policies (v1.4.9) ----------
+  // Signed stream URLs carry their own expiry in many provider
+  // shapes. Detect the unambiguous ones (epoch seconds/ms, AWS
+  // SigV4 date+duration, JWT exp) so an expired URL is never
+  // replayed blindly from a persistent cache. Unknown expiry is
+  // null, not a guess: age-based freshness handles those.
+  function streamUrlExpiry(rawUrl) {
+    let raw = String(rawUrl || "");
+    try {
+      const wrapped = new URL(raw);
+      if (/mivo-stream\.localhost$/i.test(wrapped.hostname)
+          && wrapped.searchParams.get("u"))
+        raw = wrapped.searchParams.get("u");
+    } catch { /* inspect raw below */ }
+    let u;
+    try { u = new URL(raw); } catch { return null; }
+    const epochMs = (v) => {
+      const n = Number(v);
+      if (!Number.isFinite(n) || n <= 0) return null;
+      if (n > 1e12) return n;                    // milliseconds
+      if (n > 1e9) return n * 1000;              // seconds
+      return null;
+    };
+    for (const key of ["exp", "expires", "expiry", "expire",
+        "validuntil", "valid_until", "deadline", "e", "t"]) {
+      const hit = epochMs(u.searchParams.get(key));
+      // A bare `t`/`e` is only trusted when it is a plausible
+      // epoch near the present era, not a duration/quality token.
+      if (hit && hit > Date.UTC(2020, 0, 1)) return hit;
+    }
+    const amzDate = u.searchParams.get("X-Amz-Date");
+    const amzExpires = Number(u.searchParams.get("X-Amz-Expires"));
+    if (amzDate && amzExpires > 0) {
+      const m = amzDate.match(/^(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})(\d{2})Z$/);
+      if (m) return Date.UTC(+m[1], +m[2] - 1, +m[3], +m[4], +m[5], +m[6])
+        + amzExpires * 1000;
+    }
+    for (const key of ["token", "jwt", "auth"]) {
+      const parts = String(u.searchParams.get(key) || "").split(".");
+      if (parts.length !== 3) continue;
+      try {
+        const json = typeof atob === "function"
+          ? atob(parts[1].replace(/-/g, "+").replace(/_/g, "/"))
+          : Buffer.from(parts[1], "base64url").toString("utf8");
+        const hit = epochMs(JSON.parse(json)?.exp);
+        if (hit) return hit;
+      } catch { /* not a JWT */ }
+    }
+    return null;
+  }
+  const candidateExpiry = (c) => Number(c?.expiresAt) || streamUrlExpiry(c?.rawUrl || c?.url);
+  // Multi-layer cache decision. Metadata may live for a day, but a
+  // signed URL is only trusted without refresh for a short fresh
+  // window; after that it is a fallback while a fresh hunt runs in
+  // parallel, and a known-expired URL is dropped outright.
+  function candidateCacheDecision(entry, now = Date.now(), opts = {}) {
+    const freshMs = opts.freshMs ?? 15 * 60 * 1000;
+    const staleMs = opts.staleMs ?? 24 * 60 * 60 * 1000;
+    const skewMs = opts.skewMs ?? 30 * 1000;
+    if (!entry?.candidates?.length)
+      return { state: "miss", candidates: [], refresh: true, metadata: entry?.metadata || [] };
+    const age = Math.max(0, now - (entry.at || 0));
+    const candidates = entry.candidates.filter((c) => {
+      const exp = candidateExpiry(c);
+      return !exp || exp > now + skewMs;
+    });
+    if (!candidates.length)
+      return { state: "expired", candidates: [], refresh: true,
+        metadata: entry.metadata || [] };
+    if (age > staleMs)
+      return { state: "expired", candidates: [], refresh: true,
+        metadata: entry.metadata || [] };
+    const expiringSoon = candidates.some((c) => {
+      const exp = candidateExpiry(c);
+      return exp && exp <= now + freshMs;
+    });
+    const stale = age > freshMs || expiringSoon || !entry.cfg;
+    return { state: stale ? "stale" : "fresh", candidates,
+      refresh: stale, metadata: entry.metadata || [] };
+  }
+  // Metadata layer: what discovery learned (host, quality, audio,
+  // order, expiry) without persisting another copy of signed URLs.
+  function candidateMetadata(candidates) {
+    return (candidates || []).map((c) => ({
+      identity: sourceIdentity(c),
+      host: (() => { try {
+        return new URL(c.rawUrl || c.url).hostname.toLowerCase().replace(/^www\./, "");
+      } catch { return ""; } })(),
+      quality: Number(c.verifiedQuality) || Number(c.qualityNum) || 0,
+      audioLang: c.audioLang || "original",
+      container: c.container || (c.hls ? "hls" : "stream"),
+      order: c.order ?? 99,
+      foundAt: c.foundAt || null,
+      expiresAt: candidateExpiry(c),
+    }));
+  }
+  // Viewport prefetch is deliberately stingy: at most two serious
+  // candidates, none on save-data / very slow links, resume/hero
+  // intent first, and never a title already cached or in flight.
+  function viewportPrefetchPlan(cards, opts = {}) {
+    if (opts.enabled === false || opts.saveData) return [];
+    const down = Number(opts.downlinkMbps);
+    if (Number.isFinite(down) && down > 0 && down < 1.5) return [];
+    const limit = Math.max(0, Math.min(2, opts.limit ?? 2));
+    const seen = new Set();
+    return (cards || [])
+      .filter((c) => c?.key && !c.cached && !c.inflight && !c.playing)
+      .sort((a, b) => (b.priority || 0) - (a.priority || 0)
+        || (a.index || 0) - (b.index || 0))
+      .filter((c) => !seen.has(c.key) && seen.add(c.key))
+      .slice(0, limit);
+  }
+  // Staged discovery lanes: the fast lane starts now; the long
+  // tail is released only after a first stream exists or a real
+  // deadline passes, staggered so 100+ searches do not land in
+  // the same tick and strangle the winner on a slow connection.
+  function laneReleaseMs(index, opts = {}) {
+    const fast = opts.fastLane ?? 8;
+    if (index < fast || opts.hasStream) return 0;
+    const base = opts.tailAfterMs ?? 2500;
+    const stagger = Math.min(1500, Math.max(0, index - fast) * 120);
+    return base + stagger;
+  }
+  // Cold vs warm TTFF benchmark summary from recorded samples.
+  // Median/p75 per cache source plus the most common largest gap;
+  // no sample is invented when a bucket is empty.
+  function summarizeTtffSamples(samples) {
+    const buckets = new Map();
+    for (const s of samples || []) {
+      if (!Number.isFinite(s?.total)) continue;
+      const key = s.source || "cold";
+      if (!buckets.has(key)) buckets.set(key, []);
+      buckets.get(key).push(s);
+    }
+    const pct = (sorted, q) => sorted.length
+      ? sorted[Math.min(sorted.length - 1, Math.floor(q * sorted.length))]
+      : null;
+    const out = {};
+    for (const [key, list] of buckets) {
+      const totals = list.map((x) => x.total).sort((a, b) => a - b);
+      const gaps = {};
+      for (const x of list)
+        if (x.largest?.stage) gaps[x.largest.stage] = (gaps[x.largest.stage] || 0) + 1;
+      out[key] = { count: list.length,
+        medianMs: pct(totals, 0.5), p75Ms: pct(totals, 0.75),
+        rebuffers: list.reduce((n, x) => n + (x.rebuffers || 0), 0),
+        largestGap: Object.entries(gaps).sort((a, b) => b[1] - a[1])[0]?.[0] || null };
+    }
+    return out;
+  }
+
   return { canonicalMediaId, canonicalEpisodeId, dedupeMedia,
     animationKind, isAnimeWork, isAnimationWork, isAnimatedWork, navPush,
     ANIME_LIB_STATUSES, animeLibStatus, animeMatches, sortAnime,
@@ -1166,5 +1317,7 @@
     sourceIdentity, canonicalServerLabel, canonicalServerKey,
     mergeServerStats, decideHlsRecovery, stallTimeoutMs,
     clampSeekTarget, audioTrackIndexForLang,
-    TTFF_STAGES, createPlaybackTiming, normalizeAnimeThemes };
+    TTFF_STAGES, createPlaybackTiming, normalizeAnimeThemes,
+    streamUrlExpiry, candidateCacheDecision, candidateMetadata,
+    viewportPrefetchPlan, laneReleaseMs, summarizeTtffSamples };
 });
