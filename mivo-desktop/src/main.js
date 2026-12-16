@@ -514,6 +514,7 @@ const STR = {
     starterPack:"Starter plugin pack",starterPackBody:"Mivo automatically adds a starter pack of known repositories (Arabic anime first, then Arabic cartoons and the big English/French/German/Italian catalogues) in the background. Remove any repository and it stays removed.",
     refreshRepos:"Refresh repositories",reposRefreshing:"Refreshing repositories…",reposRefreshed:(n)=>`Repositories refreshed — ${n} extensions`,
     extSummary:(p,r,e)=>`${p} extensions · ${r} repositories · ${e} enabled`,
+    compatSummary:(r,g,u,d)=>`${r} reachable on desktop (native or known site) · ${g} guessed site · ${u} not available on desktop · ${d} marked down`,
     showAllExt:(n)=>`Show all ${n}`,showLess:"Show less",
     server:(n)=>`Server ${n}`,servers:"Playback servers",
     serversBody:"Built-in servers below actually play movies, series and anime when you press Play. Imported repository extensions further down are Android plugins: their code cannot run on desktop, so Play tries every enabled one through the PC engine (its site is searched natively) and the Sources list shows each plugin\u2019s status.",
@@ -695,6 +696,7 @@ const STR = {
     starterPack:"حزمة البلاجنز الأساسية",starterPackBody:"ميفو بيضيف لوحده حزمة مستودعات معروفة في الخلفية (عرب أنمي الأول، وبعده كرتون عربي وكتالوجات إنجليزي وفرنساوي وألماني وإيطالي كبيرة). شيل أي مستودع وهيفضل متشال.",
     refreshRepos:"تحديث المستودعات",reposRefreshing:"بنحدّث المستودعات…",reposRefreshed:(n)=>`اتحدثت المستودعات — ${n} إضافة`,
     extSummary:(p,r,e)=>`${p} إضافة · ${r} مستودع · ${e} مفعّلة`,
+    compatSummary:(r,g,u,d)=>`${r} توصلها على الكمبيوتر (أصلية أو موقع معروف) · ${g} موقع متخمّن · ${u} غير متاحة على الكمبيوتر · ${d} متعلم عليها واقفة`,
     showAllExt:(n)=>`اعرض الكل (${n})`,showLess:"اعرض أقل",
     server:(n)=>`سيرفر ${n}`,servers:"سيرفرات التشغيل",
     serversBody:"السيرفرات المدمجة اللي تحت دي بتشغّل أفلام ومسلسلات وأنمي فعليًا لما تدوس تشغيل. إضافات المستودعات اللي تحتها إضافات أندرويد: كودها مبيشتغلش على الكمبيوتر، فالتشغيل بيجرّب كل إضافة مفعّلة بمحرك الكمبيوتر (بيبحث في موقعها أصلًا) وقائمة المصادر بتوضّح حالة كل إضافة.",
@@ -1796,6 +1798,9 @@ async function refreshRepositories() {
       await yieldMain();
     }
     total = visibleRepos().reduce((n, r) => n + (r.plugins || []).length, 0);
+    // Honest compatibility audit in the log: how many of those
+    // extensions can actually be reached on desktop, by class.
+    logEvent(compatAudit().line);
     toast(t("reposRefreshed")(total), "check");
   } finally {
     reposRefreshing = false;
@@ -6771,6 +6776,27 @@ async function onPlaybackEnded(item, opts = {}) {
   if (next) startDownload(full, { ...next, label: `S${next.season} E${next.episode}` }, { smart: true });
 }
 
+// CloudStream compatibility audit over every visible repository
+// plugin (ORCH.classifyExtension): native adapter, PC engine on a
+// recovered site, guessed domain, or honestly unsupported — the
+// .cs3 code itself never runs on desktop in any class.
+function compatAudit() {
+  if (!ORCH?.classifyExtension)
+    return { total: 0, reachable: 0, line: "extension-compat unavailable",
+      counts: { "guessed-domain": 0, unsupported: 0, "marked-down": 0 } };
+  const nativeVerified = new Set(NATIVE_PROVIDERS.filter((x) => x.verified)
+    .map((x) => x.internalName));
+  const nativeEngine = new Set(NATIVE_PROVIDERS.map((x) => x.internalName));
+  const classified = [];
+  for (const repo of visibleRepos())
+    for (const pl of repo.plugins || []) {
+      if (!allowedPlugin(pl)) continue;
+      const dom = domainForPlugin(pl);
+      classified.push(ORCH.classifyExtension(pl,
+        { nativeVerified, nativeEngine, domain: dom.domain, guessed: dom.guessed }));
+    }
+  return ORCH.extensionCompatibilitySummary(classified);
+}
 function vExtensions() {
   const srcs = sourcesList().filter(allowedPlugin);
   const repos = visibleRepos();
@@ -6790,20 +6816,23 @@ function vExtensions() {
       ${repo.description ? `<p class="src-note">${esc(repo.description)}</p>` : ""}
       <div class="egrid">${shown.map((pl) => {
         const mega = pl.internalName === "MegaProvider";
-        const ready = mega || nativeNames.has(pl.internalName);
         const dom = domainForPlugin(pl);
-        const engine = !ready && (engineNames.has(pl.internalName) || !!dom.domain);
+        const compat = ORCH?.classifyExtension ? ORCH.classifyExtension(pl,
+          { nativeVerified: nativeNames, nativeEngine: engineNames,
+            domain: dom.domain, guessed: dom.guessed })
+          : { compatClass: "unsupported", playablePath: false };
+        const ready = mega || compat.compatClass === "native-verified";
         const on = exts[pl.internalName] !== false;
-        const badge = pl.status != null && +pl.status === 0 ? t("sourceDown")
+        const badge = compat.compatClass === "marked-down" ? t("sourceDown")
           : mega && megaState() ? t("megaActive") : ready ? t("ready")
-          : engine && dom.guessed ? t("sourceGuessed")
-          : engine ? t("pcEngine") : t("notDesktop");
+          : compat.compatClass === "guessed-domain" ? t("sourceGuessed")
+          : compat.playablePath ? t("pcEngine") : t("notDesktop");
         return `<div class="ex"><div class="hd">
           ${pl.iconUrl ? `<img class="eic" src="${esc(pl.iconUrl)}" alt="" loading="lazy" style="object-fit:cover">`
             : `<div class="eic" style="background:linear-gradient(135deg,#28282D,#202024)">${ic("puzzle")}</div>`}
           <div style="flex:1;min-width:0"><b>${esc(pl.name || pl.internalName || "")}</b>
           <small dir="ltr" style="display:block">${esc(pl.internalName || "")}${pl.version ? " · v" + esc(pl.version) : ""}${pl.language ? " · " + esc(pl.language) : ""}</small></div>
-          <span class="pill ${ready || (engine && !dom.guessed && !(pl.status != null && +pl.status === 0)) ? "ok" : ""}"><i></i>${badge}</span></div>
+          <span class="pill ${ready || compat.compatClass === "pc-engine" ? "ok" : ""}"><i></i>${badge}</span></div>
           ${pl.description ? `<p>${esc(String(pl.description).slice(0, 160))}</p>` : ""}
           ${mega ? `<p class="src-note">${t("megaNote")}</p>
           <p class="src-note" id="mega-progress">${megaRunning ? t("megaImporting")("…", "…") : ""}</p>` : ""}
@@ -6824,7 +6853,10 @@ function vExtensions() {
     else nativeGroups.push({ ...x, names: [x.internalName] });
   }
   return `<div class="vin"><div class="ph"><div><h1>${t("extensions")}</h1><p>${t("extSub")}</p>
-    <p class="src-note">${t("extSummary")(totalPlugins, repos.length, enabledPlugins)}</p></div>
+    <p class="src-note">${t("extSummary")(totalPlugins, repos.length, enabledPlugins)}</p>
+    <p class="src-note">${(() => { const a = compatAudit();
+      return t("compatSummary")(a.reachable, a.counts["guessed-domain"],
+        a.counts.unsupported, a.counts["marked-down"]); })()}</p></div>
     <button class="btn s sm" data-a="repos-refresh" ${reposRefreshing ? "disabled" : ""}>${ic("refresh")}${t("refreshRepos")}</button></div>
     <div class="pnl"><h3 style="margin:0 0 6px">${t("starterPack")}</h3>
       <p class="src-note" style="margin:0">${t("starterPackBody")}</p></div>

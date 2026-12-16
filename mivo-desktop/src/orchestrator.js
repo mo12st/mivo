@@ -2392,6 +2392,67 @@
   // themes are data-only: unknown keys are dropped and any value
   // that is not a plain colour/number/allowlisted font is rejected,
   // so a theme file can never inject CSS or script.
+
+  // ---------- CloudStream extension compatibility (v1.7.5) ----------
+  // A .cs3 plugin is Android DEX bytecode plus Android/CloudStream
+  // app APIs: it cannot execute in Tauri, and a desktop JVM cannot
+  // load DEX or provide android.* either. Compatibility on desktop
+  // therefore means a native adapter or the generic PC engine
+  // reaching the plugin's real site — never the plugin code itself.
+  // classifyExtension states exactly which of those a repository
+  // entry gets, so the extension count is never passed off as a
+  // working-provider count. ctx: { nativeVerified, nativeEngine }
+  // are Sets/arrays of internalNames with a curated Rust adapter
+  // (verified = search proven live), domain/guessed come from the
+  // caller's domain recovery for this plugin.
+  const EXTENSION_COMPAT_CLASSES = ["native-verified", "native-adapter",
+    "pc-engine", "guessed-domain", "unsupported", "marked-down", "meta"];
+  function classifyExtension(pl, ctx = {}) {
+    const name = String(pl?.internalName || "");
+    const inSet = (v) => !!v && (typeof v.has === "function"
+      ? v.has(name) : Array.isArray(v) && v.includes(name));
+    const metadataReadable = !!(name && (pl.name || pl.description
+      || pl.iconUrl || pl.language || (pl.tvTypes || []).length));
+    const base = { internalName: name, metadataReadable,
+      // Plugin code is never executed on desktop, in any class.
+      codeExecutable: false, requiresJvm: false,
+      searchPath: "none", playablePath: false };
+    if (name === "MegaProvider")
+      return { ...base, compatClass: "meta", searchPath: "meta" };
+    if (pl?.status != null && +pl.status === 0)
+      return { ...base, compatClass: "marked-down" };
+    if (inSet(ctx.nativeVerified))
+      return { ...base, compatClass: "native-verified",
+        searchPath: "native", playablePath: true };
+    if (inSet(ctx.nativeEngine))
+      return { ...base, compatClass: "native-adapter",
+        searchPath: "native", playablePath: true };
+    if (ctx.domain && !ctx.guessed)
+      return { ...base, compatClass: "pc-engine",
+        searchPath: "generic", playablePath: true };
+    if (ctx.domain && ctx.guessed)
+      return { ...base, compatClass: "guessed-domain",
+        searchPath: "generic-guessed", playablePath: true };
+    // No native adapter and no recoverable site: only executing the
+    // Android plugin could serve it, which desktop cannot do.
+    return { ...base, compatClass: "unsupported", requiresJvm: true };
+  }
+  // Aggregate audit over classified entries (classifyExtension
+  // results). `reachable` counts only classes with a real search
+  // path on this machine; guessed domains are reported separately
+  // because a slug.com guess is not evidence the site exists.
+  function extensionCompatibilitySummary(classified) {
+    const counts = Object.fromEntries(
+      EXTENSION_COMPAT_CLASSES.map((c) => [c, 0]));
+    for (const c of classified || [])
+      if (c && c.compatClass in counts) counts[c.compatClass]++;
+    const total = Object.values(counts).reduce((a, b) => a + b, 0);
+    const reachable = counts["native-verified"] + counts["native-adapter"]
+      + counts["pc-engine"];
+    return { total, counts, reachable,
+      line: `extension-compat total=${total} native=${counts["native-verified"] + counts["native-adapter"]} pc-engine=${counts["pc-engine"]} guessed=${counts["guessed-domain"]} unsupported=${counts.unsupported} down=${counts["marked-down"]}` };
+  }
+
   const THEME_FONTS = {
     grotesque: "'Bricolage Grotesque',Manrope,Cairo,system-ui,sans-serif",
     manrope: "Manrope,Cairo,system-ui,sans-serif",
@@ -2606,6 +2667,8 @@
     createDedupedTaskPool, PLAYBACK_METRICS_VERSION,
     sanitizePlaybackMetrics, recordPlaybackMetric,
     summarizePlaybackMetrics,
+    EXTENSION_COMPAT_CLASSES, classifyExtension,
+    extensionCompatibilitySummary,
     THEMES, THEME_FONTS, themeById, validateTheme,
     resolveTheme, contrastRatio, shadeHex };
 });

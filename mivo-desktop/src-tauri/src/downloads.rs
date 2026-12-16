@@ -482,6 +482,7 @@ fn download_client() -> Result<reqwest::Client, String> {
     // No total timeout: a movie download legitimately runs for a long
     // time. Connect timeout only; stalls surface as chunk errors.
     reqwest::Client::builder()
+        .redirect(crate::safe_redirect_policy())
         .connect_timeout(Duration::from_secs(15))
         .read_timeout(Duration::from_secs(45))
         .pool_max_idle_per_host(8)

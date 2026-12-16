@@ -1137,3 +1137,64 @@ settings test stream. formatPenalty also demotes HEVC/x265/
 10-bit-hinted file names (an .mp4 carrying HEVC dies
 unsupported-format in WebView2; container sniffing cannot save
 it) below plain servers, still tried as last resort.
+
+## v1.7.5 CloudStream compatibility foundation (audit + phase 2)
+
+Audit of the actual engine (lib.rs / main.js / orchestrator.js)
+against CloudStream's model (MainAPI search/load/loadLinks,
+ExtractorApi loadExtractor, APIRepository plugin lists):
+
+| Capability | CloudStream | Mivo desktop |
+|---|---|---|
+| Plugin code execution | Android DEX in-app | **Never** — see JVM decision |
+| Provider search | MainAPI.search | Native adapters (20 curated specs) + generic PC engine on recovered site domains |
+| Media/episode load | MainAPI.load | Catalog identity (Cinemeta/AniList) + episode-anchor following on index pages |
+| Link loading | MainAPI.loadLinks | generic_links: iframes, gate targets, AJAX server lists, HiAnime episode API, episode pages |
+| Extractor dispatch | ExtractorApi registry, mirror/fuzzy host match | EXTRACTORS registry (14 families), exact/subdomain + mirror-label + family-prefix match, content-keyed flows (Dood pass_md5, Streamtape get_video, Zoko __P, buzz race) |
+| Direct stream model | ExtractorLink (url, referer, headers, quality) | ProviderStream (url, referer, quality); extra per-stream headers not carried — proxy replays Referer only (known limit) |
+| Sessions/cookies | NiceHttp cookie jar per app | Shared pooled clients, no cookie jar; Anim3rb Livewire keeps its own CSRF session. Per-provider cookie isolation not implemented |
+| Reliability memory | — | Server memory v2 (context-scoped, decayed) + playback metrics |
+
+**JVM decision: not built, on evidence.** A .cs3 is Android DEX
+bytecode, not JVM bytecode — a desktop JVM cannot load it at all
+without a DEX translator, and the translated code calls android.*
+APIs, CloudStream app classes (MainAPI, NiceHttp/OkHttp wrappers,
+Jsoup helpers, resources) that do not exist on desktop. Providing
+them means reimplementing a large slice of Android + CloudStream
+inside a second runtime, then running untrusted third-party code
+in it — on a Core 2 Duo with 8 GB RAM. That is not a realistic
+compatibility path; the honest partial layer is native adapters
+for high-value providers plus the generic engine for any plugin
+whose real site domain is recoverable.
+
+**Classification (new, ORCH.classifyExtension):** every repository
+plugin is classed native-verified / native-adapter / pc-engine
+(real recovered domain) / guessed-domain (slug.com guess, not
+evidence) / unsupported (no adapter, no site — only plugin
+execution could serve it) / marked-down / meta. The Extensions
+header now shows reachable-vs-guessed-vs-unsupported counts and
+repository refresh logs an `extension-compat` audit line; badges
+come from the same classifier. Extension count is no longer
+presented as a working-provider count.
+
+**Adapter kinds (new):** ProviderSpec.kind is Generic / Livewire
+(Anim3rb session POST) / Api (HiAnime episode-server API);
+dispatch is by kind, not internal-name string matching.
+
+**Security:** every pooled reqwest client (catalog, provider,
+Anim3rb, stream proxy, downloads) now uses safe_redirect_policy:
+max 10 hops, every hop must be a public http(s) host — redirects
+to loopback/LAN/link-local or credential authorities are refused
+(SSRF via untrusted embed pages), and fetch_page_ref refuses
+non-public initial URLs. The updater keeps its stricter
+allowlist + Policy::none. Public https->http downgrades still
+follow (legitimate for several Arabic sources).
+
+**Extractor coverage:** a target URL that already is a media file
+(.m3u8/.mp4/.webm/.mkv/.mov/.ts by path) now short-circuits as a
+direct stream instead of being fetched as HTML text and dropped.
+
+Remaining, honestly: per-stream headers beyond Referer, cookie
+sessions for login-walled providers, MegaPlay-style encrypted
+getSources, Turnstile-gated servers (dropped by design under the
+own-player rule), and any plugin with no recoverable site.

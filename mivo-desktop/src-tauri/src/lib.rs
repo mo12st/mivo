@@ -97,10 +97,30 @@ static DETAILS_CACHE: Mutex<Option<HashMap<String, Item>>> = Mutex::new(None);
 static CAST_PHOTO_CACHE: Mutex<Option<HashMap<String, Option<String>>>> = Mutex::new(None);
 static PAGE_CACHE: Mutex<Option<HashMap<String, Vec<Item>>>> = Mutex::new(None);
 
+/// Redirect policy for every outbound fetch: at most 10 hops and
+/// every hop must stay on a public http(s) host. Provider/embed
+/// pages are untrusted input — a redirect to localhost or a LAN
+/// address (SSRF into the user's own network) is refused, as are
+/// credential-bearing authorities. Public https->http downgrades
+/// still follow (several Arabic sources do this legitimately);
+/// the update downloader keeps its own stricter allowlist.
+pub(crate) fn safe_redirect_policy() -> reqwest::redirect::Policy {
+    reqwest::redirect::Policy::custom(|attempt| {
+        if attempt.previous().len() >= 10 {
+            attempt.error("too many redirects")
+        } else if is_public_http_url(attempt.url().as_str()) {
+            attempt.follow()
+        } else {
+            attempt.error("redirect to non-public host refused")
+        }
+    })
+}
+
 fn client() -> Result<reqwest::Client, String> {
     static CLIENT: OnceLock<reqwest::Client> = OnceLock::new();
     if let Some(c) = CLIENT.get() { return Ok(c.clone()); }
     let built = reqwest::Client::builder()
+        .redirect(safe_redirect_policy())
         .timeout(Duration::from_secs(5))
         .connect_timeout(Duration::from_secs(3))
         .user_agent("MivoDesktop/0.2")
@@ -956,8 +976,17 @@ fn pct_decode(t: &str) -> String {
 // or site-hosted icon) — those are labelled honestly in the UI and
 // only curated, verified providers are marked Ready.
 
+/// How a curated provider adapter actually talks to its site —
+/// the desktop equivalent of a CloudStream MainAPI subclass shape.
+/// Generic = search templates + anchor parsing + watch suffixes;
+/// Livewire = session/CSRF POST search (Anim3rb); Api = the site's
+/// own episode/server JSON API carries the servers (HiAnime).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum ProviderKind { Generic, Livewire, Api }
+
 #[derive(Clone, Copy)]
 struct ProviderSpec {
+    kind: ProviderKind,
     internal: &'static str,
     name: &'static str,
     language: &'static str,
@@ -975,10 +1004,10 @@ const PROVIDERS: &[ProviderSpec] = &[
     // عرب أنمي first: stable Arabic-anime source. Search is a
     // Livewire POST (special-cased in spec_search), not a GET
     // template; the templates below are only a fallback shape.
-    ProviderSpec { internal: "Anim3rb", name: "Anime3rb", language: "ar",
+    ProviderSpec { kind: ProviderKind::Livewire, internal: "Anim3rb", name: "Anime3rb", language: "ar",
         base: "https://anime3rb.com", mirrors: &[],
         search: &["/?s={q}", "/search?q={q}"], watch: &[""], verified: false },
-    ProviderSpec {
+    ProviderSpec { kind: ProviderKind::Generic,
         internal: "TopCinema", name: "TopCinema", language: "ar",
         base: "https://topcineema.com",
         mirrors: &["https://web.topcinema.io", "https://web8.topcinema.cam"],
@@ -986,41 +1015,41 @@ const PROVIDERS: &[ProviderSpec] = &[
         watch: &["/watch/"],
         verified: true,
     },
-    ProviderSpec { internal: "Egibest", name: "EgyBest", language: "ar",
+    ProviderSpec { kind: ProviderKind::Generic, internal: "Egibest", name: "EgyBest", language: "ar",
         base: "https://egybesttv.net", mirrors: &["https://egybest.co.in", "https://egybest.vip"], search: &["/?s={q}", "/search/{q}"], watch: &["/watch/", ""], verified: true },
-    ProviderSpec { internal: "Aradrama", name: "Aradrama", language: "ar",
+    ProviderSpec { kind: ProviderKind::Generic, internal: "Aradrama", name: "Aradrama", language: "ar",
         base: "https://aradramatv.cc", mirrors: &[], search: &["/?s={q}"], watch: &["/watch/", ""], verified: true },
-    ProviderSpec { internal: "Lodynet", name: "Lodynet", language: "ar",
+    ProviderSpec { kind: ProviderKind::Generic, internal: "Lodynet", name: "Lodynet", language: "ar",
         base: "https://lodynet.top", mirrors: &[], search: &["/?s={q}"], watch: &["/watch/", ""], verified: true },
-    ProviderSpec { internal: "ConanAraby", name: "Conan Araby", language: "ar",
+    ProviderSpec { kind: ProviderKind::Generic, internal: "ConanAraby", name: "Conan Araby", language: "ar",
         base: "https://conanaraby.com", mirrors: &[], search: &["/?s={q}"], watch: &["/watch/", ""], verified: true },
-    ProviderSpec { internal: "Aflaam", name: "Aflaam", language: "ar",
+    ProviderSpec { kind: ProviderKind::Generic, internal: "Aflaam", name: "Aflaam", language: "ar",
         base: "https://aflaam.com", mirrors: &[], search: &["/search?q={q}", "/?s={q}"], watch: &["/watch/", ""], verified: false },
-    ProviderSpec { internal: "StarDima", name: "StarDima", language: "ar",
+    ProviderSpec { kind: ProviderKind::Generic, internal: "StarDima", name: "StarDima", language: "ar",
         base: "https://www.stardima.com", mirrors: &[], search: &["/?s={q}", "/search?q={q}"], watch: &["/watch/", ""], verified: false },
-    ProviderSpec { internal: "Anime4up", name: "Anime4up", language: "ar",
+    ProviderSpec { kind: ProviderKind::Generic, internal: "Anime4up", name: "Anime4up", language: "ar",
         base: "https://anime4up.bond", mirrors: &["https://anime4up.tv", "https://anime4up.cc"], search: &["/?s={q}"], watch: &["/watch/", ""], verified: false },
-    ProviderSpec { internal: "Faselhd", name: "FaselHD", language: "ar",
+    ProviderSpec { kind: ProviderKind::Generic, internal: "Faselhd", name: "FaselHD", language: "ar",
         base: "https://faselhd.tv", mirrors: &["https://faselhd.watch", "https://faselhd.online", "https://faselhd.club", "https://faselhd.co", "https://faselhd.cc"], search: &["/?s={q}", "/search?q={q}"], watch: &["/watch/", ""], verified: false },
-    ProviderSpec { internal: "Wecima", name: "Wecima", language: "ar",
+    ProviderSpec { kind: ProviderKind::Generic, internal: "Wecima", name: "Wecima", language: "ar",
         base: "https://wecima.cc", mirrors: &["https://wecima.ac", "https://wecima.tv"], search: &["/search/{q}", "/?s={q}", "/search?q={q}"], watch: &["", "/watch/"], verified: false },
-    ProviderSpec { internal: "MyCimaProvider", name: "MyCima", language: "ar",
+    ProviderSpec { kind: ProviderKind::Generic, internal: "MyCimaProvider", name: "MyCima", language: "ar",
         base: "https://mycima.io", mirrors: &["https://mycima.fly", "https://mycima.cc", "https://mycima.tv"], search: &["/?s={q}", "/search?q={q}"], watch: &["", "/watch/"], verified: true },
-    ProviderSpec { internal: "Shahid4u", name: "Shahid4u", language: "ar",
+    ProviderSpec { kind: ProviderKind::Generic, internal: "Shahid4u", name: "Shahid4u", language: "ar",
         base: "https://shahid4u.com", mirrors: &["https://shahid4u.net", "https://shahid4u.cc"], search: &["/?s={q}", "/search?q={q}"], watch: &["/watch/", ""], verified: false },
-    ProviderSpec { internal: "Cimalight", name: "Cimalight", language: "ar",
+    ProviderSpec { kind: ProviderKind::Generic, internal: "Cimalight", name: "Cimalight", language: "ar",
         base: "https://cimalight.com", mirrors: &[], search: &["/?s={q}", "/search?q={q}"], watch: &["/watch/", ""], verified: false },
-    ProviderSpec { internal: "cinemana", name: "Cinemana", language: "ar",
+    ProviderSpec { kind: ProviderKind::Generic, internal: "cinemana", name: "Cinemana", language: "ar",
         base: "https://cinemana.shabakaty.com", mirrors: &[], search: &["/search?q={q}", "/?s={q}"], watch: &["/watch/", ""], verified: false },
-    ProviderSpec { internal: "HiAnime", name: "HiAnime", language: "en",
+    ProviderSpec { kind: ProviderKind::Api, internal: "HiAnime", name: "HiAnime", language: "en",
         base: "https://hianime.fm", mirrors: &[], search: &["/search?keyword={q}", "/search?q={q}"], watch: &[""], verified: true },
-    ProviderSpec { internal: "AnimeGG", name: "AnimeGG", language: "en",
+    ProviderSpec { kind: ProviderKind::Generic, internal: "AnimeGG", name: "AnimeGG", language: "en",
         base: "https://www.animegg.org", mirrors: &[], search: &["/search?q={q}"], watch: &[""], verified: true },
-    ProviderSpec { internal: "GogoAnime", name: "GogoAnime", language: "en",
+    ProviderSpec { kind: ProviderKind::Generic, internal: "GogoAnime", name: "GogoAnime", language: "en",
         base: "https://gogoanime.by", mirrors: &[], search: &["/?s={q}"], watch: &["/watch/", ""], verified: true },
-    ProviderSpec { internal: "Reanime", name: "Reanime", language: "en",
+    ProviderSpec { kind: ProviderKind::Generic, internal: "Reanime", name: "Reanime", language: "en",
         base: "https://reanime.cz", mirrors: &[], search: &["/search?q={q}"], watch: &[""], verified: true },
-    ProviderSpec { internal: "SuperStream", name: "SuperStream", language: "en",
+    ProviderSpec { kind: ProviderKind::Generic, internal: "SuperStream", name: "SuperStream", language: "en",
         base: "https://www.showbox.media", mirrors: &[], search: &["/search?q={q}", "/?s={q}"], watch: &["/watch/", ""], verified: false },
 ];
 
@@ -1037,6 +1066,7 @@ fn provider_client() -> Result<reqwest::Client, String> {
         return Ok(c.clone());
     }
     let client = reqwest::Client::builder()
+        .redirect(safe_redirect_policy())
         .timeout(Duration::from_secs(6))
         .connect_timeout(Duration::from_secs(2500))
         .pool_max_idle_per_host(32)
@@ -1054,6 +1084,9 @@ async fn fetch_page(url: &str) -> Result<String, String> {
 }
 
 async fn fetch_page_ref(url: &str, referer: Option<&str>) -> Result<String, String> {
+    if !is_public_http_url(url) {
+        return Err("Refused non-public URL".to_string());
+    }
     // Embed hosts frequently drop the first connection ("remote end
     // closed"); a GET is idempotent, so one retry rescues servers
     // that would otherwise be dropped from the hunt entirely.
@@ -2583,8 +2616,25 @@ fn extract_streamtape_html(html: &str, url: &str, internal: &str) -> Vec<Provide
 /// extractor (exact host, then mirror label), falling back to the
 /// generic chain miner. Returns direct streams ONLY — an empty
 /// result means this server does not play, never an embed fallback.
+/// Media container named by the URL path itself (query stripped),
+/// CloudStream ExtractorLink-style: such a URL is already direct.
+fn direct_media_kind(url: &str) -> Option<&'static str> {
+    let path = url.split(['?', '#']).next().unwrap_or(url)
+        .to_ascii_lowercase();
+    for ext in [".m3u8", ".mp4", ".webm", ".mkv", ".mov", ".ts"] {
+        if path.ends_with(ext) {
+            return Some(&ext[1..]);
+        }
+    }
+    None
+}
+
 async fn load_extractor(url: &str, internal: &str,
                         referer: Option<&str>) -> Vec<ProviderStream> {
+    if direct_media_kind(url).is_some() {
+        return vec![direct_stream(internal, "Direct", url.to_string(),
+            None, referer.unwrap_or(url))];
+    }
     if let Some(spec) = extractor_for(url) {
         let found = match spec.name {
             "YouTube" => extract_youtube(url, internal).await,
@@ -3223,6 +3273,7 @@ fn anim3rb_client() -> Result<reqwest::Client, String> {
         return Ok(c.clone());
     }
     let client = reqwest::Client::builder()
+        .redirect(safe_redirect_policy())
         .timeout(Duration::from_secs(5))
         .connect_timeout(Duration::from_millis(2500))
         .pool_max_idle_per_host(8)
@@ -3398,7 +3449,7 @@ async fn anim3rb_search_inner(
 
 /// Search a curated provider across its base + mirror domains.
 async fn spec_search(spec: &ProviderSpec, query: &str) -> Result<Vec<ProviderResult>, String> {
-    if spec.internal == "Anim3rb" {
+    if spec.kind == ProviderKind::Livewire {
         match anim3rb_search(query).await {
             Ok(r) if !r.is_empty() => return Ok(r),
             Ok(_) => {}
@@ -4268,6 +4319,7 @@ fn proxy_client() -> &'static reqwest::Client {
     static CLIENT: OnceLock<reqwest::Client> = OnceLock::new();
     CLIENT.get_or_init(|| {
         reqwest::Client::builder()
+            .redirect(safe_redirect_policy())
             .timeout(Duration::from_secs(30))
             .connect_timeout(Duration::from_secs(8))
             .pool_max_idle_per_host(16)
@@ -6297,5 +6349,46 @@ mod tests {
         assert!(!version_newer("1.2.9", "1.3.0"));
         assert!(!version_newer("1.3.0", "1.3.0"));
         assert!(version_newer("v2.0", "1.9.9"));
+    }
+    #[test]
+    fn provider_adapter_kinds_are_explicit() {
+        // v1.7.5 compatibility foundation: every curated spec
+        // declares how it talks to its site; dispatch is by kind,
+        // never by internal-name string matching.
+        assert_eq!(spec_of("Anim3rb").unwrap().kind, ProviderKind::Livewire);
+        assert_eq!(spec_of("HiAnime").unwrap().kind, ProviderKind::Api);
+        assert_eq!(spec_of("Wecima").unwrap().kind, ProviderKind::Generic);
+        assert_eq!(PROVIDERS.len(), 20);
+        assert!(PROVIDERS.iter().all(|p| !p.search.is_empty()
+            || p.kind == ProviderKind::Livewire));
+    }
+
+    #[test]
+    fn direct_media_urls_skip_html_extraction() {
+        assert_eq!(direct_media_kind("https://cdn.example/v/master.m3u8?tok=1"),
+            Some("m3u8"));
+        assert_eq!(direct_media_kind("https://cdn.example/movie.MP4"), Some("mp4"));
+        assert_eq!(direct_media_kind("https://doodstream.com/e/abc123"), None);
+        // A query value naming a file is not a direct stream.
+        assert_eq!(direct_media_kind("https://x.example/watch?file=a.mp4"), None);
+    }
+
+    #[test]
+    fn redirect_guard_refuses_private_hosts() {
+        // The policy itself is reqwest plumbing; its decision fn is
+        // is_public_http_url, exercised here for the redirect cases:
+        // loopback/LAN/link-local/credential authorities refused,
+        // ordinary public mirrors and CDNs allowed.
+        for bad in ["http://127.0.0.1:8080/admin", "http://192.168.1.1/",
+                    "http://10.0.0.5/x", "http://169.254.169.254/latest",
+                    "http://localhost:47829/", "https://user:pass@evil.example/",
+                    "http://[::1]/", "ftp://files.example/x"] {
+            assert!(!is_public_http_url(bad), "{bad}");
+        }
+        for good in ["https://wecima.cc/watch/1",
+                     "https://productionresultssa3.blob.core.windows.net/a.zip",
+                     "http://cdn.example.net:8080/v.mp4"] {
+            assert!(is_public_http_url(good), "{good}");
+        }
     }
 }
