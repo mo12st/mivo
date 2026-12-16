@@ -386,7 +386,7 @@ const STR = {
     subLoaded:"Subtitles loaded",subFail:"Could not load subtitles.",noDubSource:"No source with that dubbing was found; keeping current audio.",
     serversCount:(n)=>`${n} server${n===1?"":"s"}`,onlyOriginal:"Only original audio was found for this title.",
     searchingDub:"Searching for that dubbing… will switch automatically when found.",searchingDubAll:"Searching all servers for dubbing in every language…",searchDubbingBtn:"Search all servers for dubbing",
-    readyChecking:"Checking sources…",readyReady:"Ready to play",readyNone:"No stream found yet",readyStreams:(n)=>`${n} stream${n===1?"":"s"}`,readyBest:(q)=>`best ${q}p`,readyFor:(l)=>`For ${l}`,readySubsChecking:"subtitles checking…",readySubsNone:"no subtitles found yet",
+    readyChecking:"Checking sources…",readyReady:"Ready to play",readyNone:"No stream found yet",readyStreams:(n)=>`${n} stream${n===1?"":"s"}`,readyBest:(q)=>`best ${q}p`,readyFor:(l)=>`For ${l}`,readySubsChecking:"subtitles checking…",readySubsNone:"no subtitles found yet",egyptianMovies:"Egyptian Movies",egyptianSeries:"Egyptian Series",dubbingLabel:"Dubbing",dubChecking:"checking…",dubOnlyOriginal:"only original audio found",dubAvailable:"available",
     dubPickHint:"Pick any dubbing — Mivo searches every server and plugin for it and switches automatically.",dubSearchTag:"search",dubFoundTag:(n)=>`${n} server${n===1?"":"s"}`,
     dlAskTitle:"Download — choose quality",dlAskSeason:(n)=>`Download season — ${n} episodes`,dlQuality:"Quality",dlSize:"Size",dlSizeApprox:"approx.",dlSizeUnknown:"size unknown",dlPerEp:"per episode",dlTotal:"total",dlEpisodesN:(n)=>`${n} episodes`,dlAlreadyN:(n)=>`${n} already downloaded`,dlStart:"Start download",dlStartSeason:(n)=>`Download ${n} episodes`,dlProbing:"Checking sizes…",dlBest:"Best available",dlSeasonBtn:"Download season",dlQueuedSeason:(n)=>`Queued ${n} episodes for download`,dlNoQuality:"No downloadable quality found yet — servers are still being searched.",
     subKey:"OpenSubtitles API key",subKeyHelp:"Optional. Arabic subtitles work without a key; a free OpenSubtitles key is only a fallback.",
@@ -561,7 +561,7 @@ const STR = {
     subLoaded:"اتحمّلت الترجمة",subFail:"مقدرناش نحمّل الترجمة.",noDubSource:"ملقيناش مصدر بالدبلجة دي؛ هنكمل بالصوت الحالي.",
     serversCount:(n)=>`${n} سيرفر`,onlyOriginal:"الصوت الأصلي بس هو اللي لقيناه للعمل ده.",
     searchingDub:"بندور على الدبلجة دي… هنبدل تلقائيًا أول ما نلاقيها.",searchingDubAll:"بندور في كل السيرفرات على دبلجة بكل اللغات…",searchDubbingBtn:"دور في كل السيرفرات على دبلجة",
-    readyChecking:"بندور في المصادر…",readyReady:"جاهز للتشغيل",readyNone:"لسه ملقيناش بث",readyStreams:(n)=>`${n} بث`,readyBest:(q)=>`أفضل جودة ${q}p`,readyFor:(l)=>`لـ ${l}`,readySubsChecking:"بندور على ترجمة…",readySubsNone:"لسه ملقيناش ترجمة",
+    readyChecking:"بندور في المصادر…",readyReady:"جاهز للتشغيل",readyNone:"لسه ملقيناش بث",readyStreams:(n)=>`${n} بث`,readyBest:(q)=>`أفضل جودة ${q}p`,readyFor:(l)=>`لـ ${l}`,readySubsChecking:"بندور على ترجمة…",readySubsNone:"لسه ملقيناش ترجمة",egyptianMovies:"أفلام مصرية",egyptianSeries:"مسلسلات مصرية",dubbingLabel:"الدبلجة",dubChecking:"بندور…",dubOnlyOriginal:"الصوت الأصلي بس اللي اتلقى",dubAvailable:"متاحة",
     dubPickHint:"اختار أي دبلجة — Mivo هيدور عليها في كل السيرفرات والبلجنز ويبدل تلقائيًا.",dubSearchTag:"بحث",dubFoundTag:(n)=>`${n} سيرفر`,
     dlAskTitle:"تنزيل — اختار الجودة",dlAskSeason:(n)=>`تنزيل الموسم — ${n} حلقة`,dlQuality:"الجودة",dlSize:"الحجم",dlSizeApprox:"تقريبًا",dlSizeUnknown:"الحجم غير معروف",dlPerEp:"للحلقة",dlTotal:"الإجمالي",dlEpisodesN:(n)=>`${n} حلقة`,dlAlreadyN:(n)=>`${n} متنزلة بالفعل`,dlStart:"ابدأ التنزيل",dlStartSeason:(n)=>`نزّل ${n} حلقة`,dlProbing:"بنتأكد من الأحجام…",dlBest:"أفضل جودة متاحة",dlSeasonBtn:"تنزيل الموسم",dlQueuedSeason:(n)=>`اتحطت ${n} حلقة في قائمة التنزيل`,dlNoQuality:"لسه ملقيناش جودة قابلة للتنزيل — البحث في السيرفرات لسه شغال.",
     subKey:"مفتاح OpenSubtitles API",subKeyHelp:"اختياري. الترجمة العربي شغالة من غير مفتاح؛ مفتاح OpenSubtitles المجاني احتياطي بس.",
@@ -662,6 +662,17 @@ const DEFAULT_GOOGLE_CLIENT_SECRET = ["GOCSPX-J", "AFkMjwGg", "3UrtbsvL", "FYFdt
 // there are NO Rust settings invokes at all (commands deregistered
 // Rust-side too); settings live and die in localStorage only.
 // All subtitle/dub languages (ISO 639-1, English, native, dub keywords)
+
+// Extra interface languages: core chrome/navigation/player strings.
+// Anything not translated here falls back to English in t() — never
+// a raw key. Arabic stays the only RTL language.
+STR.fr = { home:"Accueil",discover:"Découvrir",movies:"Films",tv:"Séries",anime:"Anime",library:"Bibliothèque",history:"Historique",downloads:"Téléchargements",extensions:"Extensions",settings:"Réglages",guest:"Invité",localProfile:"Profil local",profile:"Profil",searchPh:"Rechercher films, séries, anime…",featured:"À la une",watchNow:"Regarder",moreDetails:"Plus de détails",addLib:"Ajouter à la bibliothèque",inLib:"Dans la bibliothèque",seeAll:"Tout voir",trending:"Tendances",popMovies:"Films populaires",popTv:"Séries populaires",animeColl:"Collection anime",recent:"Ajouts récents",recommended:"Recommandé pour vous",contWatch:"Continuer à regarder",back:"Retour",play:"Lecture",watchTrailer:"Bande-annonce",playTrailer:"Lire la bande-annonce",favorite:"Favori",myList:"Ma liste",watchlist:"À regarder",favorites:"Favoris",overview:"Aperçu",details:"Détails",episodes:"Épisodes",season:(n)=>n===0?"Spéciaux":`Saison ${n}`,episodeN:(n)=>`Épisode ${n}`,movie:"Film",series:"Série",download:"Télécharger",cancel:"Annuler",retry:"Réessayer",loading:"Chargement…",audioSubs:"Audio et sous-titres",audio:"Audio / Doublage",subtitles:"Sous-titres",dubOriginal:"Audio original",subOff:"Désactivé",readyChecking:"Vérification des sources…",readyReady:"Prêt à lire",readyNone:"Aucun flux pour l'instant",readyStreams:(n)=>`${n} flux`,readyBest:(q)=>`meilleur ${q}p`,readyFor:(l)=>`Pour ${l}`,egyptianMovies:"Films égyptiens",egyptianSeries:"Séries égyptiennes",dubbingLabel:"Doublage",dubChecking:"vérification…",dubOnlyOriginal:"audio original uniquement",dubAvailable:"disponible",nextServer:"Serveur suivant",sources:"Sources",skipIntro:"Passer l'intro",skipRecap:"Passer le résumé",skipEnding:"Passer le générique",ifaceLang:"Langue de l'interface",ifaceLangBody:"L'arabe passe toute l'interface de droite à gauche.",general:"Général",playback:"Lecture",language:"Langue",about:"À propos",moreLike:"Titres similaires",castCrew:"Personnages et casting",trailersExtras:"Bandes-annonces et bonus",watchedList:"Vu",markWatched:"Marquer comme vu",notInterested:"Pas intéressé",resume:"Reprendre",remove:"Retirer",all:"Tout",genre:"Genre",anyYear:"Toute année",anyRating:"Toute note",mostPop:"Plus populaires",topRated:"Mieux notés",newest:"Plus récents",reset:"Réinitialiser",titles:(n)=>`${n} titre${n===1?"":"s"}`,noMatch:"Aucun titre ne correspond",clearFilters:"Effacer les filtres",rails:{} };
+STR.es = { home:"Inicio",discover:"Descubrir",movies:"Películas",tv:"Series",anime:"Anime",library:"Biblioteca",history:"Historial",downloads:"Descargas",extensions:"Extensiones",settings:"Ajustes",guest:"Invitado",localProfile:"Perfil local",profile:"Perfil",searchPh:"Buscar películas, series, anime…",featured:"Destacado",watchNow:"Ver ahora",moreDetails:"Más detalles",addLib:"Añadir a la biblioteca",inLib:"En la biblioteca",seeAll:"Ver todo",trending:"Tendencias",popMovies:"Películas populares",popTv:"Series populares",animeColl:"Colección de anime",recent:"Añadido recientemente",recommended:"Recomendado para ti",contWatch:"Seguir viendo",back:"Atrás",play:"Reproducir",watchTrailer:"Ver tráiler",playTrailer:"Reproducir tráiler",favorite:"Favorito",myList:"Mi lista",watchlist:"Por ver",favorites:"Favoritos",overview:"Resumen",details:"Detalles",episodes:"Episodios",season:(n)=>n===0?"Especiales":`Temporada ${n}`,episodeN:(n)=>`Episodio ${n}`,movie:"Película",series:"Serie",download:"Descargar",cancel:"Cancelar",retry:"Reintentar",loading:"Cargando…",audioSubs:"Audio y subtítulos",audio:"Audio / Doblaje",subtitles:"Subtítulos",dubOriginal:"Audio original",subOff:"Desactivado",readyChecking:"Comprobando fuentes…",readyReady:"Listo para reproducir",readyNone:"Aún no hay transmisión",readyStreams:(n)=>`${n} transmisión${n===1?"":"es"}`,readyBest:(q)=>`mejor ${q}p`,readyFor:(l)=>`Para ${l}`,egyptianMovies:"Películas egipcias",egyptianSeries:"Series egipcias",dubbingLabel:"Doblaje",dubChecking:"comprobando…",dubOnlyOriginal:"solo audio original",dubAvailable:"disponible",nextServer:"Servidor siguiente",sources:"Fuentes",skipIntro:"Saltar intro",skipRecap:"Saltar resumen",skipEnding:"Saltar final",ifaceLang:"Idioma de la interfaz",ifaceLangBody:"El árabe cambia toda la interfaz a derecha a izquierda.",general:"General",playback:"Reproducción",language:"Idioma",about:"Acerca de",moreLike:"Más como esto",castCrew:"Personajes y reparto",trailersExtras:"Tráileres y extras",watchedList:"Visto",markWatched:"Marcar como visto",notInterested:"No me interesa",resume:"Continuar",remove:"Quitar",all:"Todo",genre:"Género",anyYear:"Cualquier año",anyRating:"Cualquier nota",mostPop:"Más populares",topRated:"Mejor valorados",newest:"Más recientes",reset:"Restablecer",titles:(n)=>`${n} título${n===1?"":"s"}`,noMatch:"Ningún título coincide",clearFilters:"Borrar filtros",rails:{} };
+STR.de = { home:"Start",discover:"Entdecken",movies:"Filme",tv:"Serien",anime:"Anime",library:"Bibliothek",history:"Verlauf",downloads:"Downloads",extensions:"Erweiterungen",settings:"Einstellungen",guest:"Gast",localProfile:"Lokales Profil",profile:"Profil",searchPh:"Filme, Serien, Anime suchen…",featured:"Empfohlen",watchNow:"Jetzt ansehen",moreDetails:"Mehr Details",addLib:"Zur Bibliothek",inLib:"In der Bibliothek",seeAll:"Alle ansehen",trending:"Im Trend",popMovies:"Beliebte Filme",popTv:"Beliebte Serien",animeColl:"Anime-Sammlung",recent:"Neu hinzugefügt",recommended:"Für dich empfohlen",contWatch:"Weiter ansehen",back:"Zurück",play:"Abspielen",watchTrailer:"Trailer ansehen",playTrailer:"Trailer abspielen",favorite:"Favorit",myList:"Meine Liste",watchlist:"Merkliste",favorites:"Favoriten",overview:"Übersicht",details:"Details",episodes:"Episoden",season:(n)=>n===0?"Specials":`Staffel ${n}`,episodeN:(n)=>`Episode ${n}`,movie:"Film",series:"Serie",download:"Herunterladen",cancel:"Abbrechen",retry:"Erneut versuchen",loading:"Laden…",audioSubs:"Audio & Untertitel",audio:"Audio / Synchronisation",subtitles:"Untertitel",dubOriginal:"Originalton",subOff:"Aus",readyChecking:"Quellen werden geprüft…",readyReady:"Bereit zum Abspielen",readyNone:"Noch kein Stream gefunden",readyStreams:(n)=>`${n} Stream${n===1?"":"s"}`,readyBest:(q)=>`bestes ${q}p`,readyFor:(l)=>`Für ${l}`,egyptianMovies:"Ägyptische Filme",egyptianSeries:"Ägyptische Serien",dubbingLabel:"Synchronisation",dubChecking:"wird geprüft…",dubOnlyOriginal:"nur Originalton gefunden",dubAvailable:"verfügbar",nextServer:"Nächster Server",sources:"Quellen",skipIntro:"Intro überspringen",skipRecap:"Rückblick überspringen",skipEnding:"Abspann überspringen",ifaceLang:"Oberflächensprache",ifaceLangBody:"Arabisch stellt die ganze Oberfläche auf Rechts-nach-Links um.",general:"Allgemein",playback:"Wiedergabe",language:"Sprache",about:"Info",moreLike:"Ähnliche Titel",castCrew:"Figuren & Besetzung",trailersExtras:"Trailer & Extras",watchedList:"Gesehen",markWatched:"Als gesehen markieren",notInterested:"Nicht interessiert",resume:"Fortsetzen",remove:"Entfernen",all:"Alle",genre:"Genre",anyYear:"Jedes Jahr",anyRating:"Jede Bewertung",mostPop:"Beliebteste",topRated:"Bestbewertet",newest:"Neueste",reset:"Zurücksetzen",titles:(n)=>`${n} Titel`,noMatch:"Keine Treffer",clearFilters:"Filter löschen",rails:{} };
+STR.tr = { home:"Ana Sayfa",discover:"Keşfet",movies:"Filmler",tv:"Diziler",anime:"Anime",library:"Kütüphane",history:"Geçmiş",downloads:"İndirilenler",extensions:"Eklentiler",settings:"Ayarlar",guest:"Misafir",localProfile:"Yerel profil",profile:"Profil",searchPh:"Film, dizi, anime ara…",featured:"Öne Çıkan",watchNow:"Şimdi İzle",moreDetails:"Daha Fazla Ayrıntı",addLib:"Kütüphaneye Ekle",inLib:"Kütüphanede",seeAll:"Tümünü Gör",trending:"Gündemdekiler",popMovies:"Popüler Filmler",popTv:"Popüler Diziler",animeColl:"Anime Koleksiyonu",recent:"Yeni Eklenenler",recommended:"Senin İçin Önerilenler",contWatch:"İzlemeye Devam Et",back:"Geri",play:"Oynat",watchTrailer:"Fragmanı İzle",playTrailer:"Fragmanı Oynat",favorite:"Favori",myList:"Listem",watchlist:"İzleme Listesi",favorites:"Favoriler",overview:"Genel Bakış",details:"Ayrıntılar",episodes:"Bölümler",season:(n)=>n===0?"Özel Bölümler":`Sezon ${n}`,episodeN:(n)=>`Bölüm ${n}`,movie:"Film",series:"Dizi",download:"İndir",cancel:"İptal",retry:"Tekrar Dene",loading:"Yükleniyor…",audioSubs:"Ses ve Altyazı",audio:"Ses / Dublaj",subtitles:"Altyazı",dubOriginal:"Orijinal ses",subOff:"Kapalı",readyChecking:"Kaynaklar kontrol ediliyor…",readyReady:"Oynatmaya hazır",readyNone:"Henüz yayın bulunamadı",readyStreams:(n)=>`${n} yayın`,readyBest:(q)=>`en iyi ${q}p`,readyFor:(l)=>`${l} için`,egyptianMovies:"Mısır Filmleri",egyptianSeries:"Mısır Dizileri",dubbingLabel:"Dublaj",dubChecking:"kontrol ediliyor…",dubOnlyOriginal:"yalnızca orijinal ses bulundu",dubAvailable:"mevcut",nextServer:"Sonraki sunucu",sources:"Kaynaklar",skipIntro:"İntroyu Atla",skipRecap:"Özeti Atla",skipEnding:"Kapanışı Atla",ifaceLang:"Arayüz dili",ifaceLangBody:"Arapça tüm arayüzü sağdan sola yapar.",general:"Genel",playback:"Oynatma",language:"Dil",about:"Hakkında",moreLike:"Benzerleri",castCrew:"Karakterler ve Oyuncular",trailersExtras:"Fragmanlar ve Ekstralar",watchedList:"İzlendi",markWatched:"İzlendi olarak işaretle",notInterested:"İlgilenmiyorum",resume:"Devam Et",remove:"Kaldır",all:"Tümü",genre:"Tür",anyYear:"Herhangi bir yıl",anyRating:"Herhangi bir puan",mostPop:"En popüler",topRated:"En yüksek puanlı",newest:"En yeni",reset:"Sıfırla",titles:(n)=>`${n} başlık`,noMatch:"Eşleşen başlık yok",clearFilters:"Filtreleri temizle",rails:{} };
+const UI_LANGS = [["en","English"],["ar","العربية"],["fr","Français"],["es","Español"],["de","Deutsch"],["tr","Türkçe"]];
+const uiLocale = () => ({ar:"ar-EG",fr:"fr-FR",es:"es-ES",de:"de-DE",tr:"tr-TR"}[settings.lang] || "en-GB");
+
 const LANGS=[
 ["ar","Arabic","العربية","arabic|مدبلج|دبلجة"],["en","English","English","english"],
 ["fr","French","Français","french|français|francais|vf"],["es","Spanish","Español","spanish|español|espanol|castellano|latino"],
@@ -756,7 +767,7 @@ const googleCreds = () => settings.googleClientId
   ? { clientId: settings.googleClientId, clientSecret: settings.googleClientSecret || null }
   : { clientId: DEFAULT_GOOGLE_CLIENT_ID, clientSecret: DEFAULT_GOOGLE_CLIENT_SECRET };
 const t = (k) => (STR[settings.lang] || STR.en)[k] ?? STR.en[k] ?? k;
-const railTitle = (x) => (STR[settings.lang] || STR.en).rails[x] || x;
+const railTitle = (x) => (STR[settings.lang]?.rails?.[x]) || STR.en.rails[x] || x;
 const kindLabel = (i) => (i.media_type === "series" ? t("series") : t("movie"));
 const isAnime = (i) => i.genres?.includes("Animation");
 
@@ -1497,7 +1508,7 @@ function renderSide() {
   const item = ([k, i]) => { const active = k === "downloads" ? downloadsList.filter((d) => d.status === "downloading" || d.status === "queued").length : 0;
     return `<button class="ni ${view === k ? "on" : ""}" data-a="nav" data-to="${k}" ${c ? `data-tip="${esc(t(k))}"` : ""}>${ic(i)}<span class="lbl">${t(k)}</span>${active ? `<span class="cnt">${active}</span>` : ""}</button>`; };
   $("#side").innerHTML = `
-    <div class="brand"><img class="brand-gem" src="logo-${accentKey()}.png" alt="Mivo"></div>
+    <div class="brand" aria-label="Mivo"><img class="brand-gem" src="logo-${accentKey()}.png" alt=""><span class="wordmark">m<span class="wm-i">i</span>vo</span></div>
     <nav class="nav">${NAV.map(item).join("")}</nav>
     <div class="sp"></div>
     <nav class="nav">${[["extensions","puzzle"],["settings","settings"]].map(item).join("")}</nav>`;
@@ -1753,6 +1764,10 @@ const titleLogoHtml = (i, active = true) => {
   const [first, ...rest] = cands;
   return `<img class="dlogo spot-logo" loading="${active ? "eager" : "lazy"}" decoding="async" fetchpriority="${active ? "high" : "low"}" src="${esc(first)}" alt="${esc(i.title)}" data-fallbacks="${esc(JSON.stringify(rest))}" onload="this.classList.add('ok')" onerror="imgFallback(this)"><h1 class="logo-fallback" hidden>${esc(i.title)}</h1>`;
 };
+// Hover actions for any poster/thumb anywhere (related cards,
+// list rows, history, recommendations): play + add-to-list appear
+// over the artwork on hover/focus, same as the main cards.
+const hoverActs = (i) => i?.id ? `<span class="hov-acts"><button class="rb hov-play" data-a="watch" data-id="${esc(i.id)}" aria-label="${esc(t("watchNow"))}" title="${esc(t("watchNow"))}">${ic("play")}</button>${wlBtn(i)}</span>` : "";
 const wlBtn = (i) => { const on = inList(i.id);
   return `<button class="rb ${on ? "on" : ""}" data-a="wl" data-id="${esc(i.id)}" aria-label="${on ? t("inLib") : t("addLib")}" aria-pressed="${on}">${ic(on ? "check" : "plus")}</button>`; };
 const watchedBtn = (i) => { const on = inWatched(i.id);
@@ -1824,7 +1839,7 @@ function card(i, matchPct) {
       <div class="mid"><button class="rb" data-a="watch" data-id="${esc(i.id)}"${seAttr} aria-label="${t("watchNow")}">${ic("play")}</button></div>
       <div class="bot"><div class="bmeta">${i.rating ? `${ic("star","f")}${esc(i.rating)}` : ""}<span>${esc(i.year || "")}</span></div>
       <div class="acts"><button class="btn p sm" data-a="watch" data-id="${esc(i.id)}"${seAttr}>${ic("play")}${t("play")}</button><button class="btn s sm ${inList(i.id) ? "on" : ""}" data-a="wl" data-id="${esc(i.id)}" aria-pressed="${inList(i.id)}">${ic(inList(i.id) ? "check" : "plus")}${inList(i.id) ? t("inLib") : t("addLib")}</button></div></div></div>${progressBar(prog)}</div>
-    <div class="cap"><b>${esc(i.title)}</b>${se ? `<small class="seq-line">${esc(se.relationKind === "sequel" && se.sequelOfSeason ? t("sequelToSeason")(se.sequelOfSeason) : t("originalSeason"))}</small>` : ""}<span>${prog
+    <div class="cap"><b>${esc(settings.lang === "ar" && i.ar_title ? i.ar_title : i.title)}</b>${se ? `<small class="seq-line">${esc(se.relationKind === "sequel" && se.sequelOfSeason ? t("sequelToSeason")(se.sequelOfSeason) : t("originalSeason"))}</small>` : ""}<span>${prog
       ? `${t("resume")}${prog.label ? " · " + esc(prog.label) : ""} · ${fmtTime(prog.pos)}${prog.dur ? " · " + t("timeLeft")(fmtTime(Math.max(0, prog.dur - prog.pos))) : ""}`
       : se ? `${esc(i.year || "")} · ${esc(t("season")(se.season))}${se.count ? " · " + t("episodesCount")(se.count) : ""}`
       : `${esc(i.year || "")} · ${kindLabel(i)}`}</span></div></div>`;
@@ -2261,11 +2276,53 @@ const monthEntries = (d) => historyList().filter((h) => {
   return x.getFullYear() === d.getFullYear() && x.getMonth() === d.getMonth();
 });
 const monthLabel = (d) => d.toLocaleDateString(
-  settings.lang === "ar" ? "ar-EG" : "en-GB", { month: "long", year: "numeric" });
+  uiLocale(), { month: "long", year: "numeric" });
 
 // ---------- views ----------
 const railItems = (title) => home?.rails.find((r) => r.title === title)?.items || [];
 let homePersonalToken = 0;
+
+// Egyptian movies & series were missing from the catalogue rails
+// (Cinemeta top/genre lists barely surface them). These ids were
+// verified against Cinemeta meta (country: Egypt); artwork comes
+// from metahub by id with the normal fallback chain, full details
+// load on open, and Play hunts the Arabic sources like any title.
+// No ratings are invented here — details fills the real one in.
+const EGYPTIAN = [
+  // [imdb, english title, arabic title, year, type]
+  ["tt10935956","Kira & El Gin","كيرة والجن","2022","movie"],
+  ["tt4840206","Sons of Rizk","ولاد رزق","2015","movie"],
+  ["tt10151260","Sons of Rizk 2","ولاد رزق 2","2019","movie"],
+  ["tt3461252","The Blue Elephant","الفيل الأزرق","2014","movie"],
+  ["tt10443808","The Passage","الممر","2019","movie"],
+  ["tt0417202","Tito","تيتو","2004","movie"],
+  ["tt1459040","Ibrahim Labyad","إبراهيم الأبيض","2009","movie"],
+  ["tt1764141","Cairo 678","678","2010","movie"],
+  ["tt0425321","The Yacoubian Building","عمارة يعقوبيان","2006","movie"],
+  ["tt8805486","El-Badlah","البدلة","2018","movie"],
+  ["tt1423961","Morgan Ahmed Morgan","مرجان أحمد مرجان","2007","movie"],
+  ["tt0424986","The Headmaster","الناظر","2000","movie"],
+  ["tt0389340","Upper Egyptian in the American University","صعيدي في الجامعة الأمريكية","1998","movie"],
+  ["tt0051390","Cairo Station","باب الحديد","1958","movie"],
+  ["tt6968492","Kalabsh","كلبش","","series"],
+  ["tt7302168","Raafat Al Haggan","رأفت الهجان","","series"],
+  ["tt7962956","Al Helmeya Nights","ليالي الحلمية","","series"],
+  ["tt3705688","El Mal We El Banon","المال والبنون","","series"],
+  ["tt6221482","Nelly and Sherihan","نيللي وشريهان","2016","series"],
+  ["tt3882622","Women's Jail","سجن النسا","","series"],
+  ["tt5616368","El Saba Wassaya","السبع وصايا","","series"],
+  ["tt5044186","Masrah Masr","مسرح مصر","","series"],
+  ["tt12323880","Zelzal","زلزال","","series"],
+];
+const egyptianItems = (type) => EGYPTIAN.filter((e) => e[4] === type).map(([id, title, ar, year]) => ({
+  id, title, ar_title: ar, year: year || null, media_type: type,
+  kind: type === "series" ? "Series" : "Movie", rating: null, overview: null,
+  poster_url: `https://images.metahub.space/poster/medium/${id}/img`,
+  backdrop_url: `https://images.metahub.space/background/medium/${id}/img`,
+  genres: [], cast: [], runtime: null, trailer_youtube_id: null, logo_url: null,
+  directors: [], writers: [], country: "Egypt", language: "Arabic",
+  awards: null, status: null, released: null, episodes: [] }));
+
 function vHome() {
   const t0 = performance.now();
   renderLog(`home build start items=${allItems.length}`);
@@ -2324,10 +2381,14 @@ function vHome() {
     + add(t("recent"), recent, { all: "discover" })
     + add(railTitle("Action Movies"), railItems("Action Movies"), { all: "movies", genre: "Action" });
   // Lazy placeholders: header only, no skeleton cards, max 6.
+  const egMovies = egyptianItems("movie"), egSeries = egyptianItems("series");
+  mergeItems([...egMovies, ...egSeries]);
+  const egyptRails = Carousel(t("egyptianMovies"), egMovies, { all: "movies", cap: 8 })
+    + Carousel(t("egyptianSeries"), egSeries, { all: "tv", cap: 8 });
   const lazy = LAZY_RAILS.slice(0, 6).map((r) => `<section class="rail lazy-rail" data-title="${esc(r.title)}" data-type="${r.type}" data-genre="${esc(r.genre)}">
         <div class="rh"><h2>${esc(railTitle(r.title))}</h2></div></section>`).join("");
   phaseLog(`home core build ${Math.round(performance.now() - t0)}ms rails=${railCount} personal=${hasSignals ? "deferred" : "none"}`);
-  return html + body + lazy;
+  return html + body + egyptRails + lazy;
 }
 // Chunked personalized fill: each sync phase is timed and separated
 // by a main-thread yield so heartbeat/timeout timers always run.
@@ -2956,7 +3017,7 @@ function paintResults() {
     ? Empty("search", t("noMatch"), t("noMatchBody"), `<button class="btn p sm" data-a="reset">${t("clearFilters")}</button>`)
     : D.mode === "grid" ? Grid(a)
     : entries.map((i) => `<div class="lrow" data-a="open" data-id="${esc(i.id)}" data-type="${esc(i.media_type)}"${i._seasonEntry ? ` data-season="${i._seasonEntry.season}"` : ""}>
-        <div class="th">${art(i)}</div><div class="tx"><b>${esc(i.title)}</b>${i._seasonEntry ? `<small class="seq-line">${esc(i._seasonEntry.relationKind === "sequel" && i._seasonEntry.sequelOfSeason ? t("sequelToSeason")(i._seasonEntry.sequelOfSeason) : t("originalSeason"))}</small>` : ""}
+        <div class="th">${art(i)}${hoverActs(i)}</div><div class="tx"><b>${esc(i.title)}</b>${i._seasonEntry ? `<small class="seq-line">${esc(i._seasonEntry.relationKind === "sequel" && i._seasonEntry.sequelOfSeason ? t("sequelToSeason")(i._seasonEntry.sequelOfSeason) : t("originalSeason"))}</small>` : ""}
         <div style="margin-top:3px">${meta(i)}</div><p>${esc(i.overview || "")}</p></div>
         ${wlBtn(i)}<button class="btn p sm" data-a="watch" data-id="${esc(i.id)}"${i._seasonEntry ? ` data-season="${i._seasonEntry.season}"` : ""}>${ic("play")}${t("watchNow")}</button></div>`).join("")) + tail;
   if (viewEl && keepScroll) viewEl.scrollTop = keepScroll;
@@ -3062,7 +3123,7 @@ function resetExplore() {
 const fmtDate = (x) => {
   if (!x) return "";
   const d = new Date(x);
-  return isNaN(d) ? String(x).slice(0, 10) : d.toLocaleDateString(settings.lang === "ar" ? "ar-EG" : "en-GB", { day: "numeric", month: "short", year: "numeric" });
+  return isNaN(d) ? String(x).slice(0, 10) : d.toLocaleDateString(uiLocale(), { day: "numeric", month: "short", year: "numeric" });
 };
 const watchedEps = (item) => new Set((item.episodes || [])
   .filter((e) => isEpWatched(item, e))
@@ -4359,7 +4420,7 @@ const relatedCardHtml = (i) => `
   <div class="rel-card" tabindex="0" role="button" data-a="open" data-id="${esc(i.id)}"
     data-type="${esc(i.media_type || "movie")}"
     aria-label="${esc(i.title)} · ${esc(relationLabel(i._relationKind))} · ${esc(t("independentWork"))}">
-    <span class="rel-th">${art(i)}<span class="rel-bdg">${esc(relationLabel(i._relationKind))}</span></span>
+    <span class="rel-th">${art(i)}${hoverActs(i)}<span class="rel-bdg">${esc(relationLabel(i._relationKind))}</span></span>
     <span class="rel-tx"><b>${esc(i.title)}</b>
     <small>${[i.year, i.format || kindLabel(i),
       i.episodesTotal ? t("episodesCount")(i.episodesTotal) : null,
@@ -4748,7 +4809,7 @@ function vProfile() {
   const history = recent.length ? `<div class="rh"><h2>${t("recentHistory")}</h2>
       <div class="ra"><button class="btn g sm" data-a="nav" data-to="history">${t("seeAll")}</button></div></div>
     ${recent.map(({ item: i, at }) => `<div class="row">
-      <div class="th" data-a="open" data-id="${esc(i.id)}" data-type="${esc(i.media_type)}" style="cursor:pointer">${art(i, true)}${progressBar(progressFor(i, null))}</div>
+      <div class="th" data-a="open" data-id="${esc(i.id)}" data-type="${esc(i.media_type)}" style="cursor:pointer">${art(i, true)}${hoverActs(i)}${progressBar(progressFor(i, null))}</div>
       <div class="tx"><b>${esc(i.title)}</b><small>${kindLabel(i)}${i.year ? " · " + esc(i.year) : ""}${i.episode_label ? " · " + esc(i.episode_label) : ""}${at ? " · " + esc(fmtDate(at)) : ""}</small></div>
       <button class="btn p sm" data-a="watch" data-id="${esc(i.id)}">${ic("play")}${t("resume")}</button></div>`).join("")}`
     : Empty("clock", t("histEmpty"), t("histEmptyBody"),
@@ -4810,7 +4871,7 @@ function vHistory() {
     ${[t("today"), t("yesterday"), t("earlier")].map((g) => {
       const a = hist.filter((h) => grpOf(h.at) === g);
       return a.length ? `<div class="rh" style="margin-top:28px"><h2>${g}</h2></div>${a.map(({ item: i }) => `
-        <div class="row"><div class="th" data-a="open" data-id="${esc(i.id)}" data-type="${esc(i.media_type)}" style="cursor:pointer">${art(i, true)}${progressBar(progressFor(i, null))}</div>
+        <div class="row"><div class="th" data-a="open" data-id="${esc(i.id)}" data-type="${esc(i.media_type)}" style="cursor:pointer">${art(i, true)}${hoverActs(i)}${progressBar(progressFor(i, null))}</div>
         <div class="tx"><b>${esc(i.title)}</b><small>${kindLabel(i)}${i.year ? " · " + esc(i.year) : ""}${i.episode_label ? " · " + esc(i.episode_label) : ""}${progressFor(i, null) ? " · " + fmtTime(progressFor(i, null).pos) : ""}</small></div>
         <button class="btn p sm" data-a="watch" data-id="${esc(i.id)}">${ic("play")}${t("resume")}</button>
         <button class="ib" data-a="rmhist" data-id="${esc(i.id)}" data-ep="${esc(i.episode_label || "")}" aria-label="${t("remove")}">${ic("x")}</button></div>`).join("")}` : "";
@@ -4872,7 +4933,7 @@ function vTaste() {
     ${recent.length ? `<div class="rh"><h2>${t("recentActivity")}</h2>
       <div class="ra"><button class="btn g sm" data-a="nav" data-to="history">${t("seeAll")}</button></div></div>
       ${recent.map(({ item: i, at }) => `<div class="row">
-        <div class="th" data-a="open" data-id="${esc(i.id)}" data-type="${esc(i.media_type)}" style="cursor:pointer">${art(i, true)}${progressBar(progressFor(i, null))}</div>
+        <div class="th" data-a="open" data-id="${esc(i.id)}" data-type="${esc(i.media_type)}" style="cursor:pointer">${art(i, true)}${hoverActs(i)}${progressBar(progressFor(i, null))}</div>
         <div class="tx"><b>${esc(i.title)}</b><small>${kindLabel(i)}${i.episode_label ? " · " + esc(i.episode_label) : ""}${at ? " · " + esc(fmtDate(at)) : ""}</small></div>
         <button class="btn p sm" data-a="watch" data-id="${esc(i.id)}">${ic("play")}${t("resume")}</button></div>`).join("")}` : ""}
   </div>`;
@@ -4889,7 +4950,7 @@ function wrappedData() {
   return { aff, month, entries, st, arch, wd, bucket };
 }
 const weekdayLabel = (d) => new Date(2024, 0, 7 + d).toLocaleDateString(
-  settings.lang === "ar" ? "ar-EG" : "en-GB", { weekday: "long" });
+  uiLocale(), { weekday: "long" });
 const bucketLabel = (b) => t(["morning", "afternoon", "evening", "night"][b]);
 
 function vWrapped() {
@@ -4941,7 +5002,7 @@ function vWrapped() {
       <div class="pnl"><h3>${t("topTitlesEnjoyed")}</h3>
         ${st.topTitles.slice(0, 5).map(({ item: i, eps, sessions }) =>
           `<div class="mini-row" data-a="open" data-id="${esc(i.id)}" data-type="${esc(i.media_type)}">
-            <span class="th">${art(i)}</span>
+            <span class="th">${art(i)}${hoverActs(i)}</span>
             <span class="tx"><b>${esc(i.title)}</b><small>${[
               eps ? t("episodesCount")(eps) : "",
               sessions > 1 ? t("sessionsCount")(sessions) : "",
@@ -5744,7 +5805,7 @@ function updateRow() {
   else if (info) desc = `${info.update_available
       ? t("updateAvailable")(info.latest_version)
       : t("upToDate")(info.current_version)} · ${t("currentVersion")(info.current_version)}`
-    + (u.at ? ` · ${t("lastChecked")(new Date(u.at).toLocaleString(settings.lang === "ar" ? "ar-EG" : "en"))}` : "");
+    + (u.at ? ` · ${t("lastChecked")(new Date(u.at).toLocaleString(uiLocale()))}` : "");
   const btns = `<button class="btn s sm" data-a="check-updates" ${checking ? "disabled" : ""}>${esc(checking ? t("checkingUpdates") : t("checkUpdates"))}</button>`
     + (info?.update_available && info.download_url
       ? `<button class="btn p sm" data-a="update-now">${esc(t("updateNow"))}</button>` : "");
@@ -5966,7 +6027,7 @@ function settingsSection(sec, version, platform) {
   if (sec === "general") {
     groups = sGroup([
       sRow(t("ifaceLang"), t("ifaceLangBody"),
-        sSeg("lang", [["en", "English"], ["ar", "العربية"]])),
+        sSelect("lang", UI_LANGS)),
       sRow(t("startup"), "", sSelect("startup",
         [["home", t("home")], ["discover", t("discover")], ["library", t("library")]])),
       sRow(t("sidebarCollapsed"), t("sidebarCollapsedBody"), sToggle("collapsed", t("sidebarCollapsed"))),
@@ -6724,10 +6785,22 @@ function readinessInner(item, episode) {
     : checking
       ? `<span class="ready-dot"></span><b>${t("readyChecking")}</b>`
       : `<span class="ready-dot"></span><b>${t("readyNone")}</b>`;
+  // Dubbing availability is stated plainly and only from verified
+  // candidates: found dubs are named, "only original" is claimed
+  // only after the hunt finished, and while it runs it says
+  // checking — never a dub that was not actually found.
+  const dubKinds = sum.audio.filter((a) => a.kind !== "original");
+  const dubTxt = dubKinds.length
+    ? `<span class="ready-chip dub-on">${esc(t("dubbingLabel"))}: ${dubKinds
+        .map((a) => esc(langName(a.kind))).join(" · ")} ✓</span>`
+    : checking
+      ? `<span class="ready-chip">${esc(t("dubbingLabel"))}: ${esc(t("dubChecking"))}</span>`
+      : sum.ready
+        ? `<span class="ready-chip">${esc(t("dubbingLabel"))}: ${esc(t("dubOnlyOriginal"))}</span>`
+        : "";
   const chips = [
     ...sum.qualities.slice(0, 4).map((q) => `<span class="ready-chip">${q}p</span>`),
-    ...sum.audio.map((a) => `<span class="ready-chip">${esc(a.kind === "original"
-        ? t("dubOriginal") : langName(a.kind) + " dub")}</span>`),
+    dubTxt,
   ].join("");
   const subTxt = subLangs.length
     ? `<span class="ready-subs">${t("subtitles")}: ${subLangs.slice(0, 6)
@@ -7310,7 +7383,7 @@ function watchSideHtml(item, episode) {
     ? `<p class="src-note">${t("loading")}</p>`
     : sim.slice(0, 10).map((i) => `<div class="watch-rec" tabindex="0" role="button"
         data-a="open" data-id="${esc(i.id)}" data-type="${esc(i.media_type)}">
-        <span class="watch-rec-th">${art(i)}</span>
+        <span class="watch-rec-th">${art(i)}${hoverActs(i)}</span>
         <span class="tx"><b>${esc(i.title)}</b>
         <small>${kindLabel(i)}${i.year ? " · " + esc(i.year) : ""}${i.rating ? " · ★ " + esc(i.rating) : ""}</small>
         ${i.genres?.length ? `<small>${esc(i.genres.slice(0, 3).join(" · "))}</small>` : ""}</span></div>`).join("");
@@ -9839,6 +9912,7 @@ document.addEventListener("change", async (e) => {
     saveSettings();
     logEvent(`setting ${el.dataset.k} = ${settings[el.dataset.k]}`);
     if (el.dataset.k === "reducedMotion") applyAppearance();
+    if (el.dataset.k === "lang") { applyLang(); render(); }
   }
   if (el.dataset.a === "sel") { settings[el.dataset.k] = ["spoilers","fullscreenOnPlay","smartDownloads","deleteWatched","skipIntro","autoplayNext"].includes(el.dataset.k) ? el.value === "on" : el.value; saveSettings(); }
 });
