@@ -3241,6 +3241,83 @@
     if (current) { current.current = true; current.inStream = true; }
     return [...byQuality.values()].sort((a, b) => b.quality - a.quality);
   }
+
+  // Episode metadata/art enrichment (v1.8.12): AniList items arrive
+  // with synthetic "Episode N" rows and no stills, and Cinemeta
+  // sometimes repeats one series image for every episode. These
+  // pure helpers merge real per-episode rows (AniList
+  // streamingEpisodes / Jikan / TVMaze) without ever replacing a
+  // real title or a distinct still that is already present.
+  const genericEpisodeName = (name, episode) => {
+    const n = String(name || "").trim();
+    return !n || new RegExp(`^(episode|ep\\.?|الحلقة)\\s*${episode}$`, "i").test(n);
+  };
+  function streamingEpisodeRow(row) {
+    const raw = String(row?.title || "").replace(/\s+/g, " ").trim();
+    if (!raw) return null;
+    let episode = null, name = null, m = null;
+    if ((m = raw.match(/^s(\d+)[:.\s-]*e(\d+)\s*[-–—:]\s*(.+)$/i))) {
+      episode = +m[2]; name = m[3];
+    } else if ((m = raw.match(/^(?:episode|ep\.?|#)\s*(\d+)\s*[-–—:]\s*(.+)$/i))) {
+      episode = +m[1]; name = m[2];
+    } else if ((m = raw.match(/^(.+?)\s*[-–—]\s*(?:episode|ep\.?)\s*(\d+)$/i))) {
+      name = m[1]; episode = +m[2];
+    } else return null; // unnumbered rows cannot be mapped safely
+    name = String(name || "").trim();
+    if (!episode || episode < 1) return null;
+    return { season: 1, episode,
+      name: genericEpisodeName(name, episode) ? null : name,
+      thumbnail_url: row.thumbnail || row.thumbnail_url || null };
+  }
+  function episodeArtNeeds(episodes, item = {}) {
+    const eps = Array.isArray(episodes) ? episodes : [];
+    const counts = new Map();
+    for (const e of eps)
+      if (e?.thumbnail_url) counts.set(e.thumbnail_url, (counts.get(e.thumbnail_url) || 0) + 1);
+    let missingArt = 0, genericNames = 0, missingOverview = 0;
+    for (const e of eps) {
+      const own = e.thumbnail_url && e.thumbnail_url !== item.poster_url
+        && e.thumbnail_url !== item.backdrop_url
+        && (counts.get(e.thumbnail_url) || 0) < 3;
+      if (!own) missingArt++;
+      if (genericEpisodeName(e.name, e.episode)) genericNames++;
+      if (!e.overview) missingOverview++;
+    }
+    return { total: eps.length, missingArt, genericNames, missingOverview,
+      needed: eps.length > 0 && (missingArt > 0 || genericNames > 0) };
+  }
+  function mergeEpisodeMetadata(episodes, rows, item = {}) {
+    const eps = (Array.isArray(episodes) ? episodes : []).map((e) => ({ ...e }));
+    const byKey = new Map();
+    for (const r of rows || []) {
+      const season = +r?.season || 0, episode = +r?.episode || 0;
+      if (episode < 1) continue;
+      const key = season + ":" + episode;
+      const prev = byKey.get(key) || {};
+      byKey.set(key, { ...prev, ...Object.fromEntries(
+        Object.entries(r).filter(([, v]) => v != null && v !== "")) });
+    }
+    const counts = new Map();
+    for (const e of eps)
+      if (e.thumbnail_url) counts.set(e.thumbnail_url, (counts.get(e.thumbnail_url) || 0) + 1);
+    let changed = 0;
+    for (const e of eps) {
+      const r = byKey.get((+e.season || 0) + ":" + (+e.episode || 0));
+      if (!r) continue;
+      const before = JSON.stringify(e);
+      if (r.name && genericEpisodeName(e.name, e.episode)) e.name = r.name;
+      const ownThumb = e.thumbnail_url && e.thumbnail_url !== item.poster_url
+        && e.thumbnail_url !== item.backdrop_url
+        && (counts.get(e.thumbnail_url) || 0) < 3;
+      if (r.thumbnail_url && !ownThumb) e.thumbnail_url = r.thumbnail_url;
+      if (r.overview && !e.overview) e.overview = r.overview;
+      if (r.released && !e.released) e.released = r.released;
+      if (r.rating != null && !(+e.rating > 0)) e.rating = r.rating;
+      if (r.runtime && !e.runtime) e.runtime = r.runtime;
+      if (JSON.stringify(e) !== before) changed++;
+    }
+    return { episodes: eps, changed };
+  }
   function overviewPlan(text, limit = 360) {
     const clean = String(text || "").replace(/\s+/g, " ").trim();
     if (clean.length <= limit) return { text: clean, collapsed: clean, needsToggle: false };
@@ -3293,6 +3370,7 @@
     classifyStreamResponse, validateHlsPlaylist, validateDashManifest,
     sanitizeStreamHeaders, headerContextKey, candidateState, mapBounded, isNonTransientFailure, syncConsentGate, currentAnimeSeason, seasonAnimeTitle,
     heroScore, selectHeroes, mergePagedItems, filterSeasonCatalog, overviewPlan, qualityOptions,
+    genericEpisodeName, streamingEpisodeRow, episodeArtNeeds, mergeEpisodeMetadata,
     normalizeTrackLanguages, formatErrorDiagnostic,
     createDedupedTaskPool, PLAYBACK_METRICS_VERSION,
     sanitizePlaybackMetrics, recordPlaybackMetric,

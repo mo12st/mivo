@@ -4047,8 +4047,13 @@ function episodesHtml(item, season, currentEp = null) {
     const thBig = th && th.includes("/w185.") ? th.replace("/w185.", "/w342.") : null;
     // No fallback to series art (that is the duplicate); without an
     // own still, a distinct designed placeholder per episode.
-    return art({ id: "", title: th ? (e.name || item.title) : `E${e.episode} · ${e.name || item.title}`,
-      year: null, genres: [], backdrop_url: th, poster_url: null, logo_url: null }, true, false, false, idx < 8, thBig); };
+    const generic = ORCH?.genericEpisodeName
+      ? ORCH.genericEpisodeName(e.name, e.episode) : !e.name;
+    return art({ id: "", title: th ? (e.name || item.title)
+        : generic ? `${item.title} · E${e.episode}` : e.name,
+      year: th ? null : `S${e.season} · E${e.episode}`, genres: [],
+      backdrop_url: th, poster_url: null, logo_url: null },
+      true, false, false, idx < 8, thBig); };
   return `<div class="ep-list">${eps.map((e, epIdx) => {
     const label = `S${e.season} E${e.episode}`;
     const isWatched = seen.has(label);
@@ -4063,11 +4068,132 @@ function episodesHtml(item, season, currentEp = null) {
       <span class="en">${e.episode}</span>
       <span class="th">${epArt(e, epIdx)}<span class="pl2">${ic("play")}</span>${progressBar(progressFor(item, e))}</span>
       <span class="tx"><span class="eh"><b>${esc(e.name || t("episodeN")(e.episode))}</b>${+e.rating > 0 ? `<span class="rt3">★ ${esc(e.rating)}</span>` : ""}</span>
-      <small>S${e.season} · E${e.episode}${e.released ? " · " + esc(fmtDate(e.released)) : ""}</small>
+      <small>S${e.season} · E${e.episode}${e.released ? " · " + esc(fmtDate(e.released)) : ""}${e.runtime ? " · " + esc(e.runtime) : ""}</small>
       ${e.overview ? `<p class="${settings.spoilers && !isWatched ? "spo" : ""}">${esc(e.overview)}</p>` : ""}</span>
       <span class="ea">${pill}<button class="ib epfav ${favEp ? "on" : ""}" data-a="ep-fav" data-season="${e.season}" data-ep="${e.episode}" aria-pressed="${favEp}" aria-label="${favEp ? t("unfavEpisode") : t("favEpisode")}" title="${favEp ? t("unfavEpisode") : t("favEpisode")}">${ic("heart")}</button><button class="ib epw ${isWatched ? "on" : ""}" data-a="ep-watched" data-season="${e.season}" data-ep="${e.episode}" aria-pressed="${isWatched}" aria-label="${isWatched ? t("unmarkEpWatched") : t("markEpWatched")}" title="${isWatched ? t("unmarkEpWatched") : t("markEpWatched")}">${ic(isWatched ? "check" : "eye")}</button><button class="ib" data-a="epdl" data-season="${e.season}" data-ep="${e.episode}" aria-label="${t("downloadEp")}" title="${t("downloadEp")}">${ic("download")}</button></span>
     </div>`;
   }).join("")}</div>`;
+}
+// Episode art/metadata enrichment (v1.8.12): AniList rows are
+// synthetic ("Episode N", no still) and Cinemeta sometimes repeats
+// one series image for every episode, so the list was red
+// placeholders. Real per-episode rows are fetched behind Details
+// from AniList streamingEpisodes (title + thumbnail), Jikan
+// (anime title/aired/score) and TVMaze (still/summary/airdate),
+// merged by ORCH.mergeEpisodeMetadata — a real title or distinct
+// still already present is never replaced, and nothing is invented
+// when every source is empty. Cached 7 days per work.
+const episodeArtTried = new Set();
+async function episodeRowsAniList(item) {
+  const m = String(item.id || "").match(/^anilist:(\d+)$/);
+  if (!m) return [];
+  const data = await anilistRaw(
+    "query ($id: Int) { Media(id: $id, type: ANIME) { streamingEpisodes { title thumbnail } } }",
+    { id: +m[1] }, "episode-art");
+  return (data?.Media?.streamingEpisodes || [])
+    .map((r) => ORCH.streamingEpisodeRow(r)).filter(Boolean);
+}
+async function episodeRowsJikan(item) {
+  const seasons = [...new Set((item.episodes || []).map((e) => e.season))];
+  // A MAL entry is one cour; only map it onto a single-season list.
+  if (seasons.length !== 1 || seasons[0] !== 1 || !isLikelyAnime(item)) return [];
+  let malId = item.mal_id || null;
+  if (!malId) { try { malId = (await malLookup(item))?.malId || null; } catch { /* no MAL id */ } }
+  if (!malId) return [];
+  const rows = [];
+  for (let page = 1; page <= 5; page++) {
+    const j = await malFetchJson(
+      `https://api.jikan.moe/v4/anime/${malId}/episodes?page=${page}`);
+    for (const e of j?.data || []) {
+      const name = e.title && !/^episode\s*\d+$/i.test(e.title) ? e.title : null;
+      rows.push({ season: 1, episode: e.mal_id, name,
+        released: e.aired || null,
+        rating: typeof e.score === "number" ? e.score : null });
+    }
+    if (!j?.pagination?.has_next_page || rows.length >= item.episodes.length) break;
+  }
+  return rows;
+}
+async function episodeRowsTvMaze(item) {
+  let show = null;
+  if (/^tt\d+$/.test(item.id)) {
+    show = await malFetchJson("https://api.tvmaze.com/lookup/shows?imdb=" + item.id);
+  } else {
+    show = await malFetchJson("https://api.tvmaze.com/singlesearch/shows?q="
+      + encodeURIComponent(item.romajiTitle || item.title));
+    const year = parseInt(String(show?.premiered || "").slice(0, 4), 10) || null;
+    if (!show?.id || malTitleScore(item, [show.name], year, show.type) < 70)
+      return [];
+  }
+  if (!show?.id) return [];
+  const rows = await malFetchJson(`https://api.tvmaze.com/shows/${show.id}/episodes`);
+  const list = (rows || []).filter((e) => e.number >= 1);
+  const maxSeason = Math.max(0, ...list.map((e) => e.season || 0));
+  // An AniList entry is one season renumbered from S1: TVMaze's S1
+  // is only that season when the show has one season, or the title
+  // itself names the season (then that season maps onto S1).
+  const named = ORCH?.explicitSeasonOf ? ORCH.explicitSeasonOf(item.title) : null;
+  const single = [...new Set((item.episodes || []).map((e) => e.season))].length === 1;
+  let mapSeason = null;
+  if (String(item.id).startsWith("anilist:") && single) {
+    if (named) mapSeason = named;
+    else if (maxSeason > 1) return [];
+  }
+  return list
+    .filter((e) => mapSeason == null || e.season === mapSeason)
+    .map((e) => ({ season: mapSeason == null ? e.season : 1,
+      episode: e.number,
+      name: e.name && !/^episode\s*\d+$/i.test(e.name) ? e.name : null,
+      overview: e.summary ? e.summary.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim() : null,
+      thumbnail_url: e.image?.medium || e.image?.original || null,
+      released: e.airdate || null,
+      rating: typeof e.rating?.average === "number" ? e.rating.average : null,
+      runtime: e.runtime ? e.runtime + " min" : null }));
+}
+async function loadEpisodeArt(item = currentItem) {
+  if (!item?.episodes?.length || !ORCH?.episodeArtNeeds) return;
+  if (!ORCH.episodeArtNeeds(item.episodes, item).needed) return;
+  const key = normHistId(item.id) + "|" + item.episodes.length + "|"
+    + [...new Set(item.episodes.map((e) => e.season))].join(",");
+  if (episodeArtTried.has(key)) return;
+  episodeArtTried.add(key);
+  let rows = null;
+  const cache = store("mivo-episode-art-cache", {});
+  const hit = cache[key];
+  if (hit?.rows?.length && Date.now() - hit.at < 7 * 86400000) rows = hit.rows;
+  else {
+    const settled = await Promise.allSettled([
+      episodeRowsAniList(item), episodeRowsJikan(item), episodeRowsTvMaze(item)]);
+    // Merge priority: TVMaze < Jikan < AniList, so an AniList
+    // streaming thumbnail/title wins while Jikan/TVMaze still fill
+    // aired/score/summary gaps AniList does not carry.
+    rows = [settled[2], settled[1], settled[0]]
+      .flatMap((r) => r.status === "fulfilled" ? r.value : []);
+    if (rows.length) {
+      const next = { ...cache, [key]: { at: Date.now(), rows } };
+      const keys = Object.keys(next);
+      if (keys.length > 60) for (const k of keys.slice(0, keys.length - 60)) delete next[k];
+      try { localStorage.setItem("mivo-episode-art-cache", JSON.stringify(next)); }
+      catch { /* quota: session merge still applies */ }
+    }
+  }
+  if (!rows?.length) return;
+  const merged = ORCH.mergeEpisodeMetadata(item.episodes, rows, item);
+  if (!merged.changed) return;
+  item.episodes = merged.episodes;
+  phaseLog(`episode-art ${item.id} enriched=${merged.changed}/${item.episodes.length}`);
+  if (currentItem?.id !== item.id) return;
+  const box = document.getElementById("episodes");
+  if (box) {
+    const season = view === "watch" ? (watchCtx?.season ?? selSeason) : selSeason;
+    box.innerHTML = episodesHtml(item, season,
+      view === "watch" ? watchCtx?.episode : null);
+    scheduleArtwork(box);
+  }
+  if (view === "watch" && watchCtx?.item?.id === item.id) {
+    const info = document.getElementById("watch-info");
+    if (info) info.innerHTML = watchInfoHtml(item, watchCtx.episode);
+  }
 }
 // Trailer / OP / ED window: playback stays inside this modal
 // window — never fullscreen, never the dedicated player. User
@@ -9728,6 +9854,7 @@ function enterWatch(item, episode) {
   $("#view").scrollTop = 0;
   syncWatchRect();
   enrichWatch(watchCtx.gen);
+  loadEpisodeArt(item);
 }
 // Put the (single) player into a presentation mode. Internal
 // switches (source/dub/quality/next-episode) keep the same mode.
@@ -11936,8 +12063,8 @@ async function render() {
   v.scrollTop = targetScroll;
   if (targetScroll) requestAnimationFrame(() => { v.scrollTop = targetScroll; });
   v.onscroll = null;
-  if (view === "details") { setupSpy(); loadCastPhotos(); loadMalBox(); loadImdbRating(); loadCharacters(); loadRelated(); loadAnimeThemes(); startReadiness(currentItem, detailsPlayTarget); }
-  if (view === "season") { loadRelated(); loadMalBox(); loadImdbRating(); loadSeasonExtras(); loadAnimeThemes(); startReadiness(currentItem, seasonPlayTarget); }
+  if (view === "details") { setupSpy(); loadCastPhotos(); loadMalBox(); loadImdbRating(); loadCharacters(); loadRelated(); loadAnimeThemes(); loadEpisodeArt(currentItem); startReadiness(currentItem, detailsPlayTarget); }
+  if (view === "season") { loadRelated(); loadMalBox(); loadImdbRating(); loadSeasonExtras(); loadAnimeThemes(); loadEpisodeArt(currentItem); startReadiness(currentItem, seasonPlayTarget); }
   if (view === "works") loadWorks();
   if (view === "library" || view === "profile") loadCastPhotos();
   if (view === "downloads") refreshDownloads();

@@ -1596,3 +1596,30 @@ Season catalog no longer shows AniList's capped pageInfo.total
 as "50 of 5000 titles"; past the cap only the loaded count shows.
 Also v1810 tests were missing from the npm test list and are now
 included. Proof of the visual fix is his PC screenshot.
+
+## v1.8.12 Episode art/metadata enrichment
+
+His screenshot: an AniList work's episode list was red
+placeholders titled "Episode N" — anilistItem synthesizes rows
+from the episode count with no still/overview, and Cinemeta
+sometimes repeats one series image for every episode (filtered
+as a duplicate, leaving the placeholder). Details/season/watch
+now run loadEpisodeArt behind the painted page when
+ORCH.episodeArtNeeds says art or real titles are missing:
+AniList streamingEpisodes (numbered title + thumbnail, parsed
+by ORCH.streamingEpisodeRow; unnumbered rows are dropped, never
+guessed), Jikan episodes (anime title/aired/score, single-season
+lists only), and TVMaze episodes (still/summary/airdate/runtime;
+IMDb lookup, or title search verified by score). Merge priority
+TVMaze < Jikan < AniList via ORCH.mergeEpisodeMetadata: generic
+names and missing/duplicate/series-art stills are filled, a real
+title or distinct still already present is never replaced, and
+exact season+episode keys mean a wrong-season row cannot land.
+AniList single-season lists refuse TVMaze S1 when the show has
+more seasons unless the title names its season (that season maps
+onto S1) — the Grand Blue wrong-season guard. Rows cache 7 days
+(mivo-episode-art-cache, 60 works); the episode list repaints in
+place. Honest limit: a work with no streamingEpisodes, no MAL
+episode titles and no TVMaze match keeps the designed placeholder
+(now series title + S/E label instead of "E1 · Episode 1") —
+nothing is invented. Proof is his PC screenshot.
