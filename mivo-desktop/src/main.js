@@ -547,7 +547,7 @@ const STR = {
     embedSubsNote:"Audio and subtitles are handled in the Mivo player.",allSourcesFailed:"All servers failed for this title.",notReleasedYet:(d)=>`This episode is not released yet — it airs ${d}.`,
     srcSummary:(tried,total,found,noDom)=>`Tried ${tried} of ${total} sources · ${found} found streams${noDom?` · ${noDom} with no known site`:""}`,
     srcStillSearching:"Still searching the rest in the background — new streams appear here.",
-    stQueued:"Queued",stSearching:"Searching…",stFound:(n)=>`Found ${n} stream${n===1?"":"s"}`,stNoResults:"No match for this title",stFailed:"Site did not respond",stNoDomain:"No known site domain",stGuessed:"guessed domain",stReady:"Ready to play",subAuto:"Arabic subtitles load automatically when available.",subSearching:"Searching subtitles…",currentState:"Current",
+    stQueued:"Queued",stSearching:"Searching…",stFound:(n)=>`Found ${n} stream${n===1?"":"s"}`,stNoResults:"No match for this title",stNoLinks:"Matched — no playable stream yet",stFailed:"Site did not respond",stNoDomain:"No known site domain",stGuessed:"guessed domain",stReady:"Ready to play",subAuto:"Arabic subtitles load automatically when available.",subSearching:"Searching subtitles…",currentState:"Current",
     skipIntro:"Skip Intro",skipRecap:"Skip Recap",skipEnding:"Skip Ending",skipIntroSet:"Skip Intro / Recap",skipIntroBody:"Show a skip button only during the real intro, recap or ending (exact AniSkip timings for anime). It never appears over a normal scene.",
     autoplayNext:"Autoplay next episode",autoplayNextBody:"Show a countdown at the end of an episode and start the next one automatically.",
     nextEpIn:(n)=>`Next episode in ${n}`,playNow:"Play now",nextEpisode:"Next episode",prevEpisode:"Previous episode",resumedAt:(x)=>`Resumed at ${x}`,timeLeft:(x)=>`${x} left`,
@@ -727,7 +727,7 @@ const STR = {
     embedSubsNote:"الصوت والترجمة من مشغل ميفو.",allSourcesFailed:"كل السيرفرات فشلت للعنوان ده.",notReleasedYet:(d)=>`الحلقة دي لسه منزلتش — هتنزل ${d}.`,
     srcSummary:(tried,total,found,noDom)=>`اتجرّب ${tried} من ${total} مصدر · ${found} لقوا روابط${noDom?` · ${noDom} من غير موقع معروف`:""}`,
     srcStillSearching:"لسه بندور في الباقي في الخلفية — الروابط الجديدة هتظهر هنا.",
-    stQueued:"في الانتظار",stSearching:"جارٍ البحث…",stFound:(n)=>`لقى ${n} رابط`,stNoResults:"مفيش نتيجة للعنوان ده",stFailed:"الموقع مردّش",stNoDomain:"مفيش دومين معروف للموقع",stGuessed:"دومين متخمّن",stReady:"جاهز للتشغيل",subAuto:"الترجمة العربي بتتحمّل تلقائيًا لو متاحة.",subSearching:"بندور على ترجمة…",currentState:"الحالي",
+    stQueued:"في الانتظار",stSearching:"جارٍ البحث…",stFound:(n)=>`لقى ${n} رابط`,stNoResults:"مفيش نتيجة للعنوان ده",stNoLinks:"لقى العمل — لسه مفيش سيرفر قابل للتشغيل",stFailed:"الموقع مردّش",stNoDomain:"مفيش دومين معروف للموقع",stGuessed:"دومين متخمّن",stReady:"جاهز للتشغيل",subAuto:"الترجمة العربي بتتحمّل تلقائيًا لو متاحة.",subSearching:"بندور على ترجمة…",currentState:"الحالي",
     skipIntro:"تخطي المقدمة",skipRecap:"تخطي الملخص",skipEnding:"تخطي النهاية",skipIntroSet:"تخطي المقدمة / الملخص",skipIntroBody:"إظهار زرار تخطي بس وقت المقدمة أو الملخص أو النهاية الحقيقية (توقيتات AniSkip الدقيقة للأنمي). عمره ما بيظهر على مشهد عادي.",
     autoplayNext:"تشغيل الحلقة التالية تلقائيًا",autoplayNextBody:"إظهار عدّ تنازلي في نهاية الحلقة وبدء الحلقة اللي بعدها تلقائيًا.",
     nextEpIn:(n)=>`الحلقة التالية خلال ${n}`,playNow:"شغّل دلوقتي",nextEpisode:"الحلقة التالية",prevEpisode:"الحلقة السابقة",resumedAt:(x)=>`كملنا من ${x}`,timeLeft:(x)=>`باقي ${x}`,
@@ -8119,22 +8119,24 @@ async function collectCandidatesInner(item, episode, run, opts = {}) {
   const dubChosen = (opts.dubLang || settings.dubLang) !== "original";
   const altTitles = [item.romajiTitle, item.nativeTitle]
     .filter((x) => x && x !== item.title);
-  const plainQueries = [
-    // Title-only first: Arabic/anime sites index the work title,
-    // so "Title 0 1" burned a full search timeout per provider
-    // before the query that actually returns pages.
-    clean,
-    episode ? `${item.title} ${episode.season} ${episode.episode}` : `${item.title} ${item.year || ""}`.trim(),
-    ...altTitles.map((x) => episode ? `${x} ${episode.episode}` : x),
-    want.slice(0, 4).join(" "),
-  ];
+  // Short core name first ("re zero"), then the full catalogue
+  // title: sites index the short name, and searching every source
+  // for "Re Zero Starting Life in Another World 1 2" read "No
+  // match" on 195 of 205 sources in his screenshot (v1.5.6).
+  const coreQ = ORCH?.coreTitle ? ORCH.coreTitle(item.title) : "";
+  const plainQueries = ORCH?.huntTitleQueries
+    ? ORCH.huntTitleQueries(item.title,
+        { season: episode?.season, episode: episode?.episode,
+          year: item.year, altTitles })
+    : [clean];
+  const dubBase = coreQ || clean;
   const dubQueries = [
-    `${clean} مدبلج`, `${clean} dubbed`,
+    `${dubBase} مدبلج`, `${dubBase} dubbed`,
     ...(() => { const dl = opts.dubLang || settings.dubLang;
       if (!dl || dl === "original") return [];
       const L = LANGS.find((l) => l[0] === dl);
-      return [`${clean} ${L?.[1] || dl} dub`, `${clean} ${L?.[2] || ""} dub`,
-        dl === "ar" ? `${clean} مدبلج عربي` : `${clean} ${dl} dubbed`];
+      return [`${dubBase} ${L?.[1] || dl} dub`, `${dubBase} ${L?.[2] || ""} dub`,
+        dl === "ar" ? `${dubBase} مدبلج عربي` : `${dubBase} ${dl} dubbed`];
     })(),
   ];
   // Dub queries first ONLY when a dub is actually chosen. They used
@@ -8162,10 +8164,14 @@ async function collectCandidatesInner(item, episode, run, opts = {}) {
     // phrase + right episode + right year win; wrong episode,
     // wrong year and stray sequel numbers are penalized, so the
     // hunt opens the right work's page first on every server.
+    // Score the visible title AND the URL slug: Arabic-titled
+    // cards still carry /re-zero-episode-2/ in the URL.
+    const gotTitles = [r.title,
+      ORCH?.resultSlugTitle ? ORCH.resultSlugTitle(r.url) : ""].filter(Boolean);
     const score = ORCH?.titleMatchScore
-      ? Math.max(...[item.title, ...altTitles].map((tt) =>
-          ORCH.titleMatchScore(tt, r.title,
-            { year: item.year, season: episode?.season, episode: episode?.episode })))
+      ? Math.max(...[item.title, ...altTitles].flatMap((tt) =>
+          gotTitles.map((gt) => ORCH.titleMatchScore(tt, gt,
+            { year: item.year, season: episode?.season, episode: episode?.episode }))))
       : want.filter((w) => norm(r.title).includes(w)).length * 3;
     return { r, score };
   }).filter((x) => x.score >= 4).sort((a, b) => b.score - a.score);
@@ -8260,7 +8266,7 @@ async function collectCandidatesInner(item, episode, run, opts = {}) {
     jobs.push((async () => {
       await laneGate(provIdx);
       setStatus(`cur:${prov.internalName}`, prov.name, "searching");
-      let found = 0, responded = false, dubFound = false, anyLinks = false;
+      let found = 0, responded = false, dubFound = false, anyLinks = false, matched = false;
       const seenPages = new Set();
       const runQuery = async (q) => {
         if (run.abandoned || seenPages.size >= 5) return;
@@ -8269,6 +8275,7 @@ async function collectCandidatesInner(item, episode, run, opts = {}) {
           { provider: prov.internalName, query: q }), Math.min(2600, Math.max(1800, settings.sourceTimeoutSec * 667))); } catch { /* failed */ }
         if (results) responded = true;
         const picks = pickResults(scoreResults(results), seenPages);
+        if (picks.length) matched = true;
         // Open the picked pages in PARALLEL: sequentially, a slow
         // top page (links fetch up to its full timeout) gated the
         // runner-up/dub page behind it, so the first stream waited
@@ -8311,7 +8318,8 @@ async function collectCandidatesInner(item, episode, run, opts = {}) {
         if (dubChosen && qi >= dubQueries.length - 1 && (found || anyLinks)) break;
       }
       setStatus(`cur:${prov.internalName}`, prov.name,
-        found ? "found" : responded ? "no-results" : "failed", { count: found });
+        found ? "found" : matched ? "no-links"
+          : responded ? "no-results" : "failed", { count: found });
     })().catch(() => setStatus(`cur:${prov.internalName}`, prov.name, "failed")));
   });
 
@@ -8339,18 +8347,21 @@ async function collectCandidatesInner(item, episode, run, opts = {}) {
       const ext = extQueue.shift();
       setStatus(`ext:${ext.internalName}`, ext.name, "searching",
         { guessed: ext.guessed, domain: ext.domain });
-      let found = 0, responded = false, dubFound = false, anyLinks = false;
+      let found = 0, responded = false, dubFound = false, anyLinks = false, matched = false;
       try {
-        const baseQ = episode ? `${clean} ${episode.season} ${episode.episode}` : clean;
+        // Plugins searched ONLY the full title + season/episode
+        // numbers before v1.5.6 — the exact query sites do not
+        // index. Core name first, full title second.
+        const baseQs = plainQueries.slice(0, 2);
         const wantDub = opts.dubLang || settings.dubLang;
         const extDubQ = [
-          ...(ext.language === "ar" || wantDub === "ar" ? [`${clean} مدبلج`]
+          ...(ext.language === "ar" || wantDub === "ar" ? [`${dubBase} مدبلج`]
             : ext.language === "en" || ext.language === wantDub
-              ? [`${clean} dubbed`] : []),
+              ? [`${dubBase} dubbed`] : []),
           ...(wantDub && wantDub !== "original" && ext.language === wantDub
-            ? [`${clean} ${LANGS.find((l) => l[0] === wantDub)?.[1] || wantDub} dub`] : [])];
-        const extQueries = wantDub && wantDub !== "original"
-          ? [...extDubQ, baseQ] : [baseQ, ...extDubQ];
+            ? [`${dubBase} ${LANGS.find((l) => l[0] === wantDub)?.[1] || wantDub} dub`] : [])];
+        const extQueries = [...new Set(wantDub && wantDub !== "original"
+          ? [...extDubQ, ...baseQs] : [...baseQs, ...extDubQ])];
         const seenPages = new Set();
         for (const q of extQueries) {
           if (run.abandoned) break;
@@ -8360,10 +8371,11 @@ async function collectCandidatesInner(item, episode, run, opts = {}) {
             { internal: ext.internalName, iconUrl: ext.iconUrl || null,
               domain: ext.domain, query: q }), Math.min(3500, settings.sourceTimeoutSec * 1000));
           if (results) responded = true;
+          const picks = pickResults(scoreResults(results), seenPages);
+          if (picks.length) matched = true;
           // Picked pages in parallel, same as curated providers:
           // the fastest page wins, not the slowest.
-          await Promise.all(pickResults(scoreResults(results), seenPages)
-            .map(async (pick) => {
+          await Promise.all(picks.map(async (pick) => {
             if (seenPages.size >= 4) return;
             seenPages.add(pick.r.url);
             const links = await withTimeout(invoke("provider_links_ext",
@@ -8383,7 +8395,8 @@ async function collectCandidatesInner(item, episode, run, opts = {}) {
         }
       } catch { /* failed */ }
       setStatus(`ext:${ext.internalName}`, ext.name,
-        found ? "found" : responded ? "no-results" : "failed",
+        found ? "found" : matched ? "no-links"
+          : responded ? "no-results" : "failed",
         { count: found, guessed: ext.guessed, domain: ext.domain });
     }
   };
@@ -9115,9 +9128,10 @@ function openCandidateSheet() {
   const stateLabel = (e) => e.state === "found" ? t("stFound")(e.count || 1)
     : e.state === "searching" ? t("stSearching")
     : e.state === "queued" ? t("stQueued")
+    : e.state === "no-links" ? t("stNoLinks")
     : e.state === "no-results" ? t("stNoResults")
     : e.state === "no-domain" ? t("stNoDomain") : t("stFailed");
-  const order = { found: 0, searching: 1, queued: 2, "no-results": 3, failed: 4, "no-domain": 5 };
+  const order = { found: 0, "no-links": 1, searching: 2, queued: 3, "no-results": 4, failed: 5, "no-domain": 6 };
   const wasOpen = $("#src-body details")?.open;
   const scroll = $(".modal")?.scrollTop || 0;
   const statusRows = [...entries].sort((a, b) =>

@@ -812,3 +812,22 @@ episodes" kept in `title`/`aria-label` with `aria-pressed` synced
 on click. Extra seasons scroll sideways inside the row (scrollbar
 hidden); `revealSeasonSelector` keeps the selected number visible
 by adjusting only the row's horizontal scroll, never the page.
+
+## v1.5.6 — sources panel: short-name hunt, honest matched state
+
+His Re:Zero S1E2 screenshot: "Tried 195 of 205 sources, 0 found
+streams", row after row of "No match for this title". Two causes,
+both in the hunt, not the sites: plugins searched only the full
+catalogue title plus season/episode numbers ("Re Zero Starting
+Life in Another World 1 2" — a query sites do not index), and the
+match gate rejected the short-name results sites do return
+("Re:Zero" covers 2/7 title tokens, score 2.9 < 4). Now
+`huntTitleQueries` leads with the core short name ("re zero",
+never a one-word generic core), `titleMatchScore` boosts a
+contiguous core-name phrase above the gate while season/episode
+penalties still sink the wrong season/episode, and results are
+scored by URL slug too (Arabic cards carry /re-zero-episode-2/).
+The panel also gained an honest "Matched — no playable stream
+yet" state, ranked near the top, instead of calling a matched
+work with unextractable servers "No match". Whether Re:Zero now
+plays is his machine's proof; no instant-play claim is made.

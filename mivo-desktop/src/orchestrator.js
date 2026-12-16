@@ -866,6 +866,58 @@
   // failure-streak cooldown, MMR diversity re-ranking, and failover
   // host interleaving. No I/O, no UI, no provider specifics.
   const titleTokens = (s) => normTitle(s).split(" ").filter(Boolean);
+  // Sites index the SHORT name ("Re:Zero"), not the catalogue's
+  // full "Re: Zero - Starting Life in Another World". The core is
+  // the part before a colon/dash subtitle, kept only when it is at
+  // least two tokens (a one-word core like "Mission" is generic).
+  function coreTitle(title) {
+    const raw = String(title || "").trim();
+    const all = titleTokens(raw);
+    // Accumulate separator parts: "Re: Zero - Starting..." has its
+    // colon INSIDE the short name, so the first part alone ("Re")
+    // is one token; "Re Zero" is the core. "Mission: Impossible"
+    // never qualifies (its only >=2-token prefix is the full title).
+    let acc = [];
+    for (const part of raw.split(/\s*[:\u2013\u2014]\s*|\s+-\s+/)) {
+      acc = acc.concat(titleTokens(part));
+      if (acc.length >= 2)
+        return acc.length < all.length ? acc.join(" ") : "";
+    }
+    return "";
+  }
+  // Hunt queries, best first: short core name before the full
+  // catalogue title (searching 195 sites for the 7-word title +
+  // season/episode numbers returned "no match" everywhere in his
+  // Re:Zero screenshot), then full title, episode and alt titles.
+  function huntTitleQueries(title, opts = {}) {
+    const clean = titleTokens(title).join(" ");
+    const core = coreTitle(title);
+    const ep = opts.episode, se = opts.season;
+    const out = [];
+    const push = (q) => { q = String(q || "").trim();
+      if (q && !out.includes(q)) out.push(q); };
+    if (core) push(core);
+    push(clean);
+    if (ep != null) {
+      if (core) push(`${core} ${ep}`);
+      push(`${clean} ${se ?? ""} ${ep}`.replace(/\s+/g, " ").trim());
+    } else if (opts.year) push(`${clean} ${opts.year}`);
+    for (const alt of opts.altTitles || [])
+      push(ep != null ? `${titleTokens(alt).join(" ")} ${ep}` : titleTokens(alt).join(" "));
+    const toks = titleTokens(title);
+    if (!core && toks.length > 4) push(toks.slice(0, 3).join(" "));
+    return out;
+  }
+  // Latin slug of a result URL: Arabic-titled cards ("\u0631\u064a\u0632\u064a\u0631\u0648")
+  // still carry /re-zero-episode-2/ in the URL, and that slug is
+  // matchable when the visible title is not.
+  function resultSlugTitle(url) {
+    try {
+      const path = new URL(String(url || "")).pathname;
+      const seg = path.split("/").filter(Boolean).pop() || "";
+      return decodeURIComponent(seg).replace(/[-_]+/g, " ").trim();
+    } catch { return ""; }
+  }
   function titleMatchScore(wantTitle, gotTitle, opts = {}) {
     const want = titleTokens(wantTitle), got = titleTokens(gotTitle);
     if (!want.length || !got.length) return -Infinity;
@@ -876,6 +928,18 @@
     // same words scattered across an unrelated page title.
     if (normTitle(gotTitle).includes(normTitle(wantTitle))) score += 3;
     else if (covered === want.length) score += 1;
+    // Short-name result for a long catalogue title: "Re Zero"
+    // covers only 2/7 tokens (score 2.9, below the hunt's >=4 gate,
+    // so every site read "No match"), yet the wanted title's
+    // opening name appearing as a contiguous phrase is a strong
+    // identity signal. Boost it above the gate but below an exact
+    // full-title match; season/episode penalties below still apply,
+    // so "Re Zero Season 2" sinks under the right season.
+    const core = coreTitle(wantTitle);
+    const coreToks = core ? core.split(" ") : want.slice(0, 2);
+    if (want.length >= 4 && coreToks.length >= 2
+        && normTitle(gotTitle).includes(coreToks.join(" ")))
+      score = Math.max(score, 6.5);
     const raw = String(gotTitle || "").toLowerCase();
     const year = parseInt(opts.year, 10) || 0;
     const years = [...raw.matchAll(/\b(19|20)\d{2}\b/g)].map((m) => +m[0]);
@@ -1956,7 +2020,8 @@
     relationGroup, groupRelatedWorks,
     normalizeSource, dedupeSources, createRegistry,
     selectSource, PlaybackSession, DEFAULT_POLICY,
-    titleMatchScore, bayesianRate, serverHealthScore,
+    titleMatchScore, coreTitle, huntTitleQueries, resultSlugTitle,
+    bayesianRate, serverHealthScore,
     mmrRerank, interleaveByHost,
     configFingerprint, discoveryCacheKey, summarizeReadiness, nextEpisodeOf,
     createFullscreenSequencer, createPlaybackSessions,
