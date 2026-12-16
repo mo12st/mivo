@@ -4349,6 +4349,9 @@ async function loadRelated() {
 
 async function vDetails(id, mediaType) {
   let item = byId(id);
+  // Movies need no episode resolution: start the hunt NOW, in
+  // parallel with the details fetch, not after it.
+  if (item && item.media_type !== "series") prefetchCandidates(item, null);
   if (invoke) {
     try {
       const det = await catalogDetails( { id, mediaType: mediaType || item?.media_type || "movie" });
@@ -6319,18 +6322,25 @@ const workKey = (item, episode) => `${item.id}:${episode ? episode.season + "x" 
 // re-searching hundreds of sources. Signed stream URLs expire, so
 // entries live 2 hours; the list is capped and pruned oldest-first.
 const CAND_TTL = 2 * 60 * 60 * 1000;
+// Stale-while-revalidate: a cached stream older than the TTL still
+// plays instantly (signed URLs often live far longer) while a fresh
+// hunt runs behind playback; if every stale candidate is dead the
+// existing one-shot fresh-hunt retry takes over. Beyond a day the
+// entry is dropped for real.
+const CAND_STALE_TTL = 24 * 60 * 60 * 1000;
 const candStore = () => store("mivo.candidateCache.v3", {});
 function loadPersistedCandidates(item, episode) {
   if (!settings.candidateCache) return null;
   const key = workKey(item, episode);
   const entry = candStore()[key];
   if (!entry?.candidates?.length) return null;
-  if (Date.now() - entry.at > CAND_TTL) return null;
+  if (Date.now() - entry.at > CAND_STALE_TTL) return null;
   const list = entry.candidates.filter(isPlayable);
   if (settings.streamUrl && item.id !== "__test__")
     list.unshift({ url: settings.streamUrl, kind: "direct", label: t("customStreamRow"),
       source: t("customStreamRow"), order: 0 });
-  return { candidates: rankCandidates(list, rememberedSource(item, episode)), at: entry.at };
+  return { candidates: rankCandidates(list, rememberedSource(item, episode)), at: entry.at,
+    stale: Date.now() - entry.at > CAND_TTL };
 }
 function persistCandidates(key, candidates) {
   if (!settings.candidateCache) return;
@@ -6338,14 +6348,19 @@ function persistCandidates(key, candidates) {
     const all = candStore();
     const now = Date.now();
     for (const k of Object.keys(all))
-      if (now - (all[k].at || 0) > CAND_TTL) delete all[k];
+      if (now - (all[k].at || 0) > CAND_STALE_TTL) delete all[k];
     // The custom-stream row depends on current settings; never persist it.
     all[key] = { at: now, candidates: candidates
-      .filter((c) => isPlayable(c) && c.url !== settings.streamUrl).slice(0, 30) };
+      .filter((c) => isPlayable(c) && c.url !== settings.streamUrl).slice(0, 20) };
     const keys = Object.keys(all).sort((a, b) => all[b].at - all[a].at);
-    for (const k of keys.slice(40)) delete all[k];
-    localStorage.setItem("mivo.candidateCache.v3", JSON.stringify(all));
-  } catch { try { localStorage.removeItem("mivo.candidateCache.v3"); } catch { /* ignore */ } }
+    for (const k of keys.slice(80)) delete all[k];
+    try { localStorage.setItem("mivo.candidateCache.v3", JSON.stringify(all)); }
+    catch { // Quota: drop the oldest half and retry once instead of
+      // wiping the whole cache (that made the next Play cold again).
+      for (const k of keys.slice(20)) delete all[k];
+      try { localStorage.setItem("mivo.candidateCache.v3", JSON.stringify(all)); } catch { /* ignore */ }
+    }
+  } catch { /* ignore */ }
 }
 const rememberedSource = (item, episode) => settings.rememberSource
   ? store("mivo.workingSource", {})[workKey(item, episode)] || "" : "";
@@ -6470,20 +6485,67 @@ function collectCandidates(item, episode, opts = {}) {
     startedAt: Date.now(), onProgress: opts.onProgress || null,
     playDeadlineAt: opts.onProgress ? Date.now() + 30000 : null };
   const promise = collectCandidatesInner(item, episode, run, opts)
-    .finally(() => inflightCandidates.delete(key));
+    .finally(() => { inflightCandidates.delete(key); drainPrefetchQueue(); });
   inflightCandidates.set(key, { promise, run });
   return promise;
 }
-// Background hunt when Details opens, so Play is usually instant.
+// Background hunt when Details opens / a card is hovered, so Play
+// is usually instant. One background hunt at a time (browsing must
+// not stack hundreds of plugin searches per title), but the LATEST
+// intent is queued instead of dropped: the old code returned
+// silently whenever any hunt was running, so the title the user
+// actually settled on was exactly the one never prefetched.
+let queuedPrefetch = null;
+function drainPrefetchQueue() {
+  if (!queuedPrefetch || inflightCandidates.size) return;
+  // Never compete with actual playback for bandwidth.
+  if ($("#player")?.classList.contains("show")) { queuedPrefetch = null; return; }
+  const q = queuedPrefetch; queuedPrefetch = null;
+  prefetchCandidates(q.item, q.episode);
+}
 function prefetchCandidates(item, episode = null) {
   if (!invoke || !item?.id || !settings.prefetchSources) return;
-  if (candidateCache.get(workKey(item, episode))?.candidates?.length) return;
-  if (loadPersistedCandidates(item, episode)) return;
-  // One background hunt at a time: browsing Details rapidly must not
-  // stack hundreds of plugin searches per title.
-  if (inflightCandidates.size) return;
+  const key = workKey(item, episode);
+  if (inflightCandidates.has(key)) return;
+  if (candidateCache.get(key)?.candidates?.length) return;
+  const persisted = loadPersistedCandidates(item, episode);
+  // Fresh cache: Play is already instant. Stale cache: still hunt
+  // now so Play gets fresh URLs instead of expired ones.
+  if (persisted && Date.now() - persisted.at < 15 * 60 * 1000) return;
+  if (inflightCandidates.size) { queuedPrefetch = { item, episode }; return; }
   collectCandidates(item, episode).catch(() => {});
 }
+// Intent prefetch: hovering/focusing a Play button or episode row
+// for a beat starts its hunt before the click lands. Series cards
+// resolve their resume/next episode through the (cached) details
+// fetch first, so the hunt targets the episode Play will open.
+let intentTimer = null, intentKey = "";
+function intentPrefetch(item, episode) {
+  if (!item?.id) return;
+  const key = workKey(item, episode);
+  if (key === intentKey) return;
+  intentKey = key;
+  clearTimeout(intentTimer);
+  intentTimer = setTimeout(() => {
+    if (episode || item.media_type !== "series") { prefetchCandidates(item, episode); return; }
+    catalogDetails({ id: item.id, mediaType: "series" })
+      .then((det) => { const full = { ...item, ...det };
+        const nx = nextEpisode(full);
+        if (nx) prefetchCandidates(full, { ...nx, label: `S${nx.season} E${nx.episode}` }); })
+      .catch(() => {});
+  }, 180);
+}
+for (const ev of ["pointerover", "focusin"]) document.addEventListener(ev, (e) => {
+  const el = e.target.closest?.('[data-a="watch"], [data-a="episode"]');
+  if (!el) return;
+  const item = (currentItem && el.dataset.id === currentItem.id) ? currentItem
+    : el.dataset.id ? byId(el.dataset.id) : currentItem;
+  if (!item) return;
+  if (el.dataset.season && el.dataset.ep)
+    intentPrefetch(item, { season: +el.dataset.season, episode: +el.dataset.ep,
+      label: `S${el.dataset.season} E${el.dataset.ep}` });
+  else intentPrefetch(item, parseEpLabel(item.episode_label));
+}, { passive: true });
 async function collectCandidatesInner(item, episode, run, opts = {}) {
   const out = [];
   lastSourceRun = run;
@@ -6561,11 +6623,20 @@ async function collectCandidatesInner(item, episode, run, opts = {}) {
   // returns is an extractor input, never a playable candidate.
   // Only the direct streams extraction resolves enter `out`.
   let extractionPending = 0, extractionTried = 0;
+  // Bounded extraction concurrency: firing 40 extractors at once
+  // flooded the connection so even the fast server answered late.
+  let extractActive = 0; const extractWaiters = [];
+  const extractSlot = () => extractActive < 6
+    ? (extractActive++, Promise.resolve())
+    : new Promise((r) => extractWaiters.push(r));
+  const extractRelease = () => { const w = extractWaiters.shift();
+    if (w) w(); else extractActive--; };
   const extractEmbed = (cand) => {
     if (!invoke || cand.kind !== "embed" || extractionTried >= 40) return;
     extractionTried++;
     extractionPending++;
     jobs.push((async () => {
+      await extractSlot();
       let links = null;
       const t0x = Date.now();
       try { links = await withTimeout(invoke("extract_stream", { url: cand.url }),
@@ -6577,7 +6648,8 @@ async function collectCandidatesInner(item, episode, run, opts = {}) {
         out.push(directCandidate(l, { native: cand.native, label: cand.label,
           source: cand.source, title: cand.title, order: Math.max(0, (cand.order ?? 2) - 1),
           sourceLang: cand.sourceLang }));
-    })().catch(() => { extractionPending--; }));
+      extractRelease();
+    })().catch(() => { extractionPending--; extractRelease(); }));
   };
   const seenNames = new Set();
   const animeTitle = isLikelyAnime(item);
@@ -6594,13 +6666,26 @@ async function collectCandidatesInner(item, episode, run, opts = {}) {
     .filter((x) => animeTitle || !x.animeOnly)
     .filter((x) => !seenNames.has(x.name.toLowerCase()) && seenNames.add(x.name.toLowerCase()))
     .sort((a, b) => providerFit(b) - providerFit(a));
-  for (const prov of providers) {
+  // Fast lane: the best-fit providers (Anim3rb first for anime,
+  // verified/reputable first otherwise) search immediately; the
+  // long tail waits until a playable stream exists or 1.5s pass,
+  // so 20+ simultaneous searches stop strangling the fast source
+  // on a slow connection. Nothing is skipped — the tail still runs
+  // and enriches behind playback.
+  const laneGate = async (idx) => {
+    if (idx < 8) return;
+    const until = Date.now() + 1500;
+    while (!out.length && Date.now() < until)
+      await new Promise((r) => setTimeout(r, 100));
+  };
+  providers.forEach((prov, provIdx) => {
     setStatus(`cur:${prov.internalName}`, prov.name, "queued");
     jobs.push((async () => {
+      await laneGate(provIdx);
       setStatus(`cur:${prov.internalName}`, prov.name, "searching");
-      let found = 0, responded = false, dubFound = false;
+      let found = 0, responded = false, dubFound = false, anyLinks = false;
       const seenPages = new Set();
-      for (const q of queries) {
+      for (const [qi, q] of queries.entries()) {
         if (seenPages.size >= 5) break;
         let results = null;
         try { results = await withTimeout(invoke("provider_search",
@@ -6614,6 +6699,7 @@ async function collectCandidatesInner(item, episode, run, opts = {}) {
           try { links = await withTimeout(invoke("provider_links",
             { provider: prov.internalName, url: pick.r.url }), Math.max(4000, settings.sourceTimeoutSec * 2000)); } catch { /* failed */ }
           for (const l of links || []) {
+            anyLinks = true;
             const cand = l.kind === "embed"
               ? { url: l.url, kind: "embed", native: true, label: prov.name, source: prov.name,
                   name: l.name, title: pick.r.title, quality: l.quality, order: 1, sourceLang: prov.language }
@@ -6623,15 +6709,21 @@ async function collectCandidatesInner(item, episode, run, opts = {}) {
             else extractEmbed(cand);
             if (audioKind(cand) !== "original") dubFound = true;
           }
+          // One good page is enough: opening the runner-up pages
+          // too (each up to a 12s links fetch) was pure contention.
+          if (anyLinks && (!dubChosen || dubFound)) break;
         }
-        // Keep hunting the dub queries even after a subtitled copy
-        // was found; stop once a real dub is in hand.
-        if (found && dubFound) break;
+        // Satisfied: with Original audio a found stream ends this
+        // provider (it used to burn every remaining query hunting
+        // a dub nobody asked for). With a dub chosen, only the dub
+        // queries run until a real dub is in hand.
+        if ((found || anyLinks) && (!dubChosen || dubFound)) break;
+        if (dubChosen && qi >= dubQueries.length - 1 && (found || anyLinks)) break;
       }
       setStatus(`cur:${prov.internalName}`, prov.name,
         found ? "found" : responded ? "no-results" : "failed", { count: found });
     })().catch(() => setStatus(`cur:${prov.internalName}`, prov.name, "failed")));
-  }
+  });
 
   // EVERY enabled repository extension, no cap and no skip: a worker
   // pool (16 at a time, Arabic first) so hundreds of plugins are all
@@ -6652,7 +6744,7 @@ async function collectCandidatesInner(item, episode, run, opts = {}) {
       const ext = extQueue.shift();
       setStatus(`ext:${ext.internalName}`, ext.name, "searching",
         { guessed: ext.guessed, domain: ext.domain });
-      let found = 0, responded = false, dubFound = false;
+      let found = 0, responded = false, dubFound = false, anyLinks = false;
       try {
         const baseQ = episode ? `${clean} ${episode.season} ${episode.episode}` : clean;
         const wantDub = opts.dubLang || settings.dubLang;
@@ -6666,7 +6758,8 @@ async function collectCandidatesInner(item, episode, run, opts = {}) {
           ? [...extDubQ, baseQ] : [baseQ, ...extDubQ];
         const seenPages = new Set();
         for (const q of extQueries) {
-          if (seenPages.size >= 4 || (found && dubFound)) break;
+          if (seenPages.size >= 4 || ((found || anyLinks)
+              && (wantDub === "original" || !wantDub || dubFound))) break;
           const results = await withTimeout(invoke("provider_search_ext",
             { internal: ext.internalName, iconUrl: ext.iconUrl || null,
               domain: ext.domain, query: q }), settings.sourceTimeoutSec * 1000);
@@ -6677,6 +6770,7 @@ async function collectCandidatesInner(item, episode, run, opts = {}) {
             const links = await withTimeout(invoke("provider_links_ext",
               { internal: ext.internalName, url: pick.r.url }), Math.max(4000, settings.sourceTimeoutSec * 2000));
             for (const l of links || []) {
+              anyLinks = true;
               const cand = l.kind === "embed"
                 ? { url: l.url, kind: "embed", native: true, label: ext.name, source: ext.name,
                     name: l.name, title: pick.r.title, quality: l.quality, order: 2, sourceLang: ext.language }
@@ -6686,6 +6780,7 @@ async function collectCandidatesInner(item, episode, run, opts = {}) {
               else extractEmbed(cand);
               if (audioKind(cand) !== "original") dubFound = true;
             }
+            if (anyLinks && (wantDub === "original" || !wantDub || dubFound)) break;
           }
         }
       } catch { /* failed */ }
@@ -6694,7 +6789,15 @@ async function collectCandidatesInner(item, episode, run, opts = {}) {
         { count: found, guessed: ext.guessed, domain: ext.domain });
     }
   };
-  jobs.push(Promise.all(Array.from({ length: 16 }, extWorker)).catch(() => {}));
+  // The plugin pool is enrichment, not the fast lane: it starts
+  // 800ms in (or the moment a stream exists) with 10 workers, so
+  // hundreds of guessed-domain searches never delay first frame.
+  jobs.push((async () => {
+    const until = Date.now() + 800;
+    while (!out.length && Date.now() < until)
+      await new Promise((r) => setTimeout(r, 100));
+    await Promise.all(Array.from({ length: 10 }, extWorker));
+  })().catch(() => {}));
 
   for (const x of sourcesList().filter((y) => y.enabled)) {
     setStatus(`addon:${x.id}`, x.name, "searching");
@@ -6813,8 +6916,8 @@ async function collectCandidatesInner(item, episode, run, opts = {}) {
     // waiting (bounded by the loop cap) — there is no embed
     // fallback to settle on, by design.
     if (!out.length && extractionPending) { /* keep waiting */ }
-    else if (el > (dubPref ? 3500 : 900) && out.length) break;
-    await new Promise((r) => setTimeout(r, 100));
+    else if (el > (dubPref ? 1800 : 900) && out.length) break;
+    await new Promise((r) => setTimeout(r, 50));
   }
   const ranked = rankedNow();
   candidateCache.set(run.key, { candidates: ranked, run });
@@ -6828,6 +6931,9 @@ async function collectCandidatesInner(item, episode, run, opts = {}) {
     lastPub = Date.now(); lastPubN = out.length;
     const late = rankedNow();
     candidateCache.set(run.key, { candidates: late, run });
+    // Persist as soon as streams exist: backing out or closing the
+    // app mid-hunt must not throw away a found server.
+    if (late.length) persistCandidates(run.key, late);
     const sameEp2 = (playCtx?.episode?.season ?? null) === (episode?.season ?? null)
       && (playCtx?.episode?.episode ?? null) === (episode?.episode ?? null);
     if (playCtx && playCtx.item.id === item.id && sameEp2) {
