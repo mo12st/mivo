@@ -1,4 +1,4 @@
-// v1.8.23 UI report pass (forwarded audit of v1.8.21, rendered
+// v1.8.24 UI report pass (forwarded audit of v1.8.21, rendered
 // frontend at 900/1100/1440/1920, EN+AR): first-run welcome,
 // Arabic meta, nav/search discoverability, rail skeletons +
 // visible failure/retry, small-window fixes, library/downloads/
@@ -102,11 +102,11 @@ test("landmarks, skip link, announcements, offline banner", () => {
   assert.ok(main.includes('data-a="offline-retry"'));
 });
 
-test("version is 1.8.23 everywhere", () => {
-  assert.strictEqual(JSON.parse(read("package.json")).version, "1.8.23");
-  assert.ok(read("src-tauri/Cargo.toml").includes('version = "1.8.23"'));
+test("version is 1.8.24 everywhere", () => {
+  assert.strictEqual(JSON.parse(read("package.json")).version, "1.8.24");
+  assert.ok(read("src-tauri/Cargo.toml").includes('version = "1.8.24"'));
   assert.strictEqual(
-    JSON.parse(read("src-tauri/tauri.conf.json")).version, "1.8.23");
+    JSON.parse(read("src-tauri/tauri.conf.json")).version, "1.8.24");
   assert.ok(read("src-tauri/Cargo.lock").includes(
-    'name = "mivo-desktop"\nversion = "1.8.23"'));
+    'name = "mivo-desktop"\nversion = "1.8.24"'));
 });

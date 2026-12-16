@@ -1921,3 +1921,35 @@ not exercised by that audit).
   isolation from v1.8.21 is separate), full Arabic translation of
   deep Settings strings, and any visual proof — that still needs
   Mostafa's screenshot from the Windows build.
+
+## v1.8.24 log pass (Dec 16 21:25 EET)
+
+His log: TopCinema `stall-timeout` at position 0, Aniworld
+`unsupported-format`, "All servers failed" after only two
+attempts, and `drive-consent-needed` repeating on auto sync.
+
+- Proxy first window 4 MB -> 1 MB (range from 0 / no range): the
+  protocol responder collects a whole window before responding,
+  so on a slow line no byte reached the player until 4 MB landed
+  and the stall watchdog killed a flowing server. Later windows
+  stay 4 MB.
+- Stall watchdog: a growing buffered range before first frame is
+  progress, not death -- bounded extension with a 25 s hard cap
+  (`ORCH.stallProgressDeadline`).
+- Fresh hunt after every candidate fails is now a DEEP hunt:
+  resting domains and deferred guessed domains run (cap 64), and
+  terminal failure waits on a still-running hunt tail (8 s)
+  instead of declaring over it. `fresh-hunt candidates=N` and
+  `deep=1` in hunt-plan make the next log explain itself.
+- `source-attempt` lines carry real `ms=` (was always `-`).
+- `unsupported-format` fires a background proxy-header probe
+  (never delaying failover) logging `stream-probe category=...`
+  so html-response / range-unsupported / real codec refusals are
+  distinguishable and the session combo exclusion uses the real
+  category.
+- Drive consent gate matches any account alias (subject id,
+  google-email:, bare email) and `mivo-google-sync` is no longer
+  stashed per library namespace, which was losing the
+  known-missing-consent flag on activation. Manual Sync now
+  still retries; the fix for his session remains sign out/in
+  once and allow Drive app data.

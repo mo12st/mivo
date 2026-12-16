@@ -7706,7 +7706,12 @@ const LIBRARY_KEYS = ["mivo-list", "mivo-favs", "mivo-watched",
   "mivo-not-interested", "mivo-fav-characters", "mivo-fav-episodes",
   "mivo-history", "mivo-bookmarks", "mivo-progress", "mivo-watchlog",
   "mivo-ep-watched", "mivo-anime-library", "mivo-work-status",
-  "mivo-tombstones", "mivo-google-sync"];
+  "mivo-tombstones"];
+// mivo-google-sync is deliberately NOT a library key (v1.8.24):
+// stashing it per namespace lost the known-missing-Drive-consent
+// flag on account activation, so auto sync retried and re-logged
+// drive-consent-needed every boot. The sync snapshot itself is
+// account-guarded inside googleSync (mismatch resets ids/hash).
 const libraryOwner = () => store("mivo-library-owner",
   { active: "anonymous", claimedAnonymousBy: "" });
 const saveLibraryOwner = (meta) => {
@@ -7802,7 +7807,8 @@ async function googleSync(manual = false) {
   // and a fresh sign-in still retry, local data is preserved.
   if (ORCH?.syncConsentGate
       && !ORCH.syncConsentGate(syncState(),
-        ORCH.accountNamespaceId(googleAccount()), manual).allowed) return false;
+        [ORCH.accountNamespaceId(googleAccount()),
+         googleAccount()?.email || ""], manual).allowed) return false;
   syncBusy = true;
   if (manual) toast(t("syncing"));
   try {
@@ -7848,7 +7854,7 @@ async function googleSync(manual = false) {
       }
     }
     saveSyncState({ at: Date.now(), error: "", account: acct,
-      consentNeeded: false, consentAccount: "",
+      consentNeeded: false, consentAccount: "", consentEmail: "",
       ids: syncSnapshotIds(),
       hash: ORCH?.libraryHash ? ORCH.libraryHash(payload) : "" });
     logEvent(`google-sync ok merged=${merged}`);
@@ -7864,7 +7870,9 @@ async function googleSync(manual = false) {
       ...(msg.includes("drive-consent-needed")
         ? { consentNeeded: true,
             consentAccount: ORCH?.accountNamespaceId
-              ? ORCH.accountNamespaceId(googleAccount()) : "" } : {}) });
+              ? ORCH.accountNamespaceId(googleAccount()) : "",
+            consentEmail: String(googleAccount()?.email || "")
+              .trim().toLowerCase() } : {}) });
     logEvent("google-sync failed " + msg.slice(0, 120));
     if (manual) toast(friendly, "alert");
     return false;
@@ -9569,7 +9577,8 @@ async function collectCandidatesInner(item, episode, run, opts = {}) {
   // sheet was a wall of identical "Site did not respond" rows.
   const exts = engineExtensions(item);
   const extPlan = ORCH?.planExtensionHunt
-    ? ORCH.planExtensionHunt(exts, domainHealth())
+    ? ORCH.planExtensionHunt(exts, domainHealth(),
+        { deep: !!opts.deep })
     : { run: exts.filter((x) => x.domain), resting: [], deferred: [] };
   const restingSet = new Set(extPlan.resting);
   const deferredSet = new Set(extPlan.deferred);
@@ -9829,7 +9838,8 @@ async function collectCandidatesInner(item, episode, run, opts = {}) {
     + ` guessed=${extQueue.filter((x) => x.guessed).length}`
     + ` resting=${extPlan.resting.length} deferred=${extPlan.deferred.length}`
     + ` fgQueries=${queries.length} bgQueries=${queryPlan.background.length}`
-    + ` anime=${animeTitle ? 1 : 0} dub=${dubChosen ? 1 : 0}`);
+    + ` anime=${animeTitle ? 1 : 0} dub=${dubChosen ? 1 : 0}`
+    + ` deep=${opts.deep ? 1 : 0}`);
   const t0 = run.startedAt;
   let settled = false;
   // Extraction jobs are pushed while provider jobs run, so a plain
@@ -10443,8 +10453,19 @@ function playCandidate(idx, extra = {}) {
         : Promise.resolve([]);
       joined.then((late) => late.length
         ? late
-        : collectCandidates(item, episode, { playToken: token }))
-      .then((fresh) => {
+        : collectCandidates(item, episode,
+            { playToken: token, deep: true }))
+      .then(async (fresh) => {
+        // The deep hunt returns at its foreground cap while its
+        // tail may still be seconds from a stream; declaring
+        // terminal failure over a live tail is how two attempts
+        // became "all servers failed" (his Dec 16 log).
+        if (!fresh.length) {
+          const tail = activeCandidateRuns.get(workKey(item, episode));
+          if (tail && !tail.done && tail.waitForCandidates)
+            fresh = await tail.waitForCandidates(known, 8000);
+        }
+        logEvent(`fresh-hunt candidates=${fresh.length}`);
         // Full identity + generation, not just the series id:
         // switching episodes (or replaying, or closing) while this
         // hunt was pending must never let its results overwrite
@@ -10493,6 +10514,7 @@ function playCandidate(idx, extra = {}) {
       return;
     }
     playCtx.currentAttemptId = claim.attemptId || null;
+    playCtx.attemptStartedAt = Date.now();
   }
   playCtx.timing?.mark("candidateSelected");
   if (playCtx.timing) playCtx.timing.providerHost = serverHost(c);
@@ -10550,10 +10572,37 @@ function failNext(opts, reason = "unknown") {
     result: "fail", reason: category,
     sessionId: playCtx?.session?.sessionId,
     attemptId: deadAttemptId,
+    ms: playCtx?.attemptStartedAt
+      ? Date.now() - playCtx.attemptStartedAt : null,
     extractor: failedCand?.extractor || failedCand?.adapterId,
     firstFrame: !!playCtx?.session?.confirmed,
     position: $("#p-video")?.currentTime || 0 }));
   recordPlaybackMetric("failover");
+  // Unsupported-format is the video element's generic shrug: probe
+  // the proxy headers in the background (never delaying failover)
+  // so the log/memory learn html-response vs range-unsupported vs
+  // a real codec refusal (his Aniworld attempt, Dec 16 log).
+  if (category === "unsupported-format" && failedCand?.url
+      && /mivo-stream\.localhost/i.test(failedCand.url)) {
+    const cand = failedCand, sess = playCtx?.session;
+    fetch(cand.url, { headers: { Range: "bytes=0-2047" } })
+      .then((r) => {
+        const failure = r.headers.get("x-mivo-failure");
+        const mime = r.headers.get("content-type") || "";
+        const real = ORCH?.failureReasonCategory
+          ? ORCH.failureReasonCategory({ failureHeader: failure,
+              httpStatus: r.status, contentType: mime,
+              url: cand.rawUrl || cand.url }) : category;
+        logEvent(`stream-probe provider=${cand.source || cand.label || "?"}`
+          + ` category=${real} status=${r.status}`
+          + ` mime=${mime.split(";")[0] || "-"}`);
+        cand.failureCategory = real;
+        sess?.noteFailure?.(cand, real);
+        try { r.body?.cancel(); } catch { /* probe done */ }
+      }).catch(() => logEvent(
+        `stream-probe provider=${cand.source || cand.label || "?"}`
+        + " category=unavailable"));
+  }
   if (playCtx?.session) {
     const v = $("#p-video");
     playCtx.session.fail(v?.currentTime, v ? {
@@ -11042,7 +11091,16 @@ function renderVideoPlayer(item, url, opts = {}) {
   // 12s (or never starts within 15s) is abandoned for the next
   // candidate automatically — no sitting on a spinner.
   let stallTimer = null, stallAt = -1, stallFired = false;
-  let stallDeadline = 0;
+  let stallDeadline = 0, stallBufferedAt = 0;
+  const attemptT0 = Date.now();
+  const bufferedEnd = () => {
+    try {
+      let end = 0;
+      for (let i = 0; i < video.buffered.length; i++)
+        end = Math.max(end, video.buffered.end(i));
+      return end;
+    } catch { return 0; }
+  };
   // One failure transition per rendered attempt: video error, HLS
   // fatal and the stall watchdog can all fire for the same death;
   // without this guard failover skipped several servers at once.
@@ -11084,6 +11142,7 @@ function renderVideoPlayer(item, url, opts = {}) {
   const armStall = (phase) => {
     clearTimeout(stallTimer);
     stallAt = video.currentTime;
+    stallBufferedAt = bufferedEnd();
     // Absolute deadline (v1.8.3): waiting/stalled before the
     // first playing event keep the ORIGINAL startup deadline
     // instead of granting a fresh timeout each time -- that
@@ -11105,6 +11164,15 @@ function renderVideoPlayer(item, url, opts = {}) {
         // It is advancing: fresh playback-phase deadline.
         stallDeadline = 0; armStall("playback"); return;
       }
+      // Buffered range grew while the playhead sat at 0: the line
+      // is slow, not dead (v1.8.24). Bounded extension, hard cap.
+      const ext = ORCH?.stallProgressDeadline
+        ? ORCH.stallProgressDeadline({ now: Date.now(),
+            bufferedEnd: bufferedEnd(),
+            lastBufferedEnd: stallBufferedAt,
+            attemptStartedAt: attemptT0,
+            timeoutMs: stallMs(phase) }) : null;
+      if (ext) { stallDeadline = ext; armStall(phase); return; }
       stallFired = true;
       if (opts.candidates?.[opts.candIdx] && attemptIsLive(opts))
         recordServer(opts.candidates[opts.candIdx], "stall");

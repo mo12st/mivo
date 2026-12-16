@@ -67,7 +67,7 @@ test("plan: resting skipped, guessed capped and rotated, proven exempt", () => {
 });
 
 test("hunt wiring: plan, health recording, dead summary line", () => {
-  assert.ok(main.includes("planExtensionHunt(exts, domainHealth())"));
+  assert.ok(main.includes("planExtensionHunt(exts, domainHealth(),"));
   assert.ok(main.includes('recordDomain(ext, found || matched || responded ? "ok"'));
   assert.ok(main.includes("mivo.domainHealth.v1"));
   assert.ok(main.includes('countState("failed")'));
@@ -76,9 +76,9 @@ test("hunt wiring: plan, health recording, dead summary line", () => {
   assert.ok(main.includes("entries.filter((e) => e.state in order)"));
 });
 
-test("version is 1.8.23 everywhere", () => {
-  assert.strictEqual(JSON.parse(read("package.json")).version, "1.8.23");
-  assert.ok(read("src-tauri/Cargo.toml").includes('version = "1.8.23"'));
+test("version is 1.8.24 everywhere", () => {
+  assert.strictEqual(JSON.parse(read("package.json")).version, "1.8.24");
+  assert.ok(read("src-tauri/Cargo.toml").includes('version = "1.8.24"'));
   assert.strictEqual(
-    JSON.parse(read("src-tauri/tauri.conf.json")).version, "1.8.23");
+    JSON.parse(read("src-tauri/tauri.conf.json")).version, "1.8.24");
 });

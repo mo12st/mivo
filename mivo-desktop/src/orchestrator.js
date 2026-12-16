@@ -1687,6 +1687,25 @@
     if (!opts.hasPlayed && existing > now) return existing;
     return now + timeout;
   }
+  // Buffered-progress extension (v1.8.24): his TopCinema attempt
+  // died stall-timeout at position 0. The proxy answers in bounded
+  // windows, so before first frame the playhead cannot move -- but
+  // the buffered range growing IS progress on a slow line, and
+  // killing that server restarts the same wait elsewhere. Grant a
+  // bounded extension only while bufferedEnd actually grows, with
+  // a hard startup cap so a trickling dead server still fails over.
+  function stallProgressDeadline(opts = {}) {
+    const now = Number(opts.now) || 0;
+    const grew = (Number(opts.bufferedEnd) || 0)
+      - (Number(opts.lastBufferedEnd) || 0);
+    if (grew < 0.25) return null;
+    const started = Number.isFinite(Number(opts.attemptStartedAt))
+      ? Number(opts.attemptStartedAt) : now;
+    const cap = started + (Number(opts.maxStartupMs) || 25000);
+    if (now >= cap) return null;
+    const timeout = Math.max(500, Number(opts.timeoutMs) || 4000);
+    return Math.min(now + timeout, cap);
+  }
   // First-frame priority gate (v1.8.3): once a stream exists and
   // the player is loading its first frame, background discovery
   // (tail lanes, plugin workers, queued extraction) pauses so the
@@ -2880,6 +2899,10 @@
     const status = Number(input.httpStatus) || 0;
     const text = String(input.message || input.type || input.details || "")
       .toLowerCase();
+    // The proxy's own classification header (v1.8.24 probe) is
+    // direct evidence: html-response / range-unsupported etc.
+    // beat the generic unsupported-format the video element gives.
+    if (input.failureHeader) return String(input.failureHeader);
     // Real response evidence beats the generic player error code:
     // code 4 on an HTML page is html-response, on an .mkv is
     // unsupported-container, on HEVC-in-mp4 unsupported-codec.
@@ -3210,11 +3233,15 @@
   // that once answered ok is proven and exempt from the cap.
   function planExtensionHunt(exts, health, opts = {}) {
     const now = opts.now ?? Date.now();
-    const guessedCap = opts.guessedCap ?? 24;
+    // Deep hunt (v1.8.24): after every found candidate failed, the
+    // user is staring at a spinner -- resting/deferred sources get
+    // their chance instead of an instant "all servers failed" with
+    // only two attempts tried (his Dec 16 log).
+    const guessedCap = opts.guessedCap ?? (opts.deep ? 64 : 24);
     const run = [], resting = [], deferred = [], guessed = [];
     for (const ext of exts || []) {
       if (!ext?.domain) { deferred.push(ext); continue; }
-      if (domainResting(health, ext.domain, now)) {
+      if (!opts.deep && domainResting(health, ext.domain, now)) {
         resting.push(ext); continue;
       }
       const proven = (health?.[domainKey(ext.domain)]?.lastOk || 0) > 0;
@@ -3557,8 +3584,21 @@
   // gated by the previous account's consent state.
   function syncConsentGate(state = {}, account = "", manual = false) {
     if (manual) return { allowed: true, reason: "manual" };
-    if (state.consentNeeded && state.consentAccount
-        && account && state.consentAccount === account)
+    // v1.8.24: his log repeated drive-consent-needed on auto sync
+    // even though the gate existed -- the stored consent identity
+    // was a legacy google-email: alias (or lived in a library
+    // namespace snapshot) while the live account now names itself
+    // google:<subject>. Match ANY alias of the same account:
+    // namespace id, google-email:<email>, or the bare email.
+    const aliases = new Set([].concat(account || [])
+      .map((a) => String(a || "").trim().toLowerCase()).filter(Boolean));
+    for (const a of [...aliases])
+      if (a.includes("@") && !a.startsWith("google-email:"))
+        aliases.add("google-email:" + a);
+    const stored = [state.consentAccount, state.consentEmail]
+      .map((a) => String(a || "").trim().toLowerCase()).filter(Boolean);
+    if (state.consentNeeded && stored.some((s) => aliases.has(s)
+        || (s.includes("@") && aliases.has("google-email:" + s))))
       return { allowed: false, reason: "drive-consent-needed" };
     return { allowed: true, reason: "ok" };
   }
@@ -3861,7 +3901,7 @@
     mergeTombstones, diffTombstones, filterTombstoned,
     sourceIdentity, canonicalServerLabel, canonicalServerKey,
     mergeServerStats, decideHlsRecovery, stallTimeoutMs,
-    stallDeadlineMs, firstFrameGateActive,
+    stallDeadlineMs, stallProgressDeadline, firstFrameGateActive,
     clampSeekTarget, audioTrackIndexForLang,
     TTFF_STAGES, createPlaybackTiming, normalizeAnimeThemes,
     youtubeTrailerEmbedUrl, ageFromDates, sanitizeCharacterAge,
