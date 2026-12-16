@@ -1473,3 +1473,24 @@ pill, profile top-end, normal 2:3 posters and the Sources
 layout are unchanged, and no blur/glass was added (Core 2 Duo).
 Honest limit: no screenshots exist from this environment; his
 PC is the visual proof, especially Paper & Ink.
+
+## v1.8.7 Quality picker always available
+
+Root cause of "no quality choices": the Audio/Subtitles quality
+section hid itself whenever discovery knew fewer than two candidate
+qualities, and HLS renditions were only exposed in the More menu
+when the manifest had multiple levels — so a single known candidate
+quality (the common case) showed no picker at all. The orchestrator
+now merges real choices (`qualityOptions`): candidate qualities,
+actual HLS rendition heights (best bitrate per height) and the
+decoded height, never inventing a quality nobody returned. The
+player shows a quality button in the bottom bar, the same unified
+menu from More, and an always-visible Quality section in the
+Audio/Subtitles panel; with one real quality it shows Auto + that
+quality with an honest searching/only note, and late background
+candidates refresh the list. Choosing an in-stream rendition sets
+the HLS level directly (Auto resets to ABR, `currentLevel = -1`);
+choosing a quality only another server carries switches seamlessly
+with position preserved. Honest limit: if only one quality truly
+exists for a title, that is all the picker can offer — his PC is
+the proof for each title.

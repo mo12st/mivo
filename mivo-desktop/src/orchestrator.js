@@ -3029,6 +3029,41 @@
     };
     return out.sort(sorts[f.sort] || sorts.popularity);
   }
+  // Real quality choices for the player picker. Candidate labels
+  // alone hid the picker whenever discovery knew only one quality,
+  // even when the current HLS stream itself carried several
+  // renditions. Merge candidate qualities, actual HLS levels and
+  // the decoded height; never invent a quality nobody returned.
+  function qualityOptions(input = {}) {
+    const byQuality = new Map();
+    const ensure = (quality) => {
+      const q = Math.round(Number(quality) || 0);
+      if (!q) return null;
+      if (!byQuality.has(q)) byQuality.set(q, { quality: q,
+        candidateIndexes: [], levelIndex: -1, bitrate: 0,
+        inStream: false, current: false });
+      return byQuality.get(q);
+    };
+    (input.candidates || []).forEach((c, idx) => {
+      const q = Number(c?.verifiedQuality) || Number(c?.qualityNum)
+        || parseInt(c?.quality, 10) || 0;
+      const opt = ensure(q);
+      if (opt) opt.candidateIndexes.push(idx);
+    });
+    (input.levels || []).forEach((level, idx) => {
+      const opt = ensure(level?.height);
+      if (!opt) return;
+      const bitrate = Number(level?.bitrate) || 0;
+      opt.inStream = true;
+      if (opt.levelIndex < 0 || bitrate > opt.bitrate) {
+        opt.levelIndex = idx;
+        opt.bitrate = bitrate;
+      }
+    });
+    const current = ensure(input.currentHeight);
+    if (current) { current.current = true; current.inStream = true; }
+    return [...byQuality.values()].sort((a, b) => b.quality - a.quality);
+  }
   function overviewPlan(text, limit = 360) {
     const clean = String(text || "").replace(/\s+/g, " ").trim();
     if (clean.length <= limit) return { text: clean, collapsed: clean, needsToggle: false };
@@ -3079,7 +3114,7 @@
     formatLabel, playerFullscreenPlan,
     failureReasonCategory, sourceAttemptLine, formatPenalty,
     classifyStreamResponse, isNonTransientFailure, syncConsentGate, currentAnimeSeason, seasonAnimeTitle,
-    heroScore, selectHeroes, mergePagedItems, filterSeasonCatalog, overviewPlan,
+    heroScore, selectHeroes, mergePagedItems, filterSeasonCatalog, overviewPlan, qualityOptions,
     normalizeTrackLanguages, formatErrorDiagnostic,
     createDedupedTaskPool, PLAYBACK_METRICS_VERSION,
     sanitizePlaybackMetrics, recordPlaybackMetric,

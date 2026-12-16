@@ -537,7 +537,7 @@ const STR = {
     gAdvanced:"Advanced",gAdvancedBody:"Use your own Google OAuth client instead of the built-in one.",
     loadingMore:"Loading more titles…",endCatalog:"You reached the end of this catalogue.",
     more:"More",findingBest:"Finding the best quality…",findingProgress:(sec,n,f)=>`${sec}s · ${n} source${n===1?"":"s"} checked${f?` · ${f} found`:""}`,diagAttempts:(a,m)=>`attempt ${a}/${m}`,switchingServer:"Switching to another server…",nextServer:"Next server",
-    audioSubs:"Audio & Subtitles",audio:"Audio / Dubbing",subtitles:"Subtitles",dubOriginal:"Original audio",dubArabic:"Arabic dub",dubEnglish:"English dub",
+    audioSubs:"Audio, Subtitles & Quality",audio:"Audio / Dubbing",subtitles:"Subtitles",quality:"Quality",qualityInStream:"this stream",qualitySearching:"Searching for more qualities…",qualityOnly:"Only quality found so far",dubOriginal:"Original audio",dubArabic:"Arabic dub",dubEnglish:"English dub",
     subOff:"Off",subArabic:"Arabic",subEnglish:"English",subSearch:"Search subtitles online",subNone:"No subtitles found online for this title.",
     subLoaded:"Subtitles loaded",subFail:"Could not load subtitles.",noDubSource:"No source with that dubbing was found; keeping current audio.",
     serversCount:(n)=>`${n} server${n===1?"":"s"}`,onlyOriginal:"Only original audio was found for this title.",
@@ -720,7 +720,7 @@ const STR = {
     gAdvanced:"إعدادات متقدمة",gAdvancedBody:"استخدم OAuth client بتاعك بدل المدمج في التطبيق.",
     loadingMore:"جارٍ تحميل عناوين أكتر…",endCatalog:"وصلت لنهاية الكتالوج ده.",
     more:"المزيد",findingBest:"جارٍ البحث عن أفضل جودة…",findingProgress:(sec,n,f)=>`${sec} ث · فحصنا ${n} مصدر${f?` · لقينا ${f}`:""}`,diagAttempts:(a,m)=>`محاولة ${a}/${m}`,switchingServer:"جارٍ التحويل لسيرفر تاني…",nextServer:"السيرفر التالي",
-    audioSubs:"الصوت والترجمة",audio:"الصوت / الدبلجة",subtitles:"الترجمة",dubOriginal:"الصوت الأصلي",dubArabic:"دبلجة عربي",dubEnglish:"دبلجة إنجليزي",
+    audioSubs:"الصوت والترجمة والجودة",audio:"الصوت / الدبلجة",subtitles:"الترجمة",quality:"الجودة",qualityInStream:"نفس البث",qualitySearching:"بندوّر على جودات تانية…",qualityOnly:"دي الجودة الوحيدة اللي لقيناها لحد دلوقتي",dubOriginal:"الصوت الأصلي",dubArabic:"دبلجة عربي",dubEnglish:"دبلجة إنجليزي",
     subOff:"إيقاف",subArabic:"عربي",subEnglish:"إنجليزي",subSearch:"ابحث عن ترجمة على النت",subNone:"لا توجد ترجمة على النت للعنوان ده.",
     subLoaded:"اتحمّلت الترجمة",subFail:"مقدرناش نحمّل الترجمة.",noDubSource:"ملقيناش مصدر بالدبلجة دي؛ هنكمل بالصوت الحالي.",
     serversCount:(n)=>`${n} سيرفر`,onlyOriginal:"الصوت الأصلي بس هو اللي لقيناه للعمل ده.",
@@ -10228,6 +10228,7 @@ function renderVideoPlayer(item, url, opts = {}) {
         <span class="ptitle-c">${esc(item.title)}${item.episode_label ? " · " + esc(item.episode_label) : ""}</span>
         <div class="sp" style="flex:1"></div>
         <button class="pib nb" id="p-audiosubs" aria-label="${t("audioSubs")}" title="${t("audioSubs")}">${ic("subs")}</button>
+        <button class="pib nb qbtn" id="p-qualitybar" aria-label="${t("quality")}" title="${t("quality")}"><span id="p-qualitybarlabel">${settings.quality === "auto" ? t("auto").split(" ")[0] : settings.quality + "p"}</span></button>
         <button class="pib nb qbtn" id="p-speed" data-tip="${t("playbackSpeed")}" aria-label="${t("playbackSpeed")}"><span id="p-speedlabel">1×</span></button>
         <button class="pib nb" id="p-more" aria-label="${t("more")}" title="${t("more")}">${ic("settings")}</button>
         <button class="pib nb" id="p-fs" data-tip="${t("fullscreen")}" aria-label="${t("fullscreen")}">${ic("full")}</button>
@@ -10236,7 +10237,7 @@ function renderVideoPlayer(item, url, opts = {}) {
     <div class="pmenu moremenu" id="p-moremenu" hidden>
       ${opts.candidates && opts.candIdx + 1 < opts.candidates.length ? `<button class="mrow accent" id="p-next">${ic("next")}<span>${t("nextServer")}</span></button>` : ""}
       ${opts.candidates ? `<button class="mrow" id="p-sources">${ic("layers")}<span>${t("sources")}</span></button>` : ""}
-      <button class="mrow" id="p-quality" hidden>${ic("gauge")}<span>${t("defQuality")}</span><b id="p-qlabel"></b></button>
+      <button class="mrow" id="p-quality">${ic("gauge")}<span>${t("quality")}</span><b id="p-qlabel"></b></button>
       <button class="mrow" id="p-bookmark">${ic("bookmark")}<span>${t("bookmarkScene")}</span></button>
       <button class="mrow" id="p-pip">${ic("pip")}<span>${t("pip")}</span></button>
     </div>
@@ -10244,7 +10245,7 @@ function renderVideoPlayer(item, url, opts = {}) {
     <div class="pmenu smenu" id="p-smenu" hidden></div>
     <div class="aspanel" id="p-aspanel" hidden>
       <h4>${t("audioSubs")}</h4>
-      <details class="as-sec" id="p-qsec" hidden><summary><span>${t("defQuality")}</span><b id="p-q-cur"></b><span class="as-chev">${ic("chevD")}</span></summary>
+      <details class="as-sec" id="p-qsec" open><summary><span>${t("quality")}</span><b id="p-q-cur"></b><span class="as-chev">${ic("chevD")}</span></summary>
       <div class="asopts" id="p-qopts"></div></details>
       <details class="as-sec" id="p-audiosec"><summary><span>${t("audio")}</span><b id="p-audio-cur"></b><span class="as-chev">${ic("chevD")}</span></summary>
       <div class="asopts" id="p-audioopts"></div>
@@ -10671,36 +10672,27 @@ function renderVideoPlayer(item, url, opts = {}) {
         const badge = $("#p-qbadge");
         if (badge) badge.textContent = verified + "p";
       }
-      if (levels.length > 1) {
-        qualityBtn.hidden = false;
-        let chosen = -1;
-        if (settings.quality !== "auto") {
-          const want = parseInt(settings.quality, 10);
-          let best = -1;
-          levels.forEach((l, i) => { if (l.height && l.height <= want && (best < 0 || l.height > levels[best].height)) best = i; });
-          if (best >= 0) { chosen = best; hls.currentLevel = best; }
-        }
-        const lvlLabel = (i) => i < 0 ? t("auto").split(" ")[0]
-          : levels[i].height ? levels[i].height + "p" : Math.round(levels[i].bitrate / 1000) + "k";
-        const paintQ = () => {
-          qLabel.textContent = lvlLabel(chosen);
-          qMenu.innerHTML = `<h6>${t("defQuality")}</h6>` +
-            [-1, ...levels.map((_, i) => i)].map((i) =>
-              `<button data-q="${i}" class="${i === chosen ? "on" : ""}">${i < 0 ? t("auto") : lvlLabel(i)}${i === chosen ? ic("check") : ""}</button>`).join("");
-          qMenu.querySelectorAll("[data-q]").forEach((b) => b.onclick = () => {
-            chosen = parseInt(b.dataset.q, 10);
-            hls.currentLevel = chosen;
-            qMenu.hidden = true; paintQ(); wake();
-          });
-        };
-        paintQ();
-        qualityBtn.onclick = () => { qMenu.hidden = !qMenu.hidden; asPanel.hidden = true; $("#p-smenu").hidden = true; $("#p-moremenu").hidden = true; wake(); };
-        hls.on(window.Hls.Events.LEVEL_SWITCHED, (_e, d) => {
-          const badge = $("#p-qbadge"), lvl = levels[d.level];
-          if (badge && lvl?.height) badge.textContent = lvl.height + "p";
-          if (chosen < 0 && lvl?.height) qLabel.textContent = lvl.height + "p";
+      // The picker is always visible (v1.8.7): renditions inside
+      // this HLS stream are real choices even when discovery knows
+      // only one candidate quality. paintQuality merges both.
+      if (settings.quality !== "auto") {
+        const want = parseInt(settings.quality, 10);
+        let best = -1;
+        levels.forEach((l, i) => {
+          if (l.height && l.height <= want
+              && (best < 0 || l.height > levels[best].height
+                || (l.height === levels[best].height
+                  && (l.bitrate || 0) > (levels[best].bitrate || 0))))
+            best = i;
         });
-      }
+        if (best >= 0) hls.currentLevel = best;
+      } else hls.currentLevel = -1;
+      paintQuality();
+      hls.on(window.Hls.Events.LEVEL_SWITCHED, (_e, d) => {
+        const badge = $("#p-qbadge"), lvl = levels[d.level];
+        if (badge && lvl?.height) badge.textContent = lvl.height + "p";
+        paintQuality();
+      });
       if (!opts.paused) video.play().catch(() => {});
     });
     const hlsRecovery = { network: 0, media: 0 };
@@ -10764,6 +10756,15 @@ function renderVideoPlayer(item, url, opts = {}) {
   const moreMenu = $("#p-moremenu");
   $("#p-more").onclick = () => { moreMenu.hidden = !moreMenu.hidden;
     qMenu.hidden = true; $("#p-smenu").hidden = true; asPanel.hidden = true; wake(); };
+  const toggleQualityMenu = () => {
+    paintQuality();
+    qMenu.hidden = !qMenu.hidden;
+    asPanel.hidden = true; $("#p-smenu").hidden = true;
+    moreMenu.hidden = true; wake();
+  };
+  if (qualityBtn) qualityBtn.onclick = toggleQualityMenu;
+  const qualityBarBtn = $("#p-qualitybar");
+  if (qualityBarBtn) qualityBarBtn.onclick = toggleQualityMenu;
   // ---- seamless switching: preload the next candidate in a hidden
   // video element so switching (next server / dub / quality) starts
   // buffered at the same timestamp, crossfading over the freeze
@@ -11203,47 +11204,73 @@ function renderVideoPlayer(item, url, opts = {}) {
   const paintState = () => {}; // selection checkmarks already say it
   function paintQuality() {
     const box = $("#p-qopts");
-    if (!box) return;
     const cands = playCtx?.candidates || opts.candidates || [];
-    const byQ = new Map();
-    cands.forEach((c, idx) => { const q = qNum(c); if (!q) return;
-      if (!byQ.has(q)) byQ.set(q, []);
-      byQ.get(q).push(idx); });
-    const curQ = qNum(currentCandidate());
-    const qs = [...byQ.keys()].sort((a, b) => b - a);
-    // One quality only = no choice to offer; hide the whole section
-    // instead of Auto + the same quality both ticked.
-    const sec = $("#p-qsec"); if (sec) sec.hidden = qs.length < 2;
-    const qcur = $("#p-q-cur");
-    if (qcur) qcur.textContent = settings.quality === "auto"
-      ? t("auto") + (curQ ? ` · ${curQ}p` : "") : settings.quality + "p";
-    if (qs.length < 2) { box.innerHTML = ""; return; }
-    box.innerHTML = `<button class="asopt ${settings.quality === "auto" ? "on" : ""}" data-q="auto"><span>${t("auto")}</span>${curQ ? `<small>${curQ}p</small>` : ""}${settings.quality === "auto" ? ic("check") : ""}</button>`
-      + qs.map((q) => `<button class="asopt ${String(q) === String(settings.quality) ? "on" : ""}" data-q="${q}"><span>${q}p</span><small>${t("serversCount")(byQ.get(q).length)}</small>${String(q) === String(settings.quality) ? ic("check") : ""}</button>`).join("");
-    box.querySelectorAll("[data-q]").forEach((b) => b.onclick = () => {
-      const q = b.dataset.q;
-      settings.quality = q; saveSettings();
-      if (q === "auto") { paintQuality(); return; }
-      // Actual HLS renditions first: changing level inside this
-      // stream beats switching servers for the same quality.
-      if (hls?.levels?.length) {
-        let li = -1;
-        hls.levels.forEach((l, i) => {
-          if (l.height && l.height <= +q
-              && (li < 0 || l.height > hls.levels[li].height)) li = i;
-        });
-        if (li >= 0 && hls.levels[li].height === +q) {
-          hls.currentLevel = li;
-          paintQuality();
-          return;
-        }
+    const options = ORCH?.qualityOptions
+      ? ORCH.qualityOptions({ candidates: cands,
+          levels: hls?.levels || [], currentHeight: video.videoHeight })
+      : [];
+    const curQ = video.videoHeight || qNum(currentCandidate());
+    const searching = !!(playCtx?.sourceRun && !playCtx.sourceRun.done);
+    const selected = String(settings.quality || "auto");
+    const label = selected === "auto"
+      ? t("auto").split(" ")[0] + (curQ ? ` · ${curQ}p` : "")
+      : selected + "p";
+    // Always offer the picker. Hiding it when only one quality was
+    // known made it look missing; Auto + the one real quality (and
+    // an honest searching/only note) is the truthful choice set.
+    const sec = $("#p-qsec"); if (sec) sec.hidden = false;
+    const qcur = $("#p-q-cur"); if (qcur) qcur.textContent = label;
+    if (qLabel) qLabel.textContent = label;
+    const barLabel = $("#p-qualitybarlabel");
+    if (barLabel) barLabel.textContent = selected === "auto"
+      ? t("auto").split(" ")[0] : selected + "p";
+    const optionHtml = (compact) => {
+      const auto = compact
+        ? `<button data-quality="auto" class="${selected === "auto" ? "on" : ""}">${t("auto")}${curQ ? ` · ${curQ}p` : ""}${selected === "auto" ? ic("check") : ""}</button>`
+        : `<button class="asopt ${selected === "auto" ? "on" : ""}" data-quality="auto"><span>${t("auto")}</span>${curQ ? `<small>${curQ}p</small>` : ""}${selected === "auto" ? ic("check") : ""}</button>`;
+      const rows = options.map((o) => {
+        const meta = o.inStream ? t("qualityInStream")
+          : t("serversCount")(o.candidateIndexes.length);
+        return compact
+          ? `<button data-quality="${o.quality}" class="${selected === String(o.quality) ? "on" : ""}">${o.quality}p · ${esc(meta)}${selected === String(o.quality) ? ic("check") : ""}</button>`
+          : `<button class="asopt ${selected === String(o.quality) ? "on" : ""}" data-quality="${o.quality}"><span>${o.quality}p</span><small>${esc(meta)}</small>${selected === String(o.quality) ? ic("check") : ""}</button>`;
+      }).join("");
+      const note = options.length < 2
+        ? `<p class="src-note">${searching ? t("qualitySearching") : t("qualityOnly")}</p>` : "";
+      return auto + rows + note;
+    };
+    const chooseQuality = (value) => {
+      settings.quality = value; saveSettings();
+      if (value === "auto") {
+        if (hls) hls.currentLevel = -1;
+        paintQuality(); wake(); return;
       }
-      const idxs = byQ.get(+q) || [];
-      const best = idxs.sort((a, b2) =>
-        serverScore(cands[b2]) - serverScore(cands[a]))[0];
-      if (best != null && cands[best] !== currentCandidate()) switchTo(best);
-      paintQuality();
-    });
+      const want = parseInt(value, 10);
+      const option = options.find((o) => o.quality === want);
+      // Actual HLS rendition first: changing level inside this
+      // stream beats switching servers for the same quality.
+      if (hls && option?.levelIndex >= 0) {
+        hls.currentLevel = option.levelIndex;
+        paintQuality(); wake(); return;
+      }
+      const idxs = [...(option?.candidateIndexes || [])];
+      const best = idxs.sort((a, b) =>
+        serverScore(cands[b]) - serverScore(cands[a]))[0];
+      if (best != null && cands[best] !== currentCandidate())
+        switchTo(best, { manual: true });
+      paintQuality(); wake();
+    };
+    if (box) {
+      box.innerHTML = optionHtml(false);
+      box.querySelectorAll("[data-quality]").forEach((b) =>
+        b.onclick = () => chooseQuality(b.dataset.quality));
+    }
+    if (qMenu) {
+      qMenu.innerHTML = `<h6>${t("quality")}</h6>` + optionHtml(true);
+      qMenu.querySelectorAll("[data-quality]").forEach((b) =>
+        b.onclick = () => { qMenu.hidden = true;
+          chooseQuality(b.dataset.quality); });
+    }
   }
   function paintAudio() {
     const box = $("#p-audioopts");
@@ -11501,6 +11528,7 @@ function renderVideoPlayer(item, url, opts = {}) {
   video.addEventListener("play", () => applyAudio8dToPlayer());
   if (settings.audio8d) applyAudio8dToPlayer();
   paintAudio(); paintSubs(); paintQuality();
+  video.addEventListener("loadedmetadata", paintQuality);
   // Preference set but current audio isn't it: hunt silently and
   // switch seamlessly when a dub server appears.
   if (settings.dubLang !== "original" && currentAudioKind() !== settings.dubLang) {
@@ -11513,7 +11541,7 @@ function renderVideoPlayer(item, url, opts = {}) {
     if (!asPanel.hidden) { paintAudio(); paintSubs(); paintQuality(); applyCueStyle(); }
   };
   // Late background candidates change what's really available.
-  asTimer = setInterval(() => { if (!asPanel.hidden) { paintAudio(); paintQuality(); } }, 2000);
+  asTimer = setInterval(() => { if (!asPanel.hidden || !qMenu.hidden) { paintAudio(); paintQuality(); } }, 2000);
   const onKey = (e) => {
     if (/INPUT|TEXTAREA|SELECT/.test(document.activeElement?.tagName || "")) return;
     if (watchPageFocus()) return;
