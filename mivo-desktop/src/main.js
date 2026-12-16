@@ -547,7 +547,7 @@ const STR = {
     subLoaded:"Subtitles loaded",subFail:"Could not load subtitles.",noDubSource:"No source with that dubbing was found; keeping current audio.",
     serversCount:(n)=>`${n} server${n===1?"":"s"}`,onlyOriginal:"Only original audio was found for this title.",
     searchingDub:"Searching for that dubbing… will switch automatically when found.",searchingDubAll:"Searching all servers for dubbing in every language…",searchDubbingBtn:"Search all servers for dubbing",
-    readyChecking:"Checking sources…",readyReady:"Ready to play",readyNone:"No stream found yet",readyStreams:(n)=>`${n} stream${n===1?"":"s"}`,readyBest:(q)=>`best ${q}p`,readyFor:(l)=>`For ${l}`,readySubsChecking:"subtitles checking…",readySubsNone:"no subtitles found yet",egyptianMovies:"Egyptian Movies",egyptianSeries:"Egyptian Series",dubbingLabel:"Dubbing",dubChecking:"checking…",dubOnlyOriginal:"only original audio found",dubAvailable:"available",
+    readyChecking:"Checking sources…",readyReady:"Ready to play",readyNone:"No stream found yet",readyVerifying:"Verifying a stream…",readyUnverified:(n)=>`${n} stream${n===1?"":"s"} found — Play will try them`,readyStreams:(n)=>`${n} stream${n===1?"":"s"}`,readyBest:(q)=>`best ${q}p`,readyFor:(l)=>`For ${l}`,readySubsChecking:"subtitles checking…",readySubsNone:"no subtitles found yet",egyptianMovies:"Egyptian Movies",egyptianSeries:"Egyptian Series",dubbingLabel:"Dubbing",dubChecking:"checking…",dubOnlyOriginal:"only original audio found",dubAvailable:"available",
     dubPickHint:"Pick any dubbing — Mivo searches every server and plugin for it and switches automatically.",dubSearchTag:"search",dubFoundTag:(n)=>`${n} server${n===1?"":"s"}`,
     dlAskTitle:"Download — choose quality",dlAskSeason:(n)=>`Download season — ${n} episodes`,dlQuality:"Quality",dlSize:"Size",dlSizeApprox:"approx.",dlSizeUnknown:"size unknown",dlPerEp:"per episode",dlTotal:"total",dlEpisodesN:(n)=>`${n} episodes`,dlAlreadyN:(n)=>`${n} already downloaded`,dlStart:"Start download",dlStartSeason:(n)=>`Download ${n} episodes`,dlProbing:"Checking sizes…",dlBest:"Best available",dlSeasonBtn:"Download season",dlQueuedSeason:(n)=>`Queued ${n} episodes for download`,dlNoQuality:"No downloadable quality found yet — servers are still being searched.",
     subKey:"OpenSubtitles API key",subKeyHelp:"Optional. Arabic subtitles work without a key; a free OpenSubtitles key is only a fallback.",
@@ -730,7 +730,7 @@ const STR = {
     subLoaded:"اتحمّلت الترجمة",subFail:"مقدرناش نحمّل الترجمة.",noDubSource:"ملقيناش مصدر بالدبلجة دي؛ هنكمل بالصوت الحالي.",
     serversCount:(n)=>`${n} سيرفر`,onlyOriginal:"الصوت الأصلي بس هو اللي لقيناه للعمل ده.",
     searchingDub:"بندور على الدبلجة دي… هنبدل تلقائيًا أول ما نلاقيها.",searchingDubAll:"بندور في كل السيرفرات على دبلجة بكل اللغات…",searchDubbingBtn:"دور في كل السيرفرات على دبلجة",
-    readyChecking:"بندور في المصادر…",readyReady:"جاهز للتشغيل",readyNone:"لسه ملقيناش بث",readyStreams:(n)=>`${n} بث`,readyBest:(q)=>`أفضل جودة ${q}p`,readyFor:(l)=>`لـ ${l}`,readySubsChecking:"بندور على ترجمة…",readySubsNone:"لسه ملقيناش ترجمة",egyptianMovies:"أفلام مصرية",egyptianSeries:"مسلسلات مصرية",dubbingLabel:"الدبلجة",dubChecking:"بندور…",dubOnlyOriginal:"الصوت الأصلي بس اللي اتلقى",dubAvailable:"متاحة",
+    readyChecking:"بندور في المصادر…",readyReady:"جاهز للتشغيل",readyNone:"لسه ملقيناش بث",readyVerifying:"بنتأكد من بث…",readyUnverified:(n)=>`لقينا ${n} بث — دوس تشغيل وهنحاول بيهم`,readyStreams:(n)=>`${n} بث`,readyBest:(q)=>`أفضل جودة ${q}p`,readyFor:(l)=>`لـ ${l}`,readySubsChecking:"بندور على ترجمة…",readySubsNone:"لسه ملقيناش ترجمة",egyptianMovies:"أفلام مصرية",egyptianSeries:"مسلسلات مصرية",dubbingLabel:"الدبلجة",dubChecking:"بندور…",dubOnlyOriginal:"الصوت الأصلي بس اللي اتلقى",dubAvailable:"متاحة",
     dubPickHint:"اختار أي دبلجة — Mivo هيدور عليها في كل السيرفرات والبلجنز ويبدل تلقائيًا.",dubSearchTag:"بحث",dubFoundTag:(n)=>`${n} سيرفر`,
     dlAskTitle:"تنزيل — اختار الجودة",dlAskSeason:(n)=>`تنزيل الموسم — ${n} حلقة`,dlQuality:"الجودة",dlSize:"الحجم",dlSizeApprox:"تقريبًا",dlSizeUnknown:"الحجم غير معروف",dlPerEp:"للحلقة",dlTotal:"الإجمالي",dlEpisodesN:(n)=>`${n} حلقة`,dlAlreadyN:(n)=>`${n} متنزلة بالفعل`,dlStart:"ابدأ التنزيل",dlStartSeason:(n)=>`نزّل ${n} حلقة`,dlProbing:"بنتأكد من الأحجام…",dlBest:"أفضل جودة متاحة",dlSeasonBtn:"تنزيل الموسم",dlQueuedSeason:(n)=>`اتحطت ${n} حلقة في قائمة التنزيل`,dlNoQuality:"لسه ملقيناش جودة قابلة للتنزيل — البحث في السيرفرات لسه شغال.",
     subKey:"مفتاح OpenSubtitles API",subKeyHelp:"اختياري. الترجمة العربي شغالة من غير مفتاح؛ مفتاح OpenSubtitles المجاني احتياطي بس.",
@@ -5661,7 +5661,7 @@ function vSeasonPage() {
           <span>${t("watchedOf")(st.watched, st.total)}</span></div>
         ${seasonItem.overview ? `<p class="season-ov">${esc(seasonItem.overview)}</p>` : ""}
         ${st.watched ? `<div class="season-bar wide"><i style="width:${pct}%"></i></div>` : ""}
-        <div class="acts"><button class="btn p lg" data-a="watch" data-id="${esc(item.id)}"${playEp}>${ic("play")}${playLabel}</button>
+        <div class="acts"><button class="btn p lg" data-a="watch" data-prep="1" data-id="${esc(item.id)}"${playEp}>${ic("play")}${playLabel}</button>
         <span id="season-trailer-slot">${trailerId ? `<button class="btn s lg" data-a="season-trailer" data-yt="${esc(trailerId)}">${ic("film")}${t("seasonTrailer")}</button>` : ""}</span>
         ${statusSelectHtml(item)}
         <button class="btn s lg" data-a="dl-season">${ic("download")}${t("dlSeasonBtn")}</button>
@@ -5984,7 +5984,7 @@ async function vDetails(id, mediaType) {
       ${(() => { const ov = ORCH?.overviewPlan ? ORCH.overviewPlan(item.overview || "") : { text: item.overview || "", collapsed: item.overview || "", needsToggle: false };
         return ov.text ? `<p class="d-overview" dir="auto" data-full="${esc(ov.text)}" data-short="${esc(ov.collapsed)}">${esc(ov.collapsed)}</p>${ov.needsToggle ? `<button class="btn g sm overview-toggle" data-a="overview-toggle" aria-expanded="false">${t("readMore")}</button>` : ""}` : ""; })()}
       ${credits ? `<div class="credits">${credits}</div>` : ""}
-      <div class="acts"><button class="btn p lg" data-a="watch" data-id="${esc(id)}"${playEp}>${ic("play")}${playLabel}</button>
+      <div class="acts"><button class="btn p lg" data-a="watch" data-prep="1" data-id="${esc(id)}"${playEp}>${ic("play")}${playLabel}</button>
       <button class="btn s lg" data-a="dl" data-id="${esc(id)}"${playEp}>${ic("download")}${nx ? t("downloadEp") : t("download")}</button></div>
       <div class="acts sub">
       ${statusSelectHtml(item)}
@@ -8801,6 +8801,9 @@ function rankCandidates(list, preferred = "", ctx = null) {
     // dimensions and must not be buried by health history.
     + Math.max(-180, Math.min(180, serverScore(c, ctx)))
     + (c.native ? 35 : 0)
+    // v1.8.25: a probe-validated prepared candidate starts first;
+    // bounded so a chosen dub (separate tier) still outranks it.
+    + (c.validationState === "prepared" ? 90 : 0)
     + seekRank(c) * 12
     // v1.7.2: containers WebView2 cannot decode (mkv/avi/flv…)
     // sink below playable ones instead of burning attempt #1
@@ -8833,6 +8836,12 @@ function refreshCandidateSheet() {
   if ($("#src-body") && playCtx) openCandidateSheet();
 }
 const inflightCandidates = new Map();
+// v1.8.25 prepared playback: one preparation per exact
+// title+episode identity, generation-guarded so stale probe
+// results from a previous page/episode can never land.
+const preparations = new Map();
+let prepGen = 0;
+let prepValidating = false;
 // Runs stay joinable after their first candidate returns: if that
 // candidate dies, failover waits for late finds from THIS hunt
 // instead of launching a duplicate full hunt beside it.
@@ -8898,6 +8907,9 @@ function playbackBufferCushion() {
 // out; nothing new is started). A hunt Play claimed is never
 // abandoned, and found candidates still land in the cache.
 function abandonBackgroundHunts(keepItemId = null, keepKey = null) {
+  for (const prep of preparations.values())
+    if (keepKey ? prep.key !== keepKey
+        : prep.identity.contentId !== keepItemId) prep.cancelled = true;
   for (const { run } of inflightCandidates.values())
     if (run.background && (keepKey ? run.key !== keepKey
         : run.itemId !== keepItemId)) run.abandoned = true;
@@ -9135,8 +9147,11 @@ function readinessInner(item, episode) {
   if (!allowedContent(item)) return "";
   const key = workKey(item, episode);
   const cached = candidateCache.get(key);
+  const liveCands = inflightCandidates.get(key)?.run?.liveCandidates?.() || [];
   const cands = visibleCandidates(cached?.candidates?.length ? cached.candidates
-    : (loadPersistedCandidates(item, episode)?.candidates || []));
+    : liveCands.length ? liveCands
+    : (loadPersistedCandidates(item, episode)?.candidates || []))
+    .filter((c) => !candidateExpired(c));
   const run = inflightCandidates.get(key)?.run || cached?.run;
   const checking = !!(run && !run.done && !run.abandoned);
   const sum = ORCH?.summarizeReadiness
@@ -9149,13 +9164,24 @@ function readinessInner(item, episode) {
     ? [...new Set([settings.subLang, "ar", "en", ...LANGS.map((l) => l[0])])]
         .filter((l) => subs.hits[l]?.length) : [];
   const epLbl = episode ? `S${episode.season} E${episode.episode}` : "";
-  const head = sum.ready
+  // v1.8.25: "Ready" only when a probe actually validated a
+  // candidate. Discovered-but-unverified streams say so plainly;
+  // Play still tries them through the normal pipeline.
+  const prep = preparations.get(key);
+  const validated = cands.filter((c) => c.validationState === "prepared").length;
+  const phase = ORCH?.preparationPhase ? ORCH.preparationPhase({
+    discovered: sum.count, validated, checking,
+    validating: !!prep?.validating }) : (sum.ready ? "ready" : "preparing");
+  const head = phase === "ready"
     ? `<span class="ready-dot on"></span><b>${t("readyReady")}</b>`
       + `<span>${t("readyStreams")(sum.count)}${sum.bestQuality
           ? " · " + t("readyBest")(sum.bestQuality) : ""}</span>`
-    : checking
-      ? `<span class="ready-dot"></span><b>${t("readyChecking")}</b>`
-      : `<span class="ready-dot"></span><b>${t("readyNone")}</b>`;
+    : phase === "preparing"
+      ? `<span class="ready-dot"></span><b>${sum.count
+          ? t("readyVerifying") : t("readyChecking")}</b>`
+      : phase === "unverified"
+        ? `<span class="ready-dot"></span><b>${t("readyUnverified")(sum.count)}</b>`
+        : `<span class="ready-dot"></span><b>${t("readyNone")}</b>`;
   // Dubbing availability is stated plainly and only from verified
   // candidates: found dubs are named, "only original" is claimed
   // only after the hunt finished, and while it runs it says
@@ -9166,7 +9192,7 @@ function readinessInner(item, episode) {
         .map((a) => esc(langShort(a.kind))).join(" · ")} ✓</span>`
     : checking
       ? `<span class="ready-chip">${esc(t("dubbingLabel"))}: ${esc(t("dubChecking"))}</span>`
-      : sum.ready
+      : sum.count
         ? `<span class="ready-chip">${esc(t("dubbingLabel"))}: ${esc(t("dubOnlyOriginal"))}</span>`
         : "";
   const chips = [
@@ -9184,7 +9210,7 @@ function readinessInner(item, episode) {
       : subs ? `<span class="ready-subs">${t("readySubsNone")}</span>` : "";
   return `${epLbl ? `<span class="ready-ep">${t("readyFor")(epLbl)}</span>` : ""}`
     + head
-    + (checking && sum.ready ? `<span class="ready-more">${t("readyChecking")}</span>` : "")
+    + (checking && phase === "ready" ? `<span class="ready-more">${t("readyChecking")}</span>` : "")
     + (chips ? `<span class="ready-chips">${chips}</span>` : "")
     + subTxt;
 }
@@ -9198,6 +9224,86 @@ function paintReadiness() {
   if (!["details", "season"].includes(view)
       || currentItem?.id !== readinessCtx.itemId) return;
   box.innerHTML = readinessInner(readinessCtx.item, readinessCtx.episode);
+  paintPlayPrep();
+}
+// Play button carries the preparation phase as a dot + title; it
+// is never disabled — unverified/unavailable still plays through
+// normal discovery, exactly as before.
+function paintPlayPrep() {
+  const btn = document.querySelector('[data-prep="1"]');
+  if (!btn || !readinessCtx) return;
+  const key = readinessCtx.key;
+  const cands = visibleCandidates(candidateCache.get(key)?.candidates || [])
+    .filter((c) => !candidateExpired(c));
+  const run = inflightCandidates.get(key)?.run;
+  const phase = ORCH?.preparationPhase ? ORCH.preparationPhase({
+    discovered: cands.length,
+    validated: cands.filter((c) => c.validationState === "prepared").length,
+    checking: !!(run && !run.done && !run.abandoned),
+    validating: !!preparations.get(key)?.validating }) : "preparing";
+  btn.classList.toggle("prep-ready", phase === "ready");
+  btn.classList.toggle("prep-preparing", phase === "preparing");
+  btn.title = phase === "ready" ? t("readyReady")
+    : phase === "preparing" ? t("readyVerifying") : "";
+  btn.dataset.prepPhase = phase;
+}
+// v1.8.25 validation: probe ONE candidate at a time (globally),
+// at most 3 per preparation, 6s bound, only while this exact
+// identity is still the live readiness context. A validated
+// candidate becomes "prepared" and ranks first at Play; an
+// inconclusive probe keeps the candidate in the pool without
+// claiming readiness. Nothing here downloads media beyond the
+// playlist / first byte-range the probe already requests.
+async function validatePrepared(item, episode) {
+  if (!invoke || prepValidating || !ORCH?.pickValidationCandidate) return;
+  const key = workKey(item, episode);
+  const prep = preparations.get(key);
+  if (!prep || prep.cancelled || prep.validated.size) return;
+  if (readinessCtx?.key !== key) return;
+  const cached = candidateCache.get(key)?.candidates || [];
+  const live = inflightCandidates.get(key)?.run?.liveCandidates?.() || [];
+  const pool = visibleCandidates(cached.length ? cached : live)
+    .filter((c) => !candidateExpired(c));
+  const cand = ORCH.pickValidationCandidate(
+    rankCandidates(pool, rememberedSource(item, episode), { item, episode }),
+    { attemptedIds: prep.attempted, maxAttempts: 3,
+      idOf: (c) => ORCH.sourceIdentity(c) });
+  if (!cand) return;
+  const id = ORCH.sourceIdentity(cand);
+  prep.attempted.add(id);
+  prep.validating = true; prepValidating = true;
+  const gen = prep.generation;
+  try {
+    const probe = await withTimeout(invoke("probe_stream_size", {
+      url: cand.rawUrl || cand.url, referer: cand.referer || null,
+      sessionId: cand.sessionId || null,
+      headers: cand.headers || null }), 6000, null).catch(() => null);
+    if (!ORCH.preparationAccepts(preparations.get(key), key, gen)
+        || readinessCtx?.key !== key) return; // stale: page/episode moved
+    const verdict = ORCH.probeVerdict(probe, cand);
+    if (verdict.state === "validated") {
+      cand.validationState = "prepared";
+      if (verdict.verifiedQuality) {
+        cand.verifiedQuality = verdict.verifiedQuality;
+        cand.qualityVerified = true;
+      }
+      prep.validated.add(id);
+      prep.preparedAt = Date.now();
+      logEvent(`prep-ready ms=${Date.now() - prep.startedAt}`
+        + ` discovered=${pool.length} quality=${verdict.verifiedQuality || 0}`
+        + ` ep=${prep.identity.season ?? "-"}x${prep.identity.episode ?? "-"}`);
+    } else {
+      logEvent(`prep-inconclusive provider=${cand.source || cand.label || "?"}`
+        + ` attempt=${prep.attempted.size}/3`);
+    }
+  } finally {
+    prep.validating = false; prepValidating = false;
+    paintReadiness();
+  }
+  // Still nothing validated and attempts remain: try the next
+  // candidate, still one at a time.
+  if (!prep.validated.size && !prep.cancelled
+      && readinessCtx?.key === key) validatePrepared(item, episode);
 }
 // Start (or join) discovery for the episode Play will open, paint
 // progressively, then preload the NEXT episode's sources behind it
@@ -9206,10 +9312,27 @@ function startReadiness(item, episode) {
   if (!item?.id || !allowedContent(item)) return;
   const key = workKey(item, episode);
   readinessCtx = { key, itemId: item.id, item, episode };
+  // One preparation per exact identity; rejoining the same page
+  // keeps its validated candidate, a cancelled one starts fresh
+  // with a new generation so old probe results cannot land.
+  let prep = preparations.get(key);
+  if (!prep || prep.cancelled) {
+    prep = { key, generation: ++prepGen, cancelled: false,
+      identity: ORCH?.preparationIdentity
+        ? ORCH.preparationIdentity(item, episode)
+        : { key, contentId: item.id, season: episode?.season ?? null,
+            episode: episode?.episode ?? null },
+      attempted: new Set(), validated: new Set(),
+      validating: false, startedAt: Date.now(), preparedAt: null };
+    preparations.set(key, prep);
+    logEvent(`prep-start ep=${prep.identity.season ?? "-"}`
+      + `x${prep.identity.episode ?? "-"} gen=${prep.generation}`);
+  }
   paintReadiness();
   if (!settings.prefetchSources) return;
   ensureHls().catch(() => {}); // engine ready before Play, not during
   prefetchCandidates(item, episode);
+  validatePrepared(item, episode);
   // Subtitles wait until a stream is actually ready (or 2.5s):
   // probing ~60 languages in batches competed with the source
   // hunt's fast lane for the same slow connection, delaying the
@@ -9231,6 +9354,7 @@ function startReadiness(item, episode) {
     if (readinessCtx?.key !== key || !["details", "season"].includes(view)
         || Date.now() - t0 > 90000) { clearInterval(readinessTimer); return; }
     paintReadiness();
+    validatePrepared(item, episode);
     const run = inflightCandidates.get(key)?.run;
     const subs = subDiscovery.get(key);
     if ((!run || run.done) && subs?.state === "done")
@@ -10228,7 +10352,8 @@ async function autoPlay(item, episode = null, opts = {}) {
     inflight.run.claimedToken = token;
     recordPlaybackMetric("cache-hit");
     session?.transition("preparing");
-    playCtx = { item, episode, mode, candidates: live, idx: 0, token, timing,
+    playCtx = { item, episode, mode, token, timing,
+      candidates: rankCandidates(live, rememberedSource(item, episode), { item, episode }), idx: 0,
       session, sourceRun: inflight.run };
     playCandidate(0, { ...opts, mode, internal: !!opts.internal });
     return;
@@ -10275,7 +10400,9 @@ async function autoPlay(item, episode = null, opts = {}) {
     timing?.mark("firstStream");
     recordPlaybackMetric("cache-hit");
     session?.transition("preparing");
-    playCtx = { item, episode, mode, token, timing, session, candidates: persisted.candidates, idx: 0, sourceRun: run };
+    playCtx = { item, episode, mode, token, timing, session,
+      candidates: rankCandidates(persisted.candidates, rememberedSource(item, episode), { item, episode }),
+      idx: 0, sourceRun: run };
     playCandidate(0, { ...opts, mode, internal: !!opts.internal });
     if (invoke && persisted.refresh)
       collectCandidates(item, episode, { background: true, playToken: token }).catch(() => {});

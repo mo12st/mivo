@@ -1953,3 +1953,42 @@ attempts, and `drive-consent-needed` repeating on auto sync.
   known-missing-consent flag on activation. Manual Sync now
   still retries; the fix for his session remains sign out/in
   once and allow Drive app data.
+
+## v1.8.25 prepared playback (instant-playback spec)
+
+Opening Details already started discovery (v1.3.1 readiness);
+what was missing is that "Ready to play" was claimed for merely
+discovered candidates. Now discovery and readiness are distinct:
+
+- One preparation per exact title+episode identity
+  (`ORCH.preparationIdentity`, canonical episode id), with a
+  generation counter; leaving the page cancels it with the
+  background hunts, and a stale probe result from a previous
+  page/episode is rejected (`ORCH.preparationAccepts`).
+- Validation is bounded: one probe at a time globally, at most
+  3 candidates per preparation, 6 s each, reusing
+  `probe_stream_size` (HLS playlist/variants or first byte
+  range -- no media download). Only real media evidence marks a
+  candidate `prepared` (`ORCH.probeVerdict`); empty evidence is
+  inconclusive, never a failure verdict, because some servers
+  refuse a range probe yet play through the proxy.
+- Phases (`ORCH.preparationPhase`): preparing / ready (only
+  with a validated candidate) / unverified (streams found, hunt
+  done, none probe-confirmed) / unavailable, plus
+  starting/recovery/playing for the session side. The readiness
+  strip and the Details Play button dot paint the real phase;
+  Play is never disabled and unverified pools play through the
+  normal pipeline. Expired signed URLs no longer count toward
+  readiness.
+- A prepared candidate ranks first within its dub tier
+  (+90, bounded; chosen dub still outranks), and the live /
+  persisted Play paths now rank instead of trusting stored
+  order. Probe-verified HLS quality replaces reported quality.
+- Log lines: `prep-start ep=SxE gen=N`,
+  `prep-ready ms=... discovered=N quality=Q`,
+  `prep-inconclusive provider=... attempt=n/3`, so his next
+  crash.log shows details-open -> prepared time directly.
+- Limits: validation proves the playlist/range answers, not
+  that segments decode on his machine; first frame remains the
+  only proof, measured by the existing ttff lines. No second
+  source engine or reliability database was created.

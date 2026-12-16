@@ -1125,6 +1125,14 @@ img.deferred-art{background:transparent}
 .ready-strip b{color:var(--text,#f2eeee);font-weight:700}
 .ready-dot{width:8px;height:8px;border-radius:50%;background:#8a8a93;flex:none}
 .ready-dot.on{background:#3ecf6f}
+/* v1.8.25 Play preparation dot: green = probe-validated ready,
+   pulsing amber = still preparing. Button never disabled. */
+.btn[data-prep]{position:relative}
+.btn[data-prep].prep-ready::after,.btn[data-prep].prep-preparing::after{content:"";position:absolute;top:8px;inset-inline-end:10px;width:8px;height:8px;border-radius:50%}
+.btn[data-prep].prep-ready::after{background:#3ecf6f}
+.btn[data-prep].prep-preparing::after{background:#e8b13c;animation:prepPulse 1.2s ease-in-out infinite}
+@keyframes prepPulse{0%,100%{opacity:.35}50%{opacity:1}}
+@media (prefers-reduced-motion:reduce){.btn[data-prep].prep-preparing::after{animation:none}}
 .ready-ep{font-weight:700;color:var(--text,#f2eeee)}
 .ready-chips{display:inline-flex;gap:6px;flex-wrap:wrap}
 .ready-chip{padding:2px 8px;border:1px solid rgba(255,255,255,.14);border-radius:999px;font-size:12px;line-height:1.5}

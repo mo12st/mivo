@@ -1580,6 +1580,85 @@
         .sort((a, b) => (a.kind !== "original") - (b.kind !== "original")
           || b.count - a.count) };
   }
+  // ---------- prepared playback (v1.8.25) ----------
+  // Discovery alone is not readiness: a candidate is only
+  // "prepared" after a bounded probe actually reached its media
+  // (HLS playlist/variants or a real byte range). The phases below
+  // keep discovered / metadata-validated / prepared / started /
+  // first-frame / failed distinct so the UI never claims "ready"
+  // for a stream nobody verified, and Play still works from the
+  // unverified pool through the normal pipeline.
+  function preparationIdentity(item, episode) {
+    return { key: canonicalEpisodeId(item, episode),
+      contentId: item?.id || null, title: item?.title || "",
+      mediaType: item?.media_type || "movie",
+      season: episode?.season ?? null,
+      episode: episode?.episode ?? null,
+      episodeTitle: episode?.name || episode?.title || "" };
+  }
+  // Interpret a probe_stream_size result. Empty evidence is
+  // inconclusive, never a failure verdict: some servers refuse a
+  // range probe yet play fine through the proxy, so the candidate
+  // stays in the pool — it just does not earn "prepared".
+  function probeVerdict(probe, candidate) {
+    const variants = Array.isArray(probe?.variants) ? probe.variants : [];
+    const heights = variants.map((v) => Number(v?.height) || 0)
+      .filter((h) => h > 0);
+    const verifiedQuality = heights.length ? Math.max(...heights) : 0;
+    const duration = Number(probe?.duration) || 0;
+    const bytes = Number(probe?.bytes) || 0;
+    const hls = !!candidate?.hls
+      || /\.m3u8(\?|$)/i.test(candidate?.rawUrl || candidate?.url || "");
+    const validated = hls
+      ? (variants.length > 0 || duration > 0)
+      : bytes >= 256 * 1024;
+    return { state: validated ? "validated" : "inconclusive",
+      verifiedQuality, duration: duration || null,
+      bytes: bytes || null };
+  }
+  // One preparation phase from real state. "unverified" is the
+  // honest middle: streams were found, the hunt finished, but no
+  // probe confirmed one — Play tries them, readiness does not
+  // pretend. "recovery" needs a started attempt that failed while
+  // alternatives remain.
+  function preparationPhase(s = {}) {
+    const discovered = Number(s.discovered) || 0;
+    const validated = Number(s.validated) || 0;
+    if (s.firstFrame) return "playing";
+    if (s.started && s.failed && discovered > 1) return "recovery";
+    if (s.started) return "starting";
+    if (validated > 0) return "ready";
+    if (s.checking || s.validating) return "preparing";
+    if (discovered > 0) return "unverified";
+    return "unavailable";
+  }
+  // Next candidate worth a validation probe: bounded attempts,
+  // never an expired signed URL, never a container the player
+  // cannot decode, never one already attempted this preparation.
+  function pickValidationCandidate(candidates, opts = {}) {
+    const attempted = opts.attemptedIds || new Set();
+    const max = opts.maxAttempts ?? 3;
+    if (attempted.size >= max) return null;
+    const now = opts.now ?? Date.now();
+    for (const c of candidates || []) {
+      if (!c?.url || c.validationState === "prepared") continue;
+      const id = opts.idOf ? opts.idOf(c) : (c.sourceId || c.id || c.url);
+      if (attempted.has(id)) continue;
+      if (c.container === "dash" || /\.mpd(\?|$)/i.test(c.rawUrl || c.url))
+        continue;
+      const exp = Number(c.expiresAt)
+        || streamUrlExpiry(c.rawUrl || c.url);
+      if (exp && exp <= now) continue;
+      return c;
+    }
+    return null;
+  }
+  // Stale-result guard: a preparation result lands only while its
+  // exact identity+generation is still the live one.
+  function preparationAccepts(current, key, generation) {
+    return !!current && !current.cancelled
+      && current.key === key && current.generation === generation;
+  }
   // The episode after (season, episode) in release order, crossing
   // season boundaries; null at the end / for unknown positions.
   function nextEpisodeOf(episodes, season, episode) {
@@ -3894,6 +3973,8 @@
     bayesianRate, serverHealthScore,
     mmrRerank, interleaveByHost,
     configFingerprint, discoveryCacheKey, summarizeReadiness, nextEpisodeOf,
+    preparationIdentity, probeVerdict, preparationPhase,
+    pickValidationCandidate, preparationAccepts,
     createFullscreenSequencer, createPlaybackSessions,
     createLazyScriptLoader, scrubGoogleAccount, accountNamespaceId,
     libraryNamespacePlan, createBoundedCache, createSingleFlight,
