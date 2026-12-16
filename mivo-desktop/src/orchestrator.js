@@ -1430,6 +1430,63 @@
       }
     return { store: out, changed };
   }
+  // v1.8.1 lifecycle-aware timeout. The old inline Promise.race in
+  // main.js leaked its timer on every fast resolve and, worse, a
+  // late rejection of the losing promise surfaced as an
+  // unhandledrejection in crash.log. Here the timer is always
+  // cleared and late settlement is always handled. Note: this
+  // bounds waiting, it cannot cancel a Tauri invoke already in
+  // Rust — Rust-side timeouts remain the real cancellation.
+  function withTimeout(promise, ms, fallback = null) {
+    const wait = Number.isFinite(ms) && ms > 0 ? ms : 0;
+    return new Promise((resolve) => {
+      let done = false;
+      const finish = (v) => { if (!done) { done = true; clearTimeout(timer); resolve(v); } };
+      const timer = setTimeout(() => finish(fallback), wait);
+      Promise.resolve(promise).then(finish, () => finish(fallback));
+    });
+  }
+  // v1.8.1 sync tombstones: union merge could never propagate a
+  // deletion, so a removed playlist item resurrected from Drive.
+  // A tombstone is { "field:identity": deletedAtMs }. Merge keeps
+  // the newest per key, prunes after 180 days, caps at 2000.
+  const TOMBSTONE_TTL_MS = 180 * 24 * 3600 * 1000;
+  function mergeTombstones(local, remote, now = Date.now()) {
+    const out = {};
+    for (const src of [local, remote]) {
+      if (!src || typeof src !== "object" || Array.isArray(src)) continue;
+      for (const [k, at] of Object.entries(src)) {
+        const t = Number(at);
+        if (!k || !Number.isFinite(t) || now - t > TOMBSTONE_TTL_MS) continue;
+        if (!out[k] || t > out[k]) out[k] = t;
+      }
+    }
+    const keys = Object.keys(out);
+    if (keys.length > 2000) {
+      keys.sort((a, b) => out[b] - out[a]);
+      for (const k of keys.slice(2000)) delete out[k];
+    }
+    return out;
+  }
+  // Diff the id snapshot from the last successful sync against the
+  // current ids: vanished ids become tombstones, (re-)appeared ids
+  // clear theirs, so delete-then-re-add works.
+  function diffTombstones(prevIds, curIds, existing, now = Date.now()) {
+    const prev = new Set(Array.isArray(prevIds) ? prevIds : []);
+    const cur = new Set(Array.isArray(curIds) ? curIds : []);
+    const out = mergeTombstones(existing, null, now);
+    for (const id of prev) if (!cur.has(id)) out[id] = now;
+    for (const id of cur) if (!prev.has(id)) delete out[id];
+    return mergeTombstones(out, null, now);
+  }
+  function filterTombstoned(items, field, tombstones, keyOf) {
+    if (!Array.isArray(items)) return items;
+    if (!tombstones || !Object.keys(tombstones).length) return items;
+    return items.filter((i) => {
+      const k = keyOf(i);
+      return !k || !tombstones[`${field}:${k}`];
+    });
+  }
   // Single-flight: concurrent callers share one in-flight run, so
   // e.g. two boot paths cannot race an OAuth refresh token rotation.
   function createSingleFlight(fn) {
@@ -2735,7 +2792,8 @@
     configFingerprint, discoveryCacheKey, summarizeReadiness, nextEpisodeOf,
     createFullscreenSequencer, createPlaybackSessions,
     createLazyScriptLoader, scrubGoogleAccount, createSingleFlight,
-    libraryHash, mergeStatusStore,
+    libraryHash, mergeStatusStore, withTimeout,
+    mergeTombstones, diffTombstones, filterTombstoned,
     sourceIdentity, canonicalServerLabel, canonicalServerKey,
     mergeServerStats, decideHlsRecovery, stallTimeoutMs,
     clampSeekTarget, audioTrackIndexForLang,

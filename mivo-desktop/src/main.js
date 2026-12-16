@@ -7187,6 +7187,25 @@ const downloadJson = (name, obj) => {
   a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 4000);
 };
+// v1.8.1 deletion tombstones (see ORCH.mergeTombstones): field ->
+// [localStorage key, identity extractor]. One definition drives
+// snapshot ids, local removal and incoming filtering so the three
+// can never disagree about an item's identity.
+const syncFieldDefs = () => [
+  ["list", "mivo-list", (i) => i?.id && normHistId(i.id)],
+  ["favs", "mivo-favs", (i) => i?.id && normHistId(i.id)],
+  ["watched", "mivo-watched", (e) => e?.item?.id && normHistId(e.item.id)],
+  ["notInterested", "mivo-not-interested", (e) => e?.item?.id && normHistId(e.item.id)],
+  ["characters", "mivo-fav-characters", (c) => c?.key],
+  ["favoriteEpisodes", "mivo-fav-episodes", (e) => e?.key],
+  ["history", "mivo-history", (h) => h?.item?.id && histKey(h)],
+  ["bookmarks", "mivo-bookmarks", (b) => b?.id],
+];
+const tombstoneStore = () => store("mivo-tombstones", {});
+const saveTombstones = (t) => safeSet("mivo-tombstones", t);
+const syncSnapshotIds = () => syncFieldDefs().flatMap(([field, key, keyOf]) =>
+  (store(key, []) || []).map((i) => keyOf(i)).filter(Boolean)
+    .map((id) => `${field}:${id}`));
 const libraryData = () => ({
   app: "mivo", kind: "library", version: 2, exportedAt: new Date().toISOString(),
   list: myList(), favs: favs(), watched: watchedStored(),
@@ -7194,11 +7213,27 @@ const libraryData = () => ({
   favoriteEpisodes: favEpisodes(), history: historyList(),
   bookmarks: bookmarksList(), progress: progressStore(), watchlog: watchLog(), epWatched: epWatchedStore(),
   animeLibrary: animeLibStore(), workStatus: workStatusStore(),
+  tombstones: tombstoneStore(),
 });
 const exportLibraryData = () => downloadJson("mivo-library.json", libraryData());
 function importLibraryData(j) {
   if (!j || j.app !== "mivo" || j.kind !== "library") throw new Error("invalid");
   let n = 0;
+  // Deletions first: merge tombstones, drop tombstoned items from
+  // local stores and from the incoming payload, then union-merge
+  // what remains. A deleted item can no longer resurrect.
+  if (ORCH?.mergeTombstones) {
+    const tomb = ORCH.mergeTombstones(tombstoneStore(), j.tombstones);
+    saveTombstones(tomb);
+    for (const [field, key, keyOf] of syncFieldDefs()) {
+      const cur = store(key, []);
+      const kept = ORCH.filterTombstoned(cur, field, tomb, keyOf);
+      if (kept.length !== cur.length) safeSet(key, kept);
+      if (Array.isArray(j[field]))
+        j[field] = ORCH.filterTombstoned(j[field], field, tomb, keyOf);
+    }
+    watchedCache.refs = null;
+  }
   const mergeBy = (key, incoming, keyOf) => {
     if (!Array.isArray(incoming)) return;
     const cur = store(key, []), seen = new Set(cur.map(keyOf));
@@ -7246,9 +7281,9 @@ function importLibraryData(j) {
 // ---------- Google Drive sync (v1.8.0) ----------
 // Sign-in now saves his playlists/history/progress to a hidden
 // appDataFolder file in HIS Google Drive and merges it back on any
-// PC he signs into. Merge is union/newest-wins (importLibraryData),
-// so sync can never delete a list; the honest limit is that
-// removing an item on one PC does not remove it everywhere.
+// PC he signs into. Merge is union/newest-wins plus deletion
+// tombstones (v1.8.1), so removing an item on one PC removes it
+// everywhere on the next sync; delete-then-re-add also works.
 const syncState = () => store("mivo-google-sync", {});
 const saveSyncState = (patch) => {
   try { localStorage.setItem("mivo-google-sync",
@@ -7264,6 +7299,18 @@ async function googleSync(manual = false) {
   syncBusy = true;
   if (manual) toast(t("syncing"));
   try {
+    // Local deletions since the last successful sync become
+    // tombstones BEFORE the pull, so the remote copy cannot
+    // resurrect them during merge. Account switch resets the
+    // snapshot: another account's ids must never tombstone this
+    // account's library.
+    const acct = googleAccount()?.email || "";
+    const st0 = syncState();
+    if (st0.account && acct && st0.account !== acct)
+      saveSyncState({ ids: null, hash: "", account: acct });
+    else if (Array.isArray(st0.ids) && ORCH?.diffTombstones)
+      saveTombstones(ORCH.diffTombstones(st0.ids, syncSnapshotIds(),
+        tombstoneStore()));
     const remote = await invoke("google_drive_load", googleCreds());
     let merged = 0;
     if (remote?.found && remote.payload) {
@@ -7272,7 +7319,8 @@ async function googleSync(manual = false) {
     }
     const payload = libraryPayload();
     await invoke("google_drive_save", { ...googleCreds(), payload });
-    saveSyncState({ at: Date.now(), error: "",
+    saveSyncState({ at: Date.now(), error: "", account: acct,
+      ids: syncSnapshotIds(),
       hash: ORCH?.libraryHash ? ORCH.libraryHash(payload) : "" });
     logEvent(`google-sync ok merged=${merged}`);
     if (manual) toast(t("syncedOk"), "check");
@@ -7885,7 +7933,7 @@ function availableAudio(candidates) {
   });
   return [...map.values()].sort((a,b)=>(a.kind!=="original")-(b.kind!=="original")||b.count-a.count);
 }
-const withTimeout = (p, ms) => Promise.race([p, new Promise((r) => setTimeout(() => r(null), ms))]);
+const withTimeout = (p, ms) => ORCH.withTimeout(p, ms, null);
 const candidateCache = new Map();
 const workKey = (item, episode) => `${item.id}:${episode ? episode.season + "x" + episode.episode : "movie"}`;
 // Multi-layer candidate cache (v1.4.9):

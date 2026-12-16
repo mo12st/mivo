@@ -1320,3 +1320,33 @@ merge never deletes, so removing an item on one PC does not remove
 it everywhere; existing sessions need one re-consent sign-in for
 the new scope, and the Google Cloud project needs the Drive API
 enabled — both failures are named in the UI instead of silent.
+
+
+## v1.8.1 Engineering overhaul (phase 1)
+
+Baseline: v1.8.0, JS tests 192/192 before this change. Confirmed
+defects fixed, each with regression tests (`tests/v181.test.js`):
+
+- `withTimeout` was an inline `Promise.race` in main.js: it leaked
+  its timer on every fast resolve and a late rejection of the
+  losing promise became an unhandledrejection in crash.log. Now a
+  lifecycle-aware `ORCH.withTimeout` (timer always cleared, late
+  settlement always handled). It bounds waiting only; cancelling a
+  Tauri invoke already in Rust still relies on Rust-side timeouts.
+- Google sync merge was union-only, so deleting a playlist item
+  resurrected it from Drive on the next sync. Deletion tombstones
+  (`field:identity -> deletedAt`, 180-day TTL, 2000 cap) now diff
+  against the last-sync id snapshot before the pull, filter local
+  and incoming lists during merge, and travel in the payload.
+  Delete-then-re-add clears the tombstone; switching Google
+  accounts resets the snapshot so one account cannot tombstone
+  another's library. First sync after upgrading sets the snapshot,
+  so deletions made before it do not propagate retroactively.
+- Repo-local engineering skill added at
+  `.agents/skills/mivo-engineering/SKILL.md`.
+
+Not done in this phase (honest list): full main.js modularization,
+per-stream headers beyond Referer, cookie/session providers,
+Playwright UI screenshots (no browser in the build environment;
+the owner's PC remains UI proof), JVM runtime (rejected with
+evidence in v1.7.5 — DEX cannot load on a desktop JVM).
