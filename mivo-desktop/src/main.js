@@ -292,7 +292,7 @@ async function catalogSearch({ query }) {
 }
 
 // ---------- icons (from design) ----------
-const P = {home:'M3 11l9-8 9 8v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z',compass:'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM15.5 8.5l-2 5-5 2 2-5z',film:'M4 4h16v16H4zM8 4v16M16 4v16M4 9h4M16 9h4M4 15h4M16 15h4',tv:'M3 7h18v12H3zM8 3l4 4 4-4',spark:'M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8zM19 16l.8 2.2L22 19l-2.2.8L19 22l-.8-2.2L16 19l2.2-.8z',library:'M4 4h4v16H4zM10 4h4v16h-4zM16.5 5.5l3.5.9-3.6 13.6-3.4-.9z',clock:'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 7v5l3 2',download:'M12 4v11M7 11l5 5 5-5M5 20h14',puzzle:'M10 4a2 2 0 1 1 4 0v2h4v4h-2a2 2 0 1 0 0 4h2v4h-4v-2a2 2 0 1 0-4 0v2H6v-4h2a2 2 0 1 0 0-4H6V6h4z',settings:'M4 7h10M18 7h2M4 17h2M10 17h10M16 4v6M8 14v6',search:'M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14zM21 21l-4.5-4.5',play:'M7 4.5v15l13-7.5z',pause:'M7 5h3.5v14H7zM13.5 5H17v14h-3.5z',plus:'M12 5v14M5 12h14',check:'M5 12.5l4.5 4.5L19 7.5',bookmark:'M6 4h12v17l-6-4-6 4z',heart:'M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.5A4 4 0 0 1 19 10c0 5.6-7 10-7 10z',star:'M12 3.5l2.7 5.6 6.1.8-4.5 4.2 1.1 6-5.4-3-5.4 3 1.1-6L3.2 9.9l6.1-.8z',chevL:'M15 5l-7 7 7 7',chevR:'M9 5l7 7-7 7',chevD:'M5 9l7 7 7-7',x:'M6 6l12 12M18 6L6 18',vol:'M4 10v4h4l5 4V6L8 10zM16.5 9a4 4 0 0 1 0 6M19 6.5a8 8 0 0 1 0 11',mute:'M4 10v4h4l5 4V6L8 10zM17 9l5 6M22 9l-5 6',full:'M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5',side:'M3 5h18v14H3zM9 5v14',grid:'M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z',rows:'M4 5h16v5H4zM4 14h16v5H4z',info:'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 11v6M12 7.5h.01',trash:'M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13',folder:'M3 6h6l2 2h10v11H3z',alert:'M12 4l10 17H2zM12 10v5M12 18h.01',globe:'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM3 12h18M12 3c3 3 3 15 0 18M12 3c-3 3-3 15 0 18',box:'M3 7l9-4 9 4v10l-9 4-9-4zM3 7l9 4 9-4M12 11v10',user:'M12 12a4.5 4.5 0 1 0 0-9 4.5 4.5 0 0 0 0 9zM4.5 21a7.5 7.5 0 0 1 15 0',keys:'M3 7h18v10H3zM7 11h.01M11 11h.01M15 11h.01M7 14h10',b10:'M4 12a8 8 0 1 0 3-6.2M4 4v4h4',f10:'M20 12a8 8 0 1 1-3-6.2M20 4v4h-4',subs:'M3 5h18v14H3zM7 15h4M13.5 15H17M7 11.5h2.5M12 11.5h5',layers:'M12 3l9 5-9 5-9-5zM3 13l9 5 9-5',next:'M6 5l8 7-8 7zM17 5v14',prev:'M18 5l-8 7 8 7zM7 5v14',pip:'M3 5h18v14H3zM12 12h6v4h-6z',gauge:'M4 15a8 8 0 1 1 16 0M12 15l4-5M3 19h18',dna:'M8 3c0 6 8 6 8 9s-8 3-8 9M16 3c0 6-8 6-8 9s8 3 8 9M8.5 6h7M8.5 18h7M10 12h4',copy:'M9 9h11v11H9zM5 15H4V4h11v1',bell:'M6 16v-5a6 6 0 0 1 12 0v5l1.5 3h-15zM10 21a2.2 2.2 0 0 0 4 0',shield:'M12 3l7 3v5c0 5-3 8.5-7 10-4-1.5-7-5-7-10V6zM9 12l2 2 4-4',eye:'M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6S2 12 2 12zM12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6z',eyeOff:'M4 4l16 16M9.9 5.2A9.5 9.5 0 0 1 12 5c6.5 0 10 7 10 7a17 17 0 0 1-3.2 3.8M6.1 6.9A16.5 16.5 0 0 0 2 12s3.5 7 10 7a9.6 9.6 0 0 0 3-.5M9.9 9.9a3 3 0 0 0 4.2 4.2'};
+const P = {home:'M3 11l9-8 9 8v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z',compass:'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM15.5 8.5l-2 5-5 2 2-5z',film:'M4 4h16v16H4zM8 4v16M16 4v16M4 9h4M16 9h4M4 15h4M16 15h4',tv:'M3 7h18v12H3zM8 3l4 4 4-4',spark:'M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8zM19 16l.8 2.2L22 19l-2.2.8L19 22l-.8-2.2L16 19l2.2-.8z',library:'M4 4h4v16H4zM10 4h4v16h-4zM16.5 5.5l3.5.9-3.6 13.6-3.4-.9z',clock:'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 7v5l3 2',download:'M12 4v11M7 11l5 5 5-5M5 20h14',puzzle:'M10 4a2 2 0 1 1 4 0v2h4v4h-2a2 2 0 1 0 0 4h2v4h-4v-2a2 2 0 1 0-4 0v2H6v-4h2a2 2 0 1 0 0-4H6V6h4z',settings:'M4 7h10M18 7h2M4 17h2M10 17h10M16 4v6M8 14v6',search:'M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14zM21 21l-4.5-4.5',play:'M7 4.5v15l13-7.5z',pause:'M7 5h3.5v14H7zM13.5 5H17v14h-3.5z',plus:'M12 5v14M5 12h14',check:'M5 12.5l4.5 4.5L19 7.5',bookmark:'M6 4h12v17l-6-4-6 4z',heart:'M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.5A4 4 0 0 1 19 10c0 5.6-7 10-7 10z',star:'M12 3.5l2.7 5.6 6.1.8-4.5 4.2 1.1 6-5.4-3-5.4 3 1.1-6L3.2 9.9l6.1-.8z',chevL:'M15 5l-7 7 7 7',chevR:'M9 5l7 7-7 7',chevD:'M5 9l7 7 7-7',x:'M6 6l12 12M18 6L6 18',vol:'M4 10v4h4l5 4V6L8 10zM16.5 9a4 4 0 0 1 0 6M19 6.5a8 8 0 0 1 0 11',mute:'M4 10v4h4l5 4V6L8 10zM17 9l5 6M22 9l-5 6',full:'M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5',side:'M3 5h18v14H3zM9 5v14',grid:'M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z',rows:'M4 5h16v5H4zM4 14h16v5H4z',info:'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 11v6M12 7.5h.01',trash:'M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13',folder:'M3 6h6l2 2h10v11H3z',alert:'M12 4l10 17H2zM12 10v5M12 18h.01',globe:'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM3 12h18M12 3c3 3 3 15 0 18M12 3c-3 3-3 15 0 18',box:'M3 7l9-4 9 4v10l-9 4-9-4zM3 7l9 4 9-4M12 11v10',user:'M12 12a4.5 4.5 0 1 0 0-9 4.5 4.5 0 0 0 0 9zM4.5 21a7.5 7.5 0 0 1 15 0',keys:'M3 7h18v10H3zM7 11h.01M11 11h.01M15 11h.01M7 14h10',b10:'M4 12a8 8 0 1 0 3-6.2M4 4v4h4',refresh:'M20 12a8 8 0 1 1-2.3-5.6M20 3v5h-5',f10:'M20 12a8 8 0 1 1-3-6.2M20 4v4h-4',subs:'M3 5h18v14H3zM7 15h4M13.5 15H17M7 11.5h2.5M12 11.5h5',layers:'M12 3l9 5-9 5-9-5zM3 13l9 5 9-5',next:'M6 5l8 7-8 7zM17 5v14',prev:'M18 5l-8 7 8 7zM7 5v14',pip:'M3 5h18v14H3zM12 12h6v4h-6z',gauge:'M4 15a8 8 0 1 1 16 0M12 15l4-5M3 19h18',dna:'M8 3c0 6 8 6 8 9s-8 3-8 9M16 3c0 6-8 6-8 9s8 3 8 9M8.5 6h7M8.5 18h7M10 12h4',copy:'M9 9h11v11H9zM5 15H4V4h11v1',bell:'M6 16v-5a6 6 0 0 1 12 0v5l1.5 3h-15zM10 21a2.2 2.2 0 0 0 4 0',shield:'M12 3l7 3v5c0 5-3 8.5-7 10-4-1.5-7-5-7-10V6zM9 12l2 2 4-4',eye:'M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6S2 12 2 12zM12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6z',eyeOff:'M4 4l16 16M9.9 5.2A9.5 9.5 0 0 1 12 5c6.5 0 10 7 10 7a17 17 0 0 1-3.2 3.8M6.1 6.9A16.5 16.5 0 0 0 2 12s3.5 7 10 7a9.6 9.6 0 0 0 3-.5M9.9 9.9a3 3 0 0 0 4.2 4.2'};
 const FILL = new Set(["play", "pause", "next", "prev"]);
 const ic = (n, c = "") => `<svg class="i ${FILL.has(n) ? "f" : ""} ${c}" viewBox="0 0 24 24" aria-hidden="true"><path d="${P[n]}"/></svg>`;
 
@@ -318,7 +318,6 @@ const STR = {
     favCharacters:"Favorite Characters",characters:"Characters",charEmpty:"No favorite characters yet",charEmptyBody:"Heart a character in the Cast section of any title and they will live here.",
     appearances:"Appearances",knownAppearances:"Known appearances in your catalogue and library.",worksByStudio:(n)=>`Works by ${n}`,worksByPerson:(n)=>`Works by ${n}`,allWorks:(n)=>`All works by ${n}`,worksLoading:"Loading works…",worksEmpty:"No works found",worksEmptyBody:"We could not find other works for this name in the catalogue or its public source.",worksCount:(n)=>`${n} work${n===1?"":"s"}`,studioWorksSub:"Every anime from this studio, most popular first.",personWorksSub:"Filmography from public sources and your catalogue.",addedChar:"Character added to favorites",removedChar:"Character removed from favorites",
     currentlyAiring:"Currently Airing",newEpisodes:"New Episodes",airingSub:"This season, still releasing.",newEpSub:"Released in the last two weeks.",
-    animeTrending:"أنمي رائج",animePopSeason:"الأشهر هذا الموسم",animeRecent:"أضيف حديثًا",animeUpcoming:"أنمي قادم",animeGems:"جواهر مخفية",animeClassics:"كلاسيكيات الأنمي",animeEditors:"اختيارات المحرر",animeGenres:"استكشف أنواع الأنمي",animeGenresSub:"اختار نوع — النتائج تتحدث تحت.",animeLibrary:"مكتبة الأنمي بتاعتي",animeLibSub:"بتشاهده وكملته ومخطط له وموقوف وسيبته — متزامن مع مشاهدتك.",alWatching:"بتشاهده",alCompleted:"كملته",alPlanning:"مخطط أشاهده",alHold:"موقوف",alDropped:"سيبته",alNone:"بدون حالة",alEmpty:"لسه فاضي",alEmptyBody:"حط حالة من صفحة أي أنمي، أو ابدأ المشاهدة وهيظهر هنا لوحده.",animeDiscovery:"اكتشاف الأنمي",animeLoading:"بنحمّل الأنمي…",animeLoadFail:"مش قادرين نحمّل الأنمي دلوقتي. شيك على الاتصال وافتح الصفحة تاني.",studio:"الاستوديو",sourceMaterial:"المصدر",nativeTitle:"الاسم الياباني",romajiTitle:"الاسم بالروماجي",tags:"وسوم",popularity:"الشعبية",format:"الصيغة",airingStatus:"حالة العرض",anyFormat:"أي صيغة",anyStatus:"أي حالة",anySeason:"أي موسم",anyStudio:"أي استوديو",anyEps:"أي طول",epsShort:"≤ ١٣ حلقة",epsMid:"١٤–٢٦ حلقة",epsLong:"٢٧+ حلقة",sortPopularity:"الأشهر",allGenres:"كل الأنواع",epProgress:(a,b)=>b?`${a}/${b} حلقة`:`${a} حلقة`,seasonalAnime:"أنمي المواسم",seasonalSub:"تصفح الأنمي حسب الموسم والسنة — الشعبية والصيغة وعدد الحلقات وميعاد الحلقة الجاية.",winter:"شتاء",spring:"ربيع",summer:"صيف",fall:"خريف",thisSeason:"الموسم الحالي",prevSeason:"الموسم اللي فات",nextSeason:"الموسم الجاي",seasonLoading:"بنحمّل الموسم ده…",seasonEmpty:"لسه مفيش أنمي للموسم ده.",animeEps:(n)=>`${n} حلقة`,nextAiring:(ep,date)=>`الحلقة ${ep} · ${date}`,dlTryingServers:(n)=>`بنجرّب ${n} سيرفر تحميل — أول سيرفر شغال هيكسب…`,dlRetryFresh:"بندور على سيرفرات تحميل جديدة…",
     animeTrending:"Trending Anime",animePopSeason:"Popular This Season",animeRecent:"Recently Added",animeUpcoming:"Upcoming Anime",animeGems:"Hidden Gems",animeClassics:"Anime Classics",animeEditors:"Editor's Picks",animeGenres:"Explore Anime Genres",animeGenresSub:"Pick a genre — results update below.",animeLibrary:"My Anime Library",animeLibSub:"Watching, completed, planned, on hold and dropped — synced with your playback.",alWatching:"Watching",alCompleted:"Completed",alPlanning:"Plan to Watch",alHold:"On Hold",alDropped:"Dropped",alNone:"No status",alEmpty:"Nothing here yet",alEmptyBody:"Set a status on any anime details page, or just start watching — it lands here automatically.",animeDiscovery:"Anime Discovery",animeLoading:"Loading anime…",animeLoadFail:"Could not load anime right now. Check your connection and reopen this page.",studio:"Studio",sourceMaterial:"Source",nativeTitle:"Native title",romajiTitle:"Romaji title",tags:"Tags",popularity:"Popularity",format:"Format",airingStatus:"Airing status",anyFormat:"Any format",anyStatus:"Any status",anySeason:"Any season",anyStudio:"Any studio",anyEps:"Any length",epsShort:"≤ 13 eps",epsMid:"14–26 eps",epsLong:"27+ eps",sortPopularity:"Most popular",allGenres:"All genres",epProgress:(a,b)=>b?`${a}/${b} eps`:`${a} eps`,seasonalAnime:"Seasonal Anime",seasonalSub:"Browse anime by season and year — popularity, format, episodes and next airing.",winter:"Winter",spring:"Spring",summer:"Summer",fall:"Fall",thisSeason:"This season",prevSeason:"Previous season",nextSeason:"Next season",seasonLoading:"Loading this season…",seasonEmpty:"No anime found for this season yet.",animeEps:(n)=>`${n} eps`,nextAiring:(ep,date)=>`Ep ${ep} · ${date}`,dlTryingServers:(n)=>`Checking ${n} download server${n===1?"":"s"} — the first working one wins…`,dlRetryFresh:"Finding fresh download servers…",
     epReleased:(label,date)=>`${label} · ${date}`,nextEpOn:(label,date)=>`Next ${label} · ${date}`,latestEp:(label,date)=>`Latest ${label} · ${date}`,
     contEmpty:"Nothing in progress",contEmptyBody:"Titles you open in the player will show up here.",discoverTitles:"Discover titles",
@@ -364,6 +363,10 @@ const STR = {
     megaImporting:(d,n)=>`Adding repositories… ${d}/${n}`,megaDone:(a,n,f)=>`Added ${a} of ${n} repositories${f?` (${f} could not be reached)`:""}`,
     megaFail:"Could not load the repository list. Check your connection and try again.",
     moreExt:(n)=>`+${n} more — search to filter`,
+    starterPack:"Starter plugin pack",starterPackBody:"Mivo automatically adds a starter pack of known repositories (Arabic anime first, then Arabic cartoons and the big English/French/German/Italian catalogues) in the background. Remove any repository and it stays removed.",
+    refreshRepos:"Refresh repositories",reposRefreshing:"Refreshing repositories…",reposRefreshed:(n)=>`Repositories refreshed — ${n} extensions`,
+    extSummary:(p,r,e)=>`${p} extensions · ${r} repositories · ${e} enabled`,
+    showAllExt:(n)=>`Show all ${n}`,showLess:"Show less",
     server:(n)=>`Server ${n}`,servers:"Playback servers",
     serversBody:"Built-in servers below actually play movies, series and anime when you press Play. Imported repository extensions further down are Android plugins: their code cannot run on desktop, so Play tries every enabled one through the PC engine (its site is searched natively) and the Sources list shows each plugin\u2019s status.",
     embedNote:"Video extracted for the Mivo player",directNote:"Direct stream · Mivo player",
@@ -494,6 +497,7 @@ const STR = {
     favCharacters:"الشخصيات المفضلة",characters:"الشخصيات",charEmpty:"لا توجد شخصيات مفضلة بعد",charEmptyBody:"علّم بالقلب على شخصية في قسم الطاقم في أي عمل وهتعيش هنا.",
     appearances:"الظهور",knownAppearances:"ظهور معروف في الكتالوج ومكتبتك.",worksByStudio:(n)=>`أعمال ${n}`,worksByPerson:(n)=>`أعمال ${n}`,allWorks:(n)=>`كل أعمال ${n}`,worksLoading:"بنحمّل الأعمال…",worksEmpty:"مفيش أعمال لقيناها",worksEmptyBody:"ملقيناش أعمال تانية للاسم ده في الكتالوج ولا في مصدره العام.",worksCount:(n)=>`${n} عمل`,studioWorksSub:"كل الأنمي من الاستوديو ده، الأشهر الأول.",personWorksSub:"أعماله من المصادر العامة ومن الكتالوج بتاعك.",addedChar:"الشخصية اتضافت للمفضلة",removedChar:"الشخصية اتشالت من المفضلة",
     currentlyAiring:"يعرض حاليًا",newEpisodes:"حلقات جديدة",airingSub:"الموسم ده ولسه بينزل.",newEpSub:"نزلت في آخر أسبوعين.",
+    animeTrending:"أنمي رائج",animePopSeason:"الأشهر هذا الموسم",animeRecent:"أضيف حديثًا",animeUpcoming:"أنمي قادم",animeGems:"جواهر مخفية",animeClassics:"كلاسيكيات الأنمي",animeEditors:"اختيارات المحرر",animeGenres:"استكشف أنواع الأنمي",animeGenresSub:"اختار نوع — النتائج تتحدث تحت.",animeLibrary:"مكتبة الأنمي بتاعتي",animeLibSub:"بتشاهده وكملته ومخطط له وموقوف وسيبته — متزامن مع مشاهدتك.",alWatching:"بتشاهده",alCompleted:"كملته",alPlanning:"مخطط أشاهده",alHold:"موقوف",alDropped:"سيبته",alNone:"بدون حالة",alEmpty:"لسه فاضي",alEmptyBody:"حط حالة من صفحة أي أنمي، أو ابدأ المشاهدة وهيظهر هنا لوحده.",animeDiscovery:"اكتشاف الأنمي",animeLoading:"بنحمّل الأنمي…",animeLoadFail:"مش قادرين نحمّل الأنمي دلوقتي. شيك على الاتصال وافتح الصفحة تاني.",studio:"الاستوديو",sourceMaterial:"المصدر",nativeTitle:"الاسم الياباني",romajiTitle:"الاسم بالروماجي",tags:"وسوم",popularity:"الشعبية",format:"الصيغة",airingStatus:"حالة العرض",anyFormat:"أي صيغة",anyStatus:"أي حالة",anySeason:"أي موسم",anyStudio:"أي استوديو",anyEps:"أي طول",epsShort:"≤ ١٣ حلقة",epsMid:"١٤–٢٦ حلقة",epsLong:"٢٧+ حلقة",sortPopularity:"الأشهر",allGenres:"كل الأنواع",epProgress:(a,b)=>b?`${a}/${b} حلقة`:`${a} حلقة`,seasonalAnime:"أنمي المواسم",seasonalSub:"تصفح الأنمي حسب الموسم والسنة — الشعبية والصيغة وعدد الحلقات وميعاد الحلقة الجاية.",winter:"شتاء",spring:"ربيع",summer:"صيف",fall:"خريف",thisSeason:"الموسم الحالي",prevSeason:"الموسم اللي فات",nextSeason:"الموسم الجاي",seasonLoading:"بنحمّل الموسم ده…",seasonEmpty:"لسه مفيش أنمي للموسم ده.",animeEps:(n)=>`${n} حلقة`,nextAiring:(ep,date)=>`الحلقة ${ep} · ${date}`,dlTryingServers:(n)=>`بنجرّب ${n} سيرفر تحميل — أول سيرفر شغال هيكسب…`,dlRetryFresh:"بندور على سيرفرات تحميل جديدة…",
     epReleased:(label,date)=>`${label} · ${date}`,nextEpOn:(label,date)=>`التالي ${label} · ${date}`,latestEp:(label,date)=>`الأحدث ${label} · ${date}`,
     contEmpty:"لا يوجد شيء قيد المشاهدة",contEmptyBody:"العناوين اللي تفتحها في المشغل هتظهر هنا.",discoverTitles:"استكشف العناوين",
     histEmpty:"لا يوجد سجل مشاهدة",histEmptyBody:"العناوين اللي تشاهدها هتظهر هنا عشان تكمل من مكان ما وقفت.",findWatch:"دوّر على حاجة تشاهدها",
@@ -538,6 +542,10 @@ const STR = {
     megaImporting:(d,n)=>`جارٍ إضافة المستودعات… ${d}/${n}`,megaDone:(a,n,f)=>`اتضاف ${a} من ${n} مستودع${f?` (${f} مقدرناش نوصلهم)`:""}`,
     megaFail:"مقدرناش نحمّل قائمة المستودعات. راجع الاتصال وحاول تاني.",
     moreExt:(n)=>`+${n} كمان — ابحث للتصفية`,
+    starterPack:"حزمة البلاجنز الأساسية",starterPackBody:"ميفو بيضيف لوحده حزمة مستودعات معروفة في الخلفية (عرب أنمي الأول، وبعده كرتون عربي وكتالوجات إنجليزي وفرنساوي وألماني وإيطالي كبيرة). شيل أي مستودع وهيفضل متشال.",
+    refreshRepos:"تحديث المستودعات",reposRefreshing:"بنحدّث المستودعات…",reposRefreshed:(n)=>`اتحدثت المستودعات — ${n} إضافة`,
+    extSummary:(p,r,e)=>`${p} إضافة · ${r} مستودع · ${e} مفعّلة`,
+    showAllExt:(n)=>`اعرض الكل (${n})`,showLess:"اعرض أقل",
     server:(n)=>`سيرفر ${n}`,servers:"سيرفرات التشغيل",
     serversBody:"السيرفرات المدمجة اللي تحت دي بتشغّل أفلام ومسلسلات وأنمي فعليًا لما تدوس تشغيل. إضافات المستودعات اللي تحتها إضافات أندرويد: كودها مبيشتغلش على الكمبيوتر، فالتشغيل بيجرّب كل إضافة مفعّلة بمحرك الكمبيوتر (بيبحث في موقعها أصلًا) وقائمة المصادر بتوضّح حالة كل إضافة.",
     embedNote:"الفيديو بيستخرج لمشغل ميفو",directNote:"بث مباشر · مشغل ميفو",
@@ -1428,28 +1436,76 @@ const megaState = () => store("mivo-mega", null);
 const googleAccount = () => store("mivo-google", null);
 const saveGoogleAccount = (a) => a ? localStorage.setItem("mivo-google", JSON.stringify(a)) : localStorage.removeItem("mivo-google");
 let megaRunning = false;
-// Default repository, seeded automatically on first launches and
-// kept FIRST in the list: the عرب أنمي repository (re-3arabi —
-// Anime3rb, Anime4up, Witanime and the Arabic catalogue), stable
-// for anime. Seeding trails boot, never gates it, retries next
-// launch on failure, and respects an explicit user removal.
-const DEFAULT_REPO_URL =
-  "https://raw.githubusercontent.com/Abodabodd/re-3arabi/refs/heads/main/repo.json";
-async function seedDefaultRepo() {
-  if (!invoke) return;
-  const removed = store("mivo-repos-removed", []);
-  if (removed.some((u) => normRepoUrl(u) === normRepoUrl(DEFAULT_REPO_URL))) return;
-  if (reposList().some((r) => normRepoUrl(r.url) === normRepoUrl(DEFAULT_REPO_URL))) return;
+// Starter plugin pack, seeded automatically in the background and
+// kept in this order: عرب أنمي FIRST (the stable Arabic-anime
+// repository), then Arabic cartoons and the big verified
+// English/French/German/Italian catalogues (plugin counts checked
+// live 2026-12-16: 46 + 12 + 94 + 5 + 7 + 25 + 15). Seeding trails
+// boot, never gates it, adds one repository at a time with yields
+// so the Core 2 Duo never stalls, retries next launch on failure,
+// and respects an explicit user removal of any of them.
+const STARTER_REPOS = [
+  "https://raw.githubusercontent.com/Abodabodd/re-3arabi/refs/heads/main/repo.json",
+  "https://raw.githubusercontent.com/med1245/cartoonyrepo/builds/repo.json",
+  "https://raw.githubusercontent.com/phisher98/cloudstream-extensions-phisher/refs/heads/builds/repo.json",
+  "https://raw.githubusercontent.com/recloudstream/extensions/master/repo.json",
+  "https://raw.githubusercontent.com/mouradchaouche/cloudstream-frenchrepo/main/repo.json",
+  "https://raw.githubusercontent.com/Bnyro/GermanProviders/refs/heads/master/repo.json",
+  "https://raw.githubusercontent.com/doGior/doGiorsHadEnough/refs/heads/builds/repo.json",
+];
+const DEFAULT_REPO_URL = STARTER_REPOS[0];
+let starterSeeding = false;
+async function seedStarterRepos() {
+  if (!invoke || starterSeeding) return;
+  starterSeeding = true;
   try {
-    const repo = await invoke("fetch_repository", { url: DEFAULT_REPO_URL });
-    if (!repo?.plugins?.length) return;
-    repo.plugins = repo.plugins.map(trimPlugin);
-    const rest = reposList().filter((r) =>
-      normRepoUrl(r.url) !== normRepoUrl(repo.url));
-    saveRepos([repo, ...rest]);
-    logEvent(`default repository seeded first: ${repo.name} (${repo.plugins.length} extensions)`);
+    const removed = new Set(store("mivo-repos-removed", []).map(normRepoUrl));
+    for (const url of STARTER_REPOS) {
+      if (removed.has(normRepoUrl(url))) continue;
+      if (reposList().some((r) => normRepoUrl(r.url) === normRepoUrl(url))) continue;
+      try {
+        const repo = await invoke("fetch_repository", { url });
+        if (!repo?.plugins?.length) continue;
+        repo.plugins = repo.plugins.map(trimPlugin);
+        const cur = reposList();
+        if (cur.some((r) => normRepoUrl(r.url) === normRepoUrl(repo.url))) continue;
+        // عرب أنمي stays first; the rest append in pack order.
+        saveRepos(url === DEFAULT_REPO_URL ? [repo, ...cur] : [...cur, repo]);
+        logEvent(`starter repository seeded: ${repo.name} (${repo.plugins.length} extensions)`);
+        if (view === "extensions") render();
+      } catch { /* offline: retry next launch, hunt still has natives */ }
+      await yieldMain();
+    }
+  } finally { starterSeeding = false; }
+}
+const seedDefaultRepo = seedStarterRepos;
+// Re-fetch every added repository and replace its plugin list with
+// the live one (new plugins appear, dead ones drop). One at a time,
+// failures keep the old list instead of wiping it.
+let reposRefreshing = false;
+async function refreshRepositories() {
+  if (!invoke || reposRefreshing) return;
+  reposRefreshing = true;
+  toast(t("reposRefreshing"), "puzzle");
+  try {
+    let total = 0;
+    for (const old of reposList()) {
+      try {
+        const repo = await invoke("fetch_repository", { url: old.url });
+        if (repo?.plugins?.length) {
+          repo.plugins = repo.plugins.map(trimPlugin);
+          saveRepos(reposList().map((r) =>
+            normRepoUrl(r.url) === normRepoUrl(old.url) ? repo : r));
+        }
+      } catch { /* keep the previous list for this repository */ }
+      await yieldMain();
+    }
+    total = reposList().reduce((n, r) => n + (r.plugins || []).length, 0);
+    toast(t("reposRefreshed")(total), "check");
+  } finally {
+    reposRefreshing = false;
     if (view === "extensions") render();
-  } catch { /* offline: retry next launch, hunt still has natives */ }
+  }
 }
 const normRepoUrl = (u) => String(u || "").trim().toLowerCase().replace(/\/$/, "");
 const trimPlugin = (pl) => ({ name: pl.name, internalName: pl.internalName, version: pl.version,
@@ -1535,7 +1591,8 @@ function renderTop() {
   $("#top").innerHTML = `
     <button class="ib" data-a="sidebar" aria-label="Toggle sidebar">${ic("side")}</button>
     <button class="ib" data-a="back" aria-label="${t("back")}" title="${t("back")}" ${navStack.length ? "" : "disabled"}><span class="flip">${ic("chevL")}</span></button>
-    <div class="sbar">${ic("search")}<input id="tsearch" placeholder="${esc(t("searchPh"))}" autocomplete="off" aria-label="${t("discover")}"><kbd>Ctrl K</kbd></div>
+    <div class="sbar">${ic("search")}<input id="tsearch" placeholder="${esc(t("searchPh"))}" autocomplete="off" aria-label="${t("discover")}"><kbd>Ctrl K</kbd>
+      <div class="suggest" id="tsuggest" hidden></div></div>
     <div class="sp" style="flex:1"></div>
     <button class="ib" data-a="keys" aria-label="${t("shortcuts")}">${ic("keys")}</button>
     <button class="prof-bar ${view === "profile" ? "on" : ""}" data-a="prof" title="${esc(t("profile"))}" aria-label="${esc(t("profile"))}">
@@ -1543,8 +1600,47 @@ function renderTop() {
       <span class="prof-bar-t"><b>${esc(profName)}</b><small>${esc(g?.email || t("localProfile"))}</small></span>
     </button>`;
   const inp = $("#tsearch");
+  // Live suggestions from everything already on this PC (catalog +
+  // lists + history): typing shows real titles instantly, Enter
+  // still runs the full catalogue search.
+  const box = $("#tsuggest");
+  let sugIdx = -1;
+  const paintSuggest = () => {
+    const q = inp.value.trim().toLowerCase();
+    sugIdx = -1;
+    if (q.length < 2) { box.hidden = true; box.innerHTML = ""; return; }
+    const pool = new Map();
+    for (const i of [...allItems, ...myList(), ...favs(), ...watchedItems(),
+        ...historyList().map((h) => h.item)])
+      if (i?.id && i.title && !pool.has(i.id)) pool.set(i.id, i);
+    const hits = [...pool.values()]
+      .filter((i) => i.title.toLowerCase().includes(q))
+      .sort((a, b) => (b.title.toLowerCase().startsWith(q) - a.title.toLowerCase().startsWith(q))
+        || (parseFloat(b.rating) || 0) - (parseFloat(a.rating) || 0))
+      .slice(0, 8);
+    if (!hits.length) { box.hidden = true; box.innerHTML = ""; return; }
+    box.innerHTML = hits.map((i) => `<button class="sug" data-a="open" data-id="${esc(i.id)}" data-type="${esc(i.media_type || "movie")}">
+      ${i.poster_url ? `<img src="${esc(i.poster_url)}" alt="" loading="lazy" onerror="this.remove()">` : ""}
+      <span><b>${esc(i.title)}</b><small>${kindLabel(i)}${i.year ? " · " + esc(String(i.year).slice(0, 4)) : ""}${i.rating ? " · ★ " + esc(i.rating) : ""}</small></span></button>`).join("");
+    box.hidden = false;
+  };
+  inp.addEventListener("input", paintSuggest);
+  inp.addEventListener("focus", paintSuggest);
+  inp.addEventListener("blur", () => setTimeout(() => { box.hidden = true; }, 180));
   inp.addEventListener("keydown", (e) => {
-    if (e.key === "Enter") { pushNav(); D.cat = "all"; D.q = inp.value.trim(); D.genres.clear(); D.year = "any"; D.rating = 0; D.aGenre = ""; resetExplore(); go("discover", { push: false }); }
+    const rows = [...box.querySelectorAll(".sug")];
+    if ((e.key === "ArrowDown" || e.key === "ArrowUp") && rows.length && !box.hidden) {
+      e.preventDefault();
+      sugIdx = (sugIdx + (e.key === "ArrowDown" ? 1 : -1) + rows.length) % rows.length;
+      rows.forEach((r, k) => r.classList.toggle("on", k === sugIdx));
+      return;
+    }
+    if (e.key === "Escape") { box.hidden = true; return; }
+    if (e.key === "Enter") {
+      if (sugIdx >= 0 && rows[sugIdx]) { rows[sugIdx].click(); return; }
+      box.hidden = true;
+      pushNav(); D.cat = "all"; D.q = inp.value.trim(); D.genres.clear(); D.year = "any"; D.rating = 0; D.aGenre = ""; resetExplore(); go("discover", { push: false });
+    }
   });
 }
 function applyLang() {
@@ -5671,13 +5767,14 @@ function vExtensions() {
     const q = (window.__extQ || "").toLowerCase();
     const plugins = (repo.plugins || []).filter((pl) =>
       !q || `${pl.name || ""} ${pl.internalName || ""}`.toLowerCase().includes(q));
+    const showAll = q || (window.__extShowAll || new Set()).has(repo.url);
+    const shown = showAll ? plugins : plugins.slice(0, 30);
     return `<div class="rh" style="margin-top:28px"><h2>${esc(repo.name)}</h2>
       <span class="src-note">${t("extensionsCount")((repo.plugins || []).length)}</span>
       <span style="flex:1"></span>
-      <input class="set-input ext-q" type="search" placeholder="${esc(t("searchExt"))}" value="${esc(window.__extQ || "")}" style="max-width:240px">
       <button class="btn d sm" data-a="repo-remove" data-id="${esc(repo.url)}">${ic("trash")}${t("removeRepo")}</button></div>
       ${repo.description ? `<p class="src-note">${esc(repo.description)}</p>` : ""}
-      <div class="egrid">${plugins.slice(0, q ? 120 : 30).map((pl) => {
+      <div class="egrid">${shown.map((pl) => {
         const mega = pl.internalName === "MegaProvider";
         const ready = mega || nativeNames.has(pl.internalName);
         const engine = !ready && (engineNames.has(pl.internalName) || !!domainForPlugin(pl).domain);
@@ -5685,7 +5782,7 @@ function vExtensions() {
         const badge = mega && megaState() ? t("megaActive") : ready ? t("ready")
           : engine ? t("pcEngine") : t("notDesktop");
         return `<div class="ex"><div class="hd">
-          ${pl.iconUrl ? `<img class="eic" src="${esc(pl.iconUrl)}" alt="" style="object-fit:cover">`
+          ${pl.iconUrl ? `<img class="eic" src="${esc(pl.iconUrl)}" alt="" loading="lazy" onerror="this.outerHTML='<div class=\'eic\' style=\'background:linear-gradient(135deg,#28282D,#202024)\'></div>'" style="object-fit:cover">`
             : `<div class="eic" style="background:linear-gradient(135deg,#28282D,#202024)">${ic("puzzle")}</div>`}
           <div style="flex:1;min-width:0"><b>${esc(pl.name || pl.internalName || "")}</b>
           <small dir="ltr" style="display:block">${esc(pl.internalName || "")}${pl.version ? " · v" + esc(pl.version) : ""}${pl.language ? " · " + esc(pl.language) : ""}</small></div>
@@ -5696,10 +5793,26 @@ function vExtensions() {
           <div class="ft">${mega ? `<button class="btn p sm" data-a="mega-run" ${megaRunning ? "disabled" : ""}>${ic("plus")}${t("megaAddAll")}</button>` : ""}
           <button class="btn s sm" data-a="ext-toggle" data-id="${esc(pl.internalName || "")}">${on ? t("disable") : t("enable")}</button></div></div>`;
       }).join("")}</div>
-      ${!q && plugins.length > 30 ? `<p class="src-note">${t("moreExt")(plugins.length - 30)}</p>` : ""}`;
+      ${!q && plugins.length > 30 ? `<button class="btn s sm" style="margin-top:12px" data-a="repo-show-all" data-id="${esc(repo.url)}">${showAll ? t("showLess") : t("showAllExt")(plugins.length)}</button>` : ""}`;
   };
-  return `<div class="vin"><div class="ph"><div><h1>${t("extensions")}</h1><p>${t("extSub")}</p></div></div>
-    <div class="rh"><h2>${t("builtIn")}</h2></div>
+  const totalPlugins = repos.reduce((n, r) => n + (r.plugins || []).length, 0);
+  const enabledPlugins = repos.reduce((n, r) => n +
+    (r.plugins || []).filter((pl) => exts[pl.internalName] !== false).length, 0);
+  // Duplicate internal names for one site (EgyBest x2, TopCinema x3…)
+  // are one card for the user; its toggle flips every alias together.
+  const nativeGroups = [];
+  for (const x of NATIVE_PROVIDERS) {
+    const g = nativeGroups.find((y) => y.name === x.name && y.language === x.language);
+    if (g) { g.names.push(x.internalName); g.verified = g.verified || x.verified; }
+    else nativeGroups.push({ ...x, names: [x.internalName] });
+  }
+  return `<div class="vin"><div class="ph"><div><h1>${t("extensions")}</h1><p>${t("extSub")}</p>
+    <p class="src-note">${t("extSummary")(totalPlugins, repos.length, enabledPlugins)}</p></div>
+    <button class="btn s sm" data-a="repos-refresh" ${reposRefreshing ? "disabled" : ""}>${ic("refresh")}${t("refreshRepos")}</button></div>
+    <div class="pnl"><h3 style="margin:0 0 6px">${t("starterPack")}</h3>
+      <p class="src-note" style="margin:0">${t("starterPackBody")}</p></div>
+    <div class="rh" style="margin-top:28px"><h2>${t("builtIn")}</h2><span style="flex:1"></span>
+      <input class="set-input ext-q" type="search" placeholder="${esc(t("searchExt"))}" value="${esc(window.__extQ || "")}" style="max-width:260px"></div>
     <p class="src-note" style="margin:0 0 14px">${t("serversBody")}</p>
     <div class="egrid">${EMBED_SERVERS.map((x) => `
       <div class="ex"><div class="hd"><div class="eic" style="background:linear-gradient(135deg,#B92D40,#761D2C)">${ic("play")}</div>
@@ -5707,12 +5820,12 @@ function vExtensions() {
         <span class="pill ok"><i></i>${t("ready")}</span></div>
         <p>${t("serverDesc")}</p>
         <div class="ft"><button class="btn s sm" data-a="provider-toggle" data-id="${esc(x.id)}">${providerEnabled(x.id) ? t("disable") : t("enable")}</button></div></div>`).join("")}
-    ${NATIVE_PROVIDERS.map((x) => `
+    ${nativeGroups.map((x) => `
       <div class="ex"><div class="hd"><div class="eic" style="background:linear-gradient(135deg,#B92D40,#761D2C)">${ic("film")}</div>
-        <div style="flex:1;min-width:0"><b>${esc(x.name)}</b><small dir="ltr" style="display:block">${esc(x.internalName)} · ${esc(x.language)}</small></div>
+        <div style="flex:1;min-width:0"><b>${esc(x.name)}</b><small dir="ltr" style="display:block">${esc(x.names.join(" · "))} · ${esc(x.language)}</small></div>
         <span class="pill ok"><i></i>${x.verified ? t("ready") : t("pcEngine")}</span></div>
         <p>${esc(x.description)}</p>
-        <div class="ft"><button class="btn s sm" data-a="provider-toggle" data-id="${esc(x.internalName)}">${providerEnabled(x.internalName) ? t("disable") : t("enable")}</button></div></div>`).join("")}</div>
+        <div class="ft"><button class="btn s sm" data-a="provider-toggle" data-id="${esc(x.names.join(","))}">${x.names.some((n) => providerEnabled(n)) ? t("disable") : t("enable")}</button></div></div>`).join("")}</div>
     <div class="pnl" style="margin-top:28px"><h3 style="margin:0 0 6px">${t("addRepo")}</h3>
       <p class="src-note" style="margin:0 0 14px">${t("repoBody")}</p>
       <div class="addsrc"><input class="set-input" id="repo-url" type="url" dir="ltr" placeholder="${esc(t("repoUrlPh"))}">
@@ -9287,15 +9400,19 @@ async function render() {
   if (view === "library" || view === "profile") loadCastPhotos();
   if (view === "downloads") refreshDownloads();
   if (view === "extensions") {
-    // One search box per repository section: bind them all (a shared
-    // id would only ever wire the first), restore focus to the same box.
-    document.querySelectorAll(".ext-q").forEach((q, qi) => {
-      q.addEventListener("input", () => {
-        window.__extQ = q.value;
-        const pos = q.selectionStart;
-        render().then(() => { const nq = document.querySelectorAll(".ext-q")[qi];
-          if (nq) { nq.focus(); nq.setSelectionRange(pos, pos); } });
-      });
+    // One search box for every repository. Debounced: re-rendering
+    // hundreds of plugin cards per keystroke froze typing on the
+    // Core 2 Duo. Focus/caret are restored after the repaint.
+    const q = document.querySelector(".ext-q");
+    if (q) q.addEventListener("input", () => {
+      window.__extQ = q.value;
+      const pos = q.selectionStart;
+      clearTimeout(window.__extQT);
+      window.__extQT = setTimeout(() => {
+        if (view !== "extensions") return;
+        render().then(() => { const nq = document.querySelector(".ext-q");
+          if (nq) { nq.focus(); try { nq.setSelectionRange(pos, pos); } catch { /* search type */ } } });
+      }, 220);
     });
   }
   if (view === "home") { startSpot(); setupLazyRails(); queueHomePersonal(); }
@@ -9334,7 +9451,7 @@ const CAT_VIEW = { all: "discover", movie: "movies", tv: "tv", anime: "anime", a
 const VIEW_CAT = { discover: "all", movies: "movie", tv: "tv", anime: "anime", animation: "animation" };
 function go(to, opts = {}) {
   closeTrailerModal();
-  if (!home && !["settings", "taste", "wrapped", "library", "history", "profile"].includes(to)) return;
+  if (!home && !["settings", "taste", "wrapped", "library", "history", "profile", "extensions", "downloads"].includes(to)) return;
   const cat = VIEW_CAT[to];
   const samePage = to === view && (!cat || cat === D.cat);
   if (!samePage && opts.push !== false) pushNav();
@@ -9362,7 +9479,7 @@ document.addEventListener("click", async (e) => {
     nav: () => {
       // Snapshot before mutating filters so Back restores them.
       // Same-page clicks and pre-catalog clicks push nothing.
-      if (!home && !["settings", "taste", "wrapped", "library", "history", "profile"].includes(el.dataset.to)) return;
+      if (!home && !["settings", "taste", "wrapped", "library", "history", "profile", "extensions", "downloads"].includes(el.dataset.to)) return;
       if (el.dataset.to !== view || el.dataset.genre) pushNav();
       if (el.dataset.genre) { D.genres = new Set([el.dataset.genre]); D.q = ""; resetExplore(); }
       else if (VIEW_CAT[el.dataset.to] && D.genres.size) { D.genres.clear(); resetExplore(); }
@@ -9531,7 +9648,11 @@ document.addEventListener("click", async (e) => {
       }
     },
     "provider-toggle": () => {
-      const st = providerState(); st[id] = !providerEnabled(id);
+      const st = providerState();
+      const names = String(id || "").split(",").filter(Boolean);
+      const next = !names.some((n) => providerEnabled(n));
+      for (const n of names) st[n] = next;
+      st[id] = next;
       localStorage.setItem("mivo-providers", JSON.stringify(st));
       if (view === "settings" && el.classList.contains("toggle")) {
         el.classList.toggle("on", st[id]);
@@ -9539,6 +9660,13 @@ document.addEventListener("click", async (e) => {
       } else render();
     },
     "mega-run": () => runMegaProvider(),
+    "repos-refresh": () => refreshRepositories(),
+    "repo-show-all": () => {
+      window.__extShowAll = window.__extShowAll || new Set();
+      if (window.__extShowAll.has(id)) window.__extShowAll.delete(id);
+      else window.__extShowAll.add(id);
+      render();
+    },
     "ext-toggle": () => {
       const st = extState(); st[id] = st[id] === false ? true : false;
       localStorage.setItem("mivo-ext-state", JSON.stringify(st));
@@ -9552,6 +9680,7 @@ document.addEventListener("click", async (e) => {
       try {
         const repo = await invoke("fetch_repository", { url });
         if (!repo?.plugins) throw new Error("invalid");
+        repo.plugins = repo.plugins.map(trimPlugin);
         saveRepos([...reposList().filter((x) => x.url !== repo.url), repo]);
         try { localStorage.setItem("mivo-repos-removed", JSON.stringify(
           store("mivo-repos-removed", []).filter((u) =>
@@ -9567,7 +9696,7 @@ document.addEventListener("click", async (e) => {
       saveRepos(reposList().filter((x) => x.url !== id));
       try { const rm = store("mivo-repos-removed", []);
         if (!rm.includes(id)) localStorage.setItem("mivo-repos-removed",
-          JSON.stringify([...rm, id].slice(-20))); } catch { /* ignore */ }
+          JSON.stringify([...rm, id].slice(-60))); } catch { /* ignore */ }
       toast(t("repoRemoved"), "trash");
       render();
     },
@@ -9993,10 +10122,16 @@ document.addEventListener("input", (e) => {
   if (el.id === "set-q") {
     setQ = el.value;
     const pos = el.selectionStart;
-    render().then(() => {
-      const nq = $("#set-q");
-      if (nq) { nq.focus(); try { nq.setSelectionRange(pos, pos); } catch { /* search type */ } }
-    });
+    // Debounced like the extensions search: a full settings repaint
+    // per keystroke made typing stutter on old hardware.
+    clearTimeout(window.__setQT);
+    window.__setQT = setTimeout(() => {
+      if (view !== "settings") return;
+      render().then(() => {
+        const nq = $("#set-q");
+        if (nq) { nq.focus(); try { nq.setSelectionRange(pos, pos); } catch { /* search type */ } }
+      });
+    }, 220);
     return;
   }
   if (el.dataset?.a === "set-range") {
