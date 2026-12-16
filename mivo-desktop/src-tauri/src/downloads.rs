@@ -38,6 +38,9 @@ const MAX_PARALLEL: usize = 2;
 const CTRL_RUN: u8 = 0;
 const CTRL_PAUSE: u8 = 1;
 const CTRL_CANCEL: u8 = 2;
+/// Sentinel error from fetch_text/probe when pause/cancel landed
+/// mid-wait; callers map it through the control flag, never show it.
+const CTRL_STOPPED: &str = "__mivo_ctrl_stopped__";
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct DownloadRecord {
@@ -357,6 +360,40 @@ fn set_control(id: &str, v: u8) {
     control_for(id).store(v, Ordering::SeqCst);
 }
 
+/// Await a network operation while honouring pause/cancel DURING
+/// the wait. Checking the control flag only between chunks meant a
+/// hung connection (no chunk, no error) ignored pause/cancel/delete
+/// until the request eventually timed out — deletion then waited
+/// on a worker that could not hear it. Polls the future, waking
+/// every 150ms to re-check the flag; dropping the future cancels
+/// the underlying request. Err carries the control value seen.
+async fn controlled<F>(ctrl: &AtomicU8, fut: F) -> Result<F::Output, u8>
+where
+    F: std::future::Future,
+{
+    let mut fut = Box::pin(fut);
+    loop {
+        let c = ctrl.load(Ordering::SeqCst);
+        if c != CTRL_RUN {
+            return Err(c);
+        }
+        let sleep = tokio::time::sleep(Duration::from_millis(150));
+        futures::pin_mut!(sleep);
+        match futures::future::select(fut, sleep).await {
+            futures::future::Either::Left((v, _)) => return Ok(v),
+            futures::future::Either::Right((_, rest)) => fut = rest,
+        }
+    }
+}
+
+fn ctrl_outcome(c: u8) -> Outcome {
+    if c == CTRL_CANCEL {
+        Outcome::Cancelled
+    } else {
+        Outcome::Paused
+    }
+}
+
 fn dir_size(dir: &Path) -> u64 {
     let mut total = 0u64;
     if let Ok(entries) = std::fs::read_dir(dir) {
@@ -524,16 +561,16 @@ enum Outcome {
     Failed(String),
 }
 
-async fn fetch_poster(rec: &DownloadRecord) {
+async fn fetch_poster(rec: &DownloadRecord, ctrl: &AtomicU8) {
     let Some(url) = rec.poster_url.clone() else { return };
     let dest = Path::new(&rec.dir_path).join("poster.jpg");
     if dest.exists() {
         return;
     }
     let Ok(client) = download_client() else { return };
-    if let Ok(resp) = request(&client, &url, None).send().await {
+    if let Ok(Ok(resp)) = controlled(ctrl, request(&client, &url, None).send()).await {
         if resp.status().is_success() {
-            if let Ok(bytes) = resp.bytes().await {
+            if let Ok(Ok(bytes)) = controlled(ctrl, resp.bytes()).await {
                 if !bytes.is_empty() && bytes.len() < 8 * 1024 * 1024 {
                     if std::fs::write(&dest, &bytes).is_ok() {
                         update_record(&rec.id, |r| {
@@ -566,9 +603,10 @@ async fn run_file(app: &tauri::AppHandle, rec: &DownloadRecord, ctrl: &AtomicU8)
     if have > 0 {
         req = req.header("Range", format!("bytes={have}-"));
     }
-    let mut resp = match req.send().await {
-        Ok(r) => r,
-        Err(e) => return Outcome::Failed(format!("Connection failed: {e}")),
+    let mut resp = match controlled(ctrl, req.send()).await {
+        Ok(Ok(r)) => r,
+        Ok(Err(e)) => return Outcome::Failed(format!("Connection failed: {e}")),
+        Err(c) => return ctrl_outcome(c),
     };
     let status = resp.status().as_u16();
     if status == 416 && have > 0 {
@@ -661,16 +699,21 @@ async fn run_file(app: &tauri::AppHandle, rec: &DownloadRecord, ctrl: &AtomicU8)
             }
             _ => {}
         }
-        match resp.chunk().await {
-            Ok(Some(chunk)) => {
+        match controlled(ctrl, resp.chunk()).await {
+            Err(c) => {
+                let _ = file.flush();
+                prog.report(downloaded, total, 0, 0, true);
+                return ctrl_outcome(c);
+            }
+            Ok(Ok(Some(chunk))) => {
                 if let Err(e) = file.write_all(&chunk) {
                     return Outcome::Failed(format!("Could not write file: {e}"));
                 }
                 downloaded += chunk.len() as u64;
                 prog.report(downloaded, total, 0, 0, false);
             }
-            Ok(None) => break,
-            Err(e) => {
+            Ok(Ok(None)) => break,
+            Ok(Err(e)) => {
                 let _ = file.flush();
                 prog.report(downloaded, total, 0, 0, true);
                 return Outcome::Failed(format!(
@@ -846,18 +889,24 @@ async fn fetch_text(
     client: &reqwest::Client,
     url: &str,
     referer: Option<&str>,
+    ctrl: &AtomicU8,
 ) -> Result<(String, String), String> {
     let mut last_err = String::new();
     for attempt in 0..3 {
         if attempt > 0 {
-            tokio::time::sleep(Duration::from_millis(700 * attempt)).await;
+            if controlled(ctrl,
+                tokio::time::sleep(Duration::from_millis(700 * attempt)))
+                .await.is_err() {
+                return Err(CTRL_STOPPED.to_string());
+            }
         }
-        let resp = match request(client, url, referer).send().await {
-            Ok(r) => r,
-            Err(e) => {
+        let resp = match controlled(ctrl, request(client, url, referer).send()).await {
+            Ok(Ok(r)) => r,
+            Ok(Err(e)) => {
                 last_err = format!("Connection failed: {e}");
                 continue;
             }
+            Err(_) => return Err(CTRL_STOPPED.to_string()),
         };
         let status = resp.status().as_u16();
         if !resp.status().is_success() {
@@ -869,9 +918,10 @@ async fn fetch_text(
             continue;
         }
         let final_url = resp.url().to_string();
-        match resp.text().await {
-            Ok(text) => return Ok((text, final_url)),
-            Err(e) => last_err = format!("Could not read playlist: {e}"),
+        match controlled(ctrl, resp.text()).await {
+            Ok(Ok(text)) => return Ok((text, final_url)),
+            Ok(Err(e)) => last_err = format!("Could not read playlist: {e}"),
+            Err(_) => return Err(CTRL_STOPPED.to_string()),
         }
     }
     Err(last_err)
@@ -891,8 +941,11 @@ async fn run_hls(app: &tauri::AppHandle, rec: &DownloadRecord, ctrl: &AtomicU8) 
         .clone()
         .or_else(|| Some(rec.source_url.clone()));
     let referer = referer_owned.as_deref();
-    let (mut text, mut base) = match fetch_text(&client, &rec.source_url, referer).await {
+    let (mut text, mut base) = match fetch_text(&client, &rec.source_url, referer, ctrl).await {
         Ok(x) => x,
+        Err(e) if e == CTRL_STOPPED => {
+            return ctrl_outcome(ctrl.load(Ordering::SeqCst));
+        }
         Err(e) => return Outcome::Failed(e),
     };
     if !text.contains("#EXTM3U") {
@@ -902,10 +955,13 @@ async fn run_hls(app: &tauri::AppHandle, rec: &DownloadRecord, ctrl: &AtomicU8) 
         let Some(variant) = pick_variant(&text, &base, rec.quality.as_deref()) else {
             return Outcome::Failed("No playable variant in playlist".to_string());
         };
-        match fetch_text(&client, &variant, referer).await {
+        match fetch_text(&client, &variant, referer, ctrl).await {
             Ok((t, b)) => {
                 text = t;
                 base = b;
+            }
+            Err(e) if e == CTRL_STOPPED => {
+                return ctrl_outcome(ctrl.load(Ordering::SeqCst));
             }
             Err(e) => return Outcome::Failed(e),
         }
@@ -965,7 +1021,10 @@ async fn run_hls(app: &tauri::AppHandle, rec: &DownloadRecord, ctrl: &AtomicU8) 
         let mut seg_ok = false;
         for attempt in 0..3 {
             if attempt > 0 {
-                tokio::time::sleep(Duration::from_millis(800 * attempt)).await;
+                if let Err(c) = controlled(ctrl,
+                    tokio::time::sleep(Duration::from_millis(800 * attempt))).await {
+                    return ctrl_outcome(c);
+                }
             }
             match ctrl.load(Ordering::SeqCst) {
                 CTRL_PAUSE => {
@@ -979,12 +1038,13 @@ async fn run_hls(app: &tauri::AppHandle, rec: &DownloadRecord, ctrl: &AtomicU8) 
                 _ => {}
             }
             let _ = std::fs::remove_file(&part);
-            let mut resp = match request(&client, remote, referer).send().await {
-                Ok(r) => r,
-                Err(e) => {
+            let mut resp = match controlled(ctrl, request(&client, remote, referer).send()).await {
+                Ok(Ok(r)) => r,
+                Ok(Err(e)) => {
                     seg_err = format!("Connection interrupted ({e}). Resume to continue.");
                     continue;
                 }
+                Err(c) => return ctrl_outcome(c),
             };
             if !resp.status().is_success() {
                 let status = resp.status().as_u16();
@@ -1025,8 +1085,13 @@ async fn run_hls(app: &tauri::AppHandle, rec: &DownloadRecord, ctrl: &AtomicU8) 
                     }
                     _ => {}
                 }
-                match resp.chunk().await {
-                    Ok(Some(chunk)) => {
+                match controlled(ctrl, resp.chunk()).await {
+                    Err(c) => {
+                        drop(file);
+                        let _ = std::fs::remove_file(&part);
+                        return ctrl_outcome(c);
+                    }
+                    Ok(Ok(Some(chunk))) => {
                         if let Err(e) = file.write_all(&chunk) {
                             return Outcome::Failed(format!("Could not write segment: {e}"));
                         }
@@ -1039,8 +1104,8 @@ async fn run_hls(app: &tauri::AppHandle, rec: &DownloadRecord, ctrl: &AtomicU8) 
                             false,
                         );
                     }
-                    Ok(None) => break,
-                    Err(e) => {
+                    Ok(Ok(None)) => break,
+                    Ok(Err(e)) => {
                         chunk_err = Some(format!(
                             "Connection interrupted ({e}). Resume to continue."
                         ));
@@ -1095,11 +1160,11 @@ fn clear_download_files(dir: &Path) {
 /// (or a plain one, some CDNs reject Range) with video bytes, not
 /// an HTML error/ad page or a tiny stub. Dead/expired signed URLs
 /// are rejected here so the next server gets its chance.
-async fn probe_source(client: &reqwest::Client, src: &DownloadSource) -> Result<(), String> {
+async fn probe_source(client: &reqwest::Client, src: &DownloadSource, ctrl: &AtomicU8) -> Result<(), String> {
     let referer_owned = src.referer.clone().or_else(|| Some(src.url.clone()));
     let referer = referer_owned.as_deref();
     if is_hls_url(&src.url) {
-        let (text, _) = fetch_text(client, &src.url, referer).await?;
+        let (text, _) = fetch_text(client, &src.url, referer, ctrl).await?;
         if text.contains("#EXTM3U") {
             return Ok(());
         }
@@ -1111,9 +1176,10 @@ async fn probe_source(client: &reqwest::Client, src: &DownloadSource) -> Result<
         if ranged {
             req = req.header("Range", "bytes=0-1023");
         }
-        let mut resp = match req.send().await {
-            Ok(r) => r,
-            Err(e) => return Err(format!("Connection failed: {e}")),
+        let mut resp = match controlled(ctrl, req.send()).await {
+            Ok(Ok(r)) => r,
+            Ok(Err(e)) => return Err(format!("Connection failed: {e}")),
+            Err(_) => return Err(CTRL_STOPPED.to_string()),
         };
         let status = resp.status().as_u16();
         if ranged && matches!(status, 403 | 405 | 416) {
@@ -1144,10 +1210,11 @@ async fn probe_source(client: &reqwest::Client, src: &DownloadSource) -> Result<
         }
         // Read one chunk to prove bytes actually flow, then drop the
         // response (never download the whole file as a "probe").
-        match resp.chunk().await {
-            Ok(Some(chunk)) if !chunk.is_empty() => return Ok(()),
-            Ok(_) => return Err("The server sent an empty file".to_string()),
-            Err(e) => return Err(format!("Connection interrupted ({e})")),
+        match controlled(ctrl, resp.chunk()).await {
+            Ok(Ok(Some(chunk))) if !chunk.is_empty() => return Ok(()),
+            Ok(Ok(_)) => return Err("The server sent an empty file".to_string()),
+            Ok(Err(e)) => return Err(format!("Connection interrupted ({e})")),
+            Err(_) => return Err(CTRL_STOPPED.to_string()),
         }
     }
     Err("Server rejected the download request".to_string())
@@ -1244,7 +1311,7 @@ async fn run_download(app: tauri::AppHandle, id: String) {
     }) {
         emit(&app, &r);
     }
-    fetch_poster(&rec).await;
+    fetch_poster(&rec, &ctrl).await;
     let outcome = run_with_fallback(&app, &rec, &ctrl).await;
     release_slot();
     finish(&app, &id, outcome);
@@ -1292,7 +1359,10 @@ async fn run_with_fallback(
         if idx > 0 && partial >= 4 * 1024 * 1024 {
             break;
         }
-        if let Err(e) = probe_source(&client, src).await {
+        if let Err(e) = probe_source(&client, src, ctrl).await {
+            if e == CTRL_STOPPED {
+                return ctrl_outcome(ctrl.load(Ordering::SeqCst));
+            }
             last_err = e;
             continue;
         }
@@ -1304,7 +1374,10 @@ async fn run_with_fallback(
         }
         for attempt in 0..3 {
             if attempt > 0 {
-                tokio::time::sleep(Duration::from_millis(1200 * attempt)).await;
+                if let Err(c) = controlled(ctrl,
+                    tokio::time::sleep(Duration::from_millis(1200 * attempt))).await {
+                    return ctrl_outcome(c);
+                }
             }
             let Some(current) = get_record(&rec.id).or_else(|| Some(current.clone())) else {
                 return Outcome::Failed("Download not found".to_string());
@@ -1374,42 +1447,76 @@ fn finish(app: &tauri::AppHandle, id: &str, outcome: Outcome) {
     }
 }
 
+/// What a start/resume may do given deletion/worker state; pure so
+/// the delete/start and resume-during-shutdown races are testable.
+#[derive(Debug, PartialEq)]
+enum SpawnDecision {
+    /// Mid-deletion: refuse, never resurrect.
+    Refuse,
+    /// Previous worker still finishing: flag it to rerun once.
+    Restart,
+    /// No live worker: spawn a fresh one.
+    Spawn,
+}
+fn spawn_decision(deleting: bool, existing_done: Option<bool>) -> SpawnDecision {
+    if deleting {
+        SpawnDecision::Refuse
+    } else if existing_done == Some(false) {
+        SpawnDecision::Restart
+    } else {
+        SpawnDecision::Spawn
+    }
+}
+/// Whether a finishing worker reruns for a queued resume.
+fn should_rerun(restart: bool, deleting: bool, status: Option<&str>) -> bool {
+    restart && !deleting && status == Some("queued")
+}
+
 fn spawn(app: &tauri::AppHandle, id: String) {
     if is_deleting(&id) {
         return;
     }
     set_control(&id, CTRL_RUN);
-    let state = {
-        let mut guard = lock(&WORKERS);
-        let map = guard.get_or_insert_with(HashMap::new);
-        if let Some(entry) = map.get(&id) {
-            if !entry.state.done.load(Ordering::SeqCst) {
-                // Worker still finishing the previous run: ask it to
-                // rerun instead of spawning a duplicate that would
-                // fight over the same folder/record.
+    // Register state AND handle atomically under the registry lock.
+    // The old shape inserted a handle-less entry, spawned, then
+    // stored the handle: a delete landing in that window took the
+    // entry, found no handle to await, and deleted the folder
+    // under a live worker that then recreated files.
+    let mut guard = lock(&WORKERS);
+    let map = guard.get_or_insert_with(HashMap::new);
+    let existing_done = map.get(&id)
+        .map(|e| e.state.done.load(Ordering::SeqCst));
+    match spawn_decision(is_deleting(&id), existing_done) {
+        SpawnDecision::Refuse => return,
+        SpawnDecision::Restart => {
+            // Worker still finishing the previous run: ask it to
+            // rerun instead of spawning a duplicate that would
+            // fight over the same folder/record.
+            if let Some(entry) = map.get(&id) {
                 entry.state.restart.store(true, Ordering::SeqCst);
-                return;
             }
+            return;
         }
-        let state = Arc::new(WorkerState {
-            gen: WORKER_GEN.fetch_add(1, Ordering::SeqCst) + 1,
-            done: AtomicBool::new(false),
-            restart: AtomicBool::new(false),
-        });
-        map.insert(id.clone(), WorkerEntry { state: state.clone(), handle: None });
-        state
-    };
+        SpawnDecision::Spawn => {}
+    }
+    let state = Arc::new(WorkerState {
+        gen: WORKER_GEN.fetch_add(1, Ordering::SeqCst) + 1,
+        done: AtomicBool::new(false),
+        restart: AtomicBool::new(false),
+    });
     let app2 = app.clone();
     let id2 = id.clone();
     let state2 = state.clone();
+    // Spawning while holding the lock is safe: the task's first
+    // registry touch is its exit unregister, which simply waits.
     let handle = tauri::async_runtime::spawn(async move {
         loop {
             run_download(app2.clone(), id2.clone()).await;
-            let again = state2.restart.swap(false, Ordering::SeqCst)
-                && !is_deleting(&id2)
-                && get_record(&id2)
-                    .map(|r| r.status == "queued")
-                    .unwrap_or(false);
+            let status = get_record(&id2).map(|r| r.status);
+            let again = should_rerun(
+                state2.restart.swap(false, Ordering::SeqCst),
+                is_deleting(&id2),
+                status.as_deref());
             if !again {
                 break;
             }
@@ -1425,12 +1532,7 @@ fn spawn(app: &tauri::AppHandle, id: String) {
             }
         }
     });
-    let mut guard = lock(&WORKERS);
-    if let Some(entry) = guard.as_mut().and_then(|m| m.get_mut(&id)) {
-        if entry.state.gen == state.gen {
-            entry.handle = Some(handle);
-        }
-    }
+    map.insert(id.clone(), WorkerEntry { state, handle: Some(handle) });
 }
 
 /// App shutdown: flag every live worker to stop so partial files
@@ -1968,7 +2070,7 @@ pub fn serve_local(
 
 #[cfg(test)]
 mod lifecycle_tests {
-    use super::lifecycle_allows;
+    use super::*;
 
     #[test]
     fn pause_cancel_only_while_active() {
@@ -1985,5 +2087,63 @@ mod lifecycle_tests {
         assert!(!lifecycle_allows("completed", "cancel"));
         assert!(lifecycle_allows("completed", "delete"));
         assert!(!lifecycle_allows("bogus", "pause"));
+    }
+
+    #[test]
+    fn delete_start_race_refuses_spawn() {
+        // Mid-deletion, start/resume must never resurrect — whether
+        // or not a worker entry still exists.
+        assert_eq!(spawn_decision(true, None), SpawnDecision::Refuse);
+        assert_eq!(spawn_decision(true, Some(false)), SpawnDecision::Refuse);
+        assert_eq!(spawn_decision(true, Some(true)), SpawnDecision::Refuse);
+    }
+
+    #[test]
+    fn resume_during_worker_shutdown_restarts_once() {
+        // Previous worker still finishing: rerun flag, no duplicate.
+        assert_eq!(spawn_decision(false, Some(false)), SpawnDecision::Restart);
+        // Worker done or absent: fresh spawn.
+        assert_eq!(spawn_decision(false, Some(true)), SpawnDecision::Spawn);
+        assert_eq!(spawn_decision(false, None), SpawnDecision::Spawn);
+        // Rerun only for a queued resume, never mid-deletion.
+        assert!(should_rerun(true, false, Some("queued")));
+        assert!(!should_rerun(true, true, Some("queued")));
+        assert!(!should_rerun(true, false, Some("paused")));
+        assert!(!should_rerun(false, false, Some("queued")));
+        assert!(!should_rerun(true, false, None));
+    }
+
+    #[test]
+    fn cancellation_interrupts_network_wait() {
+        // A hung request (future never ready) must still observe
+        // pause/cancel promptly instead of waiting for a timeout.
+        for flag in [CTRL_PAUSE, CTRL_CANCEL] {
+            let ctrl = Arc::new(AtomicU8::new(CTRL_RUN));
+            let flip = ctrl.clone();
+            std::thread::spawn(move || {
+                std::thread::sleep(Duration::from_millis(60));
+                flip.store(flag, Ordering::SeqCst);
+            });
+            let started = Instant::now();
+            let out = tauri::async_runtime::block_on(
+                controlled(&ctrl, futures::future::pending::<()>()));
+            assert_eq!(out, Err(flag));
+            assert!(started.elapsed() < Duration::from_secs(2),
+                "cancellation took {:?}", started.elapsed());
+        }
+        // A ready future passes through untouched while running.
+        let ctrl = AtomicU8::new(CTRL_RUN);
+        let out = tauri::async_runtime::block_on(
+            controlled(&ctrl, async { 42 }));
+        assert_eq!(out, Ok(42));
+    }
+
+    #[test]
+    fn shutdown_flags_pause_not_cancel() {
+        // Shutdown must leave partials resumable: workers get
+        // CTRL_PAUSE (finish() records paused), never CTRL_CANCEL
+        // (which would delete partial files).
+        assert!(matches!(ctrl_outcome(CTRL_PAUSE), Outcome::Paused));
+        assert!(matches!(ctrl_outcome(CTRL_CANCEL), Outcome::Cancelled));
     }
 }

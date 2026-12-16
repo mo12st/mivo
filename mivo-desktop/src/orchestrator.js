@@ -235,6 +235,89 @@
     };
   }
 
+  // Playback session generations. Every Play (movie, episode, or
+  // the same episode again) begins a new session token carrying
+  // the FULL work identity (canonical id + season/episode). Async
+  // work started for a session — a fresh-source retry hunt, late
+  // discovery results — must check isCurrent(token) before it may
+  // touch the player: checking only the series id let an episode-1
+  // hunt overwrite episode 2 after the viewer moved on, and a
+  // same-episode replay could be overwritten by the previous
+  // session's stale signed URLs. Closing/manual opens invalidate.
+  function createPlaybackSessions() {
+    let gen = 0, current = null;
+    return {
+      begin(item, episode) {
+        current = { gen: ++gen, identity: canonicalEpisodeId(item, episode) };
+        return current;
+      },
+      invalidate() { gen++; current = null; },
+      isCurrent(token) {
+        return !!token && !!current
+          && token.gen === current.gen
+          && token.identity === current.identity;
+      },
+      current: () => current,
+    };
+  }
+
+  // Lazy script loader with safe timeout/retry (hls.js). The old
+  // loader raced one shared promise against a timeout: if the
+  // script neither loaded nor errored, that promise stayed pending
+  // forever and every later call re-raced the same dead attempt —
+  // HLS could never recover without restarting the app. Here each
+  // attempt is scoped: a timeout tears the attempt down (script
+  // removed, handlers detached) so the next call injects afresh;
+  // concurrent callers share the in-flight attempt (one injection,
+  // deadline = the longest wait anyone asked for); a stale
+  // attempt's late load/error can never settle or clear a newer
+  // attempt. deps: { isReady(), inject(onload, onerror) -> {remove()} }.
+  function createLazyScriptLoader(deps) {
+    let attempt = null; // { id, promise, settle, handle, timer, deadline }
+    let seq = 0;
+    const finish = (att, ok) => {
+      if (attempt !== att) return; // stale attempt: ignore entirely
+      attempt = null;
+      clearTimeout(att.timer);
+      att.settle(ok || !!deps.isReady());
+    };
+    return {
+      ensure(timeoutMs = 8000) {
+        if (deps.isReady()) return Promise.resolve(true);
+        if (!attempt) {
+          const att = { id: ++seq, handle: null, timer: null,
+            deadline: 0, settle: null, promise: null };
+          att.promise = new Promise((resolve) => { att.settle = resolve; });
+          attempt = att;
+          try {
+            att.handle = deps.inject(
+              () => finish(att, true),
+              () => finish(att, false));
+          } catch { finish(att, false); }
+          if (deps.isReady()) finish(att, true);
+        }
+        const att = attempt;
+        if (!att) return Promise.resolve(!!deps.isReady());
+        // One shared deadline per attempt: a caller willing to wait
+        // longer extends it; nobody's shorter timeout kills the
+        // attempt out from under the others.
+        const want = Date.now() + Math.max(0, timeoutMs);
+        if (want > att.deadline) {
+          att.deadline = want;
+          clearTimeout(att.timer);
+          att.timer = setTimeout(() => {
+            if (attempt !== att) return;
+            attempt = null; // next ensure() retries with a fresh script
+            try { att.handle?.remove?.(); } catch { /* already gone */ }
+            att.settle(!!deps.isReady());
+          }, Math.max(0, want - Date.now()));
+        }
+        return att.promise;
+      },
+      pending: () => !!attempt,
+    };
+  }
+
   // ---------- playback orchestrator ----------
   // Policy is explicit: bounded attempts (never an infinite retry
   // loop), a quality cap the user chose, a preferred audio language,
@@ -766,5 +849,6 @@
     titleMatchScore, bayesianRate, serverHealthScore,
     mmrRerank, interleaveByHost,
     configFingerprint, discoveryCacheKey, summarizeReadiness, nextEpisodeOf,
-    createFullscreenSequencer };
+    createFullscreenSequencer, createPlaybackSessions,
+    createLazyScriptLoader };
 });

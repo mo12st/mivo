@@ -14,21 +14,40 @@ const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "
 // hls.js 1.5.13 is bundled locally (src/hls.min.js, Apache-2.0,
 // see hls.LICENSE.txt) and loaded lazily: playback must not depend
 // on a CDN being reachable, and it must never sit in the boot path.
-let hlsLoadPromise = null;
+// Attempt-scoped loader (orchestrator.js): a hung script load
+// times out, is torn down, and the NEXT call retries with a fresh
+// injection instead of re-racing a permanently pending promise.
+// Concurrent callers share one injection. The fallback below only
+// runs if the orchestrator module failed to load at all.
+const hlsLoader = ORCH?.createLazyScriptLoader
+  ? ORCH.createLazyScriptLoader({
+      isReady: () => !!window.Hls,
+      inject: (onload, onerror) => {
+        const sc = document.createElement("script");
+        sc.src = "hls.min.js";
+        sc.async = true;
+        sc.onload = onload;
+        sc.onerror = onerror;
+        document.head.appendChild(sc);
+        return { remove: () => {
+          sc.onload = sc.onerror = null;
+          sc.remove();
+        } };
+      },
+    })
+  : null;
 function ensureHls(timeoutMs = 8000) {
   if (window.Hls) return Promise.resolve(true);
-  if (!hlsLoadPromise) {
-    hlsLoadPromise = new Promise((resolve) => {
-      const sc = document.createElement("script");
-      sc.src = "hls.min.js";
-      sc.async = true;
-      sc.onload = () => resolve(!!window.Hls);
-      sc.onerror = () => { hlsLoadPromise = null; resolve(false); };
-      document.head.appendChild(sc);
-    });
-  }
-  return Promise.race([hlsLoadPromise,
-    new Promise((r) => setTimeout(() => r(!!window.Hls), timeoutMs))]);
+  if (hlsLoader) return hlsLoader.ensure(timeoutMs);
+  return new Promise((resolve) => {
+    const sc = document.createElement("script");
+    sc.src = "hls.min.js";
+    sc.async = true;
+    const timer = setTimeout(() => { sc.remove(); resolve(!!window.Hls); }, timeoutMs);
+    sc.onload = () => { clearTimeout(timer); resolve(!!window.Hls); };
+    sc.onerror = () => { clearTimeout(timer); sc.remove(); resolve(false); };
+    document.head.appendChild(sc);
+  });
 }
 // Race any boot invoke against a deadline so a hung command can
 // never leave the shell on the loading screen forever.
@@ -5678,6 +5697,7 @@ function playDownload(d, opts = {}) {
     ? { season: d.season, episode: d.episode, label: d.episode_label || `S${d.season} E${d.episode}` }
     : null;
   playCtx = null;
+  playSessions?.invalidate();
   openPlayer({ id: d.item_id, title: d.title, media_type: d.media_type,
       poster_url: d.poster_url, backdrop_url: d.poster_url },
     { streamUrl: localDlUrl(d, file), hls: d.kind === "hls", episode, downloadId: d.id, ...opts });
@@ -6621,6 +6641,15 @@ async function openSources(item, episode = null) {
 
 // ---------- auto-play: best source, highest quality, auto-fallback ----------
 let playCtx = null;
+// Session generations (orchestrator.js): each Play begins a token
+// with the full work+episode identity; async hunts/retry results
+// must still be current before touching the player.
+const playSessions = ORCH?.createPlaybackSessions
+  ? ORCH.createPlaybackSessions() : null;
+const beginPlaySession = (item, episode) =>
+  playSessions ? playSessions.begin(item, episode) : null;
+const playSessionCurrent = (token) =>
+  !playSessions || playSessions.isCurrent(token);
 const qNum = (c) => {
   const txt = `${c.quality || ""} ${c.name || ""} ${c.title || ""} ${c.label || ""} ${c.url || ""}`;
   const m = txt.match(/2160|1440|1080|720|576|480|360|240|4K|FHD|UHD|\bHD\b|\bSD\b/i);
@@ -6879,6 +6908,7 @@ function collectCandidates(item, episode, opts = {}) {
   const key = workKey(item, episode);
   const existing = inflightCandidates.get(key);
   if (existing) {
+    if (opts.playToken) existing.run.claimedToken = opts.playToken;
     if (!opts.background) { // Play/download claims the hunt
       existing.run.background = false;
       existing.run.abandoned = false;
@@ -6894,6 +6924,7 @@ function collectCandidates(item, episode, opts = {}) {
   }
   const run = { key, itemId: item.id, episode, status: new Map(), done: false,
     background: !!opts.background, abandoned: false,
+    claimedToken: opts.playToken || null,
     startedAt: Date.now(), onProgress: opts.onProgress || null,
     playDeadlineAt: opts.onProgress ? Date.now() + 30000 : null };
   const promise = collectCandidatesInner(item, episode, run, opts)
@@ -7599,9 +7630,12 @@ async function collectCandidatesInner(item, episode, run, opts = {}) {
     // Persist as soon as streams exist: backing out or closing the
     // app mid-hunt must not throw away a found server.
     if (late.length) persistCandidates(run.key, late);
-    const sameEp2 = (playCtx?.episode?.season ?? null) === (episode?.season ?? null)
-      && (playCtx?.episode?.episode ?? null) === (episode?.episode ?? null);
-    if (playCtx && playCtx.item.id === item.id && sameEp2) {
+    // Only the session that claimed this hunt may receive its late
+    // results: same series/episode is not enough — a previous
+    // session's hunt must never overwrite a newer one's list.
+    if (playCtx && run.claimedToken
+        && playCtx.token === run.claimedToken
+        && playSessionCurrent(playCtx.token)) {
       const curUrl = playCtx.candidates[playCtx.idx]?.url;
       playCtx.candidates = late;
       const ni = late.findIndex((c) => c.url === curUrl);
@@ -7617,11 +7651,13 @@ async function collectCandidatesInner(item, episode, run, opts = {}) {
     const late = rankedNow();
     candidateCache.set(run.key, { candidates: late, run });
     if (late.length) persistCandidates(run.key, late);
-    // Same title is not enough: a late hunt for episode 1 must never
-    // overwrite episode 2's server list after the viewer moved on.
-    const sameEp = (playCtx?.episode?.season ?? null) === (episode?.season ?? null)
-      && (playCtx?.episode?.episode ?? null) === (episode?.episode ?? null);
-    if (playCtx && playCtx.item.id === item.id && sameEp) {
+    // Same title/episode is not enough: only the claiming session
+    // (full identity + generation) receives late results, so an
+    // episode-1 hunt can never overwrite episode 2, and a replay
+    // is never overwritten by the previous session's stale URLs.
+    if (playCtx && run.claimedToken
+        && playCtx.token === run.claimedToken
+        && playSessionCurrent(playCtx.token)) {
       const curUrl = playCtx.candidates[playCtx.idx]?.url;
       playCtx.candidates = late;
       const ni = late.findIndex((c) => c.url === curUrl);
@@ -7865,6 +7901,7 @@ async function autoPlay(item, episode = null, opts = {}) {
     return;
   }
   const gen = ++autoPlayGen;
+  const token = beginPlaySession(item, episode);
   ensureHls().catch(() => {}); // warm the engine while servers hunt
   // Play owns the connection now: background hunts for other
   // titles/episodes stop taking new work instead of competing
@@ -7878,13 +7915,15 @@ async function autoPlay(item, episode = null, opts = {}) {
     ? inflight.run.liveCandidates() : null;
   if (live?.length) {
     inflight.run.background = false; inflight.run.abandoned = false;
-    playCtx = { item, episode, mode, candidates: live, idx: 0,
+    inflight.run.claimedToken = token;
+    playCtx = { item, episode, mode, candidates: live, idx: 0, token,
       sourceRun: inflight.run };
     playCandidate(0, { ...opts, mode, internal: !!opts.internal });
     return;
   }
   if (cached?.candidates?.length) {
-    playCtx = { item, episode, mode,
+    if (cached.run) cached.run.claimedToken = token;
+    playCtx = { item, episode, mode, token,
       candidates: rankCandidates(cached.candidates, rememberedSource(item, episode)),
       idx: 0, sourceRun: cached.run };
     playCandidate(0, { ...opts, mode, internal: !!opts.internal });
@@ -7897,10 +7936,10 @@ async function autoPlay(item, episode = null, opts = {}) {
   if (persisted?.candidates?.length) {
     const run = { key: workKey(item, episode), status: new Map(), done: true };
     candidateCache.set(run.key, { candidates: persisted.candidates, run });
-    playCtx = { item, episode, mode, candidates: persisted.candidates, idx: 0, sourceRun: run };
+    playCtx = { item, episode, mode, token, candidates: persisted.candidates, idx: 0, sourceRun: run };
     playCandidate(0, { ...opts, mode, internal: !!opts.internal });
     if (invoke && Date.now() - persisted.at > 15 * 60 * 1000)
-      collectCandidates(item, episode, { background: true }).catch(() => {});
+      collectCandidates(item, episode, { background: true, playToken: token }).catch(() => {});
     return;
   }
   // Show the player shell immediately so Play feels instant, with
@@ -7920,12 +7959,13 @@ async function autoPlay(item, episode = null, opts = {}) {
     const box = $("#find-progress");
     if (box) box.textContent = t("findingProgress")((ms / 1000).toFixed(1), n, f);
   };
-  const candidates = invoke ? await collectCandidates(item, episode, { onProgress }) : [];
+  const candidates = invoke ? await collectCandidates(item, episode, { onProgress, playToken: token }) : [];
   if (gen !== autoPlayGen) return; // closed or superseded mid-hunt
   if (!candidates.length) return openSources(item, episode);
   // The user may have switched mode during the hunt; that wins.
   const liveMode = playerMode || mode;
-  playCtx = { item, episode, mode: liveMode, candidates, idx: 0, sourceRun: lastSourceRun };
+  playCtx = { item, episode, mode: liveMode, token, candidates, idx: 0,
+    sourceRun: inflightCandidates.get(workKey(item, episode))?.run || lastSourceRun };
   playCandidate(0, { ...opts, mode: liveMode, internal: !!opts.internal });
 }
 // Last loaded subtitle, carried across seamless server switches so
@@ -7954,17 +7994,25 @@ function playCandidate(idx, extra = {}) {
     // persistent cache. One automatic fresh hunt before giving up.
     if (playCtx && invoke && !playCtx.retriedFresh) {
       playCtx.retriedFresh = true;
-      const { item, episode } = playCtx;
+      const ctx = playCtx;
+      const { item, episode, token } = ctx;
       candidateCache.delete(workKey(item, episode));
       toast(t("switchingServer"), "play");
-      collectCandidates(item, episode).then((fresh) => {
-        if (!playCtx || playCtx.item.id !== item.id) return;
+      collectCandidates(item, episode, { playToken: token }).then((fresh) => {
+        // Full identity + generation, not just the series id:
+        // switching episodes (or replaying, or closing) while this
+        // hunt was pending must never let its results overwrite
+        // the newer playback session.
+        if (playCtx !== ctx || !playSessionCurrent(token)) return;
         if (fresh.length) {
-          playCtx.candidates = fresh;
-          playCtx.session = null;
+          ctx.candidates = fresh;
+          ctx.session = null;
           playCandidate(0, { ...extra, noSeamless: true });
         } else toast(t("allSourcesFailed"), "alert");
-      }).catch(() => toast(t("allSourcesFailed"), "alert"));
+      }).catch(() => {
+        if (playCtx === ctx && playSessionCurrent(token))
+          toast(t("allSourcesFailed"), "alert");
+      });
       return;
     }
     toast(t("allSourcesFailed"), "alert"); return;
@@ -8096,6 +8144,7 @@ function closePlayer(keepFs = false, opts = {}) {
   if (!keepFs && fsByPlayer) setWindowFullscreen(false);
   if (!keepFs) {
     autoPlayGen++;
+    playSessions?.invalidate();
     const wasWatch = view === "watch" && nowPlaying;
     const item = watchCtx?.item || nowPlaying?.item;
     playerMode = null;
@@ -8121,8 +8170,10 @@ async function openPlayer(item, opts = {}) {
   if (!opts.candidates && playCtx
       && (playCtx.item?.id !== item.id
         || (playCtx.episode?.season ?? null) !== (opts.episode?.season ?? null)
-        || (playCtx.episode?.episode ?? null) !== (opts.episode?.episode ?? null)))
+        || (playCtx.episode?.episode ?? null) !== (opts.episode?.episode ?? null))) {
     playCtx = null;
+    playSessions?.invalidate();
+  }
   closePlayer(true);
   let full = item;
   if (!opts.streamUrl && !item.trailer_youtube_id && invoke && item.id !== "__test__") {
@@ -9221,7 +9272,8 @@ function renderVideoPlayer(item, url, opts = {}) {
       const key = workKey(item, opts.episode);
       if (!triggered && invoke && !inflightCandidates.has(key)) {
         triggered = true;
-        collectCandidates(item, opts.episode, { dubLang: pendingDub }).catch(() => {});
+        collectCandidates(item, opts.episode,
+          { dubLang: pendingDub, playToken: playCtx?.token }).catch(() => {});
       }
       if (Date.now() > deadline) {
         clearInterval(dubTimer); dubTimer = null;

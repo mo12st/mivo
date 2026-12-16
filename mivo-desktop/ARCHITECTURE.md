@@ -317,3 +317,47 @@ HLS segment downloads remain sequential.
   building — workflow files cannot be snapshot-pushed, so that
   step needs the GitHub web editor; installer signing and
   credential-manager token storage remain open as before.
+
+## v1.4.2 — targeted reliability fixes
+
+- Playback stale-result race: every Play begins a session token
+  (`createPlaybackSessions`, orchestrator.js) carrying the full
+  canonical work+episode identity and a generation. The
+  fresh-source retry in `playCandidate()` previously validated
+  only the series id, so switching episodes of the same series
+  mid-hunt let episode 1's results overwrite episode 2. Retry
+  results and late discovery publishing now require the exact
+  claiming token to still be current; close/download/manual open
+  invalidate. Regression-tested (episode switch during hunt,
+  same-episode replay, close).
+- HLS loader: attempt-scoped `createLazyScriptLoader`. A hung
+  hls.min.js load previously left one shared promise pending
+  forever; timeout now tears the attempt down (script removed)
+  and the next call reinjects. Concurrent callers share one
+  injection; stale callbacks cannot settle a newer attempt.
+  Tested: success, error, timeout, retry-after-timeout, stale
+  callback, concurrent callers.
+- Downloads: pause/cancel/delete are honoured DURING network
+  waits (`controlled()` wraps send/chunk/playlist/probe/poster
+  and retry sleeps), not only between chunks — a hung connection
+  no longer ignores cancellation until its own timeout. Worker
+  registration is atomic: state+JoinHandle are stored under the
+  registry lock, closing the window where delete found a
+  handle-less entry and deleted under a live worker. Pure
+  `spawn_decision`/`should_rerun` + controlled-cancellation unit
+  tests added (delete/start race, resume-during-shutdown,
+  shutdown-pauses-not-cancels).
+- Adapter cancellation audit: the registry adapters honour
+  AbortSignal (v1.4.1, tested). The live discovery path is Tauri
+  invokes, which cannot take an AbortSignal; those hunts are
+  bounded by per-call timeouts, stop taking new work when
+  abandoned, and — as of this version — their late results can
+  only publish into the playback session that claimed the hunt.
+- CI test enforcement: `npm run build` now has a `prebuild`
+  gate running `npm test` and `cargo test` before installers are
+  built; either failure fails the Windows workflow (which runs
+  `npm run build`). No package-lock.json/Cargo.lock exist in the
+  repo, so reproducible `npm ci` is not possible yet; generating
+  and committing lockfiles remains open, as does adding explicit
+  test steps to the workflow file itself (cannot be
+  snapshot-pushed).

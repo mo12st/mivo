@@ -96,3 +96,112 @@ test("fullscreen sequencer: apply failure does not wedge the chain", async () =>
   await seq.set(false);
   assert.deepEqual(applied, [false]);
 });
+
+// ---- targeted reliability: playback session generations ----
+test("episode switch during fresh hunt invalidates the old session", async () => {
+  const sessions = O.createPlaybackSessions();
+  const item = { id: "tt0903747", title: "Breaking Bad", media_type: "series" };
+  const ep1 = { season: 1, episode: 1 }, ep2 = { season: 1, episode: 2 };
+  const tok1 = sessions.begin(item, ep1);
+  assert.equal(tok1.identity, "imdb:tt0903747:S01E01");
+  // Fresh-source retry hunt for E1 is pending…
+  let releaseHunt;
+  const hunt = new Promise((r) => { releaseHunt = r; });
+  let applied = null;
+  const pending = hunt.then((fresh) => {
+    if (sessions.isCurrent(tok1)) applied = fresh; // playCandidate guard
+  });
+  // …viewer switches to E2 of the SAME series before it lands.
+  const tok2 = sessions.begin(item, ep2);
+  assert.equal(tok2.identity, "imdb:tt0903747:S01E02");
+  releaseHunt([{ url: "https://cdn.example/e1.mp4" }]);
+  await pending;
+  assert.equal(applied, null); // E1 results never overwrite E2
+  assert.equal(sessions.isCurrent(tok1), false);
+  assert.equal(sessions.isCurrent(tok2), true);
+});
+
+test("replay of same episode and close invalidate prior session", () => {
+  const sessions = O.createPlaybackSessions();
+  const item = { id: "tt0903747", title: "Breaking Bad" };
+  const ep = { season: 2, episode: 3 };
+  const first = sessions.begin(item, ep);
+  const replay = sessions.begin(item, ep); // same identity, new gen
+  assert.equal(first.identity, replay.identity);
+  assert.equal(sessions.isCurrent(first), false);
+  assert.equal(sessions.isCurrent(replay), true);
+  sessions.invalidate(); // closePlayer
+  assert.equal(sessions.isCurrent(replay), false);
+  assert.equal(sessions.isCurrent(null), false);
+});
+
+// ---- targeted reliability: HLS lazy loader ----
+function fakeLoader() {
+  const scripts = [];
+  let ready = false;
+  const loader = O.createLazyScriptLoader({
+    isReady: () => ready,
+    inject: (onload, onerror) => {
+      const sc = { onload, onerror, removed: false,
+        remove() { this.removed = true; } };
+      scripts.push(sc);
+      return sc;
+    },
+  });
+  return { loader, scripts, setReady: (v) => { ready = v; } };
+}
+
+test("hls loader: success settles true, no second injection", async () => {
+  const { loader, scripts, setReady } = fakeLoader();
+  const p = loader.ensure(1000);
+  assert.equal(scripts.length, 1);
+  setReady(true); scripts[0].onload();
+  assert.equal(await p, true);
+  assert.equal(await loader.ensure(1000), true);
+  assert.equal(scripts.length, 1);
+});
+
+test("hls loader: load error settles false and retry reinjects", async () => {
+  const { loader, scripts, setReady } = fakeLoader();
+  const p = loader.ensure(1000);
+  scripts[0].onerror();
+  assert.equal(await p, false);
+  assert.equal(loader.pending(), false);
+  const p2 = loader.ensure(1000);
+  assert.equal(scripts.length, 2); // fresh attempt, not the dead one
+  setReady(true); scripts[1].onload();
+  assert.equal(await p2, true);
+});
+
+test("hls loader: timeout tears down, retry after timeout works", async () => {
+  const { loader, scripts, setReady } = fakeLoader();
+  // Script hangs: neither load nor error (the old permanent-pending bug).
+  assert.equal(await loader.ensure(25), false);
+  assert.equal(scripts[0].removed, true);
+  assert.equal(loader.pending(), false);
+  const p = loader.ensure(1000);
+  assert.equal(scripts.length, 2);
+  setReady(true); scripts[1].onload();
+  assert.equal(await p, true);
+});
+
+test("hls loader: stale attempt callbacks cannot kill a newer attempt", async () => {
+  const { loader, scripts, setReady } = fakeLoader();
+  assert.equal(await loader.ensure(20), false); // attempt 1 times out
+  const p = loader.ensure(1000); // attempt 2 in flight
+  assert.equal(scripts.length, 2);
+  scripts[0].onerror(); // stale error arrives late
+  assert.equal(loader.pending(), true); // attempt 2 untouched
+  setReady(true); scripts[1].onload();
+  assert.equal(await p, true);
+});
+
+test("hls loader: concurrent callers share one injection", async () => {
+  const { loader, scripts, setReady } = fakeLoader();
+  const a = loader.ensure(1000);
+  const b = loader.ensure(1000);
+  const c = loader.ensure(50); // shorter wait must not kill shared attempt
+  assert.equal(scripts.length, 1);
+  setReady(true); scripts[0].onload();
+  assert.deepEqual(await Promise.all([a, b, c]), [true, true, true]);
+});
