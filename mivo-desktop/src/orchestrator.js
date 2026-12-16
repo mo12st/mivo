@@ -2950,6 +2950,83 @@
       line: `extension-compat total=${total} native=${counts["native-verified"] + counts["native-adapter"]} pc-engine=${counts["pc-engine"]} guessed=${counts["guessed-domain"]} unsupported=${counts.unsupported} down=${counts["marked-down"]}` };
   }
 
+  // ---------- dead-source domain health (v1.8.14) ----------
+  // His Sources sheet was a wall of "Site did not respond" rows:
+  // hundreds of repository plugins, ~half on an invented slug.com
+  // domain, were re-hunted on every Play even after failing the
+  // same way yesterday. A domain that does not respond now rests
+  // (cooldown) instead of burning hunt slots forever, and guessed
+  // domains — which may not exist at all — rest far longer and
+  // are capped per hunt. Outcomes: "ok" (site answered with a
+  // usable search page), "useless" (answered, but no usable
+  // results: HTTP error / empty search templates), "fail" (no
+  // answer: timeout/DNS/TLS). Offline failures record nothing —
+  // his connection being down is not the site's fault.
+  const DOMAIN_HEALTH_MAX = 600;
+  const domainKey = (d) => String(d || "").toLowerCase()
+    .replace(/^www\./, "").trim();
+  function domainCooldownMs(fails, guessed, outcome) {
+    const H = 3600e3, D = 24 * H;
+    if (guessed) return outcome === "useless" ? 7 * D : 30 * D;
+    if (outcome === "useless") return 12 * H;
+    return fails <= 1 ? 6 * H : fails === 2 ? D
+      : fails === 3 ? 3 * D : 7 * D;
+  }
+  function recordDomainHealth(store, domain, outcome, opts = {}) {
+    const key = domainKey(domain);
+    const now = opts.now ?? Date.now();
+    const out = { ...(store && typeof store === "object" ? store : {}) };
+    if (!key || opts.online === false) return out;
+    const prev = out[key] || {};
+    if (outcome === "ok") {
+      out[key] = { fails: 0, lastOk: now, lastTry: now,
+        guessed: !!opts.guessed, until: 0 };
+    } else {
+      const fails = (prev.fails || 0) + 1;
+      out[key] = { fails, lastOk: prev.lastOk || 0, lastTry: now,
+        guessed: !!opts.guessed,
+        until: now + domainCooldownMs(fails, !!opts.guessed, outcome) };
+    }
+    // Bounded + self-cleaning: drop entries untouched for 90 days,
+    // then the oldest beyond the cap.
+    const keys = Object.keys(out)
+      .filter((k) => now - (out[k].lastTry || 0) < 90 * 24 * 3600e3)
+      .sort((a, b) => (out[b].lastTry || 0) - (out[a].lastTry || 0));
+    const kept = {};
+    for (const k of keys.slice(0, DOMAIN_HEALTH_MAX)) kept[k] = out[k];
+    return kept;
+  }
+  function domainResting(store, domain, now = Date.now()) {
+    const rec = store?.[domainKey(domain)];
+    return !!rec && (rec.until || 0) > now;
+  }
+  // Split a hunt's extensions into what actually runs: resting
+  // (cooling down after dead answers) and deferred (guessed
+  // domains beyond this hunt's cap, rotated least-recently-tried
+  // first so the cap does not starve the same tail forever).
+  // Real-domain plugins keep their ranked order; a guessed domain
+  // that once answered ok is proven and exempt from the cap.
+  function planExtensionHunt(exts, health, opts = {}) {
+    const now = opts.now ?? Date.now();
+    const guessedCap = opts.guessedCap ?? 24;
+    const run = [], resting = [], deferred = [], guessed = [];
+    for (const ext of exts || []) {
+      if (!ext?.domain) { deferred.push(ext); continue; }
+      if (domainResting(health, ext.domain, now)) {
+        resting.push(ext); continue;
+      }
+      const proven = (health?.[domainKey(ext.domain)]?.lastOk || 0) > 0;
+      if (ext.guessed && !proven) guessed.push(ext);
+      else run.push(ext);
+    }
+    guessed.sort((a, b) =>
+      (health?.[domainKey(a.domain)]?.lastTry || 0)
+      - (health?.[domainKey(b.domain)]?.lastTry || 0));
+    run.push(...guessed.slice(0, guessedCap));
+    deferred.push(...guessed.slice(guessedCap));
+    return { run, resting, deferred };
+  }
+
   const THEME_FONTS = {
     grotesque: "'Bricolage Grotesque',Manrope,Cairo,system-ui,sans-serif",
     manrope: "Manrope,Cairo,system-ui,sans-serif",
@@ -3159,6 +3236,39 @@
     return { allowed: true, reason: "ok" };
   }
 
+  // v1.8.15 poster quality (his screenshot: anime posters low
+  // quality, title text cropped/missing, no title treatment).
+  // Root causes: AniList items paint coverImage.large (230px) and
+  // extraLarge (460px) sat in poster_alt_url as a failure fallback
+  // only — it never upgraded a painted poster; and AniList
+  // bannerImage is a 1900x400 strip stretched over a 72vh hero.
+  // artUpgradeUrl names the sharper twin of the painted image so
+  // the details poster/backdrop sharpen in place after first paint
+  // (cards keep the light size — a grid of extraLarge covers would
+  // starve his line). Persisted items that only kept the large
+  // cover still derive extraLarge from the AniList CDN path.
+  function artUpgradeUrl(item, first, backdrop = false) {
+    const url = String(first || "");
+    if (!url) return null;
+    if (backdrop)
+      return url.includes("/background/small/")
+        ? url.replace("/background/small/", "/background/medium/") : null;
+    const alt = item?.poster_alt_url;
+    if (alt && alt !== url) return alt;
+    const ani = url.match(/^(https?:\/\/[^/]*anilist\.co\/.*\/cover\/)(?:large|medium)\/(.+)$/);
+    if (ani) return `${ani[1]}extraLarge/${ani[2]}`;
+    const mal = url.match(/^(https?:\/\/cdn\.myanimelist\.net\/images\/(?:anime|manga)\/\d+\/\d+)(\.(?:jpe?g|png|webp))$/i);
+    if (mal && !mal[1].endsWith("l")) return `${mal[1]}l${mal[2]}`;
+    if (url.includes("/poster/small/"))
+      return url.replace("/poster/small/", "/poster/medium/");
+    return null;
+  }
+  // AniList banner strips (1900x400) are not full backdrops: they
+  // get a shorter hero and lose hero ranking to a real backdrop.
+  function isStripBanner(url) {
+    return /anilist\.co\/.*\/banner\//.test(String(url || ""));
+  }
+
   // v1.8.5 discovery: deterministic hero ranking + season catalog.
   const ANIME_SEASONS = ["WINTER", "SPRING", "SUMMER", "FALL"];
   function currentAnimeSeason(now = new Date()) {
@@ -3181,7 +3291,9 @@
     const age = year ? Math.max(0, nowYear - year) : 30;
     const prefs = opts.preferredGenres || {};
     const pref = (item.genres || []).reduce((n, g) => n + (+prefs[g] || 0), 0);
-    return (item.backdrop_url ? 34 : item.poster_url ? 14 : -30)
+    return (item.backdrop_url
+        ? (isStripBanner(item.backdrop_url) ? 22 : 34)
+        : item.poster_url ? 14 : -30)
       + (item.logo_url ? 5 : 0)
       + Math.min(18, String(item.overview || "").length / 18)
       + rating * 4 + Math.min(16, Math.log10(votes + 1) * 4)
@@ -3418,6 +3530,7 @@
     classifyStreamResponse, validateHlsPlaylist, validateDashManifest,
     sanitizeStreamHeaders, headerContextKey, candidateState, mapBounded, isNonTransientFailure, syncConsentGate, currentAnimeSeason, seasonAnimeTitle,
     heroScore, selectHeroes, mergePagedItems, filterSeasonCatalog, overviewPlan, qualityOptions,
+    artUpgradeUrl, isStripBanner,
     genericEpisodeName, streamingEpisodeRow, episodeArtNeeds, mergeEpisodeMetadata,
     normalizeTrackLanguages, formatErrorDiagnostic,
     createDedupedTaskPool, PLAYBACK_METRICS_VERSION,
@@ -3425,6 +3538,7 @@
     summarizePlaybackMetrics,
     EXTENSION_COMPAT_CLASSES, classifyExtension,
     extensionCompatibilitySummary,
+    recordDomainHealth, domainResting, planExtensionHunt,
     THEMES, THEME_FONTS, themeById, validateTheme,
     resolveTheme, contrastRatio, shadeHex };
 });

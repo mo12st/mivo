@@ -1861,3 +1861,16 @@ body,.app{background:var(--bg)}
    in his screenshots). Solid theme bg, no blur — Core 2 Duo. */
 #top{transition:background var(--t-med,200ms) ease,border-color var(--t-med,200ms) ease}
 body.view-scrolled #top{background:var(--bg);border-bottom:1px solid var(--border)}
+
+/* v1.8.15 poster quality: AniList covers are 230x326 (0.705) in a
+   2:3 box, so cover-crop ate the poster's title text top/bottom.
+   The details poster now shows the whole poster (contain, card bg
+   behind) — cards stay uniform cover. AniList banner strips
+   (1900x400) no longer stretch over the full 72vh hero. Works
+   with no logo artwork get a designed title treatment instead of
+   flat text. No blur/glass — Core 2 Duo. */
+.dposter .art img{object-fit:contain;background:var(--card)}
+.dback-strip{height:clamp(380px,52vh,560px)}
+.dback-strip .art img{object-position:center 30%}
+h1.title-fx{background:linear-gradient(180deg,var(--text) 52%,color-mix(in srgb,var(--text) 68%,var(--accent)));-webkit-background-clip:text;background-clip:text;color:transparent;filter:drop-shadow(0 3px 14px rgba(0,0,0,.45))}
+@media(max-width:720px){.dback-strip{height:clamp(300px,44vh,420px)}}

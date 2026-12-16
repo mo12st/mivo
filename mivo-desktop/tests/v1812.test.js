@@ -1,4 +1,4 @@
-// v1.8.13 episode art: AniList synthetic rows ("Episode N", no
+// v1.8.12 episode art: AniList synthetic rows ("Episode N", no
 // still) and Cinemeta duplicate series images left the episode
 // list as red placeholders (his screenshot). Real per-episode
 // rows from AniList streamingEpisodes / Jikan / TVMaze are merged
@@ -68,9 +68,9 @@ test("details, season and watch pages trigger episode enrichment", () => {
   assert.ok(main.includes("else if (maxSeason > 1) return [];"));
 });
 
-test("version is 1.8.13 everywhere", () => {
-  assert.strictEqual(JSON.parse(read("package.json")).version, "1.8.13");
-  assert.ok(read("src-tauri/Cargo.toml").includes('version = "1.8.13"'));
+test("version is 1.8.15 everywhere", () => {
+  assert.strictEqual(JSON.parse(read("package.json")).version, "1.8.15");
+  assert.ok(read("src-tauri/Cargo.toml").includes('version = "1.8.15"'));
   assert.strictEqual(
-    JSON.parse(read("src-tauri/tauri.conf.json")).version, "1.8.13");
+    JSON.parse(read("src-tauri/tauri.conf.json")).version, "1.8.15");
 });

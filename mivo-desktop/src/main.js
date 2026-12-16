@@ -551,7 +551,7 @@ const STR = {
     embedSubsNote:"Audio and subtitles are handled in the Mivo player.",allSourcesFailed:"All servers failed for this title.",notReleasedYet:(d)=>`This episode is not released yet — it airs ${d}.`,
     srcSummary:(tried,total,found,noDom)=>`Tried ${tried} of ${total} sources · ${found} found streams${noDom?` · ${noDom} with no known site`:""}`,
     srcStillSearching:"Still searching the rest in the background — new streams appear here.",
-    stQueued:"Queued",stSearching:"Searching…",stFound:(n)=>`Found ${n} stream${n===1?"":"s"}`,stNoResults:"No match for this title",stNoLinks:"Matched — no playable stream yet",stFailed:"Site did not respond",stNoDomain:"No known site domain",stGuessed:"guessed domain",stReady:"Ready to play",subAuto:"Arabic subtitles load automatically when available.",subSearching:"Searching subtitles…",currentState:"Current",
+    stQueued:"Queued",stSearching:"Searching…",stFound:(n)=>`Found ${n} stream${n===1?"":"s"}`,stNoResults:"No match for this title",stNoLinks:"Matched — no playable stream yet",stFailed:"Site did not respond",stNoDomain:"No known site domain",stGuessed:"guessed domain",stResting:"Resting — did not respond last time",stDeferred:"Skipped this time — guessed site",srcDead:(f,r,d,n,x)=>[f?`${f} did not respond`:"",r?`${r} resting`:"",d?`${d} guessed sites skipped`:"",n?`${n} no known site`:"",x?`${x} no match`:""].filter(Boolean).join(" · "),stReady:"Ready to play",subAuto:"Arabic subtitles load automatically when available.",subSearching:"Searching subtitles…",currentState:"Current",
     skipIntro:"Skip Intro",skipRecap:"Skip Recap",skipEnding:"Skip Ending",skipIntroSet:"Skip Intro / Recap",skipIntroBody:"Show a skip button only during the real intro, recap or ending (exact AniSkip timings for anime). It never appears over a normal scene.",
     autoplayNext:"Autoplay next episode",autoplayNextBody:"Show a countdown at the end of an episode and start the next one automatically.",
     nextEpIn:(n)=>`Next episode in ${n}`,playNow:"Play now",nextEpisode:"Next episode",prevEpisode:"Previous episode",resumedAt:(x)=>`Resumed at ${x}`,timeLeft:(x)=>`${x} left`,
@@ -734,7 +734,7 @@ const STR = {
     embedSubsNote:"الصوت والترجمة من مشغل ميفو.",allSourcesFailed:"كل السيرفرات فشلت للعنوان ده.",notReleasedYet:(d)=>`الحلقة دي لسه منزلتش — هتنزل ${d}.`,
     srcSummary:(tried,total,found,noDom)=>`اتجرّب ${tried} من ${total} مصدر · ${found} لقوا روابط${noDom?` · ${noDom} من غير موقع معروف`:""}`,
     srcStillSearching:"لسه بندور في الباقي في الخلفية — الروابط الجديدة هتظهر هنا.",
-    stQueued:"في الانتظار",stSearching:"جارٍ البحث…",stFound:(n)=>`لقى ${n} رابط`,stNoResults:"مفيش نتيجة للعنوان ده",stNoLinks:"لقى العمل — لسه مفيش سيرفر قابل للتشغيل",stFailed:"الموقع مردّش",stNoDomain:"مفيش دومين معروف للموقع",stGuessed:"دومين متخمّن",stReady:"جاهز للتشغيل",subAuto:"الترجمة العربي بتتحمّل تلقائيًا لو متاحة.",subSearching:"بندور على ترجمة…",currentState:"الحالي",
+    stQueued:"في الانتظار",stSearching:"جارٍ البحث…",stFound:(n)=>`لقى ${n} رابط`,stNoResults:"مفيش نتيجة للعنوان ده",stNoLinks:"لقى العمل — لسه مفيش سيرفر قابل للتشغيل",stFailed:"الموقع مردّش",stNoDomain:"مفيش دومين معروف للموقع",stGuessed:"دومين متخمّن",stResting:"مريّح — مردّش آخر مرة",stDeferred:"اتخطى المرة دي — موقع متخمّن",srcDead:(f,r,d,n,x)=>[f?`${f} مردّوش`:"",r?`${r} مريّحين`:"",d?`${d} موقع متخمّن اتخطى`:"",n?`${n} من غير موقع معروف`:"",x?`${x} مفيش نتيجة`:""].filter(Boolean).join(" · "),stReady:"جاهز للتشغيل",subAuto:"الترجمة العربي بتتحمّل تلقائيًا لو متاحة.",subSearching:"بندور على ترجمة…",currentState:"الحالي",
     skipIntro:"تخطي المقدمة",skipRecap:"تخطي الملخص",skipEnding:"تخطي النهاية",skipIntroSet:"تخطي المقدمة / الملخص",skipIntroBody:"إظهار زرار تخطي بس وقت المقدمة أو الملخص أو النهاية الحقيقية (توقيتات AniSkip الدقيقة للأنمي). عمره ما بيظهر على مشهد عادي.",
     autoplayNext:"تشغيل الحلقة التالية تلقائيًا",autoplayNextBody:"إظهار عدّ تنازلي في نهاية الحلقة وبدء الحلقة اللي بعدها تلقائيًا.",
     nextEpIn:(n)=>`الحلقة التالية خلال ${n}`,playNow:"شغّل دلوقتي",nextEpisode:"الحلقة التالية",prevEpisode:"الحلقة السابقة",resumedAt:(x)=>`كملنا من ${x}`,timeLeft:(x)=>`باقي ${x}`,
@@ -1637,6 +1637,29 @@ function domainForPlugin(pl) {
   if (slug.length >= 4 && /^[a-z]/.test(slug)) return { domain: `${slug}.com`, guessed: true };
   return { domain: null, guessed: false };
 }
+// Dead-source domain health (v1.8.14): a domain that did not
+// respond rests instead of being re-hunted on every Play (his
+// sheet was a wall of identical "Site did not respond" rows).
+// Pure model in orchestrator.js; persisted localStorage-only,
+// writes debounced so hundreds of outcomes never jank the UI.
+let domainHealthCache = null, domainHealthTimer = null;
+function domainHealth() {
+  if (!domainHealthCache)
+    domainHealthCache = store("mivo.domainHealth.v1", {});
+  return domainHealthCache;
+}
+function recordDomain(ext, outcome) {
+  if (!ext?.domain || !ORCH?.recordDomainHealth) return;
+  domainHealthCache = ORCH.recordDomainHealth(domainHealth(),
+    ext.domain, outcome, { guessed: !!ext.guessed,
+      online: typeof navigator === "undefined"
+        || navigator.onLine !== false });
+  clearTimeout(domainHealthTimer);
+  domainHealthTimer = setTimeout(() => {
+    try { localStorage.setItem("mivo.domainHealth.v1",
+      JSON.stringify(domainHealthCache)); } catch { /* best-effort */ }
+  }, 2000);
+}
 // EVERY enabled repository extension gets a PC-engine attempt — no cap,
 // no language filter, no domain requirement (no-domain ones are listed
 // honestly in the Sources sheet). Curated providers are attempted
@@ -2233,10 +2256,12 @@ const artImg = (i, backdrop, cls = "", priority = false, low = false, eager = fa
   // cached from its card (~35KB) and queueing behind the banner +
   // 165-310KB logo PNG — poster placeholder for seconds. Small
   // paints instantly (usually from cache), medium upgrades behind.
-  const upgrade = upgradeUrl || ((backdrop && /\/background\/small\//.test(first))
-    ? first.replace("/background/small/", "/background/medium/")
-    : (priority && !backdrop && /\/poster\/small\//.test(first))
-      ? first.replace("/poster/small/", "/poster/medium/") : null);
+  // v1.8.15: the sharper twin (AniList extraLarge cover, metahub
+  // medium) upgrades in place after first paint. Posters upgrade
+  // only when priority (details) — cards keep the light cover so a
+  // grid never queues dozens of extraLarge downloads.
+  const upgrade = upgradeUrl || ((backdrop || priority) && ORCH?.artUpgradeUrl
+    ? ORCH.artUpgradeUrl(i, first, backdrop) : null);
   // low = off-screen hero slides: lazy + low priority so only the
   // visible slide competes for bandwidth/decode on the Core 2 Duo.
   // Lazy by default: a details page used to fire banner+poster+
@@ -2391,6 +2416,9 @@ function warmDetailsArt(item) {
   if (!item?.id || !allowedContent(item)) return;
   const back = artCandidates(item, true);
   const urls = [artCandidates(item, false)[0],
+    // Warm the sharp poster twin too (AniList extraLarge), so the
+    // details poster is crisp on arrival, not seconds later.
+    ORCH?.artUpgradeUrl?.(item, artCandidates(item, false)[0], false),
     back.find((x) => /\/background\/small\//.test(x)) || back[0],
     logoCandidates(item)[0]];
   for (const u of urls) {
@@ -2409,17 +2437,19 @@ const meta = (i) => `<div class="meta">${i.rating ? `<span class="rate">${ic("st
 // as the fallback if every logo candidate 404s.
 const detailsTitleHtml = (i) => {
   const cands = logoCandidates(i);
-  if (!cands.length) return `<h1>${esc(i.title)}</h1>`;
+  // No logo artwork (most AniList anime): designed title treatment
+  // instead of flat text — his "text effect missing" complaint.
+  if (!cands.length) return `<h1 class="title-fx">${esc(i.title)}</h1>`;
   const [first, ...rest] = cands;
   const known = artKnown.has(first);
-  return `<div class="dtitle"><h1 class="logo-fallback"${known ? ' style="display:none"' : ""}>${esc(i.title)}</h1><img class="dlogo${known ? " ok" : ""}" loading="eager" decoding="async" fetchpriority="high" src="${esc(first)}" alt="${esc(i.title)}" data-fallbacks="${esc(JSON.stringify(rest))}"></div>`;
+  return `<div class="dtitle"><h1 class="logo-fallback title-fx"${known ? ' style="display:none"' : ""}>${esc(i.title)}</h1><img class="dlogo${known ? " ok" : ""}" loading="eager" decoding="async" fetchpriority="high" src="${esc(first)}" alt="${esc(i.title)}" data-fallbacks="${esc(JSON.stringify(rest))}"></div>`;
 };
 const titleLogoHtml = (i, active = true) => {
   const cands = logoCandidates(i);
-  if (!cands.length) return `<h1>${esc(i.title)}</h1>`;
+  if (!cands.length) return `<h1 class="title-fx">${esc(i.title)}</h1>`;
   const [first, ...rest] = cands;
   const known = artKnown.has(first);
-  return `<img class="dlogo spot-logo${known ? " ok" : ""}" loading="${active ? "eager" : "lazy"}" decoding="async" fetchpriority="${active ? "high" : "low"}" src="${esc(first)}" alt="${esc(i.title)}" data-fallbacks="${esc(JSON.stringify(rest))}"><h1 class="logo-fallback"${known ? " hidden" : ""}>${esc(i.title)}</h1>`;
+  return `<img class="dlogo spot-logo${known ? " ok" : ""}" loading="${active ? "eager" : "lazy"}" decoding="async" fetchpriority="${active ? "high" : "low"}" src="${esc(first)}" alt="${esc(i.title)}" data-fallbacks="${esc(JSON.stringify(rest))}"><h1 class="logo-fallback title-fx"${known ? " hidden" : ""}>${esc(i.title)}</h1>`;
 };
 // Hover actions for any poster/thumb anywhere (related cards,
 // list rows, history, recommendations): play + add-to-list appear
@@ -5871,7 +5901,7 @@ async function vDetails(id, mediaType) {
     .filter(([, v]) => v?.length)
     .map(([k, v, act]) => `<div class="credit"><small>${k}</small><b>${nameLinks(v, act)}</b></div>`).join("");
   return `<div class="vin dwrap">
-    <div class="dback"><div class="dback-in">${bannerArt(item)}</div>${item.trailer_youtube_id ? `<button class="dbanner-trailer" data-a="trailer" data-id="${esc(id)}" aria-label="${t("playTrailer")}"><span class="dbanner-trailer-ic">${ic("play")}</span><span class="dbanner-trailer-lbl">${t("playTrailer")}</span></button>` : ""}</div>
+    <div class="dback${ORCH?.isStripBanner?.(item.backdrop_url) ? " dback-strip" : ""}"><div class="dback-in">${bannerArt(item)}</div>${item.trailer_youtube_id ? `<button class="dbanner-trailer" data-a="trailer" data-id="${esc(id)}" aria-label="${t("playTrailer")}"><span class="dbanner-trailer-ic">${ic("play")}</span><span class="dbanner-trailer-lbl">${t("playTrailer")}</span></button>` : ""}</div>
     <div class="dmain"><div class="dside"><div class="dposter">${art(item, false, true)}</div></div>
       <div class="dinfo"><div class="tagrow"><span>${kindLabel(item)}</span>${item._relationKind ? `<span class="rel-tag">${esc(relationLabel(item._relationKind))} · ${t("independentWork")}</span>` : ""}${item.status ? `<span>${esc(item.status)}</span>` : ""}${(() => {
         const m = historyList().some((h) => normHistId(h.item.id) === normHistId(item.id))
@@ -9302,15 +9332,24 @@ async function collectCandidatesInner(item, episode, run, opts = {}) {
     })().catch(() => setStatus(`cur:${prov.internalName}`, prov.name, "failed")));
   });
 
-  // EVERY enabled repository extension, no cap and no skip: a worker
-  // pool (16 at a time, Arabic first) so hundreds of plugins are all
-  // attempted without flooding the network. Playback races ahead on
-  // curated/embed results; late plugin streams enrich the sheet.
+  // Repository extensions through a bounded worker pool. Dead
+  // domains rest (v1.8.14): one that did not respond last time is
+  // not re-hunted on every Play, and invented slug.com domains
+  // are capped per hunt (rotated) instead of flooding it — his
+  // sheet was a wall of identical "Site did not respond" rows.
   const exts = engineExtensions(item);
+  const extPlan = ORCH?.planExtensionHunt
+    ? ORCH.planExtensionHunt(exts, domainHealth())
+    : { run: exts.filter((x) => x.domain), resting: [], deferred: [] };
+  const restingSet = new Set(extPlan.resting);
+  const deferredSet = new Set(extPlan.deferred);
   for (const ext of exts)
     setStatus(`ext:${ext.internalName}`, ext.name,
-      ext.domain ? "queued" : "no-domain", { guessed: ext.guessed, domain: ext.domain });
-  const extQueue = exts.filter((x) => x.domain)
+      !ext.domain ? "no-domain"
+        : restingSet.has(ext) ? "resting"
+        : deferredSet.has(ext) ? "deferred" : "queued",
+      { guessed: ext.guessed, domain: ext.domain });
+  const extQueue = extPlan.run
     .map((x, i) => ({ x, i }))
     .sort((a, b) => (a.i - b.i)
       + Math.max(-40, Math.min(40,
@@ -9338,6 +9377,7 @@ async function collectCandidatesInner(item, episode, run, opts = {}) {
       setStatus(`ext:${ext.internalName}`, ext.name, "searching",
         { guessed: ext.guessed, domain: ext.domain });
       let found = 0, responded = false, dubFound = false, anyLinks = false, matched = false;
+      let errorKind = null; // "fail" no answer · "useless" answered, unusable
       try {
         // Plugins searched ONLY the full title + season/episode
         // numbers before v1.5.6 — the exact query sites do not
@@ -9361,10 +9401,21 @@ async function collectCandidatesInner(item, episode, run, opts = {}) {
           if (run.abandoned) break;
           if (seenPages.size >= 4 || ((found || anyLinks)
               && (wantDub === "original" || !wantDub || dubFound))) break;
-          const results = await withTimeout(invoke("provider_search_ext",
-            { internal: ext.internalName, iconUrl: ext.iconUrl || null,
-              domain: ext.domain, query: q }), Math.min(3500, settings.sourceTimeoutSec * 1000));
+          let results = null;
+          try {
+            results = await withTimeout(invoke("provider_search_ext",
+              { internal: ext.internalName, iconUrl: ext.iconUrl || null,
+                domain: ext.domain, query: q }), Math.min(3500, settings.sourceTimeoutSec * 1000));
+          } catch (e) {
+            // The site answered (HTTP error / no usable search
+            // page) or never did (DNS/TLS): different rest times.
+            errorKind = /HTTP \d|No results/i
+              .test(String(e?.message || e)) ? "useless" : "fail";
+          }
           if (results) responded = true;
+          // No answer from this host: a second query to the same
+          // dead domain only burns another timeout.
+          if (!results && !responded) break;
           const picks = pickResults(scoreResults(results), seenPages);
           if (picks.length) matched = true;
           // Picked pages in parallel, same as curated providers:
@@ -9392,6 +9443,11 @@ async function collectCandidatesInner(item, episode, run, opts = {}) {
           }));
         }
       } catch { /* failed */ }
+      // Domain health: answered-and-usable clears the rest,
+      // dead/unusable earns one (never while offline/abandoned).
+      if (!run.abandoned)
+        recordDomain(ext, found || matched || responded ? "ok"
+          : errorKind || "fail");
       setStatus(`ext:${ext.internalName}`, ext.name,
         found ? "found" : matched ? "no-links"
           : responded ? "no-results" : "failed",
@@ -9523,6 +9579,7 @@ async function collectCandidatesInner(item, episode, run, opts = {}) {
   // and extracting in the background.
   phaseLog(`hunt-plan providers=${providers.length} ext=${extQueue.length}`
     + ` guessed=${extQueue.filter((x) => x.guessed).length}`
+    + ` resting=${extPlan.resting.length} deferred=${extPlan.deferred.length}`
     + ` fgQueries=${queries.length} bgQueries=${queryPlan.background.length}`
     + ` anime=${animeTitle ? 1 : 0} dub=${dubChosen ? 1 : 0}`);
   const t0 = run.startedAt;
@@ -10240,7 +10297,7 @@ function openCandidateSheet() {
   const run = playCtx.sourceRun || lastSourceRun;
   const entries = run ? [...run.status.values()]
     .filter((e) => allowedPlugin({ name: e.name })) : [];
-  const tried = entries.filter((e) => e.state !== "queued" && e.state !== "no-domain").length;
+  const tried = entries.filter((e) => !["queued", "no-domain", "resting", "deferred"].includes(e.state)).length;
   const foundSrc = entries.filter((e) => e.state === "found").length;
   const noDom = entries.filter((e) => e.state === "no-domain").length;
   const searching = entries.some((e) => e.state === "searching" || e.state === "queued");
@@ -10249,14 +10306,26 @@ function openCandidateSheet() {
     : e.state === "queued" ? t("stQueued")
     : e.state === "no-links" ? t("stNoLinks")
     : e.state === "no-results" ? t("stNoResults")
+    : e.state === "resting" ? t("stResting")
+    : e.state === "deferred" ? t("stDeferred")
     : e.state === "no-domain" ? t("stNoDomain") : t("stFailed");
-  const order = { found: 0, "no-links": 1, searching: 2, queued: 3, "no-results": 4, failed: 5, "no-domain": 6 };
+  const order = { found: 0, "no-links": 1, searching: 2, queued: 3 };
   const wasOpen = $("#src-body details")?.open;
   const scroll = $(".modal")?.scrollTop || 0;
-  const statusRows = [...entries].sort((a, b) =>
+  // Dead sources are one summary line, not a wall of identical
+  // ✕ rows (v1.8.14, his screenshot): only live/useful states
+  // get a row; failed/resting/deferred/no-domain/no-match are
+  // counted honestly underneath.
+  const countState = (st) => entries.filter((e) => e.state === st).length;
+  const deadLine = t("srcDead")(countState("failed"),
+    countState("resting"), countState("deferred"), noDom,
+    countState("no-results"));
+  const statusRows = entries.filter((e) => e.state in order)
+    .sort((a, b) =>
     (order[a.state] - order[b.state]) || a.name.localeCompare(b.name)).map((e) => `
     <div class="stream" style="cursor:default">${ic(e.state === "found" ? "check" : e.state === "searching" || e.state === "queued" ? "clock" : "x")}
-    <span class="stx"><b>${esc(e.name)}</b><small>${esc(stateLabel(e))}${e.guessed ? ` · ${t("stGuessed")}` : ""}${e.domain ? ` · ${esc(e.domain)}` : ""}</small></span></div>`).join("");
+    <span class="stx"><b>${esc(e.name)}</b><small>${esc(stateLabel(e))}${e.guessed ? ` · ${t("stGuessed")}` : ""}${e.domain ? ` · ${esc(e.domain)}` : ""}</small></span></div>`).join("")
+    + (deadLine ? `<p class="src-note" style="margin-top:10px">${esc(deadLine)}</p>` : "");
   modal(`<h3>${t("sources")}</h3><p>${esc(playCtx.item.title)}${playCtx.episode ? ` · S${playCtx.episode.season} E${playCtx.episode.episode}` : ""}</p>
     ${entries.length ? `<p class="src-note" style="margin:-12px 0 12px">${esc(t("srcSummary")(tried, entries.length, foundSrc, noDom))}${searching ? `<br>${esc(t("srcStillSearching"))}` : ""}</p>` : ""}
     ${playCtx.session ? `<p class="src-note" style="margin:-6px 0 12px">${esc(playCtx.session.mediaId)} · ${t("diagAttempts")(playCtx.session.attempts, playCtx.session.policy.maxAttempts)}${playCtx.candidates[playCtx.idx] ? ` · ${esc(playCtx.candidates[playCtx.idx].container || playCtx.candidates[playCtx.idx].kind)}${qNum(playCtx.candidates[playCtx.idx]) ? ` · ${qNum(playCtx.candidates[playCtx.idx])}p` : ""} · ${esc(audioKind(playCtx.candidates[playCtx.idx]))}` : ""}</p>` : ""}

@@ -1645,3 +1645,63 @@ under the wanted key never replay. Honest limit: a wrong work
 of similar duration whose page shares enough title words can
 still slip through — proof is his PC and the source-attempt /
 wrong-work log lines.
+
+## v1.8.14 Dead sources rest
+
+His Sources sheet was a wall of "Site did not respond" rows
+(Cinemacity, Coflix/DailymotionProvider on guessed slug.com
+domains, …) re-hunted on every Play. Domain health now persists
+(mivo.domainHealth.v1, pure model in orchestrator.js): a domain
+that does not answer rests — guessed domains 30 days (7 if it
+answered but unusable), real domains 6h escalating to 7d,
+answered-but-unusable 12h; success clears, offline records
+nothing. planExtensionHunt skips resting domains and caps
+unproven guessed domains at 24 per hunt, rotated
+least-recently-tried first; a guessed domain that once answered
+is proven and exempt. A dead host no longer burns a second
+query. The sheet lists only live states as rows; failed /
+resting / deferred / no-domain / no-match collapse into one
+honest summary line. hunt-plan logs resting/deferred counts.
+Honest limit: first hunt after this still tries each dead domain
+once before it rests; proof is his PC sheet and hunt-plan line.
+
+## v1.8.14 Dead sources rest instead of re-hunting
+
+His Sources sheet was a wall of identical "Site did not respond"
+rows, many on guessed slug.com domains that may not exist at all,
+re-hunted on every Play. Domain health is now persisted
+(mivo.domainHealth.v1, localStorage-only, debounced writes):
+ORCH.recordDomainHealth rests a silent real domain with an
+escalating cooldown, a guessed domain for 30 days (7 when it
+answered but was useless), success clears the rest, and an
+offline failure records nothing. ORCH.planExtensionHunt splits
+each hunt into run/resting/deferred — resting domains are
+skipped, unproven guessed domains are capped (24) and rotated
+oldest-tried first, proven domains are exempt — and the sheet
+summarises the dead/resting/skipped counts in one line instead
+of dozens of identical rows. Honest limit: a resting domain is
+only retried after its cooldown; proof is his PC Sources sheet.
+
+## v1.8.15 Poster quality and title treatment
+
+His screenshot (Chainsmoker Cat): anime posters low quality with
+the title text cropped/missing and no title treatment. Root
+causes: AniList coverImage.large (230px) painted while extraLarge
+(460px) sat in poster_alt_url as a failure fallback only and
+never upgraded a painted poster; AniList bannerImage is a
+1900x400 strip stretched over the 72vh details hero; and the
+230x326 cover was cover-cropped into the 2:3 details box, eating
+poster text top/bottom. ORCH.artUpgradeUrl now names the sharper
+twin (poster_alt_url, AniList extraLarge derived from the CDN
+path for persisted items, MAL large variant, metahub medium) and
+the priority details poster/backdrop sharpen in place after
+first paint — cards keep the light cover so grids never queue
+dozens of extraLarge downloads. The sharp twin is warmed on card
+hover. ORCH.isStripBanner gives AniList strips a shorter details
+hero (52vh) and lower hero ranking than a real backdrop. The
+details poster shows the whole poster (object-fit: contain, no
+cropped text; cards stay uniform cover), and works with no logo
+artwork (most AniList anime) get a designed gradient title
+treatment instead of flat text. Honest limits: extraLarge is
+the same artwork sharper — a textless cover stays textless, no
+logo is invented — and proof is his PC screenshot.
