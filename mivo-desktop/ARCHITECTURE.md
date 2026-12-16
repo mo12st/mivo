@@ -831,3 +831,21 @@ The panel also gained an honest "Matched — no playable stream
 yet" state, ranked near the top, instead of calling a matched
 work with unextractable servers "No match". Whether Re:Zero now
 plays is his machine's proof; no instant-play claim is made.
+
+## v1.5.7 — neon mockup: top pill navigation, no sidebar
+
+His second design screenshot replaces the v1.5.1 inset sidebar
+shell: brand + back at the top-start, one floating icon pill
+centred at the top with the active section expanded red and
+labelled, search + shortcuts + profile avatar at the top-end,
+and the hero edge-to-edge under it (solid-red FEATURED badge,
+larger thumbnail strip, 01 — 0n counter, wider Continue
+Watching cards). Every section survives in the pill (Home …
+Downloads, Extensions, Settings; Animation and Taste DNA
+included) with tooltips and aria labels; on narrow windows the
+pill moves to the bottom centre instead of crowding search. The
+old "collapse sidebar" setting is now "Compact navigation"
+(icon-only pill, Ctrl+B still toggles it), so no dead control
+remains. Profile sits top-end, matching both the mockup and his
+earlier top-bar correction. No blur/glass; transform/opacity
+only. His screenshot of the running app is the proof.

@@ -1439,3 +1439,54 @@ body{background:#08080a}
 .ssel .chip{flex:0 0 auto;min-width:40px;height:34px;padding:0 10px;text-align:center;font-variant-numeric:tabular-nums}
 .watch-side .ssel{gap:6px}
 .watch-side .ssel .chip{min-width:36px;height:32px;padding:0 8px;font-size:13px}
+
+/* v1.5.7 — neon mockup applied (his screenshot): NO sidebar.
+   Brand + back top-start, one floating icon pill centred at the
+   top (active section expanded red with its label), search +
+   shortcuts + profile avatar top-end, hero edge-to-edge under it,
+   FEATURED solid-red badge, big title, larger thumbnail strip
+   bottom-end with the 01 — 0n counter bottom-start, wide
+   Continue Watching cards. No blur/glass — Core 2 Duo. */
+body{background:#0a0a0c}
+.app{padding:0;gap:0;background:#0a0a0c;position:relative}
+.col{border:0;border-radius:0;background:var(--bg)}
+:root{--vpx:36px}
+#side{position:absolute;top:13px;left:50%;transform:translateX(-50%);z-index:40;width:auto;height:52px;padding:5px;border:1px solid rgba(255,255,255,.1);border-radius:99px;background:rgba(17,17,21,.86);box-shadow:0 14px 36px rgba(0,0,0,.45);display:block}
+#side .nav{flex-direction:row;gap:2px;align-items:center}
+#side .ni{width:40px;height:40px;padding:0;justify-content:center;border-radius:99px;gap:8px}
+#side .ni .lbl{display:none;font-size:13px;font-weight:700}
+#side .ni.on{width:auto;padding-inline:17px;background:linear-gradient(180deg,#f4525f,var(--red) 55%,var(--red2));border-color:transparent;color:#fff;box-shadow:0 6px 18px rgba(240,68,82,.35)}
+#side .ni.on .lbl{display:inline}
+#side .ni.on svg{color:#fff}
+#side .ni .cnt{position:absolute;top:1px;inset-inline-end:1px;margin:0;background:var(--red);color:#fff;font-size:10px;line-height:16px;min-width:16px;text-align:center;padding:0 4px}
+.collapsed #side{width:auto}
+.collapsed #side .ni.on{width:40px;padding:0}
+.collapsed #side .ni.on .lbl{display:none}
+#side [data-tip]:hover::after{top:calc(100% + 12px);left:50%;right:auto;transform:translateX(-50%)}
+[dir=rtl] #side [data-tip]:hover::after{left:50%;right:auto}
+#top{height:72px;padding-inline:36px;gap:12px}
+#top .brand{height:auto;margin:0;padding:0;gap:11px;flex:none}
+#top .brand-gem{width:30px;height:30px}
+#top .wordmark{font-size:15px;letter-spacing:.3em}
+#top .sbar{width:min(280px,23vw);height:42px;background:rgba(17,17,21,.72)}
+.prof-top{flex:none;padding:0;border:0;background:none;border-radius:50%}
+.prof-top .av{width:40px;height:40px;overflow:hidden;box-shadow:0 0 0 2px rgba(240,68,82,.55)}
+.prof-top .av img{width:100%;height:100%;object-fit:cover;border-radius:50%}
+.prof-top.on .av{box-shadow:0 0 0 2px var(--red)}
+.spot-hero{height:clamp(560px,76vh,720px);margin:-96px calc(-1*var(--vpx)) 8px}
+.spot-hero .sc{width:min(680px,58%);padding-inline:36px;padding-bottom:158px}
+.spot-hero .sc h1{font-size:clamp(48px,5.2vw,76px);letter-spacing:-.02em}
+.spot-hero .tag{background:linear-gradient(180deg,#f4525f,var(--red));box-shadow:0 6px 16px rgba(240,68,82,.35)}
+.spot-hero .rank-bdg{background:rgba(17,17,21,.72)}
+.spot-hero .acts .btn.lg{height:48px;padding:0 25px}
+.spot-hero .acts .btn.icon-only{width:48px}
+.spot-count{inset-inline-start:36px;bottom:46px}
+.spot-thumbs{inset-inline-end:36px;bottom:34px;gap:16px}
+.spot-thumb{width:196px}
+.spot-thumb-art{border-radius:14px}
+.spot-thumb-bar{bottom:34px}
+.rh h2{font-size:23px}
+.lc{width:340px}
+@media(max-width:1240px){.spot-thumb{width:160px}#top .sbar{width:min(220px,20vw)}}
+@media(max-width:1100px){#top{padding-inline:20px}#top .wordmark{display:none}#side .ni{width:34px;height:38px}#side .ni.on{padding-inline:13px}.collapsed #side .ni.on{width:34px}#top .sbar{width:min(190px,19vw)}.spot-hero .sc{padding-inline:24px}.spot-count{inset-inline-start:24px}.spot-thumbs{inset-inline-end:24px}}
+@media(max-width:900px){#side{top:auto;bottom:14px}#top .sbar{width:auto;flex:1}.spot-hero .sc{width:94%}}

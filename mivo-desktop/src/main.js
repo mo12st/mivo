@@ -582,7 +582,7 @@ const STR = {
     secGeneral:"General",secAppearance:"Appearance",seasons:"Seasons",openSeason:"Open season",backToSeries:"Back to series",seasonOfSeries:(n,title)=>`Season ${n} of ${title}`,specialsOfSeries:(title)=>`Specials of ${title}`,partOfSeries:"Part of this series — not a separate work",derivedSeason:"Derived work",sequelToSeason:(n)=>`Sequel to Season ${n}`,originalSeason:"The original work",seasonTrailer:"Season trailer",watchedOf:(a,b)=>`${a} of ${b} watched`,relatedWorks:"Related Works / Derived From",relatedWorksBody:"Sequels, spin-offs and derived works are independent works with their own pages — never seasons of this series.",loadingRelated:"Loading related works…",independentWork:"Independent work",relGroupMainline:"Main story",relGroupSpinoff:"Spin-offs & side stories",relGroupDerived:"Derived & adapted works",relGroupVersions:"Alternative versions & more",derivedFrom:(title)=>`Derived from ${title}`,relWorksCount:(n)=>`${n} related ${n===1?"work":"works"}`,relSequel:"Sequel",relPrequel:"Prequel",relSpinOff:"Spin-off",relSideStory:"Side story",relParent:"Parent series",relAlternative:"Alternative version",relSummary:"Summary",relAdaptation:"Adaptation",relSource:"Source material",relCharacter:"Shared characters",relOther:"Related work",relPartOf:"Part of the series",relFollows:"Follows",relFollowedBy:"Followed by",relBasedOn:"Based on",relDerivative:"Derivative work",relInspiredBy:"Inspired by",secPlayback:"Playback",secPlayer:"Player",secDownloads:"Downloads",secKeyboard:"Keyboard & Controls",secLibrary:"Library & Data",secNetwork:"Network & Sources",secNotifications:"Notifications",secPrivacy:"Privacy & Security",secAdvanced:"Advanced",secAbout:"About",
     setSearchPh:"Search settings…",setNoMatch:"No settings match your search.",restoreDefaults:"Restore defaults",restoreQ:"Restore this section to defaults?",restoreBody:"Only this section's settings go back to their default values.",restored:"Defaults restored",appliedNow:"Applies immediately",confirmNeeded:"Needs confirmation",
     genSub2:"Language, startup and everyday behaviour.",appSub:"Accent, density and motion.",playerSub:"Controls, seeking and subtitle appearance.",kbSub:"Shortcuts, seek step and gamepad.",libDataSub:"Your list, history, resume points and backups.",netSub:"How sources are searched and which ones run.",notifSub:"What Mivo tells you about, and for how long.",privSub:"Your account, your history, your data on this PC.",advSub:"Caches, diagnostics and full resets.",
-    sidebarCollapsed:"Collapse sidebar",sidebarCollapsedBody:"Start with the slim icon-only sidebar.",spoilersBody:"Blur episode descriptions you have not watched yet.",
+    sidebarCollapsed:"Compact navigation",sidebarCollapsedBody:"Icon-only top navigation pill, without the active label.",spoilersBody:"Blur episode descriptions you have not watched yet.",
     accent:"App icon",accentBody:"Pick the gem colour. It changes the logo and accent across Mivo and the window/taskbar icon while the app runs; the installed shortcut icon stays crimson.",accentRed:"Ruby",accentPurple:"Amethyst",accentGold:"Gold",accentBlue:"Sapphire",accentGreen:"Emerald",accentCrimson:"Crimson",accentViolet:"Violet",accentTeal:"Teal",accentAmber:"Amber",accentIvory:"Ivory",
     density:"Density",densityBody:"Compact fits more posters on screen.",densityComfortable:"Comfortable",densityCompact:"Compact",
     reducedMotion:"Reduced motion",reducedMotionBody:"Calms animations and stops the home spotlight rotating.",gpuAccel:"GPU acceleration",gpuAccelBody:"Use the graphics card for rendering and video. Off by default for stability on older PCs; turn it on only if playback feels heavy. Applies after restarting Mivo.",gpuRestart:"GPU setting saved — restart Mivo to apply it.",rmAuto:"Match system",rmOn:"On",rmOff:"Off",
@@ -762,7 +762,7 @@ const STR = {
     secGeneral:"عام",secAppearance:"المظهر",seasons:"المواسم",openSeason:"افتح الموسم",backToSeries:"رجوع للمسلسل",seasonOfSeries:(n,title)=>`الموسم ${n} من ${title}`,specialsOfSeries:(title)=>`حلقات خاصة من ${title}`,partOfSeries:"جزء من المسلسل ده — مش عمل منفصل",derivedSeason:"عمل مشتق",sequelToSeason:(n)=>`تكملة للموسم ${n}`,originalSeason:"العمل الأصلي",seasonTrailer:"تريلر الموسم",watchedOf:(a,b)=>`شوفت ${a} من ${b}`,relatedWorks:"أعمال مرتبطة / مشتقة من",relatedWorksBody:"الأجزاء التالية والأعمال المشتقة والسبين أوف أعمال مستقلة ليها صفحاتها — عمرها ما تبقى مواسم من المسلسل ده.",loadingRelated:"جاري تحميل الأعمال المرتبطة…",independentWork:"عمل مستقل",relGroupMainline:"القصة الرئيسية",relGroupSpinoff:"سبين أوف وقصص جانبية",relGroupDerived:"أعمال مشتقة ومقتبسة",relGroupVersions:"نسخ بديلة وأعمال أخرى",derivedFrom:(title)=>`مشتق من ${title}`,relWorksCount:(n)=>`${n} عمل مرتبط`,relSequel:"جزء تالي",relPrequel:"جزء سابق",relSpinOff:"سبين أوف",relSideStory:"قصة جانبية",relParent:"المسلسل الأصلي",relAlternative:"نسخة بديلة",relSummary:"ملخص",relAdaptation:"اقتباس",relSource:"المادة الأصلية",relCharacter:"شخصيات مشتركة",relOther:"عمل مرتبط",relPartOf:"جزء من السلسلة",relFollows:"بيكمل بعد",relFollowedBy:"بيتكمل في",relBasedOn:"مبني على",relDerivative:"عمل مشتق",relInspiredBy:"مستوحى من",secPlayback:"التشغيل",secPlayer:"المشغل",secDownloads:"التنزيلات",secKeyboard:"لوحة المفاتيح والتحكم",secLibrary:"المكتبة والبيانات",secNetwork:"الشبكة والمصادر",secNotifications:"الإشعارات",secPrivacy:"الخصوصية والأمان",secAdvanced:"متقدم",secAbout:"حول",
     setSearchPh:"ابحث في الإعدادات…",setNoMatch:"مفيش إعدادات مطابقة لبحثك.",restoreDefaults:"استعادة الافتراضي",restoreQ:"نرجّع القسم ده للافتراضي؟",restoreBody:"إعدادات القسم ده بس هترجع لقيمها الافتراضية.",restored:"رجعنا الافتراضي",appliedNow:"بيتطبق فورًا",confirmNeeded:"محتاج تأكيد",
     genSub2:"اللغة وبدء التشغيل والسلوك اليومي.",appSub:"لون التمييز والكثافة والحركة.",playerSub:"التحكم والتقديم ومظهر الترجمة.",kbSub:"الاختصارات وخطوة التقديم ويد التحكم.",libDataSub:"قائمتك وسجلك ونقاط الاستكمال والنسخ الاحتياطي.",netSub:"إزاي بندور في المصادر وأيها شغال.",notifSub:"ميفو يبلغك بإيه، ولمدة قد إيه.",privSub:"حسابك وسجلك وبياناتك على الجهاز ده.",advSub:"الكاش والتشخيص وإعادة الضبط الكاملة.",
-    sidebarCollapsed:"طي الشريط الجانبي",sidebarCollapsedBody:"ابدأ بالشريط الجانبي الرفيع بالأيقونات بس.",spoilersBody:"تمويه وصف الحلقات اللي لسه مشاهدتهاش.",
+    sidebarCollapsed:"تنقل مدمج",sidebarCollapsedBody:"شريط تنقل علوي بالأيقونات بس، من غير اسم القسم النشط.",spoilersBody:"تمويه وصف الحلقات اللي لسه مشاهدتهاش.",
     accent:"أيقونة التطبيق",accentBody:"اختار لون الياقوتة. بيغيّر اللوجو ولون التمييز في ميفو وأيقونة النافذة وشريط المهام أثناء التشغيل؛ أيقونة الاختصار المثبتة بتفضل قرمزية.",accentRed:"ياقوت",accentPurple:"أميثيست",accentGold:"دهبي",accentBlue:"زفير",accentGreen:"زمرد",accentCrimson:"قرمزي",accentViolet:"بنفسجي",accentTeal:"فيروزي",accentAmber:"كهرماني",accentIvory:"عاجي",
     density:"الكثافة",densityBody:"المضغوط بيحط بوسترات أكتر على الشاشة.",densityComfortable:"مريح",densityCompact:"مضغوط",
     reducedMotion:"تقليل الحركة",reducedMotionBody:"بيهدّي الأنيميشن ويوقف تدوير واجهة الرئيسية.",gpuAccel:"تسريع كرت الشاشة",gpuAccelBody:"استخدم كرت الشاشة في العرض والفيديو. مقفول افتراضيًا لثبات الأجهزة القديمة؛ شغّله بس لو التشغيل تقيل. بيطبق بعد إعادة تشغيل Mivo.",gpuRestart:"اتحفظ إعداد كرت الشاشة — أعد تشغيل Mivo عشان يطبق.",rmAuto:"حسب النظام",rmOn:"تشغيل",rmOff:"إيقاف",
@@ -1850,30 +1850,27 @@ const ratingNum = (i) => parseFloat(i.rating) || 0;
 // ---------- chrome ----------
 const NAV = [["home","home"],["discover","compass"],["movies","film"],["tv","tv"],["anime","spark"],["animation","layers"],["library","library"],["history","clock"],["taste","dna"],["downloads","download"]];
 function renderSide() {
-  const c = settings.collapsed;
-  const g = googleAccount();
-  const profName = g?.name || t("guest");
+  // v1.5.7 (his neon mockup): no sidebar — one floating icon pill
+  // centred at the top, the active section expanded with its label.
+  // Brand/back live top-start, search + profile top-end (renderTop).
   const item = ([k, i]) => { const active = k === "downloads" ? visibleDownloads().filter((d) => d.status === "downloading" || d.status === "queued").length : 0;
-    return `<button class="ni ${view === k ? "on" : ""}" data-a="nav" data-to="${k}" ${c ? `data-tip="${esc(t(k))}"` : ""}>${ic(i)}<span class="lbl">${t(k)}</span>${active ? `<span class="cnt">${active}</span>` : ""}</button>`; };
-  $("#side").innerHTML = `
-    <div class="brand" aria-label="Mivo"><img class="brand-gem" src="logo-${accentKey()}.png" alt=""><span class="wordmark">MIVO</span></div>
-    <nav class="nav">${NAV.map(item).join("")}</nav>
-    <div class="sp"></div>
-    <nav class="nav">${[["extensions","puzzle"],["settings","settings"]].map(item).join("")}</nav>
-    <button class="prof-side ${view === "profile" ? "on" : ""}" data-a="prof" title="${esc(t("profile"))}" aria-label="${esc(t("profile"))}">
-      <span class="av">${g?.picture ? `<img src="${esc(g.picture)}" alt="" referrerpolicy="no-referrer">` : esc(profName.trim().charAt(0).toUpperCase() || "G")}</span>
-      <span class="prof-bar-t"><b>${esc(profName)}</b><small>${esc(g?.email || t("localProfile"))}</small></span>
-    </button>`;
-  $("#app").classList.toggle("collapsed", c);
+    return `<button class="ni ${view === k ? "on" : ""}" data-a="nav" data-to="${k}" data-tip="${esc(t(k))}" aria-label="${esc(t(k))}"${view === k ? ' aria-current="page"' : ""}>${ic(i)}<span class="lbl">${t(k)}</span>${active ? `<span class="cnt">${active}</span>` : ""}</button>`; };
+  $("#side").innerHTML = `<nav class="nav" aria-label="Mivo">${[...NAV, ["extensions","puzzle"],["settings","settings"]].map(item).join("")}</nav>`;
+  $("#app").classList.toggle("collapsed", settings.collapsed);
 }
 function renderTop() {
+  const g = googleAccount();
+  const profName = g?.name || t("guest");
   $("#top").innerHTML = `
-    <button class="ib" data-a="sidebar" aria-label="Toggle sidebar">${ic("side")}</button>
+    <div class="brand" aria-label="Mivo"><img class="brand-gem" src="logo-${accentKey()}.png" alt=""><span class="wordmark">MIVO</span></div>
     <button class="ib" data-a="back" aria-label="${t("back")}" title="${t("back")}" ${navStack.length ? "" : "disabled"}><span class="flip">${ic("chevL")}</span></button>
+    <div class="sp" style="flex:1"></div>
     <div class="sbar">${ic("search")}<input id="tsearch" placeholder="${esc(t("searchPh"))}" autocomplete="off" aria-label="${t("discover")}"><kbd>Ctrl K</kbd>
       <div class="suggest" id="tsuggest" hidden></div></div>
-    <div class="sp" style="flex:1"></div>
-    <button class="ib" data-a="keys" aria-label="${t("shortcuts")}">${ic("keys")}</button>`;
+    <button class="ib" data-a="keys" aria-label="${t("shortcuts")}">${ic("keys")}</button>
+    <button class="prof-top ${view === "profile" ? "on" : ""}" data-a="prof" title="${esc(profName)}" aria-label="${esc(t("profile"))}">
+      <span class="av">${g?.picture ? `<img src="${esc(g.picture)}" alt="" referrerpolicy="no-referrer">` : esc(profName.trim().charAt(0).toUpperCase() || "G")}</span>
+    </button>`;
   const inp = $("#tsearch");
   // Live suggestions from everything already on this PC (catalog +
   // lists + history): typing shows real titles instantly, Enter
@@ -11442,7 +11439,7 @@ document.addEventListener("click", async (e) => {
         saveGoogleAccount({ name: r.name, email: r.email, picture: r.picture,
           expiresAt: Date.now() + (r.expires_in || 3600) * 1000 });
         toast(t("signedInAs"), "check");
-        render();
+        renderTop(); render();
       } catch (e) {
         if (st) st.textContent = `${t("signInFail")}: ${e}`;
         if (btn) btn.disabled = false;
@@ -11450,7 +11447,7 @@ document.addEventListener("click", async (e) => {
     },
     "google-signout": async () => { saveGoogleAccount(null);
       try { await invoke?.("google_token_delete"); } catch { /* best-effort */ }
-      toast(t("signedOut"), "check"); render(); },
+      toast(t("signedOut"), "check"); renderTop(); render(); },
     pclose: () => backFromPlayer(),
     psources: () => { if (playCtx) openCandidateSheet(); },
     "bm-play": () => {
@@ -11827,7 +11824,7 @@ async function refreshGoogleInner() {
     saveGoogleAccount({ name: r.name || g.name, email: r.email || g.email,
       picture: r.picture || g.picture,
       expiresAt: Date.now() + (r.expires_in || 3600) * 1000 });
-    renderSide();
+    if (!$("#tsearch")?.value) renderTop();
   } catch { /* keep profile; user can sign in again from Settings */ }
 }
 window.addEventListener("gamepadconnected", (e) => {

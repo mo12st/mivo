@@ -13,10 +13,10 @@
     body{margin:0;background:#101012;color:#F2EEEE;overflow:hidden;
       font:14px/1.5 Manrope,Cairo,system-ui,-apple-system,"Segoe UI",sans-serif;
       display:flex;flex-direction:column;color-scheme:dark}
-    .app{display:flex;flex:1;min-height:0;background:#08080a;padding:10px;gap:10px}
-    #side{width:248px;flex:none;background:#121215;border:1px solid rgba(255,255,255,.07);border-radius:18px}
-    .col{flex:1;min-width:0;display:flex;flex-direction:column;background:#101012;border:1px solid rgba(255,255,255,.07);border-radius:18px;overflow:hidden;position:relative}
-    #top{height:68px;flex:none;background:transparent}
+    .app{display:flex;flex:1;min-height:0;background:#0a0a0c;position:relative}
+    #side{position:absolute;top:13px;left:50%;transform:translateX(-50%);z-index:40;width:560px;max-width:60vw;height:52px;background:rgba(17,17,21,.86);border:1px solid rgba(255,255,255,.1);border-radius:99px}
+    .col{flex:1;min-width:0;display:flex;flex-direction:column;background:#101012;overflow:hidden;position:relative}
+    #top{height:72px;flex:none;background:transparent}
     #view{flex:1;overflow-y:auto;overflow-x:hidden;background:#101012;position:relative}
     .boot{display:flex;flex-direction:column;align-items:center;justify-content:center;
       gap:18px;height:100%;min-height:320px;text-align:center;padding:48px}
