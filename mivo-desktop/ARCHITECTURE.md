@@ -463,3 +463,47 @@ HLS segment downloads remain sequential.
   certificate), embedded Google desktop OAuth client (by design
   for one-click sign-in), style-src unsafe-inline, main.js still
   one large module beyond boot-guard/orchestrator extraction.
+
+## v1.4.6 — deep playback & server reliability
+
+- Confirmed bugs fixed: (1) video error + HLS fatal + stall
+  watchdog could each call failNext for one death, skipping
+  several servers — now one failure transition per rendered
+  attempt, and failNext rejects stale opts (old candidate index /
+  session token) so a previous episode's events cannot fail the
+  current one. (2) PlaybackSession was bookkeeping only; the real
+  playCandidate path now claims through it — duplicate stream
+  identities (same file via another provider/proxy/signed query)
+  are refused, the 20-attempt budget is shared, and a fresh hunt
+  after expired cached URLs re-claims each identity once without
+  resetting the budget. Explicit user picks may revisit. (3) HLS
+  fatal errors failed over instantly; now bounded recovery first
+  (network: startLoad x2, media: recoverMediaError x2, codec:
+  immediate failover) via the tested decideHlsRecovery policy.
+  (4) Stall failover was a fixed 3.5/4.5s and could fire mid-seek;
+  now adaptive to connection downlink and phase, re-armed while
+  seeking/paused. (5) Server reputation fragmented across label
+  spellings (EgyBest/egibest, FaselHDX, www. hosts, سيرفر N);
+  canonical keys + legacy merge. Health now counts stalls and
+  proven stable playback seconds beside startup latency, and its
+  ranking influence is bounded so quality/audio stay separate
+  dimensions. (6) Quality trusted labels and URL text; verified
+  HLS rendition height now overrides claims, URL tokens are not
+  quality evidence, seekable is unknown until metadata, and seeks
+  clamp to finite duration + real seekable ranges. (7) Switching
+  lost playback rate and pending seek target; both (plus pause/
+  volume/mute/subtitle carry) are preserved. Preferred dub now
+  selects an in-stream HLS audio rendition before switching
+  servers, and the quality panel changes HLS level in-stream
+  before switching. Late better sources upgrade a <=480p start.
+- Tests: tests/playback.test.js (11 tests: slow startup windows,
+  network/manifest/segment/media/codec recovery, duplicate
+  identity across providers, expired-source fresh claim, manual
+  revisit vs bounded failover, stale session events, seek clamp,
+  in-stream audio match, stats alias merge, health dimensions,
+  quality/audio separation). npm test 60/60. No Rust changed;
+  CI build is compile proof, his machine is final proof.
+- Remaining limits: provider quality labels are still unverified
+  until a manifest/frame proves them; HLS recovery adds up to
+  ~2.4s before failover on a truly dead network path; reputation
+  is local per host+label, not per title.

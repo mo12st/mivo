@@ -33,7 +33,7 @@ test("normalizeSource rejects non-http and tags container/seekable", () => {
   assert.equal(O.normalizeSource({ url: "magnet:?x" }, "a"), null);
   assert.equal(O.normalizeSource(null, "a"), null);
   const h = src("https://cdn.example/v.m3u8");
-  assert.equal(h.container, "hls"); assert.equal(h.seekable, true);
+  assert.equal(h.container, "hls"); assert.equal(h.seekable, null); // unknown until metadata
   // Embed pages are extractor inputs, never playable sources.
   assert.equal(O.normalizeSource({ url: "https://p.example/e", kind: "embed" }, "b"), null);
 });

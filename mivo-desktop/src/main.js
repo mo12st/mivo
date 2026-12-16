@@ -6759,7 +6759,12 @@ const beginPlaySession = (item, episode) =>
 const playSessionCurrent = (token) =>
   !playSessions || playSessions.isCurrent(token);
 const qNum = (c) => {
-  const txt = `${c.quality || ""} ${c.name || ""} ${c.title || ""} ${c.label || ""} ${c.url || ""}`;
+  // Verified rendition height (HLS manifest / decoded frame) beats
+  // provider labels; URL text is never quality evidence (signed
+  // paths routinely contain 1080/720-looking tokens).
+  if (Number(c?.verifiedQuality)) return Number(c.verifiedQuality);
+  if (Number(c?.qualityNum)) return Number(c.qualityNum);
+  const txt = `${c.quality || ""} ${c.name || ""} ${c.title || ""} ${c.label || ""}`;
   const m = txt.match(/2160|1440|1080|720|576|480|360|240|4K|FHD|UHD|\bHD\b|\bSD\b/i);
   if (!m) return 0;
   const v = m[0].toUpperCase();
@@ -6927,8 +6932,15 @@ function rememberSource(item, episode, url) {
 const serverHost = (c) => {
   try { return new URL(c?.rawUrl || c?.url || "").hostname; } catch { return ""; }
 };
-const serverKey = (c) => `${String(c?.source || c?.label || c?.name || "server").toLowerCase()}|${serverHost(c)}`;
-const serverStats = () => store("mivo.serverStats", {});
+const serverKey = (c) => ORCH?.canonicalServerKey
+  ? ORCH.canonicalServerKey(c)
+  : `${String(c?.source || c?.label || c?.name || "server").toLowerCase()}|${serverHost(c)}`;
+// Legacy keys fragmented one server across label spellings
+// (EgyBest/egibest, FaselHDX, www. hosts): merge on read so the
+// history counts once, under the canonical key.
+const serverStats = () => ORCH?.mergeServerStats
+  ? ORCH.mergeServerStats(store("mivo.serverStats", {}))
+  : store("mivo.serverStats", {});
 function recordServer(c, event, ms = null) {
   if (!c) return;
   try {
@@ -6939,6 +6951,8 @@ function recordServer(c, event, ms = null) {
     if (event === "play-ok") { st.ok++; st.streak = 0; st.lastOk = Date.now(); }
     else if (event === "play-fail") { st.fail++;
       st.streak = (st.streak || 0) + 1; st.lastFail = Date.now(); }
+    else if (event === "stall") st.stalls = (st.stalls || 0) + 1;
+    else if (event === "stable") st.stableSec = (st.stableSec || 0) + Math.max(0, ms || 0);
     else if (event === "extract-ok") st.extractOk++;
     else if (event === "extract-fail") { st.extractFail++;
       st.streak = (st.streak || 0) + 1; st.lastFail = Date.now(); }
@@ -6967,7 +6981,8 @@ function serverScore(c) {
     + speed * 70 + recency * 20 + Math.min(40, (st.quality || 0) / 54));
 }
 const serverNameScore = (name) => {
-  const prefix = String(name || "").toLowerCase() + "|";
+  const prefix = (ORCH?.canonicalServerLabel
+    ? ORCH.canonicalServerLabel(name) : String(name || "").toLowerCase()) + "|";
   let best = 0;
   for (const [k, st] of Object.entries(serverStats()))
     if (k.startsWith(prefix)) best = Math.max(best, serverScore({ source: name, url: "https://" + k.slice(prefix.length) }));
@@ -6980,7 +6995,9 @@ function rankCandidates(list, preferred = "") {
     : /\.mp4/i.test(c.rawUrl || c.url) ? 2 : 1;
   const composite = (c) => qScore(c)
     + (c.url === preferred ? 180 : 0)
-    + serverScore(c)
+    // Reputation is bounded: quality and chosen audio are separate
+    // dimensions and must not be buried by health history.
+    + Math.max(-180, Math.min(180, serverScore(c)))
     + (c.native ? 35 : 0)
     + seekRank(c) * 12
     - (c.order ?? 99) * 2;
@@ -8093,7 +8110,8 @@ function captureSwitchState() {
     }
   } catch { /* tainted canvas: crossfade without a freeze frame */ }
   return { seamless: true, freeze, startAt: v.currentTime || 0,
-    paused: v.paused, volume: v.volume, muted: v.muted };
+    paused: v.paused, volume: v.volume, muted: v.muted,
+    rate: v.playbackRate || 1 };
 }
 function playCandidate(idx, extra = {}) {
   if (!playCtx || idx >= playCtx.candidates.length) {
@@ -8113,7 +8131,9 @@ function playCandidate(idx, extra = {}) {
         if (playCtx !== ctx || !playSessionCurrent(token)) return;
         if (fresh.length) {
           ctx.candidates = fresh;
-          ctx.session = null;
+          // Expired signed URLs get one fresh claim per stream
+          // identity; the attempt budget is not reset.
+          ctx.session?.freshHunt();
           playCandidate(0, { ...extra, noSeamless: true });
         } else toast(t("allSourcesFailed"), "alert");
       }).catch(() => {
@@ -8137,10 +8157,14 @@ function playCandidate(idx, extra = {}) {
       ORCH.canonicalEpisodeId(playCtx.item, playCtx.episode),
       { maxAttempts: 20, qualityCap: prefQ(),
         preferredAudio: settings.dubLang || "original" });
-  if (playCtx.session && !playCtx.session.tried.has(c.id ?? c.url)) {
-    playCtx.session.attempts++;
-    playCtx.session.tried.add(c.id ?? c.url);
-    playCtx.session.current = c;
+  if (playCtx.session) {
+    const claim = playCtx.session.claim(c, { force: !!extra.manual });
+    if (!claim.ok) {
+      if (claim.reason === "duplicate")
+        return playCandidate(idx + 1, extra); // same stream, other label
+      toast(t("allSourcesFailed"), "alert");
+      return;
+    }
   }
   const key = workKey(playCtx.item, playCtx.episode);
   // Source/dub/quality switches are internal: same mode. Only
@@ -8148,14 +8172,29 @@ function playCandidate(idx, extra = {}) {
   // (it passes internal:false unless advancing to the next episode).
   openPlayer(playCtx.item, { streamUrl: c.url, hls: !!c.hls,
     episode: playCtx.episode, candidates: playCtx.candidates, candIdx: idx,
-    subCarry: lastSubtitle?.key === key ? lastSubtitle : null, ...sw,
+    subCarry: lastSubtitle?.key === key ? lastSubtitle : null,
+    token: playCtx.token, ...sw,
     mode: extra.mode || playCtx.mode || playerMode,
     internal: extra.internal !== false });
 }
 function failNext(opts) {
+  // Stale player events (an old element/HLS instance firing after
+  // a switch or episode change) must never fail the CURRENT
+  // candidate: the failing opts must still be the live attempt.
+  if (playCtx && opts?.candIdx != null) {
+    const live = playCtx.candidates[playCtx.idx];
+    const failing = opts.candidates?.[opts.candIdx];
+    if (playCtx.idx !== opts.candIdx
+        && live?.url !== failing?.url) return true; // already moved on
+    if (opts.token && playCtx.token !== opts.token) return true;
+  }
   if (opts?.candidates?.[opts.candIdx]) recordServer(opts.candidates[opts.candIdx], "play-fail");
   if (playCtx?.session) {
-    playCtx.session.fail($("#p-video")?.currentTime);
+    const v = $("#p-video");
+    playCtx.session.fail(v?.currentTime, v ? {
+      paused: v.paused, volume: v.volume, muted: v.muted,
+      rate: v.playbackRate || 1,
+      audioLang: settings.dubLang, subLang: settings.subLang } : {});
     if (playCtx.session.attempts >= playCtx.session.policy.maxAttempts) {
       toast(t("allSourcesFailed"), "alert");
       return false;
@@ -8535,11 +8574,14 @@ function renderVideoPlayer(item, url, opts = {}) {
     const badge = $("#p-qbadge");
     if (badge && video.videoHeight) badge.textContent = video.videoHeight + "p";
     if (opts.startAt && Math.abs(video.currentTime - opts.startAt) > 1)
-      video.currentTime = Math.min(opts.startAt, Math.max(0, (video.duration || opts.startAt + 1) - 1));
+      video.currentTime = ORCH?.clampSeekTarget
+        ? ORCH.clampSeekTarget(opts.startAt, video.duration, [])
+        : Math.min(opts.startAt, Math.max(0, (video.duration || opts.startAt + 1) - 1));
     // Quality floor: stuck at 240p/360p is not acceptable when the
     // hundreds of background sources may do better. Keep playing,
     // watch late candidates, switch seamlessly at the same timestamp.
-    if (!opts.qualityUpgraded && video.videoHeight && video.videoHeight <= 360 && playCtx) {
+    if (!opts.qualityUpgraded && video.videoHeight && video.videoHeight <= 480
+        && prefQ() > video.videoHeight && playCtx) {
       const floor = video.videoHeight;
       const deadline = Date.now() + 180000;
       const check = () => {
@@ -8560,22 +8602,50 @@ function renderVideoPlayer(item, url, opts = {}) {
   // 12s (or never starts within 15s) is abandoned for the next
   // candidate automatically — no sitting on a spinner.
   let stallTimer = null, stallAt = -1, stallFired = false;
-  const armStall = (ms) => {
+  // One failure transition per rendered attempt: video error, HLS
+  // fatal and the stall watchdog can all fire for the same death;
+  // without this guard failover skipped several servers at once.
+  let failureHandled = false;
+  const failOnce = () => {
+    if (failureHandled) return true;
+    failureHandled = true;
+    return failNext(opts);
+  };
+  const stallMs = (phase) => ORCH?.stallTimeoutMs
+    ? ORCH.stallTimeoutMs({ phase,
+        alternatives: (playCtx?.candidates?.length || 0) > 1,
+        downlinkMbps: navigator.connection?.downlink })
+    : (phase === "startup" ? 6000 : 10000);
+  const armStall = (phase) => {
     clearTimeout(stallTimer);
     stallAt = video.currentTime;
     stallTimer = setTimeout(() => {
-      if (stallFired || video.paused || video.ended || !document.body.contains(video)) return;
+      if (stallFired || video.paused || video.ended
+          || !document.body.contains(video)) return;
+      // A seek in flight is not a dead server: re-arm instead of
+      // failing over mid-scrub.
+      if (video.seeking || seekTarget != null) { armStall(phase); return; }
       if (video.currentTime > stallAt + 0.5) return; // it recovered
       stallFired = true;
-      if (!failNext(opts)) setState("loading");
-    }, ms);
+      if (opts.candidates?.[opts.candIdx])
+        recordServer(opts.candidates[opts.candIdx], "stall");
+      if (!failOnce()) setState("loading");
+    }, stallMs(phase));
   };
-  video.addEventListener("waiting", () => { if (!video.paused) { setState("loading"); armStall((playCtx?.candidates?.length || 0) > 1 ? 4500 : 12000); } });
-  video.addEventListener("stalled", () => { if (!video.paused) armStall((playCtx?.candidates?.length || 0) > 1 ? 4500 : 12000); });
+  video.addEventListener("waiting", () => { if (!video.paused) { setState("loading"); armStall("playback"); } });
+  video.addEventListener("stalled", () => { if (!video.paused) armStall("playback"); });
   video.addEventListener("playing", () => clearTimeout(stallTimer));
-  armStall((playCtx?.candidates?.length || 0) > 1 ? 3500 : 15000);
+  armStall("startup");
   let playRecorded = false;
   const playT0 = Date.now();
+  // Proven stability feeds server health: 30s ticks of actual
+  // playing (not paused/buffering) for the current candidate.
+  const stableTimer = setInterval(() => {
+    if (!document.body.contains(video) || video.paused || video.ended
+        || video.readyState < 3) return;
+    if (opts.candidates?.[opts.candIdx])
+      recordServer(opts.candidates[opts.candIdx], "stable", 30);
+  }, 30000);
   video.addEventListener("playing", () => { setState("ready"); rememberSource(item, opts.episode, url);
     if (!playRecorded && opts.candidates?.[opts.candIdx]) {
       playRecorded = true;
@@ -8583,7 +8653,12 @@ function renderVideoPlayer(item, url, opts = {}) {
         quality: video.videoHeight ? video.videoHeight + "p" : opts.candidates[opts.candIdx].quality },
         "play-ok", Date.now() - playT0);
     } });
-  video.addEventListener("error", () => { if (document.body.contains(video) && !failNext(opts)) setState("error"); });
+  video.addEventListener("error", () => {
+    if (!document.body.contains(video)) return;
+    // Unsupported codec/container (code 4) and network/decode
+    // errors all fail over; the sheet stays honest if none left.
+    if (!failOnce()) setState("error");
+  });
   let endedHandled = false;
   video.addEventListener("ended", () => {
     if (endedHandled) return;
@@ -8612,8 +8687,15 @@ function renderVideoPlayer(item, url, opts = {}) {
     timeEl.textContent = `${fmtTime(p * (video.duration || 0))} / ${fmtTime(video.duration)}`;
   };
   const scheduleSeek = (t, delay = 180) => {
-    seekTarget = Math.min(Math.max(0, t), Math.max(0, (video.duration || t + 1) - 0.5));
-    if (video.duration) paintSeek(seekTarget / video.duration);
+    const ranges = [];
+    try { for (let i = 0; i < video.seekable.length; i++)
+      ranges.push({ start: video.seekable.start(i), end: video.seekable.end(i) }); }
+    catch { /* no seekable info yet */ }
+    seekTarget = ORCH?.clampSeekTarget
+      ? ORCH.clampSeekTarget(t, video.duration, ranges)
+      : Math.min(Math.max(0, t), Math.max(0, (video.duration || t + 1) - 0.5));
+    if (Number.isFinite(video.duration) && video.duration > 0)
+      paintSeek(seekTarget / video.duration);
     clearTimeout(seekTimer);
     seekTimer = setTimeout(() => {
       if (seekTarget != null && Math.abs(video.currentTime - seekTarget) > 0.4) {
@@ -8703,6 +8785,16 @@ function renderVideoPlayer(item, url, opts = {}) {
     hls.attachMedia(video);
     hls.on(window.Hls.Events.MANIFEST_PARSED, () => {
       const levels = hls.levels || [];
+      // Actual rendition heights from the manifest replace the
+      // provider's claimed quality for this candidate.
+      const verified = Math.max(0, ...levels.map((l) => l.height || 0));
+      const cand = opts.candidates?.[opts.candIdx];
+      if (verified && cand) {
+        cand.verifiedQuality = verified;
+        cand.qualityNum = verified;
+        const badge = $("#p-qbadge");
+        if (badge) badge.textContent = verified + "p";
+      }
       if (levels.length > 1) {
         qualityBtn.hidden = false;
         let chosen = -1;
@@ -8735,10 +8827,41 @@ function renderVideoPlayer(item, url, opts = {}) {
       }
       if (!opts.paused) video.play().catch(() => {});
     });
-    hls.on(window.Hls.Events.ERROR, (_e, data) => { if (data?.fatal && !failNext(opts)) setState("error"); });
+    const hlsRecovery = { network: 0, media: 0 };
+    hls.on(window.Hls.Events.ERROR, (_e, data) => {
+      if (!data?.fatal || !document.body.contains(video)) return;
+      const decision = ORCH?.decideHlsRecovery
+        ? ORCH.decideHlsRecovery(data, hlsRecovery)
+        : { action: "failover" };
+      if (decision.action === "startLoad") {
+        hlsRecovery.network++;
+        setState("loading");
+        setTimeout(() => { try { hls?.startLoad(); } catch { /* gone */ } },
+          decision.delayMs || 800);
+        return;
+      }
+      if (decision.action === "recoverMedia") {
+        hlsRecovery.media++;
+        setState("loading");
+        setTimeout(() => { try { hls?.recoverMediaError(); } catch { /* gone */ } },
+          decision.delayMs || 300);
+        return;
+      }
+      if (!failOnce()) setState("error");
+    });
     // Multi-audio HLS: the dub is an audio rendition of THIS
     // stream — surface it in the panel, no server switch needed.
     hls.on(window.Hls.Events.AUDIO_TRACKS_UPDATED, () => {
+      // Preferred dub as an in-stream rendition: select it here
+      // instead of switching servers for the same audio.
+      const want = settings.dubLang;
+      if (want && want !== "original" && hls.audioTracks?.length > 1) {
+        const L = LANGS.find((l) => l[0] === want);
+        const idx = ORCH?.audioTrackIndexForLang
+          ? ORCH.audioTrackIndexForLang(hls.audioTracks, want,
+              L ? [L[1], L[2]] : []) : -1;
+        if (idx >= 0 && hls.audioTrack !== idx) hls.audioTrack = idx;
+      }
       if (!$("#p-aspanel")?.hidden) paintAudio();
     });
   } else {
@@ -8809,7 +8932,10 @@ function renderVideoPlayer(item, url, opts = {}) {
     const go = () => {
       if (done || !document.body.contains(video)) return;
       done = true;
-      playCandidate(idx, { ...extra, startAt: video.currentTime, paused: video.paused });
+      playCandidate(idx, { ...extra, manual: true,
+        startAt: seekTarget ?? video.currentTime, paused: video.paused,
+        volume: video.volume, muted: video.muted,
+        rate: video.playbackRate || 1 });
     };
     // Current stream keeps playing while the next buffers; switch
     // the moment it can play (2.5s cap), never a spinner.
@@ -9194,8 +9320,23 @@ function renderVideoPlayer(item, url, opts = {}) {
       const q = b.dataset.q;
       settings.quality = q; saveSettings();
       if (q === "auto") { paintQuality(); return; }
+      // Actual HLS renditions first: changing level inside this
+      // stream beats switching servers for the same quality.
+      if (hls?.levels?.length) {
+        let li = -1;
+        hls.levels.forEach((l, i) => {
+          if (l.height && l.height <= +q
+              && (li < 0 || l.height > hls.levels[li].height)) li = i;
+        });
+        if (li >= 0 && hls.levels[li].height === +q) {
+          hls.currentLevel = li;
+          paintQuality();
+          return;
+        }
+      }
       const idxs = byQ.get(+q) || [];
-      const best = idxs.sort((a, b2) => (cands[b2].kind === "direct") - (cands[a].kind === "direct"))[0];
+      const best = idxs.sort((a, b2) =>
+        serverScore(cands[b2]) - serverScore(cands[a]))[0];
       if (best != null && cands[best] !== currentCandidate()) switchTo(best);
       paintQuality();
     });
@@ -9394,6 +9535,19 @@ function renderVideoPlayer(item, url, opts = {}) {
   }
   function chooseDub(kind) {
     settings.dubLang = kind; saveSettings();
+    // In-stream HLS rendition wins over a server switch.
+    if (kind !== "original" && hls?.audioTracks?.length > 1) {
+      const L = LANGS.find((l) => l[0] === kind);
+      const ti = ORCH?.audioTrackIndexForLang
+        ? ORCH.audioTrackIndexForLang(hls.audioTracks, kind,
+            L ? [L[1], L[2]] : []) : -1;
+      if (ti >= 0) {
+        hls.audioTrack = ti;
+        pendingDub = null;
+        paintAudio();
+        return;
+      }
+    }
     if (kind === currentAudioKind()) { pendingDub = null; paintAudio(); return; }
     const idx = (playCtx?.candidates || []).findIndex((c, i) =>
       i !== playCtx.idx && audioKind(c) === kind);
@@ -9534,6 +9688,7 @@ function renderVideoPlayer(item, url, opts = {}) {
     releaseAudio8d(video);
     clearTimeout(idleTimer); clearTimeout(loadTimer);
     clearTimeout(upgradeTimer); clearTimeout(seekTimer); clearTimeout(stallTimer);
+    clearInterval(stableTimer);
     clearInterval(dubTimer); clearInterval(asTimer);
     premiumCleanup();
     destroyPreload();
@@ -9929,7 +10084,7 @@ document.addEventListener("click", async (e) => {
       openPlayer(sourcesCtx.item, { streamUrl: settings.streamUrl, episode: sourcesCtx.episode });
     },
     "src-trailer": () => { if (sourcesCtx) { closeModal(); openPlayer(sourcesCtx.item, { trailerOnly: true }); } },
-    cand: () => { closeModal(); playCandidate(+el.dataset.i); },
+    cand: () => { closeModal(); playCandidate(+el.dataset.i, { manual: true }); },
     "src-extensions": () => { closeModal(); go("extensions"); },
     "source-add": async () => {
       const url = $("#src-url").value.trim();

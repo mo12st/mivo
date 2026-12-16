@@ -95,22 +95,56 @@
       adapterId: adapterId || raw.adapterId || "unknown",
       kind, url, hls,
       container: hls ? "hls" : /\.mp4(\?|$)/i.test(raw.rawUrl || url) ? "mp4" : "stream",
-      seekable: true,
-      quality: Number(raw.qualityNum) || 0,
+      // Seekability is only known once media metadata loads; do
+      // not claim every direct URL supports range seeking.
+      seekable: raw.seekable ?? null,
+      quality: Number(raw.verifiedQuality) || Number(raw.qualityNum) || 0,
+      qualityVerified: !!Number(raw.verifiedQuality),
       audioLang: raw.audioLang || "original",
       order: raw.order ?? 99,
       native: !!raw.native,
     };
   }
-  // Same playable URL from two adapters is one source; keep the
-  // first (adapters are queried best-first) and remember the rest.
+  // Canonical stream identity: the same media file reached via
+  // two providers (different proxy referer / signed query) is ONE
+  // source. Identity is host + path + audio kind; volatile query
+  // tokens do not fragment it, while a different dub rendition
+  // (different audio) stays distinct. The mivo-stream proxy
+  // wrapper is unwrapped to the real stream URL first.
+  function sourceIdentity(source) {
+    if (!source) return "";
+    let raw = String(source.rawUrl || source.url || "");
+    try {
+      const u = new URL(raw);
+      if (/mivo-stream\.localhost$/i.test(u.hostname) && u.searchParams.get("u"))
+        raw = u.searchParams.get("u");
+    } catch { /* fall through with raw */ }
+    try {
+      const u = new URL(raw);
+      const host = u.hostname.toLowerCase().replace(/^www\./, "");
+      const path = decodeURIComponent(u.pathname).replace(/\/+$/, "");
+      return `${host}${path}|${source.audioLang || "original"}`;
+    } catch {
+      return raw.split(/[?#]/)[0] + "|" + (source.audioLang || "original");
+    }
+  }
+  // Same playable stream from two adapters is one source; keep the
+  // richer copy (verified quality, native, better order) and
+  // remember the rest. This also stops failover retrying the
+  // identical file under another provider's label.
   function dedupeSources(sources) {
     const seen = new Map();
+    const richnessOf = (x) => (x.qualityVerified ? 4 : 0)
+      + (x.native ? 2 : 0) + (x.quality ? 1 : 0) - (x.order ?? 99) / 1000;
     for (const s of sources || []) {
       if (!s?.url) continue;
-      const prev = seen.get(s.url);
-      if (!prev) { seen.set(s.url, s); continue; }
-      prev.alsoFrom = [...(prev.alsoFrom || []), s.adapterId];
+      const key = sourceIdentity(s) || s.url;
+      const prev = seen.get(key);
+      if (!prev) { seen.set(key, s); continue; }
+      const [keep, drop] = richnessOf(s) > richnessOf(prev) ? [s, prev] : [prev, s];
+      keep.alsoFrom = [...new Set([...(keep.alsoFrom || []),
+        ...(drop.alsoFrom || []), drop.adapterId].filter(Boolean))];
+      seen.set(key, keep);
     }
     return [...seen.values()];
   }
@@ -336,7 +370,8 @@
     const p = { ...DEFAULT_POLICY, ...policy };
     // Hard rule, not a policy knob: embed pages never play. Even
     // a caller passing allowEmbedFallback:true cannot revive them.
-    const pool = (sources || []).filter((s) => s?.url && !triedIds.has(s.id ?? s.url)
+    const pool = (sources || []).filter((s) => s?.url
+      && !triedIds.has(sourceIdentity(s)) && !triedIds.has(s.id ?? s.url)
       && s.kind !== "embed");
     if (!pool.length) return null;
     const audioRank = (s) => p.preferredAudio !== "original"
@@ -347,8 +382,10 @@
     };
     const ranked = [...pool].sort((a, b) =>
       (audioRank(b) - audioRank(a)) ||
-      ((qScore(b) + score(b) + (b.kind === "direct" ? 90 : b.native ? 35 : 0))
-        - (qScore(a) + score(a) + (a.kind === "direct" ? 90 : a.native ? 35 : 0))) ||
+      // Health is a tie-breaker dimension, bounded so reputation
+      // can never bury a clearly higher quality stream.
+      ((qScore(b) + Math.max(-180, Math.min(180, score(b))) + (b.kind === "direct" ? 90 : b.native ? 35 : 0))
+        - (qScore(a) + Math.max(-180, Math.min(180, score(a))) + (a.kind === "direct" ? 90 : a.native ? 35 : 0))) ||
       ((a.order ?? 99) - (b.order ?? 99)));
     const best = ranked[0];
     const effQ = best.quality || 480;
@@ -366,6 +403,8 @@
       this.tried = new Set();
       this.attempts = 0;
       this.positionSec = 0;
+      this.state = {}; // paused/volume/muted/rate/audio/subtitle
+      this.generation = 0; // bumped on fresh hunt (expired URLs)
       this.current = null;
       this.downgraded = false;
       this.history = [];
@@ -382,7 +421,7 @@
         return null;
       }
       this.attempts++;
-      this.tried.add(pick.source.id ?? pick.source.url);
+      this.tried.add(sourceIdentity(pick.source));
       this.current = pick.source;
       this.downgraded = pick.downgraded;
       this.history.push({ event: "select", adapterId: pick.source.adapterId,
@@ -390,11 +429,46 @@
         attempt: this.attempts, downgraded: pick.downgraded });
       return pick;
     }
+    // The single authority for attempts in the real playCandidate
+    // path: claim() refuses duplicates (same stream identity,
+    // whatever provider label it arrived under) and enforces the
+    // same bounded limit failover uses. A fresh hunt after every
+    // cached candidate failed bumps the generation: the same
+    // stream identity may be claimed once more with its new signed
+    // URL, but the attempt budget is NOT reset.
+    claim(source, opts = {}) {
+      if (!source?.url) return { ok: false, reason: "no-source" };
+      // An explicit user pick (quality/dub/server sheet) may revisit
+      // a tried stream; automatic failover may not.
+      if (!opts.force && this.attempts >= this.policy.maxAttempts)
+        return { ok: false, reason: "max-attempts" };
+      const id = sourceIdentity(source);
+      const key = id + "@" + this.generation;
+      if (!opts.force && (this.tried.has(key)
+          || this.tried.has(id) && this.generation === 0))
+        return { ok: false, reason: "duplicate" };
+      this.attempts++;
+      this.tried.add(key);
+      this.tried.add(id);
+      this.current = source;
+      this.history.push({ event: "select", adapterId: source.adapterId,
+        kind: source.kind, quality: source.quality,
+        attempt: this.attempts, generation: this.generation });
+      return { ok: true, attempt: this.attempts };
+    }
+    freshHunt() {
+      this.generation++;
+      this.history.push({ event: "fresh-hunt", generation: this.generation });
+      return this.generation;
+    }
     // A source failed mid-playback: remember where we were so the
-    // replacement resumes at the same position.
-    fail(positionSec) {
+    // replacement resumes at the same position with the same
+    // pause/volume/rate/audio/subtitle state.
+    fail(positionSec, state = {}) {
       if (Number.isFinite(positionSec) && positionSec > 0)
         this.positionSec = positionSec;
+      if (state && typeof state === "object")
+        this.state = { ...this.state, ...state };
       this.history.push({ event: "fail", adapterId: this.current?.adapterId,
         atSec: Math.round(this.positionSec) });
       this.current = null;
@@ -742,8 +816,13 @@
       const ageMin = Math.max(0, (now - st.lastFail) / 60000);
       cooldown = Math.min(3, st.streak) * 90 * Math.exp(-ageMin / 30);
     }
+    // Stability: stalls per successful start and proven stable
+    // playback time. A server that starts then buffers every
+    // minute must sink below one that simply plays.
+    const stallRate = (st.stalls || 0) / Math.max(1, (st.ok || 0) + (st.stalls || 0));
+    const stable = Math.min(1, (st.stableSec || 0) / 1800);
     return Math.round((playRate - .5) * 260 + (extractRate - .5) * 140
-      + speed * 70 + recency * 20
+      + speed * 70 + recency * 20 + stable * 60 - stallRate * 160
       + Math.min(40, (st.quality || 0) / 54) - cooldown);
   }
   // Maximal Marginal Relevance: relevance minus similarity to what
@@ -838,6 +917,130 @@
   }
 
 
+
+  // ---------- playback reliability policies (v1.4.6) ----------
+  // Canonical server identity for reputation stats. Labels arrive
+  // as "EgyBest", "egibest", "FaselHDX", "Server 1"/"سيرفر 1" and
+  // hosts gain/lose www.; keying stats by the raw label fragmented
+  // one server's history across many buckets. Canonical form:
+  // alias-folded label + bare host.
+  const SERVER_ALIASES = { egibest: "egybest", faselhdx: "faselhd",
+    topcima: "topcinema", topcinema: "topcinema", anim3rb: "anime3rb" };
+  function canonicalServerLabel(label) {
+    let t = String(label || "server").toLowerCase()
+      .replace(/سيرفر\s*(\d+)/, "server$1")
+      .replace(/[^a-z0-9]+/g, "");
+    if (!t) t = "server";
+    return SERVER_ALIASES[t] || t;
+  }
+  function canonicalServerKey(candidate) {
+    let host = "";
+    try {
+      host = new URL(candidate?.rawUrl || candidate?.url || "")
+        .hostname.toLowerCase().replace(/^www\./, "");
+    } catch { /* label-only key */ }
+    const label = canonicalServerLabel(
+      candidate?.source || candidate?.label || candidate?.name);
+    return label + "|" + host;
+  }
+  // Merge a persisted stats map whose keys may predate
+  // canonicalization: counts sum, quality maxes, timestamps max.
+  function mergeServerStats(all) {
+    const out = {};
+    for (const [key, st] of Object.entries(all || {})) {
+      if (!st || typeof st !== "object") continue;
+      const [label, host = ""] = String(key).split("|");
+      const ck = canonicalServerLabel(label) + "|"
+        + host.toLowerCase().replace(/^www\./, "");
+      const prev = out[ck];
+      if (!prev) { out[ck] = { ...st }; continue; }
+      for (const f of ["ok", "fail", "extractOk", "extractFail",
+          "msTotal", "msSamples", "stalls", "stableSec"])
+        prev[f] = (prev[f] || 0) + (st[f] || 0);
+      prev.quality = Math.max(prev.quality || 0, st.quality || 0);
+      prev.streak = Math.max(prev.streak || 0, st.streak || 0);
+      prev.last = Math.max(prev.last || 0, st.last || 0);
+      prev.lastOk = Math.max(prev.lastOk || 0, st.lastOk || 0);
+      prev.lastFail = Math.max(prev.lastFail || 0, st.lastFail || 0);
+    }
+    return out;
+  }
+  // HLS fatal-error recovery policy. hls.js already retries
+  // manifest/level/fragment loads internally; a FATAL network
+  // error still deserves bounded startLoad() restarts (transient
+  // interruption) and a fatal media error recoverMediaError()
+  // (codec/buffer corruption) before abandoning the server.
+  // Anything else (incompatible codecs, parse errors) fails over
+  // immediately — retrying cannot fix it.
+  function decideHlsRecovery(data, counts = {}) {
+    if (!data?.fatal) return { action: "ignore" };
+    const type = String(data.type || "");
+    const details = String(data.details || "");
+    if (/incompatible|codec/i.test(details))
+      return { action: "failover", reason: "codec" };
+    if (type === "networkError" && (counts.network || 0) < 2)
+      return { action: "startLoad", delayMs: 800 * ((counts.network || 0) + 1) };
+    if (type === "mediaError" && (counts.media || 0) < 2)
+      return { action: "recoverMedia", delayMs: 300 };
+    return { action: "failover", reason: type || "fatal" };
+  }
+  // How long a non-advancing playhead may buffer before failover.
+  // Slow connections get a fair window (switching servers on a
+  // slow line just restarts the same wait elsewhere); a fast line
+  // with alternatives fails over quickly. Startup is stricter
+  // than mid-playback, where the current server already proved
+  // it can play.
+  function stallTimeoutMs(opts = {}) {
+    const down = Number(opts.downlinkMbps);
+    const slow = Number.isFinite(down) && down > 0 && down < 2.5;
+    const verySlow = Number.isFinite(down) && down > 0 && down < 1;
+    if (!opts.alternatives) return opts.phase === "startup" ? 15000 : 20000;
+    if (opts.phase === "startup")
+      return verySlow ? 9000 : slow ? 6500 : 4000;
+    return verySlow ? 14000 : slow ? 10000 : 6000;
+  }
+  // Clamp a seek target to what is actually seekable: finite
+  // duration (live/Infinity never paints NaN) and, when the
+  // element reports seekable ranges, inside a real range.
+  function clampSeekTarget(target, duration, ranges) {
+    let t = Math.max(0, Number(target) || 0);
+    if (Number.isFinite(duration) && duration > 0)
+      t = Math.min(t, Math.max(0, duration - 0.5));
+    const list = (ranges || []).filter((r) =>
+      Number.isFinite(r?.start) && Number.isFinite(r?.end) && r.end > r.start);
+    if (list.length) {
+      const inside = list.find((r) => t >= r.start && t <= r.end);
+      if (!inside) {
+        const nearest = list.reduce((best, r) =>
+          Math.abs(t - r.start) < Math.abs(t - best.start)
+            || Math.abs(t - r.end) < Math.abs(t - best.end) ? r : best, list[0]);
+        t = t < nearest.start ? nearest.start
+          : Math.min(t, Math.max(nearest.start, nearest.end - 0.5));
+      }
+    }
+    return t;
+  }
+  // Pick an HLS audio rendition for a preferred language without
+  // switching servers. Matches lang code (ar, ara, ar-EG), native
+  // or English names supplied by the caller, or the track name.
+  function audioTrackIndexForLang(tracks, lang, names = []) {
+    if (!lang || lang === "original" || !tracks?.length) return -1;
+    const want = String(lang).toLowerCase();
+    const aliases = new Set([want, ...names.map((n) =>
+      String(n).toLowerCase())]);
+    const iso3 = { ar: "ara", en: "eng", fr: "fra", es: "spa",
+      de: "deu", it: "ita", pt: "por", tr: "tur", ja: "jpn",
+      ko: "kor", ru: "rus", fa: "fas", hi: "hin", zh: "zho" };
+    if (iso3[want]) aliases.add(iso3[want]);
+    return tracks.findIndex((tr) => {
+      const code = String(tr?.lang || "").toLowerCase();
+      if (code && (aliases.has(code) || code.split("-")[0] === want))
+        return true;
+      const name = String(tr?.name || "").toLowerCase();
+      return [...aliases].some((a) => a.length > 2 && name.includes(a));
+    });
+  }
+
   // Google profile persisted in localStorage must never carry
   // tokens (v1.4.5): the refresh token lives in the Windows
   // Credential Manager via Rust; the access token is never stored.
@@ -872,5 +1075,8 @@
     mmrRerank, interleaveByHost,
     configFingerprint, discoveryCacheKey, summarizeReadiness, nextEpisodeOf,
     createFullscreenSequencer, createPlaybackSessions,
-    createLazyScriptLoader, scrubGoogleAccount, createSingleFlight };
+    createLazyScriptLoader, scrubGoogleAccount, createSingleFlight,
+    sourceIdentity, canonicalServerLabel, canonicalServerKey,
+    mergeServerStats, decideHlsRecovery, stallTimeoutMs,
+    clampSeekTarget, audioTrackIndexForLang };
 });
