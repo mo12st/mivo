@@ -1214,3 +1214,34 @@ exactly those two tests fail. Fix: both tests normalize line
 endings on read, and `mivo-desktop/.gitattributes` pins
 `text=auto eol=lf` so checkouts stop converting. No app code
 changed; v1.7.6 is v1.7.5 content with a working build gate.
+
+## v1.7.7 UI/UX Pro Max pass
+
+Applied the ui-ux-pro-max skill checklist to the shipped UI with
+measured numbers instead of taste. Contrast audit of all 10
+themes (WCAG ratios computed from the tokens): text/bg already
+passed everywhere, but muted-on-elev failed in Dracula (4.27),
+Nord (4.07) and Catppuccin (4.10), and white text on the
+identity red accent is 3.71:1. Fixes: those three muted tokens
+lightened to >=4.69:1 on elev; `resolveTheme` now derives an
+`accentFill` token guaranteed >=4.5:1 against `onAccent`
+(preferring the accent itself when it already passes, else
+accent2, else shading — so light gem-accent overrides also
+pass), exposed as `--red-fill` and used by every text-bearing
+filled surface (primary buttons, badges, count pills, toggle,
+skip-intro hover, player accent button). The accent itself is
+unchanged as the signal colour. This also fixed the active nav
+pill and hero FEATURED tag, which were a hardcoded red gradient
+with white text under every theme; they now follow the theme.
+Focus: `#view` scroll-padding clears the floating pill
+(focus-not-obscured), focus ring gains a soft halo, `.cm`
+no longer removes its outline. Hit targets: hero dots 9px ->
+24px hit area with identical visuals (background-clip),
+season arrows 28 -> 36px, chips/segments/small buttons +2px,
+player buttons 34 -> 38px, icon buttons 38 -> 40px.
+Placeholder text moved from hardcoded #6f6f76 (~3.5:1) to the
+theme muted token. Typography: balanced headings, pretty
+paragraphs, tabular figures for meta/counts/time. OS
+`prefers-contrast: more` and `forced-colors` are respected.
+Transform/opacity only; no blur/glass added. Tests:
+`tests/v177.test.js` asserts the ratios for every theme.

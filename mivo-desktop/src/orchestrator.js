@@ -2479,19 +2479,19 @@
       desc:"Purple surfaces, pink and cyan accents.",
       tokens:{ bg:"#282A36",bg2:"#21222C",card:"#343746",elev:"#44475A",
         accent:"#FF79C6",accent2:"#BD93F9",deep:"#3B2E5E",text:"#F8F8F2",
-        muted:"#A9B0D0",soft:"#D6DAF0",line:"rgba(248,248,242,.10)",
+        muted:"#B6BDDD",soft:"#D6DAF0",line:"rgba(248,248,242,.10)",
         onAccent:"#282A36",glow:"rgba(255,121,198,.32)" } },
     { id:"nord", name:"Nord", kind:"dark", font:"manrope", radius:12,
       desc:"Muted blue-grey Scandinavian calm.",
       tokens:{ bg:"#2E3440",bg2:"#272C36",card:"#3B4252",elev:"#434C5E",
         accent:"#88C0D0",accent2:"#5E81AC",deep:"#2C3E55",text:"#ECEFF4",
-        muted:"#A7B3C6",soft:"#D8DEE9",line:"rgba(216,222,233,.11)",
+        muted:"#B4C0D4",soft:"#D8DEE9",line:"rgba(216,222,233,.11)",
         onAccent:"#2E3440",glow:"rgba(136,192,208,.30)" } },
     { id:"catppuccin", name:"Catppuccin Mocha", kind:"dark", font:"rounded", radius:18,
       desc:"Warm pastel dark, lavender and peach.",
       tokens:{ bg:"#1E1E2E",bg2:"#181825",card:"#313244",elev:"#45475A",
         accent:"#CBA6F7",accent2:"#F5C2E7",deep:"#4A3566",text:"#CDD6F4",
-        muted:"#A6ADC8",soft:"#BAC2DE",line:"rgba(205,214,244,.10)",
+        muted:"#B2B9D6",soft:"#BAC2DE",line:"rgba(205,214,244,.10)",
         onAccent:"#1E1E2E",glow:"rgba(203,166,247,.32)" } },
     { id:"paper", name:"Paper & Ink", kind:"light", font:"serif", radius:8,
       desc:"Warm paper, ink type, editorial light.",
@@ -2600,6 +2600,28 @@
       tokens.muted = tokens.soft;
       tokens.line = theme.kind === "light"
         ? "rgba(33,29,24,.28)" : "rgba(255,255,255,.20)";
+    }
+    // v1.7.7 (UI/UX Pro Max pass): text-bearing accent fills get a
+    // derived token guaranteed >=4.5:1 against onAccent. White on
+    // the identity red #F04452 is only 3.71:1, so filled buttons /
+    // badges / the active nav pill use accentFill (the better of
+    // accent/accent2, shaded until it passes) while the accent
+    // itself stays the signal colour for icons, rings and text.
+    {
+      const on = tokens.onAccent;
+      // Prefer the accent itself when it already passes (theme
+      // identity); only fall back to accent2 / shading when not.
+      let fill = tokens.accent;
+      if ((contrastRatio(fill, on) || 0) < 4.5
+          && (contrastRatio(tokens.accent2, on) || 0)
+            > (contrastRatio(fill, on) || 0))
+        fill = tokens.accent2;
+      // Shade away from the text colour: dark text -> lighten fill.
+      const dir = (contrastRatio(on, "#000000") || 0)
+        > (contrastRatio(on, "#FFFFFF") || 0) ? -0.08 : 0.08;
+      for (let i = 0; i < 16 && (contrastRatio(fill, on) || 0) < 4.5; i++)
+        fill = shadeHex(fill, dir);
+      tokens.accentFill = fill;
     }
     const radius = o.radius === "sharp" ? 6 : o.radius === "round" ? 22
       : theme.radius;

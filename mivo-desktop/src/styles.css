@@ -1691,3 +1691,70 @@ html[data-theme-kind="light"] .ni.on{background:rgba(185,45,64,.13)}
 .vin-home .rail .grid,.vin-library .rail .grid{padding-inline:var(--vpx)}
 .grid{gap:22px 10px}
 @media(max-width:860px){.rank-num{font-size:104px}.mc.ranked{grid-template-columns:auto 118px}.mc.ranked .poster{width:118px}.car-arrow{display:none}}
+
+/* ---- v1.7.7 UI/UX Pro Max pass ----
+   Skill checklist applied to the real app, measured not guessed:
+   - Contrast: every theme's text/bg, muted/elev and onAccent/
+     accentFill now >= 4.5:1 (white on identity red was 3.71:1;
+     Dracula/Nord/Catppuccin muted on elev was 4.07-4.27:1).
+     Filled text-bearing surfaces use --red-fill (derived in
+     orchestrator resolveTheme); the accent stays the signal
+     colour for icons, rings, progress and text.
+   - The active nav pill and hero tag were hardcoded red gradient
+     + white text under EVERY theme; they now follow the theme.
+   - Focus not obscured: scroll-padding clears the floating pill.
+   - Hit targets: hero dots 9px -> 24px hit area (same visual),
+     season arrows 28 -> 36px, chips/segments/small buttons +2px,
+     player buttons 34 -> 38px. Desktop mouse targets, still
+     transform/opacity only — nothing heavy for the Core 2 Duo. */
+:root{--red-fill:#B92D40}
+.btn.p{background:var(--red-fill);color:var(--on-accent)}
+.btn.p:hover{background:var(--red-fill);transform:translateY(-1px);box-shadow:0 10px 28px var(--glow)}
+.btn.p:active{transform:scale(.97)}
+.tag,.pbadge,.qbadge,.ep-bdg,.theme-bdg{background:var(--red-fill);color:var(--on-accent)}
+.spot-hero .tag{background:linear-gradient(180deg,color-mix(in srgb,var(--red-fill) 86%,#fff),var(--red-fill));color:var(--on-accent);box-shadow:0 6px 16px var(--glow)}
+#side .ni.on{background:linear-gradient(180deg,color-mix(in srgb,var(--red-fill) 88%,#fff),var(--red-fill) 55%,color-mix(in srgb,var(--red-fill) 82%,#000));color:var(--on-accent);box-shadow:0 6px 18px var(--glow)}
+#side .ni.on svg{color:var(--on-accent)}
+#side .ni .cnt,.prof-top>.prof-dl,.prof-menu .cnt{background:var(--red-fill);color:var(--on-accent)}
+.btn.s.on{background:var(--red-fill);color:var(--on-accent)}
+.toggle.on{background:var(--red-fill)}
+.skipbtn:hover{background:var(--red-fill);border-color:var(--red-fill);color:var(--on-accent)}
+.plb.accent{background:var(--red-fill);color:var(--on-accent)}
+.plb.accent:hover{background:var(--red-fill);filter:brightness(1.12)}
+/* keyboard focus must land clear of the floating nav pill */
+#view{scroll-padding-top:88px;scroll-padding-bottom:32px}
+:focus-visible{outline:2px solid var(--red);outline-offset:2px;box-shadow:0 0 0 4px color-mix(in srgb,var(--red) 28%,transparent)}
+.mc:focus-visible,.tc:focus-visible,.rel-card:focus-visible{box-shadow:none}
+.cm:focus-visible{outline:2px solid var(--red);outline-offset:3px}
+/* hit targets (visual size unchanged where it matters) */
+.dots{gap:2px;padding:2px 6px}
+.dots button{width:24px;height:24px;border-radius:99px;background:rgba(255,255,255,.45);background-clip:content-box;padding:7px 8px}
+.dots button.on{width:40px;padding:7px 6px;background:var(--red);background-clip:content-box}
+.ssel-arrow{width:36px;height:36px}
+.watch-side .ssel-arrow{width:32px;height:34px}
+.chip{height:36px}
+.ssel .chip{height:36px}
+.seg button{height:32px}
+.btn.sm{height:36px}
+.plb{height:38px}
+.ib{width:40px;height:40px}
+/* placeholder text was #6f6f76 (~3.5:1 on card); use the theme's
+   measured muted token instead */
+input::placeholder,textarea::placeholder{color:var(--muted);opacity:.85}
+/* typography rhythm: balanced headings, readable measure,
+   tabular figures wherever numbers line up */
+h1,h2,h3{text-wrap:balance}
+.sc p,.dinfo>p,.src-note{text-wrap:pretty;line-height:1.6}
+.meta,.spot-count,.lib-sum b,.tabs small,.ssel .chip,#p-time{font-variant-numeric:tabular-nums}
+::selection{background:color-mix(in srgb,var(--red) 38%,transparent);color:var(--text)}
+/* pressed feedback on the remaining clickable families */
+.lib-sum:active,.theme-card2:active,.car-arrow:active{transform:scale(.98)}
+.rail .explore:focus-visible{opacity:1}
+/* respect OS contrast + forced-colors instead of fighting them */
+@media(prefers-contrast:more){
+  html{--muted:var(--soft)!important;--line:rgba(128,128,128,.45)!important}
+}
+@media(forced-colors:active){
+  :focus-visible{outline:2px solid Highlight;box-shadow:none}
+  .mc .poster,.tc .poster,.btn,.chip{border:1px solid ButtonText}
+}

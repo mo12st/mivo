@@ -2041,6 +2041,7 @@ function applyAppearance(opts = {}) {
   const root = document.documentElement.style;
   const vars = { "--bg": tk.bg, "--bg2": tk.bg2, "--card": tk.card,
     "--elev": tk.elev, "--red": tk.accent, "--red2": tk.accent2,
+    "--red-fill": tk.accentFill || tk.accent,
     "--crimson": tk.deep, "--text": tk.text, "--muted": tk.muted,
     "--soft": tk.soft, "--line": tk.line, "--on-accent": tk.onAccent,
     "--glow": tk.glow, "--r": th.radius + "px",
