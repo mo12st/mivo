@@ -4,7 +4,13 @@
 // Startup guard: a JS error must show a visible overlay, never a
 // dead/blank window. Registered before main.js so even a main.js
 // parse/load failure is reported. Also forwards to crash.log.
+// Strip URL query strings: a signed stream URL in an error
+// message/stack must never land in crash.log.
+var stripQueries = function (s) {
+  return String(s || "").replace(/(https?:\/\/[^\s"'()]+?)\?[^\s"'()]*/gi, "$1");
+};
 window.__mivoBootError = function (msg) {
+  msg = stripQueries(msg);
   try {
     var box = document.getElementById("boot-error");
     var pre = document.getElementById("boot-error-msg");
@@ -27,7 +33,8 @@ window.addEventListener("error", function (e) {
       window.__mivoBootError("failed to load " + src);
     return;
   }
-  window.__mivoBootError((e.message || "script error") + (e.filename ? " @ " + e.filename + ":" + e.lineno : ""));
+  window.__mivoBootError(e.error?.stack
+    || ((e.message || "script error") + (e.filename ? " @ " + e.filename + ":" + e.lineno : "")));
 }, true);
 window.addEventListener("unhandledrejection", function (e) {
   window.__mivoBootError("unhandled rejection: " + (e.reason?.stack || e.reason || "unknown"));

@@ -929,3 +929,23 @@ only. His screenshot of the running app is the proof.
   not-allowed + dim everywhere, text inputs/selects/range get the
   red focus ring search already had, nav/icon/chip/tab controls
   get pressed feedback.
+- v1.6.5: unified playback engine pass. What already existed
+  (staged fast-lane discovery, candidate cache layers, adaptive
+  server memory, bounded failover, TTFF stages) is kept; the
+  genuine gaps are closed: PlaybackSession is now an explicit
+  state machine (discovering/preparing/starting/playing/
+  recovering/completed/failed) created at Play time, confirmed
+  only by a real `playing` event; aggregate playback metrics
+  persist locally (success/no-source/cache-hit/extraction rates,
+  failover recovery, median TTFF from real sessions); extraction
+  is a bounded deduped pool (same embed page from several
+  providers extracts once, queued work drops when the hunt is
+  abandoned, pending decrements exactly once); candidate intake
+  dedupes by stream identity before ranking; normalizeSource
+  carries provider/content/protocol/track-language/expiry fields
+  and candidate metadata keeps them without signed URLs; global
+  error/rejection handlers log full stack traces with URL query
+  strings stripped (the const-assignment crash was message-only).
+  No SQLite: server memory + metrics stay in the existing
+  versioned localStorage model. No instant-playback claim —
+  proof is his machine's ttff lines + playback-metrics log.

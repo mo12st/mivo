@@ -921,8 +921,22 @@ function logEvent(msg) {
 // while painting home posters with no JS error, so each render stage
 // and poster-queue milestone is logged (throttled by the callers).
 const renderLog = (msg) => { try { invoke?.("app_log", { level: "render", message: msg }); } catch { /* best-effort */ } };
-window.addEventListener("error", (e) => logEvent("error: " + (e.message || e.type)));
-window.addEventListener("unhandledrejection", (e) => logEvent("rejection: " + (e.reason?.message || e.reason)));
+// Full stack traces to crash.log (v1.6.5): the recurring
+// "Assignment to constant variable" arrived message-only, so the
+// throwing line was unfindable. formatErrorDiagnostic strips URL
+// query strings — signed stream URLs never reach the log.
+const errorDiagnostic = (kind, err) => {
+  const line = ORCH?.formatErrorDiagnostic
+    ? ORCH.formatErrorDiagnostic(kind, err)
+    : `${kind}: ${err?.stack || err?.message || err}`;
+  logEvent(line.split("\n")[0]);
+  try { invoke?.("app_log", { level: "error", message: line }); }
+  catch { /* best-effort */ }
+};
+window.addEventListener("error", (e) =>
+  errorDiagnostic("error", e.error || e.message || e.type));
+window.addEventListener("unhandledrejection", (e) =>
+  errorDiagnostic("rejection", e.reason));
 // Effective Google credentials: user override if set, else built-in default.
 const googleCreds = () => settings.googleClientId
   ? { clientId: settings.googleClientId, clientSecret: settings.googleClientSecret || null }
@@ -1690,7 +1704,12 @@ const proxyStreamUrl = (url, referer) => referer
   : url;
 const directCandidate = (l, extra = {}) => ({
   url: proxyStreamUrl(l.url, l.referer), rawUrl: l.url, kind: "direct",
-  hls: /\.m3u8(\?|$)/i.test(l.url), quality: l.quality, name: l.name, referer: l.referer || null, ...extra,
+  hls: /\.m3u8(\?|$)/i.test(l.url), quality: l.quality, name: l.name, referer: l.referer || null,
+  // Real track metadata when the provider supplies it; normalized
+  // in rankedNow, never invented when absent.
+  audioTracks: l.audioTracks || l.audio || null,
+  subtitles: l.subtitles || l.subtitleTracks || null,
+  extractedAt: Date.now(), ...extra,
 });
 const providerState = () => store("mivo-providers", {});
 const providerEnabled = (n) => providerState()[n] !== false;
@@ -7726,6 +7745,36 @@ const serverNameScore = (name, ctx = null) => ORCH?.providerReliability
   ? ORCH.providerReliability(serverMemory(), name,
       ctx?.item ? memoryContext(ctx.item, ctx.episode) : ctx || {}).score
   : 0;
+// Aggregate playback metrics (v1.6.5), local only: real session
+// outcomes (confirmed at first `playing`, never at URL return),
+// cache hit/miss, failover recovery, extraction outcomes, median
+// TTFF. Pure model in orchestrator.js; persisted versioned.
+let playbackMetricsCache = null;
+function recordPlaybackMetric(event, data = {}) {
+  if (!ORCH?.recordPlaybackMetric) return;
+  try {
+    if (!playbackMetricsCache)
+      playbackMetricsCache = store("mivo.playbackMetrics.v1", null);
+    playbackMetricsCache = ORCH.recordPlaybackMetric(
+      playbackMetricsCache, event, data);
+    localStorage.setItem("mivo.playbackMetrics.v1",
+      JSON.stringify(playbackMetricsCache));
+    if (event === "confirmed" || event === "failed"
+        || event === "no-source")
+      phaseLog("playback-metrics " + JSON.stringify(
+        ORCH.summarizePlaybackMetrics(playbackMetricsCache)));
+  } catch { /* metrics never block playback */ }
+}
+// One PlaybackSession per Play, created at Play time (state
+// "discovering") instead of lazily at first candidate, so the
+// unified state machine covers discovery too.
+function newPlaySession(item, episode) {
+  if (!ORCH?.PlaybackSession) return null;
+  return new ORCH.PlaybackSession(
+    ORCH.canonicalEpisodeId(item, episode),
+    { maxAttempts: 20, qualityCap: prefQ(),
+      preferredAudio: settings.dubLang || "original" });
+}
 function rankCandidates(list, preferred = "", ctx = null) {
   list = visibleCandidates(list);
   const kindRank = (c) => c.native ? 0 : 1;
@@ -8190,10 +8239,30 @@ async function collectCandidatesInner(item, episode, run, opts = {}) {
   // tick plus an artificial quality threshold (that alone added
   // up to ~700ms after a stream was already in hand).
   let wakeRace = () => {};
+  // Intake dedupe (v1.6.5): the same stream arriving via several
+  // providers (different proxy referer / signed query) is ONE
+  // candidate. It used to enter `out` per copy and only collapse
+  // at ranking time, inflating counts, notifications and the
+  // persisted cache. The richer copy (native / known quality)
+  // wins in place; a different dub rendition stays distinct
+  // because identity carries the audio kind.
+  const outIndex = new Map();
   const pushOut = (c) => {
     annotateCandidate(c);
     if (!visibleCandidates([c]).length) return;
     if (candidateExpired(c)) return; // never queue a dead signed URL
+    c.contentId = ORCH?.canonicalEpisodeId
+      ? ORCH.canonicalEpisodeId(item, episode) : c.contentId;
+    if (!c.audioLang) c.audioLang = audioKind(c);
+    const identity = ORCH?.sourceIdentity ? ORCH.sourceIdentity(c) : c.url;
+    const prevIdx = outIndex.get(identity);
+    if (prevIdx != null) {
+      const prev = out[prevIdx];
+      const richer = (x) => (x.native ? 2 : 0) + (qNum(x) ? 1 : 0);
+      if (richer(c) > richer(prev)) out[prevIdx] = c;
+      return;
+    }
+    outIndex.set(identity, out.length);
     out.push(c);
     run.timing?.mark("firstStream");
     wakeRace();
@@ -8285,35 +8354,48 @@ async function collectCandidatesInner(item, episode, run, opts = {}) {
   // returns is an extractor input, never a playable candidate.
   // Only the direct streams extraction resolves enter `out`.
   let extractionPending = 0, extractionTried = 0;
-  // Bounded extraction concurrency: firing 40 extractors at once
-  // flooded the connection so even the fast server answered late.
-  let extractActive = 0; const extractWaiters = [];
-  const extractSlot = () => extractActive < 4
-    ? (extractActive++, Promise.resolve())
-    : new Promise((r) => extractWaiters.push(r));
-  const extractRelease = () => { const w = extractWaiters.shift();
-    if (w) w(); else extractActive--; };
+  // Bounded, deduplicated extraction (v1.6.5): firing 40
+  // extractors at once flooded the connection, and the same embed
+  // page returned by several providers was extracted once per
+  // copy. The pool caps concurrency at 4, shares one extraction
+  // per embed URL, and drops queued work when the hunt is
+  // abandoned. Pending is decremented exactly once (finally) —
+  // the old catch path could decrement/release twice.
+  const extractPool = ORCH?.createDedupedTaskPool
+    ? ORCH.createDedupedTaskPool({ concurrency: 4 }) : null;
+  const seenEmbedUrls = new Set();
   const extractEmbed = (cand, onFound) => {
     if (!invoke || run.abandoned || cand.kind !== "embed"
-        || !visibleCandidates([cand]).length || extractionTried >= 40) return;
-    extractionTried++;
+        || !visibleCandidates([cand]).length) return;
+    const isNew = !seenEmbedUrls.has(cand.url);
+    if (isNew && extractionTried >= 40) return;
+    if (isNew) { seenEmbedUrls.add(cand.url); extractionTried++; }
     extractionPending++;
     jobs.push((async () => {
-      await extractSlot();
-      let links = null;
       const t0x = Date.now();
-      try { links = await withTimeout(invoke("extract_stream", { url: cand.url }),
-        Math.min(5000, Math.max(3000, settings.sourceTimeoutSec * 1400))); } catch { /* extraction failed: server dropped */ }
-      extractionPending--;
-      const direct = (links || []).filter((l) => l.kind !== "embed");
-      recordServer(cand, direct.length ? "extract-ok" : "extract-fail", Date.now() - t0x, huntCtx);
-      if (direct.length) onFound?.(direct.length);
-      for (const l of direct)
-        pushOut(directCandidate(l, { native: cand.native, label: cand.label,
-          source: cand.source, title: cand.title, order: Math.max(0, (cand.order ?? 2) - 1),
-          sourceLang: cand.sourceLang }));
-      extractRelease();
-    })().catch(() => { extractionPending--; extractRelease(); }));
+      try {
+        const doExtract = async () => {
+          let links = null;
+          try { links = await withTimeout(invoke("extract_stream", { url: cand.url }),
+            Math.min(5000, Math.max(3000, settings.sourceTimeoutSec * 1400))); }
+          catch { /* extraction failed: server dropped */ }
+          const direct = (links || []).filter((l) => l.kind !== "embed");
+          recordPlaybackMetric(direct.length ? "extract-ok" : "extract-fail");
+          return direct;
+        };
+        const direct = extractPool
+          ? await extractPool.run(cand.url, doExtract,
+              { isCancelled: () => run.abandoned }) || []
+          : await doExtract();
+        recordServer(cand, direct.length ? "extract-ok" : "extract-fail",
+          Date.now() - t0x, huntCtx);
+        if (direct.length) onFound?.(direct.length);
+        for (const l of direct)
+          pushOut(directCandidate(l, { native: cand.native, label: cand.label,
+            source: cand.source, title: cand.title, order: Math.max(0, (cand.order ?? 2) - 1),
+            sourceLang: cand.sourceLang }));
+      } finally { extractionPending--; }
+    })().catch(() => {}));
   };
   const seenNames = new Set();
   const animeTitle = isLikelyAnime(item);
@@ -8538,7 +8620,9 @@ async function collectCandidatesInner(item, episode, run, opts = {}) {
         for (const st of addonStreams.slice(0, 80)) {
           pushOut({ url: st.url, kind: "direct",
             label: (st.title || st.name || x.name).split("\n")[0], source: x.name,
-            name: st.name, title: st.title, quality: qualityOf(st), order: 2 });
+            name: st.name, title: st.title, quality: qualityOf(st), order: 2,
+            subtitles: st.subtitles || null,
+            audioTracks: st.audioTracks || null });
           found++;
         }
       } catch { /* failed */ }
@@ -8559,26 +8643,28 @@ async function collectCandidatesInner(item, episode, run, opts = {}) {
       extractionPending++;
       setStatus(`srv:${srv.id}`, t("server")(srv.n), "queued");
       jobs.push((async () => {
-        await laneGate(i, 3, 1800);
-        if (run.abandoned) { extractionPending--; return; }
-        setStatus(`srv:${srv.id}`, t("server")(srv.n), "searching");
-        let links = null;
-        const extractT0 = Date.now();
-        try { links = await withTimeout(invoke("extract_stream", { url: page }), Math.min(5000, Math.max(3000, settings.sourceTimeoutSec * 1400))); }
-        catch { /* extraction failed: server dropped, never shown */ }
-        extractionPending--;
-        const direct = (links || []).filter((l) => l.kind !== "embed");
-        recordServer({ source: t("server")(srv.n), url: page },
-          direct.length ? "extract-ok" : "extract-fail", Date.now() - extractT0, huntCtx);
-        if (direct.length) {
-          for (const l of direct)
-            pushOut(directCandidate(l, { label: t("server")(srv.n),
-              source: t("server")(srv.n), title: t("directNote"), order: 3 + i }));
-          setStatus(`srv:${srv.id}`, t("server")(srv.n), "found", { count: direct.length });
-        } else {
-          setStatus(`srv:${srv.id}`, t("server")(srv.n), "failed", { count: 0 });
-        }
-      })().catch(() => { extractionPending--; }));
+        try {
+          await laneGate(i, 3, 1800);
+          if (run.abandoned) return;
+          setStatus(`srv:${srv.id}`, t("server")(srv.n), "searching");
+          let links = null;
+          const extractT0 = Date.now();
+          try { links = await withTimeout(invoke("extract_stream", { url: page }), Math.min(5000, Math.max(3000, settings.sourceTimeoutSec * 1400))); }
+          catch { /* extraction failed: server dropped, never shown */ }
+          const direct = (links || []).filter((l) => l.kind !== "embed");
+          recordPlaybackMetric(direct.length ? "extract-ok" : "extract-fail");
+          recordServer({ source: t("server")(srv.n), url: page },
+            direct.length ? "extract-ok" : "extract-fail", Date.now() - extractT0, huntCtx);
+          if (direct.length) {
+            for (const l of direct)
+              pushOut(directCandidate(l, { label: t("server")(srv.n),
+                source: t("server")(srv.n), title: t("directNote"), order: 3 + i }));
+            setStatus(`srv:${srv.id}`, t("server")(srv.n), "found", { count: direct.length });
+          } else {
+            setStatus(`srv:${srv.id}`, t("server")(srv.n), "failed", { count: 0 });
+          }
+        } finally { extractionPending--; }
+      })().catch(() => {}));
     });
 
   const rankedNow = () => {
@@ -8745,6 +8831,12 @@ async function collectCandidatesInner(item, episode, run, opts = {}) {
     refreshCandidateSheet();
     paintReadiness();
   }).catch(() => {});
+  if (!run.metricsRecorded) {
+    run.metricsRecorded = true;
+    recordPlaybackMetric("discovery", { candidates: ranked.length,
+      providers: [...run.status.values()]
+        .filter((e) => e.state !== "queued" && e.state !== "no-domain").length });
+  }
   return ranked;
 }
 // ---------- episode opening behaviour: cinematic / watch / fullscreen ----------
@@ -8985,6 +9077,8 @@ async function autoPlay(item, episode = null, opts = {}) {
   const gen = ++autoPlayGen;
   const token = beginPlaySession(item, episode);
   const timing = newPlayTiming("cold");
+  const session = newPlaySession(item, episode);
+  recordPlaybackMetric("session");
   ensureHls().catch(() => {}); // warm the engine while servers hunt
   // Play owns the connection now: background hunts for other
   // titles/episodes stop taking new work instead of competing
@@ -9002,8 +9096,10 @@ async function autoPlay(item, episode = null, opts = {}) {
     timing?.mark("firstStream");
     inflight.run.background = false; inflight.run.abandoned = false;
     inflight.run.claimedToken = token;
+    recordPlaybackMetric("cache-hit");
+    session?.transition("preparing");
     playCtx = { item, episode, mode, candidates: live, idx: 0, token, timing,
-      sourceRun: inflight.run };
+      session, sourceRun: inflight.run };
     playCandidate(0, { ...opts, mode, internal: !!opts.internal });
     return;
   }
@@ -9016,7 +9112,9 @@ async function autoPlay(item, episode = null, opts = {}) {
     timing?.mark("discoveryStart"); timing?.mark("firstProvider");
     timing?.mark("firstStream");
     if (cached.run) cached.run.claimedToken = token;
-    playCtx = { item, episode, mode, token, timing,
+    recordPlaybackMetric("cache-hit");
+    session?.transition("preparing");
+    playCtx = { item, episode, mode, token, timing, session,
       candidates: rankCandidates(cachedUsable, rememberedSource(item, episode), { item, episode }),
       idx: 0, sourceRun: cached.run };
     playCandidate(0, { ...opts, mode, internal: !!opts.internal });
@@ -9045,7 +9143,9 @@ async function autoPlay(item, episode = null, opts = {}) {
     timing.cacheState = persisted.state;
     timing?.mark("discoveryStart"); timing?.mark("firstProvider");
     timing?.mark("firstStream");
-    playCtx = { item, episode, mode, token, timing, candidates: persisted.candidates, idx: 0, sourceRun: run };
+    recordPlaybackMetric("cache-hit");
+    session?.transition("preparing");
+    playCtx = { item, episode, mode, token, timing, session, candidates: persisted.candidates, idx: 0, sourceRun: run };
     playCandidate(0, { ...opts, mode, internal: !!opts.internal });
     if (invoke && persisted.refresh)
       collectCandidates(item, episode, { background: true, playToken: token }).catch(() => {});
@@ -9074,7 +9174,8 @@ async function autoPlay(item, episode = null, opts = {}) {
     : Promise.resolve([]);
   // Sources is available during the cold hunt, with candidates
   // appearing live; the shell never pretends playback started.
-  playCtx = { item, episode, mode, token, timing, candidates: [], idx: 0,
+  recordPlaybackMetric("cache-miss");
+  playCtx = { item, episode, mode, token, timing, session, candidates: [], idx: 0,
     sourceRun: activeCandidateRuns.get(workKey(item, episode)) || lastSourceRun };
   let candidates = [];
   try { candidates = await hunt; }
@@ -9086,10 +9187,15 @@ async function autoPlay(item, episode = null, opts = {}) {
     return;
   }
   if (gen !== autoPlayGen) return; // closed or superseded mid-hunt
-  if (!candidates.length) return openSources(item, episode);
+  if (!candidates.length) {
+    session?.transition("failed", { reason: "no-source" });
+    recordPlaybackMetric("no-source");
+    return openSources(item, episode);
+  }
   // The user may have switched mode during the hunt; that wins.
   const liveMode = playerMode || mode;
-  playCtx = { item, episode, mode: liveMode, token, timing, candidates, idx: 0,
+  session?.transition("preparing");
+  playCtx = { item, episode, mode: liveMode, token, timing, session, candidates, idx: 0,
     sourceRun: activeCandidateRuns.get(workKey(item, episode)) || lastSourceRun };
   playCandidate(0, { ...opts, mode: liveMode, internal: !!opts.internal });
 }
@@ -9113,6 +9219,14 @@ function captureSwitchState() {
   return { seamless: true, freeze, startAt: v.currentTime || 0,
     paused: v.paused, volume: v.volume, muted: v.muted,
     rate: v.playbackRate || 1 };
+}
+// Terminal playback failure, recorded once per Play session:
+// every candidate exhausted (and the fresh hunt, if any, too).
+function recordTerminalFailure(ctx) {
+  if (!ctx || ctx.terminalRecorded) return;
+  ctx.terminalRecorded = true;
+  ctx.session?.transition("failed", { reason: "all-sources-failed" });
+  recordPlaybackMetric("failed");
 }
 function playCandidate(idx, extra = {}) {
   if (playCtx && !allowedContent(playCtx.item)) {
@@ -9151,13 +9265,16 @@ function playCandidate(idx, extra = {}) {
           // identity; the attempt budget is not reset.
           ctx.session?.freshHunt();
           playCandidate(0, { ...extra, noSeamless: true });
-        } else toast(t("allSourcesFailed"), "alert");
+        } else { recordTerminalFailure(ctx); toast(t("allSourcesFailed"), "alert"); }
       }).catch(() => {
-        if (playCtx === ctx && playSessionCurrent(token))
+        if (playCtx === ctx && playSessionCurrent(token)) {
+          recordTerminalFailure(ctx);
           toast(t("allSourcesFailed"), "alert");
+        }
       });
       return;
     }
+    recordTerminalFailure(playCtx);
     toast(t("allSourcesFailed"), "alert"); return;
   }
   // Hard rule: only direct streams ever play, in Mivo's player.
@@ -9170,16 +9287,14 @@ function playCandidate(idx, extra = {}) {
   const c = playCtx.candidates[idx];
   // PlaybackSession: one consistent session across source failures,
   // bounded attempts (no infinite retry loop), position preserved.
-  if (ORCH && !playCtx.session)
-    playCtx.session = new ORCH.PlaybackSession(
-      ORCH.canonicalEpisodeId(playCtx.item, playCtx.episode),
-      { maxAttempts: 20, qualityCap: prefQ(),
-        preferredAudio: settings.dubLang || "original" });
+  if (!playCtx.session)
+    playCtx.session = newPlaySession(playCtx.item, playCtx.episode);
   if (playCtx.session) {
     const claim = playCtx.session.claim(c, { force: !!extra.manual });
     if (!claim.ok) {
       if (claim.reason === "duplicate")
         return playCandidate(idx + 1, extra); // same stream, other label
+      recordTerminalFailure(playCtx);
       toast(t("allSourcesFailed"), "alert");
       return;
     }
@@ -9226,13 +9341,19 @@ function failNext(opts, reason = "unknown") {
     url: failedCand?.url, type: failedCand?.hls ? "hls" : "direct",
     stage: "playback", result: "fail", reason,
     position: $("#p-video")?.currentTime || 0 }));
+  recordPlaybackMetric("failover");
   if (playCtx?.session) {
     const v = $("#p-video");
     playCtx.session.fail(v?.currentTime, v ? {
       paused: v.paused, volume: v.volume, muted: v.muted,
       rate: v.playbackRate || 1,
-      audioLang: settings.dubLang, subLang: settings.subLang } : {});
+      audioLang: settings.dubLang, subLang: settings.subLang } : {},
+      ORCH?.failureReasonCategory
+        ? ORCH.failureReasonCategory(
+            typeof reason === "object" ? reason : { message: reason })
+        : reason);
     if (playCtx.session.attempts >= playCtx.session.policy.maxAttempts) {
+      recordTerminalFailure(playCtx);
       toast(t("allSourcesFailed"), "alert");
       return false;
     }
@@ -9353,6 +9474,7 @@ function closePlayer(keepFs = false, opts = {}) {
     setPlayerFullscreen(false);
   if (!keepFs) {
     autoPlayGen++;
+    playCtx?.session?.complete("user-close");
     playSessions?.invalidate();
     const wasWatch = view === "watch" && nowPlaying;
     const item = watchCtx?.item || nowPlaying?.item;
@@ -9751,6 +9873,19 @@ function renderVideoPlayer(item, url, opts = {}) {
   video.addEventListener("playing", () => { setState("ready"); rememberSource(item, opts.episode, url);
     if (!playRecorded && opts.candidates?.[opts.candIdx]) {
       playRecorded = true;
+      // Confirmed playback (v1.6.5): only a real `playing` event
+      // confirms a source — extraction/URL return never does.
+      // Recovery = confirmed after at least one failover.
+      if (playCtx && opts.token && playCtx.token === opts.token) {
+        const recovered = (playCtx.session?.failovers || 0) > 0;
+        playCtx.session?.confirmPlaying(video.currentTime,
+          opts.timing?.report?.().total ?? (Date.now() - playT0));
+        if (!playCtx.confirmedRecorded) {
+          playCtx.confirmedRecorded = true;
+          recordPlaybackMetric("confirmed", { recovered,
+            ttffMs: opts.timing?.report?.().total ?? (Date.now() - playT0) });
+        }
+      }
       recordServer({ ...opts.candidates[opts.candIdx],
         quality: video.videoHeight ? video.videoHeight + "p" : opts.candidates[opts.candIdx].quality },
         "play-ok", Date.now() - playT0);
@@ -9775,6 +9910,8 @@ function renderVideoPlayer(item, url, opts = {}) {
   video.addEventListener("ended", () => {
     if (endedHandled) return;
     endedHandled = true;
+    if (playCtx && opts.token && playCtx.token === opts.token)
+      playCtx.session?.complete("ended");
     premiumEnded();
     onPlaybackEnded(item, opts);
   });

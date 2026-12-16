@@ -189,6 +189,19 @@
   // ---------- normalized media source model ----------
   // Every adapter result becomes this shape. `label`/`source` are
   // internal diagnostics only; normal UI must not render them.
+  // Track lists arrive as strings, {lang}, {language}, {code} or
+  // {name} depending on the provider; one normalized form out:
+  // lowercase language codes/names, deduped, never invented.
+  function normalizeTrackLanguages(tracks) {
+    const out = [];
+    for (const tr of tracks || []) {
+      const v = typeof tr === "string" ? tr
+        : tr?.lang || tr?.language || tr?.code || tr?.name || "";
+      const code = String(v).trim().toLowerCase();
+      if (code && !out.includes(code)) out.push(code);
+    }
+    return out;
+  }
   function normalizeSource(raw, adapterId) {
     if (!raw || typeof raw.url !== "string" || !/^https?:\/\//i.test(raw.url))
       return null;
@@ -199,18 +212,42 @@
     const kind = "direct";
     const url = raw.url;
     const hls = !!raw.hls || /\.m3u8(\?|$)/i.test(raw.rawUrl || url);
+    const container = hls ? "hls"
+      : /\.mpd(\?|$)/i.test(raw.rawUrl || url) ? "dash"
+      : /\.mp4(\?|$)/i.test(raw.rawUrl || url) ? "mp4"
+      : /\.webm(\?|$)/i.test(raw.rawUrl || url) ? "webm" : "stream";
+    const providerId = adapterId || raw.adapterId || raw.providerId
+      || raw.source || raw.label || "unknown";
+    const audioLanguages = normalizeTrackLanguages(
+      raw.audioLanguages || raw.audioTracks || raw.audio);
+    const subtitleLanguages = normalizeTrackLanguages(
+      raw.subtitleLanguages || raw.subtitleTracks || raw.subtitles);
+    const audioLang = raw.audioLang || audioLanguages[0] || "original";
+    if (!audioLanguages.includes(audioLang)) audioLanguages.unshift(audioLang);
     return {
       ...raw,
-      id: `${adapterId || raw.adapterId || "unknown"}|${url}`,
-      adapterId: adapterId || raw.adapterId || "unknown",
-      kind, url, hls,
-      container: hls ? "hls" : /\.mp4(\?|$)/i.test(raw.rawUrl || url) ? "mp4" : "stream",
+      id: `${providerId}|${url}`,
+      sourceId: raw.sourceId || `${providerId}|${url}`,
+      adapterId: providerId,
+      providerId,
+      providerName: raw.providerName || raw.source || raw.label || providerId,
+      contentId: raw.contentId || null,
+      kind, url, hls, container,
+      protocol: container === "hls" ? "hls" : container === "dash" ? "dash" : "http",
+      formats: [container],
       // Seekability is only known once media metadata loads; do
       // not claim every direct URL supports range seeking.
       seekable: raw.seekable ?? null,
       quality: Number(raw.verifiedQuality) || Number(raw.qualityNum) || 0,
       qualityVerified: !!Number(raw.verifiedQuality),
-      audioLang: raw.audioLang || "original",
+      audioLang, audioLanguages, subtitleLanguages,
+      extractedAt: Number(raw.extractedAt) || Number(raw.foundAt) || null,
+      expiresAt: Number(raw.expiresAt) || null,
+      lastSuccessfulAt: Number(raw.lastSuccessfulAt) || null,
+      reliability: Number.isFinite(Number(raw.reliability))
+        ? Number(raw.reliability) : null,
+      startupLatencyMs: Number(raw.startupLatencyMs) || null,
+      failureCategory: raw.failureCategory || null,
       order: raw.order ?? 99,
       native: !!raw.native,
     };
@@ -518,16 +555,55 @@
       this.current = null;
       this.downgraded = false;
       this.history = [];
+      // Unified failover state machine (v1.6.5): one explicit
+      // phase per session (this.state stays the player-state
+      // object fail() carries across switches), so diagnostics and metrics never have
+      // to infer "playing" from a URL merely existing. A source
+      // is only confirmed when confirmPlaying() fires (real
+      // `playing` event), never at extraction/selection time.
+      this.phase = "discovering";
+      this.confirmed = false;
+      this.failovers = 0;
+      this.failureCategories = {};
+      this.startedAt = Date.now();
+      this.firstFrameMs = null;
+    }
+    transition(state, meta = {}) {
+      const STATES = ["discovering", "preparing", "validating",
+        "starting", "playing", "recovering", "completed", "failed"];
+      if (!STATES.includes(state) || this.phase === state) return this.phase;
+      // Terminal states are sticky: a late event from a dead
+      // attempt must not resurrect a finished/failed session.
+      if (this.phase === "completed" || this.phase === "failed")
+        return this.phase;
+      this.phase = state;
+      this.history.push({ event: "state", state, ...meta });
+      return this.phase;
+    }
+    confirmPlaying(positionSec, ttffMs) {
+      this.confirmed = true;
+      if (Number.isFinite(positionSec) && positionSec > 0)
+        this.positionSec = positionSec;
+      if (this.firstFrameMs == null && Number.isFinite(ttffMs))
+        this.firstFrameMs = Math.max(0, Math.round(ttffMs));
+      this.transition("playing");
+      return this.phase;
+    }
+    complete(reason = "ended") {
+      this.transition("completed", { reason });
+      return this.phase;
     }
     // Pick the next source to try, or null when exhausted/bounded.
     next(sources) {
       if (this.attempts >= this.policy.maxAttempts) {
         this.history.push({ event: "exhausted", reason: "max-attempts" });
+        this.transition("failed", { reason: "max-attempts" });
         return null;
       }
       const pick = selectSource(sources, this.policy, this.score, this.tried);
       if (!pick) {
         this.history.push({ event: "exhausted", reason: "no-sources" });
+        this.transition("failed", { reason: "no-sources" });
         return null;
       }
       this.attempts++;
@@ -537,6 +613,7 @@
       this.history.push({ event: "select", adapterId: pick.source.adapterId,
         kind: pick.source.kind, quality: pick.source.quality,
         attempt: this.attempts, downgraded: pick.downgraded });
+      this.transition(this.attempts > 1 ? "recovering" : "starting");
       return pick;
     }
     // The single authority for attempts in the real playCandidate
@@ -564,6 +641,8 @@
       this.history.push({ event: "select", adapterId: source.adapterId,
         kind: source.kind, quality: source.quality,
         attempt: this.attempts, generation: this.generation });
+      this.transition(this.attempts > 1 && !opts.force
+        ? "recovering" : "starting");
       return { ok: true, attempt: this.attempts };
     }
     freshHunt() {
@@ -574,17 +653,26 @@
     // A source failed mid-playback: remember where we were so the
     // replacement resumes at the same position with the same
     // pause/volume/rate/audio/subtitle state.
-    fail(positionSec, state = {}) {
+    fail(positionSec, state = {}, category = "unknown") {
       if (Number.isFinite(positionSec) && positionSec > 0)
         this.positionSec = positionSec;
       if (state && typeof state === "object")
         this.state = { ...this.state, ...state };
+      const cat = String(category || "unknown").slice(0, 40);
+      this.failureCategories[cat] = (this.failureCategories[cat] || 0) + 1;
+      this.failovers++;
       this.history.push({ event: "fail", adapterId: this.current?.adapterId,
-        atSec: Math.round(this.positionSec) });
+        category: cat, atSec: Math.round(this.positionSec) });
       this.current = null;
+      this.transition(this.attempts >= this.policy.maxAttempts
+        ? "failed" : "recovering", { category: cat });
     }
     diagnostics() {
-      return { mediaId: this.mediaId, attempts: this.attempts,
+      return { mediaId: this.mediaId, phase: this.phase,
+        confirmed: this.confirmed, failovers: this.failovers,
+        failureCategories: { ...this.failureCategories },
+        firstFrameMs: this.firstFrameMs,
+        attempts: this.attempts,
         maxAttempts: this.policy.maxAttempts,
         current: this.current ? { adapterId: this.current.adapterId,
           kind: this.current.kind, container: this.current.container,
@@ -1552,7 +1640,14 @@
       } catch { return ""; } })(),
       quality: Number(c.verifiedQuality) || Number(c.qualityNum) || 0,
       audioLang: c.audioLang || "original",
+      audioLanguages: normalizeTrackLanguages(
+        c.audioLanguages || c.audioTracks),
+      subtitleLanguages: normalizeTrackLanguages(
+        c.subtitleLanguages || c.subtitleTracks || c.subtitles),
+      providerId: c.providerId || c.adapterId || c.source || null,
+      contentId: c.contentId || null,
       container: c.container || (c.hls ? "hls" : "stream"),
+      protocol: c.protocol || (c.hls ? "hls" : "http"),
       order: c.order ?? 99,
       foundAt: c.foundAt || null,
       expiresAt: candidateExpiry(c),
@@ -2066,6 +2161,138 @@
       + ` ms=${num(a.ms)} position=${num(a.position)}`;
   }
 
+  // ---------- unified playback engine support (v1.6.5) ----------
+  // Full-stack error diagnostic for global error/rejection
+  // handlers: the recurring "Assignment to constant variable"
+  // reached the log with no stack, so the throwing line was
+  // unfindable. Query strings are stripped from every URL in the
+  // text — a signed stream URL must never land in crash.log.
+  const stripUrlQueries = (s) => String(s || "")
+    .replace(/(https?:\/\/[^\s"'()]+?)\?[^\s"'()]*/gi, "$1");
+  function formatErrorDiagnostic(kind, err) {
+    const name = err?.name || "Error";
+    const message = err?.message || String(err ?? "unknown");
+    const stack = err?.stack && !String(err.stack).includes(message)
+      ? `${name}: ${message}\n${err.stack}` : (err?.stack || `${name}: ${message}`);
+    return stripUrlQueries(`${kind}: ${stack}`).slice(0, 2400);
+  }
+  // Bounded task pool with in-flight deduplication: the same embed
+  // page handed back by three providers is extracted ONCE (the
+  // hunt used to fire one extractor per copy, burning the 40-cap
+  // and the connection). Queued work honours an AbortSignal /
+  // isCancelled check before it starts; a running task is never
+  // double-released. Stats make the saving measurable.
+  function createDedupedTaskPool(opts = {}) {
+    const concurrency = Math.max(1, opts.concurrency ?? 4);
+    let active = 0;
+    const queue = [];
+    const inFlight = new Map();
+    const stats = { started: 0, deduped: 0, cancelled: 0, completed: 0 };
+    const pump = () => {
+      while (active < concurrency && queue.length) {
+        const job = queue.shift();
+        if (job.cancelled()) {
+          stats.cancelled++;
+          inFlight.delete(job.key);
+          job.resolve(null);
+          continue;
+        }
+        active++; stats.started++;
+        Promise.resolve().then(job.fn).then(
+          (v) => { stats.completed++; job.resolve(v); },
+          () => { stats.completed++; job.resolve(null); },
+        ).finally(() => {
+          active--;
+          if (inFlight.get(job.key) === job.promise)
+            inFlight.delete(job.key);
+          pump();
+        });
+      }
+    };
+    return {
+      stats: () => ({ ...stats, active, queued: queue.length }),
+      run(key, fn, runOpts = {}) {
+        const k = String(key || "");
+        if (k && inFlight.has(k)) { stats.deduped++; return inFlight.get(k); }
+        let resolve;
+        const promise = new Promise((r) => { resolve = r; });
+        const job = { key: k, fn, resolve, promise,
+          cancelled: () => !!(runOpts.signal?.aborted
+            || runOpts.isCancelled?.()) };
+        if (k) inFlight.set(k, promise);
+        queue.push(job);
+        pump();
+        return promise;
+      },
+    };
+  }
+  // Persistent aggregate playback metrics (local only): success /
+  // no-source / cache-hit rates, failover recovery, extraction
+  // outcomes and median TTFF from real sessions. Pure model —
+  // the app persists the returned object; corrupt/legacy input
+  // sanitizes to a clean v1 record instead of throwing at boot.
+  const PLAYBACK_METRICS_VERSION = 1;
+  const emptyPlaybackMetrics = () => ({ v: PLAYBACK_METRICS_VERSION,
+    sessions: 0, confirmed: 0, failed: 0, noSource: 0,
+    cacheHits: 0, cacheMisses: 0, failovers: 0, recovered: 0,
+    extractOk: 0, extractFail: 0, candidates: 0, providers: 0,
+    ttffSamples: [], updatedAt: null });
+  function sanitizePlaybackMetrics(raw) {
+    const out = emptyPlaybackMetrics();
+    if (!raw || typeof raw !== "object") return out;
+    for (const k of Object.keys(out)) {
+      if (k === "v" || k === "ttffSamples" || k === "updatedAt") continue;
+      const n = Number(raw[k]);
+      if (Number.isFinite(n) && n > 0) out[k] = Math.floor(n);
+    }
+    out.ttffSamples = (Array.isArray(raw.ttffSamples) ? raw.ttffSamples : [])
+      .filter((n) => Number.isFinite(Number(n)) && Number(n) >= 0)
+      .map((n) => Math.round(Number(n))).slice(-100);
+    out.updatedAt = Number(raw.updatedAt) || null;
+    return out;
+  }
+  function recordPlaybackMetric(raw, event, data = {}, now = Date.now()) {
+    const m = sanitizePlaybackMetrics(raw);
+    const add = (k, n = 1) => { m[k] += Math.max(0, Number(n) || 0); };
+    switch (event) {
+      case "session": add("sessions"); break;
+      case "cache-hit": add("cacheHits"); break;
+      case "cache-miss": add("cacheMisses"); break;
+      case "confirmed":
+        add("confirmed");
+        if (data.recovered) add("recovered");
+        if (Number.isFinite(Number(data.ttffMs)) && data.ttffMs != null) {
+          m.ttffSamples.push(Math.max(0, Math.round(Number(data.ttffMs))));
+          m.ttffSamples = m.ttffSamples.slice(-100);
+        }
+        break;
+      case "failed": add("failed"); break;
+      case "no-source": add("noSource"); add("failed"); break;
+      case "failover": add("failovers"); break;
+      case "extract-ok": add("extractOk"); break;
+      case "extract-fail": add("extractFail"); break;
+      case "discovery":
+        add("candidates", data.candidates); add("providers", data.providers);
+        break;
+      default: return m;
+    }
+    m.updatedAt = now;
+    return m;
+  }
+  function summarizePlaybackMetrics(raw) {
+    const m = sanitizePlaybackMetrics(raw);
+    const rate = (a, b) => b > 0 ? Math.round((a / b) * 1000) / 1000 : null;
+    const sorted = [...m.ttffSamples].sort((a, b) => a - b);
+    return { ...m,
+      playbackSuccessRate: rate(m.confirmed, m.sessions),
+      noSourceRate: rate(m.noSource, m.sessions),
+      cacheHitRate: rate(m.cacheHits, m.cacheHits + m.cacheMisses),
+      extractionSuccessRate: rate(m.extractOk, m.extractOk + m.extractFail),
+      failoverRecoveryRate: rate(m.recovered, m.failovers),
+      medianTtffMs: sorted.length
+        ? sorted[Math.floor(sorted.length / 2)] : null };
+  }
+
   return { canonicalMediaId, canonicalEpisodeId, dedupeMedia,
     adultContentReason, isAdultContent, filterAdultContent,
     isAdultPlugin, isAdultCandidate,
@@ -2099,5 +2326,9 @@
     providerReliability, planServerTiers, serverMemoryDiagnostics,
     arabicTokens, arabicTitleMatches, arabicQueryVariants,
     formatLabel, playerFullscreenPlan,
-    failureReasonCategory, sourceAttemptLine };
+    failureReasonCategory, sourceAttemptLine,
+    normalizeTrackLanguages, formatErrorDiagnostic,
+    createDedupedTaskPool, PLAYBACK_METRICS_VERSION,
+    sanitizePlaybackMetrics, recordPlaybackMetric,
+    summarizePlaybackMetrics };
 });
