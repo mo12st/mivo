@@ -366,3 +366,42 @@ test("nextEpisodeOf crosses seasons, null at the end", () => {
   assert.equal(O.nextEpisodeOf(eps, 9, 9), null);
   assert.equal(O.nextEpisodeOf([], 1, 1), null);
 });
+
+test("anime vs animation: only Japanese animation is anime", () => {
+  const anim = (extra) => ({ id: "tt1", genres: ["Animation", "Comedy"], ...extra });
+  // Verified anime: Japan primary, AniList/MAL identity, Japanese audio.
+  assert.equal(O.animationKind(anim({ country: "Japan" })), "anime");
+  assert.equal(O.animationKind(anim({ country: "Japan, United States" })), "anime");
+  assert.equal(O.animationKind({ id: "anilist:21", genres: ["Action"] }), "anime");
+  assert.equal(O.animationKind(anim({ language: "Japanese" })), "anime");
+  // Western cartoons and other countries' animation are Animation.
+  assert.equal(O.animationKind(anim({ country: "United States" })), "animation");
+  assert.equal(O.animationKind(anim({ country: "United States, France, Japan" })), "animation");
+  assert.equal(O.animationKind(anim({ country: "China" })), "animation");
+  assert.equal(O.animationKind(anim({ country: "South Korea" })), "animation");
+  // No origin proof: Animation, never guessed into the Anime section.
+  assert.equal(O.animationKind(anim({})), "animation");
+  // Live action is neither.
+  assert.equal(O.animationKind({ id: "tt2", genres: ["Drama"], country: "Japan" }), null);
+  assert.equal(O.isAnimeWork(anim({ country: "Japan" })), true);
+  assert.equal(O.isAnimationWork(anim({ country: "United States" })), true);
+  assert.equal(O.isAnimatedWork(anim({ country: "United States" })), true);
+});
+
+test("nav stack: back returns to the previous page, no duplicates, bounded", () => {
+  let s = [];
+  s = O.navPush(s, { key: "discover|anime", scroll: 900 });
+  s = O.navPush(s, { key: "details|tt1", scroll: 0 });
+  // Re-entering the same page replaces the top (fresh scroll), it
+  // does not stack a second copy Back would land on again.
+  s = O.navPush(s, { key: "details|tt1", scroll: 1400 });
+  assert.equal(s.length, 2);
+  assert.equal(s.at(-1).scroll, 1400);
+  assert.equal(s.pop().key, "details|tt1");
+  assert.equal(s.pop().key, "discover|anime");
+  assert.equal(s.length, 0);
+  let big = [];
+  for (let i = 0; i < 80; i++) big = O.navPush(big, { key: "p" + i });
+  assert.equal(big.length, 60);
+  assert.equal(big[0].key, "p20");
+});

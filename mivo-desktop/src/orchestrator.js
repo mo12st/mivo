@@ -444,6 +444,57 @@
       .filter((g) => g.items.length);
   }
 
+  // ---------- anime vs animation ----------
+  // Anime is Japanese animation; every other animated work (South
+  // Park, Rick and Morty, Pixar, donghua, aeni…) is Animation and
+  // belongs in its own section, never in Anime. The old test —
+  // genre includes Animation — put western cartoons in the Anime
+  // tab, the home Anime rail and My Anime Library. Classification
+  // needs proof of Japanese origin: an AniList/MAL identity, Japan
+  // as the primary (first) production country, Japanese as the
+  // original language with no conflicting country, or native/
+  // romaji titles from AniList. A later co-production credit does
+  // not make a western cartoon anime (The Grinch: US, France,
+  // Japan). Animated works with no origin data at all classify as
+  // Animation, not Anime: the Anime section only shows verified
+  // anime, and the work stays findable under Animation.
+  function animationKind(item) {
+    if (!item) return null;
+    const id = String(item.id || "");
+    if (/^(anilist|mal):\d+$/.test(id) || item.mal_id) return "anime";
+    const animated = (item.genres || [])
+      .some((g) => String(g).trim().toLowerCase() === "animation");
+    if (!animated) return null;
+    const countries = String(item.country || "").split(",")
+      .map((c) => c.trim().toLowerCase()).filter(Boolean);
+    const japanese = /japanese|日本語|^ja$/i.test(String(item.language || ""));
+    if (countries[0] === "japan") return "anime";
+    if (!countries.length && (japanese || item.nativeTitle || item.romajiTitle))
+      return "anime";
+    return "animation";
+  }
+  const isAnimeWork = (item) => animationKind(item) === "anime";
+  const isAnimationWork = (item) => animationKind(item) === "animation";
+  const isAnimatedWork = (item) => animationKind(item) !== null;
+
+  // ---------- back-navigation stack ----------
+  // Entries are opaque page snapshots owned by the UI; the stack
+  // policy is pure: consecutive duplicates (same key) replace the
+  // top instead of stacking — re-entering the watch page from mini
+  // or re-rendering must not make Back land on the same page twice
+  // — and the stack is bounded so a long session cannot grow it
+  // without limit. Back pops the previous page; it never invents
+  // a Home/Discover landing.
+  function navPush(stack, entry, cap = 60) {
+    const out = [...(stack || [])];
+    if (!entry) return out;
+    if (out.length && entry.key && out[out.length - 1].key === entry.key)
+      out[out.length - 1] = entry;
+    else out.push(entry);
+    while (out.length > cap) out.shift();
+    return out;
+  }
+
   // ---------- anime library / filter model ----------
   const ANIME_LIB_STATUSES = ["watching","completed","planning","hold","dropped"];
   const animeLibStatus = (v) => ANIME_LIB_STATUSES.includes(v) ? v : null;
@@ -636,6 +687,7 @@
 
 
   return { canonicalMediaId, canonicalEpisodeId, dedupeMedia,
+    animationKind, isAnimeWork, isAnimationWork, isAnimatedWork, navPush,
     ANIME_LIB_STATUSES, animeLibStatus, animeMatches, sortAnime,
     seasonsOf, seasonSummary, seasonIndexEntry, isDerivedSeason,
     expandSeasonEntries, dedupeCatalogEntries, relationKind, isSeasonRelation,

@@ -157,8 +157,12 @@ async function catalogHome(onRail) {
   await Promise.all(specs.map(async ([title, args]) => {
     try {
       const data = await fetchJsonLogged(catalogUrl(args), "home " + title);
-      const items = (data.metas || []).map(cinemetaItem)
-        .filter((i) => i?.poster_url).slice(0, 12);
+      let items = (data.metas || []).map(cinemetaItem)
+        .filter((i) => i?.poster_url);
+      // The Animation-genre page mixes anime with western cartoons;
+      // the Anime rail keeps verified Japanese anime only.
+      if (title === "Anime") items = items.filter((i) => isAnime(i));
+      items = items.slice(0, 12);
       if (items.length) { const rail={ title, items }; rails.push(rail); try{ await onRail?.(rail); }catch{} }
     } catch { /* rail skipped; others may succeed */ }
   }));
@@ -295,11 +299,11 @@ const ic = (n, c = "") => `<svg class="i ${FILL.has(n) ? "f" : ""} ${c}" viewBox
 // ---------- i18n ----------
 const STR = {
   en: {
-    home:"Home",discover:"Discover",movies:"Movies",tv:"TV Shows",anime:"Anime",library:"Library",history:"History",downloads:"Downloads",extensions:"Extensions",settings:"Settings",
+    home:"Home",discover:"Discover",movies:"Movies",tv:"TV Shows",anime:"Anime",animation:"Animation",library:"Library",history:"History",downloads:"Downloads",extensions:"Extensions",settings:"Settings",
     guest:"Guest",localProfile:"Local profile",profile:"Profile",profileSub:"Your Google account, lists and viewing stats in one place.",moviesWatched:"Movies watched",seriesWatched:"Series watched",finishedTitles:"Finished",yourLists:"Your lists",recentHistory:"Recent history",profileLocalNote:"Lists and stats live on this PC and are shown under your Google profile.",profileGuestBody:"Sign in with Google and this page becomes your profile — your avatar and name, with your lists and stats under them.",searchPh:"Search movies, shows, anime…",featured:"Featured",
     watchNow:"Watch Now",moreDetails:"More Details",addLib:"Add to Library",inLib:"In Library",seeAll:"See all",
     trending:"Trending Now",popMovies:"Popular Movies",popTv:"Popular TV Shows",animeColl:"Anime Collection",recent:"Recently Added",recommended:"Recommended For You",contWatch:"Continue Watching",
-    discoverSub:"Search the entire catalogue, then narrow it down.",moviesSub:"Browse the full catalogue of movies.",tvSub:"Browse the full catalogue of TV shows.",animeSub:"Browse the full catalogue of anime.",
+    discoverSub:"Search the entire catalogue, then narrow it down.",moviesSub:"Browse the full catalogue of movies.",tvSub:"Browse the full catalogue of TV shows.",animeSub:"Japanese anime only — western cartoons live under Animation.",animationSub:"Animated movies and shows from outside Japan — anime has its own section.",
     all:"All",genre:"Genre",filter:"Filter",anyYear:"Any year",before2023:"Before 2023",anyRating:"Any rating",mostPop:"Most popular",topRated:"Top rated",newest:"Newest",az:"A–Z",reset:"Reset",
     titles:(n)=>`${n} title${n===1?"":"s"}`,noMatch:"No titles match",noMatchBody:"Try removing a filter or searching for something different.",clearFilters:"Clear all filters",
     back:"Back",cast:"Cast",moreLike:"More Like This",details:"Details",type:"Type",year:"Year",runtime:"Runtime",genres:"Genres",rating:"Rating",
@@ -472,11 +476,11 @@ const STR = {
     rails:{"Trending Movies":"Trending Movies","Trending Series":"Trending Series",Anime:"Anime","Action Movies":"Action Movies","Drama Series":"Drama Series","Comedy Movies":"Comedy Movies","Horror Movies":"Horror Movies","Sci-Fi Movies":"Sci-Fi Movies","Thriller Movies":"Thriller Movies","Romance Movies":"Romance Movies","Animation Movies":"Animation Movies","Comedy Series":"Comedy Series","Crime Movies":"Crime Movies","Adventure Movies":"Adventure Movies","Family Movies":"Family Movies","Crime Series":"Crime Series","Horror Series":"Horror Series","Sci-Fi Series":"Sci-Fi Series","Romance Series":"Romance Series","Thriller Series":"Thriller Series"},
   },
   ar: {
-    home:"الرئيسية",discover:"استكشف",movies:"أفلام",tv:"مسلسلات",anime:"أنمي",library:"المكتبة",history:"السجل",downloads:"التنزيلات",extensions:"الإضافات",settings:"الإعدادات",
+    home:"الرئيسية",discover:"استكشف",movies:"أفلام",tv:"مسلسلات",anime:"أنمي",animation:"رسوم متحركة",library:"المكتبة",history:"السجل",downloads:"التنزيلات",extensions:"الإضافات",settings:"الإعدادات",
     guest:"ضيف",localProfile:"ملف محلي",profile:"الملف الشخصي",profileSub:"حساب جوجل وقوائمك وإحصائيات مشاهدتك في مكان واحد.",moviesWatched:"أفلام شاهدتها",seriesWatched:"مسلسلات شاهدتها",finishedTitles:"خلّصتها",yourLists:"قوائمك",recentHistory:"آخر مشاهداتك",profileLocalNote:"القوائم والإحصائيات محفوظة على الجهاز ده وبتظهر تحت بروفايل جوجل بتاعك.",profileGuestBody:"سجّل دخول بجوجل والصفحة دي تبقى بروفايلك — صورتك واسمك، وتحتاهم قوائمك وإحصائياتك.",searchPh:"ابحث عن أفلام ومسلسلات وأنمي…",featured:"مميز",
     watchNow:"شاهد الآن",moreDetails:"مزيد من التفاصيل",addLib:"أضف إلى المكتبة",inLib:"في المكتبة",seeAll:"عرض الكل",
     trending:"الأكثر رواجًا",popMovies:"أفلام شائعة",popTv:"مسلسلات شائعة",animeColl:"مجموعة الأنمي",recent:"أضيف حديثًا",recommended:"مقترح لك",contWatch:"متابعة المشاهدة",
-    discoverSub:"ابحث في الكتالوج كله وبعدين ضيّق النتائج.",moviesSub:"تصفح كتالوج الأفلام كله.",tvSub:"تصفح كتالوج المسلسلات كله.",animeSub:"تصفح كتالوج الأنمي كله.",
+    discoverSub:"ابحث في الكتالوج كله وبعدين ضيّق النتائج.",moviesSub:"تصفح كتالوج الأفلام كله.",tvSub:"تصفح كتالوج المسلسلات كله.",animeSub:"أنمي ياباني بس — الكرتون الغربي في قسم الرسوم المتحركة.",animationSub:"أفلام ومسلسلات رسوم متحركة من بره اليابان — الأنمي ليه قسمه لوحده.",
     all:"الكل",genre:"النوع",filter:"تصفية",anyYear:"أي سنة",before2023:"قبل 2023",anyRating:"أي تقييم",mostPop:"الأكثر شعبية",topRated:"الأعلى تقييمًا",newest:"الأحدث",az:"أ–ي",reset:"إعادة تعيين",
     titles:(n)=>`${n} عنوان`,noMatch:"لا توجد عناوين مطابقة",noMatchBody:"جرّب تشيل تصفية أو تبحث عن حاجة تانية.",clearFilters:"مسح كل التصفية",
     back:"رجوع",cast:"طاقم التمثيل",moreLike:"أعمال مشابهة",details:"التفاصيل",type:"النوع",year:"السنة",runtime:"المدة",genres:"الأنواع",rating:"التقييم",
@@ -666,10 +670,10 @@ const DEFAULT_GOOGLE_CLIENT_SECRET = ["GOCSPX-J", "AFkMjwGg", "3UrtbsvL", "FYFdt
 // Extra interface languages: core chrome/navigation/player strings.
 // Anything not translated here falls back to English in t() — never
 // a raw key. Arabic stays the only RTL language.
-STR.fr = { home:"Accueil",discover:"Découvrir",movies:"Films",tv:"Séries",anime:"Anime",library:"Bibliothèque",history:"Historique",downloads:"Téléchargements",extensions:"Extensions",settings:"Réglages",guest:"Invité",localProfile:"Profil local",profile:"Profil",searchPh:"Rechercher films, séries, anime…",featured:"À la une",watchNow:"Regarder",moreDetails:"Plus de détails",addLib:"Ajouter à la bibliothèque",inLib:"Dans la bibliothèque",seeAll:"Tout voir",trending:"Tendances",popMovies:"Films populaires",popTv:"Séries populaires",animeColl:"Collection anime",recent:"Ajouts récents",recommended:"Recommandé pour vous",contWatch:"Continuer à regarder",back:"Retour",play:"Lecture",watchTrailer:"Bande-annonce",playTrailer:"Lire la bande-annonce",favorite:"Favori",myList:"Ma liste",watchlist:"À regarder",favorites:"Favoris",overview:"Aperçu",details:"Détails",episodes:"Épisodes",season:(n)=>n===0?"Spéciaux":`Saison ${n}`,episodeN:(n)=>`Épisode ${n}`,movie:"Film",series:"Série",download:"Télécharger",cancel:"Annuler",retry:"Réessayer",loading:"Chargement…",audioSubs:"Audio et sous-titres",audio:"Audio / Doublage",subtitles:"Sous-titres",dubOriginal:"Audio original",subOff:"Désactivé",readyChecking:"Vérification des sources…",readyReady:"Prêt à lire",readyNone:"Aucun flux pour l'instant",readyStreams:(n)=>`${n} flux`,readyBest:(q)=>`meilleur ${q}p`,readyFor:(l)=>`Pour ${l}`,egyptianMovies:"Films égyptiens",egyptianSeries:"Séries égyptiennes",dubbingLabel:"Doublage",dubChecking:"vérification…",dubOnlyOriginal:"audio original uniquement",dubAvailable:"disponible",nextServer:"Serveur suivant",sources:"Sources",skipIntro:"Passer l'intro",skipRecap:"Passer le résumé",skipEnding:"Passer le générique",ifaceLang:"Langue de l'interface",ifaceLangBody:"L'arabe passe toute l'interface de droite à gauche.",general:"Général",playback:"Lecture",language:"Langue",about:"À propos",moreLike:"Titres similaires",castCrew:"Personnages et casting",trailersExtras:"Bandes-annonces et bonus",watchedList:"Vu",markWatched:"Marquer comme vu",notInterested:"Pas intéressé",resume:"Reprendre",remove:"Retirer",all:"Tout",genre:"Genre",anyYear:"Toute année",anyRating:"Toute note",mostPop:"Plus populaires",topRated:"Mieux notés",newest:"Plus récents",reset:"Réinitialiser",titles:(n)=>`${n} titre${n===1?"":"s"}`,noMatch:"Aucun titre ne correspond",clearFilters:"Effacer les filtres",rails:{} };
-STR.es = { home:"Inicio",discover:"Descubrir",movies:"Películas",tv:"Series",anime:"Anime",library:"Biblioteca",history:"Historial",downloads:"Descargas",extensions:"Extensiones",settings:"Ajustes",guest:"Invitado",localProfile:"Perfil local",profile:"Perfil",searchPh:"Buscar películas, series, anime…",featured:"Destacado",watchNow:"Ver ahora",moreDetails:"Más detalles",addLib:"Añadir a la biblioteca",inLib:"En la biblioteca",seeAll:"Ver todo",trending:"Tendencias",popMovies:"Películas populares",popTv:"Series populares",animeColl:"Colección de anime",recent:"Añadido recientemente",recommended:"Recomendado para ti",contWatch:"Seguir viendo",back:"Atrás",play:"Reproducir",watchTrailer:"Ver tráiler",playTrailer:"Reproducir tráiler",favorite:"Favorito",myList:"Mi lista",watchlist:"Por ver",favorites:"Favoritos",overview:"Resumen",details:"Detalles",episodes:"Episodios",season:(n)=>n===0?"Especiales":`Temporada ${n}`,episodeN:(n)=>`Episodio ${n}`,movie:"Película",series:"Serie",download:"Descargar",cancel:"Cancelar",retry:"Reintentar",loading:"Cargando…",audioSubs:"Audio y subtítulos",audio:"Audio / Doblaje",subtitles:"Subtítulos",dubOriginal:"Audio original",subOff:"Desactivado",readyChecking:"Comprobando fuentes…",readyReady:"Listo para reproducir",readyNone:"Aún no hay transmisión",readyStreams:(n)=>`${n} transmisión${n===1?"":"es"}`,readyBest:(q)=>`mejor ${q}p`,readyFor:(l)=>`Para ${l}`,egyptianMovies:"Películas egipcias",egyptianSeries:"Series egipcias",dubbingLabel:"Doblaje",dubChecking:"comprobando…",dubOnlyOriginal:"solo audio original",dubAvailable:"disponible",nextServer:"Servidor siguiente",sources:"Fuentes",skipIntro:"Saltar intro",skipRecap:"Saltar resumen",skipEnding:"Saltar final",ifaceLang:"Idioma de la interfaz",ifaceLangBody:"El árabe cambia toda la interfaz a derecha a izquierda.",general:"General",playback:"Reproducción",language:"Idioma",about:"Acerca de",moreLike:"Más como esto",castCrew:"Personajes y reparto",trailersExtras:"Tráileres y extras",watchedList:"Visto",markWatched:"Marcar como visto",notInterested:"No me interesa",resume:"Continuar",remove:"Quitar",all:"Todo",genre:"Género",anyYear:"Cualquier año",anyRating:"Cualquier nota",mostPop:"Más populares",topRated:"Mejor valorados",newest:"Más recientes",reset:"Restablecer",titles:(n)=>`${n} título${n===1?"":"s"}`,noMatch:"Ningún título coincide",clearFilters:"Borrar filtros",rails:{} };
-STR.de = { home:"Start",discover:"Entdecken",movies:"Filme",tv:"Serien",anime:"Anime",library:"Bibliothek",history:"Verlauf",downloads:"Downloads",extensions:"Erweiterungen",settings:"Einstellungen",guest:"Gast",localProfile:"Lokales Profil",profile:"Profil",searchPh:"Filme, Serien, Anime suchen…",featured:"Empfohlen",watchNow:"Jetzt ansehen",moreDetails:"Mehr Details",addLib:"Zur Bibliothek",inLib:"In der Bibliothek",seeAll:"Alle ansehen",trending:"Im Trend",popMovies:"Beliebte Filme",popTv:"Beliebte Serien",animeColl:"Anime-Sammlung",recent:"Neu hinzugefügt",recommended:"Für dich empfohlen",contWatch:"Weiter ansehen",back:"Zurück",play:"Abspielen",watchTrailer:"Trailer ansehen",playTrailer:"Trailer abspielen",favorite:"Favorit",myList:"Meine Liste",watchlist:"Merkliste",favorites:"Favoriten",overview:"Übersicht",details:"Details",episodes:"Episoden",season:(n)=>n===0?"Specials":`Staffel ${n}`,episodeN:(n)=>`Episode ${n}`,movie:"Film",series:"Serie",download:"Herunterladen",cancel:"Abbrechen",retry:"Erneut versuchen",loading:"Laden…",audioSubs:"Audio & Untertitel",audio:"Audio / Synchronisation",subtitles:"Untertitel",dubOriginal:"Originalton",subOff:"Aus",readyChecking:"Quellen werden geprüft…",readyReady:"Bereit zum Abspielen",readyNone:"Noch kein Stream gefunden",readyStreams:(n)=>`${n} Stream${n===1?"":"s"}`,readyBest:(q)=>`bestes ${q}p`,readyFor:(l)=>`Für ${l}`,egyptianMovies:"Ägyptische Filme",egyptianSeries:"Ägyptische Serien",dubbingLabel:"Synchronisation",dubChecking:"wird geprüft…",dubOnlyOriginal:"nur Originalton gefunden",dubAvailable:"verfügbar",nextServer:"Nächster Server",sources:"Quellen",skipIntro:"Intro überspringen",skipRecap:"Rückblick überspringen",skipEnding:"Abspann überspringen",ifaceLang:"Oberflächensprache",ifaceLangBody:"Arabisch stellt die ganze Oberfläche auf Rechts-nach-Links um.",general:"Allgemein",playback:"Wiedergabe",language:"Sprache",about:"Info",moreLike:"Ähnliche Titel",castCrew:"Figuren & Besetzung",trailersExtras:"Trailer & Extras",watchedList:"Gesehen",markWatched:"Als gesehen markieren",notInterested:"Nicht interessiert",resume:"Fortsetzen",remove:"Entfernen",all:"Alle",genre:"Genre",anyYear:"Jedes Jahr",anyRating:"Jede Bewertung",mostPop:"Beliebteste",topRated:"Bestbewertet",newest:"Neueste",reset:"Zurücksetzen",titles:(n)=>`${n} Titel`,noMatch:"Keine Treffer",clearFilters:"Filter löschen",rails:{} };
-STR.tr = { home:"Ana Sayfa",discover:"Keşfet",movies:"Filmler",tv:"Diziler",anime:"Anime",library:"Kütüphane",history:"Geçmiş",downloads:"İndirilenler",extensions:"Eklentiler",settings:"Ayarlar",guest:"Misafir",localProfile:"Yerel profil",profile:"Profil",searchPh:"Film, dizi, anime ara…",featured:"Öne Çıkan",watchNow:"Şimdi İzle",moreDetails:"Daha Fazla Ayrıntı",addLib:"Kütüphaneye Ekle",inLib:"Kütüphanede",seeAll:"Tümünü Gör",trending:"Gündemdekiler",popMovies:"Popüler Filmler",popTv:"Popüler Diziler",animeColl:"Anime Koleksiyonu",recent:"Yeni Eklenenler",recommended:"Senin İçin Önerilenler",contWatch:"İzlemeye Devam Et",back:"Geri",play:"Oynat",watchTrailer:"Fragmanı İzle",playTrailer:"Fragmanı Oynat",favorite:"Favori",myList:"Listem",watchlist:"İzleme Listesi",favorites:"Favoriler",overview:"Genel Bakış",details:"Ayrıntılar",episodes:"Bölümler",season:(n)=>n===0?"Özel Bölümler":`Sezon ${n}`,episodeN:(n)=>`Bölüm ${n}`,movie:"Film",series:"Dizi",download:"İndir",cancel:"İptal",retry:"Tekrar Dene",loading:"Yükleniyor…",audioSubs:"Ses ve Altyazı",audio:"Ses / Dublaj",subtitles:"Altyazı",dubOriginal:"Orijinal ses",subOff:"Kapalı",readyChecking:"Kaynaklar kontrol ediliyor…",readyReady:"Oynatmaya hazır",readyNone:"Henüz yayın bulunamadı",readyStreams:(n)=>`${n} yayın`,readyBest:(q)=>`en iyi ${q}p`,readyFor:(l)=>`${l} için`,egyptianMovies:"Mısır Filmleri",egyptianSeries:"Mısır Dizileri",dubbingLabel:"Dublaj",dubChecking:"kontrol ediliyor…",dubOnlyOriginal:"yalnızca orijinal ses bulundu",dubAvailable:"mevcut",nextServer:"Sonraki sunucu",sources:"Kaynaklar",skipIntro:"İntroyu Atla",skipRecap:"Özeti Atla",skipEnding:"Kapanışı Atla",ifaceLang:"Arayüz dili",ifaceLangBody:"Arapça tüm arayüzü sağdan sola yapar.",general:"Genel",playback:"Oynatma",language:"Dil",about:"Hakkında",moreLike:"Benzerleri",castCrew:"Karakterler ve Oyuncular",trailersExtras:"Fragmanlar ve Ekstralar",watchedList:"İzlendi",markWatched:"İzlendi olarak işaretle",notInterested:"İlgilenmiyorum",resume:"Devam Et",remove:"Kaldır",all:"Tümü",genre:"Tür",anyYear:"Herhangi bir yıl",anyRating:"Herhangi bir puan",mostPop:"En popüler",topRated:"En yüksek puanlı",newest:"En yeni",reset:"Sıfırla",titles:(n)=>`${n} başlık`,noMatch:"Eşleşen başlık yok",clearFilters:"Filtreleri temizle",rails:{} };
+STR.fr = { home:"Accueil",discover:"Découvrir",movies:"Films",tv:"Séries",anime:"Anime",animation:"Animation",library:"Bibliothèque",history:"Historique",downloads:"Téléchargements",extensions:"Extensions",settings:"Réglages",guest:"Invité",localProfile:"Profil local",profile:"Profil",searchPh:"Rechercher films, séries, anime…",featured:"À la une",watchNow:"Regarder",moreDetails:"Plus de détails",addLib:"Ajouter à la bibliothèque",inLib:"Dans la bibliothèque",seeAll:"Tout voir",trending:"Tendances",popMovies:"Films populaires",popTv:"Séries populaires",animeColl:"Collection anime",recent:"Ajouts récents",recommended:"Recommandé pour vous",contWatch:"Continuer à regarder",back:"Retour",play:"Lecture",watchTrailer:"Bande-annonce",playTrailer:"Lire la bande-annonce",favorite:"Favori",myList:"Ma liste",watchlist:"À regarder",favorites:"Favoris",overview:"Aperçu",details:"Détails",episodes:"Épisodes",season:(n)=>n===0?"Spéciaux":`Saison ${n}`,episodeN:(n)=>`Épisode ${n}`,movie:"Film",series:"Série",download:"Télécharger",cancel:"Annuler",retry:"Réessayer",loading:"Chargement…",audioSubs:"Audio et sous-titres",audio:"Audio / Doublage",subtitles:"Sous-titres",dubOriginal:"Audio original",subOff:"Désactivé",readyChecking:"Vérification des sources…",readyReady:"Prêt à lire",readyNone:"Aucun flux pour l'instant",readyStreams:(n)=>`${n} flux`,readyBest:(q)=>`meilleur ${q}p`,readyFor:(l)=>`Pour ${l}`,egyptianMovies:"Films égyptiens",egyptianSeries:"Séries égyptiennes",dubbingLabel:"Doublage",dubChecking:"vérification…",dubOnlyOriginal:"audio original uniquement",dubAvailable:"disponible",nextServer:"Serveur suivant",sources:"Sources",skipIntro:"Passer l'intro",skipRecap:"Passer le résumé",skipEnding:"Passer le générique",ifaceLang:"Langue de l'interface",ifaceLangBody:"L'arabe passe toute l'interface de droite à gauche.",general:"Général",playback:"Lecture",language:"Langue",about:"À propos",moreLike:"Titres similaires",castCrew:"Personnages et casting",trailersExtras:"Bandes-annonces et bonus",watchedList:"Vu",markWatched:"Marquer comme vu",notInterested:"Pas intéressé",resume:"Reprendre",remove:"Retirer",all:"Tout",genre:"Genre",anyYear:"Toute année",anyRating:"Toute note",mostPop:"Plus populaires",topRated:"Mieux notés",newest:"Plus récents",reset:"Réinitialiser",titles:(n)=>`${n} titre${n===1?"":"s"}`,noMatch:"Aucun titre ne correspond",clearFilters:"Effacer les filtres",rails:{} };
+STR.es = { home:"Inicio",discover:"Descubrir",movies:"Películas",tv:"Series",anime:"Anime",animation:"Animación",library:"Biblioteca",history:"Historial",downloads:"Descargas",extensions:"Extensiones",settings:"Ajustes",guest:"Invitado",localProfile:"Perfil local",profile:"Perfil",searchPh:"Buscar películas, series, anime…",featured:"Destacado",watchNow:"Ver ahora",moreDetails:"Más detalles",addLib:"Añadir a la biblioteca",inLib:"En la biblioteca",seeAll:"Ver todo",trending:"Tendencias",popMovies:"Películas populares",popTv:"Series populares",animeColl:"Colección de anime",recent:"Añadido recientemente",recommended:"Recomendado para ti",contWatch:"Seguir viendo",back:"Atrás",play:"Reproducir",watchTrailer:"Ver tráiler",playTrailer:"Reproducir tráiler",favorite:"Favorito",myList:"Mi lista",watchlist:"Por ver",favorites:"Favoritos",overview:"Resumen",details:"Detalles",episodes:"Episodios",season:(n)=>n===0?"Especiales":`Temporada ${n}`,episodeN:(n)=>`Episodio ${n}`,movie:"Película",series:"Serie",download:"Descargar",cancel:"Cancelar",retry:"Reintentar",loading:"Cargando…",audioSubs:"Audio y subtítulos",audio:"Audio / Doblaje",subtitles:"Subtítulos",dubOriginal:"Audio original",subOff:"Desactivado",readyChecking:"Comprobando fuentes…",readyReady:"Listo para reproducir",readyNone:"Aún no hay transmisión",readyStreams:(n)=>`${n} transmisión${n===1?"":"es"}`,readyBest:(q)=>`mejor ${q}p`,readyFor:(l)=>`Para ${l}`,egyptianMovies:"Películas egipcias",egyptianSeries:"Series egipcias",dubbingLabel:"Doblaje",dubChecking:"comprobando…",dubOnlyOriginal:"solo audio original",dubAvailable:"disponible",nextServer:"Servidor siguiente",sources:"Fuentes",skipIntro:"Saltar intro",skipRecap:"Saltar resumen",skipEnding:"Saltar final",ifaceLang:"Idioma de la interfaz",ifaceLangBody:"El árabe cambia toda la interfaz a derecha a izquierda.",general:"General",playback:"Reproducción",language:"Idioma",about:"Acerca de",moreLike:"Más como esto",castCrew:"Personajes y reparto",trailersExtras:"Tráileres y extras",watchedList:"Visto",markWatched:"Marcar como visto",notInterested:"No me interesa",resume:"Continuar",remove:"Quitar",all:"Todo",genre:"Género",anyYear:"Cualquier año",anyRating:"Cualquier nota",mostPop:"Más populares",topRated:"Mejor valorados",newest:"Más recientes",reset:"Restablecer",titles:(n)=>`${n} título${n===1?"":"s"}`,noMatch:"Ningún título coincide",clearFilters:"Borrar filtros",rails:{} };
+STR.de = { home:"Start",discover:"Entdecken",movies:"Filme",tv:"Serien",anime:"Anime",animation:"Animation",library:"Bibliothek",history:"Verlauf",downloads:"Downloads",extensions:"Erweiterungen",settings:"Einstellungen",guest:"Gast",localProfile:"Lokales Profil",profile:"Profil",searchPh:"Filme, Serien, Anime suchen…",featured:"Empfohlen",watchNow:"Jetzt ansehen",moreDetails:"Mehr Details",addLib:"Zur Bibliothek",inLib:"In der Bibliothek",seeAll:"Alle ansehen",trending:"Im Trend",popMovies:"Beliebte Filme",popTv:"Beliebte Serien",animeColl:"Anime-Sammlung",recent:"Neu hinzugefügt",recommended:"Für dich empfohlen",contWatch:"Weiter ansehen",back:"Zurück",play:"Abspielen",watchTrailer:"Trailer ansehen",playTrailer:"Trailer abspielen",favorite:"Favorit",myList:"Meine Liste",watchlist:"Merkliste",favorites:"Favoriten",overview:"Übersicht",details:"Details",episodes:"Episoden",season:(n)=>n===0?"Specials":`Staffel ${n}`,episodeN:(n)=>`Episode ${n}`,movie:"Film",series:"Serie",download:"Herunterladen",cancel:"Abbrechen",retry:"Erneut versuchen",loading:"Laden…",audioSubs:"Audio & Untertitel",audio:"Audio / Synchronisation",subtitles:"Untertitel",dubOriginal:"Originalton",subOff:"Aus",readyChecking:"Quellen werden geprüft…",readyReady:"Bereit zum Abspielen",readyNone:"Noch kein Stream gefunden",readyStreams:(n)=>`${n} Stream${n===1?"":"s"}`,readyBest:(q)=>`bestes ${q}p`,readyFor:(l)=>`Für ${l}`,egyptianMovies:"Ägyptische Filme",egyptianSeries:"Ägyptische Serien",dubbingLabel:"Synchronisation",dubChecking:"wird geprüft…",dubOnlyOriginal:"nur Originalton gefunden",dubAvailable:"verfügbar",nextServer:"Nächster Server",sources:"Quellen",skipIntro:"Intro überspringen",skipRecap:"Rückblick überspringen",skipEnding:"Abspann überspringen",ifaceLang:"Oberflächensprache",ifaceLangBody:"Arabisch stellt die ganze Oberfläche auf Rechts-nach-Links um.",general:"Allgemein",playback:"Wiedergabe",language:"Sprache",about:"Info",moreLike:"Ähnliche Titel",castCrew:"Figuren & Besetzung",trailersExtras:"Trailer & Extras",watchedList:"Gesehen",markWatched:"Als gesehen markieren",notInterested:"Nicht interessiert",resume:"Fortsetzen",remove:"Entfernen",all:"Alle",genre:"Genre",anyYear:"Jedes Jahr",anyRating:"Jede Bewertung",mostPop:"Beliebteste",topRated:"Bestbewertet",newest:"Neueste",reset:"Zurücksetzen",titles:(n)=>`${n} Titel`,noMatch:"Keine Treffer",clearFilters:"Filter löschen",rails:{} };
+STR.tr = { home:"Ana Sayfa",discover:"Keşfet",movies:"Filmler",tv:"Diziler",anime:"Anime",animation:"Animasyon",library:"Kütüphane",history:"Geçmiş",downloads:"İndirilenler",extensions:"Eklentiler",settings:"Ayarlar",guest:"Misafir",localProfile:"Yerel profil",profile:"Profil",searchPh:"Film, dizi, anime ara…",featured:"Öne Çıkan",watchNow:"Şimdi İzle",moreDetails:"Daha Fazla Ayrıntı",addLib:"Kütüphaneye Ekle",inLib:"Kütüphanede",seeAll:"Tümünü Gör",trending:"Gündemdekiler",popMovies:"Popüler Filmler",popTv:"Popüler Diziler",animeColl:"Anime Koleksiyonu",recent:"Yeni Eklenenler",recommended:"Senin İçin Önerilenler",contWatch:"İzlemeye Devam Et",back:"Geri",play:"Oynat",watchTrailer:"Fragmanı İzle",playTrailer:"Fragmanı Oynat",favorite:"Favori",myList:"Listem",watchlist:"İzleme Listesi",favorites:"Favoriler",overview:"Genel Bakış",details:"Ayrıntılar",episodes:"Bölümler",season:(n)=>n===0?"Özel Bölümler":`Sezon ${n}`,episodeN:(n)=>`Bölüm ${n}`,movie:"Film",series:"Dizi",download:"İndir",cancel:"İptal",retry:"Tekrar Dene",loading:"Yükleniyor…",audioSubs:"Ses ve Altyazı",audio:"Ses / Dublaj",subtitles:"Altyazı",dubOriginal:"Orijinal ses",subOff:"Kapalı",readyChecking:"Kaynaklar kontrol ediliyor…",readyReady:"Oynatmaya hazır",readyNone:"Henüz yayın bulunamadı",readyStreams:(n)=>`${n} yayın`,readyBest:(q)=>`en iyi ${q}p`,readyFor:(l)=>`${l} için`,egyptianMovies:"Mısır Filmleri",egyptianSeries:"Mısır Dizileri",dubbingLabel:"Dublaj",dubChecking:"kontrol ediliyor…",dubOnlyOriginal:"yalnızca orijinal ses bulundu",dubAvailable:"mevcut",nextServer:"Sonraki sunucu",sources:"Kaynaklar",skipIntro:"İntroyu Atla",skipRecap:"Özeti Atla",skipEnding:"Kapanışı Atla",ifaceLang:"Arayüz dili",ifaceLangBody:"Arapça tüm arayüzü sağdan sola yapar.",general:"Genel",playback:"Oynatma",language:"Dil",about:"Hakkında",moreLike:"Benzerleri",castCrew:"Karakterler ve Oyuncular",trailersExtras:"Fragmanlar ve Ekstralar",watchedList:"İzlendi",markWatched:"İzlendi olarak işaretle",notInterested:"İlgilenmiyorum",resume:"Devam Et",remove:"Kaldır",all:"Tümü",genre:"Tür",anyYear:"Herhangi bir yıl",anyRating:"Herhangi bir puan",mostPop:"En popüler",topRated:"En yüksek puanlı",newest:"En yeni",reset:"Sıfırla",titles:(n)=>`${n} başlık`,noMatch:"Eşleşen başlık yok",clearFilters:"Filtreleri temizle",rails:{} };
 const UI_LANGS = [["en","English"],["ar","العربية"],["fr","Français"],["es","Español"],["de","Deutsch"],["tr","Türkçe"]];
 const uiLocale = () => ({ar:"ar-EG",fr:"fr-FR",es:"es-ES",de:"de-DE",tr:"tr-TR"}[settings.lang] || "en-GB");
 
@@ -768,8 +772,20 @@ const googleCreds = () => settings.googleClientId
   : { clientId: DEFAULT_GOOGLE_CLIENT_ID, clientSecret: DEFAULT_GOOGLE_CLIENT_SECRET };
 const t = (k) => (STR[settings.lang] || STR.en)[k] ?? STR.en[k] ?? k;
 const railTitle = (x) => (STR[settings.lang]?.rails?.[x]) || STR.en.rails[x] || x;
-const kindLabel = (i) => (i.media_type === "series" ? t("series") : t("movie"));
-const isAnime = (i) => i.genres?.includes("Animation");
+// Cards/details name the section the work belongs to: Anime and
+// Animation are distinct kinds, never both just "Series".
+const kindLabel = (i) => isAnime(i) ? t("anime")
+  : isAnimation(i) ? t("animation")
+  : (i.media_type === "series" ? t("series") : t("movie"));
+// Anime is Japanese animation only; western/other animation is
+// its own section (see ORCH.animationKind). The old genre-only
+// test put South Park / Rick and Morty in Anime everywhere.
+const isAnimated = (i) => !!i?.genres?.includes("Animation");
+const isAnime = (i) => ORCH?.isAnimeWork ? ORCH.isAnimeWork(i)
+  : isAnimated(i) && /^japan\b/i.test(String(i.country || "").trim());
+const isAnimation = (i) => ORCH?.isAnimationWork ? ORCH.isAnimationWork(i)
+  : isAnimated(i) && !isAnime(i);
+const CATALOG_VIEWS = ["discover", "movies", "tv", "anime", "animation"];
 
 let home = null, allItems = [], view = "home", currentItem = null, spIdx = 0, spTimer = null;
 let libTab = "overview", setSec = "general", selSeason = null, epDesc = false, gAdv = false;
@@ -1502,7 +1518,7 @@ const yearNum = (i) => parseInt(String(i.year || "").slice(0, 4), 10) || 0;
 const ratingNum = (i) => parseFloat(i.rating) || 0;
 
 // ---------- chrome ----------
-const NAV = [["home","home"],["discover","compass"],["movies","film"],["tv","tv"],["anime","spark"],["library","library"],["history","clock"],["taste","dna"],["downloads","download"]];
+const NAV = [["home","home"],["discover","compass"],["movies","film"],["tv","tv"],["anime","spark"],["animation","layers"],["library","library"],["history","clock"],["taste","dna"],["downloads","download"]];
 function renderSide() {
   const c = settings.collapsed;
   const item = ([k, i]) => { const active = k === "downloads" ? downloadsList.filter((d) => d.status === "downloading" || d.status === "queued").length : 0;
@@ -1519,7 +1535,7 @@ function renderTop() {
   const profName = g?.name || t("guest");
   $("#top").innerHTML = `
     <button class="ib" data-a="sidebar" aria-label="Toggle sidebar">${ic("side")}</button>
-    <button class="ib" data-a="back" aria-label="${t("back")}"><span class="flip">${ic("chevL")}</span></button>
+    <button class="ib" data-a="back" aria-label="${t("back")}" title="${t("back")}" ${navStack.length ? "" : "disabled"}><span class="flip">${ic("chevL")}</span></button>
     <div class="sbar">${ic("search")}<input id="tsearch" placeholder="${esc(t("searchPh"))}" autocomplete="off" aria-label="${t("discover")}"><kbd>Ctrl K</kbd></div>
     <div class="sp" style="flex:1"></div>
     <button class="ib" data-a="keys" aria-label="${t("shortcuts")}">${ic("keys")}</button>
@@ -1529,7 +1545,7 @@ function renderTop() {
     </button>`;
   const inp = $("#tsearch");
   inp.addEventListener("keydown", (e) => {
-    if (e.key === "Enter") { D.cat = "all"; D.q = inp.value.trim(); D.genres.clear(); D.year = "any"; D.rating = 0; D.aGenre = ""; resetExplore(); go("discover"); }
+    if (e.key === "Enter") { pushNav(); D.cat = "all"; D.q = inp.value.trim(); D.genres.clear(); D.year = "any"; D.rating = 0; D.aGenre = ""; resetExplore(); go("discover", { push: false }); }
   });
 }
 function applyLang() {
@@ -2377,7 +2393,7 @@ function vHome() {
     + add(t("trending"), byRating, { all: "discover" })
     + add(t("popMovies"), railItems("Trending Movies"), { all: "movies" })
     + add(t("popTv"), railItems("Trending Series"), { all: "tv" })
-    + add(t("animeColl"), railItems("Anime"), { all: "anime" })
+    + add(t("animeColl"), railItems("Anime").filter((i) => isAnime(i)), { all: "anime" })
     + add(t("recent"), recent, { all: "discover" })
     + add(railTitle("Action Movies"), railItems("Action Movies"), { all: "movies", genre: "Action" });
   // Lazy placeholders: header only, no skeleton cards, max 6.
@@ -2445,7 +2461,7 @@ const LAZY_RAILS = [
   { title: "Sci-Fi Movies", type: "movie", genre: "Sci-Fi", all: "movies" },
   { title: "Thriller Movies", type: "movie", genre: "Thriller", all: "movies" },
   { title: "Romance Movies", type: "movie", genre: "Romance", all: "movies" },
-  { title: "Animation Movies", type: "movie", genre: "Animation", all: "movies" },
+  { title: "Animation Movies", type: "movie", genre: "Animation", all: "animation" },
   { title: "Comedy Series", type: "series", genre: "Comedy", all: "tv" },
   { title: "Crime Movies", type: "movie", genre: "Crime", all: "movies" },
   { title: "Adventure Movies", type: "movie", genre: "Adventure", all: "movies" },
@@ -2470,8 +2486,13 @@ function setupLazyRails() {
       catalogPage( { mediaType: spec.type, genre: spec.genre, skip: 0, search: null })
         .then((items) => {
           mergeItems(items);
-          el.outerHTML = Carousel(railTitle(spec.title), items.slice(0, 8),
-            { all: spec.all, genre: spec.genre });
+          // Animation Movies = animated, not anime (anime has its
+          // own rail/section); See-all opens the Animation section
+          // without a redundant Animation genre chip.
+          const shown = spec.all === "animation"
+            ? items.filter((i) => isAnimation(i)) : items;
+          el.outerHTML = Carousel(railTitle(spec.title), shown.slice(0, 8),
+            { all: spec.all, genre: spec.all === "animation" ? null : spec.genre });
           renderLog("lazy rail rendered " + spec.title);
           scheduleArtwork($("#view"));
         })
@@ -2530,14 +2551,17 @@ function filterData() {
   // anime found from the Anime tab (genres: []) would otherwise be
   // hidden by the Animation category check. Explicit year/rating
   // filters below still apply.
-  // Category split is by type/genre only: Movies = every movie,
-  // TV Shows = every series, Anime = Animation (either type),
-  // All = both. (Previously animated titles were also excluded from
-  // Movies/TV, which made those tabs look unfiltered/wrong.)
+  // Category split: Movies = every movie, TV Shows = every series,
+  // Anime = verified Japanese anime (either type), Animation =
+  // animated works that are not anime. The anime/animation split
+  // also applies to search results inside those sections, so a
+  // western cartoon can never surface under Anime (or vice versa).
   const hide = searching ? null : notIntIds();
   let a = base.filter((i) => (!hide || !hide.has(normHistId(i.id))) &&
-    (searching || D.cat === "all" || (D.cat === "movie" && i.media_type === "movie") ||
-     (D.cat === "tv" && i.media_type === "series") || (D.cat === "anime" && isAnime(i))) &&
+    (D.cat === "anime" ? isAnime(i)
+     : D.cat === "animation" ? isAnimation(i)
+     : searching || D.cat === "all" || (D.cat === "movie" && i.media_type === "movie") ||
+       (D.cat === "tv" && i.media_type === "series")) &&
     (searching || !q || (i.title + " " + (i.genres || []).join(" ")).toLowerCase().includes(q)) &&
     (searching || [...D.genres].every((g) => i.genres?.includes(g))) &&
     ratingNum(i) >= D.rating &&
@@ -2593,7 +2617,7 @@ async function loadAnimeRows() {
       return /[-–—]\s*$/.test(String(i.year).trim()) ? year + 1 : +ys[ys.length - 1];
     };
     const cand = uniqItems(hideNotInt(pages.flat()))
-      .filter((i) => endYear(i) >= year - 1)
+      .filter((i) => isAnime(i) && endYear(i) >= year - 1)
       .sort((a, b) => endYear(b) - endYear(a) || yearNum(b) - yearNum(a)
         || ratingNum(b) - ratingNum(a))
       .slice(0, 42);
@@ -2752,11 +2776,12 @@ const animeLibStore = () => store("mivo-anime-library", {});
 function animeLibEntries() {
   const map = new Map();
   for (const [id, e] of Object.entries(animeLibStore()))
-    if (e?.item && ANIME_LIB_STATUSES.includes(e.status)) map.set(normHistId(id), { ...e });
+    if (e?.item && ANIME_LIB_STATUSES.includes(e.status)
+        && isAnime(e.item)) map.set(normHistId(id), { ...e });
   // Playback sync: anime in history is Watching (or Completed when
   // finished) unless the user set an explicit status.
   for (const item of continueWatching(60)) {
-    if (!isAnime(item) && !String(item.id).startsWith("anilist:")) continue;
+    if (!isAnime(item)) continue;
     const k = normHistId(item.id);
     // An explicit status (including explicit "No status") wins over
     // playback-derived Watching/Completed.
@@ -2843,7 +2868,7 @@ async function loadAnimeGenre(g) {
   if (D.cat === "anime" && D.aGenre === g) paintResults();
 }
 function paintAnimeDiscovery(box, rails) {
-  const cont = continueWatching(20).filter((i) => isAnime(i) || String(i.id).startsWith("anilist:"));
+  const cont = continueWatching(20).filter((i) => isAnime(i));
   const aff = affinity();
   const rec = topPicks(aff, new Set(cont.map((i) => normHistId(i.id))), 14)
     .map((x) => x.i).filter((i) => isAnime(i));
@@ -2907,8 +2932,8 @@ function animeLibraryHtml() {
     : Empty("spark", t("alEmpty"), t("alEmptyBody"))}`;
 }
 function paintAnimeRows(box, rows) {
-  const airing = (rows.airing || []).filter((r) => !inNotInt(r.item.id));
-  const fresh = (rows.fresh || []).filter((r) => !inNotInt(r.item.id));
+  const airing = (rows.airing || []).filter((r) => isAnime(r.item) && !inNotInt(r.item.id));
+  const fresh = (rows.fresh || []).filter((r) => isAnime(r.item) && !inNotInt(r.item.id));
   const epCard = ({ item, ep }) => `<div class="mc lc" tabindex="0" role="button"
       data-a="anime-ep" data-id="${esc(item.id)}" data-season="${ep.season}" data-ep="${ep.episode}">
     <div class="poster">${ep.thumbnail_url
@@ -2938,15 +2963,15 @@ function vDiscover() {
   // preset: previously vDiscover("anime") forced D.cat back to
   // "anime" on every render, so picking Movies/TV Shows inside the
   // Anime (or Movies/TV) page just refreshed the same page.
-  const title = t(D.cat === "movie" ? "movies" : D.cat === "tv" ? "tv" : D.cat === "anime" ? "anime" : "discover");
-  const sub = t(D.cat === "movie" ? "moviesSub" : D.cat === "tv" ? "tvSub" : D.cat === "anime" ? "animeSub" : "discoverSub");
+  const title = t(D.cat === "movie" ? "movies" : D.cat === "tv" ? "tv" : D.cat === "anime" ? "anime" : D.cat === "animation" ? "animation" : "discover");
+  const sub = t(D.cat === "movie" ? "moviesSub" : D.cat === "tv" ? "tvSub" : D.cat === "anime" ? "animeSub" : D.cat === "animation" ? "animationSub" : "discoverSub");
   const genres = [...new Set(["Action","Adventure","Animation","Comedy","Crime","Drama","Family","Horror","Romance","Sci-Fi","Thriller",
     ...allItems.flatMap((i) => i.genres || [])])].sort();
   const years = [...new Set(allItems.map(yearNum).filter(Boolean))].sort((a, b) => b - a).slice(0, 6);
   const catBtn = (k, l) => `<button class="${D.cat === k ? "on" : ""}" data-a="cat" data-k="${k}">${l}</button>`;
   return `<div class="vin"><div class="ph"><div><h1>${title}</h1><p>${sub}</p></div></div>
   <div class="big"><div class="f">${ic("search")}<input id="bigq" value="${esc(D.q)}" placeholder="${esc(t("searchPh"))}" autocomplete="off"><kbd>Esc</kbd></div></div>
-  <div class="tabs">${catBtn("all", t("all"))}${catBtn("movie", t("movies"))}${catBtn("tv", t("tv"))}${catBtn("anime", t("anime"))}</div>
+  <div class="tabs">${catBtn("all", t("all"))}${catBtn("movie", t("movies"))}${catBtn("tv", t("tv"))}${catBtn("anime", t("anime"))}${catBtn("animation", t("animation"))}</div>
   <div class="fp"><div class="fr"><span class="fl">${t("genre")}</span><div class="ch">${genres.map((g) =>
     `<button class="chip ${D.genres.has(g) ? "on" : ""}" data-a="genre" data-g="${esc(g)}">${esc(g)}</button>`).join("")}</div></div>
   <div class="fr"><span class="fl">${t("filter")}</span>
@@ -3032,7 +3057,7 @@ function paintResults() {
 // Attempted ids are remembered, so this never loops or refetches.
 function maybeLearnSeasons(items) {
   learnSeasonsFor(items, 16).then((learned) => {
-    if (learned && ["discover", "movies", "tv", "anime"].includes(view)
+    if (learned && CATALOG_VIEWS.includes(view)
         && document.getElementById("results")) paintResults();
   }).catch(() => {});
 }
@@ -3047,13 +3072,14 @@ function exploreRequests(skip) {
   const q = D.q.trim() || null;
   // Fetch the correct catalog kind(s) for the tab server-side, not
   // just client-filter a mixed page: Movies -> movie catalog only,
-  // TV -> series only, Anime -> Animation from both catalogs,
+  // TV -> series only, Anime/Animation -> Animation genre from
+  // both catalogs (the verified split happens in filterData),
   // All -> both catalogs.
   const types = D.cat === "movie" ? ["movie"] : D.cat === "tv" ? ["series"]
     : ["movie", "series"];
   return types.map((type) => ({
     mediaType: type,
-    genre: D.cat === "anime" ? "Animation" : genre,
+    genre: D.cat === "anime" || D.cat === "animation" ? "Animation" : genre,
     skip, search: q,
   }));
 }
@@ -3090,7 +3116,7 @@ async function loadMore() {
     }
     EXP.done = true; // search is one shot, no further pages
     EXP.loading = false;
-    if (["discover", "movies", "tv", "anime"].includes(view)) paintResults();
+    if (CATALOG_VIEWS.includes(view)) paintResults();
     return;
   }
   try {
@@ -3104,7 +3130,7 @@ async function loadMore() {
   } catch { if (gen === EXP.gen) EXP.done = true; }
   if (gen !== EXP.gen) return;
   EXP.loading = false;
-  if (["discover", "movies", "tv", "anime"].includes(view)) paintResults();
+  if (CATALOG_VIEWS.includes(view)) paintResults();
 }
 let sentinelIO = null;
 function setupSentinel() {
@@ -3257,6 +3283,7 @@ function simScore(item, cand) {
   if (!cand?.id || normHistId(cand.id) === normHistId(item.id)) return -1;
   if (item.media_type && cand.media_type && cand.media_type !== item.media_type) return -1;
   if (isAnime(item) !== isAnime(cand)) return -1; // anime stays anime
+  if (isAnimation(item) !== isAnimation(cand)) return -1; // cartoons stay cartoons
   const a = genreSet(item), b = genreSet(cand);
   const shared = [...a].filter((g) => b.has(g));
   const sharedReal = shared.filter((g) => g !== "animation");
@@ -3441,9 +3468,11 @@ async function loadImdbRating() {
 // limit is respected. All of this runs after Details paints.
 const malSearchUrl = (title) =>
   "https://myanimelist.net/anime.php?q=" + encodeURIComponent(title || "");
-const isLikelyAnime = (i) => !!i && (String(i.id).startsWith("anilist:")
-  || (isAnime(i) && !((i.country && !/japan/i.test(i.country))
-    && !(i.language && /japanese/i.test(i.language)))));
+// For MAL/provider decisions a slim copy with no origin data may
+// still be anime; a known non-Japanese origin never is. The Anime
+// section itself uses the strict isAnime above.
+const isLikelyAnime = (i) => !!i && (isAnime(i)
+  || (isAnimated(i) && !i.country && !i.language));
 const malNorm = (x) => String(x || "").toLowerCase()
   .replace(/[^a-z0-9\u3040-\u30ff\u4e00-\u9fff]+/g, " ").trim();
 function malTitleScore(item, titles, year, type) {
@@ -4121,6 +4150,8 @@ async function learnSeasonsFor(items, cap = 16) {
 // Open a season entry straight on its own season page, loading the
 // parent series details first when the catalog copy has no episodes.
 async function openSeasonEntry(id, type, season) {
+  if (!(view === "season" && seasonPage?.id === id && seasonPage?.season === season))
+    pushNav();
   let item = byId(id) || { id, media_type: type || "series" };
   if (!item.episodes?.length) {
     try {
@@ -4136,6 +4167,7 @@ async function openSeasonEntry(id, type, season) {
   selSeason = season;
   seasonPage = { id: item.id, season };
   view = "season";
+  pendingScrollRestore = 0;
   await render();
 }
 // Play from a season entry card: resume inside that season when a
@@ -4733,8 +4765,11 @@ async function loadWorks() {
 function openWorks(kind, name) {
   if (!name) return;
   closeModal(); closeTrailerModal();
+  if (!(view === "works" && worksCtx?.kind === kind && worksCtx?.name === name))
+    pushNav();
   worksCtx = { kind, name, items: null };
   view = "works";
+  pendingScrollRestore = 0;
   render();
 }
 function vWorks() {
@@ -7478,6 +7513,10 @@ function enterWatch(item, episode) {
     syncWatchRect();
     return;
   }
+  // Back from the watch page returns to this page (Details,
+  // Discover, Library…) at its scroll position. Re-entering the
+  // same title/episode dedupes in navPush instead of stacking.
+  pushNav();
   const seasons = [...new Set((item.episodes || []).map((e) => e.season))].sort((a, b) => a - b);
   watchCtx = { item, episode,
     season: episode?.season ?? seasons.find((x) => x > 0) ?? seasons[0] ?? null,
@@ -7511,6 +7550,7 @@ function preparePlayerMode(mode, item, episode, opts = {}) {
       // closing/minimizing the player never shows an empty slot.
       currentItem = watchCtx?.item || item;
       view = "details";
+      pendingScrollRestore = 0;
       render();
     }
   }
@@ -7844,6 +7884,7 @@ function shrinkToMini() {
   if (view === "watch" && nowPlaying) {
     currentItem = watchCtx?.item || nowPlaying.item;
     view = "details";
+    pendingScrollRestore = 0;
     render();
   }
 }
@@ -7884,9 +7925,12 @@ function closePlayer(keepFs = false, opts = {}) {
     playerMode = null;
     nowPlaying = null;
     if (wasWatch && !opts.noNav && item) {
-      currentItem = item;
-      view = "details";
-      render();
+      // Back from playback lands on the page Play was pressed on
+      // (Details at its scroll, Discover, Library…), not a fresh
+      // Details from the top. Only with an empty stack (played
+      // straight from boot state) does Details stand in.
+      if (navStack.length) goBack();
+      else { currentItem = item; view = "details"; pendingScrollRestore = 0; render(); }
     }
   }
 }
@@ -9182,9 +9226,89 @@ async function loadCastPhotos() {
   }
 }
 
+// ---------- back navigation ----------
+// Back returns to the page the user actually came from — same
+// view, same title/season, same Discover query/filters/tab, same
+// scroll position — never a fresh Home/Discover from the top.
+// Every forward navigation pushes a snapshot of the page being
+// left; Back (top-bar button, Details/Works back, Escape,
+// Alt+Left, mouse back button, watch-page back) pops it.
+let navStack = [];
+let pendingScrollRestore = null;
+function navSnapshot() {
+  // The watch page is never a Back landing (its player slot would
+  // be empty): leaving it snapshots the title's Details instead.
+  const fromWatch = view === "watch";
+  const item = fromWatch ? (watchCtx?.item || currentItem) : currentItem;
+  const snapView = fromWatch ? "details" : view;
+  const key = [snapView, item?.id || "",
+    fromWatch ? "" : (seasonPage?.season ?? ""),
+    worksCtx ? worksCtx.kind + ":" + worksCtx.name : "",
+    D.cat, D.q, [...D.genres].sort().join(","), libTab, setSec].join("|");
+  return { key, view: snapView, item,
+    seasonPage: fromWatch ? null : (seasonPage ? { ...seasonPage } : null),
+    selSeason: fromWatch ? (watchCtx?.season ?? selSeason) : selSeason,
+    epDesc, libTab, setSec, setQ, wrappedOff, animeLibTab,
+    animeSeasonSel: { ...animeSeasonSel },
+    animeSeasonFilter: { ...animeSeasonFilter },
+    worksCtx, spIdx,
+    D: { ...D, genres: [...D.genres] },
+    // From the watch page the scroll belongs to the watch layout,
+    // not the Details page Back will land on: keep that page's
+    // saved position when it is already on the stack.
+    scroll: fromWatch
+      ? (navStack[navStack.length - 1]?.key === key
+          ? navStack[navStack.length - 1].scroll : 0)
+      : ($("#view")?.scrollTop || 0) };
+}
+function pushNav() {
+  const entry = navSnapshot();
+  navStack = ORCH?.navPush ? ORCH.navPush(navStack, entry)
+    : [...navStack.slice(-59), entry];
+}
+function goBack() {
+  closeTrailerModal(); closeModal();
+  const entry = navStack.pop();
+  if (!entry) {
+    // Nothing to return to: Home is the only honest landing, and
+    // pressing Back while already there does nothing.
+    if (view !== "home") { view = "home"; pendingScrollRestore = 0; render(); }
+    return;
+  }
+  view = entry.view;
+  currentItem = entry.item;
+  seasonPage = entry.seasonPage;
+  selSeason = entry.selSeason;
+  epDesc = entry.epDesc;
+  libTab = entry.libTab;
+  setSec = entry.setSec;
+  setQ = entry.setQ;
+  wrappedOff = entry.wrappedOff;
+  animeLibTab = entry.animeLibTab;
+  animeSeasonSel = entry.animeSeasonSel;
+  Object.assign(animeSeasonFilter, entry.animeSeasonFilter);
+  worksCtx = entry.worksCtx;
+  spIdx = entry.spIdx;
+  Object.assign(D, entry.D, { genres: new Set(entry.D.genres) });
+  // The restored page may need its catalog pages again (they stay
+  // merged in allItems, so this is normally a no-op check).
+  if (CATALOG_VIEWS.includes(view) && !D.q.trim()
+      && EXP.key !== exploreKey()) resetExplore();
+  pendingScrollRestore = entry.scroll || 0;
+  render();
+}
+
 let renderGen = 0;
 async function render() {
   const gen = ++renderGen;
+  // Scroll policy: Back restores the exact position, forward
+  // navigation starts at the top (pendingScrollRestore = 0 set by
+  // the navigation functions), and a same-page refresh (settings
+  // toggle, tab switch, rail landing) keeps the current position
+  // instead of jumping to the top.
+  const targetScroll = pendingScrollRestore != null
+    ? pendingScrollRestore : ($("#view")?.scrollTop || 0);
+  pendingScrollRestore = null;
   // Leaving a title cancels its background discovery (watch page
   // excluded: next-episode preload runs behind playback there).
   if (view !== "watch")
@@ -9210,7 +9334,7 @@ async function render() {
   }
   let h = "";
   if (view === "home") h = `<div class="vin">${vHome()}</div>`;
-  else if (["discover", "movies", "tv", "anime"].includes(view)) h = vDiscover();
+  else if (CATALOG_VIEWS.includes(view)) h = vDiscover();
   else if (view === "details") h = await vDetails(currentItem?.id, currentItem?.media_type);
   else if (view === "season") h = vSeasonPage();
   else if (view === "works") h = vWorks();
@@ -9230,7 +9354,8 @@ async function render() {
   renderLog(`render ${view} dom nodes=${v.querySelectorAll("*").length} cards=${v.querySelectorAll(".mc").length} posters=${v.querySelectorAll("img.deferred-art").length}`);
   scheduleArtwork(v);
   requestAnimationFrame(() => renderLog(`render ${view} first paint`));
-  v.scrollTop = 0;
+  v.scrollTop = targetScroll;
+  if (targetScroll) requestAnimationFrame(() => { v.scrollTop = targetScroll; });
   v.onscroll = null;
   if (view === "details") { setupSpy(); loadCastPhotos(); loadMalBox(); loadImdbRating(); loadCharacters(); loadRelated(); startReadiness(currentItem, detailsPlayTarget); }
   if (view === "season") { loadRelated(); loadMalBox(); loadImdbRating(); loadSeasonExtras(); startReadiness(currentItem, seasonPlayTarget); }
@@ -9258,7 +9383,7 @@ async function render() {
         if (learned && view === v0 && ($("#view")?.scrollTop || 0) < 80) render();
       }).catch(() => {});
   }
-  if (["discover", "movies", "tv", "anime"].includes(view)) {
+  if (CATALOG_VIEWS.includes(view)) {
     paintResults();
     if (view === "anime") { loadAnimeDiscovery(); loadSeasonalAnime(); loadAnimeRows(); }
     const q = $("#bigq");
@@ -9269,7 +9394,7 @@ async function render() {
       qTimer = setTimeout(() => { resetExplore(); loadMore(); }, 500);
     });
     q.addEventListener("keydown", (e) => { if (e.key === "Escape") { D.q = ""; q.value = ""; resetExplore(); paintResults(); loadMore(); } });
-    if (D.q) q.focus();
+    if (D.q && !targetScroll) q.focus({ preventScroll: true });
     // Arriving on a catalogue tab with a query whose search has not run
     // (or a category change reset the explore state): run it now
     // instead of leaving the pending loader up forever.
@@ -9281,21 +9406,26 @@ async function render() {
     else if (!D.q.trim() && EXP.key !== exploreKey()) loadMore();
   }
 }
-const CAT_VIEW = { all: "discover", movie: "movies", tv: "tv", anime: "anime" };
-const VIEW_CAT = { discover: "all", movies: "movie", tv: "tv", anime: "anime" };
-function go(to) {
+const CAT_VIEW = { all: "discover", movie: "movies", tv: "tv", anime: "anime", animation: "animation" };
+const VIEW_CAT = { discover: "all", movies: "movie", tv: "tv", anime: "anime", animation: "animation" };
+function go(to, opts = {}) {
   closeTrailerModal();
-  seasonPage = null;
   if (!home && !["settings", "taste", "wrapped", "library", "history", "profile"].includes(to)) return;
-  view = to;
   const cat = VIEW_CAT[to];
+  const samePage = to === view && (!cat || cat === D.cat);
+  if (!samePage && opts.push !== false) pushNav();
+  seasonPage = null;
+  view = to;
   if (cat && cat !== D.cat) { D.cat = cat; resetExplore(); }
+  pendingScrollRestore = 0;
   render();
 }
 async function openDetails(id, type) {
+  if (!(view === "details" && currentItem?.id === id)) pushNav();
   seasonPage = null;
   currentItem = byId(id) || { id, media_type: type };
   view = "details";
+  pendingScrollRestore = 0;
   await render();
 }
 
@@ -9306,12 +9436,16 @@ document.addEventListener("click", async (e) => {
   const item = id ? byId(id) || currentItem : null;
   const acts = {
     nav: () => {
+      // Snapshot before mutating filters so Back restores them.
+      // Same-page clicks and pre-catalog clicks push nothing.
+      if (!home && !["settings", "taste", "wrapped", "library", "history", "profile"].includes(el.dataset.to)) return;
+      if (el.dataset.to !== view || el.dataset.genre) pushNav();
       if (el.dataset.genre) { D.genres = new Set([el.dataset.genre]); D.q = ""; resetExplore(); }
       else if (VIEW_CAT[el.dataset.to] && D.genres.size) { D.genres.clear(); resetExplore(); }
-      go(el.dataset.to);
+      go(el.dataset.to, { push: false });
     },
     sidebar: () => { settings.collapsed = !settings.collapsed; saveSettings(); renderSide(); },
-    back: () => go("home"),
+    back: () => goBack(),
     "studio-works": () => openWorks("studio", el.dataset.name),
     "person-works": () => openWorks("person", el.dataset.name),
     keys: () => shortcuts(),
@@ -9597,8 +9731,12 @@ document.addEventListener("click", async (e) => {
     "char-work": () => { closeModal(); openDetails(id, el.dataset.type); },
     cat: () => {
       // Switch page with the tab so title/sidebar stay in sync and
-      // the render preset can never override the choice.
+      // the render preset can never override the choice. Back
+      // returns to the previous tab with its filters/scroll.
+      if (el.dataset.k === D.cat) return;
+      pushNav();
       D.cat = el.dataset.k; view = CAT_VIEW[D.cat] || "discover";
+      pendingScrollRestore = 0;
       resetExplore(); render(); loadMore();
     },
     genre: () => { const g = el.dataset.g; D.genres.has(g) ? D.genres.delete(g) : D.genres.add(g); el.classList.toggle("on"); resetExplore(); paintResults(); loadMore(); },
@@ -9627,12 +9765,21 @@ document.addEventListener("click", async (e) => {
     "anime-season-now": () => { animeSeasonSel = currentAnimeSeason(); loadSeasonalAnime(); },
     "season-page": () => {
       if (!currentItem || el.disabled) return;
+      pushNav();
       selSeason = +el.dataset.k;
       seasonPage = { id: currentItem.id, season: selSeason };
       view = "season";
+      pendingScrollRestore = 0;
       render();
     },
-    "season-back": () => { seasonPage = null; view = "details"; render(); },
+    "season-back": () => {
+      // Back to the series page the user came from (scroll and
+      // season restored); from a catalog card, the series page
+      // opens fresh and Back still returns to that catalog.
+      const top = navStack[navStack.length - 1];
+      if (top?.view === "details" && top.item?.id === currentItem?.id) goBack();
+      else { seasonPage = null; view = "details"; pendingScrollRestore = 0; render(); }
+    },
     season: () => {
       selSeason = +el.dataset.k;
       if (view === "watch" && watchCtx) watchCtx.season = selSeason;
@@ -9664,8 +9811,9 @@ document.addEventListener("click", async (e) => {
     },
     prof: () => go("profile"),
     dgenre: () => {
+      pushNav();
       D.cat = "all"; D.q = ""; D.genres = new Set([el.dataset.g]);
-      resetExplore(); go("discover");
+      resetExplore(); go("discover", { push: false });
     },
     "wrapped-month": () => {
       wrappedOff = Math.min(0, wrappedOff + (+el.dataset.d || 0));
@@ -9866,7 +10014,7 @@ if (!settings.accentMigrated) { settings.accent = "crimson"; settings.accentMigr
     "set-check-ep": () => checkNewEpisodes(true),
     "nav-downloads": () => go("downloads"),
     "nav-extensions": () => go("extensions"),
-    psettings: () => { closePlayer(false, { noNav: true }); setSec = "playback"; setQ = ""; go("settings"); },
+    psettings: () => { pushNav(); closePlayer(false, { noNav: true }); setSec = "playback"; setQ = ""; go("settings", { push: false }); },
     retry: () => load(),
   };
   if (acts[a]) { if (a !== "watch" && a !== "wl") e.preventDefault(); acts[a](); }
@@ -9969,13 +10117,32 @@ document.addEventListener("keydown", (e) => {
   if (playerOpen && playerMode !== "watch") return;
   const typing = /INPUT|TEXTAREA|SELECT/.test(document.activeElement?.tagName || "");
   if (e.key === "?" && !typing) shortcuts();
-  if (e.key === "Escape") { if ($("#trl")) closeTrailerModal(); else if ($("#modal")) closeModal(); else if (view === "season") { seasonPage = null; view = "details"; render(); }
-    else if (view === "details") go("home"); }
+  if (e.key === "Escape") {
+    if ($("#trl")) closeTrailerModal();
+    else if ($("#modal")) closeModal();
+    else if (!typing && navStack.length) goBack();
+  }
+  if (e.altKey && e.key === "ArrowLeft" && !typing) {
+    e.preventDefault();
+    if ($("#trl")) closeTrailerModal();
+    else if ($("#modal")) closeModal();
+    else goBack();
+  }
   if (e.key === "Enter" && (document.activeElement?.classList?.contains("er")
       || document.activeElement?.classList?.contains("mc")
       || document.activeElement?.classList?.contains("rel-card")
       || document.activeElement?.classList?.contains("watch-rec")))
     document.activeElement.click();
+});
+
+// Mouse back button (button 3): same Back as the top-bar button.
+document.addEventListener("mouseup", (e) => {
+  if (e.button !== 3) return;
+  e.preventDefault();
+  if ($("#trl")) closeTrailerModal();
+  else if ($("#modal")) closeModal();
+  else if ($("#player").classList.contains("show") && !playerMini) backFromPlayer();
+  else goBack();
 });
 
 // ---------- window chrome ----------
@@ -10000,7 +10167,8 @@ const slimHomeCache = (h) => ({ rails: (h?.rails || []).slice(0, 4).map((r) => (
     year: i.year, media_type: i.media_type, rating: i.rating,
     overview: i.overview ? String(i.overview).slice(0, 300) : null,
     poster_url: i.poster_url, backdrop_url: i.backdrop_url,
-    genres: (i.genres || []).slice(0, 4), runtime: i.runtime })),
+    genres: (i.genres || []).slice(0, 4), runtime: i.runtime,
+    country: i.country || null, language: i.language || null })),
 })) });
 async function load() {
   phase("load chrome", () => { renderSide(); renderTop(); });
