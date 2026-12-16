@@ -1490,3 +1490,12 @@ body{background:#0a0a0c}
 @media(max-width:1240px){.spot-thumb{width:160px}#top .sbar{width:min(220px,20vw)}}
 @media(max-width:1100px){#top{padding-inline:20px}#top .wordmark{display:none}#side .ni{width:34px;height:38px}#side .ni.on{padding-inline:13px}.collapsed #side .ni.on{width:34px}#top .sbar{width:min(190px,19vw)}.spot-hero .sc{padding-inline:24px}.spot-count{inset-inline-start:24px}.spot-thumbs{inset-inline-end:24px}}
 @media(max-width:900px){#side{top:auto;bottom:14px}#top .sbar{width:auto;flex:1}.spot-hero .sc{width:94%}}
+
+/* v1.6.3: season row arrows + labelled chips */
+.ssel-wrap{display:flex;align-items:center;gap:4px;margin-bottom:16px}
+.ssel-wrap .ssel{flex:1;min-width:0;margin-bottom:0}
+.ssel-arrow{flex:0 0 auto;width:28px;height:34px;border-radius:99px;border:1px solid rgba(255,255,255,.12);background:rgba(255,255,255,.05);color:var(--text);display:grid;place-items:center;cursor:pointer;padding:0}
+.ssel-arrow:hover{background:rgba(255,255,255,.12)}
+.ssel-arrow svg{width:16px;height:16px}
+.watch-side .ssel-wrap{margin-bottom:10px}
+.watch-side .ssel-arrow{width:24px;height:32px}

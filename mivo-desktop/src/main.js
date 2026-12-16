@@ -4994,27 +4994,48 @@ async function playSeasonEntry(item, season) {
   currentItem = full;
   return autoPlay(full, { ...ep, label: `S${ep.season} E${ep.episode}` });
 }
-// Season selector: ONE row, season NUMBER only (his 2026-12-16
-// screenshot: "Season 1 · 25" chips wrapped into a messy block).
-// The full label + episode count stay in title/aria-label, and
-// Specials is season 0. Extra seasons scroll sideways in the row.
+// Season selector: ONE row, "Season N" chips (his 2026-12-16
+// follow-up: write Season beside the number, and season 9 was
+// unreachable behind the hidden scrollbar). Episode count stays
+// in title/aria-label; Specials keeps its name. Extra seasons
+// scroll sideways via the flanking arrows or the mouse wheel.
 function seasonSelectorHtml(item, seasons, selected) {
-  return `<div class="ssel" id="seasons">${seasons.map((x) => {
+  const chips = seasons.map((x) => {
     const count = (item.episodes || []).filter((e) => e.season === x).length;
     const label = `${t("season")(x)} · ${t("episodesCount")(count)}`;
-    return `<button class="chip ${x === selected ? "on" : ""}" data-a="season" data-k="${x}" title="${esc(label)}" aria-label="${esc(label)}" aria-pressed="${x === selected}">${x}</button>`;
-  }).join("")}</div>`;
+    return `<button class="chip ${x === selected ? "on" : ""}" data-a="season" data-k="${x}" title="${esc(label)}" aria-label="${esc(label)}" aria-pressed="${x === selected}">${esc(t("season")(x))}</button>`;
+  }).join("");
+  // Arrows flank the row so later seasons (9+) are reachable even
+  // though the scrollbar is hidden; revealSeasonSelector hides an
+  // arrow when that side has nothing left to scroll to.
+  return `<div class="ssel-wrap"><button class="ssel-arrow" data-a="season-scroll" data-d="-1" aria-label="‹"><span class="flip">${ic("chevL")}</span></button><div class="ssel" id="seasons">${chips}</div><button class="ssel-arrow" data-a="season-scroll" data-d="1" aria-label="›"><span class="flip">${ic("chevR")}</span></button></div>`;
 }
 // Keep the selected number visible inside the one-row scroller
 // without ever scrolling the page itself.
 function revealSeasonSelector() {
   const row = $("#seasons");
-  const chip = row?.querySelector("button.on");
-  if (!row || !chip) return;
-  const rr = row.getBoundingClientRect();
-  const cr = chip.getBoundingClientRect();
-  if (cr.left < rr.left) row.scrollLeft -= rr.left - cr.left + 6;
-  else if (cr.right > rr.right) row.scrollLeft += cr.right - rr.right + 6;
+  if (!row) return;
+  const chip = row.querySelector("button.on");
+  if (chip) {
+    const rr = row.getBoundingClientRect();
+    const cr = chip.getBoundingClientRect();
+    if (cr.left < rr.left) row.scrollLeft -= rr.left - cr.left + 6;
+    else if (cr.right > rr.right) row.scrollLeft += cr.right - rr.right + 6;
+  }
+  syncSeasonArrows();
+}
+function syncSeasonArrows() {
+  const row = $("#seasons");
+  if (!row) return;
+  const max = row.scrollWidth - row.clientWidth;
+  const rtl = document.documentElement.dir === "rtl";
+  // scrollLeft runs 0..max in LTR and 0..-max in RTL (Chromium).
+  const pos = rtl ? -row.scrollLeft : row.scrollLeft;
+  $$(".ssel-arrow").forEach((b) => {
+    const d = +b.dataset.d;
+    b.style.visibility = max <= 2 ? "hidden"
+      : (d < 0 ? pos <= 2 : pos >= max - 2) ? "hidden" : "visible";
+  });
 }
 // The work page always shows every season with a selector. There
 // is no seasons-layout option anywhere; a named part with its own
@@ -8254,13 +8275,13 @@ async function collectCandidatesInner(item, episode, run, opts = {}) {
     + (x.language === (opts.dubLang || settings.dubLang) ? 70 : 0)
     + (x.language === "ar" ? 10 : 0)
     + serverNameScore(x.name, huntCtx);
-  const providers = NATIVE_PROVIDERS.filter((x) => allowedPlugin(x) && providerEnabled(x.internalName))
+  let providers = NATIVE_PROVIDERS.filter((x) => allowedPlugin(x) && providerEnabled(x.internalName))
     // Anime-only sources never waste hunt slots on live-action,
     // and live-action hunts start faster for it.
     .filter((x) => animeTitle || !x.animeOnly)
     .filter((x) => !seenNames.has(x.name.toLowerCase()) && seenNames.add(x.name.toLowerCase()))
     .sort((a, b) => providerFit(b) - providerFit(a));
-  if (ORCH?.planServerTiers) {
+  try { if (ORCH?.planServerTiers) {
     const plan = ORCH.planServerTiers(serverMemory(), providers,
       memoryContext(item, episode));
     // v1.5.8: the plan used to be computed and only logged.
@@ -8277,7 +8298,7 @@ async function collectCandidatesInner(item, episode, run, opts = {}) {
       phaseLog(`server-memory providers=${plan.diagnostics.providers}`
         + ` promising=${plan.diagnostics.promising}`
         + ` tiers=${JSON.stringify(plan.diagnostics.tiers)}`);
-  }
+  } } catch (e) { phaseLog(`server-memory tier order skipped: ${e?.message || e}`); }
   // Fast lane (v1.5.3 audit): only the five best-fit providers
   // search immediately. The old eight-provider/two-query burst
   // fired 20-35 HTTP requests at t=0 on a slow line and a Core 2
@@ -8999,7 +9020,15 @@ async function autoPlay(item, episode = null, opts = {}) {
   // appearing live; the shell never pretends playback started.
   playCtx = { item, episode, mode, token, timing, candidates: [], idx: 0,
     sourceRun: activeCandidateRuns.get(workKey(item, episode)) || lastSourceRun };
-  const candidates = await hunt;
+  let candidates = [];
+  try { candidates = await hunt; }
+  catch (e) {
+    // A hunt that throws must surface, not freeze the shell at
+    // "0.0s · 0 sources checked" forever (v1.5.8 const bug).
+    phaseLog(`hunt failed: ${e?.message || e}`);
+    if (gen === autoPlayGen) return openSources(item, episode);
+    return;
+  }
   if (gen !== autoPlayGen) return; // closed or superseded mid-hunt
   if (!candidates.length) return openSources(item, episode);
   // The user may have switched mode during the hunt; that wins.
@@ -10976,6 +11005,18 @@ async function openDetails(id, type) {
   await render();
 }
 
+// Season row: vertical wheel scrolls it sideways (hidden
+// scrollbar left season 9+ unreachable), arrows track position.
+document.addEventListener("wheel", (e) => {
+  const row = e.target.closest?.("#seasons");
+  if (!row || row.scrollWidth <= row.clientWidth) return;
+  e.preventDefault();
+  row.scrollLeft += (e.deltaY || e.deltaX);
+  syncSeasonArrows();
+}, { passive: false });
+document.addEventListener("scroll", (e) => {
+  if (e.target?.id === "seasons") syncSeasonArrows();
+}, true);
 document.addEventListener("click", async (e) => {
   const el = e.target.closest("[data-a]");
   if (!el) return;
@@ -11380,7 +11421,7 @@ document.addEventListener("click", async (e) => {
     season: () => {
       selSeason = +el.dataset.k;
       if (view === "watch" && watchCtx) watchCtx.season = selSeason;
-      $$("#seasons button").forEach((b) => {
+      $$("#seasons button[data-k]").forEach((b) => {
         b.classList.toggle("on", +b.dataset.k === selSeason);
         b.setAttribute("aria-pressed", String(+b.dataset.k === selSeason));
       });
@@ -11391,6 +11432,14 @@ document.addEventListener("click", async (e) => {
       const box = $("#episodes");
       if (box && currentItem) box.innerHTML = episodesHtml(currentItem, selSeason,
         view === "watch" ? watchCtx?.episode : null);
+    },
+    "season-scroll": () => {
+      const row = $("#seasons");
+      if (!row) return;
+      const rtl = document.documentElement.dir === "rtl";
+      row.scrollBy({ left: (+el.dataset.d) * (rtl ? -1 : 1)
+        * Math.max(160, row.clientWidth * 0.8), behavior: "smooth" });
+      setTimeout(syncSeasonArrows, 350);
     },
     trailer: () => { if (item) openTrailerModal(
       item?.trailer_youtube_id ? item : currentItem, null, { autoplay: true }); },

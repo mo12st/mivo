@@ -910,3 +910,12 @@ only. His screenshot of the running app is the proof.
   Egyptian list; a one-word partial translation of a multi-word
   Arabic title no longer searches, and translated queries require
   every word in the result title.
+- v1.6.3: playback was dead on cold hunts ("0.0s · 0 sources
+  checked" forever, his Black Adam screenshot): v1.5.8 tier
+  ordering reassigned `const providers`, so collectCandidatesInner
+  threw before any provider ran and autoPlay's unguarded await left
+  the shell frozen. providers is `let`, tier ordering is try/caught
+  (fit order survives), and a throwing hunt now logs + opens the
+  Sources sheet instead of freezing. Season chips say "Season N"
+  (his follow-up) with flanking scroll arrows + wheel scrolling,
+  so season 9+ is reachable past the hidden scrollbar.

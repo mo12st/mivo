@@ -11,9 +11,10 @@ test("both season selectors share the number-only helper", () => {
   // Details episodes section + watch-page episode rail.
   assert.match(main, /seasonSelectorHtml\(item, seasons, selSeason\)/);
   assert.match(main, /seasonSelectorHtml\(item, seasons, season\)/);
-  // Visible chip text is the bare number; the old wrapped
-  // "Season 1 · 25" chip label is gone from both places.
-  assert.match(main, /aria-pressed="\$\{x === selected\}">\$\{x\}<\/button>/);
+  // v1.6.3 follow-up: visible chip text is "Season N" (he asked
+  // for the word beside the number); the wrapped "Season 1 · 25"
+  // chip label stays gone from both places.
+  assert.match(main, /aria-pressed="\$\{x === selected\}">\$\{esc\(t\("season"\)\(x\)\)\}<\/button>/);
   assert.doesNotMatch(main,
     /data-a="season" data-k="\$\{x\}">\$\{t\("season"\)\(x\)\} ·/);
   // Full label survives for hover/screen readers.
