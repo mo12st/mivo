@@ -965,7 +965,7 @@ pub struct ProviderStream {
 /// Same allowlist as orchestrator.js sanitizeStreamHeaders,
 /// enforced again in Rust so no caller can smuggle credentials
 /// or header injection through the local proxy.
-fn sanitize_stream_headers(
+pub(crate) fn sanitize_stream_headers(
     raw: &std::collections::BTreeMap<String, String>,
 ) -> std::collections::BTreeMap<String, String> {
     let mut out = std::collections::BTreeMap::new();
@@ -1364,7 +1364,7 @@ fn apply_session_to_request(mut req: reqwest::RequestBuilder,
     }
     req
 }
-fn apply_session_id_to_request(req: reqwest::RequestBuilder,
+pub(crate) fn apply_session_id_to_request(req: reqwest::RequestBuilder,
                                session_id: Option<&str>, url: &str)
     -> reqwest::RequestBuilder
 {
@@ -1690,6 +1690,10 @@ async fn fetch_page_once(url: &str, referer: Option<&str>,
                 .and_then(|v| v.to_str().ok())
                 .and_then(|v| absolutize(&final_url, v))
                 .filter(|v| is_public_http_url(v)) {
+                hops += 1;
+                if hops > 10 {
+                    return Err("too many stream redirects".to_string());
+                }
                 current = location;
                 continue;
             }
@@ -3776,6 +3780,41 @@ async fn hianime_embeds(page_url: &str, episode: Option<i64>, internal: &str) ->
     out
 }
 
+fn page_title_text(html: &str) -> String {
+    let lower = html.to_ascii_lowercase();
+    let Some(start) = lower.find("<title") else {
+        return String::new();
+    };
+    let Some(gt) = lower[start..].find('>') else {
+        return String::new();
+    };
+    let rest = &html[start + gt + 1..];
+    let end = rest.to_ascii_lowercase().find("</title>")
+        .unwrap_or(rest.len().min(300));
+    rest[..end].to_string()
+}
+/// Explicit wrong season/episode evidence in the page URL or its
+/// <title> (v1.8.21). A ready player on such a page is the wrong
+/// episode, however clean it looks; unknown stays allowed because
+/// many watch pages name neither.
+fn wrong_episode_page(url: &str, html: &str,
+    season: Option<i64>, episode: Option<i64>) -> bool {
+    let title = page_title_text(html);
+    if let Some(want) = episode {
+        for got in [explicit_episode_number(url),
+                    explicit_episode_number(&title)] {
+            if got.is_some() && got != Some(want) { return true; }
+        }
+    }
+    if let Some(want) = season.filter(|w| *w > 0) {
+        for got in [explicit_season_number(url),
+                    explicit_season_number(&title)] {
+            if got.is_some() && got != Some(want) { return true; }
+        }
+    }
+    false
+}
+
 async fn generic_links(
     internal: &str,
     page_url: &str,
@@ -3806,11 +3845,22 @@ async fn generic_links(
                 continue;
             }
         }
+        if let (Some(want), Some(got)) = (episode, explicit_episode_number(&url)) {
+            if got != want {
+                last_err = format!("wrong episode page (wanted E{want}, page is E{got})");
+                continue;
+            }
+        }
         // Restricted-domain embeds decide by the embedding page's
         // Referer: the WebView sends tauri.localhost, so probe with
         // the same referer or the restriction page never shows up.
         match fetch_page_ctx(&url, Some("http://tauri.localhost/"), Some(internal)).await {
             Ok(html) => {
+                if wrong_episode_page(&url, &html, season, episode) {
+                    last_err = "wrong episode page (title evidence)"
+                        .to_string();
+                    continue;
+                }
                 let streams = extract_streams(&html, &url, internal);
                 // Gate targets hidden in page text (e.g. Anime3rb's
                 // video.vid3rb.com/player/... URL) are followed even
@@ -4419,6 +4469,7 @@ async fn cast_photos(names: Vec<String>) -> HashMap<String, String> {
 
 #[derive(Debug, Clone, Serialize)]
 pub struct GoogleSession {
+    pub subject: Option<String>,
     pub name: Option<String>,
     pub email: Option<String>,
     pub picture: Option<String>,
@@ -4662,7 +4713,11 @@ async fn google_session(token: &Value, keep_refresh: Option<String>) -> Result<G
         Some(t) => store_google_refresh(t).is_ok(),
         None => load_google_refresh().ok().flatten().is_some(),
     };
+    if !token_stored {
+        return Err("Could not store the Google session in the                     Windows Credential Manager".to_string());
+    }
     Ok(GoogleSession {
+        subject: s(&info, "sub"),
         name: s(&info, "name"),
         email: s(&info, "email"),
         picture: s(&info, "picture"),
@@ -4785,27 +4840,51 @@ fn drive_error(status: reqwest::StatusCode, body: &str) -> String {
     format!("Google Drive error {}: {}", status.as_u16(), if msg.is_empty() { "request failed" } else { msg })
 }
 
-async fn drive_find(access: &str) -> Result<Option<String>, String> {
+#[derive(Debug, Clone)]
+struct DriveFile { id: String, revision: String }
+fn drive_revision(file: &Value) -> String {
+    // Compare-and-swap token: any of these changing means another
+    // device wrote between our pull and our save.
+    ["id", "headRevisionId", "version", "modifiedTime", "md5Checksum"]
+        .iter()
+        .map(|k| file.get(*k)
+            .map(|v| v.as_str().map(|x| x.to_string())
+                .unwrap_or_else(|| v.to_string()))
+            .unwrap_or_default())
+        .collect::<Vec<_>>().join("|")
+}
+async fn drive_find(access: &str) -> Result<Option<DriveFile>, String> {
     let q = url_encode(&format!("name='{DRIVE_FILE}'"));
-    let url = format!("https://www.googleapis.com/drive/v3/files?spaces=appDataFolder&q={q}&fields=files(id,modifiedTime,size)&pageSize=1");
+    let url = format!("https://www.googleapis.com/drive/v3/files?spaces=appDataFolder&q={q}&fields=files(id,modifiedTime,size,version,headRevisionId,md5Checksum)&pageSize=1");
     let resp = client()?.get(&url).bearer_auth(access).timeout(Duration::from_secs(30)).send().await
         .map_err(|_| "Could not connect to Google Drive".to_string())?;
     let status = resp.status();
     let body = resp.text().await.unwrap_or_default();
     if !status.is_success() { return Err(drive_error(status, &body)); }
     let v: Value = serde_json::from_str(&body).map_err(|_| "Google Drive returned invalid data".to_string())?;
-    Ok(v.pointer("/files/0/id").and_then(|x| x.as_str()).map(|x| x.to_string()))
+    Ok(v.pointer("/files/0").and_then(|f| {
+        s(f, "id").map(|id| DriveFile {
+            revision: drive_revision(f), id })
+    }))
 }
 
 #[derive(Debug, Clone, Serialize)]
-pub struct DriveLoad { pub found: bool, pub payload: Option<String> }
+pub struct DriveLoad {
+    pub found: bool,
+    pub payload: Option<String>,
+    pub revision: Option<String>,
+}
+#[derive(Debug, Clone, Serialize)]
+pub struct DriveSave { pub saved: bool, pub revision: Option<String> }
 
 #[tauri::command]
 async fn google_drive_load(client_id: String, client_secret: Option<String>) -> Result<DriveLoad, String> {
     let access = google_access_token(client_id.trim(), client_secret).await?;
-    let Some(id) = drive_find(&access).await? else {
-        return Ok(DriveLoad { found: false, payload: None });
+    let Some(file) = drive_find(&access).await? else {
+        return Ok(DriveLoad { found: false, payload: None,
+            revision: None });
     };
+    let id = &file.id;
     let resp = client()?
         .get(format!("https://www.googleapis.com/drive/v3/files/{id}?alt=media"))
         .bearer_auth(&access).timeout(Duration::from_secs(30)).send().await
@@ -4814,11 +4893,12 @@ async fn google_drive_load(client_id: String, client_secret: Option<String>) -> 
     let body = resp.text().await.unwrap_or_default();
     if !status.is_success() { return Err(drive_error(status, &body)); }
     if body.len() > 8_000_000 { return Err("Synced library is too large".to_string()); }
-    Ok(DriveLoad { found: true, payload: Some(body) })
+    Ok(DriveLoad { found: true, payload: Some(body),
+        revision: Some(file.revision) })
 }
 
 #[tauri::command]
-async fn google_drive_save(client_id: String, client_secret: Option<String>, payload: String) -> Result<bool, String> {
+async fn google_drive_save(client_id: String, client_secret: Option<String>, payload: String, expected_revision: Option<String>) -> Result<DriveSave, String> {
     if payload.len() > 8_000_000 { return Err("Library is too large to sync".to_string()); }
     // Validate it is our library JSON before it ever reaches Drive.
     let v: Value = serde_json::from_str(&payload).map_err(|_| "Invalid library payload".to_string())?;
@@ -4826,9 +4906,18 @@ async fn google_drive_save(client_id: String, client_secret: Option<String>, pay
         return Err("Invalid library payload".to_string());
     }
     let access = google_access_token(client_id.trim(), client_secret).await?;
-    let resp = match drive_find(&access).await? {
-        Some(id) => client()?
-            .patch(format!("https://www.googleapis.com/upload/drive/v3/files/{id}?uploadType=media"))
+    let current = drive_find(&access).await?;
+    // Compare-and-swap: refuse to overwrite a revision we did not
+    // pull and merge (another device synced in between), and
+    // refuse to create over a file that appeared since the pull.
+    match (&current, &expected_revision) {
+        (Some(f), Some(expected)) if &f.revision == expected => {}
+        (None, None) => {}
+        _ => return Err("drive-conflict".to_string()),
+    }
+    let resp = match current {
+        Some(file) => client()?
+            .patch(format!("https://www.googleapis.com/upload/drive/v3/files/{}?uploadType=media&fields=id,modifiedTime,version,headRevisionId,md5Checksum", file.id))
             .bearer_auth(&access).header("Content-Type", "application/json")
             .body(payload).timeout(Duration::from_secs(30)).send().await,
         None => {
@@ -4836,18 +4925,21 @@ async fn google_drive_save(client_id: String, client_secret: Option<String>, pay
             let meta = format!("{{\"name\":\"{DRIVE_FILE}\",\"parents\":[\"appDataFolder\"]}}");
             let body = format!("--{boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n{meta}\r\n--{boundary}\r\nContent-Type: application/json\r\n\r\n{payload}\r\n--{boundary}--");
             client()?
-                .post("https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart")
+                .post("https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id,modifiedTime,version,headRevisionId,md5Checksum")
                 .bearer_auth(&access)
                 .header("Content-Type", format!("multipart/related; boundary={boundary}"))
                 .body(body).timeout(Duration::from_secs(30)).send().await
         }
     }.map_err(|_| "Could not connect to Google Drive".to_string())?;
     let status = resp.status();
+    let body = resp.text().await.unwrap_or_default();
     if !status.is_success() {
-        let body = resp.text().await.unwrap_or_default();
         return Err(drive_error(status, &body));
     }
-    Ok(true)
+    let revision = serde_json::from_str::<Value>(&body).ok()
+        .filter(|v| s(v, "id").is_some())
+        .map(|v| drive_revision(&v));
+    Ok(DriveSave { saved: true, revision })
 }
 
 
@@ -5055,7 +5147,11 @@ async fn download_subtitle_free(url: String, encoding: Option<String>) -> Result
         bytes
     };
     let enc_name = encoding.unwrap_or_default().to_uppercase();
-    let text = if enc_name.contains("1256") {
+    // Arabic legacy encodings first: ISO-8859-6 used to fall into
+    // the generic ISO -> Windows-1252 branch and render as symbols.
+    let text = if enc_name.contains("8859-6") || enc_name.contains("88596") {
+        encoding_rs::ISO_8859_6.decode(&raw).0.into_owned()
+    } else if enc_name.contains("1256") {
         encoding_rs::WINDOWS_1256.decode(&raw).0.into_owned()
     } else if enc_name.contains("1252") || enc_name.contains("ISO") {
         encoding_rs::WINDOWS_1252.decode(&raw).0.into_owned()
@@ -5189,7 +5285,9 @@ fn proxy_client() -> &'static reqwest::Client {
     CLIENT.get_or_init(|| {
         reqwest::Client::builder()
             .redirect(reqwest::redirect::Policy::none())
-            .timeout(Duration::from_secs(30))
+            // No total-request timeout: a slow-but-alive segment
+            // must not die at 30s. proxy_fetch_h bounds header and
+            // per-chunk idle time instead (v1.8.21).
             .connect_timeout(Duration::from_secs(8))
             .pool_max_idle_per_host(16)
             .pool_idle_timeout(Duration::from_secs(90))
@@ -5368,6 +5466,7 @@ async fn proxy_fetch_h(
         return Err("bad stream url".to_string());
     }
     let mut current = stream.to_string();
+    let mut hops = 0usize;
     let mut resp = loop {
         let mut req = proxy_client()
             .get(&current)
@@ -5391,7 +5490,10 @@ async fn proxy_fetch_h(
         if let Some(r) = range.as_deref() {
             req = req.header("Range", r);
         }
-        let resp = req.send().await.map_err(|e| e.to_string())?;
+        let resp = tokio::time::timeout(Duration::from_secs(15),
+            req.send()).await
+            .map_err(|_| "stream response timed out".to_string())?
+            .map_err(|e| e.to_string())?;
         capture_set_cookies_for_session_id(session_id,
             resp.url().as_str(), resp.headers());
         if matches!(resp.status().as_u16(), 301 | 302 | 303 | 307 | 308) {
@@ -5450,11 +5552,26 @@ async fn proxy_fetch_h(
         if let (Some(r), Some(total)) = (range.as_deref(), total_len) {
             match parse_range(r, total) {
                 Some((start, end)) if start > 0 || end + 1 < total => {
+                    // Upstream ignored Range: slicing locally means
+                    // downloading and discarding everything before
+                    // `start`. Cap that waste; a far seek on a
+                    // no-Range source fails over instead of burning
+                    // hundreds of MB (v1.8.21).
+                    if start > 16 * 1024 * 1024 {
+                        headers.push(("X-Mivo-Failure".to_string(),
+                            "range-unsupported".to_string()));
+                        headers.push(("Content-Length".to_string(),
+                            "0".to_string()));
+                        return Ok((503, headers, Vec::new()));
+                    }
                     let end = end.min(start + body_cap - 1);
                     let mut slice: Vec<u8> = Vec::with_capacity(end - start + 1);
                     let mut seen: usize = 0;
                     while seen <= end {
-                        let Some(chunk) = resp.chunk().await
+                        let Some(chunk) = tokio::time::timeout(
+                            Duration::from_secs(15), resp.chunk()).await
+                            .map_err(|_| "stream segment timed out"
+                                .to_string())?
                             .map_err(|e| e.to_string())? else { break };
                         let chunk_start = seen;
                         seen += chunk.len();
@@ -5486,7 +5603,10 @@ async fn proxy_fetch_h(
     let cap = body_cap;
     let mut bytes: Vec<u8> = Vec::new();
     let mut truncated = false;
-    while let Some(chunk) = resp.chunk().await.map_err(|e| e.to_string())? {
+    while let Some(chunk) = tokio::time::timeout(
+        Duration::from_secs(15), resp.chunk()).await
+        .map_err(|_| "stream segment timed out".to_string())?
+        .map_err(|e| e.to_string())? {
         if bytes.len() + chunk.len() > cap {
             // Media: keep a bounded window and answer a shorter
             // 206 below; the player requests the next range itself.

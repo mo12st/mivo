@@ -1794,3 +1794,17 @@ wins) while keeping per-repository provenance. Extension code
 the compatibility authority. Limits: no conditional HTTP
 (ETag) yet — fetch_repository returns parsed JSON, so refresh
 re-downloads indexes; sessions/health are localStorage-only.
+
+## v1.8.21 Windows build repair
+
+The Windows build failed from v1.8.16 through v1.8.20 at the
+prebuild cargo gate while all JS tests stayed green: v1.8.16
+added `headers`/`session_id` to `DownloadSource`, but the
+record-derived fallback construction in `run_with_fallback`
+never got the new fields, and `sanitize_stream_headers` /
+`apply_session_id_to_request` stayed private while
+`downloads.rs` called them via `crate::`. Both are fixed (the
+fallback source now inherits the record's headers/session, so
+resume keeps its session context), and `tests/v1821.test.js`
+guards struct constructions and helper visibility. No behavior
+change beyond the download fallback keeping its session.

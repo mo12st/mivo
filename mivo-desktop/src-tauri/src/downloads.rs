@@ -1459,6 +1459,8 @@ async fn run_with_fallback(
         sources.push(DownloadSource {
             url: rec.source_url.clone(),
             referer: rec.referer.clone(),
+            headers: rec.headers.clone(),
+            session_id: rec.session_id.clone(),
             quality: rec.quality.clone(),
             source: rec.source.clone(),
         });
