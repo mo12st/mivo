@@ -3981,7 +3981,7 @@ async fn google_sign_in(
         "https://accounts.google.com/o/oauth2/v2/auth?client_id={}&redirect_uri={}&response_type=code&scope={}&code_challenge={}&code_challenge_method=S256&state={}&access_type=offline&prompt=consent",
         url_encode(&client_id),
         url_encode(&redirect),
-        url_encode("openid email profile"),
+        url_encode("openid email profile https://www.googleapis.com/auth/drive.appdata"),
         url_encode(&challenge),
         url_encode(&state),
     );
@@ -4035,6 +4035,105 @@ async fn google_refresh(
     }
     let token = google_token(&params).await?;
     google_session(&token, Some(refresh_token.clone())).await
+}
+
+
+
+// ---------- Google Drive appData sync (v1.8.0) ----------
+// His playlists/history/progress live in ONE hidden file in the
+// Drive appDataFolder (drive.appdata scope: the app can only see
+// its own file, never the rest of his Drive). Tokens stay in Rust.
+const DRIVE_FILE: &str = "mivo-library.json";
+
+async fn google_access_token(client_id: &str, client_secret: Option<String>) -> Result<String, String> {
+    let refresh = load_google_refresh()?
+        .ok_or_else(|| "No stored Google session".to_string())?;
+    let secret = client_secret.unwrap_or_default();
+    let mut params: Vec<(&str, &str)> = vec![
+        ("client_id", client_id), ("refresh_token", refresh.trim()),
+        ("grant_type", "refresh_token")];
+    if !secret.trim().is_empty() { params.push(("client_secret", secret.trim())); }
+    let token = google_token(&params).await?;
+    if let Some(rotated) = s(&token, "refresh_token") { let _ = store_google_refresh(&rotated); }
+    s(&token, "access_token").ok_or_else(|| "Google did not return an access token".to_string())
+}
+
+fn drive_error(status: reqwest::StatusCode, body: &str) -> String {
+    let v: Value = serde_json::from_str(body).unwrap_or(Value::Null);
+    let msg = v.pointer("/error/message").and_then(|x| x.as_str()).unwrap_or("");
+    let low = msg.to_ascii_lowercase();
+    if status.as_u16() == 403 && (low.contains("insufficient") || low.contains("scope")) {
+        return "drive-consent-needed".to_string();
+    }
+    if status.as_u16() == 403 && low.contains("has not been used") {
+        return "drive-api-disabled".to_string();
+    }
+    format!("Google Drive error {}: {}", status.as_u16(), if msg.is_empty() { "request failed" } else { msg })
+}
+
+async fn drive_find(access: &str) -> Result<Option<String>, String> {
+    let q = url_encode(&format!("name='{DRIVE_FILE}'"));
+    let url = format!("https://www.googleapis.com/drive/v3/files?spaces=appDataFolder&q={q}&fields=files(id,modifiedTime,size)&pageSize=1");
+    let resp = client()?.get(&url).bearer_auth(access).timeout(Duration::from_secs(30)).send().await
+        .map_err(|_| "Could not connect to Google Drive".to_string())?;
+    let status = resp.status();
+    let body = resp.text().await.unwrap_or_default();
+    if !status.is_success() { return Err(drive_error(status, &body)); }
+    let v: Value = serde_json::from_str(&body).map_err(|_| "Google Drive returned invalid data".to_string())?;
+    Ok(v.pointer("/files/0/id").and_then(|x| x.as_str()).map(|x| x.to_string()))
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct DriveLoad { pub found: bool, pub payload: Option<String> }
+
+#[tauri::command]
+async fn google_drive_load(client_id: String, client_secret: Option<String>) -> Result<DriveLoad, String> {
+    let access = google_access_token(client_id.trim(), client_secret).await?;
+    let Some(id) = drive_find(&access).await? else {
+        return Ok(DriveLoad { found: false, payload: None });
+    };
+    let resp = client()?
+        .get(format!("https://www.googleapis.com/drive/v3/files/{id}?alt=media"))
+        .bearer_auth(&access).timeout(Duration::from_secs(30)).send().await
+        .map_err(|_| "Could not connect to Google Drive".to_string())?;
+    let status = resp.status();
+    let body = resp.text().await.unwrap_or_default();
+    if !status.is_success() { return Err(drive_error(status, &body)); }
+    if body.len() > 8_000_000 { return Err("Synced library is too large".to_string()); }
+    Ok(DriveLoad { found: true, payload: Some(body) })
+}
+
+#[tauri::command]
+async fn google_drive_save(client_id: String, client_secret: Option<String>, payload: String) -> Result<bool, String> {
+    if payload.len() > 8_000_000 { return Err("Library is too large to sync".to_string()); }
+    // Validate it is our library JSON before it ever reaches Drive.
+    let v: Value = serde_json::from_str(&payload).map_err(|_| "Invalid library payload".to_string())?;
+    if s(&v, "app").as_deref() != Some("mivo") || s(&v, "kind").as_deref() != Some("library") {
+        return Err("Invalid library payload".to_string());
+    }
+    let access = google_access_token(client_id.trim(), client_secret).await?;
+    let resp = match drive_find(&access).await? {
+        Some(id) => client()?
+            .patch(format!("https://www.googleapis.com/upload/drive/v3/files/{id}?uploadType=media"))
+            .bearer_auth(&access).header("Content-Type", "application/json")
+            .body(payload).timeout(Duration::from_secs(30)).send().await,
+        None => {
+            let boundary = "mivo-drive-boundary";
+            let meta = format!("{{\"name\":\"{DRIVE_FILE}\",\"parents\":[\"appDataFolder\"]}}");
+            let body = format!("--{boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n{meta}\r\n--{boundary}\r\nContent-Type: application/json\r\n\r\n{payload}\r\n--{boundary}--");
+            client()?
+                .post("https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart")
+                .bearer_auth(&access)
+                .header("Content-Type", format!("multipart/related; boundary={boundary}"))
+                .body(body).timeout(Duration::from_secs(30)).send().await
+        }
+    }.map_err(|_| "Could not connect to Google Drive".to_string())?;
+    let status = resp.status();
+    if !status.is_success() {
+        let body = resp.text().await.unwrap_or_default();
+        return Err(drive_error(status, &body));
+    }
+    Ok(true)
 }
 
 
@@ -6046,7 +6145,7 @@ pub fn run() {
             log_line("boot", "setup done");
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![app_log, render_heartbeat, set_gpu_pref, get_home, get_catalog_page, search_titles, get_details, get_manifest, get_streams, provider_search, provider_links, provider_search_ext, provider_links_ext, extract_stream, probe_stream_size, find_season_trailer, mal_details, fetch_repository, fetch_mega_repositories, cast_photos, search_subtitles, download_subtitle, search_subtitles_free, download_subtitle_free, google_sign_in, google_refresh, google_token_store, google_token_delete, open_external, app_info, check_update, download_update, install_update, downloads::download_start, downloads::download_list, downloads::download_pause, downloads::download_resume, downloads::download_cancel, downloads::download_delete, downloads::download_get_dir, downloads::download_set_dir])
+        .invoke_handler(tauri::generate_handler![app_log, render_heartbeat, set_gpu_pref, get_home, get_catalog_page, search_titles, get_details, get_manifest, get_streams, provider_search, provider_links, provider_search_ext, provider_links_ext, extract_stream, probe_stream_size, find_season_trailer, mal_details, fetch_repository, fetch_mega_repositories, cast_photos, search_subtitles, download_subtitle, search_subtitles_free, download_subtitle_free, google_sign_in, google_refresh, google_token_store, google_token_delete, google_drive_load, google_drive_save, open_external, app_info, check_update, download_update, install_update, downloads::download_start, downloads::download_list, downloads::download_pause, downloads::download_resume, downloads::download_cancel, downloads::download_delete, downloads::download_get_dir, downloads::download_set_dir])
         .build(tauri::generate_context!());
     let app = match app {
         Ok(app) => app,

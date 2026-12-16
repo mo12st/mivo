@@ -447,7 +447,7 @@ const ic = (n, c = "") => `<svg class="i ${FILL.has(n) ? "f" : ""} ${c}" viewBox
 const STR = {
   en: {
     home:"Home",discover:"Discover",movies:"Movies",tv:"TV Shows",anime:"Anime",animation:"Animation",library:"Library",history:"History",downloads:"Downloads",extensions:"Extensions",settings:"Settings",
-    guest:"Guest",localProfile:"Local profile",profile:"Profile",profileSub:"Your Google account, lists and viewing stats in one place.",moviesWatched:"Movies watched",seriesWatched:"Series watched",finishedTitles:"Finished",yourLists:"Your lists",recentHistory:"Recent history",profileLocalNote:"Lists and stats live on this PC and are shown under your Google profile.",profileGuestBody:"Sign in with Google and this page becomes your profile — your avatar and name, with your lists and stats under them.",searchPh:"Search movies, shows, anime…",featured:"Featured",
+    guest:"Guest",localProfile:"Local profile",profile:"Profile",profileSub:"Your Google account, lists and viewing stats in one place.",moviesWatched:"Movies watched",seriesWatched:"Series watched",finishedTitles:"Finished",yourLists:"Your lists",recentHistory:"Recent history",profileLocalNote:"Your lists, history and progress sync to your Google account (hidden Drive app folder) and come back when you sign in anywhere.",profileGuestBody:"Sign in with Google and this page becomes your profile — your avatar and name, with your lists and stats under them.",searchPh:"Search movies, shows, anime…",featured:"Featured",
     watchNow:"Watch Now",moreDetails:"More Details",addLib:"Add to Library",inLib:"In Library",seeAll:"See all",
     trending:"Trending Now",popMovies:"Popular Movies",popTv:"Popular TV Shows",animeColl:"Anime Collection",recent:"Recently Added",recommended:"Recommended For You",contWatch:"Continue Watching",
     discoverSub:"Search the entire catalogue, then narrow it down.",moviesSub:"Browse the full catalogue of movies.",tvSub:"Browse the full catalogue of TV shows.",animeSub:"Japanese anime only — western cartoons live under Animation.",animationSub:"Animated movies and shows from outside Japan — anime has its own section.",
@@ -520,7 +520,7 @@ const STR = {
     serversBody:"Built-in servers below actually play movies, series and anime when you press Play. Imported repository extensions further down are Android plugins: their code cannot run on desktop, so Play tries every enabled one through the PC engine (its site is searched natively) and the Sources list shows each plugin\u2019s status.",
     embedNote:"Video extracted for the Mivo player",directNote:"Direct stream · Mivo player",
     serverDesc:"Instant playback server for movies, series and anime.",
-    account:"Account",accountSub:"Sign in with Google to use your profile in Mivo.",
+    account:"Account",accountSub:"Sign in with Google: your profile, playlists, history and progress sync to your account.",syncNow:"Sync now",syncing:"Syncing with Google…",syncedOk:"Synced with Google",syncFail:"Google sync failed",syncNeedConsent:"Google needs one more permission to save your lists — sign out and sign in again, and allow Drive app data.",syncApiOff:"Google Drive API is not enabled for this project yet (Google Cloud Console → APIs → enable Google Drive API).",syncLast:(d)=>`Last synced ${d}`,syncNever:"Not synced yet — press Sync now.",syncBody:"Playlists, favorites, watched, history, progress, bookmarks and statuses, saved in a hidden file in your Google Drive.",
     signInGoogle:"Sign in with Google",signOut:"Sign out",signingIn:"Waiting for Google sign-in in your browser…",
     signedInAs:"Signed in with Google",signedOut:"Signed out",signInFail:"Google sign-in failed",
     googleClientId:"Google Client ID",googleClientSecret:"Google Client Secret (optional)",
@@ -629,7 +629,7 @@ const STR = {
   },
   ar: {
     home:"الرئيسية",discover:"استكشف",movies:"أفلام",tv:"مسلسلات",anime:"أنمي",animation:"رسوم متحركة",library:"المكتبة",history:"السجل",downloads:"التنزيلات",extensions:"الإضافات",settings:"الإعدادات",
-    guest:"ضيف",localProfile:"ملف محلي",profile:"الملف الشخصي",profileSub:"حساب جوجل وقوائمك وإحصائيات مشاهدتك في مكان واحد.",moviesWatched:"أفلام شاهدتها",seriesWatched:"مسلسلات شاهدتها",finishedTitles:"خلّصتها",yourLists:"قوائمك",recentHistory:"آخر مشاهداتك",profileLocalNote:"القوائم والإحصائيات محفوظة على الجهاز ده وبتظهر تحت بروفايل جوجل بتاعك.",profileGuestBody:"سجّل دخول بجوجل والصفحة دي تبقى بروفايلك — صورتك واسمك، وتحتاهم قوائمك وإحصائياتك.",searchPh:"ابحث عن أفلام ومسلسلات وأنمي…",featured:"مميز",
+    guest:"ضيف",localProfile:"ملف محلي",profile:"الملف الشخصي",profileSub:"حساب جوجل وقوائمك وإحصائيات مشاهدتك في مكان واحد.",moviesWatched:"أفلام شاهدتها",seriesWatched:"مسلسلات شاهدتها",finishedTitles:"خلّصتها",yourLists:"قوائمك",recentHistory:"آخر مشاهداتك",profileLocalNote:"قوائمك وهيستوريك وتقدمك بيتحفظوا على حساب جوجل بتاعك (ملف مخفي في درايف) ويرجعولك لما تسجل دخول في أي مكان.",profileGuestBody:"سجّل دخول بجوجل والصفحة دي تبقى بروفايلك — صورتك واسمك، وتحتاهم قوائمك وإحصائياتك.",searchPh:"ابحث عن أفلام ومسلسلات وأنمي…",featured:"مميز",
     watchNow:"شاهد الآن",moreDetails:"مزيد من التفاصيل",addLib:"أضف إلى المكتبة",inLib:"في المكتبة",seeAll:"عرض الكل",
     trending:"الأكثر رواجًا",popMovies:"أفلام شائعة",popTv:"مسلسلات شائعة",animeColl:"مجموعة الأنمي",recent:"أضيف حديثًا",recommended:"مقترح لك",contWatch:"متابعة المشاهدة",
     discoverSub:"ابحث في الكتالوج كله وبعدين ضيّق النتائج.",moviesSub:"تصفح كتالوج الأفلام كله.",tvSub:"تصفح كتالوج المسلسلات كله.",animeSub:"أنمي ياباني بس — الكرتون الغربي في قسم الرسوم المتحركة.",animationSub:"أفلام ومسلسلات رسوم متحركة من بره اليابان — الأنمي ليه قسمه لوحده.",
@@ -702,7 +702,7 @@ const STR = {
     serversBody:"السيرفرات المدمجة اللي تحت دي بتشغّل أفلام ومسلسلات وأنمي فعليًا لما تدوس تشغيل. إضافات المستودعات اللي تحتها إضافات أندرويد: كودها مبيشتغلش على الكمبيوتر، فالتشغيل بيجرّب كل إضافة مفعّلة بمحرك الكمبيوتر (بيبحث في موقعها أصلًا) وقائمة المصادر بتوضّح حالة كل إضافة.",
     embedNote:"الفيديو بيستخرج لمشغل ميفو",directNote:"بث مباشر · مشغل ميفو",
     serverDesc:"سيرفر تشغيل فوري للأفلام والمسلسلات والأنمي.",
-    account:"الحساب",accountSub:"سجّل دخول بجوجل عشان تستخدم ملفك في ميفو.",
+    account:"الحساب",accountSub:"سجّل دخول بجوجل: بروفايلك وقوائمك وهيستوريك وتقدمك بيتحفظوا على حسابك.",syncNow:"زامن دلوقتي",syncing:"بنزامن مع جوجل…",syncedOk:"اتزامن مع جوجل",syncFail:"فشلت مزامنة جوجل",syncNeedConsent:"جوجل محتاج إذن إضافي عشان يحفظ قوائمك — سجّل خروج ودخول تاني ووافق على بيانات درايف الخاصة بالتطبيق.",syncApiOff:"Google Drive API لسه مش مفعّلة للمشروع ده (Google Cloud Console ← APIs ← فعّل Google Drive API).",syncLast:(d)=>`آخر مزامنة ${d}`,syncNever:"لسه مفيش مزامنة — دوس زامن دلوقتي.",syncBody:"القوائم والمفضلة والمشاهدات والهيستوري والتقدم والعلامات والحالات، محفوظة في ملف مخفي في درايف بتاعك.",
     signInGoogle:"تسجيل الدخول بجوجل",signOut:"تسجيل الخروج",signingIn:"مستني تسجيل دخول جوجل في المتصفح…",
     signedInAs:"مسجل دخول بجوجل",signedOut:"تم تسجيل الخروج",signInFail:"فشل تسجيل دخول جوجل",
     googleClientId:"معرّف عميل جوجل (Client ID)",googleClientSecret:"سر عميل جوجل (اختياري)",
@@ -5947,7 +5947,9 @@ function vProfile() {
       <small class="src-note">${g ? t("profileLocalNote") : t("profileGuestBody")}</small>
     </div>
     <div class="profile-acts">
-      ${g ? `<button class="btn d sm" data-a="google-signout">${t("signOut")}</button>`
+      ${g ? `<button class="btn p sm" data-a="google-sync">${t("syncNow")}</button>
+             <small class="src-note">${esc(syncStatusText())}</small>
+             <button class="btn d sm" data-a="google-signout">${t("signOut")}</button>`
           : `<button class="btn p" data-a="google-signin" id="g-signin">${t("signInGoogle")}</button>
              <small class="src-note" id="g-status"></small>`}
       <button class="btn s sm" data-a="nav" data-to="taste">${ic("dna")}${t("tasteDna")}</button>
@@ -7185,13 +7187,15 @@ const downloadJson = (name, obj) => {
   a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 4000);
 };
-const exportLibraryData = () => downloadJson("mivo-library.json", {
-  app: "mivo", kind: "library", version: 1, exportedAt: new Date().toISOString(),
+const libraryData = () => ({
+  app: "mivo", kind: "library", version: 2, exportedAt: new Date().toISOString(),
   list: myList(), favs: favs(), watched: watchedStored(),
   notInterested: notIntList(), characters: favChars(),
   favoriteEpisodes: favEpisodes(), history: historyList(),
   bookmarks: bookmarksList(), progress: progressStore(), watchlog: watchLog(), epWatched: epWatchedStore(),
+  animeLibrary: animeLibStore(), workStatus: workStatusStore(),
 });
+const exportLibraryData = () => downloadJson("mivo-library.json", libraryData());
 function importLibraryData(j) {
   if (!j || j.app !== "mivo" || j.kind !== "library") throw new Error("invalid");
   let n = 0;
@@ -7223,6 +7227,13 @@ function importLibraryData(j) {
       if (v && (!cur[k] || (v.at || 0) > (cur[k].at || 0))) { cur[k] = v; n++; }
     writeEpWatched(cur);
   }
+  for (const [field, key, cur] of [["animeLibrary", "mivo-anime-library", animeLibStore()],
+      ["workStatus", "mivo-work-status", workStatusStore()]]) {
+    if (ORCH?.mergeStatusStore && j[field]) {
+      const m = ORCH.mergeStatusStore(cur, j[field]);
+      if (m.changed) { safeSet(key, m.store); n += m.changed; }
+    }
+  }
   if (j.progress && typeof j.progress === "object") {
     const cur = { ...progressStore() };
     for (const [k, v] of Object.entries(j.progress))
@@ -7231,6 +7242,67 @@ function importLibraryData(j) {
   }
   return n;
 }
+
+// ---------- Google Drive sync (v1.8.0) ----------
+// Sign-in now saves his playlists/history/progress to a hidden
+// appDataFolder file in HIS Google Drive and merges it back on any
+// PC he signs into. Merge is union/newest-wins (importLibraryData),
+// so sync can never delete a list; the honest limit is that
+// removing an item on one PC does not remove it everywhere.
+const syncState = () => store("mivo-google-sync", {});
+const saveSyncState = (patch) => {
+  try { localStorage.setItem("mivo-google-sync",
+    JSON.stringify({ ...syncState(), ...patch })); } catch { /* quota */ }
+};
+const libraryPayload = () => {
+  const d = libraryData(); delete d.exportedAt;
+  return JSON.stringify(d);
+};
+let syncBusy = false;
+async function googleSync(manual = false) {
+  if (!invoke || !googleAccount() || syncBusy) return false;
+  syncBusy = true;
+  if (manual) toast(t("syncing"));
+  try {
+    const remote = await invoke("google_drive_load", googleCreds());
+    let merged = 0;
+    if (remote?.found && remote.payload) {
+      try { merged = importLibraryData(JSON.parse(remote.payload)); }
+      catch { logEvent("google-sync remote payload unreadable"); }
+    }
+    const payload = libraryPayload();
+    await invoke("google_drive_save", { ...googleCreds(), payload });
+    saveSyncState({ at: Date.now(), error: "",
+      hash: ORCH?.libraryHash ? ORCH.libraryHash(payload) : "" });
+    logEvent(`google-sync ok merged=${merged}`);
+    if (manual) toast(t("syncedOk"), "check");
+    if (merged && (view === "library" || view === "profile" || view === "home")) render();
+    return true;
+  } catch (e) {
+    const msg = String(e || "");
+    const friendly = msg.includes("drive-consent-needed") ? t("syncNeedConsent")
+      : msg.includes("drive-api-disabled") ? t("syncApiOff")
+      : `${t("syncFail")}: ${msg}`;
+    saveSyncState({ error: friendly });
+    logEvent("google-sync failed " + msg.slice(0, 120));
+    if (manual) toast(friendly, "alert");
+    return false;
+  } finally { syncBusy = false; }
+}
+// Auto-push: cheap hash check once a minute while signed in; only
+// an actual library change uploads. Never gates playback/boot.
+setInterval(() => {
+  if (!invoke || !googleAccount() || syncBusy) return;
+  const st = syncState();
+  if (!st.at) return; // first sync happens at sign-in/boot
+  const hash = ORCH?.libraryHash ? ORCH.libraryHash(libraryPayload()) : "";
+  if (hash && hash !== st.hash) googleSync(false);
+}, 60000);
+const syncStatusText = () => {
+  const st = syncState();
+  if (st.error) return st.error;
+  return st.at ? t("syncLast")(fmtDate(st.at)) : t("syncNever");
+};
 const exportSettingsData = () => downloadJson("mivo-settings.json", {
   app: "mivo", kind: "settings", version: settings.version,
   exportedAt: new Date().toISOString(),
@@ -7560,6 +7632,8 @@ function settingsSection(sec, version, platform) {
           <div class="ctl2"><button class="btn d sm" data-a="google-signout">${t("signOut")}</button></div></div>` : "")
         : sRow(t("signInGoogle"), t("accountSub"),
             `<button class="btn p" data-a="google-signin" id="g-signin">${t("signInGoogle")}</button>`),
+      g ? sRow(t("syncNow"), `${t("syncBody")} ${syncStatusText()}`,
+            `<button class="btn p sm" data-a="google-sync">${t("syncNow")}</button>`) : "",
       setMatch("google status") ? `<div class="sr"><small class="src-note" id="g-status"></small></div>` : "",
       sRow(t("contentFilter"), t("contentFilterBody"),
         sToggle("contentFilter", t("contentFilter"))),
@@ -12104,12 +12178,15 @@ document.addEventListener("click", async (e) => {
           expiresAt: Date.now() + (r.expires_in || 3600) * 1000 });
         toast(t("signedInAs"), "check");
         renderTop(); render();
+        googleSync(true).then(() => render());
       } catch (e) {
         if (st) st.textContent = `${t("signInFail")}: ${e}`;
         if (btn) btn.disabled = false;
       }
     },
+    "google-sync": async () => { await googleSync(true); render(); },
     "google-signout": async () => { saveGoogleAccount(null);
+      try { localStorage.removeItem("mivo-google-sync"); } catch { /* ignore */ }
       try { await invoke?.("google_token_delete"); } catch { /* best-effort */ }
       toast(t("signedOut"), "check"); renderTop(); render(); },
     pclose: () => backFromPlayer(),
@@ -12653,7 +12730,7 @@ afterPaint(async () => {
     await yieldMain();
     bootStep("downloads", () => { initDownloads().catch((e) => logEvent("downloads failed: " + e)); });
     await yieldMain();
-    bootStep("google", refreshGoogle);
+    bootStep("google", async () => { await refreshGoogle(); await googleSync(false); });
     await yieldMain();
     // عرب أنمي repository: automatic, first, trailing boot.
     setTimeout(() => bootStep("default-repo", seedDefaultRepo), 4000);

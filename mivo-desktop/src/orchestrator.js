@@ -1408,6 +1408,28 @@
       if (a[k] != null) out[k] = a[k];
     return out;
   }
+
+  // v1.8.0 Google Drive sync helpers. Hash decides whether the
+  // local library changed since the last push (cheap djb2 over the
+  // payload text); status stores merge newest-wins per work so a
+  // status set on another PC is not clobbered by an older copy.
+  function libraryHash(text) {
+    let h = 5381;
+    const str = String(text || "");
+    for (let i = 0; i < str.length; i++)
+      h = ((h << 5) + h + str.charCodeAt(i)) >>> 0;
+    return h.toString(36) + ":" + str.length;
+  }
+  function mergeStatusStore(local, remote) {
+    const out = { ...(local && typeof local === "object" ? local : {}) };
+    let changed = 0;
+    if (remote && typeof remote === "object" && !Array.isArray(remote))
+      for (const [k, v] of Object.entries(remote)) {
+        if (!v || typeof v !== "object" || !v.item?.id) continue;
+        if (!out[k] || (v.at || 0) > (out[k].at || 0)) { out[k] = v; changed++; }
+      }
+    return { store: out, changed };
+  }
   // Single-flight: concurrent callers share one in-flight run, so
   // e.g. two boot paths cannot race an OAuth refresh token rotation.
   function createSingleFlight(fn) {
@@ -2713,6 +2735,7 @@
     configFingerprint, discoveryCacheKey, summarizeReadiness, nextEpisodeOf,
     createFullscreenSequencer, createPlaybackSessions,
     createLazyScriptLoader, scrubGoogleAccount, createSingleFlight,
+    libraryHash, mergeStatusStore,
     sourceIdentity, canonicalServerLabel, canonicalServerKey,
     mergeServerStats, decideHlsRecovery, stallTimeoutMs,
     clampSeekTarget, audioTrackIndexForLang,

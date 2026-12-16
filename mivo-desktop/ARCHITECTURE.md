@@ -1300,3 +1300,23 @@ native adapters + generic PC engine + extractor registry
 following CloudStream's provider -> extractor -> direct-link
 model, with honest per-extension compatibility classes.
 Tests: `tests/v179.test.js` (188/188) + Rust retry-policy test.
+
+
+## v1.8.0 Google Drive library sync
+
+Sign-in was profile-only; his playlists/history/progress lived in
+localStorage on one PC. Now OAuth also requests
+`drive.appdata` (app-only hidden folder — Mivo cannot see the rest
+of his Drive) and Rust `google_drive_load/save` keep ONE
+`mivo-library.json` there: My List, favorites, watched, not
+interested, favorite characters/episodes, history, bookmarks,
+progress, watchlog, episode-watched, anime library and work
+statuses. Sync runs at sign-in and trailing boot (pull -> union /
+newest-wins merge via importLibraryData -> push), a manual Sync
+now button lives on Profile and Settings -> Privacy, and a
+60-second hash check auto-pushes only when the library actually
+changed. Tokens stay in Rust/Credential Manager. Honest limits:
+merge never deletes, so removing an item on one PC does not remove
+it everywhere; existing sessions need one re-consent sign-in for
+the new scope, and the Google Cloud project needs the Drive API
+enabled — both failures are named in the UI instead of silent.
