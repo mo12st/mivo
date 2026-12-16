@@ -1,0 +1,129 @@
+// v1.8.26: 13-fixes prompt, items 1-12 (item 13 studio rows
+// pending his decision, not implemented).
+const test = require("node:test");
+const assert = require("node:assert");
+const fs = require("node:fs");
+const path = require("node:path");
+const read = (f) => fs.readFileSync(path.join(__dirname, "..", f), "utf8")
+  .replace(/\r\n/g, "\n");
+const main = read("src/main.js");
+const css = read("src/styles.css");
+const ORCH = require("../src/orchestrator.js");
+
+test("item1: Reconnect Google re-runs sign-in handler in both rows", () => {
+  assert.ok((main.match(/data-a="google-signin">\$\{t\("reconnectGoogle"\)\}/g) || []).length >= 2);
+  assert.ok(main.includes('invoke("google_sign_in", googleCreds())'));
+  assert.ok(main.includes("activateGoogleLibrary(account)"));
+  assert.ok(main.includes("google-reconnect scope=drive.appdata"));
+  // Same account keeps namespace: plan is none for same target.
+  const plan = ORCH.libraryNamespacePlan({ active: "google:abc",
+    target: "google:abc", claimedAnonymousBy: "", sameAccount: true });
+  assert.equal(plan.action, "none");
+});
+
+test("item2: two-candidate hunt is not cut at 40ms", () => {
+  assert.equal(ORCH.huntShouldStop({ count: 2, dubReady: true, elapsedMs: 40 }), false);
+  assert.equal(ORCH.huntShouldStop({ count: 2, dubReady: true, elapsedMs: 5000 }), false);
+  assert.equal(ORCH.huntShouldStop({ count: 3, dubReady: true, elapsedMs: 40 }), true);
+  assert.equal(ORCH.huntShouldStop({ count: 1, dubReady: false, elapsedMs: 450 }), true);
+  assert.equal(ORCH.huntShouldStop({ count: 0, dubReady: true, elapsedMs: 9999 }), false);
+});
+
+test("item2: re-hunt of only known URLs yields no new chain", () => {
+  const known = new Set(["https://a/1", "https://a/2"]);
+  assert.deepEqual(ORCH.freshHuntNew(
+    [{ url: "https://a/1" }, { url: "https://a/2" }], known), []);
+  assert.equal(ORCH.freshHuntNew(
+    [{ url: "https://a/1" }, { url: "https://a/3" }], known).length, 1);
+  assert.ok(main.includes("fresh-hunt candidates=${freshTotal} new=${fresh.length}"));
+});
+
+test("item3: attempt never exceeds budget, candidates/idx present", () => {
+  const line = ORCH.sourceAttemptLine({ attempt: 21, maxAttempts: 20,
+    candidates: 7, idx: 3, provider: "X", url: "https://h/x?tok=1" });
+  assert.ok(line.includes("attempt=20/20"), line);
+  assert.ok(line.includes("candidates=7 idx=3"), line);
+  assert.ok(!line.includes("tok=1"));
+  assert.ok(!main.includes("attempt: (playCtx?.session?.attempts || 0) + 1"));
+});
+
+test("item4: Anime-only plugin excluded for movie, kept for anime", () => {
+  assert.equal(ORCH.tvTypesMatchTitle(["Anime"], "movie"), false);
+  assert.equal(ORCH.tvTypesMatchTitle(["Anime"], "anime"), true);
+  assert.equal(ORCH.tvTypesMatchTitle(["Movie"], "movie"), true);
+  assert.equal(ORCH.tvTypesMatchTitle(["TV"], "series"), true);
+  assert.equal(ORCH.tvTypesMatchTitle(["Series"], "series"), true);
+  assert.equal(ORCH.tvTypesMatchTitle([], "movie"), true);
+  assert.equal(ORCH.tvTypesMatchTitle(undefined, "anime"), true);
+  assert.ok(main.includes("tvTypesMatchTitle(x.tvTypes, huntKind)"));
+});
+
+test("item5: player controls fade, never slide", () => {
+  assert.ok(!/\.pl\.idle[^{]*\{[^}]*translateY/.test(css));
+  assert.ok(css.includes(".pl.idle.on .top{opacity:0;pointer-events:none}"));
+});
+
+test("item6: watch rect re-pins after layout settles", () => {
+  assert.ok(main.includes("function syncWatchRectSoon()"));
+  assert.ok(main.includes("document.fonts?.ready"));
+  assert.ok((main.match(/syncWatchRectSoon\(\)/g) || []).length >= 3);
+});
+
+test("item7: poster-only banner is a soft hero, backdrop untouched", () => {
+  assert.ok(main.includes('class="art soft-hero"'));
+  assert.ok(css.includes(".art.soft-hero img{filter:blur(18px)"));
+});
+
+test("item8: episode tile shows E-number without still", () => {
+  assert.ok(main.includes(": `E${e.episode}`,"));
+  assert.ok(!main.includes("generic ? `${item.title} · E${e.episode}`"));
+});
+
+test("item9: colon title retries, season maps by year/count", () => {
+  assert.deepEqual(ORCH.tvmazeSearchTitles("Show: The Sequel"),
+    ["Show: The Sequel", "Show"]);
+  const rows = [
+    ...Array.from({ length: 12 }, (_, i) => ({ season: 1, number: i + 1, airdate: "2020-01-01" })),
+    ...Array.from({ length: 13 }, (_, i) => ({ season: 2, number: i + 1, airdate: "2023-04-01" })),
+  ];
+  assert.equal(ORCH.pickTvmazeSeason(rows,
+    { year: "2023", episodes: Array(13) }), 2);
+  assert.equal(ORCH.pickTvmazeSeason(rows,
+    { year: "1999", episodes: Array(5) }), null);
+});
+
+test("item10: muted trailer embed + hover preview wiring", () => {
+  assert.ok(ORCH.youtubeTrailerEmbedUrl("dQw4w9WgXcQ", { mute: true })
+    .includes("mute=1"));
+  assert.ok(!ORCH.youtubeTrailerEmbedUrl("dQw4w9WgXcQ").includes("mute=1"));
+  assert.ok(main.includes("trailer-preview"));
+  assert.ok(main.includes('e.pointerType === "touch"'));
+  assert.ok(css.includes(".trailer-preview{position:absolute"));
+  assert.ok(css.includes("pointer-events:none;background:#000"));
+});
+
+test("item11: trending anime home row reuses discovery cache", () => {
+  assert.ok(main.includes('id="home-trending-anime"'));
+  assert.ok(main.includes("loadHomeTrendingAnime()"));
+  assert.ok(main.includes('Carousel(t("animeTrending"), shown'));
+});
+
+test("item12: side stories only, empty renders nothing", () => {
+  const rels = [
+    { id: "a", _relationKind: "sideStory" },
+    { id: "b", _relationKind: "spinOff" },
+    { id: "c", _relationKind: "sequel" },
+    { id: "a", _relationKind: "sideStory" },
+  ];
+  assert.deepEqual(ORCH.sideStoryItems(rels).map((i) => i.id), ["a", "b"]);
+  assert.deepEqual(ORCH.sideStoryItems([]), []);
+  assert.ok(main.includes("mivo-side-stories"));
+  assert.ok(main.includes("sideStories.length"));
+});
+
+test("version is 1.8.26 everywhere", () => {
+  assert.strictEqual(JSON.parse(read("package.json")).version, "1.8.26");
+  assert.ok(read("src-tauri/Cargo.toml").includes('version = "1.8.26"'));
+  assert.strictEqual(
+    JSON.parse(read("src-tauri/tauri.conf.json")).version, "1.8.26");
+});

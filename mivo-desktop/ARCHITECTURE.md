@@ -1992,3 +1992,25 @@ discovered candidates. Now discovery and readiness are distinct:
   that segments decode on his machine; first frame remains the
   only proof, measured by the existing ttff lines. No second
   source engine or reliability database was created.
+
+
+## v1.8.26 — 13-fixes prompt (items 1-12)
+
+Reconnect Google re-runs the sign-in handler from both signed-in
+rows (same account keeps its library namespace, fresh token picks
+up drive.appdata without sign-out). Hunt 40ms grace applies only
+at >=3 candidates; a re-hunt returning only known URLs is logged
+`fresh-hunt candidates=N new=0` and is not replayed as a fresh
+chain. `source-attempt` prints one clamped attempt number plus
+`candidates=`/`idx=`. Plugins are gated on declared tvTypes
+(empty = unknown, kept). Player controls fade only. Watch player
+re-pins on double-rAF + fonts.ready. Poster-only details banner
+is a soft hero (blur/scale/darken). Episode placeholder tile
+shows `E<n>`. TVMaze search retries pre-colon title and maps a
+single-season AniList entry to the season matching premiere year
+or episode count (no match = no rows, never guessed). Home:
+muted trailer preview on card hover (700ms, mouse/pen only, one
+shared element, unloads on leave/scroll/click), trending-anime
+row reusing the AniList discovery cache, side-story row from
+history relations behind a 12h cache. Item 13 (studio rows) is
+pending Mostafa's decision and intentionally not implemented.

@@ -525,8 +525,8 @@ const STR = {
     serversBody:"Built-in servers below actually play movies, series and anime when you press Play. Imported repository extensions further down are Android plugins: their code cannot run on desktop, so Play tries every enabled one through the PC engine (its site is searched natively) and the Sources list shows each plugin\u2019s status.",
     embedNote:"Video extracted for the Mivo player",directNote:"Direct stream · Mivo player",
     serverDesc:"Instant playback server for movies, series and anime.",
-    account:"Account",accountSub:"Sign in with Google: your profile, playlists, history and progress sync to your account.",syncNow:"Sync now",syncing:"Syncing with Google…",syncedOk:"Synced with Google",syncFail:"Google sync failed",syncNeedConsent:"Google needs one more permission to save your lists — sign out and sign in again, and allow Drive app data.",syncApiOff:"Google Drive API is not enabled for this project yet (Google Cloud Console → APIs → enable Google Drive API).",syncLast:(d)=>`Last synced ${d}`,syncNever:"Not synced yet — press Sync now.",syncBody:"Playlists, favorites, watched, history, progress, bookmarks and statuses, saved in a hidden file in your Google Drive.",
-    signInGoogle:"Sign in with Google",signOut:"Sign out",signingIn:"Waiting for Google sign-in in your browser…",
+    account:"Account",accountSub:"Sign in with Google: your profile, playlists, history and progress sync to your account.",syncNow:"Sync now",syncing:"Syncing with Google…",syncedOk:"Synced with Google",syncFail:"Google sync failed",syncNeedConsent:"Google needs one more permission to save your lists — press Reconnect Google and allow Drive app data.",syncApiOff:"Google Drive API is not enabled for this project yet (Google Cloud Console → APIs → enable Google Drive API).",syncLast:(d)=>`Last synced ${d}`,syncNever:"Not synced yet — press Sync now.",syncBody:"Playlists, favorites, watched, history, progress, bookmarks and statuses, saved in a hidden file in your Google Drive.",
+    signInGoogle:"Sign in with Google",signOut:"Sign out",reconnectGoogle:"Reconnect Google",reconnectGoogleBody:"Refresh the Google permission so your lists can sync to Drive, without signing out.",signingIn:"Waiting for Google sign-in in your browser…",
     signedInAs:"Signed in with Google",signedOut:"Signed out",signInFail:"Google sign-in failed",
     googleClientId:"Google Client ID",googleClientSecret:"Google Client Secret (optional)",
     googleSetup:"One-time setup: create an OAuth client (Desktop app) in Google Cloud Console, then paste its Client ID here. The secret is only needed if Google asks for it.",
@@ -588,7 +588,7 @@ const STR = {
     archDrama:"Heartfelt Storyteller",archComedy:"Mood Lifter",archWorlds:"World Builder",
     archCrime:"Case Solver",archCurious:"Curious Mind",archClassic:"Classic Connoisseur",
     archBinge:"Series Devotee",archEclectic:"Eclectic Explorer",
-    secGeneral:"General",secAppearance:"Appearance",seasons:"Seasons",openSeason:"Open season",backToSeries:"Back to series",seasonOfSeries:(n,title)=>`Season ${n} of ${title}`,specialsOfSeries:(title)=>`Specials of ${title}`,partOfSeries:"Part of this series — not a separate work",derivedSeason:"Derived work",sequelToSeason:(n)=>`Sequel to Season ${n}`,originalSeason:"The original work",seasonTrailer:"Season trailer",watchedOf:(a,b)=>`${a} of ${b} watched`,relatedWorks:"Related Works / Derived From",relatedWorksBody:"Sequels, spin-offs and derived works are independent works with their own pages — never seasons of this series.",loadingRelated:"Loading related works…",independentWork:"Independent work",relGroupMainline:"Main story",relGroupSpinoff:"Spin-offs & side stories",relGroupDerived:"Derived & adapted works",relGroupVersions:"Alternative versions & more",derivedFrom:(title)=>`Derived from ${title}`,relWorksCount:(n)=>`${n} related ${n===1?"work":"works"}`,relSequel:"Sequel",relPrequel:"Prequel",relSpinOff:"Spin-off",relSideStory:"Side story",relParent:"Parent series",relAlternative:"Alternative version",relSummary:"Summary",relAdaptation:"Adaptation",relSource:"Source material",relCharacter:"Shared characters",relOther:"Related work",relPartOf:"Part of the series",relFollows:"Follows",relFollowedBy:"Followed by",relBasedOn:"Based on",relDerivative:"Derivative work",relInspiredBy:"Inspired by",secPlayback:"Playback",secPlayer:"Player",secDownloads:"Downloads",secKeyboard:"Keyboard & Controls",secLibrary:"Library & Data",secNetwork:"Network & Sources",secNotifications:"Notifications",secPrivacy:"Privacy & Security",secAdvanced:"Advanced",secAbout:"About",
+    secGeneral:"General",secAppearance:"Appearance",seasons:"Seasons",openSeason:"Open season",backToSeries:"Back to series",seasonOfSeries:(n,title)=>`Season ${n} of ${title}`,specialsOfSeries:(title)=>`Specials of ${title}`,partOfSeries:"Part of this series — not a separate work",derivedSeason:"Derived work",sequelToSeason:(n)=>`Sequel to Season ${n}`,originalSeason:"The original work",seasonTrailer:"Season trailer",watchedOf:(a,b)=>`${a} of ${b} watched`,relatedWorks:"Related Works / Derived From",relatedWorksBody:"Sequels, spin-offs and derived works are independent works with their own pages — never seasons of this series.",loadingRelated:"Loading related works…",independentWork:"Independent work",relGroupMainline:"Main story",relGroupSpinoff:"Spin-offs & side stories",sideStoriesRow:"Side Stories From Your Library",sideStoriesSub:"Spin-offs and side stories of titles you watched",relGroupDerived:"Derived & adapted works",relGroupVersions:"Alternative versions & more",derivedFrom:(title)=>`Derived from ${title}`,relWorksCount:(n)=>`${n} related ${n===1?"work":"works"}`,relSequel:"Sequel",relPrequel:"Prequel",relSpinOff:"Spin-off",relSideStory:"Side story",relParent:"Parent series",relAlternative:"Alternative version",relSummary:"Summary",relAdaptation:"Adaptation",relSource:"Source material",relCharacter:"Shared characters",relOther:"Related work",relPartOf:"Part of the series",relFollows:"Follows",relFollowedBy:"Followed by",relBasedOn:"Based on",relDerivative:"Derivative work",relInspiredBy:"Inspired by",secPlayback:"Playback",secPlayer:"Player",secDownloads:"Downloads",secKeyboard:"Keyboard & Controls",secLibrary:"Library & Data",secNetwork:"Network & Sources",secNotifications:"Notifications",secPrivacy:"Privacy & Security",secAdvanced:"Advanced",secAbout:"About",
     setSearchPh:"Search settings…",setNoMatch:"No settings match your search.",restoreDefaults:"Restore defaults",restoreQ:"Restore this section to defaults?",restoreBody:"Only this section's settings go back to their default values.",restored:"Defaults restored",appliedNow:"Applies immediately",confirmNeeded:"Needs confirmation",
     genSub2:"Language, startup and everyday behaviour.",appSub:"Accent, density and motion.",playerSub:"Controls, seeking and subtitle appearance.",kbSub:"Shortcuts, seek step and gamepad.",libDataSub:"Your list, history, resume points and backups.",netSub:"How sources are searched and which ones run.",notifSub:"What Mivo tells you about, and for how long.",privSub:"Your account, your history, your data on this PC.",advSub:"Caches, diagnostics and full resets.",
     sidebarCollapsed:"Compact navigation",sidebarCollapsedBody:"Icon-only top navigation pill, without the active label.",spoilersBody:"Blur episode descriptions you have not watched yet.",
@@ -708,8 +708,8 @@ const STR = {
     serversBody:"السيرفرات المدمجة اللي تحت دي بتشغّل أفلام ومسلسلات وأنمي فعليًا لما تدوس تشغيل. إضافات المستودعات اللي تحتها إضافات أندرويد: كودها مبيشتغلش على الكمبيوتر، فالتشغيل بيجرّب كل إضافة مفعّلة بمحرك الكمبيوتر (بيبحث في موقعها أصلًا) وقائمة المصادر بتوضّح حالة كل إضافة.",
     embedNote:"الفيديو بيستخرج لمشغل ميفو",directNote:"بث مباشر · مشغل ميفو",
     serverDesc:"سيرفر تشغيل فوري للأفلام والمسلسلات والأنمي.",
-    account:"الحساب",accountSub:"سجّل دخول بجوجل: بروفايلك وقوائمك وهيستوريك وتقدمك بيتحفظوا على حسابك.",syncNow:"زامن دلوقتي",syncing:"بنزامن مع جوجل…",syncedOk:"اتزامن مع جوجل",syncFail:"فشلت مزامنة جوجل",syncNeedConsent:"جوجل محتاج إذن إضافي عشان يحفظ قوائمك — سجّل خروج ودخول تاني ووافق على بيانات درايف الخاصة بالتطبيق.",syncApiOff:"Google Drive API لسه مش مفعّلة للمشروع ده (Google Cloud Console ← APIs ← فعّل Google Drive API).",syncLast:(d)=>`آخر مزامنة ${d}`,syncNever:"لسه مفيش مزامنة — دوس زامن دلوقتي.",syncBody:"القوائم والمفضلة والمشاهدات والهيستوري والتقدم والعلامات والحالات، محفوظة في ملف مخفي في درايف بتاعك.",
-    signInGoogle:"تسجيل الدخول بجوجل",signOut:"تسجيل الخروج",signingIn:"مستني تسجيل دخول جوجل في المتصفح…",
+    account:"الحساب",accountSub:"سجّل دخول بجوجل: بروفايلك وقوائمك وهيستوريك وتقدمك بيتحفظوا على حسابك.",syncNow:"زامن دلوقتي",syncing:"بنزامن مع جوجل…",syncedOk:"اتزامن مع جوجل",syncFail:"فشلت مزامنة جوجل",syncNeedConsent:"جوجل محتاج إذن إضافي عشان يحفظ قوائمك — دوس إعادة ربط جوجل ووافق على بيانات درايف الخاصة بالتطبيق.",syncApiOff:"Google Drive API لسه مش مفعّلة للمشروع ده (Google Cloud Console ← APIs ← فعّل Google Drive API).",syncLast:(d)=>`آخر مزامنة ${d}`,syncNever:"لسه مفيش مزامنة — دوس زامن دلوقتي.",syncBody:"القوائم والمفضلة والمشاهدات والهيستوري والتقدم والعلامات والحالات، محفوظة في ملف مخفي في درايف بتاعك.",
+    signInGoogle:"تسجيل الدخول بجوجل",signOut:"تسجيل الخروج",reconnectGoogle:"إعادة ربط جوجل",reconnectGoogleBody:"جدّد إذن جوجل عشان قوائمك تتزامن على درايف، من غير تسجيل خروج.",signingIn:"مستني تسجيل دخول جوجل في المتصفح…",
     signedInAs:"مسجل دخول بجوجل",signedOut:"تم تسجيل الخروج",signInFail:"فشل تسجيل دخول جوجل",
     googleClientId:"معرّف عميل جوجل (Client ID)",googleClientSecret:"سر عميل جوجل (اختياري)",
     googleSetup:"إعداد مرة واحدة: اعمل OAuth client من نوع Desktop app في Google Cloud Console، وبعدين الصق الـClient ID هنا. السر مطلوب بس لو جوجل طلبته.",
@@ -771,7 +771,7 @@ const STR = {
     archDrama:"راوي القصص المؤثرة",archComedy:"صانع البهجة",archWorlds:"باني العوالم",
     archCrime:"حلّال القضايا",archCurious:"عقل فضولي",archClassic:"عاشق الكلاسيكيات",
     archBinge:"عاشق المسلسلات",archEclectic:"مستكشف متنوع الذوق",
-    secGeneral:"عام",secAppearance:"المظهر",seasons:"المواسم",openSeason:"افتح الموسم",backToSeries:"رجوع للمسلسل",seasonOfSeries:(n,title)=>`الموسم ${n} من ${title}`,specialsOfSeries:(title)=>`حلقات خاصة من ${title}`,partOfSeries:"جزء من المسلسل ده — مش عمل منفصل",derivedSeason:"عمل مشتق",sequelToSeason:(n)=>`تكملة للموسم ${n}`,originalSeason:"العمل الأصلي",seasonTrailer:"تريلر الموسم",watchedOf:(a,b)=>`شوفت ${a} من ${b}`,relatedWorks:"أعمال مرتبطة / مشتقة من",relatedWorksBody:"الأجزاء التالية والأعمال المشتقة والسبين أوف أعمال مستقلة ليها صفحاتها — عمرها ما تبقى مواسم من المسلسل ده.",loadingRelated:"جاري تحميل الأعمال المرتبطة…",independentWork:"عمل مستقل",relGroupMainline:"القصة الرئيسية",relGroupSpinoff:"سبين أوف وقصص جانبية",relGroupDerived:"أعمال مشتقة ومقتبسة",relGroupVersions:"نسخ بديلة وأعمال أخرى",derivedFrom:(title)=>`مشتق من ${title}`,relWorksCount:(n)=>`${n} عمل مرتبط`,relSequel:"جزء تالي",relPrequel:"جزء سابق",relSpinOff:"سبين أوف",relSideStory:"قصة جانبية",relParent:"المسلسل الأصلي",relAlternative:"نسخة بديلة",relSummary:"ملخص",relAdaptation:"اقتباس",relSource:"المادة الأصلية",relCharacter:"شخصيات مشتركة",relOther:"عمل مرتبط",relPartOf:"جزء من السلسلة",relFollows:"بيكمل بعد",relFollowedBy:"بيتكمل في",relBasedOn:"مبني على",relDerivative:"عمل مشتق",relInspiredBy:"مستوحى من",secPlayback:"التشغيل",secPlayer:"المشغل",secDownloads:"التنزيلات",secKeyboard:"لوحة المفاتيح والتحكم",secLibrary:"المكتبة والبيانات",secNetwork:"الشبكة والمصادر",secNotifications:"الإشعارات",secPrivacy:"الخصوصية والأمان",secAdvanced:"متقدم",secAbout:"حول",
+    secGeneral:"عام",secAppearance:"المظهر",seasons:"المواسم",openSeason:"افتح الموسم",backToSeries:"رجوع للمسلسل",seasonOfSeries:(n,title)=>`الموسم ${n} من ${title}`,specialsOfSeries:(title)=>`حلقات خاصة من ${title}`,partOfSeries:"جزء من المسلسل ده — مش عمل منفصل",derivedSeason:"عمل مشتق",sequelToSeason:(n)=>`تكملة للموسم ${n}`,originalSeason:"العمل الأصلي",seasonTrailer:"تريلر الموسم",watchedOf:(a,b)=>`شوفت ${a} من ${b}`,relatedWorks:"أعمال مرتبطة / مشتقة من",relatedWorksBody:"الأجزاء التالية والأعمال المشتقة والسبين أوف أعمال مستقلة ليها صفحاتها — عمرها ما تبقى مواسم من المسلسل ده.",loadingRelated:"جاري تحميل الأعمال المرتبطة…",independentWork:"عمل مستقل",relGroupMainline:"القصة الرئيسية",relGroupSpinoff:"سبين أوف وقصص جانبية",sideStoriesRow:"قصص جانبية من مكتبتك",sideStoriesSub:"سبين أوف وقصص جانبية لأعمال شوفتها",relGroupDerived:"أعمال مشتقة ومقتبسة",relGroupVersions:"نسخ بديلة وأعمال أخرى",derivedFrom:(title)=>`مشتق من ${title}`,relWorksCount:(n)=>`${n} عمل مرتبط`,relSequel:"جزء تالي",relPrequel:"جزء سابق",relSpinOff:"سبين أوف",relSideStory:"قصة جانبية",relParent:"المسلسل الأصلي",relAlternative:"نسخة بديلة",relSummary:"ملخص",relAdaptation:"اقتباس",relSource:"المادة الأصلية",relCharacter:"شخصيات مشتركة",relOther:"عمل مرتبط",relPartOf:"جزء من السلسلة",relFollows:"بيكمل بعد",relFollowedBy:"بيتكمل في",relBasedOn:"مبني على",relDerivative:"عمل مشتق",relInspiredBy:"مستوحى من",secPlayback:"التشغيل",secPlayer:"المشغل",secDownloads:"التنزيلات",secKeyboard:"لوحة المفاتيح والتحكم",secLibrary:"المكتبة والبيانات",secNetwork:"الشبكة والمصادر",secNotifications:"الإشعارات",secPrivacy:"الخصوصية والأمان",secAdvanced:"متقدم",secAbout:"حول",
     setSearchPh:"ابحث في الإعدادات…",setNoMatch:"مفيش إعدادات مطابقة لبحثك.",restoreDefaults:"استعادة الافتراضي",restoreQ:"نرجّع القسم ده للافتراضي؟",restoreBody:"إعدادات القسم ده بس هترجع لقيمها الافتراضية.",restored:"رجعنا الافتراضي",appliedNow:"بيتطبق فورًا",confirmNeeded:"محتاج تأكيد",
     genSub2:"اللغة وبدء التشغيل والسلوك اليومي.",appSub:"لون التمييز والكثافة والحركة.",playerSub:"التحكم والتقديم ومظهر الترجمة.",kbSub:"الاختصارات وخطوة التقديم ويد التحكم.",libDataSub:"قائمتك وسجلك ونقاط الاستكمال والنسخ الاحتياطي.",netSub:"إزاي بندور في المصادر وأيها شغال.",notifSub:"ميفو يبلغك بإيه، ولمدة قد إيه.",privSub:"حسابك وسجلك وبياناتك على الجهاز ده.",advSub:"الكاش والتشخيص وإعادة الضبط الكاملة.",
     sidebarCollapsed:"تنقل مدمج",sidebarCollapsedBody:"شريط تنقل علوي بالأيقونات بس، من غير اسم القسم النشط.",spoilersBody:"تمويه وصف الحلقات اللي لسه مشاهدتهاش.",
@@ -1706,6 +1706,7 @@ function engineExtensions(item = null) {
     const { domain, guessed } = domainForPlugin(pl);
     out.push({ internalName: name, name: pl.name || name, language: lang || "en",
       iconUrl: pl.iconUrl, domain, guessed, repoIdx, status: pl.status,
+      tvTypes: pl.tvTypes || pl.tv_types || undefined,
       arabRepo: /re-3arabi|3rabi|عربي/i.test(`${repo.url || ""} ${repo.name || ""}`),
       animePlugin: /anime|أنمي|انمي/i.test(`${name} ${pl.name || ""}`) });
   } });
@@ -2438,7 +2439,15 @@ const bannerArt = (i) => {
   const cands = artCandidates(i, true);
   const small = cands.find((u) => /\/background\/small\//.test(u));
   const big = cands.find((u) => /\/background\/(medium|large)\//.test(u));
-  if (!small || !big || small === big) return art(i, true, true);
+  if (!small || !big || small === big) {
+    // v1.8.26 item 7: no real backdrop — the portrait poster is
+    // stretched across the hero; style that case as a deliberate
+    // soft hero (blur + scale + darken, zero extra bytes) instead
+    // of a mosaic. Real backdrops are untouched.
+    const soft = !i.backdrop_url && (i.poster_url || i.poster_alt_url);
+    const html = art(i, true, true);
+    return soft ? html.replace('class="art"', 'class="art soft-hero"') : html;
+  }
   const rest = cands.filter((u) => u !== small && u !== big);
   const img = (src, cls, fb) => `<img class="deferred-art ${cls}${artKnown.has(src) ? " ok" : ""}" loading="eager" decoding="async" fetchpriority="${cls === "banner-big" ? "low" : "high"}" data-priority="1" alt="" src="${esc(src)}" data-fallbacks="${esc(JSON.stringify(fb))}">`;
   if (artKnown.has(big))
@@ -3252,6 +3261,7 @@ function vHome() {
   const body = add(t("contWatch"), hist, { noExpand: true })
     + (hasSignals ? `<div id="home-personal"></div>` : "")
     + `<div id="home-season"></div>`
+    + `<div id="home-trending-anime"></div>`
     + add(t("myList"), myList(), { all: "library", rail: "mylist" })
     + add(t("topRatedRail"), byRating, { all: "discover", ranked: true, cap: 10 })
     + add(t("popMovies"), railItems("Trending Movies"), { all: "movies" })
@@ -3273,6 +3283,32 @@ function vHome() {
 }
 // Chunked personalized fill: each sync phase is timed and separated
 // by a main-thread yield so heartbeat/timeout timers always run.
+// v1.8.26 item 12: side-story row from AniList relations of
+// titles in his own history, behind a 12h cache, hidden empty.
+async function sideStoryRowItems() {
+  const cache = store("mivo-side-stories", null);
+  if (cache?.at && Date.now() - cache.at < 12 * 3600000
+      && Array.isArray(cache.items)) return cache.items;
+  const seeds = uniqItems(visibleHistory().map((h) => h.item)
+    .filter((i) => i && isLikelyAnime(i))).slice(0, 4);
+  if (!seeds.length) return [];
+  const rels = [];
+  for (const seed of seeds) {
+    try { rels.push(...await relatedViaAniList(seed)); }
+    catch { /* one seed failing never blocks the row */ }
+  }
+  const exclude = new Set([...visibleHistory().map((h) => normHistId(h.item.id)),
+    ...notIntIds()]);
+  const items = (ORCH?.sideStoryItems
+    ? ORCH.sideStoryItems(rels, [...exclude].map(String)) : [])
+    .filter((i) => allowedContent(i) && i.poster_url);
+  // sideStoryItems excludes by raw id; also drop normalized dupes
+  const shown = items.filter((i) => !exclude.has(normHistId(i.id)));
+  shown.forEach((i) => mergeItems([i]));
+  try { localStorage.setItem("mivo-side-stories",
+    JSON.stringify({ at: Date.now(), items: shown })); } catch { /* quota */ }
+  return shown;
+}
 async function fillHomePersonal(token) {
   const alive = () => token === homePersonalToken && view === "home"
     && document.querySelector("#home-personal");
@@ -3300,12 +3336,18 @@ async function fillHomePersonal(token) {
       <button class="btn p" data-a="nav" data-to="wrapped">${t("viewWrapped")}</button>
       <button class="btn s" data-a="nav" data-to="taste">${ic("dna")}${t("tasteDna")}</button>
     </section>` : "";
+  let sideStories = [];
+  try { sideStories = await sideStoryRowItems(); } catch { sideStories = []; }
+  if (!alive()) return;
   const html = phase("personal html", () =>
     Carousel(t("topPicks"), picks.map(({ i: x }) => x),
       { sub: t("topPicksSub"), cap: 10,
         match: new Map(picks.map(({ i: x, m }) => [x.id, m.pct])) })
     + because.map(({ seed, items }) => Carousel(t("becauseWatched")(seed.title),
         items, { cap: 10, match: matchMap(aff, items) })).join("")
+    + (sideStories.length
+      ? Carousel(t("sideStoriesRow"), sideStories,
+          { sub: t("sideStoriesSub"), cap: 8 }) : "")
     + wrappedCard);
   const box = document.querySelector("#home-personal");
   if (!box || token !== homePersonalToken || view !== "home") return;
@@ -3814,6 +3856,47 @@ function paintAnimeDiscovery(box, rails) {
     + Carousel(t("recommended"), rec, { cap: 12 });
   scheduleArtwork(box);
 }
+// v1.8.26 item 11: trending-anime row on Home, reusing the
+// AniList TRENDING_DESC query and its 6h mivo-anime-discovery
+// cache. 12 cards, hidden when empty.
+async function loadHomeTrendingAnime() {
+  const box = $("#home-trending-anime");
+  if (!box || view !== "home") return;
+  const paint = (items) => {
+    const live = $("#home-trending-anime");
+    if (!live || view !== "home") return;
+    const shown = filterContent(hideNotInt(items || []))
+      .filter((i) => i?.poster_url).slice(0, 12);
+    live.innerHTML = shown.length
+      ? Carousel(t("animeTrending"), shown, { all: "anime", cap: 12 }) : "";
+    if (shown.length) scheduleArtwork(live);
+  };
+  if (animeDiscCache?.trending?.length) { paint(animeDiscCache.trending); return; }
+  const cached = store("mivo-anime-discovery", null);
+  if (cached?.at && Date.now() - cached.at < 6 * 3600000
+      && cached.rails?.trending?.length) {
+    animeDiscCache = cached.rails;
+    cached.rails.trending.forEach((i) => mergeItems([i]));
+    paint(cached.rails.trending); return;
+  }
+  if (!invoke) return;
+  try {
+    const data = await anilistRaw(
+      `query { trending: Page(perPage: 18) { media(type: ANIME, isAdult: false, sort: TRENDING_DESC) { ${ANILIST_FIELDS} } } }`,
+      {}, "home trending");
+    const items = (data?.trending?.media || []).map(anilistItem)
+      .filter((i) => i?.poster_url);
+    if (items.length) {
+      items.forEach((i) => mergeItems([i]));
+      const prev = store("mivo-anime-discovery", null);
+      try { localStorage.setItem("mivo-anime-discovery", JSON.stringify(
+        { at: Date.now(),
+          rails: { ...(prev?.rails || {}), trending: items } })); }
+      catch { /* quota */ }
+    }
+    paint(items);
+  } catch { paint([]); }
+}
 async function loadAnimeDiscovery() {
   const box = $("#anime-discovery");
   if (!box || D.cat !== "anime" || D.q.trim()) return;
@@ -4147,9 +4230,11 @@ function episodesHtml(item, season, currentEp = null) {
     // own still, a distinct designed placeholder per episode.
     const generic = ORCH?.genericEpisodeName
       ? ORCH.genericEpisodeName(e.name, e.episode) : !e.name;
+    // v1.8.26 item 8: no still -> the tile shows the episode
+    // number (E7), not the clipped series title; no year line.
     return art({ id: "", title: th ? (e.name || item.title)
-        : generic ? `${item.title} · E${e.episode}` : e.name,
-      year: th ? null : `S${e.season} · E${e.episode}`, genres: [],
+        : `E${e.episode}`,
+      year: null, genres: [],
       backdrop_url: th, poster_url: null, logo_url: null },
       true, false, false, idx < 8, thBig); };
   return `<div class="ep-list">${eps.map((e, epIdx) => {
@@ -4217,8 +4302,18 @@ async function episodeRowsTvMaze(item) {
   if (/^tt\d+$/.test(item.id)) {
     show = await malFetchJson("https://api.tvmaze.com/lookup/shows?imdb=" + item.id);
   } else {
-    show = await malFetchJson("https://api.tvmaze.com/singlesearch/shows?q="
-      + encodeURIComponent(item.romajiTitle || item.title));
+    // v1.8.26 item 9: a colon suffix 404s singlesearch; retry
+    // with the title before the colon.
+    const titles = ORCH?.tvmazeSearchTitles
+      ? ORCH.tvmazeSearchTitles(item.romajiTitle || item.title)
+      : [item.romajiTitle || item.title];
+    for (const q of titles) {
+      try {
+        show = await malFetchJson("https://api.tvmaze.com/singlesearch/shows?q="
+          + encodeURIComponent(q));
+      } catch { show = null; }
+      if (show?.id) break;
+    }
     const year = parseInt(String(show?.premiered || "").slice(0, 4), 10) || null;
     if (!show?.id || malTitleScore(item, [show.name], year, show.type) < 70)
       return [];
@@ -4235,7 +4330,13 @@ async function episodeRowsTvMaze(item) {
   let mapSeason = null;
   if (String(item.id).startsWith("anilist:") && single) {
     if (named) mapSeason = named;
-    else if (maxSeason > 1) return [];
+    else if (maxSeason > 1) {
+      // v1.8.26 item 9: map onto the season whose premiere year
+      // or episode count matches; no match stays honest-empty.
+      mapSeason = ORCH?.pickTvmazeSeason
+        ? ORCH.pickTvmazeSeason(list, item) : null;
+      if (!mapSeason) return [];
+    }
   }
   return list
     .filter((e) => mapSeason == null || e.season === mapSeason)
@@ -6281,6 +6382,7 @@ function vProfile() {
     <div class="profile-acts">
       ${g ? `<button class="btn p sm" data-a="google-sync">${t("syncNow")}</button>
              <small class="src-note">${esc(syncStatusText())}</small>
+             <button class="btn s sm" data-a="google-signin">${t("reconnectGoogle")}</button>
              <button class="btn d sm" data-a="google-signout">${t("signOut")}</button>`
           : `<button class="btn p" data-a="google-signin" id="g-signin">${t("signInGoogle")}</button>
              <small class="src-note" id="g-status"></small>`}
@@ -8218,7 +8320,7 @@ function settingsSection(sec, version, platform) {
             : esc((g.name || "G").trim().charAt(0).toUpperCase())}</div>
           <div><b>${esc(g.name || t("googleProfile"))}</b>
           <small dir="ltr">${esc(g.email || "")}</small><small>${t("signedInAs")}</small></div></div>
-          <div class="ctl2"><button class="btn d sm" data-a="google-signout">${t("signOut")}</button></div></div>` : "")
+          <div class="ctl2"><button class="btn s sm" data-a="google-signin">${t("reconnectGoogle")}</button><button class="btn d sm" data-a="google-signout">${t("signOut")}</button></div></div>` : "")
         : sRow(t("signInGoogle"), t("accountSub"),
             `<button class="btn p" data-a="google-signin" id="g-signin">${t("signInGoogle")}</button>`),
       g ? sRow(t("syncNow"), `${t("syncBody")} ${syncStatusText()}`,
@@ -9028,6 +9130,53 @@ function scheduleViewportPrefetch(root) {
   }, { root: $("#view"), rootMargin: "0px", threshold: 0.65 });
   root.querySelectorAll(".mc[data-id]").forEach((el) => viewportObserver.observe(el));
 }
+// v1.8.26 item 10: muted trailer preview on home-card hover.
+// One shared element reused across cards, 16:9 over the poster,
+// pointer-events:none so a click still opens details. Starts
+// after 700ms of hover intent; unloads on leave/scroll/click.
+// Never on touch or keyboard focus.
+let trailerPreviewEl = null, trailerPreviewTimer = null,
+  trailerPreviewCard = null;
+function stopTrailerPreview() {
+  clearTimeout(trailerPreviewTimer); trailerPreviewTimer = null;
+  trailerPreviewCard = null;
+  if (trailerPreviewEl) { trailerPreviewEl.innerHTML = "";
+    trailerPreviewEl.remove(); }
+}
+document.addEventListener("pointerover", (e) => {
+  if (view !== "home" || e.pointerType === "touch") return;
+  const cardEl = e.target.closest?.(".mc[data-id]");
+  if (!cardEl || cardEl === trailerPreviewCard) return;
+  stopTrailerPreview();
+  const item = byId(cardEl.dataset.id);
+  const embed = item?.trailer_youtube_id && ORCH?.youtubeTrailerEmbedUrl
+    ? ORCH.youtubeTrailerEmbedUrl(item.trailer_youtube_id, { mute: true })
+    : null;
+  if (!embed) return;
+  trailerPreviewCard = cardEl;
+  trailerPreviewTimer = setTimeout(() => {
+    if (view !== "home" || trailerPreviewCard !== cardEl
+        || !cardEl.isConnected || !cardEl.matches(":hover")) return;
+    const poster = cardEl.querySelector(".poster");
+    if (!poster) return;
+    if (!trailerPreviewEl) {
+      trailerPreviewEl = document.createElement("div");
+      trailerPreviewEl.className = "trailer-preview";
+      trailerPreviewEl.setAttribute("aria-hidden", "true");
+    }
+    trailerPreviewEl.innerHTML =
+      `<iframe src="${esc(embed)}" allow="autoplay; encrypted-media" tabindex="-1" title=""></iframe>`;
+    poster.appendChild(trailerPreviewEl);
+  }, 700);
+});
+document.addEventListener("pointerout", (e) => {
+  const cardEl = e.target.closest?.(".mc[data-id]");
+  if (cardEl && cardEl === trailerPreviewCard
+      && !cardEl.contains(e.relatedTarget)) stopTrailerPreview();
+});
+document.addEventListener("click", stopTrailerPreview, true);
+document.addEventListener("scroll", stopTrailerPreview,
+  { capture: true, passive: true });
 let bannerWarmTimer = null, bannerWarmId = "";
 for (const ev of ["pointerover", "focusin"]) document.addEventListener(ev, (e) => {
   const cardEl = e.target.closest?.(".mc[data-id], .rel-card[data-id], .lrow[data-id]");
@@ -9699,7 +9848,12 @@ async function collectCandidatesInner(item, episode, run, opts = {}) {
   // not re-hunted on every Play, and invented slug.com domains
   // are capped per hunt (rotated) instead of flooding it — his
   // sheet was a wall of identical "Site did not respond" rows.
-  const exts = engineExtensions(item);
+  // v1.8.26 item 4: an Anime-only plugin is not queried for a
+  // movie (etc.) — declared tvTypes gate the pool before planning.
+  const huntKind = isLikelyAnime(item) ? "anime"
+    : item.media_type === "series" ? "series" : "movie";
+  const exts = engineExtensions(item).filter((x) =>
+    !ORCH?.tvTypesMatchTitle || ORCH.tvTypesMatchTitle(x.tvTypes, huntKind));
   const extPlan = ORCH?.planExtensionHunt
     ? ORCH.planExtensionHunt(exts, domainHealth(),
         { deep: !!opts.deep })
@@ -10023,8 +10177,12 @@ async function collectCandidatesInner(item, episode, run, opts = {}) {
       }
     }
     const dubReady = !dubPref || out.some((c) => dubMatch(c, dubPref));
-    if (out.length && dubReady && Date.now() - firstAt >= 40) break;
-    if (out.length && !dubReady && Date.now() - firstAt >= 450) break;
+    // v1.8.26 item 2: 40ms grace only once >=3 candidates landed;
+    // a two-server title keeps hunting instead of cutting early.
+    if (ORCH?.huntShouldStop
+      ? ORCH.huntShouldStop({ count: out.length, dubReady,
+          elapsedMs: Date.now() - firstAt })
+      : (out.length && Date.now() - firstAt >= 40)) break;
     // Sleep until the next candidate lands (pushOut wakes us) or
     // a short tick for progress/grace bookkeeping.
     await new Promise((r) => {
@@ -10127,6 +10285,13 @@ function clearWatchRect() {
   for (const p of ["left", "top", "width", "height", "right", "bottom", "clipPath"])
     el.style[p] = "";
 }
+// v1.8.26 item 6: re-pin after layout settles (double rAF +
+// fonts) so the video does not sit ~8px low then snap on scroll.
+function syncWatchRectSoon() {
+  requestAnimationFrame(() =>
+    requestAnimationFrame(() => syncWatchRect()));
+  document.fonts?.ready?.then(() => syncWatchRect()).catch(() => {});
+}
 function syncWatchRect() {
   if (playerMode !== "watch") return;
   const el = $("#player"), slot = $("#watch-slot");
@@ -10214,7 +10379,7 @@ function paintWatchPage() {
     watchSlotRO = new ResizeObserver(syncWatchRect);
     watchSlotRO.observe(slot);
   }
-  syncWatchRect();
+  syncWatchRect(); syncWatchRectSoon();
 }
 // Fill in real details + recommendations around the already-playing
 // embedded player; only the info/side sections repaint, the player
@@ -10252,7 +10417,7 @@ async function enrichWatch(gen) {
   const info = $("#watch-info"), side = $("#watch-side");
   if (info) info.innerHTML = watchInfoHtml(ctx.item, ctx.episode);
   if (side) side.innerHTML = watchSideHtml(ctx.item, ctx.episode);
-  syncWatchRect();
+  syncWatchRect(); syncWatchRectSoon();
 }
 function enterWatch(item, episode) {
   const sameTitle = watchCtx
@@ -10517,6 +10682,8 @@ function logStaleEvent(opts, event) {
   if (ORCH?.sourceAttemptLine) logEvent(ORCH.sourceAttemptLine({
     attempt: playCtx?.session?.attempts || 0,
     maxAttempts: playCtx?.session?.policy?.maxAttempts || 20,
+    candidates: playCtx?.candidates?.length || 0,
+    idx: opts?.candIdx ?? -1,
     provider: cand?.source || cand?.label || "unknown",
     url: cand?.url, type: cand?.hls ? "hls" : "direct",
     stage: "playback", result: "stale", reason: event,
@@ -10592,7 +10759,10 @@ function playCandidate(idx, extra = {}) {
           if (tail && !tail.done && tail.waitForCandidates)
             fresh = await tail.waitForCandidates(known, 8000);
         }
-        logEvent(`fresh-hunt candidates=${fresh.length}`);
+        const freshTotal = fresh.length;
+        fresh = ORCH?.freshHuntNew ? ORCH.freshHuntNew(fresh, known)
+          : fresh.filter((c) => !known.has(c.url));
+        logEvent(`fresh-hunt candidates=${freshTotal} new=${fresh.length}`);
         // Full identity + generation, not just the series id:
         // switching episodes (or replaying, or closing) while this
         // hunt was pending must never let its results overwrite
@@ -10691,7 +10861,9 @@ function failNext(opts, reason = "unknown") {
   // host only, stage, reason, position) so "Switching to another
   // server" in the log is explainable after the fact.
   if (ORCH?.sourceAttemptLine) logEvent(ORCH.sourceAttemptLine({
-    attempt: (playCtx?.session?.attempts || 0) + 1,
+    attempt: playCtx?.session?.attempts || 0,
+    candidates: playCtx?.candidates?.length || 0,
+    idx: opts?.candIdx ?? -1,
     maxAttempts: playCtx?.session?.policy?.maxAttempts || 20,
     provider: failedCand?.source || failedCand?.label || "unknown",
     url: failedCand?.url, type: failedCand?.hls ? "hls" : "direct",
@@ -11366,7 +11538,9 @@ function renderVideoPlayer(item, url, opts = {}) {
         quality: video.videoHeight ? video.videoHeight + "p" : opts.candidates[opts.candIdx].quality },
         "play-ok", Date.now() - playT0);
       if (ORCH?.sourceAttemptLine) logEvent(ORCH.sourceAttemptLine({
-        attempt: playCtx?.session?.attempts || 1,
+        attempt: playCtx?.session?.attempts || 0,
+        candidates: playCtx?.candidates?.length || 0,
+        idx: opts.candIdx ?? -1,
         maxAttempts: playCtx?.session?.policy?.maxAttempts || 20,
         provider: opts.candidates[opts.candIdx].source
           || opts.candidates[opts.candIdx].label || "unknown",
@@ -12693,7 +12867,7 @@ async function render() {
       }, 220);
     });
   }
-  if (view === "home") { startSpot(); setupLazyRails(); queueHomePersonal(); loadHomeSeason(); }
+  if (view === "home") { startSpot(); setupLazyRails(); queueHomePersonal(); loadHomeSeason(); loadHomeTrendingAnime(); }
   if (["home", "library", "profile"].includes(view)) {
     const v0 = view;
     learnSeasonsFor(filterContent([...myList(), ...favs(), ...allItems]), 16)
@@ -13366,6 +13540,11 @@ document.addEventListener("click", async (e) => {
         if (!activateGoogleLibrary(account))
           throw new Error("Could not switch the local library");
         saveGoogleAccount(account);
+        // Reconnect (v1.8.26 item 1): same handler re-mints the
+        // token with the drive.appdata scope; same account keeps
+        // its library namespace (activateGoogleLibrary above).
+        logEvent("google-reconnect scope=drive.appdata account="
+          + (account.subject ? "subject" : "email"));
         toast(t("signedInAs"), "check");
         closeModal(); renderTop(); render();
         googleSync(true).then(() => render());

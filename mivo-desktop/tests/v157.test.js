@@ -39,7 +39,10 @@ test("neon shell CSS: centred pill, expanded active, full-bleed hero", () => {
   assert.ok(block.includes(".collapsed #side .ni.on .lbl{display:none}"));
   assert.ok(block.includes(".app{padding:0;gap:0"));
   assert.ok(block.includes(".col{border:0;border-radius:0"));
-  assert.ok(!/backdrop-filter|filter:\s*blur/.test(block), "no blur on Core 2 Duo");
+  assert.ok(!/backdrop-filter/.test(block), "no backdrop blur");
+  // v1.8.26 item 7: soft-hero blur is the only filter blur.
+  assert.deepEqual(block.match(/[^\n]*filter:blur[^\n]*/g) || [],
+    [".art.soft-hero img{filter:blur(18px) brightness(.72);transform:scale(1.12)}"]);
   assert.ok(html.includes("border-radius:99px"), "critical CSS paints the pill");
   assert.ok(!html.includes("width:248px"), "critical CSS has no sidebar");
 });

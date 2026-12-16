@@ -2087,11 +2087,91 @@
   // (user correction): a validated YouTube id plays in YouTube's
   // normal embedded player inside the trailer window. Episode/movie
   // streams never use this path.
-  function youtubeTrailerEmbedUrl(id) {
+  function youtubeTrailerEmbedUrl(id, opts = {}) {
     const clean = String(id || "").trim();
     if (!/^[A-Za-z0-9_-]{6,20}$/.test(clean)) return null;
+    const mute = opts === true || opts?.mute;
     return `https://www.youtube-nocookie.com/embed/${encodeURIComponent(clean)}`
-      + "?autoplay=1&rel=0&playsinline=1";
+      + "?autoplay=1&rel=0&playsinline=1" + (mute ? "&mute=1" : "");
+  }
+  // v1.8.26 (13-fixes item 2): the 40ms grace only ends the hunt
+  // once at least three candidates have landed; below that the
+  // hunt keeps going to the dub grace / hunt cap instead of
+  // stopping before the second server arrives.
+  function huntShouldStop({ count = 0, dubReady = true,
+      elapsedMs = 0 } = {}) {
+    if (!count) return false;
+    if (count >= 3 && dubReady && elapsedMs >= 40) return true;
+    if (!dubReady && elapsedMs >= 450) return true;
+    return false;
+  }
+  // v1.8.26 (item 2): a re-hunt that only returns URLs already
+  // tried is not a fresh chain.
+  function freshHuntNew(fresh, knownUrls) {
+    const known = knownUrls instanceof Set
+      ? knownUrls : new Set(knownUrls || []);
+    return (fresh || []).filter((c) => c?.url && !known.has(c.url));
+  }
+  // v1.8.26 (item 4): gate plugins on their declared tvTypes.
+  // Empty/missing means unknown and stays eligible.
+  function tvTypesMatchTitle(tvTypes, kind) {
+    const types = (Array.isArray(tvTypes) ? tvTypes : [])
+      .map((x) => String(x || "").toLowerCase().replace(/[^a-z]/g, ""))
+      .filter(Boolean);
+    if (!types.length) return true;
+    if (kind === "anime") return types.includes("anime");
+    if (kind === "series")
+      return types.includes("tv") || types.includes("series")
+        || types.includes("tvseries");
+    return types.includes("movie");
+  }
+  // v1.8.26 (item 9): TVMaze singlesearch 404s on a colon suffix;
+  // retry with the title before the colon.
+  function tvmazeSearchTitles(title) {
+    const full = String(title || "").trim();
+    if (!full) return [];
+    const head = full.split(":")[0].trim();
+    return head && head !== full ? [full, head] : [full];
+  }
+  // v1.8.26 (item 9): map a single-season AniList entry onto the
+  // TVMaze season whose premiere year or episode count matches,
+  // instead of returning nothing for multi-season shows. No match
+  // is still an honest null (never guess a season).
+  function pickTvmazeSeason(rows, item = {}) {
+    const bySeason = new Map();
+    for (const e of rows || []) {
+      if (!(e?.season >= 1) || !(e?.number >= 1)) continue;
+      if (!bySeason.has(e.season)) bySeason.set(e.season, []);
+      bySeason.get(e.season).push(e);
+    }
+    if (!bySeason.size) return null;
+    if (bySeason.size === 1) return [...bySeason.keys()][0];
+    const year = parseInt(String(item.year || "").match(/\d{4}/)?.[0], 10) || null;
+    const count = (item.episodes || []).length || item.episodesTotal || null;
+    let best = null, bestScore = 0;
+    for (const [season, eps] of bySeason) {
+      let score = 0;
+      const years = eps.map((e) =>
+        parseInt(String(e.airdate || "").slice(0, 4), 10)).filter(Boolean);
+      if (year && years.length && Math.min(...years) === year) score += 2;
+      if (count && eps.length === count) score += 2;
+      if (score > bestScore) { bestScore = score; best = season; }
+    }
+    return bestScore > 0 ? best : null;
+  }
+  // v1.8.26 (item 12): side stories / spin-offs from AniList
+  // relations, deduped, excluding works already known/watched.
+  function sideStoryItems(relations, excludeIds = []) {
+    const exclude = new Set([...excludeIds].map((x) => String(x)));
+    const seen = new Set(), out = [];
+    for (const i of relations || []) {
+      const kind = relationKind(i?._relationKind);
+      if (kind !== "sideStory" && kind !== "spinOff") continue;
+      if (!i?.id || seen.has(String(i.id)) || exclude.has(String(i.id)))
+        continue;
+      seen.add(String(i.id)); out.push(i);
+    }
+    return out.slice(0, 8);
   }
   const parseFactDate = (v) => {
     if (!v) return null;
@@ -3033,8 +3113,16 @@
       catch { host = "-"; }
     }
     const num = (v) => Number.isFinite(Number(v)) ? Math.round(Number(v)) : "-";
+    // One attempt number everywhere, never past the budget
+    // (v1.8.26 item 3): the fail line used to print attempts+1.
+    const maxA = Number(a.maxAttempts);
+    const attempt = Number.isFinite(Number(a.attempt))
+      && Number.isFinite(maxA) && maxA > 0
+      ? Math.min(Math.max(0, Math.round(Number(a.attempt))), maxA)
+      : a.attempt;
     return "source-attempt"
-      + ` attempt=${num(a.attempt)}/${num(a.maxAttempts)}`
+      + ` attempt=${num(attempt)}/${num(a.maxAttempts)}`
+      + ` candidates=${num(a.candidates)} idx=${num(a.idx)}`
       + ` provider=${diagField(a.provider)} host=${host}`
       + ` type=${diagField(a.type, 16)} stage=${diagField(a.stage, 24)}`
       + ` result=${diagField(a.result, 16)}`
@@ -3985,7 +4073,9 @@
     stallDeadlineMs, stallProgressDeadline, firstFrameGateActive,
     clampSeekTarget, audioTrackIndexForLang,
     TTFF_STAGES, createPlaybackTiming, normalizeAnimeThemes,
-    youtubeTrailerEmbedUrl, ageFromDates, sanitizeCharacterAge,
+    youtubeTrailerEmbedUrl, huntShouldStop, freshHuntNew,
+    tvTypesMatchTitle, tvmazeSearchTitles, pickTvmazeSeason,
+    sideStoryItems, ageFromDates, sanitizeCharacterAge,
     sanitizeCharacterFacts, castLookupEligible, charBioPlan,
     favoriteEpisodeKey,
     normalizeFavoriteEpisode, normalizeFavoriteEpisodes,

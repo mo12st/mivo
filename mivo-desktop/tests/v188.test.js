@@ -66,9 +66,9 @@ test("wiring: effective hunt season, legacy sheet, cache purge", () => {
   assert.doesNotMatch(main, /mivo\.candidateCache\.v3/);
 });
 
-test("version is 1.8.25 everywhere", () => {
-  assert.strictEqual(JSON.parse(read("package.json")).version, "1.8.25");
+test("version is 1.8.26 everywhere", () => {
+  assert.strictEqual(JSON.parse(read("package.json")).version, "1.8.26");
   assert.strictEqual(
-    JSON.parse(read("src-tauri/tauri.conf.json")).version, "1.8.25");
-  assert.match(read("src-tauri/Cargo.toml"), /^version = "1\.8\.25"$/m);
+    JSON.parse(read("src-tauri/tauri.conf.json")).version, "1.8.26");
+  assert.match(read("src-tauri/Cargo.toml"), /^version = "1\.8\.26"$/m);
 });
