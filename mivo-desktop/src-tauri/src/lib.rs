@@ -4849,6 +4849,9 @@ pub fn run() {
             let user_close = USER_CLOSE_REQUESTED.load(std::sync::atomic::Ordering::SeqCst);
             log_line("boot", &format!(
                 "exit requested code={code:?} early={early} user_close={user_close}"));
+            if !early || user_close {
+                downloads::shutdown();
+            }
             if early && !user_close {
                 // Nothing in Mivo asks to exit at boot. Refuse a
                 // mystery early exit and re-present the window

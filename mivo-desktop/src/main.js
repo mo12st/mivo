@@ -6191,10 +6191,34 @@ const exportSettingsData = () => downloadJson("mivo-settings.json", {
 });
 function importSettingsData(j) {
   const incoming = j?.kind === "settings" ? j.settings : j;
-  if (!incoming || typeof incoming !== "object") throw new Error("invalid");
-  for (const k of Object.keys(SETTINGS_DEFAULTS))
-    if (k in incoming && incoming[k] !== "" ) settings[k] = incoming[k];
-  settings.subStyle = { ...SETTINGS_DEFAULTS.subStyle, ...(settings.subStyle || {}) };
+  if (!incoming || typeof incoming !== "object" || Array.isArray(incoming))
+    throw new Error("invalid");
+  for (const k of Object.keys(SETTINGS_DEFAULTS)) {
+    // Credentials are never imported from a file (export strips
+    // them; a crafted file must not plant its own OAuth/API keys).
+    if (k === "googleClientSecret" || k === "osApiKey") continue;
+    if (!(k in incoming) || incoming[k] === "") continue;
+    const def = SETTINGS_DEFAULTS[k], v = incoming[k];
+    // Type must match the default: a string where a boolean/number
+    // belongs (or an object anywhere) is rejected, not stored.
+    if (typeof def === "boolean" && typeof v === "boolean") settings[k] = v;
+    else if (typeof def === "number" && typeof v === "number"
+      && Number.isFinite(v)) settings[k] = v;
+    else if (typeof def === "string" && typeof v === "string"
+      && v.length <= 512) settings[k] = v;
+    else if (k === "subStyle" && v && typeof v === "object"
+      && !Array.isArray(v)) {
+      const clean = {};
+      for (const [sk, sv] of Object.entries(SETTINGS_DEFAULTS.subStyle)) {
+        const iv = v[sk];
+        if (typeof sv === "number" && typeof iv === "number"
+          && Number.isFinite(iv)) clean[sk] = iv;
+        else if (typeof sv === "string" && typeof iv === "string"
+          && /^#[0-9a-fA-F]{3,8}$/.test(iv)) clean[sk] = iv;
+      }
+      settings.subStyle = { ...SETTINGS_DEFAULTS.subStyle, ...clean };
+    }
+  }
   delete settings.seriesNavMode;
   saveSettings();
   applyLang(); applyAppearance(); renderSide();
@@ -8037,16 +8061,22 @@ const fmtTime = (s) => {
   return (h ? `${h}:` : "") + `${h ? String(m).padStart(2, "0") : m}:${String(sec).padStart(2, "0")}`;
 };
 const tauriWin = () => window.__TAURI__?.window?.getCurrentWindow?.();
-let fsByPlayer = false, fsSeq = 0;
-async function setWindowFullscreen(on) {
+// Fullscreen transitions are serialized (orchestrator sequencer,
+// unit-tested): rapid open/close/source-switch can no longer let a
+// slow setFullscreen(true) land after the close's restore.
+const fsSequencer = ORCH?.createFullscreenSequencer
+  ? ORCH.createFullscreenSequencer(async (on) => {
+      const win = tauriWin();
+      if (win?.setFullscreen) await win.setFullscreen(on);
+    })
+  : null;
+let fsByPlayer = false;
+function setWindowFullscreen(on) {
+  fsByPlayer = !!on; // desired state, synchronous for close paths
+  if (fsSequencer) return fsSequencer.set(on);
   const win = tauriWin();
-  if (!win?.setFullscreen) return;
-  const seq = ++fsSeq;
-  fsByPlayer = on; // desired state, synchronous: a close
-  // before the Tauri call resolves must still queue the restore,
-  // whose newer seq invalidates the pending fullscreen(true).
-  try { await win.setFullscreen(on); } catch { /* keep windowed */ }
-  void seq;
+  return win?.setFullscreen
+    ? win.setFullscreen(on).catch(() => {}) : Promise.resolve();
 }
 // Back / Escape / gamepad-B closes playback and returns to the
 // page Play was pressed on. There is no mini player.
@@ -8056,7 +8086,10 @@ function backFromPlayer() { closePlayer(); }
 // over. A real close resets the presentation and, from the watch
 // page, lands on Details instead of an empty player slot.
 function closePlayer(keepFs = false, opts = {}) {
-  if (playerCleanup) { playerCleanup(); playerCleanup = null; }
+  if (playerCleanup) {
+    try { playerCleanup(); } catch { /* teardown continues */ }
+    playerCleanup = null;
+  }
   const el = $("#player"); el.className = "pl"; el.innerHTML = "";
   clearWatchRect();
   if (document.fullscreenElement) document.exitFullscreen?.().catch(() => {});
@@ -8469,7 +8502,13 @@ function renderVideoPlayer(item, url, opts = {}) {
   volBtn.onclick = () => { video.muted = !video.muted; syncVol(); };
   vol.oninput = () => { video.volume = vol.value / 100; video.muted = false; syncVol(); rememberVol(); };
   $("#p-fs").onclick = () => {
-    if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
+    // One fullscreen system: the native window (same as
+    // fullscreen-on-play). HTML element fullscreen on top of it
+    // desynced Escape/close restore. Element fullscreen is only
+    // the non-Tauri fallback.
+    if (tauriWin()?.setFullscreen) setWindowFullscreen(!fsByPlayer);
+    else if (document.fullscreenElement)
+      document.exitFullscreen().catch(() => {});
     else el.requestFullscreen?.().catch(() => {});
   };
   const wake = () => {
@@ -10189,6 +10228,7 @@ document.addEventListener("change", async (e) => {
     e.target.value = "";
     if (!f) return;
     try {
+      if (f.size > 262144) throw new Error("too large");
       const j = JSON.parse(await f.text());
       if (e.target.dataset.kind === "settings") {
         importSettingsData(j); toast(t("settingsImported"));

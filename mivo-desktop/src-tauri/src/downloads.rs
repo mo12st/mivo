@@ -29,7 +29,7 @@ use sha2::{Digest, Sha256};
 use std::collections::HashMap;
 use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::{Component, Path, PathBuf};
-use std::sync::atomic::{AtomicU8, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use tauri::{Emitter, Manager};
@@ -150,6 +150,74 @@ static APP_DATA: OnceLock<PathBuf> = OnceLock::new();
 static INDEX: Mutex<Option<IndexFile>> = Mutex::new(None);
 static CONTROLS: Mutex<Option<HashMap<String, Arc<AtomicU8>>>> = Mutex::new(None);
 static ACTIVE: Mutex<usize> = Mutex::new(0);
+
+/// One live worker task per download id. The JoinHandle is the
+/// lifecycle authority: deletion/cancellation await the actual task
+/// instead of polling status for a fixed window and hoping the
+/// worker stopped writing (the old 5s wait could delete a folder
+/// under a still-running worker, which then recreated files).
+struct WorkerState {
+    gen: u64,
+    done: AtomicBool,
+    /// A resume/start arrived while the previous run was finishing
+    /// (e.g. pause -> resume quickly): rerun once instead of
+    /// spawning a second competing worker for the same folder.
+    restart: AtomicBool,
+}
+struct WorkerEntry {
+    state: Arc<WorkerState>,
+    handle: Option<tauri::async_runtime::JoinHandle<()>>,
+}
+static WORKERS: Mutex<Option<HashMap<String, WorkerEntry>>> = Mutex::new(None);
+static WORKER_GEN: AtomicU64 = AtomicU64::new(0);
+/// Ids currently being deleted: start/resume/spawn refuse them so a
+/// racing resume cannot resurrect a download mid-deletion.
+static DELETING: Mutex<Option<std::collections::HashSet<String>>> = Mutex::new(None);
+
+fn worker_active(id: &str) -> bool {
+    let guard = lock(&WORKERS);
+    guard.as_ref()
+        .and_then(|m| m.get(id))
+        .map(|e| !e.state.done.load(Ordering::SeqCst))
+        .unwrap_or(false)
+}
+fn is_deleting(id: &str) -> bool {
+    let guard = lock(&DELETING);
+    guard.as_ref().map(|set| set.contains(id)).unwrap_or(false)
+}
+fn set_deleting(id: &str, on: bool) {
+    let mut guard = lock(&DELETING);
+    let set = guard.get_or_insert_with(std::collections::HashSet::new);
+    if on { set.insert(id.to_string()); } else { set.remove(id); }
+}
+/// Take the worker handle out of the registry (awaiting it is the
+/// caller's job). Returns None when no worker ever ran / finished
+/// and already unregistered itself.
+fn take_worker(id: &str) -> Option<WorkerEntry> {
+    let mut guard = lock(&WORKERS);
+    guard.as_mut().and_then(|m| m.remove(id))
+}
+/// Signal stop and await the real task. After this returns the
+/// worker cannot write, recreate files, or touch the record.
+async fn stop_and_await_worker(id: &str) {
+    set_control(id, CTRL_CANCEL);
+    if let Some(mut entry) = take_worker(id) {
+        entry.state.restart.store(false, Ordering::SeqCst);
+        if let Some(handle) = entry.handle.take() {
+            let _ = handle.await;
+        }
+    }
+}
+/// Pause/cancel/delete are only meaningful against these states;
+/// pure so the lifecycle rules are unit-testable without Tauri.
+fn lifecycle_allows(status: &str, action: &str) -> bool {
+    match action {
+        "pause" | "cancel" => matches!(status, "downloading" | "queued"),
+        "resume" => matches!(status, "paused" | "failed" | "cancelled"),
+        "delete" => true,
+        _ => false,
+    }
+}
 
 fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
     m.lock().unwrap_or_else(|e| e.into_inner())
@@ -1307,11 +1375,77 @@ fn finish(app: &tauri::AppHandle, id: &str, outcome: Outcome) {
 }
 
 fn spawn(app: &tauri::AppHandle, id: String) {
+    if is_deleting(&id) {
+        return;
+    }
     set_control(&id, CTRL_RUN);
-    let app = app.clone();
-    tauri::async_runtime::spawn(async move {
-        run_download(app, id).await;
+    let state = {
+        let mut guard = lock(&WORKERS);
+        let map = guard.get_or_insert_with(HashMap::new);
+        if let Some(entry) = map.get(&id) {
+            if !entry.state.done.load(Ordering::SeqCst) {
+                // Worker still finishing the previous run: ask it to
+                // rerun instead of spawning a duplicate that would
+                // fight over the same folder/record.
+                entry.state.restart.store(true, Ordering::SeqCst);
+                return;
+            }
+        }
+        let state = Arc::new(WorkerState {
+            gen: WORKER_GEN.fetch_add(1, Ordering::SeqCst) + 1,
+            done: AtomicBool::new(false),
+            restart: AtomicBool::new(false),
+        });
+        map.insert(id.clone(), WorkerEntry { state: state.clone(), handle: None });
+        state
+    };
+    let app2 = app.clone();
+    let id2 = id.clone();
+    let state2 = state.clone();
+    let handle = tauri::async_runtime::spawn(async move {
+        loop {
+            run_download(app2.clone(), id2.clone()).await;
+            let again = state2.restart.swap(false, Ordering::SeqCst)
+                && !is_deleting(&id2)
+                && get_record(&id2)
+                    .map(|r| r.status == "queued")
+                    .unwrap_or(false);
+            if !again {
+                break;
+            }
+            set_control(&id2, CTRL_RUN);
+        }
+        state2.done.store(true, Ordering::SeqCst);
+        // Unregister only our own generation: a newer worker for
+        // the same id must not be evicted by this one's exit.
+        let mut guard = lock(&WORKERS);
+        if let Some(map) = guard.as_mut() {
+            if map.get(&id2).map(|e| e.state.gen) == Some(state2.gen) {
+                map.remove(&id2);
+            }
+        }
     });
+    let mut guard = lock(&WORKERS);
+    if let Some(entry) = guard.as_mut().and_then(|m| m.get_mut(&id)) {
+        if entry.state.gen == state.gen {
+            entry.handle = Some(handle);
+        }
+    }
+}
+
+/// App shutdown: flag every live worker to stop so partial files
+/// stay resumable and no worker writes into a closing process.
+/// Records left downloading/queued are marked paused on next init.
+pub fn shutdown() {
+    let ids: Vec<String> = {
+        let guard = lock(&WORKERS);
+        guard.as_ref()
+            .map(|m| m.keys().cloned().collect())
+            .unwrap_or_default()
+    };
+    for id in ids {
+        set_control(&id, CTRL_PAUSE);
+    }
 }
 
 /// Free bytes on the volume holding `path` (nearest existing
@@ -1398,8 +1532,16 @@ pub fn download_start(
     }
     let primary = sources[0].clone();
     let id = download_id(&request.item_id, request.season, request.episode);
+    if is_deleting(&id) {
+        return Err("This download is being deleted. Try again in a moment.".to_string());
+    }
     ensure_free_space()?;
     if let Some(existing) = get_record(&id) {
+        // A live worker owns the folder: never clear/replace files
+        // under it (completed-replace included).
+        if worker_active(&id) {
+            return Ok(existing);
+        }
         match existing.status.as_str() {
             "downloading" | "queued" | "paused" => return Ok(existing),
             // Completed returns as-is UNLESS the user explicitly
@@ -1536,7 +1678,7 @@ pub fn download_list(app: tauri::AppHandle) -> Vec<DownloadRecord> {
 pub fn download_pause(app: tauri::AppHandle, id: String) -> Result<DownloadRecord, String> {
     init(&app);
     let rec = get_record(&id).ok_or("Download not found")?;
-    if rec.status == "downloading" || rec.status == "queued" {
+    if lifecycle_allows(&rec.status, "pause") {
         set_control(&id, CTRL_PAUSE);
     }
     Ok(rec)
@@ -1545,6 +1687,9 @@ pub fn download_pause(app: tauri::AppHandle, id: String) -> Result<DownloadRecor
 #[tauri::command]
 pub fn download_resume(app: tauri::AppHandle, id: String) -> Result<DownloadRecord, String> {
     init(&app);
+    if is_deleting(&id) {
+        return Err("This download is being deleted. Try again in a moment.".to_string());
+    }
     let rec = get_record(&id).ok_or("Download not found")?;
     if rec.status == "completed" || rec.status == "downloading" || rec.status == "queued" {
         return Ok(rec);
@@ -1559,45 +1704,49 @@ pub fn download_resume(app: tauri::AppHandle, id: String) -> Result<DownloadReco
 }
 
 #[tauri::command]
-pub fn download_cancel(app: tauri::AppHandle, id: String) -> Result<DownloadRecord, String> {
+pub async fn download_cancel(app: tauri::AppHandle, id: String) -> Result<DownloadRecord, String> {
     init(&app);
     let rec = get_record(&id).ok_or("Download not found")?;
-    if rec.status == "downloading" || rec.status == "queued" {
-        // The task observes the flag, removes partial files, and
-        // transitions the record to cancelled.
-        set_control(&id, CTRL_CANCEL);
-        Ok(rec)
-    } else {
-        clear_download_files(Path::new(&rec.dir_path));
-        let rec = update_record(&id, |r| {
-            r.status = "cancelled".to_string();
-            r.downloaded_bytes = 0;
-            r.total_bytes = None;
-            r.segments_done = 0;
-            r.speed_bps = 0;
-            r.eta_secs = None;
-        })
-        .ok_or("Download not found")?;
-        emit(&app, &rec);
-        Ok(rec)
+    if lifecycle_allows(&rec.status, "cancel") || worker_active(&id) {
+        // Await the actual task: it removes partial files and
+        // transitions the record. No file clearing from here while
+        // a worker might still be writing.
+        stop_and_await_worker(&id).await;
+        let rec = get_record(&id).ok_or("Download not found")?;
+        if rec.status == "cancelled" {
+            // Worker is dead now; clearing here also covers the
+            // queued/probe cancel paths that never wrote files.
+            clear_download_files(Path::new(&rec.dir_path));
+            return Ok(rec);
+        }
+        // Worker finished as paused/completed just before the flag
+        // landed: fall through to the explicit cancel below.
     }
+    clear_download_files(Path::new(&rec.dir_path));
+    let rec = update_record(&id, |r| {
+        r.status = "cancelled".to_string();
+        r.downloaded_bytes = 0;
+        r.total_bytes = None;
+        r.segments_done = 0;
+        r.speed_bps = 0;
+        r.eta_secs = None;
+    })
+    .ok_or("Download not found")?;
+    emit(&app, &rec);
+    Ok(rec)
 }
 
 #[tauri::command]
 pub async fn download_delete(app: tauri::AppHandle, id: String) -> Result<(), String> {
     init(&app);
     let rec = get_record(&id).ok_or("Download not found")?;
-    if rec.status == "downloading" || rec.status == "queued" {
-        set_control(&id, CTRL_CANCEL);
-        // Wait (bounded) for the task to stop writing before deleting.
-        for _ in 0..50 {
-            tokio::time::sleep(Duration::from_millis(100)).await;
-            match get_record(&id) {
-                Some(r) if r.status == "downloading" || r.status == "queued" => continue,
-                _ => break,
-            }
-        }
-    }
+    // Tombstone first: a racing start/resume/spawn during the await
+    // below must not resurrect this download.
+    set_deleting(&id, true);
+    // Await the actual worker task (however long its current chunk
+    // takes) — deleting under a live worker let it recreate files
+    // and records after deletion.
+    stop_and_await_worker(&id).await;
     let dir = PathBuf::from(&rec.dir_path);
     // Only ever delete inside a downloads root we manage.
     let root = downloads_root();
@@ -1623,6 +1772,7 @@ pub async fn download_delete(app: tauri::AppHandle, id: String) -> Result<(), St
         }
     }
     save_index();
+    set_deleting(&id, false);
     Ok(())
 }
 
@@ -1814,4 +1964,26 @@ pub fn serve_local(
     }
     headers.push(("Content-Length".to_string(), len.to_string()));
     (status, headers, buf)
+}
+
+#[cfg(test)]
+mod lifecycle_tests {
+    use super::lifecycle_allows;
+
+    #[test]
+    fn pause_cancel_only_while_active() {
+        for st in ["downloading", "queued"] {
+            assert!(lifecycle_allows(st, "pause"));
+            assert!(lifecycle_allows(st, "cancel"));
+            assert!(!lifecycle_allows(st, "resume"));
+        }
+        for st in ["paused", "failed", "cancelled"] {
+            assert!(!lifecycle_allows(st, "pause"));
+            assert!(lifecycle_allows(st, "resume"));
+        }
+        assert!(!lifecycle_allows("completed", "resume"));
+        assert!(!lifecycle_allows("completed", "cancel"));
+        assert!(lifecycle_allows("completed", "delete"));
+        assert!(!lifecycle_allows("bogus", "pause"));
+    }
 }

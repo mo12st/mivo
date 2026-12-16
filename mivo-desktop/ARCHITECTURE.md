@@ -282,3 +282,38 @@ built-in Google desktop OAuth client stays so sign-in is one click
 code-signing and credential-manager token storage remain open
 (they need a certificate / OS-store migration, documented earlier);
 HLS segment downloads remain sequential.
+
+## v1.4.1 — deep reliability (download lifecycle, cancellation, fullscreen)
+
+- Downloads: a worker registry (`WORKERS`) owns the real
+  `JoinHandle` per download id. Delete/cancel await the actual
+  task instead of polling status for a fixed 5s and deleting under
+  a possibly-live worker (which recreated files/records). A
+  `DELETING` tombstone refuses racing start/resume/spawn during
+  deletion; a start/replace under a live worker returns the
+  existing record; pause->resume while the previous run finishes
+  sets a restart flag on the same worker instead of spawning a
+  duplicate. App exit flags live workers to pause (partials stay
+  resumable). Lifecycle rules are a pure `lifecycle_allows` table
+  with Rust unit tests.
+- Discovery: `discoverAll` gives every adapter an `AbortSignal`
+  (`ctx.signal`); per-adapter timeout and an external `opts.signal`
+  actually abort cooperative adapters, queued adapters never start
+  after abort, late results are discarded, and `opts.dedupeKey`
+  shares one in-flight run per content/episode.
+- Fullscreen: transitions serialize through a tested
+  `createFullscreenSequencer` (orchestrator.js) — superseded ops
+  are skipped, a slow fullscreen(true) can no longer land after
+  the close restore. The player fullscreen button uses the same
+  native-window system as fullscreen-on-play (HTML element
+  fullscreen only as non-Tauri fallback).
+- Player teardown: a throwing cleanup can no longer block
+  close/restore. Settings import is type-validated against the
+  defaults, size-capped, and never imports credentials from a
+  file (export already strips them).
+- Tests: `npm test` now runs orchestrator + reliability suites
+  (32 tests: abort/dedupe/fullscreen included). Still open: the
+  Windows CI workflow does not run `npm test`/`cargo test` before
+  building — workflow files cannot be snapshot-pushed, so that
+  step needs the GitHub web editor; installer signing and
+  credential-manager token storage remain open as before.

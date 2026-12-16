@@ -9,7 +9,7 @@
     "build": "tauri build",
     "dev": "tauri dev",
     "tauri": "tauri",
-    "test": "node --test tests/orchestrator.test.js"
+    "test": "node --test tests/orchestrator.test.js tests/reliability.test.js"
   },
-  "version": "1.4.0"
+  "version": "1.4.1"
 }

@@ -123,7 +123,8 @@
   // bounded so hundreds of enabled sources cannot flood the network.
   function createRegistry() {
     const adapters = new Map();
-    return {
+    const inFlight = new Map(); // dedupeKey -> Promise (same content)
+    const registry = {
       register(adapter) {
         if (!adapter?.id || typeof adapter.discover !== "function")
           throw new TypeError("adapter needs {id, discover(ctx)}");
@@ -131,30 +132,72 @@
         return this;
       },
       ids: () => [...adapters.keys()],
-      async discoverAll(ctx, opts = {}) {
+      // opts: { timeoutMs, concurrency, signal, dedupeKey }.
+      // Every adapter gets ctx.signal (an AbortSignal): the timeout
+      // and an external abort actually cancel cooperative adapters
+      // instead of abandoning their requests to burn network. An
+      // adapter that ignores the signal is still cut off by the
+      // race, and its late result is discarded.
+      discoverAll(ctx, opts = {}) {
+        const key = opts.dedupeKey || null;
+        if (key && inFlight.has(key)) return inFlight.get(key);
+        const run = registry._discover(ctx, opts);
+        if (key) {
+          inFlight.set(key, run);
+          run.finally(() => {
+            if (inFlight.get(key) === run) inFlight.delete(key);
+          });
+        }
+        return run;
+      },
+      async _discover(ctx, opts = {}) {
         const timeoutMs = opts.timeoutMs ?? 8000;
         const concurrency = Math.max(1, opts.concurrency ?? 8);
         const queue = [...adapters.values()];
         const sources = [], errors = [];
         const runOne = async (adapter) => {
-          let timer;
+          if (opts.signal?.aborted) {
+            errors.push({ adapterId: adapter.id, code: "aborted",
+              message: "aborted" });
+            return;
+          }
+          const ctrl = new AbortController();
+          const onExternalAbort = () => ctrl.abort();
+          opts.signal?.addEventListener?.("abort", onExternalAbort,
+            { once: true });
+          let timer, timedOut = false;
           try {
+            const actx = ctx && typeof ctx === "object"
+              ? { ...ctx, signal: ctrl.signal }
+              : { value: ctx, signal: ctrl.signal };
             const raw = await Promise.race([
-              Promise.resolve().then(() => adapter.discover(ctx)),
+              Promise.resolve().then(() => adapter.discover(actx)),
               new Promise((_, reject) => {
-                timer = setTimeout(() =>
-                  reject(Object.assign(new Error("timeout"), { code: "timeout" })), timeoutMs);
+                timer = setTimeout(() => {
+                  timedOut = true;
+                  ctrl.abort(); // cancel the real request, not just the wait
+                  reject(Object.assign(new Error("timeout"),
+                    { code: "timeout" }));
+                }, timeoutMs);
+                ctrl.signal.addEventListener("abort", () => {
+                  if (!timedOut)
+                    reject(Object.assign(new Error("aborted"),
+                      { code: "aborted" }));
+                }, { once: true });
               }),
             ]);
             for (const r of raw || []) {
-              const s = normalizeSource(r, adapter.id);
-              if (s) sources.push(s);
+              const src = normalizeSource(r, adapter.id);
+              if (src) sources.push(src);
             }
           } catch (err) {
             errors.push({ adapterId: adapter.id,
-              code: err?.code || "error",
+              code: timedOut ? "timeout" : (err?.code || "error"),
               message: String(err?.message || err).slice(0, 200) });
-          } finally { clearTimeout(timer); }
+          } finally {
+            clearTimeout(timer);
+            opts.signal?.removeEventListener?.("abort", onExternalAbort);
+          }
         };
         const workers = Array.from(
           { length: Math.min(concurrency, queue.length) }, async () => {
@@ -162,6 +205,32 @@
           });
         await Promise.all(workers);
         return { sources: dedupeSources(sources), errors };
+      },
+    };
+    return registry;
+  }
+
+  // Serializes async window-fullscreen transitions. Rapid
+  // open/close/source-switch requests used to race: a slow
+  // setFullscreen(true) could land after the close's
+  // setFullscreen(false) and leave the window fullscreen with no
+  // player. Here operations run in order, an operation superseded
+  // before it starts is skipped, and desired() always reflects the
+  // newest request synchronously (close paths read it).
+  function createFullscreenSequencer(apply) {
+    let seq = 0, desiredState = false, chain = Promise.resolve();
+    return {
+      desired: () => desiredState,
+      set(on) {
+        desiredState = !!on;
+        const my = ++seq;
+        chain = chain.then(async () => {
+          if (my !== seq) return; // superseded before starting
+          try { await apply(desiredState); } catch { /* keep windowed */ }
+          // A newer request arrived while applying: its queued op
+          // runs next and wins; nothing stale is re-applied here.
+        });
+        return chain;
       },
     };
   }
@@ -696,5 +765,6 @@
     selectSource, PlaybackSession, DEFAULT_POLICY,
     titleMatchScore, bayesianRate, serverHealthScore,
     mmrRerank, interleaveByHost,
-    configFingerprint, discoveryCacheKey, summarizeReadiness, nextEpisodeOf };
+    configFingerprint, discoveryCacheKey, summarizeReadiness, nextEpisodeOf,
+    createFullscreenSequencer };
 });
