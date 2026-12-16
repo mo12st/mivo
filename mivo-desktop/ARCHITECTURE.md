@@ -236,3 +236,49 @@ prefetch + a conservative ABR estimate + faster dead-server
 failover. Honest limit: a cold title no fast source carries still
 depends on provider network latency; cache/prefetch/hover paths
 are the instant ones.
+
+## v1.4.0 — audit fixes batch
+
+From the 2026-12-16 desktop audit + user report (both read against
+current code; several findings were already fixed in v1.3.8/v1.3.9,
+e.g. the 56 Arabic anime strings). Implemented:
+
+- hls.js 1.5.13 bundled locally (`src/hls.min.js` + license note):
+  HLS no longer depends on jsDelivr; CSP `script-src` drops the CDN.
+- Arabic search: diacritic/hamza-insensitive matching over English
+  and Arabic titles in suggestions and catalogue search; known
+  Arabic titles resolve to the English title the catalogue indexes.
+- Subtitle discovery is two-phase: preferred/Arabic/English/UI
+  languages first (~4 requests per details page instead of ~60);
+  the full sweep runs when the player panel opens or 20s later.
+- GPU acceleration is an explicit opt-in (Settings -> Appearance,
+  flag file read before webview creation). Software rendering
+  remains the default that keeps WebView2 alive on old hardware.
+- Window geometry persists (`window.json`): position/size/maximized
+  restored on any connected monitor instead of force-centering on
+  the primary screen; saved on close and throttled on move/resize.
+- Single-instance port exhaustion now shows a native message
+  instead of exiting silently.
+- Downloads: default folder is visible `Videos\Mivo` (existing
+  downloads keep their paths), a free-space floor refuses starts
+  on a full disk, explicit quality re-download replaces a completed
+  copy (480p -> 1080p without deleting first), and index save
+  falls back to a direct write if rename fails.
+- Duplicate curated providers merged (EgyBest/FaselHD/TopCinema
+  mirrors folded into one entry each, JS + Rust tables).
+- Dead surface removed: unused `native_providers`/`crash_log_file`
+  commands, `mini` capability window, dead trailer branch in
+  `openPlayer` (Play can never open a trailer). `open_external`
+  is allowlisted to IMDb/MyAnimeList/Google/GitHub.
+- Cast-photo cache lock is poison-safe; update installer version
+  parsing tolerates naming changes; Enter/Space activate any
+  focusable card.
+
+Deliberately not changed: English remains the desktop default
+(Mostafa's explicit choice, audit suggestion declined); the
+built-in Google desktop OAuth client stays so sign-in is one click
+(desktop-client secrets are not confidential per Google's installed
+-app model, and removing it breaks every installed copy); installer
+code-signing and credential-manager token storage remain open
+(they need a certificate / OS-store migration, documented earlier);
+HLS segment downloads remain sequential.

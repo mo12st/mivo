@@ -126,6 +126,10 @@ pub struct DownloadRequest {
     /// for older frontends. Empty means single-source.
     #[serde(default)]
     pub sources: Vec<DownloadSource>,
+    /// Explicit re-download (quality dialog): replace a completed
+    /// download instead of returning it unchanged.
+    #[serde(default)]
+    pub force: bool,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -214,8 +218,13 @@ fn save_index() {
         }
     };
     let tmp = path.with_extension("json.tmp");
-    if std::fs::write(&tmp, text).is_ok() {
-        let _ = std::fs::rename(&tmp, &path);
+    if std::fs::write(&tmp, &text).is_ok()
+        && std::fs::rename(&tmp, &path).is_err() {
+        // Windows rename can fail while the target is briefly held;
+        // fall back to a direct write so the index never silently
+        // reverts to a stale state after restart.
+        let _ = std::fs::write(&path, &text);
+        let _ = std::fs::remove_file(&tmp);
     }
 }
 
@@ -227,11 +236,17 @@ fn downloads_root() -> PathBuf {
     };
     match custom {
         Some(d) if !d.trim().is_empty() => PathBuf::from(d),
-        _ => APP_DATA
-            .get()
-            .cloned()
-            .unwrap_or_else(|| PathBuf::from("."))
-            .join("downloads"),
+        // Visible by default (Videos\Mivo), not buried in AppData.
+        // Existing downloads keep their absolute paths and stay
+        // playable; only new downloads land in the visible folder.
+        _ => std::env::var("USERPROFILE").ok()
+            .filter(|h| !h.trim().is_empty())
+            .map(|h| PathBuf::from(h).join("Videos").join("Mivo"))
+            .unwrap_or_else(|| APP_DATA
+                .get()
+                .cloned()
+                .unwrap_or_else(|| PathBuf::from("."))
+                .join("downloads")),
     }
 }
 
@@ -1299,6 +1314,45 @@ fn spawn(app: &tauri::AppHandle, id: String) {
     });
 }
 
+/// Free bytes on the volume holding `path` (nearest existing
+/// ancestor), Windows only; None when it cannot be determined.
+fn free_bytes(path: &Path) -> Option<u64> {
+    #[cfg(windows)]
+    {
+        extern "system" {
+            fn GetDiskFreeSpaceExW(dir: *const u16, avail: *mut u64,
+                total: *mut u64, free: *mut u64) -> i32;
+        }
+        let mut cur = path.to_path_buf();
+        while !cur.exists() {
+            if !cur.pop() { return None; }
+        }
+        let wide: Vec<u16> = cur.to_string_lossy().encode_utf16()
+            .chain([0]).collect();
+        let mut avail: u64 = 0;
+        let ok = unsafe {
+            GetDiskFreeSpaceExW(wide.as_ptr(), &mut avail,
+                std::ptr::null_mut(), std::ptr::null_mut())
+        };
+        if ok != 0 { return Some(avail); }
+        None
+    }
+    #[cfg(not(windows))]
+    { let _ = path; None }
+}
+fn ensure_free_space() -> Result<(), String> {
+    // Refuse to start on a (nearly) full disk instead of failing
+    // mid-download with a write error hours in.
+    if let Some(free) = free_bytes(&downloads_root()) {
+        if free < 300 * 1024 * 1024 {
+            return Err(format!(
+                "Not enough free disk space ({} MB left). Free some space or change the download folder in Settings.",
+                free / (1024 * 1024)));
+        }
+    }
+    Ok(())
+}
+
 // ---------- commands ----------
 
 #[tauri::command]
@@ -1344,11 +1398,20 @@ pub fn download_start(
     }
     let primary = sources[0].clone();
     let id = download_id(&request.item_id, request.season, request.episode);
+    ensure_free_space()?;
     if let Some(existing) = get_record(&id) {
         match existing.status.as_str() {
-            "completed" | "downloading" | "queued" | "paused" => return Ok(existing),
+            "downloading" | "queued" | "paused" => return Ok(existing),
+            // Completed returns as-is UNLESS the user explicitly
+            // re-downloaded (quality dialog): then replace it, so
+            // 480p can be upgraded to 1080p without deleting first.
+            "completed" if !request.force => return Ok(existing),
             _ => {
-                // Failed/cancelled: retry with the fresh source URL.
+                let replacing = existing.status == "completed";
+                if replacing {
+                    clear_download_files(Path::new(&existing.dir_path));
+                }
+                // Failed/cancelled/replace: retry with fresh source.
                 let rec = update_record(&id, |r| {
                     r.source_url = primary.url.clone();
                     r.referer = primary.referer.clone();
@@ -1366,6 +1429,17 @@ pub fn download_start(
                         .to_string();
                     r.status = "queued".to_string();
                     r.error = None;
+                    if replacing {
+                        // Fresh copy: old counters must not fake
+                        // progress. Failed/cancelled retries keep
+                        // theirs so resume still works.
+                        r.downloaded_bytes = 0;
+                        r.total_bytes = None;
+                        r.segments_done = 0;
+                        r.segments_total = 0;
+                    }
+                    r.speed_bps = 0;
+                    r.eta_secs = None;
                 })
                 .ok_or("Download not found")?;
                 spawn(&app, id);

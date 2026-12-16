@@ -892,15 +892,14 @@ const PROVIDERS: &[ProviderSpec] = &[
         search: &["/?s={q}", "/search?q={q}"], watch: &[""], verified: false },
     ProviderSpec {
         internal: "TopCinema", name: "TopCinema", language: "ar",
-        base: "https://topcineema.com", mirrors: &[],
+        base: "https://topcineema.com",
+        mirrors: &["https://web.topcinema.io", "https://web8.topcinema.cam"],
         search: &["/?s={q}"],
         watch: &["/watch/"],
         verified: true,
     },
     ProviderSpec { internal: "Egibest", name: "EgyBest", language: "ar",
-        base: "https://egybesttv.net", mirrors: &["https://egybest.co.in", "https://egybest.vip"], search: &["/?s={q}"], watch: &["/watch/", ""], verified: true },
-    ProviderSpec { internal: "EgyBest", name: "EgyBest", language: "ar",
-        base: "https://egybest.co.in", mirrors: &["https://egybest.vip", "https://egybesttv.net"], search: &["/search/{q}", "/?s={q}"], watch: &["/watch/", ""], verified: false },
+        base: "https://egybesttv.net", mirrors: &["https://egybest.co.in", "https://egybest.vip"], search: &["/?s={q}", "/search/{q}"], watch: &["/watch/", ""], verified: true },
     ProviderSpec { internal: "Aradrama", name: "Aradrama", language: "ar",
         base: "https://aradramatv.cc", mirrors: &[], search: &["/?s={q}"], watch: &["/watch/", ""], verified: true },
     ProviderSpec { internal: "Lodynet", name: "Lodynet", language: "ar",
@@ -915,8 +914,6 @@ const PROVIDERS: &[ProviderSpec] = &[
         base: "https://anime4up.bond", mirrors: &["https://anime4up.tv", "https://anime4up.cc"], search: &["/?s={q}"], watch: &["/watch/", ""], verified: false },
     ProviderSpec { internal: "Faselhd", name: "FaselHD", language: "ar",
         base: "https://faselhd.tv", mirrors: &["https://faselhd.watch", "https://faselhd.online", "https://faselhd.club", "https://faselhd.co", "https://faselhd.cc"], search: &["/?s={q}", "/search?q={q}"], watch: &["/watch/", ""], verified: false },
-    ProviderSpec { internal: "FaselHDX", name: "FaselHD", language: "ar",
-        base: "https://faselhd.tv", mirrors: &["https://faselhd.watch", "https://faselhd.online", "https://faselhd.club", "https://faselhd.co", "https://faselhd.cc"], search: &["/?s={q}", "/search?q={q}"], watch: &["/watch/", ""], verified: false },
     ProviderSpec { internal: "Wecima", name: "Wecima", language: "ar",
         base: "https://wecima.cc", mirrors: &["https://wecima.ac", "https://wecima.tv"], search: &["/search/{q}", "/?s={q}", "/search?q={q}"], watch: &["", "/watch/"], verified: false },
     ProviderSpec { internal: "MyCimaProvider", name: "MyCima", language: "ar",
@@ -927,10 +924,6 @@ const PROVIDERS: &[ProviderSpec] = &[
         base: "https://cimalight.com", mirrors: &[], search: &["/?s={q}", "/search?q={q}"], watch: &["/watch/", ""], verified: false },
     ProviderSpec { internal: "cinemana", name: "Cinemana", language: "ar",
         base: "https://cinemana.shabakaty.com", mirrors: &[], search: &["/search?q={q}", "/?s={q}"], watch: &["/watch/", ""], verified: false },
-    ProviderSpec { internal: "Topcima", name: "TopCinema", language: "ar",
-        base: "https://web.topcinema.io", mirrors: &[], search: &["/?s={q}"], watch: &["/watch/", ""], verified: false },
-    ProviderSpec { internal: "Topcinema", name: "TopCinema", language: "ar",
-        base: "https://web8.topcinema.cam", mirrors: &[], search: &["/?s={q}"], watch: &["/watch/", ""], verified: false },
     ProviderSpec { internal: "HiAnime", name: "HiAnime", language: "en",
         base: "https://hianime.fm", mirrors: &[], search: &["/search?keyword={q}", "/search?q={q}"], watch: &[""], verified: true },
     ProviderSpec { internal: "AnimeGG", name: "AnimeGG", language: "en",
@@ -2927,20 +2920,6 @@ fn spec_of(internal: &str) -> Option<&'static ProviderSpec> {
     PROVIDERS.iter().find(|p| p.internal.eq_ignore_ascii_case(internal))
 }
 
-/// Curated native providers (internalName match lights up repository
-/// extensions with the same internalName as Ready when verified).
-#[tauri::command]
-fn native_providers() -> Vec<Value> {
-    PROVIDERS.iter().map(|p| serde_json::json!({
-        "internalName": p.internal,
-        "name": p.name,
-        "language": p.language,
-        "verified": p.verified,
-        "description": format!("{} movies and series, native desktop provider.",
-            if p.language == "ar" { "Arabic" } else { "English" }),
-    })).collect()
-}
-
 #[tauri::command]
 async fn provider_search(provider: String, query: String) -> Result<Vec<ProviderResult>, String> {
     let spec = spec_of(&provider).ok_or("Provider not available on desktop yet")?;
@@ -3073,7 +3052,7 @@ async fn cast_photos(names: Vec<String>) -> HashMap<String, String> {
     let mut out: HashMap<String, String> = HashMap::new();
     let mut todo: Vec<String> = Vec::new();
     {
-        let cache = CAST_PHOTO_CACHE.lock().unwrap();
+        let cache = CAST_PHOTO_CACHE.lock().unwrap_or_else(|e| e.into_inner());
         for name in names.iter().take(24) {
             let key = name.trim().to_string();
             if key.is_empty() || out.contains_key(&key) || todo.contains(&key) {
@@ -3108,7 +3087,7 @@ async fn cast_photos(names: Vec<String>) -> HashMap<String, String> {
         if let Some(u) = &photo {
             out.insert(name.clone(), u.clone());
         }
-        let mut cache = CAST_PHOTO_CACHE.lock().unwrap();
+        let mut cache = CAST_PHOTO_CACHE.lock().unwrap_or_else(|e| e.into_inner());
         cache.get_or_insert_with(HashMap::new).insert(name, photo);
     }
     out
@@ -3168,8 +3147,18 @@ fn open_in_browser(url: &str) -> Result<(), String> {
 
 #[tauri::command]
 fn open_external(url: String) -> Result<(), String> {
-    if !url.starts_with("https://") {
-        return Err("Only https links can be opened".to_string());
+    // Only the destinations the UI actually links to (IMDb/MAL
+    // pages, Google console, GitHub) may leave the app; arbitrary
+    // https URLs from page data must not open the system browser.
+    let host = url.strip_prefix("https://")
+        .and_then(|r| r.split(['/', '?', '#']).next())
+        .unwrap_or("")
+        .to_ascii_lowercase();
+    let allowed = ["imdb.com", "myanimelist.net",
+        "console.cloud.google.com", "github.com"]
+        .iter().any(|d| host == *d || host.ends_with(&format!(".{d}")));
+    if !allowed {
+        return Err("Only IMDb, MyAnimeList, Google and GitHub links can be opened".to_string());
     }
     open_in_browser(&url)
 }
@@ -4313,12 +4302,6 @@ fn spawn_render_watchdog(app: tauri::AppHandle) {
     });
 }
 
-#[tauri::command]
-fn crash_log_file() -> String {
-    crash_log_path().to_string_lossy().into_owned()
-}
-
-
 /// Log everything needed to tell "window exists but user can't see
 /// it" apart from a real crash: geometry, visibility, focus, monitor.
 fn log_window_state(window: &tauri::WebviewWindow, when: &str) {
@@ -4378,6 +4361,85 @@ fn force_dark_titlebar(window: &tauri::WebviewWindow) {
 #[cfg(not(windows))]
 fn force_dark_titlebar(_window: &tauri::WebviewWindow) {}
 
+// ---------- GPU preference + window geometry (v1.4.0 audit) ----------
+// Software rendering stays the DEFAULT: it is what keeps WebView2
+// alive on the user's Core 2 Duo. GPU acceleration is an explicit
+// opt-in (Settings -> Appearance) persisted as a flag file, because
+// it must be read before the webview exists and localStorage is
+// not readable that early. This is a plain file write from a
+// settings toggle, NOT the old Rust settings sync (never re-add).
+fn mivo_data_dir() -> std::path::PathBuf {
+    crash_log_path().parent().map(|p| p.to_path_buf())
+        .unwrap_or_else(std::env::temp_dir)
+}
+fn gpu_pref_enabled() -> bool {
+    mivo_data_dir().join("gpu.on").exists()
+}
+#[tauri::command]
+fn set_gpu_pref(enabled: bool) -> Result<(), String> {
+    let dir = mivo_data_dir();
+    let _ = std::fs::create_dir_all(&dir);
+    let flag = dir.join("gpu.on");
+    if enabled {
+        std::fs::write(&flag, "1").map_err(|e| e.to_string())?;
+    } else {
+        let _ = std::fs::remove_file(&flag);
+    }
+    log_line("boot", &format!("gpu preference saved enabled={enabled} (applies next launch)"));
+    Ok(())
+}
+
+// Remember where the user left the window (second monitor included)
+// instead of force-centering on the primary screen every launch.
+#[derive(serde::Serialize, serde::Deserialize)]
+struct WindowGeom { x: i32, y: i32, w: u32, h: u32, maximized: bool }
+fn save_window_geom(window: &tauri::WebviewWindow) {
+    let maximized = window.is_maximized().unwrap_or(false);
+    if maximized {
+        // Keep the last restore bounds; only flip the flag.
+        if let Some(mut g) = load_window_geom() {
+            g.maximized = true;
+            write_window_geom(&g);
+        }
+        return;
+    }
+    if window.is_minimized().unwrap_or(false) { return; }
+    if let (Ok(pos), Ok(size)) = (window.outer_position(), window.outer_size()) {
+        if size.width >= 640 && size.height >= 480 {
+            write_window_geom(&WindowGeom {
+                x: pos.x, y: pos.y, w: size.width, h: size.height,
+                maximized: false });
+        }
+    }
+}
+fn write_window_geom(g: &WindowGeom) {
+    if let Ok(text) = serde_json::to_string(g) {
+        let dir = mivo_data_dir();
+        let _ = std::fs::create_dir_all(&dir);
+        let _ = std::fs::write(dir.join("window.json"), text);
+    }
+}
+fn load_window_geom() -> Option<WindowGeom> {
+    let text = std::fs::read_to_string(mivo_data_dir().join("window.json")).ok()?;
+    serde_json::from_str(&text).ok()
+}
+
+/// Native message for the one failure that used to be silent:
+/// every single-instance port squatted by non-Mivo processes.
+#[cfg(windows)]
+fn show_fatal_message(text: &str) {
+    #[link(name = "user32")]
+    extern "system" {
+        fn MessageBoxW(hwnd: *mut std::ffi::c_void, text: *const u16,
+            caption: *const u16, kind: u32) -> i32;
+    }
+    let wide = |s: &str| s.encode_utf16().chain([0]).collect::<Vec<u16>>();
+    let (t, c) = (wide(text), wide("Mivo"));
+    unsafe { MessageBoxW(std::ptr::null_mut(), t.as_ptr(), c.as_ptr(), 0x10); }
+}
+#[cfg(not(windows))]
+fn show_fatal_message(_text: &str) {}
+
 fn present_main_window(window: &tauri::WebviewWindow, reason: &str) {
     // Dark titlebar regardless of Windows accent colour (blue bar
     // in screenshot): force dark theme on every present.
@@ -4396,6 +4458,28 @@ fn present_main_window(window: &tauri::WebviewWindow, reason: &str) {
         let _ = window.set_focus();
         log_window_state(window, &format!("{reason}:after-maximized"));
         return;
+    }
+    // Restore the user's last position/size (any monitor) when it
+    // still lands on a connected screen; only fall through to
+    // primary-monitor centering when there is nothing sane saved.
+    if reason != "existing" {
+        if let Some(g) = load_window_geom() {
+            let on_screen = window.available_monitors().unwrap_or_default()
+                .iter().any(|m| {
+                    let (mp, ms) = (m.position(), m.size());
+                    g.x + (g.w as i32) > mp.x + 80 && g.x < mp.x + ms.width as i32 - 80
+                        && g.y >= mp.y - 40 && g.y < mp.y + ms.height as i32 - 40
+                });
+            if on_screen && g.w >= 640 && g.h >= 480 {
+                let _ = window.set_size(tauri::PhysicalSize { width: g.w, height: g.h });
+                let _ = window.set_position(tauri::PhysicalPosition { x: g.x, y: g.y });
+                if g.maximized { let _ = window.maximize(); }
+                let _ = window.show();
+                let _ = window.set_focus();
+                log_window_state(window, &format!("{reason}:after-restored"));
+                return;
+            }
+        }
     }
     if let Some(monitor) = window.primary_monitor().ok().flatten()
         .or_else(|| window.current_monitor().ok().flatten())
@@ -4653,6 +4737,8 @@ pub fn run() {
         std::env::args().skip(1).collect::<Vec<_>>()
     ));
     if !claim_single_instance() {
+        show_fatal_message(
+            "Mivo could not start: its local ports (47829-47833) are in use by other programs.\nClose the program using them, or restart Windows, then open Mivo again.\n\nتعذر تشغيل Mivo: المنافذ المحلية مشغولة ببرامج أخرى. أغلق البرنامج اللي واخدها أو أعد تشغيل ويندوز وحاول تاني.");
         return;
     }
     // v0.5.5: force WebView2 software rendering. On the user's PC the
@@ -4662,7 +4748,12 @@ pub fn run() {
     // some drivers. Disabling GPU compositing/acceleration trades a
     // little smoothness for a renderer that stays alive. Must be set
     // before the first webview is created; respect a user override.
-    if std::env::var_os("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS").is_none() {
+    if std::env::var_os("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS").is_none()
+        && gpu_pref_enabled() {
+        // Explicit user opt-in (Settings -> Appearance). Default
+        // remains software rendering for old-hardware stability.
+        log_line("boot", "WebView2 GPU acceleration enabled by user preference");
+    } else if std::env::var_os("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS").is_none() {
         std::env::set_var(
             "WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS",
             "--disable-gpu",
@@ -4740,7 +4831,7 @@ pub fn run() {
             log_line("boot", "setup done");
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![app_log, render_heartbeat, crash_log_file, get_home, get_catalog_page, search_titles, get_details, get_manifest, get_streams, native_providers, provider_search, provider_links, provider_search_ext, provider_links_ext, extract_stream, probe_stream_size, find_season_trailer, mal_details, fetch_repository, fetch_mega_repositories, cast_photos, search_subtitles, download_subtitle, search_subtitles_free, download_subtitle_free, google_sign_in, google_refresh, open_external, app_info, check_update, download_update, install_update, downloads::download_start, downloads::download_list, downloads::download_pause, downloads::download_resume, downloads::download_cancel, downloads::download_delete, downloads::download_get_dir, downloads::download_set_dir])
+        .invoke_handler(tauri::generate_handler![app_log, render_heartbeat, set_gpu_pref, get_home, get_catalog_page, search_titles, get_details, get_manifest, get_streams, provider_search, provider_links, provider_search_ext, provider_links_ext, extract_stream, probe_stream_size, find_season_trailer, mal_details, fetch_repository, fetch_mega_repositories, cast_photos, search_subtitles, download_subtitle, search_subtitles_free, download_subtitle_free, google_sign_in, google_refresh, open_external, app_info, check_update, download_update, install_update, downloads::download_start, downloads::download_list, downloads::download_pause, downloads::download_resume, downloads::download_cancel, downloads::download_delete, downloads::download_get_dir, downloads::download_set_dir])
         .build(tauri::generate_context!());
     let app = match app {
         Ok(app) => app,
@@ -4776,7 +4867,32 @@ pub fn run() {
         tauri::RunEvent::WindowEvent { label, event, .. } => match event {
             tauri::WindowEvent::CloseRequested { .. } => {
                 USER_CLOSE_REQUESTED.store(true, std::sync::atomic::Ordering::SeqCst);
+                if label == "main" {
+                    use tauri::Manager;
+                    if let Some(w) = app.get_webview_window("main") {
+                        save_window_geom(&w);
+                    }
+                }
                 log_line("window", &format!("close requested ({label})"))
+            }
+            tauri::WindowEvent::Moved(_) | tauri::WindowEvent::Resized(_) => {
+                // Throttled geometry save so a crash/power cut does
+                // not lose the user's window placement.
+                static LAST_GEOM_SAVE: Mutex<Option<std::time::Instant>> = Mutex::new(None);
+                let due = {
+                    let mut g = LAST_GEOM_SAVE.lock()
+                        .unwrap_or_else(|e| e.into_inner());
+                    let due = g.map(|t| t.elapsed() > std::time::Duration::from_secs(2))
+                        .unwrap_or(true);
+                    if due { *g = Some(std::time::Instant::now()); }
+                    due
+                };
+                if due && label == "main" {
+                    use tauri::Manager;
+                    if let Some(w) = app.get_webview_window("main") {
+                        save_window_geom(&w);
+                    }
+                }
             }
             tauri::WindowEvent::Destroyed => {
                 log_line("window", &format!("window destroyed ({label})"))

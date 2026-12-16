@@ -11,16 +11,16 @@ const ORCH = window.MivoOrchestrator || null;
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
-// hls.js is playback-only and loaded lazily: it must never sit in
-// the boot path (a deferred CDN script blocks later deferred
-// scripts in order, so a hanging CDN once could blank the window).
+// hls.js 1.5.13 is bundled locally (src/hls.min.js, Apache-2.0,
+// see hls.LICENSE.txt) and loaded lazily: playback must not depend
+// on a CDN being reachable, and it must never sit in the boot path.
 let hlsLoadPromise = null;
 function ensureHls(timeoutMs = 8000) {
   if (window.Hls) return Promise.resolve(true);
   if (!hlsLoadPromise) {
     hlsLoadPromise = new Promise((resolve) => {
       const sc = document.createElement("script");
-      sc.src = "https://cdn.jsdelivr.net/npm/hls.js@1.5.13/dist/hls.min.js";
+      sc.src = "hls.min.js";
       sc.async = true;
       sc.onload = () => resolve(!!window.Hls);
       sc.onerror = () => { hlsLoadPromise = null; resolve(false); };
@@ -249,9 +249,31 @@ async function anilistSearchJS(q) {
     { s: q }, "search");
   return (media || []).map(anilistItem).filter(Boolean);
 }
+// Arabic-insensitive matching: hamza/taa-marbuta/alef-maqsura and
+// diacritics should not decide whether "الفيل الازرق" finds the film.
+const normAr = (s) => String(s || "").toLowerCase()
+  .replace(/[\u064B-\u0652\u0640]/g, "")
+  .replace(/[إأآ]/g, "ا").replace(/ة/g, "ه").replace(/ى/g, "ي")
+  .replace(/ؤ/g, "و").replace(/ئ/g, "ي").trim();
+const titleMatches = (i, q) => {
+  const nq = normAr(q);
+  return normAr(i.title).includes(nq)
+    || (i.ar_title && normAr(i.ar_title).includes(nq));
+};
 async function catalogSearch({ query }) {
-  const q = (query || "").trim();
+  let q = (query || "").trim();
   if (!q) return [];
+  // Arabic query: known Arabic titles (Egyptian catalogue) match
+  // locally by their Arabic name, and the remote catalogue is asked
+  // by the English title it actually indexes.
+  let arHits = [];
+  if (/[\u0600-\u06FF]/.test(q)) {
+    try {
+      arHits = [...egyptianItems("movie"), ...egyptianItems("series")]
+        .filter((i) => titleMatches(i, q));
+    } catch { /* list not ready */ }
+    if (arHits.length) q = arHits[0].title;
+  }
   const words = q.split(/\s+/);
   const variants = [...new Set([q, words.slice(0, 4).join(" "),
     words.slice(0, 3).join(" "), words.slice(0, 2).join(" ")].filter(Boolean))];
@@ -286,6 +308,9 @@ async function catalogSearch({ query }) {
     .sort((a, b) => b.score - a.score
       || (parseFloat(b.item.rating) || 0) - (parseFloat(a.item.rating) || 0))
     .slice(0, 60).map((x) => x.item);
+  // Arabic-name hits first, deduped against remote results.
+  for (const i of arHits)
+    if (!ranked.some((r) => r.id === i.id)) ranked.unshift(i);
   if (ranked.length || !invoke) return ranked;
   phaseLog("fetch search rust-fallback");
   return invoke("search_titles", { query: q });
@@ -440,7 +465,7 @@ const STR = {
     sidebarCollapsed:"Collapse sidebar",sidebarCollapsedBody:"Start with the slim icon-only sidebar.",spoilersBody:"Blur episode descriptions you have not watched yet.",
     accent:"App icon",accentBody:"Pick the gem colour. It changes the logo and accent across Mivo and the window/taskbar icon while the app runs; the installed shortcut icon stays crimson.",accentRed:"Ruby",accentPurple:"Amethyst",accentGold:"Gold",accentBlue:"Sapphire",accentGreen:"Emerald",accentCrimson:"Crimson",accentViolet:"Violet",accentTeal:"Teal",accentAmber:"Amber",accentIvory:"Ivory",
     density:"Density",densityBody:"Compact fits more posters on screen.",densityComfortable:"Comfortable",densityCompact:"Compact",
-    reducedMotion:"Reduced motion",reducedMotionBody:"Calms animations and stops the home spotlight rotating.",rmAuto:"Match system",rmOn:"On",rmOff:"Off",
+    reducedMotion:"Reduced motion",reducedMotionBody:"Calms animations and stops the home spotlight rotating.",gpuAccel:"GPU acceleration",gpuAccelBody:"Use the graphics card for rendering and video. Off by default for stability on older PCs; turn it on only if playback feels heavy. Applies after restarting Mivo.",gpuRestart:"GPU setting saved — restart Mivo to apply it.",rmAuto:"Match system",rmOn:"On",rmOff:"Off",
     spotlightRotate:"Rotate home spotlight",spotlightRotateBody:"Cycle the featured titles on Home automatically.",
     episodeOpen:"Episode opening behavior",episodeOpenBody:"How episodes and movies open. Cinematic is the dedicated player (it follows “Fullscreen when playback starts”), Watch Page embeds the player beside the episode list and recommendations, Fullscreen always opens fullscreen.",
     modeCinematic:"Cinematic",modeWatch:"Watch Page",modeFullscreen:"Fullscreen",nowPlaying:"Now playing",
@@ -619,7 +644,7 @@ const STR = {
     sidebarCollapsed:"طي الشريط الجانبي",sidebarCollapsedBody:"ابدأ بالشريط الجانبي الرفيع بالأيقونات بس.",spoilersBody:"تمويه وصف الحلقات اللي لسه مشاهدتهاش.",
     accent:"أيقونة التطبيق",accentBody:"اختار لون الياقوتة. بيغيّر اللوجو ولون التمييز في ميفو وأيقونة النافذة وشريط المهام أثناء التشغيل؛ أيقونة الاختصار المثبتة بتفضل قرمزية.",accentRed:"ياقوت",accentPurple:"أميثيست",accentGold:"دهبي",accentBlue:"زفير",accentGreen:"زمرد",accentCrimson:"قرمزي",accentViolet:"بنفسجي",accentTeal:"فيروزي",accentAmber:"كهرماني",accentIvory:"عاجي",
     density:"الكثافة",densityBody:"المضغوط بيحط بوسترات أكتر على الشاشة.",densityComfortable:"مريح",densityCompact:"مضغوط",
-    reducedMotion:"تقليل الحركة",reducedMotionBody:"بيهدّي الأنيميشن ويوقف تدوير واجهة الرئيسية.",rmAuto:"حسب النظام",rmOn:"تشغيل",rmOff:"إيقاف",
+    reducedMotion:"تقليل الحركة",reducedMotionBody:"بيهدّي الأنيميشن ويوقف تدوير واجهة الرئيسية.",gpuAccel:"تسريع كرت الشاشة",gpuAccelBody:"استخدم كرت الشاشة في العرض والفيديو. مقفول افتراضيًا لثبات الأجهزة القديمة؛ شغّله بس لو التشغيل تقيل. بيطبق بعد إعادة تشغيل Mivo.",gpuRestart:"اتحفظ إعداد كرت الشاشة — أعد تشغيل Mivo عشان يطبق.",rmAuto:"حسب النظام",rmOn:"تشغيل",rmOff:"إيقاف",
     spotlightRotate:"تدوير واجهة الرئيسية",spotlightRotateBody:"بدّل العناوين المميزة في الرئيسية تلقائيًا.",
     episodeOpen:"طريقة فتح الحلقة",episodeOpenBody:"الحلقات والأفلام بتتفتح إزاي. السينمائي هو المشغل المخصص (وبيتبع «ملء الشاشة عند بدء التشغيل»)، وصفحة المشاهدة بتحط المشغل جنب قائمة الحلقات والأعمال المشابهة، وملء الشاشة بيفتح ملء شاشة دايمًا.",
     modeCinematic:"سينمائي",modeWatch:"صفحة المشاهدة",modeFullscreen:"ملء الشاشة",nowPlaying:"بيتشغّل دلوقتي",
@@ -718,7 +743,7 @@ const LANGS=[
 const langName=(c)=>{const l=LANGS.find(x=>x[0]===c);return l?(settings.lang==="ar"?l[2]:`${l[1]} · ${l[2]}`):c;};
 const langShort=(c)=>{const l=LANGS.find(x=>x[0]===c);return l?(settings.lang==="ar"?l[2]:l[1]):c;};
 const SETTINGS_DEFAULTS = { version: 1, lang: "en", startup: "home", collapsed: false,
-  spoilers: true, spoilerBlurRestored: false, accent: "crimson", accentMigrated: false, density: "comfortable", reducedMotion: "auto",
+  spoilers: true, spoilerBlurRestored: false, accent: "crimson", accentMigrated: false, density: "comfortable", reducedMotion: "auto", gpuAccel: false,
   spotlightRotate: true, episodeOpenMode: "cinematic",
   quality: "auto", dubLang: "original", subLang: "ar",
   autoplayNext: true, skipIntro: true, playbackRate: 1, audio8d: false,
@@ -1266,8 +1291,6 @@ const NATIVE_PROVIDERS = [
     description: "Arabic movies and series, native desktop provider." },
   { internalName: "Egibest", name: "EgyBest", language: "ar", verified: true,
     description: "Arabic movies and series, native desktop provider." },
-  { internalName: "EgyBest", name: "EgyBest", language: "ar", verified: false,
-    description: "Arabic movies and series, native desktop provider." },
   { internalName: "Aradrama", name: "Aradrama", language: "ar", verified: true,
     description: "Arabic movies and series, native desktop provider." },
   { internalName: "Lodynet", name: "Lodynet", language: "ar", verified: true,
@@ -1282,8 +1305,6 @@ const NATIVE_PROVIDERS = [
     description: "Arabic movies and series, native desktop provider." },
   { internalName: "Faselhd", name: "FaselHD", language: "ar", verified: false,
     description: "Arabic movies and series, native desktop provider." },
-  { internalName: "FaselHDX", name: "FaselHD", language: "ar", verified: false,
-    description: "Arabic movies and series, native desktop provider." },
   { internalName: "Wecima", name: "Wecima", language: "ar", verified: false,
     description: "Arabic movies and series, native desktop provider." },
   { internalName: "MyCimaProvider", name: "MyCima", language: "ar", verified: true,
@@ -1293,10 +1314,6 @@ const NATIVE_PROVIDERS = [
   { internalName: "Cimalight", name: "Cimalight", language: "ar", verified: false,
     description: "Arabic movies and series, native desktop provider." },
   { internalName: "cinemana", name: "Cinemana", language: "ar", verified: false,
-    description: "Arabic movies and series, native desktop provider." },
-  { internalName: "Topcima", name: "TopCinema", language: "ar", verified: false,
-    description: "Arabic movies and series, native desktop provider." },
-  { internalName: "Topcinema", name: "TopCinema", language: "ar", verified: false,
     description: "Arabic movies and series, native desktop provider." },
   { internalName: "HiAnime", name: "HiAnime", language: "en", verified: true, animeOnly: true,
     description: "English movies and series, native desktop provider." },
@@ -1610,18 +1627,20 @@ function renderTop() {
     sugIdx = -1;
     if (q.length < 2) { box.hidden = true; box.innerHTML = ""; return; }
     const pool = new Map();
-    for (const i of [...allItems, ...myList(), ...favs(), ...watchedItems(),
+    for (const i of [...allItems, ...egyptianItems("movie"),
+        ...egyptianItems("series"), ...myList(), ...favs(), ...watchedItems(),
         ...historyList().map((h) => h.item)])
       if (i?.id && i.title && !pool.has(i.id)) pool.set(i.id, i);
     const hits = [...pool.values()]
-      .filter((i) => i.title.toLowerCase().includes(q))
-      .sort((a, b) => (b.title.toLowerCase().startsWith(q) - a.title.toLowerCase().startsWith(q))
+      .filter((i) => titleMatches(i, q))
+      .sort((a, b) => (normAr(b.ar_title || b.title).startsWith(normAr(q))
+          - normAr(a.ar_title || a.title).startsWith(normAr(q)))
         || (parseFloat(b.rating) || 0) - (parseFloat(a.rating) || 0))
       .slice(0, 8);
     if (!hits.length) { box.hidden = true; box.innerHTML = ""; return; }
     box.innerHTML = hits.map((i) => `<button class="sug" data-a="open" data-id="${esc(i.id)}" data-type="${esc(i.media_type || "movie")}">
       ${i.poster_url ? `<img src="${esc(i.poster_url)}" alt="" loading="lazy" onerror="this.remove()">` : ""}
-      <span><b>${esc(i.title)}</b><small>${kindLabel(i)}${i.year ? " · " + esc(String(i.year).slice(0, 4)) : ""}${i.rating ? " · ★ " + esc(i.rating) : ""}</small></span></button>`).join("");
+      <span><b>${esc(settings.lang === "ar" && i.ar_title ? i.ar_title : i.title)}</b><small>${kindLabel(i)}${i.year ? " · " + esc(String(i.year).slice(0, 4)) : ""}${i.rating ? " · ★ " + esc(i.rating) : ""}</small></span></button>`).join("");
     box.hidden = false;
   };
   inp.addEventListener("input", paintSuggest);
@@ -5508,6 +5527,9 @@ async function startDownload(item, episode = null, opts = {}) {
       episodeName: episode?.name || null,
       posterUrl: item.poster_url || item.backdrop_url || null,
       quality: best.quality, url: best.url, referer: best.referer,
+      // Explicit quality pick (download dialog) may replace a
+      // completed download of another quality instead of no-oping.
+      force: !!opts.quality,
       sources,
     } });
     upsertDownload(rec);
@@ -5993,7 +6015,7 @@ async function downloadAndInstallUpdate() {
     updateInstallerPath = await invoke("download_update", { url: info.download_url });
     // The build artifact can lag the version on main while CI runs;
     // never install an installer that is not actually newer.
-    const got = (updateInstallerPath.match(/Mivo_([0-9.]+)_/) || [])[1];
+    const got = (updateInstallerPath.match(/Mivo[_\- ]v?([0-9]+(?:\.[0-9]+)+)/i) || [])[1];
     const parts = (v) => String(v || "0").split(".").map(Number);
     const newer = got && parts(got).some((n, i) => n > (parts(info.current_version)[i] || 0)
       && parts(got).slice(0, i).every((m, j) => m === (parts(info.current_version)[j] || 0)));
@@ -6046,7 +6068,7 @@ const SET_SECTIONS = [
 ];
 const SECTION_KEYS = {
   general: ["lang", "startup", "collapsed", "spoilers"],
-  appearance: ["accent", "density", "reducedMotion", "spotlightRotate"],
+  appearance: ["accent", "density", "reducedMotion", "spotlightRotate", "gpuAccel"],
   playback: ["episodeOpenMode",
     "quality", "dubLang", "subLang", "autoplayNext", "skipIntro",
     "playbackRate", "audio8d", "audio8dIntensity", "defaultVolume", "rememberVolume"],
@@ -6256,6 +6278,7 @@ function settingsSection(sec, version, platform) {
       sRow(t("reducedMotion"), t("reducedMotionBody"), sSelect("reducedMotion",
         [["auto", t("rmAuto")], ["on", t("rmOn")], ["off", t("rmOff")]])),
       sRow(t("spotlightRotate"), t("spotlightRotateBody"), sToggle("spotlightRotate", t("spotlightRotate"))),
+      sRow(t("gpuAccel"), t("gpuAccelBody"), sToggle("gpuAccel", t("gpuAccel"))),
     ]);
   } else if (sec === "playback") {
     groups = sGroup([
@@ -6960,23 +6983,27 @@ const subHitMatches = (item, episode, hits) => {
 // readiness strip and the player panel (deduped, cached 2h in
 // memory, preferred languages first, batches of 4 so a slow
 // language never delays the rest).
-function discoverSubtitles(item, episode, onUpdate) {
+function discoverSubtitles(item, episode, onUpdate, opts = {}) {
   const key = workKey(item, episode);
   const hit = subDiscovery.get(key);
   if (hit && Date.now() - hit.at < SUB_DISCOVERY_TTL) {
-    if (hit.state === "searching" && onUpdate) hit.listeners.push(onUpdate);
+    if (hit.state !== "done" && onUpdate) hit.listeners.push(onUpdate);
+    if (opts.full) hit.expand?.();
     return hit;
   }
   const entry = { state: "searching", hits: {}, at: Date.now(),
-    listeners: onUpdate ? [onUpdate] : [], promise: null };
+    listeners: onUpdate ? [onUpdate] : [], promise: null, expand: null };
   subDiscovery.set(key, entry);
   const notify = () => entry.listeners.forEach((fn) => { try { fn(entry); } catch { /* listener gone */ } });
-  entry.promise = (async () => {
-    if (!invoke || !/^tt\d+$/.test(item.id)) {
-      entry.state = "done"; notify(); return entry;
-    }
-    const order = [...new Set([settings.subLang, "ar", "en",
-      ...LANGS.map((l) => l[0])])].filter((l) => l && l !== "off");
+  // Two phases: preferred + Arabic + English + UI language first
+  // (what almost everyone needs, ~4 requests instead of ~60 on
+  // every details page); the full language sweep runs when the
+  // player panel asks for it, or quietly 20s later.
+  const priority = [...new Set([settings.subLang, "ar", "en", settings.lang])]
+    .filter((l) => l && l !== "off" && LANGS.some((x) => x[0] === l));
+  const rest = LANGS.map((l) => l[0]).filter((l) => !priority.includes(l));
+  let expanded = false;
+  const runLangs = async (order) => {
     for (let i = 0; i < order.length; i += 4) {
       await Promise.all(order.slice(i, i + 4).map(async (lang) => {
         try {
@@ -6999,9 +7026,25 @@ function discoverSubtitles(item, episode, onUpdate) {
       }));
       notify(); // progressive: verified languages appear per batch
     }
-    entry.state = "done";
-    entry.at = Date.now();
+  };
+  entry.expand = () => {
+    if (expanded) return entry.promise;
+    expanded = true;
+    entry.state = "searching";
+    entry.promise = runLangs(rest).then(() => {
+      entry.state = "done"; entry.at = Date.now(); notify(); return entry;
+    }).catch(() => { entry.state = "done"; notify(); return entry; });
+    return entry.promise;
+  };
+  entry.promise = (async () => {
+    if (!invoke || !/^tt\d+$/.test(item.id)) {
+      entry.state = "done"; notify(); return entry;
+    }
+    await runLangs(priority);
+    if (opts.full) return entry.expand();
+    entry.state = "partial";
     notify();
+    setTimeout(() => { if (subDiscovery.get(key) === entry) entry.expand(); }, 20000);
     return entry;
   })().catch(() => { entry.state = "done"; notify(); return entry; });
   return entry;
@@ -8088,7 +8131,6 @@ async function openPlayer(item, opts = {}) {
   if (opts.trailerOnly && full.trailer_youtube_id)
     return playTrailerInMivo(full, gen);
   if (settings.streamUrl && item.id === "__test__") return renderVideoPlayer(full, settings.streamUrl);
-  if (full.trailer_youtube_id) return playTrailerInMivo(full, gen);
   const el = $("#player");
   el.className = "pl show ready " + modeClass();
   el.innerHTML = `<div class="top"><button class="pib" data-a="pclose" aria-label="${t("back")}"><span class="flip">${ic("chevL")}</span></button>
@@ -9101,7 +9143,7 @@ function renderVideoPlayer(item, url, opts = {}) {
     const entry = discoverSubtitles(item, opts.episode, (e) => {
       subProbe.hits = e.hits; subProbe.state = e.state;
       paintSubs(); maybeAutoLoad();
-    });
+    }, { full: true });
     subProbe.hits = entry.hits; subProbe.state = entry.state;
     paintSubs(); maybeAutoLoad();
     await entry.promise;
@@ -10048,6 +10090,12 @@ document.addEventListener("click", async (e) => {
       if (k === "collapsed") renderSide();
       if (k === "audio8d") applyAudio8dToPlayer();
       if (k === "notifyNewEpisodes" && settings[k]) checkNewEpisodes(false);
+      if (k === "gpuAccel") {
+        // Persisted as a flag file Rust reads before creating the
+        // webview (localStorage is not readable that early).
+        invoke?.("set_gpu_pref", { enabled: !!settings[k] }).catch(() => {});
+        toast(t("gpuRestart"));
+      }
     },
     "set-seg": () => {
       const k = el.dataset.k;
@@ -10243,11 +10291,9 @@ document.addEventListener("keydown", (e) => {
     else if ($("#modal")) closeModal();
     else goBack();
   }
-  if (e.key === "Enter" && (document.activeElement?.classList?.contains("er")
-      || document.activeElement?.classList?.contains("mc")
-      || document.activeElement?.classList?.contains("rel-card")
-      || document.activeElement?.classList?.contains("watch-rec")))
-    document.activeElement.click();
+  if ((e.key === "Enter" || e.key === " ")
+      && document.activeElement?.matches?.(".er,.mc,.rel-card,.watch-rec,[data-a][tabindex]"))
+    { e.preventDefault(); document.activeElement.click(); }
 });
 
 // Mouse back button (button 3): same Back as the top-bar button.

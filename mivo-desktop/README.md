@@ -9,7 +9,7 @@ The Windows desktop version of Mivo, built with **Tauri 2**: a Rust core with a 
 - **Catalog**: real movies/TV/anime data (Cinemeta) — home spotlight and genre rails, Movies / TV / Anime / Discover with infinite scroll, smart search (including romaji anime titles).
 - **Details**: backdrop, logo art, episodes/seasons, cast with photos, trailer (separate from Play), genuinely similar recommendations.
 - **Playback**: Play plays the work itself in Mivo's own player, fullscreen on start. Sources are tried automatically — best quality first, silent fallback, no server picker. Only dubbings that actually exist for a title are offered; Arabic/English subtitles are fetched online when available. Seamless server switching, fast seeking, 8D audio option, Skip Intro/Recap, autoplay next episode, Picture-in-Picture and mini-player.
-- **Sources**: import MegaRepo repositories and enable extensions; a native provider engine tries enabled sources on PC. Note: Android plugin code cannot run on desktop, and some protected servers fall back to their own embed player — not every source can play directly.
+- **Sources**: import MegaRepo repositories and enable extensions; a native provider engine tries enabled sources on PC. Note: Android plugin code cannot run on desktop, and protected servers that cannot be extracted to a direct stream are skipped — video only ever plays in Mivo's own player, never in a server embed.
 - **Library**: My List, Favorites, Watched, Not Interested, Favorite Characters, Continue Watching, Scene Bookmarks, history without duplicates.
 - **Anime**: currently-airing titles and newly released episodes.
 - **Downloads**: real download engine with progress, pause/resume/cancel, offline playback, automatic next-episode downloads.

@@ -1,0 +1,7 @@
+hls.js 1.5.13 — bundled locally so HLS playback works offline and
+without a CDN in the trust path.
+Copyright (c) 2017 Dailymotion and contributors.
+Licensed under the Apache License, Version 2.0:
+https://www.apache.org/licenses/LICENSE-2.0
+Source: https://github.com/video-dev/hls.js (dist/hls.min.js)
+SHA-256 of bundled file: e5753b10fc65eae35f21883e684d22c43ce66de968d35166792585b9b8a3f1a2
