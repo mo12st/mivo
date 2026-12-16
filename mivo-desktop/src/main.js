@@ -386,6 +386,8 @@ const STR = {
     subLoaded:"Subtitles loaded",subFail:"Could not load subtitles.",noDubSource:"No source with that dubbing was found; keeping current audio.",
     serversCount:(n)=>`${n} server${n===1?"":"s"}`,onlyOriginal:"Only original audio was found for this title.",
     searchingDub:"Searching for that dubbing… will switch automatically when found.",searchingDubAll:"Searching all servers for dubbing in every language…",searchDubbingBtn:"Search all servers for dubbing",
+    dubPickHint:"Pick any dubbing — Mivo searches every server and plugin for it and switches automatically.",dubSearchTag:"search",dubFoundTag:(n)=>`${n} server${n===1?"":"s"}`,
+    dlAskTitle:"Download — choose quality",dlAskSeason:(n)=>`Download season — ${n} episodes`,dlQuality:"Quality",dlSize:"Size",dlSizeApprox:"approx.",dlSizeUnknown:"size unknown",dlPerEp:"per episode",dlTotal:"total",dlEpisodesN:(n)=>`${n} episodes`,dlAlreadyN:(n)=>`${n} already downloaded`,dlStart:"Start download",dlStartSeason:(n)=>`Download ${n} episodes`,dlProbing:"Checking sizes…",dlBest:"Best available",dlSeasonBtn:"Download season",dlQueuedSeason:(n)=>`Queued ${n} episodes for download`,dlNoQuality:"No downloadable quality found yet — servers are still being searched.",
     subKey:"OpenSubtitles API key",subKeyHelp:"Optional. Arabic subtitles work without a key; a free OpenSubtitles key is only a fallback.",
     subNeedKey:"Add your OpenSubtitles API key in Settings → Playback first.",
     autoMiniPlayer:"Automatic mini player",autoMiniPlayerBody:"When you go back or navigate away while watching, keep playing in the mini player. Off: playback just closes. The Mini player button in the player always works.",
@@ -558,6 +560,8 @@ const STR = {
     subLoaded:"اتحمّلت الترجمة",subFail:"مقدرناش نحمّل الترجمة.",noDubSource:"ملقيناش مصدر بالدبلجة دي؛ هنكمل بالصوت الحالي.",
     serversCount:(n)=>`${n} سيرفر`,onlyOriginal:"الصوت الأصلي بس هو اللي لقيناه للعمل ده.",
     searchingDub:"بندور على الدبلجة دي… هنبدل تلقائيًا أول ما نلاقيها.",searchingDubAll:"بندور في كل السيرفرات على دبلجة بكل اللغات…",searchDubbingBtn:"دور في كل السيرفرات على دبلجة",
+    dubPickHint:"اختار أي دبلجة — Mivo هيدور عليها في كل السيرفرات والبلجنز ويبدل تلقائيًا.",dubSearchTag:"بحث",dubFoundTag:(n)=>`${n} سيرفر`,
+    dlAskTitle:"تنزيل — اختار الجودة",dlAskSeason:(n)=>`تنزيل الموسم — ${n} حلقة`,dlQuality:"الجودة",dlSize:"الحجم",dlSizeApprox:"تقريبًا",dlSizeUnknown:"الحجم غير معروف",dlPerEp:"للحلقة",dlTotal:"الإجمالي",dlEpisodesN:(n)=>`${n} حلقة`,dlAlreadyN:(n)=>`${n} متنزلة بالفعل`,dlStart:"ابدأ التنزيل",dlStartSeason:(n)=>`نزّل ${n} حلقة`,dlProbing:"بنتأكد من الأحجام…",dlBest:"أفضل جودة متاحة",dlSeasonBtn:"تنزيل الموسم",dlQueuedSeason:(n)=>`اتحطت ${n} حلقة في قائمة التنزيل`,dlNoQuality:"لسه ملقيناش جودة قابلة للتنزيل — البحث في السيرفرات لسه شغال.",
     subKey:"مفتاح OpenSubtitles API",subKeyHelp:"اختياري. الترجمة العربي شغالة من غير مفتاح؛ مفتاح OpenSubtitles المجاني احتياطي بس.",
     subNeedKey:"ضيف مفتاح OpenSubtitles في الإعدادات ← التشغيل الأول.",
     autoMiniPlayer:"المشغل المصغر التلقائي",autoMiniPlayerBody:"لما ترجع أو تنقّل وانت بتشاهد، التشغيل يكمل في المشغل المصغر. لو مقفول: التشغيل بيقفل على طول. وزرار المشغل المصغر جوه المشغل شغال دايمًا.",
@@ -4068,6 +4072,7 @@ async function playSeasonEntry(item, season) {
 function episodesSectionHtml(item, seasons) {
   return `<div class="sec" id="sec-ep"><h3>${t("episodes")}
     <span style="display:flex;gap:6px;align-items:center"><span class="src-note">${t("episodesCount")((item.episodes || []).filter((e) => e.season === selSeason).length)}</span>
+    <button class="btn g sm" data-a="dl-season">${ic("download")}${t("dlSeasonBtn")}</button>
     <button class="btn g sm" data-a="epsort">${ic("rows")}${epDesc ? t("newestFirst") : t("oldestFirst")}</button></span></h3>
     <div class="ssel" id="seasons">${seasons.map((x) =>
       `<button class="chip ${x === selSeason ? "on" : ""}" data-a="season" data-k="${x}">${t("season")(x)} · ${(item.episodes || []).filter((e) => e.season === x).length}</button>`).join("")}</div>
@@ -4111,8 +4116,7 @@ function vSeasonPage() {
   return `<div class="vin season-page">
     <div class="dtop" style="position:static"><button class="btn s sm" data-a="season-back">
       <span class="flip">${ic("chevL")}</span>${t("backToSeries")}</button></div>
-    <div class="season-hero"><div class="dside season-side"><div class="season-poster">${art(seasonItem, false, true)}</div>
-      ${extRatingsHtml(item)}</div>
+    <div class="season-hero"><div class="dside season-side"><div class="season-poster">${art(seasonItem, false, true)}</div></div>
       <div class="season-info">
         <div class="tagrow"><span>${esc(t("derivedSeason"))}</span>
           <span>${esc(sequelLine)}</span></div>
@@ -4128,13 +4132,16 @@ function vSeasonPage() {
         <div class="acts"><button class="btn p lg" data-a="watch" data-id="${esc(item.id)}"${playEp}>${ic("play")}${playLabel}</button>
         <span id="season-trailer-slot">${trailerId ? `<button class="btn s lg" data-a="season-trailer" data-yt="${esc(trailerId)}">${ic("film")}${cachedTrailer ? t("seasonTrailer") : t("watchTrailer")}</button>` : ""}</span>
         ${statusSelectHtml(item)}
+        <button class="btn s lg" data-a="dl-season">${ic("download")}${t("dlSeasonBtn")}</button>
         <button class="rb ${inFavs(item.id) ? "on" : ""}" style="width:52px;height:52px;background:rgba(255,255,255,.09)" data-a="fav" data-id="${esc(item.id)}" aria-label="${t("favorite")}" aria-pressed="${inFavs(item.id)}">${ic("heart")}</button>
         </div>
+        ${extRatingsHtml(item)}
       </div></div>
     <div class="sec" id="sec-ep"><h3>${t("episodes")}
       <span style="display:flex;gap:6px;align-items:center">
       <button class="btn g sm" data-a="season-page" data-k="${seasons[idx - 1]}" ${idx <= 0 ? "disabled" : ""}><span class="flip">${ic("chevL")}</span>${t("prevSeason")}</button>
       <button class="btn g sm" data-a="season-page" data-k="${seasons[idx + 1]}" ${idx >= seasons.length - 1 ? "disabled" : ""}>${t("nextSeason")}<span class="flip">${ic("chevR")}</span></button>
+      <button class="btn g sm" data-a="dl-season">${ic("download")}${t("dlSeasonBtn")}</button>
       <button class="btn g sm" data-a="epsort">${ic("rows")}${epDesc ? t("newestFirst") : t("oldestFirst")}</button></span></h3>
       <div id="episodes">${episodesHtml(item, season)}</div></div>
     ${trailerId ? `<div class="sec" id="sec-tr"><h3>${t("trailersExtras")}</h3>
@@ -4359,6 +4366,9 @@ async function vDetails(id, mediaType) {
   // by the time they press Play the candidates are usually cached.
   const nx0 = (item.episodes || []).length ? nextEpisode(item) : null;
   prefetchCandidates(item, nx0 ? { ...nx0, label: `S${nx0.season} E${nx0.episode}` } : null);
+  // Warm hls.js while reading Details so Play's first frame is not
+  // gated on a CDN script fetch (script load only, no player).
+  if (window.requestIdleCallback) requestIdleCallback(() => ensureHls().catch(() => {}), { timeout: 4000 });
   const sim = await similarFor(item);
   const rel = sim.slice(0, 12);
   const rec = sim.slice(12, 24);
@@ -4406,8 +4416,7 @@ async function vDetails(id, mediaType) {
   return `<div class="vin dwrap">
     <div class="dback"><div class="dback-in">${art(item, true, true)}</div>${item.trailer_youtube_id ? `<button class="dbanner-trailer" data-a="trailer" data-id="${esc(id)}" aria-label="${t("playTrailer")}"><span class="dbanner-trailer-ic">${ic("play")}</span><span class="dbanner-trailer-lbl">${t("playTrailer")}</span></button>` : ""}</div>
     <div class="dtop"><button class="btn s sm" data-a="back"><span class="flip">${ic("chevL")}</span>${t("back")}</button></div>
-    <div class="dmain"><div class="dside"><div class="dposter">${art(item, false, true)}</div>
-      ${extRatingsHtml(item)}</div>
+    <div class="dmain"><div class="dside"><div class="dposter">${art(item, false, true)}</div></div>
       <div class="dinfo"><div class="tagrow"><span>${kindLabel(item)}</span>${item._relationKind ? `<span class="rel-tag">${esc(relationLabel(item._relationKind))} · ${t("independentWork")}</span>` : ""}${item.status ? `<span>${esc(item.status)}</span>` : ""}${(() => {
         const m = historyList().some((h) => normHistId(h.item.id) === normHistId(item.id))
           ? null : matchFor(item, affinity());
@@ -4427,6 +4436,7 @@ async function vDetails(id, mediaType) {
       ${statusSelectHtml(item)}
       <button class="btn s ${inFavs(id) ? "on" : ""}" data-a="fav" data-id="${esc(id)}" aria-pressed="${inFavs(id)}">${ic("heart")}${t("favorite")}</button>
       </div>
+      ${extRatingsHtml(item)}
       ${inProg ? `<div class="dprog">${progressBar(inProg, "wide")}<small>${t("resume")}${inProg.label ? " · " + esc(inProg.label) : ""} · ${fmtTime(inProg.pos)}${inProg.dur ? " / " + fmtTime(inProg.dur) + " · " + t("timeLeft")(fmtTime(Math.max(0, inProg.dur - inProg.pos))) : ""}</small></div>` : ""}
       </div></div>
     <div class="dbody">
@@ -5141,12 +5151,13 @@ async function startDownload(item, episode = null, opts = {}) {
     if (!opts.smart) { toast(t("dlAlready"), "download"); go("downloads"); }
     return;
   }
-  if (!opts.smart) toast(opts.retry ? t("dlRetryFresh") : t("dlFinding"), "download");
+  if (!opts.smart && !opts.quiet) toast(opts.retry ? t("dlRetryFresh") : t("dlFinding"), "download");
   // A retry must hunt FRESH servers: the old record's signed URL is
   // usually expired, which is why retrying a failed download used
   // to fail again on the same dead server. Cached candidates are
   // only a starting point and are never the only option.
-  let candidates = opts.retry ? []
+  let candidates = opts.candidates?.length ? opts.candidates
+    : opts.retry ? []
     : candidateCache.get(workKey(item, episode))?.candidates
       || loadPersistedCandidates(item, episode)?.candidates || [];
   const directOf = (list) => rankCandidates(list.filter((c) =>
@@ -5156,25 +5167,36 @@ async function startDownload(item, episode = null, opts = {}) {
     candidates = await collectCandidates(item, episode).catch(() => candidates);
   // Candidates are direct streams only (extraction already ran
   // inside the hunt, CloudStream-style); nothing to mine here.
-  const dlCap = settings.downloadQuality === "auto" ? 9999 : parseInt(settings.downloadQuality, 10) || 9999;
+  const dlCap = opts.quality ? opts.quality
+    : settings.downloadQuality === "auto" ? 9999 : parseInt(settings.downloadQuality, 10) || 9999;
   // Ranked like playback (quality within cap, server reputation,
   // dub preference), deduped by URL and by host so fallbacks are
   // genuinely different servers, capped for a light request.
   const seenUrl = new Set(), seenHost = new Set(), sources = [];
-  for (const c of directOf(candidates)) {
-    if (qNum(c) && qNum(c) > dlCap && sources.length) continue;
+  // Exact quality the user picked in the download dialog first.
+  const ordered = opts.quality
+    ? [...directOf(candidates)].sort((a, b) =>
+        (qNum(b) === opts.quality) - (qNum(a) === opts.quality))
+    : directOf(candidates);
+  for (const c of ordered) {
+    // A quality the user explicitly picked is a hard cap: never
+    // silently deliver higher (settings cap keeps old leniency).
+    if (qNum(c) && qNum(c) > dlCap && (opts.quality || sources.length)) continue;
     const { url, referer } = candidateRaw(c);
     let host = ""; try { host = new URL(url).hostname; } catch { /* keep */ }
     if (seenUrl.has(url)) continue;
     if (host && seenHost.has(host) && sources.length >= 2) continue;
     seenUrl.add(url); if (host) seenHost.add(host);
     sources.push({ url, referer: referer || null,
-      quality: qNum(c) ? `${qNum(c)}p` : (c.quality || null),
+      // Stamp the chosen tier on unknown/HLS sources so the HLS
+      // variant picker caps at what the user asked for.
+      quality: qNum(c) ? `${qNum(c)}p`
+        : opts.quality ? `${opts.quality}p` : (c.quality || null),
       source: c.source || c.label || null });
     if (sources.length >= 8) break;
   }
-  if (!sources.length) { toast(t("dlEmbedOnly"), "alert"); return; }
-  if (!opts.smart && sources.length > 1) toast(t("dlTryingServers")(sources.length), "download");
+  if (!sources.length) { if (!opts.quiet) toast(t("dlEmbedOnly"), "alert"); return false; }
+  if (!opts.smart && !opts.quiet && sources.length > 1) toast(t("dlTryingServers")(sources.length), "download");
   const best = sources[0];
   try {
     const rec = await invoke("download_start", { request: {
@@ -5187,13 +5209,144 @@ async function startDownload(item, episode = null, opts = {}) {
       sources,
     } });
     upsertDownload(rec);
+    if (opts.quiet) return true;
     toast(opts.smart
       ? t("dlNextStarted")(`${item.title} · S${episode.season} E${episode.episode}`)
       : t("dlStarted"), "download");
   } catch (e) {
-    toast(typeof e === "string" ? e : t("dlStartFail"), "alert");
+    if (!opts.quiet) toast(typeof e === "string" ? e : t("dlStartFail"), "alert");
+    return false;
   }
+  return true;
 }
+// ---------- download dialog: quality + size asked up front ----------
+// Episode/movie: hunt first, group real qualities, probe real
+// sizes (Range total for files, HLS variant bandwidth x duration),
+// estimate only when a server will not say, labelled approx.
+// Season: episode count, already-downloaded count, quality choice
+// with per-episode and total size, then queue the rest.
+const fmtSize = (n) => n && isFinite(n) ? fmtBytes(n) : t("dlSizeUnknown");
+const estBytesFor = (q, mins) => {
+  const mbps = { 2160: 16, 1440: 10, 1080: 6, 720: 3.5, 576: 2.4, 480: 1.8, 360: 1, 240: 0.6 }[q] || 3;
+  return mins ? mbps * 1e6 / 8 * mins * 60 : 0;
+};
+async function probeCandidateSize(c, q, mins) {
+  const { url, referer } = candidateRaw(c);
+  // Addon titles often carry the real size in text.
+  const m = `${c.title || ""} ${c.name || ""}`.match(/(\d+(?:\.\d+)?)\s*(GB|MB)/i);
+  if (m) return { bytes: parseFloat(m[1]) * (m[2].toUpperCase() === "GB" ? 1073741824 : 1048576), approx: true };
+  try {
+    const probe = await withTimeout(invoke("probe_stream_size", { url, referer: referer || null }), 7000);
+    if (probe?.bytes) return { bytes: probe.bytes, approx: false };
+    if (probe?.variants?.length && probe.duration) {
+      const v = probe.variants.filter((x) => x.bandwidth)
+        .sort((a, b) => q ? Math.abs((a.height || 0) - q) - Math.abs((b.height || 0) - q)
+          : (b.height || 0) - (a.height || 0))[0];
+      if (v) return { bytes: v.bandwidth / 8 * probe.duration, approx: true };
+    }
+    if (probe?.duration && q) return { bytes: estBytesFor(q, probe.duration / 60), approx: true };
+  } catch { /* estimate below */ }
+  const est = estBytesFor(q, mins);
+  return est ? { bytes: est, approx: true } : { bytes: 0, approx: true };
+}
+async function openDownloadDialog(item, episode = null) {
+  if (!invoke) { toast(t("needApp"), "alert"); return; }
+  const existing = dlFor(item.id, episode?.season, episode?.episode);
+  if (existing && ["completed", "downloading", "queued", "paused"].includes(existing.status)) {
+    toast(t("dlAlready"), "download"); go("downloads"); return;
+  }
+  const titleLine = esc(item.title) + (episode ? ` · S${episode.season} E${episode.episode}` : "");
+  modal(`<h3>${t("dlAskTitle")}</h3><p>${titleLine}</p>
+    <div id="dl-ask"><p class="src-note">${t("dlFinding")}</p></div>
+    <div class="ma"><button class="btn s" data-a="close">${t("cancel")}</button></div>`);
+  let candidates = candidateCache.get(workKey(item, episode))?.candidates
+    || loadPersistedCandidates(item, episode)?.candidates || [];
+  if (candidates.filter(isPlayable).length < 3)
+    candidates = await collectCandidates(item, episode).catch(() => candidates);
+  const box = $("#dl-ask");
+  if (!box) return; // dialog closed while hunting
+  const groups = new Map();
+  for (const c of candidates.filter(isPlayable)) {
+    const q = qNum(c);
+    if (!groups.has(q)) groups.set(q, []);
+    groups.get(q).push(c);
+  }
+  const qs = [...groups.keys()].sort((a, b) => b - a);
+  if (!qs.length) { box.innerHTML = `<p class="src-note">${t("dlNoQuality")}</p>`; return; }
+  const mins = runtimeMin(item) || (episode ? 24 : 100);
+  box.innerHTML = `<p class="src-note">${t("dlProbing")}</p>`;
+  const sizes = await Promise.all(qs.map(async (q) => {
+    for (const c of groups.get(q).slice(0, 2)) {
+      const r = await probeCandidateSize(c, q, mins).catch(() => null);
+      if (r?.bytes && !r.approx) return r;
+      if (r?.bytes && c === groups.get(q).slice(0, 2).at(-1)) return r;
+    }
+    return { bytes: estBytesFor(q, mins), approx: true };
+  }));
+  if (!document.body.contains(box)) return;
+  const pref = settings.downloadQuality === "auto" ? qs[0]
+    : qs.find((q) => q && q <= parseInt(settings.downloadQuality, 10)) ?? qs[0];
+  box.innerHTML = qs.map((q, i) => `
+    <label class="dl-opt">
+      <input type="radio" name="dl-q" value="${q}" ${q === pref ? "checked" : ""}>
+      <span class="dl-opt-tx"><b>${q ? q + "p" : t("dlBest")}</b>
+      <small>${t("serversCount")(groups.get(q).length)}${groups.get(q).some((c) => audioKind(c) !== "original") ? " · " + esc(langName(audioKind(groups.get(q).find((c) => audioKind(c) !== "original")))) + " dub" : ""}</small></span>
+      <span class="dl-opt-size">${sizes[i].bytes ? (sizes[i].approx ? t("dlSizeApprox") + " " : "") + fmtSize(sizes[i].bytes) : t("dlSizeUnknown")}</span>
+    </label>`).join("")
+    + `<div class="ma"><button class="btn s" data-a="close">${t("cancel")}</button>
+       <button class="btn p" id="dl-ask-go">${ic("download")}${t("dlStart")}</button></div>`;
+  $("#dl-ask-go").onclick = () => {
+    const q = parseInt(box.querySelector("input[name=dl-q]:checked")?.value || "0", 10);
+    closeModal();
+    startDownload(item, episode, { quality: q || null, candidates });
+  };
+}
+function openSeasonDownloadDialog(item, season) {
+  if (!invoke) { toast(t("needApp"), "alert"); return; }
+  const eps = (item.episodes || []).filter((e) => e.season === season
+    && (!e.released || Date.parse(e.released) <= Date.now() + 86400000))
+    .sort((a, b) => a.episode - b.episode);
+  if (!eps.length) { toast(t("dlNoQuality"), "alert"); return; }
+  const done = eps.filter((e) => ["completed", "downloading", "queued", "paused"]
+    .includes(dlFor(item.id, e.season, e.episode)?.status)).length;
+  const todo = eps.length - done;
+  const mins = runtimeMin(item) || 24;
+  const qualities = [0, 1080, 720, 480, 360];
+  const qLabel = (q) => q ? q + "p" : t("dlBest");
+  const sizeLine = (q) => {
+    const per = estBytesFor(q || 1080, mins);
+    return `${t("dlSizeApprox")} ${fmtSize(per)} ${t("dlPerEp")} · ${fmtSize(per * todo)} ${t("dlTotal")}`;
+  };
+  modal(`<h3>${t("dlAskSeason")(eps.length)}</h3>
+    <p>${esc(item.title)} · ${t("season")(season)} · ${t("dlEpisodesN")(eps.length)}${done ? " · " + t("dlAlreadyN")(done) : ""}</p>
+    <div id="dl-ask">${qualities.map((q) => `
+      <label class="dl-opt">
+        <input type="radio" name="dl-q" value="${q}" ${q === 0 ? "checked" : ""}>
+        <span class="dl-opt-tx"><b>${qLabel(q)}</b><small data-dl-size="${q}">${sizeLine(q)}</small></span>
+        <span class="dl-opt-size">${t("dlEpisodesN")(todo)}</span>
+      </label>`).join("")}</div>
+    <div class="ma"><button class="btn s" data-a="close">${t("cancel")}</button>
+    <button class="btn p" id="dl-ask-go" ${todo ? "" : "disabled"}>${ic("download")}${t("dlStartSeason")(todo)}</button></div>`);
+  const goBtn = $("#dl-ask-go");
+  if (goBtn) goBtn.onclick = async () => {
+    const q = parseInt(document.querySelector("input[name=dl-q]:checked")?.value || "0", 10);
+    closeModal();
+    toast(t("dlFinding"), "download");
+    // Queue in the background, one hunt at a time (light on old
+    // hardware); downloads themselves run max 2 parallel in Rust.
+    let queued = 0, failed = 0;
+    for (const ep of eps) {
+      const st = dlFor(item.id, ep.season, ep.episode)?.status;
+      if (["completed", "downloading", "queued", "paused"].includes(st)) continue;
+      const ok = await startDownload(item, { ...ep, label: `S${ep.season} E${ep.episode}` },
+        { quality: q || null, quiet: true }).catch(() => false);
+      if (ok) queued++; else failed++;
+    }
+    toast(t("dlQueuedSeason")(queued) + (failed ? ` · ${failed} ✕` : ""),
+      failed ? "alert" : "download");
+  };
+}
+
 function playDownload(d, opts = {}) {
   const file = d.kind === "hls" ? "index.m3u8"
     : (d.file_path || "").split(/[\\/]/).pop() || "video.mp4";
@@ -6308,7 +6461,7 @@ function collectCandidates(item, episode, opts = {}) {
   }
   const run = { key, status: new Map(), done: false,
     startedAt: Date.now(), onProgress: opts.onProgress || null };
-  const promise = collectCandidatesInner(item, episode, run)
+  const promise = collectCandidatesInner(item, episode, run, opts)
     .finally(() => inflightCandidates.delete(key));
   inflightCandidates.set(key, { promise, run });
   return promise;
@@ -6323,7 +6476,7 @@ function prefetchCandidates(item, episode = null) {
   if (inflightCandidates.size) return;
   collectCandidates(item, episode).catch(() => {});
 }
-async function collectCandidatesInner(item, episode, run) {
+async function collectCandidatesInner(item, episode, run, opts = {}) {
   const out = [];
   lastSourceRun = run;
   const setStatus = (key, name, state, extra = {}) => {
@@ -6339,14 +6492,23 @@ async function collectCandidatesInner(item, episode, run) {
   const norm = (x) => x.toLowerCase().replace(/[^a-z0-9 ]/g, " ").split(/\s+/).filter(Boolean);
   const want = norm(item.title);
   const clean = item.title.replace(/['’:.\-]/g, " ").replace(/\s+/g, " ").trim();
+  // Dub queries FIRST: they used to run 4th+, after the page cap
+  // (seenPages) was already filled by the plain queries, so the
+  // مدبلج/dubbed pages were never even opened — that is why dubs
+  // were "not found" among hundreds of servers.
   const queries = [...new Set([
+    `${clean} مدبلج`, `${clean} dubbed`,
+    // Targeted dub hunt: the exact language the user picked gets
+    // its own queries (English + native name + dub word) on every
+    // provider and plugin, not just the generic مدبلج/dubbed pair.
+    ...(() => { const dl = opts.dubLang || settings.dubLang;
+      if (!dl || dl === "original") return [];
+      const L = LANGS.find((l) => l[0] === dl);
+      return [`${clean} ${L?.[1] || dl} dub`, `${clean} ${L?.[2] || ""} dub`,
+        dl === "ar" ? `${clean} مدبلج عربي` : `${clean} ${dl} dubbed`];
+    })(),
     episode ? `${item.title} ${episode.season} ${episode.episode}` : `${item.title} ${item.year || ""}`.trim(),
     clean, want.slice(0, 3).join(" "),
-    // Dub variants are separate pages on most sites (مدبلج vs مترجم,
-    // "(Dub)" vs "(Sub)"): hunt them explicitly, every language.
-    `${clean} مدبلج`, `${clean} dubbed`,
-    ...(settings.dubLang !== "original" && settings.dubLang !== "ar" && settings.dubLang !== "en"
-      ? [`${clean} ${LANGS.find((l) => l[0] === settings.dubLang)?.[1] || ""} dub`] : []),
   ].filter(Boolean))];
   // Best page + dub-labelled pages + runner-up: taking only the top
   // search result is exactly how dub copies were missed.
@@ -6405,7 +6567,7 @@ async function collectCandidatesInner(item, episode, run) {
     (animeTitle && x.internalName === "Anim3rb" ? 1000 : 0)
     + (animeTitle && x.animeOnly ? 120 : 0)
     + (x.verified ? 60 : 0)
-    + (x.language === settings.dubLang ? 50 : 0)
+    + (x.language === (opts.dubLang || settings.dubLang) ? 90 : 0)
     + (x.language === "ar" ? 20 : 0)
     + serverNameScore(x.name);
   const providers = NATIVE_PROVIDERS.filter((x) => providerEnabled(x.internalName))
@@ -6421,14 +6583,14 @@ async function collectCandidatesInner(item, episode, run) {
       let found = 0, responded = false, dubFound = false;
       const seenPages = new Set();
       for (const q of queries) {
-        if (seenPages.size >= 4) break;
+        if (seenPages.size >= 5) break;
         let results = null;
         try { results = await withTimeout(invoke("provider_search",
           { provider: prov.internalName, query: q }), Math.max(2000, settings.sourceTimeoutSec * 667)); } catch { /* failed */ }
         if (results) responded = true;
         const picks = pickResults(scoreResults(results), seenPages);
         for (const pick of picks) {
-          if (seenPages.size >= 4) break;
+          if (seenPages.size >= 5) break;
           seenPages.add(pick.r.url);
           let links = null;
           try { links = await withTimeout(invoke("provider_links",
@@ -6475,19 +6637,23 @@ async function collectCandidatesInner(item, episode, run) {
       let found = 0, responded = false, dubFound = false;
       try {
         const baseQ = episode ? `${clean} ${episode.season} ${episode.episode}` : clean;
-        const extQueries = [baseQ,
-          ...(ext.language === "ar" ? [`${clean} مدبلج`]
-            : ext.language === "en" || ext.language === settings.dubLang
-              ? [`${clean} dubbed`] : [])];
+        const wantDub = opts.dubLang || settings.dubLang;
+        const extQueries = [
+          ...(ext.language === "ar" || wantDub === "ar" ? [`${clean} مدبلج`]
+            : ext.language === "en" || ext.language === wantDub
+              ? [`${clean} dubbed`] : []),
+          ...(wantDub && wantDub !== "original" && ext.language === wantDub
+            ? [`${clean} ${LANGS.find((l) => l[0] === wantDub)?.[1] || wantDub} dub`] : []),
+          baseQ];
         const seenPages = new Set();
         for (const q of extQueries) {
-          if (seenPages.size >= 3 || (found && dubFound)) break;
+          if (seenPages.size >= 4 || (found && dubFound)) break;
           const results = await withTimeout(invoke("provider_search_ext",
             { internal: ext.internalName, iconUrl: ext.iconUrl || null,
               domain: ext.domain, query: q }), settings.sourceTimeoutSec * 1000);
           if (results) responded = true;
           for (const pick of pickResults(scoreResults(results), seenPages)) {
-            if (seenPages.size >= 3) break;
+            if (seenPages.size >= 4) break;
             seenPages.add(pick.r.url);
             const links = await withTimeout(invoke("provider_links_ext",
               { internal: ext.internalName, url: pick.r.url }), Math.max(4000, settings.sourceTimeoutSec * 2000));
@@ -6611,19 +6777,45 @@ async function collectCandidatesInner(item, episode, run) {
     run.onProgress?.(el, new Set(out.map((c) => c.url)).size);
     const dubReady = !dubPref || out.some((c) => dubMatch(c, dubPref));
     if (dubReady && remembered && out.some((c) => c.url === remembered)) break;
-    if (dubReady && el > 300 && out.some((c) => c.kind === "direct" && effQ(c) >= 720)) break;
-    if (dubReady && el > 1200 && out.some((c) =>
-      c.kind === "direct" && (effQ(c) >= 480 || el > 2500))) break;
-    if (dubReady && el > 1500 && !extractionPending && out.some((c) => c.native)) break;
+    // Near-instant start (YouTube-like): the first good direct
+    // stream plays immediately; better/late servers, dubs and the
+    // plugin pool keep enriching behind playback and the player
+    // upgrades seamlessly. Waiting for a theoretically better
+    // server is what made Play feel slow.
+    if (dubReady && el > 120 && out.some((c) => c.kind === "direct" && effQ(c) >= 720)) break;
+    if (dubReady && el > 450 && out.some((c) =>
+      c.kind === "direct" && (effQ(c) >= 480 || el > 1400))) break;
+    if (dubReady && el > 700 && !extractionPending && out.some((c) => c.native)) break;
     // Nothing playable yet but extractors are still working: keep
     // waiting (bounded by the loop cap) — there is no embed
     // fallback to settle on, by design.
     if (!out.length && extractionPending) { /* keep waiting */ }
-    else if (el > (dubPref ? 6000 : 2000) && out.length) break;
+    else if (el > (dubPref ? 3500 : 900) && out.length) break;
     await new Promise((r) => setTimeout(r, 100));
   }
   const ranked = rankedNow();
   candidateCache.set(run.key, { candidates: ranked, run });
+  // Publish late finds incrementally (throttled): a dub/quality
+  // found at t=20s must reach the panel and dub hunt then, not
+  // only when every one of hundreds of plugins has finished.
+  let lastPub = 0, lastPubN = out.length;
+  const publishTimer = setInterval(() => {
+    if (run.done) { clearInterval(publishTimer); return; }
+    if (out.length === lastPubN || Date.now() - lastPub < 600) return;
+    lastPub = Date.now(); lastPubN = out.length;
+    const late = rankedNow();
+    candidateCache.set(run.key, { candidates: late, run });
+    const sameEp2 = (playCtx?.episode?.season ?? null) === (episode?.season ?? null)
+      && (playCtx?.episode?.episode ?? null) === (episode?.episode ?? null);
+    if (playCtx && playCtx.item.id === item.id && sameEp2) {
+      const curUrl = playCtx.candidates[playCtx.idx]?.url;
+      playCtx.candidates = late;
+      const ni = late.findIndex((c) => c.url === curUrl);
+      if (ni >= 0) playCtx.idx = ni;
+      playCtx.sourceRun = run;
+    }
+    refreshCandidateSheet();
+  }, 700);
   if (ranked.length) persistCandidates(run.key, ranked);
   // Late results enrich the cache and the open Sources sheet.
   allJobs.then(() => {
@@ -6868,6 +7060,8 @@ function preparePlayerMode(mode, item, episode, opts = {}) {
 }
 async function autoPlay(item, episode = null, opts = {}) {
   closeTrailerModal(); closeModal();
+  if (miniReturn && invoke && !opts.internal)
+    invoke("mini_close", { position: -1, expand: false }).catch(() => {});
   // Unreleased episode: every server would answer "no content", so
   // say when it airs instead of opening a dead player.
   const relAt = episode?.released ? Date.parse(episode.released) : NaN;
@@ -6876,6 +7070,7 @@ async function autoPlay(item, episode = null, opts = {}) {
     return;
   }
   const gen = ++autoPlayGen;
+  ensureHls().catch(() => {}); // warm the engine while servers hunt
   const mode = resolveOpenMode(opts);
   nowPlaying = { item, episode };
   const cached = candidateCache.get(workKey(item, episode));
@@ -7077,28 +7272,41 @@ const miniBarHtml = (item) => `<div class="mini-bar">
     <button class="pib nb" data-a="mini-expand" aria-label="${t("expand")}" title="${t("expand")}">${ic("full")}</button>
     <button class="pib nb" data-a="mini-close" aria-label="${t("cancel")}">${ic("x")}</button></div>`;
 let miniReturn = null, miniPopping = false;
+let currentPlayback = null; // {url,hls} actually on screen
 async function popOutMini() {
   // Real desktop mini player: a separate always-on-top OS window
   // floating above every app (like PiP), not a corner of Mivo.
   const v = $("#p-video");
-  const cand = playCtx?.candidates?.[playCtx.idx];
-  const url = cand?.url || v?.currentSrc || v?.src;
-  if (!invoke || !url || miniPopping) return false;
+  // Only what is actually playing pops out (never a stale
+  // candidate, never a blob: MSE URL the mini window can't load).
+  const url = currentPlayback?.url;
+  if (!invoke || !url || /^blob:/i.test(url) || miniPopping) return false;
   miniPopping = true;
   const item = nowPlaying?.item || playCtx?.item || currentItem;
   const episode = nowPlaying?.episode || playCtx?.episode || null;
   const payload = {
     url,
-    hls: !!(cand?.hls || /\.m3u8(\?|$)/i.test(url)),
+    hls: !!currentPlayback?.hls,
+    rate: v?.playbackRate || settings.playbackRate || 1,
     title: (item?.title || "Mivo") + (episode ? " · " + epLabelOf(episode, item) : ""),
     startAt: v?.currentTime || 0, paused: v ? v.paused : false,
     volume: v?.volume ?? 1, muted: !!v?.muted,
     subVtt: item && settings.subLang !== "off" && lastSubtitle?.lang === settings.subLang && lastSubtitle?.key === workKey(item, episode) ? lastSubtitle.vtt : null,
     subLang: lastSubtitle?.lang || null,
   };
+  // Return state BEFORE the await, and pause main first: no
+  // duplicate audio, no rewind, no lost expand if mini closes fast.
+  miniReturn = { item, episode, candIdx: playCtx?.idx ?? 0,
+    url, hls: payload.hls };
+  const wasPaused = payload.paused;
+  if (v && !v.paused) v.pause();
   try {
     await invoke("open_mini_player", { payload: JSON.stringify(payload) });
-  } catch { miniPopping = false; return false; }
+  } catch {
+    miniPopping = false; miniReturn = null;
+    if (v && !wasPaused && playerMini) v.play().catch(() => {});
+    return false;
+  }
   miniPopping = false;
   // Expanded/closed again while the window was opening: don't
   // kill the restored player or leave an orphan mini behind.
@@ -7106,8 +7314,6 @@ async function popOutMini() {
     invoke("mini_close", { position: 0, expand: false }).catch(() => {});
     return true;
   }
-  miniReturn = { item, episode, candIdx: playCtx?.idx ?? 0,
-    url, hls: payload.hls };
   if (v && item) saveProgress(item, episode, v.currentTime || 0, v.duration || 0);
   closePlayer();
   return true;
@@ -7126,10 +7332,12 @@ window.__TAURI__?.event?.listen?.("mini-closed", (e) => {
   if (pos > 0 && ret.item) saveProgress(ret.item, ret.episode, pos, dur);
   if (!e.payload?.expand) return;
   const carry = { startAt: pos, paused: !!e.payload?.paused,
-    volume: e.payload?.volume, muted: !!e.payload?.muted };
-  if (playCtx && playCtx.item?.id === ret.item?.id
-      && playCtx.candidates?.[ret.candIdx])
-    playCandidate(ret.candIdx, { ...carry, internal: false });
+    volume: e.payload?.volume, muted: !!e.payload?.muted,
+    rate: e.payload?.rate || null };
+  const backIdx = playCtx && playCtx.item?.id === ret.item?.id
+    ? playCtx.candidates?.findIndex((c) => c.url === ret.url) : -1;
+  if (backIdx >= 0)
+    playCandidate(backIdx, { ...carry, internal: false });
   else if (ret.item)
     openPlayer(ret.item, { streamUrl: ret.url,
       hls: ret.hls, episode: ret.episode, ...carry });
@@ -7309,6 +7517,9 @@ async function playTrailerInMivo(item, gen) {
   return renderVideoPlayer(item, direct.url, { hls: direct.hls, trailerOnly: true });
 }
 function renderVideoPlayer(item, url, opts = {}) {
+  currentPlayback = { url,
+    hls: !!opts.hls || /\.m3u8(\?|$)/i.test(url)
+      || (() => { try { return /\.m3u8/i.test(decodeURIComponent(url)); } catch { return false; } })() };
   const el = $("#player");
   el.className = "pl show " + modeClass() + (playerMini ? " mini" : "");
   applySubVars(el);
@@ -7432,6 +7643,8 @@ function renderVideoPlayer(item, url, opts = {}) {
   const syncPlay = () => {
     playBtn.innerHTML = ic(video.paused ? "play" : "pause");
     el.classList.toggle("on", !video.paused);
+    const mb = el.querySelector('[data-a="mini-play"]');
+    if (mb) mb.innerHTML = ic(video.paused ? "play" : "pause");
   };
   video.volume = opts.volume != null ? opts.volume
     : Math.min(1, Math.max(0, (settings.defaultVolume ?? 100) / 100));
@@ -7445,7 +7658,7 @@ function renderVideoPlayer(item, url, opts = {}) {
   // silencing a non-CORS-clean element through WebAudio.
   audio8dCorsClean = audio8dEligible && !!settings.audio8d;
   if (audio8dCorsClean) video.crossOrigin = "anonymous";
-  video.playbackRate = settings.playbackRate || 1;
+  video.playbackRate = opts.rate || settings.playbackRate || 1;
   const togglePlay = () => { video.paused ? video.play().catch(() => {}) : video.pause(); };
   playBtn.onclick = togglePlay;
   let clickTimer = null;
@@ -7516,10 +7729,10 @@ function renderVideoPlayer(item, url, opts = {}) {
       if (!failNext(opts)) setState("loading");
     }, ms);
   };
-  video.addEventListener("waiting", () => { if (!video.paused) { setState("loading"); armStall(12000); } });
-  video.addEventListener("stalled", () => { if (!video.paused) armStall(12000); });
+  video.addEventListener("waiting", () => { if (!video.paused) { setState("loading"); armStall((playCtx?.candidates?.length || 0) > 1 ? 7000 : 12000); } });
+  video.addEventListener("stalled", () => { if (!video.paused) armStall((playCtx?.candidates?.length || 0) > 1 ? 7000 : 12000); });
   video.addEventListener("playing", () => clearTimeout(stallTimer));
-  armStall(15000);
+  armStall((playCtx?.candidates?.length || 0) > 1 ? 8000 : 15000);
   let playRecorded = false;
   const playT0 = Date.now();
   video.addEventListener("playing", () => { setState("ready"); rememberSource(item, opts.episode, url);
@@ -7626,7 +7839,7 @@ function renderVideoPlayer(item, url, opts = {}) {
       capLevelToPlayerSize: true,
       abrBandWidthFactor: 0.8, abrBandWidthUpFactor: 0.7,
       maxStarvationDelay: 4,
-      abrEwmaDefaultEstimate: 4000000,
+      abrEwmaDefaultEstimate: 2500000,
       fragLoadingMaxRetry: 6, manifestLoadingMaxRetry: 4,
       levelLoadingMaxRetry: 6, fragLoadingRetryDelay: 500,
     });
@@ -7667,6 +7880,11 @@ function renderVideoPlayer(item, url, opts = {}) {
       if (!opts.paused) video.play().catch(() => {});
     });
     hls.on(window.Hls.Events.ERROR, (_e, data) => { if (data?.fatal && !failNext(opts)) setState("error"); });
+    // Multi-audio HLS: the dub is an audio rendition of THIS
+    // stream — surface it in the panel, no server switch needed.
+    hls.on(window.Hls.Events.AUDIO_TRACKS_UPDATED, () => {
+      if (!$("#p-aspanel")?.hidden) paintAudio();
+    });
   } else {
     video.src = url;
     if (!opts.paused) video.play().catch(() => {});
@@ -7714,7 +7932,12 @@ function renderVideoPlayer(item, url, opts = {}) {
   // playhead so a switch never re-buffers from zero.
   const nextDirectIdx = () => (playCtx?.candidates || [])
     .findIndex((c, i) => i > (playCtx?.idx ?? opts.candIdx ?? 0) && c.kind === "direct");
-  if (nextDirectIdx() >= 0) preloadCandidate(nextDirectIdx());
+  // Defer next-server preload until this stream is actually
+  // playing: it must not compete with the first segment.
+  video.addEventListener("playing", () => setTimeout(() => {
+    if (document.body.contains(video) && nextDirectIdx() >= 0)
+      preloadCandidate(nextDirectIdx());
+  }, 2000), { once: true });
   video.addEventListener("timeupdate", () => {
     if (preloadVideo?.readyState >= 1
         && Math.abs(preloadVideo.currentTime - (video.currentTime + 3)) > 10) {
@@ -8125,25 +8348,38 @@ function renderVideoPlayer(item, url, opts = {}) {
     const avail = availableAudio(playCtx?.candidates || opts.candidates || []);
     const cur = currentAudioKind();
     const searching = playCtx?.sourceRun && !playCtx.sourceRun.done;
-    box.innerHTML = avail.map((a) =>
-      `<button class="asopt ${a.kind === cur ? "on" : ""}" data-dub="${a.kind}">
-        <span>${dubLabel(a.kind)}</span><small>${t("serversCount")(a.count)}</small>
-        ${a.kind === cur ? ic("check") : ""}</button>`).join("")
+    // Every dubbing is pickable, found or not: with hundreds of
+    // servers/plugins the panel must never be empty (it was: no
+    // candidates in context -> zero rows, only 8D showed). Found
+    // dubs show their server count; the rest are one tap away and
+    // Mivo hunts every server for that language, then switches.
+    const found = new Map(avail.map((a) => [a.kind, a.count]));
+    if (!found.has("original")) found.set("original", 0);
+    const pickable = [...new Set(["original",
+      ...avail.map((a) => a.kind).filter((k) => k !== "original"),
+      settings.dubLang, "ar", "en", "fr", "es", "de", "it", "pt",
+      "tr", "ru", "hi", "ja", "ko", "zh", "fa"])]
+      .filter((k) => k && k !== "original" || k === "original");
+    const tracks = (typeof hls !== "undefined" && hls?.audioTracks?.length > 1)
+      ? hls.audioTracks.map((tr, i) => `<button class="asopt ${hls.audioTrack === i ? "on" : ""}" data-atrack="${i}">
+          <span>${esc(tr.name || tr.lang || ("Audio " + (i + 1)))}</span><small>HLS</small>
+          ${hls.audioTrack === i ? ic("check") : ""}</button>`).join("") : "";
+    box.innerHTML = tracks + pickable.map((kind) => {
+      const n = found.get(kind) || 0;
+      const tag = kind === cur ? "" : n ? t("dubFoundTag")(n) : t("dubSearchTag");
+      return `<button class="asopt ${kind === cur ? "on" : ""}" data-dub="${kind}">
+        <span>${dubLabel(kind)}</span>${tag ? `<small>${tag}</small>` : ""}
+        ${kind === cur ? ic("check") : ""}</button>`;
+    }).join("")
+      + `<p class="src-note">${t("dubPickHint")}</p>`
       + (pendingDub && pendingDub !== cur
         ? `<p class="src-note">${t("searchingDub")}</p>` : "")
       + (searching && !pendingDub
-        ? `<p class="src-note">${t("searchingDubAll")}</p>` : "")
-      + (avail.length === 1 && avail[0].kind === "original" && !pendingDub && !searching
-        ? `<p class="src-note">${t("onlyOriginal")}</p>
-           <button class="asopt compact" data-dub-hunt="1"><span>${t("searchDubbingBtn")}</span></button>` : "");
+        ? `<p class="src-note">${t("searchingDubAll")}</p>` : "");
     box.querySelectorAll("[data-dub]").forEach((b) => b.onclick = () => chooseDub(b.dataset.dub));
-    const huntBtn = box.querySelector("[data-dub-hunt]");
-    if (huntBtn) huntBtn.onclick = () => {
-      huntBtn.disabled = true;
-      toast(t("searchingDubAll"), "play");
-      collectCandidates(item, opts.episode).then(() => paintAudio()).catch(() => paintAudio());
-      paintAudio();
-    };
+    box.querySelectorAll("[data-atrack]").forEach((b) => b.onclick = () => {
+      if (hls) { hls.audioTrack = parseInt(b.dataset.atrack, 10); paintAudio(); }
+    });
     paintState();
   }
   function paintSubs() {
@@ -8269,7 +8505,12 @@ function renderVideoPlayer(item, url, opts = {}) {
   // Carried subtitle from the previous server: instant, no re-search.
   if (opts.subCarry?.vtt && settings.subLang !== "off")
     addSubTrack(opts.subCarry.vtt, opts.subCarry.lang);
-  probeSubs();
+  // Subtitle probing (~60 language searches) also waits for first
+  // frame; carried subtitles above are already instant.
+  let subProbeStarted = false;
+  const startProbe = () => { if (!subProbeStarted) { subProbeStarted = true; probeSubs(); } };
+  video.addEventListener("playing", () => setTimeout(startProbe, 1500), { once: true });
+  setTimeout(startProbe, 6000);
   // ---- dub picking: switch to a server that actually has it, or
   // keep hunting in the background and switch seamlessly when found.
   function startDubHunt() {
@@ -8293,7 +8534,7 @@ function renderVideoPlayer(item, url, opts = {}) {
       const key = workKey(item, opts.episode);
       if (!triggered && invoke && !inflightCandidates.has(key)) {
         triggered = true;
-        collectCandidates(item, opts.episode).catch(() => {});
+        collectCandidates(item, opts.episode, { dubLang: pendingDub }).catch(() => {});
       }
       if (Date.now() > deadline) {
         clearInterval(dubTimer); dubTimer = null;
@@ -8649,11 +8890,12 @@ document.addEventListener("click", async (e) => {
       const on = toggleEpWatched(currentItem, ep);
       toast(on ? t("epWatchedToast") : t("epUnwatchedToast"), on ? "check" : "eyeOff");
     },
+    "dl-season": () => { if (currentItem && selSeason != null) openSeasonDownloadDialog(currentItem, selSeason); },
     epdl: () => {
       e.stopPropagation();
       if (!currentItem) return;
       const ep = (currentItem.episodes || []).find((x) => x.season === +el.dataset.season && x.episode === +el.dataset.ep);
-      if (ep) startDownload(currentItem, { ...ep, label: `S${ep.season} E${ep.episode}` });
+      if (ep) openDownloadDialog(currentItem, { ...ep, label: `S${ep.season} E${ep.episode}` });
     },
     dl: () => {
       e.stopPropagation();
@@ -8662,7 +8904,7 @@ document.addEventListener("click", async (e) => {
       const ep = el.dataset.season && it.episodes
         ? (it.episodes || []).find((x) => x.season === +el.dataset.season && x.episode === +el.dataset.ep)
         : null;
-      startDownload(it, ep ? { ...ep, label: `S${ep.season} E${ep.episode}` } : null);
+      openDownloadDialog(it, ep ? { ...ep, label: `S${ep.season} E${ep.episode}` } : null);
     },
     "dl-play": () => { const d = downloadsList.find((x) => x.id === id); if (d) playDownload(d); },
     "dl-pause": async () => {
@@ -9050,7 +9292,7 @@ document.addEventListener("click", async (e) => {
       const v = $("#p-video");
       if (!v) return;
       v.paused ? v.play().catch(() => {}) : v.pause();
-      el.innerHTML = ic(v.paused ? "pause" : "play");
+      el.innerHTML = ic(v.paused ? "play" : "pause");
     },
     "bm-play": () => {
       const b = bookmarksList().find((x) => x.id === id);

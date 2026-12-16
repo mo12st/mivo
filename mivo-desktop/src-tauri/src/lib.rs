@@ -947,6 +947,97 @@ async fn fetch_page_ref(url: &str, referer: Option<&str>) -> Result<String, Stri
     Err(last_err)
 }
 
+// Download dialog size probe: real bytes for files (Range total),
+// and for HLS the variant list (height + bandwidth) plus duration,
+// so the dialog can show quality + honest size before downloading.
+#[derive(serde::Serialize)]
+struct SizeProbe {
+    bytes: Option<u64>,
+    duration: Option<f64>,
+    variants: Vec<SizeVariant>,
+}
+#[derive(serde::Serialize)]
+struct SizeVariant {
+    height: Option<u64>,
+    bandwidth: Option<u64>,
+}
+#[tauri::command]
+async fn probe_stream_size(url: String, referer: Option<String>) -> Result<SizeProbe, String> {
+    let client = provider_client()?;
+    let is_hls = url.to_lowercase().contains(".m3u8");
+    if is_hls {
+        let body = fetch_page_ref(&url, referer.as_deref()).await?;
+        let mut variants = Vec::new();
+        let mut best: Option<(u64, String)> = None;
+        let lines: Vec<&str> = body.lines().collect();
+        for (i, line) in lines.iter().enumerate() {
+            if line.starts_with("#EXT-X-STREAM-INF") {
+                let bw = line.split("BANDWIDTH=").nth(1)
+                    .and_then(|v| v.split(',').next()).and_then(|v| v.trim().parse::<u64>().ok());
+                let height = line.split("RESOLUTION=").nth(1)
+                    .and_then(|v| v.split(',').next())
+                    .and_then(|v| v.split('x').nth(1)).and_then(|v| v.trim().parse::<u64>().ok());
+                variants.push(SizeVariant { height, bandwidth: bw });
+                if let (Some(b), Some(next)) = (bw, lines.get(i + 1)) {
+                    if best.as_ref().map(|(bb, _)| b > *bb).unwrap_or(true) {
+                        if let Some(abs) = absolutize(&url, next.trim()) {
+                            best = Some((b, abs));
+                        }
+                    }
+                }
+            }
+        }
+        // Duration from the best variant's media playlist (or this
+        // playlist itself when it is already a media playlist).
+        let media = match &best {
+            Some((_, u)) => fetch_page_ref(u, referer.as_deref()).await.unwrap_or_default(),
+            None => body.clone(),
+        };
+        let mut duration = 0f64;
+        for line in media.lines() {
+            if let Some(rest) = line.strip_prefix("#EXTINF:") {
+                if let Ok(d) = rest.split(',').next().unwrap_or("").trim().parse::<f64>() {
+                    duration += d;
+                }
+            }
+        }
+        return Ok(SizeProbe {
+            bytes: None,
+            duration: if duration > 0.0 { Some(duration) } else { None },
+            variants,
+        });
+    }
+    let mut req = client.get(&url).header("Range", "bytes=0-0");
+    if let Some(r) = &referer {
+        req = req.header("Referer", r);
+        let origin = r.split('/').take(3).collect::<Vec<_>>().join("/");
+        if origin.starts_with("http") {
+            req = req.header("Origin", origin);
+        }
+    }
+    let resp = req.send().await.map_err(|e| e.to_string())?;
+    if !resp.status().is_success() && resp.status().as_u16() != 206 {
+        return Ok(SizeProbe { bytes: None, duration: None, variants: Vec::new() });
+    }
+    let ctype = resp.headers().get(reqwest::header::CONTENT_TYPE)
+        .and_then(|v| v.to_str().ok()).unwrap_or("").to_lowercase();
+    if ctype.contains("text/html") || ctype.contains("application/json") {
+        return Ok(SizeProbe { bytes: None, duration: None, variants: Vec::new() });
+    }
+    let mut bytes = None;
+    if let Some(cr) = resp.headers().get(reqwest::header::CONTENT_RANGE)
+        .and_then(|v| v.to_str().ok()) {
+        bytes = cr.rsplit('/').next().and_then(|v| v.trim().parse::<u64>().ok());
+    }
+    if bytes.is_none() && resp.status().as_u16() == 200 {
+        bytes = resp.content_length();
+    }
+    if bytes.map(|b| b < 256 * 1024).unwrap_or(false) {
+        bytes = None; // stub/error page, not a video
+    }
+    Ok(SizeProbe { bytes, duration: None, variants: Vec::new() })
+}
+
 pub(crate) fn host_of(url: &str) -> String {
     let rest = url.split("://").nth(1).unwrap_or(url);
     rest.split('/').next().unwrap_or("").split('?').next().unwrap_or("")
@@ -4108,7 +4199,7 @@ static MINI_CLOSED_EMITTED: std::sync::atomic::AtomicBool =
     std::sync::atomic::AtomicBool::new(false);
 
 fn emit_mini_closed(app: &tauri::AppHandle, position: f64, expand: bool) {
-    emit_mini_closed_full(app, position, expand, None, None, None, None, None);
+    emit_mini_closed_full(app, position, expand, None, None, None, None, None, None);
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -4121,6 +4212,7 @@ fn emit_mini_closed_full(
     muted: Option<bool>,
     ended: Option<bool>,
     duration: Option<f64>,
+    rate: Option<f64>,
 ) {
     use tauri::Emitter;
     if MINI_CLOSED_EMITTED.swap(true, std::sync::atomic::Ordering::SeqCst) {
@@ -4130,15 +4222,17 @@ fn emit_mini_closed_full(
         "mini-closed",
         serde_json::json!({ "position": position, "expand": expand,
             "paused": paused, "volume": volume, "muted": muted,
-            "ended": ended, "duration": duration }),
+            "ended": ended, "duration": duration, "rate": rate }),
     );
 }
 
 #[tauri::command]
 fn open_mini_player(app: tauri::AppHandle, payload: String) -> Result<(), String> {
     use tauri::Manager;
+    let start_at = serde_json::from_str::<serde_json::Value>(&payload)
+        .ok().and_then(|v| v.get("startAt").and_then(|x| x.as_f64())).unwrap_or(0.0);
     *MINI_PAYLOAD.lock().unwrap() = Some(payload);
-    *MINI_POSITION.lock().unwrap() = 0.0;
+    *MINI_POSITION.lock().unwrap() = start_at;
     MINI_CLOSED_EMITTED.store(false, std::sync::atomic::Ordering::SeqCst);
     if let Some(window) = app.get_webview_window("mini") {
         let _ = window.eval("location.reload()");
@@ -4205,10 +4299,25 @@ fn mini_close(
     muted: Option<bool>,
     ended: Option<bool>,
     duration: Option<f64>,
+    rate: Option<f64>,
 ) {
     use tauri::Manager;
-    *MINI_POSITION.lock().unwrap() = position;
-    emit_mini_closed_full(&app, position, expand, paused, volume, muted, ended, duration);
+    // Negative position = caller does not know it (fresh playback
+    // closing a floating mini): keep the last reported position.
+    let position = if position < 0.0 {
+        *MINI_POSITION.lock().unwrap()
+    } else {
+        *MINI_POSITION.lock().unwrap() = position;
+        position
+    };
+    if expand {
+        if let Some(main) = app.get_webview_window("main") {
+            let _ = main.unminimize();
+            let _ = main.show();
+            let _ = main.set_focus();
+        }
+    }
+    emit_mini_closed_full(&app, position, expand, paused, volume, muted, ended, duration, rate);
     if let Some(window) = app.get_webview_window("mini") {
         let _ = window.close();
     }
@@ -4386,7 +4495,7 @@ pub fn run() {
             log_line("boot", "setup done");
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![app_log, render_heartbeat, crash_log_file, get_home, get_catalog_page, search_titles, get_details, get_manifest, get_streams, native_providers, provider_search, provider_links, provider_search_ext, provider_links_ext, extract_stream, find_season_trailer, mal_details, fetch_repository, fetch_mega_repositories, cast_photos, search_subtitles, download_subtitle, search_subtitles_free, download_subtitle_free, google_sign_in, google_refresh, open_external, app_info, check_update, download_update, install_update, open_mini_player, mini_payload, mini_progress, mini_close, downloads::download_start, downloads::download_list, downloads::download_pause, downloads::download_resume, downloads::download_cancel, downloads::download_delete, downloads::download_get_dir, downloads::download_set_dir])
+        .invoke_handler(tauri::generate_handler![app_log, render_heartbeat, crash_log_file, get_home, get_catalog_page, search_titles, get_details, get_manifest, get_streams, native_providers, provider_search, provider_links, provider_search_ext, provider_links_ext, extract_stream, probe_stream_size, find_season_trailer, mal_details, fetch_repository, fetch_mega_repositories, cast_photos, search_subtitles, download_subtitle, search_subtitles_free, download_subtitle_free, google_sign_in, google_refresh, open_external, app_info, check_update, download_update, install_update, open_mini_player, mini_payload, mini_progress, mini_close, downloads::download_start, downloads::download_list, downloads::download_pause, downloads::download_resume, downloads::download_cancel, downloads::download_delete, downloads::download_get_dir, downloads::download_set_dir])
         .build(tauri::generate_context!());
     let app = match app {
         Ok(app) => app,
