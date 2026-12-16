@@ -292,7 +292,7 @@ async function catalogSearch({ query }) {
 }
 
 // ---------- icons (from design) ----------
-const P = {home:'M3 11l9-8 9 8v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z',compass:'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM15.5 8.5l-2 5-5 2 2-5z',film:'M4 4h16v16H4zM8 4v16M16 4v16M4 9h4M16 9h4M4 15h4M16 15h4',tv:'M3 7h18v12H3zM8 3l4 4 4-4',spark:'M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8zM19 16l.8 2.2L22 19l-2.2.8L19 22l-.8-2.2L16 19l2.2-.8z',library:'M4 4h4v16H4zM10 4h4v16h-4zM16.5 5.5l3.5.9-3.6 13.6-3.4-.9z',clock:'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 7v5l3 2',download:'M12 4v11M7 11l5 5 5-5M5 20h14',puzzle:'M10 4a2 2 0 1 1 4 0v2h4v4h-2a2 2 0 1 0 0 4h2v4h-4v-2a2 2 0 1 0-4 0v2H6v-4h2a2 2 0 1 0 0-4H6V6h4z',settings:'M4 7h10M18 7h2M4 17h2M10 17h10M16 4v6M8 14v6',search:'M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14zM21 21l-4.5-4.5',play:'M7 4.5v15l13-7.5z',pause:'M7 5h3.5v14H7zM13.5 5H17v14h-3.5z',plus:'M12 5v14M5 12h14',check:'M5 12.5l4.5 4.5L19 7.5',bookmark:'M6 4h12v17l-6-4-6 4z',heart:'M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.5A4 4 0 0 1 19 10c0 5.6-7 10-7 10z',star:'M12 3.5l2.7 5.6 6.1.8-4.5 4.2 1.1 6-5.4-3-5.4 3 1.1-6L3.2 9.9l6.1-.8z',chevL:'M15 5l-7 7 7 7',chevR:'M9 5l7 7-7 7',x:'M6 6l12 12M18 6L6 18',vol:'M4 10v4h4l5 4V6L8 10zM16.5 9a4 4 0 0 1 0 6M19 6.5a8 8 0 0 1 0 11',mute:'M4 10v4h4l5 4V6L8 10zM17 9l5 6M22 9l-5 6',full:'M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5',side:'M3 5h18v14H3zM9 5v14',grid:'M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z',rows:'M4 5h16v5H4zM4 14h16v5H4z',info:'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 11v6M12 7.5h.01',trash:'M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13',folder:'M3 6h6l2 2h10v11H3z',alert:'M12 4l10 17H2zM12 10v5M12 18h.01',globe:'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM3 12h18M12 3c3 3 3 15 0 18M12 3c-3 3-3 15 0 18',box:'M3 7l9-4 9 4v10l-9 4-9-4zM3 7l9 4 9-4M12 11v10',user:'M12 12a4.5 4.5 0 1 0 0-9 4.5 4.5 0 0 0 0 9zM4.5 21a7.5 7.5 0 0 1 15 0',keys:'M3 7h18v10H3zM7 11h.01M11 11h.01M15 11h.01M7 14h10',b10:'M4 12a8 8 0 1 0 3-6.2M4 4v4h4',f10:'M20 12a8 8 0 1 1-3-6.2M20 4v4h-4',subs:'M3 5h18v14H3zM7 15h4M13.5 15H17M7 11.5h2.5M12 11.5h5',layers:'M12 3l9 5-9 5-9-5zM3 13l9 5 9-5',next:'M6 5l8 7-8 7zM17 5v14',prev:'M18 5l-8 7 8 7zM7 5v14',pip:'M3 5h18v14H3zM12 12h6v4h-6z',mini:'M4 4h16v12H4zM12 16v4M8 20h8',gauge:'M4 15a8 8 0 1 1 16 0M12 15l4-5M3 19h18',dna:'M8 3c0 6 8 6 8 9s-8 3-8 9M16 3c0 6-8 6-8 9s8 3 8 9M8.5 6h7M8.5 18h7M10 12h4',copy:'M9 9h11v11H9zM5 15H4V4h11v1',bell:'M6 16v-5a6 6 0 0 1 12 0v5l1.5 3h-15zM10 21a2.2 2.2 0 0 0 4 0',shield:'M12 3l7 3v5c0 5-3 8.5-7 10-4-1.5-7-5-7-10V6zM9 12l2 2 4-4',eye:'M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6S2 12 2 12zM12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6z',eyeOff:'M4 4l16 16M9.9 5.2A9.5 9.5 0 0 1 12 5c6.5 0 10 7 10 7a17 17 0 0 1-3.2 3.8M6.1 6.9A16.5 16.5 0 0 0 2 12s3.5 7 10 7a9.6 9.6 0 0 0 3-.5M9.9 9.9a3 3 0 0 0 4.2 4.2'};
+const P = {home:'M3 11l9-8 9 8v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z',compass:'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM15.5 8.5l-2 5-5 2 2-5z',film:'M4 4h16v16H4zM8 4v16M16 4v16M4 9h4M16 9h4M4 15h4M16 15h4',tv:'M3 7h18v12H3zM8 3l4 4 4-4',spark:'M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8zM19 16l.8 2.2L22 19l-2.2.8L19 22l-.8-2.2L16 19l2.2-.8z',library:'M4 4h4v16H4zM10 4h4v16h-4zM16.5 5.5l3.5.9-3.6 13.6-3.4-.9z',clock:'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 7v5l3 2',download:'M12 4v11M7 11l5 5 5-5M5 20h14',puzzle:'M10 4a2 2 0 1 1 4 0v2h4v4h-2a2 2 0 1 0 0 4h2v4h-4v-2a2 2 0 1 0-4 0v2H6v-4h2a2 2 0 1 0 0-4H6V6h4z',settings:'M4 7h10M18 7h2M4 17h2M10 17h10M16 4v6M8 14v6',search:'M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14zM21 21l-4.5-4.5',play:'M7 4.5v15l13-7.5z',pause:'M7 5h3.5v14H7zM13.5 5H17v14h-3.5z',plus:'M12 5v14M5 12h14',check:'M5 12.5l4.5 4.5L19 7.5',bookmark:'M6 4h12v17l-6-4-6 4z',heart:'M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.5A4 4 0 0 1 19 10c0 5.6-7 10-7 10z',star:'M12 3.5l2.7 5.6 6.1.8-4.5 4.2 1.1 6-5.4-3-5.4 3 1.1-6L3.2 9.9l6.1-.8z',chevL:'M15 5l-7 7 7 7',chevR:'M9 5l7 7-7 7',chevD:'M5 9l7 7 7-7',x:'M6 6l12 12M18 6L6 18',vol:'M4 10v4h4l5 4V6L8 10zM16.5 9a4 4 0 0 1 0 6M19 6.5a8 8 0 0 1 0 11',mute:'M4 10v4h4l5 4V6L8 10zM17 9l5 6M22 9l-5 6',full:'M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5',side:'M3 5h18v14H3zM9 5v14',grid:'M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z',rows:'M4 5h16v5H4zM4 14h16v5H4z',info:'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 11v6M12 7.5h.01',trash:'M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13',folder:'M3 6h6l2 2h10v11H3z',alert:'M12 4l10 17H2zM12 10v5M12 18h.01',globe:'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM3 12h18M12 3c3 3 3 15 0 18M12 3c-3 3-3 15 0 18',box:'M3 7l9-4 9 4v10l-9 4-9-4zM3 7l9 4 9-4M12 11v10',user:'M12 12a4.5 4.5 0 1 0 0-9 4.5 4.5 0 0 0 0 9zM4.5 21a7.5 7.5 0 0 1 15 0',keys:'M3 7h18v10H3zM7 11h.01M11 11h.01M15 11h.01M7 14h10',b10:'M4 12a8 8 0 1 0 3-6.2M4 4v4h4',f10:'M20 12a8 8 0 1 1-3-6.2M20 4v4h-4',subs:'M3 5h18v14H3zM7 15h4M13.5 15H17M7 11.5h2.5M12 11.5h5',layers:'M12 3l9 5-9 5-9-5zM3 13l9 5 9-5',next:'M6 5l8 7-8 7zM17 5v14',prev:'M18 5l-8 7 8 7zM7 5v14',pip:'M3 5h18v14H3zM12 12h6v4h-6z',mini:'M4 4h16v12H4zM12 16v4M8 20h8',gauge:'M4 15a8 8 0 1 1 16 0M12 15l4-5M3 19h18',dna:'M8 3c0 6 8 6 8 9s-8 3-8 9M16 3c0 6-8 6-8 9s8 3 8 9M8.5 6h7M8.5 18h7M10 12h4',copy:'M9 9h11v11H9zM5 15H4V4h11v1',bell:'M6 16v-5a6 6 0 0 1 12 0v5l1.5 3h-15zM10 21a2.2 2.2 0 0 0 4 0',shield:'M12 3l7 3v5c0 5-3 8.5-7 10-4-1.5-7-5-7-10V6zM9 12l2 2 4-4',eye:'M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6S2 12 2 12zM12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6z',eyeOff:'M4 4l16 16M9.9 5.2A9.5 9.5 0 0 1 12 5c6.5 0 10 7 10 7a17 17 0 0 1-3.2 3.8M6.1 6.9A16.5 16.5 0 0 0 2 12s3.5 7 10 7a9.6 9.6 0 0 0 3-.5M9.9 9.9a3 3 0 0 0 4.2 4.2'};
 const FILL = new Set(["play", "pause", "next", "prev"]);
 const ic = (n, c = "") => `<svg class="i ${FILL.has(n) ? "f" : ""} ${c}" viewBox="0 0 24 24" aria-hidden="true"><path d="${P[n]}"/></svg>`;
 
@@ -710,6 +710,7 @@ const LANGS=[
 ["ca","Catalan","Català","catalan|català"],["eu","Basque","Euskara","basque|euskara"],
 ["gl","Galician","Galego","galician|galego"],["is","Icelandic","Íslenska","icelandic|íslenska"]];
 const langName=(c)=>{const l=LANGS.find(x=>x[0]===c);return l?(settings.lang==="ar"?l[2]:`${l[1]} · ${l[2]}`):c;};
+const langShort=(c)=>{const l=LANGS.find(x=>x[0]===c);return l?(settings.lang==="ar"?l[2]:l[1]):c;};
 const SETTINGS_DEFAULTS = { version: 1, lang: "en", startup: "home", collapsed: false,
   spoilers: true, spoilerBlurRestored: false, accent: "crimson", accentMigrated: false, density: "comfortable", reducedMotion: "auto",
   spotlightRotate: true, episodeOpenMode: "cinematic",
@@ -1630,10 +1631,12 @@ const metahubVariants = (url, backdrop) => {
   // Ultra-light (Core 2 Duo): posters decode the SMALL metahub size
   // first (~176px card), backdrops medium. Large is only a last
   // fallback if small/medium 404 — never the first decode.
-  const sizes = backdrop ? ["small", "medium", "large"] : ["small", "medium", "large"];
-  for (const size of sizes)
-    for (const host of ["images.metahub.space", "live.metahub.space"])
-      out.push(`${scheme}${host}/${kind}/${size}/${id}/img${rest}`);
+  // Short chain only: every extra candidate is DOM weight and a
+  // sequential 404 wait on a slow line. Small paints first,
+  // medium is the quality fallback, live-host small the mirror.
+  for (const size of ["small", "medium"])
+    out.push(`${scheme}images.metahub.space/${kind}/${size}/${id}/img${rest}`);
+  out.push(`${scheme}live.metahub.space/${kind}/small/${id}/img${rest}`);
   return out;
 };
 const artCandidates = (i, backdrop) => {
@@ -1644,10 +1647,13 @@ const artCandidates = (i, backdrop) => {
   const push = (u) => { if (u && !out.includes(u)) out.push(u); };
   for (const f of fields) { const v = metahubVariants(f, backdrop); if (v.length) v.forEach(push); else push(f); }
   const tt = String(i.id || "").match(/tt\d+/)?.[0];
-  if (tt) {
-    const kinds = backdrop ? ["background", "poster", "logo"] : ["poster", "background", "logo"];
+  if (tt && !out.length) {
+    // Constructed URLs only when metadata gave us nothing: when
+    // fields exist but 404, the constructed twin 404s too and
+    // just delays the placeholder.
+    const kinds = backdrop ? ["background", "poster"] : ["poster", "background"];
     for (const kind of kinds)
-      for (const size of (backdrop ? ["small", "medium", "large"] : ["small", "medium", "large"]))
+      for (const size of ["small", "medium"])
         push(`https://images.metahub.space/${kind}/${size}/${tt}/img`);
   }
   return out;
@@ -1702,7 +1708,7 @@ window.artOk = (el) => { el.classList.add("ok"); rememberArt(el.currentSrc || el
   if (up && !el.dataset.upgraded) { el.dataset.upgraded = "1";
     const im = new Image(); im.onload = () => { el.src = up; rememberArt(up); };
     im.src = up; } };
-const artImg = (i, backdrop, cls = "", priority = false, low = false) => {
+const artImg = (i, backdrop, cls = "", priority = false, low = false, eager = false) => {
   let cands = artCandidates(i, backdrop);
   if (priority && !backdrop) { // details poster: medium first (retina)
     const med = cands.findIndex((u) => /\/poster\/medium\//.test(u));
@@ -1715,7 +1721,13 @@ const artImg = (i, backdrop, cls = "", priority = false, low = false) => {
     ? first.replace("/background/small/", "/background/medium/") : null;
   // low = off-screen hero slides: lazy + low priority so only the
   // visible slide competes for bandwidth/decode on the Core 2 Duo.
-  return `<img class="deferred-art${known ? " ok" : ""}${cls ? " " + cls : ""}" loading="${low ? "lazy" : "eager"}" decoding="async" fetchpriority="${low ? "low" : priority ? "high" : "auto"}"${priority ? ' data-priority="1"' : ""}${low ? ' data-defer="1"' : ""} alt="" src="${esc(first)}"${upgrade ? ` data-upgrade="${esc(upgrade)}"` : ""} data-fallbacks="${esc(JSON.stringify(rest))}" onload="artOk(this)" onerror="imgFallback(this)">`;
+  // Lazy by default: a details page used to fire banner+poster+
+  // every episode still+cast+rails at once and they starved each
+  // other on his line ("image rendering is delayed"). Priority
+  // art (banner small, logo, details poster) and the first
+  // episode stills are eager; the browser lazy-loads the rest
+  // just ahead of scroll.
+  return `<img class="deferred-art${known ? " ok" : ""}${cls ? " " + cls : ""}" loading="${priority || eager ? "eager" : "lazy"}" decoding="async" fetchpriority="${low ? "low" : priority ? "high" : "auto"}"${priority ? ' data-priority="1"' : ""}${low ? ' data-defer="1"' : ""} alt="" src="${esc(first)}"${upgrade ? ` data-upgrade="${esc(upgrade)}"` : ""} data-fallbacks="${esc(JSON.stringify(rest))}" onload="artOk(this)" onerror="imgFallback(this)">`;
 };
 // Prefetch: warm the browser cache for posters of items we hold but
 // have not painted yet (next grid page, rails below the fold), at low
@@ -1761,12 +1773,12 @@ function scheduleArtwork(root = document) {
   });
   renderLog(`posters instant visible=${visible} total=${imgs.length}`);
 }
-const art = (i, backdrop, priority = false, low = false) => {
+const art = (i, backdrop, priority = false, low = false, eager = false) => {
   const [g1, g2] = phGrad(i.title);
   return `<div class="art"><div class="art-ph" style="--ph1:${g1};--ph2:${g2}" aria-hidden="true">
     <b>${esc(i.title || "")}</b>
     ${i.year || i.genres?.length ? `<small>${esc([i.year, ...(i.genres || []).slice(0, 2)].filter(Boolean).join(" · "))}</small>` : ""}
-    </div>${artImg(i, backdrop, "", priority, low)}</div>`;
+    </div>${artImg(i, backdrop, "", priority, low, eager)}</div>`;
 };
 // Details banner, parallel progressive: the small backdrop
 // (480px, ~34KB) and the medium one (1920px, ~900KB) start at the
@@ -1784,7 +1796,7 @@ const bannerArt = (i) => {
   const big = cands.find((u) => /\/background\/(medium|large)\//.test(u));
   if (!small || !big || small === big) return art(i, true, true);
   const rest = cands.filter((u) => u !== small && u !== big);
-  const img = (src, cls, fb) => `<img class="deferred-art ${cls}${artKnown.has(src) ? " ok" : ""}" loading="eager" decoding="async" fetchpriority="high" data-priority="1" alt="" src="${esc(src)}" data-fallbacks="${esc(JSON.stringify(fb))}" onload="artOk(this)" onerror="imgFallback(this)">`;
+  const img = (src, cls, fb) => `<img class="deferred-art ${cls}${artKnown.has(src) ? " ok" : ""}" loading="eager" decoding="async" fetchpriority="${cls === "banner-big" ? "low" : "high"}" data-priority="1" alt="" src="${esc(src)}" data-fallbacks="${esc(JSON.stringify(fb))}" onload="artOk(this)" onerror="imgFallback(this)">`;
   if (artKnown.has(big))
     return `<div class="art banner-art">${ph}${img(big, "banner-big", rest)}</div>`;
   return `<div class="art banner-art">${ph}${img(small, "banner-small", [])}${img(big, "banner-big", rest)}</div>`;
@@ -1811,6 +1823,17 @@ const meta = (i) => `<div class="meta">${i.rating ? `<span class="rate">${ic("st
 // as designed) when it exists — from metadata, else constructed
 // metahub logo URLs from the IMDb id — with the plain title text
 // as the fallback if every logo candidate 404s.
+const detailsTitleHtml = (i) => {
+  const cands = [];
+  const push = (u) => { if (u && !cands.includes(u)) cands.push(u); };
+  metahubVariants(i.logo_url).forEach(push); push(i.logo_url);
+  const tt = String(i.id || "").match(/tt\d+/)?.[0];
+  if (tt) for (const size of ["medium", "small"])
+    push(`https://images.metahub.space/logo/${size}/${tt}/img`);
+  if (!cands.length) return `<h1>${esc(i.title)}</h1>`;
+  const [first, ...rest] = cands;
+  return `<div class="dtitle"><h1 class="logo-fallback">${esc(i.title)}</h1><img class="dlogo" loading="eager" decoding="async" fetchpriority="high" src="${esc(first)}" alt="${esc(i.title)}" data-fallbacks="${esc(JSON.stringify(rest))}" onload="this.classList.add('ok');this.previousElementSibling.style.display='none'" onerror="imgFallback(this)"></div>`;
+};
 const titleLogoHtml = (i, active = true) => {
   const cands = [];
   const push = (u) => { if (u && !cands.includes(u)) cands.push(u); };
@@ -3240,12 +3263,15 @@ function episodesHtml(item, season, currentEp = null) {
   const epThumb = (e) => (e.thumbnail_url
     && e.thumbnail_url !== item.backdrop_url && e.thumbnail_url !== item.poster_url
     && (thumbCount.get(e.thumbnail_url) || 0) < 3) ? e.thumbnail_url : null;
-  const epArt = (e) => { const th = epThumb(e);
+  const epArt = (e, idx = 99) => { const raw = epThumb(e);
+    // Cinemeta stills redirect to TMDB w780 (~100KB each); the row
+    // is 196px wide, so w342 is plenty and renders far sooner.
+    const th = raw ? raw.replace("/w780.", "/w342.").replace("/w500.", "/w342.") : null;
     // No fallback to series art (that is the duplicate); without an
     // own still, a distinct designed placeholder per episode.
     return art({ id: "", title: th ? (e.name || item.title) : `E${e.episode} · ${e.name || item.title}`,
-      year: null, genres: [], backdrop_url: th, poster_url: null, logo_url: null }, true); };
-  return `<div class="ep-list">${eps.map((e) => {
+      year: null, genres: [], backdrop_url: th, poster_url: null, logo_url: null }, true, false, false, idx < 4); };
+  return `<div class="ep-list">${eps.map((e, epIdx) => {
     const label = `S${e.season} E${e.episode}`;
     const isWatched = seen.has(label);
     const isCur = !!currentEp && currentEp.season === e.season && currentEp.episode === e.episode;
@@ -3256,7 +3282,7 @@ function episodesHtml(item, season, currentEp = null) {
       : isNext ? `<span class="pill rd"><i></i>${seen.size ? t("upNext") : t("startHere")}</span>` : "";
     return `<div class="er ${isNext ? "nx" : ""} ${isCur ? "cur" : ""} ${isWatched ? "seen" : ""}" tabindex="0" role="button" data-a="episode" data-season="${e.season}" data-ep="${e.episode}"${isCur ? ' aria-current="true"' : ""}>
       <span class="en">${e.episode}</span>
-      <span class="th">${epArt(e)}<span class="pl2">${ic("play")}</span>${progressBar(progressFor(item, e))}</span>
+      <span class="th">${epArt(e, epIdx)}<span class="pl2">${ic("play")}</span>${progressBar(progressFor(item, e))}</span>
       <span class="tx"><span class="eh"><b>${esc(e.name || t("episodeN")(e.episode))}</b>${+e.rating > 0 ? `<span class="rt3">★ ${esc(e.rating)}</span>` : ""}</span>
       <small>S${e.season} · E${e.episode}${e.released ? " · " + esc(fmtDate(e.released)) : ""}</small>
       ${e.overview ? `<p class="${settings.spoilers && !isWatched ? "spo" : ""}">${esc(e.overview)}</p>` : ""}</span>
@@ -4605,8 +4631,7 @@ async function vDetails(id, mediaType) {
           ? null : matchFor(item, affinity());
         return m ? `<span class="match-pill">${t("matchPct")(m.pct)}</span>` : "";
       })()}</div>
-      ${(() => { const [first, ...rest] = [...new Set([item.logo_url, ...metahubVariants(item.logo_url)].filter(Boolean))];
-        return first ? `<div class="dtitle"><h1 class="logo-fallback">${esc(item.title)}</h1><img class="dlogo" fetchpriority="high" src="${esc(first)}" alt="${esc(item.title)}" data-fallbacks="${esc(JSON.stringify(rest))}" onload="this.classList.add('ok');this.previousElementSibling.style.display='none'" onerror="imgFallback(this)"></div>` : `<h1>${esc(item.title)}</h1>`; })()}
+      ${detailsTitleHtml(item)}
       ${item.nativeTitle && item.nativeTitle !== item.title ? `<div class="meta"><span>${esc(item.nativeTitle)}</span>${item.romajiTitle && item.romajiTitle !== item.title ? `<span>${esc(item.romajiTitle)}</span>` : ""}</div>` : ""}
       ${meta(item)}
       ${item.country || item.language ? `<div class="meta">${item.country ? `<span>${esc(item.country)}</span>` : ""}${item.language ? `<span>${esc(item.language)}</span>` : ""}</div>` : ""}
@@ -6877,7 +6902,7 @@ function readinessInner(item, episode) {
   const dubKinds = sum.audio.filter((a) => a.kind !== "original");
   const dubTxt = dubKinds.length
     ? `<span class="ready-chip dub-on">${esc(t("dubbingLabel"))}: ${dubKinds
-        .map((a) => esc(langName(a.kind))).join(" · ")} ✓</span>`
+        .map((a) => esc(langShort(a.kind))).join(" · ")} ✓</span>`
     : checking
       ? `<span class="ready-chip">${esc(t("dubbingLabel"))}: ${esc(t("dubChecking"))}</span>`
       : sum.ready
@@ -6888,9 +6913,12 @@ function readinessInner(item, episode) {
     dubTxt,
   ].join("");
   const subTxt = subLangs.length
-    ? `<span class="ready-subs">${t("subtitles")}: ${subLangs.slice(0, 6)
-        .map((l) => esc(langName(l))).join(" · ")}${subLangs.length > 6
-        ? " +" + (subLangs.length - 6) : ""}${subs?.state === "searching" ? " …" : ""}</span>`
+    ? `<details class="ready-subs-det" ${window.__readySubsOpen ? "open" : ""}
+        ontoggle="window.__readySubsOpen=this.open"><summary>${t("subtitles")}:
+        ${subLangs.slice(0, 3).map((l) => esc(langShort(l))).join(" · ")}${subLangs.length > 3
+        ? " +" + (subLangs.length - 3) : ""}${subs?.state === "searching" ? " …" : ""}
+        <span class="ready-chev">${ic("chevD")}</span></summary>
+        <span class="ready-subs-all">${subLangs.map((l) => esc(langShort(l))).join(" · ")}</span></details>`
     : subs?.state === "searching"
       ? `<span class="ready-subs">${t("readySubsChecking")}</span>`
       : subs ? `<span class="ready-subs">${t("readySubsNone")}</span>` : "";
@@ -8130,9 +8158,9 @@ function renderVideoPlayer(item, url, opts = {}) {
     <div class="pmenu smenu" id="p-smenu" hidden></div>
     <div class="aspanel" id="p-aspanel" hidden>
       <h4>${t("audioSubs")}</h4>
-      <div id="p-qsec" hidden><label>${t("defQuality")}</label>
-      <div class="asopts" id="p-qopts"></div></div>
-      <label>${t("audio")}</label>
+      <details class="as-sec" id="p-qsec" hidden><summary><span>${t("defQuality")}</span><b id="p-q-cur"></b><span class="as-chev">${ic("chevD")}</span></summary>
+      <div class="asopts" id="p-qopts"></div></details>
+      <details class="as-sec" id="p-audiosec"><summary><span>${t("audio")}</span><b id="p-audio-cur"></b><span class="as-chev">${ic("chevD")}</span></summary>
       <div class="asopts" id="p-audioopts"></div>
       <div class="as8d">
         <button class="asopt ${settings.audio8d ? "on" : ""}" id="p-8d-toggle" role="switch"
@@ -8144,8 +8172,8 @@ function renderVideoPlayer(item, url, opts = {}) {
             value="${settings.audio8dIntensity}" aria-label="${esc(t("audio8dIntensity"))}">
           <b id="p-8d-v">${settings.audio8dIntensity}%</b></div>
         <p class="src-note" id="p-8d-note" hidden>${t("audio8dEmbed")}</p>
-      </div>
-      <label>${t("subtitles")}</label>
+      </div></details>
+      <details class="as-sec" id="p-subsec"><summary><span>${t("subtitles")}</span><b id="p-sub-cur"></b><span class="as-chev">${ic("chevD")}</span></summary>
       <div class="asopts" id="p-subopts"></div>
       <div id="p-subresults"></div>
       <details id="p-substyle" hidden><summary>${t("subStyle")}</summary>
@@ -8167,8 +8195,8 @@ function renderVideoPlayer(item, url, opts = {}) {
         <button class="ssstep" id="ss-delay-m" aria-label="-0.1s">−</button>
         <input type="range" id="ss-delay" min="-5" max="5" step="0.1" value="${subStyle().delay}">
         <button class="ssstep" id="ss-delay-p" aria-label="+0.1s">+</button>
-        <b id="ss-delay-v">${Number(subStyle().delay).toFixed(1)}s</b></div>
-      </details>
+          <b id="ss-delay-v">${Number(subStyle().delay).toFixed(1)}s</b></div>
+      </details></details>
     </div>${miniBarHtml(item)}`;
   syncWatchRect();
   const video = $("#p-video"), playBtn = $("#p-play"), tl = $("#p-tl");
@@ -8877,7 +8905,7 @@ function renderVideoPlayer(item, url, opts = {}) {
   const currentCandidate = () => playCtx?.candidates?.[playCtx.idx]
     || opts.candidates?.[opts.candIdx] || {};
   const currentAudioKind = () => audioKind(currentCandidate());
-  const dubLabel = (k) => k === "original" ? t("dubOriginal") : `${langName(k)} dub`;
+  const dubLabel = (k) => k === "original" ? t("dubOriginal") : `${langShort(k)} dub`;
   const paintState = () => {}; // selection checkmarks already say it
   function paintQuality() {
     const box = $("#p-qopts");
@@ -8892,6 +8920,9 @@ function renderVideoPlayer(item, url, opts = {}) {
     // One quality only = no choice to offer; hide the whole section
     // instead of Auto + the same quality both ticked.
     const sec = $("#p-qsec"); if (sec) sec.hidden = qs.length < 2;
+    const qcur = $("#p-q-cur");
+    if (qcur) qcur.textContent = settings.quality === "auto"
+      ? t("auto") + (curQ ? ` · ${curQ}p` : "") : settings.quality + "p";
     if (qs.length < 2) { box.innerHTML = ""; return; }
     box.innerHTML = `<button class="asopt ${settings.quality === "auto" ? "on" : ""}" data-q="auto"><span>${t("auto")}</span>${curQ ? `<small>${curQ}p</small>` : ""}${settings.quality === "auto" ? ic("check") : ""}</button>`
       + qs.map((q) => `<button class="asopt ${String(q) === String(settings.quality) ? "on" : ""}" data-q="${q}"><span>${q}p</span><small>${t("serversCount")(byQ.get(q).length)}</small>${String(q) === String(settings.quality) ? ic("check") : ""}</button>`).join("");
@@ -8911,34 +8942,33 @@ function renderVideoPlayer(item, url, opts = {}) {
     const avail = availableAudio(playCtx?.candidates || opts.candidates || []);
     const cur = currentAudioKind();
     const searching = playCtx?.sourceRun && !playCtx.sourceRun.done;
-    // Every dubbing is pickable, found or not: with hundreds of
-    // servers/plugins the panel must never be empty (it was: no
-    // candidates in context -> zero rows, only 8D showed). Found
-    // dubs show their server count; the rest are one tap away and
-    // Mivo hunts every server for that language, then switches.
+    // ONLY dubbings that actually exist for this title: original
+    // plus kinds verified candidates really carry (and real HLS
+    // audio tracks). No speculative "search" rows — a dub appears
+    // here when a server that has it is found, and the hunt keeps
+    // running behind playback so late finds appear live.
     const found = new Map(avail.map((a) => [a.kind, a.count]));
     if (!found.has("original")) found.set("original", 0);
-    const pickable = [...new Set(["original",
-      ...avail.map((a) => a.kind).filter((k) => k !== "original"),
-      settings.dubLang, "ar", "en", "fr", "es", "de", "it", "pt",
-      "tr", "ru", "hi", "ja", "ko", "zh", "fa"])]
-      .filter((k) => k && k !== "original" || k === "original");
+    if (!found.has(cur)) found.set(cur, 0);
+    const kinds = ["original",
+      ...[...found.keys()].filter((k) => k !== "original")];
     const tracks = (typeof hls !== "undefined" && hls?.audioTracks?.length > 1)
       ? hls.audioTracks.map((tr, i) => `<button class="asopt ${hls.audioTrack === i ? "on" : ""}" data-atrack="${i}">
           <span>${esc(tr.name || tr.lang || ("Audio " + (i + 1)))}</span><small>HLS</small>
           ${hls.audioTrack === i ? ic("check") : ""}</button>`).join("") : "";
-    box.innerHTML = tracks + pickable.map((kind) => {
+    box.innerHTML = tracks + kinds.map((kind) => {
       const n = found.get(kind) || 0;
-      const tag = kind === cur ? "" : n ? t("dubFoundTag")(n) : t("dubSearchTag");
+      const tag = kind === cur || !n ? "" : t("dubFoundTag")(n);
       return `<button class="asopt ${kind === cur ? "on" : ""}" data-dub="${kind}">
         <span>${dubLabel(kind)}</span>${tag ? `<small>${tag}</small>` : ""}
         ${kind === cur ? ic("check") : ""}</button>`;
     }).join("")
-      + `<p class="src-note">${t("dubPickHint")}</p>`
       + (pendingDub && pendingDub !== cur
         ? `<p class="src-note">${t("searchingDub")}</p>` : "")
       + (searching && !pendingDub
-        ? `<p class="src-note">${t("searchingDubAll")}</p>` : "");
+        ? `<p class="src-note">${t("dubChecking")}</p>` : "");
+    const acur = $("#p-audio-cur");
+    if (acur) acur.textContent = dubLabel(cur);
     box.querySelectorAll("[data-dub]").forEach((b) => b.onclick = () => chooseDub(b.dataset.dub));
     box.querySelectorAll("[data-atrack]").forEach((b) => b.onclick = () => {
       if (hls) { hls.audioTrack = parseInt(b.dataset.atrack, 10); paintAudio(); }
@@ -8950,7 +8980,7 @@ function renderVideoPlayer(item, url, opts = {}) {
     if (!box) return;
     const optsList = [{ lang: "off", label: t("subOff"), count: 0 },
       ...LANGS.map(l=>l[0]).filter((l) => subProbe.hits[l]?.length)
-        .map((l) => ({ lang: l, label: langName(l), count: subProbe.hits[l].length }))];
+        .map((l) => ({ lang: l, label: langShort(l), count: subProbe.hits[l].length }))];
     const cur = loadedSubLang || "off";
     box.innerHTML = optsList.map((o) =>
       `<button class="asopt ${o.lang === cur ? "on" : ""}" data-sub="${o.lang}">
@@ -8961,6 +8991,8 @@ function renderVideoPlayer(item, url, opts = {}) {
         : subProbe.state === "done" && optsList.length === 1
           ? `<p class="src-note">${t("subNone")}</p>` : "");
     box.querySelectorAll("[data-sub]").forEach((b) => b.onclick = () => chooseSub(b.dataset.sub));
+    const scur = $("#p-sub-cur");
+    if (scur) scur.textContent = cur === "off" ? t("subOff") : langShort(cur);
     const styleBox = $("#p-substyle");
     if (styleBox) styleBox.hidden = !(loadedSubLang || optsList.length > 1);
     paintState();

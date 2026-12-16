@@ -1275,3 +1275,51 @@ img.deferred-art{background:transparent}
 .season-hero{background:linear-gradient(180deg,#19191d,var(--bg2) 46%);border:1px solid rgba(255,255,255,.09);border-radius:24px;padding:28px;box-shadow:0 28px 64px rgba(0,0,0,.45)}
 @media(max-width:1100px){.dmain{grid-template-columns:176px minmax(0,1fr);gap:26px;padding:24px;margin-top:-176px}.dposter{max-width:176px}.dback{height:clamp(400px,58vh,560px)}}
 @media(max-width:720px){.dback{height:clamp(320px,46vh,440px)}.dmain{width:calc(100% - 24px);grid-template-columns:1fr;margin-top:-128px;padding:20px;gap:20px}.dposter{max-width:150px}.dbody{width:calc(100% - 24px)}.dbanner-trailer{top:26%;inset-inline-end:18px}.season-hero{padding:20px}}
+
+/* v1.3.6 — details melted into the backdrop (no solid panel, no
+   tab bar box), title as the work's own logo artwork, compact
+   arrow sections for dubbing/subtitles, verified dubs only. */
+.dback{height:clamp(480px,72vh,760px)}
+.dback::after{background:linear-gradient(0deg,var(--bg) 0%,rgba(16,16,18,.72) 26%,rgba(16,16,18,.18) 58%,rgba(16,16,18,.32) 100%),linear-gradient(90deg,rgba(16,16,18,.62),transparent 58%)}
+[dir=rtl] .dback::after{background:linear-gradient(0deg,var(--bg) 0%,rgba(16,16,18,.72) 26%,rgba(16,16,18,.18) 58%,rgba(16,16,18,.32) 100%),linear-gradient(270deg,rgba(16,16,18,.62),transparent 58%)}
+.dmain{width:min(1380px,calc(100% - 80px));margin:-300px auto 0;padding:0;background:none;border:0;border-radius:0;box-shadow:none}
+.dposter{box-shadow:0 24px 54px rgba(0,0,0,.6)}
+.dinfo{text-shadow:0 2px 14px rgba(0,0,0,.55)}
+.dtitle{position:relative;min-height:64px}
+.dinfo .dlogo{position:absolute;inset-inline-start:0;bottom:0;max-height:118px;max-width:min(520px,90%);filter:drop-shadow(0 6px 22px rgba(0,0,0,.65))}
+.dinfo .dlogo.ok{position:static}
+.dinfo .acts.sub{border-top-color:rgba(255,255,255,.12)}
+.dinfo .ready-strip{background:none;border:0;border-radius:0;padding:2px 0}
+.dbody{padding-top:18px}
+.dtabs{background:none;border:0;border-bottom:1px solid rgba(255,255,255,.1);border-radius:0;padding:0;gap:26px}
+.dtabs button{padding:13px 2px;border-radius:0}
+.dtabs button.on{background:none}
+.dtabs button.on::after{display:block;content:"";position:absolute;left:0;right:0;bottom:-1px;height:2px;background:var(--red);border-radius:2px}
+.season-hero{background:none;border:0;border-radius:0;box-shadow:none;padding:8px 0}
+.ready-subs-det{display:inline-block}
+.ready-subs-det summary{cursor:pointer;list-style:none;display:inline-flex;align-items:center;gap:5px;color:var(--muted,#9a9aa3)}
+.ready-subs-det summary::-webkit-details-marker{display:none}
+.ready-chev{display:inline-grid;place-items:center;transition:transform var(--t)}
+.ready-chev svg{width:14px;height:14px}
+.ready-subs-det[open ] .ready-chev{transform:rotate(180deg)}
+.ready-subs-all{display:block;margin-top:5px;color:var(--muted,#9a9aa3)}
+/* compact audio/subtitles panel: arrow rows, details on tap */
+.aspanel{width:min(300px,90vw);padding:12px;gap:6px}
+.aspanel h4{font-size:14px;margin-bottom:2px}
+.as-sec{border:1px solid rgba(255,255,255,.09);border-radius:12px;padding:0 12px;background:rgba(255,255,255,.03)}
+.as-sec summary{list-style:none;display:flex;align-items:center;gap:8px;padding:11px 0;cursor:pointer;font-size:13px;font-weight:700}
+.as-sec summary::-webkit-details-marker{display:none}
+.as-sec summary span:first-child{flex:1}
+.as-sec summary b{color:var(--muted);font-weight:600;font-size:12.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:130px}
+.as-chev{display:grid;place-items:center;color:var(--muted);transition:transform var(--t);flex:none}
+.as-chev svg{width:15px;height:15px}
+.as-sec[open ] .as-chev{transform:rotate(180deg)}
+.as-sec .asopts{padding-bottom:10px;max-height:264px;overflow-y:auto}
+.as-sec .asopt{padding:8px 11px;border-radius:9px}
+.as-sec .asopt span{font-size:13.5px}
+.as-sec .as8d{padding-bottom:10px}
+.as-sec #p-substyle{padding-bottom:10px}
+@media(max-width:1100px){.dmain{margin-top:-240px}}
+@media(max-width:720px){.dback{height:clamp(360px,52vh,500px)}.dmain{width:calc(100% - 32px);margin-top:-170px}.dtabs{gap:18px}}
+.aspanel .as-sec{display:block}
+.aspanel .as-sec>summary{font-size:13px;letter-spacing:0;text-transform:none;padding:11px 0}
