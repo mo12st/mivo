@@ -186,7 +186,10 @@ const catalogUrl = ({ mediaType, genre, skip, search }) => {
   return extras.length ? `${CINEMETA}/catalog/${kind}/top/${extras.join("&")}.json`
     : `${CINEMETA}/catalog/${kind}/top.json`;
 };
-const _pageCache = new Map(), _detailsCache = new Map();
+const _pageCache = ORCH?.createBoundedCache
+  ? ORCH.createBoundedCache({ max: 80, ttlMs: 15 * 60 * 1000 }) : new Map();
+const _detailsCache = ORCH?.createBoundedCache
+  ? ORCH.createBoundedCache({ max: 160, ttlMs: 30 * 60 * 1000 }) : new Map();
 async function catalogPage(args, noFallback) {
   const url = catalogUrl(args);
   // Cache stays raw so toggling the content filter applies instantly
@@ -7666,6 +7669,105 @@ const libraryPayload = () => {
   const d = libraryData(); delete d.exportedAt;
   return JSON.stringify(d);
 };
+// v1.8.21 account isolation. The active keys stay the same (every
+// accessor already reads them), but their contents belong to ONE
+// namespace: anonymous, or one Google subject. Switching accounts
+// stashes the outgoing library and restores the incoming one (or
+// an empty library) instead of leaving account A's lists visible
+// to -- and syncable into -- account B. The first Google account
+// claims the pre-existing anonymous library once, with a backup.
+const LIBRARY_KEYS = ["mivo-list", "mivo-favs", "mivo-watched",
+  "mivo-not-interested", "mivo-fav-characters", "mivo-fav-episodes",
+  "mivo-history", "mivo-bookmarks", "mivo-progress", "mivo-watchlog",
+  "mivo-ep-watched", "mivo-anime-library", "mivo-work-status",
+  "mivo-tombstones", "mivo-google-sync"];
+const libraryOwner = () => store("mivo-library-owner",
+  { active: "anonymous", claimedAnonymousBy: "" });
+const saveLibraryOwner = (meta) => {
+  try { localStorage.setItem("mivo-library-owner",
+    JSON.stringify(meta)); return true; } catch { return false; }
+};
+const snapshotLibrary = () => Object.fromEntries(LIBRARY_KEYS.map(
+  (k) => [k, localStorage.getItem(k)]));
+function stashLibrary(ns) {
+  try {
+    const all = store("mivo-library-namespaces", {});
+    all[ns] = snapshotLibrary();
+    localStorage.setItem("mivo-library-namespaces",
+      JSON.stringify(all));
+    return true;
+  } catch { return false; }
+}
+function restoreLibrary(ns) {
+  const snap = store("mivo-library-namespaces", {})[ns] || {};
+  for (const k of LIBRARY_KEYS) {
+    if (snap[k] == null) localStorage.removeItem(k);
+    else localStorage.setItem(k, snap[k]);
+  }
+  progressCache = null;
+  watchedCache.refs = null;
+}
+function activateLibraryNamespace(target, sameAccount = false) {
+  if (!target) return false;
+  const meta = libraryOwner();
+  const active = meta.active || "anonymous";
+  const plan = ORCH?.libraryNamespacePlan
+    ? ORCH.libraryNamespacePlan({ active, target,
+        claimedAnonymousBy: meta.claimedAnonymousBy || "",
+        sameAccount })
+    : { action: active === target ? "none" : "swap" };
+  if (plan.action === "none") return true;
+  if (plan.action === "rename") {
+    return saveLibraryOwner({ active: target,
+      claimedAnonymousBy: meta.claimedAnonymousBy === active
+        ? target : (meta.claimedAnonymousBy || "") });
+  }
+  if (plan.action === "claim") {
+    try {
+      if (!localStorage.getItem("mivo-library-anonymous-backup"))
+        localStorage.setItem("mivo-library-anonymous-backup",
+          JSON.stringify(snapshotLibrary()));
+    } catch { /* backup is best-effort; claim still proceeds */ }
+    return saveLibraryOwner({ active: target,
+      claimedAnonymousBy: target });
+  }
+  // Swap: never destroy the outgoing library to make room. If it
+  // cannot be stashed (quota), stay on it rather than lose it.
+  if (!stashLibrary(active)) return false;
+  restoreLibrary(target);
+  return saveLibraryOwner({ active: target,
+    claimedAnonymousBy: meta.claimedAnonymousBy || "" });
+}
+function activateGoogleLibrary(account) {
+  const target = ORCH?.accountNamespaceId
+    ? ORCH.accountNamespaceId(account) : "anonymous";
+  const active = libraryOwner().active || "anonymous";
+  const email = String(account?.email || "").trim().toLowerCase();
+  const sameAccount = !!account?.subject && !!email
+    && active === "google-email:" + email;
+  return activateLibraryNamespace(target, sameAccount);
+}
+function reconcileLibraryOwner() {
+  const g = googleAccount();
+  if (g) { activateGoogleLibrary(g); return; }
+  const meta = libraryOwner();
+  if ((meta.active || "anonymous") !== "anonymous") {
+    activateLibraryNamespace("anonymous");
+    return;
+  }
+  // Legacy upgrade, signed out, but sync state names the account
+  // whose library is still active: stash it under that account
+  // and show the anonymous library instead of leaking it.
+  const acct = String(syncState().account || "");
+  if (acct.includes("@") && !meta.claimedAnonymousBy) {
+    const owner = "google-email:" + acct.trim().toLowerCase();
+    if (stashLibrary(owner)) {
+      restoreLibrary("anonymous");
+      saveLibraryOwner({ active: "anonymous",
+        claimedAnonymousBy: owner });
+    }
+  }
+}
 let syncBusy = false;
 async function googleSync(manual = false) {
   if (!invoke || !googleAccount() || syncBusy) return false;
@@ -7674,7 +7776,7 @@ async function googleSync(manual = false) {
   // and a fresh sign-in still retry, local data is preserved.
   if (ORCH?.syncConsentGate
       && !ORCH.syncConsentGate(syncState(),
-        googleAccount()?.email || "", manual).allowed) return false;
+        ORCH.accountNamespaceId(googleAccount()), manual).allowed) return false;
   syncBusy = true;
   if (manual) toast(t("syncing"));
   try {
@@ -7683,21 +7785,42 @@ async function googleSync(manual = false) {
     // resurrect them during merge. Account switch resets the
     // snapshot: another account's ids must never tombstone this
     // account's library.
-    const acct = googleAccount()?.email || "";
+    const acct = ORCH?.accountNamespaceId
+      ? ORCH.accountNamespaceId(googleAccount())
+      : (googleAccount()?.email || "");
     const st0 = syncState();
-    if (st0.account && acct && st0.account !== acct)
+    const legacySame = st0.account
+      && st0.account === (googleAccount()?.email || "");
+    if (st0.account && acct && st0.account !== acct && !legacySame)
       saveSyncState({ ids: null, hash: "", account: acct });
     else if (Array.isArray(st0.ids) && ORCH?.diffTombstones)
       saveTombstones(ORCH.diffTombstones(st0.ids, syncSnapshotIds(),
         tombstoneStore()));
-    const remote = await invoke("google_drive_load", googleCreds());
-    let merged = 0;
-    if (remote?.found && remote.payload) {
-      try { merged = importLibraryData(JSON.parse(remote.payload)); }
-      catch { logEvent("google-sync remote payload unreadable"); }
+    // Pull -> merge -> compare-and-swap save. An unreadable remote
+    // payload aborts WITHOUT pushing (the old code overwrote it
+    // with the local copy and reported success), and a revision
+    // conflict re-pulls and merges once instead of clobbering the
+    // other device's update.
+    let merged = 0, payload = "";
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const remote = await invoke("google_drive_load", googleCreds());
+      if (remote?.found) {
+        let parsed;
+        try { parsed = JSON.parse(remote.payload || ""); }
+        catch { throw new Error("drive-payload-unreadable"); }
+        merged += importLibraryData(parsed); // throws if not ours
+      }
+      payload = libraryPayload();
+      try {
+        await invoke("google_drive_save", { ...googleCreds(), payload,
+          expectedRevision: remote?.revision || null });
+        break;
+      } catch (e) {
+        if (!String(e || "").includes("drive-conflict")
+            || attempt === 1) throw e;
+        logEvent("google-sync revision conflict; re-pull and merge");
+      }
     }
-    const payload = libraryPayload();
-    await invoke("google_drive_save", { ...googleCreds(), payload });
     saveSyncState({ at: Date.now(), error: "", account: acct,
       consentNeeded: false, consentAccount: "",
       ids: syncSnapshotIds(),
@@ -7714,7 +7837,8 @@ async function googleSync(manual = false) {
     saveSyncState({ error: friendly,
       ...(msg.includes("drive-consent-needed")
         ? { consentNeeded: true,
-            consentAccount: googleAccount()?.email || "" } : {}) });
+            consentAccount: ORCH?.accountNamespaceId
+              ? ORCH.accountNamespaceId(googleAccount()) : "" } : {}) });
     logEvent("google-sync failed " + msg.slice(0, 120));
     if (manual) toast(friendly, "alert");
     return false;
@@ -8244,10 +8368,10 @@ async function openSources(item, episode = null) {
         scored = (results || []).map((r) => {
           const gotTitles = [r.title,
             ORCH?.resultSlugTitle ? ORCH.resultSlugTitle(r.url) : ""].filter(Boolean);
-          const score = ORCH?.titleMatchScore
-            ? Math.max(...gotTitles.map((gt) => ORCH.titleMatchScore(item.title, gt,
+          const score = ORCH?.resultMatchScore
+            ? ORCH.resultMatchScore([item.title], gotTitles,
                 { year: item.year, season: huntSeasonOf(item, episode),
-                  episode: episode?.episode })))
+                  episode: episode?.episode })
             : want.filter((w) => norm(r.title).includes(w)).length * 3;
           return { r, score };
         }).filter((x) => x.score >= 4).sort((a, b) => b.score - a.score);
@@ -9202,10 +9326,10 @@ async function collectCandidatesInner(item, episode, run, opts = {}) {
     // cards still carry /re-zero-episode-2/ in the URL.
     const gotTitles = [r.title,
       ORCH?.resultSlugTitle ? ORCH.resultSlugTitle(r.url) : ""].filter(Boolean);
-    const score = ORCH?.titleMatchScore
-      ? Math.max(...[item.title, ...altTitles].flatMap((tt) =>
-          gotTitles.map((gt) => ORCH.titleMatchScore(tt, gt,
-            { year: item.year, season: huntSeasonOf(item, episode), episode: episode?.episode }))))
+    const score = ORCH?.resultMatchScore
+      ? ORCH.resultMatchScore([item.title, ...altTitles], gotTitles,
+          { year: item.year, season: huntSeasonOf(item, episode),
+            episode: episode?.episode })
       : want.filter((w) => norm(r.title).includes(w)).length * 3;
     return { r, score };
   }).filter((x) => x.score >= 4).sort((a, b) => b.score - a.score);
@@ -12974,8 +13098,14 @@ document.addEventListener("click", async (e) => {
         const r = await invoke("google_sign_in", googleCreds());
         // Rust stored the refresh token in the Credential Manager;
         // no token ever reaches localStorage (v1.4.5).
-        saveGoogleAccount({ name: r.name, email: r.email, picture: r.picture,
-          expiresAt: Date.now() + (r.expires_in || 3600) * 1000 });
+        if (r.token_stored === false)
+          throw new Error("Google session could not be stored");
+        const account = { subject: r.subject, name: r.name,
+          email: r.email, picture: r.picture,
+          expiresAt: Date.now() + (r.expires_in || 3600) * 1000 };
+        if (!activateGoogleLibrary(account))
+          throw new Error("Could not switch the local library");
+        saveGoogleAccount(account);
         toast(t("signedInAs"), "check");
         renderTop(); render();
         googleSync(true).then(() => render());
@@ -12985,9 +13115,13 @@ document.addEventListener("click", async (e) => {
       }
     },
     "google-sync": async () => { await googleSync(true); render(); },
-    "google-signout": async () => { saveGoogleAccount(null);
-      try { localStorage.removeItem("mivo-google-sync"); } catch { /* ignore */ }
-      try { await invoke?.("google_token_delete"); } catch { /* best-effort */ }
+    "google-signout": async () => {
+      try { await invoke?.("google_token_delete"); }
+      catch (e) { toast(`${t("syncFail")}: ${e}`, "alert"); return; }
+      if (!activateLibraryNamespace("anonymous")) {
+        toast(t("storageFull"), "alert"); return;
+      }
+      saveGoogleAccount(null);
       toast(t("signedOut"), "check"); renderTop(); render(); },
     pclose: () => backFromPlayer(),
     psources: () => { if (playCtx) openCandidateSheet(); },
@@ -13440,9 +13574,12 @@ async function refreshGoogleInner() {
   if (g.expiresAt && g.expiresAt > Date.now() + 60000) return;
   try {
     const r = await invoke("google_refresh", googleCreds());
-    saveGoogleAccount({ name: r.name || g.name, email: r.email || g.email,
+    const account = { subject: r.subject || g.subject,
+      name: r.name || g.name, email: r.email || g.email,
       picture: r.picture || g.picture,
-      expiresAt: Date.now() + (r.expires_in || 3600) * 1000 });
+      expiresAt: Date.now() + (r.expires_in || 3600) * 1000 };
+    activateGoogleLibrary(account);
+    saveGoogleAccount(account);
     if (!$("#tsearch")?.value) renderTop();
   } catch { /* keep profile; user can sign in again from Settings */ }
 }
@@ -13501,6 +13638,7 @@ bootLog("main.js parsed, invoke=" + !!invoke);
 bootStep("lang", applyLang);
 bootStep("appearance", () => applyAppearance());
 bootStep("titlebar", initTitlebar);
+bootStep("library-owner", reconcileLibraryOwner);
 bootStep("paint", () => { renderSide(); renderTop(); skeleton(); });
 // v1.6.1: since v1.5.7 there is no sidebar and the brand lives in
 // #top; the old "#side .brand" probe therefore failed on EVERY

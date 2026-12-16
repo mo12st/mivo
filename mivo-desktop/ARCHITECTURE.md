@@ -1808,3 +1808,52 @@ fallback source now inherits the record's headers/session, so
 resume keeps its session context), and `tests/v1821.test.js`
 guards struct constructions and helper visibility. No behavior
 change beyond the download fallback keeping its session.
+
+## v1.8.21 report fixes (user-experience audit, 2026-12-16)
+
+- **Per-account library isolation.** Library keys belong to one
+  namespace at a time (`anonymous`, `google:<sub>`, legacy
+  `google-email:<email>`). The first Google account claims the
+  pre-existing anonymous library once (with a one-time backup);
+  every later sign-in/out/switch stashes the outgoing library and
+  restores the incoming account's snapshot or an empty library.
+  Activation refuses if the outgoing library cannot be stashed.
+  Sign-in activates the namespace before sync; sign-out deletes
+  the Credential Manager token before claiming signed out, and a
+  session whose token could not be stored is an error, not a
+  successful sign-in.
+- **Drive sync compare-and-swap.** A found-but-unreadable remote
+  payload aborts sync instead of being overwritten. Save carries
+  the revision that was pulled (id/headRevisionId/version/
+  modifiedTime/md5); a changed or newly appeared file returns
+  `drive-conflict`, and the client re-pulls, merges and retries
+  once.
+- **Episode identity is a hard gate.** Title and URL slug are
+  separate evidence: an explicit wrong season/episode in either
+  rejects the result (previously max-score hid title/slug
+  conflicts). Rust also rejects ready-player pages whose URL or
+  `<title>` explicitly names the wrong season/episode. Unknown
+  evidence remains allowed — many watch pages name neither, and
+  requiring proof would break working sources.
+- **Weak-network proxy.** No total-request timeout; 15s header
+  and per-chunk idle bounds instead, so slow-but-progressing
+  segments survive. Redirect hops cap at 10. When upstream
+  ignores Range, local slicing discards at most 16 MiB before
+  failing over as `range-unsupported` instead of downloading a
+  far-seek prefix.
+- **Downloads/offline.** Parallel cap stays 2. Index saves are
+  single-writer (snapshot taken under the writer lock). Offline
+  playback answers in bounded 8 MiB windows; playlists over
+  4 MiB are refused.
+- **Subtitles/catalogue.** ISO-8859-6 Arabic decodes as Arabic
+  (it used to fall into Windows-1252). Catalogue/details caches
+  are bounded LRU+TTL (80/15min, 160/30min) for long sessions
+  on low-RAM machines.
+- `Cargo.lock` is now committed for reproducible CI resolution.
+- Still open, deliberately: signed update manifest/publisher
+  enforcement (needs a code-signing certificate — a money/big
+  decision; unsigned installers still accepted with mandatory
+  artifact SHA-256), DASH player engine, DNS-rebinding-proof
+  resolved-address pinning, OpenSubtitles/Google secrets in
+  local settings storage, full main.js/lib.rs modular split,
+  Windows WebView2 smoke test.

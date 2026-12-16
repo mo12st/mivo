@@ -1428,6 +1428,50 @@
     if (exp < 15 || !Number.isFinite(act) || act <= 60) return false;
     return act < exp * 60 * 0.55;
   }
+  // v1.8.21: title and URL slug are separate evidence. Taking the
+  // max score hid conflicts ("... Episode 1" title over an
+  // /episode-11/ slug, or the reverse) and could play the wrong
+  // episode. Any explicit season/episode conflict in ANY evidence
+  // rejects the result; unknown evidence stays allowed.
+  function explicitEpisodeNumbers(text) {
+    const raw = String(text || "").toLowerCase();
+    const named = [...raw.matchAll(
+      /(?:\bs\d{1,2}\s*e|\b\d{1,2}\s*x\s*|(?:episode|ep|الحلقة|حلقة)\s*)0*(\d{1,4})\b/g)]
+      .map((m) => +m[1]);
+    const pack = raw.match(
+      /(?:episodes?|الحلقات)\s*0*(\d{1,4})\s*-\s*0*(\d{1,4})/);
+    return { named,
+      pack: pack ? [+pack[1], +pack[2]] : null };
+  }
+  function resultMatchScore(wantTitles, gotTitles, opts = {}) {
+    const wants = (Array.isArray(wantTitles) ? wantTitles : [wantTitles])
+      .filter(Boolean);
+    const gots = (Array.isArray(gotTitles) ? gotTitles : [gotTitles])
+      .filter(Boolean);
+    if (!wants.length || !gots.length) return -Infinity;
+    const ep = opts.episode, se = opts.season;
+    for (const got of gots) {
+      const raw = String(got).toLowerCase();
+      if (ep != null) {
+        const { named, pack } = explicitEpisodeNumbers(got);
+        const inPack = !!pack && ep >= pack[0] && ep <= pack[1];
+        if (named.length && !named.includes(ep) && !inPack)
+          return -Infinity;
+      }
+      if (se != null && se > 0) {
+        const gotSeason = explicitSeasonOf(got);
+        const seasonPack = raw.match(
+          /season\s*0*(\d{1,2})\s*-\s*0*(\d{1,2})/);
+        const inPack = !!seasonPack
+          && se >= +seasonPack[1] && se <= +seasonPack[2];
+        if (gotSeason != null && gotSeason !== se && !inPack
+            && !wants.some((w) => explicitSeasonOf(w) === gotSeason))
+          return -Infinity;
+      }
+    }
+    return Math.max(...wants.flatMap((want) =>
+      gots.map((got) => titleMatchScore(want, got, opts))));
+  }
   const bayesianRate = (ok, fail, prior = 0.5, strength = 2) =>
     ((ok || 0) + prior * strength) / ((ok || 0) + (fail || 0) + strength);
   // Server health on the same scale the ranker already used, plus a
@@ -1700,9 +1744,67 @@
   function scrubGoogleAccount(a) {
     if (!a || typeof a !== "object") return null;
     const out = {};
-    for (const k of ["name", "email", "picture", "expiresAt"])
+    for (const k of ["subject", "name", "email", "picture", "expiresAt"])
       if (a[k] != null) out[k] = a[k];
     return out;
+  }
+
+  // v1.8.21 account isolation: the stable Google subject (not the
+  // mutable email) names a library namespace. Legacy profiles that
+  // predate subject capture fall back to normalized email until the
+  // next refresh supplies the subject; main.js renames that alias
+  // in place instead of treating it as a different account.
+  function accountNamespaceId(account) {
+    const subject = String(account?.subject || "").trim();
+    if (subject)
+      return "google:" + subject.replace(/[^a-zA-Z0-9._-]/g, "_");
+    const email = String(account?.email || "").trim().toLowerCase();
+    return email ? "google-email:" + email : "anonymous";
+  }
+  // Pure transition decision for the active local library. The
+  // first Google account claims the pre-existing anonymous library
+  // once (with a backup kept by main.js); every later switch swaps
+  // snapshots, so account A's lists can never become account B's.
+  function libraryNamespacePlan({ active = "anonymous",
+      target = "anonymous", claimedAnonymousBy = "",
+      sameAccount = false } = {}) {
+    if (!target || active === target) return { action: "none" };
+    if (sameAccount) return { action: "rename" };
+    if (active === "anonymous" && target !== "anonymous"
+        && !claimedAnonymousBy) return { action: "claim" };
+    return { action: "swap" };
+  }
+  // Bounded LRU cache with TTL (v1.8.21): catalogue/details pages
+  // used to accumulate for the whole session on a low-RAM PC and
+  // could serve stale metadata forever.
+  function createBoundedCache({ max = 100, ttlMs = 0,
+      now = () => Date.now() } = {}) {
+    const cap = Math.max(1, Math.floor(max) || 1);
+    const map = new Map();
+    const fresh = (entry) => entry
+      && (!ttlMs || now() - entry.at < ttlMs);
+    return {
+      get(key) {
+        const entry = map.get(key);
+        if (!fresh(entry)) { map.delete(key); return undefined; }
+        map.delete(key); map.set(key, entry); // LRU refresh
+        return entry.value;
+      },
+      has(key) {
+        const entry = map.get(key);
+        if (!fresh(entry)) { map.delete(key); return false; }
+        return true;
+      },
+      set(key, value) {
+        map.delete(key);
+        map.set(key, { value, at: now() });
+        while (map.size > cap) map.delete(map.keys().next().value);
+        return value;
+      },
+      delete(key) { return map.delete(key); },
+      clear() { map.clear(); },
+      get size() { return map.size; },
+    };
   }
 
   // v1.8.0 Google Drive sync helpers. Hash decides whether the
@@ -3723,13 +3825,14 @@
     relationGroup, groupRelatedWorks, honestMatch,
     normalizeSource, dedupeSources, createRegistry,
     selectSource, PlaybackSession, DEFAULT_POLICY,
-    titleMatchScore, durationMismatch, explicitSeasonOf, coreTitle, huntTitleQueries, huntQueryPlan,
+    titleMatchScore, resultMatchScore, explicitEpisodeNumbers, durationMismatch, explicitSeasonOf, coreTitle, huntTitleQueries, huntQueryPlan,
     huntLaneTargetMs, resultSlugTitle,
     bayesianRate, serverHealthScore,
     mmrRerank, interleaveByHost,
     configFingerprint, discoveryCacheKey, summarizeReadiness, nextEpisodeOf,
     createFullscreenSequencer, createPlaybackSessions,
-    createLazyScriptLoader, scrubGoogleAccount, createSingleFlight,
+    createLazyScriptLoader, scrubGoogleAccount, accountNamespaceId,
+    libraryNamespacePlan, createBoundedCache, createSingleFlight,
     libraryHash, mergeStatusStore, withTimeout,
     mergeTombstones, diffTombstones, filterTombstoned,
     sourceIdentity, canonicalServerLabel, canonicalServerKey,

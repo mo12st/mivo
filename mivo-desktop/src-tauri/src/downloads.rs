@@ -321,7 +321,13 @@ fn load_index() {
     *guard = Some(parsed);
 }
 
+static INDEX_SAVE_LOCK: Mutex<()> = Mutex::new(());
 fn save_index() {
+    // One writer at a time (v1.8.21): parallel transfers used to
+    // interleave index writes, so an older snapshot could land
+    // after a newer one. Snapshot AFTER taking the lock so the
+    // last writer always writes the freshest state.
+    let _writer = lock(&INDEX_SAVE_LOCK);
     let Some(path) = index_path() else { return };
     let text = {
         let guard = lock(&INDEX);
@@ -2181,6 +2187,9 @@ pub fn serve_local(
         ("Cache-Control".to_string(), "private, max-age=3600".to_string()),
     ];
     if file.to_lowercase().ends_with(".m3u8") {
+        if total > 4 * 1024 * 1024 {
+            return fail(500, "playlist too large");
+        }
         let Ok(text) = std::fs::read_to_string(&file_canon) else {
             return fail(500, "could not read playlist");
         };
@@ -2214,17 +2223,23 @@ pub fn serve_local(
         return (200, headers, body);
     }
     // Range slice read: never load a whole movie into memory.
+    // Every response is one bounded window (v1.8.21): even a valid
+    // open-ended Range used to allocate the entire remainder.
+    const MAX_LOCAL_WINDOW: u64 = 8 * 1024 * 1024;
     let (start, end, status) = match range
         .as_deref()
         .and_then(|r| crate::parse_range(r, total as usize))
     {
-        Some((s, e)) => (s as u64, e as u64, 206u16),
+        Some((s, e)) => {
+            let (s, e) = (s as u64, e as u64);
+            (s, e.min(s + MAX_LOCAL_WINDOW - 1), 206u16)
+        }
         None => {
-            if total > 64 * 1024 * 1024 {
+            if total > MAX_LOCAL_WINDOW {
                 // No Range header on a big file: hand back the first
-                // chunk as a proper 206 so the player switches to
+                // window as a proper 206 so the player switches to
                 // ranged requests instead of buffering gigabytes.
-                (0, 64 * 1024 * 1024 - 1, 206u16)
+                (0, MAX_LOCAL_WINDOW - 1, 206u16)
             } else {
                 (0, total.saturating_sub(1), 200u16)
             }

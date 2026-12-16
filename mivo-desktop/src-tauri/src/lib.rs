@@ -5146,19 +5146,22 @@ async fn download_subtitle_free(url: String, encoding: Option<String>) -> Result
     } else {
         bytes
     };
+    Ok(decode_subtitle_text(&raw, encoding.as_deref()))
+}
+
+fn decode_subtitle_text(raw: &[u8], encoding: Option<&str>) -> String {
     let enc_name = encoding.unwrap_or_default().to_uppercase();
     // Arabic legacy encodings first: ISO-8859-6 used to fall into
     // the generic ISO -> Windows-1252 branch and render as symbols.
-    let text = if enc_name.contains("8859-6") || enc_name.contains("88596") {
-        encoding_rs::ISO_8859_6.decode(&raw).0.into_owned()
+    if enc_name.contains("8859-6") || enc_name.contains("88596") {
+        encoding_rs::ISO_8859_6.decode(raw).0.into_owned()
     } else if enc_name.contains("1256") {
-        encoding_rs::WINDOWS_1256.decode(&raw).0.into_owned()
+        encoding_rs::WINDOWS_1256.decode(raw).0.into_owned()
     } else if enc_name.contains("1252") || enc_name.contains("ISO") {
-        encoding_rs::WINDOWS_1252.decode(&raw).0.into_owned()
+        encoding_rs::WINDOWS_1252.decode(raw).0.into_owned()
     } else {
-        String::from_utf8_lossy(&raw).into_owned()
-    };
-    Ok(text)
+        String::from_utf8_lossy(raw).into_owned()
+    }
 }
 
 // ---------- mivo-stream proxy ----------
@@ -7685,5 +7688,35 @@ mod tests {
                      "http://cdn.example.net:8080/v.mp4"] {
             assert!(is_public_http_url(good), "{good}");
         }
+    }
+
+    #[test]
+    fn report_fixes_episode_drive_and_subtitle_encoding() {
+        // Explicit wrong episode/season in URL or <title> rejects;
+        // unknown evidence stays allowed.
+        assert!(wrong_episode_page(
+            "https://x/show/episode-11",
+            "<title>Show Episode 1</title>", Some(1), Some(1)));
+        assert!(wrong_episode_page(
+            "https://x/show/watch",
+            "<title>Show Season 3 Episode 10</title>",
+            Some(1), Some(10)));
+        assert!(!wrong_episode_page(
+            "https://x/show/watch",
+            "<title>Show</title>", Some(1), Some(1)));
+        assert!(!wrong_episode_page(
+            "https://x/show/episode-1",
+            "<title>Show Episode 1</title>", Some(1), Some(1)));
+        // Drive revision changes when another device writes.
+        let a = serde_json::json!({"id":"f","version":"1",
+            "modifiedTime":"t1"});
+        let b = serde_json::json!({"id":"f","version":"2",
+            "modifiedTime":"t2"});
+        assert_ne!(drive_revision(&a), drive_revision(&b));
+        // ISO-8859-6 Arabic decodes as Arabic, not Windows-1252.
+        let raw = [0xC7u8, 0xE1, 0xD3, 0xE1, 0xC7, 0xE5];
+        let text = decode_subtitle_text(&raw, Some("ISO-8859-6"));
+        assert!(text.chars().any(|c| ('\u{0600}'..='\u{06ff}')
+            .contains(&c)), "{text}");
     }
 }
