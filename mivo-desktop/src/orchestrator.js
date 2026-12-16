@@ -1075,6 +1075,13 @@
       if (q && !out.includes(q)) out.push(q); };
     if (core) push(core);
     push(clean);
+    // Season-qualified query (v1.8.8): plain title search returns
+    // the NEWEST season's entry first on anime sites, so asking
+    // for S1E10 opened the season-3 page and played its episode
+    // 10 under an S1 label (his Grand Blue screenshot). Naming
+    // the season in the second foreground query surfaces the
+    // right season's own entry.
+    if (ep != null && se != null && se > 0) push(`${core || clean} season ${se}`);
     if (ep != null) {
       if (core) push(`${core} ${ep}`);
       push(`${clean} ${se ?? ""} ${ep}`.replace(/\s+/g, " ").trim());
@@ -1133,9 +1140,31 @@
   function resultSlugTitle(url) {
     try {
       const path = new URL(String(url || "")).pathname;
-      const seg = path.split("/").filter(Boolean).pop() || "";
+      // Last TWO segments: the season often lives in the parent
+      // (/grand-blue-season-3/episode-10) while the leaf only
+      // names the episode — leaf-only scoring saw a perfect
+      // episode match on the wrong season (v1.8.8).
+      const seg = path.split("/").filter(Boolean).slice(-2).join(" ");
       return decodeURIComponent(seg).replace(/[-_]+/g, " ").trim();
     } catch { return ""; }
+  }
+  // Season explicitly named in a result title/slug: "Season 3",
+  // "3rd Season", "S3", "S03E10", "الموسم الثالث". Null when the
+  // result does not name a season at all (a plain series page).
+  const AR_SEASON_ORDINALS = { "الأول": 1, "الاول": 1, "الثاني": 2,
+    "الثالث": 3, "الرابع": 4, "الخامس": 5, "السادس": 6, "السابع": 7,
+    "الثامن": 8, "التاسع": 9, "العاشر": 10 };
+  function explicitSeasonOf(text) {
+    const raw = String(text || "").toLowerCase();
+    let m = raw.match(/\b(?:season|الموسم|موسم)\s*0*(\d{1,2})\b/);
+    if (m) return +m[1];
+    m = raw.match(/\b(\d{1,2})(?:st|nd|rd|th)\s+season\b/);
+    if (m) return +m[1];
+    m = raw.match(/\bs0*(\d{1,2})(?:\s*e0*\d{1,3})?\b/);
+    if (m) return +m[1];
+    m = raw.match(/(?:الموسم|موسم)\s+(\S+)/);
+    if (m && AR_SEASON_ORDINALS[m[1]]) return AR_SEASON_ORDINALS[m[1]];
+    return null;
   }
   function titleMatchScore(wantTitle, gotTitle, opts = {}) {
     const want = titleTokens(wantTitle), got = titleTokens(gotTitle);
@@ -1174,12 +1203,26 @@
       else if (/(?:episode|ep|الحلقة|حلقة)\s*\d+/.test(raw)) score -= 5;
     }
     if (se != null && se > 0) {
-      const sePatterns = [
-        new RegExp(`\\bs0*${se}\\b`),
-        new RegExp(`(?:season|الموسم|موسم)\\s*0*${se}\\b`),
-      ];
-      if (sePatterns.some((r) => r.test(raw))) score += 2;
-      else if (/(?:season|الموسم|موسم)\s*\d+/.test(raw)) score -= 3;
+      const gotSeason = explicitSeasonOf(gotTitle);
+      // A result that explicitly names a DIFFERENT season is a
+      // different work, not a weaker match (v1.8.8): the old -3
+      // nudge still left "Grand Blue Dreaming Season 3 Episode
+      // 10" at ~11.5, above the >=4 gate and ahead of the plain
+      // S1 series page, so S3E10 played labelled S1E10. Reject
+      // outright — unless the wanted title itself names that
+      // season (a derived part whose episodes renumber from 1).
+      // A complete-pack title naming several seasons ("Season
+      // 1-3") still contains the wanted one — only a result
+      // whose ONLY named season is the wrong one is rejected.
+      const namesWanted = gotSeason === se
+        || new RegExp(`(?:season|الموسم|موسم)\\s*0*${se}\\b`).test(raw)
+        || new RegExp(`\\bs0*${se}(?:\\s*e0*\\d+)?\\b`).test(raw)
+        || (() => { const r = raw.match(/season\s*0*(\d{1,2})\s*-\s*0*(\d{1,2})/);
+             return !!r && se >= +r[1] && se <= +r[2]; })();
+      if (gotSeason != null && gotSeason !== se && !namesWanted
+          && explicitSeasonOf(wantTitle) !== gotSeason)
+        return -Infinity;
+      if (namesWanted) score += 2;
     }
     // A stray sequel/part number the wanted title does not carry
     // (want "Dune", got "Dune Part Two" / "Dune 2") is the classic
@@ -3084,7 +3127,7 @@
     relationGroup, groupRelatedWorks, honestMatch,
     normalizeSource, dedupeSources, createRegistry,
     selectSource, PlaybackSession, DEFAULT_POLICY,
-    titleMatchScore, coreTitle, huntTitleQueries, huntQueryPlan,
+    titleMatchScore, explicitSeasonOf, coreTitle, huntTitleQueries, huntQueryPlan,
     huntLaneTargetMs, resultSlugTitle,
     bayesianRate, serverHealthScore,
     mmrRerank, interleaveByHost,

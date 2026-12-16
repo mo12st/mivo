@@ -16,7 +16,9 @@ const rust = read("../src-tauri/src/lib.rs");
 test("season/episode ride every provider_links call", () => {
   const calls = main.match(/invoke\("provider_links(_ext)?",/g) || [];
   assert.equal(calls.length, 3);
-  const withEp = main.match(/season: episode\?\.season \?\? null, episode: episode\?\.episode \?\? null/g) || [];
+  // v1.8.8: season rides as huntSeasonOf (derived parts name
+  // their real season in the title while episodes renumber).
+  const withEp = main.match(/season: huntSeasonOf\(item, episode\), episode: episode\?\.episode \?\? null/g) || [];
   assert.ok(withEp.length >= 3);
   assert.ok(rust.includes("season: Option<i64>,\n    episode: Option<i64>,"));
 });

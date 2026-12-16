@@ -40,7 +40,9 @@ test("short-name result passes the hunt's >=4 match gate", () => {
 
 test("Arabic card matches through its URL slug", () => {
   const slug = O.resultSlugTitle("https://anime.example/anime/re-zero-episode-2/");
-  assert.equal(slug, "re zero episode 2");
+  // v1.8.8: parent segment included — the season often lives
+  // there (/grand-blue-season-3/episode-10).
+  assert.equal(slug, "anime re zero episode 2");
   assert.ok(O.titleMatchScore(WANT, slug, EP) >= 4);
   assert.equal(O.resultSlugTitle("not a url"), "");
 });

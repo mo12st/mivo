@@ -1494,3 +1494,30 @@ choosing a quality only another server carries switches seamlessly
 with position preserved. Honest limit: if only one quality truly
 exists for a title, that is all the picker can offer — his PC is
 the proof for each title.
+
+## v1.8.8 Wrong-season playback rejected
+
+His Grand Blue screenshot: S1E10 labelled, season 3's episode 10
+playing. Plain title search returns the newest season's entry
+first on anime sites, and the match model only nudged a wrong
+explicit season by -3, leaving "Season 3 Episode 10" above the
+>=4 gate and ahead of the plain S1 series page. Now a result
+explicitly naming a different season (Season N / Nth Season /
+SN / SNeE / Arabic ordinal, in title or URL slug — including
+the parent slug segment, where the season often lives) is
+rejected outright, unless the wanted title itself names that
+season (derived part renumbering from S1) or the result is a
+complete pack whose range contains the wanted season. The hunt
+also asks for the season by name in its second foreground query,
+and derived parts hunt under their title's named season
+(`huntSeasonOf`). Rust mirrors it: `generic_links` refuses a
+page whose own URL names the wrong season, and episode-anchor
+following rejects when anchor URL, link text, or the index page
+itself names a wrong season (bare /episode-10 anchors on a
+season-3 index page), with explicit right-season anchors
+outranking bare ones. The legacy Sources sheet now uses the same
+match model instead of raw token overlap. Candidate cache bumped
+to v4 so wrong-season streams persisted under the wanted
+episode's key never replay. Honest limit: a page naming no
+season anywhere can still be the wrong season's — his PC and the
+Sources panel are the proof per title.

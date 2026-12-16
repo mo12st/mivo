@@ -2868,6 +2868,20 @@ fn explicit_season_number(text: &str) -> Option<i64> {
                 return rest.parse().ok();
             }
         }
+        // "3rd-season" / "3rd season" (anime season entries).
+        for suffix in ["st", "nd", "rd", "th"] {
+            if let Some(num) = tok.strip_suffix(suffix) {
+                if !num.is_empty() && num.chars().all(|c| c.is_ascii_digit())
+                    && tokens.get(i + 1) == Some(&"season") {
+                    return num.parse().ok();
+                }
+            }
+        }
+        // Bare "s3" token (grand-blue-s3-episode-10).
+        if tok.len() >= 2 && tok.len() <= 3 && tok.starts_with('s')
+            && tok[1..].chars().all(|c| c.is_ascii_digit()) {
+            return tok[1..].parse().ok();
+        }
         if tok.len() >= 4 && tok.starts_with('s') {
             if let Some(e_at) = tok.find('e') {
                 let s_part = &tok[1..e_at];
@@ -2923,14 +2937,29 @@ fn episode_anchor_targets(html: &str, base: &str, season: Option<i64>, episode: 
                 continue;
             }
         }
-        if let (Some(want), Some(got)) = (season, explicit_season_number(&url)) {
-            if want > 0 && got != want {
+        // Wrong-season rejection (v1.8.8): the anchor URL, its
+        // link text, AND the index page itself can each name the
+        // season. A season-3 index page lists bare /episode-10
+        // anchors with no season in the href at all — following
+        // one played S3E10 labelled S1E10 (his Grand Blue
+        // screenshot). Any explicit wrong season rejects.
+        if let Some(want) = season.filter(|w| *w > 0) {
+            let named = [explicit_season_number(&url),
+                explicit_season_number(&text),
+                explicit_season_number(base)];
+            if named.iter().flatten().any(|got| *got != want) {
                 continue;
             }
         }
         let mut score = 0i64;
         if slug_ep == Some(episode) { score += 4; }
         if text_ep == Some(episode) { score += 2; }
+        // An anchor explicitly naming the RIGHT season outranks
+        // bare episode anchors on a multi-season index page.
+        if season.filter(|w| *w > 0).is_some()
+            && explicit_season_number(&url) == season {
+            score += 6;
+        }
         let lower_href = href.to_ascii_lowercase();
         if lower_href.contains("#sub") { score += 1; }
         if lower_href.contains("#dub") { score -= 1; }
@@ -3099,6 +3128,17 @@ async fn generic_links(
             continue;
         }
         tried.push(url.clone());
+        // The matched page itself names a different season than
+        // the episode being hunted (v1.8.8): extracting from it
+        // can only yield the wrong season's stream, however
+        // clean the player looks. Fail this source honestly so
+        // another provider's right-season page wins.
+        if let (Some(want), Some(got)) = (season, explicit_season_number(&url)) {
+            if want > 0 && got != want {
+                last_err = format!("wrong season page (wanted S{want}, page is S{got})");
+                continue;
+            }
+        }
         // Restricted-domain embeds decide by the embedding page's
         // Referer: the WebView sends tauri.localhost, so probe with
         // the same referer or the restriction page never shows up.
@@ -6534,6 +6574,26 @@ mod tests {
         let s2 = r#"<a href="/show-season-2-episode-5">Episode 5</a>"#;
         assert!(episode_anchor_targets(s2, "https://x/show", Some(1), 5).is_empty());
         assert_eq!(episode_anchor_targets(s2, "https://x/show", Some(2), 5).len(), 1);
+        // v1.8.8 Grand Blue: season-3 index page with bare
+        // episode anchors must not serve S1E10; ordinal and bare
+        // sN season forms are explicit seasons too.
+        assert_eq!(explicit_season_number("https://x/grand-blue-3rd-season"), Some(3));
+        assert_eq!(explicit_season_number("https://x/grand-blue-s3-episode-10"), Some(3));
+        let bare = r#"<a href="/episode-10">Episode 10</a>"#;
+        assert!(episode_anchor_targets(bare,
+            "https://x/anime/grand-blue-season-3", Some(1), 10).is_empty());
+        assert_eq!(episode_anchor_targets(bare,
+            "https://x/anime/grand-blue-season-3", Some(3), 10).len(), 1);
+        // Link text naming the wrong season rejects too, and an
+        // explicit right-season anchor outranks a bare one.
+        let mixed = r#"<a href="/ep-10">Season 3 Episode 10</a>
+            <a href="/grand-blue-season-1-episode-10">Episode 10</a>
+            <a href="/episode-10">Episode 10</a>"#;
+        let out = episode_anchor_targets(mixed, "https://x/anime/grand-blue",
+            Some(1), 10);
+        assert_eq!(out.first().map(String::as_str),
+            Some("https://x/grand-blue-season-1-episode-10"));
+        assert!(!out.iter().any(|u| u.ends_with("/ep-10")));
     }
 
     #[test]

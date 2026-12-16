@@ -1086,7 +1086,7 @@ const mergeItems = (items) => {
 // user-data keys are never refused (returning a default would let a
 // later save overwrite real data) — they parse once, then cache.
 const STORE_CAPS = { "mivo-home-cache": 600000, "mivo-anime-rows": 600000,
-  "mivo.candidateCache.v3": 512000, "mivo.candidateMeta.v1": 262144,
+  "mivo.candidateCache.v4": 512000, "mivo.candidateMeta.v1": 262144,
   "mivo.workingSource": 65536, "mivo.serverStats": 131072,
   "mivo.serverMemory.v2": 262144,
   "mivo-update-check": 65536 };
@@ -1350,6 +1350,16 @@ function touchWatch(item, episode, pos, dur, done) {
 // ---------- premium player stores: progress, skip points, bookmarks ----------
 const epLabelOf = (episode, item) => episode
   ? `S${episode.season} E${episode.episode}` : (item?.episode_label || "");
+// Season the hunt should ask providers for (v1.8.8): a derived
+// part opened as its own work ("Grand Blue Dreaming 3rd Season")
+// renumbers episodes from S1, but sites index it under season 3 —
+// asking for S1 there would reject its own correct page as the
+// wrong season. The title's named season wins in that case only.
+const huntSeasonOf = (item, episode) => {
+  if (!episode) return null;
+  const named = ORCH?.explicitSeasonOf ? ORCH.explicitSeasonOf(item?.title) : null;
+  return named && episode.season === 1 ? named : episode.season;
+};
 const parseEpLabel = (label) => {
   const m = normEpLabel(label).match(/^S(\d+) E(\d+)$/);
   return m ? { season: +m[1], episode: +m[2], label: `S${m[1]} E${m[2]}` } : null;
@@ -7264,10 +7274,10 @@ const sTextField = (id, value, placeholder, saveAction, extraBtns = "", type = "
     <button class="btn s sm" data-a="set-discard" title="${esc(t("confirmNeeded"))}">${t("discard")}</button>
     ${extraBtns}</div></div>` : "";
 
-const cacheBytes = () => ["mivo.candidateCache.v3", "mivo.candidateMeta.v1", "mivo.workingSource"]
+const cacheBytes = () => ["mivo.candidateCache.v4", "mivo.candidateMeta.v1", "mivo.workingSource"]
   .reduce((n, k) => n + (localStorage.getItem(k)?.length || 0) * 2, 0);
 function clearSourceCache() {
-  localStorage.removeItem("mivo.candidateCache.v3");
+  localStorage.removeItem("mivo.candidateCache.v4");
   localStorage.removeItem("mivo.candidateMeta.v1");
   localStorage.removeItem("mivo.workingSource");
   localStorage.removeItem("mivo.serverStats");
@@ -7930,18 +7940,25 @@ async function openSources(item, episode = null) {
       let scored = [];
       for (const q of queries) {
         const results = await withTimeout(invoke("provider_search", { provider: prov.internalName, query: q }), settings.sourceTimeoutSec * 1000);
+        // Same match model as the hunt (v1.8.8): this sheet used
+        // raw token overlap, so a season-3 page outscored the S1
+        // page here too and played the wrong season manually.
         scored = (results || []).map((r) => {
-          const got = norm(r.title);
-          let score = want.filter((w) => got.includes(w)).length;
-          if (episode && got.includes(String(episode.episode))) score += 2;
+          const gotTitles = [r.title,
+            ORCH?.resultSlugTitle ? ORCH.resultSlugTitle(r.url) : ""].filter(Boolean);
+          const score = ORCH?.titleMatchScore
+            ? Math.max(...gotTitles.map((gt) => ORCH.titleMatchScore(item.title, gt,
+                { year: item.year, season: huntSeasonOf(item, episode),
+                  episode: episode?.episode })))
+            : want.filter((w) => norm(r.title).includes(w)).length * 3;
           return { r, score };
-        }).filter((x) => x.score >= Math.min(2, want.length)).sort((a, b) => b.score - a.score);
+        }).filter((x) => x.score >= 4).sort((a, b) => b.score - a.score);
         if (scored.length) break;
       }
       if (!box || !document.body.contains(box)) return;
       if (!scored.length) { box.innerHTML = `<h4>${esc(prov.name)}</h4><p class="src-note">${t("noStreams")}</p>`; return; }
       const links = await withTimeout(invoke("provider_links", { provider: prov.internalName, url: scored[0].r.url,
-        season: episode?.season ?? null, episode: episode?.episode ?? null }), settings.sourceTimeoutSec * 1000);
+        season: huntSeasonOf(item, episode), episode: episode?.episode ?? null }), settings.sourceTimeoutSec * 1000);
       if (!box || !document.body.contains(box)) return;
       box.innerHTML = `<h4>${esc(prov.name)}</h4>` + ((links || []).length
         ? links.map((l) => {
@@ -8064,7 +8081,9 @@ const workKey = (item, episode) => `${item.id}:${episode ? episode.season + "x" 
 const CAND_FRESH_TTL = 15 * 60 * 1000;
 const CAND_TTL = CAND_FRESH_TTL;
 const CAND_STALE_TTL = 24 * 60 * 60 * 1000;
-const candStore = () => store("mivo.candidateCache.v3", {});
+// v4 (v1.8.8): v3 entries can hold a wrong season's stream
+// persisted under the wanted episode's key; never replay them.
+const candStore = () => store("mivo.candidateCache.v4", {});
 const candMetaStore = () => store("mivo.candidateMeta.v1", {});
 const annotateCandidate = (c) => {
   if (!c || typeof c !== "object") return c;
@@ -8150,7 +8169,7 @@ function persistCandidates(key, candidates) {
     const keys = Object.keys(all).sort((a, b) => all[b].at - all[a].at);
     for (const k of keys.slice(80)) { delete all[k]; delete metaAll[k]; }
     const write = () => {
-      localStorage.setItem("mivo.candidateCache.v3", JSON.stringify(all));
+      localStorage.setItem("mivo.candidateCache.v4", JSON.stringify(all));
       localStorage.setItem("mivo.candidateMeta.v1", JSON.stringify(metaAll));
     };
     try { write(); }
@@ -8811,7 +8830,7 @@ async function collectCandidatesInner(item, episode, run, opts = {}) {
   const coreQ = ORCH?.coreTitle ? ORCH.coreTitle(item.title) : "";
   const plainQueries = ORCH?.huntTitleQueries
     ? ORCH.huntTitleQueries(item.title,
-        { season: episode?.season, episode: episode?.episode,
+        { season: huntSeasonOf(item, episode), episode: episode?.episode,
           year: item.year, altTitles })
     : [clean];
   const dubBase = coreQ || clean;
@@ -8861,7 +8880,7 @@ async function collectCandidatesInner(item, episode, run, opts = {}) {
     const score = ORCH?.titleMatchScore
       ? Math.max(...[item.title, ...altTitles].flatMap((tt) =>
           gotTitles.map((gt) => ORCH.titleMatchScore(tt, gt,
-            { year: item.year, season: episode?.season, episode: episode?.episode }))))
+            { year: item.year, season: huntSeasonOf(item, episode), episode: episode?.episode }))))
       : want.filter((w) => norm(r.title).includes(w)).length * 3;
     return { r, score };
   }).filter((x) => x.score >= 4).sort((a, b) => b.score - a.score);
@@ -9018,7 +9037,7 @@ async function collectCandidatesInner(item, episode, run, opts = {}) {
           let links = null;
           try { links = await withTimeout(invoke("provider_links",
             { provider: prov.internalName, url: pick.r.url,
-              season: episode?.season ?? null, episode: episode?.episode ?? null }),
+              season: huntSeasonOf(item, episode), episode: episode?.episode ?? null }),
             Math.min(9000, Math.max(5000, settings.sourceTimeoutSec * 2200))); } catch { /* failed */ }
           for (const l of links || []) {
             anyLinks = true;
@@ -9140,7 +9159,7 @@ async function collectCandidatesInner(item, episode, run, opts = {}) {
             seenPages.add(pick.r.url);
             const links = await withTimeout(invoke("provider_links_ext",
               { internal: ext.internalName, url: pick.r.url,
-                season: episode?.season ?? null, episode: episode?.episode ?? null }),
+                season: huntSeasonOf(item, episode), episode: episode?.episode ?? null }),
               Math.min(9000, Math.max(5000, settings.sourceTimeoutSec * 2200)));
             for (const l of links || []) {
               anyLinks = true;
