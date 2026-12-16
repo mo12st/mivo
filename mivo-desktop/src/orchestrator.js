@@ -480,7 +480,7 @@
   // ---------- back-navigation stack ----------
   // Entries are opaque page snapshots owned by the UI; the stack
   // policy is pure: consecutive duplicates (same key) replace the
-  // top instead of stacking — re-entering the watch page from mini
+  // top instead of stacking — re-entering the watch page
   // or re-rendering must not make Back land on the same page twice
   // — and the stack is bounded so a long session cannot grow it
   // without limit. Back pops the previous page; it never invents

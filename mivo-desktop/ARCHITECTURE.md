@@ -25,7 +25,7 @@ Playback worked, but the architecture was implicit and tangled in one
   every plugin), dub hunting, server reputation/health stats,
   seamless switching with freeze-frame + position/subtitle carry,
   dead-embed probing, stall watchdog, candidate cache, one player
-  node across cinematic/watch/fullscreen/mini.
+  node across cinematic/watch/fullscreen.
 
 ## 2. Component structure (after)
 
@@ -149,7 +149,7 @@ Verified against current code; false positives noted honestly.
 - Render watchdog is log-only by design (v0.6.4); docs now match.
   Reloading from the watchdog thread was a crash suspect and stays
   disabled.
-- Mini/main hls.js pinned to 1.5.13 with bounded load timeout.
+- Main-player hls.js pinned to 1.5.13 with bounded load timeout.
   (Local bundling still pending; CDN failure degrades honestly.)
 - `proxy_fetch` no longer buffers whole media: ranged replies
   collect only the requested slice (32 MB window, prefix discarded
@@ -208,3 +208,10 @@ summary/next-episode/cache-key models are pure and unit-tested.
 Honest limit: first-open readiness still depends on provider
 network latency — instant is guaranteed from cache/prefetch, not
 from a cold hunt.
+
+## v1.3.7
+
+- Mini player removed entirely (button, setting, corner player and
+  always-on-top window): Back/navigation closes playback. PiP stays.
+- IMDb/MAL chips sit beside Favorite and wrap/grow instead of
+  clipping the score or MAL add-to-list button.

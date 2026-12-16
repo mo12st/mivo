@@ -292,7 +292,7 @@ async function catalogSearch({ query }) {
 }
 
 // ---------- icons (from design) ----------
-const P = {home:'M3 11l9-8 9 8v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z',compass:'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM15.5 8.5l-2 5-5 2 2-5z',film:'M4 4h16v16H4zM8 4v16M16 4v16M4 9h4M16 9h4M4 15h4M16 15h4',tv:'M3 7h18v12H3zM8 3l4 4 4-4',spark:'M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8zM19 16l.8 2.2L22 19l-2.2.8L19 22l-.8-2.2L16 19l2.2-.8z',library:'M4 4h4v16H4zM10 4h4v16h-4zM16.5 5.5l3.5.9-3.6 13.6-3.4-.9z',clock:'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 7v5l3 2',download:'M12 4v11M7 11l5 5 5-5M5 20h14',puzzle:'M10 4a2 2 0 1 1 4 0v2h4v4h-2a2 2 0 1 0 0 4h2v4h-4v-2a2 2 0 1 0-4 0v2H6v-4h2a2 2 0 1 0 0-4H6V6h4z',settings:'M4 7h10M18 7h2M4 17h2M10 17h10M16 4v6M8 14v6',search:'M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14zM21 21l-4.5-4.5',play:'M7 4.5v15l13-7.5z',pause:'M7 5h3.5v14H7zM13.5 5H17v14h-3.5z',plus:'M12 5v14M5 12h14',check:'M5 12.5l4.5 4.5L19 7.5',bookmark:'M6 4h12v17l-6-4-6 4z',heart:'M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.5A4 4 0 0 1 19 10c0 5.6-7 10-7 10z',star:'M12 3.5l2.7 5.6 6.1.8-4.5 4.2 1.1 6-5.4-3-5.4 3 1.1-6L3.2 9.9l6.1-.8z',chevL:'M15 5l-7 7 7 7',chevR:'M9 5l7 7-7 7',chevD:'M5 9l7 7 7-7',x:'M6 6l12 12M18 6L6 18',vol:'M4 10v4h4l5 4V6L8 10zM16.5 9a4 4 0 0 1 0 6M19 6.5a8 8 0 0 1 0 11',mute:'M4 10v4h4l5 4V6L8 10zM17 9l5 6M22 9l-5 6',full:'M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5',side:'M3 5h18v14H3zM9 5v14',grid:'M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z',rows:'M4 5h16v5H4zM4 14h16v5H4z',info:'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 11v6M12 7.5h.01',trash:'M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13',folder:'M3 6h6l2 2h10v11H3z',alert:'M12 4l10 17H2zM12 10v5M12 18h.01',globe:'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM3 12h18M12 3c3 3 3 15 0 18M12 3c-3 3-3 15 0 18',box:'M3 7l9-4 9 4v10l-9 4-9-4zM3 7l9 4 9-4M12 11v10',user:'M12 12a4.5 4.5 0 1 0 0-9 4.5 4.5 0 0 0 0 9zM4.5 21a7.5 7.5 0 0 1 15 0',keys:'M3 7h18v10H3zM7 11h.01M11 11h.01M15 11h.01M7 14h10',b10:'M4 12a8 8 0 1 0 3-6.2M4 4v4h4',f10:'M20 12a8 8 0 1 1-3-6.2M20 4v4h-4',subs:'M3 5h18v14H3zM7 15h4M13.5 15H17M7 11.5h2.5M12 11.5h5',layers:'M12 3l9 5-9 5-9-5zM3 13l9 5 9-5',next:'M6 5l8 7-8 7zM17 5v14',prev:'M18 5l-8 7 8 7zM7 5v14',pip:'M3 5h18v14H3zM12 12h6v4h-6z',mini:'M4 4h16v12H4zM12 16v4M8 20h8',gauge:'M4 15a8 8 0 1 1 16 0M12 15l4-5M3 19h18',dna:'M8 3c0 6 8 6 8 9s-8 3-8 9M16 3c0 6-8 6-8 9s8 3 8 9M8.5 6h7M8.5 18h7M10 12h4',copy:'M9 9h11v11H9zM5 15H4V4h11v1',bell:'M6 16v-5a6 6 0 0 1 12 0v5l1.5 3h-15zM10 21a2.2 2.2 0 0 0 4 0',shield:'M12 3l7 3v5c0 5-3 8.5-7 10-4-1.5-7-5-7-10V6zM9 12l2 2 4-4',eye:'M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6S2 12 2 12zM12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6z',eyeOff:'M4 4l16 16M9.9 5.2A9.5 9.5 0 0 1 12 5c6.5 0 10 7 10 7a17 17 0 0 1-3.2 3.8M6.1 6.9A16.5 16.5 0 0 0 2 12s3.5 7 10 7a9.6 9.6 0 0 0 3-.5M9.9 9.9a3 3 0 0 0 4.2 4.2'};
+const P = {home:'M3 11l9-8 9 8v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z',compass:'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM15.5 8.5l-2 5-5 2 2-5z',film:'M4 4h16v16H4zM8 4v16M16 4v16M4 9h4M16 9h4M4 15h4M16 15h4',tv:'M3 7h18v12H3zM8 3l4 4 4-4',spark:'M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8zM19 16l.8 2.2L22 19l-2.2.8L19 22l-.8-2.2L16 19l2.2-.8z',library:'M4 4h4v16H4zM10 4h4v16h-4zM16.5 5.5l3.5.9-3.6 13.6-3.4-.9z',clock:'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 7v5l3 2',download:'M12 4v11M7 11l5 5 5-5M5 20h14',puzzle:'M10 4a2 2 0 1 1 4 0v2h4v4h-2a2 2 0 1 0 0 4h2v4h-4v-2a2 2 0 1 0-4 0v2H6v-4h2a2 2 0 1 0 0-4H6V6h4z',settings:'M4 7h10M18 7h2M4 17h2M10 17h10M16 4v6M8 14v6',search:'M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14zM21 21l-4.5-4.5',play:'M7 4.5v15l13-7.5z',pause:'M7 5h3.5v14H7zM13.5 5H17v14h-3.5z',plus:'M12 5v14M5 12h14',check:'M5 12.5l4.5 4.5L19 7.5',bookmark:'M6 4h12v17l-6-4-6 4z',heart:'M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.5A4 4 0 0 1 19 10c0 5.6-7 10-7 10z',star:'M12 3.5l2.7 5.6 6.1.8-4.5 4.2 1.1 6-5.4-3-5.4 3 1.1-6L3.2 9.9l6.1-.8z',chevL:'M15 5l-7 7 7 7',chevR:'M9 5l7 7-7 7',chevD:'M5 9l7 7 7-7',x:'M6 6l12 12M18 6L6 18',vol:'M4 10v4h4l5 4V6L8 10zM16.5 9a4 4 0 0 1 0 6M19 6.5a8 8 0 0 1 0 11',mute:'M4 10v4h4l5 4V6L8 10zM17 9l5 6M22 9l-5 6',full:'M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5',side:'M3 5h18v14H3zM9 5v14',grid:'M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z',rows:'M4 5h16v5H4zM4 14h16v5H4z',info:'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 11v6M12 7.5h.01',trash:'M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13',folder:'M3 6h6l2 2h10v11H3z',alert:'M12 4l10 17H2zM12 10v5M12 18h.01',globe:'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM3 12h18M12 3c3 3 3 15 0 18M12 3c-3 3-3 15 0 18',box:'M3 7l9-4 9 4v10l-9 4-9-4zM3 7l9 4 9-4M12 11v10',user:'M12 12a4.5 4.5 0 1 0 0-9 4.5 4.5 0 0 0 0 9zM4.5 21a7.5 7.5 0 0 1 15 0',keys:'M3 7h18v10H3zM7 11h.01M11 11h.01M15 11h.01M7 14h10',b10:'M4 12a8 8 0 1 0 3-6.2M4 4v4h4',f10:'M20 12a8 8 0 1 1-3-6.2M20 4v4h-4',subs:'M3 5h18v14H3zM7 15h4M13.5 15H17M7 11.5h2.5M12 11.5h5',layers:'M12 3l9 5-9 5-9-5zM3 13l9 5 9-5',next:'M6 5l8 7-8 7zM17 5v14',prev:'M18 5l-8 7 8 7zM7 5v14',pip:'M3 5h18v14H3zM12 12h6v4h-6z',gauge:'M4 15a8 8 0 1 1 16 0M12 15l4-5M3 19h18',dna:'M8 3c0 6 8 6 8 9s-8 3-8 9M16 3c0 6-8 6-8 9s8 3 8 9M8.5 6h7M8.5 18h7M10 12h4',copy:'M9 9h11v11H9zM5 15H4V4h11v1',bell:'M6 16v-5a6 6 0 0 1 12 0v5l1.5 3h-15zM10 21a2.2 2.2 0 0 0 4 0',shield:'M12 3l7 3v5c0 5-3 8.5-7 10-4-1.5-7-5-7-10V6zM9 12l2 2 4-4',eye:'M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6S2 12 2 12zM12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6z',eyeOff:'M4 4l16 16M9.9 5.2A9.5 9.5 0 0 1 12 5c6.5 0 10 7 10 7a17 17 0 0 1-3.2 3.8M6.1 6.9A16.5 16.5 0 0 0 2 12s3.5 7 10 7a9.6 9.6 0 0 0 3-.5M9.9 9.9a3 3 0 0 0 4.2 4.2'};
 const FILL = new Set(["play", "pause", "next", "prev"]);
 const ic = (n, c = "") => `<svg class="i ${FILL.has(n) ? "f" : ""} ${c}" viewBox="0 0 24 24" aria-hidden="true"><path d="${P[n]}"/></svg>`;
 
@@ -395,7 +395,6 @@ const STR = {
     dlAskTitle:"Download — choose quality",dlAskSeason:(n)=>`Download season — ${n} episodes`,dlQuality:"Quality",dlSize:"Size",dlSizeApprox:"approx.",dlSizeUnknown:"size unknown",dlPerEp:"per episode",dlTotal:"total",dlEpisodesN:(n)=>`${n} episodes`,dlAlreadyN:(n)=>`${n} already downloaded`,dlStart:"Start download",dlStartSeason:(n)=>`Download ${n} episodes`,dlProbing:"Checking sizes…",dlBest:"Best available",dlSeasonBtn:"Download season",dlQueuedSeason:(n)=>`Queued ${n} episodes for download`,dlNoQuality:"No downloadable quality found yet — servers are still being searched.",
     subKey:"OpenSubtitles API key",subKeyHelp:"Optional. Arabic subtitles work without a key; a free OpenSubtitles key is only a fallback.",
     subNeedKey:"Add your OpenSubtitles API key in Settings → Playback first.",
-    autoMiniPlayer:"Automatic mini player",autoMiniPlayerBody:"When you go back or navigate away while watching, keep playing in the mini player. Off: playback just closes. The Mini player button in the player always works.",
     fullscreen:"Fullscreen",fullscreenOnPlay:"Fullscreen when playback starts",fullscreenOnPlayBody:"The window goes fullscreen automatically when you press Play.",
     embedSubsNote:"Audio and subtitles are handled in the Mivo player.",allSourcesFailed:"All servers failed for this title.",notReleasedYet:(d)=>`This episode is not released yet — it airs ${d}.`,
     srcSummary:(tried,total,found,noDom)=>`Tried ${tried} of ${total} sources · ${found} found streams${noDom?` · ${noDom} with no known site`:""}`,
@@ -405,7 +404,7 @@ const STR = {
     autoplayNext:"Autoplay next episode",autoplayNextBody:"Show a countdown at the end of an episode and start the next one automatically.",
     nextEpIn:(n)=>`Next episode in ${n}`,playNow:"Play now",nextEpisode:"Next episode",prevEpisode:"Previous episode",resumedAt:(x)=>`Resumed at ${x}`,timeLeft:(x)=>`${x} left`,
     subStyle:"Subtitle appearance",subSize:"Size",subColor:"Color",subBg:"Background",subPos:"Position",subDelay:"Delay",subPreview:"The quick brown fox jumps over the lazy dog.",
-    speed:"Speed",playbackSpeed:"Playback speed",pip:"Picture in Picture",miniPlayer:"Mini player",expand:"Expand",
+    speed:"Speed",playbackSpeed:"Playback speed",pip:"Picture in Picture",expand:"Expand",
     bookmarkScene:"Bookmark scene",bookmarks:"Scene Bookmarks",bookmarkNote:"Note (optional)",bookmarkNotePh:"Why this moment?",bookmarkSaved:"Scene bookmarked",bookmarkDeleted:"Bookmark deleted",
     bmEmpty:"No scene bookmarks yet",bmEmptyBody:"Press the bookmark button in the player to save a moment and jump back to it anytime.",
     kBookmark:"Bookmark scene",kSkip:"Skip intro / recap",kNextEp:"Next episode",kPrevEp:"Previous episode",kSpeed:"Playback speed",kPip:"Picture in Picture",kVolume:"Volume",
@@ -570,7 +569,6 @@ const STR = {
     dlAskTitle:"تنزيل — اختار الجودة",dlAskSeason:(n)=>`تنزيل الموسم — ${n} حلقة`,dlQuality:"الجودة",dlSize:"الحجم",dlSizeApprox:"تقريبًا",dlSizeUnknown:"الحجم غير معروف",dlPerEp:"للحلقة",dlTotal:"الإجمالي",dlEpisodesN:(n)=>`${n} حلقة`,dlAlreadyN:(n)=>`${n} متنزلة بالفعل`,dlStart:"ابدأ التنزيل",dlStartSeason:(n)=>`نزّل ${n} حلقة`,dlProbing:"بنتأكد من الأحجام…",dlBest:"أفضل جودة متاحة",dlSeasonBtn:"تنزيل الموسم",dlQueuedSeason:(n)=>`اتحطت ${n} حلقة في قائمة التنزيل`,dlNoQuality:"لسه ملقيناش جودة قابلة للتنزيل — البحث في السيرفرات لسه شغال.",
     subKey:"مفتاح OpenSubtitles API",subKeyHelp:"اختياري. الترجمة العربي شغالة من غير مفتاح؛ مفتاح OpenSubtitles المجاني احتياطي بس.",
     subNeedKey:"ضيف مفتاح OpenSubtitles في الإعدادات ← التشغيل الأول.",
-    autoMiniPlayer:"المشغل المصغر التلقائي",autoMiniPlayerBody:"لما ترجع أو تنقّل وانت بتشاهد، التشغيل يكمل في المشغل المصغر. لو مقفول: التشغيل بيقفل على طول. وزرار المشغل المصغر جوه المشغل شغال دايمًا.",
     fullscreen:"ملء الشاشة",fullscreenOnPlay:"ملء الشاشة عند بدء التشغيل",fullscreenOnPlayBody:"النافذة بتبقى ملء الشاشة تلقائيًا لما تدوس تشغيل.",
     embedSubsNote:"الصوت والترجمة من مشغل ميفو.",allSourcesFailed:"كل السيرفرات فشلت للعنوان ده.",notReleasedYet:(d)=>`الحلقة دي لسه منزلتش — هتنزل ${d}.`,
     srcSummary:(tried,total,found,noDom)=>`اتجرّب ${tried} من ${total} مصدر · ${found} لقوا روابط${noDom?` · ${noDom} من غير موقع معروف`:""}`,
@@ -580,7 +578,7 @@ const STR = {
     autoplayNext:"تشغيل الحلقة التالية تلقائيًا",autoplayNextBody:"إظهار عدّ تنازلي في نهاية الحلقة وبدء الحلقة اللي بعدها تلقائيًا.",
     nextEpIn:(n)=>`الحلقة التالية خلال ${n}`,playNow:"شغّل دلوقتي",nextEpisode:"الحلقة التالية",prevEpisode:"الحلقة السابقة",resumedAt:(x)=>`كملنا من ${x}`,timeLeft:(x)=>`باقي ${x}`,
     subStyle:"مظهر الترجمة",subSize:"الحجم",subColor:"اللون",subBg:"الخلفية",subPos:"الموضع",subDelay:"التأخير",subPreview:"الترجمة هتظهر بالشكل ده أثناء المشاهدة.",
-    speed:"السرعة",playbackSpeed:"سرعة التشغيل",pip:"صورة داخل صورة",miniPlayer:"المشغل المصغر",expand:"تكبير",
+    speed:"السرعة",playbackSpeed:"سرعة التشغيل",pip:"صورة داخل صورة",expand:"تكبير",
     bookmarkScene:"حفظ المشهد",bookmarks:"مشاهد محفوظة",bookmarkNote:"ملاحظة (اختياري)",bookmarkNotePh:"ليه اللحظة دي؟",bookmarkSaved:"اتحفظ المشهد",bookmarkDeleted:"اتحذف المشهد المحفوظ",
     bmEmpty:"لا توجد مشاهد محفوظة بعد",bmEmptyBody:"دوس زرار الحفظ في المشغل عشان تحفظ لحظة وترجعلها في أي وقت.",
     kBookmark:"حفظ المشهد",kSkip:"تخطي المقدمة / الملخص",kNextEp:"الحلقة التالية",kPrevEp:"الحلقة السابقة",kSpeed:"سرعة التشغيل",kPip:"صورة داخل صورة",kVolume:"الصوت",
@@ -717,7 +715,7 @@ const SETTINGS_DEFAULTS = { version: 1, lang: "en", startup: "home", collapsed: 
   quality: "auto", dubLang: "original", subLang: "ar",
   autoplayNext: true, skipIntro: true, playbackRate: 1, audio8d: false,
   audio8dIntensity: 70, defaultVolume: 100, rememberVolume: true,
-  fullscreenOnPlay: true, autoMiniPlayer: false, seekStep: 10, volumeStep: 10, controlsHideSec: 3,
+  fullscreenOnPlay: true, seekStep: 10, volumeStep: 10, controlsHideSec: 3,
   doubleClickSeek: true, subStyle: { size: 100, color: "#F2EEEE", bg: 72, line: -4, delay: 0 },
   smartDownloads: false, deleteWatched: false, downloadQuality: "auto", gamepad: true,
   historyEnabled: true, resumeEnabled: true, historyLimit: 100, sourceTimeoutSec: 6,
@@ -3494,8 +3492,7 @@ const imdbCardHtml = (item) => {
   const id = imdbIdOf(item), score = imdbRatingOf(item);
   return `<button class="ext-card imdb" data-a="ext-open" data-url="${esc(imdbUrlOf(item))}"
     title="${esc(id ? t("imdbOpen") : t("imdbSearch"))}">
-    <span class="ext-top"><span class="imdb-badge">IMDb</span>
-      <span class="ext-go">${ic("globe")}</span></span>
+    <span class="ext-top"><span class="imdb-badge">IMDb</span></span>
     <span class="ext-score" id="imdb-score">${score != null ? extScoreHtml(score)
       : id ? `<span class="ext-none">…</span>` : extScoreHtml(null)}</span>
     <span class="ext-bar"><i id="imdb-bar" style="width:${score != null ? Math.round(score * 10) : 0}%"></i></span>
@@ -3781,8 +3778,7 @@ const malFmt = (n) => n == null ? null
   : n >= 1e3 ? (n / 1e3).toFixed(1).replace(/\.0$/, "") + "K" : String(n);
 function malBoxHtml(item) {
   return `<div class="ext-card mal" id="mal-box">
-    <span class="ext-top"><span class="mal-badge">MAL</span>
-      <span class="ext-go">${ic("globe")}</span></span>
+    <span class="ext-top"><span class="mal-badge">MAL</span></span>
     <span class="ext-score"><span class="ext-none">…</span></span>
     <span class="ext-bar"><i style="width:0%"></i></span>
     <span class="ext-sub">${t("malLoading")}</span>
@@ -3794,8 +3790,7 @@ function malPaint(item, d) {
   const searchBtn = `<button class="btn g sm" data-a="ext-open"
     data-url="${esc(malSearchUrl(item.title))}">${ic("search")}${t("malSearch")}</button>`;
   if (!d) {
-    box.innerHTML = `<span class="ext-top"><span class="mal-badge">MAL</span>
-        <span class="ext-go">${ic("globe")}</span></span>
+    box.innerHTML = `<span class="ext-top"><span class="mal-badge">MAL</span></span>
       <span class="ext-score">${extScoreHtml(null)}</span>
       <span class="ext-bar"><i style="width:0%"></i></span>
       <span class="ext-sub">${t("malNotFound")}</span>
@@ -3812,8 +3807,7 @@ function malPaint(item, d) {
   ].filter(Boolean);
   box.title = [d.score != null ? `${t("malScore")} ${d.score.toFixed(2)}/10` : t("malScoreNa"),
     ...stats].join(" · ");
-  box.innerHTML = `<span class="ext-top"><span class="mal-badge">MAL</span>
-      <span class="ext-go">${ic("globe")}</span></span>
+  box.innerHTML = `<span class="ext-top"><span class="mal-badge">MAL</span></span>
     <span class="ext-score">${d.score != null
       ? `${ic("star", "f")}${d.score.toFixed(2)}<small>/ 10</small>`
       : extScoreHtml(null)}</span>
@@ -5588,7 +5582,7 @@ async function resolveAdjacentEpisode(item, ep, dir) {
   return adj ? { item: full, episode: { ...adj, label: `S${adj.season} E${adj.episode}` } } : null;
 }
 // Play a resolved adjacent episode, keeping the current presentation
-// (watch page stays a watch page, mini stays mini); a completed
+// (watch page stays a watch page); a completed
 // download plays offline. Unreleased episodes toast via autoPlay.
 function playAdjacentEpisode(info) {
   if (!info) return false;
@@ -5943,7 +5937,7 @@ const SECTION_KEYS = {
   playback: ["episodeOpenMode",
     "quality", "dubLang", "subLang", "autoplayNext", "skipIntro",
     "playbackRate", "audio8d", "audio8dIntensity", "defaultVolume", "rememberVolume"],
-  player: ["fullscreenOnPlay", "autoMiniPlayer", "seekStep", "volumeStep", "controlsHideSec",
+  player: ["fullscreenOnPlay", "seekStep", "volumeStep", "controlsHideSec",
     "doubleClickSeek", "subStyle"],
   downloads: ["smartDownloads", "deleteWatched", "downloadQuality"],
   keyboard: ["seekStep", "volumeStep", "gamepad"],
@@ -6182,7 +6176,6 @@ function settingsSection(sec, version, platform) {
     };
     groups = sGroup([
       sRow(t("fullscreenOnPlay"), t("fullscreenOnPlayBody"), sToggle("fullscreenOnPlay", t("fullscreenOnPlay"))),
-      sRow(t("autoMiniPlayer"), t("autoMiniPlayerBody"), sToggle("autoMiniPlayer", t("autoMiniPlayer")), "mini player automatic"),
       sRow(t("seekStep"), t("seekStepBody"), sSlider("seekStep", 5, 60, 5, "s")),
       sRow(t("volumeStep"), "", sSlider("volumeStep", 5, 25, 5, "pct")),
       sRow(t("controlsHide"), t("controlsHideBody"), sSlider("controlsHideSec", 1, 10, 1, "s")),
@@ -7419,7 +7412,7 @@ async function collectCandidatesInner(item, episode, run, opts = {}) {
 const OPEN_MODES = ["cinematic", "watch", "fullscreen"];
 const normOpenMode = (v) => OPEN_MODES.includes(v) ? v : "cinematic";
 const resolveOpenMode = (opts = {}) => normOpenMode(opts.mode || settings.episodeOpenMode);
-let playerMode = null; // active presentation, kept while mini
+let playerMode = null; // active presentation
 let nowPlaying = null; // { item, episode } the player is showing
 let autoPlayGen = 0; // closing/manual open cancels a running hunt
 let watchCtx = null; // { item, episode, season, similar, gen }
@@ -7440,7 +7433,7 @@ function clearWatchRect() {
     el.style[p] = "";
 }
 function syncWatchRect() {
-  if (playerMode !== "watch" || playerMini) return;
+  if (playerMode !== "watch") return;
   const el = $("#player"), slot = $("#watch-slot");
   if (!slot || !el.classList.contains("show")) return;
   const r = slot.getBoundingClientRect(), vr = $("#view").getBoundingClientRect();
@@ -7456,7 +7449,7 @@ function syncWatchRect() {
 }
 // On the watch page, keyboard focus in the page (episode list,
 // recommendations, mode switcher) wins over player shortcuts.
-const watchPageFocus = () => playerMode === "watch" && !playerMini
+const watchPageFocus = () => playerMode === "watch"
   && !!document.activeElement?.closest?.("#view")
   && /BUTTON|A|INPUT|SELECT|TEXTAREA/.test(document.activeElement.tagName || "");
 let watchSlotRO = null;
@@ -7466,7 +7459,7 @@ window.addEventListener("resize", syncWatchRect);
 // is fixed-position, so the page would not see the wheel otherwise);
 // its own menus keep their internal scrolling.
 $("#player").addEventListener("wheel", (e) => {
-  if (playerMode !== "watch" || playerMini) return;
+  if (playerMode !== "watch") return;
   if (e.target.closest(".aspanel, .pmenu, .nextup")) return;
   $("#view").scrollTop += e.deltaY;
 }, { passive: true });
@@ -7608,24 +7601,20 @@ function enterWatch(item, episode) {
   syncWatchRect();
   enrichWatch(watchCtx.gen);
 }
-// Put the (single) player into a presentation mode. `internal`
-// switches (source/dub/quality/next-episode) keep a mini player
-// mini; a fresh open or an explicit mode switch expands.
+// Put the (single) player into a presentation mode. Internal
+// switches (source/dub/quality/next-episode) keep the same mode.
 function preparePlayerMode(mode, item, episode, opts = {}) {
   mode = normOpenMode(mode);
   playerMode = mode;
   const el = $("#player");
   el.classList.remove("mode-cinematic", "mode-watch", "mode-fullscreen");
   el.classList.add("mode-" + mode);
-  if (opts.internal && playerMini) return;
-  playerMini = false;
-  el.classList.remove("mini");
   if (mode === "watch") enterWatch(item, episode);
   else {
     clearWatchRect();
     if (view === "watch") {
       // Leaving the watch page: land on Details underneath, so
-      // closing/minimizing the player never shows an empty slot.
+      // closing the player never shows an empty slot.
       currentItem = watchCtx?.item || item;
       view = "details";
       pendingScrollRestore = 0;
@@ -7637,8 +7626,6 @@ function preparePlayerMode(mode, item, episode, opts = {}) {
 }
 async function autoPlay(item, episode = null, opts = {}) {
   closeTrailerModal(); closeModal();
-  if (miniReturn && invoke && !opts.internal)
-    invoke("mini_close", { position: -1, expand: false }).catch(() => {});
   // Unreleased episode: every server would answer "no content", so
   // say when it airs instead of opening a dead player.
   const relAt = episode?.released ? Date.parse(episode.released) : NaN;
@@ -7688,7 +7675,7 @@ async function autoPlay(item, episode = null, opts = {}) {
   if (playerCleanup) { playerCleanup(); playerCleanup = null; }
   preparePlayerMode(mode, item, episode, opts);
   const el = $("#player");
-  el.className = "pl show loading on " + modeClass() + (playerMini ? " mini" : "");
+  el.className = "pl show loading on " + modeClass();
   el.innerHTML = `<div class="ov l" style="display:grid"><div class="in"><div class="spin"></div><p>${t("findingBest")}</p><p id="find-progress">${t("findingProgress")("0.0", 0)}</p></div></div>
     <div class="top"><button class="pib" data-a="pclose" aria-label="${t("back")}"><span class="flip">${ic("chevL")}</span></button>
       <div><h4>${esc(item.title)}${episode ? " · " + esc(epLabelOf(episode, item)) : ""}</h4></div>
@@ -7766,8 +7753,8 @@ function playCandidate(idx, extra = {}) {
     playCtx.session.current = c;
   }
   const key = workKey(playCtx.item, playCtx.episode);
-  // Source/dub/quality switches are internal: same mode, same
-  // mini state. Only autoPlay's first candidate is a fresh open
+  // Source/dub/quality switches are internal: same mode. Only
+  // autoPlay's first candidate is a fresh open
   // (it passes internal:false unless advancing to the next episode).
   openPlayer(playCtx.item, { streamUrl: c.url, hls: !!c.hls,
     episode: playCtx.episode, candidates: playCtx.candidates, candIdx: idx,
@@ -7832,6 +7819,7 @@ const srtToVtt = (txt) => "WEBVTT\n\n" + String(txt).replace(/^\uFEFF/, "")
 
 // ---------- player (design chrome, real playback) ----------
 let playerCleanup = null;
+let currentPlayback = null; // {url,hls} actually on screen
 const fmtTime = (s) => {
   if (!isFinite(s) || s < 0) return "0:00";
   const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), sec = Math.floor(s % 60);
@@ -7843,154 +7831,20 @@ async function setWindowFullscreen(on) {
   const win = tauriWin();
   if (!win?.setFullscreen) return;
   const seq = ++fsSeq;
-  fsByPlayer = on; // desired state, synchronous: a close/minimize
+  fsByPlayer = on; // desired state, synchronous: a close
   // before the Tauri call resolves must still queue the restore,
   // whose newer seq invalidates the pending fullscreen(true).
   try { await win.setFullscreen(on); } catch { /* keep windowed */ }
   void seq;
 }
-// Mini-player: explicit button always works. Going back /
-// navigating away only shrinks to mini when the user enabled
-// Automatic mini player in Settings (default off: playback closes).
-let playerMini = false;
-const miniBarHtml = (item) => `<div class="mini-bar">
-    <button class="pib nb" data-a="mini-play" aria-label="${t("play")}">${ic("pause")}</button>
-    <button class="mini-title" data-a="mini-expand" title="${t("expand")}"><b>${esc(item.title)}${item.episode_label ? " · " + esc(item.episode_label) : ""}</b></button>
-    <button class="pib nb" data-a="mini-expand" aria-label="${t("expand")}" title="${t("expand")}">${ic("full")}</button>
-    <button class="pib nb" data-a="mini-close" aria-label="${t("cancel")}">${ic("x")}</button></div>`;
-let miniReturn = null, miniPopping = false;
-let currentPlayback = null; // {url,hls} actually on screen
-async function popOutMini() {
-  // Real desktop mini player: a separate always-on-top OS window
-  // floating above every app (like PiP), not a corner of Mivo.
-  const v = $("#p-video");
-  // Only what is actually playing pops out (never a stale
-  // candidate, never a blob: MSE URL the mini window can't load).
-  const url = currentPlayback?.url;
-  if (!invoke || !url || /^blob:/i.test(url) || miniPopping) return false;
-  miniPopping = true;
-  const item = nowPlaying?.item || playCtx?.item || currentItem;
-  const episode = nowPlaying?.episode || playCtx?.episode || null;
-  const payload = {
-    url,
-    hls: !!currentPlayback?.hls,
-    rate: v?.playbackRate || settings.playbackRate || 1,
-    title: (item?.title || "Mivo") + (episode ? " · " + epLabelOf(episode, item) : ""),
-    startAt: v?.currentTime || 0, paused: v ? v.paused : false,
-    volume: v?.volume ?? 1, muted: !!v?.muted,
-    subVtt: item && settings.subLang !== "off" && lastSubtitle?.lang === settings.subLang && lastSubtitle?.key === workKey(item, episode) ? lastSubtitle.vtt : null,
-    subLang: lastSubtitle?.lang || null,
-  };
-  // Return state BEFORE the await, and pause main first: no
-  // duplicate audio, no rewind, no lost expand if mini closes fast.
-  miniReturn = { item, episode, candIdx: playCtx?.idx ?? 0,
-    url, hls: payload.hls };
-  const wasPaused = payload.paused;
-  if (v && !v.paused) v.pause();
-  try {
-    await invoke("open_mini_player", { payload: JSON.stringify(payload) });
-  } catch {
-    miniPopping = false; miniReturn = null;
-    if (v && !wasPaused && playerMini) v.play().catch(() => {});
-    return false;
-  }
-  miniPopping = false;
-  // Expanded/closed again while the window was opening: don't
-  // kill the restored player or leave an orphan mini behind.
-  if (!playerMini) {
-    invoke("mini_close", { position: 0, expand: false }).catch(() => {});
-    return true;
-  }
-  if (v && item) saveProgress(item, episode, v.currentTime || 0, v.duration || 0);
-  closePlayer();
-  return true;
-}
-window.__TAURI__?.event?.listen?.("mini-closed", (e) => {
-  const ret = miniReturn; miniReturn = null;
-  if (!ret) return;
-  const pos = Number(e.payload?.position) || 0;
-  const dur = Number(e.payload?.duration) || 0;
-  if (e.payload?.ended && ret.item) {
-    // Finished in the mini window: watched/smart-download/autoplay
-    // bookkeeping runs, and no resume point is saved at the very end.
-    onPlaybackEnded(ret.item, { episode: ret.episode });
-    return;
-  }
-  if (pos > 0 && ret.item) saveProgress(ret.item, ret.episode, pos, dur);
-  if (!e.payload?.expand) return;
-  const carry = { startAt: pos, paused: !!e.payload?.paused,
-    volume: e.payload?.volume, muted: !!e.payload?.muted,
-    rate: e.payload?.rate || null };
-  const backIdx = playCtx && playCtx.item?.id === ret.item?.id
-    ? playCtx.candidates?.findIndex((c) => c.url === ret.url) : -1;
-  if (backIdx >= 0)
-    playCandidate(backIdx, { ...carry, internal: false });
-  else if (ret.item)
-    openPlayer(ret.item, { streamUrl: ret.url,
-      hls: ret.hls, episode: ret.episode, ...carry });
-}).catch?.(() => {});
-function minimizePlayer() {
-  const el = $("#player");
-  if (!el.classList.contains("show") || miniPopping) return;
-  // Shrink synchronously FIRST. The pop-out below is async, and
-  // leaving the player at its watch-page rect while it runs pins
-  // a huge overlay (with its black video box) over whatever page
-  // the user navigated to. The corner mini is also the fallback
-  // if the desktop window cannot be created.
-  shrinkToMini();
-  // Direct streams pop out above every app with position preserved.
-  if (invoke && $("#p-video")) {
-    popOutMini().then((ok) => {
-      if (!ok && !$("#player").classList.contains("show")) playerMini = false;
-    });
-  }
-}
-function shrinkToMini() {
-  const el = $("#player");
-  if (!el.classList.contains("show")) return;
-  playerMini = true;
-  // Drop the inline watch-page rect before going mini, or it
-  // overrides the mini size/position and the player stays huge.
-  clearWatchRect();
-  el.classList.add("mini");
-  el.classList.remove("idle");
-  if (document.fullscreenElement) document.exitFullscreen?.().catch(() => {});
-  if (fsByPlayer) setWindowFullscreen(false);
-  // Minimizing out of the watch page lands on Details underneath;
-  // expanding returns to the watch page (playerMode is kept).
-  // When navigation already changed the view, render() owns it.
-  if (view === "watch" && nowPlaying) {
-    currentItem = watchCtx?.item || nowPlaying.item;
-    view = "details";
-    pendingScrollRestore = 0;
-    render();
-  }
-}
-function expandPlayer() {
-  const el = $("#player");
-  playerMini = false;
-  el.classList.remove("mini");
-  if (nowPlaying) preparePlayerMode(playerMode || "cinematic",
-    nowPlaying.item, nowPlaying.episode);
-  else if (settings.fullscreenOnPlay !== false) setWindowFullscreen(true);
-}
-const autoMini = () => settings.autoMiniPlayer === true;
-// Back / Escape / gamepad-B: mini only if the user opted in.
-function backFromPlayer() {
-  if (autoMini() && canMinimize()) minimizePlayer();
-  else closePlayer();
-}
-const canMinimize = () => {
-  const el = $("#player"), v = $("#p-video");
-  if (!el.classList.contains("show") || playerMini) return false;
-  return !!v && !v.paused && !v.ended && v.currentTime > 0;
-};
+// Back / Escape / gamepad-B closes playback and returns to the
+// page Play was pressed on. There is no mini player.
+function backFromPlayer() { closePlayer(); }
 // keepFs=true is the internal close inside openPlayer (source
 // switch / next episode): mode, watch page and window state carry
 // over. A real close resets the presentation and, from the watch
 // page, lands on Details instead of an empty player slot.
 function closePlayer(keepFs = false, opts = {}) {
-  if (!keepFs) playerMini = false;
   if (playerCleanup) { playerCleanup(); playerCleanup = null; }
   const el = $("#player"); el.className = "pl"; el.innerHTML = "";
   clearWatchRect();
@@ -8018,8 +7872,8 @@ async function openPlayer(item, opts = {}) {
   // trailer) carries no candidate list: drop a previous title's
   // playCtx so Next-server/Sources can never play the wrong work.
   // Same title+episode keeps its hunt list; playCandidate passes
-  // candidates explicitly. (Mini return relies on playCtx surviving
-  // closePlayer, so it is cleared here, not there.)
+  // candidates explicitly, so playCtx is cleared here when the
+  // title/episode changes.
   if (!opts.candidates && playCtx
       && (playCtx.item?.id !== item.id
         || (playCtx.episode?.season ?? null) !== (opts.episode?.season ?? null)
@@ -8112,7 +7966,7 @@ function renderVideoPlayer(item, url, opts = {}) {
     hls: !!opts.hls || /\.m3u8(\?|$)/i.test(url)
       || (() => { try { return /\.m3u8/i.test(decodeURIComponent(url)); } catch { return false; } })() };
   const el = $("#player");
-  el.className = "pl show " + modeClass() + (playerMini ? " mini" : "");
+  el.className = "pl show " + modeClass();
   applySubVars(el);
   el.innerHTML = `<div class="vid"><video id="p-video" playsinline preload="auto"${opts.freeze ? ' style="opacity:0"' : ""}></video>${opts.freeze ? `<img class="freeze" src="${opts.freeze}" alt="">` : ""}</div>
     <div class="vshade"></div>
@@ -8152,7 +8006,6 @@ function renderVideoPlayer(item, url, opts = {}) {
       <button class="mrow" id="p-quality" hidden>${ic("gauge")}<span>${t("defQuality")}</span><b id="p-qlabel"></b></button>
       <button class="mrow" id="p-bookmark">${ic("bookmark")}<span>${t("bookmarkScene")}</span></button>
       <button class="mrow" id="p-pip">${ic("pip")}<span>${t("pip")}</span></button>
-      <button class="mrow" id="p-mini">${ic("mini")}<span>${t("miniPlayer")}</span></button>
     </div>
     <div class="pmenu qmenu" id="p-qmenu" hidden></div>
     <div class="pmenu smenu" id="p-smenu" hidden></div>
@@ -8197,7 +8050,7 @@ function renderVideoPlayer(item, url, opts = {}) {
         <button class="ssstep" id="ss-delay-p" aria-label="+0.1s">+</button>
           <b id="ss-delay-v">${Number(subStyle().delay).toFixed(1)}s</b></div>
       </details></details>
-    </div>${miniBarHtml(item)}`;
+    </div>`;
   syncWatchRect();
   const video = $("#p-video"), playBtn = $("#p-play"), tl = $("#p-tl");
   const fill = $("#p-fill"), buf = $("#p-buf"), kn = $("#p-kn"), tip = $("#p-tip"), timeEl = $("#p-time");
@@ -8234,8 +8087,6 @@ function renderVideoPlayer(item, url, opts = {}) {
   const syncPlay = () => {
     playBtn.innerHTML = ic(video.paused ? "play" : "pause");
     el.classList.toggle("on", !video.paused);
-    const mb = el.querySelector('[data-a="mini-play"]');
-    if (mb) mb.innerHTML = ic(video.paused ? "play" : "pause");
   };
   video.volume = opts.volume != null ? opts.volume
     : Math.min(1, Math.max(0, (settings.defaultVolume ?? 100) / 100));
@@ -8263,12 +8114,10 @@ function renderVideoPlayer(item, url, opts = {}) {
     f._t = setTimeout(() => { f.hidden = true; }, 550);
   };
   video.onclick = () => {
-    if (playerMini) { expandPlayer(); return; }
     clearTimeout(clickTimer);
     clickTimer = setTimeout(togglePlay, 220);
   };
   video.ondblclick = (e) => {
-    if (playerMini) return;
     clearTimeout(clickTimer);
     const r = video.getBoundingClientRect();
     const x = (e.clientX - r.left) / Math.max(1, r.width);
@@ -8552,7 +8401,7 @@ function renderVideoPlayer(item, url, opts = {}) {
     else { pv.addEventListener("canplay", go, { once: true }); setTimeout(go, 2500); }
   }
   // ---- premium: exact resume, skip intro/recap, autoplay next,
-  // speed, PiP, mini-player, scene bookmarks, subtitle styling ----
+  // speed, PiP, scene bookmarks, subtitle styling ----
   const ep = opts.episode || parseEpLabel(item.episode_label);
   savePos = () => {
     if (video.currentTime > 0)
@@ -8586,7 +8435,7 @@ function renderVideoPlayer(item, url, opts = {}) {
   function paintSkip() {
     if (!skipBtn) return;
     const now = video.currentTime;
-    if (settings.skipIntro === false || !ep || video.ended || playerMini) {
+    if (settings.skipIntro === false || !ep || video.ended) {
       skipBtn.hidden = true; return;
     }
     const seg = skipSegs.find((x) => now >= x.start && now < x.end - 1)
@@ -8774,7 +8623,6 @@ function renderVideoPlayer(item, url, opts = {}) {
     } catch { toast(t("pipUnavailable"), "alert"); }
   }
   $("#p-pip").onclick = togglePip;
-  $("#p-mini").onclick = () => minimizePlayer();
 
   // Scene bookmarks: frame capture (taint-safe), note prompt, jump back.
   function captureFrame() {
@@ -9194,7 +9042,6 @@ function renderVideoPlayer(item, url, opts = {}) {
   const onKey = (e) => {
     if (/INPUT|TEXTAREA|SELECT/.test(document.activeElement?.tagName || "")) return;
     if (watchPageFocus()) return;
-    if (playerMini && e.key !== "Escape") return;
     if ($("#modal") || $("#trl")) { if (e.key === "Escape") { closeModal(); closeTrailerModal(); } return; }
     const k = e.key, lk = k.toLowerCase();
     if (k === " " || lk === "k") { e.preventDefault(); togglePlay(); }
@@ -9218,13 +9065,12 @@ function renderVideoPlayer(item, url, opts = {}) {
     else if (k === "]") premiumKeys?.rate(1);
     else if (/^[0-9]$/.test(k) && video.duration) scheduleSeek(video.duration * (+k) / 10, 0);
     else if (k === "Escape" && !document.fullscreenElement) {
-      if (playerMini) expandPlayer();
-      else backFromPlayer();
+      backFromPlayer();
     }
     wake();
   };
   document.addEventListener("keydown", onKey);
-  // Gamepad: A play/pause, B back/minimize, LB/RB + D-pad seek,
+  // Gamepad: A play/pause, B back, LB/RB + D-pad seek,
   // Y fullscreen, left stick seek, right stick volume. Edge-triggered
   // buttons, polled only while this player lives.
   let padTimer = null;
@@ -9240,25 +9086,23 @@ function renderVideoPlayer(item, url, opts = {}) {
           if (pressed(i) && !prev.has(i)) { fn(); wake(); }
           pressed(i) ? prev.add(i) : prev.delete(i);
         };
-        if (!playerMini) {
-          edge(0, togglePlay);
-          edge(1, () => backFromPlayer());
-          edge(3, () => $("#p-fs")?.click());
-          edge(4, () => jump(-settings.seekStep));
-          edge(5, () => jump(settings.seekStep));
-          edge(14, () => jump(-settings.seekStep));
-          edge(15, () => jump(settings.seekStep));
-          edge(12, () => { video.volume = Math.min(1, video.volume + (settings.volumeStep || 10) / 100); vol.value = video.volume * 100; syncVol(); rememberVol(); });
-          edge(13, () => { video.volume = Math.max(0, video.volume - (settings.volumeStep || 10) / 100); vol.value = video.volume * 100; syncVol(); rememberVol(); });
-          const now = Date.now();
-          if (now - stickAt > 350) {
-            const lx = pad.axes[0] || 0, ry = pad.axes[3] || 0;
-            if (Math.abs(lx) > 0.6) { jump(Math.sign(lx) * settings.seekStep); stickAt = now; wake(); }
-            else if (Math.abs(ry) > 0.6) {
-              video.volume = Math.min(1, Math.max(0,
-                video.volume - Math.sign(ry) * (settings.volumeStep || 10) / 100));
-              vol.value = video.volume * 100; syncVol(); rememberVol(); stickAt = now; wake();
-            }
+        edge(0, togglePlay);
+        edge(1, () => backFromPlayer());
+        edge(3, () => $("#p-fs")?.click());
+        edge(4, () => jump(-settings.seekStep));
+        edge(5, () => jump(settings.seekStep));
+        edge(14, () => jump(-settings.seekStep));
+        edge(15, () => jump(settings.seekStep));
+        edge(12, () => { video.volume = Math.min(1, video.volume + (settings.volumeStep || 10) / 100); vol.value = video.volume * 100; syncVol(); rememberVol(); });
+        edge(13, () => { video.volume = Math.max(0, video.volume - (settings.volumeStep || 10) / 100); vol.value = video.volume * 100; syncVol(); rememberVol(); });
+        const now = Date.now();
+        if (now - stickAt > 350) {
+          const lx = pad.axes[0] || 0, ry = pad.axes[3] || 0;
+          if (Math.abs(lx) > 0.6) { jump(Math.sign(lx) * settings.seekStep); stickAt = now; wake(); }
+          else if (Math.abs(ry) > 0.6) {
+            video.volume = Math.min(1, Math.max(0,
+              video.volume - Math.sign(ry) * (settings.volumeStep || 10) / 100));
+            vol.value = video.volume * 100; syncVol(); rememberVol(); stickAt = now; wake();
           }
         }
       }
@@ -9398,13 +9242,11 @@ async function render() {
       ? currentItem?.id : null);
   clearInterval(spTimer);
   // Navigating away from the watch page (sidebar, recommendation,
-  // genre…) shrinks the embedded player to mini instead of leaving
-  // it pinned over a page that no longer has its slot.
-  if (view !== "watch" && playerMode === "watch" && !playerMini
-      && $("#player").classList.contains("show")) {
-    if (autoMini()) minimizePlayer();
-    else closePlayer(false, { noNav: true });
-  }
+  // genre…) closes the embedded player instead of leaving it pinned
+  // over a page that no longer has its slot. No mini player.
+  if (view !== "watch" && playerMode === "watch"
+      && $("#player").classList.contains("show"))
+    closePlayer(false, { noNav: true });
   renderSide(); renderTop();
   const v = $("#view");
   if (view === "watch" && watchCtx) {
@@ -9976,14 +9818,6 @@ document.addEventListener("click", async (e) => {
     },
     "google-signout": () => { saveGoogleAccount(null); toast(t("signedOut"), "check"); render(); },
     pclose: () => backFromPlayer(),
-    "mini-expand": () => expandPlayer(),
-    "mini-close": () => closePlayer(),
-    "mini-play": () => {
-      const v = $("#p-video");
-      if (!v) return;
-      v.paused ? v.play().catch(() => {}) : v.pause();
-      el.innerHTML = ic(v.paused ? "play" : "pause");
-    },
     "bm-play": () => {
       const b = bookmarksList().find((x) => x.id === id);
       if (b) playBookmark(b);
@@ -10223,7 +10057,7 @@ document.addEventListener("mouseup", (e) => {
   e.preventDefault();
   if ($("#trl")) closeTrailerModal();
   else if ($("#modal")) closeModal();
-  else if ($("#player").classList.contains("show") && !playerMini) backFromPlayer();
+  else if ($("#player").classList.contains("show")) backFromPlayer();
   else goBack();
 });
 

@@ -4363,142 +4363,6 @@ fn build_main_window(app: &tauri::AppHandle) -> Result<(), String> {
 
 
 
-// ---------- always-on-top mini player window ----------
-// The mini player is a real separate OS window (always_on_top), so
-// it floats above every other app on the desktop like PiP, instead
-// of a corner of the main window. Payload (stream URL, position,
-// subtitle) is handed over through Rust state; the mini window
-// reports its position back and asks to expand/close via events.
-static MINI_PAYLOAD: Mutex<Option<String>> = Mutex::new(None);
-static MINI_POSITION: Mutex<f64> = Mutex::new(0.0);
-static MINI_CLOSED_EMITTED: std::sync::atomic::AtomicBool =
-    std::sync::atomic::AtomicBool::new(false);
-
-fn emit_mini_closed(app: &tauri::AppHandle, position: f64, expand: bool) {
-    emit_mini_closed_full(app, position, expand, None, None, None, None, None, None);
-}
-
-#[allow(clippy::too_many_arguments)]
-fn emit_mini_closed_full(
-    app: &tauri::AppHandle,
-    position: f64,
-    expand: bool,
-    paused: Option<bool>,
-    volume: Option<f64>,
-    muted: Option<bool>,
-    ended: Option<bool>,
-    duration: Option<f64>,
-    rate: Option<f64>,
-) {
-    use tauri::Emitter;
-    if MINI_CLOSED_EMITTED.swap(true, std::sync::atomic::Ordering::SeqCst) {
-        return; // mini_close and the window-close event race; emit once
-    }
-    let _ = app.emit(
-        "mini-closed",
-        serde_json::json!({ "position": position, "expand": expand,
-            "paused": paused, "volume": volume, "muted": muted,
-            "ended": ended, "duration": duration, "rate": rate }),
-    );
-}
-
-#[tauri::command]
-fn open_mini_player(app: tauri::AppHandle, payload: String) -> Result<(), String> {
-    use tauri::Manager;
-    let start_at = serde_json::from_str::<serde_json::Value>(&payload)
-        .ok().and_then(|v| v.get("startAt").and_then(|x| x.as_f64())).unwrap_or(0.0);
-    *MINI_PAYLOAD.lock().unwrap() = Some(payload);
-    *MINI_POSITION.lock().unwrap() = start_at;
-    MINI_CLOSED_EMITTED.store(false, std::sync::atomic::Ordering::SeqCst);
-    if let Some(window) = app.get_webview_window("mini") {
-        let _ = window.eval("location.reload()");
-        let _ = window.set_always_on_top(true);
-        let _ = window.show();
-        let _ = window.set_focus();
-        return Ok(());
-    }
-    let window = tauri::WebviewWindowBuilder::new(
-        &app,
-        "mini",
-        tauri::WebviewUrl::App("mini.html".into()),
-    )
-    .title("Mivo Mini")
-    .inner_size(480.0, 270.0)
-    .min_inner_size(320.0, 180.0)
-    .resizable(true)
-    .decorations(false)
-    .transparent(false)
-    .background_color(tauri::window::Color(0, 0, 0, 255))
-    .always_on_top(true)
-    .skip_taskbar(true)
-    .theme(Some(tauri::Theme::Dark))
-    .visible(true)
-    .focused(true)
-    .on_new_window(|_url, _features| tauri::webview::NewWindowResponse::Deny)
-    .build()
-    .map_err(|e| e.to_string())?;
-    // Bottom-right of the current monitor, like a PiP window.
-    if let Ok(Some(monitor)) = window.current_monitor() {
-        let scale = monitor.scale_factor().max(0.5);
-        let ms = monitor.size();
-        let mp = monitor.position();
-        let w = (480.0 * scale) as i32;
-        let h = (270.0 * scale) as i32;
-        let margin = (24.0 * scale) as i32;
-        let _ = window.set_position(tauri::PhysicalPosition {
-            x: mp.x + ms.width as i32 - w - margin,
-            y: mp.y + ms.height as i32 - h - margin,
-        });
-    }
-    let _ = window.set_always_on_top(true);
-    log_line("window", "mini player window opened (always on top)");
-    Ok(())
-}
-
-#[tauri::command]
-fn mini_payload() -> Option<String> {
-    MINI_PAYLOAD.lock().unwrap().clone()
-}
-
-#[tauri::command]
-fn mini_progress(position: f64) {
-    *MINI_POSITION.lock().unwrap() = position;
-}
-
-#[tauri::command]
-fn mini_close(
-    app: tauri::AppHandle,
-    position: f64,
-    expand: bool,
-    paused: Option<bool>,
-    volume: Option<f64>,
-    muted: Option<bool>,
-    ended: Option<bool>,
-    duration: Option<f64>,
-    rate: Option<f64>,
-) {
-    use tauri::Manager;
-    // Negative position = caller does not know it (fresh playback
-    // closing a floating mini): keep the last reported position.
-    let position = if position < 0.0 {
-        *MINI_POSITION.lock().unwrap()
-    } else {
-        *MINI_POSITION.lock().unwrap() = position;
-        position
-    };
-    if expand {
-        if let Some(main) = app.get_webview_window("main") {
-            let _ = main.unminimize();
-            let _ = main.show();
-            let _ = main.set_focus();
-        }
-    }
-    emit_mini_closed_full(&app, position, expand, paused, volume, muted, ended, duration, rate);
-    if let Some(window) = app.get_webview_window("mini") {
-        let _ = window.close();
-    }
-}
-
 // ---------- single-instance guard (own, plugin-independent) ----------
 // crash.log from v0.5.1 showed six PIDs all building windows: the
 // single-instance plugin did not stop duplicates on the user's PC.
@@ -4696,7 +4560,7 @@ pub fn run() {
             log_line("boot", "setup done");
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![app_log, render_heartbeat, crash_log_file, get_home, get_catalog_page, search_titles, get_details, get_manifest, get_streams, native_providers, provider_search, provider_links, provider_search_ext, provider_links_ext, extract_stream, probe_stream_size, find_season_trailer, mal_details, fetch_repository, fetch_mega_repositories, cast_photos, search_subtitles, download_subtitle, search_subtitles_free, download_subtitle_free, google_sign_in, google_refresh, open_external, app_info, check_update, download_update, install_update, open_mini_player, mini_payload, mini_progress, mini_close, downloads::download_start, downloads::download_list, downloads::download_pause, downloads::download_resume, downloads::download_cancel, downloads::download_delete, downloads::download_get_dir, downloads::download_set_dir])
+        .invoke_handler(tauri::generate_handler![app_log, render_heartbeat, crash_log_file, get_home, get_catalog_page, search_titles, get_details, get_manifest, get_streams, native_providers, provider_search, provider_links, provider_search_ext, provider_links_ext, extract_stream, probe_stream_size, find_season_trailer, mal_details, fetch_repository, fetch_mega_repositories, cast_photos, search_subtitles, download_subtitle, search_subtitles_free, download_subtitle_free, google_sign_in, google_refresh, open_external, app_info, check_update, download_update, install_update, downloads::download_start, downloads::download_list, downloads::download_pause, downloads::download_resume, downloads::download_cancel, downloads::download_delete, downloads::download_get_dir, downloads::download_set_dir])
         .build(tauri::generate_context!());
     let app = match app {
         Ok(app) => app,
@@ -4731,12 +4595,7 @@ pub fn run() {
         tauri::RunEvent::Exit => log_line("boot", "event loop exited"),
         tauri::RunEvent::WindowEvent { label, event, .. } => match event {
             tauri::WindowEvent::CloseRequested { .. } => {
-                if label == "mini" {
-                    let position = *MINI_POSITION.lock().unwrap();
-                    emit_mini_closed(app, position, false);
-                } else {
-                    USER_CLOSE_REQUESTED.store(true, std::sync::atomic::Ordering::SeqCst);
-                }
+                USER_CLOSE_REQUESTED.store(true, std::sync::atomic::Ordering::SeqCst);
                 log_line("window", &format!("close requested ({label})"))
             }
             tauri::WindowEvent::Destroyed => {
