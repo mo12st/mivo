@@ -1690,10 +1690,6 @@ async fn fetch_page_once(url: &str, referer: Option<&str>,
                 .and_then(|v| v.to_str().ok())
                 .and_then(|v| absolutize(&final_url, v))
                 .filter(|v| is_public_http_url(v)) {
-                hops += 1;
-                if hops > 10 {
-                    return Err("too many stream redirects".to_string());
-                }
                 current = location;
                 continue;
             }
@@ -5505,6 +5501,10 @@ async fn proxy_fetch_h(
                 .and_then(|v| v.to_str().ok())
                 .and_then(|v| absolutize(resp.url().as_str(), v))
                 .filter(|v| is_public_http_url(v)) {
+                hops += 1;
+                if hops > 10 {
+                    return Err("too many stream redirects".to_string());
+                }
                 current = location;
                 continue;
             }

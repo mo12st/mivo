@@ -1857,3 +1857,15 @@ change beyond the download fallback keeping its session.
   resolved-address pinning, OpenSubtitles/Google secrets in
   local settings storage, full main.js/lib.rs modular split,
   Windows WebView2 smoke test.
+
+## v1.8.22 Windows build repair
+
+The v1.8.21 report-fix commit declared the proxy redirect-hop
+counter in `proxy_fetch_h` but incremented it inside
+`fetch_page_once`, where `hops` does not exist and the error type
+is `FetchPageError`, not `String`. The Windows prebuild cargo gate
+therefore failed to compile (run 49879741943) while all 305 JS
+tests passed. The increment and cap now live in `proxy_fetch_h`
+(the intended unbounded manual-redirect loop); `fetch_page_once`
+keeps its existing bounded `for _hop in 0..=10` loop.
+`tests/v1822.test.js` guards the placement.
