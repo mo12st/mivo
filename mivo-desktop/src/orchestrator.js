@@ -3127,6 +3127,131 @@
     return { run, resting, deferred };
   }
 
+  // ---------- unified repository manager (v1.8.20) ----------
+  // One canonical registry model for every repository index:
+  // identity is the normalized index URL, each entry keeps its
+  // provenance, a malformed/empty refresh never replaces the last
+  // known good index, and a disabled repository is excluded from
+  // hunts without being deleted. Extension code (.cs3 DEX) is
+  // never executed — classifyExtension above stays the authority
+  // on what an entry can actually do on desktop.
+  const REPO_PLUGIN_CAP = 2000;
+  function normalizeRepoUrl(u) {
+    let s = String(u || "").trim();
+    if (/^cloudstreamrepo:\/\//i.test(s))
+      s = "https://" + s.replace(/^cloudstreamrepo:\/\//i, "");
+    try {
+      const url = new URL(s);
+      if (!/^https?:$/.test(url.protocol)) return "";
+      url.hash = "";
+      return (url.origin + url.pathname.replace(/\/+$/, "")
+        + url.search).toLowerCase();
+    } catch { return ""; }
+  }
+  const repoVersionNum = (v) => {
+    const n = parseFloat(String(v ?? "").replace(/[^0-9.]/g, ""));
+    return Number.isFinite(n) ? n : 0;
+  };
+  // Validate + normalize one fetched index. Entries without an
+  // internalName, with unsafe icon URLs, or beyond the cap are
+  // rejected (counted, never silently kept); duplicates inside
+  // one index keep the highest version.
+  function normalizeRepositoryIndex(repo, opts = {}) {
+    const now = opts.now ?? Date.now();
+    const url = normalizeRepoUrl(repo?.url);
+    if (!url || !Array.isArray(repo?.plugins))
+      return { ok: false, reason: "malformed-index", rejected: 0 };
+    const byName = new Map();
+    let rejected = 0;
+    for (const pl of repo.plugins) {
+      const name = String(pl?.internalName || "").trim();
+      if (!name || byName.size >= REPO_PLUGIN_CAP && !byName.has(name)) {
+        rejected++; continue;
+      }
+      const icon = /^https?:\/\//i.test(String(pl.iconUrl || ""))
+        ? String(pl.iconUrl) : undefined;
+      const entry = { name: String(pl.name || name).slice(0, 120),
+        internalName: name, version: pl.version,
+        language: pl.language, status: pl.status,
+        description: pl.description
+          ? String(pl.description).slice(0, 200) : undefined,
+        tvTypes: Array.isArray(pl.tvTypes)
+          ? pl.tvTypes.filter((x) => typeof x === "string").slice(0, 12)
+          : undefined,
+        iconUrl: icon };
+      const prev = byName.get(name);
+      if (!prev || repoVersionNum(entry.version)
+          >= repoVersionNum(prev.version)) byName.set(name, entry);
+    }
+    return { ok: true, rejected, repo: {
+      name: String(repo.name || "Repository").slice(0, 120),
+      description: repo.description
+        ? String(repo.description).slice(0, 300) : undefined,
+      url, plugins: [...byName.values()],
+      enabled: repo.enabled !== false,
+      addedAt: repo.addedAt || now, updatedAt: now,
+      status: "ok", lastError: null, failures: 0, nextRetryAt: 0 } };
+  }
+  function repositoryBackoffMs(failures) {
+    const H = 3600e3;
+    return failures <= 1 ? H : failures === 2 ? 6 * H
+      : failures === 3 ? 24 * H : 7 * 24 * H;
+  }
+  // Refresh merge: a failed/malformed/empty fetch keeps the last
+  // known good plugins and records health + retry time instead of
+  // wiping the repository; a good fetch preserves user state
+  // (enabled, addedAt) while replacing the index.
+  function mergeRepositoryRefresh(old, fetched, opts = {}) {
+    const now = opts.now ?? Date.now();
+    const norm = fetched ? normalizeRepositoryIndex(fetched,
+      { now }) : { ok: false, reason: opts.error || "fetch-failed" };
+    if (norm.ok && norm.repo.plugins.length)
+      return { ...norm.repo, enabled: old?.enabled !== false,
+        addedAt: old?.addedAt || now, updatedAt: now };
+    const failures = (old?.failures || 0) + 1;
+    return { ...(old || {}),
+      name: old?.name || fetched?.name || "Repository",
+      url: normalizeRepoUrl(old?.url || fetched?.url),
+      plugins: old?.plugins || [], enabled: old?.enabled !== false,
+      addedAt: old?.addedAt || now,
+      updatedAt: old?.updatedAt || 0, status: "error",
+      lastError: norm.ok ? "empty-index" : norm.reason,
+      failures, nextRetryAt: now + repositoryBackoffMs(failures) };
+  }
+  function repositoryHealth(repo, now = Date.now()) {
+    if (!repo) return "unknown";
+    if (repo.enabled === false) return "disabled";
+    if (repo.status === "error" || repo.lastError) return "error";
+    if (!(repo.plugins || []).length) return "empty";
+    if (repo.updatedAt && now - repo.updatedAt > 7 * 24 * 3600e3)
+      return "stale";
+    return "ok";
+  }
+  // Cross-repository aggregation: one entry per internalName from
+  // enabled repositories (highest version wins), provenance kept
+  // for every repository that carries it.
+  function aggregateExtensions(repos) {
+    const byName = new Map();
+    for (const repo of repos || []) {
+      if (!repo || repo.enabled === false) continue;
+      for (const pl of repo.plugins || []) {
+        const name = String(pl?.internalName || "").trim();
+        if (!name) continue;
+        const prov = { repoUrl: normalizeRepoUrl(repo.url),
+          repoName: repo.name || "", version: pl.version };
+        const prev = byName.get(name);
+        if (!prev) byName.set(name, { ...pl, provenance: [prov] });
+        else {
+          prev.provenance.push(prov);
+          if (repoVersionNum(pl.version)
+              > repoVersionNum(prev.version))
+            byName.set(name, { ...pl, provenance: prev.provenance });
+        }
+      }
+    }
+    return [...byName.values()];
+  }
+
   const THEME_FONTS = {
     grotesque: "'Bricolage Grotesque',Manrope,Cairo,system-ui,sans-serif",
     manrope: "Manrope,Cairo,system-ui,sans-serif",
@@ -3640,6 +3765,8 @@
     EXTENSION_COMPAT_CLASSES, classifyExtension,
     extensionCompatibilitySummary,
     recordDomainHealth, domainResting, planExtensionHunt,
+    normalizeRepoUrl, normalizeRepositoryIndex, mergeRepositoryRefresh,
+    repositoryBackoffMs, repositoryHealth, aggregateExtensions,
     THEMES, THEME_FONTS, themeById, validateTheme,
     resolveTheme, contrastRatio, shadeHex };
 });

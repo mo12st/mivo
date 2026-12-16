@@ -1753,3 +1753,44 @@ down. HLS failures carry their stage (manifest/level/segment)
 instead of one generic stall. Cleanup logging is best-effort and
 can never block teardown. Proof is his PC log: no success line
 after an all-failed line in the same session.
+
+## v1.8.18 Hardening phase
+
+Explicit wrong episode is rejected outright in titleMatchScore
+(like wrong season since v1.8.8; pack ranges including the wanted
+episode stay allowed). SSRF guard now also refuses CGNAT,
+benchmarking, documentation and reserved ranges, IPv4-mapped
+IPv6, and numeric host forms (decimal/hex/short) resolvers accept
+as IPs. Provider/embed pages are capped at 8 MiB and subtitle
+download/decompression at 4/8 MiB. Update SHA-256 is mandatory
+for every asset type, including direct release EXEs. Downloads
+index writes are atomic (unique temp, fsync, .bak fallback on
+load) and progress saves are throttled to 2s with forced saves on
+state changes. NOT done, honestly: signed update manifest +
+Authenticode publisher enforcement needs a signing identity
+(money/big decision; in-app update stays per Mostafa's explicit
+request), DNS-rebinding resolution pinning, per-account library
+namespacing, and the main.js/lib.rs split remain open phases.
+
+## v1.8.20 Unified repository manager
+
+One canonical registry model (orchestrator): repository identity
+is the normalized index URL (cloudstreamrepo:// unwrapped),
+indexes are validated/normalized on intake (entries without an
+internalName or with unsafe icon URLs rejected and counted,
+in-index duplicates keep the highest version, 2000-entry cap),
+and every repository carries enabled/status/addedAt/updatedAt/
+failures/lastError/nextRetryAt. Refresh runs bounded (4 workers,
+enabled repositories only); a failed, malformed or empty fetch
+keeps the last known good index and records health + exponential
+backoff instead of wiping it, and one failing repository never
+blocks the others. Disabled repositories stay listed with a
+health badge (ok/stale/error/empty/disabled) and last-updated
+date in Extensions, but are excluded from hunts, the compat
+audit and the discovery fingerprint. aggregateExtensions dedupes
+by internalName across enabled repositories (highest version
+wins) while keeping per-repository provenance. Extension code
+(.cs3 DEX) is still never executed; classifyExtension remains
+the compatibility authority. Limits: no conditional HTTP
+(ETag) yet — fetch_repository returns parsed JSON, so refresh
+re-downloads indexes; sessions/health are localStorage-only.

@@ -505,7 +505,7 @@ const STR = {
     customStreamRow:"Custom stream (Settings)",loadingStreams:"Loading streams…",extAddBody:"Paste a source manifest URL to install it. Streams from enabled sources appear when you press Play.",
     noExt:"No sources installed",noExtBody:"Add your first source above. Nothing is preinstalled.",
     trailersExtras:"Trailers & Extras",playTrailer:"Play trailer",castCrew:"Characters & Cast",aboutCharacter:"About the character",noBio:"No biography is available for this character yet.",age:"Age",gender:"Gender",birthday:"Birthday",bloodType:"Blood type",favourites:"Favourites",actorAge:"Actor age",playedBy:"played by",voiceBy:"voiced by",loadingCharacters:"Loading characters…",episodesCount:(n)=>`${n} episode${n===1?"":"s"}`,oldestFirst:"Oldest first",newestFirst:"Newest first",watched:"Watched",upNext:"Up next",startHere:"Start here",resumeEp:(se,ep)=>`Resume S${se} · E${ep}`,spoilerBlur:"Blur unwatched episode summaries",spoilerBlurBody:"Hover an episode to reveal its summary.",downloadEp:"Download episode",
-    builtIn:"Built-in providers",ready:"Ready",pcEngine:"PC engine",notDesktop:"Not yet available on desktop",sourceDown:"Marked down",sourceGuessed:"Guessed site",priorityFirst:"Priority",addRepo:"Add repository",repoUrlPh:"https://…/repo.json or cloudstreamrepo://…",repoBody:"Paste a repository URL (like MegaRepo). Its extensions are listed here; ones with a native desktop provider light up as Ready, and ones whose site is known run through the PC engine in Play. Android plugin code itself cannot run on desktop.",repositories:"Repositories",extensionsCount:(n)=>`${n} extensions`,searchExt:"Search extensions…",repoAdded:"Repository added",repoRemoved:"Repository removed",invalidRepo:"That URL did not return a valid repository.",removeRepo:"Remove repository",refresh:"Refresh",
+    builtIn:"Built-in providers",ready:"Ready",pcEngine:"PC engine",notDesktop:"Not yet available on desktop",sourceDown:"Marked down",sourceGuessed:"Guessed site",priorityFirst:"Priority",addRepo:"Add repository",repoUrlPh:"https://…/repo.json or cloudstreamrepo://…",repoBody:"Paste a repository URL (like MegaRepo). Its extensions are listed here; ones with a native desktop provider light up as Ready, and ones whose site is known run through the PC engine in Play. Android plugin code itself cannot run on desktop.",repositories:"Repositories",extensionsCount:(n)=>`${n} extensions`,searchExt:"Search extensions…",repoAdded:"Repository added",repoRemoved:"Repository removed",invalidRepo:"That URL did not return a valid repository.",removeRepo:"Remove repository",refresh:"Refresh",repoOk:"Healthy",repoStale:"Stale — refresh due",repoError:"Last refresh failed — keeping previous list",repoEmpty:"No extensions",repoDisabled:"Repository disabled",repoUpdated:(d)=>`Updated ${d}`,repoNeverUpdated:"Not refreshed yet",
     enable:"Enable",disable:"Disable",megaAddAll:"Add all repositories",megaActive:"Active — repositories added",
     megaNote:"Adds every known repository, like on mobile. Disabling MegaProvider afterwards does not remove the repositories it added.",
     megaImporting:(d,n)=>`Adding repositories… ${d}/${n}`,megaDone:(a,n,f)=>`Added ${a} of ${n} repositories${f?` (${f} could not be reached)`:""}`,
@@ -688,7 +688,7 @@ const STR = {
     customStreamRow:"رابط مخصص (الإعدادات)",loadingStreams:"جارٍ تحميل الروابط…",extAddBody:"الصق رابط بيان مصدر عشان تثبته. روابط المصادر المفعّلة هتظهر لما تدوس تشغيل.",
     noExt:"لا توجد مصادر مثبتة",noExtBody:"ضيف أول مصدر فوق. مفيش حاجة مثبتة مسبقًا.",
     trailersExtras:"الإعلانات والإضافات",playTrailer:"تشغيل الإعلان",castCrew:"الشخصيات والممثلين",aboutCharacter:"نبذة عن الشخصية",noBio:"لا توجد نبذة متاحة عن هذه الشخصية بعد.",age:"العمر",gender:"النوع",birthday:"تاريخ الميلاد",bloodType:"فصيلة الدم",favourites:"المفضلة لدى",actorAge:"عمر الممثل",playedBy:"تمثيل",voiceBy:"أداء صوتي",loadingCharacters:"جاري تحميل الشخصيات…",episodesCount:(n)=>`${n} حلقة`,oldestFirst:"الأقدم أولًا",newestFirst:"الأحدث أولًا",watched:"تمت مشاهدتها",upNext:"التالي",startHere:"ابدأ من هنا",resumeEp:(se,ep)=>`متابعة م${se} · ح${ep}`,spoilerBlur:"تمويه ملخصات الحلقات غير المشاهدة",spoilerBlurBody:"مرّر فوق الحلقة عشان يظهر ملخصها.",downloadEp:"تنزيل الحلقة",
-    builtIn:"المصادر المدمجة",ready:"جاهز",pcEngine:"محرك كمبيوتر",notDesktop:"غير متاح على الكمبيوتر بعد",sourceDown:"متعلم عليه واقف",sourceGuessed:"موقع متخمّن",priorityFirst:"أولوية",addRepo:"إضافة مستودع",repoUrlPh:"https://…/repo.json أو cloudstreamrepo://…",repoBody:"الصق رابط مستودع (زي MegaRepo). إضافاته هتظهر هنا؛ اللي ليها نسخة أصلية للكمبيوتر هتنوّر «جاهز»، واللي موقعها معروف هتشتغل بمحرك الكمبيوتر في التشغيل. كود إضافات الأندرويد نفسه مبيشتغلش على الكمبيوتر.",repositories:"المستودعات",extensionsCount:(n)=>`${n} إضافة`,searchExt:"ابحث في الإضافات…",repoAdded:"اتضاف المستودع",repoRemoved:"اتشال المستودع",invalidRepo:"الرابط ده مرجّعش مستودع صالح.",removeRepo:"حذف المستودع",refresh:"تحديث",
+    builtIn:"المصادر المدمجة",ready:"جاهز",pcEngine:"محرك كمبيوتر",notDesktop:"غير متاح على الكمبيوتر بعد",sourceDown:"متعلم عليه واقف",sourceGuessed:"موقع متخمّن",priorityFirst:"أولوية",addRepo:"إضافة مستودع",repoUrlPh:"https://…/repo.json أو cloudstreamrepo://…",repoBody:"الصق رابط مستودع (زي MegaRepo). إضافاته هتظهر هنا؛ اللي ليها نسخة أصلية للكمبيوتر هتنوّر «جاهز»، واللي موقعها معروف هتشتغل بمحرك الكمبيوتر في التشغيل. كود إضافات الأندرويد نفسه مبيشتغلش على الكمبيوتر.",repositories:"المستودعات",extensionsCount:(n)=>`${n} إضافة`,searchExt:"ابحث في الإضافات…",repoAdded:"اتضاف المستودع",repoRemoved:"اتشال المستودع",invalidRepo:"الرابط ده مرجّعش مستودع صالح.",removeRepo:"حذف المستودع",refresh:"تحديث",repoOk:"سليم",repoStale:"قديم — محتاج تحديث",repoError:"آخر تحديث فشل — محتفظين بالقائمة القديمة",repoEmpty:"مفيش إضافات",repoDisabled:"المستودع معطّل",repoUpdated:(d)=>`اتحدث ${d}`,repoNeverUpdated:"لسه متحدثش",
     enable:"تفعيل",disable:"تعطيل",megaAddAll:"إضافة كل المستودعات",megaActive:"شغال — اتضافت المستودعات",
     megaNote:"بيضيف كل المستودعات المعروفة زي الموبايل. تعطيل MegaProvider بعد كده مش هيشيل المستودعات اللي ضافها.",
     megaImporting:(d,n)=>`جارٍ إضافة المستودعات… ${d}/${n}`,megaDone:(a,n,f)=>`اتضاف ${a} من ${n} مستودع${f?` (${f} مقدرناش نوصلهم)`:""}`,
@@ -1681,7 +1681,7 @@ function engineExtensions(item = null) {
   const ext = extState(); // once: this loop runs over ~800 plugins
   const seen = new Set(), out = [];
   const anime = item ? isLikelyAnime(item) : false;
-  reposList().forEach((repo, repoIdx) => { for (const pl of repo.plugins || []) {
+  enabledRepos().forEach((repo, repoIdx) => { for (const pl of repo.plugins || []) {
     const name = pl.internalName;
     if (!name || name === "MegaProvider") continue;
     if (native.has(canon(name)) || native.has(canon(pl.name))) continue;
@@ -1797,8 +1797,16 @@ const directCandidate = (l, extra = {}) => ({
 });
 const providerState = () => store("mivo-providers", {});
 const providerEnabled = (n) => providerState()[n] !== false;
-const reposList = () => store("mivo-repos", []);
+// Unified repository registry (v1.8.20): every stored repository
+// carries enabled/health/timestamps; legacy entries migrate on
+// read with honest defaults (enabled, never refreshed).
+const reposList = () => store("mivo-repos", []).map((r) => ({
+  ...r, enabled: r.enabled !== false,
+  status: r.status || (r.lastError ? "error" : "ok"),
+  addedAt: r.addedAt || 0, updatedAt: r.updatedAt || 0,
+  failures: r.failures || 0, lastError: r.lastError || null }));
 const saveRepos = (a) => localStorage.setItem("mivo-repos", JSON.stringify(a));
+const enabledRepos = () => visibleRepos().filter((r) => r.enabled !== false);
 const extState = () => store("mivo-ext-state", {});
 const megaState = () => store("mivo-mega", null);
 const googleAccount = () => store("mivo-google", null);
@@ -1838,9 +1846,11 @@ async function seedStarterRepos() {
       if (removed.has(normRepoUrl(url))) continue;
       if (reposList().some((r) => normRepoUrl(r.url) === normRepoUrl(url))) continue;
       try {
-        const repo = await invoke("fetch_repository", { url });
-        if (!repo?.plugins?.length) continue;
-        repo.plugins = repo.plugins.map(trimPlugin);
+        const fetched = await invoke("fetch_repository", { url });
+        if (!fetched?.plugins?.length) continue;
+        fetched.plugins = fetched.plugins.map(trimPlugin);
+        const repo = ORCH?.mergeRepositoryRefresh
+          ? ORCH.mergeRepositoryRefresh(null, fetched) : fetched;
         const cur = reposList();
         if (cur.some((r) => normRepoUrl(r.url) === normRepoUrl(repo.url))) continue;
         // عرب أنمي stays first; the rest append in pack order.
@@ -1862,21 +1872,26 @@ async function refreshRepositories() {
   reposRefreshing = true;
   toast(t("reposRefreshing"), "puzzle");
   try {
-    let total = 0;
-    for (const old of reposList()) {
-      try {
-        const repo = await invoke("fetch_repository", { url: old.url });
-        if (repo?.plugins?.length) {
-          repo.plugins = repo.plugins.map(trimPlugin);
-          saveRepos(reposList().map((r) =>
-            normRepoUrl(r.url) === normRepoUrl(old.url) ? repo : r));
-        }
-      } catch { /* keep the previous list for this repository */ }
+    // Bounded concurrency; one failing repository records its
+    // health/backoff and keeps its last good index, never blocks
+    // or wipes the others (v1.8.20 repository manager).
+    const targets = reposList().filter((r) => r.enabled !== false);
+    const run = ORCH?.mapBounded
+      ? (items, fn) => ORCH.mapBounded(items, 4, fn)
+      : async (items, fn) => { for (const x of items) await fn(x); };
+    await run(targets, async (old) => {
+      let fetched = null, error = null;
+      try { fetched = await invoke("fetch_repository", { url: old.url }); }
+      catch (e) { error = String(e?.message || e || "fetch-failed").slice(0, 120); }
+      if (fetched?.plugins) fetched.plugins = fetched.plugins.map(trimPlugin);
+      const merged = ORCH?.mergeRepositoryRefresh
+        ? ORCH.mergeRepositoryRefresh(old, fetched, { error })
+        : (fetched?.plugins?.length ? fetched : old);
+      saveRepos(reposList().map((r) =>
+        normRepoUrl(r.url) === normRepoUrl(old.url) ? merged : r));
       await yieldMain();
-    }
-    total = visibleRepos().reduce((n, r) => n + (r.plugins || []).length, 0);
-    // Honest compatibility audit in the log: how many of those
-    // extensions can actually be reached on desktop, by class.
+    });
+    const total = enabledRepos().reduce((n, r) => n + (r.plugins || []).length, 0);
     logEvent(compatAudit().line);
     toast(t("reposRefreshed")(total), "check");
   } finally {
@@ -1884,7 +1899,8 @@ async function refreshRepositories() {
     if (view === "extensions") render();
   }
 }
-const normRepoUrl = (u) => String(u || "").trim().toLowerCase().replace(/\/$/, "");
+const normRepoUrl = (u) => ORCH?.normalizeRepoUrl ? ORCH.normalizeRepoUrl(u)
+  : String(u || "").trim().toLowerCase().replace(/\/$/, "");
 const trimPlugin = (pl) => ({ name: pl.name, internalName: pl.internalName, version: pl.version,
   language: pl.language,
   // Repository health flag (0 = DOWN, 2 = Slow): preserved so the
@@ -1917,9 +1933,11 @@ async function runMegaProvider() {
         const url = queue.shift();
         if (!have.has(normRepoUrl(url))) {
           try {
-            const repo = await invoke("fetch_repository", { url });
-            if (!repo?.plugins) throw new Error("invalid");
-            repo.plugins = repo.plugins.map(trimPlugin);
+            const fetched = await invoke("fetch_repository", { url });
+            if (!fetched?.plugins) throw new Error("invalid");
+            fetched.plugins = fetched.plugins.map(trimPlugin);
+            const repo = ORCH?.mergeRepositoryRefresh
+              ? ORCH.mergeRepositoryRefresh(null, fetched) : fetched;
             const cur = reposList();
             if (!cur.some((r) => normRepoUrl(r.url) === normRepoUrl(repo.url))) {
               // saveRepos stringifies the whole (growing, ~MB) blob:
@@ -7101,7 +7119,7 @@ function compatAudit() {
     .map((x) => x.internalName));
   const nativeEngine = new Set(NATIVE_PROVIDERS.map((x) => x.internalName));
   const classified = [];
-  for (const repo of visibleRepos())
+  for (const repo of enabledRepos())
     for (const pl of repo.plugins || []) {
       if (!allowedPlugin(pl)) continue;
       const dom = domainForPlugin(pl);
@@ -7121,10 +7139,18 @@ function vExtensions() {
     const plugins = (repo.plugins || []).filter((pl) =>
       !q || `${pl.name || ""} ${pl.internalName || ""}`.toLowerCase().includes(q));
     const showAll = q || (window.__extShowAll || new Set()).has(repo.url);
+    const health = ORCH?.repositoryHealth ? ORCH.repositoryHealth(repo) : "ok";
+    const healthLabel = health === "ok" ? t("repoOk")
+      : health === "stale" ? t("repoStale")
+      : health === "error" ? t("repoError")
+      : health === "disabled" ? t("repoDisabled") : t("repoEmpty");
     const shown = showAll ? plugins : plugins.slice(0, 30);
     return `<div class="rh" style="margin-top:28px"><h2>${esc(repo.name)}</h2>
       <span class="src-note">${t("extensionsCount")((repo.plugins || []).length)}</span>
+      <span class="pill ${health === "ok" ? "ok" : ""}"><i></i>${healthLabel}</span>
+      <span class="src-note">${repo.updatedAt ? t("repoUpdated")(new Date(repo.updatedAt).toLocaleDateString()) : t("repoNeverUpdated")}</span>
       <span style="flex:1"></span>
+      <button class="btn s sm" data-a="repo-toggle" data-id="${esc(repo.url)}">${repo.enabled === false ? t("enable") : t("disable")}</button>
       <button class="btn d sm" data-a="repo-remove" data-id="${esc(repo.url)}">${ic("trash")}${t("removeRepo")}</button></div>
       ${repo.description ? `<p class="src-note">${esc(repo.description)}</p>` : ""}
       <div class="egrid">${shown.map((pl) => {
@@ -7154,8 +7180,9 @@ function vExtensions() {
       }).join("")}</div>
       ${!q && plugins.length > 30 ? `<button class="btn s sm" style="margin-top:12px" data-a="repo-show-all" data-id="${esc(repo.url)}">${showAll ? t("showLess") : t("showAllExt")(plugins.length)}</button>` : ""}`;
   };
-  const totalPlugins = repos.reduce((n, r) => n + (r.plugins || []).length, 0);
-  const enabledPlugins = repos.reduce((n, r) => n +
+  const totalPlugins = repos.filter((r) => r.enabled !== false)
+    .reduce((n, r) => n + (r.plugins || []).length, 0);
+  const enabledPlugins = repos.filter((r) => r.enabled !== false).reduce((n, r) => n +
     (r.plugins || []).filter((pl) => exts[pl.internalName] !== false).length, 0);
   // Duplicate internal names for one site (EgyBest x2, TopCinema x3…)
   // are one card for the user; its toggle flips every alias together.
@@ -8406,7 +8433,7 @@ function discoveryFingerprint() {
     ...EMBED_SERVERS.filter((x) => providerEnabled(x.id)).map((x) => "s:" + x.id),
     ...Object.entries(extState()).filter(([, v]) => v === false)
       .map(([k]) => "x:" + k).sort(),
-    ...reposList().map((r) => "r:" + (r.url || r.name || "")
+    ...enabledRepos().map((r) => "r:" + (r.url || r.name || "")
       + ":" + (r.plugins?.length || 0)),
     ...sourcesList().filter((x) => x.enabled).map((x) => "a:" + x.baseUrl),
   ];
@@ -12635,10 +12662,16 @@ document.addEventListener("click", async (e) => {
       if (!url || !invoke) return;
       el.disabled = true;
       try {
-        const repo = await invoke("fetch_repository", { url });
-        if (!repo?.plugins) throw new Error("invalid");
-        repo.plugins = repo.plugins.map(trimPlugin);
-        saveRepos([...reposList().filter((x) => x.url !== repo.url), repo]);
+        const fetched = await invoke("fetch_repository", { url });
+        if (!fetched?.plugins) throw new Error("invalid");
+        fetched.plugins = fetched.plugins.map(trimPlugin);
+        const prev = reposList().find((x) =>
+          normRepoUrl(x.url) === normRepoUrl(fetched.url));
+        const repo = ORCH?.mergeRepositoryRefresh
+          ? ORCH.mergeRepositoryRefresh(prev, fetched) : fetched;
+        if (repo.status === "error" && !prev) throw new Error("invalid");
+        saveRepos([...reposList().filter((x) =>
+          normRepoUrl(x.url) !== normRepoUrl(repo.url)), repo]);
         try { localStorage.setItem("mivo-repos-removed", JSON.stringify(
           store("mivo-repos-removed", []).filter((u) =>
             normRepoUrl(u) !== normRepoUrl(repo.url)))); } catch { /* ignore */ }
@@ -12648,6 +12681,11 @@ document.addEventListener("click", async (e) => {
         toast(t("invalidRepo"), "alert");
         el.disabled = false;
       }
+    },
+    "repo-toggle": () => {
+      saveRepos(reposList().map((r) => normRepoUrl(r.url) === normRepoUrl(id)
+        ? { ...r, enabled: r.enabled === false } : r));
+      render();
     },
     "repo-remove": () => {
       saveRepos(reposList().filter((x) => x.url !== id));
