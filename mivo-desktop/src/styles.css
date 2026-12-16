@@ -1643,3 +1643,51 @@ html[data-theme-kind="light"] .ni.on{background:rgba(185,45,64,.13)}
    in normal flow and scroll away with the page. */
 .dtabs{position:static}
 .sec{scroll-margin-top:16px}
+
+/* ---- v1.7.4 Netflix-style home/library ----
+   Reverse-engineered layout principles, Mivo identity kept:
+   billboard hero overlapping the first row, full-bleed rows with
+   a peek of the next card, edge paging arrows that appear on row
+   hover, cards that expand on hover with match/genres revealed,
+   a numbered Top-rated row, and a library that leads with resume
+   + saved grid. Transform/opacity only — no blur/glass, so the
+   Core 2 Duo pays nothing for it. Theme tokens throughout. */
+.spot-hero{margin-bottom:-64px}
+.rail{position:relative;z-index:2}
+.vin-home .rail,.vin-library .rail{margin-inline:calc(-1*var(--vpx))}
+.rail .rh{margin:26px 0 10px}
+.vin-home .rail .rh,.vin-library .rail .rh{padding-inline:var(--vpx)}
+.rail .rh h2{font-size:20px}
+.rail .explore{opacity:0;transition:opacity var(--t);color:var(--red)}
+.rail:hover .explore,.rail:focus-within .explore{opacity:1}
+.rail .explore svg{width:14px;height:14px;vertical-align:-2px}
+.car-wrap{position:relative}
+.car{gap:8px;padding:20px 6px 22px;margin:-14px -6px -8px}
+.vin-home .car,.vin-library .car{padding-inline:var(--vpx);margin-inline:0}
+.car-arrow{position:absolute;top:14px;bottom:30px;z-index:6;width:48px;border:0;display:grid;place-items:center;color:var(--text);background:color-mix(in srgb,var(--bg) 68%,transparent);opacity:0;transition:opacity var(--t);cursor:pointer}
+.car-arrow svg{width:30px;height:30px}
+.car-arrow.prev{inset-inline-start:0;border-start-end-radius:10px;border-end-end-radius:10px}
+.car-arrow.next{inset-inline-end:0;border-start-start-radius:10px;border-end-start-radius:10px}
+.rail:hover .car-arrow,.rail:focus-within .car-arrow{opacity:1}
+.car-arrow:hover{background:color-mix(in srgb,var(--bg) 88%,transparent)}
+.car-arrow:hover svg{transform:scale(1.18)}
+.car-arrow[disabled]{opacity:0!important;pointer-events:none}
+.mc{position:relative;transition:transform .25s var(--ease)}
+.mc:hover,.mc:focus-visible{transform:scale(1.07);z-index:5;transition-delay:.28s}
+.mc:hover .poster,.mc:focus-visible .poster{transform:none}
+.po .bmatch{color:#46d369;font-weight:800}
+.po .bgenres{display:flex;flex-wrap:wrap;gap:2px 0;color:var(--soft);font-size:11.5px;font-weight:600}
+.po .bgenres span+span::before{content:"•";margin-inline:7px;opacity:.55}
+.mc.ranked{display:grid;grid-template-columns:auto 150px;align-items:end;width:auto}
+.mc.ranked .poster{width:150px}
+.mc.ranked .cap{grid-column:2}
+.rank-num{font-family:var(--font-head);font-size:148px;line-height:.72;font-weight:900;letter-spacing:-.06em;color:var(--elev);-webkit-text-stroke:3px var(--muted);-webkit-text-fill-color:transparent;margin-inline-end:-16px;user-select:none}
+.rail-ranked .car{align-items:flex-end}
+.lib-summary{display:flex;gap:10px;flex-wrap:wrap;margin:4px 0 8px}
+.lib-sum{display:flex;align-items:baseline;gap:9px;padding:12px 18px;border:1px solid var(--line);border-radius:14px;background:var(--card);color:var(--text);cursor:pointer;transition:background var(--t),transform var(--t)}
+.lib-sum:hover{background:var(--elev);transform:translateY(-2px)}
+.lib-sum b{font-size:22px;font-weight:800;color:var(--red)}
+.lib-sum span{color:var(--muted);font-weight:700;font-size:13px}
+.vin-home .rail .grid,.vin-library .rail .grid{padding-inline:var(--vpx)}
+.grid{gap:22px 10px}
+@media(max-width:860px){.rank-num{font-size:104px}.mc.ranked{grid-template-columns:auto 118px}.mc.ranked .poster{width:118px}.car-arrow{display:none}}

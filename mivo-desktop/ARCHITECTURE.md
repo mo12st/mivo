@@ -1103,3 +1103,37 @@ resolve_embed decodes Zoko configs content-keyed. Reanime's own
 watch page SSR says "No streaming servers available" for this
 episode — left honest. MegaPlay getSources is encrypted (enc),
 not decoded; Zoko carries the same episode.
+
+## v1.7.4 Netflix-style home/library, terminal playback error
+
+His ask: home and library did not feel comfortable; reverse
+Netflix's UI for poster arrangement and suggestions. Applied as
+layout principles in Mivo's identity (no copied assets/layout
+verbatim): billboard hero overlaps the first row; home/library
+rows are full-bleed with a peek of the next card; paging arrows
+are full-height edge controls revealed on row hover (header keeps
+only the explore link, also hover-revealed); home catalog rows are
+landscape backdrop cards, Continue Watching first, then personal
+picks/because, My List, a numbered Top-rated row (real rating
+order, hero titles excluded so they never repeat), then catalog
+rows. Cards expand on hover (delayed, transform only) revealing
+match %, rating, year, kind and genres. Library overview leads
+with a counts summary, landscape Continue Watching, My List as a
+poster grid (12 + see-all into its tab), then favorites; tabs
+carry real counts; an empty library shows top-rated suggestions
+instead of a dead end. Full-bleed is scoped to .vin-home /
+.vin-library so Details rows keep their inset. No blur/glass;
+theme tokens throughout, RTL via logical properties.
+
+Playback: his Filmo log (attempt 2 unsupported-format) plus the
+Arabic settings-error screenshot shared one root cause — when the
+LAST candidate failed, failNext returned false, so the one fresh
+hunt in playCandidate never ran and the player fell through to
+the old custom-stream settings error. Now stepping past the end
+runs the fresh hunt; the terminal overlay (only after that) says
+every server failed and offers Retry (fresh session + hunt),
+Sources, Back. The Settings pointer remains only for the
+settings test stream. formatPenalty also demotes HEVC/x265/
+10-bit-hinted file names (an .mp4 carrying HEVC dies
+unsupported-format in WebView2; container sniffing cannot save
+it) below plain servers, still tried as last resort.

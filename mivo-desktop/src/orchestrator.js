@@ -2199,9 +2199,16 @@
   // with H.264/AAC do play). Extension only — no invented data.
   function formatPenalty(url) {
     const path = String(url || "").split(/[?#]/)[0].toLowerCase();
-    if (/\.(mkv|avi|flv|wmv|rmvb?|divx|vob|mpg|mpeg)$/.test(path)) return 260;
-    if (/\.(mov|webm|ogv|m4v)$/.test(path)) return 40;
-    return 0;
+    let penalty = 0;
+    if (/\.(mkv|avi|flv|wmv|rmvb?|divx|vob|mpg|mpeg)$/.test(path)) penalty = 260;
+    else if (/\.(mov|webm|ogv|m4v|ts)$/.test(path)) penalty = 40;
+    // Codec hints in the file name: an .mp4 carrying HEVC/10-bit
+    // dies unsupported-format in WebView2 exactly like his Filmo
+    // log, container sniffing cannot save it. Rank it below plain
+    // H.264 servers; still tried when nothing else exists.
+    if (/(^|[^a-z0-9])(x265|h265|hevc|10bit|10-bit)([^a-z0-9]|$)/.test(path))
+      penalty = Math.max(penalty, 180);
+    return penalty;
   }
   function failureReasonCategory(input = {}) {
     const code = Number(input.errorCode) || 0;

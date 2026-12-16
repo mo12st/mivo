@@ -491,7 +491,7 @@ const STR = {
     gpl:"Mivo is free software under the GNU General Public License v3.",
     trailer:"Trailer",trailerFail:"Could not extract the trailer into the Mivo player.",opening:"Opening",ending:"Ending",officialOpening:(n)=>`Official Opening ${n}`,officialEnding:(n)=>`Official Ending ${n}`,themeFail:"Could not play this opening/ending right now.",loadingThemes:"Loading official openings & endings…",noStream:"No stream available yet for this title",
     noStreamBody:"Add a custom stream URL in Settings and it will play when you press Play.",addStream:"Add a stream URL in Settings",
-    streamFail:"This stream could not be played. Check the URL in Settings.",
+    streamFail:"This stream could not be played. Check the URL in Settings.",streamFailBody:"Every server we tried failed for this title. Search again for fresh servers, or pick one yourself from Sources.",topRatedRail:"Top rated right now",libSuggestions:"You might like",
     retry:"Retry",loadFail:"Could not load content. Please try again.",needApp:"The desktop app is required to load content.",loading:"Loading…",
     keysTitle:"Keyboard shortcuts",keysBody:"Move around MIVO without leaving the keyboard.",gotIt:"Got it",
     kSearch:"Search",kSidebar:"Toggle sidebar",kBack:"Back / close",kPlay:"Play / pause",kSeek:"Seek ±10 seconds",kMute:"Mute",kFull:"Fullscreen",kPanel:"Show this panel",
@@ -672,7 +672,7 @@ const STR = {
     gpl:"ميفو برنامج حر تحت رخصة GNU العامة الإصدار الثالث.",
     trailer:"الإعلان",trailerFail:"مقدرناش نستخرج الإعلان لمشغل ميفو.",opening:"الأوبنينج",ending:"الإيدنج",officialOpening:(n)=>`الأوبنينج الرسمي ${n}`,officialEnding:(n)=>`الإيدنج الرسمي ${n}`,themeFail:"مقدرناش نشغّل الأوبنينج/الإيدنج ده دلوقتي.",loadingThemes:"بنحمّل الأوبنينج والإيدنج الرسميين…",noStream:"لا يوجد بث متاح للعنوان ده لسه",
     noStreamBody:"ضيف رابط بث مخصص في الإعدادات وهيشتغل لما تدوس تشغيل.",addStream:"ضيف رابط بث في الإعدادات",
-    streamFail:"مقدرناش نشغّل البث ده. راجع الرابط في الإعدادات.",
+    streamFail:"مقدرناش نشغّل البث ده. راجع الرابط في الإعدادات.",streamFailBody:"كل السيرفرات اللي جرّبناها فشلت للعمل ده. دوّر تاني على سيرفرات جديدة، أو اختار سيرفر بنفسك من المصادر.",topRatedRail:"الأعلى تقييمًا دلوقتي",libSuggestions:"ممكن يعجبك",
     retry:"إعادة المحاولة",loadFail:"مقدرناش نحمّل المحتوى. حاول تاني.",needApp:"لازم تطبيق الكمبيوتر لتحميل المحتوى.",loading:"جارٍ التحميل…",
     keysTitle:"اختصارات لوحة المفاتيح",keysBody:"اتحرك في MIVO من غير ما تسيب لوحة المفاتيح.",gotIt:"تمام",
     kSearch:"بحث",kSidebar:"طي/فتح الشريط الجانبي",kBack:"رجوع / إغلاق",kPlay:"تشغيل / إيقاف",kSeek:"تقديم/تأخير 10 ثوانٍ",kMute:"كتم",kFull:"ملء الشاشة",kPanel:"عرض اللوحة دي",
@@ -2466,10 +2466,11 @@ function card(i, matchPct, o = {}) {
   const seAttr = se ? ` data-season="${se.season}"` : "";
   const land = !!o.landscape;
   const landBdg = land ? `<span class="bdg">${esc(prog?.label ? prog.label.replace(/\s*·.*$/, "") : kindLabel(i))}</span>` : "";
-  return `<div class="mc${land ? " lc" : ""}" tabindex="0" role="button" aria-label="${esc(settings.lang === "ar" && i.ar_title ? i.ar_title : i.title)}" data-a="open" data-id="${esc(i.id)}" data-type="${esc(i.media_type)}"${seAttr}>
+  return `<div class="mc${land ? " lc" : ""}${o.rank ? " ranked" : ""}" tabindex="0" role="button" aria-label="${esc(settings.lang === "ar" && i.ar_title ? i.ar_title : i.title)}" data-a="open" data-id="${esc(i.id)}" data-type="${esc(i.media_type)}"${seAttr}>
+    ${o.rank ? `<span class="rank-num" aria-hidden="true">${o.rank}</span>` : ""}
     <div class="poster">${art(i, land)}${landBdg}${matchPct ? `<span class="match-bdg">${t("matchPct")(matchPct)}</span>` : ""}${inWatched(i.id) ? `<span class="watched-bdg">${ic("eye")}${t("watchedList")}</span>` : ""}<div class="po"><div class="top">${notIntBtn(i)}${watchedBtn(i)}</div>
       <div class="mid"><button class="rb" data-a="watch" data-id="${esc(i.id)}"${seAttr} aria-label="${t("watchNow")}">${ic("play")}</button></div>
-      <div class="bot"><div class="bmeta">${i.rating ? `${ic("star","f")}${esc(i.rating)}` : ""}<span>${esc(i.year || "")}</span></div>
+      <div class="bot"><div class="bmeta">${matchPct ? `<span class="bmatch">${t("matchPct")(matchPct)}</span>` : ""}${i.rating ? `${ic("star","f")}${esc(i.rating)}` : ""}<span>${esc(i.year || "")}</span><span>${kindLabel(i)}</span></div>${(i.genres || []).length ? `<div class="bgenres">${(i.genres || []).slice(0, 3).map((g) => `<span>${esc(genreLabel(g))}</span>`).join("")}</div>` : ""}
       <div class="acts"><button class="btn p sm" data-a="watch" data-id="${esc(i.id)}"${seAttr}>${ic("play")}${t("play")}</button><button class="btn s sm ${inList(i.id) ? "on" : ""}" data-a="wl" data-id="${esc(i.id)}" aria-pressed="${inList(i.id)}">${ic(inList(i.id) ? "check" : "plus")}${inList(i.id) ? t("inLib") : t("addLib")}</button></div></div></div>${progressBar(prog)}</div>
     <div class="cap"><b title="${esc(settings.lang === "ar" && i.ar_title ? i.ar_title : i.title)}">${esc(settings.lang === "ar" && i.ar_title ? i.ar_title : i.title)}</b>${se ? `<small class="seq-line">${esc(se.relationKind === "sequel" && se.sequelOfSeason ? t("sequelToSeason")(se.sequelOfSeason) : t("originalSeason"))}</small>` : ""}<span>${prog
       ? `${t("resume")}${prog.label ? " · " + esc(prog.label) : ""} · ${fmtTime(prog.pos)}${prog.dur ? " · " + t("timeLeft")(fmtTime(Math.max(0, prog.dur - prog.pos))) : ""}`
@@ -2504,7 +2505,7 @@ const Grid = (items, rail, showHidden = false) => `<div class="grid"${rail ? ` d
 // Next at the end, both when everything fits. RTL scrollLeft runs
 // negative in Chromium, so progress is measured by magnitude.
 function syncCarArrows(car) {
-  const rh = car?.closest("section,.sec")?.querySelector(".rh");
+  const rh = car?.closest("section,.sec");
   if (!rh) return;
   const max = car.scrollWidth - car.clientWidth;
   const pos = Math.abs(car.scrollLeft);
@@ -2527,11 +2528,15 @@ function Carousel(title, items, o = {}) {
   if (!o.noExpand) items = catalogEntries(items);
   items = items.slice(0, o.cap || 8); // ultra-light cap
   if (!items.length) return "";
-  return `<section class="rail"><div class="rh"><div><h2>${esc(title)}</h2>${o.sub ? `<span class="rsub">${esc(o.sub)}</span>` : ""}</div><div class="ra">
-    ${o.all ? `<button class="btn g sm" data-a="nav" data-to="${o.all}"${o.cat ? ` data-cat="${o.cat}"` : ""}${o.genre ? ` data-genre="${esc(o.genre)}"` : ""}>${t("seeAll")}</button>` : ""}
-    <button class="ib" data-a="car" data-d="-1" aria-label="Previous"><span class="flip">${ic("chevL")}</span></button>
-    <button class="ib" data-a="car" data-d="1" aria-label="Next"><span class="flip">${ic("chevR")}</span></button></div></div>
-    <div class="car"${o.rail ? ` data-rail="${o.rail}"` : ""}>${items.map((i) => card(i, o.match?.get(i.id), o)).join("")}</div></section>`;
+  // Netflix-style row: heading with an explore link that reveals on
+  // hover, and full-height edge arrows over the row itself (not
+  // small buttons in the header) so paging feels like the row.
+  return `<section class="rail${o.ranked ? " rail-ranked" : ""}"><div class="rh"><div><h2>${esc(title)}</h2>${o.sub ? `<span class="rsub">${esc(o.sub)}</span>` : ""}</div><div class="ra">
+    ${o.all ? `<button class="btn g sm explore" data-a="nav" data-to="${o.all}"${o.cat ? ` data-cat="${o.cat}"` : ""}${o.genre ? ` data-genre="${esc(o.genre)}"` : ""}>${t("seeAll")} <span class="flip">${ic("chevR")}</span></button>` : ""}
+    </div></div>
+    <div class="car-wrap"><button class="car-arrow prev" data-a="car" data-d="-1" aria-label="Previous"><span class="flip">${ic("chevL")}</span></button>
+    <div class="car"${o.rail ? ` data-rail="${o.rail}"` : ""}>${items.map((i, k) => card(i, o.match?.get(i.id), o.ranked ? { ...o, rank: k + 1 } : o)).join("")}</div>
+    <button class="car-arrow next" data-a="car" data-d="1" aria-label="Next"><span class="flip">${ic("chevR")}</span></button></div></section>`;
 }
 const Empty = (icon, h, p, btn = "") => `<div class="es"><div class="ei">${ic(icon)}</div><h3>${esc(h)}</h3><p>${esc(p)}</p>${btn}</div>`;
 let lastToast = { msg: "", family: "", at: 0 };
@@ -3067,8 +3072,10 @@ function vHome() {
   if (spot.length) spIdx = ((spIdx % spot.length) + spot.length) % spot.length;
   const hist = continueWatching(8);
   const visibleAll = filterContent(allItems);
-  const byRating = [...visibleAll].sort((a, b) => ratingNum(b) - ratingNum(a)).slice(0, 8);
-  const recent = [...visibleAll].sort((a, b) => yearNum(b) - yearNum(a)).slice(0, 8);
+  const notHero = visibleAll.filter((i) => !spotSeen.has(normHistId(i.id)));
+  const byRating = [...notHero].filter((i) => ratingNum(i) > 0)
+    .sort((a, b) => ratingNum(b) - ratingNum(a)).slice(0, 10);
+  const recent = [...notHero].sort((a, b) => yearNum(b) - yearNum(a)).slice(0, 8);
   // Image with the work's name/logo over it (user correction: not
   // image-only): logo artwork or big title, meta, overview and big
   // Watch / Details / Library buttons. Clicking the image itself
@@ -3087,33 +3094,33 @@ function vHome() {
   // v1.5.8: hasSignals used to cut core to 3 rails, silently
   // hiding Movies/TV/Anime/Recent for anyone with history. All
   // core sections render (empty ones hide); posters stay lazy.
-  let budget = 64, railCount = 0;
+  let budget = 72, railCount = 0;
   const maxRails = 8;
   const railSeen = new Set();
   const add = (title, items, opts = {}) => {
     const fresh = (items || []).filter((i) => !railSeen.has(normHistId(i.id)));
     if (railCount >= maxRails || budget <= 0 || !fresh.length) return "";
-    const cap = Math.min(8, budget);
+    const cap = Math.min(opts.cap || 8, budget);
     const out = Carousel(title, fresh, { ...opts, cap });
     if (out) fresh.slice(0, cap).forEach((i) => railSeen.add(normHistId(i.id)));
     if (out) { railCount++; budget -= cap; }
     return out;
   };
+  const land = { landscape: true };
   const body = add(t("contWatch"), hist, { noExpand: true, landscape: true })
     + (hasSignals ? `<div id="home-personal"></div>` : "")
-    + add(t("myList"), myList(), { all: "library", rail: "mylist" })
-    + add(t("trending"), byRating, { all: "discover" })
-    + add(t("popMovies"), railItems("Trending Movies"), { all: "movies" })
-    + add(t("popTv"), railItems("Trending Series"), { all: "tv" })
-    + add(t("animeColl"), railItems("Anime").filter((i) => isAnime(i)), { all: "anime" })
-    + add(t("recent"), recent, { all: "discover" })
-    + add(railTitle("Action Movies"), railItems("Action Movies"), { all: "movies", genre: "Action" });
+    + add(t("myList"), myList(), { all: "library", rail: "mylist", ...land })
+    + add(t("topRatedRail"), byRating, { all: "discover", ranked: true, cap: 10, ...land })
+    + add(t("popMovies"), railItems("Trending Movies"), { all: "movies", ...land })
+    + add(t("popTv"), railItems("Trending Series"), { all: "tv", ...land })
+    + add(t("animeColl"), railItems("Anime").filter((i) => isAnime(i)), { all: "anime", ...land })
+    + add(t("recent"), recent, { all: "discover", ...land });
   // Lazy placeholders: header only, no skeleton cards, max 6.
   const egMovies = filterContent(egyptianItems("movie")),
     egSeries = filterContent(egyptianItems("series"));
   mergeItems([...egMovies, ...egSeries]);
-  const egyptRails = Carousel(t("egyptianMovies"), egMovies, { all: "movies", cap: 8 })
-    + Carousel(t("egyptianSeries"), egSeries, { all: "tv", cap: 8 });
+  const egyptRails = Carousel(t("egyptianMovies"), egMovies, { all: "movies", cap: 8, landscape: true })
+    + Carousel(t("egyptianSeries"), egSeries, { all: "tv", cap: 8, landscape: true });
   const lazy = LAZY_RAILS.slice(0, 6).map((r) => `<section class="rail lazy-rail" data-title="${esc(r.title)}" data-type="${r.type}" data-genre="${esc(r.genre)}">
         <div class="rh"><h2>${esc(railTitle(r.title))}</h2></div></section>`).join("");
   phaseLog(`home core build ${Math.round(performance.now() - t0)}ms rails=${railCount} personal=${hasSignals ? "deferred" : "none"}`);
@@ -3150,10 +3157,10 @@ async function fillHomePersonal(token) {
     </section>` : "";
   const html = phase("personal html", () =>
     Carousel(t("topPicks"), picks.map(({ i: x }) => x),
-      { sub: t("topPicksSub"), cap: 8,
+      { sub: t("topPicksSub"), cap: 8, landscape: true,
         match: new Map(picks.map(({ i: x, m }) => [x.id, m.pct])) })
     + because.map(({ seed, items }) => Carousel(t("becauseWatched")(seed.title),
-        items, { cap: 8, match: matchMap(aff, items) })).join("")
+        items, { cap: 8, landscape: true, match: matchMap(aff, items) })).join("")
     + wrappedCard);
   const box = document.querySelector("#home-personal");
   if (!box || token !== homePersonalToken || view !== "home") return;
@@ -3205,7 +3212,8 @@ function setupLazyRails() {
           const shown = filterContent(spec.all === "animation"
             ? items.filter((i) => isAnimation(i)) : items);
           el.outerHTML = Carousel(railTitle(spec.title), shown.slice(0, 8),
-            { all: spec.all, genre: spec.all === "animation" ? null : spec.genre });
+            { all: spec.all, landscape: true,
+              genre: spec.all === "animation" ? null : spec.genre });
           renderLog("lazy rail rendered " + spec.title);
           scheduleArtwork($("#view"));
         })
@@ -5975,20 +5983,42 @@ function vProfile() {
 }
 
 function vLibrary() {
-  const tabs = [["overview", t("overview")], ["watchlist", t("watchlist")], ["favorites", t("favorites")], ["favepisodes", t("favEpisodes")], ["watched", t("watchedList")], ["notint", t("notInterested")], ["characters", t("favCharacters")], ["continue", t("contWatch")], ["bookmarks", t("bookmarks")]];
   const cont = continueWatching();
+  const list = myList(), favList = favs(), watched = watchedItems();
+  const favEpsAll = visibleFavEpisodes(), charsAll = visibleFavChars();
+  const bmsAll = visibleBookmarks(), notInt = notIntList();
+  const counts = { watchlist: list.length, favorites: favList.length,
+    favepisodes: favEpsAll.length, watched: watched.length,
+    notint: notInt.length, characters: charsAll.length,
+    continue: cont.length, bookmarks: bmsAll.length };
+  const tabs = [["overview", t("overview")], ["watchlist", t("watchlist")], ["favorites", t("favorites")], ["favepisodes", t("favEpisodes")], ["watched", t("watchedList")], ["notint", t("notInterested")], ["characters", t("favCharacters")], ["continue", t("contWatch")], ["bookmarks", t("bookmarks")]];
   let body = "";
   if (libTab === "overview") {
-    const bms = visibleBookmarks();
-    const chars = visibleFavChars();
-    const favEps = visibleFavEpisodes();
-    body = Carousel(t("contWatch"), cont, { noExpand: true }) + Carousel(t("watchlist"), myList(), { rail: "watchlist" }) + Carousel(t("favorites"), favs(), { rail: "favorites" })
-      + (favEps.length ? `<div class="rh"><h2>${t("favEpisodes")}</h2></div>${favEpisodesHtml(favEps.slice(0, 8))}` : "")
-      + Carousel(t("watchedList"), watchedItems(), { rail: "watched", showHidden: true })
-      + (chars.length ? `<div class="rh"><h2>${t("favCharacters")}</h2></div>${charsHtml(chars.slice(0, 12))}` : "")
-      + Carousel(t("notInterested"), notIntList().map((e) => e.item), { rail: "notint", showHidden: true })
-      + (bms.length ? `<div class="rh"><h2>${t("bookmarks")}</h2></div>${bookmarksHtml(bms.slice(0, 8))}` : "");
-    if (!body) body = Empty("library", t("wlEmpty"), t("wlEmptyBody"), `<button class="btn p sm" data-a="nav" data-to="discover">${t("discoverTitles")}</button>`);
+    // Netflix My List logic: resume first (landscape, progress),
+    // then your saved titles as one scannable poster grid, then
+    // favorites. The rest lives behind its tab — overview used to
+    // stack every list as a rail, duplicating the tabs below it.
+    const summary = [["continue", t("contWatch")], ["watchlist", t("watchlist")],
+      ["favorites", t("favorites")], ["watched", t("watchedList")]]
+      .filter(([k]) => counts[k])
+      .map(([k, l]) => `<button class="lib-sum" data-a="lib" data-k="${k}"><b>${counts[k]}</b><span>${l}</span></button>`).join("");
+    const saved = filterContent(list);
+    body = (summary ? `<div class="lib-summary">${summary}</div>` : "")
+      + Carousel(t("contWatch"), cont, { noExpand: true, landscape: true })
+      + (saved.length ? `<section class="rail"><div class="rh"><div><h2>${t("watchlist")}</h2></div>
+          <div class="ra">${saved.length > 12 ? `<button class="btn g sm explore" data-a="lib" data-k="watchlist">${t("seeAll")} <span class="flip">${ic("chevR")}</span></button>` : ""}</div></div>
+          ${Grid(saved.slice(0, 12), "watchlist")}</section>` : "")
+      + Carousel(t("favorites"), favList, { rail: "favorites", landscape: true })
+      + (favEpsAll.length ? `<div class="rh"><h2>${t("favEpisodes")}</h2></div>${favEpisodesHtml(favEpsAll.slice(0, 8))}` : "");
+    if (!body) {
+      // Empty library is a starting point, not a dead end: real
+      // top-rated suggestions to save, straight from the catalog.
+      const sugg = hideNotInt(filterContent(allItems))
+        .filter((i) => ratingNum(i) > 0)
+        .sort((a, b) => ratingNum(b) - ratingNum(a)).slice(0, 8);
+      body = Empty("library", t("wlEmpty"), t("wlEmptyBody"), `<button class="btn p sm" data-a="nav" data-to="discover">${t("discoverTitles")}</button>`)
+        + Carousel(t("libSuggestions"), sugg, { all: "discover", landscape: true });
+    }
   } else if (libTab === "favepisodes") {
     const favEps = visibleFavEpisodes();
     body = `<div style="margin-top:24px">${favEps.length ? favEpisodesHtml(favEps)
@@ -6014,10 +6044,10 @@ function vLibrary() {
     body = `<div style="margin-top:24px">${items.length ? Grid(items, libTab, libTab === "watched" || libTab === "notint")
       : Empty(msg[0], msg[1], msg[2], `<button class="btn p sm" data-a="nav" data-to="discover">${t("discoverTitles")}</button>`)}</div>`;
   }
-  return `<div class="vin"><div class="ph"><div><h1>${t("library")}</h1><p>${t("libSub")}</p></div>
+  return `<div class="vin vin-library"><div class="ph"><div><h1>${t("library")}</h1><p>${t("libSub")}</p></div>
     <div style="display:flex;gap:8px"><button class="btn s sm" data-a="nav" data-to="taste">${ic("dna")}${t("tasteDna")}</button>
     <button class="btn s sm" data-a="nav" data-to="wrapped">${ic("spark")}${t("wrapped")}</button></div></div>
-    <div class="tabs">${tabs.map(([k, l]) => `<button class="${libTab === k ? "on" : ""}" data-a="lib" data-k="${k}">${l}</button>`).join("")}</div>${body}</div>`;
+    <div class="tabs">${tabs.map(([k, l]) => `<button class="${libTab === k ? "on" : ""}" data-a="lib" data-k="${k}">${l}${counts[k] ? `<small>${counts[k]}</small>` : ""}</button>`).join("")}</div>${body}</div>`;
 }
 
 function vHistory() {
@@ -9589,6 +9619,14 @@ function failNext(opts, reason = "unknown") {
     playCandidate(opts.candIdx + 1);
     return true;
   }
+  // Last known candidate died: stepping past the end is what runs
+  // the one fresh hunt for new servers. Returning false here used
+  // to skip it entirely and show the custom-stream settings error.
+  if (playCtx && opts?.candIdx != null && !playCtx.retriedFresh) {
+    toast(t("switchingServer"), "play");
+    playCandidate(opts.candIdx + 1);
+    return true;
+  }
   return false;
 }
 function openCandidateSheet() {
@@ -9828,9 +9866,16 @@ function renderVideoPlayer(item, url, opts = {}) {
       <div><h4>${esc(item.title)}${item.episode_label ? " · " + esc(item.episode_label) : ""}</h4><small>${kindLabel(item)}${item.year ? " · " + esc(item.year) : ""} <span class="qbadge" id="p-qbadge">${opts.candidates?.[opts.candIdx] && qNum(opts.candidates[opts.candIdx]) ? qNum(opts.candidates[opts.candIdx]) + "p" : ""}</span></small></div>
     </div>
     <div class="ov l"><div class="in"><div class="spin"></div><p>${t("loading")}</p><div class="ldb"><i></i></div></div></div>
-    <div class="ov e"><div class="in"><div class="eic2">${ic("alert")}</div><h3>${t("streamFail")}</h3>
+    <div class="ov e"><div class="in"><div class="eic2">${ic("alert")}</div>
+      ${item.id === "__test__"
+        ? `<h3>${t("streamFail")}</h3>
       <div style="display:flex;gap:10px"><button class="btn p" data-a="psettings">${t("settings")}</button>
-      <button class="btn s" data-a="pclose">${t("back")}</button></div></div></div>
+      <button class="btn s" data-a="pclose">${t("back")}</button></div>`
+        : `<h3>${t("allSourcesFailed")}</h3><p>${t("streamFailBody")}</p>
+      <div style="display:flex;gap:10px;flex-wrap:wrap;justify-content:center"><button class="btn p" data-a="pretry">${ic("refresh")}${t("retry")}</button>
+      ${opts.candidates ? `<button class="btn s" data-a="psources">${t("sources")}</button>` : ""}
+      <button class="btn s" data-a="pclose">${t("back")}</button></div>`}
+      </div></div>
     <div class="ctl">
       <div class="tl" id="p-tl"><div class="tb"><div class="buf" id="p-buf"></div><div class="fl2" id="p-fill"></div>
         <div class="kn" id="p-kn"></div></div><div class="tip" id="p-tip">0:00</div></div>
@@ -11320,7 +11365,7 @@ async function render() {
     return;
   }
   let h = "";
-  if (view === "home") h = `<div class="vin">${vHome()}</div>`;
+  if (view === "home") h = `<div class="vin vin-home">${vHome()}</div>`;
   else if (CATALOG_VIEWS.includes(view)) h = vDiscover();
   else if (view === "details") h = await vDetails(currentItem?.id, currentItem?.media_type);
   else if (view === "season") h = vSeasonPage();
@@ -11994,6 +12039,17 @@ document.addEventListener("click", async (e) => {
       toast(t("signedOut"), "check"); renderTop(); render(); },
     pclose: () => backFromPlayer(),
     psources: () => { if (playCtx) openCandidateSheet(); },
+    // Manual retry after every server failed: a fresh session and
+    // a fresh hunt (explicit user action, so the attempt budget
+    // and the one automatic fresh hunt both reset).
+    pretry: () => {
+      if (!playCtx) return;
+      playCtx.retriedFresh = false;
+      playCtx.terminalRecorded = false;
+      playCtx.session = newPlaySession(playCtx.item, playCtx.episode);
+      toast(t("switchingServer"), "play");
+      playCandidate(playCtx.candidates.length, { noSeamless: true });
+    },
     "bm-play": () => {
       const b = bookmarksList().find((x) => x.id === id);
       if (b) playBookmark(b);
