@@ -397,7 +397,10 @@ async function catalogSearch({ query }) {
           const matched = qtokens.filter((tok) => ttokens.includes(tok)).length;
           // An Arabic query asked in translation: a result sharing
           // no word with it is catalogue junk, not a result.
-          if (isArabicQuery && arVariants.length && !matched) continue;
+          // Every translated word must be in the title: «عسل اسود»
+          // -> "black honey" must not return every Black-* film.
+          if (isArabicQuery && arVariants.length
+              && matched < qtokens.length) continue;
           let score = matched * 10 + (matched === qtokens.length ? 15 : 0) - vi * 2;
           // Exact title beats a prefixed one ("World War III" the
           // Egyptian film over "Katt Williams: World War III"), and
@@ -2868,6 +2871,10 @@ const EGYPTIAN = [
   ["tt10151260","Sons of Rizk 2","ولاد رزق 2","2019","movie"],
   ["tt3461252","The Blue Elephant","الفيل الأزرق","2014","movie"],
   ["tt3957098","World War III","الحرب العالمية الثالثة","2014","movie"],
+  ["tt2210441","Bittersweet","عسل أسود","2010","movie"],
+  ["tt0107227","The Terrorism and the Kebab","الإرهاب والكباب","1992","movie"],
+  ["tt0382010","Ellembi","اللمبي","2002","movie"],
+  ["tt0328349","Sleepless Nights","سهر الليالي","2003","movie"],
   ["tt10443808","The Passage","الممر","2019","movie"],
   ["tt0417202","Tito","تيتو","2004","movie"],
   ["tt1459040","Ibrahim Labyad","إبراهيم الأبيض","2009","movie"],

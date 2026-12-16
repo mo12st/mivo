@@ -1931,7 +1931,12 @@
     "موسم": "season", "حلقه": "episode", "جزء": "part",
     "عوده": "return", "بدايه": "beginning", "نهايه": "end",
     "قصه": "story", "حكايه": "tale", "اغنيه": "song",
-    "رقص": "dance", "كوره": "football", "لعبه": "game" };
+    "رقص": "dance", "كوره": "football", "لعبه": "game",
+    "عسل": "honey", "سكر": "sugar", "قهوه": "coffee", "شاي": "tea",
+    "كباب": "kebab", "ارهاب": "terrorism", "سهر": "sleepless",
+    "ليالي": "nights", "صعيدي": "upper egyptian", "عماره": "building",
+    "ممر": "passage", "بدله": "suit", "ناظر": "headmaster",
+    "حديده": "station", "كيره": "kira", "جن": "gin" };
   const AR_ORDINAL_EN = { "1": ["first", "1", "i"], "2": ["second", "2", "ii"],
     "3": ["third", "3", "iii"], "4": ["fourth", "4", "iv"],
     "5": ["fifth", "5", "v"], "6": ["sixth", "6", "vi"],
@@ -1980,6 +1985,11 @@
       ? { ord: AR_ORDINAL_EN[w] }
       : AR_WORDS[w] ? { word: AR_WORDS[w] } : null).filter(Boolean);
     if (!parts.length) return [];
+    // A partial translation must not search by the one generic word
+    // it knows: «عسل اسود» with عسل untranslated searched "black"
+    // and returned 31 Black-* titles, none Egyptian. One translated
+    // word out of a multi-word title is not a query.
+    if (toks.length > 1 && parts.length < 2) return [];
     // Arabic adjective order (حرب عالمية) is English noun order
     // reversed (world war): emit both orders, catalogue order first.
     const build = (list, ordIdx) => list.map((p) =>

@@ -902,3 +902,11 @@ only. His screenshot of the running app is the proof.
   and Reload raised it again (his log: three page loads, then
   close). Probe now checks #side .nav + #top .brand, the overlay
   hides when boot completes, and it has a Continue-anyway dismiss.
+- v1.6.2: Egyptian search. «عسل اسود» returned 31 Black-* titles:
+  عسل was missing from the translation dictionary, so the query
+  degraded to "black", and partial title matches were accepted.
+  عسل أسود (tt2210441, Cinemeta country=Egypt verified, indexed as
+  "Bittersweet") plus الإرهاب والكباب/اللمبي/سهر الليالي joined the
+  Egyptian list; a one-word partial translation of a multi-word
+  Arabic title no longer searches, and translated queries require
+  every word in the result title.

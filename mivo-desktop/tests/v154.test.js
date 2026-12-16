@@ -30,7 +30,7 @@ test("Arabic query translates to catalogue English variants", () => {
   // Raw Arabic is never sent to the remote catalogue as-is when a
   // translation exists, and zero-word-match junk is dropped.
   assert.match(main, /arVariants = ORCH\?\.arabicQueryVariants/);
-  assert.match(main, /isArabicQuery && arVariants\.length && !matched/);
+  assert.match(main, /matched < qtokens\.length\) continue/); // strengthened in v1.6.2: every word must match
 });
 
 test("fullscreen belongs to the episode element, not the app window", () => {
