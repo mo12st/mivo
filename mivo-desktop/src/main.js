@@ -585,7 +585,7 @@ const STR = {
     sidebarCollapsed:"Compact navigation",sidebarCollapsedBody:"Icon-only top navigation pill, without the active label.",spoilersBody:"Blur episode descriptions you have not watched yet.",
     accent:"App icon",accentBody:"Pick the gem colour. It changes the logo and accent across Mivo and the window/taskbar icon while the app runs; the installed shortcut icon stays crimson.",accentRed:"Ruby",accentPurple:"Amethyst",accentGold:"Gold",accentBlue:"Sapphire",accentGreen:"Emerald",accentCrimson:"Crimson",accentViolet:"Violet",accentTeal:"Teal",accentAmber:"Amber",accentIvory:"Ivory",
     density:"Density",densityBody:"Compact fits more posters on screen.",densityComfortable:"Comfortable",densityCompact:"Compact",
-    reducedMotion:"Reduced motion",reducedMotionBody:"Calms animations and stops the home spotlight rotating.",gpuAccel:"GPU acceleration",gpuAccelBody:"Use the graphics card for rendering and video. Off by default for stability on older PCs; turn it on only if playback feels heavy. Applies after restarting Mivo.",gpuRestart:"GPU setting saved — restart Mivo to apply it.",rmAuto:"Match system",rmOn:"On",rmOff:"Off",
+    reducedMotion:"Reduced motion",reducedMotionBody:"Calms animations and stops the home spotlight rotating.",gpuAccel:"GPU acceleration",gpuAccelBody:"Use the graphics card for rendering and video. Off by default for stability on older PCs; turn it on only if playback feels heavy. Applies after restarting Mivo.",gpuRestart:"GPU setting saved — restart Mivo to apply it.",gpuFallback:"GPU acceleration did not start safely, so Mivo returned to software rendering.",rmAuto:"Match system",rmOn:"On",rmOff:"Off",
     spotlightRotate:"Rotate home spotlight",spotlightRotateBody:"Cycle the featured titles on Home automatically.",
     episodeOpen:"Episode opening behavior",episodeOpenBody:"How episodes and movies open. Cinematic is the dedicated player (it follows “Fullscreen when playback starts”), Watch Page embeds the player beside the episode list and recommendations, Fullscreen always opens fullscreen.",
     modeCinematic:"Cinematic",modeWatch:"Watch Page",modeFullscreen:"Fullscreen",nowPlaying:"Now playing",
@@ -618,7 +618,7 @@ const STR = {
     updateNow:"Download & install",updateLater:"Later",updateSkip:"Skip this version",
     updateDownloading:(v)=>`Downloading Mivo ${v}…`,updateExtracting:"Preparing the installer…",
     updateReady:(v)=>`Mivo ${v} is downloaded. Install now? The app will close and the installer will open.`,
-    installNow:"Install now",updateDownloadFail:"The update download failed. Check your connection and try again.",
+    installNow:"Install now",updateDownloadFail:"The update download failed. Check your connection and try again.",updateSecurityFail:"The update was blocked because its download source could not be trusted. Nothing was installed.",updateIntegrityFail:"The downloaded update failed its integrity check. Nothing was installed.",updatePreparing:(v)=>`Version ${v} is available; its verified installer is still being prepared.`,
     lastChecked:(d)=>`Last checked ${d}`,currentVersion:(v)=>`Current version ${v}`,
     rails:{"Trending Movies":"Trending Movies","Trending Series":"Trending Series",Anime:"Anime","Action Movies":"Action Movies","Drama Series":"Drama Series","Comedy Movies":"Comedy Movies","Horror Movies":"Horror Movies","Sci-Fi Movies":"Sci-Fi Movies","Thriller Movies":"Thriller Movies","Romance Movies":"Romance Movies","Animation Movies":"Animation Movies","Comedy Series":"Comedy Series","Crime Movies":"Crime Movies","Adventure Movies":"Adventure Movies","Family Movies":"Family Movies","Crime Series":"Crime Series","Horror Series":"Horror Series","Sci-Fi Series":"Sci-Fi Series","Romance Series":"Romance Series","Thriller Series":"Thriller Series"},
   },
@@ -765,7 +765,7 @@ const STR = {
     sidebarCollapsed:"تنقل مدمج",sidebarCollapsedBody:"شريط تنقل علوي بالأيقونات بس، من غير اسم القسم النشط.",spoilersBody:"تمويه وصف الحلقات اللي لسه مشاهدتهاش.",
     accent:"أيقونة التطبيق",accentBody:"اختار لون الياقوتة. بيغيّر اللوجو ولون التمييز في ميفو وأيقونة النافذة وشريط المهام أثناء التشغيل؛ أيقونة الاختصار المثبتة بتفضل قرمزية.",accentRed:"ياقوت",accentPurple:"أميثيست",accentGold:"دهبي",accentBlue:"زفير",accentGreen:"زمرد",accentCrimson:"قرمزي",accentViolet:"بنفسجي",accentTeal:"فيروزي",accentAmber:"كهرماني",accentIvory:"عاجي",
     density:"الكثافة",densityBody:"المضغوط بيحط بوسترات أكتر على الشاشة.",densityComfortable:"مريح",densityCompact:"مضغوط",
-    reducedMotion:"تقليل الحركة",reducedMotionBody:"بيهدّي الأنيميشن ويوقف تدوير واجهة الرئيسية.",gpuAccel:"تسريع كرت الشاشة",gpuAccelBody:"استخدم كرت الشاشة في العرض والفيديو. مقفول افتراضيًا لثبات الأجهزة القديمة؛ شغّله بس لو التشغيل تقيل. بيطبق بعد إعادة تشغيل Mivo.",gpuRestart:"اتحفظ إعداد كرت الشاشة — أعد تشغيل Mivo عشان يطبق.",rmAuto:"حسب النظام",rmOn:"تشغيل",rmOff:"إيقاف",
+    reducedMotion:"تقليل الحركة",reducedMotionBody:"بيهدّي الأنيميشن ويوقف تدوير واجهة الرئيسية.",gpuAccel:"تسريع كرت الشاشة",gpuAccelBody:"استخدم كرت الشاشة في العرض والفيديو. مقفول افتراضيًا لثبات الأجهزة القديمة؛ شغّله بس لو التشغيل تقيل. بيطبق بعد إعادة تشغيل Mivo.",gpuRestart:"اتحفظ إعداد كرت الشاشة — أعد تشغيل Mivo عشان يطبق.",gpuFallback:"تسريع كرت الشاشة مبدأش بأمان، فميفو رجع للعرض البرمجي.",rmAuto:"حسب النظام",rmOn:"تشغيل",rmOff:"إيقاف",
     spotlightRotate:"تدوير واجهة الرئيسية",spotlightRotateBody:"بدّل العناوين المميزة في الرئيسية تلقائيًا.",
     episodeOpen:"طريقة فتح الحلقة",episodeOpenBody:"الحلقات والأفلام بتتفتح إزاي. السينمائي هو المشغل المخصص (وبيتبع «ملء الشاشة عند بدء التشغيل»)، وصفحة المشاهدة بتحط المشغل جنب قائمة الحلقات والأعمال المشابهة، وملء الشاشة بيفتح ملء شاشة دايمًا.",
     modeCinematic:"سينمائي",modeWatch:"صفحة المشاهدة",modeFullscreen:"ملء الشاشة",nowPlaying:"بيتشغّل دلوقتي",
@@ -798,7 +798,7 @@ const STR = {
     updateNow:"نزّل وثبّت",updateLater:"بعدين",updateSkip:"تخطي النسخة دي",
     updateDownloading:(v)=>`بينزّل ميفو ${v}…`,updateExtracting:"بيجهّز المثبّت…",
     updateReady:(v)=>`ميفو ${v} اتنزّلت. تثبّت دلوقتي؟ التطبيق هيقفل والمثبّت هيفتح.`,
-    installNow:"ثبّت دلوقتي",updateDownloadFail:"تنزيل التحديث فشل. راجع الاتصال وحاول تاني.",
+    installNow:"ثبّت دلوقتي",updateDownloadFail:"تنزيل التحديث فشل. راجع الاتصال وحاول تاني.",updateSecurityFail:"التحديث اتوقف لأن مصدر التنزيل مش موثوق. مفيش حاجة اتثبتت.",updateIntegrityFail:"التحديث اللي اتنزّل فشل في فحص السلامة. مفيش حاجة اتثبتت.",updatePreparing:(v)=>`النسخة ${v} متاحة؛ المثبّت الموثّق لسه بيجهز.`,
     lastChecked:(d)=>`آخر فحص ${d}`,currentVersion:(v)=>`النسخة الحالية ${v}`,
     rails:{"Trending Movies":"أفلام رائجة","Trending Series":"مسلسلات رائجة",Anime:"أنمي","Action Movies":"أفلام أكشن","Drama Series":"مسلسلات دراما","Comedy Movies":"أفلام كوميدية","Horror Movies":"أفلام رعب","Sci-Fi Movies":"أفلام خيال علمي","Thriller Movies":"أفلام إثارة","Romance Movies":"أفلام رومانسية","Animation Movies":"أفلام رسوم متحركة","Comedy Series":"مسلسلات كوميدية","Crime Movies":"أفلام جريمة","Adventure Movies":"أفلام مغامرات","Family Movies":"أفلام عائلية","Crime Series":"مسلسلات جريمة","Horror Series":"مسلسلات رعب","Sci-Fi Series":"مسلسلات خيال علمي","Romance Series":"مسلسلات رومانسية","Thriller Series":"مسلسلات إثارة"},
   },
@@ -6728,7 +6728,8 @@ async function downloadAndInstallUpdate() {
       else { bar.style.width = (d.pct || 0) + "%";
         if (pct) pct.textContent = `${d.pct || 0}% · ${mb(d.downloaded || 0)}${d.total ? " / " + mb(d.total) : ""} MB`; }
     });
-    updateInstallerPath = await invoke("download_update", { url: info.download_url });
+    updateInstallerPath = await invoke("download_update", { url: info.download_url,
+      expectedSha256: info.sha256 || null, expectedVersion: info.latest_version });
     // The build artifact can lag the version on main while CI runs;
     // never install an installer that is not actually newer.
     const got = (updateInstallerPath.match(/Mivo[_\- ]v?([0-9]+(?:\.[0-9]+)+)/i) || [])[1];
@@ -6740,7 +6741,11 @@ async function downloadAndInstallUpdate() {
       <div class="ma"><button class="btn s" data-a="close">${esc(t("updateLater"))}</button>
       <button class="btn p" data-a="update-install">${esc(t("installNow"))}</button></div>`);
   } catch (e) {
-    closeModal(); toast(t("updateDownloadFail"), "alert");
+    closeModal();
+    const msg = String(e || "");
+    toast(t(msg.startsWith("security:") ? "updateSecurityFail"
+      : msg.startsWith("integrity:") ? "updateIntegrityFail"
+      : "updateDownloadFail"), "alert");
     logEvent("update download failed: " + e);
   } finally { try { unlisten?.(); } catch { /* gone */ } }
 }
@@ -6750,7 +6755,9 @@ function updateRow() {
   let desc = t("updatesBody");
   if (checking) desc = t("checkingUpdates");
   else if (u.status === "error") desc = t("updateFail");
-  else if (info) desc = `${info.update_available
+  else if (info) desc = `${info.update_available && !info.download_url
+      ? t("updatePreparing")(info.latest_version)
+      : info.update_available
       ? t("updateAvailable")(info.latest_version)
       : t("upToDate")(info.current_version)} · ${t("currentVersion")(info.current_version)}`
     + (u.at ? ` · ${t("lastChecked")(new Date(u.at).toLocaleString(uiLocale()))}` : "");
@@ -6985,7 +6992,12 @@ async function checkNewEpisodes(manual) {
 async function vSettings() {
   let version = "", platform = "";
   if (invoke) {
-    try { const a = await invoke("app_info"); version = a.version; platform = a.platform; }
+    try { const a = await invoke("app_info"); version = a.version; platform = a.platform;
+      if (a.gpu_fallback && settings.gpuAccel) {
+        settings.gpuAccel = false; saveSettings();
+        toast(t("gpuFallback"), "alert");
+        logEvent("gpu fallback: preference cleared after unverified trial");
+      } }
     catch { /* ignore */ }
     try { dlDirInfo = await invoke("download_get_dir"); } catch { /* keep */ }
   }

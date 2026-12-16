@@ -866,3 +866,33 @@ only. His screenshot of the running app is the proof.
   Stall, video-error and HLS-fatal paths pass their real reason.
 - Trailer extraction failures in the old log predate v1.5.3: trailers
   play in YouTube's player per his explicit correction, not extracted.
+
+
+## v1.6.0 update-pipeline audit
+- Root cause of 12:03/12:04 "untrusted host": the branch-latest
+  nightly.link artifact URL 302-redirects to GitHub Actions
+  artifact storage (productionresultssa<N>.blob.core.windows.net,
+  verified live), which the old final-host allowlist lacked.
+- Check now pins the exact successful run whose title version
+  matches main, reads that artifact's GitHub-published SHA-256,
+  and withholds the download while CI is still preparing it.
+- Download validates the initial URL (this repo only, run-pinned
+  or release asset) and EVERY redirect hop manually (HTTPS only,
+  no credentials/odd ports, loop + hop bounds, kind-scoped hosts:
+  Actions blob pattern for artifacts, release-assets/objects for
+  releases). Signed queries are never logged.
+- Downloaded bytes must match the published SHA-256 before
+  extraction; zip entries are refused if absolute/traversing;
+  installer name must carry the expected version; MZ +
+  Authenticode policy unchanged (unsigned accepted until a
+  certificate exists, signed-but-invalid always rejected).
+- One bounded retry on transient network failure only, never on
+  security/integrity rejection. UI distinguishes security /
+  integrity / connection failures.
+- GPU opt-in is a verified trial: gpu.attempt at launch,
+  gpu.verified after renderer heartbeats; an unverified trial
+  falls back to software rendering and clears the preference
+  (Settings syncs + toasts) instead of crash-looping.
+- Trailer/server-switch log lines predate v1.5.3/v1.5.9 repairs
+  (YouTube trailer per his correction; source-attempt reasons);
+  guarded by tests, not reverted.

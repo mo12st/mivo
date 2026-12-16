@@ -87,6 +87,9 @@ pub struct AppInfo {
     pub name: String,
     pub version: String,
     pub platform: String,
+    pub gpu_preference: bool,
+    pub gpu_effective: String,
+    pub gpu_fallback: bool,
 }
 
 static HOME_CACHE: Mutex<Option<HomeData>> = Mutex::new(None);
@@ -4040,10 +4043,14 @@ async fn proxy_fetch(
 
 #[tauri::command]
 fn app_info() -> AppInfo {
+    let (gpu_preference, gpu_effective, gpu_fallback) = gpu_runtime_state();
     AppInfo {
         name: "Mivo".to_string(),
         version: env!("CARGO_PKG_VERSION").to_string(),
         platform: std::env::consts::OS.to_string(),
+        gpu_preference,
+        gpu_effective,
+        gpu_fallback,
     }
 }
 
@@ -4056,6 +4063,7 @@ pub struct UpdateInfo {
     pub page_url: String,
     pub published_at: String,
     pub source: String,
+    pub sha256: String,
 }
 
 fn version_parts(v: &str) -> Vec<u64> {
@@ -4161,7 +4169,7 @@ async fn check_update() -> Result<UpdateInfo, String> {
                 let assets = rel.get("assets").and_then(|a| a.as_array());
                 let asset = assets.and_then(|a| a.iter().find(|x| {
                     let n = s(x, "name").unwrap_or_default().to_lowercase();
-                    (n.ends_with(".exe") || n.ends_with(".msi")) && n.contains("mivo")
+                    n.ends_with(".exe") && n.contains("mivo")
                 }));
                 if let Some(asset) = asset {
                     let tag = s(rel, "tag_name").unwrap_or_default();
@@ -4174,6 +4182,8 @@ async fn check_update() -> Result<UpdateInfo, String> {
                         page_url: s(rel, "html_url").unwrap_or_default(),
                         published_at: s(rel, "published_at").unwrap_or_default(),
                         source: "release".to_string(),
+                        sha256: s(asset, "digest").unwrap_or_default()
+                            .trim_start_matches("sha256:").to_lowercase(),
                     });
                 }
             }
@@ -4204,25 +4214,64 @@ async fn check_update() -> Result<UpdateInfo, String> {
     let latest = s(&conf, "version").ok_or("No version found on GitHub")?;
     let mut page = "https://github.com/mo12st/mivo/actions/workflows/mivo-desktop-windows.yml".to_string();
     let mut published = String::new();
+    let mut download_url = String::new();
+    let mut sha256 = String::new();
+    // Pin the exact successful run + artifact digest. The old
+    // branch-latest nightly URL could change between check and
+    // download (and its redirect host was not allowlisted at all:
+    // nightly.link -> productionresultssaN.blob.core.windows.net,
+    // GitHub Actions' artifact storage; that was the 12:03/12:04
+    // "untrusted host" failure). A run-pinned URL plus the digest
+    // GitHub publishes for that artifact makes the bytes verifiable.
     if let Ok(v) = update_get_json(&c,
-        "https://api.github.com/repos/mo12st/mivo/actions/workflows/mivo-desktop-windows.yml/runs?branch=main&status=success&per_page=1",
+        "https://api.github.com/repos/mo12st/mivo/actions/workflows/mivo-desktop-windows.yml/runs?branch=main&status=success&per_page=5",
         "application/vnd.github+json", 2).await {
-        if let Some(run) = v.get("workflow_runs").and_then(|r| r.as_array()).and_then(|r| r.first()) {
+        let runs = v.get("workflow_runs").and_then(|r| r.as_array())
+            .cloned().unwrap_or_default();
+        for run in &runs {
+            // Only offer a build whose own version is the version on
+            // main; while CI for a newer version is still running,
+            // the previous artifact must not pose as that update.
+            let title = s(run, "display_title").unwrap_or_default();
+            if update_title_version(&title).as_deref() != Some(latest.as_str()) {
+                continue;
+            }
+            let Some(run_id) = run.get("id").and_then(|x| x.as_u64()) else { continue };
             if let Some(u) = s(run, "html_url") { page = u; }
             published = s(run, "created_at").unwrap_or_default();
+            let artifacts_url = format!(
+                "https://api.github.com/repos/mo12st/mivo/actions/runs/{run_id}/artifacts");
+            if let Ok(av) = update_get_json(&c, &artifacts_url,
+                "application/vnd.github+json", 2).await {
+                if let Some(art) = av.get("artifacts").and_then(|a| a.as_array())
+                    .and_then(|a| a.iter().find(|x|
+                        s(x, "name").as_deref() == Some("mivo-desktop-windows")
+                        && x.get("expired").and_then(|e| e.as_bool()) != Some(true)))
+                {
+                    sha256 = s(art, "digest").unwrap_or_default()
+                        .trim_start_matches("sha256:").to_lowercase();
+                    if is_sha256_hex(&sha256) {
+                        download_url = format!(
+                            "https://nightly.link/mo12st/mivo/actions/runs/{run_id}/mivo-desktop-windows.zip");
+                    } else {
+                        sha256.clear();
+                        log_line("update",
+                            "artifact has no usable sha256 digest; download withheld");
+                    }
+                }
+            }
+            break;
         }
     }
     Ok(UpdateInfo {
         update_available: version_newer(&latest, &current),
         current_version: current,
         latest_version: latest,
-        // Direct installer download: nightly.link serves the latest
-        // successful main-branch artifact zip without GitHub auth, so
-        // the app can download + install the update itself.
-        download_url: "https://nightly.link/mo12st/mivo/workflows/mivo-desktop-windows/main/mivo-desktop-windows.zip".to_string(),
+        download_url,
         page_url: page,
         published_at: published,
         source: "build".to_string(),
+        sha256,
     })
 }
 
@@ -4291,69 +4340,283 @@ fn verify_installer(path: &std::path::Path) -> Result<(), String> {
     verify_authenticode(path)
 }
 
-/// Download the update installer inside the app (v0.8.0): streams the
-/// release .exe or the build artifact .zip to %TEMP%\MivoUpdate with
-/// progress events, extracts the NSIS setup.exe from the zip, and
-/// returns its path. Only GitHub / nightly.link URLs are accepted.
+fn is_sha256_hex(v: &str) -> bool {
+    v.len() == 64 && v.chars().all(|c| c.is_ascii_hexdigit())
+}
+
+/// Version named in a desktop commit/run title ("Desktop ... v1.6.0").
+fn update_title_version(title: &str) -> Option<String> {
+    let bytes = title.as_bytes();
+    for i in 0..bytes.len() {
+        if bytes[i] != b'v' && bytes[i] != b'V' { continue; }
+        let rest = &title[i + 1..];
+        let ver: String = rest.chars()
+            .take_while(|c| c.is_ascii_digit() || *c == '.').collect();
+        let parts: Vec<&str> = ver.trim_end_matches('.').split('.').collect();
+        if parts.len() >= 3 && parts.iter().all(|x| !x.is_empty()) {
+            return Some(parts.join("."));
+        }
+    }
+    None
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum UpdateKind { BuildArtifact, ReleaseAsset }
+
+/// Parse with reqwest's URL type and reject credentials, non-443
+/// ports and non-HTTPS (downgrade) before any host decision.
+fn parse_update_url(raw: &str) -> Result<reqwest::Url, String> {
+    let u = reqwest::Url::parse(raw)
+        .map_err(|_| "security: invalid update URL".to_string())?;
+    if u.scheme() != "https" {
+        return Err("security: update URL is not HTTPS".to_string());
+    }
+    if !u.username().is_empty() || u.password().is_some() {
+        return Err("security: update URL carries credentials".to_string());
+    }
+    if let Some(port) = u.port() {
+        if port != 443 {
+            return Err("security: update URL uses a non-standard port".to_string());
+        }
+    }
+    Ok(u)
+}
+
+/// The only initial URLs the updater will ever fetch: this repo's
+/// run-pinned Actions artifact (via nightly.link, which proxies the
+/// authenticated GitHub artifact download) or this repo's release
+/// installer. Anything else -- another repo, a lookalike host, a
+/// direct blob URL handed in by the frontend -- is refused.
+fn classify_update_url(raw: &str) -> Result<(UpdateKind, reqwest::Url), String> {
+    let u = parse_update_url(raw)?;
+    let host = u.host_str().unwrap_or_default().to_lowercase();
+    let path = u.path();
+    if host == "nightly.link" {
+        // /mo12st/mivo/actions/runs/<digits>/mivo-desktop-windows.zip
+        let seg: Vec<&str> = path.trim_matches('/').split('/').collect();
+        if seg.len() == 6 && seg[0] == "mo12st" && seg[1] == "mivo"
+            && seg[2] == "actions" && seg[3] == "runs"
+            && !seg[4].is_empty() && seg[4].chars().all(|c| c.is_ascii_digit())
+            && seg[5] == "mivo-desktop-windows.zip"
+        {
+            return Ok((UpdateKind::BuildArtifact, u));
+        }
+    }
+    if host == "github.com"
+        && path.starts_with("/mo12st/mivo/releases/download/")
+        && (path.to_lowercase().ends_with(".exe")
+            || path.to_lowercase().ends_with(".zip"))
+    {
+        return Ok((UpdateKind::ReleaseAsset, u));
+    }
+    Err(format!("security: update URL host/path not trusted ({host})"))
+}
+
+/// GitHub Actions artifact storage: productionresultssa<N> on
+/// Azure Blob (verified live 2026-12-16: nightly.link 302 ->
+/// productionresultssa3.blob.core.windows.net/actions-results/...).
+/// The numeric suffix varies per run; the prefix is GitHub's, and
+/// this is deliberately far narrower than *.blob.core.windows.net.
+fn is_actions_artifact_host(host: &str) -> bool {
+    let Some(rest) = host.strip_suffix(".blob.core.windows.net") else {
+        return false;
+    };
+    let Some(num) = rest.strip_prefix("productionresultssa") else {
+        return false;
+    };
+    !num.is_empty() && num.len() <= 4
+        && num.chars().all(|c| c.is_ascii_digit())
+}
+
+/// Validate ONE redirect destination for the given update kind.
+/// Every hop is checked before it is requested (redirects are
+/// followed manually), so a trusted first hop cannot bounce the
+/// download somewhere else.
+fn validate_update_redirect(kind: UpdateKind, raw: &str) -> Result<reqwest::Url, String> {
+    let u = parse_update_url(raw)?;
+    let host = u.host_str().unwrap_or_default().to_lowercase();
+    let path = u.path().to_lowercase();
+    let ok = match kind {
+        UpdateKind::BuildArtifact => {
+            host == "nightly.link"
+            || (is_actions_artifact_host(&host)
+                && path.starts_with("/actions-results/")
+                && path.ends_with(".zip"))
+        }
+        UpdateKind::ReleaseAsset => {
+            host == "github.com"
+            || host == "release-assets.githubusercontent.com"
+            || host == "objects.githubusercontent.com"
+        }
+    };
+    if ok { Ok(u) } else {
+        Err(format!("security: update redirected to an untrusted host ({host})"))
+    }
+}
+
+fn update_url_label(u: &reqwest::Url) -> String {
+    // Host + path only: signed query strings never reach the log.
+    format!("{}{}", u.host_str().unwrap_or("?"), u.path())
+}
+
+/// GET following redirects manually: each Location is validated
+/// against the allowlist before requesting it, loops and hop
+/// count are bounded, and the chain is logged host/path only.
+async fn update_fetch(
+    c: &reqwest::Client, kind: UpdateKind, start: reqwest::Url,
+) -> Result<reqwest::Response, String> {
+    let mut current = start;
+    let mut seen: Vec<String> = Vec::new();
+    for hop in 0..=5u32 {
+        let label = update_url_label(&current);
+        if seen.contains(&label) {
+            return Err("security: update redirect loop".to_string());
+        }
+        seen.push(label.clone());
+        let t0 = std::time::Instant::now();
+        let resp = c.get(current.clone()).send().await
+            .map_err(|e| format!("{}: {e}", update_error_category(&e.to_string())))?;
+        let status = resp.status();
+        log_line("update", &format!(
+            "download hop={hop} host={} status={} ms={}",
+            current.host_str().unwrap_or("?"), status.as_u16(),
+            t0.elapsed().as_millis()));
+        if status.is_redirection() {
+            let loc = resp.headers().get(reqwest::header::LOCATION)
+                .and_then(|v| v.to_str().ok())
+                .ok_or("security: update redirect without a destination")?;
+            let next = current.join(loc)
+                .map_err(|_| "security: invalid update redirect".to_string())?;
+            current = validate_update_redirect(kind, next.as_str())?;
+            continue;
+        }
+        return resp.error_for_status()
+            .map_err(|e| format!("http: {e}"));
+    }
+    Err("security: too many update redirects".to_string())
+}
+
+/// Download the update installer inside the app: streams the
+/// run-pinned build artifact zip (or a release installer) to
+/// %TEMP%\MivoUpdate with progress, verifies the SHA-256 GitHub
+/// published for that exact artifact/asset before extracting,
+/// then the NSIS setup.exe (MZ + Authenticode policy + expected
+/// version in its name). One bounded retry re-requests from the
+/// initial URL (fresh signed redirect) on transient network
+/// failure only -- never on a security/integrity rejection.
 #[tauri::command]
-async fn download_update(app: tauri::AppHandle, url: String) -> Result<String, String> {
+async fn download_update(
+    app: tauri::AppHandle, url: String,
+    expected_sha256: Option<String>, expected_version: Option<String>,
+) -> Result<String, String> {
+    use sha2::{Digest, Sha256};
     use std::io::Write;
     use tauri::Emitter;
-    let ok_host = ["https://github.com/", "https://nightly.link/",
-        "https://objects.githubusercontent.com/",
-        "https://release-assets.githubusercontent.com/"]
-        .iter().any(|h| url.starts_with(h));
-    if !ok_host { return Err("Update URL is not from GitHub".to_string()); }
+    let (kind, start) = classify_update_url(&url)?;
+    let expected = expected_sha256.unwrap_or_default()
+        .trim().trim_start_matches("sha256:").to_lowercase();
+    let is_zip = start.path().to_lowercase().ends_with(".zip");
+    if is_zip && !is_sha256_hex(&expected) {
+        return Err("integrity: update has no verified checksum; check for updates again".to_string());
+    }
+    if !expected.is_empty() && !is_sha256_hex(&expected) {
+        return Err("integrity: malformed update checksum".to_string());
+    }
     let dir = std::env::temp_dir().join("MivoUpdate");
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-    let is_zip = url.to_lowercase().contains(".zip");
     let file = dir.join(if is_zip { "mivo-update.zip" } else { "Mivo-setup.exe" });
     let c = reqwest::Client::builder()
         .connect_timeout(Duration::from_secs(15))
+        .read_timeout(Duration::from_secs(30))
+        .timeout(Duration::from_secs(900))
+        .redirect(reqwest::redirect::Policy::none())
         .user_agent("MivoDesktop-Updater")
         .build().map_err(|e| e.to_string())?;
-    let mut resp = c.get(&url).send().await.map_err(|e| e.to_string())?
-        .error_for_status().map_err(|e| e.to_string())?;
-    // Redirects must land on a trusted host too (GitHub release
-    // assets redirect to release-assets.githubusercontent.com).
-    let final_url = resp.url().to_string();
-    let final_ok = ["https://github.com/", "https://nightly.link/",
-        "https://objects.githubusercontent.com/",
-        "https://release-assets.githubusercontent.com/"]
-        .iter().any(|h| final_url.starts_with(h));
-    if !final_ok { return Err("Update redirected to an untrusted host".to_string()); }
-    let total = resp.content_length().unwrap_or(0);
     const MAX_UPDATE_BYTES: u64 = 500 * 1024 * 1024;
-    if total > MAX_UPDATE_BYTES {
-        return Err("Update download is unexpectedly large".to_string());
-    }
-    let mut out = std::fs::File::create(&file).map_err(|e| e.to_string())?;
-    let mut downloaded: u64 = 0;
-    let mut last_emit = std::time::Instant::now();
-    while let Some(chunk) = resp.chunk().await.map_err(|e| e.to_string())? {
-        downloaded += chunk.len() as u64;
-        if downloaded > MAX_UPDATE_BYTES {
-            return Err("Update download is unexpectedly large".to_string());
+    let mut last_err = String::new();
+    for attempt in 1..=2u32 {
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+        let fetched = update_fetch(&c, kind, start.clone()).await;
+        let mut resp = match fetched {
+            Ok(r) => r,
+            Err(e) => {
+                last_err = e;
+                log_line("update", &format!(
+                    "download attempt={attempt} failed category={}",
+                    update_error_category(&last_err)));
+                if attempt < 2 && !last_err.starts_with("security:") {
+                    tokio::time::sleep(Duration::from_millis(800)).await;
+                    continue;
+                }
+                return Err(last_err);
+            }
+        };
+        let total = resp.content_length().unwrap_or(0);
+        if total > MAX_UPDATE_BYTES {
+            return Err("security: update download is unexpectedly large".to_string());
         }
-        out.write_all(&chunk).map_err(|e| e.to_string())?;
-        if last_emit.elapsed() >= Duration::from_millis(200) {
-            last_emit = std::time::Instant::now();
-            let _ = app.emit("update-progress", UpdateProgress {
-                downloaded, total,
-                pct: if total > 0 { downloaded * 100 / total } else { 0 },
-                stage: "download".to_string() });
+        let mut out = std::fs::File::create(&file).map_err(|e| e.to_string())?;
+        let mut hasher = Sha256::new();
+        let mut downloaded: u64 = 0;
+        let mut last_emit = std::time::Instant::now();
+        let mut stream_err: Option<String> = None;
+        loop {
+            match resp.chunk().await {
+                Ok(Some(chunk)) => {
+                    downloaded += chunk.len() as u64;
+                    if downloaded > MAX_UPDATE_BYTES {
+                        return Err("security: update download is unexpectedly large".to_string());
+                    }
+                    hasher.update(&chunk);
+                    out.write_all(&chunk).map_err(|e| e.to_string())?;
+                    if last_emit.elapsed() >= Duration::from_millis(200) {
+                        last_emit = std::time::Instant::now();
+                        let _ = app.emit("update-progress", UpdateProgress {
+                            downloaded, total,
+                            pct: if total > 0 { downloaded * 100 / total } else { 0 },
+                            stage: "download".to_string() });
+                    }
+                }
+                Ok(None) => break,
+                Err(e) => { stream_err = Some(e.to_string()); break; }
+            }
         }
+        drop(out);
+        if let Some(e) = stream_err {
+            last_err = format!("{}: {e}", update_error_category(&e));
+            log_line("update", &format!(
+                "download attempt={attempt} stream failed after {downloaded} bytes category={}",
+                update_error_category(&e)));
+            if attempt < 2 {
+                tokio::time::sleep(Duration::from_millis(800)).await;
+                continue;
+            }
+            return Err(last_err);
+        }
+        if downloaded < 1_000_000 {
+            return Err("integrity: downloaded update looks incomplete".to_string());
+        }
+        if !expected.is_empty() {
+            let got = format!("{:x}", hasher.finalize());
+            if got != expected {
+                let _ = std::fs::remove_file(&file);
+                log_line("update",
+                    "download integrity check FAILED (sha256 mismatch); file deleted");
+                return Err("integrity: update checksum mismatch; nothing was installed".to_string());
+            }
+            log_line("update", &format!(
+                "download integrity ok sha256 verified bytes={downloaded} attempt={attempt}"));
+        }
+        break;
     }
-    drop(out);
-    if downloaded < 1_000_000 { return Err("Downloaded update looks incomplete".to_string()); }
     let _ = app.emit("update-progress", UpdateProgress {
-        downloaded, total: downloaded, pct: 100, stage: "extract".to_string() });
+        downloaded: 0, total: 0, pct: 100, stage: "extract".to_string() });
     if !is_zip {
         verify_installer(&file)?;
         return Ok(file.to_string_lossy().to_string());
     }
-    // Extract with PowerShell (built into Windows; no new dependency).
+    // Extract with PowerShell (built into Windows; no new
+    // dependency), refusing absolute/traversing zip entries first.
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
@@ -4361,10 +4624,14 @@ async fn download_update(app: tauri::AppHandle, url: String) -> Result<String, S
             .env("MIVO_UPDATE_ZIP", &file)
             .env("MIVO_UPDATE_DIR", &dir)
             .args(["-NoProfile", "-NonInteractive", "-Command",
-                "Expand-Archive -LiteralPath $env:MIVO_UPDATE_ZIP -DestinationPath $env:MIVO_UPDATE_DIR -Force"])
+                "Add-Type -AssemblyName System.IO.Compression.FileSystem; \
+                 $z=[IO.Compression.ZipFile]::OpenRead($env:MIVO_UPDATE_ZIP); \
+                 foreach($e in $z.Entries){ if($e.FullName -match '(^|/)\\.\\.(/|$)' -or $e.FullName -match '^[A-Za-z]:' -or $e.FullName.StartsWith('/')){ $z.Dispose(); exit 3 } }; \
+                 $z.Dispose(); \
+                 Expand-Archive -LiteralPath $env:MIVO_UPDATE_ZIP -DestinationPath $env:MIVO_UPDATE_DIR -Force"])
             .creation_flags(0x0800_0000) // CREATE_NO_WINDOW
             .status().map_err(|e| e.to_string())?;
-        if !status.success() { return Err("Could not extract the update".to_string()); }
+        if !status.success() { return Err("integrity: could not extract the update safely".to_string()); }
     }
     // Find the NSIS setup.exe (never the .msi) in the extracted tree.
     fn find_setup(dir: &std::path::Path, depth: u32) -> Option<std::path::PathBuf> {
@@ -4384,7 +4651,15 @@ async fn download_update(app: tauri::AppHandle, url: String) -> Result<String, S
         fallback
     }
     let setup = find_setup(&dir, 0)
-        .ok_or_else(|| "No installer found in the update".to_string())?;
+        .ok_or_else(|| "integrity: no installer found in the update".to_string())?;
+    if let Some(want) = expected_version.as_deref().filter(|v| !v.is_empty()) {
+        let name = setup.file_name().unwrap_or_default()
+            .to_string_lossy().to_lowercase();
+        if !name.contains(&want.to_lowercase()) {
+            return Err(format!(
+                "integrity: downloaded installer is not version {want}; nothing was installed"));
+        }
+    }
     verify_installer(&setup)?;
     Ok(setup.to_string_lossy().to_string())
 }
@@ -4531,6 +4806,19 @@ async fn render_heartbeat() {
     if n <= 10 || n % 15 == 0 {
         log_line("heartbeat", &format!("renderer alive (ping #{n})"));
     }
+    // GPU trial proof: ~10s of renderer heartbeats (ping #5 at
+    // 2s intervals) means WebView2 survived with acceleration
+    // requested; only then is the trial marked verified.
+    if n == 5 {
+        let (pref, effective, _) = gpu_runtime_state();
+        if pref && effective == "gpu-trial" {
+            let dir = mivo_data_dir();
+            let _ = std::fs::write(dir.join("gpu.verified"), "1");
+            let _ = std::fs::remove_file(dir.join("gpu.attempt"));
+            log_line("boot",
+                "gpu trial verified by renderer heartbeat; acceleration stays enabled");
+        }
+    }
 }
 
 /// Rust-side process-alive ticker. This is the discriminator
@@ -4675,6 +4963,50 @@ fn mivo_data_dir() -> std::path::PathBuf {
 fn gpu_pref_enabled() -> bool {
     mivo_data_dir().join("gpu.on").exists()
 }
+
+/// Effective GPU mode for THIS launch, decided before the webview
+/// exists. The setting alone never proves acceleration: enabling
+/// GPU starts a one-launch trial (gpu.attempt); the renderer
+/// heartbeat writes gpu.verified once it is demonstrably alive.
+/// If a later launch finds an attempt with no verification, the
+/// previous GPU launch died before proving itself, so we fall
+/// back to software rendering and clear the preference instead of
+/// crash-looping on a bad driver (his Core 2 Duo is exactly the
+/// hardware this protects). Returns (preference, effective,
+/// fell_back) for app_info / Settings sync.
+static GPU_RUNTIME: OnceLock<(bool, String, bool)> = OnceLock::new();
+fn gpu_runtime_state() -> (bool, String, bool) {
+    GPU_RUNTIME.get().cloned()
+        .unwrap_or((gpu_pref_enabled(), "unknown".to_string(), false))
+}
+fn decide_gpu_mode(env_override: bool) -> (bool, String, bool) {
+    let dir = mivo_data_dir();
+    let pref = gpu_pref_enabled();
+    if env_override {
+        return (pref, "environment-override".to_string(), false);
+    }
+    if !pref {
+        return (false, "software".to_string(), false);
+    }
+    let attempt = dir.join("gpu.attempt");
+    let verified = dir.join("gpu.verified");
+    if attempt.exists() && !verified.exists() {
+        let _ = std::fs::remove_file(dir.join("gpu.on"));
+        let _ = std::fs::remove_file(&attempt);
+        log_line("boot",
+            "gpu trial never verified (renderer heartbeat missing); falling back to software rendering and clearing the preference");
+        return (false, "software-fallback".to_string(), true);
+    }
+    if !verified.exists() {
+        let _ = std::fs::create_dir_all(&dir);
+        let _ = std::fs::write(&attempt, "1");
+        log_line("boot",
+            "gpu trial launch: acceleration requested, awaiting renderer heartbeat verification");
+        return (true, "gpu-trial".to_string(), false);
+    }
+    (true, "gpu".to_string(), false)
+}
+
 #[tauri::command]
 fn set_gpu_pref(enabled: bool) -> Result<(), String> {
     let dir = mivo_data_dir();
@@ -4682,8 +5014,14 @@ fn set_gpu_pref(enabled: bool) -> Result<(), String> {
     let flag = dir.join("gpu.on");
     if enabled {
         std::fs::write(&flag, "1").map_err(|e| e.to_string())?;
+        // A fresh opt-in is a fresh trial, even if an old GPU once
+        // verified on different drivers/hardware.
+        let _ = std::fs::remove_file(dir.join("gpu.verified"));
+        let _ = std::fs::remove_file(dir.join("gpu.attempt"));
     } else {
         let _ = std::fs::remove_file(&flag);
+        let _ = std::fs::remove_file(dir.join("gpu.verified"));
+        let _ = std::fs::remove_file(dir.join("gpu.attempt"));
     }
     log_line("boot", &format!("gpu preference saved enabled={enabled} (applies next launch)"));
     Ok(())
@@ -5052,19 +5390,26 @@ pub fn run() {
     // some drivers. Disabling GPU compositing/acceleration trades a
     // little smoothness for a renderer that stays alive. Must be set
     // before the first webview is created; respect a user override.
-    if std::env::var_os("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS").is_none()
-        && gpu_pref_enabled() {
-        // Explicit user opt-in (Settings -> Appearance). Default
-        // remains software rendering for old-hardware stability.
-        log_line("boot", "WebView2 GPU acceleration enabled by user preference");
-    } else if std::env::var_os("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS").is_none() {
+    let env_override =
+        std::env::var_os("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS").is_some();
+    let (gpu_pref, gpu_effective, gpu_fallback) = decide_gpu_mode(env_override);
+    let _ = GPU_RUNTIME.set((gpu_pref, gpu_effective.clone(), gpu_fallback));
+    log_line("boot", &format!(
+        "gpu preference={gpu_pref} effective={gpu_effective} fallback={gpu_fallback}"));
+    if env_override {
+        log_line("boot", "WebView2 browser arguments overridden by environment");
+    } else if gpu_pref {
+        // Explicit user opt-in (Settings -> Appearance): simply
+        // not forcing --disable-gpu lets WebView2 use its default
+        // GPU compositing/video decode. Default remains software
+        // rendering for old-hardware stability.
+        log_line("boot", "WebView2 GPU acceleration requested by user preference");
+    } else {
         std::env::set_var(
             "WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS",
             "--disable-gpu",
         );
         log_line("boot", "WebView2 software rendering forced (disable-gpu)");
-    } else {
-        log_line("boot", "WebView2 browser arguments overridden by environment");
     }
     // Single instance is enforced ONLY by our own rendezvous above.
     // The tauri single-instance plugin used to run as a second,
@@ -5300,6 +5645,64 @@ mod tests {
         assert_eq!(update_error_category("http status 403 Forbidden"), "http");
         assert_eq!(update_error_category("error decoding response body: expected value"), "invalid-response");
         assert_eq!(update_error_category("error sending request"), "network");
+    }
+
+    #[test]
+    fn update_initial_url_allowlist() {
+        // Run-pinned artifact + this repo's release installer only.
+        assert!(classify_update_url(
+            "https://nightly.link/mo12st/mivo/actions/runs/49792379214/mivo-desktop-windows.zip").is_ok());
+        assert!(classify_update_url(
+            "https://github.com/mo12st/mivo/releases/download/v1.6.0/Mivo_1.6.0_x64-setup.exe").is_ok());
+        for bad in [
+            // branch-latest (unpinned), other repo, lookalikes,
+            // downgrade, credentials, odd port, direct blob hand-in
+            "https://nightly.link/mo12st/mivo/workflows/mivo-desktop-windows/main/mivo-desktop-windows.zip",
+            "https://nightly.link/evil/mivo/actions/runs/1/mivo-desktop-windows.zip",
+            "https://nightly.link.evil.com/mo12st/mivo/actions/runs/1/mivo-desktop-windows.zip",
+            "https://github.com/evil/mivo/releases/download/v1/Mivo-setup.exe",
+            "http://nightly.link/mo12st/mivo/actions/runs/1/mivo-desktop-windows.zip",
+            "https://user:pass@nightly.link/mo12st/mivo/actions/runs/1/mivo-desktop-windows.zip",
+            "https://nightly.link:8443/mo12st/mivo/actions/runs/1/mivo-desktop-windows.zip",
+            "https://productionresultssa3.blob.core.windows.net/actions-results/x/y.zip?sig=z",
+        ] {
+            assert!(classify_update_url(bad).is_err(), "{bad}");
+        }
+    }
+
+    #[test]
+    fn update_redirect_allowlist() {
+        // The exact live chain that failed at 12:03/12:04.
+        assert!(validate_update_redirect(UpdateKind::BuildArtifact,
+            "https://productionresultssa3.blob.core.windows.net/actions-results/abc/artifacts/def.zip?sig=x").is_ok());
+        assert!(validate_update_redirect(UpdateKind::BuildArtifact,
+            "https://productionresultssa199.blob.core.windows.net/actions-results/abc/def.zip").is_ok());
+        for bad in [
+            "https://evil.blob.core.windows.net/actions-results/abc/def.zip",
+            "https://productionresultssa3.blob.core.windows.net.evil.com/actions-results/abc/def.zip",
+            "https://productionresultssa3.blob.core.windows.net/other/def.zip",
+            "https://productionresultssa.blob.core.windows.net/actions-results/abc/def.zip",
+            "http://productionresultssa3.blob.core.windows.net/actions-results/abc/def.zip",
+            "https://release-assets.githubusercontent.com/x.zip",
+        ] {
+            assert!(validate_update_redirect(UpdateKind::BuildArtifact, bad).is_err(), "{bad}");
+        }
+        assert!(validate_update_redirect(UpdateKind::ReleaseAsset,
+            "https://release-assets.githubusercontent.com/github-production-release-asset/1/x.exe?sig=y").is_ok());
+        assert!(validate_update_redirect(UpdateKind::ReleaseAsset,
+            "https://objects.githubusercontent.com/x.exe").is_ok());
+        assert!(validate_update_redirect(UpdateKind::ReleaseAsset,
+            "https://productionresultssa3.blob.core.windows.net/actions-results/a/b.zip").is_err());
+    }
+
+    #[test]
+    fn update_digest_and_title_version() {
+        assert!(is_sha256_hex(&"a".repeat(64)));
+        assert!(!is_sha256_hex(&"a".repeat(63)));
+        assert!(!is_sha256_hex(&"g".repeat(64)));
+        assert_eq!(update_title_version("Desktop design v1.5.7").as_deref(), Some("1.5.7"));
+        assert_eq!(update_title_version("Desktop v1.6.0: update pipeline").as_deref(), Some("1.6.0"));
+        assert_eq!(update_title_version("no version here"), None);
     }
 
     #[test]
