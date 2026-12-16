@@ -2241,7 +2241,7 @@ const artCandidates = (i, backdrop) => {
       for (const size of ["small", "medium"])
         push(`https://images.metahub.space/${kind}/${size}/${tt}/img`);
   }
-  // v1.8.30: Egyptian catalogue titles have no poster/small on
+  // v1.8.31: Egyptian catalogue titles have no poster/small on
   // metahub (measured 404 per card) — medium is their first size.
   return i.country === "Egypt"
     ? out.filter((u) => !/\/poster\/small\//.test(u)) : out;
@@ -2475,7 +2475,7 @@ const bannerArt = (i) => {
     const html = art(i, true, true);
     return soft ? html.replace('class="art"', 'class="art soft-hero"') : html;
   }
-  // v1.8.30: metahub background/medium is 1280px — stretched
+  // v1.8.31: metahub background/medium is 1280px — stretched
   // 1.13x across a 1440 window (1.5x at 1920). The details banner
   // upgrades to background/large (1920); medium stays in the
   // fallback chain if large 404s. Small still paints first.
@@ -9134,15 +9134,15 @@ function prefetchCandidates(item, episode = null, opts = {}) {
   if (!invoke || !item?.id || !allowedContent(item)
       || !settings.prefetchSources) return;
   const key = workKey(item, episode);
-  if (inflightCandidates.has(key)) return;
+  if (inflightCandidates.has(key)) return "joined";
   const memory = candidateCache.get(key);
   if (memory?.candidates?.length
       && Date.now() - (memory.at || 0) < CAND_FRESH_TTL
-      && memory.candidates.some((c) => !candidateExpired(c))) return;
+      && memory.candidates.some((c) => !candidateExpired(c))) return "memory-cache";
   const persisted = loadPersistedCandidates(item, episode);
   // Fresh cache: Play is already instant. Stale/expired cache:
   // hunt now so Play gets fresh URLs instead of expired ones.
-  if (persisted?.state === "fresh" && persisted.candidates.length) return;
+  if (persisted?.state === "fresh" && persisted.candidates.length) return "persisted-cache";
   const priority = opts.priority ?? 2;
   if (inflightCandidates.size || !playbackBufferCushion()) {
     // Intent/details (priority 2) preempts queued viewport work;
@@ -9152,9 +9152,10 @@ function prefetchCandidates(item, episode = null, opts = {}) {
         workKey(q.item, q.episode) === key)
         && viewportPrefetchQueue.length < 2)
       viewportPrefetchQueue.push({ item, episode, priority });
-    return;
+    return "queued";
   }
   collectCandidates(item, episode, { background: true }).catch(() => {});
+  return "hunting";
 }
 // Intent prefetch: hovering/focusing a Play button or episode row
 // for a beat starts its hunt before the click lands. Series cards
@@ -9525,7 +9526,13 @@ async function validatePrepared(item, episode) {
   if (readinessCtx?.key !== key) return;
   const cached = candidateCache.get(key)?.candidates || [];
   const live = inflightCandidates.get(key)?.run?.liveCandidates?.() || [];
-  const pool = visibleCandidates(cached.length ? cached : live)
+  // v1.8.31: warm persisted candidates were shown by readiness
+  // but never probed (pool only looked at memory/live), so a
+  // cached title still waited for a fresh hunt to say "ready".
+  const persisted = cached.length || live.length ? []
+    : (loadPersistedCandidates(item, episode)?.candidates || []);
+  const pool = visibleCandidates(cached.length ? cached
+    : live.length ? live : persisted)
     .filter((c) => !candidateExpired(c));
   const cand = ORCH.pickValidationCandidate(
     rankCandidates(pool, rememberedSource(item, episode), { item, episode }),
@@ -9536,6 +9543,10 @@ async function validatePrepared(item, episode) {
   prep.attempted.add(id);
   prep.validating = true; prepValidating = true;
   const gen = prep.generation;
+  const probeT0 = Date.now();
+  logEvent(`prep-probe provider=${cand.source || cand.label || "?"}`
+    + ` waitMs=${probeT0 - prep.startedAt} discovered=${pool.length}`
+    + ` gen=${gen}`);
   try {
     const probe = await withTimeout(invoke("probe_stream_size", {
       url: cand.rawUrl || cand.url, referer: cand.referer || null,
@@ -9553,6 +9564,7 @@ async function validatePrepared(item, episode) {
       prep.validated.add(id);
       prep.preparedAt = Date.now();
       logEvent(`prep-ready ms=${Date.now() - prep.startedAt}`
+        + ` probeMs=${Date.now() - probeT0}`
         + ` discovered=${pool.length} quality=${verdict.verifiedQuality || 0}`
         + ` ep=${prep.identity.season ?? "-"}x${prep.identity.episode ?? "-"}`);
     } else if (verdict.state === "invalid") {
@@ -9599,7 +9611,7 @@ function startReadiness(item, episode) {
   paintReadiness();
   if (!settings.prefetchSources) return;
   ensureHls().catch(() => {}); // engine ready before Play, not during
-  prefetchCandidates(item, episode);
+  logEvent(`prep-hunt state=${prefetchCandidates(item, episode) || "off"}`);
   validatePrepared(item, episode);
   // Subtitles wait until a stream is actually ready (or 2.5s):
   // probing ~60 languages in batches competed with the source
@@ -9619,8 +9631,22 @@ function startReadiness(item, episode) {
   clearInterval(readinessTimer);
   const t0 = Date.now();
   readinessTimer = setInterval(() => {
-    if (readinessCtx?.key !== key || !["details", "season"].includes(view)
-        || Date.now() - t0 > 90000) { clearInterval(readinessTimer); return; }
+    if (readinessCtx?.key !== key || !["details", "season"].includes(view))
+      { clearInterval(readinessTimer); return; }
+    if (Date.now() - t0 > 90000) {
+      clearInterval(readinessTimer);
+      const cands = candidateCache.get(key)?.candidates || [];
+      logEvent(`prep-timeout ms=${Date.now() - t0} stage=`
+        + (ORCH?.prepStuckStage ? ORCH.prepStuckStage({
+            validated: prep.validated.size, validating: prep.validating,
+            discovered: cands.length,
+            queued: !!queuedPrefetch
+              && workKey(queuedPrefetch.item, queuedPrefetch.episode) === key,
+            checking: !!inflightCandidates.get(key) }) : "?")
+        + ` discovered=${cands.length} gen=${prep.generation}`);
+      return;
+    }
+    drainPrefetchQueue(); // a queued prep must not wait forever
     paintReadiness();
     validatePrepared(item, episode);
     const run = inflightCandidates.get(key)?.run;
@@ -9674,10 +9700,16 @@ async function collectCandidatesInner(item, episode, run, opts = {}) {
     }
     outIndex.set(identity, out.length);
     out.push(c);
-    if (!run.firstStreamAt) run.firstStreamAt = Date.now();
+    if (!run.firstStreamAt) { run.firstStreamAt = Date.now();
+      if (readinessCtx?.key === run.key)
+        logEvent(`prep-first-candidate ms=${run.firstStreamAt - run.startedAt}`
+          + ` provider=${c.source || c.label || "?"}`); }
     run.timing?.mark("firstStream");
     wakeRace();
     run.notifyCandidates?.();
+    // v1.8.31: validate on arrival, not on the 800ms readiness
+    // poll (and never after that poll's 90s stop).
+    if (readinessCtx?.key === run.key) validatePrepared(item, episode);
   };
   lastSourceRun = run;
   const setStatus = (key, name, state, extra = {}) => {

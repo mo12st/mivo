@@ -1,4 +1,4 @@
-// v1.8.30: visual-broken report pass (measured on 1.8.26).
+// v1.8.31: visual-broken report pass (measured on 1.8.26).
 // Aspect-ratio strips and the empty hero were fixed in 1.8.28;
 // this guards what remained: banner resolution, card titles,
 // one Play action, dangling meta separators, Egyptian poster
@@ -13,10 +13,10 @@ const main = read("src/main.js");
 const css = read("src/styles.css");
 const html = read("src/index.html");
 
-test("version is 1.8.30 everywhere", () => {
-  assert.equal(JSON.parse(read("package.json")).version, "1.8.30");
-  assert.ok(read("src-tauri/Cargo.toml").includes('version = "1.8.30"'));
-  assert.equal(JSON.parse(read("src-tauri/tauri.conf.json")).version, "1.8.30");
+test("version is 1.8.31 everywhere", () => {
+  assert.equal(JSON.parse(read("package.json")).version, "1.8.31");
+  assert.ok(read("src-tauri/Cargo.toml").includes('version = "1.8.31"'));
+  assert.equal(JSON.parse(read("src-tauri/tauri.conf.json")).version, "1.8.31");
 });
 
 test("heading font is actually loaded, not just named in CSS", () => {

@@ -2141,10 +2141,26 @@
   // once at least three candidates have landed; below that the
   // hunt keeps going to the dub grace / hunt cap instead of
   // stopping before the second server arrives.
+  // v1.8.31: name the stage a slow preparation is stuck in, so
+  // the next 90s log says WHERE instead of just prep-ready ms=.
+  function prepStuckStage(s = {}) {
+    if (s.validated) return "validated";
+    if (s.validating) return "probe";
+    if ((s.discovered || 0) > 0) return "awaiting-probe";
+    if (s.queued) return "queued-behind-hunt";
+    if (s.checking) return "discovery";
+    return "no-candidate";
+  }
   function huntShouldStop({ count = 0, dubReady = true,
       elapsedMs = 0 } = {}) {
     if (!count) return false;
     if (count >= 3 && dubReady && elapsedMs >= 40) return true;
+    // v1.8.31 (90s prep): 1-2 candidates never stopped the race,
+    // so it held the single background-hunt slot to the 12s cap
+    // and queued the NEXT title's preparation behind it. The tail
+    // keeps enriching after return; 2s grace still lets a second
+    // server land and rank.
+    if (count >= 1 && dubReady && elapsedMs >= 2000) return true;
     if (!dubReady && elapsedMs >= 450) return true;
     return false;
   }
@@ -4143,7 +4159,7 @@
     stallDeadlineMs, stallProgressDeadline, firstFrameGateActive,
     clampSeekTarget, audioTrackIndexForLang,
     TTFF_STAGES, createPlaybackTiming, normalizeAnimeThemes,
-    youtubeTrailerEmbedUrl, huntShouldStop, freshHuntNew,
+    youtubeTrailerEmbedUrl, huntShouldStop, freshHuntNew, prepStuckStage,
     tvTypesMatchTitle, tvmazeSearchTitles, pickTvmazeSeason,
     sideStoryItems, ageFromDates, sanitizeCharacterAge,
     sanitizeCharacterFacts, castLookupEligible, charBioPlan,

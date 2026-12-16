@@ -2078,7 +2078,7 @@ remaining items land here, reimplemented against current main:
   behind a failing AniList CDN; derived/season entries still
   never construct from a parent tt id.
 
-## v1.8.30 — visual-broken report pass
+## v1.8.31 — visual-broken report pass
 
 Report measured on v1.8.26 (89 titles, 12 screens, ar/en). The
 aspect-ratio strips (hero thumbnails 196x10, episode stills
@@ -2103,3 +2103,7 @@ meta lines are bidi-isolated. Not done: Arabic-Indic numerals
 state redesign, Egyptian episode stills (no source data — the
 E7 placeholder stays honest), radii/font-size token audit beyond
 the measured offenders.
+
+## v1.8.31 prep bottleneck
+
+prep-ready 90421ms/discovered=1 had no stage log. Code causes: 1-2 candidates never stopped the race (12s slot hold, queueing next prep), validation only on 800ms poll stopping at 90s, warm persisted candidates never probed. Now: 2s grace stop (tail enriches), event-driven validation on candidate arrival, persisted pool probed, prep-hunt/prep-first-candidate/prep-probe/prep-timeout stage logs. Next slow log names the stage; no measured before/after until his machine.

@@ -23,7 +23,7 @@ test("item1: Reconnect Google re-runs sign-in handler in both rows", () => {
 
 test("item2: two-candidate hunt is not cut at 40ms", () => {
   assert.equal(ORCH.huntShouldStop({ count: 2, dubReady: true, elapsedMs: 40 }), false);
-  assert.equal(ORCH.huntShouldStop({ count: 2, dubReady: true, elapsedMs: 5000 }), false);
+  assert.equal(ORCH.huntShouldStop({ count: 2, dubReady: true, elapsedMs: 5000 }), true); // v1.8.31: tail enriches, slot frees
   assert.equal(ORCH.huntShouldStop({ count: 3, dubReady: true, elapsedMs: 40 }), true);
   assert.equal(ORCH.huntShouldStop({ count: 1, dubReady: false, elapsedMs: 450 }), true);
   assert.equal(ORCH.huntShouldStop({ count: 0, dubReady: true, elapsedMs: 9999 }), false);
@@ -121,9 +121,9 @@ test("item12: side stories only, empty renders nothing", () => {
   assert.ok(main.includes("sideStories.length"));
 });
 
-test("version is 1.8.30 everywhere", () => {
-  assert.strictEqual(JSON.parse(read("package.json")).version, "1.8.30");
-  assert.ok(read("src-tauri/Cargo.toml").includes('version = "1.8.30"'));
+test("version is 1.8.31 everywhere", () => {
+  assert.strictEqual(JSON.parse(read("package.json")).version, "1.8.31");
+  assert.ok(read("src-tauri/Cargo.toml").includes('version = "1.8.31"'));
   assert.strictEqual(
-    JSON.parse(read("src-tauri/tauri.conf.json")).version, "1.8.30");
+    JSON.parse(read("src-tauri/tauri.conf.json")).version, "1.8.31");
 });
