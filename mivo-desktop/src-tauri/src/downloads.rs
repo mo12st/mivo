@@ -173,9 +173,12 @@ struct WorkerEntry {
 }
 static WORKERS: Mutex<Option<HashMap<String, WorkerEntry>>> = Mutex::new(None);
 static WORKER_GEN: AtomicU64 = AtomicU64::new(0);
-/// Ids currently being deleted: start/resume/spawn refuse them so a
-/// racing resume cannot resurrect a download mid-deletion.
-static DELETING: Mutex<Option<std::collections::HashSet<String>>> = Mutex::new(None);
+/// Ids with a lifecycle operation in flight (delete/cancel awaiting
+/// the worker): start/resume/spawn refuse them so a racing resume
+/// cannot resurrect a download mid-deletion or fight a cancel that
+/// is about to clear its files. Refcounted: concurrent delete+cancel
+/// must not clear each other's guard early.
+static BUSY: Mutex<Option<HashMap<String, usize>>> = Mutex::new(None);
 
 fn worker_active(id: &str) -> bool {
     let guard = lock(&WORKERS);
@@ -184,14 +187,22 @@ fn worker_active(id: &str) -> bool {
         .map(|e| !e.state.done.load(Ordering::SeqCst))
         .unwrap_or(false)
 }
-fn is_deleting(id: &str) -> bool {
-    let guard = lock(&DELETING);
-    guard.as_ref().map(|set| set.contains(id)).unwrap_or(false)
+fn is_busy(id: &str) -> bool {
+    let guard = lock(&BUSY);
+    guard.as_ref()
+        .and_then(|m| m.get(id))
+        .map(|n| *n > 0)
+        .unwrap_or(false)
 }
-fn set_deleting(id: &str, on: bool) {
-    let mut guard = lock(&DELETING);
-    let set = guard.get_or_insert_with(std::collections::HashSet::new);
-    if on { set.insert(id.to_string()); } else { set.remove(id); }
+fn set_busy(id: &str, on: bool) {
+    let mut guard = lock(&BUSY);
+    let map = guard.get_or_insert_with(HashMap::new);
+    if on {
+        *map.entry(id.to_string()).or_insert(0) += 1;
+    } else if let Some(n) = map.get_mut(id) {
+        *n = n.saturating_sub(1);
+        if *n == 0 { map.remove(id); }
+    }
 }
 /// Take the worker handle out of the registry (awaiting it is the
 /// caller's job). Returns None when no worker ever ran / finished
@@ -1467,16 +1478,17 @@ fn spawn_decision(deleting: bool, existing_done: Option<bool>) -> SpawnDecision 
         SpawnDecision::Spawn
     }
 }
-/// Whether a finishing worker reruns for a queued resume.
-fn should_rerun(restart: bool, deleting: bool, status: Option<&str>) -> bool {
-    restart && !deleting && status == Some("queued")
+/// Whether a finishing worker reruns for a queued resume. The
+/// finishing run's finish() overwrites "queued" with paused/failed,
+/// so those statuses must still rerun when the control flag says
+/// RUN (a resume landed mid-shutdown); a later pause/cancel flips
+/// the flag and wins. Completed/cancelled never rerun.
+fn should_rerun(restart: bool, busy: bool, status: Option<&str>, ctrl_run: bool) -> bool {
+    restart && !busy && ctrl_run
+        && matches!(status, Some("queued") | Some("paused") | Some("failed"))
 }
 
 fn spawn(app: &tauri::AppHandle, id: String) {
-    if is_deleting(&id) {
-        return;
-    }
-    set_control(&id, CTRL_RUN);
     // Register state AND handle atomically under the registry lock.
     // The old shape inserted a handle-less entry, spawned, then
     // stored the handle: a delete landing in that window took the
@@ -1486,7 +1498,11 @@ fn spawn(app: &tauri::AppHandle, id: String) {
     let map = guard.get_or_insert_with(HashMap::new);
     let existing_done = map.get(&id)
         .map(|e| e.state.done.load(Ordering::SeqCst));
-    match spawn_decision(is_deleting(&id), existing_done) {
+    match spawn_decision(is_busy(&id), existing_done) {
+        // Refuse must not touch the control flag: the old shape set
+        // CTRL_RUN before this check, so a resume racing a delete
+        // overwrote the delete's CTRL_CANCEL and the worker kept
+        // downloading while deletion waited on it.
         SpawnDecision::Refuse => return,
         SpawnDecision::Restart => {
             // Worker still finishing the previous run: ask it to
@@ -1499,6 +1515,7 @@ fn spawn(app: &tauri::AppHandle, id: String) {
         }
         SpawnDecision::Spawn => {}
     }
+    set_control(&id, CTRL_RUN);
     let state = Arc::new(WorkerState {
         gen: WORKER_GEN.fetch_add(1, Ordering::SeqCst) + 1,
         done: AtomicBool::new(false),
@@ -1515,8 +1532,9 @@ fn spawn(app: &tauri::AppHandle, id: String) {
             let status = get_record(&id2).map(|r| r.status);
             let again = should_rerun(
                 state2.restart.swap(false, Ordering::SeqCst),
-                is_deleting(&id2),
-                status.as_deref());
+                is_busy(&id2),
+                status.as_deref(),
+                control_for(&id2).load(Ordering::SeqCst) == CTRL_RUN);
             if !again {
                 break;
             }
@@ -1548,6 +1566,40 @@ pub fn shutdown() {
     for id in ids {
         set_control(&id, CTRL_PAUSE);
     }
+}
+
+/// Any worker still running (not merely registered-and-done)?
+pub fn has_active_workers() -> bool {
+    let guard = lock(&WORKERS);
+    guard.as_ref()
+        .map(|m| m.values().any(|e| !e.state.done.load(Ordering::SeqCst)))
+        .unwrap_or(false)
+}
+
+/// Shutdown that actually waits: flag pause, then await every
+/// worker task (bounded). ExitRequested used to flag-and-exit in
+/// the same breath, so the process could die mid-chunk-write with
+/// the record still "downloading". Workers honour pause within
+/// ~150ms even on hung connections (controlled()), so this is
+/// normally fast; the bound only guards a wedged task, and
+/// partials stay resumable either way (next init marks paused).
+pub async fn shutdown_and_wait(timeout: Duration) {
+    shutdown();
+    let entries: Vec<WorkerEntry> = {
+        let mut guard = lock(&WORKERS);
+        guard.as_mut()
+            .map(|m| m.drain().map(|(_, e)| e).collect())
+            .unwrap_or_default()
+    };
+    let wait_all = async {
+        for mut entry in entries {
+            entry.state.restart.store(false, Ordering::SeqCst);
+            if let Some(handle) = entry.handle.take() {
+                let _ = handle.await;
+            }
+        }
+    };
+    let _ = tokio::time::timeout(timeout, wait_all).await;
 }
 
 /// Free bytes on the volume holding `path` (nearest existing
@@ -1634,8 +1686,8 @@ pub fn download_start(
     }
     let primary = sources[0].clone();
     let id = download_id(&request.item_id, request.season, request.episode);
-    if is_deleting(&id) {
-        return Err("This download is being deleted. Try again in a moment.".to_string());
+    if is_busy(&id) {
+        return Err("This download is busy (cancelling or deleting). Try again in a moment.".to_string());
     }
     ensure_free_space()?;
     if let Some(existing) = get_record(&id) {
@@ -1789,8 +1841,8 @@ pub fn download_pause(app: tauri::AppHandle, id: String) -> Result<DownloadRecor
 #[tauri::command]
 pub fn download_resume(app: tauri::AppHandle, id: String) -> Result<DownloadRecord, String> {
     init(&app);
-    if is_deleting(&id) {
-        return Err("This download is being deleted. Try again in a moment.".to_string());
+    if is_busy(&id) {
+        return Err("This download is busy (cancelling or deleting). Try again in a moment.".to_string());
     }
     let rec = get_record(&id).ok_or("Download not found")?;
     if rec.status == "completed" || rec.status == "downloading" || rec.status == "queued" {
@@ -1808,6 +1860,17 @@ pub fn download_resume(app: tauri::AppHandle, id: String) -> Result<DownloadReco
 #[tauri::command]
 pub async fn download_cancel(app: tauri::AppHandle, id: String) -> Result<DownloadRecord, String> {
     init(&app);
+    // Busy guard for the whole cancel: a resume landing during the
+    // worker await below would spawn a fresh run that this cancel
+    // then clears files under / marks cancelled.
+    set_busy(&id, true);
+    let out = download_cancel_inner(&app, &id).await;
+    set_busy(&id, false);
+    out
+}
+
+async fn download_cancel_inner(app: &tauri::AppHandle, id: &str) -> Result<DownloadRecord, String> {
+    let id = id.to_string();
     let rec = get_record(&id).ok_or("Download not found")?;
     if lifecycle_allows(&rec.status, "cancel") || worker_active(&id) {
         // Await the actual task: it removes partial files and
@@ -1834,7 +1897,7 @@ pub async fn download_cancel(app: tauri::AppHandle, id: String) -> Result<Downlo
         r.eta_secs = None;
     })
     .ok_or("Download not found")?;
-    emit(&app, &rec);
+    emit(app, &rec);
     Ok(rec)
 }
 
@@ -1844,7 +1907,7 @@ pub async fn download_delete(app: tauri::AppHandle, id: String) -> Result<(), St
     let rec = get_record(&id).ok_or("Download not found")?;
     // Tombstone first: a racing start/resume/spawn during the await
     // below must not resurrect this download.
-    set_deleting(&id, true);
+    set_busy(&id, true);
     // Await the actual worker task (however long its current chunk
     // takes) — deleting under a live worker let it recreate files
     // and records after deletion.
@@ -1874,7 +1937,7 @@ pub async fn download_delete(app: tauri::AppHandle, id: String) -> Result<(), St
         }
     }
     save_index();
-    set_deleting(&id, false);
+    set_busy(&id, false);
     Ok(())
 }
 
@@ -2105,12 +2168,19 @@ mod lifecycle_tests {
         // Worker done or absent: fresh spawn.
         assert_eq!(spawn_decision(false, Some(true)), SpawnDecision::Spawn);
         assert_eq!(spawn_decision(false, None), SpawnDecision::Spawn);
-        // Rerun only for a queued resume, never mid-deletion.
-        assert!(should_rerun(true, false, Some("queued")));
-        assert!(!should_rerun(true, true, Some("queued")));
-        assert!(!should_rerun(true, false, Some("paused")));
-        assert!(!should_rerun(false, false, Some("queued")));
-        assert!(!should_rerun(true, false, None));
+        // Rerun for a resume that landed mid-shutdown: finish()
+        // overwrote "queued" with paused/failed, control says RUN.
+        assert!(should_rerun(true, false, Some("queued"), true));
+        assert!(should_rerun(true, false, Some("paused"), true));
+        assert!(should_rerun(true, false, Some("failed"), true));
+        // Never mid-delete/cancel, never after a later pause/cancel
+        // (control flag flipped), never completed/cancelled.
+        assert!(!should_rerun(true, true, Some("queued"), true));
+        assert!(!should_rerun(true, false, Some("paused"), false));
+        assert!(!should_rerun(true, false, Some("completed"), true));
+        assert!(!should_rerun(true, false, Some("cancelled"), true));
+        assert!(!should_rerun(false, false, Some("queued"), true));
+        assert!(!should_rerun(true, false, None, true));
     }
 
     #[test]
@@ -2136,6 +2206,92 @@ mod lifecycle_tests {
         let out = tauri::async_runtime::block_on(
             controlled(&ctrl, async { 42 }));
         assert_eq!(out, Ok(42));
+    }
+
+    /// Register a fake worker in the real registry: it "downloads"
+    /// (writes a file after a delay) unless its control flag stops
+    /// it first, exactly like run_file/run_hls via controlled().
+    fn fake_worker(id: &str, dest: PathBuf) -> Arc<AtomicU8> {
+        let ctrl = control_for(id);
+        ctrl.store(CTRL_RUN, Ordering::SeqCst);
+        let state = Arc::new(WorkerState {
+            gen: WORKER_GEN.fetch_add(1, Ordering::SeqCst) + 1,
+            done: AtomicBool::new(false),
+            restart: AtomicBool::new(false),
+        });
+        let c2 = ctrl.clone();
+        let st2 = state.clone();
+        let handle = tauri::async_runtime::spawn(async move {
+            let out = controlled(&c2,
+                tokio::time::sleep(Duration::from_millis(400))).await;
+            if out.is_ok() {
+                let _ = std::fs::write(&dest, b"bytes");
+            }
+            st2.done.store(true, Ordering::SeqCst);
+        });
+        let mut guard = lock(&WORKERS);
+        guard.get_or_insert_with(HashMap::new)
+            .insert(id.to_string(), WorkerEntry { state, handle: Some(handle) });
+        ctrl
+    }
+
+    #[test]
+    fn busy_guard_is_refcounted() {
+        // Concurrent delete+cancel: first finisher must not clear
+        // the other's guard.
+        let id = "test-busy-refcount";
+        set_busy(id, true);
+        set_busy(id, true);
+        set_busy(id, false);
+        assert!(is_busy(id));
+        set_busy(id, false);
+        assert!(!is_busy(id));
+    }
+
+    #[test]
+    fn delete_await_worker_never_recreates_files() {
+        // Integration: worker mid-"download", delete path stops and
+        // awaits it, folder removed — nothing recreates afterwards.
+        let dir = std::env::temp_dir()
+            .join(format!("mivo-test-del-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let id = "test-delete-await";
+        set_busy(id, true);
+        let _ctrl = fake_worker(id, dir.join("video.mp4"));
+        assert!(worker_active(id));
+        tauri::async_runtime::block_on(stop_and_await_worker(id));
+        assert!(!worker_active(id));
+        std::fs::remove_dir_all(&dir).unwrap();
+        set_busy(id, false);
+        std::thread::sleep(Duration::from_millis(500));
+        assert!(!dir.exists(), "deleted folder was recreated");
+    }
+
+    #[test]
+    fn shutdown_waits_for_workers_and_pauses() {
+        // Integration: shutdown_and_wait must not return while the
+        // worker is still alive, and must flag pause (resumable),
+        // never cancel.
+        let dir = std::env::temp_dir()
+            .join(format!("mivo-test-shutdown-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let id = "test-shutdown-wait";
+        let ctrl = fake_worker(id, dir.join("video.mp4"));
+        assert!(has_active_workers());
+        let started = Instant::now();
+        tauri::async_runtime::block_on(
+            shutdown_and_wait(Duration::from_secs(5)));
+        assert_eq!(ctrl.load(Ordering::SeqCst), CTRL_PAUSE);
+        assert!(!has_active_workers());
+        // Paused before its write landed: partial state preserved
+        // (no fake completion), and we did not block for the full
+        // worker duration either — pause is honoured promptly.
+        assert!(!dir.join("video.mp4").exists());
+        assert!(started.elapsed() < Duration::from_secs(2),
+            "shutdown wait took {:?}", started.elapsed());
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

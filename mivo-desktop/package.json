@@ -9,8 +9,8 @@
     "build": "tauri build",
     "dev": "tauri dev",
     "tauri": "tauri",
-    "test": "node --test tests/orchestrator.test.js tests/reliability.test.js",
+    "test": "node --test tests/orchestrator.test.js tests/reliability.test.js tests/integration.test.js",
     "prebuild": "npm test && cargo test --manifest-path src-tauri/Cargo.toml"
   },
-  "version": "1.4.2"
+  "version": "1.4.3"
 }

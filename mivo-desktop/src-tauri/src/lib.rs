@@ -4639,6 +4639,10 @@ const SINGLE_INSTANCE_PORTS: [u16; 5] = [47829, 47830, 47831, 47832, 47833];
 static APP_HANDLE: std::sync::OnceLock<tauri::AppHandle> = std::sync::OnceLock::new();
 static USER_CLOSE_REQUESTED: std::sync::atomic::AtomicBool =
     std::sync::atomic::AtomicBool::new(false);
+/// Exit is deferred once while download workers pause safely;
+/// the re-issued exit after the wait must be allowed through.
+static EXIT_WAIT_DONE: std::sync::atomic::AtomicBool =
+    std::sync::atomic::AtomicBool::new(false);
 
 /// Ask a rendezvous port whether a live Mivo holds it. Only an
 /// exact MIVO_OK reply counts; an unrelated process holding the
@@ -4849,7 +4853,27 @@ pub fn run() {
             let user_close = USER_CLOSE_REQUESTED.load(std::sync::atomic::Ordering::SeqCst);
             log_line("boot", &format!(
                 "exit requested code={code:?} early={early} user_close={user_close}"));
-            if !early || user_close {
+            if (!early || user_close)
+                && downloads::has_active_workers()
+                && !EXIT_WAIT_DONE.load(std::sync::atomic::Ordering::SeqCst)
+            {
+                // Defer exit until download workers have actually
+                // paused (bounded wait, off the UI thread): flagging
+                // pause and exiting in the same breath could kill
+                // the process mid-chunk-write. Partials stay
+                // resumable; the re-issued exit passes the gate.
+                api.prevent_exit();
+                EXIT_WAIT_DONE.store(true, std::sync::atomic::Ordering::SeqCst);
+                log_line("boot", "exit deferred: pausing download workers");
+                let handle = app.clone();
+                let exit_code = code.unwrap_or(0);
+                tauri::async_runtime::spawn(async move {
+                    downloads::shutdown_and_wait(
+                        std::time::Duration::from_secs(5)).await;
+                    log_line("boot", "download workers paused; exiting");
+                    handle.exit(exit_code);
+                });
+            } else if !early || user_close {
                 downloads::shutdown();
             }
             if early && !user_close {

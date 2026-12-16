@@ -361,3 +361,37 @@ HLS segment downloads remain sequential.
   and committing lockfiles remains open, as does adding explicit
   test steps to the workflow file itself (cannot be
   snapshot-pushed).
+
+## v1.4.3 — integration testing & final stability
+
+- Download lifecycle races found by integration review, fixed:
+  `spawn()` set CTRL_RUN before the busy check, so a resume racing
+  a delete overwrote the delete's CTRL_CANCEL and the worker kept
+  downloading while deletion waited; the flag is now set only
+  after the spawn decision, under the registry lock. Cancel now
+  holds the same refcounted busy guard as delete for its whole
+  worker await (a resume mid-cancel could spawn a run the cancel
+  then cleared files under). Resume-during-shutdown: the
+  finishing run's `finish()` overwrote "queued" with paused/failed
+  and `should_rerun` then refused, losing the resume; it now
+  reruns when the control flag says RUN (a later pause/cancel
+  flips the flag and wins), never for completed/cancelled.
+- App shutdown waits: ExitRequested defers exit (prevent_exit,
+  off the UI thread) until download workers have actually paused
+  via `shutdown_and_wait` (5s bound), then re-issues the exit.
+  Previously it flagged pause and exited in the same breath,
+  risking death mid-chunk-write. Partials stay resumable.
+- Integration tests: `tests/integration.test.js` wires sessions +
+  discovery + PlaybackSession failover + HLS loader the way
+  main.js does (episode switch/close/replay/next-episode late
+  hunts never apply; bounded failover preserves position; HLS
+  timeout then retry). Rust tests register fake workers in the
+  real registry: delete-await never recreates files,
+  shutdown_and_wait pauses promptly and waits, busy refcount.
+- Security re-audit: CSP local-only scripts (unsafe-inline kept
+  for inline onerror handlers — defense-in-depth item), IPC
+  capabilities minimal, open_external allowlisted, updater host
+  allowlist + PE check (unsigned builds remain the known open
+  item), embedded Google desktop OAuth client unchanged by
+  design (one-click sign-in; desktop client secret is not a
+  confidential credential in Google's model).
