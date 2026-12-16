@@ -917,6 +917,50 @@ pub struct ProviderStream {
     /// as Referer, so the frontend plays these through the local
     /// mivo-stream proxy which replays it.
     pub referer: Option<String>,
+    /// Canonical per-stream request context (v1.8.10): allowlisted
+    /// non-sensitive headers only (Origin/User-Agent/
+    /// Accept-Language/X-Requested-With). Cookie/Authorization
+    /// never enter this contract, the proxy URL or any log.
+    #[serde(default)]
+    pub headers: std::collections::BTreeMap<String, String>,
+}
+
+/// Same allowlist as orchestrator.js sanitizeStreamHeaders,
+/// enforced again in Rust so no caller can smuggle credentials
+/// or header injection through the local proxy.
+fn sanitize_stream_headers(
+    raw: &std::collections::BTreeMap<String, String>,
+) -> std::collections::BTreeMap<String, String> {
+    let mut out = std::collections::BTreeMap::new();
+    for (k, v) in raw {
+        let name = match k.to_ascii_lowercase().as_str() {
+            "origin" => "Origin",
+            "user-agent" => "User-Agent",
+            "accept-language" => "Accept-Language",
+            "x-requested-with" => "X-Requested-With",
+            _ => continue,
+        };
+        let value: String = v.chars()
+            .filter(|c| *c != '\r' && *c != '\n' && *c != '\0')
+            .take(512).collect();
+        let value = value.trim().to_string();
+        if value.is_empty() { continue; }
+        if name == "Origin" {
+            if !is_public_http_url(&value) { continue; }
+            let origin = value.split('/').take(3)
+                .collect::<Vec<_>>().join("/");
+            out.insert(name.to_string(), origin);
+        } else {
+            out.insert(name.to_string(), value);
+        }
+    }
+    out
+}
+fn parse_proxy_headers(raw: &str) -> std::collections::BTreeMap<String, String> {
+    if raw.is_empty() { return Default::default(); }
+    let parsed: std::collections::BTreeMap<String, String> =
+        serde_json::from_str(raw).unwrap_or_default();
+    sanitize_stream_headers(&parsed)
 }
 
 
@@ -1709,6 +1753,7 @@ fn extract_streams(html: &str, base: &str, internal: &str) -> Vec<ProviderStream
                     url,
                     kind: kind.to_string(),
                     referer: None,
+                    headers: Default::default(),
                 });
             }
         }
@@ -2084,6 +2129,7 @@ fn resolve_embed<'a>(
                             url: v,
                             kind: "direct".to_string(),
                             referer: Some(url.to_string()),
+                            headers: Default::default(),
                         });
                     } else if v.starts_with("http") {
                         let mut sub = resolve_embed(&v, internal, Some(url), depth + 1, visited).await;
@@ -2514,6 +2560,10 @@ fn direct_stream(internal: &str, name: &str, url: String,
         url,
         kind: "direct".to_string(),
         referer: Some(referer.to_string()),
+        headers: sanitize_stream_headers(&std::collections::BTreeMap::from([
+            ("Origin".to_string(),
+             referer.split('/').take(3).collect::<Vec<_>>().join("/")),
+        ])),
     }
 }
 
@@ -3007,6 +3057,7 @@ fn zoko_streams(html: &str, page_url: &str, internal: &str) -> Vec<ProviderStrea
                     url: v,
                     kind: "direct".to_string(),
                     referer: Some(page_url.to_string()),
+                    headers: Default::default(),
                 });
             }
         }
@@ -4389,14 +4440,27 @@ async fn download_subtitle_free(url: String, encoding: Option<String>) -> Result
 // playlists and keys also come through the proxy.
 
 fn proxy_url(stream: &str, referer: &str) -> String {
-    format!(
+    proxy_url_h(stream, referer, &Default::default())
+}
+fn proxy_url_h(stream: &str, referer: &str,
+    headers: &std::collections::BTreeMap<String, String>) -> String {
+    let mut out = format!(
         "http://mivo-stream.localhost/?u={}&r={}",
-        url_encode(stream),
-        url_encode(referer)
-    )
+        url_encode(stream), url_encode(referer));
+    let clean = sanitize_stream_headers(headers);
+    if !clean.is_empty() {
+        out.push_str(&format!("&h={}",
+            url_encode(&serde_json::to_string(&clean)
+                .unwrap_or_default())));
+    }
+    out
 }
 
 fn rewrite_playlist(text: &str, playlist_url: &str, referer: &str) -> String {
+    rewrite_playlist_h(text, playlist_url, referer, &Default::default())
+}
+fn rewrite_playlist_h(text: &str, playlist_url: &str, referer: &str,
+    headers: &std::collections::BTreeMap<String, String>) -> String {
     let mut out = String::with_capacity(text.len() + 1024);
     // Buffer #EXTINF so ad segments (ad-host/preroll URLs) can be
     // dropped together with their duration line.
@@ -4419,7 +4483,7 @@ fn rewrite_playlist(text: &str, playlist_url: &str, referer: &str) -> String {
                         Some(j) => {
                             let uri = &after[..j];
                             if let Some(abs) = absolutize(playlist_url, uri) {
-                                rebuilt.push_str(&proxy_url(&abs, referer));
+                                rebuilt.push_str(&proxy_url_h(&abs, referer, headers));
                             } else {
                                 rebuilt.push_str(uri);
                             }
@@ -4453,7 +4517,7 @@ fn rewrite_playlist(text: &str, playlist_url: &str, referer: &str) -> String {
             out.push('\n');
         }
         match abs {
-            Some(abs) => out.push_str(&proxy_url(&abs, referer)),
+            Some(abs) => out.push_str(&proxy_url_h(&abs, referer, headers)),
             None => out.push_str(trimmed),
         }
         out.push('\n');
@@ -4606,6 +4670,11 @@ fn classify_proxy_body(bytes: &[u8]) -> Option<&'static str> {
     if t.starts_with('{') || t.starts_with('[') {
         return Some("invalid-response");
     }
+    // DASH: no DASH engine in this player, so an MPD (valid or
+    // malformed) is unsupported-manifest, never dressed as video.
+    if t.contains("<mpd") {
+        return Some("unsupported-manifest");
+    }
     None
 }
 fn effective_media_type<'a>(upstream: &'a str, bytes: &[u8],
@@ -4639,6 +4708,14 @@ async fn proxy_fetch(
     referer: &str,
     range: Option<String>,
 ) -> Result<(u16, Vec<(String, String)>, Vec<u8>), String> {
+    proxy_fetch_h(stream, referer, range, &Default::default()).await
+}
+async fn proxy_fetch_h(
+    stream: &str,
+    referer: &str,
+    range: Option<String>,
+    stream_headers: &std::collections::BTreeMap<String, String>,
+) -> Result<(u16, Vec<(String, String)>, Vec<u8>), String> {
     // Stream URLs come from providers, not the user: public hosts
     // only (no loopback/private SSRF through the local protocol).
     if !is_public_http_url(stream) {
@@ -4653,6 +4730,12 @@ async fn proxy_fetch(
         // Origin matching the referer page, as a browser would send.
         let scheme = if referer.starts_with("http://") { "http" } else { "https" };
         req = req.header("Origin", format!("{scheme}://{}", host_of(referer)));
+    }
+    // Explicit per-stream context (allowlisted in Rust): an
+    // Origin/User-Agent the extractor/add-on declared wins over
+    // the referer-derived defaults above.
+    for (name, value) in sanitize_stream_headers(stream_headers) {
+        req = req.header(name.as_str(), value.as_str());
     }
     if let Some(r) = range.as_deref() {
         req = req.header("Range", r);
@@ -4753,7 +4836,8 @@ async fn proxy_fetch(
     let is_playlist = looks_playlist || bytes.starts_with(b"#EXTM3U");
     if is_playlist && status < 400 {
         let text = String::from_utf8_lossy(&bytes);
-        let rewritten = rewrite_playlist(&text, stream, referer);
+        let rewritten = rewrite_playlist_h(&text, stream, referer,
+            stream_headers);
         headers.push((
             "Content-Type".to_string(),
             "application/vnd.apple.mpegurl".to_string(),
@@ -6211,6 +6295,8 @@ pub fn run() {
             let query = uri.split('?').nth(1).unwrap_or("").to_string();
             let stream = query_param(&query, "u").unwrap_or_default();
             let referer = query_param(&query, "r").unwrap_or_default();
+            let stream_headers = parse_proxy_headers(
+                &query_param(&query, "h").unwrap_or_default());
             let local_id = query_param(&query, "f").unwrap_or_default();
             let local_file = query_param(&query, "file").unwrap_or_default();
             let range = request
@@ -6221,7 +6307,8 @@ pub fn run() {
             tauri::async_runtime::spawn(async move {
                 let (status, headers, body) = if !local_id.is_empty() {
                     downloads::serve_local(&local_id, &local_file, range)
-                } else { match proxy_fetch(&stream, &referer, range).await {
+                } else { match proxy_fetch_h(&stream, &referer, range,
+                    &stream_headers).await {
                     Ok(x) => x,
                     Err(e) => (502, vec![("Content-Type".to_string(), "text/plain".to_string())], e.into_bytes()),
                 } };
@@ -6575,6 +6662,39 @@ mod tests {
         assert_eq!(effective_media_type("application/vnd.apple.mpegurl",
             b"#EXTM3U", "https://cdn.example/master.m3u8"),
             Some("text/plain"));
+        // v1.8.10: DASH manifests are unsupported-manifest, and
+        // the header allowlist drops credentials/injection.
+        assert_eq!(classify_proxy_body(
+            b"<?xml version=\"1.0\"?><MPD><AdaptationSet/></MPD>"),
+            Some("unsupported-manifest"));
+        let raw = std::collections::BTreeMap::from([
+            ("Origin".to_string(), "https://site.example/watch".to_string()),
+            ("Cookie".to_string(), "session=secret".to_string()),
+            ("Authorization".to_string(), "Bearer x".to_string()),
+            ("User-Agent".to_string(), "UA\r\nInjected: 1".to_string()),
+            ("Host".to_string(), "evil.example".to_string()),
+        ]);
+        let clean = sanitize_stream_headers(&raw);
+        assert_eq!(clean.get("Origin").map(String::as_str),
+            Some("https://site.example"));
+        assert!(!clean.contains_key("Cookie"));
+        assert!(!clean.contains_key("Authorization"));
+        assert!(!clean.contains_key("Host"));
+        assert!(!clean["User-Agent"].contains('\n'));
+        let url = proxy_url_h("https://cdn.example/v.m3u8",
+            "https://site.example/watch", &raw);
+        assert!(url.contains("&h=") && !url.contains("secret"));
+        let parsed = parse_proxy_headers(
+            &query_param(url.split('?').nth(1).unwrap(), "h")
+                .unwrap_or_default());
+        assert_eq!(parsed.get("Origin").map(String::as_str),
+            Some("https://site.example"));
+        // Playlist segments/keys inherit the same context.
+        let pl = rewrite_playlist_h(
+            "#EXTM3U\n#EXTINF:4,\nseg1.ts\n",
+            "https://cdn.example/master.m3u8",
+            "https://site.example/watch", &raw);
+        assert!(pl.contains("seg1.ts") && pl.contains("&h="));
     }
 
 

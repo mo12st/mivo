@@ -1549,3 +1549,35 @@ JS (bounded by Rust timeouts; generation guard discards results),
 per-stream headers beyond Referer/Origin and provider cookie
 sessions remain unimplemented, and playback success is proven
 only on his PC via ttff/source-attempt lines.
+
+## v1.8.10 Radical source rebuild (on v1.8.9 unified pipeline)
+
+Root causes closed in this phase: per-stream request context was
+dropped between provider/add-on and player (only Referer
+survived), DASH was classified by extension alone, and the
+Sources sheet showed no live engine state. Canonical contract:
+ProviderStream.headers + normalizeSource headers/referer/
+extractorId/validationState, one allowlist enforced in JS
+(sanitizeStreamHeaders) and Rust (sanitize_stream_headers) --
+Origin/User-Agent/Accept-Language/X-Requested-With only;
+Cookie/Authorization/Host never enter the candidate, the proxy
+URL (h= param), the cache or any log. Add-on
+behaviorHints.proxyHeaders.request and extractor Origin now
+reach the Rust proxy and are inherited by HLS segments/keys via
+rewrite_playlist_h; explicit Origin wins over referer-derived.
+Header context (origin host + header names, never values) is
+part of sourceIdentity, so same-path/different-Origin sources
+stay distinct while re-signed duplicates collapse. DASH:
+validateDashManifest requires a real MPD with
+AdaptationSet/Representation; valid or malformed, it is
+unsupported-manifest for this player (no DASH engine), in JS
+classifyStreamResponse (manifestValid evidence) and the Rust
+proxy body classifier. Sources UI: live overview counts
+(checking vs ready groups) with per-group state, and candidate
+rows carry a candidateState dot (playing/recommended/
+discovered/expired/failed) -- an untested source is never shown
+as working. Honest limits: provider cookie sessions remain
+unimplemented by design (credentials must not ride proxy URLs;
+a Rust-side session store is the safe future path), DASH does
+not play, and playback proof remains his PC via
+ttff/source-attempt/stream-classification lines.

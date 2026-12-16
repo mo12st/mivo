@@ -481,6 +481,13 @@ input[type=range]{accent-color:var(--red);width:180px}
 .qbadge{flex:none;background:var(--red);color:#fff;font-weight:800;font-size:11px;border-radius:6px;padding:2px 7px}
 .tbadge{flex:none;background:rgba(255,255,255,.12);font-weight:700;font-size:11px;border-radius:6px;padding:2px 7px}
 .src-note{color:var(--muted);font-size:13px}
+.src-overview{margin:-8px 0 4px;font-variant-numeric:tabular-nums}
+.src-group[data-state="checking"] h4{opacity:.65}
+.src-group[data-state="failed"] h4,.src-group[data-state="empty"] h4{opacity:.5}
+.src-state{display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--muted);margin-inline-end:6px;vertical-align:middle}
+.src-state[data-state="playing"]{background:#3fb96f}
+.src-state[data-state="recommended"]{background:var(--accent,#f04452)}
+.src-state[data-state="failed"],.src-state[data-state="expired"]{background:#d9534f}
 .src-actions{display:flex;gap:10px;flex-wrap:wrap;margin-top:16px}
 .addsrc{display:flex;gap:10px;flex-wrap:wrap}
 .addsrc input{flex:1;min-width:260px}

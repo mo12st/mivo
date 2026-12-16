@@ -1718,11 +1718,19 @@ const embedUrl = (srv, item, episode) => { const id = imdbIdOf(item) || item.id;
 // Extracted streams sit behind CDN Referer/CORS checks: play them
 // through the Rust mivo-stream proxy, which replays the Referer and
 // rewrites HLS playlists. Just the video, in Mivo's own player.
-const proxyStreamUrl = (url, referer) => referer
-  ? `http://mivo-stream.localhost/?u=${encodeURIComponent(url)}&r=${encodeURIComponent(referer)}`
-  : url;
+const proxyStreamUrl = (url, referer, headers) => {
+  const clean = ORCH?.sanitizeStreamHeaders
+    ? ORCH.sanitizeStreamHeaders(headers) : {};
+  if (!referer && !Object.keys(clean).length) return url;
+  let out = `http://mivo-stream.localhost/?u=${encodeURIComponent(url)}`;
+  if (referer) out += `&r=${encodeURIComponent(referer)}`;
+  if (Object.keys(clean).length)
+    out += `&h=${encodeURIComponent(JSON.stringify(clean))}`;
+  return out;
+};
 const directCandidate = (l, extra = {}) => ({
-  url: proxyStreamUrl(l.url, l.referer), rawUrl: l.url, kind: "direct",
+  url: proxyStreamUrl(l.url, l.referer, l.headers), rawUrl: l.url,
+  headers: l.headers || null, kind: "direct",
   hls: /\.m3u8(\?|$)/i.test(l.url), quality: l.quality, name: l.name, referer: l.referer || null,
   // Real track metadata when the provider supplies it; normalized
   // in rankedNow, never invented when absent.
@@ -7883,8 +7891,16 @@ function streamRow(st) {
   const title = (st.title || st.name || "Stream").split("\n")[0];
   const sub = [st.name && st.title ? st.name.split("\n")[0] : "", size].filter(Boolean).join(" · ");
   const badges = `${q ? `<span class="qbadge">${esc(q)}</span>` : ""}${!st.url && st.infoHash ? `<span class="tbadge">${t("torrent")}</span>` : ""}`;
-  if (st.url && /^https?:\/\//i.test(st.url))
+  if (st.url && /^https?:\/\//i.test(st.url)) {
+    const reqH = st.behaviorHints?.proxyHeaders?.request || {};
+    const referer = reqH.Referer || reqH.referer || null;
+    if (referer || Object.keys(reqH).length) {
+      st = { ...st, rawUrl: st.url, referer, headers: reqH,
+        url: proxyStreamUrl(st.url, referer, reqH) };
+      streamPool[idx] = st;
+    }
     return `<button class="stream" data-a="stream" data-i="${idx}">${ic("play")}<span class="stx"><b>${esc(title)}</b>${sub ? `<small>${esc(sub)}</small>` : ""}</span>${badges}</button>`;
+  }
   if (st.infoHash) {
     const magnet = `magnet:?xt=urn:btih:${encodeURIComponent(st.infoHash)}${st.fileIdx != null ? `&so=${st.fileIdx}` : ""}`;
     return `<a class="stream" href="${esc(magnet)}" target="_blank" rel="noreferrer">${ic("download")}<span class="stx"><b>${esc(title)}</b><small>${esc(sub ? sub + " · " : "")}${t("openMagnet")}</small></span>${badges}</a>`;
@@ -7903,6 +7919,7 @@ async function openSources(item, episode = null) {
   const streamId = episode ? (episode.id || `${item.id}:${episode.season}:${episode.episode}`) : item.id;
   const titleLine = esc(item.title) + (episode ? ` · S${episode.season} E${episode.episode}` : "");
   modal(`<h3>${t("chooseSource")}</h3><p>${titleLine}</p>
+    <p class="src-note src-overview" id="src-overview" role="status"></p>
     <div id="src-body">
     ${settings.streamUrl ? `<div class="src-group"><h4>${t("customStreamRow")}</h4>
       <button class="stream" data-a="stream-custom">${ic("play")}<span class="stx"><b dir="ltr">${esc(settings.streamUrl)}</b></span></button></div>` : ""}
@@ -7932,6 +7949,24 @@ async function openSources(item, episode = null) {
       }
     }).catch(() => {});
   }
+  const paintSrcOverview = () => {
+    const el = document.getElementById("src-overview");
+    if (!el || !live()) return;
+    const groups = [...document.querySelectorAll("#src-body .src-group")];
+    const checking = groups.filter((g) => g.dataset.state === "checking").length;
+    const ready = groups.filter((g) => g.dataset.state === "ready").length;
+    el.textContent = checking
+      ? `${t("loadingStreams")} · ${ready}/${groups.length}`
+      : `${ready}/${groups.length}`;
+  };
+  document.querySelectorAll("#src-body .src-group").forEach((g) => {
+    g.dataset.state = g.querySelector(".src-note") ? "checking" : "ready";
+  });
+  paintSrcOverview();
+  const setGroupState = (box, state) => {
+    if (box) box.dataset.state = state;
+    paintSrcOverview();
+  };
   const runBounded = ORCH?.mapBounded
     ? (items, fn) => ORCH.mapBounded(items, 4, fn)
     : (items, fn) => Promise.all(items.map(fn));
@@ -7965,7 +8000,7 @@ async function openSources(item, episode = null) {
         if (scored.length) break;
       }
       if (!live() || !box || !document.body.contains(box)) return;
-      if (!scored.length) { box.innerHTML = `<h4>${esc(prov.name)}</h4><p class="src-note">${t("noStreams")}</p>`; return; }
+      if (!scored.length) { box.innerHTML = `<h4>${esc(prov.name)}</h4><p class="src-note">${t("noStreams")}</p>`; setGroupState(box, "empty"); return; }
       // Not just scored[0]: the best page can be a dead mirror
       // while the runner-up plays. Evaluate a bounded pool of
       // the top distinct results and merge their links.
@@ -7996,9 +8031,12 @@ async function openSources(item, episode = null) {
             return `<button class="stream" data-a="stream" data-i="${idx}">${ic("play")}<span class="stx"><b>${esc(l.name)}</b><small dir="auto">${l.kind === "embed" ? t("embedNote") : esc(l.pageTitle)}</small></span>${l.quality ? `<span class="qbadge">${esc(l.quality)}</span>` : ""}</button>`;
           }).join("")
         : `<p class="src-note">${t("noStreams")}</p>`);
+      setGroupState(box, links.length ? "ready" : "empty");
     } catch {
-      if (live() && box && document.body.contains(box))
+      if (live() && box && document.body.contains(box)) {
         box.innerHTML = `<h4>${esc(prov.name)}</h4><p class="src-note">${t("streamError")}</p>`;
+        setGroupState(box, "failed");
+      }
     }
   });
   await runBounded(enabled, async (x) => {
@@ -8010,9 +8048,12 @@ async function openSources(item, episode = null) {
       box.innerHTML = `<h4>${esc(x.name)}</h4>` + (streams.length
         ? streams.slice(0, 40).map(streamRow).join("")
         : `<p class="src-note">${t("noStreams")}</p>`);
+      setGroupState(box, streams.length ? "ready" : "empty");
     } catch {
-      if (live() && box && document.body.contains(box))
+      if (live() && box && document.body.contains(box)) {
         box.innerHTML = `<h4>${esc(x.name)}</h4><p class="src-note">${t("streamError")}</p>`;
+        setGroupState(box, "failed");
+      }
     }
   });
 }
@@ -9236,7 +9277,10 @@ async function collectCandidatesInner(item, episode, run, opts = {}) {
           .sort((a, b) => (audioKind({ name: b.name, title: b.title }) !== "original")
             - (audioKind({ name: a.name, title: a.title }) !== "original"));
         for (const st of addonStreams.slice(0, 80)) {
-          pushOut({ url: st.url, kind: "direct",
+          const reqH = st.behaviorHints?.proxyHeaders?.request || {};
+          const referer = reqH.Referer || reqH.referer || null;
+          pushOut({ url: proxyStreamUrl(st.url, referer, reqH),
+            rawUrl: st.url, referer, headers: reqH, kind: "direct",
             label: (st.title || st.name || x.name).split("\n")[0], source: x.name,
             name: st.name, title: st.title, quality: qualityOf(st), order: 2,
             subtitles: st.subtitles || null,
@@ -10074,7 +10118,7 @@ function openCandidateSheet() {
       .filter(([c]) => visibleCandidates([c]).length)
       .map(([c, i]) => `
       <button class="stream" data-a="cand" data-i="${i}">${ic(i === playCtx.idx ? "check" : "play")}
-      <span class="stx"><b>${esc(c.source || c.label || c.name || "Stream")}${i === playCtx.idx ? ` · ${esc(t("nowPlaying"))}` : i === 0 ? " · ★" : ""}</b><small>${esc([c.container ? c.container.toUpperCase() : "", audioKind(c), c.title && c.title !== c.label ? c.title : t("directNote")].filter(Boolean).join(" · "))}</small></span>
+      <span class="stx"><b>${esc(c.source || c.label || c.name || "Stream")}${i === playCtx.idx ? ` · ${esc(t("nowPlaying"))}` : i === 0 ? " · ★" : ""}</b><small class="src-state" data-state="${esc(ORCH?.candidateState ? ORCH.candidateState(c, { playing: i === playCtx.idx, recommended: i === 0 }) : "discovered")}"></small><small>${esc([c.container ? c.container.toUpperCase() : "", audioKind(c), c.title && c.title !== c.label ? c.title : t("directNote")].filter(Boolean).join(" · "))}</small></span>
       ${qNum(c) ? `<span class="qbadge">${qNum(c)}p</span>` : ""}</button>`).join("")}
     ${entries.length ? `<details ${wasOpen ? "open" : ""} style="margin-top:14px"><summary class="src-note" style="cursor:pointer">${esc(t("srcSummary")(tried, entries.length, foundSrc, noDom))}</summary>
       <div style="margin-top:10px">${statusRows}</div></details>` : ""}</div>

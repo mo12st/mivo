@@ -202,6 +202,46 @@
     }
     return out;
   }
+  // Canonical per-stream request context (v1.8.10): only an
+  // explicit allowlist of non-sensitive headers may travel with a
+  // candidate into the Rust proxy. Cookie/Authorization/Host and
+  // friends are dropped here AND in Rust, so a provider can never
+  // smuggle credentials into a proxy URL, a log line or the cache.
+  const STREAM_HEADER_ALLOWLIST = { origin: "Origin",
+    "user-agent": "User-Agent", "accept-language": "Accept-Language",
+    "x-requested-with": "X-Requested-With" };
+  function sanitizeStreamHeaders(raw) {
+    const out = {};
+    if (!raw || typeof raw !== "object") return out;
+    for (const [k, v] of Object.entries(raw)) {
+      const name = STREAM_HEADER_ALLOWLIST[String(k).toLowerCase()];
+      if (!name || typeof v !== "string") continue;
+      const value = v.replace(/[\r\n\0]/g, "").trim().slice(0, 512);
+      if (!value) continue;
+      if (name === "Origin") {
+        try {
+          const u = new URL(value);
+          if (!/^https?:$/.test(u.protocol) || u.username || u.password)
+            continue;
+          out[name] = u.origin;
+        } catch { /* not an origin: dropped, never guessed */ }
+      } else out[name] = value;
+    }
+    return out;
+  }
+  // Header context is part of source identity: the same path
+  // behind a different Origin is a different operational source,
+  // while identical context collapses. Only the origin HOST and
+  // header names enter the identity -- never header values.
+  function headerContextKey(headers) {
+    const h = sanitizeStreamHeaders(headers);
+    const names = Object.keys(h).sort();
+    if (!names.length) return "";
+    let originHost = "";
+    try { originHost = new URL(h.Origin || "").hostname; } catch {}
+    return names.map((n) => n === "Origin" ? `Origin@${originHost}` : n)
+      .join("+");
+  }
   function normalizeSource(raw, adapterId) {
     if (!raw || typeof raw.url !== "string" || !/^https?:\/\//i.test(raw.url))
       return null;
@@ -248,6 +288,11 @@
         ? Number(raw.reliability) : null,
       startupLatencyMs: Number(raw.startupLatencyMs) || null,
       failureCategory: raw.failureCategory || null,
+      headers: sanitizeStreamHeaders(raw.headers
+        || raw.behaviorHints?.proxyHeaders?.request),
+      referer: raw.referer || null,
+      extractorId: raw.extractorId || raw.extractor || null,
+      validationState: raw.validationState || "discovered",
       order: raw.order ?? 99,
       native: !!raw.native,
     };
@@ -280,7 +325,8 @@
         .filter(([k]) => !volatile.test(k))
         .sort(([a],[b]) => a.localeCompare(b))
         .map(([k,v]) => `${k}=${v}`).join("&");
-      return `${host}${path}${variant ? "?" + variant : ""}|${source.audioLang || "original"}`;
+      const ctx = headerContextKey(source.headers);
+      return `${host}${path}${variant ? "?" + variant : ""}|${source.audioLang || "original"}${ctx ? "|" + ctx : ""}`;
     } catch {
       return raw.split(/[?#]/)[0] + "|" + (source.audioLang || "original");
     }
@@ -2488,6 +2534,22 @@
     return { valid: false, kind: null, variants, segments,
       category: "unsupported-manifest" };
   }
+  // Evidence-based DASH validation: a real MPD root with at
+  // least one AdaptationSet/Representation. Empty, HTML or
+  // truncated manifests are malformed, never "playable" -- and a
+  // valid MPD is still unsupported-manifest for this player (no
+  // DASH engine), reported honestly instead of failing obscurely.
+  function validateDashManifest(body) {
+    const text = String(body ?? "").replace(/^\uFEFF/, "").trim();
+    if (!text) return { valid: false, category: "unsupported-manifest" };
+    if (!/<MPD[\s>]/i.test(text.slice(0, 4096)))
+      return { valid: false, category: "unsupported-manifest" };
+    if (!/<AdaptationSet[\s>]/i.test(text)
+        || !/<Representation[\s>]/i.test(text))
+      return { valid: false, category: "unsupported-manifest" };
+    return { valid: true, category: "unsupported-manifest",
+      adaptations: (text.match(/<AdaptationSet[\s>]/gi) || []).length };
+  }
   function classifyStreamResponse(input = {}) {
     const status = Number(input.status ?? input.httpStatus) || 0;
     const ct = String(input.contentType || "").toLowerCase();
@@ -2510,6 +2572,7 @@
     const isDash = ct.includes("dash+xml") || ext === "mpd"
       || /^<\?xml[^>]*>\s*<MPD[\s>]/i.test(trimmed);
     let kind = "unknown", category = "invalid-response", playable = false;
+    let manifestValid = null;
     if (status === 401) category = "missing-session";
     else if (status === 410) category = "expired-url";
     else if (status === 403 && /expired|signature|token/.test(
@@ -2517,7 +2580,8 @@
     else if (status === 403) category = "missing-session";
     else if (status >= 400) category = "http-error";
     else if (isHtml) { kind = "html"; category = "html-response"; }
-    else if (isDash) { kind = "dash"; category = "unsupported-manifest"; }
+    else if (isDash) { kind = "dash"; category = "unsupported-manifest";
+      manifestValid = validateDashManifest(head).valid; }
     else if (isHls) {
       kind = "hls";
       // A playlist URL whose body is not a playlist is invalid,
@@ -2549,12 +2613,24 @@
         .test(path)) { kind = "media"; category = "unsupported-codec"; }
     else if (["mkv","avi","flv","wmv","rm","rmvb","divx","vob"]
         .includes(ext)) { kind = "media"; category = "unsupported-container"; }
-    return { kind, category, playable, status: status || null,
+    return { kind, category, playable, manifestValid,
+      status: status || null,
       mime: ct.split(";")[0].trim() || null, ext: ext || null };
   }
   // Non-transient categories: retrying the same provider+host+
   // container in this session cannot succeed without a meaningful
   // change (different host/container), so failover skips them.
+  // Sources UI state from real evidence only: playing > failed >
+  // expired > recommended (rank 0, not yet proven) > ready
+  // (validated/discovered). An untested source is never "working".
+  function candidateState(c, ctx = {}) {
+    if (ctx.playing) return "playing";
+    if (ctx.failed || c?.failureCategory) return "failed";
+    const exp = Number(c?.expiresAt) || null;
+    if (exp && exp <= (ctx.now || Date.now())) return "expired";
+    if (ctx.recommended) return "recommended";
+    return c?.validationState === "validated" ? "ready" : "discovered";
+  }
   const NON_TRANSIENT_FAILURES = new Set(["html-response",
     "invalid-response", "unsupported-container", "unsupported-codec",
     "unsupported-manifest", "unsupported-format"]);
@@ -3210,7 +3286,8 @@
     arabicTokens, arabicTitleMatches, arabicQueryVariants,
     formatLabel, playerFullscreenPlan,
     failureReasonCategory, sourceAttemptLine, formatPenalty,
-    classifyStreamResponse, validateHlsPlaylist, mapBounded, isNonTransientFailure, syncConsentGate, currentAnimeSeason, seasonAnimeTitle,
+    classifyStreamResponse, validateHlsPlaylist, validateDashManifest,
+    sanitizeStreamHeaders, headerContextKey, candidateState, mapBounded, isNonTransientFailure, syncConsentGate, currentAnimeSeason, seasonAnimeTitle,
     heroScore, selectHeroes, mergePagedItems, filterSeasonCatalog, overviewPlan, qualityOptions,
     normalizeTrackLanguages, formatErrorDiagnostic,
     createDedupedTaskPool, PLAYBACK_METRICS_VERSION,
