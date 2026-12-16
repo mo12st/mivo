@@ -12,5 +12,5 @@
     "test": "node --test tests/orchestrator.test.js tests/reliability.test.js tests/integration.test.js tests/security.test.js tests/playback.test.js tests/server-memory.test.js tests/content-filter.test.js tests/v153.test.js tests/v154.test.js",
     "prebuild": "npm test && cargo test --manifest-path src-tauri/Cargo.toml"
   },
-  "version": "1.5.4"
+  "version": "1.5.5"
 }

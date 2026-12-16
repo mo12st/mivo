@@ -4984,16 +4984,37 @@ async function playSeasonEntry(item, season) {
   currentItem = full;
   return autoPlay(full, { ...ep, label: `S${ep.season} E${ep.episode}` });
 }
+// Season selector: ONE row, season NUMBER only (his 2026-12-16
+// screenshot: "Season 1 · 25" chips wrapped into a messy block).
+// The full label + episode count stay in title/aria-label, and
+// Specials is season 0. Extra seasons scroll sideways in the row.
+function seasonSelectorHtml(item, seasons, selected) {
+  return `<div class="ssel" id="seasons">${seasons.map((x) => {
+    const count = (item.episodes || []).filter((e) => e.season === x).length;
+    const label = `${t("season")(x)} · ${t("episodesCount")(count)}`;
+    return `<button class="chip ${x === selected ? "on" : ""}" data-a="season" data-k="${x}" title="${esc(label)}" aria-label="${esc(label)}" aria-pressed="${x === selected}">${x}</button>`;
+  }).join("")}</div>`;
+}
+// Keep the selected number visible inside the one-row scroller
+// without ever scrolling the page itself.
+function revealSeasonSelector() {
+  const row = $("#seasons");
+  const chip = row?.querySelector("button.on");
+  if (!row || !chip) return;
+  const rr = row.getBoundingClientRect();
+  const cr = chip.getBoundingClientRect();
+  if (cr.left < rr.left) row.scrollLeft -= rr.left - cr.left + 6;
+  else if (cr.right > rr.right) row.scrollLeft += cr.right - rr.right + 6;
+}
 // The work page always shows every season with a selector. There
 // is no seasons-layout option anywhere; a named part with its own
 // identity additionally gets a derived catalog entry/page.
 function episodesSectionHtml(item, seasons) {
   return `<div class="sec" id="sec-ep"><h3>${t("episodes")}
-    <span style="display:flex;gap:6px;align-items:center"><span class="src-note">${t("episodesCount")((item.episodes || []).filter((e) => e.season === selSeason).length)}</span>
+    <span style="display:flex;gap:6px;align-items:center"><span class="src-note ep-count">${t("episodesCount")((item.episodes || []).filter((e) => e.season === selSeason).length)}</span>
     <button class="btn g sm" data-a="dl-season">${ic("download")}${t("dlSeasonBtn")}</button>
     <button class="btn g sm" data-a="epsort">${ic("rows")}${epDesc ? t("newestFirst") : t("oldestFirst")}</button></span></h3>
-    <div class="ssel" id="seasons">${seasons.map((x) =>
-      `<button class="chip ${x === selSeason ? "on" : ""}" data-a="season" data-k="${x}">${t("season")(x)} · ${(item.episodes || []).filter((e) => e.season === x).length}</button>`).join("")}</div>
+    ${seasonSelectorHtml(item, seasons, selSeason)}
     <div id="episodes">${episodesHtml(item, selSeason)}</div></div>`;
 }
 // Derived part page: the named part is a derived work with
@@ -8696,9 +8717,8 @@ function watchSideHtml(item, episode) {
         <small>${kindLabel(i)}${i.year ? " · " + esc(i.year) : ""}${i.rating ? " · ★ " + esc(i.rating) : ""}</small>
         ${i.genres?.length ? `<small>${esc(i.genres.slice(0, 3).join(" · "))}</small>` : ""}</span></div>`).join("");
   return `${seasons.length ? `<div class="watch-sec"><h3>${t("episodes")}
-      <span class="src-note">${t("episodesCount")((item.episodes || []).filter((e) => e.season === season).length)}</span></h3>
-      <div class="ssel" id="seasons">${seasons.map((x) =>
-        `<button class="chip ${x === season ? "on" : ""}" data-a="season" data-k="${x}">${t("season")(x)} · ${(item.episodes || []).filter((e) => e.season === x).length}</button>`).join("")}</div>
+      <span class="src-note ep-count">${t("episodesCount")((item.episodes || []).filter((e) => e.season === season).length)}</span></h3>
+      ${seasonSelectorHtml(item, seasons, season)}
       <div id="episodes">${episodesHtml(item, season, episode)}</div></div>` : ""}
     ${sim === null || sim === undefined || sim.length
       ? `<div class="watch-sec"><h3>${t("moreLike")}</h3>${recs}</div>` : ""}`;
@@ -10773,6 +10793,7 @@ async function render() {
   if (view === "watch" && watchCtx) {
     const keepScroll = v.scrollTop;
     paintWatchPage();
+    requestAnimationFrame(revealSeasonSelector);
     v.scrollTop = keepScroll;
     syncWatchRect();
     return;
@@ -10799,6 +10820,7 @@ async function render() {
   renderLog(`render ${view} dom nodes=${v.querySelectorAll("*").length} cards=${v.querySelectorAll(".mc").length} posters=${v.querySelectorAll("img.deferred-art").length}`);
   scheduleArtwork(v);
   scheduleViewportPrefetch(v);
+  requestAnimationFrame(revealSeasonSelector);
   requestAnimationFrame(() => renderLog(`render ${view} first paint`));
   v.scrollTop = targetScroll;
   if (targetScroll) requestAnimationFrame(() => { v.scrollTop = targetScroll; });
@@ -11283,9 +11305,14 @@ document.addEventListener("click", async (e) => {
     season: () => {
       selSeason = +el.dataset.k;
       if (view === "watch" && watchCtx) watchCtx.season = selSeason;
-      $$("#seasons button").forEach((b) => b.classList.toggle("on", +b.dataset.k === selSeason));
-      const cnt = $("#sec-ep .src-note");
-      if (cnt && currentItem) cnt.textContent = t("episodesCount")((currentItem.episodes || []).filter((x) => x.season === selSeason).length);
+      $$("#seasons button").forEach((b) => {
+        b.classList.toggle("on", +b.dataset.k === selSeason);
+        b.setAttribute("aria-pressed", String(+b.dataset.k === selSeason));
+      });
+      revealSeasonSelector();
+      if (currentItem) $$(".ep-count").forEach((cnt) => {
+        cnt.textContent = t("episodesCount")((currentItem.episodes || []).filter((x) => x.season === selSeason).length);
+      });
       const box = $("#episodes");
       if (box && currentItem) box.innerHTML = episodesHtml(currentItem, selSeason,
         view === "watch" ? watchCtx?.episode : null);

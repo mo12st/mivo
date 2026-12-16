@@ -1430,3 +1430,12 @@ body{background:#08080a}
 .dtabs{top:68px;z-index:20;background:var(--bg)}
 .sec{scroll-margin-top:150px}
 .rel-count{margin:0 0 6px}
+
+/* v1.5.5 — season selector: one row, number only. Never wraps
+   into a block (his Re:Zero screenshot); extra seasons scroll
+   sideways inside the row, selected number kept visible by JS. */
+.ssel{flex-wrap:nowrap;overflow-x:auto;overflow-y:hidden;scrollbar-width:none}
+.ssel::-webkit-scrollbar{display:none}
+.ssel .chip{flex:0 0 auto;min-width:40px;height:34px;padding:0 10px;text-align:center;font-variant-numeric:tabular-nums}
+.watch-side .ssel{gap:6px}
+.watch-side .ssel .chip{min-width:36px;height:32px;padding:0 8px;font-size:13px}

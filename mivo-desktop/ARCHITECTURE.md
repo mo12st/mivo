@@ -800,3 +800,15 @@ Short", cards show Anime kind before format, placeholder genre
 says Anime for Japanese works, the Related section has its own
 details tab, and sticky details tabs sit below the floating search
 pill with opaque background instead of overlapping the heading.
+
+## v1.5.5 — season selector: one row, number only
+
+His Re:Zero watch screenshot: "Specials · 89 / Season 1 · 25 …"
+chips wrapped into a messy two-row block beside the player. Both
+season selectors (Details episodes section and watch-page episode
+rail) now share `seasonSelectorHtml`: a single non-wrapping row of
+compact number-only chips (Specials = 0), full "Season N · M
+episodes" kept in `title`/`aria-label` with `aria-pressed` synced
+on click. Extra seasons scroll sideways inside the row (scrollbar
+hidden); `revealSeasonSelector` keeps the selected number visible
+by adjusting only the row's horizontal scroll, never the page.
