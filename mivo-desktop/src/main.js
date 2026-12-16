@@ -4848,7 +4848,7 @@ async function charactersViaWikidata(item) {
   return [...byActor.values()];
 }
 async function charactersFor(item) {
-  const key = "v4|" + normHistId(item.id) + "|" + (settings.lang === "ar" ? "ar" : "en");
+  const key = "v5|" + normHistId(item.id) + "|" + (settings.lang === "ar" ? "ar" : "en");
   const cache = store("mivo-characters-cache", {});
   const hit = cache[key];
   if (hit && Date.now() - hit.at < 7 * 86400000) {
@@ -4867,6 +4867,17 @@ async function charactersFor(item) {
     const malRows = mal.status === "fulfilled" ? mal.value : [];
     found = aniRows.some((c) => c.character)
       ? mergeMalCharacterBios(aniRows, malRows) : malRows;
+    if (!found.some((c) => c.character)) {
+      // AniList/Jikan both empty (rate limit, unindexed title):
+      // TVMaze/Wikidata still know the cast of many anime series.
+      // Actor-only cards with real names beat three initials.
+      for (const fn of [charactersViaTvMaze, charactersViaWikidata]) {
+        try { const rows = await fn(item);
+          if (rows.length > found.length) found = rows;
+        } catch { /* keep what we have */ }
+        if (found.some((c) => c.character)) break;
+      }
+    }
   } else {
     const tries = item.media_type === "series"
       ? [charactersViaTvMaze, charactersViaWikidata]
@@ -4903,7 +4914,9 @@ async function loadCharacters() {
   if (!item || !allowedContent(item) || !box) return;
   let list = null;
   try { list = await charactersFor(item); } catch { list = null; }
-  if (!list?.some((c) => c.character)) {
+  const richer = list?.some((c) => c.character || c.photo)
+    || (list?.length || 0) > (item.cast || []).length;
+  if (!richer) {
     if (view === "season") document.getElementById("sec-cast")?.remove();
     return;
   }
@@ -5727,31 +5740,43 @@ function openCharModal(name, workId, character, idx) {
     </div>`).join("")}</div>
     <div class="ma"><button class="btn s" data-a="person-works" data-name="${esc(name)}">${t("allWorks")(esc(name))}</button><button class="btn p" data-a="close">${t("gotIt")}</button></div></div>`, true);
   loadCastPhotos();
-  const wantsMalBio = info.bioSource !== "mal"
-    && (info._malCharId || (cur && isLikelyAnime(cur)));
-  if (wantsMalBio || !info.bio) {
-    // Anime descriptions come from MyAnimeList: exact MAL character
-    // id first, exact-name Jikan search for stale/cold lists. An
-    // AniList bio stays visible until MAL actually answers.
+  const plan = ORCH?.charBioPlan ? ORCH.charBioPlan({
+    anime: !!(cur && isLikelyAnime(cur)), hasBio: !!info.bio,
+    malCharId: info._malCharId, name }) : "none";
+  if (plan === "mal" || plan === "wikipedia") {
     (async () => {
       let bio = null;
       try {
-        if (info._malCharId) bio = await jikanCharAbout(info._malCharId);
-        if (!bio && (wantsMalBio || !info.bio)) {
-          const q = character || entry?.character || name;
-          const d = await malFetchJson("https://api.jikan.moe/v4/characters?limit=5&q="
-            + encodeURIComponent(q));
-          const hit = (d?.data || []).find((c) =>
-            charNameKey(c.name) === charNameKey(q));
-          bio = cleanBio(hit?.about)
-            || (hit?.mal_id ? await jikanCharAbout(hit.mal_id) : null);
-          if (hit?.mal_id) info._malCharId = hit.mal_id;
+        if (plan === "mal") {
+          if (info._malCharId) bio = await jikanCharAbout(info._malCharId);
+          if (!bio) {
+            const q = character || entry?.character || name;
+            const d = await malFetchJson("https://api.jikan.moe/v4/characters?limit=5&q="
+              + encodeURIComponent(q));
+            const hit = (d?.data || []).find((c) =>
+              charNameKey(c.name) === charNameKey(q));
+            bio = cleanBio(hit?.about)
+              || (hit?.mal_id ? await jikanCharAbout(hit.mal_id) : null);
+            if (hit?.mal_id) info._malCharId = hit.mal_id;
+          }
+        } else {
+          const d = await malFetchJson(
+            "https://en.wikipedia.org/api/rest_v1/page/summary/"
+            + encodeURIComponent(name.replace(/ /g, "_")));
+          const desc = String(d?.description || "").toLowerCase();
+          if (d?.type === "standard"
+              && String(d?.title || "").toLowerCase() === name.toLowerCase()
+              && /actor|actress|voice|performer|comedian|singer/.test(desc))
+            bio = cleanBio(d.extract);
         }
       } catch { bio = null; }
       const el = document.getElementById("char-bio");
       if (el) el.textContent = bio || info.bio || t("noBio");
-      if (bio) { info.bio = bio; info.bioSource = "mal"; }
+      if (bio) { info.bio = bio; info.bioSource = plan; }
     })();
+  } else if (!info.bio) {
+    const el = document.getElementById("char-bio");
+    if (el) el.textContent = t("noBio");
   }
 }
 
@@ -8564,7 +8589,7 @@ async function collectCandidatesInner(item, episode, run, opts = {}) {
         const doExtract = async () => {
           let links = null;
           try { links = await withTimeout(invoke("extract_stream", { url: cand.url }),
-            Math.min(5000, Math.max(3000, settings.sourceTimeoutSec * 1400))); }
+            Math.min(9000, Math.max(5000, settings.sourceTimeoutSec * 2200))); }
           catch { /* extraction failed: server dropped */ }
           const direct = (links || []).filter((l) => l.kind !== "embed");
           recordPlaybackMetric(direct.length ? "extract-ok" : "extract-fail");
@@ -8664,7 +8689,7 @@ async function collectCandidatesInner(item, episode, run, opts = {}) {
           seenPages.add(pick.r.url);
           let links = null;
           try { links = await withTimeout(invoke("provider_links",
-            { provider: prov.internalName, url: pick.r.url }), Math.min(5000, Math.max(3000, settings.sourceTimeoutSec * 1400))); } catch { /* failed */ }
+            { provider: prov.internalName, url: pick.r.url }), Math.min(9000, Math.max(5000, settings.sourceTimeoutSec * 2200))); } catch { /* failed */ }
           for (const l of links || []) {
             anyLinks = true;
             const cand = l.kind === "embed"
@@ -8759,7 +8784,7 @@ async function collectCandidatesInner(item, episode, run, opts = {}) {
             if (seenPages.size >= 4) return;
             seenPages.add(pick.r.url);
             const links = await withTimeout(invoke("provider_links_ext",
-              { internal: ext.internalName, url: pick.r.url }), Math.min(5000, Math.max(3000, settings.sourceTimeoutSec * 1400)));
+              { internal: ext.internalName, url: pick.r.url }), Math.min(9000, Math.max(5000, settings.sourceTimeoutSec * 2200)));
             for (const l of links || []) {
               anyLinks = true;
               const cand = l.kind === "embed"
@@ -8836,7 +8861,7 @@ async function collectCandidatesInner(item, episode, run, opts = {}) {
           setStatus(`srv:${srv.id}`, t("server")(srv.n), "searching");
           let links = null;
           const extractT0 = Date.now();
-          try { links = await withTimeout(invoke("extract_stream", { url: page }), Math.min(5000, Math.max(3000, settings.sourceTimeoutSec * 1400))); }
+          try { links = await withTimeout(invoke("extract_stream", { url: page }), Math.min(9000, Math.max(5000, settings.sourceTimeoutSec * 2200))); }
           catch { /* extraction failed: server dropped, never shown */ }
           const direct = (links || []).filter((l) => l.kind !== "embed");
           recordPlaybackMetric(direct.length ? "extract-ok" : "extract-fail");
@@ -11159,7 +11184,9 @@ async function loadCastPhotos() {
   if (!invoke) return;
   const els = [...document.querySelectorAll("[data-cast-name]")];
   if (!els.length) return;
-  const names = [...new Set(els.map((e) => e.dataset.castName))];
+  const names = [...new Set(els.map((e) => e.dataset.castName))]
+    .filter((n) => !ORCH?.castLookupEligible
+      || ORCH.castLookupEligible(n));
   const missing = names.filter((n) => !(n in castPhotoCache));
   if (missing.length) {
     try {

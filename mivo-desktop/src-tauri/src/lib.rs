@@ -1724,6 +1724,37 @@ fn extract_streams(html: &str, base: &str, internal: &str) -> Vec<ProviderStream
             }
         }
     }
+    // Click-to-load server buttons (2embed: onclick="go('https://
+    // …/embed/movie/98')"): every listed server, not just the one
+    // pre-rendered as an iframe. Embed-shaped URLs only, ads out.
+    for layer in decode_layers(html) {
+        let ll = layer.to_lowercase();
+        let mut pos = 0usize;
+        while let Some(rel) = ll[pos..].find("/embed") {
+            let at = pos + rel;
+            let mut start = at;
+            while start > 0 {
+                let c = layer.as_bytes()[start - 1] as char;
+                if matches!(c, '"' | '\'' | '<' | '>' | ' ' | '(' | '=' | '`') { break; }
+                start -= 1;
+                if at - start > 300 { break; }
+            }
+            let mut stop = at;
+            while stop < layer.len() {
+                let c = layer.as_bytes()[stop] as char;
+                if matches!(c, '"' | '\'' | '<' | '>' | ' ' | ')' | '`' | '\\') { break; }
+                stop += 1;
+            }
+            while start > 0 && !layer.is_char_boundary(start) { start -= 1; }
+            while stop < layer.len() && !layer.is_char_boundary(stop) { stop += 1; }
+            let cand = &layer[start..stop];
+            if cand.starts_with("http") && !cand.contains(".js") {
+                push(&mut out, cand, "embed", "Watch");
+            }
+            pos = at + 6;
+            if pos >= ll.len() { break; }
+        }
+    }
     // Direct .m3u8 / .mp4 URLs in every decoding layer (JS configs,
     // base64 blobs, packed scripts). Query strings are kept: signed
     // playlist URLs need them.
@@ -3133,6 +3164,16 @@ async fn fetch_mega_repositories() -> Result<Vec<String>, String> {
     Ok(out)
 }
 
+/// A cast credit worth resolving against Wikipedia: a full name.
+/// Mononyms ("Edward", the Egyptian actor in Bittersweet) resolve
+/// to the exact-title encyclopedia page — a medieval king — so
+/// they keep the initials fallback instead of a wrong photo.
+fn cast_lookup_eligible(name: &str) -> bool {
+    name.split_whitespace()
+        .filter(|t| t.chars().filter(|c| c.is_alphanumeric()).count() >= 2)
+        .count() >= 2
+}
+
 /// Real cast photos from Wikipedia (exact-name match only; missing or
 /// ambiguous names are omitted so the UI keeps its initials fallback).
 #[tauri::command]
@@ -3143,7 +3184,8 @@ async fn cast_photos(names: Vec<String>) -> HashMap<String, String> {
         let cache = CAST_PHOTO_CACHE.lock().unwrap_or_else(|e| e.into_inner());
         for name in names.iter().take(24) {
             let key = name.trim().to_string();
-            if key.is_empty() || out.contains_key(&key) || todo.contains(&key) {
+            if !cast_lookup_eligible(&key)
+                || out.contains_key(&key) || todo.contains(&key) {
                 continue;
             }
             match cache.as_ref().and_then(|c| c.get(&key)) {
@@ -3153,7 +3195,9 @@ async fn cast_photos(names: Vec<String>) -> HashMap<String, String> {
             }
         }
     }
+    let mut jobs = Vec::new();
     for name in todo {
+        jobs.push(async move {
         let title = url_encode(&name).replace('+', "_");
         let url = format!("https://en.wikipedia.org/api/rest_v1/page/summary/{title}");
         let photo = match fetch_json(&url).await {
@@ -3162,7 +3206,11 @@ async fn cast_photos(names: Vec<String>) -> HashMap<String, String> {
                 let title_matches = s(&v, "title")
                     .map(|t| t.trim().eq_ignore_ascii_case(name.trim()))
                     .unwrap_or(false);
-                if is_standard && title_matches {
+                let desc = s(&v, "description").unwrap_or_default()
+                    .to_lowercase();
+                let is_actor = ["actor", "actress", "voice", "performer",
+                    "comedian", "singer"].iter().any(|k| desc.contains(k));
+                if is_standard && title_matches && is_actor {
                     v.get("thumbnail")
                         .and_then(|t| s(t, "source"))
                         .filter(|u| u.starts_with("https://"))
@@ -3172,6 +3220,10 @@ async fn cast_photos(names: Vec<String>) -> HashMap<String, String> {
             }
             Err(_) => None,
         };
+        (name, photo)
+        });
+    }
+    for (name, photo) in futures::future::join_all(jobs).await {
         if let Some(u) = &photo {
             out.insert(name.clone(), u.clone());
         }
@@ -5582,6 +5634,27 @@ pub fn run() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn cast_mononym_never_resolves_to_a_king() {
+        // Bittersweet cast credit "Edward" is the Egyptian actor;
+        // Wikipedia's exact-title page is Edward I with a painting.
+        assert!(!cast_lookup_eligible("Edward"));
+        assert!(cast_lookup_eligible("Ahmed Helmy"));
+        assert!(cast_lookup_eligible("Mamoru Miyano"));
+    }
+
+    #[test]
+    fn onclick_server_buttons_are_extracted() {
+        // 2embed Gladiator page shape: servers behind go('…').
+        let html = r#"<button onclick="go('https://vidsrc.buzz/embed/movie/98')">1</button>
+            <button onclick="go('https://videm.buzz/embed/movie/98')">2</button>
+            <iframe data-src="https://vidsrc.buzz/embed/movie/98"></iframe>"#;
+        let out = extract_streams(html, "https://www.2embed.cc/embed/tt0172495", "srv");
+        let urls: Vec<&str> = out.iter().map(|x| x.url.as_str()).collect();
+        assert!(urls.contains(&"https://vidsrc.buzz/embed/movie/98"), "{urls:?}");
+        assert!(urls.contains(&"https://videm.buzz/embed/movie/98"), "{urls:?}");
+    }
 
     #[test]
     fn public_url_guard() {

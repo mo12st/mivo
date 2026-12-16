@@ -1523,6 +1523,25 @@
       actorAge: actorAge == null ? null : Number(actorAge),
       deathday: parseFactDate(deathday)?.text || null };
   }
+  // A mononym cast credit ("Edward" in Bittersweet / عسل أسود is
+  // the Egyptian actor Edward) must never be resolved against a
+  // general encyclopedia: the exact-title page is a medieval king,
+  // painting and all. Photo/bio lookup needs a disambiguating
+  // full name; initials are the honest fallback.
+  function castLookupEligible(name) {
+    const tokens = String(name || "").trim().split(/\s+/)
+      .filter((x) => x.replace(/[^\p{L}\p{N}]/gu, "").length >= 2);
+    return tokens.length >= 2;
+  }
+  // Character bios: MAL/Jikan describes ANIME characters only.
+  // Asking it about a live-action actor ("Edward") returns an
+  // unrelated anime character or hangs the modal on "Loading…".
+  function charBioPlan({ anime = false, hasBio = false,
+      malCharId = null, name = "" } = {}) {
+    if (anime && (malCharId || !hasBio)) return "mal";
+    if (!hasBio && castLookupEligible(name)) return "wikipedia";
+    return hasBio ? "keep" : "none";
+  }
   const favoriteEpisodeKey = (itemId, season, episode) =>
     `${canonicalMediaId({ id: itemId })}:S${String(season ?? 0).padStart(2, "0")}`
     + `E${String(episode ?? 0).padStart(2, "0")}`;
@@ -2549,7 +2568,8 @@
     clampSeekTarget, audioTrackIndexForLang,
     TTFF_STAGES, createPlaybackTiming, normalizeAnimeThemes,
     youtubeTrailerEmbedUrl, ageFromDates, sanitizeCharacterAge,
-    sanitizeCharacterFacts, favoriteEpisodeKey,
+    sanitizeCharacterFacts, castLookupEligible, charBioPlan,
+    favoriteEpisodeKey,
     normalizeFavoriteEpisode, normalizeFavoriteEpisodes,
     toggleFavoriteEpisode, sourcePriorityScore,
     toastFamily, shouldShowToast,

@@ -1032,3 +1032,24 @@ Escape (focus returns to the avatar) and programmatic
 navigation; open state survives `renderTop` repaints. Brand is
 `flex:none` above the pill and the wordmark hides below 1240px
 so nothing can stack over the logo again.
+
+
+## Gladiator hunt + cast identity (v1.7.0)
+
+His screenshots: Gladiator at 30.0s / 48 sources checked with no
+stream, an anime cast of three initials, and Bittersweet's
+"Edward" wearing a medieval king's painting with the modal stuck
+on "Loading characters…". Root causes, all verified live:
+Cinemeta credits the Egyptian actor Edward as a mononym, and the
+exact-title Wikipedia lookup returned Edward I; the char modal
+asked Jikan (anime characters) about a live-action actor; 2embed
+lists its servers as onclick go('…/embed/…') buttons of which
+only the pre-rendered iframe was extracted; and the JS 5s
+extraction timeout abandoned Rust chains finishing at 6-8s.
+Fixes: mononym cast credits never resolve against Wikipedia
+(initials are honest), photo pages must describe an actor, cast
+photos fetch in parallel, MAL bios are anime-only (full-name
+live-action actors get a Wikipedia extract, everyone else an
+immediate honest no-bio), characters cache v5, anime cast falls
+back to TVMaze/Wikidata, richer actor-only lists render,
+onclick embed buttons are mined, extraction timeout 9s.

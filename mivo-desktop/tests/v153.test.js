@@ -51,8 +51,8 @@ test("character age ranges and fictional ages survive", () => {
 test("anime descriptions prefer MyAnimeList in code paths", () => {
   assert.match(main, /mergeMalCharacterBios\(aniRows, malRows\)/);
   assert.match(main, /r\.bioSource = "mal"/);
-  assert.match(main, /info\.bioSource !== "mal"/);
-  assert.match(main, /"v4\|"/); // stale v3 ages/bios invalidated
+  assert.match(main, /charBioPlan\(\{/); // v1.7.0: MAL is anime-only
+  assert.match(main, /"v5\|"/); // stale v3 ages/bios invalidated
   assert.match(main, /wdt:P570/); // Wikidata death date
   assert.match(main, /c\.person\?\.deathday/); // TVMaze death date
 });
