@@ -849,3 +849,8 @@ old "collapse sidebar" setting is now "Compact navigation"
 remains. Profile sits top-end, matching both the mockup and his
 earlier top-bar correction. No blur/glass; transform/opacity
 only. His screenshot of the running app is the proof.
+
+## v1.5.8 reliability repair
+- planServerTiers now orders provider execution (reliable/promising first, degraded last, nobody dropped); Anim3rb anime boost bounded so memory can demote it.
+- Home core rails no longer cut to 3 when user has signals; titles deduped across rails.
+- Extraction success updates provider status to found (no stale no-links); embed servers accept any IMDb-carrying id; HLS startLevel auto.

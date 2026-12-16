@@ -1677,8 +1677,8 @@ const EMBED_SERVERS = [
     movie: (id) => `https://multiembed.mov/?video_id=${id}&tmdb=0`,
     tv: (id, se, ep) => `https://multiembed.mov/?video_id=${id}&tmdb=0&s=${se}&e=${ep}` },
 ];
-const embedUrl = (srv, item, episode) => episode
-  ? srv.tv(item.id, episode.season, episode.episode) : srv.movie(item.id);
+const embedUrl = (srv, item, episode) => { const id = imdbIdOf(item) || item.id;
+  return episode ? srv.tv(id, episode.season, episode.episode) : srv.movie(id); };
 // Extracted streams sit behind CDN Referer/CORS checks: play them
 // through the Rust mivo-stream proxy, which replays the Referer and
 // rewrites HLS playlists. Just the video, in Mivo's own player.
@@ -2938,12 +2938,18 @@ function vHome() {
     || filterContent(watchedItems()).length > 0;
   // DOM budget: max 5 rails / 40 cards total. With signals, core
   // paints 3 rails and personal fills the other 2 after paint.
-  let budget = hasSignals ? 24 : 40, railCount = 0;
-  const maxRails = hasSignals ? 3 : 5;
+  // v1.5.8: hasSignals used to cut core to 3 rails, silently
+  // hiding Movies/TV/Anime/Recent for anyone with history. All
+  // core sections render (empty ones hide); posters stay lazy.
+  let budget = 64, railCount = 0;
+  const maxRails = 8;
+  const railSeen = new Set();
   const add = (title, items, opts = {}) => {
-    if (railCount >= maxRails || budget <= 0 || !items?.length) return "";
+    const fresh = (items || []).filter((i) => !railSeen.has(normHistId(i.id)));
+    if (railCount >= maxRails || budget <= 0 || !fresh.length) return "";
     const cap = Math.min(8, budget);
-    const out = Carousel(title, items, { ...opts, cap });
+    const out = Carousel(title, fresh, { ...opts, cap });
+    if (out) fresh.slice(0, cap).forEach((i) => railSeen.add(normHistId(i.id)));
     if (out) { railCount++; budget -= cap; }
     return out;
   };
@@ -7255,7 +7261,7 @@ async function openSources(item, episode = null) {
   sourcesCtx = { item, episode };
   streamPool = [];
   const enabled = sourcesList().filter((x) => x.enabled && allowedPlugin(x));
-  const providers = NATIVE_PROVIDERS.filter((x) => allowedPlugin(x)
+  let providers = NATIVE_PROVIDERS.filter((x) => allowedPlugin(x)
     && providerEnabled(x.internalName) && extState()[x.internalName] !== false);
   const streamId = episode ? (episode.id || `${item.id}:${episode.season}:${episode.episode}`) : item.id;
   const titleLine = esc(item.title) + (episode ? ` · S${episode.season} E${episode.episode}` : "");
@@ -8191,7 +8197,7 @@ async function collectCandidatesInner(item, episode, run, opts = {}) {
     : new Promise((r) => extractWaiters.push(r));
   const extractRelease = () => { const w = extractWaiters.shift();
     if (w) w(); else extractActive--; };
-  const extractEmbed = (cand) => {
+  const extractEmbed = (cand, onFound) => {
     if (!invoke || run.abandoned || cand.kind !== "embed"
         || !visibleCandidates([cand]).length || extractionTried >= 40) return;
     extractionTried++;
@@ -8205,6 +8211,7 @@ async function collectCandidatesInner(item, episode, run, opts = {}) {
       extractionPending--;
       const direct = (links || []).filter((l) => l.kind !== "embed");
       recordServer(cand, direct.length ? "extract-ok" : "extract-fail", Date.now() - t0x, huntCtx);
+      if (direct.length) onFound?.(direct.length);
       for (const l of direct)
         pushOut(directCandidate(l, { native: cand.native, label: cand.label,
           source: cand.source, title: cand.title, order: Math.max(0, (cand.order ?? 2) - 1),
@@ -8222,7 +8229,7 @@ async function collectCandidatesInner(item, episode, run, opts = {}) {
     // a baseline favourite that keeps failing on this network is
     // demoted by memory instead of blocking every cold start.
     (ORCH?.sourcePriorityScore ? ORCH.sourcePriorityScore(x, animeTitle) : 0)
-    + (animeTitle && x.internalName === "Anim3rb" ? 120 : 0)
+    + (animeTitle && x.internalName === "Anim3rb" ? 40 : 0)
     + (animeTitle && x.animeOnly ? 80 : 0)
     + (x.verified ? 25 : 0)
     + (x.language === (opts.dubLang || settings.dubLang) ? 70 : 0)
@@ -8237,6 +8244,16 @@ async function collectCandidatesInner(item, episode, run, opts = {}) {
   if (ORCH?.planServerTiers) {
     const plan = ORCH.planServerTiers(serverMemory(), providers,
       memoryContext(item, episode));
+    // v1.5.8: the plan used to be computed and only logged.
+    // Reliable/promising providers now actually run first,
+    // degraded/unavailable last; fit order breaks ties and
+    // nobody is dropped.
+    const tierRank = { reliable: 0, promising: 1, unverified: 2,
+      degraded: 3, unavailable: 4 };
+    providers = [...plan.annotated]
+      .sort((a, b) => (tierRank[a.tier] ?? 2) - (tierRank[b.tier] ?? 2)
+        || b.score - a.score || a.index - b.index)
+      .map((x) => x.provider);
     if (plan.diagnostics.promising)
       phaseLog(`server-memory providers=${plan.diagnostics.providers}`
         + ` promising=${plan.diagnostics.promising}`
@@ -8291,7 +8308,8 @@ async function collectCandidatesInner(item, episode, run, opts = {}) {
               : directCandidate(l, { native: true, label: prov.name, source: prov.name,
                   title: pick.r.title, order: 1, sourceLang: prov.language });
             if (isPlayable(cand)) { pushOut(cand); found++; }
-            else extractEmbed(cand);
+            else extractEmbed(cand, (n) => { found += n;
+              setStatus(`cur:${prov.internalName}`, prov.name, "found", { count: found }); });
             if (audioKind(cand) !== "original") dubFound = true;
           }
         }));
@@ -8385,7 +8403,9 @@ async function collectCandidatesInner(item, episode, run, opts = {}) {
                 : directCandidate(l, { native: true, label: ext.name, source: ext.name,
                     title: pick.r.title, order: 2, sourceLang: ext.language });
               if (isPlayable(cand)) { pushOut(cand); found++; }
-              else extractEmbed(cand);
+              else extractEmbed(cand, (n) => { found += n;
+                setStatus(`ext:${ext.internalName}`, ext.name, "found",
+                  { count: found, guessed: ext.guessed, domain: ext.domain }); });
               if (audioKind(cand) !== "original") dubFound = true;
             }
           }));
@@ -8433,7 +8453,7 @@ async function collectCandidatesInner(item, episode, run, opts = {}) {
   // Built-in servers: extractor inputs only. The video is pulled
   // out and played in Mivo's player; if extraction finds nothing
   // the server contributes no candidate at all.
-  if (/^tt\d+$/.test(item.id))
+  if (imdbIdOf(item))
     EMBED_SERVERS.filter((x) => providerEnabled(x.id))
       .sort((a, b) => ((a.priority || 9) - (b.priority || 9)) * 20
         + serverNameScore(t("server")(b.n), huntCtx)
@@ -9729,10 +9749,10 @@ function renderVideoPlayer(item, url, opts = {}) {
       // and fail a dead manifest/fragment fast so the next server
       // takes over instead of a long spinner.
       startFragPrefetch: true,
-      // Smallest rendition first: its first segment is the fastest
-      // possible first frame; ABR climbs within seconds and the
-      // quality floor logic still guards a stuck-low stream.
-      startLevel: 0,
+      // v1.5.8: auto start level from the bandwidth estimate
+      // (capped to player size) instead of forcing the lowest
+      // rendition and staying visibly soft while ABR climbs.
+      startLevel: -1,
       maxBufferLength: 30, maxMaxBufferLength: 60,
       backBufferLength: 30, maxBufferSize: 60 * 1000 * 1000,
       maxBufferHole: 0.5, lowLatencyMode: false,
