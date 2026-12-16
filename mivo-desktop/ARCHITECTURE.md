@@ -896,3 +896,9 @@ only. His screenshot of the running app is the proof.
 - Trailer/server-switch log lines predate v1.5.3/v1.5.9 repairs
   (YouTube trailer per his correction; source-attempt reasons);
   guarded by tests, not reverted.
+- v1.6.1: startup overlay false alarm fixed. The boot paint probe
+  still looked for "#side .brand" after v1.5.7 removed the sidebar,
+  so every launch covered a healthy app with the boot-error overlay
+  and Reload raised it again (his log: three page loads, then
+  close). Probe now checks #side .nav + #top .brand, the overlay
+  hides when boot completes, and it has a Continue-anyway dismiss.

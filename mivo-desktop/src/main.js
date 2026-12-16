@@ -11940,10 +11940,16 @@ bootStep("lang", applyLang);
 bootStep("appearance", () => applyAppearance());
 bootStep("titlebar", initTitlebar);
 bootStep("paint", () => { renderSide(); renderTop(); skeleton(); });
-if (!document.querySelector("#side .brand")) {
+// v1.6.1: since v1.5.7 there is no sidebar and the brand lives in
+// #top; the old "#side .brand" probe therefore failed on EVERY
+// launch and raised the full-screen boot-error overlay over a
+// healthy app (his 2026-12-16 log: "first paint produced no
+// sidebar", then three Reload clicks, then close — "مش راضي يفتح").
+// Probe the chrome that actually exists now.
+if (!document.querySelector("#side .nav") || !document.querySelector("#top .brand")) {
   // Paint step failed or produced nothing: keep the dark boot shell
   // visible and surface the error instead of a blank window.
-  window.__mivoBootError?.("first paint produced no sidebar");
+  window.__mivoBootError?.("first paint produced no navigation chrome");
 }
 const afterPaint = (fn) => requestAnimationFrame(() => setTimeout(fn, 0));
 afterPaint(async () => {
@@ -11961,6 +11967,12 @@ afterPaint(async () => {
   // only when Play is pressed (openPlayer -> ensureHls).
   const loadDone = bootStep("load", () => load().finally(() => {
     window.__mivoBooted = true;
+    // Boot finished: a pre-boot error overlay must never stay
+    // covering a working app (v1.6.1 — it had no hide path at all,
+    // so one false alarm bricked the window until Reload, which
+    // raised it again).
+    const box = document.getElementById("boot-error");
+    if (box) box.hidden = true;
     bootLog("boot complete");
   }));
   Promise.resolve(loadDone).catch(() => {}).then(async () => {

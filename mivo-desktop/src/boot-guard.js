@@ -53,4 +53,10 @@ document.addEventListener("load", function (e) {
 }, true);
 document.addEventListener("click", function (e) {
   if (e.target && e.target.id === "boot-reload") location.reload();
+  // v1.6.1: never trap the user behind the overlay — if the app
+  // behind it actually painted, let him in without a reload loop.
+  if (e.target && e.target.id === "boot-dismiss") {
+    var box = document.getElementById("boot-error");
+    if (box) box.hidden = true;
+  }
 });
