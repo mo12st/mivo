@@ -1499,3 +1499,34 @@ body{background:#0a0a0c}
 .ssel-arrow svg{width:16px;height:16px}
 .watch-side .ssel-wrap{margin-bottom:10px}
 .watch-side .ssel-arrow{width:24px;height:32px}
+
+/* v1.6.4 micro-UX: every state, not just the happy one */
+/* tooltips answer the keyboard too, not only the mouse */
+[data-tip]:focus-visible::after{content:attr(data-tip);position:absolute;top:calc(100% + 8px);left:50%;transform:translateX(-50%);background:var(--elev);color:var(--text);padding:5px 10px;border-radius:8px;font-size:12px;font-weight:600;white-space:nowrap;box-shadow:0 8px 24px rgba(0,0,0,.5);z-index:150;pointer-events:none;animation:fade .15s .35s both}
+#side [data-tip]:focus-visible::after{top:50%;left:calc(100% + 12px);transform:translateY(-50%)}
+[dir=rtl] #side [data-tip]:focus-visible::after{left:auto;right:calc(100% + 12px)}
+.pl [data-tip]:focus-visible::after{top:auto;bottom:calc(100% + 10px)}
+/* disabled means disabled: cursor + dim on every control family */
+button:disabled{cursor:not-allowed}
+.chip:disabled,.seg button:disabled,.tabs button:disabled,.ssel-arrow:disabled{opacity:.4;cursor:not-allowed}
+.btn[disabled]{cursor:not-allowed}
+.ib:disabled{cursor:not-allowed}
+/* text inputs/selects get the same focus ring search already had */
+.fi:focus,.set-input:focus{border-color:rgba(240,68,82,.55);box-shadow:0 0 0 4px rgba(240,68,82,.12)}
+.sel:focus-visible{outline:2px solid var(--red);outline-offset:2px;border-color:rgba(240,68,82,.55)}
+input[type=range]:focus-visible{outline:2px solid var(--red);outline-offset:4px;border-radius:99px}
+input::placeholder,textarea::placeholder{color:#6f6f76}
+/* pressed feedback on nav/icon/chip/tab controls (buttons had it) */
+.ni,.ib,.chip,.seg button,.tabs button,.ssel-arrow{transition:background var(--t),color var(--t),transform .12s var(--ease),opacity var(--t)}
+.ni:active,.ib:active,.seg button:active,.tabs button:active,.ssel-arrow:active{transform:scale(.94)}
+.mc:active .poster,.tc:active .poster{transform:scale(.985)}
+/* toasts: clickable to dismiss, hover holds them (JS timer) */
+.toast{cursor:pointer;max-width:min(420px,86vw)}
+.toast:hover{border-color:rgba(240,68,82,.45)}
+/* long headings wrap instead of pushing layout sideways */
+.rh h2,.ph h1,.modal h3,.es h3{overflow-wrap:anywhere}
+.modal:focus{outline:none}
+.modal:focus-visible{outline:2px solid var(--red);outline-offset:3px}
+/* rail arrows disabled at the ends stay visible but quiet */
+.ra .ib:disabled{opacity:.28}
+@media(prefers-reduced-motion:reduce){.mc:active .poster,.tc:active .poster{transform:none}}

@@ -919,3 +919,13 @@ only. His screenshot of the running app is the proof.
   Sources sheet instead of freezing. Season chips say "Season N"
   (his follow-up) with flanking scroll arrows + wheel scrolling,
   so season 9+ is reachable past the hidden scrollbar.
+- v1.6.4: micro-UX polish. Modals trap Tab, label themselves from
+  their heading, focus on open and return focus to the opener on
+  close; toasts dismiss on click and pause while hovered; poster
+  cards carry the full title as tooltip + accessible name (caption
+  truncates); rail Previous/Next arrows disable honestly at the
+  scroll ends (RTL magnitude-aware, synced on scroll + render);
+  tooltips answer keyboard focus, disabled controls get
+  not-allowed + dim everywhere, text inputs/selects/range get the
+  red focus ring search already had, nav/icon/chip/tab controls
+  get pressed feedback.

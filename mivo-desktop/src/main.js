@@ -470,7 +470,7 @@ const STR = {
     epReleased:(label,date)=>`${label} · ${date}`,nextEpOn:(label,date)=>`Next ${label} · ${date}`,latestEp:(label,date)=>`Latest ${label} · ${date}`,
     contEmpty:"Nothing in progress",contEmptyBody:"Titles you open in the player will show up here.",discoverTitles:"Discover titles",
     histEmpty:"No watch history",histEmptyBody:"Titles you watch will appear here so you can pick up where you left off.",findWatch:"Find something to watch",
-    clearHistory:"Clear history",clearHistQ:"Clear watch history?",clearHistBody:"This removes every entry from History and your resume points. Your library lists are not affected.",cancel:"Cancel",
+    clearHistory:"Clear history",clearHistQ:"Clear watch history?",clearHistBody:"This removes every entry from History and your resume points. Your library lists are not affected.",cancel:"Cancel",dismiss:"Dismiss",
     storageFull:"Storage is full — that change could not be saved.",removedHist:"Removed from history",histCleared:"History cleared",today:"Today",yesterday:"Yesterday",earlier:"Earlier",resume:"Resume",remove:"Remove",
     dlSub:"Available offline on this PC.",dlNone:"No downloads yet",dlNoneBody:"Use the Download button on a title or episode and it will be saved here for offline playback, with real progress, pause and resume.",
     download:"Download",dlFinding:"Finding a downloadable stream…",dlStarted:"Download started",dlAlready:"Already in Downloads",dlEmbedOnly:"No direct stream could be extracted for this title, so it cannot be downloaded. Try again later or pick another title.",dlStartFail:"Could not start the download",
@@ -650,7 +650,7 @@ const STR = {
     epReleased:(label,date)=>`${label} · ${date}`,nextEpOn:(label,date)=>`التالي ${label} · ${date}`,latestEp:(label,date)=>`الأحدث ${label} · ${date}`,
     contEmpty:"لا يوجد شيء قيد المشاهدة",contEmptyBody:"العناوين اللي تفتحها في المشغل هتظهر هنا.",discoverTitles:"استكشف العناوين",
     histEmpty:"لا يوجد سجل مشاهدة",histEmptyBody:"العناوين اللي تشاهدها هتظهر هنا عشان تكمل من مكان ما وقفت.",findWatch:"دوّر على حاجة تشاهدها",
-    clearHistory:"مسح السجل",clearHistQ:"مسح سجل المشاهدة؟",clearHistBody:"ده بيشيل كل عناصر السجل ونقاط الاستكمال. قوائم مكتبتك مش هتتأثر.",cancel:"إلغاء",
+    clearHistory:"مسح السجل",clearHistQ:"مسح سجل المشاهدة؟",clearHistBody:"ده بيشيل كل عناصر السجل ونقاط الاستكمال. قوائم مكتبتك مش هتتأثر.",cancel:"إلغاء",dismiss:"إغلاق",
     storageFull:"المساحة مليانة — التغيير ده متسجلش.",removedHist:"اتشال من السجل",histCleared:"اتمسح السجل",today:"اليوم",yesterday:"أمس",earlier:"قبل كده",resume:"متابعة",remove:"إزالة",
     dlSub:"متاح دون اتصال على الجهاز ده.",dlNone:"لا توجد تنزيلات بعد",dlNoneBody:"استخدم زرار التنزيل في أي عمل أو حلقة وهيتحفظ هنا للمشاهدة دون اتصال، بتقدم حقيقي وإيقاف واستئناف.",
     download:"تنزيل",dlFinding:"بندور على رابط قابل للتنزيل…",dlStarted:"بدأ التنزيل",dlAlready:"موجود في التنزيلات بالفعل",dlEmbedOnly:"مقدرناش نستخرج بث مباشر للعمل ده، فمش قابل للتنزيل. جرّب تاني بعدين أو اختار عمل تاني.",dlStartFail:"مقدرناش نبدأ التنزيل",
@@ -2387,12 +2387,12 @@ function card(i, matchPct, o = {}) {
   const seAttr = se ? ` data-season="${se.season}"` : "";
   const land = !!o.landscape;
   const landBdg = land ? `<span class="bdg">${esc(prog?.label ? prog.label.replace(/\s*·.*$/, "") : kindLabel(i))}</span>` : "";
-  return `<div class="mc${land ? " lc" : ""}" tabindex="0" data-a="open" data-id="${esc(i.id)}" data-type="${esc(i.media_type)}"${seAttr}>
+  return `<div class="mc${land ? " lc" : ""}" tabindex="0" role="button" aria-label="${esc(settings.lang === "ar" && i.ar_title ? i.ar_title : i.title)}" data-a="open" data-id="${esc(i.id)}" data-type="${esc(i.media_type)}"${seAttr}>
     <div class="poster">${art(i, land)}${landBdg}${se ? `<span class="season-bdg">${esc(t("season")(se.season))}</span>` : ""}${matchPct ? `<span class="match-bdg">${t("matchPct")(matchPct)}</span>` : ""}${inWatched(i.id) ? `<span class="watched-bdg">${ic("eye")}${t("watchedList")}</span>` : ""}<div class="po"><div class="top">${notIntBtn(i)}${watchedBtn(i)}</div>
       <div class="mid"><button class="rb" data-a="watch" data-id="${esc(i.id)}"${seAttr} aria-label="${t("watchNow")}">${ic("play")}</button></div>
       <div class="bot"><div class="bmeta">${i.rating ? `${ic("star","f")}${esc(i.rating)}` : ""}<span>${esc(i.year || "")}</span></div>
       <div class="acts"><button class="btn p sm" data-a="watch" data-id="${esc(i.id)}"${seAttr}>${ic("play")}${t("play")}</button><button class="btn s sm ${inList(i.id) ? "on" : ""}" data-a="wl" data-id="${esc(i.id)}" aria-pressed="${inList(i.id)}">${ic(inList(i.id) ? "check" : "plus")}${inList(i.id) ? t("inLib") : t("addLib")}</button></div></div></div>${progressBar(prog)}</div>
-    <div class="cap"><b>${esc(settings.lang === "ar" && i.ar_title ? i.ar_title : i.title)}</b>${se ? `<small class="seq-line">${esc(se.relationKind === "sequel" && se.sequelOfSeason ? t("sequelToSeason")(se.sequelOfSeason) : t("originalSeason"))}</small>` : ""}<span>${prog
+    <div class="cap"><b title="${esc(settings.lang === "ar" && i.ar_title ? i.ar_title : i.title)}">${esc(settings.lang === "ar" && i.ar_title ? i.ar_title : i.title)}</b>${se ? `<small class="seq-line">${esc(se.relationKind === "sequel" && se.sequelOfSeason ? t("sequelToSeason")(se.sequelOfSeason) : t("originalSeason"))}</small>` : ""}<span>${prog
       ? `${t("resume")}${prog.label ? " · " + esc(prog.label) : ""} · ${fmtTime(prog.pos)}${prog.dur ? " · " + t("timeLeft")(fmtTime(Math.max(0, prog.dur - prog.pos))) : ""}`
       : se ? `${esc(i.year || "")} · ${esc(t("season")(se.season))}${se.count ? " · " + t("episodesCount")(se.count) : ""}`
       : `${esc(i.year || "")} · ${kindLabel(i)}`}</span></div></div>`;
@@ -2421,6 +2421,25 @@ const uniqItems = (items) => ORCH
 const hideNotInt = (items) => { const hide = notIntIds();
   return hide.size ? items.filter((i) => !hide.has(normHistId(i.id))) : items; };
 const Grid = (items, rail, showHidden = false) => `<div class="grid"${rail ? ` data-rail="${rail}"` : ""}>${catalogEntries(uniqItems(filterContent(showHidden ? items : hideNotInt(items)))).map((i) => card(i)).join("")}</div>`;
+// Rail arrows tell the truth: Previous is disabled at the start,
+// Next at the end, both when everything fits. RTL scrollLeft runs
+// negative in Chromium, so progress is measured by magnitude.
+function syncCarArrows(car) {
+  const rh = car?.closest("section,.sec")?.querySelector(".rh");
+  if (!rh) return;
+  const max = car.scrollWidth - car.clientWidth;
+  const pos = Math.abs(car.scrollLeft);
+  const prev = rh.querySelector('[data-a="car"][data-d="-1"]');
+  const next = rh.querySelector('[data-a="car"][data-d="1"]');
+  if (prev) prev.disabled = max <= 4 || pos <= 4;
+  if (next) next.disabled = max <= 4 || pos >= max - 4;
+}
+const syncAllCarArrows = (root = document) =>
+  root.querySelectorAll(".car,.cast").forEach(syncCarArrows);
+document.addEventListener("scroll", (e) => {
+  if (e.target?.classList?.contains("car") || e.target?.classList?.contains("cast"))
+    syncCarArrows(e.target);
+}, { capture: true, passive: true });
 function Carousel(title, items, o = {}) {
   items = uniqItems(filterContent(o.showHidden ? items : hideNotInt(items)));
   // Derived part-entries (named season with its own identity) are
@@ -2450,21 +2469,58 @@ function toast(msg, icon = "check") {
   lastToast = { msg, family, at: now };
   logEvent("toast: " + msg);
   const el = document.createElement("div");
-  el.className = "toast"; el.innerHTML = ic(icon) + esc(msg);
+  el.className = "toast"; el.setAttribute("role", "status");
+  el.title = t("dismiss") || "";
+  el.innerHTML = ic(icon) + esc(msg);
   const box = $("#toasts");
   while (box.children.length >= 3) box.firstElementChild?.remove();
   box.appendChild(el);
-  setTimeout(() => { el.style.transition = "opacity .3s"; el.style.opacity = 0; setTimeout(() => el.remove(), 300); }, (settings.toastSec || 3) * 1000);
+  // A toast is read at the user's pace: hovering holds it, a click
+  // dismisses it now instead of waiting out the timer.
+  let timer = null;
+  const dismiss = () => { clearTimeout(timer);
+    el.style.transition = "opacity .3s"; el.style.opacity = 0;
+    setTimeout(() => el.remove(), 300); };
+  const arm = () => { clearTimeout(timer);
+    timer = setTimeout(dismiss, (settings.toastSec || 3) * 1000); };
+  el.addEventListener("click", dismiss);
+  el.addEventListener("mouseenter", () => clearTimeout(timer));
+  el.addEventListener("mouseleave", arm);
+  arm();
 }
+let modalReturnFocus = null;
 function modal(html, wide = false) {
-  closeModal();
+  closeModal(true);
+  modalReturnFocus = document.activeElement;
   const s = document.createElement("div");
   s.className = "scrim"; s.id = "modal";
-  s.innerHTML = `<div class="modal ${wide ? "wide" : ""}" role="dialog" aria-modal="true">${html}</div>`;
+  s.innerHTML = `<div class="modal ${wide ? "wide" : ""}" role="dialog" aria-modal="true" tabindex="-1">${html}</div>`;
   s.addEventListener("mousedown", (e) => { if (e.target === s) closeModal(); });
+  // Keep Tab inside the dialog: focus must never wander to the
+  // page behind the scrim while a modal is open.
+  s.addEventListener("keydown", (e) => {
+    if (e.key !== "Tab") return;
+    const f = [...s.querySelectorAll("button:not([disabled]),input:not([disabled]),select:not([disabled]),textarea:not([disabled]),a[href],[tabindex]:not([tabindex='-1'])")]
+      .filter((el) => el.offsetParent !== null);
+    if (!f.length) { e.preventDefault(); return; }
+    const first = f[0], last = f[f.length - 1];
+    if (e.shiftKey && (document.activeElement === first || document.activeElement === s.firstElementChild)) { e.preventDefault(); last.focus(); }
+    else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
+  });
   $("#layer").appendChild(s);
+  const dlg = s.firstElementChild;
+  const heading = dlg.querySelector("h3,h2")?.textContent?.trim();
+  if (heading) dlg.setAttribute("aria-label", heading);
+  dlg.focus({ preventScroll: true });
 }
-const closeModal = () => $("#modal")?.remove();
+const closeModal = (keepFocus = false) => {
+  const m = $("#modal"); if (!m) return;
+  m.remove();
+  // Hand focus back to whatever opened the dialog (unless a new
+  // modal is replacing this one, which sets its own target).
+  if (!keepFocus && modalReturnFocus?.isConnected) modalReturnFocus.focus?.({ preventScroll: true });
+  if (!keepFocus) modalReturnFocus = null;
+};
 let confirmCb = null;
 function confirmDlg(title, body, ok, cb) {
   if (settings.confirmDestructive === false) { cb(); return; }
@@ -10924,6 +10980,7 @@ async function render() {
   renderLog(`render ${view} dom nodes=${v.querySelectorAll("*").length} cards=${v.querySelectorAll(".mc").length} posters=${v.querySelectorAll("img.deferred-art").length}`);
   scheduleArtwork(v);
   scheduleViewportPrefetch(v);
+  requestAnimationFrame(() => syncAllCarArrows(v));
   requestAnimationFrame(revealSeasonSelector);
   requestAnimationFrame(() => renderLog(`render ${view} first paint`));
   v.scrollTop = targetScroll;
