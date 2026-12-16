@@ -137,3 +137,49 @@ Desktop now mirrors that end to end:
   is no fallback player, by design. Protected/Turnstile-gated
   servers therefore simply do not appear until an extractor can
   resolve them — the honest cost of the rule.
+
+## Stability repair (v1.3.0)
+
+Verified against current code; false positives noted honestly.
+
+- Single-instance: probes ports 47829-47833 for an exact MIVO_OK
+  reply before binding the first free one, so an unrelated process
+  squatting on 47829 no longer kills startup; a racing instance on
+  a lower port wins. Fail-closed only if all ports are squatted.
+- Render watchdog is log-only by design (v0.6.4); docs now match.
+  Reloading from the watchdog thread was a crash suspect and stays
+  disabled.
+- Mini/main hls.js pinned to 1.5.13 with bounded load timeout.
+  (Local bundling still pending; CDN failure degrades honestly.)
+- `proxy_fetch` no longer buffers whole media: ranged replies
+  collect only the requested slice (32 MB window, prefix discarded
+  while streaming), unranged bodies truncate to a bounded 206
+  window the player continues from, playlists cap at 4 MB,
+  unsatisfiable ranges answer a real 416 with `Content-Range:
+  bytes */total`. The Tauri protocol responder takes a Vec<u8>,
+  so this bounded-window model is the streaming equivalent here.
+- SSRF: URLs not entered by the user (repository pluginLists,
+  provider stream URLs) must be public http(s) — literal
+  private/loopback/link-local IPs, localhost/.local/.internal and
+  credentialed authorities are refused. User-entered source URLs
+  (e.g. a local Stremio addon) remain allowed explicitly.
+  `fetch_json` bodies cap at 16 MB; pluginLists cap at 64.
+- Updater: final redirect host revalidated, 500 MB cap, installer
+  must be a plausible PE (MZ + size), PowerShell extraction passes
+  paths via environment (no string interpolation), install path
+  canonicalized inside the update temp dir. Builds are unsigned,
+  so signature verification is not yet possible.
+- Relation normalization: Wikidata follows -> prequel,
+  followedBy -> sequel (direction corrected), applied in
+  groupRelatedWorks for every provider.
+- CSP set (was null): self + jsdelivr scripts, Google Fonts,
+  https/http images/media/connect for catalogs and streams,
+  ipc + mivo-stream protocol, frame/object none.
+- Already fixed before this pass (not re-done): downloads 416
+  resume handling, PlaybackSession bounded recovery in the main
+  flow, duplicate-media merging, derived-season presentation.
+  Still open: full registry-driven discovery migration, Google
+  refresh token in localStorage (needs OS credential store),
+  Series Navigation separate-pages mode was removed by user
+  decision (derived parts only), cargo tests exist but CI
+  workflow does not run them yet.

@@ -284,6 +284,13 @@
   // AniList MediaRelation -> Mivo relation kind. Unknown/other
   // relations stay "other" (related work), never a season.
   const RELATION_KINDS = { SEQUEL: "sequel", PREQUEL: "prequel",
+    // Wikidata P155/P156: the related work this one follows came
+    // before it (prequel); the work that follows this one is its
+    // sequel. CamelCase spellings from that path normalize too.
+    FOLLOWS: "prequel", FOLLOWED_BY: "sequel", FOLLOWEDBY: "sequel",
+    PART_OF: "partOf", PARTOF: "partOf", BASED_ON: "basedOn",
+    BASEDON: "basedOn", INSPIRED_BY: "inspiredBy", INSPIREDBY: "inspiredBy",
+    SPINOFF: "spinOff", DERIVATIVE: "derivative", SIDE_STORY: "sideStory", SIDESTORY: "sideStory",
     SPIN_OFF: "spinOff", SIDE_STORY: "sideStory", PARENT: "parent",
     ALTERNATIVE: "alternative", SUMMARY: "summary", COMPILATION: "summary",
     ADAPTATION: "adaptation", SOURCE: "source", CHARACTER: "character",
@@ -412,8 +419,9 @@
     "adaptation","source","character","alternative","summary","other"];
   function groupRelatedWorks(list) {
     const byKey = new Map();
-    for (const i of list || []) {
+    for (let i of list || []) {
       if (!i?.id || !i?.title) continue;
+      i = { ...i, _relationKind: relationKind(i._relationKind) };
       const key = String(i.id).toLowerCase();
       const prev = byKey.get(key);
       if (!prev) { byKey.set(key, { ...i }); continue; }

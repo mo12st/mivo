@@ -20,7 +20,7 @@ function ensureHls(timeoutMs = 8000) {
   if (!hlsLoadPromise) {
     hlsLoadPromise = new Promise((resolve) => {
       const sc = document.createElement("script");
-      sc.src = "https://cdn.jsdelivr.net/npm/hls.js@1";
+      sc.src = "https://cdn.jsdelivr.net/npm/hls.js@1.5.13/dist/hls.min.js";
       sc.async = true;
       sc.onload = () => resolve(!!window.Hls);
       sc.onerror = () => { hlsLoadPromise = null; resolve(false); };
@@ -4285,7 +4285,7 @@ async function relatedViaWikidata(item) {
       // Wikidata image (often a logo/photo) is only a fallback.
       poster_url: null, backdrop_url: b.image?.value || null, logo_url: null,
       genres: [], cast: [], directors: [], writers: [], episodes: [],
-      _relationKind: b.kind?.value || "other", _derivedFromTitle: item.title });
+      _relationKind: ORCH?.relationKind ? ORCH.relationKind(b.kind?.value) : (b.kind?.value || "other"), _derivedFromTitle: item.title });
   }
   return out.slice(0, 24);
 }

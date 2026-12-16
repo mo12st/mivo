@@ -311,3 +311,20 @@ test("MMR rerank diversifies and host interleave alternates failover", () => {
   assert.deepEqual(mixed.map((c) => c.url),
     ["https://h1/1", "https://h2/1", "https://h1/2", "https://h1/3"]);
 });
+
+test("relation normalization: Wikidata follows/followedBy direction", () => {
+  // P155: related work came before this one; P156: it comes after.
+  assert.equal(O.relationKind("follows"), "prequel");
+  assert.equal(O.relationKind("FOLLOWS"), "prequel");
+  assert.equal(O.relationKind("followedBy"), "sequel");
+  assert.equal(O.relationKind("FOLLOWED_BY"), "sequel");
+  assert.equal(O.relationKind("partOf"), "partOf");
+  assert.equal(O.relationKind("basedOn"), "basedOn");
+  const groups = O.groupRelatedWorks([
+    { id: "tt9", title: "Next", year: "2026", _relationKind: "followedBy" },
+    { id: "tt8", title: "Prev", year: "2020", _relationKind: "follows" },
+  ]);
+  assert.equal(groups[0].group, "mainline");
+  assert.deepEqual(groups[0].items.map((i) => i._relationKind),
+    ["prequel", "sequel"]);
+});

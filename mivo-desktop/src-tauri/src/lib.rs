@@ -219,6 +219,47 @@ fn item_of(v: &Value) -> Option<Item> {
     })
 }
 
+
+/// SSRF guard for URLs that did NOT come directly from the user
+/// (plugin-list URLs inside a repository file, stream URLs handed
+/// back by providers): only http(s) to a public host. Literal
+/// private/loopback/link-local IPs and localhost names are refused.
+/// User-entered source/repository URLs stay allowed (a local Stremio
+/// addon on 127.0.0.1 is a legitimate explicit choice).
+fn is_public_http_url(url: &str) -> bool {
+    let lower = url.trim().to_lowercase();
+    if !lower.starts_with("https://") && !lower.starts_with("http://") {
+        return false;
+    }
+    let authority = lower.split("://").nth(1).unwrap_or("")
+        .split('/').next().unwrap_or("");
+    // Credentials in the authority are never legitimate here.
+    if authority.contains('@') { return false; }
+    let host = authority.rsplit(':').next_back().unwrap_or(authority);
+    let host = if authority.starts_with('[') {
+        authority.split(']').next().unwrap_or("").trim_start_matches('[')
+    } else if authority.matches(':').count() == 1 {
+        authority.split(':').next().unwrap_or(authority)
+    } else { host };
+    if host.is_empty() || host == "localhost" || host.ends_with(".localhost")
+        || host.ends_with(".local") || host.ends_with(".internal") {
+        return false;
+    }
+    if let Ok(ip) = host.parse::<std::net::IpAddr>() {
+        return match ip {
+            std::net::IpAddr::V4(v4) => !(v4.is_private() || v4.is_loopback()
+                || v4.is_link_local() || v4.is_unspecified()
+                || v4.is_multicast() || v4.is_broadcast()
+                || v4.octets()[0] == 0),
+            std::net::IpAddr::V6(v6) => !(v6.is_loopback()
+                || v6.is_unspecified() || v6.is_multicast()
+                || (v6.segments()[0] & 0xfe00) == 0xfc00
+                || (v6.segments()[0] & 0xffc0) == 0xfe80),
+        };
+    }
+    true
+}
+
 async fn fetch_json(url: &str) -> Result<Value, String> {
     match tokio::time::timeout(Duration::from_secs(5), fetch_json_inner(url)).await {
         Ok(r) => r,
@@ -234,8 +275,22 @@ async fn fetch_json_inner(url: &str) -> Result<Value, String> {
     if !resp.status().is_success() {
         return Err(format!("Server responded with {}", resp.status().as_u16()));
     }
-    resp.json::<Value>()
-        .await
+    // Bounded body: a hostile/broken endpoint must not stream an
+    // unbounded JSON payload into RAM (plugin lists are ~MBs).
+    const MAX_JSON_BYTES: usize = 16 * 1024 * 1024;
+    if resp.content_length().map(|n| n as usize > MAX_JSON_BYTES).unwrap_or(false) {
+        return Err("Response too large".to_string());
+    }
+    let mut resp = resp;
+    let mut body: Vec<u8> = Vec::new();
+    while let Some(chunk) = resp.chunk().await
+        .map_err(|_| "Could not connect to the internet".to_string())? {
+        if body.len() + chunk.len() > MAX_JSON_BYTES {
+            return Err("Response too large".to_string());
+        }
+        body.extend_from_slice(&chunk);
+    }
+    serde_json::from_slice::<Value>(&body)
         .map_err(|_| "Received invalid data".to_string())
 }
 
@@ -717,7 +772,12 @@ async fn get_streams(base_url: String, media_type: String, id: String) -> Result
         return Err("Source URL must start with http:// or https://".to_string());
     }
     let kind = if media_type == "series" { "series" } else { "movie" };
-    let url = format!("{base}/stream/{kind}/{id}.json");
+    // id is tt… or tt…:season:episode; encode anything else so it
+    // cannot traverse into another path on the addon host.
+    let safe_id: String = id.chars().map(|c| {
+        if c.is_ascii_alphanumeric() || c == ':' || c == '-' || c == '_' { c } else { '_' }
+    }).collect();
+    let url = format!("{base}/stream/{kind}/{safe_id}.json");
     fetch_json(&url).await
 }
 
@@ -2774,8 +2834,9 @@ async fn fetch_repository(url: String) -> Result<Value, String> {
         return Err("Not a repository: no pluginLists found".to_string());
     }
     let mut plugins: Vec<Value> = Vec::new();
-    for l in &lists {
+    for l in lists.iter().take(64) {
         if let Some(u) = l.as_str() {
+            if !is_public_http_url(u) { continue; }
             if let Ok(data) = fetch_json(u).await {
                 if let Some(arr) = data.as_array() {
                     plugins.extend(arr.iter().cloned());
@@ -3477,14 +3538,16 @@ async fn proxy_fetch(
     referer: &str,
     range: Option<String>,
 ) -> Result<(u16, Vec<(String, String)>, Vec<u8>), String> {
-    if !stream.starts_with("https://") && !stream.starts_with("http://") {
+    // Stream URLs come from providers, not the user: public hosts
+    // only (no loopback/private SSRF through the local protocol).
+    if !is_public_http_url(stream) {
         return Err("bad stream url".to_string());
     }
     let mut req = proxy_client()
         .get(stream)
         .header("Accept", "*/*")
         .header("Accept-Language", "ar,en;q=0.8");
-    if !referer.is_empty() {
+    if !referer.is_empty() && is_public_http_url(referer) {
         req = req.header("Referer", referer);
         // Origin matching the referer page, as a browser would send.
         let scheme = if referer.starts_with("http://") { "http" } else { "https" };
@@ -3493,7 +3556,7 @@ async fn proxy_fetch(
     if let Some(r) = range.as_deref() {
         req = req.header("Range", r);
     }
-    let resp = req.send().await.map_err(|e| e.to_string())?;
+    let mut resp = req.send().await.map_err(|e| e.to_string())?;
     let status = resp.status().as_u16();
     let content_type = resp
         .headers()
@@ -3506,22 +3569,87 @@ async fn proxy_fetch(
         .get("content-range")
         .and_then(|v| v.to_str().ok())
         .map(|v| v.to_string());
-    let bytes = resp.bytes().await.map_err(|e| e.to_string())?.to_vec();
-    let is_playlist = stream.contains(".m3u8")
-        || content_type.contains("mpegurl")
-        || bytes.starts_with(b"#EXTM3U");
+    let total_len = resp.content_length().map(|n| n as usize);
+    let looks_playlist = stream.contains(".m3u8")
+        || content_type.contains("mpegurl");
     let mut headers = vec![
         ("Access-Control-Allow-Origin".to_string(), "*".to_string()),
         // Segments are immutable: let WebView2 cache them so seeking
         // back into buffered territory is instant. Playlists must
         // stay fresh.
-        ("Cache-Control".to_string(), if is_playlist {
+        ("Cache-Control".to_string(), if looks_playlist {
             "no-store".to_string()
         } else {
             "private, max-age=3600".to_string()
         }),
         ("Accept-Ranges".to_string(), "bytes".to_string()),
     ];
+    // Bounded reads (v1.3.0): the Tauri protocol responder takes a
+    // Vec<u8>, so memory is bounded by what we collect, never by
+    // the whole media file. Playlists cap at 4 MB; a ranged reply
+    // collects only the requested slice (discarding the prefix
+    // while streaming when upstream ignored Range); an unranged
+    // body caps at 64 MB (HLS segments are far smaller; mp4
+    // playback requests ranges).
+    const MAX_PLAYLIST: usize = 4 * 1024 * 1024;
+    const MAX_BODY: usize = 64 * 1024 * 1024;
+    // Upstream ignored our Range (200 full body): slice locally and
+    // answer 206, otherwise every mp4 seek re-downloads from zero
+    // and the player stalls. Unsatisfiable range -> real 416.
+    if status == 200 && !looks_playlist {
+        if let (Some(r), Some(total)) = (range.as_deref(), total_len) {
+            match parse_range(r, total) {
+                Some((start, end)) if start > 0 || end + 1 < total => {
+                    let end = end.min(start + 32 * 1024 * 1024 - 1);
+                    let mut slice: Vec<u8> = Vec::with_capacity(end - start + 1);
+                    let mut seen: usize = 0;
+                    while seen <= end {
+                        let Some(chunk) = resp.chunk().await
+                            .map_err(|e| e.to_string())? else { break };
+                        let chunk_start = seen;
+                        seen += chunk.len();
+                        if seen <= start { continue; }
+                        let from = start.saturating_sub(chunk_start);
+                        let to = (end + 1).saturating_sub(chunk_start).min(chunk.len());
+                        if to > from { slice.extend_from_slice(&chunk[from..to]); }
+                    }
+                    if !content_type.is_empty() {
+                        headers.push(("Content-Type".to_string(), content_type));
+                    }
+                    headers.push(("Content-Range".to_string(),
+                        format!("bytes {start}-{end}/{total}")));
+                    headers.push(("Content-Length".to_string(), slice.len().to_string()));
+                    return Ok((206, headers, slice));
+                }
+                None => {
+                    headers.push(("Content-Range".to_string(),
+                        format!("bytes */{total}")));
+                    headers.push(("Content-Length".to_string(), "0".to_string()));
+                    return Ok((416, headers, Vec::new()));
+                }
+                _ => {}
+            }
+        }
+    }
+    let cap = if looks_playlist { MAX_PLAYLIST } else { MAX_BODY };
+    let mut bytes: Vec<u8> = Vec::new();
+    let mut truncated = false;
+    while let Some(chunk) = resp.chunk().await.map_err(|e| e.to_string())? {
+        if bytes.len() + chunk.len() > cap {
+            // Media: keep a bounded window and answer a shorter
+            // 206 below; the player requests the next range itself.
+            // Playlists must never truncate (corrupt manifest).
+            if looks_playlist {
+                return Err("stream response too large".to_string());
+            }
+            let keep = cap - bytes.len();
+            bytes.extend_from_slice(&chunk[..keep]);
+            truncated = true;
+            break;
+        }
+        bytes.extend_from_slice(&chunk);
+    }
+    let is_playlist = looks_playlist || bytes.starts_with(b"#EXTM3U");
     if is_playlist && status < 400 {
         let text = String::from_utf8_lossy(&bytes);
         let rewritten = rewrite_playlist(&text, stream, referer);
@@ -3534,24 +3662,26 @@ async fn proxy_fetch(
     if !content_type.is_empty() {
         headers.push(("Content-Type".to_string(), content_type));
     }
-    // Upstream ignored our Range (200 full body): slice locally and
-    // answer 206, otherwise every mp4 seek re-downloads from zero
-    // and the player stalls.
-    if status == 200 {
-        if let Some(r) = range.as_deref() {
-            if let Some((start, end)) = parse_range(r, bytes.len()) {
-                if start > 0 || end + 1 < bytes.len() {
-                    let total = bytes.len();
-                    let slice = bytes[start..=end].to_vec();
-                    headers.push((
-                        "Content-Range".to_string(),
-                        format!("bytes {start}-{end}/{total}"),
-                    ));
-                    headers.push(("Content-Length".to_string(), slice.len().to_string()));
-                    return Ok((206, headers, slice));
-                }
+    if truncated {
+        // Rewrite as a bounded 206 window when the true total is
+        // known (upstream Content-Range, or Content-Length on 200).
+        let window: Option<(usize, usize)> = content_range.as_deref()
+            .and_then(|cr| {
+                let (span, total) = cr.strip_prefix("bytes ")?.split_once('/')?;
+                let start: usize = span.split('-').next()?.parse().ok()?;
+                Some((start, total.parse::<usize>().ok()?))
+            })
+            .or_else(|| total_len.map(|t| (0, t)));
+        if let Some((start, total)) = window {
+            if total > start {
+                let end = (start + bytes.len()).min(total) - 1;
+                headers.push(("Content-Range".to_string(),
+                    format!("bytes {start}-{end}/{total}")));
+                headers.push(("Content-Length".to_string(), bytes.len().to_string()));
+                return Ok((206, headers, bytes));
             }
         }
+        return Err("stream response too large".to_string());
     }
     if let Some(cr) = content_range {
         headers.push(("Content-Range".to_string(), cr));
@@ -3678,6 +3808,26 @@ pub struct UpdateProgress {
 /// progress events, extracts the NSIS setup.exe from the zip, and
 /// returns its path. Only GitHub / nightly.link URLs are accepted.
 #[tauri::command]
+
+/// An update installer must be a real Windows PE (MZ header) of
+/// plausible size inside the update temp dir. (No code-signing
+/// cert exists for Mivo builds yet, so signature verification is
+/// not possible; host allowlist + PE shape + size is the check.)
+fn verify_installer(path: &std::path::Path) -> Result<(), String> {
+    use std::io::Read;
+    let meta = std::fs::metadata(path).map_err(|e| e.to_string())?;
+    if meta.len() < 1_000_000 {
+        return Err("Installer looks incomplete".to_string());
+    }
+    let mut head = [0u8; 2];
+    std::fs::File::open(path).map_err(|e| e.to_string())?
+        .read_exact(&mut head).map_err(|e| e.to_string())?;
+    if &head != b"MZ" {
+        return Err("Downloaded update is not a Windows installer".to_string());
+    }
+    Ok(())
+}
+
 async fn download_update(app: tauri::AppHandle, url: String) -> Result<String, String> {
     use std::io::Write;
     use tauri::Emitter;
@@ -3697,13 +3847,28 @@ async fn download_update(app: tauri::AppHandle, url: String) -> Result<String, S
         .build().map_err(|e| e.to_string())?;
     let mut resp = c.get(&url).send().await.map_err(|e| e.to_string())?
         .error_for_status().map_err(|e| e.to_string())?;
+    // Redirects must land on a trusted host too (GitHub release
+    // assets redirect to release-assets.githubusercontent.com).
+    let final_url = resp.url().to_string();
+    let final_ok = ["https://github.com/", "https://nightly.link/",
+        "https://objects.githubusercontent.com/",
+        "https://release-assets.githubusercontent.com/"]
+        .iter().any(|h| final_url.starts_with(h));
+    if !final_ok { return Err("Update redirected to an untrusted host".to_string()); }
     let total = resp.content_length().unwrap_or(0);
+    const MAX_UPDATE_BYTES: u64 = 500 * 1024 * 1024;
+    if total > MAX_UPDATE_BYTES {
+        return Err("Update download is unexpectedly large".to_string());
+    }
     let mut out = std::fs::File::create(&file).map_err(|e| e.to_string())?;
     let mut downloaded: u64 = 0;
     let mut last_emit = std::time::Instant::now();
     while let Some(chunk) = resp.chunk().await.map_err(|e| e.to_string())? {
-        out.write_all(&chunk).map_err(|e| e.to_string())?;
         downloaded += chunk.len() as u64;
+        if downloaded > MAX_UPDATE_BYTES {
+            return Err("Update download is unexpectedly large".to_string());
+        }
+        out.write_all(&chunk).map_err(|e| e.to_string())?;
         if last_emit.elapsed() >= Duration::from_millis(200) {
             last_emit = std::time::Instant::now();
             let _ = app.emit("update-progress", UpdateProgress {
@@ -3716,15 +3881,19 @@ async fn download_update(app: tauri::AppHandle, url: String) -> Result<String, S
     if downloaded < 1_000_000 { return Err("Downloaded update looks incomplete".to_string()); }
     let _ = app.emit("update-progress", UpdateProgress {
         downloaded, total: downloaded, pct: 100, stage: "extract".to_string() });
-    if !is_zip { return Ok(file.to_string_lossy().to_string()); }
+    if !is_zip {
+        verify_installer(&file)?;
+        return Ok(file.to_string_lossy().to_string());
+    }
     // Extract with PowerShell (built into Windows; no new dependency).
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
         let status = std::process::Command::new("powershell")
+            .env("MIVO_UPDATE_ZIP", &file)
+            .env("MIVO_UPDATE_DIR", &dir)
             .args(["-NoProfile", "-NonInteractive", "-Command",
-                &format!("Expand-Archive -LiteralPath '{}' -DestinationPath '{}' -Force",
-                    file.to_string_lossy(), dir.to_string_lossy())])
+                "Expand-Archive -LiteralPath $env:MIVO_UPDATE_ZIP -DestinationPath $env:MIVO_UPDATE_DIR -Force"])
             .creation_flags(0x0800_0000) // CREATE_NO_WINDOW
             .status().map_err(|e| e.to_string())?;
         if !status.success() { return Err("Could not extract the update".to_string()); }
@@ -3746,19 +3915,25 @@ async fn download_update(app: tauri::AppHandle, url: String) -> Result<String, S
         }
         fallback
     }
-    find_setup(&dir, 0).map(|f| f.to_string_lossy().to_string())
-        .ok_or_else(|| "No installer found in the update".to_string())
+    let setup = find_setup(&dir, 0)
+        .ok_or_else(|| "No installer found in the update".to_string())?;
+    verify_installer(&setup)?;
+    Ok(setup.to_string_lossy().to_string())
 }
 
 /// Launch the downloaded installer and quit so it can replace the app.
 #[tauri::command]
 fn install_update(app: tauri::AppHandle, path: String) -> Result<(), String> {
-    let p = std::path::PathBuf::from(&path);
-    let in_temp = p.starts_with(std::env::temp_dir().join("MivoUpdate"));
+    let p = std::fs::canonicalize(&path)
+        .map_err(|_| "Installer not found".to_string())?;
+    let temp_root = std::fs::canonicalize(std::env::temp_dir().join("MivoUpdate"))
+        .map_err(|_| "Installer not found".to_string())?;
+    let in_temp = p.starts_with(&temp_root);
     let name = p.file_name().unwrap_or_default().to_string_lossy().to_lowercase();
-    if !in_temp || !name.ends_with(".exe") || !p.exists() {
+    if !in_temp || !name.ends_with(".exe") {
         return Err("Installer not found".to_string());
     }
+    verify_installer(&p)?;
     std::process::Command::new(&p).spawn()
         .map_err(|e| format!("Could not start the installer: {e}"))?;
     let handle = app.clone();
@@ -3878,7 +4053,9 @@ fn now_ms() -> u64 {
 /// (GPU process) dies or hangs, pings stop while the native process
 /// stays alive with a white window and no exit lines in crash.log --
 /// exactly the v0.5.4 signature. The watchdog below detects the
-/// silence, logs it, and reloads the webview.
+/// silence and LOGS it only (v0.6.4: reload/rebuild from that
+/// thread were themselves suspects in the post-boot death, so it
+/// never touches the window).
 #[tauri::command]
 async fn render_heartbeat() {
     LAST_HEARTBEAT_MS.store(now_ms(), std::sync::atomic::Ordering::SeqCst);
@@ -3919,8 +4096,8 @@ fn spawn_render_watchdog(app: tauri::AppHandle) {
     use tauri::Manager;
     std::thread::spawn(move || {
         let started = now_ms();
-        let mut reloads = 0u32;
-        let mut last_reload = 0u64;
+        let mut alerts = 0u32;
+        let mut last_alert = 0u64;
         loop {
             std::thread::sleep(std::time::Duration::from_secs(3));
             if USER_CLOSE_REQUESTED.load(std::sync::atomic::Ordering::SeqCst) {
@@ -3930,13 +4107,13 @@ fn spawn_render_watchdog(app: tauri::AppHandle) {
             let reference = if last == 0 { started } else { last };
             let silent_for = now_ms().saturating_sub(reference);
             let threshold = if last == 0 { 25_000 } else { 12_000 };
-            if silent_for > threshold && reloads < 3
-                && now_ms().saturating_sub(last_reload) > 20_000
+            if silent_for > threshold && alerts < 3
+                && now_ms().saturating_sub(last_alert) > 20_000
             {
-                reloads += 1;
-                last_reload = now_ms();
+                alerts += 1;
+                last_alert = now_ms();
                 log_line("heartbeat", &format!(
-                    "renderer silent for {}s (pings={}); log-only (attempt {reloads}/3) -- WebView2 renderer/GPU process likely died",
+                    "renderer silent for {}s (pings={}); log-only (alert {alerts}/3) -- WebView2 renderer/GPU process likely died",
                     silent_for / 1000,
                     HEARTBEAT_COUNT.load(std::sync::atomic::Ordering::SeqCst)
                 ));
@@ -3944,9 +4121,9 @@ fn spawn_render_watchdog(app: tauri::AppHandle) {
                 // from this thread are themselves suspects in the
                 // post-boot death; never touch the window here.
                 log_line("heartbeat", "watchdog: log-only, not reloading");
-                // Give the reloaded renderer a fresh window to ping in.
+                // Give the renderer a fresh window to ping in.
                 LAST_HEARTBEAT_MS.store(now_ms(), std::sync::atomic::Ordering::SeqCst);
-            } else if silent_for > threshold && reloads >= 3 {
+            } else if silent_for > threshold && alerts >= 3 {
                 log_line("heartbeat", &format!(
                     "renderer still silent for {}s after 3 log-only attempts; leaving window as-is for diagnosis",
                     silent_for / 1000
@@ -4331,69 +4508,94 @@ fn mini_close(
 // asks the first instance to present its window, and exits before
 // building anything. Handshake reply distinguishes our listener
 // from some unrelated process that happens to hold the port.
-const SINGLE_INSTANCE_ADDR: &str = "127.0.0.1:47829";
+const SINGLE_INSTANCE_PORTS: [u16; 5] = [47829, 47830, 47831, 47832, 47833];
 static APP_HANDLE: std::sync::OnceLock<tauri::AppHandle> = std::sync::OnceLock::new();
 static USER_CLOSE_REQUESTED: std::sync::atomic::AtomicBool =
     std::sync::atomic::AtomicBool::new(false);
 
+/// Ask a rendezvous port whether a live Mivo holds it. Only an
+/// exact MIVO_OK reply counts; an unrelated process holding the
+/// port (or a hung listener) is not Mivo.
+fn probe_mivo_instance(port: u16) -> bool {
+    use std::io::{Read, Write};
+    let addr = std::net::SocketAddr::from(([127, 0, 0, 1], port));
+    std::net::TcpStream::connect_timeout(&addr, std::time::Duration::from_millis(400))
+        .and_then(|mut stream| {
+            stream.set_read_timeout(Some(std::time::Duration::from_millis(400)))?;
+            stream.write_all(b"MIVO_FOCUS\n")?;
+            let mut buf = [0u8; 64];
+            let n = stream.read(&mut buf)?;
+            Ok(&buf[..n] == b"MIVO_OK\n")
+        })
+        .unwrap_or(false)
+}
+
 /// Returns true if this process is the primary instance (listener
 /// spawned), false if an existing instance was notified and this
 /// process should exit immediately.
+///
+/// v1.3.0: an unrelated process squatting on 47829 no longer kills
+/// startup. We probe every candidate port for a live Mivo first
+/// (any Mivo anywhere wins, later launches find it), then bind the
+/// first free port. Fail-closed only when every port is taken by
+/// non-Mivo processes, where becoming another primary would
+/// recreate the duplicate-window/log-corruption failure.
 fn claim_single_instance() -> bool {
     use std::io::{Read, Write};
-    match std::net::TcpListener::bind(SINGLE_INSTANCE_ADDR) {
-        Ok(listener) => {
-            log_line("boot", "single-instance: primary instance (rendezvous bound)");
-            std::thread::spawn(move || {
-                for stream in listener.incoming() {
-                    let Ok(mut stream) = stream else { continue };
-                    let _ = stream.set_read_timeout(Some(std::time::Duration::from_millis(500)));
-                    let mut buf = [0u8; 64];
-                    let n = stream.read(&mut buf).unwrap_or(0);
-                    if &buf[..n] == b"MIVO_FOCUS\n" {
-                        let _ = stream.write_all(b"MIVO_OK\n");
-                        log_line("boot", "single-instance: later launch asked us to present window");
-                        if let Some(app) = APP_HANDLE.get() {
-                            let app = app.clone();
-                            let _ = app.clone().run_on_main_thread(move || {
-                                if let Err(e) = build_main_window(&app) {
-                                    log_line("boot", &format!("single-instance present failed: {e}"));
-                                }
-                            });
-                        } else {
-                            log_line("boot", "single-instance: app handle not ready yet");
-                        }
-                    }
-                }
-            });
-            true
-        }
-        Err(e) => {
-            // Port taken: is it us? Ask, and only exit on a real reply.
-            let addr: std::net::SocketAddr = SINGLE_INSTANCE_ADDR.parse().expect("static addr");
-            let notified = std::net::TcpStream::connect_timeout(&addr, std::time::Duration::from_millis(700))
-                .and_then(|mut stream| {
-                    stream.set_read_timeout(Some(std::time::Duration::from_millis(700)))?;
-                    stream.write_all(b"MIVO_FOCUS\n")?;
-                    let mut buf = [0u8; 64];
-                    let n = stream.read(&mut buf)?;
-                    Ok(&buf[..n] == b"MIVO_OK\n")
-                })
-                .unwrap_or(false);
-            if notified {
-                log_line("boot", "single-instance: existing instance notified; exiting this launch");
-            } else {
-                // Fail closed: continuing here created a second
-                // primary (duplicate windows, log corruption). If
-                // the port holder is a hung Mivo, user kills it in
-                // Task Manager; the log says exactly that.
-                log_line("boot", &format!(
-                    "single-instance: rendezvous unavailable ({e}) and no Mivo reply; exiting instead of becoming a second primary (kill any hung Mivo in Task Manager and relaunch)"
-                ));
-            }
-            false
+    for port in SINGLE_INSTANCE_PORTS {
+        if probe_mivo_instance(port) {
+            log_line("boot", &format!(
+                "single-instance: existing instance on {port} notified; exiting this launch"));
+            return false;
         }
     }
+    for port in SINGLE_INSTANCE_PORTS {
+        match std::net::TcpListener::bind(("127.0.0.1", port)) {
+            Ok(listener) => {
+                // Simultaneous-launch race: another Mivo may have
+                // bound a lower port after our probe pass. It wins.
+                for lower in SINGLE_INSTANCE_PORTS.iter().take_while(|&&q| q < port) {
+                    if probe_mivo_instance(*lower) {
+                        log_line("boot", &format!(
+                            "single-instance: racing instance on {lower} wins; exiting"));
+                        return false;
+                    }
+                }
+                log_line("boot", &format!(
+                    "single-instance: primary instance (rendezvous {port} bound)"));
+                std::thread::spawn(move || {
+                    for stream in listener.incoming() {
+                        let Ok(mut stream) = stream else { continue };
+                        let _ = stream.set_read_timeout(Some(std::time::Duration::from_millis(500)));
+                        let mut buf = [0u8; 64];
+                        let n = stream.read(&mut buf).unwrap_or(0);
+                        if &buf[..n] == b"MIVO_FOCUS\n" {
+                            let _ = stream.write_all(b"MIVO_OK\n");
+                            log_line("boot", "single-instance: later launch asked us to present window");
+                            if let Some(app) = APP_HANDLE.get() {
+                                let app = app.clone();
+                                let _ = app.clone().run_on_main_thread(move || {
+                                    if let Err(e) = build_main_window(&app) {
+                                        log_line("boot", &format!("single-instance present failed: {e}"));
+                                    }
+                                });
+                            } else {
+                                log_line("boot", "single-instance: app handle not ready yet");
+                            }
+                        }
+                    }
+                });
+                return true;
+            }
+            Err(e) => {
+                log_line("boot", &format!(
+                    "single-instance: port {port} unavailable ({e}), not a live Mivo; trying next"));
+            }
+        }
+    }
+    log_line("boot",
+        "single-instance: every rendezvous port taken by non-Mivo processes; exiting instead of becoming a second primary");
+    false
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -4549,4 +4751,42 @@ pub fn run() {
         _ => {}
     });
     log_line("boot", "run() returned; process exiting normally");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn public_url_guard() {
+        assert!(is_public_http_url("https://example.com/repo.json"));
+        assert!(is_public_http_url("http://cdn.example.com:8080/v.m3u8"));
+        assert!(!is_public_http_url("http://127.0.0.1:11470/manifest.json"));
+        assert!(!is_public_http_url("http://localhost/admin"));
+        assert!(!is_public_http_url("http://192.168.1.1/x"));
+        assert!(!is_public_http_url("http://10.0.0.5/x"));
+        assert!(!is_public_http_url("http://[::1]/x"));
+        assert!(!is_public_http_url("https://user:pass@example.com/x"));
+        assert!(!is_public_http_url("file:///etc/passwd"));
+        assert!(!is_public_http_url("https://host.internal/x"));
+    }
+
+    #[test]
+    fn range_parsing() {
+        assert_eq!(parse_range("bytes=0-99", 1000), Some((0, 99)));
+        assert_eq!(parse_range("bytes=900-", 1000), Some((900, 999)));
+        assert_eq!(parse_range("bytes=-100", 1000), Some((900, 999)));
+        assert_eq!(parse_range("bytes=1000-", 1000), None); // 416 case
+        assert_eq!(parse_range("bytes=500-400", 1000), None);
+        assert_eq!(parse_range("bytes=0-", 0), None);
+        assert_eq!(parse_range("nonsense", 1000), None);
+    }
+
+    #[test]
+    fn version_compare() {
+        assert!(version_newer("1.3.0", "1.2.9"));
+        assert!(!version_newer("1.2.9", "1.3.0"));
+        assert!(!version_newer("1.3.0", "1.3.0"));
+        assert!(version_newer("v2.0", "1.9.9"));
+    }
 }

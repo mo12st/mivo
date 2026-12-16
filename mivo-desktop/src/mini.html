@@ -114,9 +114,10 @@ function loadHls() {
   return new Promise((resolve) => {
     if (window.Hls) return resolve(true);
     const sc = document.createElement("script");
-    sc.src = "https://cdn.jsdelivr.net/npm/hls.js@1";
-    sc.onload = () => resolve(!!window.Hls);
-    sc.onerror = () => resolve(false);
+    sc.src = "https://cdn.jsdelivr.net/npm/hls.js@1.5.13/dist/hls.min.js";
+    const timer = setTimeout(() => resolve(!!window.Hls), 10000);
+    sc.onload = () => { clearTimeout(timer); resolve(!!window.Hls); };
+    sc.onerror = () => { clearTimeout(timer); resolve(false); };
     document.head.appendChild(sc);
   });
 }
