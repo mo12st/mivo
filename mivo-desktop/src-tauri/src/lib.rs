@@ -1785,6 +1785,22 @@ struct SizeProbe {
     bytes: Option<u64>,
     duration: Option<f64>,
     variants: Vec<SizeVariant>,
+    // v1.8.27: definitive probe classification. A JSON/HTML error
+    // page used to return empty evidence, preparation called it
+    // "inconclusive" and Play burned an attempt on it (his Dec 16
+    // log: Aniworld 206 application/json, MyCima text/html).
+    // category="ok" only with real media evidence; None = the
+    // probe genuinely learned nothing (inconclusive).
+    category: Option<String>,
+    status: Option<u16>,
+    mime: Option<String>,
+}
+impl SizeProbe {
+    fn classified(category: &str, status: Option<u16>,
+        mime: Option<String>) -> Self {
+        SizeProbe { bytes: None, duration: None, variants: Vec::new(),
+            category: Some(category.to_string()), status, mime }
+    }
 }
 #[derive(serde::Serialize)]
 struct SizeVariant {
@@ -1802,6 +1818,12 @@ async fn probe_stream_size(url: String, referer: Option<String>,
     let is_hls = url.to_lowercase().contains(".m3u8");
     if is_hls {
         let body = fetch_page_ctx(&url, referer.as_deref(), provider.as_deref()).await?;
+        if !body.trim_start_matches('\u{feff}').trim_start()
+            .starts_with("#EXTM3U") {
+            let cat = classify_proxy_body(body.as_bytes())
+                .unwrap_or("unsupported-manifest");
+            return Ok(SizeProbe::classified(cat, None, None));
+        }
         let mut variants = Vec::new();
         let mut best: Option<(u64, String)> = None;
         let lines: Vec<&str> = body.lines().collect();
@@ -1836,13 +1858,16 @@ async fn probe_stream_size(url: String, referer: Option<String>,
                 }
             }
         }
+        let ok = !variants.is_empty() || duration > 0.0;
         return Ok(SizeProbe {
             bytes: None,
             duration: if duration > 0.0 { Some(duration) } else { None },
             variants,
+            category: if ok { Some("ok".to_string()) } else { None },
+            status: None, mime: None,
         });
     }
-    let mut req = client.get(&url).header("Range", "bytes=0-0");
+    let mut req = client.get(&url).header("Range", "bytes=0-2047");
     for (name, value) in sanitize_stream_headers(
         &headers.unwrap_or_default()) {
         req = req.header(name.as_str(), value.as_str());
@@ -1858,13 +1883,26 @@ async fn probe_stream_size(url: String, referer: Option<String>,
     let resp = req.send().await.map_err(|e| e.to_string())?;
     capture_set_cookies_for_session_id(session_id.as_deref(),
         resp.url().as_str(), resp.headers());
-    if !resp.status().is_success() && resp.status().as_u16() != 206 {
-        return Ok(SizeProbe { bytes: None, duration: None, variants: Vec::new() });
-    }
+    let status = resp.status().as_u16();
     let ctype = resp.headers().get(reqwest::header::CONTENT_TYPE)
         .and_then(|v| v.to_str().ok()).unwrap_or("").to_lowercase();
-    if ctype.contains("text/html") || ctype.contains("application/json") {
-        return Ok(SizeProbe { bytes: None, duration: None, variants: Vec::new() });
+    let mime = ctype.split(';').next().unwrap_or("").trim().to_string();
+    let mime_opt = if mime.is_empty() { None } else { Some(mime) };
+    if !resp.status().is_success() && status != 206 {
+        let cat = match status {
+            401 | 403 => "missing-session",
+            410 => "expired-url",
+            _ => "http-error",
+        };
+        return Ok(SizeProbe::classified(cat, Some(status), mime_opt));
+    }
+    if ctype.contains("text/html") {
+        return Ok(SizeProbe::classified("html-response",
+            Some(status), mime_opt));
+    }
+    if ctype.contains("application/json") || ctype.contains("+json") {
+        return Ok(SizeProbe::classified("invalid-response",
+            Some(status), mime_opt));
     }
     let mut bytes = None;
     if let Some(cr) = resp.headers().get(reqwest::header::CONTENT_RANGE)
@@ -1877,7 +1915,34 @@ async fn probe_stream_size(url: String, referer: Option<String>,
     if bytes.map(|b| b < 256 * 1024).unwrap_or(false) {
         bytes = None; // stub/error page, not a video
     }
-    Ok(SizeProbe { bytes, duration: None, variants: Vec::new() })
+    // Body evidence beats a lying video/* Content-Type: read the
+    // bounded head we asked for and classify it. Real media magic
+    // (ftyp/EBML/Ogg/#EXTM3U) validates even when total size is
+    // unknown; JSON/HTML dressed as video is invalid, not
+    // inconclusive. A short/empty head learns nothing.
+    let mut resp = resp;
+    let mut head: Vec<u8> = Vec::new();
+    while head.len() < 2048 {
+        match resp.chunk().await {
+            Ok(Some(chunk)) => {
+                let keep = (2048 - head.len()).min(chunk.len());
+                head.extend_from_slice(&chunk[..keep]);
+            }
+            _ => break,
+        }
+    }
+    if let Some(cat) = classify_proxy_body(&head) {
+        if !(cat == "invalid-response" && head.is_empty()) {
+            return Ok(SizeProbe::classified(cat, Some(status), mime_opt));
+        }
+    }
+    let media_magic = head.len() >= 12 && &head[4..8] == b"ftyp"
+        || head.starts_with(&[0x1A, 0x45, 0xDF, 0xA3])
+        || head.starts_with(b"OggS") || head.starts_with(b"#EXTM3U");
+    Ok(SizeProbe { bytes, duration: None, variants: Vec::new(),
+        category: if media_magic || bytes.is_some() {
+            Some("ok".to_string()) } else { None },
+        status: Some(status), mime: mime_opt })
 }
 
 pub(crate) fn host_of(url: &str) -> String {

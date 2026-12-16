@@ -1601,6 +1601,20 @@
   // range probe yet play fine through the proxy, so the candidate
   // stays in the pool — it just does not earn "prepared".
   function probeVerdict(probe, candidate) {
+    // v1.8.27 (his Dec 16 log): the probe reached a JSON/HTML
+    // error page (Aniworld 206 application/json, MyCima text/html)
+    // but reported empty evidence, so preparation called it
+    // "inconclusive", kept it first in the pool, Play burned an
+    // attempt on it, and the next session tried it again. A
+    // definitive non-media answer is INVALID, not inconclusive:
+    // the candidate leaves the pool and preparation moves on.
+    // Missing-session stays inconclusive (cookies may yet land).
+    const category = String(probe?.category || "");
+    if (["invalid-response", "html-response", "unsupported-manifest",
+        "unsupported-container", "unsupported-codec", "expired-url",
+        "http-error"].includes(category))
+      return { state: "invalid", category, verifiedQuality: 0,
+        duration: null, bytes: null };
     const variants = Array.isArray(probe?.variants) ? probe.variants : [];
     const heights = variants.map((v) => Number(v?.height) || 0)
       .filter((h) => h > 0);
@@ -1609,9 +1623,9 @@
     const bytes = Number(probe?.bytes) || 0;
     const hls = !!candidate?.hls
       || /\.m3u8(\?|$)/i.test(candidate?.rawUrl || candidate?.url || "");
-    const validated = hls
+    const validated = category === "ok" || (hls
       ? (variants.length > 0 || duration > 0)
-      : bytes >= 256 * 1024;
+      : bytes >= 256 * 1024);
     return { state: validated ? "validated" : "inconclusive",
       verifiedQuality, duration: duration || null,
       bytes: bytes || null };
@@ -3749,8 +3763,32 @@
   // (his log repeated drive-consent-needed); a manual Sync now /
   // fresh sign-in may retry, and a different account is never
   // gated by the previous account's consent state.
-  function syncConsentGate(state = {}, account = "", manual = false) {
-    if (manual) return { allowed: true, reason: "manual" };
+  function syncConsentGate(state = {}, account = "", manual = false,
+      now = Date.now()) {
+    // v1.8.27 (his Dec 16 log): manual Sync now was pressed three
+    // times in 13s and each press re-ran the doomed Drive call,
+    // toast and log line. Consent cannot appear by re-syncing --
+    // only Reconnect mints it -- so a manual press inside the
+    // cooldown after a known consent failure is answered locally
+    // (reason manual-cooldown: show the consent toast, no network,
+    // no log spam). After the cooldown a manual press retries.
+    if (manual) {
+      const mine = [state.consentAccount, state.consentEmail]
+        .map((a) => String(a || "").trim().toLowerCase()).filter(Boolean);
+      const aliases = new Set([].concat(account || [])
+        .map((a) => String(a || "").trim().toLowerCase()).filter(Boolean));
+      for (const a of [...aliases])
+        if (a.includes("@") && !a.startsWith("google-email:"))
+          aliases.add("google-email:" + a);
+      // Only the same account is cooled down; a switched account
+      // syncs immediately.
+      if (state.consentNeeded && Number(state.consentAt) > 0
+          && now - Number(state.consentAt) < 5 * 60 * 1000
+          && mine.some((m) => aliases.has(m)
+            || (m.includes("@") && aliases.has("google-email:" + m))))
+        return { allowed: false, reason: "manual-cooldown" };
+      return { allowed: true, reason: "manual" };
+    }
     // v1.8.24: his log repeated drive-consent-needed on auto sync
     // even though the gate existed -- the stored consent identity
     // was a legacy google-email: alias (or lived in a library

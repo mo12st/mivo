@@ -2014,3 +2014,32 @@ shared element, unloads on leave/scroll/click), trending-anime
 row reusing the AniList discovery cache, side-story row from
 history relations behind a 12h cache. Item 13 (studio rows) is
 pending Mostafa's decision and intentionally not implemented.
+
+
+## v1.8.27 — Dec 16 log pass (invalid probe, dead-candidate replay, sync spam)
+
+His log: preparation probed Aniworld, got "inconclusive", Play
+burned attempt 1 on it (`unsupported-format`, probe then proved
+`206 application/json`), fresh hunt found MyCima (`200 text/html`),
+and a new session retried the same Aniworld JSON candidate first.
+Root cause: `probe_stream_size` returned empty evidence for
+HTML/JSON answers, so `probeVerdict` could only say inconclusive,
+and the post-failover classification never reached ranking/cache.
+Now the Rust probe returns `category/status/mime`: HTML ->
+`html-response`, JSON -> `invalid-response`, non-playlist HLS body
+classified, 401/403 -> `missing-session`, 410 -> `expired-url`,
+other HTTP errors -> `http-error`, and the bounded 2 KiB head is
+body-classified so a lying `video/*` type cannot dress JSON as
+media; real media magic/size/playlist evidence -> `ok`.
+`probeVerdict` maps definitive non-media categories to `invalid`
+(missing-session and empty evidence stay inconclusive);
+preparation logs `prep-invalid provider=... category=...`, stamps
+`failureCategory` on every cached copy (`markCandidateFailed`,
+also used by the post-failover stream-probe), readiness counts
+exclude failed candidates, and `rankCandidates` never ranks a
+non-transient-failed candidate again (explicit Sources-sheet pick
+still bypasses ranking). Manual Google sync pressed repeatedly
+inside 5 minutes of a known `drive-consent-needed` failure is
+answered locally with the Reconnect instruction
+(`manual-cooldown`) — no Drive call, toast spam or log lines;
+after the cooldown, or after Reconnect, sync retries normally.

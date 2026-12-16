@@ -7907,10 +7907,18 @@ async function googleSync(manual = false) {
   // Known-missing Drive consent: automatic sync stops retrying
   // (repeated drive-consent-needed in his log); manual Sync now
   // and a fresh sign-in still retry, local data is preserved.
-  if (ORCH?.syncConsentGate
-      && !ORCH.syncConsentGate(syncState(),
+  const gate = ORCH?.syncConsentGate
+    ? ORCH.syncConsentGate(syncState(),
         [ORCH.accountNamespaceId(googleAccount()),
-         googleAccount()?.email || ""], manual).allowed) return false;
+         googleAccount()?.email || ""], manual)
+    : { allowed: true };
+  if (!gate.allowed) {
+    // Manual press inside the consent cooldown: answer locally
+    // with the Reconnect instruction, no Drive call/log spam.
+    if (manual && gate.reason === "manual-cooldown")
+      toast(t("syncNeedConsent"), "alert");
+    return false;
+  }
   syncBusy = true;
   if (manual) toast(t("syncing"));
   try {
@@ -7956,7 +7964,7 @@ async function googleSync(manual = false) {
       }
     }
     saveSyncState({ at: Date.now(), error: "", account: acct,
-      consentNeeded: false, consentAccount: "", consentEmail: "",
+      consentNeeded: false, consentAt: 0, consentAccount: "", consentEmail: "",
       ids: syncSnapshotIds(),
       hash: ORCH?.libraryHash ? ORCH.libraryHash(payload) : "" });
     logEvent(`google-sync ok merged=${merged}`);
@@ -7970,7 +7978,7 @@ async function googleSync(manual = false) {
       : `${t("syncFail")}: ${msg}`;
     saveSyncState({ error: friendly,
       ...(msg.includes("drive-consent-needed")
-        ? { consentNeeded: true,
+        ? { consentNeeded: true, consentAt: Date.now(),
             consentAccount: ORCH?.accountNamespaceId
               ? ORCH.accountNamespaceId(googleAccount()) : "",
             consentEmail: String(googleAccount()?.email || "")
@@ -8892,7 +8900,14 @@ function newPlaySession(item, episode) {
       preferredAudio: settings.dubLang || "original" });
 }
 function rankCandidates(list, preferred = "", ctx = null) {
-  list = visibleCandidates(list);
+  // v1.8.27: a candidate already proven non-media (JSON/HTML
+  // error page, unsupported container/codec) never ranks again --
+  // his log retried the same Aniworld JSON candidate in a new
+  // session. Explicit manual pick from the Sources sheet bypasses
+  // ranking and may still revisit it.
+  list = visibleCandidates(list).filter((c) =>
+    !(c.failureCategory && ORCH?.isNonTransientFailure
+      && ORCH.isNonTransientFailure(c.failureCategory)));
   const kindRank = (c) => c.native ? 0 : 1;
   // Fast seek: segmented HLS and range-served mp4 scrub instantly.
   const seekRank = (c) => (c.hls || /\.m3u8/i.test(c.rawUrl || c.url)) ? 3
@@ -9383,7 +9398,7 @@ function paintPlayPrep() {
   if (!btn || !readinessCtx) return;
   const key = readinessCtx.key;
   const cands = visibleCandidates(candidateCache.get(key)?.candidates || [])
-    .filter((c) => !candidateExpired(c));
+    .filter((c) => !candidateExpired(c) && !c.failureCategory);
   const run = inflightCandidates.get(key)?.run;
   const phase = ORCH?.preparationPhase ? ORCH.preparationPhase({
     discovered: cands.length,
@@ -9395,6 +9410,23 @@ function paintPlayPrep() {
   btn.title = phase === "ready" ? t("readyReady")
     : phase === "preparing" ? t("readyVerifying") : "";
   btn.dataset.prepPhase = phase;
+}
+// v1.8.27: stamp a definitive failure on every cached copy of a
+// candidate (same source identity), so readiness counts, ranking
+// and the next Play session all skip it instead of replaying a
+// JSON/HTML error page as if it were a stream.
+function markCandidateFailed(cand, category) {
+  if (!cand || !category) return;
+  cand.failureCategory = category;
+  cand.validationState = "failed";
+  const id = ORCH?.sourceIdentity ? ORCH.sourceIdentity(cand) : null;
+  if (!id) return;
+  for (const entry of candidateCache.values())
+    for (const c of entry?.candidates || [])
+      if (c !== cand && ORCH.sourceIdentity(c) === id) {
+        c.failureCategory = category;
+        c.validationState = "failed";
+      }
 }
 // v1.8.25 validation: probe ONE candidate at a time (globally),
 // at most 3 per preparation, 6s bound, only while this exact
@@ -9441,6 +9473,11 @@ async function validatePrepared(item, episode) {
       logEvent(`prep-ready ms=${Date.now() - prep.startedAt}`
         + ` discovered=${pool.length} quality=${verdict.verifiedQuality || 0}`
         + ` ep=${prep.identity.season ?? "-"}x${prep.identity.episode ?? "-"}`);
+    } else if (verdict.state === "invalid") {
+      markCandidateFailed(cand, verdict.category);
+      logEvent(`prep-invalid provider=${cand.source || cand.label || "?"}`
+        + ` category=${verdict.category}`
+        + ` attempt=${prep.attempted.size}/3`);
     } else {
       logEvent(`prep-inconclusive provider=${cand.source || cand.label || "?"}`
         + ` attempt=${prep.attempted.size}/3`);
@@ -10895,7 +10932,7 @@ function failNext(opts, reason = "unknown") {
         logEvent(`stream-probe provider=${cand.source || cand.label || "?"}`
           + ` category=${real} status=${r.status}`
           + ` mime=${mime.split(";")[0] || "-"}`);
-        cand.failureCategory = real;
+        markCandidateFailed(cand, real);
         sess?.noteFailure?.(cand, real);
         try { r.body?.cancel(); } catch { /* probe done */ }
       }).catch(() => logEvent(
