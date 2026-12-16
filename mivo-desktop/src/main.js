@@ -433,6 +433,7 @@ const STR = {
     notInterested:"Not Interested",markNotInt:"Not interested",addedNotInt:"Hidden — we will show less like this",removedNotInt:"Removed from Not Interested",
     notIntEmpty:"Nothing hidden",notIntEmptyBody:"Titles you mark Not Interested are hidden from Home and recommendations, and managed here.",
     favCharacters:"Favorite Characters",characters:"Characters",charEmpty:"No favorite characters yet",charEmptyBody:"Heart a character in the Cast section of any title and they will live here.",
+    favEpisodes:"Favorite Episodes",favEpisode:"Favorite episode",unfavEpisode:"Remove favorite episode",addedFavEp:"Episode added to favorites",removedFavEp:"Episode removed from favorites",favEpEmpty:"No favorite episodes yet",favEpEmptyBody:"Heart any episode in a series and it will live here for one-tap replay.",ageAtDeath:"Age at death",
     appearances:"Appearances",knownAppearances:"Known appearances in your catalogue and library.",worksByStudio:(n)=>`Works by ${n}`,worksByPerson:(n)=>`Works by ${n}`,allWorks:(n)=>`All works by ${n}`,worksLoading:"Loading works…",worksEmpty:"No works found",worksEmptyBody:"We could not find other works for this name in the catalogue or its public source.",worksCount:(n)=>`${n} work${n===1?"":"s"}`,studioWorksSub:"Every anime from this studio, most popular first.",personWorksSub:"Filmography from public sources and your catalogue.",addedChar:"Character added to favorites",removedChar:"Character removed from favorites",
     currentlyAiring:"Currently Airing",newEpisodes:"New Episodes",airingSub:"This season, still releasing.",newEpSub:"Released in the last two weeks.",
     animeTrending:"Trending Anime",animePopSeason:"Popular This Season",animeRecent:"Recently Added",animeUpcoming:"Upcoming Anime",animeGems:"Hidden Gems",animeClassics:"Anime Classics",animeEditors:"Editor's Picks",animeGenres:"Explore Anime Genres",animeGenresSub:"Pick a genre — results update below.",animeLibrary:"My Anime Library",animeLibSub:"Watching, completed, planned, on hold and dropped — synced with your playback.",alWatching:"Watching",alCompleted:"Completed",alPlanning:"Plan to Watch",alHold:"On Hold",alDropped:"Dropped",alNone:"No status",alEmpty:"Nothing here yet",alEmptyBody:"Set a status on any anime details page, or just start watching — it lands here automatically.",animeDiscovery:"Anime Discovery",animeLoading:"Loading anime…",animeLoadFail:"Could not load anime right now. Check your connection and reopen this page.",studio:"Studio",sourceMaterial:"Source",nativeTitle:"Native title",romajiTitle:"Romaji title",tags:"Tags",popularity:"Popularity",format:"Format",airingStatus:"Airing status",anyFormat:"Any format",anyStatus:"Any status",anySeason:"Any season",anyStudio:"Any studio",anyEps:"Any length",epsShort:"≤ 13 eps",epsMid:"14–26 eps",epsLong:"27+ eps",sortPopularity:"Most popular",allGenres:"All genres",epProgress:(a,b)=>b?`${a}/${b} eps`:`${a} eps`,seasonalAnime:"Seasonal Anime",seasonalSub:"Browse anime by season and year — popularity, format, episodes and next airing.",winter:"Winter",spring:"Spring",summer:"Summer",fall:"Fall",thisSeason:"This season",prevSeason:"Previous season",nextSeason:"Next season",seasonLoading:"Loading this season…",seasonEmpty:"No anime found for this season yet.",animeEps:(n)=>`${n} eps`,nextAiring:(ep,date)=>`Ep ${ep} · ${date}`,dlTryingServers:(n)=>`Checking ${n} download server${n===1?"":"s"} — the first working one wins…`,dlRetryFresh:"Finding fresh download servers…",
@@ -474,7 +475,7 @@ const STR = {
     customStreamRow:"Custom stream (Settings)",loadingStreams:"Loading streams…",extAddBody:"Paste a source manifest URL to install it. Streams from enabled sources appear when you press Play.",
     noExt:"No sources installed",noExtBody:"Add your first source above. Nothing is preinstalled.",
     trailersExtras:"Trailers & Extras",playTrailer:"Play trailer",castCrew:"Characters & Cast",aboutCharacter:"About the character",noBio:"No biography is available for this character yet.",age:"Age",gender:"Gender",birthday:"Birthday",bloodType:"Blood type",favourites:"Favourites",actorAge:"Actor age",playedBy:"played by",voiceBy:"voiced by",loadingCharacters:"Loading characters…",episodesCount:(n)=>`${n} episode${n===1?"":"s"}`,oldestFirst:"Oldest first",newestFirst:"Newest first",watched:"Watched",upNext:"Up next",startHere:"Start here",resumeEp:(se,ep)=>`Resume S${se} · E${ep}`,spoilerBlur:"Blur unwatched episode summaries",spoilerBlurBody:"Hover an episode to reveal its summary.",downloadEp:"Download episode",
-    builtIn:"Built-in providers",ready:"Ready",pcEngine:"PC engine",notDesktop:"Not yet available on desktop",addRepo:"Add repository",repoUrlPh:"https://…/repo.json or cloudstreamrepo://…",repoBody:"Paste a repository URL (like MegaRepo). Its extensions are listed here; ones with a native desktop provider light up as Ready, and ones whose site is known run through the PC engine in Play. Android plugin code itself cannot run on desktop.",repositories:"Repositories",extensionsCount:(n)=>`${n} extensions`,searchExt:"Search extensions…",repoAdded:"Repository added",repoRemoved:"Repository removed",invalidRepo:"That URL did not return a valid repository.",removeRepo:"Remove repository",refresh:"Refresh",
+    builtIn:"Built-in providers",ready:"Ready",pcEngine:"PC engine",notDesktop:"Not yet available on desktop",sourceDown:"Marked down",sourceGuessed:"Guessed site",priorityFirst:"Priority",addRepo:"Add repository",repoUrlPh:"https://…/repo.json or cloudstreamrepo://…",repoBody:"Paste a repository URL (like MegaRepo). Its extensions are listed here; ones with a native desktop provider light up as Ready, and ones whose site is known run through the PC engine in Play. Android plugin code itself cannot run on desktop.",repositories:"Repositories",extensionsCount:(n)=>`${n} extensions`,searchExt:"Search extensions…",repoAdded:"Repository added",repoRemoved:"Repository removed",invalidRepo:"That URL did not return a valid repository.",removeRepo:"Remove repository",refresh:"Refresh",
     enable:"Enable",disable:"Disable",megaAddAll:"Add all repositories",megaActive:"Active — repositories added",
     megaNote:"Adds every known repository, like on mobile. Disabling MegaProvider afterwards does not remove the repositories it added.",
     megaImporting:(d,n)=>`Adding repositories… ${d}/${n}`,megaDone:(a,n,f)=>`Added ${a} of ${n} repositories${f?` (${f} could not be reached)`:""}`,
@@ -612,6 +613,7 @@ const STR = {
     notInterested:"مش مهتم",markNotInt:"مش مهتم",addedNotInt:"اتخفى — هنقلل اللي شبهه",removedNotInt:"اتشال من مش مهتم",
     notIntEmpty:"مفيش حاجة مخفية",notIntEmptyBody:"العناوين اللي تعلّمها مش مهتم بتتخفى من الرئيسية والتوصيات، وتديرها من هنا.",
     favCharacters:"الشخصيات المفضلة",characters:"الشخصيات",charEmpty:"لا توجد شخصيات مفضلة بعد",charEmptyBody:"علّم بالقلب على شخصية في قسم الطاقم في أي عمل وهتعيش هنا.",
+    favEpisodes:"الحلقات المفضلة",favEpisode:"حلقة مفضلة",unfavEpisode:"شيل الحلقة من المفضلة",addedFavEp:"الحلقة اتضافت للمفضلة",removedFavEp:"الحلقة اتشالت من المفضلة",favEpEmpty:"لسه مفيش حلقات مفضلة",favEpEmptyBody:"علّم بالقلب على أي حلقة في مسلسل وهتعيش هنا عشان تعيدها بضغطة واحدة.",ageAtDeath:"العمر عند الوفاة",
     appearances:"الظهور",knownAppearances:"ظهور معروف في الكتالوج ومكتبتك.",worksByStudio:(n)=>`أعمال ${n}`,worksByPerson:(n)=>`أعمال ${n}`,allWorks:(n)=>`كل أعمال ${n}`,worksLoading:"بنحمّل الأعمال…",worksEmpty:"مفيش أعمال لقيناها",worksEmptyBody:"ملقيناش أعمال تانية للاسم ده في الكتالوج ولا في مصدره العام.",worksCount:(n)=>`${n} عمل`,studioWorksSub:"كل الأنمي من الاستوديو ده، الأشهر الأول.",personWorksSub:"أعماله من المصادر العامة ومن الكتالوج بتاعك.",addedChar:"الشخصية اتضافت للمفضلة",removedChar:"الشخصية اتشالت من المفضلة",
     currentlyAiring:"يعرض حاليًا",newEpisodes:"حلقات جديدة",airingSub:"الموسم ده ولسه بينزل.",newEpSub:"نزلت في آخر أسبوعين.",
     animeTrending:"أنمي رائج",animePopSeason:"الأشهر هذا الموسم",animeRecent:"أضيف حديثًا",animeUpcoming:"أنمي قادم",animeGems:"جواهر مخفية",animeClassics:"كلاسيكيات الأنمي",animeEditors:"اختيارات المحرر",animeGenres:"استكشف أنواع الأنمي",animeGenresSub:"اختار نوع — النتائج تتحدث تحت.",animeLibrary:"مكتبة الأنمي بتاعتي",animeLibSub:"بتشاهده وكملته ومخطط له وموقوف وسيبته — متزامن مع مشاهدتك.",alWatching:"بتشاهده",alCompleted:"كملته",alPlanning:"مخطط أشاهده",alHold:"موقوف",alDropped:"سيبته",alNone:"بدون حالة",alEmpty:"لسه فاضي",alEmptyBody:"حط حالة من صفحة أي أنمي، أو ابدأ المشاهدة وهيظهر هنا لوحده.",animeDiscovery:"اكتشاف الأنمي",animeLoading:"بنحمّل الأنمي…",animeLoadFail:"مش قادرين نحمّل الأنمي دلوقتي. شيك على الاتصال وافتح الصفحة تاني.",studio:"الاستوديو",sourceMaterial:"المصدر",nativeTitle:"الاسم الياباني",romajiTitle:"الاسم بالروماجي",tags:"وسوم",popularity:"الشعبية",format:"الصيغة",airingStatus:"حالة العرض",anyFormat:"أي صيغة",anyStatus:"أي حالة",anySeason:"أي موسم",anyStudio:"أي استوديو",anyEps:"أي طول",epsShort:"≤ ١٣ حلقة",epsMid:"١٤–٢٦ حلقة",epsLong:"٢٧+ حلقة",sortPopularity:"الأشهر",allGenres:"كل الأنواع",epProgress:(a,b)=>b?`${a}/${b} حلقة`:`${a} حلقة`,seasonalAnime:"أنمي المواسم",seasonalSub:"تصفح الأنمي حسب الموسم والسنة — الشعبية والصيغة وعدد الحلقات وميعاد الحلقة الجاية.",winter:"شتاء",spring:"ربيع",summer:"صيف",fall:"خريف",thisSeason:"الموسم الحالي",prevSeason:"الموسم اللي فات",nextSeason:"الموسم الجاي",seasonLoading:"بنحمّل الموسم ده…",seasonEmpty:"لسه مفيش أنمي للموسم ده.",animeEps:(n)=>`${n} حلقة`,nextAiring:(ep,date)=>`الحلقة ${ep} · ${date}`,dlTryingServers:(n)=>`بنجرّب ${n} سيرفر تحميل — أول سيرفر شغال هيكسب…`,dlRetryFresh:"بندور على سيرفرات تحميل جديدة…",
@@ -653,7 +655,7 @@ const STR = {
     customStreamRow:"رابط مخصص (الإعدادات)",loadingStreams:"جارٍ تحميل الروابط…",extAddBody:"الصق رابط بيان مصدر عشان تثبته. روابط المصادر المفعّلة هتظهر لما تدوس تشغيل.",
     noExt:"لا توجد مصادر مثبتة",noExtBody:"ضيف أول مصدر فوق. مفيش حاجة مثبتة مسبقًا.",
     trailersExtras:"الإعلانات والإضافات",playTrailer:"تشغيل الإعلان",castCrew:"الشخصيات والممثلين",aboutCharacter:"نبذة عن الشخصية",noBio:"لا توجد نبذة متاحة عن هذه الشخصية بعد.",age:"العمر",gender:"النوع",birthday:"تاريخ الميلاد",bloodType:"فصيلة الدم",favourites:"المفضلة لدى",actorAge:"عمر الممثل",playedBy:"تمثيل",voiceBy:"أداء صوتي",loadingCharacters:"جاري تحميل الشخصيات…",episodesCount:(n)=>`${n} حلقة`,oldestFirst:"الأقدم أولًا",newestFirst:"الأحدث أولًا",watched:"تمت مشاهدتها",upNext:"التالي",startHere:"ابدأ من هنا",resumeEp:(se,ep)=>`متابعة م${se} · ح${ep}`,spoilerBlur:"تمويه ملخصات الحلقات غير المشاهدة",spoilerBlurBody:"مرّر فوق الحلقة عشان يظهر ملخصها.",downloadEp:"تنزيل الحلقة",
-    builtIn:"المصادر المدمجة",ready:"جاهز",pcEngine:"محرك كمبيوتر",notDesktop:"غير متاح على الكمبيوتر بعد",addRepo:"إضافة مستودع",repoUrlPh:"https://…/repo.json أو cloudstreamrepo://…",repoBody:"الصق رابط مستودع (زي MegaRepo). إضافاته هتظهر هنا؛ اللي ليها نسخة أصلية للكمبيوتر هتنوّر «جاهز»، واللي موقعها معروف هتشتغل بمحرك الكمبيوتر في التشغيل. كود إضافات الأندرويد نفسه مبيشتغلش على الكمبيوتر.",repositories:"المستودعات",extensionsCount:(n)=>`${n} إضافة`,searchExt:"ابحث في الإضافات…",repoAdded:"اتضاف المستودع",repoRemoved:"اتشال المستودع",invalidRepo:"الرابط ده مرجّعش مستودع صالح.",removeRepo:"حذف المستودع",refresh:"تحديث",
+    builtIn:"المصادر المدمجة",ready:"جاهز",pcEngine:"محرك كمبيوتر",notDesktop:"غير متاح على الكمبيوتر بعد",sourceDown:"متعلم عليه واقف",sourceGuessed:"موقع متخمّن",priorityFirst:"أولوية",addRepo:"إضافة مستودع",repoUrlPh:"https://…/repo.json أو cloudstreamrepo://…",repoBody:"الصق رابط مستودع (زي MegaRepo). إضافاته هتظهر هنا؛ اللي ليها نسخة أصلية للكمبيوتر هتنوّر «جاهز»، واللي موقعها معروف هتشتغل بمحرك الكمبيوتر في التشغيل. كود إضافات الأندرويد نفسه مبيشتغلش على الكمبيوتر.",repositories:"المستودعات",extensionsCount:(n)=>`${n} إضافة`,searchExt:"ابحث في الإضافات…",repoAdded:"اتضاف المستودع",repoRemoved:"اتشال المستودع",invalidRepo:"الرابط ده مرجّعش مستودع صالح.",removeRepo:"حذف المستودع",refresh:"تحديث",
     enable:"تفعيل",disable:"تعطيل",megaAddAll:"إضافة كل المستودعات",megaActive:"شغال — اتضافت المستودعات",
     megaNote:"بيضيف كل المستودعات المعروفة زي الموبايل. تعطيل MegaProvider بعد كده مش هيشيل المستودعات اللي ضافها.",
     megaImporting:(d,n)=>`جارٍ إضافة المستودعات… ${d}/${n}`,megaDone:(a,n,f)=>`اتضاف ${a} من ${n} مستودع${f?` (${f} مقدرناش نوصلهم)`:""}`,
@@ -1088,6 +1090,22 @@ const watchedStored = () => store("mivo-watched", []);
 const notIntList = () => store("mivo-not-interested", []);
 const favChars = () => store("mivo-fav-characters", []);
 const saveFavChars = (a) => { try { localStorage.setItem("mivo-fav-characters", JSON.stringify(a.slice(0, 300))); } catch { /* quota */ } };
+const favEpisodes = () => ORCH?.normalizeFavoriteEpisodes
+  ? ORCH.normalizeFavoriteEpisodes(store("mivo-fav-episodes", []))
+  : store("mivo-fav-episodes", []);
+const visibleFavEpisodes = () => favEpisodes()
+  .filter((x) => allowedContent(x.item));
+const isFavEpisode = (item, ep) => !!ep && favEpisodes().some((x) =>
+  x.key === (ORCH?.favoriteEpisodeKey
+    ? ORCH.favoriteEpisodeKey(item.id, ep.season, ep.episode)
+    : `${item.id}:${ep.season}:${ep.episode}`));
+function toggleFavEpisode(item, ep) {
+  if (!item || !ep || !allowedContent(item)) return null;
+  const result = ORCH?.toggleFavoriteEpisode
+    ? ORCH.toggleFavoriteEpisode(favEpisodes(), item, ep)
+    : { list: favEpisodes(), added: false };
+  return safeSet("mivo-fav-episodes", result.list) ? result.added : null;
+}
 const rawHistory = () => store("mivo-history", []);
 // History identity is the title (IMDb id when present) + episode, never the
 // server/source that happened to play it. Legacy entries may carry the same
@@ -1451,52 +1469,57 @@ function applySubVars(el) {
 }
 const sourcesList = () => store("mivo-sources", []);
 const saveSources = (a) => localStorage.setItem("mivo-sources", JSON.stringify(a));
-// Mirror of the Rust curated provider table; verified = search returned
-// real title links from the dev network (2026-12-14). Unverified entries
-// still run through the engine but are labelled PC engine, not Ready.
+// Mirror of the Rust curated provider table. verified/priority were
+// re-audited live on 2026-12-16 with real title searches: Wecima,
+// FaselHD, EgyBest, Aflaam and MyCima returned Arabic results;
+// HiAnime, Reanime, GogoAnime and AnimeGG returned anime results.
+// Blocked/unverifiable sources (Anim3rb, TopCinema, Shahid4u,
+// Cimalight, Cinemana, SuperStream from the audit network) are not
+// deleted — Egypt-network reality may differ — but they no longer
+// take the first hunt slots. Server memory can reorder further.
 const NATIVE_PROVIDERS = [
   // عرب أنمي first: the stable Arabic-anime source, tried before
   // every other provider for anime (see provider scheduling in the
   // hunt). Its repository (re-3arabi) is also seeded by default.
-  { internalName: "Anim3rb", name: "Anime3rb", language: "ar", verified: false, animeOnly: true,
+  { internalName: "Anim3rb", name: "Anime3rb", language: "ar", verified: false, animeOnly: true, animePriority: 1, priority: 90,
     description: "Arabic anime (عرب أنمي), native desktop provider." },
-  { internalName: "TopCinema", name: "TopCinema", language: "ar", verified: true,
+  { internalName: "TopCinema", name: "TopCinema", language: "ar", verified: false, priority: 70,
     description: "Arabic movies and series, native desktop provider." },
-  { internalName: "Egibest", name: "EgyBest", language: "ar", verified: true,
+  { internalName: "Egibest", name: "EgyBest", language: "ar", verified: true, priority: 3,
     description: "Arabic movies and series, native desktop provider." },
-  { internalName: "Aradrama", name: "Aradrama", language: "ar", verified: true,
+  { internalName: "Aradrama", name: "Aradrama", language: "ar", verified: true, priority: 6,
     description: "Arabic movies and series, native desktop provider." },
-  { internalName: "Lodynet", name: "Lodynet", language: "ar", verified: true,
+  { internalName: "Lodynet", name: "Lodynet", language: "ar", verified: true, priority: 7,
     description: "Arabic movies and series, native desktop provider." },
-  { internalName: "ConanAraby", name: "Conan Araby", language: "ar", verified: true, animeOnly: true,
+  { internalName: "ConanAraby", name: "Conan Araby", language: "ar", verified: true, animeOnly: true, animePriority: 6, priority: 90,
     description: "Arabic movies and series, native desktop provider." },
-  { internalName: "Aflaam", name: "Aflaam", language: "ar", verified: false,
+  { internalName: "Aflaam", name: "Aflaam", language: "ar", verified: true, priority: 4,
     description: "Arabic movies and series, native desktop provider." },
-  { internalName: "StarDima", name: "StarDima", language: "ar", verified: false,
+  { internalName: "StarDima", name: "StarDima", language: "ar", verified: false, priority: 80,
     description: "Arabic movies and series, native desktop provider." },
-  { internalName: "Anime4up", name: "Anime4up", language: "ar", verified: false, animeOnly: true,
+  { internalName: "Anime4up", name: "Anime4up", language: "ar", verified: false, animeOnly: true, animePriority: 7, priority: 90,
     description: "Arabic movies and series, native desktop provider." },
-  { internalName: "Faselhd", name: "FaselHD", language: "ar", verified: false,
+  { internalName: "Faselhd", name: "FaselHD", language: "ar", verified: true, priority: 2,
     description: "Arabic movies and series, native desktop provider." },
-  { internalName: "Wecima", name: "Wecima", language: "ar", verified: false,
+  { internalName: "Wecima", name: "Wecima", language: "ar", verified: true, priority: 1,
     description: "Arabic movies and series, native desktop provider." },
-  { internalName: "MyCimaProvider", name: "MyCima", language: "ar", verified: true,
+  { internalName: "MyCimaProvider", name: "MyCima", language: "ar", verified: true, priority: 5,
     description: "Arabic movies and series, native desktop provider." },
-  { internalName: "Shahid4u", name: "Shahid4u", language: "ar", verified: false,
+  { internalName: "Shahid4u", name: "Shahid4u", language: "ar", verified: false, priority: 75,
     description: "Arabic movies and series, native desktop provider." },
-  { internalName: "Cimalight", name: "Cimalight", language: "ar", verified: false,
+  { internalName: "Cimalight", name: "Cimalight", language: "ar", verified: false, priority: 78,
     description: "Arabic movies and series, native desktop provider." },
-  { internalName: "cinemana", name: "Cinemana", language: "ar", verified: false,
+  { internalName: "cinemana", name: "Cinemana", language: "ar", verified: false, priority: 79,
     description: "Arabic movies and series, native desktop provider." },
-  { internalName: "HiAnime", name: "HiAnime", language: "en", verified: true, animeOnly: true,
+  { internalName: "HiAnime", name: "HiAnime", language: "en", verified: true, animeOnly: true, animePriority: 2, priority: 90,
     description: "English movies and series, native desktop provider." },
-  { internalName: "AnimeGG", name: "AnimeGG", language: "en", verified: true, animeOnly: true,
+  { internalName: "AnimeGG", name: "AnimeGG", language: "en", verified: true, animeOnly: true, animePriority: 5, priority: 90,
     description: "English movies and series, native desktop provider." },
-  { internalName: "GogoAnime", name: "GogoAnime", language: "en", verified: true, animeOnly: true,
+  { internalName: "GogoAnime", name: "GogoAnime", language: "en", verified: true, animeOnly: true, animePriority: 4, priority: 90,
     description: "English movies and series, native desktop provider." },
-  { internalName: "Reanime", name: "Reanime", language: "en", verified: true, animeOnly: true,
+  { internalName: "Reanime", name: "Reanime", language: "en", verified: true, animeOnly: true, animePriority: 3, priority: 90,
     description: "English movies and series, native desktop provider." },
-  { internalName: "SuperStream", name: "SuperStream", language: "en", verified: false,
+  { internalName: "SuperStream", name: "SuperStream", language: "en", verified: false, priority: 60,
     description: "English movies and series, native desktop provider." },
 ];
 // Mirror of the Rust domain_from_icon: recover a site domain from
@@ -1557,20 +1580,34 @@ function domainForPlugin(pl) {
 // separately and always, so they are excluded here to avoid duplicates.
 // Arabic first, then English, then the rest (priority, not a filter).
 function engineExtensions(item = null) {
-  const native = new Set(NATIVE_PROVIDERS.map((x) => x.internalName.toLowerCase()));
+  // Canonical alias key: repository copies of a curated provider
+  // (FaselHDX, Topcima, EgyBest/Egibest, MyCima/MyCimaProvider,
+  // Anime3rb/Anim3rb) must not run a second guessed-domain hunt
+  // beside the native provider that already covers that site.
+  const canon = (v) => {
+    const k = String(v || "").toLowerCase().replace(/[^a-z0-9]/g, "")
+      .replace(/(provider|plugin)$/, "");
+    return { faselhdx: "faselhd", topcima: "topcinema",
+      egibest: "egybest", anime3rb: "anim3rb" }[k] || k;
+  };
+  const native = new Set(NATIVE_PROVIDERS.flatMap((x) =>
+    [canon(x.internalName), canon(x.name)]));
   const ext = extState(); // once: this loop runs over ~800 plugins
   const seen = new Set(), out = [];
   const anime = item ? isLikelyAnime(item) : false;
   reposList().forEach((repo, repoIdx) => { for (const pl of repo.plugins || []) {
     const name = pl.internalName;
-    if (!name || name === "MegaProvider" || native.has(name.toLowerCase()) || seen.has(name.toLowerCase())) continue;
+    if (!name || name === "MegaProvider") continue;
+    if (native.has(canon(name)) || native.has(canon(pl.name))) continue;
+    if (seen.has(canon(name))) continue;
+    if (pl.status != null && +pl.status === 0) continue; // repo itself marks it DOWN
     if (!allowedPlugin(pl) || !allowedPlugin(repo)) continue;
-    seen.add(name.toLowerCase());
+    seen.add(canon(name));
     if (ext[name] === false) continue;
     const lang = (pl.language || "").toLowerCase();
     const { domain, guessed } = domainForPlugin(pl);
     out.push({ internalName: name, name: pl.name || name, language: lang || "en",
-      iconUrl: pl.iconUrl, domain, guessed, repoIdx,
+      iconUrl: pl.iconUrl, domain, guessed, repoIdx, status: pl.status,
       arabRepo: /re-3arabi|3rabi|عربي/i.test(`${repo.url || ""} ${repo.name || ""}`),
       animePlugin: /anime|أنمي|انمي/i.test(`${name} ${pl.name || ""}`) });
   } });
@@ -1582,27 +1619,34 @@ function engineExtensions(item = null) {
     : anime && x.animePlugin ? 1
     : x.language === settings.dubLang ? 2
     : x.language === "ar" || x.language === "en" ? 3 : 4)
-    + (!anime && x.animePlugin ? 10 : 0);
+    + (!anime && x.animePlugin ? 10 : 0)
+    // Audit: ~47% of starter plugins have only a guessed slug.com
+    // domain. They still run, but behind every plugin whose real
+    // domain was recovered, and never in the first hunt slots.
+    + (x.guessed ? 6 : 0) + (!x.domain ? 20 : 0)
+    + (+x.status === 2 ? 3 : 0);
   return out.sort((a, b) => rank(a) - rank(b) || a.repoIdx - b.repoIdx);
 }
-// Built-in extractor inputs keyed by IMDb id (verified responding
-// 2026-12-14). CloudStream model: a provider hands over an embed
+// Built-in extractor inputs keyed by IMDb id. Priority re-audited
+// 2026-12-16: 2embed and vidsrc.sh returned the richest embed
+// pages, vidsrc.to a thin shell, multiembed was Cloudflare-blocked
+// from the audit network (kept last, not deleted). CloudStream model: a provider hands over an embed
 // page, an extractor resolves it to a direct ExtractorLink
 // (m3u8/mp4 + referer), and only that plays — in Mivo's player.
 // The server's own player is NEVER shown, not even as a fallback:
 // if extraction finds nothing, that server simply does not exist
 // as a candidate. Generic labels only (no source names rule).
 const EMBED_SERVERS = [
-  { id: "srv-1", n: 1,
+  { id: "srv-1", n: 1, priority: 3,
     movie: (id) => `https://vidsrc.to/embed/movie/${id}`,
     tv: (id, se, ep) => `https://vidsrc.to/embed/tv/${id}/${se}/${ep}` },
-  { id: "srv-2", n: 2,
+  { id: "srv-2", n: 2, priority: 2,
     movie: (id) => `https://vidsrc.sh/embed/movie?imdb=${id}`,
     tv: (id, se, ep) => `https://vidsrc.sh/embed/tv?imdb=${id}&season=${se}&episode=${ep}` },
-  { id: "srv-3", n: 3,
+  { id: "srv-3", n: 3, priority: 1,
     movie: (id) => `https://www.2embed.cc/embed/${id}`,
     tv: (id, se, ep) => `https://www.2embed.cc/embedtv/${id}&s=${se}&e=${ep}` },
-  { id: "srv-4", n: 4,
+  { id: "srv-4", n: 4, priority: 4,
     movie: (id) => `https://multiembed.mov/?video_id=${id}&tmdb=0`,
     tv: (id, se, ep) => `https://multiembed.mov/?video_id=${id}&tmdb=0&s=${se}&e=${ep}` },
 ];
@@ -1706,7 +1750,12 @@ async function refreshRepositories() {
 }
 const normRepoUrl = (u) => String(u || "").trim().toLowerCase().replace(/\/$/, "");
 const trimPlugin = (pl) => ({ name: pl.name, internalName: pl.internalName, version: pl.version,
-  language: pl.language, description: pl.description ? String(pl.description).slice(0, 200) : undefined,
+  language: pl.language,
+  // Repository health flag (0 = DOWN, 2 = Slow): preserved so the
+  // hunt never spends slots on plugins their own repo marks dead.
+  status: pl.status != null && Number.isFinite(+pl.status)
+    ? +pl.status : undefined,
+  description: pl.description ? String(pl.description).slice(0, 200) : undefined,
   tvTypes: Array.isArray(pl.tvTypes)
     ? pl.tvTypes.filter((x) => typeof x === "string").slice(0, 12) : undefined,
   iconUrl: pl.iconUrl });
@@ -2359,17 +2408,24 @@ function Carousel(title, items, o = {}) {
     <div class="car"${o.rail ? ` data-rail="${o.rail}"` : ""}>${items.map((i) => card(i, o.match?.get(i.id), o)).join("")}</div></section>`;
 }
 const Empty = (icon, h, p, btn = "") => `<div class="es"><div class="ei">${ic(icon)}</div><h3>${esc(h)}</h3><p>${esc(p)}</p>${btn}</div>`;
-let lastToast = { msg: "", at: 0 };
+let lastToast = { msg: "", family: "", at: 0 };
 function toast(msg, icon = "check") {
-  // Dedupe identical toasts fired in a burst (e.g. subtitles loading
-  // per track, double download clicks) — one message, one log line.
+  // Coalesce identical and same-family status toasts. Server
+  // switching/search/failure used to arrive as a stream of messages
+  // asking about servers/sources; the player shell already shows
+  // live progress, so one quiet status is enough.
   const now = Date.now();
-  if (msg === lastToast.msg && now - lastToast.at < 4000) return;
-  lastToast = { msg, at: now };
+  const family = ORCH?.toastFamily ? ORCH.toastFamily(msg) : msg;
+  if (ORCH?.shouldShowToast
+      ? !ORCH.shouldShowToast(msg, lastToast, now)
+      : msg === lastToast.msg && now - lastToast.at < 4000) return;
+  lastToast = { msg, family, at: now };
   logEvent("toast: " + msg);
   const el = document.createElement("div");
   el.className = "toast"; el.innerHTML = ic(icon) + esc(msg);
-  $("#toasts").appendChild(el);
+  const box = $("#toasts");
+  while (box.children.length >= 3) box.firstElementChild?.remove();
+  box.appendChild(el);
   setTimeout(() => { el.style.transition = "opacity .3s"; el.style.opacity = 0; setTimeout(() => el.remove(), 300); }, (settings.toastSec || 3) * 1000);
 }
 function modal(html, wide = false) {
@@ -3704,20 +3760,23 @@ function episodesHtml(item, season, currentEp = null) {
       : isNext && progressFor(item, e) ? `<span class="pill rd"><i></i>${t("resume")}</span>`
       : isWatched ? `<span class="pill ok">${ic("check")}${t("watched")}</span>`
       : isNext ? `<span class="pill rd"><i></i>${seen.size ? t("upNext") : t("startHere")}</span>` : "";
+    const favEp = isFavEpisode(item, e);
     return `<div class="er ${isNext ? "nx" : ""} ${isCur ? "cur" : ""} ${isWatched ? "seen" : ""}" tabindex="0" role="button" data-a="episode" data-season="${e.season}" data-ep="${e.episode}"${isCur ? ' aria-current="true"' : ""}>
       <span class="en">${e.episode}</span>
       <span class="th">${epArt(e, epIdx)}<span class="pl2">${ic("play")}</span>${progressBar(progressFor(item, e))}</span>
       <span class="tx"><span class="eh"><b>${esc(e.name || t("episodeN")(e.episode))}</b>${+e.rating > 0 ? `<span class="rt3">★ ${esc(e.rating)}</span>` : ""}</span>
       <small>S${e.season} · E${e.episode}${e.released ? " · " + esc(fmtDate(e.released)) : ""}</small>
       ${e.overview ? `<p class="${settings.spoilers && !isWatched ? "spo" : ""}">${esc(e.overview)}</p>` : ""}</span>
-      <span class="ea">${pill}<button class="ib epw ${isWatched ? "on" : ""}" data-a="ep-watched" data-season="${e.season}" data-ep="${e.episode}" aria-pressed="${isWatched}" aria-label="${isWatched ? t("unmarkEpWatched") : t("markEpWatched")}" title="${isWatched ? t("unmarkEpWatched") : t("markEpWatched")}">${ic(isWatched ? "check" : "eye")}</button><button class="ib" data-a="epdl" data-season="${e.season}" data-ep="${e.episode}" aria-label="${t("downloadEp")}" title="${t("downloadEp")}">${ic("download")}</button></span>
+      <span class="ea">${pill}<button class="ib epfav ${favEp ? "on" : ""}" data-a="ep-fav" data-season="${e.season}" data-ep="${e.episode}" aria-pressed="${favEp}" aria-label="${favEp ? t("unfavEpisode") : t("favEpisode")}" title="${favEp ? t("unfavEpisode") : t("favEpisode")}">${ic("heart")}</button><button class="ib epw ${isWatched ? "on" : ""}" data-a="ep-watched" data-season="${e.season}" data-ep="${e.episode}" aria-pressed="${isWatched}" aria-label="${isWatched ? t("unmarkEpWatched") : t("markEpWatched")}" title="${isWatched ? t("unmarkEpWatched") : t("markEpWatched")}">${ic(isWatched ? "check" : "eye")}</button><button class="ib" data-a="epdl" data-season="${e.season}" data-ep="${e.episode}" aria-label="${t("downloadEp")}" title="${t("downloadEp")}">${ic("download")}</button></span>
     </div>`;
   }).join("")}</div>`;
 }
-// Trailer / OP / ED window (v1.4.8): playback stays inside this
-// modal window — never fullscreen, never the dedicated player.
-// The direct stream is extracted and played by a plain Mivo
-// <video> here (no YouTube iframe, no server player).
+// Trailer / OP / ED window: playback stays inside this modal
+// window — never fullscreen, never the dedicated player. User
+// correction (v1.5.3): a YouTube trailer plays normally in
+// YouTube's own embedded player here; official OP/ED direct media
+// still plays in Mivo's <video>. Movie/episode streams are never
+// embeds.
 let trailerModalItem = null, trailerModalMedia = null;
 let trailerModalGen = 0, trailerModalHls = null;
 function openTrailerModal(item, media = null, opts = {}) {
@@ -3759,6 +3818,8 @@ function closeTrailerModal() {
   trailerModalHls = null;
   const v = $("#trl video");
   if (v) { try { v.pause(); v.removeAttribute("src"); v.load(); } catch { /* gone */ } }
+  const frame = $("#trl iframe");
+  if (frame) frame.src = "about:blank";
   $("#trl")?.remove();
   trailerModalItem = null;
   trailerModalMedia = null;
@@ -3770,17 +3831,28 @@ async function playTrailerInModal() {
   const gen = ++trailerModalGen;
   box.querySelector(".trplay")?.remove();
   box.querySelector(".trerror")?.remove();
+  box.querySelector("iframe, video")?.remove();
+  if (!media?.url && item.trailer_youtube_id) {
+    const embed = ORCH?.youtubeTrailerEmbedUrl
+      ? ORCH.youtubeTrailerEmbedUrl(item.trailer_youtube_id) : null;
+    if (embed) {
+      const frame = document.createElement("iframe");
+      frame.className = "trvideo";
+      frame.src = embed;
+      frame.title = `${item.title} — ${t("trailer")}`;
+      frame.allow = "accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share";
+      frame.allowFullscreen = true;
+      frame.referrerPolicy = "strict-origin-when-cross-origin";
+      box.appendChild(frame);
+      return;
+    }
+  }
   const load = document.createElement("div");
   load.className = "trload";
   load.innerHTML = `<div class="spin"></div><p>${t("loading")}</p>`;
   box.appendChild(load);
-  let url = media?.url || null, hls = false;
-  if (!url && item.trailer_youtube_id) {
-    const direct = await extractDirect(
-      `https://www.youtube.com/watch?v=${encodeURIComponent(item.trailer_youtube_id)}`);
-    url = direct?.url || null;
-    hls = !!direct?.hls;
-  }
+  const url = media?.url || null;
+  const hls = /\.m3u8(\?|$)/i.test(url || "");
   if (gen !== trailerModalGen || !document.body.contains(box)) return;
   load.remove();
   if (!url) {
@@ -4476,28 +4548,32 @@ async function charactersViaAniList(item) {
     actor: e.voiceActors?.[0]?.name?.full || null,
     photo: e.node?.image?.large || e.voiceActors?.[0]?.image?.large || null,
     role: e.role ? e.role.charAt(0) + e.role.slice(1).toLowerCase() : null,
-    bio: cleanBio(e.node?.description), age: e.node?.age || null,
+    bio: cleanBio(e.node?.description), bioSource: "anilist",
+    age: ORCH?.sanitizeCharacterAge
+      ? ORCH.sanitizeCharacterAge(e.node?.age, { fictional: true })
+      : e.node?.age || null,
     gender: e.node?.gender || null, bloodType: e.node?.bloodType || null,
     favourites: e.node?.favourites || null, native: e.node?.name?.native || null,
     birthday: e.node?.dateOfBirth?.month ? `${e.node.dateOfBirth.day || ""}/${e.node.dateOfBirth.month}${e.node.dateOfBirth.year ? "/" + e.node.dateOfBirth.year : ""}` : null,
     voice: true })).filter((c) => c.character);
 }
 
-// Jikan (public MyAnimeList API) character fallback: AniList is the
-// only bio source for anime, so when it is blocked, rate-limited or
-// a character description is empty, MAL character "about" text fills
-// the gap. MAL lists names as "Family, Given" — match on token sets.
+// Jikan (public MyAnimeList API) is the preferred description
+// source for anime characters (user correction): AniList still
+// supplies art/voice/facts, but a MAL "about" replaces its bio
+// whenever MAL has one. MAL lists names as "Family, Given" —
+// match on token sets.
 const charNameKey = (v) => String(v || "").toLowerCase()
   .replace(/[^a-z0-9 ]/g, " ").split(/\s+/).filter(Boolean).sort().join(" ");
 async function jikanCharAbout(malCharId) {
   const d = await malFetchJson(`https://api.jikan.moe/v4/characters/${malCharId}`);
   return cleanBio(d?.data?.about);
 }
-async function charactersViaJikan(item, malId) {
+async function jikanCharacterRows(item, malId) {
   if (!malId) { try { malId = (await malLookup(item))?.malId; } catch { /* none */ } }
   if (!malId) return [];
   const d = await malFetchJson(`https://api.jikan.moe/v4/anime/${malId}/characters`);
-  const rows = (d?.data || []).slice(0, 25).map((e) => {
+  return (d?.data || []).slice(0, 25).map((e) => {
     const va = (e.voice_actors || []).find((v) => v.language === "Japanese")
       || (e.voice_actors || [])[0];
     const raw = e.character?.name || "";
@@ -4508,27 +4584,41 @@ async function charactersViaJikan(item, malId) {
       role: e.role || null, _malCharId: e.character?.mal_id || null,
       _malId: malId };
   }).filter((c) => c.character);
-  // Fill bios for the first rows only, in small batches, so a slow
-  // Jikan never stalls Details (rate limit is ~3 req/s).
-  for (let i = 0; i < Math.min(rows.length, 12); i += 3) {
-    await Promise.all(rows.slice(i, i + 3).map(async (r) => {
-      if (r._malCharId) { try { r.bio = await jikanCharAbout(r._malCharId); } catch { /* keep */ } }
+}
+async function fillMalBios(rows, limit = 12) {
+  // First rows only, in small batches, so a slow/rate-limited
+  // Jikan never stalls Details. The modal lazily fetches the rest
+  // by exact MAL character id when opened.
+  const targets = (rows || []).filter((r) => r._malCharId && r.bioSource !== "mal")
+    .slice(0, limit);
+  for (let i = 0; i < targets.length; i += 3) {
+    await Promise.all(targets.slice(i, i + 3).map(async (r) => {
+      try {
+        const bio = await jikanCharAbout(r._malCharId);
+        if (bio) { r.bio = bio; r.bioSource = "mal"; }
+      } catch { /* keep AniList fallback */ }
     }));
   }
   return rows;
 }
-// Fill missing bios/facts on AniList rows from Jikan by name match.
-async function fillBiosViaJikan(item, rows) {
-  const missing = rows.filter((c) => c.character && !c.bio);
-  if (!missing.length) return rows;
-  let extra = [];
-  try { extra = await charactersViaJikan(item, rows.find((c) => c._malId)?._malId); }
-  catch { return rows; }
-  const byKey = new Map(extra.map((c) => [charNameKey(c.character), c]));
-  for (const r of missing) {
+async function charactersViaJikan(item, malId) {
+  const rows = await jikanCharacterRows(item, malId);
+  return fillMalBios(rows);
+}
+// Prefer MAL descriptions on AniList rows, matched by name. The
+// MAL character id is retained even when its about text is empty,
+// so opening that character can retry MAL directly.
+function mergeMalCharacterBios(rows, malRows) {
+  const byKey = new Map((malRows || []).map((c) =>
+    [charNameKey(c.character), c]));
+  for (const r of rows || []) {
     const hit = byKey.get(charNameKey(r.character));
-    if (hit?.bio) r.bio = hit.bio;
-    if (hit && !r.photo) r.photo = hit.photo;
+    if (!hit) continue;
+    r._malCharId = hit._malCharId || r._malCharId || null;
+    r._malId = hit._malId || r._malId || null;
+    if (hit.bio) { r.bio = hit.bio; r.bioSource = "mal"; }
+    if (!r.photo && hit.photo) r.photo = hit.photo;
+    if (!r.actor && hit.actor) r.actor = hit.actor;
   }
   return rows;
 }
@@ -4548,18 +4638,19 @@ async function charactersViaTvMaze(item) {
     const k = (character + "|" + actor).toLowerCase();
     if (seen.has(k)) continue;
     seen.add(k);
-    const bd = c.person?.birthday ? new Date(c.person.birthday) : null;
     out.push({ character, actor, voice: !!c.voice,
       photo: c.character?.image?.original || c.character?.image?.medium || c.person?.image?.medium || null,
-      actorAge: bd && !isNaN(bd) ? Math.floor((Date.now() - bd) / 31557600000) : null,
-      gender: c.person?.gender || null, birthday: c.person?.birthday || null });
+      actorAge: ORCH?.ageFromDates
+        ? ORCH.ageFromDates(c.person?.birthday, c.person?.deathday) : null,
+      gender: c.person?.gender || null, birthday: c.person?.birthday || null,
+      deathday: c.person?.deathday || null });
     if (out.length >= 40) break;
   }
   return out;
 }
 async function charactersViaWikidata(item) {
   const lang = settings.lang === "ar" ? "ar,en" : "en";
-  const q = `SELECT ?actorLabel ?charLabel ?image ?dob ?desc WHERE { ?w wdt:P345 "${item.id}". ?w p:P161 ?s. ?s ps:P161 ?actor. OPTIONAL { ?s pq:P453 ?char. } OPTIONAL { ?actor wdt:P18 ?image. } OPTIONAL { ?actor wdt:P569 ?dob. } OPTIONAL { ?actor schema:description ?desc. FILTER(LANG(?desc) IN ("en","ar")) } SERVICE wikibase:label { bd:serviceParam wikibase:language "${lang}". } } LIMIT 60`;
+  const q = `SELECT ?actorLabel ?charLabel ?image ?dob ?dod ?desc WHERE { ?w wdt:P345 "${item.id}". ?w p:P161 ?s. ?s ps:P161 ?actor. OPTIONAL { ?s pq:P453 ?char. } OPTIONAL { ?actor wdt:P18 ?image. } OPTIONAL { ?actor wdt:P569 ?dob. } OPTIONAL { ?actor wdt:P570 ?dod. } OPTIONAL { ?actor schema:description ?desc. FILTER(LANG(?desc) IN ("en","ar")) } SERVICE wikibase:label { bd:serviceParam wikibase:language "${lang}". } } LIMIT 60`;
   const d = await malFetchJson("https://query.wikidata.org/sparql?format=json&query="
     + encodeURIComponent(q));
   const clean = (v) => v && !/^Q\d+$/.test(v) ? v : null;
@@ -4568,34 +4659,48 @@ async function charactersViaWikidata(item) {
     const actor = clean(b.actorLabel?.value);
     if (!actor) continue;
     const prev = byActor.get(actor.toLowerCase());
-    const bd = b.dob?.value ? new Date(b.dob.value) : null;
+    const birthday = b.dob?.value ? b.dob.value.slice(0, 10) : null;
+    const deathday = b.dod?.value ? b.dod.value.slice(0, 10) : null;
     const row = { actor, character: clean(b.charLabel?.value),
       photo: b.image?.value || null, bio: cleanBio(b.desc?.value),
-      actorAge: bd && !isNaN(bd) ? Math.floor((Date.now() - bd) / 31557600000) : null,
-      birthday: b.dob?.value ? b.dob.value.slice(0, 10) : null };
+      actorAge: ORCH?.ageFromDates
+        ? ORCH.ageFromDates(birthday, deathday) : null,
+      birthday, deathday };
     if (!prev || (!prev.character && row.character)) byActor.set(actor.toLowerCase(), row);
   }
   return [...byActor.values()];
 }
 async function charactersFor(item) {
-  const key = "v3|" + normHistId(item.id) + "|" + (settings.lang === "ar" ? "ar" : "en");
+  const key = "v4|" + normHistId(item.id) + "|" + (settings.lang === "ar" ? "ar" : "en");
   const cache = store("mivo-characters-cache", {});
   const hit = cache[key];
-  if (hit && Date.now() - hit.at < 7 * 86400000) return hit.data;
+  if (hit && Date.now() - hit.at < 7 * 86400000) {
+    return (hit.data || []).map((c) => ORCH?.sanitizeCharacterFacts
+      ? ORCH.sanitizeCharacterFacts(c) : c);
+  }
   let found = [];
-  const tries = isLikelyAnime(item)
-    ? [charactersViaAniList, charactersViaJikan]
-    : item.media_type === "series"
+  if (isLikelyAnime(item)) {
+    // AniList and MAL race in parallel: AniList for art/facts/voice,
+    // MAL for the preferred character descriptions. Neither source
+    // waits for the other to fail first.
+    const [ani, mal] = await Promise.allSettled([
+      charactersViaAniList(item), charactersViaJikan(item),
+    ]);
+    const aniRows = ani.status === "fulfilled" ? ani.value : [];
+    const malRows = mal.status === "fulfilled" ? mal.value : [];
+    found = aniRows.some((c) => c.character)
+      ? mergeMalCharacterBios(aniRows, malRows) : malRows;
+  } else {
+    const tries = item.media_type === "series"
       ? [charactersViaTvMaze, charactersViaWikidata]
       : [charactersViaWikidata];
-  for (const fn of tries) {
-    try { found = await fn(item); } catch { found = []; }
-    if (found.some((c) => c.character)) break;
+    for (const fn of tries) {
+      try { found = await fn(item); } catch { found = []; }
+      if (found.some((c) => c.character)) break;
+    }
   }
-  // AniList rows with empty descriptions get MAL bios filled in.
-  if (isLikelyAnime(item) && found.some((c) => c.character && !c.bio)) {
-    try { found = await fillBiosViaJikan(item, found); } catch { /* keep rows */ }
-  }
+  found = (found || []).map((c) => ORCH?.sanitizeCharacterFacts
+    ? ORCH.sanitizeCharacterFacts(c) : c);
   if (!found.length) return null;
   // Merge with the known cast: enriched rows first in cast order,
   // then any known actor the source did not mention.
@@ -5278,6 +5383,25 @@ function charCard(c) {
 }
 const charsHtml = (list) => list.length
   ? `<div class="char-grid">${list.map(charCard).join("")}</div>` : "";
+function favEpisodeCard(entry) {
+  const item = entry?.item, ep = entry?.episode;
+  if (!item?.id || !ep) return "";
+  const label = `S${ep.season} · E${ep.episode}`;
+  const meta = [label, ep.name && ep.name !== `Episode ${ep.episode}` ? ep.name : null,
+    ep.released || null, ep.rating ? `★ ${Number(ep.rating).toFixed(1)}` : null]
+    .filter(Boolean).join(" · ");
+  const img = ep.still || item.backdrop_url || item.poster_url;
+  return `<div class="row fav-ep-row">
+    <div class="th" data-a="fav-ep-open" data-key="${esc(entry.key)}" style="cursor:pointer">
+      ${img ? `<img src="${esc(img)}" alt="" loading="lazy">` : art(item, true)}
+      ${progressBar(progressFor(item, ep))}</div>
+    <div class="tx"><b>${esc(item.title)}</b><small>${esc(meta)}</small></div>
+    <button class="btn p sm" data-a="fav-ep-watch" data-key="${esc(entry.key)}">${ic("play")}${t("play")}</button>
+    <button class="char-heart on" data-a="fav-ep-remove" data-key="${esc(entry.key)}" aria-label="${t("unfavEpisode")}" aria-pressed="true">${ic("heart")}</button>
+  </div>`;
+}
+const favEpisodesHtml = (list) => list.length
+  ? `<div class="fav-ep-list">${list.map(favEpisodeCard).join("")}</div>` : "";
 // Character modal: photo, actor, every known appearance (saved works
 // + catalogue/library titles whose cast includes this actor).
 function openCharModal(name, workId, character, idx) {
@@ -5293,10 +5417,13 @@ function openCharModal(name, workId, character, idx) {
         && (i.cast || []).some((x) => x.trim().toLowerCase() === name.trim().toLowerCase()))
       works.set(normHistId(i.id), i);
   const list = filterContent([...works.values()]);
-  const info = (CAST_LISTS.get(normHistId(workId)) || [])[idx]
+  const rawInfo = (CAST_LISTS.get(normHistId(workId)) || [])[idx]
     || (CAST_LISTS.get(normHistId(workId)) || []).find((c) =>
       (c.character || c.actor || "").toLowerCase() === (character || name).toLowerCase()) || {};
-  const facts = [[t("age"), info.age], [t("actorAge"), info.actorAge],
+  const info = ORCH?.sanitizeCharacterFacts
+    ? ORCH.sanitizeCharacterFacts(rawInfo) : rawInfo;
+  const facts = [[t("age"), info.age],
+    [info.deathday ? t("ageAtDeath") : t("actorAge"), info.actorAge],
     [t("gender"), info.gender], [t("birthday"), info.birthday],
     [t("bloodType"), info.bloodType],
     [t("favourites"), info.favourites ? Number(info.favourites).toLocaleString() : null]]
@@ -5318,23 +5445,30 @@ function openCharModal(name, workId, character, idx) {
     </div>`).join("")}</div>
     <div class="ma"><button class="btn s" data-a="person-works" data-name="${esc(name)}">${t("allWorks")(esc(name))}</button><button class="btn p" data-a="close">${t("gotIt")}</button></div></div>`, true);
   loadCastPhotos();
-  if (!info.bio) {
-    // Last resort at open time: Jikan character search by exact name
-    // (covers stale lists / Library favorites opened cold).
+  const wantsMalBio = info.bioSource !== "mal"
+    && (info._malCharId || (cur && isLikelyAnime(cur)));
+  if (wantsMalBio || !info.bio) {
+    // Anime descriptions come from MyAnimeList: exact MAL character
+    // id first, exact-name Jikan search for stale/cold lists. An
+    // AniList bio stays visible until MAL actually answers.
     (async () => {
       let bio = null;
       try {
-        const q = character || entry?.character || name;
-        const d = await malFetchJson("https://api.jikan.moe/v4/characters?limit=5&q="
-          + encodeURIComponent(q));
-        const hit = (d?.data || []).find((c) =>
-          charNameKey(c.name) === charNameKey(q));
-        bio = cleanBio(hit?.about)
-          || (hit?.mal_id ? await jikanCharAbout(hit.mal_id) : null);
+        if (info._malCharId) bio = await jikanCharAbout(info._malCharId);
+        if (!bio && (wantsMalBio || !info.bio)) {
+          const q = character || entry?.character || name;
+          const d = await malFetchJson("https://api.jikan.moe/v4/characters?limit=5&q="
+            + encodeURIComponent(q));
+          const hit = (d?.data || []).find((c) =>
+            charNameKey(c.name) === charNameKey(q));
+          bio = cleanBio(hit?.about)
+            || (hit?.mal_id ? await jikanCharAbout(hit.mal_id) : null);
+          if (hit?.mal_id) info._malCharId = hit.mal_id;
+        }
       } catch { bio = null; }
       const el = document.getElementById("char-bio");
-      if (el) el.textContent = bio || t("noBio");
-      if (bio) info.bio = bio;
+      if (el) el.textContent = bio || info.bio || t("noBio");
+      if (bio) { info.bio = bio; info.bioSource = "mal"; }
     })();
   }
 }
@@ -5510,9 +5644,11 @@ function vProfile() {
     ${statCard(t("dayStreak"), st.streak)}
   </div>`;
   const chars = visibleFavChars(), bms = visibleBookmarks();
+  const favEps = visibleFavEpisodes();
   const lists = Carousel(t("contWatch"), continueWatching(), { all: "library", rail: "continue", noExpand: true, landscape: true })
     + Carousel(t("myList"), myList(), { all: "library", rail: "mylist" })
     + Carousel(t("favorites"), favs(), { all: "library", rail: "favorites" })
+    + (favEps.length ? `<div class="rh"><h2>${t("favEpisodes")}</h2></div>${favEpisodesHtml(favEps.slice(0, 8))}` : "")
     + Carousel(t("watchedList"), watchedItems(), { all: "library", rail: "watched", showHidden: true })
     + (chars.length ? `<div class="rh"><h2>${t("favCharacters")}</h2></div>${charsHtml(chars.slice(0, 12))}` : "")
     + (bms.length ? `<div class="rh"><h2>${t("bookmarks")}</h2></div>${bookmarksHtml(bms.slice(0, 8))}` : "");
@@ -5533,18 +5669,24 @@ function vProfile() {
 }
 
 function vLibrary() {
-  const tabs = [["overview", t("overview")], ["watchlist", t("watchlist")], ["favorites", t("favorites")], ["watched", t("watchedList")], ["notint", t("notInterested")], ["characters", t("favCharacters")], ["continue", t("contWatch")], ["bookmarks", t("bookmarks")]];
+  const tabs = [["overview", t("overview")], ["watchlist", t("watchlist")], ["favorites", t("favorites")], ["favepisodes", t("favEpisodes")], ["watched", t("watchedList")], ["notint", t("notInterested")], ["characters", t("favCharacters")], ["continue", t("contWatch")], ["bookmarks", t("bookmarks")]];
   const cont = continueWatching();
   let body = "";
   if (libTab === "overview") {
     const bms = visibleBookmarks();
     const chars = visibleFavChars();
+    const favEps = visibleFavEpisodes();
     body = Carousel(t("contWatch"), cont, { noExpand: true }) + Carousel(t("watchlist"), myList(), { rail: "watchlist" }) + Carousel(t("favorites"), favs(), { rail: "favorites" })
+      + (favEps.length ? `<div class="rh"><h2>${t("favEpisodes")}</h2></div>${favEpisodesHtml(favEps.slice(0, 8))}` : "")
       + Carousel(t("watchedList"), watchedItems(), { rail: "watched", showHidden: true })
       + (chars.length ? `<div class="rh"><h2>${t("favCharacters")}</h2></div>${charsHtml(chars.slice(0, 12))}` : "")
       + Carousel(t("notInterested"), notIntList().map((e) => e.item), { rail: "notint", showHidden: true })
       + (bms.length ? `<div class="rh"><h2>${t("bookmarks")}</h2></div>${bookmarksHtml(bms.slice(0, 8))}` : "");
     if (!body) body = Empty("library", t("wlEmpty"), t("wlEmptyBody"), `<button class="btn p sm" data-a="nav" data-to="discover">${t("discoverTitles")}</button>`);
+  } else if (libTab === "favepisodes") {
+    const favEps = visibleFavEpisodes();
+    body = `<div style="margin-top:24px">${favEps.length ? favEpisodesHtml(favEps)
+      : Empty("heart", t("favEpEmpty"), t("favEpEmptyBody"))}</div>`;
   } else if (libTab === "characters") {
     const chars = visibleFavChars();
     body = `<div style="margin-top:24px">${chars.length ? charsHtml(chars)
@@ -6313,16 +6455,19 @@ function vExtensions() {
       <div class="egrid">${shown.map((pl) => {
         const mega = pl.internalName === "MegaProvider";
         const ready = mega || nativeNames.has(pl.internalName);
-        const engine = !ready && (engineNames.has(pl.internalName) || !!domainForPlugin(pl).domain);
+        const dom = domainForPlugin(pl);
+        const engine = !ready && (engineNames.has(pl.internalName) || !!dom.domain);
         const on = exts[pl.internalName] !== false;
-        const badge = mega && megaState() ? t("megaActive") : ready ? t("ready")
+        const badge = pl.status != null && +pl.status === 0 ? t("sourceDown")
+          : mega && megaState() ? t("megaActive") : ready ? t("ready")
+          : engine && dom.guessed ? t("sourceGuessed")
           : engine ? t("pcEngine") : t("notDesktop");
         return `<div class="ex"><div class="hd">
           ${pl.iconUrl ? `<img class="eic" src="${esc(pl.iconUrl)}" alt="" loading="lazy" style="object-fit:cover">`
             : `<div class="eic" style="background:linear-gradient(135deg,#28282D,#202024)">${ic("puzzle")}</div>`}
           <div style="flex:1;min-width:0"><b>${esc(pl.name || pl.internalName || "")}</b>
           <small dir="ltr" style="display:block">${esc(pl.internalName || "")}${pl.version ? " · v" + esc(pl.version) : ""}${pl.language ? " · " + esc(pl.language) : ""}</small></div>
-          <span class="pill ${ready || engine ? "ok" : ""}"><i></i>${badge}</span></div>
+          <span class="pill ${ready || (engine && !dom.guessed && !(pl.status != null && +pl.status === 0)) ? "ok" : ""}"><i></i>${badge}</span></div>
           ${pl.description ? `<p>${esc(String(pl.description).slice(0, 160))}</p>` : ""}
           ${mega ? `<p class="src-note">${t("megaNote")}</p>
           <p class="src-note" id="mega-progress">${megaRunning ? t("megaImporting")("…", "…") : ""}</p>` : ""}
@@ -6350,16 +6495,18 @@ function vExtensions() {
     <div class="rh" style="margin-top:28px"><h2>${t("builtIn")}</h2><span style="flex:1"></span>
       <input class="set-input ext-q" type="search" placeholder="${esc(t("searchExt"))}" value="${esc(window.__extQ || "")}" style="max-width:260px"></div>
     <p class="src-note" style="margin:0 0 14px">${t("serversBody")}</p>
-    <div class="egrid">${EMBED_SERVERS.map((x) => `
+    <div class="egrid">${[...EMBED_SERVERS].sort((a, b) => (a.priority || 9) - (b.priority || 9)).map((x) => `
       <div class="ex"><div class="hd"><div class="eic" style="background:linear-gradient(135deg,#B92D40,#761D2C)">${ic("play")}</div>
-        <div style="flex:1;min-width:0"><b>${t("server")(x.n)}</b><small style="display:block">${t("movies")} · ${t("tv")} · ${t("anime")}</small></div>
-        <span class="pill ok"><i></i>${t("ready")}</span></div>
+        <div style="flex:1;min-width:0"><b>${t("server")(x.n)}</b><small style="display:block">${t("movies")} · ${t("tv")} · ${t("anime")} · ${t("priorityFirst")} ${x.priority}</small></div>
+        <span class="pill ${x.priority <= 2 ? "ok" : ""}"><i></i>${x.priority <= 2 ? t("ready") : t("pcEngine")}</span></div>
         <p>${t("serverDesc")}</p>
         <div class="ft"><button class="btn s sm" data-a="provider-toggle" data-id="${esc(x.id)}">${providerEnabled(x.id) ? t("disable") : t("enable")}</button></div></div>`).join("")}
-    ${nativeGroups.map((x) => `
+    ${[...nativeGroups].sort((a, b) =>
+      Math.min(a.priority || 99, a.animePriority || 99)
+      - Math.min(b.priority || 99, b.animePriority || 99)).map((x) => `
       <div class="ex"><div class="hd"><div class="eic" style="background:linear-gradient(135deg,#B92D40,#761D2C)">${ic("film")}</div>
-        <div style="flex:1;min-width:0"><b>${esc(x.name)}</b><small dir="ltr" style="display:block">${esc(x.names.join(" · "))} · ${esc(x.language)}</small></div>
-        <span class="pill ok"><i></i>${x.verified ? t("ready") : t("pcEngine")}</span></div>
+        <div style="flex:1;min-width:0"><b>${esc(x.name)}</b><small dir="ltr" style="display:block">${esc(x.names.join(" · "))} · ${esc(x.language)} · ${t("priorityFirst")} ${Math.min(x.priority || 99, x.animePriority || 99)}</small></div>
+        <span class="pill ${x.verified ? "ok" : ""}"><i></i>${x.verified ? t("ready") : t("pcEngine")}</span></div>
         <p>${esc(x.description)}</p>
         <div class="ft"><button class="btn s sm" data-a="provider-toggle" data-id="${esc(x.names.join(","))}">${x.names.some((n) => providerEnabled(n)) ? t("disable") : t("enable")}</button></div></div>`).join("")}</div>
     <div class="pnl" style="margin-top:28px"><h3 style="margin:0 0 6px">${t("addRepo")}</h3>
@@ -6664,7 +6811,8 @@ const downloadJson = (name, obj) => {
 const exportLibraryData = () => downloadJson("mivo-library.json", {
   app: "mivo", kind: "library", version: 1, exportedAt: new Date().toISOString(),
   list: myList(), favs: favs(), watched: watchedStored(),
-  notInterested: notIntList(), characters: favChars(), history: historyList(),
+  notInterested: notIntList(), characters: favChars(),
+  favoriteEpisodes: favEpisodes(), history: historyList(),
   bookmarks: bookmarksList(), progress: progressStore(), watchlog: watchLog(), epWatched: epWatchedStore(),
 });
 function importLibraryData(j) {
@@ -6684,6 +6832,10 @@ function importLibraryData(j) {
   mergeBy("mivo-watched", j.watched, (e) => e?.item?.id && e.item.title && normHistId(e.item.id));
   mergeBy("mivo-not-interested", j.notInterested, (e) => e?.item?.id && e.item.title && normHistId(e.item.id));
   mergeBy("mivo-fav-characters", j.characters, (c) => c?.key && c.name && c.work?.id && c.work.title && c.key);
+  mergeBy("mivo-fav-episodes",
+    ORCH?.normalizeFavoriteEpisodes
+      ? ORCH.normalizeFavoriteEpisodes(j.favoriteEpisodes) : j.favoriteEpisodes,
+    (e) => e?.key && e.item?.id && e.item.title && e.episode && e.key);
   watchedCache.refs = null;
   mergeBy("mivo-history", j.history, (h) => h?.item?.id && h.item.title && histKey(h));
   mergeBy("mivo-bookmarks", j.bookmarks, (b) => b?.id);
@@ -7979,7 +8131,7 @@ async function collectCandidatesInner(item, episode, run, opts = {}) {
   // Bounded extraction concurrency: firing 40 extractors at once
   // flooded the connection so even the fast server answered late.
   let extractActive = 0; const extractWaiters = [];
-  const extractSlot = () => extractActive < 6
+  const extractSlot = () => extractActive < 4
     ? (extractActive++, Promise.resolve())
     : new Promise((r) => extractWaiters.push(r));
   const extractRelease = () => { const w = extractWaiters.shift();
@@ -8009,11 +8161,17 @@ async function collectCandidatesInner(item, episode, run, opts = {}) {
   const animeTitle = isLikelyAnime(item);
   const huntCtx = { item, episode };
   const providerFit = (x) =>
-    (animeTitle && x.internalName === "Anim3rb" ? 1000 : 0)
-    + (animeTitle && x.animeOnly ? 120 : 0)
-    + (x.verified ? 60 : 0)
-    + (x.language === (opts.dubLang || settings.dubLang) ? 90 : 0)
-    + (x.language === "ar" ? 20 : 0)
+    // Audited baseline first (Wecima/FaselHD/EgyBest/Aflaam/MyCima
+    // for Arabic; Anim3rb/HiAnime/Reanime/GogoAnime/AnimeGG for
+    // anime), then chosen-dub language, then live server memory —
+    // a baseline favourite that keeps failing on this network is
+    // demoted by memory instead of blocking every cold start.
+    (ORCH?.sourcePriorityScore ? ORCH.sourcePriorityScore(x, animeTitle) : 0)
+    + (animeTitle && x.internalName === "Anim3rb" ? 120 : 0)
+    + (animeTitle && x.animeOnly ? 80 : 0)
+    + (x.verified ? 25 : 0)
+    + (x.language === (opts.dubLang || settings.dubLang) ? 70 : 0)
+    + (x.language === "ar" ? 10 : 0)
     + serverNameScore(x.name, huntCtx);
   const providers = NATIVE_PROVIDERS.filter((x) => allowedPlugin(x) && providerEnabled(x.internalName))
     // Anime-only sources never waste hunt slots on live-action,
@@ -8029,14 +8187,13 @@ async function collectCandidatesInner(item, episode, run, opts = {}) {
         + ` promising=${plan.diagnostics.promising}`
         + ` tiers=${JSON.stringify(plan.diagnostics.tiers)}`);
   }
-  // Fast lane: the best-fit providers (Anim3rb first for anime,
-  // verified/reputable first otherwise) search immediately; the
-  // long tail waits until a playable stream exists or a real
-  // deadline passes, then releases staggered. The old 600ms gate
-  // released every provider/plugin/embed at once on a slow line,
-  // strangling the very source that was about to answer. Nothing
-  // is skipped — the tail still runs and enriches behind playback.
-  const laneGate = async (idx, fastLane = 8, tailAfterMs = 2500) => {
+  // Fast lane (v1.5.3 audit): only the five best-fit providers
+  // search immediately. The old eight-provider/two-query burst
+  // fired 20-35 HTTP requests at t=0 on a slow line and a Core 2
+  // Duo, strangling the fastest source itself. The tail still
+  // runs — after a first stream or a real deadline — and enriches
+  // behind playback; nothing is skipped.
+  const laneGate = async (idx, fastLane = 5, tailAfterMs = 2200) => {
     const release = ORCH?.laneReleaseMs
       ? ORCH.laneReleaseMs(idx, { fastLane, tailAfterMs,
           hasStream: !!out.length })
@@ -8083,10 +8240,10 @@ async function collectCandidatesInner(item, episode, run, opts = {}) {
           }
         }));
       };
-      // Fast-lane providers run their first two queries in
-      // parallel (title + episode/dub): one hanging search used
-      // to burn its full timeout before the query that returns.
-      const batches = provIdx < 8 && queries.length > 1
+      // Only the top two providers run a second query in parallel
+      // (title + episode/dub/romaji); everyone else starts with
+      // the single best query so t=0 stays a handful of requests.
+      const batches = provIdx < 2 && queries.length > 1
         ? [queries.slice(0, 2), ...queries.slice(2).map((q) => [q])]
         : queries.map((q) => [q]);
       let qi = -1;
@@ -8121,9 +8278,11 @@ async function collectCandidatesInner(item, episode, run, opts = {}) {
           (serverNameScore(b.x.name, huntCtx) - serverNameScore(a.x.name, huntCtx)) / 10)))
     .map(({ x }) => x);
   const extWorker = async (workerIdx = 0) => {
-    // Three plugin workers race immediately; the rest are
-    // background enrichment after a first stream / deadline.
-    if (workerIdx >= 3) await laneGate(workerIdx + 5, 8, 2500);
+    // One plugin worker races immediately (the top-ranked real-
+    // domain plugin); the rest are background enrichment after a
+    // first stream / deadline, so guessed-domain searches never
+    // compete with the audited fast lane.
+    if (workerIdx >= 1) await laneGate(workerIdx + 4, 5, 2500);
     while (extQueue.length && !run.abandoned) {
       const ext = extQueue.shift();
       setStatus(`ext:${ext.internalName}`, ext.name, "searching",
@@ -8187,7 +8346,7 @@ async function collectCandidatesInner(item, episode, run, opts = {}) {
     .forEach((x, addonIdx) => {
     setStatus(`addon:${x.id}`, x.name, "queued");
     jobs.push((async () => {
-      await laneGate(addonIdx + 5, 8, 2500);
+      await laneGate(addonIdx + 4, 5, 2500);
       if (run.abandoned) return;
       setStatus(`addon:${x.id}`, x.name, "searching");
       let found = 0, responded = false;
@@ -8214,13 +8373,15 @@ async function collectCandidatesInner(item, episode, run, opts = {}) {
   // the server contributes no candidate at all.
   if (/^tt\d+$/.test(item.id))
     EMBED_SERVERS.filter((x) => providerEnabled(x.id))
-      .sort((a, b) => serverNameScore(t("server")(b.n), huntCtx) - serverNameScore(t("server")(a.n), huntCtx))
+      .sort((a, b) => ((a.priority || 9) - (b.priority || 9)) * 20
+        + serverNameScore(t("server")(b.n), huntCtx)
+        - serverNameScore(t("server")(a.n), huntCtx))
       .forEach((srv, i) => {
       const page = embedUrl(srv, item, episode);
       extractionPending++;
       setStatus(`srv:${srv.id}`, t("server")(srv.n), "queued");
       jobs.push((async () => {
-        await laneGate(i + 6, 8, 1800);
+        await laneGate(i, 3, 1800);
         if (run.abandoned) { extractionPending--; return; }
         setStatus(`srv:${srv.id}`, t("server")(srv.n), "searching");
         let links = null;
@@ -10722,6 +10883,44 @@ document.addEventListener("click", async (e) => {
       const on = toggleEpWatched(currentItem, ep);
       toast(on ? t("epWatchedToast") : t("epUnwatchedToast"), on ? "check" : "eyeOff");
     },
+    "ep-fav": () => {
+      e.stopPropagation();
+      if (!currentItem) return;
+      const ep = (currentItem.episodes || []).find((x) => x.season === +el.dataset.season && x.episode === +el.dataset.ep);
+      if (!ep) return;
+      const added = toggleFavEpisode(currentItem, ep);
+      if (added === null) return;
+      toast(added ? t("addedFavEp") : t("removedFavEp"), "heart");
+      document.querySelectorAll('[data-a="ep-fav"]').forEach((b) => {
+        if (+b.dataset.season === ep.season && +b.dataset.ep === ep.episode) {
+          b.classList.toggle("on", added);
+          b.setAttribute("aria-pressed", String(added));
+          b.setAttribute("aria-label", added ? t("unfavEpisode") : t("favEpisode"));
+          b.title = added ? t("unfavEpisode") : t("favEpisode");
+        }
+      });
+    },
+    "fav-ep-watch": () => {
+      e.stopPropagation();
+      const entry = visibleFavEpisodes().find((x) => x.key === el.dataset.key);
+      if (!entry) return;
+      const item = byId(entry.item.id) || entry.item;
+      autoPlay(item, { ...entry.episode,
+        label: `S${entry.episode.season} E${entry.episode.episode}` });
+    },
+    "fav-ep-open": () => {
+      const entry = visibleFavEpisodes().find((x) => x.key === el.dataset.key);
+      if (entry) openDetails(entry.item.id, entry.item.media_type || "series");
+    },
+    "fav-ep-remove": () => {
+      e.stopPropagation();
+      const entry = favEpisodes().find((x) => x.key === el.dataset.key);
+      if (!entry) return;
+      const added = toggleFavEpisode(entry.item, entry.episode);
+      if (added === null) return;
+      toast(t("removedFavEp"), "heart");
+      el.closest(".fav-ep-row")?.remove();
+    },
     "dl-season": () => { if (currentItem && selSeason != null) openSeasonDownloadDialog(currentItem, selSeason); },
     epdl: () => {
       e.stopPropagation();
@@ -11281,6 +11480,7 @@ if (!settings.accentMigrated) { settings.accent = "crimson"; settings.accentMigr
         localStorage.setItem("mivo-watched", "[]");
         localStorage.setItem("mivo-not-interested", "[]");
         localStorage.setItem("mivo-fav-characters", "[]");
+        localStorage.setItem("mivo-fav-episodes", "[]");
         localStorage.setItem("mivo-ep-watched", "{}");
         watchedCache.refs = null;
         toast(t("libraryCleared"), "trash"); render();

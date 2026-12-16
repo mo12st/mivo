@@ -1260,6 +1260,144 @@
       || (a.version ?? 0) - (b.version ?? 0));
   }
 
+  // ---------- v1.5.3: trailer, character facts, favorite episodes ----------
+  // Trailers are the one deliberate exception to Mivo's own player
+  // (user correction): a validated YouTube id plays in YouTube's
+  // normal embedded player inside the trailer window. Episode/movie
+  // streams never use this path.
+  function youtubeTrailerEmbedUrl(id) {
+    const clean = String(id || "").trim();
+    if (!/^[A-Za-z0-9_-]{6,20}$/.test(clean)) return null;
+    return `https://www.youtube-nocookie.com/embed/${encodeURIComponent(clean)}`
+      + "?autoplay=1&rel=0&playsinline=1";
+  }
+  const parseFactDate = (v) => {
+    if (!v) return null;
+    const s = String(v).trim();
+    const m = s.match(/^(\d{4})(?:-(\d{1,2}))?(?:-(\d{1,2}))?/);
+    if (!m) return null;
+    const y = +m[1], mo = m[2] ? +m[2] : 1, d = m[3] ? +m[3] : 1;
+    if (y < 1800 || y > 2200 || mo < 1 || mo > 12 || d < 1 || d > 31)
+      return null;
+    return { y, mo, d, exact: !!(m[2] && m[3]), text: s.slice(0, 10) };
+  };
+  function ageFromDates(birthday, deathday = null, now = Date.now()) {
+    const b = parseFactDate(birthday);
+    if (!b) return null;
+    const end = parseFactDate(deathday);
+    const nowDate = new Date(now);
+    const e = end || { y: nowDate.getUTCFullYear(),
+      mo: nowDate.getUTCMonth() + 1, d: nowDate.getUTCDate(), exact: true };
+    let age = e.y - b.y;
+    if (b.exact && e.exact
+        && (e.mo < b.mo || (e.mo === b.mo && e.d < b.d))) age--;
+    // A living actor cannot be 130: that number meant the source
+    // omitted the death date (or the DOB was wrong), so omit the
+    // fact instead of presenting it as current age. Age at death
+    // is allowed up to a generous historical bound.
+    const cap = end ? 122 : 110;
+    return age >= 0 && age <= cap ? age : null;
+  }
+  function sanitizeCharacterAge(value, opts = {}) {
+    if (value == null || value === "") return null;
+    const s = String(value).trim();
+    if (/unknown|غير معروف/i.test(s)) return null;
+    const nums = [...s.matchAll(/\d{1,4}/g)].map((m) => +m[0]);
+    if (!nums.length) return null;
+    // Ranges ("17-18") stay ranges; a lone implausible human age
+    // is dropped. Fictional anime ages can exceed a human span,
+    // but the UI labels those separately and the caller opts in.
+    const cap = opts.fictional ? 10000 : 110;
+    if (nums.some((n) => n > cap)) return null;
+    return s;
+  }
+  function sanitizeCharacterFacts(info = {}, now = Date.now()) {
+    const deathday = info.deathday || info.deathDate || null;
+    const actorAge = ageFromDates(info.birthday, deathday, now)
+      ?? sanitizeCharacterAge(info.actorAge);
+    return { ...info,
+      age: sanitizeCharacterAge(info.age, { fictional: !!info.voice }),
+      actorAge: actorAge == null ? null : Number(actorAge),
+      deathday: parseFactDate(deathday)?.text || null };
+  }
+  const favoriteEpisodeKey = (itemId, season, episode) =>
+    `${canonicalMediaId({ id: itemId })}:S${String(season ?? 0).padStart(2, "0")}`
+    + `E${String(episode ?? 0).padStart(2, "0")}`;
+  function normalizeFavoriteEpisode(entry) {
+    const item = entry?.item || entry?.work || entry;
+    const ep = entry?.episode || entry;
+    if (!item?.id || ep?.season == null || ep?.episode == null) return null;
+    const season = Number(ep.season), episode = Number(ep.episode);
+    if (!Number.isFinite(season) || !Number.isFinite(episode)) return null;
+    return {
+      key: favoriteEpisodeKey(item.id, season, episode),
+      at: Number(entry?.at) || 0,
+      item: { id: item.id, title: item.title || "",
+        media_type: item.media_type || "series",
+        year: item.year || null, poster_url: item.poster_url || null,
+        backdrop_url: item.backdrop_url || null,
+        genres: Array.isArray(item.genres) ? item.genres.slice(0, 8) : [],
+        rating: item.rating || null, adult: !!item.adult,
+        isAdult: !!item.isAdult, age_rating: item.age_rating || null,
+        tags: Array.isArray(item.tags) ? item.tags.slice(0, 12) : [] },
+      episode: { season, episode, name: ep.name || null,
+        overview: ep.overview || null, released: ep.released || null,
+        rating: ep.rating || null,
+        still: ep.still || ep.thumbnail_url || null,
+        thumbnail_url: ep.thumbnail_url || ep.still || null,
+        label: `S${season} E${episode}` },
+    };
+  }
+  function normalizeFavoriteEpisodes(list) {
+    const byKey = new Map();
+    for (const raw of list || []) {
+      const entry = normalizeFavoriteEpisode(raw);
+      if (!entry) continue;
+      const prev = byKey.get(entry.key);
+      if (!prev || entry.at >= prev.at) byKey.set(entry.key, entry);
+    }
+    return [...byKey.values()].sort((a, b) => b.at - a.at).slice(0, 500);
+  }
+  function toggleFavoriteEpisode(list, item, episode, at = Date.now()) {
+    const clean = normalizeFavoriteEpisodes(list);
+    const entry = normalizeFavoriteEpisode({ item, episode, at });
+    if (!entry) return { list: clean, added: false };
+    if (clean.some((x) => x.key === entry.key))
+      return { list: clean.filter((x) => x.key !== entry.key), added: false };
+    return { list: normalizeFavoriteEpisodes([entry, ...clean]), added: true };
+  }
+  // Server/source toasts are status noise, not questions for the
+  // user: identical or same-family messages inside the window are
+  // coalesced into the one already on screen.
+  // Audited baseline priority (2026-12-16 live search/reachability
+  // check): lower priority numbers are the sources that actually
+  // returned title results fastest. Server memory is added by the
+  // caller and can still demote a baseline favourite that keeps
+  // failing on the user's own network.
+  function sourcePriorityScore(provider, anime = false) {
+    const p = provider || {};
+    const rank = anime
+      ? (p.animePriority ?? ((p.priority ?? 50) + 20))
+      : (p.priority ?? 50);
+    return Math.max(0, 80 - rank * 4);
+  }
+
+  function toastFamily(msg) {
+    const s = String(msg || "").toLowerCase();
+    if (/switching to another server|switching server|التحويل لسيرفر|تبديل السيرفر/.test(s))
+      return "server-switch";
+    if (/finding the best|finding .*stream|finding fresh .*servers|checking \d+ download servers|searching.*source|البحث عن أفضل|بندور على .*سيرفر|بندور على رابط|بنجرّب \d+ سيرفر/.test(s))
+      return "source-search";
+    if (/all servers failed|all sources failed|no direct stream|no sources|كل السيرفرات فشلت|لا توجد مصادر|فشلت كل/.test(s))
+      return "source-failed";
+    return s;
+  }
+  function shouldShowToast(msg, last = {}, now = Date.now(), windowMs = 12000) {
+    if (!msg) return false;
+    const family = toastFamily(msg);
+    return !(family === last.family && now - (last.at || 0) < windowMs);
+  }
+
   // ---------- YouTube-level instant playback policies (v1.4.9) ----------
   // Signed stream URLs carry their own expiry in many provider
   // shapes. Detect the unambiguous ones (epoch seconds/ms, AWS
@@ -1703,6 +1841,11 @@
     mergeServerStats, decideHlsRecovery, stallTimeoutMs,
     clampSeekTarget, audioTrackIndexForLang,
     TTFF_STAGES, createPlaybackTiming, normalizeAnimeThemes,
+    youtubeTrailerEmbedUrl, ageFromDates, sanitizeCharacterAge,
+    sanitizeCharacterFacts, favoriteEpisodeKey,
+    normalizeFavoriteEpisode, normalizeFavoriteEpisodes,
+    toggleFavoriteEpisode, sourcePriorityScore,
+    toastFamily, shouldShowToast,
     streamUrlExpiry, candidateCacheDecision, candidateMetadata,
     viewportPrefetchPlan, laneReleaseMs, summarizeTtffSamples,
     SERVER_MEMORY_VERSION, decayServerStats, migrateServerMemory,

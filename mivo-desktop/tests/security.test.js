@@ -16,7 +16,13 @@ test("CSP script-src has no unsafe-inline and no remote scripts", () => {
   const script = csp.split(";").map((s) => s.trim())
     .find((s) => s.startsWith("script-src"));
   assert.equal(script, "script-src 'self'");
-  assert.match(csp, /frame-src 'none'/);
+  // v1.5.3: trailers play in YouTube's normal embedded player —
+  // the ONLY frames allowed. Episode/movie streams stay extracted
+  // into Mivo's player; no broad frame permission.
+  const frame = csp.split(";").map((s) => s.trim())
+    .find((s) => s.startsWith("frame-src"));
+  assert.equal(frame,
+    "frame-src https://www.youtube-nocookie.com https://www.youtube.com");
   assert.match(csp, /object-src 'none'/);
   assert.match(csp, /form-action 'none'/);
 });

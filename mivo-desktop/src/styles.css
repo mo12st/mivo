@@ -937,6 +937,9 @@ img.deferred-art{background:transparent}
 
 .er.seen .th img{opacity:.55}
 .er .epw.on{color:#5fd08c;background:rgba(70,200,120,.14)}
+.er .epfav.on{color:#fff;background:var(--red)}
+.fav-ep-list{display:flex;flex-direction:column;gap:8px}
+.fav-ep-row .th img{width:100%;height:100%;object-fit:cover;display:block}
 
 /* Characters & cast: character name first, actor underneath */
 .cm{width:118px}

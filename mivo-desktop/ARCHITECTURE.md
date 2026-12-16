@@ -710,3 +710,65 @@ cannot prove its classification. Stored adult plugins from before
 `tvTypes` was preserved may need one repository refresh for the
 strongest signal, though explicit names/descriptions are filtered
 immediately. Tests: `tests/content-filter.test.js`.
+
+## v1.5.3 — source audit, instant lane, YouTube trailer, characters, favorite episodes
+
+Live source audit (2026-12-16, read-only): all seven starter
+repositories returned valid metadata (204 plugins). That does not
+mean every plugin works on desktop: `.cs3` files are Android
+plugins and cannot run in Tauri; the desktop generic engine can
+only attempt a recovered site domain with generic search templates.
+About 47% of starter plugins have only a guessed `slug.com` domain.
+Repository `status` is now preserved: `status=0` (DOWN) plugins are
+skipped, guessed-domain and Slow plugins rank behind real-domain
+ones, and repository aliases of curated providers (FaselHDX,
+Topcima, EgyBest/Egibest, MyCima, Anime3rb) no longer run duplicate
+guessed-domain hunts. Extensions badges say Ready / PC engine /
+Guessed site / Marked down honestly.
+
+Audited baseline priority (real title searches from the audit
+network; blocked there is not proof of blocked in Egypt, so nothing
+was deleted): Arabic movies/series Wecima → FaselHD → EgyBest →
+Aflaam → MyCima → Aradrama → Lodynet, with TopCinema/Shahid4u/
+Cimalight/Cinemana/StarDima demoted until re-verified; anime
+Anim3rb → HiAnime → Reanime → GogoAnime → AnimeGG (Conan Araby and
+Anime4up behind them); IMDb embed extractors 2embed → vidsrc.sh →
+vidsrc.to → multiembed. `sourcePriorityScore` feeds provider fit
+together with chosen-dub language and adaptive server memory, so a
+baseline favourite that keeps failing on the user's network is
+demoted by memory.
+
+Instant lane: the t=0 burst is cut from eight providers × two
+queries + three plugin workers to five providers (second parallel
+query only for the top two), one immediate plugin worker, three
+immediate embed extractors, and extraction concurrency 4. The tail
+still runs after a first stream/deadline and enriches behind
+playback. Server/source toasts coalesce by family for 12 seconds
+and the toast stack caps at three; routine switching/searching
+status lives in the player shell, not a stream of messages. No
+first-frame timing claim is made until `ttff` lines from the user's
+PC prove it; extraction itself was not proven by the audit.
+
+Trailer exception (explicit user correction): a YouTube trailer
+plays normally in YouTube's embedded player inside the trailer
+window, never fullscreen. CSP `frame-src` allows only
+`youtube-nocookie.com`/`youtube.com`. Official anime OP/ED direct
+media still plays in the modal `<video>`, and movie/episode streams
+still never use an embed/server player — direct extraction into
+Mivo's player or nothing.
+
+Characters: actor age uses birth and death dates (TVMaze
+`deathday`, Wikidata `P570`); a deceased actor shows age at death,
+and an implausible living age such as 130 is omitted instead of
+displayed. Character cache bumped to v4. Anime character
+descriptions prefer MyAnimeList (Jikan `about`, exact MAL character
+id in the modal) over AniList, while AniList still supplies
+art/voice/facts; the two sources race in parallel.
+
+Favorite episodes: heart on every episode row, stored in
+`mivo-fav-episodes` as a normalized item+episode snapshot, shown in
+Library → Favorite Episodes, Library overview and Profile, with
+exact-episode Play, Details opening, remove, content-filter hiding,
+and library export/import/clear coverage. Tests:
+`tests/v153.test.js` plus the updated CSP assertion in
+`tests/security.test.js`.
