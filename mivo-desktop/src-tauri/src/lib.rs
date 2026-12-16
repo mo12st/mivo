@@ -4019,6 +4019,53 @@ fn proxy_body_cap(stream: &str, content_type: &str, looks_playlist: bool) -> usi
     if progressive { MAX_FILE_WINDOW } else { MAX_SEGMENT_BODY }
 }
 
+// v1.7.2: his log died unsupported-format on a direct stream
+// through this proxy. CDNs often serve real MP4/WebM bytes as
+// application/octet-stream or text/html, and WebView2 then
+// refuses a playable file. Sniff magic bytes (extension as
+// fallback for mid-file range slices) and only override a
+// generic/missing upstream type — a real video/* type wins.
+fn sniff_media_type(bytes: &[u8], stream: &str) -> Option<&'static str> {
+    if bytes.len() >= 12 && &bytes[4..8] == b"ftyp" {
+        return Some(if &bytes[8..11] == b"qt " {
+            "video/quicktime"
+        } else {
+            "video/mp4"
+        });
+    }
+    if bytes.starts_with(&[0x1A, 0x45, 0xDF, 0xA3]) {
+        return Some("video/webm"); // EBML: WebM/Matroska
+    }
+    if bytes.starts_with(b"OggS") {
+        return Some("video/ogg");
+    }
+    if bytes.len() > 376 && bytes[0] == 0x47 && bytes[188] == 0x47
+        && bytes[376] == 0x47 {
+        return Some("video/mp2t");
+    }
+    let path = stream.split(['?', '#']).next().unwrap_or(stream)
+        .to_lowercase();
+    for (ext, ct) in [(".mp4", "video/mp4"), (".m4v", "video/mp4"),
+        (".webm", "video/webm"), (".mkv", "video/webm"),
+        (".mov", "video/quicktime"), (".ts", "video/mp2t")] {
+        if path.ends_with(ext) { return Some(ct); }
+    }
+    None
+}
+fn effective_media_type<'a>(upstream: &'a str, bytes: &[u8],
+    stream: &str) -> Option<&'a str> {
+    let ct = upstream.trim().to_lowercase();
+    let generic = ct.is_empty() || ct.contains("octet-stream")
+        || ct.contains("text/html") || ct.contains("text/plain")
+        || ct.contains("binary");
+    if generic {
+        if let Some(sniffed) = sniff_media_type(bytes, stream) {
+            return Some(sniffed);
+        }
+    }
+    if upstream.is_empty() { None } else { Some(upstream) }
+}
+
 async fn proxy_fetch(
     stream: &str,
     referer: &str,
@@ -4097,8 +4144,10 @@ async fn proxy_fetch(
                         let to = (end + 1).saturating_sub(chunk_start).min(chunk.len());
                         if to > from { slice.extend_from_slice(&chunk[from..to]); }
                     }
-                    if !content_type.is_empty() {
-                        headers.push(("Content-Type".to_string(), content_type));
+                    if let Some(ct) = effective_media_type(
+                        &content_type, &slice, stream) {
+                        headers.push(("Content-Type".to_string(),
+                            ct.to_string()));
                     }
                     headers.push(("Content-Range".to_string(),
                         format!("bytes {start}-{end}/{total}")));
@@ -4143,8 +4192,8 @@ async fn proxy_fetch(
         ));
         return Ok((status, headers, rewritten.into_bytes()));
     }
-    if !content_type.is_empty() {
-        headers.push(("Content-Type".to_string(), content_type));
+    if let Some(ct) = effective_media_type(&content_type, &bytes, stream) {
+        headers.push(("Content-Type".to_string(), ct.to_string()));
     }
     if truncated {
         // Rewrite as a bounded 206 window when the true total is
@@ -5868,6 +5917,26 @@ mod tests {
         assert_eq!(update_title_version("Desktop design v1.5.7").as_deref(), Some("1.5.7"));
         assert_eq!(update_title_version("Desktop v1.6.0: update pipeline").as_deref(), Some("1.6.0"));
         assert_eq!(update_title_version("no version here"), None);
+    }
+
+    #[test]
+    fn proxy_media_type_sniff() {
+        let mp4 = b"\0\0\0\x18ftypisom\0\0\0\0";
+        assert_eq!(effective_media_type("application/octet-stream", mp4,
+            "https://cdn.example/v"), Some("video/mp4"));
+        assert_eq!(effective_media_type("text/html", mp4,
+            "https://cdn.example/v"), Some("video/mp4"));
+        assert_eq!(effective_media_type("", &[0x1A, 0x45, 0xDF, 0xA3],
+            "https://cdn.example/v"), Some("video/webm"));
+        // A real upstream video type always wins over sniffing.
+        assert_eq!(effective_media_type("video/webm", mp4,
+            "https://cdn.example/v.mp4"), Some("video/webm"));
+        // Mid-file range slice: extension fallback.
+        assert_eq!(effective_media_type("application/octet-stream",
+            &[1, 2, 3], "https://cdn.example/movie.mkv?sig=x"),
+            Some("video/webm"));
+        assert_eq!(effective_media_type("", &[1, 2, 3],
+            "https://cdn.example/page"), None);
     }
 
     #[test]

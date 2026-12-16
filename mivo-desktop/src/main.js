@@ -1981,14 +1981,15 @@ function applyLang() {
 // Selectable gem app icons: one choice drives the in-app logo, the
 // accent palette, and (best-effort) the live window/taskbar icon.
 const ACCENTS = {
+  // v1.7.2: no separate "red" gem beside crimson — the two
+  // stones looked identical in the picker ("دا متنكرر").
   crimson:{ red: "#D92638", red2: "#8E1224", crimson: "#2A050D" },
-  red:    { red: "#F04452", red2: "#B92D40", crimson: "#761D2C" },
   purple: { red: "#9D5CFF", red2: "#7A2FE0", crimson: "#3D1A6E" },
   gold:   { red: "#F5B83D", red2: "#D99A1F", crimson: "#6E4D0B" },
   blue:   { red: "#3373F5", red2: "#1D4FB8", crimson: "#122E6E" },
   green:  { red: "#17C978", red2: "#0A9E57", crimson: "#065F34" },
 };
-const ACCENT_LEGACY = { violet: "purple", amber: "gold", teal: "green", ivory: "red" };
+const ACCENT_LEGACY = { violet: "purple", amber: "gold", teal: "green", ivory: "crimson", red: "crimson" };
 const accentKey = () => ACCENTS[settings.accent] ? settings.accent
   : (ACCENT_LEGACY[settings.accent] || "crimson");
 let lastWindowIcon = "";
@@ -7998,6 +7999,10 @@ function rankCandidates(list, preferred = "", ctx = null) {
     + Math.max(-180, Math.min(180, serverScore(c, ctx)))
     + (c.native ? 35 : 0)
     + seekRank(c) * 12
+    // v1.7.2: containers WebView2 cannot decode (mkv/avi/flv…)
+    // sink below playable ones instead of burning attempt #1
+    // with unsupported-format; still tried if nothing else.
+    - (ORCH?.formatPenalty ? ORCH.formatPenalty(c.rawUrl || c.url) : 0)
     - (c.order ?? 99) * 2;
   const sorted = [...list].sort((a, b) =>
     // A chosen dub outranks everything: never settle on the wrong

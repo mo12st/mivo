@@ -2192,6 +2192,17 @@
   // log carried no reason at all), without ever leaking a signed
   // URL. Category is derived from structured signals first, then
   // from the error text; unknown stays unknown, never invented.
+  // v1.7.2: his log — attempt #2 died unsupported-format on a
+  // direct MyCima stream. Containers WebView2/Chromium cannot
+  // decode must rank below HLS/MP4 so a playable server wins
+  // first; they stay in the chain as last resort (some MKVs
+  // with H.264/AAC do play). Extension only — no invented data.
+  function formatPenalty(url) {
+    const path = String(url || "").split(/[?#]/)[0].toLowerCase();
+    if (/\.(mkv|avi|flv|wmv|rmvb?|divx|vob|mpg|mpeg)$/.test(path)) return 260;
+    if (/\.(mov|webm|ogv|m4v)$/.test(path)) return 40;
+    return 0;
+  }
   function failureReasonCategory(input = {}) {
     const code = Number(input.errorCode) || 0;
     const status = Number(input.httpStatus) || 0;
@@ -2583,7 +2594,7 @@
     providerReliability, planServerTiers, serverMemoryDiagnostics,
     arabicTokens, arabicTitleMatches, arabicQueryVariants,
     formatLabel, playerFullscreenPlan,
-    failureReasonCategory, sourceAttemptLine,
+    failureReasonCategory, sourceAttemptLine, formatPenalty,
     normalizeTrackLanguages, formatErrorDiagnostic,
     createDedupedTaskPool, PLAYBACK_METRICS_VERSION,
     sanitizePlaybackMetrics, recordPlaybackMetric,

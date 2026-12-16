@@ -498,7 +498,7 @@ input[type=range]{accent-color:var(--red);width:180px}
    and pushed one edge off-canvas */
 .dback img.bg{transform:none}
 .dbody{padding-top:34px}
-.dtabs{position:sticky;top:calc(-1*var(--vpy));z-index:6;display:flex;gap:30px;margin:0 calc(-1*var(--vpx));padding:0 var(--vpx);background:var(--bg);border-bottom:1px solid var(--line);overflow-x:auto;scrollbar-width:none}
+.dtabs{position:static;display:flex;gap:30px;margin:0 calc(-1*var(--vpx));padding:0 var(--vpx);background:var(--bg);border-bottom:1px solid var(--line);overflow-x:auto;scrollbar-width:none}
 .dtabs button{background:none;border:0;padding:15px 0;color:var(--muted);font-weight:700;position:relative;white-space:nowrap;transition:color var(--t)}
 .dtabs button:hover,.dtabs button.on{color:var(--text)}
 .dtabs button.on::after{content:"";position:absolute;left:0;right:0;bottom:-1px;height:2px;background:var(--red);border-radius:2px}
@@ -1636,3 +1636,10 @@ html[data-theme-kind="light"] .ni.on{background:rgba(185,45,64,.13)}
 .prof-menu button.on svg{color:var(--red)}
 .prof-menu .cnt{flex:none;background:var(--red);color:#fff;font-size:10.5px;font-weight:800;line-height:17px;min-width:17px;text-align:center;padding:0 5px;border-radius:99px}
 @media(max-width:1100px){.prof-menu{inset-inline-end:20px}}
+
+/* ---- v1.7.2 floating tabs ----
+   His screenshot: the sticky details tab bar hung in mid-air
+   over the related-works posters while scrolling. Tabs now sit
+   in normal flow and scroll away with the page. */
+.dtabs{position:static}
+.sec{scroll-margin-top:16px}

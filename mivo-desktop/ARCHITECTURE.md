@@ -1071,3 +1071,12 @@ the generic miner saw none of it. Content-keyed buzz race
 extractor added (base-href aware), PV wording counts in season
 trailer scoring. Sandbox race call got 403 (datacenter IP);
 his machine is the proof.
+
+## v1.7.2 duplicate gem, floating tabs, unsupported format
+Accent picker no longer shows crimson and red as two identical
+gems (red legacy-maps to crimson). Details tab bar is static,
+not sticky-floating over posters. Proxy sniffs media magic
+bytes and overrides generic upstream Content-Type
+(octet-stream/text/html) so playable MP4/WebM is not refused
+as unsupported-format; undecodable containers (mkv/avi/flv…)
+rank below HLS/MP4 via ORCH.formatPenalty.
