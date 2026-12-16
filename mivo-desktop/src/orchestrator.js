@@ -1301,6 +1301,279 @@
     return out;
   }
 
+  // ---------- adaptive server memory (v1.5.0) ----------
+  // Persistent, context-aware server reputation. The v1.4.x stats
+  // were one flat bucket per label|host: a server great for anime
+  // looked great for movies, old successes never faded, and an
+  // offline evening punished every server tried. Memory v2 keeps
+  // the server bucket PLUS scoped buckets (exact episode, content,
+  // content type, protocol, quality) blended by confidence, decays
+  // counts with a 14-day half-life, and never records failures the
+  // network/user caused. No signed URL or token is ever an identity:
+  // keys are canonical label + bare host + scope ids only.
+  const SERVER_MEMORY_VERSION = 2;
+  const SERVER_HALF_LIFE_MS = 14 * 864e5;
+  const emptyServerStats = () => ({ ok: 0, fail: 0, extractOk: 0,
+    extractFail: 0, stalls: 0, stableSec: 0, msTotal: 0, msSamples: 0,
+    ttffTotal: 0, ttffSamples: 0, quality: 0, streak: 0, last: 0,
+    lastOk: 0, lastFail: 0, lastValidated: 0, decayedAt: 0, recent: "" });
+  function decayServerStats(st, now = Date.now()) {
+    const out = { ...emptyServerStats(), ...(st || {}) };
+    const from = out.decayedAt || out.last || now;
+    const age = Math.max(0, now - from);
+    if (age > 0) {
+      const f = Math.pow(0.5, age / SERVER_HALF_LIFE_MS);
+      for (const k of ["ok", "fail", "extractOk", "extractFail",
+          "stalls", "stableSec", "msTotal", "msSamples",
+          "ttffTotal", "ttffSamples"])
+        out[k] = (out[k] || 0) * f;
+      out.decayedAt = now;
+    }
+    return out;
+  }
+  function pruneServerMemory(mem, now = Date.now()) {
+    const cap = (map, limit) => {
+      const keys = Object.keys(map)
+        .filter((k) => now - (map[k].last || 0) < 180 * 864e5)
+        .sort((a, b) => (map[b].last || 0) - (map[a].last || 0));
+      const out = {};
+      for (const k of keys.slice(0, limit)) out[k] = map[k];
+      return out;
+    };
+    return { v: SERVER_MEMORY_VERSION,
+      servers: cap(mem?.servers || {}, 250),
+      scopes: cap(mem?.scopes || {}, 800),
+      updatedAt: mem?.updatedAt || now };
+  }
+  // Accepts v2, the legacy flat stats map, or garbage. Legacy
+  // history is preserved as server buckets (merged canonically);
+  // scoped history simply starts empty and learns from here.
+  function migrateServerMemory(raw, now = Date.now()) {
+    if (raw && raw.v === SERVER_MEMORY_VERSION
+        && raw.servers && typeof raw.servers === "object")
+      return pruneServerMemory({ ...raw, scopes: raw.scopes || {} }, now);
+    const servers = {};
+    for (const [k, st] of Object.entries(mergeServerStats(raw || {})))
+      servers[k] = { ...emptyServerStats(), ...st,
+        decayedAt: st.last || now };
+    return pruneServerMemory({ v: SERVER_MEMORY_VERSION, servers,
+      scopes: {}, updatedAt: now }, now);
+  }
+  const streamProtocol = (c) => c?.hls || /\.m3u8(\?|$)/i.test(c?.rawUrl || c?.url || "")
+    ? "hls" : /\.mpd(\?|$)/i.test(c?.rawUrl || c?.url || "") ? "dash"
+    : /\.mp4(\?|$)/i.test(c?.rawUrl || c?.url || "") ? "mp4" : "http";
+  // Scoped buckets for one candidate in one viewing context,
+  // strongest evidence first. Weights are priors; actual influence
+  // also scales with how much evidence the bucket holds.
+  function serverScopeKeys(candidate, ctx = {}) {
+    const base = canonicalServerKey(candidate);
+    const out = [];
+    if (ctx.contentId && ctx.episodeKey)
+      out.push({ kind: "episode", weight: 1,
+        key: `e|${base}|${ctx.contentId}|${ctx.episodeKey}` });
+    if (ctx.contentId)
+      out.push({ kind: "content", weight: 0.8,
+        key: `c|${base}|${ctx.contentId}` });
+    if (ctx.type)
+      out.push({ kind: "type", weight: 0.5,
+        key: `t|${base}|${ctx.type}` });
+    out.push({ kind: "protocol", weight: 0.35,
+      key: `p|${base}|${ctx.protocol || streamProtocol(candidate)}` });
+    const q = Number(ctx.quality) || Number(candidate?.verifiedQuality)
+      || Number(candidate?.qualityNum) || 0;
+    if (q) out.push({ kind: "quality", weight: 0.25,
+      key: `q|${base}|${q >= 1080 ? "1080+" : q >= 720 ? "720" : "sd"}` });
+    return out;
+  }
+  // Network/user-caused failures must not punish servers: offline,
+  // a global DNS/connection outage, a local decode/codec problem,
+  // or the user cancelling/switching away.
+  function classifyPlaybackFailure(opts = {}) {
+    if (opts.userCancel) return { punish: false, reason: "user-cancel" };
+    if (opts.online === false) return { punish: false, reason: "offline" };
+    if (opts.globalFailure) return { punish: false, reason: "network-outage" };
+    if (opts.errorCode === 4 || opts.codec)
+      return { punish: false, reason: "local-codec" };
+    return { punish: true, reason: "server" };
+  }
+  function applyServerEvent(st, event, ms, now, quality) {
+    const s = decayServerStats(st, now);
+    const outcome = (good) => {
+      s.recent = ((s.recent || "") + (good ? "1" : "0")).slice(-12);
+    };
+    if (event === "play-ok") { s.ok++; s.streak = 0; s.lastOk = now;
+      s.lastValidated = now; outcome(true);
+      if (ms != null && ms >= 0 && ms < 180000) {
+        s.ttffTotal += ms; s.ttffSamples++; } }
+    else if (event === "play-fail") { s.fail++; s.streak++;
+      s.lastFail = now; outcome(false); }
+    else if (event === "extract-ok") { s.extractOk++;
+      s.lastValidated = now; outcome(true); }
+    else if (event === "extract-fail") { s.extractFail++; s.streak++;
+      s.lastFail = now; outcome(false); }
+    else if (event === "stall" || event === "rebuffer") s.stalls++;
+    else if (event === "stable") s.stableSec += Math.max(0, ms || 0);
+    else if (event === "validated") s.lastValidated = now;
+    if ((event === "extract-ok" || event === "extract-fail")
+        && ms != null && ms >= 0 && ms < 120000) {
+      s.msTotal += ms; s.msSamples++; }
+    if (quality) s.quality = Math.max(s.quality || 0, quality);
+    s.last = now;
+    return s;
+  }
+  // Record one event into server + scoped buckets. Returns
+  // {memory, recorded, reason}; memory is a new object (the input
+  // is not mutated) so callers can persist or discard safely.
+  function recordServerMemory(mem, candidate, event, opts = {}) {
+    const now = opts.now ?? Date.now();
+    const base = migrateServerMemory(mem, now);
+    if (!candidate) return { memory: base, recorded: false, reason: "no-candidate" };
+    const verdict = classifyPlaybackFailure(opts);
+    const failure = /fail|stall|rebuffer/.test(event);
+    if (failure && !verdict.punish)
+      return { memory: base, recorded: false, reason: verdict.reason };
+    const quality = Number(opts.quality)
+      || Number(candidate.verifiedQuality) || Number(candidate.qualityNum) || 0;
+    const memory = { ...base, servers: { ...base.servers },
+      scopes: { ...base.scopes }, updatedAt: now };
+    const key = canonicalServerKey(candidate);
+    memory.servers[key] = applyServerEvent(
+      memory.servers[key], event, opts.ms, now, quality);
+    for (const scope of serverScopeKeys(candidate, opts.context || {}))
+      memory.scopes[scope.key] = applyServerEvent(
+        memory.scopes[scope.key], event, opts.ms, now, quality);
+    return { memory: pruneServerMemory(memory, now),
+      recorded: true, reason: "ok" };
+  }
+  function reliabilityTier(score, samples, streak, lastFail, now) {
+    if (samples < 1) return "unverified";
+    if (streak >= 3 && now - (lastFail || 0) < 30 * 60000)
+      return "temporarily-unavailable";
+    if (score >= 90 && samples >= 3) return "reliable";
+    if (score >= 35) return "promising";
+    if (score <= -60) return "degraded";
+    return "unverified";
+  }
+  function statsReliability(st, now) {
+    if (!st) return null;
+    const s = decayServerStats(st, now);
+    const samples = s.ok + s.fail + s.extractOk + s.extractFail;
+    if (samples < 0.05 && !s.stableSec) return null;
+    let score = serverHealthScore(s, now);
+    if (s.ttffSamples > 0) {
+      const avgTtff = s.ttffTotal / s.ttffSamples;
+      score += Math.round(Math.max(-50, Math.min(50,
+        (6000 - avgTtff) / 120)));
+    }
+    // Recent outcomes outweigh ancient ones beyond the decay.
+    const recent = String(s.recent || "");
+    if (recent.length >= 3) {
+      const rate = [...recent].filter((x) => x === "1").length
+        / recent.length;
+      score += Math.round((rate - 0.5) * 60);
+    }
+    return { score, samples,
+      successRate: (s.ok + s.extractOk)
+        / Math.max(1, s.ok + s.fail + s.extractOk + s.extractFail),
+      streak: s.streak || 0, lastFail: s.lastFail || 0,
+      lastOk: s.lastOk || 0 };
+  }
+  // Blended reliability for a candidate in context: exact-episode
+  // evidence dominates, provider-wide history is the fallback.
+  // Bounded to the ranker's existing ±180 reputation dimension.
+  function serverReliability(mem, candidate, ctx = {}, now = Date.now()) {
+    const memory = migrateServerMemory(mem, now);
+    const parts = [];
+    const server = statsReliability(
+      memory.servers[canonicalServerKey(candidate)], now);
+    if (server) parts.push({ kind: "server", weight: 0.55, ...server });
+    for (const scope of serverScopeKeys(candidate, ctx)) {
+      const hit = statsReliability(memory.scopes[scope.key], now);
+      if (hit) parts.push({ kind: scope.kind, weight: scope.weight, ...hit });
+    }
+    if (!parts.length)
+      return { score: 0, tier: "unverified", confidence: 0,
+        samples: 0, successRate: null, reasons: ["no-history"] };
+    let wSum = 0, score = 0;
+    for (const p of parts) {
+      const w = p.weight * Math.min(1, p.samples / 4);
+      wSum += w; score += p.score * w;
+    }
+    // Coverage: scopes with no evidence (this title/episode/type
+    // never tried on this server) pull the score toward neutral —
+    // success on one title must not imply success on every title.
+    const wPossible = 0.55 + serverScopeKeys(candidate, ctx)
+      .reduce((n, x) => n + x.weight, 0);
+    const coverage = Math.min(1, wSum / Math.max(0.01, wPossible));
+    score = Math.max(-180, Math.min(180, Math.round(
+      (score / Math.max(0.01, wSum)) * (0.35 + 0.65 * coverage))));
+    const lead = parts.reduce((a, b) =>
+      (b.weight * Math.min(1, b.samples / 4))
+        > (a.weight * Math.min(1, a.samples / 4)) ? b : a);
+    return { score,
+      tier: reliabilityTier(score, lead.samples, lead.streak, lead.lastFail, now),
+      confidence: Math.min(1, lead.samples / 8) * coverage,
+      samples: lead.samples,
+      successRate: lead.successRate,
+      reasons: parts.map((p) => `${p.kind}:${Math.round(p.score)}`) };
+  }
+  // Provider-level reliability before any host is known (discovery
+  // ordering): the best-evidenced bucket for that label, context
+  // scopes included via a label-only candidate probe.
+  function providerReliability(mem, name, ctx = {}, now = Date.now()) {
+    const memory = migrateServerMemory(mem, now);
+    const prefix = canonicalServerLabel(name) + "|";
+    let best = null;
+    for (const key of Object.keys(memory.servers)) {
+      if (!key.startsWith(prefix)) continue;
+      const host = key.slice(prefix.length);
+      const rel = serverReliability(memory,
+        { source: name, url: host ? "https://" + host : "" }, ctx, now);
+      if (!best || rel.confidence > best.confidence
+          || (rel.confidence === best.confidence && rel.score > best.score))
+        best = rel;
+    }
+    return best || { score: 0, tier: "unverified", confidence: 0,
+      samples: 0, successRate: null, reasons: ["no-history"] };
+  }
+  // Progressive discovery plan: order providers by context
+  // reliability, name up to six promising ones for the fast lane,
+  // and report tier counts for diagnostics. Providers are never
+  // dropped — degraded ones simply release later.
+  function planServerTiers(mem, providers, ctx = {}, now = Date.now()) {
+    const annotated = (providers || []).map((p, i) => {
+      const rel = providerReliability(mem, p?.name || p?.label || "", ctx, now);
+      return { provider: p, index: i, score: rel.score,
+        tier: rel.tier, confidence: rel.confidence };
+    });
+    const ordered = [...annotated].sort((a, b) =>
+      b.score - a.score || a.index - b.index);
+    const promising = ordered
+      .filter((x) => x.tier === "reliable" || x.tier === "promising")
+      .slice(0, 6);
+    const tiers = {};
+    for (const x of annotated) tiers[x.tier] = (tiers[x.tier] || 0) + 1;
+    return { ordered: ordered.map((x) => x.provider),
+      promising: promising.map((x) => x.provider),
+      annotated, diagnostics: { providers: annotated.length,
+        promising: promising.length, tiers } };
+  }
+  function serverMemoryDiagnostics(mem, ctx = {}, now = Date.now()) {
+    const memory = migrateServerMemory(mem, now);
+    let ok = 0, fail = 0; const tiers = {};
+    for (const [key, st] of Object.entries(memory.servers)) {
+      const s = decayServerStats(st, now);
+      ok += s.ok + s.extractOk; fail += s.fail + s.extractFail;
+      const [label, host] = key.split("|");
+      const rel = serverReliability(memory,
+        { source: label, url: host ? "https://" + host : "" }, ctx, now);
+      tiers[rel.tier] = (tiers[rel.tier] || 0) + 1;
+    }
+    return { servers: Object.keys(memory.servers).length,
+      scopes: Object.keys(memory.scopes).length, tiers,
+      historicalSuccessRate: ok + fail > 0 ? ok / (ok + fail) : null };
+  }
+
   return { canonicalMediaId, canonicalEpisodeId, dedupeMedia,
     animationKind, isAnimeWork, isAnimationWork, isAnimatedWork, navPush,
     ANIME_LIB_STATUSES, animeLibStatus, animeMatches, sortAnime,
@@ -1319,5 +1592,9 @@
     clampSeekTarget, audioTrackIndexForLang,
     TTFF_STAGES, createPlaybackTiming, normalizeAnimeThemes,
     streamUrlExpiry, candidateCacheDecision, candidateMetadata,
-    viewportPrefetchPlan, laneReleaseMs, summarizeTtffSamples };
+    viewportPrefetchPlan, laneReleaseMs, summarizeTtffSamples,
+    SERVER_MEMORY_VERSION, decayServerStats, migrateServerMemory,
+    pruneServerMemory, streamProtocol, serverScopeKeys,
+    classifyPlaybackFailure, recordServerMemory, serverReliability,
+    providerReliability, planServerTiers, serverMemoryDiagnostics };
 });

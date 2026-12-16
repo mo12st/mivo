@@ -618,3 +618,40 @@ and largest gap; a `ttff-summary` line reports cold/warm
 median/p75 from recorded samples only (ring 40). No 1–3s claim
 until `ttff` lines from Mostafa's machine prove it; first-open
 speed still depends on provider/network latency.
+
+## v1.5.0 — adaptive server memory
+
+Persistent server reputation upgraded from the flat v1.4.x
+label|host stats to memory v2 (`mivo.serverMemory.v2`, legacy
+`mivo.serverStats` migrates once and is removed). Schema:
+`{v:2, servers:{label|host:stats}, scopes:{kind|label|host|id:stats},
+updatedAt}` where stats carry decayed play/extract counts, stalls,
+stable seconds, extraction latency, TTFF samples, quality, failure
+streak, last success/failure/validation, and the last 12 outcomes.
+Identities are canonical label + bare host + scope ids only — no
+signed URL, token, or query string is ever stored.
+
+Scoring: scoped buckets (exact episode > content > type >
+protocol > quality) blend over the provider bucket, weighted by
+evidence; missing context coverage pulls the score toward neutral
+so success on one title does not imply success on every title.
+Counts decay with a 14-day half-life; records idle 180 days are
+pruned (caps: 250 servers / 800 scopes). Tiers: reliable /
+promising / unverified / degraded / temporarily-unavailable
+(3+ recent failures, recovering automatically — never a permanent
+blacklist). Influence stays bounded to the ranker's existing ±180
+reputation dimension; chosen dub and quality remain separate.
+
+Wiring: extraction/play/stall/stable events record with the hunt's
+or player's context; candidate ranking and provider/extension/
+embed discovery ordering are context-aware; a `server-memory`
+diagnostics line logs provider/promising/tier counts per hunt.
+Offline, global-outage, local-codec, and user-cancelled failures
+are classified and never recorded against a server. Progressive
+fallback is unchanged: cached exact-content candidates first,
+promising providers in the fast lane, staged tail behind playback.
+Tests: `tests/server-memory.test.js` (repeated success, context
+isolation, demotion/recovery, fast-unstable vs slow-stable,
+network-aware recording, decay/pruning, migration, tier plan).
+No warm-start timing claim until `ttff` lines from a real machine
+compare cold vs warm.

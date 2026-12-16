@@ -927,6 +927,7 @@ const mergeItems = (items) => {
 const STORE_CAPS = { "mivo-home-cache": 600000, "mivo-anime-rows": 600000,
   "mivo.candidateCache.v3": 512000, "mivo.candidateMeta.v1": 262144,
   "mivo.workingSource": 65536, "mivo.serverStats": 131072,
+  "mivo.serverMemory.v2": 262144,
   "mivo-update-check": 65536 };
 const storeCache = new Map();
 const store = (k, d) => {
@@ -6456,6 +6457,8 @@ function clearSourceCache() {
   localStorage.removeItem("mivo.candidateMeta.v1");
   localStorage.removeItem("mivo.workingSource");
   localStorage.removeItem("mivo.serverStats");
+  localStorage.removeItem("mivo.serverMemory.v2");
+  serverMemoryCache = null;
   candidateCache.clear();
 }
 function clearHistoryData() {
@@ -7091,7 +7094,7 @@ function loadPersistedCandidates(item, episode) {
     list.unshift({ url: settings.streamUrl, kind: "direct", label: t("customStreamRow"),
       source: t("customStreamRow"), order: 0 });
   if (!list.length && !decision?.metadata?.length) return null;
-  return { candidates: rankCandidates(list, rememberedSource(item, episode)),
+  return { candidates: rankCandidates(list, rememberedSource(item, episode), { item, episode }),
     at: entry?.at || meta?.at || 0,
     state: decision?.state || "stale",
     stale: decision ? decision.state !== "fresh" : true,
@@ -7174,60 +7177,59 @@ const serverHost = (c) => {
 const serverKey = (c) => ORCH?.canonicalServerKey
   ? ORCH.canonicalServerKey(c)
   : `${String(c?.source || c?.label || c?.name || "server").toLowerCase()}|${serverHost(c)}`;
-// Legacy keys fragmented one server across label spellings
-// (EgyBest/egibest, FaselHDX, www. hosts): merge on read so the
-// history counts once, under the canonical key.
-const serverStats = () => ORCH?.mergeServerStats
-  ? ORCH.mergeServerStats(store("mivo.serverStats", {}))
-  : store("mivo.serverStats", {});
-function recordServer(c, event, ms = null) {
-  if (!c) return;
+// Adaptive server memory v2 (v1.5.0): persistent, context-aware
+// reputation (exact episode > content > type > protocol > quality
+// scopes over the provider bucket), 14-day half-life decay, and
+// no punishment for offline/user-cancelled failures. Legacy flat
+// stats migrate once; identities are label+host only, never a
+// signed URL. Pure model in orchestrator.js, unit-tested.
+let serverMemoryCache = null;
+function serverMemory() {
+  if (serverMemoryCache) return serverMemoryCache;
+  const raw = store("mivo.serverMemory.v2", null);
+  const mem = ORCH?.migrateServerMemory
+    ? ORCH.migrateServerMemory(raw || store("mivo.serverStats", {}))
+    : { v: 2, servers: {}, scopes: {} };
+  serverMemoryCache = mem;
+  if (!raw && Object.keys(mem.servers).length) {
+    try { localStorage.setItem("mivo.serverMemory.v2", JSON.stringify(mem));
+      localStorage.removeItem("mivo.serverStats"); } catch { /* keep legacy */ }
+  }
+  return mem;
+}
+const memoryContext = (item, episode) => item ? {
+  contentId: String(item.id || ""),
+  episodeKey: episode ? episode.season + "x" + episode.episode : "",
+  type: isLikelyAnime(item) ? "anime"
+    : episode || item.media_type === "series" ? "series" : "movie",
+} : {};
+function recordServer(c, event, ms = null, ctx = null) {
+  if (!c || !ORCH?.recordServerMemory) return;
   try {
-    const all = { ...serverStats() };
-    const key = serverKey(c);
-    const st = { ok: 0, fail: 0, extractOk: 0, extractFail: 0,
-      msTotal: 0, msSamples: 0, quality: 0, last: 0, ...(all[key] || {}) };
-    if (event === "play-ok") { st.ok++; st.streak = 0; st.lastOk = Date.now(); }
-    else if (event === "play-fail") { st.fail++;
-      st.streak = (st.streak || 0) + 1; st.lastFail = Date.now(); }
-    else if (event === "stall") st.stalls = (st.stalls || 0) + 1;
-    else if (event === "stable") st.stableSec = (st.stableSec || 0) + Math.max(0, ms || 0);
-    else if (event === "extract-ok") st.extractOk++;
-    else if (event === "extract-fail") { st.extractFail++;
-      st.streak = (st.streak || 0) + 1; st.lastFail = Date.now(); }
-    if (ms != null && ms >= 0 && ms < 120000) { st.msTotal += ms; st.msSamples++; }
-    const q = qNum(c); if (q) st.quality = Math.max(st.quality || 0, q);
-    st.last = Date.now();
-    all[key] = st;
-    const keys = Object.keys(all).sort((a, b) => (all[b].last || 0) - (all[a].last || 0));
-    for (const k of keys.slice(200)) delete all[k];
-    localStorage.setItem("mivo.serverStats", JSON.stringify(all));
-  } catch { /* ignore */ }
+    const context = ctx?.item ? memoryContext(ctx.item, ctx.episode)
+      : ctx || (typeof playCtx !== "undefined" && playCtx
+        ? memoryContext(playCtx.item, playCtx.episode) : {});
+    const out = ORCH.recordServerMemory(serverMemory(), c, event,
+      { ms, context, quality: qNum(c),
+        online: typeof navigator === "undefined" || navigator.onLine !== false });
+    if (!out.recorded) return;
+    serverMemoryCache = out.memory;
+    localStorage.setItem("mivo.serverMemory.v2",
+      JSON.stringify(out.memory));
+  } catch { /* memory is best-effort, never blocks playback */ }
 }
-function serverScore(c) {
-  const st = serverStats()[serverKey(c)];
-  if (!st) return 0;
-  // Bayesian play/extract rates + speed + recency + delivered
-  // quality, minus a failure-streak cooldown that decays over
-  // ~30 minutes (pure model in orchestrator.js, unit-tested).
-  if (ORCH?.serverHealthScore) return ORCH.serverHealthScore(st);
-  const playRate = (st.ok + 1) / (st.ok + st.fail + 2);
-  const extractRate = (st.extractOk + 1) / (st.extractOk + st.extractFail + 2);
-  const avgMs = st.msSamples ? st.msTotal / st.msSamples : 6000;
-  const speed = Math.max(0, 1 - avgMs / 15000);
-  const recency = Math.max(0, 1 - (Date.now() - (st.last || 0)) / (30 * 864e5));
-  return Math.round((playRate - .5) * 260 + (extractRate - .5) * 140
-    + speed * 70 + recency * 20 + Math.min(40, (st.quality || 0) / 54));
+function serverScore(c, ctx = null) {
+  if (!ORCH?.serverReliability) return 0;
+  const context = ctx?.item ? memoryContext(ctx.item, ctx.episode)
+    : ctx || (typeof playCtx !== "undefined" && playCtx
+      ? memoryContext(playCtx.item, playCtx.episode) : {});
+  return ORCH.serverReliability(serverMemory(), c, context).score;
 }
-const serverNameScore = (name) => {
-  const prefix = (ORCH?.canonicalServerLabel
-    ? ORCH.canonicalServerLabel(name) : String(name || "").toLowerCase()) + "|";
-  let best = 0;
-  for (const [k, st] of Object.entries(serverStats()))
-    if (k.startsWith(prefix)) best = Math.max(best, serverScore({ source: name, url: "https://" + k.slice(prefix.length) }));
-  return best;
-};
-function rankCandidates(list, preferred = "") {
+const serverNameScore = (name, ctx = null) => ORCH?.providerReliability
+  ? ORCH.providerReliability(serverMemory(), name,
+      ctx?.item ? memoryContext(ctx.item, ctx.episode) : ctx || {}).score
+  : 0;
+function rankCandidates(list, preferred = "", ctx = null) {
   const kindRank = (c) => c.native ? 0 : 1;
   // Fast seek: segmented HLS and range-served mp4 scrub instantly.
   const seekRank = (c) => (c.hls || /\.m3u8/i.test(c.rawUrl || c.url)) ? 3
@@ -7236,7 +7238,7 @@ function rankCandidates(list, preferred = "") {
     + (c.url === preferred ? 180 : 0)
     // Reputation is bounded: quality and chosen audio are separate
     // dimensions and must not be buried by health history.
-    + Math.max(-180, Math.min(180, serverScore(c)))
+    + Math.max(-180, Math.min(180, serverScore(c, ctx)))
     + (c.native ? 35 : 0)
     + seekRank(c) * 12
     - (c.order ?? 99) * 2;
@@ -7794,7 +7796,7 @@ async function collectCandidatesInner(item, episode, run, opts = {}) {
         Math.min(5000, Math.max(3000, settings.sourceTimeoutSec * 1400))); } catch { /* extraction failed: server dropped */ }
       extractionPending--;
       const direct = (links || []).filter((l) => l.kind !== "embed");
-      recordServer(cand, direct.length ? "extract-ok" : "extract-fail", Date.now() - t0x);
+      recordServer(cand, direct.length ? "extract-ok" : "extract-fail", Date.now() - t0x, huntCtx);
       for (const l of direct)
         pushOut(directCandidate(l, { native: cand.native, label: cand.label,
           source: cand.source, title: cand.title, order: Math.max(0, (cand.order ?? 2) - 1),
@@ -7804,19 +7806,28 @@ async function collectCandidatesInner(item, episode, run, opts = {}) {
   };
   const seenNames = new Set();
   const animeTitle = isLikelyAnime(item);
+  const huntCtx = { item, episode };
   const providerFit = (x) =>
     (animeTitle && x.internalName === "Anim3rb" ? 1000 : 0)
     + (animeTitle && x.animeOnly ? 120 : 0)
     + (x.verified ? 60 : 0)
     + (x.language === (opts.dubLang || settings.dubLang) ? 90 : 0)
     + (x.language === "ar" ? 20 : 0)
-    + serverNameScore(x.name);
+    + serverNameScore(x.name, huntCtx);
   const providers = NATIVE_PROVIDERS.filter((x) => providerEnabled(x.internalName))
     // Anime-only sources never waste hunt slots on live-action,
     // and live-action hunts start faster for it.
     .filter((x) => animeTitle || !x.animeOnly)
     .filter((x) => !seenNames.has(x.name.toLowerCase()) && seenNames.add(x.name.toLowerCase()))
     .sort((a, b) => providerFit(b) - providerFit(a));
+  if (ORCH?.planServerTiers) {
+    const plan = ORCH.planServerTiers(serverMemory(), providers,
+      memoryContext(item, episode));
+    if (plan.diagnostics.promising)
+      phaseLog(`server-memory providers=${plan.diagnostics.providers}`
+        + ` promising=${plan.diagnostics.promising}`
+        + ` tiers=${JSON.stringify(plan.diagnostics.tiers)}`);
+  }
   // Fast lane: the best-fit providers (Anim3rb first for anime,
   // verified/reputable first otherwise) search immediately; the
   // long tail waits until a playable stream exists or a real
@@ -7906,7 +7917,7 @@ async function collectCandidatesInner(item, episode, run, opts = {}) {
     .map((x, i) => ({ x, i }))
     .sort((a, b) => (a.i - b.i)
       + Math.max(-40, Math.min(40,
-          (serverNameScore(b.x.name) - serverNameScore(a.x.name)) / 10)))
+          (serverNameScore(b.x.name, huntCtx) - serverNameScore(a.x.name, huntCtx)) / 10)))
     .map(({ x }) => x);
   const extWorker = async (workerIdx = 0) => {
     // Three plugin workers race immediately; the rest are
@@ -8001,7 +8012,7 @@ async function collectCandidatesInner(item, episode, run, opts = {}) {
   // the server contributes no candidate at all.
   if (/^tt\d+$/.test(item.id))
     EMBED_SERVERS.filter((x) => providerEnabled(x.id))
-      .sort((a, b) => serverNameScore(t("server")(b.n)) - serverNameScore(t("server")(a.n)))
+      .sort((a, b) => serverNameScore(t("server")(b.n), huntCtx) - serverNameScore(t("server")(a.n), huntCtx))
       .forEach((srv, i) => {
       const page = embedUrl(srv, item, episode);
       extractionPending++;
@@ -8017,7 +8028,7 @@ async function collectCandidatesInner(item, episode, run, opts = {}) {
         extractionPending--;
         const direct = (links || []).filter((l) => l.kind !== "embed");
         recordServer({ source: t("server")(srv.n), url: page },
-          direct.length ? "extract-ok" : "extract-fail", Date.now() - extractT0);
+          direct.length ? "extract-ok" : "extract-fail", Date.now() - extractT0, huntCtx);
         if (direct.length) {
           for (const l of direct)
             pushOut(directCandidate(l, { label: t("server")(srv.n),
@@ -8043,7 +8054,7 @@ async function collectCandidatesInner(item, episode, run, opts = {}) {
     return rankCandidates(normalized.filter((c) =>
       isPlayable(c) && !candidateExpired(c)
       && !seen.has(c.url) && seen.add(c.url)),
-      rememberedSource(item, episode));
+      rememberedSource(item, episode), { item, episode });
   };
   run.liveCandidates = () => rankedNow();
   const candidateWaiters = [];
@@ -8461,7 +8472,7 @@ async function autoPlay(item, episode = null, opts = {}) {
     timing?.mark("firstStream");
     if (cached.run) cached.run.claimedToken = token;
     playCtx = { item, episode, mode, token, timing,
-      candidates: rankCandidates(cachedUsable, rememberedSource(item, episode)),
+      candidates: rankCandidates(cachedUsable, rememberedSource(item, episode), { item, episode }),
       idx: 0, sourceRun: cached.run };
     playCandidate(0, { ...opts, mode, internal: !!opts.internal });
     // Stale signed URLs may still work, but refresh in parallel;
