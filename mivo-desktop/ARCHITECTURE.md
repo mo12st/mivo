@@ -1053,3 +1053,21 @@ live-action actors get a Wikipedia extract, everyone else an
 immediate honest no-bio), characters cache v5, anime cast falls
 back to TVMaze/Wikidata, richer actor-only lists render,
 onclick embed buttons are mined, extraction timeout 9s.
+
+
+## Derived parts, one back, buzz race (v1.7.1)
+
+His screenshots: only Stone Ocean separated (Golden Wind etc.
+did not), two back buttons, servers still 0 found. Root causes:
+v1.6.7's own-trailer proof gate — trailer search only proved
+Stone Ocean; named part + own poster is identity again, trailer
+learned/shown but not the gate, generic labels still excluded,
+no parent borrowing. In-page Back duplicates removed (details,
+works, watch head); the top-bar chevron is the one back, season
+page keeps its distinct Back-to-series. Servers: 2embed's server
+buttons lead to vidsrc.buzz-style player pages whose streams
+come from api.php?a=race&refs=… with SSR server refs in var Q —
+the generic miner saw none of it. Content-keyed buzz race
+extractor added (base-href aware), PV wording counts in season
+trailer scoring. Sandbox race call got 403 (datacenter IP);
+his machine is the proof.

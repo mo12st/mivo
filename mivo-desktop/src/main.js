@@ -5625,7 +5625,6 @@ async function vDetails(id, mediaType) {
     .map(([k, v, act]) => `<div class="credit"><small>${k}</small><b>${nameLinks(v, act)}</b></div>`).join("");
   return `<div class="vin dwrap">
     <div class="dback"><div class="dback-in">${bannerArt(item)}</div>${item.trailer_youtube_id ? `<button class="dbanner-trailer" data-a="trailer" data-id="${esc(id)}" aria-label="${t("playTrailer")}"><span class="dbanner-trailer-ic">${ic("play")}</span><span class="dbanner-trailer-lbl">${t("playTrailer")}</span></button>` : ""}</div>
-    <div class="dtop"><button class="btn s sm" data-a="back"><span class="flip">${ic("chevL")}</span>${t("back")}</button></div>
     <div class="dmain"><div class="dside"><div class="dposter">${art(item, false, true)}</div></div>
       <div class="dinfo"><div class="tagrow"><span>${kindLabel(item)}</span>${item._relationKind ? `<span class="rel-tag">${esc(relationLabel(item._relationKind))} · ${t("independentWork")}</span>` : ""}${item.status ? `<span>${esc(item.status)}</span>` : ""}${(() => {
         const m = historyList().some((h) => normHistId(h.item.id) === normHistId(item.id))
@@ -5894,7 +5893,6 @@ function vWorks() {
   if (!ctx) return Empty("alert", t("noMatch"), t("noMatchBody"),
     `<button class="btn p sm" data-a="nav" data-to="home">${t("home")}</button>`);
   const head = `<div class="works-head">
-    <button class="btn s sm" data-a="back"><span class="flip">${ic("chevL")}</span>${t("back")}</button>
     <small>${ctx.kind === "studio" ? t("studio") : t("castCrew")}</small>
     <h1>${esc(ctx.kind === "studio" ? t("worksByStudio")(ctx.name) : t("worksByPerson")(ctx.name))}</h1>
     <p>${ctx.kind === "studio" ? t("studioWorksSub") : t("personWorksSub")}${visibleItems ? ` · ${t("worksCount")(visibleItems.length)}` : ""}</p></div>`;
@@ -9157,7 +9155,6 @@ function paintWatchPage() {
   const { item, episode } = watchCtx;
   $("#view").innerHTML = `<div class="vin watch-wrap">
     <div class="watch-head">
-      <button class="btn s sm" data-a="pclose"><span class="flip">${ic("chevL")}</span>${t("back")}</button>
       <b class="watch-head-title">${esc(item.title)}${episode ? ` · S${episode.season} E${episode.episode}` : ""}</b>
       </div>
     <div class="watch-grid">

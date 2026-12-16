@@ -1927,6 +1927,78 @@ fn json_string_value(text: &str, key: &str) -> Option<String> {
     None
 }
 
+/// VidSrc-buzz-style player pages (reached via 2embed's server
+/// buttons): the page carries `var Q = {... "ssr":{"servers":
+/// [{"ref":"…","name":"Server …"}]}}` and its own JS races those
+/// refs through `api.php?a=race&refs=…` (relative to <base href>)
+/// which returns {"cands":[{"ref","url","type"}]} direct streams.
+/// The generic miner saw none of that, so every such server was
+/// dropped and the hunt ended at 0 found (his Gladiator 30.0s /
+/// 48 sources screenshot). Content-keyed, like Dood/Streamtape.
+fn buzz_refs(html: &str) -> Vec<String> {
+    if !html.contains("a=race") || !html.contains("\"ssr\"") {
+        return Vec::new();
+    }
+    let mut out: Vec<String> = Vec::new();
+    let mut pos = 0usize;
+    while out.len() < 6 {
+        let Some(rel) = html[pos..].find("\"ref\":\"") else { break };
+        let start = pos + rel + 7;
+        let Some(end) = html[start..].find('"') else { break };
+        let v = &html[start..start + end];
+        if v.len() >= 20 && !out.iter().any(|x| x == v) {
+            out.push(v.to_string());
+        }
+        pos = start + end;
+    }
+    out
+}
+
+fn buzz_race_url(html: &str, page: &str, refs: &[String]) -> Option<String> {
+    if refs.is_empty() {
+        return None;
+    }
+    // fetch('api.php?…') resolves against <base href="/pl/"> when
+    // present, else against the page's own directory.
+    let base = html.find("<base").and_then(|i| {
+        let seg = &html[i..(i + 300).min(html.len())];
+        attr_of(seg, "href")
+    });
+    let api = match base {
+        Some(b) => absolutize(page, &format!("{}api.php", b))?,
+        None => absolutize(page, "api.php")?,
+    };
+    Some(format!("{api}?a=race&refs={}", url_encode(&refs.join(","))))
+}
+
+async fn extract_buzz_race(
+    html: &str,
+    url: &str,
+    internal: &str,
+) -> Vec<ProviderStream> {
+    let refs = buzz_refs(html);
+    let Some(api) = buzz_race_url(html, url, &refs) else {
+        return Vec::new();
+    };
+    let Ok(resp) = fetch_page_ref(&api, Some(url)).await else {
+        return Vec::new();
+    };
+    let mut out: Vec<ProviderStream> = Vec::new();
+    for layer in decode_layers(&resp) {
+        for mut st in extract_streams(&layer, url, internal)
+            .into_iter()
+            .filter(|x| x.kind == "direct")
+        {
+            st.referer = Some(url.to_string());
+            if !out.iter().any(|x: &ProviderStream| x.url == st.url) {
+                out.push(st);
+            }
+        }
+    }
+    out.truncate(8);
+    out
+}
+
 /// Follow an embed page (and its iframe/gate chain) until direct
 /// stream URLs appear. Returns direct streams only, each tagged with
 /// the page it was extracted from as Referer.
@@ -1991,6 +2063,12 @@ fn resolve_embed<'a>(
         }
         if body.contains("get_video?") {
             let found = extract_streamtape_html(&body, url, internal);
+            if !found.is_empty() {
+                return found;
+            }
+        }
+        if body.contains("a=race") && body.contains("\"ssr\"") {
+            let found = extract_buzz_race(&body, url, internal).await;
             if !found.is_empty() {
                 return found;
             }
@@ -2277,6 +2355,9 @@ async fn find_season_trailer(
             score += 4;
         }
         if name.contains("trailer") { score += 3; }
+        // Anime parts often ship a "PV", not a "trailer" (Golden
+        // Wind) — that wording alone kept their trailers unproven.
+        if name.contains(" pv") || name.contains("pv ") || name.contains("promotional video") { score += 3; }
         if name.contains("teaser") { score += 2; }
         if name.contains("official") { score += 1; }
         if name.contains("reaction") || name.contains("review")
@@ -5654,6 +5735,17 @@ mod tests {
         let urls: Vec<&str> = out.iter().map(|x| x.url.as_str()).collect();
         assert!(urls.contains(&"https://vidsrc.buzz/embed/movie/98"), "{urls:?}");
         assert!(urls.contains(&"https://videm.buzz/embed/movie/98"), "{urls:?}");
+    }
+
+    #[test]
+    fn buzz_race_refs_and_url() {
+        // Shape of the live vidsrc.buzz Gladiator player page.
+        let html = r#"<base href="/pl/"><script>var Q = {"type":"movie","id":"tt0172495","ssr":{"status":"ok","servers":[{"ref":"aaaaaaaaaaaaaaaaaaaaaaaaaaaa","name":"Server VRS2-English"},{"ref":"bbbbbbbbbbbbbbbbbbbbbbbbbbbb","name":"Server VRH1-English"}]}};fetch('api.php?a=race&refs='+refs)</script>"#;
+        let refs = buzz_refs(html);
+        assert_eq!(refs.len(), 2);
+        let api = buzz_race_url(html, "https://vidsrc.buzz/embed/movie/98", &refs).unwrap();
+        assert!(api.starts_with("https://vidsrc.buzz/pl/api.php?a=race&refs="), "{api}");
+        assert!(buzz_refs("<html>no player</html>").is_empty());
     }
 
     #[test]

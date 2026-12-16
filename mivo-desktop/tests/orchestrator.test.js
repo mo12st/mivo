@@ -126,13 +126,14 @@ test("derived parts: only a named part with own identity qualifies", () => {
   assert.equal(O.isDerivedSeason(jojo,
     { season: 5, name: "Stone Ocean", poster: "stone.jpg",
       trailer: "stoneTr" }), true);
-  // Name+poster alone (TVMaze names ordinary seasons): NOT derived.
+  // v1.7.1: name+poster IS identity — Golden Wind/Stardust had no
+  // proven own trailer and stayed unseparated (only Stone Ocean
+  // split). Trailer is learned/shown, never the gate.
   assert.equal(O.isDerivedSeason(jojo,
-    { season: 5, name: "Stone Ocean", poster: "stone.jpg" }), false);
-  // Parent's trailer is not the part's own trailer.
+    { season: 4, name: "Golden Wind", poster: "golden.jpg" }), true);
   assert.equal(O.isDerivedSeason(jojo,
     { season: 5, name: "Stone Ocean", poster: "stone.jpg",
-      trailer: "seriesTr" }), false);
+      trailer: "seriesTr" }), true);
   // Ordinary season, fresh poster only (Rick and Morty S8): no.
   assert.equal(O.isDerivedSeason(jojo,
     { season: 8, name: null, poster: "s8.jpg" }), false);

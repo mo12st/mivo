@@ -14,8 +14,8 @@ const jojo = { id: "tt2359703", title: "JoJo's Bizarre Adventure",
   overview: "parent overview", trailer_youtube_id: "parentTrailer" };
 const sbr = { season: 7, name: "Steel Ball Run", poster: "sbr-poster",
   backdrop: "sbr-banner", summary: "SBR summary", trailer: "sbrTrailer" };
-const ordinary = { season: 2, name: "Stardust Crusaders",
-  poster: "sc-poster", summary: "SC summary" }; // no own trailer proof
+const ordinary = { season: 2, name: "Season 2",
+  poster: "sc-poster", summary: "SC summary" }; // generic label: not derived
 
 test("derived chip navigates to its own page, ordinary switches in place", () => {
   const plan = O.seasonSelectorPlan(jojo, [1, 2, 7],

@@ -37,8 +37,10 @@ test("derived entry never borrows parent trailer/overview/banner", () => {
     { season: 3, count: 10, poster: "p3.jpg", name: "Stardust Crusaders" },
   ] };
   const out = O.expandSeasonEntries([show], index);
-  // Season 3 has name+poster but no own trailer: stays inside.
-  assert.deepEqual(out.map((i) => i._seasonEntry?.season || 0), [0, 2]);
+  // v1.7.1: name+poster is identity (Golden Wind had no proven
+  // trailer and stayed unseparated); trailer is learned, not gate.
+  assert.deepEqual(out.map((i) => i._seasonEntry?.season || 0), [0, 2, 3]);
+  assert.equal(out[2].trailer_youtube_id, null); // never parent's
   const part = out[1];
   assert.equal(part.trailer_youtube_id, "tr2");
   assert.equal(part.overview, null);

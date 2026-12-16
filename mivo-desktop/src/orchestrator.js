@@ -771,13 +771,15 @@
     }
     return order.map((k) => byKey.get(k));
   }
-  // A season qualifies as a derived entry only with proof of its
-  // full identity package: its own poster AND its own trailer
-  // (different from the parent's), plus its own non-generic title
-  // or its own banner. TVMaze names ordinary seasons too, so
-  // name+poster alone split normal seasons into fake derived
-  // works (his JoJo screenshot); every real part has its own
-  // trailer, so that is required proof, never assumed.
+  // A season qualifies as a derived entry with its own identity:
+  // its own poster AND its own non-generic title (Golden Wind,
+  // Stone Ocean, Steel Ball Run). v1.6.7 additionally demanded a
+  // learned own trailer, but trailer search only proved Stone
+  // Ocean (Netflix trailer wording) and left Golden Wind etc.
+  // unseparated — his 2026-12-16 screenshot. The trailer is still
+  // learned and shown when found; it is not the gate. Generic
+  // season labels never qualify, and a derived entry still never
+  // borrows the parent's banner/trailer/overview.
   const GENERIC_SEASON_NAME =
     /^(season|series|part|volume|chapter|cour|book)\s*\d+$/i;
   function isDerivedSeason(item, s) {
@@ -790,7 +792,7 @@
     const bannerOwn = !!s.backdrop && s.backdrop !== item.backdrop_url;
     const trailerOwn = !!s.trailer
       && s.trailer !== item.trailer_youtube_id;
-    return trailerOwn && (nameOwn || bannerOwn);
+    return nameOwn || (bannerOwn && trailerOwn);
   }
   // Season selector plan (v1.6.8, his Steel Ball Run example):
   // picking a derived part in the season row navigates to that
