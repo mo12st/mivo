@@ -77,9 +77,9 @@ test("proxy first window is 1MB, later windows 4MB", () => {
   assert.ok(lib.includes("Some(1048576)"));
 });
 
-test("version is 1.8.31 everywhere", () => {
-  assert.strictEqual(JSON.parse(read("package.json")).version, "1.8.31");
-  assert.ok(read("src-tauri/Cargo.toml").includes('version = "1.8.31"'));
+test("version is 1.8.32 everywhere", () => {
+  assert.strictEqual(JSON.parse(read("package.json")).version, "1.8.32");
+  assert.ok(read("src-tauri/Cargo.toml").includes('version = "1.8.32"'));
   assert.strictEqual(
-    JSON.parse(read("src-tauri/tauri.conf.json")).version, "1.8.31");
+    JSON.parse(read("src-tauri/tauri.conf.json")).version, "1.8.32");
 });

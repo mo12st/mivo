@@ -2002,3 +2002,96 @@ h1.title-fx{background:linear-gradient(180deg,var(--text) 52%,color-mix(in srgb,
    scramble; tabular numerals everywhere in meta lines. */
 [dir="rtl"] .cap span,[dir="rtl"] .meta{unicode-bidi:isolate}
 .cap span,.meta{font-variant-numeric:tabular-nums}
+
+/* ---------- anime home ---------- */
+/* The anime section's own landing page: full-bleed season hero, season
+   + genre bar, and denser rails. Everything here is built from the
+   tokens and the card/hero classes above; only the shell is new. */
+.hub{margin:calc(-1*var(--vpy)) calc(-1*var(--vpx)) 0;--card-w:140px}
+.hub .car{gap:12px}
+.hub .hub-hero{height:clamp(420px,54vh,540px);margin:0 0 2px;border-radius:0;box-shadow:none}
+.hub .hub-hero .sc{width:min(620px,52%);padding-inline:44px;padding-top:104px;padding-bottom:44px;justify-content:flex-end;gap:15px}
+.hub .hub-hero .sc h1{font-size:clamp(28px,3.2vw,44px);line-height:1.08;margin:0 0 2px;max-width:16ch}
+.hub .hub-hero .sc p{-webkit-line-clamp:2;font-size:15.5px;max-width:56ch;color:var(--soft)}
+.hub .hub-hero .acts{margin-top:8px}
+.hub-kicker{display:flex;align-items:center;gap:10px;font-size:12.5px;font-weight:800;letter-spacing:.02em;color:rgba(242,238,238,.78);flex-wrap:wrap}
+.hub-kicker .dot{width:7px;height:7px;border-radius:50%;background:var(--red);flex:none;box-shadow:0 0 0 4px color-mix(in srgb,var(--red) 16%,transparent)}
+.hub-kicker b{color:var(--text);font-weight:800}
+.hub-kicker i{width:1px;height:11px;background:rgba(255,255,255,.24);flex:none}
+/* next episodes: solid surface, no blur (low-end GPU rule) */
+.hub-next{position:absolute;z-index:5;bottom:42px;inset-inline-end:44px;width:326px;background:color-mix(in srgb,var(--bg) 82%,transparent);border:1px solid var(--line);border-radius:16px;padding:14px 14px 8px}
+.hub-next h3{margin:0 0 8px;font-size:12px;font-weight:800;letter-spacing:.09em;text-transform:uppercase;color:var(--muted);display:flex;align-items:center;gap:7px}
+.hub-next h3 svg{width:14px;height:14px;color:var(--red)}
+.hub-next-row{display:flex;align-items:center;gap:11px;width:100%;padding:8px 6px;border:0;border-radius:10px;background:none;color:var(--text);text-align:start;cursor:pointer;transition:background var(--t)}
+.hub-next-row:hover{background:rgba(255,255,255,.06)}
+.hub-next-th{position:relative;width:34px;height:48px;border-radius:7px;overflow:hidden;flex:none}
+.hub-next-th .art-ph{padding:4px}
+.hub-next-th .art-ph b{font-size:8px;-webkit-line-clamp:2}
+.hub-next-th .art-ph small{display:none}
+.hub-next-tx{min-width:0;flex:1}
+.hub-next-tx b{display:block;font-size:13px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.hub-next-tx small{display:block;color:var(--muted);font-size:11.5px;font-weight:600;margin-top:2px}
+/* season + genre bar */
+.hub-bar{display:flex;flex-direction:column;gap:12px;padding:20px var(--vpx) 2px}
+.hub-seasons,.hub-genres{display:flex;align-items:center;gap:8px;overflow-x:auto;scrollbar-width:none;padding-block:1px}
+.hub-seasons::-webkit-scrollbar,.hub-genres::-webkit-scrollbar{display:none}
+.hub-lbl{color:var(--muted);font-size:11.5px;font-weight:800;letter-spacing:.09em;text-transform:uppercase;flex:none;margin-inline-end:4px}
+.hub-year{display:inline-flex;align-items:center;gap:6px;flex:none;margin-inline-start:6px;padding-inline-start:12px;border-inline-start:1px solid var(--line)}
+.hub-year b{font-size:13px;font-weight:800;font-variant-numeric:tabular-nums;min-width:38px;text-align:center}
+.hub-year .chip{padding:0;width:32px;justify-content:center;display:inline-flex;align-items:center;font-weight:800}
+.hub-seasons .hub-browse{margin-inline-start:auto;flex:none}
+.hub-seasons .hub-browse svg{width:15px;height:15px}
+.hub-genres .agenre{flex:none;height:36px;padding:0 15px;border-radius:99px;font-size:12.5px;font-weight:700;background:var(--card);border:1px solid transparent;color:var(--text);cursor:pointer;transition:background var(--t),border-color var(--t)}
+.hub-genres .agenre:hover{background:var(--elev);border-color:var(--line)}
+.hub-genres .agenre.on{background:color-mix(in srgb,var(--red) 16%,transparent);border-color:color-mix(in srgb,var(--red) 50%,transparent)}
+/* rails */
+.hub-rail{padding-inline:var(--vpx)}
+.hub-rail:first-of-type .rh{margin-top:26px}
+.hub .hub-rail .rh{margin:30px 0 12px}
+.hub .hub-rail .rh h2{font-size:20px}
+.hub .hub-rail .explore{opacity:1}
+.hub .hub-rail .ra .ib{width:30px;height:30px;border-radius:9px;background:rgba(255,255,255,.06)}
+.hub .hub-rail .ra .ib:hover{background:rgba(255,255,255,.12)}
+.hub .hub-rail .ra .ib svg{width:16px;height:16px}
+.hub .hub-rail .ra .ib[disabled]{opacity:.28}
+.hub .hub-rail .cap b{font-size:13.5px}
+.hub .hub-rail .cap span{font-size:11.5px}
+.hub .hub-rail .air-note{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+/* latest episodes: ordinary posters with the episode on the badge —
+   he asked for normal posters everywhere, so no wide frames */
+.hub-ep .cap span{font-size:11.5px}
+/* slow first paint: same geometry as the loaded page, no jump */
+.hub-hero-skel{position:relative;background:radial-gradient(ellipse at 22% 12%,color-mix(in srgb,var(--red) 18%,transparent),transparent 58%),linear-gradient(150deg,#1a1a1f,var(--bg) 76%);display:flex;align-items:flex-end;padding:0 44px 44px}
+.hub-skel-copy{display:flex;flex-direction:column;gap:14px;width:100%;align-items:flex-start}
+.hub-skel-line{height:13px;border-radius:99px;background:rgba(255,255,255,.07)}
+.hub-skel-copy .hub-skel-t{height:34px;border-radius:10px}
+/* no data: one honest block, never a fake hero or empty rails */
+.hub-empty{padding:0 var(--vpx)}
+.hub-empty .es{padding:56px 20px}
+@media(max-width:1180px){
+  .hub .hub-hero .sc{width:min(560px,64%);padding-inline:32px}
+  .hub-next{width:286px;inset-inline-end:32px}
+}
+@media(max-width:1040px){
+  .hub-next{display:none}
+  .hub .hub-hero .sc{width:100%;padding-inline:32px;padding-bottom:34px}
+  .hub-bar,.hub-rail{padding-inline:32px}
+}
+@media(max-width:960px){
+  .hub{--card-w:132px}
+  .hub .hub-hero{height:clamp(360px,52vh,440px)}
+  .hub .hub-hero .sc{padding-top:88px}
+}
+/* the app's minimum window (900x560): keep a rail on the first screen */
+@media(max-height:680px){
+  .hub .hub-hero{height:300px}
+  .hub .hub-hero .sc{padding-top:78px;padding-bottom:26px;gap:9px}
+  .hub .hub-hero .sc h1{font-size:clamp(24px,2.6vw,34px)}
+  .hub .hub-hero .sc p{-webkit-line-clamp:1}
+  .hub .hub-hero .acts{margin-top:2px}
+  .hub .hub-hero .acts .btn.lg{height:42px;padding:0 20px;font-size:14px}
+  .hub .hub-hero .acts .btn.icon-only{width:42px}
+  .hub-next{bottom:26px}
+  .hub-bar{padding-top:14px;gap:8px}
+  .hub .hub-rail .rh{margin:22px 0 8px}
+}

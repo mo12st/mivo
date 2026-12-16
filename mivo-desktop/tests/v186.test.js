@@ -41,9 +41,9 @@ test("one control/popover family + small-window + reduced motion", () => {
   assert.match(layer, /prefers-reduced-motion:reduce/);
 });
 
-test("version is 1.8.31 everywhere", () => {
-  assert.strictEqual(JSON.parse(read("package.json")).version, "1.8.31");
+test("version is 1.8.32 everywhere", () => {
+  assert.strictEqual(JSON.parse(read("package.json")).version, "1.8.32");
   assert.strictEqual(
-    JSON.parse(read("src-tauri/tauri.conf.json")).version, "1.8.31");
-  assert.match(read("src-tauri/Cargo.toml"), /^version = "1\.8\.31"$/m);
+    JSON.parse(read("src-tauri/tauri.conf.json")).version, "1.8.32");
+  assert.match(read("src-tauri/Cargo.toml"), /^version = "1\.8\.32"$/m);
 });

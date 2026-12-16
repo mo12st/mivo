@@ -2107,3 +2107,15 @@ the measured offenders.
 ## v1.8.31 prep bottleneck
 
 prep-ready 90421ms/discovered=1 had no stage log. Code causes: 1-2 candidates never stopped the race (12s slot hold, queueing next prep), validation only on 800ms poll stopping at 90s, warm persisted candidates never probed. Now: 2s grace stop (tail enriches), event-driven validation on candidate arrival, persisted pool probed, prep-hunt/prep-first-candidate/prep-probe/prep-timeout stage logs. Next slow log names the stage; no measured before/after until his machine.
+
+## v1.8.32 anime hub integration
+
+Parallel-agent anime-home patches (based on v1.8.30) integrated on top
+of v1.8.31: classics discovery asks AniList by `startDate_lesser`
+(the old `seasonYear_lesser` block was dead); the anime section lands
+on its own home (hero, season + genre bar, rails) reusing the season
+chart, airing rows, and discovery request (`topRated`/`movies` are
+aliases in that same request — no new fetch). Browse page (search,
+tabs, filters, genre wall, season grid) remains reachable via See
+all / Discover / genre chips, with a way back. Portrait posters only;
+no invented data; honest empty state with retry.
