@@ -1,0 +1,56 @@
+// Mivo startup guard, extracted from index.html (v1.4.5) so CSP
+// script-src needs no 'unsafe-inline'. Loaded before main.js.
+"use strict";
+// Startup guard: a JS error must show a visible overlay, never a
+// dead/blank window. Registered before main.js so even a main.js
+// parse/load failure is reported. Also forwards to crash.log.
+window.__mivoBootError = function (msg) {
+  try {
+    var box = document.getElementById("boot-error");
+    var pre = document.getElementById("boot-error-msg");
+    if (box && pre && !window.__mivoBooted) {
+      pre.textContent += String(msg) + "\n";
+      box.hidden = false;
+    }
+  } catch (e) { /* overlay is best-effort */ }
+  try {
+    window.__TAURI__?.core?.invoke?.("app_log", { level: "error", message: String(msg) });
+  } catch (e) { /* logging is best-effort */ }
+};
+window.addEventListener("error", function (e) {
+  // Resource errors (img/script/link) have a target but no message;
+  // a failed main.js/styles.css must still surface, other assets not.
+  var t = e.target;
+  if (t && t !== window && t.tagName) {
+    var src = t.src || t.href || "";
+    if (/main\.js|styles\.css/.test(src))
+      window.__mivoBootError("failed to load " + src);
+    return;
+  }
+  window.__mivoBootError((e.message || "script error") + (e.filename ? " @ " + e.filename + ":" + e.lineno : ""));
+}, true);
+window.addEventListener("unhandledrejection", function (e) {
+  window.__mivoBootError("unhandled rejection: " + (e.reason?.stack || e.reason || "unknown"));
+});
+// Watchdog: if the UI has not painted real chrome shortly after
+// launch, say so on screen (and in crash.log) instead of sitting
+// on a blank window forever.
+setTimeout(function () {
+  if (!window.__mivoMainParsed)
+    window.__mivoBootError("main.js did not run within 4s (script load blocked or failed)");
+}, 4000);
+setTimeout(function () {
+  if (!window.__mivoBooted && document.getElementById("boot"))
+    window.__mivoBootError("startup did not finish within 20s (content/settings load stuck)");
+}, 20000);
+// Font stylesheet loads async (media=print); promote it when it
+// arrives. Delegated here so index.html needs no inline onload and
+// CSP script-src can drop 'unsafe-inline' (v1.4.5).
+document.addEventListener("load", function (e) {
+  var t = e.target;
+  if (t && t.tagName === "LINK" && t.dataset && t.dataset.asyncFont)
+    t.media = "all";
+}, true);
+document.addEventListener("click", function (e) {
+  if (e.target && e.target.id === "boot-reload") location.reload();
+});

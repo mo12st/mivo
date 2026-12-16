@@ -1,3 +1,14 @@
+//! HISTORICAL REFERENCE ONLY — NOT COMPILED, DO NOT WIRE UP.
+//!
+//! There is no `mod settings` in lib.rs. The Rust settings
+//! commands were deregistered in v0.6.9 after settings_get /
+//! settings_set were implicated in the app dying seconds to
+//! minutes after launch on the user's PC. Settings are
+//! localStorage-only in the frontend by design (see the comment
+//! in src/main.js and ARCHITECTURE.md v1.4.5). This file stays
+//! for reference; the description below is the old, abandoned
+//! design and does NOT describe the running app.
+//!
 //! Typed, versioned user settings (Settings Center).
 //!
 //! The canonical copy lives in `<app_data>/settings.json`. The frontend

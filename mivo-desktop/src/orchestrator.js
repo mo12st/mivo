@@ -838,6 +838,28 @@
   }
 
 
+  // Google profile persisted in localStorage must never carry
+  // tokens (v1.4.5): the refresh token lives in the Windows
+  // Credential Manager via Rust; the access token is never stored.
+  function scrubGoogleAccount(a) {
+    if (!a || typeof a !== "object") return null;
+    const out = {};
+    for (const k of ["name", "email", "picture", "expiresAt"])
+      if (a[k] != null) out[k] = a[k];
+    return out;
+  }
+  // Single-flight: concurrent callers share one in-flight run, so
+  // e.g. two boot paths cannot race an OAuth refresh token rotation.
+  function createSingleFlight(fn) {
+    let flight = null;
+    return (...args) => {
+      if (!flight)
+        flight = Promise.resolve().then(() => fn(...args))
+          .finally(() => { flight = null; });
+      return flight;
+    };
+  }
+
   return { canonicalMediaId, canonicalEpisodeId, dedupeMedia,
     animationKind, isAnimeWork, isAnimationWork, isAnimatedWork, navPush,
     ANIME_LIB_STATUSES, animeLibStatus, animeMatches, sortAnime,
@@ -850,5 +872,5 @@
     mmrRerank, interleaveByHost,
     configFingerprint, discoveryCacheKey, summarizeReadiness, nextEpisodeOf,
     createFullscreenSequencer, createPlaybackSessions,
-    createLazyScriptLoader };
+    createLazyScriptLoader, scrubGoogleAccount, createSingleFlight };
 });

@@ -3104,9 +3104,68 @@ pub struct GoogleSession {
     pub name: Option<String>,
     pub email: Option<String>,
     pub picture: Option<String>,
-    pub access_token: String,
-    pub refresh_token: Option<String>,
+    /// True when the refresh token is in the OS credential store.
+    /// Tokens themselves never cross to the frontend (v1.4.5): the
+    /// access token is used once for userinfo and dropped, the
+    /// refresh token lives in the Windows Credential Manager.
+    pub token_stored: bool,
     pub expires_in: i64,
+}
+
+// ---------- Google refresh token: OS credential store ----------
+// Windows Credential Manager via the keyring crate. The frontend
+// profile in localStorage carries no token at all any more.
+const GOOGLE_CRED_SERVICE: &str = "com.mivo.desktop.google";
+const GOOGLE_CRED_USER: &str = "refresh-token";
+
+#[cfg(windows)]
+fn google_cred_entry() -> Result<keyring::Entry, String> {
+    keyring::Entry::new(GOOGLE_CRED_SERVICE, GOOGLE_CRED_USER)
+        .map_err(|e| format!("Credential store unavailable: {e}"))
+}
+#[cfg(windows)]
+fn store_google_refresh(token: &str) -> Result<(), String> {
+    google_cred_entry()?.set_password(token)
+        .map_err(|e| format!("Could not store the Google session: {e}"))
+}
+#[cfg(windows)]
+fn load_google_refresh() -> Result<Option<String>, String> {
+    match google_cred_entry()?.get_password() {
+        Ok(t) if !t.trim().is_empty() => Ok(Some(t)),
+        Ok(_) => Ok(None),
+        Err(keyring::Error::NoEntry) => Ok(None),
+        Err(e) => Err(format!("Could not read the Google session: {e}")),
+    }
+}
+#[cfg(windows)]
+fn delete_google_refresh() -> Result<(), String> {
+    match google_cred_entry()?.delete_credential() {
+        Ok(()) | Err(keyring::Error::NoEntry) => Ok(()),
+        Err(e) => Err(format!("Could not delete the Google session: {e}")),
+    }
+}
+#[cfg(not(windows))]
+fn store_google_refresh(_token: &str) -> Result<(), String> {
+    Err("OS credential store is only available on Windows".to_string())
+}
+#[cfg(not(windows))]
+fn load_google_refresh() -> Result<Option<String>, String> { Ok(None) }
+#[cfg(not(windows))]
+fn delete_google_refresh() -> Result<(), String> { Ok(()) }
+
+/// Migration path for pre-1.4.5 installs: the frontend hands over
+/// the legacy localStorage refresh token once, Rust stores it in
+/// the Credential Manager, and the frontend scrubs localStorage.
+#[tauri::command]
+fn google_token_store(refresh_token: String) -> Result<(), String> {
+    let token = refresh_token.trim();
+    if token.is_empty() { return Err("Empty refresh token".to_string()); }
+    store_google_refresh(token)
+}
+
+#[tauri::command]
+fn google_token_delete() -> Result<(), String> {
+    delete_google_refresh()
 }
 
 fn b64url(bytes: &[u8]) -> String {
@@ -3278,12 +3337,18 @@ async fn google_session(token: &Value, keep_refresh: Option<String>) -> Result<G
         .json()
         .await
         .map_err(|_| "Google returned invalid profile data".to_string())?;
+    // Persist the (possibly rotated) refresh token in the OS
+    // credential store; it is never returned to the frontend.
+    let refresh = s(token, "refresh_token").or(keep_refresh);
+    let token_stored = match &refresh {
+        Some(t) => store_google_refresh(t).is_ok(),
+        None => load_google_refresh().ok().flatten().is_some(),
+    };
     Ok(GoogleSession {
         name: s(&info, "name"),
         email: s(&info, "email"),
         picture: s(&info, "picture"),
-        access_token: access,
-        refresh_token: s(token, "refresh_token").or(keep_refresh),
+        token_stored,
         expires_in: token
             .get("expires_in")
             .and_then(|x| x.as_i64())
@@ -3340,11 +3405,20 @@ async fn google_sign_in(
 async fn google_refresh(
     client_id: String,
     client_secret: Option<String>,
-    refresh_token: String,
+    refresh_token: Option<String>,
 ) -> Result<GoogleSession, String> {
     let client_id = client_id.trim().to_string();
-    if client_id.is_empty() || refresh_token.trim().is_empty() {
-        return Err("Missing Google client or refresh token".to_string());
+    // The refresh token comes from the Credential Manager; the
+    // optional parameter only exists for the one-time migration of
+    // a legacy localStorage token that has not been stored yet.
+    let refresh_token = match refresh_token.map(|t| t.trim().to_string())
+        .filter(|t| !t.is_empty()) {
+        Some(t) => t,
+        None => load_google_refresh()?
+            .ok_or_else(|| "No stored Google session".to_string())?,
+    };
+    if client_id.is_empty() {
+        return Err("Missing Google client".to_string());
     }
     let secret = client_secret.unwrap_or_default();
     let mut params: Vec<(&str, &str)> = vec![
@@ -3356,7 +3430,7 @@ async fn google_refresh(
         params.push(("client_secret", secret.trim()));
     }
     let token = google_token(&params).await?;
-    google_session(&token, Some(refresh_token)).await
+    google_session(&token, Some(refresh_token.clone())).await
 }
 
 
@@ -3972,10 +4046,47 @@ pub struct UpdateProgress {
     pub stage: String,
 }
 
+/// Authenticode policy (v1.4.5): a signed installer whose signature
+/// is invalid/tampered/untrusted is ALWAYS rejected. Mivo builds
+/// are not code-signed yet (no certificate), so an unsigned
+/// installer is accepted for now -- rejecting it would kill the
+/// in-app updater entirely -- unless MIVO_REQUIRE_SIGNED_UPDATE=1
+/// is set, which flips to strict rejection the day signing lands.
+fn signature_policy(status: &str, require_signed: bool) -> Result<(), String> {
+    match status.trim() {
+        "Valid" => Ok(()),
+        "NotSigned" if !require_signed => Ok(()),
+        "NotSigned" => Err(
+            "Update installer is not code-signed".to_string()),
+        other => Err(format!(
+            "Update installer signature check failed: {other}")),
+    }
+}
+
+#[cfg(windows)]
+fn verify_authenticode(path: &std::path::Path) -> Result<(), String> {
+    use std::os::windows::process::CommandExt;
+    let out = std::process::Command::new("powershell")
+        .env("MIVO_INSTALLER_PATH", path)
+        .args(["-NoProfile", "-NonInteractive", "-Command",
+            "(Get-AuthenticodeSignature -LiteralPath $env:MIVO_INSTALLER_PATH).Status"])
+        .creation_flags(0x0800_0000) // CREATE_NO_WINDOW
+        .output()
+        .map_err(|e| format!("Could not verify the installer signature: {e}"))?;
+    if !out.status.success() {
+        return Err("Could not verify the installer signature".to_string());
+    }
+    let status = String::from_utf8_lossy(&out.stdout);
+    let require_signed = std::env::var("MIVO_REQUIRE_SIGNED_UPDATE")
+        .map(|v| v.trim() == "1").unwrap_or(false);
+    signature_policy(&status, require_signed)
+}
+#[cfg(not(windows))]
+fn verify_authenticode(_path: &std::path::Path) -> Result<(), String> { Ok(()) }
+
 /// An update installer must be a real Windows PE (MZ header) of
-/// plausible size inside the update temp dir. (No code-signing
-/// cert exists for Mivo builds yet, so signature verification is
-/// not possible; host allowlist + PE shape + size is the check.)
+/// plausible size inside the update temp dir, and must pass the
+/// Authenticode policy above.
 fn verify_installer(path: &std::path::Path) -> Result<(), String> {
     use std::io::Read;
     let meta = std::fs::metadata(path).map_err(|e| e.to_string())?;
@@ -3988,7 +4099,7 @@ fn verify_installer(path: &std::path::Path) -> Result<(), String> {
     if &head != b"MZ" {
         return Err("Downloaded update is not a Windows installer".to_string());
     }
-    Ok(())
+    verify_authenticode(path)
 }
 
 /// Download the update installer inside the app (v0.8.0): streams the
@@ -4835,7 +4946,7 @@ pub fn run() {
             log_line("boot", "setup done");
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![app_log, render_heartbeat, set_gpu_pref, get_home, get_catalog_page, search_titles, get_details, get_manifest, get_streams, provider_search, provider_links, provider_search_ext, provider_links_ext, extract_stream, probe_stream_size, find_season_trailer, mal_details, fetch_repository, fetch_mega_repositories, cast_photos, search_subtitles, download_subtitle, search_subtitles_free, download_subtitle_free, google_sign_in, google_refresh, open_external, app_info, check_update, download_update, install_update, downloads::download_start, downloads::download_list, downloads::download_pause, downloads::download_resume, downloads::download_cancel, downloads::download_delete, downloads::download_get_dir, downloads::download_set_dir])
+        .invoke_handler(tauri::generate_handler![app_log, render_heartbeat, set_gpu_pref, get_home, get_catalog_page, search_titles, get_details, get_manifest, get_streams, provider_search, provider_links, provider_search_ext, provider_links_ext, extract_stream, probe_stream_size, find_season_trailer, mal_details, fetch_repository, fetch_mega_repositories, cast_photos, search_subtitles, download_subtitle, search_subtitles_free, download_subtitle_free, google_sign_in, google_refresh, google_token_store, google_token_delete, open_external, app_info, check_update, download_update, install_update, downloads::download_start, downloads::download_list, downloads::download_pause, downloads::download_resume, downloads::download_cancel, downloads::download_delete, downloads::download_get_dir, downloads::download_set_dir])
         .build(tauri::generate_context!());
     let app = match app {
         Ok(app) => app,
@@ -4961,6 +5072,21 @@ mod tests {
         assert_eq!(parse_range("bytes=500-400", 1000), None);
         assert_eq!(parse_range("bytes=0-", 0), None);
         assert_eq!(parse_range("nonsense", 1000), None);
+    }
+
+    #[test]
+    fn signature_policy_rules() {
+        assert!(signature_policy("Valid", false).is_ok());
+        assert!(signature_policy("Valid", true).is_ok());
+        // Unsigned builds: accepted until signing lands, rejected
+        // in strict mode.
+        assert!(signature_policy("NotSigned", false).is_ok());
+        assert!(signature_policy("NotSigned", true).is_err());
+        // Signed but tampered/untrusted: always rejected.
+        for bad in ["HashMismatch", "NotTrusted", "UnknownError", ""] {
+            assert!(signature_policy(bad, false).is_err(), "{bad}");
+            assert!(signature_policy(bad, true).is_err(), "{bad}");
+        }
     }
 
     #[test]

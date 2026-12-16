@@ -414,3 +414,52 @@ HLS segment downloads remain sequential.
 - MAL chip itself is now the link to MyAnimeList (role=button,
   keyboard Enter/Space); "Add to my MAL list" remains a separate
   inner button. IMDb chip already behaved this way.
+
+## v1.4.5 — security & architecture hardening
+
+- Google tokens out of localStorage: the refresh token lives in
+  the Windows Credential Manager (keyring crate, service
+  `com.mivo.desktop.google`); Rust stores/rotates/reads it and
+  tokens never cross to the frontend (the access token is used
+  once for userinfo and dropped). localStorage keeps only the
+  public profile + expiry (`scrubGoogleAccount`, unit-tested).
+  Pre-1.4.5 entries migrate once via `google_token_store`, then
+  are scrubbed; sign-out deletes the credential. Boot refresh is
+  single-flight (`createSingleFlight`) so token rotation cannot
+  race itself.
+- CSP: `script-src 'self'` — `'unsafe-inline'` removed. Every
+  inline `onload`/`onerror`/`ontoggle`/`onclick` was replaced by
+  delegated capture listeners in main.js, and the index.html boot
+  guard moved to `src/boot-guard.js` (first incremental module
+  split; behaviour unchanged). `style-src 'unsafe-inline'`
+  remains: 80+ inline style attributes and the critical boot CSS
+  need it; removing it is a larger refactor, documented not done.
+  img/media/connect still allow http(s): catalogs, posters and
+  provider streams require it.
+- Updater Authenticode: `verify_installer` now runs
+  Get-AuthenticodeSignature (path via environment, no string
+  interpolation). A signed-but-invalid/tampered/untrusted
+  installer is always rejected. Builds are still unsigned (no
+  certificate — a purchase decision), so `NotSigned` is accepted
+  for now; `MIVO_REQUIRE_SIGNED_UPDATE=1` flips to strict
+  rejection the day signing lands. Policy is unit-tested in Rust.
+  Rejecting unsigned today would kill the in-app updater, so that
+  part is explicitly NOT claimed done.
+- Settings architecture, reconciled: localStorage-only is the
+  design (Rust settings invokes killed v0.6.5/v0.6.6; see main.js
+  comment). `settings.rs` is uncompiled historical reference,
+  now labelled as such at the top of the file; README no longer
+  describes it as the live settings model.
+- CI: `npm run build` triggers `prebuild` (`npm test && cargo
+  test`) before Tauri packaging, so either suite failing fails
+  the Windows workflow before NSIS/MSI installers exist. The
+  workflow file itself still has no explicit test steps (it
+  cannot be snapshot-pushed); the gate is equivalent.
+- Audit of download lifecycle / fullscreen / HLS recovery /
+  stale requests: covered by v1.4.1–v1.4.3 fixes and their
+  tests; no new confirmed bug found in this pass. OAuth refresh
+  race was the one new fix (single-flight above).
+- Remaining risks: unsigned installers (needs a code-signing
+  certificate), embedded Google desktop OAuth client (by design
+  for one-click sign-in), style-src unsafe-inline, main.js still
+  one large module beyond boot-guard/orchestrator extraction.

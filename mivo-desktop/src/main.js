@@ -1470,7 +1470,13 @@ const saveRepos = (a) => localStorage.setItem("mivo-repos", JSON.stringify(a));
 const extState = () => store("mivo-ext-state", {});
 const megaState = () => store("mivo-mega", null);
 const googleAccount = () => store("mivo-google", null);
-const saveGoogleAccount = (a) => a ? localStorage.setItem("mivo-google", JSON.stringify(a)) : localStorage.removeItem("mivo-google");
+// v1.4.5: tokens NEVER persist in localStorage. The refresh token
+// lives in the Windows Credential Manager (Rust google_* commands);
+// only the public profile + expiry are kept here. Legacy entries
+// with a refreshToken are migrated by migrateGoogleToken() below.
+const scrubGoogle = (a) => ORCH?.scrubGoogleAccount ? ORCH.scrubGoogleAccount(a)
+  : a ? { name: a.name, email: a.email, picture: a.picture, expiresAt: a.expiresAt } : null;
+const saveGoogleAccount = (a) => a ? localStorage.setItem("mivo-google", JSON.stringify(scrubGoogle(a))) : localStorage.removeItem("mivo-google");
 let megaRunning = false;
 // Starter plugin pack, seeded automatically in the background and
 // kept in this order: عرب أنمي FIRST (the stable Arabic-anime
@@ -1632,7 +1638,7 @@ function renderTop() {
     <div class="sp" style="flex:1"></div>
     <button class="ib" data-a="keys" aria-label="${t("shortcuts")}">${ic("keys")}</button>
     <button class="prof-bar ${view === "profile" ? "on" : ""}" data-a="prof" title="${esc(t("profile"))}" aria-label="${esc(t("profile"))}">
-      <span class="av">${g?.picture ? `<img src="${esc(g.picture)}" alt="" referrerpolicy="no-referrer" onerror="this.remove()">` : esc(profName.trim().charAt(0).toUpperCase() || "G")}</span>
+      <span class="av">${g?.picture ? `<img src="${esc(g.picture)}" alt="" referrerpolicy="no-referrer">` : esc(profName.trim().charAt(0).toUpperCase() || "G")}</span>
       <span class="prof-bar-t"><b>${esc(profName)}</b><small>${esc(g?.email || t("localProfile"))}</small></span>
     </button>`;
   const inp = $("#tsearch");
@@ -1658,7 +1664,7 @@ function renderTop() {
       .slice(0, 8);
     if (!hits.length) { box.hidden = true; box.innerHTML = ""; return; }
     box.innerHTML = hits.map((i) => `<button class="sug" data-a="open" data-id="${esc(i.id)}" data-type="${esc(i.media_type || "movie")}">
-      ${i.poster_url ? `<img src="${esc(i.poster_url)}" alt="" loading="lazy" onerror="this.remove()">` : ""}
+      ${i.poster_url ? `<img src="${esc(i.poster_url)}" alt="" loading="lazy">` : ""}
       <span><b>${esc(settings.lang === "ar" && i.ar_title ? i.ar_title : i.title)}</b><small>${kindLabel(i)}${i.year ? " · " + esc(String(i.year).slice(0, 4)) : ""}${i.rating ? " · ★ " + esc(i.rating) : ""}</small></span></button>`).join("");
     box.hidden = false;
   };
@@ -1847,6 +1853,36 @@ window.artOk = (el) => { el.classList.add("ok"); rememberArt(el.currentSrc || el
   if (up && !el.dataset.upgraded) { el.dataset.upgraded = "1";
     const im = new Image(); im.onload = () => { el.dataset.prevSrc = el.currentSrc || el.src; el.src = up; rememberArt(up); };
     im.src = up; } };
+// Delegated artwork load/error handling (v1.4.5): replaces every
+// inline onload/onerror attribute so CSP script-src can drop
+// 'unsafe-inline'. load/error do not bubble, so listen in capture.
+document.addEventListener("load", (e) => {
+  const el = e.target;
+  if (!el || el.tagName !== "IMG") return;
+  if (el.classList.contains("dlogo")) {
+    el.classList.add("ok");
+    const fb = el.closest(".dtitle")?.querySelector(".logo-fallback")
+      || el.previousElementSibling;
+    if (fb?.classList?.contains("logo-fallback")) fb.style.display = "none";
+    rememberArt(el.currentSrc || el.src);
+  } else if (el.classList.contains("deferred-art")) window.artOk(el);
+}, true);
+document.addEventListener("error", (e) => {
+  const el = e.target;
+  if (!el || el.tagName !== "IMG") return;
+  if (el.classList.contains("deferred-art") || el.classList.contains("dlogo")
+      || el.dataset.fallbacks !== undefined) window.imgFallback(el);
+  else if (el.classList.contains("eic")) {
+    const d = document.createElement("div");
+    d.className = "eic";
+    d.style.background = "linear-gradient(135deg,#28282D,#202024)";
+    el.replaceWith(d);
+  } else el.remove();
+}, true);
+document.addEventListener("toggle", (e) => {
+  if (e.target?.classList?.contains("ready-subs-det"))
+    window.__readySubsOpen = e.target.open;
+}, true);
 const artImg = (i, backdrop, cls = "", priority = false, low = false, eager = false, upgradeUrl = null) => {
   const cands = artCandidates(i, backdrop);
   const [first, ...rest] = cands;
@@ -1869,7 +1905,7 @@ const artImg = (i, backdrop, cls = "", priority = false, low = false, eager = fa
   // art (banner small, logo, details poster) and the first
   // episode stills are eager; the browser lazy-loads the rest
   // just ahead of scroll.
-  return `<img class="deferred-art${known ? " ok" : ""}${cls ? " " + cls : ""}" loading="${priority || eager ? "eager" : "lazy"}" decoding="async" fetchpriority="${low ? "low" : priority ? "high" : "auto"}"${priority ? ' data-priority="1"' : ""}${low ? ' data-defer="1"' : ""} alt="" src="${esc(first)}"${upgrade ? ` data-upgrade="${esc(upgrade)}"` : ""} data-fallbacks="${esc(JSON.stringify(rest))}" onload="artOk(this)" onerror="imgFallback(this)">`;
+  return `<img class="deferred-art${known ? " ok" : ""}${cls ? " " + cls : ""}" loading="${priority || eager ? "eager" : "lazy"}" decoding="async" fetchpriority="${low ? "low" : priority ? "high" : "auto"}"${priority ? ' data-priority="1"' : ""}${low ? ' data-defer="1"' : ""} alt="" src="${esc(first)}"${upgrade ? ` data-upgrade="${esc(upgrade)}"` : ""} data-fallbacks="${esc(JSON.stringify(rest))}">`;
 };
 // Prefetch: warm the browser cache for posters of items we hold but
 // have not painted yet (next grid page, rails below the fold), at low
@@ -1972,7 +2008,7 @@ const bannerArt = (i) => {
   const big = cands.find((u) => /\/background\/(medium|large)\//.test(u));
   if (!small || !big || small === big) return art(i, true, true);
   const rest = cands.filter((u) => u !== small && u !== big);
-  const img = (src, cls, fb) => `<img class="deferred-art ${cls}${artKnown.has(src) ? " ok" : ""}" loading="eager" decoding="async" fetchpriority="${cls === "banner-big" ? "low" : "high"}" data-priority="1" alt="" src="${esc(src)}" data-fallbacks="${esc(JSON.stringify(fb))}" onload="artOk(this)" onerror="imgFallback(this)">`;
+  const img = (src, cls, fb) => `<img class="deferred-art ${cls}${artKnown.has(src) ? " ok" : ""}" loading="eager" decoding="async" fetchpriority="${cls === "banner-big" ? "low" : "high"}" data-priority="1" alt="" src="${esc(src)}" data-fallbacks="${esc(JSON.stringify(fb))}">`;
   if (artKnown.has(big))
     return `<div class="art banner-art">${ph}${img(big, "banner-big", rest)}</div>`;
   // Big (520-720KB) no longer starts in parallel: it starved the
@@ -1980,7 +2016,7 @@ const bannerArt = (i) => {
   // moment the small banner paints (artOk), if small fails
   // (imgFallback), or after 2.5s if small stalls — the small
   // backdrop is on screen first either way, then it sharpens.
-  const bigImg = `<img class="deferred-art banner-big" loading="eager" decoding="async" fetchpriority="low" data-priority="1" alt="" data-src="${esc(big)}" data-fallbacks="${esc(JSON.stringify(rest))}" onload="artOk(this)" onerror="imgFallback(this)">`;
+  const bigImg = `<img class="deferred-art banner-big" loading="eager" decoding="async" fetchpriority="low" data-priority="1" alt="" data-src="${esc(big)}" data-fallbacks="${esc(JSON.stringify(rest))}">`;
   return `<div class="art banner-art">${ph}${img(small, "banner-small", [])}${bigImg}</div>`;
 }
 function startBannerBig(fromEl) {
@@ -2033,14 +2069,14 @@ const detailsTitleHtml = (i) => {
   if (!cands.length) return `<h1>${esc(i.title)}</h1>`;
   const [first, ...rest] = cands;
   const known = artKnown.has(first);
-  return `<div class="dtitle"><h1 class="logo-fallback"${known ? ' style="display:none"' : ""}>${esc(i.title)}</h1><img class="dlogo${known ? " ok" : ""}" loading="eager" decoding="async" fetchpriority="high" src="${esc(first)}" alt="${esc(i.title)}" data-fallbacks="${esc(JSON.stringify(rest))}" onload="this.classList.add('ok');this.previousElementSibling.style.display='none';rememberArt(this.currentSrc||this.src)" onerror="imgFallback(this)"></div>`;
+  return `<div class="dtitle"><h1 class="logo-fallback"${known ? ' style="display:none"' : ""}>${esc(i.title)}</h1><img class="dlogo${known ? " ok" : ""}" loading="eager" decoding="async" fetchpriority="high" src="${esc(first)}" alt="${esc(i.title)}" data-fallbacks="${esc(JSON.stringify(rest))}"></div>`;
 };
 const titleLogoHtml = (i, active = true) => {
   const cands = logoCandidates(i);
   if (!cands.length) return `<h1>${esc(i.title)}</h1>`;
   const [first, ...rest] = cands;
   const known = artKnown.has(first);
-  return `<img class="dlogo spot-logo${known ? " ok" : ""}" loading="${active ? "eager" : "lazy"}" decoding="async" fetchpriority="${active ? "high" : "low"}" src="${esc(first)}" alt="${esc(i.title)}" data-fallbacks="${esc(JSON.stringify(rest))}" onload="this.classList.add('ok');rememberArt(this.currentSrc||this.src)" onerror="imgFallback(this)"><h1 class="logo-fallback"${known ? " hidden" : ""}>${esc(i.title)}</h1>`;
+  return `<img class="dlogo spot-logo${known ? " ok" : ""}" loading="${active ? "eager" : "lazy"}" decoding="async" fetchpriority="${active ? "high" : "low"}" src="${esc(first)}" alt="${esc(i.title)}" data-fallbacks="${esc(JSON.stringify(rest))}"><h1 class="logo-fallback"${known ? " hidden" : ""}>${esc(i.title)}</h1>`;
 };
 // Hover actions for any poster/thumb anywhere (related cards,
 // list rows, history, recommendations): play + add-to-list appear
@@ -2126,7 +2162,7 @@ function card(i, matchPct) {
 function bookmarkCard(b) {
   const img = b.frame || b.item?.backdrop_url || b.item?.poster_url;
   return `<div class="bmk" tabindex="0" role="button" data-a="bm-play" data-id="${esc(b.id)}">
-    <div class="bmk-th">${img ? `<img src="${esc(img)}" alt="" loading="lazy" onerror="this.remove()">` : ""}
+    <div class="bmk-th">${img ? `<img src="${esc(img)}" alt="" loading="lazy">` : ""}
       <span class="bmk-time">${fmtTime(b.time)}</span><span class="pl2">${ic("play")}</span></div>
     <div class="bmk-tx"><b>${esc(b.item?.title || "")}</b>
       <small>${b.episode ? esc(b.episode.label) + (b.episode.name ? " · " + esc(b.episode.name) : "") : kindLabel(b.item || {})}</small>
@@ -3199,7 +3235,7 @@ function paintAnimeRows(box, rows) {
   const epCard = ({ item, ep }) => `<div class="mc lc" tabindex="0" role="button"
       data-a="anime-ep" data-id="${esc(item.id)}" data-season="${ep.season}" data-ep="${ep.episode}">
     <div class="poster">${ep.thumbnail_url
-      ? `<img src="${esc(ep.thumbnail_url)}" alt="" loading="lazy" onerror="this.remove()">` : art(item, true)}
+      ? `<img src="${esc(ep.thumbnail_url)}" alt="" loading="lazy">` : art(item, true)}
       <span class="ep-bdg">S${ep.season} · E${ep.episode}</span>
       <div class="po"><div class="top">${watchedBtn(item)}${wlBtn(item)}</div>
       <div class="mid"><button class="rb" data-a="anime-ep" data-id="${esc(item.id)}" data-season="${ep.season}" data-ep="${ep.episode}" aria-label="${t("play")}">${ic("play")}</button></div>
@@ -4062,7 +4098,7 @@ const castCardsHtml = (list, item) => { CAST_LISTS.set(normHistId(item.id), list
     ? `${c.voice ? t("voiceBy") : t("playedBy")} ${actor}` : "";
   const subHtml = character && actor
     ? `<span class="cm-actor">${c.voice ? t("voiceBy") : t("playedBy")} <button class="name-link" data-a="person-works" data-name="${esc(actor)}" title="${esc(t("allWorks")(actor))}">${esc(actor)}</button></span>` : "";
-  return `<div class="cm" data-a="char-open" data-idx="${idx}" data-name="${esc(actor || character)}" data-character="${esc(character)}" data-id="${esc(item.id)}" tabindex="0" role="button" title="${esc(sub ? main + " — " + sub : main)}"><div class="cav" ${c.photo ? "" : `data-cast-name="${esc(actor || character)}"`} style="background:linear-gradient(135deg,#28282D,#202024)">${c.photo ? `<img src="${esc(c.photo)}" alt="" loading="lazy" onerror="this.remove()">` : ""}${esc(initials)}</div><b>${esc(main)}</b>${subHtml}${c.role ? `<span class="cm-role">${esc(c.role)}</span>` : ""}<button class="char-heart ${inFavChars(actor || character, item.id) ? "on" : ""}" data-a="char-fav" data-name="${esc(actor || character)}" data-character="${esc(character)}" data-id="${esc(item.id)}" aria-label="${t("favCharacters")}" aria-pressed="${inFavChars(actor || character, item.id)}">${ic("heart")}</button></div>`;
+  return `<div class="cm" data-a="char-open" data-idx="${idx}" data-name="${esc(actor || character)}" data-character="${esc(character)}" data-id="${esc(item.id)}" tabindex="0" role="button" title="${esc(sub ? main + " — " + sub : main)}"><div class="cav" ${c.photo ? "" : `data-cast-name="${esc(actor || character)}"`} style="background:linear-gradient(135deg,#28282D,#202024)">${c.photo ? `<img src="${esc(c.photo)}" alt="" loading="lazy">` : ""}${esc(initials)}</div><b>${esc(main)}</b>${subHtml}${c.role ? `<span class="cm-role">${esc(c.role)}</span>` : ""}<button class="char-heart ${inFavChars(actor || character, item.id) ? "on" : ""}" data-a="char-fav" data-name="${esc(actor || character)}" data-character="${esc(character)}" data-id="${esc(item.id)}" aria-label="${t("favCharacters")}" aria-pressed="${inFavChars(actor || character, item.id)}">${ic("heart")}</button></div>`;
 }).join(""); };
 async function charactersViaAniList(item) {
   const fields = "characters(sort:ROLE,perPage:25){edges{role node{id name{full native} image{large} description(asHtml:false) age gender dateOfBirth{year month day} bloodType favourites} voiceActors(language:JAPANESE){name{full} image{large}}}}";
@@ -4871,7 +4907,7 @@ function charCard(c) {
   if (!c?.name || !c.work?.id) return "";
   const initials = c.name.split(" ").map((x) => x[0]).slice(0, 2).join("");
   return `<div class="char-card" tabindex="0" role="button" data-a="char-open" data-name="${esc(c.name)}" data-id="${esc(c.work.id)}">
-    <div class="cav big" data-cast-name="${esc(c.name)}">${c.photo ? `<img src="${esc(c.photo)}" alt="" loading="lazy" onerror="this.remove()">` : ""}${esc(initials)}</div>
+    <div class="cav big" data-cast-name="${esc(c.name)}">${c.photo ? `<img src="${esc(c.photo)}" alt="" loading="lazy">` : ""}${esc(initials)}</div>
     <b>${esc(c.character || c.name)}</b>${c.character ? `<small>${esc(c.name)}</small>` : ""}<small>${esc(c.work.title)}${c.work.year ? " · " + esc(c.work.year) : ""}</small>
     <button class="char-heart on" data-a="char-fav" data-name="${esc(c.name)}" data-id="${esc(c.work.id)}" aria-label="${t("favCharacters")}" aria-pressed="true">${ic("heart")}</button></div>`;
 }
@@ -4901,7 +4937,7 @@ function openCharModal(name, workId, character, idx) {
     .filter(([, v]) => v !== null && v !== undefined && v !== "");
   const initials = name.split(" ").map((x) => x[0]).slice(0, 2).join("");
   modal(`<div class="char-modal">
-    <div class="cav big" data-cast-name="${esc(name)}">${(info.photo || photo0) ? `<img src="${esc(info.photo || photo0)}" alt="" onerror="this.remove()">` : ""}${esc(initials)}</div>
+    <div class="cav big" data-cast-name="${esc(name)}">${(info.photo || photo0) ? `<img src="${esc(info.photo || photo0)}" alt="">` : ""}${esc(initials)}</div>
     <h3>${esc(character || entry?.character || name)}</h3>
     ${(character || entry?.character) ? `<p class="char-actor">${esc(info.voice ? t("voiceBy") : t("playedBy"))} <button class="name-link" data-a="person-works" data-name="${esc(name)}">${esc(name)}</button></p>` : ""}
     ${info.native ? `<p class="char-native">${esc(info.native)}</p>` : ""}
@@ -5074,7 +5110,7 @@ function vProfile() {
     (h.item.media_type === "series" ? seriesIds : movieIds).add(normHistId(h.item.id));
   const initial = esc((g?.name || (settings.lang === "ar" ? "ض" : "G")).trim().charAt(0).toUpperCase());
   const hero = `<section class="profile-hero">
-    <div class="av huge">${g?.picture ? `<img src="${esc(g.picture)}" alt="" referrerpolicy="no-referrer" onerror="this.remove()">` : initial}</div>
+    <div class="av huge">${g?.picture ? `<img src="${esc(g.picture)}" alt="" referrerpolicy="no-referrer">` : initial}</div>
     <div class="profile-id">
       <h1>${esc(g?.name || t("guest"))}</h1>
       <p>${esc(g?.email || t("localProfile"))}</p>
@@ -5896,7 +5932,7 @@ function vExtensions() {
         const badge = mega && megaState() ? t("megaActive") : ready ? t("ready")
           : engine ? t("pcEngine") : t("notDesktop");
         return `<div class="ex"><div class="hd">
-          ${pl.iconUrl ? `<img class="eic" src="${esc(pl.iconUrl)}" alt="" loading="lazy" onerror="this.outerHTML='<div class=\'eic\' style=\'background:linear-gradient(135deg,#28282D,#202024)\'></div>'" style="object-fit:cover">`
+          ${pl.iconUrl ? `<img class="eic" src="${esc(pl.iconUrl)}" alt="" loading="lazy" style="object-fit:cover">`
             : `<div class="eic" style="background:linear-gradient(135deg,#28282D,#202024)">${ic("puzzle")}</div>`}
           <div style="flex:1;min-width:0"><b>${esc(pl.name || pl.internalName || "")}</b>
           <small dir="ltr" style="display:block">${esc(pl.internalName || "")}${pl.version ? " · v" + esc(pl.version) : ""}${pl.language ? " · " + esc(pl.language) : ""}</small></div>
@@ -6530,7 +6566,7 @@ function settingsSection(sec, version, platform) {
     groups = sGroup([
       g ? (setMatch(`${t("account")} google ${g.name || ""}`) ? `<div class="sr">
           <div class="acct"><div class="av big">${g.picture
-            ? `<img src="${esc(g.picture)}" alt="" referrerpolicy="no-referrer" onerror="this.remove()">`
+            ? `<img src="${esc(g.picture)}" alt="" referrerpolicy="no-referrer">`
             : esc((g.name || "G").trim().charAt(0).toUpperCase())}</div>
           <div><b>${esc(g.name || t("googleProfile"))}</b>
           <small dir="ltr">${esc(g.email || "")}</small><small>${t("signedInAs")}</small></div></div>
@@ -7220,8 +7256,7 @@ function readinessInner(item, episode) {
     dubTxt,
   ].join("");
   const subTxt = subLangs.length
-    ? `<details class="ready-subs-det" ${window.__readySubsOpen ? "open" : ""}
-        ontoggle="window.__readySubsOpen=this.open"><summary>${t("subtitles")}:
+    ? `<details class="ready-subs-det" ${window.__readySubsOpen ? "open" : ""}><summary>${t("subtitles")}:
         ${subLangs.slice(0, 3).map((l) => esc(langShort(l))).join(" · ")}${subLangs.length > 3
         ? " +" + (subLangs.length - 3) : ""}${subs?.state === "searching" ? " …" : ""}
         <span class="ready-chev">${ic("chevD")}</span></summary>
@@ -8917,7 +8952,7 @@ function renderVideoPlayer(item, url, opts = {}) {
     nextShown = true;
     const nx = nextInfo.episode;
     const thumb = nx.thumbnail_url || nextInfo.item.backdrop_url || nextInfo.item.poster_url;
-    nextUpEl.innerHTML = `${thumb ? `<img src="${esc(thumb)}" alt="" onerror="this.remove()">` : ""}
+    nextUpEl.innerHTML = `${thumb ? `<img src="${esc(thumb)}" alt="">` : ""}
       <div class="nu-tx"><small>${t("nextEpisode")}</small>
       <b>S${nx.season} E${nx.episode}${nx.name ? " · " + esc(nx.name) : ""}</b>
       <span id="p-next-count">${t("nextEpIn")(5)}</span></div>
@@ -10204,8 +10239,9 @@ document.addEventListener("click", async (e) => {
       if (st) st.textContent = t("signingIn");
       try {
         const r = await invoke("google_sign_in", googleCreds());
+        // Rust stored the refresh token in the Credential Manager;
+        // no token ever reaches localStorage (v1.4.5).
         saveGoogleAccount({ name: r.name, email: r.email, picture: r.picture,
-          accessToken: r.access_token, refreshToken: r.refresh_token,
           expiresAt: Date.now() + (r.expires_in || 3600) * 1000 });
         toast(t("signedInAs"), "check");
         render();
@@ -10214,7 +10250,9 @@ document.addEventListener("click", async (e) => {
         if (btn) btn.disabled = false;
       }
     },
-    "google-signout": () => { saveGoogleAccount(null); toast(t("signedOut"), "check"); render(); },
+    "google-signout": async () => { saveGoogleAccount(null);
+      try { await invoke?.("google_token_delete"); } catch { /* best-effort */ }
+      toast(t("signedOut"), "check"); render(); },
     pclose: () => backFromPlayer(),
     "bm-play": () => {
       const b = bookmarksList().find((x) => x.id === id);
@@ -10536,16 +10574,32 @@ async function load() {
     } catch(e){ phaseLog("network refresh failed "+(e?.message||e)); }
   }, 1000), 2500);
 }
-// Refresh an expired Google session silently at boot (refresh token local).
-async function refreshGoogle() {
+// Migrate a pre-1.4.5 localStorage refresh token into the Windows
+// Credential Manager, then scrub it from localStorage. On failure
+// the legacy entry is kept and migration retries next launch, so
+// the session is never lost by the upgrade itself.
+async function migrateGoogleToken() {
   const g = googleAccount();
   if (!invoke || !g?.refreshToken) return;
+  try {
+    await invoke("google_token_store", { refreshToken: g.refreshToken });
+    saveGoogleAccount(g); // scrubbed copy: profile + expiry only
+  } catch { /* retry next launch */ }
+}
+// Refresh an expired Google session silently at boot. The refresh
+// token is read by Rust from the Credential Manager; single-flight
+// so overlapping boot paths cannot race a token rotation.
+const refreshGoogle = ORCH?.createSingleFlight
+  ? ORCH.createSingleFlight(refreshGoogleInner) : refreshGoogleInner;
+async function refreshGoogleInner() {
+  await migrateGoogleToken();
+  const g = googleAccount();
+  if (!invoke || !g) return;
   if (g.expiresAt && g.expiresAt > Date.now() + 60000) return;
   try {
-    const r = await invoke("google_refresh", { ...googleCreds(), refreshToken: g.refreshToken });
+    const r = await invoke("google_refresh", googleCreds());
     saveGoogleAccount({ name: r.name || g.name, email: r.email || g.email,
-      picture: r.picture || g.picture, accessToken: r.access_token,
-      refreshToken: r.refresh_token || g.refreshToken,
+      picture: r.picture || g.picture,
       expiresAt: Date.now() + (r.expires_in || 3600) * 1000 });
     renderSide();
   } catch { /* keep profile; user can sign in again from Settings */ }

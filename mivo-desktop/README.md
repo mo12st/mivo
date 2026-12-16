@@ -15,7 +15,7 @@ The Windows desktop version of Mivo, built with **Tauri 2**: a Rust core with a 
 - **Downloads**: real download engine with progress, pause/resume/cancel, offline playback, automatic next-episode downloads.
 - **Personalization**: recommendations from viewing history, Taste DNA profile, Cinema Wrapped monthly report.
 - **Settings Center**: 12 searchable sections (General, Appearance, Playback, Player, Downloads, Keyboard & Controls, Library & Data, Network & Sources, Notifications, Privacy & Security, Advanced, About), typed versioned config, every control wired to real behavior. Includes Episode Opening Behavior (Cinematic / Watch Page / Fullscreen).
-- **Account**: optional Google sign-in.
+- **Account**: optional Google sign-in; the refresh token is kept in the Windows Credential Manager, never in localStorage.
 
 No ads, and no fake ratings, cast, dubbings or placeholder data.
 
@@ -41,10 +41,10 @@ Output: NSIS (`.exe`) and MSI (`.msi`) installers in `src-tauri/target/release/b
 
 ## Architecture
 
-- `src/` — frontend (HTML/CSS/JS, no framework): `index.html`, `main.js`, `styles.css`.
+- `src/` — frontend (HTML/CSS/JS, no framework): `index.html`, `boot-guard.js` (startup error guard), `orchestrator.js` (pure, unit-tested playback/discovery logic), `main.js`, `styles.css`. Settings are localStorage-only by design (see ARCHITECTURE.md).
 - `src-tauri/src/lib.rs` — Rust core: catalog/details/search, native provider engine, stream extraction and local proxy, subtitles, Google OAuth.
 - `src-tauri/src/downloads.rs` — download engine (direct + HLS, resume, progress events).
-- `src-tauri/src/settings.rs` — typed, versioned settings model with validation and migration.
+- `src-tauri/src/settings.rs` — uncompiled historical reference only; settings live in frontend localStorage (Rust settings commands were removed after they caused startup deaths).
 - `src-tauri/tauri.conf.json` — app/window/installer configuration.
 
 ## License
