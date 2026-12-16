@@ -395,3 +395,22 @@ HLS segment downloads remain sequential.
   item), embedded Google desktop OAuth client unchanged by
   design (one-click sign-in; desktop client secret is not a
   confidential credential in Google's model).
+
+## v1.4.4 — instant images, logo title, MAL chip link
+- Root causes (verified live sizes): details poster asked for
+  medium first (Loki 83KB) defeating the card-cached small (35KB);
+  banner medium (522-720KB) started in parallel and starved
+  poster/logo/stills; logo PNG is 165-310KB and was never warmed,
+  so the title stayed plain text; episode stills were w342 and
+  native lazy inside #view left on-screen stills as placeholders;
+  art only started after meta+similar fetches painted.
+- Fixes: small-first everywhere with medium/w342 upgrade behind;
+  banner big deferred until small paints (fail/2.5s fallback);
+  hover + details-fetch warm poster-small/banner-small/logo (not
+  banner medium); IntersectionObserver promotes art near scroll;
+  10s stall watchdog moves visible art to its next candidate;
+  episode stills w185 (~6KB) first 8 eager. Known logo paints
+  instantly with no text flash.
+- MAL chip itself is now the link to MyAnimeList (role=button,
+  keyboard Enter/Space); "Add to my MAL list" remains a separate
+  inner button. IMDb chip already behaved this way.

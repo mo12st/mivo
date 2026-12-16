@@ -1323,3 +1323,12 @@ img.deferred-art{background:transparent}
 .sug span{min-width:0;display:flex;flex-direction:column;gap:2px}
 .sug b{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:14px}
 .sug small{color:var(--muted);font-size:12px}
+
+/* v1.4.4: instant art + MAL chip is itself the link to the site
+   (Add to my MAL list stays a separate inner button). */
+.ext-card.mal{cursor:pointer}
+.ext-card.mal:hover{border-color:rgba(240,68,82,.55)}
+.ext-card.mal:focus-visible{outline:2px solid var(--red);outline-offset:2px}
+.dinfo .ext-card.mal,.season-info .ext-card.mal{min-width:0}
+.art img{transition:opacity .15s ease}
+.dlogo{transition:opacity .15s ease}
