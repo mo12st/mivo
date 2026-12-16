@@ -1086,7 +1086,7 @@ const mergeItems = (items) => {
 // user-data keys are never refused (returning a default would let a
 // later save overwrite real data) — they parse once, then cache.
 const STORE_CAPS = { "mivo-home-cache": 600000, "mivo-anime-rows": 600000,
-  "mivo.candidateCache.v4": 512000, "mivo.candidateMeta.v1": 262144,
+  "mivo.candidateCache.v5": 512000, "mivo.candidateMeta.v1": 262144,
   "mivo.workingSource": 65536, "mivo.serverStats": 131072,
   "mivo.serverMemory.v2": 262144,
   "mivo-update-check": 65536 };
@@ -7432,10 +7432,10 @@ const sTextField = (id, value, placeholder, saveAction, extraBtns = "", type = "
     <button class="btn s sm" data-a="set-discard" title="${esc(t("confirmNeeded"))}">${t("discard")}</button>
     ${extraBtns}</div></div>` : "";
 
-const cacheBytes = () => ["mivo.candidateCache.v4", "mivo.candidateMeta.v1", "mivo.workingSource"]
+const cacheBytes = () => ["mivo.candidateCache.v5", "mivo.candidateMeta.v1", "mivo.workingSource"]
   .reduce((n, k) => n + (localStorage.getItem(k)?.length || 0) * 2, 0);
 function clearSourceCache() {
-  localStorage.removeItem("mivo.candidateCache.v4");
+  localStorage.removeItem("mivo.candidateCache.v5");
   localStorage.removeItem("mivo.candidateMeta.v1");
   localStorage.removeItem("mivo.workingSource");
   localStorage.removeItem("mivo.serverStats");
@@ -8298,7 +8298,7 @@ const CAND_TTL = CAND_FRESH_TTL;
 const CAND_STALE_TTL = 24 * 60 * 60 * 1000;
 // v4 (v1.8.8): v3 entries can hold a wrong season's stream
 // persisted under the wanted episode's key; never replay them.
-const candStore = () => store("mivo.candidateCache.v4", {});
+const candStore = () => store("mivo.candidateCache.v5", {});
 const candMetaStore = () => store("mivo.candidateMeta.v1", {});
 const annotateCandidate = (c) => {
   if (!c || typeof c !== "object") return c;
@@ -8384,7 +8384,7 @@ function persistCandidates(key, candidates) {
     const keys = Object.keys(all).sort((a, b) => all[b].at - all[a].at);
     for (const k of keys.slice(80)) { delete all[k]; delete metaAll[k]; }
     const write = () => {
-      localStorage.setItem("mivo.candidateCache.v4", JSON.stringify(all));
+      localStorage.setItem("mivo.candidateCache.v5", JSON.stringify(all));
       localStorage.setItem("mivo.candidateMeta.v1", JSON.stringify(metaAll));
     };
     try { write(); }
@@ -10691,6 +10691,23 @@ function renderVideoPlayer(item, url, opts = {}) {
           typeof reason === "object" ? reason : { message: reason })
       : reason);
   };
+  // Wrong-work guard (v1.8.13): his screenshot played 10:53 of
+  // an unrelated show labelled as a 24-minute episode. A stream
+  // far shorter than the catalogue runtime is not this work —
+  // fail over instead of playing a stranger. A download/custom
+  // URL the user opened directly (no candidate session) is
+  // theirs to judge and is never second-guessed.
+  video.addEventListener("loadedmetadata", () => {
+    if (!opts.candidates || opts.candIdx == null) return;
+    const expected = runtimeMin({ runtime: opts.episode?.runtime })
+      || runtimeMin(item);
+    if (ORCH?.durationMismatch
+        && ORCH.durationMismatch(expected, video.duration)) {
+      logEvent(`wrong-work duration=${Math.round(video.duration)}s`
+        + ` expected~${expected}min`);
+      failOnce("wrong-work");
+    }
+  });
   const stallMs = (phase) => ORCH?.stallTimeoutMs
     ? ORCH.stallTimeoutMs({ phase,
         alternatives: (playCtx?.candidates?.length || 0) > 1

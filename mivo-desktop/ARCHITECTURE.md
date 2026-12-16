@@ -1623,3 +1623,25 @@ place. Honest limit: a work with no streamingEpisodes, no MAL
 episode titles and no TVMaze match keeps the designed placeholder
 (now series title + S/E label instead of "E1 · Episode 1") —
 nothing is invented. Proof is his PC screenshot.
+
+## v1.8.13 Wrong-work playback rejected
+
+His screenshot: "The Cold Sato-san is Only Sweet to Me" S1E1
+played 10:53 of an unrelated show. Root cause in
+ORCH.titleMatchScore: the right-episode bonus (+4) alone cleared
+the hunt's >=4 gate, so any "… Episode 1" result for a long
+catalogue title counted as a match. Identity gate now runs
+before corroboration: stopwords carry no identity, zero
+distinctive-token coverage rejects outright, under a third of a
+long title's distinctive words rejects (unless a two-distinctive-
+word core phrase is present, the Re:Zero short name), and one
+generic word cannot stand for a two-word title. Second line of
+defence in the player: ORCH.durationMismatch fails over with
+reason wrong-work when a candidate stream is far shorter than
+the catalogue runtime (10:53 vs 24 min); unknown/short-form
+runtimes and direct user-opened URLs are never second-guessed.
+Candidate cache bumped to v5 so wrong-work streams persisted
+under the wanted key never replay. Honest limit: a wrong work
+of similar duration whose page shares enough title words can
+still slip through — proof is his PC and the source-attempt /
+wrong-work log lines.

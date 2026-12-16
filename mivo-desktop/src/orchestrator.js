@@ -1226,11 +1226,47 @@
     if (m && AR_SEASON_ORDINALS[m[1]]) return AR_SEASON_ORDINALS[m[1]];
     return null;
   }
+  // Words that carry no identity: a result sharing only these
+  // with the wanted title is a different work, however well its
+  // episode number lines up.
+  const TITLE_STOPWORDS = new Set(["the", "a", "an", "of", "to", "in",
+    "on", "at", "for", "and", "or", "is", "are", "my", "me", "you",
+    "he", "she", "it", "wa", "no", "ni", "ga", "mo", "de", "la",
+    "le", "el", "في", "من", "إلى", "الى", "على", "أن", "ان"]);
+  const distinctiveTokens = (toks) =>
+    [...new Set(toks.filter((w) => !TITLE_STOPWORDS.has(w)))];
   function titleMatchScore(wantTitle, gotTitle, opts = {}) {
     const want = titleTokens(wantTitle), got = titleTokens(gotTitle);
     if (!want.length || !got.length) return -Infinity;
     const gotSet = new Set(got);
     const covered = want.filter((w) => gotSet.has(w)).length;
+    // Identity gate (v1.8.13): the episode bonus alone (+4) used
+    // to clear the hunt's >=4 gate, so ANY "… Episode 1" result
+    // for a long catalogue title ("The Cold Sato-san is Only
+    // Sweet to Me") counted as a match and a completely
+    // different work played under its label (his screenshot:
+    // 10:53 of an unrelated show for a 24-minute episode).
+    // Episode/year are corroboration, never identity: the result
+    // must share real title words first.
+    const wantDistinct = distinctiveTokens(want);
+    const coveredDistinct = wantDistinct.filter((w) => gotSet.has(w));
+    if (wantDistinct.length && !coveredDistinct.length)
+      return -Infinity;
+    const core0 = coreTitle(wantTitle);
+    const coreDistinct = distinctiveTokens(
+      core0 ? core0.split(" ") : want.slice(0, 2));
+    const coreStrong = coreDistinct.length >= 2
+      && normTitle(gotTitle).includes(
+        (core0 ? core0.split(" ") : want.slice(0, 2)).join(" "));
+    if (wantDistinct.length >= 3 && !coreStrong
+        && coveredDistinct.length / wantDistinct.length < 0.34)
+      return -Infinity;
+    // Two-word title, one generic word shared ("Tokyo …" for
+    // "Tokyo Revengers") is the same trap at smaller scale; a
+    // single long distinctive word ("Chainsmoker") may stand.
+    if (wantDistinct.length === 2 && coveredDistinct.length === 1
+        && coveredDistinct[0].length < 8)
+      return -Infinity;
     let score = (covered / want.length) * 10;
     // Exact phrase (in order) is a much stronger signal than the
     // same words scattered across an unrelated page title.
@@ -1243,10 +1279,9 @@
     // identity signal. Boost it above the gate but below an exact
     // full-title match; season/episode penalties below still apply,
     // so "Re Zero Season 2" sinks under the right season.
-    const core = coreTitle(wantTitle);
-    const coreToks = core ? core.split(" ") : want.slice(0, 2);
-    if (want.length >= 4 && coreToks.length >= 2
-        && normTitle(gotTitle).includes(coreToks.join(" ")))
+    // Only a core with two distinctive words earns the boost:
+    // "the cold" (one real word) must not lift a stranger.
+    if (want.length >= 4 && coreStrong)
       score = Math.max(score, 6.5);
     const raw = String(gotTitle || "").toLowerCase();
     const year = parseInt(opts.year, 10) || 0;
@@ -1293,6 +1328,18 @@
           && !years.includes(+tok)) score -= 2.5;
     }
     return score;
+  }
+  // Wrong-work duration evidence (v1.8.13): a stream far shorter
+  // than the catalogue runtime is a trailer, a recap, or — as in
+  // his screenshot, 10:53 served for a 24-minute episode — a
+  // different work entirely. Only the short side is judged: a
+  // long stream can be a double episode or a pack. Unknown or
+  // short-form runtimes never trigger it.
+  function durationMismatch(expectedMin, actualSec) {
+    const exp = Number(expectedMin) || 0;
+    const act = Number(actualSec) || 0;
+    if (exp < 15 || !Number.isFinite(act) || act <= 60) return false;
+    return act < exp * 60 * 0.55;
   }
   const bayesianRate = (ok, fail, prior = 0.5, strength = 2) =>
     ((ok || 0) + prior * strength) / ((ok || 0) + (fail || 0) + strength);
@@ -2655,6 +2702,7 @@
       if (!cls.playable && (input.contentType || input.head
           || input.bodyHead)) return cls.category;
     }
+    if (/wrong-work|wrong work/.test(text)) return "wrong-work";
     if (input.userCancel) return "user-cancel";
     if (input.online === false) return "offline";
     if (status === 401 || status === 403 || status === 410
@@ -3338,7 +3386,7 @@
     relationGroup, groupRelatedWorks, honestMatch,
     normalizeSource, dedupeSources, createRegistry,
     selectSource, PlaybackSession, DEFAULT_POLICY,
-    titleMatchScore, explicitSeasonOf, coreTitle, huntTitleQueries, huntQueryPlan,
+    titleMatchScore, durationMismatch, explicitSeasonOf, coreTitle, huntTitleQueries, huntQueryPlan,
     huntLaneTargetMs, resultSlugTitle,
     bayesianRate, serverHealthScore,
     mmrRerank, interleaveByHost,
