@@ -1450,3 +1450,26 @@ Honest limits: no screenshots exist from this environment (his PC
 is the visual proof), AniList availability/rate limits gate the
 season catalog, and filters apply to pages loaded so far until
 Load More fetches the rest.
+
+## v1.8.6 Product-wide design system
+
+Audit first: Home, Discover/search, Anime Hub + season catalog,
+Details, player, Library, Downloads, Settings/themes, profile,
+dialogs/toasts and empty/loading states already existed with
+working behavior, so this phase unifies them under one design
+language instead of rewriting screens. A semantic token layer
+(surface/card/popover, border, accent, success/warning/error/
+info, 4pt spacing, type scale, radius, elevation, motion,
+control heights) derives from the active theme, so all 10
+themes stay coherent; controls, chips/selects/segments/tabs,
+poster cards, modals/menus/toasts/suggestions, empty/skeleton
+states and the player bottom bar share heights, radii and
+states. Confirmed defect fixed: the app shell was hardcoded
+#0a0a0c and the nav pill/search hardcoded near-black, so light
+themes sat in a black frame. Small-window breakpoints shrink
+chrome/cards; reduced-motion is respected. The forwarded spec
+asked for a sidebar — Mostafa's own correction wins: floating
+pill, profile top-end, normal 2:3 posters and the Sources
+layout are unchanged, and no blur/glass was added (Core 2 Duo).
+Honest limit: no screenshots exist from this environment; his
+PC is the visual proof, especially Paper & Ink.

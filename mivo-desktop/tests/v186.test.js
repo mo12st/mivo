@@ -1,0 +1,45 @@
+// v1.8.6 product-wide design system.
+const test = require("node:test");
+const assert = require("node:assert");
+const fs = require("node:fs");
+const path = require("node:path");
+const read = (f) => fs.readFileSync(path.join(__dirname, "..", f), "utf8")
+  .replace(/\r\n/g, "\n");
+const css = read("src/styles.css");
+const layer = css.slice(css.indexOf("*/", css.indexOf("v1.8.6 product-wide design system")) + 2);
+
+test("semantic tokens derive from the active theme", () => {
+  for (const t of ["--surface:", "--surface-card:", "--surface-pop:",
+    "--border:", "--border-strong:", "--accent:", "--success:",
+    "--warning:", "--error:", "--info:", "--sp-4:", "--fs-section:",
+    "--r-md:", "--shadow-pop:", "--t-med:", "--ctl-h:"])
+    assert.ok(layer.includes(t), t);
+  assert.match(layer, /--surface-card:var\(--card\)/);
+  assert.match(layer, /--accent:var\(--red\)/);
+});
+
+test("shell follows theme; no hardcoded black frame in layer", () => {
+  assert.match(layer, /body,\.app\{background:var\(--bg\)\}/);
+  assert.doesNotMatch(layer, /#0a0a0c|rgba\(17,17,21/);
+  assert.doesNotMatch(layer, /backdrop-filter|blur\(/);
+});
+
+test("his corrections preserved: pill, posters, no sidebar revival", () => {
+  assert.doesNotMatch(layer, /#side\{[^}]*width:var\(--sw\)/);
+  assert.match(css, /\.mc \.poster\{aspect-ratio:2\/3\}/);
+  assert.doesNotMatch(layer, /landscape|aspect-ratio:16\/9/);
+});
+
+test("one control/popover family + small-window + reduced motion", () => {
+  assert.match(layer, /\.btn\{height:var\(--ctl-h\)/);
+  assert.match(layer, /\.modal,\.ctx,\.sugg,\.prof-menu/);
+  assert.match(layer, /@media\(max-width:860px\)/);
+  assert.match(layer, /prefers-reduced-motion:reduce/);
+});
+
+test("version is 1.8.6 everywhere", () => {
+  assert.strictEqual(JSON.parse(read("package.json")).version, "1.8.6");
+  assert.strictEqual(
+    JSON.parse(read("src-tauri/tauri.conf.json")).version, "1.8.6");
+  assert.match(read("src-tauri/Cargo.toml"), /^version = "1\.8\.6"$/m);
+});

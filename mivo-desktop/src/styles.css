@@ -1770,3 +1770,81 @@ h1,h2,h3{text-wrap:balance}
 .overview-toggle{margin:-4px 0 8px;padding-inline:0}
 .home-season .rh{align-items:flex-start}
 @media (max-width:760px){.season-q{min-width:140px;flex:1}.season-schedule{grid-template-columns:1fr}}
+
+/* ---- v1.8.6 product-wide design system ----
+   One visual language over every screen, built from semantic
+   tokens derived from the active theme (all 10 themes keep
+   working; nothing here hardcodes a palette). His corrections
+   win over the forwarded spec: NO sidebar returns (floating
+   pill + profile top-end stay), normal 2:3 posters stay,
+   Sources layout untouched, no blur/glass (Core 2 Duo).
+   Confirmed defects fixed: body/app shell was hardcoded
+   #0a0a0c and the pill/search hardcoded near-black, so light
+   themes (Paper & Ink) sat in a black frame; component radii,
+   heights and shadows had drifted per screen. */
+:root{
+  --surface:var(--bg2);--surface-card:var(--card);--surface-pop:var(--elev);
+  --border:var(--line);--border-strong:color-mix(in srgb,var(--text) 18%,transparent);
+  --accent:var(--red);--accent-fill:var(--red-fill);
+  --success:#3FB970;--warning:#E8A13D;--error:#F04452;--info:#4C9AFF;
+  --sp-1:4px;--sp-2:8px;--sp-3:12px;--sp-4:16px;--sp-5:24px;--sp-6:32px;--sp-7:48px;
+  --fs-caption:12px;--fs-meta:13px;--fs-body:14px;--fs-card:14.5px;
+  --fs-section:20px;--fs-page:28px;--fs-display:clamp(34px,4vw,52px);
+  --r-sm:8px;--r-md:12px;--r-lg:16px;--r-xl:20px;--r-pill:99px;
+  --shadow-pop:0 18px 48px rgba(0,0,0,.45);--shadow-card:0 14px 34px rgba(0,0,0,.42);
+  --t-fast:120ms;--t-med:200ms;--t-slow:320ms;
+  --ctl-h:40px;--ctl-h-sm:36px;--ctl-h-lg:50px;
+}
+html[data-theme-kind="light"]{--shadow-pop:0 18px 44px rgba(60,45,30,.18);--shadow-card:0 12px 28px rgba(60,45,30,.16)}
+/* shell follows the theme, not a hardcoded black frame */
+body,.app{background:var(--bg)}
+#side{background:color-mix(in srgb,var(--surface-pop) 88%,transparent);border-color:var(--border);box-shadow:var(--shadow-pop)}
+#top .sbar{background:color-mix(in srgb,var(--surface-card) 82%,transparent);border:1px solid var(--border);border-radius:var(--r-pill);height:var(--ctl-h)}
+#top .sbar:focus-within{border-color:color-mix(in srgb,var(--accent) 55%,transparent);box-shadow:0 0 0 3px color-mix(in srgb,var(--accent) 18%,transparent)}
+#view{padding-bottom:var(--sp-7)}
+/* one type rhythm: page / section / card / meta / caption */
+.ph h1{font-size:var(--fs-page);letter-spacing:-.02em}
+.rh h2{font-size:var(--fs-section);letter-spacing:-.015em}
+.cap b{font-size:var(--fs-card)}
+.cap span,.meta{font-size:var(--fs-meta)}
+/* one control family: same heights, radii, states everywhere */
+.btn{height:var(--ctl-h);border-radius:var(--r-md);padding-inline:18px}
+.btn.sm{height:var(--ctl-h-sm);border-radius:10px}
+.btn.lg{height:var(--ctl-h-lg);border-radius:14px}
+.btn.s{border:1px solid var(--border)}
+.btn.s:hover{border-color:var(--border-strong)}
+.chip,.sel,.seg{border-radius:var(--r-pill)}
+.chip{border-color:var(--border)}
+.sel{height:var(--ctl-h-sm)}
+.seg{border:1px solid var(--border)}
+.seg button{border-radius:var(--r-pill)}
+.ib{border-radius:var(--r-pill)}
+.ib:hover{background:color-mix(in srgb,var(--text) 7%,transparent)}
+.fi,.set-input{border-radius:var(--r-md);border:1px solid var(--border);background:var(--surface-card)}
+.fi:focus,.set-input:focus{border-color:color-mix(in srgb,var(--accent) 55%,transparent);box-shadow:0 0 0 3px color-mix(in srgb,var(--accent) 16%,transparent)}
+.tabs{gap:var(--sp-5)}
+.tabs button{padding-block:var(--sp-3)}
+/* cards: normal posters, consistent radius/shadow/caption */
+.poster{border-radius:var(--r-md);border:1px solid var(--border)}
+.mc:hover .poster,.mc:focus-visible .poster{box-shadow:var(--shadow-card)}
+.cap{padding-top:var(--sp-2)}
+.grid{gap:var(--sp-5) var(--sp-3)}
+.lrow{border-radius:var(--r-lg)}
+.lrow:hover{background:var(--surface)}
+/* popovers/dialogs/toasts share one surface + elevation */
+.modal,.ctx,.sugg,.prof-menu,.pmenu,.aspanel{border-radius:var(--r-lg);border:1px solid var(--border);box-shadow:var(--shadow-pop)}
+.modal{border-radius:var(--r-xl);padding:var(--sp-5)}
+.ctx button,.prof-menu button{border-radius:var(--r-sm)}
+.toast{border-radius:var(--r-md);box-shadow:var(--shadow-pop);border-inline-start:3px solid var(--accent)}
+.es .ei{border-radius:var(--r-xl);background:var(--surface);border:1px solid var(--border)}
+.sk{border-radius:var(--r-md)}
+/* settings/library rows sit on the same surface rhythm */
+.grp,.lib-sum,.season-schedule button{border-radius:var(--r-lg)}
+.lib-sum b{color:var(--accent)}
+/* player: bottom bar only (his rule), consistent radii */
+.pl .ctl{padding-inline:var(--sp-5)}
+.plb{border-radius:var(--r-pill)}
+/* small windows: chrome and cards shrink, nothing overflows */
+@media(max-width:1100px){:root{--vpx:20px;--card-w:152px}}
+@media(max-width:860px){:root{--vpx:16px;--card-w:132px;--fs-page:23px;--fs-section:18px}.ph h1{font-size:var(--fs-page)}}
+@media(prefers-reduced-motion:reduce){.vin,.slide,.mc,.poster{transition:none;animation:none}}
