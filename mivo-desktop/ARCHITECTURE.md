@@ -1259,3 +1259,44 @@ Egyptian/favorites/suggestion rows since portrait cards are
 narrower. Continue Watching keeps its progress bar and resume
 caption on the poster. Hero, episode stills and trailers stay
 16:9. Tests: `tests/v178.test.js`.
+
+## v1.7.9 CloudStream-style progressive hunt (slow-start fix)
+
+His BoJack Horseman S2E3 screenshot: "Finding the best
+quality… 29.9s · 74 sources checked", no stream. Root cause was
+contention, not a missing source class: every curated provider
+burned every plain + dub query, each search racing up to three
+templates in Rust; eight extension workers (guessed slug.com
+domains included) competed with the fast lane; and the whole
+tail released at once when a stream landed, flooding the first
+segment. CloudStream avoids this by construction — one provider's
+loadLinks streams ExtractorLinks progressively and playback
+starts on the first — so the hunt now budgets like that while
+keeping every source attempted:
+
+- `huntQueryPlan`: foreground wave = first 2 plain queries
+  (dub-chosen: 3 dub + 1 plain); the rest are background,
+  running only when the foreground found nothing or a top
+  provider still hunts a real dub. Nothing dropped.
+- `huntLaneTargetMs`: tail slots stagger 300ms apart, including
+  behind playback after firstStreamAt (no first-segment flood).
+- Extension workers 8 -> 4; guessed-domain plugins defer until
+  a stream exists or 7s pass; max 2 queries per plugin (1 if
+  guessed).
+- All four IMDb-keyed embed servers race at t=0 (no search
+  needed); foreground cap 30s -> 20s, tail keeps enriching
+  behind the Sources sheet. `hunt-plan` log line records the
+  wave sizes.
+- Rust: `connect_timeout` was `from_secs(2500)` (2500 seconds;
+  only the 6s total timeout saved it) — now 2500ms. Search
+  templates stagger 0/+400/+900ms instead of tripling every
+  search's requests. Fetch retry only for dropped connections,
+  never timeouts (dead hosts held pool connections behind the
+  hunt after JS had already abandoned the invoke).
+
+Integration honesty unchanged from v1.7.5: .cs3 plugin code
+(Android DEX) never executes on desktop; integration means
+native adapters + generic PC engine + extractor registry
+following CloudStream's provider -> extractor -> direct-link
+model, with honest per-extension compatibility classes.
+Tests: `tests/v179.test.js` (188/188) + Rust retry-policy test.

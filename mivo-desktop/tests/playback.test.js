@@ -290,9 +290,13 @@ test("viewport prefetch: at most two, priority first, save-data/slow/dupes exclu
 test("staged lanes: fast lane now, tail after deadline or first stream, staggered", () => {
   assert.equal(O.laneReleaseMs(0), 0);
   assert.equal(O.laneReleaseMs(7), 0);
-  assert.equal(O.laneReleaseMs(8), 2500);
+  assert.equal(O.laneReleaseMs(8), 3500);
   assert.ok(O.laneReleaseMs(12) > O.laneReleaseMs(8));
-  assert.equal(O.laneReleaseMs(40, { hasStream: true }), 0);
+  // v1.7.9: a found stream staggers the tail behind playback
+  // instead of releasing it all into the first segment.
+  assert.ok(O.laneReleaseMs(9, { hasStream: true }) > 0);
+  assert.ok(O.laneReleaseMs(40, { hasStream: true })
+    > O.laneReleaseMs(9, { hasStream: true }));
 });
 
 test("TTFF summary: cold vs warm medians from real samples only", () => {

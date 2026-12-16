@@ -1068,7 +1068,9 @@ fn provider_client() -> Result<reqwest::Client, String> {
     let client = reqwest::Client::builder()
         .redirect(safe_redirect_policy())
         .timeout(Duration::from_secs(6))
-        .connect_timeout(Duration::from_secs(2500))
+        // Was from_secs(2500) — a 2500-SECOND connect timeout
+        // (only the 6s total timeout saved it). Milliseconds.
+        .connect_timeout(Duration::from_millis(2500))
         .pool_max_idle_per_host(32)
         .pool_idle_timeout(Duration::from_secs(90))
         .tcp_keepalive(Duration::from_secs(30))
@@ -1083,6 +1085,15 @@ async fn fetch_page(url: &str) -> Result<String, String> {
     fetch_page_ref(url, None).await
 }
 
+/// Dropped-connection failures are worth one retry; timeouts,
+/// DNS and TLS failures will not change 250ms later.
+fn fetch_error_retryable(err: &str) -> bool {
+    let e = err.to_ascii_lowercase();
+    ["closed", "reset", "eof", "broken pipe", "connection aborted"]
+        .iter().any(|m| e.contains(m))
+        && !e.contains("timed out") && !e.contains("timeout")
+}
+
 async fn fetch_page_ref(url: &str, referer: Option<&str>) -> Result<String, String> {
     if !is_public_http_url(url) {
         return Err("Refused non-public URL".to_string());
@@ -1090,9 +1101,15 @@ async fn fetch_page_ref(url: &str, referer: Option<&str>) -> Result<String, Stri
     // Embed hosts frequently drop the first connection ("remote end
     // closed"); a GET is idempotent, so one retry rescues servers
     // that would otherwise be dropped from the hunt entirely.
+    // Timeouts are NOT retried (v1.7.9): a dead host already burned
+    // the full client timeout, and the JS side has abandoned the
+    // invoke — retrying only held pool connections behind the hunt.
     let mut last_err = String::new();
     for attempt in 0..2 {
         if attempt > 0 {
+            if !fetch_error_retryable(&last_err) {
+                break;
+            }
             tokio::time::sleep(Duration::from_millis(250)).await;
         }
         let mut req = provider_client()?
@@ -1408,15 +1425,15 @@ async fn generic_search(
     templates: &[&str],
     query: &str,
 ) -> Result<Vec<ProviderResult>, String> {
-    // Race the search templates instead of trying them one by one:
-    // sequentially, a hanging first template (6s client timeout)
-    // gated every result behind it, so an episode could not be
-    // ready in ~2s even when another template answers in 300ms.
-    // First template with real results wins; dropping the rest
-    // cancels their requests.
+    // Race the search templates, staggered (v1.7.9): firing all
+    // three at once tripled every provider search's requests —
+    // with dozens of sources hunting, that flood strangled the
+    // fastest source itself. Template 1 starts now, the rest at
+    // +400/+900ms only if nothing answered yet; first template
+    // with real results wins and dropping the rest cancels them.
     use futures::stream::{FuturesUnordered, StreamExt};
     let mut jobs = FuturesUnordered::new();
-    for tpl in templates {
+    for (tpl_idx, tpl) in templates.iter().enumerate() {
         let url = if tpl.starts_with("http") {
             tpl.replace("{q}", &url_encode(query))
         } else {
@@ -1426,6 +1443,10 @@ async fn generic_search(
         let internal = internal.to_string();
         let query = query.to_string();
         jobs.push(async move {
+            if tpl_idx > 0 {
+                tokio::time::sleep(Duration::from_millis(
+                    400 + (tpl_idx as u64 - 1) * 500)).await;
+            }
             // Restricted-domain embeds decide by the embedding
             // page's Referer: the WebView sends tauri.localhost,
             // so probe with the same referer or the restriction
@@ -6127,6 +6148,15 @@ pub fn run() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn fetch_retry_only_for_dropped_connections() {
+        assert!(fetch_error_retryable("connection closed before message completed"));
+        assert!(fetch_error_retryable("Connection reset by peer (os error 10054)"));
+        assert!(!fetch_error_retryable("operation timed out"));
+        assert!(!fetch_error_retryable("dns error: failed to lookup address"));
+        assert!(!fetch_error_retryable("error sending request: client error (Connect)"));
+    }
 
     #[test]
     fn cast_mononym_never_resolves_to_a_king() {

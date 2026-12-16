@@ -1049,6 +1049,48 @@
     if (!core && toks.length > 4) push(toks.slice(0, 3).join(" "));
     return out;
   }
+  // CloudStream-style progressive loadLinks budget (v1.7.9): a
+  // provider's first queries are the foreground wave that can
+  // start playback; the rest are background enrichment. His
+  // BoJack screenshot sat at 29.9s / 74 sources because every
+  // provider burned every plain + dub query (each racing up to
+  // three search templates in Rust) before anything could win.
+  // Nothing is dropped: background queries still run when the
+  // foreground found nothing, and top providers still hunt a
+  // dub behind playback for the panel.
+  function huntQueryPlan(plainQueries, dubQueries, dubChosen) {
+    const plain = [...new Set((plainQueries || []).filter(Boolean))];
+    const dub = [...new Set((dubQueries || []).filter(Boolean))]
+      .filter((q) => !plain.includes(q));
+    if (dubChosen) {
+      const foreground = [...dub.slice(0, 3), ...plain.slice(0, 1)];
+      return { foreground,
+        background: [...dub.slice(3), ...plain.slice(1)]
+          .filter((q) => !foreground.includes(q)) };
+    }
+    const foreground = plain.slice(0, 2);
+    return { foreground,
+      background: [...plain.slice(2), ...dub]
+        .filter((q) => !foreground.includes(q)) };
+  }
+  // Absolute release time for a hunt lane slot. The tail does
+  // NOT all fire the moment a stream lands (that flood competed
+  // with the first segment): after firstStreamAt it is staggered
+  // per slot, capped so enrichment still completes.
+  function huntLaneTargetMs(opts = {}) {
+    const index = opts.index ?? 0, fast = opts.fastLane ?? 5;
+    const startedAt = opts.startedAt ?? 0;
+    if (index < fast) return startedAt;
+    const tailAfterMs = opts.tailAfterMs ?? 3500;
+    const stagger = Math.min(9000, (index - fast) * 300);
+    let target = startedAt + tailAfterMs + stagger;
+    if (opts.firstStreamAt) {
+      const behind = opts.firstStreamAt
+        + Math.min(8000, (index - fast + 1) * 350);
+      target = Math.max(target, behind);
+    }
+    return target;
+  }
   // Latin slug of a result URL: Arabic-titled cards ("\u0631\u064a\u0632\u064a\u0631\u0648")
   // still carry /re-zero-episode-2/ in the URL, and that slug is
   // matchable when the visible title is not.
@@ -1747,9 +1789,13 @@
   // the same tick and strangle the winner on a slow connection.
   function laneReleaseMs(index, opts = {}) {
     const fast = opts.fastLane ?? 8;
-    if (index < fast || opts.hasStream) return 0;
-    const base = opts.tailAfterMs ?? 2500;
-    const stagger = Math.min(1500, Math.max(0, index - fast) * 120);
+    if (index < fast) return 0;
+    // A found stream no longer releases the whole tail at once:
+    // enrichment staggers behind playback (v1.7.9).
+    if (opts.hasStream)
+      return Math.min(8000, (index - fast + 1) * 350);
+    const base = opts.tailAfterMs ?? 3500;
+    const stagger = Math.min(9000, Math.max(0, index - fast) * 300);
     return base + stagger;
   }
   // Cold vs warm TTFF benchmark summary from recorded samples.
@@ -2660,7 +2706,8 @@
     relationGroup, groupRelatedWorks, honestMatch,
     normalizeSource, dedupeSources, createRegistry,
     selectSource, PlaybackSession, DEFAULT_POLICY,
-    titleMatchScore, coreTitle, huntTitleQueries, resultSlugTitle,
+    titleMatchScore, coreTitle, huntTitleQueries, huntQueryPlan,
+    huntLaneTargetMs, resultSlugTitle,
     bayesianRate, serverHealthScore,
     mmrRerank, interleaveByHost,
     configFingerprint, discoveryCacheKey, summarizeReadiness, nextEpisodeOf,

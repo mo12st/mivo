@@ -8115,7 +8115,7 @@ function collectCandidates(item, episode, opts = {}) {
       // Play pressed mid-prefetch: the hunt gets a fair window
       // from the press, not whatever was left of the prefetch cap
       // (screenshot: 24.0s · 0 sources, seconds from giving up).
-      existing.run.playDeadlineAt = Date.now() + 25000;
+      existing.run.playDeadlineAt = Date.now() + 20000;
     }
     return existing.promise;
   }
@@ -8123,7 +8123,7 @@ function collectCandidates(item, episode, opts = {}) {
     background: !!opts.background, abandoned: false,
     claimedToken: opts.playToken || null, timing: opts.timing || null,
     startedAt: Date.now(), onProgress: opts.onProgress || null,
-    playDeadlineAt: opts.onProgress ? Date.now() + 30000 : null };
+    playDeadlineAt: opts.onProgress ? Date.now() + 20000 : null };
   const promise = collectCandidatesInner(item, episode, run, opts)
     .finally(() => { inflightCandidates.delete(key); drainPrefetchQueue(); });
   inflightCandidates.set(key, { promise, run });
@@ -8542,6 +8542,7 @@ async function collectCandidatesInner(item, episode, run, opts = {}) {
     }
     outIndex.set(identity, out.length);
     out.push(c);
+    if (!run.firstStreamAt) run.firstStreamAt = Date.now();
     run.timing?.mark("firstStream");
     wakeRace();
     run.notifyCandidates?.();
@@ -8591,9 +8592,14 @@ async function collectCandidatesInner(item, episode, run, opts = {}) {
   // plain episode query — 24s with zero sources (his screenshot).
   // With Original, plain/episode/romaji queries go first and the
   // dub hunt continues behind playback for the panel.
-  const queries = [...new Set(
-    (dubChosen ? [...dubQueries, ...plainQueries]
-               : [...plainQueries, ...dubQueries]).filter(Boolean))];
+  // Foreground/background query budget (v1.7.9): first queries
+  // can start playback; the rest enrich behind it instead of
+  // every provider burning every query up front (29.9s / 74
+  // sources, no stream, in his BoJack screenshot).
+  const queryPlan = ORCH?.huntQueryPlan
+    ? ORCH.huntQueryPlan(plainQueries, dubQueries, dubChosen)
+    : { foreground: plainQueries.slice(0, 2), background: [] };
+  const queries = queryPlan.foreground;
   // Best page + dub-labelled pages + runner-up: taking only the top
   // search result is exactly how dub copies were missed.
   const pickResults = (scored, seenPages) => {
@@ -8721,15 +8727,20 @@ async function collectCandidatesInner(item, episode, run, opts = {}) {
   // Duo, strangling the fastest source itself. The tail still
   // runs — after a first stream or a real deadline — and enriches
   // behind playback; nothing is skipped.
-  const laneGate = async (idx, fastLane = 5, tailAfterMs = 2200) => {
-    const release = ORCH?.laneReleaseMs
-      ? ORCH.laneReleaseMs(idx, { fastLane, tailAfterMs,
-          hasStream: !!out.length })
-      : idx < fastLane ? 0 : tailAfterMs;
-    if (!release) return;
-    const until = run.startedAt + release;
-    while (!out.length && !run.abandoned && Date.now() < until)
-      await new Promise((r) => setTimeout(r, 80));
+  const laneGate = async (idx, fastLane = 5, tailAfterMs = 3500) => {
+    if (idx < fastLane) return;
+    // Tail slots release on a stagger, including AFTER a stream
+    // lands: releasing everything at first-stream flooded the
+    // connection during the first segment (v1.7.9).
+    while (!run.abandoned) {
+      const until = ORCH?.huntLaneTargetMs
+        ? ORCH.huntLaneTargetMs({ index: idx, fastLane, tailAfterMs,
+            startedAt: run.startedAt, firstStreamAt: run.firstStreamAt })
+        : run.startedAt + tailAfterMs;
+      if (Date.now() >= until) return;
+      await new Promise((r) => setTimeout(r,
+        Math.min(160, Math.max(20, until - Date.now()))));
+    }
   };
   providers.forEach((prov, provIdx) => {
     setStatus(`cur:${prov.internalName}`, prov.name, "queued");
@@ -8775,23 +8786,33 @@ async function collectCandidatesInner(item, episode, run, opts = {}) {
           }
         }));
       };
-      // Only the top two providers run a second query in parallel
-      // (title + episode/dub/romaji); everyone else starts with
-      // the single best query so t=0 stays a handful of requests.
-      const batches = provIdx < 2 && queries.length > 1
-        ? [queries.slice(0, 2), ...queries.slice(2).map((q) => [q])]
-        : queries.map((q) => [q]);
-      let qi = -1;
+      // Foreground wave: only the top two providers run a second
+      // query in parallel; everyone else starts with the single
+      // best query so t=0 stays a handful of requests.
+      const fg = provIdx < 2 ? queries : queries.slice(0, 1);
+      const batches = provIdx < 2 && fg.length > 1
+        ? [fg.slice(0, 2), ...fg.slice(2).map((q) => [q])]
+        : fg.map((q) => [q]);
       for (const batch of batches) {
         if (run.abandoned || seenPages.size >= 5) break;
-        qi += batch.length;
         await Promise.all(batch.map(runQuery));
-        // Satisfied: with Original audio a found stream ends this
-        // provider (it used to burn every remaining query hunting
-        // a dub nobody asked for). With a dub chosen, only the dub
-        // queries run until a real dub is in hand.
         if ((found || anyLinks) && (!dubChosen || dubFound)) break;
-        if (dubChosen && qi >= dubQueries.length - 1 && (found || anyLinks)) break;
+      }
+      // Background queries: only when the foreground found
+      // nothing (they are this provider's remaining chance), or
+      // a top provider still hunting a real dub for the panel.
+      // They stagger behind the foreground wave, never with it.
+      const bg = queryPlan.background;
+      if (bg.length && !run.abandoned && seenPages.size < 5
+          && ((!found && !anyLinks)
+            || (provIdx < 3 && !dubFound && (dubChosen || out.length)))) {
+        await laneGate(provIdx + 6, 5, 5000);
+        for (const q of bg) {
+          if (run.abandoned || seenPages.size >= 5) break;
+          await runQuery(q);
+          if ((found || anyLinks) && (!dubChosen || dubFound)) break;
+          if (found && !dubChosen && provIdx >= 3) break;
+        }
       }
       setStatus(`cur:${prov.internalName}`, prov.name,
         found ? "found" : matched ? "no-links"
@@ -8818,9 +8839,18 @@ async function collectCandidatesInner(item, episode, run, opts = {}) {
     // domain plugin); the rest are background enrichment after a
     // first stream / deadline, so guessed-domain searches never
     // compete with the audited fast lane.
-    if (workerIdx >= 1) await laneGate(workerIdx + 4, 5, 2500);
+    if (workerIdx >= 1) await laneGate(workerIdx + 4, 5, 4000);
     while (extQueue.length && !run.abandoned) {
-      const ext = extQueue.shift();
+      // Guessed slug.com domains (~47% of starter plugins) never
+      // compete with the foreground wave: they start only after
+      // a stream exists or 7s passed with nothing (v1.7.9).
+      let pickIdx = extQueue.findIndex((x) => !x.guessed
+        || out.length || Date.now() - run.startedAt > 7000);
+      if (pickIdx < 0) {
+        await new Promise((r) => setTimeout(r, 400));
+        continue;
+      }
+      const ext = extQueue.splice(pickIdx, 1)[0];
       setStatus(`ext:${ext.internalName}`, ext.name, "searching",
         { guessed: ext.guessed, domain: ext.domain });
       let found = 0, responded = false, dubFound = false, anyLinks = false, matched = false;
@@ -8836,8 +8866,12 @@ async function collectCandidatesInner(item, episode, run, opts = {}) {
               ? [`${dubBase} dubbed`] : []),
           ...(wantDub && wantDub !== "original" && ext.language === wantDub
             ? [`${dubBase} ${LANGS.find((l) => l[0] === wantDub)?.[1] || wantDub} dub`] : [])];
+        // Two queries max per plugin (one for guessed domains):
+        // hundreds of plugins × three queries × three search
+        // templates was the flood behind the 30s hunt.
         const extQueries = [...new Set(wantDub && wantDub !== "original"
-          ? [...extDubQ, ...baseQs] : [...baseQs, ...extDubQ])];
+          ? [...extDubQ, ...baseQs] : [...baseQs, ...extDubQ])]
+          .slice(0, ext.guessed ? 1 : 2);
         const seenPages = new Set();
         for (const q of extQueries) {
           if (run.abandoned) break;
@@ -8884,14 +8918,16 @@ async function collectCandidatesInner(item, episode, run, opts = {}) {
   // hundreds of guessed-domain searches enrich behind playback
   // instead of strangling the fast lane at t=0.
   jobs.push((async () => {
-    await Promise.all(Array.from({ length: 8 }, (_, i) => extWorker(i)));
+    // Four workers, not eight: on his line/CPU the extra four
+    // only queued behind the same connection (v1.7.9).
+    await Promise.all(Array.from({ length: 4 }, (_, i) => extWorker(i)));
   })().catch(() => {}));
 
   sourcesList().filter((y) => y.enabled && allowedPlugin(y))
     .forEach((x, addonIdx) => {
     setStatus(`addon:${x.id}`, x.name, "queued");
     jobs.push((async () => {
-      await laneGate(addonIdx + 4, 5, 2500);
+      await laneGate(addonIdx + 4, 5, 4000);
       if (run.abandoned) return;
       setStatus(`addon:${x.id}`, x.name, "searching");
       let found = 0, responded = false;
@@ -8929,7 +8965,7 @@ async function collectCandidatesInner(item, episode, run, opts = {}) {
       setStatus(`srv:${srv.id}`, t("server")(srv.n), "queued");
       jobs.push((async () => {
         try {
-          await laneGate(i, 3, 1800);
+          await laneGate(i, 4, 1800);
           if (run.abandoned) return;
           setStatus(`srv:${srv.id}`, t("server")(srv.n), "searching");
           let links = null;
@@ -8998,6 +9034,10 @@ async function collectCandidatesInner(item, episode, run, opts = {}) {
   // Race: start as soon as a direct stream appears instead of
   // waiting for every plugin/extractor. The rest keep searching
   // and extracting in the background.
+  phaseLog(`hunt-plan providers=${providers.length} ext=${extQueue.length}`
+    + ` guessed=${extQueue.filter((x) => x.guessed).length}`
+    + ` fgQueries=${queries.length} bgQueries=${queryPlan.background.length}`
+    + ` anime=${animeTitle ? 1 : 0} dub=${dubChosen ? 1 : 0}`);
   const t0 = run.startedAt;
   let settled = false;
   // Extraction jobs are pushed while provider jobs run, so a plain
@@ -9034,8 +9074,11 @@ async function collectCandidatesInner(item, episode, run, opts = {}) {
   // for a real dub to appear, then starts anyway and switches
   // seamlessly when the dub lands.
   const dubPref = settings.dubLang !== "original" ? settings.dubLang : null;
+  // Foreground cap 20s, not 30: past that the Sources sheet is
+  // more useful than a spinner, and the tail keeps enriching
+  // behind it (late finds still publish into the cache/panel).
   const huntCap = () => out.length ? (dubPref ? 14000 : 12000)
-    : Math.max(30000, (run.playDeadlineAt || 0) - t0);
+    : Math.max(20000, (run.playDeadlineAt || 0) - t0);
   let firstAt = 0;
   while (!settled && !run.abandoned && Date.now() - t0 < huntCap()) {
     const el = Date.now() - t0;
