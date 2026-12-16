@@ -7645,7 +7645,8 @@ async function openSources(item, episode = null) {
       }
       if (!box || !document.body.contains(box)) return;
       if (!scored.length) { box.innerHTML = `<h4>${esc(prov.name)}</h4><p class="src-note">${t("noStreams")}</p>`; return; }
-      const links = await withTimeout(invoke("provider_links", { provider: prov.internalName, url: scored[0].r.url }), settings.sourceTimeoutSec * 1000);
+      const links = await withTimeout(invoke("provider_links", { provider: prov.internalName, url: scored[0].r.url,
+        season: episode?.season ?? null, episode: episode?.episode ?? null }), settings.sourceTimeoutSec * 1000);
       if (!box || !document.body.contains(box)) return;
       box.innerHTML = `<h4>${esc(prov.name)}</h4>` + ((links || []).length
         ? links.map((l) => {
@@ -8683,6 +8684,9 @@ async function collectCandidatesInner(item, episode, run, opts = {}) {
         if (results) responded = true;
         const picks = pickResults(scoreResults(results), seenPages);
         if (picks.length) matched = true;
+        // season/episode ride along (v1.7.3): anime search lands
+        // on a series index page with no player — Rust follows
+        // the wanted episode's anchor / episode API from there.
         // Open the picked pages in PARALLEL: sequentially, a slow
         // top page (links fetch up to its full timeout) gated the
         // runner-up/dub page behind it, so the first stream waited
@@ -8692,7 +8696,9 @@ async function collectCandidatesInner(item, episode, run, opts = {}) {
           seenPages.add(pick.r.url);
           let links = null;
           try { links = await withTimeout(invoke("provider_links",
-            { provider: prov.internalName, url: pick.r.url }), Math.min(9000, Math.max(5000, settings.sourceTimeoutSec * 2200))); } catch { /* failed */ }
+            { provider: prov.internalName, url: pick.r.url,
+              season: episode?.season ?? null, episode: episode?.episode ?? null }),
+            Math.min(9000, Math.max(5000, settings.sourceTimeoutSec * 2200))); } catch { /* failed */ }
           for (const l of links || []) {
             anyLinks = true;
             const cand = l.kind === "embed"
@@ -8787,7 +8793,9 @@ async function collectCandidatesInner(item, episode, run, opts = {}) {
             if (seenPages.size >= 4) return;
             seenPages.add(pick.r.url);
             const links = await withTimeout(invoke("provider_links_ext",
-              { internal: ext.internalName, url: pick.r.url }), Math.min(9000, Math.max(5000, settings.sourceTimeoutSec * 2200)));
+              { internal: ext.internalName, url: pick.r.url,
+                season: episode?.season ?? null, episode: episode?.episode ?? null }),
+              Math.min(9000, Math.max(5000, settings.sourceTimeoutSec * 2200)));
             for (const l of links || []) {
               anyLinks = true;
               const cand = l.kind === "embed"

@@ -2067,6 +2067,12 @@ fn resolve_embed<'a>(
                 return found;
             }
         }
+        if body.contains("window.__P") {
+            let found = zoko_streams(&body, url, internal);
+            if !found.is_empty() {
+                return found;
+            }
+        }
         if body.contains("a=race") && body.contains("\"ssr\"") {
             let found = extract_buzz_race(&body, url, internal).await;
             if !found.is_empty() {
@@ -2729,10 +2735,286 @@ async fn ajax_server_embeds(html: &str, page_url: &str) -> Vec<String> {
     embeds
 }
 
+
+/// Episode number explicitly named in a URL slug / query / link
+/// text ("episode-5", "ep5", "?ep=5", "Episode 5", "الحلقة 5").
+/// Returns None when nothing explicit is named — a bare trailing
+/// number is an id (steinsgate-872), never an episode.
+fn explicit_episode_number(text: &str) -> Option<i64> {
+    let lower = text.to_ascii_lowercase();
+    let tokens: Vec<&str> = lower
+        .split(|c: char| !c.is_ascii_alphanumeric() && !('\u{0600}'..='\u{06ff}').contains(&c))
+        .filter(|t| !t.is_empty())
+        .collect();
+    for (i, tok) in tokens.iter().enumerate() {
+        // Fused forms: episode5 / ep5 / e5 (only after a separator,
+        // which tokenisation already guaranteed).
+        for prefix in ["episode", "ep"] {
+            if let Some(rest) = tok.strip_prefix(prefix) {
+                if !rest.is_empty() && rest.chars().all(|c| c.is_ascii_digit()) {
+                    return rest.parse().ok();
+                }
+            }
+        }
+        // s01e05 fused season/episode.
+        if tok.len() >= 4 && tok.starts_with('s') {
+            if let Some(e_at) = tok.find('e') {
+                let (s_part, e_part) = (&tok[1..e_at], &tok[e_at + 1..]);
+                if !s_part.is_empty() && s_part.chars().all(|c| c.is_ascii_digit())
+                    && !e_part.is_empty() && e_part.chars().all(|c| c.is_ascii_digit()) {
+                    return e_part.parse().ok();
+                }
+            }
+        }
+        if matches!(*tok, "episode" | "ep" | "الحلقة" | "حلقة") {
+            if let Some(next) = tokens.get(i + 1) {
+                if next.chars().all(|c| c.is_ascii_digit()) {
+                    return next.parse().ok();
+                }
+            }
+        }
+    }
+    None
+}
+
+/// Explicit season named in a slug ("season-2", "s02e05"), if any.
+fn explicit_season_number(text: &str) -> Option<i64> {
+    let lower = text.to_ascii_lowercase();
+    let tokens: Vec<&str> = lower
+        .split(|c: char| !c.is_ascii_alphanumeric())
+        .filter(|t| !t.is_empty())
+        .collect();
+    for (i, tok) in tokens.iter().enumerate() {
+        if *tok == "season" {
+            if let Some(next) = tokens.get(i + 1) {
+                if next.chars().all(|c| c.is_ascii_digit()) {
+                    return next.parse().ok();
+                }
+            }
+        }
+        if let Some(rest) = tok.strip_prefix("season") {
+            if !rest.is_empty() && rest.chars().all(|c| c.is_ascii_digit()) {
+                return rest.parse().ok();
+            }
+        }
+        if tok.len() >= 4 && tok.starts_with('s') {
+            if let Some(e_at) = tok.find('e') {
+                let s_part = &tok[1..e_at];
+                if !s_part.is_empty() && s_part.chars().all(|c| c.is_ascii_digit())
+                    && tok[e_at + 1..].chars().all(|c| c.is_ascii_digit())
+                    && e_at > 1 {
+                    return s_part.parse().ok();
+                }
+            }
+        }
+    }
+    None
+}
+
+/// Episode pages linked from a series index page. Anime sites
+/// (AnimeGG /series/steins-gate, GogoAnime category pages, Arabic
+/// season pages) answer search with the series page, which carries
+/// no player at all — only episode anchors. The hunt used to stop
+/// there and report "matched — no playable stream" for every such
+/// source (his Steins;Gate sheet: 187 tried, 0 streams). Follow
+/// the anchor that explicitly names the wanted episode; a wrong
+/// explicit episode/season is rejected, never guessed.
+fn episode_anchor_targets(html: &str, base: &str, season: Option<i64>, episode: i64) -> Vec<String> {
+    let base_host = host_of(base);
+    let mut scored: Vec<(i64, String)> = Vec::new();
+    for (href, text) in anchors(html) {
+        let Some(url) = absolutize(base, &href) else { continue };
+        let url_host = host_of(&url);
+        if url_host != base_host
+            && url_host.split('.').next() != base_host.split('.').next() {
+            continue;
+        }
+        let clean = url.split('#').next().unwrap_or(&url).to_string();
+        if clean == base.split('#').next().unwrap_or(base) {
+            continue;
+        }
+        let slug_ep = explicit_episode_number(&url);
+        let text_ep = explicit_episode_number(&text);
+        if slug_ep.is_some() && slug_ep != Some(episode) {
+            continue;
+        }
+        if text_ep.is_some() && text_ep != Some(episode) {
+            continue;
+        }
+        if slug_ep.is_none() && text_ep.is_none() {
+            // Pure-number link text ("5") on an episode list counts,
+            // but only when the href also looks episodic.
+            let t = text.trim();
+            let pure = t.parse::<i64>().ok() == Some(episode);
+            let episodic = url.to_ascii_lowercase().contains("episode")
+                || url.contains("/ep") || url.contains("?ep=");
+            if !(pure && episodic) {
+                continue;
+            }
+        }
+        if let (Some(want), Some(got)) = (season, explicit_season_number(&url)) {
+            if want > 0 && got != want {
+                continue;
+            }
+        }
+        let mut score = 0i64;
+        if slug_ep == Some(episode) { score += 4; }
+        if text_ep == Some(episode) { score += 2; }
+        let lower_href = href.to_ascii_lowercase();
+        if lower_href.contains("#sub") { score += 1; }
+        if lower_href.contains("#dub") { score -= 1; }
+        if !scored.iter().any(|(_, u)| u == &clean) {
+            scored.push((score, clean));
+        }
+    }
+    scored.sort_by(|a, b| b.0.cmp(&a.0));
+    scored.into_iter().map(|(_, u)| u).take(3).collect()
+}
+
+/// ZokoAnime player pages carry their config in window.__P: base64
+/// of the JSON XORed with the public key in the site's own
+/// /core/obfuscate.js ("otaku-embed-v1"). Decoded live 2026-12-16
+/// for Steins;Gate ep5: src/backup_src are direct HLS masters.
+/// Content-keyed (the __P blob), not domain-keyed, so mirrors work.
+fn zoko_streams(html: &str, page_url: &str, internal: &str) -> Vec<ProviderStream> {
+    let mut out = Vec::new();
+    let Some(at) = html.find("window.__P") else { return out };
+    let rest = &html[at..];
+    let Some(q1) = rest.find('"') else { return out };
+    let Some(q2) = rest[q1 + 1..].find('"') else { return out };
+    let blob = &rest[q1 + 1..q1 + 1 + q2];
+    if blob.len() < 40 {
+        return out;
+    }
+    use base64::Engine;
+    let Ok(bytes) = base64::engine::general_purpose::STANDARD.decode(blob) else {
+        return out;
+    };
+    const KEY: &[u8] = b"otaku-embed-v1";
+    let decoded: Vec<u8> = bytes.iter().enumerate()
+        .map(|(i, b)| b ^ KEY[i % KEY.len()]).collect();
+    let Ok(text) = String::from_utf8(decoded) else { return out };
+    for key in ["src", "backup_src", "download_url"] {
+        if let Some(v) = json_string_value(&text, key) {
+            let v = unescape_js(&v);
+            if v.starts_with("http")
+                && (v.contains(".m3u8") || v.contains(".mp4") || v.contains(".webm"))
+                && !out.iter().any(|x: &ProviderStream| x.url == v) {
+                out.push(ProviderStream {
+                    provider: internal.to_string(),
+                    name: "Direct".to_string(),
+                    quality: quality_of_url(&v),
+                    url: v,
+                    kind: "direct".to_string(),
+                    referer: Some(page_url.to_string()),
+                });
+            }
+        }
+    }
+    out
+}
+
+/// HiAnime (hianime.fm) server discovery, verified live 2026-12-16
+/// against Steins;Gate: the watch page itself has no player; the
+/// site's own API serves episode/list/{animeId} (data-number +
+/// data-id per episode) and episode/servers?episodeId= (server
+/// items whose data-hash is the base64 embed URL — ZokoAnime and
+/// MegaPlay sub/dub). Returns embed URLs for the extractor
+/// registry; playback still only ever happens in Mivo's player.
+async fn hianime_embeds(page_url: &str, episode: Option<i64>) -> Vec<String> {
+    let host = host_of(page_url);
+    if !host.starts_with("hianime.") {
+        return Vec::new();
+    }
+    // Anime id: trailing digits of the slug (steinsgate-872), or
+    // ?ep= already names an episode id directly.
+    let ep_param = page_url.split("?ep=").nth(1)
+        .and_then(|r| r.split('&').next())
+        .filter(|v| !v.is_empty() && v.chars().all(|c| c.is_ascii_digit()))
+        .map(|v| v.to_string());
+    let origin = {
+        let scheme = if page_url.starts_with("http://") { "http" } else { "https" };
+        let authority = page_url.split("://").nth(1).unwrap_or("")
+            .split('/').next().unwrap_or("");
+        format!("{scheme}://{authority}")
+    };
+    let episode_id = match ep_param {
+        Some(id) => Some(id),
+        None => {
+            let slug = page_url.split(['?', '#']).next().unwrap_or(page_url)
+                .trim_end_matches('/').rsplit('/').next().unwrap_or("");
+            let anime_id = slug.rsplit('-').next()
+                .filter(|v| !v.is_empty() && v.chars().all(|c| c.is_ascii_digit()))
+                .map(|v| v.to_string());
+            let Some(anime_id) = anime_id else { return Vec::new() };
+            let list_url = format!("{origin}/api/theme/episode/list/{anime_id}");
+            let Ok(body) = fetch_page_ref(&list_url, Some(page_url)).await else {
+                return Vec::new();
+            };
+            // Items: data-number="5" data-id="14553" (order varies).
+            let want = episode.unwrap_or(1);
+            let lower = body.to_ascii_lowercase();
+            let mut found: Option<String> = None;
+            let mut pos = 0usize;
+            while let Some(rel) = lower[pos..].find("data-number=") {
+                let start = pos + rel;
+                let mut seg_end = (start + 400).min(body.len());
+                while seg_end > start && !body.is_char_boundary(seg_end) {
+                    seg_end -= 1;
+                }
+                let seg = &body[start..seg_end];
+                if attr_of(seg, "data-number").and_then(|v| v.parse::<i64>().ok()) == Some(want) {
+                    found = attr_of(seg, "data-id");
+                    if found.is_some() {
+                        break;
+                    }
+                }
+                pos = start + 12;
+                if pos >= body.len() {
+                    break;
+                }
+            }
+            found
+        }
+    };
+    let Some(episode_id) = episode_id else { return Vec::new() };
+    let servers_url = format!("{origin}/api/theme/episode/servers?episodeId={episode_id}");
+    let Ok(body) = fetch_page_ref(&servers_url, Some(page_url)).await else {
+        return Vec::new();
+    };
+    // data-hash="<base64 embed url>", sub block before dub block in
+    // the markup, so document order already prefers sub.
+    let mut out: Vec<String> = Vec::new();
+    let lower = body.to_ascii_lowercase();
+    let mut pos = 0usize;
+    while let Some(rel) = lower[pos..].find("data-hash=") {
+        let start = pos + rel;
+        let mut seg_end = (start + 400).min(body.len());
+        while seg_end > start && !body.is_char_boundary(seg_end) {
+            seg_end -= 1;
+        }
+        if let Some(hash) = attr_of(&body[start..seg_end], "data-hash") {
+            if let Some(url) = b64_decode(&hash) {
+                let url = unescape_js(url.trim());
+                if url.starts_with("http") && !out.contains(&url) {
+                    out.push(url);
+                }
+            }
+        }
+        pos = start + 10;
+        if pos >= body.len() || out.len() >= 8 {
+            break;
+        }
+    }
+    out
+}
+
 async fn generic_links(
     internal: &str,
     page_url: &str,
     watch_suffixes: &[&str],
+    season: Option<i64>,
+    episode: Option<i64>,
 ) -> Result<Vec<ProviderStream>, String> {
     let mut last_err = "No player found on page".to_string();
     let mut tried: Vec<String> = Vec::new();
@@ -2758,7 +3040,22 @@ async fn generic_links(
                 let gates = gate_targets(&html, &url);
                 // AJAX-loaded servers (only the first is an iframe).
                 let ajax_embeds = ajax_server_embeds(&html, &url).await;
-                if streams.is_empty() && gates.is_empty() && ajax_embeds.is_empty() {
+                // HiAnime: servers come from its episode API, never
+                // from the watch page markup.
+                let api_embeds = hianime_embeds(&url, episode).await;
+                // Series index page: follow the wanted episode's
+                // own page (AnimeGG/GogoAnime/Arabic season pages).
+                // Only when the page itself yielded no player —
+                // a watch page with servers is never second-guessed.
+                let ep_pages = if streams.is_empty() && gates.is_empty()
+                    && ajax_embeds.is_empty() && api_embeds.is_empty() {
+                    episode.map(|ep| episode_anchor_targets(&html, &url, season, ep))
+                        .unwrap_or_default()
+                } else {
+                    Vec::new()
+                };
+                if streams.is_empty() && gates.is_empty() && ajax_embeds.is_empty()
+                    && api_embeds.is_empty() && ep_pages.is_empty() {
                     continue;
                 }
                 // Video only: every embed goes through the extractor
@@ -2787,7 +3084,14 @@ async fn generic_links(
                         targets.push(s.url.clone());
                     }
                 }
-                for t in gates.iter().chain(ajax_embeds.iter()) {
+                for t in gates.iter().chain(ajax_embeds.iter()).chain(api_embeds.iter()) {
+                    if !targets.contains(t) {
+                        targets.push(t.clone());
+                    }
+                }
+                // Episode pages go through the same extractor chain:
+                // their iframes/embeds resolve one level deeper.
+                for t in &ep_pages {
                     if !targets.contains(t) {
                         targets.push(t.clone());
                     }
@@ -3127,9 +3431,14 @@ async fn provider_search(provider: String, query: String) -> Result<Vec<Provider
 }
 
 #[tauri::command]
-async fn provider_links(provider: String, url: String) -> Result<Vec<ProviderStream>, String> {
+async fn provider_links(
+    provider: String,
+    url: String,
+    season: Option<i64>,
+    episode: Option<i64>,
+) -> Result<Vec<ProviderStream>, String> {
     let spec = spec_of(&provider).ok_or("Provider not available on desktop yet")?;
-    generic_links(spec.internal, &url, spec.watch).await
+    generic_links(spec.internal, &url, spec.watch, season, episode).await
 }
 
 /// Best-effort search for any repository extension whose icon reveals
@@ -3160,11 +3469,13 @@ async fn provider_search_ext(
 async fn provider_links_ext(
     internal: String,
     url: String,
+    season: Option<i64>,
+    episode: Option<i64>,
 ) -> Result<Vec<ProviderStream>, String> {
     if let Some(spec) = spec_of(&internal) {
-        return generic_links(spec.internal, &url, spec.watch).await;
+        return generic_links(spec.internal, &url, spec.watch, season, episode).await;
     }
-    generic_links(&internal, &url, GENERIC_WATCH).await
+    generic_links(&internal, &url, GENERIC_WATCH, season, episode).await
 }
 
 // ---------- CloudStream repository import (MegaRepo etc.) ----------
@@ -5937,6 +6248,47 @@ mod tests {
             Some("video/webm"));
         assert_eq!(effective_media_type("", &[1, 2, 3],
             "https://cdn.example/page"), None);
+    }
+
+
+    #[test]
+    fn episode_anchor_follows_series_index() {
+        // AnimeGG series page shape (Steins;Gate, live 2026-12-16):
+        // search lands on /series/steins-gate, episodes are anchors.
+        let html = r#"<a href="/steins-gate-episode-4">Episode 4</a>
+            <a href="/steins-gate-episode-5">Episode 5</a>
+            <a href="/steins-gate-episode-5#subbed">sub</a>
+            <a href="/steins-gate-episode-15">Episode 15</a>
+            <a href="/series/steins-gate">all</a>"#;
+        let out = episode_anchor_targets(html,
+            "https://www.animegg.org/series/steins-gate", Some(1), 5);
+        assert_eq!(out, vec!["https://www.animegg.org/steins-gate-episode-5"]);
+        // Wrong explicit season is rejected, bare ids never count.
+        assert_eq!(explicit_episode_number("https://hianime.fm/watch/steinsgate-872"), None);
+        assert_eq!(explicit_episode_number("https://x/watch/show?ep=5"), Some(5));
+        assert_eq!(explicit_episode_number("الحلقة 5"), Some(5));
+        assert_eq!(explicit_season_number("https://x/show-season-2-episode-5"), Some(2));
+        let s2 = r#"<a href="/show-season-2-episode-5">Episode 5</a>"#;
+        assert!(episode_anchor_targets(s2, "https://x/show", Some(1), 5).is_empty());
+        assert_eq!(episode_anchor_targets(s2, "https://x/show", Some(2), 5).len(), 1);
+    }
+
+    #[test]
+    fn zoko_config_decodes_to_direct_hls() {
+        // window.__P shape from the live ZokoAnime player: base64 of
+        // JSON XOR "otaku-embed-v1" (site's own obfuscate.js).
+        use base64::Engine;
+        let json = r#"{"src":"https://hls.example/master.m3u8?v=1","backup_src":"https://hls2.example/master.m3u8"}"#;
+        let key = b"otaku-embed-v1";
+        let xored: Vec<u8> = json.bytes().enumerate()
+            .map(|(i, b)| b ^ key[i % key.len()]).collect();
+        let blob = base64::engine::general_purpose::STANDARD.encode(xored);
+        let html = format!(r#"<script>window.__P="{blob}"</script>"#);
+        let out = zoko_streams(&html, "https://zokoanime.video/stream/mal/9253/5/sub", "HiAnime");
+        assert_eq!(out.len(), 2);
+        assert!(out[0].url.contains("master.m3u8"));
+        assert_eq!(out[0].kind, "direct");
+        assert!(zoko_streams("<html>none</html>", "https://x/", "y").is_empty());
     }
 
     #[test]

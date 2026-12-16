@@ -1080,3 +1080,26 @@ bytes and overrides generic upstream Content-Type
 (octet-stream/text/html) so playable MP4/WebM is not refused
 as unsupported-format; undecodable containers (mkv/avi/flv…)
 rank below HLS/MP4 via ORCH.formatPenalty.
+
+## v1.7.3 episode pages, HiAnime API, Zoko extraction
+
+His Steins;Gate sheet: 187 of 197 sources tried, 0 streams;
+AnimeGG/HiAnime/Reanime/MovieNestBD "matched — no playable
+stream". Root cause: season/episode never reached provider_links,
+and anime search lands on a series index page (AnimeGG
+/series/steins-gate) or a player-less watch page (HiAnime), so
+the hunt stopped before any episode page. Verified live
+2026-12-16: AnimeGG episode anchors -> /embed/<id> -> direct
+MP4; HiAnime /api/theme/episode/list/{animeId} +
+episode/servers?episodeId= -> base64 data-hash embeds
+(ZokoAnime/MegaPlay sub+dub); ZokoAnime window.__P is base64 of
+JSON XOR the site's public "otaku-embed-v1" key, src/backup_src
+are direct HLS masters (decoded for ep5). Now: season/episode
+ride every provider_links(_ext) call; generic_links follows the
+explicitly-numbered episode anchor from a player-less index
+page (wrong explicit episode/season rejected, bare ids never
+count as episodes), queries the HiAnime episode API, and
+resolve_embed decodes Zoko configs content-keyed. Reanime's own
+watch page SSR says "No streaming servers available" for this
+episode — left honest. MegaPlay getSources is encrypted (enc),
+not decoded; Zoko carries the same episode.
