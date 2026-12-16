@@ -974,3 +974,22 @@ fonts — no CSS/JS injection); invalid files change nothing and
 missing tokens fall back to Obsidian. Theme choice persists in
 localStorage settings; settings import re-validates theme fields.
 No blur/glass is added, so low-end hardware cost is a variable swap.
+
+## Season badge, honest match, derived identity (v1.6.7)
+
+The red "Season N" badge is removed from cards (season info stays
+in the caption). Match % is honest: `honestMatch` in
+`orchestrator.js` shows the affinity score itself and nothing
+below 45% (the old mapping displayed 60% for a 0.18 score); no
+match is claimed without genre metadata, for titles already in
+his signals, or on derived part cards (they share the parent id,
+so the parent's match repeated on every part). Derived parts:
+`isDerivedSeason` now requires the full identity package — own
+poster AND own trailer (≠ parent's) plus own name or banner —
+because TVMaze names ordinary seasons, so name+poster split
+normal seasons into fake derived works. Season trailers are
+learned into the season index (bounded budget, cache merged on
+read) as that proof. A derived entry/page never borrows the
+parent's trailer, overview or banner. Related works dedupe by
+title+year as well as id, so the same sequel under AniList and
+IMDb ids appears once.

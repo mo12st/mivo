@@ -772,10 +772,12 @@
     return order.map((k) => byKey.get(k));
   }
   // A season qualifies as a derived entry only with proof of its
-  // own identity package: a poster different from the parent's,
-  // plus either its own (non-generic) title — the JoJo-part case —
-  // or both its own banner and its own trailer. An ordinary new
-  // season with fresh key art alone never splits.
+  // full identity package: its own poster AND its own trailer
+  // (different from the parent's), plus its own non-generic title
+  // or its own banner. TVMaze names ordinary seasons too, so
+  // name+poster alone split normal seasons into fake derived
+  // works (his JoJo screenshot); every real part has its own
+  // trailer, so that is required proof, never assumed.
   const GENERIC_SEASON_NAME =
     /^(season|series|part|volume|chapter|cour|book)\s*\d+$/i;
   function isDerivedSeason(item, s) {
@@ -788,7 +790,7 @@
     const bannerOwn = !!s.backdrop && s.backdrop !== item.backdrop_url;
     const trailerOwn = !!s.trailer
       && s.trailer !== item.trailer_youtube_id;
-    return nameOwn || (bannerOwn && trailerOwn);
+    return trailerOwn && (nameOwn || bannerOwn);
   }
   function expandSeasonEntries(items, indexById) {
     const out = [];
@@ -813,9 +815,12 @@
           poster_url: s.poster,
           // Banner: the part's own landscape banner when known,
           // else the series backdrop — never a stretched poster.
-          backdrop_url: s.backdrop || item.backdrop_url || null,
-          trailer_youtube_id: s.trailer || item.trailer_youtube_id || null,
-          overview: s.summary || item.overview,
+          // No parent fallbacks: a derived part showing the
+          // parent's banner/trailer/overview is the glitch he
+          // reported. Its own episode still may stand in as art.
+          backdrop_url: s.backdrop || s.thumb || null,
+          trailer_youtube_id: s.trailer || null,
+          overview: s.summary || null,
           episodes: item.episodes?.length
             ? item.episodes.filter((e) => e.season === s.season) : item.episodes,
           _seasonEntry: { season: s.season, count: s.count,
@@ -846,7 +851,15 @@
     for (let i of list || []) {
       if (!i?.id || !i?.title) continue;
       i = { ...i, _relationKind: relationKind(i._relationKind) };
-      const key = String(i.id).toLowerCase();
+      // Same work under two provider ids (AniList sequel entry vs
+      // IMDb clone) must not appear twice: title+year is a second
+      // identity when both are known.
+      const titleKey = normTitle(i.title) && i.year
+        ? `t:${normTitle(i.title)}:${String(i.year).slice(0, 4)}` : null;
+      const key = [...byKey.keys()].find((k) => k === String(i.id).toLowerCase()
+        || (titleKey && byKey.get(k)._titleKey === titleKey))
+        || String(i.id).toLowerCase();
+      i = { ...i, _titleKey: titleKey };
       const prev = byKey.get(key);
       if (!prev) { byKey.set(key, { ...i }); continue; }
       // Same work from two providers: keep richer metadata and the
@@ -866,6 +879,14 @@
       .sort((a, b) => year(a) - year(b)
         || String(a.title).localeCompare(String(b.title))) }))
       .filter((g) => g.items.length);
+  }
+
+  // Honest Match %: the old mapping turned a 0.18 affinity score
+  // into "60% Match", which is misleading. The percentage is the
+  // score itself, and below 45% there is no match worth claiming.
+  function honestMatch(score) {
+    if (!Number.isFinite(score) || score < 0.45) return null;
+    return Math.min(99, Math.round(score * 100));
   }
 
   // ---------- anime vs animation ----------
@@ -2483,7 +2504,7 @@
     ANIME_LIB_STATUSES, animeLibStatus, animeMatches, sortAnime,
     seasonsOf, seasonSummary, seasonIndexEntry, isDerivedSeason,
     expandSeasonEntries, dedupeCatalogEntries, relationKind, isSeasonRelation,
-    relationGroup, groupRelatedWorks,
+    relationGroup, groupRelatedWorks, honestMatch,
     normalizeSource, dedupeSources, createRegistry,
     selectSource, PlaybackSession, DEFAULT_POLICY,
     titleMatchScore, coreTitle, huntTitleQueries, resultSlugTitle,

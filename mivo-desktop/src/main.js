@@ -2425,8 +2425,11 @@ function card(i, matchPct, o = {}) {
   if (!allowedContent(i)) return "";
   // Only a real matchFor score (52..99) may show; anything else
   // (e.g. an array index leaking in via .map(card)) is hidden.
-  if (!(matchPct >= 52 && matchPct <= 99)) matchPct = 0;
+  if (!(matchPct >= 45 && matchPct <= 99)) matchPct = 0;
   const se = i._seasonEntry || null;
+  // Derived entries share the parent id, so the parent's match
+  // would repeat identically on every part card — misleading.
+  if (se) matchPct = 0;
   let prog = latestProgress(i);
   // A season entry only carries its own season's resume point.
   if (se && prog?.label
@@ -2435,7 +2438,7 @@ function card(i, matchPct, o = {}) {
   const land = !!o.landscape;
   const landBdg = land ? `<span class="bdg">${esc(prog?.label ? prog.label.replace(/\s*·.*$/, "") : kindLabel(i))}</span>` : "";
   return `<div class="mc${land ? " lc" : ""}" tabindex="0" role="button" aria-label="${esc(settings.lang === "ar" && i.ar_title ? i.ar_title : i.title)}" data-a="open" data-id="${esc(i.id)}" data-type="${esc(i.media_type)}"${seAttr}>
-    <div class="poster">${art(i, land)}${landBdg}${se ? `<span class="season-bdg">${esc(t("season")(se.season))}</span>` : ""}${matchPct ? `<span class="match-bdg">${t("matchPct")(matchPct)}</span>` : ""}${inWatched(i.id) ? `<span class="watched-bdg">${ic("eye")}${t("watchedList")}</span>` : ""}<div class="po"><div class="top">${notIntBtn(i)}${watchedBtn(i)}</div>
+    <div class="poster">${art(i, land)}${landBdg}${matchPct ? `<span class="match-bdg">${t("matchPct")(matchPct)}</span>` : ""}${inWatched(i.id) ? `<span class="watched-bdg">${ic("eye")}${t("watchedList")}</span>` : ""}<div class="po"><div class="top">${notIntBtn(i)}${watchedBtn(i)}</div>
       <div class="mid"><button class="rb" data-a="watch" data-id="${esc(i.id)}"${seAttr} aria-label="${t("watchNow")}">${ic("play")}</button></div>
       <div class="bot"><div class="bmeta">${i.rating ? `${ic("star","f")}${esc(i.rating)}` : ""}<span>${esc(i.year || "")}</span></div>
       <div class="acts"><button class="btn p sm" data-a="watch" data-id="${esc(i.id)}"${seAttr}>${ic("play")}${t("play")}</button><button class="btn s sm ${inList(i.id) ? "on" : ""}" data-a="wl" data-id="${esc(i.id)}" aria-pressed="${inList(i.id)}">${ic(inList(i.id) ? "check" : "plus")}${inList(i.id) ? t("inLib") : t("addLib")}</button></div></div></div>${progressBar(prog)}</div>
@@ -2771,11 +2774,14 @@ function affinity() {
 // Match %: weighted mean of the candidate's normalized affinities
 // over the components the candidate actually has metadata for
 // (genre .45, cast .18, era .15, country .12, director .05, type
-// .05), mapped 0..1 -> 52..99%. Below a 0.18 affinity score there
-// is no honest match to claim, so no badge is shown.
+// .05). The shown percentage is the score itself (ORCH.honestMatch);
+// the old 52..99 mapping claimed 60% for a 0.18 score. No genre
+// metadata or a title already in his signals = no match claim.
 function matchFor(item, aff) {
   if (!aff?.ready || !item) return null;
+  if (aff.sig?.has(normHistId(item.id))) return null;
   const i = enrich(aff.idx, item);
+  if (!i.genres?.length) return null;
   const parts = [];
   const avg = (vals) => vals.reduce((a, b) => a + b, 0) / vals.length;
   if (i.genres?.length) parts.push([0.45,
@@ -2797,8 +2803,9 @@ function matchFor(item, aff) {
       ? avg(i.cast.slice(0, 5).map((c) => aff.neg.cast.get(c.trim().toLowerCase())?.norm || 0)) : 0;
     score -= 0.3 * negGenre + 0.15 * negCast;
   }
-  if (score < 0.18) return null;
-  return { score, pct: Math.round(52 + 47 * score) };
+  const pct = ORCH?.honestMatch ? ORCH.honestMatch(score)
+    : (score >= 0.45 ? Math.min(99, Math.round(score * 100)) : null);
+  return pct ? { score, pct } : null;
 }
 
 function topPicks(aff, exclude, limit = 14) {
@@ -4911,9 +4918,15 @@ const seasonTitleOf = (item, season) => season === 0
 // series are indexed.
 function seasonIndex() {
   const raw = store("mivo-season-index", {});
+  const trailers = store("mivo-season-trailers", {});
   const out = {};
   for (const [id, v] of Object.entries(raw || {}))
-    if (Array.isArray(v?.seasons) && v.seasons.length) out[id] = v.seasons;
+    if (Array.isArray(v?.seasons) && v.seasons.length)
+      // A season's own trailer, learned on its page, is part of
+      // its identity package — merge it so derived classification
+      // uses real proof instead of name+poster alone.
+      out[id] = v.seasons.map((s) => s.trailer ? s
+        : { ...s, trailer: trailers[id + "|S" + s.season] || null });
   return out;
 }
 function recordSeasonIndex(item) {
@@ -4946,10 +4959,17 @@ function recordSeasonIndex(item) {
 // artwork and summaries keyed by IMDb id. Learned once per series
 // into the season index; failure leaves the parent poster fallback.
 const seasonArtTried = new Set();
+let seasonTrailerBudget = 24;
 async function enrichSeasonArt(item) {
   if (!item || !/^tt\d+$/.test(item.id) || seasonArtTried.has(item.id)) return false;
   const raw = store("mivo-season-index", {});
-  if (raw[item.id]?.artAt) { seasonArtTried.add(item.id); return false; }
+  // Already art-learned series still need own-trailer proof for
+  // named seasons (pre-1.6.7 indexes have none), so only skip
+  // when no candidate is missing its trailer.
+  const needsTrailer = (raw[item.id]?.seasons || []).some((x) =>
+    x.season > 0 && x.poster && x.name && !x.trailer
+    && !store("mivo-season-trailers", {})[item.id + "|S" + x.season]);
+  if (raw[item.id]?.artAt && !needsTrailer) { seasonArtTried.add(item.id); return false; }
   seasonArtTried.add(item.id);
   try {
     const show = await malFetchJson("https://api.tvmaze.com/lookup/shows?imdb=" + item.id);
@@ -4972,6 +4992,22 @@ async function enrichSeasonArt(item) {
     }
     cur[item.id] = { seasons, at: Date.now(), artAt: Date.now() };
     try { localStorage.setItem("mivo-season-index", JSON.stringify(cur)); } catch { /* best-effort */ }
+    // Identity proof: a named season with its own poster only
+    // becomes a derived entry once its OWN trailer is found.
+    // Bounded per session so background learning stays light.
+    for (const s of seasons) {
+      if (seasonTrailerBudget <= 0) break;
+      if (!(s.season > 0) || s.trailer || !s.poster || !s.name
+          || /^(season|series|part|volume|chapter|cour|book)\s*\d+$/i.test(s.name)) continue;
+      seasonTrailerBudget--;
+      const tid = await seasonTrailerFor(item, s.season, s.name);
+      if (tid && tid !== item.trailer_youtube_id) { s.trailer = tid; changed = true; }
+    }
+    if (changed) {
+      const again = store("mivo-season-index", {});
+      if (again[item.id]) { again[item.id].seasons = seasons;
+        try { localStorage.setItem("mivo-season-index", JSON.stringify(again)); } catch { /* best-effort */ } }
+    }
     return changed;
   } catch { return false; }
 }
@@ -4990,6 +5026,10 @@ async function seasonTrailerFor(item, season, name) {
       { title: item.title, season, name: name || null }), 9000);
     if (!id) return null;
     cache[key] = id;
+    const idx = store("mivo-season-index", {});
+    const row = (idx[item.id]?.seasons || []).find((x) => x.season === season);
+    if (row && row.trailer !== id) { row.trailer = id;
+      try { localStorage.setItem("mivo-season-index", JSON.stringify(idx)); } catch { /* best-effort */ } }
     const keys = Object.keys(cache);
     if (keys.length > 120) for (const k of keys.slice(0, keys.length - 120)) delete cache[k];
     try { localStorage.setItem("mivo-season-trailers", JSON.stringify(cache)); } catch { /* quota */ }
@@ -5021,8 +5061,10 @@ async function learnSeasonsFor(items, cap = 16) {
   const want = [];
   for (const i of items || []) {
     if (want.length >= Math.min(cap, seasonLearnBudget)) break;
+    const unproven = (known[i?.id] || []).some((x) => x.season > 0
+      && x.poster && x.name && !x.trailer);
     if (!i || !allowedContent(i) || i.media_type !== "series" || !/^tt\d+$/.test(i.id)
-        || known[i.id] || seasonLearnTried.has(i.id)
+        || (known[i.id] && !unproven) || seasonLearnTried.has(i.id)
         || seasonsOf(i).length > 1) continue;
     seasonLearnTried.add(i.id); want.push(i);
   }
@@ -5037,6 +5079,7 @@ async function learnSeasonsFor(items, cap = 16) {
         if (!allowedContent(det)) continue;
         if (det?.episodes?.length) { recordSeasonIndex(det); learned = true;
           if (await enrichSeasonArt(det)) learned = true; }
+        else if (await enrichSeasonArt(i)) learned = true;
       } catch { /* stays one entry */ }
     }
   };
@@ -5185,10 +5228,12 @@ function vSeasonPage() {
   const seasonItem = { ...item,
     title: meta?.name || `${item.title} · ${t("season")(season)}`,
     poster_url: meta?.poster || item.poster_url,
-    backdrop_url: meta?.backdrop || item.backdrop_url || null,
-    overview: meta?.summary || item.overview };
+    backdrop_url: meta?.backdrop || st.thumb?.thumbnail_url || null,
+    overview: meta?.summary || null };
   const cachedTrailer = store("mivo-season-trailers", {})[item.id + "|S" + season] || null;
-  const trailerId = cachedTrailer || item.trailer_youtube_id || null;
+  // Own trailer only: falling back to the parent series trailer
+  // on a derived part page is exactly the reported glitch.
+  const trailerId = cachedTrailer || meta?.trailer || null;
   const otherSeasons = seasons.filter((n) => n !== season
     && ORCH?.isDerivedSeason?.(item, seasonMetaOf(item, n)));
   return `<div class="vin season-page">
@@ -5208,7 +5253,7 @@ function vSeasonPage() {
         ${seasonItem.overview ? `<p class="season-ov">${esc(seasonItem.overview)}</p>` : ""}
         ${st.watched ? `<div class="season-bar wide"><i style="width:${pct}%"></i></div>` : ""}
         <div class="acts"><button class="btn p lg" data-a="watch" data-id="${esc(item.id)}"${playEp}>${ic("play")}${playLabel}</button>
-        <span id="season-trailer-slot">${trailerId ? `<button class="btn s lg" data-a="season-trailer" data-yt="${esc(trailerId)}">${ic("film")}${cachedTrailer ? t("seasonTrailer") : t("watchTrailer")}</button>` : ""}</span>
+        <span id="season-trailer-slot">${trailerId ? `<button class="btn s lg" data-a="season-trailer" data-yt="${esc(trailerId)}">${ic("film")}${t("seasonTrailer")}</button>` : ""}</span>
         ${statusSelectHtml(item)}
         <button class="btn s lg" data-a="dl-season">${ic("download")}${t("dlSeasonBtn")}</button>
         <button class="rb ${inFavs(item.id) ? "on" : ""}" style="width:52px;height:52px;background:rgba(255,255,255,.09)" data-a="fav" data-id="${esc(item.id)}" aria-label="${t("favorite")}" aria-pressed="${inFavs(item.id)}">${ic("heart")}</button>
@@ -5226,7 +5271,7 @@ function vSeasonPage() {
     ${(trailerId || isLikelyAnime(item)) ? `<div class="sec" id="sec-tr"><h3>${t("trailersExtras")}</h3>
       <div class="car">${trailerId ? `<button class="tc" data-a="season-trailer" data-yt="${esc(trailerId)}">
         <span class="tth">${art(seasonItem, true)}<span class="pl2">${ic("play")}</span></span>
-        <span class="cap"><b>${cachedTrailer ? t("seasonTrailer") : t("trailer")}</b><span>${esc(seasonItem.title)}</span></span></button>` : `<span id="season-trailer-sec"></span>`}${isLikelyAnime(item) ? `<span class="src-note" id="themes-loading">${t("loadingThemes")}</span>` : ""}</div></div>` : `<div id="season-trailer-sec"></div>`}
+        <span class="cap"><b>${t("seasonTrailer")}</b><span>${esc(seasonItem.title)}</span></span></button>` : `<span id="season-trailer-sec"></span>`}${isLikelyAnime(item) ? `<span class="src-note" id="themes-loading">${t("loadingThemes")}</span>` : ""}</div></div>` : `<div id="season-trailer-sec"></div>`}
     <div class="sec" id="sec-cast"><h3>${t("castCrew")}</h3>
       <div id="cast-list"><span class="src-note">${t("loadingCharacters")}</span></div></div>
     ${otherSeasons.length ? `<div class="sec" id="sec-seasons"><h3>${t("seasons")}</h3>
@@ -5237,7 +5282,7 @@ function vSeasonPage() {
           poster_url: m?.poster || item.poster_url };
         return `<div class="rel-card" tabindex="0" role="button" data-a="season-page" data-k="${n}"
           aria-label="${esc(cardItem.title)}">
-          <span class="rel-th">${art(cardItem)}<span class="rel-bdg">${esc(t("season")(n))}</span></span>
+          <span class="rel-th">${art(cardItem)}</span>
           <span class="rel-tx"><b>${esc(cardItem.title)}</b>
           <small>${[m?.year, m?.count ? t("episodesCount")(m.count) : null].filter(Boolean).join(" · ")}</small>
           <small class="seq-line">${esc(n > 0 && prev !== null ? t("sequelToSeason")(prev) : t("originalSeason"))}</small></span></div>`;
@@ -5263,7 +5308,7 @@ async function loadSeasonExtras() {
     const meta = seasonMetaOf(item, season);
     const seasonItem = { ...item, title: meta?.name || `${item.title} · ${t("season")(season)}`,
       poster_url: meta?.poster || item.poster_url,
-      backdrop_url: meta?.backdrop || item.backdrop_url || null };
+      backdrop_url: meta?.backdrop || meta?.thumb || null };
     const card = `<button class="tc" data-a="season-trailer" data-yt="${esc(id)}">
         <span class="tth">${art(seasonItem, true)}<span class="pl2">${ic("play")}</span></span>
         <span class="cap"><b>${t("seasonTrailer")}</b><span>${esc(seasonItem.title)}</span></span></button>`;

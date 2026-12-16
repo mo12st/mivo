@@ -122,9 +122,17 @@ test("derived parts: only a named part with own identity qualifies", () => {
   const jojo = { id: "tt1", title: "JoJo's Bizarre Adventure",
     media_type: "series", poster_url: "parent.jpg",
     backdrop_url: "parent-bg.jpg", trailer_youtube_id: "seriesTr" };
-  // Named part + own poster (Stone Ocean case): derived.
+  // Named part + own poster + own trailer (Stone Ocean): derived.
   assert.equal(O.isDerivedSeason(jojo,
-    { season: 5, name: "Stone Ocean", poster: "stone.jpg" }), true);
+    { season: 5, name: "Stone Ocean", poster: "stone.jpg",
+      trailer: "stoneTr" }), true);
+  // Name+poster alone (TVMaze names ordinary seasons): NOT derived.
+  assert.equal(O.isDerivedSeason(jojo,
+    { season: 5, name: "Stone Ocean", poster: "stone.jpg" }), false);
+  // Parent's trailer is not the part's own trailer.
+  assert.equal(O.isDerivedSeason(jojo,
+    { season: 5, name: "Stone Ocean", poster: "stone.jpg",
+      trailer: "seriesTr" }), false);
   // Ordinary season, fresh poster only (Rick and Morty S8): no.
   assert.equal(O.isDerivedSeason(jojo,
     { season: 8, name: null, poster: "s8.jpg" }), false);
@@ -187,7 +195,7 @@ test("derived parts: parent stays, named part added beside it", () => {
   // canonical id, sequel-of-previous-season label data.
   const index = { tt1: O.seasonIndexEntry(eps).map((x) => x.season === 5
     ? { ...x, name: "Stone Ocean", poster: "stone.jpg",
-        summary: "Jolyne's story" } : x) };
+        trailer: "stoneTr", summary: "Jolyne's story" } : x) };
   const out = O.expandSeasonEntries([show, show, movie], index);
   assert.equal(out.length, 3);
   assert.equal(out[0], show);
