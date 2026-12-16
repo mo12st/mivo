@@ -24,7 +24,8 @@ test("shell follows theme; no hardcoded black frame in layer", () => {
   assert.doesNotMatch(layer, /backdrop-filter/);
   // v1.8.26 item 7 deliberate exception: soft-hero blur only.
   assert.deepEqual(layer.match(/[^\n]*blur\([^\n]*/g) || [],
-    [".art.soft-hero img{filter:blur(18px) brightness(.72);transform:scale(1.12)}"]);
+    [".art.soft-hero img{filter:blur(18px) brightness(.72);transform:scale(1.12)}",
+     ".er .tx p.spo{filter:blur(3px)!important;width:fit-content;max-width:100%}"]);
 });
 
 test("his corrections preserved: pill, posters, no sidebar revival", () => {
@@ -40,9 +41,9 @@ test("one control/popover family + small-window + reduced motion", () => {
   assert.match(layer, /prefers-reduced-motion:reduce/);
 });
 
-test("version is 1.8.29 everywhere", () => {
-  assert.strictEqual(JSON.parse(read("package.json")).version, "1.8.29");
+test("version is 1.8.30 everywhere", () => {
+  assert.strictEqual(JSON.parse(read("package.json")).version, "1.8.30");
   assert.strictEqual(
-    JSON.parse(read("src-tauri/tauri.conf.json")).version, "1.8.29");
-  assert.match(read("src-tauri/Cargo.toml"), /^version = "1\.8\.29"$/m);
+    JSON.parse(read("src-tauri/tauri.conf.json")).version, "1.8.30");
+  assert.match(read("src-tauri/Cargo.toml"), /^version = "1\.8\.30"$/m);
 });

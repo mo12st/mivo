@@ -42,7 +42,8 @@ test("neon shell CSS: centred pill, expanded active, full-bleed hero", () => {
   assert.ok(!/backdrop-filter/.test(block), "no backdrop blur");
   // v1.8.26 item 7: soft-hero blur is the only filter blur.
   assert.deepEqual(block.match(/[^\n]*filter:blur[^\n]*/g) || [],
-    [".art.soft-hero img{filter:blur(18px) brightness(.72);transform:scale(1.12)}"]);
+    [".art.soft-hero img{filter:blur(18px) brightness(.72);transform:scale(1.12)}",
+     ".er .tx p.spo{filter:blur(3px)!important;width:fit-content;max-width:100%}"]);
   assert.ok(html.includes("border-radius:99px"), "critical CSS paints the pill");
   assert.ok(!html.includes("width:248px"), "critical CSS has no sidebar");
 });

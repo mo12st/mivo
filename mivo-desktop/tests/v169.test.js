@@ -24,7 +24,7 @@ test("pill is browsing-only, profile menu carries the rest", () => {
   const menu = navDecl.slice(navDecl.indexOf("const PROFILE_MENU"));
   // Profile itself first, then exactly the sections he circled.
   assert.deepEqual([...menu.matchAll(/\["(\w+)",/g)].map((m) => m[1]),
-    ["profile", "history", "taste", "downloads", "extensions", "settings"]);
+    ["profile", "history", "taste", "wrapped", "downloads", "extensions", "settings"]);
 });
 
 test("avatar toggles the menu, items navigate, menu closes", () => {
@@ -55,5 +55,6 @@ test("downloads badge survives the move, brand cannot be overlapped", () => {
   assert.ok(block.includes("@media(max-width:1240px){#top .wordmark{display:none}}"));
   assert.ok(!/backdrop-filter/.test(block), "no backdrop blur");
   assert.deepEqual(block.match(/[^\n]*filter:blur[^\n]*/g) || [],
-    [".art.soft-hero img{filter:blur(18px) brightness(.72);transform:scale(1.12)}"]);
+    [".art.soft-hero img{filter:blur(18px) brightness(.72);transform:scale(1.12)}",
+     ".er .tx p.spo{filter:blur(3px)!important;width:fit-content;max-width:100%}"]);
 });

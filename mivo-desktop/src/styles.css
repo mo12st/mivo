@@ -1954,3 +1954,51 @@ h1.title-fx{background:linear-gradient(180deg,var(--text) 52%,color-mix(in srgb,
 .trailer-preview{position:absolute;inset-inline:0;top:50%;transform:translateY(-50%);height:37.5%;z-index:3;overflow:hidden;pointer-events:none;background:#000}
 .trailer-preview iframe{position:absolute;inset:0;width:100%;height:100%;border:0;pointer-events:none}
 .mc .poster{position:relative}
+
+/* ---- v1.8.30 visual-broken report pass ----
+   Measured on 1.8.26; aspect-ratio strips (spot thumbs, episode
+   stills) and the empty hero were already fixed in 1.8.28. This
+   layer fixes what remained. Transform/opacity only, no new
+   blur except softening the existing spoiler blur. */
+/* Card titles: two lines, never one clipped line; descenders
+   (g/y) get room, rows stay aligned via the reserved height. */
+.cap b,.tc .cap b{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;white-space:normal;overflow:hidden;text-overflow:ellipsis;line-height:1.35;min-height:2.7em;padding-bottom:2px}
+.cap span,.tc .cap span{font-size:13px}
+.po .bgenres{font-size:12px}
+/* Rails: first card aligns with the section title, and the
+   trailing edge fades so a cut card reads as "more", not broken. */
+.vin-home .car,.vin-library .car{padding-inline:var(--vpx);scroll-padding-inline:var(--vpx)}
+.car-wrap::after{content:"";position:absolute;top:0;bottom:0;inset-inline-end:0;width:56px;pointer-events:none;background:linear-gradient(to left,var(--bg),transparent);z-index:5}
+[dir="rtl"] .car-wrap::after{background:linear-gradient(to right,var(--bg),transparent)}
+/* One Play action everywhere: ivory fill, red glyph, same radius
+   on Home hero and Details (was red pill vs white rounded). */
+.spot-hero .acts .btn.lg{border-radius:14px}
+.spot-hero .acts .btn.p{background:var(--text);color:#141416;box-shadow:0 12px 30px rgba(0,0,0,.4)}
+.spot-hero .acts .btn.p svg{color:var(--red)}
+.spot-hero .acts .btn.p:hover{background:#fff;box-shadow:0 14px 34px rgba(0,0,0,.45)}
+.dinfo .acts .btn.lg{border-radius:14px}
+/* Preparation dot: a ringed badge on the corner, not a stain
+   glued to the white button edge. */
+.btn[data-prep].prep-ready::after,.btn[data-prep].prep-preparing::after{top:-4px;inset-inline-end:-4px;width:10px;height:10px;border:2px solid var(--bg);box-sizing:content-box}
+/* Trailers & Extras: no dead band between heading and cards. */
+#sec-tr .car{padding-top:2px;margin-top:0}
+/* Readiness line: one type treatment for state/dub/subs. */
+.ready-line b{font-weight:600;font-size:13px}
+.ready-chip{font-size:13px}
+/* Spoiler blur: readable-as-blurred text, not a grey blob wider
+   than the words. */
+.er .tx p.spo{filter:blur(3px)!important;width:fit-content;max-width:100%}
+/* Discover/Anime filters: view toggle stays with Reset on the
+   same row; genre chips fade at the cut edge. */
+.fr .seg{flex:none}
+.fr .btn[data-a="reset"]{margin-inline-start:auto}
+.fr .ch{mask-image:linear-gradient(to right,#000 94%,transparent)}
+[dir="rtl"] .fr .ch{mask-image:linear-gradient(to left,#000 94%,transparent)}
+/* Settings: centred column, restore aligned to the panel edge. */
+.set{max-width:1140px;margin-inline:auto}
+.spn{max-width:880px}
+.set-restore{margin-top:12px}
+/* Arabic meta: isolate bidi runs so year/runtime/genres do not
+   scramble; tabular numerals everywhere in meta lines. */
+[dir="rtl"] .cap span,[dir="rtl"] .meta{unicode-bidi:isolate}
+.cap span,.meta{font-variant-numeric:tabular-nums}

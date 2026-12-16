@@ -1997,7 +1997,7 @@ const ratingNum = (i) => parseFloat(i.rating) || 0;
 // Taste DNA, Downloads, Extensions and Settings moved into the
 // profile menu (renderTop), next to Profile itself.
 const NAV = [["home","home"],["discover","compass"],["movies","film"],["tv","tv"],["anime","spark"],["animation","layers"],["library","library"]];
-const PROFILE_MENU = [["profile","user"],["history","clock"],["taste","dna"],["downloads","download"],["extensions","puzzle"],["settings","settings"]];
+const PROFILE_MENU = [["profile","user"],["history","clock"],["taste","dna"],["wrapped","spark"],["downloads","download"],["extensions","puzzle"],["settings","settings"]];
 let profMenuOpen = false;
 const activeDownloadCount = () => visibleDownloads()
   .filter((d) => d.status === "downloading" || d.status === "queued").length;
@@ -2241,7 +2241,10 @@ const artCandidates = (i, backdrop) => {
       for (const size of ["small", "medium"])
         push(`https://images.metahub.space/${kind}/${size}/${tt}/img`);
   }
-  return out;
+  // v1.8.30: Egyptian catalogue titles have no poster/small on
+  // metahub (measured 404 per card) — medium is their first size.
+  return i.country === "Egypt"
+    ? out.filter((u) => !/\/poster\/small\//.test(u)) : out;
 };
 // Inline onerror target: try the next candidate, else drop the <img>
 // so the placeholder shows (logo: reveal the text title instead).
@@ -2472,16 +2475,22 @@ const bannerArt = (i) => {
     const html = art(i, true, true);
     return soft ? html.replace('class="art"', 'class="art soft-hero"') : html;
   }
-  const rest = cands.filter((u) => u !== small && u !== big);
+  // v1.8.30: metahub background/medium is 1280px — stretched
+  // 1.13x across a 1440 window (1.5x at 1920). The details banner
+  // upgrades to background/large (1920); medium stays in the
+  // fallback chain if large 404s. Small still paints first.
+  const bigLarge = /\/background\/medium\//.test(big)
+    ? big.replace("/background/medium/", "/background/large/") : big;
+  const rest = cands.filter((u) => u !== small && u !== bigLarge);
   const img = (src, cls, fb) => `<img class="deferred-art ${cls}${artKnown.has(src) ? " ok" : ""}" loading="eager" decoding="async" fetchpriority="${cls === "banner-big" ? "low" : "high"}" data-priority="1" alt="" src="${esc(src)}" data-fallbacks="${esc(JSON.stringify(fb))}">`;
-  if (artKnown.has(big))
-    return `<div class="art banner-art">${ph}${img(big, "banner-big", rest)}</div>`;
+  if (artKnown.has(bigLarge))
+    return `<div class="art banner-art">${ph}${img(bigLarge, "banner-big", rest)}</div>`;
   // Big (520-720KB) no longer starts in parallel: it starved the
   // poster, logo and episode stills on his line. It starts the
   // moment the small banner paints (artOk), if small fails
   // (imgFallback), or after 2.5s if small stalls — the small
   // backdrop is on screen first either way, then it sharpens.
-  const bigImg = `<img class="deferred-art banner-big" loading="eager" decoding="async" fetchpriority="low" data-priority="1" alt="" data-src="${esc(big)}" data-fallbacks="${esc(JSON.stringify(rest))}">`;
+  const bigImg = `<img class="deferred-art banner-big" loading="eager" decoding="async" fetchpriority="low" data-priority="1" alt="" data-src="${esc(bigLarge)}" data-fallbacks="${esc(JSON.stringify(rest))}">`;
   return `<div class="art banner-art">${ph}${img(small, "banner-small", [])}${bigImg}</div>`;
 }
 function startBannerBig(fromEl) {
@@ -2634,8 +2643,8 @@ function card(i, matchPct, o = {}) {
       <div class="acts"><button class="btn p sm" data-a="watch" data-id="${esc(i.id)}"${seAttr}>${ic("play")}${t("play")}</button><button class="btn s sm ${inList(i.id) ? "on" : ""}" data-a="wl" data-id="${esc(i.id)}" aria-pressed="${inList(i.id)}">${ic(inList(i.id) ? "check" : "plus")}${inList(i.id) ? t("inLib") : t("addLib")}</button></div></div></div>${progressBar(prog)}</div>
     <div class="cap"><b title="${esc(settings.lang === "ar" && i.ar_title ? i.ar_title : i.title)}">${esc(settings.lang === "ar" && i.ar_title ? i.ar_title : i.title)}</b>${se ? `<small class="seq-line">${esc(se.relationKind === "sequel" && se.sequelOfSeason ? t("sequelToSeason")(se.sequelOfSeason) : t("originalSeason"))}</small>` : ""}<span>${prog
       ? `${t("resume")}${prog.label ? " · " + esc(prog.label) : ""} · ${fmtTime(prog.pos)}${prog.dur ? " · " + t("timeLeft")(fmtTime(Math.max(0, prog.dur - prog.pos))) : ""}`
-      : se ? `${esc(i.year || "")} · ${esc(t("season")(se.season))}${se.count ? " · " + t("episodesCount")(se.count) : ""}`
-      : `${esc(i.year || "")} · ${kindLabel(i)}`}</span></div></div>`;
+      : se ? [i.year, t("season")(se.season), se.count ? t("episodesCount")(se.count) : ""].filter(Boolean).map(esc).join(" · ")
+      : [i.year, kindLabel(i)].filter(Boolean).map(esc).join(" · ")}</span></div></div>`;
 }
 // Scene bookmark card (Library + Details): frame, moment, note.
 function bookmarkCard(b) {
@@ -4046,7 +4055,7 @@ function paintResults() {
   // Searching must find Not-Interested titles too (that is how you
   // un-hide them); browse still hides them.
   const entries = catalogEntries(uniqItems(D.q.trim() ? a : hideNotInt(a)));
-  $("#rc").textContent = t("titles")(entries.length);
+  $("#rc").textContent = entries.length ? t("titles")(entries.length) : "";
   // Query typed but its search has not landed yet: show the loader, not
   // a false "no titles match" (EXP.done may still be set from the
   // previous search/catalogue).

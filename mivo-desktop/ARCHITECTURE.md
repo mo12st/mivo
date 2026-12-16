@@ -2077,3 +2077,29 @@ remaining items land here, reimplemented against current main:
 - Metahub poster (small/medium) is the last real image candidate
   behind a failing AniList CDN; derived/season entries still
   never construct from a parent tt id.
+
+## v1.8.30 — visual-broken report pass
+
+Report measured on v1.8.26 (89 titles, 12 screens, ar/en). The
+aspect-ratio strips (hero thumbnails 196x10, episode stills
+196x0) and the empty hero were already fixed in v1.8.28 and are
+guarded by tests. Remaining fixes: details banner upgrades to
+metahub `background/large` (1920) instead of stretching the
+1280 medium (medium stays fallback, small still paints first);
+Bricolage Grotesque is actually loaded from Google Fonts (it was
+named in CSS only); card titles clamp to two lines with reserved
+height; Home hero Play matches Details (ivory, red glyph, 14px
+radius); preparation dot is a ringed corner badge; Trailers &
+Extras dead band removed; card meta drops the dangling separator
+when the year is missing; Egyptian titles never request the
+404 `poster/small`; empty search hides the "0 titles" counter;
+Wrapped joins the profile menu so it has a nav state; settings
+column is centred with restore aligned to the panel; spoiler
+blur softened to 3px at fit-content width; rail trailing edge
+fades and first card aligns with the section title; filter view
+toggle stays with Reset and genre chips fade at the cut; Arabic
+meta lines are bidi-isolated. Not done: Arabic-Indic numerals
+(latin numerals are normal in Egyptian UI), per-screen empty
+state redesign, Egyptian episode stills (no source data — the
+E7 placeholder stays honest), radii/font-size token audit beyond
+the measured offenders.
