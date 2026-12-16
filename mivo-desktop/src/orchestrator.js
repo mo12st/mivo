@@ -1063,6 +1063,41 @@
     };
   }
 
+  // Time-to-first-frame instrumentation (v1.4.7): the nine stages
+  // from click to first rendered frame. First mark wins (a late
+  // duplicate event from a previous attempt must not move a stage),
+  // unknown stages are ignored, and report() names the largest gap
+  // so the bottleneck is measured, not guessed.
+  const TTFF_STAGES = ["click", "discoveryStart", "firstProvider",
+    "firstStream", "candidateSelected", "playerInit",
+    "manifestParsed", "firstSegment", "firstFrame"];
+  function createPlaybackTiming(now = () => Date.now()) {
+    const marks = {};
+    return {
+      mark(stage, at) {
+        if (!TTFF_STAGES.includes(stage) || marks[stage] != null)
+          return false;
+        marks[stage] = at != null ? at : now();
+        return true;
+      },
+      get(stage) { return marks[stage] ?? null; },
+      report() {
+        const present = TTFF_STAGES.filter((x) => marks[x] != null);
+        const gaps = {};
+        let largest = null;
+        for (let i = 1; i < present.length; i++) {
+          const gap = Math.max(0, marks[present[i]] - marks[present[i - 1]]);
+          gaps[present[i - 1] + "->" + present[i]] = gap;
+          if (!largest || gap > largest.ms)
+            largest = { stage: present[i - 1] + "->" + present[i], ms: gap };
+        }
+        const total = marks.click != null && marks.firstFrame != null
+          ? Math.max(0, marks.firstFrame - marks.click) : null;
+        return { marks: { ...marks }, gaps, largest, total };
+      },
+    };
+  }
+
   return { canonicalMediaId, canonicalEpisodeId, dedupeMedia,
     animationKind, isAnimeWork, isAnimationWork, isAnimatedWork, navPush,
     ANIME_LIB_STATUSES, animeLibStatus, animeMatches, sortAnime,
@@ -1078,5 +1113,6 @@
     createLazyScriptLoader, scrubGoogleAccount, createSingleFlight,
     sourceIdentity, canonicalServerLabel, canonicalServerKey,
     mergeServerStats, decideHlsRecovery, stallTimeoutMs,
-    clampSeekTarget, audioTrackIndexForLang };
+    clampSeekTarget, audioTrackIndexForLang,
+    TTFF_STAGES, createPlaybackTiming };
 });

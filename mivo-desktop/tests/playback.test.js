@@ -161,3 +161,34 @@ test("quality/audio dimensions: health cannot bury 1080p, dub wins, verified win
   assert.equal(claimed.qualityVerified, true);
   assert.equal(claimed.seekable, null);
 });
+
+test("TTFF timing: nine stages, first mark wins, largest gap named", () => {
+  let now = 1000;
+  const t = O.createPlaybackTiming(() => now);
+  for (const [stage, at] of [["click", 1000], ["discoveryStart", 1010],
+      ["firstProvider", 1400], ["firstStream", 1650],
+      ["candidateSelected", 1690], ["playerInit", 1720],
+      ["manifestParsed", 2100], ["firstSegment", 2600],
+      ["firstFrame", 2750]])
+    assert.equal(t.mark(stage, at), true);
+  // Late duplicate / stale event cannot move a stage; unknown ignored.
+  assert.equal(t.mark("firstFrame", 9999), false);
+  assert.equal(t.mark("bogus", 1000), false);
+  const r = t.report();
+  assert.equal(r.total, 1750);
+  assert.equal(r.gaps["manifestParsed->firstSegment"], 500);
+  assert.deepEqual(r.largest,
+    { stage: "manifestParsed->firstSegment", ms: 500 });
+});
+
+test("TTFF timing: cached play reports near-zero discovery gaps", () => {
+  const t = O.createPlaybackTiming(() => 5000);
+  t.mark("click"); t.mark("discoveryStart");
+  t.mark("firstProvider"); t.mark("firstStream");
+  t.mark("candidateSelected", 5010); t.mark("playerInit", 5030);
+  t.mark("firstSegment", 5400); t.mark("firstFrame", 5520);
+  const r = t.report();
+  assert.equal(r.total, 520);
+  assert.equal(r.gaps["click->discoveryStart"], 0);
+  assert.equal(r.largest.stage, "playerInit->firstSegment");
+});

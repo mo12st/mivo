@@ -507,3 +507,33 @@ HLS segment downloads remain sequential.
   until a manifest/frame proves them; HLS recovery adds up to
   ~2.4s before failover on a truly dead network path; reputation
   is local per host+label, not per title.
+
+## v1.4.7 — near-instant playback + TTFF instrumentation
+- Audit first: discovery already races first-playable (40ms grace,
+  800ms dub cap), candidates stream into a shared queue, late
+  results publish behind playback, cache/prefetch reuse, expired
+  URLs get one fresh hunt. Remaining blocking ops before the
+  video source: openPlayer awaited a cold HLS script load before
+  painting the player shell, and recordHistory wrote localStorage
+  synchronously on the Play path.
+- Fixes: player shell paints immediately, HLS engine attaches in
+  parallel when the local script lands (honest failover if it
+  never does); history write deferred to idle; HLS startLevel 0
+  (smallest rendition = fastest first segment, ABR climbs,
+  quality-floor guard unchanged).
+- Instrumentation (mandatory stages): click, discoveryStart,
+  firstProvider, firstStream, candidateSelected, playerInit,
+  manifestParsed, firstSegment (FRAG_LOADED / loadeddata),
+  firstFrame (requestVideoFrameCallback, playing fallback).
+  Pure createPlaybackTiming in orchestrator.js (first mark wins,
+  largest gap named); one `ttff total=… source=cold|prefetch|
+  cache|persisted-cache gaps… largest=…` line to crash.log per
+  Play, last 20 in localStorage mivo-ttff.
+- Before/after: no real-session measurement exists yet — the
+  instrumentation IS the measurement; do not claim 2-3s until
+  crash.log ttff lines from his machine prove it. Removed
+  waits are bounded: cold HLS load (script parse) off the shell
+  path, history write off the Play path, first segment at the
+  smallest rendition instead of the 1.2Mbps-estimate pick.
+- Tests: 2 TTFF tests in tests/playback.test.js; npm test 62/62.
+  No Rust changed; CI build is compile proof.

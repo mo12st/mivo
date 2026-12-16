@@ -66,6 +66,33 @@ const phase = (name, fn) => {
   finally { phaseLog(`${name} ${Math.round(performance.now() - t0)}ms`); }
 };
 const yieldMain = () => new Promise((r) => setTimeout(r, 0));
+// TTFF instrumentation (v1.4.7): one timing per Play, nine stages
+// click -> first rendered frame, logged to crash.log at first
+// frame with the largest gap named. Last 20 kept locally so the
+// bottleneck is measured on his machine, not claimed.
+let lastTtff = null;
+function newPlayTiming(source) {
+  const timing = ORCH?.createPlaybackTiming
+    ? ORCH.createPlaybackTiming(() => performance.now()) : null;
+  if (timing) { timing.source = source; timing.mark("click"); }
+  return timing;
+}
+function finishPlayTiming(timing) {
+  if (!timing || timing.reported) return;
+  timing.reported = true;
+  const r = timing.report();
+  lastTtff = { ...r, source: timing.source || "cold", at: Date.now() };
+  phaseLog(`ttff total=${r.total}ms source=${lastTtff.source} `
+    + Object.entries(r.gaps).map(([k, v]) => `${k}=${v}`).join(" ")
+    + (r.largest ? ` largest=${r.largest.stage}:${r.largest.ms}ms` : ""));
+  idleMain(() => {
+    try {
+      const ring = JSON.parse(localStorage.getItem("mivo-ttff") || "[]");
+      ring.unshift(lastTtff);
+      localStorage.setItem("mivo-ttff", JSON.stringify(ring.slice(0, 20)));
+    } catch { /* diagnostics only */ }
+  });
+}
 const idleMain = (fn, ms = 1500) => {
   if (window.requestIdleCallback) requestIdleCallback(fn, { timeout: ms });
   else setTimeout(fn, ms);
@@ -7033,6 +7060,7 @@ function collectCandidates(item, episode, opts = {}) {
   const key = workKey(item, episode);
   const existing = inflightCandidates.get(key);
   if (existing) {
+    if (opts.timing) existing.run.timing = opts.timing;
     if (opts.playToken) existing.run.claimedToken = opts.playToken;
     if (!opts.background) { // Play/download claims the hunt
       existing.run.background = false;
@@ -7049,7 +7077,7 @@ function collectCandidates(item, episode, opts = {}) {
   }
   const run = { key, itemId: item.id, episode, status: new Map(), done: false,
     background: !!opts.background, abandoned: false,
-    claimedToken: opts.playToken || null,
+    claimedToken: opts.playToken || null, timing: opts.timing || null,
     startedAt: Date.now(), onProgress: opts.onProgress || null,
     playDeadlineAt: opts.onProgress ? Date.now() + 30000 : null };
   const promise = collectCandidatesInner(item, episode, run, opts)
@@ -7355,9 +7383,15 @@ async function collectCandidatesInner(item, episode, run, opts = {}) {
   // tick plus an artificial quality threshold (that alone added
   // up to ~700ms after a stream was already in hand).
   let wakeRace = () => {};
-  const pushOut = (c) => { out.push(c); wakeRace(); };
+  const pushOut = (c) => {
+    out.push(c);
+    run.timing?.mark("firstStream");
+    wakeRace();
+  };
   lastSourceRun = run;
   const setStatus = (key, name, state, extra = {}) => {
+    if (state !== "queued" && state !== "searching")
+      run.timing?.mark("firstProvider");
     run.status.set(key, { name, state, ...extra });
     refreshCandidateSheet();
   };
@@ -8026,6 +8060,7 @@ async function autoPlay(item, episode = null, opts = {}) {
   }
   const gen = ++autoPlayGen;
   const token = beginPlaySession(item, episode);
+  const timing = newPlayTiming("cold");
   ensureHls().catch(() => {}); // warm the engine while servers hunt
   // Play owns the connection now: background hunts for other
   // titles/episodes stop taking new work instead of competing
@@ -8038,16 +8073,22 @@ async function autoPlay(item, episode = null, opts = {}) {
   const live = !cached?.candidates?.length && inflight?.run?.liveCandidates
     ? inflight.run.liveCandidates() : null;
   if (live?.length) {
+    timing.source = "prefetch";
+    timing?.mark("discoveryStart"); timing?.mark("firstProvider");
+    timing?.mark("firstStream");
     inflight.run.background = false; inflight.run.abandoned = false;
     inflight.run.claimedToken = token;
-    playCtx = { item, episode, mode, candidates: live, idx: 0, token,
+    playCtx = { item, episode, mode, candidates: live, idx: 0, token, timing,
       sourceRun: inflight.run };
     playCandidate(0, { ...opts, mode, internal: !!opts.internal });
     return;
   }
   if (cached?.candidates?.length) {
+    timing.source = "cache";
+    timing?.mark("discoveryStart"); timing?.mark("firstProvider");
+    timing?.mark("firstStream");
     if (cached.run) cached.run.claimedToken = token;
-    playCtx = { item, episode, mode, token,
+    playCtx = { item, episode, mode, token, timing,
       candidates: rankCandidates(cached.candidates, rememberedSource(item, episode)),
       idx: 0, sourceRun: cached.run };
     playCandidate(0, { ...opts, mode, internal: !!opts.internal });
@@ -8060,7 +8101,10 @@ async function autoPlay(item, episode = null, opts = {}) {
   if (persisted?.candidates?.length) {
     const run = { key: workKey(item, episode), status: new Map(), done: true };
     candidateCache.set(run.key, { candidates: persisted.candidates, run });
-    playCtx = { item, episode, mode, token, candidates: persisted.candidates, idx: 0, sourceRun: run };
+    timing.source = "persisted-cache";
+    timing?.mark("discoveryStart"); timing?.mark("firstProvider");
+    timing?.mark("firstStream");
+    playCtx = { item, episode, mode, token, timing, candidates: persisted.candidates, idx: 0, sourceRun: run };
     playCandidate(0, { ...opts, mode, internal: !!opts.internal });
     if (invoke && Date.now() - persisted.at > 15 * 60 * 1000)
       collectCandidates(item, episode, { background: true, playToken: token }).catch(() => {});
@@ -8083,12 +8127,13 @@ async function autoPlay(item, episode = null, opts = {}) {
     const box = $("#find-progress");
     if (box) box.textContent = t("findingProgress")((ms / 1000).toFixed(1), n, f);
   };
-  const candidates = invoke ? await collectCandidates(item, episode, { onProgress, playToken: token }) : [];
+  timing?.mark("discoveryStart");
+  const candidates = invoke ? await collectCandidates(item, episode, { onProgress, playToken: token, timing }) : [];
   if (gen !== autoPlayGen) return; // closed or superseded mid-hunt
   if (!candidates.length) return openSources(item, episode);
   // The user may have switched mode during the hunt; that wins.
   const liveMode = playerMode || mode;
-  playCtx = { item, episode, mode: liveMode, token, candidates, idx: 0,
+  playCtx = { item, episode, mode: liveMode, token, timing, candidates, idx: 0,
     sourceRun: inflightCandidates.get(workKey(item, episode))?.run || lastSourceRun };
   playCandidate(0, { ...opts, mode: liveMode, internal: !!opts.internal });
 }
@@ -8166,12 +8211,14 @@ function playCandidate(idx, extra = {}) {
       return;
     }
   }
+  playCtx.timing?.mark("candidateSelected");
   const key = workKey(playCtx.item, playCtx.episode);
   // Source/dub/quality switches are internal: same mode. Only
   // autoPlay's first candidate is a fresh open
   // (it passes internal:false unless advancing to the next episode).
   openPlayer(playCtx.item, { streamUrl: c.url, hls: !!c.hls,
     episode: playCtx.episode, candidates: playCtx.candidates, candIdx: idx,
+    timing: playCtx.timing || null,
     subCarry: lastSubtitle?.key === key ? lastSubtitle : null,
     token: playCtx.token, ...sw,
     mode: extra.mode || playCtx.mode || playerMode,
@@ -8334,7 +8381,9 @@ async function openPlayer(item, opts = {}) {
     ? "cinematic" : resolveOpenMode(opts);
   nowPlaying = { item: full, episode: opts.episode || null };
   preparePlayerMode(mode, full, opts.episode || null, opts);
-  recordHistory(full);
+  // History write (localStorage + watch log) must not sit between
+  // Play and the video source; it lands on idle instead.
+  idleMain(() => recordHistory(full));
   // Exact resume: an explicit startAt (bookmark, seamless switch)
   // wins; otherwise pick up the saved position for this title+episode.
   if (opts.streamUrl && opts.startAt == null) {
@@ -8354,8 +8403,9 @@ async function openPlayer(item, opts = {}) {
       streamUrl: direct.url, hls: direct.hls });
   }
   if (opts.streamUrl) {
-    if (opts.hls || /\.m3u8(\?|$)/i.test(opts.streamUrl)) await ensureHls();
-    if (gen !== autoPlayGen) return; // closed/superseded while loading
+    // Player UI first: HLS engine loads in parallel inside
+    // renderVideoPlayer instead of blocking the shell on a cold
+    // script load (it is normally warm from hover/Details anyway).
     return renderVideoPlayer(full, opts.streamUrl, opts);
   }
   if (opts.trailerOnly && full.trailer_youtube_id)
@@ -8402,6 +8452,7 @@ async function playTrailerInMivo(item, gen) {
   return renderVideoPlayer(item, direct.url, { hls: direct.hls, trailerOnly: true });
 }
 function renderVideoPlayer(item, url, opts = {}) {
+  opts.timing?.mark("playerInit");
   currentPlayback = { url,
     hls: !!opts.hls || /\.m3u8(\?|$)/i.test(url)
       || (() => { try { return /\.m3u8/i.test(decodeURIComponent(url)); } catch { return false; } })() };
@@ -8570,6 +8621,18 @@ function renderVideoPlayer(item, url, opts = {}) {
   video.addEventListener("play", syncPlay);
   video.addEventListener("pause", () => { syncPlay(); savePos(); });
   video.addEventListener("canplay", () => { reveal(); setState("ready"); });
+  // First segment (direct files: first data) + first rendered
+  // frame close the TTFF measurement for this Play.
+  video.addEventListener("loadeddata",
+    () => opts.timing?.mark("firstSegment"), { once: true });
+  const markFirstFrame = () => {
+    if (!document.body.contains(video)) return;
+    opts.timing?.mark("firstFrame");
+    finishPlayTiming(opts.timing);
+  };
+  if (video.requestVideoFrameCallback)
+    video.requestVideoFrameCallback(markFirstFrame);
+  else video.addEventListener("playing", markFirstFrame, { once: true });
   video.addEventListener("loadedmetadata", () => {
     const badge = $("#p-qbadge");
     if (badge && video.videoHeight) badge.textContent = video.videoHeight + "p";
@@ -8760,7 +8823,8 @@ function renderVideoPlayer(item, url, opts = {}) {
   wake();
   const isHls = !!opts.hls || /\.m3u8(\?|$)/i.test(url)
     || (() => { try { return /\.m3u8/i.test(decodeURIComponent(url)); } catch { return false; } })();
-  if (isHls && window.Hls?.isSupported()) {
+  const attachHls = () => {
+    if (hls || !document.body.contains(video)) return;
     hls = new window.Hls({
       // First frame fast: prefetch the first fragment while the
       // level playlist loads, start from a conservative bandwidth
@@ -8769,6 +8833,10 @@ function renderVideoPlayer(item, url, opts = {}) {
       // and fail a dead manifest/fragment fast so the next server
       // takes over instead of a long spinner.
       startFragPrefetch: true,
+      // Smallest rendition first: its first segment is the fastest
+      // possible first frame; ABR climbs within seconds and the
+      // quality floor logic still guards a stuck-low stream.
+      startLevel: 0,
       maxBufferLength: 30, maxMaxBufferLength: 60,
       backBufferLength: 30, maxBufferSize: 60 * 1000 * 1000,
       maxBufferHole: 0.5, lowLatencyMode: false,
@@ -8784,6 +8852,7 @@ function renderVideoPlayer(item, url, opts = {}) {
     hls.loadSource(url);
     hls.attachMedia(video);
     hls.on(window.Hls.Events.MANIFEST_PARSED, () => {
+      opts.timing?.mark("manifestParsed");
       const levels = hls.levels || [];
       // Actual rendition heights from the manifest replace the
       // provider's claimed quality for this candidate.
@@ -8864,6 +8933,18 @@ function renderVideoPlayer(item, url, opts = {}) {
       }
       if (!$("#p-aspanel")?.hidden) paintAudio();
     });
+    hls.on(window.Hls.Events.FRAG_LOADED,
+      () => opts.timing?.mark("firstSegment"));
+  };
+  if (isHls && window.Hls?.isSupported()) attachHls();
+  else if (isHls) {
+    // Cold engine: shell is already up; attach the moment the
+    // local script lands, fail over honestly if it never does.
+    ensureHls().then((ok) => {
+      if (!document.body.contains(video)) return;
+      if (ok && window.Hls?.isSupported()) attachHls();
+      else if (!failOnce()) setState("error");
+    }).catch(() => { if (!failOnce()) setState("error"); });
   } else {
     video.src = url;
     if (!opts.paused) video.play().catch(() => {});
