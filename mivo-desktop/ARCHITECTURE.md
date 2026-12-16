@@ -1373,3 +1373,24 @@ visible installer. Checksum/Authenticode verification, skip-this-
 version and the trusted-host allowlist are unchanged. Honest
 limit: the silent install + relaunch path can only be proven on
 his PC with the next version after this one.
+
+## v1.8.3 First-frame priority (Vinland Saga stuck on Loading)
+
+Screenshot: stream found, player on "Loading..." at 0:00 with no
+failover. Two confirmed causes. (1) The stall watchdog re-armed a
+FRESH timeout on every `waiting`/`stalled` event, so before the
+first `playing` event the startup deadline kept moving and a dead
+first server never failed over. Now `ORCH.stallDeadlineMs` makes
+the startup deadline absolute; only real playback earns a fresh
+playback-phase deadline (a seek gets a short explicit extension).
+(2) Background discovery competed with the first segment: tail
+lanes, plugin workers and queued extraction now pause behind a
+first-frame gate (`firstFrameGateActive`: only while a stream
+already exists, 8s cap, cleared on `playing`/close/exhaustion),
+next-candidate warming at +350ms was removed, and next-server
+preload waits for a 12s buffer cushion instead of playing+2s.
+HLS also fails a dead fragment fast (4.5s, one retry, was
+7s x 3 ~= 21s of spinner) and starts from a more conservative
+bandwidth estimate so the first segment is smaller. Honest limit:
+whether Vinland Saga now starts in ~2s is proven only on his PC
+(ttff / source-attempt lines in crash.log).

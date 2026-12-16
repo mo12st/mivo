@@ -1356,6 +1356,29 @@
       return verySlow ? 9000 : slow ? 6500 : 4000;
     return verySlow ? 14000 : slow ? 10000 : 6000;
   }
+  // Absolute stall deadline (v1.8.3): before the first `playing`
+  // event, `waiting`/`stalled` must NOT push the deadline out --
+  // re-arming a fresh timeout on every waiting event let a dead
+  // first server spin forever (Vinland Saga screenshot: stream
+  // found, Loading... with no failover). The startup deadline is
+  // fixed when the attempt begins; only real playback (hasPlayed)
+  // earns a fresh playback-phase deadline.
+  function stallDeadlineMs(opts = {}) {
+    const now = Number(opts.now) || 0;
+    const timeout = Math.max(500, Number(opts.timeoutMs) || 4000);
+    const existing = Number(opts.existingDeadline) || 0;
+    if (!opts.hasPlayed && existing > now) return existing;
+    return now + timeout;
+  }
+  // First-frame priority gate (v1.8.3): once a stream exists and
+  // the player is loading its first frame, background discovery
+  // (tail lanes, plugin workers, queued extraction) pauses so the
+  // first segment owns the connection. No stream yet = no gate:
+  // discovery is then the thing the user is waiting for.
+  function firstFrameGateActive(opts = {}) {
+    return !!opts.hasStream
+      && (Number(opts.gateUntil) || 0) > (Number(opts.now) || 0);
+  }
   // Clamp a seek target to what is actually seekable: finite
   // duration (live/Infinity never paints NaN) and, when the
   // element reports seekable ranges, inside a real range.
@@ -2796,6 +2819,7 @@
     mergeTombstones, diffTombstones, filterTombstoned,
     sourceIdentity, canonicalServerLabel, canonicalServerKey,
     mergeServerStats, decideHlsRecovery, stallTimeoutMs,
+    stallDeadlineMs, firstFrameGateActive,
     clampSeekTarget, audioTrackIndexForLang,
     TTFF_STAGES, createPlaybackTiming, normalizeAnimeThemes,
     youtubeTrailerEmbedUrl, ageFromDates, sanitizeCharacterAge,

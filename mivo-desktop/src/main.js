@@ -7902,6 +7902,11 @@ async function openSources(item, episode = null) {
 
 // ---------- auto-play: best source, highest quality, auto-fallback ----------
 let playCtx = null;
+// First-frame priority gate (v1.8.3): set when a candidate starts
+// loading, cleared on the first `playing` event (8s cap). While
+// it is active and a stream already exists, background discovery
+// pauses instead of competing with the first segment.
+let firstFrameGateUntil = 0;
 // Session generations (orchestrator.js): each Play begins a token
 // with the full work+episode identity; async hunts/retry results
 // must still be current before touching the player.
@@ -8808,6 +8813,13 @@ async function collectCandidatesInner(item, episode, run, opts = {}) {
   const extractPool = ORCH?.createDedupedTaskPool
     ? ORCH.createDedupedTaskPool({ concurrency: 4 }) : null;
   const seenEmbedUrls = new Set();
+  const waitFirstFrameGate = async () => {
+    while (!run.abandoned && (ORCH?.firstFrameGateActive
+        ? ORCH.firstFrameGateActive({ hasStream: out.length > 0,
+            gateUntil: firstFrameGateUntil, now: Date.now() })
+        : out.length > 0 && Date.now() < firstFrameGateUntil))
+      await new Promise((r) => setTimeout(r, 160));
+  };
   const extractEmbed = (cand, onFound) => {
     if (!invoke || run.abandoned || cand.kind !== "embed"
         || !visibleCandidates([cand]).length) return;
@@ -8819,6 +8831,9 @@ async function collectCandidatesInner(item, episode, run, opts = {}) {
       const t0x = Date.now();
       try {
         const doExtract = async () => {
+          // Queued extraction is enrichment once a stream exists;
+          // it must not compete with the first frame (v1.8.3).
+          await waitFirstFrameGate();
           let links = null;
           try { links = await withTimeout(invoke("extract_stream", { url: cand.url }),
             Math.min(9000, Math.max(5000, settings.sourceTimeoutSec * 2200))); }
@@ -8897,7 +8912,7 @@ async function collectCandidatesInner(item, episode, run, opts = {}) {
         ? ORCH.huntLaneTargetMs({ index: idx, fastLane, tailAfterMs,
             startedAt: run.startedAt, firstStreamAt: run.firstStreamAt })
         : run.startedAt + tailAfterMs;
-      if (Date.now() >= until) return;
+      if (Date.now() >= until) { await waitFirstFrameGate(); return; }
       await new Promise((r) => setTimeout(r,
         Math.min(160, Math.max(20, until - Date.now()))));
     }
@@ -9001,6 +9016,8 @@ async function collectCandidatesInner(item, episode, run, opts = {}) {
     // compete with the audited fast lane.
     if (workerIdx >= 1) await laneGate(workerIdx + 4, 5, 4000);
     while (extQueue.length && !run.abandoned) {
+      await waitFirstFrameGate();
+      if (run.abandoned) break;
       // Guessed slug.com domains (~47% of starter plugins) never
       // compete with the foreground wave: they start only after
       // a stream exists or 7s passed with nothing (v1.7.9).
@@ -9720,6 +9737,7 @@ function playCandidate(idx, extra = {}) {
     blockedContentToast(); closePlayer(); return;
   }
   if (!playCtx || idx >= playCtx.candidates.length) {
+    firstFrameGateUntil = 0; // discovery is the priority again
     // Every candidate failed — often expired signed URLs from the
     // persistent cache. One automatic fresh hunt before giving up.
     if (playCtx && invoke && !playCtx.retriedFresh) {
@@ -9788,11 +9806,11 @@ function playCandidate(idx, extra = {}) {
   }
   playCtx.timing?.mark("candidateSelected");
   if (playCtx.timing) playCtx.timing.providerHost = serverHost(c);
-  // Warm the next candidate's connection/manifest shortly after
-  // the winner starts, so failover does not pay a cold CDN. The
-  // delay keeps it from competing with the first segment.
-  const nextCand = playCtx.candidates[idx + 1];
-  if (nextCand) setTimeout(() => warmStream(nextCand), 350);
+  // Do NOT warm the next candidate here (v1.8.3): warming at
+  // +350ms competed with the winner's first segment on his line.
+  // Failover warming happens behind real playback instead (the
+  // preload cushion in the player). First frame owns the line:
+  firstFrameGateUntil = Date.now() + 8000;
   const key = workKey(playCtx.item, playCtx.episode);
   // Source/dub/quality switches are internal: same mode. Only
   // autoPlay's first candidate is a fresh open
@@ -9959,6 +9977,7 @@ function backFromPlayer() { closePlayer(); }
 // over. A real close resets the presentation and, from the watch
 // page, lands on Details instead of an empty player slot.
 function closePlayer(keepFs = false, opts = {}) {
+  firstFrameGateUntil = 0;
   if (playerCleanup) {
     try { playerCleanup(); } catch { /* teardown continues */ }
     playerCleanup = null;
@@ -10305,6 +10324,7 @@ function renderVideoPlayer(item, url, opts = {}) {
   // 12s (or never starts within 15s) is abandoned for the next
   // candidate automatically — no sitting on a spinner.
   let stallTimer = null, stallAt = -1, stallFired = false;
+  let stallDeadline = 0;
   // One failure transition per rendered attempt: video error, HLS
   // fatal and the stall watchdog can all fire for the same death;
   // without this guard failover skipped several servers at once.
@@ -10329,18 +10349,32 @@ function renderVideoPlayer(item, url, opts = {}) {
   const armStall = (phase) => {
     clearTimeout(stallTimer);
     stallAt = video.currentTime;
+    // Absolute deadline (v1.8.3): waiting/stalled before the
+    // first playing event keep the ORIGINAL startup deadline
+    // instead of granting a fresh timeout each time -- that
+    // re-arm loop is what left a dead server on Loading...
+    stallDeadline = ORCH?.stallDeadlineMs
+      ? ORCH.stallDeadlineMs({ now: Date.now(), timeoutMs: stallMs(phase),
+          existingDeadline: stallDeadline, hasPlayed })
+      : (hasPlayed || !stallDeadline
+          ? Date.now() + stallMs(phase) : stallDeadline);
     stallTimer = setTimeout(() => {
       if (stallFired || video.paused || video.ended
           || !document.body.contains(video)) return;
-      // A seek in flight is not a dead server: re-arm instead of
-      // failing over mid-scrub.
-      if (video.seeking || seekTarget != null) { armStall(phase); return; }
-      if (video.currentTime > stallAt + 0.5) return; // it recovered
+      // A seek in flight is not a dead server: short explicit
+      // extension instead of failing over mid-scrub.
+      if (video.seeking || seekTarget != null) {
+        stallDeadline = Date.now() + 2000; armStall(phase); return;
+      }
+      if (video.currentTime > stallAt + 0.5) {
+        // It is advancing: fresh playback-phase deadline.
+        stallDeadline = 0; armStall("playback"); return;
+      }
       stallFired = true;
       if (opts.candidates?.[opts.candIdx])
         recordServer(opts.candidates[opts.candIdx], "stall");
       if (!failOnce({ stall: true })) setState("loading");
-    }, stallMs(phase));
+    }, Math.max(50, stallDeadline - Date.now()));
   };
   let hasPlayed = false, rebufferAt = 0;
   video.addEventListener("waiting", () => {
@@ -10355,6 +10389,8 @@ function renderVideoPlayer(item, url, opts = {}) {
   video.addEventListener("stalled", () => { if (!video.paused) armStall("playback"); });
   video.addEventListener("playing", () => {
     clearTimeout(stallTimer);
+    stallDeadline = 0;
+    firstFrameGateUntil = 0; // discovery may enrich behind playback
     hasPlayed = true;
     if (rebufferAt && opts.timing) {
       opts.timing.rebufferMs += Date.now() - rebufferAt;
@@ -10526,11 +10562,13 @@ function renderVideoPlayer(item, url, opts = {}) {
       capLevelToPlayerSize: true,
       abrBandWidthFactor: 0.8, abrBandWidthUpFactor: 0.7,
       maxStarvationDelay: 4,
-      abrEwmaDefaultEstimate: 1200000,
+      abrEwmaDefaultEstimate: 800000,
       manifestLoadingTimeOut: 3500, levelLoadingTimeOut: 3500,
-      fragLoadingTimeOut: 7000,
-      fragLoadingMaxRetry: 2, manifestLoadingMaxRetry: 1,
-      levelLoadingMaxRetry: 2, fragLoadingRetryDelay: 300,
+      // Fail a dead fragment fast (v1.8.3): 7s x 3 tries held the
+      // spinner ~21s before failover even started.
+      fragLoadingTimeOut: 4500,
+      fragLoadingMaxRetry: 1, manifestLoadingMaxRetry: 1,
+      levelLoadingMaxRetry: 1, fragLoadingRetryDelay: 300,
     });
     hls.loadSource(url);
     hls.attachMedia(video);
@@ -10676,12 +10714,26 @@ function renderVideoPlayer(item, url, opts = {}) {
   // playhead so a switch never re-buffers from zero.
   const nextDirectIdx = () => (playCtx?.candidates || [])
     .findIndex((c, i) => i > (playCtx?.idx ?? opts.candIdx ?? 0) && c.kind === "direct");
-  // Defer next-server preload until this stream is actually
-  // playing: it must not compete with the first segment.
-  video.addEventListener("playing", () => setTimeout(() => {
-    if (document.body.contains(video) && nextDirectIdx() >= 0)
+  // Defer next-server preload until this stream has a real
+  // buffer cushion (v1.8.3): playing+2s still competed with
+  // segment 2-3 on a slow line and rebuffered the winner.
+  let preloadWanted = false;
+  video.addEventListener("playing", () => { preloadWanted = true; },
+    { once: true });
+  video.addEventListener("timeupdate", () => {
+    if (!preloadWanted || !document.body.contains(video)) return;
+    let ahead = 0;
+    try {
+      for (let i = 0; i < video.buffered.length; i++)
+        if (video.buffered.start(i) <= video.currentTime + 0.5)
+          ahead = Math.max(ahead,
+            video.buffered.end(i) - video.currentTime);
+    } catch { /* no buffered info yet */ }
+    if (ahead >= 12 && nextDirectIdx() >= 0) {
+      preloadWanted = false;
       preloadCandidate(nextDirectIdx());
-  }, 2000), { once: true });
+    }
+  });
   video.addEventListener("timeupdate", () => {
     if (preloadVideo?.readyState >= 1
         && Math.abs(preloadVideo.currentTime - (video.currentTime + 3)) > 10) {
