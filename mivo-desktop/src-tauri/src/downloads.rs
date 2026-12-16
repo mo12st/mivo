@@ -163,6 +163,9 @@ pub struct DownloadRequest {
 pub struct DownloadDir {
     pub path: String,
     pub custom: bool,
+    /// Free bytes on the downloads volume (v1.8.23: the Downloads
+    /// page shows disk headroom instead of failing mid-download).
+    pub free_bytes: Option<u64>,
 }
 
 #[derive(Debug, Default, Serialize, Deserialize)]
@@ -2085,6 +2088,7 @@ pub fn download_get_dir(app: tauri::AppHandle) -> DownloadDir {
     DownloadDir {
         path: downloads_root().to_string_lossy().to_string(),
         custom: custom.is_some(),
+        free_bytes: free_bytes(&downloads_root()),
     }
 }
 
@@ -2112,6 +2116,37 @@ pub fn download_set_dir(
     }
     save_index();
     Ok(download_get_dir(app))
+}
+
+/// Open the downloads folder in the OS file manager (v1.8.23 UI
+/// report: the path was dead text). Takes NO path from the
+/// frontend: it opens only the app's own downloads root, so this
+/// can never become an arbitrary-path opener.
+#[tauri::command]
+pub fn download_open_dir(app: tauri::AppHandle) -> Result<(), String> {
+    init(&app);
+    let root = downloads_root();
+    std::fs::create_dir_all(&root)
+        .map_err(|e| format!("Could not create the downloads folder: {e}"))?;
+    #[cfg(windows)]
+    let mut cmd = {
+        let mut c = std::process::Command::new("explorer");
+        c.arg(&root);
+        c
+    };
+    #[cfg(target_os = "macos")]
+    let mut cmd = {
+        let mut c = std::process::Command::new("open");
+        c.arg(&root);
+        c
+    };
+    #[cfg(all(not(windows), not(target_os = "macos")))]
+    let mut cmd = {
+        let mut c = std::process::Command::new("xdg-open");
+        c.arg(&root);
+        c
+    };
+    cmd.spawn().map(|_| ()).map_err(|e| format!("Could not open the folder: {e}"))
 }
 
 // ---------- offline playback through mivo-stream ----------

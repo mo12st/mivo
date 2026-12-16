@@ -59,9 +59,12 @@
        after boot, only for playback. -->
 </head>
 <body>
+  <a class="skip-link" href="#view">Skip to content</a>
   <div class="app" id="app">
-    <aside id="side"></aside>
-    <div class="col"><header id="top"></header><main id="view">
+    <aside id="side" aria-label="Sections"></aside>
+    <div class="col"><header id="top"></header>
+    <div id="offline-bar" role="status" hidden></div>
+    <main id="view" tabindex="-1" aria-label="Mivo">
       <div class="boot" id="boot">
         <img src="logo-crimson.png" alt="">
         <b style="letter-spacing:-.03em;text-transform:lowercase;font-size:34px">m<span style="color:#F04452">i</span>vo</b>
@@ -73,6 +76,7 @@
   <div class="pl" id="player"></div>
   <div id="layer"></div>
   <div id="toasts" aria-live="polite"></div>
+  <div id="sr-live" class="sr-only" aria-live="polite"></div>
   <div id="boot-error" hidden>
     <div class="box">
       <strong>Mivo hit a startup error</strong>

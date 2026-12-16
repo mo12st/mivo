@@ -1,0 +1,112 @@
+// v1.8.23 UI report pass (forwarded audit of v1.8.21, rendered
+// frontend at 900/1100/1440/1920, EN+AR): first-run welcome,
+// Arabic meta, nav/search discoverability, rail skeletons +
+// visible failure/retry, small-window fixes, library/downloads/
+// settings clarity, landmarks/announcements, offline banner.
+const test = require("node:test");
+const assert = require("node:assert");
+const fs = require("node:fs");
+const path = require("node:path");
+const read = (f) => fs.readFileSync(path.join(__dirname, "..", f), "utf8")
+  .replace(/\r\n/g, "\n");
+const main = read("src/main.js");
+const css = read("src/styles.css");
+const html = read("src/index.html");
+const dl = read("src-tauri/src/downloads.rs");
+const lib = read("src-tauri/src/lib.rs");
+const ORCH = require("../src/orchestrator.js");
+
+test("welcome only for genuinely fresh installs", () => {
+  assert.strictEqual(ORCH.shouldShowWelcome(
+    { hadSettings: false, onboarded: false }), true);
+  assert.strictEqual(ORCH.shouldShowWelcome(
+    { hadSettings: true, onboarded: false }), false);
+  assert.strictEqual(ORCH.shouldShowWelcome(
+    { hadSettings: false, onboarded: true }), false);
+  assert.ok(main.includes("hadSettingsRaw"));
+  assert.ok(main.includes('data-a="welcome-lang"'));
+  assert.ok(main.includes('data-a="welcome-guest"'));
+  assert.ok(main.includes("function showWelcome()"));
+  // Sign-in from welcome marks onboarded and closes the modal.
+  const signin = main.slice(main.indexOf('"google-signin": async'),
+    main.indexOf('"google-sync": async'));
+  assert.ok(signin.includes("settings.onboarded = true"), signin);
+  assert.ok(signin.includes("closeModal(); renderTop(); render();"), signin);
+});
+
+test("runtime and genres speak the UI language", () => {
+  assert.strictEqual(ORCH.runtimeLabelFor(24, "ar"), "24 دقيقة");
+  assert.strictEqual(ORCH.runtimeLabelFor(125, "ar"), "2 س 5 د");
+  assert.strictEqual(ORCH.runtimeLabelFor(60, "ar"), "1 س");
+  assert.strictEqual(ORCH.runtimeLabelFor(24, "en"), "24 min");
+  assert.strictEqual(ORCH.runtimeLabelFor(125, "en"), "2h 5m");
+  assert.strictEqual(ORCH.runtimeLabelFor(0, "ar"), null);
+  assert.strictEqual(ORCH.runtimeLabelFor(null, "en"), null);
+  assert.ok(main.includes("i.genres.slice(0,3).map(genreLabel)"));
+  assert.ok(main.includes('[t("runtime"), runtimeLabel(item)]'));
+  assert.ok(main.includes('<p dir="auto">${esc(i.overview)}</p>'));
+  assert.ok(main.includes('class="d-overview" dir="auto"'));
+});
+
+test("rail failure is visible and retryable; skeleton has rails", () => {
+  assert.ok(main.includes("failedRails++"));
+  assert.ok(main.includes("homeFailedRails = fresh.failedRails || 0"));
+  assert.ok(main.includes('data-a="home-retry"'));
+  assert.ok(main.includes("async function refreshHome()"));
+  assert.ok(main.includes("skRail.repeat(3)"));
+});
+
+test("small-window and discoverability CSS", () => {
+  assert.ok(css.includes("#side .ni:hover .lbl"));
+  assert.ok(css.includes("@media(max-width:1100px){#top .sbar{width:min(250px,26vw)}"));
+  assert.ok(css.includes(".spot-thumbs{display:none}"));
+  assert.ok(css.includes("@media(max-width:900px){#side{top:13px;bottom:auto}}"));
+  assert.ok(css.includes("@media(max-height:640px)"));
+  assert.ok(main.includes('title="${esc(t(k))}"'));
+});
+
+test("library, status, settings clarity", () => {
+  assert.ok(main.includes('Empty("library", t("libEmpty"), t("libEmptyBody")'));
+  assert.ok(main.includes('role="tablist"'));
+  assert.ok(main.includes('class="status-wrap"'));
+  assert.ok(main.includes('ctl2 ctl-wrap'));
+  assert.ok(css.includes(".sr .ctl2.ctl-wrap{flex-wrap:wrap"));
+  assert.ok(main.includes('subSlider(t("subPos"), "line", -12, 2, 1, "lines")'));
+  assert.ok(main.includes('fmt === "lines"'));
+  assert.ok(main.includes("subprev-mix"));
+});
+
+test("downloads: open folder is internal-only, queue + disk shown", () => {
+  assert.ok(dl.includes("pub fn download_open_dir(app: tauri::AppHandle)"));
+  const open = dl.slice(dl.indexOf("pub fn download_open_dir"));
+  assert.ok(open.includes("let root = downloads_root();"), open);
+  assert.ok(!open.includes("dir: String"), open);
+  assert.ok(lib.includes("downloads::download_open_dir"));
+  assert.ok(dl.includes("pub free_bytes: Option<u64>"));
+  assert.ok(main.includes('data-a="dl-open-folder"'));
+  assert.ok(main.includes('data-a="dl-pause-all"'));
+  assert.ok(main.includes('data-a="dl-resume-all"'));
+  assert.ok(main.includes('t("queuedAt")'));
+  assert.ok(main.includes("dlDirInfo?.free_bytes"));
+});
+
+test("landmarks, skip link, announcements, offline banner", () => {
+  assert.ok(html.includes('class="skip-link" href="#view"'));
+  assert.ok(html.includes('<aside id="side" aria-label="Sections">'));
+  assert.ok(html.includes('<main id="view" tabindex="-1"'));
+  assert.ok(html.includes('id="sr-live"'));
+  assert.ok(html.includes('id="offline-bar"'));
+  assert.ok(main.includes("lastAnnouncedView"));
+  assert.ok(main.includes("focusMainOnRender"));
+  assert.ok(main.includes('window.addEventListener("offline", paintOfflineBar)'));
+  assert.ok(main.includes('data-a="offline-retry"'));
+});
+
+test("version is 1.8.23 everywhere", () => {
+  assert.strictEqual(JSON.parse(read("package.json")).version, "1.8.23");
+  assert.ok(read("src-tauri/Cargo.toml").includes('version = "1.8.23"'));
+  assert.strictEqual(
+    JSON.parse(read("src-tauri/tauri.conf.json")).version, "1.8.23");
+  assert.ok(read("src-tauri/Cargo.lock").includes(
+    'name = "mivo-desktop"\nversion = "1.8.23"'));
+});

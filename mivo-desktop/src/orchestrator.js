@@ -3814,6 +3814,30 @@
       needsToggle: true };
   }
 
+
+  /* ---- v1.8.23 UI report helpers (pure) ---- */
+  // First-run welcome shows only for a genuinely fresh install:
+  // an existing settings blob means an existing user, who must
+  // never be nagged with onboarding after an update.
+  function shouldShowWelcome(input) {
+    const o = input || {};
+    return !o.hadSettings && !o.onboarded;
+  }
+  // Runtime in the UI language: Arabic users saw raw "24 min"
+  // inside an otherwise Arabic meta line (UI report 2026-12-16).
+  function runtimeLabelFor(minutes, lang) {
+    const m = Math.round(Number(minutes));
+    if (!Number.isFinite(m) || m <= 0) return null;
+    if (lang === "ar") {
+      if (m < 60) return m + " دقيقة";
+      const h = Math.floor(m / 60), r = m % 60;
+      return r ? h + " س " + r + " د" : h + " س";
+    }
+    if (m < 60) return m + " min";
+    const h = Math.floor(m / 60), r = m % 60;
+    return r ? h + "h " + r + "m" : h + "h";
+  }
+
   return { canonicalMediaId, canonicalEpisodeId, dedupeMedia,
     adultContentReason, isAdultContent, filterAdultContent,
     isAdultPlugin, isAdultCandidate,
@@ -3871,5 +3895,6 @@
     normalizeRepoUrl, normalizeRepositoryIndex, mergeRepositoryRefresh,
     repositoryBackoffMs, repositoryHealth, aggregateExtensions,
     THEMES, THEME_FONTS, themeById, validateTheme,
-    resolveTheme, contrastRatio, shadeHex };
+    resolveTheme, contrastRatio, shadeHex,
+    shouldShowWelcome, runtimeLabelFor };
 });

@@ -236,6 +236,7 @@ async function catalogHome(onRail) {
     ["Action Movies", { mediaType: "movie", genre: "Action" }],
   ];
   const rails = [];
+  let failedRails = 0;
   // 4 small JSON fetches in parallel (was sequential + 2s pauses:
   // content took ~20s to fill in). Each rail renders as it lands.
   await Promise.all(specs.map(async ([title, args]) => {
@@ -250,12 +251,13 @@ async function catalogHome(onRail) {
       // without a refetch; railItems/vHome filter for display.
       items = items.slice(0, 24);
       if (items.length) { const rail={ title, items }; rails.push(rail); try{ await onRail?.(rail); }catch{} }
-    } catch { /* rail skipped; others may succeed */ }
+    } catch { failedRails++; /* others may succeed; count is surfaced with a retry (v1.8.23) */ }
   }));
   if (!rails.length) {
     if (!invoke) throw new Error("Could not load content. Check your connection and try again.");
     phaseLog("fetch home rust-fallback");
     const rustHome = await bootTimeout(invoke("get_home"), 5000, "get_home");
+    rustHome.failedRails = failedRails;
     rustHome.hero = allowedContent(rustHome.hero) ? rustHome.hero
       : (rustHome.rails || []).flatMap((r) => filterContent(r.items || []))
           .find((i) => i.backdrop_url && i.overview) || null;
@@ -264,7 +266,7 @@ async function catalogHome(onRail) {
   const hero = rails.flatMap((r) => filterContent(r.items))
     .find((i) => i.backdrop_url && i.overview) || null;
   phaseLog(`fetch home done rails=${rails.length}`);
-  return { hero, rails };
+  return { hero, rails, failedRails };
 }
 
 function anilistItem(m) {
@@ -460,7 +462,7 @@ const STR = {
     imdbOpen:"Open on IMDb",imdbSearch:"Search on IMDb",imdbRating:"IMDb rating",extNoRating:"No rating yet",malScore:"MAL score",malRank:"Rank",malPopularity:"Popularity",malMembers:"Members",malScoredBy:(n)=>`by ${n} users`,malOpen:"Open on MyAnimeList",malAdd:"Add to my MAL list",malSearch:"Search on MyAnimeList",malLoading:"Linking MyAnimeList…",malNotFound:"No confident MyAnimeList match for this title yet.",malScoreNa:"MAL score unavailable right now.",anilistScore:"AniList",
     movie:"Movie",series:"Series",favorite:"Favorite",addedLib:"Added to your library",removedLib:"Removed from your library",addedFav:"Added to favorites",removedFav:"Removed from favorites",
     watchlist:"Watchlist",favorites:"Favorites",overview:"Overview",libSub:"Your personal collection on this PC.",
-    wlEmpty:"Your watchlist is empty",wlEmptyBody:"Tap the + on any title to save it for later.",favEmpty:"No favorites yet",favEmptyBody:"Mark titles you love with the heart on their details page.",
+    wlEmpty:"Your watchlist is empty",wlEmptyBody:"Tap the + on any title to save it for later.",libEmpty:"Your library is empty",libEmptyBody:"Titles you save, favorite or finish will collect here. Start with one of these:",welcomeTitle:"Welcome to Mivo",welcomeBody:"Movies, series and anime in one cinematic home. Pick your language, then sign in with Google to keep your lists and progress — or just start watching as a guest.",continueGuest:"Continue as guest",welcomeTour:"Home is your feed · Discover searches everything · Library keeps your lists · your profile menu (top corner) holds Downloads, Extensions and Settings.",statusLabel:"Status",offline:"You are offline — showing what is already on this PC.",railFailed:(n)=>`${n} section${n===1?"":"s"} could not load.`,openFolder:"Open folder",copyPath:"Copy path",pathCopied:"Folder path copied",pauseAll:"Pause all",resumeAll:"Resume all",freeSpace:"Free space",queuedAt:(n)=>`Queued #${n}`,subLines:"lines",skipToContent:"Skip to content",favEmpty:"No favorites yet",favEmptyBody:"Mark titles you love with the heart on their details page.",
     watchedList:"Watched",markEpWatched:"Mark episode as watched",unmarkEpWatched:"Mark episode as not watched",epWatchedToast:"Episode marked as watched",epUnwatchedToast:"Episode marked as not watched",markWatched:"Mark as watched",addedWatched:"Marked as watched",removedWatched:"Removed from Watched",
     watchedEmpty:"Nothing watched yet",watchedEmptyBody:"Mark titles as watched, or finish something in the player and it lands here automatically.",
     notInterested:"Not Interested",markNotInt:"Not interested",addedNotInt:"Hidden — we will show less like this",removedNotInt:"Removed from Not Interested",
@@ -643,7 +645,7 @@ const STR = {
     imdbOpen:"افتح على IMDb",imdbSearch:"ابحث على IMDb",imdbRating:"تقييم IMDb",extNoRating:"لسه مفيش تقييم",malScore:"تقييم MAL",malRank:"الترتيب",malPopularity:"الشعبية",malMembers:"الأعضاء",malScoredBy:(n)=>`من ${n} مستخدم`,malOpen:"افتح على MyAnimeList",malAdd:"أضف لقائمتك على MAL",malSearch:"ابحث على MyAnimeList",malLoading:"بنربط MyAnimeList…",malNotFound:"لسه مفيش مطابقة أكيدة على MyAnimeList للعمل ده.",malScoreNa:"تقييم MAL مش متاح دلوقتي.",anilistScore:"AniList",
     movie:"فيلم",series:"مسلسل",favorite:"المفضلة",addedLib:"اتضاف لمكتبتك",removedLib:"اتشال من مكتبتك",addedFav:"اتضاف للمفضلة",removedFav:"اتشال من المفضلة",
     watchlist:"قائمة المشاهدة",favorites:"المفضلة",overview:"نظرة عامة",libSub:"مجموعتك الشخصية على الجهاز ده.",
-    wlEmpty:"قائمة المشاهدة فاضية",wlEmptyBody:"دوس + على أي عنوان عشان تحفظه لبعدين.",favEmpty:"لا توجد مفضلة بعد",favEmptyBody:"علّم على العناوين اللي بتحبها بالقلب في صفحة التفاصيل.",
+    wlEmpty:"قائمة المشاهدة فاضية",wlEmptyBody:"دوس + على أي عنوان عشان تحفظه لبعدين.",libEmpty:"مكتبتك فاضية",libEmptyBody:"العناوين اللي تحفظها أو تفضلها أو تخلصها هتتجمع هنا. ابدأ بواحد من دول:",welcomeTitle:"أهلًا بيك في Mivo",welcomeBody:"أفلام ومسلسلات وأنمي في بيت سينمائي واحد. اختار لغتك، وبعدين سجّل دخول بجوجل عشان قوائمك وتقدمك يفضلوا معاك — أو ابدأ المشاهدة كضيف على طول.",continueGuest:"كمّل كضيف",welcomeTour:"الرئيسية هي صفحتك · اكتشف بيبحث في كل حاجة · المكتبة فيها قوائمك · قائمة حسابك (فوق) فيها التنزيلات والإضافات والإعدادات.",statusLabel:"الحالة",offline:"أنت غير متصل — بنعرض اللي موجود على الجهاز.",railFailed:(n)=>`${n} قسم ما اتحمّلش.`,openFolder:"افتح المجلد",copyPath:"انسخ المسار",pathCopied:"اتنسخ مسار المجلد",pauseAll:"إيقاف الكل",resumeAll:"استئناف الكل",freeSpace:"مساحة فاضية",queuedAt:(n)=>`في الطابور #${n}`,subLines:"سطر",skipToContent:"تخطي للمحتوى",favEmpty:"لا توجد مفضلة بعد",favEmptyBody:"علّم على العناوين اللي بتحبها بالقلب في صفحة التفاصيل.",
     watchedList:"شاهدتها",markEpWatched:"علّم الحلقة كمشاهَدة",unmarkEpWatched:"علّم الحلقة كغير مشاهَدة",epWatchedToast:"اتعلّمت الحلقة كمشاهَدة",epUnwatchedToast:"اتعلّمت الحلقة كغير مشاهَدة",markWatched:"علّم كمشاهَد",addedWatched:"اتعلّم كمشاهَد",removedWatched:"اتشال من شاهدتها",
     watchedEmpty:"لسه ما شاهدتش حاجة",watchedEmptyBody:"علّم على العناوين كمشاهَدة، أو خلّص حاجة في المشغل وهتيجي هنا تلقائيًا.",
     notInterested:"مش مهتم",markNotInt:"مش مهتم",addedNotInt:"اتخفى — هنقلل اللي شبهه",removedNotInt:"اتشال من مش مهتم",
@@ -875,7 +877,7 @@ const LANGS=[
 ["gl","Galician","Galego","galician|galego"],["is","Icelandic","Íslenska","icelandic|íslenska"]];
 const langName=(c)=>{const l=LANGS.find(x=>x[0]===c);return l?(settings.lang==="ar"?l[2]:`${l[1]} · ${l[2]}`):c;};
 const langShort=(c)=>{const l=LANGS.find(x=>x[0]===c);return l?(settings.lang==="ar"?l[2]:l[1]):c;};
-const SETTINGS_DEFAULTS = { version: 1, lang: "en", startup: "home", collapsed: false,
+const SETTINGS_DEFAULTS = { version: 1, lang: "en", startup: "home", collapsed: false, onboarded: false,
   spoilers: true, spoilerBlurRestored: false, accent: "crimson", accentMigrated: false, accentCustom: false,
   theme: "obsidian", themeCustom: "", themeRadius: "theme",
   themeFont: "theme", themeScale: 100, themeAnim: "theme",
@@ -893,10 +895,15 @@ const SETTINGS_DEFAULTS = { version: 1, lang: "en", startup: "home", collapsed: 
   confirmDestructive: true, contentFilter: true,
   googleClientId: "", googleClientSecret: "",
   candidateCache: true, rememberSource: true, autoCheckUpdates: true };
+// Captured before any save: an existing settings blob means an
+// existing user, who must never see first-run onboarding (v1.8.23).
+let hadSettingsRaw = false;
 const settings = (() => {
   const t0 = performance.now();
   try {
-    const raw = localStorage.getItem("mivo-settings") || "{}";
+    const stored = localStorage.getItem("mivo-settings");
+    hadSettingsRaw = !!stored && stored !== "{}";
+    const raw = stored || "{}";
     if (raw.length > 65536) return { ...SETTINGS_DEFAULTS };
     const out = { ...SETTINGS_DEFAULTS, ...JSON.parse(raw) };
     phaseLog(`settings mirror parse ${raw.length}B ${Math.round(performance.now() - t0)}ms`);
@@ -1032,6 +1039,8 @@ function blockedContentToast() { toast(t("contentFiltered"), "shield"); }
 const CATALOG_VIEWS = ["discover", "movies", "tv", "anime", "animation"];
 
 let home = null, allItems = [], view = "home", currentItem = null, spIdx = 0, spTimer = null;
+let homeFailedRails = 0;
+let lastAnnouncedView = "", focusMainOnRender = false; // v1.8.23: failed home rails are visible + retryable, never silently skipped
 let libTab = "overview", setSec = "general", selSeason = null, epDesc = false, gAdv = false;
 // Separate-season-pages mode: which season page is open. This is
 // presentation state only — the season still belongs to the same
@@ -2008,7 +2017,7 @@ function renderSide() {
   // centred at the top, the active section expanded with its label.
   // Brand/back live top-start, search + profile top-end (renderTop).
   const item = ([k, i]) =>
-    `<button class="ni ${view === k ? "on" : ""}" data-a="nav" data-to="${k}" data-tip="${esc(t(k))}" aria-label="${esc(t(k))}"${view === k ? ' aria-current="page"' : ""}>${ic(i)}<span class="lbl">${t(k)}</span></button>`;
+    `<button class="ni ${view === k ? "on" : ""}" data-a="nav" data-to="${k}" data-tip="${esc(t(k))}" title="${esc(t(k))}" aria-label="${esc(t(k))}"${view === k ? ' aria-current="page"' : ""}>${ic(i)}<span class="lbl">${t(k)}</span></button>`;
   $("#side").innerHTML = `<nav class="nav" aria-label="Mivo">${NAV.map(item).join("")}</nav>`;
   $("#app").classList.toggle("collapsed", settings.collapsed);
   syncDlBadge();
@@ -2485,7 +2494,9 @@ function warmDetailsArt(item) {
     im.src = u;
   }
 }
-const meta = (i) => `<div class="meta">${i.rating ? `<span class="rate">${ic("star","f")}${esc(i.rating)}</span>` : ""}${i.year ? `<span>${esc(i.year)}</span>` : ""}<span>${kindLabel(i)}</span>${i.runtime ? `<span>${esc(i.runtime)}</span>` : ""}${i.genres?.length ? `<span>${esc(i.genres.slice(0,3).join(" · "))}</span>` : ""}</div>`;
+const runtimeLabel = (i) => ORCH?.runtimeLabelFor
+  ? ORCH.runtimeLabelFor(runtimeMin(i), settings.lang) : (i?.runtime || null);
+const meta = (i) => `<div class="meta">${i.rating ? `<span class="rate">${ic("star","f")}${esc(i.rating)}</span>` : ""}${i.year ? `<span>${esc(i.year)}</span>` : ""}<span>${kindLabel(i)}</span>${runtimeLabel(i) ? `<span>${esc(runtimeLabel(i))}</span>` : ""}${i.genres?.length ? `<span>${esc(i.genres.slice(0,3).map(genreLabel).join(" · "))}</span>` : ""}</div>`;
 // Hero/details title treatment: the work's own logo artwork (name
 // as designed) when it exists — from metadata, else constructed
 // metahub logo URLs from the IMDb id — with the plain title text
@@ -3212,7 +3223,7 @@ function vHome() {
   // image-only): logo artwork or big title, meta, overview and big
   // Watch / Details / Library buttons. Clicking the image itself
   // still opens details; dots switch slides.
-  const html = spot.length ? `<section class="spot spot-hero" id="spot" aria-roledescription="carousel">${spot.map((i, k) => `<div class="slide${k === spIdx ? " on" : ""}" aria-hidden="${k !== spIdx}"><button class="spot-img" data-a="open" data-id="${esc(i.id)}" data-type="${esc(i.media_type)}" aria-label="${esc(i.title)}" tabindex="${k === spIdx ? 0 : -1}">${art(i, true, k === spIdx, k !== spIdx)}</button><div class="shade"></div><div class="sc"><div class="tagrow"><span class="tag">${t("featured")}</span><span class="rank-bdg">${ic("spark")}#${k + 1} ${t("today").toLowerCase()}</span><span class="kind-tag">${kindLabel(i)}</span></div>${titleLogoHtml(i, k === spIdx)}${meta(i)}${i.overview ? `<p>${esc(i.overview)}</p>` : ""}<div class="acts"><button class="btn p lg" data-a="watch" data-id="${esc(i.id)}">${ic("play")}${t("watchNow")}</button><button class="btn s lg" data-a="open" data-id="${esc(i.id)}" data-type="${esc(i.media_type)}">${ic("info")}${t("moreDetails")}</button><button class="btn s lg icon-only ${inList(i.id) ? "on" : ""}" data-a="wl" data-id="${esc(i.id)}" aria-pressed="${inList(i.id)}" aria-label="${inList(i.id) ? t("inLib") : t("addLib")}" title="${inList(i.id) ? t("inLib") : t("addLib")}">${ic(inList(i.id) ? "check" : "plus")}</button></div></div></div>`).join("")}${spot.length > 1 ? `<div class="spot-count" aria-hidden="true"><b>${String(spIdx + 1).padStart(2, "0")}</b><i></i><span>${String(spot.length).padStart(2, "0")}</span></div><div class="spot-thumbs">${spot.map((i, k) => `<button data-a="spot" data-i="${k}" class="spot-thumb${k === spIdx ? " on" : ""}" aria-label="${esc(i.title)}"${k === spIdx ? ' aria-current="true"' : ""}><span class="spot-thumb-art">${art(i, true, false, true)}</span><span class="spot-thumb-t">${esc(settings.lang === "ar" && i.ar_title ? i.ar_title : i.title)}</span><span class="spot-thumb-bar"><i></i></span></button>`).join("")}</div>` : ""}</section>` : "";
+  const html = spot.length ? `<section class="spot spot-hero" id="spot" aria-roledescription="carousel">${spot.map((i, k) => `<div class="slide${k === spIdx ? " on" : ""}" aria-hidden="${k !== spIdx}"><button class="spot-img" data-a="open" data-id="${esc(i.id)}" data-type="${esc(i.media_type)}" aria-label="${esc(i.title)}" tabindex="${k === spIdx ? 0 : -1}">${art(i, true, k === spIdx, k !== spIdx)}</button><div class="shade"></div><div class="sc"><div class="tagrow"><span class="tag">${t("featured")}</span><span class="rank-bdg">${ic("spark")}#${k + 1} ${t("today").toLowerCase()}</span><span class="kind-tag">${kindLabel(i)}</span></div>${titleLogoHtml(i, k === spIdx)}${meta(i)}${i.overview ? `<p dir="auto">${esc(i.overview)}</p>` : ""}<div class="acts"><button class="btn p lg" data-a="watch" data-id="${esc(i.id)}">${ic("play")}${t("watchNow")}</button><button class="btn s lg" data-a="open" data-id="${esc(i.id)}" data-type="${esc(i.media_type)}">${ic("info")}${t("moreDetails")}</button><button class="btn s lg icon-only ${inList(i.id) ? "on" : ""}" data-a="wl" data-id="${esc(i.id)}" aria-pressed="${inList(i.id)}" aria-label="${inList(i.id) ? t("inLib") : t("addLib")}" title="${inList(i.id) ? t("inLib") : t("addLib")}">${ic(inList(i.id) ? "check" : "plus")}</button></div></div></div>`).join("")}${spot.length > 1 ? `<div class="spot-count" aria-hidden="true"><b>${String(spIdx + 1).padStart(2, "0")}</b><i></i><span>${String(spot.length).padStart(2, "0")}</span></div><div class="spot-thumbs">${spot.map((i, k) => `<button data-a="spot" data-i="${k}" class="spot-thumb${k === spIdx ? " on" : ""}" aria-label="${esc(i.title)}"${k === spIdx ? ' aria-current="true"' : ""}><span class="spot-thumb-art">${art(i, true, false, true)}</span><span class="spot-thumb-t">${esc(settings.lang === "ar" && i.ar_title ? i.ar_title : i.title)}</span><span class="spot-thumb-bar"><i></i></span></button>`).join("")}</div>` : ""}</section>` : "";
   // Personalized rows (affinity/picks/because/wrapped) are NOT built
   // in first paint: v0.6.0 defers them to idle time, chunked with
   // yields, into #home-personal. They were the heaviest synchronous
@@ -3256,7 +3267,9 @@ function vHome() {
   const lazy = LAZY_RAILS.slice(0, 6).map((r) => `<section class="rail lazy-rail" data-title="${esc(r.title)}" data-type="${r.type}" data-genre="${esc(r.genre)}">
         <div class="rh"><h2>${esc(railTitle(r.title))}</h2></div></section>`).join("");
   phaseLog(`home core build ${Math.round(performance.now() - t0)}ms rails=${railCount} personal=${hasSignals ? "deferred" : "none"}`);
-  return html + body + egyptRails + lazy;
+  const railNotice = homeFailedRails > 0
+    ? `<div class="rail-notice" role="status">${ic("alert")}<span>${esc(t("railFailed")(homeFailedRails))}</span><button class="btn s sm" data-a="home-retry">${ic("refresh")}${esc(t("retry"))}</button></div>` : "";
+  return html + railNotice + body + egyptRails + lazy;
 }
 // Chunked personalized fill: each sync phase is timed and separated
 // by a main-thread yield so heartbeat/timeout timers always run.
@@ -3767,11 +3780,11 @@ function setWorkStatus(item, status) {
   }
 }
 const statusSelectHtml = (item) => { const cur = workStatusOf(item);
-  return `<select class="sel status-sel"
-  data-a="work-status" data-id="${esc(item.id)}" aria-label="${t("alNone")}">
+  return `<label class="status-wrap"><span>${esc(t("statusLabel"))}</span><select class="sel status-sel"
+  data-a="work-status" data-id="${esc(item.id)}" aria-label="${esc(t("statusLabel"))}">
   <option value="" ${cur === "" ? "selected" : ""}>${t("alNone")}</option>
   ${ANIME_LIB_STATUSES.map((k) => `<option value="${k}" ${cur === k ? "selected" : ""}>${k === "completed" ? t("watchedList") : t("al" + k[0].toUpperCase() + k.slice(1))}</option>`).join("")}
-  </select>`; };
+  </select></label>`; };
 function animeGenreCardsHtml() {
   return `<div class="rh"><div><h2>${t("animeGenres")}</h2><span class="rsub">${t("animeGenresSub")}</span></div></div>
   <div class="agenres">${ANIME_GENRE_CARDS.map(([g]) =>
@@ -5911,7 +5924,7 @@ async function vDetails(id, mediaType) {
   const sim = await similarFor(item);
   const rel = sim.slice(0, 12);
   const rec = sim.slice(12, 24);
-  const kv = [[t("type"), kindLabel(item)], [t("year"), item.year], [t("runtime"), item.runtime],
+  const kv = [[t("type"), kindLabel(item)], [t("year"), item.year], [t("runtime"), runtimeLabel(item)],
     [t("rating"), item.rating ? `${item.rating} / 10` : null], [t("genres"), item.genres?.join(", ")],
     [t("director"), item.directors?.join(", "), item.directors, "person-works"], [t("writer"), item.writers?.join(", "), item.writers, "person-works"],
     [t("country"), item.country], [t("language"), item.language], [t("status"), item.status],
@@ -5969,7 +5982,7 @@ async function vDetails(id, mediaType) {
       ${item.country || item.language ? `<div class="meta">${item.country ? `<span>${esc(item.country)}</span>` : ""}${item.language ? `<span>${esc(item.language)}</span>` : ""}</div>` : ""}
       ${item.genres?.length ? `<div class="gen">${item.genres.map((g) => `<button data-a="dgenre" data-g="${esc(g)}">${esc(genreLabel(g))}</button>`).join("")}</div>` : ""}
       ${(() => { const ov = ORCH?.overviewPlan ? ORCH.overviewPlan(item.overview || "") : { text: item.overview || "", collapsed: item.overview || "", needsToggle: false };
-        return ov.text ? `<p class="d-overview" data-full="${esc(ov.text)}" data-short="${esc(ov.collapsed)}">${esc(ov.collapsed)}</p>${ov.needsToggle ? `<button class="btn g sm overview-toggle" data-a="overview-toggle" aria-expanded="false">${t("readMore")}</button>` : ""}` : ""; })()}
+        return ov.text ? `<p class="d-overview" dir="auto" data-full="${esc(ov.text)}" data-short="${esc(ov.collapsed)}">${esc(ov.collapsed)}</p>${ov.needsToggle ? `<button class="btn g sm overview-toggle" data-a="overview-toggle" aria-expanded="false">${t("readMore")}</button>` : ""}` : ""; })()}
       ${credits ? `<div class="credits">${credits}</div>` : ""}
       <div class="acts"><button class="btn p lg" data-a="watch" data-id="${esc(id)}"${playEp}>${ic("play")}${playLabel}</button>
       <button class="btn s lg" data-a="dl" data-id="${esc(id)}"${playEp}>${ic("download")}${nx ? t("downloadEp") : t("download")}</button></div>
@@ -6342,7 +6355,7 @@ function vLibrary() {
       const sugg = hideNotInt(filterContent(allItems))
         .filter((i) => ratingNum(i) > 0)
         .sort((a, b) => ratingNum(b) - ratingNum(a)).slice(0, 8);
-      body = Empty("library", t("wlEmpty"), t("wlEmptyBody"), `<button class="btn p sm" data-a="nav" data-to="discover">${t("discoverTitles")}</button>`)
+      body = Empty("library", t("libEmpty"), t("libEmptyBody"), `<button class="btn p sm" data-a="nav" data-to="discover">${t("discoverTitles")}</button>`)
         + Carousel(t("libSuggestions"), sugg, { all: "discover", cap: 10 });
     }
   } else if (libTab === "favepisodes") {
@@ -6373,7 +6386,7 @@ function vLibrary() {
   return `<div class="vin vin-library"><div class="ph"><div><h1>${t("library")}</h1><p>${t("libSub")}</p></div>
     <div style="display:flex;gap:8px"><button class="btn s sm" data-a="nav" data-to="taste">${ic("dna")}${t("tasteDna")}</button>
     <button class="btn s sm" data-a="nav" data-to="wrapped">${ic("spark")}${t("wrapped")}</button></div></div>
-    <div class="tabs">${tabs.map(([k, l]) => `<button class="${libTab === k ? "on" : ""}" data-a="lib" data-k="${k}">${l}${counts[k] ? `<small>${counts[k]}</small>` : ""}</button>`).join("")}</div>${body}</div>`;
+    <div class="tabs" role="tablist" aria-label="${esc(t("library"))}">${tabs.map(([k, l]) => `<button role="tab" aria-selected="${libTab === k}" class="${libTab === k ? "on" : ""}" data-a="lib" data-k="${k}">${l}${counts[k] ? `<small>${counts[k]}</small>` : ""}</button>`).join("")}</div>${body}</div>`;
 }
 
 function vHistory() {
@@ -6659,6 +6672,9 @@ function dlRow(d) {
     d.status === "downloading" && d.eta_secs ? t("dlLeft")(fmtEta(d.eta_secs)) : "",
     d.kind === "hls" && d.segments_total && d.status !== "completed"
       ? t("dlSegments")(d.segments_done, d.segments_total) : "",
+    d.status === "queued"
+      ? t("queuedAt")(downloadsList.filter((x) => x.status === "queued")
+          .findIndex((x) => x.id === d.id) + 1) : "",
   ].filter(Boolean).join(" · ");
   const btn = (a, icon, label, cls = "btn s sm") =>
     `<button class="${cls}" data-a="${a}" data-id="${esc(d.id)}">${ic(icon)}${label}</button>`;
@@ -6693,8 +6709,17 @@ function dlBodyHtml() {
         <div class="bar ok"><i style="width:${storage ? 100 : 0}%"></i></div></div>
       <div class="stat"><small>${t("dlDownloading")}</small><b>${active}</b>
         <div class="bar"><i style="width:${active ? 100 : 0}%"></i></div></div>
+      ${dlDirInfo?.free_bytes != null ? `<div class="stat"><small>${t("freeSpace")}</small><b>${fmtBytes(dlDirInfo.free_bytes)}</b>
+        <div class="bar ${dlDirInfo.free_bytes < 1073741824 ? "" : "ok"}"><i style="width:100%"></i></div></div>` : ""}
     </div>`;
-  const folder = dlDirInfo ? `<p class="src-note dl-folder">${ic("folder")}<span dir="ltr">${esc(dlDirInfo.path)}</span></p>` : "";
+  const paused = visible.filter((d) => d.status === "paused").length;
+  const folder = dlDirInfo ? `<div class="dl-folder-row"><p class="src-note dl-folder">${ic("folder")}<span dir="ltr">${esc(dlDirInfo.path)}</span></p>
+    <span class="dl-folder-acts">
+      <button class="btn s sm" data-a="dl-open-folder">${ic("folder")}${esc(t("openFolder"))}</button>
+      <button class="btn g sm" data-a="dl-copy-path">${ic("copy")}${esc(t("copyPath"))}</button>
+      ${active ? `<button class="btn s sm" data-a="dl-pause-all">${ic("pause")}${esc(t("pauseAll"))}</button>` : ""}
+      ${paused ? `<button class="btn s sm" data-a="dl-resume-all">${ic("play")}${esc(t("resumeAll"))}</button>` : ""}
+    </span></div>` : "";
   if (!visible.length)
     return stats + folder + `<div class="pnl">${Empty("download", t("dlNone"), t("dlNoneBody"),
       `<button class="btn p sm" data-a="nav" data-to="discover">${t("discoverTitles")}</button>`)}</div>`;
@@ -7524,7 +7549,8 @@ const sSlider = (key, min, max, step, fmt = "raw") => `<span class="slider-ctl">
     data-a="set-range" data-k="${key}" data-fmt="${fmt}" aria-label="${key}">
   <b data-val-for="${key}">${fmtSetVal(settings[key], fmt)}</b></span>`;
 const fmtSetVal = (v, fmt) => fmt === "s" ? t("secondsUnit")(v)
-  : fmt === "pct" ? `${v}%` : fmt === "x" ? `${v}×` : String(v);
+  : fmt === "pct" ? `${v}%` : fmt === "x" ? `${v}×`
+  : fmt === "lines" ? `${v} ${t("subLines")}` : String(v);
 const sSeg = (key, options) => `<span class="seg">${options.map(([v, l]) =>
   `<button class="${settings[key] === v ? "on" : ""}" data-a="set-seg" data-k="${key}"
     data-v="${esc(v)}" aria-pressed="${settings[key] === v}">${esc(l)}</button>`).join("")}</span>`;
@@ -8014,7 +8040,7 @@ function settingsSection(sec, version, platform) {
         <div class="theme-grid">${themeCards}</div>
         <div class="sr"><div><b>${t("themeCustomName")}</b>
           <small>${t("themeAccentNote")}</small></div>
-          <div class="ctl2"><button class="btn s" data-a="theme-import">${t("themeImport")}</button>
+          <div class="ctl2 ctl-wrap"><button class="btn s" data-a="theme-import">${t("themeImport")}</button>
           <button class="btn s" data-a="theme-export">${t("themeExport")}</button>
           <button class="btn s" data-a="theme-reset">${t("themeReset")}</button>
           <button class="btn s" data-a="theme-apply" data-v="obsidian">${t("themeRestore")}</button>
@@ -8085,7 +8111,7 @@ function settingsSection(sec, version, platform) {
       setMatch(t("subStyle")) ? `<div class="sr"><div><b>${t("subStyle")}</b></div>
         <div class="ctl2"><span class="subprev set-subprev" id="set-subprev"
           style="--sub-size:${st.size / 100};--sub-color:${esc(st.color)};--sub-bg:${st.bg / 100}">
-          <span>${t("subPreview")}</span></span></div></div>` : "",
+          <span dir="auto">${t("subPreview")}</span><span dir="auto" class="subprev-mix">${settings.lang === "ar" ? "Mivo 2026 · الحلقة 12" : "Mivo · الحلقة 12 · 2026"}</span></span></div></div>` : "",
       subSlider(t("subSize"), "size", 50, 200, 5, "pct"),
       setMatch(`${t("subStyle")} ${t("subColor")}`) ? `<div class="sr"><div><b>${t("subColor")}</b></div>
         <div class="ctl2"><span class="sswatches">${["#F2EEEE", "#FFD54F", "#7FE7DC", "#A5D6A7", "#F48FB1"].map((c) =>
@@ -8093,7 +8119,7 @@ function settingsSection(sec, version, platform) {
             style="background:${c}" aria-label="${c}"></button>`).join("")}
           <input type="color" id="set-sub-color" value="${esc(st.color)}" aria-label="${esc(t("subColor"))}"></span></div></div>` : "",
       subSlider(t("subBg"), "bg", 0, 100, 2, "pct"),
-      subSlider(t("subPos"), "line", -12, 2, 1, "raw"),
+      subSlider(t("subPos"), "line", -12, 2, 1, "lines"),
       subSlider(t("subDelay"), "delay", -5, 5, 0.1, "s"),
     ]);
   } else if (sec === "downloads") {
@@ -10872,7 +10898,7 @@ function renderVideoPlayer(item, url, opts = {}) {
       <div class="asopts" id="p-subopts"></div>
       <div id="p-subresults"></div>
       <details id="p-substyle" hidden><summary>${t("subStyle")}</summary>
-      <div class="subprev" id="ss-prev"><span>${t("subPreview")}</span></div>
+      <div class="subprev" id="ss-prev"><span dir="auto">${t("subPreview")}</span></div>
       <div class="ssrow"><span>${t("subSize")}</span>
         <input type="range" id="ss-size" min="50" max="200" step="5" value="${subStyle().size}">
         <b id="ss-size-v">${subStyle().size}%</b></div>
@@ -10885,7 +10911,7 @@ function renderVideoPlayer(item, url, opts = {}) {
         <b id="ss-bg-v">${subStyle().bg}%</b></div>
       <div class="ssrow"><span>${t("subPos")}</span>
         <input type="range" id="ss-line" min="-12" max="2" step="1" value="${subStyle().line}">
-        <b id="ss-line-v">${subStyle().line}</b></div>
+        <b id="ss-line-v">${subStyle().line} ${t("subLines")}</b></div>
       <div class="ssrow"><span>${t("subDelay")}</span>
         <button class="ssstep" id="ss-delay-m" aria-label="-0.1s">−</button>
         <input type="range" id="ss-delay" min="-5" max="5" step="0.1" value="${subStyle().delay}">
@@ -11771,7 +11797,7 @@ function renderVideoPlayer(item, url, opts = {}) {
     const set = (id, v) => { const n = $(id); if (n) n.textContent = v; };
     set("#ss-size-v", st.size + "%");
     set("#ss-bg-v", st.bg + "%");
-    set("#ss-line-v", String(st.line));
+    set("#ss-line-v", st.line + " " + t("subLines"));
     set("#ss-delay-v", Number(st.delay).toFixed(1) + "s");
     document.querySelectorAll("[data-sscolor]").forEach((b) =>
       b.classList.toggle("on", b.dataset.sscolor === st.color));
@@ -12431,6 +12457,17 @@ async function render() {
   if (gen !== renderGen) return;
   renderLog(`render ${view} html=${h.length} start`);
   phase(`render ${view} innerHTML`, () => { v.innerHTML = h; });
+  // Screen-reader/keyboard: announce real page changes and move
+  // focus to main on navigation (not on same-page repaints).
+  if (view !== lastAnnouncedView) {
+    lastAnnouncedView = view;
+    const label = view === "details" || view === "season"
+      ? (currentItem?.title || t("details")) : (STR[settings.lang]?.[view] || STR.en[view] || view);
+    v.setAttribute("aria-label", String(label));
+    const live = $("#sr-live");
+    if (live) live.textContent = String(label);
+    if (focusMainOnRender) { focusMainOnRender = false; v.focus({ preventScroll: true }); }
+  }
   renderLog(`render ${view} dom nodes=${v.querySelectorAll("*").length} cards=${v.querySelectorAll(".mc").length} posters=${v.querySelectorAll("img.deferred-art").length}`);
   scheduleArtwork(v);
   scheduleViewportPrefetch(v);
@@ -12503,6 +12540,7 @@ function go(to, opts = {}) {
   const samePage = to === view && (!cat || cat === D.cat);
   if (!samePage && opts.push !== false) pushNav();
   seasonPage = null;
+  if (to !== view) focusMainOnRender = true;
   view = to;
   if (cat && cat !== D.cat) { D.cat = cat; resetExplore(); }
   pendingScrollRestore = 0;
@@ -12555,6 +12593,12 @@ document.addEventListener("click", async (e) => {
     "person-works": () => openWorks("person", el.dataset.name),
     keys: () => shortcuts(),
     close: () => closeModal(),
+    "welcome-lang": () => { settings.lang = el.dataset.v; saveSettings();
+      applyLang(); renderSide(); renderTop(); render(); showWelcome(); },
+    "welcome-guest": () => { settings.onboarded = true; saveSettings(); closeModal(); },
+    "home-retry": () => { homeFailedRails = 0; render(); refreshHome(); },
+    "offline-retry": () => { paintOfflineBar();
+      if (navigator.onLine) refreshHome(); else toast(t("offline"), "alert"); },
     confirm: () => { closeModal(); confirmCb?.(); },
     spot: () => { spIdx = +el.dataset.i; const s = $("#spot"); if (s) { paintSpot(s); startSpot(); } },
     car: () => {
@@ -12644,6 +12688,26 @@ document.addEventListener("click", async (e) => {
       openDownloadDialog(it, ep ? { ...ep, label: `S${ep.season} E${ep.episode}` } : null);
     },
     "dl-play": () => { const d = downloadsList.find((x) => x.id === id); if (d) playDownload(d); },
+    "dl-open-folder": async () => {
+      try { await invoke("download_open_dir"); }
+      catch (err) { toast(String(err), "alert"); } },
+    "dl-copy-path": async () => {
+      try { await navigator.clipboard.writeText(dlDirInfo?.path || "");
+        toast(t("pathCopied"), "check"); }
+      catch { toast(dlDirInfo?.path || "", "info"); } },
+    "dl-pause-all": async () => {
+      for (const d of downloadsList.filter((x) =>
+          x.status === "downloading" || x.status === "queued")) {
+        try { upsertDownload(await invoke("download_pause", { id: d.id })); }
+        catch { /* keep pausing the rest */ }
+      }
+      paintDownloads(true); },
+    "dl-resume-all": async () => {
+      for (const d of downloadsList.filter((x) => x.status === "paused")) {
+        try { upsertDownload(await invoke("download_resume", { id: d.id })); }
+        catch { /* keep resuming the rest */ }
+      }
+      paintDownloads(true); },
     "dl-pause": async () => {
       try { upsertDownload(await invoke("download_pause", { id })); toast(t("dlPaused"), "pause"); }
       catch (err) { toast(String(err), "alert"); }
@@ -13084,6 +13148,7 @@ document.addEventListener("click", async (e) => {
     },
     "google-advanced": () => { gAdv = !gAdv; render(); },
     "google-signin": async () => {
+      settings.onboarded = true; saveSettings();
       const idEl = $("#g-client-id"), secEl = $("#g-client-secret");
       if (idEl && secEl) {
         settings.googleClientId = idEl.value.trim();
@@ -13107,7 +13172,7 @@ document.addEventListener("click", async (e) => {
           throw new Error("Could not switch the local library");
         saveGoogleAccount(account);
         toast(t("signedInAs"), "check");
-        renderTop(); render();
+        closeModal(); renderTop(); render();
         googleSync(true).then(() => render());
       } catch (e) {
         if (st) st.textContent = `${t("signInFail")}: ${e}`;
@@ -13488,12 +13553,36 @@ document.addEventListener("mouseup", (e) => {
 // hide/minimize/close calls at boot or anywhere in chrome.
 function initTitlebar() { document.querySelector("#titlebar")?.remove(); }
 
+
+// First-run welcome (v1.8.23 UI report: a fresh install landed
+// straight on Home in English with icon-only nav and no sign-in
+// choice). Bilingual heading, language first, then Google or
+// guest. Existing users (settings blob already present) never
+// see it; closing without choosing shows it again next launch.
+function showWelcome() {
+  modal(`<div class="welcome">
+    <h2>${esc(t("welcomeTitle"))} <span dir="auto">${settings.lang === "ar" ? "Welcome to Mivo" : "أهلًا بيك في Mivo"}</span></h2>
+    <p>${esc(t("welcomeBody"))}</p>
+    <div class="welcome-langs" role="group" aria-label="Language / اللغة">
+      <button class="btn ${settings.lang === "ar" ? "p" : "s"}" data-a="welcome-lang" data-v="ar" lang="ar">العربية</button>
+      <button class="btn ${settings.lang === "en" ? "p" : "s"}" data-a="welcome-lang" data-v="en" lang="en">English</button>
+    </div>
+    <p class="welcome-tour">${esc(t("welcomeTour"))}</p>
+    <div class="welcome-acts">
+      <button class="btn p lg" id="g-signin" data-a="google-signin">${ic("user")}${esc(t("signInGoogle"))}</button>
+      <button class="btn s lg" data-a="welcome-guest">${esc(t("continueGuest"))}</button>
+    </div>
+    <p class="src-note" id="g-status"></p>
+  </div>`);
+}
+
 // ---------- boot ----------
 function skeleton() {
   renderLog("skeleton paint");
+  const skRail = `<section class="rail" aria-hidden="true"><div class="rh"><h2 class="sk sk-t"></h2></div><div class="skrow">${'<div class="sk skc"></div>'.repeat(6)}</div></section>`;
   $("#view").innerHTML = `<div class="vin"><section class="spot spot-lite"><div class="sc">
     <div class="tagrow"><span class="tag">MIVO</span></div><h1>&nbsp;</h1><p>${t("loadingMore")}</p>
-    </div></section></div>`;
+    </div></section>${skRail.repeat(3)}</div>`;
 }
 // Slim copy for the home cache: only fields home paint needs, capped
 // rails/items, truncated overview. The old full-payload stringify on
@@ -13509,6 +13598,27 @@ const slimHomeCache = (h) => ({ rails: (h?.rails || []).slice(0, 4).map((r) => (
     genres: (i.genres || []).slice(0, 8), runtime: i.runtime,
     country: i.country || null, language: i.language || null })),
 })) });
+async function refreshHome() {
+  networkAllowed = true; phaseLog("network refresh start"); setupLazyRails();
+  try {
+    const fresh = await catalogHome(async (rail) => {
+      const i = home.rails.findIndex((r) => r.title === rail.title);
+      if (i >= 0) home.rails[i] = rail; else home.rails.push(rail);
+      allItems = home.rails.flatMap((r) => r.items);
+      if (view === "home") await phase("refresh rail render " + rail.title, () => render());
+      await new Promise((r) => setTimeout(r, 250));
+    });
+    home = fresh; allItems = home.rails.flatMap((r) => r.items);
+    homeFailedRails = fresh.failedRails || 0;
+    if (view === "home") render();
+    idleMain(() => { try { localStorage.setItem("mivo-home-cache", JSON.stringify(slimHomeCache(home))); } catch {} });
+    phaseLog("network refresh done failedRails=" + homeFailedRails);
+  } catch (e) {
+    homeFailedRails = Math.max(homeFailedRails, 1);
+    if (view === "home") render();
+    phaseLog("network refresh failed " + (e?.message || e));
+  }
+}
 async function load() {
   phase("load chrome", () => { renderSide(); renderTop(); });
   if (!invoke) {
@@ -13533,22 +13643,7 @@ async function load() {
   // Stage isolation v0.6.2: no network during boot. Refresh starts
   // after 2.5s, rails in parallel, rendering as each lands.
   phaseLog("network refresh scheduled delay=2500ms");
-  setTimeout(() => idleMain(async () => {
-    networkAllowed=true; phaseLog("network refresh start"); setupLazyRails();
-    try {
-      const fresh = await catalogHome(async (rail) => {
-        const i=home.rails.findIndex(r=>r.title===rail.title);
-        if(i>=0) home.rails[i]=rail; else home.rails.push(rail);
-        allItems=home.rails.flatMap(r=>r.items);
-        if(view==="home") await phase("refresh rail render "+rail.title,()=>render());
-        await new Promise(r=>setTimeout(r,250));
-      });
-      home=fresh; allItems=home.rails.flatMap(r=>r.items);
-      if(view==="home") render();
-      idleMain(() => { try{localStorage.setItem("mivo-home-cache",JSON.stringify(slimHomeCache(home)));}catch{} });
-      phaseLog("network refresh done");
-    } catch(e){ phaseLog("network refresh failed "+(e?.message||e)); }
-  }, 1000), 2500);
+  setTimeout(() => idleMain(() => refreshHome(), 1000), 2500);
 }
 // Migrate a pre-1.4.5 localStorage refresh token into the Windows
 // Credential Manager, then scrub it from localStorage. On failure
@@ -13583,6 +13678,18 @@ async function refreshGoogleInner() {
     if (!$("#tsearch")?.value) renderTop();
   } catch { /* keep profile; user can sign in again from Settings */ }
 }
+// Offline state (v1.8.23): a persistent banner + retry instead of
+// silently stale content. Local library/downloads keep working.
+function paintOfflineBar() {
+  const bar = $("#offline-bar");
+  if (!bar) return;
+  const off = !navigator.onLine;
+  bar.hidden = !off;
+  if (off) bar.innerHTML = `${ic("alert")}<span>${esc(t("offline"))}</span>`
+    + `<button class="btn s sm" data-a="offline-retry">${ic("refresh")}${esc(t("retry"))}</button>`;
+}
+window.addEventListener("offline", paintOfflineBar);
+window.addEventListener("online", () => { paintOfflineBar(); refreshHome(); });
 window.addEventListener("gamepadconnected", (e) => {
   if (settings.gamepad) toast(t("gamepadConnected")(String(e.gamepad.id).slice(0, 40)), "keys");
 });
@@ -13639,7 +13746,10 @@ bootStep("lang", applyLang);
 bootStep("appearance", () => applyAppearance());
 bootStep("titlebar", initTitlebar);
 bootStep("library-owner", reconcileLibraryOwner);
-bootStep("paint", () => { renderSide(); renderTop(); skeleton(); });
+bootStep("paint", () => { renderSide(); renderTop(); skeleton(); paintOfflineBar();
+  const skip = document.querySelector(".skip-link");
+  if (skip) { skip.textContent = t("skipToContent");
+    skip.addEventListener("click", () => $("#view")?.focus()); } });
 // v1.6.1: since v1.5.7 there is no sidebar and the brand lives in
 // #top; the old "#side .brand" probe therefore failed on EVERY
 // launch and raised the full-screen boot-error overlay over a
@@ -13677,6 +13787,13 @@ afterPaint(async () => {
   }));
   Promise.resolve(loadDone).catch(() => {}).then(async () => {
     await yieldMain();
+    bootStep("welcome", () => {
+      const show = ORCH?.shouldShowWelcome
+        ? ORCH.shouldShowWelcome({ hadSettings: hadSettingsRaw,
+            onboarded: settings.onboarded })
+        : !hadSettingsRaw && !settings.onboarded;
+      if (show) showWelcome();
+    });
     bootStep("downloads", () => { initDownloads().catch((e) => logEvent("downloads failed: " + e)); });
     await yieldMain();
     bootStep("google", async () => { await refreshGoogle(); await googleSync(false); });

@@ -1869,3 +1869,55 @@ tests passed. The increment and cap now live in `proxy_fetch_h`
 (the intended unbounded manual-redirect loop); `fetch_page_once`
 keeps its existing bounded `for _hop in 0..=10` loop.
 `tests/v1822.test.js` guards the placement.
+
+## v1.8.23 UI report pass
+
+Source: forwarded UI audit of v1.8.21 (real frontend rendered
+with a fake backend at 900/1100/1440/1920, English + Arabic; the
+Windows app itself, playback, downloads and Google sign-in were
+not exercised by that audit).
+
+- **First run.** Fresh installs (no `mivo-settings` blob captured
+  before first save) get a bilingual welcome: language choice
+  (العربية / English, applied immediately), a one-line tour, then
+  Sign in with Google or Continue as guest. Existing users never
+  see it (`ORCH.shouldShowWelcome`); closing without choosing
+  re-shows it next launch. Desktop default stays English until
+  the user picks Arabic there.
+- **Arabic meta.** Hero/details meta localizes genres
+  (`genreLabel`) and runtime (`ORCH.runtimeLabelFor`: «24 دقيقة»,
+  «2 س 5 د»); hero/details overviews carry `dir="auto"` so English
+  text no longer breaks RTL punctuation/ellipsis.
+- **Discoverability + small windows.** Nav labels expand on
+  hover/focus (not only the active section) with `title`
+  tooltips; search bar widens at ≤1100px and drops the Ctrl K
+  chip at ≤1240px so the placeholder is not clipped; hero
+  thumbnails hide at ≤1100px (they overlapped the counter at
+  900px); the nav pill stays on top at the 900px minimum window
+  width (bottom jump moved below 820px); Details compresses at
+  ≤640px height so Play stays visible.
+- **Progressive/offline honesty.** Boot skeleton includes rail
+  skeletons; failed home rails are counted
+  (`catalogHome` → `failedRails`) and shown as a notice with a
+  real Retry (`refreshHome()`), never silently skipped; an
+  offline banner with retry appears on `offline` events and
+  refreshes Home when connectivity returns.
+- **Library/Downloads/Settings clarity.** Library Overview empty
+  state uses library copy (was watchlist copy) and tabs are a
+  real tablist with a fade overflow affordance; the status
+  selector carries a visible "Status/الحالة" label; Downloads
+  folder row has Open folder / Copy path / Pause all / Resume
+  all, queued items show queue position, and free disk space is
+  shown when Rust can measure it. `download_open_dir` takes no
+  frontend path — it opens only the app's downloads root.
+  Theme custom-action buttons wrap inside their card; subtitle
+  position shows its unit ("lines/سطر") and the settings preview
+  includes a mixed Arabic/number line.
+- **Accessibility.** Skip link, labelled landmarks, page-change
+  announcements via `#sr-live`, and focus moves to `main` on
+  navigation only (same-page repaints never steal focus).
+- Deliberately not in this pass: local multi-profile/kids
+  profiles (a real feature, not a fake toggle — Google account
+  isolation from v1.8.21 is separate), full Arabic translation of
+  deep Settings strings, and any visual proof — that still needs
+  Mostafa's screenshot from the Windows build.

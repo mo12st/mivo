@@ -1,4 +1,4 @@
-// v1.8.22 build-failure repair: the v1.8.21 proxy redirect cap
+// v1.8.23 build-failure repair: the v1.8.21 proxy redirect cap
 // declared `hops` in proxy_fetch_h but incremented it inside
 // fetch_page_once, whose bounded loop has no such variable and
 // whose error type is FetchPageError -- three compile errors that
@@ -25,11 +25,11 @@ test("stream redirect cap lives in proxy_fetch_h, not fetch_page_once", () => {
     'return Err("too many stream redirects".to_string());'), proxy);
 });
 
-test("version is 1.8.22 everywhere", () => {
-  assert.strictEqual(JSON.parse(read("package.json")).version, "1.8.22");
-  assert.ok(read("src-tauri/Cargo.toml").includes('version = "1.8.22"'));
+test("version is 1.8.23 everywhere", () => {
+  assert.strictEqual(JSON.parse(read("package.json")).version, "1.8.23");
+  assert.ok(read("src-tauri/Cargo.toml").includes('version = "1.8.23"'));
   assert.strictEqual(
-    JSON.parse(read("src-tauri/tauri.conf.json")).version, "1.8.22");
+    JSON.parse(read("src-tauri/tauri.conf.json")).version, "1.8.23");
   assert.ok(read("src-tauri/Cargo.lock").includes(
-    'name = "mivo-desktop"\nversion = "1.8.22"'));
+    'name = "mivo-desktop"\nversion = "1.8.23"'));
 });
