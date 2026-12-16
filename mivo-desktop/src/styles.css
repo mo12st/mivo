@@ -1614,3 +1614,25 @@ html[data-theme-kind="light"] .ni.on{background:rgba(185,45,64,.13)}
 /* audit: one section-heading rhythm + readable secondary text */
 .sec>h3,.watch-sec>h3{font-family:var(--font-head);letter-spacing:.01em}
 .src-note{line-height:1.55}
+
+/* ---- v1.6.9 profile menu + pill/brand overlap ----
+   His screenshot: two controls stacked at the brand — the
+   12-icon pill had grown into the logo. The pill now carries
+   only browsing sections; History/Taste/Downloads/Extensions/
+   Settings live in the profile menu with Profile itself. */
+#top .brand{position:relative;z-index:2;flex:none}
+#top .brand-gem{flex:none}
+@media(max-width:1240px){#top .wordmark{display:none}}
+.prof-top{position:relative}
+.prof-top>.prof-dl{position:absolute;top:-3px;inset-inline-end:-3px;min-width:17px;height:17px;padding:0 4px;border-radius:99px;background:var(--red);color:#fff;font-size:10px;font-weight:800;line-height:17px;text-align:center;box-shadow:0 0 0 2px var(--bg)}
+.prof-dl[hidden]{display:none}
+.prof-menu{position:absolute;top:calc(100% - 6px);inset-inline-end:36px;z-index:120;min-width:232px;pointer-events:auto}
+.prof-menu[hidden]{display:none}
+.prof-menu-head{padding:8px 11px 4px}
+.prof-menu-head b{display:block;font-size:14px;overflow-wrap:anywhere}
+.prof-menu-head small{display:block;color:var(--muted);font-size:12px;overflow-wrap:anywhere}
+.prof-menu button span{flex:1}
+.prof-menu button.on{background:color-mix(in srgb,var(--red) 14%,transparent);color:var(--text)}
+.prof-menu button.on svg{color:var(--red)}
+.prof-menu .cnt{flex:none;background:var(--red);color:#fff;font-size:10.5px;font-weight:800;line-height:17px;min-width:17px;text-align:center;padding:0 5px;border-radius:99px}
+@media(max-width:1100px){.prof-menu{inset-inline-end:20px}}

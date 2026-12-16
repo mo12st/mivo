@@ -9,14 +9,17 @@ const main = fs.readFileSync(path.join(__dirname, "..", "src", "main.js"), "utf8
 const css = fs.readFileSync(path.join(__dirname, "..", "src", "styles.css"), "utf8");
 const html = fs.readFileSync(path.join(__dirname, "..", "src", "index.html"), "utf8");
 
-test("nav pill carries every section, nothing dropped", () => {
+test("nav pill carries browsing sections, nothing dropped", () => {
   const side = main.slice(main.indexOf("function renderSide()"),
     main.indexOf("function renderTop()"));
-  assert.ok(side.includes('[...NAV, ["extensions","puzzle"],["settings","settings"]]'));
+  // v1.6.9: History/Taste/Downloads/Extensions/Settings moved to
+  // the profile menu; the pill itself is browsing-only.
+  assert.ok(side.includes("NAV.map(item)"));
   assert.ok(!side.includes("prof-side"), "profile left the sidebar");
   assert.ok(!side.includes("brand"), "brand left the sidebar");
   for (const k of ["home","discover","movies","tv","anime","animation",
-      "library","history","taste","downloads"])
+      "library","history","taste","downloads","extensions","settings",
+      "profile"])
     assert.ok(main.includes(`["${k}",`), k);
 });
 

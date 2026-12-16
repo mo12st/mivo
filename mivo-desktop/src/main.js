@@ -1875,15 +1875,36 @@ const yearNum = (i) => parseInt(String(i.year || "").slice(0, 4), 10) || 0;
 const ratingNum = (i) => parseFloat(i.rating) || 0;
 
 // ---------- chrome ----------
-const NAV = [["home","home"],["discover","compass"],["movies","film"],["tv","tv"],["anime","spark"],["animation","layers"],["library","library"],["history","clock"],["taste","dna"],["downloads","download"]];
+// v1.6.9 (his screenshot): the 12-icon pill crowded/overlapped the
+// brand. Only the browsing sections stay in the pill; History,
+// Taste DNA, Downloads, Extensions and Settings moved into the
+// profile menu (renderTop), next to Profile itself.
+const NAV = [["home","home"],["discover","compass"],["movies","film"],["tv","tv"],["anime","spark"],["animation","layers"],["library","library"]];
+const PROFILE_MENU = [["profile","user"],["history","clock"],["taste","dna"],["downloads","download"],["extensions","puzzle"],["settings","settings"]];
+let profMenuOpen = false;
+const activeDownloadCount = () => visibleDownloads()
+  .filter((d) => d.status === "downloading" || d.status === "queued").length;
+// Downloads badge lives on the avatar now; existing download
+// call sites refresh it through renderSide without repainting
+// the top bar (which would wipe the search box mid-typing).
+function syncDlBadge() {
+  const n = activeDownloadCount();
+  $$(".prof-dl").forEach((b) => { b.textContent = n; b.hidden = !n; });
+}
+function closeProfMenu() {
+  profMenuOpen = false;
+  const m = $("#prof-menu"); if (m) m.hidden = true;
+  $(".prof-top")?.setAttribute("aria-expanded", "false");
+}
 function renderSide() {
   // v1.5.7 (his neon mockup): no sidebar — one floating icon pill
   // centred at the top, the active section expanded with its label.
   // Brand/back live top-start, search + profile top-end (renderTop).
-  const item = ([k, i]) => { const active = k === "downloads" ? visibleDownloads().filter((d) => d.status === "downloading" || d.status === "queued").length : 0;
-    return `<button class="ni ${view === k ? "on" : ""}" data-a="nav" data-to="${k}" data-tip="${esc(t(k))}" aria-label="${esc(t(k))}"${view === k ? ' aria-current="page"' : ""}>${ic(i)}<span class="lbl">${t(k)}</span>${active ? `<span class="cnt">${active}</span>` : ""}</button>`; };
-  $("#side").innerHTML = `<nav class="nav" aria-label="Mivo">${[...NAV, ["extensions","puzzle"],["settings","settings"]].map(item).join("")}</nav>`;
+  const item = ([k, i]) =>
+    `<button class="ni ${view === k ? "on" : ""}" data-a="nav" data-to="${k}" data-tip="${esc(t(k))}" aria-label="${esc(t(k))}"${view === k ? ' aria-current="page"' : ""}>${ic(i)}<span class="lbl">${t(k)}</span></button>`;
+  $("#side").innerHTML = `<nav class="nav" aria-label="Mivo">${NAV.map(item).join("")}</nav>`;
   $("#app").classList.toggle("collapsed", settings.collapsed);
+  syncDlBadge();
 }
 function renderTop() {
   const g = googleAccount();
@@ -1895,9 +1916,16 @@ function renderTop() {
     <div class="sbar">${ic("search")}<input id="tsearch" placeholder="${esc(t("searchPh"))}" autocomplete="off" aria-label="${t("discover")}"><kbd>Ctrl K</kbd>
       <div class="suggest" id="tsuggest" hidden></div></div>
     <button class="ib" data-a="keys" aria-label="${t("shortcuts")}">${ic("keys")}</button>
-    <button class="prof-top ${view === "profile" ? "on" : ""}" data-a="prof" title="${esc(profName)}" aria-label="${esc(t("profile"))}">
+    <button class="prof-top ${PROFILE_MENU.some(([k]) => k === view) ? "on" : ""}" data-a="prof" title="${esc(profName)}" aria-label="${esc(t("profile"))}" aria-haspopup="menu" aria-expanded="${profMenuOpen}">
       <span class="av">${g?.picture ? `<img src="${esc(g.picture)}" alt="" referrerpolicy="no-referrer">` : esc(profName.trim().charAt(0).toUpperCase() || "G")}</span>
-    </button>`;
+      <span class="prof-dl" hidden></span>
+    </button>
+    <div class="ctx prof-menu" id="prof-menu" role="menu" aria-label="${esc(t("profile"))}" ${profMenuOpen ? "" : "hidden"}>
+      <div class="prof-menu-head"><b>${esc(profName)}</b><small>${esc(g?.email || t("localProfile"))}</small></div>
+      <hr>
+      ${PROFILE_MENU.map(([k, i]) => `<button role="menuitem" class="${view === k ? "on" : ""}" data-a="nav" data-to="${k}"${view === k ? ' aria-current="page"' : ""}>${ic(i)}<span>${t(k)}</span>${k === "downloads" ? `<span class="cnt prof-dl" hidden></span>` : ""}</button>`).join("")}
+    </div>`;
+  syncDlBadge();
   const inp = $("#tsearch");
   // Live suggestions from everything already on this PC (catalog +
   // lists + history): typing shows real titles instantly, Enter
@@ -11339,6 +11367,7 @@ const CAT_VIEW = { all: "discover", movie: "movies", tv: "tv", anime: "anime", a
 const VIEW_CAT = { discover: "all", movies: "movie", tv: "tv", anime: "anime", animation: "animation" };
 function go(to, opts = {}) {
   closeTrailerModal();
+  profMenuOpen = false;
   if (!home && !["settings", "taste", "wrapped", "library", "history", "profile", "extensions", "downloads"].includes(to)) return;
   const cat = VIEW_CAT[to];
   const samePage = to === view && (!cat || cat === D.cat);
@@ -11371,12 +11400,17 @@ document.addEventListener("scroll", (e) => {
   if (e.target?.id === "seasons") syncSeasonArrows();
 }, true);
 document.addEventListener("click", async (e) => {
+  // Profile menu: any click outside it (or on one of its items,
+  // handled by nav below) closes it; the avatar toggles it.
+  if (profMenuOpen && !e.target.closest("#prof-menu, .prof-top"))
+    closeProfMenu();
   const el = e.target.closest("[data-a]");
   if (!el) return;
   const a = el.dataset.a, id = el.dataset.id;
   const item = id ? byId(id) || currentItem : null;
   const acts = {
     nav: () => {
+      closeProfMenu();
       // Snapshot before mutating filters so Back restores them.
       // Same-page clicks and pre-catalog clicks push nothing.
       if (!home && !["settings", "taste", "wrapped", "library", "history", "profile", "extensions", "downloads"].includes(el.dataset.to)) return;
@@ -11827,7 +11861,14 @@ document.addEventListener("click", async (e) => {
       settings.streamUrl = $("#stream-url").value.trim(); saveSettings();
       openPlayer({ id: "__test__", title: t("testStream"), media_type: "movie" });
     },
-    prof: () => go("profile"),
+    // v1.6.9: avatar opens the menu (Profile + the sections that
+    // left the pill); Profile itself is the first menu item.
+    prof: () => {
+      profMenuOpen = !profMenuOpen;
+      const m = $("#prof-menu"); if (m) m.hidden = !profMenuOpen;
+      el.setAttribute("aria-expanded", String(profMenuOpen));
+      if (profMenuOpen) m?.querySelector("button")?.focus();
+    },
     dgenre: () => {
       pushNav();
       D.cat = "all"; D.q = ""; D.genres = new Set([el.dataset.g]);
@@ -12225,7 +12266,8 @@ document.addEventListener("keydown", (e) => {
   const typing = /INPUT|TEXTAREA|SELECT/.test(document.activeElement?.tagName || "");
   if (e.key === "?" && !typing) shortcuts();
   if (e.key === "Escape") {
-    if ($("#trl")) closeTrailerModal();
+    if (profMenuOpen) { closeProfMenu(); $(".prof-top")?.focus(); }
+    else if ($("#trl")) closeTrailerModal();
     else if ($("#modal")) closeModal();
     else if (!typing && navStack.length) goBack();
   }

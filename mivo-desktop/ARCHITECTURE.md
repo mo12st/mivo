@@ -1014,3 +1014,21 @@ and active chip/nav hardcoded crimson rgba (stayed red under
 other accents); both now derive from theme tokens via
 `color-mix`. Player-on-video whites remain white by design.
 Preserved: neon shell, theme gallery/preview, RTL, light cost.
+
+## Profile menu + pill overlap (v1.6.9)
+
+His screenshot showed controls stacked over the brand: the
+floating nav pill had grown to 12 icons and crowded the logo.
+The pill now carries only browsing sections (Home, Discover,
+Movies, TV, Anime, Animation, Library). History, Taste DNA,
+Downloads, Extensions and Settings moved into a menu opened
+from the profile avatar, with Profile itself first, the account
+name/email (or Local profile) as header, active-section
+highlight, and the active-downloads count on both the avatar
+and the Downloads item (`syncDlBadge`, refreshed through the
+existing `renderSide` call sites so the search box is never
+repainted). The menu closes on item click, outside click,
+Escape (focus returns to the avatar) and programmatic
+navigation; open state survives `renderTop` repaints. Brand is
+`flex:none` above the pill and the wordmark hides below 1240px
+so nothing can stack over the logo again.
