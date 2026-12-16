@@ -1855,3 +1855,9 @@ body,.app{background:var(--bg)}
 @media(max-width:1100px){:root{--vpx:20px;--card-w:152px}}
 @media(max-width:860px){:root{--vpx:16px;--card-w:132px;--fs-page:23px;--fs-section:18px}.ph h1{font-size:var(--fs-page)}}
 @media(prefers-reduced-motion:reduce){.vin,.slide,.mc,.poster{transition:none;animation:none}}
+
+/* v1.8.11 poster scroll: solid header once content scrolls under
+   the floating bar (posters/chips collided with logo/nav/search
+   in his screenshots). Solid theme bg, no blur — Core 2 Duo. */
+#top{transition:background var(--t-med,200ms) ease,border-color var(--t-med,200ms) ease}
+body.view-scrolled #top{background:var(--bg);border-bottom:1px solid var(--border)}

@@ -1,4 +1,4 @@
-// v1.8.10 radical source rebuild, phase on top of v1.8.9's
+// v1.8.11 radical source rebuild, phase on top of v1.8.9's
 // unified pipeline: per-stream headers were dropped between
 // provider/add-on and player (only Referer survived), DASH
 // manifests were classified by extension alone, and the Sources
@@ -81,9 +81,9 @@ test("sources UI reflects real state, never fake success", () => {
   assert.ok(main.includes("candidateState(c, { playing:"));
 });
 
-test("version is 1.8.10 everywhere", () => {
-  assert.strictEqual(JSON.parse(read("package.json")).version, "1.8.10");
-  assert.ok(read("src-tauri/Cargo.toml").includes('version = "1.8.10"'));
+test("version is 1.8.11 everywhere", () => {
+  assert.strictEqual(JSON.parse(read("package.json")).version, "1.8.11");
+  assert.ok(read("src-tauri/Cargo.toml").includes('version = "1.8.11"'));
   assert.strictEqual(
-    JSON.parse(read("src-tauri/tauri.conf.json")).version, "1.8.10");
+    JSON.parse(read("src-tauri/tauri.conf.json")).version, "1.8.11");
 });

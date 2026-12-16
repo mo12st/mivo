@@ -2551,6 +2551,22 @@ document.addEventListener("scroll", (e) => {
   if (e.target?.classList?.contains("car") || e.target?.classList?.contains("cast"))
     syncCarArrows(e.target);
 }, { capture: true, passive: true });
+// Poster scroll (his screenshots): the floating top bar is
+// transparent over the hero, but grid posters/genre chips used to
+// scroll UNDER it and collide with the logo, nav pill and search.
+// Past a small offset the bar goes solid (theme bg, no blur) so
+// content passes behind a clean header; back at the top it is
+// transparent over the hero again.
+let topBarScrolled = false;
+const syncTopBar = () => {
+  const on = ($("#view")?.scrollTop || 0) > 24;
+  if (on === topBarScrolled) return;
+  topBarScrolled = on;
+  document.body.classList.toggle("view-scrolled", on);
+};
+document.addEventListener("scroll", (e) => {
+  if (e.target?.id === "view") syncTopBar();
+}, { capture: true, passive: true });
 function Carousel(title, items, o = {}) {
   items = uniqItems(filterContent(o.showHidden ? items : hideNotInt(items)));
   // Derived part-entries (named season with its own identity) are
@@ -3478,7 +3494,11 @@ function paintSeasonalAnime(box) {
   const schedule = list.filter((i) => i.nextAiring?.at)
     .sort((a, b) => a.nextAiring.at - b.nextAiring.at).slice(0, 6);
   box.innerHTML = seasonalHeadHtml()
-    + `<p class="src-note season-count">${esc(t("seasonCount")(list.length, animeSeasonState.total || all.length))}</p>`
+    + `<p class="src-note season-count">${esc(t("seasonCount")(list.length,
+      // AniList caps pageInfo.total at 5000: "50 of 5000 titles"
+      // was a fake total. Past the cap show the loaded count only.
+      animeSeasonState.total >= 5000 ? 0
+        : animeSeasonState.total || all.length))}</p>`
     + (schedule.length ? `<div class="season-schedule"><h3>${t("airingSchedule")}</h3>${schedule.map((i) => `<button data-a="open" data-id="${esc(i.id)}" data-type="${esc(i.media_type)}"><b>${esc(i.title)}</b><span>${esc(t("nextAiring")(i.nextAiring.episode, fmtDate(new Date(i.nextAiring.at).toISOString())))} · ${esc(new Date(i.nextAiring.at).toLocaleTimeString(settings.lang === "ar" ? "ar-EG" : undefined, { hour: "numeric", minute: "2-digit" }))}</span></button>`).join("")}</div>` : "")
     + (list.length ? `<div class="grid season-grid">${list.map(seasonCardHtml).join("")}</div>`
       : `<p class="src-note">${t("seasonEmpty")}</p>`)

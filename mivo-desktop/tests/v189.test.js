@@ -1,4 +1,4 @@
-// v1.8.10 unified source engine: manual picks bypassed the
+// v1.8.11 unified source engine: manual picks bypassed the
 // PlaybackSession/playCandidate pipeline (openPlayer directly),
 // Sources discovery launched every provider at once and took
 // only scored[0], an empty HLS body with a correct MIME type
@@ -99,9 +99,9 @@ test("source identity keeps variants, collapses re-signing", () => {
     .includes("secretvalue"));
 });
 
-test("version is 1.8.10 everywhere", () => {
-  assert.strictEqual(JSON.parse(read("package.json")).version, "1.8.10");
-  assert.ok(read("src-tauri/Cargo.toml").includes('version = "1.8.10"'));
+test("version is 1.8.11 everywhere", () => {
+  assert.strictEqual(JSON.parse(read("package.json")).version, "1.8.11");
+  assert.ok(read("src-tauri/Cargo.toml").includes('version = "1.8.11"'));
   assert.strictEqual(
-    JSON.parse(read("src-tauri/tauri.conf.json")).version, "1.8.10");
+    JSON.parse(read("src-tauri/tauri.conf.json")).version, "1.8.11");
 });

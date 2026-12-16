@@ -937,6 +937,10 @@
           title: s.name || item.title,
           year: s.year || item.year,
           poster_url: s.poster,
+          // No inherited parent art: poster_alt_url/logo_url from
+          // the spread made a failed season poster silently pull
+          // the PARENT poster (duplicate cards in his screenshot).
+          poster_alt_url: null, logo_url: null,
           // Banner: the part's own landscape banner when known,
           // else the series backdrop — never a stretched poster.
           // No parent fallbacks: a derived part showing the

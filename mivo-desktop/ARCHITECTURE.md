@@ -1581,3 +1581,18 @@ unimplemented by design (credentials must not ride proxy URLs;
 a Rust-side session store is the safe future path), DASH does
 not play, and playback proof remains his PC via
 ttff/source-attempt/stream-classification lines.
+
+## v1.8.11 Poster scroll/pull fixes
+
+From his screenshots: grid posters and genre chips scrolled under
+the transparent floating top bar and collided with the logo, nav
+pill and search. The bar now goes solid (theme bg, border, no
+blur) once #view scrolls past 24px (body.view-scrolled, passive
+listener) and returns to transparent over the hero at the top.
+Derived part entries no longer inherit the parent's
+poster_alt_url/logo_url through the spread, so a failed season
+poster cannot silently pull the parent poster (duplicate cards).
+Season catalog no longer shows AniList's capped pageInfo.total
+as "50 of 5000 titles"; past the cap only the loaded count shows.
+Also v1810 tests were missing from the npm test list and are now
+included. Proof of the visual fix is his PC screenshot.
