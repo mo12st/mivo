@@ -1422,3 +1422,31 @@ Sync now / fresh sign-in retries, a different account is never
 gated, local data is preserved. Honest limit: which servers now
 actually play, and first-frame time, are proven only on his PC
 (ttff / source-attempt / stream-classification lines).
+
+## v1.8.5 Discovery, homepage, Anime Hub & details
+
+Audit first: hero rotation, personalized rails, Anime discovery
+rails/genres/library, seasonal browsing, cinematic details,
+episodes, cast, related works and recommendations already existed;
+this phase closes the real gaps instead of duplicating them. Hero
+selection is now deterministic editorial ranking in the
+orchestrator (`heroScore`/`selectHeroes`): artwork, overview,
+rating, recognition/popularity, freshness and taste genres, with
+genre/type diversity penalties and richer-record dedupe. Home gains
+a current-season anime preview whose title is computed from the
+local date (Arabic: أنميات خريف 2026) with View All into the Anime
+Hub. The seasonal section is now a complete catalog: AniList
+`pageInfo` pagination at 50/page with total count and Load More
+until `hasNextPage` ends, deduped page merges, previous/current/
+upcoming season navigation, search within season, status buckets
+(all/airing/newly released/upcoming/finished), genre and format
+filters, and popularity/rating/recent/next-episode/title sorts —
+all client-side over loaded pages so filtering never refetches.
+Next-airing entries render an airing schedule with real AniList
+episode/time data only. Details overview collapses long text with
+Read more/Show less and a readable measure. Normal portrait
+posters everywhere are preserved (no landscape-card revival).
+Honest limits: no screenshots exist from this environment (his PC
+is the visual proof), AniList availability/rate limits gate the
+season catalog, and filters apply to pages loaded so far until
+Load More fetches the rest.

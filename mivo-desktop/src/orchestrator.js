@@ -2934,6 +2934,110 @@
     return { allowed: true, reason: "ok" };
   }
 
+  // v1.8.5 discovery: deterministic hero ranking + season catalog.
+  const ANIME_SEASONS = ["WINTER", "SPRING", "SUMMER", "FALL"];
+  function currentAnimeSeason(now = new Date()) {
+    const d = now instanceof Date ? now : new Date(now);
+    return { season: ANIME_SEASONS[Math.floor(d.getMonth() / 3)],
+      year: d.getFullYear() };
+  }
+  function seasonAnimeTitle(season, year, lang = "en") {
+    const ar = { WINTER: "شتاء", SPRING: "ربيع", SUMMER: "صيف", FALL: "خريف" };
+    const en = { WINTER: "Winter", SPRING: "Spring", SUMMER: "Summer", FALL: "Fall" };
+    return lang === "ar" ? `أنميات ${ar[season] || season} ${year}`
+      : `${en[season] || season} ${year} Anime`;
+  }
+  function heroScore(item, opts = {}) {
+    if (!item?.id || !item.title) return -Infinity;
+    const rating = Math.min(10, Math.max(0, parseFloat(item.rating) || 0));
+    const votes = Math.max(0, +(item.votes ?? item.voteCount ?? item.popularity) || 0);
+    const year = parseInt(String(item.year || "").slice(0, 4), 10) || 0;
+    const nowYear = opts.nowYear || new Date().getFullYear();
+    const age = year ? Math.max(0, nowYear - year) : 30;
+    const prefs = opts.preferredGenres || {};
+    const pref = (item.genres || []).reduce((n, g) => n + (+prefs[g] || 0), 0);
+    return (item.backdrop_url ? 34 : item.poster_url ? 14 : -30)
+      + (item.logo_url ? 5 : 0)
+      + Math.min(18, String(item.overview || "").length / 18)
+      + rating * 4 + Math.min(16, Math.log10(votes + 1) * 4)
+      + Math.max(0, 10 - age * 0.55)
+      + Math.min(12, pref * 2)
+      + ((item.genres || []).length ? 3 : 0);
+  }
+  function selectHeroes(items, opts = {}) {
+    const limit = opts.limit || 5;
+    const pool = dedupeMedia((items || []).filter((i) => i?.overview));
+    pool.sort((a, b) => heroScore(b, opts) - heroScore(a, opts)
+      || String(a.title).localeCompare(String(b.title))
+      || String(a.id).localeCompare(String(b.id)));
+    const picked = [], genreUse = new Map(), typeUse = new Map();
+    while (picked.length < limit && pool.length) {
+      let best = null, bestScore = -Infinity;
+      for (const item of pool) {
+        const overlap = (item.genres || [])
+          .reduce((n, g) => n + (genreUse.get(g) || 0), 0);
+        const score = heroScore(item, opts) - overlap * 7
+          - (typeUse.get(item.media_type || "") || 0) * 4;
+        if (score > bestScore) { best = item; bestScore = score; }
+      }
+      picked.push(best); pool.splice(pool.indexOf(best), 1);
+      for (const g of best.genres || []) genreUse.set(g, (genreUse.get(g) || 0) + 1);
+      typeUse.set(best.media_type || "", (typeUse.get(best.media_type || "") || 0) + 1);
+    }
+    return picked;
+  }
+  function mergePagedItems(existing, incoming) {
+    const seen = new Set(), out = [];
+    for (const item of [...(existing || []), ...(incoming || [])]) {
+      const key = canonicalMediaId(item) || String(item?.title || "").toLowerCase();
+      if (!key || seen.has(key)) continue;
+      seen.add(key); out.push(item);
+    }
+    return out;
+  }
+  function filterSeasonCatalog(items, f = {}, now = Date.now()) {
+    const q = String(f.query || "").trim().toLowerCase();
+    const startMs = (i) => {
+      const d = Date.parse(i.startDate || i.released || "");
+      return Number.isFinite(d) ? d : 0;
+    };
+    let out = mergePagedItems([], items).filter((i) => {
+      if (f.genre && f.genre !== "any" && !(i.genres || []).includes(f.genre)
+          && !(i.tags || []).includes(f.genre)) return false;
+      if (f.format && f.format !== "any" && i.format !== f.format) return false;
+      if (q && ![i.title, i.nativeTitle, i.romajiTitle]
+          .some((x) => String(x || "").toLowerCase().includes(q))) return false;
+      const st = String(i.status || "").toUpperCase();
+      if (f.status === "airing" && st !== "RELEASING") return false;
+      if (f.status === "upcoming" && st !== "NOT_YET_RELEASED") return false;
+      if (f.status === "finished" && st !== "FINISHED") return false;
+      if (f.status === "new") {
+        const at = startMs(i);
+        if (!at || at > now || now - at > 45 * 86400000) return false;
+      }
+      return true;
+    });
+    const byTitle = (a, b) => String(a.title).localeCompare(String(b.title));
+    const sorts = {
+      popularity: (a, b) => (+b.popularity || 0) - (+a.popularity || 0) || byTitle(a, b),
+      rating: (a, b) => (parseFloat(b.rating) || 0) - (parseFloat(a.rating) || 0)
+        || (+b.popularity || 0) - (+a.popularity || 0) || byTitle(a, b),
+      recent: (a, b) => startMs(b) - startMs(a) || byTitle(a, b),
+      next: (a, b) => (a.nextAiring?.at || Infinity) - (b.nextAiring?.at || Infinity)
+        || byTitle(a, b),
+      title: byTitle,
+    };
+    return out.sort(sorts[f.sort] || sorts.popularity);
+  }
+  function overviewPlan(text, limit = 360) {
+    const clean = String(text || "").replace(/\s+/g, " ").trim();
+    if (clean.length <= limit) return { text: clean, collapsed: clean, needsToggle: false };
+    const cut = clean.slice(0, limit);
+    const at = Math.max(cut.lastIndexOf(". "), cut.lastIndexOf(" "));
+    return { text: clean, collapsed: cut.slice(0, at > 180 ? at + 1 : limit).trim() + "…",
+      needsToggle: true };
+  }
+
   return { canonicalMediaId, canonicalEpisodeId, dedupeMedia,
     adultContentReason, isAdultContent, filterAdultContent,
     isAdultPlugin, isAdultCandidate,
@@ -2974,7 +3078,8 @@
     arabicTokens, arabicTitleMatches, arabicQueryVariants,
     formatLabel, playerFullscreenPlan,
     failureReasonCategory, sourceAttemptLine, formatPenalty,
-    classifyStreamResponse, isNonTransientFailure, syncConsentGate,
+    classifyStreamResponse, isNonTransientFailure, syncConsentGate, currentAnimeSeason, seasonAnimeTitle,
+    heroScore, selectHeroes, mergePagedItems, filterSeasonCatalog, overviewPlan,
     normalizeTrackLanguages, formatErrorDiagnostic,
     createDedupedTaskPool, PLAYBACK_METRICS_VERSION,
     sanitizePlaybackMetrics, recordPlaybackMetric,
