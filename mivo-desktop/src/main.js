@@ -1887,6 +1887,10 @@ async function runMegaProvider() {
   }
 }
 let streamPool = [], sourcesCtx = null;
+// Sources-sheet generation: closing/reopening invalidates every
+// in-flight discovery write, so a late provider answer can never
+// paint into (or push candidates for) a newer sheet/session.
+let sourcesGen = 0;
 const byId = (id) => allItems.find((i) => i.id === id) || myList().find((i) => i.id === id) || favs().find((i) => i.id === id) || watchedItems().find((i) => i.id === id) || notIntList().find((e) => e.item.id === id)?.item || historyList().find((h) => h.item.id === id)?.item || relatedItemIndex.get(id);
 const yearNum = (i) => parseInt(String(i.year || "").slice(0, 4), 10) || 0;
 const ratingNum = (i) => parseFloat(i.rating) || 0;
@@ -7889,6 +7893,8 @@ function streamRow(st) {
 }
 async function openSources(item, episode = null) {
   if (!allowedContent(item)) { blockedContentToast(); return; }
+  const gen = ++sourcesGen;
+  const live = () => gen === sourcesGen && sourcesCtx?.item === item;
   sourcesCtx = { item, episode };
   streamPool = [];
   const enabled = sourcesList().filter((x) => x.enabled && allowedPlugin(x));
@@ -7926,7 +7932,10 @@ async function openSources(item, episode = null) {
       }
     }).catch(() => {});
   }
-  await Promise.all(providers.map(async (prov) => {
+  const runBounded = ORCH?.mapBounded
+    ? (items, fn) => ORCH.mapBounded(items, 4, fn)
+    : (items, fn) => Promise.all(items.map(fn));
+  await runBounded(providers, async (prov) => {
     const box = document.getElementById(`prov-${prov.internalName}`);
     try {
       const norm = (x) => x.toLowerCase().replace(/[^a-z0-9 ]/g, " ").split(/\s+/).filter(Boolean);
@@ -7955,38 +7964,57 @@ async function openSources(item, episode = null) {
         }).filter((x) => x.score >= 4).sort((a, b) => b.score - a.score);
         if (scored.length) break;
       }
-      if (!box || !document.body.contains(box)) return;
+      if (!live() || !box || !document.body.contains(box)) return;
       if (!scored.length) { box.innerHTML = `<h4>${esc(prov.name)}</h4><p class="src-note">${t("noStreams")}</p>`; return; }
-      const links = await withTimeout(invoke("provider_links", { provider: prov.internalName, url: scored[0].r.url,
-        season: huntSeasonOf(item, episode), episode: episode?.episode ?? null }), settings.sourceTimeoutSec * 1000);
-      if (!box || !document.body.contains(box)) return;
-      box.innerHTML = `<h4>${esc(prov.name)}</h4>` + ((links || []).length
+      // Not just scored[0]: the best page can be a dead mirror
+      // while the runner-up plays. Evaluate a bounded pool of
+      // the top distinct results and merge their links.
+      const seenPage = new Set();
+      const pages = scored.filter((x) => !seenPage.has(x.r.url)
+        && seenPage.add(x.r.url)).slice(0, 3);
+      const seenLink = new Set();
+      const links = [];
+      for (const page of pages) {
+        if (!live()) return;
+        const got = await withTimeout(invoke("provider_links", { provider: prov.internalName, url: page.r.url,
+          season: huntSeasonOf(item, episode), episode: episode?.episode ?? null }), settings.sourceTimeoutSec * 1000)
+          .catch(() => []);
+        for (const l of got || []) {
+          if (!l?.url || seenLink.has(l.url)) continue;
+          seenLink.add(l.url);
+          links.push({ ...l, pageTitle: page.r.title });
+          if (links.length >= 12) break;
+        }
+        if (links.length >= 12) break;
+      }
+      if (!live() || !box || !document.body.contains(box)) return;
+      box.innerHTML = `<h4>${esc(prov.name)}</h4>` + (links.length
         ? links.map((l) => {
             const idx = streamPool.push(l.kind === "embed"
-              ? { url: l.url, name: l.name, title: scored[0].r.title, kind: "embed" }
-              : { ...directCandidate(l), name: l.name, title: scored[0].r.title }) - 1;
-            return `<button class="stream" data-a="stream" data-i="${idx}">${ic("play")}<span class="stx"><b>${esc(l.name)}</b><small dir="auto">${l.kind === "embed" ? t("embedNote") : esc(scored[0].r.title)}</small></span>${l.quality ? `<span class="qbadge">${esc(l.quality)}</span>` : ""}</button>`;
+              ? { url: l.url, name: l.name, title: l.pageTitle, kind: "embed", source: prov.name }
+              : { ...directCandidate(l), name: l.name, title: l.pageTitle, source: prov.name }) - 1;
+            return `<button class="stream" data-a="stream" data-i="${idx}">${ic("play")}<span class="stx"><b>${esc(l.name)}</b><small dir="auto">${l.kind === "embed" ? t("embedNote") : esc(l.pageTitle)}</small></span>${l.quality ? `<span class="qbadge">${esc(l.quality)}</span>` : ""}</button>`;
           }).join("")
         : `<p class="src-note">${t("noStreams")}</p>`);
     } catch {
-      if (box && document.body.contains(box))
+      if (live() && box && document.body.contains(box))
         box.innerHTML = `<h4>${esc(prov.name)}</h4><p class="src-note">${t("streamError")}</p>`;
     }
-  }));
-  await Promise.all(enabled.map(async (x) => {
+  });
+  await runBounded(enabled, async (x) => {
     const box = document.getElementById(`src-${x.id}`);
     try {
       const data = await withTimeout(invoke("get_streams", { baseUrl: x.baseUrl, mediaType: item.media_type, id: streamId }), settings.sourceTimeoutSec * 1000);
       const streams = (data?.streams || []).filter((st) => st.url || st.infoHash);
-      if (!box || !document.body.contains(box)) return;
+      if (!live() || !box || !document.body.contains(box)) return;
       box.innerHTML = `<h4>${esc(x.name)}</h4>` + (streams.length
         ? streams.slice(0, 40).map(streamRow).join("")
         : `<p class="src-note">${t("noStreams")}</p>`);
     } catch {
-      if (box && document.body.contains(box))
+      if (live() && box && document.body.contains(box))
         box.innerHTML = `<h4>${esc(x.name)}</h4><p class="src-note">${t("streamError")}</p>`;
     }
-  }));
+  });
 }
 
 
@@ -9824,6 +9852,38 @@ function recordTerminalFailure(ctx) {
   ctx.session?.transition("failed", { reason: "all-sources-failed" });
   recordPlaybackMetric("failed");
 }
+// ONE pipeline (v1.8.9): a manual pick from the Sources sheet —
+// direct, extracted-from-embed, add-on or custom stream — enters
+// the same PlaybackSession/playCandidate orchestration as auto
+// Play: normalized candidate, attempt identity, reliability
+// recording, classified failover, and the one fresh hunt if the
+// explicit choice dies. It used to call openPlayer directly,
+// bypassing all of that. The user's choice is attempted first.
+function playManualCandidate(item, episode, candidate, extra = {}) {
+  if (!allowedContent(item)) { blockedContentToast(); return false; }
+  const normalized = ORCH?.normalizeSource
+    ? ORCH.normalizeSource({ kind: "direct", ...candidate },
+        candidate.source || candidate.label || candidate.name || "manual")
+    : candidate;
+  if (!normalized || !isPlayable(normalized)
+      || !visibleCandidates([normalized]).length) {
+    toast(t("allSourcesFailed"), "alert");
+    return false;
+  }
+  ++autoPlayGen;
+  const token = beginPlaySession(item, episode);
+  const timing = newPlayTiming("manual");
+  const session = newPlaySession(item, episode);
+  recordPlaybackMetric("session");
+  ensureHls().catch(() => {});
+  nowPlaying = { item, episode };
+  session?.transition("preparing");
+  playCtx = { item, episode, mode: resolveOpenMode(extra),
+    candidates: [normalized], idx: 0, token, timing, session,
+    manualChoice: true };
+  playCandidate(0, { ...extra, manual: true, internal: false });
+  return true;
+}
 function playCandidate(idx, extra = {}) {
   if (playCtx && !allowedContent(playCtx.item)) {
     blockedContentToast(); closePlayer(); return;
@@ -10014,7 +10074,7 @@ function openCandidateSheet() {
       .filter(([c]) => visibleCandidates([c]).length)
       .map(([c, i]) => `
       <button class="stream" data-a="cand" data-i="${i}">${ic(i === playCtx.idx ? "check" : "play")}
-      <span class="stx"><b>${esc(c.source || c.label || c.name || "Stream")}</b><small>${esc(c.title && c.title !== c.label ? c.title : t("directNote"))}</small></span>
+      <span class="stx"><b>${esc(c.source || c.label || c.name || "Stream")}${i === playCtx.idx ? ` · ${esc(t("nowPlaying"))}` : i === 0 ? " · ★" : ""}</b><small>${esc([c.container ? c.container.toUpperCase() : "", audioKind(c), c.title && c.title !== c.label ? c.title : t("directNote")].filter(Boolean).join(" · "))}</small></span>
       ${qNum(c) ? `<span class="qbadge">${qNum(c)}p</span>` : ""}</button>`).join("")}
     ${entries.length ? `<details ${wasOpen ? "open" : ""} style="margin-top:14px"><summary class="src-note" style="cursor:pointer">${esc(t("srcSummary")(tried, entries.length, foundSrc, noDom))}</summary>
       <div style="margin-top:10px">${statusRows}</div></details>` : ""}</div>
@@ -12089,14 +12149,19 @@ document.addEventListener("click", async (e) => {
         toast(t("findingBest"), "play");
         const c = await extractDirect(st.url);
         if (!c) { toast(t("allSourcesFailed"), "alert"); return; }
-        return openPlayer(item, { streamUrl: c.url, hls: c.hls, episode });
+        return playManualCandidate(item, episode,
+          { ...c, source: st.source || st.name, title: st.title });
       }
-      openPlayer(item, { streamUrl: st.url, hls: !!st.hls, episode });
+      playManualCandidate(item, episode, st);
     },
     "stream-custom": () => {
       if (!sourcesCtx) return;
+      const { item, episode } = sourcesCtx;
       closeModal();
-      openPlayer(sourcesCtx.item, { streamUrl: settings.streamUrl, episode: sourcesCtx.episode });
+      playManualCandidate(item, episode,
+        { url: settings.streamUrl, kind: "direct",
+          hls: /\.m3u8(\?|$)/i.test(settings.streamUrl),
+          source: t("customStreamRow") });
     },
     "src-trailer": () => { if (sourcesCtx) { const it = sourcesCtx.item; closeModal(); openTrailerModal(it, null, { autoplay: true }); } },
     cand: () => { closeModal(); playCandidate(+el.dataset.i, { manual: true }); },

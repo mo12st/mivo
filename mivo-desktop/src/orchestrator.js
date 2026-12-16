@@ -270,7 +270,17 @@
       const u = new URL(raw);
       const host = u.hostname.toLowerCase().replace(/^www\./, "");
       const path = decodeURIComponent(u.pathname).replace(/\/+$/, "");
-      return `${host}${path}|${source.audioLang || "original"}`;
+      // Meaningful query variants (quality/lang/id selectors) are
+      // different renditions on one path and must not collapse;
+      // volatile signature/session params are the same media
+      // re-signed and must. Values of volatile params never enter
+      // the identity, so it stays safe to log/compare.
+      const volatile = /^(token|sig|signature|exp|expires?|expiry|ttl|validto|key|auth|session|policy|hmac|hdnea|awsaccesskeyid|x-amz-.*|x-goog-.*|googleaccessid|cf-.*)$/i;
+      const variant = [...u.searchParams.entries()]
+        .filter(([k]) => !volatile.test(k))
+        .sort(([a],[b]) => a.localeCompare(b))
+        .map(([k,v]) => `${k}=${v}`).join("&");
+      return `${host}${path}${variant ? "?" + variant : ""}|${source.audioLang || "original"}`;
     } catch {
       return raw.split(/[?#]/)[0] + "|" + (source.audioLang || "original");
     }
@@ -2442,6 +2452,42 @@
   // back (status, Content-Type, first bytes) so an HTML error page
   // served for a .mp4 URL is html-response, not the misleading
   // unsupported-format his TopCinema/Aniworld/Anikage logs showed.
+  // Bounded map: at most `limit` workers, results in input order,
+  // a failing item yields its slot as {error} instead of rejecting
+  // the batch. Discovery uses it so opening Sources cannot launch
+  // every provider/add-on request at once on a Core 2 Duo line.
+  async function mapBounded(items, limit, fn) {
+    const list = [...(items || [])];
+    const out = new Array(list.length);
+    let next = 0;
+    const workers = Array.from(
+      { length: Math.max(1, Math.min(limit || 4, list.length || 1)) },
+      async () => {
+        while (next < list.length) {
+          const i = next++;
+          try { out[i] = await fn(list[i], i); }
+          catch (error) { out[i] = { error }; }
+        }
+      });
+    await Promise.all(workers);
+    return out;
+  }
+  // Evidence-based HLS validation: an empty body or a bare
+  // #EXTM3U header is not a playable playlist however correct its
+  // MIME type looks. Master needs a variant, media needs a
+  // segment; anything else is unsupported-manifest.
+  function validateHlsPlaylist(body) {
+    const text = String(body ?? "").replace(/^\uFEFF/, "");
+    const lines = text.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+    if (!lines.length || lines[0] !== "#EXTM3U")
+      return { valid: false, kind: null, category: "unsupported-manifest" };
+    const variants = lines.filter((l) => l.startsWith("#EXT-X-STREAM-INF")).length;
+    const segments = lines.filter((l) => l.startsWith("#EXTINF")).length;
+    if (variants) return { valid: true, kind: "master", variants, segments, category: "ok" };
+    if (segments) return { valid: true, kind: "media", variants, segments, category: "ok" };
+    return { valid: false, kind: null, variants, segments,
+      category: "unsupported-manifest" };
+  }
   function classifyStreamResponse(input = {}) {
     const status = Number(input.status ?? input.httpStatus) || 0;
     const ct = String(input.contentType || "").toLowerCase();
@@ -2475,9 +2521,17 @@
     else if (isHls) {
       kind = "hls";
       // A playlist URL whose body is not a playlist is invalid,
-      // never silently reinterpreted as a valid manifest.
-      if (trimmed && !trimmed.startsWith("#EXTM3U"))
+      // never silently reinterpreted as a valid manifest. An
+      // empty body with a correct-looking mpegurl MIME type was
+      // classified playable before v1.8.9 — it is not.
+      if (!trimmed) category = "unsupported-manifest";
+      else if (!trimmed.startsWith("#EXTM3U"))
         category = isJson ? "invalid-response" : "unsupported-manifest";
+      else if (input.bodyComplete
+          && !validateHlsPlaylist(head).valid)
+        category = "unsupported-manifest";
+      else if (trimmed === "#EXTM3U")
+        category = "unsupported-manifest";
       else { category = "ok"; playable = true; }
     }
     else if (isJson) { kind = "json"; category = "invalid-response"; }
@@ -3156,7 +3210,7 @@
     arabicTokens, arabicTitleMatches, arabicQueryVariants,
     formatLabel, playerFullscreenPlan,
     failureReasonCategory, sourceAttemptLine, formatPenalty,
-    classifyStreamResponse, isNonTransientFailure, syncConsentGate, currentAnimeSeason, seasonAnimeTitle,
+    classifyStreamResponse, validateHlsPlaylist, mapBounded, isNonTransientFailure, syncConsentGate, currentAnimeSeason, seasonAnimeTitle,
     heroScore, selectHeroes, mergePagedItems, filterSeasonCatalog, overviewPlan, qualityOptions,
     normalizeTrackLanguages, formatErrorDiagnostic,
     createDedupedTaskPool, PLAYBACK_METRICS_VERSION,

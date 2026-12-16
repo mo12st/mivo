@@ -4581,9 +4581,20 @@ fn sniff_media_type(bytes: &[u8], stream: &str) -> Option<&'static str> {
 // died as misleading unsupported-format. Classify the body;
 // media magic bytes always win over a lying Content-Type.
 fn classify_proxy_body(bytes: &[u8]) -> Option<&'static str> {
+    // Empty body is never media, whatever the MIME type claimed.
+    if bytes.is_empty() { return Some("invalid-response"); }
     if bytes.len() >= 12 && &bytes[4..8] == b"ftyp" { return None; }
     if bytes.starts_with(&[0x1A, 0x45, 0xDF, 0xA3])
-        || bytes.starts_with(b"OggS") || bytes.starts_with(b"#EXTM3U") {
+        || bytes.starts_with(b"OggS") {
+        return None;
+    }
+    if bytes.starts_with(b"#EXTM3U") {
+        // A bare header with no variant/segment is a malformed
+        // manifest, not a playable playlist (v1.8.9).
+        let text = String::from_utf8_lossy(bytes);
+        let lines: Vec<&str> = text.lines().map(str::trim)
+            .filter(|l| !l.is_empty()).collect();
+        if lines.len() <= 1 { return Some("unsupported-manifest"); }
         return None;
     }
     let head = String::from_utf8_lossy(&bytes[..bytes.len().min(512)]);
@@ -4603,14 +4614,19 @@ fn effective_media_type<'a>(upstream: &'a str, bytes: &[u8],
     let generic = ct.is_empty() || ct.contains("octet-stream")
         || ct.contains("text/html") || ct.contains("text/plain")
         || ct.contains("binary");
+    // Body evidence beats a lying specific type too: an empty or
+    // HTML body labelled mpegurl/video is classified, not played.
+    if let Some(cat) = classify_proxy_body(bytes) {
+        return Some(if cat == "html-response" {
+            "text/html"
+        } else if cat == "unsupported-manifest"
+            || cat == "invalid-response" && bytes.is_empty() {
+            "text/plain"
+        } else {
+            "application/json"
+        });
+    }
     if generic {
-        if let Some(cat) = classify_proxy_body(bytes) {
-            return Some(if cat == "html-response" {
-                "text/html"
-            } else {
-                "application/json"
-            });
-        }
         if let Some(sniffed) = sniff_media_type(bytes, stream) {
             return Some(sniffed);
         }
@@ -6551,6 +6567,14 @@ mod tests {
         assert_eq!(classify_proxy_body(mp4), None);
         assert_eq!(classify_proxy_body(b"#EXTM3U\n#EXT-X-VERSION:3"),
             None);
+        // v1.8.9: empty body and bare playlist header are invalid,
+        // never playable HLS by MIME type alone.
+        assert_eq!(classify_proxy_body(b""), Some("invalid-response"));
+        assert_eq!(classify_proxy_body(b"#EXTM3U"),
+            Some("unsupported-manifest"));
+        assert_eq!(effective_media_type("application/vnd.apple.mpegurl",
+            b"#EXTM3U", "https://cdn.example/master.m3u8"),
+            Some("text/plain"));
     }
 
 

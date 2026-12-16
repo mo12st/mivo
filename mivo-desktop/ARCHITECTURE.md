@@ -1521,3 +1521,31 @@ to v4 so wrong-season streams persisted under the wanted
 episode's key never replay. Honest limit: a page naming no
 season anywhere can still be the wrong season's — his PC and the
 Sources panel are the proof per title.
+
+## v1.8.9 Unified source engine
+
+Architecture map (verified in code): auto Play, retry, server
+switch, next episode and candidate-sheet picks already ran
+through PlaybackSession + playCandidate. The bypass was the
+Sources sheet: direct, extracted-embed, add-on and custom-stream
+picks called openPlayer directly — no session, no attempt
+identity, no reliability recording, no classified failover.
+playManualCandidate now normalizes the explicit choice and enters
+the same pipeline (choice attempted first; if it dies, the one
+fresh hunt is the recovery). Sources discovery is bounded
+(mapBounded, 4 workers for native providers and 4 for add-ons),
+generation-guarded so late answers cannot paint into a newer
+sheet, and evaluates the top 3 distinct scored pages per provider
+instead of only scored[0]. HLS validation is evidence-based:
+empty body or bare #EXTM3U is unsupported-manifest in JS
+(validateHlsPlaylist/classifyStreamResponse) and in the Rust
+proxy, where body evidence now beats a lying specific MIME type.
+sourceIdentity keeps meaningful query variants (id/quality/lang
+selectors) distinct while volatile signature/session params still
+collapse and never enter the identity. Candidate rows show
+now-playing/recommended, container and audio truth. Honest
+limits: invoke calls already inside Rust cannot be cancelled from
+JS (bounded by Rust timeouts; generation guard discards results),
+per-stream headers beyond Referer/Origin and provider cookie
+sessions remain unimplemented, and playback success is proven
+only on his PC via ttff/source-attempt lines.
