@@ -2010,6 +2010,52 @@
     mode === "fullscreen" || (mode === "cinematic" && fsOnPlay !== false)
       ? "element" : "none";
 
+  // v1.5.9 runtime diagnostics: the log must say WHY a source was
+  // abandoned (the two "Switching to another server" toasts in his
+  // log carried no reason at all), without ever leaking a signed
+  // URL. Category is derived from structured signals first, then
+  // from the error text; unknown stays unknown, never invented.
+  function failureReasonCategory(input = {}) {
+    const code = Number(input.errorCode) || 0;
+    const status = Number(input.httpStatus) || 0;
+    const text = String(input.message || input.type || input.details || "")
+      .toLowerCase();
+    if (input.userCancel) return "user-cancel";
+    if (input.online === false) return "offline";
+    if (status === 401 || status === 403 || status === 410
+        || /expired|signature|token.*invalid/.test(text)) return "expired-url";
+    if (status >= 400) return "http-" + status;
+    if (code === 4 || /codec|unsupported|src_not_supported|format/.test(text))
+      return "unsupported-format";
+    if (code === 3 || /decode|mediaerror|buffer.*(append|parsing)/.test(text))
+      return "decode";
+    if (/manifest|level.*load|playlist/.test(text)) return "manifest";
+    if (input.stall || /stall|timeout|timed out|no progress/.test(text))
+      return "stall-timeout";
+    if (code === 2 || /network|dns|tls|ssl|connection|fetch|frag.*load/.test(text))
+      return "network";
+    return "unknown";
+  }
+  const diagField = (v, max = 48) => String(v ?? "")
+    .replace(/[\s|]+/g, "-").replace(/[^\w.:@/-]/g, "").slice(0, max) || "-";
+  function sourceAttemptLine(a = {}) {
+    // Host only: strip scheme, path and every query parameter so a
+    // signed stream URL can never land in crash.log.
+    let host = diagField(a.host, 64);
+    if (host === "-" && a.url) {
+      try { host = diagField(new URL(a.url).hostname, 64); }
+      catch { host = "-"; }
+    }
+    const num = (v) => Number.isFinite(Number(v)) ? Math.round(Number(v)) : "-";
+    return "source-attempt"
+      + ` attempt=${num(a.attempt)}/${num(a.maxAttempts)}`
+      + ` provider=${diagField(a.provider)} host=${host}`
+      + ` type=${diagField(a.type, 16)} stage=${diagField(a.stage, 24)}`
+      + ` result=${diagField(a.result, 16)}`
+      + ` reason=${diagField(a.reason, 32)}`
+      + ` ms=${num(a.ms)} position=${num(a.position)}`;
+  }
+
   return { canonicalMediaId, canonicalEpisodeId, dedupeMedia,
     adultContentReason, isAdultContent, filterAdultContent,
     isAdultPlugin, isAdultCandidate,
@@ -2042,5 +2088,6 @@
     classifyPlaybackFailure, recordServerMemory, serverReliability,
     providerReliability, planServerTiers, serverMemoryDiagnostics,
     arabicTokens, arabicTitleMatches, arabicQueryVariants,
-    formatLabel, playerFullscreenPlan };
+    formatLabel, playerFullscreenPlan,
+    failureReasonCategory, sourceAttemptLine };
 });

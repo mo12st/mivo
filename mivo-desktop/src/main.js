@@ -9099,7 +9099,7 @@ function playCandidate(idx, extra = {}) {
     mode: extra.mode || playCtx.mode || playerMode,
     internal: extra.internal !== false });
 }
-function failNext(opts) {
+function failNext(opts, reason = "unknown") {
   // Stale player events (an old element/HLS instance firing after
   // a switch or episode change) must never fail the CURRENT
   // candidate: the failing opts must still be the live attempt.
@@ -9110,7 +9110,18 @@ function failNext(opts) {
         && live?.url !== failing?.url) return true; // already moved on
     if (opts.token && playCtx.token !== opts.token) return true;
   }
-  if (opts?.candidates?.[opts.candIdx]) recordServer(opts.candidates[opts.candIdx], "play-fail");
+  const failedCand = opts?.candidates?.[opts.candIdx];
+  if (failedCand) recordServer(failedCand, "play-fail");
+  // v1.5.9: every failover leaves one diagnostic line (provider,
+  // host only, stage, reason, position) so "Switching to another
+  // server" in the log is explainable after the fact.
+  if (ORCH?.sourceAttemptLine) logEvent(ORCH.sourceAttemptLine({
+    attempt: (playCtx?.session?.attempts || 0) + 1,
+    maxAttempts: playCtx?.session?.policy?.maxAttempts || 20,
+    provider: failedCand?.source || failedCand?.label || "unknown",
+    url: failedCand?.url, type: failedCand?.hls ? "hls" : "direct",
+    stage: "playback", result: "fail", reason,
+    position: $("#p-video")?.currentTime || 0 }));
   if (playCtx?.session) {
     const v = $("#p-video");
     playCtx.session.fail(v?.currentTime, v ? {
@@ -9570,10 +9581,13 @@ function renderVideoPlayer(item, url, opts = {}) {
   // fatal and the stall watchdog can all fire for the same death;
   // without this guard failover skipped several servers at once.
   let failureHandled = false;
-  const failOnce = () => {
+  const failOnce = (reason = "unknown") => {
     if (failureHandled) return true;
     failureHandled = true;
-    return failNext(opts);
+    return failNext(opts, ORCH?.failureReasonCategory
+      ? ORCH.failureReasonCategory(
+          typeof reason === "object" ? reason : { message: reason })
+      : reason);
   };
   const stallMs = (phase) => ORCH?.stallTimeoutMs
     ? ORCH.stallTimeoutMs({ phase,
@@ -9597,7 +9611,7 @@ function renderVideoPlayer(item, url, opts = {}) {
       stallFired = true;
       if (opts.candidates?.[opts.candIdx])
         recordServer(opts.candidates[opts.candIdx], "stall");
-      if (!failOnce()) setState("loading");
+      if (!failOnce({ stall: true })) setState("loading");
     }, stallMs(phase));
   };
   let hasPlayed = false, rebufferAt = 0;
@@ -9636,12 +9650,22 @@ function renderVideoPlayer(item, url, opts = {}) {
       recordServer({ ...opts.candidates[opts.candIdx],
         quality: video.videoHeight ? video.videoHeight + "p" : opts.candidates[opts.candIdx].quality },
         "play-ok", Date.now() - playT0);
+      if (ORCH?.sourceAttemptLine) logEvent(ORCH.sourceAttemptLine({
+        attempt: playCtx?.session?.attempts || 1,
+        maxAttempts: playCtx?.session?.policy?.maxAttempts || 20,
+        provider: opts.candidates[opts.candIdx].source
+          || opts.candidates[opts.candIdx].label || "unknown",
+        url: opts.candidates[opts.candIdx].url,
+        type: opts.candidates[opts.candIdx].hls ? "hls" : "direct",
+        stage: "first-frame", result: "selected", reason: "playing",
+        ms: Date.now() - playT0, position: video.currentTime || 0 }));
     } });
   video.addEventListener("error", () => {
     if (!document.body.contains(video)) return;
     // Unsupported codec/container (code 4) and network/decode
     // errors all fail over; the sheet stays honest if none left.
-    if (!failOnce()) setState("error");
+    if (!failOnce({ errorCode: video.error?.code,
+        message: video.error?.message })) setState("error");
   });
   let endedHandled = false;
   video.addEventListener("ended", () => {
@@ -9832,7 +9856,8 @@ function renderVideoPlayer(item, url, opts = {}) {
           decision.delayMs || 300);
         return;
       }
-      if (!failOnce()) setState("error");
+      if (!failOnce({ message: `${data.type || ""} ${data.details || ""}`,
+          httpStatus: data.response?.code })) setState("error");
     });
     // Multi-audio HLS: the dub is an audio rendition of THIS
     // stream — surface it in the panel, no server switch needed.
@@ -9859,8 +9884,8 @@ function renderVideoPlayer(item, url, opts = {}) {
     ensureHls().then((ok) => {
       if (!document.body.contains(video)) return;
       if (ok && window.Hls?.isSupported()) attachHls();
-      else if (!failOnce()) setState("error");
-    }).catch(() => { if (!failOnce()) setState("error"); });
+      else if (!failOnce("hls-engine-unavailable")) setState("error");
+    }).catch(() => { if (!failOnce("hls-engine-load-failed")) setState("error"); });
   } else {
     video.src = url;
     if (!opts.paused) video.play().catch(() => {});

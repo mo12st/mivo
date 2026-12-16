@@ -854,3 +854,15 @@ only. His screenshot of the running app is the proof.
 - planServerTiers now orders provider execution (reliable/promising first, degraded last, nobody dropped); Anim3rb anime boost bounded so memory can demote it.
 - Home core rails no longer cut to 3 when user has signals; titles deduped across rails.
 - Extraction success updates provider status to found (no stale no-links); embed servers accept any IMDb-carrying id; HLS startLevel auto.
+
+## v1.5.9 runtime-log repair
+- Update check: own client (12s/6s, was shared 5s catalog client),
+  bounded retries, version file falls back raw -> GitHub contents API
+  -> jsDelivr; each attempt logs host/status/ms/category/retries.
+  Failure remains non-blocking with cached result kept.
+- Failover diagnostics: every abandoned/selected source logs one
+  `source-attempt` line (attempt, provider, host only, type, stage,
+  result, categorized reason, ms, position); signed URLs never logged.
+  Stall, video-error and HLS-fatal paths pass their real reason.
+- Trailer extraction failures in the old log predate v1.5.3: trailers
+  play in YouTube's player per his explicit correction, not extracted.

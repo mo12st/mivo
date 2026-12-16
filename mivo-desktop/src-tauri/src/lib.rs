@@ -4074,58 +4074,142 @@ fn version_newer(latest: &str, current: &str) -> bool {
     false
 }
 
+/// v1.5.9: why an update request failed, in one word for the log.
+/// The 11:17 failure was a bare reqwest string against
+/// raw.githubusercontent.com through the shared catalog client
+/// (5s total timeout, no retry, single endpoint): one slow or
+/// blocked host killed the whole check even though the repository
+/// refresh three minutes later worked fine.
+fn update_error_category(msg: &str) -> &'static str {
+    let m = msg.to_lowercase();
+    if m.contains("timed out") || m.contains("timeout") { "timeout" }
+    else if m.contains("dns") || m.contains("failed to lookup")
+        || m.contains("name or service") { "dns" }
+    else if m.contains("tls") || m.contains("ssl")
+        || m.contains("certificate") { "tls" }
+    else if m.contains("status") || m.contains("http") { "http" }
+    else if m.contains("connect") { "connect" }
+    else if m.contains("decode") || m.contains("json")
+        || m.contains("expected") { "invalid-response" }
+    else { "network" }
+}
+
+/// One JSON GET with bounded retries. Logs endpoint host, status,
+/// duration, category and retry count -- never a full URL with
+/// query parameters, never headers or tokens.
+async fn update_get_json(
+    c: &reqwest::Client, url: &str, accept: &str, attempts: u32,
+) -> Result<Value, String> {
+    let host = url.split('/').nth(2).unwrap_or("?").to_string();
+    let mut last = String::new();
+    for attempt in 1..=attempts.max(1) {
+        let t0 = std::time::Instant::now();
+        let res = c.get(url).header("Accept", accept)
+            .header("X-GitHub-Api-Version", "2022-11-28").send().await;
+        match res {
+            Ok(resp) => {
+                let status = resp.status();
+                match resp.error_for_status() {
+                    Ok(ok) => match ok.json::<Value>().await {
+                        Ok(v) => {
+                            log_line("update", &format!(
+                                "endpoint={host} status={} ms={} retries={}",
+                                status.as_u16(), t0.elapsed().as_millis(),
+                                attempt - 1));
+                            return Ok(v);
+                        }
+                        Err(e) => last = e.to_string(),
+                    },
+                    Err(e) => last = format!("http status {status}: {e}"),
+                }
+            }
+            Err(e) => last = e.to_string(),
+        }
+        log_line("update", &format!(
+            "endpoint={host} attempt={attempt}/{attempts} ms={} category={}",
+            t0.elapsed().as_millis(), update_error_category(&last)));
+        if attempt < attempts {
+            tokio::time::sleep(Duration::from_millis(600 * attempt as u64)).await;
+        }
+    }
+    Err(last)
+}
+
 /// Check for a newer desktop build on GitHub (public API, no token).
 /// Prefers a desktop installer asset (.exe/.msi) on a release; otherwise
 /// reads the version on main and points at the latest successful Windows
-/// build run, where the installer artifact lives.
+/// build run, where the installer artifact lives. Uses its own client
+/// (the shared catalog client's 5s timeout is tuned for posters, not
+/// for a cold GitHub request on a slow line) and falls back across
+/// three hosts serving the same version file, so one blocked or slow
+/// host no longer fails the check. Failure stays non-blocking: the
+/// frontend only logs it and keeps the cached result.
 #[tauri::command]
 async fn check_update() -> Result<UpdateInfo, String> {
     let current = env!("CARGO_PKG_VERSION").to_string();
-    let c = client()?;
-    let gh = |url: &str| c.get(url)
-        .header("Accept", "application/vnd.github+json")
-        .header("X-GitHub-Api-Version", "2022-11-28");
+    let c = reqwest::Client::builder()
+        .timeout(Duration::from_secs(12))
+        .connect_timeout(Duration::from_secs(6))
+        .user_agent("MivoDesktop-Updater")
+        .build().map_err(|e| e.to_string())?;
     // 1) Release with a desktop installer asset.
-    if let Ok(resp) = gh("https://api.github.com/repos/mo12st/mivo/releases?per_page=20").send().await {
-        if let Ok(list) = resp.json::<Value>().await {
-            if let Some(releases) = list.as_array() {
-                for rel in releases {
-                    let assets = rel.get("assets").and_then(|a| a.as_array());
-                    let asset = assets.and_then(|a| a.iter().find(|x| {
-                        let n = s(x, "name").unwrap_or_default().to_lowercase();
-                        (n.ends_with(".exe") || n.ends_with(".msi")) && n.contains("mivo")
-                    }));
-                    if let Some(asset) = asset {
-                        let tag = s(rel, "tag_name").unwrap_or_default();
-                        let latest = tag.trim_start_matches('v').to_string();
-                        return Ok(UpdateInfo {
-                            update_available: version_newer(&latest, &current),
-                            current_version: current,
-                            latest_version: latest,
-                            download_url: s(asset, "browser_download_url").unwrap_or_default(),
-                            page_url: s(rel, "html_url").unwrap_or_default(),
-                            published_at: s(rel, "published_at").unwrap_or_default(),
-                            source: "release".to_string(),
-                        });
-                    }
+    if let Ok(list) = update_get_json(&c,
+        "https://api.github.com/repos/mo12st/mivo/releases?per_page=20",
+        "application/vnd.github+json", 2).await {
+        if let Some(releases) = list.as_array() {
+            for rel in releases {
+                let assets = rel.get("assets").and_then(|a| a.as_array());
+                let asset = assets.and_then(|a| a.iter().find(|x| {
+                    let n = s(x, "name").unwrap_or_default().to_lowercase();
+                    (n.ends_with(".exe") || n.ends_with(".msi")) && n.contains("mivo")
+                }));
+                if let Some(asset) = asset {
+                    let tag = s(rel, "tag_name").unwrap_or_default();
+                    let latest = tag.trim_start_matches('v').to_string();
+                    return Ok(UpdateInfo {
+                        update_available: version_newer(&latest, &current),
+                        current_version: current,
+                        latest_version: latest,
+                        download_url: s(asset, "browser_download_url").unwrap_or_default(),
+                        page_url: s(rel, "html_url").unwrap_or_default(),
+                        published_at: s(rel, "published_at").unwrap_or_default(),
+                        source: "release".to_string(),
+                    });
                 }
             }
         }
     }
-    // 2) Version on main + latest successful Windows build run.
-    let conf: Value = c.get("https://raw.githubusercontent.com/mo12st/mivo/main/mivo-desktop/src-tauri/tauri.conf.json")
-        .send().await.map_err(|e| e.to_string())?
-        .error_for_status().map_err(|e| e.to_string())?
-        .json().await.map_err(|e| e.to_string())?;
+    // 2) Version on main: raw host first, then the API contents
+    // endpoint (different host, still fresh), then a CDN mirror as
+    // last resort (may lag, so it never outranks the first two).
+    let mut conf: Option<Value> = None;
+    let mut last_err = String::new();
+    for (url, accept) in [
+        ("https://raw.githubusercontent.com/mo12st/mivo/main/mivo-desktop/src-tauri/tauri.conf.json",
+         "application/json"),
+        ("https://api.github.com/repos/mo12st/mivo/contents/mivo-desktop/src-tauri/tauri.conf.json?ref=main",
+         "application/vnd.github.raw+json"),
+        ("https://cdn.jsdelivr.net/gh/mo12st/mivo@main/mivo-desktop/src-tauri/tauri.conf.json",
+         "application/json"),
+    ] {
+        match update_get_json(&c, url, accept, 2).await {
+            Ok(v) if s(&v, "version").is_some() => { conf = Some(v); break; }
+            Ok(_) => last_err = "invalid-response: no version field".to_string(),
+            Err(e) => last_err = e,
+        }
+    }
+    let conf = conf.ok_or_else(|| format!(
+        "update check failed ({}) on all endpoints: {last_err}",
+        update_error_category(&last_err)))?;
     let latest = s(&conf, "version").ok_or("No version found on GitHub")?;
     let mut page = "https://github.com/mo12st/mivo/actions/workflows/mivo-desktop-windows.yml".to_string();
     let mut published = String::new();
-    if let Ok(resp) = gh("https://api.github.com/repos/mo12st/mivo/actions/workflows/mivo-desktop-windows.yml/runs?branch=main&status=success&per_page=1").send().await {
-        if let Ok(v) = resp.json::<Value>().await {
-            if let Some(run) = v.get("workflow_runs").and_then(|r| r.as_array()).and_then(|r| r.first()) {
-                if let Some(u) = s(run, "html_url") { page = u; }
-                published = s(run, "created_at").unwrap_or_default();
-            }
+    if let Ok(v) = update_get_json(&c,
+        "https://api.github.com/repos/mo12st/mivo/actions/workflows/mivo-desktop-windows.yml/runs?branch=main&status=success&per_page=1",
+        "application/vnd.github+json", 2).await {
+        if let Some(run) = v.get("workflow_runs").and_then(|r| r.as_array()).and_then(|r| r.first()) {
+            if let Some(u) = s(run, "html_url") { page = u; }
+            published = s(run, "created_at").unwrap_or_default();
         }
     }
     Ok(UpdateInfo {
@@ -5206,6 +5290,16 @@ mod tests {
             assert!(signature_policy(bad, false).is_err(), "{bad}");
             assert!(signature_policy(bad, true).is_err(), "{bad}");
         }
+    }
+
+    #[test]
+    fn update_error_categories() {
+        assert_eq!(update_error_category("operation timed out"), "timeout");
+        assert_eq!(update_error_category("dns error: failed to lookup address"), "dns");
+        assert_eq!(update_error_category("tls handshake eof"), "tls");
+        assert_eq!(update_error_category("http status 403 Forbidden"), "http");
+        assert_eq!(update_error_category("error decoding response body: expected value"), "invalid-response");
+        assert_eq!(update_error_category("error sending request"), "network");
     }
 
     #[test]
