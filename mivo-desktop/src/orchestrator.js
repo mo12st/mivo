@@ -792,6 +792,36 @@
       && s.trailer !== item.trailer_youtube_id;
     return trailerOwn && (nameOwn || bannerOwn);
   }
+  // Season selector plan (v1.6.8, his Steel Ball Run example):
+  // picking a derived part in the season row navigates to that
+  // part's OWN page (its banner, description and trailer), while
+  // an ordinary season switches the episode list in place. The
+  // watch page never navigates away mid-playback. The first
+  // season is the original work the parent page already is.
+  function seasonSelectorPlan(item, seasons, metaBySeason, view) {
+    const nums = (seasons || []).filter((n) => n > 0);
+    return (seasons || []).map((season) => {
+      const meta = metaBySeason?.[season] || null;
+      const prev = nums.filter((n) => n < season).at(-1) ?? null;
+      const derived = view !== "watch" && prev !== null
+        && isDerivedSeason(item, meta);
+      return { season, derived,
+        name: derived ? String(meta.name || "").trim() || null : null };
+    });
+  }
+  // A derived part page's own art/description: its poster, its
+  // banner (own backdrop, else a still from its own episodes),
+  // its summary. Never the parent's backdrop or overview — that
+  // borrowing was the reported glitch. Poster may fall back to
+  // the series poster only when the part has none learned yet.
+  function seasonPageArt(item, meta, thumbUrl) {
+    return {
+      title: meta?.name || null,
+      poster: meta?.poster || item?.poster_url || null,
+      backdrop: meta?.backdrop || thumbUrl || null,
+      overview: meta?.summary || null,
+    };
+  }
   function expandSeasonEntries(items, indexById) {
     const out = [];
     for (const item of items || []) {
@@ -2503,6 +2533,7 @@
     animationKind, isAnimeWork, isAnimationWork, isAnimatedWork, navPush,
     ANIME_LIB_STATUSES, animeLibStatus, animeMatches, sortAnime,
     seasonsOf, seasonSummary, seasonIndexEntry, isDerivedSeason,
+    seasonSelectorPlan, seasonPageArt,
     expandSeasonEntries, dedupeCatalogEntries, relationKind, isSeasonRelation,
     relationGroup, groupRelatedWorks, honestMatch,
     normalizeSource, dedupeSources, createRegistry,

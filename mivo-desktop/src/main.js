@@ -5146,10 +5146,22 @@ async function playSeasonEntry(item, season) {
 // in title/aria-label; Specials keeps its name. Extra seasons
 // scroll sideways via the flanking arrows or the mouse wheel.
 function seasonSelectorHtml(item, seasons, selected) {
-  const chips = seasons.map((x) => {
+  // A derived part (Steel Ball Run) is its own work: its chip
+  // carries its name and opens its own page — banner, description
+  // and trailer of that part — instead of swapping episodes under
+  // the parent. Ordinary seasons switch in place as before.
+  const metaBySeason = {};
+  for (const x of seasons) metaBySeason[x] = seasonMetaOf(item, x);
+  const plan = ORCH?.seasonSelectorPlan
+    ? ORCH.seasonSelectorPlan(item, seasons, metaBySeason, view)
+    : seasons.map((season) => ({ season, derived: false, name: null }));
+  const chips = plan.map(({ season: x, derived, name }) => {
     const count = (item.episodes || []).filter((e) => e.season === x).length;
-    const label = `${t("season")(x)} · ${t("episodesCount")(count)}`;
-    return `<button class="chip ${x === selected ? "on" : ""}" data-a="season" data-k="${x}" title="${esc(label)}" aria-label="${esc(label)}" aria-pressed="${x === selected}">${esc(t("season")(x))}</button>`;
+    const label = derived && name
+      ? `${name} · ${t("season")(x)} · ${t("episodesCount")(count)} · ${t("openSeason")}`
+      : `${t("season")(x)} · ${t("episodesCount")(count)}`;
+    const text = derived && name ? `${t("season")(x)} · ${name}` : t("season")(x);
+    return `<button class="chip ${x === selected ? "on" : ""}${derived ? " derived" : ""}" data-a="${derived ? "season-page" : "season"}" data-k="${x}" title="${esc(label)}" aria-label="${esc(label)}" aria-pressed="${x === selected}">${esc(text)}</button>`;
   }).join("");
   // Arrows flank the row so later seasons (9+) are reachable even
   // though the scrollbar is hidden; revealSeasonSelector hides an
@@ -5225,19 +5237,30 @@ function vSeasonPage() {
     ? t("sequelToSeason")(prevSeason) : t("originalSeason");
   // The season's own artwork: TVMaze season poster first, then a
   // season episode still, then the series poster as fallback.
+  const own = ORCH?.seasonPageArt
+    ? ORCH.seasonPageArt(item, meta, st.thumb?.thumbnail_url || null)
+    : { title: meta?.name || null, poster: meta?.poster || item.poster_url,
+        backdrop: meta?.backdrop || st.thumb?.thumbnail_url || null,
+        overview: meta?.summary || null };
   const seasonItem = { ...item,
-    title: meta?.name || `${item.title} · ${t("season")(season)}`,
-    poster_url: meta?.poster || item.poster_url,
-    backdrop_url: meta?.backdrop || st.thumb?.thumbnail_url || null,
-    overview: meta?.summary || null };
+    title: own.title || `${item.title} · ${t("season")(season)}`,
+    poster_url: own.poster,
+    backdrop_url: own.backdrop,
+    overview: own.overview };
   const cachedTrailer = store("mivo-season-trailers", {})[item.id + "|S" + season] || null;
   // Own trailer only: falling back to the parent series trailer
   // on a derived part page is exactly the reported glitch.
   const trailerId = cachedTrailer || meta?.trailer || null;
   const otherSeasons = seasons.filter((n) => n !== season
     && ORCH?.isDerivedSeason?.(item, seasonMetaOf(item, n)));
-  return `<div class="vin season-page">
-    <div class="dtop" style="position:static"><button class="btn s sm" data-a="season-back">
+  // The part's own banner, melted into the page like Details.
+  // Only its own backdrop/episode still is painted — with none
+  // learned yet there is no banner rather than the parent's.
+  const banner = seasonItem.backdrop_url
+    ? `<div class="season-banner"><div class="dback-in">${bannerArt({ ...seasonItem, poster_url: null, logo_url: null })}</div></div>`
+    : "";
+  return `<div class="vin season-page">${banner}
+    <div class="dtop season-dtop"><button class="btn s sm" data-a="season-back">
       <span class="flip">${ic("chevL")}</span>${t("backToSeries")}</button></div>
     <div class="season-hero"><div class="dside season-side"><div class="season-poster">${art(seasonItem, false, true)}</div></div>
       <div class="season-info">

@@ -14,11 +14,14 @@ test("both season selectors share the number-only helper", () => {
   // v1.6.3 follow-up: visible chip text is "Season N" (he asked
   // for the word beside the number); the wrapped "Season 1 · 25"
   // chip label stays gone from both places.
-  assert.match(main, /aria-pressed="\$\{x === selected\}">\$\{esc\(t\("season"\)\(x\)\)\}<\/button>/);
+  // v1.6.8: ordinary chips still read "Season N"; a derived part
+  // chip appends its own name and opens its own page instead.
+  assert.match(main, /const text = derived && name \? `\$\{t\("season"\)\(x\)\} · \$\{name\}` : t\("season"\)\(x\);/);
+  assert.match(main, /aria-pressed="\$\{x === selected\}">\$\{esc\(text\)\}<\/button>/);
   assert.doesNotMatch(main,
     /data-a="season" data-k="\$\{x\}">\$\{t\("season"\)\(x\)\} ·/);
   // Full label survives for hover/screen readers.
-  assert.match(main, /const label = `\$\{t\("season"\)\(x\)\} · \$\{t\("episodesCount"\)\(count\)\}`/);
+  assert.match(main, /: `\$\{t\("season"\)\(x\)\} · \$\{t\("episodesCount"\)\(count\)\}`/);
   assert.match(main, /title="\$\{esc\(label\)\}" aria-label="\$\{esc\(label\)\}"/);
 });
 

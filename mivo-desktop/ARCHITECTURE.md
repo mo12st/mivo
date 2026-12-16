@@ -993,3 +993,24 @@ read) as that proof. A derived entry/page never borrows the
 parent's trailer, overview or banner. Related works dedupe by
 title+year as well as id, so the same sequel under AniList and
 IMDb ids appears once.
+
+## Derived season page navigation + design audit (v1.6.8)
+
+His rule: every derived part is fully separate — own banner,
+poster, description and trailer — and picking it in the season
+row (his example: Steel Ball Run) opens that part's own page.
+`seasonSelectorPlan` (orchestrator) marks a chip derived only
+with the v1.6.7 identity proof, never for the first season and
+never on the watch page; derived chips carry the part's name and
+use the `season-page` action, ordinary seasons still switch the
+episode list in place. The season page now actually paints the
+part's own banner (`seasonPageArt`: own backdrop, else a still
+from its own episodes, else no banner — never the parent's
+backdrop/overview, and never a stretched poster). Design audit
+(code-level; no browser in this environment, so no screenshot
+claim): confirmed defects fixed in one CSS block — the Details
+banner melt hardcoded near-black (Paper & Ink melted into black)
+and active chip/nav hardcoded crimson rgba (stayed red under
+other accents); both now derive from theme tokens via
+`color-mix`. Player-on-video whites remain white by design.
+Preserved: neon shell, theme gallery/preview, RTL, light cost.

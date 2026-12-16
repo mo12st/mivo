@@ -1584,3 +1584,33 @@ html[data-theme-kind="light"] .ni.on{background:rgba(185,45,64,.13)}
 /* live preview bar */
 #theme-preview-bar{position:fixed;left:50%;bottom:22px;transform:translateX(-50%);z-index:220;display:flex;align-items:center;gap:12px;background:var(--elev);color:var(--text);border:1px solid var(--line);border-radius:99px;padding:8px 8px 8px 18px;box-shadow:0 18px 48px rgba(0,0,0,.45);font-weight:700;font-size:13px}
 #theme-preview-bar .btn{height:34px}
+
+/* ---- v1.6.8 design audit + derived season page ----
+   Confirmed defects fixed here (code-audited, all themes):
+   - Details banner melt used a hardcoded near-black gradient,
+     so Paper & Ink melted into black instead of paper.
+   - Active chip / nav pill used hardcoded crimson rgba, so they
+     stayed red under Midnight/Dracula/Cyberpunk accents.
+   - Derived-part page never painted its own banner.
+   Player-on-video whites stay white on purpose. */
+.dback::after{background:linear-gradient(0deg,var(--bg) 0%,color-mix(in srgb,var(--bg) 72%,transparent) 26%,color-mix(in srgb,var(--bg) 18%,transparent) 58%,color-mix(in srgb,var(--bg) 32%,transparent) 100%),linear-gradient(90deg,color-mix(in srgb,var(--bg) 58%,transparent),transparent 55%)}
+[dir=rtl] .dback::after{background:linear-gradient(0deg,var(--bg) 0%,color-mix(in srgb,var(--bg) 72%,transparent) 26%,color-mix(in srgb,var(--bg) 18%,transparent) 58%,color-mix(in srgb,var(--bg) 32%,transparent) 100%),linear-gradient(270deg,color-mix(in srgb,var(--bg) 58%,transparent),transparent 55%)}
+.chip.on{background:color-mix(in srgb,var(--red) 16%,transparent);border-color:color-mix(in srgb,var(--red) 55%,transparent);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--red) 35%,transparent)}
+.ni.on{background:linear-gradient(90deg,color-mix(in srgb,var(--red) 17%,transparent),color-mix(in srgb,var(--red) 4%,transparent))}
+.dback::before{background:radial-gradient(ellipse at 78% 30%,color-mix(in srgb,var(--red) 10%,transparent),transparent 62%)}
+/* derived part chip: named, accent-ringed, opens its own page */
+.chip.derived{border-color:color-mix(in srgb,var(--red) 45%,transparent);color:var(--text);font-weight:700}
+.chip.derived:hover{border-color:var(--red)}
+/* season page banner: the part's own backdrop, full-bleed */
+.season-banner{position:relative;height:clamp(280px,44vh,480px);overflow:hidden;margin:calc(-1 * var(--vpy)) calc(-1 * var(--vpx)) 0}
+.season-banner .dback-in{position:absolute;inset:0}
+.season-banner .art,.season-banner .art-ph{height:100%}
+.season-banner img{width:100%;height:100%;object-fit:cover;object-position:center 22%;display:block}
+.season-banner::after{content:"";position:absolute;inset:0;z-index:2;pointer-events:none;background:linear-gradient(0deg,var(--bg) 1%,color-mix(in srgb,var(--bg) 45%,transparent) 42%,transparent 78%)}
+.season-dtop{position:static}
+.season-banner+.season-dtop{position:relative;z-index:3;margin-top:-52px}
+.season-page .season-hero{margin-top:14px}
+@media(max-width:720px){.season-banner{height:clamp(200px,32vh,300px)}}
+/* audit: one section-heading rhythm + readable secondary text */
+.sec>h3,.watch-sec>h3{font-family:var(--font-head);letter-spacing:.01em}
+.src-note{line-height:1.55}
