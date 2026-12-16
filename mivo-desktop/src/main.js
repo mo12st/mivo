@@ -588,6 +588,7 @@ const STR = {
     sidebarCollapsed:"Compact navigation",sidebarCollapsedBody:"Icon-only top navigation pill, without the active label.",spoilersBody:"Blur episode descriptions you have not watched yet.",
     accent:"App icon",accentBody:"Pick the gem colour. It changes the logo and accent across Mivo and the window/taskbar icon while the app runs; the installed shortcut icon stays crimson.",accentRed:"Ruby",accentPurple:"Amethyst",accentGold:"Gold",accentBlue:"Sapphire",accentGreen:"Emerald",accentCrimson:"Crimson",accentViolet:"Violet",accentTeal:"Teal",accentAmber:"Amber",accentIvory:"Ivory",
     density:"Density",densityBody:"Compact fits more posters on screen.",densityComfortable:"Comfortable",densityCompact:"Compact",
+    themes:"Themes",themesBody:"Complete visual themes for the whole app — not just an accent colour. Preview applies live; nothing is saved until you confirm.",themeApply:"Apply",themePreview:"Preview",themeApplied:"Theme applied",themePreviewing:"Previewing",themeCancel:"Cancel",themeReset:"Reset customizations",themeRestore:"Restore Obsidian",themeDark:"Dark",themeLight:"Light",themeCustomName:"Custom theme",themeImport:"Import theme",themeExport:"Export current theme",themeImported:"Theme imported and applied",themeImportFail:"That theme file is not valid — nothing changed.",themeRadius:"Corner roundness",themeRadiusTheme:"Theme default",themeRadiusSharp:"Sharp",themeRadiusRound:"Round",themeFont:"Heading font",themeFontTheme:"Theme default",themeScale:"Text size",themeAnim:"Animation speed",themeAnimCalm:"Calm",themeAnimSnappy:"Snappy",themeBg:"Background intensity",themeBgSofter:"Softer",themeBgDeeper:"Deeper",themeContrast:"Surface contrast",themeContrastHigh:"High",themeAccentNote:"Picking a gem colour overrides the theme accent until you reset customizations.",
     reducedMotion:"Reduced motion",reducedMotionBody:"Calms animations and stops the home spotlight rotating.",gpuAccel:"GPU acceleration",gpuAccelBody:"Use the graphics card for rendering and video. Off by default for stability on older PCs; turn it on only if playback feels heavy. Applies after restarting Mivo.",gpuRestart:"GPU setting saved — restart Mivo to apply it.",gpuFallback:"GPU acceleration did not start safely, so Mivo returned to software rendering.",rmAuto:"Match system",rmOn:"On",rmOff:"Off",
     spotlightRotate:"Rotate home spotlight",spotlightRotateBody:"Cycle the featured titles on Home automatically.",
     episodeOpen:"Episode opening behavior",episodeOpenBody:"How episodes and movies open. Cinematic is the dedicated player (it follows “Fullscreen when playback starts”), Watch Page embeds the player beside the episode list and recommendations, Fullscreen always opens fullscreen.",
@@ -768,6 +769,7 @@ const STR = {
     sidebarCollapsed:"تنقل مدمج",sidebarCollapsedBody:"شريط تنقل علوي بالأيقونات بس، من غير اسم القسم النشط.",spoilersBody:"تمويه وصف الحلقات اللي لسه مشاهدتهاش.",
     accent:"أيقونة التطبيق",accentBody:"اختار لون الياقوتة. بيغيّر اللوجو ولون التمييز في ميفو وأيقونة النافذة وشريط المهام أثناء التشغيل؛ أيقونة الاختصار المثبتة بتفضل قرمزية.",accentRed:"ياقوت",accentPurple:"أميثيست",accentGold:"دهبي",accentBlue:"زفير",accentGreen:"زمرد",accentCrimson:"قرمزي",accentViolet:"بنفسجي",accentTeal:"فيروزي",accentAmber:"كهرماني",accentIvory:"عاجي",
     density:"الكثافة",densityBody:"المضغوط بيحط بوسترات أكتر على الشاشة.",densityComfortable:"مريح",densityCompact:"مضغوط",
+    themes:"الثيمات",themesBody:"ثيمات بصرية كاملة للتطبيق كله — مش مجرد لون تمييز. المعاينة بتتطبق مباشرة ومفيش حاجة بتتحفظ غير لما تأكد.",themeApply:"تطبيق",themePreview:"معاينة",themeApplied:"اتطبق الثيم",themePreviewing:"معاينة",themeCancel:"إلغاء",themeReset:"تصفير التخصيصات",themeRestore:"رجوع لـ Obsidian",themeDark:"داكن",themeLight:"فاتح",themeCustomName:"ثيم مخصص",themeImport:"استيراد ثيم",themeExport:"تصدير الثيم الحالي",themeImported:"اتستورد الثيم واتطبق",themeImportFail:"ملف الثيم ده مش صالح — مفيش حاجة اتغيرت.",themeRadius:"استدارة الحواف",themeRadiusTheme:"افتراضي الثيم",themeRadiusSharp:"حادة",themeRadiusRound:"مدوّرة",themeFont:"خط العناوين",themeFontTheme:"افتراضي الثيم",themeScale:"حجم النص",themeAnim:"سرعة الأنيميشن",themeAnimCalm:"هادية",themeAnimSnappy:"سريعة",themeBg:"قوة الخلفية",themeBgSofter:"أفتح",themeBgDeeper:"أعمق",themeContrast:"تباين الأسطح",themeContrastHigh:"عالي",themeAccentNote:"اختيار لون ياقوتة بيغطي على لون تمييز الثيم لحد ما تصفّر التخصيصات.",
     reducedMotion:"تقليل الحركة",reducedMotionBody:"بيهدّي الأنيميشن ويوقف تدوير واجهة الرئيسية.",gpuAccel:"تسريع كرت الشاشة",gpuAccelBody:"استخدم كرت الشاشة في العرض والفيديو. مقفول افتراضيًا لثبات الأجهزة القديمة؛ شغّله بس لو التشغيل تقيل. بيطبق بعد إعادة تشغيل Mivo.",gpuRestart:"اتحفظ إعداد كرت الشاشة — أعد تشغيل Mivo عشان يطبق.",gpuFallback:"تسريع كرت الشاشة مبدأش بأمان، فميفو رجع للعرض البرمجي.",rmAuto:"حسب النظام",rmOn:"تشغيل",rmOff:"إيقاف",
     spotlightRotate:"تدوير واجهة الرئيسية",spotlightRotateBody:"بدّل العناوين المميزة في الرئيسية تلقائيًا.",
     episodeOpen:"طريقة فتح الحلقة",episodeOpenBody:"الحلقات والأفلام بتتفتح إزاي. السينمائي هو المشغل المخصص (وبيتبع «ملء الشاشة عند بدء التشغيل»)، وصفحة المشاهدة بتحط المشغل جنب قائمة الحلقات والأعمال المشابهة، وملء الشاشة بيفتح ملء شاشة دايمًا.",
@@ -867,7 +869,10 @@ const LANGS=[
 const langName=(c)=>{const l=LANGS.find(x=>x[0]===c);return l?(settings.lang==="ar"?l[2]:`${l[1]} · ${l[2]}`):c;};
 const langShort=(c)=>{const l=LANGS.find(x=>x[0]===c);return l?(settings.lang==="ar"?l[2]:l[1]):c;};
 const SETTINGS_DEFAULTS = { version: 1, lang: "en", startup: "home", collapsed: false,
-  spoilers: true, spoilerBlurRestored: false, accent: "crimson", accentMigrated: false, density: "comfortable", reducedMotion: "auto", gpuAccel: false,
+  spoilers: true, spoilerBlurRestored: false, accent: "crimson", accentMigrated: false, accentCustom: false,
+  theme: "obsidian", themeCustom: "", themeRadius: "theme",
+  themeFont: "theme", themeScale: 100, themeAnim: "theme",
+  themeBg: "theme", themeContrast: "theme", density: "comfortable", reducedMotion: "auto", gpuAccel: false,
   spotlightRotate: true, episodeOpenMode: "cinematic",
   quality: "auto", dubLang: "original", subLang: "ar",
   autoplayNext: true, skipIntro: true, playbackRate: 1, audio8d: false,
@@ -1980,14 +1985,37 @@ async function applyWindowIcon(key) {
     lastWindowIcon = key;
   } catch (e) { logEvent("window icon failed: " + e); }
 }
+// Live theme preview (v1.6.6): paints a theme without saving it.
+// Cancelling (or restarting mid-preview) restores the saved theme,
+// because preview state lives only in this variable.
+let themePreviewId = null;
+function currentTheme() {
+  const gem = settings.accentCustom ? ACCENTS[accentKey()] : null;
+  return ORCH.resolveTheme(themePreviewId || settings.theme,
+    settings.themeCustom, {
+      accent: gem ? gem.red : undefined,
+      radius: settings.themeRadius, font: settings.themeFont,
+      fontScale: settings.themeScale, anim: settings.themeAnim,
+      bgIntensity: settings.themeBg, contrast: settings.themeContrast,
+    });
+}
 function applyAppearance(opts = {}) {
   const key = accentKey();
   if (settings.accent !== key) settings.accent = key;
-  const a = ACCENTS[key];
+  const th = currentTheme();
+  const tk = th.tokens;
   const root = document.documentElement.style;
-  root.setProperty("--red", a.red);
-  root.setProperty("--red2", a.red2);
-  root.setProperty("--crimson", a.crimson);
+  const vars = { "--bg": tk.bg, "--bg2": tk.bg2, "--card": tk.card,
+    "--elev": tk.elev, "--red": tk.accent, "--red2": tk.accent2,
+    "--crimson": tk.deep, "--text": tk.text, "--muted": tk.muted,
+    "--soft": tk.soft, "--line": tk.line, "--on-accent": tk.onAccent,
+    "--glow": tk.glow, "--r": th.radius + "px",
+    "--font-head": th.fontHead, "--fs": (14 * th.fontScale / 100) + "px",
+    "--t": th.animMs + "ms" };
+  for (const [k, v] of Object.entries(vars)) root.setProperty(k, v);
+  document.documentElement.dataset.theme = th.id;
+  document.documentElement.dataset.themeKind = th.kind;
+  root.colorScheme = th.kind;
   document.querySelectorAll("img.brand-gem").forEach((img) => { img.src = `logo-${key}.png`; });
   const favicon = document.querySelector('link[rel="icon"]');
   if (favicon) favicon.href = `logo-${key}.png`;
@@ -6894,7 +6922,9 @@ const SET_SECTIONS = [
 ];
 const SECTION_KEYS = {
   general: ["lang", "startup", "collapsed", "spoilers"],
-  appearance: ["accent", "density", "reducedMotion", "spotlightRotate", "gpuAccel"],
+  appearance: ["theme", "themeCustom", "themeRadius", "themeFont",
+    "themeScale", "themeAnim", "themeBg", "themeContrast",
+    "accent", "accentCustom", "density", "reducedMotion", "spotlightRotate", "gpuAccel"],
   playback: ["episodeOpenMode",
     "quality", "dubLang", "subLang", "autoplayNext", "skipIntro",
     "playbackRate", "audio8d", "audio8dIntensity", "defaultVolume", "rememberVolume"],
@@ -7055,6 +7085,17 @@ function importSettingsData(j) {
     }
   }
   delete settings.seriesNavMode;
+  // Theme fields from a file are re-validated, never trusted raw.
+  if (!ORCH.themeById(settings.theme) && settings.theme !== "custom")
+    settings.theme = "obsidian";
+  if (settings.themeCustom) {
+    let ok = false;
+    try { ok = ORCH.validateTheme(JSON.parse(settings.themeCustom)).ok; }
+    catch { ok = false; }
+    if (!ok) { settings.themeCustom = ""; if (settings.theme === "custom")
+      settings.theme = "obsidian"; }
+  }
+  if (![90, 100, 110].includes(+settings.themeScale)) settings.themeScale = 100;
   saveSettings();
   applyLang(); applyAppearance(); renderSide();
 }
@@ -7136,7 +7177,57 @@ function settingsSection(sec, version, platform) {
         data-k="accent" data-v="${k}" aria-pressed="${accentKey() === k}"
         title="${esc(t("accent" + k[0].toUpperCase() + k.slice(1)))}"
         aria-label="${esc(t("accent" + k[0].toUpperCase() + k.slice(1)))}"><img src="logo-${k}.png" alt=""></button>`).join("")}</span>`;
-    groups = sGroup([
+    const themeCards = [...ORCH.THEMES,
+      ...(settings.themeCustom ? [ORCH.resolveTheme("custom",
+        settings.themeCustom)] : [])].map((th) => {
+      const tk = th.tokens || ORCH.resolveTheme(th.id).tokens;
+      const on = (themePreviewId || settings.theme) === th.id;
+      return `<div class="theme-card2 ${on ? "on" : ""}">
+        <div class="theme-prev" style="background:${tk.bg};color:${tk.text};font-family:${ORCH.THEME_FONTS[th.font] || "inherit"}">
+          <div class="tp-nav"><span class="tp-dot" style="background:${tk.accent}"></span>
+            <span class="tp-pill" style="background:${tk.accent};color:${tk.onAccent}">Home</span>
+            <span class="tp-pill" style="background:${tk.card};color:${tk.muted}">Movies</span></div>
+          <div class="tp-title">${esc(th.name)}</div>
+          <div class="tp-row"><span class="tp-card" style="background:${tk.card}"></span>
+            <span class="tp-card" style="background:${tk.elev}"></span>
+            <span class="tp-card" style="background:${tk.deep}"></span></div>
+        </div>
+        <div class="theme-meta"><span class="theme-kind">${th.kind === "light" ? t("themeLight") : t("themeDark")}</span>
+          <b>${esc(th.name)}</b><span>${esc(th.desc || "")}</span></div>
+        <div class="theme-acts">
+          <button class="btn p" data-a="theme-apply" data-v="${th.id}">${t("themeApply")}</button>
+          <button class="btn s" data-a="theme-preview" data-v="${th.id}">${t("themePreview")}</button>
+        </div></div>`;
+    }).join("");
+    groups = (setMatch(`${t("themes")} theme ثيم مظهر`) ?
+      `<div class="grp"><div class="sr"><div><b>${t("themes")}</b>
+        <small>${t("themesBody")}</small></div></div>
+        <div class="theme-grid">${themeCards}</div>
+        <div class="sr"><div><b>${t("themeCustomName")}</b>
+          <small>${t("themeAccentNote")}</small></div>
+          <div class="ctl2"><button class="btn s" data-a="theme-import">${t("themeImport")}</button>
+          <button class="btn s" data-a="theme-export">${t("themeExport")}</button>
+          <button class="btn s" data-a="theme-reset">${t("themeReset")}</button>
+          <button class="btn s" data-a="theme-apply" data-v="obsidian">${t("themeRestore")}</button>
+          <input type="file" id="theme-import-file" accept=".json,application/json" hidden></div></div></div>` : "")
+      + sGroup([
+      sRow(t("themeRadius"), "", sSeg("themeRadius",
+        [["theme", t("themeRadiusTheme")], ["sharp", t("themeRadiusSharp")],
+         ["round", t("themeRadiusRound")]])),
+      sRow(t("themeFont"), "", sSelect("themeFont",
+        [["theme", t("themeFontTheme")], ["grotesque", "Grotesque"],
+         ["manrope", "Manrope"], ["serif", "Serif"], ["mono", "Mono"],
+         ["rounded", "Rounded"]])),
+      sRow(t("themeScale"), "", sSeg("themeScale",
+        [[90, "90%"], [100, "100%"], [110, "110%"]])),
+      sRow(t("themeAnim"), "", sSeg("themeAnim",
+        [["theme", t("themeRadiusTheme")], ["calm", t("themeAnimCalm")],
+         ["snappy", t("themeAnimSnappy")]])),
+      sRow(t("themeBg"), "", sSeg("themeBg",
+        [["theme", t("themeRadiusTheme")], ["softer", t("themeBgSofter")],
+         ["deeper", t("themeBgDeeper")]])),
+      sRow(t("themeContrast"), "", sSeg("themeContrast",
+        [["theme", t("themeRadiusTheme")], ["high", t("themeContrastHigh")]])),
       sRow(t("accent"), t("accentBody"), swatches),
       sRow(t("density"), t("densityBody"),
         sSeg("density", [["comfortable", t("densityComfortable")], ["compact", t("densityCompact")]])),
@@ -11818,16 +11909,54 @@ document.addEventListener("click", async (e) => {
         toast(t("gpuRestart"));
       }
     },
+    "theme-apply": () => {
+      settings.theme = el.dataset.v; themePreviewId = null;
+      document.querySelector("#theme-preview-bar")?.remove();
+      saveSettings(); applyAppearance(); toast(t("themeApplied")); render();
+    },
+    "theme-preview": () => {
+      themePreviewId = el.dataset.v; applyAppearance();
+      document.querySelector("#theme-preview-bar")?.remove();
+      const bar = document.createElement("div");
+      bar.id = "theme-preview-bar";
+      bar.innerHTML = `<span>${t("themePreviewing")}: ${esc(currentTheme().name)}</span>
+        <button class="btn p" data-a="theme-apply" data-v="${esc(el.dataset.v)}">${t("themeApply")}</button>
+        <button class="btn s" data-a="theme-preview-cancel">${t("themeCancel")}</button>`;
+      document.body.appendChild(bar);
+    },
+    "theme-preview-cancel": () => {
+      themePreviewId = null;
+      document.querySelector("#theme-preview-bar")?.remove();
+      applyAppearance(); render();
+    },
+    "theme-reset": () => {
+      settings.themeRadius = "theme"; settings.themeFont = "theme";
+      settings.themeScale = 100; settings.themeAnim = "theme";
+      settings.themeBg = "theme"; settings.themeContrast = "theme";
+      settings.accentCustom = false;
+      saveSettings(); applyAppearance(); render();
+    },
+    "theme-export": () => {
+      const th = currentTheme();
+      downloadJson("mivo-theme-" + th.id + ".json", {
+        app: "mivo", kind: "theme", version: 1,
+        id: th.custom ? th.id : th.id + "-copy", name: th.name,
+        kind: th.kind, font: th.font, radius: th.radius,
+        tokens: th.tokens });
+    },
+    "theme-import": () => document.querySelector("#theme-import-file")?.click(),
     "set-seg": () => {
       const k = el.dataset.k;
       settings[k] = el.dataset.v;
       saveSettings();
       logEvent(`setting ${k} = ${settings[k]}`);
       if (k === "lang") { applyLang(); render(); return; }
-      if (k === "accent") { settings.accentMigrated = true; saveSettings(); }
+      if (k === "accent") { settings.accentMigrated = true;
+        settings.accentCustom = true; saveSettings(); }
+      if (k === "themeScale") settings.themeScale = +el.dataset.v;
       applyAppearance({ windowIcon: k === "accent" });
       el.parentElement?.querySelectorAll("[data-a='set-seg']").forEach((b) => {
-        const on = b.dataset.v === settings[k];
+        const on = b.dataset.v === String(settings[k]);
         b.classList.toggle("on", on);
         b.setAttribute("aria-pressed", String(on));
       });
@@ -11912,6 +12041,22 @@ document.addEventListener("drop", async (e) => {
   if (f) e.target.value = await f.text();
 });
 document.addEventListener("change", async (e) => {
+  if (e.target.id === "theme-import-file") {
+    const f = e.target.files?.[0];
+    e.target.value = "";
+    if (!f) return;
+    try {
+      if (f.size > 65536) throw new Error("too large");
+      const j = JSON.parse(await f.text());
+      const v = ORCH.validateTheme(j?.kind === "theme" ? j : j);
+      if (!v.ok) throw new Error(v.error);
+      settings.themeCustom = JSON.stringify(v.theme);
+      settings.theme = "custom"; themePreviewId = null;
+      saveSettings(); applyAppearance();
+      toast(t("themeImported")); render();
+    } catch { toast(t("themeImportFail"), "alert"); }
+    return;
+  }
   if (e.target.id === "set-import-file") {
     const f = e.target.files?.[0];
     e.target.value = "";
@@ -11946,7 +12091,8 @@ document.addEventListener("change", async (e) => {
     settings[el.dataset.k] = el.dataset.type === "num" ? +el.value : el.value;
     saveSettings();
     logEvent(`setting ${el.dataset.k} = ${settings[el.dataset.k]}`);
-    if (el.dataset.k === "reducedMotion") applyAppearance();
+    if (el.dataset.k === "reducedMotion" || el.dataset.k === "themeFont")
+      applyAppearance();
     if (el.dataset.k === "lang") { applyLang(); render(); }
   }
   if (el.dataset.a === "sel") { settings[el.dataset.k] = ["spoilers","fullscreenOnPlay","smartDownloads","deleteWatched","skipIntro","autoplayNext"].includes(el.dataset.k) ? el.value === "on" : el.value; saveSettings(); }

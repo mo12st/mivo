@@ -949,3 +949,28 @@ only. His screenshot of the running app is the proof.
   No SQLite: server memory + metrics stay in the existing
   versioned localStorage model. No instant-playback claim —
   proof is his machine's ttff lines + playback-metrics log.
+
+
+## Multi-theme design system (v1.6.6)
+
+Ten complete themes (Obsidian default, Midnight, Dracula, Nord,
+Catppuccin Mocha, Paper & Ink light, AMOLED, Cyberpunk, Rosé,
+Forest) live as token sets in `orchestrator.js` (`THEMES`,
+`validateTheme`, `resolveTheme`, `contrastRatio`) so they are unit
+tested. A theme changes background hierarchy, surfaces, text,
+accent, radius, heading font and glow together — never just an
+accent. `main.js` `applyAppearance()` paints the resolved tokens
+as CSS variables and sets `data-theme`/`data-theme-kind`; light
+themes get ink-alpha hover overrides in `styles.css`. Settings →
+Appearance has a gallery with real token previews, Apply, and live
+Preview (preview state is memory-only, so cancel/restart restores
+the saved theme). Overrides layer on top: gem accent (only after
+an explicit gem pick, `accentCustom`), corner roundness, heading
+font, text size, animation speed, background intensity, surface
+contrast; Reset customizations clears them without changing the
+theme. Custom themes import/export as JSON, validated data-only
+(allowlisted token keys, plain colours, bounded radius, allowlisted
+fonts — no CSS/JS injection); invalid files change nothing and
+missing tokens fall back to Obsidian. Theme choice persists in
+localStorage settings; settings import re-validates theme fields.
+No blur/glass is added, so low-end hardware cost is a variable swap.

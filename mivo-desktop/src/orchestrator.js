@@ -2293,6 +2293,189 @@
         ? sorted[Math.floor(sorted.length / 2)] : null };
   }
 
+  // ---------- multi-theme design system (v1.6.6) ----------
+  // Themes are complete token sets, not accent presets: background
+  // hierarchy, surfaces, text, accent, radius, heading font and
+  // glow all change together. Pure data + validation here so the
+  // gallery, live preview and safe import share one engine; main.js
+  // only paints the resolved tokens as CSS variables. Imported
+  // themes are data-only: unknown keys are dropped and any value
+  // that is not a plain colour/number/allowlisted font is rejected,
+  // so a theme file can never inject CSS or script.
+  const THEME_FONTS = {
+    grotesque: "'Bricolage Grotesque',Manrope,Cairo,system-ui,sans-serif",
+    manrope: "Manrope,Cairo,system-ui,sans-serif",
+    serif: "Georgia,'Times New Roman',Cairo,serif",
+    mono: "ui-monospace,Consolas,'Courier New',monospace",
+    rounded: "'Segoe UI Rounded','Trebuchet MS',Manrope,Cairo,sans-serif",
+  };
+  const THEME_TOKEN_KEYS = ["bg","bg2","card","elev","accent","accent2",
+    "deep","text","muted","soft","line","onAccent","glow"];
+  const THEMES = [
+    { id:"obsidian", name:"Obsidian", kind:"dark", font:"grotesque", radius:14,
+      desc:"Premium cinematic charcoal, crimson signal.",
+      tokens:{ bg:"#101012",bg2:"#151518",card:"#202024",elev:"#28282D",
+        accent:"#F04452",accent2:"#B92D40",deep:"#761D2C",text:"#F2EEEE",
+        muted:"#A3A3AB",soft:"#CFCBCC",line:"rgba(255,255,255,.07)",
+        onAccent:"#FFFFFF",glow:"rgba(240,68,82,.35)" } },
+    { id:"midnight", name:"Midnight", kind:"dark", font:"grotesque", radius:16,
+      desc:"Deep navy night with a calm luminous blue.",
+      tokens:{ bg:"#0A1120",bg2:"#0E1730",card:"#16213C",elev:"#1E2C4E",
+        accent:"#5B8CFF",accent2:"#3D6BDB",deep:"#16294F",text:"#EAF0FF",
+        muted:"#93A5C8",soft:"#C3D0EC",line:"rgba(160,190,255,.12)",
+        onAccent:"#FFFFFF",glow:"rgba(91,140,255,.35)" } },
+    { id:"dracula", name:"Dracula", kind:"dark", font:"mono", radius:10,
+      desc:"Purple surfaces, pink and cyan accents.",
+      tokens:{ bg:"#282A36",bg2:"#21222C",card:"#343746",elev:"#44475A",
+        accent:"#FF79C6",accent2:"#BD93F9",deep:"#3B2E5E",text:"#F8F8F2",
+        muted:"#A9B0D0",soft:"#D6DAF0",line:"rgba(248,248,242,.10)",
+        onAccent:"#282A36",glow:"rgba(255,121,198,.32)" } },
+    { id:"nord", name:"Nord", kind:"dark", font:"manrope", radius:12,
+      desc:"Muted blue-grey Scandinavian calm.",
+      tokens:{ bg:"#2E3440",bg2:"#272C36",card:"#3B4252",elev:"#434C5E",
+        accent:"#88C0D0",accent2:"#5E81AC",deep:"#2C3E55",text:"#ECEFF4",
+        muted:"#A7B3C6",soft:"#D8DEE9",line:"rgba(216,222,233,.11)",
+        onAccent:"#2E3440",glow:"rgba(136,192,208,.30)" } },
+    { id:"catppuccin", name:"Catppuccin Mocha", kind:"dark", font:"rounded", radius:18,
+      desc:"Warm pastel dark, lavender and peach.",
+      tokens:{ bg:"#1E1E2E",bg2:"#181825",card:"#313244",elev:"#45475A",
+        accent:"#CBA6F7",accent2:"#F5C2E7",deep:"#4A3566",text:"#CDD6F4",
+        muted:"#A6ADC8",soft:"#BAC2DE",line:"rgba(205,214,244,.10)",
+        onAccent:"#1E1E2E",glow:"rgba(203,166,247,.32)" } },
+    { id:"paper", name:"Paper & Ink", kind:"light", font:"serif", radius:8,
+      desc:"Warm paper, ink type, editorial light.",
+      tokens:{ bg:"#F4EFE6",bg2:"#EDE5D8",card:"#FBF7EE",elev:"#FFFFFF",
+        accent:"#B92D40",accent2:"#8E1F30",deep:"#E8DCC8",text:"#211D18",
+        muted:"#6E6455",soft:"#4A4238",line:"rgba(33,29,24,.13)",
+        onAccent:"#FFFFFF",glow:"rgba(185,45,64,.22)" } },
+    { id:"amoled", name:"AMOLED", kind:"dark", font:"grotesque", radius:14,
+      desc:"True black, separated surfaces, no noise.",
+      tokens:{ bg:"#000000",bg2:"#050505",card:"#0D0D0F",elev:"#17171B",
+        accent:"#F04452",accent2:"#B92D40",deep:"#3D0A12",text:"#FFFFFF",
+        muted:"#9A9AA3",soft:"#D8D3D4",line:"rgba(255,255,255,.10)",
+        onAccent:"#FFFFFF",glow:"rgba(240,68,82,.28)" } },
+    { id:"cyberpunk", name:"Cyberpunk", kind:"dark", font:"mono", radius:6,
+      desc:"Dark neon: cyan and magenta, kept readable.",
+      tokens:{ bg:"#0B0B18",bg2:"#0F0F24",card:"#161632",elev:"#1F1F45",
+        accent:"#00E5FF",accent2:"#FF2E9E",deep:"#2A0A3D",text:"#EAFBFF",
+        muted:"#9AA8D8",soft:"#C9E8F5",line:"rgba(0,229,255,.16)",
+        onAccent:"#06121A",glow:"rgba(0,229,255,.40)" } },
+    { id:"rose", name:"Rosé", kind:"dark", font:"serif", radius:20,
+      desc:"Muted rose and plum on warm dark.",
+      tokens:{ bg:"#1D141B",bg2:"#241922",card:"#2E202B",elev:"#3A2936",
+        accent:"#E58CA5",accent2:"#C25E7E",deep:"#4A2438",text:"#F7ECEF",
+        muted:"#BFA3AD",soft:"#E3CBD3",line:"rgba(247,236,239,.09)",
+        onAccent:"#2A121C",glow:"rgba(229,140,165,.30)" } },
+    { id:"forest", name:"Forest", kind:"dark", font:"grotesque", radius:14,
+      desc:"Deep green surfaces, botanical calm.",
+      tokens:{ bg:"#0E1712",bg2:"#12201A",card:"#1A2C22",elev:"#233A2D",
+        accent:"#4CC38A",accent2:"#2F9E6E",deep:"#123526",text:"#EAF5EE",
+        muted:"#97B3A2",soft:"#C7DDCF",line:"rgba(234,245,238,.09)",
+        onAccent:"#0B1F14",glow:"rgba(76,195,138,.30)" } },
+  ];
+  const themeById = (id) => THEMES.find((t) => t.id === id) || null;
+  const THEME_COLOR_RE = /^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$|^rgba?\(\s*\d{1,3}\s*,\s*\d{1,3}\s*,\s*\d{1,3}\s*(?:,\s*(?:0|1|0?\.\d+)\s*)?\)$/;
+  function validateTheme(raw) {
+    // Returns { ok, theme } or { ok:false, error }. Missing tokens
+    // fall back to Obsidian at resolve time; present-but-invalid
+    // values reject the whole file (never half-apply a bad theme).
+    if (!raw || typeof raw !== "object" || Array.isArray(raw))
+      return { ok: false, error: "not-an-object" };
+    if (raw.version !== undefined && raw.version !== 1)
+      return { ok: false, error: "unsupported-version" };
+    const id = String(raw.id || "custom").toLowerCase();
+    if (!/^[a-z0-9-]{2,32}$/.test(id) || themeById(id))
+      return { ok: false, error: "bad-id" };
+    const name = String(raw.name || "").trim().slice(0, 48);
+    if (!name || /[<>{};]/.test(name)) return { ok: false, error: "bad-name" };
+    const kind = raw.kind === "light" ? "light" : "dark";
+    const font = THEME_FONTS[raw.font] ? raw.font : "grotesque";
+    let radius = 14;
+    if (raw.radius !== undefined) {
+      if (typeof raw.radius !== "number" || !Number.isFinite(raw.radius)
+          || raw.radius < 0 || raw.radius > 28)
+        return { ok: false, error: "bad-radius" };
+      radius = Math.round(raw.radius);
+    }
+    const src = raw.tokens;
+    if (!src || typeof src !== "object" || Array.isArray(src))
+      return { ok: false, error: "no-tokens" };
+    const tokens = {};
+    for (const k of THEME_TOKEN_KEYS) {
+      if (src[k] === undefined) continue;
+      const v = String(src[k]).trim();
+      if (!THEME_COLOR_RE.test(v)) return { ok: false, error: "bad-token:" + k };
+      tokens[k] = v;
+    }
+    if (!tokens.bg || !tokens.text || !tokens.accent)
+      return { ok: false, error: "missing-core-tokens" };
+    return { ok: true, theme: { id, name, kind, font, radius,
+      desc: String(raw.desc || "").replace(/[<>{}]/g, "").slice(0, 90),
+      tokens, custom: true, version: 1 } };
+  }
+  function shadeHex(hex, amt) {
+    const m = String(hex).match(/^#([0-9a-fA-F]{6})$/);
+    if (!m) return hex;
+    const n = parseInt(m[1], 16);
+    const f = (c) => Math.max(0, Math.min(255,
+      Math.round(amt > 0 ? c + (255 - c) * amt : c * (1 + amt))));
+    const r = f(n >> 16), g = f((n >> 8) & 255), b = f(n & 255);
+    return "#" + [r, g, b].map((c) => c.toString(16).padStart(2, "0")).join("");
+  }
+  function resolveTheme(id, customRaw, overrides = {}) {
+    // Unknown id or invalid custom data falls back to Obsidian —
+    // the app must always paint, whatever is in storage.
+    let theme = themeById(id);
+    if (!theme && id === "custom" && customRaw) {
+      let parsed = customRaw;
+      if (typeof customRaw === "string") {
+        try { parsed = JSON.parse(customRaw); } catch { parsed = null; }
+      }
+      const v = parsed && validateTheme(parsed);
+      if (v && v.ok) theme = v.theme;
+    }
+    if (!theme) theme = THEMES[0];
+    const tokens = { ...THEMES[0].tokens, ...theme.tokens };
+    const o = overrides && typeof overrides === "object" ? overrides : {};
+    if (typeof o.accent === "string" && THEME_COLOR_RE.test(o.accent)) {
+      tokens.accent = o.accent;
+      tokens.accent2 = shadeHex(o.accent, -0.22);
+      tokens.deep = shadeHex(o.accent, theme.kind === "light" ? 0.72 : -0.62);
+    }
+    if (o.bgIntensity === "deeper") tokens.bg = shadeHex(tokens.bg, -0.35);
+    if (o.bgIntensity === "softer") tokens.bg = shadeHex(tokens.bg,
+      theme.kind === "light" ? -0.05 : 0.07);
+    if (o.contrast === "high") {
+      tokens.muted = tokens.soft;
+      tokens.line = theme.kind === "light"
+        ? "rgba(33,29,24,.28)" : "rgba(255,255,255,.20)";
+    }
+    const radius = o.radius === "sharp" ? 6 : o.radius === "round" ? 22
+      : theme.radius;
+    const font = THEME_FONTS[o.font] ? o.font : theme.font;
+    const scale = [90, 100, 110].includes(+o.fontScale) ? +o.fontScale : 100;
+    const animMs = o.anim === "calm" ? 320 : o.anim === "snappy" ? 110 : 200;
+    return { id: theme.id, name: theme.name, kind: theme.kind,
+      custom: !!theme.custom, tokens, radius, font,
+      fontHead: THEME_FONTS[font], fontScale: scale, animMs };
+  }
+  function contrastRatio(a, b) {
+    const lum = (hex) => {
+      const m = String(hex).match(/^#([0-9a-fA-F]{6})$/);
+      if (!m) return null;
+      const n = parseInt(m[1], 16);
+      const f = (c) => { c /= 255;
+        return c <= 0.03928 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4); };
+      return 0.2126 * f(n >> 16) + 0.7152 * f((n >> 8) & 255)
+        + 0.0722 * f(n & 255);
+    };
+    const la = lum(a), lb = lum(b);
+    if (la === null || lb === null) return null;
+    const [hi, lo] = la > lb ? [la, lb] : [lb, la];
+    return Math.round(((hi + 0.05) / (lo + 0.05)) * 100) / 100;
+  }
+
+
   return { canonicalMediaId, canonicalEpisodeId, dedupeMedia,
     adultContentReason, isAdultContent, filterAdultContent,
     isAdultPlugin, isAdultCandidate,
@@ -2330,5 +2513,7 @@
     normalizeTrackLanguages, formatErrorDiagnostic,
     createDedupedTaskPool, PLAYBACK_METRICS_VERSION,
     sanitizePlaybackMetrics, recordPlaybackMetric,
-    summarizePlaybackMetrics };
+    summarizePlaybackMetrics,
+    THEMES, THEME_FONTS, themeById, validateTheme,
+    resolveTheme, contrastRatio, shadeHex };
 });
