@@ -1245,3 +1245,17 @@ paragraphs, tabular figures for meta/counts/time. OS
 `prefers-contrast: more` and `forced-colors` are respected.
 Transform/opacity only; no blur/glass added. Tests:
 `tests/v177.test.js` asserts the ratios for every theme.
+
+## v1.7.8 normal posters
+
+User rejected the v1.7.4 wide landscape backdrop cards
+(«عايز البوسترات العاديه مش الشكل دا»): every rail — Home
+(continue, personal, My List, ranked Top 10, catalog, Egyptian,
+lazy genre rows), Library and Profile — is a normal 2:3 portrait
+poster again, artwork from the poster not the backdrop. The
+`landscape` card option and all `.lc` CSS were removed so it
+cannot creep back; caps rose 8 -> 10 on catalog/personal/lazy/
+Egyptian/favorites/suggestion rows since portrait cards are
+narrower. Continue Watching keeps its progress bar and resume
+caption on the poster. Hero, episode stills and trailers stay
+16:9. Tests: `tests/v178.test.js`.

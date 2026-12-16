@@ -2470,11 +2470,11 @@ function card(i, matchPct, o = {}) {
   if (se && prog?.label
       && !normEpLabel(prog.label).startsWith(`S${se.season} `)) prog = null;
   const seAttr = se ? ` data-season="${se.season}"` : "";
-  const land = !!o.landscape;
-  const landBdg = land ? `<span class="bdg">${esc(prog?.label ? prog.label.replace(/\s*·.*$/, "") : kindLabel(i))}</span>` : "";
-  return `<div class="mc${land ? " lc" : ""}${o.rank ? " ranked" : ""}" tabindex="0" role="button" aria-label="${esc(settings.lang === "ar" && i.ar_title ? i.ar_title : i.title)}" data-a="open" data-id="${esc(i.id)}" data-type="${esc(i.media_type)}"${seAttr}>
+  // Normal portrait posters everywhere (user verdict on the
+  // v1.7.4 wide backdrop cards: wants the normal posters).
+  return `<div class="mc${o.rank ? " ranked" : ""}" tabindex="0" role="button" aria-label="${esc(settings.lang === "ar" && i.ar_title ? i.ar_title : i.title)}" data-a="open" data-id="${esc(i.id)}" data-type="${esc(i.media_type)}"${seAttr}>
     ${o.rank ? `<span class="rank-num" aria-hidden="true">${o.rank}</span>` : ""}
-    <div class="poster">${art(i, land)}${landBdg}${matchPct ? `<span class="match-bdg">${t("matchPct")(matchPct)}</span>` : ""}${inWatched(i.id) ? `<span class="watched-bdg">${ic("eye")}${t("watchedList")}</span>` : ""}<div class="po"><div class="top">${notIntBtn(i)}${watchedBtn(i)}</div>
+    <div class="poster">${art(i)}${matchPct ? `<span class="match-bdg">${t("matchPct")(matchPct)}</span>` : ""}${inWatched(i.id) ? `<span class="watched-bdg">${ic("eye")}${t("watchedList")}</span>` : ""}<div class="po"><div class="top">${notIntBtn(i)}${watchedBtn(i)}</div>
       <div class="mid"><button class="rb" data-a="watch" data-id="${esc(i.id)}"${seAttr} aria-label="${t("watchNow")}">${ic("play")}</button></div>
       <div class="bot"><div class="bmeta">${matchPct ? `<span class="bmatch">${t("matchPct")(matchPct)}</span>` : ""}${i.rating ? `${ic("star","f")}${esc(i.rating)}` : ""}<span>${esc(i.year || "")}</span><span>${kindLabel(i)}</span></div>${(i.genres || []).length ? `<div class="bgenres">${(i.genres || []).slice(0, 3).map((g) => `<span>${esc(genreLabel(g))}</span>`).join("")}</div>` : ""}
       <div class="acts"><button class="btn p sm" data-a="watch" data-id="${esc(i.id)}"${seAttr}>${ic("play")}${t("play")}</button><button class="btn s sm ${inList(i.id) ? "on" : ""}" data-a="wl" data-id="${esc(i.id)}" aria-pressed="${inList(i.id)}">${ic(inList(i.id) ? "check" : "plus")}${inList(i.id) ? t("inLib") : t("addLib")}</button></div></div></div>${progressBar(prog)}</div>
@@ -3112,21 +3112,20 @@ function vHome() {
     if (out) { railCount++; budget -= cap; }
     return out;
   };
-  const land = { landscape: true };
-  const body = add(t("contWatch"), hist, { noExpand: true, landscape: true })
+  const body = add(t("contWatch"), hist, { noExpand: true })
     + (hasSignals ? `<div id="home-personal"></div>` : "")
-    + add(t("myList"), myList(), { all: "library", rail: "mylist", ...land })
-    + add(t("topRatedRail"), byRating, { all: "discover", ranked: true, cap: 10, ...land })
-    + add(t("popMovies"), railItems("Trending Movies"), { all: "movies", ...land })
-    + add(t("popTv"), railItems("Trending Series"), { all: "tv", ...land })
-    + add(t("animeColl"), railItems("Anime").filter((i) => isAnime(i)), { all: "anime", ...land })
-    + add(t("recent"), recent, { all: "discover", ...land });
+    + add(t("myList"), myList(), { all: "library", rail: "mylist" })
+    + add(t("topRatedRail"), byRating, { all: "discover", ranked: true, cap: 10 })
+    + add(t("popMovies"), railItems("Trending Movies"), { all: "movies" })
+    + add(t("popTv"), railItems("Trending Series"), { all: "tv" })
+    + add(t("animeColl"), railItems("Anime").filter((i) => isAnime(i)), { all: "anime" })
+    + add(t("recent"), recent, { all: "discover" });
   // Lazy placeholders: header only, no skeleton cards, max 6.
   const egMovies = filterContent(egyptianItems("movie")),
     egSeries = filterContent(egyptianItems("series"));
   mergeItems([...egMovies, ...egSeries]);
-  const egyptRails = Carousel(t("egyptianMovies"), egMovies, { all: "movies", cap: 8, landscape: true })
-    + Carousel(t("egyptianSeries"), egSeries, { all: "tv", cap: 8, landscape: true });
+  const egyptRails = Carousel(t("egyptianMovies"), egMovies, { all: "movies", cap: 10 })
+    + Carousel(t("egyptianSeries"), egSeries, { all: "tv", cap: 10 });
   const lazy = LAZY_RAILS.slice(0, 6).map((r) => `<section class="rail lazy-rail" data-title="${esc(r.title)}" data-type="${r.type}" data-genre="${esc(r.genre)}">
         <div class="rh"><h2>${esc(railTitle(r.title))}</h2></div></section>`).join("");
   phaseLog(`home core build ${Math.round(performance.now() - t0)}ms rails=${railCount} personal=${hasSignals ? "deferred" : "none"}`);
@@ -3163,10 +3162,10 @@ async function fillHomePersonal(token) {
     </section>` : "";
   const html = phase("personal html", () =>
     Carousel(t("topPicks"), picks.map(({ i: x }) => x),
-      { sub: t("topPicksSub"), cap: 8, landscape: true,
+      { sub: t("topPicksSub"), cap: 10,
         match: new Map(picks.map(({ i: x, m }) => [x.id, m.pct])) })
     + because.map(({ seed, items }) => Carousel(t("becauseWatched")(seed.title),
-        items, { cap: 8, landscape: true, match: matchMap(aff, items) })).join("")
+        items, { cap: 10, match: matchMap(aff, items) })).join("")
     + wrappedCard);
   const box = document.querySelector("#home-personal");
   if (!box || token !== homePersonalToken || view !== "home") return;
@@ -3217,8 +3216,8 @@ function setupLazyRails() {
           // without a redundant Animation genre chip.
           const shown = filterContent(spec.all === "animation"
             ? items.filter((i) => isAnimation(i)) : items);
-          el.outerHTML = Carousel(railTitle(spec.title), shown.slice(0, 8),
-            { all: spec.all, landscape: true,
+          el.outerHTML = Carousel(railTitle(spec.title), shown.slice(0, 10),
+            { all: spec.all,
               genre: spec.all === "animation" ? null : spec.genre });
           renderLog("lazy rail rendered " + spec.title);
           scheduleArtwork($("#view"));
@@ -5965,7 +5964,7 @@ function vProfile() {
   </div>`;
   const chars = visibleFavChars(), bms = visibleBookmarks();
   const favEps = visibleFavEpisodes();
-  const lists = Carousel(t("contWatch"), continueWatching(), { all: "library", rail: "continue", noExpand: true, landscape: true })
+  const lists = Carousel(t("contWatch"), continueWatching(), { all: "library", rail: "continue", noExpand: true })
     + Carousel(t("myList"), myList(), { all: "library", rail: "mylist" })
     + Carousel(t("favorites"), favs(), { all: "library", rail: "favorites" })
     + (favEps.length ? `<div class="rh"><h2>${t("favEpisodes")}</h2></div>${favEpisodesHtml(favEps.slice(0, 8))}` : "")
@@ -6000,7 +5999,7 @@ function vLibrary() {
   const tabs = [["overview", t("overview")], ["watchlist", t("watchlist")], ["favorites", t("favorites")], ["favepisodes", t("favEpisodes")], ["watched", t("watchedList")], ["notint", t("notInterested")], ["characters", t("favCharacters")], ["continue", t("contWatch")], ["bookmarks", t("bookmarks")]];
   let body = "";
   if (libTab === "overview") {
-    // Netflix My List logic: resume first (landscape, progress),
+    // My List logic: resume first (normal poster, progress bar),
     // then your saved titles as one scannable poster grid, then
     // favorites. The rest lives behind its tab — overview used to
     // stack every list as a rail, duplicating the tabs below it.
@@ -6010,11 +6009,11 @@ function vLibrary() {
       .map(([k, l]) => `<button class="lib-sum" data-a="lib" data-k="${k}"><b>${counts[k]}</b><span>${l}</span></button>`).join("");
     const saved = filterContent(list);
     body = (summary ? `<div class="lib-summary">${summary}</div>` : "")
-      + Carousel(t("contWatch"), cont, { noExpand: true, landscape: true })
+      + Carousel(t("contWatch"), cont, { noExpand: true })
       + (saved.length ? `<section class="rail"><div class="rh"><div><h2>${t("watchlist")}</h2></div>
           <div class="ra">${saved.length > 12 ? `<button class="btn g sm explore" data-a="lib" data-k="watchlist">${t("seeAll")} <span class="flip">${ic("chevR")}</span></button>` : ""}</div></div>
           ${Grid(saved.slice(0, 12), "watchlist")}</section>` : "")
-      + Carousel(t("favorites"), favList, { rail: "favorites", landscape: true })
+      + Carousel(t("favorites"), favList, { rail: "favorites", cap: 10 })
       + (favEpsAll.length ? `<div class="rh"><h2>${t("favEpisodes")}</h2></div>${favEpisodesHtml(favEpsAll.slice(0, 8))}` : "");
     if (!body) {
       // Empty library is a starting point, not a dead end: real
@@ -6023,7 +6022,7 @@ function vLibrary() {
         .filter((i) => ratingNum(i) > 0)
         .sort((a, b) => ratingNum(b) - ratingNum(a)).slice(0, 8);
       body = Empty("library", t("wlEmpty"), t("wlEmptyBody"), `<button class="btn p sm" data-a="nav" data-to="discover">${t("discoverTitles")}</button>`)
-        + Carousel(t("libSuggestions"), sugg, { all: "discover", landscape: true });
+        + Carousel(t("libSuggestions"), sugg, { all: "discover", cap: 10 });
     }
   } else if (libTab === "favepisodes") {
     const favEps = visibleFavEpisodes();

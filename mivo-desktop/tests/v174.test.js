@@ -10,7 +10,7 @@ const read = (p) => fs.readFileSync(path.join(__dirname, p), "utf8")
 const main = read("../src/main.js");
 const css = read("../src/styles.css");
 
-test("home: ranked top-rated row, landscape rows, hero not repeated", () => {
+test("home: ranked top-rated row, poster rows, hero not repeated", () => {
   assert.ok(main.includes('add(t("topRatedRail"), byRating'));
   assert.ok(main.includes("ranked: true, cap: 10"));
   assert.ok(main.includes("const notHero = visibleAll.filter"));
@@ -37,7 +37,7 @@ test("rows page from the edges and cards expand with real info", () => {
 });
 
 test("library leads with resume + saved grid, counts, suggestions", () => {
-  assert.ok(main.includes('Carousel(t("contWatch"), cont, { noExpand: true, landscape: true })'));
+  assert.ok(main.includes('Carousel(t("contWatch"), cont, { noExpand: true })'));
   assert.ok(main.includes('Grid(saved.slice(0, 12), "watchlist")'));
   assert.ok(main.includes('class="lib-summary"'));
   assert.ok(main.includes("${counts[k] ? `<small>${counts[k]}</small>` : \"\"}"));

@@ -1,4 +1,4 @@
-// v1.7.7 — UI/UX Pro Max pass: measured contrast for every theme,
+// v1.7.8 — UI/UX Pro Max pass: measured contrast for every theme,
 // themed accent fills, focus/hit-target CSS. Reads normalize CRLF
 // (the v1.7.6 Windows build-gate lesson).
 const test = require("node:test");
@@ -54,8 +54,8 @@ test("focus lands clear of the pill; hit targets grew", () => {
   assert.match(css, /@media\(forced-colors:active\)/);
 });
 
-test("version is 1.7.7 everywhere", () => {
-  assert.strictEqual(JSON.parse(read("package.json")).version, "1.7.7");
-  assert.match(read("src-tauri/Cargo.toml"), /version = "1\.7\.7"/);
-  assert.match(read("src-tauri/tauri.conf.json"), /"version": "1\.7\.7"/);
+test("version is 1.7.8 everywhere", () => {
+  assert.strictEqual(JSON.parse(read("package.json")).version, "1.7.8");
+  assert.match(read("src-tauri/Cargo.toml"), /version = "1\.7\.8"/);
+  assert.match(read("src-tauri/tauri.conf.json"), /"version": "1\.7\.8"/);
 });

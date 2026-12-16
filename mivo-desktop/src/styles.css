@@ -159,10 +159,6 @@ kbd{font:600 11px Manrope,sans-serif;background:rgba(255,255,255,.07);border-rad
 .cap span{color:var(--muted);font-size:12px;font-weight:600}
 .pg{position:absolute;inset-inline:0;bottom:0;height:4px;background:rgba(255,255,255,.18)}
 .pg i{display:block;height:100%;background:var(--red);border-radius:0 4px 4px 0}
-.lc{flex:none;width:300px;scroll-snap-align:start;cursor:pointer}
-.lc .poster{aspect-ratio:16/9}
-.lc .po .mid{align-self:center}
-.bdg{position:absolute;top:10px;inset-inline-start:10px;background:rgba(16,16,18,.75);font-size:11px;font-weight:700;padding:2px 8px;border-radius:6px;letter-spacing:.03em}
 /* discover */
 .ph{display:flex;align-items:end;justify-content:space-between;gap:16px;margin-bottom:20px}
 .ph h1{margin:0;font-size:28px;font-weight:800;letter-spacing:-.02em}
@@ -438,7 +434,7 @@ input[type=range]{accent-color:var(--red);width:180px}
 .eic2 svg{width:30px;height:30px}
 .ecode{font:600 12px ui-monospace,Consolas,monospace;color:#8e8a8b;background:rgba(255,255,255,.05);padding:4px 10px;border-radius:7px}
 @media(max-width:1100px){.set{grid-template-columns:1fr}.snav{position:static;flex-direction:row;overflow-x:auto}.snav button{flex:none}.dmain{grid-template-columns:170px minmax(0,1fr);margin-top:-170px}.dposter{max-width:170px}}
-@media(max-width:720px){:root{--vpy:20px;--vpx:16px}#view{padding-bottom:56px}.dmain,.dbody{padding-inline:16px}.dmain{grid-template-columns:1fr;margin-top:-150px}.dposter{max-width:150px}#top{padding-inline:12px;gap:8px}.sbar kbd{display:none}.sc{width:100%}.spot .shade{background:linear-gradient(0deg,rgba(16,16,18,.95),rgba(16,16,18,.3))}.eps{grid-template-columns:1fr}.ec .th{width:112px}.lc{width:250px}.sr{flex-direction:column;align-items:flex-start;gap:12px}.crumb{display:none}.pl .ctl{padding-inline:14px}.fl{width:100%}}
+@media(max-width:720px){:root{--vpy:20px;--vpx:16px}#view{padding-bottom:56px}.dmain,.dbody{padding-inline:16px}.dmain{grid-template-columns:1fr;margin-top:-150px}.dposter{max-width:150px}#top{padding-inline:12px;gap:8px}.sbar kbd{display:none}.sc{width:100%}.spot .shade{background:linear-gradient(0deg,rgba(16,16,18,.95),rgba(16,16,18,.3))}.eps{grid-template-columns:1fr}.ec .th{width:112px}.sr{flex-direction:column;align-items:flex-start;gap:12px}.crumb{display:none}.pl .ctl{padding-inline:14px}.fl{width:100%}}
 
 /* real-app additions */
 .slide .art img{transform:translateX(6%) scale(1.05);transition:transform 8s linear,opacity .3s ease}
@@ -811,9 +807,6 @@ body.density-compact .grp{margin-bottom:12px}
 .char-works{text-align:start;margin-top:14px;max-height:46vh;overflow-y:auto}
 .char-works .row{align-items:center}
 .ep-bdg{position:absolute;top:8px;inset-inline-start:8px;z-index:2;background:var(--red);color:#fff;font-size:11px;font-weight:800;padding:3px 8px;border-radius:6px}
-.mc.lc{width:300px}
-.mc.lc .poster{aspect-ratio:16/9}
-.mc.lc .poster>img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
 .air-note{display:block;color:var(--muted);font-size:11.5px;font-weight:700;margin-top:2px}
 .accent-sw.gem{width:46px;height:46px;background:var(--bg);display:grid;place-items:center}
 .accent-sw.gem img{width:34px;height:34px;object-fit:contain;pointer-events:none}
@@ -1408,9 +1401,6 @@ body{background:#08080a}
 .rh{margin:34px 0 16px}
 .rh h2{font-size:22px;padding-inline-start:0}
 .rh h2::before{display:none}
-.lc{width:320px}
-.lc .poster{border-radius:14px}
-.lc .cap b{font-size:15px}
 .dwrap{margin-top:-96px}
 @media(max-width:1180px){.spot-thumb{width:132px}.spot-hero .sc{width:min(600px,72%)}}
 @media(max-width:860px){.spot-thumbs{display:none}.spot-hero .sc{width:94%;padding-inline:24px;padding-bottom:96px}.spot-count{inset-inline-start:24px;bottom:34px}#top .sbar{width:min(320px,44vw)}}
@@ -1484,7 +1474,6 @@ body{background:#0a0a0c}
 .spot-thumb-art{border-radius:14px}
 .spot-thumb-bar{bottom:34px}
 .rh h2{font-size:23px}
-.lc{width:340px}
 @media(max-width:1240px){.spot-thumb{width:160px}#top .sbar{width:min(220px,20vw)}}
 @media(max-width:1100px){#top{padding-inline:20px}#top .wordmark{display:none}#side .ni{width:34px;height:38px}#side .ni.on{padding-inline:13px}.collapsed #side .ni.on{width:34px}#top .sbar{width:min(190px,19vw)}.spot-hero .sc{padding-inline:24px}.spot-count{inset-inline-start:24px}.spot-thumbs{inset-inline-end:24px}}
 @media(max-width:900px){#side{top:auto;bottom:14px}#top .sbar{width:auto;flex:1}.spot-hero .sc{width:94%}}
@@ -1758,3 +1747,9 @@ h1,h2,h3{text-wrap:balance}
   :focus-visible{outline:2px solid Highlight;box-shadow:none}
   .mc .poster,.tc .poster,.btn,.chip{border:1px solid ButtonText}
 }
+
+/* ---- v1.7.8 normal posters ----
+   User rejected the v1.7.4 wide backdrop cards: every rail
+   (Home, Library, Profile, ranked Top 10) is a normal 2:3
+   portrait poster again. Hero/episode/trailer 16:9 untouched. */
+.mc .poster{aspect-ratio:2/3}
