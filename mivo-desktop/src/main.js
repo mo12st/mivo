@@ -7334,6 +7334,12 @@ const libraryPayload = () => {
 let syncBusy = false;
 async function googleSync(manual = false) {
   if (!invoke || !googleAccount() || syncBusy) return false;
+  // Known-missing Drive consent: automatic sync stops retrying
+  // (repeated drive-consent-needed in his log); manual Sync now
+  // and a fresh sign-in still retry, local data is preserved.
+  if (ORCH?.syncConsentGate
+      && !ORCH.syncConsentGate(syncState(),
+        googleAccount()?.email || "", manual).allowed) return false;
   syncBusy = true;
   if (manual) toast(t("syncing"));
   try {
@@ -7358,6 +7364,7 @@ async function googleSync(manual = false) {
     const payload = libraryPayload();
     await invoke("google_drive_save", { ...googleCreds(), payload });
     saveSyncState({ at: Date.now(), error: "", account: acct,
+      consentNeeded: false, consentAccount: "",
       ids: syncSnapshotIds(),
       hash: ORCH?.libraryHash ? ORCH.libraryHash(payload) : "" });
     logEvent(`google-sync ok merged=${merged}`);
@@ -7369,7 +7376,10 @@ async function googleSync(manual = false) {
     const friendly = msg.includes("drive-consent-needed") ? t("syncNeedConsent")
       : msg.includes("drive-api-disabled") ? t("syncApiOff")
       : `${t("syncFail")}: ${msg}`;
-    saveSyncState({ error: friendly });
+    saveSyncState({ error: friendly,
+      ...(msg.includes("drive-consent-needed")
+        ? { consentNeeded: true,
+            consentAccount: googleAccount()?.email || "" } : {}) });
     logEvent("google-sync failed " + msg.slice(0, 120));
     if (manual) toast(friendly, "alert");
     return false;
@@ -9797,8 +9807,10 @@ function playCandidate(idx, extra = {}) {
   if (playCtx.session) {
     const claim = playCtx.session.claim(c, { force: !!extra.manual });
     if (!claim.ok) {
-      if (claim.reason === "duplicate")
-        return playCandidate(idx + 1, extra); // same stream, other label
+      if (claim.reason === "duplicate"
+          || claim.reason === "duplicate-provider-failure")
+        return playCandidate(idx + 1, extra); // same stream/combo
+      playCtx.currentAttemptId = claim.attemptId || null;
       recordTerminalFailure(playCtx);
       toast(t("allSourcesFailed"), "alert");
       return;
@@ -9836,6 +9848,13 @@ function failNext(opts, reason = "unknown") {
   }
   const failedCand = opts?.candidates?.[opts.candIdx];
   if (failedCand) recordServer(failedCand, "play-fail");
+  const category = ORCH?.failureReasonCategory
+    ? ORCH.failureReasonCategory({ ...(typeof reason === "object"
+        ? reason : { message: reason }), url: failedCand?.url })
+    : reason;
+  // Non-transient combo (html page, unsupported container/codec):
+  // same provider+host+container is skipped for this session.
+  playCtx?.session?.noteFailure?.(failedCand, category);
   // v1.5.9: every failover leaves one diagnostic line (provider,
   // host only, stage, reason, position) so "Switching to another
   // server" in the log is explainable after the fact.
@@ -9844,7 +9863,11 @@ function failNext(opts, reason = "unknown") {
     maxAttempts: playCtx?.session?.policy?.maxAttempts || 20,
     provider: failedCand?.source || failedCand?.label || "unknown",
     url: failedCand?.url, type: failedCand?.hls ? "hls" : "direct",
-    stage: "playback", result: "fail", reason,
+    stage: "playback", result: "fail", reason: category,
+    sessionId: playCtx?.session?.sessionId,
+    attemptId: playCtx?.currentAttemptId,
+    extractor: failedCand?.extractor || failedCand?.adapterId,
+    firstFrame: !!playCtx?.session?.confirmed,
     position: $("#p-video")?.currentTime || 0 }));
   recordPlaybackMetric("failover");
   if (playCtx?.session) {
@@ -9853,10 +9876,7 @@ function failNext(opts, reason = "unknown") {
       paused: v.paused, volume: v.volume, muted: v.muted,
       rate: v.playbackRate || 1,
       audioLang: settings.dubLang, subLang: settings.subLang } : {},
-      ORCH?.failureReasonCategory
-        ? ORCH.failureReasonCategory(
-            typeof reason === "object" ? reason : { message: reason })
-        : reason);
+      category);
     if (playCtx.session.attempts >= playCtx.session.policy.maxAttempts) {
       recordTerminalFailure(playCtx);
       toast(t("allSourcesFailed"), "alert");
@@ -10435,6 +10455,9 @@ function renderVideoPlayer(item, url, opts = {}) {
         url: opts.candidates[opts.candIdx].url,
         type: opts.candidates[opts.candIdx].hls ? "hls" : "direct",
         stage: "first-frame", result: "selected", reason: "playing",
+        sessionId: playCtx?.session?.sessionId,
+        attemptId: playCtx?.currentAttemptId, firstFrame: true,
+        recovered: (playCtx?.session?.failovers || 0) > 0,
         ms: Date.now() - playT0, position: video.currentTime || 0 }));
     } });
   video.addEventListener("error", () => {

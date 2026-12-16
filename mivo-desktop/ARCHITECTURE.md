@@ -1394,3 +1394,31 @@ HLS also fails a dead fragment fast (4.5s, one retry, was
 bandwidth estimate so the first segment is smaller. Honest limit:
 whether Vinland Saga now starts in ~2s is proven only on his PC
 (ttff / source-attempt lines in crash.log).
+
+## v1.8.4 Playback failure taxonomy & failover repair
+
+His logs: repeated `unsupported-format` (TopCinema/Aniworld/
+Anikage direct), an HLS `stall-timeout`, repeated same-provider
+attempts, repeated `drive-consent-needed`. Root cause of the
+misleading category: the Rust proxy's extension fallback dressed
+an HTML/JSON error page served for a `.mp4` URL up as `video/mp4`,
+so WebView2 died with generic code 4. Now `classify_proxy_body`
+(Rust) and `ORCH.classifyStreamResponse` (JS) classify what
+actually came back -- status, Content-Type, magic bytes -- into
+`html-response` / `invalid-response` / `unsupported-container` /
+`unsupported-codec` / `unsupported-manifest` / `expired-url` /
+`missing-session` / `http-error`; media magic beats a lying
+Content-Type, a playlist URL with a non-playlist body is invalid,
+and the proxy logs `stream-classification category=... host=...`
+(host only, never the signed URL) plus an `X-Mivo-Failure` header.
+Failover: every `PlaybackSession` has a session id and per-attempt
+ids carried in `source-attempt` lines (with firstFrame/recovered);
+a non-transient failure excludes that provider+host+container
+combo for the rest of the session (different host/container or a
+manual pick still tries; no permanent provider blacklist, position
+preservation unchanged). Google sync: known-missing Drive consent
+is stored per account and automatic sync stops retrying it; manual
+Sync now / fresh sign-in retries, a different account is never
+gated, local data is preserved. Honest limit: which servers now
+actually play, and first-frame time, are proven only on his PC
+(ttff / source-attempt / stream-classification lines).

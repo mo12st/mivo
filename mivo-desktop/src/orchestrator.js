@@ -567,6 +567,14 @@
       this.failureCategories = {};
       this.startedAt = Date.now();
       this.firstFrameMs = null;
+      // v1.8.4: every session/attempt is identifiable in the log
+      // without exposing any URL; failed provider+host+container
+      // combos with a non-transient category are not retried.
+      this.sessionId = "s" + Date.now().toString(36)
+        + Math.random().toString(36).slice(2, 8);
+      this.attemptSeq = 0;
+      this.currentAttemptId = null;
+      this.failedCombos = new Set();
     }
     transition(state, meta = {}) {
       const STATES = ["discovering", "preparing", "validating",
@@ -634,7 +642,11 @@
       if (!opts.force && (this.tried.has(key)
           || this.tried.has(id) && this.generation === 0))
         return { ok: false, reason: "duplicate" };
+      if (!opts.force && this.failedCombos.has(
+          PlaybackSession.comboKey(source)))
+        return { ok: false, reason: "duplicate-provider-failure" };
       this.attempts++;
+      this.currentAttemptId = this.sessionId + "-a" + (++this.attemptSeq);
       this.tried.add(key);
       this.tried.add(id);
       this.current = source;
@@ -643,7 +655,31 @@
         attempt: this.attempts, generation: this.generation });
       this.transition(this.attempts > 1 && !opts.force
         ? "recovering" : "starting");
-      return { ok: true, attempt: this.attempts };
+      return { ok: true, attempt: this.attempts,
+        attemptId: this.currentAttemptId, sessionId: this.sessionId };
+    }
+    static comboKey(source) {
+      let host = "";
+      try {
+        const raw = String(source?.rawUrl || source?.url || "");
+        const u = new URL(raw);
+        host = /mivo-stream\.localhost$/i.test(u.hostname)
+          && u.searchParams.get("u")
+          ? new URL(u.searchParams.get("u")).hostname : u.hostname;
+      } catch { host = ""; }
+      const path = String(source?.url || "").split(/[?#]/)[0].toLowerCase();
+      const ext = (path.match(/\.([a-z0-9]{2,5})$/) || [])[1]
+        || (source?.hls ? "m3u8" : "direct");
+      return [String(source?.source || source?.label || "?").toLowerCase(),
+        host.toLowerCase(), ext].join("|");
+    }
+    // Record a failure against provider+host+container only (never
+    // a permanent provider blacklist): non-transient categories
+    // exclude that combo for the rest of this session.
+    noteFailure(source, category) {
+      if (source && isNonTransientFailure(category))
+        this.failedCombos.add(PlaybackSession.comboKey(source));
+      return this.failedCombos.size;
     }
     freshHunt() {
       this.generation++;
@@ -2358,11 +2394,90 @@
       penalty = Math.max(penalty, 180);
     return penalty;
   }
+  // v1.8.4 failure taxonomy: a URL extension or provider label is
+  // never proof of a playable stream. Classify what actually came
+  // back (status, Content-Type, first bytes) so an HTML error page
+  // served for a .mp4 URL is html-response, not the misleading
+  // unsupported-format his TopCinema/Aniworld/Anikage logs showed.
+  function classifyStreamResponse(input = {}) {
+    const status = Number(input.status ?? input.httpStatus) || 0;
+    const ct = String(input.contentType || "").toLowerCase();
+    let head = input.head ?? input.bodyHead ?? "";
+    if (Array.isArray(head) || head instanceof Uint8Array)
+      head = String.fromCharCode(...[...head].slice(0, 512));
+    head = String(head).replace(/^\uFEFF/, "");
+    const trimmed = head.replace(/^\s+/, "");
+    const path = String(input.url || "").split(/[?#]/)[0].toLowerCase();
+    const ext = (path.match(/\.([a-z0-9]{2,5})$/) || [])[1] || "";
+    const magicMp4 = head.length >= 8 && head.slice(4, 8) === "ftyp";
+    const magicEbml = head.charCodeAt(0) === 0x1a && head.charCodeAt(1) === 0x45;
+    const magicOgg = head.startsWith("OggS");
+    const isHtml = /^<!doctype html|^<html[\s>]/i.test(trimmed)
+      || (ct.includes("text/html") && trimmed.startsWith("<"));
+    const isJson = ct.includes("json")
+      || (/^[\[{]/.test(trimmed) && !magicMp4 && !magicEbml);
+    const isHls = trimmed.startsWith("#EXTM3U")
+      || ct.includes("mpegurl");
+    const isDash = ct.includes("dash+xml") || ext === "mpd"
+      || /^<\?xml[^>]*>\s*<MPD[\s>]/i.test(trimmed);
+    let kind = "unknown", category = "invalid-response", playable = false;
+    if (status === 401) category = "missing-session";
+    else if (status === 410) category = "expired-url";
+    else if (status === 403 && /expired|signature|token/.test(
+        String(input.message || "").toLowerCase())) category = "expired-url";
+    else if (status === 403) category = "missing-session";
+    else if (status >= 400) category = "http-error";
+    else if (isHtml) { kind = "html"; category = "html-response"; }
+    else if (isDash) { kind = "dash"; category = "unsupported-manifest"; }
+    else if (isHls) {
+      kind = "hls";
+      // A playlist URL whose body is not a playlist is invalid,
+      // never silently reinterpreted as a valid manifest.
+      if (trimmed && !trimmed.startsWith("#EXTM3U"))
+        category = isJson ? "invalid-response" : "unsupported-manifest";
+      else { category = "ok"; playable = true; }
+    }
+    else if (isJson) { kind = "json"; category = "invalid-response"; }
+    else if (magicMp4 || magicEbml || magicOgg
+        || ct.startsWith("video/") || ct.startsWith("audio/")) {
+      kind = "media";
+      if (/(x265|h265|hevc|10bit|10-bit)/.test(path))
+        category = "unsupported-codec";
+      else if (["mkv","avi","flv","wmv","rm","rmvb","divx","vob"]
+          .includes(ext) && !magicMp4)
+        category = "unsupported-container";
+      else { category = "ok"; playable = true; }
+    }
+    else if (/(^|[^a-z0-9])(x265|h265|hevc|10bit|10-bit)([^a-z0-9]|$)/
+        .test(path)) { kind = "media"; category = "unsupported-codec"; }
+    else if (["mkv","avi","flv","wmv","rm","rmvb","divx","vob"]
+        .includes(ext)) { kind = "media"; category = "unsupported-container"; }
+    return { kind, category, playable, status: status || null,
+      mime: ct.split(";")[0].trim() || null, ext: ext || null };
+  }
+  // Non-transient categories: retrying the same provider+host+
+  // container in this session cannot succeed without a meaningful
+  // change (different host/container), so failover skips them.
+  const NON_TRANSIENT_FAILURES = new Set(["html-response",
+    "invalid-response", "unsupported-container", "unsupported-codec",
+    "unsupported-manifest", "unsupported-format"]);
+  const isNonTransientFailure = (c) => NON_TRANSIENT_FAILURES.has(c);
   function failureReasonCategory(input = {}) {
     const code = Number(input.errorCode) || 0;
     const status = Number(input.httpStatus) || 0;
     const text = String(input.message || input.type || input.details || "")
       .toLowerCase();
+    // Real response evidence beats the generic player error code:
+    // code 4 on an HTML page is html-response, on an .mkv is
+    // unsupported-container, on HEVC-in-mp4 unsupported-codec.
+    if (input.contentType || input.head || input.bodyHead
+        || input.url || input.status) {
+      const cls = classifyStreamResponse(input);
+      if (!cls.playable && cls.category !== "invalid-response")
+        return cls.category;
+      if (!cls.playable && (input.contentType || input.head
+          || input.bodyHead)) return cls.category;
+    }
     if (input.userCancel) return "user-cancel";
     if (input.online === false) return "offline";
     if (status === 401 || status === 403 || status === 410
@@ -2396,7 +2511,16 @@
       + ` type=${diagField(a.type, 16)} stage=${diagField(a.stage, 24)}`
       + ` result=${diagField(a.result, 16)}`
       + ` reason=${diagField(a.reason, 32)}`
-      + ` ms=${num(a.ms)} position=${num(a.position)}`;
+      + ` ms=${num(a.ms)} position=${num(a.position)}`
+      + (a.sessionId ? ` session=${diagField(a.sessionId, 24)}` : "")
+      + (a.attemptId ? ` attemptId=${diagField(a.attemptId, 24)}` : "")
+      + (a.extractor ? ` extractor=${diagField(a.extractor)}` : "")
+      + (a.httpStatus ? ` status=${num(a.httpStatus)}` : "")
+      + (a.mime ? ` mime=${diagField(a.mime, 40)}` : "")
+      + (a.firstFrame != null
+          ? ` firstFrame=${a.firstFrame ? 1 : 0}` : "")
+      + (a.recovered != null
+          ? ` recovered=${a.recovered ? 1 : 0}` : "");
   }
 
   // ---------- unified playback engine support (v1.6.5) ----------
@@ -2797,6 +2921,19 @@
   }
 
 
+  // v1.8.4 Google consent gate: once Drive consent is known
+  // missing for an account, automatic sync must stop retrying
+  // (his log repeated drive-consent-needed); a manual Sync now /
+  // fresh sign-in may retry, and a different account is never
+  // gated by the previous account's consent state.
+  function syncConsentGate(state = {}, account = "", manual = false) {
+    if (manual) return { allowed: true, reason: "manual" };
+    if (state.consentNeeded && state.consentAccount
+        && account && state.consentAccount === account)
+      return { allowed: false, reason: "drive-consent-needed" };
+    return { allowed: true, reason: "ok" };
+  }
+
   return { canonicalMediaId, canonicalEpisodeId, dedupeMedia,
     adultContentReason, isAdultContent, filterAdultContent,
     isAdultPlugin, isAdultCandidate,
@@ -2837,6 +2974,7 @@
     arabicTokens, arabicTitleMatches, arabicQueryVariants,
     formatLabel, playerFullscreenPlan,
     failureReasonCategory, sourceAttemptLine, formatPenalty,
+    classifyStreamResponse, isNonTransientFailure, syncConsentGate,
     normalizeTrackLanguages, formatErrorDiagnostic,
     createDedupedTaskPool, PLAYBACK_METRICS_VERSION,
     sanitizePlaybackMetrics, recordPlaybackMetric,

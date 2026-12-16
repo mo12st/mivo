@@ -4535,6 +4535,28 @@ fn sniff_media_type(bytes: &[u8], stream: &str) -> Option<&'static str> {
     }
     None
 }
+// v1.8.4: an HTML/JSON error page served for a .mp4/.m3u8 URL
+// must never be dressed up as video by the extension fallback --
+// that is exactly how his TopCinema/Aniworld/Anikage attempts
+// died as misleading unsupported-format. Classify the body;
+// media magic bytes always win over a lying Content-Type.
+fn classify_proxy_body(bytes: &[u8]) -> Option<&'static str> {
+    if bytes.len() >= 12 && &bytes[4..8] == b"ftyp" { return None; }
+    if bytes.starts_with(&[0x1A, 0x45, 0xDF, 0xA3])
+        || bytes.starts_with(b"OggS") || bytes.starts_with(b"#EXTM3U") {
+        return None;
+    }
+    let head = String::from_utf8_lossy(&bytes[..bytes.len().min(512)]);
+    let t = head.trim_start_matches('\u{feff}').trim_start()
+        .to_ascii_lowercase();
+    if t.starts_with("<!doctype html") || t.starts_with("<html") {
+        return Some("html-response");
+    }
+    if t.starts_with('{') || t.starts_with('[') {
+        return Some("invalid-response");
+    }
+    None
+}
 fn effective_media_type<'a>(upstream: &'a str, bytes: &[u8],
     stream: &str) -> Option<&'a str> {
     let ct = upstream.trim().to_lowercase();
@@ -4542,6 +4564,13 @@ fn effective_media_type<'a>(upstream: &'a str, bytes: &[u8],
         || ct.contains("text/html") || ct.contains("text/plain")
         || ct.contains("binary");
     if generic {
+        if let Some(cat) = classify_proxy_body(bytes) {
+            return Some(if cat == "html-response" {
+                "text/html"
+            } else {
+                "application/json"
+            });
+        }
         if let Some(sniffed) = sniff_media_type(bytes, stream) {
             return Some(sniffed);
         }
@@ -4674,6 +4703,15 @@ async fn proxy_fetch(
             "application/vnd.apple.mpegurl".to_string(),
         ));
         return Ok((status, headers, rewritten.into_bytes()));
+    }
+    if status < 400 {
+        if let Some(cat) = classify_proxy_body(&bytes) {
+            // Host only in the log: never the signed stream URL.
+            log_line("proxy", &format!(
+                "stream-classification category={cat} host={} status={status}",
+                host_of(stream)));
+            headers.push(("X-Mivo-Failure".to_string(), cat.to_string()));
+        }
     }
     if let Some(ct) = effective_media_type(&content_type, &bytes, stream) {
         headers.push(("Content-Type".to_string(), ct.to_string()));
@@ -6458,6 +6496,21 @@ mod tests {
             Some("video/webm"));
         assert_eq!(effective_media_type("", &[1, 2, 3],
             "https://cdn.example/page"), None);
+        // v1.8.4: HTML/JSON masquerading as .mp4 is classified,
+        // never dressed as video by the extension fallback.
+        let html = b"<!DOCTYPE html><html><body>blocked</body></html>";
+        assert_eq!(classify_proxy_body(html), Some("html-response"));
+        assert_eq!(effective_media_type("application/octet-stream",
+            html, "https://cdn.example/movie.mp4"), Some("text/html"));
+        let json = br#"{"error":"expired"}"#;
+        assert_eq!(classify_proxy_body(json), Some("invalid-response"));
+        assert_eq!(effective_media_type("",
+            json, "https://cdn.example/movie.mp4"),
+            Some("application/json"));
+        // Real media magic beats a lying text/html type.
+        assert_eq!(classify_proxy_body(mp4), None);
+        assert_eq!(classify_proxy_body(b"#EXTM3U\n#EXT-X-VERSION:3"),
+            None);
     }
 
 
