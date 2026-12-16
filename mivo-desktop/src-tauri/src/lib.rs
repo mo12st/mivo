@@ -5342,8 +5342,37 @@ fn install_update(app: tauri::AppHandle, path: String) -> Result<(), String> {
         return Err("Installer not found".to_string());
     }
     verify_installer(&p)?;
-    std::process::Command::new(&p).spawn()
-        .map_err(|e| format!("Could not start the installer: {e}"))?;
+    // v1.8.2: true in-app update. The NSIS installer is per-user
+    // (installMode currentUser), so it can run silently (/S) with
+    // no wizard and no admin prompt. A detached PowerShell helper
+    // waits for it, then relaunches Mivo itself; paths travel via
+    // env vars (same pattern as update extraction) so nothing is
+    // interpolated into the script. If the helper cannot start,
+    // fall back to launching the installer visibly as before.
+    let mut helper_started = false;
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        if let Ok(exe) = std::env::current_exe() {
+            helper_started = std::process::Command::new("powershell")
+                .env("MIVO_UPDATE_SETUP", &p)
+                .env("MIVO_UPDATE_EXE", &exe)
+                .args(["-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden",
+                    "-Command",
+                    "Start-Sleep -Milliseconds 1200;                      Start-Process -FilePath $env:MIVO_UPDATE_SETUP                        -ArgumentList '/S' -Wait;                      Start-Process -FilePath $env:MIVO_UPDATE_EXE"])
+                .creation_flags(0x0800_0000) // CREATE_NO_WINDOW
+                .spawn().is_ok();
+        }
+    }
+    if !helper_started {
+        std::process::Command::new(&p).spawn()
+            .map_err(|e| format!("Could not start the installer: {e}"))?;
+    }
+    log_line("update", if helper_started {
+        "installing silently in-app; will relaunch"
+    } else {
+        "silent helper unavailable; installer launched visibly"
+    });
     let handle = app.clone();
     std::thread::spawn(move || {
         std::thread::sleep(Duration::from_millis(800));

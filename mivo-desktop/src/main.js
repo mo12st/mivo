@@ -623,6 +623,7 @@ const STR = {
     updateNow:"Download & install",updateLater:"Later",updateSkip:"Skip this version",
     updateDownloading:(v)=>`Downloading Mivo ${v}…`,updateExtracting:"Preparing the installer…",
     updateReady:(v)=>`Mivo ${v} is downloaded. Install now? The app will close and the installer will open.`,
+    updateInstalling:(v)=>`Installing Mivo ${v}… the app will restart itself when it is done.`,updateMenu:(v)=>`Update to ${v}`,
     installNow:"Install now",updateDownloadFail:"The update download failed. Check your connection and try again.",updateSecurityFail:"The update was blocked because its download source could not be trusted. Nothing was installed.",updateIntegrityFail:"The downloaded update failed its integrity check. Nothing was installed.",updatePreparing:(v)=>`Version ${v} is available; its verified installer is still being prepared.`,
     lastChecked:(d)=>`Last checked ${d}`,currentVersion:(v)=>`Current version ${v}`,
     rails:{"Trending Movies":"Trending Movies","Trending Series":"Trending Series",Anime:"Anime","Action Movies":"Action Movies","Drama Series":"Drama Series","Comedy Movies":"Comedy Movies","Horror Movies":"Horror Movies","Sci-Fi Movies":"Sci-Fi Movies","Thriller Movies":"Thriller Movies","Romance Movies":"Romance Movies","Animation Movies":"Animation Movies","Comedy Series":"Comedy Series","Crime Movies":"Crime Movies","Adventure Movies":"Adventure Movies","Family Movies":"Family Movies","Crime Series":"Crime Series","Horror Series":"Horror Series","Sci-Fi Series":"Sci-Fi Series","Romance Series":"Romance Series","Thriller Series":"Thriller Series"},
@@ -805,6 +806,7 @@ const STR = {
     updateNow:"نزّل وثبّت",updateLater:"بعدين",updateSkip:"تخطي النسخة دي",
     updateDownloading:(v)=>`بينزّل ميفو ${v}…`,updateExtracting:"بيجهّز المثبّت…",
     updateReady:(v)=>`ميفو ${v} اتنزّلت. تثبّت دلوقتي؟ التطبيق هيقفل والمثبّت هيفتح.`,
+    updateInstalling:(v)=>`بيثبّت ميفو ${v}… التطبيق هيعيد فتح نفسه لما يخلص.`,updateMenu:(v)=>`حدّث لـ ${v}`,
     installNow:"ثبّت دلوقتي",updateDownloadFail:"تنزيل التحديث فشل. راجع الاتصال وحاول تاني.",updateSecurityFail:"التحديث اتوقف لأن مصدر التنزيل مش موثوق. مفيش حاجة اتثبتت.",updateIntegrityFail:"التحديث اللي اتنزّل فشل في فحص السلامة. مفيش حاجة اتثبتت.",updatePreparing:(v)=>`النسخة ${v} متاحة؛ المثبّت الموثّق لسه بيجهز.`,
     lastChecked:(d)=>`آخر فحص ${d}`,currentVersion:(v)=>`النسخة الحالية ${v}`,
     rails:{"Trending Movies":"أفلام رائجة","Trending Series":"مسلسلات رائجة",Anime:"أنمي","Action Movies":"أفلام أكشن","Drama Series":"مسلسلات دراما","Comedy Movies":"أفلام كوميدية","Horror Movies":"أفلام رعب","Sci-Fi Movies":"أفلام خيال علمي","Thriller Movies":"أفلام إثارة","Romance Movies":"أفلام رومانسية","Animation Movies":"أفلام رسوم متحركة","Comedy Series":"مسلسلات كوميدية","Crime Movies":"أفلام جريمة","Adventure Movies":"أفلام مغامرات","Family Movies":"أفلام عائلية","Crime Series":"مسلسلات جريمة","Horror Series":"مسلسلات رعب","Sci-Fi Series":"مسلسلات خيال علمي","Romance Series":"مسلسلات رومانسية","Thriller Series":"مسلسلات إثارة"},
@@ -1923,14 +1925,15 @@ function renderTop() {
     <button class="ib" data-a="keys" aria-label="${t("shortcuts")}">${ic("keys")}</button>
     <button class="prof-top ${PROFILE_MENU.some(([k]) => k === view) ? "on" : ""}" data-a="prof" title="${esc(profName)}" aria-label="${esc(t("profile"))}" aria-haspopup="menu" aria-expanded="${profMenuOpen}">
       <span class="av">${g?.picture ? `<img src="${esc(g.picture)}" alt="" referrerpolicy="no-referrer">` : esc(profName.trim().charAt(0).toUpperCase() || "G")}</span>
-      <span class="prof-dl" hidden></span>
+      <span class="prof-dl" hidden></span><span class="prof-upd" hidden></span>
     </button>
     <div class="ctx prof-menu" id="prof-menu" role="menu" aria-label="${esc(t("profile"))}" ${profMenuOpen ? "" : "hidden"}>
       <div class="prof-menu-head"><b>${esc(profName)}</b><small>${esc(g?.email || t("localProfile"))}</small></div>
       <hr>
+      ${updatePending() ? `<button role="menuitem" class="prof-upd-item" data-a="update-now">${ic("download")}<span>${esc(t("updateMenu")(updateState.info.latest_version))}</span><span class="cnt">1</span></button><hr>` : ""}
       ${PROFILE_MENU.map(([k, i]) => `<button role="menuitem" class="${view === k ? "on" : ""}" data-a="nav" data-to="${k}"${view === k ? ' aria-current="page"' : ""}>${ic(i)}<span>${t(k)}</span>${k === "downloads" ? `<span class="cnt prof-dl" hidden></span>` : ""}</button>`).join("")}
     </div>`;
-  syncDlBadge();
+  syncDlBadge(); syncUpdateBadge();
   const inp = $("#tsearch");
   // Live suggestions from everything already on this PC (catalog +
   // lists + history): typing shows real titles instantly, Enter
@@ -6994,6 +6997,30 @@ function releaseAudio8d(video) {
 
 // ---------- app updates (GitHub) ----------
 let updateState = { status: "idle", info: null, at: 0 };
+// v1.8.2 (his "خلي التحديث يبقي من جوا الاب"): the updater existed
+// but was easy to miss -- one silent check at launch, no recheck
+// while CI was still building the artifact, no visible badge, and
+// install meant a second confirm plus the NSIS wizard outside the
+// app. Now: pending update shows on the avatar + profile menu,
+// a still-building artifact rechecks every 3 minutes, a long-open
+// app rechecks every 6 hours, and one click downloads, installs
+// silently and restarts (Rust install_update).
+function updatePending() {
+  const info = updateState.info;
+  return !!(info?.update_available && info.download_url
+    && localStorage.getItem("mivo-update-skip") !== info.latest_version);
+}
+function syncUpdateBadge() {
+  const on = updatePending();
+  $$(".prof-upd").forEach((b) => { b.hidden = !on; });
+}
+let updateRecheckTimer = null, updateRechecks = 0;
+function scheduleUpdateRecheck(delayMs) {
+  if (settings.autoCheckUpdates === false || !invoke) return;
+  clearTimeout(updateRecheckTimer);
+  updateRecheckTimer = setTimeout(
+    () => checkForUpdates(true).catch(() => {}), delayMs);
+}
 try { const u = JSON.parse(localStorage.getItem("mivo-update-check") || "null");
   if (u && u.info) updateState = { status: "done", info: u.info, at: u.at || 0 }; } catch { /* ignore */ }
 async function checkForUpdates(silent = false) {
@@ -7005,9 +7032,19 @@ async function checkForUpdates(silent = false) {
     updateState = { status: "done", info, at: Date.now() };
     try { localStorage.setItem("mivo-update-check",
       JSON.stringify({ info, at: updateState.at })); } catch { /* quota */ }
-    if (info.update_available && info.download_url
-        && localStorage.getItem("mivo-update-skip") !== info.latest_version)
-      promptUpdate(info);
+    syncUpdateBadge();
+    if (info.update_available && !info.download_url && updateRechecks < 20) {
+      // Version is on main but CI has not published the verified
+      // artifact yet: keep checking quietly instead of making him
+      // go to GitHub himself.
+      updateRechecks++;
+      scheduleUpdateRecheck(3 * 60 * 1000);
+    } else if (info.update_available) {
+      updateRechecks = 0;
+      scheduleUpdateRecheck(6 * 60 * 60 * 1000);
+    } else scheduleUpdateRecheck(6 * 60 * 60 * 1000);
+    if (updatePending() && silent) promptUpdate(info);
+    else if (updatePending() && !silent) promptUpdate(info);
     else if (!silent)
       toast(info.update_available ? t("updateAvailable")(info.latest_version)
         : t("upToDate")(info.current_version), info.update_available ? "bell" : "check");
@@ -7052,9 +7089,10 @@ async function downloadAndInstallUpdate() {
     const newer = got && parts(got).some((n, i) => n > (parts(info.current_version)[i] || 0)
       && parts(got).slice(0, i).every((m, j) => m === (parts(info.current_version)[j] || 0)));
     if (got && !newer) { closeModal(); toast(t("updateDownloadFail"), "alert"); return; }
-    modal(`<h3>${esc(t("updates"))}</h3><p>${esc(t("updateReady")(info.latest_version))}</p>
-      <div class="ma"><button class="btn s" data-a="close">${esc(t("updateLater"))}</button>
-      <button class="btn p" data-a="update-install">${esc(t("installNow"))}</button></div>`);
+    // One click total: he already said Download & install, so do
+    // not ask again -- install silently and restart (Rust side).
+    modal(`<h3>${esc(t("updates"))}</h3><p>${esc(t("updateInstalling")(info.latest_version))}</p>`);
+    await invoke("install_update", { path: updateInstallerPath });
   } catch (e) {
     closeModal();
     const msg = String(e || "");
@@ -12177,10 +12215,10 @@ document.addEventListener("click", async (e) => {
       catch (e) { toast(String(e), "alert"); }
     },
     "check-updates": () => checkForUpdates(),
-    "update-now": () => downloadAndInstallUpdate(),
+    "update-now": () => { closeProfMenu(); downloadAndInstallUpdate(); },
     "update-skip": () => {
       try { localStorage.setItem("mivo-update-skip", updateState.info?.latest_version || ""); } catch { /* quota */ }
-      closeModal();
+      closeModal(); syncUpdateBadge(); renderTop();
     },
     "update-install": async () => {
       try { await invoke?.("install_update", { path: updateInstallerPath }); }

@@ -1350,3 +1350,26 @@ per-stream headers beyond Referer, cookie/session providers,
 Playwright UI screenshots (no browser in the build environment;
 the owner's PC remains UI proof), JVM runtime (rejected with
 evidence in v1.7.5 — DEX cannot load on a desktop JVM).
+
+
+## v1.8.2 In-app update
+
+His words: "خلي التحديث يبقي من جوا الاب". The updater already
+existed (launch check, verified artifact download, install), but
+it was easy to miss and not fully in-app: one silent check at
+launch, no recheck while CI was still building the verified
+artifact (so a just-pushed version never appeared), no visible
+badge after dismissing the prompt, a second Install confirm, and
+the NSIS wizard opening outside the app. Now a pending update
+shows a dot on the profile avatar plus an "Update to X" item at
+the top of the profile menu, a still-building artifact rechecks
+quietly every 3 minutes (bounded, 20 tries; a long-open app
+rechecks every 6 hours, still gated by the auto-check setting),
+and one Download & install click downloads with progress, then
+Rust `install_update` runs the per-user NSIS installer silently
+(`/S`, no wizard, no admin) via a detached helper that waits and
+relaunches Mivo; if the helper cannot start it falls back to the
+visible installer. Checksum/Authenticode verification, skip-this-
+version and the trusted-host allowlist are unchanged. Honest
+limit: the silent install + relaunch path can only be proven on
+his PC with the next version after this one.
