@@ -386,6 +386,7 @@ const STR = {
     subLoaded:"Subtitles loaded",subFail:"Could not load subtitles.",noDubSource:"No source with that dubbing was found; keeping current audio.",
     serversCount:(n)=>`${n} server${n===1?"":"s"}`,onlyOriginal:"Only original audio was found for this title.",
     searchingDub:"Searching for that dubbing… will switch automatically when found.",searchingDubAll:"Searching all servers for dubbing in every language…",searchDubbingBtn:"Search all servers for dubbing",
+    readyChecking:"Checking sources…",readyReady:"Ready to play",readyNone:"No stream found yet",readyStreams:(n)=>`${n} stream${n===1?"":"s"}`,readyBest:(q)=>`best ${q}p`,readyFor:(l)=>`For ${l}`,readySubsChecking:"subtitles checking…",readySubsNone:"no subtitles found yet",
     dubPickHint:"Pick any dubbing — Mivo searches every server and plugin for it and switches automatically.",dubSearchTag:"search",dubFoundTag:(n)=>`${n} server${n===1?"":"s"}`,
     dlAskTitle:"Download — choose quality",dlAskSeason:(n)=>`Download season — ${n} episodes`,dlQuality:"Quality",dlSize:"Size",dlSizeApprox:"approx.",dlSizeUnknown:"size unknown",dlPerEp:"per episode",dlTotal:"total",dlEpisodesN:(n)=>`${n} episodes`,dlAlreadyN:(n)=>`${n} already downloaded`,dlStart:"Start download",dlStartSeason:(n)=>`Download ${n} episodes`,dlProbing:"Checking sizes…",dlBest:"Best available",dlSeasonBtn:"Download season",dlQueuedSeason:(n)=>`Queued ${n} episodes for download`,dlNoQuality:"No downloadable quality found yet — servers are still being searched.",
     subKey:"OpenSubtitles API key",subKeyHelp:"Optional. Arabic subtitles work without a key; a free OpenSubtitles key is only a fallback.",
@@ -560,6 +561,7 @@ const STR = {
     subLoaded:"اتحمّلت الترجمة",subFail:"مقدرناش نحمّل الترجمة.",noDubSource:"ملقيناش مصدر بالدبلجة دي؛ هنكمل بالصوت الحالي.",
     serversCount:(n)=>`${n} سيرفر`,onlyOriginal:"الصوت الأصلي بس هو اللي لقيناه للعمل ده.",
     searchingDub:"بندور على الدبلجة دي… هنبدل تلقائيًا أول ما نلاقيها.",searchingDubAll:"بندور في كل السيرفرات على دبلجة بكل اللغات…",searchDubbingBtn:"دور في كل السيرفرات على دبلجة",
+    readyChecking:"بندور في المصادر…",readyReady:"جاهز للتشغيل",readyNone:"لسه ملقيناش بث",readyStreams:(n)=>`${n} بث`,readyBest:(q)=>`أفضل جودة ${q}p`,readyFor:(l)=>`لـ ${l}`,readySubsChecking:"بندور على ترجمة…",readySubsNone:"لسه ملقيناش ترجمة",
     dubPickHint:"اختار أي دبلجة — Mivo هيدور عليها في كل السيرفرات والبلجنز ويبدل تلقائيًا.",dubSearchTag:"بحث",dubFoundTag:(n)=>`${n} سيرفر`,
     dlAskTitle:"تنزيل — اختار الجودة",dlAskSeason:(n)=>`تنزيل الموسم — ${n} حلقة`,dlQuality:"الجودة",dlSize:"الحجم",dlSizeApprox:"تقريبًا",dlSizeUnknown:"الحجم غير معروف",dlPerEp:"للحلقة",dlTotal:"الإجمالي",dlEpisodesN:(n)=>`${n} حلقة`,dlAlreadyN:(n)=>`${n} متنزلة بالفعل`,dlStart:"ابدأ التنزيل",dlStartSeason:(n)=>`نزّل ${n} حلقة`,dlProbing:"بنتأكد من الأحجام…",dlBest:"أفضل جودة متاحة",dlSeasonBtn:"تنزيل الموسم",dlQueuedSeason:(n)=>`اتحطت ${n} حلقة في قائمة التنزيل`,dlNoQuality:"لسه ملقيناش جودة قابلة للتنزيل — البحث في السيرفرات لسه شغال.",
     subKey:"مفتاح OpenSubtitles API",subKeyHelp:"اختياري. الترجمة العربي شغالة من غير مفتاح؛ مفتاح OpenSubtitles المجاني احتياطي بس.",
@@ -4098,6 +4100,8 @@ function vSeasonPage() {
   const playEp = st.next ? ` data-season="${season}" data-ep="${st.next.episode}"` : "";
   const playLabel = st.watched && st.next && st.watched < st.total
     ? t("resumeEp")(season, st.next.episode) : t("watchNow");
+  seasonPlayTarget = st.next
+    ? { ...st.next, label: `S${season} E${st.next.episode}` } : null;
   const meta = seasonMetaOf(item, season);
   const nums = seasons.filter((n) => n > 0);
   const prevSeason = nums.filter((n) => n < season).at(-1) ?? null;
@@ -4137,6 +4141,7 @@ function vSeasonPage() {
         <button class="rb ${inFavs(item.id) ? "on" : ""}" style="width:52px;height:52px;background:rgba(255,255,255,.09)" data-a="fav" data-id="${esc(item.id)}" aria-label="${t("favorite")}" aria-pressed="${inFavs(item.id)}">${ic("heart")}</button>
         ${extRatingsHtml(item)}
         </div>
+        ${readinessHtml(item, seasonPlayTarget)}
       </div></div>
     <div class="sec" id="sec-ep"><h3>${t("episodes")}
       <span style="display:flex;gap:6px;align-items:center">
@@ -4347,6 +4352,7 @@ async function loadRelated() {
   if (box) { box.innerHTML = relatedHtml(list); scheduleArtwork(box); }
 }
 
+let detailsPlayTarget = null, seasonPlayTarget = null;
 async function vDetails(id, mediaType) {
   let item = byId(id);
   // Movies need no episode resolution: start the hunt NOW, in
@@ -4403,6 +4409,8 @@ async function vDetails(id, mediaType) {
     ? (inProgEp || hasHistory ? t("resumeEp")(playTarget.season, playTarget.episode) : t("watchNow"))
     : inProg ? `${t("resume")} · ${fmtTime(inProg.pos)}` : t("play");
   const playEp = playTarget ? ` data-season="${playTarget.season}" data-ep="${playTarget.episode}"` : "";
+  detailsPlayTarget = playTarget
+    ? { ...playTarget, label: `S${playTarget.season} E${playTarget.episode}` } : null;
   const itemBookmarks = bookmarksFor(item);
   const tabs = [["sec-ov", t("overview")],
     ...(seasons.length ? [["sec-ep", t("episodes")]] : []),
@@ -4441,6 +4449,7 @@ async function vDetails(id, mediaType) {
       <button class="btn s ${inFavs(id) ? "on" : ""}" data-a="fav" data-id="${esc(id)}" aria-pressed="${inFavs(id)}">${ic("heart")}${t("favorite")}</button>
       ${extRatingsHtml(item)}
       </div>
+      ${readinessHtml(item, detailsPlayTarget)}
       ${inProg ? `<div class="dprog">${progressBar(inProg, "wide")}<small>${t("resume")}${inProg.label ? " · " + esc(inProg.label) : ""} · ${fmtTime(inProg.pos)}${inProg.dur ? " / " + fmtTime(inProg.dur) + " · " + t("timeLeft")(fmtTime(Math.max(0, inProg.dur - inProg.pos))) : ""}</small></div>` : ""}
       </div></div>
     <div class="dbody">
@@ -6329,18 +6338,44 @@ const CAND_TTL = 2 * 60 * 60 * 1000;
 // entry is dropped for real.
 const CAND_STALE_TTL = 24 * 60 * 60 * 1000;
 const candStore = () => store("mivo.candidateCache.v3", {});
+// Provider-configuration fingerprint: cached discovery is only
+// reused when the configuration that produced it is still current
+// (enabled curated/built-in providers, disabled extensions,
+// repositories, user addons). Toggling any of those invalidates.
+let _discFp = "", _discFpAt = 0;
+function discoveryFingerprint() {
+  if (Date.now() - _discFpAt < 2000 && _discFp) return _discFp;
+  const parts = [
+    ...NATIVE_PROVIDERS.filter((x) => providerEnabled(x.internalName))
+      .map((x) => "p:" + x.internalName),
+    ...EMBED_SERVERS.filter((x) => providerEnabled(x.id)).map((x) => "s:" + x.id),
+    ...Object.entries(extState()).filter(([, v]) => v === false)
+      .map(([k]) => "x:" + k).sort(),
+    ...reposList().map((r) => "r:" + (r.url || r.name || "")
+      + ":" + (r.plugins?.length || 0)),
+    ...sourcesList().filter((x) => x.enabled).map((x) => "a:" + x.baseUrl),
+  ];
+  _discFp = ORCH?.configFingerprint ? ORCH.configFingerprint(parts)
+    : String(parts.length);
+  _discFpAt = Date.now();
+  return _discFp;
+}
 function loadPersistedCandidates(item, episode) {
   if (!settings.candidateCache) return null;
   const key = workKey(item, episode);
   const entry = candStore()[key];
   if (!entry?.candidates?.length) return null;
+  // Results discovered under another provider configuration are
+  // not current readiness; legacy entries (no fingerprint) are
+  // treated as stale so they refresh behind playback once.
+  if (entry.cfg && entry.cfg !== discoveryFingerprint()) return null;
   if (Date.now() - entry.at > CAND_STALE_TTL) return null;
   const list = entry.candidates.filter(isPlayable);
   if (settings.streamUrl && item.id !== "__test__")
     list.unshift({ url: settings.streamUrl, kind: "direct", label: t("customStreamRow"),
       source: t("customStreamRow"), order: 0 });
   return { candidates: rankCandidates(list, rememberedSource(item, episode)), at: entry.at,
-    stale: Date.now() - entry.at > CAND_TTL };
+    stale: !entry.cfg || Date.now() - entry.at > CAND_TTL };
 }
 function persistCandidates(key, candidates) {
   if (!settings.candidateCache) return;
@@ -6350,7 +6385,7 @@ function persistCandidates(key, candidates) {
     for (const k of Object.keys(all))
       if (now - (all[k].at || 0) > CAND_STALE_TTL) delete all[k];
     // The custom-stream row depends on current settings; never persist it.
-    all[key] = { at: now, candidates: candidates
+    all[key] = { at: now, cfg: discoveryFingerprint(), candidates: candidates
       .filter((c) => isPlayable(c) && c.url !== settings.streamUrl).slice(0, 20) };
     const keys = Object.keys(all).sort((a, b) => all[b].at - all[a].at);
     for (const k of keys.slice(80)) delete all[k];
@@ -6472,6 +6507,10 @@ function collectCandidates(item, episode, opts = {}) {
   const key = workKey(item, episode);
   const existing = inflightCandidates.get(key);
   if (existing) {
+    if (!opts.background) { // Play/download claims the hunt
+      existing.run.background = false;
+      existing.run.abandoned = false;
+    }
     if (opts.onProgress) {
       existing.run.onProgress = opts.onProgress;
       // Play pressed mid-prefetch: the hunt gets a fair window
@@ -6481,7 +6520,8 @@ function collectCandidates(item, episode, opts = {}) {
     }
     return existing.promise;
   }
-  const run = { key, status: new Map(), done: false,
+  const run = { key, itemId: item.id, episode, status: new Map(), done: false,
+    background: !!opts.background, abandoned: false,
     startedAt: Date.now(), onProgress: opts.onProgress || null,
     playDeadlineAt: opts.onProgress ? Date.now() + 30000 : null };
   const promise = collectCandidatesInner(item, episode, run, opts)
@@ -6496,6 +6536,16 @@ function collectCandidates(item, episode, opts = {}) {
 // silently whenever any hunt was running, so the title the user
 // actually settled on was exactly the one never prefetched.
 let queuedPrefetch = null;
+// Navigating away cancels background discovery: workers stop taking
+// new queries/pages/extensions (in-flight requests finish or time
+// out; nothing new is started). A hunt Play claimed is never
+// abandoned, and found candidates still land in the cache.
+function abandonBackgroundHunts(keepItemId = null) {
+  for (const { run } of inflightCandidates.values())
+    if (run.background && run.itemId !== keepItemId) run.abandoned = true;
+  if (queuedPrefetch && queuedPrefetch.item.id !== keepItemId)
+    queuedPrefetch = null;
+}
 function drainPrefetchQueue() {
   if (!queuedPrefetch || inflightCandidates.size) return;
   // Never compete with actual playback for bandwidth.
@@ -6513,7 +6563,7 @@ function prefetchCandidates(item, episode = null) {
   // now so Play gets fresh URLs instead of expired ones.
   if (persisted && Date.now() - persisted.at < 15 * 60 * 1000) return;
   if (inflightCandidates.size) { queuedPrefetch = { item, episode }; return; }
-  collectCandidates(item, episode).catch(() => {});
+  collectCandidates(item, episode, { background: true }).catch(() => {});
 }
 // Intent prefetch: hovering/focusing a Play button or episode row
 // for a beat starts its hunt before the click lands. Series cards
@@ -6546,6 +6596,169 @@ for (const ev of ["pointerover", "focusin"]) document.addEventListener(ev, (e) =
       label: `S${el.dataset.season} E${el.dataset.ep}` });
   else intentPrefetch(item, parseEpLabel(item.episode_label));
 }, { passive: true });
+// ---------- instant content readiness (v1.3.1) ----------
+// Opening Details/season starts discovery immediately (source hunt
+// above + subtitle discovery here) and the readiness strip paints
+// ONLY verified results progressively: streams/qualities/audio that
+// candidates actually carry, subtitle languages that really
+// returned hits. "Checking…" is shown separately from confirmed
+// availability; nothing is listed before it is verified. Play
+// reuses the same hunt/cache, so no discovery repeats.
+const subDiscovery = new Map(); // workKey -> {state,hits,at,promise}
+const SUB_DISCOVERY_TTL = 2 * 60 * 60 * 1000;
+const subHitMatches = (item, episode, hits) => {
+  if (!episode) return hits?.[0] || null;
+  const words = item.title.toLowerCase().split(/[^a-z0-9]+/)
+    .filter((w) => w.length > 3);
+  return (hits || []).find((x) =>
+    words.some((w) => (x.release || "").toLowerCase().includes(w))) || null;
+};
+// One subtitle discovery per title+episode, shared by the Details
+// readiness strip and the player panel (deduped, cached 2h in
+// memory, preferred languages first, batches of 4 so a slow
+// language never delays the rest).
+function discoverSubtitles(item, episode, onUpdate) {
+  const key = workKey(item, episode);
+  const hit = subDiscovery.get(key);
+  if (hit && Date.now() - hit.at < SUB_DISCOVERY_TTL) {
+    if (hit.state === "searching" && onUpdate) hit.listeners.push(onUpdate);
+    return hit;
+  }
+  const entry = { state: "searching", hits: {}, at: Date.now(),
+    listeners: onUpdate ? [onUpdate] : [], promise: null };
+  subDiscovery.set(key, entry);
+  const notify = () => entry.listeners.forEach((fn) => { try { fn(entry); } catch { /* listener gone */ } });
+  entry.promise = (async () => {
+    if (!invoke || !/^tt\d+$/.test(item.id)) {
+      entry.state = "done"; notify(); return entry;
+    }
+    const order = [...new Set([settings.subLang, "ar", "en",
+      ...LANGS.map((l) => l[0])])].filter((l) => l && l !== "off");
+    for (let i = 0; i < order.length; i += 4) {
+      await Promise.all(order.slice(i, i + 4).map(async (lang) => {
+        try {
+          let subs = await invoke("search_subtitles_free", {
+            imdbId: item.id, season: episode?.season ?? null,
+            episode: episode?.episode ?? null, language: lang,
+          }).catch(() => []);
+          if (!subs?.length && settings.osApiKey)
+            subs = await invoke("search_subtitles", {
+              apiKey: settings.osApiKey,
+              season: episode?.season ?? null,
+              episode: episode?.episode ?? null, language: lang,
+            }).catch(() => []);
+          // Legacy episode search can return a wrong title; only
+          // count hits whose release plausibly matches.
+          entry.hits[lang] = episode
+            ? (subHitMatches(item, episode, subs || []) ? subs : [])
+            : (subs || []);
+        } catch { entry.hits[lang] = []; }
+      }));
+      notify(); // progressive: verified languages appear per batch
+    }
+    entry.state = "done";
+    entry.at = Date.now();
+    notify();
+    return entry;
+  })().catch(() => { entry.state = "done"; notify(); return entry; });
+  return entry;
+}
+let readinessCtx = null; // {key, itemId, episode}
+let readinessTimer = null;
+function readinessInner(item, episode) {
+  const key = workKey(item, episode);
+  const cached = candidateCache.get(key);
+  const cands = cached?.candidates?.length ? cached.candidates
+    : (loadPersistedCandidates(item, episode)?.candidates || []);
+  const run = inflightCandidates.get(key)?.run || cached?.run;
+  const checking = !!(run && !run.done && !run.abandoned);
+  const sum = ORCH?.summarizeReadiness
+    ? ORCH.summarizeReadiness(cands.map((c) => ({
+        url: c.url, qualityNum: qNum(c), audioLang: audioKind(c) })))
+    : { ready: !!cands.length, count: cands.length, qualities: [],
+        bestQuality: 0, audio: availableAudio(cands) };
+  const subs = subDiscovery.get(key);
+  const subLangs = subs
+    ? [...new Set([settings.subLang, "ar", "en", ...LANGS.map((l) => l[0])])]
+        .filter((l) => subs.hits[l]?.length) : [];
+  const epLbl = episode ? `S${episode.season} E${episode.episode}` : "";
+  const head = sum.ready
+    ? `<span class="ready-dot on"></span><b>${t("readyReady")}</b>`
+      + `<span>${t("readyStreams")(sum.count)}${sum.bestQuality
+          ? " · " + t("readyBest")(sum.bestQuality) : ""}</span>`
+    : checking
+      ? `<span class="ready-dot"></span><b>${t("readyChecking")}</b>`
+      : `<span class="ready-dot"></span><b>${t("readyNone")}</b>`;
+  const chips = [
+    ...sum.qualities.slice(0, 4).map((q) => `<span class="ready-chip">${q}p</span>`),
+    ...sum.audio.map((a) => `<span class="ready-chip">${esc(a.kind === "original"
+        ? t("dubOriginal") : langName(a.kind) + " dub")}</span>`),
+  ].join("");
+  const subTxt = subLangs.length
+    ? `<span class="ready-subs">${t("subtitles")}: ${subLangs.slice(0, 6)
+        .map((l) => esc(langName(l))).join(" · ")}${subLangs.length > 6
+        ? " +" + (subLangs.length - 6) : ""}${subs?.state === "searching" ? " …" : ""}</span>`
+    : subs?.state === "searching"
+      ? `<span class="ready-subs">${t("readySubsChecking")}</span>`
+      : subs ? `<span class="ready-subs">${t("readySubsNone")}</span>` : "";
+  return `${epLbl ? `<span class="ready-ep">${t("readyFor")(epLbl)}</span>` : ""}`
+    + head
+    + (checking && sum.ready ? `<span class="ready-more">${t("readyChecking")}</span>` : "")
+    + (chips ? `<span class="ready-chips">${chips}</span>` : "")
+    + subTxt;
+}
+function readinessHtml(item, episode) {
+  return `<div class="ready-strip" id="ready-strip" aria-live="polite"
+    data-key="${esc(workKey(item, episode))}">${readinessInner(item, episode)}</div>`;
+}
+function paintReadiness() {
+  const box = document.getElementById("ready-strip");
+  if (!box || !readinessCtx || box.dataset.key !== readinessCtx.key) return;
+  if (!["details", "season"].includes(view)
+      || currentItem?.id !== readinessCtx.itemId) return;
+  box.innerHTML = readinessInner(readinessCtx.item, readinessCtx.episode);
+}
+// Start (or join) discovery for the episode Play will open, paint
+// progressively, then preload the NEXT episode's sources behind it
+// (queued single background hunt, never competing with playback).
+function startReadiness(item, episode) {
+  if (!item?.id) return;
+  const key = workKey(item, episode);
+  readinessCtx = { key, itemId: item.id, item, episode };
+  paintReadiness();
+  if (!settings.prefetchSources) return;
+  prefetchCandidates(item, episode);
+  // Subtitles: preferred languages are the first batch; a short
+  // delay keeps the source hunt's fast lane uncontended on slow PCs.
+  setTimeout(() => {
+    if (readinessCtx?.key !== key) return;
+    discoverSubtitles(item, episode, () => paintReadiness());
+    paintReadiness();
+  }, 600);
+  clearInterval(readinessTimer);
+  const t0 = Date.now();
+  readinessTimer = setInterval(() => {
+    if (readinessCtx?.key !== key || !["details", "season"].includes(view)
+        || Date.now() - t0 > 90000) { clearInterval(readinessTimer); return; }
+    paintReadiness();
+    const run = inflightCandidates.get(key)?.run;
+    const subs = subDiscovery.get(key);
+    if ((!run || run.done) && subs?.state === "done")
+      clearInterval(readinessTimer);
+  }, 800);
+  if (episode && item.episodes?.length) {
+    const next = ORCH?.nextEpisodeOf
+      ? ORCH.nextEpisodeOf(item.episodes, episode.season, episode.episode)
+      : null;
+    if (next) setTimeout(() => {
+      if (readinessCtx?.key !== key
+          || !["details", "season"].includes(view)) return;
+      prefetchCandidates(item,
+        { ...next, label: `S${next.season} E${next.episode}` });
+    }, 5000);
+  }
+}
+
 async function collectCandidatesInner(item, episode, run, opts = {}) {
   const out = [];
   lastSourceRun = run;
@@ -6632,7 +6845,7 @@ async function collectCandidatesInner(item, episode, run, opts = {}) {
   const extractRelease = () => { const w = extractWaiters.shift();
     if (w) w(); else extractActive--; };
   const extractEmbed = (cand) => {
-    if (!invoke || cand.kind !== "embed" || extractionTried >= 40) return;
+    if (!invoke || run.abandoned || cand.kind !== "embed" || extractionTried >= 40) return;
     extractionTried++;
     extractionPending++;
     jobs.push((async () => {
@@ -6686,7 +6899,7 @@ async function collectCandidatesInner(item, episode, run, opts = {}) {
       let found = 0, responded = false, dubFound = false, anyLinks = false;
       const seenPages = new Set();
       for (const [qi, q] of queries.entries()) {
-        if (seenPages.size >= 5) break;
+        if (run.abandoned || seenPages.size >= 5) break;
         let results = null;
         try { results = await withTimeout(invoke("provider_search",
           { provider: prov.internalName, query: q }), Math.max(2000, settings.sourceTimeoutSec * 667)); } catch { /* failed */ }
@@ -6740,7 +6953,7 @@ async function collectCandidatesInner(item, episode, run, opts = {}) {
           (serverNameScore(b.x.name) - serverNameScore(a.x.name)) / 10)))
     .map(({ x }) => x);
   const extWorker = async () => {
-    while (extQueue.length) {
+    while (extQueue.length && !run.abandoned) {
       const ext = extQueue.shift();
       setStatus(`ext:${ext.internalName}`, ext.name, "searching",
         { guessed: ext.guessed, domain: ext.domain });
@@ -6758,6 +6971,7 @@ async function collectCandidatesInner(item, episode, run, opts = {}) {
           ? [...extDubQ, baseQ] : [baseQ, ...extDubQ];
         const seenPages = new Set();
         for (const q of extQueries) {
+          if (run.abandoned) break;
           if (seenPages.size >= 4 || ((found || anyLinks)
               && (wantDub === "original" || !wantDub || dubFound))) break;
           const results = await withTimeout(invoke("provider_search_ext",
@@ -6896,7 +7110,7 @@ async function collectCandidatesInner(item, episode, run, opts = {}) {
   const dubPref = settings.dubLang !== "original" ? settings.dubLang : null;
   const huntCap = () => out.length ? (dubPref ? 14000 : 12000)
     : Math.max(30000, (run.playDeadlineAt || 0) - t0);
-  while (!settled && Date.now() - t0 < huntCap()) {
+  while (!settled && !run.abandoned && Date.now() - t0 < huntCap()) {
     const el = Date.now() - t0;
     const checked = [...run.status.values()]
       .filter((e) => !["queued", "searching", "no-domain"].includes(e.state)).length;
@@ -6944,6 +7158,7 @@ async function collectCandidatesInner(item, episode, run, opts = {}) {
       playCtx.sourceRun = run;
     }
     refreshCandidateSheet();
+    paintReadiness();
   }, 700);
   if (ranked.length) persistCandidates(run.key, ranked);
   // Late results enrich the cache and the open Sources sheet.
@@ -6963,6 +7178,7 @@ async function collectCandidatesInner(item, episode, run, opts = {}) {
       playCtx.sourceRun = run;
     }
     refreshCandidateSheet();
+    paintReadiness();
   }).catch(() => {});
   return ranked;
 }
@@ -7220,7 +7436,7 @@ async function autoPlay(item, episode = null, opts = {}) {
     playCtx = { item, episode, mode, candidates: persisted.candidates, idx: 0, sourceRun: run };
     playCandidate(0, { ...opts, mode, internal: !!opts.internal });
     if (invoke && Date.now() - persisted.at > 15 * 60 * 1000)
-      collectCandidates(item, episode).catch(() => {});
+      collectCandidates(item, episode, { background: true }).catch(() => {});
     return;
   }
   // Show the player shell immediately so Play feels instant, with
@@ -8597,39 +8813,25 @@ function renderVideoPlayer(item, url, opts = {}) {
     }
     loadSub(lang);
   }
-  // Probe which subtitle languages really exist for this title, so
-  // the panel never offers a language that then says "not found".
+  // Subtitle languages that really exist come from the shared
+  // discovery (started on Details, cached per episode): the panel
+  // never offers a language that then says "not found", and Play
+  // does not repeat the probe Details already ran.
   async function probeSubs() {
-    if (!invoke || !/^tt\d+$/.test(item.id)) { subProbe.state = "done"; paintSubs(); return; }
-    subProbe.state = "searching"; paintSubs();
-    const order=[...new Set([settings.subLang,"ar","en",...LANGS.map(l=>l[0])])].filter(l=>l&&l!=="off");
-    for(let i=0;i<order.length;i+=4){ if(!document.body.contains(video)) return;
-    await Promise.all(order.slice(i,i+4).map(async (lang) => {
-      try {
-        let subs = await invoke("search_subtitles_free", {
-          imdbId: item.id, season: opts.episode?.season ?? null,
-          episode: opts.episode?.episode ?? null, language: lang,
-        }).catch(() => []);
-        if (!subs?.length && settings.osApiKey)
-          subs = await invoke("search_subtitles", {
-            apiKey: settings.osApiKey, imdbId: item.id,
-            season: opts.episode?.season ?? null, episode: opts.episode?.episode ?? null,
-            language: lang,
-          }).catch(() => []);
-        // Legacy episode search can return a wrong title; only count
-        // hits whose release plausibly matches (movies are id-exact).
-        subProbe.hits[lang] = opts.episode
-          ? (bestSubHit(subs || []) ? subs : []) : (subs || []);
-      } catch { subProbe.hits[lang] = []; }
-    })); paintSubs();
-    if(settings.subLang!=="off"&&!loadedSubLang&&subProbe.hits[settings.subLang]?.length) loadSub(settings.subLang);
-    }
-    subProbe.state = "done";
-    paintSubs();
-    // Auto-load the preferred language when it really exists.
-    if (settings.subLang !== "off" && !loadedSubLang
-        && subProbe.hits[settings.subLang]?.length)
-      loadSub(settings.subLang);
+    const maybeAutoLoad = () => {
+      if (settings.subLang !== "off" && !loadedSubLang
+          && subProbe.hits[settings.subLang]?.length)
+        loadSub(settings.subLang);
+    };
+    const entry = discoverSubtitles(item, opts.episode, (e) => {
+      subProbe.hits = e.hits; subProbe.state = e.state;
+      paintSubs(); maybeAutoLoad();
+    });
+    subProbe.hits = entry.hits; subProbe.state = entry.state;
+    paintSubs(); maybeAutoLoad();
+    await entry.promise;
+    subProbe.hits = entry.hits; subProbe.state = "done";
+    paintSubs(); maybeAutoLoad();
   }
   // Carried subtitle from the previous server: instant, no re-search.
   if (opts.subCarry?.vtt && settings.subLang !== "off")
@@ -8859,6 +9061,11 @@ async function loadCastPhotos() {
 let renderGen = 0;
 async function render() {
   const gen = ++renderGen;
+  // Leaving a title cancels its background discovery (watch page
+  // excluded: next-episode preload runs behind playback there).
+  if (view !== "watch")
+    abandonBackgroundHunts(["details", "season"].includes(view)
+      ? currentItem?.id : null);
   clearInterval(spTimer);
   // Navigating away from the watch page (sidebar, recommendation,
   // genre…) shrinks the embedded player to mini instead of leaving
@@ -8901,8 +9108,8 @@ async function render() {
   requestAnimationFrame(() => renderLog(`render ${view} first paint`));
   v.scrollTop = 0;
   v.onscroll = null;
-  if (view === "details") { setupSpy(); loadCastPhotos(); loadMalBox(); loadImdbRating(); loadCharacters(); loadRelated(); }
-  if (view === "season") { loadRelated(); loadMalBox(); loadImdbRating(); loadSeasonExtras(); }
+  if (view === "details") { setupSpy(); loadCastPhotos(); loadMalBox(); loadImdbRating(); loadCharacters(); loadRelated(); startReadiness(currentItem, detailsPlayTarget); }
+  if (view === "season") { loadRelated(); loadMalBox(); loadImdbRating(); loadSeasonExtras(); startReadiness(currentItem, seasonPlayTarget); }
   if (view === "works") loadWorks();
   if (view === "library" || view === "profile") loadCastPhotos();
   if (view === "downloads") refreshDownloads();

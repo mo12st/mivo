@@ -1138,3 +1138,14 @@ img.deferred-art{background:transparent}
 .ext-card .mal-acts .btn svg{width:16px;height:16px}
 .dback-in{inset:0;will-change:auto}
 .dback img.bg{object-position:center 15%}
+
+/* Instant content readiness strip (Details/season): one compact
+   line of verified discovery state, never a big block. */
+.ready-strip{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:10px;font-size:13px;color:var(--muted,#9a9aa3)}
+.ready-strip b{color:var(--text,#f2eeee);font-weight:700}
+.ready-dot{width:8px;height:8px;border-radius:50%;background:#8a8a93;flex:none}
+.ready-dot.on{background:#3ecf6f}
+.ready-ep{font-weight:700;color:var(--text,#f2eeee)}
+.ready-chips{display:inline-flex;gap:6px;flex-wrap:wrap}
+.ready-chip{padding:2px 8px;border:1px solid rgba(255,255,255,.14);border-radius:999px;font-size:12px;line-height:1.5}
+.ready-subs{opacity:.9}

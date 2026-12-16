@@ -588,6 +588,53 @@
     return out;
   }
 
+  // ---------- instant content readiness (v1.3.1) ----------
+  // Discovery results are cached per canonical episode identity plus
+  // a fingerprint of the provider configuration that produced them:
+  // enabling/disabling a provider, extension or repository changes
+  // the fingerprint, so stale results from another configuration are
+  // never presented as current. The hash is a cache key, not security.
+  function configFingerprint(parts) {
+    const text = (parts || []).map((x) => String(x ?? "")).join("\u0001");
+    let h1 = 0x811c9dc5, h2 = 0x01000193;
+    for (let i = 0; i < text.length; i++) {
+      h1 = Math.imul(h1 ^ text.charCodeAt(i), 0x01000193) >>> 0;
+      h2 = Math.imul(h2 + text.charCodeAt(i), 31) >>> 0;
+    }
+    return h1.toString(36) + "." + h2.toString(36);
+  }
+  function discoveryCacheKey(item, episode, fingerprint) {
+    return canonicalEpisodeId(item, episode) + "|" + (fingerprint || "");
+  }
+  // Summarize ONLY verified discovery output for the readiness UI:
+  // stream count, real qualities present, and audio kinds actually
+  // found among the candidates (never a language nobody returned).
+  function summarizeReadiness(candidates) {
+    const list = (candidates || []).filter((c) => c && c.url);
+    const qualities = [...new Set(list.map((c) => c.qualityNum || 0)
+      .filter((q) => q > 0))].sort((a, b) => b - a);
+    const audio = new Map();
+    for (const c of list) {
+      const kind = c.audioLang || "original";
+      audio.set(kind, (audio.get(kind) || 0) + 1);
+    }
+    return { ready: list.length > 0, count: list.length, qualities,
+      bestQuality: qualities[0] || 0,
+      audio: [...audio.entries()].map(([kind, count]) => ({ kind, count }))
+        .sort((a, b) => (a.kind !== "original") - (b.kind !== "original")
+          || b.count - a.count) };
+  }
+  // The episode after (season, episode) in release order, crossing
+  // season boundaries; null at the end / for unknown positions.
+  function nextEpisodeOf(episodes, season, episode) {
+    const eps = [...(episodes || [])]
+      .filter((e) => e && e.season != null && e.episode != null)
+      .sort((a, b) => a.season - b.season || a.episode - b.episode);
+    const i = eps.findIndex((e) => e.season === season && e.episode === episode);
+    return i >= 0 ? (eps[i + 1] || null) : null;
+  }
+
+
   return { canonicalMediaId, canonicalEpisodeId, dedupeMedia,
     ANIME_LIB_STATUSES, animeLibStatus, animeMatches, sortAnime,
     seasonsOf, seasonSummary, seasonIndexEntry, isDerivedSeason,
@@ -596,5 +643,6 @@
     normalizeSource, dedupeSources, createRegistry,
     selectSource, PlaybackSession, DEFAULT_POLICY,
     titleMatchScore, bayesianRate, serverHealthScore,
-    mmrRerank, interleaveByHost };
+    mmrRerank, interleaveByHost,
+    configFingerprint, discoveryCacheKey, summarizeReadiness, nextEpisodeOf };
 });

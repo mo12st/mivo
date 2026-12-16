@@ -3803,12 +3803,6 @@ pub struct UpdateProgress {
     pub stage: String,
 }
 
-/// Download the update installer inside the app (v0.8.0): streams the
-/// release .exe or the build artifact .zip to %TEMP%\MivoUpdate with
-/// progress events, extracts the NSIS setup.exe from the zip, and
-/// returns its path. Only GitHub / nightly.link URLs are accepted.
-#[tauri::command]
-
 /// An update installer must be a real Windows PE (MZ header) of
 /// plausible size inside the update temp dir. (No code-signing
 /// cert exists for Mivo builds yet, so signature verification is
@@ -3828,6 +3822,11 @@ fn verify_installer(path: &std::path::Path) -> Result<(), String> {
     Ok(())
 }
 
+/// Download the update installer inside the app (v0.8.0): streams the
+/// release .exe or the build artifact .zip to %TEMP%\MivoUpdate with
+/// progress events, extracts the NSIS setup.exe from the zip, and
+/// returns its path. Only GitHub / nightly.link URLs are accepted.
+#[tauri::command]
 async fn download_update(app: tauri::AppHandle, url: String) -> Result<String, String> {
     use std::io::Write;
     use tauri::Emitter;

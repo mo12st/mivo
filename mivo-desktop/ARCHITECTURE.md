@@ -183,3 +183,28 @@ Verified against current code; false positives noted honestly.
   Series Navigation separate-pages mode was removed by user
   decision (derived parts only), cargo tests exist but CI
   workflow does not run them yet.
+
+## Instant content readiness (v1.3.1)
+
+Opening Details or a derived-season page starts discovery for the
+exact episode Play will open (resume target first): the existing
+concurrent source hunt (fast lane + bounded extraction + plugin
+pool) plus shared subtitle discovery (preferred languages first,
+batches of 4, deduped and cached 2h per canonical episode id; the
+player panel reuses the same entry instead of re-probing). A
+compact readiness strip paints only verified results progressively
+— stream count, qualities and audio kinds candidates actually
+carry, subtitle languages that returned real hits — with
+"checking" kept distinct from confirmed availability. The next
+episode's sources preload behind the current hunt through the
+single queued background slot. Navigating away abandons background
+hunts (workers stop taking new queries/pages/extensions; a hunt
+Play claimed is never abandoned). Persisted candidate cache
+entries carry a provider-configuration fingerprint
+(`configFingerprint` in orchestrator.js: enabled providers/
+built-ins, disabled extensions, repositories, user addons);
+results from another configuration are not reused. Readiness
+summary/next-episode/cache-key models are pure and unit-tested.
+Honest limit: first-open readiness still depends on provider
+network latency — instant is guaranteed from cache/prefetch, not
+from a cold hunt.

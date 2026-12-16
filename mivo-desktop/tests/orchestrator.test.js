@@ -328,3 +328,41 @@ test("relation normalization: Wikidata follows/followedBy direction", () => {
   assert.deepEqual(groups[0].items.map((i) => i._relationKind),
     ["prequel", "sequel"]);
 });
+
+test("readiness: verified-only summary, config-fingerprinted cache key", () => {
+  const sum = O.summarizeReadiness([
+    { url: "https://a/1", qualityNum: 1080, audioLang: "original" },
+    { url: "https://a/2", qualityNum: 720, audioLang: "ar" },
+    { url: "https://a/3", qualityNum: 1080, audioLang: "ar" },
+    { url: "", qualityNum: 2160, audioLang: "fr" },
+    null,
+  ]);
+  assert.equal(sum.ready, true);
+  assert.equal(sum.count, 3);
+  assert.deepEqual(sum.qualities, [1080, 720]);
+  assert.equal(sum.bestQuality, 1080);
+  // Only audio actually returned is listed — no invented French dub.
+  assert.deepEqual(sum.audio, [{ kind: "original", count: 1 },
+    { kind: "ar", count: 2 }]);
+  assert.equal(O.summarizeReadiness([]).ready, false);
+  const fp1 = O.configFingerprint(["prov:a", "ext:x"]);
+  const fp2 = O.configFingerprint(["prov:a", "ext:y"]);
+  assert.notEqual(fp1, fp2);
+  assert.equal(fp1, O.configFingerprint(["prov:a", "ext:x"]));
+  const item = { id: "tt1234567", title: "Show", media_type: "series" };
+  assert.equal(O.discoveryCacheKey(item, { season: 1, episode: 2 }, fp1),
+    "imdb:tt1234567:S01E02|" + fp1);
+  // Episodes never share a discovery cache entry.
+  assert.notEqual(
+    O.discoveryCacheKey(item, { season: 1, episode: 2 }, fp1),
+    O.discoveryCacheKey(item, { season: 1, episode: 3 }, fp1));
+});
+
+test("nextEpisodeOf crosses seasons, null at the end", () => {
+  const eps = [{ season: 2, episode: 1 }, { season: 1, episode: 2 },
+    { season: 1, episode: 1 }];
+  assert.deepEqual(O.nextEpisodeOf(eps, 1, 2), { season: 2, episode: 1 });
+  assert.equal(O.nextEpisodeOf(eps, 2, 1), null);
+  assert.equal(O.nextEpisodeOf(eps, 9, 9), null);
+  assert.equal(O.nextEpisodeOf([], 1, 1), null);
+});
