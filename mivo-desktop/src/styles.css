@@ -1149,3 +1149,34 @@ img.deferred-art{background:transparent}
 .ready-chips{display:inline-flex;gap:6px;flex-wrap:wrap}
 .ready-chip{padding:2px 8px;border:1px solid rgba(255,255,255,.14);border-radius:999px;font-size:12px;line-height:1.5}
 .ready-subs{opacity:.9}
+
+/* v1.3.2 details redesign: professional proportions, comfortable
+   spacing. Banner is a real cinematic backdrop (progressive small
+   -> medium art in JS); its placeholder carries NO title text —
+   the title lives in the info column, and the placeholder text
+   used to collide with the trailer button on the right. Poster
+   overlaps the banner by a calm amount, info column is capped
+   for readable line length, rating chips sit in the actions row
+   with a VISIBLE MAL add-to-list button (icon-only was invisible
+   to him), season chips wrap instead of scrolling off-screen. */
+.dback{height:clamp(400px,56vh,580px)}
+.dback .art-ph b,.dback .art-ph small{display:none}
+.dback .art img{object-position:center 22%}
+.dback::after{background:linear-gradient(0deg,var(--bg) 1%,rgba(16,16,18,.32) 38%,transparent 72%),linear-gradient(90deg,rgba(16,16,18,.5),transparent 58%)}
+[dir=rtl] .dback::after{background:linear-gradient(0deg,var(--bg) 1%,rgba(16,16,18,.32) 38%,transparent 72%),linear-gradient(270deg,rgba(16,16,18,.5),transparent 58%)}
+.dmain{grid-template-columns:232px minmax(0,1fr);gap:clamp(28px,3.4vw,44px);padding:0 40px;margin-top:-216px;max-width:1440px;align-items:start}
+.dposter{max-width:232px;border-radius:16px}
+.dinfo{gap:12px;padding-top:8px;max-width:980px}
+.dtitle{display:flex;align-items:center;min-height:64px}
+.dinfo .dlogo{max-height:96px;max-width:min(440px,86%)}
+.dinfo h1{font-size:clamp(32px,3.4vw,46px)}
+.dinfo p{font-size:15.5px;line-height:1.65;max-width:66ch}
+.dbody{padding-inline:40px;max-width:1440px}
+.dbanner-trailer{inset-inline-end:40px}
+.ext-card .mal-acts .btn{font-size:12.5px;padding:0 10px;gap:5px}
+.ext-card .mal-acts .btn svg{width:14px;height:14px}
+.ssel{flex-wrap:wrap;overflow-x:visible}
+.watch-side .ssel{gap:6px}
+.watch-side .ssel .chip{height:32px;padding:0 11px;font-size:12.5px}
+@media(max-width:1100px){.dmain{grid-template-columns:188px minmax(0,1fr);margin-top:-168px;padding-inline:28px}.dposter{max-width:188px}.dbody{padding-inline:28px}}
+@media(max-width:720px){.dback{height:clamp(300px,44vh,420px)}.dmain{grid-template-columns:1fr;margin-top:-110px;padding-inline:16px}.dbody{padding-inline:16px}.dbanner-trailer{inset-inline-end:16px}}

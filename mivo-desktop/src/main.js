@@ -1603,7 +1603,7 @@ const metahubVariants = (url, backdrop) => {
   // Ultra-light (Core 2 Duo): posters decode the SMALL metahub size
   // first (~176px card), backdrops medium. Large is only a last
   // fallback if small/medium 404 — never the first decode.
-  const sizes = backdrop ? ["medium", "small", "large"] : ["small", "medium", "large"];
+  const sizes = backdrop ? ["small", "medium", "large"] : ["small", "medium", "large"];
   for (const size of sizes)
     for (const host of ["images.metahub.space", "live.metahub.space"])
       out.push(`${scheme}${host}/${kind}/${size}/${id}/img${rest}`);
@@ -1620,7 +1620,7 @@ const artCandidates = (i, backdrop) => {
   if (tt) {
     const kinds = backdrop ? ["background", "poster", "logo"] : ["poster", "background", "logo"];
     for (const kind of kinds)
-      for (const size of (backdrop ? ["medium", "small", "large"] : ["small", "medium", "large"]))
+      for (const size of (backdrop ? ["small", "medium", "large"] : ["small", "medium", "large"]))
         push(`https://images.metahub.space/${kind}/${size}/${tt}/img`);
   }
   return out;
@@ -1665,14 +1665,25 @@ const rememberArt = (url) => {
     localStorage.setItem("mivo-art-ok", JSON.stringify([...artKnown]));
   } catch { /* quota: session cache still works */ } }, 1500);
 };
-window.artOk = (el) => { el.classList.add("ok"); rememberArt(el.currentSrc || el.src); };
+window.artOk = (el) => { el.classList.add("ok"); rememberArt(el.currentSrc || el.src);
+  // Progressive banner: the small metahub backdrop (~28KB) paints
+  // immediately; the medium one is 660KB/1920px and on a slow line
+  // left a red placeholder for many seconds (BoJack/Re:Zero
+  // screenshots: "where did the banner go?"). Upgrade in place
+  // once the big file has actually arrived — never blank meanwhile.
+  const up = el.dataset.upgrade;
+  if (up && !el.dataset.upgraded) { el.dataset.upgraded = "1";
+    const im = new Image(); im.onload = () => { el.src = up; rememberArt(up); };
+    im.src = up; } };
 const artImg = (i, backdrop, cls = "", priority = false, low = false) => {
   const [first, ...rest] = artCandidates(i, backdrop);
   if (!first) return "";
   const known = artKnown.has(first);
+  const upgrade = backdrop && /\/background\/small\//.test(first)
+    ? first.replace("/background/small/", "/background/medium/") : null;
   // low = off-screen hero slides: lazy + low priority so only the
   // visible slide competes for bandwidth/decode on the Core 2 Duo.
-  return `<img class="deferred-art${known ? " ok" : ""}${cls ? " " + cls : ""}" loading="${low ? "lazy" : "eager"}" decoding="async" fetchpriority="${low ? "low" : "high"}"${priority ? ' data-priority="1"' : ""}${low ? ' data-defer="1"' : ""} alt="" src="${esc(first)}" data-fallbacks="${esc(JSON.stringify(rest))}" onload="artOk(this)" onerror="imgFallback(this)">`;
+  return `<img class="deferred-art${known ? " ok" : ""}${cls ? " " + cls : ""}" loading="${low ? "lazy" : "eager"}" decoding="async" fetchpriority="${low ? "low" : "high"}"${priority ? ' data-priority="1"' : ""}${low ? ' data-defer="1"' : ""} alt="" src="${esc(first)}"${upgrade ? ` data-upgrade="${esc(upgrade)}"` : ""} data-fallbacks="${esc(JSON.stringify(rest))}" onload="artOk(this)" onerror="imgFallback(this)">`;
 };
 // Prefetch: warm the browser cache for posters of items we hold but
 // have not painted yet (next grid page, rails below the fold), at low
@@ -3445,19 +3456,23 @@ async function malFetchRetry(url, tries = 3) {
   throw err;
 }
 async function malById(malId) {
-  // Rust source first: Jikan with retry, then myanimelist.net page.
-  if (invoke) {
-    try {
-      const d = await invoke("mal_details", { malId: +malId });
-      if (d && typeof d.score === "number") return d;
-    } catch { /* fall through to the WebView fetch */ }
-  }
-  try {
-    const j = await malFetchRetry(`https://api.jikan.moe/v4/anime/${malId}`);
-    const d = malFromJikan(j?.data);
-    if (d?.score != null) return d;
-  } catch { /* caller tries the next source */ }
-  return null;
+  // Race every source at once (Rust Jikan+MAL page vs WebView
+  // Jikan): sequential retries stacked to 20s+ of "…" in the chip
+  // (Re:Zero screenshot). First real score wins.
+  const tries = [];
+  if (invoke) tries.push(invoke("mal_details", { malId: +malId })
+    .then((d) => (d && typeof d.score === "number" ? d : null)).catch(() => null));
+  tries.push(malFetchJson(`https://api.jikan.moe/v4/anime/${malId}`)
+    .then((j) => { const d = malFromJikan(j?.data);
+      return d?.score != null ? d : null; }).catch(() => null));
+  return await new Promise((resolve) => {
+    let left = tries.length;
+    const timer = setTimeout(() => resolve(null), 7000);
+    for (const p of tries) p.then((v) => {
+      if (v) { clearTimeout(timer); resolve(v); }
+      else if (--left === 0) { clearTimeout(timer); resolve(null); }
+    });
+  });
 }
 async function malLookup(item) {
   const key = "v3|" + normHistId(item.id) + "|" + malNorm(item.title);
@@ -3465,15 +3480,35 @@ async function malLookup(item) {
   const hit = cache[key];
   if (hit?.data?.score != null && Date.now() - hit.at < 7 * 86400000) return hit.data;
   let malId = item.mal_id || null, anilistScore = null;
+  // AniList mapping and Jikan title search run together: waiting
+  // for one to fail before starting the other was most of the
+  // chip's loading time.
+  const jikanSearch = () => malFetchRetry("https://api.jikan.moe/v4/anime?limit=10&q="
+    + encodeURIComponent(item.title), 2).then((j) => {
+      let best = null;
+      for (const a of j?.data || []) {
+        const score = malTitleScore(item,
+          [a.title, a.title_english, a.title_japanese,
+           ...(a.title_synonyms || [])],
+          a.year || a.aired?.prop?.from?.year, a.type);
+        if (!best || score > best.score) best = { score, a };
+      }
+      return best && best.score >= 55 ? malFromJikan(best.a) : null;
+    }).catch(() => null);
+  let searched = null;
   if (!malId) {
-    try { const a = await malViaAniList(item);
-      if (a) { malId = a.malId; anilistScore = a.anilistScore; } } catch { /* try Jikan search */ }
+    const [a, js] = await Promise.all([
+      malViaAniList(item).catch(() => null), jikanSearch()]);
+    if (a) { malId = a.malId; anilistScore = a.anilistScore; }
+    searched = js;
+    if (!malId && searched) malId = searched.malId;
   }
   let data = malId ? await malById(malId) : null;
-  if (!data) {
+  if (!data && searched?.score != null) data = searched;
+  if (!data && !searched) {
     try {
       const j = await malFetchRetry("https://api.jikan.moe/v4/anime?limit=10&q="
-        + encodeURIComponent(item.title));
+        + encodeURIComponent(item.title), 2);
       let best = null;
       for (const a of j?.data || []) {
         const score = malTitleScore(item,
@@ -4435,7 +4470,7 @@ async function vDetails(id, mediaType) {
         return m ? `<span class="match-pill">${t("matchPct")(m.pct)}</span>` : "";
       })()}</div>
       ${(() => { const [first, ...rest] = [...new Set([item.logo_url, ...metahubVariants(item.logo_url)].filter(Boolean))];
-        return first ? `<img class="dlogo" fetchpriority="high" src="${esc(first)}" alt="${esc(item.title)}" data-fallbacks="${esc(JSON.stringify(rest))}" onload="this.classList.add('ok')" onerror="imgFallback(this)"><h1 class="logo-fallback" hidden>${esc(item.title)}</h1>` : `<h1>${esc(item.title)}</h1>`; })()}
+        return first ? `<div class="dtitle"><h1 class="logo-fallback">${esc(item.title)}</h1><img class="dlogo" fetchpriority="high" src="${esc(first)}" alt="${esc(item.title)}" data-fallbacks="${esc(JSON.stringify(rest))}" onload="this.classList.add('ok');this.previousElementSibling.style.display='none'" onerror="imgFallback(this)"></div>` : `<h1>${esc(item.title)}</h1>`; })()}
       ${item.nativeTitle && item.nativeTitle !== item.title ? `<div class="meta"><span>${esc(item.nativeTitle)}</span>${item.romajiTitle && item.romajiTitle !== item.title ? `<span>${esc(item.romajiTitle)}</span>` : ""}</div>` : ""}
       ${meta(item)}
       ${item.country || item.language ? `<div class="meta">${item.country ? `<span>${esc(item.country)}</span>` : ""}${item.language ? `<span>${esc(item.language)}</span>` : ""}</div>` : ""}
@@ -6779,8 +6814,11 @@ async function collectCandidatesInner(item, episode, run, opts = {}) {
   const altTitles = [item.romajiTitle, item.nativeTitle]
     .filter((x) => x && x !== item.title);
   const plainQueries = [
-    episode ? `${item.title} ${episode.season} ${episode.episode}` : `${item.title} ${item.year || ""}`.trim(),
+    // Title-only first: Arabic/anime sites index the work title,
+    // so "Title 0 1" burned a full search timeout per provider
+    // before the query that actually returns pages.
     clean,
+    episode ? `${item.title} ${episode.season} ${episode.episode}` : `${item.title} ${item.year || ""}`.trim(),
     ...altTitles.map((x) => episode ? `${x} ${episode.episode}` : x),
     want.slice(0, 4).join(" "),
   ];
@@ -6853,7 +6891,7 @@ async function collectCandidatesInner(item, episode, run, opts = {}) {
       let links = null;
       const t0x = Date.now();
       try { links = await withTimeout(invoke("extract_stream", { url: cand.url }),
-        Math.max(4000, settings.sourceTimeoutSec * 2000)); } catch { /* extraction failed: server dropped */ }
+        Math.max(4000, settings.sourceTimeoutSec * 1400)); } catch { /* extraction failed: server dropped */ }
       extractionPending--;
       const direct = (links || []).filter((l) => l.kind !== "embed");
       recordServer(cand, direct.length ? "extract-ok" : "extract-fail", Date.now() - t0x);
@@ -6887,7 +6925,7 @@ async function collectCandidatesInner(item, episode, run, opts = {}) {
   // and enriches behind playback.
   const laneGate = async (idx) => {
     if (idx < 8) return;
-    const until = Date.now() + 1500;
+    const until = Date.now() + 900;
     while (!out.length && Date.now() < until)
       await new Promise((r) => setTimeout(r, 100));
   };
@@ -6910,7 +6948,7 @@ async function collectCandidatesInner(item, episode, run, opts = {}) {
           seenPages.add(pick.r.url);
           let links = null;
           try { links = await withTimeout(invoke("provider_links",
-            { provider: prov.internalName, url: pick.r.url }), Math.max(4000, settings.sourceTimeoutSec * 2000)); } catch { /* failed */ }
+            { provider: prov.internalName, url: pick.r.url }), Math.max(4000, settings.sourceTimeoutSec * 1400)); } catch { /* failed */ }
           for (const l of links || []) {
             anyLinks = true;
             const cand = l.kind === "embed"
@@ -6982,7 +7020,7 @@ async function collectCandidatesInner(item, episode, run, opts = {}) {
             if (seenPages.size >= 4) break;
             seenPages.add(pick.r.url);
             const links = await withTimeout(invoke("provider_links_ext",
-              { internal: ext.internalName, url: pick.r.url }), Math.max(4000, settings.sourceTimeoutSec * 2000));
+              { internal: ext.internalName, url: pick.r.url }), Math.max(4000, settings.sourceTimeoutSec * 1400));
             for (const l of links || []) {
               anyLinks = true;
               const cand = l.kind === "embed"
@@ -7007,7 +7045,7 @@ async function collectCandidatesInner(item, episode, run, opts = {}) {
   // 800ms in (or the moment a stream exists) with 10 workers, so
   // hundreds of guessed-domain searches never delay first frame.
   jobs.push((async () => {
-    const until = Date.now() + 800;
+    const until = Date.now() + 400;
     while (!out.length && Date.now() < until)
       await new Promise((r) => setTimeout(r, 100));
     await Promise.all(Array.from({ length: 10 }, extWorker));
@@ -7048,7 +7086,7 @@ async function collectCandidatesInner(item, episode, run, opts = {}) {
       jobs.push((async () => {
         let links = null;
         const extractT0 = Date.now();
-        try { links = await withTimeout(invoke("extract_stream", { url: page }), Math.max(4000, settings.sourceTimeoutSec * 2000)); }
+        try { links = await withTimeout(invoke("extract_stream", { url: page }), Math.max(4000, settings.sourceTimeoutSec * 1400)); }
         catch { /* extraction failed: server dropped, never shown */ }
         extractionPending--;
         const direct = (links || []).filter((l) => l.kind !== "embed");
@@ -7065,6 +7103,7 @@ async function collectCandidatesInner(item, episode, run, opts = {}) {
       })().catch(() => { extractionPending--; }));
     });
 
+  run.liveCandidates = () => rankedNow();
   const rankedNow = () => {
     // Normalize every adapter result into the unified MediaSource
     // model (adapter id, container, seekable, quality, audio) and
@@ -7115,6 +7154,8 @@ async function collectCandidatesInner(item, episode, run, opts = {}) {
     const checked = [...run.status.values()]
       .filter((e) => !["queued", "searching", "no-domain"].includes(e.state)).length;
     run.onProgress?.(el, checked, new Set(out.map((c) => c.url)).size);
+    if (out.length && !candidateCache.get(run.key)?.candidates?.length)
+      candidateCache.set(run.key, { candidates: rankedNow(), run });
     const dubReady = !dubPref || out.some((c) => dubMatch(c, dubPref));
     if (dubReady && remembered && out.some((c) => c.url === remembered)) break;
     // Near-instant start (YouTube-like): the first good direct
@@ -7123,14 +7164,14 @@ async function collectCandidatesInner(item, episode, run, opts = {}) {
     // upgrades seamlessly. Waiting for a theoretically better
     // server is what made Play feel slow.
     if (dubReady && el > 120 && out.some((c) => c.kind === "direct" && effQ(c) >= 720)) break;
-    if (dubReady && el > 450 && out.some((c) =>
-      c.kind === "direct" && (effQ(c) >= 480 || el > 1400))) break;
+    if (dubReady && el > 250 && out.some((c) =>
+      c.kind === "direct" && (effQ(c) >= 480 || el > 700))) break;
     if (dubReady && el > 700 && !extractionPending && out.some((c) => c.native)) break;
     // Nothing playable yet but extractors are still working: keep
     // waiting (bounded by the loop cap) — there is no embed
     // fallback to settle on, by design.
     if (!out.length && extractionPending) { /* keep waiting */ }
-    else if (el > (dubPref ? 1800 : 900) && out.length) break;
+    else if (el > (dubPref ? 1200 : 600) && out.length) break;
     await new Promise((r) => setTimeout(r, 50));
   }
   const ranked = rankedNow();
@@ -7419,6 +7460,16 @@ async function autoPlay(item, episode = null, opts = {}) {
   const mode = resolveOpenMode(opts);
   nowPlaying = { item, episode };
   const cached = candidateCache.get(workKey(item, episode));
+  const inflight = inflightCandidates.get(workKey(item, episode));
+  const live = !cached?.candidates?.length && inflight?.run?.liveCandidates
+    ? inflight.run.liveCandidates() : null;
+  if (live?.length) {
+    inflight.run.background = false; inflight.run.abandoned = false;
+    playCtx = { item, episode, mode, candidates: live, idx: 0,
+      sourceRun: inflight.run };
+    playCandidate(0, { ...opts, mode, internal: !!opts.internal });
+    return;
+  }
   if (cached?.candidates?.length) {
     playCtx = { item, episode, mode,
       candidates: rankCandidates(cached.candidates, rememberedSource(item, episode)),
