@@ -1334,3 +1334,82 @@ img.deferred-art{background:transparent}
 .dinfo .ext-card.mal,.season-info .ext-card.mal{min-width:0}
 .art img{transition:opacity .15s ease}
 .dlogo{transition:opacity .15s ease}
+
+/* v1.5.1 — design mockup applied (his screenshot): inset rounded
+   sidebar + content panels on a darker shell, labeled nav with an
+   outlined active pill and the profile at the sidebar foot, search
+   pill floating over a full-bleed hero, FEATURED / #n today badges,
+   pill actions with a circular add, hero thumbnail strip with an
+   active progress bar + 01 — 0n counter, landscape Continue
+   Watching cards. Transform/opacity only, no blur — Core 2 Duo. */
+body{background:#08080a}
+.app{padding:10px;gap:10px;background:#08080a}
+#side{width:248px;border:1px solid var(--line);border-radius:18px;padding:18px 14px;background:linear-gradient(180deg,#141417,#101013 240px)}
+.collapsed #side{width:72px}
+.col{position:relative;border:1px solid var(--line);border-radius:18px;overflow:hidden;background:var(--bg)}
+#top{position:absolute;top:0;inset-inline:0;z-index:30;height:68px;padding-inline:20px;border-bottom:0;background:linear-gradient(180deg,rgba(8,8,10,.55),transparent);pointer-events:none}
+#top>*{pointer-events:auto}
+#top .sbar{position:relative;left:auto;transform:none;width:min(460px,38vw);flex:none;height:44px;border-radius:99px;background:rgba(16,16,18,.62);border:1px solid rgba(255,255,255,.14);margin-inline-start:6px}
+#top .sbar:hover,#top .sbar:focus-within{background:rgba(16,16,18,.85)}
+#view{padding-top:96px}
+.brand{height:44px;margin-bottom:22px;padding-inline:8px;gap:12px}
+.brand-gem{width:34px;height:34px}
+.wordmark{font-size:17px;font-weight:800;letter-spacing:.22em}
+.ni{height:44px;border-radius:12px;border:1px solid transparent;font-weight:600}
+.ni.on{background:linear-gradient(90deg,rgba(240,68,82,.22),rgba(240,68,82,.05));border-color:rgba(240,68,82,.45)}
+[dir=rtl] .ni.on{background:linear-gradient(270deg,rgba(240,68,82,.22),rgba(240,68,82,.05))}
+.ni.on::before{display:none}
+.ni .cnt{background:none;padding:0;font-size:12px}
+.prof-side{display:flex;align-items:center;gap:11px;width:100%;margin-top:14px;padding:10px;border:0;border-top:1px solid var(--line);border-radius:0 0 12px 12px;background:none;color:var(--text);text-align:start;cursor:pointer;transition:background var(--t)}
+.prof-side:hover{background:rgba(255,255,255,.045)}
+.prof-side.on .av{box-shadow:0 0 0 2px var(--red)}
+.prof-side .av{width:36px;height:36px;overflow:hidden}
+.prof-side .av img{width:100%;height:100%;object-fit:cover;border-radius:50%}
+.collapsed .prof-side{justify-content:center;padding-inline:0}
+.collapsed .prof-bar-t{display:none}
+/* hero: full-bleed to the panel edges, under the floating top bar */
+.spot-hero{height:clamp(540px,72vh,680px);margin:-96px calc(-1*var(--vpx)) 6px;border-radius:0;box-shadow:none}
+.spot-hero .sc{width:min(640px,62%);padding-inline:44px;padding-top:68px;padding-bottom:150px;justify-content:center;gap:15px}
+.spot-hero .sc h1{font-size:clamp(44px,5vw,72px);line-height:1.02}
+.spot-logo{max-width:min(520px,94%);max-height:150px}
+.spot-hero .sc p{-webkit-line-clamp:2;font-size:16px;max-width:52ch}
+.tagrow{gap:9px}
+.tag{border-radius:99px;padding:4px 13px;letter-spacing:.1em}
+.rank-bdg{display:inline-flex;align-items:center;gap:6px;background:rgba(16,16,18,.55);border:1px solid rgba(255,255,255,.16);color:var(--text);border-radius:99px;padding:4px 12px;text-transform:none;letter-spacing:.02em}
+.rank-bdg svg{width:13px;height:13px;color:var(--red)}
+.kind-tag{letter-spacing:.14em}
+.spot-hero .acts{gap:12px;margin-top:10px}
+.spot-hero .acts .btn.lg{height:50px;border-radius:99px;padding:0 27px;font-size:15.5px;pointer-events:auto}
+.spot-hero .acts .btn.s{background:rgba(16,16,18,.5);border:1px solid rgba(255,255,255,.22)}
+.spot-hero .acts .btn.s:hover{background:rgba(16,16,18,.78)}
+.spot-hero .acts .btn.icon-only{width:50px;padding:0;border-radius:50%}
+.spot-hero .acts .btn.icon-only.on{background:var(--red);border-color:var(--red);color:#fff}
+.spot-count{position:absolute;z-index:4;bottom:42px;inset-inline-start:44px;display:flex;align-items:center;gap:14px;font-size:15px;font-weight:700;text-shadow:0 2px 10px rgba(0,0,0,.8)}
+.spot-count i{width:56px;height:1px;background:rgba(255,255,255,.4)}
+.spot-count span{color:rgba(242,238,238,.65)}
+.spot-thumbs{position:absolute;z-index:4;bottom:30px;inset-inline-end:44px;display:flex;gap:14px}
+.spot-thumb{position:relative;width:168px;padding:0;border:0;background:none;color:var(--text);text-align:start;cursor:pointer;opacity:.82;transition:opacity var(--t),transform var(--t)}
+.spot-thumb:hover{opacity:1;transform:translateY(-3px)}
+.spot-thumb.on{opacity:1}
+.spot-thumb-art{position:relative;display:block;aspect-ratio:16/9;border-radius:12px;overflow:hidden;background:var(--card)}
+.spot-thumb.on .spot-thumb-art{outline:2px solid var(--red);outline-offset:0}
+.spot-thumb-art .art-ph{padding:10px}
+.spot-thumb-art .art-ph b{font-size:12px}
+.spot-thumb-art .art-ph small{display:none}
+.spot-thumb-t{display:block;margin-top:8px;font-size:13px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;text-shadow:0 2px 8px rgba(0,0,0,.8)}
+.spot-thumb-bar{position:absolute;inset-inline:10px;bottom:32px;height:3px;border-radius:3px;background:rgba(255,255,255,.25);overflow:hidden;opacity:0}
+.spot-thumb.on .spot-thumb-bar{opacity:1}
+.spot-thumb-bar i{display:block;height:100%;width:0;background:var(--red);border-radius:3px}
+.spot-thumb.on .spot-thumb-bar i{animation:spotbar 7s linear forwards}
+@keyframes spotbar{from{width:0}to{width:100%}}
+.reduce .spot-thumb.on .spot-thumb-bar i{animation:none;width:100%}
+/* rails: plain big heading + arrows, landscape continue cards */
+.rh{margin:34px 0 16px}
+.rh h2{font-size:22px;padding-inline-start:0}
+.rh h2::before{display:none}
+.lc{width:320px}
+.lc .poster{border-radius:14px}
+.lc .cap b{font-size:15px}
+.dwrap{margin-top:-96px}
+@media(max-width:1180px){.spot-thumb{width:132px}.spot-hero .sc{width:min(600px,72%)}}
+@media(max-width:860px){.spot-thumbs{display:none}.spot-hero .sc{width:94%;padding-inline:24px;padding-bottom:96px}.spot-count{inset-inline-start:24px;bottom:34px}#top .sbar{width:min(320px,44vw)}}

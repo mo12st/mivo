@@ -655,3 +655,17 @@ isolation, demotion/recovery, fast-unstable vs slow-stable,
 network-aware recording, decay/pruning, migration, tier plan).
 No warm-start timing claim until `ttff` lines from a real machine
 compare cold vs warm.
+
+## v1.5.1 — design mockup applied
+
+His design screenshot applied to the shell and Home: inset rounded
+sidebar/content panels on a darker shell, labeled nav with an
+outlined active pill, MIVO lockup, profile at the sidebar foot
+(as in the mockup), search pill floating over a full-bleed hero,
+FEATURED + `#n today` badges, pill Watch/Details actions with a
+circular add-to-list, hero thumbnail strip (active outline +
+progress bar) with an `01 — 0n` counter replacing the dots, plain
+rail headings with arrows, and landscape Continue Watching cards
+with a kind/episode badge. No feature removed: Animation/Taste
+nav entries, hover actions, and carousel rotation/pause behavior
+are unchanged; thumbnails reuse the same `data-a="spot"` switch.

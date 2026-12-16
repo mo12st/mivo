@@ -1665,29 +1665,29 @@ const ratingNum = (i) => parseFloat(i.rating) || 0;
 const NAV = [["home","home"],["discover","compass"],["movies","film"],["tv","tv"],["anime","spark"],["animation","layers"],["library","library"],["history","clock"],["taste","dna"],["downloads","download"]];
 function renderSide() {
   const c = settings.collapsed;
+  const g = googleAccount();
+  const profName = g?.name || t("guest");
   const item = ([k, i]) => { const active = k === "downloads" ? downloadsList.filter((d) => d.status === "downloading" || d.status === "queued").length : 0;
     return `<button class="ni ${view === k ? "on" : ""}" data-a="nav" data-to="${k}" ${c ? `data-tip="${esc(t(k))}"` : ""}>${ic(i)}<span class="lbl">${t(k)}</span>${active ? `<span class="cnt">${active}</span>` : ""}</button>`; };
   $("#side").innerHTML = `
-    <div class="brand" aria-label="Mivo"><img class="brand-gem" src="logo-${accentKey()}.png" alt=""><span class="wordmark">m<span class="wm-i">i</span>vo</span></div>
+    <div class="brand" aria-label="Mivo"><img class="brand-gem" src="logo-${accentKey()}.png" alt=""><span class="wordmark">MIVO</span></div>
     <nav class="nav">${NAV.map(item).join("")}</nav>
     <div class="sp"></div>
-    <nav class="nav">${[["extensions","puzzle"],["settings","settings"]].map(item).join("")}</nav>`;
+    <nav class="nav">${[["extensions","puzzle"],["settings","settings"]].map(item).join("")}</nav>
+    <button class="prof-side ${view === "profile" ? "on" : ""}" data-a="prof" title="${esc(t("profile"))}" aria-label="${esc(t("profile"))}">
+      <span class="av">${g?.picture ? `<img src="${esc(g.picture)}" alt="" referrerpolicy="no-referrer">` : esc(profName.trim().charAt(0).toUpperCase() || "G")}</span>
+      <span class="prof-bar-t"><b>${esc(profName)}</b><small>${esc(g?.email || t("localProfile"))}</small></span>
+    </button>`;
   $("#app").classList.toggle("collapsed", c);
 }
 function renderTop() {
-  const g = googleAccount();
-  const profName = g?.name || t("guest");
   $("#top").innerHTML = `
     <button class="ib" data-a="sidebar" aria-label="Toggle sidebar">${ic("side")}</button>
     <button class="ib" data-a="back" aria-label="${t("back")}" title="${t("back")}" ${navStack.length ? "" : "disabled"}><span class="flip">${ic("chevL")}</span></button>
     <div class="sbar">${ic("search")}<input id="tsearch" placeholder="${esc(t("searchPh"))}" autocomplete="off" aria-label="${t("discover")}"><kbd>Ctrl K</kbd>
       <div class="suggest" id="tsuggest" hidden></div></div>
     <div class="sp" style="flex:1"></div>
-    <button class="ib" data-a="keys" aria-label="${t("shortcuts")}">${ic("keys")}</button>
-    <button class="prof-bar ${view === "profile" ? "on" : ""}" data-a="prof" title="${esc(t("profile"))}" aria-label="${esc(t("profile"))}">
-      <span class="av">${g?.picture ? `<img src="${esc(g.picture)}" alt="" referrerpolicy="no-referrer">` : esc(profName.trim().charAt(0).toUpperCase() || "G")}</span>
-      <span class="prof-bar-t"><b>${esc(profName)}</b><small>${esc(g?.email || t("localProfile"))}</small></span>
-    </button>`;
+    <button class="ib" data-a="keys" aria-label="${t("shortcuts")}">${ic("keys")}</button>`;
   const inp = $("#tsearch");
   // Live suggestions from everything already on this PC (catalog +
   // lists + history): typing shows real titles instantly, Enter
@@ -2145,7 +2145,7 @@ function syncToggleButtons(action, id, active) {
     b.classList.toggle("on", active);
     b.setAttribute("aria-pressed", String(active));
     if (action === "wl") {
-      const labelled = b.classList.contains("btn");
+      const labelled = b.classList.contains("btn") && !b.classList.contains("icon-only");
       b.innerHTML = ic(active ? "check" : "plus") + (labelled ? (active ? t("inLib") : t("addLib")) : "");
       if (!labelled) b.setAttribute("aria-label", active ? t("inLib") : t("addLib"));
     }
@@ -2185,7 +2185,7 @@ function dropCards(id) {
     }
   });
 }
-function card(i, matchPct) {
+function card(i, matchPct, o = {}) {
   // Only a real matchFor score (52..99) may show; anything else
   // (e.g. an array index leaking in via .map(card)) is hidden.
   if (!(matchPct >= 52 && matchPct <= 99)) matchPct = 0;
@@ -2195,8 +2195,10 @@ function card(i, matchPct) {
   if (se && prog?.label
       && !normEpLabel(prog.label).startsWith(`S${se.season} `)) prog = null;
   const seAttr = se ? ` data-season="${se.season}"` : "";
-  return `<div class="mc" tabindex="0" data-a="open" data-id="${esc(i.id)}" data-type="${esc(i.media_type)}"${seAttr}>
-    <div class="poster">${art(i)}${se ? `<span class="season-bdg">${esc(t("season")(se.season))}</span>` : ""}${matchPct ? `<span class="match-bdg">${t("matchPct")(matchPct)}</span>` : ""}${inWatched(i.id) ? `<span class="watched-bdg">${ic("eye")}${t("watchedList")}</span>` : ""}<div class="po"><div class="top">${notIntBtn(i)}${watchedBtn(i)}</div>
+  const land = !!o.landscape;
+  const landBdg = land ? `<span class="bdg">${esc(prog?.label ? prog.label.replace(/\s*·.*$/, "") : kindLabel(i))}</span>` : "";
+  return `<div class="mc${land ? " lc" : ""}" tabindex="0" data-a="open" data-id="${esc(i.id)}" data-type="${esc(i.media_type)}"${seAttr}>
+    <div class="poster">${art(i, land)}${landBdg}${se ? `<span class="season-bdg">${esc(t("season")(se.season))}</span>` : ""}${matchPct ? `<span class="match-bdg">${t("matchPct")(matchPct)}</span>` : ""}${inWatched(i.id) ? `<span class="watched-bdg">${ic("eye")}${t("watchedList")}</span>` : ""}<div class="po"><div class="top">${notIntBtn(i)}${watchedBtn(i)}</div>
       <div class="mid"><button class="rb" data-a="watch" data-id="${esc(i.id)}"${seAttr} aria-label="${t("watchNow")}">${ic("play")}</button></div>
       <div class="bot"><div class="bmeta">${i.rating ? `${ic("star","f")}${esc(i.rating)}` : ""}<span>${esc(i.year || "")}</span></div>
       <div class="acts"><button class="btn p sm" data-a="watch" data-id="${esc(i.id)}"${seAttr}>${ic("play")}${t("play")}</button><button class="btn s sm ${inList(i.id) ? "on" : ""}" data-a="wl" data-id="${esc(i.id)}" aria-pressed="${inList(i.id)}">${ic(inList(i.id) ? "check" : "plus")}${inList(i.id) ? t("inLib") : t("addLib")}</button></div></div></div>${progressBar(prog)}</div>
@@ -2237,7 +2239,7 @@ function Carousel(title, items, o = {}) {
     ${o.all ? `<button class="btn g sm" data-a="nav" data-to="${o.all}"${o.cat ? ` data-cat="${o.cat}"` : ""}${o.genre ? ` data-genre="${esc(o.genre)}"` : ""}>${t("seeAll")}</button>` : ""}
     <button class="ib" data-a="car" data-d="-1" aria-label="Previous"><span class="flip">${ic("chevL")}</span></button>
     <button class="ib" data-a="car" data-d="1" aria-label="Next"><span class="flip">${ic("chevR")}</span></button></div></div>
-    <div class="car"${o.rail ? ` data-rail="${o.rail}"` : ""}>${items.map((i) => card(i, o.match?.get(i.id))).join("")}</div></section>`;
+    <div class="car"${o.rail ? ` data-rail="${o.rail}"` : ""}>${items.map((i) => card(i, o.match?.get(i.id), o)).join("")}</div></section>`;
 }
 const Empty = (icon, h, p, btn = "") => `<div class="es"><div class="ei">${ic(icon)}</div><h3>${esc(h)}</h3><p>${esc(p)}</p>${btn}</div>`;
 let lastToast = { msg: "", at: 0 };
@@ -2713,7 +2715,7 @@ function vHome() {
   // image-only): logo artwork or big title, meta, overview and big
   // Watch / Details / Library buttons. Clicking the image itself
   // still opens details; dots switch slides.
-  const html = spot.length ? `<section class="spot spot-hero" id="spot" aria-roledescription="carousel">${spot.map((i, k) => `<div class="slide${k === spIdx ? " on" : ""}" aria-hidden="${k !== spIdx}"><button class="spot-img" data-a="open" data-id="${esc(i.id)}" data-type="${esc(i.media_type)}" aria-label="${esc(i.title)}" tabindex="${k === spIdx ? 0 : -1}">${art(i, true, k === spIdx, k !== spIdx)}</button><div class="shade"></div><div class="sc"><div class="tagrow"><span class="tag">${t("featured")}</span><span>${kindLabel(i)}</span></div>${titleLogoHtml(i, k === spIdx)}${meta(i)}${i.overview ? `<p>${esc(i.overview)}</p>` : ""}<div class="acts"><button class="btn p lg" data-a="watch" data-id="${esc(i.id)}">${ic("play")}${t("watchNow")}</button><button class="btn s lg" data-a="open" data-id="${esc(i.id)}" data-type="${esc(i.media_type)}">${ic("info")}${t("moreDetails")}</button><button class="btn s lg ${inList(i.id) ? "on" : ""}" data-a="wl" data-id="${esc(i.id)}" aria-pressed="${inList(i.id)}">${ic(inList(i.id) ? "check" : "plus")}${inList(i.id) ? t("inLib") : t("addLib")}</button></div></div></div>`).join("")}${spot.length > 1 ? `<div class="dots">${spot.map((i, k) => `<button data-a="spot" data-i="${k}" class="${k === spIdx ? "on" : ""}" aria-label="${esc(i.title)}"${k === spIdx ? ' aria-current="true"' : ""}></button>`).join("")}</div>` : ""}</section>` : "";
+  const html = spot.length ? `<section class="spot spot-hero" id="spot" aria-roledescription="carousel">${spot.map((i, k) => `<div class="slide${k === spIdx ? " on" : ""}" aria-hidden="${k !== spIdx}"><button class="spot-img" data-a="open" data-id="${esc(i.id)}" data-type="${esc(i.media_type)}" aria-label="${esc(i.title)}" tabindex="${k === spIdx ? 0 : -1}">${art(i, true, k === spIdx, k !== spIdx)}</button><div class="shade"></div><div class="sc"><div class="tagrow"><span class="tag">${t("featured")}</span><span class="rank-bdg">${ic("spark")}#${k + 1} ${t("today").toLowerCase()}</span><span class="kind-tag">${kindLabel(i)}</span></div>${titleLogoHtml(i, k === spIdx)}${meta(i)}${i.overview ? `<p>${esc(i.overview)}</p>` : ""}<div class="acts"><button class="btn p lg" data-a="watch" data-id="${esc(i.id)}">${ic("play")}${t("watchNow")}</button><button class="btn s lg" data-a="open" data-id="${esc(i.id)}" data-type="${esc(i.media_type)}">${ic("info")}${t("moreDetails")}</button><button class="btn s lg icon-only ${inList(i.id) ? "on" : ""}" data-a="wl" data-id="${esc(i.id)}" aria-pressed="${inList(i.id)}" aria-label="${inList(i.id) ? t("inLib") : t("addLib")}" title="${inList(i.id) ? t("inLib") : t("addLib")}">${ic(inList(i.id) ? "check" : "plus")}</button></div></div></div>`).join("")}${spot.length > 1 ? `<div class="spot-count" aria-hidden="true"><b>${String(spIdx + 1).padStart(2, "0")}</b><i></i><span>${String(spot.length).padStart(2, "0")}</span></div><div class="spot-thumbs">${spot.map((i, k) => `<button data-a="spot" data-i="${k}" class="spot-thumb${k === spIdx ? " on" : ""}" aria-label="${esc(i.title)}"${k === spIdx ? ' aria-current="true"' : ""}><span class="spot-thumb-art">${art(i, true, false, true)}</span><span class="spot-thumb-t">${esc(settings.lang === "ar" && i.ar_title ? i.ar_title : i.title)}</span><span class="spot-thumb-bar"><i></i></span></button>`).join("")}</div>` : ""}</section>` : "";
   // Personalized rows (affinity/picks/because/wrapped) are NOT built
   // in first paint: v0.6.0 defers them to idle time, chunked with
   // yields, into #home-personal. They were the heaviest synchronous
@@ -2732,7 +2734,7 @@ function vHome() {
     if (out) { railCount++; budget -= cap; }
     return out;
   };
-  const body = add(t("contWatch"), hist, { noExpand: true })
+  const body = add(t("contWatch"), hist, { noExpand: true, landscape: true })
     + (hasSignals ? `<div id="home-personal"></div>` : "")
     + add(t("myList"), myList(), { all: "library", rail: "mylist" })
     + add(t("trending"), byRating, { all: "discover" })
@@ -2864,11 +2866,13 @@ function paintSpot(s) {
       }
     }
   });
-  $$(".dots button", s).forEach((e, k) => {
+  $$(".spot-thumb", s).forEach((e, k) => {
     e.classList.toggle("on", k === spIdx);
     if (k === spIdx) e.setAttribute("aria-current", "true");
     else e.removeAttribute("aria-current");
   });
+  const cnt = s.querySelector(".spot-count b");
+  if (cnt) cnt.textContent = String(spIdx + 1).padStart(2, "0");
 }
 function startSpot() {
   clearInterval(spTimer);
@@ -5338,7 +5342,7 @@ function vProfile() {
     ${statCard(t("dayStreak"), st.streak)}
   </div>`;
   const chars = favChars(), bms = bookmarksList();
-  const lists = Carousel(t("contWatch"), continueWatching(), { all: "library", rail: "continue", noExpand: true })
+  const lists = Carousel(t("contWatch"), continueWatching(), { all: "library", rail: "continue", noExpand: true, landscape: true })
     + Carousel(t("myList"), myList(), { all: "library", rail: "mylist" })
     + Carousel(t("favorites"), favs(), { all: "library", rail: "favorites" })
     + Carousel(t("watchedList"), watchedItems(), { all: "library", rail: "watched", showHidden: true })
