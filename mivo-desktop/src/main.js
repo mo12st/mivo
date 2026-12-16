@@ -380,7 +380,7 @@ const STR = {
     gOrManual:"Or paste the Client ID manually:",
     gAdvanced:"Advanced",gAdvancedBody:"Use your own Google OAuth client instead of the built-in one.",
     loadingMore:"Loading more titles…",endCatalog:"You reached the end of this catalogue.",
-    more:"More",findingBest:"Finding the best quality…",findingProgress:(sec,n)=>`${sec}s · ${n} source${n===1?"":"s"} checked`,diagAttempts:(a,m)=>`attempt ${a}/${m}`,switchingServer:"Switching to another server…",nextServer:"Next server",
+    more:"More",findingBest:"Finding the best quality…",findingProgress:(sec,n,f)=>`${sec}s · ${n} source${n===1?"":"s"} checked${f?` · ${f} found`:""}`,diagAttempts:(a,m)=>`attempt ${a}/${m}`,switchingServer:"Switching to another server…",nextServer:"Next server",
     audioSubs:"Audio & Subtitles",audio:"Audio / Dubbing",subtitles:"Subtitles",dubOriginal:"Original audio",dubArabic:"Arabic dub",dubEnglish:"English dub",
     subOff:"Off",subArabic:"Arabic",subEnglish:"English",subSearch:"Search subtitles online",subNone:"No subtitles found online for this title.",
     subLoaded:"Subtitles loaded",subFail:"Could not load subtitles.",noDubSource:"No source with that dubbing was found; keeping current audio.",
@@ -554,7 +554,7 @@ const STR = {
     gOrManual:"أو الصق الـClient ID يدويًا:",
     gAdvanced:"إعدادات متقدمة",gAdvancedBody:"استخدم OAuth client بتاعك بدل المدمج في التطبيق.",
     loadingMore:"جارٍ تحميل عناوين أكتر…",endCatalog:"وصلت لنهاية الكتالوج ده.",
-    more:"المزيد",findingBest:"جارٍ البحث عن أفضل جودة…",findingProgress:(sec,n)=>`${sec} ث · فحصنا ${n} مصدر`,diagAttempts:(a,m)=>`محاولة ${a}/${m}`,switchingServer:"جارٍ التحويل لسيرفر تاني…",nextServer:"السيرفر التالي",
+    more:"المزيد",findingBest:"جارٍ البحث عن أفضل جودة…",findingProgress:(sec,n,f)=>`${sec} ث · فحصنا ${n} مصدر${f?` · لقينا ${f}`:""}`,diagAttempts:(a,m)=>`محاولة ${a}/${m}`,switchingServer:"جارٍ التحويل لسيرفر تاني…",nextServer:"السيرفر التالي",
     audioSubs:"الصوت والترجمة",audio:"الصوت / الدبلجة",subtitles:"الترجمة",dubOriginal:"الصوت الأصلي",dubArabic:"دبلجة عربي",dubEnglish:"دبلجة إنجليزي",
     subOff:"إيقاف",subArabic:"عربي",subEnglish:"إنجليزي",subSearch:"ابحث عن ترجمة على النت",subNone:"لا توجد ترجمة على النت للعنوان ده.",
     subLoaded:"اتحمّلت الترجمة",subFail:"مقدرناش نحمّل الترجمة.",noDubSource:"ملقيناش مصدر بالدبلجة دي؛ هنكمل بالصوت الحالي.",
@@ -3158,10 +3158,9 @@ function setupSpy() {
       tabs.forEach((b) => b.classList.toggle("on", b.dataset.t === cur));
     }
     if (parallax) {
-      // Backdrop drifts at ~30% of scroll speed, capped to its bleed
-      // area; transform-only, so no layout/paint cost per frame.
+      // No translate drift: the bleed area it needed cropped the
+      // top of the banner art (heads cut off). Fade only.
       const y = Math.min(v.scrollTop, backBox.offsetHeight);
-      back.style.transform = `translateY(${Math.min(y * 0.3, backBox.offsetHeight * 0.15).toFixed(1)}px)`;
       backBox.style.opacity = String(1 - Math.min(0.35, y / (backBox.offsetHeight * 2.4)));
     }
   };
@@ -3615,6 +3614,8 @@ function malPaint(item, d) {
      d.season && d.year ? `${d.season} ${d.year}` : d.year].filter(Boolean).join(" · ") || null,
     d.anilistScore ? `${t("anilistScore")} ${d.anilistScore}%` : null,
   ].filter(Boolean);
+  box.title = [d.score != null ? `${t("malScore")} ${d.score.toFixed(2)}/10` : t("malScoreNa"),
+    ...stats].join(" · ");
   box.innerHTML = `<span class="ext-top"><span class="mal-badge">MAL</span>
       <span class="ext-go">${ic("globe")}</span></span>
     <span class="ext-score">${d.score != null
@@ -3625,9 +3626,9 @@ function malPaint(item, d) {
       ? `${t("malScore")}${d.scoredBy ? " " + t("malScoredBy")(malFmt(d.scoredBy)) : ""}`
       : t("malScoreNa")}${stats.length ? " · " + stats.map(esc).join(" · ") : ""}</span>
     <span class="mal-acts">
-      <button class="btn s sm" data-a="ext-open" data-url="${esc(d.url)}">${ic("globe")}${t("malOpen")}</button>
+      <button class="btn s sm" data-a="ext-open" data-url="${esc(d.url)}" title="${esc(t("malOpen"))}">${ic("globe")}${t("malOpen")}</button>
       <button class="btn g sm" data-a="ext-open"
-        data-url="https://myanimelist.net/ownlist/anime/add?selected_series_id=${d.malId}">${ic("plus")}${t("malAdd")}</button>
+        data-url="https://myanimelist.net/ownlist/anime/add?selected_series_id=${d.malId}" title="${esc(t("malAdd"))}">${ic("plus")}${t("malAdd")}</button>
     </span>`;
 }
 async function loadMalBox() {
@@ -4134,8 +4135,8 @@ function vSeasonPage() {
         ${statusSelectHtml(item)}
         <button class="btn s lg" data-a="dl-season">${ic("download")}${t("dlSeasonBtn")}</button>
         <button class="rb ${inFavs(item.id) ? "on" : ""}" style="width:52px;height:52px;background:rgba(255,255,255,.09)" data-a="fav" data-id="${esc(item.id)}" aria-label="${t("favorite")}" aria-pressed="${inFavs(item.id)}">${ic("heart")}</button>
-        </div>
         ${extRatingsHtml(item)}
+        </div>
       </div></div>
     <div class="sec" id="sec-ep"><h3>${t("episodes")}
       <span style="display:flex;gap:6px;align-items:center">
@@ -4435,8 +4436,8 @@ async function vDetails(id, mediaType) {
       <div class="acts sub">
       ${statusSelectHtml(item)}
       <button class="btn s ${inFavs(id) ? "on" : ""}" data-a="fav" data-id="${esc(id)}" aria-pressed="${inFavs(id)}">${ic("heart")}${t("favorite")}</button>
-      </div>
       ${extRatingsHtml(item)}
+      </div>
       ${inProg ? `<div class="dprog">${progressBar(inProg, "wide")}<small>${t("resume")}${inProg.label ? " · " + esc(inProg.label) : ""} · ${fmtTime(inProg.pos)}${inProg.dur ? " / " + fmtTime(inProg.dur) + " · " + t("timeLeft")(fmtTime(Math.max(0, inProg.dur - inProg.pos))) : ""}</small></div>` : ""}
       </div></div>
     <div class="dbody">
@@ -6456,11 +6457,18 @@ function collectCandidates(item, episode, opts = {}) {
   const key = workKey(item, episode);
   const existing = inflightCandidates.get(key);
   if (existing) {
-    if (opts.onProgress) existing.run.onProgress = opts.onProgress;
+    if (opts.onProgress) {
+      existing.run.onProgress = opts.onProgress;
+      // Play pressed mid-prefetch: the hunt gets a fair window
+      // from the press, not whatever was left of the prefetch cap
+      // (screenshot: 24.0s · 0 sources, seconds from giving up).
+      existing.run.playDeadlineAt = Date.now() + 25000;
+    }
     return existing.promise;
   }
   const run = { key, status: new Map(), done: false,
-    startedAt: Date.now(), onProgress: opts.onProgress || null };
+    startedAt: Date.now(), onProgress: opts.onProgress || null,
+    playDeadlineAt: opts.onProgress ? Date.now() + 30000 : null };
   const promise = collectCandidatesInner(item, episode, run, opts)
     .finally(() => inflightCandidates.delete(key));
   inflightCandidates.set(key, { promise, run });
@@ -6492,24 +6500,33 @@ async function collectCandidatesInner(item, episode, run, opts = {}) {
   const norm = (x) => x.toLowerCase().replace(/[^a-z0-9 ]/g, " ").split(/\s+/).filter(Boolean);
   const want = norm(item.title);
   const clean = item.title.replace(/['’:.\-]/g, " ").replace(/\s+/g, " ").trim();
-  // Dub queries FIRST: they used to run 4th+, after the page cap
-  // (seenPages) was already filled by the plain queries, so the
-  // مدبلج/dubbed pages were never even opened — that is why dubs
-  // were "not found" among hundreds of servers.
-  const queries = [...new Set([
+  const dubChosen = (opts.dubLang || settings.dubLang) !== "original";
+  const altTitles = [item.romajiTitle, item.nativeTitle]
+    .filter((x) => x && x !== item.title);
+  const plainQueries = [
+    episode ? `${item.title} ${episode.season} ${episode.episode}` : `${item.title} ${item.year || ""}`.trim(),
+    clean,
+    ...altTitles.map((x) => episode ? `${x} ${episode.episode}` : x),
+    want.slice(0, 4).join(" "),
+  ];
+  const dubQueries = [
     `${clean} مدبلج`, `${clean} dubbed`,
-    // Targeted dub hunt: the exact language the user picked gets
-    // its own queries (English + native name + dub word) on every
-    // provider and plugin, not just the generic مدبلج/dubbed pair.
     ...(() => { const dl = opts.dubLang || settings.dubLang;
       if (!dl || dl === "original") return [];
       const L = LANGS.find((l) => l[0] === dl);
       return [`${clean} ${L?.[1] || dl} dub`, `${clean} ${L?.[2] || ""} dub`,
         dl === "ar" ? `${clean} مدبلج عربي` : `${clean} ${dl} dubbed`];
     })(),
-    episode ? `${item.title} ${episode.season} ${episode.episode}` : `${item.title} ${item.year || ""}`.trim(),
-    clean, want.slice(0, 3).join(" "),
-  ].filter(Boolean))];
+  ];
+  // Dub queries first ONLY when a dub is actually chosen. They used
+  // to run first unconditionally, so with Original audio every
+  // provider burned two search timeouts on مدبلج/dubbed before the
+  // plain episode query — 24s with zero sources (his screenshot).
+  // With Original, plain/episode/romaji queries go first and the
+  // dub hunt continues behind playback for the panel.
+  const queries = [...new Set(
+    (dubChosen ? [...dubQueries, ...plainQueries]
+               : [...plainQueries, ...dubQueries]).filter(Boolean))];
   // Best page + dub-labelled pages + runner-up: taking only the top
   // search result is exactly how dub copies were missed.
   const pickResults = (scored, seenPages) => {
@@ -6527,8 +6544,9 @@ async function collectCandidatesInner(item, episode, run, opts = {}) {
     // wrong year and stray sequel numbers are penalized, so the
     // hunt opens the right work's page first on every server.
     const score = ORCH?.titleMatchScore
-      ? ORCH.titleMatchScore(item.title, r.title,
-          { year: item.year, season: episode?.season, episode: episode?.episode })
+      ? Math.max(...[item.title, ...altTitles].map((tt) =>
+          ORCH.titleMatchScore(tt, r.title,
+            { year: item.year, season: episode?.season, episode: episode?.episode })))
       : want.filter((w) => norm(r.title).includes(w)).length * 3;
     return { r, score };
   }).filter((x) => x.score >= 4).sort((a, b) => b.score - a.score);
@@ -6638,13 +6656,14 @@ async function collectCandidatesInner(item, episode, run, opts = {}) {
       try {
         const baseQ = episode ? `${clean} ${episode.season} ${episode.episode}` : clean;
         const wantDub = opts.dubLang || settings.dubLang;
-        const extQueries = [
+        const extDubQ = [
           ...(ext.language === "ar" || wantDub === "ar" ? [`${clean} مدبلج`]
             : ext.language === "en" || ext.language === wantDub
               ? [`${clean} dubbed`] : []),
           ...(wantDub && wantDub !== "original" && ext.language === wantDub
-            ? [`${clean} ${LANGS.find((l) => l[0] === wantDub)?.[1] || wantDub} dub`] : []),
-          baseQ];
+            ? [`${clean} ${LANGS.find((l) => l[0] === wantDub)?.[1] || wantDub} dub`] : [])];
+        const extQueries = wantDub && wantDub !== "original"
+          ? [...extDubQ, baseQ] : [baseQ, ...extDubQ];
         const seenPages = new Set();
         for (const q of extQueries) {
           if (seenPages.size >= 4 || (found && dubFound)) break;
@@ -6772,9 +6791,13 @@ async function collectCandidatesInner(item, episode, run, opts = {}) {
   // then start anyway and keep hunting in the background — the
   // player switches seamlessly when the dub lands.
   const dubPref = settings.dubLang !== "original" ? settings.dubLang : null;
-  while (!settled && Date.now() - t0 < (out.length ? (dubPref ? 14000 : 12000) : 30000)) {
+  const huntCap = () => out.length ? (dubPref ? 14000 : 12000)
+    : Math.max(30000, (run.playDeadlineAt || 0) - t0);
+  while (!settled && Date.now() - t0 < huntCap()) {
     const el = Date.now() - t0;
-    run.onProgress?.(el, new Set(out.map((c) => c.url)).size);
+    const checked = [...run.status.values()]
+      .filter((e) => !["queued", "searching", "no-domain"].includes(e.state)).length;
+    run.onProgress?.(el, checked, new Set(out.map((c) => c.url)).size);
     const dubReady = !dubPref || out.some((c) => dubMatch(c, dubPref));
     if (dubReady && remembered && out.some((c) => c.url === remembered)) break;
     // Near-instant start (YouTube-like): the first good direct
@@ -7107,9 +7130,9 @@ async function autoPlay(item, episode = null, opts = {}) {
       <div><h4>${esc(item.title)}${episode ? " · " + esc(epLabelOf(episode, item)) : ""}</h4></div>
     </div>`;
   syncWatchRect();
-  const onProgress = (ms, n) => {
+  const onProgress = (ms, n, f) => {
     const box = $("#find-progress");
-    if (box) box.textContent = t("findingProgress")((ms / 1000).toFixed(1), n);
+    if (box) box.textContent = t("findingProgress")((ms / 1000).toFixed(1), n, f);
   };
   const candidates = invoke ? await collectCandidates(item, episode, { onProgress }) : [];
   if (gen !== autoPlayGen) return; // closed or superseded mid-hunt

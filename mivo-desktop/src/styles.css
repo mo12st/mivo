@@ -1116,3 +1116,25 @@ img.deferred-art{background:transparent}
 .dl-opt-tx{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}
 .dl-opt-tx small{color:var(--muted)}
 .dl-opt-size{font-weight:800;white-space:nowrap}
+
+/* v1.2.8: rating cards were huge blocks under the actions eating
+   a full row (visual clutter, empty right side). They are now
+   compact chips in the actions row itself, pushed to the empty
+   inline-end: badge + score only, stats on hover (title), MAL
+   open/add as icon buttons. Banner: the parallax bleed
+   (inset:-16%) pushed the top of the art above the banner, so
+   heads were cropped wrong; art now fills the banner exactly
+   and focal position favours the top. */
+.dinfo .ext-row,.season-info .ext-row{display:inline-flex;flex-wrap:wrap;gap:8px;margin-inline-start:auto;margin-top:0}
+.dinfo .ext-card,.season-info .ext-card{flex:none;height:44px;flex-direction:row;align-items:center;gap:8px;padding:6px 12px;border-radius:12px}
+.ext-card .ext-bar,.ext-card .ext-sub{display:none}
+.ext-card .ext-top{gap:6px}
+.ext-card .ext-go svg{width:14px;height:14px}
+.ext-card .ext-score{font-size:18px;gap:5px}
+.ext-card .ext-score svg{width:17px;height:17px}
+.ext-card .ext-score small{font-size:11px}
+.ext-card .mal-acts{margin:0;gap:6px;flex-wrap:nowrap}
+.ext-card .mal-acts .btn{height:32px;padding:0 8px;font-size:0;gap:0;border-radius:9px}
+.ext-card .mal-acts .btn svg{width:16px;height:16px}
+.dback-in{inset:0;will-change:auto}
+.dback img.bg{object-position:center 15%}
