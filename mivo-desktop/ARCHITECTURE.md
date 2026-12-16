@@ -669,3 +669,44 @@ rail headings with arrows, and landscape Continue Watching cards
 with a kind/episode badge. No feature removed: Animation/Taste
 nav entries, hover actions, and carousel rotation/pause behavior
 are unchanged; thumbnails reuse the same `data-a="spot"` switch.
+
+## v1.5.2 — adult content filter
+
+One persistent app-wide content filter, enabled by default, with its
+toggle in Settings → Privacy & Security. The pure classifier lives in
+`orchestrator.js` (`adultContentReason`, `isAdultContent`,
+`filterAdultContent`, `isAdultPlugin`, `isAdultCandidate`) and uses
+strong metadata signals only: explicit adult flags, exact categories
+such as IMDb genre `Adult`, AniList `isAdult`, Jikan explicit genres /
+`Rx - Hentai`, NC-17/X/R18 certifications, and CloudStream plugin
+`tvTypes: ["NSFW"]`. Ordinary R/TV-MA/18+ works, erotic thrillers
+without an explicit adult category, works whose overview merely
+discusses pornography, and the `xXx` franchise are not hidden.
+
+Raw catalog/library/cache data is preserved and filtered dynamically
+at consumption, so turning the filter on applies immediately and
+turning it off restores held/stored content without deleting it.
+Curated AniList discovery/seasonal/genre rails remain non-adult even
+with the filter off; adult anime can still surface through search and
+the general catalog when the user explicitly disables the filter.
+Coverage includes Home hero/rails, Discover/Movies/TV/Anime/Animation,
+genre chips, catalog and instant search, Continue Watching, Library
+lists, History, Profile, Taste DNA, Cinema Wrapped, bookmarks,
+favorite characters, recommendations/More Like This/related and
+studio/person works, anime discovery/airing/new episodes, artwork and
+source prefetch, Details/season/trailer guards, playback/download
+guards, candidate/provider results, extensions/repositories/user
+sources, new-episode notifications, and download list/toasts. Rust
+preserves `adult`/`isAdult`/`age_rating`/`tags` for Cinemeta, AniList,
+and Jikan fallback data; new downloads stamp `adult` on the record.
+
+Honest limits: classification depends on provider metadata, so a work
+with no explicit adult signal anywhere can still slip through until a
+richer copy/details response classifies it. Old download records made
+before v1.5.2 carry no classification; they are hidden when the known
+catalog item is adult, but an otherwise unknown old download remains
+visible because the user explicitly downloaded it and the record alone
+cannot prove its classification. Stored adult plugins from before
+`tvTypes` was preserved may need one repository refresh for the
+strongest signal, though explicit names/descriptions are filtered
+immediately. Tests: `tests/content-filter.test.js`.

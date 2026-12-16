@@ -141,7 +141,16 @@ function cinemetaItem(v) {
       released: _str(e.released) || _str(e.firstAired), rating: _str(e.rating) };
   }).sort((a, b) => a.season - b.season || a.episode - b.episode);
   const genres = _strList(v.genre).length ? _strList(v.genre) : _strList(v.genres);
-  return { id, title, year: _str(v.year), media_type,
+  const tags = [..._strList(v.tags), ..._strList(v.keywords)];
+  const age_rating = _str(v.certification) || _str(v.ageRating)
+    || _str(v.contentRating) || _str(v.age_rating);
+  const adult = v.adult === true || v.isAdult === true
+    || v.behaviorHints?.adult === true
+    || genres.some((g) => /^(adult|porn|pornographic|hentai|nsfw|xxx)$/i.test(g.trim()))
+    || tags.some((g) => /^(adult|porn|pornographic|hentai|nsfw|xxx)$/i.test(g.trim()))
+    || /^(nc-17|x|xxx|rx - hentai|r18)$/i.test(age_rating || "");
+  return { id, title, year: _str(v.year), media_type, adult,
+    isAdult: adult, age_rating, tags,
     kind: media_type === "series" ? "Series" : "Movie",
     rating: _str(v.imdbRating), overview: _str(v.description),
     poster_url: _str(v.poster), backdrop_url: _str(v.background),
@@ -180,16 +189,24 @@ const catalogUrl = ({ mediaType, genre, skip, search }) => {
 const _pageCache = new Map(), _detailsCache = new Map();
 async function catalogPage(args, noFallback) {
   const url = catalogUrl(args);
-  if (_pageCache.has(url)) return _pageCache.get(url);
+  // Cache stays raw so toggling the content filter applies instantly
+  // in both directions; callers get the filtered view unless they
+  // explicitly need raw page size for pagination bookkeeping.
+  if (_pageCache.has(url)) {
+    const cached = _pageCache.get(url);
+    return args.raw ? cached : filterContent(cached);
+  }
   try {
     const data = await fetchJsonLogged(url, `page ${args.mediaType}/${args.genre || args.search || "top"}/${args.skip || 0}`);
     const items = (data.metas || []).map(cinemetaItem).filter((i) => i?.poster_url);
     _pageCache.set(url, items);
-    return items;
+    return args.raw ? items : filterContent(items);
   } catch (e) {
     if (!invoke || noFallback) throw e;
     phaseLog("fetch page rust-fallback");
-    return invoke("get_catalog_page", args);
+    const { raw, ...rustArgs } = args;
+    const items = await invoke("get_catalog_page", rustArgs);
+    return raw ? items : filterContent(items);
   }
 }
 async function catalogDetails({ id, mediaType }) {
@@ -226,16 +243,22 @@ async function catalogHome(onRail) {
       // The Animation-genre page mixes anime with western cartoons;
       // the Anime rail keeps verified Japanese anime only.
       if (title === "Anime") items = items.filter((i) => isAnime(i));
-      items = items.slice(0, 12);
+      // Keep a raw tail so toggling the filter off restores Home
+      // without a refetch; railItems/vHome filter for display.
+      items = items.slice(0, 24);
       if (items.length) { const rail={ title, items }; rails.push(rail); try{ await onRail?.(rail); }catch{} }
     } catch { /* rail skipped; others may succeed */ }
   }));
   if (!rails.length) {
     if (!invoke) throw new Error("Could not load content. Check your connection and try again.");
     phaseLog("fetch home rust-fallback");
-    return bootTimeout(invoke("get_home"), 5000, "get_home");
+    const rustHome = await bootTimeout(invoke("get_home"), 5000, "get_home");
+    rustHome.hero = allowedContent(rustHome.hero) ? rustHome.hero
+      : (rustHome.rails || []).flatMap((r) => filterContent(r.items || []))
+          .find((i) => i.backdrop_url && i.overview) || null;
+    return rustHome;
   }
-  const hero = rails.flatMap((r) => r.items)
+  const hero = rails.flatMap((r) => filterContent(r.items))
     .find((i) => i.backdrop_url && i.overview) || null;
   phaseLog(`fetch home done rails=${rails.length}`);
   return { hero, rails };
@@ -247,7 +270,11 @@ function anilistItem(m) {
   const isMovie = m.format === "MOVIE";
   const nextEp = m.nextAiringEpisode?.episode || null;
   const epCount = m.episodes || (nextEp > 1 ? nextEp - 1 : 0);
+  const adult = m.isAdult === true
+    || [...(m.genres || []), ...(m.tags || []).map((x) => x?.name)]
+      .some((g) => /^(adult|porn|pornographic|hentai|nsfw|xxx)$/i.test(String(g || "").trim()));
   return { id: "anilist:" + m.id, mal_id: m.idMal || null, title,
+    adult, isAdult: adult,
     year: m.seasonYear ? String(m.seasonYear) : null,
     media_type: isMovie ? "movie" : "series",
     kind: isMovie ? "Movie" : "Series",
@@ -306,12 +333,12 @@ async function anilistRaw(gql, variables, label) {
   } catch (e) { phaseLog("fetch anilist " + label + " failed " + (e?.name || e)); return null; }
   finally { clearTimeout(timer); }
 }
-const ANILIST_FIELDS = "id idMal title { romaji english native } coverImage { extraLarge large } bannerImage season seasonYear averageScore popularity episodes duration format description(asHtml: false) genres tags { name rank } studios(isMain: true) { nodes { name } } source startDate { year month day } trending favourites meanScore status nextAiringEpisode { episode airingAt } trailer { id site }";
+const ANILIST_FIELDS = "id idMal isAdult title { romaji english native } coverImage { extraLarge large } bannerImage season seasonYear averageScore popularity episodes duration format description(asHtml: false) genres tags { name rank } studios(isMain: true) { nodes { name } } source startDate { year month day } trending favourites meanScore status nextAiringEpisode { episode airingAt } trailer { id site }";
 async function anilistSearchJS(q) {
   const media = await anilistFetch(
-    `query ($s: String) { Page(perPage: 12) { media(search: $s, type: ANIME, sort: SEARCH_MATCH) { ${ANILIST_FIELDS} } } }`,
+    `query ($s: String) { Page(perPage: 12) { media(search: $s, type: ANIME${contentFilterOn() ? ", isAdult: false" : ""}, sort: SEARCH_MATCH) { ${ANILIST_FIELDS} } } }`,
     { s: q }, "search");
-  return (media || []).map(anilistItem).filter(Boolean);
+  return filterContent((media || []).map(anilistItem).filter(Boolean));
 }
 // Arabic-insensitive matching: hamza/taa-marbuta/alef-maqsura and
 // diacritics should not decide whether "الفيل الازرق" finds the film.
@@ -333,7 +360,7 @@ async function catalogSearch({ query }) {
   let arHits = [];
   if (/[\u0600-\u06FF]/.test(q)) {
     try {
-      arHits = [...egyptianItems("movie"), ...egyptianItems("series")]
+      arHits = filterContent([...egyptianItems("movie"), ...egyptianItems("series")])
         .filter((i) => titleMatches(i, q));
     } catch { /* list not ready */ }
     if (arHits.length) q = arHits[0].title;
@@ -375,9 +402,10 @@ async function catalogSearch({ query }) {
   // Arabic-name hits first, deduped against remote results.
   for (const i of arHits)
     if (!ranked.some((r) => r.id === i.id)) ranked.unshift(i);
-  if (ranked.length || !invoke) return ranked;
+  const visibleRanked = filterContent(ranked);
+  if (visibleRanked.length || !invoke) return visibleRanked;
   phaseLog("fetch search rust-fallback");
-  return invoke("search_titles", { query: q });
+  return filterContent(await invoke("search_titles", { query: q }));
 }
 
 // ---------- icons (from design) ----------
@@ -545,7 +573,7 @@ const STR = {
     sourceTimeout:"Source timeout",sourceTimeoutBody:"How long each source may take to answer before Mivo moves on. Longer finds more, slower.",prefetchSources:"Prefetch sources",prefetchSourcesBody:"Start searching sources when you open a title, so Play is faster.",
     embedServers:"Built-in servers",embedServersBody:"Generic servers whose video is extracted into the Mivo player. Their own player is never shown.",openExtensions:"Open Extensions",sourcesSummary:(a,b)=>`${a} of ${b} built-in providers enabled`,
     notifyDlDone:"Download finished",notifyDlDoneBody:"Tell me when a download completes.",notifyDlFail:"Download failed",notifyDlFailBody:"Tell me when a download fails.",notifyNewEp:"New episodes",notifyNewEpBody:"Check series in your library for new episodes when Mivo starts.",checkNow:"Check now",newEpFound:(title,ep)=>`New episode: ${title} · ${ep}`,newEpNone:"No new episodes found.",toastSec:"Message duration",toastSecBody:"How long on-screen messages stay visible.",
-    confirmDestructive:"Ask before destructive actions",confirmDestructiveBody:"Show a confirmation before clearing data, deleting downloads or resetting.",
+    confirmDestructive:"Ask before destructive actions",confirmDestructiveBody:"Show a confirmation before clearing data, deleting downloads or resetting.",contentFilter:"Adult content filter",contentFilterBody:"Hide pornographic and explicitly adult titles, extensions and sources everywhere in Mivo. Ordinary mature dramas and thrillers stay visible.",contentFiltered:"Hidden by the adult content filter",contentFilteredBody:"This title is classified as adult content. You can change the filter in Settings → Privacy & Security.",
     clearHistoryData:"Clear history & resume points",clearHistoryDataBody:"Removes history, resume points, watch log, scene bookmarks and learned skip points.",clearDataQ:"Clear this data?",dataCleared:"Data cleared",
     cacheSize:"Local cache",cacheSizeBody:"Source results and remembered servers stored on this PC.",clearCache:"Clear cache",cacheCleared:"Cache cleared",
     candidateCache:"Cache source results",candidateCacheBody:"Reuse found streams for two hours so replaying a title is instant.",rememberSourceSet:"Remember working server",rememberSourceBody:"Prefer the server that played a title last time.",
@@ -724,7 +752,7 @@ const STR = {
     sourceTimeout:"مهلة المصدر",sourceTimeoutBody:"كل مصدر يستنى قد إيه قبل ما ميفو يكمل. الأطول بيلاقي أكتر بس أبطأ.",prefetchSources:"بحث مسبق في المصادر",prefetchSourcesBody:"ابدأ البحث في المصادر لما تفتح عنوان، عشان التشغيل يبقى أسرع.",
     embedServers:"السيرفرات المدمجة",embedServersBody:"سيرفرات عامة بيستخرج منها الفيديو لمشغل ميفو. مشغلها هي عمره ما بيظهر.",openExtensions:"افتح الإضافات",sourcesSummary:(a,b)=>`${a} من ${b} مزود مدمج مفعّل`,
     notifyDlDone:"اكتمال التنزيل",notifyDlDoneBody:"بلغني لما تنزيل يخلص.",notifyDlFail:"فشل التنزيل",notifyDlFailBody:"بلغني لما تنزيل يفشل.",notifyNewEp:"حلقات جديدة",notifyNewEpBody:"دور في مسلسلات مكتبتك على حلقات جديدة لما ميفو يبدأ.",checkNow:"دور دلوقتي",newEpFound:(title,ep)=>`حلقة جديدة: ${title} · ${ep}`,newEpNone:"مفيش حلقات جديدة.",toastSec:"مدة الرسائل",toastSecBody:"الرسائل على الشاشة بتفضل ظاهرة قد إيه.",
-    confirmDestructive:"اسأل قبل الإجراءات الخطيرة",confirmDestructiveBody:"إظهار تأكيد قبل مسح البيانات أو حذف التنزيلات أو إعادة الضبط.",
+    confirmDestructive:"اسأل قبل الإجراءات الخطيرة",confirmDestructiveBody:"إظهار تأكيد قبل مسح البيانات أو حذف التنزيلات أو إعادة الضبط.",contentFilter:"فلتر المحتوى الإباحي",contentFilterBody:"يخفي الأعمال الإباحية والمصنفة للكبار صراحة والإضافات والمصادر الخاصة بها في كل مكان في Mivo. الأعمال الدرامية والإثارة العادية للكبار تفضل ظاهرة.",contentFiltered:"محجوب بفلتر المحتوى الإباحي",contentFilteredBody:"العمل ده مصنف كمحتوى للكبار. تقدر تغير الفلتر من الإعدادات ← الخصوصية والأمان.",
     clearHistoryData:"مسح السجل ونقاط الاستكمال",clearHistoryDataBody:"بيشيل السجل ونقاط الاستكمال وسجل الجلسات والمشاهد المحفوظة ونقاط التخطي المتعلمة.",clearDataQ:"نمسح البيانات دي؟",dataCleared:"اتمسحت البيانات",
     cacheSize:"الكاش المحلي",cacheSizeBody:"نتائج المصادر والسيرفرات المتذكرة المحفوظة على الجهاز ده.",clearCache:"مسح الكاش",cacheCleared:"اتمسح الكاش",
     candidateCache:"تخزين نتائج المصادر",candidateCacheBody:"إعادة استخدام الروابط اللي لقيناها لمدة ساعتين عشان إعادة التشغيل تبقى فورية.",rememberSourceSet:"تذكّر السيرفر الشغال",rememberSourceBody:"فضّل السيرفر اللي شغّل العنوان آخر مرة.",
@@ -818,7 +846,8 @@ const SETTINGS_DEFAULTS = { version: 1, lang: "en", startup: "home", collapsed: 
   historyEnabled: true, resumeEnabled: true, historyLimit: 100, sourceTimeoutSec: 6,
   prefetchSources: true, streamUrl: "", osApiKey: "", notifyDownloadComplete: true,
   notifyDownloadFailed: true, notifyNewEpisodes: false, toastSec: 3,
-  confirmDestructive: true, googleClientId: "", googleClientSecret: "",
+  confirmDestructive: true, contentFilter: true,
+  googleClientId: "", googleClientSecret: "",
   candidateCache: true, rememberSource: true, autoCheckUpdates: true };
 const settings = (() => {
   const t0 = performance.now();
@@ -881,6 +910,67 @@ const isAnime = (i) => ORCH?.isAnimeWork ? ORCH.isAnimeWork(i)
   : isAnimated(i) && /^japan\b/i.test(String(i.country || "").trim());
 const isAnimation = (i) => ORCH?.isAnimationWork ? ORCH.isAnimationWork(i)
   : isAnimated(i) && !isAnime(i);
+// ---------- adult content filter (v1.5.2) ----------
+// One persistent, app-wide gate. Raw catalog/library data is kept so
+// turning the filter off restores it immediately; every surface and
+// action below asks allowedContent/filterContent instead of rolling
+// its own check. Default ON.
+function contentFilterOn() { return settings.contentFilter !== false; }
+function isAdultItem(item) {
+  if (!item) return false;
+  if (ORCH?.isAdultContent) return ORCH.isAdultContent(item);
+  if (item.adult === true || item.isAdult === true) return true;
+  return [...(item.genres || []), ...(item.tags || [])]
+    .some((g) => /^(adult|porn|pornographic|hentai|nsfw|xxx)$/i
+      .test(String(g || "").trim()));
+}
+function allowedContent(item) {
+  return !contentFilterOn() || !isAdultItem(item);
+}
+function filterContent(items) {
+  return contentFilterOn()
+    ? (items || []).filter((i) => !isAdultItem(i)) : [...(items || [])];
+}
+function isAdultPluginItem(plugin) {
+  if (!plugin) return false;
+  if (ORCH?.isAdultPlugin) return ORCH.isAdultPlugin(plugin);
+  return [...(plugin.tvTypes || []), ...(plugin.tv_types || [])]
+    .some((x) => /^(nsfw|adult)$/i.test(String(x || "").trim()))
+    || /\b(porn|hentai|nsfw)\b/i.test(
+      `${plugin.name || ""} ${plugin.internalName || ""}`);
+}
+function allowedPlugin(plugin) {
+  return !contentFilterOn() || !isAdultPluginItem(plugin);
+}
+function visibleCandidates(list) {
+  if (!contentFilterOn()) return [...(list || [])];
+  return (list || []).filter((c) => !(ORCH?.isAdultCandidate
+    ? ORCH.isAdultCandidate(c) : isAdultItem(c)));
+}
+function visibleHistory() {
+  return historyList().filter((h) => allowedContent(h.item));
+}
+function visibleBookmarks() {
+  return bookmarksList().filter((b) => allowedContent(b.item));
+}
+function visibleFavChars() {
+  return favChars().filter((c) => allowedContent(c.work));
+}
+function allowedDownload(d) {
+  if (!contentFilterOn()) return true;
+  if (!d || d.adult === true) return false;
+  const item = byId(d.item_id);
+  return allowedContent(item || { title: d.title });
+}
+function visibleDownloads() {
+  return downloadsList.filter(allowedDownload);
+}
+function visibleRepos() {
+  return reposList().map((r) => ({ ...r,
+    plugins: (r.plugins || []).filter(allowedPlugin) }))
+    .filter((r) => r.plugins.length || allowedPlugin(r));
+}
+function blockedContentToast() { toast(t("contentFiltered"), "shield"); }
 const CATALOG_VIEWS = ["discover", "movies", "tv", "anime", "animation"];
 
 let home = null, allItems = [], view = "home", currentItem = null, spIdx = 0, spTimer = null;
@@ -906,11 +996,27 @@ const mergeItems = (items) => {
   const incoming = ORCH ? ORCH.dedupeMedia(items || []) : (items || []);
   const seen = new Set(allItems.map((i) => ORCH ? ORCH.canonicalMediaId(i) : i.id));
   let added = 0;
+  const byKey = new Map(allItems.map((i) =>
+    [ORCH ? ORCH.canonicalMediaId(i) : i.id, i]));
   for (const i of incoming) {
     const key = ORCH ? ORCH.canonicalMediaId(i) : i.id;
-    if (!seen.has(key)) { seen.add(key); allItems.push(i); added++; }
+    const prev = byKey.get(key);
+    if (!prev) {
+      seen.add(key); allItems.push(i); byKey.set(key, i); added++;
+    } else {
+      // A richer duplicate may be the first copy that reveals the
+      // adult classification; never let the old copy stay visible.
+      if (isAdultItem(i)) { prev.adult = true; prev.isAdult = true; }
+      for (const k of ["genres", "tags", "keywords", "categories"]) {
+        const vals = [...(prev[k] || []), ...(i[k] || [])]
+          .filter((x) => typeof x === "string" && x.trim());
+        if (vals.length) prev[k] = [...new Set(vals)];
+      }
+      if (!prev.age_rating && i.age_rating) prev.age_rating = i.age_rating;
+    }
   }
-  if (added && typeof prefetchPosters === "function") prefetchPosters(items);
+  if (added && typeof prefetchPosters === "function")
+    prefetchPosters(filterContent(items));
   return added;
 };
 
@@ -1034,6 +1140,7 @@ const historyList = () => {
 const continueWatching = (limit = 100) => {
   const seen = new Set(), out = [];
   for (const h of historyList()) {
+    if (!allowedContent(h.item)) continue;
     const id = normHistId(h.item.id);
     if (seen.has(id)) continue;
     seen.add(id); out.push(h.item);
@@ -1457,6 +1564,7 @@ function engineExtensions(item = null) {
   reposList().forEach((repo, repoIdx) => { for (const pl of repo.plugins || []) {
     const name = pl.internalName;
     if (!name || name === "MegaProvider" || native.has(name.toLowerCase()) || seen.has(name.toLowerCase())) continue;
+    if (!allowedPlugin(pl) || !allowedPlugin(repo)) continue;
     seen.add(name.toLowerCase());
     if (ext[name] === false) continue;
     const lang = (pl.language || "").toLowerCase();
@@ -1589,7 +1697,7 @@ async function refreshRepositories() {
       } catch { /* keep the previous list for this repository */ }
       await yieldMain();
     }
-    total = reposList().reduce((n, r) => n + (r.plugins || []).length, 0);
+    total = visibleRepos().reduce((n, r) => n + (r.plugins || []).length, 0);
     toast(t("reposRefreshed")(total), "check");
   } finally {
     reposRefreshing = false;
@@ -1599,6 +1707,8 @@ async function refreshRepositories() {
 const normRepoUrl = (u) => String(u || "").trim().toLowerCase().replace(/\/$/, "");
 const trimPlugin = (pl) => ({ name: pl.name, internalName: pl.internalName, version: pl.version,
   language: pl.language, description: pl.description ? String(pl.description).slice(0, 200) : undefined,
+  tvTypes: Array.isArray(pl.tvTypes)
+    ? pl.tvTypes.filter((x) => typeof x === "string").slice(0, 12) : undefined,
   iconUrl: pl.iconUrl });
 // Native MegaProvider: import every repository from the live CloudStream
 // repos database (same list the mobile plugin uses), deduped by URL.
@@ -1667,7 +1777,7 @@ function renderSide() {
   const c = settings.collapsed;
   const g = googleAccount();
   const profName = g?.name || t("guest");
-  const item = ([k, i]) => { const active = k === "downloads" ? downloadsList.filter((d) => d.status === "downloading" || d.status === "queued").length : 0;
+  const item = ([k, i]) => { const active = k === "downloads" ? visibleDownloads().filter((d) => d.status === "downloading" || d.status === "queued").length : 0;
     return `<button class="ni ${view === k ? "on" : ""}" data-a="nav" data-to="${k}" ${c ? `data-tip="${esc(t(k))}"` : ""}>${ic(i)}<span class="lbl">${t(k)}</span>${active ? `<span class="cnt">${active}</span>` : ""}</button>`; };
   $("#side").innerHTML = `
     <div class="brand" aria-label="Mivo"><img class="brand-gem" src="logo-${accentKey()}.png" alt=""><span class="wordmark">MIVO</span></div>
@@ -1702,7 +1812,7 @@ function renderTop() {
     for (const i of [...allItems, ...egyptianItems("movie"),
         ...egyptianItems("series"), ...myList(), ...favs(), ...watchedItems(),
         ...historyList().map((h) => h.item)])
-      if (i?.id && i.title && !pool.has(i.id)) pool.set(i.id, i);
+      if (i?.id && i.title && allowedContent(i) && !pool.has(i.id)) pool.set(i.id, i);
     const hits = [...pool.values()]
       .filter((i) => titleMatches(i, q))
       .sort((a, b) => (normAr(b.ar_title || b.title).startsWith(normAr(q))
@@ -1960,7 +2070,7 @@ const artImg = (i, backdrop, cls = "", priority = false, low = false, eager = fa
 const artPrefetching = new Set();
 function prefetchPosters(items, limit = 60) {
   const urls = [];
-  for (const i of items || []) {
+  for (const i of filterContent(items)) {
     if (urls.length >= limit) break;
     const u = artCandidates(i, false)[0];
     if (u && !artKnown.has(u) && !artPrefetching.has(u)) urls.push(u);
@@ -2033,6 +2143,8 @@ function scheduleArtwork(root = document) {
   renderLog(`posters instant visible=${visible} total=${imgs.length}`);
 }
 const art = (i, backdrop, priority = false, low = false, eager = false, upgradeUrl = null) => {
+  if (!allowedContent(i))
+    return `<div class="art"><div class="art-ph" aria-hidden="true"><b>${ic("shield")}</b></div></div>`;
   const [g1, g2] = phGrad(i.title);
   return `<div class="art"><div class="art-ph" style="--ph1:${g1};--ph2:${g2}" aria-hidden="true">
     <b>${esc(i.title || "")}</b>
@@ -2092,7 +2204,7 @@ const logoCandidates = (i) => {
 // any more; it used to starve everything else. Deduped per URL.
 const bannerWarmed = new Set();
 function warmDetailsArt(item) {
-  if (!item?.id) return;
+  if (!item?.id || !allowedContent(item)) return;
   const back = artCandidates(item, true);
   const urls = [artCandidates(item, false)[0],
     back.find((x) => /\/background\/small\//.test(x)) || back[0],
@@ -2128,7 +2240,7 @@ const titleLogoHtml = (i, active = true) => {
 // Hover actions for any poster/thumb anywhere (related cards,
 // list rows, history, recommendations): play + add-to-list appear
 // over the artwork on hover/focus, same as the main cards.
-const hoverActs = (i) => i?.id ? `<span class="hov-acts"><button class="rb hov-play" data-a="watch" data-id="${esc(i.id)}" aria-label="${esc(t("watchNow"))}" title="${esc(t("watchNow"))}">${ic("play")}</button>${wlBtn(i)}</span>` : "";
+const hoverActs = (i) => i?.id && allowedContent(i) ? `<span class="hov-acts"><button class="rb hov-play" data-a="watch" data-id="${esc(i.id)}" aria-label="${esc(t("watchNow"))}" title="${esc(t("watchNow"))}">${ic("play")}</button>${wlBtn(i)}</span>` : "";
 const wlBtn = (i) => { const on = inList(i.id);
   return `<button class="rb ${on ? "on" : ""}" data-a="wl" data-id="${esc(i.id)}" aria-label="${on ? t("inLib") : t("addLib")}" aria-pressed="${on}">${ic(on ? "check" : "plus")}</button>`; };
 const watchedBtn = (i) => { const on = inWatched(i.id);
@@ -2186,6 +2298,7 @@ function dropCards(id) {
   });
 }
 function card(i, matchPct, o = {}) {
+  if (!allowedContent(i)) return "";
   // Only a real matchFor score (52..99) may show; anything else
   // (e.g. an array index leaking in via .map(card)) is hidden.
   if (!(matchPct >= 52 && matchPct <= 99)) matchPct = 0;
@@ -2209,6 +2322,7 @@ function card(i, matchPct, o = {}) {
 }
 // Scene bookmark card (Library + Details): frame, moment, note.
 function bookmarkCard(b) {
+  if (!allowedContent(b?.item)) return "";
   const img = b.frame || b.item?.backdrop_url || b.item?.poster_url;
   return `<div class="bmk" tabindex="0" role="button" data-a="bm-play" data-id="${esc(b.id)}">
     <div class="bmk-th">${img ? `<img src="${esc(img)}" alt="" loading="lazy">` : ""}
@@ -2218,17 +2332,20 @@ function bookmarkCard(b) {
       ${b.note ? `<p>${esc(b.note)}</p>` : ""}</div>
     <button class="ib" data-a="bm-del" data-id="${esc(b.id)}" aria-label="${t("remove")}" title="${t("remove")}">${ic("trash")}</button></div>`;
 }
-const bookmarksHtml = (list) => list.length
-  ? `<div class="bmk-grid">${list.map(bookmarkCard).join("")}</div>` : "";
+const bookmarksHtml = (list) => {
+  const visible = (list || []).filter((b) => allowedContent(b.item));
+  return visible.length
+    ? `<div class="bmk-grid">${visible.map(bookmarkCard).join("")}</div>` : "";
+};
 const uniqItems = (items) => ORCH
   ? ORCH.dedupeMedia((items || []).filter((i) => i?.id))
   : (() => { const seen = new Set();
       return (items || []).filter((i) => i?.id && !seen.has(normHistId(i.id)) && seen.add(normHistId(i.id))); })();
 const hideNotInt = (items) => { const hide = notIntIds();
   return hide.size ? items.filter((i) => !hide.has(normHistId(i.id))) : items; };
-const Grid = (items, rail, showHidden = false) => `<div class="grid"${rail ? ` data-rail="${rail}"` : ""}>${catalogEntries(uniqItems(showHidden ? items : hideNotInt(items))).map((i) => card(i)).join("")}</div>`;
+const Grid = (items, rail, showHidden = false) => `<div class="grid"${rail ? ` data-rail="${rail}"` : ""}>${catalogEntries(uniqItems(filterContent(showHidden ? items : hideNotInt(items)))).map((i) => card(i)).join("")}</div>`;
 function Carousel(title, items, o = {}) {
-  items = uniqItems(o.showHidden ? items : hideNotInt(items));
+  items = uniqItems(filterContent(o.showHidden ? items : hideNotInt(items)));
   // Derived part-entries (named season with its own identity) are
   // added beside the parent; Continue Watching opts out (it points
   // at one specific episode, not at a part entry).
@@ -2324,6 +2441,13 @@ function itemIndex() {
     const k = normHistId(i.id), prev = idx.get(k);
     if (!prev) { idx.set(k, { ...i, genres: [...(i.genres || [])] }); return; }
     prev.genres = [...new Set([...(prev.genres || []), ...(i.genres || [])])];
+    if (isAdultItem(i)) { prev.adult = true; prev.isAdult = true; }
+    for (const f of ["tags", "keywords", "categories"]) {
+      const vals = [...(prev[f] || []), ...(i[f] || [])]
+        .filter((x) => typeof x === "string" && x.trim());
+      if (vals.length) prev[f] = [...new Set(vals)];
+    }
+    if (!prev.age_rating && i.age_rating) prev.age_rating = i.age_rating;
     for (const f of ["cast", "directors", "writers"])
       if (!(prev[f]?.length) && i[f]?.length) prev[f] = i[f];
     for (const f of ["title", "year", "rating", "overview", "country", "language",
@@ -2394,6 +2518,8 @@ function signalTitles(idx) {
   // Not Interested / Dropped titles never feed recommendations
   // positively; affinity() reads them as negative taste instead.
   for (const e of notIntList()) sig.delete(normHistId(e.item.id));
+  if (contentFilterOn())
+    for (const [k, s] of sig) if (!allowedContent(s.item)) sig.delete(k);
   for (const storeObj of [animeLibStore(), workStatusStore()])
     for (const e of Object.values(storeObj))
       if (e?.item?.id && e.status === "dropped") sig.delete(normHistId(e.item.id));
@@ -2423,7 +2549,7 @@ function affinity() {
       bump(maps.director, d.trim().toLowerCase(), d, s.w * 0.6));
     if (i.media_type) bump(maps.type, i.media_type, i.media_type, s.w);
   }
-  for (const c of favChars())
+  for (const c of visibleFavChars())
     bump(maps.cast, c.name.trim().toLowerCase(), c.name, 2.5);
   // Negative taste: genres/cast of Not Interested + Dropped works
   // push similar titles DOWN in matchFor instead of merely being
@@ -2433,7 +2559,7 @@ function affinity() {
     ...[animeLibStore(), workStatusStore()].flatMap((o) =>
       Object.values(o).filter((e) => e?.status === "dropped").map((e) => e.item))];
   for (const raw of negItems) {
-    if (!raw?.id) continue;
+    if (!raw?.id || !allowedContent(enrich(idx, raw))) continue;
     const i = enrich(idx, raw), gs = i.genres || [];
     for (const g of gs) bump(neg.genre, normGenre(g), g, 1 / Math.sqrt(gs.length || 1));
     (i.cast || []).slice(0, 5).forEach((c) =>
@@ -2491,7 +2617,7 @@ function matchFor(item, aff) {
 function topPicks(aff, exclude, limit = 14) {
   if (!aff.ready) return [];
   const seen = new Set();
-  const pool = allItems.slice(0, 300)
+  const pool = filterContent(allItems).slice(0, 300)
     .filter((i) => i.genres?.length && !exclude.has(normHistId(i.id))
       && !seen.has(normHistId(i.id)) && seen.add(normHistId(i.id)))
     .map((i) => ({ i, m: matchFor(i, aff) }))
@@ -2522,14 +2648,14 @@ function topPicks(aff, exclude, limit = 14) {
 // same-type / shared-genre rules), deduped against earlier rows.
 function becauseRows(aff, exclude) {
   const rows = [], seeds = new Set();
-  for (const h of historyList()) {
+  for (const h of visibleHistory()) {
     if (rows.length >= 2) break;
     const k = normHistId(h.item.id);
     if (seeds.has(k)) continue;
     seeds.add(k);
     const seed = enrich(aff.idx, h.item);
     if (!seed.genres?.length) continue;
-    const items = rankSimilar(seed, allItems.slice(0, 300), 30)
+    const items = rankSimilar(seed, filterContent(allItems).slice(0, 300), 30)
       .filter((i) => !exclude.has(normHistId(i.id))).slice(0, 14);
     if (items.length < 5) continue;
     items.forEach((i) => exclude.add(normHistId(i.id)));
@@ -2546,6 +2672,8 @@ const matchMap = (aff, items) => new Map(items
 // runtime estimate (85% of runtime, or a 45/105-minute default) and
 // is flagged so the UI can label it an estimate.
 function watchStats(entries, aff) {
+  entries = (entries || []).filter((h) =>
+    allowedContent(enrich(aff.idx, h.item)));
   const logByKey = new Map();
   for (const e of watchLog()) {
     const prev = logByKey.get(e.k);
@@ -2642,7 +2770,8 @@ const monthLabel = (d) => d.toLocaleDateString(
   uiLocale(), { month: "long", year: "numeric" });
 
 // ---------- views ----------
-const railItems = (title) => home?.rails.find((r) => r.title === title)?.items || [];
+const railItems = (title) =>
+  filterContent(home?.rails.find((r) => r.title === title)?.items || []);
 let homePersonalToken = 0;
 
 // Egyptian movies & series were missing from the catalogue rails
@@ -2696,7 +2825,7 @@ function vHome() {
   // art() walks backdrop -> poster -> logo -> constructed metahub
   // URLs and finally the designed placeholder. Only the visible
   // slide loads eager/high; hidden slides are lazy/low (Core 2 Duo).
-  const heroPool = hideNotInt(allItems.filter((i) => i.overview));
+  const heroPool = hideNotInt(filterContent(allItems).filter((i) => i.overview));
   const spot = [], spotSeen = new Set();
   for (const pass of [(i) => i.backdrop_url, (i) => i.poster_url, () => true]) {
     for (const i of heroPool) {
@@ -2709,8 +2838,9 @@ function vHome() {
   }
   if (spot.length) spIdx = ((spIdx % spot.length) + spot.length) % spot.length;
   const hist = continueWatching(8);
-  const byRating = [...allItems].sort((a, b) => ratingNum(b) - ratingNum(a)).slice(0, 8);
-  const recent = [...allItems].sort((a, b) => yearNum(b) - yearNum(a)).slice(0, 8);
+  const visibleAll = filterContent(allItems);
+  const byRating = [...visibleAll].sort((a, b) => ratingNum(b) - ratingNum(a)).slice(0, 8);
+  const recent = [...visibleAll].sort((a, b) => yearNum(b) - yearNum(a)).slice(0, 8);
   // Image with the work's name/logo over it (user correction: not
   // image-only): logo artwork or big title, meta, overview and big
   // Watch / Details / Library buttons. Clicking the image itself
@@ -2721,8 +2851,9 @@ function vHome() {
   // yields, into #home-personal. They were the heaviest synchronous
   // block in load() — affinity + watchStats re-walked history,
   // bookmarks and watchlog while the get_home timeout timer starved.
-  const hasSignals = historyList().length > 0 || favs().length > 0
-    || watchedItems().length > 0;
+  const hasSignals = visibleHistory().length > 0
+    || filterContent(favs()).length > 0
+    || filterContent(watchedItems()).length > 0;
   // DOM budget: max 5 rails / 40 cards total. With signals, core
   // paints 3 rails and personal fills the other 2 after paint.
   let budget = hasSignals ? 24 : 40, railCount = 0;
@@ -2744,7 +2875,8 @@ function vHome() {
     + add(t("recent"), recent, { all: "discover" })
     + add(railTitle("Action Movies"), railItems("Action Movies"), { all: "movies", genre: "Action" });
   // Lazy placeholders: header only, no skeleton cards, max 6.
-  const egMovies = egyptianItems("movie"), egSeries = egyptianItems("series");
+  const egMovies = filterContent(egyptianItems("movie")),
+    egSeries = filterContent(egyptianItems("series"));
   mergeItems([...egMovies, ...egSeries]);
   const egyptRails = Carousel(t("egyptianMovies"), egMovies, { all: "movies", cap: 8 })
     + Carousel(t("egyptianSeries"), egSeries, { all: "tv", cap: 8 });
@@ -2772,7 +2904,7 @@ async function fillHomePersonal(token) {
   const because = phase("personal because",
     () => aff.ready ? becauseRows(aff, used).slice(0, 1) : []);
   await yieldMain(); if (!alive()) return;
-  const monthSt = phase("personal wrapped stats", () => historyList().length
+  const monthSt = phase("personal wrapped stats", () => visibleHistory().length
     ? watchStats(monthEntries(wrappedMonth()), aff) : null);
   await yieldMain(); if (!alive()) return;
   const wrappedCard = monthSt?.sessions ? `<section class="wrap-card">
@@ -2836,8 +2968,8 @@ function setupLazyRails() {
           // Animation Movies = animated, not anime (anime has its
           // own rail/section); See-all opens the Animation section
           // without a redundant Animation genre chip.
-          const shown = spec.all === "animation"
-            ? items.filter((i) => isAnimation(i)) : items;
+          const shown = filterContent(spec.all === "animation"
+            ? items.filter((i) => isAnimation(i)) : items);
           el.outerHTML = Carousel(railTitle(spec.title), shown.slice(0, 8),
             { all: spec.all, genre: spec.all === "animation" ? null : spec.genre });
           renderLog("lazy rail rendered " + spec.title);
@@ -2894,7 +3026,7 @@ function startSpot() {
 function filterData() {
   const q = D.q.trim().toLowerCase();
   const searching = !!q && SEARCH.key === q;
-  const base = searching ? SEARCH.items : allItems;
+  const base = filterContent(searching ? SEARCH.items : allItems);
   // An active search shows its results regardless of the tab category /
   // genre chips: catalog search metas carry no genre list, so e.g. an
   // anime found from the Anime tab (genres: []) would otherwise be
@@ -2965,7 +3097,7 @@ async function loadAnimeRows() {
       if (!ys.length) return 0;
       return /[-–—]\s*$/.test(String(i.year).trim()) ? year + 1 : +ys[ys.length - 1];
     };
-    const cand = uniqItems(hideNotInt(pages.flat()))
+    const cand = uniqItems(filterContent(hideNotInt(pages.flat())))
       .filter((i) => isAnime(i) && endYear(i) >= year - 1)
       .sort((a, b) => endYear(b) - endYear(a) || yearNum(b) - yearNum(a)
         || ratingNum(b) - ratingNum(a))
@@ -2978,7 +3110,7 @@ async function loadAnimeRows() {
         catalogDetails( { id: i.id, mediaType: "series" })
           .then((d) => ({ ...i, ...d })).catch(() => null)));
       for (const item of dets) {
-        if (!item?.episodes?.length) continue;
+        if (!item?.episodes?.length || !allowedContent(item)) continue;
         const eps = item.episodes.map((e) => ({ ...e, at: epDate(e) }))
           .filter((e) => e.at && e.season > 0)
           .sort((a, b) => a.at - b.at);
@@ -3047,7 +3179,7 @@ function seasonalHeadHtml() {
   </div>`;
 }
 function paintSeasonalAnime(box, items) {
-  const list = hideNotInt(uniqItems(items || []));
+  const list = hideNotInt(uniqItems(filterContent(items)));
   mergeItems(list);
   box.innerHTML = seasonalHeadHtml() + (list.length
     ? `<div class="car">${list.map((item) => {
@@ -3125,7 +3257,8 @@ const animeLibStore = () => store("mivo-anime-library", {});
 function animeLibEntries() {
   const map = new Map();
   for (const [id, e] of Object.entries(animeLibStore()))
-    if (e?.item && ANIME_LIB_STATUSES.includes(e.status)
+    if (e?.item && allowedContent(e.item)
+        && ANIME_LIB_STATUSES.includes(e.status)
         && isAnime(e.item)) map.set(normHistId(id), { ...e });
   // Playback sync: anime in history is Watching (or Completed when
   // finished) unless the user set an explicit status.
@@ -3213,7 +3346,8 @@ async function loadAnimeGenre(g) {
   const media = await anilistFetch(
     `query ($g: String) { Page(perPage: 36) { media(${arg}, type: ANIME, isAdult: false, sort: POPULARITY_DESC) { ${ANILIST_FIELDS} } } }`,
     { g }, "genre " + g);
-  mergeItems((media || []).map(anilistItem).filter((i) => i?.poster_url));
+  mergeItems(filterContent((media || []).map(anilistItem)
+    .filter((i) => i?.poster_url)));
   if (D.cat === "anime" && D.aGenre === g) paintResults();
 }
 function paintAnimeDiscovery(box, rails) {
@@ -3270,7 +3404,8 @@ async function loadAnimeDiscovery() {
   } finally { animeDiscLoading = false; }
 }
 function animeLibraryHtml() {
-  const entries = animeLibEntries().filter((e) => e.status === animeLibTab);
+  const entries = animeLibEntries()
+    .filter((e) => e.status === animeLibTab && allowedContent(e.item));
   return `<div class="rh"><div><h2>${t("animeLibrary")}</h2><span class="rsub">${t("animeLibSub")}</span></div></div>
   <div class="tabs">${ANIME_LIB_STATUSES.map((k) =>
     `<button class="${animeLibTab === k ? "on" : ""}" data-a="anime-lib" data-k="${k}">${t("al" + k[0].toUpperCase() + k.slice(1))}</button>`).join("")}</div>
@@ -3281,8 +3416,10 @@ function animeLibraryHtml() {
     : Empty("spark", t("alEmpty"), t("alEmptyBody"))}`;
 }
 function paintAnimeRows(box, rows) {
-  const airing = (rows.airing || []).filter((r) => isAnime(r.item) && !inNotInt(r.item.id));
-  const fresh = (rows.fresh || []).filter((r) => isAnime(r.item) && !inNotInt(r.item.id));
+  const airing = (rows.airing || []).filter((r) =>
+    allowedContent(r.item) && isAnime(r.item) && !inNotInt(r.item.id));
+  const fresh = (rows.fresh || []).filter((r) =>
+    allowedContent(r.item) && isAnime(r.item) && !inNotInt(r.item.id));
   const epCard = ({ item, ep }) => `<div class="mc lc" tabindex="0" role="button"
       data-a="anime-ep" data-id="${esc(item.id)}" data-season="${ep.season}" data-ep="${ep.episode}">
     <div class="poster">${ep.thumbnail_url
@@ -3314,9 +3451,11 @@ function vDiscover() {
   // Anime (or Movies/TV) page just refreshed the same page.
   const title = t(D.cat === "movie" ? "movies" : D.cat === "tv" ? "tv" : D.cat === "anime" ? "anime" : D.cat === "animation" ? "animation" : "discover");
   const sub = t(D.cat === "movie" ? "moviesSub" : D.cat === "tv" ? "tvSub" : D.cat === "anime" ? "animeSub" : D.cat === "animation" ? "animationSub" : "discoverSub");
+  const visibleAll = filterContent(allItems);
   const genres = [...new Set(["Action","Adventure","Animation","Comedy","Crime","Drama","Family","Horror","Romance","Sci-Fi","Thriller",
-    ...allItems.flatMap((i) => i.genres || [])])].sort();
-  const years = [...new Set(allItems.map(yearNum).filter(Boolean))].sort((a, b) => b - a).slice(0, 6);
+    ...visibleAll.flatMap((i) => i.genres || [])])]
+    .filter((g) => allowedContent({ genres: [g] })).sort();
+  const years = [...new Set(visibleAll.map(yearNum).filter(Boolean))].sort((a, b) => b - a).slice(0, 6);
   const catBtn = (k, l) => `<button class="${D.cat === k ? "on" : ""}" data-a="cat" data-k="${k}">${l}</button>`;
   return `<div class="vin"><div class="ph"><div><h1>${title}</h1><p>${sub}</p></div></div>
   <div class="big"><div class="f">${ic("search")}<input id="bigq" value="${esc(D.q)}" placeholder="${esc(t("searchPh"))}" autocomplete="off"><kbd>Esc</kbd></div></div>
@@ -3334,7 +3473,7 @@ function vDiscover() {
     ${D.cat === "anime" ? `<select class="sel" data-a="sel2" data-k="aFormat"><option value="any">${t("anyFormat")}</option>${["TV","MOVIE","OVA","ONA","SPECIAL","TV_SHORT"].map((x) => `<option ${D.aFormat === x ? "selected" : ""}>${x}</option>`).join("")}</select>
     <select class="sel" data-a="sel2" data-k="aStatus"><option value="any">${t("anyStatus")}</option>${["RELEASING","FINISHED","NOT_YET_RELEASED","CANCELLED","HIATUS"].map((x) => `<option value="${x}" ${D.aStatus === x ? "selected" : ""}>${x.replace(/_/g, " ")}</option>`).join("")}</select>
     <select class="sel" data-a="sel2" data-k="aSeason"><option value="any">${t("anySeason")}</option>${ANIME_SEASONS.map((x) => `<option value="${x}" ${D.aSeason === x ? "selected" : ""}>${t(x.toLowerCase())}</option>`).join("")}</select>
-    <select class="sel" data-a="sel2" data-k="aStudio"><option value="any">${t("anyStudio")}</option>${[...new Set(allItems.map((i) => i.studio).filter(Boolean))].sort().slice(0, 40).map((x) => `<option ${D.aStudio === x ? "selected" : ""}>${esc(x)}</option>`).join("")}</select>
+    <select class="sel" data-a="sel2" data-k="aStudio"><option value="any">${t("anyStudio")}</option>${[...new Set(filterContent(allItems).map((i) => i.studio).filter(Boolean))].sort().slice(0, 40).map((x) => `<option ${D.aStudio === x ? "selected" : ""}>${esc(x)}</option>`).join("")}</select>
     <select class="sel" data-a="sel2" data-k="aEps"><option value="any">${t("anyEps")}</option>${[["short",t("epsShort")],["mid",t("epsMid")],["long",t("epsLong")]].map(([v,l]) => `<option value="${v}" ${D.aEps === v ? "selected" : ""}>${l}</option>`).join("")}</select>` : ""}
     <div style="flex:1"></div><button class="btn g sm" data-a="reset">${t("reset")}</button>
     <div class="seg"><button class="${D.mode === "grid" ? "on" : ""}" data-a="view" data-k="grid" aria-label="Grid">${ic("grid")}</button>
@@ -3470,7 +3609,7 @@ async function loadMore() {
   }
   try {
     const pages = await Promise.all(exploreRequests(EXP.skip)
-      .map((r) => catalogPage( r).catch(() => [])));
+      .map((r) => catalogPage({ ...r, raw: true }).catch(() => [])));
     if (gen !== EXP.gen) return; // filters changed mid-flight
     const total = pages.reduce((n, p) => n + p.length, 0);
     mergeItems(pages.flat());
@@ -3582,7 +3721,11 @@ function episodesHtml(item, season, currentEp = null) {
 let trailerModalItem = null, trailerModalMedia = null;
 let trailerModalGen = 0, trailerModalHls = null;
 function openTrailerModal(item, media = null, opts = {}) {
-  if (!item || (!item.trailer_youtube_id && !media?.url)) return;
+  if (!item || !allowedContent(item)
+      || (!item.trailer_youtube_id && !media?.url)) {
+    if (item && !allowedContent(item)) blockedContentToast();
+    return;
+  }
   closeTrailerModal();
   trailerModalItem = item;
   trailerModalMedia = media;
@@ -3623,7 +3766,7 @@ function closeTrailerModal() {
 async function playTrailerInModal() {
   const item = trailerModalItem, media = trailerModalMedia;
   const box = $("#trl .trv");
-  if (!item || !box) return;
+  if (!item || !allowedContent(item) || !box) return;
   const gen = ++trailerModalGen;
   box.querySelector(".trplay")?.remove();
   box.querySelector(".trerror")?.remove();
@@ -3759,12 +3902,13 @@ function rankSimilar(item, pool, limit = 24) {
     const prev = byKey.get(k);
     if (!prev) { byKey.set(k, { ...c, genres: [...(c.genres || [])] }); continue; }
     prev.genres = [...new Set([...(prev.genres || []), ...(c.genres || [])])];
+    if (isAdultItem(c)) { prev.adult = true; prev.isAdult = true; }
     for (const f of ["cast", "directors", "writers"])
       if (!(prev[f]?.length) && c[f]?.length) prev[f] = c[f];
     for (const f of ["year", "rating", "overview", "country", "language", "poster_url", "backdrop_url"])
       if (!prev[f] && c[f]) prev[f] = c[f];
   }
-  return [...byKey.values()]
+  return filterContent([...byKey.values()])
     .map((c) => [simScore(item, c), c])
     .filter(([sc]) => sc > 0)
     .sort((x, y) => y[0] - x[0] || ratingNum(y[1]) - ratingNum(x[1]))
@@ -3777,9 +3921,9 @@ const CATALOG_GENRES = { action:"Action", adventure:"Adventure", animation:"Anim
   history:"History", horror:"Horror", music:"Music", musical:"Musical", mystery:"Mystery", romance:"Romance",
   "sci-fi":"Sci-Fi", sport:"Sport", thriller:"Thriller", war:"War", western:"Western" };
 async function similarFor(item) {
-  const key = normHistId(item.id);
+  const key = normHistId(item.id) + "|" + (contentFilterOn() ? "filtered" : "all");
   if (SIM_CACHE.has(key)) return SIM_CACHE.get(key);
-  let pool = [...allItems];
+  let pool = filterContent(allItems);
   if (invoke && item.genres?.length) {
     // Fetch the item's own genre pages, same type. Non-Animation genres
     // first (they define the classification); Animation always included
@@ -3810,7 +3954,7 @@ async function similarFor(item) {
       }
     }
   }
-  const ranked = hideNotInt(rankSimilar(item, pool));
+  const ranked = filterContent(hideNotInt(rankSimilar(item, pool)));
   SIM_CACHE.set(key, ranked);
   return ranked;
 }
@@ -4099,7 +4243,7 @@ function themeCardsHtml(item, themes) {
 }
 async function loadAnimeThemes() {
   const item = currentItem, viewAt = view;
-  if (!item || !isLikelyAnime(item)
+  if (!item || !allowedContent(item) || !isLikelyAnime(item)
       || !["details", "season"].includes(viewAt)) return;
   let malId = null;
   if (viewAt === "season" && seasonPage?.season != null) {
@@ -4474,7 +4618,7 @@ async function charactersFor(item) {
 async function loadCharacters() {
   const item = currentItem;
   const box = document.getElementById("cast-list");
-  if (!item || !box) return;
+  if (!item || !allowedContent(item) || !box) return;
   let list = null;
   try { list = await charactersFor(item); } catch { list = null; }
   if (!list?.some((c) => c.character)) {
@@ -4611,8 +4755,9 @@ async function seasonTrailerFor(item, season, name) {
 // parent id, so My List, favorites, watched state and progress
 // remain canonical.
 function catalogEntries(items) {
-  if (!ORCH?.expandSeasonEntries) return items || [];
-  return ORCH.expandSeasonEntries(items || [], seasonIndex())
+  const visible = filterContent(items);
+  if (!ORCH?.expandSeasonEntries) return visible;
+  return ORCH.expandSeasonEntries(visible, seasonIndex())
     .map((i) => i._seasonEntry && !i._seasonEntry.name
       ? { ...i, title: `${i._seasonEntry.parentTitle} · ${t("season")(i._seasonEntry.season)}` }
       : i);
@@ -4629,7 +4774,7 @@ async function learnSeasonsFor(items, cap = 16) {
   const want = [];
   for (const i of items || []) {
     if (want.length >= Math.min(cap, seasonLearnBudget)) break;
-    if (!i || i.media_type !== "series" || !/^tt\d+$/.test(i.id)
+    if (!i || !allowedContent(i) || i.media_type !== "series" || !/^tt\d+$/.test(i.id)
         || known[i.id] || seasonLearnTried.has(i.id)
         || seasonsOf(i).length > 1) continue;
     seasonLearnTried.add(i.id); want.push(i);
@@ -4642,6 +4787,7 @@ async function learnSeasonsFor(items, cap = 16) {
       const i = want[at++];
       try {
         const det = await catalogDetails({ id: i.id, mediaType: "series" });
+        if (!allowedContent(det)) continue;
         if (det?.episodes?.length) { recordSeasonIndex(det); learned = true;
           if (await enrichSeasonArt(det)) learned = true; }
       } catch { /* stays one entry */ }
@@ -4653,9 +4799,10 @@ async function learnSeasonsFor(items, cap = 16) {
 // Open a season entry straight on its own season page, loading the
 // parent series details first when the catalog copy has no episodes.
 async function openSeasonEntry(id, type, season) {
+  let item = byId(id) || { id, media_type: type || "series" };
+  if (!allowedContent(item)) { blockedContentToast(); return; }
   if (!(view === "season" && seasonPage?.id === id && seasonPage?.season === season))
     pushNav();
-  let item = byId(id) || { id, media_type: type || "series" };
   if (!item.episodes?.length) {
     try {
       const det = await catalogDetails({ id, mediaType: "series" });
@@ -4664,6 +4811,7 @@ async function openSeasonEntry(id, type, season) {
         if (!item[f]) item[f] = byId(id)?.[f] || null;
     } catch { /* season page shows its honest empty state */ }
   }
+  if (!allowedContent(item)) { blockedContentToast(); return; }
   recordSeasonIndex(item);
   await enrichSeasonArt(item);
   currentItem = item;
@@ -4678,11 +4826,13 @@ async function openSeasonEntry(id, type, season) {
 // watched episode in it (never jump back to E1), else its first
 // unwatched episode.
 async function playSeasonEntry(item, season) {
+  if (!allowedContent(item)) { blockedContentToast(); return; }
   let full = item;
   if (!full.episodes?.length) {
     try { full = { ...item, ...(await catalogDetails({ id: item.id, mediaType: "series" })) }; }
     catch { /* fall through to the generic play path */ }
   }
+  if (!allowedContent(full)) { blockedContentToast(); return; }
   recordSeasonIndex(full);
   const eps = (full.episodes || []).filter((e) => e.season === season)
     .sort((a, b) => a.episode - b.episode);
@@ -4719,6 +4869,9 @@ function episodesSectionHtml(item, seasons) {
 // stay attached to the series; presentation is fully separate.
 function vSeasonPage() {
   const item = currentItem;
+  if (item && !allowedContent(item))
+    return Empty("shield", t("contentFiltered"), t("contentFilteredBody"),
+      `<button class="btn p sm" data-a="nav" data-to="home">${t("home")}</button>`);
   if (!item || !seasonPage || seasonPage.id !== item.id)
     return Empty("alert", t("noMatch"), t("noMatchBody"),
       `<button class="btn p sm" data-a="nav" data-to="home">${t("home")}</button>`);
@@ -4808,7 +4961,8 @@ function vSeasonPage() {
 // load characters like Details does.
 async function loadSeasonExtras() {
   const item = currentItem, season = seasonPage?.season;
-  if (!item || season === undefined || season === null) return;
+  if (!item || !allowedContent(item)
+      || season === undefined || season === null) return;
   loadCharacters();
   const id = await seasonTrailerFor(item, season, seasonMetaOf(item, season)?.name);
   if (!id || view !== "season" || currentItem?.id !== item.id
@@ -4964,7 +5118,8 @@ const relatedCardHtml = (i) => `
       i.rating ? "★ " + i.rating : null].filter(Boolean).join(" · ")}</small>
     <small class="rel-from">${["derived","spinoff"].includes(ORCH?.relationGroup?.(i._relationKind)) && i._derivedFromTitle
       ? esc(t("derivedFrom")(i._derivedFromTitle)) + " · " : ""}${t("independentWork")}</small></span></div>`;
-const relatedHtml = (list) => {
+const relatedHtml = (rawList) => {
+  const list = filterContent(rawList);
   const groups = ORCH?.groupRelatedWorks ? ORCH.groupRelatedWorks(list)
     : [{ group: "versions", items: list }];
   return `<p class="src-note rel-count">${t("relWorksCount")(list.length)}</p>`
@@ -4975,7 +5130,7 @@ async function loadRelated() {
   const item = currentItem;
   if (!item || !document.getElementById("related-list")) return;
   let list = [];
-  try { list = await relatedFor(item); } catch { list = []; }
+  try { list = filterContent(await relatedFor(item)); } catch { list = []; }
   if (!["details", "season"].includes(view) || currentItem?.id !== item.id) return;
   const sec = document.getElementById("sec-related");
   if (!sec) return;
@@ -4988,6 +5143,9 @@ async function loadRelated() {
 let detailsPlayTarget = null, seasonPlayTarget = null;
 async function vDetails(id, mediaType) {
   let item = byId(id);
+  if (item && !allowedContent(item))
+    return Empty("shield", t("contentFiltered"), t("contentFilteredBody"),
+      `<button class="btn p sm" data-a="nav" data-to="home">${t("home")}</button>`);
   // Start poster/banner/logo downloads NOW, in parallel with the
   // meta + similar fetches below — art used to start only after
   // both finished and the page painted.
@@ -5007,6 +5165,9 @@ async function vDetails(id, mediaType) {
     } catch { /* cached */ }
   }
   if (!item) return Empty("alert", t("noMatch"), t("noMatchBody"), `<button class="btn p sm" data-a="nav" data-to="home">${t("home")}</button>`);
+  if (!allowedContent(item))
+    return Empty("shield", t("contentFiltered"), t("contentFilteredBody"),
+      `<button class="btn p sm" data-a="nav" data-to="home">${t("home")}</button>`);
   currentItem = item;
   recordSeasonIndex(item);
   // Hunt for servers in the background while the user reads Details;
@@ -5120,7 +5281,7 @@ const charsHtml = (list) => list.length
 // Character modal: photo, actor, every known appearance (saved works
 // + catalogue/library titles whose cast includes this actor).
 function openCharModal(name, workId, character, idx) {
-  const saved = favChars().filter((c) => c.name.trim().toLowerCase() === name.trim().toLowerCase());
+  const saved = visibleFavChars().filter((c) => c.name.trim().toLowerCase() === name.trim().toLowerCase());
   const entry = saved.find((c) => normHistId(c.work.id) === normHistId(workId)) || saved[0];
   const photo0 = entry?.photo || castPhotoCache[name] || null;
   const works = new Map();
@@ -5128,9 +5289,10 @@ function openCharModal(name, workId, character, idx) {
   const cur = byId(workId);
   if (cur) works.set(normHistId(cur.id), cur);
   for (const i of itemIndex().values())
-    if ((i.cast || []).some((x) => x.trim().toLowerCase() === name.trim().toLowerCase()))
+    if (allowedContent(i)
+        && (i.cast || []).some((x) => x.trim().toLowerCase() === name.trim().toLowerCase()))
       works.set(normHistId(i.id), i);
-  const list = [...works.values()];
+  const list = filterContent([...works.values()]);
   const info = (CAST_LISTS.get(normHistId(workId)) || [])[idx]
     || (CAST_LISTS.get(normHistId(workId)) || []).find((c) =>
       (c.character || c.actor || "").toLowerCase() === (character || name).toLowerCase()) || {};
@@ -5190,6 +5352,7 @@ const nameEq = (a, b) => String(a || "").trim().toLowerCase()
 function localWorksFor(kind, name) {
   const out = [];
   for (const i of itemIndex().values()) {
+    if (!allowedContent(i)) continue;
     const hit = kind === "studio" ? nameEq(i.studio, name)
       : [...(i.cast || []), ...(i.directors || []), ...(i.writers || [])]
           .some((n) => nameEq(n, name));
@@ -5203,8 +5366,9 @@ async function studioWorksViaAniList(name) {
     { s: name }, "studio works");
   const st = d?.Studio;
   if (!st || !nameEq(st.name, name)) return [];
-  return (st.media?.nodes || []).filter((m) => m && !m.isAdult)
-    .map(anilistItem).filter(Boolean);
+  return filterContent((st.media?.nodes || [])
+    .filter((m) => m && (!contentFilterOn() || !m.isAdult))
+    .map(anilistItem).filter(Boolean));
 }
 async function personWorksViaAniList(name) {
   const d = await anilistRaw(
@@ -5214,7 +5378,9 @@ async function personWorksViaAniList(name) {
   if (!st || !nameEq(st.name?.full, name)) return [];
   const nodes = [...(st.characterMedia?.nodes || []),
     ...(st.staffMedia?.nodes || [])];
-  return nodes.filter((m) => m && !m.isAdult).map(anilistItem).filter(Boolean);
+  return filterContent(nodes
+    .filter((m) => m && (!contentFilterOn() || !m.isAdult))
+    .map(anilistItem).filter(Boolean));
 }
 async function personWorksViaWikidata(name) {
   const search = await malFetchJson(
@@ -5264,7 +5430,8 @@ async function loadWorks() {
          ...await personWorksViaWikidata(ctx.name).catch(() => [])];
   } catch { found = []; }
   if (worksCtx !== ctx) return;
-  const merged = uniqItems([...localWorksFor(ctx.kind, ctx.name), ...found]);
+  const merged = uniqItems(filterContent(
+    [...localWorksFor(ctx.kind, ctx.name), ...found]));
   for (const i of merged) relatedItemIndex.set(i.id, i);
   mergeItems(merged);
   ctx.items = merged;
@@ -5282,20 +5449,21 @@ function openWorks(kind, name) {
 }
 function vWorks() {
   const ctx = worksCtx;
+  const visibleItems = ctx?.items ? filterContent(ctx.items) : null;
   if (!ctx) return Empty("alert", t("noMatch"), t("noMatchBody"),
     `<button class="btn p sm" data-a="nav" data-to="home">${t("home")}</button>`);
   const head = `<div class="works-head">
     <button class="btn s sm" data-a="back"><span class="flip">${ic("chevL")}</span>${t("back")}</button>
     <small>${ctx.kind === "studio" ? t("studio") : t("castCrew")}</small>
     <h1>${esc(ctx.kind === "studio" ? t("worksByStudio")(ctx.name) : t("worksByPerson")(ctx.name))}</h1>
-    <p>${ctx.kind === "studio" ? t("studioWorksSub") : t("personWorksSub")}${ctx.items ? ` · ${t("worksCount")(ctx.items.length)}` : ""}</p></div>`;
+    <p>${ctx.kind === "studio" ? t("studioWorksSub") : t("personWorksSub")}${visibleItems ? ` · ${t("worksCount")(visibleItems.length)}` : ""}</p></div>`;
   if (!ctx.items)
     return `<div class="vin">${head}<p class="src-note">${t("worksLoading")}</p>
       <div class="grid">${Array.from({ length: 12 }, () => `<div class="sk" style="aspect-ratio:2/3"></div>`).join("")}</div></div>`;
-  if (!ctx.items.length)
+  if (!visibleItems.length)
     return `<div class="vin">${head}${Empty("search", t("worksEmpty"), t("worksEmptyBody"),
       `<button class="btn p sm" data-a="nav" data-to="discover">${t("discoverTitles")}</button>`)}</div>`;
-  return `<div class="vin">${head}${Grid(ctx.items)}</div>`;
+  return `<div class="vin">${head}${Grid(visibleItems)}</div>`;
 }
 
 // ---------- profile (Google account + local lists/stats) ----------
@@ -5305,7 +5473,7 @@ function vWorks() {
 // invented and no data leaves the device.
 function vProfile() {
   const g = googleAccount();
-  const hist = historyList();
+  const hist = visibleHistory();
   const aff = affinity();
   const st = watchStats(hist, aff);
   const arch = aff.signals ? archetype(aff) : null;
@@ -5341,7 +5509,7 @@ function vProfile() {
     ${statCard(t("finishedTitles"), st.finished)}
     ${statCard(t("dayStreak"), st.streak)}
   </div>`;
-  const chars = favChars(), bms = bookmarksList();
+  const chars = visibleFavChars(), bms = visibleBookmarks();
   const lists = Carousel(t("contWatch"), continueWatching(), { all: "library", rail: "continue", noExpand: true, landscape: true })
     + Carousel(t("myList"), myList(), { all: "library", rail: "mylist" })
     + Carousel(t("favorites"), favs(), { all: "library", rail: "favorites" })
@@ -5369,8 +5537,8 @@ function vLibrary() {
   const cont = continueWatching();
   let body = "";
   if (libTab === "overview") {
-    const bms = bookmarksList();
-    const chars = favChars();
+    const bms = visibleBookmarks();
+    const chars = visibleFavChars();
     body = Carousel(t("contWatch"), cont, { noExpand: true }) + Carousel(t("watchlist"), myList(), { rail: "watchlist" }) + Carousel(t("favorites"), favs(), { rail: "favorites" })
       + Carousel(t("watchedList"), watchedItems(), { rail: "watched", showHidden: true })
       + (chars.length ? `<div class="rh"><h2>${t("favCharacters")}</h2></div>${charsHtml(chars.slice(0, 12))}` : "")
@@ -5378,17 +5546,18 @@ function vLibrary() {
       + (bms.length ? `<div class="rh"><h2>${t("bookmarks")}</h2></div>${bookmarksHtml(bms.slice(0, 8))}` : "");
     if (!body) body = Empty("library", t("wlEmpty"), t("wlEmptyBody"), `<button class="btn p sm" data-a="nav" data-to="discover">${t("discoverTitles")}</button>`);
   } else if (libTab === "characters") {
-    const chars = favChars();
+    const chars = visibleFavChars();
     body = `<div style="margin-top:24px">${chars.length ? charsHtml(chars)
       : Empty("heart", t("charEmpty"), t("charEmptyBody"))}</div>`;
   } else if (libTab === "bookmarks") {
-    const bms = bookmarksList();
+    const bms = visibleBookmarks();
     body = `<div style="margin-top:24px">${bms.length ? bookmarksHtml(bms)
       : Empty("bookmark", t("bmEmpty"), t("bmEmptyBody"))}</div>`;
   } else {
-    const items = libTab === "watchlist" ? myList() : libTab === "favorites" ? favs()
+    const items = filterContent(libTab === "watchlist" ? myList()
+      : libTab === "favorites" ? favs()
       : libTab === "watched" ? watchedItems()
-      : libTab === "notint" ? notIntList().map((e) => e.item) : cont;
+      : libTab === "notint" ? notIntList().map((e) => e.item) : cont);
     const msg = { watchlist: ["bookmark", t("wlEmpty"), t("wlEmptyBody")],
       favorites: ["heart", t("favEmpty"), t("favEmptyBody")],
       watched: ["eye", t("watchedEmpty"), t("watchedEmptyBody")],
@@ -5404,7 +5573,7 @@ function vLibrary() {
 }
 
 function vHistory() {
-  const hist = historyList();
+  const hist = visibleHistory();
   if (!hist.length) return `<div class="vin"><div class="ph"><div><h1>${t("history")}</h1></div></div>
     ${Empty("clock", t("histEmpty"), t("histEmptyBody"), `<button class="btn p sm" data-a="nav" data-to="discover">${t("findWatch")}</button>`)}</div>`;
   const day = 86400000, now = new Date(); now.setHours(0, 0, 0, 0);
@@ -5437,7 +5606,7 @@ const statCard = (label, value, note = "") => `<div class="stat"><small>${label}
 
 function vTaste() {
   const aff = affinity();
-  const hist = historyList();
+  const hist = visibleHistory();
   const head = `<div class="ph"><div><h1>${t("tasteDna")}</h1><p>${t("tasteSub")}</p></div>
     <button class="btn s sm" data-a="nav" data-to="wrapped">${ic("spark")}${t("wrapped")}</button></div>`;
   if (!aff.signals) return `<div class="vin">${head}
@@ -5485,7 +5654,8 @@ function vTaste() {
 function wrappedData() {
   const aff = affinity();
   const month = wrappedMonth();
-  const entries = monthEntries(month);
+  const entries = monthEntries(month)
+    .filter((h) => allowedContent(h.item));
   const st = watchStats(entries, aff);
   const arch = archetype(aff);
   const wd = st.weekdays.indexOf(Math.max(...st.weekdays));
@@ -5498,7 +5668,7 @@ const bucketLabel = (b) => t(["morning", "afternoon", "evening", "night"][b]);
 
 function vWrapped() {
   const { month, entries, st, arch, wd, bucket } = wrappedData();
-  const hasEarlier = historyList().some((h) => h.at && h.at < month.getTime());
+  const hasEarlier = visibleHistory().some((h) => h.at && h.at < month.getTime());
   const nav = `<div class="month-nav">
     <button class="ib" data-a="wrapped-month" data-d="-1" ${hasEarlier ? "" : "disabled"} aria-label="${t("prevMonth")}"><span class="flip">${ic("chevL")}</span></button>
     <b>${esc(monthLabel(month))}</b>
@@ -5709,21 +5879,22 @@ function dlRow(d) {
     <div class="dl-acts">${actions}</div></div>`;
 }
 function dlBodyHtml() {
-  const active = downloadsList.filter((d) => d.status === "downloading" || d.status === "queued").length;
-  const storage = downloadsList.reduce((n, d) => n + (d.downloaded_bytes || 0), 0);
+  const visible = visibleDownloads();
+  const active = visible.filter((d) => d.status === "downloading" || d.status === "queued").length;
+  const storage = visible.reduce((n, d) => n + (d.downloaded_bytes || 0), 0);
   const stats = `<div class="stats">
-      <div class="stat"><small>${t("downloads")}</small><b>${downloadsList.length}</b>
-        <div class="bar ${active ? "" : "ok"}"><i style="width:${downloadsList.length ? 100 : 0}%"></i></div></div>
+      <div class="stat"><small>${t("downloads")}</small><b>${visible.length}</b>
+        <div class="bar ${active ? "" : "ok"}"><i style="width:${visible.length ? 100 : 0}%"></i></div></div>
       <div class="stat"><small>${t("dlStorage")}</small><b>${fmtBytes(storage)}</b>
         <div class="bar ok"><i style="width:${storage ? 100 : 0}%"></i></div></div>
       <div class="stat"><small>${t("dlDownloading")}</small><b>${active}</b>
         <div class="bar"><i style="width:${active ? 100 : 0}%"></i></div></div>
     </div>`;
   const folder = dlDirInfo ? `<p class="src-note dl-folder">${ic("folder")}<span dir="ltr">${esc(dlDirInfo.path)}</span></p>` : "";
-  if (!downloadsList.length)
+  if (!visible.length)
     return stats + folder + `<div class="pnl">${Empty("download", t("dlNone"), t("dlNoneBody"),
       `<button class="btn p sm" data-a="nav" data-to="discover">${t("discoverTitles")}</button>`)}</div>`;
-  return stats + folder + downloadsList.map(dlRow).join("");
+  return stats + folder + visible.map(dlRow).join("");
 }
 function vDownloads() {
   return `<div class="vin"><div class="ph"><div><h1>${t("downloads")}</h1><p>${t("dlSub")}</p></div></div>
@@ -5760,20 +5931,21 @@ async function refreshDownloads() {
 }
 function upsertDownload(rec) {
   if (!rec?.id) return;
-  const activeBefore = downloadsList.filter((d) => d.status === "downloading" || d.status === "queued").length;
+  const activeBefore = visibleDownloads().filter((d) => d.status === "downloading" || d.status === "queued").length;
   const i = downloadsList.findIndex((d) => d.id === rec.id);
   const prev = i >= 0 ? downloadsList[i] : null;
   if (i >= 0) downloadsList[i] = rec; else downloadsList.unshift(rec);
   if (prev && prev.status !== "completed" && rec.status === "completed") {
     recordServer({ source: rec.source || "download", url: rec.source_url }, "play-ok");
-    if (settings.notifyDownloadComplete) toast(t("dlDone")(rec.title), "download");
+    if (settings.notifyDownloadComplete && allowedDownload(rec))
+      toast(t("dlDone")(rec.title), "download");
   }
   if (prev && prev.status !== "failed" && rec.status === "failed")
     recordServer({ source: rec.source || "download", url: rec.source_url }, "play-fail");
   if (prev && prev.status !== "failed" && rec.status === "failed" && rec.error
-      && settings.notifyDownloadFailed)
+      && settings.notifyDownloadFailed && allowedDownload(rec))
     toast(rec.error, "alert");
-  const activeAfter = downloadsList.filter((d) => d.status === "downloading" || d.status === "queued").length;
+  const activeAfter = visibleDownloads().filter((d) => d.status === "downloading" || d.status === "queued").length;
   if (activeBefore !== activeAfter) renderSide();
   paintDownloads(rec.status !== "downloading");
 }
@@ -5797,6 +5969,7 @@ function candidateRaw(c) {
 }
 async function startDownload(item, episode = null, opts = {}) {
   if (!item?.id) return;
+  if (!allowedContent(item)) { blockedContentToast(); return false; }
   if (!invoke) { toast(t("needApp"), "alert"); return; }
   const existing = dlFor(item.id, episode?.season, episode?.episode);
   if (existing && ["completed", "downloading", "queued", "paused"].includes(existing.status)) {
@@ -5812,7 +5985,7 @@ async function startDownload(item, episode = null, opts = {}) {
     : opts.retry ? []
     : candidateCache.get(workKey(item, episode))?.candidates
       || loadPersistedCandidates(item, episode)?.candidates || [];
-  const directOf = (list) => rankCandidates(list.filter((c) =>
+  const directOf = (list) => rankCandidates(visibleCandidates(list).filter((c) =>
     c.kind === "direct" && /^https?:\/\//i.test(candidateRaw(c).url)
     && !/mivo-stream\.localhost/.test(candidateRaw(c).url)));
   if (directOf(candidates).length < 3)
@@ -5857,6 +6030,7 @@ async function startDownload(item, episode = null, opts = {}) {
       season: episode?.season ?? null, episode: episode?.episode ?? null,
       episodeName: episode?.name || null,
       posterUrl: item.poster_url || item.backdrop_url || null,
+      adult: isAdultItem(item),
       quality: best.quality, url: best.url, referer: best.referer,
       // Explicit quality pick (download dialog) may replace a
       // completed download of another quality instead of no-oping.
@@ -5905,6 +6079,7 @@ async function probeCandidateSize(c, q, mins) {
   return est ? { bytes: est, approx: true } : { bytes: 0, approx: true };
 }
 async function openDownloadDialog(item, episode = null) {
+  if (!allowedContent(item)) { blockedContentToast(); return; }
   if (!invoke) { toast(t("needApp"), "alert"); return; }
   const existing = dlFor(item.id, episode?.season, episode?.episode);
   if (existing && ["completed", "downloading", "queued", "paused"].includes(existing.status)) {
@@ -5914,8 +6089,9 @@ async function openDownloadDialog(item, episode = null) {
   modal(`<h3>${t("dlAskTitle")}</h3><p>${titleLine}</p>
     <div id="dl-ask"><p class="src-note">${t("dlFinding")}</p></div>
     <div class="ma"><button class="btn s" data-a="close">${t("cancel")}</button></div>`);
-  let candidates = candidateCache.get(workKey(item, episode))?.candidates
-    || loadPersistedCandidates(item, episode)?.candidates || [];
+  let candidates = visibleCandidates(
+    candidateCache.get(workKey(item, episode))?.candidates
+    || loadPersistedCandidates(item, episode)?.candidates || []);
   if (candidates.filter(isPlayable).length < 3)
     candidates = await collectCandidates(item, episode).catch(() => candidates);
   const box = $("#dl-ask");
@@ -5957,6 +6133,7 @@ async function openDownloadDialog(item, episode = null) {
   };
 }
 function openSeasonDownloadDialog(item, season) {
+  if (!allowedContent(item)) { blockedContentToast(); return; }
   if (!invoke) { toast(t("needApp"), "alert"); return; }
   const eps = (item.episodes || []).filter((e) => e.season === season
     && (!e.released || Date.parse(e.released) <= Date.now() + 86400000))
@@ -6003,6 +6180,7 @@ function openSeasonDownloadDialog(item, season) {
 }
 
 function playDownload(d, opts = {}) {
+  if (!allowedDownload(d)) { blockedContentToast(); return; }
   const file = d.kind === "hls" ? "index.m3u8"
     : (d.file_path || "").split(/[\\/]/).pop() || "video.mp4";
   const episode = d.season != null && d.episode != null
@@ -6011,6 +6189,7 @@ function playDownload(d, opts = {}) {
   playCtx = null;
   playSessions?.invalidate();
   openPlayer({ id: d.item_id, title: d.title, media_type: d.media_type,
+      adult: !!d.adult,
       poster_url: d.poster_url, backdrop_url: d.poster_url },
     { streamUrl: localDlUrl(d, file), hls: d.kind === "hls", episode, downloadId: d.id, ...opts });
 }
@@ -6071,6 +6250,7 @@ function wireEpisodeNav(item, ep, onGo, onResolve) {
 // Jump to a saved scene moment, offline copy first when downloaded.
 function playBookmark(b) {
   if (!b?.item?.id) return;
+  if (!allowedContent(b.item)) { blockedContentToast(); return; }
   const ep = b.episode ? { season: b.episode.season, episode: b.episode.episode,
     name: b.episode.name, label: b.episode.label } : null;
   const dl = dlFor(b.item.id, ep?.season, ep?.episode);
@@ -6081,6 +6261,7 @@ let pendingBookmark = null;
 // Smart Downloads + delete-watched, fired by the Mivo player's
 // `ended` event (embed players cannot report completion).
 async function onPlaybackEnded(item, opts = {}) {
+  if (!allowedContent(item)) return;
   const ep = opts.episode || null;
   touchWatch(item, ep, 0, 0, true);
   if (ep) setEpWatched(item, ep, true, true);
@@ -6105,6 +6286,7 @@ async function onPlaybackEnded(item, opts = {}) {
       full = { ...item, ...det };
     } catch { return; }
   }
+  if (!allowedContent(full)) return;
   const eps = [...(full.episodes || [])].sort((a, b) => a.season - b.season || a.episode - b.episode);
   const idx = eps.findIndex((e) => e.season === ep.season && e.episode === ep.episode);
   const next = idx >= 0 ? eps[idx + 1] : null;
@@ -6112,8 +6294,8 @@ async function onPlaybackEnded(item, opts = {}) {
 }
 
 function vExtensions() {
-  const srcs = sourcesList();
-  const repos = reposList();
+  const srcs = sourcesList().filter(allowedPlugin);
+  const repos = visibleRepos();
   const exts = extState();
   const nativeNames = new Set(NATIVE_PROVIDERS.filter((x) => x.verified).map((x) => x.internalName));
   const engineNames = new Set(NATIVE_PROVIDERS.map((x) => x.internalName));
@@ -6155,7 +6337,7 @@ function vExtensions() {
   // Duplicate internal names for one site (EgyBest x2, TopCinema x3…)
   // are one card for the user; its toggle flips every alias together.
   const nativeGroups = [];
-  for (const x of NATIVE_PROVIDERS) {
+  for (const x of NATIVE_PROVIDERS.filter(allowedPlugin)) {
     const g = nativeGroups.find((y) => y.name === x.name && y.language === x.language);
     if (g) { g.names.push(x.internalName); g.verified = g.verified || x.verified; }
     else nativeGroups.push({ ...x, names: [x.internalName] });
@@ -6412,7 +6594,8 @@ const SECTION_KEYS = {
   network: ["sourceTimeoutSec", "prefetchSources", "streamUrl", "osApiKey"],
   notifications: ["notifyDownloadComplete", "notifyDownloadFailed",
     "notifyNewEpisodes", "toastSec"],
-  privacy: ["confirmDestructive", "googleClientId", "googleClientSecret"],
+  privacy: ["contentFilter", "confirmDestructive",
+    "googleClientId", "googleClientSecret"],
   advanced: ["candidateCache", "rememberSource"],
   about: [],
 };
@@ -6562,7 +6745,7 @@ function importSettingsData(j) {
 // episode vs the last seen marker. First sighting seeds silently.
 async function checkNewEpisodes(manual) {
   if (!invoke) { if (manual) toast(t("needApp"), "alert"); return; }
-  const series = uniqItems([...myList(), ...favs()])
+  const series = uniqItems(filterContent([...myList(), ...favs()]))
     .filter((i) => i.media_type === "series").slice(0, 12);
   const seen = store("mivo-ep-seen", {});
   let found = 0;
@@ -6570,6 +6753,7 @@ async function checkNewEpisodes(manual) {
     try {
       const det = await catalogDetails(
         { id: item.id, mediaType: "series" });
+      if (!allowedContent({ ...item, ...det })) continue;
       const today = new Date().toISOString().slice(0, 10);
       const eps = (det.episodes || []).filter((e) =>
         !e.released || String(e.released).slice(0, 10) <= today);
@@ -6723,7 +6907,8 @@ function settingsSection(sec, version, platform) {
       </dl></div></div>` : "");
   } else if (sec === "library") {
     groups = sGroup([
-      sRow(t("library"), t("dataCounts")(myList().length, favs().length, historyList().length), ""),
+      sRow(t("library"), t("dataCounts")(filterContent(myList()).length,
+        filterContent(favs()).length, visibleHistory().length), ""),
       sRow(t("historyEnabled"), t("historyEnabledBody"), sToggle("historyEnabled", t("historyEnabled"))),
       sRow(t("resumeEnabled"), t("resumeEnabledBody"), sToggle("resumeEnabled", t("resumeEnabled"))),
       sRow(t("historyLimit"), t("historyLimitBody"), sSelect("historyLimit",
@@ -6735,7 +6920,7 @@ function settingsSection(sec, version, platform) {
         sBtn("set-clear-library", t("clear"), "btn d sm", "trash")),
     ]);
   } else if (sec === "network") {
-    const enabledProviders = NATIVE_PROVIDERS.filter((x) => providerEnabled(x.internalName)).length;
+    const enabledProviders = NATIVE_PROVIDERS.filter((x) => allowedPlugin(x) && providerEnabled(x.internalName)).length;
     groups = sGroup([
       sRow(t("sourceTimeout"), t("sourceTimeoutBody"), sSlider("sourceTimeoutSec", 3, 30, 1, "s")),
       sRow(t("prefetchSources"), t("prefetchSourcesBody"), sToggle("prefetchSources", t("prefetchSources"))),
@@ -6781,6 +6966,8 @@ function settingsSection(sec, version, platform) {
         : sRow(t("signInGoogle"), t("accountSub"),
             `<button class="btn p" data-a="google-signin" id="g-signin">${t("signInGoogle")}</button>`),
       setMatch("google status") ? `<div class="sr"><small class="src-note" id="g-status"></small></div>` : "",
+      sRow(t("contentFilter"), t("contentFilterBody"),
+        sToggle("contentFilter", t("contentFilter"))),
       sRow(t("confirmDestructive"), t("confirmDestructiveBody"),
         sToggle("confirmDestructive", t("confirmDestructive"))),
       sRow(t("clearHistoryData"), t("clearHistoryDataBody"),
@@ -6848,6 +7035,7 @@ const sizeOf = (st) => {
   return m ? `${m[1]} ${m[2].toUpperCase()}` : "";
 };
 function streamRow(st) {
+  if (!visibleCandidates([st]).length) return "";
   const idx = streamPool.push(st) - 1;
   const q = qualityOf(st), size = sizeOf(st);
   const title = (st.title || st.name || "Stream").split("\n")[0];
@@ -6862,10 +7050,12 @@ function streamRow(st) {
   return "";
 }
 async function openSources(item, episode = null) {
+  if (!allowedContent(item)) { blockedContentToast(); return; }
   sourcesCtx = { item, episode };
   streamPool = [];
-  const enabled = sourcesList().filter((x) => x.enabled);
-  const providers = NATIVE_PROVIDERS.filter((x) => providerEnabled(x.internalName) && extState()[x.internalName] !== false);
+  const enabled = sourcesList().filter((x) => x.enabled && allowedPlugin(x));
+  const providers = NATIVE_PROVIDERS.filter((x) => allowedPlugin(x)
+    && providerEnabled(x.internalName) && extState()[x.internalName] !== false);
   const streamId = episode ? (episode.id || `${item.id}:${episode.season}:${episode.episode}`) : item.id;
   const titleLine = esc(item.title) + (episode ? ` · S${episode.season} E${episode.episode}` : "");
   modal(`<h3>${t("chooseSource")}</h3><p>${titleLine}</p>
@@ -7234,6 +7424,7 @@ const serverNameScore = (name, ctx = null) => ORCH?.providerReliability
       ctx?.item ? memoryContext(ctx.item, ctx.episode) : ctx || {}).score
   : 0;
 function rankCandidates(list, preferred = "", ctx = null) {
+  list = visibleCandidates(list);
   const kindRank = (c) => c.native ? 0 : 1;
   // Fast seek: segmented HLS and range-served mp4 scrub instantly.
   const seekRank = (c) => (c.hls || /\.m3u8/i.test(c.rawUrl || c.url)) ? 3
@@ -7279,6 +7470,7 @@ const activeCandidateRuns = new Map();
 // One hunt per title+episode at a time: Details prefetch and Play
 // share it, so pressing Play mid-prefetch waits only for what's left.
 function collectCandidates(item, episode, opts = {}) {
+  if (!allowedContent(item)) return Promise.resolve([]);
   const key = workKey(item, episode);
   const existing = inflightCandidates.get(key);
   if (existing) {
@@ -7358,7 +7550,8 @@ function drainPrefetchQueue() {
   prefetchCandidates(q.item, q.episode, { priority: q.priority });
 }
 function prefetchCandidates(item, episode = null, opts = {}) {
-  if (!invoke || !item?.id || !settings.prefetchSources) return;
+  if (!invoke || !item?.id || !allowedContent(item)
+      || !settings.prefetchSources) return;
   const key = workKey(item, episode);
   if (inflightCandidates.has(key)) return;
   const memory = candidateCache.get(key);
@@ -7388,7 +7581,7 @@ function prefetchCandidates(item, episode = null, opts = {}) {
 // fetch first, so the hunt targets the episode Play will open.
 let intentTimer = null, intentKey = "", intentDelay = Infinity;
 function intentPrefetch(item, episode, delay = 80) {
-  if (!item?.id) return;
+  if (!item?.id || !allowedContent(item)) return;
   const key = workKey(item, episode);
   if (key === intentKey && delay >= intentDelay) return;
   intentKey = key; intentDelay = delay;
@@ -7400,6 +7593,7 @@ function intentPrefetch(item, episode, delay = 80) {
     if (episode || item.media_type !== "series") { prefetchCandidates(item, episode); return; }
     catalogDetails({ id: item.id, mediaType: "series" })
       .then((det) => { const full = { ...item, ...det };
+        if (!allowedContent(full)) return;
         const nx = nextEpisode(full);
         if (nx) prefetchCandidates(full, { ...nx, label: `S${nx.season} E${nx.episode}` }); })
       .catch(() => {});
@@ -7568,10 +7762,11 @@ function discoverSubtitles(item, episode, onUpdate, opts = {}) {
 let readinessCtx = null; // {key, itemId, episode}
 let readinessTimer = null;
 function readinessInner(item, episode) {
+  if (!allowedContent(item)) return "";
   const key = workKey(item, episode);
   const cached = candidateCache.get(key);
-  const cands = cached?.candidates?.length ? cached.candidates
-    : (loadPersistedCandidates(item, episode)?.candidates || []);
+  const cands = visibleCandidates(cached?.candidates?.length ? cached.candidates
+    : (loadPersistedCandidates(item, episode)?.candidates || []));
   const run = inflightCandidates.get(key)?.run || cached?.run;
   const checking = !!(run && !run.done && !run.abandoned);
   const sum = ORCH?.summarizeReadiness
@@ -7638,7 +7833,7 @@ function paintReadiness() {
 // progressively, then preload the NEXT episode's sources behind it
 // (queued single background hunt, never competing with playback).
 function startReadiness(item, episode) {
-  if (!item?.id) return;
+  if (!item?.id || !allowedContent(item)) return;
   const key = workKey(item, episode);
   readinessCtx = { key, itemId: item.id, item, episode };
   paintReadiness();
@@ -7694,6 +7889,7 @@ async function collectCandidatesInner(item, episode, run, opts = {}) {
   let wakeRace = () => {};
   const pushOut = (c) => {
     annotateCandidate(c);
+    if (!visibleCandidates([c]).length) return;
     if (candidateExpired(c)) return; // never queue a dead signed URL
     out.push(c);
     run.timing?.mark("firstStream");
@@ -7757,7 +7953,7 @@ async function collectCandidatesInner(item, episode, run, opts = {}) {
     add(fresh[1]);
     return picks;
   };
-  const scoreResults = (results) => (results || []).map((r) => {
+  const scoreResults = (results) => visibleCandidates(results || []).map((r) => {
     // Title/episode/year match model (orchestrator.js): exact
     // phrase + right episode + right year win; wrong episode,
     // wrong year and stray sequel numbers are penalized, so the
@@ -7789,7 +7985,8 @@ async function collectCandidatesInner(item, episode, run, opts = {}) {
   const extractRelease = () => { const w = extractWaiters.shift();
     if (w) w(); else extractActive--; };
   const extractEmbed = (cand) => {
-    if (!invoke || run.abandoned || cand.kind !== "embed" || extractionTried >= 40) return;
+    if (!invoke || run.abandoned || cand.kind !== "embed"
+        || !visibleCandidates([cand]).length || extractionTried >= 40) return;
     extractionTried++;
     extractionPending++;
     jobs.push((async () => {
@@ -7818,7 +8015,7 @@ async function collectCandidatesInner(item, episode, run, opts = {}) {
     + (x.language === (opts.dubLang || settings.dubLang) ? 90 : 0)
     + (x.language === "ar" ? 20 : 0)
     + serverNameScore(x.name, huntCtx);
-  const providers = NATIVE_PROVIDERS.filter((x) => providerEnabled(x.internalName))
+  const providers = NATIVE_PROVIDERS.filter((x) => allowedPlugin(x) && providerEnabled(x.internalName))
     // Anime-only sources never waste hunt slots on live-action,
     // and live-action hunts start faster for it.
     .filter((x) => animeTitle || !x.animeOnly)
@@ -7986,7 +8183,8 @@ async function collectCandidatesInner(item, episode, run, opts = {}) {
     await Promise.all(Array.from({ length: 8 }, (_, i) => extWorker(i)));
   })().catch(() => {}));
 
-  sourcesList().filter((y) => y.enabled).forEach((x, addonIdx) => {
+  sourcesList().filter((y) => y.enabled && allowedPlugin(y))
+    .forEach((x, addonIdx) => {
     setStatus(`addon:${x.id}`, x.name, "queued");
     jobs.push((async () => {
       await laneGate(addonIdx + 5, 8, 2500);
@@ -8292,7 +8490,7 @@ function watchInfoHtml(item, episode) {
 function watchSideHtml(item, episode) {
   const seasons = [...new Set((item.episodes || []).map((e) => e.season))].sort((a, b) => a - b);
   const season = watchCtx?.season ?? seasons[0];
-  const sim = watchCtx?.similar;
+  const sim = watchCtx?.similar ? filterContent(watchCtx.similar) : watchCtx?.similar;
   const recs = sim === null || sim === undefined
     ? `<p class="src-note">${t("loading")}</p>`
     : sim.slice(0, 10).map((i) => `<div class="watch-rec" tabindex="0" role="button"
@@ -8434,6 +8632,7 @@ function preparePlayerMode(mode, item, episode, opts = {}) {
 }
 async function autoPlay(item, episode = null, opts = {}) {
   closeTrailerModal(); closeModal();
+  if (!allowedContent(item)) { blockedContentToast(); return; }
   // Unreleased episode: every server would answer "no content", so
   // say when it airs instead of opening a dead player.
   const relAt = episode?.released ? Date.parse(episode.released) : NaN;
@@ -8454,7 +8653,7 @@ async function autoPlay(item, episode = null, opts = {}) {
   const cached = candidateCache.get(workKey(item, episode));
   const inflight = inflightCandidates.get(workKey(item, episode));
   const live = !cached?.candidates?.length && inflight?.run?.liveCandidates
-    ? inflight.run.liveCandidates() : null;
+    ? visibleCandidates(inflight.run.liveCandidates()) : null;
   if (live?.length) {
     timing.source = "prefetch"; timing.cacheState = "intent";
     timing?.mark("discoveryStart"); timing?.mark("firstProvider");
@@ -8466,7 +8665,7 @@ async function autoPlay(item, episode = null, opts = {}) {
     playCandidate(0, { ...opts, mode, internal: !!opts.internal });
     return;
   }
-  const cachedUsable = (cached?.candidates || [])
+  const cachedUsable = visibleCandidates(cached?.candidates || [])
     .filter((c) => isPlayable(c) && !candidateExpired(c));
   if (cachedUsable.length) {
     const stale = Date.now() - (cached.at || 0) >= CAND_FRESH_TTL;
@@ -8494,6 +8693,8 @@ async function autoPlay(item, episode = null, opts = {}) {
   // background refresh (only if the entry is getting old) keeps the
   // Sources sheet and next replay fresh without blocking playback.
   const persisted = loadPersistedCandidates(item, episode);
+  if (persisted?.candidates?.length)
+    persisted.candidates = visibleCandidates(persisted.candidates);
   if (persisted?.candidates?.length) {
     const run = { key: workKey(item, episode), status: new Map(), done: true };
     candidateCache.set(run.key, { candidates: persisted.candidates, run, at: persisted.at });
@@ -8564,6 +8765,9 @@ function captureSwitchState() {
     rate: v.playbackRate || 1 };
 }
 function playCandidate(idx, extra = {}) {
+  if (playCtx && !allowedContent(playCtx.item)) {
+    blockedContentToast(); closePlayer(); return;
+  }
   if (!playCtx || idx >= playCtx.candidates.length) {
     // Every candidate failed — often expired signed URLs from the
     // persistent cache. One automatic fresh hunt before giving up.
@@ -8590,6 +8794,7 @@ function playCandidate(idx, extra = {}) {
         // hunt was pending must never let its results overwrite
         // the newer playback session.
         if (playCtx !== ctx || !playSessionCurrent(token)) return;
+        fresh = visibleCandidates(fresh);
         if (fresh.length) {
           ctx.candidates = fresh;
           // Expired signed URLs get one fresh claim per stream
@@ -8606,7 +8811,9 @@ function playCandidate(idx, extra = {}) {
     toast(t("allSourcesFailed"), "alert"); return;
   }
   // Hard rule: only direct streams ever play, in Mivo's player.
-  if (!isPlayable(playCtx.candidates[idx])) return playCandidate(idx + 1, extra);
+  if (!isPlayable(playCtx.candidates[idx])
+      || !visibleCandidates([playCtx.candidates[idx]]).length)
+    return playCandidate(idx + 1, extra);
   const switching = $("#p-video") && playCtx.idx !== idx && !extra.noSeamless;
   const sw = switching ? { ...captureSwitchState(), ...extra } : extra;
   playCtx.idx = idx;
@@ -8681,9 +8888,10 @@ function failNext(opts) {
   return false;
 }
 function openCandidateSheet() {
-  if (!playCtx) return;
+  if (!playCtx || !allowedContent(playCtx.item)) return;
   const run = playCtx.sourceRun || lastSourceRun;
-  const entries = run ? [...run.status.values()] : [];
+  const entries = run ? [...run.status.values()]
+    .filter((e) => allowedPlugin({ name: e.name })) : [];
   const tried = entries.filter((e) => e.state !== "queued" && e.state !== "no-domain").length;
   const foundSrc = entries.filter((e) => e.state === "found").length;
   const noDom = entries.filter((e) => e.state === "no-domain").length;
@@ -8703,7 +8911,10 @@ function openCandidateSheet() {
   modal(`<h3>${t("sources")}</h3><p>${esc(playCtx.item.title)}${playCtx.episode ? ` · S${playCtx.episode.season} E${playCtx.episode.episode}` : ""}</p>
     ${entries.length ? `<p class="src-note" style="margin:-12px 0 12px">${esc(t("srcSummary")(tried, entries.length, foundSrc, noDom))}${searching ? `<br>${esc(t("srcStillSearching"))}` : ""}</p>` : ""}
     ${playCtx.session ? `<p class="src-note" style="margin:-6px 0 12px">${esc(playCtx.session.mediaId)} · ${t("diagAttempts")(playCtx.session.attempts, playCtx.session.policy.maxAttempts)}${playCtx.candidates[playCtx.idx] ? ` · ${esc(playCtx.candidates[playCtx.idx].container || playCtx.candidates[playCtx.idx].kind)}${qNum(playCtx.candidates[playCtx.idx]) ? ` · ${qNum(playCtx.candidates[playCtx.idx])}p` : ""} · ${esc(audioKind(playCtx.candidates[playCtx.idx]))}` : ""}</p>` : ""}
-    <div id="src-body">${playCtx.candidates.map((c, i) => `
+    <div id="src-body">${playCtx.candidates
+      .map((c, i) => [c, i])
+      .filter(([c]) => visibleCandidates([c]).length)
+      .map(([c, i]) => `
       <button class="stream" data-a="cand" data-i="${i}">${ic(i === playCtx.idx ? "check" : "play")}
       <span class="stx"><b>${esc(c.source || c.label || c.name || "Stream")}</b><small>${esc(c.title && c.title !== c.label ? c.title : t("directNote"))}</small></span>
       ${qNum(c) ? `<span class="qbadge">${qNum(c)}p</span>` : ""}</button>`).join("")}
@@ -8775,6 +8986,9 @@ function closePlayer(keepFs = false, opts = {}) {
   }
 }
 async function openPlayer(item, opts = {}) {
+  if (item?.id !== "__test__" && !allowedContent(item)) {
+    blockedContentToast(); return;
+  }
   // Trailers (and OP/ED) play in their own window, never
   // fullscreen and never in the dedicated player (v1.4.8).
   if (opts.trailerOnly) {
@@ -8783,6 +8997,7 @@ async function openPlayer(item, opts = {}) {
       try { full = { ...item, ...(await catalogDetails(
         { id: item.id, mediaType: item.media_type })) }; } catch { /* keep */ }
     }
+    if (!allowedContent(full)) { blockedContentToast(); return; }
     openTrailerModal(full, null, { autoplay: true });
     return;
   }
@@ -8805,6 +9020,7 @@ async function openPlayer(item, opts = {}) {
   if (!opts.streamUrl && !item.trailer_youtube_id && invoke && item.id !== "__test__") {
     try { full = { ...item, ...(await catalogDetails( { id: item.id, mediaType: item.media_type })) }; } catch { /* keep */ }
     if (gen !== autoPlayGen) return; // closed/superseded while loading
+    if (!allowedContent(full)) { blockedContentToast(); return; }
   }
   if (opts.episode) full = { ...full, episode_label: opts.episode.label };
   // Episode opening behaviour applies to episodes and movies alike
@@ -10399,7 +10615,7 @@ async function render() {
   if (view === "home") { startSpot(); setupLazyRails(); queueHomePersonal(); }
   if (["home", "library", "profile"].includes(view)) {
     const v0 = view;
-    learnSeasonsFor([...myList(), ...favs(), ...allItems], 16)
+    learnSeasonsFor(filterContent([...myList(), ...favs(), ...allItems]), 16)
       .then((learned) => {
         // Repaint only near the top so learning never yanks scroll.
         if (learned && view === v0 && ($("#view")?.scrollTop || 0) < 80) render();
@@ -10981,6 +11197,23 @@ document.addEventListener("click", async (e) => {
       el.setAttribute("aria-checked", String(settings[k]));
       logEvent(`setting ${k} = ${settings[k]}`);
       if (k === "collapsed") renderSide();
+      if (k === "contentFilter") {
+        if (settings[k]) {
+          for (const g of [...D.genres])
+            if (!allowedContent({ genres: [g] })) D.genres.delete(g);
+          if (D.aGenre && !allowedContent({ genres: [D.aGenre] }))
+            D.aGenre = "";
+          resetExplore();
+          abandonBackgroundHunts();
+          if (trailerModalItem && !allowedContent(trailerModalItem))
+            closeTrailerModal();
+          if (nowPlaying?.item && !allowedContent(nowPlaying.item))
+            closePlayer();
+        }
+        renderSide();
+        toast(t("contentFilter") + ": " + (settings[k] ? "✓" : "✕"),
+          "shield");
+      }
       if (k === "audio8d") applyAudio8dToPlayer();
       if (k === "notifyNewEpisodes" && settings[k]) checkNewEpisodes(false);
       if (k === "gpuAccel") {
@@ -11067,6 +11300,12 @@ if (!settings.accentMigrated) { settings.accent = "crimson"; settings.accentMigr
     psettings: () => { pushNav(); closePlayer(false, { noNav: true }); setSec = "playback"; setQ = ""; go("settings", { push: false }); },
     retry: () => load(),
   };
+  const contentActs = new Set(["open", "watch", "dl", "epdl",
+    "dl-season", "trailer", "season-trailer", "episode", "anime-ep",
+    "char-open", "cast-all", "char-work"]);
+  if (contentActs.has(a) && item && !allowedContent(item)) {
+    e.preventDefault(); e.stopPropagation(); blockedContentToast(); return;
+  }
   if (acts[a]) { if (a !== "watch" && a !== "wl") e.preventDefault(); acts[a](); }
 });
 document.addEventListener("dragover", (e) => { if (e.target.id === "g-json") e.preventDefault(); });
@@ -11102,7 +11341,8 @@ document.addEventListener("change", async (e) => {
   if (!el) return;
   if (el.dataset.a === "sel2") { D[el.dataset.k] = el.dataset.k === "rating" ? +el.value : el.value; paintResults(); }
   if (el.dataset.a === "anime-season-filter") { animeSeasonFilter[el.dataset.k] = el.value; loadSeasonalAnime(); }
-  if ((el.dataset.a === "work-status" || el.dataset.a === "anime-lib-status") && currentItem) {
+  if ((el.dataset.a === "work-status" || el.dataset.a === "anime-lib-status")
+      && currentItem && allowedContent(currentItem)) {
     setWorkStatus(currentItem, el.value || "");
     toast(el.value === "completed" ? t("watchedList")
       : el.value ? t("al" + el.value[0].toUpperCase() + el.value.slice(1)) : t("alNone")); }
@@ -11222,7 +11462,9 @@ const slimHomeCache = (h) => ({ rails: (h?.rails || []).slice(0, 4).map((r) => (
     year: i.year, media_type: i.media_type, rating: i.rating,
     overview: i.overview ? String(i.overview).slice(0, 300) : null,
     poster_url: i.poster_url, backdrop_url: i.backdrop_url,
-    genres: (i.genres || []).slice(0, 4), runtime: i.runtime,
+    adult: !!i.adult, isAdult: !!i.isAdult,
+    age_rating: i.age_rating || null, tags: (i.tags || []).slice(0, 8),
+    genres: (i.genres || []).slice(0, 8), runtime: i.runtime,
     country: i.country || null, language: i.language || null })),
 })) });
 async function load() {

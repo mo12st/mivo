@@ -60,6 +60,12 @@ pub struct DownloadRecord {
     pub poster_url: Option<String>,
     #[serde(default)]
     pub poster_file: Option<String>,
+    /// Explicit adult classification at download time. Old records
+    /// default to false because they carry no classification; the
+    /// frontend also checks the known catalog item before showing
+    /// or playing a download under the content filter.
+    #[serde(default)]
+    pub adult: bool,
     #[serde(default)]
     pub quality: Option<String>,
     /// queued | downloading | paused | completed | failed | cancelled
@@ -122,6 +128,8 @@ pub struct DownloadRequest {
     pub episode: Option<i64>,
     pub episode_name: Option<String>,
     pub poster_url: Option<String>,
+    #[serde(default)]
+    pub adult: bool,
     pub quality: Option<String>,
     pub url: String,
     pub referer: Option<String>,
@@ -1769,6 +1777,7 @@ pub fn download_start(
         episode_name: request.episode_name,
         poster_url: request.poster_url,
         poster_file: None,
+        adult: request.adult,
         quality: primary.quality.clone().or(request.quality),
         status: "queued".to_string(),
         kind,

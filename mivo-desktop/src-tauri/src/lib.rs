@@ -35,6 +35,15 @@ pub struct Item {
     pub poster_url: Option<String>,
     pub backdrop_url: Option<String>,
     pub genres: Vec<String>,
+    /// Explicit adult classification (IMDb genre "Adult", AniList
+    /// isAdult, Jikan Rx/explicit genres). The frontend content
+    /// filter is the policy; Rust only preserves the signal so its
+    /// fallback catalog/search cannot bypass that filter.
+    pub adult: bool,
+    #[serde(rename = "isAdult")]
+    pub is_adult: bool,
+    pub age_rating: Option<String>,
+    pub tags: Vec<String>,
     pub cast: Vec<String>,
     pub runtime: Option<String>,
     pub trailer_youtube_id: Option<String>,
@@ -147,6 +156,35 @@ fn str_or_list(v: &Value, key: &str) -> Vec<String> {
     }
 }
 
+fn adult_label(label: &str) -> bool {
+    let norm = label.trim().to_lowercase()
+        .replace(['_', '+', '-', '/'], " ");
+    let norm = norm.split_whitespace().collect::<Vec<_>>().join(" ");
+    matches!(norm.as_str(),
+        "adult" | "adults only" | "porn" | "porno" | "pornographic"
+        | "pornography" | "hentai" | "erotica" | "erotic" | "nsfw"
+        | "xxx" | "x rated" | "nc 17" | "rx hentai" | "r18" | "r 18")
+}
+
+fn adult_age_rating(label: &str) -> bool {
+    let norm = label.trim().to_lowercase()
+        .replace(['_', '+', '-', '/'], " ");
+    let norm = norm.split_whitespace().collect::<Vec<_>>().join(" ");
+    matches!(norm.as_str(),
+        "nc 17" | "x" | "xxx" | "rx hentai" | "r18" | "r 18"
+        | "adults only")
+}
+
+fn named_list(v: &Value, key: &str) -> Vec<String> {
+    v.get(key)
+        .and_then(|x| x.as_array())
+        .map(|a| a.iter().filter_map(|x| {
+            x.as_str().map(|t| t.to_string())
+                .or_else(|| s(x, "name"))
+        }).collect())
+        .unwrap_or_default()
+}
+
 fn num(v: &Value, key: &str) -> i64 {
     v.get(key).and_then(|x| x.as_i64()).unwrap_or(0)
 }
@@ -190,6 +228,23 @@ fn item_of(v: &Value) -> Option<Item> {
     } else {
         "Movie".to_string()
     };
+    let genres = {
+        let g = str_list(v, "genre");
+        if g.is_empty() { str_list(v, "genres") } else { g }
+    };
+    let mut tags = named_list(v, "tags");
+    tags.extend(named_list(v, "keywords"));
+    let age_rating = s(v, "certification")
+        .or_else(|| s(v, "ageRating"))
+        .or_else(|| s(v, "contentRating"))
+        .or_else(|| s(v, "age_rating"));
+    let adult = v.get("adult").and_then(|x| x.as_bool()).unwrap_or(false)
+        || v.get("isAdult").and_then(|x| x.as_bool()).unwrap_or(false)
+        || v.pointer("/behaviorHints/adult")
+            .and_then(|x| x.as_bool()).unwrap_or(false)
+        || genres.iter().any(|g| adult_label(g))
+        || tags.iter().any(|g| adult_label(g))
+        || age_rating.as_deref().map(adult_age_rating).unwrap_or(false);
     Some(Item {
         id,
         title,
@@ -200,10 +255,11 @@ fn item_of(v: &Value) -> Option<Item> {
         overview: s(v, "description"),
         poster_url: s(v, "poster"),
         backdrop_url: s(v, "background"),
-        genres: {
-            let g = str_list(v, "genre");
-            if g.is_empty() { str_list(v, "genres") } else { g }
-        },
+        genres,
+        adult,
+        is_adult: adult,
+        age_rating,
+        tags,
         cast: str_list(v, "cast"),
         runtime: s(v, "runtime"),
         trailer_youtube_id: trailer_id(v),
@@ -524,6 +580,10 @@ fn blank_item(id: String, title: String, media_type: &str) -> Item {
         poster_url: None,
         backdrop_url: None,
         genres: vec!["Animation".to_string()],
+        adult: false,
+        is_adult: false,
+        age_rating: None,
+        tags: Vec::new(),
         cast: Vec::new(),
         runtime: None,
         trailer_youtube_id: None,
@@ -540,7 +600,7 @@ fn blank_item(id: String, title: String, media_type: &str) -> Item {
 }
 
 async fn anilist_search(query: &str) -> Vec<Item> {
-    let gql = "query ($s: String) { Page(perPage: 12) { media(search: $s, type: ANIME, sort: SEARCH_MATCH) { id idMal title { romaji english native } coverImage { extraLarge large } bannerImage seasonYear averageScore episodes format description(asHtml: false) genres status duration } } }";
+    let gql = "query ($s: String) { Page(perPage: 12) { media(search: $s, type: ANIME, sort: SEARCH_MATCH) { id idMal isAdult title { romaji english native } coverImage { extraLarge large } bannerImage seasonYear averageScore episodes format description(asHtml: false) genres tags { name } status duration } } }";
     let body = serde_json::json!({ "query": gql, "variables": { "s": query } });
     let resp = match client() {
         Ok(c) => c.post("https://graphql.anilist.co").json(&body).send().await,
@@ -580,6 +640,12 @@ async fn anilist_search(query: &str) -> Vec<Item> {
                     v
                 };
             }
+            item.tags = named_list(m, "tags");
+            item.adult = m.get("isAdult")
+                .and_then(|x| x.as_bool()).unwrap_or(false)
+                || item.genres.iter().any(|g| adult_label(g))
+                || item.tags.iter().any(|g| adult_label(g));
+            item.is_adult = item.adult;
             item.status = s(m, "status");
             if let Some(eps) = m.get("episodes").and_then(|x| x.as_i64()) {
                 if eps > 1 && !is_movie {
@@ -623,6 +689,25 @@ async fn jikan_search(query: &str) -> Vec<Item> {
             item.overview = s(m, "synopsis");
             item.poster_url = m.pointer("/images/jpg/large_image_url").and_then(|x| x.as_str()).map(|x| x.to_string())
                 .or_else(|| m.pointer("/images/jpg/image_url").and_then(|x| x.as_str()).map(|x| x.to_string()));
+            item.age_rating = s(m, "rating");
+            let explicit = named_list(m, "explicit_genres");
+            let mut genres = vec!["Animation".to_string()];
+            for g in named_list(m, "genres")
+                .into_iter()
+                .chain(named_list(m, "themes"))
+                .chain(named_list(m, "demographics"))
+                .chain(explicit.iter().cloned()) {
+                if !genres.iter().any(|x| x.eq_ignore_ascii_case(&g)) {
+                    genres.push(g);
+                }
+            }
+            item.genres = genres;
+            item.tags = explicit;
+            item.adult = !item.tags.is_empty()
+                || item.genres.iter().any(|g| adult_label(g))
+                || item.age_rating.as_deref()
+                    .map(adult_age_rating).unwrap_or(false);
+            item.is_adult = item.adult;
             item.status = s(m, "status");
             if let Some(eps) = m.get("episodes").and_then(|x| x.as_i64()) {
                 if eps > 1 && !is_movie {

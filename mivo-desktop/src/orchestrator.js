@@ -70,10 +70,120 @@
       for (const k of Object.keys(poor))
         if (merged[k] == null || merged[k] === "" ||
             (Array.isArray(merged[k]) && !merged[k].length)) merged[k] = poor[k];
+      // Adult classification is sticky across duplicate copies: if
+      // any feed calls the work adult, a poorer copy without that
+      // metadata must not resurrect it under the content filter.
+      merged.adult = !!(prev.adult || item.adult
+        || isAdultContent(prev) || isAdultContent(item));
+      merged.isAdult = !!(prev.isAdult || item.isAdult || merged.adult);
+      for (const k of ["genres", "tags", "keywords", "categories"]) {
+        const vals = [...(prev[k] || []), ...(item[k] || [])]
+          .filter((x) => typeof x === "string" && x.trim());
+        if (vals.length) merged[k] = [...new Set(vals)];
+      }
       merged.canonicalId = key;
       byKey.set(key, merged);
     }
     return [...byKey.values()];
+  }
+
+  // ---------- adult content filter ----------
+  // Strong metadata signals only. Ordinary R / TV-MA / 18+ works,
+  // erotic thrillers without an explicit adult category, and films
+  // whose overview merely discusses the porn industry stay visible.
+  // Exact provider categories such as IMDb genre "Adult", AniList
+  // isAdult, Jikan "Rx - Hentai"/explicit genres, and CloudStream
+  // tvTypes ["NSFW"] are definitive.
+  const ADULT_LABELS = new Set([
+    "adult", "adults only", "porn", "porno", "pornographic",
+    "pornography", "hentai", "erotica", "erotic", "nsfw", "xxx",
+    "x rated", "nc 17", "rx hentai", "r18", "r 18",
+  ]);
+  const normAdultLabel = (v) => String(v || "").toLowerCase()
+    .normalize("NFKD").replace(/[\u0300-\u036f]/g, "")
+    .replace(/[_+\-/]+/g, " ").replace(/[^a-z0-9 ]+/g, " ")
+    .replace(/\s+/g, " ").trim();
+  const adultLabelValues = (v) => {
+    if (Array.isArray(v)) return v.flatMap(adultLabelValues);
+    if (v && typeof v === "object")
+      return adultLabelValues(v.name || v.label || v.title || "");
+    return typeof v === "string" && v.trim() ? [v] : [];
+  };
+  const adultTokens = (v) => String(v || "")
+    .replace(/([a-z0-9])([A-Z])/g, "$1 $2")
+    .toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
+  function adultContentReason(item) {
+    if (!item || typeof item !== "object") return null;
+    if (item.adult === true || item.isAdult === true
+        || item.is_adult === true || item.adultContent === true
+        || item.adult_content === true || item.nsfw === true
+        || item.behaviorHints?.adult === true
+        || item.behavior_hints?.adult === true)
+      return "explicit-flag";
+    for (const field of ["genres", "genre", "tags", "keywords",
+        "categories", "category", "explicit_genres", "explicitGenres",
+        "themes", "tvTypes", "tv_types"]) {
+      for (const label of adultLabelValues(item[field]))
+        if (ADULT_LABELS.has(normAdultLabel(label)))
+          return `label:${normAdultLabel(label)}`;
+    }
+    for (const field of ["age_rating", "ageRating", "certification",
+        "content_rating", "contentRating", "mal_rating", "malRating"]) {
+      const label = normAdultLabel(item[field]);
+      if (["nc 17", "x", "xxx", "rx hentai", "r18", "r 18",
+          "adults only"].includes(label))
+        return `rating:${label}`;
+    }
+    // Explicit title words only; "xxx" is deliberately excluded so
+    // the ordinary xXx action franchise is not a false positive.
+    const titleTokens = new Set(adultTokens(
+      item.title || item.name || ""));
+    for (const tok of ["porn", "porno", "hentai", "nsfw"])
+      if (titleTokens.has(tok)) return `title:${tok}`;
+    return null;
+  }
+  const isAdultContent = (item) => !!adultContentReason(item);
+  const filterAdultContent = (items, enabled = true) => enabled
+    ? (items || []).filter((i) => !isAdultContent(i))
+    : [...(items || [])];
+  function isAdultPlugin(plugin) {
+    if (!plugin || typeof plugin !== "object") return false;
+    if (adultContentReason({ genres: plugin.tvTypes || plugin.tv_types,
+        tags: plugin.tags, adult: plugin.adult,
+        isAdult: plugin.isAdult })) return true;
+    const name = `${plugin.name || ""} ${plugin.internalName || ""}`;
+    const nameTokens = adultTokens(name);
+    if (nameTokens.some((x) => ["porn", "porno", "hentai", "nsfw",
+        "xxx"].includes(x))) return true;
+    if (nameTokens[0] === "adult" && (nameTokens.length === 1
+        || ["movie", "movies", "video", "videos", "anime", "content",
+          "provider", "plugin", "stream", "streams"].includes(nameTokens[1])))
+      return true;
+    const desc = ` ${normAdultLabel(plugin.description || "")} `;
+    if ([" porn ", " porno ", " hentai ", " nsfw ", " xxx ",
+        " adult content ", " adult movie ", " adult movies ",
+        " adult video ", " adult videos ", " adult anime "]
+        .some((x) => desc.includes(x))) return true;
+    const urlTokens = adultTokens(
+      `${plugin.baseUrl || ""} ${plugin.url || ""}`);
+    return urlTokens.some((x) => ["porn", "porno", "hentai", "nsfw",
+      "xxx"].includes(x));
+  }
+  function isAdultCandidate(candidate) {
+    if (!candidate || typeof candidate !== "object") return false;
+    if (isAdultContent(candidate)) return true;
+    if (isAdultPlugin({ name: candidate.source || candidate.label
+        || candidate.adapterId || "", internalName: candidate.internalName,
+        description: candidate.description, tvTypes: candidate.tvTypes }))
+      return true;
+    let raw = String(candidate.rawUrl || candidate.url || "");
+    try {
+      const u = new URL(raw);
+      if (/mivo-stream\.localhost$/i.test(u.hostname)
+          && u.searchParams.get("u")) raw = u.searchParams.get("u");
+    } catch { /* token check below still works on the raw string */ }
+    return adultTokens(raw).some((x) => ["porn", "porno", "hentai",
+      "nsfw", "xxx", "adult"].includes(x));
   }
 
   // ---------- normalized media source model ----------
@@ -1575,6 +1685,8 @@
   }
 
   return { canonicalMediaId, canonicalEpisodeId, dedupeMedia,
+    adultContentReason, isAdultContent, filterAdultContent,
+    isAdultPlugin, isAdultCandidate,
     animationKind, isAnimeWork, isAnimationWork, isAnimatedWork, navPush,
     ANIME_LIB_STATUSES, animeLibStatus, animeMatches, sortAnime,
     seasonsOf, seasonSummary, seasonIndexEntry, isDerivedSeason,
