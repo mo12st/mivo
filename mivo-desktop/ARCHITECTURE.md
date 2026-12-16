@@ -1198,3 +1198,19 @@ Remaining, honestly: per-stream headers beyond Referer, cookie
 sessions for login-walled providers, MegaPlay-style encrypted
 getSources, Turnstile-gated servers (dropped by design under the
 own-player rule), and any plugin with no recoverable site.
+
+## v1.7.6 Windows build repair (CRLF test gate)
+
+Runs for v1.7.3, v1.7.4 and v1.7.5 all failed in ~6s inside the
+Build step: the prebuild gate (`npm test && cargo test`) died in
+the JS tests before cargo ever ran, so the v1.7.3/v1.7.5 Rust
+changes were never compiled by CI. Root cause: the Windows
+checkout converts text files to CRLF, and two assertions matched
+multiline source text with a literal `\n`
+(`tests/v173.test.js` season/episode signature,
+`tests/v174.test.js` fresh-hunt block) — green on Linux, red on
+Windows. Reproduced locally by converting the tree to CRLF:
+exactly those two tests fail. Fix: both tests normalize line
+endings on read, and `mivo-desktop/.gitattributes` pins
+`text=auto eol=lf` so checkouts stop converting. No app code
+changed; v1.7.6 is v1.7.5 content with a working build gate.

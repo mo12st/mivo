@@ -5,9 +5,13 @@ const test = require("node:test");
 const assert = require("node:assert");
 const fs = require("node:fs");
 const path = require("node:path");
-const main = fs.readFileSync(path.join(__dirname, "../src/main.js"), "utf8");
-const rust = fs.readFileSync(
-  path.join(__dirname, "../src-tauri/src/lib.rs"), "utf8");
+// Normalize CRLF: the Windows CI checkout converts text files, and
+// a multiline includes() with \n must not depend on line endings
+// (this exact assert killed every build from v1.7.3 to v1.7.5).
+const read = (p) => fs.readFileSync(path.join(__dirname, p), "utf8")
+  .replace(/\r\n/g, "\n");
+const main = read("../src/main.js");
+const rust = read("../src-tauri/src/lib.rs");
 
 test("season/episode ride every provider_links call", () => {
   const calls = main.match(/invoke\("provider_links(_ext)?",/g) || [];

@@ -1,0 +1,4 @@
+# Keep text files LF on every checkout (incl. Windows CI): the
+# prebuild test gate string-matches source files, and CRLF
+# conversion silently broke multiline assertions in v1.7.3-v1.7.5.
+* text=auto eol=lf

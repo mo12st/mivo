@@ -4,8 +4,11 @@ const assert = require("node:assert");
 const fs = require("node:fs");
 const path = require("node:path");
 const ORCH = require("../src/orchestrator.js");
-const main = fs.readFileSync(path.join(__dirname, "../src/main.js"), "utf8");
-const css = fs.readFileSync(path.join(__dirname, "../src/styles.css"), "utf8");
+// Normalize CRLF (Windows CI checkout) — see v173.test.js.
+const read = (p) => fs.readFileSync(path.join(__dirname, p), "utf8")
+  .replace(/\r\n/g, "\n");
+const main = read("../src/main.js");
+const css = read("../src/styles.css");
 
 test("home: ranked top-rated row, landscape rows, hero not repeated", () => {
   assert.ok(main.includes('add(t("topRatedRail"), byRating'));
