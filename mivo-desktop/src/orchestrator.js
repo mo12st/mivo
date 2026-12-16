@@ -1098,6 +1098,58 @@
     };
   }
 
+  // AnimeThemes payload -> the anime's official OP/ED sequences
+  // (v1.4.8). One card per theme entry version; the best hosted
+  // video wins per entry: creditless (the clean official sequence)
+  // first, then resolution up to 1080p and Blu-ray source, with
+  // spoiler/NSFW entries deprioritised. Only real AnimeThemes
+  // WebM links survive — nothing is invented or guessed.
+  function normalizeAnimeThemes(payload) {
+    const anime = Array.isArray(payload?.anime) ? payload.anime[0]
+      : payload?.anime || payload?.data?.[0] || null;
+    const out = [], seen = new Set();
+    for (const theme of anime?.animethemes || []) {
+      const type = String(theme?.type || "").toUpperCase();
+      if (type !== "OP" && type !== "ED") continue;
+      const sequence = Number(theme.sequence) || 1;
+      const song = theme.song?.title || null;
+      const artists = (theme.song?.artists || [])
+        .map((a) => a?.name).filter(Boolean).join(", ") || null;
+      for (const entry of theme.animethemeentries || []) {
+        let best = null;
+        for (const v of entry?.videos || []) {
+          const url = String(v?.link || "");
+          let host = "";
+          try { host = new URL(url).hostname; } catch { continue; }
+          if (!/(^|\.)animethemes\.moe$/i.test(host)
+              || !/\.webm(\?|$)/i.test(url)) continue;
+          const resolution = Number(v.resolution) || 0;
+          const score = (v.nc ? 1000 : 0)
+            + Math.min(resolution, 1080)
+            + (/bd|blu/i.test(String(v.source || "")) ? 40
+              : /web/i.test(String(v.source || "")) ? 20 : 0)
+            + (v.subbed ? 2 : 0)
+            - (entry.spoiler ? 500 : 0) - (entry.nsfw ? 500 : 0);
+          if (!best || score > best.score)
+            best = { score, url, resolution: resolution || null,
+              nc: !!v.nc, source: v.source || null };
+        }
+        if (!best || seen.has(best.url)) continue;
+        seen.add(best.url);
+        out.push({ type, sequence, song, artists,
+          version: entry.version ?? null,
+          episodes: entry.episodes || null,
+          spoiler: !!entry.spoiler,
+          url: best.url, resolution: best.resolution,
+          nc: best.nc, source: best.source });
+      }
+    }
+    return out.sort((a, b) =>
+      (a.type === b.type ? 0 : a.type === "OP" ? -1 : 1)
+      || a.sequence - b.sequence
+      || (a.version ?? 0) - (b.version ?? 0));
+  }
+
   return { canonicalMediaId, canonicalEpisodeId, dedupeMedia,
     animationKind, isAnimeWork, isAnimationWork, isAnimatedWork, navPush,
     ANIME_LIB_STATUSES, animeLibStatus, animeMatches, sortAnime,
@@ -1114,5 +1166,5 @@
     sourceIdentity, canonicalServerLabel, canonicalServerKey,
     mergeServerStats, decideHlsRecovery, stallTimeoutMs,
     clampSeekTarget, audioTrackIndexForLang,
-    TTFF_STAGES, createPlaybackTiming };
+    TTFF_STAGES, createPlaybackTiming, normalizeAnimeThemes };
 });

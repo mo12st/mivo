@@ -537,3 +537,28 @@ HLS segment downloads remain sequential.
   smallest rendition instead of the 1.2Mbps-estimate pick.
 - Tests: 2 TTFF tests in tests/playback.test.js; npm test 62/62.
   No Rust changed; CI build is compile proof.
+
+## v1.4.8 — windowed trailer + official anime OP/ED
+- Trailers no longer open the dedicated player or go fullscreen:
+  the trailer modal is the player window. Clicking Play trailer
+  (banner, Trailers & Extras card, season trailer, Sources sheet)
+  opens the modal and plays inside it — direct stream extracted
+  as before (no YouTube iframe, no server player), plain Mivo
+  <video controls> in the 16:9 modal, HLS attached when the
+  extracted trailer is HLS. openPlayer({trailerOnly}) redirects
+  to the modal as a guard; playTrailerInMivo (fullscreen path)
+  deleted. Close/Escape/backdrop stops and destroys playback;
+  a generation guard keeps a slow extraction from painting into
+  a closed/reopened modal. Extraction failure stays in the
+  window with an honest retry.
+- Trailers & Extras gains the anime's official openings/endings:
+  AnimeThemes lookup by exact MAL entry (season-aware via the
+  AniSkip MAL resolver on derived season pages), cached 7 days.
+  Pure normalizeAnimeThemes (orchestrator, unit-tested): OP/ED
+  only, one card per entry version (OP1, OP1 v2, ED1…), best
+  hosted video per entry (creditless first, then ≤1080p/BD),
+  spoiler/NSFW deprioritised, only animethemes.moe WebM links.
+  Cards show song + artists and play in the same trailer window.
+  No match/API down removes the placeholder section/tab; nothing
+  is invented. AnimeThemes JSON API is deprecated upstream; if
+  it is removed, this needs the GraphQL endpoint.

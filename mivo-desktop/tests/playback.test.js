@@ -192,3 +192,40 @@ test("TTFF timing: cached play reports near-zero discovery gaps", () => {
   assert.equal(r.gaps["click->discoveryStart"], 0);
   assert.equal(r.largest.stage, "playerInit->firstSegment");
 });
+
+test("official OP/ED: AnimeThemes payload normalizes to real sequences only", () => {
+  const payload = { anime: [{ name: "Frieren", animethemes: [
+    { type: "ED", sequence: 1, song: { title: "Anytime Anywhere",
+        artists: [{ name: "milet" }] },
+      animethemeentries: [{ version: null, episodes: "1-16", videos: [
+        { link: "https://animethemes.moe/video/Frieren-ED1.webm",
+          resolution: 720, source: "WEB", nc: false },
+        { link: "https://animethemes.moe/video/Frieren-ED1-NCBD1080.webm",
+          resolution: 1080, source: "BD", nc: true } ] }] },
+    { type: "OP", sequence: 1, song: { title: "Yuusha", artists: [] },
+      animethemeentries: [
+        { version: 1, episodes: "1-16", videos: [
+          { link: "https://animethemes.moe/video/Frieren-OP1.webm",
+            resolution: 1080, source: "BD", nc: true } ] },
+        { version: 2, episodes: "17-28", spoiler: true, videos: [
+          { link: "https://evil.example/Frieren-OP1v2.webm",
+            resolution: 1080, nc: true },
+          { link: "https://animethemes.moe/video/Frieren-OP1v2.webm",
+            resolution: 720, source: "WEB", nc: false } ] } ] },
+    { type: "OP", sequence: 1, song: { title: "dup" },
+      animethemeentries: [{ version: 1, videos: [
+        { link: "https://animethemes.moe/video/Frieren-OP1.webm",
+          resolution: 1080, nc: true } ] }] },
+  ] }] };
+  const themes = O.normalizeAnimeThemes(payload);
+  // OP before ED, versions kept, duplicate link dropped, foreign
+  // host rejected, creditless 1080p BD wins inside an entry.
+  assert.deepEqual(themes.map((x) => x.type + x.sequence + "v" + x.version),
+    ["OP1v1", "OP1v2", "ED1vnull"]);
+  assert.equal(themes[0].song, "Yuusha");
+  assert.equal(themes[2].nc, true);
+  assert.equal(themes[2].resolution, 1080);
+  assert.equal(themes[2].artists, "milet");
+  assert.deepEqual(O.normalizeAnimeThemes(null), []);
+  assert.deepEqual(O.normalizeAnimeThemes({ anime: [] }), []);
+});

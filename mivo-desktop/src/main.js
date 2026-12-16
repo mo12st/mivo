@@ -412,7 +412,7 @@ const STR = {
     langSub:"Interface language.",ifaceLang:"Interface language",ifaceLangBody:"Arabic switches the whole layout to right-to-left.",
     aboutSub:"About MIVO Desktop.",version:"Version",platform:"Platform",
     gpl:"Mivo is free software under the GNU General Public License v3.",
-    trailer:"Trailer",trailerFail:"Could not extract the trailer into the Mivo player.",noStream:"No stream available yet for this title",
+    trailer:"Trailer",trailerFail:"Could not extract the trailer into the Mivo player.",opening:"Opening",ending:"Ending",officialOpening:(n)=>`Official Opening ${n}`,officialEnding:(n)=>`Official Ending ${n}`,themeFail:"Could not play this opening/ending right now.",loadingThemes:"Loading official openings & endings…",noStream:"No stream available yet for this title",
     noStreamBody:"Add a custom stream URL in Settings and it will play when you press Play.",addStream:"Add a stream URL in Settings",
     streamFail:"This stream could not be played. Check the URL in Settings.",
     retry:"Retry",loadFail:"Could not load content. Please try again.",needApp:"The desktop app is required to load content.",loading:"Loading…",
@@ -591,7 +591,7 @@ const STR = {
     langSub:"لغة الواجهة.",ifaceLang:"لغة الواجهة",ifaceLangBody:"العربي بيحوّل التخطيط كله لليمين لليسار.",
     aboutSub:"حول MIVO للكمبيوتر.",version:"الإصدار",platform:"المنصة",
     gpl:"ميفو برنامج حر تحت رخصة GNU العامة الإصدار الثالث.",
-    trailer:"الإعلان",trailerFail:"مقدرناش نستخرج الإعلان لمشغل ميفو.",noStream:"لا يوجد بث متاح للعنوان ده لسه",
+    trailer:"الإعلان",trailerFail:"مقدرناش نستخرج الإعلان لمشغل ميفو.",opening:"الأوبنينج",ending:"الإيدنج",officialOpening:(n)=>`الأوبنينج الرسمي ${n}`,officialEnding:(n)=>`الإيدنج الرسمي ${n}`,themeFail:"مقدرناش نشغّل الأوبنينج/الإيدنج ده دلوقتي.",loadingThemes:"بنحمّل الأوبنينج والإيدنج الرسميين…",noStream:"لا يوجد بث متاح للعنوان ده لسه",
     noStreamBody:"ضيف رابط بث مخصص في الإعدادات وهيشتغل لما تدوس تشغيل.",addStream:"ضيف رابط بث في الإعدادات",
     streamFail:"مقدرناش نشغّل البث ده. راجع الرابط في الإعدادات.",
     retry:"إعادة المحاولة",loadFail:"مقدرناش نحمّل المحتوى. حاول تاني.",needApp:"لازم تطبيق الكمبيوتر لتحميل المحتوى.",loading:"جارٍ التحميل…",
@@ -3551,28 +3551,102 @@ function episodesHtml(item, season, currentEp = null) {
     </div>`;
   }).join("")}</div>`;
 }
-let trailerModalItem = null;
-function openTrailerModal(item) {
-  if (!item?.trailer_youtube_id) return;
-  trailerModalItem = item;
+// Trailer / OP / ED window (v1.4.8): playback stays inside this
+// modal window — never fullscreen, never the dedicated player.
+// The direct stream is extracted and played by a plain Mivo
+// <video> here (no YouTube iframe, no server player).
+let trailerModalItem = null, trailerModalMedia = null;
+let trailerModalGen = 0, trailerModalHls = null;
+function openTrailerModal(item, media = null, opts = {}) {
+  if (!item || (!item.trailer_youtube_id && !media?.url)) return;
   closeTrailerModal();
+  trailerModalItem = item;
+  trailerModalMedia = media;
+  const label = media?.label || t("trailer");
+  const title = media?.title || item.title;
+  const sub = media?.subtitle
+    || `${t("trailer")} · ${kindLabel(item)}${item.year ? " · " + item.year : ""}`;
+  const thumb = media?.thumb || (item.trailer_youtube_id
+    ? `https://i.ytimg.com/vi/${encodeURIComponent(item.trailer_youtube_id)}/hqdefault.jpg`
+    : item.backdrop_url || item.poster_url || "");
   const el = document.createElement("div");
   el.className = "trl"; el.id = "trl";
-  el.innerHTML = `<div class="trb" role="dialog" aria-modal="true" aria-label="${t("trailer")}">
-    <div class="trv"><span class="lbl2">${t("trailer")}</span>
+  el.innerHTML = `<div class="trb" role="dialog" aria-modal="true" aria-label="${esc(label)}">
+    <div class="trv"><span class="lbl2">${esc(label)}</span>
       <button class="xb" data-a="trclose" aria-label="${t("cancel")}">${ic("x")}</button>
-      <button class="trplay" data-a="trailer-play" aria-label="${t("playTrailer")}">
-        <img src="https://i.ytimg.com/vi/${encodeURIComponent(item.trailer_youtube_id)}/hqdefault.jpg" alt="">
-        <span class="dbanner-trailer-ic">${ic("play")}</span><span>${t("playTrailer")}</span></button></div>
-    <div class="trinfo"><div><b>${esc(item.title)}</b><small>${t("trailer")} · ${kindLabel(item)}${item.year ? " · " + esc(item.year) : ""}</small></div>
+      <button class="trplay" data-a="trailer-play" aria-label="${esc(label)}">
+        ${thumb ? `<img src="${esc(thumb)}" alt="">` : ""}
+        <span class="dbanner-trailer-ic">${ic("play")}</span><span>${media ? t("play") : t("playTrailer")}</span></button></div>
+    <div class="trinfo"><div><b>${esc(title)}</b><small>${esc(sub)}</small></div>
       <div style="display:flex;gap:10px;flex-wrap:wrap">
         <button class="btn p" data-a="watch" data-id="${esc(item.id)}">${ic("play")}${t("watchNow")}</button>
         <button class="btn s" data-a="wl" data-id="${esc(item.id)}" aria-pressed="${inList(item.id)}">${ic(inList(item.id) ? "check" : "plus")}${inList(item.id) ? t("inLib") : t("addLib")}</button>
       </div></div></div>`;
   el.addEventListener("mousedown", (e) => { if (e.target === el) closeTrailerModal(); });
   $("#layer").appendChild(el);
+  if (opts.autoplay) playTrailerInModal();
 }
-const closeTrailerModal = () => $("#trl")?.remove();
+function closeTrailerModal() {
+  trailerModalGen++;
+  try { trailerModalHls?.destroy(); } catch { /* already gone */ }
+  trailerModalHls = null;
+  const v = $("#trl video");
+  if (v) { try { v.pause(); v.removeAttribute("src"); v.load(); } catch { /* gone */ } }
+  $("#trl")?.remove();
+  trailerModalItem = null;
+  trailerModalMedia = null;
+}
+async function playTrailerInModal() {
+  const item = trailerModalItem, media = trailerModalMedia;
+  const box = $("#trl .trv");
+  if (!item || !box) return;
+  const gen = ++trailerModalGen;
+  box.querySelector(".trplay")?.remove();
+  box.querySelector(".trerror")?.remove();
+  const load = document.createElement("div");
+  load.className = "trload";
+  load.innerHTML = `<div class="spin"></div><p>${t("loading")}</p>`;
+  box.appendChild(load);
+  let url = media?.url || null, hls = false;
+  if (!url && item.trailer_youtube_id) {
+    const direct = await extractDirect(
+      `https://www.youtube.com/watch?v=${encodeURIComponent(item.trailer_youtube_id)}`);
+    url = direct?.url || null;
+    hls = !!direct?.hls;
+  }
+  if (gen !== trailerModalGen || !document.body.contains(box)) return;
+  load.remove();
+  if (!url) {
+    toast(media ? t("themeFail") : t("trailerFail"), "alert");
+    box.insertAdjacentHTML("beforeend",
+      `<div class="trerror"><p>${media ? t("themeFail") : t("trailerFail")}</p>
+       <button class="btn s" data-a="trailer-play">${t("retry")}</button></div>`);
+    return;
+  }
+  const v = document.createElement("video");
+  v.className = "trvideo";
+  v.controls = true;
+  v.autoplay = true;
+  v.playsInline = true;
+  v.preload = "auto";
+  const poster = media?.thumb || item.backdrop_url || item.poster_url;
+  if (poster) v.poster = poster;
+  box.appendChild(v);
+  if (hls) {
+    const ok = await ensureHls().catch(() => false);
+    if (gen !== trailerModalGen || !document.body.contains(box)) return;
+    if (ok && window.Hls?.isSupported?.()) {
+      trailerModalHls = new window.Hls({ maxBufferLength: 30 });
+      trailerModalHls.loadSource(url);
+      trailerModalHls.attachMedia(v);
+    } else v.src = url;
+  } else v.src = url;
+  v.addEventListener("error", () => {
+    if (gen !== trailerModalGen || !document.body.contains(box)) return;
+    toast(media ? t("themeFail") : t("trailerFail"), "alert");
+  }, { once: true });
+  v.play().catch(() => { /* controls stay for a manual start */ });
+}
 function setupSpy() {
   const v = $("#view"), tabs = $$(".dtabs button");
   const back = $(".dback-in"), backBox = $(".dback");
@@ -3953,6 +4027,83 @@ async function malLookup(item) {
     try { localStorage.setItem("mivo-mal-cache", JSON.stringify(next)); } catch { /* quota */ }
   }
   return data;
+}
+
+// ---------- official anime openings & endings (v1.4.8) ----------
+// AnimeThemes holds the anime's actual OP/ED sequences (creditless
+// where available). Looked up by the exact MAL entry (season-aware
+// on a derived season page), cached 7 days, and painted into the
+// Trailers & Extras section as cards that play in the trailer
+// window. No match / API down = no cards, never invented themes.
+let detailsThemes = { itemId: null, themes: [] };
+async function animeThemesFor(item, malIdOverride = null) {
+  let malId = malIdOverride || item.mal_id || null;
+  if (!malId) {
+    try { malId = (await malLookup(item))?.malId || null; } catch { /* none */ }
+  }
+  if (!malId) return [];
+  const cache = store("mivo-anime-themes", {});
+  const hit = cache[malId];
+  if (hit?.themes?.length && Date.now() - hit.at < 7 * 86400000)
+    return hit.themes;
+  const qs = new URLSearchParams({
+    include: "animethemes.animethemeentries.videos,animethemes.song.artists",
+    "filter[has]": "resources",
+    "filter[site]": "myanimelist",
+    "filter[external_id]": String(malId),
+  });
+  const data = await malFetchJson(`https://api.animethemes.moe/anime?${qs}`);
+  const themes = ORCH?.normalizeAnimeThemes
+    ? ORCH.normalizeAnimeThemes(data) : [];
+  if (themes.length) {
+    const next = { ...cache, [malId]: { at: Date.now(), themes } };
+    const keys = Object.keys(next);
+    if (keys.length > 80) for (const k of keys.slice(0, keys.length - 80)) delete next[k];
+    try { localStorage.setItem("mivo-anime-themes", JSON.stringify(next)); } catch { /* quota */ }
+  }
+  return themes;
+}
+const themeLabel = (th) => th.type === "OP"
+  ? t("officialOpening")(th.sequence) : t("officialEnding")(th.sequence);
+function themeCardsHtml(item, themes) {
+  return themes.map((th, i) => `<button class="tc theme-card" data-a="theme-play" data-i="${i}">
+    <span class="poster">${art(item, true)}
+    <span class="theme-bdg">${th.type}${th.sequence}${th.version ? " v" + th.version : ""}</span>
+    <span class="tplay"><i>${ic("play")}</i></span></span>
+    <span class="cap"><b>${esc(themeLabel(th))}${th.version ? " v" + th.version : ""}</b>
+    <span>${esc([th.song, th.artists].filter(Boolean).join(" — ") || item.title)}</span></span></button>`).join("");
+}
+async function loadAnimeThemes() {
+  const item = currentItem, viewAt = view;
+  if (!item || !isLikelyAnime(item)
+      || !["details", "season"].includes(viewAt)) return;
+  let malId = null;
+  if (viewAt === "season" && seasonPage?.season != null) {
+    try {
+      malId = await aniskipMalId(item,
+        { season: seasonPage.season, episode: 1 });
+    } catch { /* series entry fallback below */ }
+  }
+  const themes = await animeThemesFor(item, malId).catch(() => []);
+  if (currentItem?.id !== item.id || view !== viewAt) return;
+  const sec = document.getElementById("sec-tr");
+  if (!sec) return;
+  sec.querySelector("#themes-loading")?.remove();
+  if (!themes.length) {
+    // No official OP/ED found: drop the placeholder section (and
+    // its tab) unless a real trailer card is keeping it alive.
+    if (!sec.querySelector(".tc")) {
+      sec.remove();
+      document.querySelector('.dtabs button[data-t="sec-tr"]')?.remove();
+    }
+    return;
+  }
+  detailsThemes = { itemId: item.id, themes };
+  const car = sec.querySelector(".car");
+  if (car && !car.querySelector(".theme-card")) {
+    car.insertAdjacentHTML("beforeend", themeCardsHtml(item, themes));
+    scheduleArtwork(sec);
+  }
 }
 
 // ---------- AniSkip exact skip timings (anime) ----------
@@ -4606,10 +4757,10 @@ function vSeasonPage() {
       <button class="btn g sm" data-a="dl-season">${ic("download")}${t("dlSeasonBtn")}</button>
       <button class="btn g sm" data-a="epsort">${ic("rows")}${epDesc ? t("newestFirst") : t("oldestFirst")}</button></span></h3>
       <div id="episodes">${episodesHtml(item, season)}</div></div>
-    ${trailerId ? `<div class="sec" id="sec-tr"><h3>${t("trailersExtras")}</h3>
-      <div class="car"><button class="tc" data-a="season-trailer" data-yt="${esc(trailerId)}">
+    ${(trailerId || isLikelyAnime(item)) ? `<div class="sec" id="sec-tr"><h3>${t("trailersExtras")}</h3>
+      <div class="car">${trailerId ? `<button class="tc" data-a="season-trailer" data-yt="${esc(trailerId)}">
         <span class="tth">${art(seasonItem, true)}<span class="pl2">${ic("play")}</span></span>
-        <span class="cap"><b>${cachedTrailer ? t("seasonTrailer") : t("trailer")}</b><span>${esc(seasonItem.title)}</span></span></button></div></div>` : `<div id="season-trailer-sec"></div>`}
+        <span class="cap"><b>${cachedTrailer ? t("seasonTrailer") : t("trailer")}</b><span>${esc(seasonItem.title)}</span></span></button>` : `<span id="season-trailer-sec"></span>`}${isLikelyAnime(item) ? `<span class="src-note" id="themes-loading">${t("loadingThemes")}</span>` : ""}</div></div>` : `<div id="season-trailer-sec"></div>`}
     <div class="sec" id="sec-cast"><h3>${t("castCrew")}</h3>
       <div id="cast-list"><span class="src-note">${t("loadingCharacters")}</span></div></div>
     ${otherSeasons.length ? `<div class="sec" id="sec-seasons"><h3>${t("seasons")}</h3>
@@ -4646,10 +4797,12 @@ async function loadSeasonExtras() {
     const seasonItem = { ...item, title: meta?.name || `${item.title} · ${t("season")(season)}`,
       poster_url: meta?.poster || item.poster_url,
       backdrop_url: meta?.backdrop || item.backdrop_url || null };
-    sec.outerHTML = `<div class="sec" id="sec-tr"><h3>${t("trailersExtras")}</h3>
-      <div class="car"><button class="tc" data-a="season-trailer" data-yt="${esc(id)}">
+    const card = `<button class="tc" data-a="season-trailer" data-yt="${esc(id)}">
         <span class="tth">${art(seasonItem, true)}<span class="pl2">${ic("play")}</span></span>
-        <span class="cap"><b>${t("seasonTrailer")}</b><span>${esc(seasonItem.title)}</span></span></button></div></div>`;
+        <span class="cap"><b>${t("seasonTrailer")}</b><span>${esc(seasonItem.title)}</span></span></button>`;
+    if (sec.closest("#sec-tr .car")) sec.outerHTML = card;
+    else sec.outerHTML = `<div class="sec" id="sec-tr"><h3>${t("trailersExtras")}</h3>
+      <div class="car">${card}</div></div>`;
     scheduleArtwork(document.getElementById("sec-tr"));
   }
 }
@@ -4874,7 +5027,7 @@ async function vDetails(id, mediaType) {
   const itemBookmarks = bookmarksFor(item);
   const tabs = [["sec-ov", t("overview")],
     ...(seasons.length ? [["sec-ep", t("episodes")]] : []),
-    ...(item.trailer_youtube_id ? [["sec-tr", t("trailersExtras")]] : []),
+    ...((item.trailer_youtube_id || isLikelyAnime(item)) ? [["sec-tr", t("trailersExtras")]] : []),
     ...((item.cast?.length || /^tt\d+$/.test(id) || String(id).startsWith("anilist:")) ? [["sec-cast", t("castCrew")]] : []),
     ...(itemBookmarks.length ? [["sec-bm", t("bookmarks")]] : []),
     ...(rel.length ? [["sec-rel", t("moreLike")]] : [])];
@@ -4916,11 +5069,11 @@ async function vDetails(id, mediaType) {
         `<button class="${i ? "" : "on"}" data-a="dscroll" data-t="${k}">${l}</button>`).join("")}</div>
       <div class="sec" id="sec-ov"><h3>${t("details")}</h3><div class="kv">${kv.map(([k, v, names, act]) => `<div><small>${k}</small><b>${names?.length && act ? nameLinks(names, act) : esc(v)}</b></div>`).join("")}</div></div>
       ${seasons.length ? episodesSectionHtml(item, seasons) : ""}
-      ${item.trailer_youtube_id ? `<div class="sec" id="sec-tr"><h3>${t("trailersExtras")}</h3>
-        <div class="car"><button class="tc" data-a="trailer" data-id="${esc(id)}">
+      ${(item.trailer_youtube_id || isLikelyAnime(item)) ? `<div class="sec" id="sec-tr"><h3>${t("trailersExtras")}</h3>
+        <div class="car">${item.trailer_youtube_id ? `<button class="tc" data-a="trailer" data-id="${esc(id)}">
           <span class="poster">${art(item, true)}
           <span class="tplay"><i>${ic("play")}</i></span></span>
-          <span class="cap"><b>${t("trailer")}</b><span>${esc(item.title)}</span></span></button></div></div>` : ""}
+          <span class="cap"><b>${t("trailer")}</b><span>${esc(item.title)}</span></span></button>` : ""}${isLikelyAnime(item) ? `<span class="src-note" id="themes-loading">${t("loadingThemes")}</span>` : ""}</div></div>` : ""}
       ${(item.cast?.length || /^tt\d+$/.test(id) || String(id).startsWith("anilist:")) ? `<div class="sec" id="sec-cast"><div class="rh"><div><h3>${t("castCrew")}</h3></div><div class="ra"><button class="btn g sm" data-a="cast-all" data-id="${esc(id)}">${t("seeAll")}</button><button class="ib" data-a="car" data-d="-1" aria-label="Previous"><span class="flip">${ic("chevL")}</span></button><button class="ib" data-a="car" data-d="1" aria-label="Next"><span class="flip">${ic("chevR")}</span></button></div></div><div class="cast" id="cast-list">${item.cast?.length ? castCardsHtml(item.cast.map((actor) => ({ actor })), item) : `<span class="src-note">${t("loadingCharacters")}</span>`}</div></div>` : ""}
       ${relatedSectionHtml(item)}
       ${itemBookmarks.length ? `<div class="sec" id="sec-bm"><h3>${t("bookmarks")}</h3>${bookmarksHtml(itemBookmarks)}</div>` : ""}
@@ -8353,6 +8506,17 @@ function closePlayer(keepFs = false, opts = {}) {
   }
 }
 async function openPlayer(item, opts = {}) {
+  // Trailers (and OP/ED) play in their own window, never
+  // fullscreen and never in the dedicated player (v1.4.8).
+  if (opts.trailerOnly) {
+    let full = item;
+    if (!full.trailer_youtube_id && invoke && item.id !== "__test__") {
+      try { full = { ...item, ...(await catalogDetails(
+        { id: item.id, mediaType: item.media_type })) }; } catch { /* keep */ }
+    }
+    openTrailerModal(full, null, { autoplay: true });
+    return;
+  }
   const gen = ++autoPlayGen; // a manual open supersedes any running hunt
   // A manually picked stream (Sources sheet, download, custom URL,
   // trailer) carries no candidate list: drop a previous title's
@@ -8377,7 +8541,7 @@ async function openPlayer(item, opts = {}) {
   // Episode opening behaviour applies to episodes and movies alike
   // (downloads, source picks and bookmarks included). Trailers and
   // the settings test stream stay in the dedicated player.
-  const mode = (opts.trailerOnly || item.id === "__test__")
+  const mode = item.id === "__test__"
     ? "cinematic" : resolveOpenMode(opts);
   nowPlaying = { item: full, episode: opts.episode || null };
   preparePlayerMode(mode, full, opts.episode || null, opts);
@@ -8408,8 +8572,6 @@ async function openPlayer(item, opts = {}) {
     // script load (it is normally warm from hover/Details anyway).
     return renderVideoPlayer(full, opts.streamUrl, opts);
   }
-  if (opts.trailerOnly && full.trailer_youtube_id)
-    return playTrailerInMivo(full, gen);
   if (settings.streamUrl && item.id === "__test__") return renderVideoPlayer(full, settings.streamUrl);
   const el = $("#player");
   el.className = "pl show ready " + modeClass();
@@ -8436,20 +8598,6 @@ async function extractDirect(url) {
     direct.sort((a, b) => (parseInt(b.quality) || 0) - (parseInt(a.quality) || 0));
     return directCandidate(direct[0]);
   } catch { return null; }
-}
-// Trailers obey the same rule: extract the direct stream and play
-// it in Mivo's player, or say so honestly. No YouTube iframe.
-async function playTrailerInMivo(item, gen) {
-  const el = $("#player");
-  el.className = "pl show loading on " + modeClass();
-  el.innerHTML = `<div class="ov l" style="display:grid"><div class="in"><div class="spin"></div><p>${t("findingBest")}</p></div></div>
-    <div class="top"><button class="pib" data-a="pclose" aria-label="${t("back")}"><span class="flip">${ic("chevL")}</span></button>
-      <div><h4>${esc(item.title)} <span class="pbadge">${t("trailer")}</span></h4></div></div>`;
-  const direct = await extractDirect(
-    `https://www.youtube.com/watch?v=${encodeURIComponent(item.trailer_youtube_id)}`);
-  if (gen !== autoPlayGen) return;
-  if (!direct) { toast(t("trailerFail"), "alert"); closePlayer(); return; }
-  return renderVideoPlayer(item, direct.url, { hls: direct.hls, trailerOnly: true });
 }
 function renderVideoPlayer(item, url, opts = {}) {
   opts.timing?.mark("playerInit");
@@ -9934,8 +10082,8 @@ async function render() {
   v.scrollTop = targetScroll;
   if (targetScroll) requestAnimationFrame(() => { v.scrollTop = targetScroll; });
   v.onscroll = null;
-  if (view === "details") { setupSpy(); loadCastPhotos(); loadMalBox(); loadImdbRating(); loadCharacters(); loadRelated(); startReadiness(currentItem, detailsPlayTarget); }
-  if (view === "season") { loadRelated(); loadMalBox(); loadImdbRating(); loadSeasonExtras(); startReadiness(currentItem, seasonPlayTarget); }
+  if (view === "details") { setupSpy(); loadCastPhotos(); loadMalBox(); loadImdbRating(); loadCharacters(); loadRelated(); loadAnimeThemes(); startReadiness(currentItem, detailsPlayTarget); }
+  if (view === "season") { loadRelated(); loadMalBox(); loadImdbRating(); loadSeasonExtras(); loadAnimeThemes(); startReadiness(currentItem, seasonPlayTarget); }
   if (view === "works") loadWorks();
   if (view === "library" || view === "profile") loadCastPhotos();
   if (view === "downloads") refreshDownloads();
@@ -10164,7 +10312,7 @@ document.addEventListener("click", async (e) => {
       closeModal();
       openPlayer(sourcesCtx.item, { streamUrl: settings.streamUrl, episode: sourcesCtx.episode });
     },
-    "src-trailer": () => { if (sourcesCtx) { closeModal(); openPlayer(sourcesCtx.item, { trailerOnly: true }); } },
+    "src-trailer": () => { if (sourcesCtx) { const it = sourcesCtx.item; closeModal(); openTrailerModal(it, null, { autoplay: true }); } },
     cand: () => { closeModal(); playCandidate(+el.dataset.i, { manual: true }); },
     "src-extensions": () => { closeModal(); go("extensions"); },
     "source-add": async () => {
@@ -10383,13 +10531,27 @@ document.addEventListener("click", async (e) => {
       if (box && currentItem) box.innerHTML = episodesHtml(currentItem, selSeason,
         view === "watch" ? watchCtx?.episode : null);
     },
-    trailer: () => { if (item) openTrailerModal(item?.trailer_youtube_id ? item : currentItem); },
-    "trailer-play": () => { const it = trailerModalItem; closeTrailerModal();
-      if (it) openPlayer(it, { trailerOnly: true }); },
+    trailer: () => { if (item) openTrailerModal(
+      item?.trailer_youtube_id ? item : currentItem, null, { autoplay: true }); },
+    "trailer-play": () => playTrailerInModal(),
+    "theme-play": () => {
+      const th = detailsThemes.itemId === currentItem?.id
+        ? detailsThemes.themes[+el.dataset.i] : null;
+      if (!th || !currentItem) return;
+      openTrailerModal(currentItem, { url: th.url,
+        label: themeLabel(th),
+        title: `${themeLabel(th)}${th.version ? " v" + th.version : ""} · ${currentItem.title}`,
+        subtitle: [th.song, th.artists,
+          th.episodes ? `Ep ${th.episodes}` : null,
+          th.resolution ? th.resolution + "p" : null]
+          .filter(Boolean).join(" · "),
+        thumb: currentItem.backdrop_url || currentItem.poster_url || null },
+        { autoplay: true });
+    },
     "season-trailer": () => { if (currentItem && el.dataset.yt)
       openTrailerModal({ ...currentItem,
         title: `${currentItem.title} · ${t("season")(seasonPage?.season ?? selSeason ?? "")}`,
-        trailer_youtube_id: el.dataset.yt }); },
+        trailer_youtube_id: el.dataset.yt }, null, { autoplay: true }); },
     lang: () => { settings.lang = el.dataset.v; saveSettings(); applyLang(); render(); },
     "stream-save": () => {
       settings.streamUrl = $("#stream-url").value.trim(); saveSettings(); toast(t("saved"));

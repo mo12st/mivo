@@ -542,7 +542,9 @@ input[type=range]{accent-color:var(--red);width:180px}
 .trl{position:fixed;inset:0;z-index:250;background:rgba(0,0,0,.84);display:grid;place-items:center;padding:24px;animation:fade .2s}
 .trb{display:flex;flex-direction:column;width:min(980px,100%,calc((100vh - 190px)*16/9));width:min(980px,100%,calc((100dvh - 190px)*16/9));max-height:calc(100vh - 48px);max-height:calc(100dvh - 48px);background:var(--bg2);border-radius:18px;overflow:hidden;box-shadow:0 40px 100px rgba(0,0,0,.7);border:1px solid var(--line)}
 .trv{position:relative;flex:none;width:100%;aspect-ratio:16/9;background:#000;overflow:hidden}
-.trv iframe{position:absolute;inset:0;width:100%;height:100%;border:0;display:block}
+.trv iframe,.trv .trvideo{position:absolute;inset:0;width:100%;height:100%;border:0;display:block;background:#000}
+.trload,.trerror{position:absolute;inset:0;display:grid;place-content:center;justify-items:center;gap:12px;color:var(--muted);text-align:center;padding:24px}
+.theme-bdg{position:absolute;top:10px;inset-inline-start:10px;z-index:2;background:var(--red);color:#fff;font-size:11px;font-weight:800;letter-spacing:.06em;padding:3px 9px;border-radius:6px}
 .trv .xb{position:absolute;top:14px;inset-inline-end:14px;z-index:2;width:40px;height:40px;border-radius:50%;border:0;background:rgba(0,0,0,.55);color:#fff;display:grid;place-items:center}
 .trv .xb:hover{background:var(--red)}
 .trv .lbl2{position:absolute;top:18px;inset-inline-start:20px;z-index:2;font-weight:800;letter-spacing:.1em;font-size:12px;text-transform:uppercase;background:rgba(0,0,0,.55);padding:4px 12px;border-radius:7px;pointer-events:none}
