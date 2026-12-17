@@ -18,4 +18,4 @@ dependencyResolutionManagement {
 }
 
 rootProject.name = "MIRA"
-include(":app", ":shared", ":library", ":docs", ":desktopApp")
+include(":app", ":shared", ":library", ":docs")
