@@ -11809,7 +11809,33 @@ function renderVideoPlayer(item, url, opts = {}) {
     if (!document.body.contains(video)) return;
     opts.timing?.mark("firstFrame");
     finishPlayTiming(opts.timing);
+    // v1.8.51: what the stream actually is, read from the file itself
+    // instead of a page label. Measured on a real Akwam film: the moov
+    // starts at byte 28 but the audio track's mdhd sits at 1.57MB, so
+    // the read is bounded to 2MB, runs four seconds after the first
+    // frame, on its own request, and is skipped while a rebuffer is in
+    // progress. It never blocks a frame.
+    setTimeout(() => { if (!video.paused && !video.seeking) probeAudioLangs(); }, 4000);
   };
+  // Reads the first 2MB through the local proxy and parses the audio
+  // tracks out of the moov. Cached on the candidate, so a repeat play
+  // and the Sources sheet show it without another read.
+  async function probeAudioLangs() {
+    const cand = playCtx?.candidates?.[playCtx?.idx];
+    if (!cand || cand.audioLangs || !ORCH?.mp4TrackLangs || !url) return;
+    if (!/\.mp4(\?|$)/i.test(cand.rawUrl || cand.url || "")) return;
+    if (!playbackBufferCushion()) return; // never compete with playback
+    try {
+      const res = await fetch(url, { headers: { Range: "bytes=0-2097151" } });
+      if (!res.ok) return;
+      const buf = new Uint8Array(await res.arrayBuffer());
+      const langs = ORCH.audioLangsOfTracks(ORCH.mp4TrackLangs(buf));
+      if (!langs.length) return;
+      cand.audioLangs = langs;
+      logEvent(`stream-audio langs=${langs.join(",")}`);
+      refreshAudioPanel?.();
+    } catch { /* the file is evidence when we can get it, never a requirement */ }
+  }
   if (video.requestVideoFrameCallback)
     video.requestVideoFrameCallback(markFirstFrame);
   else video.addEventListener("playing", markFirstFrame, { once: true });
@@ -12930,6 +12956,19 @@ function renderVideoPlayer(item, url, opts = {}) {
       + (dubPass?.running ? `<p class="src-note">${t("dubSearching")}</p>` : "")
       + (dubPass && !dubPass.running && !dubPass.found
         ? `<p class="src-note">${t("dubNone")}</p>` : "")
+      + (() => {
+        // v1.8.51: the file itself said which audio it carries, so the
+        // panel can state it instead of inferring from a title label.
+        const langs = (playCtx?.candidates || opts.candidates || [])
+          .filter((c) => Array.isArray(c?.audioLangs) && c.audioLangs.length)
+          .map((c) => c.audioLangs.map((l) => ORCH?.audioLangCode
+            ? ORCH.audioLangCode(l) : l).filter(Boolean))
+          .flat();
+        const uniq = [...new Set(langs)];
+        return uniq.length
+          ? `<p class="src-note">${t("streamAudio")(
+              uniq.map((l) => langShort(l) || l).join(" · "))}</p>` : "";
+      })()
       + (pendingDub && pendingDub !== cur
         ? `<p class="src-note">${t("searchingDub")}</p>` : "")
       + (searching && !pendingDub

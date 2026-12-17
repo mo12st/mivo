@@ -4835,6 +4835,94 @@
       (a.kind !== "original") - (b.kind !== "original") || b.count - a.count);
   }
 
+  // ---- v1.8.51: what the stream actually is ----
+  // His question was whether a provider gives original audio or a
+  // translation, and the answer was measurable: read the moov of the
+  // file itself instead of trusting a page label. Verified on two live
+  // films on 2026-12-18 - Akwam's Up and Aflaam's The Bourne
+  // Supremacy both carry tracks ['und', 'eng'], i.e. English original
+  // audio, while Akwam's watch page carries no label at all and
+  // Aflaam's page says مترجم. So the file is the evidence and the
+  // label is only a hint.
+  // This is the parser half: walk the ISO-BMFF boxes, find each trak's
+  // handler type and its mdhd language. Pure, bounded, no network.
+  function mp4TrackLangs(bytes) {
+    const u8 = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes || []);
+    const dv = new DataView(u8.buffer, u8.byteOffset, u8.byteLength);
+    const readType = (o) => String.fromCharCode(u8[o], u8[o + 1], u8[o + 2], u8[o + 3]);
+    const boxes = (start, end) => {
+      const out = [];
+      let p = start;
+      while (p + 8 <= end) {
+        let size = dv.getUint32(p);
+        const type = readType(p + 4);
+        let head = 8;
+        if (size === 1) { // 64-bit size
+          if (p + 16 > end) break;
+          size = Number(dv.getBigUint64(p + 8));
+          head = 16;
+        } else if (size === 0) {
+          size = end - p; // to the end of the file
+        }
+        if (size < head) break;
+        // A box bigger than what we fetched (a moov with many tracks
+        // can exceed a 512KB window) is still walked as far as the
+        // bytes go: a partial moov still carries the early traks.
+        const stop = Math.min(p + size, end);
+        out.push({ type, start: p + head, end: stop });
+        p += size;
+      }
+      return out;
+    };
+    const langOf = (mdhd) => {
+      const ver = u8[mdhd.start];
+      const off = mdhd.start + (ver === 0 ? 20 : 32);
+      if (off + 2 > mdhd.end) return "";
+      const v = (u8[off] << 8) | u8[off + 1];
+      if (!v || v === 0x7fff) return "und";
+      return String.fromCharCode(((v >> 10) & 0x1f) + 0x60,
+        ((v >> 5) & 0x1f) + 0x60, (v & 0x1f) + 0x60);
+    };
+    const tracks = [];
+    const moov = boxes(0, u8.byteLength).find((b) => b.type === "moov");
+    if (!moov) return tracks;
+    for (const trak of boxes(moov.start, moov.end).filter((b) => b.type === "trak")) {
+      let handler = "", lang = "";
+      for (const mdia of boxes(trak.start, trak.end).filter((b) => b.type === "mdia")) {
+        for (const child of boxes(mdia.start, mdia.end)) {
+          if (child.type === "mdhd") lang = langOf(child);
+          if (child.type === "hdlr" && child.start + 12 <= child.end)
+            handler = readType(child.start + 8); // after version+flags+pre_defined
+        }
+      }
+      tracks.push({ handler, lang: lang || "und" });
+    }
+    return tracks;
+  }
+  // ISO-639-2 (what mdhd stores) to the two-letter codes the app uses
+  // everywhere else. "und" is what a track says when nobody set a
+  // language: not a claim, so it is dropped.
+  const AUDIO_LANG_ALIASES = {
+    eng: "en", ara: "ar", fre: "fr", fra: "fr", spa: "es", ger: "de",
+    deu: "de", ita: "it", por: "pt", rus: "ru", tur: "tr", hin: "hi",
+    urd: "ur", per: "fa", fas: "fa", jpn: "ja", kor: "ko", chi: "zh",
+    zho: "zh", nld: "nl", dut: "nl", pol: "pl", swe: "sv", dan: "da",
+    nor: "no", fin: "fi", cze: "cs", ces: "cs", hun: "hu", rum: "ro",
+    ron: "ro", gre: "el", ell: "el", heb: "he", ind: "id", may: "ms",
+    msa: "ms", tha: "th", vie: "vi", ukr: "uk", fil: "fil", tgl: "fil",
+  };
+  function audioLangCode(code) {
+    const c = String(code || "").toLowerCase();
+    if (!c || c === "und" || c === "unk") return "";
+    return AUDIO_LANG_ALIASES[c] || (c.length === 2 ? c : "");
+  }
+  // The audio languages a file really carries, with the video tracks
+  // dropped. An empty list means "not known yet", never "no audio".
+  function audioLangsOfTracks(tracks) {
+    return [...new Set((Array.isArray(tracks) ? tracks : [])
+      .filter((t) => t && t.handler === "soun")
+      .map((t) => String(t.lang || "und").toLowerCase()))];
+  }
   // ---- v1.8.47: start fast, then climb ----
   // What the first frame costs is one fragment: at 3 Mbps a 1080p 10s
   // segment (5.07MB) is 16.7s, a 480p one (906KB) is 2.8s. hls.js seeds
@@ -5077,6 +5165,7 @@
     keepLateAnswer, searchBudgetMs, enrichmentGateActive,
     rememberHostOf, rememberedSourceEntry, orderProvidersForTitle,
     providerSpeedClass, planProviderOrder, hlsFragmentTimeoutMs,
+    mp4TrackLangs, audioLangsOfTracks, audioLangCode, AUDIO_LANG_ALIASES,
     startBudgetEstimate, climbLevel,
     youtubeTrailerEmbedUrl, huntShouldStop, freshHuntNew, prepStuckStage,
     tvTypesMatchTitle, tvmazeSearchTitles, pickTvmazeSeason,
