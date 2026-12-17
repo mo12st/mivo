@@ -24,6 +24,7 @@ abstract class AuthRepo(open val api: AuthAPI) {
     val hasOAuth2 get() = api.hasOAuth2
     val hasPin get() = api.hasPin
     val hasInApp get() = api.hasInApp
+    val configProblem get() = api.configProblem
     val inAppLoginRequirement get() = api.inAppLoginRequirement
     val isAvailable get() = !api.requiresLogin || authUser() != null
 

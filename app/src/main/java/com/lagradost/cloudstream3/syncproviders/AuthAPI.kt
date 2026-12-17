@@ -144,6 +144,13 @@ abstract class AuthAPI {
     /** Has in app login support, aka login with a dialog */
     open val hasInApp: Boolean = false
 
+    /**
+     * Non-null when this build is missing something the service needs before a login can even
+     * start, such as an OAuth client id that was not supplied at build time. The account screen
+     * shows this text instead of opening a login page that cannot work.
+     */
+    open val configProblem: String? = null
+
     /** The requirements to login in app */
     open val inAppLoginRequirement: AuthLoginRequirement? = null
 

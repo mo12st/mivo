@@ -45,6 +45,8 @@ class MALApi : SyncAPI() {
     override val icon = R.drawable.mal_logo
     override val syncIdName = SyncIdName.MyAnimeList
     override val createAccountUrl = "$mainUrl/register.php"
+    override val configProblem: String?
+        get() = if (key.isBlank()) txt(R.string.sync_config_missing, name) else null
 
     override val supportedWatchTypes = setOf(
         SyncWatchType.WATCHING,

@@ -110,15 +110,17 @@ buildkonfig {
     defaultConfigs {
         // Reads local.properties
         val localProperties = gradleLocalProperties(rootDir, project.providers)
+        // Empty, never the literal "null", when the key is not configured for this build.
         buildConfigField(
             FieldSpec.Type.STRING,
             "MDL_API_KEY",
-            (System.getenv("MDL_API_KEY") ?: localProperties["mdl.key"]).toString()
+            (System.getenv("MDL_API_KEY") ?: localProperties["mdl.key"])?.toString()?.trim().orEmpty()
         )
 
         buildConfigField(
             FieldSpec.Type.STRING,
-            "TRAKT_CLIENT_ID", (System.getenv("TRAKT_CLIENT_ID") ?: localProperties["trakt.id"]).toString()
+            "TRAKT_CLIENT_ID",
+            (System.getenv("TRAKT_CLIENT_ID") ?: localProperties["trakt.id"])?.toString()?.trim().orEmpty()
         )
     }
 }
