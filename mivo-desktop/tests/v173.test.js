@@ -15,7 +15,10 @@ const rust = read("../src-tauri/src/lib.rs");
 
 test("season/episode ride every provider_links call", () => {
   const calls = main.match(/invoke\("provider_links(_ext)?",/g) || [];
-  assert.equal(calls.length, 3);
+  // v1.8.45: the dub pass has its own provider_links calls, so this is a
+  // floor now, not an exact count - every call site still carries the
+  // season and episode.
+  assert.ok(calls.length >= 3, `only ${calls.length} call sites`);
   // v1.8.8: season rides as huntSeasonOf (derived parts name
   // their real season in the title while episodes renumber).
   const withEp = main.match(/season: huntTargetOf\(item, episode\)\.season,/g) || [];

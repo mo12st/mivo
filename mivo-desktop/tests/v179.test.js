@@ -17,12 +17,17 @@ test("query plan: foreground wave is small, rest is background", () => {
   const dub = ["bojack horseman مدبلج", "bojack horseman dubbed"];
   const orig = O.huntQueryPlan(plain, dub, false);
   assert.deepEqual(orig.foreground, plain.slice(0, 2));
-  assert.deepEqual(orig.background, ["bojack", ...dub]);
+  // v1.8.45 supersedes the old shape: dub queries no longer ride at the
+  // end of the background list (where a provider that had opened five
+  // pages never reached them) - they are their own list, run by the
+  // bounded dub pass.
+  assert.deepEqual(orig.background, ["bojack"]);
+  assert.deepEqual(orig.dub, dub);
   const chosen = O.huntQueryPlan(plain, dub, true);
   assert.deepEqual(chosen.foreground, [...dub, plain[0]]);
   assert.ok(chosen.background.includes(plain[1]));
   // No query is ever dropped or duplicated across the plan.
-  const all = [...orig.foreground, ...orig.background];
+  const all = [...orig.foreground, ...orig.background, ...orig.dub];
   assert.equal(new Set(all).size, all.length);
 });
 

@@ -1243,16 +1243,46 @@
     const plain = [...new Set((plainQueries || []).filter(Boolean))];
     const dub = [...new Set((dubQueries || []).filter(Boolean))]
       .filter((q) => !plain.includes(q));
+    // v1.8.45: dub queries come back as their own list. They used to be
+    // buried at the end of `background`, where a provider that had
+    // already opened five pages never reached them - so a title's dubs
+    // were only ever found by luck. huntDubs() now runs them as their
+    // own bounded pass with their own budget.
     if (dubChosen) {
       const foreground = [...dub.slice(0, 3), ...plain.slice(0, 1)];
-      return { foreground,
+      return { foreground, dub,
         background: [...dub.slice(3), ...plain.slice(1)]
           .filter((q) => !foreground.includes(q)) };
     }
     const foreground = plain.slice(0, 2);
-    return { foreground,
-      background: [...plain.slice(2), ...dub]
-        .filter((q) => !foreground.includes(q)) };
+    return { foreground, dub,
+      background: plain.slice(2).filter((q) => !foreground.includes(q)) };
+  }
+  // v1.8.45: the dub queries for one title, as data. The site indexes the
+  // work's own title with a dub word next to it, not the season and
+  // episode, so the episode is deliberately not part of the query.
+  function dubQueries(opts = {}) {
+    const title = String(opts.title || "").trim();
+    if (!title) return [];
+    const lang = String(opts.lang || "ar");
+    const words = {
+      ar: ["مدبلج", "دبلجة", "مدبلجة"],
+      en: ["dubbed"],
+      fr: ["vf", "doublé"],
+      es: ["doblado"],
+      pt: ["dublado"],
+      de: ["german dub"],
+      it: ["italiano"],
+      tr: ["dublaj"],
+      hi: ["hindi dubbed"],
+    }[lang] || [`${lang} dub`];
+    const out = [];
+    for (const w of words) {
+      const q = `${title} ${w}`.replace(/\s+/g, " ").trim();
+      if (!out.includes(q)) out.push(q);
+      if (out.length >= 3) break;
+    }
+    return out;
   }
   // Absolute release time for a hunt lane slot. The tail does
   // NOT all fire the moment a stream lands (that flood competed
@@ -4803,7 +4833,7 @@
     normalizeSource, dedupeSources, createRegistry,
     selectSource, PlaybackSession, DEFAULT_POLICY,
     titleMatchScore, resultMatchScore, explicitEpisodeNumbers, durationMismatch, explicitSeasonOf, seasonPartOf, episodeIdentityConflict, seasonPartMapping, franchiseCore, franchiseOrderKey, compareFranchiseOrder, normalizeEpisodes, slimStoredItem, coreTitle, huntTitleQueries, huntQueryPlan,
-    huntLaneTargetMs, resultSlugTitle,
+    huntLaneTargetMs, resultSlugTitle, dubQueries,
     bayesianRate, serverHealthScore,
     mmrRerank, interleaveByHost,
     configFingerprint, discoveryCacheKey, summarizeReadiness, nextEpisodeOf, nextEpisodeTarget,
