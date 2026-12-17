@@ -47,11 +47,19 @@ object MiraContentFilter {
     }
 
     /** A title the source marks as adult, or one whose name carries a word he listed. */
-    fun isHidden(context: Context, name: String, type: TvType?): Boolean {
-        if (!isEnabled(context)) return false
+    fun isHidden(context: Context, name: String, type: TvType?): Boolean =
+        isHiddenBy(isEnabled(context), name, type, words(context))
+
+    /**
+     * The whole rule without a Context, so it can be tested: with the switch off nothing is
+     * hidden, an NSFW type is hidden, and a listed word hides any title containing it after
+     * normalisation. Blank words are ignored rather than matching everything.
+     */
+    fun isHiddenBy(enabled: Boolean, name: String, type: TvType?, words: List<String>): Boolean {
+        if (!enabled) return false
         if (type == TvType.NSFW) return true
         val title = normalise(name)
-        return words(context).any { word ->
+        return words.any { word ->
             val needle = normalise(word)
             needle.isNotEmpty() && title.contains(needle)
         }
