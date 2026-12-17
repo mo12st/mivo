@@ -66,7 +66,10 @@ jobs:
           echo "tag=v$V" >> "$GITHUB_OUTPUT"
 
       - name: Publish release
-        if: github.ref == 'refs/heads/main' || inputs.publish == true
+        # Publishing is deliberately on demand only. A push to main builds and
+        # uploads the artifact but publishes nothing, so several merges cannot
+        # ship several releases; one dispatch publishes one release.
+        if: github.event_name == 'workflow_dispatch' && inputs.publish == true
         shell: bash
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
