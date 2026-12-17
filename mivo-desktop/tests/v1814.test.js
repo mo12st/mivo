@@ -76,9 +76,9 @@ test("hunt wiring: plan, health recording, dead summary line", () => {
   assert.ok(main.includes("entries.filter((e) => e.state in order)"));
 });
 
-test("version is 1.8.49 everywhere", () => {
-  assert.strictEqual(JSON.parse(read("package.json")).version, "1.8.49");
-  assert.ok(read("src-tauri/Cargo.toml").includes('version = "1.8.49"'));
+test("version is 1.8.50 everywhere", () => {
+  assert.strictEqual(JSON.parse(read("package.json")).version, "1.8.50");
+  assert.ok(read("src-tauri/Cargo.toml").includes('version = "1.8.50"'));
   assert.strictEqual(
-    JSON.parse(read("src-tauri/tauri.conf.json")).version, "1.8.49");
+    JSON.parse(read("src-tauri/tauri.conf.json")).version, "1.8.50");
 });

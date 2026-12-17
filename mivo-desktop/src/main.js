@@ -11179,6 +11179,24 @@ function playCandidate(idx, extra = {}) {
   if (!isPlayable(playCtx.candidates[idx])
       || !visibleCandidates([playCtx.candidates[idx]]).length)
     return playCandidate(idx + 1, extra);
+  // v1.8.51: a candidate a previous stage already stamped with a
+  // definitive failure never reaches the player. His log played a
+  // 494-second stranger for a 96-minute film: prep had already said
+  // wrong-work, but the probe gate below deliberately skips stamped
+  // candidates (it assumed only the gate itself stamps), so the
+  // candidate fell through to playback and only the in-player
+  // loadedmetadata guard noticed, five seconds in.
+  {
+    const stamped = playCtx.candidates[idx];
+    const fatal = stamped?.failureCategory
+      && (ORCH?.isNonTransientFailure
+        ? ORCH.isNonTransientFailure(stamped.failureCategory) : true);
+    if (fatal) {
+      logEvent(`play-skip provider=${stamped.source || stamped.label || "?"}`
+        + ` category=${stamped.failureCategory} index=${idx}`);
+      return playCandidate(idx + 1, extra);
+    }
+  }
   // v1.8.28 probe mime gate: a candidate whose endpoint answers
   // JSON/HTML (Aniworld/MyCima in his log) is rejected BEFORE it
   // is offered to the player and spends NO attempt. Bounded
@@ -12554,7 +12572,11 @@ function renderVideoPlayer(item, url, opts = {}) {
     playAdjacentEpisode(nextInfo);
   }
   function showNextUp() {
-    if (!nextInfo || nextShown || nextCancelled || advancing) return;
+    // v1.8.51: nextUpEl is captured when the player is built; a tick
+    // that lands after the shell was replaced wrote innerHTML on null
+    // and surfaced as "Cannot set properties of null (setting
+    // 'innerHTML')" twice in his log.
+    if (!nextUpEl || !nextInfo || nextShown || nextCancelled || advancing) return;
     nextShown = true;
     const nx = nextInfo.episode;
     const thumb = nx.thumbnail_url || nextInfo.item.backdrop_url || nextInfo.item.poster_url;
@@ -12604,6 +12626,7 @@ function renderVideoPlayer(item, url, opts = {}) {
   const sMenu = $("#p-smenu"), speedLabel = $("#p-speedlabel");
   const rateLabel = (r) => (r === 1 ? "1×" : r.toFixed(2).replace(/0$/, "") + "×");
   function paintSpeed() {
+    if (!sMenu || !speedLabel) return; // player closed under us
     speedLabel.textContent = rateLabel(video.playbackRate || 1);
     sMenu.innerHTML = `<h6>${t("playbackSpeed")}</h6>` + RATES.map((r) =>
       `<button data-rate="${r}" class="${r === video.playbackRate ? "on" : ""}">${rateLabel(r)}${r === video.playbackRate ? ic("check") : ""}</button>`).join("");
@@ -12865,7 +12888,11 @@ function renderVideoPlayer(item, url, opts = {}) {
     dubPass.promise = huntDubs(playCtx.item, playCtx.episode, { force })
       .then((dubs) => { dubPass = { running: false, found: (dubs || []).length }; })
       .catch(() => { dubPass = { running: false, found: 0 }; })
-      .finally(() => { paintAudio(); });
+      // v1.8.51: a paint inside .finally that throws turns into an
+      // unhandled rejection ("rejection: TypeError: Cannot set
+      // properties of null"), which is how the crash reached the log
+      // instead of being swallowed by a closed panel.
+      .finally(() => { try { paintAudio(); } catch { /* panel gone */ } });
     paintAudio();
     return dubPass.promise;
   };
@@ -13084,7 +13111,15 @@ function renderVideoPlayer(item, url, opts = {}) {
   // Subtitle probing (~60 language searches) also waits for first
   // frame; carried subtitles above are already instant.
   let subProbeStarted = false;
-  const startProbe = () => { if (!subProbeStarted) { subProbeStarted = true; probeSubs(); } };
+  // v1.8.51: probeSubs is async; an unawaited call from a timer made
+  // any throw inside it an unhandled rejection. Same for the first
+  // paint it does.
+  const startProbe = () => {
+    if (subProbeStarted) return;
+    subProbeStarted = true;
+    try { probeSubs().catch(() => { /* probe is best-effort */ }); }
+    catch { /* synchronous throw is the same thing */ }
+  };
   video.addEventListener("playing", () => setTimeout(startProbe, 1500), { once: true });
   setTimeout(startProbe, 6000);
   // ---- dub picking: switch to a server that actually has it, or

@@ -2063,6 +2063,13 @@
     const details = String(data.details || "");
     if (/incompatible|codec/i.test(details))
       return { action: "failover", reason: "codec" };
+    // v1.8.51: a fragment that will not parse or append is broken
+    // bytes, not a pipeline hiccup. His log decoded at position 5
+    // after 24 seconds on an HLS candidate: two media recoveries on
+    // the same bad fragment held the player there before another
+    // server was even tried.
+    if (/bufferAppend|fragParsing|bufferAddCodec|decode/i.test(details))
+      return { action: "failover", reason: "decode" };
     if (type === "networkError" && (counts.network || 0) < 2)
       return { action: "startLoad", delayMs: 800 * ((counts.network || 0) + 1) };
     if (type === "mediaError" && (counts.media || 0) < 2)
