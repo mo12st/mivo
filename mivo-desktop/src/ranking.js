@@ -65,7 +65,12 @@
       // Fast seek: segmented HLS and range-served mp4 scrub instantly.
       const seekRank = (c) => (c.hls || /\.m3u8/i.test(c.rawUrl || c.url)) ? 3
         : /\.mp4/i.test(c.rawUrl || c.url) ? 2 : 1;
+      // v1.8.48: a playable-sized direct MP4 starts ahead of HLS
+      // (partial buffer versus a whole segment). It outranks the 12
+      // points HLS gets for seeking, but nothing else.
+      const bwNow = deps.bwBps ? deps.bwBps() : (ctx && ctx.bwBps) || 0;
       const composite = (c) => deps.qScore(c)
+        + firstFrameBonus(c, bwNow, deps.qNum)
         + (c.url === preferred ? 180 : 0)
         // Reputation is bounded: quality and chosen audio are separate
         // dimensions and must not be buried by health history.
@@ -115,6 +120,33 @@
     return { rankCandidates };
   }
 
+  // ---- v1.8.48: first frame, then seek ----
+  // Measured on a real watch page (Akwam, Up 2009): their player is
+  // handed a direct faststart MP4 and renders from the first few
+  // hundred KB, while our HLS path must receive a whole segment before
+  // it can show one frame - 5.07MB for 1080p at ten-second segments.
+  // So a direct MP4 that the measured line can actually sustain starts
+  // ahead of an HLS candidate of the same quality. An MP4 bigger than
+  // the line can carry does not get that place: HLS can start on a
+  // small rendition and climb, one 1.8GB file cannot.
+  function sustainableQuality(bwBps) {
+    const bw = Number(bwBps) || 0;
+    if (!bw) return 0; // nothing measured: never guess in favour of a big file
+    if (bw >= 4000000) return 1080;
+    if (bw >= 2500000) return 720;
+    if (bw >= 1200000) return 480;
+    return 360;
+  }
+  function firstFrameBonus(c, bwBps, qNum) {
+    const url = String(c?.rawUrl || c?.url || "");
+    if (!/\.mp4(\?|$)/i.test(url)) return 0;
+    const cap = sustainableQuality(bwBps);
+    if (!cap) return 0;
+    const q = Number(qNum ? qNum(c) : c?.qualityNum) || 0;
+    return q && q > cap ? 0 : 40;
+  }
+
   return { createRanking, providerGroup, groupRank,
+    sustainableQuality, firstFrameBonus,
     ARABIC_PROVIDERS: [...ARABIC_PROVIDERS] };
 });

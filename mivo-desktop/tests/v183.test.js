@@ -45,8 +45,11 @@ test("player wiring: gate set on candidate, cleared on playing/close", () => {
   assert.match(main, /await waitFirstFrameGate\(\);/);
   // Next-candidate warming no longer competes with first segment.
   assert.doesNotMatch(main, /setTimeout\(\(\) => warmStream\(nextCand\), 350\)/);
-  // Next-server preload waits for a 12s buffer cushion.
-  assert.match(main, /ahead >= 12 && nextDirectIdx\(\) >= 0/);
+  // Next-server preload waits for a 12s buffer cushion - except while a
+  // direct MP4 plays and the next candidate is HLS, where v1.8.48 warms
+  // it at 3s so a stall switches instantly.
+  assert.match(main, /const cushion = mp4Playing && nextHls \? 3 : 12;/);
+  assert.match(main, /if \(ahead >= cushion && nIdx >= 0\) \{/);
 });
 
 test("HLS fails a dead fragment fast instead of ~21s of spinner", () => {
@@ -65,9 +68,9 @@ test("HLS fails a dead fragment fast instead of ~21s of spinner", () => {
   assert.ok(worst <= 60000, `a dead fragment could hold the spinner ${worst}ms`);
 });
 
-test("version is 1.8.47 everywhere", () => {
-  assert.strictEqual(JSON.parse(read("package.json")).version, "1.8.47");
-  assert.match(read("src-tauri/Cargo.toml"), /version = "1\.8.47"/);
+test("version is 1.8.49 everywhere", () => {
+  assert.strictEqual(JSON.parse(read("package.json")).version, "1.8.49");
+  assert.match(read("src-tauri/Cargo.toml"), /version = "1\.8.49"/);
   assert.strictEqual(
-    JSON.parse(read("src-tauri/tauri.conf.json")).version, "1.8.47");
+    JSON.parse(read("src-tauri/tauri.conf.json")).version, "1.8.49");
 });
