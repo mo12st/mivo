@@ -8489,6 +8489,21 @@ function availableAudio(candidates) {
   return ORCH.availableAudioKinds(candidates, LANGS);
 }
 const withTimeout = (p, ms) => ORCH.withTimeout(p, ms, null);
+// v1.8.40: same deadline, but the answer that lands after it is
+// still delivered to onLate instead of being dropped (see
+// ORCH.keepLateAnswer). No extra request - the invoke was already
+// in flight, so its cost was paid either way.
+const withLateAnswer = async (p, ms, onLate) => {
+  if (!ORCH?.keepLateAnswer) return withTimeout(p, ms);
+  const { early, late } = ORCH.keepLateAnswer(p, ms);
+  const e = await early;
+  if (e.late) {
+    if (onLate) late.then((v) => (v
+      ? Promise.resolve(onLate(v)).catch(() => {}) : null)).catch(() => {});
+    return null;
+  }
+  return e.value;
+};
 const candidateCache = new Map();
 const workKey = (item, episode) => `${item.id}:${episode ? episode.season + "x" + episode.episode : "movie"}`;
 // Multi-layer candidate cache (v1.4.9):
@@ -9548,11 +9563,29 @@ async function collectCandidatesInner(item, episode, run, opts = {}) {
   const extractPool = ORCH?.createDedupedTaskPool
     ? ORCH.createDedupedTaskPool({ concurrency: 4 }) : null;
   const seenEmbedUrls = new Set();
+  // v1.8.40: the gate now outlives the first `playing` event when
+  // the stream has no buffer cushion yet (ORCH.enrichmentGateActive),
+  // so hundreds of plugin searches and extractor fetches stop
+  // competing with the segment that is trying to fill the player.
+  // Paused playback releases it immediately; 45s is the hard cap so
+  // enrichment can never be starved forever.
+  let cushionGateSince = 0;
+  const enrichmentGateOpen = () => {
+    const v = $("#p-video");
+    const shown = !!$("#player")?.classList.contains("show");
+    const playing = !!(shown && v && !v.paused && !v.ended);
+    const cushionOk = !playing || playbackBufferCushion();
+    const active = ORCH?.enrichmentGateActive
+      ? ORCH.enrichmentGateActive({ hasStream: out.length > 0,
+          gateUntil: firstFrameGateUntil, now: Date.now(), playing, cushionOk,
+          cushionSince: cushionGateSince, maxWaitMs: 45000 })
+      : out.length > 0 && Date.now() < firstFrameGateUntil;
+    if (active && !cushionGateSince) cushionGateSince = Date.now();
+    if (!active) cushionGateSince = 0;
+    return !active;
+  };
   const waitFirstFrameGate = async () => {
-    while (!run.abandoned && (ORCH?.firstFrameGateActive
-        ? ORCH.firstFrameGateActive({ hasStream: out.length > 0,
-            gateUntil: firstFrameGateUntil, now: Date.now() })
-        : out.length > 0 && Date.now() < firstFrameGateUntil))
+    while (!run.abandoned && !enrichmentGateOpen())
       await new Promise((r) => setTimeout(r, 160));
   };
   const extractEmbed = (cand, onFound) => {
@@ -9661,12 +9694,20 @@ async function collectCandidatesInner(item, episode, run, opts = {}) {
       setStatus(`cur:${prov.internalName}`, prov.name, "searching");
       let found = 0, responded = false, dubFound = false, anyLinks = false, matched = false;
       const seenPages = new Set();
-      const runQuery = async (q) => {
-        if (run.abandoned || seenPages.size >= 5) return;
-        let results = null;
-        try { results = await withTimeout(invoke("provider_search",
-          { provider: prov.internalName, query: q }), Math.min(2600, Math.max(1800, settings.sourceTimeoutSec * 667))); } catch { /* failed */ }
-        if (results) responded = true;
+      const searchBase = () => Math.min(2600, Math.max(1800, settings.sourceTimeoutSec * 667));
+      // v1.8.40: the budget is a scheduling deadline, not a verdict
+      // on the source. It grows while the hunt has found nothing
+      // (measured 2026-12-17: Akwam answers a search in 7-10s and
+      // Aflaam in 3.5s against a flat 2.6s budget, so both were
+      // dropped and the hunt ended at its 20s cap with nothing),
+      // and the answer that lands after it is still used below.
+      const searchBudget = () => (ORCH?.searchBudgetMs
+        ? ORCH.searchBudgetMs({ baseMs: searchBase(), ceilingMs: 7000,
+            elapsedMs: Date.now() - run.startedAt, found: out.length })
+        : searchBase());
+      const useResults = async (results) => {
+        if (!results || run.abandoned || seenPages.size >= 5) return;
+        responded = true;
         const picks = pickResults(scoreResults(results), seenPages);
         if (picks.length) matched = true;
         // season/episode ride along (v1.7.3): anime search lands
@@ -9699,6 +9740,14 @@ async function collectCandidatesInner(item, episode, run, opts = {}) {
             if (audioKind(cand) !== "original") dubFound = true;
           }
         }));
+      };
+      const runQuery = async (q) => {
+        if (run.abandoned || seenPages.size >= 5) return;
+        const results = await withLateAnswer(
+          invoke("provider_search", { provider: prov.internalName, query: q }),
+          searchBudget(),
+          (late) => { if (Date.now() - run.startedAt < 30000) useResults(late); });
+        await useResults(results);
       };
       // Foreground wave: only the top two providers run a second
       // query in parallel; everyone else starts with the single
@@ -9805,25 +9854,11 @@ async function collectCandidatesInner(item, episode, run, opts = {}) {
           ? [...extDubQ, ...baseQs] : [...baseQs, ...extDubQ])]
           .slice(0, ext.guessed ? 1 : 2);
         const seenPages = new Set();
-        for (const q of extQueries) {
-          if (run.abandoned) break;
-          if (seenPages.size >= 4 || ((found || anyLinks)
-              && (wantDub === "original" || !wantDub || dubFound))) break;
-          let results = null;
-          try {
-            results = await withTimeout(invoke("provider_search_ext",
-              { internal: ext.internalName, iconUrl: ext.iconUrl || null,
-                domain: ext.domain, query: q }), Math.min(3500, settings.sourceTimeoutSec * 1000));
-          } catch (e) {
-            // The site answered (HTTP error / no usable search
-            // page) or never did (DNS/TLS): different rest times.
-            errorKind = /HTTP \d|No results/i
-              .test(String(e?.message || e)) ? "useless" : "fail";
-          }
-          if (results) responded = true;
-          // No answer from this host: a second query to the same
-          // dead domain only burns another timeout.
-          if (!results && !responded) break;
+        // v1.8.40: the result handling moved into one function so
+        // the answer that lands after the deadline (withLateAnswer)
+        // runs through exactly the same scoring and page opening.
+        const useExtResults = async (results) => {
+          if (!results || run.abandoned || seenPages.size >= 4) return;
           const picks = pickResults(scoreResults(results), seenPages);
           if (picks.length) matched = true;
           // Picked pages in parallel, same as curated providers:
@@ -9851,6 +9886,37 @@ async function collectCandidatesInner(item, episode, run, opts = {}) {
               if (audioKind(cand) !== "original") dubFound = true;
             }
           }));
+        };
+        for (const q of extQueries) {
+          if (run.abandoned) break;
+          if (seenPages.size >= 4 || ((found || anyLinks)
+              && (wantDub === "original" || !wantDub || dubFound))) break;
+          // v1.8.40: same deadline discipline as the curated
+          // providers - the budget grows while nothing has been
+          // found, and an answer that lands after it is still used
+          // instead of discarded (withLateAnswer).
+          let err = null;
+          const searchP = invoke("provider_search_ext",
+            { internal: ext.internalName, iconUrl: ext.iconUrl || null,
+              domain: ext.domain, query: q })
+            .catch((e) => { err = e; throw e; });
+          const extBudget = ORCH?.searchBudgetMs
+            ? ORCH.searchBudgetMs({ baseMs: Math.min(3500, settings.sourceTimeoutSec * 1000),
+                ceilingMs: 8000, elapsedMs: Date.now() - run.startedAt, found: out.length })
+            : Math.min(3500, settings.sourceTimeoutSec * 1000);
+          const results = await withLateAnswer(searchP, extBudget,
+            (late) => { if (Date.now() - run.startedAt < 30000) useExtResults(late); });
+          if (err) {
+            // The site answered (HTTP error / no usable search
+            // page) or never did (DNS/TLS): different rest times.
+            errorKind = /HTTP \d|No results/i
+              .test(String(err?.message || err)) ? "useless" : "fail";
+          }
+          if (results) responded = true;
+          // No answer from this host: a second query to the same
+          // dead domain only burns another timeout.
+          if (!results && !responded) break;
+          await useExtResults(results);
         }
       } catch { /* failed */ }
       // Domain health: answered-and-usable clears the rest,
