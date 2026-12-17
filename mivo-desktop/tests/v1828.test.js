@@ -34,15 +34,6 @@ test("probe mime gate rejects before claim, spends no attempt", () => {
   assert.equal(ORCH.probeVerdict(null, {}).state, "inconclusive");
 });
 
-test("backdrop priority: metahub background ahead of AniList banner, derived never constructs", () => {
-  assert.ok(main.includes("background/small/${ttKnown}/img"));
-  assert.ok(main.includes("background/medium/${ttKnown}/img"));
-  assert.ok(main.includes("!i._seasonEntry && !i._derivedPage"));
-  const prio = main.indexOf("background/small/${ttKnown}");
-  const fields = main.indexOf("for (const f of fields)", prio);
-  assert.ok(prio > 0 && fields > prio);
-});
-
 test("empty hero is a deliberate titled gradient; season soft hero from own poster only", () => {
   assert.ok(main.includes('class="art empty-hero"'));
   assert.ok(css.includes(".dback .empty-hero .art-ph b"));

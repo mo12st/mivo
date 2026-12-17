@@ -3,6 +3,7 @@ const test = require("node:test");
 const assert = require("node:assert");
 const fs = require("node:fs");
 const path = require("node:path");
+const i18n = require("../src/i18n.js");
 const main = fs.readFileSync(path.join(__dirname, "..", "src", "main.js"), "utf8");
 const css = fs.readFileSync(path.join(__dirname, "..", "src", "styles.css"), "utf8");
 
@@ -20,8 +21,8 @@ test("toast dismisses on click and pauses on hover", () => {
   assert.match(main, /el\.addEventListener\("click", dismiss\)/);
   assert.match(main, /mouseenter.*clearTimeout\(timer\)/);
   assert.match(main, /mouseleave", arm/);
-  assert.match(main, /dismiss:"Dismiss"/);
-  assert.match(main, /dismiss:"إغلاق"/);
+  assert.equal(i18n.t("en", "dismiss"), "Dismiss");
+  assert.equal(i18n.t("ar", "dismiss"), "إغلاق");
 });
 
 test("cards expose full title: tooltip + accessible name", () => {
