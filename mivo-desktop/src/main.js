@@ -1098,7 +1098,7 @@ const mergeItems = (items) => {
 // user-data keys are never refused (returning a default would let a
 // later save overwrite real data) — they parse once, then cache.
 const STORE_CAPS = { "mivo-home-cache": 600000, "mivo-anime-rows": 600000,
-  "mivo.candidateCache.v5": 512000, "mivo.candidateMeta.v1": 262144,
+  "mivo.candidateCache.v6": 512000, "mivo.candidateMeta.v1": 262144,
   "mivo.workingSource": 65536, "mivo.serverStats": 131072,
   "mivo.serverMemory.v2": 262144,
   "mivo-update-check": 65536 };
@@ -1802,7 +1802,7 @@ const directCandidate = (l, extra = {}) => ({
   headers: l.headers || null, sessionId: l.sessionId || null,
   kind: "direct",
   hls: /\.m3u8(\?|$)/i.test(l.url), quality: l.quality, name: l.name, referer: l.referer || null,
-  // v1.8.36: the extractor tags the audio variant it resolved
+  // v1.8.37: the extractor tags the audio variant it resolved
   // (HiAnime sub/dub embeds); without this the dub candidate read
   // as "original" and never appeared in the audio panel.
   audioLang: l.audioLang || null,
@@ -2829,6 +2829,14 @@ const runtimeMin = (i) => {
   m = s.match(/^\s*(\d+)\s*$/);
   return m ? +m[1] : 0;
 };
+// Expected runtime for wrong-work duration evidence: an exact
+// per-episode runtime when enrichment supplied one, else the
+// show/movie runtime. exactRuntime tightens the long-side bound.
+function expectedRuntimeFor(item, episode) {
+  const exact = runtimeMin({ runtime: episode?.runtime });
+  return { expectedMin: exact || runtimeMin(item),
+    exactRuntime: !!exact, episode: !!episode };
+}
 const eraOf = (i) => { const y = yearNum(i); return y ? Math.floor(y / 10) * 10 : 0; };
 const ERA_AR = { 1950: "الخمسينيات", 1960: "الستينيات", 1970: "السبعينيات",
   1980: "الثمانينيات", 1990: "التسعينيات", 2000: "الألفينيات",
@@ -6246,7 +6254,7 @@ const _imdbArtCache = () => {
   try { return JSON.parse(localStorage.getItem("mivo-imdb-art-v1") || "{}"); }
   catch { return {}; }
 };
-// v1.8.36: subtitle discovery and episode-art rows need the same
+// v1.8.37: subtitle discovery and episode-art rows need the same
 // resolved IMDb id the hero art uses — AniList works used to get
 // NO subtitle search at all because discovery required a tt id
 // the item never carried. One deduped promise per work.
@@ -7984,10 +7992,10 @@ const sTextField = (id, value, placeholder, saveAction, extraBtns = "", type = "
     <button class="btn s sm" data-a="set-discard" title="${esc(t("confirmNeeded"))}">${t("discard")}</button>
     ${extraBtns}</div></div>` : "";
 
-const cacheBytes = () => ["mivo.candidateCache.v5", "mivo.candidateMeta.v1", "mivo.workingSource"]
+const cacheBytes = () => ["mivo.candidateCache.v6", "mivo.candidateMeta.v1", "mivo.workingSource"]
   .reduce((n, k) => n + (localStorage.getItem(k)?.length || 0) * 2, 0);
 function clearSourceCache() {
-  localStorage.removeItem("mivo.candidateCache.v5");
+  localStorage.removeItem("mivo.candidateCache.v6");
   localStorage.removeItem("mivo.candidateMeta.v1");
   localStorage.removeItem("mivo.workingSource");
   localStorage.removeItem("mivo.serverStats");
@@ -8991,7 +8999,9 @@ const CAND_TTL = CAND_FRESH_TTL;
 const CAND_STALE_TTL = 24 * 60 * 60 * 1000;
 // v4 (v1.8.8): v3 entries can hold a wrong season's stream
 // persisted under the wanted episode's key; never replay them.
-const candStore = () => store("mivo.candidateCache.v5", {});
+// v6 (v1.8.37): v5 entries can hold a compilation movie's stream
+// persisted under an episode key (Attack on Titan S4E11).
+const candStore = () => store("mivo.candidateCache.v6", {});
 const candMetaStore = () => store("mivo.candidateMeta.v1", {});
 const annotateCandidate = (c) => {
   if (!c || typeof c !== "object") return c;
@@ -9079,7 +9089,7 @@ function persistCandidates(key, candidates) {
     const keys = Object.keys(all).sort((a, b) => all[b].at - all[a].at);
     for (const k of keys.slice(80)) { delete all[k]; delete metaAll[k]; }
     const write = () => {
-      localStorage.setItem("mivo.candidateCache.v5", JSON.stringify(all));
+      localStorage.setItem("mivo.candidateCache.v6", JSON.stringify(all));
       localStorage.setItem("mivo.candidateMeta.v1", JSON.stringify(metaAll));
     };
     try { write(); }
@@ -9795,7 +9805,8 @@ async function validatePrepared(item, episode) {
       headers: cand.headers || null }), 6000, null).catch(() => null);
     if (!ORCH.preparationAccepts(preparations.get(key), key, gen)
         || readinessCtx?.key !== key) return; // stale: page/episode moved
-    const verdict = ORCH.probeVerdict(probe, cand);
+    const verdict = ORCH.probeVerdict(probe, cand,
+        expectedRuntimeFor(item, episode));
     if (verdict.state === "validated") {
       cand.validationState = "prepared";
       if (verdict.verifiedQuality) {
@@ -11208,7 +11219,8 @@ function playCandidate(idx, extra = {}) {
       .catch(() => null)
       .then((probe) => {
         if (playCtx !== ctx) return; // session moved on
-        const verdict = ORCH.probeVerdict(probe, gateCand);
+        const verdict = ORCH.probeVerdict(probe, gateCand,
+          expectedRuntimeFor(ctx.item, ctx.episode));
         if (verdict.state === "invalid") {
           markCandidateFailed(gateCand, verdict.category);
           logEvent(`probe-reject provider=${gateCand.source || gateCand.label || "?"}`
@@ -11864,20 +11876,25 @@ function renderVideoPlayer(item, url, opts = {}) {
           typeof reason === "object" ? reason : { message: reason })
       : reason);
   };
-  // Wrong-work guard (v1.8.13): his screenshot played 10:53 of
-  // an unrelated show labelled as a 24-minute episode. A stream
-  // far shorter than the catalogue runtime is not this work —
-  // fail over instead of playing a stranger. A download/custom
-  // URL the user opened directly (no candidate session) is
-  // theirs to judge and is never second-guessed.
+  // Wrong-work guard: his screenshot played 10:53 of an
+  // unrelated show labelled as a 24-minute episode (v1.8.13),
+  // and Attack on Titan S4E11 played a 2:00:42 compilation
+  // movie for a 25-minute episode (v1.8.37). A stream far
+  // shorter OR (for an episode) far longer than the catalogue
+  // runtime is not this work -- fail over instead of playing a
+  // stranger, and stamp the candidate so cache/next session
+  // never replay it. A download/custom URL the user opened
+  // directly (no candidate session) is theirs to judge and is
+  // never second-guessed.
   video.addEventListener("loadedmetadata", () => {
     if (!opts.candidates || opts.candIdx == null) return;
-    const expected = runtimeMin({ runtime: opts.episode?.runtime })
-      || runtimeMin(item);
+    const identity = expectedRuntimeFor(item, opts.episode);
     if (ORCH?.durationMismatch
-        && ORCH.durationMismatch(expected, video.duration)) {
+        && ORCH.durationMismatch(identity.expectedMin,
+          video.duration, identity)) {
       logEvent(`wrong-work duration=${Math.round(video.duration)}s`
-        + ` expected~${expected}min`);
+        + ` expected~${identity.expectedMin}min`);
+      markCandidateFailed(opts.candidates[opts.candIdx], "wrong-work");
       failOnce("wrong-work");
     }
   });

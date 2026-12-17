@@ -62,13 +62,13 @@ test("wiring: effective hunt season, legacy sheet, cache purge", () => {
   // Legacy sources sheet uses the same match model now.
   assert.doesNotMatch(main, /got\.includes\(String\(episode\.episode\)\)/);
   // Wrong-season streams persisted under S1 keys never replay.
-  assert.match(main, /mivo\.candidateCache\.v5/);
-  assert.doesNotMatch(main, /mivo\.candidateCache\.v3/);
+  assert.match(main, /mivo\.candidateCache\.v6/);
+  assert.doesNotMatch(main, /mivo\.candidateCache\.v5/);
 });
 
-test("version is 1.8.36 everywhere", () => {
-  assert.strictEqual(JSON.parse(read("package.json")).version, "1.8.36");
+test("version is 1.8.37 everywhere", () => {
+  assert.strictEqual(JSON.parse(read("package.json")).version, "1.8.37");
   assert.strictEqual(
-    JSON.parse(read("src-tauri/tauri.conf.json")).version, "1.8.36");
-  assert.match(read("src-tauri/Cargo.toml"), /^version = "1\.8\.36"$/m);
+    JSON.parse(read("src-tauri/tauri.conf.json")).version, "1.8.37");
+  assert.match(read("src-tauri/Cargo.toml"), /^version = "1\.8\.37"$/m);
 });

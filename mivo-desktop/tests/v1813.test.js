@@ -54,16 +54,16 @@ test("duration far under catalogue runtime is wrong-work evidence", () => {
 });
 
 test("wiring: player guard, cache purge", () => {
-  assert.match(main, /ORCH\.durationMismatch\(expected, video\.duration\)/);
+  assert.match(main, /ORCH\.durationMismatch\(identity\.expectedMin,/);
   assert.match(main, /failOnce\("wrong-work"\)/);
   // Wrong-work streams persisted under the wanted key never replay.
-  assert.match(main, /mivo\.candidateCache\.v5/);
-  assert.doesNotMatch(main, /mivo\.candidateCache\.v4/);
+  assert.match(main, /mivo\.candidateCache\.v6/);
+  assert.doesNotMatch(main, /mivo\.candidateCache\.v5/);
 });
 
-test("version is 1.8.36 everywhere", () => {
-  assert.strictEqual(JSON.parse(read("package.json")).version, "1.8.36");
+test("version is 1.8.37 everywhere", () => {
+  assert.strictEqual(JSON.parse(read("package.json")).version, "1.8.37");
   assert.strictEqual(
-    JSON.parse(read("src-tauri/tauri.conf.json")).version, "1.8.36");
-  assert.match(read("src-tauri/Cargo.toml"), /^version = "1\.8\.36"$/m);
+    JSON.parse(read("src-tauri/tauri.conf.json")).version, "1.8.37");
+  assert.match(read("src-tauri/Cargo.toml"), /^version = "1\.8\.37"$/m);
 });

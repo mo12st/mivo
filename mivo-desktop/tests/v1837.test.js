@@ -1,0 +1,107 @@
+// v1.8.37: his screenshot -- Attack on Titan S4E11 (25 min)
+// playing a 2:00:42 compilation movie. The wrong-work duration
+// guard only judged the short side, so a movie several times
+// the episode length passed as the episode.
+const test = require("node:test");
+const assert = require("node:assert");
+const fs = require("node:fs");
+const path = require("node:path");
+const read = (f) => fs.readFileSync(path.join(__dirname, "..", f), "utf8")
+  .replace(/\r\n/g, "\n");
+const main = read("src/main.js");
+const ORCH = require("../src/orchestrator.js");
+const EP = { episode: true };
+
+test("version is 1.8.37 everywhere", () => {
+  assert.equal(JSON.parse(read("package.json")).version, "1.8.37");
+  assert.ok(read("src-tauri/Cargo.toml").includes('version = "1.8.37"'));
+  assert.equal(JSON.parse(read("src-tauri/tauri.conf.json")).version,
+    "1.8.37");
+  assert.ok(read("src-tauri/Cargo.lock")
+    .includes('name = "mivo-desktop"\nversion = "1.8.37"'));
+});
+
+test("a compilation movie is not an episode", () => {
+  // His exact case: 25-minute episode, 2:00:42 stream.
+  assert.strictEqual(ORCH.durationMismatch(25, 7242, EP), true);
+  assert.strictEqual(ORCH.durationMismatch(25, 7242,
+    { episode: true, exactRuntime: true }), true);
+  // A movie-length stream for a 45-minute episode.
+  assert.strictEqual(ORCH.durationMismatch(45, 120 * 60, EP), true);
+  assert.strictEqual(ORCH.durationMismatch(45, 100 * 60,
+    { episode: true, exactRuntime: true }), true);
+  // Short-form episode, feature-length stream.
+  assert.strictEqual(ORCH.durationMismatch(12, 90 * 60, EP), true);
+});
+
+test("real episodes still pass the long side", () => {
+  assert.strictEqual(ORCH.durationMismatch(25, 24 * 60, EP), false);
+  // Double episode / extended finale ~2x is the same work.
+  assert.strictEqual(ORCH.durationMismatch(24, 48 * 60, EP), false);
+  assert.strictEqual(ORCH.durationMismatch(24, 48 * 60,
+    { episode: true, exactRuntime: true }), false);
+  assert.strictEqual(ORCH.durationMismatch(45, 90 * 60, EP), false);
+  // Slightly long cut of a normal episode.
+  assert.strictEqual(ORCH.durationMismatch(24, 40 * 60, EP), false);
+  // Unknown runtime / unknown duration never judge.
+  assert.strictEqual(ORCH.durationMismatch(0, 7242, EP), false);
+  assert.strictEqual(ORCH.durationMismatch(25, NaN, EP), false);
+  // Movies are never judged long: an extended cut is itself.
+  assert.strictEqual(ORCH.durationMismatch(90, 240 * 60), false);
+  assert.strictEqual(ORCH.durationMismatch(90, 240 * 60,
+    { episode: false }), false);
+  // Short side unchanged.
+  assert.strictEqual(ORCH.durationMismatch(24, 653, EP), true);
+});
+
+test("probe duration proves wrong work before preparation", () => {
+  const hls = { hls: true, url: "https://x.test/a.m3u8" };
+  const identity = { expectedMin: 25, episode: true };
+  const bad = ORCH.probeVerdict(
+    { category: "ok", duration: 7242, variants: [{ height: 1080 }] },
+    hls, identity);
+  assert.equal(bad.state, "invalid");
+  assert.equal(bad.category, "wrong-work");
+  const good = ORCH.probeVerdict(
+    { category: "ok", duration: 1440, variants: [{ height: 1080 }] },
+    hls, identity);
+  assert.equal(good.state, "validated");
+  // No duration evidence: still validated/inconclusive as before,
+  // never a wrong-work verdict invented from nothing.
+  const none = ORCH.probeVerdict(
+    { category: "ok", variants: [{ height: 720 }] }, hls, identity);
+  assert.equal(none.state, "validated");
+  // Without identity the old behaviour is unchanged.
+  assert.equal(ORCH.probeVerdict(
+    { category: "ok", duration: 7242, variants: [{ height: 1080 }] },
+    hls).state, "validated");
+});
+
+test("movie/compilation results sink for an episode hunt", () => {
+  const opts = { season: 4, episode: 11, year: 2013 };
+  const epPage = ORCH.titleMatchScore("Attack on Titan",
+    "Attack on Titan Season 4 Episode 11", opts);
+  const moviePage = ORCH.titleMatchScore("Attack on Titan",
+    "Attack on Titan Season 4 Movie", opts);
+  assert.ok(epPage >= 4);
+  assert.ok(moviePage < epPage - 5, `${moviePage} vs ${epPage}`);
+  // Compilation/recap evidence in any of title/slug rejects.
+  assert.strictEqual(ORCH.resultMatchScore(["Attack on Titan"],
+    ["Attack on Titan Season 4", "attack on titan compilation"],
+    opts), -Infinity);
+  // A wanted title that itself is the movie is exempt.
+  assert.ok(ORCH.titleMatchScore("Attack on Titan Movie",
+    "Attack on Titan Movie", opts) >= 4);
+});
+
+test("wiring: guard, probe identity, cache purge, non-transient", () => {
+  assert.ok(main.includes("function expectedRuntimeFor(item, episode)"));
+  assert.ok(main.includes("expectedRuntimeFor(item, episode)"));
+  assert.ok(main.includes(
+    "expectedRuntimeFor(ctx.item, ctx.episode)"));
+  assert.ok(main.includes(
+    'markCandidateFailed(opts.candidates[opts.candIdx], "wrong-work")'));
+  assert.match(main, /mivo\.candidateCache\.v6/);
+  assert.doesNotMatch(main, /mivo\.candidateCache\.v5/);
+  assert.strictEqual(ORCH.isNonTransientFailure("wrong-work"), true);
+});

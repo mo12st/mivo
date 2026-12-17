@@ -1,4 +1,4 @@
-// v1.8.36: anime hub audit fixes — selected-season label, filters on
+// v1.8.37: anime hub audit fixes — selected-season label, filters on
 // every rail, hub/browse state in Back, See-all lands in browse.
 const test = require("node:test");
 const assert = require("node:assert/strict");
@@ -8,10 +8,10 @@ const root = path.join(__dirname, "..");
 const read = (p) => fs.readFileSync(path.join(root, p), "utf8").replace(/\r\n/g, "\n");
 const main = read("src/main.js");
 
-test("version is 1.8.36 everywhere", () => {
-  assert.equal(JSON.parse(read("package.json")).version, "1.8.36");
-  assert.ok(read("src-tauri/Cargo.toml").includes('version = "1.8.36"'));
-  assert.equal(JSON.parse(read("src-tauri/tauri.conf.json")).version, "1.8.36");
+test("version is 1.8.37 everywhere", () => {
+  assert.equal(JSON.parse(read("package.json")).version, "1.8.37");
+  assert.ok(read("src-tauri/Cargo.toml").includes('version = "1.8.37"'));
+  assert.equal(JSON.parse(read("src-tauri/tauri.conf.json")).version, "1.8.37");
 });
 
 test("hub bar and hero label follow the selected season", () => {

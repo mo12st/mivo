@@ -1,4 +1,4 @@
-// v1.8.36: filter-bypass audit across all surfaces (follow-up to the
+// v1.8.37: filter-bypass audit across all surfaces (follow-up to the
 // v1.8.33 anime-hub rail fix). Custom lists that render titles without
 // Grid/Carousel must apply the same Not Interested exclusion at render;
 // search grid mode must not hide Not Interested titles while searching.
@@ -10,10 +10,10 @@ const root = path.join(__dirname, "..");
 const read = (p) => fs.readFileSync(path.join(root, p), "utf8").replace(/\r\n/g, "\n");
 const main = read("src/main.js");
 
-test("version is 1.8.36 everywhere", () => {
-  assert.equal(JSON.parse(read("package.json")).version, "1.8.36");
-  assert.ok(read("src-tauri/Cargo.toml").includes('version = "1.8.36"'));
-  assert.equal(JSON.parse(read("src-tauri/tauri.conf.json")).version, "1.8.36");
+test("version is 1.8.37 everywhere", () => {
+  assert.equal(JSON.parse(read("package.json")).version, "1.8.37");
+  assert.ok(read("src-tauri/Cargo.toml").includes('version = "1.8.37"'));
+  assert.equal(JSON.parse(read("src-tauri/tauri.conf.json")).version, "1.8.37");
 });
 
 test("anime hub Continue Watching respects Not Interested", () => {

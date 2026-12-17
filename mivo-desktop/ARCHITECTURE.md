@@ -2187,3 +2187,25 @@ versioned so stale partial rows do not block the new sources.
 Limits: a title with no resolvable IMDb id still gets no online
 subtitle search; a dub only appears when a server that really
 carries it is found and extracted — nothing is invented.
+
+## v1.8.37 movie-instead-of-episode pass
+
+His screenshot: Attack on Titan S4E11 (25 min) playing a
+2:00:42 compilation movie. Cause: the wrong-work duration
+guard (v1.8.13) only judged the short side, on the theory a
+long stream could be a double episode or a pack. Now episodes
+are judged long too: >2.5x the show runtime (or >2.1x an exact
+per-episode runtime) with a large absolute excess is
+wrong-work, while a ~2x double episode/extended finale still
+passes and movies are never judged long. The same evidence is
+applied at probe time (a measured HLS duration can invalidate
+a candidate before preparation claims it or Play spends an
+attempt), at loadedmetadata (fail over + stamp the candidate
+wrong-work, now non-transient so ranking/cache never replay
+it), and in title matching (movie/film/compilation/recap
+results sink for an episode hunt; compilation/recap evidence
+in title or slug rejects). Candidate cache bumped to v6 so a
+compilation stream persisted under an episode key is purged.
+Limit: a direct file whose probe reports no duration is only
+caught at loadedmetadata, after the attempt starts; a
+movie-length cut under the ratio bound still passes.

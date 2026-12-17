@@ -960,7 +960,7 @@ pub struct ProviderStream {
     #[serde(default, skip_serializing_if = "Option::is_none",
         rename = "sessionId")]
     pub session_id: Option<String>,
-    /// Audio variant the extractor actually resolved (v1.8.36):
+    /// Audio variant the extractor actually resolved (v1.8.37):
     /// HiAnime sub/dub embeds name it in the embed URL, but the
     /// direct CDN stream does not, so without this tag a dub
     /// candidate read as "original" and never reached the panel.

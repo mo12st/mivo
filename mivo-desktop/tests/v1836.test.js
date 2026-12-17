@@ -1,4 +1,4 @@
-// v1.8.36: his screenshot — an AniList anime playing with only
+// v1.8.37: his screenshot — an AniList anime playing with only
 // "Original audio", subtitles Off, and red E4..E9 placeholders.
 // Causes: subtitle discovery required a tt id AniList works never
 // carry; HiAnime dub embeds lost their variant in extraction (and
@@ -14,11 +14,11 @@ const main = read("src/main.js");
 const lib = read("src-tauri/src/lib.rs");
 const ORCH = require("../src/orchestrator.js");
 
-test("version is 1.8.36 everywhere", () => {
-  assert.equal(JSON.parse(read("package.json")).version, "1.8.36");
-  assert.ok(read("src-tauri/Cargo.toml").includes('version = "1.8.36"'));
+test("version is 1.8.37 everywhere", () => {
+  assert.equal(JSON.parse(read("package.json")).version, "1.8.37");
+  assert.ok(read("src-tauri/Cargo.toml").includes('version = "1.8.37"'));
   assert.equal(JSON.parse(read("src-tauri/tauri.conf.json")).version,
-    "1.8.36");
+    "1.8.37");
 });
 
 test("auto subtitle follows the user's choice exactly", () => {

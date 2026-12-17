@@ -1407,6 +1407,16 @@
         return -Infinity;
       if (namesWanted) score += 2;
     }
+    // An episode hunt whose result calls itself a movie/film/
+    // compilation/recap is usually the compilation cut, not the
+    // episode (v1.8.37, Attack on Titan S4E11 -> 2h movie). Sink
+    // it below a plain episode page; the duration guard is the
+    // decisive rejection if it still gets picked. A wanted title
+    // that itself says movie (a derived special) is exempt.
+    if (ep != null
+        && /\b(movie|film|compilation|recap|theatrical)\b|فيلم|ملخص/.test(raw)
+        && !/\b(movie|film)\b|فيلم/.test(String(wantTitle || "").toLowerCase()))
+      score -= 7;
     // A stray sequel/part number the wanted title does not carry
     // (want "Dune", got "Dune Part Two" / "Dune 2") is the classic
     // wrong-work trap; penalize numbers unexplained by year/episode.
@@ -1417,17 +1427,28 @@
     }
     return score;
   }
-  // Wrong-work duration evidence (v1.8.13): a stream far shorter
-  // than the catalogue runtime is a trailer, a recap, or — as in
-  // his screenshot, 10:53 served for a 24-minute episode — a
-  // different work entirely. Only the short side is judged: a
-  // long stream can be a double episode or a pack. Unknown or
-  // short-form runtimes never trigger it.
-  function durationMismatch(expectedMin, actualSec) {
+  // Wrong-work duration evidence: a stream far shorter than the
+  // catalogue runtime is a trailer, a recap, or -- as in his
+  // screenshot, 10:53 served for a 24-minute episode -- a
+  // different work entirely (v1.8.13). The long side matters for
+  // episodes too (v1.8.37): his Attack on Titan S4E11 (25 min)
+  // played a 2:00:42 compilation movie, because only the short
+  // side was judged. A double episode (~2x) still passes; a
+  // movie/pack several times the episode length does not. An
+  // exact per-episode runtime earns a tighter bound than the
+  // show-level runtime, and movies are never judged long (an
+  // extended cut is the same work). Unknown runtimes never
+  // trigger it.
+  function durationMismatch(expectedMin, actualSec, opts = {}) {
     const exp = Number(expectedMin) || 0;
     const act = Number(actualSec) || 0;
-    if (exp < 15 || !Number.isFinite(act) || act <= 60) return false;
-    return act < exp * 60 * 0.55;
+    if (!Number.isFinite(act) || act <= 60) return false;
+    if (exp >= 15 && act < exp * 60 * 0.55) return true;
+    if (!opts.episode || exp < 8) return false;
+    const ratio = opts.exactRuntime ? 2.1 : 2.5;
+    const excessMin = opts.exactRuntime ? 30 : 45;
+    return act > exp * 60 * ratio
+      && act - exp * 60 > excessMin * 60;
   }
   // v1.8.21: title and URL slug are separate evidence. Taking the
   // max score hid conflicts ("... Episode 1" title over an
@@ -1459,6 +1480,10 @@
         if (named.length && !named.includes(ep) && !inPack)
           return -Infinity;
       }
+      if (ep != null
+          && /\b(compilation|recap|theatrical)\b|ملخص/.test(raw)
+          && !wants.some((w) => /compilation|recap|ملخص/i.test(w)))
+        return -Infinity;
       if (se != null && se > 0) {
         const gotSeason = explicitSeasonOf(got);
         const seasonPack = raw.match(
@@ -1601,7 +1626,7 @@
   // inconclusive, never a failure verdict: some servers refuse a
   // range probe yet play fine through the proxy, so the candidate
   // stays in the pool — it just does not earn "prepared".
-  function probeVerdict(probe, candidate) {
+  function probeVerdict(probe, candidate, identity = {}) {
     // v1.8.27 (his Dec 16 log): the probe reached a JSON/HTML
     // error page (Aniworld 206 application/json, MyCima text/html)
     // but reported empty evidence, so preparation called it
@@ -1622,6 +1647,14 @@
     const verifiedQuality = heights.length ? Math.max(...heights) : 0;
     const duration = Number(probe?.duration) || 0;
     const bytes = Number(probe?.bytes) || 0;
+    // A probe that actually measured the stream length can prove
+    // the wrong work before Play/preparation claims it (v1.8.37):
+    // a 2h compilation probed for a 25-minute episode is invalid,
+    // not "prepared". No duration evidence stays inconclusive.
+    if (duration > 0 && identity.expectedMin
+        && durationMismatch(identity.expectedMin, duration, identity))
+      return { state: "invalid", category: "wrong-work",
+        verifiedQuality, duration, bytes: bytes || null };
     const hls = !!candidate?.hls
       || /\.m3u8(\?|$)/i.test(candidate?.rawUrl || candidate?.url || "");
     const validated = category === "ok" || (hls
@@ -3152,7 +3185,7 @@
   }
   const NON_TRANSIENT_FAILURES = new Set(["html-response",
     "invalid-response", "unsupported-container", "unsupported-codec",
-    "unsupported-manifest", "unsupported-format"]);
+    "unsupported-manifest", "unsupported-format", "wrong-work"]);
   const isNonTransientFailure = (c) => NON_TRANSIENT_FAILURES.has(c);
   function failureReasonCategory(input = {}) {
     const code = Number(input.errorCode) || 0;
@@ -4150,7 +4183,7 @@
   }
 
 
-  /* ---- v1.8.36 dub / subtitle / episode-art helpers (pure) ---- */
+  /* ---- v1.8.37 dub / subtitle / episode-art helpers (pure) ---- */
   // Automatic subtitles follow the user's own choice exactly:
   // "off" stays off, the chosen language auto-loads when a real
   // hit exists, and a missing chosen language never silently
