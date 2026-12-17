@@ -40,7 +40,7 @@ test("first-frame gate only pauses discovery once a stream exists", () => {
 
 test("player wiring: gate set on candidate, cleared on playing/close", () => {
   assert.match(main, /let firstFrameGateUntil = 0;/);
-  assert.match(main, /firstFrameGateUntil = Date\.now\(\) \+ 8000;/);
+  assert.match(main, /firstFrameGateUntil = Date\.now\(\) \+ 20000;/);
   assert.match(main, /firstFrameGateUntil = 0; \/\/ discovery may enrich/);
   assert.match(main, /await waitFirstFrameGate\(\);/);
   // Next-candidate warming no longer competes with first segment.
@@ -55,9 +55,9 @@ test("HLS fails a dead fragment fast instead of ~21s of spinner", () => {
   assert.match(main, /abrEwmaDefaultEstimate: 800000,/);
 });
 
-test("version is 1.8.34 everywhere", () => {
-  assert.strictEqual(JSON.parse(read("package.json")).version, "1.8.34");
-  assert.match(read("src-tauri/Cargo.toml"), /version = "1\.8\.34"/);
+test("version is 1.8.35 everywhere", () => {
+  assert.strictEqual(JSON.parse(read("package.json")).version, "1.8.35");
+  assert.match(read("src-tauri/Cargo.toml"), /version = "1\.8\.35"/);
   assert.strictEqual(
-    JSON.parse(read("src-tauri/tauri.conf.json")).version, "1.8.34");
+    JSON.parse(read("src-tauri/tauri.conf.json")).version, "1.8.35");
 });

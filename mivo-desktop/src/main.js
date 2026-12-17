@@ -11028,6 +11028,7 @@ function logStaleEvent(opts, event) {
     stage: "playback", result: "stale", reason: event,
     sessionId: playCtx?.session?.sessionId,
     attemptId: opts?.attemptId, stale: true,
+    ms: opts?.attemptStartedAt ? Date.now() - opts.attemptStartedAt : null,
     firstFrame: !!playCtx?.session?.confirmed }));
 }
 // ONE pipeline (v1.8.9): a manual pick from the Sources sheet —
@@ -11192,7 +11193,10 @@ function playCandidate(idx, extra = {}) {
   // +350ms competed with the winner's first segment on his line.
   // Failover warming happens behind real playback instead (the
   // preload cushion in the player). First frame owns the line:
-  firstFrameGateUntil = Date.now() + 8000;
+  // v1.8.35: the gate must outlive a slow first frame, not a
+  // fixed 8s -- his attempts were still starting when discovery
+  // resumed competing for the line. Cleared on playing/close.
+  firstFrameGateUntil = Date.now() + 20000;
   const key = workKey(playCtx.item, playCtx.episode);
   // Source/dub/quality switches are internal: same mode. Only
   // autoPlay's first candidate is a fresh open
@@ -11200,6 +11204,7 @@ function playCandidate(idx, extra = {}) {
   openPlayer(playCtx.item, { streamUrl: c.url, hls: !!c.hls,
     episode: playCtx.episode, candidates: playCtx.candidates, candIdx: idx,
     attemptId: playCtx.currentAttemptId || null,
+    attemptStartedAt: playCtx.attemptStartedAt || null,
     timing: playCtx.timing || null,
     subCarry: lastSubtitle?.key === key ? lastSubtitle : null,
     token: playCtx.token, ...sw,
@@ -11292,6 +11297,16 @@ function failNext(opts, reason = "unknown") {
   // snapshot can be shorter, so advance on the live list when it is.
   if (playCtx && opts?.candIdx != null && playCtx.candidates.length > (opts.candidates?.length || 0))
     opts = { ...opts, candidates: playCtx.candidates };
+  // v1.8.35: after a stall, do not spend the next attempt on
+  // another variant of the same provider while a different
+  // provider remains (TopCinema/MyCima ping-pong in his log).
+  if (category === "stall-timeout" && playCtx && opts?.candIdx != null
+      && ORCH?.failoverOrderAfterStall) {
+    playCtx.candidates = ORCH.failoverOrderAfterStall(
+      playCtx.candidates, opts.candIdx,
+      (c) => c?.source || c?.label || "");
+    opts = { ...opts, candidates: playCtx.candidates };
+  }
   if (opts?.candidates && opts.candIdx + 1 < opts.candidates.length) {
     toast(t("switchingServer"), "play");
     playCandidate(opts.candIdx + 1);
@@ -11764,7 +11779,13 @@ function renderVideoPlayer(item, url, opts = {}) {
   // candidate automatically — no sitting on a spinner.
   let stallTimer = null, stallAt = -1, stallFired = false;
   let stallDeadline = 0, stallBufferedAt = 0;
+  let lastMediaProgressAt = 0;
   const attemptT0 = Date.now();
+  for (const ev of ["progress", "loadedmetadata", "loadeddata",
+      "canplay", "playing"])
+    video.addEventListener(ev, () => {
+      if (attemptIsLive(opts)) lastMediaProgressAt = Date.now();
+    });
   const bufferedEnd = () => {
     try {
       let end = 0;
@@ -11809,12 +11830,22 @@ function renderVideoPlayer(item, url, opts = {}) {
               workKey(playCtx.item, playCtx.episode))
             && !activeCandidateRuns.get(
               workKey(playCtx.item, playCtx.episode)).done),
-        downlinkMbps: navigator.connection?.downlink })
+        downlinkMbps: navigator.connection?.downlink,
+        prepared: opts.candidates?.[opts.candIdx]?.validationState
+          === "prepared",
+        resume: (opts.startAt || 0) > 10 })
     : (phase === "startup" ? 6000 : 10000);
-  const armStall = (phase) => {
+  const armStall = (phase, resetBaseline = false) => {
     clearTimeout(stallTimer);
-    stallAt = video.currentTime;
-    stallBufferedAt = bufferedEnd();
+    // v1.8.35: waiting/stalled re-arms must NOT reset the
+    // progress baseline -- resetting it on every event erased
+    // exactly the buffered growth the extension checks for, so
+    // slow-but-alive attempts died at the first deadline and
+    // then emitted `playing` as stale events.
+    if (resetBaseline || stallAt < 0 || (hasPlayed && !stallDeadline)) {
+      stallAt = video.currentTime;
+      stallBufferedAt = bufferedEnd();
+    }
     // Absolute deadline (v1.8.3): waiting/stalled before the
     // first playing event keep the ORIGINAL startup deadline
     // instead of granting a fresh timeout each time -- that
@@ -11830,11 +11861,11 @@ function renderVideoPlayer(item, url, opts = {}) {
       // A seek in flight is not a dead server: short explicit
       // extension instead of failing over mid-scrub.
       if (video.seeking || seekTarget != null) {
-        stallDeadline = Date.now() + 2000; armStall(phase); return;
+        stallDeadline = Date.now() + 2000; armStall(phase, true); return;
       }
       if (video.currentTime > stallAt + 0.5) {
         // It is advancing: fresh playback-phase deadline.
-        stallDeadline = 0; armStall("playback"); return;
+        stallDeadline = 0; armStall("playback", true); return;
       }
       // Buffered range grew while the playhead sat at 0: the line
       // is slow, not dead (v1.8.24). Bounded extension, hard cap.
@@ -11843,8 +11874,10 @@ function renderVideoPlayer(item, url, opts = {}) {
             bufferedEnd: bufferedEnd(),
             lastBufferedEnd: stallBufferedAt,
             attemptStartedAt: attemptT0,
-            timeoutMs: stallMs(phase) }) : null;
-      if (ext) { stallDeadline = ext; armStall(phase); return; }
+            readyState: video.readyState,
+            lastProgressAt: lastMediaProgressAt,
+            timeoutMs: 3000 }) : null;
+      if (ext) { stallDeadline = ext; armStall(phase, true); return; }
       stallFired = true;
       if (opts.candidates?.[opts.candIdx] && attemptIsLive(opts))
         recordServer(opts.candidates[opts.candIdx], "stall");
@@ -11874,7 +11907,7 @@ function renderVideoPlayer(item, url, opts = {}) {
       rebufferAt = 0;
     }
   });
-  armStall("startup");
+  armStall("startup", true);
   let playRecorded = false;
   const playT0 = Date.now();
   // Proven stability feeds server health: 30s ticks of actual

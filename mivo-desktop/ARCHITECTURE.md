@@ -2143,3 +2143,22 @@ Not Interested titles even while searching (list mode and the count
 included them), so un-hiding via search only worked in list mode.
 Home/hero, Discover browse, Library, Details More Like This and
 Continue Watching elsewhere already filtered via Grid/Carousel/card.
+
+## v1.8.35 stall-4s / stale-playing log pass
+
+His Dec 17 log: prep-ready 2008ms, then five attempts died
+stall-timeout at ~4.0s (TopCinema/MyCima ping-pong), two emitted
+`playing` 1-3s later as stale events, another title needed
+7.79s to first frame. Causes: 4s startup floor keyed to an
+unreliable downlink report; waiting/stalled re-arms resetting
+the buffered-progress baseline; resume ranges (not byte 0)
+collecting a whole 4 MB proxy window before any byte; failover
+spending the next attempt on the same provider. Now: 7s startup
+floor (+prepared/resume, capped), recent media progress
+(readyState/progress events) earns a bounded extension with the
+baseline preserved, proxy windows 512 KB first / 1 MB after with
+the upstream range bounded to the window (HLS segments stay
+whole), same-provider leftovers move behind other providers
+after a stall, first-frame discovery gate 20s. Proof is his
+next log: attempts should either reach first frame or fail with
+no stale `playing` right behind them.

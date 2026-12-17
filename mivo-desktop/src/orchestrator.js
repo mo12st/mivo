@@ -1790,10 +1790,22 @@
     const down = Number(opts.downlinkMbps);
     const slow = Number.isFinite(down) && down > 0 && down < 2.5;
     const verySlow = Number.isFinite(down) && down > 0 && down < 1;
-    if (!opts.alternatives) return opts.phase === "startup" ? 15000 : 20000;
-    if (opts.phase === "startup")
-      return verySlow ? 9000 : slow ? 6500 : 4000;
-    return verySlow ? 14000 : slow ? 10000 : 6000;
+    if (!opts.alternatives) return opts.phase === "startup" ? 18000 : 22000;
+    if (opts.phase === "startup") {
+      // v1.8.35: his Dec 17 log killed five attempts at exactly
+      // ~4.0s; two then emitted `playing` 1-3s later as stale
+      // events, and another title needed 7.79s to first frame.
+      // navigator.connection.downlink is not evidence his line
+      // is fast, so 4s is no longer the startup floor. A
+      // probe-validated candidate and a resume seek (a fresh
+      // range fetch, not byte 0) each earn a little more; the
+      // progress extension below still separates slow from dead.
+      let ms = verySlow ? 12000 : slow ? 9000 : 7000;
+      if (opts.prepared) ms += 1500;
+      if (opts.resume) ms += 1500;
+      return Math.min(ms, 15000);
+    }
+    return verySlow ? 15000 : slow ? 11000 : 8000;
   }
   // Absolute stall deadline (v1.8.3): before the first `playing`
   // event, `waiting`/`stalled` must NOT push the deadline out --
@@ -1820,13 +1832,43 @@
     const now = Number(opts.now) || 0;
     const grew = (Number(opts.bufferedEnd) || 0)
       - (Number(opts.lastBufferedEnd) || 0);
-    if (grew < 0.25) return null;
+    // v1.8.35: buffered ranges are not the only progress. A
+    // resume seek can sit inside one range while metadata/data
+    // arrive (readyState >= 2 / a recent progress event); his
+    // attempts emitted `playing` just after the 4s kill. Recent
+    // media progress earns the same bounded extension; silence
+    // earns nothing.
+    const lastProgress = Number(opts.lastProgressAt) || 0;
+    const recentProgress = lastProgress > 0
+      && now - lastProgress <= 3000
+      && (Number(opts.readyState) || 0) >= 1;
+    if (grew < 0.25 && !recentProgress) return null;
     const started = Number.isFinite(Number(opts.attemptStartedAt))
       ? Number(opts.attemptStartedAt) : now;
-    const cap = started + (Number(opts.maxStartupMs) || 25000);
+    const cap = started + (Number(opts.maxStartupMs) || 20000);
     if (now >= cap) return null;
-    const timeout = Math.max(500, Number(opts.timeoutMs) || 4000);
+    const timeout = Math.max(500, Number(opts.timeoutMs) || 3000);
     return Math.min(now + timeout, cap);
+  }
+  // After a stall, another variant from the SAME provider is
+  // usually the same slow CDN wearing a different host (his log:
+  // TopCinema -> MyCima -> TopCinema -> TopCinema -> MyCima).
+  // Move same-provider leftovers behind every other provider;
+  // they stay available if nothing else exists. Stable order
+  // inside each group; the failed prefix is untouched.
+  function failoverOrderAfterStall(candidates, failedIdx, providerOf) {
+    const list = [...(candidates || [])];
+    const at = Math.max(0, Number(failedIdx) || 0);
+    if (at + 1 >= list.length) return list;
+    const name = (c) => String(providerOf ? providerOf(c)
+      : c?.source || c?.label || "").trim().toLowerCase();
+    const failed = name(list[at]);
+    if (!failed) return list;
+    const rest = list.slice(at + 1);
+    const other = rest.filter((c) => name(c) !== failed);
+    if (!other.length) return list;
+    return [...list.slice(0, at + 1), ...other,
+      ...rest.filter((c) => name(c) === failed)];
   }
   // First-frame priority gate (v1.8.3): once a stream exists and
   // the player is loading its first frame, background discovery
@@ -4156,7 +4198,8 @@
     mergeTombstones, diffTombstones, filterTombstoned,
     sourceIdentity, canonicalServerLabel, canonicalServerKey,
     mergeServerStats, decideHlsRecovery, stallTimeoutMs,
-    stallDeadlineMs, stallProgressDeadline, firstFrameGateActive,
+    stallDeadlineMs, stallProgressDeadline, failoverOrderAfterStall,
+    firstFrameGateActive,
     clampSeekTarget, audioTrackIndexForLang,
     TTFF_STAGES, createPlaybackTiming, normalizeAnimeThemes,
     youtubeTrailerEmbedUrl, huntShouldStop, freshHuntNew, prepStuckStage,

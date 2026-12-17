@@ -5393,15 +5393,18 @@ pub(crate) fn parse_range(range: &str, total: usize) -> Option<(usize, usize)> {
 
 const MAX_PLAYLIST_BODY: usize = 4 * 1024 * 1024;
 const MAX_SEGMENT_BODY: usize = 64 * 1024 * 1024;
-const MAX_FILE_WINDOW: usize = 4 * 1024 * 1024;
-/// v1.8.24: the proxy collects a whole window before responding
-/// (the Tauri protocol responder takes a Vec), so a 4 MB first
-/// window on a slow line means NO byte reaches the player until
-/// 4 MB landed -- his TopCinema attempt died stall-timeout at
-/// position 0 while data was flowing. The first window (range
-/// starting at 0 / no range) is 1 MB: metadata + first frames,
-/// then the player ranges for the rest itself.
-const MAX_FIRST_WINDOW: usize = 1024 * 1024;
+const MAX_FILE_WINDOW: usize = 1024 * 1024;
+/// v1.8.24/v1.8.35: the proxy collects a whole window before
+/// responding (the Tauri protocol responder takes a Vec), so a
+/// multi-MB window on a slow line means NO byte reaches the
+/// player until it all landed. His Dec 17 log resumed at 0:18,
+/// so the browser range did NOT start at 0 and every attempt
+/// waited on a collected 4 MB window, died stall-timeout at
+/// ~4.0s, then emitted `playing` as a stale event. Windows are
+/// now 512 KB first / 1 MB after, and the upstream request
+/// itself is bounded to the window (below) instead of asking
+/// for the whole file and dropping the connection mid-body.
+const MAX_FIRST_WINDOW: usize = 512 * 1024;
 
 /// First-frame window policy: progressive files (MP4/WebM/MOV)
 /// return at most 4 MB per response as a correct bounded 206, so
@@ -5415,17 +5418,70 @@ fn proxy_body_cap(stream: &str, content_type: &str, looks_playlist: bool,
     }
     let path = stream.split(['?', '#']).next().unwrap_or(stream).to_lowercase();
     let ct = content_type.to_lowercase();
+    // HLS media segments stay whole: hls.js expects a complete
+    // segment, and a truncated one is a decode failure, not a
+    // smaller window. (A range request for a segment keeps the
+    // segment cap for the same reason.)
+    let segment = [".ts", ".m4s", ".aac", ".mp3", ".vtt"]
+        .iter().any(|ext| path.ends_with(ext))
+        || ct.contains("video/mp2t");
+    if segment {
+        return MAX_SEGMENT_BODY;
+    }
     let progressive = [".mp4", ".m4v", ".webm", ".mov", ".mkv"]
         .iter().any(|ext| path.ends_with(ext))
         || ct.contains("video/mp4") || ct.contains("video/webm")
         || ct.contains("video/quicktime") || ct.contains("video/x-matroska");
-    if progressive {
+    // v1.8.35: a range request is a progressive-file read even
+    // when the CDN URL carries no extension and a generic type;
+    // it must not collect up to the 64 MB segment cap.
+    if progressive || range_start.is_some() {
         if range_start.map(|s| s == 0).unwrap_or(true) {
             MAX_FIRST_WINDOW
         } else {
             MAX_FILE_WINDOW
         }
     } else { MAX_SEGMENT_BODY }
+}
+
+/// Bound the UPSTREAM range to one proxy window. Forwarding the
+/// browser's open-ended `bytes=N-` made the CDN stream the whole
+/// file while we collected 4 MB and dropped the connection;
+/// asking for exactly the window keeps the pooled connection
+/// reusable and the first byte honest. Suffix ranges and
+/// playlists/segments pass through unchanged; a no-range
+/// progressive file asks for the first window explicitly so the
+/// reply is a bounded 206 with the true total.
+fn proxy_request_range(stream: &str, range: Option<&str>) -> Option<String> {
+    let path = stream.split(['?', '#']).next().unwrap_or(stream).to_lowercase();
+    if path.ends_with(".m3u8")
+        || [".ts", ".m4s", ".aac", ".mp3", ".vtt"]
+            .iter().any(|ext| path.ends_with(ext)) {
+        return range.map(|r| r.to_string());
+    }
+    let Some(r) = range else {
+        let progressive = [".mp4", ".m4v", ".webm", ".mov", ".mkv"]
+            .iter().any(|ext| path.ends_with(ext));
+        return progressive.then(|| format!("bytes=0-{}", MAX_FIRST_WINDOW - 1));
+    };
+    let Some(spec) = r.trim().strip_prefix("bytes=") else {
+        return Some(r.to_string());
+    };
+    let Some((a, b)) = spec.split_once('-') else {
+        return Some(r.to_string());
+    };
+    let Ok(start) = a.parse::<usize>() else {
+        return Some(r.to_string()); // suffix range: leave it
+    };
+    let cap = if start == 0 { MAX_FIRST_WINDOW } else { MAX_FILE_WINDOW };
+    let mut end = start + cap - 1;
+    if let Ok(want) = b.parse::<usize>() {
+        end = end.min(want);
+    }
+    if end < start {
+        return Some(r.to_string());
+    }
+    Some(format!("bytes={start}-{end}"))
 }
 
 // v1.7.2: his log died unsupported-format on a direct stream
@@ -5545,6 +5601,7 @@ async fn proxy_fetch_h(
         return Err("bad stream url".to_string());
     }
     let mut current = stream.to_string();
+    let upstream_range = proxy_request_range(stream, range.as_deref());
     let mut hops = 0usize;
     let mut resp = loop {
         let mut req = proxy_client()
@@ -5566,7 +5623,7 @@ async fn proxy_fetch_h(
         // Session jar: cookies/secret headers replay only where
         // their scope matches this hop's URL (v1.8.16).
         req = apply_session_id_to_request(req, session_id, &current);
-        if let Some(r) = range.as_deref() {
+        if let Some(r) = upstream_range.as_deref() {
             req = req.header("Range", r);
         }
         let resp = tokio::time::timeout(Duration::from_secs(15),
@@ -7432,6 +7489,27 @@ mod tests {
             MAX_SEGMENT_BODY);
         assert_eq!(proxy_body_cap("https://cdn.example.com/master.m3u8", "application/vnd.apple.mpegurl", true, None),
             MAX_PLAYLIST_BODY);
+        // v1.8.35: resume ranges and extension-less direct reads
+        // are bounded windows, never the 64 MB segment cap.
+        assert_eq!(proxy_body_cap("https://cdn.example.com/watch", "application/octet-stream", false, Some(4_000_000)),
+            MAX_FILE_WINDOW);
+        assert_eq!(MAX_FIRST_WINDOW, 512 * 1024);
+        assert_eq!(MAX_FILE_WINDOW, 1024 * 1024);
+        // Upstream range is bounded to the window; small exact
+        // ranges, suffix ranges and segments pass through.
+        assert_eq!(proxy_request_range("https://cdn.example.com/v.mp4", Some("bytes=4000000-")).as_deref(),
+            Some("bytes=4000000-5048575"));
+        assert_eq!(proxy_request_range("https://cdn.example.com/v.mp4", Some("bytes=0-")).as_deref(),
+            Some("bytes=0-524287"));
+        assert_eq!(proxy_request_range("https://cdn.example.com/v.mp4", Some("bytes=100-199")).as_deref(),
+            Some("bytes=100-199"));
+        assert_eq!(proxy_request_range("https://cdn.example.com/v.mp4", Some("bytes=-500")).as_deref(),
+            Some("bytes=-500"));
+        assert_eq!(proxy_request_range("https://cdn.example.com/v.mp4", None).as_deref(),
+            Some("bytes=0-524287"));
+        assert_eq!(proxy_request_range("https://cdn.example.com/seg1.ts", Some("bytes=0-")).as_deref(),
+            Some("bytes=0-"));
+        assert_eq!(proxy_request_range("https://cdn.example.com/master.m3u8", None), None);
     }
 
     #[test]
