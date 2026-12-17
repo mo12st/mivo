@@ -8783,6 +8783,10 @@ const { rankCandidates: rankCandidatesWith } = window.MivoRanking.createRanking(
   interleaveByHost: ORCH?.interleaveByHost
     ? (list, hostOf) => ORCH.interleaveByHost(list, hostOf) : null,
   hostOf: (c) => serverHost(c),
+  // v1.8.44: Arabic providers rank above foreign ones inside the same
+  // audio tier (ranking.js owns the list and its basis).
+  groupRank: (name) => (window.MivoRanking?.groupRank
+    ? window.MivoRanking.groupRank(name) : 0),
 });
 const rankCandidates = (list, preferred = "", ctx = null) =>
   rankCandidatesWith(list, preferred, ctx, settings.dubLang);
@@ -9695,7 +9699,11 @@ async function collectCandidatesInner(item, episode, run, opts = {}) {
     if (ORCH?.planProviderOrder) {
       const before = providers.slice(0, 3).map((p) => p.internalName).join(",");
       providers = ORCH.planProviderOrder(providers,
-        { remembered, memory: serverMemory() });
+        { remembered, memory: serverMemory(),
+          // v1.8.44: Arabic providers first, foreign after. The group
+          // policy lives in ranking.js with its basis documented there.
+          groupOf: (name) => (window.MivoRanking?.groupRank
+            ? window.MivoRanking.groupRank(name) : 0) });
       const after = providers.slice(0, 3).map((p) => p.internalName).join(",");
       if (after !== before) phaseLog(`provider order ${before} -> ${after}`);
     }

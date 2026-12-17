@@ -2423,16 +2423,30 @@
   function planProviderOrder(providers, opts = {}) {
     const list = Array.isArray(providers) ? providers.slice() : [];
     if (list.length < 2) return list;
-    const pinned = orderProvidersForTitle(list, { remembered: opts.remembered });
-    const pinnedName = pinned[0] && pinned[0] !== list[0] ? pinned[0] : null;
-    const rest = pinnedName ? pinned.slice(1) : pinned;
-    const decorated = rest.map((p, i) => ({
+    const norm = (v) => String(v || "").trim().toLowerCase();
+    const want = opts.remembered || null;
+    const wantName = norm(want?.provider || want?.name);
+    const wantHost = norm(want?.host).replace(/^www\./, "");
+    const isRemembered = (p) => !!p && ((wantName
+      && (norm(p.internalName) === wantName || norm(p.name) === wantName))
+      || (wantHost
+        && norm(p.host || p.domain).replace(/^www\./, "") === wantHost));
+    const groupOf = typeof opts.groupOf === "function" ? opts.groupOf : () => 0;
+    const decorated = list.map((p, i) => ({
       p, i,
-      speed: providerSpeedClass(opts.memory,
-        p?.internalName || p?.name, opts) }));
-    decorated.sort((a, b) => (a.speed.cls - b.speed.cls) || (a.i - b.i));
-    const ordered = decorated.map((d) => d.p);
-    return pinnedName ? [pinnedName, ...ordered] : ordered;
+      group: Number(groupOf(p?.internalName || p?.name)) || 0,
+      pinned: isRemembered(p) ? 0 : 1,
+      speed: providerSpeedClass(opts.memory, p?.internalName || p?.name, opts) }));
+    // v1.8.44: the GROUP is the first key - Arabic providers before
+    // foreign ones - then the per-title winner inside that group, then
+    // measured speed inside it. A remembered or measured-fast foreign
+    // provider never jumps ahead of the Arabic group, which is what he
+    // asked for: Arabic providers always get priority.
+    decorated.sort((a, b) => (a.group - b.group)
+      || (a.pinned - b.pinned)
+      || (a.speed.cls - b.speed.cls)
+      || (a.i - b.i));
+    return decorated.map((d) => d.p);
   }
   // v1.8.1 sync tombstones: union merge could never propagate a
   // deletion, so a removed playlist item resurrected from Drive.

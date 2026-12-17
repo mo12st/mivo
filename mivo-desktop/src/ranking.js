@@ -16,7 +16,42 @@
 })(typeof self !== "undefined" ? self : this, function () {
   "use strict";
 
+  // v1.8.44: FOREIGN providers first, Arabic providers LAST. His
+  // words: "Arabic goes last, because most Arabic providers are not
+  // reliable" (this replaces the earlier Arabic-first instruction of
+  // the same evening). The classification stays factual: every
+  // provider in src-tauri/src/lib.rs declares its own language
+  // ("ar" | "en"), the list below is exactly the ones that say "ar",
+  // and tests/v1844.test.js fails if the list and the table ever
+  // disagree, so the group can never drift silently. The ORDER is the
+  // policy; the GROUP is the fact.
+  const ARABIC_PROVIDERS = [
+    // language: "ar" in the provider table
+    "anim3rb", "topcinema", "egibest", "aradrama", "lodynet",
+    "conanaraby", "aflaam", "stardima", "anime4up", "faselhd",
+    "wecima", "mycimaprovider", "shahid4u", "cimalight", "cinemana",
+    "akwam", "egydead", "tuktukcima", "cimaclub", "witanime",
+    "animerco", "animewitcher",
+  ];
+  const ARABIC_SET = new Set(ARABIC_PROVIDERS);
+  function providerGroup(name) {
+    const key = String(name || "").trim().toLowerCase();
+    return ARABIC_SET.has(key) ? "ar" : "foreign";
+  }
+  // Rank 0 goes out first. Foreign providers are 0, Arabic 1: an
+  // Arabic source only leads when nothing foreign is available, which
+  // is the reliability call he made.
+  function groupRank(name) {
+    return providerGroup(name) === "ar" ? 1 : 0;
+  }
+
   function createRanking(deps) {
+    // The group policy is the module's own by default; a caller may
+    // inject another one (tests, or a future per-user list).
+    const groupOf = typeof deps.groupRank === "function" ? deps.groupRank : groupRank;
+    // dubLang is still accepted so callers do not have to change, and is
+    // deliberately unused: a dub is chosen from the player, never promoted
+    // by a setting.
     function rankCandidates(list, preferred = "", ctx = null, dubLang = "") {
       // v1.8.27: a candidate already proven non-media (JSON/HTML
       // error page, unsupported container/codec) never ranks again --
@@ -45,21 +80,23 @@
         // with unsupported-format; still tried if nothing else.
         - (deps.formatPenalty ? deps.formatPenalty(c.rawUrl || c.url) : 0)
         - (c.order ?? 99) * 2;
-      // Audio tier (v1.8.41, his request): the original track first, then
-      // English, then anything dubbed. A dub language he actually chose still
-      // wins over the original, so the existing setting keeps meaning what it
-      // says; leaving it on "original" is what gives the new order.
+      // Audio tier (v1.8.44): the ORIGINAL track ranks above any dub, and
+      // that is the whole audio policy. His rule: a dub is only ever
+      // chosen in the player, so a dub language in settings must not
+      // promote anything - the v1.8.41/v1.8.42 dubLang tier is gone, not
+      // demoted. Ranking is original audio plus provider reliability;
+      // the player's own track list is where a dub gets picked.
       const tierOf = (c) => {
-        if (!deps.audioKind) return deps.dubMatch(c, dubLang) ? 1 : 0;
-        const kind = deps.audioKind(c);
-        if (dubLang && dubLang !== "original")
-          return kind === dubLang ? 3 : (kind === "original" ? 2 : 1);
-        if (kind === "original") return 3;
-        if (kind === "en") return 2;
-        return 1;
+        if (!deps.audioKind) return 0;
+        return deps.audioKind(c) === "original" ? 1 : 0;
       };
       const sorted = [...list].sort((a, b) =>
         (tierOf(b) - tierOf(a)) ||
+        // v1.8.44: inside the same audio tier a foreign provider beats an
+        // Arabic one (Arabic last: his reliability call). Measured speed
+        // and the remembered winner still order candidates *within*
+        // each group (composite below).
+        (groupOf(a.source || a.label) - groupOf(b.source || b.label)) ||
         (composite(b) - composite(a)) ||
         (kindRank(a) - kindRank(b)));
       // Failover diversity: alternate hosts after the winner so the
@@ -78,5 +115,6 @@
     return { rankCandidates };
   }
 
-  return { createRanking };
+  return { createRanking, providerGroup, groupRank,
+    ARABIC_PROVIDERS: [...ARABIC_PROVIDERS] };
 });

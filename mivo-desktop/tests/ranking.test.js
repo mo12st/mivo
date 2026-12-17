@@ -29,12 +29,15 @@ test("higher quality comes first when no dub is chosen", () => {
   assert.deepEqual(ids(out), ["b", "a"]);
 });
 
-test("a chosen dub outranks a much better stream in the wrong audio", () => {
+test("a dub in settings never outranks a better stream in the original audio", () => {
+  // v1.8.44 supersedes the v1.8.41/v1.8.42 dub tier: his rule is that a
+  // dub is only ever chosen in the player, so settings must not promote
+  // one. Quality and reliability decide again.
   const out = make().rankCandidates([
     { id: "clean", q: 1080 },
     { id: "dub", q: 480, audio: "ar" },
   ], "", null, "ar");
-  assert.deepEqual(ids(out), ["dub", "clean"]);
+  assert.deepEqual(ids(out), ["clean", "dub"]);
 });
 
 test("no dub chosen means audio does not reorder anything", () => {
@@ -154,13 +157,21 @@ const withAudio = (over = {}) => R.createRanking({
   ...over,
 });
 
-test("with no dub chosen: original audio, then English, then a dub", () => {
+test("the original audio ranks first; a dub is not promoted by settings", () => {
   const out = withAudio().rankCandidates([
     { id: "dub", q: 1080, audio: "ar" },
     { id: "en", q: 1080, audio: "en" },
     { id: "original", q: 720 },
   ], "", null, "original");
-  assert.deepEqual(ids(out), ["original", "en", "dub"]);
+  assert.equal(ids(out)[0], "original");
+  // English and a dub are the same tier now: quality breaks their tie.
+  assert.deepEqual(ids(out), ["original", "dub", "en"]);
+  const withDub = withAudio().rankCandidates([
+    { id: "dub", q: 1080, audio: "ar" },
+    { id: "en", q: 1080, audio: "en" },
+    { id: "original", q: 720 },
+  ], "", null, "ar");
+  assert.deepEqual(ids(withDub), ids(out));
 });
 
 test("quality still decides inside a tier", () => {
@@ -172,13 +183,13 @@ test("quality still decides inside a tier", () => {
   assert.deepEqual(ids(out), ["orig1080", "orig480", "en1080"]);
 });
 
-test("a dub he actually chose still outranks the original", () => {
+test("the original wins even against a dub he picked in settings", () => {
   const out = withAudio().rankCandidates([
     { id: "original", q: 1080 },
     { id: "en", q: 1080, audio: "en" },
     { id: "ar", q: 480, audio: "ar" },
   ], "", null, "ar");
-  assert.deepEqual(ids(out), ["ar", "original", "en"]);
+  assert.deepEqual(ids(out), ["original", "en", "ar"]);
 });
 
 test("a candidate with no audio label counts as original", () => {
