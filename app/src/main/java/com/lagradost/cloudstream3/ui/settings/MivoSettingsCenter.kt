@@ -357,6 +357,9 @@ private fun buildSections(
     // --- General ---
     val prefs = remember { PreferenceManager.getDefaultSharedPreferences(context) }
     var languageTag by remember { mutableStateOf(getCurrentLocale(context)) }
+    // Read the pref key through composition so lint's LocalContextGetResourceValueCall
+    // check is satisfied and the value follows a Configuration change.
+    val localeKey = stringResource(R.string.locale_key)
     val general = CenterSection(
         id = "general",
         title = stringResource(R.string.mivo_set_sec_general),
@@ -376,7 +379,7 @@ private fun buildSections(
                     onSelect = { index ->
                         val tag = if (index == 0) "arz" else "en"
                         languageTag = tag
-                        prefs.edit { putString(context.getString(R.string.locale_key), tag) }
+                        prefs.edit { putString(localeKey, tag) }
                         CommonActivity.setLocale(activity, tag)
                         activity?.recreate()
                     },

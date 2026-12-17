@@ -259,16 +259,22 @@ android {
 val requireAccountKeys =
     (project.findProperty("mivo.requireAccountKeys") as String?)?.toBoolean() ?: false
 
+// The doFirst block used to close over the script-level accountKeys list, which the
+// configuration cache cannot serialize ("cannot serialize Gradle script object
+// references"). Everything it needs is resolved to plain strings and a Boolean here,
+// at configuration time, so the block captures only serializable values. Same messages,
+// same failure condition.
 tasks.configureEach {
     if (!name.startsWith("assemble")) return@configureEach
+    val missingDetail = accountKeys.filter { it.third.isEmpty() }
+        .joinToString(", ") { "${it.first} (env) or ${it.second} (local.properties)" }
+    val refuse = requireAccountKeys
     doFirst {
-        val missing = accountKeys.filter { it.third.isEmpty() }
-        if (missing.isEmpty()) return@doFirst
-        val detail = missing.joinToString(", ") { "${it.first} (env) or ${it.second} (local.properties)" }
-        if (requireAccountKeys) {
-            throw GradleException("Refusing to build $name without the account keys: $detail")
+        if (missingDetail.isEmpty()) return@doFirst
+        if (refuse) {
+            throw GradleException("Refusing to build $name without the account keys: $missingDetail")
         }
-        logger.warn("WARNING: $name has no account keys for: $detail. Accounts sync will refuse these logins in the built app.")
+        logger.warn("WARNING: $name has no account keys for: $missingDetail. Accounts sync will refuse these logins in the built app.")
     }
 }
 
