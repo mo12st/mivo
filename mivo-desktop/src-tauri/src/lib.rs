@@ -4533,7 +4533,6 @@ async fn provider_links_ext(
 // Android .cs3 plugins cannot execute in Tauri; the frontend shows
 // them honestly and lights up ones with a native implementation.
 
-#[tauri::command]
 // ---------- repository index revalidation (v1.8.46) ----------
 // A refresh used to download the whole index again: the repository file
 // plus up to 64 plugin lists, several megabytes, even when nothing
@@ -4705,6 +4704,7 @@ async fn fetch_json_revalidated(url: &str) -> Result<Value, String> {
     Ok(value)
 }
 
+#[tauri::command]
 async fn fetch_repository(url: String) -> Result<Value, String> {
     let mut url = url.trim().to_string();
     if let Some(rest) = url.strip_prefix("cloudstreamrepo://") {

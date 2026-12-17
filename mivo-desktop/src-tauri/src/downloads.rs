@@ -1129,12 +1129,16 @@ async fn run_hls(app: &tauri::AppHandle, rec: &DownloadRecord, ctrl: &AtomicU8) 
     let prog = Mutex::new(prog);
     let mut stopped: Option<Outcome> = None;
     {
-        let mut stream = futures::stream::iter(plan.parts.iter().map(|(remote, name)| {
-            fetch_segment(&client, remote, name, &dir, referer,
+        // Built eagerly: a closure returning a future that borrows its
+        // arguments is not general enough over lifetimes for the spawn
+        // that runs the download.
+        let mut pending = Vec::with_capacity(plan.parts.len());
+        for (remote, name) in plan.parts.iter() {
+            pending.push(fetch_segment(&client, remote, name, &dir, referer,
                 rec.session_id.as_deref(), ctrl, &prog, &bytes_done, &segs_done,
-                total_parts, plan.segment_count)
-        }))
-        .buffer_unordered(HLS_PARALLEL);
+                total_parts, plan.segment_count));
+        }
+        let mut stream = futures::stream::iter(pending).buffer_unordered(HLS_PARALLEL);
         while let Some(res) = stream.next().await {
             match res {
                 SegResult::Done => {}
