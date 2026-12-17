@@ -91,6 +91,6 @@ test("a seek still never re-resolves the source", () => {
     assert.ok(!handler.includes(forbidden), `seek handler calls ${forbidden}`);
 });
 
-test("orchestrator exports the v1.8.55 policy", () => {
+test("orchestrator exports the v1.8.56 policy", () => {
   assert.equal(typeof O.hlsFragmentTimeoutMs, "function");
 });

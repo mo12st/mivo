@@ -8817,8 +8817,17 @@ const rememberedCandidate = (item, episode) => {
   if (!e.at || Date.now() - e.at > REMEMBERED_MAX_AGE) return null;
   const cand = { url: e.url, rawUrl: e.rawUrl || "",
     kind: e.kind || "direct", qualityNum: e.quality || 0,
-    source: e.provider || "", remembered: true };
+    source: e.provider || "", audioLang: e.audioLang || "", remembered: true };
   if (!isPlayable(cand) || candidateExpired(cand)) return null;
+  // v1.8.56: never replay a dub from memory. His complaint was landing
+  // on a dubbed variant while the provider also had the original, and
+  // the shortcut replays whatever played last time - including a dub.
+  // The remembered stream is still tried first; it just has to go
+  // through the normal hunt so ranking can prefer the original variant.
+  if (audioKind(cand) !== "original") {
+    logEvent(`remembered-skip reason=dub lang=${audioKind(cand)}`);
+    return null;
+  }
   return cand;
 };
 function rememberSource(item, episode, url, provider, rawUrl, cand) {
@@ -8834,6 +8843,7 @@ function rememberSource(item, episode, url, provider, rawUrl, cand) {
       // v1.8.47: enough to replay it without searching again.
       rawUrl: rawUrl || prev?.rawUrl || "",
       kind: cand?.kind || prev?.kind || "direct",
+      audioLang: cand ? audioKind(cand) : (prev?.audioLang || ""),
       quality: Number(cand?.verifiedQuality || cand?.qualityNum
         || cand?.quality) || prev?.quality || 0,
       at: Date.now() };
@@ -12126,6 +12136,15 @@ function renderVideoPlayer(item, url, opts = {}) {
     }
     setState("ready");
     {
+      // v1.8.56: he should know which language he is getting instead
+      // of discovering it by ear.
+      const kind = audioKind(opts.candidates?.[opts.candIdx] || {});
+      if (kind !== "original" && !opts.dubNoticeShown) {
+        opts.dubNoticeShown = true;
+        toast(t("playingDubNotice")(langName(kind)), "info");
+      }
+    }
+    {
       // v1.8.41: remember WHICH source played this title, not only
       // its URL (a signed URL is dead within hours). The host comes
       // from the raw CDN URL, never from the local proxy address.
@@ -13059,6 +13078,9 @@ function renderVideoPlayer(item, url, opts = {}) {
       + (dubPass?.running ? `<p class="src-note">${t("dubSearching")}</p>` : "")
       + (dubPass && !dubPass.running && !dubPass.found
         ? `<p class="src-note">${t("dubNone")}</p>` : "")
+      + (audioKind(currentCandidate() || {}) !== "original"
+        ? `<p class="src-note dub-note">${t("playingDub")(
+            langName(audioKind(currentCandidate() || {})))}</p>` : "")
       + (() => {
         // v1.8.51: the file itself said which audio it carries, so the
         // panel can state it instead of inferring from a title label.
