@@ -531,7 +531,8 @@ const SETTINGS_DEFAULTS = { version: 1, lang: "en", startup: "home", collapsed: 
   doubleClickSeek: true, subStyle: { size: 100, color: "#F2EEEE", bg: 72, line: -4, delay: 0 },
   smartDownloads: false, deleteWatched: false, downloadQuality: "auto", gamepad: true,
   historyEnabled: true, resumeEnabled: true, historyLimit: 100, sourceTimeoutSec: 6,
-  prefetchSources: true, streamUrl: "", osApiKey: "", notifyDownloadComplete: true,
+  prefetchSources: true, streamUrl: "", osApiKey: "", wyzieKey: "",
+  notifyDownloadComplete: true,
   notifyDownloadFailed: true, notifyNewEpisodes: false, toastSec: 3,
   confirmDestructive: true, contentFilter: true,
   googleClientId: "", googleClientSecret: "",
@@ -7493,7 +7494,7 @@ const SECTION_KEYS = {
   downloads: ["smartDownloads", "deleteWatched", "downloadQuality"],
   keyboard: ["seekStep", "volumeStep", "gamepad"],
   library: ["historyEnabled", "resumeEnabled", "historyLimit"],
-  network: ["sourceTimeoutSec", "prefetchSources", "streamUrl", "osApiKey"],
+  network: ["sourceTimeoutSec", "prefetchSources", "streamUrl", "osApiKey", "wyzieKey"],
   notifications: ["notifyDownloadComplete", "notifyDownloadFailed",
     "notifyNewEpisodes", "toastSec"],
   privacy: ["contentFilter", "confirmDestructive",
@@ -7873,7 +7874,7 @@ const syncStatusText = () => {
 const exportSettingsData = () => downloadJson("mivo-settings.json", {
   app: "mivo", kind: "settings", version: settings.version,
   exportedAt: new Date().toISOString(),
-  settings: { ...settings, googleClientSecret: "", osApiKey: "" },
+  settings: { ...settings, googleClientSecret: "", osApiKey: "", wyzieKey: "" },
 });
 function importSettingsData(j) {
   const incoming = j?.kind === "settings" ? j.settings : j;
@@ -7882,7 +7883,7 @@ function importSettingsData(j) {
   for (const k of Object.keys(SETTINGS_DEFAULTS)) {
     // Credentials are never imported from a file (export strips
     // them; a crafted file must not plant its own OAuth/API keys).
-    if (k === "googleClientSecret" || k === "osApiKey") continue;
+    if (k === "googleClientSecret" || k === "osApiKey" || k === "wyzieKey") continue;
     if (!(k in incoming) || incoming[k] === "") continue;
     const def = SETTINGS_DEFAULTS[k], v = incoming[k];
     // Type must match the default: a string where a boolean/number
@@ -8177,6 +8178,11 @@ function settingsSection(sec, version, platform) {
         `${t("customStream")} ${t("customStreamHelp")}`),
       setMatch(`${t("subKey")} ${t("subKeyHelp")}`) ? `<div class="sr"><div>
         <b>${t("subKey")}</b><small>${t("subKeyHelp")}</small></div></div>` : "",
+      setMatch(`${t("subKeyWyzie")} ${t("subKeyWyzieHelp")}`) ? `<div class="sr"><div>
+        <b>${t("subKeyWyzie")}</b><small>${t("subKeyWyzieHelp")}</small></div></div>` : "",
+      sTextField("wyzie-key", settings.wyzieKey, "wyzie-…", "wyzie-save",
+        `<button class="btn s sm" data-a="wyzie-test">${t("subKeyTest")}</button>`,
+        "password", `${t("subKeyWyzie")} ${t("subKeyWyzieHelp")}`),
       sTextField("os-key", settings.osApiKey, "OpenSubtitles API key", "os-save", "", "password", `${t("subKey")} ${t("subKeyHelp")}`),
     ]);
   } else if (sec === "notifications") {
@@ -9283,10 +9289,22 @@ function discoverSubtitles(item, episode, onUpdate, opts = {}) {
     for (let i = 0; i < order.length; i += 4) {
       await Promise.all(order.slice(i, i + 4).map(async (lang) => {
         try {
-          let subs = await invoke("search_subtitles_free", {
-            imdbId: subImdbId, season: episode?.season ?? null,
-            episode: episode?.episode ?? null, language: lang,
-          }).catch(() => []);
+          // v1.8.46: the user's own Wyzie key first (one request
+          // in front of ~15 sources), then the keyless legacy REST,
+          // then OpenSubtitles v1 for anyone who pasted that key too.
+          // Every attempt is silent: a language with no hit is a
+          // language with no hit, never an error to explain.
+          const subArgs = { imdbId: subImdbId, season: episode?.season ?? null,
+            episode: episode?.episode ?? null, language: lang };
+          let subs = [];
+          if (settings.wyzieKey) {
+            subs = await invoke("search_subtitles_wyzie",
+              { apiKey: settings.wyzieKey, ...subArgs })
+              .catch((err) => { entry.wyzieError = String(err); return []; });
+            if (subs?.length) entry.wyzieError = null;
+          }
+          if (!subs?.length)
+            subs = await invoke("search_subtitles_free", subArgs).catch(() => []);
           if (!subs?.length && settings.osApiKey)
             subs = await invoke("search_subtitles", {
               apiKey: settings.osApiKey,
@@ -12509,7 +12527,15 @@ function renderVideoPlayer(item, url, opts = {}) {
   // ---- audio / subtitles panel: only what actually exists ----
   let pendingDub = null, dubTimer = null, asTimer = null;
   let loadedSubLang = null, subLoadGen = 0, subLoadingLang = null;
-  const subProbe = { state: "idle", hits: {} };
+  const subProbe = { state: "idle", hits: {}, note: "" };
+  // v1.8.46: "nothing found" has three different meanings and the
+  // panel says which one it is instead of one vague sentence.
+  const subProbeNote = (e) => {
+    const err = String(e?.wyzieError || "");
+    if (/rejected/i.test(err)) return t("subKeyRejected");
+    if (/no subtitle key/i.test(err)) return t("subNoKey");
+    return "";
+  };
   const currentCandidate = () => playCtx?.candidates?.[playCtx.idx]
     || opts.candidates?.[opts.candIdx] || {};
   const currentAudioKind = () => audioKind(currentCandidate());
@@ -12675,7 +12701,12 @@ function renderVideoPlayer(item, url, opts = {}) {
       + (subProbe.state === "searching"
         ? `<p class="src-note">${t("subSearching")}</p>`
         : subProbe.state === "done" && optsList.length === 1
-          ? `<p class="src-note">${t("subNone")}</p>` : "");
+          // v1.8.46: the plain reason, not one vague sentence. No
+          // key configured is not the same answer as the services
+          // being asked and having nothing.
+          ? `<p class="src-note">${esc(!settings.wyzieKey && !settings.osApiKey
+              ? t("subNoKey") : (subProbe.note || t("subNone")))}</p>`
+          : "");
     box.querySelectorAll("[data-sub]").forEach((b) => b.onclick = () => chooseSub(b.dataset.sub));
     box.querySelectorAll("[data-strack]").forEach((b) => b.onclick = () => {
       if (!hls) return;
@@ -12726,9 +12757,15 @@ function renderVideoPlayer(item, url, opts = {}) {
     const gen = ++subLoadGen;
     subLoadingLang = lang;
     try {
-      const text = hit.download_url
-        ? await invoke("download_subtitle_free", { url: hit.download_url, encoding: hit.encoding || null })
-        : await invoke("download_subtitle", { apiKey: settings.osApiKey, fileId: hit.file_id });
+      // v1.8.46: the row says which service it came from, so the
+      // right download command opens it - never a guess from the URL.
+      const text = hit.source === "wyzie"
+        ? await invoke("download_subtitle_wyzie",
+          { url: hit.download_url, encoding: hit.encoding || null })
+        : hit.download_url
+          ? await invoke("download_subtitle_free",
+            { url: hit.download_url, encoding: hit.encoding || null })
+          : await invoke("download_subtitle", { apiKey: settings.osApiKey, fileId: hit.file_id });
       // A newer choice (other language / off) superseded this load:
       // never override what the user picked last.
       if (!document.body.contains(video) || gen !== subLoadGen
@@ -12783,12 +12820,15 @@ function renderVideoPlayer(item, url, opts = {}) {
     };
     const entry = discoverSubtitles(item, opts.episode, (e) => {
       subProbe.hits = e.hits; subProbe.state = e.state;
+      subProbe.note = subProbeNote(e);
       paintSubs(); maybeAutoLoad();
     }, { full: true });
     subProbe.hits = entry.hits; subProbe.state = entry.state;
+    subProbe.note = subProbeNote(entry);
     paintSubs(); maybeAutoLoad();
     await entry.promise;
     subProbe.hits = entry.hits; subProbe.state = "done";
+    subProbe.note = subProbeNote(entry);
     paintSubs(); maybeAutoLoad();
   }
   // Carried subtitle from the previous server: instant, no re-search.
@@ -13794,6 +13834,22 @@ document.addEventListener("click", async (e) => {
     "stream-clear": () => { $("#stream-url").value = ""; settings.streamUrl = ""; saveSettings(); },
     "os-save": () => {
       settings.osApiKey = $("#os-key").value.trim(); saveSettings(); toast(t("saved"));
+    },
+    "wyzie-save": () => {
+      settings.wyzieKey = $("#wyzie-key").value.trim(); saveSettings(); toast(t("saved"));
+    },
+    // A real answer instead of a promise: one Arabic search for a
+    // film everyone has a subtitle for, so the key is proven here
+    // and not inside a play the user has to sit through.
+    "wyzie-test": () => {
+      settings.wyzieKey = $("#wyzie-key").value.trim(); saveSettings();
+      if (!settings.wyzieKey) { toast(t("subNoKey"), "alert"); return; }
+      toast(t("subKeyTesting"));
+      invoke("search_subtitles_wyzie", { apiKey: settings.wyzieKey,
+        imdbId: "tt0111161", season: null, episode: null, language: "ar" })
+        .then((rows) => toast(rows?.length ? t("subKeyOk")(rows.length)
+          : t("subKeyEmpty"), rows?.length ? "check" : "alert"))
+        .catch((err) => toast(String(err), "alert"));
     },
     "stream-test": () => {
       settings.streamUrl = $("#stream-url").value.trim(); saveSettings();
