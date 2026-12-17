@@ -29,6 +29,7 @@ import com.lagradost.cloudstream3.utils.AppUtils.toJson
 import com.lagradost.cloudstream3.utils.AppUtils.tryParseJson
 import com.lagradost.cloudstream3.utils.DataStoreHelper.toYear
 import com.lagradost.cloudstream3.utils.txt
+import com.lagradost.cloudstream3.utils.UiText
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import java.net.URLEncoder
@@ -46,7 +47,7 @@ class AniListApi : SyncAPI() {
     override val icon = R.drawable.ic_anilist_icon
     override val createAccountUrl = "$mainUrl/signup"
     override val syncIdName = SyncIdName.Anilist
-    override val configProblem: String?
+    override val configProblem: UiText?
         get() = if (key.isBlank()) txt(R.string.sync_config_missing, name) else null
 
     override fun loginRequest(): AuthLoginPage? =
