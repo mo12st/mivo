@@ -4503,6 +4503,111 @@
     return r ? h + "h " + r + "m" : h + "h";
   }
 
+  // ---------- history identity, cleanup and resume points ----------
+  // History identity is the title (IMDb id when present) + episode, never the
+  // server/source that happened to play it. Legacy entries may carry the same
+  // episode in different label formats ("S1 E1", "S1E1", "1x01") or an id
+  // with extra decoration, so both parts are normalized before comparing.
+  function normalizeHistoryId(id) {
+    const s = String(id || "").trim().toLowerCase();
+    const m = s.match(/tt\d+/);
+    return m ? m[0] : s;
+  }
+
+  function normalizeEpisodeLabel(label) {
+    const s = String(label || "").trim();
+    if (!s) return "";
+    const m = s.match(/s(?:eason)?\s*(\d+)\D{0,12}e(?:pisode)?\s*(\d+)/i) || s.match(/^(\d+)\s*x\s*(\d+)$/i);
+    return m ? `S${parseInt(m[1], 10)} E${parseInt(m[2], 10)}` : s.toLowerCase();
+  }
+
+  function historyKeyOf(id, episodeLabel) {
+    return `${normalizeHistoryId(id)}|${normalizeEpisodeLabel(episodeLabel)}`;
+  }
+
+  // One entry per title+episode, newest wins; an unlabeled entry for a series
+  // that has episode entries is a leftover from a server attempt, not a watch.
+  function dedupeHistory(list) {
+    const valid = (Array.isArray(list) ? list : []).filter((h) => h?.item?.id);
+    const labeled = new Set(valid.filter((h) => normalizeEpisodeLabel(h.item.episode_label))
+      .map((h) => normalizeHistoryId(h.item.id)));
+    const best = new Map();
+    for (const h of valid) {
+      const id = normalizeHistoryId(h.item.id), ep = normalizeEpisodeLabel(h.item.episode_label);
+      if (!ep && labeled.has(id)) continue;
+      const k = `${id}|${ep}`, prev = best.get(k);
+      if (!prev || (h.at || 0) > (prev.at || 0)) best.set(k, h);
+    }
+    return [...best.values()].sort((a, b) => (b.at || 0) - (a.at || 0));
+  }
+
+  // A position below this is noise from a mis-click, not a place to resume.
+  const RESUME_MIN_SEC = 5;
+  // Within this of the end, or this fraction of the runtime, counts as finished.
+  const FINISHED_TAIL_SEC = 20;
+  const FINISHED_RATIO = 0.97;
+
+  function isFinishedProgress(pos, dur) {
+    const p = Number(pos), d = Number(dur);
+    return Number.isFinite(p) && d > 0 && (p > d - FINISHED_TAIL_SEC || p / d > FINISHED_RATIO);
+  }
+
+  function shouldStoreResume(pos, dur) {
+    const p = Number(pos);
+    if (!Number.isFinite(p) || p < RESUME_MIN_SEC) return false;
+    return !isFinishedProgress(p, dur);
+  }
+
+  // ---------- audio (dub) detection ----------
+  // What audio a found stream actually carries, from its labels. Explicit dub
+  // markers only: Arabic sites mostly serve مترجم (subtitled, original audio),
+  // which must never read as a dub.
+  function audioKindOf(c, langs) {
+    if (c?.audioLang && c.audioLang !== "original") return c.audioLang;
+    const txt = `${c?.name || ""} ${c?.title || ""} ${c?.label || ""} ${c?.source || ""} ${c?.quality || ""}`.toLowerCase();
+    const urlTxt = decodeURIComponent(String(c?.rawUrl || c?.url || "")).toLowerCase()
+      .replace(/https?:\/\/[^/]+/, " ").replace(/[^a-z\u0600-\u06FF]+/g, " ");
+    const all = `${txt} ${urlTxt}`;
+    const subOnly = /مترجم|\bsubbed\b|subtitle|\bsub\b/.test(txt) && !/مدبلج|دبلجة|dub/.test(txt);
+    // Standalone native dub words are unambiguous on their own.
+    const nativeDub = [[/مدبلج|دبلجة|دبلجه/,"ar"],[/دوبله/,"fa"],[/מדובב/,"he"],
+      [/dublado|dublada/,"pt"],[/doblado|doblada/,"es"],[/doublé|doublage|\bvf\b/,"fr"],
+      [/dublaj/,"tr"],[/吹替/,"ja"],[/더빙/,"ko"],[/พากย์/,"th"],[/szinkron/,"hu"],
+      [/dabing/,"cs"],[/lektor/,"pl"],[/thuyết minh/,"vi"],[/sincronizat/,"ro"],
+      [/дубльован/,"uk"],[/озвучка|озвучено|дубляж/,"ru"]];
+    for (const [re, code] of nativeDub) if (re.test(all)) return code;
+    const dubWord = "dub|dubbed|audio|voice|voiced|دبلجة|مدبلج|dublado|dublaj|дубляж|吹替|더빙|พากย์|szinkron|dabing|lektor|doblado|doublé|озвучка";
+    for (const [code,, ,kw] of (langs || [])) {
+      const re = new RegExp(`(${kw})[^\\n]{0,24}(${dubWord})|(${dubWord})[^\\n]{0,24}(${kw})`,"i");
+      if (re.test(all)) return code;
+    }
+    // Flag markers in addon stream titles.
+    const flags = {"🇸🇦":"ar","🇪🇬":"ar","🇬🇧":"en","🇺🇸":"en","🇫🇷":"fr","🇪🇸":"es","🇩🇪":"de","🇮🇹":"it","🇵🇹":"pt","🇧🇷":"pt","🇷🇺":"ru","🇹🇷":"tr","🇮🇷":"fa","🇮🇳":"hi","🇯🇵":"ja","🇰🇷":"ko","🇨🇳":"zh"};
+    if (/dub|audio|مدبلج/.test(all))
+      for (const [flag, code] of Object.entries(flags)) if (all.includes(flag)) return code;
+    if (!subOnly && /\bdub(bed)?\b|dual[\s-]*audio/.test(all))
+      return c?.sourceLang && c.sourceLang !== "original" ? c.sourceLang : "en";
+    return "original";
+  }
+
+  function dubMatches(c, lang, langs) {
+    return !!lang && audioKindOf(c, langs) === lang;
+  }
+
+  // Real audio options for this title: only kinds present among the found
+  // streams, with how many servers carry each. Original audio first, then the
+  // most common.
+  function availableAudioKinds(candidates, langs) {
+    const map = new Map();
+    (candidates || []).forEach((c, i) => {
+      const kind = audioKindOf(c, langs);
+      if (!map.has(kind)) map.set(kind, { kind, count: 0, idx: i });
+      map.get(kind).count++;
+    });
+    return [...map.values()].sort((a, b) =>
+      (a.kind !== "original") - (b.kind !== "original") || b.count - a.count);
+  }
+
   return { canonicalMediaId, canonicalEpisodeId, dedupeMedia,
     adultContentReason, isAdultContent, filterAdultContent,
     isAdultPlugin, isAdultCandidate,
@@ -4567,5 +4672,8 @@
     THEMES, THEME_FONTS, themeById, validateTheme,
     resolveTheme, contrastRatio, shadeHex,
     shouldShowWelcome, runtimeLabelFor,
-    autoSubtitleLang, dubKindFromEmbedUrl, cinemetaEpisodeRows };
+    autoSubtitleLang, dubKindFromEmbedUrl, cinemetaEpisodeRows,
+    normalizeHistoryId, normalizeEpisodeLabel, historyKeyOf, dedupeHistory,
+    isFinishedProgress, shouldStoreResume, RESUME_MIN_SEC, FINISHED_TAIL_SEC, FINISHED_RATIO,
+    audioKindOf, dubMatches, availableAudioKinds };
 });
