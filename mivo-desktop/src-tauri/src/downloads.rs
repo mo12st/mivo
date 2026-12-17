@@ -1146,10 +1146,9 @@ async fn run_hls(app: &tauri::AppHandle, rec: &DownloadRecord, ctrl: &AtomicU8) 
     }
     let mut prog = prog.into_inner().unwrap_or_else(|e| e.into_inner());
     if let Some(out) = stopped {
-        if let Outcome::Cancelled = out {
-            clear_download_files(&dir);
-        } else {
-            clear_part_files(&dir);
+        match &out {
+            Outcome::Cancelled => clear_download_files(&dir),
+            _ => clear_part_files(&dir),
         }
         return out;
     }

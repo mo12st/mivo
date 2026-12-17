@@ -4605,9 +4605,9 @@ fn index_cache_save() {
             .entries
             .iter()
             .map(|(url, e)| serde_json::json!({
-                "url": url,
-                "etag": e.etag,
-                "last_modified": e.last_modified,
+                "url": url.as_str(),
+                "etag": e.etag.clone(),
+                "last_modified": e.last_modified.clone(),
                 "body": STANDARD.encode(&e.body),
             }))
             .collect();
@@ -4632,7 +4632,7 @@ async fn fetch_json_revalidated(url: &str) -> Result<Value, String> {
         cache
             .entries
             .iter()
-            .find(|(u, _)| u == url)
+            .find(|(u, _)| u.as_str() == url)
             .map(|(_, e)| e.clone())
     };
     let mut req = client()?.get(url);
@@ -4690,7 +4690,7 @@ async fn fetch_json_revalidated(url: &str) -> Result<Value, String> {
     // with, and only up to a size that cannot crowd the disk.
     if (etag.is_some() || last_modified.is_some()) && body.len() <= INDEX_ENTRY_MAX_BYTES {
         let mut cache = index_cache().lock().unwrap_or_else(|e| e.into_inner());
-        cache.entries.retain(|(u, _)| u != url);
+        cache.entries.retain(|(u, _)| u.as_str() != url);
         cache.entries.push((url.to_string(), IndexEntry { etag, last_modified, body }));
         while cache.entries.len() > INDEX_CACHE_MAX_ENTRIES {
             cache.entries.remove(0);
