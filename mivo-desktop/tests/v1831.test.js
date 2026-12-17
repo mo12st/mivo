@@ -13,16 +13,17 @@ const read = (p) => fs.readFileSync(path.join(root, p), "utf8").replace(/\r\n/g,
 const main = read("src/main.js");
 const ORCH = require(path.join(root, "src/orchestrator.js"));
 
-test("version is 1.8.41 everywhere", () => {
-  assert.equal(JSON.parse(read("package.json")).version, "1.8.41");
-  assert.ok(read("src-tauri/Cargo.toml").includes('version = "1.8.41"'));
-  assert.equal(JSON.parse(read("src-tauri/tauri.conf.json")).version, "1.8.41");
+test("version is 1.8.42 everywhere", () => {
+  assert.equal(JSON.parse(read("package.json")).version, "1.8.42");
+  assert.ok(read("src-tauri/Cargo.toml").includes('version = "1.8.42"'));
+  assert.equal(JSON.parse(read("src-tauri/tauri.conf.json")).version, "1.8.42");
 });
 
-test("one candidate stops the race after a 2s grace, tail enriches", () => {
-  assert.equal(ORCH.huntShouldStop({ count: 1, dubReady: true, elapsedMs: 40 }), false);
-  assert.equal(ORCH.huntShouldStop({ count: 1, dubReady: true, elapsedMs: 1999 }), false);
-  assert.equal(ORCH.huntShouldStop({ count: 1, dubReady: true, elapsedMs: 2000 }), true);
+test("one candidate stops the race at once, tail enriches", () => {
+  // v1.8.41 supersedes the v1.8.31 two-second grace: a single ready
+  // source no longer waits for a second one that may never come.
+  assert.equal(ORCH.huntShouldStop({ count: 1, dubReady: true, elapsedMs: 40 }), true);
+  assert.equal(ORCH.huntShouldStop({ count: 1, dubReady: true, elapsedMs: 39 }), false);
   assert.equal(ORCH.huntShouldStop({ count: 3, dubReady: true, elapsedMs: 40 }), true);
   assert.equal(ORCH.huntShouldStop({ count: 0, dubReady: true, elapsedMs: 99999 }), false);
 });
