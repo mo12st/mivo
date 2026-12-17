@@ -36,11 +36,11 @@ test("cross-module session helpers are pub(crate)", () => {
   }
 });
 
-test("version is 1.8.50 everywhere", () => {
-  assert.strictEqual(JSON.parse(read("package.json")).version, "1.8.50");
-  assert.ok(read("src-tauri/Cargo.toml").includes('version = "1.8.50"'));
+test("version is 1.8.52 everywhere", () => {
+  assert.strictEqual(JSON.parse(read("package.json")).version, "1.8.52");
+  assert.ok(read("src-tauri/Cargo.toml").includes('version = "1.8.52"'));
   assert.strictEqual(
-    JSON.parse(read("src-tauri/tauri.conf.json")).version, "1.8.50");
+    JSON.parse(read("src-tauri/tauri.conf.json")).version, "1.8.52");
 });
 
 // v1.8.21 report fixes (user-experience audit 2026-12-16).
