@@ -1,7 +1,6 @@
 package com.lagradost.cloudstream3.syncproviders.providers
 
 import androidx.annotation.StringRes
-import androidx.core.net.toUri
 import com.fasterxml.jackson.annotation.JsonIgnore
 import com.fasterxml.jackson.annotation.JsonInclude
 import com.fasterxml.jackson.annotation.JsonProperty
@@ -21,7 +20,6 @@ import com.lagradost.cloudstream3.mvvm.debugPrint
 import com.lagradost.cloudstream3.mvvm.logError
 import com.lagradost.cloudstream3.syncproviders.AccountManager.Companion.APP_STRING
 import com.lagradost.cloudstream3.syncproviders.AuthData
-import com.lagradost.cloudstream3.syncproviders.AuthLoginPage
 import com.lagradost.cloudstream3.syncproviders.AuthPinData
 import com.lagradost.cloudstream3.syncproviders.AuthToken
 import com.lagradost.cloudstream3.syncproviders.AuthUser
@@ -38,8 +36,6 @@ import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.KeepGeneratedSerializer
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
-import java.math.BigInteger
-import java.security.SecureRandom
 import java.text.SimpleDateFormat
 import java.time.Instant
 import java.util.Date
@@ -54,8 +50,12 @@ class SimklApi : SyncAPI() {
     override val idPrefix = "simkl"
 
     override val redirectUrlIdentifier = "simkl"
-    override val hasOAuth2 = true
+    // The OAuth code flow needs a client secret, and a secret inside a distributed APK is public.
+    // Simkl's device PIN flow needs only the public client id, so that is the flow we offer.
+    override val hasOAuth2 = false
     override val hasPin = true
+    override val configProblem: String?
+        get() = if (CLIENT_ID.isBlank()) txt(R.string.sync_config_missing, name) else null
     override var requireLibraryRefresh = true
     override val mainUrl = "https://api.simkl.com"
     override val icon = R.drawable.simkl_logo
@@ -175,7 +175,6 @@ class SimklApi : SyncAPI() {
 
     companion object {
         private const val CLIENT_ID: String = BuildConfig.SIMKL_CLIENT_ID
-        private const val CLIENT_SECRET: String = BuildConfig.SIMKL_CLIENT_SECRET
         const val SIMKL_CACHED_LIST: String = "simkl_cached_list"
         const val SIMKL_CACHED_LIST_TIME: String = "simkl_cached_time"
 
@@ -240,28 +239,6 @@ class SimklApi : SyncAPI() {
                 }
             }
         }
-
-        @JsonInclude(JsonInclude.Include.NON_EMPTY)
-        @OptIn(ExperimentalSerializationApi::class) // KeepGeneratedSerializer is an experimental annotation for now
-        @KeepGeneratedSerializer
-        @Serializable(with = TokenRequest.Serializer::class)
-        data class TokenRequest(
-            @JsonProperty("code") @SerialName("code") val code: String,
-            @JsonProperty("client_id") @SerialName("client_id") val clientId: String = CLIENT_ID,
-            @JsonProperty("client_secret") @SerialName("client_secret") val clientSecret: String = CLIENT_SECRET,
-            @JsonProperty("redirect_uri") @SerialName("redirect_uri") val redirectUri: String = "$APP_STRING://simkl",
-            @JsonProperty("grant_type") @SerialName("grant_type") val grantType: String = "authorization_code",
-        ) {
-            object Serializer : NonEmptySerializer<TokenRequest>(TokenRequest.generatedSerializer())
-        }
-
-        @Serializable
-        data class TokenResponse(
-            /** No expiration date */
-            @JsonProperty("access_token") @SerialName("access_token") val accessToken: String,
-            @JsonProperty("token_type") @SerialName("token_type") val tokenType: String,
-            @JsonProperty("scope") @SerialName("scope") val scope: String,
-        )
 
         /** https://simkl.docs.apiary.io/#reference/users/settings/receive-settings */
         @Serializable
@@ -986,15 +963,6 @@ class SimklApi : SyncAPI() {
         ).parsedSafe<Array<MediaObject>>()?.mapNotNull { it.toSyncSearchResult() }
     }
 
-    override fun loginRequest(): AuthLoginPage? {
-        val lastLoginState = BigInteger(130, SecureRandom()).toString(32)
-        val url = "https://simkl.com/oauth/authorize?response_type=code&client_id=$CLIENT_ID&redirect_uri=$APP_STRING://$redirectUrlIdentifier&state=$lastLoginState"
-        return AuthLoginPage(
-            url = url,
-            payload = lastLoginState,
-        )
-    }
-
     override suspend fun load(auth: AuthData?, id: String): SyncResult? = null
 
     private suspend fun getSyncListSince(auth: AuthData, since: Long?): AllItemsResponse? {
@@ -1112,21 +1080,6 @@ class SimklApi : SyncAPI() {
         ).parsedSafe<PinExchangeResponse>() ?: return null
         return AuthToken(
             accessToken = pinAuthResp.accessToken ?: return null,
-        )
-    }
-
-    override suspend fun login(redirectUrl: String, payload: String?): AuthToken? {
-        val uri = redirectUrl.toUri()
-        val state = uri.getQueryParameter("state")
-        // Ensure consistent state
-        if (state != payload) return null
-
-        val code = uri.getQueryParameter("code") ?: return null
-        val tokenResponse = app.post(
-            "$mainUrl/oauth/token", json = TokenRequest(code)
-        ).parsedSafe<TokenResponse>() ?: return null
-        return AuthToken(
-            accessToken = tokenResponse.accessToken,
         )
     }
 

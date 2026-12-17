@@ -15,6 +15,26 @@ plugins {
 
 val javaTarget = JvmTarget.fromTarget(libs.versions.jvmTarget.get())
 
+// Reads local.properties, the untracked file the developer fills in locally.
+val localProperties = gradleLocalProperties(rootDir, project.providers)
+
+/**
+ * A public OAuth client identifier, taken from the environment (CI) or local.properties.
+ *
+ * These are not secrets: every one of them ends up readable inside the APK. A missing value must
+ * therefore never be stringified into the literal "null", which is what a bare Properties lookup
+ * used to do, because that produced an APK whose Accounts sync screen could never log in.
+ */
+fun publicKey(envName: String, localName: String): String =
+    (System.getenv(envName) ?: localProperties[localName])?.toString()?.trim().orEmpty()
+
+/** Public identifiers the account integrations need at runtime, and the local.properties key for each. */
+val accountKeys = listOf(
+    Triple("SIMKL_CLIENT_ID", "simkl.id", publicKey("SIMKL_CLIENT_ID", "simkl.id")),
+    Triple("MAL_KEY", "mal.key", publicKey("MAL_KEY", "mal.key")),
+    Triple("ANILIST_KEY", "anilist.key", publicKey("ANILIST_KEY", "anilist.key")),
+)
+
 abstract class GenerateGitHashTask : DefaultTask() {
 
     @get:InputFile
@@ -114,33 +134,29 @@ android {
 
         manifestPlaceholders["target_sdk_version"] = libs.versions.targetSdk.get()
 
-        // Reads local.properties
-        val localProperties = gradleLocalProperties(rootDir, project.providers)
-
         buildConfigField(
             "long",
             "BUILD_DATE",
             "${System.currentTimeMillis()}"
         )
+
+        // Public OAuth client identifiers. SIMKL_CLIENT_SECRET is deliberately not here: a secret
+        // compiled into an APK is readable by anyone who unzips it, so Simkl signs in through its
+        // device PIN flow instead, which needs only the client id.
         buildConfigField(
             "String",
             "SIMKL_CLIENT_ID",
-            "\"" + (System.getenv("SIMKL_CLIENT_ID") ?: localProperties["simkl.id"]) + "\""
-        )
-        buildConfigField(
-            "String",
-            "SIMKL_CLIENT_SECRET",
-            "\"" + (System.getenv("SIMKL_CLIENT_SECRET") ?: localProperties["simkl.secret"]) + "\""
+            "\"" + publicKey("SIMKL_CLIENT_ID", "simkl.id") + "\""
         )
         buildConfigField(
             "String",
             "MAL_KEY",
-            "\"" + (System.getenv("MAL_KEY") ?: localProperties["mal.key"]) + "\""
+            "\"" + publicKey("MAL_KEY", "mal.key") + "\""
         )
         buildConfigField(
             "String",
             "ANILIST_KEY",
-            "\"" + (System.getenv("ANILIST_KEY") ?: localProperties["anilist.key"]) + "\""
+            "\"" + publicKey("ANILIST_KEY", "anilist.key") + "\""
         )
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
@@ -219,6 +235,25 @@ android {
     }
 
     namespace = "com.mira.app"
+}
+
+// A release build without the account keys produces an app whose Accounts sync screen cannot log
+// in to anything. Warn on every build, and fail on request with -Pmivo.requireAccountKeys=true so a
+// release pipeline can refuse to publish one.
+val requireAccountKeys =
+    (project.findProperty("mivo.requireAccountKeys") as String?)?.toBoolean() ?: false
+
+tasks.configureEach {
+    if (!name.startsWith("assemble")) return@configureEach
+    doFirst {
+        val missing = accountKeys.filter { it.third.isEmpty() }
+        if (missing.isEmpty()) return@doFirst
+        val detail = missing.joinToString(", ") { "${it.first} (env) or ${it.second} (local.properties)" }
+        if (requireAccountKeys) {
+            throw GradleException("Refusing to build $name without the account keys: $detail")
+        }
+        logger.warn("WARNING: $name has no account keys for: $detail. Accounts sync will refuse these logins in the built app.")
+    }
 }
 
 dependencies {

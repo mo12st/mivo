@@ -42,7 +42,6 @@ import com.lagradost.cloudstream3.syncproviders.SubtitleRepo
 import com.lagradost.cloudstream3.syncproviders.SyncRepo
 import com.lagradost.cloudstream3.ui.BasePreferenceFragmentCompat
 import com.lagradost.cloudstream3.ui.settings.Globals.EMULATOR
-import com.lagradost.cloudstream3.ui.settings.Globals.PHONE
 import com.lagradost.cloudstream3.ui.settings.Globals.TV
 import com.lagradost.cloudstream3.ui.settings.Globals.isLayout
 import com.lagradost.cloudstream3.ui.settings.SettingsFragment.Companion.getPref
@@ -392,7 +391,13 @@ class SettingsAccount : BasePreferenceFragmentCompat(), BiometricCallback {
         @UiThread
         fun addAccount(activity: Activity, api: AuthRepo) {
             try {
-                if (api.hasPin && !isLayout(PHONE)) {
+                // An APK built without the service's client id cannot log in at all; say so
+                // instead of opening a browser page or a PIN dialog that leads nowhere.
+                api.configProblem?.let {
+                    showToast(it)
+                    return
+                }
+                if (api.hasPin) {
                     showPin(activity, api)
                 } else if (api.hasOAuth2) {
                     api.openOAuth2PageWithToast()

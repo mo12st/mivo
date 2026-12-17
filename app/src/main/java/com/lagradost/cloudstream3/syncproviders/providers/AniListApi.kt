@@ -46,6 +46,8 @@ class AniListApi : SyncAPI() {
     override val icon = R.drawable.ic_anilist_icon
     override val createAccountUrl = "$mainUrl/signup"
     override val syncIdName = SyncIdName.Anilist
+    override val configProblem: String?
+        get() = if (key.isBlank()) txt(R.string.sync_config_missing, name) else null
 
     override fun loginRequest(): AuthLoginPage? =
         AuthLoginPage("https://anilist.co/api/v2/oauth/authorize?client_id=$key&response_type=token")
