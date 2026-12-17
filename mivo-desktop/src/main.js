@@ -11024,6 +11024,15 @@ async function autoPlay(item, episode = null, opts = {}) {
       <div><h4>${esc(item.title)}${episode ? " · " + esc(epLabelOf(episode, item)) : ""}</h4></div>
     </div>`;
   syncWatchRect();
+  // v1.8.57: what the title page shows when a hunt ends with nothing -
+  // one line, no modal, and the Sources pill stays available.
+  const quietHuntEnd = (message) => {
+    const note = $("#find-note");
+    if (note) { note.textContent = message; note.hidden = false; }
+    const bar = $("#find-progress");
+    if (bar) bar.style.transform = "scaleX(1)";
+    phaseLog("hunt-quiet-end shown=note");
+  };
   const onProgress = (ms, n, f) => {
     const bar = $("#find-progress");
     if (bar) {
@@ -11054,14 +11063,19 @@ async function autoPlay(item, episode = null, opts = {}) {
     // A hunt that throws must surface, not freeze the shell at
     // "0.0s · 0 sources checked" forever (v1.5.8 const bug).
     phaseLog(`hunt failed: ${e?.message || e}`);
-    if (gen === autoPlayGen) return openSources(item, episode);
+    if (gen === autoPlayGen) return quietHuntEnd(t("allSourcesFailed"));
     return;
   }
   if (gen !== autoPlayGen) return; // closed or superseded mid-hunt
   if (!candidates.length) {
     session?.transition("failed", { reason: "no-source" });
     recordPlaybackMetric("no-source");
-    return openSources(item, episode);
+    // v1.8.57: the "Choose a source" window must never open by itself.
+    // His screenshot had it covering the title page during a hunt,
+    // listing twelve providers as "no streams found" while the hunt was
+    // still running. The shell says it in one quiet line and the
+    // Sources button is right there for when he wants to choose.
+    return quietHuntEnd(t("allSourcesFailed"));
   }
   // The user may have switched mode during the hunt; that wins.
   const liveMode = playerMode || mode;

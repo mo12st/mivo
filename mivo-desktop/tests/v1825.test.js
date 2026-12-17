@@ -124,9 +124,9 @@ test("wiring: validation loop, honest readiness, prepared-first Play", () => {
   assert.ok(main.includes("prep.cancelled = true"));
 });
 
-test("version is 1.8.56 everywhere", () => {
-  assert.strictEqual(JSON.parse(read("package.json")).version, "1.8.56");
-  assert.ok(read("src-tauri/Cargo.toml").includes('version = "1.8.56"'));
+test("version is 1.8.57 everywhere", () => {
+  assert.strictEqual(JSON.parse(read("package.json")).version, "1.8.57");
+  assert.ok(read("src-tauri/Cargo.toml").includes('version = "1.8.57"'));
   assert.strictEqual(
-    JSON.parse(read("src-tauri/tauri.conf.json")).version, "1.8.56");
+    JSON.parse(read("src-tauri/tauri.conf.json")).version, "1.8.57");
 });
