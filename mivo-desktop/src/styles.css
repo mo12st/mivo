@@ -427,6 +427,16 @@ input[type=range]{accent-color:var(--red);width:180px}
 .ov .in{display:flex;flex-direction:column;align-items:center;gap:14px;max-width:420px;padding:20px}
 .ov h3{margin:6px 0 0;font-size:20px}.ov p{margin:0;color:#b8b4b5}
 .spin{width:58px;height:58px;border-radius:50%;border:3px solid rgba(255,255,255,.12);border-top-color:var(--red);animation:spin .9s linear infinite}
+/* v1.8.47: the player opens, it does not report a search. Poster in
+   place, a hairline that creeps, and nothing that reads as "looking for
+   a server" until a genuinely long wait. */
+.pl-start{position:absolute;inset:0;background-size:cover;background-position:center;opacity:.5}
+.pl-hair{position:absolute;left:0;right:0;bottom:0;height:2px;background:rgba(255,255,255,.10);overflow:hidden}
+.pl-hair>i{display:block;height:100%;width:100%;transform:scaleX(.08);transform-origin:left;background:var(--red);transition:transform .9s linear}
+.pl-note{position:absolute;left:0;right:0;bottom:30px;margin:0;text-align:center;color:#b8b4b5;font-size:13px}
+.pl-srcbtn{position:absolute;inset-inline-start:16px;bottom:28px;display:inline-flex;align-items:center;gap:8px;padding:8px 14px;border-radius:999px;background:rgba(20,20,24,.72);border:1px solid rgba(255,255,255,.12);color:#eee;font-size:13px;cursor:pointer}
+.pl-srcbtn:hover{background:rgba(32,32,38,.92)}
+html[data-theme-kind="light"] .pl-srcbtn{background:rgba(250,248,245,.85);color:#211d18;border-color:rgba(33,29,24,.15)}
 .ldb{width:200px;height:3px;border-radius:3px;background:rgba(255,255,255,.12);overflow:hidden}
 .ldb i{display:block;height:100%;width:40%;background:var(--red);border-radius:3px;animation:ld 1.2s ease-in-out infinite}
 @keyframes ld{0%{transform:translateX(-100%)}100%{transform:translateX(260%)}}

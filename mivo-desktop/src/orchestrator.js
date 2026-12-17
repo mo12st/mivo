@@ -2401,7 +2401,14 @@
     const host = String(prev.host || rememberHostOf(url) || "").toLowerCase();
     const provider = typeof prev.provider === "string" ? prev.provider : "";
     if (!url && !host && !provider) return null;
-    return { url, host, provider, at: Number(prev.at) || 0 };
+    // v1.8.47: the entry also carries what it takes to replay the
+    // stream without searching again - the raw (unproxied) URL for
+    // expiry detection, the candidate kind and the quality it played
+    // at. Older entries simply do not have them.
+    return { url, host, provider, at: Number(prev.at) || 0,
+      rawUrl: typeof prev.rawUrl === "string" ? prev.rawUrl : "",
+      kind: typeof prev.kind === "string" ? prev.kind : "",
+      quality: Number(prev.quality) || 0 };
   }
   // Lift the provider that played this title last time to the front
   // of the hunt, ahead of the memory tiers and the fit order. One
@@ -4821,6 +4828,41 @@
       (a.kind !== "original") - (b.kind !== "original") || b.count - a.count);
   }
 
+  // ---- v1.8.47: start fast, then climb ----
+  // What the first frame costs is one fragment: at 3 Mbps a 1080p 10s
+  // segment (5.07MB) is 16.7s, a 480p one (906KB) is 2.8s. hls.js seeds
+  // its bandwidth estimate from abrEwmaDefaultEstimate and picks the
+  // starting rendition from it, so the seed is the lever - seed it with
+  // what fits the start budget and the player opens on a rendition whose
+  // first fragment lands inside that budget, then the real measurement
+  // replaces the seed. A line measured fast enough for the top rendition
+  // seeds above it and starts there, so a fast line is never made worse.
+  function startBudgetEstimate(bwBps, opts = {}) {
+    const bw = Number(bwBps) || 0;
+    const fragSec = Number(opts.fragSec) > 0 ? Number(opts.fragSec) : 6;
+    const budgetSec = Number(opts.budgetSec) > 0 ? Number(opts.budgetSec) : 2;
+    if (!bw) return 500000; // nothing measured yet: start on the small end
+    const target = bw * (budgetSec / fragSec);
+    // hls.js compares the estimate against bitrate * abrBandWidthFactor
+    // (0.8 by default), so divide it back out to land on the intended level.
+    const factor = Number(opts.factor) > 0 ? Number(opts.factor) : 0.8;
+    return Math.max(250000, Math.min(8000000, Math.round(target / factor)));
+  }
+  // The rendition to jump to once the line has actually been measured:
+  // the highest one the measurement supports with headroom.
+  function climbLevel(levels, bwBps, factor = 0.8) {
+    const list = Array.isArray(levels) ? levels : [];
+    if (!list.length) return -1;
+    const bw = Number(bwBps) || 0;
+    if (!bw) return -1;
+    let best = -1, bestBr = 0;
+    list.forEach((l, i) => {
+      const br = Number(l?.bitrate) || 0;
+      if (!br || br > bw * factor) return;
+      if (br > bestBr) { best = i; bestBr = br; }
+    });
+    return best;
+  }
   return { canonicalMediaId, canonicalEpisodeId, dedupeMedia,
     adultContentReason, isAdultContent, filterAdultContent,
     isAdultPlugin, isAdultCandidate,
@@ -4853,6 +4895,7 @@
     keepLateAnswer, searchBudgetMs, enrichmentGateActive,
     rememberHostOf, rememberedSourceEntry, orderProvidersForTitle,
     providerSpeedClass, planProviderOrder, hlsFragmentTimeoutMs,
+    startBudgetEstimate, climbLevel,
     youtubeTrailerEmbedUrl, huntShouldStop, freshHuntNew, prepStuckStage,
     tvTypesMatchTitle, tvmazeSearchTitles, pickTvmazeSeason,
     sideStoryItems, ageFromDates, sanitizeCharacterAge,

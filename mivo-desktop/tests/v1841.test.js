@@ -38,10 +38,14 @@ test("an entry from the old build (plain URL) still reads back", () => {
 });
 
 test("the new entry keeps provider, host and time", () => {
+  // v1.8.47 supersedes the exact shape: the entry also carries the raw
+  // URL, the kind and the quality, so a repeat play can replay it
+  // without running a search first.
   const e = O.rememberedSourceEntry({ url: "https://www.faselhd.tv/x",
     host: "faselhd.tv", provider: "Faselhd", at: 42 });
   assert.deepEqual(e, { url: "https://www.faselhd.tv/x",
-    host: "faselhd.tv", provider: "Faselhd", at: 42 });
+    host: "faselhd.tv", provider: "Faselhd", at: 42,
+    rawUrl: "", kind: "", quality: 0 });
 });
 
 test("junk in storage is not a remembered source", () => {
@@ -115,7 +119,9 @@ test("the hunt uses the one provider order and remembers the winner", () => {
   assert.ok(main.includes("memory: serverMemory()"), "plan is not fed the measured memory");
   assert.ok(!main.includes("ORCH.orderProvidersForTitle("),
     "two ordering paths in main.js: keep one");
-  const remember = main.slice(main.indexOf("function rememberSource(item, episode, url, provider, rawUrl)"),
+  // v1.8.47: rememberSource also takes the winning candidate, so the
+  // entry can be replayed without a search.
+  const remember = main.slice(main.indexOf("function rememberSource(item, episode, url, provider, rawUrl, cand)"),
     main.indexOf("// ---------- candidate cache"));
   assert.ok(remember.length > 200 || remember.includes("provider: provider ||"),
     "rememberSource slice failed");
@@ -139,7 +145,7 @@ test("the app's own TTFF numbers reach the copyable log", () => {
   assert.ok(line.includes("host="), "ttff log line lost the host field");
 });
 
-test("orchestrator exports the v1.8.46 policies", () => {
+test("orchestrator exports the v1.8.47 policies", () => {
   for (const name of ["rememberHostOf", "rememberedSourceEntry",
       "providerSpeedClass", "planProviderOrder", "huntShouldStop"])
     assert.equal(typeof O[name], "function", `${name} not exported`);
