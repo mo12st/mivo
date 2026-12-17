@@ -45,19 +45,33 @@
         // with unsupported-format; still tried if nothing else.
         - (deps.formatPenalty ? deps.formatPenalty(c.rawUrl || c.url) : 0)
         - (c.order ?? 99) * 2;
+      // Audio tier (v1.8.41, his request): the original track first, then
+      // English, then anything dubbed. A dub language he actually chose still
+      // wins over the original, so the existing setting keeps meaning what it
+      // says; leaving it on "original" is what gives the new order.
+      const tierOf = (c) => {
+        if (!deps.audioKind) return deps.dubMatch(c, dubLang) ? 1 : 0;
+        const kind = deps.audioKind(c);
+        if (dubLang && dubLang !== "original")
+          return kind === dubLang ? 3 : (kind === "original" ? 2 : 1);
+        if (kind === "original") return 3;
+        if (kind === "en") return 2;
+        return 1;
+      };
       const sorted = [...list].sort((a, b) =>
-        // A chosen dub outranks everything: never settle on the wrong
-        // audio just because that server worked last time.
-        (deps.dubMatch(b, dubLang) - deps.dubMatch(a, dubLang)) ||
+        (tierOf(b) - tierOf(a)) ||
         (composite(b) - composite(a)) ||
         (kindRank(a) - kindRank(b)));
       // Failover diversity: alternate hosts after the winner so the
       // next-server chain is not the same dead host repeatedly. A
       // chosen-dub winner stays first regardless.
       if (!deps.interleaveByHost) return sorted;
-      const dubTier = sorted.filter((c) => deps.dubMatch(c, dubLang));
-      const rest = sorted.filter((c) => !deps.dubMatch(c, dubLang));
-      return [...deps.interleaveByHost(dubTier, deps.hostOf),
+      // Interleave inside the winning audio tier only, so the winner keeps the
+      // first slot no matter how the rest is spread across hosts.
+      const top = sorted.length ? tierOf(sorted[0]) : 0;
+      const head = sorted.filter((c) => tierOf(c) === top);
+      const rest = sorted.filter((c) => tierOf(c) !== top);
+      return [...deps.interleaveByHost(head, deps.hostOf),
         ...deps.interleaveByHost(rest, deps.hostOf)];
     }
 

@@ -137,3 +137,66 @@ test("server reputation is bounded so it cannot bury a better quality", () => {
   ], "", null, "");
   assert.deepEqual(ids(out), ["untrusted", "trusted"]);
 });
+
+// ---------- audio tier (v1.8.41) ----------
+// His rule: sources with no translation first, then English, then dubbed.
+
+const withAudio = (over = {}) => R.createRanking({
+  visible: (l) => l,
+  isNonTransientFailure: () => false,
+  qScore: (c) => c.q || 0,
+  serverScore: () => 0,
+  dubMatch: (c, lang) => !!lang && c.audio === lang,
+  audioKind: (c) => c.audio || "original",
+  formatPenalty: () => 0,
+  interleaveByHost: null,
+  hostOf: (c) => c.host || "",
+  ...over,
+});
+
+test("with no dub chosen: original audio, then English, then a dub", () => {
+  const out = withAudio().rankCandidates([
+    { id: "dub", q: 1080, audio: "ar" },
+    { id: "en", q: 1080, audio: "en" },
+    { id: "original", q: 720 },
+  ], "", null, "original");
+  assert.deepEqual(ids(out), ["original", "en", "dub"]);
+});
+
+test("quality still decides inside a tier", () => {
+  const out = withAudio().rankCandidates([
+    { id: "orig480", q: 480 },
+    { id: "orig1080", q: 1080 },
+    { id: "en1080", q: 1080, audio: "en" },
+  ], "", null, "original");
+  assert.deepEqual(ids(out), ["orig1080", "orig480", "en1080"]);
+});
+
+test("a dub he actually chose still outranks the original", () => {
+  const out = withAudio().rankCandidates([
+    { id: "original", q: 1080 },
+    { id: "en", q: 1080, audio: "en" },
+    { id: "ar", q: 480, audio: "ar" },
+  ], "", null, "ar");
+  assert.deepEqual(ids(out), ["ar", "original", "en"]);
+});
+
+test("a candidate with no audio label counts as original", () => {
+  const out = withAudio().rankCandidates([
+    { id: "unlabelled", q: 720 },
+    { id: "en", q: 720, audio: "en" },
+  ], "", null, "original");
+  assert.deepEqual(ids(out), ["unlabelled", "en"]);
+});
+
+test("interleaving stays inside the winning audio tier", () => {
+  const rank = withAudio({ interleaveByHost: (list) => [...list].reverse() });
+  const out = rank.rankCandidates([
+    { id: "orig1", q: 720 },
+    { id: "orig2", q: 720 },
+    { id: "en1", q: 1080, audio: "en" },
+    { id: "en2", q: 1080, audio: "en" },
+  ], "", null, "original");
+  assert.deepEqual(ids(out).slice(0, 2).sort(), ["orig1", "orig2"]);
+  assert.equal(out[2].audio, "en");
+});

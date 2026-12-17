@@ -8759,6 +8759,7 @@ const { rankCandidates: rankCandidatesWith } = window.MivoRanking.createRanking(
   qScore: (c) => qScore(c),
   serverScore: (c, ctx) => serverScore(c, ctx),
   dubMatch: (c, lang) => dubMatch(c, lang),
+  audioKind: (c) => audioKind(c),
   formatPenalty: ORCH?.formatPenalty ? (url) => ORCH.formatPenalty(url) : null,
   interleaveByHost: ORCH?.interleaveByHost
     ? (list, hostOf) => ORCH.interleaveByHost(list, hostOf) : null,
