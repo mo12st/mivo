@@ -732,40 +732,15 @@ const mergeItems = (items) => {
 // Disposable caches are size-capped and dropped when oversized;
 // user-data keys are never refused (returning a default would let a
 // later save overwrite real data) — they parse once, then cache.
-const STORE_CAPS = { "mivo-home-cache": 600000, "mivo-anime-rows": 600000,
-  "mivo.candidateCache.v7": 512000, "mivo.candidateMeta.v1": 262144,
-  "mivo.workingSource.v2": 65536, "mivo.serverStats": 131072,
-  "mivo.serverMemory.v2": 262144,
-  "mivo-update-check": 65536 };
-const storeCache = new Map();
-const store = (k, d) => {
-  let raw = null;
-  try { raw = localStorage.getItem(k); } catch { return d; }
-  if (raw == null) { storeCache.delete(k); return d; }
-  const hit = storeCache.get(k);
-  if (hit && hit.raw === raw) return hit.value;
-  const cap = STORE_CAPS[k];
-  if (cap && raw.length > cap) {
-    phaseLog(`store ${k} oversized ${raw.length}B > cap ${cap}B, dropped`);
-    try { localStorage.removeItem(k); } catch { /* ignore */ }
-    storeCache.delete(k);
-    return d;
-  }
-  const t0 = performance.now();
-  try {
-    const value = JSON.parse(raw);
-    // Wrong-shape corruption (or a bad import) must not crash renders:
-    // an array store that parsed to an object (or vice versa) is junk.
-    if (Array.isArray(d) && !Array.isArray(value)) return d;
-    if (d && typeof d === "object" && !Array.isArray(d)
-        && (!value || typeof value !== "object" || Array.isArray(value))) return d;
-    storeCache.set(k, { raw, value });
-    const ms = Math.round(performance.now() - t0);
-    if (raw.length > 20000 || ms >= 5)
-      phaseLog(`store parse ${k} ${raw.length}B ${ms}ms`);
-    return value;
-  } catch { return d; }
-};
+// Storage access lives in storage.js (loaded before this file).
+const { store, safeSet } = window.MivoStorage.createStore({
+  getItem: (k) => localStorage.getItem(k),
+  setItem: (k, v) => localStorage.setItem(k, v),
+  removeItem: (k) => localStorage.removeItem(k),
+  now: () => performance.now(),
+  log: (msg) => phaseLog(msg),
+  onWriteFailed: (k) => { logEvent("storage write failed: " + k); toast(t("storageFull"), "alert"); },
+});
 // Identity-keyed id sets: list refs are stable while the raw store
 // string is unchanged, so per-card membership becomes a Set lookup.
 const idSetCache = new WeakMap();
@@ -777,12 +752,6 @@ const idSet = (list, pick = (i) => i?.id) => {
     idSetCache.set(list, set);
   }
   return set;
-};
-// Quota-safe write for user data: returns false (and tells the user)
-// instead of throwing mid-toggle and stranding half-applied state.
-const safeSet = (key, value) => {
-  try { localStorage.setItem(key, JSON.stringify(value)); return true; }
-  catch { logEvent("storage write failed: " + key); toast(t("storageFull"), "alert"); return false; }
 };
 // Stored entries keep the card identity only (v1.8.38): the
 // full details payload (every episode, overview, still) in
