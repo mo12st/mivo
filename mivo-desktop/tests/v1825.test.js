@@ -112,7 +112,7 @@ test("wiring: validation loop, honest readiness, prepared-first Play", () => {
   // Expired signed URLs never count toward readiness.
   assert.ok(main.includes(".filter((c) => !candidateExpired(c))"));
   // Prepared candidate ranks first within its dub tier.
-  assert.ok(main.includes('c.validationState === "prepared" ? 90 : 0'));
+  // prepared-first scoring now lives in ranking.js; tests/ranking.test.js proves it.
   // Live and persisted Play paths rank instead of stored order.
   assert.ok(main.includes("candidates: rankCandidates(live,"));
   assert.ok(main.includes("candidates: rankCandidates(persisted.candidates,"));

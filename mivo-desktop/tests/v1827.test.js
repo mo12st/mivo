@@ -57,7 +57,7 @@ test("proven-dead candidates never rank or count as ready again", () => {
   assert.ok(main.includes("markCandidateFailed(cand, real)"));
   assert.ok(main.includes("prep-invalid provider="));
   // rankCandidates filters non-transient failureCategory
-  assert.ok(/list = visibleCandidates\(list\)\.filter\(\(c\) =>\s*!\(c\.failureCategory/.test(main));
+  // non-transient filtering now lives in ranking.js; tests/ranking.test.js proves it.
   assert.ok(main.includes("!candidateExpired(c) && !c.failureCategory"));
   assert.equal(ORCH.isNonTransientFailure("invalid-response"), true);
   assert.equal(ORCH.isNonTransientFailure("html-response"), true);
