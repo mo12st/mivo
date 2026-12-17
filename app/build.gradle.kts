@@ -109,8 +109,14 @@ android {
         applicationId = "com.mira.app"
         minSdk = libs.versions.minSdk.get().toInt()
         targetSdk = libs.versions.targetSdk.get().toInt()
-        versionCode = libs.versions.versionCode.get().toInt()
-        versionName = libs.versions.versionName.get()
+        // CI can pin a version explicitly (-Pmivo.versionCode / -Pmivo.versionName); without
+        // one, the checked-in values are used and a local build is unchanged. Note that the
+        // prerelease flavor below overrides versionCode with a clock-derived number, which is
+        // what keeps every published APK installable over the last one.
+        versionCode = (project.findProperty("mivo.versionCode") as String?)?.toIntOrNull()
+            ?: libs.versions.versionCode.get().toInt()
+        versionName = (project.findProperty("mivo.versionName") as String?)
+            ?: libs.versions.versionName.get()
 
         manifestPlaceholders["target_sdk_version"] = libs.versions.targetSdk.get()
 
@@ -154,6 +160,16 @@ android {
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
             )
+        }
+        // A build for testing on a real device that keeps the release security posture:
+        // not debuggable, so adb and WebView inspection are off, and no debug key. It is a
+        // separate build type rather than a flag on debug so a test build can never be
+        // mistaken for one the user is meant to keep.
+        create("staging") {
+            initWith(getByName("release"))
+            isDebuggable = false
+            versionNameSuffix = "-staging"
+            matchingFallbacks += listOf("release")
         }
         debug {
             isDebuggable = true
