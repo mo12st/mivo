@@ -541,6 +541,7 @@ const SETTINGS_DEFAULTS = { version: 1, lang: "en", startup: "home", collapsed: 
   smartDownloads: false, deleteWatched: false, downloadQuality: "auto", gamepad: true,
   historyEnabled: true, resumeEnabled: true, historyLimit: 100, sourceTimeoutSec: 6,
   prefetchSources: true, streamUrl: "", osApiKey: "", wyzieKey: "",
+  providerOrder: "reliability",
   notifyDownloadComplete: true,
   notifyDownloadFailed: true, notifyNewEpisodes: false, toastSec: 3,
   confirmDestructive: true, contentFilter: true,
@@ -7611,7 +7612,8 @@ const SECTION_KEYS = {
   downloads: ["smartDownloads", "deleteWatched", "downloadQuality"],
   keyboard: ["seekStep", "volumeStep", "gamepad"],
   library: ["historyEnabled", "resumeEnabled", "historyLimit"],
-  network: ["sourceTimeoutSec", "prefetchSources", "streamUrl", "osApiKey", "wyzieKey"],
+  network: ["sourceTimeoutSec", "prefetchSources", "streamUrl", "osApiKey",
+    "wyzieKey", "providerOrder"],
   notifications: ["notifyDownloadComplete", "notifyDownloadFailed",
     "notifyNewEpisodes", "toastSec"],
   privacy: ["contentFilter", "confirmDestructive",
@@ -8276,6 +8278,11 @@ function settingsSection(sec, version, platform) {
     groups = sGroup([
       sRow(t("sourceTimeout"), t("sourceTimeoutBody"), sSlider("sourceTimeoutSec", 3, 30, 1, "s")),
       sRow(t("prefetchSources"), t("prefetchSourcesBody"), sToggle("prefetchSources", t("prefetchSources"))),
+      // v1.8.53: the foreign-first order is his to switch on, not a
+      // forced default - it is off unless chosen.
+      sRow(t("providerOrderSet"), t("providerOrderBody"),
+        sSelect("providerOrder", [["reliability", t("providerOrderReliability")],
+          ["foreign-first", t("providerOrderForeign")]])),
       sRow(t("extensions"), t("sourcesSummary")(enabledProviders, NATIVE_PROVIDERS.length),
         sBtn("nav-extensions", t("openExtensions"), "btn s sm", "puzzle")),
     ]) + sGroup([
@@ -8946,9 +8953,13 @@ const { rankCandidates: rankCandidatesWith } = window.MivoRanking.createRanking(
   interleaveByHost: ORCH?.interleaveByHost
     ? (list, hostOf) => ORCH.interleaveByHost(list, hostOf) : null,
   hostOf: (c) => serverHost(c),
-  // v1.8.44: Arabic providers rank above foreign ones inside the same
-  // audio tier (ranking.js owns the list and its basis).
-  groupRank: (name) => (window.MivoRanking?.groupRank
+  // v1.8.53: the foreign-first order is a preference, not a law. It was
+  // a forced default and his app stopped playing; now it is a setting
+  // (off by default) and ranking falls back to quality, reputation and
+  // the measured winner, which is the order that actually produced
+  // playing streams.
+  groupRank: (name) => (settings.providerOrder === "foreign-first"
+    && window.MivoRanking?.groupRank
     ? window.MivoRanking.groupRank(name) : 0),
 });
 const rankCandidates = (list, preferred = "", ctx = null) =>
@@ -9626,6 +9637,45 @@ function markCandidateFailed(cand, category) {
         c.validationState = "failed";
       }
 }
+// v1.8.53: one attempt per distinct provider, and a provider the probe
+// already rejected for this title is never re-entered. His log tried
+// TopCinema at idx 0, Lodynet at idx 1, then TopCinema at idx 0 again
+// and declared every server failed at attempt 3 of 20 with five
+// candidates - the loop advanced by index and ignored both the probe's
+// verdicts and which providers it had already burned.
+const providerKeyOf = (c) => String(c?.source || c?.label || c?.url || "");
+const rejectedProviders = new Map(); // workKey -> Set(providerKey)
+const rejectedFor = (key) => rejectedProviders.get(key) || null;
+function markProviderRejected(item, episode, cand) {
+  if (!cand) return;
+  const key = workKey(item, episode);
+  const set = rejectedProviders.get(key) || new Set();
+  set.add(providerKeyOf(cand));
+  rejectedProviders.set(key, set);
+}
+const providerRejected = (cand) => {
+  if (!cand || !playCtx) return false;
+  const set = rejectedFor(workKey(playCtx.item, playCtx.episode));
+  return !!set && set.has(providerKeyOf(cand));
+};
+const noteProviderTried = (cand) => {
+  if (!playCtx || !cand) return;
+  if (!playCtx.triedProviders) playCtx.triedProviders = new Set();
+  playCtx.triedProviders.add(providerKeyOf(cand));
+};
+// The next candidate whose provider has not been tried yet, so a
+// failure advances to a DIFFERENT provider instead of the next
+// variant of the same one.
+function firstUntriedIdx() {
+  const list = playCtx?.candidates || [];
+  const tried = playCtx?.triedProviders;
+  for (let i = 0; i < list.length; i++) {
+    const c = list[i];
+    if (providerRejected(c)) continue;
+    if (!tried || !tried.has(providerKeyOf(c))) return i;
+  }
+  return -1;
+}
 // v1.8.25 validation: probe ONE candidate at a time (globally),
 // at most 3 per preparation, 6s bound, only while this exact
 // identity is still the live readiness context. A validated
@@ -9685,6 +9735,7 @@ async function validatePrepared(item, episode) {
         + ` ep=${prep.identity.season ?? "-"}x${prep.identity.episode ?? "-"}`);
     } else if (verdict.state === "invalid") {
       markCandidateFailed(cand, verdict.category);
+      if (playCtx) markProviderRejected(playCtx.item, playCtx.episode, cand);
       logEvent(`prep-invalid provider=${cand.source || cand.label || "?"}`
         + ` category=${verdict.category}`
         + ` attempt=${prep.attempted.size}/3`);
@@ -10045,7 +10096,8 @@ async function collectCandidatesInner(item, episode, run, opts = {}) {
         { remembered, memory: serverMemory(),
           // v1.8.44: Arabic providers first, foreign after. The group
           // policy lives in ranking.js with its basis documented there.
-          groupOf: (name) => (window.MivoRanking?.groupRank
+          groupOf: (name) => (settings.providerOrder === "foreign-first"
+            && window.MivoRanking?.groupRank
             ? window.MivoRanking.groupRank(name) : 0) });
       const after = providers.slice(0, 3).map((p) => p.internalName).join(",");
       if (after !== before) phaseLog(`provider order ${before} -> ${after}`);
@@ -11196,6 +11248,31 @@ function playCandidate(idx, extra = {}) {
         + ` category=${stamped.failureCategory} index=${idx}`);
       return playCandidate(idx + 1, extra);
     }
+    // v1.8.53: never re-enter a provider the probe rejected for this
+    // title, and do not spend a second attempt on a provider already
+    // tried while another one is still untried.
+    const provKey = providerKeyOf(stamped);
+    // v1.8.53: a skip may never empty the list. His app stopped opening
+    // anything at all after the probe verdicts became final, because a
+    // provider it had rejected was the only one left. Preference is not
+    // a filter: if this is the last candidate standing, it plays.
+    const others = (playCtx.candidates || [])
+      .filter((c, i) => i !== idx && !providerRejected(c)).length;
+    if (others === 0) {
+      logEvent(`play-last-resort provider=${provKey} index=${idx}`
+        + ` category=${stamped?.failureCategory || "none"}`);
+    } else if (providerRejected(stamped)) {
+      logEvent(`play-skip provider=${provKey} reason=probe-rejected index=${idx}`);
+      const next = firstUntriedIdx();
+      return playCandidate(next >= 0 ? next : idx + 1, extra);
+    } else if (playCtx.triedProviders?.has(provKey)) {
+      const next = firstUntriedIdx();
+      if (next >= 0 && next !== idx) {
+        logEvent(`play-skip provider=${provKey} reason=already-tried`
+          + ` next=${next} index=${idx}`);
+        return playCandidate(next, extra);
+      }
+    }
   }
   // v1.8.28 probe mime gate: a candidate whose endpoint answers
   // JSON/HTML (Aniworld/MyCima in his log) is rejected BEFORE it
@@ -11220,6 +11297,7 @@ function playCandidate(idx, extra = {}) {
           expectedRuntimeFor(ctx.item, ctx.episode));
         if (verdict.state === "invalid") {
           markCandidateFailed(gateCand, verdict.category);
+          markProviderRejected(ctx.item, ctx.episode, gateCand);
           logEvent(`probe-reject provider=${gateCand.source || gateCand.label || "?"}`
             + ` category=${verdict.category} attempt-spent=0`);
           toast(t("switchingServer"), "play");
@@ -11347,6 +11425,18 @@ function failNext(opts, reason = "unknown") {
         `stream-probe provider=${cand.source || cand.label || "?"}`
         + " category=unavailable"));
   }
+  // v1.8.53: the provider that just failed is done for this session,
+  // and a probe verdict is final for it too.
+  {
+    const dead = opts?.candidates?.[opts.candIdx] || playCtx?.candidates?.[playCtx?.idx];
+    if (dead) {
+      noteProviderTried(dead);
+      if (["wrong-work", "invalid-response", "html-response",
+          "unsupported-manifest", "unsupported-container",
+          "unsupported-codec"].includes(category)
+          && playCtx) markProviderRejected(playCtx.item, playCtx.episode, dead);
+    }
+  }
   if (playCtx?.session) {
     const v = $("#p-video");
     playCtx.session.fail(v?.currentTime, v ? {
@@ -11373,6 +11463,15 @@ function failNext(opts, reason = "unknown") {
       playCtx.candidates, opts.candIdx,
       (c) => c?.source || c?.label || "");
     opts = { ...opts, candidates: playCtx.candidates };
+  }
+  // v1.8.53: the next attempt goes to a provider that has not been
+  // tried yet, anywhere in the list - not merely to the next index,
+  // which is how TopCinema came back around.
+  const untried = firstUntriedIdx();
+  if (untried >= 0 && untried !== opts?.candIdx) {
+    toast(t("switchingServer"), "play");
+    playCandidate(untried);
+    return true;
   }
   if (opts?.candidates && opts.candIdx + 1 < opts.candidates.length) {
     toast(t("switchingServer"), "play");
@@ -11931,6 +12030,10 @@ function renderVideoPlayer(item, url, opts = {}) {
         downlinkMbps: navigator.connection?.downlink,
         prepared: opts.candidates?.[opts.candIdx]?.validationState
           === "prepared",
+        // v1.8.53: a provider that already stalled once this session
+        // does not get the full startup window again.
+        repeated: !!playCtx?.triedProviders?.has(providerKeyOf(
+          opts.candidates?.[opts.candIdx] || {})),
         resume: (opts.startAt || 0) > 10 })
     : (phase === "startup" ? 6000 : 10000);
   const armStall = (phase, resetBaseline = false) => {
