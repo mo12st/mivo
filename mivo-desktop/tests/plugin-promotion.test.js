@@ -97,8 +97,24 @@ test("the app wires all four: promotion, redirect learning, silent refresh, MP4 
   assert.ok(/mivo-direct-mp4/.test(main), "the MP4 counts are persisted");
 });
 
-test("a win is a playable stream, not a search that answered", () => {
+test("a win is a stream that played, not a search that answered", () => {
   const main = fs.readFileSync(path.join(__dirname, "../src/main.js"), "utf8");
-  assert.ok(/if \(found > 0 && ORCH\?\.recordPluginWin\)/.test(main));
-  assert.ok(!/if \(responded && ORCH\?\.recordPluginWin\)/.test(main));
+  // discovery no longer counts anything: a "found" can be a candidate
+  // that was filtered out before it ever reached the pool
+  assert.ok(!/found > 0 && ORCH\?\.recordPluginWin/.test(main),
+    "a search result is not a win");
+  assert.ok(/recordExtensionWin\(win\.source \|\| win\.label\)/.test(main),
+    "the playing candidate is what counts");
+  assert.ok(/const win = opts\.candidates\?\.\[opts\.candIdx\];/.test(main),
+    "the win comes from the confirmed attempt, not from discovery");
+});
+
+test("playing clears the rejection that last-resort can override", () => {
+  const main = fs.readFileSync(path.join(__dirname, "../src/main.js"), "utf8");
+  assert.ok(/clearSourceRejection\(win\.source \|\| win\.label\)/.test(main),
+    "a source that played is not a rejected source");
+  assert.ok(/delete c\.failureCategory/.test(main), "the stamp is removed, not shadowed");
+  assert.ok(/c\.validationState = ""/.test(main), "the failed validation state is cleared with it");
+  assert.ok(/NATIVE_PROVIDERS\.some\(\(x\) => String\(x\.name/.test(main),
+    "curated providers are never promoted as pool entries");
 });

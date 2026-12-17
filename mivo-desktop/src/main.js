@@ -1441,6 +1441,43 @@ async function loadProviderSpecs() {
     if (drift.length) logEvent(`provider table drift: ${drift.join("; ")}`);
   } catch { /* the local mirror stays the fallback */ }
 }
+// v1.8.53: what counts as a win is a stream that actually played, and
+// a source that played is not a rejected source. Play-last-resort can
+// hand over a stream from a candidate the probe had rejected, so the
+// rejection must not outlive the fact that it played - otherwise the
+// promotion counter and the rejection state contradict each other on
+// the same provider.
+function clearSourceRejection(source) {
+  const key = String(source || "").trim().toLowerCase();
+  if (!key) return 0;
+  let cleared = 0;
+  for (const entry of candidateCache.values())
+    for (const c of entry?.candidates || []) {
+      if (!c || (!c.failureCategory && c.validationState !== "failed")) continue;
+      if (String(c.source || c.label || "").trim().toLowerCase() !== key) continue;
+      delete c.failureCategory;
+      c.validationState = "";
+      cleared++;
+    }
+  return cleared;
+}
+// The playing candidate carries a display name; only a repository
+// extension can be promoted, so a curated provider or an addon simply
+// does not resolve here.
+function recordExtensionWin(sourceLabel) {
+  const label = String(sourceLabel || "").trim().toLowerCase();
+  if (!label || !ORCH?.recordPluginWin) return false;
+  if (NATIVE_PROVIDERS.some((x) => String(x.name || "").toLowerCase() === label))
+    return false;
+  const ext = engineExtensions().find((x) =>
+    String(x.name || "").toLowerCase() === label
+    || String(x.internalName || "").toLowerCase() === label);
+  if (!ext) return false;
+  savePluginSpecs(ORCH.recordPluginWin(pluginSpecStore, ext.internalName,
+    { domain: ext.domain }));
+  return true;
+}
+
 // Dead-source domain health (v1.8.14): a domain that did not
 // respond rests instead of being re-hunted on every Play (his
 // sheet was a wall of identical "Site did not respond" rows).
@@ -10489,10 +10526,7 @@ async function collectCandidatesInner(item, episode, run, opts = {}) {
       if (!run.abandoned)
         recordDomain(ext, found || matched || responded ? "ok"
           : errorKind || "fail");
-      // v1.8.53: a win is a playable stream, not a search that answered.
-      if (found > 0 && ORCH?.recordPluginWin)
-        savePluginSpecs(ORCH.recordPluginWin(pluginSpecStore, ext.internalName,
-          { domain: ext.domain }));
+
       setStatus(`ext:${ext.internalName}`, ext.name,
         found ? "found" : matched ? "no-links"
           : responded ? "no-results" : "failed",
@@ -12303,6 +12337,13 @@ function renderVideoPlayer(item, url, opts = {}) {
       const win = opts.candidates?.[opts.candIdx];
       rememberSource(item, opts.episode, url,
         win?.source || win?.label || "", win ? candidateRaw(win).url : "", win);
+      // v1.8.53: this is the only place a win exists. A candidate the
+      // probe had rejected can still play (last resort), so playing
+      // clears that rejection for the source and counts as its win.
+      if (win) {
+        clearSourceRejection(win.source || win.label);
+        recordExtensionWin(win.source || win.label);
+      }
     }
     if (!playRecorded && opts.candidates?.[opts.candIdx]) {
       playRecorded = true;
