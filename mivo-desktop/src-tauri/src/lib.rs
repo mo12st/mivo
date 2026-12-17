@@ -5170,6 +5170,9 @@ pub struct SubtitleHit {
     pub downloads: i64,
     pub download_url: Option<String>,
     pub encoding: Option<String>,
+    // v1.8.46: which service produced the row, so the player knows
+    // which download command opens it. "wyzie" | "free" | "opensubtitles".
+    pub source: Option<String>,
 }
 
 #[tauri::command]
@@ -5218,6 +5221,7 @@ async fn search_subtitles(
                 .and_then(|f| f.as_i64());
             if let Some(file_id) = file_id {
                 out.push(SubtitleHit {
+                    source: Some("opensubtitles".to_string()),
                     file_id,
                     language: s(&attrs, "language").unwrap_or_else(|| lang.to_string()),
                     release: s(&attrs, "release"),
@@ -5305,6 +5309,7 @@ async fn search_subtitles_free(
                 continue;
             }
             out.push(SubtitleHit {
+                source: Some("free".to_string()),
                 file_id: 0,
                 language: os_lang(&language).0.to_string(),
                 release: s(row, "SubFileName"),
@@ -5321,22 +5326,24 @@ async fn search_subtitles_free(
     Ok(out)
 }
 
-#[tauri::command]
-async fn download_subtitle_free(url: String, encoding: Option<String>) -> Result<String, String> {
-    if !url.starts_with("https://dl.opensubtitles.org/") {
-        return Err("Invalid subtitle link".to_string());
-    }
-    // Bounded download + decompression (v1.8.18 hardening): a
-    // subtitle is KBs; caps stop a gzip bomb or endless body.
+// One bounded read for every subtitle source: a subtitle is KBs, so
+// these caps stop a gzip bomb or an endless body, and the same decode
+// keeps Arabic legacy encodings readable. Shared by the keyless REST
+// source and by Wyzie (v1.8.46) so both behave identically.
+async fn fetch_subtitle_text(url: &str, encoding: Option<&str>) -> Result<String, String> {
     const MAX_SUB_BYTES: usize = 4 * 1024 * 1024;
     const MAX_SUB_TEXT: usize = 8 * 1024 * 1024;
     let mut resp = client()?
-        .get(&url)
+        .get(url)
         .header("User-Agent", "MivoDesktop v0.4")
         .timeout(Duration::from_secs(15))
         .send()
         .await
         .map_err(|_| "Could not download the subtitle file".to_string())?;
+    if !resp.status().is_success() {
+        return Err(format!(
+            "Subtitle service responded with {}", resp.status().as_u16()));
+    }
     let mut bytes: Vec<u8> = Vec::new();
     while let Some(chunk) = resp.chunk().await
         .map_err(|_| "Could not read the subtitle file".to_string())? {
@@ -5358,7 +5365,98 @@ async fn download_subtitle_free(url: String, encoding: Option<String>) -> Result
     } else {
         bytes
     };
-    Ok(decode_subtitle_text(&raw, encoding.as_deref()))
+    Ok(decode_subtitle_text(&raw, encoding))
+}
+
+#[tauri::command]
+async fn download_subtitle_free(url: String, encoding: Option<String>) -> Result<String, String> {
+    if !url.starts_with("https://dl.opensubtitles.org/") {
+        return Err("Invalid subtitle link".to_string());
+    }
+    fetch_subtitle_text(&url, encoding.as_deref()).await
+}
+
+// Wyzie Subs (v1.8.46): one aggregator in front of ~15 subtitle
+// sources, used with the user's own free key. Verified live
+// 2026-12-18: /search reads the key ONLY as the `key` query parameter
+// (X-Wyzie-Key and Authorization: Bearer both answer 401 there), so
+// the URL carries it - which is why that URL is never logged, never
+// stored and never put into an error message. No key is 401, a wrong
+// key is 403, "nothing matched" is 404, all answered in ~0.3s.
+#[tauri::command]
+async fn search_subtitles_wyzie(
+    api_key: String,
+    imdb_id: String,
+    season: Option<i64>,
+    episode: Option<i64>,
+    language: String,
+) -> Result<Vec<SubtitleHit>, String> {
+    let key = api_key.trim();
+    if key.is_empty() {
+        return Err("No subtitle key".to_string());
+    }
+    let numeric = imdb_id.trim().trim_start_matches("tt").to_string();
+    if numeric.is_empty() || !numeric.chars().all(|c| c.is_ascii_digit()) {
+        return Err("Invalid title id".to_string());
+    }
+    let (iso, _) = os_lang(&language);
+    let mut url = format!(
+        "https://sub.wyzie.io/search?id=tt{numeric}&language={iso}&key={}",
+        url_encode(key));
+    if let (Some(se), Some(ep)) = (season, episode) {
+        url.push_str(&format!("&season={se}&episode={ep}"));
+    }
+    let resp = client()?
+        .get(&url)
+        .header("User-Agent", "MivoDesktop v0.4")
+        .timeout(Duration::from_secs(12))
+        .send()
+        .await
+        .map_err(|_| "Could not connect to the subtitle service".to_string())?;
+    let status = resp.status().as_u16();
+    // 404 is an answer, not a failure: the service was asked and had
+    // nothing for this title in this language.
+    if status == 404 { return Ok(Vec::new()); }
+    if status == 401 { return Err("No subtitle key".to_string()); }
+    if status == 403 { return Err("That subtitle key was rejected".to_string()); }
+    if !resp.status().is_success() {
+        return Err(format!("Subtitle service responded with {status}"));
+    }
+    let data: Value = resp.json().await.map_err(|_| "Invalid subtitle data".to_string())?;
+    let mut out = Vec::new();
+    if let Some(rows) = data.as_array() {
+        for row in rows {
+            let link = match s(row, "url") { Some(u) => u, None => continue };
+            let fmt = s(row, "format").unwrap_or_default().to_lowercase();
+            if !fmt.is_empty() && fmt != "srt" && fmt != "vtt" { continue; }
+            // On-the-fly AI translations are not files on the site and
+            // cannot be attached as a track.
+            if row.get("ai").and_then(|v| v.as_bool()).unwrap_or(false) { continue; }
+            out.push(SubtitleHit {
+                source: Some("wyzie".to_string()),
+                file_id: 0,
+                language: iso.to_string(),
+                release: s(row, "release").or_else(|| s(row, "fileName")),
+                downloads: row.get("downloadCount").and_then(|v| v.as_i64()).unwrap_or(0),
+                download_url: Some(link),
+                encoding: s(row, "encoding"),
+            });
+        }
+    }
+    // The service already answers best first (real files above machine
+    // translations); keep that order and cap the list.
+    out.truncate(20);
+    Ok(out)
+}
+
+#[tauri::command]
+async fn download_subtitle_wyzie(url: String, encoding: Option<String>) -> Result<String, String> {
+    // The result link carries its own encrypted token and opens only
+    // its own file; the user's key never appears in it.
+    if !url.starts_with("https://sub.wyzie.io/") {
+        return Err("Invalid subtitle link".to_string());
+    }
+    fetch_subtitle_text(&url, encoding.as_deref()).await
 }
 
 fn decode_subtitle_text(raw: &[u8], encoding: Option<&str>) -> String {
@@ -7451,7 +7549,7 @@ pub fn run() {
             log_line("boot", "setup done");
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![app_log, render_heartbeat, set_gpu_pref, get_home, get_catalog_page, search_titles, get_details, get_manifest, get_streams, provider_search, provider_links, provider_search_ext, provider_links_ext, extract_stream, register_stream_session, probe_stream_size, find_season_trailer, mal_details, fetch_repository, fetch_mega_repositories, cast_photos, search_subtitles, download_subtitle, search_subtitles_free, download_subtitle_free, google_sign_in, google_refresh, google_token_store, google_token_delete, google_drive_load, google_drive_save, open_external, app_info, check_update, download_update, install_update, downloads::download_start, downloads::download_list, downloads::download_pause, downloads::download_resume, downloads::download_cancel, downloads::download_delete, downloads::download_get_dir, downloads::download_set_dir, downloads::download_open_dir])
+        .invoke_handler(tauri::generate_handler![app_log, render_heartbeat, set_gpu_pref, get_home, get_catalog_page, search_titles, get_details, get_manifest, get_streams, provider_search, provider_links, provider_search_ext, provider_links_ext, extract_stream, register_stream_session, probe_stream_size, find_season_trailer, mal_details, fetch_repository, fetch_mega_repositories, cast_photos, search_subtitles, download_subtitle, search_subtitles_free, download_subtitle_free, search_subtitles_wyzie, download_subtitle_wyzie, google_sign_in, google_refresh, google_token_store, google_token_delete, google_drive_load, google_drive_save, open_external, app_info, check_update, download_update, install_update, downloads::download_start, downloads::download_list, downloads::download_pause, downloads::download_resume, downloads::download_cancel, downloads::download_delete, downloads::download_get_dir, downloads::download_set_dir, downloads::download_open_dir])
         .build(tauri::generate_context!());
     let app = match app {
         Ok(app) => app,
