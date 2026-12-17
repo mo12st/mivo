@@ -2448,6 +2448,26 @@
       || (a.i - b.i));
     return decorated.map((d) => d.p);
   }
+  // v1.8.45: hls.js was configured with a flat 4.5s fragment timeout
+  // and a single retry, which is shorter than one fragment on a slow
+  // line. A 6s 1080p fragment (~3.75 MB) needs ~10s at 3 Mbps, so
+  // every HLS attempt died at 2 x 4.5s with no frame at all (his log:
+  // stall-timeout 10543ms and 9024ms, firstFrame=0), and a seek,
+  // which always loads a fresh fragment, hit the same wall and looked
+  // like a hang. The timeout is now derived from the level's own
+  // bitrate and fragment duration against the measured bandwidth,
+  // with a floor so a slow-but-alive segment still gets its chance.
+  function hlsFragmentTimeoutMs(opts = {}) {
+    const floor = Number(opts.floorMs) || 15000;
+    const cap = Math.max(floor, Number(opts.capMs) || 60000);
+    const bitrate = Number(opts.bitrate) || 0;
+    const fragSec = Number(opts.fragSeconds) || 6;
+    const bandwidth = Number(opts.bandwidthBps) || 0;
+    if (bitrate <= 0 || bandwidth <= 0)
+      return Math.round(Math.min(cap, Math.max(floor, 20000)));
+    const expectedMs = (bitrate * fragSec / bandwidth) * 1000;
+    return Math.round(Math.min(cap, Math.max(floor, expectedMs * 2.5 + 2000)));
+  }
   // v1.8.1 sync tombstones: union merge could never propagate a
   // deletion, so a removed playlist item resurrected from Drive.
   // A tombstone is { "field:identity": deletedAtMs }. Merge keeps
@@ -4802,7 +4822,7 @@
     TTFF_STAGES, createPlaybackTiming, normalizeAnimeThemes,
     keepLateAnswer, searchBudgetMs, enrichmentGateActive,
     rememberHostOf, rememberedSourceEntry, orderProvidersForTitle,
-    providerSpeedClass, planProviderOrder,
+    providerSpeedClass, planProviderOrder, hlsFragmentTimeoutMs,
     youtubeTrailerEmbedUrl, huntShouldStop, freshHuntNew, prepStuckStage,
     tvTypesMatchTitle, tvmazeSearchTitles, pickTvmazeSeason,
     sideStoryItems, ageFromDates, sanitizeCharacterAge,

@@ -139,7 +139,7 @@ test("the app's own TTFF numbers reach the copyable log", () => {
   assert.ok(line.includes("host="), "ttff log line lost the host field");
 });
 
-test("orchestrator exports the v1.8.42 policies", () => {
+test("orchestrator exports the v1.8.45 policies", () => {
   for (const name of ["rememberHostOf", "rememberedSourceEntry",
       "providerSpeedClass", "planProviderOrder", "huntShouldStop"])
     assert.equal(typeof O[name], "function", `${name} not exported`);
