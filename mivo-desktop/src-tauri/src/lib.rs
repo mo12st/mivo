@@ -2124,7 +2124,42 @@ const NAV_WORDS: &[&str] = &[
     "cartoon", "tv", "live", "news", "blog", "profile", "settings",
 ];
 
+/// The host the page itself says it lives on: `<link rel=canonical>` or
+/// `og:url`. Sites move to a subdomain or another TLD and redirect
+/// there; the result links then live on the new host while the provider
+/// spec still names the old one, and the same-site check below dropped
+/// every result. Measured 2026-12-18: cimacub.com/?s=Up+2009 redirects
+/// to w.cimacub.com and the page's own canonical says so — parsing
+/// against the spec base returned 0 results, parsing against the page's
+/// canonical returned 12 including the exact film row.
+fn canonical_host(html: &str) -> Option<String> {
+    let head: String = html.chars().take(60_000).collect();
+    for marker in ["rel=\"canonical\"", "rel='canonical'", "property=\"og:url\"", "property='og:url'"] {
+        let lower = head.to_ascii_lowercase();
+        let Some(at) = lower.find(&marker.to_ascii_lowercase()) else { continue };
+        // The tag that carries the marker: back up to its '<'.
+        let tag_start = head[..at].rfind('<')?;
+        let tag_end = head[at..].find('>').map(|i| at + i)?;
+        let tag = &head[tag_start..tag_end];
+        let Some(href) = attr_of(tag, "href").or_else(|| attr_of(tag, "content")) else { continue };
+        let host = host_of(href.trim());
+        if !host.is_empty() && host.contains('.') {
+            return Some(host);
+        }
+    }
+    None
+}
+
 fn parse_results(html: &str, base: &str, internal: &str, query: &str) -> Vec<ProviderResult> {
+    // v1.8.54: the page's own canonical host wins over the spec base when
+    // they differ, so a site that moved to a subdomain or another TLD
+    // still yields its results. See canonical_host.
+    let canonical = canonical_host(html);
+    let base_owned = match &canonical {
+        Some(h) if !h.eq_ignore_ascii_case(&host_of(base)) => format!("https://{h}"),
+        _ => base.to_string(),
+    };
+    let base = base_owned.as_str();
     let base_host = host_of(base);
     let qtokens = norm_tokens(query);
     let mut seen = std::collections::HashSet::new();
@@ -7725,6 +7760,35 @@ pub fn run() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// v1.8.54: a provider whose search redirects to another host used to
+    /// yield nothing, because every result link lives on the new host and
+    /// the same-site check compared against the spec base. The page's own
+    /// canonical names the host it actually lives on.
+    #[test]
+    fn a_page_that_moved_hosts_still_yields_its_results() {
+        let html = r#"<html><head><link rel="canonical" href="https://w.example.com" /></head>
+<body><a href="https://w.example.com/%d9%81%d9%8a%d9%84%d9%85-up-2009-%d9%85%d8%aa%d8%b1%d8%ac%d9%85/">فيلم Up 2009 مترجم</a>
+<a href="https://w.example.com/category/action/">اكشن</a></body></html>"#;
+        let moved = parse_results(html, "https://example.com", "Example", "Up 2009");
+        assert_eq!(moved.len(), 1, "the film row is kept: {moved:?}");
+        assert!(moved[0].url.contains("up-2009"), "kept the row: {:?}", moved[0].url);
+        // Without the canonical the same page yields nothing: that is the
+        // bug, not a site that renders nothing.
+        let bare = html.replace(
+            "<link rel=\"canonical\" href=\"https://w.example.com\" />", "");
+        assert!(parse_results(&bare, "https://example.com", "Example", "Up 2009").is_empty());
+    }
+
+    #[test]
+    fn canonical_host_reads_both_shapes_and_refuses_junk() {
+        assert_eq!(canonical_host(r#"<link rel="canonical" href="https://w.example.com/x">"#).as_deref(),
+            Some("w.example.com"));
+        assert_eq!(canonical_host(r#"<meta property="og:url" content="https://example.tv">"#).as_deref(),
+            Some("example.tv"));
+        assert_eq!(canonical_host("<html><body>no canonical</body></html>"), None);
+        assert_eq!(canonical_host(r#"<link rel="canonical" href="/relative/path">"#), None);
+    }
 
     #[test]
     fn fetch_retry_only_for_dropped_connections() {
