@@ -79,11 +79,11 @@ test("proxy windows are small and upstream range is bounded", () => {
   assert.ok(main.includes("firstFrameGateUntil = Date.now() + 20000"));
 });
 
-test("version is 1.8.40 everywhere", () => {
-  assert.strictEqual(JSON.parse(read("package.json")).version, "1.8.40");
-  assert.ok(read("src-tauri/Cargo.toml").includes('version = "1.8.40"'));
+test("version is 1.8.41 everywhere", () => {
+  assert.strictEqual(JSON.parse(read("package.json")).version, "1.8.41");
+  assert.ok(read("src-tauri/Cargo.toml").includes('version = "1.8.41"'));
   assert.strictEqual(
-    JSON.parse(read("src-tauri/tauri.conf.json")).version, "1.8.40");
+    JSON.parse(read("src-tauri/tauri.conf.json")).version, "1.8.41");
   assert.ok(read("src-tauri/Cargo.lock").includes(
-    'name = "mivo-desktop"\nversion = "1.8.40"'));
+    'name = "mivo-desktop"\nversion = "1.8.41"'));
 });
