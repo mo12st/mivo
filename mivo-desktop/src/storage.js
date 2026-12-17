@@ -74,14 +74,45 @@
       } catch { return d; }
     }
 
+    // Disposable caches, largest first, so a full disk costs the least
+    // valuable space first. Only CACHE_CAPS keys are ever listed: a full
+    // disk is a reason to lose a poster cache, never a watchlist.
+    function cachesLargestFirst() {
+      const sizes = [];
+      for (const k of Object.keys(CACHE_CAPS)) {
+        let raw = null;
+        try { raw = io.getItem(k); } catch { continue; }
+        if (raw != null) sizes.push([k, raw.length]);
+      }
+      return sizes.sort((a, b) => b[1] - a[1]);
+    }
+
     // Quota-safe write for user data: returns false (and tells the user)
     // instead of throwing mid-toggle and stranding half-applied state.
+    // A full disk is the one failure a user-data write can survive: the
+    // disposable caches are dropped one at a time, largest first, and the
+    // write is retried after each, so a toggle that would have been lost
+    // to a poster cache still lands and no more cache is lost than needed.
     function safeSet(key, value) {
-      try { io.setItem(key, JSON.stringify(value)); return true; }
+      let raw;
+      try { raw = JSON.stringify(value); }
       catch {
         io.onWriteFailed(key);
         return false;
       }
+      try { io.setItem(key, raw); return true; }
+      catch { /* no room: make some, if any is disposable */ }
+      for (const [k, len] of cachesLargestFirst()) {
+        try { io.removeItem(k); } catch { continue; }
+        cache.delete(k);
+        try {
+          io.setItem(key, raw);
+          io.log(`safeSet ${key} recovered by dropping ${len}B of ${k}`);
+          return true;
+        } catch { /* still no room: drop the next cache */ }
+      }
+      io.onWriteFailed(key);
+      return false;
     }
 
     return { store, safeSet };

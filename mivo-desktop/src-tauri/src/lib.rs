@@ -4534,6 +4534,177 @@ async fn provider_links_ext(
 // them honestly and lights up ones with a native implementation.
 
 #[tauri::command]
+// ---------- repository index revalidation (v1.8.46) ----------
+// A refresh used to download the whole index again: the repository file
+// plus up to 64 plugin lists, several megabytes, even when nothing
+// upstream had changed. Every one of those hosts answers a conditional
+// request with 304, so a refresh now revalidates: a few hundred bytes
+// when nothing changed, the body only when it really changed. The copies
+// kept for that are bounded and live next to crash.log.
+const INDEX_CACHE_FILE: &str = "repo-index-cache.json";
+const INDEX_CACHE_MAX_BYTES: usize = 8 * 1024 * 1024;
+const INDEX_CACHE_MAX_ENTRIES: usize = 128;
+const INDEX_ENTRY_MAX_BYTES: usize = 2 * 1024 * 1024;
+
+#[derive(Clone)]
+struct IndexEntry {
+    etag: Option<String>,
+    last_modified: Option<String>,
+    body: Vec<u8>,
+}
+
+struct IndexCache {
+    entries: Vec<(String, IndexEntry)>,
+    dirty: bool,
+}
+
+static INDEX_CACHE: OnceLock<Mutex<IndexCache>> = OnceLock::new();
+
+fn index_cache() -> &'static Mutex<IndexCache> {
+    INDEX_CACHE.get_or_init(|| Mutex::new(index_cache_load()))
+}
+
+fn index_cache_path() -> std::path::PathBuf {
+    mivo_data_dir().join(INDEX_CACHE_FILE)
+}
+
+fn index_cache_load() -> IndexCache {
+    let mut cache = IndexCache { entries: Vec::new(), dirty: false };
+    let Ok(raw) = std::fs::read(index_cache_path()) else { return cache };
+    let Ok(v) = serde_json::from_slice::<Value>(&raw) else { return cache };
+    let Some(arr) = v.get("entries").and_then(|e| e.as_array()) else { return cache };
+    use base64::{engine::general_purpose::STANDARD, Engine as _};
+    for it in arr.iter().take(INDEX_CACHE_MAX_ENTRIES) {
+        let url = it.get("url").and_then(|x| x.as_str());
+        let body = it.get("body").and_then(|x| x.as_str());
+        let (Some(url), Some(body)) = (url, body) else { continue };
+        let Ok(bytes) = STANDARD.decode(body) else { continue };
+        if bytes.is_empty() || bytes.len() > INDEX_ENTRY_MAX_BYTES { continue; }
+        cache.entries.push((url.to_string(), IndexEntry {
+            etag: it.get("etag").and_then(|x| x.as_str()).map(|x| x.to_string()),
+            last_modified: it
+                .get("last_modified")
+                .and_then(|x| x.as_str())
+                .map(|x| x.to_string()),
+            body: bytes,
+        }));
+    }
+    cache
+}
+
+/// Write the cache once per refresh, never per URL, and never let a
+/// failure to save it disturb the refresh itself.
+fn index_cache_save() {
+    let json = {
+        let cache = index_cache().lock().unwrap_or_else(|e| e.into_inner());
+        if !cache.dirty {
+            return;
+        }
+        use base64::{engine::general_purpose::STANDARD, Engine as _};
+        let entries: Vec<Value> = cache
+            .entries
+            .iter()
+            .map(|(url, e)| serde_json::json!({
+                "url": url,
+                "etag": e.etag,
+                "last_modified": e.last_modified,
+                "body": STANDARD.encode(&e.body),
+            }))
+            .collect();
+        serde_json::json!({ "version": 1, "entries": entries }).to_string()
+    };
+    let dir = mivo_data_dir();
+    let _ = std::fs::create_dir_all(&dir);
+    let path = dir.join(INDEX_CACHE_FILE);
+    let tmp = dir.join(format!("{INDEX_CACHE_FILE}.tmp"));
+    if std::fs::write(&tmp, json).is_ok() && std::fs::rename(&tmp, &path).is_err() {
+        let _ = std::fs::remove_file(&tmp);
+    }
+    let mut cache = index_cache().lock().unwrap_or_else(|e| e.into_inner());
+    cache.dirty = false;
+}
+
+/// Same contract as fetch_json, but a copy we already hold is revalidated
+/// instead of downloaded again.
+async fn fetch_json_revalidated(url: &str) -> Result<Value, String> {
+    let cached = {
+        let cache = index_cache().lock().unwrap_or_else(|e| e.into_inner());
+        cache
+            .entries
+            .iter()
+            .find(|(u, _)| u == url)
+            .map(|(_, e)| e.clone())
+    };
+    let mut req = client()?.get(url);
+    if let Some(e) = cached.as_ref() {
+        if let Some(tag) = e.etag.as_deref() {
+            req = req.header("if-none-match", tag);
+        }
+        if let Some(lm) = e.last_modified.as_deref() {
+            req = req.header("if-modified-since", lm);
+        }
+    }
+    let resp = tokio::time::timeout(Duration::from_secs(5), req.send())
+        .await
+        .map_err(|_| "Request timed out".to_string())?
+        .map_err(|_| "Could not connect to the internet".to_string())?;
+    if resp.status().as_u16() == 304 {
+        let Some(e) = cached else {
+            return Err("Server said not modified with nothing cached".to_string());
+        };
+        return serde_json::from_slice::<Value>(&e.body)
+            .map_err(|_| "The stored repository index is unreadable".to_string());
+    }
+    if !resp.status().is_success() {
+        return Err(format!("Server responded with {}", resp.status().as_u16()));
+    }
+    const MAX_JSON_BYTES: usize = 16 * 1024 * 1024;
+    if resp.content_length().map(|n| n as usize > MAX_JSON_BYTES).unwrap_or(false) {
+        return Err("Response too large".to_string());
+    }
+    let etag = resp
+        .headers()
+        .get("etag")
+        .and_then(|v| v.to_str().ok())
+        .map(|v| v.to_string());
+    let last_modified = resp
+        .headers()
+        .get("last-modified")
+        .and_then(|v| v.to_str().ok())
+        .map(|v| v.to_string());
+    let mut resp = resp;
+    let mut body: Vec<u8> = Vec::new();
+    while let Some(chunk) = resp
+        .chunk()
+        .await
+        .map_err(|_| "Could not connect to the internet".to_string())?
+    {
+        if body.len() + chunk.len() > MAX_JSON_BYTES {
+            return Err("Response too large".to_string());
+        }
+        body.extend_from_slice(&chunk);
+    }
+    let value = serde_json::from_slice::<Value>(&body)
+        .map_err(|_| "The server sent something that is not a repository".to_string())?;
+    // Keep the body only when the server handed us something to revalidate
+    // with, and only up to a size that cannot crowd the disk.
+    if (etag.is_some() || last_modified.is_some()) && body.len() <= INDEX_ENTRY_MAX_BYTES {
+        let mut cache = index_cache().lock().unwrap_or_else(|e| e.into_inner());
+        cache.entries.retain(|(u, _)| u != url);
+        cache.entries.push((url.to_string(), IndexEntry { etag, last_modified, body }));
+        while cache.entries.len() > INDEX_CACHE_MAX_ENTRIES {
+            cache.entries.remove(0);
+        }
+        let mut total: usize = cache.entries.iter().map(|(_, e)| e.body.len()).sum();
+        while total > INDEX_CACHE_MAX_BYTES && !cache.entries.is_empty() {
+            let (_, dropped) = cache.entries.remove(0);
+            total = total.saturating_sub(dropped.body.len());
+        }
+        cache.dirty = true;
+    }
+    Ok(value)
+}
+
 async fn fetch_repository(url: String) -> Result<Value, String> {
     let mut url = url.trim().to_string();
     if let Some(rest) = url.strip_prefix("cloudstreamrepo://") {
@@ -4542,7 +4713,7 @@ async fn fetch_repository(url: String) -> Result<Value, String> {
     if !url.starts_with("https://") && !url.starts_with("http://") {
         return Err("Repository URL must start with https:// or cloudstreamrepo://".to_string());
     }
-    let repo = fetch_json(&url).await?;
+    let repo = fetch_json_revalidated(&url).await?;
     let lists = repo
         .get("pluginLists")
         .and_then(|x| x.as_array())
@@ -4555,13 +4726,14 @@ async fn fetch_repository(url: String) -> Result<Value, String> {
     for l in lists.iter().take(64) {
         if let Some(u) = l.as_str() {
             if !is_public_http_url(u) { continue; }
-            if let Ok(data) = fetch_json(u).await {
+            if let Ok(data) = fetch_json_revalidated(u).await {
                 if let Some(arr) = data.as_array() {
                     plugins.extend(arr.iter().cloned());
                 }
             }
         }
     }
+    index_cache_save();
     Ok(serde_json::json!({
         "name": s(&repo, "name").unwrap_or_else(|| "Repository".to_string()),
         "description": s(&repo, "description"),
@@ -4747,6 +4919,82 @@ fn google_token_store(refresh_token: String) -> Result<(), String> {
 #[tauri::command]
 fn google_token_delete() -> Result<(), String> {
     delete_google_refresh()
+}
+
+// ---------- user API keys: OS credential store (v1.8.46) ----------
+// The OpenSubtitles key and a user-supplied Google OAuth client secret
+// are secrets, not preferences. They used to live in the frontend
+// settings blob, which is localStorage: clear text in a file anything
+// that copies the profile folder can read. They live in the Windows
+// Credential Manager now, the same store as the Google refresh token,
+// and the frontend keeps only the name.
+const SECRET_SERVICE: &str = "com.mivo.desktop.secrets";
+
+#[cfg(windows)]
+fn secret_entry(name: &str) -> Result<keyring::Entry, String> {
+    let user = match name {
+        "opensubtitles" => "opensubtitles-api-key",
+        "google-client-secret" => "google-client-secret",
+        _ => return Err("Unknown secret name".to_string()),
+    };
+    keyring::Entry::new(SECRET_SERVICE, user)
+        .map_err(|e| format!("Credential store unavailable: {e}"))
+}
+
+#[cfg(windows)]
+#[tauri::command]
+fn secret_set(name: String, value: String) -> Result<(), String> {
+    let v = value.trim();
+    if v.is_empty() {
+        return Err("Empty secret".to_string());
+    }
+    if v.len() > 512 {
+        return Err("Secret is too long".to_string());
+    }
+    secret_entry(&name)?
+        .set_password(v)
+        .map_err(|e| format!("Could not store the key: {e}"))
+}
+
+#[cfg(not(windows))]
+#[tauri::command]
+fn secret_set(name: String, value: String) -> Result<(), String> {
+    let _ = (name, value);
+    Err("OS credential store is only available on Windows".to_string())
+}
+
+#[cfg(windows)]
+#[tauri::command]
+fn secret_get(name: String) -> Result<Option<String>, String> {
+    match secret_entry(&name)?.get_password() {
+        Ok(v) if !v.trim().is_empty() => Ok(Some(v)),
+        Ok(_) => Ok(None),
+        Err(keyring::Error::NoEntry) => Ok(None),
+        Err(e) => Err(format!("Could not read the key: {e}")),
+    }
+}
+
+#[cfg(not(windows))]
+#[tauri::command]
+fn secret_get(name: String) -> Result<Option<String>, String> {
+    let _ = name;
+    Ok(None)
+}
+
+#[cfg(windows)]
+#[tauri::command]
+fn secret_delete(name: String) -> Result<(), String> {
+    match secret_entry(&name)?.delete_credential() {
+        Ok(()) | Err(keyring::Error::NoEntry) => Ok(()),
+        Err(e) => Err(format!("Could not delete the key: {e}")),
+    }
+}
+
+#[cfg(not(windows))]
+#[tauri::command]
+fn secret_delete(name: String) -> Result<(), String> {
+    let _ = name;
+    Ok(())
 }
 
 fn b64url(bytes: &[u8]) -> String {
@@ -7451,7 +7699,7 @@ pub fn run() {
             log_line("boot", "setup done");
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![app_log, render_heartbeat, set_gpu_pref, get_home, get_catalog_page, search_titles, get_details, get_manifest, get_streams, provider_search, provider_links, provider_search_ext, provider_links_ext, extract_stream, register_stream_session, probe_stream_size, find_season_trailer, mal_details, fetch_repository, fetch_mega_repositories, cast_photos, search_subtitles, download_subtitle, search_subtitles_free, download_subtitle_free, google_sign_in, google_refresh, google_token_store, google_token_delete, google_drive_load, google_drive_save, open_external, app_info, check_update, download_update, install_update, downloads::download_start, downloads::download_list, downloads::download_pause, downloads::download_resume, downloads::download_cancel, downloads::download_delete, downloads::download_get_dir, downloads::download_set_dir, downloads::download_open_dir])
+        .invoke_handler(tauri::generate_handler![app_log, render_heartbeat, set_gpu_pref, get_home, get_catalog_page, search_titles, get_details, get_manifest, get_streams, provider_search, provider_links, provider_search_ext, provider_links_ext, extract_stream, register_stream_session, probe_stream_size, find_season_trailer, mal_details, fetch_repository, fetch_mega_repositories, cast_photos, search_subtitles, download_subtitle, search_subtitles_free, download_subtitle_free, google_sign_in, google_refresh, google_token_store, google_token_delete, secret_set, secret_get, secret_delete, google_drive_load, google_drive_save, open_external, app_info, check_update, download_update, install_update, downloads::download_start, downloads::download_list, downloads::download_pause, downloads::download_resume, downloads::download_cancel, downloads::download_delete, downloads::download_get_dir, downloads::download_set_dir, downloads::download_open_dir])
         .build(tauri::generate_context!());
     let app = match app {
         Ok(app) => app,

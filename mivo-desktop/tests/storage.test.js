@@ -90,3 +90,67 @@ test("a successful write returns true", () => {
   assert.equal(st.safeSet("mivo-list", [{ id: "tt1" }]), true);
   assert.equal(io.data.get("mivo-list"), '[{"id":"tt1"}]');
 });
+
+// A full disk is the failure the user actually hits: the app writes a
+// watchlist entry, localStorage says no, and before v1.8.46 the write was
+// silently dropped. These use a fake store with a hard byte limit.
+function limitedIo(initial = {}, limit = 1000) {
+  const data = new Map(Object.entries(initial));
+  const logs = [];
+  const used = () => [...data.entries()]
+    .reduce((n, [k, v]) => n + k.length + v.length, 0);
+  return {
+    logs, data, used,
+    log: (m) => logs.push(m),
+    getItem: (k) => (data.has(k) ? data.get(k) : null),
+    setItem: (k, v) => {
+      const prev = data.has(k) ? k.length + data.get(k).length : 0;
+      if (used() - prev + k.length + v.length > limit) throw new Error("QuotaExceededError");
+      data.set(k, v);
+    },
+    removeItem: (k) => { data.delete(k); },
+    now: () => 0,
+    onWriteFailed: (k) => logs.push("failed:" + k),
+  };
+}
+
+test("a full disk drops cache to make room instead of losing the write", () => {
+  const io = limitedIo({
+    "mivo-home-cache": "x".repeat(500),
+    "mivo-anime-rows": "y".repeat(300),
+  }, 900);
+  const st = S.createStore(io);
+  const list = [{ id: "tt1", title: "z".repeat(600) }];
+  assert.equal(st.safeSet("mivo-list", list), true);
+  assert.equal(JSON.parse(io.data.get("mivo-list")).length, 1);
+  assert.equal(io.data.has("mivo-home-cache"), false); // largest cache went
+  assert.ok(io.logs.some((l) => l.includes("recovered")), JSON.stringify(io.logs));
+});
+
+test("cache is freed largest first, and only as much as needed", () => {
+  const io = limitedIo({
+    "mivo-home-cache": "x".repeat(300),
+    "mivo-anime-rows": "y".repeat(200),
+  }, 700);
+  const st = S.createStore(io);
+  assert.equal(st.safeSet("mivo-list", [{ id: "tt1", title: "z".repeat(400) }]), true);
+  assert.equal(io.data.has("mivo-home-cache"), false);
+  assert.equal(io.data.has("mivo-anime-rows"), true);
+});
+
+test("user data is never evicted to make room for another user-data write", () => {
+  const io = limitedIo({
+    "mivo-list": JSON.stringify([{ id: "tt1", title: "keep me" }]),
+  }, 1000);
+  const st = S.createStore(io);
+  assert.equal(st.safeSet("mivo-history", [{ id: "tt2", title: "z".repeat(2000) }]), false);
+  assert.equal(io.data.has("mivo-list"), true);
+  assert.ok(io.logs.includes("failed:mivo-history"));
+});
+
+test("with no cache to drop the failure is still reported, not thrown", () => {
+  const io = limitedIo({}, 100);
+  const st = S.createStore(io);
+  assert.equal(st.safeSet("mivo-list", [{ id: "tt1", title: "z".repeat(500) }]), false);
+  assert.ok(io.logs.includes("failed:mivo-list"));
+});

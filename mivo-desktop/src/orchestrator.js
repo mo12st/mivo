@@ -4791,6 +4791,25 @@
       (a.kind !== "original") - (b.kind !== "original") || b.count - a.count);
   }
 
+  // ---------- secrets that are never persisted (v1.8.46) ----------
+  // The OpenSubtitles key and a user-supplied Google OAuth client secret
+  // are secrets, not preferences. They live in the OS credential store;
+  // the settings blob that goes to localStorage (and therefore into every
+  // backup, crash dump and settings export) carries an empty string.
+  const SECRET_SETTING_KEYS = ["osApiKey", "googleClientSecret"];
+  function scrubSecretSettings(obj, keys = SECRET_SETTING_KEYS) {
+    const out = { ...(obj || {}) };
+    for (const k of keys) if (k in out) out[k] = "";
+    return out;
+  }
+  // Which secrets a stored blob still carries in clear text. This is the
+  // one-time migration list for installs that predate the store; it is
+  // empty on every install that has already moved them.
+  function plaintextSecrets(obj, keys = SECRET_SETTING_KEYS) {
+    return keys.filter((k) => typeof obj?.[k] === "string"
+      && obj[k].trim().length > 0);
+  }
+
   return { canonicalMediaId, canonicalEpisodeId, dedupeMedia,
     adultContentReason, isAdultContent, filterAdultContent,
     isAdultPlugin, isAdultCandidate,
@@ -4861,5 +4880,6 @@
     autoSubtitleLang, dubKindFromEmbedUrl, cinemetaEpisodeRows,
     normalizeHistoryId, normalizeEpisodeLabel, historyKeyOf, dedupeHistory,
     isFinishedProgress, shouldStoreResume, RESUME_MIN_SEC, FINISHED_TAIL_SEC, FINISHED_RATIO,
-    audioKindOf, dubMatches, availableAudioKinds };
+    audioKindOf, dubMatches, availableAudioKinds,
+    SECRET_SETTING_KEYS, scrubSecretSettings, plaintextSecrets };
 });
