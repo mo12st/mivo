@@ -72,7 +72,7 @@ test("rust: adapter kinds, redirect guard, direct-media short-circuit", () => {
   assert.ok(lib.includes("enum ProviderKind { Generic, Livewire, Api }"));
   assert.ok(lib.includes("spec.kind == ProviderKind::Livewire"));
   assert.ok(!lib.includes('spec.internal == "Anim3rb"'));
-  assert.equal((lib.match(/kind: ProviderKind::/g) || []).length, 20);
+  assert.equal((lib.match(/kind: ProviderKind::/g) || []).length, 27);
   // Pooled clients refuse private-host redirects; since v1.8.16
   // provider/proxy fetches follow redirects manually (to capture
   // Set-Cookie per hop) and validate every hop is public instead.

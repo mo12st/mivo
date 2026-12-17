@@ -1603,6 +1603,23 @@ const PROVIDERS: &[ProviderSpec] = &[
         base: "https://gogoanime.by", mirrors: &[], search: &["/?s={q}"], watch: &["/watch/", ""], verified: true },
     ProviderSpec { kind: ProviderKind::Generic, internal: "Reanime", name: "Reanime", language: "en",
         base: "https://reanime.cz", mirrors: &[], search: &["/search?q={q}"], watch: &[""], verified: true },
+    // v1.8.39 add-source pass: current domains from maintained
+    // provider definitions (2026-12-17); unverified until a live
+    // search/playback on the user's PC proves each one.
+    ProviderSpec { kind: ProviderKind::Generic, internal: "Akwam", name: "Akwam", language: "ar",
+        base: "https://akwam.ss", mirrors: &["https://akwam.live"], search: &["/search?q={q}", "/search?q={q}&section=series", "/search?q={q}&section=movie"], watch: &["", "/watch/"], verified: false },
+    ProviderSpec { kind: ProviderKind::Generic, internal: "Egydead", name: "EgyDead", language: "ar",
+        base: "https://egydead.ca", mirrors: &["https://egydead.live"], search: &["/?s={q}", "/search?q={q}"], watch: &["/watch/", ""], verified: false },
+    ProviderSpec { kind: ProviderKind::Generic, internal: "TukTukcima", name: "TukTukCima", language: "ar",
+        base: "https://tuktukcinemas.com", mirrors: &["https://www.tuktukcinemas.com", "https://tuktukhd.com"], search: &["/?s={q}"], watch: &["/watch/", ""], verified: false },
+    ProviderSpec { kind: ProviderKind::Generic, internal: "CimaClub", name: "CimaClub", language: "ar",
+        base: "https://cimacub.com", mirrors: &[], search: &["/?s={q}"], watch: &["/watch/", ""], verified: false },
+    ProviderSpec { kind: ProviderKind::Generic, internal: "Witanime", name: "WitAnime", language: "ar",
+        base: "https://witanime.site", mirrors: &[], search: &["/?search_param=animes&s={q}", "/?s={q}"], watch: &["/watch/", ""], verified: false },
+    ProviderSpec { kind: ProviderKind::Generic, internal: "Animerco", name: "Animerco", language: "ar",
+        base: "https://eva.animerco.org", mirrors: &["https://jet.animerco.org"], search: &["/?s={q}"], watch: &["/watch/", ""], verified: false },
+    ProviderSpec { kind: ProviderKind::Generic, internal: "Animewitcher", name: "AnimeWitcher", language: "ar",
+        base: "https://animewitcher.com", mirrors: &[], search: &["/?s={q}"], watch: &["/watch/", ""], verified: false },
     ProviderSpec { kind: ProviderKind::Generic, internal: "SuperStream", name: "SuperStream", language: "en",
         base: "https://www.showbox.media", mirrors: &[], search: &["/search?q={q}", "/?s={q}"], watch: &["/watch/", ""], verified: false },
 ];
@@ -7991,7 +8008,7 @@ mod tests {
         assert_eq!(spec_of("Anim3rb").unwrap().kind, ProviderKind::Livewire);
         assert_eq!(spec_of("HiAnime").unwrap().kind, ProviderKind::Api);
         assert_eq!(spec_of("Wecima").unwrap().kind, ProviderKind::Generic);
-        assert_eq!(PROVIDERS.len(), 20);
+        assert_eq!(PROVIDERS.len(), 27);
         assert!(PROVIDERS.iter().all(|p| !p.search.is_empty()
             || p.kind == ProviderKind::Livewire));
     }

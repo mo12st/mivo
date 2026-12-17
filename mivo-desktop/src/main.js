@@ -1642,6 +1642,30 @@ const NATIVE_PROVIDERS = [
     description: "English movies and series, native desktop provider." },
   { internalName: "Reanime", name: "Reanime", language: "en", verified: true, animeOnly: true, animePriority: 3, priority: 90,
     description: "English movies and series, native desktop provider." },
+  // v1.8.39 add-source pass (his «وزود سورس»): seven Arabic /
+  // Arabic-anime sources that already existed in the seeded
+  // re-3arabi repository but only as guessed-domain plugin hunts
+  // (their repository icons carry no real domain) are now curated
+  // native providers with their current domains (checked against
+  // maintained provider definitions, 2026-12-17). They stay
+  // verified:false — no live search/playback proof on his PC yet —
+  // and rank behind the audited Wecima/FaselHD/EgyBest/Aflaam/
+  // MyCima and Anim3rb/HiAnime lines; server memory reorders from
+  // real outcomes. Repository copies dedupe by internal name.
+  { internalName: "Akwam", name: "Akwam", language: "ar", verified: false, priority: 8,
+    description: "Arabic movies and series, native desktop provider." },
+  { internalName: "Egydead", name: "EgyDead", language: "ar", verified: false, priority: 9,
+    description: "Arabic movies and series, native desktop provider." },
+  { internalName: "TukTukcima", name: "TukTukCima", language: "ar", verified: false, priority: 10,
+    description: "Arabic movies and series, native desktop provider." },
+  { internalName: "CimaClub", name: "CimaClub", language: "ar", verified: false, priority: 11,
+    description: "Arabic movies and series, native desktop provider." },
+  { internalName: "Witanime", name: "WitAnime", language: "ar", verified: false, animeOnly: true, animePriority: 8, priority: 90,
+    description: "Arabic anime, native desktop provider." },
+  { internalName: "Animerco", name: "Animerco", language: "ar", verified: false, animeOnly: true, animePriority: 9, priority: 90,
+    description: "Arabic anime, native desktop provider." },
+  { internalName: "Animewitcher", name: "AnimeWitcher", language: "ar", verified: false, animeOnly: true, animePriority: 10, priority: 90,
+    description: "Arabic anime, native desktop provider." },
   { internalName: "SuperStream", name: "SuperStream", language: "en", verified: false, priority: 60,
     description: "English movies and series, native desktop provider." },
 ];

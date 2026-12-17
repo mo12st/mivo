@@ -1147,7 +1147,7 @@ ExtractorApi loadExtractor, APIRepository plugin lists):
 | Capability | CloudStream | Mivo desktop |
 |---|---|---|
 | Plugin code execution | Android DEX in-app | **Never** — see JVM decision |
-| Provider search | MainAPI.search | Native adapters (20 curated specs) + generic PC engine on recovered site domains |
+| Provider search | MainAPI.search | Native adapters (27 curated specs) + generic PC engine on recovered site domains |
 | Media/episode load | MainAPI.load | Catalog identity (Cinemeta/AniList) + episode-anchor following on index pages |
 | Link loading | MainAPI.loadLinks | generic_links: iframes, gate targets, AJAX server lists, HiAnime episode API, episode pages |
 | Extractor dispatch | ExtractorApi registry, mirror/fuzzy host match | EXTRACTORS registry (14 families), exact/subdomain + mirror-label + family-prefix match, content-keyed flows (Dood pass_md5, Streamtape get_video, Zoko __P, buzz race) |
@@ -2241,3 +2241,28 @@ write trims and retries instead of throwing. Limit: a Final
 Season page for the last season needs the parent season count
 (known once details load); an unmapped cour entry only
 accepts pages naming its own part/final identity.
+
+## v1.8.39 add-source pass
+
+His «وزود سورس». Seven Arabic / Arabic-anime sources that
+already existed in the seeded re-3arabi repository only as
+guessed-domain plugin hunts (their repository icons carry no
+real domain, so the PC engine invented slug.com and they sat in
+the capped/deferred tail) are now curated native providers with
+current domains checked against maintained provider definitions
+on 2026-12-17: Akwam (akwam.ss / akwam.live), EgyDead
+(egydead.ca / egydead.live), TukTukCima (tuktukcinemas.com /
+tuktukhd.com), CimaClub (cimacub.com), and anime-only WitAnime
+(witanime.site), Animerco (eva.animerco.org / jet.animerco.org),
+AnimeWitcher (animewitcher.com). JS and Rust tables mirror at
+27 providers; repository copies dedupe by exact internal name.
+Honest limits: all seven are verified:false — no live
+search/playback proof on his PC yet (some are known to
+Cloudflare-block other networks, which may differ from Egypt) —
+and they rank behind the audited Wecima/FaselHD/EgyBest/Aflaam/
+MyCima and Anim3rb/HiAnime lines, so they enrich the hunt
+without displacing proven sources; server memory reorders from
+real outcomes. No new embed server was added: the candidate
+vidsrc.cc needs a multi-step extraction flow the generic
+extractor is not proven to resolve, and under the
+own-player-only rule an unextractable embed must not appear.
