@@ -83,11 +83,11 @@ test("manual sync inside consent cooldown answers locally", () => {
   assert.ok(main.includes("consentAt: Date.now()"));
 });
 
-test("version is 1.8.37 everywhere", () => {
-  assert.strictEqual(JSON.parse(read("package.json")).version, "1.8.37");
-  assert.ok(read("src-tauri/Cargo.toml").includes('version = "1.8.37"'));
+test("version is 1.8.38 everywhere", () => {
+  assert.strictEqual(JSON.parse(read("package.json")).version, "1.8.38");
+  assert.ok(read("src-tauri/Cargo.toml").includes('version = "1.8.38"'));
   assert.strictEqual(
-    JSON.parse(read("src-tauri/tauri.conf.json")).version, "1.8.37");
+    JSON.parse(read("src-tauri/tauri.conf.json")).version, "1.8.38");
   assert.ok(read("src-tauri/Cargo.lock").includes(
-    'name = "mivo-desktop"\nversion = "1.8.37"'));
+    'name = "mivo-desktop"\nversion = "1.8.38"'));
 });

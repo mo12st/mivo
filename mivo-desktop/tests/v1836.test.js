@@ -1,4 +1,4 @@
-// v1.8.37: his screenshot — an AniList anime playing with only
+// v1.8.38: his screenshot — an AniList anime playing with only
 // "Original audio", subtitles Off, and red E4..E9 placeholders.
 // Causes: subtitle discovery required a tt id AniList works never
 // carry; HiAnime dub embeds lost their variant in extraction (and
@@ -14,11 +14,11 @@ const main = read("src/main.js");
 const lib = read("src-tauri/src/lib.rs");
 const ORCH = require("../src/orchestrator.js");
 
-test("version is 1.8.37 everywhere", () => {
-  assert.equal(JSON.parse(read("package.json")).version, "1.8.37");
-  assert.ok(read("src-tauri/Cargo.toml").includes('version = "1.8.37"'));
+test("version is 1.8.38 everywhere", () => {
+  assert.equal(JSON.parse(read("package.json")).version, "1.8.38");
+  assert.ok(read("src-tauri/Cargo.toml").includes('version = "1.8.38"'));
   assert.equal(JSON.parse(read("src-tauri/tauri.conf.json")).version,
-    "1.8.37");
+    "1.8.38");
 });
 
 test("auto subtitle follows the user's choice exactly", () => {
@@ -85,5 +85,5 @@ test("episode art gains Cinemeta rows and TVMaze search fallback", () => {
   ], { year: "2026", episodes: item.episodes }), []);
   assert.ok(main.includes("episodeRowsCinemeta(item)"));
   assert.ok(main.includes("https://api.tvmaze.com/search/shows?q="));
-  assert.ok(main.includes('"v2|" + normHistId(item.id)'));
+  assert.ok(main.includes('"v3|" + normHistId(item.id)'));
 });

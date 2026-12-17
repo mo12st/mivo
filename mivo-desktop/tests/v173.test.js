@@ -18,16 +18,16 @@ test("season/episode ride every provider_links call", () => {
   assert.equal(calls.length, 3);
   // v1.8.8: season rides as huntSeasonOf (derived parts name
   // their real season in the title while episodes renumber).
-  const withEp = main.match(/season: huntSeasonOf\(item, episode\), episode: episode\?\.episode \?\? null/g) || [];
+  const withEp = main.match(/season: huntTargetOf\(item, episode\)\.season,/g) || [];
   assert.ok(withEp.length >= 3);
   assert.ok(rust.includes("season: Option<i64>,\n    episode: Option<i64>,"));
 });
 
 test("series index pages follow the wanted episode anchor", () => {
   assert.ok(rust.includes("fn episode_anchor_targets"));
-  assert.ok(rust.includes("episode_anchor_targets(&html, &url, season, ep)"));
+  assert.ok(rust.includes("episode_anchor_targets(&html, &url, season, ep, alt_episode)"));
   // Wrong explicit episode/season rejected; bare ids are not episodes.
-  assert.ok(rust.includes("slug_ep.is_some() && slug_ep != Some(episode)"));
+  assert.ok(rust.includes("got == Some(episode) || got == alt_episode"));
   assert.ok(rust.includes("fn explicit_episode_number"));
 });
 

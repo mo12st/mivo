@@ -1078,7 +1078,11 @@
     const year = (i) => parseInt(i.year, 10) || 9999;
     return order.map((group) => ({ group, items: [...byKey.values()]
       .filter((i) => relationGroup(i._relationKind) === group)
+      // Chronological, and inside one franchise the season/part
+      // order decides before the alphabet (v1.8.38: split-cour
+      // parts of one season share a year and scrambled).
       .sort((a, b) => year(a) - year(b)
+        || compareFranchiseOrder(a, b)
         || String(a.title).localeCompare(String(b.title))) }))
       .filter((g) => g.items.length);
   }
@@ -1300,6 +1304,200 @@
     if (m && AR_SEASON_ORDINALS[m[1]]) return AR_SEASON_ORDINALS[m[1]];
     return null;
   }
+  // Season/part identity a title names (v1.8.38, his Attack on
+  // Titan report: ordering all broken, S1E1 opening an unknown
+  // episode). AniList splits a season into cour entries that
+  // renumber from E1 ("Season 3 Part 2", "The Final Season
+  // Part 2"), while Cinemeta/TVMaze keep one season numbered
+  // through (S3E13, S4E17). explicitSeasonOf saw neither
+  // "Final Season" (no digit) nor "Part 2", so a Final Season
+  // Episode 1 page scored exactly like the real S1E1 page and
+  // whichever provider answered first played. This parses the
+  // full identity; null when the title names none of it.
+  function seasonPartOf(text) {
+    const raw = String(text || "").toLowerCase();
+    const season = explicitSeasonOf(raw);
+    const final = /\bfinal\s+season\b/.test(raw)
+      || /(?:الموسم|موسم)\s+(?:الأخير|الاخير)/.test(raw);
+    let part = null;
+    let m = raw.match(/\bpart\s*0*(\d{1,2})\b/);
+    if (m) part = +m[1];
+    else if ((m = raw.match(/(?:الجزء|جزء)\s*0*(\d{1,2})\b/))) part = +m[1];
+    else if ((m = raw.match(/(?:الجزء|جزء)\s+(\S+)/))
+        && AR_SEASON_ORDINALS[m[1]]) part = AR_SEASON_ORDINALS[m[1]];
+    if (season == null && !final && part == null) return null;
+    return { season, part, final };
+  }
+  // Does a result's named season/part identity contradict the
+  // wanted work? opts: season/episode (primary numbering),
+  // altEpisodes (the same episode under the other numbering —
+  // part-local vs season-through), seasonCount (parent total
+  // when known), offset (part-local -> season-through shift
+  // when proven from the parent structure). Unknown identity
+  // on the result stays allowed only when the wanted work
+  // itself names no part/final: a plain page for a Part 2 /
+  // Final Season entry is the earlier season's page.
+  function episodeIdentityConflict(wantTitles, gotText, opts = {}) {
+    if (opts.episode == null) return false;
+    const wants = (Array.isArray(wantTitles) ? wantTitles : [wantTitles])
+      .map((w) => seasonPartOf(w)).filter(Boolean);
+    const want = wants.length ? {
+      season: wants.find((w) => w.season != null)?.season ?? null,
+      part: wants.find((w) => w.part != null)?.part ?? null,
+      final: wants.some((w) => w.final) } : null;
+    const got = seasonPartOf(gotText);
+    const named = explicitEpisodeNumbers(gotText).named;
+    const alt = Array.isArray(opts.altEpisodes) ? opts.altEpisodes : [];
+    if (got?.final && !want?.final) {
+      // The final season is the LAST season: it can only serve
+      // a hunt for that season (proven by the parent count),
+      // never S1..S(n-1) — his S1E1 opening the Final Season.
+      const lastSeason = opts.seasonCount != null
+        && opts.season === opts.seasonCount;
+      if (!lastSeason) return true;
+    }
+    if (want?.final && !got?.final) {
+      // A numbered page can be the final season under its
+      // number (Season 4) when that number is not proven to
+      // be an earlier season; a plain page cannot.
+      if (got?.season == null) return true;
+      if (opts.seasonCount != null && got.season !== opts.seasonCount)
+        return true;
+    }
+    if (got?.part != null) {
+      if (want?.part != null) {
+        if (got.part !== want.part) return true;
+        if (want.season != null && got.season != null
+            && got.season !== want.season) return true;
+      } else if (got.part > 1) {
+        // Part 2 Episode 1 is not Season Episode 1; it only
+        // serves a season-through hunt when a proven offset
+        // lands it exactly on the wanted episode.
+        const proven = opts.offset != null && named.length
+          && named.some((e) => e + opts.offset === opts.episode);
+        if (!proven) return true;
+      }
+    } else if (want?.part != null && want.part > 1) {
+      // Wanted Part 2, result names no part: only a
+      // season-through page naming the parent episode number
+      // (S3E13 for Part 2 E1) is the same episode; a page
+      // naming the local number is Part 1's episode.
+      const parentEp = alt.find((e) => e !== opts.episode);
+      if (!(got?.season != null && parentEp != null
+          && named.includes(parentEp))) return true;
+    }
+    return false;
+  }
+  // Map a split-cour AniList entry onto the parent season
+  // structure (Cinemeta/TVMaze episodes) from real data only:
+  // the named/final season, and for Part 2+ the offset proven
+  // by the part's premiere year + episode count lining up
+  // inside that season. No proof, no mapping (null) — the
+  // hunt then relies on part/final identity alone and fails
+  // honestly instead of playing Part 1. Attack on Titan:
+  // Season 3 Part 2 (2019, 10 eps) -> S3 offset 12;
+  // The Final Season Part 2 (2022, 12) -> S4 offset 16.
+  function seasonPartMapping(episodes, item = {}) {
+    const info = seasonPartOf(item.title);
+    if (!info || (info.season == null && !info.final)) return null;
+    const rows = (Array.isArray(episodes) ? episodes : [])
+      .map((e) => ({ season: +e?.season,
+        episode: +(e?.episode ?? e?.number),
+        year: parseInt(String(e?.released || e?.airdate || "")
+          .slice(0, 4), 10) || null }))
+      .filter((e) => e.season >= 1 && e.episode >= 1);
+    if (!rows.length) return null;
+    const seasonCount = Math.max(...rows.map((e) => e.season));
+    const season = info.season ?? (info.final ? seasonCount : null);
+    if (!season || season > seasonCount) return null;
+    const inSeason = rows.filter((e) => e.season === season)
+      .sort((a, b) => a.episode - b.episode);
+    if (!inSeason.length) return null;
+    const part = info.part ?? 1;
+    if (part <= 1)
+      return { season, offset: 0, part, final: !!info.final, seasonCount };
+    const year = parseInt(String(item.year || "").slice(0, 4), 10) || null;
+    const count = (item.episodes || []).length || item.episodesTotal || null;
+    if (!year || !count) return null;
+    const offset = inSeason.filter((e) => e.year && e.year < year).length;
+    const first = inSeason[offset];
+    if (!offset || !first || first.year !== year) return null;
+    if (inSeason.length - offset < count) return null;
+    const slice = inSeason.slice(offset, offset + count);
+    if (slice.some((e) => e.year && e.year < year)) return null;
+    // The episode right before the part must be an earlier
+    // release, or the "offset" is just a mid-season year tick.
+    if (!(inSeason[offset - 1].year < year)) return null;
+    return { season, offset, part, final: !!info.final, seasonCount };
+  }
+  // Chronological order inside one franchise: plain/first
+  // season, then Season 2, Season 3 Part 1, Part 2, ...,
+  // Final Season last. Returns 0 when the titles are not the
+  // same core work, so unrelated rows keep their own order.
+  function franchiseCore(title) {
+    return normTitle(title)
+      .replace(/\b(?:the\s+)?final\s+season\b/g, " ")
+      .replace(/\b\d{1,2}(?:st|nd|rd|th)\s+season\b/g, " ")
+      .replace(/\bseason\s*\d{1,2}\b/g, " ")
+      .replace(/\bpart\s*\d{1,2}\b/g, " ")
+      .replace(/\s+/g, " ").trim();
+  }
+  function franchiseOrderKey(title) {
+    const info = seasonPartOf(title);
+    const season = info?.final ? 99 : (info?.season ?? 1);
+    return [season, info?.part ?? 1];
+  }
+  function compareFranchiseOrder(a, b) {
+    const ca = franchiseCore(a?.title), cb = franchiseCore(b?.title);
+    if (!ca || ca !== cb) return 0;
+    const ka = franchiseOrderKey(a.title), kb = franchiseOrderKey(b.title);
+    return ka[0] - kb[0] || ka[1] - kb[1]
+      || (parseInt(a.year, 10) || 9999) - (parseInt(b.year, 10) || 9999);
+  }
+  // Episode list hygiene (v1.8.38): one row per season+episode
+  // in release order. Catalog videos can repeat an episode
+  // (special + regular listing) or arrive out of order, and
+  // the list rendered that verbatim — "ordering is all
+  // broken". The richer duplicate (name/overview/still/rating)
+  // wins; nothing is invented.
+  function normalizeEpisodes(episodes) {
+    const byKey = new Map();
+    const rich = (e) => [e.name && !/^episode\s*\d+$/i.test(e.name),
+      e.overview, e.thumbnail_url, +e.rating > 0, e.released]
+      .filter(Boolean).length;
+    for (const e of episodes || []) {
+      const season = +e?.season, episode = +e?.episode;
+      if (!Number.isFinite(season) || !(episode >= 1)) continue;
+      const key = season + ":" + episode;
+      const prev = byKey.get(key);
+      if (!prev || rich(e) > rich(prev)) byKey.set(key, e);
+    }
+    return [...byKey.values()]
+      .sort((a, b) => a.season - b.season || a.episode - b.episode);
+  }
+  // What a stored list/history entry may keep (v1.8.38): the
+  // card identity, never the full details payload. History
+  // stored the whole work — every episode with overviews and
+  // stills — per play, until localStorage threw
+  // QuotaExceededError on 'mivo-history' (his log) and the
+  // write (and everything after it) died.
+  const STORED_ITEM_FIELDS = ["id", "title", "ar_title", "year",
+    "media_type", "kind", "poster_url", "poster_alt_url",
+    "backdrop_url", "logo_url", "rating", "genres", "tags",
+    "adult", "isAdult", "age_rating", "runtime", "country",
+    "language", "status", "format", "season", "seasonYear",
+    "episodesTotal", "mal_id", "imdb_id", "nativeTitle",
+    "romajiTitle", "studio", "episode_label", "_seasonEntry",
+    "_relationKind", "trailer_youtube_id"];
+  function slimStoredItem(item) {
+    if (!item || typeof item !== "object") return item;
+    const out = {};
+    for (const f of STORED_ITEM_FIELDS)
+      if (item[f] !== undefined && item[f] !== null) out[f] = item[f];
+    if (typeof item.overview === "string" && item.overview)
+      out.overview = item.overview.slice(0, 400);
+    return out;
+  }
   // Words that carry no identity: a result sharing only these
   // with the wanted title is a different work, however well its
   // episode number lines up.
@@ -1362,12 +1560,21 @@
     const years = [...raw.matchAll(/\b(19|20)\d{2}\b/g)].map((m) => +m[0]);
     if (year && years.length) score += years.includes(year) ? 2 : -4;
     const ep = opts.episode, se = opts.season;
+    // Season/part identity (v1.8.38): "Final Season Episode 1"
+    // and "Season 3 Part 2 Episode 1" are different works from
+    // S1E1 / S3E1, however perfect the episode number looks.
+    if (ep != null && episodeIdentityConflict([wantTitle], gotTitle, opts))
+      return -Infinity;
     if (ep != null) {
-      const epPatterns = [
-        new RegExp(`\\bs0*${se ?? "\\d+"}\\s*e0*${ep}\\b`),
-        new RegExp(`\\b${se ?? "\\d+"}\\s*x\\s*0*${ep}\\b`),
-        new RegExp(`(?:episode|ep|الحلقة|حلقة)\\s*0*${ep}\\b`),
-      ];
+      // The same episode under the other numbering (part-local
+      // E1 = season-through E13) is equally explicit evidence.
+      const epNums = [ep, ...(Array.isArray(opts.altEpisodes)
+        ? opts.altEpisodes : [])];
+      const epPatterns = epNums.flatMap((n) => [
+        new RegExp(`\\bs0*${se ?? "\\d+"}\\s*e0*${n}\\b`),
+        new RegExp(`\\b${se ?? "\\d+"}\\s*x\\s*0*${n}\\b`),
+        new RegExp(`(?:episode|ep|الحلقة|حلقة)\\s*0*${n}\\b`),
+      ]);
       if (epPatterns.some((r) => r.test(raw))) score += 4;
       else {
         // Explicit wrong episode is a different work, not a weaker
@@ -1379,8 +1586,10 @@
           .map((m) => +m[1]);
         const pack = raw.match(
           /(?:episodes?|الحلقات)\s*0*(\d{1,4})\s*-\s*0*(\d{1,4})/);
-        const inPack = !!pack && ep >= +pack[1] && ep <= +pack[2];
-        if (named.length && !named.includes(ep) && !inPack)
+        const inPack = !!pack && epNums.some((n) =>
+          n >= +pack[1] && n <= +pack[2]);
+        if (named.length && !named.some((n) => epNums.includes(n))
+            && !inPack)
           return -Infinity;
         if (named.length) score -= 5;
       }
@@ -1420,7 +1629,10 @@
     // A stray sequel/part number the wanted title does not carry
     // (want "Dune", got "Dune Part Two" / "Dune 2") is the classic
     // wrong-work trap; penalize numbers unexplained by year/episode.
-    const explained = new Set([year, ep, se].filter((n) => n != null).map(String));
+    const explained = new Set([year, ep, se,
+      ...(Array.isArray(opts.altEpisodes) ? opts.altEpisodes : []),
+      seasonPartOf(wantTitle)?.part, seasonPartOf(gotTitle)?.part]
+      .filter((n) => n != null).map(String));
     for (const tok of got) {
       if (/^\d+$/.test(tok) && !want.includes(tok) && !explained.has(tok)
           && !years.includes(+tok)) score -= 2.5;
@@ -1472,12 +1684,21 @@
       .filter(Boolean);
     if (!wants.length || !gots.length) return -Infinity;
     const ep = opts.episode, se = opts.season;
+    const epNums = ep == null ? [] : [ep,
+      ...(Array.isArray(opts.altEpisodes) ? opts.altEpisodes : [])];
+    // Final/Part identity is judged on title+slug TOGETHER: a
+    // truncated plain slug must not veto a Final Season title,
+    // and a final-season slug must veto a plain title.
+    if (episodeIdentityConflict(wants, gots.join(" "), opts))
+      return -Infinity;
     for (const got of gots) {
       const raw = String(got).toLowerCase();
       if (ep != null) {
         const { named, pack } = explicitEpisodeNumbers(got);
-        const inPack = !!pack && ep >= pack[0] && ep <= pack[1];
-        if (named.length && !named.includes(ep) && !inPack)
+        const inPack = !!pack && epNums.some((n) =>
+          n >= pack[0] && n <= pack[1]);
+        if (named.length && !named.some((n) => epNums.includes(n))
+            && !inPack)
           return -Infinity;
       }
       if (ep != null
@@ -1714,7 +1935,12 @@
       .filter((e) => e && e.season != null && e.episode != null)
       .sort((a, b) => a.season - b.season || a.episode - b.episode);
     const i = eps.findIndex((e) => e.season === season && e.episode === episode);
-    return i >= 0 ? (eps[i + 1] || null) : null;
+    if (i < 0) return null;
+    const next = eps[i + 1] || null;
+    // Never fall from the regular run into Specials (S0 sorts
+    // first, so it only follows when already inside specials).
+    if (next && season > 0 && next.season === 0) return null;
+    return next;
   }
 
   // v1.8.29 (fixes-dec16 bundle item 6): the Play/prep target.
@@ -4222,8 +4448,14 @@
     const seasons = [...new Set(rows.map((e) => +e.season))];
     const single = [...new Set((item.episodes || [])
       .map((e) => +e.season))].length === 1;
-    let mapSeason = null;
-    if (single && seasons.length > 1) {
+    let mapSeason = null, offset = 0;
+    // Split-cour entry (v1.8.38): "Season 3 Part 2" rows are
+    // S3E13..E22 renumbered 1..10. The old year match found
+    // season 3 and mapped episodes 1..22 onto the part's
+    // 1..10, so Part 1 titles/stills labelled Part 2 rows.
+    const partMap = single ? seasonPartMapping(rows, item) : null;
+    if (partMap) { mapSeason = partMap.season; offset = partMap.offset; }
+    else if (single && seasons.length > 1) {
       const wantYear = parseInt(String(item.year || "").slice(0, 4), 10);
       const wantCount = (item.episodes || []).length;
       mapSeason = seasons.find((s) => rows.some((e) => +e.season === s
@@ -4233,10 +4465,13 @@
         || null;
       if (!mapSeason) return [];
     } else if (single && seasons.length === 1) mapSeason = seasons[0];
+    const wantCount = (item.episodes || []).length;
     return rows
-      .filter((e) => mapSeason == null || +e.season === mapSeason)
+      .filter((e) => (mapSeason == null || +e.season === mapSeason)
+        && +e.episode > offset
+        && (!offset || !wantCount || +e.episode <= offset + wantCount))
       .map((e) => ({ season: mapSeason == null ? +e.season : 1,
-        episode: +e.episode,
+        episode: +e.episode - offset,
         name: e.name && !genericEpisodeName(e.name, +e.episode)
           ? e.name : null,
         overview: e.overview || null,
@@ -4279,7 +4514,7 @@
     relationGroup, groupRelatedWorks, honestMatch,
     normalizeSource, dedupeSources, createRegistry,
     selectSource, PlaybackSession, DEFAULT_POLICY,
-    titleMatchScore, resultMatchScore, explicitEpisodeNumbers, durationMismatch, explicitSeasonOf, coreTitle, huntTitleQueries, huntQueryPlan,
+    titleMatchScore, resultMatchScore, explicitEpisodeNumbers, durationMismatch, explicitSeasonOf, seasonPartOf, episodeIdentityConflict, seasonPartMapping, franchiseCore, franchiseOrderKey, compareFranchiseOrder, normalizeEpisodes, slimStoredItem, coreTitle, huntTitleQueries, huntQueryPlan,
     huntLaneTargetMs, resultSlugTitle,
     bayesianRate, serverHealthScore,
     mmrRerank, interleaveByHost,

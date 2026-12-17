@@ -1,4 +1,4 @@
-// v1.8.37: his Dec 17 log -- prep-ready in 2.0s, then five
+// v1.8.38: his Dec 17 log -- prep-ready in 2.0s, then five
 // attempts died stall-timeout at ~4.0s each (TopCinema/MyCima
 // ping-pong), two emitted `playing` 1-3s later as stale events,
 // and another title needed 7.79s to first frame with 2 rebuffers.
@@ -79,11 +79,11 @@ test("proxy windows are small and upstream range is bounded", () => {
   assert.ok(main.includes("firstFrameGateUntil = Date.now() + 20000"));
 });
 
-test("version is 1.8.37 everywhere", () => {
-  assert.strictEqual(JSON.parse(read("package.json")).version, "1.8.37");
-  assert.ok(read("src-tauri/Cargo.toml").includes('version = "1.8.37"'));
+test("version is 1.8.38 everywhere", () => {
+  assert.strictEqual(JSON.parse(read("package.json")).version, "1.8.38");
+  assert.ok(read("src-tauri/Cargo.toml").includes('version = "1.8.38"'));
   assert.strictEqual(
-    JSON.parse(read("src-tauri/tauri.conf.json")).version, "1.8.37");
+    JSON.parse(read("src-tauri/tauri.conf.json")).version, "1.8.38");
   assert.ok(read("src-tauri/Cargo.lock").includes(
-    'name = "mivo-desktop"\nversion = "1.8.37"'));
+    'name = "mivo-desktop"\nversion = "1.8.38"'));
 });

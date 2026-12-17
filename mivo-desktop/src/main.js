@@ -139,7 +139,11 @@ function cinemetaItem(v) {
       overview: _str(e.overview) || _str(e.description),
       thumbnail_url: _str(e.thumbnail),
       released: _str(e.released) || _str(e.firstAired), rating: _str(e.rating) };
-  }).sort((a, b) => a.season - b.season || a.episode - b.episode);
+  });
+  // One row per season+episode in release order (v1.8.38):
+  // catalog videos can repeat an episode or arrive scrambled.
+  const orderedEpisodes = ORCH?.normalizeEpisodes
+    ? ORCH.normalizeEpisodes(episodes) : episodes;
   const genres = _strList(v.genre).length ? _strList(v.genre) : _strList(v.genres);
   const tags = [..._strList(v.tags), ..._strList(v.keywords)];
   const age_rating = _str(v.certification) || _str(v.ageRating)
@@ -159,7 +163,7 @@ function cinemetaItem(v) {
     directors: _strOrList(v.director), writers: _strOrList(v.writer),
     country: _str(v.country), language: _str(v.language),
     awards: _str(v.awards), status: _str(v.status),
-    released: _str(v.released), episodes };
+    released: _str(v.released), episodes: orderedEpisodes };
 }
 async function fetchJsonLogged(url, label, ms = 6000) {
   phaseLog(`fetch ${label} start`);
@@ -432,6 +436,11 @@ async function catalogSearch({ query }) {
   }
   const ranked = [...best.values()]
     .sort((a, b) => b.score - a.score
+      // Same franchise, equal score: season/part order, not
+      // rating — Final Season must not sit above Season 1
+      // (v1.8.38, his "ordering is all broken").
+      || (ORCH?.compareFranchiseOrder
+        ? ORCH.compareFranchiseOrder(a.item, b.item) : 0)
       || (parseFloat(b.item.rating) || 0) - (parseFloat(a.item.rating) || 0))
     .slice(0, 60).map((x) => x.item);
   // Arabic-name hits first, deduped against remote results.
@@ -1098,8 +1107,8 @@ const mergeItems = (items) => {
 // user-data keys are never refused (returning a default would let a
 // later save overwrite real data) — they parse once, then cache.
 const STORE_CAPS = { "mivo-home-cache": 600000, "mivo-anime-rows": 600000,
-  "mivo.candidateCache.v6": 512000, "mivo.candidateMeta.v1": 262144,
-  "mivo.workingSource": 65536, "mivo.serverStats": 131072,
+  "mivo.candidateCache.v7": 512000, "mivo.candidateMeta.v1": 262144,
+  "mivo.workingSource.v2": 65536, "mivo.serverStats": 131072,
   "mivo.serverMemory.v2": 262144,
   "mivo-update-check": 65536 };
 const storeCache = new Map();
@@ -1149,6 +1158,11 @@ const safeSet = (key, value) => {
   try { localStorage.setItem(key, JSON.stringify(value)); return true; }
   catch { logEvent("storage write failed: " + key); toast(t("storageFull"), "alert"); return false; }
 };
+// Stored entries keep the card identity only (v1.8.38): the
+// full details payload (every episode, overview, still) in
+// history is what blew the localStorage quota in his log.
+const slimItem = (item) => ORCH?.slimStoredItem
+  ? ORCH.slimStoredItem(item) : item;
 const myList = () => store("mivo-list", []);
 const favs = () => store("mivo-favs", []);
 const watchedStored = () => store("mivo-watched", []);
@@ -1236,7 +1250,7 @@ const inFavs = (id) => idSet(favs()).has(normHistId(id));
 function toggleStore(key, item) {
   const list = store(key, []);
   const has = list.some((i) => i.id === item.id);
-  if (!safeSet(key, has ? list.filter((i) => i.id !== item.id) : [item, ...list])) return null;
+  if (!safeSet(key, has ? list.filter((i) => i.id !== item.id) : [slimItem(item), ...list])) return null;
   return !has;
 }
 // Watched = manually marked + anything actually finished in the
@@ -1272,7 +1286,7 @@ const notIntIds = () => idSet(notIntList(), (e) => e?.item?.id);
 function toggleWatched(item) {
   const has = inWatched(item.id);
   const stored = watchedStored().filter((e) => normHistId(e.item?.id) !== normHistId(item.id));
-  if (!has) stored.unshift({ item, at: Date.now() });
+  if (!has) stored.unshift({ item: slimItem(item), at: Date.now() });
   else {
     // Un-marking an auto entry: also clear its finished flags so it
     // does not immediately reappear from the watch log.
@@ -1293,7 +1307,7 @@ function toggleWatched(item) {
 function toggleNotInt(item) {
   const has = inNotInt(item.id);
   const list = notIntList().filter((e) => normHistId(e.item?.id) !== normHistId(item.id));
-  if (!has) list.unshift({ item, at: Date.now() });
+  if (!has) list.unshift({ item: slimItem(item), at: Date.now() });
   if (!safeSet("mivo-not-interested", list)) return null;
   if (!has) safeSet("mivo-list", myList().filter((i) => normHistId(i.id) !== normHistId(item.id)));
   return !has;
@@ -1319,8 +1333,19 @@ function recordHistory(item) {
   const list = historyList().filter((h) => histKey(h) !== key
     && !(normEpLabel(item.episode_label) && normHistId(h.item.id) === id
       && !normEpLabel(h.item.episode_label)));
-  list.unshift({ item, at: Date.now() });
-  localStorage.setItem("mivo-history", JSON.stringify(list.slice(0, settings.historyLimit || 100)));
+  // Slim the new entry AND any legacy full-payload entries
+  // already stored, then write guarded with a trim retry:
+  // the unguarded write threw QuotaExceededError in his log
+  // and killed everything after it in the idle callback.
+  list.unshift({ item: slimItem(item), at: Date.now() });
+  const capped = list.slice(0, settings.historyLimit || 100)
+    .map((h) => ({ ...h, item: slimItem(h.item) }));
+  try { localStorage.setItem("mivo-history", JSON.stringify(capped)); }
+  catch {
+    try { localStorage.setItem("mivo-history",
+      JSON.stringify(capped.slice(0, Math.ceil(capped.length / 2)))); }
+    catch { /* quota: history is best-effort, never a crash */ }
+  }
   touchWatch(item, null, 0, 0, false);
 }
 // Watch-session log (going forward): start time, furthest position,
@@ -1345,9 +1370,9 @@ function touchWatch(item, episode, pos, dur, done) {
     // Finished in the player -> Watched list (auto), off My List.
     if (!inWatched(item.id)) {
       const stored = watchedStored();
-      stored.unshift({ item, at: Date.now(), auto: true });
+      stored.unshift({ item: slimItem(item), at: Date.now(), auto: true });
       try { localStorage.setItem("mivo-watched", JSON.stringify(stored)); } catch { /* quota */ }
-      localStorage.setItem("mivo-list", JSON.stringify(myList().filter((i) => normHistId(i.id) !== normHistId(item.id))));
+      try { localStorage.setItem("mivo-list", JSON.stringify(myList().filter((i) => normHistId(i.id) !== normHistId(item.id)))); } catch { /* quota */ }
       watchedCache.refs = null;
       syncToggleButtons("watched", item.id, true);
     } }
@@ -1367,11 +1392,34 @@ const epLabelOf = (episode, item) => episode
 // renumbers episodes from S1, but sites index it under season 3 —
 // asking for S1 there would reject its own correct page as the
 // wrong season. The title's named season wins in that case only.
-const huntSeasonOf = (item, episode) => {
-  if (!episode) return null;
-  const named = ORCH?.explicitSeasonOf ? ORCH.explicitSeasonOf(item?.title) : null;
-  return named && episode.season === 1 ? named : episode.season;
+// v1.8.38 (his Attack on Titan report): the full hunt target —
+// a split-cour entry ("Season 3 Part 2", "The Final Season
+// Part 2") carries BOTH numberings when the parent structure
+// proved the offset (local E1 = S3E13 / S4E17), the parent
+// season count (so a Final Season page can only serve the
+// last season, never S1E1), and no invented season for an
+// unmapped Final Season entry (null, not S1).
+const huntTargetOf = (item, episode) => {
+  if (!episode) return { season: null, episode: null,
+    altEpisodes: [], seasonCount: null, offset: null };
+  const seasons = [...new Set((item?.episodes || [])
+    .map((e) => e.season).filter((s) => s > 0))];
+  const seasonCount = seasons.length > 1 ? Math.max(...seasons)
+    : (item?._partMap?.seasonCount || null);
+  const info = ORCH?.seasonPartOf ? ORCH.seasonPartOf(item?.title) : null;
+  if (episode.season === 1 && info
+      && (info.part > 1 || info.final || info.season > 1)) {
+    const map = item?._partMap;
+    if (map) return { season: map.season, episode: episode.episode,
+      altEpisodes: map.offset ? [episode.episode + map.offset] : [],
+      seasonCount: map.seasonCount, offset: map.offset };
+    return { season: info.season ?? null, episode: episode.episode,
+      altEpisodes: [], seasonCount, offset: null };
+  }
+  return { season: episode.season, episode: episode.episode,
+    altEpisodes: [], seasonCount, offset: null };
 };
+const huntSeasonOf = (item, episode) => huntTargetOf(item, episode).season;
 const parseEpLabel = (label) => {
   const m = normEpLabel(label).match(/^S(\d+) E(\d+)$/);
   return m ? { season: +m[1], episode: +m[2], label: `S${m[1]} E${m[2]}` } : null;
@@ -4428,7 +4476,8 @@ const nextEpisode = (item) => {
   return eps[0] || null;
 };
 function episodesHtml(item, season, currentEp = null) {
-  let eps = (item.episodes || []).filter((e) => e.season === season);
+  let eps = (item.episodes || []).filter((e) => e.season === season)
+    .sort((a, b) => a.episode - b.episode);
   if (!eps.length) return "";
   if (epDesc) eps = [...eps].reverse();
   const seen = watchedEps(item);
@@ -4566,9 +4615,19 @@ async function episodeRowsTvMaze(item) {
   // itself names the season (then that season maps onto S1).
   const named = ORCH?.explicitSeasonOf ? ORCH.explicitSeasonOf(item.title) : null;
   const single = [...new Set((item.episodes || []).map((e) => e.season))].length === 1;
-  let mapSeason = null;
+  let mapSeason = null, offset = 0;
   if (String(item.id).startsWith("anilist:") && single) {
-    if (named) mapSeason = named;
+    // Split-cour mapping (v1.8.38): Part 2 / Final Season rows
+    // sit at an offset inside the parent season; mapping the
+    // whole season onto local 1..N labelled Part 2 with
+    // Part 1 titles. The proven mapping also feeds the hunt
+    // (local E1 = parent E13/E17).
+    const partMap = ORCH?.seasonPartMapping
+      ? ORCH.seasonPartMapping(list, item) : null;
+    if (partMap) {
+      mapSeason = partMap.season; offset = partMap.offset;
+      item._partMap = partMap;
+    } else if (named) mapSeason = named;
     else if (maxSeason > 1) {
       // v1.8.26 item 9: map onto the season whose premiere year
       // or episode count matches; no match stays honest-empty.
@@ -4578,9 +4637,11 @@ async function episodeRowsTvMaze(item) {
     }
   }
   return list
-    .filter((e) => mapSeason == null || e.season === mapSeason)
+    .filter((e) => (mapSeason == null || e.season === mapSeason)
+      && e.number > offset
+      && (!offset || e.number <= offset + (item.episodes || []).length))
     .map((e) => ({ season: mapSeason == null ? e.season : 1,
-      episode: e.number,
+      episode: e.number - offset,
       name: e.name && !/^episode\s*\d+$/i.test(e.name) ? e.name : null,
       overview: e.summary ? e.summary.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim() : null,
       thumbnail_url: e.image?.medium || e.image?.original || null,
@@ -4592,12 +4653,18 @@ async function episodeRowsCinemeta(item) {
   const tt = await resolveImdbId(item);
   if (!tt || !ORCH?.cinemetaEpisodeRows) return [];
   const det = await catalogDetails({ id: tt, mediaType: "series" });
+  // Proven split-cour offset feeds the hunt's dual numbering.
+  const partMap = ORCH?.seasonPartMapping
+    ? ORCH.seasonPartMapping(det?.episodes || [], item) : null;
+  if (partMap) item._partMap = partMap;
   return ORCH.cinemetaEpisodeRows(det?.episodes || [], item);
 }
 async function loadEpisodeArt(item = currentItem) {
   if (!item?.episodes?.length || !ORCH?.episodeArtNeeds) return;
   if (!ORCH.episodeArtNeeds(item.episodes, item).needed) return;
-  const key = "v2|" + normHistId(item.id) + "|" + item.episodes.length + "|"
+  // v3 (v1.8.38): v2 rows can carry Part 1 titles/stills on
+  // Part 2 episodes; never replay them.
+  const key = "v3|" + normHistId(item.id) + "|" + item.episodes.length + "|"
     + [...new Set(item.episodes.map((e) => e.season))].join(",");
   if (episodeArtTried.has(key)) return;
   episodeArtTried.add(key);
@@ -7992,12 +8059,12 @@ const sTextField = (id, value, placeholder, saveAction, extraBtns = "", type = "
     <button class="btn s sm" data-a="set-discard" title="${esc(t("confirmNeeded"))}">${t("discard")}</button>
     ${extraBtns}</div></div>` : "";
 
-const cacheBytes = () => ["mivo.candidateCache.v6", "mivo.candidateMeta.v1", "mivo.workingSource"]
+const cacheBytes = () => ["mivo.candidateCache.v7", "mivo.candidateMeta.v1", "mivo.workingSource.v2"]
   .reduce((n, k) => n + (localStorage.getItem(k)?.length || 0) * 2, 0);
 function clearSourceCache() {
-  localStorage.removeItem("mivo.candidateCache.v6");
+  localStorage.removeItem("mivo.candidateCache.v7");
   localStorage.removeItem("mivo.candidateMeta.v1");
-  localStorage.removeItem("mivo.workingSource");
+  localStorage.removeItem("mivo.workingSource.v2");
   localStorage.removeItem("mivo.serverStats");
   localStorage.removeItem("mivo.serverMemory.v2");
   serverMemoryCache = null;
@@ -8839,8 +8906,7 @@ async function openSources(item, episode = null) {
             ORCH?.resultSlugTitle ? ORCH.resultSlugTitle(r.url) : ""].filter(Boolean);
           const score = ORCH?.resultMatchScore
             ? ORCH.resultMatchScore([item.title], gotTitles,
-                { year: item.year, season: huntSeasonOf(item, episode),
-                  episode: episode?.episode })
+                { year: item.year, ...huntTargetOf(item, episode) })
             : want.filter((w) => norm(r.title).includes(w)).length * 3;
           return { r, score };
         }).filter((x) => x.score >= 4).sort((a, b) => b.score - a.score);
@@ -8859,7 +8925,9 @@ async function openSources(item, episode = null) {
       for (const page of pages) {
         if (!live()) return;
         const got = await withTimeout(invoke("provider_links", { provider: prov.internalName, url: page.r.url,
-          season: huntSeasonOf(item, episode), episode: episode?.episode ?? null }), settings.sourceTimeoutSec * 1000)
+          season: huntTargetOf(item, episode).season,
+          episode: episode?.episode ?? null,
+          altEpisode: huntTargetOf(item, episode).altEpisodes[0] ?? null }), settings.sourceTimeoutSec * 1000)
           .catch(() => []);
         for (const l of got || []) {
           if (!l?.url || seenLink.has(l.url)) continue;
@@ -9001,7 +9069,11 @@ const CAND_STALE_TTL = 24 * 60 * 60 * 1000;
 // persisted under the wanted episode's key; never replay them.
 // v6 (v1.8.37): v5 entries can hold a compilation movie's stream
 // persisted under an episode key (Attack on Titan S4E11).
-const candStore = () => store("mivo.candidateCache.v6", {});
+// v7 (v1.8.38): v6 entries can hold a Final Season / Part 2
+// stream persisted under an earlier episode's key (his S1E1
+// opening an unknown episode); the remembered-source store
+// bumps with it for the same reason.
+const candStore = () => store("mivo.candidateCache.v7", {});
 const candMetaStore = () => store("mivo.candidateMeta.v1", {});
 const annotateCandidate = (c) => {
   if (!c || typeof c !== "object") return c;
@@ -9089,7 +9161,7 @@ function persistCandidates(key, candidates) {
     const keys = Object.keys(all).sort((a, b) => all[b].at - all[a].at);
     for (const k of keys.slice(80)) { delete all[k]; delete metaAll[k]; }
     const write = () => {
-      localStorage.setItem("mivo.candidateCache.v6", JSON.stringify(all));
+      localStorage.setItem("mivo.candidateCache.v7", JSON.stringify(all));
       localStorage.setItem("mivo.candidateMeta.v1", JSON.stringify(metaAll));
     };
     try { write(); }
@@ -9121,15 +9193,15 @@ function warmStream(c) {
   } catch { /* warming is best-effort */ }
 }
 const rememberedSource = (item, episode) => settings.rememberSource
-  ? store("mivo.workingSource", {})[workKey(item, episode)] || "" : "";
+  ? store("mivo.workingSource.v2", {})[workKey(item, episode)] || "" : "";
 function rememberSource(item, episode, url) {
   if (!settings.rememberSource) return;
   try {
-    const all = { ...store("mivo.workingSource", {}) };
+    const all = { ...store("mivo.workingSource.v2", {}) };
     all[workKey(item, episode)] = url;
     const keys = Object.keys(all);
     for (const k of keys.slice(0, Math.max(0, keys.length - 100))) delete all[k];
-    localStorage.setItem("mivo.workingSource", JSON.stringify(all));
+    localStorage.setItem("mivo.workingSource.v2", JSON.stringify(all));
   } catch { /* ignore */ }
 }
 
@@ -10041,8 +10113,7 @@ async function collectCandidatesInner(item, episode, run, opts = {}) {
       ORCH?.resultSlugTitle ? ORCH.resultSlugTitle(r.url) : ""].filter(Boolean);
     const score = ORCH?.resultMatchScore
       ? ORCH.resultMatchScore([item.title, ...altTitles], gotTitles,
-          { year: item.year, season: huntSeasonOf(item, episode),
-            episode: episode?.episode })
+          { year: item.year, ...huntTargetOf(item, episode) })
       : want.filter((w) => norm(r.title).includes(w)).length * 3;
     return { r, score };
   }).filter((x) => x.score >= 4).sort((a, b) => b.score - a.score);
@@ -10201,7 +10272,9 @@ async function collectCandidatesInner(item, episode, run, opts = {}) {
           let links = null;
           try { links = await withTimeout(invoke("provider_links",
             { provider: prov.internalName, url: pick.r.url,
-              season: huntSeasonOf(item, episode), episode: episode?.episode ?? null }),
+              season: huntTargetOf(item, episode).season,
+              episode: episode?.episode ?? null,
+              altEpisode: huntTargetOf(item, episode).altEpisodes[0] ?? null }),
             Math.min(9000, Math.max(5000, settings.sourceTimeoutSec * 2200))); } catch { /* failed */ }
           for (const l of links || []) {
             anyLinks = true;
@@ -10350,7 +10423,9 @@ async function collectCandidatesInner(item, episode, run, opts = {}) {
             seenPages.add(pick.r.url);
             const links = await withTimeout(invoke("provider_links_ext",
               { internal: ext.internalName, url: pick.r.url,
-                season: huntSeasonOf(item, episode), episode: episode?.episode ?? null }),
+                season: huntTargetOf(item, episode).season,
+                episode: episode?.episode ?? null,
+                altEpisode: huntTargetOf(item, episode).altEpisodes[0] ?? null }),
               Math.min(9000, Math.max(5000, settings.sourceTimeoutSec * 2200)));
             for (const l of links || []) {
               anyLinks = true;

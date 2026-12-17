@@ -1,4 +1,4 @@
-// v1.8.37: his screenshot -- Attack on Titan S4E11 (25 min)
+// v1.8.38: his screenshot -- Attack on Titan S4E11 (25 min)
 // playing a 2:00:42 compilation movie. The wrong-work duration
 // guard only judged the short side, so a movie several times
 // the episode length passed as the episode.
@@ -12,13 +12,13 @@ const main = read("src/main.js");
 const ORCH = require("../src/orchestrator.js");
 const EP = { episode: true };
 
-test("version is 1.8.37 everywhere", () => {
-  assert.equal(JSON.parse(read("package.json")).version, "1.8.37");
-  assert.ok(read("src-tauri/Cargo.toml").includes('version = "1.8.37"'));
+test("version is 1.8.38 everywhere", () => {
+  assert.equal(JSON.parse(read("package.json")).version, "1.8.38");
+  assert.ok(read("src-tauri/Cargo.toml").includes('version = "1.8.38"'));
   assert.equal(JSON.parse(read("src-tauri/tauri.conf.json")).version,
-    "1.8.37");
+    "1.8.38");
   assert.ok(read("src-tauri/Cargo.lock")
-    .includes('name = "mivo-desktop"\nversion = "1.8.37"'));
+    .includes('name = "mivo-desktop"\nversion = "1.8.38"'));
 });
 
 test("a compilation movie is not an episode", () => {
@@ -101,7 +101,7 @@ test("wiring: guard, probe identity, cache purge, non-transient", () => {
     "expectedRuntimeFor(ctx.item, ctx.episode)"));
   assert.ok(main.includes(
     'markCandidateFailed(opts.candidates[opts.candIdx], "wrong-work")'));
-  assert.match(main, /mivo\.candidateCache\.v6/);
-  assert.doesNotMatch(main, /mivo\.candidateCache\.v5/);
+  assert.match(main, /mivo\.candidateCache\.v7/);
+  assert.doesNotMatch(main, /mivo\.candidateCache\.v6/);
   assert.strictEqual(ORCH.isNonTransientFailure("wrong-work"), true);
 });

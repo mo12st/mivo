@@ -3667,6 +3667,44 @@ fn explicit_season_number(text: &str) -> Option<i64> {
     None
 }
 
+/// Part number explicitly named in a slug/title ("part-2",
+/// "Part 2"), if any. Split-cour entries renumber from E1, so
+/// Part 2 Episode 1 is not Season Episode 1 (v1.8.38).
+fn explicit_part_number(text: &str) -> Option<i64> {
+    let lower = text.to_ascii_lowercase();
+    let tokens: Vec<&str> = lower
+        .split(|c: char| !c.is_ascii_alphanumeric())
+        .filter(|t| !t.is_empty())
+        .collect();
+    for (i, tok) in tokens.iter().enumerate() {
+        if *tok == "part" {
+            if let Some(next) = tokens.get(i + 1) {
+                if next.chars().all(|c| c.is_ascii_digit()) {
+                    return next.parse().ok();
+                }
+            }
+        }
+        if let Some(rest) = tok.strip_prefix("part") {
+            if !rest.is_empty() && rest.chars().all(|c| c.is_ascii_digit()) {
+                return rest.parse().ok();
+            }
+        }
+    }
+    None
+}
+
+/// "The Final Season" identity (v1.8.38): it carries no season
+/// digit, so season checks were blind to it and its Episode 1
+/// served S1E1. It is the last season, never the first.
+fn names_final_season(text: &str) -> bool {
+    let lower = text.to_ascii_lowercase();
+    let tokens: Vec<&str> = lower
+        .split(|c: char| !c.is_ascii_alphanumeric())
+        .filter(|t| !t.is_empty())
+        .collect();
+    tokens.windows(2).any(|w| w == ["final", "season"])
+}
+
 /// Episode pages linked from a series index page. Anime sites
 /// (AnimeGG /series/steins-gate, GogoAnime category pages, Arabic
 /// season pages) answer search with the series page, which carries
@@ -3675,7 +3713,8 @@ fn explicit_season_number(text: &str) -> Option<i64> {
 /// source (his Steins;Gate sheet: 187 tried, 0 streams). Follow
 /// the anchor that explicitly names the wanted episode; a wrong
 /// explicit episode/season is rejected, never guessed.
-fn episode_anchor_targets(html: &str, base: &str, season: Option<i64>, episode: i64) -> Vec<String> {
+fn episode_anchor_targets(html: &str, base: &str, season: Option<i64>, episode: i64,
+    alt_episode: Option<i64>) -> Vec<String> {
     let base_host = host_of(base);
     let mut scored: Vec<(i64, String)> = Vec::new();
     for (href, text) in anchors(html) {
@@ -3691,17 +3730,31 @@ fn episode_anchor_targets(html: &str, base: &str, season: Option<i64>, episode: 
         }
         let slug_ep = explicit_episode_number(&url);
         let text_ep = explicit_episode_number(&text);
-        if slug_ep.is_some() && slug_ep != Some(episode) {
+        // The same episode under the other numbering (part-local
+        // E1 = season-through E13) is equally explicit (v1.8.38).
+        let ep_ok = |got: Option<i64>| got.is_none()
+            || got == Some(episode) || got == alt_episode;
+        if !ep_ok(slug_ep) || !ep_ok(text_ep) {
             continue;
         }
-        if text_ep.is_some() && text_ep != Some(episode) {
-            continue;
+        // Final Season / Part 2+ identity (v1.8.38): without a
+        // proven alternate numbering the wanted work is not a
+        // split-cour part, so its anchors are a different work
+        // (Final Season E1 / Part 2 E1 serving S1E1 / S3E1).
+        if alt_episode.is_none() {
+            let final_named = [&url, &text, &base.to_string()]
+                .iter().any(|t| names_final_season(t));
+            if final_named && season == Some(1) { continue; }
+            let part_named = [&url, &text, &base.to_string()]
+                .iter().filter_map(|t| explicit_part_number(t)).max();
+            if part_named.is_some_and(|part| part > 1) { continue; }
         }
         if slug_ep.is_none() && text_ep.is_none() {
             // Pure-number link text ("5") on an episode list counts,
             // but only when the href also looks episodic.
             let t = text.trim();
-            let pure = t.parse::<i64>().ok() == Some(episode);
+            let pure = t.parse::<i64>().ok() == Some(episode)
+                || t.parse::<i64>().ok() == alt_episode;
             let episodic = url.to_ascii_lowercase().contains("episode")
                 || url.contains("/ep") || url.contains("?ep=");
             if !(pure && episodic) {
@@ -3915,13 +3968,25 @@ fn page_title_text(html: &str) -> String {
 /// episode, however clean it looks; unknown stays allowed because
 /// many watch pages name neither.
 fn wrong_episode_page(url: &str, html: &str,
-    season: Option<i64>, episode: Option<i64>) -> bool {
+    season: Option<i64>, episode: Option<i64>,
+    alt_episode: Option<i64>) -> bool {
     let title = page_title_text(html);
     if let Some(want) = episode {
         for got in [explicit_episode_number(url),
                     explicit_episode_number(&title)] {
-            if got.is_some() && got != Some(want) { return true; }
+            if got.is_some() && got != Some(want)
+                && got != alt_episode { return true; }
         }
+    }
+    // Final Season / Part 2+ page for a non-part hunt (v1.8.38).
+    if alt_episode.is_none() && episode.is_some() {
+        if season == Some(1)
+            && (names_final_season(url) || names_final_season(&title)) {
+            return true;
+        }
+        let part = [explicit_part_number(url),
+            explicit_part_number(&title)].into_iter().flatten().max();
+        if part.is_some_and(|part| part > 1) { return true; }
     }
     if let Some(want) = season.filter(|w| *w > 0) {
         for got in [explicit_season_number(url),
@@ -3938,6 +4003,7 @@ async fn generic_links(
     watch_suffixes: &[&str],
     season: Option<i64>,
     episode: Option<i64>,
+    alt_episode: Option<i64>,
 ) -> Result<Vec<ProviderStream>, String> {
     let mut last_err = "No player found on page".to_string();
     let mut tried: Vec<String> = Vec::new();
@@ -3963,7 +4029,7 @@ async fn generic_links(
             }
         }
         if let (Some(want), Some(got)) = (episode, explicit_episode_number(&url)) {
-            if got != want {
+            if got != want && Some(got) != alt_episode {
                 last_err = format!("wrong episode page (wanted E{want}, page is E{got})");
                 continue;
             }
@@ -3973,7 +4039,7 @@ async fn generic_links(
         // the same referer or the restriction page never shows up.
         match fetch_page_ctx(&url, Some("http://tauri.localhost/"), Some(internal)).await {
             Ok(html) => {
-                if wrong_episode_page(&url, &html, season, episode) {
+                if wrong_episode_page(&url, &html, season, episode, alt_episode) {
                     last_err = "wrong episode page (title evidence)"
                         .to_string();
                     continue;
@@ -3994,7 +4060,7 @@ async fn generic_links(
                 // a watch page with servers is never second-guessed.
                 let ep_pages = if streams.is_empty() && gates.is_empty()
                     && ajax_embeds.is_empty() && api_embeds.is_empty() {
-                    episode.map(|ep| episode_anchor_targets(&html, &url, season, ep))
+                    episode.map(|ep| episode_anchor_targets(&html, &url, season, ep, alt_episode))
                         .unwrap_or_default()
                 } else {
                     Vec::new()
@@ -4399,9 +4465,10 @@ async fn provider_links(
     url: String,
     season: Option<i64>,
     episode: Option<i64>,
+    alt_episode: Option<i64>,
 ) -> Result<Vec<ProviderStream>, String> {
     let spec = spec_of(&provider).ok_or("Provider not available on desktop yet")?;
-    generic_links(spec.internal, &url, spec.watch, season, episode).await
+    generic_links(spec.internal, &url, spec.watch, season, episode, alt_episode).await
 }
 
 /// Best-effort search for any repository extension whose icon reveals
@@ -4434,11 +4501,12 @@ async fn provider_links_ext(
     url: String,
     season: Option<i64>,
     episode: Option<i64>,
+    alt_episode: Option<i64>,
 ) -> Result<Vec<ProviderStream>, String> {
     if let Some(spec) = spec_of(&internal) {
-        return generic_links(spec.internal, &url, spec.watch, season, episode).await;
+        return generic_links(spec.internal, &url, spec.watch, season, episode, alt_episode).await;
     }
-    generic_links(&internal, &url, GENERIC_WATCH, season, episode).await
+    generic_links(&internal, &url, GENERIC_WATCH, season, episode, alt_episode).await
 }
 
 // ---------- CloudStream repository import (MegaRepo etc.) ----------
@@ -7827,7 +7895,7 @@ mod tests {
             <a href="/steins-gate-episode-15">Episode 15</a>
             <a href="/series/steins-gate">all</a>"#;
         let out = episode_anchor_targets(html,
-            "https://www.animegg.org/series/steins-gate", Some(1), 5);
+            "https://www.animegg.org/series/steins-gate", Some(1), 5, None);
         assert_eq!(out, vec!["https://www.animegg.org/steins-gate-episode-5"]);
         // Wrong explicit season is rejected, bare ids never count.
         assert_eq!(explicit_episode_number("https://hianime.fm/watch/steinsgate-872"), None);
@@ -7835,8 +7903,8 @@ mod tests {
         assert_eq!(explicit_episode_number("الحلقة 5"), Some(5));
         assert_eq!(explicit_season_number("https://x/show-season-2-episode-5"), Some(2));
         let s2 = r#"<a href="/show-season-2-episode-5">Episode 5</a>"#;
-        assert!(episode_anchor_targets(s2, "https://x/show", Some(1), 5).is_empty());
-        assert_eq!(episode_anchor_targets(s2, "https://x/show", Some(2), 5).len(), 1);
+        assert!(episode_anchor_targets(s2, "https://x/show", Some(1), 5, None).is_empty());
+        assert_eq!(episode_anchor_targets(s2, "https://x/show", Some(2), 5, None).len(), 1);
         // v1.8.8 Grand Blue: season-3 index page with bare
         // episode anchors must not serve S1E10; ordinal and bare
         // sN season forms are explicit seasons too.
@@ -7844,16 +7912,28 @@ mod tests {
         assert_eq!(explicit_season_number("https://x/grand-blue-s3-episode-10"), Some(3));
         let bare = r#"<a href="/episode-10">Episode 10</a>"#;
         assert!(episode_anchor_targets(bare,
-            "https://x/anime/grand-blue-season-3", Some(1), 10).is_empty());
+            "https://x/anime/grand-blue-season-3", Some(1), 10, None).is_empty());
         assert_eq!(episode_anchor_targets(bare,
-            "https://x/anime/grand-blue-season-3", Some(3), 10).len(), 1);
+            "https://x/anime/grand-blue-season-3", Some(3), 10, None).len(), 1);
         // Link text naming the wrong season rejects too, and an
         // explicit right-season anchor outranks a bare one.
         let mixed = r#"<a href="/ep-10">Season 3 Episode 10</a>
             <a href="/grand-blue-season-1-episode-10">Episode 10</a>
             <a href="/episode-10">Episode 10</a>"#;
         let out = episode_anchor_targets(mixed, "https://x/anime/grand-blue",
-            Some(1), 10);
+            Some(1), 10, None);
+        // v1.8.38 Attack on Titan: Final Season / Part 2 anchors
+        // never serve S1E1 / S3E1; with a proven alternate
+        // numbering the same anchors are the wanted episode.
+        let fin = r#"<a href="/attack-on-titan-the-final-season-episode-1">Episode 1</a>"#;
+        assert!(episode_anchor_targets(fin, "https://x/show", Some(1), 1, None).is_empty());
+        assert_eq!(episode_anchor_targets(fin, "https://x/show", Some(4), 1, Some(17)).len(), 1);
+        let part2 = r#"<a href="/attack-on-titan-season-3-part-2-episode-1">Episode 1</a>
+            <a href="/attack-on-titan-season-3-episode-13">Episode 13</a>"#;
+        assert!(episode_anchor_targets(part2, "https://x/show", Some(3), 1, None).is_empty());
+        assert_eq!(episode_anchor_targets(part2, "https://x/show", Some(3), 1, Some(13)).len(), 2);
+        assert_eq!(explicit_part_number("https://x/show-season-3-part-2"), Some(2));
+        assert!(names_final_season("https://x/show-the-final-season"));
         assert_eq!(out.first().map(String::as_str),
             Some("https://x/grand-blue-season-1-episode-10"));
         assert!(!out.iter().any(|u| u.ends_with("/ep-10")));
@@ -7951,17 +8031,17 @@ mod tests {
         // unknown evidence stays allowed.
         assert!(wrong_episode_page(
             "https://x/show/episode-11",
-            "<title>Show Episode 1</title>", Some(1), Some(1)));
+            "<title>Show Episode 1</title>", Some(1), Some(1), None));
         assert!(wrong_episode_page(
             "https://x/show/watch",
             "<title>Show Season 3 Episode 10</title>",
-            Some(1), Some(10)));
+            Some(1), Some(10), None));
         assert!(!wrong_episode_page(
             "https://x/show/watch",
-            "<title>Show</title>", Some(1), Some(1)));
+            "<title>Show</title>", Some(1), Some(1), None));
         assert!(!wrong_episode_page(
             "https://x/show/episode-1",
-            "<title>Show Episode 1</title>", Some(1), Some(1)));
+            "<title>Show Episode 1</title>", Some(1), Some(1), None));
         // Drive revision changes when another device writes.
         let a = serde_json::json!({"id":"f","version":"1",
             "modifiedTime":"t1"});

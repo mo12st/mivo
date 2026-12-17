@@ -2209,3 +2209,35 @@ compilation stream persisted under an episode key is purged.
 Limit: a direct file whose probe reports no duration is only
 caught at loadedmetadata, after the attempt starts; a
 movie-length cut under the ratio bound still passes.
+
+## v1.8.38 Attack on Titan ordering / wrong-episode pass
+
+His v1.8.36 report: ordering all broken, S1E1 opening an
+unknown episode. Cause: season identity parsing saw neither
+"The Final Season" (no digit) nor "Part 2", so a Final Season
+Episode 1 page scored exactly like the real S1E1 page, and a
+split-cour entry ("Season 3 Part 2", local E1) hunted Part 1's
+episode. Now `seasonPartOf` parses season/part/final identity
+and `episodeIdentityConflict` rejects a result whose named
+identity contradicts the hunt (Final Season only serves the
+proven last season; Part 2 E1 never serves Season E1; a plain
+page never serves a Part 2/Final entry). `seasonPartMapping`
+proves a cour entry's offset inside the parent season from
+real Cinemeta/TVMaze structure (premiere year + count: S3
+Part 2 -> offset 12, Final Part 2 -> offset 16), so the hunt
+carries both numberings (local E1 = S3E13/S4E17) into scoring
+and into Rust anchor/page checks (`alt_episode`); no proof,
+no mapping, honest failure instead of the wrong episode.
+Episode-art rows for a part now come from its offset slice
+(cache v3), catalog episodes are deduped/sorted
+(`normalizeEpisodes`), and same-franchise entries order by
+season/part in search and Related Works instead of rating/
+alphabet. Candidate cache v7 + remembered-source v2 purge
+wrong-episode streams persisted under earlier keys. His log's
+QuotaExceededError on 'mivo-history': history stored the full
+details payload per play with an unguarded write; stored
+entries are now slim card identity (`slimStoredItem`) and the
+write trims and retries instead of throwing. Limit: a Final
+Season page for the last season needs the parent season count
+(known once details load); an unmapped cour entry only
+accepts pages naming its own part/final identity.

@@ -66,13 +66,13 @@ test("details, season and watch pages trigger episode enrichment", () => {
   assert.ok(main.includes("loadEpisodeArt(item);"));
   // v1.8.26 item 9: multi-season TVMaze maps by year/count,
   // no match still returns nothing (never guessed).
-  assert.ok(main.includes("pickTvmazeSeason(list, item)"));
+  assert.ok(main.includes("ORCH?.pickTvmazeSeason"));
   assert.ok(main.includes("if (!mapSeason) return [];"));
 });
 
-test("version is 1.8.37 everywhere", () => {
-  assert.strictEqual(JSON.parse(read("package.json")).version, "1.8.37");
-  assert.ok(read("src-tauri/Cargo.toml").includes('version = "1.8.37"'));
+test("version is 1.8.38 everywhere", () => {
+  assert.strictEqual(JSON.parse(read("package.json")).version, "1.8.38");
+  assert.ok(read("src-tauri/Cargo.toml").includes('version = "1.8.38"'));
   assert.strictEqual(
-    JSON.parse(read("src-tauri/tauri.conf.json")).version, "1.8.37");
+    JSON.parse(read("src-tauri/tauri.conf.json")).version, "1.8.38");
 });

@@ -57,13 +57,13 @@ test("wiring: player guard, cache purge", () => {
   assert.match(main, /ORCH\.durationMismatch\(identity\.expectedMin,/);
   assert.match(main, /failOnce\("wrong-work"\)/);
   // Wrong-work streams persisted under the wanted key never replay.
-  assert.match(main, /mivo\.candidateCache\.v6/);
-  assert.doesNotMatch(main, /mivo\.candidateCache\.v5/);
+  assert.match(main, /mivo\.candidateCache\.v7/);
+  assert.doesNotMatch(main, /mivo\.candidateCache\.v6/);
 });
 
-test("version is 1.8.37 everywhere", () => {
-  assert.strictEqual(JSON.parse(read("package.json")).version, "1.8.37");
+test("version is 1.8.38 everywhere", () => {
+  assert.strictEqual(JSON.parse(read("package.json")).version, "1.8.38");
   assert.strictEqual(
-    JSON.parse(read("src-tauri/tauri.conf.json")).version, "1.8.37");
-  assert.match(read("src-tauri/Cargo.toml"), /^version = "1\.8\.37"$/m);
+    JSON.parse(read("src-tauri/tauri.conf.json")).version, "1.8.38");
+  assert.match(read("src-tauri/Cargo.toml"), /^version = "1\.8\.38"$/m);
 });
