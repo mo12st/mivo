@@ -2286,6 +2286,66 @@
       Promise.resolve(promise).then(finish, () => finish(fallback));
     });
   }
+  // v1.8.40: a slow answer is not a wrong answer. The frontend
+  // budget around a provider search / page fetch / extraction is a
+  // SCHEDULING deadline (it keeps the first wave cheap); the Tauri
+  // invoke behind it keeps running in Rust either way, so dropping
+  // the answer pays for the request twice and gets nothing.
+  // Measured 2026-12-17 from a clean line: Akwam answers a search in
+  // 7-10s and Aflaam in 3.5s while the frontend budget for a search
+  // is a flat 2.6s, so the Arabic sources that DO return results
+  // were dropped on every hunt and the hunt ran to its 20s cap with
+  // nothing. keepLateAnswer hands the caller the early value at the
+  // deadline and still delivers the answer that lands afterwards.
+  const LATE_ANSWER = { late: true };
+  function keepLateAnswer(promise, ms) {
+    const p = Promise.resolve(promise).then((v) => v, () => null);
+    let timer = null;
+    const deadline = new Promise((resolve) => {
+      timer = setTimeout(() => resolve(LATE_ANSWER),
+        Number.isFinite(ms) && ms > 0 ? ms : 0);
+    });
+    const early = Promise.race([p, deadline]).then((v) => {
+      clearTimeout(timer);
+      return v === LATE_ANSWER
+        ? { value: null, late: true }
+        : { value: v, late: false };
+    });
+    return { early, late: p };
+  }
+  // v1.8.40: the first wave stays cheap (flood control), but once
+  // the hunt has found nothing the budget grows toward the
+  // transport's own ceiling instead of dropping a source that was
+  // still answering. With a candidate already in hand the tight
+  // budget stays: the tail is enrichment then, not the play path.
+  function searchBudgetMs(opts = {}) {
+    const num = (v, d) => (Number.isFinite(Number(v)) ? Number(v) : d);
+    const base = Math.min(20000, Math.max(800, num(opts.baseMs, 2600)));
+    const ceiling = Math.min(20000,
+      Math.max(base, num(opts.ceilingMs, 7000)));
+    if ((Number(opts.found) || 0) > 0) return Math.round(base);
+    const elapsed = Math.max(0, Number(opts.elapsedMs) || 0);
+    if (elapsed <= 2500) return Math.round(base);
+    const t = Math.min(1, (elapsed - 2500) / 3500);
+    return Math.round(base + (ceiling - base) * t);
+  }
+  // v1.8.40: the first `playing` event is not a buffer. Discovery
+  // was released the instant it fired, with one segment buffered,
+  // so the plugin pool, addons and extractors flooded the line
+  // exactly while the stream was trying to fill it — the rebuffer
+  // loop behind "the film takes forever to start". Enrichment now
+  // waits for a real cushion, resumes when playback is paused (the
+  // line is free), and can never be held longer than maxWaitMs.
+  function enrichmentGateActive(opts = {}) {
+    if (!opts.hasStream) return false;
+    const now = Number(opts.now) || 0;
+    if (now < (Number(opts.gateUntil) || 0)) return true;
+    if (!opts.playing) return false;
+    if (opts.cushionOk !== false) return false;
+    const since = Number(opts.cushionSince) || 0;
+    if (!since) return true;
+    return now - since < (Number(opts.maxWaitMs) || 45000);
+  }
   // v1.8.1 sync tombstones: union merge could never propagate a
   // deletion, so a removed playlist item resurrected from Drive.
   // A tombstone is { "field:identity": deletedAtMs }. Merge keeps
@@ -4637,6 +4697,7 @@
     firstFrameGateActive,
     clampSeekTarget, audioTrackIndexForLang,
     TTFF_STAGES, createPlaybackTiming, normalizeAnimeThemes,
+    keepLateAnswer, searchBudgetMs, enrichmentGateActive,
     youtubeTrailerEmbedUrl, huntShouldStop, freshHuntNew, prepStuckStage,
     tvTypesMatchTitle, tvmazeSearchTitles, pickTvmazeSeason,
     sideStoryItems, ageFromDates, sanitizeCharacterAge,
