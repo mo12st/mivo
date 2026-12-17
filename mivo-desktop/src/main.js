@@ -1190,33 +1190,14 @@ const rawHistory = () => store("mivo-history", []);
 // server/source that happened to play it. Legacy entries may carry the same
 // episode in different label formats ("S1 E1", "S1E1", "1x01") or an id with
 // extra decoration, so both parts are normalized before comparing.
-const normHistId = (id) => {
-  const s = String(id || "").trim().toLowerCase();
-  const m = s.match(/tt\d+/);
-  return m ? m[0] : s;
-};
-const normEpLabel = (label) => {
-  const s = String(label || "").trim();
-  if (!s) return "";
-  const m = s.match(/s(?:eason)?\s*(\d+)\D{0,12}e(?:pisode)?\s*(\d+)/i) || s.match(/^(\d+)\s*x\s*(\d+)$/i);
-  return m ? `S${parseInt(m[1], 10)} E${parseInt(m[2], 10)}` : s.toLowerCase();
-};
-const histKeyOf = (id, episodeLabel) => `${normHistId(id)}|${normEpLabel(episodeLabel)}`;
+// Pure identity/normalization lives in orchestrator.js (tested there);
+// these keep the call sites in this file unchanged.
+const normHistId = (id) => ORCH.normalizeHistoryId(id);
+const normEpLabel = (label) => ORCH.normalizeEpisodeLabel(label);
+const histKeyOf = (id, episodeLabel) => ORCH.historyKeyOf(id, episodeLabel);
 const histKey = (h) => histKeyOf(h?.item?.id, h?.item?.episode_label);
 function dedupeHistory(list) {
-  const valid = (Array.isArray(list) ? list : []).filter((h) => h?.item?.id);
-  const labeled = new Set(valid.filter((h) => normEpLabel(h.item.episode_label))
-    .map((h) => normHistId(h.item.id)));
-  const best = new Map();
-  for (const h of valid) {
-    const id = normHistId(h.item.id), ep = normEpLabel(h.item.episode_label);
-    // An unlabeled entry for a series we have episode entries for is a
-    // leftover from a server attempt, not a separate watch.
-    if (!ep && labeled.has(id)) continue;
-    const k = `${id}|${ep}`, prev = best.get(k);
-    if (!prev || (h.at || 0) > (prev.at || 0)) best.set(k, h);
-  }
-  return [...best.values()].sort((a, b) => (b.at || 0) - (a.at || 0));
+  return ORCH.dedupeHistory(list);
 }
 let historyCache = { raw: null, clean: [] };
 const historyList = () => {
@@ -1437,11 +1418,13 @@ const progressKey = (item, episode) => histKeyOf(item?.id, epLabelOf(episode, it
 // finished: the entry is dropped so Continue Watching moves on.
 function saveProgress(item, episode, pos, dur) {
   if (!item?.id || item.id === "__test__" || !isFinite(pos)) return;
+  const finished = ORCH.isFinishedProgress(pos, dur);
+  // Unchanged on purpose: this branch has always used the ratio alone
+  // for the watched flag, not the near-the-end rule.
   if (!settings.resumeEnabled && pos > 5) { touchWatch(item, episode, pos, dur, dur > 0 && pos / dur > 0.97); return; }
-  if (pos > 0) touchWatch(item, episode, pos, dur,
-    dur > 0 && (pos > dur - 20 || pos / dur > 0.97));
+  if (pos > 0) touchWatch(item, episode, pos, dur, finished);
   const all = { ...progressStore() }, key = progressKey(item, episode);
-  if (pos < 5 || (dur > 0 && (pos > dur - 20 || pos / dur > 0.97))) {
+  if (!ORCH.shouldStoreResume(pos, dur)) {
     if (all[key]) { delete all[key]; writeProgress(all); }
     return;
   }
@@ -9035,44 +9018,12 @@ const qScore = (c) => { const q = effQ(c), cap = prefQ(); return q <= cap ? q : 
 // What audio a found stream actually carries, from its labels.
 // Explicit dub markers only: Arabic sites mostly serve مترجم
 // (subtitled, original audio) — that must never read as a dub.
-const audioKind = (c) => {
-  if (c?.audioLang && c.audioLang !== "original") return c.audioLang;
-  const txt = `${c?.name || ""} ${c?.title || ""} ${c?.label || ""} ${c?.source || ""} ${c?.quality || ""}`.toLowerCase();
-  const urlTxt = decodeURIComponent(String(c?.rawUrl || c?.url || "")).toLowerCase()
-    .replace(/https?:\/\/[^/]+/, " ").replace(/[^a-z\u0600-\u06FF]+/g, " ");
-  const all = `${txt} ${urlTxt}`;
-  const subOnly = /مترجم|\bsubbed\b|subtitle|\bsub\b/.test(txt) && !/مدبلج|دبلجة|dub/.test(txt);
-  // Standalone native dub words are unambiguous on their own.
-  const nativeDub = [[/مدبلج|دبلجة|دبلجه/,"ar"],[/دوبله/,"fa"],[/מדובב/,"he"],
-    [/dublado|dublada/,"pt"],[/doblado|doblada/,"es"],[/doublé|doublage|\bvf\b/,"fr"],
-    [/dublaj/,"tr"],[/吹替/,"ja"],[/더빙/,"ko"],[/พากย์/,"th"],[/szinkron/,"hu"],
-    [/dabing/,"cs"],[/lektor/,"pl"],[/thuyết minh/,"vi"],[/sincronizat/,"ro"],
-    [/дубльован/,"uk"],[/озвучка|озвучено|дубляж/,"ru"]];
-  for (const [re, code] of nativeDub) if (re.test(all)) return code;
-  const dubWord = "dub|dubbed|audio|voice|voiced|دبلجة|مدبلج|dublado|dublaj|дубляж|吹替|더빙|พากย์|szinkron|dabing|lektor|doblado|doublé|озвучка";
-  for (const [code,, ,kw] of LANGS) {
-    const re = new RegExp(`(${kw})[^\\n]{0,24}(${dubWord})|(${dubWord})[^\\n]{0,24}(${kw})`,"i");
-    if (re.test(all)) return code;
-  }
-  // Flag markers in addon stream titles.
-  const flags = {"🇸🇦":"ar","🇪🇬":"ar","🇬🇧":"en","🇺🇸":"en","🇫🇷":"fr","🇪🇸":"es","🇩🇪":"de","🇮🇹":"it","🇵🇹":"pt","🇧🇷":"pt","🇷🇺":"ru","🇹🇷":"tr","🇮🇷":"fa","🇮🇳":"hi","🇯🇵":"ja","🇰🇷":"ko","🇨🇳":"zh"};
-  if (/dub|audio|مدبلج/.test(all))
-    for (const [flag, code] of Object.entries(flags)) if (all.includes(flag)) return code;
-  if (!subOnly && /\bdub(bed)?\b|dual[\s-]*audio/.test(all))
-    return c?.sourceLang && c.sourceLang !== "original" ? c.sourceLang : "en";
-  return "original";
-};
-const dubMatch = (c, lang) => !!lang && audioKind(c) === lang;
+const audioKind = (c) => ORCH.audioKindOf(c, LANGS);
+const dubMatch = (c, lang) => ORCH.dubMatches(c, lang, LANGS);
 // Real audio options for this title: only kinds present among the
 // found streams, with how many servers carry each.
 function availableAudio(candidates) {
-  const map = new Map();
-  (candidates || []).forEach((c, i) => {
-    const kind = audioKind(c);
-    if (!map.has(kind)) map.set(kind, { kind, count: 0, idx: i });
-    map.get(kind).count++;
-  });
-  return [...map.values()].sort((a,b)=>(a.kind!=="original")-(b.kind!=="original")||b.count-a.count);
+  return ORCH.availableAudioKinds(candidates, LANGS);
 }
 const withTimeout = (p, ms) => ORCH.withTimeout(p, ms, null);
 const candidateCache = new Map();
