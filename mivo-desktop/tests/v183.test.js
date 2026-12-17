@@ -50,14 +50,23 @@ test("player wiring: gate set on candidate, cleared on playing/close", () => {
 });
 
 test("HLS fails a dead fragment fast instead of ~21s of spinner", () => {
-  assert.match(main, /fragLoadingTimeOut: 4500,/);
-  assert.match(main, /fragLoadingMaxRetry: 1,/);
+  // v1.8.45 supersedes the flat 4.5s fragment timeout: it was shorter
+  // than one fragment on a slow line, so every HLS attempt died with
+  // no frame (his log: 10543ms and 9024ms stall-timeouts). The timeout
+  // is derived from the level bitrate against the measured bandwidth
+  // and bounded, so a dead fragment still fails within that bound.
+  assert.match(main, /fragLoadingTimeOut: ORCH\?\.hlsFragmentTimeoutMs/);
+  assert.match(main, /fragLoadingMaxRetry: 2,/);
   assert.match(main, /abrEwmaDefaultEstimate: 800000,/);
+  const O = require("../src/orchestrator.js");
+  const worst = O.hlsFragmentTimeoutMs({ bitrate: 40 * 1000000,
+    fragSeconds: 10, bandwidthBps: 1000000 });
+  assert.ok(worst <= 60000, `a dead fragment could hold the spinner ${worst}ms`);
 });
 
-test("version is 1.8.44 everywhere", () => {
-  assert.strictEqual(JSON.parse(read("package.json")).version, "1.8.44");
-  assert.match(read("src-tauri/Cargo.toml"), /version = "1\.8.44"/);
+test("version is 1.8.45 everywhere", () => {
+  assert.strictEqual(JSON.parse(read("package.json")).version, "1.8.45");
+  assert.match(read("src-tauri/Cargo.toml"), /version = "1\.8.45"/);
   assert.strictEqual(
-    JSON.parse(read("src-tauri/tauri.conf.json")).version, "1.8.44");
+    JSON.parse(read("src-tauri/tauri.conf.json")).version, "1.8.45");
 });

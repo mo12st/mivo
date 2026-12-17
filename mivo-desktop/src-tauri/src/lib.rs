@@ -5544,7 +5544,15 @@ pub(crate) fn parse_range(range: &str, total: usize) -> Option<(usize, usize)> {
 
 const MAX_PLAYLIST_BODY: usize = 4 * 1024 * 1024;
 const MAX_SEGMENT_BODY: usize = 64 * 1024 * 1024;
-const MAX_FILE_WINDOW: usize = 1024 * 1024;
+// v1.8.45: a mid-file read is where SEEKING lives. At 1 MB the
+// player had to come back for every megabyte: at 5 Mbps that is one
+// upstream round trip (TTFB ~0.3s) per 1.6s of video, ~19% of the
+// pipe lost to latency and only 1 MB of read-ahead, so a seek could
+// not build a buffer and a scrub re-stalled. 4 MB keeps the same
+// bounded collection (this was the pre-v1.8.35 value) with a quarter
+// of the round trips and 4x the read-ahead. The FIRST window stays
+// small: it is what delays the first frame.
+const MAX_FILE_WINDOW: usize = 4 * 1024 * 1024;
 /// v1.8.24/v1.8.35: the proxy collects a whole window before
 /// responding (the Tauri protocol responder takes a Vec), so a
 /// multi-MB window on a slow line means NO byte reaches the
@@ -7645,11 +7653,13 @@ mod tests {
         assert_eq!(proxy_body_cap("https://cdn.example.com/watch", "application/octet-stream", false, Some(4_000_000)),
             MAX_FILE_WINDOW);
         assert_eq!(MAX_FIRST_WINDOW, 512 * 1024);
-        assert_eq!(MAX_FILE_WINDOW, 1024 * 1024);
+        // v1.8.45: mid-file (seek) windows are 4 MB: 1 MB meant one
+        // upstream round trip per megabyte of seek read-ahead.
+        assert_eq!(MAX_FILE_WINDOW, 4 * 1024 * 1024);
         // Upstream range is bounded to the window; small exact
         // ranges, suffix ranges and segments pass through.
         assert_eq!(proxy_request_range("https://cdn.example.com/v.mp4", Some("bytes=4000000-")).as_deref(),
-            Some("bytes=4000000-5048575"));
+            Some("bytes=4000000-8194303"));
         assert_eq!(proxy_request_range("https://cdn.example.com/v.mp4", Some("bytes=0-")).as_deref(),
             Some("bytes=0-524287"));
         assert_eq!(proxy_request_range("https://cdn.example.com/v.mp4", Some("bytes=100-199")).as_deref(),

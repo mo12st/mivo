@@ -11762,12 +11762,38 @@ function renderVideoPlayer(item, url, opts = {}) {
       maxStarvationDelay: 4,
       abrEwmaDefaultEstimate: 800000,
       manifestLoadingTimeOut: 3500, levelLoadingTimeOut: 3500,
-      // Fail a dead fragment fast (v1.8.3): 7s x 3 tries held the
-      // spinner ~21s before failover even started.
-      fragLoadingTimeOut: 4500,
-      fragLoadingMaxRetry: 1, manifestLoadingMaxRetry: 1,
-      levelLoadingMaxRetry: 1, fragLoadingRetryDelay: 300,
+      // v1.8.45: the fragment timeout is derived from the level's own
+      // bitrate against the measured bandwidth (ORCH.hlsFragmentTimeoutMs)
+      // instead of a flat 4.5s, which was shorter than a single
+      // fragment on a slow line: every HLS attempt died at ~9-10s with
+      // no frame, and a seek loads a fresh fragment so it hit the same
+      // wall. 20s until the manifest names a level and ABR measures.
+      fragLoadingTimeOut: ORCH?.hlsFragmentTimeoutMs
+        ? ORCH.hlsFragmentTimeoutMs({}) : 20000,
+      fragLoadingMaxRetry: 2,
+      manifestLoadingMaxRetry: 1,
+      levelLoadingMaxRetry: 1, fragLoadingRetryDelay: 500,
     });
+    // Re-derive the fragment timeout whenever ABR has a real level and
+    // a bandwidth estimate: hls.js reads the config per fragment, so a
+    // seek after a level switch uses the new value too.
+    const retuneHlsTimeouts = () => {
+      if (!hls || !ORCH?.hlsFragmentTimeoutMs) return;
+      try {
+        const lvl = (hls.levels || [])[hls.currentLevel >= 0
+          ? hls.currentLevel : hls.loadLevel] || {};
+        const det = lvl.details || {};
+        const next = ORCH.hlsFragmentTimeoutMs({
+          bitrate: Number(lvl.bitrate) || Number(det.bitrate) || 0,
+          fragSeconds: Number(det.averagetargetduration)
+            || Number(det.targetduration) || 6,
+          bandwidthBps: Number(hls.bandwidthEstimate) || 0 });
+        if (next !== hls.config.fragLoadingTimeOut)
+          hls.config.fragLoadingTimeOut = next;
+      } catch { /* tuning is best-effort, never a playback failure */ }
+    };
+    hls.on(window.Hls.Events.LEVEL_UPDATED, retuneHlsTimeouts);
+    hls.on(window.Hls.Events.FRAG_CHANGED, retuneHlsTimeouts);
     opts.hlsStage = "manifest";
     hls.loadSource(url);
     hls.attachMedia(video);
