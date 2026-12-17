@@ -51,9 +51,9 @@ test("Rust installs silently and relaunches, wizard only as fallback", () => {
     < lib.indexOf("MIVO_UPDATE_SETUP", at));
 });
 
-test("version is 1.8.46 everywhere", () => {
-  assert.strictEqual(JSON.parse(read("package.json")).version, "1.8.46");
-  assert.match(read("src-tauri/Cargo.toml"), /^version = "1\.8.46"/m);
+test("version is 1.8.47 everywhere", () => {
+  assert.strictEqual(JSON.parse(read("package.json")).version, "1.8.47");
+  assert.match(read("src-tauri/Cargo.toml"), /^version = "1\.8.47"/m);
   assert.strictEqual(
-    JSON.parse(read("src-tauri/tauri.conf.json")).version, "1.8.46");
+    JSON.parse(read("src-tauri/tauri.conf.json")).version, "1.8.47");
 });

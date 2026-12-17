@@ -57,16 +57,17 @@ test("HLS fails a dead fragment fast instead of ~21s of spinner", () => {
   // and bounded, so a dead fragment still fails within that bound.
   assert.match(main, /fragLoadingTimeOut: ORCH\?\.hlsFragmentTimeoutMs/);
   assert.match(main, /fragLoadingMaxRetry: 2,/);
-  assert.match(main, /abrEwmaDefaultEstimate: 800000,/);
+  // v1.8.47: the seed now comes from the last measured bandwidth.
+  assert.match(main, /abrEwmaDefaultEstimate: startSeed,/);
   const O = require("../src/orchestrator.js");
   const worst = O.hlsFragmentTimeoutMs({ bitrate: 40 * 1000000,
     fragSeconds: 10, bandwidthBps: 1000000 });
   assert.ok(worst <= 60000, `a dead fragment could hold the spinner ${worst}ms`);
 });
 
-test("version is 1.8.46 everywhere", () => {
-  assert.strictEqual(JSON.parse(read("package.json")).version, "1.8.46");
-  assert.match(read("src-tauri/Cargo.toml"), /version = "1\.8.46"/);
+test("version is 1.8.47 everywhere", () => {
+  assert.strictEqual(JSON.parse(read("package.json")).version, "1.8.47");
+  assert.match(read("src-tauri/Cargo.toml"), /version = "1\.8.47"/);
   assert.strictEqual(
-    JSON.parse(read("src-tauri/tauri.conf.json")).version, "1.8.46");
+    JSON.parse(read("src-tauri/tauri.conf.json")).version, "1.8.47");
 });

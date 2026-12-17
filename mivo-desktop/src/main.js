@@ -88,12 +88,18 @@ function finishPlayTiming(timing) {
   timing.reported = true;
   const r = timing.report();
   lastTtff = { ...r, source: timing.source || "cold",
+    bwEstimate: timing.bwEstimate || 0,
+    firstFragBytes: timing.firstFragBytes || 0,
+    firstFragDur: timing.firstFragDur || 0,
     cacheState: timing.cacheState || timing.source || "cold",
     providerHost: timing.providerHost || "",
     rebuffers: timing.rebuffers || 0,
     rebufferMs: Math.round(timing.rebufferMs || 0), at: Date.now() };
   phaseLog(`ttff total=${r.total}ms source=${lastTtff.source} `
     + `cache=${lastTtff.cacheState} host=${lastTtff.providerHost || "-"} `
+    + (lastTtff.bwEstimate ? `bw=${Math.round(lastTtff.bwEstimate / 1000)}kbps ` : "")
+    + (lastTtff.firstFragBytes
+      ? `frag=${Math.round(lastTtff.firstFragBytes / 1024)}KB/${(lastTtff.firstFragDur || 0).toFixed(1)}s ` : "")
     + `rebuffers=${lastTtff.rebuffers}/${lastTtff.rebufferMs}ms `
     + Object.entries(r.gaps).map(([k, v]) => `${k}=${v}`).join(" ")
     + (r.largest ? ` largest=${r.largest.stage}:${r.largest.ms}ms` : ""));
@@ -102,6 +108,9 @@ function finishPlayTiming(timing) {
   // no URL, no query, no cookie ever reaches a log.
   logEvent(`ttff total=${r.total}ms source=${lastTtff.source} `
     + `cache=${lastTtff.cacheState} host=${lastTtff.providerHost || "-"}`
+    + (lastTtff.bwEstimate ? ` bw=${Math.round(lastTtff.bwEstimate / 1000)}kbps` : "")
+    + (lastTtff.firstFragBytes
+      ? ` frag=${Math.round(lastTtff.firstFragBytes / 1024)}KB/${(lastTtff.firstFragDur || 0).toFixed(1)}s` : "")
     + (r.largest ? ` largest=${r.largest.stage}:${r.largest.ms}ms` : ""));
   idleMain(() => {
     try {
@@ -8660,13 +8669,44 @@ function warmStream(c) {
 // v1.8.41: the entry is {url, host, provider, at} now; a plain URL
 // string from an older build still reads back through the same
 // normalizer, so an upgrade never loses the memory.
+// v1.8.47: the bandwidth the last play actually measured. hls.js
+// seeds its estimate from this, so the next play opens on a rendition
+// whose first fragment fits instead of guessing from a fixed default.
+const BW_KEY = "mivo.bw.v1";
+const rememberedBandwidth = () => {
+  try {
+    const v = JSON.parse(localStorage.getItem(BW_KEY) || "null");
+    const bps = Number(v?.bps) || 0;
+    if (!bps || Date.now() - (Number(v?.at) || 0) > 30 * 24 * 3600 * 1000) return 0;
+    return bps;
+  } catch { return 0; }
+};
+const rememberBandwidth = (bps) => {
+  const v = Math.round(Number(bps) || 0);
+  if (v > 0) { try { localStorage.setItem(BW_KEY, JSON.stringify({ bps: v, at: Date.now() })); } catch { /* quota */ } }
+};
 const rememberedEntry = (item, episode) => (settings.rememberSource
   ? (ORCH?.rememberedSourceEntry
     ? ORCH.rememberedSourceEntry(store("mivo.workingSource.v2", {})[workKey(item, episode)])
     : null)
   : null);
 const rememberedSource = (item, episode) => rememberedEntry(item, episode)?.url || "";
-function rememberSource(item, episode, url, provider, rawUrl) {
+// v1.8.47: a source that played this title recently, in the shape the
+// player takes. Twelve hours is the window: past that a CDN URL is
+// usually signed-out or the file re-packaged, and replaying it would
+// cost a failed attempt instead of saving one.
+const REMEMBERED_MAX_AGE = 12 * 3600 * 1000;
+const rememberedCandidate = (item, episode) => {
+  const e = rememberedEntry(item, episode);
+  if (!e?.url) return null;
+  if (!e.at || Date.now() - e.at > REMEMBERED_MAX_AGE) return null;
+  const cand = { url: e.url, rawUrl: e.rawUrl || "",
+    kind: e.kind || "direct", qualityNum: e.quality || 0,
+    source: e.provider || "", remembered: true };
+  if (!isPlayable(cand) || candidateExpired(cand)) return null;
+  return cand;
+};
+function rememberSource(item, episode, url, provider, rawUrl, cand) {
   if (!settings.rememberSource) return;
   try {
     const all = { ...store("mivo.workingSource.v2", {}) };
@@ -8676,6 +8716,11 @@ function rememberSource(item, episode, url, provider, rawUrl) {
       url,
       host: ORCH?.rememberHostOf ? ORCH.rememberHostOf(rawUrl || url) : "",
       provider: provider || prev?.provider || "",
+      // v1.8.47: enough to replay it without searching again.
+      rawUrl: rawUrl || prev?.rawUrl || "",
+      kind: cand?.kind || prev?.kind || "direct",
+      quality: Number(cand?.verifiedQuality || cand?.qualityNum
+        || cand?.quality) || prev?.quality || 0,
       at: Date.now() };
     const keys = Object.keys(all);
     for (const k of keys.slice(0, Math.max(0, keys.length - 100))) delete all[k];
@@ -10760,22 +10805,65 @@ async function autoPlay(item, episode = null, opts = {}) {
       collectCandidates(item, episode, { background: true, playToken: token }).catch(() => {});
     return;
   }
-  // Show the player shell immediately so Play feels instant, with
-  // live progress (elapsed + servers found) while the hunt runs.
+  // v1.8.47: the source that played this title last time, replayed
+  // before any search starts. Until now a remembered source only
+  // ranked first inside a hunt that still ran; this opens the player
+  // on it and lets the hunt fill in behind, so a repeat play waits for
+  // no provider at all. A dead URL fails over through the normal path.
+  const rememberedCand = rememberedCandidate(item, episode);
+  if (rememberedCand) {
+    const run = { key: workKey(item, episode), status: new Map(), done: true };
+    timing.source = "remembered";
+    timing.cacheState = "remembered";
+    timing?.mark("discoveryStart"); timing?.mark("firstProvider");
+    timing?.mark("firstStream");
+    recordPlaybackMetric("cache-hit");
+    session?.transition("preparing");
+    playCtx = { item, episode, mode, token, timing, session,
+      candidates: [rememberedCand], idx: 0, sourceRun: run };
+    playCandidate(0, { ...opts, mode, internal: !!opts.internal });
+    if (invoke)
+      collectCandidates(item, episode,
+        { background: true, playToken: token }).catch(() => {});
+    return;
+  }
+  // v1.8.47: the player opens, it does not report a search. His words:
+  // he does not want to feel that the player is looking for a server.
+  // So no spinner, no "finding the best quality", no counter: the
+  // poster fills the frame, the title bar and Sources are live, and a
+  // quiet hairline creeps while the first picture is on its way. Only
+  // a genuinely long wait says anything at all, and it says the player
+  // is still starting rather than that it is searching.
   // The opening mode applies from this first shell: in Watch Page
   // mode the hunt happens embedded in the page, not full-window.
   if (playerCleanup) { playerCleanup(); playerCleanup = null; }
   preparePlayerMode(mode, item, episode, opts);
   const el = $("#player");
   el.className = "pl show loading on " + modeClass();
-  el.innerHTML = `<div class="ov l" style="display:grid"><div class="in"><div class="spin"></div><p>${t("findingBest")}</p><p id="find-progress">${t("findingProgress")("0.0", 0)}</p><button class="btn s sm" data-a="psources">${t("sources")}</button></div></div>
+  const poster = item.poster || item.background || item.artwork || "";
+  el.innerHTML = `<div class="pl-start"${poster
+    ? ` style="background-image:url(&quot;${esc(poster)}&quot;)"` : ""}></div>
+    <div class="pl-hair"><i id="find-progress"></i></div>
+    <p class="pl-note" id="find-note" hidden></p>
+    <button class="pl-srcbtn" data-a="psources">${ic("puzzle")}<span>${t("sources")}</span></button>
     <div class="top"><button class="pib" data-a="pclose" aria-label="${t("back")}"><span class="flip">${ic("chevL")}</span></button>
       <div><h4>${esc(item.title)}${episode ? " · " + esc(epLabelOf(episode, item)) : ""}</h4></div>
     </div>`;
   syncWatchRect();
   const onProgress = (ms, n, f) => {
-    const box = $("#find-progress");
-    if (box) box.textContent = t("findingProgress")((ms / 1000).toFixed(1), n, f);
+    const bar = $("#find-progress");
+    if (bar) {
+      // Creeps and never completes on its own: a player warming up, not
+      // a progress report of a search.
+      const p = Math.min(0.92, 0.08 + (Number(f) || 0) * 0.12
+        + (Number(ms) || 0) / 20000);
+      bar.style.transform = `scaleX(${p.toFixed(3)})`;
+    }
+    const note = $("#find-note");
+    if (note && (Number(ms) || 0) > 8000 && note.hidden) {
+      note.textContent = t("playerStillStarting");
+      note.hidden = false;
+    }
   };
   timing?.mark("discoveryStart");
   const hunt = invoke
@@ -11784,7 +11872,7 @@ function renderVideoPlayer(item, url, opts = {}) {
       // from the raw CDN URL, never from the local proxy address.
       const win = opts.candidates?.[opts.candIdx];
       rememberSource(item, opts.episode, url,
-        win?.source || win?.label || "", win ? candidateRaw(win).url : "");
+        win?.source || win?.label || "", win ? candidateRaw(win).url : "", win);
     }
     if (!playRecorded && opts.candidates?.[opts.candIdx]) {
       playRecorded = true;
@@ -11928,6 +12016,10 @@ function renderVideoPlayer(item, url, opts = {}) {
     || (() => { try { return /\.m3u8/i.test(decodeURIComponent(url)); } catch { return false; } })();
   const attachHls = () => {
     if (hls || !document.body.contains(video)) return;
+    const knownBw = rememberedBandwidth();
+    const startSeed = ORCH?.startBudgetEstimate
+      ? ORCH.startBudgetEstimate(knownBw) : 800000;
+    let climbed = false; // one jump to the measured level, then auto
     hls = new window.Hls({
       // First frame fast: prefetch the first fragment while the
       // level playlist loads, start from a conservative bandwidth
@@ -11946,7 +12038,12 @@ function renderVideoPlayer(item, url, opts = {}) {
       capLevelToPlayerSize: true,
       abrBandWidthFactor: 0.8, abrBandWidthUpFactor: 0.7,
       maxStarvationDelay: 4,
-      abrEwmaDefaultEstimate: 800000,
+      // v1.8.47: seed the estimate from the bandwidth the last play
+      // measured, sized so the FIRST fragment lands inside ~2s. A
+      // fixed 800 kbps seed guessed both ways: too high on a slow line
+      // (a 5MB first fragment) and too low on a fast one (visible
+      // softness for nothing).
+      abrEwmaDefaultEstimate: startSeed,
       manifestLoadingTimeOut: 3500, levelLoadingTimeOut: 3500,
       // v1.8.45: the fragment timeout is derived from the level's own
       // bitrate against the measured bandwidth (ORCH.hlsFragmentTimeoutMs)
@@ -12017,6 +12114,8 @@ function renderVideoPlayer(item, url, opts = {}) {
       hls.on(window.Hls.Events.LEVEL_SWITCHED, (_e, d) => {
         const badge = $("#p-qbadge"), lvl = levels[d.level];
         if (badge && lvl?.height) badge.textContent = lvl.height + "p";
+        // The one climb jump is done; ABR owns the level again.
+        if (climbed) { climbed = false; try { hls.nextLevel = -1; } catch { /* gone */ } }
         paintQuality();
       });
       if (!opts.paused) video.play().catch(() => {});
@@ -12062,7 +12161,27 @@ function renderVideoPlayer(item, url, opts = {}) {
       }
       if (!$("#p-aspanel")?.hidden) paintAudio();
     });
-    hls.on(window.Hls.Events.FRAG_LOADED, () => {
+    hls.on(window.Hls.Events.FRAG_LOADED, (_e, d) => {
+      // v1.8.47: the numbers that decide whether 3 seconds is reachable
+      // on his line at all - what the line measured, how big the first
+      // fragment was and how long it covered. Once, for the first one.
+      if (opts.timing && !opts.timing.firstFragBytes) {
+        opts.timing.firstFragBytes = d?.payload?.byteLength
+          || d?.frag?.stats?.total || 0;
+        opts.timing.firstFragDur = Number(d?.frag?.duration) || 0;
+        opts.timing.bwEstimate = Math.round(hls?.bandwidthEstimate || 0);
+        rememberBandwidth(opts.timing.bwEstimate);
+        // One jump to what the line actually supports, instead of
+        // hls.js stepping through every rendition in between.
+        if (settings.quality === "auto" && !climbed) {
+          const target = ORCH?.climbLevel
+            ? ORCH.climbLevel(levels, opts.timing.bwEstimate) : -1;
+          if (target > 0 && target !== hls.currentLevel) {
+            climbed = true;
+            hls.nextLevel = target;
+          }
+        }
+      }
       opts.hlsStage = "playing";
       opts.timing?.mark("firstSegment");
     });
