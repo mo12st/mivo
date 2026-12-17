@@ -13,7 +13,7 @@ test("undecodable containers rank below playable formats", () => {
   assert.equal(ORCH.formatPenalty("https://cdn.example/movie.mp4"), 0);
   assert.equal(ORCH.formatPenalty("https://cdn.example/live.m3u8"), 0);
   assert.ok(ORCH.formatPenalty("https://cdn.example/movie.webm") > 0);
-  assert.ok(main.includes("ORCH.formatPenalty(c.rawUrl || c.url)"));
+  // The wiring lives in ranking.js now; tests/ranking.test.js calls the policy.
 });
 
 test("no duplicate red gem beside crimson in the picker", () => {

@@ -8138,13 +8138,10 @@ function importLibraryData(j) {
     watchedCache.refs = null;
   }
   const mergeBy = (key, incoming, keyOf) => {
-    if (!Array.isArray(incoming)) return;
-    const cur = store(key, []), seen = new Set(cur.map(keyOf));
-    for (const item of incoming) {
-      const k = keyOf(item);
-      if (k && !seen.has(k)) { cur.push(item); seen.add(k); n++; }
-    }
-    safeSet(key, cur);
+    const m = window.MivoLibrarySync.mergeNew(store(key, []), incoming, keyOf);
+    if (!m.applied) return;
+    safeSet(key, m.list);
+    n += m.added;
   };
   mergeBy("mivo-list", j.list, (i) => i?.id && i.title && i.id);
   mergeBy("mivo-favs", j.favs, (i) => i?.id && i.title && i.id);
@@ -8160,10 +8157,9 @@ function importLibraryData(j) {
   mergeBy("mivo-bookmarks", j.bookmarks, (b) => b?.id);
   mergeBy("mivo-watchlog", j.watchlog, (e) => e?.k && `${e.k}|${e.at}`);
   if (j.epWatched && typeof j.epWatched === "object") {
-    const cur = { ...epWatchedStore() };
-    for (const [k, v] of Object.entries(j.epWatched))
-      if (v && (!cur[k] || (v.at || 0) > (cur[k].at || 0))) { cur[k] = v; n++; }
-    writeEpWatched(cur);
+    const m = window.MivoLibrarySync.mergeNewest(epWatchedStore(), j.epWatched);
+    writeEpWatched(m.store);
+    n += m.added;
   }
   for (const [field, key, cur] of [["animeLibrary", "mivo-anime-library", animeLibStore()],
       ["workStatus", "mivo-work-status", workStatusStore()]]) {
@@ -8173,10 +8169,9 @@ function importLibraryData(j) {
     }
   }
   if (j.progress && typeof j.progress === "object") {
-    const cur = { ...progressStore() };
-    for (const [k, v] of Object.entries(j.progress))
-      if (v && (!cur[k] || (v.at || 0) > (cur[k].at || 0))) { cur[k] = v; n++; }
-    writeProgress(cur);
+    const m = window.MivoLibrarySync.mergeNewest(progressStore(), j.progress);
+    writeProgress(m.store);
+    n += m.added;
   }
   return n;
 }
@@ -9273,49 +9268,21 @@ function newPlaySession(item, episode) {
     { maxAttempts: 20, qualityCap: prefQ(),
       preferredAudio: settings.dubLang || "original" });
 }
-function rankCandidates(list, preferred = "", ctx = null) {
-  // v1.8.27: a candidate already proven non-media (JSON/HTML
-  // error page, unsupported container/codec) never ranks again --
-  // his log retried the same Aniworld JSON candidate in a new
-  // session. Explicit manual pick from the Sources sheet bypasses
-  // ranking and may still revisit it.
-  list = visibleCandidates(list).filter((c) =>
-    !(c.failureCategory && ORCH?.isNonTransientFailure
-      && ORCH.isNonTransientFailure(c.failureCategory)));
-  const kindRank = (c) => c.native ? 0 : 1;
-  // Fast seek: segmented HLS and range-served mp4 scrub instantly.
-  const seekRank = (c) => (c.hls || /\.m3u8/i.test(c.rawUrl || c.url)) ? 3
-    : /\.mp4/i.test(c.rawUrl || c.url) ? 2 : 1;
-  const composite = (c) => qScore(c)
-    + (c.url === preferred ? 180 : 0)
-    // Reputation is bounded: quality and chosen audio are separate
-    // dimensions and must not be buried by health history.
-    + Math.max(-180, Math.min(180, serverScore(c, ctx)))
-    + (c.native ? 35 : 0)
-    // v1.8.25: a probe-validated prepared candidate starts first;
-    // bounded so a chosen dub (separate tier) still outranks it.
-    + (c.validationState === "prepared" ? 90 : 0)
-    + seekRank(c) * 12
-    // v1.7.2: containers WebView2 cannot decode (mkv/avi/flv…)
-    // sink below playable ones instead of burning attempt #1
-    // with unsupported-format; still tried if nothing else.
-    - (ORCH?.formatPenalty ? ORCH.formatPenalty(c.rawUrl || c.url) : 0)
-    - (c.order ?? 99) * 2;
-  const sorted = [...list].sort((a, b) =>
-    // A chosen dub outranks everything: never settle on the wrong
-    // audio just because that server worked last time.
-    (dubMatch(b, settings.dubLang) - dubMatch(a, settings.dubLang)) ||
-    (composite(b) - composite(a)) ||
-    (kindRank(a) - kindRank(b)));
-  // Failover diversity: alternate hosts after the winner so the
-  // next-server chain is not the same dead host repeatedly. A
-  // chosen-dub winner stays first regardless.
-  if (!ORCH?.interleaveByHost) return sorted;
-  const dubTier = sorted.filter((c) => dubMatch(c, settings.dubLang));
-  const rest = sorted.filter((c) => !dubMatch(c, settings.dubLang));
-  return [...ORCH.interleaveByHost(dubTier, serverHost),
-    ...ORCH.interleaveByHost(rest, serverHost)];
-}
+// Ranking policy lives in ranking.js (loaded before this file).
+const { rankCandidates: rankCandidatesWith } = window.MivoRanking.createRanking({
+  visible: (list) => visibleCandidates(list),
+  isNonTransientFailure: ORCH?.isNonTransientFailure
+    ? (category) => ORCH.isNonTransientFailure(category) : null,
+  qScore: (c) => qScore(c),
+  serverScore: (c, ctx) => serverScore(c, ctx),
+  dubMatch: (c, lang) => dubMatch(c, lang),
+  formatPenalty: ORCH?.formatPenalty ? (url) => ORCH.formatPenalty(url) : null,
+  interleaveByHost: ORCH?.interleaveByHost
+    ? (list, hostOf) => ORCH.interleaveByHost(list, hostOf) : null,
+  hostOf: (c) => serverHost(c),
+});
+const rankCandidates = (list, preferred = "", ctx = null) =>
+  rankCandidatesWith(list, preferred, ctx, settings.dubLang);
 // Per-source status for the current/last Play run, so the Sources
 // sheet can show every plugin that was considered and what happened.
 let lastSourceRun = null;
