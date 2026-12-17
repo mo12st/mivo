@@ -1812,70 +1812,8 @@ function applyAppearance(opts = {}) {
 // and metahub URLs built from the IMDb id when fields are missing.
 // When every candidate fails the <img> is removed and the placeholder
 // (gradient + title typography) is what remains.
-const PH_GRADS = [["#761D2C", "#101012"], ["#B92D40", "#202024"], ["#28282D", "#101012"],
-  ["#4A1420", "#16161A"], ["#202024", "#761D2C"], ["#101012", "#B92D40"]];
-const phGrad = (title) => {
-  let h = 0;
-  for (const c of String(title || "mivo")) h = (h * 31 + c.codePointAt(0)) >>> 0;
-  return PH_GRADS[h % PH_GRADS.length];
-};
-const metahubVariants = (url, backdrop) => {
-  const m = String(url || "").match(/^(https?:\/\/)(?:images|live)\.metahub\.space\/(poster|background|logo)\/(small|medium|large)\/(tt\d+)\/img(.*)$/);
-  if (!m) return [];
-  const [, scheme, kind, , id, rest] = m;
-  const out = [];
-  // Ultra-light (Core 2 Duo): posters decode the SMALL metahub size
-  // first (~176px card), backdrops medium. Large is only a last
-  // fallback if small/medium 404 — never the first decode.
-  // Short chain only: every extra candidate is DOM weight and a
-  // sequential 404 wait on a slow line. Small paints first,
-  // medium is the quality fallback, live-host small the mirror.
-  for (const size of ["small", "medium"])
-    out.push(`${scheme}images.metahub.space/${kind}/${size}/${id}/img${rest}`);
-  out.push(`${scheme}live.metahub.space/${kind}/small/${id}/img${rest}`);
-  return out;
-};
-const artCandidates = (i, backdrop) => {
-  const fields = backdrop
-    ? [i.backdrop_url, i.poster_url, i.poster_alt_url, i.logo_url]
-    : [i.poster_url, i.poster_alt_url, i.backdrop_url, i.logo_url];
-  const out = [];
-  const push = (u) => { if (u && !out.includes(u)) out.push(u); };
-  // v1.8.28 backdrop priority: a known IMDb id means a real
-  // 1920px metahub background exists ahead of an AniList banner
-  // strip (1900x400) or a stretched poster. Small paints first,
-  // medium upgrades in place; the banner/poster stay as fallbacks
-  // if metahub 404s. Derived season entries never construct from
-  // the parent tt id — that would borrow the parent's banner.
-  const ttKnown = String(i.imdb_id || i.canonicalId || i.id || "")
-    .match(/(?:^|:)tt\d+$/)?.[0]?.replace(/^:/, "");
-  if (backdrop && ttKnown && !i._seasonEntry && !i._derivedPage
-      && !/metahub\.space\/background\//.test(i.backdrop_url || "")) {
-    push(`https://images.metahub.space/background/small/${ttKnown}/img`);
-    push(`https://images.metahub.space/background/medium/${ttKnown}/img`);
-  }
-  for (const f of fields) { const v = metahubVariants(f, backdrop); if (v.length) v.forEach(push); else push(f); }
-  // v1.8.29 (bundle item 3): metahub poster as the last real image
-  // behind a failing AniList CDN, when the IMDb id is known.
-  if (ttKnown && !i._seasonEntry && !i._derivedPage) {
-    push(`https://images.metahub.space/poster/small/${ttKnown}/img`);
-    push(`https://images.metahub.space/poster/medium/${ttKnown}/img`);
-  }
-  const tt = String(i.id || "").match(/tt\d+/)?.[0];
-  if (tt && !out.length) {
-    // Constructed URLs only when metadata gave us nothing: when
-    // fields exist but 404, the constructed twin 404s too and
-    // just delays the placeholder.
-    const kinds = backdrop ? ["background", "poster"] : ["poster", "background"];
-    for (const kind of kinds)
-      for (const size of ["small", "medium"])
-        push(`https://images.metahub.space/${kind}/${size}/${tt}/img`);
-  }
-  // v1.8.31: Egyptian catalogue titles have no poster/small on
-  // metahub (measured 404 per card) — medium is their first size.
-  return i.country === "Egypt"
-    ? out.filter((u) => !/\/poster\/small\//.test(u)) : out;
-};
+// Artwork fallback chain lives in artwork.js (loaded before this file).
+const { phGrad, metahubVariants, artCandidates } = window.MivoArtwork;
 // Inline onerror target: try the next candidate, else drop the <img>
 // so the placeholder shows (logo: reveal the text title instead).
 window.imgFallback = (el) => {

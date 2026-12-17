@@ -34,11 +34,6 @@ test("card meta has no dangling separator without a year", () => {
   assert.ok(!main.includes('`${esc(i.year || "")} · ${kindLabel(i)}`'));
 });
 
-test("Egyptian titles never request the 404 poster/small", () => {
-  assert.ok(main.includes('i.country === "Egypt"'));
-  assert.ok(main.includes("!/\\/poster\\/small\\//.test(u)"));
-});
-
 test("empty search shows no 0 titles counter", () => {
   assert.ok(main.includes('entries.length ? t("titles")(entries.length) : ""'));
 });

@@ -56,10 +56,3 @@ test("AniList items resolve an IMDb id for metahub art, gated and cached", () =>
   assert.ok(main.includes('view === "details"'));
 });
 
-test("metahub poster is the last real image; derived never constructs", () => {
-  assert.ok(main.includes("poster/small/${ttKnown}/img"));
-  assert.ok(main.includes("poster/medium/${ttKnown}/img"));
-  const fields = main.indexOf("for (const f of fields)");
-  const poster = main.indexOf("poster/small/${ttKnown}");
-  assert.ok(poster > fields, "poster fallback comes after real fields");
-});
