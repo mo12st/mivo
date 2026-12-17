@@ -16,7 +16,35 @@
 })(typeof self !== "undefined" ? self : this, function () {
   "use strict";
 
+  // v1.8.44: Arabic providers first, foreign providers after (his
+  // words: always give the Arabic providers priority, not the foreign
+  // ones without translation). The basis is the provider table's own
+  // declared language - every provider in src-tauri/src/lib.rs carries
+  // language: "ar" | "en" - plus the named sites that serve Arabic
+  // content while their table entry says something else. Anything not
+  // listed here is foreign, and tests/v1844.test.js fails if this list
+  // and the provider table ever disagree, so it cannot drift silently.
+  const ARABIC_PROVIDERS = [
+    // language: "ar" in the provider table
+    "anim3rb", "topcinema", "egibest", "aradrama", "lodynet",
+    "conanaraby", "aflaam", "stardima", "anime4up", "faselhd",
+    "wecima", "mycimaprovider", "shahid4u", "cimalight", "cinemana",
+    "akwam", "egydead", "tuktukcima", "cimaclub", "witanime",
+    "animerco", "animewitcher",
+  ];
+  const ARABIC_SET = new Set(ARABIC_PROVIDERS);
+  function providerGroup(name) {
+    const key = String(name || "").trim().toLowerCase();
+    return ARABIC_SET.has(key) ? "ar" : "foreign";
+  }
+  function groupRank(name) {
+    return providerGroup(name) === "ar" ? 0 : 1;
+  }
+
   function createRanking(deps) {
+    // The group policy is the module's own by default; a caller may
+    // inject another one (tests, or a future per-user list).
+    const groupOf = typeof deps.groupRank === "function" ? deps.groupRank : groupRank;
     function rankCandidates(list, preferred = "", ctx = null, dubLang = "") {
       // v1.8.27: a candidate already proven non-media (JSON/HTML
       // error page, unsupported container/codec) never ranks again --
@@ -60,6 +88,10 @@
       };
       const sorted = [...list].sort((a, b) =>
         (tierOf(b) - tierOf(a)) ||
+        // v1.8.44: inside the same audio tier an Arabic provider beats a
+        // foreign one. Measured speed and the remembered winner still
+        // order candidates *within* each group (composite below).
+        (groupOf(a.source || a.label) - groupOf(b.source || b.label)) ||
         (composite(b) - composite(a)) ||
         (kindRank(a) - kindRank(b)));
       // Failover diversity: alternate hosts after the winner so the
@@ -78,5 +110,6 @@
     return { rankCandidates };
   }
 
-  return { createRanking };
+  return { createRanking, providerGroup, groupRank,
+    ARABIC_PROVIDERS: [...ARABIC_PROVIDERS] };
 });
