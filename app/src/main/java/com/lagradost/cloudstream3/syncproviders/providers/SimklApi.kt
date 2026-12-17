@@ -32,6 +32,7 @@ import com.lagradost.cloudstream3.utils.AppUtils.tryParseJson
 import com.lagradost.cloudstream3.utils.DataStoreHelper.toYear
 import com.lagradost.cloudstream3.utils.serializers.NonEmptySerializer
 import com.lagradost.cloudstream3.utils.txt
+import com.lagradost.cloudstream3.utils.UiText
 import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.KeepGeneratedSerializer
 import kotlinx.serialization.SerialName
@@ -54,7 +55,7 @@ class SimklApi : SyncAPI() {
     // Simkl's device PIN flow needs only the public client id, so that is the flow we offer.
     override val hasOAuth2 = false
     override val hasPin = true
-    override val configProblem: String?
+    override val configProblem: UiText?
         get() = if (CLIENT_ID.isBlank()) txt(R.string.sync_config_missing, name) else null
     override var requireLibraryRefresh = true
     override val mainUrl = "https://api.simkl.com"

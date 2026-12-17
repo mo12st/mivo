@@ -8,6 +8,7 @@ import com.lagradost.cloudstream3.APIHolder.unixTimeMS
 import com.lagradost.cloudstream3.base64Encode
 import com.lagradost.cloudstream3.splitUrlParameters
 import com.lagradost.cloudstream3.syncproviders.AccountManager.Companion.APP_STRING
+import com.lagradost.cloudstream3.utils.UiText
 import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
@@ -149,7 +150,7 @@ abstract class AuthAPI {
      * start, such as an OAuth client id that was not supplied at build time. The account screen
      * shows this text instead of opening a login page that cannot work.
      */
-    open val configProblem: String? = null
+    open val configProblem: UiText? = null
 
     /** The requirements to login in app */
     open val inAppLoginRequirement: AuthLoginRequirement? = null

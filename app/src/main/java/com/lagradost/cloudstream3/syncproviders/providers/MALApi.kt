@@ -22,6 +22,7 @@ import com.lagradost.cloudstream3.ui.library.ListSorting
 import com.lagradost.cloudstream3.utils.AppUtils.parseJson
 import com.lagradost.cloudstream3.utils.AppUtils.toJson
 import com.lagradost.cloudstream3.utils.txt
+import com.lagradost.cloudstream3.utils.UiText
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import java.text.SimpleDateFormat
@@ -45,7 +46,7 @@ class MALApi : SyncAPI() {
     override val icon = R.drawable.mal_logo
     override val syncIdName = SyncIdName.MyAnimeList
     override val createAccountUrl = "$mainUrl/register.php"
-    override val configProblem: String?
+    override val configProblem: UiText?
         get() = if (key.isBlank()) txt(R.string.sync_config_missing, name) else null
 
     override val supportedWatchTypes = setOf(
