@@ -10,10 +10,10 @@ const root = path.join(__dirname, "..");
 const read = (p) => fs.readFileSync(path.join(root, p), "utf8").replace(/\r\n/g, "\n");
 const main = read("src/main.js");
 
-test("version is 1.8.53 everywhere", () => {
-  assert.equal(JSON.parse(read("package.json")).version, "1.8.53");
-  assert.ok(read("src-tauri/Cargo.toml").includes('version = "1.8.53"'));
-  assert.equal(JSON.parse(read("src-tauri/tauri.conf.json")).version, "1.8.53");
+test("version is 1.8.54 everywhere", () => {
+  assert.equal(JSON.parse(read("package.json")).version, "1.8.54");
+  assert.ok(read("src-tauri/Cargo.toml").includes('version = "1.8.54"'));
+  assert.equal(JSON.parse(read("src-tauri/tauri.conf.json")).version, "1.8.54");
 });
 
 test("anime hub Continue Watching respects Not Interested", () => {
