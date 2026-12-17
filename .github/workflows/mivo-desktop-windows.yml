@@ -82,11 +82,19 @@ jobs:
             exit 1
           fi
           FILES=("${EXE[@]}" "${MSI[@]}")
+          # A release is only ever public when it comes from main. Any other
+          # ref can prove the pipeline, but only into a draft, which the
+          # updater and the public releases list never see.
+          DRAFT=""
+          if [ "${GITHUB_REF}" != "refs/heads/main" ]; then
+            DRAFT="--draft"
+            echo "not main: this release stays a draft"
+          fi
           if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
             echo "release $TAG already exists: replacing its installers"
             gh release upload "$TAG" "${FILES[@]}" --repo "$GITHUB_REPOSITORY" --clobber
           else
-            gh release create "$TAG" "${FILES[@]}" --repo "$GITHUB_REPOSITORY" \
+            gh release create "$TAG" "${FILES[@]}" --repo "$GITHUB_REPOSITORY" $DRAFT \
               --title "Mivo $V" --generate-notes
           fi
           gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json tagName,assets \
