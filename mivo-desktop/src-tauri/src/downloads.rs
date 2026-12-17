@@ -32,6 +32,7 @@ use std::path::{Component, Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use futures::StreamExt;
 use tauri::{Emitter, Manager};
 
 const MAX_PARALLEL: usize = 2;
@@ -1117,154 +1118,225 @@ async fn run_hls(app: &tauri::AppHandle, rec: &DownloadRecord, ctrl: &AtomicU8) 
         }
     };
     prog.report(downloaded, estimate(downloaded, done), done, plan.segment_count, true);
-    for (remote, name) in &plan.parts {
+    // Segments are independent files, so they are fetched a few at a time
+    // (v1.8.46). One connection at a time left most of a 3 Mbps line idle
+    // waiting for each request to come back, which is why a two-hour film
+    // took longer to download than to watch. Three keeps the pipe busy and
+    // is still a number no host reads as abusive.
+    const HLS_PARALLEL: usize = 3;
+    let bytes_done = AtomicU64::new(downloaded);
+    let segs_done = AtomicU64::new(done);
+    let prog = Mutex::new(prog);
+    let mut stopped: Option<Outcome> = None;
+    {
+        let mut stream = futures::stream::iter(plan.parts.iter().map(|(remote, name)| {
+            fetch_segment(&client, remote, name, &dir, referer,
+                rec.session_id.as_deref(), ctrl, &prog, &bytes_done, &segs_done,
+                total_parts, plan.segment_count)
+        }))
+        .buffer_unordered(HLS_PARALLEL);
+        while let Some(res) = stream.next().await {
+            match res {
+                SegResult::Done => {}
+                SegResult::Paused => { stopped = Some(Outcome::Paused); break; }
+                SegResult::Cancelled => { stopped = Some(Outcome::Cancelled); break; }
+                SegResult::Failed(e) => { stopped = Some(Outcome::Failed(e)); break; }
+            }
+        }
+    }
+    let mut prog = prog.into_inner().unwrap_or_else(|e| e.into_inner());
+    if let Some(out) = stopped {
+        match &out {
+            Outcome::Cancelled => clear_download_files(&dir),
+            _ => clear_part_files(&dir),
+        }
+        return out;
+    }
+    let done_now = segs_done.load(Ordering::SeqCst);
+    let bytes_now = bytes_done.load(Ordering::SeqCst);
+    prog.report(bytes_now, Some(bytes_now), done_now, plan.segment_count, true);
+    Outcome::Completed
+}
+
+enum SegResult {
+    Done,
+    Paused,
+    Cancelled,
+    Failed(String),
+}
+
+fn ctrl_seg(c: u8) -> SegResult {
+    if c == CTRL_CANCEL {
+        SegResult::Cancelled
+    } else {
+        SegResult::Paused
+    }
+}
+
+/// One HLS segment: fetched, written to `<name>.part`, then renamed into
+/// place. Runs alongside its neighbours (see HLS_PARALLEL), so it owns its
+/// own files and reports progress through the shared counters instead of
+/// touching the totals directly.
+#[allow(clippy::too_many_arguments)]
+async fn fetch_segment(
+    client: &reqwest::Client,
+    remote: &str,
+    name: &str,
+    dir: &Path,
+    referer: Option<&str>,
+    session_id: Option<&str>,
+    ctrl: &AtomicU8,
+    prog: &Mutex<Progress>,
+    bytes_done: &AtomicU64,
+    segs_done: &AtomicU64,
+    total_parts: u64,
+    segment_count: u64,
+) -> SegResult {
+    let dest = dir.join(name);
+    if std::fs::metadata(&dest).map(|m| m.len()).unwrap_or(0) > 0 {
+        return SegResult::Done; // whole segment from an earlier run
+    }
+    let part = dir.join(format!("{name}.part"));
+    let report = |force: bool| {
+        let d = bytes_done.load(Ordering::SeqCst);
+        let n = segs_done.load(Ordering::SeqCst);
+        let total = if n >= 3 && total_parts > 0 {
+            Some(d / n.max(1) * total_parts)
+        } else {
+            None
+        };
+        let mut p = prog.lock().unwrap_or_else(|e| e.into_inner());
+        p.report(d, total, n, segment_count, force);
+    };
+    // One bad segment must not kill a whole download: retry it (whole
+    // segments already on disk are kept either way).
+    let mut seg_err = String::new();
+    for attempt in 0..3 {
+        if attempt > 0 {
+            if let Err(c) = controlled(ctrl,
+                tokio::time::sleep(Duration::from_millis(800 * attempt))).await {
+                return ctrl_seg(c);
+            }
+        }
         match ctrl.load(Ordering::SeqCst) {
             CTRL_PAUSE => {
-                prog.report(downloaded, estimate(downloaded, done), done, plan.segment_count, true);
-                return Outcome::Paused;
+                report(true);
+                return SegResult::Paused;
             }
-            CTRL_CANCEL => {
-                clear_download_files(&dir);
-                return Outcome::Cancelled;
-            }
+            CTRL_CANCEL => return SegResult::Cancelled,
             _ => {}
         }
-        let dest = dir.join(name);
-        if std::fs::metadata(&dest).map(|m| m.len()).unwrap_or(0) > 0 {
-            continue; // whole segment from an earlier run
-        }
-        let part = dir.join(format!("{name}.part"));
-        // One bad segment must not kill a whole download: retry it
-        // (whole segments already on disk are kept either way).
-        let mut seg_bytes: u64 = 0;
-        let mut seg_err = String::new();
-        let mut seg_ok = false;
-        for attempt in 0..3 {
-            if attempt > 0 {
-                if let Err(c) = controlled(ctrl,
-                    tokio::time::sleep(Duration::from_millis(800 * attempt))).await {
-                    return ctrl_outcome(c);
-                }
+        let _ = std::fs::remove_file(&part);
+        let mut resp = match controlled(ctrl, request(client, remote, referer).send()).await {
+            Ok(Ok(r)) => r,
+            Ok(Err(e)) => {
+                seg_err = format!("Connection interrupted ({e}). Resume to continue.");
+                continue;
             }
+            Err(c) => return ctrl_seg(c),
+        };
+        crate::capture_set_cookies_for_session_id(
+            session_id, resp.url().as_str(), resp.headers());
+        if !resp.status().is_success() {
+            let status = resp.status().as_u16();
+            seg_err = format!("Segment request failed with {status}. Resume to retry.");
+            if matches!(status, 401 | 403 | 404 | 410) {
+                break; // expired segment link: caller tries next server
+            }
+            continue;
+        }
+        let ctype = resp
+            .headers()
+            .get("content-type")
+            .and_then(|v| v.to_str().ok())
+            .unwrap_or("")
+            .to_lowercase();
+        if ctype.contains("text/html") {
+            seg_err = "Segment request returned a web page, not video".to_string();
+            break;
+        }
+        let mut file = match std::fs::File::create(&part) {
+            Ok(f) => f,
+            Err(e) => return SegResult::Failed(format!("Could not write segment: {e}")),
+        };
+        let mut seg_bytes: u64 = 0;
+        let mut chunk_err: Option<String> = None;
+        loop {
             match ctrl.load(Ordering::SeqCst) {
                 CTRL_PAUSE => {
-                    prog.report(downloaded, estimate(downloaded, done), done, plan.segment_count, true);
-                    return Outcome::Paused;
+                    drop(file);
+                    let _ = std::fs::remove_file(&part);
+                    report(true);
+                    return SegResult::Paused;
                 }
                 CTRL_CANCEL => {
-                    clear_download_files(&dir);
-                    return Outcome::Cancelled;
+                    drop(file);
+                    let _ = std::fs::remove_file(&part);
+                    return SegResult::Cancelled;
                 }
                 _ => {}
             }
-            let _ = std::fs::remove_file(&part);
-            let mut resp = match controlled(ctrl, request(&client, remote, referer).send()).await {
-                Ok(Ok(r)) => r,
+            match controlled(ctrl, resp.chunk()).await {
+                Err(c) => {
+                    drop(file);
+                    let _ = std::fs::remove_file(&part);
+                    return ctrl_seg(c);
+                }
+                Ok(Ok(Some(chunk))) => {
+                    if let Err(e) = file.write_all(&chunk) {
+                        return SegResult::Failed(format!("Could not write segment: {e}"));
+                    }
+                    seg_bytes += chunk.len() as u64;
+                    bytes_done.fetch_add(chunk.len() as u64, Ordering::SeqCst);
+                    report(false);
+                }
+                Ok(Ok(None)) => break,
                 Ok(Err(e)) => {
-                    seg_err = format!("Connection interrupted ({e}). Resume to continue.");
-                    continue;
-                }
-                Err(c) => return ctrl_outcome(c),
-            };
-            crate::capture_set_cookies_for_session_id(
-                rec.session_id.as_deref(), resp.url().as_str(),
-                resp.headers());
-            if !resp.status().is_success() {
-                let status = resp.status().as_u16();
-                seg_err = format!("Segment request failed with {status}. Resume to retry.");
-                if matches!(status, 401 | 403 | 404 | 410) {
-                    break; // expired segment link: caller tries next server
-                }
-                continue;
-            }
-            let ctype = resp
-                .headers()
-                .get("content-type")
-                .and_then(|v| v.to_str().ok())
-                .unwrap_or("")
-                .to_lowercase();
-            if ctype.contains("text/html") {
-                seg_err = "Segment request returned a web page, not video".to_string();
-                break;
-            }
-            let mut file = match std::fs::File::create(&part) {
-                Ok(f) => f,
-                Err(e) => return Outcome::Failed(format!("Could not write segment: {e}")),
-            };
-            seg_bytes = 0;
-            let mut chunk_err: Option<String> = None;
-            loop {
-                match ctrl.load(Ordering::SeqCst) {
-                    CTRL_PAUSE => {
-                        drop(file);
-                        let _ = std::fs::remove_file(&part);
-                        prog.report(downloaded, estimate(downloaded, done), done, plan.segment_count, true);
-                        return Outcome::Paused;
-                    }
-                    CTRL_CANCEL => {
-                        drop(file);
-                        clear_download_files(&dir);
-                        return Outcome::Cancelled;
-                    }
-                    _ => {}
-                }
-                match controlled(ctrl, resp.chunk()).await {
-                    Err(c) => {
-                        drop(file);
-                        let _ = std::fs::remove_file(&part);
-                        return ctrl_outcome(c);
-                    }
-                    Ok(Ok(Some(chunk))) => {
-                        if let Err(e) = file.write_all(&chunk) {
-                            return Outcome::Failed(format!("Could not write segment: {e}"));
-                        }
-                        seg_bytes += chunk.len() as u64;
-                        prog.report(
-                            downloaded + seg_bytes,
-                            estimate(downloaded, done),
-                            done,
-                            plan.segment_count,
-                            false,
-                        );
-                    }
-                    Ok(Ok(None)) => break,
-                    Ok(Err(e)) => {
-                        chunk_err = Some(format!(
-                            "Connection interrupted ({e}). Resume to continue."
-                        ));
-                        break;
-                    }
+                    chunk_err = Some(format!(
+                        "Connection interrupted ({e}). Resume to continue."
+                    ));
+                    break;
                 }
             }
-            drop(file);
-            if let Some(e) = chunk_err {
-                seg_err = e;
-                continue;
-            }
-            if seg_bytes == 0 {
-                seg_err = "A segment arrived empty. Resume to retry.".to_string();
-                continue;
-            }
-            seg_ok = true;
-            break;
         }
-        if !seg_ok {
-            let _ = std::fs::remove_file(&part);
-            return Outcome::Failed(if seg_err.is_empty() {
-                "Segment download failed. Resume to retry.".to_string()
-            } else {
-                seg_err
-            });
+        drop(file);
+        if let Some(e) = chunk_err {
+            // Bytes from the abandoned attempt are already in the shared
+            // counter; take them back so the retry does not count them twice.
+            bytes_done.fetch_sub(seg_bytes, Ordering::SeqCst);
+            seg_err = e;
+            continue;
+        }
+        if seg_bytes == 0 {
+            seg_err = "A segment arrived empty. Resume to retry.".to_string();
+            continue;
         }
         if let Err(e) = std::fs::rename(&part, &dest) {
-            return Outcome::Failed(format!("Could not save segment: {e}"));
+            return SegResult::Failed(format!("Could not save segment: {e}"));
         }
-        downloaded += seg_bytes;
-        done += 1;
-        prog.report(downloaded, estimate(downloaded, done), done, plan.segment_count, false);
+        segs_done.fetch_add(1, Ordering::SeqCst);
+        report(true);
+        return SegResult::Done;
     }
-    prog.report(downloaded, Some(downloaded), plan.segment_count, plan.segment_count, true);
-    Outcome::Completed
+    let _ = std::fs::remove_file(&part);
+    SegResult::Failed(if seg_err.is_empty() {
+        "Segment download failed. Resume to retry.".to_string()
+    } else {
+        seg_err
+    })
+}
+
+/// Half-written segments from the siblings that were still in flight when
+/// one of them stopped the download. Whole segments are kept.
+fn clear_part_files(dir: &Path) {
+    if let Ok(entries) = std::fs::read_dir(dir) {
+        for e in entries.flatten() {
+            let name = e.file_name().to_string_lossy().to_string();
+            if name.ends_with(".part") {
+                let _ = std::fs::remove_file(e.path());
+            }
+        }
+    }
 }
 
 fn clear_download_files(dir: &Path) {

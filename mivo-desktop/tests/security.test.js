@@ -76,3 +76,36 @@ test("packaging is gated on JS + Rust tests", () => {
   const conf = JSON.parse(read("src-tauri/tauri.conf.json"));
   assert.deepEqual(conf.bundle.targets, ["nsis", "msi"]);
 });
+
+test("API keys live in the OS credential store, not in the settings blob", () => {
+  const main = read("src/main.js");
+  // The blob is written scrubbed, and the values travel through the store.
+  assert.match(main, /scrubSecretSettings/);
+  assert.match(main, /invoke\("secret_get"/);
+  assert.match(main, /invoke\("secret_set"/);
+  assert.match(main, /invoke\("secret_delete"/);
+  // The clear-text assignments that used to persist them are gone.
+  assert.doesNotMatch(main, /settings\.osApiKey = \$\("#os-key"\)\.value/);
+  assert.doesNotMatch(main,
+    /settings\.googleClientSecret = \$\("#g-client-secret"\)\.value/);
+  // The store itself is the same one the refresh token uses.
+  const lib = read("src-tauri/src/lib.rs");
+  assert.match(lib, /const SECRET_SERVICE: &str = "com\.mivo\.desktop\.secrets"/);
+  assert.match(lib, /keyring::Entry::new\(SECRET_SERVICE/);
+  assert.match(lib, /secret_set, secret_get, secret_delete/);
+});
+
+test("scrubSecretSettings blanks the secrets and keeps every other key", () => {
+  const stored = { lang: "ar", osApiKey: "k1",
+    googleClientSecret: "s1", googleClientId: "id" };
+  const out = orch.scrubSecretSettings(stored);
+  assert.deepEqual(out, { lang: "ar", osApiKey: "",
+    googleClientSecret: "", googleClientId: "id" });
+  assert.equal(stored.osApiKey, "k1"); // the live object is untouched
+  assert.deepEqual(orch.plaintextSecrets(stored),
+    ["osApiKey", "googleClientSecret"]);
+  assert.deepEqual(orch.plaintextSecrets(out), []);
+  assert.deepEqual(orch.plaintextSecrets({ osApiKey: "   " }), []);
+  assert.deepEqual(orch.SECRET_SETTING_KEYS,
+    ["osApiKey", "googleClientSecret"]);
+});

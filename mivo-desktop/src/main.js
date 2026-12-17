@@ -568,8 +568,15 @@ if (!settings.spoilerBlurRestored) { settings.spoilers = true; settings.spoilerB
 // debounced settings_set backup write is gone — it was the last
 // settings invoke left and the prime suspect for the v0.6.6 death
 // in Settings after ~3min.
+// v1.8.46: two changes to the same line. Secrets are blanked on the way
+// out (they live in the OS credential store, see loadSecrets), so the blob
+// in localStorage — and every copy of it in a backup, an export or a crash
+// dump — never carries them. And the write goes through safeSet, so a full
+// disk costs a poster cache instead of the settings blob.
 const saveSettings = () => {
-  try { localStorage.setItem("mivo-settings", JSON.stringify(settings)); } catch { /* quota */ }
+  safeSet("mivo-settings", ORCH?.scrubSecretSettings
+    ? ORCH.scrubSecretSettings(settings)
+    : { ...settings, osApiKey: "", googleClientSecret: "" });
 };
 // Diagnostics ring buffer (Advanced -> Copy log). Local only.
 const mivoLog = [];
@@ -601,6 +608,51 @@ window.addEventListener("unhandledrejection", (e) =>
 const googleCreds = () => settings.googleClientId
   ? { clientId: settings.googleClientId, clientSecret: settings.googleClientSecret || null }
   : { clientId: DEFAULT_GOOGLE_CLIENT_ID, clientSecret: DEFAULT_GOOGLE_CLIENT_SECRET };
+// ---------- secrets in the OS credential store (v1.8.46) ----------
+// The OpenSubtitles key and a user-supplied Google client secret used to
+// sit in clear text inside mivo-settings, which is localStorage: readable
+// by anything that copies the profile folder, and carried in every
+// settings export. They live in the Windows Credential Manager now; the
+// blob keeps "" and the values are held in memory for this run only.
+const SECRET_NAMES = { osApiKey: "opensubtitles",
+  googleClientSecret: "google-client-secret" };
+const secretKeys = () => (ORCH?.SECRET_SETTING_KEYS || Object.keys(SECRET_NAMES))
+  .filter((k) => SECRET_NAMES[k]);
+async function loadSecrets() {
+  if (!invoke) return;
+  for (const k of secretKeys()) {
+    try {
+      const v = await invoke("secret_get", { name: SECRET_NAMES[k] });
+      if (typeof v === "string" && v) settings[k] = v;
+    } catch (e) { errorDiagnostic("secret-read", e); }
+  }
+}
+async function storeSecret(k, value) {
+  const v = String(value || "").trim();
+  settings[k] = v; // memory only: saveSettings() blanks it on the way out
+  if (!invoke) return false;
+  try {
+    if (v) await invoke("secret_set", { name: SECRET_NAMES[k], value: v });
+    else await invoke("secret_delete", { name: SECRET_NAMES[k] });
+    return true;
+  } catch (e) {
+    errorDiagnostic("secret-write", e);
+    toast(t("secretStoreFail"), "alert");
+    return false;
+  }
+}
+// One-time migration for installs that predate the store: move whatever
+// is still in clear text into the Credential Manager, then rewrite the
+// blob without it. Runs once; afterwards the list is empty.
+async function migratePlaintextSecrets() {
+  if (!invoke) return;
+  const legacy = (ORCH?.plaintextSecrets ? ORCH.plaintextSecrets(settings) : [])
+    .filter((k) => SECRET_NAMES[k]);
+  if (!legacy.length) return;
+  for (const k of legacy) await storeSecret(k, settings[k]);
+  saveSettings();
+  logEvent("secrets moved to the OS credential store: " + legacy.join(","));
+}
 const t = (k) => window.MivoI18n.t(settings.lang, k);
 const railTitle = (x) => window.MivoI18n.railTitle(settings.lang, x);
 // Cards/details name the section the work belongs to: Anime and
@@ -13594,8 +13646,9 @@ document.addEventListener("click", async (e) => {
       settings.streamUrl = $("#stream-url").value.trim(); saveSettings(); toast(t("saved"));
     },
     "stream-clear": () => { $("#stream-url").value = ""; settings.streamUrl = ""; saveSettings(); },
-    "os-save": () => {
-      settings.osApiKey = $("#os-key").value.trim(); saveSettings(); toast(t("saved"));
+    "os-save": async () => {
+      await storeSecret("osApiKey", $("#os-key").value);
+      saveSettings(); toast(t("saved"));
     },
     "stream-test": () => {
       settings.streamUrl = $("#stream-url").value.trim(); saveSettings();
@@ -13620,9 +13673,9 @@ document.addEventListener("click", async (e) => {
     },
     "wrapped-copy": () => copyWrapped(),
     "wrapped-png": () => downloadWrappedPng(),
-    "google-save": () => {
+    "google-save": async () => {
       if ($("#g-client-id")) settings.googleClientId = $("#g-client-id").value.trim();
-      if ($("#g-client-secret")) settings.googleClientSecret = $("#g-client-secret").value.trim();
+      if ($("#g-client-secret")) await storeSecret("googleClientSecret", $("#g-client-secret").value);
       saveSettings(); toast(t("saved"));
     },
     "google-console": async () => {
@@ -13647,7 +13700,7 @@ document.addEventListener("click", async (e) => {
       try { await invoke?.("install_update", { path: updateInstallerPath }); }
       catch (e) { toast(String(e), "alert"); }
     },
-    "google-import": () => {
+    "google-import": async () => {
       const raw = $("#g-json").value.trim();
       let id = "", secret = "";
       try {
@@ -13660,7 +13713,7 @@ document.addEventListener("click", async (e) => {
       }
       if (!id) { toast(t("gImportFail"), "alert"); return; }
       settings.googleClientId = id;
-      if (secret) settings.googleClientSecret = secret;
+      if (secret) await storeSecret("googleClientSecret", secret);
       saveSettings();
       $("#g-client-id").value = id;
       if (secret) $("#g-client-secret").value = secret;
@@ -13673,7 +13726,7 @@ document.addEventListener("click", async (e) => {
       const idEl = $("#g-client-id"), secEl = $("#g-client-secret");
       if (idEl && secEl) {
         settings.googleClientId = idEl.value.trim();
-        settings.googleClientSecret = secEl.value.trim();
+        await storeSecret("googleClientSecret", secEl.value);
         saveSettings();
       }
       if (!invoke) { toast(t("needApp"), "alert"); return; }
@@ -14301,6 +14354,10 @@ afterPaint(async () => {
   // yields. hls.js is NEVER warmed up: v0.6.2 died right after
   // "hls warmup start" + first poster, so the ~500KB script loads
   // only when Play is pressed (openPlayer -> ensureHls).
+  // v1.8.46: the store is read (and any clear-text leftover migrated)
+  // alongside the first load, and Google sync waits for it below.
+  const secretsReady = bootStep("secrets", () =>
+    migratePlaintextSecrets().then(loadSecrets).catch(() => {}));
   const loadDone = bootStep("load", () => load().finally(() => {
     window.__mivoBooted = true;
     // Boot finished: a pre-boot error overlay must never stay
@@ -14321,6 +14378,7 @@ afterPaint(async () => {
       if (show) showWelcome();
     });
     bootStep("downloads", () => { initDownloads().catch((e) => logEvent("downloads failed: " + e)); });
+    await Promise.resolve(secretsReady).catch(() => {});
     await yieldMain();
     bootStep("google", async () => { await refreshGoogle(); await googleSync(false); });
     await yieldMain();
