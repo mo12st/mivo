@@ -2346,6 +2346,94 @@
     if (!since) return true;
     return now - since < (Number(opts.maxWaitMs) || 45000);
   }
+  // v1.8.41: "remember the source that worked for each title".
+  // The old memory kept only the winning URL, and a signed stream URL
+  // is dead within hours, so a repeat Play could not actually start
+  // from it: the next hunt re-discovered the same answer from
+  // scratch. The provider identity survives, so a repeat asks that
+  // provider first instead of hunting every source again.
+  function rememberHostOf(url) {
+    try {
+      return String(new URL(url).hostname || "").toLowerCase()
+        .replace(/^www\./, "");
+    } catch { return ""; }
+  }
+  // Accepts both stored shapes: the old plain URL string and the
+  // {url, host, provider, at} entry that replaces it.
+  function rememberedSourceEntry(prev) {
+    if (!prev) return null;
+    if (typeof prev === "string") {
+      const host = rememberHostOf(prev);
+      return host ? { url: prev, host, provider: "", at: 0 } : null;
+    }
+    if (typeof prev !== "object") return null;
+    const url = typeof prev.url === "string" ? prev.url : "";
+    const host = String(prev.host || rememberHostOf(url) || "").toLowerCase();
+    const provider = typeof prev.provider === "string" ? prev.provider : "";
+    if (!url && !host && !provider) return null;
+    return { url, host, provider, at: Number(prev.at) || 0 };
+  }
+  // Lift the provider that played this title last time to the front
+  // of the hunt, ahead of the memory tiers and the fit order. One
+  // provider moves; the rest of the order, the fast-lane size and
+  // the request budget are untouched.
+  function orderProvidersForTitle(providers, opts = {}) {
+    const list = Array.isArray(providers) ? providers.slice() : [];
+    if (list.length < 2) return list;
+    const want = opts.remembered || null;
+    const norm = (v) => String(v || "").trim().toLowerCase();
+    const name = norm(want?.provider || want?.name);
+    const host = norm(want?.host).replace(/^www\./, "");
+    if (!name && !host) return list;
+    const idx = list.findIndex((p) =>
+      (name && (norm(p?.internalName) === name || norm(p?.name) === name))
+      || (host && norm(p?.host || p?.domain).replace(/^www\./, "") === host));
+    if (idx <= 0) return list;
+    const [hit] = list.splice(idx, 1);
+    return [hit, ...list];
+  }
+  // v1.8.41: measured speed per provider, from the server memory
+  // that already records every extract's latency (msTotal/msSamples).
+  // "Fastest server first" has to mean the one that has actually been
+  // fast on this machine, not the one that looks best on paper.
+  function providerSpeedClass(memory, providerName, opts = {}) {
+    const fastMs = Number(opts.fastMs) || 2500;
+    const slowMs = Number(opts.slowMs) || 8000;
+    const label = canonicalServerLabel(providerName);
+    if (!label) return { cls: 1, ms: null, samples: 0 };
+    let total = 0, samples = 0;
+    for (const [key, st] of Object.entries(memory?.servers || {})) {
+      if (!st) continue;
+      const [l] = String(key).split("|");
+      if (l !== label) continue;
+      total += Number(st.msTotal) || 0;
+      samples += Number(st.msSamples) || 0;
+    }
+    if (samples < 2) return { cls: 1, ms: null, samples };
+    const ms = Math.round(total / samples);
+    if (!Number.isFinite(ms) || ms <= 0) return { cls: 1, ms: null, samples };
+    return { cls: ms <= fastMs ? 0 : ms >= slowMs ? 2 : 1, ms, samples };
+  }
+  // v1.8.41: ONE provider order for the hunt. The source that played
+  // this title last time is pinned first; providers this machine has
+  // measured as fast (<= fastMs) come next, unmeasured ones stay in
+  // the caller's order, and providers measured slower than slowMs
+  // sink to the back. Stable, non-mutating, and it never changes the
+  // number of lanes: it only decides who goes out in them.
+  function planProviderOrder(providers, opts = {}) {
+    const list = Array.isArray(providers) ? providers.slice() : [];
+    if (list.length < 2) return list;
+    const pinned = orderProvidersForTitle(list, { remembered: opts.remembered });
+    const pinnedName = pinned[0] && pinned[0] !== list[0] ? pinned[0] : null;
+    const rest = pinnedName ? pinned.slice(1) : pinned;
+    const decorated = rest.map((p, i) => ({
+      p, i,
+      speed: providerSpeedClass(opts.memory,
+        p?.internalName || p?.name, opts) }));
+    decorated.sort((a, b) => (a.speed.cls - b.speed.cls) || (a.i - b.i));
+    const ordered = decorated.map((d) => d.p);
+    return pinnedName ? [pinnedName, ...ordered] : ordered;
+  }
   // v1.8.1 sync tombstones: union merge could never propagate a
   // deletion, so a removed playlist item resurrected from Drive.
   // A tombstone is { "field:identity": deletedAtMs }. Merge keeps
@@ -2515,13 +2603,14 @@
   function huntShouldStop({ count = 0, dubReady = true,
       elapsedMs = 0 } = {}) {
     if (!count) return false;
-    if (count >= 3 && dubReady && elapsedMs >= 40) return true;
-    // v1.8.31 (90s prep): 1-2 candidates never stopped the race,
-    // so it held the single background-hunt slot to the 12s cap
-    // and queued the NEXT title's preparation behind it. The tail
-    // keeps enriching after return; 2s grace still lets a second
-    // server land and rank.
-    if (count >= 1 && dubReady && elapsedMs >= 2000) return true;
+    // v1.8.41: the first valid candidate plays NOW. v1.8.31 held a
+    // single-candidate hunt for 2s so a second server could land and
+    // rank first; on a line where the other sources are slow that was
+    // two seconds of spinner on every cold Play for a stream that was
+    // already ready. The tail keeps running behind playback and the
+    // player's own upgrade path swaps in a better source when one
+    // lands, so the wait bought ranking, not reliability.
+    if (dubReady && elapsedMs >= 40) return true;
     if (!dubReady && elapsedMs >= 450) return true;
     return false;
   }
@@ -4698,6 +4787,8 @@
     clampSeekTarget, audioTrackIndexForLang,
     TTFF_STAGES, createPlaybackTiming, normalizeAnimeThemes,
     keepLateAnswer, searchBudgetMs, enrichmentGateActive,
+    rememberHostOf, rememberedSourceEntry, orderProvidersForTitle,
+    providerSpeedClass, planProviderOrder,
     youtubeTrailerEmbedUrl, huntShouldStop, freshHuntNew, prepStuckStage,
     tvTypesMatchTitle, tvmazeSearchTitles, pickTvmazeSeason,
     sideStoryItems, ageFromDates, sanitizeCharacterAge,

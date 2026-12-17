@@ -21,10 +21,12 @@ test("item1: Reconnect Google re-runs sign-in handler in both rows", () => {
   assert.equal(plan.action, "none");
 });
 
-test("item2: two-candidate hunt is not cut at 40ms", () => {
-  assert.equal(ORCH.huntShouldStop({ count: 2, dubReady: true, elapsedMs: 40 }), false);
-  assert.equal(ORCH.huntShouldStop({ count: 2, dubReady: true, elapsedMs: 5000 }), true); // v1.8.31: tail enriches, slot frees
-  assert.equal(ORCH.huntShouldStop({ count: 3, dubReady: true, elapsedMs: 40 }), true);
+test("item2: the first valid candidate is not held back for ranking", () => {
+  // v1.8.41 supersedes the v1.8.26 "wait for three" rule: the first
+  // valid candidate plays at once, the tail enriches behind it.
+  assert.equal(ORCH.huntShouldStop({ count: 2, dubReady: true, elapsedMs: 40 }), true);
+  assert.equal(ORCH.huntShouldStop({ count: 1, dubReady: true, elapsedMs: 40 }), true);
+  assert.equal(ORCH.huntShouldStop({ count: 1, dubReady: true, elapsedMs: 39 }), false);
   assert.equal(ORCH.huntShouldStop({ count: 1, dubReady: false, elapsedMs: 450 }), true);
   assert.equal(ORCH.huntShouldStop({ count: 0, dubReady: true, elapsedMs: 9999 }), false);
 });

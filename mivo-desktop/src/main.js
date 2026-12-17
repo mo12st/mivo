@@ -97,6 +97,12 @@ function finishPlayTiming(timing) {
     + `rebuffers=${lastTtff.rebuffers}/${lastTtff.rebufferMs}ms `
     + Object.entries(r.gaps).map(([k, v]) => `${k}=${v}`).join(" ")
     + (r.largest ? ` largest=${r.largest.stage}:${r.largest.ms}ms` : ""));
+  // v1.8.41: the same numbers in the copyable diagnostics log, so a
+  // report carries real timings instead of an impression. Host only:
+  // no URL, no query, no cookie ever reaches a log.
+  logEvent(`ttff total=${r.total}ms source=${lastTtff.source} `
+    + `cache=${lastTtff.cacheState} host=${lastTtff.providerHost || "-"}`
+    + (r.largest ? ` largest=${r.largest.stage}:${r.largest.ms}ms` : ""));
   idleMain(() => {
     try {
       const ring = JSON.parse(localStorage.getItem("mivo-ttff") || "[]");
@@ -8645,13 +8651,26 @@ function warmStream(c) {
       .catch(() => clearTimeout(timer));
   } catch { /* warming is best-effort */ }
 }
-const rememberedSource = (item, episode) => settings.rememberSource
-  ? store("mivo.workingSource.v2", {})[workKey(item, episode)] || "" : "";
-function rememberSource(item, episode, url) {
+// v1.8.41: the entry is {url, host, provider, at} now; a plain URL
+// string from an older build still reads back through the same
+// normalizer, so an upgrade never loses the memory.
+const rememberedEntry = (item, episode) => (settings.rememberSource
+  ? (ORCH?.rememberedSourceEntry
+    ? ORCH.rememberedSourceEntry(store("mivo.workingSource.v2", {})[workKey(item, episode)])
+    : null)
+  : null);
+const rememberedSource = (item, episode) => rememberedEntry(item, episode)?.url || "";
+function rememberSource(item, episode, url, provider, rawUrl) {
   if (!settings.rememberSource) return;
   try {
     const all = { ...store("mivo.workingSource.v2", {}) };
-    all[workKey(item, episode)] = url;
+    const prev = ORCH?.rememberedSourceEntry
+      ? ORCH.rememberedSourceEntry(all[workKey(item, episode)]) : null;
+    all[workKey(item, episode)] = {
+      url,
+      host: ORCH?.rememberHostOf ? ORCH.rememberHostOf(rawUrl || url) : "",
+      provider: provider || prev?.provider || "",
+      at: Date.now() };
     const keys = Object.keys(all);
     for (const k of keys.slice(0, Math.max(0, keys.length - 100))) delete all[k];
     localStorage.setItem("mivo.workingSource.v2", JSON.stringify(all));
@@ -9667,6 +9686,20 @@ async function collectCandidatesInner(item, episode, run, opts = {}) {
         + ` promising=${plan.diagnostics.promising}`
         + ` tiers=${JSON.stringify(plan.diagnostics.tiers)}`);
   } } catch (e) { phaseLog(`server-memory tier order skipped: ${e?.message || e}`); }
+  // v1.8.41: the source that played this title last time goes first,
+  // then the providers this machine has measured as fast. One order,
+  // one path: the same lanes and the same request budget, only the
+  // order in which they go out changes.
+  try {
+    const remembered = rememberedEntry(item, episode);
+    if (ORCH?.planProviderOrder) {
+      const before = providers.slice(0, 3).map((p) => p.internalName).join(",");
+      providers = ORCH.planProviderOrder(providers,
+        { remembered, memory: serverMemory() });
+      const after = providers.slice(0, 3).map((p) => p.internalName).join(",");
+      if (after !== before) phaseLog(`provider order ${before} -> ${after}`);
+    }
+  } catch { /* ordering is an optimisation, never a failure */ }
   // Fast lane (v1.5.3 audit): only the five best-fit providers
   // search immediately. The old eight-provider/two-query burst
   // fired 20-35 HTTP requests at t=0 on a slow line and a Core 2
@@ -11550,7 +11583,15 @@ function renderVideoPlayer(item, url, opts = {}) {
       if (opts.candidates) logStaleEvent(opts, "playing");
       return; // never confirm/record a replaced attempt
     }
-    setState("ready"); rememberSource(item, opts.episode, url);
+    setState("ready");
+    {
+      // v1.8.41: remember WHICH source played this title, not only
+      // its URL (a signed URL is dead within hours). The host comes
+      // from the raw CDN URL, never from the local proxy address.
+      const win = opts.candidates?.[opts.candIdx];
+      rememberSource(item, opts.episode, url,
+        win?.source || win?.label || "", win ? candidateRaw(win).url : "");
+    }
     if (!playRecorded && opts.candidates?.[opts.candIdx]) {
       playRecorded = true;
       // Confirmed playback (v1.6.5): only a real `playing` event
