@@ -4098,7 +4098,7 @@ const animeEpisodeRail = (fresh) => {
 // actually watching. A title without banner artwork falls back to its
 // poster through art(), never to a blank panel.
 const animeHubHero = (season) => {
-  const cur = currentAnimeSeason();
+  const cur = animeSeasonSel;
   const pool = season.filter((i) => i.backdrop_url && i.overview && i.rating);
   pool.sort((a, b) => (b.popularity || 0) - (a.popularity || 0));
   const item = pool[0] || season[0];
@@ -4135,15 +4135,17 @@ const animeHubHero = (season) => {
 // actually browsed by. Both reuse the actions the browse page already
 // has; a genre opens the browse page filtered to it.
 const animeHubBar = () => {
-  const cur = currentAnimeSeason();
+  const sel = animeSeasonSel, cur = currentAnimeSeason();
+  const isCur = sel.season === cur.season && sel.year === cur.year;
   return `<div class="hub-bar">
     <div class="hub-seasons" role="group">
-      ${ANIME_SEASONS.map((x) => `<button class="chip ${x === cur.season ? "on" : ""}" data-a="anime-season" data-k="${x}">${t(x.toLowerCase())}</button>`).join("")}
+      ${ANIME_SEASONS.map((x) => `<button class="chip ${x === sel.season ? "on" : ""}" data-a="anime-season" data-k="${x}">${t(x.toLowerCase())}</button>`).join("")}
       <span class="hub-year">
-        <button class="chip" data-a="anime-season-year" data-d="-1" aria-label="${cur.year - 1}">−</button>
-        <b>${cur.year}</b>
-        <button class="chip" data-a="anime-season-year" data-d="1" aria-label="${cur.year + 1}">+</button>
+        <button class="chip" data-a="anime-season-year" data-d="-1" aria-label="${sel.year - 1}">−</button>
+        <b>${sel.year}</b>
+        <button class="chip" data-a="anime-season-year" data-d="1" aria-label="${sel.year + 1}">+</button>
       </span>
+      ${isCur ? "" : `<button class="chip on" data-a="anime-season-now">${t("thisSeason")}</button>`}
       <button class="btn g sm hub-browse" data-a="anime-browse" data-v="1">${ic("search")}${t("discover")}</button>
     </div>
     <div class="hub-genres" role="group">
@@ -4172,9 +4174,9 @@ function animeHubInner() {
   const hero = season.filter((i) => i.backdrop_url && i.overview && i.rating)
     .sort((a, b) => (b.popularity || 0) - (a.popularity || 0))[0] || season[0];
   if (hero) seen.add(normHistId(hero.id));
-  const cont = continueWatching(20).filter((i) => isAnime(i) && allowedContent(i));
+  const cont = continueWatching(20).filter((i) => isAnime(i) && allowedContent(i) && !inNotInt(i.id));
   cont.forEach((i) => seen.add(normHistId(i.id)));
-  const airing = (rows?.airing || []).filter((r) => allowedContent(r.item) && isAnime(r.item));
+  const airing = (rows?.airing || []).filter((r) => allowedContent(r.item) && isAnime(r.item) && !inNotInt(r.item.id));
   const seasonByPop = [...season].sort((a, b) => (b.popularity || 0) - (a.popularity || 0));
   const body = animeRail(t("contWatch"), "", cont, { cap: 12, min: 1 })
     + animeRail(t("animeTrending"), "", fresh(disc.trending))
@@ -4186,7 +4188,7 @@ function animeHubInner() {
       } })
     + animeRail(t("animePopSeason"), t("seasonCount")(season.length, 0), fresh(seasonByPop))
     + animeRail(t("sortRating"), "", fresh(disc.topRated))
-    + animeEpisodeRail(rows?.fresh || [])
+    + animeEpisodeRail((rows?.fresh || []).filter((r) => allowedContent(r.item) && isAnime(r.item) && !inNotInt(r.item.id)))
     + animeRail(t("movies"), "", fresh(disc.movies))
     + animeRail(t("animeClassics"), "", fresh(disc.classics))
     + animeRail(t("animeUpcoming"), "", fresh(disc.upcoming));
@@ -4282,7 +4284,7 @@ function paintResults() {
   el.style.minHeight = el.offsetHeight ? el.offsetHeight + "px" : "";
   el.innerHTML = (!a.length && EXP.done && !pending
     ? Empty("search", t("noMatch"), t("noMatchBody"), `<button class="btn p sm" data-a="reset">${t("clearFilters")}</button>`)
-    : D.mode === "grid" ? Grid(a)
+    : D.mode === "grid" ? Grid(a, null, !!D.q.trim())
     : entries.map((i) => `<div class="lrow" data-a="open" data-id="${esc(i.id)}" data-type="${esc(i.media_type)}"${i._seasonEntry ? ` data-season="${i._seasonEntry.season}"` : ""}>
         <div class="th">${art(i)}${hoverActs(i)}</div><div class="tx"><b>${esc(i.title)}</b>${i._seasonEntry ? `<small class="seq-line">${esc(i._seasonEntry.relationKind === "sequel" && i._seasonEntry.sequelOfSeason ? t("sequelToSeason")(i._seasonEntry.sequelOfSeason) : t("originalSeason"))}</small>` : ""}
         <div style="margin-top:3px">${meta(i)}</div><p>${esc(i.overview || "")}</p></div>
@@ -6182,7 +6184,7 @@ const relatedCardHtml = (i) => `
     <small class="rel-from">${["derived","spinoff"].includes(ORCH?.relationGroup?.(i._relationKind)) && i._derivedFromTitle
       ? esc(t("derivedFrom")(i._derivedFromTitle)) + " · " : ""}${t("independentWork")}</small></span></div>`;
 const relatedHtml = (rawList) => {
-  const list = filterContent(rawList);
+  const list = hideNotInt(filterContent(rawList));
   const groups = ORCH?.groupRelatedWorks ? ORCH.groupRelatedWorks(list)
     : [{ group: "versions", items: list }];
   return `<p class="src-note rel-count">${t("relWorksCount")(list.length)}</p>`
@@ -6193,7 +6195,7 @@ async function loadRelated() {
   const item = currentItem;
   if (!item || !document.getElementById("related-list")) return;
   let list = [];
-  try { list = filterContent(await relatedFor(item)); } catch { list = []; }
+  try { list = hideNotInt(filterContent(await relatedFor(item))); } catch { list = []; }
   if (!["details", "season"].includes(view) || currentItem?.id !== item.id) return;
   const sec = document.getElementById("sec-related");
   if (!sec) return;
@@ -6425,7 +6427,7 @@ function openCharModal(name, workId, character, idx) {
     if (allowedContent(i)
         && (i.cast || []).some((x) => x.trim().toLowerCase() === name.trim().toLowerCase()))
       works.set(normHistId(i.id), i);
-  const list = filterContent([...works.values()]);
+  const list = hideNotInt(filterContent([...works.values()]));
   const rawInfo = (CAST_LISTS.get(normHistId(workId)) || [])[idx]
     || (CAST_LISTS.get(normHistId(workId)) || []).find((c) =>
       (c.character || c.actor || "").toLowerCase() === (character || name).toLowerCase()) || {};
@@ -6604,7 +6606,7 @@ function openWorks(kind, name) {
 }
 function vWorks() {
   const ctx = worksCtx;
-  const visibleItems = ctx?.items ? filterContent(ctx.items) : null;
+  const visibleItems = ctx?.items ? hideNotInt(filterContent(ctx.items)) : null;
   if (!ctx) return Empty("alert", t("noMatch"), t("noMatchBody"),
     `<button class="btn p sm" data-a="nav" data-to="home">${t("home")}</button>`);
   const head = `<div class="works-head">
@@ -10681,7 +10683,7 @@ function watchInfoHtml(item, episode) {
 function watchSideHtml(item, episode) {
   const seasons = [...new Set((item.episodes || []).map((e) => e.season))].sort((a, b) => a - b);
   const season = watchCtx?.season ?? seasons[0];
-  const sim = watchCtx?.similar ? filterContent(watchCtx.similar) : watchCtx?.similar;
+  const sim = watchCtx?.similar ? hideNotInt(filterContent(watchCtx.similar)) : watchCtx?.similar;
   const recs = sim === null || sim === undefined
     ? `<p class="src-note">${t("loading")}</p>`
     : sim.slice(0, 10).map((i) => `<div class="watch-rec" tabindex="0" role="button"
@@ -13096,7 +13098,7 @@ function navSnapshot() {
     seasonPage: fromWatch ? null : (seasonPage ? { ...seasonPage } : null),
     selSeason: fromWatch ? (watchCtx?.season ?? selSeason) : selSeason,
     epDesc, libTab, setSec, setQ, wrappedOff, animeLibTab,
-    animeSeasonSel: { ...animeSeasonSel },
+    animeSeasonSel: { ...animeSeasonSel }, animeBrowse,
     animeSeasonFilter: { ...animeSeasonFilter },
     worksCtx, spIdx,
     D: { ...D, genres: [...D.genres] },
@@ -13133,6 +13135,7 @@ function goBack() {
   wrappedOff = entry.wrappedOff;
   animeLibTab = entry.animeLibTab;
   animeSeasonSel = entry.animeSeasonSel;
+  animeBrowse = !!entry.animeBrowse;
   Object.assign(animeSeasonFilter, entry.animeSeasonFilter);
   worksCtx = entry.worksCtx;
   spIdx = entry.spIdx;
@@ -13328,6 +13331,7 @@ document.addEventListener("click", async (e) => {
       // Same-page clicks and pre-catalog clicks push nothing.
       if (!home && !["settings", "taste", "wrapped", "library", "history", "profile", "extensions", "downloads"].includes(el.dataset.to)) return;
       if (el.dataset.to !== view || el.dataset.genre) pushNav();
+      if (el.dataset.to === "anime") animeBrowse = false;
       if (el.dataset.genre) { D.genres = new Set([el.dataset.genre]); D.q = ""; resetExplore(); }
       else if (VIEW_CAT[el.dataset.to] && D.genres.size) { D.genres.clear(); resetExplore(); }
       go(el.dataset.to, { push: false });
@@ -13755,7 +13759,7 @@ document.addEventListener("click", async (e) => {
       if (p) p.textContent = open ? p.dataset.short : p.dataset.full;
       el.setAttribute("aria-expanded", String(!open));
       el.textContent = open ? t("readMore") : t("showLess"); },
-    "home-season-all": () => { animeSeasonSel = currentAnimeSeason(); go("anime");
+    "home-season-all": () => { animeSeasonSel = currentAnimeSeason(); animeBrowse = true; go("anime");
       requestAnimationFrame(() => $("#anime-seasonal")?.scrollIntoView({ behavior: "smooth" })); },
     "season-page": () => {
       if (!currentItem || el.disabled) return;

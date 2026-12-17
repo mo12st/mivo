@@ -2119,3 +2119,27 @@ aliases in that same request — no new fetch). Browse page (search,
 tabs, filters, genre wall, season grid) remains reachable via See
 all / Discover / genre chips, with a way back. Portrait posters only;
 no invented data; honest empty state with retry.
+
+## v1.8.33 anime hub audit fixes
+
+Self-audit of the new anime home before his test: the season bar and
+hero kicker showed the current season/year while the rails showed the
+selected one (year +/- appeared dead); the airing/new-episode rails
+bypassed Not Interested (and fresh bypassed the content filter);
+hub/browse state was not in the Back snapshot and top-nav Anime could
+land back in browse; Home's season See-all scrolled to a box the hub
+does not render. All fixed; the bar gains a This-season chip when a
+non-current season is selected.
+
+## v1.8.34 filter-bypass audit (all surfaces)
+
+Follow-up to the v1.8.33 anime-hub fix, checking every other surface
+for the same pattern (custom lists that skip the Not Interested
+exclusion Grid/Carousel apply): anime-hub Continue Watching,
+watch-page More Like This, Related Works, character-modal
+appearances and the person/studio works count now hide Not
+Interested at render. Search grid mode was the inverse bug — it hid
+Not Interested titles even while searching (list mode and the count
+included them), so un-hiding via search only worked in list mode.
+Home/hero, Discover browse, Library, Details More Like This and
+Continue Watching elsewhere already filtered via Grid/Carousel/card.

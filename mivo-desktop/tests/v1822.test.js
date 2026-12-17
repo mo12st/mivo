@@ -25,11 +25,11 @@ test("stream redirect cap lives in proxy_fetch_h, not fetch_page_once", () => {
     'return Err("too many stream redirects".to_string());'), proxy);
 });
 
-test("version is 1.8.32 everywhere", () => {
-  assert.strictEqual(JSON.parse(read("package.json")).version, "1.8.32");
-  assert.ok(read("src-tauri/Cargo.toml").includes('version = "1.8.32"'));
+test("version is 1.8.34 everywhere", () => {
+  assert.strictEqual(JSON.parse(read("package.json")).version, "1.8.34");
+  assert.ok(read("src-tauri/Cargo.toml").includes('version = "1.8.34"'));
   assert.strictEqual(
-    JSON.parse(read("src-tauri/tauri.conf.json")).version, "1.8.32");
+    JSON.parse(read("src-tauri/tauri.conf.json")).version, "1.8.34");
   assert.ok(read("src-tauri/Cargo.lock").includes(
-    'name = "mivo-desktop"\nversion = "1.8.32"'));
+    'name = "mivo-desktop"\nversion = "1.8.34"'));
 });
