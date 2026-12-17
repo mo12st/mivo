@@ -8790,6 +8790,174 @@ const { rankCandidates: rankCandidatesWith } = window.MivoRanking.createRanking(
 });
 const rankCandidates = (list, preferred = "", ctx = null) =>
   rankCandidatesWith(list, preferred, ctx, settings.dubLang);
+// v1.8.45: a real dub search for the title being played.
+// The dub queries used to ride at the END of each provider's background
+// query list, where a provider that had already opened five pages never
+// reached them, and the hunt stops its foreground at the first stream -
+// so a title's dubs were only ever found by luck and the player's
+// Audio/Dubbing list could offer nothing but the original. This is its
+// own bounded pass: its own query list (ORCH.dubQueries), its own
+// provider and plugin budget, its own deadline, and it waits for the
+// same buffer cushion the enrichment gate uses so it never competes with
+// the stream that is playing. A late find publishes into the cache and
+// the open panel, so the dub appears without a restart.
+const dubHunts = new Map(); // workKey -> { promise, run }
+let refreshAudioPanel = null; // set by the player: repaints Audio/Dubbing
+function huntDubs(item, episode, opts = {}) {
+  if (!invoke || !item?.id || !allowedContent(item)) return Promise.resolve([]);
+  const key = workKey(item, episode);
+  const existing = dubHunts.get(key);
+  if (existing) return existing.promise;
+  const lang = opts.lang || (settings.dubLang !== "original" ? settings.dubLang : "ar");
+  const run = { startedAt: Date.now(), abandoned: false, found: 0, lang,
+    queries: ORCH?.dubQueries
+      ? ORCH.dubQueries({ title: item.title, lang })
+      : [`${item.title} مدبلج`] };
+  const promise = (async () => {
+    const cap = Math.max(15000, Math.min(45000, settings.sourceTimeoutSec * 4000));
+    const deadline = run.startedAt + cap;
+    const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+    const out = [], seen = new Set();
+    const over = () => run.abandoned || Date.now() > deadline;
+    // Same rule as the enrichment gate: while the stream that is
+    // playing has no real buffer, the dub pass waits instead of
+    // taking the line.
+    const cushionWait = async () => {
+      while (!over() && !playbackBufferCushion()) await sleep(400);
+    };
+    const push = (c) => {
+      if (!c || !isPlayable(c)) return;
+      const u = candidateRaw(c).url || c.url;
+      if (!u || seen.has(u)) return;
+      seen.add(u); out.push(c);
+    };
+    const collectLinks = async (links, label, sourceLang) => {
+      let embeds = 0;
+      for (const l of links || []) {
+        if (l.kind !== "embed") {
+          push(directCandidate(l, { native: true, label, source: label,
+            title: item.title, order: 2, sourceLang }));
+          continue;
+        }
+        if (embeds++ >= 4 || over()) continue; // bounded extraction
+        await cushionWait();
+        if (over()) return;
+        try {
+          const direct = await withTimeout(invoke("extract_stream",
+            { url: l.url, provider: label }),
+            Math.min(9000, Math.max(5000, settings.sourceTimeoutSec * 2200)));
+          for (const d of (direct || []).filter((x) => x.kind !== "embed"))
+            push(directCandidate(d, { native: true, label, source: label,
+              title: item.title, order: 2, sourceLang }));
+        } catch { /* this embed contributes nothing */ }
+      }
+    };
+    const target = huntTargetOf(item, episode);
+    // A dub search looks where dubs live: providers in the dub's own
+    // language first (measured 2026-12-18: Akwam answers "Up مدبلج" in
+    // 7.0s with 24 dub-marked rows), then the rest by name fit.
+    const dubProviders = NATIVE_PROVIDERS
+      .filter((x) => allowedPlugin(x) && providerEnabled(x.internalName)
+        && extState()[x.internalName] !== false)
+      .sort((a, b) => ((b.language === lang) - (a.language === lang))
+        || (serverNameScore(b.name, { item, episode })
+          - serverNameScore(a.name, { item, episode })))
+      .slice(0, 6);
+    for (const prov of dubProviders) {
+      if (over() || out.length >= 4) break;
+      for (const q of run.queries) {
+        if (over() || out.length >= 4) break;
+        await cushionWait();
+        if (over()) break;
+        let results = null;
+        try { results = await withTimeout(invoke("provider_search",
+          { provider: prov.internalName, query: q }),
+          Math.min(9000, Math.max(4000, settings.sourceTimeoutSec * 1200))); } catch { /* none */ }
+        const picks = (visibleCandidates(results || [])).map((r) => ({
+          r, score: ORCH?.resultMatchScore
+            ? ORCH.resultMatchScore([item.title], [r.title,
+                ORCH?.resultSlugTitle ? ORCH.resultSlugTitle(r.url) : ""],
+              { year: item.year, season: target.season,
+                episode: episode?.episode ?? null })
+            : 1 })).filter((x) => x.score >= 4)
+          .sort((a, b) => b.score - a.score).slice(0, 2);
+        for (const pick of picks) {
+          if (over()) break;
+          await cushionWait();
+          if (over()) break;
+          let links = null;
+          try { links = await withTimeout(invoke("provider_links",
+            { provider: prov.internalName, url: pick.r.url,
+              season: target.season, episode: episode?.episode ?? null,
+              altEpisode: target.altEpisodes[0] ?? null }),
+            Math.min(9000, Math.max(5000, settings.sourceTimeoutSec * 2200))); } catch { /* none */ }
+          await collectLinks(links, prov.name, prov.language);
+        }
+      }
+    }
+    // Arabic dubs mostly live in the repository plugins, so they get a
+    // small explicit budget too - only when the curated lanes found
+    // nothing, and only real domains.
+    if (!out.length && !over()) {
+      const plan = ORCH?.planExtensionHunt
+        ? ORCH.planExtensionHunt(engineExtensions(item), domainHealth(), {})
+        : { run: engineExtensions(item) };
+      const exts = (plan.run || []).filter((x) => x.domain).slice(0, 8);
+      for (const ext of exts) {
+        if (over() || out.length) break;
+        for (const q of run.queries.slice(0, 2)) {
+          if (over() || out.length) break;
+          await cushionWait();
+          if (over()) break;
+          let results = null;
+          try { results = await withTimeout(invoke("provider_search_ext",
+            { internal: ext.internalName, iconUrl: ext.iconUrl || null,
+              domain: ext.domain, query: q }),
+            Math.min(8000, Math.max(3500, settings.sourceTimeoutSec * 1000))); } catch { /* none */ }
+          for (const pick of (results || []).slice(0, 2)) {
+            if (over()) break;
+            let links = null;
+            try { links = await withTimeout(invoke("provider_links_ext",
+              { internal: ext.internalName, url: pick.url,
+                season: target.season, episode: episode?.episode ?? null,
+                altEpisode: target.altEpisodes[0] ?? null }),
+              Math.min(9000, Math.max(5000, settings.sourceTimeoutSec * 2200))); } catch { /* none */ }
+            await collectLinks(links, ext.name, ext.language);
+          }
+        }
+      }
+    }
+    // Only dubs are useful here: the original was already found by the
+    // hunt, and re-finding it must not be published as a dub result.
+    const dubs = out.filter((c) => audioKind(c) !== "original");
+    run.found = dubs.length;
+    if (dubs.length) publishDubs(item, episode, dubs);
+    phaseLog(`dub-hunt lang=${run.lang} queries=${run.queries.length}`
+      + ` ms=${Date.now() - run.startedAt} found=${dubs.length}`);
+    return dubs;
+  })().catch(() => []).finally(() => { dubHunts.delete(key); });
+  dubHunts.set(key, { promise, run });
+  return promise;
+}
+// A dub found late is merged into the same candidate list the player is
+// already using, persisted, and painted - no restart, no second list.
+function publishDubs(item, episode, dubs) {
+  const key = workKey(item, episode);
+  const cur = candidateCache.get(key);
+  const merged = rankCandidates(
+    visibleCandidates([...(cur?.candidates || []), ...dubs]),
+    rememberedSource(item, episode), { item, episode });
+  candidateCache.set(key, { candidates: merged, run: cur?.run, at: Date.now() });
+  persistCandidates(key, merged);
+  if (playCtx && workKey(playCtx.item, playCtx.episode) === key) {
+    const curUrl = playCtx.candidates[playCtx.idx]?.url;
+    playCtx.candidates = merged;
+    const ni = merged.findIndex((c) => c.url === curUrl);
+    if (ni >= 0) playCtx.idx = ni;
+  }
+  refreshCandidateSheet();
+  refreshAudioPanel?.();
+}
 // Per-source status for the current/last Play run, so the Sources
 // sheet can show every plugin that was considered and what happened.
 let lastSourceRun = null;
@@ -12417,6 +12585,21 @@ function renderVideoPlayer(item, url, opts = {}) {
           chooseQuality(b.dataset.quality); });
     }
   }
+  // v1.8.45: the dub pass, started once per playback when the list has
+  // no dub to offer, and available as an explicit action afterwards.
+  let dubPass = null, dubAutoTried = false;
+  const startDubPass = (force = false) => {
+    if (dubPass?.running) return dubPass.promise;
+    if (!playCtx?.item) return Promise.resolve([]);
+    dubPass = { running: true, found: 0 };
+    dubPass.promise = huntDubs(playCtx.item, playCtx.episode, { force })
+      .then((dubs) => { dubPass = { running: false, found: (dubs || []).length }; })
+      .catch(() => { dubPass = { running: false, found: 0 }; })
+      .finally(() => { paintAudio(); });
+    paintAudio();
+    return dubPass.promise;
+  };
+  refreshAudioPanel = () => { try { paintAudio(); } catch { /* panel gone */ } };
   function paintAudio() {
     const box = $("#p-audioopts");
     if (!box) return;
@@ -12444,6 +12627,12 @@ function renderVideoPlayer(item, url, opts = {}) {
         <span>${dubLabel(kind)}</span>${tag ? `<small>${tag}</small>` : ""}
         ${kind === cur ? ic("check") : ""}</button>`;
     }).join("")
+      + (kinds.length === 1 && !dubPass?.running
+        ? `<button class="asopt" data-a="dubsearch"><span>${t("dubSearch")}</span><small>${t("dubSearchHint")}</small></button>`
+        : "")
+      + (dubPass?.running ? `<p class="src-note">${t("dubSearching")}</p>` : "")
+      + (dubPass && !dubPass.running && !dubPass.found
+        ? `<p class="src-note">${t("dubNone")}</p>` : "")
       + (pendingDub && pendingDub !== cur
         ? `<p class="src-note">${t("searchingDub")}</p>` : "")
       + (searching && !pendingDub
@@ -12451,10 +12640,19 @@ function renderVideoPlayer(item, url, opts = {}) {
     const acur = $("#p-audio-cur");
     if (acur) acur.textContent = dubLabel(cur);
     box.querySelectorAll("[data-dub]").forEach((b) => b.onclick = () => chooseDub(b.dataset.dub));
+    const dsearch = box.querySelector('[data-a="dubsearch"]');
+    if (dsearch) dsearch.onclick = () => startDubPass(true);
     box.querySelectorAll("[data-atrack]").forEach((b) => b.onclick = () => {
       if (hls) { hls.audioTrack = parseInt(b.dataset.atrack, 10); paintAudio(); }
     });
     paintState();
+    // Nothing to offer but the original: look for dubs in the
+    // background, once, well after the first frame (the pass itself
+    // waits for the buffer cushion before every request).
+    if (kinds.length === 1 && !dubAutoTried && !dubPass) {
+      dubAutoTried = true;
+      setTimeout(() => { if (playCtx?.item && !dubPass) startDubPass(); }, 2500);
+    }
   }
   function paintSubs() {
     const box = $("#p-subopts");
