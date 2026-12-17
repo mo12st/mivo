@@ -960,6 +960,33 @@ pub struct ProviderStream {
     #[serde(default, skip_serializing_if = "Option::is_none",
         rename = "sessionId")]
     pub session_id: Option<String>,
+    /// Audio variant the extractor actually resolved (v1.8.36):
+    /// HiAnime sub/dub embeds name it in the embed URL, but the
+    /// direct CDN stream does not, so without this tag a dub
+    /// candidate read as "original" and never reached the panel.
+    #[serde(default, skip_serializing_if = "Option::is_none",
+        rename = "audioLang")]
+    pub audio_lang: Option<String>,
+}
+
+/// Dub kind named by an embed URL path (…/stream/mal/9253/5/dub).
+/// HiAnime's dub servers are the English dub; a bare /dub on an
+/// unknown host still proves a dub exists, tagged "dub" so the
+/// frontend can resolve it against the provider language.
+fn dub_kind_of_embed(url: &str) -> Option<String> {
+    let lower = url.to_ascii_lowercase();
+    let path = lower.split("://").nth(1).unwrap_or(&lower);
+    let segs: Vec<&str> = path.split(|c: char| !c.is_ascii_alphanumeric())
+        .filter(|t| !t.is_empty()).collect();
+    if !segs.contains(&"dub") && !segs.contains(&"dubbed") {
+        return None;
+    }
+    if lower.contains("zokoanime") || lower.contains("megaplay")
+        || lower.contains("hianime") {
+        Some("en".to_string())
+    } else {
+        Some("dub".to_string())
+    }
 }
 
 /// Same allowlist as orchestrator.js sanitizeStreamHeaders,
@@ -2425,6 +2452,7 @@ fn extract_streams(html: &str, base: &str, internal: &str) -> Vec<ProviderStream
                     referer: None,
                     headers: Default::default(),
                     session_id: session_id_for_provider(internal),
+        audio_lang: None,
                 });
             }
         }
@@ -2802,6 +2830,7 @@ fn resolve_embed<'a>(
                             referer: Some(url.to_string()),
                             headers: Default::default(),
                             session_id: session_id_for_provider(internal),
+        audio_lang: None,
                         });
                     } else if v.starts_with("http") {
                         let mut sub = resolve_embed(&v, internal, Some(url), depth + 1, visited).await;
@@ -3237,6 +3266,7 @@ fn direct_stream(internal: &str, name: &str, url: String,
              referer.split('/').take(3).collect::<Vec<_>>().join("/")),
         ])),
         session_id: session_id_for_provider(internal),
+        audio_lang: None,
     }
 }
 
@@ -3375,9 +3405,20 @@ fn direct_media_kind(url: &str) -> Option<&'static str> {
 
 async fn load_extractor(url: &str, internal: &str,
                         referer: Option<&str>) -> Vec<ProviderStream> {
+    let dub_kind = dub_kind_of_embed(url);
+    let tag = |mut found: Vec<ProviderStream>| {
+        if let Some(kind) = &dub_kind {
+            for st in &mut found {
+                if st.audio_lang.is_none() {
+                    st.audio_lang = Some(kind.clone());
+                }
+            }
+        }
+        found
+    };
     if direct_media_kind(url).is_some() {
-        return vec![direct_stream(internal, "Direct", url.to_string(),
-            None, referer.unwrap_or(url))];
+        return tag(vec![direct_stream(internal, "Direct", url.to_string(),
+            None, referer.unwrap_or(url))]);
     }
     if let Some(spec) = extractor_for(url) {
         let found = match spec.name {
@@ -3387,7 +3428,7 @@ async fn load_extractor(url: &str, internal: &str,
             _ => Vec::new(),
         };
         if !found.is_empty() {
-            return found;
+            return tag(found);
         }
         // Registered host but specialized flow found nothing: the
         // generic miner still gets its chance (packed scripts,
@@ -3395,8 +3436,8 @@ async fn load_extractor(url: &str, internal: &str,
         let _ = spec.requires_referer;
     }
     let mut visited = std::collections::HashSet::new();
-    resolve_embed(url, internal, referer, 0, &mut visited).await
-        .into_iter().filter(|s| s.kind == "direct").collect()
+    tag(resolve_embed(url, internal, referer, 0, &mut visited).await
+        .into_iter().filter(|s| s.kind == "direct").collect())
 }
 
 #[tauri::command]
@@ -3739,6 +3780,7 @@ fn zoko_streams(html: &str, page_url: &str, internal: &str) -> Vec<ProviderStrea
                     referer: Some(page_url.to_string()),
                     headers: Default::default(),
                     session_id: session_id_for_provider(internal),
+        audio_lang: None,
                 });
             }
         }
@@ -3828,17 +3870,31 @@ async fn hianime_embeds(page_url: &str, episode: Option<i64>, internal: &str) ->
         if let Some(hash) = attr_of(&body[start..seg_end], "data-hash") {
             if let Some(url) = b64_decode(&hash) {
                 let url = unescape_js(url.trim());
-                if url.starts_with("http") && !out.contains(&url) {
+            if url.starts_with("http") && !out.contains(&url) {
                     out.push(url);
                 }
             }
         }
         pos = start + 10;
-        if pos >= body.len() || out.len() >= 8 {
+        if pos >= body.len() || out.len() >= 24 {
             break;
         }
     }
-    out
+    select_sub_dub_embeds(out)
+}
+
+/// Up to 4 sub + 4 dub embeds: document order is sub-block first,
+/// so a plain cap could keep eight sub servers and no dub at all
+/// even though the title has one (his screenshot: only Original).
+fn select_sub_dub_embeds(urls: Vec<String>) -> Vec<String> {
+    let (mut sub, mut dub): (Vec<String>, Vec<String>) = (Vec::new(), Vec::new());
+    for u in urls {
+        if dub_kind_of_embed(&u).is_some() { dub.push(u); } else { sub.push(u); }
+    }
+    sub.truncate(4);
+    dub.truncate(4);
+    sub.extend(dub);
+    sub
 }
 
 fn page_title_text(html: &str) -> String {
@@ -3989,10 +4045,15 @@ async fn generic_links(
                 let internal_owned = internal.to_string();
                 let page_owned = url.clone();
                 use futures::stream::{FuturesUnordered, StreamExt};
+                let mut dub_pending = targets.iter()
+                    .filter(|t| dub_kind_of_embed(t).is_some()).count();
                 let mut pending: FuturesUnordered<_> = targets.into_iter().map(|target| {
                     let internal = internal_owned.clone();
                     let page = page_owned.clone();
-                    async move { load_extractor(&target, &internal, Some(&page)).await }
+                    let is_dub = dub_kind_of_embed(&target).is_some();
+                    async move {
+                        (is_dub, load_extractor(&target, &internal, Some(&page)).await)
+                    }
                 }).collect();
                 // Direct stream already on the page: only a brief
                 // grace for extractor extras. Otherwise wait for
@@ -4011,10 +4072,15 @@ async fn generic_links(
                         break;
                     }
                     match tokio::time::timeout(wait, pending.next()).await {
-                        Ok(Some(found)) => {
+                        Ok(Some((was_dub, found))) => {
+                            if was_dub && dub_pending > 0 { dub_pending -= 1; }
                             if !found.is_empty() && grace_until.is_none() {
+                                // A dub server still extracting earns
+                                // up to 2.5s; otherwise the first
+                                // stream starts playback immediately.
+                                let grace = if dub_pending > 0 { 2500 } else { 200 };
                                 grace_until = Some(std::time::Instant::now()
-                                    + Duration::from_millis(200));
+                                    + Duration::from_millis(grace));
                             }
                             for d in found {
                                 if seen.insert(d.url.clone()) {
@@ -7809,6 +7875,25 @@ mod tests {
         assert!(out[0].url.contains("master.m3u8"));
         assert_eq!(out[0].kind, "direct");
         assert!(zoko_streams("<html>none</html>", "https://x/", "y").is_empty());
+    }
+
+    #[test]
+    fn dub_embeds_are_tagged_and_kept_inside_the_cap() {
+        assert_eq!(dub_kind_of_embed(
+            "https://zokoanime.video/stream/mal/9253/5/dub").as_deref(),
+            Some("en"));
+        assert_eq!(dub_kind_of_embed(
+            "https://megaplay.buzz/stream/s-2/123/sub"), None);
+        assert_eq!(dub_kind_of_embed(
+            "https://example.com/watch/dubbed/5").as_deref(), Some("dub"));
+        // Eight sub servers must not crowd the dub out of the cap.
+        let mut urls: Vec<String> = (0..8)
+            .map(|i| format!("https://zokoanime.video/stream/mal/1/1/sub?{i}"))
+            .collect();
+        urls.push("https://zokoanime.video/stream/mal/1/1/dub".into());
+        let picked = select_sub_dub_embeds(urls);
+        assert_eq!(picked.len(), 5);
+        assert!(picked.iter().any(|u| u.ends_with("/dub")));
     }
 
     #[test]

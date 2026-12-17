@@ -2162,3 +2162,28 @@ whole), same-provider leftovers move behind other providers
 after a stall, first-frame discovery gate 20s. Proof is his
 next log: attempts should either reach first frame or fail with
 no stale `playing` right behind them.
+
+## v1.8.36 dub / subtitle / episode-art pass
+
+His screenshot: an AniList anime playing with only "Original
+audio", subtitles Off, red E4..E9 placeholders. Causes found in
+code: subtitle discovery required a tt id AniList works never
+carry, so no search ever ran for them; HiAnime dub embeds lost
+their variant in extraction (direct CDN URL has no /dub marker),
+the 8-server cap filled with sub servers first, and the 200ms
+extraction race grace dropped a still-extracting dub. Episode-art
+sources had no Cinemeta rows and TVMaze singlesearch 404'd long
+titles. Now: one deduped score-gated IMDb resolution shared by
+hero art, subtitle discovery and episode rows; `audioLang` tags
+the resolved variant end-to-end (Rust extractor -> candidate ->
+panel), sub/dub embeds are capped 4+4, a pending dub target earns
+a 2.5s extraction grace; automatic subtitles follow the user's
+chosen language exactly (off stays off, no silent substitution,
+carried tracks only when still the chosen language) and HLS
+subtitle renditions are listed/auto-picked; episode rows also
+come from Cinemeta (season mapped by year/count, honest-empty on
+no match) and TVMaze ranked search, with the art cache key
+versioned so stale partial rows do not block the new sources.
+Limits: a title with no resolvable IMDb id still gets no online
+subtitle search; a dub only appears when a server that really
+carries it is found and extracted — nothing is invented.

@@ -1802,6 +1802,10 @@ const directCandidate = (l, extra = {}) => ({
   headers: l.headers || null, sessionId: l.sessionId || null,
   kind: "direct",
   hls: /\.m3u8(\?|$)/i.test(l.url), quality: l.quality, name: l.name, referer: l.referer || null,
+  // v1.8.36: the extractor tags the audio variant it resolved
+  // (HiAnime sub/dub embeds); without this the dub candidate read
+  // as "original" and never appeared in the audio panel.
+  audioLang: l.audioLang || null,
   // Real track metadata when the provider supplies it; normalized
   // in rankedNow, never invented when absent.
   audioTracks: l.audioTracks || l.audio || null,
@@ -4528,6 +4532,18 @@ async function episodeRowsTvMaze(item) {
           + encodeURIComponent(q));
       } catch { show = null; }
       if (show?.id) break;
+      // singlesearch 404s on long/localized titles; the ranked
+      // search still finds the show, gated by the same score below.
+      try {
+        const hits = await malFetchJson("https://api.tvmaze.com/search/shows?q="
+          + encodeURIComponent(q));
+        const best = (hits || []).map((h) => h.show).filter((x) => x?.id)
+          .sort((a, b) => malTitleScore(item, [b.name],
+              parseInt(String(b.premiered || "").slice(0, 4), 10) || null, b.type)
+            - malTitleScore(item, [a.name],
+              parseInt(String(a.premiered || "").slice(0, 4), 10) || null, a.type))[0];
+        if (best) { show = best; break; }
+      } catch { /* keep trying the next title form */ }
     }
     const year = parseInt(String(show?.premiered || "").slice(0, 4), 10) || null;
     if (!show?.id || malTitleScore(item, [show.name], year, show.type) < 70)
@@ -4564,10 +4580,16 @@ async function episodeRowsTvMaze(item) {
       rating: typeof e.rating?.average === "number" ? e.rating.average : null,
       runtime: e.runtime ? e.runtime + " min" : null }));
 }
+async function episodeRowsCinemeta(item) {
+  const tt = await resolveImdbId(item);
+  if (!tt || !ORCH?.cinemetaEpisodeRows) return [];
+  const det = await catalogDetails({ id: tt, mediaType: "series" });
+  return ORCH.cinemetaEpisodeRows(det?.episodes || [], item);
+}
 async function loadEpisodeArt(item = currentItem) {
   if (!item?.episodes?.length || !ORCH?.episodeArtNeeds) return;
   if (!ORCH.episodeArtNeeds(item.episodes, item).needed) return;
-  const key = normHistId(item.id) + "|" + item.episodes.length + "|"
+  const key = "v2|" + normHistId(item.id) + "|" + item.episodes.length + "|"
     + [...new Set(item.episodes.map((e) => e.season))].join(",");
   if (episodeArtTried.has(key)) return;
   episodeArtTried.add(key);
@@ -4577,11 +4599,12 @@ async function loadEpisodeArt(item = currentItem) {
   if (hit?.rows?.length && Date.now() - hit.at < 7 * 86400000) rows = hit.rows;
   else {
     const settled = await Promise.allSettled([
-      episodeRowsAniList(item), episodeRowsJikan(item), episodeRowsTvMaze(item)]);
-    // Merge priority: TVMaze < Jikan < AniList, so an AniList
-    // streaming thumbnail/title wins while Jikan/TVMaze still fill
-    // aired/score/summary gaps AniList does not carry.
-    rows = [settled[2], settled[1], settled[0]]
+      episodeRowsAniList(item), episodeRowsJikan(item),
+      episodeRowsTvMaze(item), episodeRowsCinemeta(item)]);
+    // Merge priority: Cinemeta < TVMaze < Jikan < AniList, so an
+    // AniList streaming thumbnail/title wins while the others
+    // fill aired/score/summary/still gaps it does not carry.
+    rows = [settled[3], settled[2], settled[1], settled[0]]
       .flatMap((r) => r.status === "fulfilled" ? r.value : []);
     if (rows.length) {
       const next = { ...cache, [key]: { at: Date.now(), rows } };
@@ -4877,7 +4900,15 @@ async function similarFor(item) {
 const imdbIdOf = (item) => {
   const raw = String(item?.imdb_id || item?.canonicalId || item?.id || "");
   const m = raw.match(/(?:^|:)tt\d+$/);
-  return m ? m[0].replace(/^:/, "") : null;
+  if (m) return m[0].replace(/^:/, "");
+  if (String(item?.id || "").startsWith("anilist:")) {
+    try {
+      const hit = JSON.parse(localStorage.getItem("mivo-imdb-art-v1")
+        || "{}")[item.id];
+      if (/^tt\d+$/.test(String(hit?.tt || ""))) return hit.tt;
+    } catch { /* cache is best-effort */ }
+  }
+  return null;
 };
 const imdbUrlOf = (item) => {
   const id = imdbIdOf(item);
@@ -6215,14 +6246,24 @@ const _imdbArtCache = () => {
   try { return JSON.parse(localStorage.getItem("mivo-imdb-art-v1") || "{}"); }
   catch { return {}; }
 };
-function resolveImdbForArt(item) {
-  if (!item || !String(item.id || "").startsWith("anilist:")) return;
-  if (/tt\d+/.test(String(item.imdb_id || ""))) return;
+// v1.8.36: subtitle discovery and episode-art rows need the same
+// resolved IMDb id the hero art uses — AniList works used to get
+// NO subtitle search at all because discovery required a tt id
+// the item never carried. One deduped promise per work.
+const _imdbResolveInflight = new Map();
+function resolveImdbId(item) {
+  const known = imdbIdOf(item);
+  if (known) return Promise.resolve(known);
+  if (!item || !String(item.id || "").startsWith("anilist:"))
+    return Promise.resolve(null);
   const cache = _imdbArtCache();
   const hit = cache[item.id];
-  if (hit?.tt) { item.imdb_id = hit.tt; return; }
-  if (hit && Date.now() - (hit.at || 0) < 7 * 86400e3) return;
-  (async () => {
+  if (hit?.tt) { item.imdb_id = hit.tt; return Promise.resolve(hit.tt); }
+  if (hit && Date.now() - (hit.at || 0) < 7 * 86400e3)
+    return Promise.resolve(null);
+  if (_imdbResolveInflight.has(item.id))
+    return _imdbResolveInflight.get(item.id);
+  const promise = (async () => {
     let tt = null;
     const titles = [...new Set([item.title, item.romajiTitle].filter(Boolean))];
     for (const q of titles) {
@@ -6245,15 +6286,21 @@ function resolveImdbForArt(item) {
       if (keys.length > 300) for (const k of keys.slice(0, keys.length - 300)) delete next[k];
       localStorage.setItem("mivo-imdb-art-v1", JSON.stringify(next));
     } catch { /* cache is best-effort */ }
-    if (!tt) return;
+    if (!tt) return null;
     item.imdb_id = tt;
     if (currentItem?.id === item.id) {
       currentItem.imdb_id = tt;
       const box = $(".dback-in");
       if (box && view === "details") { box.innerHTML = bannerArt(currentItem); scheduleArtwork(box); }
     }
-  })().catch(() => {});
+    return tt;
+  })().catch(() => null).finally(() => {
+    _imdbResolveInflight.delete(item.id);
+  });
+  _imdbResolveInflight.set(item.id, promise);
+  return promise;
 }
+function resolveImdbForArt(item) { resolveImdbId(item); }
 let detailsPlayTarget = null, seasonPlayTarget = null;
 async function vDetails(id, mediaType) {
   let item = byId(id);
@@ -9530,12 +9577,15 @@ function discoverSubtitles(item, episode, onUpdate, opts = {}) {
     .filter((l) => l && l !== "off" && LANGS.some((x) => x[0] === l));
   const rest = LANGS.map((l) => l[0]).filter((l) => !priority.includes(l));
   let expanded = false;
+  let subImdbId = imdbIdOf(item);
   const runLangs = async (order) => {
+    if (!subImdbId) subImdbId = await resolveImdbId(item);
+    if (!subImdbId) return;
     for (let i = 0; i < order.length; i += 4) {
       await Promise.all(order.slice(i, i + 4).map(async (lang) => {
         try {
           let subs = await invoke("search_subtitles_free", {
-            imdbId: item.id, season: episode?.season ?? null,
+            imdbId: subImdbId, season: episode?.season ?? null,
             episode: episode?.episode ?? null, language: lang,
           }).catch(() => []);
           if (!subs?.length && settings.osApiKey)
@@ -9564,7 +9614,10 @@ function discoverSubtitles(item, episode, onUpdate, opts = {}) {
     return entry.promise;
   };
   entry.promise = (async () => {
-    if (!invoke || !/^tt\d+$/.test(item.id)) {
+    // AniList works carry no tt id: resolve it (score-gated,
+    // cached) instead of declaring "no subtitles" unsearched.
+    if (!subImdbId) subImdbId = await resolveImdbId(item);
+    if (!invoke || !subImdbId) {
       entry.state = "done"; notify(); return entry;
     }
     await runLangs(priority);
@@ -9877,6 +9930,9 @@ async function collectCandidatesInner(item, episode, run, opts = {}) {
     if (candidateExpired(c)) return; // never queue a dead signed URL
     c.contentId = ORCH?.canonicalEpisodeId
       ? ORCH.canonicalEpisodeId(item, episode) : c.contentId;
+    if (c.audioLang === "dub")
+      c.audioLang = c.sourceLang && c.sourceLang !== "original"
+        ? c.sourceLang : "en";
     if (!c.audioLang) c.audioLang = audioKind(c);
     const identity = ORCH?.sourceIdentity ? ORCH.sourceIdentity(c) : c.url;
     const prevIdx = outIndex.get(identity);
@@ -10039,7 +10095,9 @@ async function collectCandidatesInner(item, episode, run, opts = {}) {
         for (const l of direct)
           pushOut(directCandidate(l, { native: cand.native, label: cand.label,
             source: cand.source, title: cand.title, order: Math.max(0, (cand.order ?? 2) - 1),
-            sourceLang: cand.sourceLang }));
+            sourceLang: cand.sourceLang,
+            audioLang: l.audioLang || (ORCH?.dubKindFromEmbedUrl
+              ? ORCH.dubKindFromEmbedUrl(cand.url, cand.sourceLang) : null) }));
       } finally { extractionPending--; }
     })().catch(() => {}));
   };
@@ -12761,7 +12819,14 @@ function renderVideoPlayer(item, url, opts = {}) {
       ...LANGS.map(l=>l[0]).filter((l) => subProbe.hits[l]?.length)
         .map((l) => ({ lang: l, label: langShort(l), count: subProbe.hits[l].length }))];
     const cur = loadedSubLang || "off";
-    box.innerHTML = optsList.map((o) =>
+    const hlsTracks = (typeof hls !== "undefined"
+        && hls?.subtitleTracks?.length)
+      ? hls.subtitleTracks.map((tr, i) =>
+          `<button class="asopt ${hls.subtitleTrack === i ? "on" : ""}" data-strack="${i}">
+            <span>${esc(tr.name || tr.lang || ("Subtitles " + (i + 1)))}</span><small>HLS</small>
+            ${hls.subtitleTrack === i ? ic("check") : ""}</button>`).join("")
+      : "";
+    box.innerHTML = hlsTracks + optsList.map((o) =>
       `<button class="asopt ${o.lang === cur ? "on" : ""}" data-sub="${o.lang}">
         <span>${o.label}</span>${o.count ? `<small>${o.count}</small>` : ""}
         ${o.lang === cur ? ic("check") : ""}</button>`).join("")
@@ -12770,6 +12835,14 @@ function renderVideoPlayer(item, url, opts = {}) {
         : subProbe.state === "done" && optsList.length === 1
           ? `<p class="src-note">${t("subNone")}</p>` : "");
     box.querySelectorAll("[data-sub]").forEach((b) => b.onclick = () => chooseSub(b.dataset.sub));
+    box.querySelectorAll("[data-strack]").forEach((b) => b.onclick = () => {
+      if (!hls) return;
+      const i = parseInt(b.dataset.strack, 10);
+      hls.subtitleTrack = i;
+      const code = String(hls.subtitleTracks[i]?.lang || "").slice(0, 2);
+      if (code) { settings.subLang = code; saveSettings(); loadedSubLang = code; }
+      paintSubs();
+    });
     const scur = $("#p-sub-cur");
     if (scur) scur.textContent = cur === "off" ? t("subOff") : langShort(cur);
     const styleBox = $("#p-substyle");
@@ -12828,6 +12901,7 @@ function renderVideoPlayer(item, url, opts = {}) {
     subLoadGen++; subLoadingLang = null; // cancel any in-flight load
     if (lang === "off") {
       loadedSubLang = null;
+      if (hls) hls.subtitleTrack = -1;
       for (const tr of video.textTracks) tr.mode = "disabled";
       paintSubs();
       return;
@@ -12848,9 +12922,22 @@ function renderVideoPlayer(item, url, opts = {}) {
   // does not repeat the probe Details already ran.
   async function probeSubs() {
     const maybeAutoLoad = () => {
-      if (settings.subLang !== "off" && !loadedSubLang
-          && subProbe.hits[settings.subLang]?.length)
-        loadSub(settings.subLang);
+      const want = ORCH?.autoSubtitleLang
+        ? ORCH.autoSubtitleLang(settings.subLang, subProbe.hits)
+        : (settings.subLang !== "off"
+            && subProbe.hits[settings.subLang]?.length
+            ? settings.subLang : null);
+      if (want && !loadedSubLang) loadSub(want);
+      else if (!loadedSubLang && settings.subLang !== "off"
+          && hls?.subtitleTracks?.length) {
+        const i = hls.subtitleTracks.findIndex((tr) =>
+          String(tr.lang || "").toLowerCase().startsWith(settings.subLang));
+        if (i >= 0) {
+          hls.subtitleTrack = i;
+          loadedSubLang = settings.subLang;
+          paintSubs();
+        }
+      }
     };
     const entry = discoverSubtitles(item, opts.episode, (e) => {
       subProbe.hits = e.hits; subProbe.state = e.state;
@@ -12863,7 +12950,10 @@ function renderVideoPlayer(item, url, opts = {}) {
     paintSubs(); maybeAutoLoad();
   }
   // Carried subtitle from the previous server: instant, no re-search.
-  if (opts.subCarry?.vtt && settings.subLang !== "off")
+  // A carried track only reappears when it is still the language
+  // the user chose; a different choice loads its own track.
+  if (opts.subCarry?.vtt && settings.subLang !== "off"
+      && opts.subCarry.lang === settings.subLang)
     addSubTrack(opts.subCarry.vtt, opts.subCarry.lang);
   // Subtitle probing (~60 language searches) also waits for first
   // frame; carried subtitles above are already instant.

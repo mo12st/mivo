@@ -4150,6 +4150,68 @@
   }
 
 
+  /* ---- v1.8.36 dub / subtitle / episode-art helpers (pure) ---- */
+  // Automatic subtitles follow the user's own choice exactly:
+  // "off" stays off, the chosen language auto-loads when a real
+  // hit exists, and a missing chosen language never silently
+  // substitutes another one (the panel still offers what exists).
+  function autoSubtitleLang(choice, hits) {
+    const want = String(choice || "ar").toLowerCase();
+    if (!want || want === "off") return null;
+    return hits && Array.isArray(hits[want]) && hits[want].length
+      ? want : null;
+  }
+  // Anime embed URLs name their audio variant in the path
+  // (…/stream/mal/9253/5/dub, …/stream/s-2/123/sub). The direct
+  // CDN stream extraction returns carries no such marker, so the
+  // kind must be read from the embed before it is lost. HiAnime's
+  // dub servers are the English dub; an unknown host's bare /dub
+  // only proves "a dub", so the provider's language decides.
+  function dubKindFromEmbedUrl(url, sourceLang) {
+    let path = "";
+    try { const u = new URL(String(url || ""));
+      path = (u.hostname + u.pathname + u.search + u.hash).toLowerCase();
+    } catch { path = String(url || "").toLowerCase(); }
+    const seg = path.split(/[^a-z0-9]+/).filter(Boolean);
+    if (!seg.includes("dub") && !seg.includes("dubbed")) return null;
+    if (/zokoanime|megaplay|hianime/.test(path)) return "en";
+    const lang = String(sourceLang || "").toLowerCase();
+    return lang && lang !== "original" ? lang : "en";
+  }
+  // Cinemeta episode rows for an AniList work (resolved IMDb id):
+  // a single-cour AniList list maps onto the Cinemeta season whose
+  // premiere year or episode count matches, mirroring the TVMaze
+  // guard — no match stays honest-empty instead of wrong stills.
+  function cinemetaEpisodeRows(episodes, item = {}) {
+    const rows = (Array.isArray(episodes) ? episodes : [])
+      .filter((e) => +e?.episode >= 1 && +e?.season >= 1);
+    if (!rows.length) return [];
+    const seasons = [...new Set(rows.map((e) => +e.season))];
+    const single = [...new Set((item.episodes || [])
+      .map((e) => +e.season))].length === 1;
+    let mapSeason = null;
+    if (single && seasons.length > 1) {
+      const wantYear = parseInt(String(item.year || "").slice(0, 4), 10);
+      const wantCount = (item.episodes || []).length;
+      mapSeason = seasons.find((s) => rows.some((e) => +e.season === s
+          && parseInt(String(e.released || "").slice(0, 4), 10) === wantYear))
+        || seasons.find((s) => rows.filter((e) => +e.season === s).length
+            === wantCount)
+        || null;
+      if (!mapSeason) return [];
+    } else if (single && seasons.length === 1) mapSeason = seasons[0];
+    return rows
+      .filter((e) => mapSeason == null || +e.season === mapSeason)
+      .map((e) => ({ season: mapSeason == null ? +e.season : 1,
+        episode: +e.episode,
+        name: e.name && !genericEpisodeName(e.name, +e.episode)
+          ? e.name : null,
+        overview: e.overview || null,
+        thumbnail_url: e.thumbnail_url || null,
+        released: e.released || null,
+        rating: +e.rating > 0 ? +e.rating : null }));
+  }
+
   /* ---- v1.8.23 UI report helpers (pure) ---- */
   // First-run welcome shows only for a genuinely fresh install:
   // an existing settings blob means an existing user, who must
@@ -4236,5 +4298,6 @@
     repositoryBackoffMs, repositoryHealth, aggregateExtensions,
     THEMES, THEME_FONTS, themeById, validateTheme,
     resolveTheme, contrastRatio, shadeHex,
-    shouldShowWelcome, runtimeLabelFor };
+    shouldShowWelcome, runtimeLabelFor,
+    autoSubtitleLang, dubKindFromEmbedUrl, cinemetaEpisodeRows };
 });
