@@ -66,10 +66,10 @@ jobs:
           echo "tag=v$V" >> "$GITHUB_OUTPUT"
 
       - name: Publish release
-        # Publishing is deliberately on demand only. A push to main builds and
-        # uploads the artifact but publishes nothing, so several merges cannot
-        # ship several releases; one dispatch publishes one release.
-        if: github.event_name == 'workflow_dispatch' && inputs.publish == true
+        # A push to main publishes, and so does a manual dispatch with
+        # publish=true. The step skips a version whose release already carries
+        # an installer, so a rebuild can never overwrite what shipped.
+        if: github.ref == 'refs/heads/main' || inputs.publish == true
         shell: bash
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -94,7 +94,15 @@ jobs:
             echo "not main: this release stays a draft"
           fi
           if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
-            echo "release $TAG already exists: replacing its installers"
+            HAVE_EXE="$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" \
+              --json assets -q '[.assets[]|select(.name|endswith(".exe"))]|length')"
+            if [ "$HAVE_EXE" != "0" ]; then
+              echo "release $TAG already carries an installer; leaving it alone"
+              gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json tagName,assets \
+                -q '.tagName, (.assets[] | "\(.name) \(.size) bytes")'
+              exit 0
+            fi
+            echo "release $TAG exists without an installer: adding one"
             gh release upload "$TAG" "${FILES[@]}" --repo "$GITHUB_REPOSITORY" --clobber
           else
             gh release create "$TAG" "${FILES[@]}" --repo "$GITHUB_REPOSITORY" $DRAFT \
