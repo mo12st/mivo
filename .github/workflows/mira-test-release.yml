@@ -40,11 +40,32 @@ jobs:
           printf '%s' "$MIRA_KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/mira.jks"
           echo "MIRA_KEYSTORE_PATH=$RUNNER_TEMP/mira.jks" >> "$GITHUB_ENV"
 
+      - name: Check the account keys
+        env:
+          SIMKL_CLIENT_ID: ${{ secrets.SIMKL_CLIENT_ID }}
+          MAL_KEY: ${{ secrets.MAL_KEY }}
+          ANILIST_KEY: ${{ secrets.ANILIST_KEY }}
+          MDL_API_KEY: ${{ secrets.MDL_API_KEY }}
+          TRAKT_CLIENT_ID: ${{ secrets.TRAKT_CLIENT_ID }}
+        run: |
+          missing=""
+          for name in SIMKL_CLIENT_ID MAL_KEY ANILIST_KEY MDL_API_KEY TRAKT_CLIENT_ID; do
+            if [ -z "${!name}" ]; then missing="$missing $name"; fi
+          done
+          if [ -n "$missing" ]; then
+            echo "::warning title=Account keys missing::This APK has no account keys for:$missing. Accounts sync will refuse those logins. Add them as repository secrets."
+          fi
+
       - name: Build debug APK
         env:
           SIGNING_STORE_PASSWORD: ${{ secrets.MIRA_STORE_PASSWORD }}
           SIGNING_KEY_ALIAS: ${{ secrets.MIRA_KEY_ALIAS }}
           SIGNING_KEY_PASSWORD: ${{ secrets.MIRA_KEY_PASSWORD }}
+          SIMKL_CLIENT_ID: ${{ secrets.SIMKL_CLIENT_ID }}
+          MAL_KEY: ${{ secrets.MAL_KEY }}
+          ANILIST_KEY: ${{ secrets.ANILIST_KEY }}
+          MDL_API_KEY: ${{ secrets.MDL_API_KEY }}
+          TRAKT_CLIENT_ID: ${{ secrets.TRAKT_CLIENT_ID }}
         run: ./gradlew :app:assemblePrereleaseDebug
 
       - name: Collect the APK and its checksum
