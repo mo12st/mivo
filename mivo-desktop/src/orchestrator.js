@@ -2087,6 +2087,10 @@
     const slow = Number.isFinite(down) && down > 0 && down < 2.5;
     const verySlow = Number.isFinite(down) && down > 0 && down < 1;
     if (!opts.alternatives) return opts.phase === "startup" ? 18000 : 22000;
+    // v1.8.53: a provider that already failed this session gets a
+    // short window, not another full one. His log spent 7s twice on
+    // the same TopCinema candidate at position 0 with no frame.
+    if (opts.repeated) return opts.phase === "startup" ? 2500 : 5000;
     if (opts.phase === "startup") {
       // v1.8.35: his Dec 17 log killed five attempts at exactly
       // ~4.0s; two then emitted `playing` 1-3s later as stale

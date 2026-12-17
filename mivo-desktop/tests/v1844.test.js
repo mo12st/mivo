@@ -142,8 +142,11 @@ test("no group function means the caller's order survives", () => {
 
 // ---------- wiring ----------
 test("the app passes the one group policy to both ordering paths", () => {
-  assert.ok(main.includes("groupOf: (name) => (window.MivoRanking?.groupRank"));
-  assert.ok(main.includes("groupRank: (name) => (window.MivoRanking?.groupRank"));
+  // v1.8.53 supersedes the forced default: the group policy is only
+  // applied when the user chose "foreign-first", so both paths gate on
+  // the setting and still read the one list in ranking.js.
+  assert.ok(main.includes('groupOf: (name) => (settings.providerOrder === "foreign-first"'));
+  assert.ok(main.includes('groupRank: (name) => (settings.providerOrder === "foreign-first"'));
   // One list, in ranking.js, not a name test buried in main.js.
   assert.ok(!/ARABIC_PROVIDERS|groupRank\s*=\s*\(/.test(main),
     "a second provider-group list appeared in main.js");

@@ -23,8 +23,8 @@ const i18n = require("../src/i18n.js");
 
 // ---------- the key lives with the user, not in the app ----------
 test("the key is a normal setting with an empty default", () => {
-  assert.match(main, /streamUrl: "", osApiKey: "", wyzieKey: "",/);
-  assert.match(main, /"streamUrl", "osApiKey", "wyzieKey"\]/);
+  assert.match(main, /streamUrl: "", osApiKey: "", wyzieKey: "",\n  providerOrder: "reliability",/);
+  assert.match(main, /"streamUrl", "osApiKey",\n    "wyzieKey", "providerOrder"\]/);
 });
 
 test("the key is stripped from export and refused on import", () => {
