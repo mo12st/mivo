@@ -91,6 +91,17 @@ data class MiraLibraryState(
     val taste: MiraTasteStats? = null,
 )
 
+/** Shelves to draw for a chip: every non-empty shelf, or the one that was picked. */
+fun MiraLibraryState.sectionsFor(selected: String?): List<MiraLibrarySection> =
+    if (selected == null) sections.filter { it.items.isNotEmpty() }
+    else sections.filter { it.title == selected }
+
+/** Nothing at all to show, so the empty card replaces the shelves. */
+val MiraLibraryState.nothingAtAll: Boolean
+    get() = sections.all { it.items.isEmpty() } &&
+        favoriteCharacters.isEmpty() &&
+        (taste == null || taste.isEmpty)
+
 // Desktop tokens (styles.css :root): --bg #101012, --bg2 #151518,
 // --card #202024, --red #F04452, --text #F2EEEE, --line ivory at 7%.
 private val Panel = Color(0xFF151518)
@@ -122,13 +133,11 @@ fun MiraLibrary(
     var selected by remember { mutableStateOf<String?>(null) }
     val showingCharacters = selected == charactersLabel
     val visibleSections = when {
-        selected == null -> state.sections.filter { it.items.isNotEmpty() }
+        selected == null -> state.sectionsFor(null)
         showingCharacters -> emptyList()
-        else -> state.sections.filter { it.title == selected }
+        else -> state.sectionsFor(selected)
     }
-    val nothingAtAll = state.sections.all { it.items.isEmpty() } &&
-        state.favoriteCharacters.isEmpty() &&
-        (state.taste == null || state.taste.isEmpty)
+    val nothingAtAll = state.nothingAtAll
 
     Column(
         modifier = Modifier
