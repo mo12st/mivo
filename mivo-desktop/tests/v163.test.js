@@ -20,7 +20,10 @@ test("provider list is reassignable: tier ordering cannot throw", () => {
 test("a throwing hunt surfaces instead of freezing the shell", () => {
   assert.match(main, /try \{ candidates = await hunt; \}/);
   assert.match(main, /hunt failed:/);
-  assert.match(main, /return openSources\(item, episode\)/);
+  // v1.8.57 supersedes the modal: the failure now surfaces as one quiet
+  // line in the shell, because the Choose-a-source window must never
+  // open by itself.
+  assert.match(main, /return quietHuntEnd\(t\("allSourcesFailed"\)\);/);
 });
 
 test("season chips say Season N and arrows reach season 9+", () => {

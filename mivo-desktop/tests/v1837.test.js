@@ -12,13 +12,13 @@ const main = read("src/main.js");
 const ORCH = require("../src/orchestrator.js");
 const EP = { episode: true };
 
-test("version is 1.8.56 everywhere", () => {
-  assert.equal(JSON.parse(read("package.json")).version, "1.8.56");
-  assert.ok(read("src-tauri/Cargo.toml").includes('version = "1.8.56"'));
+test("version is 1.8.57 everywhere", () => {
+  assert.equal(JSON.parse(read("package.json")).version, "1.8.57");
+  assert.ok(read("src-tauri/Cargo.toml").includes('version = "1.8.57"'));
   assert.equal(JSON.parse(read("src-tauri/tauri.conf.json")).version,
-    "1.8.56");
+    "1.8.57");
   assert.ok(read("src-tauri/Cargo.lock")
-    .includes('name = "mivo-desktop"\nversion = "1.8.56"'));
+    .includes('name = "mivo-desktop"\nversion = "1.8.57"'));
 });
 
 test("a compilation movie is not an episode", () => {
