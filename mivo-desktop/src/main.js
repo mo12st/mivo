@@ -8935,6 +8935,10 @@ const { rankCandidates: rankCandidatesWith } = window.MivoRanking.createRanking(
   isNonTransientFailure: ORCH?.isNonTransientFailure
     ? (category) => ORCH.isNonTransientFailure(category) : null,
   qScore: (c) => qScore(c),
+  qNum: (c) => qNum(c),
+  // v1.8.48: the bandwidth the last play measured, so a direct MP4
+  // only jumps ahead of HLS when the line can actually carry it.
+  bwBps: () => rememberedBandwidth(),
   serverScore: (c, ctx) => serverScore(c, ctx),
   dubMatch: (c, lang) => dubMatch(c, lang),
   audioKind: (c) => audioKind(c),
@@ -12374,9 +12378,22 @@ function renderVideoPlayer(item, url, opts = {}) {
           ahead = Math.max(ahead,
             video.buffered.end(i) - video.currentTime);
     } catch { /* no buffered info yet */ }
-    if (ahead >= 12 && nextDirectIdx() >= 0) {
+    // v1.8.48: a direct MP4 is now first more often, and its failure
+    // mode is a stall rather than an error. Warming the next candidate
+    // is what makes that switch instant, so while an MP4 plays and the
+    // next candidate is HLS the warm starts at 3s of buffer instead of
+    // 12 - an HLS warm is a manifest plus one segment, cheap enough not
+    // to compete with the stream that is playing.
+    const cur = playCtx?.candidates?.[playCtx?.idx];
+    const nIdx = nextDirectIdx();
+    const nextC = nIdx >= 0 ? playCtx.candidates[nIdx] : null;
+    const mp4Playing = /\.mp4/i.test(cur?.rawUrl || cur?.url || "");
+    const nextHls = !!nextC && (nextC.hls
+      || /\.m3u8/i.test(nextC.rawUrl || nextC.url || ""));
+    const cushion = mp4Playing && nextHls ? 3 : 12;
+    if (ahead >= cushion && nIdx >= 0) {
       preloadWanted = false;
-      preloadCandidate(nextDirectIdx());
+      preloadCandidate(nIdx);
     }
   });
   video.addEventListener("timeupdate", () => {

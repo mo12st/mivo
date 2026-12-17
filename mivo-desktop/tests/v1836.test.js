@@ -14,11 +14,11 @@ const main = read("src/main.js");
 const lib = read("src-tauri/src/lib.rs");
 const ORCH = require("../src/orchestrator.js");
 
-test("version is 1.8.47 everywhere", () => {
-  assert.equal(JSON.parse(read("package.json")).version, "1.8.47");
-  assert.ok(read("src-tauri/Cargo.toml").includes('version = "1.8.47"'));
+test("version is 1.8.49 everywhere", () => {
+  assert.equal(JSON.parse(read("package.json")).version, "1.8.49");
+  assert.ok(read("src-tauri/Cargo.toml").includes('version = "1.8.49"'));
   assert.equal(JSON.parse(read("src-tauri/tauri.conf.json")).version,
-    "1.8.47");
+    "1.8.49");
 });
 
 test("auto subtitle follows the user's choice exactly", () => {
