@@ -2,7 +2,7 @@ name: Archive build
 
 on:
   push:
-    branches: [ master ]
+    branches: [ main ]
     paths-ignore:
       - '*.md'
       - '*.json'
