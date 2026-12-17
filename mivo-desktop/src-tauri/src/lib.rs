@@ -4570,6 +4570,80 @@ async fn fetch_repository(url: String) -> Result<Value, String> {
     }))
 }
 
+/// Static plugin-site recovery: a .cs3 is a zip of Android DEX, and the
+/// site a plugin talks to is a string literal inside it. Handing the
+/// archive's bytes to the frontend lets desktop learn where a repository
+/// entry really points without executing one instruction of it. Public
+/// URLs only, .cs3/.zip only, capped; nothing is written to disk — the
+/// frontend keeps the recovered host and discards the bytes.
+#[tauri::command]
+async fn fetch_plugin_bytes(url: String) -> Result<String, String> {
+    use base64::Engine;
+    let url = url.trim().to_string();
+    if !is_public_http_url(&url) {
+        return Err("Refused non-public URL".to_string());
+    }
+    let lower = url.to_lowercase();
+    if !lower.ends_with(".cs3") && !lower.ends_with(".zip") {
+        return Err("Not a plugin archive".to_string());
+    }
+    const MAX_PLUGIN_BYTES: usize = 8 * 1024 * 1024;
+    let resp = provider_client()?
+        .get(url.as_str())
+        .send()
+        .await
+        .map_err(|_| "Could not connect to the internet".to_string())?;
+    if !resp.status().is_success() {
+        return Err(format!("Server responded with {}", resp.status().as_u16()));
+    }
+    if resp.content_length().map(|n| n as usize > MAX_PLUGIN_BYTES).unwrap_or(false) {
+        return Err("Plugin file too large".to_string());
+    }
+    let mut resp = resp;
+    let mut body: Vec<u8> = Vec::new();
+    while let Some(chunk) = resp.chunk().await
+        .map_err(|_| "Could not connect to the internet".to_string())? {
+        if body.len() + chunk.len() > MAX_PLUGIN_BYTES {
+            return Err("Plugin file too large".to_string());
+        }
+        body.extend_from_slice(&chunk);
+    }
+    if body.len() < 22 || body.get(0) != Some(&b'P') || body.get(1) != Some(&b'K') {
+        return Err("Not a plugin archive".to_string());
+    }
+    Ok(base64::engine::general_purpose::STANDARD.encode(&body))
+}
+
+/// The curated provider table exactly as the engine runs it: kind, base,
+/// mirrors, search templates, watch suffixes. main.js reads this instead
+/// of keeping a second copy that drifts (it had drifted on `verified`
+/// for four sources). `verified` is passed through for diagnostics; the
+/// UI's ranking flag is decided by measurement, not by this table.
+#[tauri::command]
+fn provider_specs() -> Value {
+    let rows: Vec<Value> = PROVIDERS
+        .iter()
+        .map(|p| {
+            serde_json::json!({
+                "internal": p.internal,
+                "name": p.name,
+                "language": p.language,
+                "kind": match p.kind {
+                    ProviderKind::Generic => "generic",
+                    ProviderKind::Livewire => "livewire",
+                    ProviderKind::Api => "api",
+                },
+                "base": p.base,
+                "mirrors": p.mirrors,
+                "search": p.search,
+                "watch": p.watch,
+                "verified": p.verified,
+            })
+        })
+        .collect();
+    serde_json::json!({ "providers": rows })
+}
+
 /// MegaProvider (native desktop implementation): the mobile plugin adds
 /// every repository listed in the CloudStream repos database each time
 /// the app opens. We do the same: return that live list (strings or
@@ -7549,7 +7623,7 @@ pub fn run() {
             log_line("boot", "setup done");
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![app_log, render_heartbeat, set_gpu_pref, get_home, get_catalog_page, search_titles, get_details, get_manifest, get_streams, provider_search, provider_links, provider_search_ext, provider_links_ext, extract_stream, register_stream_session, probe_stream_size, find_season_trailer, mal_details, fetch_repository, fetch_mega_repositories, cast_photos, search_subtitles, download_subtitle, search_subtitles_free, download_subtitle_free, search_subtitles_wyzie, download_subtitle_wyzie, google_sign_in, google_refresh, google_token_store, google_token_delete, google_drive_load, google_drive_save, open_external, app_info, check_update, download_update, install_update, downloads::download_start, downloads::download_list, downloads::download_pause, downloads::download_resume, downloads::download_cancel, downloads::download_delete, downloads::download_get_dir, downloads::download_set_dir, downloads::download_open_dir])
+        .invoke_handler(tauri::generate_handler![app_log, render_heartbeat, set_gpu_pref, get_home, get_catalog_page, search_titles, get_details, get_manifest, get_streams, provider_search, provider_links, provider_search_ext, provider_links_ext, fetch_plugin_bytes, provider_specs, extract_stream, register_stream_session, probe_stream_size, find_season_trailer, mal_details, fetch_repository, fetch_mega_repositories, cast_photos, search_subtitles, download_subtitle, search_subtitles_free, download_subtitle_free, search_subtitles_wyzie, download_subtitle_wyzie, google_sign_in, google_refresh, google_token_store, google_token_delete, google_drive_load, google_drive_save, open_external, app_info, check_update, download_update, install_update, downloads::download_start, downloads::download_list, downloads::download_pause, downloads::download_resume, downloads::download_cancel, downloads::download_delete, downloads::download_get_dir, downloads::download_set_dir, downloads::download_open_dir])
         .build(tauri::generate_context!());
     let app = match app {
         Ok(app) => app,

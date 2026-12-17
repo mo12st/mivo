@@ -4863,6 +4863,181 @@
     });
     return best;
   }
+  // ---------- plugin site recovery (v1.8.4x) ----------
+  // A .cs3 plugin is a zip of Android DEX. The site a plugin talks to
+  // is a string literal inside that DEX, so the desktop can learn where
+  // a repository entry really points without executing one instruction
+  // of it: parse the archive, read the URL literals, and keep the host
+  // that matches the plugin's own name. The archive is read in memory
+  // and never written to disk; only the recovered host is stored.
+  // Measured 2026-12-17 on the 179 extensions of the seeded starter
+  // repositories: a site host is present in 173 of them, while only 81
+  // had a domain recoverable from icon/description and 98 were guessed
+  // as <slug>.com — dead for Akwam (akwam.com), 5TV (5tv.com),
+  // CimaClub (cimaclub.com) and Carateen, where the DEX carried the
+  // live site (akwam.ss, 5tv.rest, cimacub.com, carateen.tv).
+  const PLUGIN_HOST_REJECT = [
+    // file hosts the plugins use to serve episodes
+    "gofile.io", "mega.nz", "4shared.com", "mediafire.com", "krakenfiles.com",
+    "drive.google.com", "drive.usercontent.google.com", "pixeldrain.com",
+    "mixdrop.co", "streamtape.com", "dood.", "upstream.to", "videa.hu",
+    "lolololu.website", "ok.ru", "vk.com", "dailymotion.com", "vimeo.com",
+    // code hosting, CDNs, libraries
+    "github.com", "githubusercontent.com", "githubassets.com", "gitlab.com",
+    "jsdelivr.net", "unpkg.com", "cdnjs.cloudflare.com", "cloudflare.com",
+    "cloudfront.net", "bootstrapcdn.com", "fontawesome.com", "jquery.com",
+    "googleapis.com", "gstatic.com", "google.com", "googletagmanager.com",
+    "google-analytics.com", "doubleclick.net", "googlesyndication.com",
+    "fonts.g", "schema.org", "w3.org", "apache.org", "json-schema.org",
+    "kotlinlang.org", "jetbrains.com", "android.com", "androidx", "oracle.com",
+    "square.github.io", "okhttp", "reactivex.io", "npmjs.com", "gradle.org",
+    // social, chat, donations, analytics
+    "youtube.com", "youtu.be", "ytimg.com", "facebook.com", "fbcdn.net",
+    "instagram.com", "twitter.com", "x.com", "t.me", "telegram.org",
+    "whatsapp.com", "discord.gg", "discord.com", "patreon.com", "paypal.com",
+    "buymeacoffee.com", "ko-fi.com", "sentry.io", "bugsnag.com", "gravatar.com",
+    "blogspot.com", "wordpress.com", "medium.com", "imgur.com", "cloudinary.com",
+    "tmdb.org", "imdb.com", "anilist.co", "myanimelist.net",
+    // ad networks the plugins reference
+    "adsterra", "propellerads", "popads", "exoclick", "hilltopads", "mgid.com",
+  ];
+  function pluginHostRejected(host) {
+    const h = String(host || "").toLowerCase().replace(/^www\./, "");
+    if (!h || h.indexOf(".") < 0) return true;
+    if (!/^[a-z0-9.\-]+$/.test(h)) return true;
+    return PLUGIN_HOST_REJECT.some((r) => h === r || h.endsWith("." + r)
+      || (r.endsWith(".") ? h.indexOf(r) >= 0 : h.indexOf(r) >= 0 && r.length > 6));
+  }
+  // Longest-common-subsequence ratio: "cimaclub" vs "cimacub" = 0.875,
+  // "animerco" vs "animerco" = 1, "anime4up" vs "anime4up" = 1. Cheap
+  // and bounded, and it is the signal that separates a plugin's own
+  // site from the embed hosts it also carries.
+  function pluginNameRatio(a, b) {
+    const x = String(a || ""), y = String(b || "");
+    if (!x || !y) return 0;
+    if (x === y) return 1;
+    const m = x.length, n = y.length;
+    if (Math.min(m, n) / Math.max(m, n) < 0.5) return 0;
+    let prev = new Array(n + 1).fill(0), cur = new Array(n + 1).fill(0);
+    for (let i = 1; i <= m; i++) {
+      for (let j = 1; j <= n; j++)
+        cur[j] = x[i - 1] === y[j - 1] ? prev[j - 1] + 1 : Math.max(prev[j], cur[j - 1]);
+      const t = prev; prev = cur; cur = t;
+    }
+    return prev[n] / Math.max(m, n);
+  }
+  const pluginSlug = (s) => String(s || "").toLowerCase().replace(/[^a-z0-9]/g, "");
+  // Every host a DEX mentions, with how often it mentions it.
+  function pluginHostCandidates(blobs) {
+    const counts = new Map();
+    for (const bytes of blobs || []) {
+      if (!bytes || !bytes.length) continue;
+      let text = "";
+      for (let i = 0; i < bytes.length; i += 0x8000)
+        text += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+      const re = /https?:\/\/([a-z0-9][a-z0-9.\-]{1,90}\.[a-z]{2,12})(?![a-z0-9.\-])/gi;
+      let m;
+      while ((m = re.exec(text))) {
+        const host = m[1].toLowerCase().replace(/^www\./, "");
+        if (pluginHostRejected(host)) continue;
+        counts.set(host, (counts.get(host) || 0) + 1);
+      }
+    }
+    return [...counts.entries()].map(([host, count]) => ({ host, count }));
+  }
+  // Choose the plugin's own site: a host whose name matches the plugin
+  // wins; otherwise the most repeated accepted host (a site's own base
+  // URL appears in the code more than a one-off embed link). Nothing is
+  // chosen on a single mention with no name match.
+  function pickPluginDomain(candidates, meta = {}) {
+    const tokens = [meta.internalName, meta.name].map(pluginSlug).filter((t) => t.length >= 3);
+    const iconHost = String(meta.iconUrl || "").toLowerCase().replace(/^https?:\/\//, "").split("/")[0];
+    const text = String(meta.description || "").toLowerCase();
+    let best = null;
+    for (const c of candidates || []) {
+      const labels = c.host.split(".").slice(0, -1);
+      let name = 0;
+      for (const t of tokens)
+        for (const l of labels) {
+          const r = pluginNameRatio(t, l);
+          if (r > name) name = r;
+        }
+      const score = name * 100
+        + (iconHost && c.host === iconHost ? 30 : 0)
+        + (text.indexOf(c.host) >= 0 ? 15 : 0)
+        + Math.min(c.count, 5);
+      const row = { host: c.host, count: c.count, name, score };
+      if (!best || row.score > best.score) best = row;
+    }
+    if (!best) return null;
+    // One accepted host in the whole archive with nothing competing is
+    // the site by elimination (a plugin that only ever names one URL);
+    // a single mention among several is not evidence of anything.
+    const confidence = best.name >= 0.72 ? "name"
+      : (best.count >= 2 ? "frequent"
+        : ((candidates || []).length === 1 ? "sole" : null));
+    if (!confidence) return null;
+    return { domain: best.host, confidence, score: Math.round(best.score) };
+  }
+  // Minimal ZIP reader: central directory -> entry bytes. Plugins are
+  // small (16-190 KB measured) and never zip64.
+  function zipDirectory(bytes) {
+    if (!bytes || bytes.length < 22) return null;
+    const dv = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+    let eocd = -1;
+    for (let i = bytes.length - 22; i >= Math.max(0, bytes.length - 66000); i--)
+      if (dv.getUint32(i, true) === 0x06054b50) { eocd = i; break; }
+    if (eocd < 0) return null;
+    const count = dv.getUint16(eocd + 10, true);
+    let off = dv.getUint32(eocd + 16, true);
+    const out = [];
+    for (let i = 0; i < count && off + 46 <= bytes.length; i++) {
+      if (dv.getUint32(off, true) !== 0x02014b50) break;
+      const method = dv.getUint16(off + 10, true);
+      const csize = dv.getUint32(off + 20, true);
+      const nameLen = dv.getUint16(off + 28, true);
+      const extraLen = dv.getUint16(off + 30, true);
+      const commentLen = dv.getUint16(off + 32, true);
+      const localOff = dv.getUint32(off + 42, true);
+      const name = String.fromCharCode.apply(null, bytes.subarray(off + 46, off + 46 + nameLen));
+      out.push({ name, method, csize, localOff });
+      off += 46 + nameLen + extraLen + commentLen;
+    }
+    return out;
+  }
+  async function zipEntryBytes(bytes, entry) {
+    const dv = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+    if (dv.getUint32(entry.localOff, true) !== 0x04034b50) return null;
+    const nameLen = dv.getUint16(entry.localOff + 26, true);
+    const extraLen = dv.getUint16(entry.localOff + 28, true);
+    const start = entry.localOff + 30 + nameLen + extraLen;
+    const raw = bytes.subarray(start, start + entry.csize);
+    if (entry.method === 0) return raw;
+    if (entry.method !== 8 || typeof DecompressionStream === "undefined") return null;
+    try {
+      const stream = new Blob([raw]).stream()
+        .pipeThrough(new DecompressionStream("deflate-raw"));
+      return new Uint8Array(await new Response(stream).arrayBuffer());
+    } catch { return null; }
+  }
+  // Whole recovery from archive bytes: DEX entries only (a plugin's
+  // resources are images and strings, never its site list).
+  async function pluginDomainFromArchive(bytes, meta = {}) {
+    const dir = zipDirectory(bytes);
+    if (!dir) return null;
+    const dex = dir.filter((e) => /(^|\/)classes\d*\.dex$/i.test(e.name)).slice(0, 4);
+    if (!dex.length) return null;
+    const blobs = [];
+    for (const e of dex) {
+      const b = await zipEntryBytes(bytes, e);
+      if (b && b.length) blobs.push(b);
+    }
+    const candidates = pluginHostCandidates(blobs);
+    const pick = pickPluginDomain(candidates, meta);
+    if (!pick) return null;
+    return { ...pick, candidates: candidates.sort((a, b) => b.count - a.count).slice(0, 5) };
+  }
+
   return { canonicalMediaId, canonicalEpisodeId, dedupeMedia,
     adultContentReason, isAdultContent, filterAdultContent,
     isAdultPlugin, isAdultCandidate,
@@ -4925,6 +5100,9 @@
     summarizePlaybackMetrics,
     EXTENSION_COMPAT_CLASSES, classifyExtension,
     extensionCompatibilitySummary,
+    PLUGIN_HOST_REJECT, pluginHostRejected, pluginNameRatio,
+    pluginHostCandidates, pickPluginDomain, zipDirectory, zipEntryBytes,
+    pluginDomainFromArchive,
     recordDomainHealth, domainResting, planExtensionHunt,
     normalizeRepoUrl, normalizeRepositoryIndex, mergeRepositoryRefresh,
     repositoryBackoffMs, repositoryHealth, aggregateExtensions,

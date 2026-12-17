@@ -1305,7 +1305,33 @@ function domainFromText(text) {
 }
 // Site domain for a plugin: icon metadata, then description/name URLs,
 // then a name-based guess (slug + .com, labelled as guessed in the UI).
+// Learned plugin sites (v1.8.4x): the host recovered from a plugin's
+// own archive, one record per internal name, bound to the plugin
+// version it was read from. Only the host is stored — never the file.
+const pluginDomainCache = () => store("mivo-plugin-domains", {});
+const learnedPluginDomain = (pl) => {
+  const rec = pluginDomainCache()[String(pl?.internalName || "")];
+  if (!rec) return null;
+  const sameVersion = String(rec.v ?? "") === String(pl.version ?? "");
+  if (rec.d && (sameVersion || !domainFromIcon(pl.iconUrl))) return rec;
+  return null;
+};
+function savePluginDomain(internal, rec) {
+  if (!internal) return;
+  const all = { ...pluginDomainCache() };
+  all[internal] = rec;
+  const now = Date.now();
+  const keys = Object.keys(all)
+    .filter((k) => now - (all[k]?.t || 0) < 60 * 24 * 3600e3)
+    .sort((a, b) => (all[b]?.t || 0) - (all[a]?.t || 0))
+    .slice(0, 2500);
+  const kept = {};
+  for (const k of keys) kept[k] = all[k];
+  localStorage.setItem("mivo-plugin-domains", JSON.stringify(kept));
+}
 function domainForPlugin(pl) {
+  const learned = learnedPluginDomain(pl);
+  if (learned?.d) return { domain: learned.d, guessed: false, learned: true };
   const fromIcon = domainFromIcon(pl.iconUrl);
   if (fromIcon) return { domain: fromIcon, guessed: false };
   const fromText = domainFromText(pl.description) || domainFromText(pl.name);
@@ -1314,6 +1340,83 @@ function domainForPlugin(pl) {
     .replace(/(provider|plugin)$/i, "").toLowerCase().replace(/[^a-z0-9]/g, "");
   if (slug.length >= 4 && /^[a-z]/.test(slug)) return { domain: `${slug}.com`, guessed: true };
   return { domain: null, guessed: false };
+}
+// Background learner for the plugin pool (v1.8.4x): one archive at a
+// time, bounded per launch, cached by plugin version. A plugin whose
+// site is already readable from its icon is skipped — nothing to gain.
+// The archive is read in memory and never stored; only the host is.
+let pluginDomainLearning = false;
+function b64ToBytes(b64) {
+  const bin = atob(String(b64 || ""));
+  const out = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+  return out;
+}
+async function learnPluginDomains(limit = 24) {
+  if (!invoke || pluginDomainLearning || !ORCH?.pluginDomainFromArchive) return 0;
+  pluginDomainLearning = true;
+  let learned = 0, tried = 0;
+  try {
+    const known = pluginDomainCache();
+    const queue = [];
+    for (const repo of enabledRepos()) for (const pl of repo.plugins || []) {
+      if (!pl?.internalName || !pl.url) continue;
+      if (pl.status != null && +pl.status === 0) continue;
+      const rec = known[pl.internalName];
+      if (rec && String(rec.v ?? "") === String(pl.version ?? "")) continue;
+      if (rec && Date.now() - (rec.t || 0) < 14 * 24 * 3600e3) continue;
+      queue.push(pl);
+    }
+    queue.sort((a, b) => (a.language === "ar" ? 0 : 1) - (b.language === "ar" ? 0 : 1));
+    for (const pl of queue.slice(0, limit)) {
+      tried++;
+      let rec;
+      try {
+        const b64 = await invoke("fetch_plugin_bytes", { url: pl.url });
+        const got = await ORCH.pluginDomainFromArchive(b64ToBytes(b64),
+          { internalName: pl.internalName, name: pl.name,
+            iconUrl: pl.iconUrl, description: pl.description });
+        rec = { d: got?.domain || null, c: got?.confidence || null,
+          v: pl.version ?? null, t: Date.now() };
+      } catch (e) {
+        rec = { d: null, c: null, v: pl.version ?? null, t: Date.now(),
+          err: String(e?.message || e).slice(0, 60) };
+      }
+      savePluginDomain(pl.internalName, rec);
+      if (rec.d) learned++;
+      await yieldMain();
+    }
+  } finally { pluginDomainLearning = false; }
+  if (learned) logEvent(`plugin domains learned: ${learned}/${tried}`);
+  return learned;
+}
+// One source of truth for the curated table (v1.8.4x): the engine's own
+// spec wins for base/mirrors/kind, and main.js keeps only the ranking
+// fields it owns (priority, animePriority). `verified` is deliberately
+// NOT adopted here: four sources disagree between the two tables and the
+// flag is decided by the coverage measurement, so the disagreement is
+// logged instead of silently flipping what the Sources sheet shows.
+let providerSpecsLoaded = false;
+async function loadProviderSpecs() {
+  if (!invoke || providerSpecsLoaded) return;
+  providerSpecsLoaded = true;
+  try {
+    const data = await invoke("provider_specs");
+    const rows = Array.isArray(data?.providers) ? data.providers : [];
+    if (!rows.length) return;
+    const byInternal = new Map(rows.map((r) => [String(r.internal).toLowerCase(), r]));
+    const drift = [];
+    for (const x of NATIVE_PROVIDERS) {
+      const spec = byInternal.get(String(x.internalName).toLowerCase());
+      if (!spec) continue;
+      x.engineBase = spec.base;
+      x.engineMirrors = spec.mirrors || [];
+      x.engineKind = spec.kind;
+      if (!!spec.verified !== !!x.verified)
+        drift.push(`${x.internalName} ui=${!!x.verified} engine=${!!spec.verified}`);
+    }
+    if (drift.length) logEvent(`provider table drift: ${drift.join("; ")}`);
+  } catch { /* the local mirror stays the fallback */ }
 }
 // Dead-source domain health (v1.8.14): a domain that did not
 // respond rests instead of being re-hunted on every Play (his
@@ -1586,6 +1689,11 @@ const normRepoUrl = (u) => ORCH?.normalizeRepoUrl ? ORCH.normalizeRepoUrl(u)
   : String(u || "").trim().toLowerCase().replace(/\/$/, "");
 const trimPlugin = (pl) => ({ name: pl.name, internalName: pl.internalName, version: pl.version,
   language: pl.language,
+  // Where the plugin's own archive lives. Kept (v1.8.4x) because the
+  // site a plugin talks to is a string literal inside that archive:
+  // domain recovery reads it without ever executing it. Dropping this
+  // field was why ~half the pool could only be guessed as <slug>.com.
+  url: typeof pl.url === "string" && /^https?:\/\//i.test(pl.url) ? pl.url : undefined,
   // Repository health flag (0 = DOWN, 2 = Slow): preserved so the
   // hunt never spends slots on plugins their own repo marks dead.
   status: pl.status != null && Number.isFinite(+pl.status)
@@ -14699,6 +14807,8 @@ afterPaint(async () => {
     await yieldMain();
     // عرب أنمي repository: automatic, first, trailing boot.
     setTimeout(() => bootStep("default-repo", seedDefaultRepo), 4000);
+    setTimeout(() => bootStep("provider-specs", loadProviderSpecs), 3000);
+    setTimeout(() => bootStep("plugin-domains", () => learnPluginDomains(24)), 9000);
     if (settings.notifyNewEpisodes) {
       await yieldMain();
       bootStep("episodes", () => checkNewEpisodes(false));
