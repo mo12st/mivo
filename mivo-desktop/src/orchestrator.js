@@ -2480,11 +2480,19 @@
       || (wantHost
         && norm(p.host || p.domain).replace(/^www\./, "") === wantHost));
     const groupOf = typeof opts.groupOf === "function" ? opts.groupOf : () => 0;
+    // v1.8.53: how often this source has handed a direct MP4. A
+    // faststart MP4 renders from its first few hundred KB while an HLS
+    // candidate needs a whole segment, so a source that gives one is
+    // worth a lane earlier than one that does not - but only as a
+    // tiebreak inside the group and the speed class, never ahead of
+    // them.
+    const directOf = typeof opts.directOf === "function" ? opts.directOf : () => 0;
     const decorated = list.map((p, i) => ({
       p, i,
       group: Number(groupOf(p?.internalName || p?.name)) || 0,
       pinned: isRemembered(p) ? 0 : 1,
-      speed: providerSpeedClass(opts.memory, p?.internalName || p?.name, opts) }));
+      speed: providerSpeedClass(opts.memory, p?.internalName || p?.name, opts),
+      direct: Number(directOf(p?.internalName || p?.name)) || 0 }));
     // v1.8.44: the GROUP is the first key - Arabic providers before
     // foreign ones - then the per-title winner inside that group, then
     // measured speed inside it. A remembered or measured-fast foreign
@@ -2493,6 +2501,7 @@
     decorated.sort((a, b) => (a.group - b.group)
       || (a.pinned - b.pinned)
       || (a.speed.cls - b.speed.cls)
+      || (b.direct - a.direct)
       || (a.i - b.i));
     return decorated.map((d) => d.p);
   }
@@ -5137,6 +5146,99 @@
     return { ...pick, candidates: candidates.sort((a, b) => b.count - a.count).slice(0, 5) };
   }
 
+  // ---------- the pool grows itself (v1.8.53) ----------
+  // A repository plugin proves itself the same way a person would: it
+  // answers, it hands a playable stream, it does it again. Three wins
+  // and its recovered site is promoted from "one more entry in a pool
+  // of two hundred" to a source that ranks with the natives. Nothing
+  // here is a guess about quality: the store only ever counts what
+  // actually played.
+  const PLUGIN_SPEC_VERSION = 1;
+  const PLUGIN_WIN_THRESHOLD = 3;
+  function recordPluginWin(store, internal, info = {}, opts = {}) {
+    const key = String(internal || "").trim().toLowerCase();
+    if (!key) return store;
+    const now = opts.now ?? Date.now();
+    const threshold = Number(opts.threshold) || PLUGIN_WIN_THRESHOLD;
+    const prev = (store && store[key]) || {};
+    const wins = (Number(prev.wins) || 0) + 1;
+    const next = {
+      v: PLUGIN_SPEC_VERSION,
+      domain: info.domain || prev.domain || null,
+      wins,
+      promoted: wins >= threshold || !!prev.promoted,
+      t: now,
+    };
+    const all = { ...(store || {}), [key]: next };
+    // Bounded and self-cleaning, like every other store here: a source
+    // that has not played for 90 days is not evidence of anything.
+    const keys = Object.keys(all)
+      .filter((k) => now - (all[k]?.t || 0) < 90 * 24 * 3600e3)
+      .sort((a, b) => (all[b]?.wins || 0) - (all[a]?.wins || 0))
+      .slice(0, 2500);
+    const kept = {};
+    for (const k of keys) kept[k] = all[k];
+    return kept;
+  }
+  const isPromotedSpec = (store, internal) =>
+    !!(store && store[String(internal || "").trim().toLowerCase()]?.promoted);
+  // A promoted plugin is a head of the extension pool, not a member of
+  // the tail: it keeps its place ahead of every unproven entry while
+  // the relative order inside each group is untouched.
+  function orderExtensionsByPromotion(exts, store) {
+    const list = Array.isArray(exts) ? exts : [];
+    const marked = list.map((x, i) => ({
+      x: { ...x, promoted: isPromotedSpec(store, x?.internalName) }, i }));
+    marked.sort((a, b) => (b.x.promoted ? 1 : 0) - (a.x.promoted ? 1 : 0) || a.i - b.i);
+    return marked.map((m) => m.x);
+  }
+  // The host a search actually landed on. A provider whose base 301s to
+  // a new domain answers with result URLs on the new host, so the site
+  // tells us its current address every time it moves - no redirect
+  // plumbing needed, and no mirror list to keep by hand.
+  function learnedHostFromResults(results, requestedDomain) {
+    const want = String(requestedDomain || "").toLowerCase().replace(/^www\./, "");
+    const list = Array.isArray(results) ? results : [];
+    for (const r of list) {
+      let host = "";
+      try { host = new URL(String(r?.url || "")).hostname.toLowerCase().replace(/^www\./, ""); }
+      catch { continue; }
+      if (!host || host === want) continue;
+      if (pluginHostRejected(host)) continue;
+      // A move to a different SITE (an embed host, a CDN) is not a
+      // move of the site itself. These sites move across TLDs all the
+      // time (carateen.com -> carateen.tv, akwam.com -> akwam.ss,
+      // 5tv.com -> 5tv.rest), so the test is the site's own name, not
+      // the registrable domain: same label, or close enough to be the
+      // same name with a letter changed (cimaclub -> cimacub).
+      const siteLabel = (h) => h.split(".").slice(-2, -1)[0] || "";
+      const a = siteLabel(host), b = siteLabel(want);
+      if (a && b && (a === b || pluginNameRatio(a, b) >= 0.72)) return host;
+    }
+    return null;
+  }
+  // Which sources actually hand a direct MP4. Measured on a real watch
+  // page: a faststart MP4 renders from its first few hundred KB while
+  // an HLS candidate needs a whole segment, so a source that gives one
+  // is worth a lane earlier than one that does not. Counted, never
+  // assumed, and bounded like every other store.
+  function recordDirectMp4(store, name, opts = {}) {
+    const key = String(name || "").trim().toLowerCase();
+    if (!key) return store;
+    const now = opts.now ?? Date.now();
+    const prev = (store && store[key]) || { n: 0, t: 0 };
+    const all = { ...(store || {}), [key]: { n: (prev.n || 0) + 1, t: now } };
+    const keys = Object.keys(all)
+      .filter((k) => now - (all[k]?.t || 0) < 90 * 24 * 3600e3)
+      .sort((a, b) => (all[b]?.n || 0) - (all[a]?.n || 0))
+      .slice(0, 500);
+    const kept = {};
+    for (const k of keys) kept[k] = all[k];
+    return kept;
+  }
+  const directMp4Count = (store, name) =>
+    Number(store?.[String(name || "").trim().toLowerCase()]?.n) || 0;
+
   return { canonicalMediaId, canonicalEpisodeId, dedupeMedia,
     adultContentReason, isAdultContent, filterAdultContent,
     isAdultPlugin, isAdultCandidate,
@@ -5201,6 +5303,9 @@
     EXTENSION_COMPAT_CLASSES, classifyExtension,
     extensionCompatibilitySummary,
     PLUGIN_HOST_REJECT, pluginHostRejected, pluginNameRatio,
+    PLUGIN_WIN_THRESHOLD, recordPluginWin, isPromotedSpec,
+    orderExtensionsByPromotion, learnedHostFromResults,
+    recordDirectMp4, directMp4Count,
     pluginHostCandidates, pickPluginDomain, zipDirectory, zipEntryBytes,
     pluginDomainFromArchive,
     recordDomainHealth, domainResting, planExtensionHunt,

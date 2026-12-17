@@ -1310,6 +1310,28 @@ function domainFromText(text) {
 // own archive, one record per internal name, bound to the plugin
 // version it was read from. Only the host is stored — never the file.
 const pluginDomainCache = () => store("mivo-plugin-domains", {});
+// v1.8.53: what a plugin has actually proven. A win is a playable
+// stream handed over by that plugin; three wins promote it out of the
+// wide pool into the head of the extension order. Counted, never
+// assumed, and the store is bounded in orchestrator.recordPluginWin.
+let pluginSpecStore = store("mivo-plugin-specs", {});
+function savePluginSpecs(next) {
+  pluginSpecStore = next || {};
+  localStorage.setItem("mivo-plugin-specs", JSON.stringify(pluginSpecStore));
+}
+// Which sources hand a direct MP4 (measured: it starts on its first few
+// hundred KB while HLS needs a whole segment). Counted per source name.
+let directMp4Store = store("mivo-direct-mp4", {});
+let directMp4Timer = null;
+function recordDirectMp4Source(name) {
+  if (!name || !ORCH?.recordDirectMp4) return;
+  directMp4Store = ORCH.recordDirectMp4(directMp4Store, name);
+  if (directMp4Timer) return;
+  directMp4Timer = setTimeout(() => {
+    directMp4Timer = null;
+    localStorage.setItem("mivo-direct-mp4", JSON.stringify(directMp4Store));
+  }, 1200);
+}
 const learnedPluginDomain = (pl) => {
   const rec = pluginDomainCache()[String(pl?.internalName || "")];
   if (!rec) return null;
@@ -1494,7 +1516,13 @@ function engineExtensions(item = null) {
     // domain was recovered, and never in the first hunt slots.
     + (x.guessed ? 6 : 0) + (!x.domain ? 20 : 0)
     + (+x.status === 2 ? 3 : 0);
-  return out.sort((a, b) => rank(a) - rank(b) || a.repoIdx - b.repoIdx);
+  const ordered = out.sort((a, b) => rank(a) - rank(b) || a.repoIdx - b.repoIdx);
+  // v1.8.53: a plugin that has actually played three times heads the
+  // pool, ahead of every unproven entry, keeping its own order inside
+  // each group. The promotion is evidence, not a preference.
+  return ORCH?.orderExtensionsByPromotion
+    ? ORCH.orderExtensionsByPromotion(ordered, pluginSpecStore)
+    : ordered;
 }
 // Built-in extractor inputs keyed by IMDb id. Priority re-audited
 // 2026-12-16: 2embed and vidsrc.sh returned the richest embed
@@ -1658,10 +1686,10 @@ const seedDefaultRepo = seedStarterRepos;
 // the live one (new plugins appear, dead ones drop). One at a time,
 // failures keep the old list instead of wiping it.
 let reposRefreshing = false;
-async function refreshRepositories() {
+async function refreshRepositories(opts = {}) {
   if (!invoke || reposRefreshing) return;
   reposRefreshing = true;
-  toast(t("reposRefreshing"), "puzzle");
+  if (!opts.silent) toast(t("reposRefreshing"), "puzzle");
   try {
     // Bounded concurrency; one failing repository records its
     // health/backoff and keeps its last good index, never blocks
@@ -1684,7 +1712,8 @@ async function refreshRepositories() {
     });
     const total = enabledRepos().reduce((n, r) => n + (r.plugins || []).length, 0);
     logEvent(compatAudit().line);
-    toast(t("reposRefreshed")(total), "check");
+    localStorage.setItem("mivo-repos-refreshed-at", String(Date.now()));
+    if (!opts.silent) toast(t("reposRefreshed")(total), "check");
   } finally {
     reposRefreshing = false;
     if (view === "extensions") render();
@@ -9908,6 +9937,11 @@ async function collectCandidatesInner(item, episode, run, opts = {}) {
   const outIndex = new Map();
   const pushOut = (c) => {
     annotateCandidate(c);
+    // v1.8.53: which sources actually hand a direct MP4. One funnel, so
+    // curated providers, repository plugins and addons are all counted
+    // the same way, and lane order can use it.
+    if (/\.mp4(\?|$)/i.test(String(c?.rawUrl || c?.url || "")) && (c?.source || c?.label))
+      recordDirectMp4Source(c.source || c.label);
     if (!visibleCandidates([c]).length) return;
     if (candidateExpired(c)) return; // never queue a dead signed URL
     c.contentId = ORCH?.canonicalEpisodeId
@@ -10154,7 +10188,12 @@ async function collectCandidatesInner(item, episode, run, opts = {}) {
           // policy lives in ranking.js with its basis documented there.
           groupOf: (name) => (settings.providerOrder === "foreign-first"
             && window.MivoRanking?.groupRank
-            ? window.MivoRanking.groupRank(name) : 0) });
+            ? window.MivoRanking.groupRank(name) : 0),
+          // v1.8.53: a source measured to hand a direct MP4 gets the
+          // earlier lane, because its first frame does not wait for a
+          // whole segment. Counted per source name, never assumed.
+          directOf: (name) => ORCH?.directMp4Count
+            ? ORCH.directMp4Count(directMp4Store, name) : 0 });
       const after = providers.slice(0, 3).map((p) => p.internalName).join(",");
       if (after !== before) phaseLog(`provider order ${before} -> ${after}`);
     }
@@ -10373,6 +10412,18 @@ async function collectCandidatesInner(item, episode, run, opts = {}) {
         // runs through exactly the same scoring and page opening.
         const useExtResults = async (results) => {
           if (!results || run.abandoned || seenPages.size >= 4) return;
+          // v1.8.53: the site tells us its current address every time it
+          // moves - a 301 to a new domain answers with result URLs on
+          // the new host. Learn it here instead of keeping mirrors by
+          // hand; it is the same record the archive reader writes.
+          const moved = ORCH?.learnedHostFromResults
+            ? ORCH.learnedHostFromResults(results, ext.domain) : null;
+          if (moved) {
+            ext.domain = moved;
+            ext.guessed = false;
+            savePluginDomain(ext.internalName,
+              { d: moved, c: "redirect", v: ext.version ?? null, t: Date.now() });
+          }
           const picks = pickResults(scoreResults(results), seenPages);
           if (picks.length) matched = true;
           // Picked pages in parallel, same as curated providers:
@@ -10438,6 +10489,10 @@ async function collectCandidatesInner(item, episode, run, opts = {}) {
       if (!run.abandoned)
         recordDomain(ext, found || matched || responded ? "ok"
           : errorKind || "fail");
+      // v1.8.53: a win is a playable stream, not a search that answered.
+      if (found > 0 && ORCH?.recordPluginWin)
+        savePluginSpecs(ORCH.recordPluginWin(pluginSpecStore, ext.internalName,
+          { domain: ext.domain }));
       setStatus(`ext:${ext.internalName}`, ext.name,
         found ? "found" : matched ? "no-links"
           : responded ? "no-results" : "failed",
@@ -15122,6 +15177,14 @@ afterPaint(async () => {
     setTimeout(() => bootStep("default-repo", seedDefaultRepo), 4000);
     setTimeout(() => bootStep("provider-specs", loadProviderSpecs), 3000);
     setTimeout(() => bootStep("plugin-domains", () => learnPluginDomains(24)), 9000);
+    // v1.8.53: the repository index used to refresh only when he tapped
+    // it, so new plugins never appeared and dead ones never dropped.
+    // Once a day, quietly, after the first frame has had the machine.
+    setTimeout(() => bootStep("repo-refresh", async () => {
+      const last = +store("mivo-repos-refreshed-at", 0) || 0;
+      if (Date.now() - last < 24 * 3600e3) return;
+      await refreshRepositories({ silent: true });
+    }), 20000);
     if (settings.notifyNewEpisodes) {
       await yieldMain();
       bootStep("episodes", () => checkNewEpisodes(false));
