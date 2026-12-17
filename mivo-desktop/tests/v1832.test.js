@@ -6,6 +6,7 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
+const i18n = require("../src/i18n.js");
 const root = path.join(__dirname, "..");
 const read = (p) => fs.readFileSync(path.join(root, p), "utf8").replace(/\r\n/g, "\n");
 const main = read("src/main.js");
@@ -26,8 +27,8 @@ test("anime home exists and browse stays reachable", () => {
   assert.ok(main.includes("function vAnimeHome()"));
   assert.ok(main.includes("animeHubOn()"));
   assert.ok(main.includes('data-a="anime-browse"'));
-  assert.ok(main.includes('animeHome:"Anime home"'));
-  assert.ok(main.includes('animeHome:"بيت الأنمي"'));
+  assert.equal(i18n.t("en", "animeHome"), "Anime home");
+  assert.equal(i18n.t("ar", "animeHome"), "بيت الأنمي");
 });
 
 test("discovery request carries topRated/movies aliases, no extra fetch", () => {

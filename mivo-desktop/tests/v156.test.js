@@ -6,6 +6,7 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
+const i18n = require("../src/i18n.js");
 const O = require("../src/orchestrator.js");
 const main = fs.readFileSync(path.join(__dirname, "..", "src", "main.js"), "utf8");
 
@@ -52,6 +53,6 @@ test("hunt wiring: core queries, slug scoring, honest matched state", () => {
   assert.match(main, /resultSlugTitle\(r\.url\)/);
   assert.match(main, /const baseQs = plainQueries\.slice\(0, 2\)/);
   assert.match(main, /matched \? "no-links"/);
-  assert.match(main, /stNoLinks:"Matched/);
+  assert.match(i18n.t("en", "stNoLinks"), /^Matched/);
   assert.doesNotMatch(main, /const baseQ = episode \? `\$\{clean\}/);
 });
