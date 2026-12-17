@@ -13,10 +13,10 @@ const main = read("src/main.js");
 const css = read("src/styles.css");
 const html = read("src/index.html");
 
-test("version is 1.8.52 everywhere", () => {
-  assert.equal(JSON.parse(read("package.json")).version, "1.8.52");
-  assert.ok(read("src-tauri/Cargo.toml").includes('version = "1.8.52"'));
-  assert.equal(JSON.parse(read("src-tauri/tauri.conf.json")).version, "1.8.52");
+test("version is 1.8.53 everywhere", () => {
+  assert.equal(JSON.parse(read("package.json")).version, "1.8.53");
+  assert.ok(read("src-tauri/Cargo.toml").includes('version = "1.8.53"'));
+  assert.equal(JSON.parse(read("src-tauri/tauri.conf.json")).version, "1.8.53");
 });
 
 test("heading font is actually loaded, not just named in CSS", () => {
