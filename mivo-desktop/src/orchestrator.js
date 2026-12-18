@@ -5492,7 +5492,109 @@
   const directMp4Count = (store, name) =>
     Number(store?.[String(name || "").trim().toLowerCase()]?.n) || 0;
 
+  // ---------- person works (the "Works by X" page) ----------
+  // The works query used to multiply each work by its release-date and
+  // instance-of statements and then spend a row LIMIT on that product,
+  // so a director with 40 credits came back as a handful of titles and
+  // most of the rest were dropped for arriving as bare Q-ids. The query
+  // below groups by the work item, so the limit counts works, and every
+  // per-work value is folded with an aggregate. Labels come from the
+  // in-query label service when it answers, and from a batched entity
+  // call for whatever it leaves as a Q-id, so nothing is dropped just
+  // because the label service is having a bad day.
+  const WORKS_LIMIT = 200;
+  const WORK_SERIES_TYPES = /Q5398426|Q1259759|Q15416/;
+  const wikidataIdOf = (uri) => {
+    const tail = String(uri || "").trim().split("/").pop();
+    return /^Q\d+$/.test(tail) ? tail : null;
+  };
+  const personWorksQuery = (qid, limit) => {
+    const q = String(qid || "").trim();
+    if (!/^Q\d+$/.test(q)) throw new Error("not a wikidata item id: " + qid);
+    const asked = parseInt(limit, 10);
+    const cap = Math.min(Math.max(Number.isFinite(asked) ? asked : WORKS_LIMIT, 1), WORKS_LIMIT);
+    return `SELECT ?work ?imdb ?image ?title ?year ?types WHERE {
+  {
+    SELECT ?work (SAMPLE(?imdbRaw) AS ?imdb) (SAMPLE(?imageRaw) AS ?image)
+           (MIN(?dateRaw) AS ?firstDate)
+           (GROUP_CONCAT(DISTINCT ?typeRaw; separator=" ") AS ?types)
+           (SAMPLE(?workLabel) AS ?title) WHERE {
+      ?work wdt:P345 ?imdbRaw.
+      { ?work wdt:P161 wd:${q} } UNION { ?work wdt:P57 wd:${q} }
+      UNION { ?work wdt:P58 wd:${q} }
+      OPTIONAL { ?work wdt:P577 ?dateRaw. }
+      OPTIONAL { ?work wdt:P31 ?typeRaw. }
+      OPTIONAL { ?work wdt:P18 ?imageRaw. }
+      SERVICE wikibase:label { bd:serviceParam wikibase:language "en,en". }
+    } GROUP BY ?work
+    ORDER BY DESC(?firstDate)
+    LIMIT ${cap}
+  }
+  BIND(YEAR(?firstDate) AS ?year)
+}`;
+  };
+  const worksRowsFromBindings = (bindings) => {
+    const rows = [], pending = [], seen = new Set();
+    for (const b of Array.isArray(bindings) ? bindings : []) {
+      const imdb = b?.imdb?.value;
+      if (!/^tt\d+$/.test(imdb || "") || seen.has(imdb)) continue;
+      seen.add(imdb);
+      const qid = wikidataIdOf(b?.work?.value);
+      const label = b?.title?.value;
+      const title = label && !/^Q\d+$/.test(label) ? label : null;
+      rows.push({ qid, imdb, title,
+        year: b?.year?.value ? String(b.year.value) : null,
+        media_type: WORK_SERIES_TYPES.test(b?.types?.value || "") ? "series" : "movie",
+        poster_url: b?.image?.value || null });
+      if (!title && qid) pending.push(qid);
+    }
+    return { rows, pending: [...new Set(pending)] };
+  };
+  const workItemOf = (row, name) => ({ id: row.imdb, title: row.title,
+    year: row.year, media_type: row.media_type,
+    kind: row.media_type === "series" ? "Series" : "Movie",
+    rating: null, overview: null,
+    poster_url: row.poster_url || null, backdrop_url: null,
+    genres: [], cast: [name], directors: [], writers: [],
+    trailer_youtube_id: null, logo_url: null });
+  const applyWorkLabels = (rows, labels, name) => {
+    const out = [];
+    for (const r of Array.isArray(rows) ? rows : []) {
+      const title = r.title || (r.qid ? labels?.[r.qid] : null);
+      if (!title) continue;
+      out.push(workItemOf({ ...r, title }, name));
+    }
+    return out.sort((a, b) => (parseInt(b.year, 10) || 0) - (parseInt(a.year, 10) || 0));
+  };
+  // A name is only followed to a Wikidata item when a hit's label matches
+  // it exactly (case-insensitive). Otherwise the first hit is some other
+  // person with a similar name, and the page offers the real alternatives
+  // instead of following it. Several people can share one exact label
+  // (Christopher Nolan is a filmmaker and also an Irish poet; John
+  // Williams is a composer, a guitarist and an actor), so among exact
+  // label matches the one with a film/TV role is preferred and the rest
+  // stay on the page as a switch. Disambiguation pages are never people.
+  const PERSON_FILM_ROLE = /film|movie|director|actor|actress|screenwrit|cinematograph|producer|television|animator|documentary/i;
+  const pickPersonEntity = (hits, name) => {
+    const want = String(name || "").trim().toLowerCase();
+    const list = (Array.isArray(hits) ? hits : [])
+      .filter((h) => h && /^Q\d+$/.test(String(h.id || "")))
+      .map((h) => ({ id: h.id, label: String(h.label || h.match?.text || "").trim(),
+        description: String(h.description || "") }))
+      .filter((h) => h.label && !/disambiguation/i.test(h.description));
+    const exact = list.filter((h) => h.label.toLowerCase() === want);
+    if (exact.length === 1) return { qid: exact[0].id, label: exact[0].label, alternatives: [] };
+    if (exact.length > 1) {
+      const best = exact.find((h) => PERSON_FILM_ROLE.test(h.description)) || exact[0];
+      return { qid: best.id, label: best.label,
+        alternatives: exact.filter((h) => h.id !== best.id).slice(0, 4) };
+    }
+    return { qid: null, label: null, alternatives: list.slice(0, 5) };
+  };
+
   return { canonicalMediaId, canonicalEpisodeId, dedupeMedia,
+    WORKS_LIMIT, personWorksQuery, worksRowsFromBindings,
+    applyWorkLabels, pickPersonEntity,
     adultContentReason, isAdultContent, filterAdultContent,
     isAdultPlugin, isAdultCandidate,
     animationKind, isAnimeWork, isAnimationWork, isAnimatedWork, navPush,
