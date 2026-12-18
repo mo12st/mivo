@@ -2009,6 +2009,12 @@
     const heights = variants.map((v) => Number(v?.height) || 0)
       .filter((h) => h > 0);
     const verifiedQuality = heights.length ? Math.max(...heights) : 0;
+    // v1.8.88: the bitrate of that tallest variant, so "the picture is soft
+    // when it says 1080" can be answered with a number instead of a guess.
+    const tallest = heights.length
+      ? variants.filter((v) => (Number(v?.height) || 0) === verifiedQuality)[0]
+      : null;
+    const verifiedBitrate = Number(tallest?.bitrate) || 0;
     const duration = Number(probe?.duration) || 0;
     const bytes = Number(probe?.bytes) || 0;
     // A probe that actually measured the stream length can prove
@@ -2027,11 +2033,11 @@
       const partial = probe?.durationPartial === true;
       if (detail && partial && detail.side !== "long")
         return { state: "inconclusive", category: "duration-partial",
-          verifiedQuality, duration, bytes: bytes || null,
+          verifiedQuality, verifiedBitrate, duration, bytes: bytes || null,
           durationPartial: true, durationDetail: detail };
       if (detail)
         return { state: "invalid", category: "wrong-work",
-          verifiedQuality, duration, bytes: bytes || null,
+          verifiedQuality, verifiedBitrate, duration, bytes: bytes || null,
           durationDetail: detail };
     }
     const hls = !!candidate?.hls
@@ -2040,7 +2046,7 @@
       ? (variants.length > 0 || duration > 0)
       : bytes >= 256 * 1024);
     return { state: validated ? "validated" : "inconclusive",
-      verifiedQuality, duration: duration || null,
+      verifiedQuality, verifiedBitrate, duration: duration || null,
       bytes: bytes || null };
   }
   // One preparation phase from real state. "unverified" is the
@@ -2198,6 +2204,14 @@
     // server was even tried.
     if (/bufferAppend|fragParsing|bufferAddCodec|decode/i.test(details))
       return { action: "failover", reason: "decode" };
+    // v1.8.88: a server that ANSWERED is not a network hiccup. A manifest
+    // that came back 404 or 410 does not come back by asking again, and
+    // startLoad() on a failed manifest request does not even re-request it,
+    // so the two retries bought nothing and the player sat on a paused
+    // element until the stall window expired. A definitive status fails
+    // over on the first answer.
+    const http = Number(data?.response?.code) || 0;
+    if (http >= 400) return { action: "failover", reason: `http-${http}` };
     if (type === "networkError" && (counts.network || 0) < 2)
       return { action: "startLoad", delayMs: 800 * ((counts.network || 0) + 1) };
     if (type === "mediaError" && (counts.media || 0) < 2)

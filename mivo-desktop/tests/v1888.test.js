@@ -136,3 +136,34 @@ test("a single-candidate play plays or fails, never neither", () => {
   assert.ok(guard > 0 && join > guard && join < player,
     "the join is not inside the guarded offer block");
 });
+
+test("a dead manifest fails over on the answer, not on a timer", () => {
+  // v1.8.88: a server that answered is not a network hiccup. Before this a
+  // 404 manifest was retried twice, and startLoad() on a failed manifest
+  // request does not even re-request it, so the player waited out the stall
+  // window with nothing to show.
+  const net = { fatal: true, type: "networkError", details: "manifestLoadError",
+    response: { code: 404 } };
+  assert.equal(O.decideHlsRecovery(net, {}).action, "failover");
+  assert.equal(O.decideHlsRecovery(net, {}).reason, "http-404");
+  // a dropped connection with no status is still worth one retry
+  assert.equal(O.decideHlsRecovery(
+    { fatal: true, type: "networkError", details: "manifestLoadError" }, {}).action,
+    "startLoad");
+});
+
+test("a stream that never started fails over even though the element is paused", () => {
+  // the startup guard used to return on `paused` at every phase, so a dead
+  // manifest left the element paused at readyState 0 and the only failover
+  // timer bailed out on every tick
+  const i = main.indexOf("const armStall = (phase, resetBaseline = false) => {");
+  assert.ok(i > 0, "armStall is not where it was");
+  const fn = main.slice(i, i + 3000);
+  assert.ok(fn.includes('if (video.paused && (hasPlayed || phase !== "startup")) return;'), fn);
+  assert.ok(!fn.includes("if (stallFired || video.paused || video.ended"), fn);
+});
+
+test("a pinned quality is not capped by the player's size", () => {
+  assert.ok(main.includes("capLevelToPlayerSize: isAutoQuality(),"),
+    "the size cap still overrides a pin");
+});

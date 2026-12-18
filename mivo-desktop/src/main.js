@@ -10842,6 +10842,7 @@ async function validatePrepared(item, episode) {
       logEvent(`prep-ready ms=${Date.now() - prep.startedAt}`
         + ` probeMs=${Date.now() - probeT0}`
         + ` discovered=${pool.length} quality=${verdict.verifiedQuality || 0}`
+        + ` bitrate=${Math.round((verdict.verifiedBitrate || 0) / 1000)}kbps`
         + ` ep=${prep.identity.season ?? "-"}x${prep.identity.episode ?? "-"}`);
     } else if (verdict.state === "invalid") {
       markCandidateFailed(cand, verdict.category);
@@ -13934,8 +13935,15 @@ function renderVideoPlayer(item, url, opts = {}) {
       : (hasPlayed || !stallDeadline
           ? Date.now() + stallMs(phase) : stallDeadline);
     stallTimer = setTimeout(() => {
-      if (stallFired || video.paused || video.ended
-          || !document.body.contains(video)) return;
+      if (stallFired || video.ended || !document.body.contains(video)) return;
+      // v1.8.88: before the first frame a paused element is not the user
+      // pausing, it is a stream that never started. This guard returned on
+      // `paused` at every phase, so a dead manifest left the element paused
+      // at readyState 0 and the only failover timer bailed out on every
+      // tick: player open, no picture, no fail state, forever. Once
+      // something has played, paused means paused and the guard stands
+      // aside as before.
+      if (video.paused && (hasPlayed || phase !== "startup")) return;
       // A seek in flight is not a dead server: short explicit
       // extension instead of failing over mid-scrub.
       if (video.seeking || seekTarget != null) {
@@ -14259,7 +14267,10 @@ function renderVideoPlayer(item, url, opts = {}) {
       maxBufferLength: 30, maxMaxBufferLength: 60,
       backBufferLength: 30, maxBufferSize: 60 * 1000 * 1000,
       maxBufferHole: 0.5, lowLatencyMode: false,
-      capLevelToPlayerSize: true,
+      // v1.8.88: the size cap is an Auto rule. With a pin the user has
+      // already chosen the rendition, and a small window must not quietly
+      // pull a pinned 1080 down to the lowest rung.
+      capLevelToPlayerSize: isAutoQuality(),
       abrBandWidthFactor: 0.8, abrBandWidthUpFactor: 0.7,
       maxStarvationDelay: 4,
       // v1.8.47: seed the estimate from the bandwidth the last play
@@ -14405,7 +14416,12 @@ function renderVideoPlayer(item, url, opts = {}) {
         if (best >= 0) {
           if (started) hls.currentLevel = best;
           else {
-            hls.startLevel = plan.start;
+            // v1.8.88: with no measurement the seed is a guess and the pin
+            // is his instruction, so the pin is where the first frame
+            // starts. A measured line still starts where it pays and climbs
+            // to the pin - that is what kept his 346kbps line from opening
+            // a 1080p fragment.
+            hls.startLevel = knownBw > 0 ? plan.start : best;
             try { hls.autoLevelCapping = best; } catch { /* older engine */ }
           }
         }
