@@ -53,12 +53,19 @@ test("a second offer inside five seconds is a loop, not a retry", () => {
   // v1.8.72 supersedes the single-slot shape: the offer is tracked per
   // provider, because one slot missed the repeat whenever another
   // provider was offered between the two.
-  const i = main.indexOf("const lastOfferAt = playCtx.lastResortOffers.get(provKey)");
+  // v1.8.73 supersedes the record and the condition: the entry is
+  // {at, live}, a duplicate while the first offer is live JOINS it, and
+  // only an offer that has already ended can be spent as a loop.
+  const i = main.indexOf("const prevOffer = playCtx.lastResortOffers.get(provKey)");
   assert.ok(i > 0, "no re-offer guard");
-  const fn = main.slice(i - 300, i + 500);
-  assert.match(fn, /Date\.now\(\) - lastOfferAt < 5000/);
-  assert.match(fn, /playCtx\.lastResortFailed = provKey;/);
+  const fn = main.slice(i - 300, i + 1400);
+  assert.match(fn, /play-last-resort-dup/);
+  assert.match(fn, /action=join/);
+  assert.match(fn, /prevOffer\.live && sinceOffer < LAST_RESORT_OFFER_LIVE_MS/);
+  assert.match(fn, /!prevOffer\.live && sinceOffer < LAST_RESORT_OFFER_WINDOW_MS/);
   assert.match(fn, /play-last-resort-loop/);
+  assert.match(fn, /reason=after-failure action=spend/);
+  assert.match(fn, /playCtx\.lastResortFailed = provKey;/);
 });
 
 test("a probe slot held too long is released, not waited on forever", () => {

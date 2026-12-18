@@ -10032,6 +10032,19 @@ function markCandidateFailed(cand, category) {
 // candidates - the loop advanced by index and ignored both the probe's
 // verdicts and which providers it had already burned.
 const providerKeyOf = (c) => String(c?.source || c?.label || c?.url || "");
+// v1.8.73: the last-resort turn an offer belongs to is over once that
+// stream actually plays, so a later offer for the provider is a new turn
+// rather than a duplicate of one still in flight.
+function markLastResortOfferSettled(cand) {
+  if (!playCtx?.lastResortOffers || !cand) return;
+  const rec = playCtx.lastResortOffers.get(providerKeyOf(cand));
+  if (rec) rec.live = false;
+}
+// A duplicate offer joins the one in flight for this long; past it the
+// offer never reported back, so it is treated as ended instead of
+// blocking playback forever.
+const LAST_RESORT_OFFER_LIVE_MS = 8000;
+const LAST_RESORT_OFFER_WINDOW_MS = 5000;
 const rejectedProviders = new Map(); // workKey -> Set(providerKey)
 const rejectedFor = (key) => rejectedProviders.get(key) || null;
 function markProviderRejected(item, episode, cand) {
@@ -11924,12 +11937,33 @@ function playCandidate(idx, extra = {}) {
       // TopCinema (both index=0, 1.5s apart); a single last-offer slot
       // misses that repeat whenever another provider is offered between
       // the two, which is exactly how a loop can still slip through.
+      // v1.8.73: and a repeat is only a repeat once the earlier offer has
+      // ended. The v1.8.71 guard spent the turn on the second of two
+      // offers 132ms apart - his log ended four sessions that way:
+      //   02:34:59.474 play-last-resort MyCima index=0
+      //   02:34:59.606 play-last-resort-loop since=132ms -> play-terminal
+      // That is the preparation path and the play gate both offering the
+      // same candidate while the first attempt is still starting, not a
+      // loop. A duplicate offer now JOINS the offer in flight; the turn is
+      // only spent when an offer has actually failed and a new one arrives
+      // inside the window. The log names which of the two it was.
       if (!playCtx.lastResortOffers) playCtx.lastResortOffers = new Map();
-      const lastOfferAt = playCtx.lastResortOffers.get(provKey) || 0;
-      if (lastOfferAt && Date.now() - lastOfferAt < 5000) {
+      const prevOffer = playCtx.lastResortOffers.get(provKey) || null;
+      const sinceOffer = prevOffer ? Date.now() - (Number(prevOffer.at) || 0) : 0;
+      if (prevOffer && prevOffer.live && sinceOffer < LAST_RESORT_OFFER_LIVE_MS) {
+        logEvent(`play-last-resort-dup provider=${provKey}`
+          + ` since=${sinceOffer}ms action=join`);
+        return; // the first offer is still starting: do not spend it
+      }
+      if (prevOffer && !prevOffer.live && sinceOffer < LAST_RESORT_OFFER_WINDOW_MS) {
         logEvent(`play-last-resort-loop provider=${provKey}`
-          + ` since=${Date.now() - lastOfferAt}ms`);
+          + ` since=${sinceOffer}ms reason=after-failure action=spend`);
         playCtx.lastResortFailed = provKey;
+      } else if (prevOffer && prevOffer.live) {
+        // The offer never reported back: the attempt is gone, so this is a
+        // fresh offer rather than a repeat - logged, never silent.
+        logEvent(`play-last-resort-stale provider=${provKey}`
+          + ` since=${sinceOffer}ms action=reoffer`);
       }
       if (offered.has(provKey) && playCtx.lastResortFailed === provKey) {
         logEvent(`play-terminal provider=${provKey}`
@@ -11941,7 +11975,8 @@ function playCandidate(idx, extra = {}) {
       if (!playCtx.lastResortSpent) playCtx.lastResortSpent = new Set();
       playCtx.lastResortSpent.add(provKey);
       playCtx.lastResortOffer = { provKey, idx, at: Date.now() };
-      if (playCtx.lastResortOffers) playCtx.lastResortOffers.set(provKey, Date.now());
+      if (playCtx.lastResortOffers)
+        playCtx.lastResortOffers.set(provKey, { at: Date.now(), live: true });
       playCtx.lastResortFailed = null;
       logEvent(`play-last-resort provider=${provKey} index=${idx}`
         + ` category=${stamped?.failureCategory || "none"}`);
@@ -11999,6 +12034,10 @@ function playCandidate(idx, extra = {}) {
           if (ctx.lastResortOffer
               && providerKeyOf(gateCand) === ctx.lastResortOffer.provKey) {
             ctx.lastResortFailed = ctx.lastResortOffer.provKey;
+            // v1.8.73: the offer is over, so a later offer for this
+            // provider is a repeat after a failure, not a duplicate.
+            const rec = ctx.lastResortOffers?.get?.(ctx.lastResortOffer.provKey);
+            if (rec) rec.live = false;
             logEvent(`play-last-resort-spent`
               + ` provider=${ctx.lastResortOffer.provKey}`
               + ` category=${verdict.category} via=probe-gate`);
@@ -12097,6 +12136,10 @@ function failNext(opts, reason = "unknown") {
   if (playCtx?.lastResortOffer && failedCand
       && providerKeyOf(failedCand) === playCtx.lastResortOffer.provKey) {
     playCtx.lastResortFailed = playCtx.lastResortOffer.provKey;
+    // v1.8.73: the offer has now actually failed, which is the only thing
+    // that may spend it. Until here a second offer joins this one.
+    const rec = playCtx.lastResortOffers?.get?.(playCtx.lastResortOffer.provKey);
+    if (rec) rec.live = false;
     logEvent(`play-last-resort-failed provider=${playCtx.lastResortOffer.provKey}`
       + ` category=${category}`);
   }
@@ -12864,6 +12907,9 @@ function renderVideoPlayer(item, url, opts = {}) {
       return; // never confirm/record a replaced attempt
     }
     setState("ready");
+    // v1.8.73: this attempt is really playing, so its last-resort offer
+    // is settled - a later offer for the provider is a new turn.
+    markLastResortOfferSettled(opts.candidates?.[opts.candIdx]);
     {
       // v1.8.56: he should know which language he is getting instead
       // of discovering it by ear.

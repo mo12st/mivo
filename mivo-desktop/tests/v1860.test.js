@@ -20,7 +20,9 @@ const main = fs.readFileSync(path.join(__dirname, "..", "src/main.js"), "utf8")
   .replace(/\r\n/g, "\n");
 
 const start = main.indexOf("const others = (playCtx.candidates || [])");
-const block = main.slice(start, start + 3600);
+// v1.8.73 lengthened the block with the duplicate-offer guard, so the
+// window has to cover the whole thing for the ordering checks below.
+const block = main.slice(start, start + 5600);
 
 test("a rejected provider is not re-offered by last-resort", () => {
   assert.ok(start > 0, "the last-resort block moved");
