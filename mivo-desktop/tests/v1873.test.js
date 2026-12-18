@@ -20,12 +20,15 @@ const START = "if (!playCtx.lastResortOffers) playCtx.lastResortOffers = new Map
 const END = "if (offered.has(provKey) && playCtx.lastResortFailed === provKey) {";
 
 // the guard itself, lifted out of playCandidate so it can be driven
+// v1.8.82: the guard now records a spent turn on the work's own offer Set
+// (`offered.failed`), because the marker on the ctx did not survive a
+// rebuilt ctx. The harness passes that Set in, as playCandidate has it.
 const guard = () => {
   const a = main.indexOf(START);
   const b = main.indexOf(END);
   assert.ok(a > 0 && b > a, "the re-offer guard is not where it was");
   const src = main.slice(a, b);
-  return new Function("playCtx", "provKey", "logEvent",
+  return new Function("playCtx", "provKey", "offered", "logEvent",
     "LAST_RESORT_OFFER_LIVE_MS", "LAST_RESORT_OFFER_WINDOW_MS",
     `${src}\nreturn "offered";`);
 };
@@ -33,9 +36,12 @@ const guard = () => {
 const run = (prev, now = Date.now()) => {
   const lines = [];
   const playCtx = { lastResortOffers: new Map([["TopCinema", prev]]) };
+  // the per-work record: the Set playCandidate gets from
+  // lastResortOfferedFor(workKey(...)) and that survives a rebuilt ctx
+  const offered = new Set(["TopCinema"]);
   const fn = guard();
-  const out = fn(playCtx, "TopCinema", (l) => lines.push(l), 8000, 5000);
-  return { out, playCtx, lines, now };
+  const out = fn(playCtx, "TopCinema", offered, (l) => lines.push(l), 8000, 5000);
+  return { out, playCtx, offered, lines, now };
 };
 
 test("a duplicate offer while the first is starting joins it", () => {
@@ -58,6 +64,9 @@ test("an offer that already failed and comes back inside the window spends it", 
   const r = run({ at: Date.now() - 1200, live: false });
   assert.equal(r.out, "offered");
   assert.equal(r.playCtx.lastResortFailed, "TopCinema");
+  // v1.8.82: and the work keeps the record, so a rebuilt ctx re-offers
+  // nothing - it reads this and terminates instead
+  assert.equal(r.offered.failed, "TopCinema");
   assert.match(r.lines.join(" "), /reason=after-failure action=spend/);
 });
 

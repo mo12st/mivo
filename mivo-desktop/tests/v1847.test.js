@@ -66,7 +66,9 @@ test("the player seeds hls from the measured bandwidth and jumps once", () => {
   // seeding the measured 11Mbps picked the 9-13Mbps rendition whose
   // fragments take 15s to arrive. startBudgetEstimate survives only as
   // the no-measurement default.
-  assert.match(main, /ORCH\.startSeedBps\(knownBw\)/);
+  // v1.8.83 (D8) supersedes the bare call: a weak-only pool passes a
+  // wider divisor and its own floor
+  assert.match(main, /ORCH\.startSeedBps\(knownBw,/);
   assert.match(main, /ORCH\.startBudgetEstimate\(0\)/);
   assert.match(main, /hls\.nextLevel = target;/);
   // Back to auto after the jump, so ABR owns the level again.

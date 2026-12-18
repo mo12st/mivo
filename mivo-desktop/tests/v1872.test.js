@@ -66,8 +66,10 @@ test("his three readings now seed above the floor, not at it", () => {
     { bps: 7_092_000, at: NOW + 2 },
   ]);
   const seed = ORCH.startSeedBps(med);
-  assert.equal(seed, 1_773_000); // a quarter of the median
-  assert.ok(seed > 400_000, "still pinned to the clamp floor");
+  // v1.8.83 (audit D8) supersedes the quarter: the divisor is 1.5, so a
+  // 7.092Mbps median seeds at 4Mbps (the clamp) rather than 1.77Mbps.
+  assert.equal(seed, 4_000_000);
+  assert.ok(seed > 700_000, "still above the clamp floor");
 });
 
 test("one floor-valued sample cannot pin the next play", () => {
@@ -77,9 +79,9 @@ test("one floor-valued sample cannot pin the next play", () => {
     { bps: 2_689_000, at: NOW + 1 },
     { bps: 9_668_000, at: NOW + 2 },
   ]);
-  // the median of the three is 2.689Mbps, so a quarter of it is 672kbps
-  assert.equal(ORCH.startSeedBps(med), 672_250);
-  assert.ok(ORCH.startSeedBps(med) > 400_000);
+  // the median of the three is 2.689Mbps; v1.8.83 (D8) divides by 1.5
+  assert.equal(ORCH.startSeedBps(med), 1_792_667);
+  assert.ok(ORCH.startSeedBps(med) > 700_000);
 });
 
 test("the estimate is never stored as a measurement", () => {

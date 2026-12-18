@@ -2736,10 +2736,16 @@
   // v1.8.80: levelLoaded and segmentRequested split the gap his 1.8.78
   // log could only report as one number - 5832ms between the manifest and
   // the first segment, on a fragment that then took 2487ms to download.
+  // v1.8.82: the hunt became the largest gap (firstProvider->firstStream
+  // was 8.7-9.6s of a 13.4s ttff), and that one interval hid three
+  // different costs. firstSearch is the first search answer
+  // (provider_search), firstLinks the first player page that yielded a
+  // link (provider_links = page fetch + extraction), so the remaining
+  // step to firstStream is the pick and the push.
   const TTFF_STAGES = ["click", "discoveryStart", "firstProvider",
-    "firstStream", "candidateSelected", "playerInit",
-    "manifestParsed", "levelLoaded", "segmentRequested", "firstSegment",
-    "firstFrame"];
+    "firstSearch", "firstLinks", "firstStream", "candidateSelected",
+    "playerInit", "manifestParsed", "levelLoaded", "segmentRequested",
+    "firstSegment", "firstFrame"];
   function createPlaybackTiming(now = () => Date.now()) {
     const marks = {};
     return {
@@ -5378,8 +5384,13 @@
   function startSeedBps(measuredBps, opts = {}) {
     const bw = Number(measuredBps) || 0;
     if (!(bw > 0)) return 0;
-    const div = Number(opts.divisor) > 0 ? Number(opts.divisor) : 4;
-    const lo = Number(opts.minBps) > 0 ? Number(opts.minBps) : 400000;
+    // v1.8.83 (D8): a divisor of 4 and a 400kbps floor seeded a measured
+    // 2Mbps line at 477kbps - under the 480p rung - so Auto opened at 176p
+    // and looked awful. A measured line is a floor on what it can carry,
+    // so the seed keeps 33% headroom, not 75%, and never starts under
+    // 700kbps; a weak (playlist) sample is divided wider at the call site.
+    const div = Number(opts.divisor) > 0 ? Number(opts.divisor) : 1.5;
+    const lo = Number(opts.minBps) > 0 ? Number(opts.minBps) : 700000;
     const hi = Number(opts.maxBps) > 0 ? Number(opts.maxBps) : 4000000;
     return Math.round(Math.max(lo, Math.min(hi, bw / div)));
   }

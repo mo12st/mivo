@@ -9046,6 +9046,13 @@ const bwSampleList = () => {
   if (mem.length) return mem;
   return bwFromStorage();
 };
+// v1.8.83 (D8): true when every sample we have is a weak (playlist)
+// transfer. A weak sample overstates a line, so it gets a wider divisor
+// than a real fragment measurement.
+const bwWeakOnly = () => {
+  const raw = bwSampleList();
+  return raw.length > 0 && !raw.some((s) => !s.weak);
+};
 const bwSeedPool = (list) => {
   // a real fragment measurement always outranks a playlist transfer
   const strong = list.filter((s) => !s.weak);
@@ -9869,10 +9876,20 @@ const viewportPrefetchQueue = [];
 // stream has a real buffer cushion; until then it stays queued
 // instead of competing with the first segment (one root cause of
 // the one-minute start: next-episode discovery began at once).
+// v1.8.83 (audit D1): a shown player is not automatically playback. A
+// failed play leaves the shell up with the error box (paintPlayerFail keeps
+// #player.show), and a paused or ended video is not consuming the line -
+// both used to hold every queued prep for the rest of the session, which is
+// his 76-second hole and every prep after it.
+let playerFailState = null; // when the last play ended in the fail shell
 function playbackBufferCushion() {
+  const el = $("#player");
+  if (!el?.classList.contains("show")) return true;
+  if (playerFailState || el.classList.contains("error")) return true;
   const v = $("#p-video");
-  if (!$("#player")?.classList.contains("show")) return true;
-  if (!v || v.paused || v.readyState < 3) return false;
+  if (!v) return true;
+  if (v.ended || v.paused) return true;
+  if (v.readyState < 3) return false;
   try {
     for (let i = 0; i < v.buffered.length; i++)
       if (v.buffered.start(i) <= v.currentTime + 0.5
@@ -9901,12 +9918,59 @@ function abandonBackgroundHunts(keepItemId = null, keepKey = null) {
         : q.item.id !== keepItemId) viewportPrefetchQueue.splice(i, 1);
   }
 }
+// v1.8.82: both refusals used to be silent, which is how his log carried
+// 76 seconds between `prep-hunt state=queued` and the next line with
+// nothing in between. The refusal now names its reason, at most once per
+// ten seconds, and the drain names what it released and how long it waited.
+let prefetchDrainLoggedAt = 0;
+// v1.8.83 (D1): a queued prep has an age limit. Waiting for "no hunt in
+// flight and a real cushion" is right for speculation and wrong for the
+// prep of the title he is looking at: queuedPrefetch had no timestamp, so
+// one bad state parked it for the session. After PREP_QUEUE_MAX_WAIT_MS it
+// drains whatever the two guards say, and says why.
+const PREP_QUEUE_MAX_WAIT_MS = 4000;
 function drainPrefetchQueue() {
-  if (inflightCandidates.size) return;
-  if (!playbackBufferCushion()) return; // keep queued, current wins
+  const aged = !!(queuedPrefetch && queuedPrefetch.queuedAt
+    && Date.now() - queuedPrefetch.queuedAt >= PREP_QUEUE_MAX_WAIT_MS);
+  if (aged) {
+    const q = queuedPrefetch;
+    queuedPrefetch = null;
+    logEvent(`prep-drain reason=aged`
+      + ` waitedMs=${Date.now() - q.queuedAt}`
+      + ` work=${workKey(q.item, q.episode).slice(0, 40)}`
+      + ` inflight=${inflightCandidates.size}`);
+    prefetchCandidates(q.item, q.episode, { priority: q.priority });
+    return;
+  }
+  if (inflightCandidates.size) {
+    if (Date.now() - prefetchDrainLoggedAt > 10000) {
+      prefetchDrainLoggedAt = Date.now();
+      const [holdKey] = inflightCandidates.keys();
+      logEvent(`prep-drain-blocked reason=inflight`
+        + ` hold=${String(holdKey || "?").slice(0, 40)}`
+        + ` inflight=${inflightCandidates.size}`
+        + (queuedPrefetch
+          ? ` waiting=${workKey(queuedPrefetch.item, queuedPrefetch.episode)
+              .slice(0, 40)}` : ""));
+    }
+    return;
+  }
+  if (!playbackBufferCushion()) {
+    if (Date.now() - prefetchDrainLoggedAt > 10000) {
+      prefetchDrainLoggedAt = Date.now();
+      logEvent(`prep-drain-blocked reason=cushion`
+        + (queuedPrefetch
+          ? ` waiting=${workKey(queuedPrefetch.item, queuedPrefetch.episode)
+              .slice(0, 40)}` : ""));
+    }
+    return; // keep queued, current wins
+  }
   const q = queuedPrefetch || viewportPrefetchQueue.shift();
   if (!q) return;
   if (q === queuedPrefetch) queuedPrefetch = null;
+  const waitedMs = q.queuedAt ? Date.now() - q.queuedAt : -1;
+  logEvent(`prep-drain work=${workKey(q.item, q.episode).slice(0, 40)}`
+    + ` waitedMs=${waitedMs}`);
   prefetchCandidates(q.item, q.episode, { priority: q.priority });
 }
 function prefetchCandidates(item, episode = null, opts = {}) {
@@ -9926,7 +9990,8 @@ function prefetchCandidates(item, episode = null, opts = {}) {
   if (inflightCandidates.size || !playbackBufferCushion()) {
     // Intent/details (priority 2) preempts queued viewport work;
     // viewport work itself is capped by its own queue.
-    if (priority >= 2) queuedPrefetch = { item, episode, priority };
+    if (priority >= 2) queuedPrefetch = { item, episode, priority,
+      queuedAt: Date.now() };
     else if (!viewportPrefetchQueue.some((q) =>
         workKey(q.item, q.episode) === key)
         && viewportPrefetchQueue.length < 2)
@@ -10476,6 +10541,12 @@ function markProviderRejected(item, episode, cand) {
 // last-resort turn, per work. Kept apart from the rejected set because a
 // provider is usually already marked rejected when last-resort fires -
 // that first turn is the escape hatch, only the repeat is the loop.
+// v1.8.82: the provider whose last-resort turn FAILED is recorded on that
+// work's own Set (`offered.failed`). The Set already survives a rebuilt
+// ctx and the marker on the ctx did not, so a rebuilt ctx re-offered a
+// provider whose turn had already failed - his log shows five
+// `play-last-resort CimaClub` in 1.85s with only two `-dup` joins between
+// them. One record per work, kept where the offers already live.
 const lastResortOffers = new Map();
 const lastResortOfferedFor = (key) => {
   let set = lastResortOffers.get(key);
@@ -10791,7 +10862,9 @@ async function collectCandidatesInner(item, episode, run, opts = {}) {
     if (!run.firstStreamAt) { run.firstStreamAt = Date.now();
       if (readinessCtx?.key === run.key)
         logEvent(`prep-first-candidate ms=${run.firstStreamAt - run.startedAt}`
-          + ` provider=${c.source || c.label || "?"}`); }
+          + ` provider=${c.source || c.label || "?"}`
+          + ` kind=${c.kind || "?"} state=unprobed`
+          + ` quality=${c.quality || 0}`); }
     run.timing?.mark("firstStream");
     wakeRace();
     run.notifyCandidates?.();
@@ -11066,6 +11139,9 @@ async function collectCandidatesInner(item, episode, run, opts = {}) {
     jobs.push((async () => {
       await laneGate(provIdx);
       setStatus(`cur:${prov.internalName}`, prov.name, "searching");
+      // v1.8.82: one provider's own time, split into its two requests.
+      const provT0 = Date.now();
+      let searchMs = -1, linksMs = -1, pagesFetched = 0;
       let found = 0, responded = false, dubFound = false, anyLinks = false, matched = false;
       const seenPages = new Set();
       const searchBase = () => Math.min(2600, Math.max(1800, settings.sourceTimeoutSec * 667));
@@ -11101,6 +11177,11 @@ async function collectCandidatesInner(item, episode, run, opts = {}) {
               episode: episode?.episode ?? null,
               altEpisode: huntTargetOf(item, episode).altEpisodes[0] ?? null }),
             Math.min(9000, Math.max(5000, settings.sourceTimeoutSec * 2200))); } catch { /* failed */ }
+          pagesFetched++;
+          if (links && links.length) {
+            if (linksMs < 0) linksMs = Date.now() - provT0;
+            run.timing?.mark("firstLinks");
+          }
           for (const l of links || []) {
             anyLinks = true;
             const cand = l.kind === "embed"
@@ -11121,6 +11202,10 @@ async function collectCandidatesInner(item, episode, run, opts = {}) {
           invoke("provider_search", { provider: prov.internalName, query: q }),
           searchBudget(),
           (late) => { if (Date.now() - run.startedAt < 30000) useResults(late); });
+        if (searchMs < 0) {
+          searchMs = Date.now() - provT0;
+          run.timing?.mark("firstSearch");
+        }
         await useResults(results);
       };
       // Foreground wave: only the top two providers run a second
@@ -11151,6 +11236,17 @@ async function collectCandidatesInner(item, episode, run, opts = {}) {
           if (found && !dubChosen && provIdx >= 3) break;
         }
       }
+      // v1.8.82: the hunt is the largest gap in the ttff line, and one
+      // number cannot say whether the time went to the search page or to
+      // the player page. This splits a provider into searchMs
+      // (provider_search) and linksMs (provider_links = page + extract).
+      if (responded || found || anyLinks)
+        logEvent(`hunt-provider provider=${prov.internalName}`
+          + ` searchMs=${searchMs} linksMs=${linksMs}`
+          + ` pages=${pagesFetched} streams=${found}`
+          + ` dub=${dubFound ? 1 : 0}`
+          + ` state=${found ? "found" : matched ? "no-links"
+              : responded ? "no-results" : "failed"}`);
       setStatus(`cur:${prov.internalName}`, prov.name,
         found ? "found" : matched ? "no-links"
           : responded ? "no-results" : "failed", { count: found });
@@ -11847,6 +11943,7 @@ function preparePlayerMode(mode, item, episode, opts = {}) {
 async function autoPlay(item, episode = null, opts = {}) {
   closeTrailerModal(); closeModal();
   warmReset(); // a new play starts the one hairline over; a switch never does
+  playerFailState = null; // v1.8.83 (D1): a new play is not the failed one
   if (!allowedContent(item)) { blockedContentToast(); return; }
   // v1.8.81: the terminal decision covers ONE attempt-chain, not the rest
   // of the session. A user pressing play again is entitled to a fresh
@@ -12396,6 +12493,10 @@ function playCandidate(idx, extra = {}) {
       const offerKey = workKey(playCtx.item, playCtx.episode);
       const offered = lastResortOfferedFor(offerKey);
       if (playCtx.lastResortSpent?.has?.(provKey)) offered.add(provKey);
+      // v1.8.82: a failure recorded by an earlier ctx for this same work is
+      // still this work's decision - the record lives on the work's Set.
+      if (!playCtx.lastResortFailed && offered.failed)
+        playCtx.lastResortFailed = offered.failed;
       // v1.8.62: a last-resort turn is a real attempt, so it can only be
       // spent - and the work can only be called exhausted - once that
       // attempt has actually run and failed. His log showed the offer at
@@ -12430,6 +12531,7 @@ function playCandidate(idx, extra = {}) {
         logEvent(`play-last-resort-loop provider=${provKey}`
           + ` since=${sinceOffer}ms reason=after-failure action=spend`);
         playCtx.lastResortFailed = provKey;
+        offered.failed = provKey;
       } else if (prevOffer && prevOffer.live) {
         // The offer never reported back: the attempt is gone, so this is a
         // fresh offer rather than a repeat - logged, never silent.
@@ -12514,6 +12616,9 @@ function playCandidate(idx, extra = {}) {
           if (ctx.lastResortOffer
               && providerKeyOf(gateCand) === ctx.lastResortOffer.provKey) {
             ctx.lastResortFailed = ctx.lastResortOffer.provKey;
+            // v1.8.82: the failure outlives this ctx.
+            lastResortOfferedFor(workKey(ctx.item, ctx.episode)).failed =
+              ctx.lastResortOffer.provKey;
             // v1.8.73: the offer is over, so a later offer for this
             // provider is a repeat after a failure, not a duplicate.
             const rec = ctx.lastResortOffers?.get?.(ctx.lastResortOffer.provKey);
@@ -12623,6 +12728,9 @@ function failNext(opts, reason = "unknown") {
   if (playCtx?.lastResortOffer && failedCand
       && providerKeyOf(failedCand) === playCtx.lastResortOffer.provKey) {
     playCtx.lastResortFailed = playCtx.lastResortOffer.provKey;
+    // v1.8.82: the failure outlives this ctx.
+    lastResortOfferedFor(workKey(playCtx.item, playCtx.episode)).failed =
+      playCtx.lastResortOffer.provKey;
     // v1.8.73: the offer has now actually failed, which is the only thing
     // that may spend it. Until here a second offer joins this one.
     const rec = playCtx.lastResortOffers?.get?.(playCtx.lastResortOffer.provKey);
@@ -12912,6 +13020,7 @@ function warmShell(item, episode, mode) {
 // line says it plainly, and two quiet actions are offered. No alert icon,
 // no "all servers failed" alarm, and he is not thrown out of the player.
 function paintPlayerFail(item, episode) {
+  playerFailState = Date.now(); // v1.8.83 (D1): this is not playback
   const el = $("#player");
   if (!el || !el.classList.contains("show")) return false;  el.classList.remove("warming");
   el.classList.add("error");
@@ -13768,7 +13877,13 @@ function renderVideoPlayer(item, url, opts = {}) {
     // v1.8.68: the remembered value is a measurement, so it seeds at a
     // quarter of itself; with nothing measured, the old start-budget
     // default stands.
-    const seeded = ORCH?.startSeedBps ? ORCH.startSeedBps(knownBw) : 0;
+    // v1.8.83 (D8): a measured 1909kbps line seeded at 477kbps (divisor 4)
+    // and opened at 176p. A weak-only pool is divided wider, because a
+    // playlist transfer overstates the line.
+    const seeded = ORCH?.startSeedBps
+      ? ORCH.startSeedBps(knownBw,
+          bwWeakOnly() ? { divisor: 2.5, minBps: 600000 } : {})
+      : 0;
     const startSeed = seeded > 0
       ? seeded
       : (ORCH?.startBudgetEstimate ? ORCH.startBudgetEstimate(0) : 800000);
@@ -14051,6 +14166,19 @@ function renderVideoPlayer(item, url, opts = {}) {
           // the seed that was applied. `marks` splits the wait between the
           // manifest, the level playlist and the fragment request.
           const cfgSeed = Number(hls?.config?.abrEwmaDefaultEstimate) || 0;
+          // v1.8.83 (audit D10): `level=-1 levelBr=0kbps` in all 13 lines
+          // of a session, including right after hls-pinned level=3, made
+          // three rounds of level fixes unjudgeable. -1 is hls.js saying
+          // "auto has not picked yet"; the level actually in use is
+          // nextLevel/loadLevel/firstLevel. Print both, and say whether ABR
+          // owns the level at all.
+          const curLevel = Number(hls?.currentLevel);
+          const pickLevel = (x) => Number(x) >= 0 && Number(x) < (hls?.levels || []).length
+            ? Number(x) : -1;
+          const activeLevel = curLevel >= 0 ? curLevel
+            : [hls?.nextLevel, hls?.loadLevel, hls?.firstLevel]
+              .map(pickLevel).find((x) => x >= 0) ?? -1;
+          const activeLvl = (hls?.levels || [])[activeLevel] || null;
           const gap = (a, b) => {
             const t1 = opts.timing?.get?.(a), t2 = opts.timing?.get?.(b);
             return t1 != null && t2 != null ? Math.round(t2 - t1) : -1;
@@ -14060,8 +14188,10 @@ function renderVideoPlayer(item, url, opts = {}) {
             + ` manifestToLevel=${gap("manifestParsed", "levelLoaded")}ms`
             + ` levelToRequest=${gap("levelLoaded", "segmentRequested")}ms`
             + ` estimate=${Math.round((hls?.bandwidthEstimate || 0) / 1000)}kbps`
-            + ` level=${hls?.currentLevel}`
-            + ` levelBr=${Math.round((Number(lvl?.bitrate) || 0) / 1000)}kbps`
+            + ` level=${curLevel}`
+            + ` active=${activeLevel}`
+            + ` auto=${hls?.autoLevelEnabled ? 1 : 0}`
+            + ` levelBr=${Math.round((Number(activeLvl?.bitrate || lvl?.bitrate) || 0) / 1000)}kbps`
             + ` levels=${(hls?.levels || []).length}`
             + ` fragKB=${Math.round(bytes / 1024)}`
             + ` fragDur=${opts.timing.firstFragDur}s`
