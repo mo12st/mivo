@@ -69,8 +69,8 @@ test("HLS fails a dead fragment fast instead of ~21s of spinner", () => {
 });
 
 test("version is 1.8.64 everywhere", () => {
-  assert.strictEqual(JSON.parse(read("package.json")).version, "1.8.72");
-  assert.match(read("src-tauri/Cargo.toml"), /version = "1\.8.72"/);
+  assert.strictEqual(JSON.parse(read("package.json")).version, "1.8.73");
+  assert.match(read("src-tauri/Cargo.toml"), /version = "1\.8.73"/);
   assert.strictEqual(
-    JSON.parse(read("src-tauri/tauri.conf.json")).version, "1.8.72");
+    JSON.parse(read("src-tauri/tauri.conf.json")).version, "1.8.73");
 });

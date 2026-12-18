@@ -96,9 +96,13 @@ test("nothing measured keeps the old start-budget default", () => {
 test("the remembered value is a measurement, never a seed", () => {
   // the fragment's own throughput is what gets persisted
   assert.match(main, /const measured = Math\.round\(\(bytes \* 8\) \/ ms\) \* 1000;/);
-  assert.match(main, /rememberBandwidth\(measured\);/);
+  // v1.8.72 supersedes the exact call shape: the write is tagged as a
+  // measurement, and the estimate fallback that stored the seed itself is
+  // gone - that fallback is why every 1.8.70 play seeded at the floor.
+  assert.match(main, /rememberBandwidth\(measured, "measured"\);/);
+  assert.doesNotMatch(main, /rememberBandwidth\(opts\.timing\.bwEstimate\)/);
   // and a measurement ages out in hours, not a month
-  assert.match(main, /> 6 \* 3600 \* 1000\) return 0;/);
+  assert.match(main, /const BW_WINDOW_MS = 6 \* 3600 \* 1000;/);
   assert.doesNotMatch(main, /> 30 \* 24 \* 3600 \* 1000\) return 0;/);
 });
 

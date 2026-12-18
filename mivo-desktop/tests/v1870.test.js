@@ -50,10 +50,13 @@ test("the spend covers every invalid category, not a chosen few", () => {
 });
 
 test("a second offer inside five seconds is a loop, not a retry", () => {
-  const i = main.indexOf("const reOffered = playCtx.lastResortOffer");
+  // v1.8.72 supersedes the single-slot shape: the offer is tracked per
+  // provider, because one slot missed the repeat whenever another
+  // provider was offered between the two.
+  const i = main.indexOf("const lastOfferAt = playCtx.lastResortOffers.get(provKey)");
   assert.ok(i > 0, "no re-offer guard");
-  const fn = main.slice(i, i + 900);
-  assert.match(fn, /Date\.now\(\) - \(playCtx\.lastResortOffer\.at \|\| 0\) < 5000/);
+  const fn = main.slice(i - 300, i + 500);
+  assert.match(fn, /Date\.now\(\) - lastOfferAt < 5000/);
   assert.match(fn, /playCtx\.lastResortFailed = provKey;/);
   assert.match(fn, /play-last-resort-loop/);
 });
