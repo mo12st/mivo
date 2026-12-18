@@ -2117,3 +2117,76 @@ h1.title-fx{background:linear-gradient(180deg,var(--text) 52%,color-mix(in srgb,
   .hub-bar{padding-top:14px;gap:8px}
   .hub .hub-rail .rh{margin:22px 0 8px}
 }
+
+/* ---- v1.8.59 Home card hover preview ----
+   His reference measurement: neighbours ~167px wide, the hovered card
+   ~265px — 1.6x, not the 1.07 poster nudge this replaced. The card
+   itself is what scales, on its own slot (centred, so it sits higher
+   than its neighbours and past their bottom edge), and it is a
+   transform, so no neighbour moves and nothing reflows.
+
+   The row's scroller is the one thing that had to give room: with
+   overflow-x:auto the rail clips at its padding box on BOTH axes, and
+   the old 20px/22px block padding cut a 1.6x card off at the top and
+   bottom. The padding now carries the overhang (0.3 x card height each
+   way) and a matching negative margin keeps the row exactly where it
+   was, so the page does not shift with nothing hovered. The inline
+   gutter grows to the horizontal overhang (0.3 x card width) for the
+   same reason: at the old 36px a scaled first or last card lost 17px
+   to the window edge. The row heading moves with the gutter so the
+   first card still lines up with its title. */
+:root{--rail-gutter:max(var(--vpx), calc(var(--card-w) * .3 + 4px));--rail-bleed:120px}
+/* every rail row lines up on the same gutter; only the rows whose cards
+   enlarge (Carousel's .rail-car) also carry the block padding, so a
+   strip whose cards do not grow never puts a transparent box over its
+   neighbours' clicks */
+.vin-home .rail .car,.vin-library .rail .car{
+  padding-inline:var(--rail-gutter);
+  scroll-padding-inline:var(--rail-gutter);
+}
+.vin-home .rail .rh,.vin-library .rail .rh{padding-inline:var(--rail-gutter)}
+.rail-car{
+  padding-block:var(--rail-bleed);
+  margin-block:calc(6px - var(--rail-bleed)) calc(14px - var(--rail-bleed));
+}
+/* The car's padding box now reaches up over its own heading; the
+   heading keeps its clicks (and its See-all button) by sitting above
+   the scroller. */
+.rail .rh{position:relative;z-index:4}
+/* The enlarged card passes over the row ABOVE it, and the row keeps its
+   name: while a row is in use its heading is drawn over the artwork
+   with a solid backing, so the title is never covered and nothing
+   moves. (The alternative, ~90px of clear space above every row, made
+   every row a fifth taller.) */
+.rail:hover .rh,.rail:focus-within .rh{z-index:8;background:var(--bg)}
+/* A row that is being used rises above the next one, so the enlarged
+   card's lower half is not painted under the following row. */
+.rail:hover,.rail:focus-within{z-index:3}
+.mc.hv{--hv:1.6}
+.mc.hv > .hcap{display:none}
+.mc.hv:not(.ranked):hover,.mc.hv:not(.ranked):focus-visible{
+  transform:scale(var(--hv));z-index:7}
+.mc.hv:not(.ranked):hover > .poster,.mc.hv:not(.ranked):focus-visible > .poster{
+  border-radius:12px 12px 0 0}
+.mc.hv:not(.ranked):hover > .cap,.mc.hv:not(.ranked):focus-visible > .cap{
+  visibility:hidden}
+/* Sizes are written for the size they end up on screen, not for the
+   styles the transform would blow up: 15px title, 12px meta and 11.5px
+   overview after the 1.6 scale, i.e. divided by it here. */
+.mc.hv:not(.ranked):hover > .hcap,.mc.hv:not(.ranked):focus-visible > .hcap{
+  display:block;position:absolute;inset-inline:0;
+  top:calc(var(--card-w) * 1.5);
+  padding:calc(9px / var(--hv)) calc(11px / var(--hv)) calc(11px / var(--hv));
+  background:var(--bg2);border:1px solid var(--line);border-top:0;
+  border-radius:0 0 12px 12px;
+  box-shadow:0 24px 46px rgba(0,0,0,.62);text-align:start}
+.mc.hv .hcap b{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;
+  overflow:hidden;font-size:calc(15px / var(--hv));line-height:1.3;
+  font-weight:800;color:var(--text);overflow-wrap:anywhere}
+.mc.hv .hcap span{display:block;margin-top:calc(4px / var(--hv));
+  font-size:calc(12px / var(--hv));font-weight:700;color:var(--muted);
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
+  font-variant-numeric:tabular-nums}
+.mc.hv .hcap p{margin:calc(4px / var(--hv)) 0 0;
+  font-size:calc(11.5px / var(--hv));line-height:1.35;color:var(--soft);
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis}

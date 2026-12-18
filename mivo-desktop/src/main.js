@@ -660,8 +660,14 @@ function allowedPlugin(plugin) {
   return !contentFilterOn() || !isAdultPluginItem(plugin);
 }
 function visibleCandidates(list) {
-  if (!contentFilterOn()) return [...(list || [])];
-  return (list || []).filter((c) => !(ORCH?.isAdultCandidate
+  // v1.8.59: a trailer, teaser, preview or promo is not a source for
+  // this title at all (ORCH.trailerEvidence). It never enters a pool,
+  // a source sheet or a readiness count, so it can never be the last
+  // candidate standing when Play has to fall back to something.
+  const sources = (list || []).filter((c) => !(ORCH?.trailerEvidence
+    ? ORCH.trailerEvidence(c) : false));
+  if (!contentFilterOn()) return sources;
+  return sources.filter((c) => !(ORCH?.isAdultCandidate
     ? ORCH.isAdultCandidate(c) : isAdultItem(c)));
 }
 function visibleHistory() {
@@ -2336,6 +2342,39 @@ function dropCards(id) {
     }
   });
 }
+// v1.8.59: the enlarged card's own caption. His reference shows, below
+// the bigger artwork: the title, one meta line (year, episode count,
+// quality tag, score) and one short ellipsised line of the catalogue's
+// overview — the same field the details page reads, never a provider's
+// text. It is rendered only for a card in a row (o.inRail) and drawn
+// over the resting caption, so the card's box and every neighbour stay
+// exactly where they were.
+function knownQuality(item) {
+  if (!item?.id) return "";
+  // Evidence only: the quality that actually played this title, or the
+  // best one already found for it — this session's candidates, or the
+  // discovery metadata kept for the last day. No evidence, no tag.
+  const key = workKey(item, null);
+  const played = Number(rememberedEntry(item, null)?.quality) || 0;
+  const found = candidateCache.get(key)?.candidates || [];
+  const remembered = candMetaStore()[key]?.metadata || [];
+  const q = Math.max(played,
+    found.reduce((m, c) => Math.max(m, qNum(c)), 0),
+    remembered.reduce((m, x) => Math.max(m, Number(x?.quality) || 0), 0));
+  return q ? `${q}p` : "";
+}
+function hoverCaption(i) {
+  const title = settings.lang === "ar" && i.ar_title ? i.ar_title : i.title;
+  const eps = Number(i.episodesTotal)
+    || (Array.isArray(i.episodes) ? i.episodes.length : 0);
+  const meta = [i.year, eps ? t("episodesCount")(eps) : "",
+    knownQuality(i), i.rating ? "★ " + i.rating : ""].filter(Boolean)
+    .map(String).join(" · ");
+  const overview = String(i.overview || "").trim();
+  return `<div class="hcap" aria-hidden="true"><b>${esc(title)}</b>${meta
+    ? `<span>${esc(meta)}</span>` : ""}${overview
+    ? `<p>${esc(overview)}</p>` : ""}</div>`;
+}
 function card(i, matchPct, o = {}) {
   if (!allowedContent(i)) return "";
   // Only a real matchFor score (52..99) may show; anything else
@@ -2352,13 +2391,13 @@ function card(i, matchPct, o = {}) {
   const seAttr = se ? ` data-season="${se.season}"` : "";
   // Normal portrait posters everywhere (user verdict on the
   // v1.7.4 wide backdrop cards: wants the normal posters).
-  return `<div class="mc${o.rank ? " ranked" : ""}" tabindex="0" role="button" aria-label="${esc(settings.lang === "ar" && i.ar_title ? i.ar_title : i.title)}" data-a="open" data-id="${esc(i.id)}" data-type="${esc(i.media_type)}"${seAttr}>
+  return `<div class="mc${o.rank ? " ranked" : ""}${o.inRail ? " hv" : ""}" tabindex="0" role="button" aria-label="${esc(settings.lang === "ar" && i.ar_title ? i.ar_title : i.title)}" data-a="open" data-id="${esc(i.id)}" data-type="${esc(i.media_type)}"${seAttr}>
     ${o.rank ? `<span class="rank-num" aria-hidden="true">${o.rank}</span>` : ""}
     <div class="poster"><div class="media">${art(i)}</div>${matchPct ? `<span class="match-bdg">${t("matchPct")(matchPct)}</span>` : ""}${inWatched(i.id) ? `<span class="watched-bdg">${ic("eye")}${t("watchedList")}</span>` : ""}<div class="po"><div class="cbtns"><button class="cbtn" data-a="open" data-id="${esc(i.id)}" data-type="${esc(i.media_type)}"${seAttr} aria-label="${t("moreDetails")}" title="${t("moreDetails")}">${ic("chevD")}</button><button class="cbtn${inList(i.id) ? " on" : ""}" data-a="wl" data-id="${esc(i.id)}" aria-pressed="${inList(i.id)}" aria-label="${inList(i.id) ? t("inLib") : t("addLib")}" title="${inList(i.id) ? t("inLib") : t("addLib")}">${ic(inList(i.id) ? "check" : "plus")}</button><button class="cbtn play" data-a="watch" data-id="${esc(i.id)}"${seAttr} aria-label="${t("watchNow")}" title="${t("watchNow")}">${ic("play")}</button></div></div></div>${progressBar(prog)}
     <div class="cap"><b title="${esc(settings.lang === "ar" && i.ar_title ? i.ar_title : i.title)}">${esc(settings.lang === "ar" && i.ar_title ? i.ar_title : i.title)}</b>${se ? `<small class="seq-line">${esc(se.relationKind === "sequel" && se.sequelOfSeason ? t("sequelToSeason")(se.sequelOfSeason) : t("originalSeason"))}</small>` : ""}<span>${prog
       ? `${t("resume")}${prog.label ? " · " + esc(prog.label) : ""} · ${fmtTime(prog.pos)}${prog.dur ? " · " + t("timeLeft")(fmtTime(Math.max(0, prog.dur - prog.pos))) : ""}`
       : se ? [i.year, t("season")(se.season), se.count ? t("episodesCount")(se.count) : ""].filter(Boolean).map(esc).join(" · ")
-      : [i.year, kindLabel(i)].filter(Boolean).map(esc).join(" · ")}</span></div></div>`;
+      : [i.year, kindLabel(i)].filter(Boolean).map(esc).join(" · ")}</span></div>${o.inRail ? hoverCaption(i) : ""}</div>`;
 }
 // Scene bookmark card (Library + Details): frame, moment, note.
 function bookmarkCard(b) {
@@ -2434,7 +2473,7 @@ function Carousel(title, items, o = {}) {
     ${o.all ? `<button class="btn g sm explore" data-a="nav" data-to="${o.all}"${o.cat ? ` data-cat="${o.cat}"` : ""}${o.genre ? ` data-genre="${esc(o.genre)}"` : ""}>${t("seeAll")} <span class="flip">${ic("chevR")}</span></button>` : ""}
     </div></div>
     <div class="car-wrap"><button class="car-arrow prev" data-a="car" data-d="-1" aria-label="Previous"><span class="flip">${ic("chevL")}</span></button>
-    <div class="car"${o.rail ? ` data-rail="${o.rail}"` : ""}>${items.map((i, k) => card(i, o.match?.get(i.id), o.ranked ? { ...o, rank: k + 1 } : o)).join("")}</div>
+    <div class="car rail-car"${o.rail ? ` data-rail="${o.rail}"` : ""}>${items.map((i, k) => card(i, o.match?.get(i.id), o.ranked ? { ...o, rank: k + 1, inRail: true } : { ...o, inRail: true })).join("")}</div>
     <button class="car-arrow next" data-a="car" data-d="1" aria-label="Next"><span class="flip">${ic("chevR")}</span></button></div></section>`;
 }
 const Empty = (icon, h, p, btn = "") => `<div class="es"><div class="ei">${ic(icon)}</div><h3>${esc(h)}</h3><p>${esc(p)}</p>${btn}</div>`;
@@ -9353,11 +9392,91 @@ function scheduleViewportPrefetch(root) {
 // muted; leaving the card stops it and puts the poster back.
 let trailerSlotEl = null, trailerPreviewTimer = null,
   trailerRevealTimer = null, trailerGiveUpTimer = null,
-  trailerPreviewCard = null;
+  trailerGraceTimer = null, trailerPreviewCard = null;
+// v1.8.59: an embed that loads is not an embed that plays. YouTube's
+// own "This video is unavailable" page loads like a player and shows
+// its Watch-on-YouTube button inside the media box, which is not
+// something a card may ever show. The player with the JS API on tells
+// the parent which it is; a video that reported an error is not tried
+// again for the rest of the session.
+const deadTrailerIds = new Set();
+// A video that cannot play never reaches the media box: YouTube serves
+// its "no thumbnail" placeholder (120x90) for one that is gone and the
+// real frame (480x360) for one that works, so one cached image request
+// answers it without trusting the embed's load event.
+const trailerKnown = new Map();
+function trailerAvailable(videoId, done) {
+  const id = String(videoId || "");
+  if (!id) return done(false);
+  if (trailerKnown.has(id)) return done(trailerKnown.get(id));
+  let settled = false;
+  const finish = (ok, cache = true) => {
+    if (settled) return;
+    settled = true;
+    if (cache) {
+      trailerKnown.set(id, ok);
+      if (!ok) deadTrailerIds.add(id);
+    }
+    done(ok);
+  };
+  const probe = new Image();
+  // Only what the image itself says is a verdict. A request that failed
+  // or timed out is not evidence that the video is gone, so it blocks
+  // nothing and is not remembered: the embed gets its chance and the
+  // player's own error is what settles it.
+  probe.onload = () => finish(probe.naturalWidth > 120);
+  probe.onerror = () => finish(true, false);
+  probe.src = `https://img.youtube.com/vi/${encodeURIComponent(id)}/hqdefault.jpg`;
+  setTimeout(() => finish(true, false), 2500);
+}
+// One reveal path for both signals. Called from the player's own
+// playing/buffering message, or from the grace window when the player
+// loaded but never spoke (see the load handler).
+function revealTrailer() {
+  clearTimeout(trailerGraceTimer); trailerGraceTimer = null;
+  if (!trailerSlotEl || !trailerPreviewCard?.isConnected
+      || !trailerPreviewCard.matches(":hover")) return;
+  trailerSlotEl.classList.add("live");
+  trailerPreviewCard.querySelector(".poster")?.classList.add("trailer-live");
+}
+function trailerFailed(videoId) {
+  clearTimeout(trailerGraceTimer); trailerGraceTimer = null;
+  clearTimeout(trailerRevealTimer); trailerRevealTimer = null;
+  if (videoId) deadTrailerIds.add(String(videoId));
+  if (trailerPreviewCard) {
+    trailerPreviewCard.querySelector(".poster")?.classList.remove("trailer-live");
+  }
+  if (trailerSlotEl) { trailerSlotEl.innerHTML = ""; trailerSlotEl.remove(); }
+  trailerSlotEl = null;
+}
+// Only the card's own frame can move it: the source is checked before
+// any message is read, and a message that is not JSON is ignored.
+window.addEventListener("message", (ev) => {
+  if (!trailerSlotEl || !trailerPreviewCard) return;
+  const frame = trailerSlotEl.querySelector("iframe");
+  if (!frame || ev.source !== frame.contentWindow) return;
+  if (typeof ev.data !== "string" || ev.data.charAt(0) !== "{") return;
+  let msg = null;
+  try { msg = JSON.parse(ev.data); } catch { return; }
+  const kind = String(msg?.event || "");
+  if (kind === "onError") {
+    logEvent(`trailer-embed rejected code=${msg?.info ?? "?"}`);
+    trailerFailed(trailerPreviewCard?.dataset.id);
+    return;
+  }
+  const state = kind === "onStateChange" ? Number(msg.info) : -1;
+  // Playing (1) or buffering (3) is the player's own word that there is
+  // a video behind the frame: the poster may go now, ahead of the grace
+  // window. onReady alone is not that word (a video whose embedding is
+  // disabled reports ready and then an error).
+  if (!(state === 1 || state === 3)) return;
+  revealTrailer();
+});
 function stopTrailerPreview() {
   clearTimeout(trailerPreviewTimer); trailerPreviewTimer = null;
   clearTimeout(trailerRevealTimer); trailerRevealTimer = null;
   clearTimeout(trailerGiveUpTimer); trailerGiveUpTimer = null;
+  clearTimeout(trailerGraceTimer); trailerGraceTimer = null;
   if (trailerPreviewCard) {
     trailerPreviewCard.querySelector(".poster")?.classList.remove("trailer-live");
   }
@@ -9371,8 +9490,11 @@ document.addEventListener("pointerover", (e) => {
   if (!cardEl || cardEl === trailerPreviewCard) return;
   stopTrailerPreview();
   const item = byId(cardEl.dataset.id);
+  if (item?.trailer_youtube_id && deadTrailerIds.has(String(item.trailer_youtube_id)))
+    return; // this embed already said it cannot play; the poster stays
   const embed = item?.trailer_youtube_id && ORCH?.youtubeTrailerEmbedUrl
-    ? ORCH.youtubeTrailerEmbedUrl(item.trailer_youtube_id, { mute: true })
+    ? ORCH.youtubeTrailerEmbedUrl(item.trailer_youtube_id,
+      { mute: true, api: true, origin: location.origin })
     : null;
   if (!embed) return;
   trailerPreviewCard = cardEl;
@@ -9381,6 +9503,16 @@ document.addEventListener("pointerover", (e) => {
         || !cardEl.isConnected || !cardEl.matches(":hover")) return;
     const poster = cardEl.querySelector(".poster");
     if (!poster) return;
+    trailerAvailable(item.trailer_youtube_id, (ok) => {
+      if (!ok) { trailerPreviewCard = null; return; } // the poster stays
+      if (view !== "home" || trailerPreviewCard !== cardEl
+          || !cardEl.isConnected || !cardEl.matches(":hover")) return;
+      mountTrailerSlot(cardEl, poster, embed);
+    });
+  }, 700);
+});
+function mountTrailerSlot(cardEl, poster, embed) {
+  {
     if (!trailerSlotEl) {
       trailerSlotEl = document.createElement("div");
       trailerSlotEl.className = "media-video";
@@ -9391,28 +9523,35 @@ document.addEventListener("pointerover", (e) => {
     frame.allow = "autoplay; encrypted-media";
     frame.tabIndex = -1;
     frame.title = "";
-    // Swap only on the frame's own load, plus one short beat for the
-    // first decoded frame. A cross-origin embed cannot report paint,
-    // so this is the closest honest signal; until it fires the poster
-    // is what the card shows.
+    // The video is known to play, so the frame's own load is enough to
+    // swap; if the player reports an error instead, the poster comes
+    // back (the message listener above). No word at all in 6s is a
+    // failure too.
     frame.addEventListener("load", () => {
-      trailerRevealTimer = setTimeout(() => {
-        if (trailerPreviewCard !== cardEl || !cardEl.isConnected
-            || !cardEl.matches(":hover") || !trailerSlotEl) return;
-        trailerSlotEl.classList.add("live");
-        poster.classList.add("trailer-live");
-      }, 350);
+      // The iframe API stays silent until the parent says it is
+      // listening; without this handshake a dead video and a live one
+      // are both silent, and the load event alone would show YouTube's
+      // own error page inside the card.
+      try {
+        frame.contentWindow?.postMessage(JSON.stringify({ event: "listening",
+          id: "mivo-card", channel: "widget" }), "*");
+      } catch { /* a frame we cannot reach simply never reports */ }
+      // A dead or non-embeddable video answers error 150 within a
+      // second, well inside this window; a live one that autoplays
+      // reports playing first. The window only decides the case nobody
+      // here can test: a player that loads and plays but never talks
+      // back, where showing the embed is the right call.
+      clearTimeout(trailerGraceTimer);
+      trailerGraceTimer = setTimeout(revealTrailer, 2500);
     }, { once: true });
     trailerSlotEl.appendChild(frame);
     poster.appendChild(trailerSlotEl);
-    // If it never loads, drop the slot: the poster simply stays.
     trailerGiveUpTimer = setTimeout(() => {
       if (!trailerSlotEl || trailerSlotEl.classList.contains("live")) return;
-      if (trailerSlotEl) { trailerSlotEl.innerHTML = ""; trailerSlotEl.remove(); }
-      trailerSlotEl = null;
+      trailerFailed(cardEl.dataset.id);
     }, 6000);
-  }, 700);
-});
+  }
+}
 document.addEventListener("pointerout", (e) => {
   const cardEl = e.target.closest?.(".mc[data-id]");
   if (cardEl && cardEl === trailerPreviewCard
@@ -9728,6 +9867,33 @@ function firstUntriedIdx() {
   }
   return -1;
 }
+// v1.8.59: the probe measures a length only for an HLS playlist. A
+// direct .mp4 comes back as "bytes, no duration", which made the
+// wrong-work gate a no-op on exactly the files it exists for — his
+// 494-second trailer for a 103-minute film. Read the file's own moov
+// header (a 2MB head, then a 1MB tail for files that keep the index
+// at the end) and hand that measured length to the same gate. Bounded,
+// and only when the title has a known runtime and the probe answered
+// without one; no length evidence stays inconclusive, never a guess.
+async function measureMissingDuration(cand, probe, identity) {
+  if (!cand || !probe || Number(probe.duration) > 0) return probe;
+  if (!(Number(identity?.expectedMin) > 0)) return probe;
+  if (!ORCH?.mp4DurationSeconds) return probe;
+  if (!/\.mp4(\?|$)/i.test(cand.rawUrl || cand.url || "")) return probe;
+  for (const range of ["bytes=0-2097151", "bytes=-1048576"]) {
+    try {
+      const res = await withTimeout(fetch(cand.url, { headers: { Range: range } }),
+        2500, null);
+      if (!res || !res.ok) continue;
+      const sec = ORCH.mp4DurationSeconds(new Uint8Array(await res.arrayBuffer()));
+      if (sec > 0) {
+        logEvent(`prep-duration measured=${sec}s via=${range}`);
+        return { ...probe, duration: sec };
+      }
+    } catch { /* an unreadable header is not a failure */ }
+  }
+  return probe;
+}
 // v1.8.25 validation: probe ONE candidate at a time (globally),
 // at most 3 per preparation, 6s bound, only while this exact
 // identity is still the live readiness context. A validated
@@ -9771,8 +9937,11 @@ async function validatePrepared(item, episode) {
       headers: cand.headers || null }), 6000, null).catch(() => null);
     if (!ORCH.preparationAccepts(preparations.get(key), key, gen)
         || readinessCtx?.key !== key) return; // stale: page/episode moved
-    const verdict = ORCH.probeVerdict(probe, cand,
-        expectedRuntimeFor(item, episode));
+    const identity = expectedRuntimeFor(item, episode);
+    const measured = await measureMissingDuration(cand, probe, identity);
+    if (!ORCH.preparationAccepts(preparations.get(key), key, gen)
+        || readinessCtx?.key !== key) return; // the measure took time
+    const verdict = ORCH.probeVerdict(measured, cand, identity);
     if (verdict.state === "validated") {
       cand.validationState = "prepared";
       if (verdict.verifiedQuality) {
