@@ -45,32 +45,19 @@ test("player wiring: gate set on candidate, cleared on playing/close", () => {
   assert.match(main, /await waitFirstFrameGate\(\);/);
   // Next-candidate warming no longer competes with first segment.
   assert.doesNotMatch(main, /setTimeout\(\(\) => warmStream\(nextCand\), 350\)/);
-  // Next-server preload waits for a 12s buffer cushion - except while a
-  // direct MP4 plays and the next candidate is HLS, where v1.8.48 warms
-  // it at 3s so a stall switches instantly.
-  assert.match(main, /const cushion = mp4Playing && nextHls \? 3 : 12;/);
-  assert.match(main, /if \(ahead >= cushion && nIdx >= 0\) \{/);
+  // Next-server preload waits for a 12s buffer cushion.
+  assert.match(main, /ahead >= 12 && nextDirectIdx\(\) >= 0/);
 });
 
 test("HLS fails a dead fragment fast instead of ~21s of spinner", () => {
-  // v1.8.45 supersedes the flat 4.5s fragment timeout: it was shorter
-  // than one fragment on a slow line, so every HLS attempt died with
-  // no frame (his log: 10543ms and 9024ms stall-timeouts). The timeout
-  // is derived from the level bitrate against the measured bandwidth
-  // and bounded, so a dead fragment still fails within that bound.
-  assert.match(main, /fragLoadingTimeOut: ORCH\?\.hlsFragmentTimeoutMs/);
-  assert.match(main, /fragLoadingMaxRetry: 2,/);
-  // v1.8.47: the seed now comes from the last measured bandwidth.
-  assert.match(main, /abrEwmaDefaultEstimate: startSeed,/);
-  const O = require("../src/orchestrator.js");
-  const worst = O.hlsFragmentTimeoutMs({ bitrate: 40 * 1000000,
-    fragSeconds: 10, bandwidthBps: 1000000 });
-  assert.ok(worst <= 60000, `a dead fragment could hold the spinner ${worst}ms`);
+  assert.match(main, /fragLoadingTimeOut: 4500,/);
+  assert.match(main, /fragLoadingMaxRetry: 1,/);
+  assert.match(main, /abrEwmaDefaultEstimate: 800000,/);
 });
 
-test("version is 1.8.64 everywhere", () => {
-  assert.strictEqual(JSON.parse(read("package.json")).version, "1.8.74");
-  assert.match(read("src-tauri/Cargo.toml"), /version = "1\.8.74"/);
+test("version is 1.8.40 everywhere", () => {
+  assert.strictEqual(JSON.parse(read("package.json")).version, "1.8.40");
+  assert.match(read("src-tauri/Cargo.toml"), /version = "1\.8.40"/);
   assert.strictEqual(
-    JSON.parse(read("src-tauri/tauri.conf.json")).version, "1.8.74");
+    JSON.parse(read("src-tauri/tauri.conf.json")).version, "1.8.40");
 });

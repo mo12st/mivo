@@ -13,10 +13,10 @@ const read = (p) => fs.readFileSync(path.join(root, p), "utf8").replace(/\r\n/g,
 const main = read("src/main.js");
 const ORCH = require("../src/orchestrator.js");
 
-test("version is 1.8.64 everywhere", () => {
-  assert.equal(JSON.parse(read("package.json")).version, "1.8.74");
-  assert.ok(read("src-tauri/Cargo.toml").includes('version = "1.8.74"'));
-  assert.equal(JSON.parse(read("src-tauri/tauri.conf.json")).version, "1.8.74");
+test("version is 1.8.40 everywhere", () => {
+  assert.equal(JSON.parse(read("package.json")).version, "1.8.40");
+  assert.ok(read("src-tauri/Cargo.toml").includes('version = "1.8.40"'));
+  assert.equal(JSON.parse(read("src-tauri/tauri.conf.json")).version, "1.8.40");
 });
 
 const eps = [
@@ -56,3 +56,10 @@ test("AniList items resolve an IMDb id for metahub art, gated and cached", () =>
   assert.ok(main.includes('view === "details"'));
 });
 
+test("metahub poster is the last real image; derived never constructs", () => {
+  assert.ok(main.includes("poster/small/${ttKnown}/img"));
+  assert.ok(main.includes("poster/medium/${ttKnown}/img"));
+  const fields = main.indexOf("for (const f of fields)");
+  const poster = main.indexOf("poster/small/${ttKnown}");
+  assert.ok(poster > fields, "poster fallback comes after real fields");
+});

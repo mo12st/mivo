@@ -2266,3 +2266,54 @@ real outcomes. No new embed server was added: the candidate
 vidsrc.cc needs a multi-step extraction flow the generic
 extractor is not proven to resolve, and under the
 own-player-only rule an unextractable embed must not appear.
+
+## v1.8.40 Concept C reorganized (Gem Vault Editorial)
+
+His design choice (2026-12-18) was concept C, with an explicit
+order to invent a different organization rather than reskin the
+same layout. The desktop is now organized as a vault catalogue,
+implemented as a DOM-hook pass in main.js plus one appended CSS
+layer in styles.css (older rules stay, so wiring tests and the
+player geometry are untouched):
+
+- Chrome is a ledger header: one gem + MIVO top-start behind a
+  hairline, browsing sections as a centered editorial index bar
+  (ivory active entry, red signal rule), search + profile
+  top-end. No sidebar; profile placement unchanged.
+- Home and Anime Hub heroes are split exhibition plates, not
+  full-bleed art with text on top: editorial copy column at
+  inline-start (outlined tag, ivory Play with red glyph), framed
+  backdrop plate at inline-end, and the featured works as a
+  numbered catalogue index bar along the bottom (real titles,
+  real progress). Rotation, hover pause and click-to-details
+  behavior unchanged.
+- A Vault Index strip under the Home hero browses the
+  collection by room (Movies / TV / Anime / Animation /
+  Library, numbered 01-05) with real loaded counts, wired to
+  the existing nav actions.
+- Every rail on Home, Library and the Anime Hub is a numbered
+  editorial section: an index column (outlined section number
+  via CSS counters, title, real item count, subtitle, See all)
+  beside the portrait-poster carousel. Details rails keep the
+  row header. Lazy rails reserve the index column while loading.
+- Details is a dossier: framed banner plate, solid title panel
+  crossing its lower edge, facet-cut poster, and a sticky
+  vertical section index beside the sections; facts are ledger
+  rows and episodes are hairline ledger entries.
+- Library tabs and Discover filters moved into sticky index
+  columns beside their content; the Library summary is a ledger
+  strip with real counts. Watch has a ledger episode column.
+  Settings nav entries are numbered.
+- Hairlines and space carry the design; red is a signal only
+  (theme token, so all 10 themes keep their own signal).
+  Transform/opacity only, no blur or glass, for the Core 2 Duo.
+  RTL mirrors through logical properties and grid direction.
+  The organization collapses at 1180/980/860px and in short
+  windows (900x560 minimum) so Play stays on screen.
+
+Limits: visual proof is his PC screenshot — no local browser
+render was available for this pass; wiring tests
+(tests/v1840.test.js) pin the organization and the standing
+rules (one gem, profile top-end, portrait posters, no source
+names, no invented counts). Playback, sources and data layers
+are untouched by this version.

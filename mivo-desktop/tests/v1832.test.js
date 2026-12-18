@@ -6,16 +6,15 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
-const i18n = require("../src/i18n.js");
 const root = path.join(__dirname, "..");
 const read = (p) => fs.readFileSync(path.join(root, p), "utf8").replace(/\r\n/g, "\n");
 const main = read("src/main.js");
 const css = read("src/styles.css");
 
-test("version is 1.8.64 everywhere", () => {
-  assert.equal(JSON.parse(read("package.json")).version, "1.8.74");
-  assert.ok(read("src-tauri/Cargo.toml").includes('version = "1.8.74"'));
-  assert.equal(JSON.parse(read("src-tauri/tauri.conf.json")).version, "1.8.74");
+test("version is 1.8.40 everywhere", () => {
+  assert.equal(JSON.parse(read("package.json")).version, "1.8.40");
+  assert.ok(read("src-tauri/Cargo.toml").includes('version = "1.8.40"'));
+  assert.equal(JSON.parse(read("src-tauri/tauri.conf.json")).version, "1.8.40");
 });
 
 test("classics ask AniList by start date, not seasonYear_lesser", () => {
@@ -27,8 +26,8 @@ test("anime home exists and browse stays reachable", () => {
   assert.ok(main.includes("function vAnimeHome()"));
   assert.ok(main.includes("animeHubOn()"));
   assert.ok(main.includes('data-a="anime-browse"'));
-  assert.equal(i18n.t("en", "animeHome"), "Anime home");
-  assert.equal(i18n.t("ar", "animeHome"), "بيت الأنمي");
+  assert.ok(main.includes('animeHome:"Anime home"'));
+  assert.ok(main.includes('animeHome:"بيت الأنمي"'));
 });
 
 test("discovery request carries topRated/movies aliases, no extra fetch", () => {

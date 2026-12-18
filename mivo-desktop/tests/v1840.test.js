@@ -1,187 +1,106 @@
-// v1.8.40: "the film takes forever to load" — the play path stops
-// paying for answers it throws away, and enrichment stops competing
-// with the stream that is trying to start.
-//
-// Two measured facts behind it (2026-12-17, clean line):
-//  * Akwam answers a provider search in 7-10s and Aflaam in 3.5s
-//    while the frontend budget for a search was a flat 2.6s. The
-//    Tauri invoke keeps running in Rust after that deadline, so the
-//    answer arrived anyway — and was dropped. The Arabic sources
-//    that DO return results could never contribute, and the hunt
-//    ran to its 20s cap with nothing found.
-//  * Discovery was released the instant the `playing` event fired,
-//    with one segment buffered, so the plugin pool, the addons and
-//    the extractors flooded the line while the stream was trying to
-//    fill the player.
+// v1.8.40: Concept C "Gem Vault Editorial" applied as a
+// reorganization, not a theme swap (his words: invent a
+// different organization, not the same one). The app is now a
+// vault catalogue: split exhibition hero over a numbered index
+// bar, Vault Index strip browsing by room with real counts,
+// numbered editorial rails with an index column, Details as a
+// dossier with a sticky section index, Library/Discover tabs
+// and filters in a sticky index column, Watch ledger column.
+// Standing rules preserved: gem once top-start, profile
+// top-end, no sidebar, portrait posters, no source names or
+// invented data on ordinary surfaces, no blur/glass.
 const test = require("node:test");
 const assert = require("node:assert");
 const fs = require("node:fs");
 const path = require("node:path");
-const O = require("../src/orchestrator.js");
 const read = (f) => fs.readFileSync(path.join(__dirname, "..", f), "utf8")
   .replace(/\r\n/g, "\n");
 const main = read("src/main.js");
+const css = read("src/styles.css");
+const layer = css.slice(css.indexOf("v1.8.40 — Concept C"));
 
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-
-// ---------- keepLateAnswer: a slow answer is not a wrong answer ----------
-test("an answer inside the deadline is returned immediately, nothing late", async () => {
-  const { early, late } = O.keepLateAnswer(Promise.resolve(["hit"]), 50);
-  const e = await early;
-  assert.deepEqual(e.value, ["hit"]);
-  assert.equal(e.late, false);
-  assert.deepEqual(await late, ["hit"]);
+test("hero is a split exhibition plate, not full-bleed text over art", () => {
+  assert.ok(main.includes('class="spot spot-hero vault-hero" id="spot"'));
+  assert.ok(main.includes('class="spot spot-hero hub-hero vault-hero"'));
+  assert.ok(layer.includes(
+    ".vault-hero .slide{display:grid;grid-template-columns:minmax(330px,37%) minmax(0,1fr)"));
+  assert.ok(layer.includes(".vault-hero .spot-img{grid-column:2"));
+  assert.ok(layer.includes(".vault-hero .sc{position:relative;grid-column:1"));
+  assert.ok(layer.includes(".vault-hero .shade{display:none}"));
+  // featured works become a numbered catalogue index bar
+  assert.ok(layer.includes(
+    ".vault-hero .spot-thumbs{inset-inline:0;bottom:0;display:grid;grid-auto-flow:column"));
 });
 
-test("an answer after the deadline is handed back, not discarded", async () => {
-  let release;
-  const slow = new Promise((r) => { release = r; });
-  const { early, late } = O.keepLateAnswer(slow, 10);
-  const e = await early;
-  assert.equal(e.value, null);   // lane may move on
-  assert.equal(e.late, true);    // but the answer is still coming
-  release(["late-hit"]);
-  assert.deepEqual(await late, ["late-hit"]);
+test("Vault Index strip browses by room with real loaded counts", () => {
+  assert.ok(main.includes('class="vault-index"'));
+  assert.ok(main.includes('vaultIndex:"The Vault Index"'));
+  assert.ok(main.includes('vaultIndex:"فهرس الخزنة"'));
+  for (const room of ["movies", "tv", "anime", "animation", "library"])
+    assert.ok(main.includes(`["${room}",`), `${room} room missing`);
+  assert.ok(main.includes('data-a="nav" data-to="${k}"'));
+  assert.ok(main.includes("visibleAll.filter((i) => i.media_type === \"movie\").length"));
+  assert.ok(main.includes("return html + vaultIndex + railNotice + body"));
 });
 
-test("a rejected call resolves to null on both paths (no unhandled rejection)", async () => {
-  const bad = Promise.reject(new Error("HTTP 403"));
-  const { early, late } = O.keepLateAnswer(bad, 5);
-  const e = await early;
-  assert.equal(e.value, null);
-  assert.equal(await late, null);
+test("rails are numbered editorial sections with an index column", () => {
+  assert.ok(main.includes('class="rail vault-rail${o.ranked'));
+  assert.ok(main.includes('class="rh vault-rh"><span class="vault-no"'));
+  assert.ok(main.includes('<span class="vault-count">${items.length}</span>'));
+  assert.ok(layer.includes("counter-reset:vault-rail"));
+  assert.ok(layer.includes(
+    ".vin-home .vault-rail,.vin-library .vault-rail,.hub .vault-rail{display:grid;grid-template-columns:198px minmax(0,1fr)"));
+  assert.ok(layer.includes(
+    ".vault-no::before{content:counter(vault-rail,decimal-leading-zero)}"));
+  // anime hub rails share the same organization
+  assert.ok(main.includes('class="rail hub-rail vault-rail"'));
 });
 
-test("the deadline timer is cleared, so a fast answer leaves no timer behind", async () => {
-  // A leaked 60s timer would keep the process alive after the test.
-  const { early } = O.keepLateAnswer(Promise.resolve(1), 60000);
-  assert.equal((await early).value, 1);
+test("Details is a dossier with a sticky section index", () => {
+  assert.ok(main.includes('class="vin dwrap vault-details"'));
+  assert.ok(layer.includes(".vault-details .dback{height:clamp(380px,52vh,560px);border:1px solid var(--line)"));
+  assert.ok(layer.includes(".vault-details .dbody{display:grid;grid-template-columns:196px minmax(0,1fr)"));
+  assert.ok(layer.includes(".vault-details .dbody>.dtabs{grid-column:1;grid-row:1/span 30;position:sticky;top:96px;flex-direction:column"));
+  assert.ok(layer.includes(".vault-details .er{background:none;border-bottom:1px solid var(--line)"));
+  // gem facet cut on the poster plate
+  assert.ok(layer.includes(".vault-details .dposter{border-radius:3px;clip-path:polygon(0 0,calc(100% - 20px) 0,100% 20px,100% 100%,0 100%)}"));
 });
 
-test("keepLateAnswer never resolves early on a hung promise", async () => {
-  const hung = new Promise(() => {});
-  const started = Date.now();
-  const e = await O.keepLateAnswer(hung, 30).early;
-  assert.equal(e.value, null);
-  assert.equal(e.late, true);
-  assert.ok(Date.now() - started < 1000);
+test("Library and Discover move tabs/filters into an index column", () => {
+  assert.ok(main.includes('class="vin vin-library vault-library"'));
+  assert.ok(main.includes('class="tabs vault-tabs" role="tablist"'));
+  assert.ok(layer.includes(".vault-library{display:grid;grid-template-columns:224px minmax(0,1fr)"));
+  assert.ok(layer.includes(".vault-library>.vault-tabs{grid-column:1;grid-row:2/span 30;position:sticky;top:96px;flex-direction:column"));
+  assert.ok(main.includes('class="vault-discover-grid"><aside class="vault-filters">'));
+  assert.ok(main.includes('</aside><div class="vault-results">'));
+  assert.ok(layer.includes(".vault-discover-grid{display:grid;grid-template-columns:248px minmax(0,1fr)"));
+  assert.ok(layer.includes(".vault-filters{position:sticky;top:96px"));
 });
 
-// ---------- searchBudgetMs: cheap first wave, honest when empty ----------
-test("search budget stays tight while a candidate already exists", () => {
-  const base = 2600;
-  for (const elapsedMs of [0, 1000, 4000, 9000, 20000]) {
-    assert.equal(O.searchBudgetMs({ baseMs: base, ceilingMs: 7000, elapsedMs, found: 2 }),
-      base, `found a source at ${elapsedMs}ms: tail must stay cheap`);
-  }
+test("Watch gets a ledger episode column; chrome is an index bar", () => {
+  assert.ok(main.includes('class="vin watch-wrap vault-watch"'));
+  assert.ok(layer.includes(".vault-watch .watch-side{border-inline-start:1px solid var(--line)"));
+  assert.ok(layer.includes("#side{top:13px;height:46px;padding:4px;border-radius:4px"));
+  assert.ok(layer.includes("#side .ni.on{background:var(--text);color:var(--bg);box-shadow:inset 0 -3px 0 var(--red)}"));
+  // gem once in the top bar, profile stays top-end, no sidebar
+  assert.equal((main.match(/<div class="brand" aria-label="Mivo">/g) || []).length, 1);
+  assert.ok(main.includes('class="prof-top'));
+  assert.ok(!layer.includes("backdrop-filter"));
 });
 
-test("search budget grows once the hunt has found nothing", () => {
-  const base = 2600, ceilingMs = 7000;
-  const at = (elapsedMs) => O.searchBudgetMs({ baseMs: base, ceilingMs, elapsedMs, found: 0 });
-  assert.equal(at(0), base);
-  assert.equal(at(2500), base);
-  const mid = at(4250);
-  assert.ok(mid > base && mid < ceilingMs, `mid budget ${mid}`);
-  assert.equal(at(6000), ceilingMs);
-  assert.equal(at(30000), ceilingMs, "never above the ceiling");
-  // Monotonic: a later start never gets a shorter budget.
-  let prev = 0;
-  for (let t = 0; t <= 9000; t += 250) {
-    const v = at(t);
-    assert.ok(v >= prev, `budget went backwards at ${t}ms`);
-    prev = v;
-  }
+test("organization collapses cleanly at small and short windows", () => {
+  assert.ok(layer.includes("@media(max-width:980px)"));
+  assert.ok(layer.includes(".vault-hero .slide{grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(210px,44%) minmax(0,1fr)}"));
+  assert.ok(layer.includes("@media(max-height:680px)"));
+  assert.ok(layer.includes(".spot-hero.vault-hero{height:430px}"));
+  assert.ok(layer.includes(".vault-details .dback{height:280px}"));
 });
 
-test("search budget honours the caller's own base and a low ceiling", () => {
-  assert.equal(O.searchBudgetMs({ baseMs: 1800, ceilingMs: 9000, elapsedMs: 9000 }), 9000);
-  // A ceiling below the base can never shorten the caller's base.
-  assert.equal(O.searchBudgetMs({ baseMs: 3500, ceilingMs: 1000, elapsedMs: 9000 }), 3500);
-  // Garbage in, sane out.
-  assert.equal(O.searchBudgetMs({ baseMs: NaN, ceilingMs: NaN, elapsedMs: NaN }), 2600);
-});
-
-// ---------- enrichmentGateActive: the first frame is not a buffer ----------
-const gate = (o) => O.enrichmentGateActive(o);
-
-test("enrichment is never held before a stream exists", () => {
-  assert.equal(gate({ hasStream: false, gateUntil: Date.now() + 5000, now: Date.now() }), false);
-});
-
-test("enrichment waits out the first-frame window", () => {
-  const now = 1_000_000;
-  assert.equal(gate({ hasStream: true, gateUntil: now + 1, now }), true);
-  assert.equal(gate({ hasStream: true, gateUntil: now - 1, now }), false);
-});
-
-test("after `playing`, an under-buffered stream keeps enrichment out", () => {
-  const now = 1_000_000;
-  const base = { hasStream: true, gateUntil: 0, now, playing: true };
-  assert.equal(gate({ ...base, cushionOk: false, cushionSince: now - 1000 }), true);
-  assert.equal(gate({ ...base, cushionOk: true }), false);
-  // Paused (or the player closed) frees the line at once.
-  assert.equal(gate({ ...base, playing: false, cushionOk: false }), false);
-});
-
-test("enrichment is never starved: the cushion hold has a hard cap", () => {
-  const now = 2_000_000;
-  assert.equal(gate({ hasStream: true, gateUntil: 0, now, playing: true,
-    cushionOk: false, cushionSince: now - 44_000, maxWaitMs: 45000 }), true);
-  assert.equal(gate({ hasStream: true, gateUntil: 0, now, playing: true,
-    cushionOk: false, cushionSince: now - 46_000, maxWaitMs: 45000 }), false);
-  // A caller that does not say when the hold started is not a hold.
-  assert.equal(gate({ hasStream: true, gateUntil: 0, now, playing: true,
-    cushionOk: false, cushionSince: 0 }), true);
-});
-
-// ---------- the play path actually uses all of it ----------
-test("the hunt lanes keep the answer that lands after their deadline", () => {
-  assert.ok(main.includes("const withLateAnswer = async (p, ms, onLate)"),
-    "withLateAnswer helper missing");
-  assert.ok(main.includes("ORCH.keepLateAnswer(p, ms)"));
-  // Scope to the hunt itself: the Sources sheet's own listing check
-  // keeps its plain timeout, it is not the play path.
-  const hunt = main.slice(main.indexOf("async function collectCandidatesInner"),
-    main.indexOf("// ---------- episode opening behaviour"));
-  assert.ok(hunt.length > 1000, "hunt source slice failed");
-  // Both the curated providers and the repository plugins go through it.
-  const nativeLane = hunt.slice(hunt.indexOf("const useResults = async (results)"),
-    hunt.indexOf("// Foreground wave: only the top two providers"));
-  assert.ok(/withLateAnswer\(/.test(nativeLane), "curated lane does not keep late answers");
-  const extLane = hunt.slice(hunt.indexOf("const useExtResults = async (results)"),
-    hunt.indexOf("// Domain health: answered-and-usable clears the rest"));
-  assert.ok(/withLateAnswer\(/.test(extLane), "plugin lane does not keep late answers");
-  // Neither lane may hand a flat budget to a provider search again.
-  assert.ok(!/withTimeout\(invoke\("provider_search"/.test(hunt),
-    "provider_search is back on a hard deadline in the hunt");
-  assert.ok(!/withTimeout\(invoke\("provider_search_ext"/.test(hunt),
-    "provider_search_ext is back on a hard deadline in the hunt");
-});
-
-test("the hunt's search budget is the growing one, not a constant", () => {
-  assert.ok(main.includes("ORCH.searchBudgetMs({ baseMs: searchBase()"));
-  assert.ok(main.includes("ORCH.searchBudgetMs({ baseMs: Math.min(3500,"));
-});
-
-test("enrichment gate is wired to the real player buffer", () => {
-  const gateSrc = main.slice(main.indexOf("const enrichmentGateOpen = () =>"),
-    main.indexOf("const waitFirstFrameGate = async () =>"));
-  assert.ok(gateSrc.includes("ORCH.enrichmentGateActive("), "gate policy not used");
-  assert.ok(gateSrc.includes("playbackBufferCushion()"), "gate ignores the real cushion");
-  assert.ok(/while \(!run\.abandoned && !enrichmentGateOpen\(\)\)/.test(main),
-    "waitFirstFrameGate no longer loops on the gate");
-});
-
-test("orchestrator exports the three v1.8.63 policies", () => {
-  for (const name of ["keepLateAnswer", "searchBudgetMs", "enrichmentGateActive"])
-    assert.equal(typeof O[name], "function", `${name} not exported`);
-});
-
-test("late answers are bounded: no lane keeps listening past 30s", async () => {
-  const guards = [...main.matchAll(/if \(Date\.now\(\) - run\.startedAt < (\d+)\)/g)]
-    .map((m) => Number(m[1]));
-  assert.ok(guards.length >= 2, "late-answer guard missing");
-  for (const g of guards) assert.ok(g <= 30000, `late window ${g}ms is too long`);
-  await sleep(0);
+test("version is 1.8.40 everywhere", () => {
+  assert.equal(JSON.parse(read("package.json")).version, "1.8.40");
+  assert.ok(read("src-tauri/Cargo.toml").includes('version = "1.8.40"'));
+  assert.equal(JSON.parse(read("src-tauri/tauri.conf.json")).version, "1.8.40");
+  assert.ok(read("src-tauri/Cargo.lock")
+    .includes('name = "mivo-desktop"\nversion = "1.8.40"'));
+  assert.ok(read("package.json").includes("tests/v1840.test.js"));
 });

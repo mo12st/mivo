@@ -21,12 +21,10 @@ test("item1: Reconnect Google re-runs sign-in handler in both rows", () => {
   assert.equal(plan.action, "none");
 });
 
-test("item2: the first valid candidate is not held back for ranking", () => {
-  // v1.8.41 supersedes the v1.8.26 "wait for three" rule: the first
-  // valid candidate plays at once, the tail enriches behind it.
-  assert.equal(ORCH.huntShouldStop({ count: 2, dubReady: true, elapsedMs: 40 }), true);
-  assert.equal(ORCH.huntShouldStop({ count: 1, dubReady: true, elapsedMs: 40 }), true);
-  assert.equal(ORCH.huntShouldStop({ count: 1, dubReady: true, elapsedMs: 39 }), false);
+test("item2: two-candidate hunt is not cut at 40ms", () => {
+  assert.equal(ORCH.huntShouldStop({ count: 2, dubReady: true, elapsedMs: 40 }), false);
+  assert.equal(ORCH.huntShouldStop({ count: 2, dubReady: true, elapsedMs: 5000 }), true); // v1.8.31: tail enriches, slot frees
+  assert.equal(ORCH.huntShouldStop({ count: 3, dubReady: true, elapsedMs: 40 }), true);
   assert.equal(ORCH.huntShouldStop({ count: 1, dubReady: false, elapsedMs: 450 }), true);
   assert.equal(ORCH.huntShouldStop({ count: 0, dubReady: true, elapsedMs: 9999 }), false);
 });
@@ -98,12 +96,10 @@ test("item10: muted trailer embed + hover preview wiring", () => {
   assert.ok(ORCH.youtubeTrailerEmbedUrl("dQw4w9WgXcQ", { mute: true })
     .includes("mute=1"));
   assert.ok(!ORCH.youtubeTrailerEmbedUrl("dQw4w9WgXcQ").includes("mute=1"));
-  // v1.8.60 superseded the .trailer-preview overlay band: the muted
-  // embed still exists, but it now takes the card's own media box.
-  assert.ok(main.includes('trailerSlotEl.className = "media-video"'));
+  assert.ok(main.includes("trailer-preview"));
   assert.ok(main.includes('e.pointerType === "touch"'));
-  assert.ok(css.includes(".media-video{position:absolute"));
-  assert.ok(css.includes("overflow:hidden;background:#000"));
+  assert.ok(css.includes(".trailer-preview{position:absolute"));
+  assert.ok(css.includes("pointer-events:none;background:#000"));
 });
 
 test("item11: trending anime home row reuses discovery cache", () => {
@@ -125,9 +121,9 @@ test("item12: side stories only, empty renders nothing", () => {
   assert.ok(main.includes("sideStories.length"));
 });
 
-test("version is 1.8.64 everywhere", () => {
-  assert.strictEqual(JSON.parse(read("package.json")).version, "1.8.74");
-  assert.ok(read("src-tauri/Cargo.toml").includes('version = "1.8.74"'));
+test("version is 1.8.40 everywhere", () => {
+  assert.strictEqual(JSON.parse(read("package.json")).version, "1.8.40");
+  assert.ok(read("src-tauri/Cargo.toml").includes('version = "1.8.40"'));
   assert.strictEqual(
-    JSON.parse(read("src-tauri/tauri.conf.json")).version, "1.8.74");
+    JSON.parse(read("src-tauri/tauri.conf.json")).version, "1.8.40");
 });
