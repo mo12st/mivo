@@ -1583,6 +1583,10 @@ const directCandidate = (l, extra = {}) => ({
   extractedAt: Date.now(), ...extra,
 });
 const providerState = () => store("mivo-providers", {});
+// v1.8.53: the core tier's breaker state for this app session. A core
+// that fails twice with no answer at all loses its fast-lane slot until
+// the app restarts; an answer of any kind clears it.
+let coreBreaker = {};
 const providerEnabled = (n) => providerState()[n] !== false;
 // Unified repository registry (v1.8.20): every stored repository
 // carries enabled/health/timestamps; legacy entries migrate on
@@ -10155,6 +10159,20 @@ async function collectCandidatesInner(item, episode, run, opts = {}) {
       if (after !== before) phaseLog(`provider order ${before} -> ${after}`);
     }
   } catch { /* ordering is an optimisation, never a failure */ }
+  // v1.8.53: the core sources head every hunt (his fixed first tier),
+  // in their declared order, ahead of whatever the memory and the group
+  // policy decided. A demoted core is simply left out, so the next
+  // source takes its slot instead of the user waiting on it.
+  try {
+    if (window.MivoRanking?.planCoreOrder) {
+      const plan = window.MivoRanking.planCoreOrder(providers, coreBreaker,
+        { anime: animeTitle });
+      providers = plan.order;
+      if (plan.cores.length || plan.demoted.length)
+        phaseLog(`core tier: ${plan.cores.join(",") || "none"}`
+          + (plan.demoted.length ? ` demoted=${plan.demoted.join(",")}` : ""));
+    }
+  } catch { /* the tier is a head on the order, never a failure */ }
   // Fast lane (v1.5.3 audit): only the five best-fit providers
   // search immediately. The old eight-provider/two-query burst
   // fired 20-35 HTTP requests at t=0 on a slow line and a Core 2
@@ -10269,6 +10287,13 @@ async function collectCandidatesInner(item, episode, run, opts = {}) {
       setStatus(`cur:${prov.internalName}`, prov.name,
         found ? "found" : matched ? "no-links"
           : responded ? "no-results" : "failed", { count: found });
+      // v1.8.53: only a hard fail (no answer at all) counts against a
+      // core. A source that answered and had nothing is not broken, so
+      // it keeps its slot.
+      if (window.MivoRanking?.recordCoreOutcome
+          && window.MivoRanking.coreTierOf(prov.internalName, { anime: animeTitle }))
+        coreBreaker = window.MivoRanking.recordCoreOutcome(coreBreaker,
+          prov.internalName, found ? "ok" : responded ? "soft" : "hard");
     })().catch(() => setStatus(`cur:${prov.internalName}`, prov.name, "failed")));
   });
 

@@ -146,7 +146,82 @@
     return q && q > cap ? 0 : 40;
   }
 
+  // ---- v1.8.53: the core sources go first ----
+  // His shape: a very wide pool, but a small fixed head that is almost
+  // certain to carry the title. Measured coverage 2026-12-17 - Akwam
+  // 18/20 on films and series, HiAnime 10/10 on anime at 0.45s,
+  // GogoAnime the fastest of the rest once its search shape is right.
+  // MyCima measured 10/20 but is deliberately NOT in the tier: its
+  // base was a shell (mycima.io answered 200 with links pointing at
+  // mycima.fly) and its own search form targets a page that returns
+  // no result anchors over a plain GET. A core that answers nothing
+  // is worse than no core, because it takes a fast-lane slot.
+  // The tier is a HEAD on the existing order, never a new order: the
+  // rest of the pool keeps exactly what planProviderOrder decided.
+  const CORE_TIER = { film: ["Akwam"], anime: ["HiAnime", "GogoAnime"] };
+  const coreKey = (n) => String(n || "").trim().toLowerCase();
+  function coreTierOf(name, opts = {}) {
+    const key = coreKey(name);
+    if (!key) return null;
+    const list = opts.anime ? CORE_TIER.anime : CORE_TIER.film;
+    return list.some((c) => coreKey(c) === key) ? (opts.anime ? "anime" : "film") : null;
+  }
+  // Breaker state: { <key>: { fails, demoted } }. Two consecutive HARD
+  // fails (no answer at all: DNS/TLS/timeout) demote a core for the app
+  // session; any answer at all clears it. Pure: returns the next state
+  // and never mutates the one it was given.
+  //
+  // This is a SEARCH-stage signal and deliberately nothing else. A
+  // playback rejection (invalid response, a dead embed, a candidate the
+  // player refused) is the last-resort mechanism's business: it is
+  // counted per work, it gets one turn, and a second rejection for the
+  // same provider ends that work. If the breaker also counted those,
+  // two mechanisms would react to the same event and a provider that
+  // answered a search but handed one bad candidate would lose its core
+  // slot for the whole session. So a provider that answered keeps its
+  // slot here even when its candidates were rejected downstream; the
+  // gap that leaves (a core that always answers and never plays) needs
+  // its own playback-fed signal, not this one.
+  const CORE_HARD_FAIL_LIMIT = 2;
+  function recordCoreOutcome(state, name, outcome) {
+    const key = coreKey(name);
+    if (!key) return state;
+    const prev = (state && state[key]) || { fails: 0, demoted: false };
+    const next = (outcome === "ok" || outcome === "soft")
+      ? { fails: 0, demoted: false }
+      : { fails: (prev.fails || 0) + 1, demoted: (prev.fails || 0) + 1 >= CORE_HARD_FAIL_LIMIT };
+    return { ...(state || {}), [key]: next };
+  }
+  function coreBreakerOpen(state, name) {
+    const rec = state && state[coreKey(name)];
+    return !!(rec && rec.demoted);
+  }
+  // Head the hunt with the cores still standing, in declared order,
+  // then everything else exactly as it arrived. Nobody is dropped: a
+  // demoted core simply loses its slot to the next source, which is
+  // the whole point of the breaker.
+  function planCoreOrder(providers, state, opts = {}) {
+    const list = Array.isArray(providers) ? providers : [];
+    const names = opts.anime ? CORE_TIER.anime : CORE_TIER.film;
+    const byKey = new Map();
+    for (const p of list) {
+      const key = coreKey(p?.internalName || p?.name);
+      if (key && !byKey.has(key)) byKey.set(key, p);
+    }
+    const head = [], cores = [], demoted = [], used = new Set();
+    for (const name of names) {
+      const p = byKey.get(coreKey(name));
+      if (!p) continue;
+      if (coreBreakerOpen(state, name)) { demoted.push(name); continue; }
+      head.push(p); cores.push(name); used.add(coreKey(name));
+    }
+    const rest = list.filter((p) => !used.has(coreKey(p?.internalName || p?.name)));
+    return { order: [...head, ...rest], cores, demoted };
+  }
+
   return { createRanking, providerGroup, groupRank,
+    CORE_TIER, CORE_HARD_FAIL_LIMIT, coreTierOf, recordCoreOutcome,
+    coreBreakerOpen, planCoreOrder,
     sustainableQuality, firstFrameBonus,
     ARABIC_PROVIDERS: [...ARABIC_PROVIDERS] };
 });
