@@ -5740,6 +5740,32 @@ function episodesSectionHtml(item, seasons) {
 // characters, episodes — and a small line naming what it continues.
 // Same canonical parent id underneath, so progress/lists/favorites
 // stay attached to the series; presentation is fully separate.
+// TVMaze files some parts as their own show (Steel Ball Run is id 90817,
+// premiered 2026-03-19), which is exactly when its season list has no
+// name for us. When a season's first episode names the part, that show
+// is looked up and accepted only if its premiere falls inside the
+// season's own air window; the accepted name is written into the season
+// index so the heading, the cards and the part's identity all agree.
+const partNameTried = new Set();
+async function learnPartName(item, season, name, eps) {
+  const key = item?.id + "|S" + season;
+  if (!name || !item?.id || partNameTried.has(key)) return;
+  partNameTried.add(key);
+  try {
+    const found = await malFetchJson("https://api.tvmaze.com/search/shows?q="
+      + encodeURIComponent(name));
+    const hit = (found || []).map((r) => r?.show).find((show) =>
+      show?.name && nameEq(show.name, name)
+      && ORCH?.tvmazePartAccepted?.(show, eps));
+    if (!hit) return;
+    const idx = store("mivo-season-index", {});
+    const row = (idx[item.id]?.seasons || []).find((x) => x.season === season);
+    if (!row || row.name) return;
+    row.name = hit.name;
+    try { localStorage.setItem("mivo-season-index", JSON.stringify(idx)); } catch { /* quota */ }
+    if (view === "season" && seasonPage?.id === item.id && seasonPage?.season === season) render();
+  } catch { /* the episode's own title still stands as the name */ }
+}
 function vSeasonPage() {
   const item = currentItem;
   if (item && !allowedContent(item))
@@ -5769,6 +5795,14 @@ function vSeasonPage() {
   const countLabel = airing.scheduled
     ? t("episodesAiredOf")(airing.aired, airing.total) : t("episodesCount")(st.total);
   const watchedTotal = airing.scheduled ? airing.aired : st.total;
+  // A part whose season TVMaze does not file still has a name: the
+  // season's own first episode carries it (his Steel Ball Run season 6,
+  // where Cinemeta calls E1 "STEEL BALL RUN"). Generic first-episode
+  // titles keep the "Series · Season N" fallback.
+  const partName = meta?.name
+    || (ORCH?.partNameFromEpisode
+      ? ORCH.partNameFromEpisode(st.eps[0]?.name, item.title) : null);
+  if (!meta?.name && partName) learnPartName(item, season, partName, st.eps);
   const nums = seasons.filter((n) => n > 0);
   const prevSeason = nums.filter((n) => n < season).at(-1) ?? null;
   const sequelLine = season > 0 && prevSeason !== null
@@ -5781,7 +5815,7 @@ function vSeasonPage() {
         backdrop: meta?.backdrop || st.thumb?.thumbnail_url || null,
         overview: meta?.summary || null };
   const seasonItem = { ...item,
-    title: own.title || `${item.title} · ${t("season")(season)}`,
+    title: own.title || partName || `${item.title} · ${t("season")(season)}`,
     poster_url: own.poster,
     backdrop_url: own.backdrop,
     overview: own.overview };
@@ -5809,7 +5843,7 @@ function vSeasonPage() {
       <div class="season-info">
         <div class="tagrow"><span>${esc(t("derivedSeason"))}</span>
           <span>${esc(sequelLine)}</span></div>
-        <h1>${esc(meta?.name || `${item.title} · ${t("season")(season)}`)}</h1>
+        <h1>${esc(partName || `${item.title} · ${t("season")(season)}`)}</h1>
         <small class="seq-line big">${esc(sequelLine)} · ${esc(t("derivedFrom")(item.title))}</small>
         <div class="meta">${item.rating ? `<span>${ic("star", "f")} ${esc(item.rating)}</span>` : ""}
           <span>${countLabel}</span>

@@ -4827,6 +4827,47 @@
     }
     return { total: rows.length, aired, scheduled };
   }
+  // Naming a part whose season TVMaze does not file (his Steel Ball
+  // Run: TVMaze keeps it as its own show, so season 6 of the parent had
+  // no name and the page fell back to "Series - Season 6"). The part
+  // name is sitting in the season's own first episode - Cinemeta calls
+  // S6E1 "STEEL BALL RUN" - so it is used when it reads as a name
+  // rather than an ordinary episode title. A generic first episode
+  // ("Episode 1", "Pilot") keeps the existing fallback.
+  const GENERIC_EPISODE_TITLE =
+    /^(?:episode|ep|ep\.?|part|chapter|vol|volume|cour|pilot|premiere|special)\s*[0-9ivx]*$/i;
+  const SMALL_WORDS = new Set(["a", "an", "and", "as", "at", "but", "by",
+    "for", "in", "of", "on", "or", "the", "to", "with", "from"]);
+  const titleCaseShouting = (text) => {
+    const t = String(text || "").trim();
+    if (!t || /[a-z]/.test(t)) return t; // already mixed or lower case
+    return t.toLowerCase().split(/\s+/).map((w, i) =>
+      (i > 0 && SMALL_WORDS.has(w)) ? w
+        : w.replace(/^([^\p{L}]*)(\p{L})/u, (m, pre, c) => pre + c.toUpperCase()))
+      .join(" ");
+  };
+  // A season's first episode names the part when it is a real title and
+  // not the series' own name repeated back.
+  function partNameFromEpisode(title, seriesTitle) {
+    const t = String(title || "").trim();
+    if (!t || GENERIC_EPISODE_TITLE.test(t)) return null;
+    if (!/\p{L}{2}/u.test(t)) return null;
+    const norm = (x) => String(x || "").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+    if (seriesTitle && norm(t) === norm(seriesTitle)) return null;
+    return titleCaseShouting(t) || null;
+  }
+  // A separately filed TVMaze show only names this season when its own
+  // premiere sits inside the season's air window - otherwise a namesake
+  // would hijack the heading.
+  function tvmazePartAccepted(show, episodes) {
+    const premiered = Date.parse(show?.premiered || "");
+    if (!Number.isFinite(premiered)) return false;
+    const dates = (Array.isArray(episodes) ? episodes : [])
+      .map((e) => Date.parse(e?.released || "")).filter(Number.isFinite);
+    if (!dates.length) return false;
+    const first = Math.min(...dates), last = Math.max(...dates);
+    return premiered >= first - 30 * 86400000 && premiered <= last + 30 * 86400000;
+  }
   function overviewPlan(text, limit = 360) {
     const clean = String(text || "").replace(/\s+/g, " ").trim();
     if (clean.length <= limit) return { text: clean, collapsed: clean, needsToggle: false };
@@ -5737,6 +5778,7 @@
     autoSubtitleLang, dubKindFromEmbedUrl, cinemetaEpisodeRows,
     normalizeHistoryId, normalizeEpisodeLabel, historyKeyOf, dedupeHistory,
     mergeEpisodeLists, carryStoredEpisodes, seasonAiringCounts,
+    partNameFromEpisode, tvmazePartAccepted, titleCaseShouting,
     isFinishedProgress, shouldStoreResume, RESUME_MIN_SEC, FINISHED_TAIL_SEC, FINISHED_RATIO,
     audioKindOf, dubMatches, availableAudioKinds, durationMismatchDetail };
 });
