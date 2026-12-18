@@ -2724,9 +2724,13 @@
   // duplicate event from a previous attempt must not move a stage),
   // unknown stages are ignored, and report() names the largest gap
   // so the bottleneck is measured, not guessed.
+  // v1.8.80: levelLoaded and segmentRequested split the gap his 1.8.78
+  // log could only report as one number - 5832ms between the manifest and
+  // the first segment, on a fragment that then took 2487ms to download.
   const TTFF_STAGES = ["click", "discoveryStart", "firstProvider",
     "firstStream", "candidateSelected", "playerInit",
-    "manifestParsed", "firstSegment", "firstFrame"];
+    "manifestParsed", "levelLoaded", "segmentRequested", "firstSegment",
+    "firstFrame"];
   function createPlaybackTiming(now = () => Date.now()) {
     const marks = {};
     return {

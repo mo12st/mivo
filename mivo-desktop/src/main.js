@@ -13425,7 +13425,14 @@ function renderVideoPlayer(item, url, opts = {}) {
     // fixed window when it is longer - the fragment is a known size and
     // the line is a measured speed, so the wait is arithmetic. It never
     // shortens the existing window.
-    if (phase === "startup" && Number(opts.firstFragBudgetMs) > 0)
+    // v1.8.80: for BOTH phases. His 1.8.78 log killed an attempt at
+    // `ms=2517 firstFrame=1` because the provider had been tried earlier
+    // in the session, so the repeated-provider window (2500ms) applied -
+    // to a 1080p fragment on a line measured at 912kbps, after the
+    // attempt had already produced a frame. A measured budget outranks the
+    // repeated window; the repeated window only stands when nothing has
+    // been measured at all.
+    if (Number(opts.firstFragBudgetMs) > 0)
       return Math.max(base, Number(opts.firstFragBudgetMs));
     return base;
   };
@@ -13808,7 +13815,14 @@ function renderVideoPlayer(item, url, opts = {}) {
     // the whole session. A playlist is a small transfer, so it is stored
     // as a weak sample: enough to lift the next attempt off the default,
     // never enough to outrank a real fragment.
+    hls.on(window.Hls.Events.FRAG_LOADING, () => {
+      // v1.8.80: the instant the fragment request goes out. With
+      // levelLoaded this splits manifest -> segment into "waiting for the
+      // level" and "waiting to ask for the segment".
+      opts.timing?.mark("segmentRequested");
+    });
     hls.on(window.Hls.Events.LEVEL_LOADED, (_e, data) => {
+      opts.timing?.mark("levelLoaded");
       try {
         const st = data?.stats || {};
         const bytes = Number(st.total) || Number(st.loaded) || 0;
@@ -13886,8 +13900,25 @@ function renderVideoPlayer(item, url, opts = {}) {
                   && (l.bitrate || 0) > (levels[best].bitrate || 0))))
             best = i;
         });
-        if (best >= 0) hls.currentLevel = best;
-        logEvent(`hls-pinned want=${want} level=${best}`);
+        // v1.8.80: a pinned quality used to be applied with
+        // `hls.currentLevel = best`, which is an IMMEDIATE level switch:
+        // hls.js abandons whatever level it already started on, flushes,
+        // re-fetches that level's playlist and only then requests the
+        // fragment. His 1.8.78 log spent 5832ms between the manifest and
+        // the first segment on a fragment that then took 2487ms to
+        // download. Before anything is buffered the same intent is
+        // expressed with startLevel, which hls.js honours at the start of
+        // the load instead of as a mid-flight switch.
+        const started = Number(opts.timing?.firstFragBytes) > 0
+          || (hls.currentLevel >= 0 && hls.media
+            && Number(hls.media.readyState) > 0);
+        if (best >= 0) {
+          if (started) hls.currentLevel = best;
+          else hls.startLevel = best;
+        }
+        logEvent(`hls-pinned want=${want} level=${best}`
+          + ` mode=${started ? "switch" : "start"}`
+          + ` levels=${levels.length}`);
       } else {
         // v1.8.66: auto used to hand the level choice to hls.js alone
         // (startLevel:-1). On his line that opened Chainsaw Man at
@@ -13983,7 +14014,19 @@ function renderVideoPlayer(item, url, opts = {}) {
             - Number(d?.frag?.stats?.loading?.start);
           const bytes = opts.timing.firstFragBytes;
           const impliedKbps = ms > 0 ? Math.round((bytes * 8) / ms) : 0;
+          // v1.8.80: `configured` is what hls.js was actually built with,
+          // read back from the engine, so this line cannot disagree with
+          // the seed that was applied. `marks` splits the wait between the
+          // manifest, the level playlist and the fragment request.
+          const cfgSeed = Number(hls?.config?.abrEwmaDefaultEstimate) || 0;
+          const gap = (a, b) => {
+            const t1 = opts.timing?.get?.(a), t2 = opts.timing?.get?.(b);
+            return t1 != null && t2 != null ? Math.round(t2 - t1) : -1;
+          };
           logEvent(`hls-start seed=${Math.round(startSeed / 1000)}kbps`
+            + ` configured=${Math.round(cfgSeed / 1000)}kbps`
+            + ` manifestToLevel=${gap("manifestParsed", "levelLoaded")}ms`
+            + ` levelToRequest=${gap("levelLoaded", "segmentRequested")}ms`
             + ` estimate=${Math.round((hls?.bandwidthEstimate || 0) / 1000)}kbps`
             + ` level=${hls?.currentLevel}`
             + ` levelBr=${Math.round((Number(lvl?.bitrate) || 0) / 1000)}kbps`

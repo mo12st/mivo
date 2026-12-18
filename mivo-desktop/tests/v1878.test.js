@@ -87,8 +87,11 @@ test("the fragment timeout comes from our measurement, not hls.js's guess", () =
   const use = fn.indexOf("bandwidthBps: rememberedBandwidth()");
   const fallback = fn.indexOf("Number(hls.bandwidthEstimate)");
   assert.ok(fallback < 0 || fallback > use, "the estimate is consulted first");
-  // and it is re-derived when a fragment changes the measurement
-  const frag = main.indexOf("retuneHlsTimeouts(); // v1.8.78");
+  // and it is re-derived when a fragment changes the measurement.
+  // v1.8.79: assert the CALL, not the version tag on the comment beside
+  // it - pinning source text is what made this test fail when the tag
+  // moved, while the behaviour it guards was present and correct.
+  const frag = main.indexOf("retuneHlsTimeouts();");
   assert.ok(frag > 0, "the timeout is not re-derived after a fragment");
 });
 
@@ -96,7 +99,10 @@ test("the measured budget reaches the startup stall window", () => {
   const i = main.indexOf("const stallMs = (phase) => {");
   assert.ok(i > 0, "stallMs is not a block");
   const fn = main.slice(i, i + 2400);
-  assert.match(fn, /if \(phase === "startup" && Number\(opts\.firstFragBudgetMs\) > 0\)/);
+  // v1.8.80 supersedes the startup-only gate: the measured budget now
+  // applies to both phases, because a repeated provider's 2500ms window
+  // killed an attempt that had already produced a frame.
+  assert.match(fn, /if \(Number\(opts\.firstFragBudgetMs\) > 0\)/);
   assert.match(fn, /return Math\.max\(base, Number\(opts\.firstFragBudgetMs\)\);/);
   assert.match(main, /opts\.firstFragBudgetMs = budget;/);
 });
