@@ -240,12 +240,18 @@ async function catalogDetails({ id, mediaType }) {
       const data = await fetchJsonLogged(`${CINEMETA}/meta/${kind}/${id}.json`, "details " + id);
       const item = cinemetaItem(data.meta);
       if (!item) throw new Error("Title not found");
+      // Diagnostic: the episode shape of every details payload, so a
+      // short list names itself in the app log instead of surfacing
+      // only as a page that disagrees with its source.
+      if (ORCH?.episodeShapeLine) phaseLog(ORCH.episodeShapeLine(item));
       _detailsCache.set(key, item);
       try { recordSeasonIndex(item); } catch { /* index is best-effort */ }
       return item;
     } catch (e) { if (!invoke) throw e; phaseLog("fetch details rust-fallback"); }
   }
-  return invoke("get_details", { id, mediaType });
+  const item = await invoke("get_details", { id, mediaType });
+  if (ORCH?.episodeShapeLine && item) phaseLog(ORCH.episodeShapeLine(item));
+  return item;
 }
 async function catalogHome(onRail) {
   const specs = [
