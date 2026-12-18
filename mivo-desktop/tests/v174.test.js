@@ -28,8 +28,11 @@ test("rows page from the edges and cards expand with real info", () => {
   assert.ok(main.includes('class="car-arrow next"'));
   assert.ok(css.includes(".rail:hover .car-arrow"));
   assert.ok(css.includes(".mc:hover,.mc:focus-visible{transform:scale(1.07)"));
-  assert.ok(main.includes('class="bgenres"'));
-  assert.ok(main.includes('class="bmatch"'));
+  // v1.8.59 superseded the in-poster info stack (bmatch/bgenres and
+  // the rectangular Play/Add buttons): his reference hover is three
+  // small round controls on the poster edge, title and meta below.
+  assert.ok(main.includes('class="cbtns"'));
+  assert.ok(main.includes('class="cap"'));
   // Full-bleed rows are scoped to home/library, not details.
   assert.ok(css.includes(".vin-home .rail,.vin-library .rail"));
   assert.ok(main.includes('class="vin vin-home"'));

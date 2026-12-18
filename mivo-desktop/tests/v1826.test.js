@@ -98,10 +98,12 @@ test("item10: muted trailer embed + hover preview wiring", () => {
   assert.ok(ORCH.youtubeTrailerEmbedUrl("dQw4w9WgXcQ", { mute: true })
     .includes("mute=1"));
   assert.ok(!ORCH.youtubeTrailerEmbedUrl("dQw4w9WgXcQ").includes("mute=1"));
-  assert.ok(main.includes("trailer-preview"));
+  // v1.8.59 superseded the .trailer-preview overlay band: the muted
+  // embed still exists, but it now takes the card's own media box.
+  assert.ok(main.includes('trailerSlotEl.className = "media-video"'));
   assert.ok(main.includes('e.pointerType === "touch"'));
-  assert.ok(css.includes(".trailer-preview{position:absolute"));
-  assert.ok(css.includes("pointer-events:none;background:#000"));
+  assert.ok(css.includes(".media-video{position:absolute"));
+  assert.ok(css.includes("overflow:hidden;background:#000"));
 });
 
 test("item11: trending anime home row reuses discovery cache", () => {
@@ -123,9 +125,9 @@ test("item12: side stories only, empty renders nothing", () => {
   assert.ok(main.includes("sideStories.length"));
 });
 
-test("version is 1.8.58 everywhere", () => {
-  assert.strictEqual(JSON.parse(read("package.json")).version, "1.8.58");
-  assert.ok(read("src-tauri/Cargo.toml").includes('version = "1.8.58"'));
+test("version is 1.8.59 everywhere", () => {
+  assert.strictEqual(JSON.parse(read("package.json")).version, "1.8.59");
+  assert.ok(read("src-tauri/Cargo.toml").includes('version = "1.8.59"'));
   assert.strictEqual(
-    JSON.parse(read("src-tauri/tauri.conf.json")).version, "1.8.58");
+    JSON.parse(read("src-tauri/tauri.conf.json")).version, "1.8.59");
 });
