@@ -8601,7 +8601,10 @@ async function openSources(item, episode = null) {
     try {
       const norm = (x) => x.toLowerCase().replace(/[^a-z0-9 ]/g, " ").split(/\s+/).filter(Boolean);
       const want = norm(item.title);
-      const clean = item.title.replace(/['’:.\-]/g, " ").replace(/\s+/g, " ").trim();
+      // Possessives first: "JoJo's" must not reach a site as "jojo s".
+  const clean = (ORCH?.collapsePossessives
+    ? ORCH.collapsePossessives(item.title) : item.title)
+    .replace(/['’:.\-]/g, " ").replace(/\s+/g, " ").trim();
       const queries = [...new Set([
         episode ? `${item.title} ${episode.season} ${episode.episode}` : `${item.title} ${item.year || ""}`.trim(),
         clean,
@@ -10218,7 +10221,10 @@ async function collectCandidatesInner(item, episode, run, opts = {}) {
   const streamId = episode ? (episode.id || `${item.id}:${episode.season}:${episode.episode}`) : item.id;
   const norm = (x) => x.toLowerCase().replace(/[^a-z0-9 ]/g, " ").split(/\s+/).filter(Boolean);
   const want = norm(item.title);
-  const clean = item.title.replace(/['’:.\-]/g, " ").replace(/\s+/g, " ").trim();
+  // Possessives first: "JoJo's" must not reach a site as "jojo s".
+  const clean = (ORCH?.collapsePossessives
+    ? ORCH.collapsePossessives(item.title) : item.title)
+    .replace(/['’:.\-]/g, " ").replace(/\s+/g, " ").trim();
   const dubChosen = (opts.dubLang || settings.dubLang) !== "original";
   const altTitles = [item.romajiTitle, item.nativeTitle]
     .filter((x) => x && x !== item.title);

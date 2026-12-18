@@ -23,7 +23,17 @@
   "use strict";
 
   // ---------- canonical media identity ----------
-  const normTitle = (s) => String(s || "").toLowerCase()
+  // Possessives collapse before punctuation is spaced out, or
+  // "JoJo's Bizarre Adventure" reaches a provider as
+  // "jojo s bizarre adventure" - a bad search string on every site,
+  // Arabic ones included. The mark goes and the s stays attached,
+  // whatever the source uses (straight, curly, modifier letter, or a
+  // bare trailing mark), and only where the s closes the word.
+  const POSSESSIVE = /['\u2018\u2019\u02BC]\s*s\b/g;
+  const APOSTROPHE = /['\u2018\u2019\u02BC]/g;
+  const collapsePossessives = (s) => String(s || "")
+    .replace(POSSESSIVE, "s").replace(APOSTROPHE, "");
+  const normTitle = (s) => collapsePossessives(String(s || "").toLowerCase())
     .normalize("NFKD").replace(/[\u0300-\u036f]/g, "")
     .replace(/[^a-z0-9\u0600-\u06FF ]/g, " ").replace(/\s+/g, " ").trim();
   // IMDb ids are the strongest identity Mivo has; AniList/MAL ids are
@@ -5570,6 +5580,7 @@
     shouldShowWelcome, runtimeLabelFor,
     autoSubtitleLang, dubKindFromEmbedUrl, cinemetaEpisodeRows,
     normalizeHistoryId, normalizeEpisodeLabel, historyKeyOf, dedupeHistory,
+    collapsePossessives,
     isFinishedProgress, shouldStoreResume, RESUME_MIN_SEC, FINISHED_TAIL_SEC, FINISHED_RATIO,
     audioKindOf, dubMatches, availableAudioKinds, durationMismatchDetail };
 });
