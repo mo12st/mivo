@@ -41,7 +41,7 @@ test("version is 1.8.63 everywhere", () => {
   assert.ok(read("src-tauri/Cargo.lock")
     .includes('name = "mivo-desktop"\nversion = "1.8.63"'));
   assert.ok(JSON.parse(read("package.json")).scripts.test
-    .includes("tests/v1838.test.js"));
+    .includes("tests/*.test.js"));
 });
 
 test("season/part identity parses Final and Part", () => {
