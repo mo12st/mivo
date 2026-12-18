@@ -9362,10 +9362,17 @@ const inflightCandidates = new Map();
 const preparations = new Map();
 let prepGen = 0;
 let prepValidating = false;
+let prepValidatingSince = 0; // v1.8.71: when the probe slot was taken
 // Runs stay joinable after their first candidate returns: if that
 // candidate dies, failover waits for late finds from THIS hunt
 // instead of launching a duplicate full hunt beside it.
 const activeCandidateRuns = new Map();
+// v1.8.71: one fresh hunt per work. His log had six identical
+// `fresh-hunt candidates=1 new=0` lines stamped at the same
+// millisecond - six sessions for the same title each running their
+// own deep hunt, which is the duplicate-hunt contention the join
+// above was added to avoid, one level up.
+const freshHuntRuns = new Map();
 // One hunt per title+episode at a time: Details prefetch and Play
 // share it, so pressing Play mid-prefetch waits only for what's left.
 function collectCandidates(item, episode, opts = {}) {
@@ -10086,7 +10093,17 @@ async function measureMissingDuration(cand, probe, identity) {
 // claiming readiness. Nothing here downloads media beyond the
 // playlist / first byte-range the probe already requests.
 async function validatePrepared(item, episode) {
-  if (!invoke || prepValidating || !ORCH?.pickValidationCandidate) return;
+  if (!invoke || !ORCH?.pickValidationCandidate) return;
+  if (prepValidating) {
+    // v1.8.71: the single probe slot is taken. Count the wait instead
+    // of losing it, and never let one probe hold the slot forever.
+    const held = prepValidatingSince ? Date.now() - prepValidatingSince : 0;
+    const waiting = preparations.get(workKey(item, episode));
+    if (waiting) waiting.slotWaits = (waiting.slotWaits || 0) + 1;
+    if (held <= 15000) return;
+    logEvent(`prep-probe-slot-stale heldMs=${held}`);
+    prepValidating = false;
+  }
   const key = workKey(item, episode);
   const prep = preparations.get(key);
   if (!prep || prep.cancelled || prep.validated.size) return;
@@ -10106,13 +10123,29 @@ async function validatePrepared(item, episode) {
     { attemptedIds: prep.attempted, maxAttempts: 3,
       idOf: (c) => ORCH.sourceIdentity(c) });
   if (!cand) return;
+  // v1.8.71: the moment a candidate first existed, so the next waitMs
+  // can be split into discovery and probe-slot time instead of one
+  // number that reads as a slow probe.
+  if (!prep.poolAt) prep.poolAt = Date.now();
   const id = ORCH.sourceIdentity(cand);
   prep.attempted.add(id);
   prep.validating = true; prepValidating = true;
+  prepValidatingSince = Date.now();
   const gen = prep.generation;
   const probeT0 = Date.now();
+  // v1.8.71: waitMs is measured from preparation start (page open), so
+  // it carries discovery plus any probe-slot wait. His 50111ms reading
+  // was that whole stretch, not a slow probe - the probe itself is
+  // bounded at 6000ms here and 1500ms in the play gate. poolAtMs and
+  // slotWaits split the number so the next occurrence names its stage.
+  const overdue = probeT0 - prep.startedAt > 12000;
+  if (overdue)
+    logEvent(`prep-probe-overdue ms=${probeT0 - prep.startedAt}`
+      + ` provider=${cand.source || cand.label || "?"}`);
   logEvent(`prep-probe provider=${cand.source || cand.label || "?"}`
     + ` waitMs=${probeT0 - prep.startedAt} discovered=${pool.length}`
+    + ` poolAtMs=${prep.poolAt ? prep.poolAt - prep.startedAt : -1}`
+    + ` slotWaits=${prep.slotWaits || 0}`
     + ` gen=${gen}`);
   try {
     const probe = await withTimeout(invoke("probe_stream_size", {
@@ -10155,7 +10188,7 @@ async function validatePrepared(item, episode) {
         + ` attempt=${prep.attempted.size}/3`);
     }
   } finally {
-    prep.validating = false; prepValidating = false;
+    prep.validating = false; prepValidating = false; prepValidatingSince = 0;
     paintReadiness();
   }
   // Still nothing validated and attempts remain: try the next
@@ -10181,7 +10214,8 @@ function startReadiness(item, episode) {
         : { key, contentId: item.id, season: episode?.season ?? null,
             episode: episode?.episode ?? null },
       attempted: new Set(), validated: new Set(),
-      validating: false, startedAt: Date.now(), preparedAt: null };
+      validating: false, startedAt: Date.now(), preparedAt: null,
+      poolAt: null, slotWaits: 0 };
     preparations.set(key, prep);
     logEvent(`prep-start ep=${prep.identity.season ?? "-"}`
       + `x${prep.identity.episode ?? "-"} gen=${prep.generation}`);
@@ -11727,7 +11761,7 @@ function playCandidate(idx, extra = {}) {
       const joined = active && !active.done && active.waitForCandidates
         ? active.waitForCandidates(known, 6000)
         : Promise.resolve([]);
-      joined.then((late) => late.length
+      const huntFresh = () => joined.then((late) => late.length
         ? late
         : collectCandidates(item, episode,
             { playToken: token, deep: true }))
@@ -11741,6 +11775,30 @@ function playCandidate(idx, extra = {}) {
           if (tail && !tail.done && tail.waitForCandidates)
             fresh = await tail.waitForCandidates(known, 8000);
         }
+        return fresh;
+      });
+      // v1.8.71: six sessions for one title used to run six deep hunts
+      // over the same slow line. One promise per work, joined by any
+      // session that needs it inside ten seconds.
+      const huntKey = workKey(item, episode);
+      const priorHunt = freshHuntRuns.get(huntKey);
+      let sharedHunt;
+      if (priorHunt && Date.now() - priorHunt.at < 10000) {
+        sharedHunt = priorHunt.promise;
+        logEvent(`fresh-hunt-join ageMs=${Date.now() - priorHunt.at}`);
+      } else {
+        sharedHunt = huntFresh();
+        freshHuntRuns.set(huntKey, { at: Date.now(), promise: sharedHunt });
+        if (freshHuntRuns.size > 32) {
+          const oldest = [...freshHuntRuns.entries()]
+            .sort((a, b) => a[1].at - b[1].at)[0];
+          if (oldest) freshHuntRuns.delete(oldest[0]);
+        }
+      }
+      sharedHunt
+      .then(async (fresh) => {
+        // Each joiner still filters against its own known set, so a
+        // shared result can never replay a URL this session moved past.
         const freshTotal = fresh.length;
         fresh = ORCH?.freshHuntNew ? ORCH.freshHuntNew(fresh, known)
           : fresh.filter((c) => !known.has(c.url));
@@ -11822,6 +11880,17 @@ function playCandidate(idx, extra = {}) {
       // attempt has actually run and failed. His log showed the offer at
       // 00:49:55.094 and play-terminal 1.1s later, because the attempt
       // was given the 2500ms repeated-provider window.
+      // v1.8.71: a second offer inside five seconds for the same
+      // provider is a loop, not a retry - the turn is treated as spent,
+      // so the work terminates even if some other path forgot to.
+      const reOffered = playCtx.lastResortOffer
+        && playCtx.lastResortOffer.provKey === provKey
+        && Date.now() - (playCtx.lastResortOffer.at || 0) < 5000;
+      if (reOffered) {
+        logEvent(`play-last-resort-loop provider=${provKey}`
+          + ` since=${Date.now() - playCtx.lastResortOffer.at}ms`);
+        playCtx.lastResortFailed = provKey;
+      }
       if (offered.has(provKey) && playCtx.lastResortFailed === provKey) {
         logEvent(`play-terminal provider=${provKey}`
           + ` reason=last-resort-exhausted index=${idx}`);
@@ -11872,6 +11941,27 @@ function playCandidate(idx, extra = {}) {
         if (verdict.state === "invalid") {
           markCandidateFailed(gateCand, verdict.category);
           markProviderRejected(ctx.item, ctx.episode, gateCand);
+          // v1.8.71: THE RUNAWAY. His log re-offered Pencurimovie's
+          // last-resort turn ~18 times between 01:39:04 and 01:42:01:
+          // offer, probe-reject invalid-response attempt-spent=0,
+          // offer again. The turn was only spent by failOnce, and this
+          // gate rejects without ever reaching it, so the loop was open.
+          //
+          // Every terminal category spends the turn here, and nothing
+          // in this gate is category-filtered - a category added later
+          // cannot loop by being left out of a list:
+          //   invalid-response, html-response, unsupported-manifest,
+          //   unsupported-container, unsupported-codec, unsupported-format,
+          //   expired-url, http-error, wrong-work, trailer.
+          // None of them is retryable: an inconclusive verdict does not
+          // come through this branch at all, it proceeds to the player.
+          if (ctx.lastResortOffer
+              && providerKeyOf(gateCand) === ctx.lastResortOffer.provKey) {
+            ctx.lastResortFailed = ctx.lastResortOffer.provKey;
+            logEvent(`play-last-resort-spent`
+              + ` provider=${ctx.lastResortOffer.provKey}`
+              + ` category=${verdict.category} via=probe-gate`);
+          }
           logEvent(`probe-reject provider=${gateCand.source || gateCand.label || "?"}`
             + ` category=${verdict.category} attempt-spent=0`
             + (verdict.durationDetail
