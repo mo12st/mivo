@@ -1057,6 +1057,14 @@ img.deferred-art{background:transparent}
 .works-head small{color:var(--red);font-size:11px;letter-spacing:.14em;text-transform:uppercase;font-weight:800}
 .works-head h1{margin:0;font-size:clamp(28px,3.4vw,42px);font-weight:800;letter-spacing:-.02em}
 .works-head p{margin:0;color:var(--muted)}
+/* v1.8.64: the works page never renders a failed public fetch as "no
+   works" - it keeps the catalogue rows, says the list may be short and
+   offers a retry, and an ambiguous name offers the people it could mean. */
+.vin .works-notice{margin:0 0 18px}
+.works-alt{margin:0 0 18px;display:flex;flex-direction:column;gap:8px;align-items:flex-start}
+.works-alt .src-note{margin:0}
+.works-alt-row{display:flex;flex-wrap:wrap;gap:8px}
+.works-alt-row .dim{color:var(--muted);font-weight:400}
 
 /* v1.1.7: season poster/trailer art must stay inside its box.
    .art is position:absolute inset:0, but .season-poster and the

@@ -4787,9 +4787,9 @@ function malTitleScore(item, titles, year, type) {
   if (type) best += (item.media_type === "movie") === /movie/i.test(type) ? 6 : -6;
   return best;
 }
-async function malFetchJson(url, opts) {
+async function malFetchJson(url, opts, timeoutMs = 7000) {
   const ctl = new AbortController();
-  const timer = setTimeout(() => ctl.abort(), 7000);
+  const timer = setTimeout(() => ctl.abort(), timeoutMs);
   try {
     const r = await fetch(url, { ...opts, signal: ctl.signal });
     if (!r.ok) throw new Error("HTTP " + r.status);
@@ -6367,67 +6367,84 @@ async function personWorksViaAniList(name) {
     .filter((m) => m && (!contentFilterOn() || !m.isAdult))
     .map(anilistItem).filter(Boolean));
 }
-async function personWorksViaWikidata(name) {
-  const search = await malFetchJson(
-    "https://www.wikidata.org/w/api.php?action=wbsearchentities&format=json&language=en&type=item&limit=5&search="
-    + encodeURIComponent(name));
-  const hit = (search?.search || []).find((r) => nameEq(r.label, name))
-    || (search?.search || [])[0];
-  if (!hit?.id || !/^Q\d+$/.test(hit.id)) return [];
-  const q = `SELECT ?imdb ?workLabel ?year ?image ?type WHERE {
-    ?work wdt:P345 ?imdb.
-    { ?work wdt:P161 wd:${hit.id} } UNION { ?work wdt:P57 wd:${hit.id} }
-    UNION { ?work wdt:P58 wd:${hit.id} }
-    OPTIONAL { ?work wdt:P577 ?date. BIND(YEAR(?date) AS ?year) }
-    OPTIONAL { ?work wdt:P18 ?image }
-    OPTIONAL { ?work wdt:P31 ?type }
-    SERVICE wikibase:label { bd:serviceParam wikibase:language "en". }
-  } LIMIT 120`;
-  const d = await malFetchJson("https://query.wikidata.org/sparql?format=json&query="
-    + encodeURIComponent(q));
-  const byImdb = new Map();
-  for (const b of d?.results?.bindings || []) {
-    const imdb = b.imdb?.value, title = b.workLabel?.value;
-    if (!/^tt\d+$/.test(imdb || "") || !title || /^Q\d+$/.test(title)) continue;
-    const isSeries = /Q5398426|Q1259759|Q15416/.test(b.type?.value || "");
-    const prev = byImdb.get(imdb);
-    const row = { id: imdb, title,
-      year: b.year?.value ? String(b.year.value) : (prev?.year || null),
-      media_type: isSeries ? "series" : (prev?.media_type || "movie"),
-      kind: isSeries ? "Series" : "Movie", rating: null, overview: null,
-      poster_url: prev?.poster_url || b.image?.value || null,
-      backdrop_url: null, genres: [], cast: [name], directors: [],
-      writers: [], trailer_youtube_id: null, logo_url: null };
-    byImdb.set(imdb, row);
+// A filmography is a page load, not a playback start: the public sources
+// get a real chance to answer before the page gives up on them.
+const WORKS_FETCH_TIMEOUT_MS = 20000;
+const wikidataGet = (url) => malFetchJson(url,
+  { headers: { Accept: "application/sparql-results+json" } }, WORKS_FETCH_TIMEOUT_MS);
+// The in-query label service answers as bare Q-ids whenever WDQS is
+// degraded, so labels for whatever it left unresolved come from the
+// entity API in batches of 50. Nothing is dropped for lacking a label
+// the first pass could not resolve.
+async function fetchEntityLabels(qids) {
+  const out = {};
+  for (let i = 0; i < qids.length; i += 50) {
+    const ids = qids.slice(i, i + 50).map(encodeURIComponent).join("%7C");
+    const d = await wikidataGet("https://www.wikidata.org/w/api.php?action=wbgetentities&format=json&props=labels&languages=en%7Car%7Cmul&languagefallback=1&ids=" + ids);
+    for (const [qid, e] of Object.entries(d?.entities || {})) {
+      const lab = e?.labels?.en || e?.labels?.mul || e?.labels?.ar;
+      if (lab?.value) out[qid] = lab.value;
+    }
   }
-  return [...byImdb.values()]
-    .sort((a, b) => (parseInt(b.year) || 0) - (parseInt(a.year) || 0))
-    .slice(0, 48);
+  return out;
+}
+// Returns { items, alternatives, incomplete }. A throw means the source
+// failed and the page has to say so; an empty list with no alternatives
+// means it genuinely has nothing for this name.
+async function personWorksViaWikidata(name, qid) {
+  let pick = { qid: qid || null, label: name, alternatives: [] };
+  if (!pick.qid) {
+    const search = await wikidataGet(
+      "https://www.wikidata.org/w/api.php?action=wbsearchentities&format=json&language=en&type=item&limit=5&search="
+      + encodeURIComponent(name));
+    pick = ORCH?.pickPersonEntity(search?.search || [], name) || { qid: null, alternatives: [] };
+  }
+  if (!pick.qid) return { items: [], alternatives: pick.alternatives || [], incomplete: false };
+  const d = await wikidataGet("https://query.wikidata.org/sparql?format=json&query="
+    + encodeURIComponent(ORCH.personWorksQuery(pick.qid)));
+  const parsed = ORCH.worksRowsFromBindings(d?.results?.bindings || []);
+  let labels = {}, incomplete = false;
+  if (parsed.pending.length) {
+    try { labels = await fetchEntityLabels(parsed.pending); }
+    catch { incomplete = true; }
+  }
+  return { items: ORCH.applyWorkLabels(parsed.rows, labels, name),
+    alternatives: [], incomplete };
 }
 async function loadWorks() {
   const ctx = worksCtx;
   if (!ctx || ctx.items) return;
-  let found = [];
-  try {
-    found = ctx.kind === "studio"
-      ? await studioWorksViaAniList(ctx.name)
-      : [...await personWorksViaAniList(ctx.name).catch(() => []),
-         ...await personWorksViaWikidata(ctx.name).catch(() => [])];
-  } catch { found = []; }
+  let found = [], failed = false, alternatives = [];
+  if (ctx.kind === "studio") {
+    try { found = await studioWorksViaAniList(ctx.name); }
+    catch { failed = true; }
+  } else {
+    try { found = [...await personWorksViaAniList(ctx.name)]; }
+    catch { failed = true; }
+    try {
+      const wd = await personWorksViaWikidata(ctx.name, ctx.qid);
+      found.push(...wd.items);
+      alternatives = wd.alternatives || [];
+      if (wd.incomplete) failed = true;
+    } catch { failed = true; }
+  }
   if (worksCtx !== ctx) return;
   const merged = uniqItems(filterContent(
     [...localWorksFor(ctx.kind, ctx.name), ...found]));
   for (const i of merged) relatedItemIndex.set(i.id, i);
   mergeItems(merged);
   ctx.items = merged;
+  ctx.failed = failed;
+  ctx.alternatives = alternatives;
   if (view === "works") render();
 }
-function openWorks(kind, name) {
+function openWorks(kind, name, qid) {
   if (!name) return;
   closeModal(); closeTrailerModal();
-  if (!(view === "works" && worksCtx?.kind === kind && worksCtx?.name === name))
+  if (!(view === "works" && worksCtx?.kind === kind && worksCtx?.name === name
+        && (worksCtx?.qid || null) === (qid || null)))
     pushNav();
-  worksCtx = { kind, name, items: null };
+  worksCtx = { kind, name, qid: qid || null, items: null, failed: false, alternatives: [] };
   view = "works";
   pendingScrollRestore = 0;
   render();
@@ -6441,13 +6458,26 @@ function vWorks() {
     <small>${ctx.kind === "studio" ? t("studio") : t("castCrew")}</small>
     <h1>${esc(ctx.kind === "studio" ? t("worksByStudio")(ctx.name) : t("worksByPerson")(ctx.name))}</h1>
     <p>${ctx.kind === "studio" ? t("studioWorksSub") : t("personWorksSub")}${visibleItems ? ` · ${t("worksCount")(visibleItems.length)}` : ""}</p></div>`;
+  // A failed public fetch is never rendered as "no other works": the
+  // catalogue part is kept and the page says the list may be short,
+  // with a retry. An ambiguous name offers the people it could mean
+  // instead of silently following the first hit.
+  const failNote = ctx.failed
+    ? `<div class="rail-notice works-notice" role="status">${ic("alert")}<span>${esc(t("worksPartial"))}</span><button class="btn s sm" data-a="works-retry">${ic("refresh")}${esc(t("retry"))}</button></div>`
+    : "";
+  const altBlock = ctx.alternatives?.length
+    ? `<div class="works-alt"><p class="src-note">${ctx.items?.length ? esc(t("worksOtherPeople")) : esc(t("worksAmbiguous")(ctx.name))}</p>
+        <div class="works-alt-row">${ctx.alternatives.map((p) =>
+          `<button class="btn s sm" data-a="works-person" data-name="${esc(p.label)}" data-qid="${esc(p.id)}">${esc(p.label)}${p.description ? `<span class="dim"> · ${esc(p.description)}</span>` : ""}</button>`).join("")}</div></div>`
+    : "";
+  const notes = failNote + altBlock;
   if (!ctx.items)
     return `<div class="vin">${head}<p class="src-note">${t("worksLoading")}</p>
       <div class="grid">${Array.from({ length: 12 }, () => `<div class="sk" style="aspect-ratio:2/3"></div>`).join("")}</div></div>`;
   if (!visibleItems.length)
-    return `<div class="vin">${head}${Empty("search", t("worksEmpty"), t("worksEmptyBody"),
+    return `<div class="vin">${head}${notes}${Empty("search", t("worksEmpty"), t("worksEmptyBody"),
       `<button class="btn p sm" data-a="nav" data-to="discover">${t("discoverTitles")}</button>`)}</div>`;
-  return `<div class="vin">${head}${Grid(visibleItems)}</div>`;
+  return `<div class="vin">${head}${notes}${Grid(visibleItems)}</div>`;
 }
 
 // ---------- profile (Google account + local lists/stats) ----------
@@ -14366,6 +14396,11 @@ document.addEventListener("click", async (e) => {
       applyLang(); renderSide(); renderTop(); render(); showWelcome(); },
     "welcome-guest": () => { settings.onboarded = true; saveSettings(); closeModal(); },
     "home-retry": () => { homeFailedRails = 0; render(); refreshHome(); },
+    "works-retry": () => { if (!worksCtx) return;
+      worksCtx.items = null; worksCtx.failed = false; worksCtx.alternatives = [];
+      render(); loadWorks(); },
+    "works-person": () => { const n = el.dataset.name;
+      if (n) openWorks("person", n, el.dataset.qid || null); },
     "offline-retry": () => { paintOfflineBar();
       if (navigator.onLine) refreshHome(); else toast(t("offline"), "alert"); },
     confirm: () => { closeModal(); confirmCb?.(); },
