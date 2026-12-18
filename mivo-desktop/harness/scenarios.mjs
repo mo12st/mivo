@@ -214,6 +214,20 @@ export const scenarios = [
 
   {
     ...base,
+    id: "provider-drift",
+    title: "Startup: the app's own provider-table drift line",
+    aim: "D12: the UI table and the engine table must agree, or the line is printed",
+    search: {
+      default: { delay: 20, results: [] },
+      Wecima: { delay: 60, results: [{ title: ITEM.name, url: "https://fixture.test/wecima/film" }] },
+    },
+    links: { "https://fixture.test/wecima/film": { delay: 80, links: [{ url: "https://fixture.test/embed/wecima-1", name: "Server 1", quality: "1080p", kind: "embed" }] } },
+    extract: { "https://fixture.test/embed/wecima-1": goodStream },
+    expect: { driftOnly: true },
+  },
+
+  {
+    ...base,
     id: "single-source",
     title: "One source, one stream, and it works",
     aim: "the thinnest possible success: a single provider whose only stream is good",

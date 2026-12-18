@@ -41,7 +41,7 @@ on the presence of a line in the source:
 | --- | --- |
 | `picture` | a frame decoded, or (for a fail scenario) the fail state appeared |
 | `ceiling` | the measured time is under the ceiling the app's own plan encodes (`START_DEADLINE.ceilingMs`, 10000) |
-| `no-drift` | the app did not print its own `provider table drift` line |
+| `no-drift` | (provider-drift scenario only) the app did not print its own `provider table drift` line |
 | `no-loop` | a source already tried is not asked again; a stream already proved dead is not fetched twice |
 | `no-terminal-while-inflight` | the app did not declare failure while source requests were still running |
 | `no-stream-after-terminal` | a stream did not arrive after the app had given up |
@@ -64,6 +64,7 @@ for 16.6s and then said all sources failed; the ceiling the app promises is
 | `pinned-1080` | quality pinned to 1080 on a 1080/720/360 stream | D8/D9/D10 (first frame must not be 176p) |
 | `single-source` | one provider, one good stream | the thinnest possible success |
 | `late-stream-after-frame` | a good stream early, another source answers at 11s | the tail must not disturb a playing stream |
+| `provider-drift` | a normal play; only the startup log is judged | D12: the drift line, on its own so the other scenarios can pass |
 
 The fixtures reproduce his provider table, including the four drifted `verified`
 flags (`TopCinema ui=false engine=true; Aflaam, Faselhd, Wecima ui=true

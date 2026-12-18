@@ -170,7 +170,9 @@ function evaluate(sc, st, mediaLog, failText) {
   const play = st.play || 1;
 
   // 1. did a picture appear, or the fail box, as the scenario says it must
-  if (sc.expect.frame) {
+  if (sc.expect.driftOnly) {
+    // judged on the startup log alone: nothing is pressed, nothing is timed
+  } else if (sc.expect.frame) {
     add("picture", !!first,
       first ? null : plainFailReason(st, sc),
       { ttff, frames: st.frames.length });
@@ -183,7 +185,9 @@ function evaluate(sc, st, mediaLog, failText) {
 
   // 2. the ceiling
   const measured = sc.expect.frame ? ttff : failMs;
-  if (sc.expect.frame) {
+  if (sc.expect.driftOnly) {
+    // no play, so no ceiling
+  } else if (sc.expect.frame) {
     add("ceiling", measured != null && measured <= max,
       measured == null ? "no measurement: nothing decoded and nothing failed"
         : `the first frame took ${secs(measured)}; the ceiling the app promises is ${secs(max)}`,
@@ -201,9 +205,10 @@ function evaluate(sc, st, mediaLog, failText) {
     ...st.logs.filter((l) => /provider table drift/i.test(l.message)).map((l) => l.message),
     ...ring.filter((m) => /provider table drift/i.test(m)),
   ];
-  add("no-drift", drift.length === 0,
-    drift.length ? `the app printed its own provider-table drift at startup: ${String(drift[0]).slice(0, 120)}` : null,
-    { lines: drift.map(String) });
+  if (sc.expect.driftOnly)
+    add("no-drift", drift.length === 0,
+      drift.length ? `the app printed its own provider-table drift at startup: ${String(drift[0]).slice(0, 120)}` : null,
+      { lines: drift.map(String) });
 
   // 4. a source proved dead must not be asked again
   const deadPages = new Map();
