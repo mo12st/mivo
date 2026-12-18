@@ -17,7 +17,9 @@ test("no landscape card option or .lc styling remains", () => {
 });
 
 test("cards render the normal poster artwork at 2:3", () => {
-  assert.ok(main.includes('<div class="poster">${art(i)}'));
+  // v1.8.59: the art sits in the card's one media slot so the hover
+  // trailer can occupy the same box instead of stacking over it.
+  assert.ok(main.includes('<div class="poster"><div class="media">${art(i)}</div>'));
   assert.ok(css.includes(".poster{position:relative;aspect-ratio:2/3"));
   assert.ok(css.includes(".mc .poster{aspect-ratio:2/3}"));
   // Ranked Top 10 keeps its number beside a portrait poster.

@@ -2354,10 +2354,7 @@ function card(i, matchPct, o = {}) {
   // v1.7.4 wide backdrop cards: wants the normal posters).
   return `<div class="mc${o.rank ? " ranked" : ""}" tabindex="0" role="button" aria-label="${esc(settings.lang === "ar" && i.ar_title ? i.ar_title : i.title)}" data-a="open" data-id="${esc(i.id)}" data-type="${esc(i.media_type)}"${seAttr}>
     ${o.rank ? `<span class="rank-num" aria-hidden="true">${o.rank}</span>` : ""}
-    <div class="poster">${art(i)}${matchPct ? `<span class="match-bdg">${t("matchPct")(matchPct)}</span>` : ""}${inWatched(i.id) ? `<span class="watched-bdg">${ic("eye")}${t("watchedList")}</span>` : ""}<div class="po"><div class="top">${notIntBtn(i)}${watchedBtn(i)}</div>
-      <div class="mid"><button class="rb" data-a="watch" data-id="${esc(i.id)}"${seAttr} aria-label="${t("watchNow")}">${ic("play")}</button></div>
-      <div class="bot"><div class="bmeta">${matchPct ? `<span class="bmatch">${t("matchPct")(matchPct)}</span>` : ""}${i.rating ? `${ic("star","f")}${esc(i.rating)}` : ""}<span>${esc(i.year || "")}</span><span>${kindLabel(i)}</span></div>${(i.genres || []).length ? `<div class="bgenres">${(i.genres || []).slice(0, 3).map((g) => `<span>${esc(genreLabel(g))}</span>`).join("")}</div>` : ""}
-      <div class="acts"><button class="btn p sm" data-a="watch" data-id="${esc(i.id)}"${seAttr}>${ic("play")}${t("play")}</button><button class="btn s sm ${inList(i.id) ? "on" : ""}" data-a="wl" data-id="${esc(i.id)}" aria-pressed="${inList(i.id)}">${ic(inList(i.id) ? "check" : "plus")}${inList(i.id) ? t("inLib") : t("addLib")}</button></div></div></div>${progressBar(prog)}</div>
+    <div class="poster"><div class="media">${art(i)}</div>${matchPct ? `<span class="match-bdg">${t("matchPct")(matchPct)}</span>` : ""}${inWatched(i.id) ? `<span class="watched-bdg">${ic("eye")}${t("watchedList")}</span>` : ""}<div class="po"><div class="cbtns"><button class="cbtn" data-a="open" data-id="${esc(i.id)}" data-type="${esc(i.media_type)}"${seAttr} aria-label="${t("moreDetails")}" title="${t("moreDetails")}">${ic("chevD")}</button><button class="cbtn${inList(i.id) ? " on" : ""}" data-a="wl" data-id="${esc(i.id)}" aria-pressed="${inList(i.id)}" aria-label="${inList(i.id) ? t("inLib") : t("addLib")}" title="${inList(i.id) ? t("inLib") : t("addLib")}">${ic(inList(i.id) ? "check" : "plus")}</button><button class="cbtn play" data-a="watch" data-id="${esc(i.id)}"${seAttr} aria-label="${t("watchNow")}" title="${t("watchNow")}">${ic("play")}</button></div></div></div>${progressBar(prog)}</div>
     <div class="cap"><b title="${esc(settings.lang === "ar" && i.ar_title ? i.ar_title : i.title)}">${esc(settings.lang === "ar" && i.ar_title ? i.ar_title : i.title)}</b>${se ? `<small class="seq-line">${esc(se.relationKind === "sequel" && se.sequelOfSeason ? t("sequelToSeason")(se.sequelOfSeason) : t("originalSeason"))}</small>` : ""}<span>${prog
       ? `${t("resume")}${prog.label ? " · " + esc(prog.label) : ""} · ${fmtTime(prog.pos)}${prog.dur ? " · " + t("timeLeft")(fmtTime(Math.max(0, prog.dur - prog.pos))) : ""}`
       : se ? [i.year, t("season")(se.season), se.count ? t("episodesCount")(se.count) : ""].filter(Boolean).map(esc).join(" · ")
@@ -9346,18 +9343,27 @@ function scheduleViewportPrefetch(root) {
   }, { root: $("#view"), rootMargin: "0px", threshold: 0.65 });
   root.querySelectorAll(".mc[data-id]").forEach((el) => viewportObserver.observe(el));
 }
-// v1.8.26 item 10: muted trailer preview on home-card hover.
-// One shared element reused across cards, 16:9 over the poster,
-// pointer-events:none so a click still opens details. Starts
-// after 700ms of hover intent; unloads on leave/scroll/click.
-// Never on touch or keyboard focus.
-let trailerPreviewEl = null, trailerPreviewTimer = null,
+// v1.8.59: the card has ONE media slot. The poster fills it with
+// cover-fit; the trailer is the alternative occupant of that same
+// box, never a sibling layer with its own geometry. Before this the
+// trailer was a 16:9 band pinned across the middle of a 2:3 poster,
+// so both were visible at once, neither cropped, and his Home Alone
+// card read as a promo frame stuck over the artwork.
+// Poster stays until the embed has actually loaded, then swaps;
+// muted; leaving the card stops it and puts the poster back.
+let trailerSlotEl = null, trailerPreviewTimer = null,
+  trailerRevealTimer = null, trailerGiveUpTimer = null,
   trailerPreviewCard = null;
 function stopTrailerPreview() {
   clearTimeout(trailerPreviewTimer); trailerPreviewTimer = null;
+  clearTimeout(trailerRevealTimer); trailerRevealTimer = null;
+  clearTimeout(trailerGiveUpTimer); trailerGiveUpTimer = null;
+  if (trailerPreviewCard) {
+    trailerPreviewCard.querySelector(".poster")?.classList.remove("trailer-live");
+  }
   trailerPreviewCard = null;
-  if (trailerPreviewEl) { trailerPreviewEl.innerHTML = "";
-    trailerPreviewEl.remove(); }
+  if (trailerSlotEl) { trailerSlotEl.innerHTML = ""; trailerSlotEl.remove(); }
+  trailerSlotEl = null;
 }
 document.addEventListener("pointerover", (e) => {
   if (view !== "home" || e.pointerType === "touch") return;
@@ -9375,14 +9381,36 @@ document.addEventListener("pointerover", (e) => {
         || !cardEl.isConnected || !cardEl.matches(":hover")) return;
     const poster = cardEl.querySelector(".poster");
     if (!poster) return;
-    if (!trailerPreviewEl) {
-      trailerPreviewEl = document.createElement("div");
-      trailerPreviewEl.className = "trailer-preview";
-      trailerPreviewEl.setAttribute("aria-hidden", "true");
+    if (!trailerSlotEl) {
+      trailerSlotEl = document.createElement("div");
+      trailerSlotEl.className = "media-video";
+      trailerSlotEl.setAttribute("aria-hidden", "true");
     }
-    trailerPreviewEl.innerHTML =
-      `<iframe src="${esc(embed)}" allow="autoplay; encrypted-media" tabindex="-1" title=""></iframe>`;
-    poster.appendChild(trailerPreviewEl);
+    const frame = document.createElement("iframe");
+    frame.src = embed;
+    frame.allow = "autoplay; encrypted-media";
+    frame.tabIndex = -1;
+    frame.title = "";
+    // Swap only on the frame's own load, plus one short beat for the
+    // first decoded frame. A cross-origin embed cannot report paint,
+    // so this is the closest honest signal; until it fires the poster
+    // is what the card shows.
+    frame.addEventListener("load", () => {
+      trailerRevealTimer = setTimeout(() => {
+        if (trailerPreviewCard !== cardEl || !cardEl.isConnected
+            || !cardEl.matches(":hover") || !trailerSlotEl) return;
+        trailerSlotEl.classList.add("live");
+        poster.classList.add("trailer-live");
+      }, 350);
+    }, { once: true });
+    trailerSlotEl.appendChild(frame);
+    poster.appendChild(trailerSlotEl);
+    // If it never loads, drop the slot: the poster simply stays.
+    trailerGiveUpTimer = setTimeout(() => {
+      if (!trailerSlotEl || trailerSlotEl.classList.contains("live")) return;
+      if (trailerSlotEl) { trailerSlotEl.innerHTML = ""; trailerSlotEl.remove(); }
+      trailerSlotEl = null;
+    }, 6000);
   }, 700);
 });
 document.addEventListener("pointerout", (e) => {
@@ -11024,7 +11052,7 @@ async function autoPlay(item, episode = null, opts = {}) {
       <div><h4>${esc(item.title)}${episode ? " · " + esc(epLabelOf(episode, item)) : ""}</h4></div>
     </div>`;
   syncWatchRect();
-  // v1.8.57: what the title page shows when a hunt ends with nothing -
+  // v1.8.59: what the title page shows when a hunt ends with nothing -
   // one line, no modal, and the Sources pill stays available.
   const quietHuntEnd = (message) => {
     const note = $("#find-note");
@@ -11070,7 +11098,7 @@ async function autoPlay(item, episode = null, opts = {}) {
   if (!candidates.length) {
     session?.transition("failed", { reason: "no-source" });
     recordPlaybackMetric("no-source");
-    // v1.8.57: the "Choose a source" window must never open by itself.
+    // v1.8.59: the "Choose a source" window must never open by itself.
     // His screenshot had it covering the title page during a hunt,
     // listing twelve providers as "no streams found" while the hunt was
     // still running. The shell says it in one quiet line and the

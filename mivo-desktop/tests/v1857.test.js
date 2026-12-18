@@ -1,4 +1,4 @@
-// v1.8.57: the "Choose a source" window never opens by itself.
+// v1.8.59: the "Choose a source" window never opens by itself.
 //
 // His screenshot: it opened over the title page during a hunt, headed
 // Choose a source, "Loading streams… 1/28", with a row per provider and
