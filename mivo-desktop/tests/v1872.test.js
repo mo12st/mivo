@@ -115,11 +115,11 @@ test("the seed logs where it came from at the moment it is chosen", () => {
 test("a re-offer is tracked per provider, not as one slot", () => {
   const i = main.indexOf("const prevOffer = playCtx.lastResortOffers.get(provKey)");
   assert.ok(i > 0, "no per-provider offer record");
-  const fn = main.slice(i - 200, i + 2600);
+  const fn = main.slice(i - 200, i + 3800);
   assert.match(fn, /playCtx\.lastResortOffers\.get\(provKey\)/);
   // v1.8.73 supersedes the record: it is {at, live}, so a duplicate offer
   // can be told apart from a repeat after a failure.
-  assert.match(fn, /playCtx\.lastResortOffers\.set\(provKey, \{ at: Date\.now\(\), live: true \}\)/);
+  assert.match(fn, /playCtx\.lastResortOffers\.set\(provKey, \{ at: Date\.now\(\), live: true,/);
   assert.match(main, /play-last-resort-loop/);
 });
 

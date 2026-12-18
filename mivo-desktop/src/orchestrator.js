@@ -2878,11 +2878,17 @@
     return false;
   }
   // v1.8.26 (item 2): a re-hunt that only returns URLs already
-  // tried is not a fresh chain.
+  // tried is not a fresh chain. v1.8.88: identity, not the raw
+  // URL - his 18:47 log fresh-hunt returned the same Anime3rb
+  // stream re-signed (new query, same host+path), counted it
+  // new=1, and the last-resort loop guard then declared the work
+  // terminal without probing anything. A re-signed copy of a
+  // stream already judged invalid is not a fresh candidate.
   function freshHuntNew(fresh, knownUrls) {
     const known = knownUrls instanceof Set
       ? knownUrls : new Set(knownUrls || []);
-    return (fresh || []).filter((c) => c?.url && !known.has(c.url));
+    return (fresh || []).filter((c) => c?.url && !known.has(c.url)
+      && !known.has(sourceIdentity(c)));
   }
   // v1.8.26 (item 4): gate plugins on their declared tvTypes.
   // Empty/missing means unknown and stays eligible.
@@ -4071,6 +4077,46 @@
   // caller's domain recovery for this plugin.
   const EXTENSION_COMPAT_CLASSES = ["native-verified", "native-adapter",
     "pc-engine", "guessed-domain", "unsupported", "marked-down", "meta"];
+  // His 2026-12-18 order «ميرشحش انمي عرب طز فيه»: Anime3rb/Anim3rb
+  // is never a playback/download candidate again, however it arrives
+  // (curated table, repository plugin, addon, cache, remembered
+  // source, or a vid3rb embed handed over by another provider).
+  // Identity is name/host only; a work title mentioning it is not a
+  // source and never triggers this.
+  const EXCLUDED_SOURCE_NAMES = new Set(["anim3rb", "anime3rb", "vid3rb"]);
+  const EXCLUDED_SOURCE_HOSTS = ["anime3rb.com", "vid3rb.com"];
+  function excludedPlaybackSource(x, ctx = {}) {
+    if (!x || typeof x !== "object") return false;
+    const nameHit = (v) => {
+      const raw = String(v || "").toLowerCase();
+      if (/(^|[^a-z0-9])(anim3rb|anime3rb|vid3rb)([^a-z0-9]|$)/.test(raw))
+        return true;
+      const compact = raw.replace(/[أإآ]/g, "ا")
+        .replace(/[^a-z0-9\u0600-\u06FF]+/g, "")
+        .replace(/(provider|plugin)$/, "");
+      return EXCLUDED_SOURCE_NAMES.has(compact)
+        || compact.includes("عربانمي") || compact.includes("انميعرب");
+    };
+    if ([x.internalName, x.name, x.source, x.label, x.provider]
+        .some(nameHit)) return true;
+    const hostHit = (v) => {
+      const raw = String(v || "").trim().toLowerCase();
+      if (!raw) return false;
+      let host = raw.replace(/^www\./, "");
+      try { host = new URL(raw).hostname.replace(/^www\./, ""); }
+      catch { host = host.split(/[/?#]/)[0].split("@").pop().split(":")[0]; }
+      if (EXCLUDED_SOURCE_HOSTS.some((h) => host === h
+          || host.endsWith("." + h))) return true;
+      // Proxy URLs carry the origin in a query value.
+      try {
+        for (const val of new URL(raw).searchParams.values())
+          if (hostHit(val)) return true;
+      } catch { /* not a URL */ }
+      return false;
+    };
+    return [x.domain, x.baseUrl, x.url, x.rawUrl, x.referer, ctx.domain]
+      .some(hostHit);
+  }
   function classifyExtension(pl, ctx = {}) {
     const name = String(pl?.internalName || "");
     const inSet = (v) => !!v && (typeof v.has === "function"
@@ -4081,6 +4127,8 @@
       // Plugin code is never executed on desktop, in any class.
       codeExecutable: false, requiresJvm: false,
       searchPath: "none", playablePath: false };
+    if (excludedPlaybackSource(pl, ctx))
+      return { ...base, compatClass: "unsupported", excluded: true };
     if (name === "MegaProvider")
       return { ...base, compatClass: "meta", searchPath: "meta" };
     if (pl?.status != null && +pl.status === 0)
@@ -6691,7 +6739,7 @@
     createDedupedTaskPool, PLAYBACK_METRICS_VERSION,
     sanitizePlaybackMetrics, recordPlaybackMetric,
     summarizePlaybackMetrics,
-    EXTENSION_COMPAT_CLASSES, classifyExtension,
+    EXTENSION_COMPAT_CLASSES, classifyExtension, excludedPlaybackSource,
     extensionCompatibilitySummary,
     PLUGIN_HOST_REJECT, pluginHostRejected, pluginNameRatio,
     PLUGIN_WIN_THRESHOLD, recordPluginWin, isPromotedSpec,

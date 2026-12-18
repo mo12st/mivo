@@ -58,7 +58,7 @@ test("a second offer inside five seconds is a loop, not a retry", () => {
   // only an offer that has already ended can be spent as a loop.
   const i = main.indexOf("const prevOffer = playCtx.lastResortOffers.get(provKey)");
   assert.ok(i > 0, "no re-offer guard");
-  const fn = main.slice(i - 300, i + 1400);
+  const fn = main.slice(i - 300, i + 2600);
   assert.match(fn, /play-last-resort-dup/);
   assert.match(fn, /action=join/);
   assert.match(fn, /prevOffer\.live && sinceOffer < LAST_RESORT_OFFER_LIVE_MS/);

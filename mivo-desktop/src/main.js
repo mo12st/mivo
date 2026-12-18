@@ -686,8 +686,9 @@ function visibleCandidates(list) {
   // this title at all (ORCH.trailerEvidence). It never enters a pool,
   // a source sheet or a readiness count, so it can never be the last
   // candidate standing when Play has to fall back to something.
-  const sources = (list || []).filter((c) => !(ORCH?.trailerEvidence
-    ? ORCH.trailerEvidence(c) : false));
+  const sources = (list || []).filter((c) => !(ORCH?.excludedPlaybackSource
+    ? ORCH.excludedPlaybackSource(c) : false)
+    && !(ORCH?.trailerEvidence ? ORCH.trailerEvidence(c) : false));
   if (!contentFilterOn()) return sources;
   return sources.filter((c) => !(ORCH?.isAdultCandidate
     ? ORCH.isAdultCandidate(c) : isAdultItem(c)));
@@ -1219,16 +1220,14 @@ const saveSources = (a) => localStorage.setItem("mivo-sources", JSON.stringify(a
 // re-audited live on 2026-12-16 with real title searches: Wecima,
 // FaselHD, EgyBest, Aflaam and MyCima returned Arabic results;
 // HiAnime, Reanime, GogoAnime and AnimeGG returned anime results.
-// Blocked/unverifiable sources (Anim3rb, TopCinema, Shahid4u,
+// Blocked/unverifiable sources (TopCinema, Shahid4u,
 // Cimalight, Cinemana, SuperStream from the audit network) are not
 // deleted — Egypt-network reality may differ — but they no longer
 // take the first hunt slots. Server memory can reorder further.
+// Anime3rb/Anim3rb is deliberately absent (his 2026-12-18 order:
+// «ميرشحش انمي عرب طز فيه»); ORCH.excludedPlaybackSource also closes
+// the repository-plugin, cache and vid3rb-embed routes back in.
 const NATIVE_PROVIDERS = [
-  // عرب أنمي first: the stable Arabic-anime source, tried before
-  // every other provider for anime (see provider scheduling in the
-  // hunt). Its repository (re-3arabi) is also seeded by default.
-  { internalName: "Anim3rb", name: "Anime3rb", language: "ar", verified: false, animeOnly: true, animePriority: 1, priority: 90,
-    description: "Arabic anime (عرب أنمي), native desktop provider." },
   { internalName: "TopCinema", name: "TopCinema", language: "ar", verified: false, priority: 70,
     description: "Arabic movies and series, native desktop provider." },
   { internalName: "Egibest", name: "EgyBest", language: "ar", verified: true, priority: 3,
@@ -1273,7 +1272,7 @@ const NATIVE_PROVIDERS = [
   // maintained provider definitions, 2026-12-17). They stay
   // verified:false — no live search/playback proof on his PC yet —
   // and rank behind the audited Wecima/FaselHD/EgyBest/Aflaam/
-  // MyCima and Anim3rb/HiAnime lines; server memory reorders from
+  // MyCima and HiAnime lines; server memory reorders from
   // real outcomes. Repository copies dedupe by internal name.
   { internalName: "Akwam", name: "Akwam", language: "ar", verified: false, priority: 8,
     description: "Arabic movies and series, native desktop provider." },
@@ -1558,6 +1557,9 @@ function engineExtensions(item = null) {
   enabledRepos().forEach((repo, repoIdx) => { for (const pl of repo.plugins || []) {
     const name = pl.internalName;
     if (!name || name === "MegaProvider") continue;
+    if (ORCH?.excludedPlaybackSource
+        && ORCH.excludedPlaybackSource(pl,
+          { domain: domainForPlugin(pl).domain })) continue;
     if (native.has(canon(name)) || native.has(canon(pl.name))) continue;
     if (seen.has(canon(name))) continue;
     if (pl.status != null && +pl.status === 0) continue; // repo itself marks it DOWN
@@ -1569,15 +1571,12 @@ function engineExtensions(item = null) {
     out.push({ internalName: name, name: pl.name || name, language: lang || "en",
       iconUrl: pl.iconUrl, domain, guessed, repoIdx, status: pl.status,
       tvTypes: pl.tvTypes || pl.tv_types || undefined,
-      arabRepo: /re-3arabi|3rabi|عربي/i.test(`${repo.url || ""} ${repo.name || ""}`),
       animePlugin: /anime|أنمي|انمي/i.test(`${name} ${pl.name || ""}`) });
   } });
-  // Scheduling priority, not a filter: for anime the عرب أنمي
-  // repository's plugins go first, then other anime plugins, then
-  // dub-language / Arabic / English; for everything else anime
-  // plugins sink to the back instead of wasting early hunt slots.
-  const rank = (x) => (anime && x.arabRepo && x.animePlugin ? 0
-    : anime && x.animePlugin ? 1
+  // Scheduling priority, not a filter: for anime, anime plugins go
+  // first, then dub-language / Arabic / English; for everything
+  // else anime plugins sink to the back instead of wasting slots.
+  const rank = (x) => (anime && x.animePlugin ? 0
     : x.language === settings.dubLang ? 2
     : x.language === "ar" || x.language === "en" ? 3 : 4)
     + (!anime && x.animePlugin ? 10 : 0)
@@ -1707,24 +1706,23 @@ const scrubGoogle = (a) => ORCH?.scrubGoogleAccount ? ORCH.scrubGoogleAccount(a)
   : a ? { name: a.name, email: a.email, picture: a.picture, expiresAt: a.expiresAt } : null;
 const saveGoogleAccount = (a) => a ? localStorage.setItem("mivo-google", JSON.stringify(scrubGoogle(a))) : localStorage.removeItem("mivo-google");
 let megaRunning = false;
-// Starter plugin pack, seeded automatically in the background and
-// kept in this order: عرب أنمي FIRST (the stable Arabic-anime
-// repository), then Arabic cartoons and the big verified
-// English/French/German/Italian catalogues (plugin counts checked
-// live 2026-12-16: 46 + 12 + 94 + 5 + 7 + 25 + 15). Seeding trails
+// Starter plugin pack, seeded automatically in the background:
+// Arabic cartoons and the big verified English/French/German/
+// Italian catalogues, with re-3arabi last for its other plugins
+// (its Anime3rb entry is excluded from candidacy; see above).
+// Seeding trails
 // boot, never gates it, adds one repository at a time with yields
 // so the Core 2 Duo never stalls, retries next launch on failure,
 // and respects an explicit user removal of any of them.
 const STARTER_REPOS = [
-  "https://raw.githubusercontent.com/Abodabodd/re-3arabi/refs/heads/main/repo.json",
   "https://raw.githubusercontent.com/med1245/cartoonyrepo/builds/repo.json",
   "https://raw.githubusercontent.com/phisher98/cloudstream-extensions-phisher/refs/heads/builds/repo.json",
   "https://raw.githubusercontent.com/recloudstream/extensions/master/repo.json",
   "https://raw.githubusercontent.com/mouradchaouche/cloudstream-frenchrepo/main/repo.json",
   "https://raw.githubusercontent.com/Bnyro/GermanProviders/refs/heads/master/repo.json",
   "https://raw.githubusercontent.com/doGior/doGiorsHadEnough/refs/heads/builds/repo.json",
+  "https://raw.githubusercontent.com/Abodabodd/re-3arabi/refs/heads/main/repo.json",
 ];
-const DEFAULT_REPO_URL = STARTER_REPOS[0];
 let starterSeeding = false;
 async function seedStarterRepos() {
   if (!invoke || starterSeeding) return;
@@ -1742,8 +1740,7 @@ async function seedStarterRepos() {
           ? ORCH.mergeRepositoryRefresh(null, fetched) : fetched;
         const cur = reposList();
         if (cur.some((r) => normRepoUrl(r.url) === normRepoUrl(repo.url))) continue;
-        // عرب أنمي stays first; the rest append in pack order.
-        saveRepos(url === DEFAULT_REPO_URL ? [repo, ...cur] : [...cur, repo]);
+        saveRepos([...cur, repo]);
         logEvent(`starter repository seeded: ${repo.name} (${repo.plugins.length} extensions)`);
         if (view === "extensions") render();
       } catch { /* offline: retry next launch, hunt still has natives */ }
@@ -8841,7 +8838,8 @@ const qNum = (c) => {
 // Candidates are direct streams only; unknown quality counts as
 // 480 so a known 240p stream never wins by default.
 const effQ = (c) => qNum(c) || 480;
-const isPlayable = (c) => !!c?.url && c.kind === "direct";
+const isPlayable = (c) => !!c?.url && c.kind === "direct"
+  && !(ORCH?.excludedPlaybackSource && ORCH.excludedPlaybackSource(c));
 // v1.8.79: the single reading of the quality setting. "" and null mean
 // Auto, exactly as the label has always shown; before this the start-level
 // cap compared the raw value and took the pinned path for those.
@@ -8974,7 +8972,13 @@ function loadPersistedCandidates(item, episode) {
         Date.now(), { freshMs: CAND_FRESH_TTL, staleMs: CAND_STALE_TTL })
     : null;
   const list = (decision?.candidates || entry?.candidates || [])
-    .filter((c) => isPlayable(c) && !candidateExpired(c))
+    // v1.8.88: a candidate already judged invalid (his Anime3rb
+    // invalid-response) must not replay from the persisted cache
+    // every session and burn prep + last-resort on it again.
+    .filter((c) => isPlayable(c) && !candidateExpired(c)
+      && !c.failureCategory && c.validationState !== "failed"
+      && !(ORCH?.excludedPlaybackSource
+        && ORCH.excludedPlaybackSource(c)))
     .map((c) => annotateCandidate(ORCH?.sanitizeCandidateForCache
       ? ORCH.sanitizeCandidateForCache(c) : c));
   if (settings.streamUrl && item.id !== "__test__")
@@ -9001,7 +9005,8 @@ function persistCandidates(key, candidates) {
     // The custom-stream row depends on current settings; never persist it.
     const kept = candidates
       .filter((c) => isPlayable(c) && c.url !== settings.streamUrl
-        && !candidateExpired(c, now))
+        && !candidateExpired(c, now)
+        && !c.failureCategory && c.validationState !== "failed")
       .map((c) => annotateCandidate(ORCH?.sanitizeCandidateForCache
         ? ORCH.sanitizeCandidateForCache(c) : c)).slice(0, 20);
     all[key] = { at: now, cfg: discoveryFingerprint(), candidates: kept };
@@ -10615,6 +10620,24 @@ function markCandidateFailed(cand, category) {
         c.failureCategory = category;
         c.validationState = "failed";
       }
+  // v1.8.88: evict the same identity from the persisted cache too,
+  // or the next session loads it back unstamped (sanitize strips
+  // nothing about the verdict, but persist/load now filter it -
+  // eviction keeps the store honest for older entries as well).
+  try {
+    const all = candStore();
+    let changed = false;
+    for (const k of Object.keys(all)) {
+      const list = all[k]?.candidates || [];
+      const kept = list.filter((c) => ORCH.sourceIdentity(c) !== id);
+      if (kept.length !== list.length) {
+        all[k] = { ...all[k], candidates: kept };
+        changed = true;
+      }
+    }
+    if (changed)
+      localStorage.setItem("mivo.candidateCache.v7", JSON.stringify(all));
+  } catch { /* cache eviction is best-effort */ }
 }
 // v1.8.53: one attempt per distinct provider, and a provider the probe
 // already rejected for this title is never re-entered. His log tried
@@ -11161,12 +11184,11 @@ async function collectCandidatesInner(item, episode, run, opts = {}) {
   const huntCtx = { item, episode };
   const providerFit = (x) =>
     // Audited baseline first (Wecima/FaselHD/EgyBest/Aflaam/MyCima
-    // for Arabic; Anim3rb/HiAnime/Reanime/GogoAnime/AnimeGG for
+    // for Arabic; HiAnime/Reanime/GogoAnime/AnimeGG for
     // anime), then chosen-dub language, then live server memory —
     // a baseline favourite that keeps failing on this network is
     // demoted by memory instead of blocking every cold start.
     (ORCH?.sourcePriorityScore ? ORCH.sourcePriorityScore(x, animeTitle) : 0)
-    + (animeTitle && x.internalName === "Anim3rb" ? 40 : 0)
     + (animeTitle && x.animeOnly ? 80 : 0)
     + (x.verified ? 25 : 0)
     + (x.language === (opts.dubLang || settings.dubLang) ? 70 : 0)
@@ -11299,10 +11321,12 @@ async function collectCandidatesInner(item, episode, run, opts = {}) {
               altEpisode: huntTargetOf(item, episode).altEpisodes[0] ?? null }),
             Math.min(9000, Math.max(5000, settings.sourceTimeoutSec * 2200))); } catch { /* failed */ }
           pagesFetched++;
-          if (links && links.length) {
-            if (linksMs < 0) linksMs = Date.now() - provT0;
-            run.timing?.mark("firstLinks");
-          }
+          // v1.8.88: linksMs is when the first page answered, even
+          // with no extractable links - his log read linksMs=-1
+          // beside pages=5, which looks like links were never
+          // attempted when extraction is exactly what failed.
+          if (linksMs < 0) linksMs = Date.now() - provT0;
+          if (links && links.length) run.timing?.mark("firstLinks");
           for (const l of links || []) {
             anyLinks = true;
             const cand = l.kind === "embed"
@@ -11657,7 +11681,8 @@ async function collectCandidatesInner(item, episode, run, opts = {}) {
   run.notifyCandidates = () => {
     for (let i = candidateWaiters.length - 1; i >= 0; i--) {
       const w = candidateWaiters[i];
-      const fresh = rankedNow().filter((c) => !w.known.has(c.url));
+      const fresh = rankedNow().filter((c) => !w.known.has(c.url)
+        && !(ORCH?.sourceIdentity && w.known.has(ORCH.sourceIdentity(c))));
       if (fresh.length) {
         candidateWaiters.splice(i, 1);
         clearTimeout(w.timer);
@@ -11667,14 +11692,16 @@ async function collectCandidatesInner(item, episode, run, opts = {}) {
   };
   run.waitForCandidates = (knownUrls, timeoutMs = 6000) => {
     const known = new Set(knownUrls || []);
-    const fresh = rankedNow().filter((c) => !known.has(c.url));
+    const isNew = (c) => !known.has(c.url)
+      && !(ORCH?.sourceIdentity && known.has(ORCH.sourceIdentity(c)));
+    const fresh = rankedNow().filter(isNew);
     if (fresh.length || run.done) return Promise.resolve(fresh);
     return new Promise((resolve) => {
       const waiter = { known, resolve, timer: null };
       waiter.timer = setTimeout(() => {
         const i = candidateWaiters.indexOf(waiter);
         if (i >= 0) candidateWaiters.splice(i, 1);
-        resolve(rankedNow().filter((c) => !known.has(c.url)));
+        resolve(rankedNow().filter(isNew));
       }, timeoutMs);
       candidateWaiters.push(waiter);
     });
@@ -11710,7 +11737,8 @@ async function collectCandidatesInner(item, episode, run, opts = {}) {
     run.notifyCandidates?.();
     for (const w of candidateWaiters.splice(0)) {
       clearTimeout(w.timer);
-      w.resolve(rankedNow().filter((c) => !w.known.has(c.url)));
+      w.resolve(rankedNow().filter((c) => !w.known.has(c.url)
+        && !(ORCH?.sourceIdentity && w.known.has(ORCH.sourceIdentity(c)))));
     }
   });
   // Ready in at most ~2s: the FIRST direct stream starts playback
@@ -12585,7 +12613,11 @@ function playCandidate(idx, extra = {}) {
       const ctx = playCtx;
       const { item, episode, token } = ctx;
       candidateCache.delete(workKey(item, episode));
-      const known = new Set(ctx.candidates.map((c) => c.url));
+      // v1.8.88: known by identity as well as URL - a re-signed
+      // copy of the stream just judged invalid is not fresh.
+      const known = new Set(ctx.candidates.flatMap((c) =>
+        [c.url, ORCH?.sourceIdentity ? ORCH.sourceIdentity(c) : null]
+          .filter(Boolean)));
       const active = activeCandidateRuns.get(workKey(item, episode));
       // Join the original hunt first: its background tail may
       // already be seconds from a late stream. A duplicate full
@@ -12635,6 +12667,23 @@ function playCandidate(idx, extra = {}) {
         fresh = ORCH?.freshHuntNew ? ORCH.freshHuntNew(fresh, known)
           : fresh.filter((c) => !known.has(c.url));
         logEvent(`fresh-hunt candidates=${freshTotal} new=${fresh.length}`);
+        // v1.8.88: nothing genuinely new yet is not terminal while
+        // the hunt tail is still running - his 18:47 log declared
+        // last-resort-exhausted at 18:47:00 while Anim3rb found a
+        // stream at 18:47:02 and the rest of the tail was still
+        // answering. Wait once for an identity-new candidate.
+        if (!fresh.length && playCtx === ctx && playSessionCurrent(token)) {
+          const tail = activeCandidateRuns.get(workKey(item, episode));
+          if (tail && !tail.done && tail.waitForCandidates) {
+            const late = await tail.waitForCandidates(known, 8000);
+            const lateNew = ORCH?.freshHuntNew
+              ? ORCH.freshHuntNew(late, known)
+              : late.filter((c) => !known.has(c.url));
+            logEvent(`fresh-hunt-tail candidates=${late.length} new=${lateNew.length}`);
+            if (playCtx !== ctx || !playSessionCurrent(token)) return;
+            fresh = lateNew;
+          }
+        }
         // Full identity + generation, not just the series id:
         // switching episodes (or replaying, or closing) while this
         // hunt was pending must never let its results overwrite
@@ -12746,7 +12795,21 @@ function playCandidate(idx, extra = {}) {
           + ` since=${sinceOffer}ms action=join`);
         return; // the first offer is still starting: do not spend it
       }
-      if (prevOffer && !prevOffer.live && sinceOffer < LAST_RESORT_OFFER_WINDOW_MS) {
+      // v1.8.88: a repeat offer carrying a DIFFERENT stream from
+      // the same provider is a new candidate, not the loop - it
+      // gets probed on its own merits instead of the work being
+      // declared terminal over a stream nobody judged.
+      const offerIdentity = ORCH?.sourceIdentity
+        ? ORCH.sourceIdentity(stamped) : null;
+      if (prevOffer && !prevOffer.live && prevOffer.identity
+          && offerIdentity && prevOffer.identity !== offerIdentity) {
+        logEvent(`play-last-resort-new provider=${provKey}`
+          + ` since=${sinceOffer}ms action=reoffer`);
+        offered.delete(provKey);
+        if (playCtx.lastResortFailed === provKey)
+          playCtx.lastResortFailed = null;
+        if (offered.failed === provKey) offered.failed = null;
+      } else if (prevOffer && !prevOffer.live && sinceOffer < LAST_RESORT_OFFER_WINDOW_MS) {
         logEvent(`play-last-resort-loop provider=${provKey}`
           + ` since=${sinceOffer}ms reason=after-failure action=spend`);
         playCtx.lastResortFailed = provKey;
@@ -12777,7 +12840,8 @@ function playCandidate(idx, extra = {}) {
       playCtx.lastResortSpent.add(provKey);
       playCtx.lastResortOffer = { provKey, idx, at: Date.now() };
       if (playCtx.lastResortOffers)
-        playCtx.lastResortOffers.set(provKey, { at: Date.now(), live: true });
+        playCtx.lastResortOffers.set(provKey, { at: Date.now(), live: true,
+          identity: ORCH?.sourceIdentity ? ORCH.sourceIdentity(stamped) : null });
       playCtx.lastResortFailed = null;
       logEvent(`play-last-resort provider=${provKey} index=${idx}`
         + ` category=${stamped?.failureCategory || "none"}`);

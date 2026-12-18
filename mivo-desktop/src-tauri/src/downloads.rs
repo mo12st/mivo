@@ -1792,6 +1792,11 @@ pub fn download_start(
     })) {
         let u = src.url.trim().to_string();
         if (u.starts_with("https://") || u.starts_with("http://"))
+            && !crate::excluded_source_url(&u)
+            && !src.source.as_deref()
+                .map(crate::excluded_source_name).unwrap_or(false)
+            && !src.referer.as_deref()
+                .map(crate::excluded_source_url).unwrap_or(false)
             && !u.contains("mivo-stream.localhost")
             && !sources.iter().any(|x: &DownloadSource| x.url == u)
         {

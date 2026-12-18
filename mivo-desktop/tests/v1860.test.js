@@ -22,9 +22,9 @@ const main = fs.readFileSync(path.join(__dirname, "..", "src/main.js"), "utf8")
 const start = main.indexOf("const others = (playCtx.candidates || [])");
 // v1.8.73 lengthened the block with the duplicate-offer guard, so the
 // window has to cover the whole thing for the ordering checks below.
-// v1.8.88: the block gained the ownership comment that keeps the probe
-// gate's re-entry out of it, so the window grows with it.
-const block = main.slice(start, start + 6600);
+// v1.8.88 branch + local: the block gained the ownership comment and
+// the identity-fresh hunt, so the window covers the combined block.
+const block = main.slice(start, start + 9800);
 
 test("a rejected provider is not re-offered by last-resort", () => {
   assert.ok(start > 0, "the last-resort block moved");
