@@ -5754,6 +5754,15 @@ function vSeasonPage() {
   seasonPlayTarget = st.next
     ? { ...st.next, label: `S${season} E${st.next.episode}` } : null;
   const meta = seasonMetaOf(item, season);
+  // What the number counts: a season whose rows include scheduled
+  // episodes says so ("12 aired of 24"), and the watched line counts
+  // against the aired set, since an unaired episode cannot be watched.
+  // A season where the two are the same keeps the plain count.
+  const airing = ORCH?.seasonAiringCounts
+    ? ORCH.seasonAiringCounts(st.eps) : { total: st.total, aired: st.total, scheduled: 0 };
+  const countLabel = airing.scheduled
+    ? t("episodesAiredOf")(airing.aired, airing.total) : t("episodesCount")(st.total);
+  const watchedTotal = airing.scheduled ? airing.aired : st.total;
   const nums = seasons.filter((n) => n > 0);
   const prevSeason = nums.filter((n) => n < season).at(-1) ?? null;
   const sequelLine = season > 0 && prevSeason !== null
@@ -5797,10 +5806,10 @@ function vSeasonPage() {
         <h1>${esc(meta?.name || `${item.title} · ${t("season")(season)}`)}</h1>
         <small class="seq-line big">${esc(sequelLine)} · ${esc(t("derivedFrom")(item.title))}</small>
         <div class="meta">${item.rating ? `<span>${ic("star", "f")} ${esc(item.rating)}</span>` : ""}
-          <span>${t("episodesCount")(st.total)}</span>
+          <span>${countLabel}</span>
           ${st.years ? `<span>${esc(st.years)}</span>` : ""}
           ${(item.genres || []).length ? `<span>${esc(item.genres.join(" · "))}</span>` : ""}
-          <span>${t("watchedOf")(st.watched, st.total)}</span></div>
+          <span>${t("watchedOf")(st.watched, watchedTotal)}</span></div>
         ${seasonItem.overview ? `<p class="season-ov">${esc(seasonItem.overview)}</p>` : ""}
         ${st.watched ? `<div class="season-bar wide"><i style="width:${pct}%"></i></div>` : ""}
         <div class="acts"><button class="btn p lg" data-a="watch" data-prep="1" data-id="${esc(item.id)}"${playEp}>${ic("play")}${playLabel}</button>
