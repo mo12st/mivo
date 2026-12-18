@@ -66,11 +66,17 @@ test("the trailer is an alternative in the slot, never a sibling layer", () => {
   assert.ok(Number(w) > 100, "the embed is not cropped to the card box");
 });
 
-test("the poster stays until the embed has loaded, then swaps", () => {
+test("the poster stays until the player says it is playing, then swaps", () => {
+  // v1.8.59 (card hover preview): the frame's load event is not
+  // evidence. YouTube's "This video is unavailable" page loads like a
+  // player and would have been revealed as if it were the trailer, so
+  // the swap waits for the player's own onReady/onStateChange and an
+  // onError puts the poster back.
+  assert.match(main, /function trailerAvailable\(videoId, done\) \{/);
+  assert.match(main, /probe\.naturalWidth > 120/);
   assert.match(main, /frame\.addEventListener\("load", \(\) => \{/);
-  const load = main.indexOf('frame.addEventListener("load"');
-  const swap = main.indexOf('poster.classList.add("trailer-live")');
-  assert.ok(load > 0 && swap > load, "the swap does not wait for the load event");
+  assert.match(main, /kind === "onError"/);
+  assert.match(main, /trailerSlotEl\.classList\.add\(\"live\"\)/);
   assert.match(main, /trailerGiveUpTimer = setTimeout\(\(\) => \{/);
   assert.match(main, /, 6000\);/);
   assert.match(main, /trailerPreviewCard\.querySelector\("\.poster"\)\?\.classList\.remove\("trailer-live"\)/);

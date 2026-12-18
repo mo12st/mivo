@@ -54,8 +54,8 @@ test("focus lands clear of the pill; hit targets grew", () => {
   assert.match(css, /@media\(forced-colors:active\)/);
 });
 
-test("version is 1.8.61 everywhere", () => {
-  assert.strictEqual(JSON.parse(read("package.json")).version, "1.8.61");
-  assert.match(read("src-tauri/Cargo.toml"), /version = "1\.8.61"/);
-  assert.match(read("src-tauri/tauri.conf.json"), /"version": "1\.8.61"/);
+test("version is 1.8.62 everywhere", () => {
+  assert.strictEqual(JSON.parse(read("package.json")).version, "1.8.62");
+  assert.match(read("src-tauri/Cargo.toml"), /version = "1\.8.62"/);
+  assert.match(read("src-tauri/tauri.conf.json"), /"version": "1\.8.62"/);
 });

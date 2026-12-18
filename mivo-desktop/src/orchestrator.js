@@ -1692,6 +1692,62 @@
     return act > exp * 60 * ratio
       && act - exp * 60 > excessMin * 60;
   }
+  // v1.8.59: a stream whose own URL, page or provider label marks it as
+  // a trailer, teaser, preview or promo is not this title at all. His
+  // 494-second file against a 103-minute film was one: the probe only
+  // compares a length it actually measured, a trailer's server answered
+  // without one, so the comparison was a no-op and the candidate reached
+  // playback as the last one standing. Identity is settled before the
+  // candidate is admitted, from evidence that does not depend on the
+  // server reporting a length.
+  //
+  // Deliberately narrow, because a false positive costs a real source: a
+  // trailer platform in the host, a marker token in the file's own path
+  // or query, an exact trailer/teaser/preview/promo page segment, or a
+  // label that is nothing but that phrase. A work whose name merely
+  // contains the word ("Trailer Park Boys") must survive all four.
+  const TRAILER_HOSTS = /(^|\.)(youtube\.com|youtu\.be|youtube-nocookie\.com|googlevideo\.com|ytimg\.com)$/;
+  const TRAILER_TOKEN = /(?:^|[^a-z0-9])(trailers?|teasers?|previews?|promos?)(?:[^a-z0-9]|$)/;
+  const TRAILER_EXACT = /^(?:official|new|final|main|full)?\s*(?:trailers?|teasers?|previews?|promos?)$/;
+  const TRAILER_AR = /تريلر|تریلر|إعلان|اعلان|برومو/;
+  const trailerPath = (value) => {
+    const raw = String(value || "");
+    if (!raw) return "";
+    let path = raw;
+    try {
+      const u = new URL(raw);
+      path = `${u.pathname} ${u.search}`;
+    } catch { /* not a URL: judge the text as it stands */ }
+    try { return decodeURIComponent(path).toLowerCase(); }
+    catch { return path.toLowerCase(); }
+  };
+  const trailerHostOf = (value) => {
+    try {
+      return new URL(String(value || "")).hostname.toLowerCase().replace(/^www\./, "");
+    } catch { return ""; }
+  };
+  function trailerEvidence(candidate) {
+    if (!candidate || typeof candidate !== "object") return false;
+    const raw = String(candidate.rawUrl || candidate.url || "");
+    const host = trailerHostOf(raw);
+    if (host && TRAILER_HOSTS.test(host)) return true;
+    const stream = trailerPath(raw);
+    if (stream && (TRAILER_TOKEN.test(stream) || TRAILER_AR.test(stream)))
+      return true;
+    // The page the stream was taken from. Only an exact segment or a
+    // whole query value counts, so a title slug that happens to start
+    // with the word is not evidence.
+    const page = trailerPath(candidate.pageUrl || candidate.referer || "");
+    if (page) {
+      const segments = page.split(/[\s/?#&=]+/).filter(Boolean);
+      if (segments.some((s) => TRAILER_EXACT.test(s) || TRAILER_AR.test(s)))
+        return true;
+    }
+    const label = [candidate.label, candidate.name, candidate.pageTitle]
+      .map((x) => String(x || "").trim().toLowerCase())
+      .filter(Boolean);
+    return label.some((l) => TRAILER_EXACT.test(l) || TRAILER_AR.test(l));
+  }
   // v1.8.21: title and URL slug are separate evidence. Taking the
   // max score hid conflicts ("... Episode 1" title over an
   // /episode-11/ slug, or the reverse) and could play the wrong
@@ -1886,6 +1942,12 @@
     // definitive non-media answer is INVALID, not inconclusive:
     // the candidate leaves the pool and preparation moves on.
     // Missing-session stays inconclusive (cookies may yet land).
+    // v1.8.59: identity that does not depend on a measured length. A
+    // trailer-marked candidate is rejected here whether or not the
+    // probe could measure a duration at all.
+    if (trailerEvidence(candidate))
+      return { state: "invalid", category: "trailer", verifiedQuality: 0,
+        duration: null, bytes: null };
     const category = String(probe?.category || "");
     if (["invalid-response", "html-response", "unsupported-manifest",
         "unsupported-container", "unsupported-codec", "expired-url",
@@ -2665,8 +2727,15 @@
     const clean = String(id || "").trim();
     if (!/^[A-Za-z0-9_-]{6,20}$/.test(clean)) return null;
     const mute = opts === true || opts?.mute;
+    // v1.8.59: with the JS API on, the player posts onReady /
+    // onStateChange / onError to the parent, which is the only honest
+    // way to tell a playing video from YouTube's own "unavailable"
+    // page (that one loads like a player and reports nothing).
+    const api = opts !== true && opts?.api;
+    const origin = api && opts?.origin ? `&origin=${encodeURIComponent(opts.origin)}` : "";
     return `https://www.youtube-nocookie.com/embed/${encodeURIComponent(clean)}`
-      + "?autoplay=1&rel=0&playsinline=1" + (mute ? "&mute=1" : "");
+      + "?autoplay=1&rel=0&playsinline=1" + (mute ? "&mute=1" : "")
+      + (api ? "&enablejsapi=1" : "") + origin;
   }
   // v1.8.26 (13-fixes item 2): the 40ms grace only ends the hunt
   // once at least three candidates have landed; below that the
@@ -3642,7 +3711,10 @@
   }
   const NON_TRANSIENT_FAILURES = new Set(["html-response",
     "invalid-response", "unsupported-container", "unsupported-codec",
-    "unsupported-manifest", "unsupported-format", "wrong-work"]);
+    "unsupported-manifest", "unsupported-format", "wrong-work",
+    // v1.8.59: a trailer/preview/promo is the wrong work, not a bad
+    // server: retrying it can only play the wrong video again.
+    "trailer"]);
   const isNonTransientFailure = (c) => NON_TRANSIENT_FAILURES.has(c);
   function failureReasonCategory(input = {}) {
     const code = Number(input.errorCode) || 0;
@@ -4903,6 +4975,59 @@
     }
     return tracks;
   }
+  // v1.8.59: the probe measures a length only for an HLS playlist; a
+  // direct .mp4 answers with bytes and no duration, which made the
+  // wrong-work gate a no-op on exactly the files it was written for
+  // (his 494-second trailer for a 103-minute film). The moov header
+  // carries the real length: mvhd's timescale and duration. Same box
+  // walk as the audio-track reader, so a partial moov is read as far
+  // as the bytes go. A fragmented file (mvhd duration 0) or a file
+  // whose index is not in the window stays 0 = "not known", never a
+  // guessed length.
+  function mp4DurationSeconds(bytes) {
+    const u8 = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes || []);
+    if (u8.byteLength < 32) return 0;
+    const dv = new DataView(u8.buffer, u8.byteOffset, u8.byteLength);
+    const readType = (o) => String.fromCharCode(u8[o], u8[o + 1], u8[o + 2], u8[o + 3]);
+    const boxes = (start, end) => {
+      const out = [];
+      let p = start;
+      while (p + 8 <= end) {
+        let size = dv.getUint32(p);
+        const type = readType(p + 4);
+        let head = 8;
+        if (size === 1) {
+          if (p + 16 > end) break;
+          size = Number(dv.getBigUint64(p + 8));
+          head = 16;
+        } else if (size === 0) {
+          size = end - p;
+        }
+        if (size < head) break;
+        out.push({ type, start: p + head, end: Math.min(p + size, end) });
+        p += size;
+      }
+      return out;
+    };
+    const moov = boxes(0, u8.byteLength).find((b) => b.type === "moov");
+    if (!moov) return 0;
+    const mvhd = boxes(moov.start, moov.end).find((b) => b.type === "mvhd");
+    if (!mvhd) return 0;
+    const ver = u8[mvhd.start];
+    let timescale = 0, duration = 0;
+    if (ver === 1) {
+      if (mvhd.start + 32 > mvhd.end) return 0;
+      timescale = dv.getUint32(mvhd.start + 20);
+      duration = Number(dv.getBigUint64(mvhd.start + 24));
+    } else {
+      if (mvhd.start + 20 > mvhd.end) return 0;
+      timescale = dv.getUint32(mvhd.start + 12);
+      duration = dv.getUint32(mvhd.start + 16);
+    }
+    if (!timescale || !duration || duration === 0xffffffff) return 0;
+    const sec = duration / timescale;
+    return Number.isFinite(sec) && sec > 0 ? Math.round(sec) : 0;
+  }
   // ISO-639-2 (what mdhd stores) to the two-letter codes the app uses
   // everywhere else. "und" is what a track says when nobody set a
   // language: not a claim, so it is dropped.
@@ -5169,7 +5294,8 @@
     keepLateAnswer, searchBudgetMs, enrichmentGateActive,
     rememberHostOf, rememberedSourceEntry, orderProvidersForTitle,
     providerSpeedClass, planProviderOrder, hlsFragmentTimeoutMs,
-    mp4TrackLangs, audioLangsOfTracks, audioLangCode, AUDIO_LANG_ALIASES,
+    mp4TrackLangs, mp4DurationSeconds, audioLangsOfTracks, audioLangCode, AUDIO_LANG_ALIASES,
+    trailerEvidence,
     startBudgetEstimate, climbLevel,
     youtubeTrailerEmbedUrl, huntShouldStop, freshHuntNew, prepStuckStage,
     tvTypesMatchTitle, tvmazeSearchTitles, pickTvmazeSeason,

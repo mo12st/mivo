@@ -173,7 +173,7 @@ test("enrichment gate is wired to the real player buffer", () => {
     "waitFirstFrameGate no longer loops on the gate");
 });
 
-test("orchestrator exports the three v1.8.61 policies", () => {
+test("orchestrator exports the three v1.8.62 policies", () => {
   for (const name of ["keepLateAnswer", "searchBudgetMs", "enrichmentGateActive"])
     assert.equal(typeof O[name], "function", `${name} not exported`);
 });
