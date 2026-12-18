@@ -439,7 +439,7 @@ input[type=range]{accent-color:var(--red);width:180px}
    narrates the machinery: no spinner, no bar, no counters, no numbers.
    The video cuts in on its first rendered frame; the still and the
    hairline step aside. A failure keeps the still and says one line. */
-.pl-start{position:absolute;inset:0;background-size:cover;background-position:center;opacity:.92;transition:opacity .4s ease}
+.pl-start{position:absolute;inset:0;background-size:cover;background-position:center;opacity:.92;pointer-events:none;transition:opacity .4s ease}
 .pl.warming .pl-start{opacity:.92}
 .pl:not(.warming) .pl-start{opacity:0}
 .pl-scrim{position:absolute;inset:0;pointer-events:none;background:radial-gradient(ellipse at 50% 42%,rgba(0,0,0,.10) 0%,rgba(0,0,0,.42) 72%,rgba(0,0,0,.62) 100%)}
@@ -2218,3 +2218,138 @@ h1.title-fx{background:linear-gradient(180deg,var(--text) 52%,color-mix(in srgb,
 .mc.hv .hcap p{margin:calc(4px / var(--hv)) 0 0;
   font-size:calc(11.5px / var(--hv));line-height:1.35;color:var(--soft);
   white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+
+/* Rule 2: every subtitle track listed, grouped by language. */
+.as-subgroup{display:flex;flex-direction:column;gap:6px}
+.as-subgroup>summary{display:flex;align-items:center;gap:8px;cursor:pointer;padding:8px 11px;border:1px solid var(--line);border-radius:9px;background:rgba(255,255,255,.05);font-size:13.5px;font-weight:600;list-style:none}
+.as-subgroup>summary::-webkit-details-marker{display:none}
+.as-subgroup>summary span{flex:1}
+.as-subgroup>summary small{color:var(--muted);font-size:12px}
+.as-subgroup .asopt{margin-inline-start:10px;width:calc(100% - 10px)}
+.as-subgroup .asopt span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+/* ---- v1.8.77 Concept C detailed: Gem Vault Editorial ----
+   Mostafa approved the detailed C direction (2026-12-18): the calm
+   single reading path, but with C's character back — hairlines,
+   small numbered indexes, ledger rows, facet-cut corners and
+   editorial captions. One hero decision per screen, Play dominant,
+   red only as signal. Organization, not a reskin: split exhibition
+   hero, catalogue index strip, numbered rails, dossier Details,
+   ledger episodes/settings/downloads. No blur/glass/glow; transform
+   and opacity only, so the Core 2 Duo pays nothing. Theme tokens
+   throughout, so all themes keep their own signal. */
+
+/* chrome: editorial index bar, red rule instead of red fill */
+#side{border-radius:6px;background:color-mix(in srgb,var(--bg2) 92%,transparent);box-shadow:none;padding:4px}
+#side .ni{border-radius:4px}
+#side .ni.on{background:none;color:var(--text);box-shadow:inset 0 -2px 0 var(--red)}
+#side .ni.on svg{color:var(--red)}
+#top .wordmark{letter-spacing:.34em}
+#top .sbar{border-radius:6px;background:transparent;border-color:var(--line)}
+
+/* split exhibition hero: editorial column + framed backdrop plate */
+.spot-hero{height:clamp(520px,72vh,660px);margin:-84px 0 10px;border:1px solid var(--line);border-radius:6px;background:var(--bg2);box-shadow:none}
+.spot-hero .slide .spot-img{position:absolute;top:0;bottom:64px;inset-inline-start:43%;inset-inline-end:0;width:auto;height:auto;border-inline-start:1px solid var(--line)}
+.spot-hero .shade{inset-inline-start:43%;bottom:64px;background:linear-gradient(90deg,var(--bg2),transparent 16%)}
+[dir=rtl] .spot-hero .shade{background:linear-gradient(270deg,var(--bg2),transparent 16%)}
+.spot-hero .sc{width:43%;padding:104px 40px 108px;justify-content:center}
+.spot-hero .sc h1{font-size:clamp(36px,3.6vw,56px)}
+.spot-hero .tag{background:none;border:1px solid var(--red);color:var(--text);box-shadow:none;border-radius:3px;letter-spacing:.14em}
+.spot-hero .rank-bdg{background:none;border:1px solid var(--line);border-radius:3px}
+.spot-hero .acts .btn{border-radius:6px}
+.spot-hero .acts .btn.p{background:var(--text);color:#141416;box-shadow:none}
+.spot-hero .acts .btn.p svg{color:var(--red)}
+.spot-hero .acts .btn.s{background:none;border:1px solid var(--line)}
+.spot-count{inset-inline-start:40px;bottom:84px;text-shadow:none;font-variant-numeric:tabular-nums}
+.spot-count b{color:var(--red)}
+/* featured works: numbered catalogue index strip along the bottom */
+.spot-thumbs{inset-inline:0;bottom:0;height:64px;gap:0;background:var(--bg);border-top:1px solid var(--line);counter-reset:vault-spot}
+.spot-thumb{flex:1;width:auto;padding:12px 18px;border-inline-end:1px solid var(--line);opacity:.62;counter-increment:vault-spot}
+.spot-thumb:last-child{border-inline-end:0}
+.spot-thumb:hover{transform:none;opacity:.9}
+.spot-thumb.on{opacity:1;box-shadow:inset 0 2px 0 var(--red)}
+.spot-thumb-art{display:none}
+.spot-thumb-t{margin:0;font-size:13px;text-shadow:none}
+.spot-thumb-t::before{content:counter(vault-spot,decimal-leading-zero);display:block;font-size:10px;font-weight:800;letter-spacing:.16em;color:var(--muted);margin-bottom:2px}
+.spot-thumb.on .spot-thumb-t::before{color:var(--red)}
+.spot-thumb-bar{inset-inline:18px;bottom:8px;height:2px}
+
+/* numbered editorial rails with hairline heads */
+.vin{counter-reset:vault-rail}
+.vin-home{counter-reset:vault-rail 1}
+.rail .rh{border-top:1px solid var(--line);padding-top:20px;margin-top:36px}
+.rail .rh h2{font-size:20px;display:flex;align-items:baseline;gap:14px}
+.rail .rh h2::before{display:inline-block;counter-increment:vault-rail;content:counter(vault-rail,decimal-leading-zero);font-size:11px;font-weight:800;letter-spacing:.18em;color:var(--muted);border:1px solid var(--line);border-radius:3px;padding:2px 7px;transform:translateY(-2px)}
+.poster{border-radius:4px;clip-path:polygon(0 0,calc(100% - 14px) 0,100% 14px,100% 100%,0 100%)}
+.cap{border-top:1px solid var(--line);margin-top:10px;padding-top:8px}
+.pg{height:3px}
+.ph{border-bottom:1px solid var(--line);padding-bottom:18px}
+.ph h1{font-size:32px;letter-spacing:-.01em}
+.chip{border-radius:4px;border-color:var(--line);background:none}
+.chip.on{background:none;border-color:var(--red);box-shadow:inset 0 -2px 0 var(--red)}
+.big .f{border-radius:6px;background:none}
+.tabs button.on::after{background:var(--red)}
+
+/* Details dossier: framed banner plate, facet poster, ledger facts */
+.dback{margin:12px var(--vpx) 0;border:1px solid var(--line);border-radius:6px;height:clamp(420px,60vh,600px)}
+.dmain{margin-top:-220px}
+.dposter{border-radius:4px;clip-path:polygon(0 0,calc(100% - 18px) 0,100% 18px,100% 100%,0 100%)}
+.dinfo .acts .btn{border-radius:6px}
+.dinfo .acts .btn.p svg{color:var(--red)}
+.gen span{background:none;border:1px solid var(--line);border-radius:3px}
+.kv{background:none;border-top:1px solid var(--line);border-radius:0;padding:18px 2px}
+.dbody{counter-reset:vault-sec}
+.sec>h3{border-top:1px solid var(--line);padding-top:20px}
+.sec>h3::before{counter-increment:vault-sec;content:counter(vault-sec,decimal-leading-zero);font-size:11px;font-weight:800;letter-spacing:.18em;color:var(--muted);border:1px solid var(--line);border-radius:3px;padding:2px 7px;margin-inline-end:12px}
+.eps{grid-template-columns:1fr;gap:0}
+.er{background:none;border-radius:0;border-bottom:1px solid var(--line);padding:14px 6px}
+.er:hover{background:var(--bg2)}
+.er .th{border-radius:4px}
+.er.cur{box-shadow:inset 2px 0 0 var(--red)}
+[dir=rtl] .er.cur{box-shadow:inset -2px 0 0 var(--red)}
+
+/* Library / profile / downloads: ledger summary, quiet rows */
+.lib-summary{border-block:1px solid var(--line);padding:14px 2px;gap:28px}
+.profile-hero,.taste-hero{border-radius:6px;background:var(--bg2)}
+.lrow{border-radius:0;border-bottom:1px solid var(--line);padding:14px 6px}
+.lrow .th{border-radius:4px}
+.dl-bar .bar{height:3px}
+
+/* Settings: numbered index, ledger groups */
+.snav{counter-reset:vault-set;border-inline-end:1px solid var(--line);padding-inline-end:18px}
+.snav button{border-radius:4px}
+.snav button::before{counter-increment:vault-set;content:counter(vault-set,decimal-leading-zero);font-size:10px;font-weight:800;letter-spacing:.14em;color:var(--muted)}
+.snav button.on{background:none;box-shadow:inset 2px 0 0 var(--red)}
+[dir=rtl] .snav button.on{box-shadow:inset -2px 0 0 var(--red)}
+.grp{background:none;border-top:1px solid var(--line);border-radius:0}
+.oc{border-radius:6px}
+.modal{border-radius:8px}
+.ctx{border-radius:6px}
+
+/* Watch: framed player plate, ledger side column */
+.watch-slot{border-radius:6px;border:1px solid var(--line);box-shadow:none}
+.pl.mode-watch{border-radius:6px}
+.watch-side{border-inline-start:1px solid var(--line);padding-inline-start:22px}
+.watch-sec>h3{border-top:1px solid var(--line);padding-top:16px}
+.watch-rec{border-radius:0;border-bottom:1px solid var(--line)}
+.watch-rec-th{border-radius:4px}
+.aspanel .as-sec{border-radius:6px}
+
+/* narrow/short windows: hero stacks, Play stays on screen */
+@media(max-width:1180px){
+  .spot-hero .sc{width:48%;padding-inline:28px}
+  .spot-hero .slide .spot-img,.spot-hero .shade{inset-inline-start:48%}
+  .spot-count{inset-inline-start:28px}
+}
+@media(max-width:900px){
+  .spot-hero{height:clamp(460px,68vh,560px)}
+  .spot-hero .slide .spot-img{inset-inline-start:0;bottom:64px;border-inline-start:0}
+  .spot-hero .shade{inset-inline-start:0;background:linear-gradient(0deg,color-mix(in srgb,var(--bg) 94%,transparent),color-mix(in srgb,var(--bg) 25%,transparent) 62%,transparent)}
+  .spot-hero .sc{width:94%;padding:88px 24px 96px;justify-content:flex-end}
+  .spot-count{display:none}
+  .watch-side{border-inline-start:0;padding-inline-start:0}
+}
+@media(max-height:640px){
+  .spot-hero{height:clamp(420px,82vh,520px)}
+  .spot-hero .sc{padding-top:84px;padding-bottom:88px}
+  .dmain{margin-top:-170px}
+}

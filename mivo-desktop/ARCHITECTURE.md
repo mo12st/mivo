@@ -2317,3 +2317,55 @@ render was available for this pass; wiring tests
 rules (one gem, profile top-end, portrait posters, no source
 names, no invented counts). Playback, sources and data layers
 are untouched by this version.
+
+## Six playback rules (integrated in v1.8.84 above the 1.8.81 stack)
+
+His six rules, implemented as system properties, not as four
+special sources (that was the obstacle he dropped): (1) clean
+picture — cleanliness is a ranking tier (clean > unknown >
+proven-dirty, dirty only when nothing cleaner exists), the
+viewer's "picture not clean" verdict is remembered per
+provider+host, and a proven-clean stream arriving behind a
+dirty/unknown start upgrades seamlessly; (2) every subtitle —
+online tracks (all of them, grouped by language), tracks carried
+by the streams, and HLS renditions merged in
+`src/playback-rules.js`, each playable, with per-language
+fallback when a file fails (`download_subtitle_url` for
+stream-carried tracks, public-URL guarded); (3) 3s press to
+first frame — ceiling constant, probe gate spends only the
+remaining budget, behavioural test measures rank+fetch+decode
+of a real file and fails past 3000ms (his PC/network TTFF log
+is still the real-world proof); (4) one calm loading screen —
+the work's backdrop + hairline inside the player from press to
+first frame, no spinner, no source wording, one note after 8s
+(the hunt shell previously read poster fields catalogue items
+do not carry, so it painted black, then the player replaced it
+with a second spinner screen); (5) backdrop tied to the
+player — backdrop layer lives inside the player element and
+the watch-page pin syncs every animation frame with one
+geometry function, so layout shifts cannot detach them;
+(6) clean dubbing only — proven-dirty dubs are never offered
+in the panel or readiness strip and never picked; unknown
+dubs are offered behind clean ones. Honest limits: no source's
+cleanliness is frame-proven except AnimeGG sub (dirty);
+unknown is never claimed clean; 3s on his line/machine is
+measured by his ttff log, not by the local test.
+## Concept C detailed (Gem Vault Editorial, integrated in v1.8.84)
+
+Mostafa chose Concept C, rejected its first arrangement as
+uncomfortable for the eye, rejected the calm redo as too simple,
+and approved the detailed C: calm single reading path (one hero
+decision per screen, Play dominant, red only as signal) with C's
+character back — hairlines, small numbered indexes, ledger rows,
+facet-cut corners, editorial captions. Implemented as a final
+CSS layer in styles.css on top of main v1.8.74 (renumbered to
+1.8.77: 1.8.76 is the player-fix release, 1.8.75 scrapped;
+rebase above 1.8.76 owed once it lands on main): split exhibition hero
+(editorial column + framed backdrop plate, featured works as a
+numbered catalogue index strip), nav as an editorial index bar
+with a red rule instead of a red fill, numbered rails, dossier
+Details with framed banner plate and ledger episodes, ledger
+Library/profile/downloads/settings rows, framed watch plate.
+No playback/source/data logic touched; portrait 2:3 posters,
+one gem, profile top-end unchanged; no blur/glass. Visual proof
+is still Mostafa's PC screenshot — no local browser render.

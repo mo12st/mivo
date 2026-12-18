@@ -5498,6 +5498,20 @@ async fn download_subtitle_free(url: String, encoding: Option<String>) -> Result
     fetch_subtitle_text(&url, encoding.as_deref()).await
 }
 
+// Subtitle tracks carried by the stream itself (Stremio addons /
+// extractors hand back {lang, url} beside the video). Rule 2:
+// every subtitle that exists must be playable, not just listed.
+// Same bounded read and decode as every other subtitle source;
+// the URL must be a public http(s) address (the shared SSRF
+// guard, redirect hops included via client()).
+#[tauri::command]
+async fn download_subtitle_url(url: String) -> Result<String, String> {
+    if !is_public_http_url(&url) {
+        return Err("Invalid subtitle link".to_string());
+    }
+    fetch_subtitle_text(&url, None).await
+}
+
 // Wyzie Subs (v1.8.46): one aggregator in front of ~15 subtitle
 // sources, used with the user's own free key. Verified live
 // 2026-12-18: /search reads the key ONLY as the `key` query parameter
@@ -7766,7 +7780,7 @@ pub fn run() {
             log_line("boot", "setup done");
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![app_log, save_brand_evidence, export_brand_evidence, render_heartbeat, set_gpu_pref, get_home, get_catalog_page, search_titles, get_details, get_manifest, get_streams, provider_search, provider_links, provider_search_ext, provider_links_ext, fetch_plugin_bytes, provider_specs, extract_stream, register_stream_session, probe_stream_size, find_season_trailer, mal_details, fetch_repository, fetch_mega_repositories, cast_photos, search_subtitles, download_subtitle, search_subtitles_free, download_subtitle_free, search_subtitles_wyzie, download_subtitle_wyzie, google_sign_in, google_refresh, google_token_store, google_token_delete, google_drive_load, google_drive_save, open_external, app_info, check_update, download_update, install_update, downloads::download_start, downloads::download_list, downloads::download_pause, downloads::download_resume, downloads::download_cancel, downloads::download_delete, downloads::download_get_dir, downloads::download_set_dir, downloads::download_open_dir])
+        .invoke_handler(tauri::generate_handler![app_log, save_brand_evidence, export_brand_evidence, render_heartbeat, set_gpu_pref, get_home, get_catalog_page, search_titles, get_details, get_manifest, get_streams, provider_search, provider_links, provider_search_ext, provider_links_ext, fetch_plugin_bytes, provider_specs, extract_stream, register_stream_session, probe_stream_size, find_season_trailer, mal_details, fetch_repository, fetch_mega_repositories, cast_photos, search_subtitles, download_subtitle, search_subtitles_free, download_subtitle_free, download_subtitle_url, search_subtitles_wyzie, download_subtitle_wyzie, google_sign_in, google_refresh, google_token_store, google_token_delete, google_drive_load, google_drive_save, open_external, app_info, check_update, download_update, install_update, downloads::download_start, downloads::download_list, downloads::download_pause, downloads::download_resume, downloads::download_cancel, downloads::download_delete, downloads::download_get_dir, downloads::download_set_dir, downloads::download_open_dir])
         .build(tauri::generate_context!());
     let app = match app {
         Ok(app) => app,

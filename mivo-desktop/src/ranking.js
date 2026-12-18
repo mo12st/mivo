@@ -50,6 +50,54 @@
   // reorder candidates that were otherwise equal.
   const BRAND_HINT_PENALTY = 120;
 
+  // ---- clean picture is a ranking tier, not a hope ----
+  // His rule: no site logo/watermark on the picture and no burned-in
+  // subtitles; Arabic subtitles are added by the app over the video,
+  // so a file with soft tracks (or none) is the clean one, and a
+  // clean source beats a faster dirty one. Cleanliness is evidence,
+  // in this order: an explicit verdict carried on the candidate
+  // (frame-checked, or the viewer's own "picture is not clean"
+  // report remembered per provider+host), hard-sub/watermark words
+  // in the candidate's own labels, a provider+variant already
+  // frame-proven dirty, then soft subtitle tracks as a clean signal.
+  // Anything else is UNKNOWN, never assumed clean: unknown sits
+  // between clean and dirty, and dirty is only tried when nothing
+  // cleaner exists. Frame evidence on record: AnimeGG sub carried
+  // burned English subtitles plus an animeultima watermark at
+  // 300s/720s (2026-12-18); its dub had neither, so only the sub
+  // variant is marked.
+  const DIRTY_WORDS = /hard[\s-]?sub|burned|burnt[\s-]?in|watermark|ترجمة محروقة|مترجمة محروقة|علامة مائية/i;
+  const CLEAN_WORDS = /soft[\s-]?sub|no[\s-]?subs?\b|raw\b|clean\b|بدون ترجمة|من غير ترجمة/i;
+  function cleanlinessOf(c) {
+    if (!c || typeof c !== "object") return "unknown";
+    const verdict = String(c.cleanliness || "").toLowerCase();
+    if (verdict === "clean" || verdict === "dirty") return verdict;
+    if (c.clean === true) return "clean";
+    if (c.clean === false || c.hardSub || c.watermark) return "dirty";
+    const text = [c.label, c.name, c.title, c.source, c.audioLabel]
+      .filter(Boolean).join(" ");
+    if (DIRTY_WORDS.test(text)) return "dirty";
+    const src = String(c.source || c.label || "").trim().toLowerCase();
+    if (src === "animegg" && !/\bdub\b|مدبلج/i.test(text)) return "dirty";
+    const tracks = c.subtitles || c.subtitleTracks;
+    if (Array.isArray(tracks) && tracks.length) return "clean";
+    if (c.softSubs || CLEAN_WORDS.test(text)) return "clean";
+    return "unknown";
+  }
+  const cleanRank = (c) =>
+    cleanlinessOf(c) === "clean" ? 2 : cleanlinessOf(c) === "dirty" ? 0 : 1;
+  // Apply remembered viewer verdicts ({ "provider|host": "dirty" })
+  // onto candidates before ranking. Pure: returns annotated copies
+  // only where a verdict exists, never mutates the input list.
+  function applyCleanlinessMemory(list, memory, keyOf) {
+    if (!memory || typeof keyOf !== "function") return list;
+    return (list || []).map((c) => {
+      const verdict = memory[keyOf(c)];
+      return verdict === "clean" || verdict === "dirty"
+        ? { ...c, cleanliness: verdict } : c;
+    });
+  }
+
   function createRanking(deps) {
     // The group policy is the module's own by default; a caller may
     // inject another one (tests, or a future per-user list).
@@ -136,6 +184,12 @@
       };
       const sorted = [...list].sort((a, b) =>
         (tierOf(b) - tierOf(a)) ||
+        // Clean picture beats speed and quality: a proven-clean
+        // candidate leads, unknown next, proven-dirty (logo or
+        // burned subtitles) only when nothing cleaner exists. Inside
+        // one cleanliness tier, a pixel-proven brand / burned-sub
+        // signal (stack) still sinks below an unmarked candidate.
+        (cleanRank(b) - cleanRank(a)) ||
         (brandStrength(a) - brandStrength(b)) ||
         (hardStrength(a) - hardStrength(b)) ||
         // v1.8.44: inside the same audio tier a foreign provider beats an
@@ -149,13 +203,17 @@
       // next-server chain is not the same dead host repeatedly. A
       // chosen-dub winner stays first regardless.
       if (!deps.interleaveByHost) return sorted;
-      // Interleave inside the winning audio tier only, so the winner keeps the
-      // first slot no matter how the rest is spread across hosts.
-      const top = sorted.length ? tierOf(sorted[0]) : 0;
-      const head = sorted.filter((c) => tierOf(c) === top);
-      const rest = sorted.filter((c) => tierOf(c) !== top);
-      return [...deps.interleaveByHost(head, deps.hostOf),
-        ...deps.interleaveByHost(rest, deps.hostOf)];
+      // Interleave inside each (audio, cleanliness, brand, hardsub) tier only, so
+      // host diversity can never promote a dirty candidate above a
+      // clean one or a dub above the original.
+      const tiers = new Map();
+      for (const c of sorted) {
+        const k = tierOf(c) + ":" + cleanRank(c) + ":" + brandStrength(c) + ":" + hardStrength(c);
+        if (!tiers.has(k)) tiers.set(k, []);
+        tiers.get(k).push(c);
+      }
+      return [...tiers.values()]
+        .flatMap((group) => deps.interleaveByHost(group, deps.hostOf));
     }
 
     return { rankCandidates };
@@ -261,6 +319,7 @@
   }
 
   return { createRanking, providerGroup, groupRank, BRAND_HINT_PENALTY,
+    cleanlinessOf, cleanRank, applyCleanlinessMemory,
     CORE_TIER, CORE_HARD_FAIL_LIMIT, coreTierOf, recordCoreOutcome,
     coreBreakerOpen, planCoreOrder,
     sustainableQuality, firstFrameBonus,

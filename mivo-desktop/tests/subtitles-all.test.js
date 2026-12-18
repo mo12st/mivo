@@ -77,25 +77,30 @@ test("an empty search is an empty menu, not a crash", () => {
 // ---------- wiring: the panel actually offers them ----------
 const fs = require("node:fs");
 const path = require("node:path");
-const main = fs.readFileSync(path.join(__dirname, "../src/main.js"), "utf8");
+const main = fs.readFileSync(path.join(__dirname, "../src/main.js"), "utf8").replace(/\r\n/g, "\n");
 
-test("the panel is built from the menu model, and rows carry a file index", () => {
-  assert.ok(main.includes("ORCH.subtitleMenu({ hits: subProbe.hits, embedded,"));
-  assert.ok(main.includes('data-subfile="${f.index}"'));
-  assert.ok(main.includes("chooseSub(b.dataset.sublang, parseInt(b.dataset.subfile, 10))"));
+test("the panel is built from every origin, and rows carry a track key", () => {
+  // Integrated: RULES.subtitleOptions merges online hits (every
+  // file), stream-carried tracks and HLS renditions; the menu
+  // model above remains covered behaviourally. Intent unchanged:
+  // every file is offered, each row picks its exact track.
+  assert.ok(main.includes("RULES.subtitleOptions({ hitsByLang: subProbe.hits,"));
+  assert.ok(main.includes('data-subkey="${esc(o.key)}"'));
+  assert.ok(main.includes("if (o) chooseSubOption(o);"));
 });
 
-test("loading uses the exact file he picked, never bestSubHit", () => {
-  assert.ok(main.includes("ORCH.subtitleHitAt(subProbe.hits, lang, fileIndex)"));
+test("loading tries the exact track he picked first, never bestSubHit", () => {
+  // Rule 2 fallback only after the picked track itself fails.
+  assert.ok(main.includes("...group.filter((o) => o.key === firstKey),"));
   assert.ok(!main.includes("const hit = bestSubHit(subProbe.hits[lang] || []);"),
     "a language must not collapse to one file again");
 });
 
 test("the fold is complete: it offers the rest behind a count", () => {
-  assert.ok(main.includes('t("subMore")(sorted.length - shown.length)'));
+  assert.ok(main.includes('t("subMore")(g.options.length - shown.length)'));
   assert.ok(main.includes("subShowAll.add(b.dataset.submore)"));
 });
 
 test("the same language with a different file reloads instead of reusing", () => {
-  assert.ok(main.includes("if (existing && (loadedSubFile === fileIndex || fileIndex == null))"));
+  assert.ok(main.includes("|| loadedSubKey === fileIndex))"));
 });

@@ -15,10 +15,10 @@ const lib = read("src-tauri/src/lib.rs");
 const ORCH = require("../src/orchestrator.js");
 
 test("version is 1.8.64 everywhere", () => {
-  assert.equal(JSON.parse(read("package.json")).version, "1.8.81");
-  assert.ok(read("src-tauri/Cargo.toml").includes('version = "1.8.81"'));
+  assert.equal(JSON.parse(read("package.json")).version, "1.8.84");
+  assert.ok(read("src-tauri/Cargo.toml").includes('version = "1.8.84"'));
   assert.equal(JSON.parse(read("src-tauri/tauri.conf.json")).version,
-    "1.8.81");
+    "1.8.84");
 });
 
 test("auto subtitle follows the user's choice exactly", () => {
@@ -29,7 +29,9 @@ test("auto subtitle follows the user's choice exactly", () => {
   // Chosen language missing: no silent substitution.
   assert.equal(ORCH.autoSubtitleLang("fr", hits), null);
   assert.equal(ORCH.autoSubtitleLang("ar", {}), null);
-  assert.ok(main.includes("ORCH.autoSubtitleLang(settings.subLang"));
+  // Six rules: auto-load takes the chosen language from any
+  // real source (stream/HLS/online), never a substitute.
+  assert.ok(main.includes("o.lang === settings.subLang"));
   // A carried track in another language does not override choice.
   assert.ok(main.includes("opts.subCarry.lang === settings.subLang"));
 });
@@ -57,8 +59,8 @@ test("dub variant survives extraction into the audio panel", () => {
 });
 
 test("HLS subtitle renditions are listed and auto-picked", () => {
-  assert.ok(main.includes("hls.subtitleTracks"));
-  assert.ok(main.includes("data-strack"));
+  assert.ok(main.includes("hls?.subtitleTracks"));
+  assert.ok(main.includes("data-subkey")); // every track its own row
   assert.ok(main.includes("hls.subtitleTrack = -1"));
 });
 

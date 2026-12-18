@@ -63,7 +63,7 @@ test("every hit carries its source, and the download follows it", () => {
   assert.match(rust, /source: Some\("wyzie"\.to_string\(\)\)/);
   assert.match(rust, /source: Some\("free"\.to_string\(\)\)/);
   assert.match(rust, /source: Some\("opensubtitles"\.to_string\(\)\)/);
-  assert.match(main, /hit\.source === "wyzie"\n\s+\? await invoke\("download_subtitle_wyzie"/);
+  assert.match(main, /hit\.source === "wyzie"\n\s+\? invoke\("download_subtitle_wyzie"/);
 });
 
 // ---------- the Rust side ----------
@@ -110,11 +110,13 @@ test("the panel names the reason, not one vague sentence", () => {
 });
 
 test("other languages stay offered when one language has nothing", () => {
-  // v1.8.74: the panel is built by ORCH.subtitleMenu, which skips a
-  // language with no hits and lists every file of the ones that have
-  // some (tests/subtitles-all.test.js pins that behaviour directly).
-  // The intent of this test is unchanged; only the mechanism moved.
-  assert.match(main, /ORCH\.subtitleMenu\(\{ hits: subProbe\.hits, embedded,/);
+  // Integrated: the panel is built by RULES.subtitleOptions, which
+  // merges every online track, stream-carried tracks and HLS
+  // renditions (tests/six-rules.test.js pins that behaviour
+  // directly; ORCH.subtitleMenu remains covered by
+  // tests/subtitles-all.test.js). Intent unchanged: a language is
+  // never collapsed to one file.
+  assert.match(main, /RULES\.subtitleOptions\(\{ hitsByLang: subProbe\.hits,/);
   assert.ok(!main.includes("bestSubHit(subProbe.hits[lang])"),
     "the panel must not collapse a language to one file");
 });

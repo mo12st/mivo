@@ -1,0 +1,270 @@
+// The six playback rules as pure policy, executed by tests with real
+// shapes instead of grepped for in main.js:
+//
+//  1. Clean picture (no site logo/watermark, no burned-in subtitles;
+//     a clean source beats a faster dirty one) — ranking.js owns the
+//     tier, this module owns the late clean upgrade and dub filtering.
+//  2. Every subtitle that exists is listed and playable: online hits
+//     (every track, not one per language), tracks carried by the
+//     streams themselves, and in-stream HLS tracks, merged and
+//     deduped, with a fallback chain when one file fails.
+//  3. Three seconds from press to first moving frame: the ceiling,
+//     the probe budget that respects it, and the verdict.
+//  4. One calm loading screen: no spinner, no "fetching sources",
+//     a note only after a genuinely long wait.
+//  5. The backdrop is tied to the player: one geometry function for
+//     the watch-page pin, so backdrop and player cannot separate.
+//  6. Clean dubbing only: a dub that does not exist is never
+//     offered, and a proven-dirty dub is never offered either.
+//
+// Pure: cleanliness/audio verdicts are injected by the caller.
+(function (root, factory) {
+  const api = factory();
+  if (typeof module === "object" && module.exports) module.exports = api;
+  else root.MivoPlaybackRules = api;
+})(typeof self !== "undefined" ? self : this, function () {
+  "use strict";
+
+  // ---- rule 3: the 3s ceiling ----
+  const FIRST_FRAME_CEILING_MS = 3000;
+  // The pre-play probe gate may spend at most what is left of the
+  // ceiling after reserving time for the first frame itself. A cold
+  // hunt that already ate 2s leaves the probe 200ms (inconclusive
+  // proceeds, as before); an instant cached Play keeps the full
+  // 1.5s gate that rejects HTML/JSON endpoints before the player.
+  function probeBudgetMs(elapsedMs, ceilingMs = FIRST_FRAME_CEILING_MS) {
+    const elapsed = Math.max(0, Number(elapsedMs) || 0);
+    const reserve = 900;
+    return Math.max(200, Math.min(1500, ceilingMs - reserve - elapsed));
+  }
+  function firstFrameVerdict(clickAt, firstFrameAt,
+      ceilingMs = FIRST_FRAME_CEILING_MS) {
+    const ms = Math.max(0, (Number(firstFrameAt) || 0)
+      - (Number(clickAt) || 0));
+    return { ms, ceilingMs, ok: ms <= ceilingMs };
+  }
+
+  // ---- rule 4: one calm loading screen ----
+  // The same backdrop + hairline from press to first frame. No
+  // spinner ever, no source-search wording ever; one quiet note
+  // only when the wait is genuinely long.
+  function loadingPlan(elapsedMs) {
+    return {
+      spinner: false,
+      sourceWording: false,
+      showNote: (Number(elapsedMs) || 0) > 8000,
+    };
+  }
+  // The backdrop that fills the loading frame and stays tied to the
+  // player. Catalogue items carry backdrop_url/poster_url; the hunt
+  // shell once read item.poster/background/artwork, which catalogue
+  // items do not have, so the "poster" loading screen was a black
+  // box. Every shape the app actually produces is read here.
+  function backdropFor(item) {
+    if (!item || typeof item !== "object") return "";
+    return item.backdrop_url || item.background || item.backdrop
+      || item.poster_url || item.poster || item.artwork || "";
+  }
+
+  // ---- rule 5: backdrop tied to the player ----
+  // Watch-page pin geometry: the fixed player sits exactly on its
+  // slot rect, clipped to the scrolling view. One function, called
+  // on scroll/resize/layout and every animation frame while the
+  // watch page is up, so the player (and the backdrop layer inside
+  // it) can never drift away from the slot it belongs to.
+  function watchPinRect(slot, view) {
+    const clip = {
+      top: Math.max(0, view.top - slot.top),
+      bottom: Math.max(0, slot.bottom - view.bottom),
+      left: Math.max(0, view.left - slot.left),
+      right: Math.max(0, slot.right - view.right),
+    };
+    const clipped = clip.top || clip.bottom || clip.left || clip.right;
+    return {
+      left: slot.left, top: slot.top,
+      width: slot.width, height: slot.height,
+      clipPath: clipped
+        ? `inset(${clip.top}px ${clip.right}px ${clip.bottom}px `
+          + `${clip.left}px round 16px)`
+        : "",
+    };
+  }
+  const pinChanged = (a, b) => !a || !b
+    || Math.abs(a.left - b.left) > 0.5 || Math.abs(a.top - b.top) > 0.5
+    || Math.abs(a.width - b.width) > 0.5
+    || Math.abs(a.height - b.height) > 0.5
+    || a.clipPath !== b.clipPath;
+
+  // ---- rule 2: every subtitle that exists ----
+  const LANG3 = { ara: "ar", eng: "en", fre: "fr", fra: "fr",
+    spa: "es", ger: "de", deu: "de", ita: "it", por: "pt",
+    rus: "ru", tur: "tr", per: "fa", fas: "fa", urd: "ur",
+    hin: "hi", jpn: "ja", kor: "ko", chi: "zh", zho: "zh",
+    dut: "nl", nld: "nl", pol: "pl", swe: "sv", dan: "da",
+    nor: "no", fin: "fi", cze: "cs", ces: "cs", slo: "sk",
+    slk: "sk", hun: "hu", rum: "ro", ron: "ro", bul: "bg",
+    hrv: "hr", srp: "sr", ukr: "uk", ell: "el", gre: "el",
+    heb: "he", ind: "id", may: "ms", msa: "ms", tha: "th",
+    vie: "vi", ben: "bn", tam: "ta", tel: "te", mal: "ml",
+    kan: "kn", pan: "pa", mar: "mr", fil: "fil", tgl: "fil",
+    kur: "ku", pus: "ps", amh: "am", swa: "sw", lit: "lt",
+    lav: "lv", est: "et", slv: "sl", mac: "mk", mkd: "mk",
+    alb: "sq", sqi: "sq", geo: "ka", kat: "ka", arm: "hy",
+    hye: "hy", aze: "az", kaz: "kk", uzb: "uz", cat: "ca",
+    baq: "eu", eus: "eu", glg: "gl", ice: "is", isl: "is",
+    pob: "pt", pb: "pt" };
+  function normalizeLangCode(raw) {
+    const s = String(raw || "").trim().toLowerCase()
+      .replace(/_/g, "-");
+    if (!s) return "";
+    if (LANG3[s]) return LANG3[s];
+    const head = s.split("-")[0];
+    return LANG3[head] || head;
+  }
+  // Online hits for one language, best first, ALL of them kept:
+  // a release that names the title first, then most downloaded.
+  // The old panel showed one row per language and loaded hits[0];
+  // a dead first file meant "subtitles fail" while nineteen more
+  // Arabic tracks sat unlisted.
+  function orderedSubHits(hits, title) {
+    const words = String(title || "").toLowerCase()
+      .split(/[^a-z0-9]+/).filter((w) => w.length > 3);
+    const score = (h) => {
+      const rel = String(h?.release || "").toLowerCase();
+      return (words.some((w) => rel.includes(w)) ? 1e9 : 0)
+        + (Number(h?.downloads) || 0);
+    };
+    return [...(hits || [])].sort((a, b) => score(b) - score(a));
+  }
+  // Merge every subtitle source into one option list:
+  //  - hitsByLang: { ar: [hit...], en: [...] } from online search
+  //  - streamTracks: tracks carried by the found streams
+  //    ({lang|language, url, label|name} — Stremio/extractor shape)
+  //  - hlsTracks: in-stream renditions ({lang, name})
+  // Only playable options are listed: an online hit needs a
+  // download route, a stream track needs a URL. Deduped by
+  // language + identity, never by language alone.
+  function subtitleOptions({ hitsByLang = {}, streamTracks = [],
+      hlsTracks = [], title = "", preferred = "" } = {}) {
+    const out = [], seen = new Set();
+    const push = (opt) => {
+      if (!opt.lang || seen.has(opt.key)) return;
+      seen.add(opt.key); out.push(opt);
+    };
+    (hlsTracks || []).forEach((tr, i) => {
+      const lang = normalizeLangCode(tr?.lang) || "und";
+      push({ key: `hls:${i}`, lang, origin: "hls", hlsIndex: i,
+        label: tr?.name || tr?.lang || "" });
+    });
+    for (const tr of streamTracks || []) {
+      if (!tr || typeof tr !== "object") continue;
+      const url = tr.url || tr.download_url || tr.file || "";
+      if (!/^https?:\/\//i.test(url)) continue;
+      const lang = normalizeLangCode(tr.lang || tr.language
+        || tr.srclang) || "und";
+      push({ key: `stream:${lang}:${url}`, lang, origin: "stream",
+        url, label: tr.label || tr.name || tr.release || "" });
+    }
+    for (const [rawLang, hits] of Object.entries(hitsByLang || {})) {
+      const lang = normalizeLangCode(rawLang);
+      if (!lang) continue;
+      for (const hit of orderedSubHits(hits, title)) {
+        const id = hit?.download_url || hit?.file_id;
+        if (!id) continue;
+        push({ key: `online:${lang}:${id}`, lang, origin: "online",
+          hit, label: hit.release || "" });
+      }
+    }
+    // Preferred language first, then Arabic, then English, then the
+    // rest in discovery order; inside a language the stream's own
+    // tracks (exact sync for this file) lead, then online best-first.
+    const langRank = (l) => l === preferred ? 0
+      : l === "ar" ? 1 : l === "en" ? 2 : 3;
+    const originRank = (o) => o === "hls" ? 0 : o === "stream" ? 1 : 2;
+    return out
+      .map((o, i) => [o, i])
+      .sort((a, b) => (langRank(a[0].lang) - langRank(b[0].lang))
+        || (a[0].lang < b[0].lang ? -1 : a[0].lang > b[0].lang ? 1 : 0)
+        || (originRank(a[0].origin) - originRank(b[0].origin))
+        || (a[1] - b[1]))
+      .map(([o]) => o);
+  }
+  // Group options by language for the panel: every track stays
+  // listed under its language, counts are real.
+  function subtitleGroups(options) {
+    const groups = [], byLang = new Map();
+    for (const o of options || []) {
+      if (!byLang.has(o.lang)) {
+        const g = { lang: o.lang, options: [] };
+        byLang.set(o.lang, g); groups.push(g);
+      }
+      byLang.get(o.lang).options.push(o);
+    }
+    return groups;
+  }
+
+  // ---- rules 1+6: clean dubbing, late clean upgrade ----
+  // Dub kinds that actually exist on clean-enough streams. A
+  // proven-dirty dub (logo / burned subtitles) is not offered at
+  // all; unknown is offered (not proven dirty) but ranks behind
+  // clean when picking. Original always counts: it exists, and a
+  // dirty original still plays when nothing cleaner does.
+  function dubOptions(candidates, audioKindOf, cleanlinessOf) {
+    const counts = new Map();
+    for (const c of candidates || []) {
+      const kind = audioKindOf(c);
+      if (!kind) continue;
+      if (kind !== "original" && cleanlinessOf(c) === "dirty")
+        continue;
+      counts.set(kind, (counts.get(kind) || 0) + 1);
+    }
+    return [...counts.entries()]
+      .map(([kind, count]) => ({ kind, count }))
+      .sort((a, b) => (a.kind === "original" ? -1 : 0)
+        - (b.kind === "original" ? -1 : 0));
+  }
+  // Index of the candidate to switch to for a chosen dub: never a
+  // proven-dirty dub, clean before unknown, ranked order otherwise.
+  // -1 when no clean-enough stream carries it (keep hunting; the
+  // panel must not promise what is not there).
+  function pickDubCandidate(candidates, kind, audioKindOf,
+      cleanlinessOf, currentIdx = -1) {
+    let best = -1, bestRank = -1;
+    (candidates || []).forEach((c, i) => {
+      if (i === currentIdx || audioKindOf(c) !== kind) return;
+      const clean = cleanlinessOf(c);
+      if (kind !== "original" && clean === "dirty") return;
+      const rank = clean === "clean" ? 2 : clean === "dirty" ? 0 : 1;
+      if (rank > bestRank) { bestRank = rank; best = i; }
+    });
+    return best;
+  }
+  // Playback started on the first stream that landed (rule 3); if a
+  // proven-clean stream with the SAME audio arrives behind it, the
+  // clean one wins (rule 1) via a seamless switch. Dirty current:
+  // upgrade whenever found. Unknown current: only early, while the
+  // switch is still invisible. Clean current: never move.
+  function cleanUpgradeTarget(candidates, currentIdx, audioKindOf,
+      cleanlinessOf, { positionSec = 0, attemptAgeMs = 0 } = {}) {
+    const cur = (candidates || [])[currentIdx];
+    if (!cur) return -1;
+    const curClean = cleanlinessOf(cur);
+    if (curClean === "clean") return -1;
+    if (curClean === "unknown"
+        && (positionSec > 60 || attemptAgeMs > 60000)) return -1;
+    const kind = audioKindOf(cur);
+    let best = -1;
+    (candidates || []).forEach((c, i) => {
+      if (best >= 0 || i === currentIdx) return;
+      if (audioKindOf(c) === kind && cleanlinessOf(c) === "clean")
+        best = i;
+    });
+    return best;
+  }
+
+  return { FIRST_FRAME_CEILING_MS, probeBudgetMs, firstFrameVerdict,
+    loadingPlan, backdropFor, watchPinRect, pinChanged,
+    normalizeLangCode, orderedSubHits, subtitleOptions,
+    subtitleGroups, dubOptions, pickDubCandidate,
+    cleanUpgradeTarget };
+});

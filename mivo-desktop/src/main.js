@@ -8,6 +8,8 @@ const invoke = window.__TAURI__?.core?.invoke;
 // media identity, catalog/source dedupe, bounded playback recovery.
 // Guarded so a failed module load degrades to the old behaviour.
 const ORCH = window.MivoOrchestrator || null;
+// The six playback rules as pure policy (src/playback-rules.js).
+const RULES = window.MivoPlaybackRules || null;
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -80,6 +82,7 @@ function newPlayTiming(source) {
     timing.rebuffers = 0;
     timing.rebufferMs = 0;
     timing.mark("click");
+    timing.clickAt = performance.now();
   }
   return timing;
 }
@@ -8845,8 +8848,20 @@ const qScore = (c) => { const q = effQ(c), cap = prefQ(); return q <= cap ? q : 
 const audioKind = (c) => ORCH.audioKindOf(c, LANGS);
 const dubMatch = (c, lang) => ORCH.dubMatches(c, lang, LANGS);
 // Real audio options for this title: only kinds present among the
-// found streams, with how many servers carry each.
+// found streams, with how many servers carry each. Rule 6 (clean
+// dubbing): a proven-dirty dub is never offered — not in the player
+// panel, not in the Details readiness strip. The viewer's own
+// dirty verdicts count as proof here too.
+const cleanlinessOfCand = (c) => {
+  const mem = cleanlinessMemory();
+  const verdict = mem[cleanlinessKey(c)];
+  if (verdict === "clean" || verdict === "dirty") return verdict;
+  return window.MivoRanking?.cleanlinessOf
+    ? window.MivoRanking.cleanlinessOf(c) : "unknown";
+};
 function availableAudio(candidates) {
+  if (RULES?.dubOptions)
+    return RULES.dubOptions(candidates, audioKind, cleanlinessOfCand);
   return ORCH.availableAudioKinds(candidates, LANGS);
 }
 const withTimeout = (p, ms) => ORCH.withTimeout(p, ms, null);
@@ -9157,6 +9172,24 @@ const serverHost = (c) => {
 const serverKey = (c) => ORCH?.canonicalServerKey
   ? ORCH.canonicalServerKey(c)
   : `${String(c?.source || c?.label || c?.name || "server").toLowerCase()}|${serverHost(c)}`;
+// Cleanliness memory: the viewer's own frame verdict per
+// provider+host ("picture is not clean" in the player), remembered
+// so a logo/burned-subtitle source never leads again on any title.
+// Identity is provider+host only, never a signed URL.
+const cleanlinessKey = (c) =>
+  `${String(c?.source || c?.label || c?.name || "server").trim().toLowerCase()}|${serverHost(c)}`;
+const cleanlinessMemory = () => store("mivo.cleanliness.v1", {});
+function rememberCleanliness(cand, verdict) {
+  if (!cand || !["clean", "dirty"].includes(verdict)) return;
+  cand.cleanliness = verdict;
+  try {
+    const mem = cleanlinessMemory();
+    mem[cleanlinessKey(cand)] = verdict;
+    const keys = Object.keys(mem);
+    for (const k of keys.slice(0, Math.max(0, keys.length - 200))) delete mem[k];
+    localStorage.setItem("mivo.cleanliness.v1", JSON.stringify(mem));
+  } catch { /* memory is best-effort; ranking still demotes this session */ }
+}
 // Adaptive server memory v2 (v1.5.0): persistent, context-aware
 // reputation (exact episode > content > type > protocol > quality
 // scopes over the provider bucket), 14-day half-life decay, and
@@ -9634,7 +9667,12 @@ const { rankCandidates: rankCandidatesWith } = window.MivoRanking.createRanking(
     ? window.MivoRanking.groupRank(name) : 0),
 });
 const rankCandidates = (list, preferred = "", ctx = null) =>
-  rankCandidatesWith(list, preferred, ctx, settings.dubLang);
+  rankCandidatesWith(
+    window.MivoRanking?.applyCleanlinessMemory
+      ? window.MivoRanking.applyCleanlinessMemory(
+          list, cleanlinessMemory(), cleanlinessKey)
+      : list,
+    preferred, ctx, settings.dubLang);
 // v1.8.45: a real dub search for the title being played.
 // The dub queries used to ride at the END of each provider's background
 // query list, where a provider that had already opened five pages never
@@ -11730,6 +11768,7 @@ function applyWindowForMode(mode) {
     document.exitFullscreen?.().catch(() => {});
 }
 function clearWatchRect() {
+  lastWatchPin = null;
   const el = $("#player");
   for (const p of ["left", "top", "width", "height", "right", "bottom", "clipPath"])
     el.style[p] = "";
@@ -11757,6 +11796,24 @@ function syncWatchRect() {
   for (const p of ["left", "top", "width", "height", "right", "bottom", "clipPath"])
     el.style[p] = "";
   if (el.parentElement !== slot) slot.appendChild(el);
+}
+// Rule 5, integrated: the backdrop layer lives inside the player
+// element and the player itself lives inside the watch slot (stack),
+// so they cannot separate on scroll. The every-frame loop remains as
+// the ownership guarantee: a repaint that orphans the player is
+// repaired on the next frame, not on the next scroll.
+let lastWatchPin = null;
+let watchPinLoop = 0;
+function ensureWatchPinLoop() {
+  if (watchPinLoop) return;
+  const tick = () => {
+    watchPinLoop = 0;
+    if (playerMode !== "watch"
+        || !$("#player")?.classList.contains("show")) return;
+    syncWatchRect();
+    watchPinLoop = requestAnimationFrame(tick);
+  };
+  watchPinLoop = requestAnimationFrame(tick);
 }
 // On the watch page, keyboard focus in the page (episode list,
 // recommendations, mode switcher) wins over player shortcuts.
@@ -11833,7 +11890,7 @@ function paintWatchPage() {
     watchSlotRO = new ResizeObserver(syncWatchRect);
     watchSlotRO.observe(slot);
   }
-  syncWatchRect(); syncWatchRectSoon();
+  syncWatchRect(); syncWatchRectSoon(); ensureWatchPinLoop();
 }
 // Fill in real details + recommendations around the already-playing
 // embedded player; only the info/side sections repaint, the player
@@ -11922,7 +11979,7 @@ function preparePlayerMode(mode, item, episode, opts = {}) {
   const el = $("#player");
   el.classList.remove("mode-cinematic", "mode-watch", "mode-fullscreen");
   el.classList.add("mode-" + mode);
-  if (mode === "watch") enterWatch(item, episode);
+  if (mode === "watch") { enterWatch(item, episode); ensureWatchPinLoop(); }
   else {
     // Leaving watch mode: the player is page content there, so it has to
     // go back to the document body before it becomes position:fixed again.
@@ -12586,11 +12643,19 @@ function playCandidate(idx, extra = {}) {
       && gateCand.validationState !== "prepared"
       && !gateCand.failureCategory) {
     const ctx = playCtx;
+    // Rule 3 (3s press -> first frame): the gate spends only what
+    // is left of the ceiling. A hunt that already ate the budget
+    // leaves a short probe; inconclusive proceeds as before, so
+    // the gate can never be the reason the ceiling is missed.
+    const elapsed = ctx.timing?.clickAt
+      ? performance.now() - ctx.timing.clickAt : 0;
+    const probeMs = RULES?.probeBudgetMs
+      ? RULES.probeBudgetMs(elapsed) : 1500;
     withTimeout(invoke("probe_stream_size", {
       url: gateCand.rawUrl || gateCand.url,
       referer: gateCand.referer || null,
       sessionId: gateCand.sessionId || null,
-      headers: gateCand.headers || null }), 1500, null)
+      headers: gateCand.headers || null }), probeMs, null)
       .catch(() => null)
       .then((probe) => {
         if (playCtx !== ctx) return; // session moved on
@@ -12989,8 +13054,8 @@ function startWarm() {
 }
 // The film's own still: wide art first, then the poster. Never a black
 // frame while something is on its way.
-const playerStill = (item) => item?.backdrop_url || item?.poster
-  || item?.background || item?.artwork || "";
+const playerStill = (item) => item?.backdrop_url || item?.poster_url
+  || item?.poster || item?.background || item?.artwork || "";
 function playerShellHtml(item, episode) {
   const still = playerStill(item);
   return `<div class="pl-start"${still
@@ -13236,6 +13301,7 @@ function renderVideoPlayer(item, url, opts = {}) {
     <div class="pmenu moremenu" id="p-moremenu" hidden>
       ${opts.candidates && opts.candIdx + 1 < opts.candidates.length ? `<button class="mrow accent" id="p-next">${ic("next")}<span>${t("nextServer")}</span></button>` : ""}
       ${opts.candidates ? `<button class="mrow" id="p-sources">${ic("layers")}<span>${t("sources")}</span></button>` : ""}
+      ${opts.candidates ? `<button class="mrow" id="p-dirty">${ic("eye")}<span>${t("pictureNotClean")}</span></button>` : ""}
       <button class="mrow" id="p-quality">${ic("gauge")}<span>${t("quality")}</span><b id="p-qlabel"></b></button>
       <button class="mrow" id="p-bookmark">${ic("bookmark")}<span>${t("bookmarkScene")}</span></button>
       <button class="mrow" id="p-pip">${ic("pip")}<span>${t("pip")}</span></button>
@@ -13322,8 +13388,14 @@ function renderVideoPlayer(item, url, opts = {}) {
     const n = $("#find-note");
     if (n && n.hidden) { n.textContent = t("playerStillStarting"); n.hidden = false; }
   }, 3000);
+  let loadNoteTimer = noteTimer;
   const setState = (s) => {
     clearTimeout(loadTimer);
+    if (s !== "loading") {
+      clearTimeout(loadNoteTimer);
+      const note = $("#find-note");
+      if (note) note.hidden = true;
+    }
     if (s === "loading") {
       if (!revealed) el.classList.add("warming");
       return;
@@ -13446,6 +13518,30 @@ function renderVideoPlayer(item, url, opts = {}) {
       video.currentTime = ORCH?.clampSeekTarget
         ? ORCH.clampSeekTarget(opts.startAt, video.duration, [])
         : Math.min(opts.startAt, Math.max(0, (video.duration || opts.startAt + 1) - 1));
+    // Rule 1 + 3 together: playback starts on the first stream
+    // that lands, but a proven-clean stream with the same audio
+    // arriving behind it wins via a seamless switch — clean beats
+    // faster even when faster already started. Dirty current
+    // upgrades whenever found; unknown only early.
+    if (!opts.cleanUpgraded && playCtx && RULES?.cleanUpgradeTarget) {
+      const attemptAt = Date.now();
+      const checkClean = () => {
+        if (!document.body.contains(video)
+            || Date.now() - attemptAt > 180000) return;
+        const idx = RULES.cleanUpgradeTarget(playCtx.candidates,
+          playCtx.idx, audioKind, cleanlinessOfCand,
+          { positionSec: video.currentTime || 0,
+            attemptAgeMs: Date.now() - attemptAt });
+        if (idx >= 0) {
+          logEvent(`clean-upgrade from=${cleanlinessOfCand(
+            playCtx.candidates[playCtx.idx])} index=${idx}`);
+          switchTo(idx, { cleanUpgraded: true });
+          return;
+        }
+        setTimeout(checkClean, 2000);
+      };
+      setTimeout(checkClean, 1500);
+    }
     // Quality floor: stuck at 240p/360p is not acceptable when the
     // hundreds of background sources may do better. Keep playing,
     // watch late candidates, switch seamlessly at the same timestamp.
@@ -14249,6 +14345,27 @@ function renderVideoPlayer(item, url, opts = {}) {
   const srcBtn = $("#p-sources"); if (srcBtn) srcBtn.onclick = openCandidateSheet;
   const nextBtn = $("#p-next");
   if (nextBtn) nextBtn.onclick = () => { switchTo(opts.candIdx + 1); };
+  // "Picture is not clean": remember this provider+host as dirty
+  // (logo / burned subtitles, judged on the real frame by the
+  // viewer) and switch at once to the best remaining candidate
+  // that is not dirty. Ranking demotes the remembered source on
+  // every title from now on; dirty only plays if nothing else does.
+  const dirtyBtn = $("#p-dirty");
+  if (dirtyBtn) dirtyBtn.onclick = () => {
+    const cur = playCtx?.candidates?.[playCtx?.idx ?? opts.candIdx]
+      || opts.candidates?.[opts.candIdx];
+    rememberCleanliness(cur, "dirty");
+    const list = playCtx?.candidates || opts.candidates || [];
+    const ranked = rankCandidates(list.filter((c) => c !== cur),
+      "", { item: playCtx?.item, episode: playCtx?.episode });
+    const target = ranked.find((c) =>
+      window.MivoRanking?.cleanlinessOf(c) !== "dirty");
+    const idx = target ? list.indexOf(target) : -1;
+    if (idx < 0) { toast(t("noCleanerServer"), "eye"); return; }
+    // No switching toast (stack calm rule): the freeze frame and
+    // the cleaner picture are the feedback.
+    switchTo(idx);
+  };
   const asPanel = $("#p-aspanel");
   const moreMenu = $("#p-moremenu");
   $("#p-more").onclick = () => { moreMenu.hidden = !moreMenu.hidden;
@@ -14884,90 +15001,78 @@ function renderVideoPlayer(item, url, opts = {}) {
       setTimeout(() => { if (playCtx?.item && !dubPass) startDubPass(); }, 2500);
     }
   }
-  // v1.8.74: every subtitle file the services returned, not one per
-  // language. A language row opens to its files: the release that
-  // matches the title first, the rest behind one fold - complete, but
-  // not thirty rows of scrolling.
-  let subOpenLang = null;      // which language row is expanded
-  let subShowAll = new Set();  // languages whose fold is open
-  let loadedSubFile = 0;       // index of the file loaded for loadedSubLang
-  const subTitleWords = () => item.title.toLowerCase()
-    .split(/[^a-z0-9]+/).filter((w) => w.length > 3);
-  const subFileScore = (file) => {
-    const rel = String(file.release || "").toLowerCase();
-    return subTitleWords().some((w) => rel.includes(w)) ? 1 : 0;
-  };
+  // Rule 2: EVERY subtitle that exists is listed and playable —
+  // every online track (not one row per language), tracks carried
+  // by the found streams themselves, and in-stream HLS tracks.
+  // Grouped by language in the panel, each track its own row.
+  let loadedSubKey = null;
+  let subShowAll = new Set();  // languages whose fold is open (stack)
+  const streamSubTracks = () => (playCtx?.candidates
+      || opts.candidates || [])
+    .flatMap((c) => Array.isArray(c?.subtitles) ? c.subtitles
+      : Array.isArray(c?.subtitleTracks) ? c.subtitleTracks : []);
+  const subOptionsNow = () => RULES?.subtitleOptions
+    ? RULES.subtitleOptions({ hitsByLang: subProbe.hits,
+        streamTracks: streamSubTracks(),
+        hlsTracks: (typeof hls !== "undefined"
+          && hls?.subtitleTracks) || [],
+        title: item.title, preferred: settings.subLang })
+    : [];
   function paintSubs() {
     const box = $("#p-subopts");
     if (!box) return;
-    const embedded = (typeof hls !== "undefined" && hls?.subtitleTracks?.length)
-      ? hls.subtitleTracks.map((tr, i) => ({ index: i,
-          name: tr.name || tr.lang || ("Subtitles " + (i + 1)), lang: tr.lang }))
-      : [];
-    const rows = ORCH?.subtitleMenu
-      ? ORCH.subtitleMenu({ hits: subProbe.hits, embedded,
-          offLabel: t("subOff") })
-      : [{ kind: "off", label: t("subOff") }];
+    const options = subOptionsNow();
+    const groups = RULES?.subtitleGroups
+      ? RULES.subtitleGroups(options) : [];
     const cur = loadedSubLang || "off";
-    const html = rows.map((row) => {
-      if (row.kind === "off")
-        return `<button class="asopt ${cur === "off" ? "on" : ""}" data-sub="off">
-          <span>${esc(row.label)}</span>${cur === "off" ? ic("check") : ""}</button>`;
-      if (row.kind === "embedded")
-        return `<button class="asopt ${hls?.subtitleTrack === row.index ? "on" : ""}" data-strack="${row.index}">
-          <span>${esc(row.label || row.lang || "Subtitles")}</span><small>HLS</small>
-          ${hls?.subtitleTrack === row.index ? ic("check") : ""}</button>`;
-      // A language row: its label, how many files, and the files
-      // themselves when it is open.
-      const open = subOpenLang === row.lang;
-      const sorted = [...row.files].sort((a, b) => subFileScore(b) - subFileScore(a)
-        || a.index - b.index);
-      const showAll = subShowAll.has(row.lang);
-      const shown = showAll ? sorted : sorted.slice(0, 3);
-      const files = !open ? "" : shown.map((f) => {
-        const on = cur === row.lang && loadedSubFile === f.index;
-        const label = ORCH?.subtitleFileLabel
-          ? ORCH.subtitleFileLabel(f, t("subOff")) : (f.release || "");
-        return `<button class="asopt subfile ${on ? "on" : ""}" data-subfile="${f.index}"
-          data-sublang="${esc(row.lang)}"><span>${esc(label)}</span>
-          ${f.source ? `<small>${esc(f.source)}</small>` : ""}${on ? ic("check") : ""}</button>`;
-      }).join("") + (open && sorted.length > shown.length
-        ? `<button class="asopt submore" data-submore="${esc(row.lang)}">
-            <span>${t("subMore")(sorted.length - shown.length)}</span></button>` : "");
-      return `<button class="asopt sublang ${open ? "open" : ""} ${cur === row.lang ? "on" : ""}"
-        data-sublang-open="${esc(row.lang)}"><span>${langShort(row.lang)}</span>
-        <small>${row.count}</small>${cur === row.lang ? ic("check") : ""}</button>${files}`;
-    }).join("");
-    box.innerHTML = html
+    const optBtn = (o) => {
+      const on = o.key === loadedSubKey
+        || (o.origin === "hls" && hls?.subtitleTrack === o.hlsIndex);
+      const tag = o.origin === "hls" ? "HLS"
+        : o.origin === "stream" ? t("subFromStream") : "";
+      const label = o.label && o.label !== o.lang
+        ? o.label : langShort(o.lang);
+      return `<button class="asopt ${on ? "on" : ""}" data-subkey="${esc(o.key)}">
+        <span>${esc(label)}</span>${tag ? `<small>${esc(tag)}</small>` : ""}
+        ${on ? ic("check") : ""}</button>`;
+    };
+    box.innerHTML =
+      `<button class="asopt ${cur === "off" ? "on" : ""}" data-sub="off">
+        <span>${t("subOff")}</span>${cur === "off" ? ic("check") : ""}</button>`
+      + groups.map((g) => {
+          if (g.options.length === 1) return optBtn(g.options[0]);
+          // Every track is listed (rule 2); a long language folds
+          // behind one "more" row instead of thirty rows of
+          // scrolling (stack), and the fold opens in place.
+          const showAll = subShowAll.has(g.lang);
+          const shown = showAll ? g.options : g.options.slice(0, 3);
+          return `<details class="as-subgroup" ${g.lang === settings.subLang ? "open" : ""}>
+              <summary><span>${esc(langShort(g.lang))}</span>
+              <small>${g.options.length}</small></summary>
+              ${shown.map(optBtn).join("")}${g.options.length > shown.length
+                ? `<button class="asopt submore" data-submore="${esc(g.lang)}">
+                    <span>${t("subMore")(g.options.length - shown.length)}</span></button>` : ""}</details>`;
+        }).join("")
       + (subProbe.state === "searching"
         ? `<p class="src-note">${t("subSearching")}</p>`
-        : subProbe.state === "done" && rows.length <= 1
+        : subProbe.state === "done" && !options.length
           ? `<p class="src-note">${esc(!settings.wyzieKey && !settings.osApiKey
               ? t("subNoKey") : (subProbe.note || t("subNone")))}</p>`
           : "");
-    box.querySelectorAll('[data-sub="off"]').forEach((b) => b.onclick = () => chooseSub("off"));
-    box.querySelectorAll("[data-strack]").forEach((b) => b.onclick = () => {
-      if (!hls) return;
-      const i = parseInt(b.dataset.strack, 10);
-      hls.subtitleTrack = i;
-      const code = String(hls.subtitleTracks[i]?.lang || "").slice(0, 2);
-      if (code) { settings.subLang = code; saveSettings(); loadedSubLang = code; }
-      paintSubs();
-    });
-    box.querySelectorAll("[data-sublang-open]").forEach((b) => b.onclick = () => {
-      const lang = b.dataset.sublangOpen;
-      subOpenLang = subOpenLang === lang ? null : lang;
-      paintSubs();
-    });
-    box.querySelectorAll("[data-subfile]").forEach((b) => b.onclick = () =>
-      chooseSub(b.dataset.sublang, parseInt(b.dataset.subfile, 10)));
+    box.querySelectorAll("[data-sub]").forEach((b) =>
+      b.onclick = () => chooseSub(b.dataset.sub));
     box.querySelectorAll("[data-submore]").forEach((b) => b.onclick = () => {
       subShowAll.add(b.dataset.submore); paintSubs();
     });
+    box.querySelectorAll("[data-subkey]").forEach((b) =>
+      b.onclick = () => {
+        const o = subOptionsNow().find((x) => x.key === b.dataset.subkey);
+        if (o) chooseSubOption(o);
+      });
     const scur = $("#p-sub-cur");
     if (scur) scur.textContent = cur === "off" ? t("subOff") : langShort(cur);
     const styleBox = $("#p-substyle");
-    if (styleBox) styleBox.hidden = !(loadedSubLang || rows.length > 1);
+    if (styleBox) styleBox.hidden = !(loadedSubLang || options.length);
     paintState();
   }
   // Native cues sit above the control bar, never under it.
@@ -14993,56 +15098,84 @@ function renderVideoPlayer(item, url, opts = {}) {
     lastSubtitle = { key: workKey(item, opts.episode), vtt, lang };
     paintSubs();
   };
-  const bestSubHit = (hits) => {
-    if (!opts.episode) return hits[0];
-    const words = item.title.toLowerCase().split(/[^a-z0-9]+/).filter((w) => w.length > 3);
-    return hits.find((x) => words.some((w) => (x.release || "").toLowerCase().includes(w))) || null;
-  };
-  async function loadSub(lang, fileIndex = 0) {
-    if (subLoadingLang === lang && loadedSubFile === fileIndex) return;
-    // v1.8.74: the exact file he picked. No fallback to the first one:
-    // if that index is not a file, nothing is loaded and the panel says
-    // so, instead of quietly playing a different subtitle.
-    const hit = ORCH?.subtitleHitAt
-      ? ORCH.subtitleHitAt(subProbe.hits, lang, fileIndex)
-      : (subProbe.hits?.[lang] || [])[fileIndex] || null;
-    if (!hit) return;
+  // Download one option's file through the command that owns it.
+  async function fetchSubOption(o) {
+    if (o.origin === "stream")
+      return invoke("download_subtitle_url", { url: o.url });
+    const hit = o.hit;
+    // The row says which service it came from, so the right
+    // download command opens it - never a guess from the URL.
+    return hit.source === "wyzie"
+      ? invoke("download_subtitle_wyzie",
+        { url: hit.download_url, encoding: hit.encoding || null })
+      : hit.download_url
+        ? invoke("download_subtitle_free",
+          { url: hit.download_url, encoding: hit.encoding || null })
+        : invoke("download_subtitle",
+          { apiKey: settings.osApiKey, fileId: hit.file_id });
+  }
+  // Load a language: try its tracks best-first until one actually
+  // downloads. A dead first file no longer reads as "subtitles
+  // fail" while the rest of the language sits unlisted.
+  async function loadSub(lang, firstKey = null) {
+    if (subLoadingLang === lang) return;
+    const group = subOptionsNow().filter((o) => o.lang === lang
+      && o.origin !== "hls");
+    if (!group.length) return;
+    const ordered = firstKey
+      ? [...group.filter((o) => o.key === firstKey),
+         ...group.filter((o) => o.key !== firstKey)]
+      : group;
     const gen = ++subLoadGen;
     subLoadingLang = lang;
     try {
-      // v1.8.46: the row says which service it came from, so the
-      // right download command opens it - never a guess from the URL.
-      const text = hit.source === "wyzie"
-        ? await invoke("download_subtitle_wyzie",
-          { url: hit.download_url, encoding: hit.encoding || null })
-        : hit.download_url
-          ? await invoke("download_subtitle_free",
-            { url: hit.download_url, encoding: hit.encoding || null })
-          : await invoke("download_subtitle", { apiKey: settings.osApiKey, fileId: hit.file_id });
-      // A newer choice (other language / off) superseded this load:
-      // never override what the user picked last.
-      if (!document.body.contains(video) || gen !== subLoadGen
-          || settings.subLang !== lang) return;
-      addSubTrack(text.trimStart().startsWith("WEBVTT") ? text : srtToVtt(text), lang);
-      loadedSubFile = fileIndex;
-      toast(t("subLoaded"), "check");
-    } catch { if (gen === subLoadGen) toast(t("subFail"), "alert"); }
-    finally { if (subLoadingLang === lang) subLoadingLang = null; }
+      for (const o of ordered) {
+        try {
+          const text = await fetchSubOption(o);
+          if (!document.body.contains(video) || gen !== subLoadGen
+              || settings.subLang !== lang) return;
+          if (!text || !String(text).trim()) continue;
+          loadedSubKey = o.key;
+          addSubTrack(String(text).trimStart().startsWith("WEBVTT")
+            ? text : srtToVtt(text), lang);
+          toast(t("subLoaded"), "check");
+          return;
+        } catch { /* next track in the same language */ }
+      }
+      if (gen === subLoadGen) toast(t("subFail"), "alert");
+    } finally { if (subLoadingLang === lang) subLoadingLang = null; }
+  }
+  function chooseSubOption(o) {
+    settings.subLang = o.lang; saveSettings();
+    if (o.origin === "hls") {
+      subLoadGen++; subLoadingLang = null;
+      if (hls) hls.subtitleTrack = o.hlsIndex;
+      loadedSubLang = o.lang; loadedSubKey = o.key;
+      for (const tr of video.textTracks) tr.mode = "disabled";
+      paintSubs();
+      return;
+    }
+    if (loadedSubKey === o.key && loadedSubLang === o.lang) return;
+    loadedSubLang = null; // force reload of the picked track
+    loadSub(o.lang, o.key);
   }
   function chooseSub(lang, fileIndex = 0) {
     settings.subLang = lang; saveSettings();
     subLoadGen++; subLoadingLang = null; // cancel any in-flight load
     if (lang === "off") {
-      loadedSubLang = null;
+      loadedSubLang = null; loadedSubKey = null;
       if (hls) hls.subtitleTrack = -1;
       for (const tr of video.textTracks) tr.mode = "disabled";
       paintSubs();
       return;
     }
     const existing = video.querySelector(`track[data-lang="${lang}"]`);
-    // The same language is already loaded: reuse it only when it is the
-    // same FILE, otherwise fetch the one he picked.
-    if (existing && (loadedSubFile === fileIndex || fileIndex == null)) {
+    // Reuse the loaded track only for a plain language choice;
+    // a specific picked track (fileIndex = its key) always loads
+    // that track first (stack exact-pick, rule 2 fallback after).
+    if (existing && loadedSubLang === lang
+        && (fileIndex == null || fileIndex === 0
+          || loadedSubKey === fileIndex)) {
       loadedSubLang = lang;
       for (const tr of video.textTracks) tr.mode = tr === existing.track ? "showing" : "disabled";
       applyCueStyle();
@@ -15052,27 +15185,20 @@ function renderVideoPlayer(item, url, opts = {}) {
     loadSub(lang, fileIndex);
   }
   // Subtitle languages that really exist come from the shared
-  // discovery (started on Details, cached per episode): the panel
-  // never offers a language that then says "not found", and Play
-  // does not repeat the probe Details already ran.
+  // discovery (started on Details, cached per episode) plus the
+  // streams' own tracks: the panel never offers a track that then
+  // says "not found", and Play does not repeat the probe.
   async function probeSubs() {
     const maybeAutoLoad = () => {
-      const want = ORCH?.autoSubtitleLang
-        ? ORCH.autoSubtitleLang(settings.subLang, subProbe.hits)
-        : (settings.subLang !== "off"
-            && subProbe.hits[settings.subLang]?.length
-            ? settings.subLang : null);
-      if (want && !loadedSubLang) loadSub(want);
-      else if (!loadedSubLang && settings.subLang !== "off"
-          && hls?.subtitleTracks?.length) {
-        const i = hls.subtitleTracks.findIndex((tr) =>
-          String(tr.lang || "").toLowerCase().startsWith(settings.subLang));
-        if (i >= 0) {
-          hls.subtitleTrack = i;
-          loadedSubLang = settings.subLang;
-          paintSubs();
-        }
-      }
+      if (loadedSubLang || settings.subLang === "off") return;
+      // The chosen language auto-loads from whichever source really
+      // has it — stream/HLS track or online hit. No silent
+      // substitute language when the chosen one is absent.
+      const options = subOptionsNow()
+        .filter((o) => o.lang === settings.subLang);
+      if (!options.length) return;
+      if (options[0].origin === "hls") chooseSubOption(options[0]);
+      else loadSub(settings.subLang);
     };
     const entry = discoverSubtitles(item, opts.episode, (e) => {
       subProbe.hits = e.hits; subProbe.state = e.state;
@@ -15117,8 +15243,11 @@ function renderVideoPlayer(item, url, opts = {}) {
       if (!document.body.contains(video) || !pendingDub) {
         clearInterval(dubTimer); dubTimer = null; return;
       }
-      const idx = (playCtx?.candidates || []).findIndex((c, i) =>
-        i !== playCtx.idx && audioKind(c) === pendingDub);
+      const idx = RULES?.pickDubCandidate
+        ? RULES.pickDubCandidate(playCtx?.candidates || [], pendingDub,
+            audioKind, cleanlinessOfCand, playCtx?.idx ?? -1)
+        : (playCtx?.candidates || []).findIndex((c, i) =>
+            i !== playCtx.idx && audioKind(c) === pendingDub);
       if (idx >= 0) {
         clearInterval(dubTimer); dubTimer = null;
         pendingDub = null;
@@ -15158,8 +15287,11 @@ function renderVideoPlayer(item, url, opts = {}) {
       }
     }
     if (kind === currentAudioKind()) { pendingDub = null; paintAudio(); return; }
-    const idx = (playCtx?.candidates || []).findIndex((c, i) =>
-      i !== playCtx.idx && audioKind(c) === kind);
+    const idx = RULES?.pickDubCandidate
+      ? RULES.pickDubCandidate(playCtx?.candidates || [], kind,
+          audioKind, cleanlinessOfCand, playCtx?.idx ?? -1)
+      : (playCtx?.candidates || []).findIndex((c, i) =>
+          i !== playCtx.idx && audioKind(c) === kind);
     if (idx >= 0) {
       pendingDub = null;
       switchTo(idx);

@@ -52,8 +52,8 @@ test("auto resets ABR and in-stream pick sets the level", () => {
 });
 
 test("version is 1.8.64 everywhere", () => {
-  assert.strictEqual(JSON.parse(read("package.json")).version, "1.8.81");
+  assert.strictEqual(JSON.parse(read("package.json")).version, "1.8.84");
   assert.strictEqual(
-    JSON.parse(read("src-tauri/tauri.conf.json")).version, "1.8.81");
-  assert.match(read("src-tauri/Cargo.toml"), /^version = "1\.8.81"$/m);
+    JSON.parse(read("src-tauri/tauri.conf.json")).version, "1.8.84");
+  assert.match(read("src-tauri/Cargo.toml"), /^version = "1\.8.84"$/m);
 });
