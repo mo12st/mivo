@@ -88,9 +88,9 @@ test("rust jar scopes, captures redirects and never logs values", () => {
   assert.ok(downloads.includes("request_ctx"));
 });
 
-test("version is 1.8.57 everywhere", () => {
-  assert.strictEqual(JSON.parse(read("package.json")).version, "1.8.57");
-  assert.ok(read("src-tauri/Cargo.toml").includes('version = "1.8.57"'));
+test("version is 1.8.58 everywhere", () => {
+  assert.strictEqual(JSON.parse(read("package.json")).version, "1.8.58");
+  assert.ok(read("src-tauri/Cargo.toml").includes('version = "1.8.58"'));
   assert.strictEqual(
-    JSON.parse(read("src-tauri/tauri.conf.json")).version, "1.8.57");
+    JSON.parse(read("src-tauri/tauri.conf.json")).version, "1.8.58");
 });
