@@ -5879,7 +5879,7 @@ function vSeasonPage() {
         <span class="tth">${art(seasonItem, true)}<span class="pl2">${ic("play")}</span></span>
         <span class="cap"><b>${t("seasonTrailer")}</b><span>${esc(seasonItem.title)}</span></span></button>` : `<span id="season-trailer-sec"></span>`}${isLikelyAnime(item) ? `<span class="src-note" id="themes-loading">${t("loadingThemes")}</span>` : ""}</div></div>` : `<div id="season-trailer-sec"></div>`}
     <div class="sec" id="sec-cast"><h3>${t("castCrew")}</h3>
-      <div id="cast-list"><span class="src-note">${t("loadingCharacters")}</span></div></div>
+      <div class="cast" id="cast-list"><span class="src-note">${t("loadingCharacters")}</span></div></div>
     ${otherSeasons.length ? `<div class="sec" id="sec-seasons"><h3>${t("seasons")}</h3>
       <div class="rel-grid">${otherSeasons.map((n) => {
         const m = seasonMetaOf(item, n);
