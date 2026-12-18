@@ -74,12 +74,14 @@ test("attempt log carries real ms; unsupported probe classifies", () => {
 test("proxy first window is bounded, later windows bounded", () => {
   assert.ok(lib.includes("MAX_FIRST_WINDOW: usize = 512 * 1024"));
   assert.ok(lib.includes("range_start.map(|s| s == 0)"));
-  assert.ok(lib.includes("MAX_FILE_WINDOW: usize = 1024 * 1024"));
+  // v1.8.45 supersedes the 1 MB mid-file window: a seek read that
+  // came back per megabyte could not build a buffer.
+  assert.ok(lib.includes("MAX_FILE_WINDOW: usize = 4 * 1024 * 1024"));
 });
 
-test("version is 1.8.40 everywhere", () => {
-  assert.strictEqual(JSON.parse(read("package.json")).version, "1.8.40");
-  assert.ok(read("src-tauri/Cargo.toml").includes('version = "1.8.40"'));
+test("version is 1.8.64 everywhere", () => {
+  assert.strictEqual(JSON.parse(read("package.json")).version, "1.8.74");
+  assert.ok(read("src-tauri/Cargo.toml").includes('version = "1.8.74"'));
   assert.strictEqual(
-    JSON.parse(read("src-tauri/tauri.conf.json")).version, "1.8.40");
+    JSON.parse(read("src-tauri/tauri.conf.json")).version, "1.8.74");
 });

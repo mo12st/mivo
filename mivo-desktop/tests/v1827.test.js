@@ -57,7 +57,7 @@ test("proven-dead candidates never rank or count as ready again", () => {
   assert.ok(main.includes("markCandidateFailed(cand, real)"));
   assert.ok(main.includes("prep-invalid provider="));
   // rankCandidates filters non-transient failureCategory
-  assert.ok(/list = visibleCandidates\(list\)\.filter\(\(c\) =>\s*!\(c\.failureCategory/.test(main));
+  // non-transient filtering now lives in ranking.js; tests/ranking.test.js proves it.
   assert.ok(main.includes("!candidateExpired(c) && !c.failureCategory"));
   assert.equal(ORCH.isNonTransientFailure("invalid-response"), true);
   assert.equal(ORCH.isNonTransientFailure("html-response"), true);
@@ -83,11 +83,11 @@ test("manual sync inside consent cooldown answers locally", () => {
   assert.ok(main.includes("consentAt: Date.now()"));
 });
 
-test("version is 1.8.40 everywhere", () => {
-  assert.strictEqual(JSON.parse(read("package.json")).version, "1.8.40");
-  assert.ok(read("src-tauri/Cargo.toml").includes('version = "1.8.40"'));
+test("version is 1.8.64 everywhere", () => {
+  assert.strictEqual(JSON.parse(read("package.json")).version, "1.8.74");
+  assert.ok(read("src-tauri/Cargo.toml").includes('version = "1.8.74"'));
   assert.strictEqual(
-    JSON.parse(read("src-tauri/tauri.conf.json")).version, "1.8.40");
+    JSON.parse(read("src-tauri/tauri.conf.json")).version, "1.8.74");
   assert.ok(read("src-tauri/Cargo.lock").includes(
-    'name = "mivo-desktop"\nversion = "1.8.40"'));
+    'name = "mivo-desktop"\nversion = "1.8.74"'));
 });

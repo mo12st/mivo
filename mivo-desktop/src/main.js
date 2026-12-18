@@ -88,14 +88,29 @@ function finishPlayTiming(timing) {
   timing.reported = true;
   const r = timing.report();
   lastTtff = { ...r, source: timing.source || "cold",
+    bwEstimate: timing.bwEstimate || 0,
+    firstFragBytes: timing.firstFragBytes || 0,
+    firstFragDur: timing.firstFragDur || 0,
     cacheState: timing.cacheState || timing.source || "cold",
     providerHost: timing.providerHost || "",
     rebuffers: timing.rebuffers || 0,
     rebufferMs: Math.round(timing.rebufferMs || 0), at: Date.now() };
   phaseLog(`ttff total=${r.total}ms source=${lastTtff.source} `
     + `cache=${lastTtff.cacheState} host=${lastTtff.providerHost || "-"} `
+    + (lastTtff.bwEstimate ? `bw=${Math.round(lastTtff.bwEstimate / 1000)}kbps ` : "")
+    + (lastTtff.firstFragBytes
+      ? `frag=${Math.round(lastTtff.firstFragBytes / 1024)}KB/${(lastTtff.firstFragDur || 0).toFixed(1)}s ` : "")
     + `rebuffers=${lastTtff.rebuffers}/${lastTtff.rebufferMs}ms `
     + Object.entries(r.gaps).map(([k, v]) => `${k}=${v}`).join(" ")
+    + (r.largest ? ` largest=${r.largest.stage}:${r.largest.ms}ms` : ""));
+  // v1.8.41: the same numbers in the copyable diagnostics log, so a
+  // report carries real timings instead of an impression. Host only:
+  // no URL, no query, no cookie ever reaches a log.
+  logEvent(`ttff total=${r.total}ms source=${lastTtff.source} `
+    + `cache=${lastTtff.cacheState} host=${lastTtff.providerHost || "-"}`
+    + (lastTtff.bwEstimate ? ` bw=${Math.round(lastTtff.bwEstimate / 1000)}kbps` : "")
+    + (lastTtff.firstFragBytes
+      ? ` frag=${Math.round(lastTtff.firstFragBytes / 1024)}KB/${(lastTtff.firstFragDur || 0).toFixed(1)}s` : "")
     + (r.largest ? ` largest=${r.largest.stage}:${r.largest.ms}ms` : ""));
   idleMain(() => {
     try {
@@ -225,12 +240,18 @@ async function catalogDetails({ id, mediaType }) {
       const data = await fetchJsonLogged(`${CINEMETA}/meta/${kind}/${id}.json`, "details " + id);
       const item = cinemetaItem(data.meta);
       if (!item) throw new Error("Title not found");
+      // Diagnostic: the episode shape of every details payload, so a
+      // short list names itself in the app log instead of surfacing
+      // only as a page that disagrees with its source.
+      if (ORCH?.episodeShapeLine) phaseLog(ORCH.episodeShapeLine(item));
       _detailsCache.set(key, item);
       try { recordSeasonIndex(item); } catch { /* index is best-effort */ }
       return item;
     } catch (e) { if (!invoke) throw e; phaseLog("fetch details rust-fallback"); }
   }
-  return invoke("get_details", { id, mediaType });
+  const item = await invoke("get_details", { id, mediaType });
+  if (ORCH?.episodeShapeLine && item) phaseLog(ORCH.episodeShapeLine(item));
+  return item;
 }
 async function catalogHome(onRail) {
   const specs = [
@@ -457,376 +478,6 @@ const P = {home:'M3 11l9-8 9 8v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z',compa
 const FILL = new Set(["play", "pause", "next", "prev"]);
 const ic = (n, c = "") => `<svg class="i ${FILL.has(n) ? "f" : ""} ${c}" viewBox="0 0 24 24" aria-hidden="true"><path d="${P[n]}"/></svg>`;
 
-// ---------- i18n ----------
-const STR = {
-  en: {
-    home:"Home",discover:"Discover",movies:"Movies",tv:"TV Shows",anime:"Anime",animation:"Animation",library:"Library",history:"History",downloads:"Downloads",extensions:"Extensions",settings:"Settings",
-    guest:"Guest",localProfile:"Local profile",profile:"Profile",profileSub:"Your Google account, lists and viewing stats in one place.",moviesWatched:"Movies watched",seriesWatched:"Series watched",finishedTitles:"Finished",yourLists:"Your lists",recentHistory:"Recent history",profileLocalNote:"Your lists, history and progress sync to your Google account (hidden Drive app folder) and come back when you sign in anywhere.",profileGuestBody:"Sign in with Google and this page becomes your profile — your avatar and name, with your lists and stats under them.",searchPh:"Search movies, shows, anime…",featured:"Featured",vaultIndex:"The Vault Index",vaultIndexSub:"Browse the collection by room",
-    watchNow:"Watch Now",moreDetails:"More Details",addLib:"Add to Library",inLib:"In Library",seeAll:"See all",
-    trending:"Trending Now",popMovies:"Popular Movies",popTv:"Popular TV Shows",animeColl:"Anime Collection",recent:"Recently Added",recommended:"Recommended For You",contWatch:"Continue Watching",
-    discoverSub:"Search the entire catalogue, then narrow it down.",moviesSub:"Browse the full catalogue of movies.",tvSub:"Browse the full catalogue of TV shows.",animeSub:"Japanese anime only — western cartoons live under Animation.",animationSub:"Animated movies and shows from outside Japan — anime has its own section.",
-    all:"All",genre:"Genre",filter:"Filter",anyYear:"Any year",before2023:"Before 2023",anyRating:"Any rating",mostPop:"Most popular",topRated:"Top rated",newest:"Newest",az:"A–Z",reset:"Reset",
-    titles:(n)=>`${n} title${n===1?"":"s"}`,noMatch:"No titles match",noMatchBody:"Try removing a filter or searching for something different.",clearFilters:"Clear all filters",
-    back:"Back",cast:"Cast",moreLike:"More Like This",details:"Details",type:"Type",year:"Year",runtime:"Runtime",genres:"Genres",rating:"Rating",
-    imdbOpen:"Open on IMDb",imdbSearch:"Search on IMDb",imdbRating:"IMDb rating",extNoRating:"No rating yet",malScore:"MAL score",malRank:"Rank",malPopularity:"Popularity",malMembers:"Members",malScoredBy:(n)=>`by ${n} users`,malOpen:"Open on MyAnimeList",malAdd:"Add to my MAL list",malSearch:"Search on MyAnimeList",malLoading:"Linking MyAnimeList…",malNotFound:"No confident MyAnimeList match for this title yet.",malScoreNa:"MAL score unavailable right now.",anilistScore:"AniList",
-    movie:"Movie",series:"Series",favorite:"Favorite",addedLib:"Added to your library",removedLib:"Removed from your library",addedFav:"Added to favorites",removedFav:"Removed from favorites",
-    watchlist:"Watchlist",favorites:"Favorites",overview:"Overview",libSub:"Your personal collection on this PC.",
-    wlEmpty:"Your watchlist is empty",wlEmptyBody:"Tap the + on any title to save it for later.",libEmpty:"Your library is empty",libEmptyBody:"Titles you save, favorite or finish will collect here. Start with one of these:",welcomeTitle:"Welcome to Mivo",welcomeBody:"Movies, series and anime in one cinematic home. Pick your language, then sign in with Google to keep your lists and progress — or just start watching as a guest.",continueGuest:"Continue as guest",welcomeTour:"Home is your feed · Discover searches everything · Library keeps your lists · your profile menu (top corner) holds Downloads, Extensions and Settings.",statusLabel:"Status",offline:"You are offline — showing what is already on this PC.",railFailed:(n)=>`${n} section${n===1?"":"s"} could not load.`,openFolder:"Open folder",copyPath:"Copy path",pathCopied:"Folder path copied",pauseAll:"Pause all",resumeAll:"Resume all",freeSpace:"Free space",queuedAt:(n)=>`Queued #${n}`,subLines:"lines",skipToContent:"Skip to content",favEmpty:"No favorites yet",favEmptyBody:"Mark titles you love with the heart on their details page.",
-    watchedList:"Watched",markEpWatched:"Mark episode as watched",unmarkEpWatched:"Mark episode as not watched",epWatchedToast:"Episode marked as watched",epUnwatchedToast:"Episode marked as not watched",markWatched:"Mark as watched",addedWatched:"Marked as watched",removedWatched:"Removed from Watched",
-    watchedEmpty:"Nothing watched yet",watchedEmptyBody:"Mark titles as watched, or finish something in the player and it lands here automatically.",
-    notInterested:"Not Interested",markNotInt:"Not interested",addedNotInt:"Hidden — we will show less like this",removedNotInt:"Removed from Not Interested",
-    notIntEmpty:"Nothing hidden",notIntEmptyBody:"Titles you mark Not Interested are hidden from Home and recommendations, and managed here.",
-    favCharacters:"Favorite Characters",characters:"Characters",charEmpty:"No favorite characters yet",charEmptyBody:"Heart a character in the Cast section of any title and they will live here.",
-    favEpisodes:"Favorite Episodes",favEpisode:"Favorite episode",unfavEpisode:"Remove favorite episode",addedFavEp:"Episode added to favorites",removedFavEp:"Episode removed from favorites",favEpEmpty:"No favorite episodes yet",favEpEmptyBody:"Heart any episode in a series and it will live here for one-tap replay.",ageAtDeath:"Age at death",
-    appearances:"Appearances",knownAppearances:"Known appearances in your catalogue and library.",worksByStudio:(n)=>`Works by ${n}`,worksByPerson:(n)=>`Works by ${n}`,allWorks:(n)=>`All works by ${n}`,worksLoading:"Loading works…",worksEmpty:"No works found",worksEmptyBody:"We could not find other works for this name in the catalogue or its public source.",worksCount:(n)=>`${n} work${n===1?"":"s"}`,studioWorksSub:"Every anime from this studio, most popular first.",personWorksSub:"Filmography from public sources and your catalogue.",addedChar:"Character added to favorites",removedChar:"Character removed from favorites",
-    currentlyAiring:"Currently Airing",newEpisodes:"New Episodes",airingSub:"This season, still releasing.",newEpSub:"Released in the last two weeks.",
-    animeTrending:"Trending Anime",animePopSeason:"Popular This Season",animeRecent:"Recently Added",animeUpcoming:"Upcoming Anime",animeGems:"Hidden Gems",animeClassics:"Anime Classics",animeEditors:"Editor's Picks",animeGenres:"Explore Anime Genres",animeGenresSub:"Pick a genre — results update below.",animeLibrary:"My Anime Library",animeLibSub:"Watching, completed, planned, on hold and dropped — synced with your playback.",alWatching:"Watching",alCompleted:"Completed",alPlanning:"Plan to Watch",alHold:"On Hold",alDropped:"Dropped",alNone:"No status",alEmpty:"Nothing here yet",alEmptyBody:"Set a status on any anime details page, or just start watching — it lands here automatically.",animeDiscovery:"Anime Discovery",animeHome:"Anime home",animeLoading:"Loading anime…",animeLoadFail:"Could not load anime right now. Check your connection and reopen this page.",studio:"Studio",sourceMaterial:"Source",nativeTitle:"Native title",romajiTitle:"Romaji title",tags:"Tags",popularity:"Popularity",format:"Format",airingStatus:"Airing status",anyFormat:"Any format",anyStatus:"Any status",anySeason:"Any season",anyStudio:"Any studio",anyEps:"Any length",epsShort:"≤ 13 eps",epsMid:"14–26 eps",epsLong:"27+ eps",sortPopularity:"Most popular",allGenres:"All genres",epProgress:(a,b)=>b?`${a}/${b} eps`:`${a} eps`,seasonalAnime:"Seasonal Anime",seasonalSub:"Browse anime by season and year — popularity, format, episodes and next airing.",seasonCatalogSub:"The complete season catalog — search, filter and load every page.",loadMoreSeason:"Load more",seasonCount:(a,b)=>b?`${a} of ${b} titles`:`${a} titles`,seasonSearch:"Search this season",sortRating:"Highest rated",sortRecent:"Recently released",sortNext:"Next episode",sortTitle:"Title",statusAll:"All",statusAiring:"Currently airing",statusNew:"Newly released",statusUpcoming:"Upcoming",statusFinished:"Finished",readMore:"Read more",airingSchedule:"Airing schedule",nextEpIn:(x)=>`in ${x}`,winter:"Winter",spring:"Spring",summer:"Summer",fall:"Fall",thisSeason:"This season",prevSeason:"Previous season",nextSeason:"Next season",seasonLoading:"Loading this season…",seasonEmpty:"No anime found for this season yet.",animeEps:(n)=>`${n} eps`,nextAiring:(ep,date)=>`Ep ${ep} · ${date}`,dlTryingServers:(n)=>`Checking ${n} download server${n===1?"":"s"} — the first working one wins…`,dlRetryFresh:"Finding fresh download servers…",
-    epReleased:(label,date)=>`${label} · ${date}`,nextEpOn:(label,date)=>`Next ${label} · ${date}`,latestEp:(label,date)=>`Latest ${label} · ${date}`,
-    contEmpty:"Nothing in progress",contEmptyBody:"Titles you open in the player will show up here.",discoverTitles:"Discover titles",
-    histEmpty:"No watch history",histEmptyBody:"Titles you watch will appear here so you can pick up where you left off.",findWatch:"Find something to watch",
-    clearHistory:"Clear history",clearHistQ:"Clear watch history?",clearHistBody:"This removes every entry from History and your resume points. Your library lists are not affected.",cancel:"Cancel",dismiss:"Dismiss",
-    storageFull:"Storage is full — that change could not be saved.",removedHist:"Removed from history",histCleared:"History cleared",today:"Today",yesterday:"Yesterday",earlier:"Earlier",resume:"Resume",remove:"Remove",
-    dlSub:"Available offline on this PC.",dlNone:"No downloads yet",dlNoneBody:"Use the Download button on a title or episode and it will be saved here for offline playback, with real progress, pause and resume.",
-    download:"Download",dlFinding:"Finding a downloadable stream…",dlStarted:"Download started",dlAlready:"Already in Downloads",dlEmbedOnly:"No direct stream could be extracted for this title, so it cannot be downloaded. Try again later or pick another title.",dlStartFail:"Could not start the download",
-    dlPaused:"Download paused",dlResumed:"Download resumed",dlCancelled:"Download cancelled",dlDeleted:"Download deleted",dlDeleteQ:"Delete this download?",dlDeleteBody:"The downloaded files will be removed from this PC.",
-    dlPlayOffline:"Play offline",dlPause:"Pause",dlResume:"Resume",dlCancel:"Cancel download",dlRetry:"Retry",
-    dlQueued:"Queued",dlDownloading:"Downloading",dlPausedSt:"Paused",dlCompleted:"Downloaded",dlFailed:"Failed",dlCancelledSt:"Cancelled",
-    dlStorage:"Storage used",dlActive:(n)=>`${n} active`,dlLeft:(x)=>`~${x} left`,dlSegments:(d,n)=>`${d}/${n} segments`,
-    dlFolder:"Download folder",dlFolderHelp:"Leave empty for the default folder inside Mivo's app data. Existing downloads stay where they are.",dlFolderPh:"Default folder",
-    smartDl:"Smart Downloads",smartDlBody:"When you finish an episode in the Mivo player, automatically download the next episode.",deleteWatched:"Delete watched downloads",deleteWatchedBody:"Remove a download automatically after you finish watching it.",
-    dlNextStarted:(label)=>`Smart Download started: ${label}`,dlWatchedDeleted:"Watched download deleted",dlDone:(title)=>`Downloaded: ${title}`,
-    extSub:"Add sources, subtitle providers and tools.",catalog:"Catalog",connected:"Connected",extSoon:"Extensions coming soon",extSoonBody:"The catalog is connected and powering Home, Discover and search. Installable extensions are not available in this version yet — nothing here is a fake toggle.",
-    general:"General",playback:"Playback",language:"Language",about:"About",
-    genSub:"Startup and app behaviour.",startup:"Open MIVO on",shortcuts:"Keyboard shortcuts",shortcutsBody:"See every shortcut available.",viewShortcuts:"View shortcuts",
-    playSub:"Defaults for the video player.",defQuality:"Default quality",auto:"Auto (best)",customStream:"Custom stream URL",
-    customStreamHelp:"Plays when you press Play, if set. Supports HLS (.m3u8) and MP4 links.",save:"Save",clear:"Clear",testStream:"Test stream",saved:"Saved ✓",
-    langSub:"Interface language.",ifaceLang:"Interface language",ifaceLangBody:"Arabic switches the whole layout to right-to-left.",
-    aboutSub:"About MIVO Desktop.",version:"Version",platform:"Platform",
-    gpl:"Mivo is free software under the GNU General Public License v3.",
-    trailer:"Trailer",trailerFail:"Could not extract the trailer into the Mivo player.",opening:"Opening",ending:"Ending",officialOpening:(n)=>`Official Opening ${n}`,officialEnding:(n)=>`Official Ending ${n}`,themeFail:"Could not play this opening/ending right now.",loadingThemes:"Loading official openings & endings…",noStream:"No stream available yet for this title",
-    noStreamBody:"Add a custom stream URL in Settings and it will play when you press Play.",addStream:"Add a stream URL in Settings",
-    streamFail:"This stream could not be played. Check the URL in Settings.",streamFailBody:"Every server we tried failed for this title. Search again for fresh servers, or pick one yourself from Sources.",topRatedRail:"Top rated right now",libSuggestions:"You might like",
-    retry:"Retry",loadFail:"Could not load content. Please try again.",needApp:"The desktop app is required to load content.",loading:"Loading…",
-    keysTitle:"Keyboard shortcuts",keysBody:"Move around MIVO without leaving the keyboard.",gotIt:"Got it",
-    kSearch:"Search",kSidebar:"Toggle sidebar",kBack:"Back / close",kPlay:"Play / pause",kSeek:"Seek ±10 seconds",kMute:"Mute",kFull:"Fullscreen",kPanel:"Show this panel",
-    director:"Director",writer:"Writer",country:"Country",awards:"Awards",status:"Status",released:"Released",
-    episodes:"Episodes",season:(n)=>n===0?"Specials":`Season ${n}`,episodeN:(n)=>`Episode ${n}`,play:"Play",watchTrailer:"Watch Trailer",
-    sources:"Sources",chooseSource:"Choose a source",noSources:"No sources yet",noSourcesBody:"Add a source in Extensions and its streams will appear here when you press Play.",
-    addSource:"Add source",sourceUrl:"Source manifest URL",sourceUrlPh:"https://example.com/manifest.json",
-    installedSources:"Installed sources",enabled:"Enabled",disabled:"Disabled",sourceAdded:"Source added",sourceRemoved:"Source removed",
-    invalidSource:"That URL did not return a valid source manifest.",noStreams:"No streams found from this source.",
-    streamError:"Could not load streams from this source.",torrent:"Torrent",openMagnet:"Open magnet link",
-    customStreamRow:"Custom stream (Settings)",loadingStreams:"Loading streams…",extAddBody:"Paste a source manifest URL to install it. Streams from enabled sources appear when you press Play.",
-    noExt:"No sources installed",noExtBody:"Add your first source above. Nothing is preinstalled.",
-    trailersExtras:"Trailers & Extras",playTrailer:"Play trailer",castCrew:"Characters & Cast",aboutCharacter:"About the character",noBio:"No biography is available for this character yet.",age:"Age",gender:"Gender",birthday:"Birthday",bloodType:"Blood type",favourites:"Favourites",actorAge:"Actor age",playedBy:"played by",voiceBy:"voiced by",loadingCharacters:"Loading characters…",episodesCount:(n)=>`${n} episode${n===1?"":"s"}`,oldestFirst:"Oldest first",newestFirst:"Newest first",watched:"Watched",upNext:"Up next",startHere:"Start here",resumeEp:(se,ep)=>`Resume S${se} · E${ep}`,spoilerBlur:"Blur unwatched episode summaries",spoilerBlurBody:"Hover an episode to reveal its summary.",downloadEp:"Download episode",
-    builtIn:"Built-in providers",ready:"Ready",pcEngine:"PC engine",notDesktop:"Not yet available on desktop",sourceDown:"Marked down",sourceGuessed:"Guessed site",priorityFirst:"Priority",addRepo:"Add repository",repoUrlPh:"https://…/repo.json or cloudstreamrepo://…",repoBody:"Paste a repository URL (like MegaRepo). Its extensions are listed here; ones with a native desktop provider light up as Ready, and ones whose site is known run through the PC engine in Play. Android plugin code itself cannot run on desktop.",repositories:"Repositories",extensionsCount:(n)=>`${n} extensions`,searchExt:"Search extensions…",repoAdded:"Repository added",repoRemoved:"Repository removed",invalidRepo:"That URL did not return a valid repository.",removeRepo:"Remove repository",refresh:"Refresh",repoOk:"Healthy",repoStale:"Stale — refresh due",repoError:"Last refresh failed — keeping previous list",repoEmpty:"No extensions",repoDisabled:"Repository disabled",repoUpdated:(d)=>`Updated ${d}`,repoNeverUpdated:"Not refreshed yet",
-    enable:"Enable",disable:"Disable",megaAddAll:"Add all repositories",megaActive:"Active — repositories added",
-    megaNote:"Adds every known repository, like on mobile. Disabling MegaProvider afterwards does not remove the repositories it added.",
-    megaImporting:(d,n)=>`Adding repositories… ${d}/${n}`,megaDone:(a,n,f)=>`Added ${a} of ${n} repositories${f?` (${f} could not be reached)`:""}`,
-    megaFail:"Could not load the repository list. Check your connection and try again.",
-    moreExt:(n)=>`+${n} more — search to filter`,
-    starterPack:"Starter plugin pack",starterPackBody:"Mivo automatically adds a starter pack of known repositories (Arabic anime first, then Arabic cartoons and the big English/French/German/Italian catalogues) in the background. Remove any repository and it stays removed.",
-    refreshRepos:"Refresh repositories",reposRefreshing:"Refreshing repositories…",reposRefreshed:(n)=>`Repositories refreshed — ${n} extensions`,
-    extSummary:(p,r,e)=>`${p} extensions · ${r} repositories · ${e} enabled`,
-    compatSummary:(r,g,u,d)=>`${r} reachable on desktop (native or known site) · ${g} guessed site · ${u} not available on desktop · ${d} marked down`,
-    showAllExt:(n)=>`Show all ${n}`,showLess:"Show less",
-    server:(n)=>`Server ${n}`,servers:"Playback servers",
-    serversBody:"Built-in servers below actually play movies, series and anime when you press Play. Imported repository extensions further down are Android plugins: their code cannot run on desktop, so Play tries every enabled one through the PC engine (its site is searched natively) and the Sources list shows each plugin\u2019s status.",
-    embedNote:"Video extracted for the Mivo player",directNote:"Direct stream · Mivo player",
-    serverDesc:"Instant playback server for movies, series and anime.",
-    account:"Account",accountSub:"Sign in with Google: your profile, playlists, history and progress sync to your account.",syncNow:"Sync now",syncing:"Syncing with Google…",syncedOk:"Synced with Google",syncFail:"Google sync failed",syncNeedConsent:"Google needs one more permission to save your lists — press Reconnect Google and allow Drive app data.",syncApiOff:"Google Drive API is not enabled for this project yet (Google Cloud Console → APIs → enable Google Drive API).",syncLast:(d)=>`Last synced ${d}`,syncNever:"Not synced yet — press Sync now.",syncBody:"Playlists, favorites, watched, history, progress, bookmarks and statuses, saved in a hidden file in your Google Drive.",
-    signInGoogle:"Sign in with Google",signOut:"Sign out",reconnectGoogle:"Reconnect Google",reconnectGoogleBody:"Refresh the Google permission so your lists can sync to Drive, without signing out.",signingIn:"Waiting for Google sign-in in your browser…",
-    signedInAs:"Signed in with Google",signedOut:"Signed out",signInFail:"Google sign-in failed",
-    googleClientId:"Google Client ID",googleClientSecret:"Google Client Secret (optional)",
-    googleSetup:"One-time setup: create an OAuth client (Desktop app) in Google Cloud Console, then paste its Client ID here. The secret is only needed if Google asks for it.",
-    googleConsole:"Open Google Cloud Console",googleSaveFirst:"Save your Client ID first, then sign in.",
-        googleProfile:"Google profile",
-    gWizTitle:"Set up Google sign-in (one time, 3 steps)",
-    gStep1:"Step 1 — Create a project",gStep1Body:"Open Google Cloud, name the project Mivo, and create it.",gStep1Btn:"Create project",
-    gStep2:"Step 2 — Allow sign-in",gStep2Body:"OAuth consent screen: choose External, fill the app name and your email, then add your own email as a test user.",gStep2Btn:"Open consent screen",
-    gStep3:"Step 3 — Create the key",gStep3Body:"Create credentials → OAuth client ID → Desktop app. Then download the JSON file Google gives you.",gStep3Btn:"Create OAuth client",
-    gPasteJson:"Paste the downloaded JSON here",gPasteJsonHelp:"Easiest: open the client_secret file Google downloaded, copy everything, and paste it here. Mivo fills the ID and secret for you. You can also drop the file onto this box.",
-    gImport:"Import",gImported:"Google key imported — now press Sign in with Google.",gImportFail:"That does not look like a Google client JSON. Paste the whole file content.",
-    gOrManual:"Or paste the Client ID manually:",
-    gAdvanced:"Advanced",gAdvancedBody:"Use your own Google OAuth client instead of the built-in one.",
-    loadingMore:"Loading more titles…",endCatalog:"You reached the end of this catalogue.",
-    more:"More",findingBest:"Finding the best quality…",findingProgress:(sec,n,f)=>`${sec}s · ${n} source${n===1?"":"s"} checked${f?` · ${f} found`:""}`,diagAttempts:(a,m)=>`attempt ${a}/${m}`,switchingServer:"Switching to another server…",nextServer:"Next server",
-    audioSubs:"Audio, Subtitles & Quality",audio:"Audio / Dubbing",subtitles:"Subtitles",quality:"Quality",qualityInStream:"this stream",qualitySearching:"Searching for more qualities…",qualityOnly:"Only quality found so far",dubOriginal:"Original audio",dubArabic:"Arabic dub",dubEnglish:"English dub",
-    subOff:"Off",subArabic:"Arabic",subEnglish:"English",subSearch:"Search subtitles online",subNone:"No subtitles found online for this title.",
-    subLoaded:"Subtitles loaded",subFail:"Could not load subtitles.",noDubSource:"No source with that dubbing was found; keeping current audio.",
-    serversCount:(n)=>`${n} server${n===1?"":"s"}`,onlyOriginal:"Only original audio was found for this title.",
-    searchingDub:"Searching for that dubbing… will switch automatically when found.",searchingDubAll:"Searching all servers for dubbing in every language…",searchDubbingBtn:"Search all servers for dubbing",
-    readyChecking:"Checking sources…",readyReady:"Ready to play",readyNone:"No stream found yet",readyVerifying:"Verifying a stream…",readyUnverified:(n)=>`${n} stream${n===1?"":"s"} found — Play will try them`,readyStreams:(n)=>`${n} stream${n===1?"":"s"}`,readyBest:(q)=>`best ${q}p`,readyFor:(l)=>`For ${l}`,readySubsChecking:"subtitles checking…",readySubsNone:"no subtitles found yet",egyptianMovies:"Egyptian Movies",egyptianSeries:"Egyptian Series",dubbingLabel:"Dubbing",dubChecking:"checking…",dubOnlyOriginal:"only original audio found",dubAvailable:"available",
-    dubPickHint:"Pick any dubbing — Mivo searches every server and plugin for it and switches automatically.",dubSearchTag:"search",dubFoundTag:(n)=>`${n} server${n===1?"":"s"}`,
-    dlAskTitle:"Download — choose quality",dlAskSeason:(n)=>`Download season — ${n} episodes`,dlQuality:"Quality",dlSize:"Size",dlSizeApprox:"approx.",dlSizeUnknown:"size unknown",dlPerEp:"per episode",dlTotal:"total",dlEpisodesN:(n)=>`${n} episodes`,dlAlreadyN:(n)=>`${n} already downloaded`,dlStart:"Start download",dlStartSeason:(n)=>`Download ${n} episodes`,dlProbing:"Checking sizes…",dlBest:"Best available",dlSeasonBtn:"Download season",dlQueuedSeason:(n)=>`Queued ${n} episodes for download`,dlNoQuality:"No downloadable quality found yet — servers are still being searched.",
-    subKey:"OpenSubtitles API key",subKeyHelp:"Optional. Arabic subtitles work without a key; a free OpenSubtitles key is only a fallback.",
-    subNeedKey:"Add your OpenSubtitles API key in Settings → Playback first.",
-    fullscreen:"Fullscreen",fullscreenOnPlay:"Fullscreen when playback starts",fullscreenOnPlayBody:"The window goes fullscreen automatically when you press Play.",
-    embedSubsNote:"Audio and subtitles are handled in the Mivo player.",allSourcesFailed:"All servers failed for this title.",notReleasedYet:(d)=>`This episode is not released yet — it airs ${d}.`,
-    srcSummary:(tried,total,found,noDom)=>`Tried ${tried} of ${total} sources · ${found} found streams${noDom?` · ${noDom} with no known site`:""}`,
-    srcStillSearching:"Still searching the rest in the background — new streams appear here.",
-    stQueued:"Queued",stSearching:"Searching…",stFound:(n)=>`Found ${n} stream${n===1?"":"s"}`,stNoResults:"No match for this title",stNoLinks:"Matched — no playable stream yet",stFailed:"Site did not respond",stNoDomain:"No known site domain",stGuessed:"guessed domain",stResting:"Resting — did not respond last time",stDeferred:"Skipped this time — guessed site",srcDead:(f,r,d,n,x)=>[f?`${f} did not respond`:"",r?`${r} resting`:"",d?`${d} guessed sites skipped`:"",n?`${n} no known site`:"",x?`${x} no match`:""].filter(Boolean).join(" · "),stReady:"Ready to play",subAuto:"Arabic subtitles load automatically when available.",subSearching:"Searching subtitles…",currentState:"Current",
-    skipIntro:"Skip Intro",skipRecap:"Skip Recap",skipEnding:"Skip Ending",skipIntroSet:"Skip Intro / Recap",skipIntroBody:"Show a skip button only during the real intro, recap or ending (exact AniSkip timings for anime). It never appears over a normal scene.",
-    autoplayNext:"Autoplay next episode",autoplayNextBody:"Show a countdown at the end of an episode and start the next one automatically.",
-    nextEpIn:(n)=>`Next episode in ${n}`,playNow:"Play now",nextEpisode:"Next episode",prevEpisode:"Previous episode",resumedAt:(x)=>`Resumed at ${x}`,timeLeft:(x)=>`${x} left`,
-    subStyle:"Subtitle appearance",subSize:"Size",subColor:"Color",subBg:"Background",subPos:"Position",subDelay:"Delay",subPreview:"The quick brown fox jumps over the lazy dog.",
-    speed:"Speed",playbackSpeed:"Playback speed",pip:"Picture in Picture",expand:"Expand",
-    bookmarkScene:"Bookmark scene",bookmarks:"Scene Bookmarks",bookmarkNote:"Note (optional)",bookmarkNotePh:"Why this moment?",bookmarkSaved:"Scene bookmarked",bookmarkDeleted:"Bookmark deleted",
-    bmEmpty:"No scene bookmarks yet",bmEmptyBody:"Press the bookmark button in the player to save a moment and jump back to it anytime.",
-    kBookmark:"Bookmark scene",kSkip:"Skip intro / recap",kNextEp:"Next episode",kPrevEp:"Previous episode",kSpeed:"Playback speed",kPip:"Picture in Picture",kVolume:"Volume",
-    pipUnavailable:"Picture in Picture is not available for this stream.",skipPointSaved:"Intro skip point saved for this series",
-    taste:"Taste DNA",tasteDna:"Taste DNA",tasteSub:"Your viewing taste, computed on this PC from what you actually watch, finish, save and bookmark.",
-    topPicks:"Top Picks for You",topPicksSub:"Ranked by your genre, era, country and cast affinities.",
-    becauseWatched:(title)=>`Because You Watched ${title}`,myList:"My List",matchPct:(n)=>`${n}% Match`,
-    yourArchetype:"Your taste archetype",basedOn:(n)=>`Based on ${n} title${n===1?"":"s"} you watched or saved`,
-    archetypeBody:"A label for the pattern in your viewing — it changes as you watch.",
-    tasteEmpty:"No taste profile yet",tasteEmptyBody:"Watch, finish or save a few titles and your Taste DNA will be computed from them. Nothing here is guessed.",
-    hoursWatched:"Hours watched",titlesWatched:"Titles",episodesWatched:"Episodes",completionRate:"Completion rate",
-    completionNote:"Fills in as you finish titles in the Mivo player.",dayStreak:"Day streak",
-    genreAffinity:"Genre affinity",topEras:"Favorite eras",topCountries:"Top countries",topCast:"Faces you keep watching",
-    recentActivity:"Recent activity",noDataYet:"Not enough data yet.",estimateNote:"Includes runtime estimates for sessions without a logged position.",
-    estimated:"estimated",wrapped:"Your Cinema Wrapped",wrappedSub:"Your month in film and TV, from your real watch history.",
-    wrappedEmpty:"Nothing watched this month yet",wrappedEmptyBody:"Titles you watch this month will build your Wrapped report here.",
-    favoriteGenre:"Favorite genre",favoriteGenres:"Favorite genres",topTitle:"Top title",topTitlesEnjoyed:"Top titles you enjoyed",
-    mostWatchedDay:"Most-watched day",favoriteTime:"Favorite time",morning:"Morning",afternoon:"Afternoon",evening:"Evening",night:"Late night",
-    copySummary:"Copy summary",copied:"Summary copied",copyFail:"Could not copy the summary",downloadPng:"Download PNG",pngSaved:"Wrapped card saved as PNG",
-    prevMonth:"Previous month",nextMonth:"Next month",sessionsCount:(n)=>`${n} sessions`,bookmarksCount:(n)=>`${n} scene bookmarks`,
-    wrappedCardTitle:"Your month so far",wrappedCardBody:(h,n)=>`${h} hours across ${n} title${n===1?"":"s"} this month. See your full Wrapped report.`,
-    viewWrapped:"View Wrapped",
-    archAnime:"Anime Voyager",archThrill:"Midnight Thrill-Seeker",archAction:"Adrenaline Explorer",
-    archDrama:"Heartfelt Storyteller",archComedy:"Mood Lifter",archWorlds:"World Builder",
-    archCrime:"Case Solver",archCurious:"Curious Mind",archClassic:"Classic Connoisseur",
-    archBinge:"Series Devotee",archEclectic:"Eclectic Explorer",
-    secGeneral:"General",secAppearance:"Appearance",seasons:"Seasons",openSeason:"Open season",backToSeries:"Back to series",seasonOfSeries:(n,title)=>`Season ${n} of ${title}`,specialsOfSeries:(title)=>`Specials of ${title}`,partOfSeries:"Part of this series — not a separate work",derivedSeason:"Derived work",sequelToSeason:(n)=>`Sequel to Season ${n}`,originalSeason:"The original work",seasonTrailer:"Season trailer",watchedOf:(a,b)=>`${a} of ${b} watched`,relatedWorks:"Related Works / Derived From",relatedWorksBody:"Sequels, spin-offs and derived works are independent works with their own pages — never seasons of this series.",loadingRelated:"Loading related works…",independentWork:"Independent work",relGroupMainline:"Main story",relGroupSpinoff:"Spin-offs & side stories",sideStoriesRow:"Side Stories From Your Library",sideStoriesSub:"Spin-offs and side stories of titles you watched",relGroupDerived:"Derived & adapted works",relGroupVersions:"Alternative versions & more",derivedFrom:(title)=>`Derived from ${title}`,relWorksCount:(n)=>`${n} related ${n===1?"work":"works"}`,relSequel:"Sequel",relPrequel:"Prequel",relSpinOff:"Spin-off",relSideStory:"Side story",relParent:"Parent series",relAlternative:"Alternative version",relSummary:"Summary",relAdaptation:"Adaptation",relSource:"Source material",relCharacter:"Shared characters",relOther:"Related work",relPartOf:"Part of the series",relFollows:"Follows",relFollowedBy:"Followed by",relBasedOn:"Based on",relDerivative:"Derivative work",relInspiredBy:"Inspired by",secPlayback:"Playback",secPlayer:"Player",secDownloads:"Downloads",secKeyboard:"Keyboard & Controls",secLibrary:"Library & Data",secNetwork:"Network & Sources",secNotifications:"Notifications",secPrivacy:"Privacy & Security",secAdvanced:"Advanced",secAbout:"About",
-    setSearchPh:"Search settings…",setNoMatch:"No settings match your search.",restoreDefaults:"Restore defaults",restoreQ:"Restore this section to defaults?",restoreBody:"Only this section's settings go back to their default values.",restored:"Defaults restored",appliedNow:"Applies immediately",confirmNeeded:"Needs confirmation",
-    genSub2:"Language, startup and everyday behaviour.",appSub:"Accent, density and motion.",playerSub:"Controls, seeking and subtitle appearance.",kbSub:"Shortcuts, seek step and gamepad.",libDataSub:"Your list, history, resume points and backups.",netSub:"How sources are searched and which ones run.",notifSub:"What Mivo tells you about, and for how long.",privSub:"Your account, your history, your data on this PC.",advSub:"Caches, diagnostics and full resets.",
-    sidebarCollapsed:"Compact navigation",sidebarCollapsedBody:"Icon-only top navigation pill, without the active label.",spoilersBody:"Blur episode descriptions you have not watched yet.",
-    accent:"App icon",accentBody:"Pick the gem colour. It changes the logo and accent across Mivo and the window/taskbar icon while the app runs; the installed shortcut icon stays crimson.",accentRed:"Ruby",accentPurple:"Amethyst",accentGold:"Gold",accentBlue:"Sapphire",accentGreen:"Emerald",accentCrimson:"Crimson",accentViolet:"Violet",accentTeal:"Teal",accentAmber:"Amber",accentIvory:"Ivory",
-    density:"Density",densityBody:"Compact fits more posters on screen.",densityComfortable:"Comfortable",densityCompact:"Compact",
-    themes:"Themes",themesBody:"Complete visual themes for the whole app — not just an accent colour. Preview applies live; nothing is saved until you confirm.",themeApply:"Apply",themePreview:"Preview",themeApplied:"Theme applied",themePreviewing:"Previewing",themeCancel:"Cancel",themeReset:"Reset customizations",themeRestore:"Restore Obsidian",themeDark:"Dark",themeLight:"Light",themeCustomName:"Custom theme",themeImport:"Import theme",themeExport:"Export current theme",themeImported:"Theme imported and applied",themeImportFail:"That theme file is not valid — nothing changed.",themeRadius:"Corner roundness",themeRadiusTheme:"Theme default",themeRadiusSharp:"Sharp",themeRadiusRound:"Round",themeFont:"Heading font",themeFontTheme:"Theme default",themeScale:"Text size",themeAnim:"Animation speed",themeAnimCalm:"Calm",themeAnimSnappy:"Snappy",themeBg:"Background intensity",themeBgSofter:"Softer",themeBgDeeper:"Deeper",themeContrast:"Surface contrast",themeContrastHigh:"High",themeAccentNote:"Picking a gem colour overrides the theme accent until you reset customizations.",
-    reducedMotion:"Reduced motion",reducedMotionBody:"Calms animations and stops the home spotlight rotating.",gpuAccel:"GPU acceleration",gpuAccelBody:"Use the graphics card for rendering and video. Off by default for stability on older PCs; turn it on only if playback feels heavy. Applies after restarting Mivo.",gpuRestart:"GPU setting saved — restart Mivo to apply it.",gpuFallback:"GPU acceleration did not start safely, so Mivo returned to software rendering.",rmAuto:"Match system",rmOn:"On",rmOff:"Off",
-    spotlightRotate:"Rotate home spotlight",spotlightRotateBody:"Cycle the featured titles on Home automatically.",
-    episodeOpen:"Episode opening behavior",episodeOpenBody:"How episodes and movies open. Cinematic is the dedicated player (it follows “Fullscreen when playback starts”), Watch Page embeds the player beside the episode list and recommendations, Fullscreen always opens fullscreen.",
-    modeCinematic:"Cinematic",modeWatch:"Watch Page",modeFullscreen:"Fullscreen",nowPlaying:"Now playing",
-    rememberMode:"Remember last playback mode",rememberModeBody:"Switching mode in the player updates the opening behavior above for next time.",
-    audio8d:"8D audio",audio8dBody:"Rotating spatial sound with light reverb, best with headphones. Works in the Mivo player.",audio8dIntensity:"8D intensity",audio8dOn:"8D audio on",audio8dOff:"8D audio off",audio8dEmbed:"8D needs a direct stream in the Mivo player.",audio8dNext:"8D will apply from the next playback of this title.",
-    defVolume:"Default volume",rememberVolume:"Remember volume",rememberVolumeBody:"Volume changes in the player become the new default.",
-    seekStep:"Seek step",seekStepBody:"How far the seek buttons, arrow keys, double-click and gamepad jump.",secondsUnit:(n)=>`${n}s`,volumeStep:"Volume step",controlsHide:"Hide controls after",controlsHideBody:"Seconds of mouse stillness before player controls fade.",doubleClickSeek:"Double-click to seek",doubleClickSeekBody:"Double-click the left or right side of the video to jump; centre toggles fullscreen. Off: double-click always toggles fullscreen.",
-    downloadQuality:"Download quality",downloadQualityBody:"Highest quality a download may use when several are available.",dlFolderQ:"Change download folder?",dlFolderQBody:"New downloads will be saved in the new folder. Existing downloads stay where they are.",
-    gamepad:"Gamepad controls",gamepadBody:"In the player: A play/pause, B back, LB/RB or D-pad seek, Y fullscreen, sticks seek and change volume.",gamepadConnected:(n)=>`Gamepad connected: ${n}`,
-    historyEnabled:"Save watch history",historyEnabledBody:"Titles you play are added to History and Continue Watching.",resumeEnabled:"Remember resume points",resumeEnabledBody:"Save your exact position so playback continues where you left off.",historyLimit:"History size",historyLimitBody:"How many history entries to keep.",
-    exportData:"Export library & history",exportDataBody:"Save My List, favorites, history, bookmarks and resume points as a JSON file.",exportBtn:"Export",importData:"Import library & history",importDataBody:"Merge a previously exported JSON file into this PC's data.",importBtn:"Import",importDone:(n)=>`Imported ${n} entries`,importFail:"That file is not a valid Mivo export.",dataCounts:(a,b,c)=>`${a} in My List · ${b} favorites · ${c} history entries`,
-    clearLibrary:"Clear My List & favorites",clearLibraryBody:"Removes saved titles only — history and downloads stay.",clearLibraryQ:"Clear My List and favorites?",libraryCleared:"Library cleared",
-    sourceTimeout:"Source timeout",sourceTimeoutBody:"How long each source may take to answer before Mivo moves on. Longer finds more, slower.",prefetchSources:"Prefetch sources",prefetchSourcesBody:"Start searching sources when you open a title, so Play is faster.",
-    embedServers:"Built-in servers",embedServersBody:"Generic servers whose video is extracted into the Mivo player. Their own player is never shown.",openExtensions:"Open Extensions",sourcesSummary:(a,b)=>`${a} of ${b} built-in providers enabled`,
-    notifyDlDone:"Download finished",notifyDlDoneBody:"Tell me when a download completes.",notifyDlFail:"Download failed",notifyDlFailBody:"Tell me when a download fails.",notifyNewEp:"New episodes",notifyNewEpBody:"Check series in your library for new episodes when Mivo starts.",checkNow:"Check now",newEpFound:(title,ep)=>`New episode: ${title} · ${ep}`,newEpNone:"No new episodes found.",toastSec:"Message duration",toastSecBody:"How long on-screen messages stay visible.",
-    confirmDestructive:"Ask before destructive actions",confirmDestructiveBody:"Show a confirmation before clearing data, deleting downloads or resetting.",contentFilter:"Adult content filter",contentFilterBody:"Hide pornographic and explicitly adult titles, extensions and sources everywhere in Mivo. Ordinary mature dramas and thrillers stay visible.",contentFiltered:"Hidden by the adult content filter",contentFilteredBody:"This title is classified as adult content. You can change the filter in Settings → Privacy & Security.",
-    clearHistoryData:"Clear history & resume points",clearHistoryDataBody:"Removes history, resume points, watch log, scene bookmarks and learned skip points.",clearDataQ:"Clear this data?",dataCleared:"Data cleared",
-    cacheSize:"Local cache",cacheSizeBody:"Source results and remembered servers stored on this PC.",clearCache:"Clear cache",cacheCleared:"Cache cleared",
-    candidateCache:"Cache source results",candidateCacheBody:"Reuse found streams for two hours so replaying a title is instant.",rememberSourceSet:"Remember working server",rememberSourceBody:"Prefer the server that played a title last time.",
-    logs:"Diagnostics log",logsBody:"Recent app events on this PC, for troubleshooting.",copyLogs:"Copy log",logsCopied:"Log copied",
-    exportSettings:"Export settings",exportSettingsBody:"Save your settings as JSON. API keys and Google secrets are left out.",importSettings:"Import settings",importSettingsBody:"Apply settings from a previously exported JSON file.",settingsImported:"Settings imported",
-    resetAll:"Reset all settings",resetAllBody:"Every section returns to defaults. Library, history and downloads are not touched.",resetAllQ:"Reset all settings?",
-    configVersion:"Settings format",configPath:"Settings file",localOnly:"Stored only on this PC",
-    saveChanges:"Save changes",discard:"Discard",unsaved:"Unsaved changes",
-    updates:"Updates",updatesBody:"Check GitHub for a newer Mivo Desktop version.",checkUpdates:"Check for updates",checkingUpdates:"Checking for updates…",
-    upToDate:(v)=>`You are on the latest version (${v}).`,updateAvailable:(v)=>`Version ${v} is available.`,
-    downloadUpdate:"Download update",openBuildPage:"Open download page",updateFail:"Could not check for updates. Check your connection and try again.",
-    autoUpdates:"Check for updates automatically",autoUpdatesBody:"On launch, Mivo checks GitHub and offers to download and install a newer version itself.",
-    updatePrompt:(v)=>`Mivo ${v} is available. Download and install it now? The app will close while the installer runs.`,
-    updateNow:"Download & install",updateLater:"Later",updateSkip:"Skip this version",
-    updateDownloading:(v)=>`Downloading Mivo ${v}…`,updateExtracting:"Preparing the installer…",
-    updateReady:(v)=>`Mivo ${v} is downloaded. Install now? The app will close and the installer will open.`,
-    updateInstalling:(v)=>`Installing Mivo ${v}… the app will restart itself when it is done.`,updateMenu:(v)=>`Update to ${v}`,
-    installNow:"Install now",updateDownloadFail:"The update download failed. Check your connection and try again.",updateSecurityFail:"The update was blocked because its download source could not be trusted. Nothing was installed.",updateIntegrityFail:"The downloaded update failed its integrity check. Nothing was installed.",updatePreparing:(v)=>`Version ${v} is available; its verified installer is still being prepared.`,
-    lastChecked:(d)=>`Last checked ${d}`,currentVersion:(v)=>`Current version ${v}`,
-    rails:{"Trending Movies":"Trending Movies","Trending Series":"Trending Series",Anime:"Anime","Action Movies":"Action Movies","Drama Series":"Drama Series","Comedy Movies":"Comedy Movies","Horror Movies":"Horror Movies","Sci-Fi Movies":"Sci-Fi Movies","Thriller Movies":"Thriller Movies","Romance Movies":"Romance Movies","Animation Movies":"Animation Movies","Comedy Series":"Comedy Series","Crime Movies":"Crime Movies","Adventure Movies":"Adventure Movies","Family Movies":"Family Movies","Crime Series":"Crime Series","Horror Series":"Horror Series","Sci-Fi Series":"Sci-Fi Series","Romance Series":"Romance Series","Thriller Series":"Thriller Series"},
-  },
-  ar: {
-    home:"الرئيسية",discover:"استكشف",movies:"أفلام",tv:"مسلسلات",anime:"أنمي",animation:"رسوم متحركة",library:"المكتبة",history:"السجل",downloads:"التنزيلات",extensions:"الإضافات",settings:"الإعدادات",
-    guest:"ضيف",localProfile:"ملف محلي",profile:"الملف الشخصي",profileSub:"حساب جوجل وقوائمك وإحصائيات مشاهدتك في مكان واحد.",moviesWatched:"أفلام شاهدتها",seriesWatched:"مسلسلات شاهدتها",finishedTitles:"خلّصتها",yourLists:"قوائمك",recentHistory:"آخر مشاهداتك",profileLocalNote:"قوائمك وهيستوريك وتقدمك بيتحفظوا على حساب جوجل بتاعك (ملف مخفي في درايف) ويرجعولك لما تسجل دخول في أي مكان.",profileGuestBody:"سجّل دخول بجوجل والصفحة دي تبقى بروفايلك — صورتك واسمك، وتحتاهم قوائمك وإحصائياتك.",searchPh:"ابحث عن أفلام ومسلسلات وأنمي…",featured:"مميز",vaultIndex:"فهرس الخزنة",vaultIndexSub:"تصفح المجموعة حسب القسم",
-    watchNow:"شاهد الآن",moreDetails:"مزيد من التفاصيل",addLib:"أضف إلى المكتبة",inLib:"في المكتبة",seeAll:"عرض الكل",
-    trending:"الأكثر رواجًا",popMovies:"أفلام شائعة",popTv:"مسلسلات شائعة",animeColl:"مجموعة الأنمي",recent:"أضيف حديثًا",recommended:"مقترح لك",contWatch:"متابعة المشاهدة",
-    discoverSub:"ابحث في الكتالوج كله وبعدين ضيّق النتائج.",moviesSub:"تصفح كتالوج الأفلام كله.",tvSub:"تصفح كتالوج المسلسلات كله.",animeSub:"أنمي ياباني بس — الكرتون الغربي في قسم الرسوم المتحركة.",animationSub:"أفلام ومسلسلات رسوم متحركة من بره اليابان — الأنمي ليه قسمه لوحده.",
-    all:"الكل",genre:"النوع",filter:"تصفية",anyYear:"أي سنة",before2023:"قبل 2023",anyRating:"أي تقييم",mostPop:"الأكثر شعبية",topRated:"الأعلى تقييمًا",newest:"الأحدث",az:"أ–ي",reset:"إعادة تعيين",
-    titles:(n)=>`${n} عنوان`,noMatch:"لا توجد عناوين مطابقة",noMatchBody:"جرّب تشيل تصفية أو تبحث عن حاجة تانية.",clearFilters:"مسح كل التصفية",
-    back:"رجوع",cast:"طاقم التمثيل",moreLike:"أعمال مشابهة",details:"التفاصيل",type:"النوع",year:"السنة",runtime:"المدة",genres:"الأنواع",rating:"التقييم",
-    imdbOpen:"افتح على IMDb",imdbSearch:"ابحث على IMDb",imdbRating:"تقييم IMDb",extNoRating:"لسه مفيش تقييم",malScore:"تقييم MAL",malRank:"الترتيب",malPopularity:"الشعبية",malMembers:"الأعضاء",malScoredBy:(n)=>`من ${n} مستخدم`,malOpen:"افتح على MyAnimeList",malAdd:"أضف لقائمتك على MAL",malSearch:"ابحث على MyAnimeList",malLoading:"بنربط MyAnimeList…",malNotFound:"لسه مفيش مطابقة أكيدة على MyAnimeList للعمل ده.",malScoreNa:"تقييم MAL مش متاح دلوقتي.",anilistScore:"AniList",
-    movie:"فيلم",series:"مسلسل",favorite:"المفضلة",addedLib:"اتضاف لمكتبتك",removedLib:"اتشال من مكتبتك",addedFav:"اتضاف للمفضلة",removedFav:"اتشال من المفضلة",
-    watchlist:"قائمة المشاهدة",favorites:"المفضلة",overview:"نظرة عامة",libSub:"مجموعتك الشخصية على الجهاز ده.",
-    wlEmpty:"قائمة المشاهدة فاضية",wlEmptyBody:"دوس + على أي عنوان عشان تحفظه لبعدين.",libEmpty:"مكتبتك فاضية",libEmptyBody:"العناوين اللي تحفظها أو تفضلها أو تخلصها هتتجمع هنا. ابدأ بواحد من دول:",welcomeTitle:"أهلًا بيك في Mivo",welcomeBody:"أفلام ومسلسلات وأنمي في بيت سينمائي واحد. اختار لغتك، وبعدين سجّل دخول بجوجل عشان قوائمك وتقدمك يفضلوا معاك — أو ابدأ المشاهدة كضيف على طول.",continueGuest:"كمّل كضيف",welcomeTour:"الرئيسية هي صفحتك · اكتشف بيبحث في كل حاجة · المكتبة فيها قوائمك · قائمة حسابك (فوق) فيها التنزيلات والإضافات والإعدادات.",statusLabel:"الحالة",offline:"أنت غير متصل — بنعرض اللي موجود على الجهاز.",railFailed:(n)=>`${n} قسم ما اتحمّلش.`,openFolder:"افتح المجلد",copyPath:"انسخ المسار",pathCopied:"اتنسخ مسار المجلد",pauseAll:"إيقاف الكل",resumeAll:"استئناف الكل",freeSpace:"مساحة فاضية",queuedAt:(n)=>`في الطابور #${n}`,subLines:"سطر",skipToContent:"تخطي للمحتوى",favEmpty:"لا توجد مفضلة بعد",favEmptyBody:"علّم على العناوين اللي بتحبها بالقلب في صفحة التفاصيل.",
-    watchedList:"شاهدتها",markEpWatched:"علّم الحلقة كمشاهَدة",unmarkEpWatched:"علّم الحلقة كغير مشاهَدة",epWatchedToast:"اتعلّمت الحلقة كمشاهَدة",epUnwatchedToast:"اتعلّمت الحلقة كغير مشاهَدة",markWatched:"علّم كمشاهَد",addedWatched:"اتعلّم كمشاهَد",removedWatched:"اتشال من شاهدتها",
-    watchedEmpty:"لسه ما شاهدتش حاجة",watchedEmptyBody:"علّم على العناوين كمشاهَدة، أو خلّص حاجة في المشغل وهتيجي هنا تلقائيًا.",
-    notInterested:"مش مهتم",markNotInt:"مش مهتم",addedNotInt:"اتخفى — هنقلل اللي شبهه",removedNotInt:"اتشال من مش مهتم",
-    notIntEmpty:"مفيش حاجة مخفية",notIntEmptyBody:"العناوين اللي تعلّمها مش مهتم بتتخفى من الرئيسية والتوصيات، وتديرها من هنا.",
-    favCharacters:"الشخصيات المفضلة",characters:"الشخصيات",charEmpty:"لا توجد شخصيات مفضلة بعد",charEmptyBody:"علّم بالقلب على شخصية في قسم الطاقم في أي عمل وهتعيش هنا.",
-    favEpisodes:"الحلقات المفضلة",favEpisode:"حلقة مفضلة",unfavEpisode:"شيل الحلقة من المفضلة",addedFavEp:"الحلقة اتضافت للمفضلة",removedFavEp:"الحلقة اتشالت من المفضلة",favEpEmpty:"لسه مفيش حلقات مفضلة",favEpEmptyBody:"علّم بالقلب على أي حلقة في مسلسل وهتعيش هنا عشان تعيدها بضغطة واحدة.",ageAtDeath:"العمر عند الوفاة",
-    appearances:"الظهور",knownAppearances:"ظهور معروف في الكتالوج ومكتبتك.",worksByStudio:(n)=>`أعمال ${n}`,worksByPerson:(n)=>`أعمال ${n}`,allWorks:(n)=>`كل أعمال ${n}`,worksLoading:"بنحمّل الأعمال…",worksEmpty:"مفيش أعمال لقيناها",worksEmptyBody:"ملقيناش أعمال تانية للاسم ده في الكتالوج ولا في مصدره العام.",worksCount:(n)=>`${n} عمل`,studioWorksSub:"كل الأنمي من الاستوديو ده، الأشهر الأول.",personWorksSub:"أعماله من المصادر العامة ومن الكتالوج بتاعك.",addedChar:"الشخصية اتضافت للمفضلة",removedChar:"الشخصية اتشالت من المفضلة",
-    currentlyAiring:"يعرض حاليًا",newEpisodes:"حلقات جديدة",airingSub:"الموسم ده ولسه بينزل.",newEpSub:"نزلت في آخر أسبوعين.",
-    animeTrending:"أنمي رائج",animePopSeason:"الأشهر هذا الموسم",animeRecent:"أضيف حديثًا",animeUpcoming:"أنمي قادم",animeGems:"جواهر مخفية",animeClassics:"كلاسيكيات الأنمي",animeEditors:"اختيارات المحرر",animeGenres:"استكشف أنواع الأنمي",animeGenresSub:"اختار نوع — النتائج تتحدث تحت.",animeLibrary:"مكتبة الأنمي بتاعتي",animeLibSub:"بتشاهده وكملته ومخطط له وموقوف وسيبته — متزامن مع مشاهدتك.",alWatching:"بتشاهده",alCompleted:"كملته",alPlanning:"مخطط أشاهده",alHold:"موقوف",alDropped:"سيبته",alNone:"بدون حالة",alEmpty:"لسه فاضي",alEmptyBody:"حط حالة من صفحة أي أنمي، أو ابدأ المشاهدة وهيظهر هنا لوحده.",animeDiscovery:"اكتشاف الأنمي",animeHome:"بيت الأنمي",animeLoading:"بنحمّل الأنمي…",animeLoadFail:"مش قادرين نحمّل الأنمي دلوقتي. شيك على الاتصال وافتح الصفحة تاني.",studio:"الاستوديو",sourceMaterial:"المصدر",nativeTitle:"الاسم الياباني",romajiTitle:"الاسم بالروماجي",tags:"وسوم",popularity:"الشعبية",format:"الصيغة",airingStatus:"حالة العرض",anyFormat:"أي صيغة",anyStatus:"أي حالة",anySeason:"أي موسم",anyStudio:"أي استوديو",anyEps:"أي طول",epsShort:"≤ ١٣ حلقة",epsMid:"١٤–٢٦ حلقة",epsLong:"٢٧+ حلقة",sortPopularity:"الأشهر",allGenres:"كل الأنواع",epProgress:(a,b)=>b?`${a}/${b} حلقة`:`${a} حلقة`,seasonalAnime:"أنمي المواسم",seasonalSub:"تصفح الأنمي حسب الموسم والسنة — الشعبية والصيغة وعدد الحلقات وميعاد الحلقة الجاية.",seasonCatalogSub:"كتالوج الموسم الكامل — دور وفلتر وحمّل كل الصفحات.",loadMoreSeason:"حمّل المزيد",seasonCount:(a,b)=>b?`${a} من ${b} عنوان`:`${a} عنوان`,seasonSearch:"دوّر في الموسم ده",sortRating:"الأعلى تقييمًا",sortRecent:"الأحدث إصدارًا",sortNext:"الحلقة الجاية",sortTitle:"العنوان",statusAll:"الكل",statusAiring:"بيعرض دلوقتي",statusNew:"نزل حديثًا",statusUpcoming:"قادم",statusFinished:"انتهى",readMore:"اقرأ المزيد",airingSchedule:"جدول العرض",nextEpIn:(x)=>`بعد ${x}`,winter:"شتاء",spring:"ربيع",summer:"صيف",fall:"خريف",thisSeason:"الموسم الحالي",prevSeason:"الموسم اللي فات",nextSeason:"الموسم الجاي",seasonLoading:"بنحمّل الموسم ده…",seasonEmpty:"لسه مفيش أنمي للموسم ده.",animeEps:(n)=>`${n} حلقة`,nextAiring:(ep,date)=>`الحلقة ${ep} · ${date}`,dlTryingServers:(n)=>`بنجرّب ${n} سيرفر تحميل — أول سيرفر شغال هيكسب…`,dlRetryFresh:"بندور على سيرفرات تحميل جديدة…",
-    epReleased:(label,date)=>`${label} · ${date}`,nextEpOn:(label,date)=>`التالي ${label} · ${date}`,latestEp:(label,date)=>`الأحدث ${label} · ${date}`,
-    contEmpty:"لا يوجد شيء قيد المشاهدة",contEmptyBody:"العناوين اللي تفتحها في المشغل هتظهر هنا.",discoverTitles:"استكشف العناوين",
-    histEmpty:"لا يوجد سجل مشاهدة",histEmptyBody:"العناوين اللي تشاهدها هتظهر هنا عشان تكمل من مكان ما وقفت.",findWatch:"دوّر على حاجة تشاهدها",
-    clearHistory:"مسح السجل",clearHistQ:"مسح سجل المشاهدة؟",clearHistBody:"ده بيشيل كل عناصر السجل ونقاط الاستكمال. قوائم مكتبتك مش هتتأثر.",cancel:"إلغاء",dismiss:"إغلاق",
-    storageFull:"المساحة مليانة — التغيير ده متسجلش.",removedHist:"اتشال من السجل",histCleared:"اتمسح السجل",today:"اليوم",yesterday:"أمس",earlier:"قبل كده",resume:"متابعة",remove:"إزالة",
-    dlSub:"متاح دون اتصال على الجهاز ده.",dlNone:"لا توجد تنزيلات بعد",dlNoneBody:"استخدم زرار التنزيل في أي عمل أو حلقة وهيتحفظ هنا للمشاهدة دون اتصال، بتقدم حقيقي وإيقاف واستئناف.",
-    download:"تنزيل",dlFinding:"بندور على رابط قابل للتنزيل…",dlStarted:"بدأ التنزيل",dlAlready:"موجود في التنزيلات بالفعل",dlEmbedOnly:"مقدرناش نستخرج بث مباشر للعمل ده، فمش قابل للتنزيل. جرّب تاني بعدين أو اختار عمل تاني.",dlStartFail:"مقدرناش نبدأ التنزيل",
-    dlPaused:"اتوقف التنزيل مؤقتًا",dlResumed:"استؤنف التنزيل",dlCancelled:"اتلغى التنزيل",dlDeleted:"اتحذف التنزيل",dlDeleteQ:"حذف التنزيل ده؟",dlDeleteBody:"الملفات المنزّلة هتتشال من الجهاز ده.",
-    dlPlayOffline:"تشغيل دون اتصال",dlPause:"إيقاف مؤقت",dlResume:"استئناف",dlCancel:"إلغاء التنزيل",dlRetry:"إعادة المحاولة",
-    dlQueued:"في الانتظار",dlDownloading:"جارٍ التنزيل",dlPausedSt:"متوقف مؤقتًا",dlCompleted:"تم التنزيل",dlFailed:"فشل",dlCancelledSt:"ملغي",
-    dlStorage:"المساحة المستخدمة",dlActive:(n)=>`${n} شغال`,dlLeft:(x)=>`باقي ~${x}`,dlSegments:(d,n)=>`${d}/${n} جزء`,
-    dlFolder:"مجلد التنزيلات",dlFolderHelp:"سيبه فاضي للمجلد الافتراضي داخل بيانات التطبيق. التنزيلات الموجودة هتفضل مكانها.",dlFolderPh:"المجلد الافتراضي",
-    smartDl:"التنزيلات الذكية",smartDlBody:"لما تخلص حلقة في مشغل ميفو، نزّل الحلقة اللي بعدها تلقائيًا.",deleteWatched:"حذف التنزيلات المشاهدة",deleteWatchedBody:"احذف التنزيل تلقائيًا بعد ما تخلص مشاهدته.",
-    dlNextStarted:(label)=>`بدأ التنزيل الذكي: ${label}`,dlWatchedDeleted:"اتحذف التنزيل المشاهد",dlDone:(title)=>`تم تنزيل: ${title}`,
-    extSub:"ضيف مصادر ومقدمي ترجمة وأدوات.",catalog:"الكتالوج",connected:"متصل",extSoon:"الإضافات قريبًا",extSoonBody:"الكتالوج متصل وبيشغّل الرئيسية والاستكشاف والبحث. الإضافات القابلة للتثبيت مش متاحة في النسخة دي لسه — مفيش هنا مفاتيح وهمية.",
-    general:"عام",playback:"التشغيل",language:"اللغة",about:"حول",
-    genSub:"بدء التشغيل وسلوك التطبيق.",startup:"افتح MIVO على",shortcuts:"اختصارات لوحة المفاتيح",shortcutsBody:"شوف كل الاختصارات المتاحة.",viewShortcuts:"عرض الاختصارات",
-    playSub:"إعدادات المشغل الافتراضية.",defQuality:"الجودة الافتراضية",auto:"تلقائي",customStream:"رابط بث مخصص",
-    customStreamHelp:"بيشتغل لما تدوس تشغيل، لو محطوط. يدعم روابط HLS (.m3u8) وMP4.",save:"حفظ",clear:"مسح",testStream:"اختبار البث",saved:"اتحفظ ✓",
-    langSub:"لغة الواجهة.",ifaceLang:"لغة الواجهة",ifaceLangBody:"العربي بيحوّل التخطيط كله لليمين لليسار.",
-    aboutSub:"حول MIVO للكمبيوتر.",version:"الإصدار",platform:"المنصة",
-    gpl:"ميفو برنامج حر تحت رخصة GNU العامة الإصدار الثالث.",
-    trailer:"الإعلان",trailerFail:"مقدرناش نستخرج الإعلان لمشغل ميفو.",opening:"الأوبنينج",ending:"الإيدنج",officialOpening:(n)=>`الأوبنينج الرسمي ${n}`,officialEnding:(n)=>`الإيدنج الرسمي ${n}`,themeFail:"مقدرناش نشغّل الأوبنينج/الإيدنج ده دلوقتي.",loadingThemes:"بنحمّل الأوبنينج والإيدنج الرسميين…",noStream:"لا يوجد بث متاح للعنوان ده لسه",
-    noStreamBody:"ضيف رابط بث مخصص في الإعدادات وهيشتغل لما تدوس تشغيل.",addStream:"ضيف رابط بث في الإعدادات",
-    streamFail:"مقدرناش نشغّل البث ده. راجع الرابط في الإعدادات.",streamFailBody:"كل السيرفرات اللي جرّبناها فشلت للعمل ده. دوّر تاني على سيرفرات جديدة، أو اختار سيرفر بنفسك من المصادر.",topRatedRail:"الأعلى تقييمًا دلوقتي",libSuggestions:"ممكن يعجبك",
-    retry:"إعادة المحاولة",loadFail:"مقدرناش نحمّل المحتوى. حاول تاني.",needApp:"لازم تطبيق الكمبيوتر لتحميل المحتوى.",loading:"جارٍ التحميل…",
-    keysTitle:"اختصارات لوحة المفاتيح",keysBody:"اتحرك في MIVO من غير ما تسيب لوحة المفاتيح.",gotIt:"تمام",
-    kSearch:"بحث",kSidebar:"طي/فتح الشريط الجانبي",kBack:"رجوع / إغلاق",kPlay:"تشغيل / إيقاف",kSeek:"تقديم/تأخير 10 ثوانٍ",kMute:"كتم",kFull:"ملء الشاشة",kPanel:"عرض اللوحة دي",
-    director:"المخرج",writer:"الكاتب",country:"البلد",awards:"الجوائز",status:"الحالة",released:"تاريخ الإصدار",
-    episodes:"الحلقات",season:(n)=>n===0?"حلقات خاصة":`الموسم ${n}`,episodeN:(n)=>`الحلقة ${n}`,play:"تشغيل",watchTrailer:"شاهد الإعلان",
-    sources:"المصادر",chooseSource:"اختر مصدرًا",noSources:"لا توجد مصادر بعد",noSourcesBody:"ضيف مصدر في الإضافات وروابطه هتظهر هنا لما تدوس تشغيل.",
-    addSource:"إضافة مصدر",sourceUrl:"رابط بيان المصدر",sourceUrlPh:"https://example.com/manifest.json",
-    installedSources:"المصادر المثبتة",enabled:"مفعّل",disabled:"معطّل",sourceAdded:"اتضاف المصدر",sourceRemoved:"اتشال المصدر",
-    invalidSource:"الرابط ده مرجّعش بيان مصدر صالح.",noStreams:"لا توجد روابط من المصدر ده.",
-    streamError:"مقدرناش نحمّل الروابط من المصدر ده.",torrent:"تورنت",openMagnet:"فتح رابط المغناطيس",
-    customStreamRow:"رابط مخصص (الإعدادات)",loadingStreams:"جارٍ تحميل الروابط…",extAddBody:"الصق رابط بيان مصدر عشان تثبته. روابط المصادر المفعّلة هتظهر لما تدوس تشغيل.",
-    noExt:"لا توجد مصادر مثبتة",noExtBody:"ضيف أول مصدر فوق. مفيش حاجة مثبتة مسبقًا.",
-    trailersExtras:"الإعلانات والإضافات",playTrailer:"تشغيل الإعلان",castCrew:"الشخصيات والممثلين",aboutCharacter:"نبذة عن الشخصية",noBio:"لا توجد نبذة متاحة عن هذه الشخصية بعد.",age:"العمر",gender:"النوع",birthday:"تاريخ الميلاد",bloodType:"فصيلة الدم",favourites:"المفضلة لدى",actorAge:"عمر الممثل",playedBy:"تمثيل",voiceBy:"أداء صوتي",loadingCharacters:"جاري تحميل الشخصيات…",episodesCount:(n)=>`${n} حلقة`,oldestFirst:"الأقدم أولًا",newestFirst:"الأحدث أولًا",watched:"تمت مشاهدتها",upNext:"التالي",startHere:"ابدأ من هنا",resumeEp:(se,ep)=>`متابعة م${se} · ح${ep}`,spoilerBlur:"تمويه ملخصات الحلقات غير المشاهدة",spoilerBlurBody:"مرّر فوق الحلقة عشان يظهر ملخصها.",downloadEp:"تنزيل الحلقة",
-    builtIn:"المصادر المدمجة",ready:"جاهز",pcEngine:"محرك كمبيوتر",notDesktop:"غير متاح على الكمبيوتر بعد",sourceDown:"متعلم عليه واقف",sourceGuessed:"موقع متخمّن",priorityFirst:"أولوية",addRepo:"إضافة مستودع",repoUrlPh:"https://…/repo.json أو cloudstreamrepo://…",repoBody:"الصق رابط مستودع (زي MegaRepo). إضافاته هتظهر هنا؛ اللي ليها نسخة أصلية للكمبيوتر هتنوّر «جاهز»، واللي موقعها معروف هتشتغل بمحرك الكمبيوتر في التشغيل. كود إضافات الأندرويد نفسه مبيشتغلش على الكمبيوتر.",repositories:"المستودعات",extensionsCount:(n)=>`${n} إضافة`,searchExt:"ابحث في الإضافات…",repoAdded:"اتضاف المستودع",repoRemoved:"اتشال المستودع",invalidRepo:"الرابط ده مرجّعش مستودع صالح.",removeRepo:"حذف المستودع",refresh:"تحديث",repoOk:"سليم",repoStale:"قديم — محتاج تحديث",repoError:"آخر تحديث فشل — محتفظين بالقائمة القديمة",repoEmpty:"مفيش إضافات",repoDisabled:"المستودع معطّل",repoUpdated:(d)=>`اتحدث ${d}`,repoNeverUpdated:"لسه متحدثش",
-    enable:"تفعيل",disable:"تعطيل",megaAddAll:"إضافة كل المستودعات",megaActive:"شغال — اتضافت المستودعات",
-    megaNote:"بيضيف كل المستودعات المعروفة زي الموبايل. تعطيل MegaProvider بعد كده مش هيشيل المستودعات اللي ضافها.",
-    megaImporting:(d,n)=>`جارٍ إضافة المستودعات… ${d}/${n}`,megaDone:(a,n,f)=>`اتضاف ${a} من ${n} مستودع${f?` (${f} مقدرناش نوصلهم)`:""}`,
-    megaFail:"مقدرناش نحمّل قائمة المستودعات. راجع الاتصال وحاول تاني.",
-    moreExt:(n)=>`+${n} كمان — ابحث للتصفية`,
-    starterPack:"حزمة البلاجنز الأساسية",starterPackBody:"ميفو بيضيف لوحده حزمة مستودعات معروفة في الخلفية (عرب أنمي الأول، وبعده كرتون عربي وكتالوجات إنجليزي وفرنساوي وألماني وإيطالي كبيرة). شيل أي مستودع وهيفضل متشال.",
-    refreshRepos:"تحديث المستودعات",reposRefreshing:"بنحدّث المستودعات…",reposRefreshed:(n)=>`اتحدثت المستودعات — ${n} إضافة`,
-    extSummary:(p,r,e)=>`${p} إضافة · ${r} مستودع · ${e} مفعّلة`,
-    compatSummary:(r,g,u,d)=>`${r} توصلها على الكمبيوتر (أصلية أو موقع معروف) · ${g} موقع متخمّن · ${u} غير متاحة على الكمبيوتر · ${d} متعلم عليها واقفة`,
-    showAllExt:(n)=>`اعرض الكل (${n})`,showLess:"اعرض أقل",
-    server:(n)=>`سيرفر ${n}`,servers:"سيرفرات التشغيل",
-    serversBody:"السيرفرات المدمجة اللي تحت دي بتشغّل أفلام ومسلسلات وأنمي فعليًا لما تدوس تشغيل. إضافات المستودعات اللي تحتها إضافات أندرويد: كودها مبيشتغلش على الكمبيوتر، فالتشغيل بيجرّب كل إضافة مفعّلة بمحرك الكمبيوتر (بيبحث في موقعها أصلًا) وقائمة المصادر بتوضّح حالة كل إضافة.",
-    embedNote:"الفيديو بيستخرج لمشغل ميفو",directNote:"بث مباشر · مشغل ميفو",
-    serverDesc:"سيرفر تشغيل فوري للأفلام والمسلسلات والأنمي.",
-    account:"الحساب",accountSub:"سجّل دخول بجوجل: بروفايلك وقوائمك وهيستوريك وتقدمك بيتحفظوا على حسابك.",syncNow:"زامن دلوقتي",syncing:"بنزامن مع جوجل…",syncedOk:"اتزامن مع جوجل",syncFail:"فشلت مزامنة جوجل",syncNeedConsent:"جوجل محتاج إذن إضافي عشان يحفظ قوائمك — دوس إعادة ربط جوجل ووافق على بيانات درايف الخاصة بالتطبيق.",syncApiOff:"Google Drive API لسه مش مفعّلة للمشروع ده (Google Cloud Console ← APIs ← فعّل Google Drive API).",syncLast:(d)=>`آخر مزامنة ${d}`,syncNever:"لسه مفيش مزامنة — دوس زامن دلوقتي.",syncBody:"القوائم والمفضلة والمشاهدات والهيستوري والتقدم والعلامات والحالات، محفوظة في ملف مخفي في درايف بتاعك.",
-    signInGoogle:"تسجيل الدخول بجوجل",signOut:"تسجيل الخروج",reconnectGoogle:"إعادة ربط جوجل",reconnectGoogleBody:"جدّد إذن جوجل عشان قوائمك تتزامن على درايف، من غير تسجيل خروج.",signingIn:"مستني تسجيل دخول جوجل في المتصفح…",
-    signedInAs:"مسجل دخول بجوجل",signedOut:"تم تسجيل الخروج",signInFail:"فشل تسجيل دخول جوجل",
-    googleClientId:"معرّف عميل جوجل (Client ID)",googleClientSecret:"سر عميل جوجل (اختياري)",
-    googleSetup:"إعداد مرة واحدة: اعمل OAuth client من نوع Desktop app في Google Cloud Console، وبعدين الصق الـClient ID هنا. السر مطلوب بس لو جوجل طلبته.",
-    googleConsole:"فتح Google Cloud Console",googleSaveFirst:"احفظ الـClient ID الأول، وبعدين سجّل دخول.",
-        googleProfile:"ملف جوجل",
-    gWizTitle:"إعداد تسجيل دخول جوجل (مرة واحدة، 3 خطوات)",
-    gStep1:"الخطوة 1 — اعمل مشروع",gStep1Body:"افتح Google Cloud، سمّي المشروع Mivo، واعمله.",gStep1Btn:"إنشاء مشروع",
-    gStep2:"الخطوة 2 — اسمح بتسجيل الدخول",gStep2Body:"شاشة موافقة OAuth: اختار External، املأ اسم التطبيق وإيميلك، وبعدين ضيف إيميلك كـTest user.",gStep2Btn:"فتح شاشة الموافقة",
-    gStep3:"الخطوة 3 — اعمل المفتاح",gStep3Body:"Create credentials ← OAuth client ID ← Desktop app. وبعدين نزّل ملف JSON اللي جوجل هيديهولك.",gStep3Btn:"إنشاء OAuth client",
-    gPasteJson:"الصق ملف JSON اللي نزّلته هنا",gPasteJsonHelp:"الأسهل: افتح ملف client_secret اللي نزّلته من جوجل، انسخ كل اللي فيه، والصقه هنا. ميفو هيملأ الـID والسر لوحده. وتقدر كمان تسحب الملف وترميه في المربع ده.",
-    gImport:"استيراد",gImported:"اتستورد مفتاح جوجل — دلوقتي دوس تسجيل الدخول بجوجل.",gImportFail:"ده مش شكله ملف Google client JSON. الصق محتوى الملف كله.",
-    gOrManual:"أو الصق الـClient ID يدويًا:",
-    gAdvanced:"إعدادات متقدمة",gAdvancedBody:"استخدم OAuth client بتاعك بدل المدمج في التطبيق.",
-    loadingMore:"جارٍ تحميل عناوين أكتر…",endCatalog:"وصلت لنهاية الكتالوج ده.",
-    more:"المزيد",findingBest:"جارٍ البحث عن أفضل جودة…",findingProgress:(sec,n,f)=>`${sec} ث · فحصنا ${n} مصدر${f?` · لقينا ${f}`:""}`,diagAttempts:(a,m)=>`محاولة ${a}/${m}`,switchingServer:"جارٍ التحويل لسيرفر تاني…",nextServer:"السيرفر التالي",
-    audioSubs:"الصوت والترجمة والجودة",audio:"الصوت / الدبلجة",subtitles:"الترجمة",quality:"الجودة",qualityInStream:"نفس البث",qualitySearching:"بندوّر على جودات تانية…",qualityOnly:"دي الجودة الوحيدة اللي لقيناها لحد دلوقتي",dubOriginal:"الصوت الأصلي",dubArabic:"دبلجة عربي",dubEnglish:"دبلجة إنجليزي",
-    subOff:"إيقاف",subArabic:"عربي",subEnglish:"إنجليزي",subSearch:"ابحث عن ترجمة على النت",subNone:"لا توجد ترجمة على النت للعنوان ده.",
-    subLoaded:"اتحمّلت الترجمة",subFail:"مقدرناش نحمّل الترجمة.",noDubSource:"ملقيناش مصدر بالدبلجة دي؛ هنكمل بالصوت الحالي.",
-    serversCount:(n)=>`${n} سيرفر`,onlyOriginal:"الصوت الأصلي بس هو اللي لقيناه للعمل ده.",
-    searchingDub:"بندور على الدبلجة دي… هنبدل تلقائيًا أول ما نلاقيها.",searchingDubAll:"بندور في كل السيرفرات على دبلجة بكل اللغات…",searchDubbingBtn:"دور في كل السيرفرات على دبلجة",
-    readyChecking:"بندور في المصادر…",readyReady:"جاهز للتشغيل",readyNone:"لسه ملقيناش بث",readyVerifying:"بنتأكد من بث…",readyUnverified:(n)=>`لقينا ${n} بث — دوس تشغيل وهنحاول بيهم`,readyStreams:(n)=>`${n} بث`,readyBest:(q)=>`أفضل جودة ${q}p`,readyFor:(l)=>`لـ ${l}`,readySubsChecking:"بندور على ترجمة…",readySubsNone:"لسه ملقيناش ترجمة",egyptianMovies:"أفلام مصرية",egyptianSeries:"مسلسلات مصرية",dubbingLabel:"الدبلجة",dubChecking:"بندور…",dubOnlyOriginal:"الصوت الأصلي بس اللي اتلقى",dubAvailable:"متاحة",
-    dubPickHint:"اختار أي دبلجة — Mivo هيدور عليها في كل السيرفرات والبلجنز ويبدل تلقائيًا.",dubSearchTag:"بحث",dubFoundTag:(n)=>`${n} سيرفر`,
-    dlAskTitle:"تنزيل — اختار الجودة",dlAskSeason:(n)=>`تنزيل الموسم — ${n} حلقة`,dlQuality:"الجودة",dlSize:"الحجم",dlSizeApprox:"تقريبًا",dlSizeUnknown:"الحجم غير معروف",dlPerEp:"للحلقة",dlTotal:"الإجمالي",dlEpisodesN:(n)=>`${n} حلقة`,dlAlreadyN:(n)=>`${n} متنزلة بالفعل`,dlStart:"ابدأ التنزيل",dlStartSeason:(n)=>`نزّل ${n} حلقة`,dlProbing:"بنتأكد من الأحجام…",dlBest:"أفضل جودة متاحة",dlSeasonBtn:"تنزيل الموسم",dlQueuedSeason:(n)=>`اتحطت ${n} حلقة في قائمة التنزيل`,dlNoQuality:"لسه ملقيناش جودة قابلة للتنزيل — البحث في السيرفرات لسه شغال.",
-    subKey:"مفتاح OpenSubtitles API",subKeyHelp:"اختياري. الترجمة العربي شغالة من غير مفتاح؛ مفتاح OpenSubtitles المجاني احتياطي بس.",
-    subNeedKey:"ضيف مفتاح OpenSubtitles في الإعدادات ← التشغيل الأول.",
-    fullscreen:"ملء الشاشة",fullscreenOnPlay:"ملء الشاشة عند بدء التشغيل",fullscreenOnPlayBody:"النافذة بتبقى ملء الشاشة تلقائيًا لما تدوس تشغيل.",
-    embedSubsNote:"الصوت والترجمة من مشغل ميفو.",allSourcesFailed:"كل السيرفرات فشلت للعنوان ده.",notReleasedYet:(d)=>`الحلقة دي لسه منزلتش — هتنزل ${d}.`,
-    srcSummary:(tried,total,found,noDom)=>`اتجرّب ${tried} من ${total} مصدر · ${found} لقوا روابط${noDom?` · ${noDom} من غير موقع معروف`:""}`,
-    srcStillSearching:"لسه بندور في الباقي في الخلفية — الروابط الجديدة هتظهر هنا.",
-    stQueued:"في الانتظار",stSearching:"جارٍ البحث…",stFound:(n)=>`لقى ${n} رابط`,stNoResults:"مفيش نتيجة للعنوان ده",stNoLinks:"لقى العمل — لسه مفيش سيرفر قابل للتشغيل",stFailed:"الموقع مردّش",stNoDomain:"مفيش دومين معروف للموقع",stGuessed:"دومين متخمّن",stResting:"مريّح — مردّش آخر مرة",stDeferred:"اتخطى المرة دي — موقع متخمّن",srcDead:(f,r,d,n,x)=>[f?`${f} مردّوش`:"",r?`${r} مريّحين`:"",d?`${d} موقع متخمّن اتخطى`:"",n?`${n} من غير موقع معروف`:"",x?`${x} مفيش نتيجة`:""].filter(Boolean).join(" · "),stReady:"جاهز للتشغيل",subAuto:"الترجمة العربي بتتحمّل تلقائيًا لو متاحة.",subSearching:"بندور على ترجمة…",currentState:"الحالي",
-    skipIntro:"تخطي المقدمة",skipRecap:"تخطي الملخص",skipEnding:"تخطي النهاية",skipIntroSet:"تخطي المقدمة / الملخص",skipIntroBody:"إظهار زرار تخطي بس وقت المقدمة أو الملخص أو النهاية الحقيقية (توقيتات AniSkip الدقيقة للأنمي). عمره ما بيظهر على مشهد عادي.",
-    autoplayNext:"تشغيل الحلقة التالية تلقائيًا",autoplayNextBody:"إظهار عدّ تنازلي في نهاية الحلقة وبدء الحلقة اللي بعدها تلقائيًا.",
-    nextEpIn:(n)=>`الحلقة التالية خلال ${n}`,playNow:"شغّل دلوقتي",nextEpisode:"الحلقة التالية",prevEpisode:"الحلقة السابقة",resumedAt:(x)=>`كملنا من ${x}`,timeLeft:(x)=>`باقي ${x}`,
-    subStyle:"مظهر الترجمة",subSize:"الحجم",subColor:"اللون",subBg:"الخلفية",subPos:"الموضع",subDelay:"التأخير",subPreview:"الترجمة هتظهر بالشكل ده أثناء المشاهدة.",
-    speed:"السرعة",playbackSpeed:"سرعة التشغيل",pip:"صورة داخل صورة",expand:"تكبير",
-    bookmarkScene:"حفظ المشهد",bookmarks:"مشاهد محفوظة",bookmarkNote:"ملاحظة (اختياري)",bookmarkNotePh:"ليه اللحظة دي؟",bookmarkSaved:"اتحفظ المشهد",bookmarkDeleted:"اتحذف المشهد المحفوظ",
-    bmEmpty:"لا توجد مشاهد محفوظة بعد",bmEmptyBody:"دوس زرار الحفظ في المشغل عشان تحفظ لحظة وترجعلها في أي وقت.",
-    kBookmark:"حفظ المشهد",kSkip:"تخطي المقدمة / الملخص",kNextEp:"الحلقة التالية",kPrevEp:"الحلقة السابقة",kSpeed:"سرعة التشغيل",kPip:"صورة داخل صورة",kVolume:"الصوت",
-    pipUnavailable:"صورة داخل صورة مش متاحة للبث ده.",skipPointSaved:"اتحفظت نقطة تخطي المقدمة للمسلسل ده",
-    taste:"بصمة ذوقك",tasteDna:"بصمة ذوقك",tasteSub:"ذوقك في المشاهدة، محسوب على الجهاز ده من اللي بتشاهده وبتخلصه وبتحفظه فعلًا.",
-    topPicks:"أفضل اختيارات ليك",topPicksSub:"مرتبة حسب ميولك للأنواع والعصور والبلاد وطاقم التمثيل.",
-    becauseWatched:(title)=>`لأنك شاهدت ${title}`,myList:"قائمتي",matchPct:(n)=>`تطابق ${n}%`,
-    yourArchetype:"شخصية ذوقك",basedOn:(n)=>`بناءً على ${n} عنوان شاهدته أو حفظته`,
-    archetypeBody:"وصف لنمط مشاهدتك — وبيتغير كل ما تشاهد أكتر.",
-    tasteEmpty:"لسه مفيش بصمة ذوق",tasteEmptyBody:"شاهد أو خلّص أو احفظ كام عنوان وبصمة ذوقك هتتحسب منهم. مفيش حاجة هنا متخمّنة.",
-    hoursWatched:"ساعات المشاهدة",titlesWatched:"عناوين",episodesWatched:"حلقات",completionRate:"نسبة الإكمال",
-    completionNote:"هتظهر كل ما تخلّص عناوين في مشغل ميفو.",dayStreak:"أيام متتالية",
-    genreAffinity:"ميولك للأنواع",topEras:"عصورك المفضلة",topCountries:"أكتر بلاد تشاهدها",topCast:"وجوه بترجعلها",
-    recentActivity:"نشاطك الأخير",noDataYet:"لسه مفيش بيانات كفاية.",estimateNote:"بيشمل تقديرات من مدة العمل للجلسات اللي ملهاش موضع مسجل.",
-    estimated:"تقديري",wrapped:"ملخص سينماك",wrappedSub:"شهرك في الأفلام والمسلسلات، من سجل مشاهدتك الحقيقي.",
-    wrappedEmpty:"لسه مشاهدتش حاجة الشهر ده",wrappedEmptyBody:"العناوين اللي تشاهدها الشهر ده هتبني تقرير ملخص سينماك هنا.",
-    favoriteGenre:"النوع المفضل",favoriteGenres:"الأنواع المفضلة",topTitle:"أهم عنوان",topTitlesEnjoyed:"أكتر عناوين استمتعت بيها",
-    mostWatchedDay:"أكتر يوم مشاهدة",favoriteTime:"وقتك المفضل",morning:"الصبح",afternoon:"بعد الضهر",evening:"بالليل",night:"آخر الليل",
-    copySummary:"نسخ الملخص",copied:"اتنسخ الملخص",copyFail:"مقدرناش ننسخ الملخص",downloadPng:"تنزيل PNG",pngSaved:"اتحفظت بطاقة الملخص كصورة PNG",
-    prevMonth:"الشهر اللي فات",nextMonth:"الشهر اللي جاي",sessionsCount:(n)=>`${n} جلسة`,bookmarksCount:(n)=>`${n} مشهد محفوظ`,
-    wrappedCardTitle:"شهرك لحد دلوقتي",wrappedCardBody:(h,n)=>`${h} ساعة في ${n} عنوان الشهر ده. شوف تقرير ملخص سينماك كامل.`,
-    viewWrapped:"شوف الملخص",
-    archAnime:"رحّالة الأنمي",archThrill:"صياد إثارة نص الليل",archAction:"مستكشف الأدرينالين",
-    archDrama:"راوي القصص المؤثرة",archComedy:"صانع البهجة",archWorlds:"باني العوالم",
-    archCrime:"حلّال القضايا",archCurious:"عقل فضولي",archClassic:"عاشق الكلاسيكيات",
-    archBinge:"عاشق المسلسلات",archEclectic:"مستكشف متنوع الذوق",
-    secGeneral:"عام",secAppearance:"المظهر",seasons:"المواسم",openSeason:"افتح الموسم",backToSeries:"رجوع للمسلسل",seasonOfSeries:(n,title)=>`الموسم ${n} من ${title}`,specialsOfSeries:(title)=>`حلقات خاصة من ${title}`,partOfSeries:"جزء من المسلسل ده — مش عمل منفصل",derivedSeason:"عمل مشتق",sequelToSeason:(n)=>`تكملة للموسم ${n}`,originalSeason:"العمل الأصلي",seasonTrailer:"تريلر الموسم",watchedOf:(a,b)=>`شوفت ${a} من ${b}`,relatedWorks:"أعمال مرتبطة / مشتقة من",relatedWorksBody:"الأجزاء التالية والأعمال المشتقة والسبين أوف أعمال مستقلة ليها صفحاتها — عمرها ما تبقى مواسم من المسلسل ده.",loadingRelated:"جاري تحميل الأعمال المرتبطة…",independentWork:"عمل مستقل",relGroupMainline:"القصة الرئيسية",relGroupSpinoff:"سبين أوف وقصص جانبية",sideStoriesRow:"قصص جانبية من مكتبتك",sideStoriesSub:"سبين أوف وقصص جانبية لأعمال شوفتها",relGroupDerived:"أعمال مشتقة ومقتبسة",relGroupVersions:"نسخ بديلة وأعمال أخرى",derivedFrom:(title)=>`مشتق من ${title}`,relWorksCount:(n)=>`${n} عمل مرتبط`,relSequel:"جزء تالي",relPrequel:"جزء سابق",relSpinOff:"سبين أوف",relSideStory:"قصة جانبية",relParent:"المسلسل الأصلي",relAlternative:"نسخة بديلة",relSummary:"ملخص",relAdaptation:"اقتباس",relSource:"المادة الأصلية",relCharacter:"شخصيات مشتركة",relOther:"عمل مرتبط",relPartOf:"جزء من السلسلة",relFollows:"بيكمل بعد",relFollowedBy:"بيتكمل في",relBasedOn:"مبني على",relDerivative:"عمل مشتق",relInspiredBy:"مستوحى من",secPlayback:"التشغيل",secPlayer:"المشغل",secDownloads:"التنزيلات",secKeyboard:"لوحة المفاتيح والتحكم",secLibrary:"المكتبة والبيانات",secNetwork:"الشبكة والمصادر",secNotifications:"الإشعارات",secPrivacy:"الخصوصية والأمان",secAdvanced:"متقدم",secAbout:"حول",
-    setSearchPh:"ابحث في الإعدادات…",setNoMatch:"مفيش إعدادات مطابقة لبحثك.",restoreDefaults:"استعادة الافتراضي",restoreQ:"نرجّع القسم ده للافتراضي؟",restoreBody:"إعدادات القسم ده بس هترجع لقيمها الافتراضية.",restored:"رجعنا الافتراضي",appliedNow:"بيتطبق فورًا",confirmNeeded:"محتاج تأكيد",
-    genSub2:"اللغة وبدء التشغيل والسلوك اليومي.",appSub:"لون التمييز والكثافة والحركة.",playerSub:"التحكم والتقديم ومظهر الترجمة.",kbSub:"الاختصارات وخطوة التقديم ويد التحكم.",libDataSub:"قائمتك وسجلك ونقاط الاستكمال والنسخ الاحتياطي.",netSub:"إزاي بندور في المصادر وأيها شغال.",notifSub:"ميفو يبلغك بإيه، ولمدة قد إيه.",privSub:"حسابك وسجلك وبياناتك على الجهاز ده.",advSub:"الكاش والتشخيص وإعادة الضبط الكاملة.",
-    sidebarCollapsed:"تنقل مدمج",sidebarCollapsedBody:"شريط تنقل علوي بالأيقونات بس، من غير اسم القسم النشط.",spoilersBody:"تمويه وصف الحلقات اللي لسه مشاهدتهاش.",
-    accent:"أيقونة التطبيق",accentBody:"اختار لون الياقوتة. بيغيّر اللوجو ولون التمييز في ميفو وأيقونة النافذة وشريط المهام أثناء التشغيل؛ أيقونة الاختصار المثبتة بتفضل قرمزية.",accentRed:"ياقوت",accentPurple:"أميثيست",accentGold:"دهبي",accentBlue:"زفير",accentGreen:"زمرد",accentCrimson:"قرمزي",accentViolet:"بنفسجي",accentTeal:"فيروزي",accentAmber:"كهرماني",accentIvory:"عاجي",
-    density:"الكثافة",densityBody:"المضغوط بيحط بوسترات أكتر على الشاشة.",densityComfortable:"مريح",densityCompact:"مضغوط",
-    themes:"الثيمات",themesBody:"ثيمات بصرية كاملة للتطبيق كله — مش مجرد لون تمييز. المعاينة بتتطبق مباشرة ومفيش حاجة بتتحفظ غير لما تأكد.",themeApply:"تطبيق",themePreview:"معاينة",themeApplied:"اتطبق الثيم",themePreviewing:"معاينة",themeCancel:"إلغاء",themeReset:"تصفير التخصيصات",themeRestore:"رجوع لـ Obsidian",themeDark:"داكن",themeLight:"فاتح",themeCustomName:"ثيم مخصص",themeImport:"استيراد ثيم",themeExport:"تصدير الثيم الحالي",themeImported:"اتستورد الثيم واتطبق",themeImportFail:"ملف الثيم ده مش صالح — مفيش حاجة اتغيرت.",themeRadius:"استدارة الحواف",themeRadiusTheme:"افتراضي الثيم",themeRadiusSharp:"حادة",themeRadiusRound:"مدوّرة",themeFont:"خط العناوين",themeFontTheme:"افتراضي الثيم",themeScale:"حجم النص",themeAnim:"سرعة الأنيميشن",themeAnimCalm:"هادية",themeAnimSnappy:"سريعة",themeBg:"قوة الخلفية",themeBgSofter:"أفتح",themeBgDeeper:"أعمق",themeContrast:"تباين الأسطح",themeContrastHigh:"عالي",themeAccentNote:"اختيار لون ياقوتة بيغطي على لون تمييز الثيم لحد ما تصفّر التخصيصات.",
-    reducedMotion:"تقليل الحركة",reducedMotionBody:"بيهدّي الأنيميشن ويوقف تدوير واجهة الرئيسية.",gpuAccel:"تسريع كرت الشاشة",gpuAccelBody:"استخدم كرت الشاشة في العرض والفيديو. مقفول افتراضيًا لثبات الأجهزة القديمة؛ شغّله بس لو التشغيل تقيل. بيطبق بعد إعادة تشغيل Mivo.",gpuRestart:"اتحفظ إعداد كرت الشاشة — أعد تشغيل Mivo عشان يطبق.",gpuFallback:"تسريع كرت الشاشة مبدأش بأمان، فميفو رجع للعرض البرمجي.",rmAuto:"حسب النظام",rmOn:"تشغيل",rmOff:"إيقاف",
-    spotlightRotate:"تدوير واجهة الرئيسية",spotlightRotateBody:"بدّل العناوين المميزة في الرئيسية تلقائيًا.",
-    episodeOpen:"طريقة فتح الحلقة",episodeOpenBody:"الحلقات والأفلام بتتفتح إزاي. السينمائي هو المشغل المخصص (وبيتبع «ملء الشاشة عند بدء التشغيل»)، وصفحة المشاهدة بتحط المشغل جنب قائمة الحلقات والأعمال المشابهة، وملء الشاشة بيفتح ملء شاشة دايمًا.",
-    modeCinematic:"سينمائي",modeWatch:"صفحة المشاهدة",modeFullscreen:"ملء الشاشة",nowPlaying:"بيتشغّل دلوقتي",
-    rememberMode:"تذكّر آخر وضع تشغيل",rememberModeBody:"تبديل الوضع من المشغل بيحدّث طريقة الفتح اللي فوق للمرة الجاية.",
-    audio8d:"صوت 8D",audio8dBody:"صوت محيطي دوّار مع صدى خفيف، أحسن بسماعات. بيشتغل في مشغل ميفو.",audio8dIntensity:"قوة 8D",audio8dOn:"صوت 8D شغال",audio8dOff:"صوت 8D مقفول",audio8dEmbed:"8D محتاج بث مباشر في مشغل ميفو.",audio8dNext:"8D هيتطبق من التشغيل الجاي للعنوان ده.",
-    defVolume:"مستوى الصوت الافتراضي",rememberVolume:"تذكّر مستوى الصوت",rememberVolumeBody:"تغيير الصوت في المشغل يبقى هو الافتراضي الجديد.",
-    seekStep:"خطوة التقديم",seekStepBody:"أزرار التقديم والأسهم والنقر المزدوج ويد التحكم بيقفزوا قد إيه.",secondsUnit:(n)=>`${n} ث`,volumeStep:"خطوة الصوت",controlsHide:"إخفاء التحكم بعد",controlsHideBody:"ثواني سكون الماوس قبل ما تحكم المشغل يختفي.",doubleClickSeek:"نقر مزدوج للتقديم",doubleClickSeekBody:"نقر مزدوج على يمين أو شمال الفيديو للقفز؛ النص لملء الشاشة. مقفول: النقر المزدوج دايمًا ملء شاشة.",
-    downloadQuality:"جودة التنزيل",downloadQualityBody:"أعلى جودة مسموحة للتنزيل لما يكون فيه أكتر من اختيار.",dlFolderQ:"نغيّر مجلد التنزيلات؟",dlFolderQBody:"التنزيلات الجديدة هتتحفظ في المجلد الجديد. التنزيلات الحالية هتفضل مكانها.",
-    gamepad:"تحكم يد اللعب",gamepadBody:"في المشغل: A تشغيل/إيقاف، B رجوع، LB/RB أو الأسهم للتقديم، Y ملء شاشة، والعصيان للتقديم والصوت.",gamepadConnected:(n)=>`يد تحكم متصلة: ${n}`,
-    historyEnabled:"حفظ سجل المشاهدة",historyEnabledBody:"العناوين اللي تشغلها بتتضاف للسجل واستكمال المشاهدة.",resumeEnabled:"تذكّر نقاط الاستكمال",resumeEnabledBody:"حفظ موضعك بالظبط عشان تكمل من حيث وقفت.",historyLimit:"حجم السجل",historyLimitBody:"عدد عناصر السجل اللي نحتفظ بيها.",
-    exportData:"تصدير المكتبة والسجل",exportDataBody:"احفظ قائمتي والمفضلة والسجل والمشاهد المحفوظة ونقاط الاستكمال في ملف JSON.",exportBtn:"تصدير",importData:"استيراد المكتبة والسجل",importDataBody:"ادمج ملف JSON اتصدّر قبل كده في بيانات الجهاز ده.",importBtn:"استيراد",importDone:(n)=>`استوردنا ${n} عنصر`,importFail:"الملف ده مش تصدير ميفو صالح.",dataCounts:(a,b,c)=>`${a} في قائمتي · ${b} مفضلة · ${c} في السجل`,
-    clearLibrary:"مسح قائمتي والمفضلة",clearLibraryBody:"بيشيل العناوين المحفوظة بس — السجل والتنزيلات بيفضلوا.",clearLibraryQ:"نمسح قائمتي والمفضلة؟",libraryCleared:"اتمسحت المكتبة",
-    sourceTimeout:"مهلة المصدر",sourceTimeoutBody:"كل مصدر يستنى قد إيه قبل ما ميفو يكمل. الأطول بيلاقي أكتر بس أبطأ.",prefetchSources:"بحث مسبق في المصادر",prefetchSourcesBody:"ابدأ البحث في المصادر لما تفتح عنوان، عشان التشغيل يبقى أسرع.",
-    embedServers:"السيرفرات المدمجة",embedServersBody:"سيرفرات عامة بيستخرج منها الفيديو لمشغل ميفو. مشغلها هي عمره ما بيظهر.",openExtensions:"افتح الإضافات",sourcesSummary:(a,b)=>`${a} من ${b} مزود مدمج مفعّل`,
-    notifyDlDone:"اكتمال التنزيل",notifyDlDoneBody:"بلغني لما تنزيل يخلص.",notifyDlFail:"فشل التنزيل",notifyDlFailBody:"بلغني لما تنزيل يفشل.",notifyNewEp:"حلقات جديدة",notifyNewEpBody:"دور في مسلسلات مكتبتك على حلقات جديدة لما ميفو يبدأ.",checkNow:"دور دلوقتي",newEpFound:(title,ep)=>`حلقة جديدة: ${title} · ${ep}`,newEpNone:"مفيش حلقات جديدة.",toastSec:"مدة الرسائل",toastSecBody:"الرسائل على الشاشة بتفضل ظاهرة قد إيه.",
-    confirmDestructive:"اسأل قبل الإجراءات الخطيرة",confirmDestructiveBody:"إظهار تأكيد قبل مسح البيانات أو حذف التنزيلات أو إعادة الضبط.",contentFilter:"فلتر المحتوى الإباحي",contentFilterBody:"يخفي الأعمال الإباحية والمصنفة للكبار صراحة والإضافات والمصادر الخاصة بها في كل مكان في Mivo. الأعمال الدرامية والإثارة العادية للكبار تفضل ظاهرة.",contentFiltered:"محجوب بفلتر المحتوى الإباحي",contentFilteredBody:"العمل ده مصنف كمحتوى للكبار. تقدر تغير الفلتر من الإعدادات ← الخصوصية والأمان.",
-    clearHistoryData:"مسح السجل ونقاط الاستكمال",clearHistoryDataBody:"بيشيل السجل ونقاط الاستكمال وسجل الجلسات والمشاهد المحفوظة ونقاط التخطي المتعلمة.",clearDataQ:"نمسح البيانات دي؟",dataCleared:"اتمسحت البيانات",
-    cacheSize:"الكاش المحلي",cacheSizeBody:"نتائج المصادر والسيرفرات المتذكرة المحفوظة على الجهاز ده.",clearCache:"مسح الكاش",cacheCleared:"اتمسح الكاش",
-    candidateCache:"تخزين نتائج المصادر",candidateCacheBody:"إعادة استخدام الروابط اللي لقيناها لمدة ساعتين عشان إعادة التشغيل تبقى فورية.",rememberSourceSet:"تذكّر السيرفر الشغال",rememberSourceBody:"فضّل السيرفر اللي شغّل العنوان آخر مرة.",
-    logs:"سجل التشخيص",logsBody:"أحداث التطبيق الأخيرة على الجهاز ده، لاستكشاف المشاكل.",copyLogs:"نسخ السجل",logsCopied:"اتنسخ السجل",
-    exportSettings:"تصدير الإعدادات",exportSettingsBody:"احفظ إعداداتك JSON. مفاتيح API وأسرار جوجل مش بتتضمن.",importSettings:"استيراد الإعدادات",importSettingsBody:"طبّق إعدادات من ملف JSON اتصدّر قبل كده.",settingsImported:"استوردنا الإعدادات",
-    resetAll:"إعادة ضبط كل الإعدادات",resetAllBody:"كل الأقسام بترجع للافتراضي. المكتبة والسجل والتنزيلات مش بيتلمسوا.",resetAllQ:"نعيد ضبط كل الإعدادات؟",
-    configVersion:"صيغة الإعدادات",configPath:"ملف الإعدادات",localOnly:"محفوظ على الجهاز ده بس",
-    saveChanges:"حفظ التغييرات",discard:"تجاهل",unsaved:"تغييرات غير محفوظة",
-    updates:"التحديثات",updatesBody:"دور في GitHub على نسخة أحدث من ميفو للكمبيوتر.",checkUpdates:"دور على تحديث",checkingUpdates:"بندور على تحديث…",
-    upToDate:(v)=>`إنت على أحدث نسخة (${v}).`,updateAvailable:(v)=>`النسخة ${v} متاحة.`,
-    downloadUpdate:"نزّل التحديث",openBuildPage:"افتح صفحة التنزيل",updateFail:"مقدرناش ندور على تحديث. راجع الاتصال وحاول تاني.",
-    autoUpdates:"دور على تحديثات تلقائيًا",autoUpdatesBody:"عند الفتح، ميفو بيدور في GitHub ويعرض عليك ينزّل ويثبّت النسخة الأحدث بنفسه.",
-    updatePrompt:(v)=>`نسخة ميفو ${v} متاحة. تنزّلها وتثبّتها دلوقتي؟ التطبيق هيقفل أثناء التثبيت.`,
-    updateNow:"نزّل وثبّت",updateLater:"بعدين",updateSkip:"تخطي النسخة دي",
-    updateDownloading:(v)=>`بينزّل ميفو ${v}…`,updateExtracting:"بيجهّز المثبّت…",
-    updateReady:(v)=>`ميفو ${v} اتنزّلت. تثبّت دلوقتي؟ التطبيق هيقفل والمثبّت هيفتح.`,
-    updateInstalling:(v)=>`بيثبّت ميفو ${v}… التطبيق هيعيد فتح نفسه لما يخلص.`,updateMenu:(v)=>`حدّث لـ ${v}`,
-    installNow:"ثبّت دلوقتي",updateDownloadFail:"تنزيل التحديث فشل. راجع الاتصال وحاول تاني.",updateSecurityFail:"التحديث اتوقف لأن مصدر التنزيل مش موثوق. مفيش حاجة اتثبتت.",updateIntegrityFail:"التحديث اللي اتنزّل فشل في فحص السلامة. مفيش حاجة اتثبتت.",updatePreparing:(v)=>`النسخة ${v} متاحة؛ المثبّت الموثّق لسه بيجهز.`,
-    lastChecked:(d)=>`آخر فحص ${d}`,currentVersion:(v)=>`النسخة الحالية ${v}`,
-    rails:{"Trending Movies":"أفلام رائجة","Trending Series":"مسلسلات رائجة",Anime:"أنمي","Action Movies":"أفلام أكشن","Drama Series":"مسلسلات دراما","Comedy Movies":"أفلام كوميدية","Horror Movies":"أفلام رعب","Sci-Fi Movies":"أفلام خيال علمي","Thriller Movies":"أفلام إثارة","Romance Movies":"أفلام رومانسية","Animation Movies":"أفلام رسوم متحركة","Comedy Series":"مسلسلات كوميدية","Crime Movies":"أفلام جريمة","Adventure Movies":"أفلام مغامرات","Family Movies":"أفلام عائلية","Crime Series":"مسلسلات جريمة","Horror Series":"مسلسلات رعب","Sci-Fi Series":"مسلسلات خيال علمي","Romance Series":"مسلسلات رومانسية","Thriller Series":"مسلسلات إثارة"},
-  },
-};
-
 // Built-in Google OAuth client (installed-app type; its secret is not
 // confidential). A user override in Settings -> Account -> Advanced wins.
 const DEFAULT_GOOGLE_CLIENT_ID = ["22374883", "6998-0sn", "tji69fmj", "v46eevtl", "bnaqnfvq", "m8tpp.ap", "ps.googl", "eusercon", "tent.com"].join("");
@@ -845,10 +496,6 @@ const DEFAULT_GOOGLE_CLIENT_SECRET = ["GOCSPX-J", "AFkMjwGg", "3UrtbsvL", "FYFdt
 // Extra interface languages: core chrome/navigation/player strings.
 // Anything not translated here falls back to English in t() — never
 // a raw key. Arabic stays the only RTL language.
-STR.fr = { home:"Accueil",discover:"Découvrir",movies:"Films",tv:"Séries",anime:"Anime",animation:"Animation",library:"Bibliothèque",history:"Historique",downloads:"Téléchargements",extensions:"Extensions",settings:"Réglages",guest:"Invité",localProfile:"Profil local",profile:"Profil",searchPh:"Rechercher films, séries, anime…",featured:"À la une",watchNow:"Regarder",moreDetails:"Plus de détails",addLib:"Ajouter à la bibliothèque",inLib:"Dans la bibliothèque",seeAll:"Tout voir",trending:"Tendances",popMovies:"Films populaires",popTv:"Séries populaires",animeColl:"Collection anime",recent:"Ajouts récents",recommended:"Recommandé pour vous",contWatch:"Continuer à regarder",back:"Retour",play:"Lecture",watchTrailer:"Bande-annonce",playTrailer:"Lire la bande-annonce",favorite:"Favori",myList:"Ma liste",watchlist:"À regarder",favorites:"Favoris",overview:"Aperçu",details:"Détails",episodes:"Épisodes",season:(n)=>n===0?"Spéciaux":`Saison ${n}`,episodeN:(n)=>`Épisode ${n}`,movie:"Film",series:"Série",download:"Télécharger",cancel:"Annuler",retry:"Réessayer",loading:"Chargement…",audioSubs:"Audio et sous-titres",audio:"Audio / Doublage",subtitles:"Sous-titres",dubOriginal:"Audio original",subOff:"Désactivé",readyChecking:"Vérification des sources…",readyReady:"Prêt à lire",readyNone:"Aucun flux pour l'instant",readyStreams:(n)=>`${n} flux`,readyBest:(q)=>`meilleur ${q}p`,readyFor:(l)=>`Pour ${l}`,egyptianMovies:"Films égyptiens",egyptianSeries:"Séries égyptiennes",dubbingLabel:"Doublage",dubChecking:"vérification…",dubOnlyOriginal:"audio original uniquement",dubAvailable:"disponible",nextServer:"Serveur suivant",sources:"Sources",skipIntro:"Passer l'intro",skipRecap:"Passer le résumé",skipEnding:"Passer le générique",ifaceLang:"Langue de l'interface",ifaceLangBody:"L'arabe passe toute l'interface de droite à gauche.",general:"Général",playback:"Lecture",language:"Langue",about:"À propos",moreLike:"Titres similaires",castCrew:"Personnages et casting",trailersExtras:"Bandes-annonces et bonus",watchedList:"Vu",markWatched:"Marquer comme vu",notInterested:"Pas intéressé",resume:"Reprendre",remove:"Retirer",all:"Tout",genre:"Genre",anyYear:"Toute année",anyRating:"Toute note",mostPop:"Plus populaires",topRated:"Mieux notés",newest:"Plus récents",reset:"Réinitialiser",titles:(n)=>`${n} titre${n===1?"":"s"}`,noMatch:"Aucun titre ne correspond",clearFilters:"Effacer les filtres",rails:{} };
-STR.es = { home:"Inicio",discover:"Descubrir",movies:"Películas",tv:"Series",anime:"Anime",animation:"Animación",library:"Biblioteca",history:"Historial",downloads:"Descargas",extensions:"Extensiones",settings:"Ajustes",guest:"Invitado",localProfile:"Perfil local",profile:"Perfil",searchPh:"Buscar películas, series, anime…",featured:"Destacado",watchNow:"Ver ahora",moreDetails:"Más detalles",addLib:"Añadir a la biblioteca",inLib:"En la biblioteca",seeAll:"Ver todo",trending:"Tendencias",popMovies:"Películas populares",popTv:"Series populares",animeColl:"Colección de anime",recent:"Añadido recientemente",recommended:"Recomendado para ti",contWatch:"Seguir viendo",back:"Atrás",play:"Reproducir",watchTrailer:"Ver tráiler",playTrailer:"Reproducir tráiler",favorite:"Favorito",myList:"Mi lista",watchlist:"Por ver",favorites:"Favoritos",overview:"Resumen",details:"Detalles",episodes:"Episodios",season:(n)=>n===0?"Especiales":`Temporada ${n}`,episodeN:(n)=>`Episodio ${n}`,movie:"Película",series:"Serie",download:"Descargar",cancel:"Cancelar",retry:"Reintentar",loading:"Cargando…",audioSubs:"Audio y subtítulos",audio:"Audio / Doblaje",subtitles:"Subtítulos",dubOriginal:"Audio original",subOff:"Desactivado",readyChecking:"Comprobando fuentes…",readyReady:"Listo para reproducir",readyNone:"Aún no hay transmisión",readyStreams:(n)=>`${n} transmisión${n===1?"":"es"}`,readyBest:(q)=>`mejor ${q}p`,readyFor:(l)=>`Para ${l}`,egyptianMovies:"Películas egipcias",egyptianSeries:"Series egipcias",dubbingLabel:"Doblaje",dubChecking:"comprobando…",dubOnlyOriginal:"solo audio original",dubAvailable:"disponible",nextServer:"Servidor siguiente",sources:"Fuentes",skipIntro:"Saltar intro",skipRecap:"Saltar resumen",skipEnding:"Saltar final",ifaceLang:"Idioma de la interfaz",ifaceLangBody:"El árabe cambia toda la interfaz a derecha a izquierda.",general:"General",playback:"Reproducción",language:"Idioma",about:"Acerca de",moreLike:"Más como esto",castCrew:"Personajes y reparto",trailersExtras:"Tráileres y extras",watchedList:"Visto",markWatched:"Marcar como visto",notInterested:"No me interesa",resume:"Continuar",remove:"Quitar",all:"Todo",genre:"Género",anyYear:"Cualquier año",anyRating:"Cualquier nota",mostPop:"Más populares",topRated:"Mejor valorados",newest:"Más recientes",reset:"Restablecer",titles:(n)=>`${n} título${n===1?"":"s"}`,noMatch:"Ningún título coincide",clearFilters:"Borrar filtros",rails:{} };
-STR.de = { home:"Start",discover:"Entdecken",movies:"Filme",tv:"Serien",anime:"Anime",animation:"Animation",library:"Bibliothek",history:"Verlauf",downloads:"Downloads",extensions:"Erweiterungen",settings:"Einstellungen",guest:"Gast",localProfile:"Lokales Profil",profile:"Profil",searchPh:"Filme, Serien, Anime suchen…",featured:"Empfohlen",watchNow:"Jetzt ansehen",moreDetails:"Mehr Details",addLib:"Zur Bibliothek",inLib:"In der Bibliothek",seeAll:"Alle ansehen",trending:"Im Trend",popMovies:"Beliebte Filme",popTv:"Beliebte Serien",animeColl:"Anime-Sammlung",recent:"Neu hinzugefügt",recommended:"Für dich empfohlen",contWatch:"Weiter ansehen",back:"Zurück",play:"Abspielen",watchTrailer:"Trailer ansehen",playTrailer:"Trailer abspielen",favorite:"Favorit",myList:"Meine Liste",watchlist:"Merkliste",favorites:"Favoriten",overview:"Übersicht",details:"Details",episodes:"Episoden",season:(n)=>n===0?"Specials":`Staffel ${n}`,episodeN:(n)=>`Episode ${n}`,movie:"Film",series:"Serie",download:"Herunterladen",cancel:"Abbrechen",retry:"Erneut versuchen",loading:"Laden…",audioSubs:"Audio & Untertitel",audio:"Audio / Synchronisation",subtitles:"Untertitel",dubOriginal:"Originalton",subOff:"Aus",readyChecking:"Quellen werden geprüft…",readyReady:"Bereit zum Abspielen",readyNone:"Noch kein Stream gefunden",readyStreams:(n)=>`${n} Stream${n===1?"":"s"}`,readyBest:(q)=>`bestes ${q}p`,readyFor:(l)=>`Für ${l}`,egyptianMovies:"Ägyptische Filme",egyptianSeries:"Ägyptische Serien",dubbingLabel:"Synchronisation",dubChecking:"wird geprüft…",dubOnlyOriginal:"nur Originalton gefunden",dubAvailable:"verfügbar",nextServer:"Nächster Server",sources:"Quellen",skipIntro:"Intro überspringen",skipRecap:"Rückblick überspringen",skipEnding:"Abspann überspringen",ifaceLang:"Oberflächensprache",ifaceLangBody:"Arabisch stellt die ganze Oberfläche auf Rechts-nach-Links um.",general:"Allgemein",playback:"Wiedergabe",language:"Sprache",about:"Info",moreLike:"Ähnliche Titel",castCrew:"Figuren & Besetzung",trailersExtras:"Trailer & Extras",watchedList:"Gesehen",markWatched:"Als gesehen markieren",notInterested:"Nicht interessiert",resume:"Fortsetzen",remove:"Entfernen",all:"Alle",genre:"Genre",anyYear:"Jedes Jahr",anyRating:"Jede Bewertung",mostPop:"Beliebteste",topRated:"Bestbewertet",newest:"Neueste",reset:"Zurücksetzen",titles:(n)=>`${n} Titel`,noMatch:"Keine Treffer",clearFilters:"Filter löschen",rails:{} };
-STR.tr = { home:"Ana Sayfa",discover:"Keşfet",movies:"Filmler",tv:"Diziler",anime:"Anime",animation:"Animasyon",library:"Kütüphane",history:"Geçmiş",downloads:"İndirilenler",extensions:"Eklentiler",settings:"Ayarlar",guest:"Misafir",localProfile:"Yerel profil",profile:"Profil",searchPh:"Film, dizi, anime ara…",featured:"Öne Çıkan",watchNow:"Şimdi İzle",moreDetails:"Daha Fazla Ayrıntı",addLib:"Kütüphaneye Ekle",inLib:"Kütüphanede",seeAll:"Tümünü Gör",trending:"Gündemdekiler",popMovies:"Popüler Filmler",popTv:"Popüler Diziler",animeColl:"Anime Koleksiyonu",recent:"Yeni Eklenenler",recommended:"Senin İçin Önerilenler",contWatch:"İzlemeye Devam Et",back:"Geri",play:"Oynat",watchTrailer:"Fragmanı İzle",playTrailer:"Fragmanı Oynat",favorite:"Favori",myList:"Listem",watchlist:"İzleme Listesi",favorites:"Favoriler",overview:"Genel Bakış",details:"Ayrıntılar",episodes:"Bölümler",season:(n)=>n===0?"Özel Bölümler":`Sezon ${n}`,episodeN:(n)=>`Bölüm ${n}`,movie:"Film",series:"Dizi",download:"İndir",cancel:"İptal",retry:"Tekrar Dene",loading:"Yükleniyor…",audioSubs:"Ses ve Altyazı",audio:"Ses / Dublaj",subtitles:"Altyazı",dubOriginal:"Orijinal ses",subOff:"Kapalı",readyChecking:"Kaynaklar kontrol ediliyor…",readyReady:"Oynatmaya hazır",readyNone:"Henüz yayın bulunamadı",readyStreams:(n)=>`${n} yayın`,readyBest:(q)=>`en iyi ${q}p`,readyFor:(l)=>`${l} için`,egyptianMovies:"Mısır Filmleri",egyptianSeries:"Mısır Dizileri",dubbingLabel:"Dublaj",dubChecking:"kontrol ediliyor…",dubOnlyOriginal:"yalnızca orijinal ses bulundu",dubAvailable:"mevcut",nextServer:"Sonraki sunucu",sources:"Kaynaklar",skipIntro:"İntroyu Atla",skipRecap:"Özeti Atla",skipEnding:"Kapanışı Atla",ifaceLang:"Arayüz dili",ifaceLangBody:"Arapça tüm arayüzü sağdan sola yapar.",general:"Genel",playback:"Oynatma",language:"Dil",about:"Hakkında",moreLike:"Benzerleri",castCrew:"Karakterler ve Oyuncular",trailersExtras:"Fragmanlar ve Ekstralar",watchedList:"İzlendi",markWatched:"İzlendi olarak işaretle",notInterested:"İlgilenmiyorum",resume:"Devam Et",remove:"Kaldır",all:"Tümü",genre:"Tür",anyYear:"Herhangi bir yıl",anyRating:"Herhangi bir puan",mostPop:"En popüler",topRated:"En yüksek puanlı",newest:"En yeni",reset:"Sıfırla",titles:(n)=>`${n} başlık`,noMatch:"Eşleşen başlık yok",clearFilters:"Filtreleri temizle",rails:{} };
 const UI_LANGS = [["en","English"],["ar","العربية"],["fr","Français"],["es","Español"],["de","Deutsch"],["tr","Türkçe"]];
 const uiLocale = () => ({ar:"ar-EG",fr:"fr-FR",es:"es-ES",de:"de-DE",tr:"tr-TR"}[settings.lang] || "en-GB");
 
@@ -899,7 +546,9 @@ const SETTINGS_DEFAULTS = { version: 1, lang: "en", startup: "home", collapsed: 
   doubleClickSeek: true, subStyle: { size: 100, color: "#F2EEEE", bg: 72, line: -4, delay: 0 },
   smartDownloads: false, deleteWatched: false, downloadQuality: "auto", gamepad: true,
   historyEnabled: true, resumeEnabled: true, historyLimit: 100, sourceTimeoutSec: 6,
-  prefetchSources: true, streamUrl: "", osApiKey: "", notifyDownloadComplete: true,
+  prefetchSources: true, streamUrl: "", osApiKey: "", wyzieKey: "",
+  providerOrder: "reliability",
+  notifyDownloadComplete: true,
   notifyDownloadFailed: true, notifyNewEpisodes: false, toastSec: 3,
   confirmDestructive: true, contentFilter: true,
   googleClientId: "", googleClientSecret: "",
@@ -958,6 +607,15 @@ const errorDiagnostic = (kind, err) => {
     ? ORCH.formatErrorDiagnostic(kind, err)
     : `${kind}: ${err?.stack || err?.message || err}`;
   logEvent(line.split("\n")[0]);
+  // v1.8.72: the first line names the error, never the site - a null
+  // paint reached his log three times and nothing said which element.
+  // The first frame inside our own code names the file and the line.
+  try {
+    const frame = String(err?.stack || "").split("\n")
+      .map((f) => f.trim())
+      .find((f) => /main\.js|orchestrator\.js/.test(f));
+    if (frame) logEvent(`${kind}-at ${frame.slice(0, 160)}`);
+  } catch { /* diagnostics never throw */ }
   try { invoke?.("app_log", { level: "error", message: line }); }
   catch { /* best-effort */ }
 };
@@ -969,8 +627,8 @@ window.addEventListener("unhandledrejection", (e) =>
 const googleCreds = () => settings.googleClientId
   ? { clientId: settings.googleClientId, clientSecret: settings.googleClientSecret || null }
   : { clientId: DEFAULT_GOOGLE_CLIENT_ID, clientSecret: DEFAULT_GOOGLE_CLIENT_SECRET };
-const t = (k) => (STR[settings.lang] || STR.en)[k] ?? STR.en[k] ?? k;
-const railTitle = (x) => (STR[settings.lang]?.rails?.[x]) || STR.en.rails[x] || x;
+const t = (k) => window.MivoI18n.t(settings.lang, k);
+const railTitle = (x) => window.MivoI18n.railTitle(settings.lang, x);
 // Cards/details name the section the work belongs to: Anime and
 // Animation are distinct kinds, never both just "Series".
 const kindLabel = (i) => isAnime(i) ? t("anime")
@@ -1017,8 +675,14 @@ function allowedPlugin(plugin) {
   return !contentFilterOn() || !isAdultPluginItem(plugin);
 }
 function visibleCandidates(list) {
-  if (!contentFilterOn()) return [...(list || [])];
-  return (list || []).filter((c) => !(ORCH?.isAdultCandidate
+  // v1.8.59: a trailer, teaser, preview or promo is not a source for
+  // this title at all (ORCH.trailerEvidence). It never enters a pool,
+  // a source sheet or a readiness count, so it can never be the last
+  // candidate standing when Play has to fall back to something.
+  const sources = (list || []).filter((c) => !(ORCH?.trailerEvidence
+    ? ORCH.trailerEvidence(c) : false));
+  if (!contentFilterOn()) return sources;
+  return sources.filter((c) => !(ORCH?.isAdultCandidate
     ? ORCH.isAdultCandidate(c) : isAdultItem(c)));
 }
 function visibleHistory() {
@@ -1106,40 +770,15 @@ const mergeItems = (items) => {
 // Disposable caches are size-capped and dropped when oversized;
 // user-data keys are never refused (returning a default would let a
 // later save overwrite real data) — they parse once, then cache.
-const STORE_CAPS = { "mivo-home-cache": 600000, "mivo-anime-rows": 600000,
-  "mivo.candidateCache.v7": 512000, "mivo.candidateMeta.v1": 262144,
-  "mivo.workingSource.v2": 65536, "mivo.serverStats": 131072,
-  "mivo.serverMemory.v2": 262144,
-  "mivo-update-check": 65536 };
-const storeCache = new Map();
-const store = (k, d) => {
-  let raw = null;
-  try { raw = localStorage.getItem(k); } catch { return d; }
-  if (raw == null) { storeCache.delete(k); return d; }
-  const hit = storeCache.get(k);
-  if (hit && hit.raw === raw) return hit.value;
-  const cap = STORE_CAPS[k];
-  if (cap && raw.length > cap) {
-    phaseLog(`store ${k} oversized ${raw.length}B > cap ${cap}B, dropped`);
-    try { localStorage.removeItem(k); } catch { /* ignore */ }
-    storeCache.delete(k);
-    return d;
-  }
-  const t0 = performance.now();
-  try {
-    const value = JSON.parse(raw);
-    // Wrong-shape corruption (or a bad import) must not crash renders:
-    // an array store that parsed to an object (or vice versa) is junk.
-    if (Array.isArray(d) && !Array.isArray(value)) return d;
-    if (d && typeof d === "object" && !Array.isArray(d)
-        && (!value || typeof value !== "object" || Array.isArray(value))) return d;
-    storeCache.set(k, { raw, value });
-    const ms = Math.round(performance.now() - t0);
-    if (raw.length > 20000 || ms >= 5)
-      phaseLog(`store parse ${k} ${raw.length}B ${ms}ms`);
-    return value;
-  } catch { return d; }
-};
+// Storage access lives in storage.js (loaded before this file).
+const { store, safeSet } = window.MivoStorage.createStore({
+  getItem: (k) => localStorage.getItem(k),
+  setItem: (k, v) => localStorage.setItem(k, v),
+  removeItem: (k) => localStorage.removeItem(k),
+  now: () => performance.now(),
+  log: (msg) => phaseLog(msg),
+  onWriteFailed: (k) => { logEvent("storage write failed: " + k); toast(t("storageFull"), "alert"); },
+});
 // Identity-keyed id sets: list refs are stable while the raw store
 // string is unchanged, so per-card membership becomes a Set lookup.
 const idSetCache = new WeakMap();
@@ -1151,12 +790,6 @@ const idSet = (list, pick = (i) => i?.id) => {
     idSetCache.set(list, set);
   }
   return set;
-};
-// Quota-safe write for user data: returns false (and tells the user)
-// instead of throwing mid-toggle and stranding half-applied state.
-const safeSet = (key, value) => {
-  try { localStorage.setItem(key, JSON.stringify(value)); return true; }
-  catch { logEvent("storage write failed: " + key); toast(t("storageFull"), "alert"); return false; }
 };
 // Stored entries keep the card identity only (v1.8.38): the
 // full details payload (every episode, overview, still) in
@@ -1190,33 +823,14 @@ const rawHistory = () => store("mivo-history", []);
 // server/source that happened to play it. Legacy entries may carry the same
 // episode in different label formats ("S1 E1", "S1E1", "1x01") or an id with
 // extra decoration, so both parts are normalized before comparing.
-const normHistId = (id) => {
-  const s = String(id || "").trim().toLowerCase();
-  const m = s.match(/tt\d+/);
-  return m ? m[0] : s;
-};
-const normEpLabel = (label) => {
-  const s = String(label || "").trim();
-  if (!s) return "";
-  const m = s.match(/s(?:eason)?\s*(\d+)\D{0,12}e(?:pisode)?\s*(\d+)/i) || s.match(/^(\d+)\s*x\s*(\d+)$/i);
-  return m ? `S${parseInt(m[1], 10)} E${parseInt(m[2], 10)}` : s.toLowerCase();
-};
-const histKeyOf = (id, episodeLabel) => `${normHistId(id)}|${normEpLabel(episodeLabel)}`;
+// Pure identity/normalization lives in orchestrator.js (tested there);
+// these keep the call sites in this file unchanged.
+const normHistId = (id) => ORCH.normalizeHistoryId(id);
+const normEpLabel = (label) => ORCH.normalizeEpisodeLabel(label);
+const histKeyOf = (id, episodeLabel) => ORCH.historyKeyOf(id, episodeLabel);
 const histKey = (h) => histKeyOf(h?.item?.id, h?.item?.episode_label);
 function dedupeHistory(list) {
-  const valid = (Array.isArray(list) ? list : []).filter((h) => h?.item?.id);
-  const labeled = new Set(valid.filter((h) => normEpLabel(h.item.episode_label))
-    .map((h) => normHistId(h.item.id)));
-  const best = new Map();
-  for (const h of valid) {
-    const id = normHistId(h.item.id), ep = normEpLabel(h.item.episode_label);
-    // An unlabeled entry for a series we have episode entries for is a
-    // leftover from a server attempt, not a separate watch.
-    if (!ep && labeled.has(id)) continue;
-    const k = `${id}|${ep}`, prev = best.get(k);
-    if (!prev || (h.at || 0) > (prev.at || 0)) best.set(k, h);
-  }
-  return [...best.values()].sort((a, b) => (b.at || 0) - (a.at || 0));
+  return ORCH.dedupeHistory(list);
 }
 let historyCache = { raw: null, clean: [] };
 const historyList = () => {
@@ -1437,11 +1051,13 @@ const progressKey = (item, episode) => histKeyOf(item?.id, epLabelOf(episode, it
 // finished: the entry is dropped so Continue Watching moves on.
 function saveProgress(item, episode, pos, dur) {
   if (!item?.id || item.id === "__test__" || !isFinite(pos)) return;
+  const finished = ORCH.isFinishedProgress(pos, dur);
+  // Unchanged on purpose: this branch has always used the ratio alone
+  // for the watched flag, not the near-the-end rule.
   if (!settings.resumeEnabled && pos > 5) { touchWatch(item, episode, pos, dur, dur > 0 && pos / dur > 0.97); return; }
-  if (pos > 0) touchWatch(item, episode, pos, dur,
-    dur > 0 && (pos > dur - 20 || pos / dur > 0.97));
+  if (pos > 0) touchWatch(item, episode, pos, dur, finished);
   const all = { ...progressStore() }, key = progressKey(item, episode);
-  if (pos < 5 || (dur > 0 && (pos > dur - 20 || pos / dur > 0.97))) {
+  if (!ORCH.shouldStoreResume(pos, dur)) {
     if (all[key]) { delete all[key]; writeProgress(all); }
     return;
   }
@@ -1711,7 +1327,55 @@ function domainFromText(text) {
 }
 // Site domain for a plugin: icon metadata, then description/name URLs,
 // then a name-based guess (slug + .com, labelled as guessed in the UI).
+// Learned plugin sites (v1.8.4x): the host recovered from a plugin's
+// own archive, one record per internal name, bound to the plugin
+// version it was read from. Only the host is stored — never the file.
+const pluginDomainCache = () => store("mivo-plugin-domains", {});
+// v1.8.53: what a plugin has actually proven. A win is a playable
+// stream handed over by that plugin; three wins promote it out of the
+// wide pool into the head of the extension order. Counted, never
+// assumed, and the store is bounded in orchestrator.recordPluginWin.
+let pluginSpecStore = store("mivo-plugin-specs", {});
+function savePluginSpecs(next) {
+  pluginSpecStore = next || {};
+  localStorage.setItem("mivo-plugin-specs", JSON.stringify(pluginSpecStore));
+}
+// Which sources hand a direct MP4 (measured: it starts on its first few
+// hundred KB while HLS needs a whole segment). Counted per source name.
+let directMp4Store = store("mivo-direct-mp4", {});
+let directMp4Timer = null;
+function recordDirectMp4Source(name) {
+  if (!name || !ORCH?.recordDirectMp4) return;
+  directMp4Store = ORCH.recordDirectMp4(directMp4Store, name);
+  if (directMp4Timer) return;
+  directMp4Timer = setTimeout(() => {
+    directMp4Timer = null;
+    localStorage.setItem("mivo-direct-mp4", JSON.stringify(directMp4Store));
+  }, 1200);
+}
+const learnedPluginDomain = (pl) => {
+  const rec = pluginDomainCache()[String(pl?.internalName || "")];
+  if (!rec) return null;
+  const sameVersion = String(rec.v ?? "") === String(pl.version ?? "");
+  if (rec.d && (sameVersion || !domainFromIcon(pl.iconUrl))) return rec;
+  return null;
+};
+function savePluginDomain(internal, rec) {
+  if (!internal) return;
+  const all = { ...pluginDomainCache() };
+  all[internal] = rec;
+  const now = Date.now();
+  const keys = Object.keys(all)
+    .filter((k) => now - (all[k]?.t || 0) < 60 * 24 * 3600e3)
+    .sort((a, b) => (all[b]?.t || 0) - (all[a]?.t || 0))
+    .slice(0, 2500);
+  const kept = {};
+  for (const k of keys) kept[k] = all[k];
+  localStorage.setItem("mivo-plugin-domains", JSON.stringify(kept));
+}
 function domainForPlugin(pl) {
+  const learned = learnedPluginDomain(pl);
+  if (learned?.d) return { domain: learned.d, guessed: false, learned: true };
   const fromIcon = domainFromIcon(pl.iconUrl);
   if (fromIcon) return { domain: fromIcon, guessed: false };
   const fromText = domainFromText(pl.description) || domainFromText(pl.name);
@@ -1721,6 +1385,120 @@ function domainForPlugin(pl) {
   if (slug.length >= 4 && /^[a-z]/.test(slug)) return { domain: `${slug}.com`, guessed: true };
   return { domain: null, guessed: false };
 }
+// Background learner for the plugin pool (v1.8.4x): one archive at a
+// time, bounded per launch, cached by plugin version. A plugin whose
+// site is already readable from its icon is skipped — nothing to gain.
+// The archive is read in memory and never stored; only the host is.
+let pluginDomainLearning = false;
+function b64ToBytes(b64) {
+  const bin = atob(String(b64 || ""));
+  const out = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+  return out;
+}
+async function learnPluginDomains(limit = 24) {
+  if (!invoke || pluginDomainLearning || !ORCH?.pluginDomainFromArchive) return 0;
+  pluginDomainLearning = true;
+  let learned = 0, tried = 0;
+  try {
+    const known = pluginDomainCache();
+    const queue = [];
+    for (const repo of enabledRepos()) for (const pl of repo.plugins || []) {
+      if (!pl?.internalName || !pl.url) continue;
+      if (pl.status != null && +pl.status === 0) continue;
+      const rec = known[pl.internalName];
+      if (rec && String(rec.v ?? "") === String(pl.version ?? "")) continue;
+      if (rec && Date.now() - (rec.t || 0) < 14 * 24 * 3600e3) continue;
+      queue.push(pl);
+    }
+    queue.sort((a, b) => (a.language === "ar" ? 0 : 1) - (b.language === "ar" ? 0 : 1));
+    for (const pl of queue.slice(0, limit)) {
+      tried++;
+      let rec;
+      try {
+        const b64 = await invoke("fetch_plugin_bytes", { url: pl.url });
+        const got = await ORCH.pluginDomainFromArchive(b64ToBytes(b64),
+          { internalName: pl.internalName, name: pl.name,
+            iconUrl: pl.iconUrl, description: pl.description });
+        rec = { d: got?.domain || null, c: got?.confidence || null,
+          v: pl.version ?? null, t: Date.now() };
+      } catch (e) {
+        rec = { d: null, c: null, v: pl.version ?? null, t: Date.now(),
+          err: String(e?.message || e).slice(0, 60) };
+      }
+      savePluginDomain(pl.internalName, rec);
+      if (rec.d) learned++;
+      await yieldMain();
+    }
+  } finally { pluginDomainLearning = false; }
+  if (learned) logEvent(`plugin domains learned: ${learned}/${tried}`);
+  return learned;
+}
+// One source of truth for the curated table (v1.8.4x): the engine's own
+// spec wins for base/mirrors/kind, and main.js keeps only the ranking
+// fields it owns (priority, animePriority). `verified` is deliberately
+// NOT adopted here: four sources disagree between the two tables and the
+// flag is decided by the coverage measurement, so the disagreement is
+// logged instead of silently flipping what the Sources sheet shows.
+let providerSpecsLoaded = false;
+async function loadProviderSpecs() {
+  if (!invoke || providerSpecsLoaded) return;
+  providerSpecsLoaded = true;
+  try {
+    const data = await invoke("provider_specs");
+    const rows = Array.isArray(data?.providers) ? data.providers : [];
+    if (!rows.length) return;
+    const byInternal = new Map(rows.map((r) => [String(r.internal).toLowerCase(), r]));
+    const drift = [];
+    for (const x of NATIVE_PROVIDERS) {
+      const spec = byInternal.get(String(x.internalName).toLowerCase());
+      if (!spec) continue;
+      x.engineBase = spec.base;
+      x.engineMirrors = spec.mirrors || [];
+      x.engineKind = spec.kind;
+      if (!!spec.verified !== !!x.verified)
+        drift.push(`${x.internalName} ui=${!!x.verified} engine=${!!spec.verified}`);
+    }
+    if (drift.length) logEvent(`provider table drift: ${drift.join("; ")}`);
+  } catch { /* the local mirror stays the fallback */ }
+}
+// v1.8.53: what counts as a win is a stream that actually played, and
+// a source that played is not a rejected source. Play-last-resort can
+// hand over a stream from a candidate the probe had rejected, so the
+// rejection must not outlive the fact that it played - otherwise the
+// promotion counter and the rejection state contradict each other on
+// the same provider.
+function clearSourceRejection(source) {
+  const key = String(source || "").trim().toLowerCase();
+  if (!key) return 0;
+  let cleared = 0;
+  for (const entry of candidateCache.values())
+    for (const c of entry?.candidates || []) {
+      if (!c || (!c.failureCategory && c.validationState !== "failed")) continue;
+      if (String(c.source || c.label || "").trim().toLowerCase() !== key) continue;
+      delete c.failureCategory;
+      c.validationState = "";
+      cleared++;
+    }
+  return cleared;
+}
+// The playing candidate carries a display name; only a repository
+// extension can be promoted, so a curated provider or an addon simply
+// does not resolve here.
+function recordExtensionWin(sourceLabel) {
+  const label = String(sourceLabel || "").trim().toLowerCase();
+  if (!label || !ORCH?.recordPluginWin) return false;
+  if (NATIVE_PROVIDERS.some((x) => String(x.name || "").toLowerCase() === label))
+    return false;
+  const ext = engineExtensions().find((x) =>
+    String(x.name || "").toLowerCase() === label
+    || String(x.internalName || "").toLowerCase() === label);
+  if (!ext) return false;
+  savePluginSpecs(ORCH.recordPluginWin(pluginSpecStore, ext.internalName,
+    { domain: ext.domain }));
+  return true;
+}
+
 // Dead-source domain health (v1.8.14): a domain that did not
 // respond rests instead of being re-hunted on every Play (his
 // sheet was a wall of identical "Site did not respond" rows).
@@ -1796,7 +1574,13 @@ function engineExtensions(item = null) {
     // domain was recovered, and never in the first hunt slots.
     + (x.guessed ? 6 : 0) + (!x.domain ? 20 : 0)
     + (+x.status === 2 ? 3 : 0);
-  return out.sort((a, b) => rank(a) - rank(b) || a.repoIdx - b.repoIdx);
+  const ordered = out.sort((a, b) => rank(a) - rank(b) || a.repoIdx - b.repoIdx);
+  // v1.8.53: a plugin that has actually played three times heads the
+  // pool, ahead of every unproven entry, keeping its own order inside
+  // each group. The promotion is evidence, not a preference.
+  return ORCH?.orderExtensionsByPromotion
+    ? ORCH.orderExtensionsByPromotion(ordered, pluginSpecStore)
+    : ordered;
 }
 // Built-in extractor inputs keyed by IMDb id. Priority re-audited
 // 2026-12-16: 2embed and vidsrc.sh returned the richest embed
@@ -1885,6 +1669,10 @@ const directCandidate = (l, extra = {}) => ({
   extractedAt: Date.now(), ...extra,
 });
 const providerState = () => store("mivo-providers", {});
+// v1.8.53: the core tier's breaker state for this app session. A core
+// that fails twice with no answer at all loses its fast-lane slot until
+// the app restarts; an answer of any kind clears it.
+let coreBreaker = {};
 const providerEnabled = (n) => providerState()[n] !== false;
 // Unified repository registry (v1.8.20): every stored repository
 // carries enabled/health/timestamps; legacy entries migrate on
@@ -1956,10 +1744,10 @@ const seedDefaultRepo = seedStarterRepos;
 // the live one (new plugins appear, dead ones drop). One at a time,
 // failures keep the old list instead of wiping it.
 let reposRefreshing = false;
-async function refreshRepositories() {
+async function refreshRepositories(opts = {}) {
   if (!invoke || reposRefreshing) return;
   reposRefreshing = true;
-  toast(t("reposRefreshing"), "puzzle");
+  if (!opts.silent) toast(t("reposRefreshing"), "puzzle");
   try {
     // Bounded concurrency; one failing repository records its
     // health/backoff and keeps its last good index, never blocks
@@ -1982,7 +1770,8 @@ async function refreshRepositories() {
     });
     const total = enabledRepos().reduce((n, r) => n + (r.plugins || []).length, 0);
     logEvent(compatAudit().line);
-    toast(t("reposRefreshed")(total), "check");
+    localStorage.setItem("mivo-repos-refreshed-at", String(Date.now()));
+    if (!opts.silent) toast(t("reposRefreshed")(total), "check");
   } finally {
     reposRefreshing = false;
     if (view === "extensions") render();
@@ -1992,6 +1781,11 @@ const normRepoUrl = (u) => ORCH?.normalizeRepoUrl ? ORCH.normalizeRepoUrl(u)
   : String(u || "").trim().toLowerCase().replace(/\/$/, "");
 const trimPlugin = (pl) => ({ name: pl.name, internalName: pl.internalName, version: pl.version,
   language: pl.language,
+  // Where the plugin's own archive lives. Kept (v1.8.4x) because the
+  // site a plugin talks to is a string literal inside that archive:
+  // domain recovery reads it without ever executing it. Dropping this
+  // field was why ~half the pool could only be guessed as <slug>.com.
+  url: typeof pl.url === "string" && /^https?:\/\//i.test(pl.url) ? pl.url : undefined,
   // Repository health flag (0 = DOWN, 2 = Slow): preserved so the
   // hunt never spends slots on plugins their own repo marks dead.
   status: pl.status != null && Number.isFinite(+pl.status)
@@ -2258,70 +2052,8 @@ function applyAppearance(opts = {}) {
 // and metahub URLs built from the IMDb id when fields are missing.
 // When every candidate fails the <img> is removed and the placeholder
 // (gradient + title typography) is what remains.
-const PH_GRADS = [["#761D2C", "#101012"], ["#B92D40", "#202024"], ["#28282D", "#101012"],
-  ["#4A1420", "#16161A"], ["#202024", "#761D2C"], ["#101012", "#B92D40"]];
-const phGrad = (title) => {
-  let h = 0;
-  for (const c of String(title || "mivo")) h = (h * 31 + c.codePointAt(0)) >>> 0;
-  return PH_GRADS[h % PH_GRADS.length];
-};
-const metahubVariants = (url, backdrop) => {
-  const m = String(url || "").match(/^(https?:\/\/)(?:images|live)\.metahub\.space\/(poster|background|logo)\/(small|medium|large)\/(tt\d+)\/img(.*)$/);
-  if (!m) return [];
-  const [, scheme, kind, , id, rest] = m;
-  const out = [];
-  // Ultra-light (Core 2 Duo): posters decode the SMALL metahub size
-  // first (~176px card), backdrops medium. Large is only a last
-  // fallback if small/medium 404 — never the first decode.
-  // Short chain only: every extra candidate is DOM weight and a
-  // sequential 404 wait on a slow line. Small paints first,
-  // medium is the quality fallback, live-host small the mirror.
-  for (const size of ["small", "medium"])
-    out.push(`${scheme}images.metahub.space/${kind}/${size}/${id}/img${rest}`);
-  out.push(`${scheme}live.metahub.space/${kind}/small/${id}/img${rest}`);
-  return out;
-};
-const artCandidates = (i, backdrop) => {
-  const fields = backdrop
-    ? [i.backdrop_url, i.poster_url, i.poster_alt_url, i.logo_url]
-    : [i.poster_url, i.poster_alt_url, i.backdrop_url, i.logo_url];
-  const out = [];
-  const push = (u) => { if (u && !out.includes(u)) out.push(u); };
-  // v1.8.28 backdrop priority: a known IMDb id means a real
-  // 1920px metahub background exists ahead of an AniList banner
-  // strip (1900x400) or a stretched poster. Small paints first,
-  // medium upgrades in place; the banner/poster stay as fallbacks
-  // if metahub 404s. Derived season entries never construct from
-  // the parent tt id — that would borrow the parent's banner.
-  const ttKnown = String(i.imdb_id || i.canonicalId || i.id || "")
-    .match(/(?:^|:)tt\d+$/)?.[0]?.replace(/^:/, "");
-  if (backdrop && ttKnown && !i._seasonEntry && !i._derivedPage
-      && !/metahub\.space\/background\//.test(i.backdrop_url || "")) {
-    push(`https://images.metahub.space/background/small/${ttKnown}/img`);
-    push(`https://images.metahub.space/background/medium/${ttKnown}/img`);
-  }
-  for (const f of fields) { const v = metahubVariants(f, backdrop); if (v.length) v.forEach(push); else push(f); }
-  // v1.8.29 (bundle item 3): metahub poster as the last real image
-  // behind a failing AniList CDN, when the IMDb id is known.
-  if (ttKnown && !i._seasonEntry && !i._derivedPage) {
-    push(`https://images.metahub.space/poster/small/${ttKnown}/img`);
-    push(`https://images.metahub.space/poster/medium/${ttKnown}/img`);
-  }
-  const tt = String(i.id || "").match(/tt\d+/)?.[0];
-  if (tt && !out.length) {
-    // Constructed URLs only when metadata gave us nothing: when
-    // fields exist but 404, the constructed twin 404s too and
-    // just delays the placeholder.
-    const kinds = backdrop ? ["background", "poster"] : ["poster", "background"];
-    for (const kind of kinds)
-      for (const size of ["small", "medium"])
-        push(`https://images.metahub.space/${kind}/${size}/${tt}/img`);
-  }
-  // v1.8.31: Egyptian catalogue titles have no poster/small on
-  // metahub (measured 404 per card) — medium is their first size.
-  return i.country === "Egypt"
-    ? out.filter((u) => !/\/poster\/small\//.test(u)) : out;
-};
+// Artwork fallback chain lives in artwork.js (loaded before this file).
+const { phGrad, metahubVariants, artCandidates } = window.MivoArtwork;
 // Inline onerror target: try the next candidate, else drop the <img>
 // so the placeholder shows (logo: reveal the text title instead).
 window.imgFallback = (el) => {
@@ -2695,6 +2427,39 @@ function dropCards(id) {
     }
   });
 }
+// v1.8.59: the enlarged card's own caption. His reference shows, below
+// the bigger artwork: the title, one meta line (year, episode count,
+// quality tag, score) and one short ellipsised line of the catalogue's
+// overview — the same field the details page reads, never a provider's
+// text. It is rendered only for a card in a row (o.inRail) and drawn
+// over the resting caption, so the card's box and every neighbour stay
+// exactly where they were.
+function knownQuality(item) {
+  if (!item?.id) return "";
+  // Evidence only: the quality that actually played this title, or the
+  // best one already found for it — this session's candidates, or the
+  // discovery metadata kept for the last day. No evidence, no tag.
+  const key = workKey(item, null);
+  const played = Number(rememberedEntry(item, null)?.quality) || 0;
+  const found = candidateCache.get(key)?.candidates || [];
+  const remembered = candMetaStore()[key]?.metadata || [];
+  const q = Math.max(played,
+    found.reduce((m, c) => Math.max(m, qNum(c)), 0),
+    remembered.reduce((m, x) => Math.max(m, Number(x?.quality) || 0), 0));
+  return q ? `${q}p` : "";
+}
+function hoverCaption(i) {
+  const title = settings.lang === "ar" && i.ar_title ? i.ar_title : i.title;
+  const eps = Number(i.episodesTotal)
+    || (Array.isArray(i.episodes) ? i.episodes.length : 0);
+  const meta = [i.year, eps ? t("episodesCount")(eps) : "",
+    knownQuality(i), i.rating ? "★ " + i.rating : ""].filter(Boolean)
+    .map(String).join(" · ");
+  const overview = String(i.overview || "").trim();
+  return `<div class="hcap" aria-hidden="true"><b>${esc(title)}</b>${meta
+    ? `<span>${esc(meta)}</span>` : ""}${overview
+    ? `<p>${esc(overview)}</p>` : ""}</div>`;
+}
 function card(i, matchPct, o = {}) {
   if (!allowedContent(i)) return "";
   // Only a real matchFor score (52..99) may show; anything else
@@ -2711,16 +2476,13 @@ function card(i, matchPct, o = {}) {
   const seAttr = se ? ` data-season="${se.season}"` : "";
   // Normal portrait posters everywhere (user verdict on the
   // v1.7.4 wide backdrop cards: wants the normal posters).
-  return `<div class="mc${o.rank ? " ranked" : ""}" tabindex="0" role="button" aria-label="${esc(settings.lang === "ar" && i.ar_title ? i.ar_title : i.title)}" data-a="open" data-id="${esc(i.id)}" data-type="${esc(i.media_type)}"${seAttr}>
+  return `<div class="mc${o.rank ? " ranked" : ""}${o.inRail ? " hv" : ""}" tabindex="0" role="button" aria-label="${esc(settings.lang === "ar" && i.ar_title ? i.ar_title : i.title)}" data-a="open" data-id="${esc(i.id)}" data-type="${esc(i.media_type)}"${seAttr}>
     ${o.rank ? `<span class="rank-num" aria-hidden="true">${o.rank}</span>` : ""}
-    <div class="poster">${art(i)}${matchPct ? `<span class="match-bdg">${t("matchPct")(matchPct)}</span>` : ""}${inWatched(i.id) ? `<span class="watched-bdg">${ic("eye")}${t("watchedList")}</span>` : ""}<div class="po"><div class="top">${notIntBtn(i)}${watchedBtn(i)}</div>
-      <div class="mid"><button class="rb" data-a="watch" data-id="${esc(i.id)}"${seAttr} aria-label="${t("watchNow")}">${ic("play")}</button></div>
-      <div class="bot"><div class="bmeta">${matchPct ? `<span class="bmatch">${t("matchPct")(matchPct)}</span>` : ""}${i.rating ? `${ic("star","f")}${esc(i.rating)}` : ""}<span>${esc(i.year || "")}</span><span>${kindLabel(i)}</span></div>${(i.genres || []).length ? `<div class="bgenres">${(i.genres || []).slice(0, 3).map((g) => `<span>${esc(genreLabel(g))}</span>`).join("")}</div>` : ""}
-      <div class="acts"><button class="btn p sm" data-a="watch" data-id="${esc(i.id)}"${seAttr}>${ic("play")}${t("play")}</button><button class="btn s sm ${inList(i.id) ? "on" : ""}" data-a="wl" data-id="${esc(i.id)}" aria-pressed="${inList(i.id)}">${ic(inList(i.id) ? "check" : "plus")}${inList(i.id) ? t("inLib") : t("addLib")}</button></div></div></div>${progressBar(prog)}</div>
+    <div class="poster"><div class="media">${art(i)}</div>${matchPct ? `<span class="match-bdg">${t("matchPct")(matchPct)}</span>` : ""}${inWatched(i.id) ? `<span class="watched-bdg">${ic("eye")}${t("watchedList")}</span>` : ""}<div class="po"><div class="cbtns"><button class="cbtn" data-a="open" data-id="${esc(i.id)}" data-type="${esc(i.media_type)}"${seAttr} aria-label="${t("moreDetails")}" title="${t("moreDetails")}">${ic("chevD")}</button><button class="cbtn${inList(i.id) ? " on" : ""}" data-a="wl" data-id="${esc(i.id)}" aria-pressed="${inList(i.id)}" aria-label="${inList(i.id) ? t("inLib") : t("addLib")}" title="${inList(i.id) ? t("inLib") : t("addLib")}">${ic(inList(i.id) ? "check" : "plus")}</button><button class="cbtn play" data-a="watch" data-id="${esc(i.id)}"${seAttr} aria-label="${t("watchNow")}" title="${t("watchNow")}">${ic("play")}</button></div></div></div>${progressBar(prog)}
     <div class="cap"><b title="${esc(settings.lang === "ar" && i.ar_title ? i.ar_title : i.title)}">${esc(settings.lang === "ar" && i.ar_title ? i.ar_title : i.title)}</b>${se ? `<small class="seq-line">${esc(se.relationKind === "sequel" && se.sequelOfSeason ? t("sequelToSeason")(se.sequelOfSeason) : t("originalSeason"))}</small>` : ""}<span>${prog
       ? `${t("resume")}${prog.label ? " · " + esc(prog.label) : ""} · ${fmtTime(prog.pos)}${prog.dur ? " · " + t("timeLeft")(fmtTime(Math.max(0, prog.dur - prog.pos))) : ""}`
       : se ? [i.year, t("season")(se.season), se.count ? t("episodesCount")(se.count) : ""].filter(Boolean).map(esc).join(" · ")
-      : [i.year, kindLabel(i)].filter(Boolean).map(esc).join(" · ")}</span></div></div>`;
+      : [i.year, kindLabel(i)].filter(Boolean).map(esc).join(" · ")}</span></div>${o.inRail ? hoverCaption(i) : ""}</div>`;
 }
 // Scene bookmark card (Library + Details): frame, moment, note.
 function bookmarkCard(b) {
@@ -2792,11 +2554,11 @@ function Carousel(title, items, o = {}) {
   // Netflix-style row: heading with an explore link that reveals on
   // hover, and full-height edge arrows over the row itself (not
   // small buttons in the header) so paging feels like the row.
-  return `<section class="rail vault-rail${o.ranked ? " rail-ranked" : ""}"><div class="rh vault-rh"><span class="vault-no" aria-hidden="true"></span><div><h2>${esc(title)}</h2><span class="vault-count">${items.length}</span>${o.sub ? `<span class="rsub">${esc(o.sub)}</span>` : ""}</div><div class="ra">
+  return `<section class="rail${o.ranked ? " rail-ranked" : ""}"><div class="rh"><div><h2>${esc(title)}</h2>${o.sub ? `<span class="rsub">${esc(o.sub)}</span>` : ""}</div><div class="ra">
     ${o.all ? `<button class="btn g sm explore" data-a="nav" data-to="${o.all}"${o.cat ? ` data-cat="${o.cat}"` : ""}${o.genre ? ` data-genre="${esc(o.genre)}"` : ""}>${t("seeAll")} <span class="flip">${ic("chevR")}</span></button>` : ""}
     </div></div>
     <div class="car-wrap"><button class="car-arrow prev" data-a="car" data-d="-1" aria-label="Previous"><span class="flip">${ic("chevL")}</span></button>
-    <div class="car"${o.rail ? ` data-rail="${o.rail}"` : ""}>${items.map((i, k) => card(i, o.match?.get(i.id), o.ranked ? { ...o, rank: k + 1 } : o)).join("")}</div>
+    <div class="car rail-car"${o.rail ? ` data-rail="${o.rail}"` : ""}>${items.map((i, k) => card(i, o.match?.get(i.id), o.ranked ? { ...o, rank: k + 1, inRail: true } : { ...o, inRail: true })).join("")}</div>
     <button class="car-arrow next" data-a="car" data-d="1" aria-label="Next"><span class="flip">${ic("chevR")}</span></button></div></section>`;
 }
 const Empty = (icon, h, p, btn = "") => `<div class="es"><div class="ei">${ic(icon)}</div><h3>${esc(h)}</h3><p>${esc(p)}</p>${btn}</div>`;
@@ -3349,7 +3111,7 @@ function vHome() {
   // image-only): logo artwork or big title, meta, overview and big
   // Watch / Details / Library buttons. Clicking the image itself
   // still opens details; dots switch slides.
-  const html = spot.length ? `<section class="spot spot-hero vault-hero" id="spot" aria-roledescription="carousel">${spot.map((i, k) => `<div class="slide${k === spIdx ? " on" : ""}" aria-hidden="${k !== spIdx}"><button class="spot-img" data-a="open" data-id="${esc(i.id)}" data-type="${esc(i.media_type)}" aria-label="${esc(i.title)}" tabindex="${k === spIdx ? 0 : -1}">${art(i, true, k === spIdx, k !== spIdx)}</button><div class="shade"></div><div class="sc"><div class="tagrow"><span class="tag">${t("featured")}</span><span class="rank-bdg">${ic("spark")}#${k + 1} ${t("today").toLowerCase()}</span><span class="kind-tag">${kindLabel(i)}</span></div>${titleLogoHtml(i, k === spIdx)}${meta(i)}${i.overview ? `<p dir="auto">${esc(i.overview)}</p>` : ""}<div class="acts"><button class="btn p lg" data-a="watch" data-id="${esc(i.id)}">${ic("play")}${t("watchNow")}</button><button class="btn s lg" data-a="open" data-id="${esc(i.id)}" data-type="${esc(i.media_type)}">${ic("info")}${t("moreDetails")}</button><button class="btn s lg icon-only ${inList(i.id) ? "on" : ""}" data-a="wl" data-id="${esc(i.id)}" aria-pressed="${inList(i.id)}" aria-label="${inList(i.id) ? t("inLib") : t("addLib")}" title="${inList(i.id) ? t("inLib") : t("addLib")}">${ic(inList(i.id) ? "check" : "plus")}</button></div></div></div>`).join("")}${spot.length > 1 ? `<div class="spot-count" aria-hidden="true"><b>${String(spIdx + 1).padStart(2, "0")}</b><i></i><span>${String(spot.length).padStart(2, "0")}</span></div><div class="spot-thumbs">${spot.map((i, k) => `<button data-a="spot" data-i="${k}" class="spot-thumb${k === spIdx ? " on" : ""}" aria-label="${esc(i.title)}"${k === spIdx ? ' aria-current="true"' : ""}><span class="spot-thumb-art">${art(i, true, false, true)}</span><span class="spot-thumb-t">${esc(settings.lang === "ar" && i.ar_title ? i.ar_title : i.title)}</span><span class="spot-thumb-bar"><i></i></span></button>`).join("")}</div>` : ""}</section>` : "";
+  const html = spot.length ? `<section class="spot spot-hero" id="spot" aria-roledescription="carousel">${spot.map((i, k) => `<div class="slide${k === spIdx ? " on" : ""}" aria-hidden="${k !== spIdx}"><button class="spot-img" data-a="open" data-id="${esc(i.id)}" data-type="${esc(i.media_type)}" aria-label="${esc(i.title)}" tabindex="${k === spIdx ? 0 : -1}">${art(i, true, k === spIdx, k !== spIdx)}</button><div class="shade"></div><div class="sc"><div class="tagrow"><span class="tag">${t("featured")}</span><span class="rank-bdg">${ic("spark")}#${k + 1} ${t("today").toLowerCase()}</span><span class="kind-tag">${kindLabel(i)}</span></div>${titleLogoHtml(i, k === spIdx)}${meta(i)}${i.overview ? `<p dir="auto">${esc(i.overview)}</p>` : ""}<div class="acts"><button class="btn p lg" data-a="watch" data-id="${esc(i.id)}">${ic("play")}${t("watchNow")}</button><button class="btn s lg" data-a="open" data-id="${esc(i.id)}" data-type="${esc(i.media_type)}">${ic("info")}${t("moreDetails")}</button><button class="btn s lg icon-only ${inList(i.id) ? "on" : ""}" data-a="wl" data-id="${esc(i.id)}" aria-pressed="${inList(i.id)}" aria-label="${inList(i.id) ? t("inLib") : t("addLib")}" title="${inList(i.id) ? t("inLib") : t("addLib")}">${ic(inList(i.id) ? "check" : "plus")}</button></div></div></div>`).join("")}${spot.length > 1 ? `<div class="spot-count" aria-hidden="true"><b>${String(spIdx + 1).padStart(2, "0")}</b><i></i><span>${String(spot.length).padStart(2, "0")}</span></div><div class="spot-thumbs">${spot.map((i, k) => `<button data-a="spot" data-i="${k}" class="spot-thumb${k === spIdx ? " on" : ""}" aria-label="${esc(i.title)}"${k === spIdx ? ' aria-current="true"' : ""}><span class="spot-thumb-art">${art(i, true, false, true)}</span><span class="spot-thumb-t">${esc(settings.lang === "ar" && i.ar_title ? i.ar_title : i.title)}</span><span class="spot-thumb-bar"><i></i></span></button>`).join("")}</div>` : ""}</section>` : "";
   // Personalized rows (affinity/picks/because/wrapped) are NOT built
   // in first paint: v0.6.0 defers them to idle time, chunked with
   // yields, into #home-personal. They were the heaviest synchronous
@@ -3391,26 +3153,12 @@ function vHome() {
   mergeItems([...egMovies, ...egSeries]);
   const egyptRails = Carousel(t("egyptianMovies"), egMovies, { all: "movies", cap: 10 })
     + Carousel(t("egyptianSeries"), egSeries, { all: "tv", cap: 10 });
-  const lazy = LAZY_RAILS.slice(0, 6).map((r) => `<section class="rail lazy-rail vault-rail" data-title="${esc(r.title)}" data-type="${r.type}" data-genre="${esc(r.genre)}">
-        <div class="rh vault-rh"><span class="vault-no" aria-hidden="true"></span><div><h2>${esc(railTitle(r.title))}</h2></div></div><div class="vault-lazy" aria-hidden="true"></div></section>`).join("");
+  const lazy = LAZY_RAILS.slice(0, 6).map((r) => `<section class="rail lazy-rail" data-title="${esc(r.title)}" data-type="${r.type}" data-genre="${esc(r.genre)}">
+        <div class="rh"><h2>${esc(railTitle(r.title))}</h2></div></section>`).join("");
   phaseLog(`home core build ${Math.round(performance.now() - t0)}ms rails=${railCount} personal=${hasSignals ? "deferred" : "none"}`);
-  // v1.8.40 Concept C reorganization: the Vault Index — the
-  // collection browsed by room, with real loaded counts, between
-  // the exhibition hero and the numbered editorial rails.
-  const vaultRooms = [["movies", visibleAll.filter((i) => i.media_type === "movie").length],
-    ["tv", visibleAll.filter((i) => i.media_type === "series" && !isAnime(i)).length],
-    ["anime", visibleAll.filter((i) => isAnime(i)).length],
-    ["animation", visibleAll.filter((i) => isAnimation(i)).length],
-    ["library", myList().length]];
-  const vaultIndex = `<nav class="vault-index" aria-label="${esc(t("vaultIndex"))}">
-    <div class="vault-index-head"><b>${esc(t("vaultIndex"))}</b><span>${esc(t("vaultIndexSub"))}</span></div>
-    ${vaultRooms.map(([k, n], i) => `<button class="vault-room" data-a="nav" data-to="${k}">
-      <span class="vault-room-no" aria-hidden="true">${String(i + 1).padStart(2, "0")}</span>
-      <span class="vault-room-t">${t(k)}</span><span class="vault-room-n">${n}</span></button>`).join("")}
-  </nav>`;
   const railNotice = homeFailedRails > 0
     ? `<div class="rail-notice" role="status">${ic("alert")}<span>${esc(t("railFailed")(homeFailedRails))}</span><button class="btn s sm" data-a="home-retry">${ic("refresh")}${esc(t("retry"))}</button></div>` : "";
-  return html + vaultIndex + railNotice + body + egyptRails + lazy;
+  return html + railNotice + body + egyptRails + lazy;
 }
 // Chunked personalized fill: each sync phase is timed and separated
 // by a main-thread yield so heartbeat/timeout timers always run.
@@ -3630,7 +3378,9 @@ const ANIME_EP_ITEMS = new Map();
 const epDate = (e) => { const d = Date.parse(e?.released || ""); return isFinite(d) ? d : null; };
 async function loadAnimeRows() {
   const box = $("#anime-rows");
-  if ((!box && !$("#anime-hub")) || D.cat !== "anime" || D.q.trim()) return;
+  // v1.8.72: a hub present without this box left box null and the paint
+  // threw "Cannot set properties of null (setting 'innerHTML')".
+  if (!box || D.cat !== "anime" || D.q.trim()) return;
   if (animeRowsCache) { paintAnimeRows(box, animeRowsCache); return; }
   const cached = store("mivo-anime-rows", null);
   if (cached?.at && Date.now() - cached.at < 6 * 3600000 && cached.rows) {
@@ -3789,7 +3539,8 @@ async function fetchSeasonPage(sel, page) {
 }
 async function loadSeasonalAnime(more = false) {
   const box = $("#anime-seasonal");
-  if ((!box && !$("#anime-hub")) || D.cat !== "anime" || D.q.trim()) return;
+  // v1.8.72: same null box as the rows loader above.
+  if (!box || D.cat !== "anime" || D.q.trim()) return;
   const sel = { ...animeSeasonSel }, key = seasonKeyOf(sel);
   if (animeSeasonState.key !== key) {
     Object.assign(animeSeasonState, { key, items: [], page: 0, total: 0,
@@ -3901,9 +3652,12 @@ function animeLibEntries() {
 }
 function setAnimeLibStatus(item, status) {
   const all = { ...animeLibStore() }, k = normHistId(item.id);
+  // A stored copy may hold an episode list this write does not.
+  const kept = ORCH?.carryStoredEpisodes
+    ? ORCH.carryStoredEpisodes(all[k]?.item, item) : item;
   if (!status) delete all[k];
-  else all[k] = { item, status, at: Date.now(),
-    progress: item.episodes?.length ? watchedEps(item).size : 0 };
+  else all[k] = { item: kept, status, at: Date.now(),
+    progress: kept.episodes?.length ? watchedEps(kept).size : 0 };
   try { localStorage.setItem("mivo-anime-library", JSON.stringify(all)); } catch { /* quota */ }
 }
 const animeLibStatusOf = (item) => animeLibStore()[normHistId(item.id)]?.status || "";
@@ -3930,10 +3684,13 @@ function workStatusOf(item) {
 function setWorkStatus(item, status) {
   const [key, all0] = statusStoreFor(item);
   const all = { ...all0 }, k = normHistId(item.id);
+  // A stored copy may hold an episode list this write does not.
+  const kept = ORCH?.carryStoredEpisodes
+    ? ORCH.carryStoredEpisodes(all[k]?.item, item) : item;
   // Tombstone for explicit "No status" so derivation from history
   // does not immediately resurrect a status the user just cleared.
-  all[k] = { item, status: status || "", at: Date.now(),
-    progress: item.episodes?.length ? watchedEps(item).size : 0 };
+  all[k] = { item: kept, status: status || "", at: Date.now(),
+    progress: kept.episodes?.length ? watchedEps(kept).size : 0 };
   try { localStorage.setItem(key, JSON.stringify(all)); } catch { /* quota */ }
   if (["planning", "watching", "hold"].includes(status)) {
     if (inWatched(item.id)) { toggleWatched(item);
@@ -4029,7 +3786,8 @@ async function loadHomeTrendingAnime() {
 }
 async function loadAnimeDiscovery() {
   const box = $("#anime-discovery");
-  if ((!box && !$("#anime-hub")) || D.cat !== "anime" || D.q.trim()) return;
+  // v1.8.72: same null box as the rows loader above.
+  if (!box || D.cat !== "anime" || D.q.trim()) return;
   if (animeDiscCache) { paintAnimeDiscovery(box, animeDiscCache); return; }
   const cached = store("mivo-anime-discovery", null);
   if (cached?.at && Date.now() - cached.at < 6 * 3600000 && cached.rails) {
@@ -4160,8 +3918,8 @@ const hubCard = (i, o = {}) => {
 const animeRail = (title, sub, items, o = {}) => {
   const list = (items || []).filter((i) => i && i.id).slice(0, ANIME_HUB_CAP);
   if (list.length < (o.min || 4)) return "";
-  return `<section class="rail hub-rail vault-rail">
-    <div class="rh vault-rh"><span class="vault-no" aria-hidden="true"></span><div><h2>${esc(title)}</h2><span class="vault-count">${list.length}</span>${sub ? `<span class="rsub">${esc(sub)}</span>` : ""}</div>
+  return `<section class="rail hub-rail">
+    <div class="rh"><div><h2>${esc(title)}</h2>${sub ? `<span class="rsub">${esc(sub)}</span>` : ""}</div>
       <div class="ra">
         <button class="btn g sm explore" data-a="anime-browse" data-v="1">${t("seeAll")} <span class="flip">${ic("chevR")}</span></button>
         <button class="ib" data-a="car" data-d="-1" aria-label="Previous"><span class="flip">${ic("chevL")}</span></button>
@@ -4175,8 +3933,8 @@ const animeRail = (title, sub, items, o = {}) => {
 const animeEpisodeRail = (fresh) => {
   const list = (fresh || []).slice(0, 10);
   if (list.length < 4) return "";
-  return `<section class="rail hub-rail vault-rail">
-    <div class="rh vault-rh"><span class="vault-no" aria-hidden="true"></span><div><h2>${t("newEpisodes")}</h2><span class="vault-count">${list.length}</span><span class="rsub">${t("newEpSub")}</span></div>
+  return `<section class="rail hub-rail">
+    <div class="rh"><div><h2>${t("newEpisodes")}</h2><span class="rsub">${t("newEpSub")}</span></div>
       <div class="ra">
         <button class="ib" data-a="car" data-d="-1" aria-label="Previous"><span class="flip">${ic("chevL")}</span></button>
         <button class="ib" data-a="car" data-d="1" aria-label="Next"><span class="flip">${ic("chevR")}</span></button>
@@ -4206,7 +3964,7 @@ const animeHubHero = (season) => {
       <span class="hub-skel-line" style="width:min(560px,60vw)"></span></div></section>`;
   const next = season.filter((i) => i.nextAiring?.at && i.id !== item.id)
     .sort((a, b) => a.nextAiring.at - b.nextAiring.at).slice(0, 3);
-  return `<section class="spot spot-hero hub-hero vault-hero" aria-roledescription="hero">
+  return `<section class="spot spot-hero hub-hero" aria-roledescription="hero">
     <div class="slide on">
       <button class="spot-img" data-a="open" data-id="${esc(item.id)}" data-type="${esc(item.media_type)}" aria-label="${esc(item.title)}">${art(item, true, true)}</button>
       <div class="shade"></div>
@@ -4311,9 +4069,9 @@ function vDiscover() {
     .filter((g) => allowedContent({ genres: [g] })).sort();
   const years = [...new Set(visibleAll.map(yearNum).filter(Boolean))].sort((a, b) => b - a).slice(0, 6);
   const catBtn = (k, l) => `<button class="${D.cat === k ? "on" : ""}" data-a="cat" data-k="${k}">${l}</button>`;
-  return `<div class="vin vault-discover"><div class="ph vault-ph"><div><h1>${title}</h1><p>${sub}</p></div>${view === "anime" ? `<button class="btn s sm" data-a="anime-browse" data-v="0">${ic("home")}${esc(t("animeHome"))}</button>` : ""}</div>
+  return `<div class="vin"><div class="ph"><div><h1>${title}</h1><p>${sub}</p></div>${view === "anime" ? `<button class="btn s sm" data-a="anime-browse" data-v="0">${ic("home")}${esc(t("animeHome"))}</button>` : ""}</div>
   <div class="big"><div class="f">${ic("search")}<input id="bigq" value="${esc(D.q)}" placeholder="${esc(t("searchPh"))}" autocomplete="off"><kbd>Esc</kbd></div></div>
-  <div class="vault-discover-grid"><aside class="vault-filters"><div class="tabs vault-tabs">${catBtn("all", t("all"))}${catBtn("movie", t("movies"))}${catBtn("tv", t("tv"))}${catBtn("anime", t("anime"))}${catBtn("animation", t("animation"))}</div>
+  <div class="tabs">${catBtn("all", t("all"))}${catBtn("movie", t("movies"))}${catBtn("tv", t("tv"))}${catBtn("anime", t("anime"))}${catBtn("animation", t("animation"))}</div>
   <div class="fp"><div class="fr"><span class="fl">${t("genre")}</span><div class="ch">${genres.map((g) =>
     `<button class="chip ${D.genres.has(g) ? "on" : ""}" data-a="genre" data-g="${esc(g)}">${esc(g)}</button>`).join("")}</div></div>
   <div class="fr"><span class="fl">${t("filter")}</span>
@@ -4332,9 +4090,8 @@ function vDiscover() {
     <div style="flex:1"></div><button class="btn g sm" data-a="reset">${t("reset")}</button>
     <div class="seg"><button class="${D.mode === "grid" ? "on" : ""}" data-a="view" data-k="grid" aria-label="Grid">${ic("grid")}</button>
     <button class="${D.mode === "list" ? "on" : ""}" data-a="view" data-k="list" aria-label="List">${ic("rows")}</button></div></div></div>
-  </aside><div class="vault-results">
   ${D.cat === "anime" && !D.q.trim() ? `<div id="anime-discovery"></div>${animeGenreCardsHtml()}<div id="anime-seasonal"></div><div id="anime-rows"></div><div id="anime-library">${animeLibraryHtml()}</div>` : ""}
-  <div class="rc" id="rc"></div><div id="results"></div></div></div></div>`;
+  <div class="rc" id="rc"></div><div id="results"></div></div>`;
 }
 function paintResults() {
   const el = $("#results"); if (!el) return;
@@ -4890,78 +4647,13 @@ function setupSpy() {
 // similarity score. Hard rules: same type (movie/series), anime stays
 // anime (and non-anime never gets anime), at least one shared genre
 // (a non-Animation one when the item has any), never the item itself.
-const GENRE_ALIAS = { "science fiction": "sci-fi", "sci fi": "sci-fi", "science-fiction": "sci-fi" };
-const normGenre = (g) => { const x = String(g || "").trim().toLowerCase(); return GENRE_ALIAS[x] || x; };
-const genreSet = (i) => new Set((i?.genres || []).map(normGenre).filter(Boolean));
-const SIM_STOP = new Set("the a an and or of to in on for with his her their he she they it is are was were be been at by from as after before when who whom this that into over under about between through young old man woman world life story series film movie season".split(" "));
-const overviewWords = (i) => new Set(String(i?.overview || "").toLowerCase().replace(/[^a-z0-9 ]/g, " ").split(/\s+/)
-  .filter((w) => w.length > 3 && !SIM_STOP.has(w)));
-const nameSet = (list) => new Set((list || []).map((x) => String(x).trim().toLowerCase()).filter(Boolean));
-function simScore(item, cand) {
-  if (!cand?.id || normHistId(cand.id) === normHistId(item.id)) return -1;
-  if (item.media_type && cand.media_type && cand.media_type !== item.media_type) return -1;
-  if (isAnime(item) !== isAnime(cand)) return -1; // anime stays anime
-  if (isAnimation(item) !== isAnimation(cand)) return -1; // cartoons stay cartoons
-  const a = genreSet(item), b = genreSet(cand);
-  const shared = [...a].filter((g) => b.has(g));
-  const sharedReal = shared.filter((g) => g !== "animation");
-  const aReal = [...a].filter((g) => g !== "animation");
-  if (aReal.length && !sharedReal.length) return -1; // must share a real genre
-  if (a.size && !shared.length) return -1;
-  let score = 0;
-  // Genre overlap dominates: Jaccard + raw shared count + primary match.
-  const union = new Set([...a, ...b]).size || 1;
-  score += (shared.length / union) * 60 + sharedReal.length * 12;
-  const primary = (i) => [...genreSet(i)].find((g) => g !== "animation") || [...genreSet(i)][0];
-  if (primary(item) && primary(item) === primary(cand)) score += 10;
-  // Same people: director is the strongest signal, then cast/writers.
-  const dirs = nameSet(item.directors), cast = nameSet(item.cast), wrs = nameSet(item.writers);
-  score += [...nameSet(cand.directors)].filter((x) => dirs.has(x)).length * 18;
-  score += Math.min(24, [...nameSet(cand.cast)].filter((x) => cast.has(x)).length * 8);
-  score += Math.min(10, [...nameSet(cand.writers)].filter((x) => wrs.has(x)).length * 5);
-  // Era: same decade / close years.
-  const ya = yearNum(item), yb = yearNum(cand);
-  if (ya && yb) {
-    const diff = Math.abs(ya - yb);
-    score += Math.max(0, 14 - diff * 1.4);
-    if (Math.floor(ya / 10) === Math.floor(yb / 10)) score += 4;
-  }
-  // Rating: close to the item's, with a small quality nudge.
-  const ra = ratingNum(item), rb = ratingNum(cand);
-  if (ra && rb) score += Math.max(0, 8 - Math.abs(ra - rb) * 3);
-  if (rb) score += Math.min(4, rb / 2.5);
-  // Same country/language (keeps e.g. Japanese anime together).
-  if (item.country && cand.country && item.country === cand.country) score += 6;
-  if (item.language && cand.language && item.language === cand.language) score += 4;
-  // Overview theme words.
-  const wa = overviewWords(item);
-  if (wa.size) score += Math.min(10, [...overviewWords(cand)].filter((w) => wa.has(w)).length * 2);
-  return score;
-}
-function rankSimilar(item, pool, limit = 24) {
-  // Merge duplicate copies (same title from several genre pages / home
-  // rails), unioning genres and people so metadata gaps in one copy
-  // (catalog metas often carry no genre list) don't hide a match.
-  const byKey = new Map();
-  for (const c of pool || []) {
-    if (!c?.id) continue;
-    const k = normHistId(c.id);
-    const prev = byKey.get(k);
-    if (!prev) { byKey.set(k, { ...c, genres: [...(c.genres || [])] }); continue; }
-    prev.genres = [...new Set([...(prev.genres || []), ...(c.genres || [])])];
-    if (isAdultItem(c)) { prev.adult = true; prev.isAdult = true; }
-    for (const f of ["cast", "directors", "writers"])
-      if (!(prev[f]?.length) && c[f]?.length) prev[f] = c[f];
-    for (const f of ["year", "rating", "overview", "country", "language", "poster_url", "backdrop_url"])
-      if (!prev[f] && c[f]) prev[f] = c[f];
-  }
-  return filterContent([...byKey.values()])
-    .map((c) => [simScore(item, c), c])
-    .filter(([sc]) => sc > 0)
-    .sort((x, y) => y[0] - x[0] || ratingNum(y[1]) - ratingNum(x[1]))
-    .slice(0, limit)
-    .map(([, c]) => c);
-}
+// Similarity policy lives in similar.js (loaded before this file).
+const { normGenre, genreSet, simScore, rankSimilar } = window.MivoSimilar.createSimilarity({
+  normId: (id) => ORCH.normalizeHistoryId(id),
+  isAnime, isAnimation, yearNum, ratingNum,
+  filterContent: (list) => filterContent(list),
+  isAdultItem: (item) => isAdultItem(item),
+});
 const SIM_CACHE = new Map();
 const CATALOG_GENRES = { action:"Action", adventure:"Adventure", animation:"Animation", biography:"Biography",
   comedy:"Comedy", crime:"Crime", documentary:"Documentary", drama:"Drama", family:"Family", fantasy:"Fantasy",
@@ -5120,9 +4812,9 @@ function malTitleScore(item, titles, year, type) {
   if (type) best += (item.media_type === "movie") === /movie/i.test(type) ? 6 : -6;
   return best;
 }
-async function malFetchJson(url, opts) {
+async function malFetchJson(url, opts, timeoutMs = 7000) {
   const ctl = new AbortController();
-  const timer = setTimeout(() => ctl.abort(), 7000);
+  const timer = setTimeout(() => ctl.abort(), timeoutMs);
   try {
     const r = await fetch(url, { ...opts, signal: ctl.signal });
     if (!r.ok) throw new Error("HTTP " + r.status);
@@ -5933,21 +5625,30 @@ async function learnSeasonsFor(items, cap = 16) {
   await Promise.all(Array.from({ length: Math.min(4, want.length) }, worker));
   return learned;
 }
-// Open a season entry straight on its own season page, loading the
-// parent series details first when the catalog copy has no episodes.
+// Open a season entry straight on its own season page. Details are
+// fetched on every open and merged into what we hold, because a short
+// episode list learned once used to stick forever: his Stone Ocean
+// page held six rows of a 38-episode season and nothing ever corrected
+// it, since the old rule only fetched when the list was empty. The
+// merge can only grow a list, never shrink it, and the catalogue copy
+// takes the merged list so the next page reads the fuller one.
 async function openSeasonEntry(id, type, season) {
   let item = byId(id) || { id, media_type: type || "series" };
   if (!allowedContent(item)) { blockedContentToast(); return; }
   if (!(view === "season" && seasonPage?.id === id && seasonPage?.season === season))
     pushNav();
-  if (!item.episodes?.length) {
-    try {
-      const det = await catalogDetails({ id, mediaType: "series" });
-      item = { ...item, ...det };
-      for (const f of ["poster_url", "backdrop_url", "logo_url"])
-        if (!item[f]) item[f] = byId(id)?.[f] || null;
-    } catch { /* season page shows its honest empty state */ }
-  }
+  try {
+    const det = await catalogDetails({ id, mediaType: "series" });
+    if (det?.episodes?.length) {
+      const merged = ORCH?.mergeEpisodeLists
+        ? ORCH.mergeEpisodeLists(item.episodes, det.episodes) : det.episodes;
+      item = { ...item, ...det, episodes: merged };
+      const cat = allItems.find((i) => i.id === item.id);
+      if (cat) cat.episodes = merged;
+    } else if (det) item = { ...item, ...det };
+    for (const f of ["poster_url", "backdrop_url", "logo_url"])
+      if (!item[f]) item[f] = byId(id)?.[f] || null;
+  } catch { /* keep what we hold; the page says what it has */ }
   if (!allowedContent(item)) { blockedContentToast(); return; }
   recordSeasonIndex(item);
   await enrichSeasonArt(item);
@@ -6058,6 +5759,32 @@ function episodesSectionHtml(item, seasons) {
 // characters, episodes — and a small line naming what it continues.
 // Same canonical parent id underneath, so progress/lists/favorites
 // stay attached to the series; presentation is fully separate.
+// TVMaze files some parts as their own show (Steel Ball Run is id 90817,
+// premiered 2026-03-19), which is exactly when its season list has no
+// name for us. When a season's first episode names the part, that show
+// is looked up and accepted only if its premiere falls inside the
+// season's own air window; the accepted name is written into the season
+// index so the heading, the cards and the part's identity all agree.
+const partNameTried = new Set();
+async function learnPartName(item, season, name, eps) {
+  const key = item?.id + "|S" + season;
+  if (!name || !item?.id || partNameTried.has(key)) return;
+  partNameTried.add(key);
+  try {
+    const found = await malFetchJson("https://api.tvmaze.com/search/shows?q="
+      + encodeURIComponent(name));
+    const hit = (found || []).map((r) => r?.show).find((show) =>
+      show?.name && nameEq(show.name, name)
+      && ORCH?.tvmazePartAccepted?.(show, eps));
+    if (!hit) return;
+    const idx = store("mivo-season-index", {});
+    const row = (idx[item.id]?.seasons || []).find((x) => x.season === season);
+    if (!row || row.name) return;
+    row.name = hit.name;
+    try { localStorage.setItem("mivo-season-index", JSON.stringify(idx)); } catch { /* quota */ }
+    if (view === "season" && seasonPage?.id === item.id && seasonPage?.season === season) render();
+  } catch { /* the episode's own title still stands as the name */ }
+}
 function vSeasonPage() {
   const item = currentItem;
   if (item && !allowedContent(item))
@@ -6078,6 +5805,23 @@ function vSeasonPage() {
   seasonPlayTarget = st.next
     ? { ...st.next, label: `S${season} E${st.next.episode}` } : null;
   const meta = seasonMetaOf(item, season);
+  // What the number counts: a season whose rows include scheduled
+  // episodes says so ("12 aired of 24"), and the watched line counts
+  // against the aired set, since an unaired episode cannot be watched.
+  // A season where the two are the same keeps the plain count.
+  const airing = ORCH?.seasonAiringCounts
+    ? ORCH.seasonAiringCounts(st.eps) : { total: st.total, aired: st.total, scheduled: 0 };
+  const countLabel = airing.scheduled
+    ? t("episodesAiredOf")(airing.aired, airing.total) : t("episodesCount")(st.total);
+  const watchedTotal = airing.scheduled ? airing.aired : st.total;
+  // A part whose season TVMaze does not file still has a name: the
+  // season's own first episode carries it (his Steel Ball Run season 6,
+  // where Cinemeta calls E1 "STEEL BALL RUN"). Generic first-episode
+  // titles keep the "Series · Season N" fallback.
+  const partName = meta?.name
+    || (ORCH?.partNameFromEpisode
+      ? ORCH.partNameFromEpisode(st.eps[0]?.name, item.title) : null);
+  if (!meta?.name && partName) learnPartName(item, season, partName, st.eps);
   const nums = seasons.filter((n) => n > 0);
   const prevSeason = nums.filter((n) => n < season).at(-1) ?? null;
   const sequelLine = season > 0 && prevSeason !== null
@@ -6090,7 +5834,7 @@ function vSeasonPage() {
         backdrop: meta?.backdrop || st.thumb?.thumbnail_url || null,
         overview: meta?.summary || null };
   const seasonItem = { ...item,
-    title: own.title || `${item.title} · ${t("season")(season)}`,
+    title: own.title || partName || `${item.title} · ${t("season")(season)}`,
     poster_url: own.poster,
     backdrop_url: own.backdrop,
     overview: own.overview };
@@ -6118,13 +5862,13 @@ function vSeasonPage() {
       <div class="season-info">
         <div class="tagrow"><span>${esc(t("derivedSeason"))}</span>
           <span>${esc(sequelLine)}</span></div>
-        <h1>${esc(meta?.name || `${item.title} · ${t("season")(season)}`)}</h1>
+        <h1>${esc(partName || `${item.title} · ${t("season")(season)}`)}</h1>
         <small class="seq-line big">${esc(sequelLine)} · ${esc(t("derivedFrom")(item.title))}</small>
         <div class="meta">${item.rating ? `<span>${ic("star", "f")} ${esc(item.rating)}</span>` : ""}
-          <span>${t("episodesCount")(st.total)}</span>
+          <span>${countLabel}</span>
           ${st.years ? `<span>${esc(st.years)}</span>` : ""}
           ${(item.genres || []).length ? `<span>${esc(item.genres.join(" · "))}</span>` : ""}
-          <span>${t("watchedOf")(st.watched, st.total)}</span></div>
+          <span>${t("watchedOf")(st.watched, watchedTotal)}</span></div>
         ${seasonItem.overview ? `<p class="season-ov">${esc(seasonItem.overview)}</p>` : ""}
         ${st.watched ? `<div class="season-bar wide"><i style="width:${pct}%"></i></div>` : ""}
         <div class="acts"><button class="btn p lg" data-a="watch" data-prep="1" data-id="${esc(item.id)}"${playEp}>${ic("play")}${playLabel}</button>
@@ -6148,7 +5892,7 @@ function vSeasonPage() {
         <span class="tth">${art(seasonItem, true)}<span class="pl2">${ic("play")}</span></span>
         <span class="cap"><b>${t("seasonTrailer")}</b><span>${esc(seasonItem.title)}</span></span></button>` : `<span id="season-trailer-sec"></span>`}${isLikelyAnime(item) ? `<span class="src-note" id="themes-loading">${t("loadingThemes")}</span>` : ""}</div></div>` : `<div id="season-trailer-sec"></div>`}
     <div class="sec" id="sec-cast"><h3>${t("castCrew")}</h3>
-      <div id="cast-list"><span class="src-note">${t("loadingCharacters")}</span></div></div>
+      <div class="cast" id="cast-list"><span class="src-note">${t("loadingCharacters")}</span></div></div>
     ${otherSeasons.length ? `<div class="sec" id="sec-seasons"><h3>${t("seasons")}</h3>
       <div class="rel-grid">${otherSeasons.map((n) => {
         const m = seasonMetaOf(item, n);
@@ -6500,7 +6244,7 @@ async function vDetails(id, mediaType) {
       [t("studio"), item.studio ? [item.studio] : null, "studio-works"]]
     .filter(([, v]) => v?.length)
     .map(([k, v, act]) => `<div class="credit"><small>${k}</small><b>${nameLinks(v, act)}</b></div>`).join("");
-  return `<div class="vin dwrap vault-details">
+  return `<div class="vin dwrap">
     <div class="dback${ORCH?.isStripBanner?.(item.backdrop_url) ? " dback-strip" : ""}"><div class="dback-in">${bannerArt(item)}</div>${item.trailer_youtube_id ? `<button class="dbanner-trailer" data-a="trailer" data-id="${esc(id)}" aria-label="${t("playTrailer")}"><span class="dbanner-trailer-ic">${ic("play")}</span><span class="dbanner-trailer-lbl">${t("playTrailer")}</span></button>` : ""}</div>
     <div class="dmain"><div class="dside"><div class="dposter">${art(item, false, true)}</div></div>
       <div class="dinfo"><div class="tagrow"><span>${kindLabel(item)}</span>${item._relationKind ? `<span class="rel-tag">${esc(relationLabel(item._relationKind))} · ${t("independentWork")}</span>` : ""}${item.status ? `<span>${esc(item.status)}</span>` : ""}${(() => {
@@ -6700,67 +6444,84 @@ async function personWorksViaAniList(name) {
     .filter((m) => m && (!contentFilterOn() || !m.isAdult))
     .map(anilistItem).filter(Boolean));
 }
-async function personWorksViaWikidata(name) {
-  const search = await malFetchJson(
-    "https://www.wikidata.org/w/api.php?action=wbsearchentities&format=json&language=en&type=item&limit=5&search="
-    + encodeURIComponent(name));
-  const hit = (search?.search || []).find((r) => nameEq(r.label, name))
-    || (search?.search || [])[0];
-  if (!hit?.id || !/^Q\d+$/.test(hit.id)) return [];
-  const q = `SELECT ?imdb ?workLabel ?year ?image ?type WHERE {
-    ?work wdt:P345 ?imdb.
-    { ?work wdt:P161 wd:${hit.id} } UNION { ?work wdt:P57 wd:${hit.id} }
-    UNION { ?work wdt:P58 wd:${hit.id} }
-    OPTIONAL { ?work wdt:P577 ?date. BIND(YEAR(?date) AS ?year) }
-    OPTIONAL { ?work wdt:P18 ?image }
-    OPTIONAL { ?work wdt:P31 ?type }
-    SERVICE wikibase:label { bd:serviceParam wikibase:language "en". }
-  } LIMIT 120`;
-  const d = await malFetchJson("https://query.wikidata.org/sparql?format=json&query="
-    + encodeURIComponent(q));
-  const byImdb = new Map();
-  for (const b of d?.results?.bindings || []) {
-    const imdb = b.imdb?.value, title = b.workLabel?.value;
-    if (!/^tt\d+$/.test(imdb || "") || !title || /^Q\d+$/.test(title)) continue;
-    const isSeries = /Q5398426|Q1259759|Q15416/.test(b.type?.value || "");
-    const prev = byImdb.get(imdb);
-    const row = { id: imdb, title,
-      year: b.year?.value ? String(b.year.value) : (prev?.year || null),
-      media_type: isSeries ? "series" : (prev?.media_type || "movie"),
-      kind: isSeries ? "Series" : "Movie", rating: null, overview: null,
-      poster_url: prev?.poster_url || b.image?.value || null,
-      backdrop_url: null, genres: [], cast: [name], directors: [],
-      writers: [], trailer_youtube_id: null, logo_url: null };
-    byImdb.set(imdb, row);
+// A filmography is a page load, not a playback start: the public sources
+// get a real chance to answer before the page gives up on them.
+const WORKS_FETCH_TIMEOUT_MS = 20000;
+const wikidataGet = (url) => malFetchJson(url,
+  { headers: { Accept: "application/sparql-results+json" } }, WORKS_FETCH_TIMEOUT_MS);
+// The in-query label service answers as bare Q-ids whenever WDQS is
+// degraded, so labels for whatever it left unresolved come from the
+// entity API in batches of 50. Nothing is dropped for lacking a label
+// the first pass could not resolve.
+async function fetchEntityLabels(qids) {
+  const out = {};
+  for (let i = 0; i < qids.length; i += 50) {
+    const ids = qids.slice(i, i + 50).map(encodeURIComponent).join("%7C");
+    const d = await wikidataGet("https://www.wikidata.org/w/api.php?action=wbgetentities&format=json&props=labels&languages=en%7Car%7Cmul&languagefallback=1&ids=" + ids);
+    for (const [qid, e] of Object.entries(d?.entities || {})) {
+      const lab = e?.labels?.en || e?.labels?.mul || e?.labels?.ar;
+      if (lab?.value) out[qid] = lab.value;
+    }
   }
-  return [...byImdb.values()]
-    .sort((a, b) => (parseInt(b.year) || 0) - (parseInt(a.year) || 0))
-    .slice(0, 48);
+  return out;
+}
+// Returns { items, alternatives, incomplete }. A throw means the source
+// failed and the page has to say so; an empty list with no alternatives
+// means it genuinely has nothing for this name.
+async function personWorksViaWikidata(name, qid) {
+  let pick = { qid: qid || null, label: name, alternatives: [] };
+  if (!pick.qid) {
+    const search = await wikidataGet(
+      "https://www.wikidata.org/w/api.php?action=wbsearchentities&format=json&language=en&type=item&limit=5&search="
+      + encodeURIComponent(name));
+    pick = ORCH?.pickPersonEntity(search?.search || [], name) || { qid: null, alternatives: [] };
+  }
+  if (!pick.qid) return { items: [], alternatives: pick.alternatives || [], incomplete: false };
+  const d = await wikidataGet("https://query.wikidata.org/sparql?format=json&query="
+    + encodeURIComponent(ORCH.personWorksQuery(pick.qid)));
+  const parsed = ORCH.worksRowsFromBindings(d?.results?.bindings || []);
+  let labels = {}, incomplete = false;
+  if (parsed.pending.length) {
+    try { labels = await fetchEntityLabels(parsed.pending); }
+    catch { incomplete = true; }
+  }
+  return { items: ORCH.applyWorkLabels(parsed.rows, labels, name),
+    alternatives: [], incomplete };
 }
 async function loadWorks() {
   const ctx = worksCtx;
   if (!ctx || ctx.items) return;
-  let found = [];
-  try {
-    found = ctx.kind === "studio"
-      ? await studioWorksViaAniList(ctx.name)
-      : [...await personWorksViaAniList(ctx.name).catch(() => []),
-         ...await personWorksViaWikidata(ctx.name).catch(() => [])];
-  } catch { found = []; }
+  let found = [], failed = false, alternatives = [];
+  if (ctx.kind === "studio") {
+    try { found = await studioWorksViaAniList(ctx.name); }
+    catch { failed = true; }
+  } else {
+    try { found = [...await personWorksViaAniList(ctx.name)]; }
+    catch { failed = true; }
+    try {
+      const wd = await personWorksViaWikidata(ctx.name, ctx.qid);
+      found.push(...wd.items);
+      alternatives = wd.alternatives || [];
+      if (wd.incomplete) failed = true;
+    } catch { failed = true; }
+  }
   if (worksCtx !== ctx) return;
   const merged = uniqItems(filterContent(
     [...localWorksFor(ctx.kind, ctx.name), ...found]));
   for (const i of merged) relatedItemIndex.set(i.id, i);
   mergeItems(merged);
   ctx.items = merged;
+  ctx.failed = failed;
+  ctx.alternatives = alternatives;
   if (view === "works") render();
 }
-function openWorks(kind, name) {
+function openWorks(kind, name, qid) {
   if (!name) return;
   closeModal(); closeTrailerModal();
-  if (!(view === "works" && worksCtx?.kind === kind && worksCtx?.name === name))
+  if (!(view === "works" && worksCtx?.kind === kind && worksCtx?.name === name
+        && (worksCtx?.qid || null) === (qid || null)))
     pushNav();
-  worksCtx = { kind, name, items: null };
+  worksCtx = { kind, name, qid: qid || null, items: null, failed: false, alternatives: [] };
   view = "works";
   pendingScrollRestore = 0;
   render();
@@ -6774,13 +6535,26 @@ function vWorks() {
     <small>${ctx.kind === "studio" ? t("studio") : t("castCrew")}</small>
     <h1>${esc(ctx.kind === "studio" ? t("worksByStudio")(ctx.name) : t("worksByPerson")(ctx.name))}</h1>
     <p>${ctx.kind === "studio" ? t("studioWorksSub") : t("personWorksSub")}${visibleItems ? ` · ${t("worksCount")(visibleItems.length)}` : ""}</p></div>`;
+  // A failed public fetch is never rendered as "no other works": the
+  // catalogue part is kept and the page says the list may be short,
+  // with a retry. An ambiguous name offers the people it could mean
+  // instead of silently following the first hit.
+  const failNote = ctx.failed
+    ? `<div class="rail-notice works-notice" role="status">${ic("alert")}<span>${esc(t("worksPartial"))}</span><button class="btn s sm" data-a="works-retry">${ic("refresh")}${esc(t("retry"))}</button></div>`
+    : "";
+  const altBlock = ctx.alternatives?.length
+    ? `<div class="works-alt"><p class="src-note">${ctx.items?.length ? esc(t("worksOtherPeople")) : esc(t("worksAmbiguous")(ctx.name))}</p>
+        <div class="works-alt-row">${ctx.alternatives.map((p) =>
+          `<button class="btn s sm" data-a="works-person" data-name="${esc(p.label)}" data-qid="${esc(p.id)}">${esc(p.label)}${p.description ? `<span class="dim"> · ${esc(p.description)}</span>` : ""}</button>`).join("")}</div></div>`
+    : "";
+  const notes = failNote + altBlock;
   if (!ctx.items)
     return `<div class="vin">${head}<p class="src-note">${t("worksLoading")}</p>
       <div class="grid">${Array.from({ length: 12 }, () => `<div class="sk" style="aspect-ratio:2/3"></div>`).join("")}</div></div>`;
   if (!visibleItems.length)
-    return `<div class="vin">${head}${Empty("search", t("worksEmpty"), t("worksEmptyBody"),
+    return `<div class="vin">${head}${notes}${Empty("search", t("worksEmpty"), t("worksEmptyBody"),
       `<button class="btn p sm" data-a="nav" data-to="discover">${t("discoverTitles")}</button>`)}</div>`;
-  return `<div class="vin">${head}${Grid(visibleItems)}</div>`;
+  return `<div class="vin">${head}${notes}${Grid(visibleItems)}</div>`;
 }
 
 // ---------- profile (Google account + local lists/stats) ----------
@@ -6916,10 +6690,10 @@ function vLibrary() {
     body = `<div style="margin-top:24px">${items.length ? Grid(items, libTab, libTab === "watched" || libTab === "notint")
       : Empty(msg[0], msg[1], msg[2], `<button class="btn p sm" data-a="nav" data-to="discover">${t("discoverTitles")}</button>`)}</div>`;
   }
-  return `<div class="vin vin-library vault-library"><div class="ph vault-ph"><div><h1>${t("library")}</h1><p>${t("libSub")}</p></div>
+  return `<div class="vin vin-library"><div class="ph"><div><h1>${t("library")}</h1><p>${t("libSub")}</p></div>
     <div style="display:flex;gap:8px"><button class="btn s sm" data-a="nav" data-to="taste">${ic("dna")}${t("tasteDna")}</button>
     <button class="btn s sm" data-a="nav" data-to="wrapped">${ic("spark")}${t("wrapped")}</button></div></div>
-    <div class="tabs vault-tabs" role="tablist" aria-label="${esc(t("library"))}">${tabs.map(([k, l]) => `<button role="tab" aria-selected="${libTab === k}" class="${libTab === k ? "on" : ""}" data-a="lib" data-k="${k}">${l}${counts[k] ? `<small>${counts[k]}</small>` : ""}</button>`).join("")}</div>${body}</div>`;
+    <div class="tabs" role="tablist" aria-label="${esc(t("library"))}">${tabs.map(([k, l]) => `<button role="tab" aria-selected="${libTab === k}" class="${libTab === k ? "on" : ""}" data-a="lib" data-k="${k}">${l}${counts[k] ? `<small>${counts[k]}</small>` : ""}</button>`).join("")}</div>${body}</div>`;
 }
 
 function vHistory() {
@@ -8051,7 +7825,8 @@ const SECTION_KEYS = {
   downloads: ["smartDownloads", "deleteWatched", "downloadQuality"],
   keyboard: ["seekStep", "volumeStep", "gamepad"],
   library: ["historyEnabled", "resumeEnabled", "historyLimit"],
-  network: ["sourceTimeoutSec", "prefetchSources", "streamUrl", "osApiKey"],
+  network: ["sourceTimeoutSec", "prefetchSources", "streamUrl", "osApiKey",
+    "wyzieKey", "providerOrder"],
   notifications: ["notifyDownloadComplete", "notifyDownloadFailed",
     "notifyNewEpisodes", "toastSec"],
   privacy: ["contentFilter", "confirmDestructive",
@@ -8170,13 +7945,10 @@ function importLibraryData(j) {
     watchedCache.refs = null;
   }
   const mergeBy = (key, incoming, keyOf) => {
-    if (!Array.isArray(incoming)) return;
-    const cur = store(key, []), seen = new Set(cur.map(keyOf));
-    for (const item of incoming) {
-      const k = keyOf(item);
-      if (k && !seen.has(k)) { cur.push(item); seen.add(k); n++; }
-    }
-    safeSet(key, cur);
+    const m = window.MivoLibrarySync.mergeNew(store(key, []), incoming, keyOf);
+    if (!m.applied) return;
+    safeSet(key, m.list);
+    n += m.added;
   };
   mergeBy("mivo-list", j.list, (i) => i?.id && i.title && i.id);
   mergeBy("mivo-favs", j.favs, (i) => i?.id && i.title && i.id);
@@ -8192,10 +7964,9 @@ function importLibraryData(j) {
   mergeBy("mivo-bookmarks", j.bookmarks, (b) => b?.id);
   mergeBy("mivo-watchlog", j.watchlog, (e) => e?.k && `${e.k}|${e.at}`);
   if (j.epWatched && typeof j.epWatched === "object") {
-    const cur = { ...epWatchedStore() };
-    for (const [k, v] of Object.entries(j.epWatched))
-      if (v && (!cur[k] || (v.at || 0) > (cur[k].at || 0))) { cur[k] = v; n++; }
-    writeEpWatched(cur);
+    const m = window.MivoLibrarySync.mergeNewest(epWatchedStore(), j.epWatched);
+    writeEpWatched(m.store);
+    n += m.added;
   }
   for (const [field, key, cur] of [["animeLibrary", "mivo-anime-library", animeLibStore()],
       ["workStatus", "mivo-work-status", workStatusStore()]]) {
@@ -8205,10 +7976,9 @@ function importLibraryData(j) {
     }
   }
   if (j.progress && typeof j.progress === "object") {
-    const cur = { ...progressStore() };
-    for (const [k, v] of Object.entries(j.progress))
-      if (v && (!cur[k] || (v.at || 0) > (cur[k].at || 0))) { cur[k] = v; n++; }
-    writeProgress(cur);
+    const m = window.MivoLibrarySync.mergeNewest(progressStore(), j.progress);
+    writeProgress(m.store);
+    n += m.added;
   }
   return n;
 }
@@ -8436,7 +8206,7 @@ const syncStatusText = () => {
 const exportSettingsData = () => downloadJson("mivo-settings.json", {
   app: "mivo", kind: "settings", version: settings.version,
   exportedAt: new Date().toISOString(),
-  settings: { ...settings, googleClientSecret: "", osApiKey: "" },
+  settings: { ...settings, googleClientSecret: "", osApiKey: "", wyzieKey: "" },
 });
 function importSettingsData(j) {
   const incoming = j?.kind === "settings" ? j.settings : j;
@@ -8445,7 +8215,7 @@ function importSettingsData(j) {
   for (const k of Object.keys(SETTINGS_DEFAULTS)) {
     // Credentials are never imported from a file (export strips
     // them; a crafted file must not plant its own OAuth/API keys).
-    if (k === "googleClientSecret" || k === "osApiKey") continue;
+    if (k === "googleClientSecret" || k === "osApiKey" || k === "wyzieKey") continue;
     if (!(k in incoming) || incoming[k] === "") continue;
     const def = SETTINGS_DEFAULTS[k], v = incoming[k];
     // Type must match the default: a string where a boolean/number
@@ -8721,6 +8491,11 @@ function settingsSection(sec, version, platform) {
     groups = sGroup([
       sRow(t("sourceTimeout"), t("sourceTimeoutBody"), sSlider("sourceTimeoutSec", 3, 30, 1, "s")),
       sRow(t("prefetchSources"), t("prefetchSourcesBody"), sToggle("prefetchSources", t("prefetchSources"))),
+      // v1.8.53: the foreign-first order is his to switch on, not a
+      // forced default - it is off unless chosen.
+      sRow(t("providerOrderSet"), t("providerOrderBody"),
+        sSelect("providerOrder", [["reliability", t("providerOrderReliability")],
+          ["foreign-first", t("providerOrderForeign")]])),
       sRow(t("extensions"), t("sourcesSummary")(enabledProviders, NATIVE_PROVIDERS.length),
         sBtn("nav-extensions", t("openExtensions"), "btn s sm", "puzzle")),
     ]) + sGroup([
@@ -8740,6 +8515,11 @@ function settingsSection(sec, version, platform) {
         `${t("customStream")} ${t("customStreamHelp")}`),
       setMatch(`${t("subKey")} ${t("subKeyHelp")}`) ? `<div class="sr"><div>
         <b>${t("subKey")}</b><small>${t("subKeyHelp")}</small></div></div>` : "",
+      setMatch(`${t("subKeyWyzie")} ${t("subKeyWyzieHelp")}`) ? `<div class="sr"><div>
+        <b>${t("subKeyWyzie")}</b><small>${t("subKeyWyzieHelp")}</small></div></div>` : "",
+      sTextField("wyzie-key", settings.wyzieKey, "wyzie-…", "wyzie-save",
+        `<button class="btn s sm" data-a="wyzie-test">${t("subKeyTest")}</button>`,
+        "password", `${t("subKeyWyzie")} ${t("subKeyWyzieHelp")}`),
       sTextField("os-key", settings.osApiKey, "OpenSubtitles API key", "os-save", "", "password", `${t("subKey")} ${t("subKeyHelp")}`),
     ]);
   } else if (sec === "notifications") {
@@ -9050,46 +8830,29 @@ const qScore = (c) => { const q = effQ(c), cap = prefQ(); return q <= cap ? q : 
 // What audio a found stream actually carries, from its labels.
 // Explicit dub markers only: Arabic sites mostly serve مترجم
 // (subtitled, original audio) — that must never read as a dub.
-const audioKind = (c) => {
-  if (c?.audioLang && c.audioLang !== "original") return c.audioLang;
-  const txt = `${c?.name || ""} ${c?.title || ""} ${c?.label || ""} ${c?.source || ""} ${c?.quality || ""}`.toLowerCase();
-  const urlTxt = decodeURIComponent(String(c?.rawUrl || c?.url || "")).toLowerCase()
-    .replace(/https?:\/\/[^/]+/, " ").replace(/[^a-z\u0600-\u06FF]+/g, " ");
-  const all = `${txt} ${urlTxt}`;
-  const subOnly = /مترجم|\bsubbed\b|subtitle|\bsub\b/.test(txt) && !/مدبلج|دبلجة|dub/.test(txt);
-  // Standalone native dub words are unambiguous on their own.
-  const nativeDub = [[/مدبلج|دبلجة|دبلجه/,"ar"],[/دوبله/,"fa"],[/מדובב/,"he"],
-    [/dublado|dublada/,"pt"],[/doblado|doblada/,"es"],[/doublé|doublage|\bvf\b/,"fr"],
-    [/dublaj/,"tr"],[/吹替/,"ja"],[/더빙/,"ko"],[/พากย์/,"th"],[/szinkron/,"hu"],
-    [/dabing/,"cs"],[/lektor/,"pl"],[/thuyết minh/,"vi"],[/sincronizat/,"ro"],
-    [/дубльован/,"uk"],[/озвучка|озвучено|дубляж/,"ru"]];
-  for (const [re, code] of nativeDub) if (re.test(all)) return code;
-  const dubWord = "dub|dubbed|audio|voice|voiced|دبلجة|مدبلج|dublado|dublaj|дубляж|吹替|더빙|พากย์|szinkron|dabing|lektor|doblado|doublé|озвучка";
-  for (const [code,, ,kw] of LANGS) {
-    const re = new RegExp(`(${kw})[^\\n]{0,24}(${dubWord})|(${dubWord})[^\\n]{0,24}(${kw})`,"i");
-    if (re.test(all)) return code;
-  }
-  // Flag markers in addon stream titles.
-  const flags = {"🇸🇦":"ar","🇪🇬":"ar","🇬🇧":"en","🇺🇸":"en","🇫🇷":"fr","🇪🇸":"es","🇩🇪":"de","🇮🇹":"it","🇵🇹":"pt","🇧🇷":"pt","🇷🇺":"ru","🇹🇷":"tr","🇮🇷":"fa","🇮🇳":"hi","🇯🇵":"ja","🇰🇷":"ko","🇨🇳":"zh"};
-  if (/dub|audio|مدبلج/.test(all))
-    for (const [flag, code] of Object.entries(flags)) if (all.includes(flag)) return code;
-  if (!subOnly && /\bdub(bed)?\b|dual[\s-]*audio/.test(all))
-    return c?.sourceLang && c.sourceLang !== "original" ? c.sourceLang : "en";
-  return "original";
-};
-const dubMatch = (c, lang) => !!lang && audioKind(c) === lang;
+const audioKind = (c) => ORCH.audioKindOf(c, LANGS);
+const dubMatch = (c, lang) => ORCH.dubMatches(c, lang, LANGS);
 // Real audio options for this title: only kinds present among the
 // found streams, with how many servers carry each.
 function availableAudio(candidates) {
-  const map = new Map();
-  (candidates || []).forEach((c, i) => {
-    const kind = audioKind(c);
-    if (!map.has(kind)) map.set(kind, { kind, count: 0, idx: i });
-    map.get(kind).count++;
-  });
-  return [...map.values()].sort((a,b)=>(a.kind!=="original")-(b.kind!=="original")||b.count-a.count);
+  return ORCH.availableAudioKinds(candidates, LANGS);
 }
 const withTimeout = (p, ms) => ORCH.withTimeout(p, ms, null);
+// v1.8.40: same deadline, but the answer that lands after it is
+// still delivered to onLate instead of being dropped (see
+// ORCH.keepLateAnswer). No extra request - the invoke was already
+// in flight, so its cost was paid either way.
+const withLateAnswer = async (p, ms, onLate) => {
+  if (!ORCH?.keepLateAnswer) return withTimeout(p, ms);
+  const { early, late } = ORCH.keepLateAnswer(p, ms);
+  const e = await early;
+  if (e.late) {
+    if (onLate) late.then((v) => (v
+      ? Promise.resolve(onLate(v)).catch(() => {}) : null)).catch(() => {});
+    return null;
+  }
+  return e.value;
+};
 const candidateCache = new Map();
 const workKey = (item, episode) => `${item.id}:${episode ? episode.season + "x" + episode.episode : "movie"}`;
 // Multi-layer candidate cache (v1.4.9):
@@ -9231,13 +8994,99 @@ function warmStream(c) {
       .catch(() => clearTimeout(timer));
   } catch { /* warming is best-effort */ }
 }
-const rememberedSource = (item, episode) => settings.rememberSource
-  ? store("mivo.workingSource.v2", {})[workKey(item, episode)] || "" : "";
-function rememberSource(item, episode, url) {
+// v1.8.41: the entry is {url, host, provider, at} now; a plain URL
+// string from an older build still reads back through the same
+// normalizer, so an upgrade never loses the memory.
+// v1.8.47: the bandwidth the last play actually measured. hls.js
+// seeds its estimate from this, so the next play opens on a rendition
+// whose first fragment fits instead of guessing from a fixed default.
+const BW_KEY = "mivo.bw.v1";
+// v1.8.72: the record is a short history of MEASUREMENTS. His 1.8.70 log
+// seeded every play at 400kbps (the clamp floor) while the fragments it
+// loaded measured 2689, 9668 and 7092kbps. The only writer that could put
+// a floor value there was the estimate fallback - hls.js's estimate
+// STARTS at the seed we pass in, so storing it wrote the seed back and
+// pinned the next play to the floor. It is gone: a play that cannot
+// measure keeps what it had.
+const BW_WINDOW_MS = 6 * 3600 * 1000; // a measurement is good for six hours
+const BW_MIN_SAMPLE_BYTES = 65536; // below this it is not a line sample
+const bwSampleList = () => {
+  try {
+    const v = JSON.parse(localStorage.getItem(BW_KEY) || "null");
+    // the <= 1.8.71 shape {bps, at} still reads back as one sample
+    const list = Array.isArray(v?.samples) ? v.samples
+      : (Number(v?.bps) > 0 ? [{ bps: Number(v.bps), at: Number(v.at) || 0 }] : []);
+    return list.filter((s) => s && Number(s.bps) > 0
+      && Date.now() - (Number(s.at) || 0) <= BW_WINDOW_MS);
+  } catch { return []; }
+};
+const rememberedBandwidth = () => {
+  const list = bwSampleList();
+  const med = ORCH?.bwSampleMedian ? ORCH.bwSampleMedian(list) : 0;
+  const newest = list.length
+    ? Math.max(...list.map((s) => Number(s.at) || 0)) : 0;
+  logEvent(`bw-read bps=${med} n=${list.length}`
+    + ` ageMs=${newest ? Date.now() - newest : -1}`);
+  return med;
+};
+const rememberBandwidth = (bps, src = "measured") => {
+  const v = Math.round(Number(bps) || 0);
+  if (!(v > 0)) return;
+  const list = ORCH?.bwSamplePush
+    ? ORCH.bwSamplePush(bwSampleList(), v, Date.now(), { windowMs: BW_WINDOW_MS })
+    : bwSampleList();
+  try {
+    localStorage.setItem(BW_KEY, JSON.stringify({ v: 2, samples: list }));
+  } catch { /* quota */ }
+  logEvent(`bw-store bps=${v} src=${src} n=${list.length}`);
+};
+const rememberedEntry = (item, episode) => (settings.rememberSource
+  ? (ORCH?.rememberedSourceEntry
+    ? ORCH.rememberedSourceEntry(store("mivo.workingSource.v2", {})[workKey(item, episode)])
+    : null)
+  : null);
+const rememberedSource = (item, episode) => rememberedEntry(item, episode)?.url || "";
+// v1.8.47: a source that played this title recently, in the shape the
+// player takes. Twelve hours is the window: past that a CDN URL is
+// usually signed-out or the file re-packaged, and replaying it would
+// cost a failed attempt instead of saving one.
+const REMEMBERED_MAX_AGE = 12 * 3600 * 1000;
+const rememberedCandidate = (item, episode) => {
+  const e = rememberedEntry(item, episode);
+  if (!e?.url) return null;
+  if (!e.at || Date.now() - e.at > REMEMBERED_MAX_AGE) return null;
+  const cand = { url: e.url, rawUrl: e.rawUrl || "",
+    kind: e.kind || "direct", qualityNum: e.quality || 0,
+    source: e.provider || "", audioLang: e.audioLang || "", remembered: true };
+  if (!isPlayable(cand) || candidateExpired(cand)) return null;
+  // v1.8.56: never replay a dub from memory. His complaint was landing
+  // on a dubbed variant while the provider also had the original, and
+  // the shortcut replays whatever played last time - including a dub.
+  // The remembered stream is still tried first; it just has to go
+  // through the normal hunt so ranking can prefer the original variant.
+  if (audioKind(cand) !== "original") {
+    logEvent(`remembered-skip reason=dub lang=${audioKind(cand)}`);
+    return null;
+  }
+  return cand;
+};
+function rememberSource(item, episode, url, provider, rawUrl, cand) {
   if (!settings.rememberSource) return;
   try {
     const all = { ...store("mivo.workingSource.v2", {}) };
-    all[workKey(item, episode)] = url;
+    const prev = ORCH?.rememberedSourceEntry
+      ? ORCH.rememberedSourceEntry(all[workKey(item, episode)]) : null;
+    all[workKey(item, episode)] = {
+      url,
+      host: ORCH?.rememberHostOf ? ORCH.rememberHostOf(rawUrl || url) : "",
+      provider: provider || prev?.provider || "",
+      // v1.8.47: enough to replay it without searching again.
+      rawUrl: rawUrl || prev?.rawUrl || "",
+      kind: cand?.kind || prev?.kind || "direct",
+      audioLang: cand ? audioKind(cand) : (prev?.audioLang || ""),
+      quality: Number(cand?.verifiedQuality || cand?.qualityNum
+        || cand?.quality) || prev?.quality || 0,
+      at: Date.now() };
     const keys = Object.keys(all);
     for (const k of keys.slice(0, Math.max(0, keys.length - 100))) delete all[k];
     localStorage.setItem("mivo.workingSource.v2", JSON.stringify(all));
@@ -9337,48 +9186,201 @@ function newPlaySession(item, episode) {
     { maxAttempts: 20, qualityCap: prefQ(),
       preferredAudio: settings.dubLang || "original" });
 }
-function rankCandidates(list, preferred = "", ctx = null) {
-  // v1.8.27: a candidate already proven non-media (JSON/HTML
-  // error page, unsupported container/codec) never ranks again --
-  // his log retried the same Aniworld JSON candidate in a new
-  // session. Explicit manual pick from the Sources sheet bypasses
-  // ranking and may still revisit it.
-  list = visibleCandidates(list).filter((c) =>
-    !(c.failureCategory && ORCH?.isNonTransientFailure
-      && ORCH.isNonTransientFailure(c.failureCategory)));
-  const kindRank = (c) => c.native ? 0 : 1;
-  // Fast seek: segmented HLS and range-served mp4 scrub instantly.
-  const seekRank = (c) => (c.hls || /\.m3u8/i.test(c.rawUrl || c.url)) ? 3
-    : /\.mp4/i.test(c.rawUrl || c.url) ? 2 : 1;
-  const composite = (c) => qScore(c)
-    + (c.url === preferred ? 180 : 0)
-    // Reputation is bounded: quality and chosen audio are separate
-    // dimensions and must not be buried by health history.
-    + Math.max(-180, Math.min(180, serverScore(c, ctx)))
-    + (c.native ? 35 : 0)
-    // v1.8.25: a probe-validated prepared candidate starts first;
-    // bounded so a chosen dub (separate tier) still outranks it.
-    + (c.validationState === "prepared" ? 90 : 0)
-    + seekRank(c) * 12
-    // v1.7.2: containers WebView2 cannot decode (mkv/avi/flv…)
-    // sink below playable ones instead of burning attempt #1
-    // with unsupported-format; still tried if nothing else.
-    - (ORCH?.formatPenalty ? ORCH.formatPenalty(c.rawUrl || c.url) : 0)
-    - (c.order ?? 99) * 2;
-  const sorted = [...list].sort((a, b) =>
-    // A chosen dub outranks everything: never settle on the wrong
-    // audio just because that server worked last time.
-    (dubMatch(b, settings.dubLang) - dubMatch(a, settings.dubLang)) ||
-    (composite(b) - composite(a)) ||
-    (kindRank(a) - kindRank(b)));
-  // Failover diversity: alternate hosts after the winner so the
-  // next-server chain is not the same dead host repeatedly. A
-  // chosen-dub winner stays first regardless.
-  if (!ORCH?.interleaveByHost) return sorted;
-  const dubTier = sorted.filter((c) => dubMatch(c, settings.dubLang));
-  const rest = sorted.filter((c) => !dubMatch(c, settings.dubLang));
-  return [...ORCH.interleaveByHost(dubTier, serverHost),
-    ...ORCH.interleaveByHost(rest, serverHost)];
+// Ranking policy lives in ranking.js (loaded before this file).
+const { rankCandidates: rankCandidatesWith } = window.MivoRanking.createRanking({
+  visible: (list) => visibleCandidates(list),
+  isNonTransientFailure: ORCH?.isNonTransientFailure
+    ? (category) => ORCH.isNonTransientFailure(category) : null,
+  qScore: (c) => qScore(c),
+  qNum: (c) => qNum(c),
+  // v1.8.48: the bandwidth the last play measured, so a direct MP4
+  // only jumps ahead of HLS when the line can actually carry it.
+  bwBps: () => rememberedBandwidth(),
+  serverScore: (c, ctx) => serverScore(c, ctx),
+  dubMatch: (c, lang) => dubMatch(c, lang),
+  audioKind: (c) => audioKind(c),
+  formatPenalty: ORCH?.formatPenalty ? (url) => ORCH.formatPenalty(url) : null,
+  interleaveByHost: ORCH?.interleaveByHost
+    ? (list, hostOf) => ORCH.interleaveByHost(list, hostOf) : null,
+  hostOf: (c) => serverHost(c),
+  // v1.8.53: the foreign-first order is a preference, not a law. It was
+  // a forced default and his app stopped playing; now it is a setting
+  // (off by default) and ranking falls back to quality, reputation and
+  // the measured winner, which is the order that actually produced
+  // playing streams.
+  groupRank: (name) => (settings.providerOrder === "foreign-first"
+    && window.MivoRanking?.groupRank
+    ? window.MivoRanking.groupRank(name) : 0),
+});
+const rankCandidates = (list, preferred = "", ctx = null) =>
+  rankCandidatesWith(list, preferred, ctx, settings.dubLang);
+// v1.8.45: a real dub search for the title being played.
+// The dub queries used to ride at the END of each provider's background
+// query list, where a provider that had already opened five pages never
+// reached them, and the hunt stops its foreground at the first stream -
+// so a title's dubs were only ever found by luck and the player's
+// Audio/Dubbing list could offer nothing but the original. This is its
+// own bounded pass: its own query list (ORCH.dubQueries), its own
+// provider and plugin budget, its own deadline, and it waits for the
+// same buffer cushion the enrichment gate uses so it never competes with
+// the stream that is playing. A late find publishes into the cache and
+// the open panel, so the dub appears without a restart.
+const dubHunts = new Map(); // workKey -> { promise, run }
+let refreshAudioPanel = null; // set by the player: repaints Audio/Dubbing
+function huntDubs(item, episode, opts = {}) {
+  if (!invoke || !item?.id || !allowedContent(item)) return Promise.resolve([]);
+  const key = workKey(item, episode);
+  const existing = dubHunts.get(key);
+  if (existing) return existing.promise;
+  const lang = opts.lang || (settings.dubLang !== "original" ? settings.dubLang : "ar");
+  const run = { startedAt: Date.now(), abandoned: false, found: 0, lang,
+    queries: ORCH?.dubQueries
+      ? ORCH.dubQueries({ title: item.title, lang })
+      : [`${item.title} مدبلج`] };
+  const promise = (async () => {
+    const cap = Math.max(15000, Math.min(45000, settings.sourceTimeoutSec * 4000));
+    const deadline = run.startedAt + cap;
+    const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+    const out = [], seen = new Set();
+    const over = () => run.abandoned || Date.now() > deadline;
+    // Same rule as the enrichment gate: while the stream that is
+    // playing has no real buffer, the dub pass waits instead of
+    // taking the line.
+    const cushionWait = async () => {
+      while (!over() && !playbackBufferCushion()) await sleep(400);
+    };
+    const push = (c) => {
+      if (!c || !isPlayable(c)) return;
+      const u = candidateRaw(c).url || c.url;
+      if (!u || seen.has(u)) return;
+      seen.add(u); out.push(c);
+    };
+    const collectLinks = async (links, label, sourceLang) => {
+      let embeds = 0;
+      for (const l of links || []) {
+        if (l.kind !== "embed") {
+          push(directCandidate(l, { native: true, label, source: label,
+            title: item.title, order: 2, sourceLang }));
+          continue;
+        }
+        if (embeds++ >= 4 || over()) continue; // bounded extraction
+        await cushionWait();
+        if (over()) return;
+        try {
+          const direct = await withTimeout(invoke("extract_stream",
+            { url: l.url, provider: label }),
+            Math.min(9000, Math.max(5000, settings.sourceTimeoutSec * 2200)));
+          for (const d of (direct || []).filter((x) => x.kind !== "embed"))
+            push(directCandidate(d, { native: true, label, source: label,
+              title: item.title, order: 2, sourceLang }));
+        } catch { /* this embed contributes nothing */ }
+      }
+    };
+    const target = huntTargetOf(item, episode);
+    // A dub search looks where dubs live: providers in the dub's own
+    // language first (measured 2026-12-18: Akwam answers "Up مدبلج" in
+    // 7.0s with 24 dub-marked rows), then the rest by name fit.
+    const dubProviders = NATIVE_PROVIDERS
+      .filter((x) => allowedPlugin(x) && providerEnabled(x.internalName)
+        && extState()[x.internalName] !== false)
+      .sort((a, b) => ((b.language === lang) - (a.language === lang))
+        || (serverNameScore(b.name, { item, episode })
+          - serverNameScore(a.name, { item, episode })))
+      .slice(0, 6);
+    for (const prov of dubProviders) {
+      if (over() || out.length >= 4) break;
+      for (const q of run.queries) {
+        if (over() || out.length >= 4) break;
+        await cushionWait();
+        if (over()) break;
+        let results = null;
+        try { results = await withTimeout(invoke("provider_search",
+          { provider: prov.internalName, query: q }),
+          Math.min(9000, Math.max(4000, settings.sourceTimeoutSec * 1200))); } catch { /* none */ }
+        const picks = (visibleCandidates(results || [])).map((r) => ({
+          r, score: ORCH?.resultMatchScore
+            ? ORCH.resultMatchScore([item.title], [r.title,
+                ORCH?.resultSlugTitle ? ORCH.resultSlugTitle(r.url) : ""],
+              { year: item.year, season: target.season,
+                episode: episode?.episode ?? null })
+            : 1 })).filter((x) => x.score >= 4)
+          .sort((a, b) => b.score - a.score).slice(0, 2);
+        for (const pick of picks) {
+          if (over()) break;
+          await cushionWait();
+          if (over()) break;
+          let links = null;
+          try { links = await withTimeout(invoke("provider_links",
+            { provider: prov.internalName, url: pick.r.url,
+              season: target.season, episode: episode?.episode ?? null,
+              altEpisode: target.altEpisodes[0] ?? null }),
+            Math.min(9000, Math.max(5000, settings.sourceTimeoutSec * 2200))); } catch { /* none */ }
+          await collectLinks(links, prov.name, prov.language);
+        }
+      }
+    }
+    // Arabic dubs mostly live in the repository plugins, so they get a
+    // small explicit budget too - only when the curated lanes found
+    // nothing, and only real domains.
+    if (!out.length && !over()) {
+      const plan = ORCH?.planExtensionHunt
+        ? ORCH.planExtensionHunt(engineExtensions(item), domainHealth(), {})
+        : { run: engineExtensions(item) };
+      const exts = (plan.run || []).filter((x) => x.domain).slice(0, 8);
+      for (const ext of exts) {
+        if (over() || out.length) break;
+        for (const q of run.queries.slice(0, 2)) {
+          if (over() || out.length) break;
+          await cushionWait();
+          if (over()) break;
+          let results = null;
+          try { results = await withTimeout(invoke("provider_search_ext",
+            { internal: ext.internalName, iconUrl: ext.iconUrl || null,
+              domain: ext.domain, query: q }),
+            Math.min(8000, Math.max(3500, settings.sourceTimeoutSec * 1000))); } catch { /* none */ }
+          for (const pick of (results || []).slice(0, 2)) {
+            if (over()) break;
+            let links = null;
+            try { links = await withTimeout(invoke("provider_links_ext",
+              { internal: ext.internalName, url: pick.url,
+                season: target.season, episode: episode?.episode ?? null,
+                altEpisode: target.altEpisodes[0] ?? null }),
+              Math.min(9000, Math.max(5000, settings.sourceTimeoutSec * 2200))); } catch { /* none */ }
+            await collectLinks(links, ext.name, ext.language);
+          }
+        }
+      }
+    }
+    // Only dubs are useful here: the original was already found by the
+    // hunt, and re-finding it must not be published as a dub result.
+    const dubs = out.filter((c) => audioKind(c) !== "original");
+    run.found = dubs.length;
+    if (dubs.length) publishDubs(item, episode, dubs);
+    phaseLog(`dub-hunt lang=${run.lang} queries=${run.queries.length}`
+      + ` ms=${Date.now() - run.startedAt} found=${dubs.length}`);
+    return dubs;
+  })().catch(() => []).finally(() => { dubHunts.delete(key); });
+  dubHunts.set(key, { promise, run });
+  return promise;
+}
+// A dub found late is merged into the same candidate list the player is
+// already using, persisted, and painted - no restart, no second list.
+function publishDubs(item, episode, dubs) {
+  const key = workKey(item, episode);
+  const cur = candidateCache.get(key);
+  const merged = rankCandidates(
+    visibleCandidates([...(cur?.candidates || []), ...dubs]),
+    rememberedSource(item, episode), { item, episode });
+  candidateCache.set(key, { candidates: merged, run: cur?.run, at: Date.now() });
+  persistCandidates(key, merged);
+  if (playCtx && workKey(playCtx.item, playCtx.episode) === key) {
+    const curUrl = playCtx.candidates[playCtx.idx]?.url;
+    playCtx.candidates = merged;
+    const ni = merged.findIndex((c) => c.url === curUrl);
+    if (ni >= 0) playCtx.idx = ni;
+  }
+  refreshCandidateSheet();
+  refreshAudioPanel?.();
 }
 // Per-source status for the current/last Play run, so the Sources
 // sheet can show every plugin that was considered and what happened.
@@ -9397,10 +9399,17 @@ const inflightCandidates = new Map();
 const preparations = new Map();
 let prepGen = 0;
 let prepValidating = false;
+let prepValidatingSince = 0; // v1.8.71: when the probe slot was taken
 // Runs stay joinable after their first candidate returns: if that
 // candidate dies, failover waits for late finds from THIS hunt
 // instead of launching a duplicate full hunt beside it.
 const activeCandidateRuns = new Map();
+// v1.8.71: one fresh hunt per work. His log had six identical
+// `fresh-hunt candidates=1 new=0` lines stamped at the same
+// millisecond - six sessions for the same title each running their
+// own deep hunt, which is the duplicate-hunt contention the join
+// above was added to avoid, one level up.
+const freshHuntRuns = new Map();
 // One hunt per title+episode at a time: Details prefetch and Play
 // share it, so pressing Play mid-prefetch waits only for what's left.
 function collectCandidates(item, episode, opts = {}) {
@@ -9584,18 +9593,107 @@ function scheduleViewportPrefetch(root) {
   }, { root: $("#view"), rootMargin: "0px", threshold: 0.65 });
   root.querySelectorAll(".mc[data-id]").forEach((el) => viewportObserver.observe(el));
 }
-// v1.8.26 item 10: muted trailer preview on home-card hover.
-// One shared element reused across cards, 16:9 over the poster,
-// pointer-events:none so a click still opens details. Starts
-// after 700ms of hover intent; unloads on leave/scroll/click.
-// Never on touch or keyboard focus.
-let trailerPreviewEl = null, trailerPreviewTimer = null,
-  trailerPreviewCard = null;
+// v1.8.60: the card has ONE media slot. The poster fills it with
+// cover-fit; the trailer is the alternative occupant of that same
+// box, never a sibling layer with its own geometry. Before this the
+// trailer was a 16:9 band pinned across the middle of a 2:3 poster,
+// so both were visible at once, neither cropped, and his Home Alone
+// card read as a promo frame stuck over the artwork.
+// Poster stays until the embed has actually loaded, then swaps;
+// muted; leaving the card stops it and puts the poster back.
+let trailerSlotEl = null, trailerPreviewTimer = null,
+  trailerRevealTimer = null, trailerGiveUpTimer = null,
+  trailerGraceTimer = null, trailerPreviewCard = null;
+// v1.8.59: an embed that loads is not an embed that plays. YouTube's
+// own "This video is unavailable" page loads like a player and shows
+// its Watch-on-YouTube button inside the media box, which is not
+// something a card may ever show. The player with the JS API on tells
+// the parent which it is; a video that reported an error is not tried
+// again for the rest of the session.
+const deadTrailerIds = new Set();
+// A video that cannot play never reaches the media box: YouTube serves
+// its "no thumbnail" placeholder (120x90) for one that is gone and the
+// real frame (480x360) for one that works, so one cached image request
+// answers it without trusting the embed's load event.
+const trailerKnown = new Map();
+function trailerAvailable(videoId, done) {
+  const id = String(videoId || "");
+  if (!id) return done(false);
+  if (trailerKnown.has(id)) return done(trailerKnown.get(id));
+  let settled = false;
+  const finish = (ok, cache = true) => {
+    if (settled) return;
+    settled = true;
+    if (cache) {
+      trailerKnown.set(id, ok);
+      if (!ok) deadTrailerIds.add(id);
+    }
+    done(ok);
+  };
+  const probe = new Image();
+  // Only what the image itself says is a verdict. A request that failed
+  // or timed out is not evidence that the video is gone, so it blocks
+  // nothing and is not remembered: the embed gets its chance and the
+  // player's own error is what settles it.
+  probe.onload = () => finish(probe.naturalWidth > 120);
+  probe.onerror = () => finish(true, false);
+  probe.src = `https://img.youtube.com/vi/${encodeURIComponent(id)}/hqdefault.jpg`;
+  setTimeout(() => finish(true, false), 2500);
+}
+// One reveal path for both signals. Called from the player's own
+// playing/buffering message, or from the grace window when the player
+// loaded but never spoke (see the load handler).
+function revealTrailer() {
+  clearTimeout(trailerGraceTimer); trailerGraceTimer = null;
+  if (!trailerSlotEl || !trailerPreviewCard?.isConnected
+      || !trailerPreviewCard.matches(":hover")) return;
+  trailerSlotEl.classList.add("live");
+  trailerPreviewCard.querySelector(".poster")?.classList.add("trailer-live");
+}
+function trailerFailed(videoId) {
+  clearTimeout(trailerGraceTimer); trailerGraceTimer = null;
+  clearTimeout(trailerRevealTimer); trailerRevealTimer = null;
+  if (videoId) deadTrailerIds.add(String(videoId));
+  if (trailerPreviewCard) {
+    trailerPreviewCard.querySelector(".poster")?.classList.remove("trailer-live");
+  }
+  if (trailerSlotEl) { trailerSlotEl.innerHTML = ""; trailerSlotEl.remove(); }
+  trailerSlotEl = null;
+}
+// Only the card's own frame can move it: the source is checked before
+// any message is read, and a message that is not JSON is ignored.
+window.addEventListener("message", (ev) => {
+  if (!trailerSlotEl || !trailerPreviewCard) return;
+  const frame = trailerSlotEl.querySelector("iframe");
+  if (!frame || ev.source !== frame.contentWindow) return;
+  if (typeof ev.data !== "string" || ev.data.charAt(0) !== "{") return;
+  let msg = null;
+  try { msg = JSON.parse(ev.data); } catch { return; }
+  const kind = String(msg?.event || "");
+  if (kind === "onError") {
+    logEvent(`trailer-embed rejected code=${msg?.info ?? "?"}`);
+    trailerFailed(trailerPreviewCard?.dataset.id);
+    return;
+  }
+  const state = kind === "onStateChange" ? Number(msg.info) : -1;
+  // Playing (1) or buffering (3) is the player's own word that there is
+  // a video behind the frame: the poster may go now, ahead of the grace
+  // window. onReady alone is not that word (a video whose embedding is
+  // disabled reports ready and then an error).
+  if (!(state === 1 || state === 3)) return;
+  revealTrailer();
+});
 function stopTrailerPreview() {
   clearTimeout(trailerPreviewTimer); trailerPreviewTimer = null;
+  clearTimeout(trailerRevealTimer); trailerRevealTimer = null;
+  clearTimeout(trailerGiveUpTimer); trailerGiveUpTimer = null;
+  clearTimeout(trailerGraceTimer); trailerGraceTimer = null;
+  if (trailerPreviewCard) {
+    trailerPreviewCard.querySelector(".poster")?.classList.remove("trailer-live");
+  }
   trailerPreviewCard = null;
-  if (trailerPreviewEl) { trailerPreviewEl.innerHTML = "";
-    trailerPreviewEl.remove(); }
+  if (trailerSlotEl) { trailerSlotEl.innerHTML = ""; trailerSlotEl.remove(); }
+  trailerSlotEl = null;
 }
 document.addEventListener("pointerover", (e) => {
   if (view !== "home" || e.pointerType === "touch") return;
@@ -9603,8 +9701,11 @@ document.addEventListener("pointerover", (e) => {
   if (!cardEl || cardEl === trailerPreviewCard) return;
   stopTrailerPreview();
   const item = byId(cardEl.dataset.id);
+  if (item?.trailer_youtube_id && deadTrailerIds.has(String(item.trailer_youtube_id)))
+    return; // this embed already said it cannot play; the poster stays
   const embed = item?.trailer_youtube_id && ORCH?.youtubeTrailerEmbedUrl
-    ? ORCH.youtubeTrailerEmbedUrl(item.trailer_youtube_id, { mute: true })
+    ? ORCH.youtubeTrailerEmbedUrl(item.trailer_youtube_id,
+      { mute: true, api: true, origin: location.origin })
     : null;
   if (!embed) return;
   trailerPreviewCard = cardEl;
@@ -9613,16 +9714,55 @@ document.addEventListener("pointerover", (e) => {
         || !cardEl.isConnected || !cardEl.matches(":hover")) return;
     const poster = cardEl.querySelector(".poster");
     if (!poster) return;
-    if (!trailerPreviewEl) {
-      trailerPreviewEl = document.createElement("div");
-      trailerPreviewEl.className = "trailer-preview";
-      trailerPreviewEl.setAttribute("aria-hidden", "true");
-    }
-    trailerPreviewEl.innerHTML =
-      `<iframe src="${esc(embed)}" allow="autoplay; encrypted-media" tabindex="-1" title=""></iframe>`;
-    poster.appendChild(trailerPreviewEl);
+    trailerAvailable(item.trailer_youtube_id, (ok) => {
+      if (!ok) { trailerPreviewCard = null; return; } // the poster stays
+      if (view !== "home" || trailerPreviewCard !== cardEl
+          || !cardEl.isConnected || !cardEl.matches(":hover")) return;
+      mountTrailerSlot(cardEl, poster, embed);
+    });
   }, 700);
 });
+function mountTrailerSlot(cardEl, poster, embed) {
+  {
+    if (!trailerSlotEl) {
+      trailerSlotEl = document.createElement("div");
+      trailerSlotEl.className = "media-video";
+      trailerSlotEl.setAttribute("aria-hidden", "true");
+    }
+    const frame = document.createElement("iframe");
+    frame.src = embed;
+    frame.allow = "autoplay; encrypted-media";
+    frame.tabIndex = -1;
+    frame.title = "";
+    // The video is known to play, so the frame's own load is enough to
+    // swap; if the player reports an error instead, the poster comes
+    // back (the message listener above). No word at all in 6s is a
+    // failure too.
+    frame.addEventListener("load", () => {
+      // The iframe API stays silent until the parent says it is
+      // listening; without this handshake a dead video and a live one
+      // are both silent, and the load event alone would show YouTube's
+      // own error page inside the card.
+      try {
+        frame.contentWindow?.postMessage(JSON.stringify({ event: "listening",
+          id: "mivo-card", channel: "widget" }), "*");
+      } catch { /* a frame we cannot reach simply never reports */ }
+      // A dead or non-embeddable video answers error 150 within a
+      // second, well inside this window; a live one that autoplays
+      // reports playing first. The window only decides the case nobody
+      // here can test: a player that loads and plays but never talks
+      // back, where showing the embed is the right call.
+      clearTimeout(trailerGraceTimer);
+      trailerGraceTimer = setTimeout(revealTrailer, 2500);
+    }, { once: true });
+    trailerSlotEl.appendChild(frame);
+    poster.appendChild(trailerSlotEl);
+    trailerGiveUpTimer = setTimeout(() => {
+      if (!trailerSlotEl || trailerSlotEl.classList.contains("live")) return;
+      trailerFailed(cardEl.dataset.id);
+    }, 6000);
+  }
+}
 document.addEventListener("pointerout", (e) => {
   const cardEl = e.target.closest?.(".mc[data-id]");
   if (cardEl && cardEl === trailerPreviewCard
@@ -9705,10 +9845,22 @@ function discoverSubtitles(item, episode, onUpdate, opts = {}) {
     for (let i = 0; i < order.length; i += 4) {
       await Promise.all(order.slice(i, i + 4).map(async (lang) => {
         try {
-          let subs = await invoke("search_subtitles_free", {
-            imdbId: subImdbId, season: episode?.season ?? null,
-            episode: episode?.episode ?? null, language: lang,
-          }).catch(() => []);
+          // v1.8.46: the user's own Wyzie key first (one request
+          // in front of ~15 sources), then the keyless legacy REST,
+          // then OpenSubtitles v1 for anyone who pasted that key too.
+          // Every attempt is silent: a language with no hit is a
+          // language with no hit, never an error to explain.
+          const subArgs = { imdbId: subImdbId, season: episode?.season ?? null,
+            episode: episode?.episode ?? null, language: lang };
+          let subs = [];
+          if (settings.wyzieKey) {
+            subs = await invoke("search_subtitles_wyzie",
+              { apiKey: settings.wyzieKey, ...subArgs })
+              .catch((err) => { entry.wyzieError = String(err); return []; });
+            if (subs?.length) entry.wyzieError = null;
+          }
+          if (!subs?.length)
+            subs = await invoke("search_subtitles_free", subArgs).catch(() => []);
           if (!subs?.length && settings.osApiKey)
             subs = await invoke("search_subtitles", {
               apiKey: settings.osApiKey,
@@ -9873,6 +10025,116 @@ function markCandidateFailed(cand, category) {
         c.validationState = "failed";
       }
 }
+// v1.8.53: one attempt per distinct provider, and a provider the probe
+// already rejected for this title is never re-entered. His log tried
+// TopCinema at idx 0, Lodynet at idx 1, then TopCinema at idx 0 again
+// and declared every server failed at attempt 3 of 20 with five
+// candidates - the loop advanced by index and ignored both the probe's
+// verdicts and which providers it had already burned.
+const providerKeyOf = (c) => String(c?.source || c?.label || c?.url || "");
+// v1.8.73: the last-resort turn an offer belongs to is over once that
+// stream actually plays, so a later offer for the provider is a new turn
+// rather than a duplicate of one still in flight.
+function markLastResortOfferSettled(cand) {
+  if (!playCtx?.lastResortOffers || !cand) return;
+  const rec = playCtx.lastResortOffers.get(providerKeyOf(cand));
+  if (rec) rec.live = false;
+}
+// A duplicate offer joins the one in flight for this long; past it the
+// offer never reported back, so it is treated as ended instead of
+// blocking playback forever.
+const LAST_RESORT_OFFER_LIVE_MS = 8000;
+const LAST_RESORT_OFFER_WINDOW_MS = 5000;
+const rejectedProviders = new Map(); // workKey -> Set(providerKey)
+const rejectedFor = (key) => rejectedProviders.get(key) || null;
+function markProviderRejected(item, episode, cand) {
+  if (!cand) return;
+  const key = workKey(item, episode);
+  const set = rejectedProviders.get(key) || new Set();
+  set.add(providerKeyOf(cand));
+  rejectedProviders.set(key, set);
+}
+// v1.8.60: which providers have already been given their one
+// last-resort turn, per work. Kept apart from the rejected set because a
+// provider is usually already marked rejected when last-resort fires -
+// that first turn is the escape hatch, only the repeat is the loop.
+const lastResortOffers = new Map();
+const lastResortOfferedFor = (key) => {
+  let set = lastResortOffers.get(key);
+  if (!set) { set = new Set(); lastResortOffers.set(key, set); }
+  if (lastResortOffers.size > 24) {
+    const first = lastResortOffers.keys().next().value;
+    if (first !== key) lastResortOffers.delete(first);
+  }
+  return set;
+};
+const providerRejected = (cand) => {
+  if (!cand || !playCtx) return false;
+  const set = rejectedFor(workKey(playCtx.item, playCtx.episode));
+  return !!set && set.has(providerKeyOf(cand));
+};
+const noteProviderTried = (cand) => {
+  if (!playCtx || !cand) return;
+  if (!playCtx.triedProviders) playCtx.triedProviders = new Set();
+  playCtx.triedProviders.add(providerKeyOf(cand));
+};
+// The next candidate whose provider has not been tried yet, so a
+// failure advances to a DIFFERENT provider instead of the next
+// variant of the same one.
+function firstUntriedIdx() {
+  const list = playCtx?.candidates || [];
+  const tried = playCtx?.triedProviders;
+  for (let i = 0; i < list.length; i++) {
+    const c = list[i];
+    if (providerRejected(c)) continue;
+    if (!tried || !tried.has(providerKeyOf(c))) return i;
+  }
+  return -1;
+}
+// v1.8.59: the probe measures a length only for an HLS playlist. A
+// direct .mp4 comes back as "bytes, no duration", which made the
+// wrong-work gate a no-op on exactly the files it exists for — his
+// 494-second trailer for a 103-minute film. Read the file's own moov
+// header (a 2MB head, then a 1MB tail for files that keep the index
+// at the end) and hand that measured length to the same gate. Bounded,
+// and only when the title has a known runtime and the probe answered
+// without one; no length evidence stays inconclusive, never a guess.
+async function measureMissingDuration(cand, probe, identity) {
+  if (!cand || !probe || Number(probe.duration) > 0) return probe;
+  if (!(Number(identity?.expectedMin) > 0)) return probe;
+  if (!ORCH?.mp4DurationSeconds) return probe;
+  if (!/\.mp4(\?|$)/i.test(cand.rawUrl || cand.url || "")) return probe;
+  for (const range of ["bytes=0-2097151", "bytes=-1048576"]) {
+    try {
+      const res = await withTimeout(fetch(cand.url, { headers: { Range: range } }),
+        2500, null);
+      if (!res || !res.ok) continue;
+      const head = new Uint8Array(await res.arrayBuffer());
+      const sec = ORCH.mp4DurationSeconds(head);
+      if (sec > 0) {
+        // v1.8.67: this length came from a partial read, so it is
+        // evidence, not a verdict - the gate downgrades instead of
+        // stamping wrong-work. The header itself is logged so the next
+        // occurrence names the mechanism (two-part file, a body that
+        // did not start at byte 0, or a fragmented mp4 declaring only
+        // its init window) instead of leaving us to reason about it.
+        const mvhd = ORCH?.mp4MvhdInfo ? ORCH.mp4MvhdInfo(head) : null;
+        logEvent(`prep-duration measured=${sec}s via=${range}`
+          + ` partial=1`
+          + (mvhd ? ` mvhdTimescale=${mvhd.timescale}`
+            + ` mvhdDuration=${mvhd.duration}`
+            + ` mvhdAt=${mvhd.at} moovAt=${mvhd.moovAt}`
+            + ` boxes=${mvhd.boxes.join(",")}` : ""));
+        logEvent(`prep-duration-match provider=${cand.source || cand.label || "?"}`
+          + ` want=S${identity?.season ?? "?"}E${identity?.episode ?? "?"}`
+          + ` got=${cand.seasonLabel || cand.episode_label || "?"}`
+          + ` title=${String(cand.title || "").slice(0, 60)}`);
+        return { ...probe, duration: sec, durationPartial: true };
+      }
+    } catch { /* an unreadable header is not a failure */ }
+  }
+  return probe;
+}
 // v1.8.25 validation: probe ONE candidate at a time (globally),
 // at most 3 per preparation, 6s bound, only while this exact
 // identity is still the live readiness context. A validated
@@ -9881,7 +10143,17 @@ function markCandidateFailed(cand, category) {
 // claiming readiness. Nothing here downloads media beyond the
 // playlist / first byte-range the probe already requests.
 async function validatePrepared(item, episode) {
-  if (!invoke || prepValidating || !ORCH?.pickValidationCandidate) return;
+  if (!invoke || !ORCH?.pickValidationCandidate) return;
+  if (prepValidating) {
+    // v1.8.71: the single probe slot is taken. Count the wait instead
+    // of losing it, and never let one probe hold the slot forever.
+    const held = prepValidatingSince ? Date.now() - prepValidatingSince : 0;
+    const waiting = preparations.get(workKey(item, episode));
+    if (waiting) waiting.slotWaits = (waiting.slotWaits || 0) + 1;
+    if (held <= 15000) return;
+    logEvent(`prep-probe-slot-stale heldMs=${held}`);
+    prepValidating = false;
+  }
   const key = workKey(item, episode);
   const prep = preparations.get(key);
   if (!prep || prep.cancelled || prep.validated.size) return;
@@ -9901,13 +10173,29 @@ async function validatePrepared(item, episode) {
     { attemptedIds: prep.attempted, maxAttempts: 3,
       idOf: (c) => ORCH.sourceIdentity(c) });
   if (!cand) return;
+  // v1.8.71: the moment a candidate first existed, so the next waitMs
+  // can be split into discovery and probe-slot time instead of one
+  // number that reads as a slow probe.
+  if (!prep.poolAt) prep.poolAt = Date.now();
   const id = ORCH.sourceIdentity(cand);
   prep.attempted.add(id);
   prep.validating = true; prepValidating = true;
+  prepValidatingSince = Date.now();
   const gen = prep.generation;
   const probeT0 = Date.now();
+  // v1.8.71: waitMs is measured from preparation start (page open), so
+  // it carries discovery plus any probe-slot wait. His 50111ms reading
+  // was that whole stretch, not a slow probe - the probe itself is
+  // bounded at 6000ms here and 1500ms in the play gate. poolAtMs and
+  // slotWaits split the number so the next occurrence names its stage.
+  const overdue = probeT0 - prep.startedAt > 12000;
+  if (overdue)
+    logEvent(`prep-probe-overdue ms=${probeT0 - prep.startedAt}`
+      + ` provider=${cand.source || cand.label || "?"}`);
   logEvent(`prep-probe provider=${cand.source || cand.label || "?"}`
     + ` waitMs=${probeT0 - prep.startedAt} discovered=${pool.length}`
+    + ` poolAtMs=${prep.poolAt ? prep.poolAt - prep.startedAt : -1}`
+    + ` slotWaits=${prep.slotWaits || 0}`
     + ` gen=${gen}`);
   try {
     const probe = await withTimeout(invoke("probe_stream_size", {
@@ -9916,8 +10204,11 @@ async function validatePrepared(item, episode) {
       headers: cand.headers || null }), 6000, null).catch(() => null);
     if (!ORCH.preparationAccepts(preparations.get(key), key, gen)
         || readinessCtx?.key !== key) return; // stale: page/episode moved
-    const verdict = ORCH.probeVerdict(probe, cand,
-        expectedRuntimeFor(item, episode));
+    const identity = expectedRuntimeFor(item, episode);
+    const measured = await measureMissingDuration(cand, probe, identity);
+    if (!ORCH.preparationAccepts(preparations.get(key), key, gen)
+        || readinessCtx?.key !== key) return; // the measure took time
+    const verdict = ORCH.probeVerdict(measured, cand, identity);
     if (verdict.state === "validated") {
       cand.validationState = "prepared";
       if (verdict.verifiedQuality) {
@@ -9932,15 +10223,22 @@ async function validatePrepared(item, episode) {
         + ` ep=${prep.identity.season ?? "-"}x${prep.identity.episode ?? "-"}`);
     } else if (verdict.state === "invalid") {
       markCandidateFailed(cand, verdict.category);
+      if (playCtx) markProviderRejected(playCtx.item, playCtx.episode, cand);
       logEvent(`prep-invalid provider=${cand.source || cand.label || "?"}`
         + ` category=${verdict.category}`
-        + ` attempt=${prep.attempted.size}/3`);
+        + ` attempt=${prep.attempted.size}/3`
+        + (verdict.durationDetail
+          ? ` side=${verdict.durationDetail.side}`
+            + ` expected=${verdict.durationDetail.expectedSec}s`
+            + ` actual=${verdict.durationDetail.actualSec}s`
+            + ` allowed=${verdict.durationDetail.allowedSec}s`
+          : ""));
     } else {
       logEvent(`prep-inconclusive provider=${cand.source || cand.label || "?"}`
         + ` attempt=${prep.attempted.size}/3`);
     }
   } finally {
-    prep.validating = false; prepValidating = false;
+    prep.validating = false; prepValidating = false; prepValidatingSince = 0;
     paintReadiness();
   }
   // Still nothing validated and attempts remain: try the next
@@ -9966,7 +10264,8 @@ function startReadiness(item, episode) {
         : { key, contentId: item.id, season: episode?.season ?? null,
             episode: episode?.episode ?? null },
       attempted: new Set(), validated: new Set(),
-      validating: false, startedAt: Date.now(), preparedAt: null };
+      validating: false, startedAt: Date.now(), preparedAt: null,
+      poolAt: null, slotWaits: 0 };
     preparations.set(key, prep);
     logEvent(`prep-start ep=${prep.identity.season ?? "-"}`
       + `x${prep.identity.episode ?? "-"} gen=${prep.generation}`);
@@ -10048,6 +10347,11 @@ async function collectCandidatesInner(item, episode, run, opts = {}) {
   const outIndex = new Map();
   const pushOut = (c) => {
     annotateCandidate(c);
+    // v1.8.53: which sources actually hand a direct MP4. One funnel, so
+    // curated providers, repository plugins and addons are all counted
+    // the same way, and lane order can use it.
+    if (/\.mp4(\?|$)/i.test(String(c?.rawUrl || c?.url || "")) && (c?.source || c?.label))
+      recordDirectMp4Source(c.source || c.label);
     if (!visibleCandidates([c]).length) return;
     if (candidateExpired(c)) return; // never queue a dead signed URL
     c.contentId = ORCH?.canonicalEpisodeId
@@ -10177,11 +10481,29 @@ async function collectCandidatesInner(item, episode, run, opts = {}) {
   const extractPool = ORCH?.createDedupedTaskPool
     ? ORCH.createDedupedTaskPool({ concurrency: 4 }) : null;
   const seenEmbedUrls = new Set();
+  // v1.8.40: the gate now outlives the first `playing` event when
+  // the stream has no buffer cushion yet (ORCH.enrichmentGateActive),
+  // so hundreds of plugin searches and extractor fetches stop
+  // competing with the segment that is trying to fill the player.
+  // Paused playback releases it immediately; 45s is the hard cap so
+  // enrichment can never be starved forever.
+  let cushionGateSince = 0;
+  const enrichmentGateOpen = () => {
+    const v = $("#p-video");
+    const shown = !!$("#player")?.classList.contains("show");
+    const playing = !!(shown && v && !v.paused && !v.ended);
+    const cushionOk = !playing || playbackBufferCushion();
+    const active = ORCH?.enrichmentGateActive
+      ? ORCH.enrichmentGateActive({ hasStream: out.length > 0,
+          gateUntil: firstFrameGateUntil, now: Date.now(), playing, cushionOk,
+          cushionSince: cushionGateSince, maxWaitMs: 45000 })
+      : out.length > 0 && Date.now() < firstFrameGateUntil;
+    if (active && !cushionGateSince) cushionGateSince = Date.now();
+    if (!active) cushionGateSince = 0;
+    return !active;
+  };
   const waitFirstFrameGate = async () => {
-    while (!run.abandoned && (ORCH?.firstFrameGateActive
-        ? ORCH.firstFrameGateActive({ hasStream: out.length > 0,
-            gateUntil: firstFrameGateUntil, now: Date.now() })
-        : out.length > 0 && Date.now() < firstFrameGateUntil))
+    while (!run.abandoned && !enrichmentGateOpen())
       await new Promise((r) => setTimeout(r, 160));
   };
   const extractEmbed = (cand, onFound) => {
@@ -10262,6 +10584,44 @@ async function collectCandidatesInner(item, episode, run, opts = {}) {
         + ` promising=${plan.diagnostics.promising}`
         + ` tiers=${JSON.stringify(plan.diagnostics.tiers)}`);
   } } catch (e) { phaseLog(`server-memory tier order skipped: ${e?.message || e}`); }
+  // v1.8.41: the source that played this title last time goes first,
+  // then the providers this machine has measured as fast. One order,
+  // one path: the same lanes and the same request budget, only the
+  // order in which they go out changes.
+  try {
+    const remembered = rememberedEntry(item, episode);
+    if (ORCH?.planProviderOrder) {
+      const before = providers.slice(0, 3).map((p) => p.internalName).join(",");
+      providers = ORCH.planProviderOrder(providers,
+        { remembered, memory: serverMemory(),
+          // v1.8.44: Arabic providers first, foreign after. The group
+          // policy lives in ranking.js with its basis documented there.
+          groupOf: (name) => (settings.providerOrder === "foreign-first"
+            && window.MivoRanking?.groupRank
+            ? window.MivoRanking.groupRank(name) : 0),
+          // v1.8.53: a source measured to hand a direct MP4 gets the
+          // earlier lane, because its first frame does not wait for a
+          // whole segment. Counted per source name, never assumed.
+          directOf: (name) => ORCH?.directMp4Count
+            ? ORCH.directMp4Count(directMp4Store, name) : 0 });
+      const after = providers.slice(0, 3).map((p) => p.internalName).join(",");
+      if (after !== before) phaseLog(`provider order ${before} -> ${after}`);
+    }
+  } catch { /* ordering is an optimisation, never a failure */ }
+  // v1.8.53: the core sources head every hunt (his fixed first tier),
+  // in their declared order, ahead of whatever the memory and the group
+  // policy decided. A demoted core is simply left out, so the next
+  // source takes its slot instead of the user waiting on it.
+  try {
+    if (window.MivoRanking?.planCoreOrder) {
+      const plan = window.MivoRanking.planCoreOrder(providers, coreBreaker,
+        { anime: animeTitle });
+      providers = plan.order;
+      if (plan.cores.length || plan.demoted.length)
+        phaseLog(`core tier: ${plan.cores.join(",") || "none"}`
+          + (plan.demoted.length ? ` demoted=${plan.demoted.join(",")}` : ""));
+    }
+  } catch { /* the tier is a head on the order, never a failure */ }
   // Fast lane (v1.5.3 audit): only the five best-fit providers
   // search immediately. The old eight-provider/two-query burst
   // fired 20-35 HTTP requests at t=0 on a slow line and a Core 2
@@ -10290,12 +10650,20 @@ async function collectCandidatesInner(item, episode, run, opts = {}) {
       setStatus(`cur:${prov.internalName}`, prov.name, "searching");
       let found = 0, responded = false, dubFound = false, anyLinks = false, matched = false;
       const seenPages = new Set();
-      const runQuery = async (q) => {
-        if (run.abandoned || seenPages.size >= 5) return;
-        let results = null;
-        try { results = await withTimeout(invoke("provider_search",
-          { provider: prov.internalName, query: q }), Math.min(2600, Math.max(1800, settings.sourceTimeoutSec * 667))); } catch { /* failed */ }
-        if (results) responded = true;
+      const searchBase = () => Math.min(2600, Math.max(1800, settings.sourceTimeoutSec * 667));
+      // v1.8.40: the budget is a scheduling deadline, not a verdict
+      // on the source. It grows while the hunt has found nothing
+      // (measured 2026-12-17: Akwam answers a search in 7-10s and
+      // Aflaam in 3.5s against a flat 2.6s budget, so both were
+      // dropped and the hunt ended at its 20s cap with nothing),
+      // and the answer that lands after it is still used below.
+      const searchBudget = () => (ORCH?.searchBudgetMs
+        ? ORCH.searchBudgetMs({ baseMs: searchBase(), ceilingMs: 7000,
+            elapsedMs: Date.now() - run.startedAt, found: out.length })
+        : searchBase());
+      const useResults = async (results) => {
+        if (!results || run.abandoned || seenPages.size >= 5) return;
+        responded = true;
         const picks = pickResults(scoreResults(results), seenPages);
         if (picks.length) matched = true;
         // season/episode ride along (v1.7.3): anime search lands
@@ -10329,6 +10697,14 @@ async function collectCandidatesInner(item, episode, run, opts = {}) {
           }
         }));
       };
+      const runQuery = async (q) => {
+        if (run.abandoned || seenPages.size >= 5) return;
+        const results = await withLateAnswer(
+          invoke("provider_search", { provider: prov.internalName, query: q }),
+          searchBudget(),
+          (late) => { if (Date.now() - run.startedAt < 30000) useResults(late); });
+        await useResults(results);
+      };
       // Foreground wave: only the top two providers run a second
       // query in parallel; everyone else starts with the single
       // best query so t=0 stays a handful of requests.
@@ -10360,6 +10736,13 @@ async function collectCandidatesInner(item, episode, run, opts = {}) {
       setStatus(`cur:${prov.internalName}`, prov.name,
         found ? "found" : matched ? "no-links"
           : responded ? "no-results" : "failed", { count: found });
+      // v1.8.53: only a hard fail (no answer at all) counts against a
+      // core. A source that answered and had nothing is not broken, so
+      // it keeps its slot.
+      if (window.MivoRanking?.recordCoreOutcome
+          && window.MivoRanking.coreTierOf(prov.internalName, { anime: animeTitle }))
+        coreBreaker = window.MivoRanking.recordCoreOutcome(coreBreaker,
+          prov.internalName, found ? "ok" : responded ? "soft" : "hard");
     })().catch(() => setStatus(`cur:${prov.internalName}`, prov.name, "failed")));
   });
 
@@ -10434,25 +10817,23 @@ async function collectCandidatesInner(item, episode, run, opts = {}) {
           ? [...extDubQ, ...baseQs] : [...baseQs, ...extDubQ])]
           .slice(0, ext.guessed ? 1 : 2);
         const seenPages = new Set();
-        for (const q of extQueries) {
-          if (run.abandoned) break;
-          if (seenPages.size >= 4 || ((found || anyLinks)
-              && (wantDub === "original" || !wantDub || dubFound))) break;
-          let results = null;
-          try {
-            results = await withTimeout(invoke("provider_search_ext",
-              { internal: ext.internalName, iconUrl: ext.iconUrl || null,
-                domain: ext.domain, query: q }), Math.min(3500, settings.sourceTimeoutSec * 1000));
-          } catch (e) {
-            // The site answered (HTTP error / no usable search
-            // page) or never did (DNS/TLS): different rest times.
-            errorKind = /HTTP \d|No results/i
-              .test(String(e?.message || e)) ? "useless" : "fail";
+        // v1.8.40: the result handling moved into one function so
+        // the answer that lands after the deadline (withLateAnswer)
+        // runs through exactly the same scoring and page opening.
+        const useExtResults = async (results) => {
+          if (!results || run.abandoned || seenPages.size >= 4) return;
+          // v1.8.53: the site tells us its current address every time it
+          // moves - a 301 to a new domain answers with result URLs on
+          // the new host. Learn it here instead of keeping mirrors by
+          // hand; it is the same record the archive reader writes.
+          const moved = ORCH?.learnedHostFromResults
+            ? ORCH.learnedHostFromResults(results, ext.domain) : null;
+          if (moved) {
+            ext.domain = moved;
+            ext.guessed = false;
+            savePluginDomain(ext.internalName,
+              { d: moved, c: "redirect", v: ext.version ?? null, t: Date.now() });
           }
-          if (results) responded = true;
-          // No answer from this host: a second query to the same
-          // dead domain only burns another timeout.
-          if (!results && !responded) break;
           const picks = pickResults(scoreResults(results), seenPages);
           if (picks.length) matched = true;
           // Picked pages in parallel, same as curated providers:
@@ -10480,6 +10861,37 @@ async function collectCandidatesInner(item, episode, run, opts = {}) {
               if (audioKind(cand) !== "original") dubFound = true;
             }
           }));
+        };
+        for (const q of extQueries) {
+          if (run.abandoned) break;
+          if (seenPages.size >= 4 || ((found || anyLinks)
+              && (wantDub === "original" || !wantDub || dubFound))) break;
+          // v1.8.40: same deadline discipline as the curated
+          // providers - the budget grows while nothing has been
+          // found, and an answer that lands after it is still used
+          // instead of discarded (withLateAnswer).
+          let err = null;
+          const searchP = invoke("provider_search_ext",
+            { internal: ext.internalName, iconUrl: ext.iconUrl || null,
+              domain: ext.domain, query: q })
+            .catch((e) => { err = e; throw e; });
+          const extBudget = ORCH?.searchBudgetMs
+            ? ORCH.searchBudgetMs({ baseMs: Math.min(3500, settings.sourceTimeoutSec * 1000),
+                ceilingMs: 8000, elapsedMs: Date.now() - run.startedAt, found: out.length })
+            : Math.min(3500, settings.sourceTimeoutSec * 1000);
+          const results = await withLateAnswer(searchP, extBudget,
+            (late) => { if (Date.now() - run.startedAt < 30000) useExtResults(late); });
+          if (err) {
+            // The site answered (HTTP error / no usable search
+            // page) or never did (DNS/TLS): different rest times.
+            errorKind = /HTTP \d|No results/i
+              .test(String(err?.message || err)) ? "useless" : "fail";
+          }
+          if (results) responded = true;
+          // No answer from this host: a second query to the same
+          // dead domain only burns another timeout.
+          if (!results && !responded) break;
+          await useExtResults(results);
         }
       } catch { /* failed */ }
       // Domain health: answered-and-usable clears the rest,
@@ -10487,6 +10899,7 @@ async function collectCandidatesInner(item, episode, run, opts = {}) {
       if (!run.abandoned)
         recordDomain(ext, found || matched || responded ? "ok"
           : errorKind || "fail");
+
       setStatus(`ext:${ext.internalName}`, ext.name,
         found ? "found" : matched ? "no-links"
           : responded ? "no-results" : "failed",
@@ -10884,7 +11297,7 @@ function watchSideHtml(item, episode) {
 }
 function paintWatchPage() {
   const { item, episode } = watchCtx;
-  $("#view").innerHTML = `<div class="vin watch-wrap vault-watch">
+  $("#view").innerHTML = `<div class="vin watch-wrap">
     <div class="watch-head">
       <b class="watch-head-title">${esc(item.title)}${episode ? ` · S${episode.season} E${episode.episode}` : ""}</b>
       </div>
@@ -11095,22 +11508,74 @@ async function autoPlay(item, episode = null, opts = {}) {
       collectCandidates(item, episode, { background: true, playToken: token }).catch(() => {});
     return;
   }
-  // Show the player shell immediately so Play feels instant, with
-  // live progress (elapsed + servers found) while the hunt runs.
+  // v1.8.47: the source that played this title last time, replayed
+  // before any search starts. Until now a remembered source only
+  // ranked first inside a hunt that still ran; this opens the player
+  // on it and lets the hunt fill in behind, so a repeat play waits for
+  // no provider at all. A dead URL fails over through the normal path.
+  const rememberedCand = rememberedCandidate(item, episode);
+  if (rememberedCand) {
+    const run = { key: workKey(item, episode), status: new Map(), done: true };
+    timing.source = "remembered";
+    timing.cacheState = "remembered";
+    timing?.mark("discoveryStart"); timing?.mark("firstProvider");
+    timing?.mark("firstStream");
+    recordPlaybackMetric("cache-hit");
+    session?.transition("preparing");
+    playCtx = { item, episode, mode, token, timing, session,
+      candidates: [rememberedCand], idx: 0, sourceRun: run };
+    playCandidate(0, { ...opts, mode, internal: !!opts.internal });
+    if (invoke)
+      collectCandidates(item, episode,
+        { background: true, playToken: token }).catch(() => {});
+    return;
+  }
+  // v1.8.47: the player opens, it does not report a search. His words:
+  // he does not want to feel that the player is looking for a server.
+  // So no spinner, no "finding the best quality", no counter: the
+  // poster fills the frame, the title bar and Sources are live, and a
+  // quiet hairline creeps while the first picture is on its way. Only
+  // a genuinely long wait says anything at all, and it says the player
+  // is still starting rather than that it is searching.
   // The opening mode applies from this first shell: in Watch Page
   // mode the hunt happens embedded in the page, not full-window.
   if (playerCleanup) { playerCleanup(); playerCleanup = null; }
   preparePlayerMode(mode, item, episode, opts);
   const el = $("#player");
   el.className = "pl show loading on " + modeClass();
-  el.innerHTML = `<div class="ov l" style="display:grid"><div class="in"><div class="spin"></div><p>${t("findingBest")}</p><p id="find-progress">${t("findingProgress")("0.0", 0)}</p><button class="btn s sm" data-a="psources">${t("sources")}</button></div></div>
+  const poster = item.poster || item.background || item.artwork || "";
+  el.innerHTML = `<div class="pl-start"${poster
+    ? ` style="background-image:url(&quot;${esc(poster)}&quot;)"` : ""}></div>
+    <div class="pl-hair"><i id="find-progress"></i></div>
+    <p class="pl-note" id="find-note" hidden></p>
+    <button class="pl-srcbtn" data-a="psources">${ic("puzzle")}<span>${t("sources")}</span></button>
     <div class="top"><button class="pib" data-a="pclose" aria-label="${t("back")}"><span class="flip">${ic("chevL")}</span></button>
       <div><h4>${esc(item.title)}${episode ? " · " + esc(epLabelOf(episode, item)) : ""}</h4></div>
     </div>`;
   syncWatchRect();
+  // v1.8.60: what the title page shows when a hunt ends with nothing -
+  // one line, no modal, and the Sources pill stays available.
+  const quietHuntEnd = (message) => {
+    const note = $("#find-note");
+    if (note) { note.textContent = message; note.hidden = false; }
+    const bar = $("#find-progress");
+    if (bar) bar.style.transform = "scaleX(1)";
+    phaseLog("hunt-quiet-end shown=note");
+  };
   const onProgress = (ms, n, f) => {
-    const box = $("#find-progress");
-    if (box) box.textContent = t("findingProgress")((ms / 1000).toFixed(1), n, f);
+    const bar = $("#find-progress");
+    if (bar) {
+      // Creeps and never completes on its own: a player warming up, not
+      // a progress report of a search.
+      const p = Math.min(0.92, 0.08 + (Number(f) || 0) * 0.12
+        + (Number(ms) || 0) / 20000);
+      bar.style.transform = `scaleX(${p.toFixed(3)})`;
+    }
+    const note = $("#find-note");
+    if (note && (Number(ms) || 0) > 8000 && note.hidden) {
+      note.textContent = t("playerStillStarting");
+      note.hidden = false;
+    }
   };
   timing?.mark("discoveryStart");
   const hunt = invoke
@@ -11127,14 +11592,19 @@ async function autoPlay(item, episode = null, opts = {}) {
     // A hunt that throws must surface, not freeze the shell at
     // "0.0s · 0 sources checked" forever (v1.5.8 const bug).
     phaseLog(`hunt failed: ${e?.message || e}`);
-    if (gen === autoPlayGen) return openSources(item, episode);
+    if (gen === autoPlayGen) return quietHuntEnd(t("allSourcesFailed"));
     return;
   }
   if (gen !== autoPlayGen) return; // closed or superseded mid-hunt
   if (!candidates.length) {
     session?.transition("failed", { reason: "no-source" });
     recordPlaybackMetric("no-source");
-    return openSources(item, episode);
+    // v1.8.60: the "Choose a source" window must never open by itself.
+    // His screenshot had it covering the title page during a hunt,
+    // listing twelve providers as "no streams found" while the hunt was
+    // still running. The shell says it in one quiet line and the
+    // Sources button is right there for when he wants to choose.
+    return quietHuntEnd(t("allSourcesFailed"));
   }
   // The user may have switched mode during the hunt; that wins.
   const liveMode = playerMode || mode;
@@ -11193,11 +11663,84 @@ function attemptIsLive(opts) {
   if (!opts?.candidates || opts.candIdx == null) return true;
   if (!playCtx) return false;
   if (opts.token && playCtx.token !== opts.token) return false;
-  if (opts.attemptId)
+  if (opts.attemptId) {
+    // v1.8.69: a recovered attempt owns playback until another attempt
+    // actually takes the slot. Without this a later invalidation (a
+    // stale watchdog tick, a bookkeeping clear) put it back to stale and
+    // killed the only working stream.
+    if (playCtx.recoveredAttempts?.has(opts.attemptId)
+        && !playCtx.session?.currentAttemptId
+        && !playCtx.currentAttemptId) {
+      playCtx.currentAttemptId = opts.attemptId;
+      if (playCtx.session && "currentAttemptId" in playCtx.session)
+        playCtx.session.currentAttemptId = opts.attemptId;
+      return true;
+    }
     return opts.attemptId === playCtx.currentAttemptId
       && (playCtx.session?.isCurrentAttempt
         ? playCtx.session.isCurrentAttempt(opts.attemptId) : true);
+  }
   return playCtx.idx === opts.candIdx;
+}
+// v1.8.69: hls.js can throw "no bits available" from its transmuxer
+// outside its own error event path, so it reaches him as an Uncaught
+// Error (01:30:26.109 in his log) instead of a counted fragment failure.
+// It means one fragment's payload ran out mid-parse - a truncated
+// response, or a body that is not the media it claims to be. Narrow on
+// purpose: only that exact message, only while a stream is live, and it
+// never kills a stream that has already reached a frame - it records the
+// failure and lets the existing error path decide.
+window.addEventListener("error", (e) => {
+  const msg = String(e?.message || e?.error?.message || "");
+  if (!msg.includes("no bits available")) return;
+  if (typeof playCtx === "undefined" || !playCtx) return;
+  const video = document.querySelector("#p-video");
+  if (!video) return;
+  const cand = playCtx.candidates?.[playCtx.idx] || null;
+  logEvent(`hls-fragment-nobits provider=${cand?.source || cand?.label || "?"}`
+    + ` host=${serverHost(cand || {}) || "?"}`
+    + ` attempt=${playCtx.currentAttemptId || "?"}`
+    + ` idx=${playCtx.idx}`
+    + ` firstFrame=${playCtx.session?.confirmed ? 1 : 0}`
+    + ` pos=${Math.round(video.currentTime || 0)}`);
+  if (cand) recordServer(cand, "play-fail");
+  if (!playCtx.session?.confirmed) failOnce({ fragment: true });
+  // Counted, not uncaught: the log line above is the evidence.
+  e.preventDefault?.();
+}, true);
+// v1.8.61 late recovery: a stream that starts just after its attempt
+// was declared dead is not a stale event - it is the only working
+// stream we have. Strictly bounded: only a stall failure (never a hard
+// error), only while nothing has confirmed a first frame since, and
+// only when no other attempt is live. Anything else stays stale.
+function recoverLateAttempt(opts) {
+  if (!playCtx || !opts?.attemptId) return false;
+  if (playCtx.session?.confirmed) return false;
+  const died = playCtx.lastFailedAttempt;
+  if (!died || died.id !== opts.attemptId) return false;
+  if (died.category && died.category !== "stall-timeout") return false;
+  if (playCtx.currentAttemptId && playCtx.currentAttemptId !== opts.attemptId)
+    return false;
+  playCtx.currentAttemptId = opts.attemptId;
+  // v1.8.69: attemptIsLive() asks the SESSION as well, and recovery used
+  // to restore only the player's copy. His log: play-late-recovery at
+  // 01:30:51.867, selected playing firstFrame=1 at .887, then the same
+  // attempt logged result=stale reason=playing at 01:30:54.509 and the
+  // session died. Restoring both, and remembering the id as recovered,
+  // is what stops a recovered attempt being marked stale again.
+  if (playCtx.session && "currentAttemptId" in playCtx.session)
+    playCtx.session.currentAttemptId = opts.attemptId;
+  if (!playCtx.recoveredAttempts) playCtx.recoveredAttempts = new Set();
+  playCtx.recoveredAttempts.add(opts.attemptId);
+  if (opts.candIdx != null) playCtx.idx = opts.candIdx;
+  playCtx.lastFailedAttempt = null;
+  const cand = playCtx.candidates?.[opts.candIdx];
+  if (cand) {
+    recordServer(cand, "play-ok", Date.now() - (opts.attemptStartedAt || Date.now()));
+    logEvent(`play-late-recovery provider=${cand.source || cand.label || "?"}`
+      + ` attempt=${opts.attemptId}`);
+  }
+  return true;
 }
 function logStaleEvent(opts, event) {
   const cand = opts?.candidates?.[opts.candIdx];
@@ -11268,7 +11811,7 @@ function playCandidate(idx, extra = {}) {
       const joined = active && !active.done && active.waitForCandidates
         ? active.waitForCandidates(known, 6000)
         : Promise.resolve([]);
-      joined.then((late) => late.length
+      const huntFresh = () => joined.then((late) => late.length
         ? late
         : collectCandidates(item, episode,
             { playToken: token, deep: true }))
@@ -11282,6 +11825,30 @@ function playCandidate(idx, extra = {}) {
           if (tail && !tail.done && tail.waitForCandidates)
             fresh = await tail.waitForCandidates(known, 8000);
         }
+        return fresh;
+      });
+      // v1.8.71: six sessions for one title used to run six deep hunts
+      // over the same slow line. One promise per work, joined by any
+      // session that needs it inside ten seconds.
+      const huntKey = workKey(item, episode);
+      const priorHunt = freshHuntRuns.get(huntKey);
+      let sharedHunt;
+      if (priorHunt && Date.now() - priorHunt.at < 10000) {
+        sharedHunt = priorHunt.promise;
+        logEvent(`fresh-hunt-join ageMs=${Date.now() - priorHunt.at}`);
+      } else {
+        sharedHunt = huntFresh();
+        freshHuntRuns.set(huntKey, { at: Date.now(), promise: sharedHunt });
+        if (freshHuntRuns.size > 32) {
+          const oldest = [...freshHuntRuns.entries()]
+            .sort((a, b) => a[1].at - b[1].at)[0];
+          if (oldest) freshHuntRuns.delete(oldest[0]);
+        }
+      }
+      sharedHunt
+      .then(async (fresh) => {
+        // Each joiner still filters against its own known set, so a
+        // shared result can never replay a URL this session moved past.
         const freshTotal = fresh.length;
         fresh = ORCH?.freshHuntNew ? ORCH.freshHuntNew(fresh, known)
           : fresh.filter((c) => !known.has(c.url));
@@ -11314,6 +11881,118 @@ function playCandidate(idx, extra = {}) {
   if (!isPlayable(playCtx.candidates[idx])
       || !visibleCandidates([playCtx.candidates[idx]]).length)
     return playCandidate(idx + 1, extra);
+  // v1.8.51: a candidate a previous stage already stamped with a
+  // definitive failure never reaches the player. His log played a
+  // 494-second stranger for a 96-minute film: prep had already said
+  // wrong-work, but the probe gate below deliberately skips stamped
+  // candidates (it assumed only the gate itself stamps), so the
+  // candidate fell through to playback and only the in-player
+  // loadedmetadata guard noticed, five seconds in.
+  {
+    const stamped = playCtx.candidates[idx];
+    const fatal = stamped?.failureCategory
+      && (ORCH?.isNonTransientFailure
+        ? ORCH.isNonTransientFailure(stamped.failureCategory) : true);
+    if (fatal) {
+      logEvent(`play-skip provider=${stamped.source || stamped.label || "?"}`
+        + ` category=${stamped.failureCategory} index=${idx}`);
+      return playCandidate(idx + 1, extra);
+    }
+    // v1.8.53: never re-enter a provider the probe rejected for this
+    // title, and do not spend a second attempt on a provider already
+    // tried while another one is still untried.
+    const provKey = providerKeyOf(stamped);
+    // v1.8.53: a skip may never empty the list. His app stopped opening
+    // anything at all after the probe verdicts became final, because a
+    // provider it had rejected was the only one left. Preference is not
+    // a filter: if this is the last candidate standing, it plays.
+    const others = (playCtx.candidates || [])
+      .filter((c, i) => i !== idx && !providerRejected(c)).length;
+    if (others === 0) {
+      // v1.8.60: last-resort gets exactly one turn per provider per
+      // work. His log looped six times on Anime3rb: last-resort
+      // re-offered a provider the probe had just rejected as
+      // invalid-response, and that rejection spends no attempt, so
+      // nothing counted the repeat and the rejection immediately
+      // re-armed last-resort. Once a provider has had its last-resort
+      // turn and been rejected, the work is terminal - the "all
+      // servers failed" state wins over any later last-resort.
+      // v1.8.69: two offers for the same provider 1.5s apart means the
+      // record was lost between them - the per-work map evicts its
+      // oldest key under churn, and a fresh session rebuilt it empty. The
+      // offer now also lives on the session's work record, and the guard
+      // logs when it fires so the next occurrence is visible.
+      const offerKey = workKey(playCtx.item, playCtx.episode);
+      const offered = lastResortOfferedFor(offerKey);
+      if (playCtx.lastResortSpent?.has?.(provKey)) offered.add(provKey);
+      // v1.8.62: a last-resort turn is a real attempt, so it can only be
+      // spent - and the work can only be called exhausted - once that
+      // attempt has actually run and failed. His log showed the offer at
+      // 00:49:55.094 and play-terminal 1.1s later, because the attempt
+      // was given the 2500ms repeated-provider window.
+      // v1.8.71: a second offer inside five seconds for the same
+      // provider is a loop, not a retry - the turn is treated as spent,
+      // so the work terminates even if some other path forgot to.
+      // v1.8.72: tracked PER PROVIDER. His log repeated one offer for
+      // TopCinema (both index=0, 1.5s apart); a single last-offer slot
+      // misses that repeat whenever another provider is offered between
+      // the two, which is exactly how a loop can still slip through.
+      // v1.8.73: and a repeat is only a repeat once the earlier offer has
+      // ended. The v1.8.71 guard spent the turn on the second of two
+      // offers 132ms apart - his log ended four sessions that way:
+      //   02:34:59.474 play-last-resort MyCima index=0
+      //   02:34:59.606 play-last-resort-loop since=132ms -> play-terminal
+      // That is the preparation path and the play gate both offering the
+      // same candidate while the first attempt is still starting, not a
+      // loop. A duplicate offer now JOINS the offer in flight; the turn is
+      // only spent when an offer has actually failed and a new one arrives
+      // inside the window. The log names which of the two it was.
+      if (!playCtx.lastResortOffers) playCtx.lastResortOffers = new Map();
+      const prevOffer = playCtx.lastResortOffers.get(provKey) || null;
+      const sinceOffer = prevOffer ? Date.now() - (Number(prevOffer.at) || 0) : 0;
+      if (prevOffer && prevOffer.live && sinceOffer < LAST_RESORT_OFFER_LIVE_MS) {
+        logEvent(`play-last-resort-dup provider=${provKey}`
+          + ` since=${sinceOffer}ms action=join`);
+        return; // the first offer is still starting: do not spend it
+      }
+      if (prevOffer && !prevOffer.live && sinceOffer < LAST_RESORT_OFFER_WINDOW_MS) {
+        logEvent(`play-last-resort-loop provider=${provKey}`
+          + ` since=${sinceOffer}ms reason=after-failure action=spend`);
+        playCtx.lastResortFailed = provKey;
+      } else if (prevOffer && prevOffer.live) {
+        // The offer never reported back: the attempt is gone, so this is a
+        // fresh offer rather than a repeat - logged, never silent.
+        logEvent(`play-last-resort-stale provider=${provKey}`
+          + ` since=${sinceOffer}ms action=reoffer`);
+      }
+      if (offered.has(provKey) && playCtx.lastResortFailed === provKey) {
+        logEvent(`play-terminal provider=${provKey}`
+          + ` reason=last-resort-exhausted index=${idx}`);
+        if (recordTerminalFailure(playCtx)) toast(t("allSourcesFailed"), "alert");
+        return;
+      }
+      offered.add(provKey);
+      if (!playCtx.lastResortSpent) playCtx.lastResortSpent = new Set();
+      playCtx.lastResortSpent.add(provKey);
+      playCtx.lastResortOffer = { provKey, idx, at: Date.now() };
+      if (playCtx.lastResortOffers)
+        playCtx.lastResortOffers.set(provKey, { at: Date.now(), live: true });
+      playCtx.lastResortFailed = null;
+      logEvent(`play-last-resort provider=${provKey} index=${idx}`
+        + ` category=${stamped?.failureCategory || "none"}`);
+    } else if (providerRejected(stamped)) {
+      logEvent(`play-skip provider=${provKey} reason=probe-rejected index=${idx}`);
+      const next = firstUntriedIdx();
+      return playCandidate(next >= 0 ? next : idx + 1, extra);
+    } else if (playCtx.triedProviders?.has(provKey)) {
+      const next = firstUntriedIdx();
+      if (next >= 0 && next !== idx) {
+        logEvent(`play-skip provider=${provKey} reason=already-tried`
+          + ` next=${next} index=${idx}`);
+        return playCandidate(next, extra);
+      }
+    }
+  }
   // v1.8.28 probe mime gate: a candidate whose endpoint answers
   // JSON/HTML (Aniworld/MyCima in his log) is rejected BEFORE it
   // is offered to the player and spends NO attempt. Bounded
@@ -11337,8 +12016,40 @@ function playCandidate(idx, extra = {}) {
           expectedRuntimeFor(ctx.item, ctx.episode));
         if (verdict.state === "invalid") {
           markCandidateFailed(gateCand, verdict.category);
+          markProviderRejected(ctx.item, ctx.episode, gateCand);
+          // v1.8.71: THE RUNAWAY. His log re-offered Pencurimovie's
+          // last-resort turn ~18 times between 01:39:04 and 01:42:01:
+          // offer, probe-reject invalid-response attempt-spent=0,
+          // offer again. The turn was only spent by failOnce, and this
+          // gate rejects without ever reaching it, so the loop was open.
+          //
+          // Every terminal category spends the turn here, and nothing
+          // in this gate is category-filtered - a category added later
+          // cannot loop by being left out of a list:
+          //   invalid-response, html-response, unsupported-manifest,
+          //   unsupported-container, unsupported-codec, unsupported-format,
+          //   expired-url, http-error, wrong-work, trailer.
+          // None of them is retryable: an inconclusive verdict does not
+          // come through this branch at all, it proceeds to the player.
+          if (ctx.lastResortOffer
+              && providerKeyOf(gateCand) === ctx.lastResortOffer.provKey) {
+            ctx.lastResortFailed = ctx.lastResortOffer.provKey;
+            // v1.8.73: the offer is over, so a later offer for this
+            // provider is a repeat after a failure, not a duplicate.
+            const rec = ctx.lastResortOffers?.get?.(ctx.lastResortOffer.provKey);
+            if (rec) rec.live = false;
+            logEvent(`play-last-resort-spent`
+              + ` provider=${ctx.lastResortOffer.provKey}`
+              + ` category=${verdict.category} via=probe-gate`);
+          }
           logEvent(`probe-reject provider=${gateCand.source || gateCand.label || "?"}`
-            + ` category=${verdict.category} attempt-spent=0`);
+            + ` category=${verdict.category} attempt-spent=0`
+            + (verdict.durationDetail
+              ? ` side=${verdict.durationDetail.side}`
+                + ` expected=${verdict.durationDetail.expectedSec}s`
+                + ` actual=${verdict.durationDetail.actualSec}s`
+                + ` allowed=${verdict.durationDetail.allowedSec}s`
+              : ""));
           toast(t("switchingServer"), "play");
           playCandidate(idx + 1, extra);
           return;
@@ -11416,6 +12127,22 @@ function failNext(opts, reason = "unknown") {
     ? ORCH.failureReasonCategory({ ...(typeof reason === "object"
         ? reason : { message: reason }), url: failedCand?.url })
     : reason;
+  // v1.8.61: the attempt that just died, and why. A `playing` that
+  // lands a moment later needs this to tell a late start from a stale
+  // event (his 00:48:18 log: attempt 2/20 failed stall-timeout at
+  // 2517ms, the same attempt emitted playing at 4389ms, and that
+  // working stream was thrown away as stale).
+  if (playCtx) playCtx.lastFailedAttempt = { id: deadAttemptId, category };
+  if (playCtx?.lastResortOffer && failedCand
+      && providerKeyOf(failedCand) === playCtx.lastResortOffer.provKey) {
+    playCtx.lastResortFailed = playCtx.lastResortOffer.provKey;
+    // v1.8.73: the offer has now actually failed, which is the only thing
+    // that may spend it. Until here a second offer joins this one.
+    const rec = playCtx.lastResortOffers?.get?.(playCtx.lastResortOffer.provKey);
+    if (rec) rec.live = false;
+    logEvent(`play-last-resort-failed provider=${playCtx.lastResortOffer.provKey}`
+      + ` category=${category}`);
+  }
   // Non-transient combo (html page, unsupported container/codec):
   // same provider+host+container is skipped for this session.
   playCtx?.session?.noteFailure?.(failedCand, category);
@@ -11464,6 +12191,18 @@ function failNext(opts, reason = "unknown") {
         `stream-probe provider=${cand.source || cand.label || "?"}`
         + " category=unavailable"));
   }
+  // v1.8.53: the provider that just failed is done for this session,
+  // and a probe verdict is final for it too.
+  {
+    const dead = opts?.candidates?.[opts.candIdx] || playCtx?.candidates?.[playCtx?.idx];
+    if (dead) {
+      noteProviderTried(dead);
+      if (["wrong-work", "invalid-response", "html-response",
+          "unsupported-manifest", "unsupported-container",
+          "unsupported-codec"].includes(category)
+          && playCtx) markProviderRejected(playCtx.item, playCtx.episode, dead);
+    }
+  }
   if (playCtx?.session) {
     const v = $("#p-video");
     playCtx.session.fail(v?.currentTime, v ? {
@@ -11490,6 +12229,15 @@ function failNext(opts, reason = "unknown") {
       playCtx.candidates, opts.candIdx,
       (c) => c?.source || c?.label || "");
     opts = { ...opts, candidates: playCtx.candidates };
+  }
+  // v1.8.53: the next attempt goes to a provider that has not been
+  // tried yet, anywhere in the list - not merely to the next index,
+  // which is how TopCinema came back around.
+  const untried = firstUntriedIdx();
+  if (untried >= 0 && untried !== opts?.candIdx) {
+    toast(t("switchingServer"), "play");
+    playCandidate(untried);
+    return true;
   }
   if (opts?.candidates && opts.candIdx + 1 < opts.candidates.length) {
     toast(t("switchingServer"), "play");
@@ -11926,7 +12674,33 @@ function renderVideoPlayer(item, url, opts = {}) {
     if (!document.body.contains(video)) return;
     opts.timing?.mark("firstFrame");
     finishPlayTiming(opts.timing);
+    // v1.8.51: what the stream actually is, read from the file itself
+    // instead of a page label. Measured on a real Akwam film: the moov
+    // starts at byte 28 but the audio track's mdhd sits at 1.57MB, so
+    // the read is bounded to 2MB, runs four seconds after the first
+    // frame, on its own request, and is skipped while a rebuffer is in
+    // progress. It never blocks a frame.
+    setTimeout(() => { if (!video.paused && !video.seeking) probeAudioLangs(); }, 4000);
   };
+  // Reads the first 2MB through the local proxy and parses the audio
+  // tracks out of the moov. Cached on the candidate, so a repeat play
+  // and the Sources sheet show it without another read.
+  async function probeAudioLangs() {
+    const cand = playCtx?.candidates?.[playCtx?.idx];
+    if (!cand || cand.audioLangs || !ORCH?.mp4TrackLangs || !url) return;
+    if (!/\.mp4(\?|$)/i.test(cand.rawUrl || cand.url || "")) return;
+    if (!playbackBufferCushion()) return; // never compete with playback
+    try {
+      const res = await fetch(url, { headers: { Range: "bytes=0-2097151" } });
+      if (!res.ok) return;
+      const buf = new Uint8Array(await res.arrayBuffer());
+      const langs = ORCH.audioLangsOfTracks(ORCH.mp4TrackLangs(buf));
+      if (!langs.length) return;
+      cand.audioLangs = langs;
+      logEvent(`stream-audio langs=${langs.join(",")}`);
+      refreshAudioPanel?.();
+    } catch { /* the file is evidence when we can get it, never a requirement */ }
+  }
   if (video.requestVideoFrameCallback)
     video.requestVideoFrameCallback(markFirstFrame);
   else video.addEventListener("playing", markFirstFrame, { once: true });
@@ -12003,11 +12777,22 @@ function renderVideoPlayer(item, url, opts = {}) {
   video.addEventListener("loadedmetadata", () => {
     if (!opts.candidates || opts.candIdx == null) return;
     const identity = expectedRuntimeFor(item, opts.episode);
-    if (ORCH?.durationMismatch
-        && ORCH.durationMismatch(identity.expectedMin,
-          video.duration, identity)) {
-      logEvent(`wrong-work duration=${Math.round(video.duration)}s`
-        + ` expected~${identity.expectedMin}min`);
+    // v1.8.66: the log line carries the numbers (side, expected,
+    // actual, allowance), so the next report can show either a
+    // rejection with its arithmetic or a pass, never silence.
+    const detail = ORCH?.durationMismatchDetail
+      ? ORCH.durationMismatchDetail(identity.expectedMin, video.duration, identity)
+      : null;
+    const bad = detail || (ORCH?.durationMismatch
+      && ORCH.durationMismatch(identity.expectedMin,
+        video.duration, identity));
+    if (bad) {
+      const cand = opts.candidates[opts.candIdx];
+      logEvent(`wrong-work side=${detail ? detail.side : "?"}`
+        + ` expected=${detail ? detail.expectedSec : "?"}s`
+        + ` actual=${Math.round(video.duration)}s`
+        + ` allowed=${detail ? detail.allowedSec : "?"}s`
+        + ` provider=${cand?.source || cand?.label || "?"}`);
       markCandidateFailed(opts.candidates[opts.candIdx], "wrong-work");
       failOnce("wrong-work");
     }
@@ -12022,6 +12807,14 @@ function renderVideoPlayer(item, url, opts = {}) {
         downlinkMbps: navigator.connection?.downlink,
         prepared: opts.candidates?.[opts.candIdx]?.validationState
           === "prepared",
+        // v1.8.53: a provider that already stalled once this session
+        // does not get the full startup window again - except on its
+        // last-resort turn (v1.8.62), which is a real attempt and gets
+        // the normal budget so it can actually be tried.
+        repeated: !!playCtx?.triedProviders?.has(providerKeyOf(
+          opts.candidates?.[opts.candIdx] || {}))
+          && !(playCtx?.lastResortOffer
+            && playCtx.lastResortOffer.idx === opts.candIdx),
         resume: (opts.startAt || 0) > 10 })
     : (phase === "startup" ? 6000 : 10000);
   const armStall = (phase, resetBaseline = false) => {
@@ -12108,11 +12901,39 @@ function renderVideoPlayer(item, url, opts = {}) {
       recordServer(opts.candidates[opts.candIdx], "stable", 30);
   }, 30000);
   video.addEventListener("playing", () => {
-    if (!document.body.contains(video) || !attemptIsLive(opts)) {
+    if (!document.body.contains(video)) return;
+    if (!attemptIsLive(opts) && !recoverLateAttempt(opts)) {
       if (opts.candidates) logStaleEvent(opts, "playing");
       return; // never confirm/record a replaced attempt
     }
-    setState("ready"); rememberSource(item, opts.episode, url);
+    setState("ready");
+    // v1.8.73: this attempt is really playing, so its last-resort offer
+    // is settled - a later offer for the provider is a new turn.
+    markLastResortOfferSettled(opts.candidates?.[opts.candIdx]);
+    {
+      // v1.8.56: he should know which language he is getting instead
+      // of discovering it by ear.
+      const kind = audioKind(opts.candidates?.[opts.candIdx] || {});
+      if (kind !== "original" && !opts.dubNoticeShown) {
+        opts.dubNoticeShown = true;
+        toast(t("playingDubNotice")(langName(kind)), "info");
+      }
+    }
+    {
+      // v1.8.41: remember WHICH source played this title, not only
+      // its URL (a signed URL is dead within hours). The host comes
+      // from the raw CDN URL, never from the local proxy address.
+      const win = opts.candidates?.[opts.candIdx];
+      rememberSource(item, opts.episode, url,
+        win?.source || win?.label || "", win ? candidateRaw(win).url : "", win);
+      // v1.8.53: this is the only place a win exists. A candidate the
+      // probe had rejected can still play (last resort), so playing
+      // clears that rejection for the source and counts as its win.
+      if (win) {
+        clearSourceRejection(win.source || win.label);
+        recordExtensionWin(win.source || win.label);
+      }
+    }
     if (!playRecorded && opts.candidates?.[opts.candIdx]) {
       playRecorded = true;
       // Confirmed playback (v1.6.5): only a real `playing` event
@@ -12255,6 +13076,20 @@ function renderVideoPlayer(item, url, opts = {}) {
     || (() => { try { return /\.m3u8/i.test(decodeURIComponent(url)); } catch { return false; } })();
   const attachHls = () => {
     if (hls || !document.body.contains(video)) return;
+    const knownBw = rememberedBandwidth();
+    // v1.8.68: the remembered value is a measurement, so it seeds at a
+    // quarter of itself; with nothing measured, the old start-budget
+    // default stands.
+    const seeded = ORCH?.startSeedBps ? ORCH.startSeedBps(knownBw) : 0;
+    const startSeed = seeded > 0
+      ? seeded
+      : (ORCH?.startBudgetEstimate ? ORCH.startBudgetEstimate(0) : 800000);
+    // v1.8.72: the seed is logged where it is decided, so a play that
+    // opens at the floor says whether it had a measurement or a default.
+    logEvent(`bw-seed bps=${Math.round(startSeed / 1000)}kbps`
+      + ` from=${seeded > 0 ? "measured" : "default"}`
+      + ` measured=${Math.round(knownBw / 1000)}kbps`);
+    let climbed = false; // one jump to the measured level, then auto
     hls = new window.Hls({
       // First frame fast: prefetch the first fragment while the
       // level playlist loads, start from a conservative bandwidth
@@ -12262,7 +13097,10 @@ function renderVideoPlayer(item, url, opts = {}) {
       // opening an episode feel stuck; ABR climbs within seconds),
       // and fail a dead manifest/fragment fast so the next server
       // takes over instead of a long spinner.
-      startFragPrefetch: true,
+      // v1.8.66: prefetch only pays off when the seed can afford the
+      // first fragment; on a slow line it fetches a fragment for the
+      // level we are about to leave.
+      startFragPrefetch: startSeed >= 1200000,
       // v1.5.8: auto start level from the bandwidth estimate
       // (capped to player size) instead of forcing the lowest
       // rendition and staying visibly soft while ABR climbs.
@@ -12273,14 +13111,45 @@ function renderVideoPlayer(item, url, opts = {}) {
       capLevelToPlayerSize: true,
       abrBandWidthFactor: 0.8, abrBandWidthUpFactor: 0.7,
       maxStarvationDelay: 4,
-      abrEwmaDefaultEstimate: 800000,
+      // v1.8.47: seed the estimate from the bandwidth the last play
+      // measured, sized so the FIRST fragment lands inside ~2s. A
+      // fixed 800 kbps seed guessed both ways: too high on a slow line
+      // (a 5MB first fragment) and too low on a fast one (visible
+      // softness for nothing).
+      abrEwmaDefaultEstimate: startSeed,
       manifestLoadingTimeOut: 3500, levelLoadingTimeOut: 3500,
-      // Fail a dead fragment fast (v1.8.3): 7s x 3 tries held the
-      // spinner ~21s before failover even started.
-      fragLoadingTimeOut: 4500,
-      fragLoadingMaxRetry: 1, manifestLoadingMaxRetry: 1,
-      levelLoadingMaxRetry: 1, fragLoadingRetryDelay: 300,
+      // v1.8.45: the fragment timeout is derived from the level's own
+      // bitrate against the measured bandwidth (ORCH.hlsFragmentTimeoutMs)
+      // instead of a flat 4.5s, which was shorter than a single
+      // fragment on a slow line: every HLS attempt died at ~9-10s with
+      // no frame, and a seek loads a fresh fragment so it hit the same
+      // wall. 20s until the manifest names a level and ABR measures.
+      fragLoadingTimeOut: ORCH?.hlsFragmentTimeoutMs
+        ? ORCH.hlsFragmentTimeoutMs({}) : 20000,
+      fragLoadingMaxRetry: 2,
+      manifestLoadingMaxRetry: 1,
+      levelLoadingMaxRetry: 1, fragLoadingRetryDelay: 500,
     });
+    // Re-derive the fragment timeout whenever ABR has a real level and
+    // a bandwidth estimate: hls.js reads the config per fragment, so a
+    // seek after a level switch uses the new value too.
+    const retuneHlsTimeouts = () => {
+      if (!hls || !ORCH?.hlsFragmentTimeoutMs) return;
+      try {
+        const lvl = (hls.levels || [])[hls.currentLevel >= 0
+          ? hls.currentLevel : hls.loadLevel] || {};
+        const det = lvl.details || {};
+        const next = ORCH.hlsFragmentTimeoutMs({
+          bitrate: Number(lvl.bitrate) || Number(det.bitrate) || 0,
+          fragSeconds: Number(det.averagetargetduration)
+            || Number(det.targetduration) || 6,
+          bandwidthBps: Number(hls.bandwidthEstimate) || 0 });
+        if (next !== hls.config.fragLoadingTimeOut)
+          hls.config.fragLoadingTimeOut = next;
+      } catch { /* tuning is best-effort, never a playback failure */ }
+    };
+    hls.on(window.Hls.Events.LEVEL_UPDATED, retuneHlsTimeouts);
+    hls.on(window.Hls.Events.FRAG_CHANGED, retuneHlsTimeouts);
     opts.hlsStage = "manifest";
     hls.loadSource(url);
     hls.attachMedia(video);
@@ -12313,11 +13182,33 @@ function renderVideoPlayer(item, url, opts = {}) {
             best = i;
         });
         if (best >= 0) hls.currentLevel = best;
-      } else hls.currentLevel = -1;
+      } else {
+        // v1.8.66: auto used to hand the level choice to hls.js alone
+        // (startLevel:-1). On his line that opened Chainsaw Man at
+        // 1080p with a 519kbps measurement - "بيتاخر". Start on the
+        // rendition the seed actually pays for, and only fall back to
+        // the lowest when the seed supports none of them.
+        const pick = ORCH?.startLevelPick
+          ? ORCH.startLevelPick(levels, startSeed)
+          : (levels.length ? 0 : -1);
+        if (pick >= 0) {
+          hls.startLevel = pick;
+          hls.nextLevel = pick;
+          hls.currentLevel = pick;
+          const lvl = levels[pick] || {};
+          logEvent(`hls-start-capped level=${pick}`
+            + ` br=${Math.round((Number(lvl.bitrate) || 0) / 1000)}kbps`
+            + ` height=${lvl.height || 0}p`
+            + ` seed=${Math.round(startSeed / 1000)}kbps`
+            + ` levels=${levels.length}`);
+        } else hls.currentLevel = -1;
+      }
       paintQuality();
       hls.on(window.Hls.Events.LEVEL_SWITCHED, (_e, d) => {
         const badge = $("#p-qbadge"), lvl = levels[d.level];
         if (badge && lvl?.height) badge.textContent = lvl.height + "p";
+        // The one climb jump is done; ABR owns the level again.
+        if (climbed) { climbed = false; try { hls.nextLevel = -1; } catch { /* gone */ } }
         paintQuality();
       });
       if (!opts.paused) video.play().catch(() => {});
@@ -12363,7 +13254,69 @@ function renderVideoPlayer(item, url, opts = {}) {
       }
       if (!$("#p-aspanel")?.hidden) paintAudio();
     });
-    hls.on(window.Hls.Events.FRAG_LOADED, () => {
+    hls.on(window.Hls.Events.FRAG_LOADED, (_e, d) => {
+      // v1.8.47: the numbers that decide whether 3 seconds is reachable
+      // on his line at all - what the line measured, how big the first
+      // fragment was and how long it covered. Once, for the first one.
+      if (opts.timing && !opts.timing.firstFragBytes) {
+        opts.timing.firstFragBytes = d?.payload?.byteLength
+          || d?.frag?.stats?.total || 0;
+        opts.timing.firstFragDur = Number(d?.frag?.duration) || 0;
+        opts.timing.bwEstimate = Math.round(hls?.bandwidthEstimate || 0);
+        // v1.8.66: the numbers that say WHICH of the three it was -
+        // the level choice, the segment size, or the fetch. His log
+        // showed a 10308KB first segment for 12.3s (about 6.7Mbps) on a
+        // link whose hls.js estimate was 519kbps, and the estimate is
+        // read AFTER the fragment, so it cannot explain the choice.
+        // Logging the seed, the level actually chosen and its bitrate,
+        // the fragment's own load time and the implied throughput
+        // separates the three on his next play instead of guessing.
+        {
+          const lvl = hls?.levels?.[hls.currentLevel] || null;
+          const ms = Number(d?.frag?.stats?.loading?.end)
+            - Number(d?.frag?.stats?.loading?.start);
+          const bytes = opts.timing.firstFragBytes;
+          const impliedKbps = ms > 0 ? Math.round((bytes * 8) / ms) : 0;
+          logEvent(`hls-start seed=${Math.round(startSeed / 1000)}kbps`
+            + ` estimate=${Math.round((hls?.bandwidthEstimate || 0) / 1000)}kbps`
+            + ` level=${hls?.currentLevel}`
+            + ` levelBr=${Math.round((Number(lvl?.bitrate) || 0) / 1000)}kbps`
+            + ` levels=${(hls?.levels || []).length}`
+            + ` fragKB=${Math.round(bytes / 1024)}`
+            + ` fragDur=${opts.timing.firstFragDur}s`
+            + ` loadMs=${Number.isFinite(ms) ? Math.round(ms) : "?"}`
+            + ` impliedKbps=${impliedKbps}`);
+        }
+        // v1.8.68: persist what the fragment itself measured, not
+        // hls.js's EWMA - that estimate starts at the value we seeded and
+        // moves slowly, so persisting it fed our own seed back in and
+        // pinned the next play to the floor (seed 250kbps on a line whose
+        // fragment measured 10998kbps).
+        // v1.8.72: only a real fragment is a measurement. The estimate
+        // fallback that used to sit here stored hls.js's estimate, which
+        // starts at our own seed - that is how every play came back to
+        // the 400kbps floor. Nothing measured means nothing written.
+        if (Number.isFinite(ms) && ms > 0 && bytes >= BW_MIN_SAMPLE_BYTES) {
+          const measured = Math.round((bytes * 8) / ms) * 1000;
+          if (measured > 100000 && measured < 200000000)
+            rememberBandwidth(measured, "measured");
+          else logEvent(`bw-skip reason=out-of-range bps=${measured}`
+            + ` fragKB=${Math.round(bytes / 1024)}`
+            + ` loadMs=${Math.round(ms)}`);
+        } else logEvent(`bw-skip reason=no-sample`
+          + ` fragKB=${Math.round(bytes / 1024)}`
+          + ` loadMs=${Number.isFinite(ms) ? Math.round(ms) : "?"}`);
+        // One jump to what the line actually supports, instead of
+        // hls.js stepping through every rendition in between.
+        if (settings.quality === "auto" && !climbed) {
+          const target = ORCH?.climbLevel
+            ? ORCH.climbLevel(levels, opts.timing.bwEstimate) : -1;
+          if (target > 0 && target !== hls.currentLevel) {
+            climbed = true;
+            hls.nextLevel = target;
+          }
+        }
+      }
       opts.hlsStage = "playing";
       opts.timing?.mark("firstSegment");
     });
@@ -12448,9 +13401,22 @@ function renderVideoPlayer(item, url, opts = {}) {
           ahead = Math.max(ahead,
             video.buffered.end(i) - video.currentTime);
     } catch { /* no buffered info yet */ }
-    if (ahead >= 12 && nextDirectIdx() >= 0) {
+    // v1.8.48: a direct MP4 is now first more often, and its failure
+    // mode is a stall rather than an error. Warming the next candidate
+    // is what makes that switch instant, so while an MP4 plays and the
+    // next candidate is HLS the warm starts at 3s of buffer instead of
+    // 12 - an HLS warm is a manifest plus one segment, cheap enough not
+    // to compete with the stream that is playing.
+    const cur = playCtx?.candidates?.[playCtx?.idx];
+    const nIdx = nextDirectIdx();
+    const nextC = nIdx >= 0 ? playCtx.candidates[nIdx] : null;
+    const mp4Playing = /\.mp4/i.test(cur?.rawUrl || cur?.url || "");
+    const nextHls = !!nextC && (nextC.hls
+      || /\.m3u8/i.test(nextC.rawUrl || nextC.url || ""));
+    const cushion = mp4Playing && nextHls ? 3 : 12;
+    if (ahead >= cushion && nIdx >= 0) {
       preloadWanted = false;
-      preloadCandidate(nextDirectIdx());
+      preloadCandidate(nIdx);
     }
   });
   video.addEventListener("timeupdate", () => {
@@ -12611,7 +13577,11 @@ function renderVideoPlayer(item, url, opts = {}) {
     playAdjacentEpisode(nextInfo);
   }
   function showNextUp() {
-    if (!nextInfo || nextShown || nextCancelled || advancing) return;
+    // v1.8.51: nextUpEl is captured when the player is built; a tick
+    // that lands after the shell was replaced wrote innerHTML on null
+    // and surfaced as "Cannot set properties of null (setting
+    // 'innerHTML')" twice in his log.
+    if (!nextUpEl || !nextInfo || nextShown || nextCancelled || advancing) return;
     nextShown = true;
     const nx = nextInfo.episode;
     const thumb = nx.thumbnail_url || nextInfo.item.backdrop_url || nextInfo.item.poster_url;
@@ -12661,6 +13631,7 @@ function renderVideoPlayer(item, url, opts = {}) {
   const sMenu = $("#p-smenu"), speedLabel = $("#p-speedlabel");
   const rateLabel = (r) => (r === 1 ? "1×" : r.toFixed(2).replace(/0$/, "") + "×");
   function paintSpeed() {
+    if (!sMenu || !speedLabel) return; // player closed under us
     speedLabel.textContent = rateLabel(video.playbackRate || 1);
     sMenu.innerHTML = `<h6>${t("playbackSpeed")}</h6>` + RATES.map((r) =>
       `<button data-rate="${r}" class="${r === video.playbackRate ? "on" : ""}">${rateLabel(r)}${r === video.playbackRate ? ic("check") : ""}</button>`).join("");
@@ -12828,7 +13799,15 @@ function renderVideoPlayer(item, url, opts = {}) {
   // ---- audio / subtitles panel: only what actually exists ----
   let pendingDub = null, dubTimer = null, asTimer = null;
   let loadedSubLang = null, subLoadGen = 0, subLoadingLang = null;
-  const subProbe = { state: "idle", hits: {} };
+  const subProbe = { state: "idle", hits: {}, note: "" };
+  // v1.8.46: "nothing found" has three different meanings and the
+  // panel says which one it is instead of one vague sentence.
+  const subProbeNote = (e) => {
+    const err = String(e?.wyzieError || "");
+    if (/rejected/i.test(err)) return t("subKeyRejected");
+    if (/no subtitle key/i.test(err)) return t("subNoKey");
+    return "";
+  };
   const currentCandidate = () => playCtx?.candidates?.[playCtx.idx]
     || opts.candidates?.[opts.candIdx] || {};
   const currentAudioKind = () => audioKind(currentCandidate());
@@ -12904,6 +13883,25 @@ function renderVideoPlayer(item, url, opts = {}) {
           chooseQuality(b.dataset.quality); });
     }
   }
+  // v1.8.45: the dub pass, started once per playback when the list has
+  // no dub to offer, and available as an explicit action afterwards.
+  let dubPass = null, dubAutoTried = false;
+  const startDubPass = (force = false) => {
+    if (dubPass?.running) return dubPass.promise;
+    if (!playCtx?.item) return Promise.resolve([]);
+    dubPass = { running: true, found: 0 };
+    dubPass.promise = huntDubs(playCtx.item, playCtx.episode, { force })
+      .then((dubs) => { dubPass = { running: false, found: (dubs || []).length }; })
+      .catch(() => { dubPass = { running: false, found: 0 }; })
+      // v1.8.51: a paint inside .finally that throws turns into an
+      // unhandled rejection ("rejection: TypeError: Cannot set
+      // properties of null"), which is how the crash reached the log
+      // instead of being swallowed by a closed panel.
+      .finally(() => { try { paintAudio(); } catch { /* panel gone */ } });
+    paintAudio();
+    return dubPass.promise;
+  };
+  refreshAudioPanel = () => { try { paintAudio(); } catch { /* panel gone */ } };
   function paintAudio() {
     const box = $("#p-audioopts");
     if (!box) return;
@@ -12931,6 +13929,28 @@ function renderVideoPlayer(item, url, opts = {}) {
         <span>${dubLabel(kind)}</span>${tag ? `<small>${tag}</small>` : ""}
         ${kind === cur ? ic("check") : ""}</button>`;
     }).join("")
+      + (kinds.length === 1 && !dubPass?.running
+        ? `<button class="asopt" data-a="dubsearch"><span>${t("dubSearch")}</span><small>${t("dubSearchHint")}</small></button>`
+        : "")
+      + (dubPass?.running ? `<p class="src-note">${t("dubSearching")}</p>` : "")
+      + (dubPass && !dubPass.running && !dubPass.found
+        ? `<p class="src-note">${t("dubNone")}</p>` : "")
+      + (audioKind(currentCandidate() || {}) !== "original"
+        ? `<p class="src-note dub-note">${t("playingDub")(
+            langName(audioKind(currentCandidate() || {})))}</p>` : "")
+      + (() => {
+        // v1.8.51: the file itself said which audio it carries, so the
+        // panel can state it instead of inferring from a title label.
+        const langs = (playCtx?.candidates || opts.candidates || [])
+          .filter((c) => Array.isArray(c?.audioLangs) && c.audioLangs.length)
+          .map((c) => c.audioLangs.map((l) => ORCH?.audioLangCode
+            ? ORCH.audioLangCode(l) : l).filter(Boolean))
+          .flat();
+        const uniq = [...new Set(langs)];
+        return uniq.length
+          ? `<p class="src-note">${t("streamAudio")(
+              uniq.map((l) => langShort(l) || l).join(" · "))}</p>` : "";
+      })()
       + (pendingDub && pendingDub !== cur
         ? `<p class="src-note">${t("searchingDub")}</p>` : "")
       + (searching && !pendingDub
@@ -12938,10 +13958,19 @@ function renderVideoPlayer(item, url, opts = {}) {
     const acur = $("#p-audio-cur");
     if (acur) acur.textContent = dubLabel(cur);
     box.querySelectorAll("[data-dub]").forEach((b) => b.onclick = () => chooseDub(b.dataset.dub));
+    const dsearch = box.querySelector('[data-a="dubsearch"]');
+    if (dsearch) dsearch.onclick = () => startDubPass(true);
     box.querySelectorAll("[data-atrack]").forEach((b) => b.onclick = () => {
       if (hls) { hls.audioTrack = parseInt(b.dataset.atrack, 10); paintAudio(); }
     });
     paintState();
+    // Nothing to offer but the original: look for dubs in the
+    // background, once, well after the first frame (the pass itself
+    // waits for the buffer cushion before every request).
+    if (kinds.length === 1 && !dubAutoTried && !dubPass) {
+      dubAutoTried = true;
+      setTimeout(() => { if (playCtx?.item && !dubPass) startDubPass(); }, 2500);
+    }
   }
   function paintSubs() {
     const box = $("#p-subopts");
@@ -12964,7 +13993,12 @@ function renderVideoPlayer(item, url, opts = {}) {
       + (subProbe.state === "searching"
         ? `<p class="src-note">${t("subSearching")}</p>`
         : subProbe.state === "done" && optsList.length === 1
-          ? `<p class="src-note">${t("subNone")}</p>` : "");
+          // v1.8.46: the plain reason, not one vague sentence. No
+          // key configured is not the same answer as the services
+          // being asked and having nothing.
+          ? `<p class="src-note">${esc(!settings.wyzieKey && !settings.osApiKey
+              ? t("subNoKey") : (subProbe.note || t("subNone")))}</p>`
+          : "");
     box.querySelectorAll("[data-sub]").forEach((b) => b.onclick = () => chooseSub(b.dataset.sub));
     box.querySelectorAll("[data-strack]").forEach((b) => b.onclick = () => {
       if (!hls) return;
@@ -13015,9 +14049,15 @@ function renderVideoPlayer(item, url, opts = {}) {
     const gen = ++subLoadGen;
     subLoadingLang = lang;
     try {
-      const text = hit.download_url
-        ? await invoke("download_subtitle_free", { url: hit.download_url, encoding: hit.encoding || null })
-        : await invoke("download_subtitle", { apiKey: settings.osApiKey, fileId: hit.file_id });
+      // v1.8.46: the row says which service it came from, so the
+      // right download command opens it - never a guess from the URL.
+      const text = hit.source === "wyzie"
+        ? await invoke("download_subtitle_wyzie",
+          { url: hit.download_url, encoding: hit.encoding || null })
+        : hit.download_url
+          ? await invoke("download_subtitle_free",
+            { url: hit.download_url, encoding: hit.encoding || null })
+          : await invoke("download_subtitle", { apiKey: settings.osApiKey, fileId: hit.file_id });
       // A newer choice (other language / off) superseded this load:
       // never override what the user picked last.
       if (!document.body.contains(video) || gen !== subLoadGen
@@ -13072,12 +14112,15 @@ function renderVideoPlayer(item, url, opts = {}) {
     };
     const entry = discoverSubtitles(item, opts.episode, (e) => {
       subProbe.hits = e.hits; subProbe.state = e.state;
+      subProbe.note = subProbeNote(e);
       paintSubs(); maybeAutoLoad();
     }, { full: true });
     subProbe.hits = entry.hits; subProbe.state = entry.state;
+    subProbe.note = subProbeNote(entry);
     paintSubs(); maybeAutoLoad();
     await entry.promise;
     subProbe.hits = entry.hits; subProbe.state = "done";
+    subProbe.note = subProbeNote(entry);
     paintSubs(); maybeAutoLoad();
   }
   // Carried subtitle from the previous server: instant, no re-search.
@@ -13089,7 +14132,15 @@ function renderVideoPlayer(item, url, opts = {}) {
   // Subtitle probing (~60 language searches) also waits for first
   // frame; carried subtitles above are already instant.
   let subProbeStarted = false;
-  const startProbe = () => { if (!subProbeStarted) { subProbeStarted = true; probeSubs(); } };
+  // v1.8.51: probeSubs is async; an unawaited call from a timer made
+  // any throw inside it an unhandled rejection. Same for the first
+  // paint it does.
+  const startProbe = () => {
+    if (subProbeStarted) return;
+    subProbeStarted = true;
+    try { probeSubs().catch(() => { /* probe is best-effort */ }); }
+    catch { /* synchronous throw is the same thing */ }
+  };
   video.addEventListener("playing", () => setTimeout(startProbe, 1500), { once: true });
   setTimeout(startProbe, 6000);
   // ---- dub picking: switch to a server that actually has it, or
@@ -13460,7 +14511,7 @@ async function render() {
   if (view !== lastAnnouncedView) {
     lastAnnouncedView = view;
     const label = view === "details" || view === "season"
-      ? (currentItem?.title || t("details")) : (STR[settings.lang]?.[view] || STR.en[view] || view);
+      ? (currentItem?.title || t("details")) : window.MivoI18n.viewLabel(settings.lang, view);
     v.setAttribute("aria-label", String(label));
     const live = $("#sr-live");
     if (live) live.textContent = String(label);
@@ -13600,6 +14651,11 @@ document.addEventListener("click", async (e) => {
       applyLang(); renderSide(); renderTop(); render(); showWelcome(); },
     "welcome-guest": () => { settings.onboarded = true; saveSettings(); closeModal(); },
     "home-retry": () => { homeFailedRails = 0; render(); refreshHome(); },
+    "works-retry": () => { if (!worksCtx) return;
+      worksCtx.items = null; worksCtx.failed = false; worksCtx.alternatives = [];
+      render(); loadWorks(); },
+    "works-person": () => { const n = el.dataset.name;
+      if (n) openWorks("person", n, el.dataset.qid || null); },
     "offline-retry": () => { paintOfflineBar();
       if (navigator.onLine) refreshHome(); else toast(t("offline"), "alert"); },
     confirm: () => { closeModal(); confirmCb?.(); },
@@ -14083,6 +15139,22 @@ document.addEventListener("click", async (e) => {
     "stream-clear": () => { $("#stream-url").value = ""; settings.streamUrl = ""; saveSettings(); },
     "os-save": () => {
       settings.osApiKey = $("#os-key").value.trim(); saveSettings(); toast(t("saved"));
+    },
+    "wyzie-save": () => {
+      settings.wyzieKey = $("#wyzie-key").value.trim(); saveSettings(); toast(t("saved"));
+    },
+    // A real answer instead of a promise: one Arabic search for a
+    // film everyone has a subtitle for, so the key is proven here
+    // and not inside a play the user has to sit through.
+    "wyzie-test": () => {
+      settings.wyzieKey = $("#wyzie-key").value.trim(); saveSettings();
+      if (!settings.wyzieKey) { toast(t("subNoKey"), "alert"); return; }
+      toast(t("subKeyTesting"));
+      invoke("search_subtitles_wyzie", { apiKey: settings.wyzieKey,
+        imdbId: "tt0111161", season: null, episode: null, language: "ar" })
+        .then((rows) => toast(rows?.length ? t("subKeyOk")(rows.length)
+          : t("subKeyEmpty"), rows?.length ? "check" : "alert"))
+        .catch((err) => toast(String(err), "alert"));
     },
     "stream-test": () => {
       settings.streamUrl = $("#stream-url").value.trim(); saveSettings();
@@ -14813,6 +15885,16 @@ afterPaint(async () => {
     await yieldMain();
     // عرب أنمي repository: automatic, first, trailing boot.
     setTimeout(() => bootStep("default-repo", seedDefaultRepo), 4000);
+    setTimeout(() => bootStep("provider-specs", loadProviderSpecs), 3000);
+    setTimeout(() => bootStep("plugin-domains", () => learnPluginDomains(24)), 9000);
+    // v1.8.53: the repository index used to refresh only when he tapped
+    // it, so new plugins never appeared and dead ones never dropped.
+    // Once a day, quietly, after the first frame has had the machine.
+    setTimeout(() => bootStep("repo-refresh", async () => {
+      const last = +store("mivo-repos-refreshed-at", 0) || 0;
+      if (Date.now() - last < 24 * 3600e3) return;
+      await refreshRepositories({ silent: true });
+    }), 20000);
     if (settings.notifyNewEpisodes) {
       await yieldMain();
       bootStep("episodes", () => checkNewEpisodes(false));
