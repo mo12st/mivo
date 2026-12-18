@@ -1583,10 +1583,6 @@ const directCandidate = (l, extra = {}) => ({
   extractedAt: Date.now(), ...extra,
 });
 const providerState = () => store("mivo-providers", {});
-// v1.8.53: the core tier's breaker state for this app session. A core
-// that fails twice with no answer at all loses its fast-lane slot until
-// the app restarts; an answer of any kind clears it.
-let coreBreaker = {};
 const providerEnabled = (n) => providerState()[n] !== false;
 // Unified repository registry (v1.8.20): every stored repository
 // carries enabled/health/timestamps; legacy entries migrate on
@@ -2358,7 +2354,7 @@ function card(i, matchPct, o = {}) {
   // v1.7.4 wide backdrop cards: wants the normal posters).
   return `<div class="mc${o.rank ? " ranked" : ""}" tabindex="0" role="button" aria-label="${esc(settings.lang === "ar" && i.ar_title ? i.ar_title : i.title)}" data-a="open" data-id="${esc(i.id)}" data-type="${esc(i.media_type)}"${seAttr}>
     ${o.rank ? `<span class="rank-num" aria-hidden="true">${o.rank}</span>` : ""}
-    <div class="poster"><div class="media">${art(i)}</div>${matchPct ? `<span class="match-bdg">${t("matchPct")(matchPct)}</span>` : ""}${inWatched(i.id) ? `<span class="watched-bdg">${ic("eye")}${t("watchedList")}</span>` : ""}<div class="po"><div class="cbtns"><button class="cbtn" data-a="open" data-id="${esc(i.id)}" data-type="${esc(i.media_type)}"${seAttr} aria-label="${t("moreDetails")}" title="${t("moreDetails")}">${ic("chevD")}</button><button class="cbtn${inList(i.id) ? " on" : ""}" data-a="wl" data-id="${esc(i.id)}" aria-pressed="${inList(i.id)}" aria-label="${inList(i.id) ? t("inLib") : t("addLib")}" title="${inList(i.id) ? t("inLib") : t("addLib")}">${ic(inList(i.id) ? "check" : "plus")}</button><button class="cbtn play" data-a="watch" data-id="${esc(i.id)}"${seAttr} aria-label="${t("watchNow")}" title="${t("watchNow")}">${ic("play")}</button></div></div></div>${progressBar(prog)}</div>
+    <div class="poster"><div class="media">${art(i)}</div>${matchPct ? `<span class="match-bdg">${t("matchPct")(matchPct)}</span>` : ""}${inWatched(i.id) ? `<span class="watched-bdg">${ic("eye")}${t("watchedList")}</span>` : ""}<div class="po"><div class="cbtns"><button class="cbtn" data-a="open" data-id="${esc(i.id)}" data-type="${esc(i.media_type)}"${seAttr} aria-label="${t("moreDetails")}" title="${t("moreDetails")}">${ic("chevD")}</button><button class="cbtn${inList(i.id) ? " on" : ""}" data-a="wl" data-id="${esc(i.id)}" aria-pressed="${inList(i.id)}" aria-label="${inList(i.id) ? t("inLib") : t("addLib")}" title="${inList(i.id) ? t("inLib") : t("addLib")}">${ic(inList(i.id) ? "check" : "plus")}</button><button class="cbtn play" data-a="watch" data-id="${esc(i.id)}"${seAttr} aria-label="${t("watchNow")}" title="${t("watchNow")}">${ic("play")}</button></div></div></div>${progressBar(prog)}
     <div class="cap"><b title="${esc(settings.lang === "ar" && i.ar_title ? i.ar_title : i.title)}">${esc(settings.lang === "ar" && i.ar_title ? i.ar_title : i.title)}</b>${se ? `<small class="seq-line">${esc(se.relationKind === "sequel" && se.sequelOfSeason ? t("sequelToSeason")(se.sequelOfSeason) : t("originalSeason"))}</small>` : ""}<span>${prog
       ? `${t("resume")}${prog.label ? " · " + esc(prog.label) : ""} · ${fmtTime(prog.pos)}${prog.dur ? " · " + t("timeLeft")(fmtTime(Math.max(0, prog.dur - prog.pos))) : ""}`
       : se ? [i.year, t("season")(se.season), se.count ? t("episodesCount")(se.count) : ""].filter(Boolean).map(esc).join(" · ")
@@ -10159,20 +10155,6 @@ async function collectCandidatesInner(item, episode, run, opts = {}) {
       if (after !== before) phaseLog(`provider order ${before} -> ${after}`);
     }
   } catch { /* ordering is an optimisation, never a failure */ }
-  // v1.8.53: the core sources head every hunt (his fixed first tier),
-  // in their declared order, ahead of whatever the memory and the group
-  // policy decided. A demoted core is simply left out, so the next
-  // source takes its slot instead of the user waiting on it.
-  try {
-    if (window.MivoRanking?.planCoreOrder) {
-      const plan = window.MivoRanking.planCoreOrder(providers, coreBreaker,
-        { anime: animeTitle });
-      providers = plan.order;
-      if (plan.cores.length || plan.demoted.length)
-        phaseLog(`core tier: ${plan.cores.join(",") || "none"}`
-          + (plan.demoted.length ? ` demoted=${plan.demoted.join(",")}` : ""));
-    }
-  } catch { /* the tier is a head on the order, never a failure */ }
   // Fast lane (v1.5.3 audit): only the five best-fit providers
   // search immediately. The old eight-provider/two-query burst
   // fired 20-35 HTTP requests at t=0 on a slow line and a Core 2
@@ -10287,13 +10269,6 @@ async function collectCandidatesInner(item, episode, run, opts = {}) {
       setStatus(`cur:${prov.internalName}`, prov.name,
         found ? "found" : matched ? "no-links"
           : responded ? "no-results" : "failed", { count: found });
-      // v1.8.53: only a hard fail (no answer at all) counts against a
-      // core. A source that answered and had nothing is not broken, so
-      // it keeps its slot.
-      if (window.MivoRanking?.recordCoreOutcome
-          && window.MivoRanking.coreTierOf(prov.internalName, { anime: animeTitle }))
-        coreBreaker = window.MivoRanking.recordCoreOutcome(coreBreaker,
-          prov.internalName, found ? "ok" : responded ? "soft" : "hard");
     })().catch(() => setStatus(`cur:${prov.internalName}`, prov.name, "failed")));
   });
 

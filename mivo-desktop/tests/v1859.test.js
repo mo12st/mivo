@@ -86,3 +86,39 @@ test("a provider image can never become a card poster", () => {
   for (const f of ["poster_url", "poster_alt_url", "backdrop_url", "logo_url"])
     assert.ok(fields.includes(f), `missing catalogue field ${f}`);
 });
+
+test("the card template balances its divs", () => {
+  // The v1.8.59 rewrite removed the old .po .top/.mid/.bot wrappers but
+  // kept one of their closing tags, so every card emitted one extra
+  // </div>. The browser then closed .car after the first card and the
+  // rest of the rail fell out of the flex row and stacked vertically -
+  // his 2:25am Home screenshot. Count, do not eyeball.
+  const i = main.indexOf("function card(i, matchPct, o = {}) {");
+  const j = main.indexOf("// Scene bookmark card", i);
+  assert.ok(i > 0 && j > i, "card() moved");
+  const fn = main.slice(i, j);
+  const start = fn.indexOf("return `") + "return `".length;
+  let k = start, depth = 0, out = "";
+  while (k < fn.length) {
+    const ch = fn[k];
+    if (ch === "\\") { k += 2; continue; }
+    if (ch === "$" && fn[k + 1] === "{") {
+      let d = 0; k += 2;
+      while (k < fn.length) {
+        if (fn[k] === "{") d += 1;
+        else if (fn[k] === "}") { if (d === 0) { k += 1; break; } d -= 1; }
+        k += 1;
+      }
+      out += "X"; continue;
+    }
+    if (ch === "`") break;
+    out += ch; k += 1;
+  }
+  const opens = (out.match(/<div\b/g) || []).length;
+  const closes = (out.match(/<\/div>/g) || []).length;
+  assert.equal(opens, closes,
+    `card() emits ${opens} <div> and ${closes} </div>`);
+  // the caption must be inside the card, not a sibling of it
+  assert.ok(out.lastIndexOf("</div>") > out.indexOf('class="cap"'),
+    "the .cap block sits outside the card");
+});
