@@ -45,6 +45,11 @@
     return providerGroup(name) === "ar" ? 1 : 0;
   }
 
+  // How much a label/host brand hint costs. Bounded on purpose: one
+  // quality step is hundreds of qScore points, so a hint can only
+  // reorder candidates that were otherwise equal.
+  const BRAND_HINT_PENALTY = 120;
+
   function createRanking(deps) {
     // The group policy is the module's own by default; a caller may
     // inject another one (tests, or a future per-user list).
@@ -80,6 +85,9 @@
         // bounded so a chosen dub (separate tier) still outranks it.
         + (c.validationState === "prepared" ? 90 : 0)
         + seekRank(c) * 12
+        // A branded hint: enough to lose a near-tie, never enough to
+        // cost a whole quality step.
+        - brandHint(c) * BRAND_HINT_PENALTY
         // v1.7.2: containers WebView2 cannot decode (mkv/avi/flv…)
         // sink below playable ones instead of burning attempt #1
         // with unsupported-format; still tried if nothing else.
@@ -95,8 +103,25 @@
         if (!deps.audioKind) return 0;
         return deps.audioKind(c) === "original" ? 1 : 0;
       };
+      // v1.8.74: a stream whose mark the corner sampler SAW ranks
+      // below every clean one, whatever its quality. His first
+      // requirement is a clean picture, and a confirmed brand is
+      // evidence, not a guess. A label/host hint is not evidence
+      // enough to cost him quality: it is a bounded composite
+      // penalty below, so it only breaks near-ties.
+      const brandStrength = (c) => {
+        if (!deps.brandOf) return 0;
+        const sig = deps.brandOf(c);
+        return sig && sig.strength === "pixels" ? 1 : 0;
+      };
+      const brandHint = (c) => {
+        if (!deps.brandOf) return 0;
+        const sig = deps.brandOf(c);
+        return sig && sig.branded && sig.strength !== "pixels" ? 1 : 0;
+      };
       const sorted = [...list].sort((a, b) =>
         (tierOf(b) - tierOf(a)) ||
+        (brandStrength(a) - brandStrength(b)) ||
         // v1.8.44: inside the same audio tier a foreign provider beats an
         // Arabic one (Arabic last: his reliability call). Measured speed
         // and the remembered winner still order candidates *within*
@@ -219,7 +244,7 @@
     return { order: [...head, ...rest], cores, demoted };
   }
 
-  return { createRanking, providerGroup, groupRank,
+  return { createRanking, providerGroup, groupRank, BRAND_HINT_PENALTY,
     CORE_TIER, CORE_HARD_FAIL_LIMIT, coreTierOf, recordCoreOutcome,
     coreBreakerOpen, planCoreOrder,
     sustainableQuality, firstFrameBonus,

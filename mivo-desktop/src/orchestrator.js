@@ -5747,7 +5747,474 @@
     return { qid: null, label: null, alternatives: list.slice(0, 5) };
   };
 
+  // ---------- burned-brand memory (v1.8.74) ----------
+  // Which STREAMS carry a site's mark burned into the pixels, so a
+  // clean source can be tried first. Requirement 1 of his player list:
+  // the picture must be clean, and clean beats quality.
+  //
+  // Evidence this is built on (sampled 2026-12-18): Akwam serves its
+  // own files from its CDN, named
+  // "Gladiator.2000.720p.BluRay.AKWAM.mp4", and a white اكوام mark is
+  // burned into the top-right corner at 480p AND 720p, still there 15
+  // minutes into the film. So (a) a signed filename is real evidence,
+  // (b) the verdict belongs to the FILE, never to the provider: a
+  // clean original and a branded dub from one provider are two
+  // different streams, which is why identity carries the audio kind
+  // and the height.
+  //
+  // Two strengths, deliberately kept apart:
+  //   "label"  - a brand token in the filename/label, or a known
+  //              branded host. A hint: it only breaks near-ties.
+  //   "pixels" - the corner sampler saw the mark. Evidence: it ranks
+  //              below every clean candidate whatever its quality.
+  const BRAND_MEMORY_VERSION = 1;
+  // Brand tokens as they appear inside file slugs and labels. Matched
+  // against a normalized slug (non-alphanumerics stripped), so
+  // "Gladiator.2000.720p.BluRay.AKWAM.mp4" -> "gladiator2000720pblurayakwam".
+  const BRAND_TOKENS = [
+    "akwam", "faselhd", "egybest", "egibest", "mycima", "wecima",
+    "shahid4u", "shahid4u", "cimalight", "cinemana", "egydead",
+    "tuktukcinema", "tuktukcima", "cimaclub", "cimacub", "aradrama",
+    "lodynet", "anime4up", "witanime", "animerco", "animewitcher",
+    "topcinema", "topcineema", "stardima", "conanaraby", "aflaam",
+    "arabseed", "anim3rb", "anime3rb", "arabnime",
+  ];
+  const BRAND_TOKEN_SET = new Set(BRAND_TOKENS);
+  // Hosts known to serve one brand's own re-encodes. Seeded only from
+  // evidence, never from a guess: dl365s.com is the CDN the Akwam
+  // watch pages hand out, and the files it served carried the mark.
+  const BRAND_HOSTS = { "dl365s.com": "akwam" };
+  const brandSlug = (s) => String(s || "").toLowerCase()
+    .replace(/[^a-z0-9\u0600-\u06FF]+/g, "");
+  function brandTokensIn(text) {
+    const slug = brandSlug(text);
+    if (!slug) return [];
+    const hits = [];
+    for (const tok of BRAND_TOKEN_SET) if (slug.includes(tok)) hits.push(tok);
+    return hits;
+  }
+  function brandHostToken(candidate) {
+    let host = "";
+    try {
+      host = new URL(candidate?.rawUrl || candidate?.url || "")
+        .hostname.toLowerCase().replace(/^www\./, "");
+    } catch { return null; }
+    for (const [h, brand] of Object.entries(BRAND_HOSTS))
+      if (host === h || host.endsWith("." + h)) return brand;
+    return null;
+  }
+  // Stable per-stream identity: host + a hash of the path (query is
+  // dropped: signed URLs rotate, the file does not) + audio kind +
+  // height. This is what keeps a clean original and a branded dub
+  // apart, and what makes a verdict survive a re-signed URL.
+  function streamIdentity(candidate) {
+    let host = "", path = "";
+    try {
+      const u = new URL(candidate?.rawUrl || candidate?.url || "");
+      host = u.hostname.toLowerCase().replace(/^www\./, "");
+      path = u.pathname || "";
+    } catch { /* identity from labels only */ }
+    let h = 2166136261;
+    for (let i = 0; i < path.length; i++) {
+      h ^= path.charCodeAt(i);
+      h = Math.imul(h, 16777619) >>> 0;
+    }
+    const audio = String(candidate?.audioLang || "original").toLowerCase()
+      .replace(/[^a-z]/g, "") || "original";
+    const height = Number(candidate?.verifiedQuality || candidate?.qualityNum) || 0;
+    return `${host}|${h.toString(36)}|${audio}|${height}`;
+  }
+  const brandMemoryRecord = (mem, candidate) => {
+    const key = streamIdentity(candidate);
+    return (mem && mem.streams && mem.streams[key]) || null;
+  };
+  // What we know about one candidate right now. `branded` is the
+  // answer to "is this a branded stream"; `strength` says how sure.
+  function brandSignal(candidate, mem) {
+    const stored = brandMemoryRecord(mem, candidate);
+    const why = [];
+    const hostTok = brandHostToken(candidate);
+    const labelHits = brandTokensIn(`${candidate?.rawUrl || candidate?.url || ""} `
+      + `${candidate?.title || ""} ${candidate?.name || ""} ${candidate?.label || ""}`);
+    if (hostTok) why.push("host:" + hostTok);
+    if (labelHits.length) why.push("label:" + labelHits[0]);
+    const token = (hostTok || labelHits[0]) || (stored && stored.token) || null;
+    // What the sampler SAW outranks any filename: a brand token in a
+    // path is a hint, the pixels are the answer. So a stored pixels
+    // verdict decides on its own, in both directions.
+    if (stored && stored.strength === "pixels") {
+      if (stored.verdict === "branded")
+        return { branded: true, strength: "pixels", token: token || stored.token,
+          why: ["pixels", ...why] };
+      return { branded: false, strength: null, token: null,
+        why: ["clean-seen", ...why] };
+    }
+    if (hostTok || labelHits.length)
+      return { branded: true, strength: "label", token, why };
+    // A remembered label hint (learned when the stream first played)
+    // still counts, at hint strength.
+    if (stored && stored.verdict === "branded")
+      return { branded: true, strength: "label", token: stored.token,
+        why: ["label-memory", ...why] };
+    return { branded: false, strength: null, token: null, why };
+  }
+  // Immutable write. A pixels verdict always replaces a label hint;
+  // a label hint never overwrites a pixels verdict.
+  function recordBrandVerdict(mem, candidate, verdict, opts = {}) {
+    const base = (mem && mem.streams) ? { ...mem, streams: { ...mem.streams } }
+      : { v: BRAND_MEMORY_VERSION, streams: {} };
+    if (verdict !== "branded" && verdict !== "clean") return base;
+    const key = streamIdentity(candidate);
+    const prev = base.streams[key] || null;
+    const strength = opts.strength === "pixels" ? "pixels" : "label";
+    if (prev && prev.strength === "pixels" && strength === "label") return base;
+    const now = Number(opts.now) || Date.now();
+    base.streams[key] = {
+      verdict, strength,
+      token: opts.token || (prev && prev.token) || null,
+      host: String((() => { try { return new URL(candidate?.rawUrl || candidate?.url || "").hostname; } catch { return ""; } })()),
+      seen: ((prev && prev.seen) || 0) + 1,
+      at: now,
+      // Evidence pointer for the release pack: the saved corner crops
+      // the sampler wrote when it judged this stream.
+      evidence: opts.evidence || (prev && prev.evidence) || null,
+    };
+    return base;
+  }
+  function pruneBrandMemory(mem, now = Date.now(), maxAgeMs = 90 * 24 * 3600 * 1000) {
+    const streams = {};
+    for (const [k, v] of Object.entries((mem && mem.streams) || {})) {
+      if (!v) continue;
+      if (Number(v.at) && now - Number(v.at) > maxAgeMs && v.strength !== "pixels") continue;
+      streams[k] = v;
+    }
+    return { v: BRAND_MEMORY_VERSION, streams };
+  }
+
+  // ---------- the start deadline (v1.8.74, requirement 3) ----------
+  // His numbers: 3s is the target, 10s is the line that must never be
+  // crossed. The app already marks every stage from click to first
+  // frame (TTFF_STAGES); this is the policy that spends the remaining
+  // budget instead of discovering until the line is crossed. It never
+  // invents a wait: every action either keeps what is already in hand
+  // or drops something.
+  const START_DEADLINE = { targetMs: 3000, ceilingMs: 10000,
+    // What a committed candidate still needs to show a frame after
+    // player init: manifest + first segment + decode. Measured shapes
+    // on this line have been 1.2-4s; 1500 is the floor the plan
+    // reserves before it stops taking new discovery.
+    reserveMs: 1500 };
+  function startDeadlinePlan({ elapsedMs = 0, stage = "click", haveStream = false,
+    remainingCandidates = 0, targetMs, ceilingMs, reserveMs } = {}) {
+    const target = Number(targetMs) || START_DEADLINE.targetMs;
+    const ceiling = Number(ceilingMs) || START_DEADLINE.ceilingMs;
+    const reserve = Number.isFinite(reserveMs) ? Number(reserveMs) : START_DEADLINE.reserveMs;
+    const elapsed = Math.max(0, Number(elapsedMs) || 0);
+    const left = ceiling - elapsed;
+    const committed = stage === "candidateSelected" || stage === "playerInit"
+      || stage === "manifestParsed" || stage === "firstSegment";
+    const overTarget = elapsed > target;
+    // Past the line with nothing to show: stop pretending.
+    if (left <= 0)
+      return { action: committed ? "switch" : (haveStream ? "commit-now" : "give-up"),
+        why: "ceiling-reached", budgetMs: 0, overTarget };
+    // Discovery may not eat the time a committed candidate needs.
+    if (!committed && left <= reserve) {
+      if (haveStream) return { action: "commit-now", why: "discovery-would-eat-the-frame",
+        budgetMs: left, overTarget };
+      if (remainingCandidates <= 0) return { action: "give-up", why: "no-stream-and-no-budget",
+        budgetMs: left, overTarget };
+    }
+    if (committed && left <= 0)
+      return { action: "switch", why: "ceiling-reached", budgetMs: 0, overTarget };
+    return { action: "continue", why: overTarget ? "over-target" : "within-target",
+      budgetMs: left, overTarget };
+  }
+  // The release number: what the recorded TTFF samples actually say.
+  // samples are the ms from his click to the first frame.
+  function ttffBudgetReport(samples, opts = {}) {
+    const target = Number(opts.targetMs) || START_DEADLINE.targetMs;
+    const ceiling = Number(opts.ceilingMs) || START_DEADLINE.ceilingMs;
+    const num = (x) => {
+      if (typeof x === "number") return x;
+      if (x && typeof x === "object") {
+        const v = x.total ?? x.ttff;
+        return typeof v === "number" ? v : NaN;
+      }
+      if (typeof x === "string" && x.trim() !== "") return Number(x);
+      return NaN; // null, undefined, booleans: not a measurement
+    };
+    const list = (Array.isArray(samples) ? samples : [])
+      .map(num)
+      .filter((x) => Number.isFinite(x) && x >= 0)
+      .sort((a, b) => a - b);
+    if (!list.length) return { count: 0, p50: null, p90: null, worst: null,
+      underTarget: 0, overCeiling: 0, target, ceiling };
+    const at = (p) => list[Math.min(list.length - 1, Math.floor(p * list.length))];
+    return {
+      count: list.length,
+      p50: at(0.5), p90: at(0.9), worst: list[list.length - 1],
+      underTarget: list.filter((x) => x <= target).length,
+      overCeiling: list.filter((x) => x > ceiling).length,
+      target, ceiling,
+    };
+  }
+
+  // ---------- every subtitle, not one (v1.8.74, requirement 2) ----------
+  // The player used to reduce a language's hits to ONE file
+  // (bestSubHit took the first, or the first whose release matched the
+  // title) and the panel listed languages, not files. He asked for all
+  // of them. This is the menu model: every file the services returned,
+  // per language, plus the tracks the stream itself carries, each with
+  // the index that identifies exactly that file.
+  function subtitleMenu({ hits = {}, embedded = [], offLabel = null } = {}) {
+    const rows = [];
+    if (offLabel != null) rows.push({ kind: "off", label: offLabel });
+    for (const tr of Array.isArray(embedded) ? embedded : []) {
+      if (!tr) continue;
+      rows.push({ kind: "embedded", index: Number(tr.index) || 0,
+        lang: String(tr.lang || "").slice(0, 8) || null,
+        label: String(tr.name || tr.lang || "").trim() || null });
+    }
+    for (const [lang, list] of Object.entries(hits || {})) {
+      const files = (Array.isArray(list) ? list : []).map((h, i) => ({
+        kind: "file", lang, index: i,
+        // What distinguishes two files of one language is the release
+        // name, then the service, then the order they arrived in.
+        release: String(h?.release || h?.name || "").trim() || null,
+        source: h?.source || (h?.file_id ? "opensubtitles" : null),
+        encoding: h?.encoding || null,
+      }));
+      if (!files.length) continue;
+      rows.push({ kind: "lang", lang, count: files.length, files });
+    }
+    return rows;
+  }
+  // The file a row refers to, by exact index. Null when the index is
+  // not a file of that language - never a silent fallback to the first
+  // one, which is the behaviour he complained about.
+  function subtitleHitAt(hits, lang, index) {
+    const list = (hits && hits[lang]) || [];
+    const i = Number(index);
+    if (!Array.isArray(list) || !Number.isInteger(i) || i < 0 || i >= list.length) return null;
+    return list[i];
+  }
+  // A release label short enough for a menu row, without pretending to
+  // know more than the file says.
+  function subtitleFileLabel(file, fallback = "") {
+    const rel = String(file?.release || "").replace(/\s+/g, " ").trim();
+    if (rel) return rel.length > 64 ? rel.slice(0, 61) + "..." : rel;
+    const src = String(file?.source || "").trim();
+    return src || fallback;
+  }
+
+  // ---------- the corner auditor (v1.8.74, requirement 1/6) ----------
+  // The pixel half of the brand model. Deliberately conservative:
+  // it can only say "branded" on strong evidence, "clean" only after a
+  // long baseline, and "unknown" for everything else - and unknown
+  // demotes nothing.
+  //
+  // Why it needs a long baseline: measured 2026-12-18 on real and
+  // synthetic clips, a few frames 0.5s apart cannot tell a small
+  // semi-transparent mark from ordinary detailed footage. The real
+  // Akwam 720p mark scored 1-2 flagged cells (the same as a clean
+  // control) because the mark is semi-transparent and encoder grain
+  // moves every pixel, while clean 1080p foliage scored 85 false
+  // positives. Over minutes the background changes completely and only
+  // a burned mark survives, so that is when the verdict is taken.
+  const BRAND_AUDIT = {
+    cornerFx: 0.26, cornerFy: 0.20, cell: 6,
+    // A cell is "mark" when its mean luma barely moves while it still
+    // carries detail: grain averages out of a cell mean, real picture
+    // does not.
+    staticStd: 3.0, minContrast: 10.0, minCluster: 6,
+    // The picture must actually be moving, or the corner proves nothing
+    // (a still shot looks exactly like a logo).
+    minMotion: 0.15,
+    longBaselineMs: 60000,
+  };
+  // Letterbox: the rows that carry picture, not black bars. A mark can
+  // only sit inside the picture, and a bar would otherwise read as a
+  // huge "static" region.
+  function pictureBand(rowLuma, threshold = 14) {
+    const rows = Array.from(rowLuma || []);
+    let top = -1, bot = -1;
+    for (let i = 0; i < rows.length; i++) if (rows[i] > threshold) { top = i; break; }
+    for (let i = rows.length - 1; i >= 0; i--) if (rows[i] > threshold) { bot = i; break; }
+    if (top < 0 || bot <= top) return { top: 0, bot: Math.max(0, rows.length - 1) };
+    return { top, bot };
+  }
+  function cornerBoxes(w, h, band = null, opts = {}) {
+    const fx = opts.fx ?? BRAND_AUDIT.cornerFx;
+    const fy = opts.fy ?? BRAND_AUDIT.cornerFy;
+    const top = band ? band.top : 0;
+    const bot = band ? band.bot : h - 1;
+    const ph = Math.max(1, bot - top + 1);
+    const cw = Math.max(1, Math.round(w * fx));
+    const ch = Math.max(1, Math.round(ph * fy));
+    return {
+      TL: { x: 0, y: top, w: cw, h: ch },
+      TR: { x: w - cw, y: top, w: cw, h: ch },
+      BL: { x: 0, y: bot - ch + 1, w: cw, h: ch },
+      BR: { x: w - cw, y: bot - ch + 1, w: cw, h: ch },
+    };
+  }
+  // Biggest 4-neighbour cluster of flagged cells.
+  function maxCluster(flags, hc, wc) {
+    const seen = new Uint8Array(hc * wc);
+    let best = 0;
+    for (let i = 0; i < hc; i++) for (let j = 0; j < wc; j++) {
+      const at = i * wc + j;
+      if (!flags[at] || seen[at]) continue;
+      let count = 0;
+      const stack = [at];
+      seen[at] = 1;
+      while (stack.length) {
+        const cur = stack.pop();
+        count++;
+        const ci = Math.floor(cur / wc), cj = cur % wc;
+        for (const [di, dj] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+          const ni = ci + di, nj = cj + dj;
+          if (ni < 0 || nj < 0 || ni >= hc || nj >= wc) continue;
+          const nat = ni * wc + nj;
+          if (flags[nat] && !seen[nat]) { seen[nat] = 1; stack.push(nat); }
+        }
+      }
+      if (count > best) best = count;
+    }
+    return best;
+  }
+  // One corner across samples: cells whose cell-mean barely moves but
+  // which still carry contrast.
+  function auditCorner(corner, cell = BRAND_AUDIT.cell) {
+    const cw = corner.w, ch = corner.h;
+    const hc = Math.floor(ch / cell), wc = Math.floor(cw / cell);
+    if (hc < 2 || wc < 2) return { cells: 0, cluster: 0, hc, wc };
+    const means = [], contrasts = [];
+    for (let i = 0; i < hc; i++) for (let j = 0; j < wc; j++) {
+      const per = [];
+      let first = null;
+      for (const s of corner.samples) {
+        let sum = 0, n = 0;
+        for (let y = i * cell; y < (i + 1) * cell; y++) {
+          const row = y * cw;
+          for (let x = j * cell; x < (j + 1) * cell; x++) { sum += s[row + x]; n++; }
+        }
+        per.push(sum / n);
+        if (!first) {
+          let m = sum / n, v = 0;
+          for (let y = i * cell; y < (i + 1) * cell; y++) {
+            const row = y * cw;
+            for (let x = j * cell; x < (j + 1) * cell; x++) {
+              const d = s[row + x] - m; v += d * d;
+            }
+          }
+          first = Math.sqrt(v / n);
+        }
+      }
+      const mu = per.reduce((a, b) => a + b, 0) / per.length;
+      const sd = Math.sqrt(per.reduce((a, b) => a + (b - mu) * (b - mu), 0) / per.length);
+      means.push(sd);
+      contrasts.push(first);
+    }
+    const flags = new Uint8Array(hc * wc);
+    for (let k = 0; k < means.length; k++)
+      if (means[k] <= BRAND_AUDIT.staticStd && contrasts[k] >= BRAND_AUDIT.minContrast)
+        flags[k] = 1;
+    let cells = 0;
+    for (let k = 0; k < flags.length; k++) cells += flags[k];
+    return { cells, cluster: maxCluster(flags, hc, wc), hc, wc };
+  }
+  // The whole audit. samples: [{ at, motion, corners: { TL: {w,h,samples:[luma,...]} } }]
+  // motion is the fraction of a downscaled full frame that changed.
+  function auditBrand(samples, opts = {}) {
+    const list = (Array.isArray(samples) ? samples : [])
+      .filter((s) => s && s.corners && Number.isFinite(s.at))
+      .sort((a, b) => a.at - b.at);
+    const need = opts.minSamples || 3;
+    if (list.length < need) return { verdict: "unknown", reason: "too-few-samples" };
+    const baseline = list[list.length - 1].at - list[0].at;
+    const moving = list.some((s) => Number(s.motion) >= (opts.minMotion ?? BRAND_AUDIT.minMotion));
+    if (!moving) return { verdict: "unknown", reason: "still-picture", baseline };
+    let best = { corner: null, cells: 0, cluster: 0 };
+    for (const name of ["TL", "TR", "BL", "BR"]) {
+      const per = list.map((s) => s.corners[name]).filter(Boolean);
+      if (per.length < need) continue;
+      const c = auditCorner({ w: per[0].w, h: per[0].h,
+        samples: per.map((p) => p.luma) }, opts.cell);
+      if (c.cluster > best.cluster) best = { corner: name, ...c };
+    }
+    if (!best.corner) return { verdict: "unknown", reason: "no-corners", baseline };
+    if (best.cluster >= (opts.minCluster ?? BRAND_AUDIT.minCluster))
+      return { verdict: "branded", reason: "static-mark", corner: best.corner,
+        cluster: best.cluster, cells: best.cells, baseline };
+    if (baseline >= (opts.longBaselineMs ?? BRAND_AUDIT.longBaselineMs))
+      return { verdict: "clean", reason: "no-mark-over-long-baseline",
+        corner: best.corner, cluster: best.cluster, cells: best.cells, baseline };
+    return { verdict: "unknown", reason: "short-baseline-clean",
+      corner: best.corner, cluster: best.cluster, cells: best.cells, baseline };
+  }
+  // Clean-first budget (his D2 answer, 2026-12-18): 3s is the target,
+  // 10s is the line that must never be crossed, and cleanliness may
+  // spend the difference - but only what is actually left, and only if
+  // the fallback still starts inside the ceiling. A clean attempt that
+  // would push the first frame past the ceiling is not taken: he gets
+  // the branded one at once instead.
+  const CLEAN_FIRST = { targetMs: 3000, ceilingMs: 10000, fallbackReserveMs: 1200 };
+  function planCleanFirst({ ranked = [], brandOf = null, elapsedMs = 0,
+    cleanEstimateMs = 0, fallbackEstimateMs = 0, targetMs, ceilingMs,
+    reserveMs } = {}) {
+    const target = Number(targetMs) || CLEAN_FIRST.targetMs;
+    const ceiling = Number(ceilingMs) || CLEAN_FIRST.ceilingMs;
+    const reserve = Number.isFinite(reserveMs) ? Number(reserveMs)
+      : CLEAN_FIRST.fallbackReserveMs;
+    const list = Array.isArray(ranked) ? ranked.filter(Boolean) : [];
+    if (!list.length) return { action: "none", why: "no-candidates" };
+    const sigOf = (c) => {
+      if (typeof brandOf !== "function") return { branded: false };
+      try { return brandOf(c) || { branded: false }; } catch { return { branded: false }; }
+    };
+    const first = list[0];
+    const firstSig = sigOf(first);
+    if (!firstSig.branded) return { action: "play", candidate: first,
+      why: "lead-is-clean", budgetMs: 0 };
+    // The lead is branded. Is there a clean one at all?
+    const clean = list.find((c) => c !== first && !sigOf(c).branded);
+    if (!clean) return { action: "play", candidate: first,
+      why: "no-clean-alternative", budgetMs: 0 };
+    const elapsed = Math.max(0, Number(elapsedMs) || 0);
+    // What is left before the ceiling, minus what the fallback needs to
+    // still produce a first frame.
+    const budget = ceiling - elapsed - reserve - (Number(fallbackEstimateMs) || 0);
+    const need = Math.max(0, Number(cleanEstimateMs) || 0);
+    if (budget <= 0 || need > budget)
+      return { action: "play", candidate: first, why: "clean-would-cross-ceiling",
+        budgetMs: Math.max(0, budget), cleanCandidate: clean };
+    return { action: "try-clean", candidate: clean, fallback: first,
+      why: elapsed + need <= target ? "within-target" : "spending-clean-budget",
+      budgetMs: budget };
+  }
+
+  // CORS plan. The repo already warns (main.js:12592) that forcing
+  // CORS mode on every proxy stream risks preflight breakage for no
+  // benefit, so it is set only for the local proxy (which answers
+  // Access-Control-Allow-Origin: * on every response) and only when
+  // the auditor needs it, and a media error then retries the same
+  // stream once without CORS instead of failing over.
+  function brandCorsPlan({ url, auditing, audio8d } = {}) {
+    const proxied = /mivo-stream\.localhost/i.test(String(url || ""));
+    const cors = !!(auditing && proxied) || !!audio8d;
+    return { cors, retryWithoutCorsOnError: !!(cors && !audio8d), proxied };
+  }
+
   return { canonicalMediaId, canonicalEpisodeId, dedupeMedia,
+    BRAND_MEMORY_VERSION, BRAND_TOKENS, BRAND_HOSTS,
+    brandSlug, brandTokensIn, brandHostToken, streamIdentity,
+    brandMemoryRecord, brandSignal, recordBrandVerdict, pruneBrandMemory,
+    BRAND_AUDIT, pictureBand, cornerBoxes, auditCorner, maxCluster,
+    auditBrand, brandCorsPlan, CLEAN_FIRST, planCleanFirst,
+    subtitleMenu, subtitleHitAt, subtitleFileLabel,
+    START_DEADLINE, startDeadlinePlan, ttffBudgetReport,
     WORKS_LIMIT, personWorksQuery, worksRowsFromBindings,
     applyWorkLabels, pickPersonEntity,
     adultContentReason, isAdultContent, filterAdultContent,

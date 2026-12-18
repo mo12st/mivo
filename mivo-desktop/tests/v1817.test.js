@@ -118,7 +118,7 @@ test("main wiring: attempt identity, stale gate, cleanup logger", () => {
   assert.match(main, /logStaleEvent\(opts, "fail"\)/);
   assert.match(main, /opts\.attemptId\);/); // confirmPlaying attempt
   assert.match(main, /ctx\.session\.exhaust\(\)/);
-  assert.match(main, /if \(recordTerminalFailure\(playCtx\)\)/);
+  assert.match(main, /recordTerminalFailure\(playCtx\);/);
   // Cleanup: logging guarded, teardown steps still present after it.
   const cleanup = main.slice(main.indexOf("playerCleanup = () => {"));
   assert.match(cleanup.slice(0, 900), /try \{\s*\n\s*if \(opts\.timing\?\.rebuffers\)/);

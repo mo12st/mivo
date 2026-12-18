@@ -38,9 +38,11 @@ test("a rejected provider is not re-offered by last-resort", () => {
     "the terminal branch must run before last-resort logs the offer");
 });
 
-test("the terminal state owns the toast, once", () => {
-  assert.match(block,
-    /if \(recordTerminalFailure\(playCtx\)\) toast\(t\("allSourcesFailed"\), "alert"\);\n        return;/);
+test("the terminal state owns the failure, once", () => {
+  // v1.8.75: the failure is painted inside the player (one line, two
+  // quiet actions) instead of a toast over a video he is not watching.
+  assert.match(block, /recordTerminalFailure\(playCtx\);\n        return;/);
+  assert.match(main, /if \(ctx === playCtx\) paintPlayerFail\(ctx\.item, ctx\.episode\);/);
   assert.match(block, /reason=last-resort-exhausted/);
 });
 
