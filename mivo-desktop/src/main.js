@@ -12858,6 +12858,30 @@ function renderVideoPlayer(item, url, opts = {}) {
           || d?.frag?.stats?.total || 0;
         opts.timing.firstFragDur = Number(d?.frag?.duration) || 0;
         opts.timing.bwEstimate = Math.round(hls?.bandwidthEstimate || 0);
+        // v1.8.66: the numbers that say WHICH of the three it was -
+        // the level choice, the segment size, or the fetch. His log
+        // showed a 10308KB first segment for 12.3s (about 6.7Mbps) on a
+        // link whose hls.js estimate was 519kbps, and the estimate is
+        // read AFTER the fragment, so it cannot explain the choice.
+        // Logging the seed, the level actually chosen and its bitrate,
+        // the fragment's own load time and the implied throughput
+        // separates the three on his next play instead of guessing.
+        {
+          const lvl = hls?.levels?.[hls.currentLevel] || null;
+          const ms = Number(d?.frag?.stats?.loading?.end)
+            - Number(d?.frag?.stats?.loading?.start);
+          const bytes = opts.timing.firstFragBytes;
+          const impliedKbps = ms > 0 ? Math.round((bytes * 8) / ms) : 0;
+          logEvent(`hls-start seed=${Math.round(startSeed / 1000)}kbps`
+            + ` estimate=${Math.round((hls?.bandwidthEstimate || 0) / 1000)}kbps`
+            + ` level=${hls?.currentLevel}`
+            + ` levelBr=${Math.round((Number(lvl?.bitrate) || 0) / 1000)}kbps`
+            + ` levels=${(hls?.levels || []).length}`
+            + ` fragKB=${Math.round(bytes / 1024)}`
+            + ` fragDur=${opts.timing.firstFragDur}s`
+            + ` loadMs=${Number.isFinite(ms) ? Math.round(ms) : "?"}`
+            + ` impliedKbps=${impliedKbps}`);
+        }
         rememberBandwidth(opts.timing.bwEstimate);
         // One jump to what the line actually supports, instead of
         // hls.js stepping through every rendition in between.
