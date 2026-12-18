@@ -55,7 +55,7 @@ test("focus lands clear of the pill; hit targets grew", () => {
 });
 
 test("version is 1.8.64 everywhere", () => {
-  assert.strictEqual(JSON.parse(read("package.json")).version, "1.8.65");
-  assert.match(read("src-tauri/Cargo.toml"), /version = "1\.8.65"/);
-  assert.match(read("src-tauri/tauri.conf.json"), /"version": "1\.8.65"/);
+  assert.strictEqual(JSON.parse(read("package.json")).version, "1.8.66");
+  assert.match(read("src-tauri/Cargo.toml"), /version = "1\.8.66"/);
+  assert.match(read("src-tauri/tauri.conf.json"), /"version": "1\.8.66"/);
 });
