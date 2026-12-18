@@ -10029,7 +10029,13 @@ async function validatePrepared(item, episode) {
       if (playCtx) markProviderRejected(playCtx.item, playCtx.episode, cand);
       logEvent(`prep-invalid provider=${cand.source || cand.label || "?"}`
         + ` category=${verdict.category}`
-        + ` attempt=${prep.attempted.size}/3`);
+        + ` attempt=${prep.attempted.size}/3`
+        + (verdict.durationDetail
+          ? ` side=${verdict.durationDetail.side}`
+            + ` expected=${verdict.durationDetail.expectedSec}s`
+            + ` actual=${verdict.durationDetail.actualSec}s`
+            + ` allowed=${verdict.durationDetail.allowedSec}s`
+          : ""));
     } else {
       logEvent(`prep-inconclusive provider=${cand.source || cand.label || "?"}`
         + ` attempt=${prep.attempted.size}/3`);
@@ -11695,7 +11701,13 @@ function playCandidate(idx, extra = {}) {
           markCandidateFailed(gateCand, verdict.category);
           markProviderRejected(ctx.item, ctx.episode, gateCand);
           logEvent(`probe-reject provider=${gateCand.source || gateCand.label || "?"}`
-            + ` category=${verdict.category} attempt-spent=0`);
+            + ` category=${verdict.category} attempt-spent=0`
+            + (verdict.durationDetail
+              ? ` side=${verdict.durationDetail.side}`
+                + ` expected=${verdict.durationDetail.expectedSec}s`
+                + ` actual=${verdict.durationDetail.actualSec}s`
+                + ` allowed=${verdict.durationDetail.allowedSec}s`
+              : ""));
           toast(t("switchingServer"), "play");
           playCandidate(idx + 1, extra);
           return;
@@ -12419,11 +12431,22 @@ function renderVideoPlayer(item, url, opts = {}) {
   video.addEventListener("loadedmetadata", () => {
     if (!opts.candidates || opts.candIdx == null) return;
     const identity = expectedRuntimeFor(item, opts.episode);
-    if (ORCH?.durationMismatch
-        && ORCH.durationMismatch(identity.expectedMin,
-          video.duration, identity)) {
-      logEvent(`wrong-work duration=${Math.round(video.duration)}s`
-        + ` expected~${identity.expectedMin}min`);
+    // v1.8.66: the log line carries the numbers (side, expected,
+    // actual, allowance), so the next report can show either a
+    // rejection with its arithmetic or a pass, never silence.
+    const detail = ORCH?.durationMismatchDetail
+      ? ORCH.durationMismatchDetail(identity.expectedMin, video.duration, identity)
+      : null;
+    const bad = detail || (ORCH?.durationMismatch
+      && ORCH.durationMismatch(identity.expectedMin,
+        video.duration, identity));
+    if (bad) {
+      const cand = opts.candidates[opts.candIdx];
+      logEvent(`wrong-work side=${detail ? detail.side : "?"}`
+        + ` expected=${detail ? detail.expectedSec : "?"}s`
+        + ` actual=${Math.round(video.duration)}s`
+        + ` allowed=${detail ? detail.allowedSec : "?"}s`
+        + ` provider=${cand?.source || cand?.label || "?"}`);
       markCandidateFailed(opts.candidates[opts.candIdx], "wrong-work");
       failOnce("wrong-work");
     }
