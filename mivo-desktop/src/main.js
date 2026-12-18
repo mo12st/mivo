@@ -12715,7 +12715,10 @@ function renderVideoPlayer(item, url, opts = {}) {
       // opening an episode feel stuck; ABR climbs within seconds),
       // and fail a dead manifest/fragment fast so the next server
       // takes over instead of a long spinner.
-      startFragPrefetch: true,
+      // v1.8.66: prefetch only pays off when the seed can afford the
+      // first fragment; on a slow line it fetches a fragment for the
+      // level we are about to leave.
+      startFragPrefetch: startSeed >= 1200000,
       // v1.5.8: auto start level from the bandwidth estimate
       // (capped to player size) instead of forcing the lowest
       // rendition and staying visibly soft while ABR climbs.
@@ -12797,7 +12800,26 @@ function renderVideoPlayer(item, url, opts = {}) {
             best = i;
         });
         if (best >= 0) hls.currentLevel = best;
-      } else hls.currentLevel = -1;
+      } else {
+        // v1.8.66: auto used to hand the level choice to hls.js alone
+        // (startLevel:-1). On his line that opened Chainsaw Man at
+        // 1080p with a 519kbps measurement - "بيتاخر". Start on the
+        // rendition the seed actually pays for, and only fall back to
+        // the lowest when the seed supports none of them.
+        const cap = ORCH?.climbLevel ? ORCH.climbLevel(levels, startSeed) : -1;
+        const pick = cap >= 0 ? cap : (levels.length ? 0 : -1);
+        if (pick >= 0) {
+          hls.startLevel = pick;
+          hls.nextLevel = pick;
+          hls.currentLevel = pick;
+          const lvl = levels[pick] || {};
+          logEvent(`hls-start-capped level=${pick}`
+            + ` br=${Math.round((Number(lvl.bitrate) || 0) / 1000)}kbps`
+            + ` height=${lvl.height || 0}p`
+            + ` seed=${Math.round(startSeed / 1000)}kbps`
+            + ` levels=${levels.length}`);
+        } else hls.currentLevel = -1;
+      }
       paintQuality();
       hls.on(window.Hls.Events.LEVEL_SWITCHED, (_e, d) => {
         const badge = $("#p-qbadge"), lvl = levels[d.level];
