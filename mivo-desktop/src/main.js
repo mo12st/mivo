@@ -5600,21 +5600,30 @@ async function learnSeasonsFor(items, cap = 16) {
   await Promise.all(Array.from({ length: Math.min(4, want.length) }, worker));
   return learned;
 }
-// Open a season entry straight on its own season page, loading the
-// parent series details first when the catalog copy has no episodes.
+// Open a season entry straight on its own season page. Details are
+// fetched on every open and merged into what we hold, because a short
+// episode list learned once used to stick forever: his Stone Ocean
+// page held six rows of a 38-episode season and nothing ever corrected
+// it, since the old rule only fetched when the list was empty. The
+// merge can only grow a list, never shrink it, and the catalogue copy
+// takes the merged list so the next page reads the fuller one.
 async function openSeasonEntry(id, type, season) {
   let item = byId(id) || { id, media_type: type || "series" };
   if (!allowedContent(item)) { blockedContentToast(); return; }
   if (!(view === "season" && seasonPage?.id === id && seasonPage?.season === season))
     pushNav();
-  if (!item.episodes?.length) {
-    try {
-      const det = await catalogDetails({ id, mediaType: "series" });
-      item = { ...item, ...det };
-      for (const f of ["poster_url", "backdrop_url", "logo_url"])
-        if (!item[f]) item[f] = byId(id)?.[f] || null;
-    } catch { /* season page shows its honest empty state */ }
-  }
+  try {
+    const det = await catalogDetails({ id, mediaType: "series" });
+    if (det?.episodes?.length) {
+      const merged = ORCH?.mergeEpisodeLists
+        ? ORCH.mergeEpisodeLists(item.episodes, det.episodes) : det.episodes;
+      item = { ...item, ...det, episodes: merged };
+      const cat = allItems.find((i) => i.id === item.id);
+      if (cat) cat.episodes = merged;
+    } else if (det) item = { ...item, ...det };
+    for (const f of ["poster_url", "backdrop_url", "logo_url"])
+      if (!item[f]) item[f] = byId(id)?.[f] || null;
+  } catch { /* keep what we hold; the page says what it has */ }
   if (!allowedContent(item)) { blockedContentToast(); return; }
   recordSeasonIndex(item);
   await enrichSeasonArt(item);

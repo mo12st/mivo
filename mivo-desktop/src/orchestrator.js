@@ -4763,6 +4763,33 @@
     }
     return { episodes: eps, changed };
   }
+  // Union of two episode lists, keyed by season+episode. A details
+  // fetch may hold more rows than the copy we kept, and the copy we
+  // kept may hold richer rows (a name or a still learned earlier), so
+  // neither side is simply overwritten: every row either side has is
+  // kept, the held copy wins where both carry the same field, and the
+  // incoming copy fills the gaps. A merge can only grow the list.
+  function mergeEpisodeLists(held, incoming) {
+    const byKey = new Map();
+    const fields = ["name", "overview", "thumbnail_url", "released",
+      "rating", "runtime", "id"];
+    const put = (e, fromHeld) => {
+      const season = +e?.season || 0, episode = +e?.episode || 0;
+      if (!(episode >= 1)) return;
+      const key = season + ":" + episode;
+      const prev = byKey.get(key);
+      if (!prev) { byKey.set(key, { ...e, season, episode }); return; }
+      const win = fromHeld ? e : prev, lose = fromHeld ? prev : e;
+      const merged = { ...lose, ...win };
+      for (const f of fields)
+        if (merged[f] == null || merged[f] === "") merged[f] = lose[f] ?? win[f];
+      byKey.set(key, merged);
+    };
+    for (const e of held || []) put(e, true);
+    for (const e of incoming || []) put(e, false);
+    return [...byKey.values()].sort((a, b) => a.season - b.season
+      || a.episode - b.episode);
+  }
   function overviewPlan(text, limit = 360) {
     const clean = String(text || "").replace(/\s+/g, " ").trim();
     if (clean.length <= limit) return { text: clean, collapsed: clean, needsToggle: false };
@@ -5672,6 +5699,7 @@
     shouldShowWelcome, runtimeLabelFor,
     autoSubtitleLang, dubKindFromEmbedUrl, cinemetaEpisodeRows,
     normalizeHistoryId, normalizeEpisodeLabel, historyKeyOf, dedupeHistory,
+    mergeEpisodeLists,
     isFinishedProgress, shouldStoreResume, RESUME_MIN_SEC, FINISHED_TAIL_SEC, FINISHED_RATIO,
     audioKindOf, dubMatches, availableAudioKinds, durationMismatchDetail };
 });
