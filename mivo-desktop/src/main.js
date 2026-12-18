@@ -1463,6 +1463,11 @@ async function loadProviderSpecs() {
       x.engineBase = spec.base;
       x.engineMirrors = spec.mirrors || [];
       x.engineKind = spec.kind;
+      // v1.8.88: the flag stays declared, not adopted. The engine's table
+      // and this one disagree on four sources, neither value is measured,
+      // and adopting one would move 25 ranking points and a ready pill onto
+      // the strength of a literal boolean. The disagreement is logged until
+      // there is a measurement to decide it.
       if (!!spec.verified !== !!x.verified)
         drift.push(`${x.internalName} ui=${!!x.verified} engine=${!!spec.verified}`);
     }
@@ -9872,8 +9877,31 @@ const inflightCandidates = new Map();
 // results from a previous page/episode can never land.
 const preparations = new Map();
 let prepGen = 0;
-let prepValidating = false;
-let prepValidatingSince = 0; // v1.8.71: when the probe slot was taken
+// v1.8.88: one global probe slot became a map. The page prepares the next
+// episode while the current one is still being prepared, and a single flag
+// made the second preparation wait for the first, so its readiness was
+// measured from a probe that had nothing to do with it. Three may probe at
+// once, a slot is released by its own bound, and a slot held past the bound
+// is reclaimed by whoever asks next.
+const prepProbeSlots = new Map(); // work key -> takenAt (ms)
+const PREP_PROBE_MAX = 3;
+const PREP_PROBE_BOUND_MS = 4000;
+function prepProbeTake(key) {
+  const now = Date.now();
+  for (const [k, at] of [...prepProbeSlots]) {
+    const held = now - at;
+    if (held >= PREP_PROBE_BOUND_MS) {
+      prepProbeSlots.delete(k);
+      logEvent(`prep-probe-slot-stale work=${String(k).slice(0, 40)}`
+        + ` heldMs=${held}`);
+    }
+  }
+  if (prepProbeSlots.has(key)) return false; // this work is already probing
+  if (prepProbeSlots.size >= PREP_PROBE_MAX) return false;
+  prepProbeSlots.set(key, now);
+  return true;
+}
+function prepProbeRelease(key) { prepProbeSlots.delete(key); }
 // Runs stay joinable after their first candidate returns: if that
 // candidate dies, failover waits for late finds from THIS hunt
 // instead of launching a duplicate full hunt beside it.
@@ -9910,6 +9938,10 @@ function collectCandidates(item, episode, opts = {}) {
     background: !!opts.background, abandoned: false,
     claimedToken: opts.playToken || null, timing: opts.timing || null,
     startedAt: Date.now(), onProgress: opts.onProgress || null,
+    // v1.8.85 (D13): the same instants on the timing clock, so a prefetch
+    // hit can report when its discovery really happened instead of
+    // pretending it happened at the press.
+    startedPerf: performance.now(),
     playDeadlineAt: opts.onProgress ? Date.now() + 20000 : null };
   const promise = collectCandidatesInner(item, episode, run, opts)
     .finally(() => { inflightCandidates.delete(key); drainPrefetchQueue(); });
@@ -10713,20 +10745,19 @@ async function measureMissingDuration(cand, probe, identity) {
 // playlist / first byte-range the probe already requests.
 async function validatePrepared(item, episode) {
   if (!invoke || !ORCH?.pickValidationCandidate) return;
-  if (prepValidating) {
-    // v1.8.71: the single probe slot is taken. Count the wait instead
-    // of losing it, and never let one probe hold the slot forever.
-    const held = prepValidatingSince ? Date.now() - prepValidatingSince : 0;
-    const waiting = preparations.get(workKey(item, episode));
-    if (waiting) waiting.slotWaits = (waiting.slotWaits || 0) + 1;
-    if (held <= 15000) return;
-    logEvent(`prep-probe-slot-stale heldMs=${held}`);
-    prepValidating = false;
-  }
   const key = workKey(item, episode);
+  // v1.8.88: the wait for a probe slot is counted, not lost.
+  if (!prepProbeTake(key)) {
+    const waiting = preparations.get(key);
+    if (waiting) waiting.slotWaits = (waiting.slotWaits || 0) + 1;
+    return;
+  }
   const prep = preparations.get(key);
-  if (!prep || prep.cancelled || prep.validated.size) return;
-  if (readinessCtx?.key !== key) return;
+  if (!prep || prep.cancelled || prep.validated.size) {
+    prepProbeRelease(key);
+    return;
+  }
+  if (readinessCtx?.key !== key) { prepProbeRelease(key); return; }
   const cached = candidateCache.get(key)?.candidates || [];
   const live = inflightCandidates.get(key)?.run?.liveCandidates?.() || [];
   // v1.8.31: warm persisted candidates were shown by readiness
@@ -10741,15 +10772,14 @@ async function validatePrepared(item, episode) {
     rankCandidates(pool, rememberedSource(item, episode), { item, episode }),
     { attemptedIds: prep.attempted, maxAttempts: 3,
       idOf: (c) => ORCH.sourceIdentity(c) });
-  if (!cand) return;
+  if (!cand) { prepProbeRelease(key); return; }
   // v1.8.71: the moment a candidate first existed, so the next waitMs
   // can be split into discovery and probe-slot time instead of one
   // number that reads as a slow probe.
   if (!prep.poolAt) prep.poolAt = Date.now();
   const id = ORCH.sourceIdentity(cand);
   prep.attempted.add(id);
-  prep.validating = true; prepValidating = true;
-  prepValidatingSince = Date.now();
+  prep.validating = true;
   const gen = prep.generation;
   const probeT0 = Date.now();
   // v1.8.71: waitMs is measured from preparation start (page open), so
@@ -10799,7 +10829,7 @@ async function validatePrepared(item, episode) {
         + (verdict.durationDetail
           ? ` side=${verdict.durationDetail.side}`
             + ` expected=${verdict.durationDetail.expectedSec}s`
-            + ` actual=${verdict.durationDetail.actualSec}s`
+            + ` actual=${Math.round(verdict.durationDetail.actualSec)}s`
             + ` allowed=${verdict.durationDetail.allowedSec}s`
           : ""));
     } else {
@@ -10807,7 +10837,8 @@ async function validatePrepared(item, episode) {
         + ` attempt=${prep.attempted.size}/3`);
     }
   } finally {
-    prep.validating = false; prepValidating = false; prepValidatingSince = 0;
+    prep.validating = false;
+    prepProbeRelease(key);
     paintReadiness();
   }
   // Still nothing validated and attempts remain: try the next
@@ -10940,6 +10971,7 @@ async function collectCandidatesInner(item, episode, run, opts = {}) {
     outIndex.set(identity, out.length);
     out.push(c);
     if (!run.firstStreamAt) { run.firstStreamAt = Date.now();
+      run.firstStreamPerf = performance.now();
       if (readinessCtx?.key === run.key)
         logEvent(`prep-first-candidate ms=${run.firstStreamAt - run.startedAt}`
           + ` provider=${c.source || c.label || "?"}`
@@ -10954,8 +10986,17 @@ async function collectCandidatesInner(item, episode, run, opts = {}) {
   };
   lastSourceRun = run;
   const setStatus = (key, name, state, extra = {}) => {
-    if (state !== "queued" && state !== "searching")
+    // v1.8.85 (D4): a provider that never answered is not the first
+    // provider. `failed` (and the statuses that never made a request) used
+    // to stamp firstProvider, which put the mark before any real answer and
+    // made the discovery gap unreadable for three rounds of fixes.
+    if (state === "found" || state === "no-links" || state === "no-results") {
+      if (run.firstProviderPerf == null) {
+        run.firstProviderPerf = performance.now();
+        run.lastProgressAt = Date.now();
+      }
       run.timing?.mark("firstProvider");
+    }
     run.status.set(key, { name, state, ...extra });
     refreshCandidateSheet();
   };
@@ -12041,6 +12082,26 @@ function preparePlayerMode(mode, item, episode, opts = {}) {
   applyWindowForMode(mode);
   syncWatchRect();
 }
+// v1.8.85 (D13): a prefetch hit discovered its candidates BEFORE the
+// press, so stamping discoveryStart/firstProvider/firstStream at press time
+// made those gaps zero and the reported p50 flatter than the plays a user
+// would call good. The stages now carry the run's own clock, and the click
+// is moved back to the hunt's start so `total` is the whole wait - the lead
+// is kept separately as prefetchLeadMs, so the press-only number survives.
+function stampPrefetchHit(timing, run) {
+  if (!timing || !run || !Number.isFinite(run.startedPerf)) return false;
+  timing.mark("discoveryStart", run.startedPerf);
+  if (Number.isFinite(run.firstProviderPerf))
+    timing.mark("firstProvider", run.firstProviderPerf);
+  if (Number.isFinite(run.firstStreamPerf))
+    timing.mark("firstStream", run.firstStreamPerf);
+  const click = timing.get?.("click");
+  if (click != null && run.startedPerf < click) {
+    timing.prefetchLeadMs = Math.round(click - run.startedPerf);
+    timing.marks.click = run.startedPerf;
+  }
+  return true;
+}
 async function autoPlay(item, episode = null, opts = {}) {
   closeTrailerModal(); closeModal();
   warmReset(); // a new play starts the one hairline over; a switch never does
@@ -12086,8 +12147,7 @@ async function autoPlay(item, episode = null, opts = {}) {
     ? visibleCandidates(inflight.run.liveCandidates()) : null;
   if (live?.length) {
     timing.source = "prefetch"; timing.cacheState = "intent";
-    timing?.mark("discoveryStart"); timing?.mark("firstProvider");
-    timing?.mark("firstStream");
+    stampPrefetchHit(timing, inflight.run);
     inflight.run.background = false; inflight.run.abandoned = false;
     inflight.run.claimedToken = token;
     recordPlaybackMetric("cache-hit");
@@ -12104,8 +12164,10 @@ async function autoPlay(item, episode = null, opts = {}) {
     const stale = Date.now() - (cached.at || 0) >= CAND_FRESH_TTL;
     timing.source = stale ? "memory-stale" : "memory-fresh";
     timing.cacheState = stale ? "stale" : "fresh";
-    timing?.mark("discoveryStart"); timing?.mark("firstProvider");
-    timing?.mark("firstStream");
+    // v1.8.85 (D13): no run to ask, so the stages stay unmarked rather
+    // than being stamped at the press (a persisted cache was discovered in
+    // an earlier session, and inventing a zero here is what flattered p50).
+    if (timing) timing.prefetchLeadMs = null;
     if (cached.run) cached.run.claimedToken = token;
     recordPlaybackMetric("cache-hit");
     session?.transition("preparing");
@@ -12136,8 +12198,10 @@ async function autoPlay(item, episode = null, opts = {}) {
     timing.source = persisted.state === "stale"
       ? "persisted-stale" : "persisted-fresh";
     timing.cacheState = persisted.state;
-    timing?.mark("discoveryStart"); timing?.mark("firstProvider");
-    timing?.mark("firstStream");
+    // v1.8.85 (D13): no run to ask, so the stages stay unmarked rather
+    // than being stamped at the press (a persisted cache was discovered in
+    // an earlier session, and inventing a zero here is what flattered p50).
+    if (timing) timing.prefetchLeadMs = null;
     recordPlaybackMetric("cache-hit");
     session?.transition("preparing");
     playCtx = { item, episode, mode, token, timing, session,
@@ -12158,8 +12222,10 @@ async function autoPlay(item, episode = null, opts = {}) {
     const run = { key: workKey(item, episode), status: new Map(), done: true };
     timing.source = "remembered";
     timing.cacheState = "remembered";
-    timing?.mark("discoveryStart"); timing?.mark("firstProvider");
-    timing?.mark("firstStream");
+    // v1.8.85 (D13): no run to ask, so the stages stay unmarked rather
+    // than being stamped at the press (a persisted cache was discovered in
+    // an earlier session, and inventing a zero here is what flattered p50).
+    if (timing) timing.prefetchLeadMs = null;
     recordPlaybackMetric("cache-hit");
     session?.transition("preparing");
     playCtx = { item, episode, mode, token, timing, session,
@@ -12250,7 +12316,13 @@ async function autoPlay(item, episode = null, opts = {}) {
           haveStream: live.length > 0,
           // Never a hardcoded zero: a pending hunt means the search is
           // still going, and "no stream in hand" is not "nothing left".
-          remainingCandidates: huntPending() ? 1 : 0,
+          // v1.8.85 (D2): a boolean "the hunt is unsettled" is not
+          // progress. This is the number of providers that have not
+          // answered yet, and the age of the last sign of progress, so the
+          // plan can end the wait at the ceiling instead of waiting for a
+          // hunt that will not settle.
+          remainingCandidates: huntRemaining(),
+          stalledMs: Date.now() - (lastHuntProgressAt || huntStartAt),
         }),
         onEvent: (e) => {
           if (e.action === "commit-now")
@@ -12260,6 +12332,24 @@ async function autoPlay(item, episode = null, opts = {}) {
     : hunt;
   // Is this title's hunt still in flight? That is the honest answer to
   // "is there anything left to find".
+  // v1.8.85 (D2): how many providers are still to answer, and when the
+  // hunt last showed a sign of life.
+  let lastHuntProgressAt = 0;
+  const huntRemaining = () => {
+    try {
+      const key = workKey(item, episode);
+      const run = activeCandidateRuns.get(key) || inflightCandidates.get(key)?.run;
+      if (!run || run.done || run.abandoned) return 0;
+      let pending = 0;
+      for (const st of run.status.values())
+        if (st.state === "queued" || st.state === "searching") pending++;
+      if (run.firstStreamAt) lastHuntProgressAt = Math.max(lastHuntProgressAt, run.firstStreamAt);
+      for (const st of run.status.values())
+        if (st.state === "found" || st.state === "no-links" || st.state === "no-results")
+          lastHuntProgressAt = Math.max(lastHuntProgressAt, run.lastProgressAt || 0);
+      return pending;
+    } catch { return 0; }
+  };
   const huntPending = () => {
     try {
       const key = workKey(item, episode);
@@ -12319,7 +12409,16 @@ function captureSwitchState() {
 // every candidate exhausted (and the fresh hunt, if any, too).
 function recordTerminalFailure(ctx) {
   if (!ctx || ctx.terminalRecorded) return false;
+  // v1.8.85 (D6): the decision is the WORK's, so every caller is gated on
+  // the same key - not on whichever ctx happens to be asking. A rebuilt ctx
+  // and the original one can no longer both record the same failure.
+  const workK = workKey(ctx.item, ctx.episode);
+  if (terminalWorks.has(workK)) return false;
+  // v1.8.88: the gate is the work's, but only a session with nothing left
+  // may spend it. Marking the work before this check would spend the one
+  // record on a call that still had attempts and swallow the real one.
   if (ctx.session?.exhaust && !ctx.session.exhaust()) return false;
+  terminalWorks.add(workK);
   ctx.terminalRecorded = true;
   ctx.currentAttemptId = null;
   if (!ctx.session?.exhaust)
@@ -12589,7 +12688,14 @@ function playCandidate(idx, extra = {}) {
     // a filter: if this is the last candidate standing, it plays.
     const others = (playCtx.candidates || [])
       .filter((c, i) => i !== idx && !providerRejected(c)).length;
-    if (others === 0) {
+    // v1.8.88: the last-resort decision belongs to the call that has NOT
+    // probed yet; the probe gate's re-entry (probePassed) owns PLAYING.
+    // Before this a single-candidate play offered, the gate re-entered,
+    // the re-entry met its own live offer and joined it, and both calls
+    // returned: the shell opened and nothing played, with no fail state
+    // and no timeout. His TopCinema log was four offers, each a join to
+    // itself, commit-now at 10.4s, no picture.
+    if (others === 0 && !extra.probePassed) {
       // v1.8.60: last-resort gets exactly one turn per provider per
       // work. His log looped six times on Anime3rb: last-resort
       // re-offered a provider the probe had just rejected as
@@ -12675,11 +12781,11 @@ function playCandidate(idx, extra = {}) {
       playCtx.lastResortFailed = null;
       logEvent(`play-last-resort provider=${provKey} index=${idx}`
         + ` category=${stamped?.failureCategory || "none"}`);
-    } else if (providerRejected(stamped)) {
+    } else if (!extra.probePassed && providerRejected(stamped)) {
       logEvent(`play-skip provider=${provKey} reason=probe-rejected index=${idx}`);
       const next = firstUntriedIdx();
       return playCandidate(next >= 0 ? next : idx + 1, extra);
-    } else if (playCtx.triedProviders?.has(provKey)) {
+    } else if (!extra.probePassed && playCtx.triedProviders?.has(provKey)) {
       const next = firstUntriedIdx();
       if (next >= 0 && next !== idx) {
         logEvent(`play-skip provider=${provKey} reason=already-tried`
@@ -12758,7 +12864,7 @@ function playCandidate(idx, extra = {}) {
             + (verdict.durationDetail
               ? ` side=${verdict.durationDetail.side}`
                 + ` expected=${verdict.durationDetail.expectedSec}s`
-                + ` actual=${verdict.durationDetail.actualSec}s`
+                + ` actual=${Math.round(verdict.durationDetail.actualSec)}s`
                 + ` allowed=${verdict.durationDetail.allowedSec}s`
               : ""));
               playCandidate(idx + 1, extra);

@@ -69,12 +69,16 @@ test("a second offer inside five seconds is a loop, not a retry", () => {
 });
 
 test("a probe slot held too long is released, not waited on forever", () => {
+  // v1.8.88 supersedes the single slot this pinned: the slot is a map with
+  // three places and a 4000ms bound, so a held slot is reclaimed by the next
+  // preparation that asks instead of blocking every one behind it.
   const i = main.indexOf("prep-probe-slot-stale");
-  assert.ok(i > 0, "no cap on the single probe slot");
+  assert.ok(i > 0, "no bound on a probe slot");
   const fn = main.slice(i - 900, i + 200);
-  assert.match(fn, /const held = prepValidatingSince \? Date\.now\(\) - prepValidatingSince : 0;/);
-  assert.match(fn, /if \(held <= 15000\) return;/);
-  assert.match(fn, /prepValidating = false;/);
+  assert.match(fn, /if \(held >= PREP_PROBE_BOUND_MS\) \{/);
+  assert.match(fn, /prepProbeSlots\.delete\(k\);/);
+  assert.match(main, /const PREP_PROBE_BOUND_MS = 4000;/);
+  assert.match(main, /const PREP_PROBE_MAX = 3;/);
 });
 
 test("the probe wait is split into discovery and slot time", () => {

@@ -1718,20 +1718,25 @@
       // special playing 40 minutes is a different question and the
       // short side above is what judges it.
       if (exp < 60) return null;
-      const allowedSec = Math.max(MOVIE_LONG_SLACK_MIN * 60,
-        expectedSec * MOVIE_LONG_SLACK_RATIO);
+      // v1.8.85 (D14): the long side had the short side's defect - it
+      // tested the float and printed the rounded value, so a file exactly
+      // at the printed allowance was still rejected by the remainder.
+      const allowedSec = Math.round(Math.max(MOVIE_LONG_SLACK_MIN * 60,
+        expectedSec * MOVIE_LONG_SLACK_RATIO));
       if (act - expectedSec > allowedSec) {
-        return { side: "long", expectedSec, actualSec: act,
-          allowedSec: Math.round(allowedSec) };
+        return { side: "long", expectedSec, actualSec: act, allowedSec };
       }
       return null;
     }
     const ratio = opts.exactRuntime ? 2.1 : 2.5;
     const excessMin = opts.exactRuntime ? 30 : 45;
-    if (act > expectedSec * ratio && act - expectedSec > excessMin * 60) {
-      return { side: "long", expectedSec, actualSec: act,
-        allowedSec: Math.round(Math.max(expectedSec * (ratio - 1),
-          excessMin * 60)) };
+    // v1.8.85 (D14): the episode side is a conjunction of two thresholds,
+    // so the printed allowance is the SMALLER excess that decides it, as an
+    // integer the guard itself compares against.
+    const allowedSec = Math.round(Math.max(expectedSec * ratio,
+      expectedSec + excessMin * 60));
+    if (act > allowedSec) {
+      return { side: "long", expectedSec, actualSec: act, allowedSec };
     }
     return null;
   }
@@ -6224,7 +6229,7 @@
     // reserves before it stops taking new discovery.
     reserveMs: 1500 };
   function startDeadlinePlan({ elapsedMs = 0, stage = "click", haveStream = false,
-    remainingCandidates = 0, targetMs, ceilingMs, reserveMs } = {}) {
+    remainingCandidates = 0, stalledMs = 0, targetMs, ceilingMs, reserveMs } = {}) {
     const target = Number(targetMs) || START_DEADLINE.targetMs;
     const ceiling = Number(ceilingMs) || START_DEADLINE.ceilingMs;
     const reserve = Number.isFinite(reserveMs) ? Number(reserveMs) : START_DEADLINE.reserveMs;
@@ -6243,7 +6248,12 @@
         budgetMs: 0, overTarget };
       if (haveStream) return { action: "commit-now", why: "ceiling-reached",
         budgetMs: 0, overTarget };
-      if (remainingCandidates > 0) return { action: "continue",
+      // v1.8.85 (D2): a hunt that is still ANSWERING keeps a little more
+      // time; one that has gone quiet does not. `stalledMs` is the age of
+      // the last real sign of progress, so a stuck provider cannot hold the
+      // shell past the ceiling.
+      const stalled = Number(stalledMs) || 0;
+      if (remainingCandidates > 0 && stalled < 4000) return { action: "continue",
         why: "over-ceiling-but-hunting", budgetMs: 0, overTarget: true };
       return { action: "give-up", why: "ceiling-reached", budgetMs: 0, overTarget };
     }
@@ -6296,6 +6306,17 @@
         if (decision.action === "commit-now" && liveNow.length) {
           onEvent({ action: "commit-now", live: liveNow.length, at: now() });
           finish(liveNow);
+          return;
+        }
+        // v1.8.85 (D2): give-up was never acted on. The plan could decide
+        // it and the race kept waiting for the hunt promise, so the real
+        // ceiling was the hunt cap (12-20s) while the shell said ten. A
+        // give-up ends the WAIT with nothing, and the hunt is left running:
+        // it fills the cache behind the fail state, so the retry is fast.
+        if (decision.action === "give-up") {
+          onEvent({ action: "give-up", why: decision.why,
+            live: liveNow.length, at: now() });
+          finish([]);
           return;
         }
         onEvent({ action: decision.action, live: liveNow.length, at: now() });

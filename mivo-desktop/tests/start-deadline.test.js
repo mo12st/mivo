@@ -17,7 +17,7 @@ test("inside the target, discovery carries on", () => {
 test("discovery may not eat the time a committed candidate needs for its frame", () => {
   const p = O.startDeadlinePlan({ elapsedMs: 8700, stage: "discoveryStart", haveStream: true });
   assert.equal(p.action, "commit-now");
-  assert.equal(p.why, "first-frame-ceiling"); // v1.8.87: commit inside 3s
+  assert.equal(p.why, "first-frame-ceiling"); // v1.8.88: commit inside 3s
 });
 
 test("no stream and no budget left is a give-up, not an endless hunt", () => {
@@ -170,7 +170,12 @@ test("a stream in hand at the line is committed instead of waited on", async () 
 });
 
 test("the race reads the pending hunt, never a hardcoded zero", () => {
-  assert.ok(main.includes("remainingCandidates: huntPending() ? 1 : 0"));
+  // v1.8.85 (D2) supersedes the boolean: the plan gets the number of
+  // providers that have not answered and the age of the last progress, so
+  // a give-up can end the wait at the ceiling instead of at the hunt cap.
+  assert.ok(main.includes("remainingCandidates: huntRemaining(),"));
+  assert.ok(main.includes("stalledMs: Date.now() - (lastHuntProgressAt || huntStartAt),"));
+  assert.ok(main.includes("const huntRemaining = () => {"));
   assert.ok(main.includes("const huntPending = () =>"));
   assert.ok(main.includes("ORCH.raceWithDeadline"));
 });
