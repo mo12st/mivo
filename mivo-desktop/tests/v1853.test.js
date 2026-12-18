@@ -125,5 +125,9 @@ test("a skip can never leave nothing to play", () => {
   // this provider already had its one turn before offering it again, so
   // the offer sits behind that check. The escape hatch itself stands.
   assert.match(main, /if \(others === 0\) \{\n\s+\/\/ v1\.8\.60/);
-  assert.match(main, /offered\.add\(provKey\);\n\s+logEvent\(`play-last-resort provider=/);
+  // v1.8.65: the offer now records the attempt it is about to make
+  // (lastResortOffer) between the add and the log line, so the escape
+  // hatch's own line moved two statements down.
+  assert.match(main, /offered\.add\(provKey\);\n\s+playCtx\.lastResortOffer = /);
+  assert.match(main, /logEvent\(`play-last-resort provider=/);
 });

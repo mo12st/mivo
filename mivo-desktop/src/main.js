@@ -11465,6 +11465,30 @@ function attemptIsLive(opts) {
         ? playCtx.session.isCurrentAttempt(opts.attemptId) : true);
   return playCtx.idx === opts.candIdx;
 }
+// v1.8.61 late recovery: a stream that starts just after its attempt
+// was declared dead is not a stale event - it is the only working
+// stream we have. Strictly bounded: only a stall failure (never a hard
+// error), only while nothing has confirmed a first frame since, and
+// only when no other attempt is live. Anything else stays stale.
+function recoverLateAttempt(opts) {
+  if (!playCtx || !opts?.attemptId) return false;
+  if (playCtx.session?.confirmed) return false;
+  const died = playCtx.lastFailedAttempt;
+  if (!died || died.id !== opts.attemptId) return false;
+  if (died.category && died.category !== "stall-timeout") return false;
+  if (playCtx.currentAttemptId && playCtx.currentAttemptId !== opts.attemptId)
+    return false;
+  playCtx.currentAttemptId = opts.attemptId;
+  if (opts.candIdx != null) playCtx.idx = opts.candIdx;
+  playCtx.lastFailedAttempt = null;
+  const cand = playCtx.candidates?.[opts.candIdx];
+  if (cand) {
+    recordServer(cand, "play-ok", Date.now() - (opts.attemptStartedAt || Date.now()));
+    logEvent(`play-late-recovery provider=${cand.source || cand.label || "?"}`
+      + ` attempt=${opts.attemptId}`);
+  }
+  return true;
+}
 function logStaleEvent(opts, event) {
   const cand = opts?.candidates?.[opts.candIdx];
   if (ORCH?.sourceAttemptLine) logEvent(ORCH.sourceAttemptLine({
@@ -11617,13 +11641,20 @@ function playCandidate(idx, extra = {}) {
       // turn and been rejected, the work is terminal - the "all
       // servers failed" state wins over any later last-resort.
       const offered = lastResortOfferedFor(workKey(playCtx.item, playCtx.episode));
-      if (offered.has(provKey)) {
+      // v1.8.62: a last-resort turn is a real attempt, so it can only be
+      // spent - and the work can only be called exhausted - once that
+      // attempt has actually run and failed. His log showed the offer at
+      // 00:49:55.094 and play-terminal 1.1s later, because the attempt
+      // was given the 2500ms repeated-provider window.
+      if (offered.has(provKey) && playCtx.lastResortFailed === provKey) {
         logEvent(`play-terminal provider=${provKey}`
           + ` reason=last-resort-exhausted index=${idx}`);
         if (recordTerminalFailure(playCtx)) toast(t("allSourcesFailed"), "alert");
         return;
       }
       offered.add(provKey);
+      playCtx.lastResortOffer = { provKey, idx, at: Date.now() };
+      playCtx.lastResortFailed = null;
       logEvent(`play-last-resort provider=${provKey} index=${idx}`
         + ` category=${stamped?.failureCategory || "none"}`);
     } else if (providerRejected(stamped)) {
@@ -11742,6 +11773,18 @@ function failNext(opts, reason = "unknown") {
     ? ORCH.failureReasonCategory({ ...(typeof reason === "object"
         ? reason : { message: reason }), url: failedCand?.url })
     : reason;
+  // v1.8.61: the attempt that just died, and why. A `playing` that
+  // lands a moment later needs this to tell a late start from a stale
+  // event (his 00:48:18 log: attempt 2/20 failed stall-timeout at
+  // 2517ms, the same attempt emitted playing at 4389ms, and that
+  // working stream was thrown away as stale).
+  if (playCtx) playCtx.lastFailedAttempt = { id: deadAttemptId, category };
+  if (playCtx?.lastResortOffer && failedCand
+      && providerKeyOf(failedCand) === playCtx.lastResortOffer.provKey) {
+    playCtx.lastResortFailed = playCtx.lastResortOffer.provKey;
+    logEvent(`play-last-resort-failed provider=${playCtx.lastResortOffer.provKey}`
+      + ` category=${category}`);
+  }
   // Non-transient combo (html page, unsupported container/codec):
   // same provider+host+container is skipped for this session.
   playCtx?.session?.noteFailure?.(failedCand, category);
@@ -12396,9 +12439,13 @@ function renderVideoPlayer(item, url, opts = {}) {
         prepared: opts.candidates?.[opts.candIdx]?.validationState
           === "prepared",
         // v1.8.53: a provider that already stalled once this session
-        // does not get the full startup window again.
+        // does not get the full startup window again - except on its
+        // last-resort turn (v1.8.62), which is a real attempt and gets
+        // the normal budget so it can actually be tried.
         repeated: !!playCtx?.triedProviders?.has(providerKeyOf(
-          opts.candidates?.[opts.candIdx] || {})),
+          opts.candidates?.[opts.candIdx] || {}))
+          && !(playCtx?.lastResortOffer
+            && playCtx.lastResortOffer.idx === opts.candIdx),
         resume: (opts.startAt || 0) > 10 })
     : (phase === "startup" ? 6000 : 10000);
   const armStall = (phase, resetBaseline = false) => {
@@ -12485,7 +12532,8 @@ function renderVideoPlayer(item, url, opts = {}) {
       recordServer(opts.candidates[opts.candIdx], "stable", 30);
   }, 30000);
   video.addEventListener("playing", () => {
-    if (!document.body.contains(video) || !attemptIsLive(opts)) {
+    if (!document.body.contains(video)) return;
+    if (!attemptIsLive(opts) && !recoverLateAttempt(opts)) {
       if (opts.candidates) logStaleEvent(opts, "playing");
       return; // never confirm/record a replaced attempt
     }

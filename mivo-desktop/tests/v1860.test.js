@@ -27,6 +27,10 @@ test("a rejected provider is not re-offered by last-resort", () => {
   const terminal = block.indexOf("play-terminal provider=");
   const lastResort = block.indexOf("play-last-resort provider=");
   const rejectedCheck = block.indexOf("lastResortOfferedFor(");
+  // v1.8.62: the terminal state also requires that the turn was actually
+  // spent by a failed attempt, not merely offered.
+  assert.ok(block.includes("playCtx.lastResortFailed === provKey"),
+    "the terminal branch does not wait for the attempt to fail");
   assert.ok(rejectedCheck > 0, "last-resort does not check its own offers");
   assert.ok(terminal > rejectedCheck && lastResort > terminal,
     "the terminal branch must run before last-resort logs the offer");
