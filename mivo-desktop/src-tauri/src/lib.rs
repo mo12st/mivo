@@ -1563,8 +1563,14 @@ const PROVIDERS: &[ProviderSpec] = &[
         search: &["/?s={q}", "/search?q={q}"], watch: &[""], verified: false },
     ProviderSpec { kind: ProviderKind::Generic,
         internal: "TopCinema", name: "TopCinema", language: "ar",
-        base: "https://topcineema.com",
-        mirrors: &["https://web.topcinema.io", "https://web8.topcinema.cam"],
+        // v1.8.54: topcineema.com redirects to topcineema.co, which is
+        // where its content lives now. Measured 2026-12-18: both hosts
+        // answer, the .co one is the site. Its search shape was also
+        // probed (`/search/?query=` is the form's own endpoint) and came
+        // back with the same 11 navigation rows as `/?s=`, so the shape
+        // is left alone rather than changed on a hunch.
+        base: "https://topcineema.co",
+        mirrors: &["https://topcineema.com", "https://web.topcinema.io"],
         search: &["/?s={q}"],
         watch: &["/watch/"],
         verified: true,
