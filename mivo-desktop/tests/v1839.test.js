@@ -113,5 +113,5 @@ test("version is 1.8.63 everywhere", () => {
     JSON.parse(read("src-tauri/tauri.conf.json")).version, "1.8.63");
   assert.ok(read("src-tauri/Cargo.lock").includes(
     'name = "mivo-desktop"\nversion = "1.8.63"'));
-  assert.ok(read("package.json").includes("tests/v1839.test.js"));
+  assert.ok(read("package.json").includes("tests/*.test.js"));
 });

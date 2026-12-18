@@ -72,7 +72,12 @@ test("packaging is gated on JS + Rust tests", () => {
   const pkg = JSON.parse(read("package.json"));
   assert.match(pkg.scripts.prebuild, /npm test/);
   assert.match(pkg.scripts.prebuild, /cargo test/);
-  assert.match(pkg.scripts.test, /security\.test\.js/);
+  // v1.8.63: the test script globs the directory instead of listing
+  // every file by hand, which twice dropped a new test during landing.
+  assert.match(pkg.scripts.test, /tests\/\*\.test\.js/);
+  const files = require("node:fs").readdirSync("tests")
+    .filter((f) => f.endsWith(".test.js"));
+  assert.ok(files.length > 50, "the glob must cover the suite");
   const conf = JSON.parse(read("src-tauri/tauri.conf.json"));
   assert.deepEqual(conf.bundle.targets, ["nsis", "msi"]);
 });
