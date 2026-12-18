@@ -4790,6 +4790,28 @@
     return [...byKey.values()].sort((a, b) => a.season - b.season
       || a.episode - b.episode);
   }
+  // Two local stores keep whole works, episode lists included
+  // (mivo-anime-library, mivo-work-status). A write that carries a
+  // shorter list than the copy already stored would shrink what the
+  // next page reads, so the stored rows are carried into the write:
+  // they keep their own fields, the new copy adds rows and fills gaps,
+  // and the list can only grow. A stale short list is corrected by the
+  // next details fetch (openSeasonEntry merges on open).
+  function carryStoredEpisodes(stored, next) {
+    if (!next) return next;
+    const held = Array.isArray(stored?.episodes) ? stored.episodes : [];
+    const mine = Array.isArray(next.episodes) ? next.episodes : [];
+    if (!held.length) return next;
+    if (!mine.length) return { ...next, episodes: held.map((e) => ({ ...e })) };
+    const merged = mergeEpisodeLists(held, mine);
+    // Only skip the write when the stored rows add nothing at all.
+    const same = merged.length === mine.length && merged.every((e, i) => {
+      const m = mine[i];
+      return m && e.season === m.season && e.episode === m.episode
+        && Object.keys(e).every((k) => e[k] === m[k]);
+    });
+    return same ? next : { ...next, episodes: merged };
+  }
   function overviewPlan(text, limit = 360) {
     const clean = String(text || "").replace(/\s+/g, " ").trim();
     if (clean.length <= limit) return { text: clean, collapsed: clean, needsToggle: false };
@@ -5699,7 +5721,7 @@
     shouldShowWelcome, runtimeLabelFor,
     autoSubtitleLang, dubKindFromEmbedUrl, cinemetaEpisodeRows,
     normalizeHistoryId, normalizeEpisodeLabel, historyKeyOf, dedupeHistory,
-    mergeEpisodeLists,
+    mergeEpisodeLists, carryStoredEpisodes,
     isFinishedProgress, shouldStoreResume, RESUME_MIN_SEC, FINISHED_TAIL_SEC, FINISHED_RATIO,
     audioKindOf, dubMatches, availableAudioKinds, durationMismatchDetail };
 });

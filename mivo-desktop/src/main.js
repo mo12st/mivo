@@ -3634,9 +3634,12 @@ function animeLibEntries() {
 }
 function setAnimeLibStatus(item, status) {
   const all = { ...animeLibStore() }, k = normHistId(item.id);
+  // A stored copy may hold an episode list this write does not.
+  const kept = ORCH?.carryStoredEpisodes
+    ? ORCH.carryStoredEpisodes(all[k]?.item, item) : item;
   if (!status) delete all[k];
-  else all[k] = { item, status, at: Date.now(),
-    progress: item.episodes?.length ? watchedEps(item).size : 0 };
+  else all[k] = { item: kept, status, at: Date.now(),
+    progress: kept.episodes?.length ? watchedEps(kept).size : 0 };
   try { localStorage.setItem("mivo-anime-library", JSON.stringify(all)); } catch { /* quota */ }
 }
 const animeLibStatusOf = (item) => animeLibStore()[normHistId(item.id)]?.status || "";
@@ -3663,10 +3666,13 @@ function workStatusOf(item) {
 function setWorkStatus(item, status) {
   const [key, all0] = statusStoreFor(item);
   const all = { ...all0 }, k = normHistId(item.id);
+  // A stored copy may hold an episode list this write does not.
+  const kept = ORCH?.carryStoredEpisodes
+    ? ORCH.carryStoredEpisodes(all[k]?.item, item) : item;
   // Tombstone for explicit "No status" so derivation from history
   // does not immediately resurrect a status the user just cleared.
-  all[k] = { item, status: status || "", at: Date.now(),
-    progress: item.episodes?.length ? watchedEps(item).size : 0 };
+  all[k] = { item: kept, status: status || "", at: Date.now(),
+    progress: kept.episodes?.length ? watchedEps(kept).size : 0 };
   try { localStorage.setItem(key, JSON.stringify(all)); } catch { /* quota */ }
   if (["planning", "watching", "hold"].includes(status)) {
     if (inWatched(item.id)) { toggleWatched(item);
