@@ -1593,8 +1593,11 @@ const PROVIDERS: &[ProviderSpec] = &[
         base: "https://faselhd.tv", mirrors: &["https://faselhd.watch", "https://faselhd.online", "https://faselhd.club", "https://faselhd.co", "https://faselhd.cc"], search: &["/?s={q}", "/search?q={q}"], watch: &["/watch/", ""], verified: false },
     ProviderSpec { kind: ProviderKind::Generic, internal: "Wecima", name: "Wecima", language: "ar",
         base: "https://wecima.cc", mirrors: &["https://wecima.ac", "https://wecima.tv"], search: &["/search/{q}", "/?s={q}", "/search?q={q}"], watch: &["", "/watch/"], verified: false },
+    // v1.8.53: mycima.io answers 200 but every link on it points at
+    // mycima.fly, so the shell was being searched instead of the site.
+    // The live host leads now and the shell stays behind as a mirror.
     ProviderSpec { kind: ProviderKind::Generic, internal: "MyCimaProvider", name: "MyCima", language: "ar",
-        base: "https://mycima.io", mirrors: &["https://mycima.fly", "https://mycima.cc", "https://mycima.tv"], search: &["/?s={q}", "/search?q={q}"], watch: &["", "/watch/"], verified: true },
+        base: "https://mycima.fly", mirrors: &["https://mycima.io", "https://mycima.cc", "https://mycima.tv"], search: &["/?s={q}", "/search?q={q}"], watch: &["", "/watch/"], verified: true },
     ProviderSpec { kind: ProviderKind::Generic, internal: "Shahid4u", name: "Shahid4u", language: "ar",
         base: "https://shahid4u.com", mirrors: &["https://shahid4u.net", "https://shahid4u.cc"], search: &["/?s={q}", "/search?q={q}"], watch: &["/watch/", ""], verified: false },
     ProviderSpec { kind: ProviderKind::Generic, internal: "Cimalight", name: "Cimalight", language: "ar",
@@ -1605,8 +1608,12 @@ const PROVIDERS: &[ProviderSpec] = &[
         base: "https://hianime.fm", mirrors: &[], search: &["/search?keyword={q}", "/search?q={q}"], watch: &[""], verified: true },
     ProviderSpec { kind: ProviderKind::Generic, internal: "AnimeGG", name: "AnimeGG", language: "en",
         base: "https://www.animegg.org", mirrors: &[], search: &["/search?q={q}"], watch: &[""], verified: true },
+    // v1.8.53: /?s={q} answers with the site's generic listing (89
+    // anchors, none for the searched title); /?keyword={q} returns the
+    // real rows, so the keyword shape goes first and the old one stays
+    // as the fallback.
     ProviderSpec { kind: ProviderKind::Generic, internal: "GogoAnime", name: "GogoAnime", language: "en",
-        base: "https://gogoanime.by", mirrors: &[], search: &["/?s={q}"], watch: &["/watch/", ""], verified: true },
+        base: "https://gogoanime.by", mirrors: &[], search: &["/?keyword={q}", "/?s={q}"], watch: &["/watch/", ""], verified: true },
     ProviderSpec { kind: ProviderKind::Generic, internal: "Reanime", name: "Reanime", language: "en",
         base: "https://reanime.cz", mirrors: &[], search: &["/search?q={q}"], watch: &[""], verified: true },
     // v1.8.39 add-source pass: current domains from maintained
