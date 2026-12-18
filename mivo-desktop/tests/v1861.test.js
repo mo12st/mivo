@@ -220,7 +220,11 @@ test("an embed that loads but cannot play leaves the poster alone", () => {
 });
 
 test("the row keeps its name while a card in it is enlarged", () => {
-  // opaque, full row width, page colour, above the card: the poster is
-  // clipped behind the heading band instead of showing through it
-  assert.match(css, /\.rail:hover \.rh,\.rail:focus-within \.rh\{z-index:8;background:var\(--bg\)\}/);
+  // the title carries its own opaque backing above the card; the row is
+  // NOT one full-width band, which would slice the enlarged card
+  assert.match(css, /\.rail:hover \.rh h2,\.rail:focus-within \.rh h2\{/);
+  assert.match(css, /z-index:8;background:var\(--bg\);border-radius:8px/);
+  assert.doesNotMatch(css, /\.rail:hover \.rh,\.rail:focus-within \.rh\{z-index:8;background/);
+  // the heading's own control stays clickable above the scroller
+  assert.match(css, /\.rail \.rh \.ra\{position:relative;z-index:8\}/);
 });

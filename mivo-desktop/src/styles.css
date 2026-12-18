@@ -2157,16 +2157,17 @@ h1.title-fx{background:linear-gradient(180deg,var(--text) 52%,color-mix(in srgb,
   padding-block:var(--rail-bleed);
   margin-block:calc(6px - var(--rail-bleed)) calc(14px - var(--rail-bleed));
 }
-/* The car's padding box now reaches up over its own heading; the
-   heading keeps its clicks (and its See-all button) by sitting above
-   the scroller. */
-.rail .rh{position:relative;z-index:4}
-/* The enlarged card passes over the row ABOVE it, and the row keeps its
-   name: while a row is in use its heading is drawn over the artwork
-   with a solid backing, so the title is never covered and nothing
-   moves. (The alternative, ~90px of clear space above every row, made
-   every row a fifth taller.) */
-.rail:hover .rh,.rail:focus-within .rh{z-index:8;background:var(--bg)}
+/* The car's padding box now reaches up over its own heading. The
+   heading's own controls are lifted above the scroller, but the
+   heading ROW is not a layer of its own: a full-width opaque band up
+   there slices any enlarged card that passes behind it (his "اللي
+   مخترق أم البوستر" screenshot), so only the title and the See-all
+   button carry a solid backing, hugging their text. */
+.rail .rh{position:relative}
+.rail .rh .ra{position:relative;z-index:8}
+.rail:hover .rh h2,.rail:focus-within .rh h2{
+  position:relative;z-index:8;background:var(--bg);border-radius:8px;
+  box-shadow:0 0 0 8px var(--bg)}
 /* A row that is being used rises above the next one, so the enlarged
    card's lower half is not painted under the following row. */
 .rail:hover,.rail:focus-within{z-index:3}
