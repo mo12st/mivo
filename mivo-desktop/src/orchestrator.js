@@ -1681,16 +1681,53 @@
   // show-level runtime, and movies are never judged long (an
   // extended cut is the same work). Unknown runtimes never
   // trigger it.
-  function durationMismatch(expectedMin, actualSec, opts = {}) {
+  // v1.8.66: the long side now applies to films as well. His
+  // Spider-Man (2002, 2h 1m) played a 2:25:00 stream -- 24 minutes
+  // over on a two-hour film -- and the guard had no long-side test
+  // for a movie at all, so the gap was never compared to anything.
+  // The allowance is 15% of the runtime with a ten-minute floor: a
+  // release that runs a minute or two past its catalogue runtime is
+  // untouched, an extended cut up to 15% survives, and his 24-minute
+  // gap (20% of the film) is rejected. 20% would have missed him.
+  const MOVIE_LONG_SLACK_MIN = 10;
+  const MOVIE_LONG_SLACK_RATIO = 0.15;
+  // The same decision, with the numbers a log line needs: which side
+  // it fell on, what the stream measured, what the work expected and
+  // how much slack the rule allowed. null when it is not a mismatch.
+  function durationMismatchDetail(expectedMin, actualSec, opts = {}) {
     const exp = Number(expectedMin) || 0;
     const act = Number(actualSec) || 0;
-    if (!Number.isFinite(act) || act <= 60) return false;
-    if (exp >= 15 && act < exp * 60 * 0.55) return true;
-    if (!opts.episode || exp < 8) return false;
+    if (!Number.isFinite(act) || act <= 60) return null;
+    const expectedSec = exp * 60;
+    if (exp >= 15 && act < expectedSec * 0.55) {
+      return { side: "short", expectedSec, actualSec: act,
+        allowedSec: Math.round(expectedSec * 0.55) };
+    }
+    if (exp < 8) return null;
+    if (!opts.episode) {
+      // Only a feature-length work gets the long side; a 24-minute
+      // special playing 40 minutes is a different question and the
+      // short side above is what judges it.
+      if (exp < 60) return null;
+      const allowedSec = Math.max(MOVIE_LONG_SLACK_MIN * 60,
+        expectedSec * MOVIE_LONG_SLACK_RATIO);
+      if (act - expectedSec > allowedSec) {
+        return { side: "long", expectedSec, actualSec: act,
+          allowedSec: Math.round(allowedSec) };
+      }
+      return null;
+    }
     const ratio = opts.exactRuntime ? 2.1 : 2.5;
     const excessMin = opts.exactRuntime ? 30 : 45;
-    return act > exp * 60 * ratio
-      && act - exp * 60 > excessMin * 60;
+    if (act > expectedSec * ratio && act - expectedSec > excessMin * 60) {
+      return { side: "long", expectedSec, actualSec: act,
+        allowedSec: Math.round(Math.max(expectedSec * (ratio - 1),
+          excessMin * 60)) };
+    }
+    return null;
+  }
+  function durationMismatch(expectedMin, actualSec, opts = {}) {
+    return durationMismatchDetail(expectedMin, actualSec, opts) !== null;
   }
   // v1.8.59: a stream whose own URL, page or provider label marks it as
   // a trailer, teaser, preview or promo is not this title at all. His
@@ -1964,10 +2001,13 @@
     // the wrong work before Play/preparation claims it (v1.8.37):
     // a 2h compilation probed for a 25-minute episode is invalid,
     // not "prepared". No duration evidence stays inconclusive.
-    if (duration > 0 && identity.expectedMin
-        && durationMismatch(identity.expectedMin, duration, identity))
-      return { state: "invalid", category: "wrong-work",
-        verifiedQuality, duration, bytes: bytes || null };
+    if (duration > 0 && identity.expectedMin) {
+      const detail = durationMismatchDetail(identity.expectedMin, duration, identity);
+      if (detail)
+        return { state: "invalid", category: "wrong-work",
+          verifiedQuality, duration, bytes: bytes || null,
+          durationDetail: detail };
+    }
     const hls = !!candidate?.hls
       || /\.m3u8(\?|$)/i.test(candidate?.rawUrl || candidate?.url || "");
     const validated = category === "ok" || (hls
@@ -5443,5 +5483,5 @@
     autoSubtitleLang, dubKindFromEmbedUrl, cinemetaEpisodeRows,
     normalizeHistoryId, normalizeEpisodeLabel, historyKeyOf, dedupeHistory,
     isFinishedProgress, shouldStoreResume, RESUME_MIN_SEC, FINISHED_TAIL_SEC, FINISHED_RATIO,
-    audioKindOf, dubMatches, availableAudioKinds };
+    audioKindOf, dubMatches, availableAudioKinds, durationMismatchDetail };
 });
