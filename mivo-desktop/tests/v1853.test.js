@@ -128,6 +128,9 @@ test("a skip can never leave nothing to play", () => {
   // v1.8.65: the offer now records the attempt it is about to make
   // (lastResortOffer) between the add and the log line, so the escape
   // hatch's own line moved two statements down.
-  assert.match(main, /offered\.add\(provKey\);\n\s+playCtx\.lastResortOffer = /);
+  // v1.8.69 added the per-session spend record between the two, so the
+  // offer is now three statements; the escape hatch is unchanged.
+  assert.match(main, /offered\.add\(provKey\);/);
+  assert.match(main, /playCtx\.lastResortOffer = \{ provKey, idx, at: Date\.now\(\) \};/);
   assert.match(main, /logEvent\(`play-last-resort provider=/);
 });

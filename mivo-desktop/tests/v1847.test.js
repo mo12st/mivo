@@ -61,7 +61,13 @@ test("the climb jumps to what the line supports, once", () => {
 
 test("the player seeds hls from the measured bandwidth and jumps once", () => {
   assert.match(main, /abrEwmaDefaultEstimate: startSeed,/);
-  assert.match(main, /ORCH\.startBudgetEstimate\(knownBw\)/);
+  // v1.8.68 superseded this: the remembered value is a measurement now
+  // and it seeds at a quarter of itself (ORCH.startSeedBps), because
+  // seeding the measured 11Mbps picked the 9-13Mbps rendition whose
+  // fragments take 15s to arrive. startBudgetEstimate survives only as
+  // the no-measurement default.
+  assert.match(main, /ORCH\.startSeedBps\(knownBw\)/);
+  assert.match(main, /ORCH\.startBudgetEstimate\(0\)/);
   assert.match(main, /hls\.nextLevel = target;/);
   // Back to auto after the jump, so ABR owns the level again.
   assert.match(main, /if \(climbed\) \{ climbed = false; try \{ hls\.nextLevel = -1;/);
@@ -71,8 +77,11 @@ test("the player seeds hls from the measured bandwidth and jumps once", () => {
 
 test("the measured bandwidth is remembered for the next play", () => {
   assert.match(main, /const BW_KEY = "mivo\.bw\.v1";/);
-  assert.match(main, /rememberBandwidth\(opts\.timing\.bwEstimate\)/);
-  assert.match(main, /30 \* 24 \* 3600 \* 1000/); // a month, then re-measure
+  // v1.8.68: what gets remembered is the fragment's own throughput, not
+  // hls.js's EWMA (which starts at our seed and moves slowly), and it
+  // ages out in hours rather than a month.
+  assert.match(main, /rememberBandwidth\(measured\);/);
+  assert.match(main, /> 6 \* 3600 \* 1000\) return 0;/);
 });
 
 // ---------- the three log fields ----------
