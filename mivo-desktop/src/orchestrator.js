@@ -4790,6 +4790,22 @@
     return [...byKey.values()].sort((a, b) => a.season - b.season
       || a.episode - b.episode);
   }
+  // Diagnostic (v1.8.64): a details payload's episode shape, one line.
+  // His Stone Ocean page held six rows of a 38-episode season and the
+  // only way to see that was to compare the page against the source by
+  // hand; with this line the app log names the short list itself.
+  function episodeShapeLine(item) {
+    const eps = Array.isArray(item?.episodes) ? item.episodes : [];
+    if (!eps.length) return `details ${item?.id || "?"} episodes=0`;
+    const by = new Map();
+    for (const e of eps) {
+      const season = +e?.season || 0;
+      by.set(season, (by.get(season) || 0) + 1);
+    }
+    const parts = [...by.entries()].sort((a, b) => a[0] - b[0])
+      .map(([season, n]) => `S${season}:${n}`).join(" ");
+    return `details ${item?.id || "?"} episodes=${eps.length} ${parts}`;
+  }
   function overviewPlan(text, limit = 360) {
     const clean = String(text || "").replace(/\s+/g, " ").trim();
     if (clean.length <= limit) return { text: clean, collapsed: clean, needsToggle: false };
@@ -5700,6 +5716,7 @@
     autoSubtitleLang, dubKindFromEmbedUrl, cinemetaEpisodeRows,
     normalizeHistoryId, normalizeEpisodeLabel, historyKeyOf, dedupeHistory,
     mergeEpisodeLists,
+    episodeShapeLine,
     isFinishedProgress, shouldStoreResume, RESUME_MIN_SEC, FINISHED_TAIL_SEC, FINISHED_RATIO,
     audioKindOf, dubMatches, availableAudioKinds, durationMismatchDetail };
 });
