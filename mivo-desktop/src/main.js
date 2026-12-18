@@ -607,6 +607,15 @@ const errorDiagnostic = (kind, err) => {
     ? ORCH.formatErrorDiagnostic(kind, err)
     : `${kind}: ${err?.stack || err?.message || err}`;
   logEvent(line.split("\n")[0]);
+  // v1.8.72: the first line names the error, never the site - a null
+  // paint reached his log three times and nothing said which element.
+  // The first frame inside our own code names the file and the line.
+  try {
+    const frame = String(err?.stack || "").split("\n")
+      .map((f) => f.trim())
+      .find((f) => /main\.js|orchestrator\.js/.test(f));
+    if (frame) logEvent(`${kind}-at ${frame.slice(0, 160)}`);
+  } catch { /* diagnostics never throw */ }
   try { invoke?.("app_log", { level: "error", message: line }); }
   catch { /* best-effort */ }
 };
@@ -3369,7 +3378,9 @@ const ANIME_EP_ITEMS = new Map();
 const epDate = (e) => { const d = Date.parse(e?.released || ""); return isFinite(d) ? d : null; };
 async function loadAnimeRows() {
   const box = $("#anime-rows");
-  if ((!box && !$("#anime-hub")) || D.cat !== "anime" || D.q.trim()) return;
+  // v1.8.72: a hub present without this box left box null and the paint
+  // threw "Cannot set properties of null (setting 'innerHTML')".
+  if (!box || D.cat !== "anime" || D.q.trim()) return;
   if (animeRowsCache) { paintAnimeRows(box, animeRowsCache); return; }
   const cached = store("mivo-anime-rows", null);
   if (cached?.at && Date.now() - cached.at < 6 * 3600000 && cached.rows) {
@@ -3528,7 +3539,8 @@ async function fetchSeasonPage(sel, page) {
 }
 async function loadSeasonalAnime(more = false) {
   const box = $("#anime-seasonal");
-  if ((!box && !$("#anime-hub")) || D.cat !== "anime" || D.q.trim()) return;
+  // v1.8.72: same null box as the rows loader above.
+  if (!box || D.cat !== "anime" || D.q.trim()) return;
   const sel = { ...animeSeasonSel }, key = seasonKeyOf(sel);
   if (animeSeasonState.key !== key) {
     Object.assign(animeSeasonState, { key, items: [], page: 0, total: 0,
@@ -3774,7 +3786,8 @@ async function loadHomeTrendingAnime() {
 }
 async function loadAnimeDiscovery() {
   const box = $("#anime-discovery");
-  if ((!box && !$("#anime-hub")) || D.cat !== "anime" || D.q.trim()) return;
+  // v1.8.72: same null box as the rows loader above.
+  if (!box || D.cat !== "anime" || D.q.trim()) return;
   if (animeDiscCache) { paintAnimeDiscovery(box, animeDiscCache); return; }
   const cached = store("mivo-anime-discovery", null);
   if (cached?.at && Date.now() - cached.at < 6 * 3600000 && cached.rails) {
@@ -8988,20 +9001,44 @@ function warmStream(c) {
 // seeds its estimate from this, so the next play opens on a rendition
 // whose first fragment fits instead of guessing from a fixed default.
 const BW_KEY = "mivo.bw.v1";
-const rememberedBandwidth = () => {
+// v1.8.72: the record is a short history of MEASUREMENTS. His 1.8.70 log
+// seeded every play at 400kbps (the clamp floor) while the fragments it
+// loaded measured 2689, 9668 and 7092kbps. The only writer that could put
+// a floor value there was the estimate fallback - hls.js's estimate
+// STARTS at the seed we pass in, so storing it wrote the seed back and
+// pinned the next play to the floor. It is gone: a play that cannot
+// measure keeps what it had.
+const BW_WINDOW_MS = 6 * 3600 * 1000; // a measurement is good for six hours
+const BW_MIN_SAMPLE_BYTES = 65536; // below this it is not a line sample
+const bwSampleList = () => {
   try {
     const v = JSON.parse(localStorage.getItem(BW_KEY) || "null");
-    const bps = Number(v?.bps) || 0;
-    // v1.8.68: a measurement is only good for a while - six hours, not
-    // thirty days. A month-old number described a different network
-    // state and kept the seed wrong long after the line had changed.
-    if (!bps || Date.now() - (Number(v?.at) || 0) > 6 * 3600 * 1000) return 0;
-    return bps;
-  } catch { return 0; }
+    // the <= 1.8.71 shape {bps, at} still reads back as one sample
+    const list = Array.isArray(v?.samples) ? v.samples
+      : (Number(v?.bps) > 0 ? [{ bps: Number(v.bps), at: Number(v.at) || 0 }] : []);
+    return list.filter((s) => s && Number(s.bps) > 0
+      && Date.now() - (Number(s.at) || 0) <= BW_WINDOW_MS);
+  } catch { return []; }
 };
-const rememberBandwidth = (bps) => {
+const rememberedBandwidth = () => {
+  const list = bwSampleList();
+  const med = ORCH?.bwSampleMedian ? ORCH.bwSampleMedian(list) : 0;
+  const newest = list.length
+    ? Math.max(...list.map((s) => Number(s.at) || 0)) : 0;
+  logEvent(`bw-read bps=${med} n=${list.length}`
+    + ` ageMs=${newest ? Date.now() - newest : -1}`);
+  return med;
+};
+const rememberBandwidth = (bps, src = "measured") => {
   const v = Math.round(Number(bps) || 0);
-  if (v > 0) { try { localStorage.setItem(BW_KEY, JSON.stringify({ bps: v, at: Date.now() })); } catch { /* quota */ } }
+  if (!(v > 0)) return;
+  const list = ORCH?.bwSamplePush
+    ? ORCH.bwSamplePush(bwSampleList(), v, Date.now(), { windowMs: BW_WINDOW_MS })
+    : bwSampleList();
+  try {
+    localStorage.setItem(BW_KEY, JSON.stringify({ v: 2, samples: list }));
+  } catch { /* quota */ }
+  logEvent(`bw-store bps=${v} src=${src} n=${list.length}`);
 };
 const rememberedEntry = (item, episode) => (settings.rememberSource
   ? (ORCH?.rememberedSourceEntry
@@ -11883,12 +11920,15 @@ function playCandidate(idx, extra = {}) {
       // v1.8.71: a second offer inside five seconds for the same
       // provider is a loop, not a retry - the turn is treated as spent,
       // so the work terminates even if some other path forgot to.
-      const reOffered = playCtx.lastResortOffer
-        && playCtx.lastResortOffer.provKey === provKey
-        && Date.now() - (playCtx.lastResortOffer.at || 0) < 5000;
-      if (reOffered) {
+      // v1.8.72: tracked PER PROVIDER. His log repeated one offer for
+      // TopCinema (both index=0, 1.5s apart); a single last-offer slot
+      // misses that repeat whenever another provider is offered between
+      // the two, which is exactly how a loop can still slip through.
+      if (!playCtx.lastResortOffers) playCtx.lastResortOffers = new Map();
+      const lastOfferAt = playCtx.lastResortOffers.get(provKey) || 0;
+      if (lastOfferAt && Date.now() - lastOfferAt < 5000) {
         logEvent(`play-last-resort-loop provider=${provKey}`
-          + ` since=${Date.now() - playCtx.lastResortOffer.at}ms`);
+          + ` since=${Date.now() - lastOfferAt}ms`);
         playCtx.lastResortFailed = provKey;
       }
       if (offered.has(provKey) && playCtx.lastResortFailed === provKey) {
@@ -11901,6 +11941,7 @@ function playCandidate(idx, extra = {}) {
       if (!playCtx.lastResortSpent) playCtx.lastResortSpent = new Set();
       playCtx.lastResortSpent.add(provKey);
       playCtx.lastResortOffer = { provKey, idx, at: Date.now() };
+      if (playCtx.lastResortOffers) playCtx.lastResortOffers.set(provKey, Date.now());
       playCtx.lastResortFailed = null;
       logEvent(`play-last-resort provider=${provKey} index=${idx}`
         + ` category=${stamped?.failureCategory || "none"}`);
@@ -12997,6 +13038,11 @@ function renderVideoPlayer(item, url, opts = {}) {
     const startSeed = seeded > 0
       ? seeded
       : (ORCH?.startBudgetEstimate ? ORCH.startBudgetEstimate(0) : 800000);
+    // v1.8.72: the seed is logged where it is decided, so a play that
+    // opens at the floor says whether it had a measurement or a default.
+    logEvent(`bw-seed bps=${Math.round(startSeed / 1000)}kbps`
+      + ` from=${seeded > 0 ? "measured" : "default"}`
+      + ` measured=${Math.round(knownBw / 1000)}kbps`);
     let climbed = false; // one jump to the measured level, then auto
     hls = new window.Hls({
       // First frame fast: prefetch the first fragment while the
@@ -13200,11 +13246,20 @@ function renderVideoPlayer(item, url, opts = {}) {
         // moves slowly, so persisting it fed our own seed back in and
         // pinned the next play to the floor (seed 250kbps on a line whose
         // fragment measured 10998kbps).
-        if (Number.isFinite(ms) && ms > 0 && bytes > 0) {
+        // v1.8.72: only a real fragment is a measurement. The estimate
+        // fallback that used to sit here stored hls.js's estimate, which
+        // starts at our own seed - that is how every play came back to
+        // the 400kbps floor. Nothing measured means nothing written.
+        if (Number.isFinite(ms) && ms > 0 && bytes >= BW_MIN_SAMPLE_BYTES) {
           const measured = Math.round((bytes * 8) / ms) * 1000;
           if (measured > 100000 && measured < 200000000)
-            rememberBandwidth(measured);
-        } else rememberBandwidth(opts.timing.bwEstimate);
+            rememberBandwidth(measured, "measured");
+          else logEvent(`bw-skip reason=out-of-range bps=${measured}`
+            + ` fragKB=${Math.round(bytes / 1024)}`
+            + ` loadMs=${Math.round(ms)}`);
+        } else logEvent(`bw-skip reason=no-sample`
+          + ` fragKB=${Math.round(bytes / 1024)}`
+          + ` loadMs=${Number.isFinite(ms) ? Math.round(ms) : "?"}`);
         // One jump to what the line actually supports, instead of
         // hls.js stepping through every rendition in between.
         if (settings.quality === "auto" && !climbed) {

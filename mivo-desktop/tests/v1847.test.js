@@ -80,8 +80,11 @@ test("the measured bandwidth is remembered for the next play", () => {
   // v1.8.68: what gets remembered is the fragment's own throughput, not
   // hls.js's EWMA (which starts at our seed and moves slowly), and it
   // ages out in hours rather than a month.
-  assert.match(main, /rememberBandwidth\(measured\);/);
-  assert.match(main, /> 6 \* 3600 \* 1000\) return 0;/);
+  // v1.8.72 supersedes the shape: the write is tagged as a measurement and
+  // the six-hour window moved into bwSampleList/BW_WINDOW_MS, because the
+  // record is now a short history instead of one number.
+  assert.match(main, /rememberBandwidth\(measured, "measured"\);/);
+  assert.match(main, /const BW_WINDOW_MS = 6 \* 3600 \* 1000;/);
 });
 
 // ---------- the three log fields ----------

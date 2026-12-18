@@ -1,0 +1,138 @@
+// The seed must survive a play that could not measure (v1.8.72).
+//
+// His 1.8.70 log, 02:26-02:30: every play seeded at 400kbps, the clamp
+// floor, at 02:28:08, 02:28:54 and 02:29:45 - while the fragments the
+// same sessions loaded measured impliedKbps=2689, 9668 and 7092. The
+// stored value was therefore either not written or written as the seed
+// itself, and the only writer that could do that was the estimate
+// fallback: hls.js's bandwidth estimate STARTS at the seed we pass in,
+// so storing it wrote the floor back for the next play.
+//
+// The record is now a short history of measurements, the seed is their
+// median, and nothing but a real fragment is ever written.
+const test = require("node:test");
+const assert = require("node:assert");
+const fs = require("node:fs");
+const path = require("node:path");
+const ORCH = require("../src/orchestrator.js");
+const main = fs.readFileSync(path.join(__dirname, "..", "src", "main.js"), "utf8")
+  .replace(/\r\n/g, "\n");
+
+const NOW = 1_800_000_000_000;
+
+test("a measurement inside the window is kept", () => {
+  const list = ORCH.bwSamplePush([], 2_689_000, NOW);
+  assert.equal(list.length, 1);
+  assert.equal(list[0].bps, 2_689_000);
+});
+
+test("a value outside the plausible range is refused", () => {
+  assert.equal(ORCH.bwSamplePush([], 1_000, NOW).length, 0); // 1kbps
+  assert.equal(ORCH.bwSamplePush([], 400_000_000_000, NOW).length, 0); // 400Gbps
+});
+
+test("samples older than the window drop out", () => {
+  const old = [{ bps: 9_000_000, at: NOW - 7 * 3600 * 1000 }];
+  const list = ORCH.bwSamplePush(old, 2_000_000, NOW);
+  assert.equal(list.length, 1);
+  assert.equal(list[0].bps, 2_000_000);
+});
+
+test("only the last five samples are kept", () => {
+  let list = [];
+  for (let i = 1; i <= 8; i++) list = ORCH.bwSamplePush(list, i * 1_000_000, NOW + i);
+  assert.equal(list.length, 5);
+  assert.equal(list.at(-1).bps, 8_000_000);
+});
+
+test("the median outvotes one bad sample", () => {
+  // his three readings, in the order the log printed them
+  const list = [
+    { bps: 2_689_000, at: NOW },
+    { bps: 9_668_000, at: NOW + 1 },
+    { bps: 7_092_000, at: NOW + 2 },
+  ];
+  assert.equal(ORCH.bwSampleMedian(list), 7_092_000);
+  assert.equal(ORCH.bwSampleMedian([]), 0);
+  assert.equal(ORCH.bwSampleMedian([{ bps: 4_000_000, at: NOW }]), 4_000_000);
+  assert.equal(ORCH.bwSampleMedian([
+    { bps: 2_000_000, at: NOW }, { bps: 4_000_000, at: NOW + 1 }]), 3_000_000);
+});
+
+test("his three readings now seed above the floor, not at it", () => {
+  const med = ORCH.bwSampleMedian([
+    { bps: 2_689_000, at: NOW },
+    { bps: 9_668_000, at: NOW + 1 },
+    { bps: 7_092_000, at: NOW + 2 },
+  ]);
+  const seed = ORCH.startSeedBps(med);
+  assert.equal(seed, 1_773_000); // a quarter of the median
+  assert.ok(seed > 400_000, "still pinned to the clamp floor");
+});
+
+test("one floor-valued sample cannot pin the next play", () => {
+  // the loop he hit: a 400kbps value in the record beside real readings
+  const med = ORCH.bwSampleMedian([
+    { bps: 400_000, at: NOW },
+    { bps: 2_689_000, at: NOW + 1 },
+    { bps: 9_668_000, at: NOW + 2 },
+  ]);
+  // the median of the three is 2.689Mbps, so a quarter of it is 672kbps
+  assert.equal(ORCH.startSeedBps(med), 672_250);
+  assert.ok(ORCH.startSeedBps(med) > 400_000);
+});
+
+test("the estimate is never stored as a measurement", () => {
+  assert.doesNotMatch(main, /rememberBandwidth\(opts\.timing\.bwEstimate\)/,
+    "the seed can still be written back as if it were a measurement");
+  assert.match(main, /rememberBandwidth\(measured, "measured"\)/);
+});
+
+test("the store keeps samples and names itself in the log", () => {
+  assert.match(main, /const BW_KEY = "mivo\.bw\.v1";/);
+  assert.match(main, /ORCH\.bwSamplePush\(bwSampleList\(\), v, Date\.now\(\)/);
+  assert.match(main, /logEvent\(`bw-store bps=\$\{v\} src=\$\{src\} n=\$\{list\.length\}`\)/);
+  assert.match(main, /logEvent\(`bw-read bps=\$\{med\} n=\$\{list\.length\}`/);
+  // a legacy {bps, at} record still reads back as one sample
+  assert.match(main, /\{ bps: Number\(v\.bps\), at: Number\(v\.at\) \|\| 0 \}/);
+});
+
+test("the seed logs where it came from at the moment it is chosen", () => {
+  const i = main.indexOf("bw-seed bps=");
+  assert.ok(i > 0);
+  const fn = main.slice(i, i + 400);
+  assert.match(fn, /from=\$\{seeded > 0 \? "measured" : "default"\}/);
+  // and it sits in the player setup, before the engine is built
+  const attach = main.indexOf("const attachHls = () => {");
+  const engine = main.indexOf("hls = new window.Hls({");
+  assert.ok(attach < i && i < engine);
+});
+
+test("a re-offer is tracked per provider, not as one slot", () => {
+  const i = main.indexOf("playCtx.lastResortOffers");
+  assert.ok(i > 0, "no per-provider offer record");
+  const fn = main.slice(i - 400, i + 700);
+  assert.match(fn, /playCtx\.lastResortOffers\.get\(provKey\)/);
+  assert.match(fn, /Date\.now\(\) - lastOfferAt < 5000/);
+  assert.match(fn, /play-last-resort-loop/);
+  assert.match(main, /playCtx\.lastResortOffers\.set\(provKey, Date\.now\(\)\)/);
+});
+
+test("an error names the line it came from", () => {
+  const i = main.indexOf("const errorDiagnostic = (kind, err) => {");
+  assert.ok(i > 0);
+  const fn = main.slice(i, i + 900);
+  assert.match(fn, /main\\?\.js|orchestrator/);
+  assert.match(fn, /logEvent\(`\$\{kind\}-at \$\{frame/);
+});
+
+test("the hub guard no longer lets a null box through", () => {
+  // a hub present without its own box left box null, and the paint threw
+  assert.doesNotMatch(main, /\(!box && !\$\("#anime-hub"\)\)/);
+  for (const id of ["anime-rows", "anime-seasonal", "anime-discovery"]) {
+    const i = main.indexOf(`const box = $("#${id}");`);
+    assert.ok(i > 0, `${id} loader missing`);
+    const guard = main.slice(i, i + 200);
+    assert.match(guard, /if \(!box \|\|/, `${id} can still paint a null box`);
+  }
+});

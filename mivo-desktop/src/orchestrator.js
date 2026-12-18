@@ -5301,6 +5301,40 @@
   // is 2.5-2.75Mbps, roughly a 3MB fragment, about 2.5s. The climb takes
   // it up once the buffer proves the line. Returns 0 when nothing has been
   // measured, so the caller can fall back to its own default.
+  // v1.8.72: the seed needs a HISTORY, not one number. His 1.8.70 log
+  // seeded every play at 400kbps - the clamp floor - while the fragments
+  // it loaded measured 2689, 9668 and 7092kbps, because the one writer
+  // that could run without fragment stats stored the seed itself and
+  // wrote the floor back for the next play. A single low or missing
+  // sample can no longer pin the next play to the floor: the seed is the
+  // median of the recent samples, so one bad reading is outvoted.
+  const BW_SAMPLES_MAX = 5;
+  const BW_SAMPLE_MIN_BPS = 100000;
+  const BW_SAMPLE_MAX_BPS = 200000000;
+  function bwSamplePush(list, bps, at, opts = {}) {
+    const v = Math.round(Number(bps) || 0);
+    const when = Number(at) || 0;
+    const lo = Number(opts.minBps) > 0 ? Number(opts.minBps) : BW_SAMPLE_MIN_BPS;
+    const hi = Number(opts.maxBps) > 0 ? Number(opts.maxBps) : BW_SAMPLE_MAX_BPS;
+    const keep = Number(opts.keep) > 0 ? Number(opts.keep) : BW_SAMPLES_MAX;
+    const windowMs = Number(opts.windowMs) > 0 ? Number(opts.windowMs)
+      : 6 * 3600 * 1000;
+    const prev = (Array.isArray(list) ? list : [])
+      .filter((s) => s && Number(s.bps) > 0
+        && when - (Number(s.at) || 0) <= windowMs);
+    if (!(v >= lo && v <= hi)) return prev;
+    prev.push({ bps: v, at: when });
+    return prev.slice(-keep);
+  }
+  function bwSampleMedian(list) {
+    const vals = (Array.isArray(list) ? list : [])
+      .map((s) => Number(s?.bps) || 0).filter((v) => v > 0)
+      .sort((a, b) => a - b);
+    if (!vals.length) return 0;
+    const mid = vals.length >> 1;
+    return vals.length % 2 ? vals[mid]
+      : Math.round((vals[mid - 1] + vals[mid]) / 2);
+  }
   function startSeedBps(measuredBps, opts = {}) {
     const bw = Number(measuredBps) || 0;
     if (!(bw > 0)) return 0;
@@ -5750,6 +5784,7 @@
     mp4TrackLangs, mp4DurationSeconds, mp4MvhdInfo, audioLangsOfTracks, audioLangCode, AUDIO_LANG_ALIASES,
     trailerEvidence,
     startBudgetEstimate, startSeedBps, climbLevel, startLevelPick,
+    bwSamplePush, bwSampleMedian,
     youtubeTrailerEmbedUrl, huntShouldStop, freshHuntNew, prepStuckStage,
     tvTypesMatchTitle, tvmazeSearchTitles, pickTvmazeSeason,
     sideStoryItems, ageFromDates, sanitizeCharacterAge,
