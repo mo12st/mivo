@@ -1,5 +1,5 @@
 {
-  "description": "Mivo for Windows \u2014 Tauri 2 desktop app with a Rust core",
+  "description": "Mivo for Windows — Tauri 2 desktop app with a Rust core",
   "devDependencies": {
     "@tauri-apps/cli": "^2"
   },
@@ -9,8 +9,8 @@
     "build": "tauri build",
     "dev": "tauri dev",
     "tauri": "tauri",
-    "test": "node --test tests/orchestrator.test.js tests/reliability.test.js tests/integration.test.js tests/security.test.js tests/playback.test.js tests/server-memory.test.js tests/content-filter.test.js tests/v153.test.js tests/v154.test.js tests/v155.test.js tests/v156.test.js tests/v157.test.js tests/v158.test.js tests/v159.test.js tests/v160.test.js tests/v161.test.js tests/v162.test.js tests/v163.test.js tests/v164.test.js tests/v165.test.js tests/v166.test.js tests/v167.test.js tests/v168.test.js tests/v169.test.js tests/v170.test.js tests/v171.test.js tests/v172.test.js tests/v173.test.js tests/v174.test.js tests/v175.test.js tests/v177.test.js tests/v178.test.js tests/v179.test.js tests/v180.test.js tests/v181.test.js tests/v182.test.js tests/v183.test.js tests/v184.test.js tests/v185.test.js tests/v186.test.js tests/v187.test.js tests/v188.test.js tests/v189.test.js tests/v1810.test.js tests/v1811.test.js tests/v1812.test.js tests/v1813.test.js tests/v1814.test.js tests/v1815.test.js tests/v1816.test.js tests/v1817.test.js tests/v1818.test.js tests/v1820.test.js tests/v1821.test.js tests/v1822.test.js tests/v1823.test.js tests/v1824.test.js tests/v1825.test.js tests/v1826.test.js tests/v1827.test.js tests/v1828.test.js tests/v1829.test.js tests/v1830.test.js tests/v1831.test.js tests/v1832.test.js tests/v1833.test.js tests/v1834.test.js tests/v1835.test.js tests/v1836.test.js tests/v1837.test.js tests/v1838.test.js tests/v1839.test.js tests/v1840.test.js",
+    "test": "node --test \"tests/*.test.js\"",
     "prebuild": "npm test && cargo test --manifest-path src-tauri/Cargo.toml"
   },
-  "version": "1.8.40"
+  "version": "1.8.74"
 }

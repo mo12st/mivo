@@ -71,19 +71,20 @@ test("stall failover leaves the same provider behind others", () => {
 
 test("proxy windows are small and upstream range is bounded", () => {
   assert.ok(lib.includes("MAX_FIRST_WINDOW: usize = 512 * 1024"));
-  assert.ok(lib.includes("MAX_FILE_WINDOW: usize = 1024 * 1024"));
+  // v1.8.45: 4 MB mid-file windows (the seek read path).
+  assert.ok(lib.includes("MAX_FILE_WINDOW: usize = 4 * 1024 * 1024"));
   assert.ok(lib.includes("fn proxy_request_range"));
   assert.ok(lib.includes("upstream_range.as_deref()"));
-  assert.ok(lib.includes('Some("bytes=4000000-5048575")'));
+  assert.ok(lib.includes('Some("bytes=4000000-8194303")'));
   // First-frame gate outlives a slow start.
   assert.ok(main.includes("firstFrameGateUntil = Date.now() + 20000"));
 });
 
-test("version is 1.8.40 everywhere", () => {
-  assert.strictEqual(JSON.parse(read("package.json")).version, "1.8.40");
-  assert.ok(read("src-tauri/Cargo.toml").includes('version = "1.8.40"'));
+test("version is 1.8.64 everywhere", () => {
+  assert.strictEqual(JSON.parse(read("package.json")).version, "1.8.74");
+  assert.ok(read("src-tauri/Cargo.toml").includes('version = "1.8.74"'));
   assert.strictEqual(
-    JSON.parse(read("src-tauri/tauri.conf.json")).version, "1.8.40");
+    JSON.parse(read("src-tauri/tauri.conf.json")).version, "1.8.74");
   assert.ok(read("src-tauri/Cargo.lock").includes(
-    'name = "mivo-desktop"\nversion = "1.8.40"'));
+    'name = "mivo-desktop"\nversion = "1.8.74"'));
 });

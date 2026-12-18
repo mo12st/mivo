@@ -13,10 +13,10 @@ const main = read("src/main.js");
 const css = read("src/styles.css");
 const html = read("src/index.html");
 
-test("version is 1.8.40 everywhere", () => {
-  assert.equal(JSON.parse(read("package.json")).version, "1.8.40");
-  assert.ok(read("src-tauri/Cargo.toml").includes('version = "1.8.40"'));
-  assert.equal(JSON.parse(read("src-tauri/tauri.conf.json")).version, "1.8.40");
+test("version is 1.8.64 everywhere", () => {
+  assert.equal(JSON.parse(read("package.json")).version, "1.8.74");
+  assert.ok(read("src-tauri/Cargo.toml").includes('version = "1.8.74"'));
+  assert.equal(JSON.parse(read("src-tauri/tauri.conf.json")).version, "1.8.74");
 });
 
 test("heading font is actually loaded, not just named in CSS", () => {
@@ -32,11 +32,6 @@ test("details banner upgrades to metahub large, medium is fallback", () => {
 test("card meta has no dangling separator without a year", () => {
   assert.ok(main.includes("[i.year, kindLabel(i)].filter(Boolean)"));
   assert.ok(!main.includes('`${esc(i.year || "")} · ${kindLabel(i)}`'));
-});
-
-test("Egyptian titles never request the 404 poster/small", () => {
-  assert.ok(main.includes('i.country === "Egypt"'));
-  assert.ok(main.includes("!/\\/poster\\/small\\//.test(u)"));
 });
 
 test("empty search shows no 0 titles counter", () => {

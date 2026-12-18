@@ -12,13 +12,13 @@ const main = read("src/main.js");
 const ORCH = require("../src/orchestrator.js");
 const EP = { episode: true };
 
-test("version is 1.8.40 everywhere", () => {
-  assert.equal(JSON.parse(read("package.json")).version, "1.8.40");
-  assert.ok(read("src-tauri/Cargo.toml").includes('version = "1.8.40"'));
+test("version is 1.8.64 everywhere", () => {
+  assert.equal(JSON.parse(read("package.json")).version, "1.8.74");
+  assert.ok(read("src-tauri/Cargo.toml").includes('version = "1.8.74"'));
   assert.equal(JSON.parse(read("src-tauri/tauri.conf.json")).version,
-    "1.8.40");
+    "1.8.74");
   assert.ok(read("src-tauri/Cargo.lock")
-    .includes('name = "mivo-desktop"\nversion = "1.8.40"'));
+    .includes('name = "mivo-desktop"\nversion = "1.8.74"'));
 });
 
 test("a compilation movie is not an episode", () => {
@@ -46,10 +46,13 @@ test("real episodes still pass the long side", () => {
   // Unknown runtime / unknown duration never judge.
   assert.strictEqual(ORCH.durationMismatch(0, 7242, EP), false);
   assert.strictEqual(ORCH.durationMismatch(25, NaN, EP), false);
-  // Movies are never judged long: an extended cut is itself.
-  assert.strictEqual(ORCH.durationMismatch(90, 240 * 60), false);
+  // v1.8.66: films are judged long now too. This used to assert false
+  // ("an extended cut is itself"). A 90-minute film playing four hours
+  // is a different work, and his 2:25:00 stream for a 2h 1m film is
+  // why the rule changed.
+  assert.strictEqual(ORCH.durationMismatch(90, 240 * 60), true);
   assert.strictEqual(ORCH.durationMismatch(90, 240 * 60,
-    { episode: false }), false);
+    { episode: false }), true);
   // Short side unchanged.
   assert.strictEqual(ORCH.durationMismatch(24, 653, EP), true);
 });
