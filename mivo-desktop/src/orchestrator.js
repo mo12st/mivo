@@ -5390,7 +5390,14 @@
     // so the seed keeps 33% headroom, not 75%, and never starts under
     // 700kbps; a weak (playlist) sample is divided wider at the call site.
     const div = Number(opts.divisor) > 0 ? Number(opts.divisor) : 1.5;
-    const lo = Number(opts.minBps) > 0 ? Number(opts.minBps) : 700000;
+    // v1.8.85: the floor must never seed ABOVE the measurement itself.
+    // His 2026-12-18 log measured 346kbps (weak playlist samples) and
+    // the 600kbps weak-pool floor seeded 600kbps anyway, so the first
+    // fragment was sized for a line nearly twice as fast as the one
+    // measured. The floor still lifts a healthy measurement off the
+    // bottom rung; it just cannot invent bandwidth.
+    const lo = Math.min(bw,
+      Number(opts.minBps) > 0 ? Number(opts.minBps) : 700000);
     const hi = Number(opts.maxBps) > 0 ? Number(opts.maxBps) : 4000000;
     return Math.round(Math.max(lo, Math.min(hi, bw / div)));
   }
@@ -5416,6 +5423,65 @@
     if (!list.length) return -1;
     const pick = climbLevel(list, seedBps, factor);
     return pick >= 0 ? pick : 0;
+  }
+  // v1.8.85: a pinned quality is a ceiling, not the start level. His
+  // 2026-12-18 log pinned 1080p (settings.quality) on a line measured
+  // at 346kbps: the first fragment was 1778KB, ttff was 37543ms and
+  // rebuffering totalled 22771ms. Auto already starts on the rendition
+  // the seed pays for and climbs; a pin now does the same under its
+  // ceiling (hls.js autoLevelCapping), so the first frame is fast and
+  // ABR still reaches the pinned height when the line can carry it.
+  // Returns { pinned, start } level indexes, -1 when nothing matches.
+  function pinnedStartLevel(levels, wantHeight, seedBps, factor = 0.8) {
+    const list = Array.isArray(levels) ? levels : [];
+    const want = Number(wantHeight) || 0;
+    if (!list.length || !want) return { pinned: -1, start: -1 };
+    let pinned = -1;
+    list.forEach((l, i) => {
+      if (!l?.height || l.height > want) return;
+      if (pinned < 0 || l.height > list[pinned].height
+          || (l.height === list[pinned].height
+            && (l.bitrate || 0) > (list[pinned].bitrate || 0)))
+        pinned = i;
+    });
+    if (pinned < 0) return { pinned: -1, start: -1 };
+    const under = list.filter((l) => l?.height && l.height <= want);
+    const seed = Number(seedBps) || 0;
+    let start = -1, startBr = 0;
+    if (seed > 0) list.forEach((l, i) => {
+      if (!l?.height || l.height > want) return;
+      const br = Number(l.bitrate) || 0;
+      if (br > seed * factor) return;
+      if (start < 0 || br > startBr) { start = i; startBr = br; }
+    });
+    if (start < 0) {
+      // Seed pays for none of them: the lowest rendition under the
+      // ceiling, never the pinned top itself.
+      start = list.indexOf(under.reduce((a, b) =>
+        (Number(b.bitrate) || Infinity) < (Number(a.bitrate) || Infinity)
+          ? b : a));
+    }
+    return { pinned, start };
+  }
+  // v1.8.85: whether a queued background prep may drain. The aged
+  // override (v1.8.83 D1) existed so a prep parked by a dead player
+  // shell still ran; his 2026-12-18 log shows it also firing every
+  // ~5s DURING playback with no buffer cushion, starting provider
+  // hunts that competed with the stream on a weak line (rebuffer
+  // count=4 totalMs=22771 in the same window). Age may override a
+  // missing cushion only when nothing is actually playing, and it
+  // never overrides a hunt already in flight (two hunts at once is
+  // the flood the queue exists to prevent).
+  function prepDrainDecision(s = {}) {
+    const inflight = Number(s.inflight) || 0;
+    const cushion = !!s.cushion;
+    const playing = !!s.playing;
+    const aged = (Number(s.queuedAgeMs) || 0)
+      >= (Number(s.maxWaitMs) > 0 ? Number(s.maxWaitMs) : 4000);
+    if (inflight > 0) return "blocked-inflight";
+    if (cushion) return aged ? "aged" : "drain";
+    if (aged && !playing) return "aged";
+    return "blocked-cushion";
   }
   function climbLevel(levels, bwBps, factor = 0.8) {
     const list = Array.isArray(levels) ? levels : [];
@@ -6563,6 +6629,7 @@
     mp4TrackLangs, mp4DurationSeconds, mp4MvhdInfo, audioLangsOfTracks, audioLangCode, AUDIO_LANG_ALIASES,
     trailerEvidence,
     startBudgetEstimate, startSeedBps, climbLevel, startLevelPick,
+    pinnedStartLevel, prepDrainDecision,
     startupBudgetMs, isAutoQualityValue,
     bwSamplePush, bwSampleMedian,
     youtubeTrailerEmbedUrl, huntShouldStop, freshHuntNew, prepStuckStage,

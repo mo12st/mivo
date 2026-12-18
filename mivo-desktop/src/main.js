@@ -9966,11 +9966,34 @@ let prefetchDrainLoggedAt = 0;
 // prep of the title he is looking at: queuedPrefetch had no timestamp, so
 // one bad state parked it for the session. After PREP_QUEUE_MAX_WAIT_MS it
 // drains whatever the two guards say, and says why.
+// v1.8.85: "whatever the guards say" went too far. His 2026-12-18 log
+// shows aged drains firing every ~5s during playback with no cushion,
+// starting provider hunts that competed with the stream on a weak line
+// (rebuffer count=4 totalMs=22771 in the same window). Age now
+// overrides a missing cushion only when nothing is actually playing,
+// and never overrides a hunt already in flight
+// (ORCH.prepDrainDecision). The 5s playback timer and the readiness
+// timer keep re-checking, so a held prep drains as soon as a real
+// cushion exists or playback pauses/ends.
 const PREP_QUEUE_MAX_WAIT_MS = 4000;
+function playbackActuallyPlaying() {
+  const el = $("#player");
+  if (!el?.classList.contains("show")) return false;
+  if (playerFailState || el.classList.contains("error")) return false;
+  const v = $("#p-video");
+  return !!(v && !v.paused && !v.ended);
+}
 function drainPrefetchQueue() {
-  const aged = !!(queuedPrefetch && queuedPrefetch.queuedAt
-    && Date.now() - queuedPrefetch.queuedAt >= PREP_QUEUE_MAX_WAIT_MS);
-  if (aged) {
+  const decision = ORCH?.prepDrainDecision
+    ? ORCH.prepDrainDecision({
+        queuedAgeMs: queuedPrefetch?.queuedAt
+          ? Date.now() - queuedPrefetch.queuedAt : 0,
+        maxWaitMs: PREP_QUEUE_MAX_WAIT_MS,
+        inflight: inflightCandidates.size,
+        cushion: playbackBufferCushion(),
+        playing: playbackActuallyPlaying() })
+    : "drain";
+  if (decision === "aged" && queuedPrefetch) {
     const q = queuedPrefetch;
     queuedPrefetch = null;
     logEvent(`prep-drain reason=aged`
@@ -9980,7 +10003,7 @@ function drainPrefetchQueue() {
     prefetchCandidates(q.item, q.episode, { priority: q.priority });
     return;
   }
-  if (inflightCandidates.size) {
+  if (decision === "blocked-inflight") {
     if (Date.now() - prefetchDrainLoggedAt > 10000) {
       prefetchDrainLoggedAt = Date.now();
       const [holdKey] = inflightCandidates.keys();
@@ -9993,7 +10016,7 @@ function drainPrefetchQueue() {
     }
     return;
   }
-  if (!playbackBufferCushion()) {
+  if (decision === "blocked-cushion") {
     if (Date.now() - prefetchDrainLoggedAt > 10000) {
       prefetchDrainLoggedAt = Date.now();
       logEvent(`prep-drain-blocked reason=cushion`
@@ -14135,31 +14158,31 @@ function renderVideoPlayer(item, url, opts = {}) {
         + ` auto=${autoQ ? 1 : 0} levels=${levels.length}`);
       if (!autoQ) {
         const want = parseInt(settings.quality, 10);
-        let best = -1;
-        levels.forEach((l, i) => {
-          if (l.height && l.height <= want
-              && (best < 0 || l.height > levels[best].height
-                || (l.height === levels[best].height
-                  && (l.bitrate || 0) > (levels[best].bitrate || 0))))
-            best = i;
-        });
-        // v1.8.80: a pinned quality used to be applied with
-        // `hls.currentLevel = best`, which is an IMMEDIATE level switch:
-        // hls.js abandons whatever level it already started on, flushes,
-        // re-fetches that level's playlist and only then requests the
-        // fragment. His 1.8.78 log spent 5832ms between the manifest and
-        // the first segment on a fragment that then took 2487ms to
-        // download. Before anything is buffered the same intent is
-        // expressed with startLevel, which hls.js honours at the start of
-        // the load instead of as a mid-flight switch.
+        // v1.8.85: the pin is a ceiling, not the start level. His
+        // 2026-12-18 log pinned 1080p on a 346kbps-measured line:
+        // first fragment 1778KB, ttff 37543ms, rebuffer 22771ms.
+        // Start on the rendition the seed pays for (same rule as
+        // Auto) and cap ABR at the pinned level, so the first frame
+        // is fast and the picture still climbs to the pin when the
+        // line can carry it. v1.8.80 still holds: before anything
+        // is buffered this is startLevel, never a mid-flight switch.
+        const plan = ORCH?.pinnedStartLevel
+          ? ORCH.pinnedStartLevel(levels, want, startSeed)
+          : { pinned: -1, start: -1 };
+        const best = plan.pinned;
         const started = Number(opts.timing?.firstFragBytes) > 0
           || (hls.currentLevel >= 0 && hls.media
             && Number(hls.media.readyState) > 0);
         if (best >= 0) {
           if (started) hls.currentLevel = best;
-          else hls.startLevel = best;
+          else {
+            hls.startLevel = plan.start;
+            try { hls.autoLevelCapping = best; } catch { /* older engine */ }
+          }
         }
         logEvent(`hls-pinned want=${want} level=${best}`
+          + ` start=${plan.start}`
+          + ` seed=${Math.round(startSeed / 1000)}kbps`
           + ` mode=${started ? "switch" : "start"}`
           + ` levels=${levels.length}`);
       } else {
@@ -14882,7 +14905,12 @@ function renderVideoPlayer(item, url, opts = {}) {
     const chooseQuality = (value) => {
       settings.quality = value; saveSettings();
       if (value === "auto") {
-        if (hls) hls.currentLevel = -1;
+        if (hls) {
+          // v1.8.85: Auto also lifts the pinned ceiling, or ABR
+          // would stay capped under a pin the viewer just removed.
+          try { hls.autoLevelCapping = -1; } catch { /* older engine */ }
+          hls.currentLevel = -1;
+        }
         paintQuality(); wake(); return;
       }
       const want = parseInt(value, 10);

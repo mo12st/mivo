@@ -11,10 +11,10 @@ const css = read("src/styles.css");
 const layer = css.slice(css.indexOf("v1.8.77 Concept C detailed"));
 const pkg = JSON.parse(read("package.json"));
 
-test("version is 1.8.84 (C integrated above the 1.8.81 stack; 82/83 are stack test labels)", () => {
-  assert.equal(pkg.version, "1.8.84");
-  assert.match(read("src-tauri/Cargo.toml"), /^version = "1\.8\.84"$/m);
-  assert.match(read("src-tauri/tauri.conf.json"), /"version": "1\.8\.84"/);
+test("version is 1.8.85 (C integrated above the 1.8.81 stack; 82/83 are stack test labels)", () => {
+  assert.equal(pkg.version, "1.8.85");
+  assert.match(read("src-tauri/Cargo.toml"), /^version = "1\.8\.85"$/m);
+  assert.match(read("src-tauri/tauri.conf.json"), /"version": "1\.8\.85"/);
 });
 
 test("the C layer exists and is the last word in the stylesheet", () => {

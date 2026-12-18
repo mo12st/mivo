@@ -2369,3 +2369,24 @@ Library/profile/downloads/settings rows, framed watch plate.
 No playback/source/data logic touched; portrait 2:3 posters,
 one gem, profile top-end unchanged; no blur/glass. Visual proof
 is still Mostafa's PC screenshot — no local browser render.
+
+## Playback log fixes (v1.8.85)
+
+From Mostafa's 2026-12-18 log (ttff 37543ms cold, rebuffer
+22771ms): (1) a pinned quality is now a ceiling, not the start
+level — `ORCH.pinnedStartLevel` starts on the rendition the seed
+pays for and `autoLevelCapping` caps ABR at the pin, so pinned
+1080p on a 346kbps-measured line no longer fetches a 1778KB first
+fragment; choosing Auto lifts the ceiling. (2) `startSeedBps`
+floor is capped at the measurement itself (346kbps measured no
+longer seeds 600kbps). (3) Aged prep drains
+(`ORCH.prepDrainDecision`) no longer start provider hunts during
+live playback without a buffer cushion, and never beside a hunt
+already in flight; the playback/readiness timers re-check, so a
+held prep drains when a cushion exists or playback pauses.
+Honest limits: in that log only TopCinema returned streams
+(other providers no-results/no-links on his network, Akwam and
+TukTukCima pages with no extractable links) and its candidate was
+brand-labelled — with no cleaner candidate found there was
+nothing to switch to. First-frame/rebuffer proof is his next
+ttff log on this build.

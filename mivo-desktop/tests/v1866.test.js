@@ -90,7 +90,9 @@ test("the seed keeps a third of headroom over the measured line", () => {
   assert.equal(ORCH.startSeedBps(11000000), 4000000); // still capped
   assert.equal(ORCH.startSeedBps(3000000), 2000000);
   assert.equal(ORCH.startSeedBps(1909000), 1272667);
-  assert.equal(ORCH.startSeedBps(519000), 700000);
+  // v1.8.85: the floor no longer seeds above the measurement itself
+  // (346kbps measured seeded 600kbps in his 2026-12-18 log).
+  assert.equal(ORCH.startSeedBps(519000), 519000);
   assert.equal(ORCH.startSeedBps(50000000), 4000000);
   assert.equal(ORCH.startSeedBps(0), 0, "no measurement must fall back, not guess");
   // a weak-only pool is divided wider at the call site
@@ -118,9 +120,13 @@ test("the remembered value is a measurement, never a seed", () => {
   assert.doesNotMatch(main, /> 30 \* 24 \* 3600 \* 1000\) return 0;/);
 });
 
-test("the quarter factor never touches an explicit quality choice", () => {
+test("an explicit quality choice is a ceiling, start follows the seed", () => {
+  // v1.8.85 supersedes the old rule: pinned 1080p on a 346kbps line
+  // fetched a 1778KB first fragment (ttff 37543ms in his log). The
+  // pin caps ABR; the start level is what the seed pays for.
   const i = main.indexOf("if (!autoQ) {"); // v1.8.81: shared reading
   const branch = main.slice(i, main.indexOf("} else {", i));
-  assert.doesNotMatch(branch, /startSeedBps/);
-  assert.doesNotMatch(branch, /startSeed/);
+  assert.match(branch, /pinnedStartLevel\(levels, want, startSeed\)/);
+  assert.match(branch, /hls\.autoLevelCapping = best/);
+  assert.doesNotMatch(branch, /hls\.startLevel = best/);
 });

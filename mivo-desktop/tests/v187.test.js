@@ -46,14 +46,15 @@ test("picker is visible in bar, More menu and audio panel", () => {
 });
 
 test("auto resets ABR and in-stream pick sets the level", () => {
-  assert.match(main, /if \(value === "auto"\) \{\s+if \(hls\) hls\.currentLevel = -1;/);
+  assert.match(main, /hls\.autoLevelCapping = -1/); // v1.8.85 lifts the pin ceiling
+  assert.match(main, /hls\.currentLevel = -1;/);
   assert.match(main, /hls\.currentLevel = option\.levelIndex/);
   assert.match(main, /switchTo\(best, \{ manual: true \}\)/);
 });
 
 test("version is 1.8.64 everywhere", () => {
-  assert.strictEqual(JSON.parse(read("package.json")).version, "1.8.84");
+  assert.strictEqual(JSON.parse(read("package.json")).version, "1.8.85");
   assert.strictEqual(
-    JSON.parse(read("src-tauri/tauri.conf.json")).version, "1.8.84");
-  assert.match(read("src-tauri/Cargo.toml"), /^version = "1\.8.84"$/m);
+    JSON.parse(read("src-tauri/tauri.conf.json")).version, "1.8.85");
+  assert.match(read("src-tauri/Cargo.toml"), /^version = "1\.8.85"$/m);
 });
