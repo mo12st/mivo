@@ -12,10 +12,10 @@ const read = (p) => fs.readFileSync(path.join(root, p), "utf8").replace(/\r\n/g,
 const main = read("src/main.js");
 const css = read("src/styles.css");
 
-test("version is 1.8.61 everywhere", () => {
-  assert.equal(JSON.parse(read("package.json")).version, "1.8.61");
-  assert.ok(read("src-tauri/Cargo.toml").includes('version = "1.8.61"'));
-  assert.equal(JSON.parse(read("src-tauri/tauri.conf.json")).version, "1.8.61");
+test("version is 1.8.60 everywhere", () => {
+  assert.equal(JSON.parse(read("package.json")).version, "1.8.60");
+  assert.ok(read("src-tauri/Cargo.toml").includes('version = "1.8.60"'));
+  assert.equal(JSON.parse(read("src-tauri/tauri.conf.json")).version, "1.8.60");
 });
 
 test("classics ask AniList by start date, not seasonYear_lesser", () => {

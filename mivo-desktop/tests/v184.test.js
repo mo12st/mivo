@@ -125,9 +125,9 @@ test("wiring: failover, consent state, rust proxy classification", () => {
   assert.match(rust, /stream-classification category=/);
 });
 
-test("version is 1.8.61 everywhere", () => {
-  assert.strictEqual(JSON.parse(read("package.json")).version, "1.8.61");
-  assert.match(read("src-tauri/Cargo.toml"), /version = "1\.8.61"/);
+test("version is 1.8.60 everywhere", () => {
+  assert.strictEqual(JSON.parse(read("package.json")).version, "1.8.60");
+  assert.match(read("src-tauri/Cargo.toml"), /version = "1\.8.60"/);
   assert.strictEqual(
-    JSON.parse(read("src-tauri/tauri.conf.json")).version, "1.8.61");
+    JSON.parse(read("src-tauri/tauri.conf.json")).version, "1.8.60");
 });
