@@ -114,6 +114,6 @@ test("every new panel string exists in both languages", () => {
   }
 });
 
-test("orchestrator exports the v1.8.62 helpers", () => {
+test("orchestrator exports the v1.8.63 helpers", () => {
   assert.equal(typeof O.dubQueries, "function");
 });
