@@ -23,11 +23,11 @@ const make = (over = {}) => R.createRanking({
 });
 const ids = (list) => list.map((c) => c.id);
 
-test("cleanliness evidence: verdict, words, soft tracks, unknown", () => {
+test("cleanliness evidence: verdict, words, soft tracks unknown", () => {
   assert.equal(R.cleanlinessOf({ cleanliness: "dirty" }), "dirty");
   assert.equal(R.cleanlinessOf({ label: "1080p hardsub" }), "dirty");
   assert.equal(R.cleanlinessOf({ label: "ترجمة محروقة" }), "dirty");
-  assert.equal(R.cleanlinessOf({ label: "720p", subtitles: [{ lang: "ar" }] }), "clean");
+  assert.equal(R.cleanlinessOf({ label: "720p", subtitles: [{ lang: "ar" }] }), "unknown"); // soft tracks prove no logo absence
   assert.equal(R.cleanlinessOf({ label: "720p" }), "unknown");
   // Frame-proven dirty variant only: AnimeGG sub, not its dub.
   assert.equal(R.cleanlinessOf({ source: "AnimeGG", label: "sub 480p" }), "dirty");
@@ -38,7 +38,7 @@ test("a clean slower source beats a dirty faster/higher one", () => {
   const out = make().rankCandidates([
     { id: "dirty1080", q: 1080, cleanliness: "dirty", order: 0 },
     { id: "unknown720", q: 720, order: 1 },
-    { id: "clean480", q: 480, subtitles: [{ lang: "en" }], order: 2 },
+    { id: "clean480", q: 480, label: "480p clean", order: 2 },
   ], "", null, "");
   assert.deepEqual(ids(out), ["clean480", "unknown720", "dirty1080"]);
 });
@@ -128,7 +128,7 @@ test("selection to first bytes stays under the 3s ceiling", async () => {
     const ranked = make().rankCandidates([
       { id: "dirty", q: 1080, cleanliness: "dirty",
         url: `http://127.0.0.1:${port}/dirty.mp4` },
-      { id: "clean", q: 720, subtitles: [{ lang: "ar" }],
+      { id: "clean", q: 720, label: "720p clean",
         url: `http://127.0.0.1:${port}/clean.mp4` },
     ], "", null, "");
     assert.equal(ranked[0].id, "clean");

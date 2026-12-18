@@ -29,13 +29,16 @@
   const FIRST_FRAME_CEILING_MS = 3000;
   // The pre-play probe gate may spend at most what is left of the
   // ceiling after reserving time for the first frame itself. A cold
-  // hunt that already ate 2s leaves the probe 200ms (inconclusive
+  // hunt that already ate the budget leaves the probe 0ms (inconclusive
   // proceeds, as before); an instant cached Play keeps the full
   // 1.5s gate that rejects HTML/JSON endpoints before the player.
   function probeBudgetMs(elapsedMs, ceilingMs = FIRST_FRAME_CEILING_MS) {
     const elapsed = Math.max(0, Number(elapsedMs) || 0);
     const reserve = 900;
-    return Math.max(200, Math.min(1500, ceilingMs - reserve - elapsed));
+    // No floor: past the ceiling the gate spends nothing and the
+    // candidate proceeds inconclusive. A minimum here would force
+    // probing after the deadline the rule sets.
+    return Math.max(0, Math.min(1500, ceilingMs - reserve - elapsed));
   }
   function firstFrameVerdict(clickAt, firstFrameAt,
       ceilingMs = FIRST_FRAME_CEILING_MS) {
@@ -135,6 +138,24 @@
         + (Number(h?.downloads) || 0);
     };
     return [...(hits || [])].sort((a, b) => score(b) - score(a));
+  }
+  // Merge hits from EVERY subtitle service that answered, not the
+  // first service with a non-empty list: a track that exists only
+  // on the second service is still a track that exists (rule 2).
+  // Deduped by download identity; two files of one language with
+  // different identities both stay.
+  function mergeSubHits(lists) {
+    const out = [], seen = new Set();
+    for (const list of lists || []) {
+      for (const hit of list || []) {
+        if (!hit || typeof hit !== "object") continue;
+        const id = hit.download_url || hit.file_id
+          || ((hit.release || hit.name || "") + "|" + (hit.source || ""));
+        if (!id || id === "|" || seen.has(String(id))) continue;
+        seen.add(String(id)); out.push(hit);
+      }
+    }
+    return out;
   }
   // Merge every subtitle source into one option list:
   //  - hitsByLang: { ar: [hit...], en: [...] } from online search
@@ -264,7 +285,7 @@
 
   return { FIRST_FRAME_CEILING_MS, probeBudgetMs, firstFrameVerdict,
     loadingPlan, backdropFor, watchPinRect, pinChanged,
-    normalizeLangCode, orderedSubHits, subtitleOptions,
+    normalizeLangCode, orderedSubHits, mergeSubHits, subtitleOptions,
     subtitleGroups, dubOptions, pickDubCandidate,
     cleanUpgradeTarget };
 });

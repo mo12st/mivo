@@ -17,7 +17,7 @@ test("inside the target, discovery carries on", () => {
 test("discovery may not eat the time a committed candidate needs for its frame", () => {
   const p = O.startDeadlinePlan({ elapsedMs: 8700, stage: "discoveryStart", haveStream: true });
   assert.equal(p.action, "commit-now");
-  assert.equal(p.why, "discovery-would-eat-the-frame");
+  assert.equal(p.why, "first-frame-ceiling"); // v1.8.87: commit inside 3s
 });
 
 test("no stream and no budget left is a give-up, not an endless hunt", () => {

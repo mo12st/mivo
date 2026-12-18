@@ -2390,3 +2390,33 @@ TukTukCima pages with no extractable links) and its candidate was
 brand-labelled — with no cleaner candidate found there was
 nothing to switch to. First-frame/rebuffer proof is his next
 ttff log on this build.
+
+## Six-rule compliance batch (v1.8.87)
+
+Strict pass over the six playback rules above v1.8.86. (1) Rule 3
+commit point moved inside the ceiling: `startDeadlinePlan` commits
+to a stream already in hand at target-reserve (1.5s), so discovery
+cannot spend the frame's reserve and commit at 8.5s as before; the
+hunt keeps filling in behind playback, and with nothing in hand the
+hunt still continues past 3s (a title must play; the ttff verdict
+says over honestly). (2) Rule 2: subtitle services (Wyzie when
+keyed, keyless legacy, OpenSubtitles when keyed) now answer in
+parallel and ALL their tracks merge via `RULES.mergeSubHits`,
+deduped by download identity — the old fallback chain stopped at
+the first non-empty service and hid tracks existing only on the
+others. (3) Rule 4: the one calm shell (still + hairline) is up
+from the press on every path, including cache/persisted/remembered
+plays whose probe gate previously ran while the title page sat
+still; a live video (seamless switch/next episode) is never
+replaced by the shell. A title with no still gets a designed
+theme gradient, never a bare black frame. Honest status, unchanged
+in kind: no rule is PASS-proven by this batch. Clean picture needs
+a mid-playback frame from Mostafa's PC, 3s needs his ttff verdict
+on his network/line (cold hunt on a weak line can still exceed it),
+subtitle completeness is bounded by services answering and an
+IMDb id resolving, dub existence is still label/HLS-track evidence
+not acoustic verification. The four-foreign-sources-only clause of
+the forwarded spec was NOT applied: Mostafa explicitly dropped
+that condition («مش شرط اربع مصادر»), and his log shows only
+TopCinema returning streams on his network, so removing the Arabic
+providers would remove playback itself.

@@ -29,7 +29,7 @@ test("rule1: clean slower beats dirty faster; dirty only if alone", () => {
   const out = ranking.rankCandidates([
     { id: "dirty", q: 1080, cleanliness: "dirty" },
     { id: "unknown", q: 720 },
-    { id: "clean", q: 480, subtitles: [{ lang: "ar" }] },
+    { id: "clean", q: 480, label: "480p clean" },
   ], "", null, "");
   assert.deepEqual(out.map((c) => c.id),
     ["clean", "unknown", "dirty"]);
@@ -117,8 +117,8 @@ test("rule3: probe budget respects the ceiling", () => {
   assert.equal(P.FIRST_FRAME_CEILING_MS, 3000);
   assert.equal(P.probeBudgetMs(0), 1500);
   assert.equal(P.probeBudgetMs(1000), 1100);
-  assert.equal(P.probeBudgetMs(2000), 200);
-  assert.equal(P.probeBudgetMs(9000), 200);
+  assert.equal(P.probeBudgetMs(2000), 100);
+  assert.equal(P.probeBudgetMs(9000), 0); // no floor past ceiling
   assert.deepEqual(P.firstFrameVerdict(1000, 3900),
     { ms: 2900, ceilingMs: 3000, ok: true });
   assert.equal(P.firstFrameVerdict(1000, 4001).ok, false);
@@ -234,7 +234,7 @@ test("rule3 measured: clean pick to first frame under 3s", async () => {
     const ranked = ranking.rankCandidates([
       { id: "dirty", q: 1080, cleanliness: "dirty",
         url: `http://127.0.0.1:${port}/dirty.mp4` },
-      { id: "clean", q: 720, subtitles: [{ lang: "ar" }],
+      { id: "clean", q: 720, label: "720p clean",
         url: `http://127.0.0.1:${port}/clean.mp4` },
     ], "", null, "");
     assert.equal(ranked[0].id, "clean");

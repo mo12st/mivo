@@ -46,7 +46,7 @@ test("each provider's time is split into search and page", () => {
 
 test("the prep queue names what it is waiting on", () => {
   const i = main.indexOf("function drainPrefetchQueue() {");
-  const fn = main.slice(i, i + 2800); // v1.8.85 decision wiring
+  const fn = main.slice(i, i + 2800); // v1.8.87 decision wiring
   assert.ok(fn.includes("prep-drain-blocked reason=inflight"), fn);
   assert.ok(fn.includes("prep-drain-blocked reason=cushion"), fn);
   assert.ok(fn.includes("prep-drain work="), fn);

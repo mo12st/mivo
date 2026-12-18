@@ -79,9 +79,10 @@
     if (DIRTY_WORDS.test(text)) return "dirty";
     const src = String(c.source || c.label || "").trim().toLowerCase();
     if (src === "animegg" && !/\bdub\b|مدبلج/i.test(text)) return "dirty";
-    const tracks = c.subtitles || c.subtitleTracks;
-    if (Array.isArray(tracks) && tracks.length) return "clean";
-    if (c.softSubs || CLEAN_WORDS.test(text)) return "clean";
+    // Soft subtitle tracks prove nothing about a burned logo, so
+    // they no longer read as clean; only explicit clean wording or
+    // a real verdict does. Unknown stays unknown.
+    if (CLEAN_WORDS.test(text)) return "clean";
     return "unknown";
   }
   const cleanRank = (c) =>

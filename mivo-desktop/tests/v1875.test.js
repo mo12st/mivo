@@ -91,7 +91,7 @@ test("leaving watch mode puts the player back in the document", () => {
 // ---------- one calm loading shape (v1.8.75) ----------
 // His report: two loadings, and a dozen messages saying it is loading or
 // fetching sources. What he gets instead: the film's own still, one
-// hairline that creeps once and holds, one line only after three seconds,
+// hairline that creeps once and holds, one line only after eight seconds,
 // and the video cutting in on its first rendered frame. No spinner, no
 // indeterminate bar, no counters, no numbers, no switching toast.
 
@@ -111,8 +111,8 @@ test("the player has no spinner and no indeterminate bar anywhere", () => {
     "the loading overlay class is back");
 });
 
-test("the wait says nothing before three seconds, then one line", () => {
-  assert.match(main, /\(Number\(ms\) \|\| 0\) > 3000 && note\.hidden/);
+test("the wait says nothing before eight seconds, then one line", () => {
+  assert.match(main, /RULES\.loadingPlan\(ms\)\.showNote/);
   assert.match(main, /note\.textContent = t\("playerStillStarting"\)/);
   // One line, no numbers: no seconds, no source count, no percentage.
   const wait = main.slice(main.indexOf("const onProgress = (ms) =>"),
@@ -142,7 +142,7 @@ test("the video cuts in on its first frame instead of fading", () => {
 });
 
 test("the still is the film's own art, wide first", () => {
-  assert.match(main, /const playerStill = \(item\) => item\?\.backdrop_url \|\| item\?\.poster/);
+  assert.match(main, /const playerStill = \(item\) => RULES\?\.backdropFor/);
   assert.match(main, /el\.innerHTML = playerShellHtml\(item, episode\)/);
   assert.match(main, /el\.innerHTML = `<div class="pl-start"/);
 });

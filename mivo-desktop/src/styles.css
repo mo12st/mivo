@@ -439,7 +439,7 @@ input[type=range]{accent-color:var(--red);width:180px}
    narrates the machinery: no spinner, no bar, no counters, no numbers.
    The video cuts in on its first rendered frame; the still and the
    hairline step aside. A failure keeps the still and says one line. */
-.pl-start{position:absolute;inset:0;background-size:cover;background-position:center;opacity:.92;pointer-events:none;transition:opacity .4s ease}
+.pl-start{position:absolute;inset:0;background-color:var(--bg2);background-image:radial-gradient(ellipse at 50% 38%,var(--elev) 0%,var(--bg2) 55%,var(--bg) 100%);background-size:cover;background-position:center;opacity:.92;pointer-events:none;transition:opacity .4s ease}
 .pl.warming .pl-start{opacity:.92}
 .pl:not(.warming) .pl-start{opacity:0}
 .pl-scrim{position:absolute;inset:0;pointer-events:none;background:radial-gradient(ellipse at 50% 42%,rgba(0,0,0,.10) 0%,rgba(0,0,0,.42) 72%,rgba(0,0,0,.62) 100%)}

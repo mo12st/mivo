@@ -46,7 +46,7 @@ test("a pinned quality starts on its level instead of switching to it", () => {
   const fn = main.slice(i - 1200, i + 300);
   assert.match(fn, /const started = Number\(opts\.timing\?\.firstFragBytes\) > 0/);
   assert.match(fn, /if \(started\) hls\.currentLevel = best;/);
-  assert.doesNotMatch(fn, /else hls\.startLevel = best;/); // v1.8.85 pin is a ceiling
+  assert.doesNotMatch(fn, /else hls\.startLevel = best;/); // v1.8.87 pin is a ceiling
   assert.match(main, /hls\.startLevel = plan\.start;/);
   assert.match(fn, /mode=\$\{started \? "switch" : "start"\}/);
 });

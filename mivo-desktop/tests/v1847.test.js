@@ -157,6 +157,6 @@ test("the wait reads as the player starting, not as a search", () => {
   assert.match(css, /\.pl-note\{/);
   assert.ok(i18n.STR.en.playerStillStarting);
   assert.ok(i18n.STR.ar.playerStillStarting);
-  // Only a wait past three seconds says anything at all.
-  assert.match(main, /\(Number\(ms\) \|\| 0\) > 3000 && note\.hidden/);
+  // Only a wait past eight seconds says anything at all.
+  assert.match(main, /RULES\.loadingPlan\(ms\)\.showNote/);
 });

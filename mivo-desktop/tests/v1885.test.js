@@ -1,4 +1,4 @@
-// v1.8.85: fixes from Mostafa's 2026-12-18 playback log.
+// v1.8.87: fixes from Mostafa's 2026-12-18 playback log.
 // ttff total=37543ms, first fragment 1778KB at a pinned 1080p on a
 // 346kbps-measured line, rebuffer count=4 totalMs=22771, and aged
 // prep drains starting provider hunts during playback. These tests
@@ -20,10 +20,10 @@ const LEVELS = [
   { height: 1080, bitrate: 1319000 },
 ];
 
-test("version is 1.8.85 everywhere", () => {
-  assert.equal(JSON.parse(read("package.json")).version, "1.8.85");
-  assert.match(read("src-tauri/Cargo.toml"), /^version = "1\.8\.85"$/m);
-  assert.match(read("src-tauri/tauri.conf.json"), /"version": "1\.8\.85"/);
+test("version is 1.8.87 everywhere", () => {
+  assert.equal(JSON.parse(read("package.json")).version, "1.8.87");
+  assert.match(read("src-tauri/Cargo.toml"), /^version = "1\.8\.87"$/m);
+  assert.match(read("src-tauri/tauri.conf.json"), /"version": "1\.8\.87"/);
 });
 
 test("seed never exceeds the measurement (346kbps log line)", () => {

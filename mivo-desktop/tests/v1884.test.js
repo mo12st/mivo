@@ -1,4 +1,4 @@
-// v1.8.85 integration: detailed Concept C + the six playback rules
+// v1.8.87 integration: detailed Concept C + the six playback rules
 // rebased above the 1.8.81 player stack on main. 1.8.82/1.8.83 are
 // labels already used by stack tests (v1882/v1883), so the release
 // number sits above them. This file pins that BOTH workstreams and
@@ -14,10 +14,10 @@ const main = read("src/main.js");
 const css = read("src/styles.css");
 const ranking = read("src/ranking.js");
 
-test("version is 1.8.85 everywhere", () => {
-  assert.equal(JSON.parse(read("package.json")).version, "1.8.85");
-  assert.match(read("src-tauri/Cargo.toml"), /^version = "1\.8\.85"$/m);
-  assert.match(read("src-tauri/tauri.conf.json"), /"version": "1\.8\.85"/);
+test("version is 1.8.87 everywhere", () => {
+  assert.equal(JSON.parse(read("package.json")).version, "1.8.87");
+  assert.match(read("src-tauri/Cargo.toml"), /^version = "1\.8\.87"$/m);
+  assert.match(read("src-tauri/tauri.conf.json"), /"version": "1\.8\.87"/);
 });
 
 test("Concept C layer is present and after the subtitle-group rules", () => {

@@ -90,7 +90,7 @@ test("the seed keeps a third of headroom over the measured line", () => {
   assert.equal(ORCH.startSeedBps(11000000), 4000000); // still capped
   assert.equal(ORCH.startSeedBps(3000000), 2000000);
   assert.equal(ORCH.startSeedBps(1909000), 1272667);
-  // v1.8.85: the floor no longer seeds above the measurement itself
+  // v1.8.87: the floor no longer seeds above the measurement itself
   // (346kbps measured seeded 600kbps in his 2026-12-18 log).
   assert.equal(ORCH.startSeedBps(519000), 519000);
   assert.equal(ORCH.startSeedBps(50000000), 4000000);
@@ -121,7 +121,7 @@ test("the remembered value is a measurement, never a seed", () => {
 });
 
 test("an explicit quality choice is a ceiling, start follows the seed", () => {
-  // v1.8.85 supersedes the old rule: pinned 1080p on a 346kbps line
+  // v1.8.87 supersedes the old rule: pinned 1080p on a 346kbps line
   // fetched a 1778KB first fragment (ttff 37543ms in his log). The
   // pin caps ABR; the start level is what the seed pays for.
   const i = main.indexOf("if (!autoQ) {"); // v1.8.81: shared reading

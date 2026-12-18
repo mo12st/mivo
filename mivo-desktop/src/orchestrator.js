@@ -6247,6 +6247,17 @@
         why: "over-ceiling-but-hunting", budgetMs: 0, overTarget: true };
       return { action: "give-up", why: "ceiling-reached", budgetMs: 0, overTarget };
     }
+    // v1.8.87 strict ceiling: with a stream already in hand,
+    // discovery may not spend the frame's reserve inside the 3s
+    // target either. Commit at target-reserve so manifest + first
+    // segment + decode still fit under the ceiling; the hunt keeps
+    // filling in behind playback (late clean upgrade included).
+    // No stream in hand: nothing to commit, hunt continues - a
+    // title must still play even when 3s is physically impossible
+    // on a cold hunt, and the ttff verdict says over, honestly.
+    if (!committed && haveStream && elapsed >= target - reserve)
+      return { action: "commit-now", why: "first-frame-ceiling",
+        budgetMs: Math.max(0, target - elapsed), overTarget };
     // Discovery may not eat the time a committed candidate needs.
     if (!committed && left <= reserve) {
       if (haveStream) return { action: "commit-now", why: "discovery-would-eat-the-frame",

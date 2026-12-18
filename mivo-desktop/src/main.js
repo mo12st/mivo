@@ -98,7 +98,11 @@ function finishPlayTiming(timing) {
     providerHost: timing.providerHost || "",
     rebuffers: timing.rebuffers || 0,
     rebufferMs: Math.round(timing.rebufferMs || 0), at: Date.now() };
-  phaseLog(`ttff total=${r.total}ms source=${lastTtff.source} `
+  const verdict = RULES?.firstFrameVerdict
+    ? RULES.firstFrameVerdict(0, r.total) : null;
+  phaseLog(`ttff total=${r.total}ms`
+    + (verdict ? ` ceiling=${verdict.ceilingMs} verdict=${verdict.ok ? "ok" : "over"}` : "")
+    + ` source=${lastTtff.source} `
     + `cache=${lastTtff.cacheState} host=${lastTtff.providerHost || "-"} `
     + (lastTtff.bwEstimate ? `bw=${Math.round(lastTtff.bwEstimate / 1000)}kbps ` : "")
     + (lastTtff.firstFragBytes
@@ -8856,6 +8860,17 @@ const cleanlinessOfCand = (c) => {
   const mem = cleanlinessMemory();
   const verdict = mem[cleanlinessKey(c)];
   if (verdict === "clean" || verdict === "dirty") return verdict;
+  // Pixel evidence counts here too, not only in ranking demotion:
+  // a frame-proven branded or hardsubbed stream is dirty for the
+  // dub panel, the clean upgrade and the dirty-button alike.
+  try {
+    if (typeof brandSignalOf === "function"
+        && brandSignalOf(c).branded) return "dirty";
+    if (ORCH?.streamIdentity) {
+      const rec = hardsubMemory().streams?.[ORCH.streamIdentity(c)];
+      if (rec && rec.verdict === "hardsubbed") return "dirty";
+    }
+  } catch { /* evidence is best-effort */ }
   return window.MivoRanking?.cleanlinessOf
     ? window.MivoRanking.cleanlinessOf(c) : "unknown";
 };
@@ -10392,21 +10407,22 @@ function discoverSubtitles(item, episode, onUpdate, opts = {}) {
           // language with no hit, never an error to explain.
           const subArgs = { imdbId: subImdbId, season: episode?.season ?? null,
             episode: episode?.episode ?? null, language: lang };
-          let subs = [];
-          if (settings.wyzieKey) {
-            subs = await invoke("search_subtitles_wyzie",
+          // v1.8.87: every configured service answers in parallel
+          // and ALL their tracks merge - the old fallback chain
+          // stopped at the first non-empty service, hiding tracks
+          // that existed only on the others (rule 2).
+          const jobs = [];
+          if (settings.wyzieKey)
+            jobs.push(invoke("search_subtitles_wyzie",
               { apiKey: settings.wyzieKey, ...subArgs })
-              .catch((err) => { entry.wyzieError = String(err); return []; });
-            if (subs?.length) entry.wyzieError = null;
-          }
-          if (!subs?.length)
-            subs = await invoke("search_subtitles_free", subArgs).catch(() => []);
-          if (!subs?.length && settings.osApiKey)
-            subs = await invoke("search_subtitles", {
-              apiKey: settings.osApiKey,
-              season: episode?.season ?? null,
-              episode: episode?.episode ?? null, language: lang,
-            }).catch(() => []);
+              .catch((err) => { entry.wyzieError = String(err); return []; }));
+          jobs.push(invoke("search_subtitles_free", subArgs).catch(() => []));
+          if (settings.osApiKey)
+            jobs.push(invoke("search_subtitles", { apiKey: settings.osApiKey, ...subArgs }).catch(() => []));
+          const lists = await Promise.all(jobs);
+          if (lists.some((l) => l?.length)) entry.wyzieError = null;
+          const subs = RULES?.mergeSubHits
+            ? RULES.mergeSubHits(lists) : lists.flat();
           // Legacy episode search can return a wrong title; only
           // count hits whose release plausibly matches.
           entry.hits[lang] = episode
@@ -10488,7 +10504,10 @@ function readinessInner(item, episode) {
   // candidates: found dubs are named, "only original" is claimed
   // only after the hunt finished, and while it runs it says
   // checking — never a dub that was not actually found.
-  const dubKinds = sum.audio.filter((a) => a.kind !== "original");
+  // Through availableAudio, so a proven-dirty dub is never
+  // advertised here while hidden in the player panel.
+  const dubKinds = availableAudio(cands)
+    .filter((a) => a.kind !== "original");
   const dubTxt = dubKinds.length
     ? `<span class="ready-chip dub-on">${esc(t("dubbingLabel"))}: ${dubKinds
         .map((a) => esc(langShort(a.kind))).join(" · ")} ✓</span>`
@@ -11816,8 +11835,10 @@ function syncWatchRect() {
   if (playerMode !== "watch") return;
   const el = $("#player"), slot = $("#watch-slot");
   if (!el || !slot) return;
+  // No-op when already owned and clear: the every-frame loop must
+  // not churn style invalidation on a Core 2 Duo.
   for (const p of ["left", "top", "width", "height", "right", "bottom", "clipPath"])
-    el.style[p] = "";
+    if (el.style[p]) el.style[p] = "";
   if (el.parentElement !== slot) slot.appendChild(el);
 }
 // Rule 5, integrated: the backdrop layer lives inside the player
@@ -12049,6 +12070,16 @@ async function autoPlay(item, episode = null, opts = {}) {
   abandonBackgroundHunts(item.id, workKey(item, episode));
   const mode = resolveOpenMode(opts);
   nowPlaying = { item, episode };
+  // v1.8.87 rule 4 on EVERY path: the one calm shell (still +
+  // hairline) is up from the press, including cache/persisted/
+  // remembered plays whose probe gate runs before the player
+  // opens. Before this, those paths sat on the title page during
+  // the gate, then a player appeared - two experiences, and the
+  // first one looked like nothing happened.
+  if (!$("#p-video")) {
+    if (playerCleanup) { playerCleanup(); playerCleanup = null; }
+    warmShell(item, episode, mode);
+  }
   const cached = candidateCache.get(workKey(item, episode));
   const inflight = inflightCandidates.get(workKey(item, episode));
   const live = !cached?.candidates?.length && inflight?.run?.liveCandidates
@@ -12166,7 +12197,9 @@ async function autoPlay(item, episode = null, opts = {}) {
     // not a progress report. Nothing here counts anything.
     warmTo(0.06 + (Number(ms) || 0) / 12000);
     const note = $("#find-note");
-    if (note && (Number(ms) || 0) > 3000 && note.hidden) {
+    const showNote = RULES?.loadingPlan
+      ? RULES.loadingPlan(ms).showNote : (Number(ms) || 0) > 8000;
+    if (note && showNote && note.hidden) {
       note.textContent = t("playerStillStarting");
       note.hidden = false;
     }
@@ -12674,6 +12707,11 @@ function playCandidate(idx, extra = {}) {
       ? performance.now() - ctx.timing.clickAt : 0;
     const probeMs = RULES?.probeBudgetMs
       ? RULES.probeBudgetMs(elapsed) : 1500;
+    if (probeMs <= 0) {
+      // Ceiling already spent: no probe, proceed inconclusive.
+      playCandidate(idx, { ...extra, probePassed: true });
+      return;
+    }
     withTimeout(invoke("probe_stream_size", {
       url: gateCand.rawUrl || gateCand.url,
       referer: gateCand.referer || null,
@@ -13077,8 +13115,10 @@ function startWarm() {
 }
 // The film's own still: wide art first, then the poster. Never a black
 // frame while something is on its way.
-const playerStill = (item) => item?.backdrop_url || item?.poster_url
-  || item?.poster || item?.background || item?.artwork || "";
+const playerStill = (item) => RULES?.backdropFor
+  ? RULES.backdropFor(item)
+  : item?.backdrop_url || item?.poster_url
+    || item?.poster || item?.background || item?.artwork || "";
 function playerShellHtml(item, episode) {
   const still = playerStill(item);
   return `<div class="pl-start"${still
@@ -13405,12 +13445,12 @@ function renderVideoPlayer(item, url, opts = {}) {
   // picture is on its way the still and the hairline are already up; a
   // rebuffer mid-playback keeps the last frame and says nothing. The
   // hairline is never reset here - a switch continues from where it was.
-  // One line, only if the wait passes three seconds, and never a number.
+  // One line, only if the wait passes eight seconds, and never a number.
   let noteTimer = setTimeout(() => {
     if (revealed) return;
     const n = $("#find-note");
     if (n && n.hidden) { n.textContent = t("playerStillStarting"); n.hidden = false; }
-  }, 3000);
+  }, 8000);
   let loadNoteTimer = noteTimer;
   const setState = (s) => {
     clearTimeout(loadTimer);
@@ -13574,8 +13614,15 @@ function renderVideoPlayer(item, url, opts = {}) {
       const deadline = Date.now() + 180000;
       const check = () => {
         if (!document.body.contains(video) || Date.now() > deadline) return;
+        const cur = playCtx.candidates[playCtx.idx];
+        const cleanRankOf = (c) => cleanlinessOfCand(c) === "clean" ? 2
+          : cleanlinessOfCand(c) === "dirty" ? 0 : 1;
         const idx = playCtx.candidates.findIndex((c, i) =>
-          i !== playCtx.idx && c.kind === "direct" && effQ(c) >= Math.max(720, floor + 240));
+          i !== playCtx.idx && c.kind === "direct"
+          && effQ(c) >= Math.max(720, floor + 240)
+          // Never trade cleanliness or audio for pixels.
+          && audioKind(c) === audioKind(cur)
+          && cleanRankOf(c) >= cleanRankOf(cur));
         if (idx >= 0) {
               switchTo(idx, { qualityUpgraded: true });
           return;
@@ -13798,11 +13845,21 @@ function renderVideoPlayer(item, url, opts = {}) {
         opts.hardsubAuditStop = startHardsubAudit(video,
           opts.candidates?.[opts.candIdx], {
             onHardsubbed: () => {
-              // One quiet line, its own wording: a different fact from
-              // the site's mark.
               if (!opts.hardsubNoticeShown) {
                 opts.hardsubNoticeShown = true;
                 toast(t("hardsubNotice"), "info");
+              }
+              // Burned subtitles are dirty by rule: switch to a
+              // same-audio candidate that is not proven dirty.
+              const cand = opts.candidates?.[opts.candIdx];
+              const list = playCtx?.candidates || [];
+              const idx = list.findIndex((c) =>
+                c !== cand && c.url !== cand?.url && !c.failureCategory
+                && audioKind(c) === audioKind(cand || {})
+                && cleanlinessOfCand(c) !== "dirty");
+              if (idx >= 0) {
+                logEvent(`hardsub-audit switching-to-clean index=${idx}`);
+                playCandidate(idx, {});
               }
             },
           });
@@ -13817,8 +13874,10 @@ function renderVideoPlayer(item, url, opts = {}) {
               const cleanIdx = list.findIndex((c) =>
                 c !== cand && c.url !== cand.url
                 && !brandSignalOf(c).branded
-                && !c.failureCategory);
-              if (cleanIdx > 0) {
+                && !c.failureCategory
+                && audioKind(c) === audioKind(cand)
+                && cleanlinessOfCand(c) !== "dirty");
+              if (cleanIdx >= 0) {
                 logEvent(`brand-audit switching-to-clean index=${cleanIdx}`);
                 playCandidate(cleanIdx, {});
               }

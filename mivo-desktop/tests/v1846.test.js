@@ -48,13 +48,14 @@ test("Wyzie is asked first, then the keyless REST, then OpenSubtitles v1", () =>
   const v1 = at('invoke("search_subtitles", {');
   assert.ok(wyzie > 0 && free > wyzie && v1 > free,
     "order must be wyzie -> free -> opensubtitles v1");
-  // And the later two only run when the earlier one found nothing.
-  assert.match(main, /if \(!subs\?\.length\)\n\s+subs = await invoke\("search_subtitles_free"/);
-  assert.match(main, /if \(!subs\?\.length && settings\.osApiKey\)/);
+  // v1.8.87: all services answer in parallel and every track
+  // merges - the fallback chain hid tracks on later services.
+  assert.ok(main.includes("const lists = await Promise.all(jobs);"));
+  assert.ok(main.includes("RULES.mergeSubHits(lists)"));
 });
 
 test("a search is only made when the user has a key", () => {
-  assert.match(main, /if \(settings\.wyzieKey\) \{\n\s+subs = await invoke\("search_subtitles_wyzie"/);
+  assert.match(main, /if \(settings\.wyzieKey\)\n\s+jobs\.push\(invoke\("search_subtitles_wyzie"/);
 });
 
 // ---------- the row says where it came from ----------
