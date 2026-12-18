@@ -12829,8 +12829,9 @@ function renderVideoPlayer(item, url, opts = {}) {
         // 1080p with a 519kbps measurement - "بيتاخر". Start on the
         // rendition the seed actually pays for, and only fall back to
         // the lowest when the seed supports none of them.
-        const cap = ORCH?.climbLevel ? ORCH.climbLevel(levels, startSeed) : -1;
-        const pick = cap >= 0 ? cap : (levels.length ? 0 : -1);
+        const pick = ORCH?.startLevelPick
+          ? ORCH.startLevelPick(levels, startSeed)
+          : (levels.length ? 0 : -1);
         if (pick >= 0) {
           hls.startLevel = pick;
           hls.nextLevel = pick;

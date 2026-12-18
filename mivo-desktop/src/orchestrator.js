@@ -5136,6 +5136,16 @@
     });
     return best;
   }
+  // v1.8.66: which rendition auto mode starts on. The highest one the
+  // seed can pay for at the ABR safety factor, else the lowest rendition
+  // rather than the top: his 1080p start on a 519kbps line is what this
+  // exists to prevent. Pure so it can be tested without a player.
+  function startLevelPick(levels, seedBps, factor = 0.8) {
+    const list = Array.isArray(levels) ? levels : [];
+    if (!list.length) return -1;
+    const pick = climbLevel(list, seedBps, factor);
+    return pick >= 0 ? pick : 0;
+  }
   // ---------- plugin site recovery (v1.8.4x) ----------
   // A .cs3 plugin is a zip of Android DEX. The site a plugin talks to
   // is a string literal inside that DEX, so the desktop can learn where
@@ -5438,7 +5448,7 @@
     providerSpeedClass, planProviderOrder, hlsFragmentTimeoutMs,
     mp4TrackLangs, mp4DurationSeconds, audioLangsOfTracks, audioLangCode, AUDIO_LANG_ALIASES,
     trailerEvidence,
-    startBudgetEstimate, climbLevel,
+    startBudgetEstimate, climbLevel, startLevelPick,
     youtubeTrailerEmbedUrl, huntShouldStop, freshHuntNew, prepStuckStage,
     tvTypesMatchTitle, tvmazeSearchTitles, pickTvmazeSeason,
     sideStoryItems, ageFromDates, sanitizeCharacterAge,
