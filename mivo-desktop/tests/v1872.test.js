@@ -90,9 +90,11 @@ test("the estimate is never stored as a measurement", () => {
 
 test("the store keeps samples and names itself in the log", () => {
   assert.match(main, /const BW_KEY = "mivo\.bw\.v1";/);
-  assert.match(main, /ORCH\.bwSamplePush\(bwSampleList\(\), v, Date\.now\(\)/);
-  assert.match(main, /logEvent\(`bw-store bps=\$\{v\} src=\$\{src\} n=\$\{list\.length\}`\)/);
-  assert.match(main, /logEvent\(`bw-read bps=\$\{med\} n=\$\{list\.length\}`/);
+  // v1.8.78 supersedes the shape: the push feeds the in-memory list,
+  // which a failover can still read, and localStorage is written after it.
+  assert.match(main, /bwMemorySamples = ORCH\?\.bwSamplePush/);
+  assert.match(main, /logEvent\(`bw-store bps=\$\{v\} src=\$\{src\}/);
+  assert.match(main, /logEvent\(`bw-read bps=\$\{med\} n=\$\{raw\.length\}`/);
   // a legacy {bps, at} record still reads back as one sample
   assert.match(main, /\{ bps: Number\(v\.bps\), at: Number\(v\.at\) \|\| 0 \}/);
 });

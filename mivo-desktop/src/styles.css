@@ -430,17 +430,31 @@ input[type=range]{accent-color:var(--red);width:180px}
 .subl{position:absolute;bottom:130px;left:50%;transform:translateX(-50%);max-width:70%;text-align:center;padding:4px 14px;border-radius:6px;font-weight:600;line-height:1.35;pointer-events:none;transition:bottom .25s}
 .pl.idle.on .subl{bottom:56px}
 .ov{position:absolute;inset:0;display:none;place-items:center;text-align:center;background:rgba(8,8,10,.72)}
-.pl.loading .ov.l,.pl.error .ov.e{display:grid}
+.pl.error .ov.e{display:grid}
 .ov .in{display:flex;flex-direction:column;align-items:center;gap:14px;max-width:420px;padding:20px}
 .ov h3{margin:6px 0 0;font-size:20px}.ov p{margin:0;color:#b8b4b5}
-.spin{width:58px;height:58px;border-radius:50%;border:3px solid rgba(255,255,255,.12);border-top-color:var(--red);animation:spin .9s linear infinite}
-/* v1.8.47: the player opens, it does not report a search. Poster in
-   place, a hairline that creeps, and nothing that reads as "looking for
-   a server" until a genuinely long wait. */
-.pl-start{position:absolute;inset:0;background-size:cover;background-position:center;opacity:.5}
-.pl-hair{position:absolute;left:0;right:0;bottom:0;height:2px;background:rgba(255,255,255,.10);overflow:hidden}
-.pl-hair>i{display:block;height:100%;width:100%;transform:scaleX(.08);transform-origin:left;background:var(--red);transition:transform .9s linear}
-.pl-note{position:absolute;left:0;right:0;bottom:30px;margin:0;text-align:center;color:#b8b4b5;font-size:13px}
+/* v1.8.75: one calm shape from the click to the first frame, and the
+   same shape for every later wait. The still fills the frame, a single
+   hairline creeps once and never resets, and nothing on the frame
+   narrates the machinery: no spinner, no bar, no counters, no numbers.
+   The video cuts in on its first rendered frame; the still and the
+   hairline step aside. A failure keeps the still and says one line. */
+.pl-start{position:absolute;inset:0;background-size:cover;background-position:center;opacity:.92;transition:opacity .4s ease}
+.pl.warming .pl-start{opacity:.92}
+.pl:not(.warming) .pl-start{opacity:0}
+.pl-scrim{position:absolute;inset:0;pointer-events:none;background:radial-gradient(ellipse at 50% 42%,rgba(0,0,0,.10) 0%,rgba(0,0,0,.42) 72%,rgba(0,0,0,.62) 100%)}
+.pl-hair{position:absolute;left:0;right:0;bottom:0;height:2px;background:rgba(255,255,255,.10);overflow:hidden;z-index:5;opacity:0;transition:opacity .3s ease}
+.pl.warming .pl-hair{opacity:1}
+/* While the first picture is on its way the frame carries nothing to read:
+   no transport bar, no 0:00 / 0:00, no counters. */
+.pl.warming .ctl{opacity:0;pointer-events:none}
+.pl-hair>i{display:block;height:100%;width:100%;transform:scaleX(.06);transform-origin:left;background:var(--red);transition:transform 3.2s cubic-bezier(.25,.6,.35,1)}
+.pl-note{position:absolute;left:0;right:0;bottom:34px;margin:0;text-align:center;color:#cfcbcc;font-size:13px;font-weight:600;letter-spacing:.01em;z-index:6}
+/* one failure, in the same language: the still stays, one line, two
+   quiet actions. No alert icon, no alarm wording. */
+.pl-fail{position:absolute;inset:0;z-index:7;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:18px;text-align:center;padding:24px;background:rgba(8,8,10,.55)}
+.pl-fail p{margin:0;font-size:16px;font-weight:600;color:#f2eeee}
+.pl-fail-acts{display:flex;gap:10px;flex-wrap:wrap;justify-content:center}
 .pl-srcbtn{position:absolute;inset-inline-start:16px;bottom:28px;display:inline-flex;align-items:center;gap:8px;padding:8px 14px;border-radius:999px;background:rgba(20,20,24,.72);border:1px solid rgba(255,255,255,.12);color:#eee;font-size:13px;cursor:pointer}
 .pl-srcbtn:hover{background:rgba(32,32,38,.92)}
 html[data-theme-kind="light"] .pl-srcbtn{background:rgba(250,248,245,.85);color:#211d18;border-color:rgba(33,29,24,.15)}
@@ -611,7 +625,7 @@ html[data-theme-kind="light"] .pl-srcbtn{background:rgba(250,248,245,.85);color:
 /* Seamless server switching: freeze frame crossfade + hidden preload */
 .pl .freeze{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;background:#000;z-index:2;pointer-events:none;transition:opacity .45s}
 .pl .freeze.out{opacity:0}
-.pl .vid video{transition:opacity .45s}
+.pl .vid video{transition:none}
 .pl .preloadvid{position:absolute;width:2px;height:2px;opacity:0;pointer-events:none}
 .pl .ov{z-index:7}
 
@@ -788,7 +802,12 @@ body.density-compact .grp{margin-bottom:12px}
 .watch-rec .tx b{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:14px}
 .watch-rec .tx small{display:block;color:var(--muted);font-weight:600;font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 /* embedded player: same node pinned over the watch slot */
-.pl.mode-watch{inset:auto;border-radius:16px;z-index:45;box-shadow:0 24px 60px rgba(0,0,0,.5)}
+/* v1.8.75: the embedded player is a child of .watch-slot and is laid
+   out in the page, so the browser moves it in the same frame as the
+   still behind it. It used to be position:fixed and dragged after the
+   slot by a scroll handler, which left it behind whenever the main
+   thread was busy - the player and the backdrop detached on scroll. */
+.pl.mode-watch{position:absolute;inset:0;border-radius:16px;z-index:45;box-shadow:0 24px 60px rgba(0,0,0,.5)}
 .pl.mode-watch .top{display:none}
 .pl.mode-watch .top>div{min-width:0}
 .pl.mode-watch .top h4{font-size:15px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}

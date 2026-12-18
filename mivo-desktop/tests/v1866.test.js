@@ -64,7 +64,9 @@ test("the player asks for that decision and honours it", () => {
 
 test("an explicit quality pick does not go through the auto cap", () => {
   // the manual branch pins the requested height and never calls the picker
-  const i = main.indexOf('if (settings.quality !== "auto") {');
+  // v1.8.79 supersedes the literal comparison: the branch asks the shared
+  // reading, so "" and null take the auto path exactly as the label shows.
+  const i = main.indexOf("if (!autoQ) {");
   assert.ok(i > 0, "the explicit-quality branch moved");
   const branch = main.slice(i, main.indexOf("} else {", i));
   assert.doesNotMatch(branch, /startLevelPick/);
@@ -107,7 +109,7 @@ test("the remembered value is a measurement, never a seed", () => {
 });
 
 test("the quarter factor never touches an explicit quality choice", () => {
-  const i = main.indexOf('if (settings.quality !== "auto") {');
+  const i = main.indexOf("if (!autoQ) {"); // v1.8.79: shared reading
   const branch = main.slice(i, main.indexOf("} else {", i));
   assert.doesNotMatch(branch, /startSeedBps/);
   assert.doesNotMatch(branch, /startSeed/);

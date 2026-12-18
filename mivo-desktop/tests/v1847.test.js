@@ -72,7 +72,9 @@ test("the player seeds hls from the measured bandwidth and jumps once", () => {
   // Back to auto after the jump, so ABR owns the level again.
   assert.match(main, /if \(climbed\) \{ climbed = false; try \{ hls\.nextLevel = -1;/);
   // A pinned quality is the user's choice and is never overridden.
-  assert.match(main, /if \(settings\.quality === "auto" && !climbed\)/);
+  // v1.8.79 supersedes the reading: the climb is gated on the shared
+  // isAutoQuality(), so an empty stored value still counts as Auto.
+  assert.match(main, /if \(isAutoQuality\(\) && !climbed\)/);
 });
 
 test("the measured bandwidth is remembered for the next play", () => {
@@ -101,7 +103,7 @@ test("a remembered source is replayed before any hunt starts", () => {
   assert.match(main, /const rememberedCandidate = \(item, episode\) => \{/);
   assert.match(main, /const REMEMBERED_MAX_AGE = 12 \* 3600 \* 1000;/);
   const at = main.indexOf("const rememberedCand = rememberedCandidate(item, episode);");
-  const shell = main.indexOf("// v1.8.47: the player opens, it does not report a search.");
+  const shell = main.indexOf("// v1.8.75: one calm shape.");
   assert.ok(at > 0 && shell > at, "the replay must come before the cold-hunt shell");
   // It plays immediately and lets the hunt fill in behind it.
   assert.match(main, /timing\.source = "remembered";/);
@@ -127,15 +129,24 @@ test("the winner's kind and quality are stored with it", () => {
 
 // ---------- it must not look like a search ----------
 test("the cold shell has no spinner, no searching text, no counter", () => {
+  // v1.8.75: the frame is built by one helper, used by the hunt shell,
+  // the video shell and the failure - so there is only one shell to test.
   const shell = main.slice(
-    main.indexOf("// v1.8.47: the player opens, it does not report a search."),
-    main.indexOf("timing?.mark(\"discoveryStart\");\n  const hunt = invoke"));
+    main.indexOf("function playerShellHtml(item, episode)"),
+    main.indexOf("function warmShell(item, episode, mode)"));
   assert.ok(!/class="spin"/.test(shell), "spinner is back in the shell");
+  assert.ok(!/class="ldb"/.test(shell), "the indeterminate bar is back");
   assert.ok(!/t\("findingBest"\)/.test(shell), "the search line is back");
   assert.ok(!/findingProgress/.test(shell), "the counter is back");
   assert.match(shell, /class="pl-start"/);
+  assert.match(shell, /class="pl-scrim"/);
   assert.match(shell, /class="pl-hair"/);
-  assert.match(shell, /playerStillStarting/);
+  // And the wait says one thing, once, with no numbers in it.
+  const wait = main.slice(
+    main.indexOf("// v1.8.75: one calm shape."),
+    main.indexOf("timing?.mark(\"discoveryStart\");\n  const hunt = invoke"));
+  assert.match(wait, /playerStillStarting/);
+  assert.doesNotMatch(wait, /findingProgress|\$\{n\}|\$\{sec\}/);
 });
 
 test("the wait reads as the player starting, not as a search", () => {
@@ -144,6 +155,6 @@ test("the wait reads as the player starting, not as a search", () => {
   assert.match(css, /\.pl-note\{/);
   assert.ok(i18n.STR.en.playerStillStarting);
   assert.ok(i18n.STR.ar.playerStillStarting);
-  // Only a genuinely long wait says anything at all.
-  assert.match(main, /\(Number\(ms\) \|\| 0\) > 8000 && note\.hidden/);
+  // Only a wait past three seconds says anything at all.
+  assert.match(main, /\(Number\(ms\) \|\| 0\) > 3000 && note\.hidden/);
 });

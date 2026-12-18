@@ -8581,6 +8581,11 @@ function settingsSection(sec, version, platform) {
         sBtn("set-clear-cache", t("clearCache"), "btn s sm", "trash")),
       sRow(t("logs"), `${t("logsBody")} (${mivoLog.length})`,
         sBtn("set-copy-logs", t("copyLogs"), "btn s sm", "copy")),
+      // v1.8.75: on demand only. It reads what the auditor already
+      // wrote and copies it to Downloads; it never runs by itself and
+      // it touches nothing about playback.
+      sRow(t("exportEvidence"), t("exportEvidenceBody"),
+        sBtn("set-export-evidence", t("exportBtn"), "btn s sm", "download")),
     ]) + sGroup([
       sRow(t("exportSettings"), t("exportSettingsBody"), sBtn("set-export-settings", t("exportBtn"), "btn s sm", "download")),
       sRow(t("importSettings"), t("importSettingsBody"), sBtn("set-import-settings", t("importBtn"))),
@@ -8825,7 +8830,14 @@ const qNum = (c) => {
 // 480 so a known 240p stream never wins by default.
 const effQ = (c) => qNum(c) || 480;
 const isPlayable = (c) => !!c?.url && c.kind === "direct";
-const prefQ = () => settings.quality === "auto" ? 9999 : parseInt(settings.quality, 10) || 9999;
+// v1.8.79: the single reading of the quality setting. "" and null mean
+// Auto, exactly as the label has always shown; before this the start-level
+// cap compared the raw value and took the pinned path for those.
+const isAutoQuality = () => ORCH?.isAutoQualityValue
+  ? ORCH.isAutoQualityValue(settings.quality)
+  : (settings.quality === "auto" || settings.quality === null
+    || settings.quality === undefined || settings.quality === "");
+const prefQ = () => isAutoQuality() ? 9999 : parseInt(settings.quality, 10) || 9999;
 const qScore = (c) => { const q = effQ(c), cap = prefQ(); return q <= cap ? q : cap - (q - cap) / 4; };
 // What audio a found stream actually carries, from its labels.
 // Explicit dub markers only: Arabic sites mostly serve مترجم
@@ -9010,7 +9022,15 @@ const BW_KEY = "mivo.bw.v1";
 // measure keeps what it had.
 const BW_WINDOW_MS = 6 * 3600 * 1000; // a measurement is good for six hours
 const BW_MIN_SAMPLE_BYTES = 65536; // below this it is not a line sample
-const bwSampleList = () => {
+// v1.8.78: the samples live in MEMORY as well as in localStorage. His
+// 1.8.77 log had `bw-read bps=0 n=0 ageMs=-1` for the whole session -
+// nothing was ever stored, so every one of the twenty attempts seeded
+// from the 500kbps default and the failover never saw what the failed
+// attempt had measured. The memory copy survives a failover inside the
+// session even when storage does not.
+const BW_WEAK_CAP_BPS = 2000000; // a playlist transfer overstates a line
+let bwMemorySamples = [];
+const bwFromStorage = () => {
   try {
     const v = JSON.parse(localStorage.getItem(BW_KEY) || "null");
     // the <= 1.8.71 shape {bps, at} still reads back as one sample
@@ -9020,25 +9040,51 @@ const bwSampleList = () => {
       && Date.now() - (Number(s.at) || 0) <= BW_WINDOW_MS);
   } catch { return []; }
 };
-const rememberedBandwidth = () => {
-  const list = bwSampleList();
+const bwSampleList = () => {
+  const mem = bwMemorySamples.filter((s) => s && Number(s.bps) > 0
+    && Date.now() - (Number(s.at) || 0) <= BW_WINDOW_MS);
+  if (mem.length) return mem;
+  return bwFromStorage();
+};
+const bwSeedPool = (list) => {
+  // a real fragment measurement always outranks a playlist transfer
+  const strong = list.filter((s) => !s.weak);
+  if (strong.length) return strong;
+  return list.map((s) => ({ bps: Math.min(Number(s.bps) || 0, BW_WEAK_CAP_BPS),
+    at: s.at }));
+};
+const rememberedBandwidth = (opts = {}) => {
+  const raw = bwSampleList();
+  const list = bwSeedPool(raw);
   const med = ORCH?.bwSampleMedian ? ORCH.bwSampleMedian(list) : 0;
-  const newest = list.length
-    ? Math.max(...list.map((s) => Number(s.at) || 0)) : 0;
-  logEvent(`bw-read bps=${med} n=${list.length}`
-    + ` ageMs=${newest ? Date.now() - newest : -1}`);
+  const newest = raw.length
+    ? Math.max(...raw.map((s) => Number(s.at) || 0)) : 0;
+  // v1.8.78: the ranking calls this per candidate, so the line is logged
+  // only where it is evidence (the seed), not on every comparison.
+  if (opts.log)
+    logEvent(`bw-read bps=${med} n=${raw.length}`
+      + ` weak=${raw.filter((s) => s.weak).length}`
+      + ` src=${raw.length ? (bwMemorySamples.length ? "memory" : "storage") : "none"}`
+      + ` ageMs=${newest ? Date.now() - newest : -1}`);
   return med;
 };
-const rememberBandwidth = (bps, src = "measured") => {
+const rememberBandwidth = (bps, src = "measured", opts = {}) => {
   const v = Math.round(Number(bps) || 0);
   if (!(v > 0)) return;
-  const list = ORCH?.bwSamplePush
-    ? ORCH.bwSamplePush(bwSampleList(), v, Date.now(), { windowMs: BW_WINDOW_MS })
-    : bwSampleList();
+  const now = Date.now();
+  const sample = { bps: v, at: now, weak: !!opts.weak };
+  bwMemorySamples = ORCH?.bwSamplePush
+    ? ORCH.bwSamplePush(bwMemorySamples, v, now, { windowMs: BW_WINDOW_MS })
+    : bwMemorySamples.concat([sample]);
+  if (opts.weak && bwMemorySamples.length)
+    bwMemorySamples[bwMemorySamples.length - 1].weak = true;
+  let persisted = 1;
   try {
-    localStorage.setItem(BW_KEY, JSON.stringify({ v: 2, samples: list }));
-  } catch { /* quota */ }
-  logEvent(`bw-store bps=${v} src=${src} n=${list.length}`);
+    localStorage.setItem(BW_KEY,
+      JSON.stringify({ v: 2, samples: bwMemorySamples }));
+  } catch { persisted = 0; }
+  logEvent(`bw-store bps=${v} src=${src} weak=${opts.weak ? 1 : 0}`
+    + ` persisted=${persisted} n=${bwMemorySamples.length}`);
 };
 const rememberedEntry = (item, episode) => (settings.rememberSource
   ? (ORCH?.rememberedSourceEntry
@@ -9145,6 +9191,369 @@ function recordServer(c, event, ms = null, ctx = null) {
       JSON.stringify(out.memory));
   } catch { /* memory is best-effort, never blocks playback */ }
 }
+// Burned-brand memory (v1.8.74): which STREAMS carry a site's mark
+// burned into the picture. Requirement 1 is that the video is clean,
+// and it outranks quality. The model is pure (ORCH.brandSignal /
+// ORCH.recordBrandVerdict); this is only the store, keyed per stream
+// identity (host + path hash + audio kind + height), so a branded dub
+// and a clean original of the same provider never share a verdict.
+let brandMemoryCache = null;
+function brandMemory() {
+  if (brandMemoryCache) return brandMemoryCache;
+  let raw = null;
+  try { raw = store("mivo.brandMemory.v1", null); } catch { raw = null; }
+  brandMemoryCache = raw && raw.streams
+    ? raw : { v: ORCH?.BRAND_MEMORY_VERSION || 1, streams: {} };
+  return brandMemoryCache;
+}
+function saveBrandMemory(mem) {
+  brandMemoryCache = mem;
+  try { localStorage.setItem("mivo.brandMemory.v1", JSON.stringify(mem)); }
+  catch { /* memory is best-effort, never blocks playback */ }
+}
+const brandSignalOf = (c) => ORCH?.brandSignal
+  ? ORCH.brandSignal(c, brandMemory())
+  : { branded: false, strength: null, why: [] };
+function recordBrand(c, verdict, opts = {}) {
+  if (!ORCH?.recordBrandVerdict || !c) return null;
+  try {
+    const next = ORCH.recordBrandVerdict(brandMemory(), c, verdict, opts);
+    saveBrandMemory(next);
+    logEvent(`brand ${verdict} strength=${opts.strength || "label"}`
+      + ` token=${opts.token || "?"} provider=${c.source || c.label || "?"}`
+      + ` audio=${c.audioLang || "original"} q=${qNum(c) || "?"}`);
+    return next;
+  } catch { return null; }
+}
+// Burned-in subtitle memory (item 7, v1.8.77): which STREAMS have
+// subtitles baked into the picture. Keyed like the brand memory, per
+// stream identity, so a hardsubbed dub and a clean original of one
+// provider stay apart. Detection only for now: the demotion is gated
+// behind settings.hardsubDemote until the thresholds are validated on
+// real files.
+let hardsubMemoryCache = null;
+function hardsubMemory() {
+  if (hardsubMemoryCache) return hardsubMemoryCache;
+  let raw = null;
+  try { raw = store("mivo.hardsubMemory.v1", null); } catch { raw = null; }
+  hardsubMemoryCache = raw && raw.streams ? raw : { v: 1, streams: {} };
+  return hardsubMemoryCache;
+}
+function recordHardsub(candidate, verdict, evidence = {}) {
+  if (!ORCH?.streamIdentity || !candidate) return null;
+  try {
+    const mem = hardsubMemory();
+    const key = ORCH.streamIdentity(candidate);
+    const next = { ...mem, streams: { ...mem.streams,
+      [key]: { verdict, at: Date.now(), ...evidence } } };
+    hardsubMemoryCache = next;
+    localStorage.setItem("mivo.hardsubMemory.v1", JSON.stringify(next));
+    logEvent(`hardsub ${verdict} reason=${evidence.reason || "-"}`
+      + ` samples=${evidence.samples ?? "-"} watched=${evidence.watched ?? "-"}`
+      + ` offs=${evidence.offTransitions ?? "-"} costMs=${evidence.costMs ?? "-"}`
+      + ` provider=${candidate.source || candidate.label || "?"}`
+      + ` audio=${candidate.audioLang || "original"} q=${qNum(candidate) || "?"}`);
+    return next;
+  } catch { return null; }
+}
+const hardsubOf = (candidate) => {
+  // Demotion is OFF until real-file validation; the verdict is still
+  // recorded so the evidence exists either way.
+  if (!settings.hardsubDemote || !ORCH?.streamIdentity || !candidate) return null;
+  try {
+    const rec = hardsubMemory().streams?.[ORCH.streamIdentity(candidate)];
+    return rec && rec.verdict === "hardsubbed" ? rec : null;
+  } catch { return null; }
+};
+// One look at the lower band of the VIDEO ELEMENT. Never the page: our
+// subtitle cues are an HTML text layer above the element and every
+// control is DOM, so none of it is in these pixels.
+function sampleHardsubBand(video) {
+  if (!video || !video.videoWidth || video.readyState < 2) return null;
+  const w = video.videoWidth, h = video.videoHeight;
+  const box = ORCH?.hardsubBandBox ? ORCH.hardsubBandBox(w, h) : null;
+  if (!box) return null;
+  const t0 = (performance?.now?.() || Date.now());
+  const sw = 360, sh = Math.max(8, Math.round(box.h * (sw / box.w)));
+  const canvas = brandCanvas(sw, sh);
+  if (!canvas) return null;
+  let data = null;
+  try {
+    const ctx = canvas.getContext("2d", { willReadFrequently: true });
+    ctx.drawImage(video, box.x, box.y, box.w, box.h, 0, 0, sw, sh);
+    data = ctx.getImageData(0, 0, sw, sh).data;
+  } catch { return null; } // tainted: unknown, never clean
+  const luma = new Float32Array(sw * sh);
+  for (let i = 0, p = 0; i < data.length; i += 4, p++)
+    luma[p] = 0.299 * data[i] + 0.587 * data[i + 1] + 0.114 * data[i + 2];
+  const sample = ORCH?.hardsubSample ? ORCH.hardsubSample(luma, sw, sh) : null;
+  if (!sample) return null;
+  sample.cost = (performance?.now?.() || Date.now()) - t0;
+  return sample;
+}
+function startHardsubAudit(video, candidate, opts = {}) {
+  if (settings.hardsubAudit === false || !ORCH?.hardsubVerdict || !video || !candidate)
+    return () => {};
+  const samples = [];
+  let stopped = false, timer = null, totalCost = 0;
+  const t0 = Date.now();
+  const stop = () => {
+    stopped = true;
+    if (timer) clearInterval(timer);
+    timer = null;
+    brandAuditStops.delete(stop);
+  };
+  brandAuditStops.add(stop);
+  const tick = () => {
+    if (stopped || !document.body.contains(video)) return stop();
+    // Only real playback counts: a paused or seeking video is not
+    // dialogue, and sampling it would poison the cadence.
+    if (video.paused || video.seeking || video.readyState < 2) return;
+    const sample = sampleHardsubBand(video);
+    if (!sample) return stop(); // tainted or unreadable: unknown
+    totalCost += sample.cost || 0;
+    samples.push({ at: Date.now() - t0, present: sample.present,
+      ink: sample.ink, components: sample.components,
+      box: sample.box, sig: sample.sig });
+    if (samples.length > 60) samples.shift();
+    const verdict = ORCH.hardsubVerdict(samples);
+    if (verdict.verdict === "hardsubbed" || verdict.verdict === "clean") {
+      const evidence = { reason: verdict.reason, samples: verdict.samples,
+        watched: Math.round(verdict.watched || 0),
+        offTransitions: verdict.offTransitions ?? 0,
+        presentRatio: verdict.presentRatio ?? 0,
+        costMs: Math.round(totalCost) };
+      recordHardsub(candidate, verdict.verdict, evidence);
+      if (verdict.verdict === "hardsubbed") opts.onHardsubbed?.(candidate);
+      stop();
+    }
+  };
+  timer = setInterval(tick, ORCH.HARDSUB?.sampleMs || 1500);
+  return stop;
+}
+
+// Corner auditor (v1.8.74, stage B): the pixel half of the brand
+// model. Runs only after the first frame is up, never in front of it,
+// and every failure path is "unknown" - never clean, never branded.
+// Cost is bounded: four native-resolution corner crops plus one 32x18
+// downscale per sample, six samples at most, cancelled on close.
+const BRAND_AUDIT_TIMES = [600, 3000, 90000, 600000];
+let brandAuditStops = new Set();
+const brandAuditOn = () => settings.brandAudit !== false;
+// Evidence for the release pack: the crops the verdict was taken from.
+// Capped, in memory; the disk copy is written by the evidence export.
+const brandEvidenceLog = [];
+function brandEvidenceAdd(rec) {
+  try {
+    brandEvidenceLog.push(rec);
+    if (brandEvidenceLog.length > 12) brandEvidenceLog.shift();
+    window.__mivoBrandEvidence = brandEvidenceLog;
+    // The crop and its record go to <app_data>/brand-evidence/ so the
+    // release pack carries what the check saw, not a verdict object.
+    if (invoke) {
+      const name = `${new Date().toISOString().replace(/[:.]/g, "-")}`
+        + `-${rec.stream || "stream"}-${rec.audio || "original"}-${rec.height || "na"}`;
+      invoke("save_brand_evidence", { name, json: JSON.stringify(rec),
+        pngBase64: rec.crop || null }).catch(() => {});
+    }
+  } catch { /* evidence is best-effort */ }
+}
+function brandCanvas(w, h) {
+  try {
+    const c = document.createElement("canvas");
+    c.width = Math.max(1, w); c.height = Math.max(1, h);
+    return c;
+  } catch { return null; }
+}
+// One look at the picture, ONE readback. Draws the whole frame once at
+// a bounded width, reads it once, and cuts the corners out of that
+// single buffer in JS. The first version drew five canvases and read
+// five times per sample, which cost ~200ms a sample on his machine
+// (his log, 2026-12-18) - the draw and the readback, not the analysis.
+// Costs are returned separately so the next log says which part is
+// which instead of us guessing.
+const BRAND_FRAME_MAX_W = 1280;
+const BRAND_SAMPLE_ORDER = ["TL", "TR", "BL", "BR"];
+function sampleBrandFrame(video, cornerName) {
+  if (!video || !video.videoWidth || video.readyState < 2) return null;
+  const t0 = (performance?.now?.() || Date.now());
+  const vw = video.videoWidth, vh = video.videoHeight;
+  const scale = Math.min(1, BRAND_FRAME_MAX_W / vw);
+  const cw = Math.max(2, Math.round(vw * scale));
+  const ch = Math.max(2, Math.round(vh * scale));
+  const canvas = brandFrameCanvas(cw, ch);
+  if (!canvas) return null;
+  let data = null;
+  try {
+    const ctx = canvas.getContext("2d", { willReadFrequently: true });
+    ctx.drawImage(video, 0, 0, vw, vh, 0, 0, cw, ch);
+  } catch { return null; } // tainted: unknown, never clean
+  const tDraw = (performance?.now?.() || Date.now());
+  try {
+    data = canvas.getContext("2d", { willReadFrequently: true })
+      .getImageData(0, 0, cw, ch).data;
+  } catch { return null; }
+  const tRead = (performance?.now?.() || Date.now());
+  // Luma once, for everything: the band, the motion grid, the corners.
+  const luma = new Float32Array(cw * ch);
+  for (let i = 0, p = 0; i < data.length; i += 4, p++)
+    luma[p] = 0.299 * data[i] + 0.587 * data[i + 1] + 0.114 * data[i + 2];
+  const sw = 32, sh = 18;
+  const rowLuma = new Array(sh).fill(0);
+  const small = new Float32Array(sw * sh);
+  for (let y = 0; y < sh; y++) {
+    let rowSum = 0;
+    for (let x = 0; x < sw; x++) {
+      const sy = Math.min(ch - 1, Math.floor((y + 0.5) * ch / sh));
+      const sx = Math.min(cw - 1, Math.floor((x + 0.5) * cw / sw));
+      const v = luma[sy * cw + sx];
+      small[y * sw + x] = v;
+      rowSum += v;
+    }
+    rowLuma[y] = rowSum / sw;
+  }
+  const bandSmall = ORCH?.pictureBand ? ORCH.pictureBand(rowLuma) : { top: 0, bot: sh - 1 };
+  const sy2 = ch / sh;
+  const band = { top: Math.round(bandSmall.top * sy2),
+    bot: Math.round(bandSmall.bot * sy2) };
+  const boxes = ORCH?.cornerBoxes ? ORCH.cornerBoxes(cw, ch, band) : null;
+  if (!boxes) return null;
+  const box = boxes[cornerName];
+  if (!box) return null;
+  const corner = { w: box.w, h: box.h, luma: new Float32Array(box.w * box.h) };
+  for (let y = 0; y < box.h; y++) {
+    const src = (box.y + y) * cw + box.x;
+    corner.luma.set(luma.subarray(src, src + box.w), y * box.w);
+  }
+  const tAnalyse = (performance?.now?.() || Date.now());
+  return {
+    corner, small,
+    costs: { draw: Math.round(tDraw - t0), read: Math.round(tRead - tDraw),
+      analyse: Math.round(tAnalyse - tRead) },
+  };
+}
+// One canvas for the whole audit: allocating a fresh canvas per sample
+// was part of the 200ms.
+let brandFrameCanvasEl = null;
+let brandFrameCanvasSize = "";
+function brandFrameCanvas(w, h) {
+  const size = `${w}x${h}`;
+  try {
+    if (!brandFrameCanvasEl) brandFrameCanvasEl = document.createElement("canvas");
+    if (brandFrameCanvasSize !== size) {
+      brandFrameCanvasEl.width = w;
+      brandFrameCanvasEl.height = h;
+      brandFrameCanvasSize = size;
+    }
+    return brandFrameCanvasEl;
+  } catch { return null; }
+}
+// Is the player within 2s of the buffered edge? Then the segment it is
+// waiting for owns the connection and the check must not compete.
+function nearBufferEdge(video, marginSec = 2) {
+  try {
+    const t = video.currentTime;
+    const ranges = video.buffered;
+    for (let i = 0; i < ranges.length; i++) {
+      if (t >= ranges.start(i) - 0.25 && t <= ranges.end(i)) {
+        return (ranges.end(i) - t) < marginSec;
+      }
+    }
+    return true; // nothing buffered ahead: do not compete
+  } catch { return true; }
+}
+function startBrandAudit(video, candidate, opts = {}) {
+  if (!brandAuditOn() || !ORCH?.auditBrand || !video || !candidate) return () => {};
+  // One corner per tick: the same work spread out, so no single slice
+  // blocks the main thread for long enough to be seen.
+  const series = { TL: [], TR: [], BL: [], BR: [] };
+  const cost = { draw: 0, read: 0, analyse: 0, total: 0, samples: 0 };
+  let stopped = false, turn = 0, timer = null, prevSmall = null;
+  const t0 = Date.now();
+  const stop = () => {
+    stopped = true;
+    if (timer) { clearTimeout(timer); timer = null; }
+    brandAuditStops.delete(stop);
+  };
+  brandAuditStops.add(stop);
+  const finish = (verdict, evidence, corner) => {
+    const ev = { ...evidence, corner, costMs: Math.round(cost.total),
+      costBreakdown: { draw: cost.draw, read: cost.read, analyse: cost.analyse },
+      samples: cost.samples };
+    brandEvidenceAdd(ev);
+    recordBrand(candidate, verdict === "branded" ? "branded" : "clean",
+      { strength: "pixels", token: candidate.source || candidate.label,
+        evidence: { at: ev.at, corner: ev.corner, cluster: ev.cluster } });
+    // Kept as the total so his older logs stay comparable, with the
+    // three parts beside it so the next one says which part it is.
+    logEvent(`brand-audit verdict=${verdict} reason=${ev.reason}`
+      + ` corner=${corner} cluster=${ev.cluster ?? "-"} samples=${cost.samples}`
+      + ` costMs=${Math.round(cost.total)} draw=${cost.draw} read=${cost.read}`
+      + ` analyse=${cost.analyse}`
+      + ` provider=${candidate.source || candidate.label || "?"}`
+      + ` audio=${candidate.audioLang || "original"} q=${qNum(candidate) || "?"}`);
+    if (verdict === "branded" && !opts.noSwitch && playCtx
+      && playCtx.candidates?.length > 1)
+      opts.onBranded?.(candidate);
+    stop();
+  };
+  const schedule = (ms) => {
+    if (stopped) return;
+    timer = setTimeout(() => {
+      timer = null;
+      // Yield to playback: the analysis runs when the main thread is
+      // free, never in the middle of a frame that is trying to play.
+      if (typeof idleMain === "function") idleMain(tick, 250);
+      else tick();
+    }, ms);
+  };
+  const tick = () => {
+    if (stopped || !document.body.contains(video)) return stop();
+    if (video.readyState < 2 || video.videoWidth < 2) return schedule(1200);
+    // The segment the player is waiting for owns the connection.
+    if (nearBufferEdge(video)) return schedule(1200);
+    const cornerName = BRAND_SAMPLE_ORDER[turn % BRAND_SAMPLE_ORDER.length];
+    turn++;
+    const look = sampleBrandFrame(video, cornerName);
+    if (!look) return stop(); // tainted or unreadable: unknown
+    cost.draw += look.costs.draw; cost.read += look.costs.read;
+    cost.analyse += look.costs.analyse;
+    cost.samples++;
+    let motion = 1;
+    if (prevSmall) {
+      let changed = 0;
+      for (let i = 0; i < look.small.length; i++)
+        if (Math.abs(look.small[i] - prevSmall[i]) > 12) changed++;
+      motion = changed / look.small.length;
+    }
+    prevSmall = look.small;
+    series[cornerName].push({ at: Date.now() - t0, motion,
+      corners: { [cornerName]: look.corner } });
+    cost.total = cost.draw + cost.read + cost.analyse;
+    // Judge each corner on its own series: one look at a time, so a
+    // corner is only judged once it has enough of its own samples.
+    const v = ORCH.auditBrand(series[cornerName]);
+    if (v.verdict === "branded")
+      return finish("branded", { at: new Date().toISOString(), verdict: "branded",
+        reason: v.reason, cluster: v.cluster ?? null, baselineMs: v.baseline ?? null,
+        edgePx: v.edgePx ?? null }, cornerName);
+    const all = BRAND_SAMPLE_ORDER.every((c) => {
+      const each = ORCH.auditBrand(series[c]);
+      return each.verdict === "clean";
+    });
+    if (all) {
+      const any = BRAND_SAMPLE_ORDER.map((c) => ({ c, v: ORCH.auditBrand(series[c]) }))
+        .sort((a, b) => (b.v.cluster ?? 0) - (a.v.cluster ?? 0))[0];
+      return finish("clean", { at: new Date().toISOString(), verdict: "clean",
+        reason: "no-mark-over-long-baseline", cluster: any.v.cluster ?? 0,
+        baselineMs: any.v.baseline ?? null, edgePx: any.v.edgePx ?? null }, any.c);
+    }
+    schedule(BRAND_AUDIT_TICK_MS);
+  };
+  schedule(BRAND_AUDIT_TIMES[0]);
+  return stop;
+}
+const BRAND_AUDIT_TICK_MS = 1500;
 function serverScore(c, ctx = null) {
   if (!ORCH?.serverReliability) return 0;
   const context = ctx?.item ? memoryContext(ctx.item, ctx.episode)
@@ -9197,6 +9606,11 @@ const { rankCandidates: rankCandidatesWith } = window.MivoRanking.createRanking(
   // only jumps ahead of HLS when the line can actually carry it.
   bwBps: () => rememberedBandwidth(),
   serverScore: (c, ctx) => serverScore(c, ctx),
+  // v1.8.74: a confirmed branded stream never leads a clean one.
+  brandOf: (c) => brandSignalOf(c),
+  // Item 7, gated: off until the thresholds are validated on real
+  // files, so detection records but cannot reorder yet.
+  hardsubOf: (c) => hardsubOf(c),
   dubMatch: (c, lang) => dubMatch(c, lang),
   audioKind: (c) => audioKind(c),
   formatPenalty: ORCH?.formatPenalty ? (url) => ORCH.formatPenalty(url) : null,
@@ -9938,8 +10352,9 @@ function readinessInner(item, episode) {
       + `<span>${t("readyStreams")(sum.count)}${sum.bestQuality
           ? " · " + t("readyBest")(sum.bestQuality) : ""}</span>`
     : phase === "preparing"
-      ? `<span class="ready-dot"></span><b>${sum.count
-          ? t("readyVerifying") : t("readyChecking")}</b>`
+      // v1.8.75: no "checking sources" narration. While a hunt runs the
+      // strip says nothing at all; the dot is the whole message.
+      ? `<span class="ready-dot"></span>`
       : phase === "unverified"
         ? `<span class="ready-dot"></span><b>${t("readyUnverified")(sum.count)}</b>`
         : `<span class="ready-dot"></span><b>${t("readyNone")}</b>`;
@@ -9952,7 +10367,7 @@ function readinessInner(item, episode) {
     ? `<span class="ready-chip dub-on">${esc(t("dubbingLabel"))}: ${dubKinds
         .map((a) => esc(langShort(a.kind))).join(" · ")} ✓</span>`
     : checking
-      ? `<span class="ready-chip">${esc(t("dubbingLabel"))}: ${esc(t("dubChecking"))}</span>`
+      ? ""
       : sum.count
         ? `<span class="ready-chip">${esc(t("dubbingLabel"))}: ${esc(t("dubOnlyOriginal"))}</span>`
         : "";
@@ -9967,11 +10382,11 @@ function readinessInner(item, episode) {
         <span class="ready-chev">${ic("chevD")}</span></summary>
         <span class="ready-subs-all">${subLangs.map((l) => esc(langShort(l))).join(" · ")}</span></details>`
     : subs?.state === "searching"
-      ? `<span class="ready-subs">${t("readySubsChecking")}</span>`
+      ? ""
       : subs ? `<span class="ready-subs">${t("readySubsNone")}</span>` : "";
   return `${epLbl ? `<span class="ready-ep">${t("readyFor")(epLbl)}</span>` : ""}`
     + head
-    + (checking && phase === "ready" ? `<span class="ready-more">${t("readyChecking")}</span>` : "")
+
     + (chips ? `<span class="ready-chips">${chips}</span>` : "")
     + subTxt;
 }
@@ -10004,8 +10419,7 @@ function paintPlayPrep() {
     validating: !!preparations.get(key)?.validating }) : "preparing";
   btn.classList.toggle("prep-ready", phase === "ready");
   btn.classList.toggle("prep-preparing", phase === "preparing");
-  btn.title = phase === "ready" ? t("readyReady")
-    : phase === "preparing" ? t("readyVerifying") : "";
+  btn.title = phase === "ready" ? t("readyReady") : "";
   btn.dataset.prepPhase = phase;
 }
 // v1.8.27: stamp a definitive failure on every cached copy of a
@@ -11227,20 +11641,22 @@ function syncWatchRectSoon() {
     requestAnimationFrame(() => syncWatchRect()));
   document.fonts?.ready?.then(() => syncWatchRect()).catch(() => {});
 }
+// v1.8.75: the embedded player lives inside .watch-slot, so there is
+// no rect to compute and no scroll to chase. syncWatchRect now only
+// guarantees that ownership (the watch page is repainted on settings,
+// theme and season changes, and a repaint must not orphan the player).
+// It used to re-pin a position:fixed box from getBoundingClientRect()
+// on every scroll event: the page and the still under the player moved
+// with the compositor while the player could only move when JavaScript
+// ran, so on a busy main thread the two detached (measured: a 125px
+// scroll with a 160ms busy thread left the player 125px behind).
 function syncWatchRect() {
   if (playerMode !== "watch") return;
   const el = $("#player"), slot = $("#watch-slot");
-  if (!slot || !el.classList.contains("show")) return;
-  const r = slot.getBoundingClientRect(), vr = $("#view").getBoundingClientRect();
-  el.style.left = r.left + "px"; el.style.top = r.top + "px";
-  el.style.width = r.width + "px"; el.style.height = r.height + "px";
-  el.style.right = "auto"; el.style.bottom = "auto";
-  // Clip to the scrolling view so the embedded player slides under
-  // the topbar/sidebar like page content instead of covering them.
-  const ct = Math.max(0, vr.top - r.top), cb = Math.max(0, r.bottom - vr.bottom);
-  const cl = Math.max(0, vr.left - r.left), cr = Math.max(0, r.right - vr.right);
-  el.style.clipPath = (ct || cb || cl || cr)
-    ? `inset(${ct}px ${cr}px ${cb}px ${cl}px round 16px)` : "";
+  if (!el || !slot) return;
+  for (const p of ["left", "top", "width", "height", "right", "bottom", "clipPath"])
+    el.style[p] = "";
+  if (el.parentElement !== slot) slot.appendChild(el);
 }
 // On the watch page, keyboard focus in the page (episode list,
 // recommendations, mode switcher) wins over player shortcuts.
@@ -11248,16 +11664,10 @@ const watchPageFocus = () => playerMode === "watch"
   && !!document.activeElement?.closest?.("#view")
   && /BUTTON|A|INPUT|SELECT|TEXTAREA/.test(document.activeElement.tagName || "");
 let watchSlotRO = null;
-$("#view").addEventListener("scroll", syncWatchRect, { passive: true });
+// No scroll listener and no wheel forwarder: the player is page content
+// now, so the page scrolls under the wheel by itself and the browser
+// keeps the player and the slot in step without a frame of lag.
 window.addEventListener("resize", syncWatchRect);
-// Wheel over the embedded player scrolls the watch page (the player
-// is fixed-position, so the page would not see the wheel otherwise);
-// its own menus keep their internal scrolling.
-$("#player").addEventListener("wheel", (e) => {
-  if (playerMode !== "watch") return;
-  if (e.target.closest(".aspanel, .pmenu, .nextup")) return;
-  $("#view").scrollTop += e.deltaY;
-}, { passive: true });
 
 const watchEpFull = (item, episode) => episode
   ? (item.episodes || []).find((e) => e.season === episode.season
@@ -11297,6 +11707,14 @@ function watchSideHtml(item, episode) {
 }
 function paintWatchPage() {
   const { item, episode } = watchCtx;
+  // v1.8.75: the player is a child of the watch slot, so a repaint of
+  // the page (settings, theme, season switch, enrichment) would destroy
+  // it and the stream with it. Lift the node out before the new page is
+  // written, then hand it to the new slot - same element, same stream.
+  const livePlayer = $("#player");
+  const keepPlayer = !!livePlayer && livePlayer.classList.contains("show")
+    && playerMode === "watch";
+  if (keepPlayer) livePlayer.remove();
   $("#view").innerHTML = `<div class="vin watch-wrap">
     <div class="watch-head">
       <b class="watch-head-title">${esc(item.title)}${episode ? ` · S${episode.season} E${episode.episode}` : ""}</b>
@@ -11310,6 +11728,7 @@ function paintWatchPage() {
     </div></div>`;
   watchSlotRO?.disconnect();
   const slot = $("#watch-slot");
+  if (keepPlayer && slot) slot.appendChild(livePlayer);
   if (slot && window.ResizeObserver) {
     watchSlotRO = new ResizeObserver(syncWatchRect);
     watchSlotRO.observe(slot);
@@ -11405,6 +11824,9 @@ function preparePlayerMode(mode, item, episode, opts = {}) {
   el.classList.add("mode-" + mode);
   if (mode === "watch") enterWatch(item, episode);
   else {
+    // Leaving watch mode: the player is page content there, so it has to
+    // go back to the document body before it becomes position:fixed again.
+    if (el.parentElement !== document.body) document.body.appendChild(el);
     clearWatchRect();
     if (view === "watch") {
       // Leaving the watch page: land on Details underneath, so
@@ -11420,6 +11842,7 @@ function preparePlayerMode(mode, item, episode, opts = {}) {
 }
 async function autoPlay(item, episode = null, opts = {}) {
   closeTrailerModal(); closeModal();
+  warmReset(); // a new play starts the one hairline over; a switch never does
   if (!allowedContent(item)) { blockedContentToast(); return; }
   // Unreleased episode: every server would answer "no content", so
   // say when it airs instead of opening a dead player.
@@ -11530,49 +11953,34 @@ async function autoPlay(item, episode = null, opts = {}) {
         { background: true, playToken: token }).catch(() => {});
     return;
   }
-  // v1.8.47: the player opens, it does not report a search. His words:
-  // he does not want to feel that the player is looking for a server.
-  // So no spinner, no "finding the best quality", no counter: the
-  // poster fills the frame, the title bar and Sources are live, and a
-  // quiet hairline creeps while the first picture is on its way. Only
-  // a genuinely long wait says anything at all, and it says the player
-  // is still starting rather than that it is searching.
+  // v1.8.75: one calm shape. The still fills the frame, one hairline
+  // creeps once and holds, and nothing narrates the search: no spinner,
+  // no counter, no "finding the best quality", no server names. The
+  // same frame carries the video when it arrives, so there is no second
+  // loading state to replace this one.
   // The opening mode applies from this first shell: in Watch Page
   // mode the hunt happens embedded in the page, not full-window.
   if (playerCleanup) { playerCleanup(); playerCleanup = null; }
   preparePlayerMode(mode, item, episode, opts);
   const el = $("#player");
-  el.className = "pl show loading on " + modeClass();
-  const poster = item.poster || item.background || item.artwork || "";
-  el.innerHTML = `<div class="pl-start"${poster
-    ? ` style="background-image:url(&quot;${esc(poster)}&quot;)"` : ""}></div>
-    <div class="pl-hair"><i id="find-progress"></i></div>
-    <p class="pl-note" id="find-note" hidden></p>
-    <button class="pl-srcbtn" data-a="psources">${ic("puzzle")}<span>${t("sources")}</span></button>
-    <div class="top"><button class="pib" data-a="pclose" aria-label="${t("back")}"><span class="flip">${ic("chevL")}</span></button>
-      <div><h4>${esc(item.title)}${episode ? " · " + esc(epLabelOf(episode, item)) : ""}</h4></div>
-    </div>`;
+  el.className = "pl show warming on " + modeClass();
+  el.innerHTML = playerShellHtml(item, episode);
   syncWatchRect();
+  startWarm();
   // v1.8.60: what the title page shows when a hunt ends with nothing -
   // one line, no modal, and the Sources pill stays available.
   const quietHuntEnd = (message) => {
     const note = $("#find-note");
     if (note) { note.textContent = message; note.hidden = false; }
-    const bar = $("#find-progress");
-    if (bar) bar.style.transform = "scaleX(1)";
+    el.classList.remove("warming");
     phaseLog("hunt-quiet-end shown=note");
   };
-  const onProgress = (ms, n, f) => {
-    const bar = $("#find-progress");
-    if (bar) {
-      // Creeps and never completes on its own: a player warming up, not
-      // a progress report of a search.
-      const p = Math.min(0.92, 0.08 + (Number(f) || 0) * 0.12
-        + (Number(ms) || 0) / 20000);
-      bar.style.transform = `scaleX(${p.toFixed(3)})`;
-    }
+  const onProgress = (ms) => {
+    // Creeps on time alone and never completes: a player warming up,
+    // not a progress report. Nothing here counts anything.
+    warmTo(0.06 + (Number(ms) || 0) / 12000);
     const note = $("#find-note");
-    if (note && (Number(ms) || 0) > 8000 && note.hidden) {
+    if (note && (Number(ms) || 0) > 3000 && note.hidden) {
       note.textContent = t("playerStillStarting");
       note.hidden = false;
     }
@@ -11581,13 +11989,67 @@ async function autoPlay(item, episode = null, opts = {}) {
   const hunt = invoke
     ? collectCandidates(item, episode, { onProgress, playToken: token, timing })
     : Promise.resolve([]);
+  // v1.8.74: the start deadline is measured from the moment the hunt
+  // is launched. Kept OFF the discoveryStart line on purpose: the
+  // one-loading shell's tests slice the shell on
+  // `discoveryStart` followed by `const hunt = invoke`, and moving
+  // that anchor turned a slice into the whole file once already.
+  const huntStartAt = Date.now();
   // Sources is available during the cold hunt, with candidates
   // appearing live; the shell never pretends playback started.
   recordPlaybackMetric("cache-miss");
   playCtx = { item, episode, mode, token, timing, session, candidates: [], idx: 0,
     sourceRun: activeCandidateRuns.get(workKey(item, episode)) || lastSourceRun };
+  // v1.8.74: the ceiling is enforced, not hoped for. A cold hunt may
+  // no longer run to the line and past it: when what is left is what a
+  // committed candidate needs for its frame, the app commits to the
+  // best candidate it already has (the hunt keeps filling in behind
+  // it), and when there is nothing in hand and no budget it ends the
+  // hunt instead of discovering forever. Three seconds is the target
+  // and is NOT claimed here; ten seconds is the line this enforces.
+  const liveHuntCandidates = () => {
+    try {
+      // The run that matters is THIS work's run. playCtx.sourceRun can
+      // be a stale run from an earlier title (it is captured before the
+      // hunt has registered itself), and reading the wrong run made the
+      // deadline see "no stream" while this title's hunt was producing
+      // candidates.
+      const key = workKey(item, episode);
+      const run = activeCandidateRuns.get(key)
+        || inflightCandidates.get(key)?.run
+        || playCtx?.sourceRun;
+      return visibleCandidates(run?.liveCandidates?.() || []);
+    } catch { return []; }
+  };
+  const huntWithDeadline = () => ORCH?.raceWithDeadline
+    ? ORCH.raceWithDeadline({
+        hunt,
+        live: liveHuntCandidates,
+        plan: ({ live }) => ORCH.startDeadlinePlan({
+          elapsedMs: Date.now() - huntStartAt,
+          stage: "discoveryStart",
+          haveStream: live.length > 0,
+          // Never a hardcoded zero: a pending hunt means the search is
+          // still going, and "no stream in hand" is not "nothing left".
+          remainingCandidates: huntPending() ? 1 : 0,
+        }),
+        onEvent: (e) => {
+          if (e.action === "commit-now")
+            logEvent(`start-deadline commit-now ms=${Date.now() - huntStartAt} live=${e.live}`);
+        },
+      })
+    : hunt;
+  // Is this title's hunt still in flight? That is the honest answer to
+  // "is there anything left to find".
+  const huntPending = () => {
+    try {
+      const key = workKey(item, episode);
+      const run = activeCandidateRuns.get(key) || inflightCandidates.get(key)?.run;
+      return !!(run && !run.done && !run.abandoned);
+    } catch { return true; }
+  };
   let candidates = [];
-  try { candidates = await hunt; }
+  try { candidates = await huntWithDeadline(); }
   catch (e) {
     // A hunt that throws must surface, not freeze the shell at
     // "0.0s · 0 sources checked" forever (v1.5.8 const bug).
@@ -11638,16 +12100,16 @@ function captureSwitchState() {
 // every candidate exhausted (and the fresh hunt, if any, too).
 function recordTerminalFailure(ctx) {
   if (!ctx || ctx.terminalRecorded) return false;
-  // One authoritative decision (v1.8.17): while an attempt is
-  // still live it can reach first frame, so "all servers failed"
-  // must not be declared over it (the Dec 16 log showed exactly
-  // that, then a late success five seconds later).
   if (ctx.session?.exhaust && !ctx.session.exhaust()) return false;
   ctx.terminalRecorded = true;
   ctx.currentAttemptId = null;
   if (!ctx.session?.exhaust)
     ctx.session?.transition("failed", { reason: "all-sources-failed" });
   recordPlaybackMetric("failed");
+  // v1.8.75: the failure is said inside the player, in the same calm
+  // shape as the wait - the still stays, one line, two quiet actions.
+  // No alarm toast over a video he is no longer watching.
+  if (ctx === playCtx) paintPlayerFail(ctx.item, ctx.episode);
   // Kill the dead player so no late event can resurrect the
   // session visually or in diagnostics.
   if (ctx === playCtx && playerCleanup) {
@@ -11772,7 +12234,7 @@ function playManualCandidate(item, episode, candidate, extra = {}) {
     : candidate;
   if (!normalized || !isPlayable(normalized)
       || !visibleCandidates([normalized]).length) {
-    toast(t("allSourcesFailed"), "alert");
+    openQuietFail(item, episode);
     return false;
   }
   ++autoPlayGen;
@@ -11802,7 +12264,6 @@ function playCandidate(idx, extra = {}) {
       const ctx = playCtx;
       const { item, episode, token } = ctx;
       candidateCache.delete(workKey(item, episode));
-      toast(t("switchingServer"), "play");
       const known = new Set(ctx.candidates.map((c) => c.url));
       const active = activeCandidateRuns.get(workKey(item, episode));
       // Join the original hunt first: its background tail may
@@ -11865,16 +12326,14 @@ function playCandidate(idx, extra = {}) {
           // identity; the attempt budget is not reset.
           ctx.session?.freshHunt();
           playCandidate(0, { ...extra, noSeamless: true });
-        } else if (recordTerminalFailure(ctx)) toast(t("allSourcesFailed"), "alert");
+        } else recordTerminalFailure(ctx);
       }).catch(() => {
-        if (playCtx === ctx && playSessionCurrent(token)
-            && recordTerminalFailure(ctx))
-          toast(t("allSourcesFailed"), "alert");
+        if (playCtx === ctx && playSessionCurrent(token))
+          recordTerminalFailure(ctx);
       });
       return;
     }
-    if (recordTerminalFailure(playCtx))
-      toast(t("allSourcesFailed"), "alert");
+    recordTerminalFailure(playCtx);
     return;
   }
   // Hard rule: only direct streams ever play, in Mivo's player.
@@ -11968,7 +12427,7 @@ function playCandidate(idx, extra = {}) {
       if (offered.has(provKey) && playCtx.lastResortFailed === provKey) {
         logEvent(`play-terminal provider=${provKey}`
           + ` reason=last-resort-exhausted index=${idx}`);
-        if (recordTerminalFailure(playCtx)) toast(t("allSourcesFailed"), "alert");
+        recordTerminalFailure(playCtx);
         return;
       }
       offered.add(provKey);
@@ -12050,8 +12509,7 @@ function playCandidate(idx, extra = {}) {
                 + ` actual=${verdict.durationDetail.actualSec}s`
                 + ` allowed=${verdict.durationDetail.allowedSec}s`
               : ""));
-          toast(t("switchingServer"), "play");
-          playCandidate(idx + 1, extra);
+              playCandidate(idx + 1, extra);
           return;
         }
         if (verdict.state === "validated")
@@ -12064,6 +12522,15 @@ function playCandidate(idx, extra = {}) {
   const sw = switching ? { ...captureSwitchState(), ...extra } : extra;
   playCtx.idx = idx;
   const c = playCtx.candidates[idx];
+  // v1.8.74: a branded filename or a known branded CDN is real
+  // evidence about THIS stream, so it is remembered the first time it
+  // is played. Weak strength on purpose: it orders candidates, it does
+  // not convict one (only the corner sampler does that).
+  {
+    const sig = brandSignalOf(c);
+    if (sig.branded && sig.strength === "label")
+      recordBrand(c, "branded", { strength: "label", token: sig.token });
+  }
   // PlaybackSession: one consistent session across source failures,
   // bounded attempts (no infinite retry loop), position preserved.
   if (!playCtx.session)
@@ -12075,8 +12542,7 @@ function playCandidate(idx, extra = {}) {
           || claim.reason === "duplicate-provider-failure")
         return playCandidate(idx + 1, extra); // same stream/combo
       playCtx.currentAttemptId = null;
-      if (recordTerminalFailure(playCtx))
-        toast(t("allSourcesFailed"), "alert");
+      recordTerminalFailure(playCtx);
       return;
     }
     playCtx.currentAttemptId = claim.attemptId || null;
@@ -12211,8 +12677,7 @@ function failNext(opts, reason = "unknown") {
       audioLang: settings.dubLang, subLang: settings.subLang } : {},
       category, deadAttemptId);
     if (playCtx.session.attempts >= playCtx.session.policy.maxAttempts) {
-      if (recordTerminalFailure(playCtx))
-        toast(t("allSourcesFailed"), "alert");
+      recordTerminalFailure(playCtx);
       return false;
     }
   }
@@ -12235,12 +12700,10 @@ function failNext(opts, reason = "unknown") {
   // which is how TopCinema came back around.
   const untried = firstUntriedIdx();
   if (untried >= 0 && untried !== opts?.candIdx) {
-    toast(t("switchingServer"), "play");
     playCandidate(untried);
     return true;
   }
   if (opts?.candidates && opts.candIdx + 1 < opts.candidates.length) {
-    toast(t("switchingServer"), "play");
     playCandidate(opts.candIdx + 1);
     return true;
   }
@@ -12248,7 +12711,6 @@ function failNext(opts, reason = "unknown") {
   // the one fresh hunt for new servers. Returning false here used
   // to skip it entirely and show the custom-stream settings error.
   if (playCtx && opts?.candIdx != null && !playCtx.retriedFresh) {
-    toast(t("switchingServer"), "play");
     playCandidate(opts.candIdx + 1);
     return true;
   }
@@ -12360,6 +12822,108 @@ function backFromPlayer() { closePlayer(); }
 // switch / next episode): mode, watch page and window state carry
 // over. A real close resets the presentation and, from the watch
 // page, lands on Details instead of an empty player slot.
+// ---------- one calm loading shape (v1.8.75) ----------
+// The still fills the frame, a single hairline creeps once and holds, and
+// the video cuts in on its first rendered frame. Nothing on the frame
+// narrates the machinery: no spinner, no indeterminate bar, no counters,
+// no numbers, no server names. A source switch keeps the hairline exactly
+// where it is - a bar that restarts reads as a progress report that keeps
+// failing, which is the opposite of calm.
+let warmAt = 0.06;
+const WARM_CAP = 0.92;
+const warmReset = () => { warmAt = 0.06; };
+const warmPaint = () => {
+  const bar = $("#find-progress");
+  if (bar) bar.style.transform = `scaleX(${warmAt.toFixed(3)})`;
+};
+const warmTo = (v) => {
+  warmAt = Math.max(warmAt, Math.min(WARM_CAP, v));
+  warmPaint();
+};
+// Where the hairline actually is on screen right now. A source switch
+// reads this before the shell is rebuilt, so the new bar starts exactly
+// where the old one stood and keeps going - never back to the start.
+const warmRead = () => {
+  const bar = $("#find-progress");
+  const m = bar ? /matrix\(([-\d.]+)/.exec(getComputedStyle(bar).transform || "") : null;
+  const v = m ? parseFloat(m[1]) : warmAt;
+  return Math.max(warmAt, Math.min(WARM_CAP, Number.isFinite(v) ? v : warmAt));
+};
+// One creep: from wherever it is to the cap over about three seconds,
+// then it holds. Time moves it, never a count of anything.
+function startWarm() {
+  const bar = $("#find-progress");
+  if (!bar) return;
+  warmPaint();
+  void bar.offsetWidth; // commit the start value so the creep animates
+  bar.style.transform = `scaleX(${WARM_CAP})`;
+}
+// The film's own still: wide art first, then the poster. Never a black
+// frame while something is on its way.
+const playerStill = (item) => item?.backdrop_url || item?.poster
+  || item?.background || item?.artwork || "";
+function playerShellHtml(item, episode) {
+  const still = playerStill(item);
+  return `<div class="pl-start"${still
+    ? ` style="background-image:url(&quot;${esc(still)}&quot;)"` : ""}></div>
+    <div class="pl-scrim"></div>
+    <div class="pl-hair"><i id="find-progress"></i></div>
+    <p class="pl-note" id="find-note" hidden></p>
+    <button class="pl-srcbtn" data-a="psources">${ic("puzzle")}<span>${t("sources")}</span></button>
+    <div class="top"><button class="pib" data-a="pclose" aria-label="${t("back")}"><span class="flip">${ic("chevL")}</span></button>
+      <div><h4>${esc(item.title)}${episode ? " · " + esc(epLabelOf(episode, item)) : ""}</h4></div>
+    </div>`;
+}
+// Open the frame without a hunt: the still and the hairline are up before
+// anything slow is asked for, so a manual pick or an extractor never sits
+// on a bare title page with nothing happening.
+function warmShell(item, episode, mode) {
+  preparePlayerMode(mode || resolveOpenMode({}), item, episode);
+  const el = $("#player");
+  if (!el) return null;
+  el.className = "pl show warming on " + modeClass();
+  el.innerHTML = playerShellHtml(item, episode);
+  syncWatchRect();
+  startWarm();
+  return el;
+}
+// One failure, in the same language as the wait: the still stays, one
+// line says it plainly, and two quiet actions are offered. No alert icon,
+// no "all servers failed" alarm, and he is not thrown out of the player.
+function paintPlayerFail(item, episode) {
+  const el = $("#player");
+  if (!el || !el.classList.contains("show")) return false;  el.classList.remove("warming");
+  el.classList.add("error");
+  $("#find-note")?.setAttribute("hidden", "");
+  if ($("#pl-fail")) return true;
+  const box = document.createElement("div");
+  box.id = "pl-fail";
+  box.className = "pl-fail";
+  // The settings test stream has nowhere to fail over to: it offers the
+  // settings that produced it instead of a retry that cannot work.
+  box.innerHTML = item?.id === "__test__"
+    ? `<p>${esc(t("streamFail"))}</p>
+    <div class="pl-fail-acts">
+      <button class="btn p" data-a="psettings">${esc(t("settings"))}</button>
+      <button class="btn s" data-a="pclose">${esc(t("back"))}</button>
+    </div>`
+    : `<p>${esc(t("allSourcesFailed"))}</p>
+    <div class="pl-fail-acts">
+      <button class="btn p" data-a="pretry">${ic("refresh")}${esc(t("retry"))}</button>
+      <button class="btn s" data-a="psources">${esc(t("sources"))}</button>
+    </div>`;
+  el.appendChild(box);
+  return true;
+}
+// A failure before the player is on screen still gets the player's frame:
+// opening it on the still and saying the same one line beats a toast over
+// a title page (or nothing at all).
+function openQuietFail(item, episode, mode) {
+  if (!item) return false;
+  const el = warmShell(item, episode, mode);
+  if (!el) return false;
+  return paintPlayerFail(item, episode);
+}
 function closePlayer(keepFs = false, opts = {}) {
   firstFrameGateUntil = 0;
   if (playerCleanup) {
@@ -12367,6 +12931,9 @@ function closePlayer(keepFs = false, opts = {}) {
     playerCleanup = null;
   }
   const el = $("#player"); el.className = "pl"; el.innerHTML = "";
+  // v1.8.75: the player may be sitting inside the watch slot; hand it
+  // back to the document body so navigating away cannot destroy it.
+  if (el.parentElement !== document.body) document.body.appendChild(el);
   clearWatchRect();
   if (!keepFs && (fsByPlayer || document.fullscreenElement))
     setPlayerFullscreen(false);
@@ -12405,6 +12972,7 @@ async function openPlayer(item, opts = {}) {
     return;
   }
   const gen = ++autoPlayGen; // a manual open supersedes any running hunt
+  warmReset();
   // A manually picked stream (Sources sheet, download, custom URL,
   // trailer) carries no candidate list: drop a previous title's
   // playCtx so Next-server/Sources can never play the wrong work.
@@ -12450,7 +13018,7 @@ async function openPlayer(item, opts = {}) {
     // player. Resolve it to a direct stream or fail honestly.
     const direct = await extractDirect(opts.streamUrl);
     if (gen !== autoPlayGen) return;
-    if (!direct) { toast(t("allSourcesFailed"), "alert"); closePlayer(); return; }
+    if (!direct) { openQuietFail(item, episode, opts.mode); return; }
     return openPlayer(item, { ...opts, embed: false,
       streamUrl: direct.url, hls: direct.hls });
   }
@@ -12494,9 +13062,19 @@ function renderVideoPlayer(item, url, opts = {}) {
     hls: !!opts.hls || /\.m3u8(\?|$)/i.test(url)
       || (() => { try { return /\.m3u8/i.test(decodeURIComponent(url)); } catch { return false; } })() };
   const el = $("#player");
-  el.className = "pl show " + modeClass();
+  warmAt = warmRead(); // the switch continues from here, never from the start
+  // v1.8.75: the video lands inside the frame that is already on screen -
+  // the still and the hairline stay behind it, so there is no second
+  // loading state to flash between the search and the picture.
+  const still = playerStill(item);
+  el.className = "pl show warming " + modeClass();
   applySubVars(el);
-  el.innerHTML = `<div class="vid"><video id="p-video" playsinline preload="auto"${opts.freeze ? ' style="opacity:0"' : ""}></video>${opts.freeze ? `<img class="freeze" src="${opts.freeze}" alt="">` : ""}</div>
+  el.innerHTML = `<div class="pl-start"${still
+      ? ` style="background-image:url(&quot;${esc(still)}&quot;)"` : ""}></div>
+    <div class="pl-scrim"></div>
+    <div class="vid"><video id="p-video" playsinline preload="auto" style="opacity:0"></video>${opts.freeze ? `<img class="freeze" src="${opts.freeze}" alt="">` : ""}</div>
+    <div class="pl-hair"><i id="find-progress"></i></div>
+    <p class="pl-note" id="find-note" hidden></p>
     <div class="vshade"></div>
     <div class="seekflash" id="p-seekflash" hidden></div>
     <button class="skipbtn" id="p-skip" hidden></button>
@@ -12504,17 +13082,6 @@ function renderVideoPlayer(item, url, opts = {}) {
     <div class="top"><button class="pib" data-a="pclose" aria-label="${t("back")}"><span class="flip">${ic("chevL")}</span></button>
       <div><h4>${esc(item.title)}${item.episode_label ? " · " + esc(item.episode_label) : ""}</h4><small>${kindLabel(item)}${item.year ? " · " + esc(item.year) : ""} <span class="qbadge" id="p-qbadge">${opts.candidates?.[opts.candIdx] && qNum(opts.candidates[opts.candIdx]) ? qNum(opts.candidates[opts.candIdx]) + "p" : ""}</span></small></div>
     </div>
-    <div class="ov l"><div class="in"><div class="spin"></div><p>${t("loading")}</p><div class="ldb"><i></i></div></div></div>
-    <div class="ov e"><div class="in"><div class="eic2">${ic("alert")}</div>
-      ${item.id === "__test__"
-        ? `<h3>${t("streamFail")}</h3>
-      <div style="display:flex;gap:10px"><button class="btn p" data-a="psettings">${t("settings")}</button>
-      <button class="btn s" data-a="pclose">${t("back")}</button></div>`
-        : `<h3>${t("allSourcesFailed")}</h3><p>${t("streamFailBody")}</p>
-      <div style="display:flex;gap:10px;flex-wrap:wrap;justify-content:center"><button class="btn p" data-a="pretry">${ic("refresh")}${t("retry")}</button>
-      ${opts.candidates ? `<button class="btn s" data-a="psources">${t("sources")}</button>` : ""}
-      <button class="btn s" data-a="pclose">${t("back")}</button></div>`}
-      </div></div>
     <div class="ctl">
       <div class="tl" id="p-tl"><div class="tb"><div class="buf" id="p-buf"></div><div class="fl2" id="p-fill"></div>
         <div class="kn" id="p-kn"></div></div><div class="tip" id="p-tip">0:00</div></div>
@@ -12530,7 +13097,7 @@ function renderVideoPlayer(item, url, opts = {}) {
         <span class="ptitle-c">${esc(item.title)}${item.episode_label ? " · " + esc(item.episode_label) : ""}</span>
         <div class="sp" style="flex:1"></div>
         <button class="pib nb" id="p-audiosubs" aria-label="${t("audioSubs")}" title="${t("audioSubs")}">${ic("subs")}</button>
-        <button class="pib nb qbtn" id="p-qualitybar" aria-label="${t("quality")}" title="${t("quality")}"><span id="p-qualitybarlabel">${settings.quality === "auto" ? t("auto").split(" ")[0] : settings.quality + "p"}</span></button>
+        <button class="pib nb qbtn" id="p-qualitybar" aria-label="${t("quality")}" title="${t("quality")}"><span id="p-qualitybarlabel">${isAutoQuality() ? t("auto").split(" ")[0] : settings.quality + "p"}</span></button>
         <button class="pib nb qbtn" id="p-speed" data-tip="${t("playbackSpeed")}" aria-label="${t("playbackSpeed")}"><span id="p-speedlabel">1×</span></button>
         <button class="pib nb" id="p-more" aria-label="${t("more")}" title="${t("more")}">${ic("settings")}</button>
         <button class="pib nb" id="p-fs" data-tip="${t("fullscreen")}" aria-label="${t("fullscreen")}">${ic("full")}</button>
@@ -12588,6 +13155,7 @@ function renderVideoPlayer(item, url, opts = {}) {
       </details></details>
     </div>`;
   syncWatchRect();
+  startWarm();
   const video = $("#p-video"), playBtn = $("#p-play"), tl = $("#p-tl");
   const fill = $("#p-fill"), buf = $("#p-buf"), kn = $("#p-kn"), tip = $("#p-tip"), timeEl = $("#p-time");
   const qualityBtn = $("#p-quality"), qLabel = $("#p-qlabel"), qMenu = $("#p-qmenu");
@@ -12596,30 +13164,55 @@ function renderVideoPlayer(item, url, opts = {}) {
   let premiumCleanup = () => {}, applyCueStyle = () => {}, detectRecap = () => {};
   let learnFromSeek = () => {}, premiumKeys = null;
   let preloadVideo = null, preloadHls = null, preloadIdx = -1;
-  let revealed = !opts.freeze;
+  let revealed = false;
+  // The first rendered frame is the only thing that ends the wait. It
+  // cuts in - no fade - and the still and hairline step aside beneath it.
+  // On a seamless switch the freeze frame is already covering the frame,
+  // so the same call just drops the hairline and hands over.
   const reveal = () => {
-    if (revealed) return;
     revealed = true;
+    clearTimeout(noteTimer);
+    const n = $("#find-note");
+    if (n) n.hidden = true;
     video.style.opacity = "1";
+    el.classList.remove("warming");
     const fz = el.querySelector(".freeze");
-    if (fz) { fz.classList.add("out"); setTimeout(() => fz.remove(), 500); }
+    if (fz && !fz.classList.contains("out")) {
+      fz.classList.add("out");
+      setTimeout(() => fz.remove(), 500);
+    }
   };
-  // Spinner only if buffering actually lasts >400ms — brief seeks
-  // and source switches stay clean instead of flashing Loading.
+  // v1.8.75: no spinner and no indeterminate bar, ever. While the first
+  // picture is on its way the still and the hairline are already up; a
+  // rebuffer mid-playback keeps the last frame and says nothing. The
+  // hairline is never reset here - a switch continues from where it was.
+  // One line, only if the wait passes three seconds, and never a number.
+  let noteTimer = setTimeout(() => {
+    if (revealed) return;
+    const n = $("#find-note");
+    if (n && n.hidden) { n.textContent = t("playerStillStarting"); n.hidden = false; }
+  }, 3000);
   const setState = (s) => {
     clearTimeout(loadTimer);
     if (s === "loading") {
-      // Seamless switch: freeze frame covers buffering — no spinner
-      // unless the new stream really stalls (>8s).
-      loadTimer = setTimeout(() => {
-        if (!revealed) reveal();
-        el.classList.remove("ready", "error"); el.classList.add("loading");
-      }, opts.seamless && !revealed ? 8000 : 400);
+      if (!revealed) el.classList.add("warming");
       return;
     }
-    el.classList.remove("loading", "ready", "error"); el.classList.add(s);
+    el.classList.remove("ready", "error");
+    el.classList.add(s);
+    if (s === "ready") reveal();
+    // "error" is only ever reached with no failover left (every caller
+    // guards it with failOnce), so it is the terminal state: say it here,
+    // in the player's own frame, instead of leaving a still and a spinner.
+    if (s === "error") paintPlayerFail(item, opts.episode || null);
   };
   setState("loading");
+  // A source switch warms in the same frame: hairline back where it was,
+  // no message, no overlay. The freeze frame covers the gap.
+  if (opts.seamless || opts.freeze) {
+    el.classList.add("warming");
+    warmPaint();
+  }
   const syncPlay = () => {
     playBtn.innerHTML = ic(video.paused ? "play" : "pause");
     el.classList.toggle("on", !video.paused);
@@ -12635,7 +13228,19 @@ function renderVideoPlayer(item, url, opts = {}) {
   // Enabling 8D mid-stream applies from the next playback instead of
   // silencing a non-CORS-clean element through WebAudio.
   audio8dCorsClean = audio8dEligible && !!settings.audio8d;
-  if (audio8dCorsClean) video.crossOrigin = "anonymous";
+  // v1.8.74: the auditor can only read pixels from a canvas that is
+  // not tainted, which for a proxied mp4 means CORS mode. The repo's
+  // own note (below) says forcing it on every proxy stream risks
+  // preflight breakage, so it is NOT enabled by default: it turns on
+  // only when settings.brandAuditCors is set, and the plan for that
+  // switch is ORCH.brandCorsPlan (proxy only, with a no-CORS retry).
+  // Until then the auditor judges HLS (blob, never tainted) and
+  // reports "unknown" for anything it cannot read - it never guesses.
+  const corsPlan = ORCH?.brandCorsPlan
+    ? ORCH.brandCorsPlan({ url, auditing: !!settings.brandAuditCors,
+        audio8d: audio8dCorsClean })
+    : { cors: audio8dCorsClean, retryWithoutCorsOnError: false };
+  if (corsPlan.cors) video.crossOrigin = "anonymous";
   video.playbackRate = opts.rate || settings.playbackRate || 1;
   const togglePlay = () => { video.paused ? video.play().catch(() => {}) : video.pause(); };
   playBtn.onclick = togglePlay;
@@ -12723,8 +13328,7 @@ function renderVideoPlayer(item, url, opts = {}) {
         const idx = playCtx.candidates.findIndex((c, i) =>
           i !== playCtx.idx && c.kind === "direct" && effQ(c) >= Math.max(720, floor + 240));
         if (idx >= 0) {
-          toast(t("switchingServer"), "play");
-          switchTo(idx, { qualityUpgraded: true });
+              switchTo(idx, { qualityUpgraded: true });
           return;
         }
         upgradeTimer = setTimeout(check, 2000);
@@ -12797,8 +13401,8 @@ function renderVideoPlayer(item, url, opts = {}) {
       failOnce("wrong-work");
     }
   });
-  const stallMs = (phase) => ORCH?.stallTimeoutMs
-    ? ORCH.stallTimeoutMs({ phase,
+  const stallMs = (phase) => {
+    const base = ORCH?.stallTimeoutMs ? ORCH.stallTimeoutMs({ phase,
         alternatives: (playCtx?.candidates?.length || 0) > 1
           || !!(playCtx && activeCandidateRuns.get(
               workKey(playCtx.item, playCtx.episode))
@@ -12817,6 +13421,14 @@ function renderVideoPlayer(item, url, opts = {}) {
             && playCtx.lastResortOffer.idx === opts.candIdx),
         resume: (opts.startAt || 0) > 10 })
     : (phase === "startup" ? 6000 : 10000);
+    // v1.8.78: a measured budget for the first fragment wins over the
+    // fixed window when it is longer - the fragment is a known size and
+    // the line is a measured speed, so the wait is arithmetic. It never
+    // shortens the existing window.
+    if (phase === "startup" && Number(opts.firstFragBudgetMs) > 0)
+      return Math.max(base, Number(opts.firstFragBudgetMs));
+    return base;
+  };
   const armStall = (phase, resetBaseline = false) => {
     clearTimeout(stallTimer);
     // v1.8.35: waiting/stalled re-arms must NOT reset the
@@ -12910,6 +13522,43 @@ function renderVideoPlayer(item, url, opts = {}) {
     // v1.8.73: this attempt is really playing, so its last-resort offer
     // is settled - a later offer for the provider is a new turn.
     markLastResortOfferSettled(opts.candidates?.[opts.candIdx]);
+    // v1.8.74: the corner auditor starts only now - the first frame is
+    // already on screen, so nothing it does can delay it.
+    // Item 7: the burned-in subtitle check runs beside it, also only
+    // after the first frame is up.
+    if (!opts.hardsubAuditStop) {
+      try {
+        opts.hardsubAuditStop = startHardsubAudit(video,
+          opts.candidates?.[opts.candIdx], {
+            onHardsubbed: () => {
+              // One quiet line, its own wording: a different fact from
+              // the site's mark.
+              if (!opts.hardsubNoticeShown) {
+                opts.hardsubNoticeShown = true;
+                toast(t("hardsubNotice"), "info");
+              }
+            },
+          });
+      } catch { /* auditing never breaks playback */ }
+    }
+    if (!opts.brandAuditStop) {
+      try {
+        opts.brandAuditStop = startBrandAudit(video,
+          opts.candidates?.[opts.candIdx], {
+            onBranded: (cand) => {
+              const list = playCtx?.candidates || [];
+              const cleanIdx = list.findIndex((c) =>
+                c !== cand && c.url !== cand.url
+                && !brandSignalOf(c).branded
+                && !c.failureCategory);
+              if (cleanIdx > 0) {
+                logEvent(`brand-audit switching-to-clean index=${cleanIdx}`);
+                playCandidate(cleanIdx, {});
+              }
+            },
+          });
+      } catch { /* auditing never breaks playback */ }
+    }
     {
       // v1.8.56: he should know which language he is getting instead
       // of discovering it by ear.
@@ -13076,7 +13725,7 @@ function renderVideoPlayer(item, url, opts = {}) {
     || (() => { try { return /\.m3u8/i.test(decodeURIComponent(url)); } catch { return false; } })();
   const attachHls = () => {
     if (hls || !document.body.contains(video)) return;
-    const knownBw = rememberedBandwidth();
+    const knownBw = rememberedBandwidth({ log: true });
     // v1.8.68: the remembered value is a measurement, so it seeds at a
     // quarter of itself; with nothing measured, the old start-budget
     // default stands.
@@ -13139,15 +13788,40 @@ function renderVideoPlayer(item, url, opts = {}) {
         const lvl = (hls.levels || [])[hls.currentLevel >= 0
           ? hls.currentLevel : hls.loadLevel] || {};
         const det = lvl.details || {};
+        // v1.8.78: from our own measurement. hls.js's estimate starts at
+        // the seed we passed in, so deriving the timeout from it made the
+        // timeout a function of the guess it was meant to correct.
         const next = ORCH.hlsFragmentTimeoutMs({
           bitrate: Number(lvl.bitrate) || Number(det.bitrate) || 0,
           fragSeconds: Number(det.averagetargetduration)
             || Number(det.targetduration) || 6,
-          bandwidthBps: Number(hls.bandwidthEstimate) || 0 });
+          bandwidthBps: rememberedBandwidth()
+            || Number(hls.bandwidthEstimate) || 0 });
         if (next !== hls.config.fragLoadingTimeOut)
           hls.config.fragLoadingTimeOut = next;
       } catch { /* tuning is best-effort, never a playback failure */ }
     };
+    // v1.8.78: the first real transfer is the level playlist, and it
+    // happens on every attempt before any fragment. His 1.8.77 session
+    // never completed a fragment (the startup window killed each attempt
+    // first), so a store fed only by completed fragments stayed empty for
+    // the whole session. A playlist is a small transfer, so it is stored
+    // as a weak sample: enough to lift the next attempt off the default,
+    // never enough to outrank a real fragment.
+    hls.on(window.Hls.Events.LEVEL_LOADED, (_e, data) => {
+      try {
+        const st = data?.stats || {};
+        const bytes = Number(st.total) || Number(st.loaded) || 0;
+        const ms = Number(st.loading?.end) - Number(st.loading?.start);
+        if (bytes >= 2048 && Number.isFinite(ms) && ms > 0) {
+          const kbps = Math.round((bytes * 8) / ms);
+          logEvent(`bw-measure src=level bytes=${bytes} ms=${Math.round(ms)}`
+            + ` kbps=${kbps}`);
+          if (kbps > 100 && kbps < 200000)
+            rememberBandwidth(kbps * 1000, "playlist", { weak: true });
+        }
+      } catch { /* measuring is best-effort */ }
+    });
     hls.on(window.Hls.Events.LEVEL_UPDATED, retuneHlsTimeouts);
     hls.on(window.Hls.Events.FRAG_CHANGED, retuneHlsTimeouts);
     opts.hlsStage = "manifest";
@@ -13158,6 +13832,28 @@ function renderVideoPlayer(item, url, opts = {}) {
       opts.hlsStage = "segment";
       opts.timing?.mark("manifestParsed");
       const levels = hls.levels || [];
+      // v1.8.78: the startup window is derived from the fragment this
+      // attempt will actually fetch (its bitrate and target duration)
+      // against the measured line, so a big first segment is not thrown
+      // away a second before it would have arrived.
+      {
+        const first = levels[Math.max(0, Math.min(levels.length - 1,
+          hls.startLevel >= 0 ? hls.startLevel : 0))] || {};
+        const det = first.details || {};
+        const fragSec = Number(det.averagetargetduration)
+          || Number(det.targetduration) || 6;
+        const measured = rememberedBandwidth() || startSeed;
+        const budget = ORCH?.startupBudgetMs
+          ? ORCH.startupBudgetMs({
+              bitrate: Number(first.bitrate) || Number(det.bitrate) || 0,
+              fragSeconds: fragSec, bandwidthBps: measured })
+          : 0;
+        if (budget > 0) opts.firstFragBudgetMs = budget;
+        logEvent(`hls-budget ms=${budget}`
+          + ` levelBr=${Math.round((Number(first.bitrate) || 0) / 1000)}kbps`
+          + ` fragDur=${fragSec}s`
+          + ` measured=${Math.round(measured / 1000)}kbps`);
+      }
       // Actual rendition heights from the manifest replace the
       // provider's claimed quality for this candidate.
       const verified = Math.max(0, ...levels.map((l) => l.height || 0));
@@ -13171,7 +13867,16 @@ function renderVideoPlayer(item, url, opts = {}) {
       // The picker is always visible (v1.8.7): renditions inside
       // this HLS stream are real choices even when discovery knows
       // only one candidate quality. paintQuality merges both.
-      if (settings.quality !== "auto") {
+      // v1.8.79: his 1.8.77 log had levels=4 and level=-1 with no
+      // hls-start-capped line, so this branch took the pinned path and
+      // parseInt(settings.quality) was NaN - nothing was chosen. The
+      // reading of the setting is now the same one the label uses, and
+      // the decision is logged either way so the next log cannot leave
+      // this ambiguous.
+      const autoQ = isAutoQuality();
+      logEvent(`hls-level raw=${JSON.stringify(settings.quality)}`
+        + ` auto=${autoQ ? 1 : 0} levels=${levels.length}`);
+      if (!autoQ) {
         const want = parseInt(settings.quality, 10);
         let best = -1;
         levels.forEach((l, i) => {
@@ -13182,6 +13887,7 @@ function renderVideoPlayer(item, url, opts = {}) {
             best = i;
         });
         if (best >= 0) hls.currentLevel = best;
+        logEvent(`hls-pinned want=${want} level=${best}`);
       } else {
         // v1.8.66: auto used to hand the level choice to hls.js alone
         // (startLevel:-1). On his line that opened Chainsaw Man at
@@ -13296,6 +14002,7 @@ function renderVideoPlayer(item, url, opts = {}) {
         // fallback that used to sit here stored hls.js's estimate, which
         // starts at our own seed - that is how every play came back to
         // the 400kbps floor. Nothing measured means nothing written.
+        retuneHlsTimeouts(); // v1.8.78: the measurement just changed
         if (Number.isFinite(ms) && ms > 0 && bytes >= BW_MIN_SAMPLE_BYTES) {
           const measured = Math.round((bytes * 8) / ms) * 1000;
           if (measured > 100000 && measured < 200000000)
@@ -13308,7 +14015,7 @@ function renderVideoPlayer(item, url, opts = {}) {
           + ` loadMs=${Number.isFinite(ms) ? Math.round(ms) : "?"}`);
         // One jump to what the line actually supports, instead of
         // hls.js stepping through every rendition in between.
-        if (settings.quality === "auto" && !climbed) {
+        if (isAutoQuality() && !climbed) {
           const target = ORCH?.climbLevel
             ? ORCH.climbLevel(levels, opts.timing.bwEstimate) : -1;
           if (target > 0 && target !== hls.currentLevel) {
@@ -13336,7 +14043,7 @@ function renderVideoPlayer(item, url, opts = {}) {
   }
   const srcBtn = $("#p-sources"); if (srcBtn) srcBtn.onclick = openCandidateSheet;
   const nextBtn = $("#p-next");
-  if (nextBtn) nextBtn.onclick = () => { toast(t("switchingServer"), "play"); switchTo(opts.candIdx + 1); };
+  if (nextBtn) nextBtn.onclick = () => { switchTo(opts.candIdx + 1); };
   const asPanel = $("#p-aspanel");
   const moreMenu = $("#p-moremenu");
   $("#p-more").onclick = () => { moreMenu.hidden = !moreMenu.hidden;
@@ -13822,7 +14529,7 @@ function renderVideoPlayer(item, url, opts = {}) {
       : [];
     const curQ = video.videoHeight || qNum(currentCandidate());
     const searching = !!(playCtx?.sourceRun && !playCtx.sourceRun.done);
-    const selected = String(settings.quality || "auto");
+    const selected = isAutoQuality() ? "auto" : String(settings.quality);
     const label = selected === "auto"
       ? t("auto").split(" ")[0] + (curQ ? ` · ${curQ}p` : "")
       : selected + "p";
@@ -13972,34 +14679,68 @@ function renderVideoPlayer(item, url, opts = {}) {
       setTimeout(() => { if (playCtx?.item && !dubPass) startDubPass(); }, 2500);
     }
   }
+  // v1.8.74: every subtitle file the services returned, not one per
+  // language. A language row opens to its files: the release that
+  // matches the title first, the rest behind one fold - complete, but
+  // not thirty rows of scrolling.
+  let subOpenLang = null;      // which language row is expanded
+  let subShowAll = new Set();  // languages whose fold is open
+  let loadedSubFile = 0;       // index of the file loaded for loadedSubLang
+  const subTitleWords = () => item.title.toLowerCase()
+    .split(/[^a-z0-9]+/).filter((w) => w.length > 3);
+  const subFileScore = (file) => {
+    const rel = String(file.release || "").toLowerCase();
+    return subTitleWords().some((w) => rel.includes(w)) ? 1 : 0;
+  };
   function paintSubs() {
     const box = $("#p-subopts");
     if (!box) return;
-    const optsList = [{ lang: "off", label: t("subOff"), count: 0 },
-      ...LANGS.map(l=>l[0]).filter((l) => subProbe.hits[l]?.length)
-        .map((l) => ({ lang: l, label: langShort(l), count: subProbe.hits[l].length }))];
+    const embedded = (typeof hls !== "undefined" && hls?.subtitleTracks?.length)
+      ? hls.subtitleTracks.map((tr, i) => ({ index: i,
+          name: tr.name || tr.lang || ("Subtitles " + (i + 1)), lang: tr.lang }))
+      : [];
+    const rows = ORCH?.subtitleMenu
+      ? ORCH.subtitleMenu({ hits: subProbe.hits, embedded,
+          offLabel: t("subOff") })
+      : [{ kind: "off", label: t("subOff") }];
     const cur = loadedSubLang || "off";
-    const hlsTracks = (typeof hls !== "undefined"
-        && hls?.subtitleTracks?.length)
-      ? hls.subtitleTracks.map((tr, i) =>
-          `<button class="asopt ${hls.subtitleTrack === i ? "on" : ""}" data-strack="${i}">
-            <span>${esc(tr.name || tr.lang || ("Subtitles " + (i + 1)))}</span><small>HLS</small>
-            ${hls.subtitleTrack === i ? ic("check") : ""}</button>`).join("")
-      : "";
-    box.innerHTML = hlsTracks + optsList.map((o) =>
-      `<button class="asopt ${o.lang === cur ? "on" : ""}" data-sub="${o.lang}">
-        <span>${o.label}</span>${o.count ? `<small>${o.count}</small>` : ""}
-        ${o.lang === cur ? ic("check") : ""}</button>`).join("")
+    const html = rows.map((row) => {
+      if (row.kind === "off")
+        return `<button class="asopt ${cur === "off" ? "on" : ""}" data-sub="off">
+          <span>${esc(row.label)}</span>${cur === "off" ? ic("check") : ""}</button>`;
+      if (row.kind === "embedded")
+        return `<button class="asopt ${hls?.subtitleTrack === row.index ? "on" : ""}" data-strack="${row.index}">
+          <span>${esc(row.label || row.lang || "Subtitles")}</span><small>HLS</small>
+          ${hls?.subtitleTrack === row.index ? ic("check") : ""}</button>`;
+      // A language row: its label, how many files, and the files
+      // themselves when it is open.
+      const open = subOpenLang === row.lang;
+      const sorted = [...row.files].sort((a, b) => subFileScore(b) - subFileScore(a)
+        || a.index - b.index);
+      const showAll = subShowAll.has(row.lang);
+      const shown = showAll ? sorted : sorted.slice(0, 3);
+      const files = !open ? "" : shown.map((f) => {
+        const on = cur === row.lang && loadedSubFile === f.index;
+        const label = ORCH?.subtitleFileLabel
+          ? ORCH.subtitleFileLabel(f, t("subOff")) : (f.release || "");
+        return `<button class="asopt subfile ${on ? "on" : ""}" data-subfile="${f.index}"
+          data-sublang="${esc(row.lang)}"><span>${esc(label)}</span>
+          ${f.source ? `<small>${esc(f.source)}</small>` : ""}${on ? ic("check") : ""}</button>`;
+      }).join("") + (open && sorted.length > shown.length
+        ? `<button class="asopt submore" data-submore="${esc(row.lang)}">
+            <span>${t("subMore")(sorted.length - shown.length)}</span></button>` : "");
+      return `<button class="asopt sublang ${open ? "open" : ""} ${cur === row.lang ? "on" : ""}"
+        data-sublang-open="${esc(row.lang)}"><span>${langShort(row.lang)}</span>
+        <small>${row.count}</small>${cur === row.lang ? ic("check") : ""}</button>${files}`;
+    }).join("");
+    box.innerHTML = html
       + (subProbe.state === "searching"
         ? `<p class="src-note">${t("subSearching")}</p>`
-        : subProbe.state === "done" && optsList.length === 1
-          // v1.8.46: the plain reason, not one vague sentence. No
-          // key configured is not the same answer as the services
-          // being asked and having nothing.
+        : subProbe.state === "done" && rows.length <= 1
           ? `<p class="src-note">${esc(!settings.wyzieKey && !settings.osApiKey
               ? t("subNoKey") : (subProbe.note || t("subNone")))}</p>`
           : "");
-    box.querySelectorAll("[data-sub]").forEach((b) => b.onclick = () => chooseSub(b.dataset.sub));
+    box.querySelectorAll('[data-sub="off"]').forEach((b) => b.onclick = () => chooseSub("off"));
     box.querySelectorAll("[data-strack]").forEach((b) => b.onclick = () => {
       if (!hls) return;
       const i = parseInt(b.dataset.strack, 10);
@@ -14008,10 +14749,20 @@ function renderVideoPlayer(item, url, opts = {}) {
       if (code) { settings.subLang = code; saveSettings(); loadedSubLang = code; }
       paintSubs();
     });
+    box.querySelectorAll("[data-sublang-open]").forEach((b) => b.onclick = () => {
+      const lang = b.dataset.sublangOpen;
+      subOpenLang = subOpenLang === lang ? null : lang;
+      paintSubs();
+    });
+    box.querySelectorAll("[data-subfile]").forEach((b) => b.onclick = () =>
+      chooseSub(b.dataset.sublang, parseInt(b.dataset.subfile, 10)));
+    box.querySelectorAll("[data-submore]").forEach((b) => b.onclick = () => {
+      subShowAll.add(b.dataset.submore); paintSubs();
+    });
     const scur = $("#p-sub-cur");
     if (scur) scur.textContent = cur === "off" ? t("subOff") : langShort(cur);
     const styleBox = $("#p-substyle");
-    if (styleBox) styleBox.hidden = !(loadedSubLang || optsList.length > 1);
+    if (styleBox) styleBox.hidden = !(loadedSubLang || rows.length > 1);
     paintState();
   }
   // Native cues sit above the control bar, never under it.
@@ -14042,9 +14793,14 @@ function renderVideoPlayer(item, url, opts = {}) {
     const words = item.title.toLowerCase().split(/[^a-z0-9]+/).filter((w) => w.length > 3);
     return hits.find((x) => words.some((w) => (x.release || "").toLowerCase().includes(w))) || null;
   };
-  async function loadSub(lang) {
-    if (subLoadingLang === lang || loadedSubLang === lang) return;
-    const hit = bestSubHit(subProbe.hits[lang] || []);
+  async function loadSub(lang, fileIndex = 0) {
+    if (subLoadingLang === lang && loadedSubFile === fileIndex) return;
+    // v1.8.74: the exact file he picked. No fallback to the first one:
+    // if that index is not a file, nothing is loaded and the panel says
+    // so, instead of quietly playing a different subtitle.
+    const hit = ORCH?.subtitleHitAt
+      ? ORCH.subtitleHitAt(subProbe.hits, lang, fileIndex)
+      : (subProbe.hits?.[lang] || [])[fileIndex] || null;
     if (!hit) return;
     const gen = ++subLoadGen;
     subLoadingLang = lang;
@@ -14063,11 +14819,12 @@ function renderVideoPlayer(item, url, opts = {}) {
       if (!document.body.contains(video) || gen !== subLoadGen
           || settings.subLang !== lang) return;
       addSubTrack(text.trimStart().startsWith("WEBVTT") ? text : srtToVtt(text), lang);
+      loadedSubFile = fileIndex;
       toast(t("subLoaded"), "check");
     } catch { if (gen === subLoadGen) toast(t("subFail"), "alert"); }
     finally { if (subLoadingLang === lang) subLoadingLang = null; }
   }
-  function chooseSub(lang) {
+  function chooseSub(lang, fileIndex = 0) {
     settings.subLang = lang; saveSettings();
     subLoadGen++; subLoadingLang = null; // cancel any in-flight load
     if (lang === "off") {
@@ -14078,14 +14835,16 @@ function renderVideoPlayer(item, url, opts = {}) {
       return;
     }
     const existing = video.querySelector(`track[data-lang="${lang}"]`);
-    if (existing) {
+    // The same language is already loaded: reuse it only when it is the
+    // same FILE, otherwise fetch the one he picked.
+    if (existing && (loadedSubFile === fileIndex || fileIndex == null)) {
       loadedSubLang = lang;
       for (const tr of video.textTracks) tr.mode = tr === existing.track ? "showing" : "disabled";
       applyCueStyle();
       paintSubs();
       return;
     }
-    loadSub(lang);
+    loadSub(lang, fileIndex);
   }
   // Subtitle languages that really exist come from the shared
   // discovery (started on Details, cached per episode): the panel
@@ -14158,8 +14917,7 @@ function renderVideoPlayer(item, url, opts = {}) {
       if (idx >= 0) {
         clearInterval(dubTimer); dubTimer = null;
         pendingDub = null;
-        toast(t("switchingServer"), "play");
-        switchTo(idx);
+          switchTo(idx);
         return;
       }
       // Actively fetch more servers if no hunt is running.
@@ -14199,7 +14957,6 @@ function renderVideoPlayer(item, url, opts = {}) {
       i !== playCtx.idx && audioKind(c) === kind);
     if (idx >= 0) {
       pendingDub = null;
-      toast(t("switchingServer"), "play");
       switchTo(idx);
     } else {
       // Not among found streams yet: keep searching, switch when it
@@ -14344,6 +15101,11 @@ function renderVideoPlayer(item, url, opts = {}) {
     clearTimeout(upgradeTimer); clearTimeout(seekTimer); clearTimeout(stallTimer);
     clearInterval(stableTimer);
     clearInterval(dubTimer); clearInterval(asTimer);
+    // v1.8.74: stop any corner auditor with the player it belongs to.
+    try { opts.brandAuditStop?.(); } catch { /* teardown continues */ }
+    opts.brandAuditStop = null;
+    try { opts.hardsubAuditStop?.(); } catch { /* teardown continues */ }
+    opts.hardsubAuditStop = null;
     premiumCleanup();
     destroyPreload();
     if (hls) hls.destroy();
@@ -14837,9 +15599,12 @@ document.addEventListener("click", async (e) => {
       // extractor input. If extraction finds no direct stream,
       // that server does not play at all — no embed fallback.
       if (st.kind === "embed") {
-        toast(t("findingBest"), "play");
+        // The frame is up before the extractor is asked: the still and the
+        // hairline cover the wait instead of an empty title page.
+        warmShell(item, episode,
+          view === "watch" ? "watch" : resolveOpenMode({}));
         const c = await extractDirect(st.url, st.source || st.name);
-        if (!c) { toast(t("allSourcesFailed"), "alert"); return; }
+        if (!c) { paintPlayerFail(item, episode); return; }
         return playManualCandidate(item, episode,
           { ...c, source: st.source || st.name, title: st.title });
       }
@@ -15283,7 +16048,6 @@ document.addEventListener("click", async (e) => {
       playCtx.retriedFresh = false;
       playCtx.terminalRecorded = false;
       playCtx.session = newPlaySession(playCtx.item, playCtx.episode);
-      toast(t("switchingServer"), "play");
       playCandidate(playCtx.candidates.length, { noSeamless: true });
     },
     "bm-play": () => {
@@ -15452,6 +16216,24 @@ if (!settings.accentMigrated) { settings.accent = "crimson"; settings.accentMigr
       t("clear"), () => { clearHistoryData(); toast(t("dataCleared"), "trash"); render(); }),
     "set-clear-cache": () => confirmDlg(t("clearDataQ"), t("cacheSizeBody"),
       t("clearCache"), () => { clearSourceCache(); toast(t("cacheCleared"), "trash"); render(); }),
+    "set-export-evidence": async () => {
+      try {
+        const dir = dlDirInfo?.path
+          || (await invoke("download_get_dir").catch(() => null))?.path;
+        if (!dir) { toast(t("exportEvidenceFail"), "alert"); return; }
+        const ring = (() => {
+          try { return JSON.parse(localStorage.getItem("mivo-ttff") || "[]"); }
+          catch { return []; }
+        })();
+        const summary = ORCH?.evidenceExportSummary
+          ? ORCH.evidenceExportSummary({ brandRecords: window.__mivoBrandEvidence || [],
+              ttffSamples: ring, now: Date.now() })
+          : { ttff: null, brand: { records: [] } };
+        const out = await invoke("export_brand_evidence",
+          { dest: dir, summary: JSON.stringify(summary) });
+        toast(t("exportEvidenceDone")(out), "check");
+      } catch { toast(t("exportEvidenceFail"), "alert"); }
+    },
     "set-copy-logs": async () => {
       const text = mivoLog.join("\n") || "(empty)";
       try { await navigator.clipboard.writeText(text); toast(t("logsCopied"), "copy"); }

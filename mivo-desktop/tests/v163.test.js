@@ -18,7 +18,10 @@ test("provider list is reassignable: tier ordering cannot throw", () => {
 });
 
 test("a throwing hunt surfaces instead of freezing the shell", () => {
-  assert.match(main, /try \{ candidates = await hunt; \}/);
+  // v1.8.74: the cold hunt runs under the start deadline (it can end
+  // at the line instead of running to the end). The intent here is
+  // unchanged: a hunt that throws still surfaces, never freezes.
+  assert.match(main, /try \{ candidates = await huntWithDeadline\(\); \}/);
   assert.match(main, /hunt failed:/);
   // v1.8.60 supersedes the modal: the failure now surfaces as one quiet
   // line in the shell, because the Choose-a-source window must never
