@@ -28,7 +28,7 @@ test("rows page from the edges and cards expand with real info", () => {
   assert.ok(main.includes('class="car-arrow next"'));
   assert.ok(css.includes(".rail:hover .car-arrow"));
   assert.ok(css.includes(".mc:hover,.mc:focus-visible{transform:scale(1.07)"));
-  // v1.8.59 superseded the in-poster info stack (bmatch/bgenres and
+  // v1.8.60 superseded the in-poster info stack (bmatch/bgenres and
   // the rectangular Play/Add buttons): his reference hover is three
   // small round controls on the poster edge, title and meta below.
   assert.ok(main.includes('class="cbtns"'));

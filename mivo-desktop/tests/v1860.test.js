@@ -1,0 +1,47 @@
+// Last-resort gets one turn per provider per work, then the work is
+// terminal. His log (1.8.55+): Anime3rb repeated six times between
+// 00:04:12 and 00:05:20 - play-last-resort provider=Anime3rb index=0
+// category=none, then probe-reject category=invalid-response
+// attempt-spent=0, then "Switching to another server", then
+// play-last-resort again - with "All servers failed" printed twice in
+// the middle of it and the retrying continuing afterwards.
+//
+// The tell is attempt-spent=0: an invalid-response rejection costs no
+// attempt, so nothing counted the repeat, and because last-resort only
+// asks "is anyone else left" it re-offered the provider the probe had
+// just rejected. Now a provider that has had its last-resort turn and
+// been rejected ends the work instead of being offered again, and the
+// terminal state owns the toast.
+const test = require("node:test");
+const assert = require("node:assert");
+const fs = require("node:fs");
+const path = require("node:path");
+const main = fs.readFileSync(path.join(__dirname, "..", "src/main.js"), "utf8")
+  .replace(/\r\n/g, "\n");
+
+const start = main.indexOf("const others = (playCtx.candidates || [])");
+const block = main.slice(start, start + 3600);
+
+test("a rejected provider is not re-offered by last-resort", () => {
+  assert.ok(start > 0, "the last-resort block moved");
+  const terminal = block.indexOf("play-terminal provider=");
+  const lastResort = block.indexOf("play-last-resort provider=");
+  const rejectedCheck = block.indexOf("lastResortOfferedFor(");
+  assert.ok(rejectedCheck > 0, "last-resort does not check its own offers");
+  assert.ok(terminal > rejectedCheck && lastResort > terminal,
+    "the terminal branch must run before last-resort logs the offer");
+});
+
+test("the terminal state owns the toast, once", () => {
+  assert.match(block,
+    /if \(recordTerminalFailure\(playCtx\)\) toast\(t\("allSourcesFailed"\), "alert"\);\n        return;/);
+  assert.match(block, /reason=last-resort-exhausted/);
+});
+
+test("last-resort still plays the last candidate standing", () => {
+  // The escape hatch that fixed the "nothing opens" regression stays:
+  // an untried last candidate still gets its one turn.
+  assert.match(block, /offered\.add\(provKey\);/);
+  assert.match(block, /play-last-resort provider=/);
+  assert.match(block, /category=\$\{stamped\?\.failureCategory \|\| "none"\}/);
+});

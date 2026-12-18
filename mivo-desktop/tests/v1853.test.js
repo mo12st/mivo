@@ -121,5 +121,9 @@ test("the ordering is a setting, off by default", () => {
 
 test("a skip can never leave nothing to play", () => {
   assert.match(main, /const others = \(playCtx\.candidates \|\| \[\]\)\n\s+\.filter\(\(c, i\) => i !== idx && !providerRejected\(c\)\)\.length;/);
-  assert.match(main, /if \(others === 0\) \{\n\s+logEvent\(`play-last-resort provider=/);
+  // v1.8.60 superseded the direct offer: last-resort now checks whether
+  // this provider already had its one turn before offering it again, so
+  // the offer sits behind that check. The escape hatch itself stands.
+  assert.match(main, /if \(others === 0\) \{\n\s+\/\/ v1\.8\.60/);
+  assert.match(main, /offered\.add\(provKey\);\n\s+logEvent\(`play-last-resort provider=/);
 });
