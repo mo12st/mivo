@@ -109,7 +109,7 @@ test("the remembered value is a measurement, never a seed", () => {
 });
 
 test("the quarter factor never touches an explicit quality choice", () => {
-  const i = main.indexOf("if (!autoQ) {"); // v1.8.79: shared reading
+  const i = main.indexOf("if (!autoQ) {"); // v1.8.80: shared reading
   const branch = main.slice(i, main.indexOf("} else {", i));
   assert.doesNotMatch(branch, /startSeedBps/);
   assert.doesNotMatch(branch, /startSeed/);

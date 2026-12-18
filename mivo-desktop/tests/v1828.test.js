@@ -8,9 +8,9 @@ const main = read("src/main.js"), css = read("src/styles.css");
 const ORCH = require("../src/orchestrator.js");
 
 test("version is 1.8.64 everywhere", () => {
-  assert.equal(JSON.parse(read("package.json")).version, "1.8.79");
-  assert.ok(read("src-tauri/Cargo.toml").includes('version = "1.8.79"'));
-  assert.equal(JSON.parse(read("src-tauri/tauri.conf.json")).version, "1.8.79");
+  assert.equal(JSON.parse(read("package.json")).version, "1.8.80");
+  assert.ok(read("src-tauri/Cargo.toml").includes('version = "1.8.80"'));
+  assert.equal(JSON.parse(read("src-tauri/tauri.conf.json")).version, "1.8.80");
 });
 
 test("aspect-ratio 16/9 restored; nothing keeps a 37.5% band", () => {

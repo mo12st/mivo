@@ -10459,6 +10459,10 @@ function markLastResortOfferSettled(cand) {
 // blocking playback forever.
 const LAST_RESORT_OFFER_LIVE_MS = 8000;
 const LAST_RESORT_OFFER_WINDOW_MS = 5000;
+// v1.8.81: a work whose sources are exhausted is decided once for this
+// play attempt-chain. Re-entering playCandidate with a rebuilt ctx must
+// not re-decide it, re-log it, or restart a hunt for it.
+const terminalWorks = new Set();
 const rejectedProviders = new Map(); // workKey -> Set(providerKey)
 const rejectedFor = (key) => rejectedProviders.get(key) || null;
 function markProviderRejected(item, episode, cand) {
@@ -11844,6 +11848,11 @@ async function autoPlay(item, episode = null, opts = {}) {
   closeTrailerModal(); closeModal();
   warmReset(); // a new play starts the one hairline over; a switch never does
   if (!allowedContent(item)) { blockedContentToast(); return; }
+  // v1.8.81: the terminal decision covers ONE attempt-chain, not the rest
+  // of the session. A user pressing play again is entitled to a fresh
+  // decision; without this the work would stay dead until the app closed.
+  // Internal re-entries (next episode, mode switches) keep the decision.
+  if (!opts.internal) terminalWorks.delete(workKey(item, episode));
   // Unreleased episode: every server would answer "no content", so
   // say when it airs instead of opening a dead player.
   const relAt = episode?.released ? Date.parse(episode.released) : NaN;
@@ -12237,6 +12246,8 @@ function playManualCandidate(item, episode, candidate, extra = {}) {
     openQuietFail(item, episode);
     return false;
   }
+  // v1.8.81: a manual pick overrules the terminal decision for this work.
+  terminalWorks.delete(workKey(item, episode));
   ++autoPlayGen;
   const token = beginPlaySession(item, episode);
   const timing = newPlayTiming("manual");
@@ -12259,7 +12270,8 @@ function playCandidate(idx, extra = {}) {
     firstFrameGateUntil = 0; // discovery is the priority again
     // Every candidate failed — often expired signed URLs from the
     // persistent cache. One automatic fresh hunt before giving up.
-    if (playCtx && invoke && !playCtx.retriedFresh) {
+    if (playCtx && invoke && !playCtx.retriedFresh
+        && !terminalWorks.has(workKey(playCtx.item, playCtx.episode))) {
       playCtx.retriedFresh = true;
       const ctx = playCtx;
       const { item, episode, token } = ctx;
@@ -12425,8 +12437,17 @@ function playCandidate(idx, extra = {}) {
           + ` since=${sinceOffer}ms action=reoffer`);
       }
       if (offered.has(provKey) && playCtx.lastResortFailed === provKey) {
+        // v1.8.81: the decision is taken per WORK, not per session
+        // context. His 1.8.79 log printed this line five times at the
+        // same millisecond with `fresh-hunt candidates=1 new=1` between
+        // each: every re-entry came with a rebuilt ctx that had no memory
+        // of the decision, so it re-decided and re-logged. The work is
+        // decided once; later entries are silent and return at once.
+        if (terminalWorks.has(offerKey)) return;
+        terminalWorks.add(offerKey);
         logEvent(`play-terminal provider=${provKey}`
-          + ` reason=last-resort-exhausted index=${idx}`);
+          + ` reason=last-resort-exhausted index=${idx}`
+          + ` work=${String(offerKey).slice(0, 40)}`);
         recordTerminalFailure(playCtx);
         return;
       }
@@ -13392,10 +13413,21 @@ function renderVideoPlayer(item, url, opts = {}) {
         video.duration, identity));
     if (bad) {
       const cand = opts.candidates[opts.candIdx];
+      // v1.8.81: the line said what was rejected but never what the
+      // expectation was made of, so his log could not answer "is 10740s
+      // this film's runtime, or is the expectation itself wrong". It now
+      // names the source of the number (the episode's own runtime, or the
+      // title's), the title it came from, and the allowance rule that
+      // produced `allowed`.
       logEvent(`wrong-work side=${detail ? detail.side : "?"}`
         + ` expected=${detail ? detail.expectedSec : "?"}s`
         + ` actual=${Math.round(video.duration)}s`
         + ` allowed=${detail ? detail.allowedSec : "?"}s`
+        + ` rule=${detail && detail.side === "short" ? "0.55x" : "long-side"}`
+        + ` src=${identity.exactRuntime ? "episode" : "item"}`
+        + ` expMin=${identity.expectedMin}`
+        + ` item=${String(item?.id || "?").slice(0, 40)}`
+        + ` title=${String(item?.title || item?.name || "?").slice(0, 60)}`
         + ` provider=${cand?.source || cand?.label || "?"}`);
       markCandidateFailed(opts.candidates[opts.candIdx], "wrong-work");
       failOnce("wrong-work");

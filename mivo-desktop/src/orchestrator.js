@@ -1699,9 +1699,18 @@
     const act = Number(actualSec) || 0;
     if (!Number.isFinite(act) || act <= 60) return null;
     const expectedSec = exp * 60;
-    if (exp >= 15 && act < expectedSec * 0.55) {
-      return { side: "short", expectedSec, actualSec: act,
-        allowedSec: Math.round(expectedSec * 0.55) };
+    // v1.8.81: the allowance printed in the log is the boundary the guard
+    // uses. Before this it computed `expectedSec * 0.55` for the test and
+    // `Math.round(...)` for the log, so a file exactly at the printed
+    // allowance was still rejected by the float remainder - his
+    // `allowed=5907s actual=4068s` row was fine, but a 5907s file would
+    // have been rejected by a boundary it was told it had passed.
+    if (exp >= 15) {
+      const shortAllow = Math.round(expectedSec * 0.55);
+      if (act < shortAllow) {
+        return { side: "short", expectedSec, actualSec: act,
+          allowedSec: shortAllow };
+      }
     }
     if (exp < 8) return null;
     if (!opts.episode) {

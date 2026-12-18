@@ -62,8 +62,8 @@ test("wiring: player guard, cache purge", () => {
 });
 
 test("version is 1.8.64 everywhere", () => {
-  assert.strictEqual(JSON.parse(read("package.json")).version, "1.8.79");
+  assert.strictEqual(JSON.parse(read("package.json")).version, "1.8.80");
   assert.strictEqual(
-    JSON.parse(read("src-tauri/tauri.conf.json")).version, "1.8.79");
-  assert.match(read("src-tauri/Cargo.toml"), /^version = "1\.8.79"$/m);
+    JSON.parse(read("src-tauri/tauri.conf.json")).version, "1.8.80");
+  assert.match(read("src-tauri/Cargo.toml"), /^version = "1\.8.80"$/m);
 });
