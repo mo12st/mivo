@@ -152,8 +152,15 @@ function plainFailReason(st, sc) {
 
 function evaluate(sc, st, mediaLog, failText) {
   const checks = [];
-  const noteFail = failText ? (st.notes || []).find((n) => n.text === failText) : null;
-  if (noteFail && !st.failAt) st = { ...st, failAt: noteFail.t, failSurface: "note" };
+  // Everything below is scoped to the play being judged: a fail record from an
+  // earlier play in the same page must never be read as this play's.
+  const thisPlay = st.play || 1;
+  const pressAt = st.pressAt || 0;
+  const noteFail = failText
+    ? (st.notes || []).find((n) => n.play === thisPlay && n.t > pressAt && n.text === failText) : null;
+  const boxFail = st.failAt > pressAt && (st.failPlay === thisPlay || !st.failPlay) ? st.failAt : 0;
+  if (noteFail) st = { ...st, failAt: noteFail.t, failSurface: "note" };
+  else if (!boxFail) st = { ...st, failAt: 0 };
   const add = (id, ok, say, evidence) => checks.push({ id, ok, say, evidence });
   const press = st.pressAt || 0;
   const first = st.frames[0] || null;

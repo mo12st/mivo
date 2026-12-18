@@ -30,6 +30,8 @@
     pressAt: 0,
     shellAt: 0,
     failAt: 0,
+    failPlay: 0,
+    failNode: null,
     play: 1,
     extracts: [],
     notes: [],
@@ -287,11 +289,14 @@
     if (note && !note.hidden) {
       const text = String(note.textContent || "").trim();
       const last = H.notes[H.notes.length - 1];
-      if (text && (!last || last.text !== text)) H.notes.push({ t: now(), text });
+      if (text && (!last || last.text !== text)) H.notes.push({ t: now(), text, play: H.play });
     }
     const fail = document.querySelector("#pl-fail");
-    if (fail && !H.failAt) {
+    // A fail box left over from an earlier play is not this play's failure.
+    if (fail && fail !== H.failNode) {
+      H.failNode = fail;
       H.failAt = now();
+      H.failPlay = H.play;
       H.events.push({ t: H.failAt, kind: "fail-box", text: String(fail.textContent || "").slice(0, 160) });
     }
   }
@@ -314,6 +319,7 @@
     H.pressAt = 0;
     H.shellAt = 0;
     H.failAt = 0;
+    H.failPlay = 0;
     H.frames = [];
     H.videos = [];
     H.notes = [];
@@ -329,6 +335,7 @@
     pressAt: H.pressAt,
     shellAt: H.shellAt,
     failAt: H.failAt,
+    failPlay: H.failPlay,
     inflight: H.inflight,
     inflightPeak: H.inflightPeak,
     frames: H.frames.slice(0, 5),
