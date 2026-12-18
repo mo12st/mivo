@@ -9,9 +9,9 @@ const read = (p) => fs.readFileSync(path.join(root, p), "utf8").replace(/\r\n/g,
 const main = read("src/main.js");
 
 test("version is 1.8.64 everywhere", () => {
-  assert.equal(JSON.parse(read("package.json")).version, "1.8.66");
-  assert.ok(read("src-tauri/Cargo.toml").includes('version = "1.8.66"'));
-  assert.equal(JSON.parse(read("src-tauri/tauri.conf.json")).version, "1.8.66");
+  assert.equal(JSON.parse(read("package.json")).version, "1.8.67");
+  assert.ok(read("src-tauri/Cargo.toml").includes('version = "1.8.67"'));
+  assert.equal(JSON.parse(read("src-tauri/tauri.conf.json")).version, "1.8.67");
 });
 
 test("hub bar and hero label follow the selected season", () => {

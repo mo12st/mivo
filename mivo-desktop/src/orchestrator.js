@@ -2003,6 +2003,18 @@
     // not "prepared". No duration evidence stays inconclusive.
     if (duration > 0 && identity.expectedMin) {
       const detail = durationMismatchDetail(identity.expectedMin, duration, identity);
+      // v1.8.67: a length read from a PARTIAL byte range may only
+      // downgrade, never condemn. His TopCinema candidate measured
+      // 1430s for a ~47-minute episode - 23.8 minutes, almost exactly
+      // half, which is what a two-part release looks like - and the
+      // wrong-work stamp then poisoned that provider for the session.
+      // #57's long-side rule is untouched: it still rejects a stream
+      // much longer than the film, whatever the reading came from.
+      const partial = probe?.durationPartial === true;
+      if (detail && partial && detail.side !== "long")
+        return { state: "inconclusive", category: "duration-partial",
+          verifiedQuality, duration, bytes: bytes || null,
+          durationPartial: true, durationDetail: detail };
       if (detail)
         return { state: "invalid", category: "wrong-work",
           verifiedQuality, duration, bytes: bytes || null,
@@ -5033,6 +5045,54 @@
   // as the bytes go. A fragmented file (mvhd duration 0) or a file
   // whose index is not in the window stays 0 = "not known", never a
   // guessed length.
+  // v1.8.67: the same parse as mp4DurationSeconds, but it reports what
+  // it actually read (timescale, raw duration, where the mvhd sat, and
+  // the top-level box order) so a suspicious length can be explained
+  // from the log instead of guessed at.
+  function mp4MvhdInfo(bytes) {
+    const u8 = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes || []);
+    if (u8.byteLength < 32) return null;
+    const dv = new DataView(u8.buffer, u8.byteOffset, u8.byteLength);
+    const readType = (o) => String.fromCharCode(u8[o], u8[o + 1], u8[o + 2], u8[o + 3]);
+    const boxes = (start, end) => {
+      const out = [];
+      let p = start;
+      while (p + 8 <= end) {
+        let size = dv.getUint32(p);
+        const type = readType(p + 4);
+        let head = 8;
+        if (size === 1) {
+          if (p + 16 > end) break;
+          size = Number(dv.getBigUint64(p + 8));
+          head = 16;
+        } else if (size === 0) {
+          size = end - p;
+        }
+        if (size < head) break;
+        out.push({ type, start: p + head, end: Math.min(p + size, end) });
+        p += size;
+      }
+      return out;
+    };
+    const top = boxes(0, u8.byteLength);
+    const moov = top.find((b) => b.type === "moov");
+    if (!moov) return { moovAt: -1, timescale: 0, duration: 0, at: -1,
+      boxes: top.slice(0, 6).map((b) => b.type) };
+    const mvhd = boxes(moov.start, moov.end).find((b) => b.type === "mvhd");
+    if (!mvhd) return { moovAt: moov.start - 8, timescale: 0, duration: 0,
+      at: -1, boxes: top.slice(0, 6).map((b) => b.type) };
+    const ver = u8[mvhd.start];
+    let timescale = 0, duration = 0;
+    if (ver === 1) {
+      timescale = dv.getUint32(mvhd.start + 20);
+      duration = Number(dv.getBigUint64(mvhd.start + 24));
+    } else {
+      timescale = dv.getUint32(mvhd.start + 12);
+      duration = dv.getUint32(mvhd.start + 16);
+    }
+    return { moovAt: moov.start - 8, timescale, duration, at: mvhd.start,
+      boxes: top.slice(0, 6).map((b) => b.type) };
+  }
   function mp4DurationSeconds(bytes) {
     const u8 = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes || []);
     if (u8.byteLength < 32) return 0;
@@ -5110,6 +5170,24 @@
   // first fragment lands inside that budget, then the real measurement
   // replaces the seed. A line measured fast enough for the top rendition
   // seeds above it and starts there, so a fast line is never made worse.
+  // v1.8.68: what to seed the auto start pick with. The remembered value
+  // is a MEASUREMENT of the line, never a seed itself: a 9-13Mbps line
+  // measured 11Mbps, and seeding that picks the 9-13Mbps rendition whose
+  // fragments are 10-17MB - at 11Mbps a 17MB fragment still takes 15s to
+  // arrive, which is exactly the wait he is complaining about. One
+  // fragment is the cost of the first frame and fragment size scales with
+  // bitrate, so start at a quarter of the measured line: on his line that
+  // is 2.5-2.75Mbps, roughly a 3MB fragment, about 2.5s. The climb takes
+  // it up once the buffer proves the line. Returns 0 when nothing has been
+  // measured, so the caller can fall back to its own default.
+  function startSeedBps(measuredBps, opts = {}) {
+    const bw = Number(measuredBps) || 0;
+    if (!(bw > 0)) return 0;
+    const div = Number(opts.divisor) > 0 ? Number(opts.divisor) : 4;
+    const lo = Number(opts.minBps) > 0 ? Number(opts.minBps) : 400000;
+    const hi = Number(opts.maxBps) > 0 ? Number(opts.maxBps) : 4000000;
+    return Math.round(Math.max(lo, Math.min(hi, bw / div)));
+  }
   function startBudgetEstimate(bwBps, opts = {}) {
     const bw = Number(bwBps) || 0;
     const fragSec = Number(opts.fragSec) > 0 ? Number(opts.fragSec) : 6;
@@ -5123,6 +5201,16 @@
   }
   // The rendition to jump to once the line has actually been measured:
   // the highest one the measurement supports with headroom.
+  // v1.8.68: which rendition auto mode starts on. The highest one the
+  // seed can pay for at the ABR safety factor, else the lowest rendition
+  // rather than the top: his 1080p start on a 519kbps line is what this
+  // exists to prevent. Pure so it can be tested without a player.
+  function startLevelPick(levels, seedBps, factor = 0.8) {
+    const list = Array.isArray(levels) ? levels : [];
+    if (!list.length) return -1;
+    const pick = climbLevel(list, seedBps, factor);
+    return pick >= 0 ? pick : 0;
+  }
   function climbLevel(levels, bwBps, factor = 0.8) {
     const list = Array.isArray(levels) ? levels : [];
     if (!list.length) return -1;
@@ -5436,9 +5524,9 @@
     keepLateAnswer, searchBudgetMs, enrichmentGateActive,
     rememberHostOf, rememberedSourceEntry, orderProvidersForTitle,
     providerSpeedClass, planProviderOrder, hlsFragmentTimeoutMs,
-    mp4TrackLangs, mp4DurationSeconds, audioLangsOfTracks, audioLangCode, AUDIO_LANG_ALIASES,
+    mp4TrackLangs, mp4DurationSeconds, mp4MvhdInfo, audioLangsOfTracks, audioLangCode, AUDIO_LANG_ALIASES,
     trailerEvidence,
-    startBudgetEstimate, climbLevel,
+    startBudgetEstimate, startSeedBps, climbLevel, startLevelPick,
     youtubeTrailerEmbedUrl, huntShouldStop, freshHuntNew, prepStuckStage,
     tvTypesMatchTitle, tvmazeSearchTitles, pickTvmazeSeason,
     sideStoryItems, ageFromDates, sanitizeCharacterAge,

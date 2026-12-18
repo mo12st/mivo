@@ -8898,7 +8898,10 @@ const rememberedBandwidth = () => {
   try {
     const v = JSON.parse(localStorage.getItem(BW_KEY) || "null");
     const bps = Number(v?.bps) || 0;
-    if (!bps || Date.now() - (Number(v?.at) || 0) > 30 * 24 * 3600 * 1000) return 0;
+    // v1.8.68: a measurement is only good for a while - six hours, not
+    // thirty days. A month-old number described a different network
+    // state and kept the seed wrong long after the line had changed.
+    if (!bps || Date.now() - (Number(v?.at) || 0) > 6 * 3600 * 1000) return 0;
     return bps;
   } catch { return 0; }
 };
@@ -9955,10 +9958,27 @@ async function measureMissingDuration(cand, probe, identity) {
       const res = await withTimeout(fetch(cand.url, { headers: { Range: range } }),
         2500, null);
       if (!res || !res.ok) continue;
-      const sec = ORCH.mp4DurationSeconds(new Uint8Array(await res.arrayBuffer()));
+      const head = new Uint8Array(await res.arrayBuffer());
+      const sec = ORCH.mp4DurationSeconds(head);
       if (sec > 0) {
-        logEvent(`prep-duration measured=${sec}s via=${range}`);
-        return { ...probe, duration: sec };
+        // v1.8.67: this length came from a partial read, so it is
+        // evidence, not a verdict - the gate downgrades instead of
+        // stamping wrong-work. The header itself is logged so the next
+        // occurrence names the mechanism (two-part file, a body that
+        // did not start at byte 0, or a fragmented mp4 declaring only
+        // its init window) instead of leaving us to reason about it.
+        const mvhd = ORCH?.mp4MvhdInfo ? ORCH.mp4MvhdInfo(head) : null;
+        logEvent(`prep-duration measured=${sec}s via=${range}`
+          + ` partial=1`
+          + (mvhd ? ` mvhdTimescale=${mvhd.timescale}`
+            + ` mvhdDuration=${mvhd.duration}`
+            + ` mvhdAt=${mvhd.at} moovAt=${mvhd.moovAt}`
+            + ` boxes=${mvhd.boxes.join(",")}` : ""));
+        logEvent(`prep-duration-match provider=${cand.source || cand.label || "?"}`
+          + ` want=S${identity?.season ?? "?"}E${identity?.episode ?? "?"}`
+          + ` got=${cand.seasonLabel || cand.episode_label || "?"}`
+          + ` title=${String(cand.title || "").slice(0, 60)}`);
+        return { ...probe, duration: sec, durationPartial: true };
       }
     } catch { /* an unreadable header is not a failure */ }
   }
@@ -11465,12 +11485,51 @@ function attemptIsLive(opts) {
   if (!opts?.candidates || opts.candIdx == null) return true;
   if (!playCtx) return false;
   if (opts.token && playCtx.token !== opts.token) return false;
-  if (opts.attemptId)
+  if (opts.attemptId) {
+    // v1.8.69: a recovered attempt owns playback until another attempt
+    // actually takes the slot. Without this a later invalidation (a
+    // stale watchdog tick, a bookkeeping clear) put it back to stale and
+    // killed the only working stream.
+    if (playCtx.recoveredAttempts?.has(opts.attemptId)
+        && !playCtx.session?.currentAttemptId
+        && !playCtx.currentAttemptId) {
+      playCtx.currentAttemptId = opts.attemptId;
+      if (playCtx.session && "currentAttemptId" in playCtx.session)
+        playCtx.session.currentAttemptId = opts.attemptId;
+      return true;
+    }
     return opts.attemptId === playCtx.currentAttemptId
       && (playCtx.session?.isCurrentAttempt
         ? playCtx.session.isCurrentAttempt(opts.attemptId) : true);
+  }
   return playCtx.idx === opts.candIdx;
 }
+// v1.8.69: hls.js can throw "no bits available" from its transmuxer
+// outside its own error event path, so it reaches him as an Uncaught
+// Error (01:30:26.109 in his log) instead of a counted fragment failure.
+// It means one fragment's payload ran out mid-parse - a truncated
+// response, or a body that is not the media it claims to be. Narrow on
+// purpose: only that exact message, only while a stream is live, and it
+// never kills a stream that has already reached a frame - it records the
+// failure and lets the existing error path decide.
+window.addEventListener("error", (e) => {
+  const msg = String(e?.message || e?.error?.message || "");
+  if (!msg.includes("no bits available")) return;
+  if (typeof playCtx === "undefined" || !playCtx) return;
+  const video = document.querySelector("#p-video");
+  if (!video) return;
+  const cand = playCtx.candidates?.[playCtx.idx] || null;
+  logEvent(`hls-fragment-nobits provider=${cand?.source || cand?.label || "?"}`
+    + ` host=${serverHost(cand || {}) || "?"}`
+    + ` attempt=${playCtx.currentAttemptId || "?"}`
+    + ` idx=${playCtx.idx}`
+    + ` firstFrame=${playCtx.session?.confirmed ? 1 : 0}`
+    + ` pos=${Math.round(video.currentTime || 0)}`);
+  if (cand) recordServer(cand, "play-fail");
+  if (!playCtx.session?.confirmed) failOnce({ fragment: true });
+  // Counted, not uncaught: the log line above is the evidence.
+  e.preventDefault?.();
+}, true);
 // v1.8.61 late recovery: a stream that starts just after its attempt
 // was declared dead is not a stale event - it is the only working
 // stream we have. Strictly bounded: only a stall failure (never a hard
@@ -11485,6 +11544,16 @@ function recoverLateAttempt(opts) {
   if (playCtx.currentAttemptId && playCtx.currentAttemptId !== opts.attemptId)
     return false;
   playCtx.currentAttemptId = opts.attemptId;
+  // v1.8.69: attemptIsLive() asks the SESSION as well, and recovery used
+  // to restore only the player's copy. His log: play-late-recovery at
+  // 01:30:51.867, selected playing firstFrame=1 at .887, then the same
+  // attempt logged result=stale reason=playing at 01:30:54.509 and the
+  // session died. Restoring both, and remembering the id as recovered,
+  // is what stops a recovered attempt being marked stale again.
+  if (playCtx.session && "currentAttemptId" in playCtx.session)
+    playCtx.session.currentAttemptId = opts.attemptId;
+  if (!playCtx.recoveredAttempts) playCtx.recoveredAttempts = new Set();
+  playCtx.recoveredAttempts.add(opts.attemptId);
   if (opts.candIdx != null) playCtx.idx = opts.candIdx;
   playCtx.lastFailedAttempt = null;
   const cand = playCtx.candidates?.[opts.candIdx];
@@ -11646,7 +11715,14 @@ function playCandidate(idx, extra = {}) {
       // re-armed last-resort. Once a provider has had its last-resort
       // turn and been rejected, the work is terminal - the "all
       // servers failed" state wins over any later last-resort.
-      const offered = lastResortOfferedFor(workKey(playCtx.item, playCtx.episode));
+      // v1.8.69: two offers for the same provider 1.5s apart means the
+      // record was lost between them - the per-work map evicts its
+      // oldest key under churn, and a fresh session rebuilt it empty. The
+      // offer now also lives on the session's work record, and the guard
+      // logs when it fires so the next occurrence is visible.
+      const offerKey = workKey(playCtx.item, playCtx.episode);
+      const offered = lastResortOfferedFor(offerKey);
+      if (playCtx.lastResortSpent?.has?.(provKey)) offered.add(provKey);
       // v1.8.62: a last-resort turn is a real attempt, so it can only be
       // spent - and the work can only be called exhausted - once that
       // attempt has actually run and failed. His log showed the offer at
@@ -11659,6 +11735,8 @@ function playCandidate(idx, extra = {}) {
         return;
       }
       offered.add(provKey);
+      if (!playCtx.lastResortSpent) playCtx.lastResortSpent = new Set();
+      playCtx.lastResortSpent.add(provKey);
       playCtx.lastResortOffer = { provKey, idx, at: Date.now() };
       playCtx.lastResortFailed = null;
       logEvent(`play-last-resort provider=${provKey} index=${idx}`
@@ -12728,8 +12806,13 @@ function renderVideoPlayer(item, url, opts = {}) {
   const attachHls = () => {
     if (hls || !document.body.contains(video)) return;
     const knownBw = rememberedBandwidth();
-    const startSeed = ORCH?.startBudgetEstimate
-      ? ORCH.startBudgetEstimate(knownBw) : 800000;
+    // v1.8.68: the remembered value is a measurement, so it seeds at a
+    // quarter of itself; with nothing measured, the old start-budget
+    // default stands.
+    const seeded = ORCH?.startSeedBps ? ORCH.startSeedBps(knownBw) : 0;
+    const startSeed = seeded > 0
+      ? seeded
+      : (ORCH?.startBudgetEstimate ? ORCH.startBudgetEstimate(0) : 800000);
     let climbed = false; // one jump to the measured level, then auto
     hls = new window.Hls({
       // First frame fast: prefetch the first fragment while the
@@ -12829,8 +12912,9 @@ function renderVideoPlayer(item, url, opts = {}) {
         // 1080p with a 519kbps measurement - "بيتاخر". Start on the
         // rendition the seed actually pays for, and only fall back to
         // the lowest when the seed supports none of them.
-        const cap = ORCH?.climbLevel ? ORCH.climbLevel(levels, startSeed) : -1;
-        const pick = cap >= 0 ? cap : (levels.length ? 0 : -1);
+        const pick = ORCH?.startLevelPick
+          ? ORCH.startLevelPick(levels, startSeed)
+          : (levels.length ? 0 : -1);
         if (pick >= 0) {
           hls.startLevel = pick;
           hls.nextLevel = pick;
@@ -12927,7 +13011,16 @@ function renderVideoPlayer(item, url, opts = {}) {
             + ` loadMs=${Number.isFinite(ms) ? Math.round(ms) : "?"}`
             + ` impliedKbps=${impliedKbps}`);
         }
-        rememberBandwidth(opts.timing.bwEstimate);
+        // v1.8.68: persist what the fragment itself measured, not
+        // hls.js's EWMA - that estimate starts at the value we seeded and
+        // moves slowly, so persisting it fed our own seed back in and
+        // pinned the next play to the floor (seed 250kbps on a line whose
+        // fragment measured 10998kbps).
+        if (Number.isFinite(ms) && ms > 0 && bytes > 0) {
+          const measured = Math.round((bytes * 8) / ms) * 1000;
+          if (measured > 100000 && measured < 200000000)
+            rememberBandwidth(measured);
+        } else rememberBandwidth(opts.timing.bwEstimate);
         // One jump to what the line actually supports, instead of
         // hls.js stepping through every rendition in between.
         if (settings.quality === "auto" && !climbed) {
