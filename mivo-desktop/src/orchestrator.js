@@ -4812,6 +4812,21 @@
     });
     return same ? next : { ...next, episodes: merged };
   }
+  // A season's rows can be partly scheduled rather than aired, and the
+  // page used to print one number with no way to tell which it was
+  // (his Steel Ball Run page read "12 episodes" beside a source that
+  // holds 24, of which 12 had aired). A day of tolerance matches the
+  // download dialog, which already treats tomorrow's episode as aired.
+  function seasonAiringCounts(episodes, now = Date.now()) {
+    const rows = Array.isArray(episodes) ? episodes : [];
+    let aired = 0, scheduled = 0;
+    for (const e of rows) {
+      const at = Date.parse(e?.released || "");
+      if (Number.isFinite(at) && at > now + 86400000) scheduled++;
+      else aired++;
+    }
+    return { total: rows.length, aired, scheduled };
+  }
   function overviewPlan(text, limit = 360) {
     const clean = String(text || "").replace(/\s+/g, " ").trim();
     if (clean.length <= limit) return { text: clean, collapsed: clean, needsToggle: false };
@@ -5721,7 +5736,7 @@
     shouldShowWelcome, runtimeLabelFor,
     autoSubtitleLang, dubKindFromEmbedUrl, cinemetaEpisodeRows,
     normalizeHistoryId, normalizeEpisodeLabel, historyKeyOf, dedupeHistory,
-    mergeEpisodeLists, carryStoredEpisodes,
+    mergeEpisodeLists, carryStoredEpisodes, seasonAiringCounts,
     isFinishedProgress, shouldStoreResume, RESUME_MIN_SEC, FINISHED_TAIL_SEC, FINISHED_RATIO,
     audioKindOf, dubMatches, availableAudioKinds, durationMismatchDetail };
 });
