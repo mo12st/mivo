@@ -1699,9 +1699,18 @@
     const act = Number(actualSec) || 0;
     if (!Number.isFinite(act) || act <= 60) return null;
     const expectedSec = exp * 60;
-    if (exp >= 15 && act < expectedSec * 0.55) {
-      return { side: "short", expectedSec, actualSec: act,
-        allowedSec: Math.round(expectedSec * 0.55) };
+    // v1.8.81: the allowance printed in the log is the boundary the guard
+    // uses. Before this it computed `expectedSec * 0.55` for the test and
+    // `Math.round(...)` for the log, so a file exactly at the printed
+    // allowance was still rejected by the float remainder - his
+    // `allowed=5907s actual=4068s` row was fine, but a 5907s file would
+    // have been rejected by a boundary it was told it had passed.
+    if (exp >= 15) {
+      const shortAllow = Math.round(expectedSec * 0.55);
+      if (act < shortAllow) {
+        return { side: "short", expectedSec, actualSec: act,
+          allowedSec: shortAllow };
+      }
     }
     if (exp < 8) return null;
     if (!opts.episode) {
@@ -2628,6 +2637,33 @@
   // like a hang. The timeout is now derived from the level's own
   // bitrate and fragment duration against the measured bandwidth,
   // with a floor so a slow-but-alive segment still gets its chance.
+  // v1.8.78: how long the FIRST fragment may take, from the same two
+  // measurements the fragment timeout uses. His 1.8.77 log: a 7890KB
+  // fragment covering 12.387s on a line measured at 3874kbps needs
+  // ~16.7s, the startup stall window expired at 12282ms, and the
+  // attempt was thrown away one fragment short of a frame.
+  // v1.8.79: one reading of the quality setting. The picker stores
+  // "auto" or a height, but an older settings blob can hold "" or null,
+  // and two places in main.js disagreed about what that means: the
+  // quality label normalised it with `|| "auto"` while the start-level
+  // cap compared the raw value with "auto", so the app displayed Auto
+  // and took the pinned-quality path, where parseInt("") is NaN and
+  // nothing is chosen at all.
+  function isAutoQualityValue(v) {
+    if (v === null || v === undefined) return true;
+    const s = String(v).trim().toLowerCase();
+    return s === "" || s === "auto";
+  }
+  function startupBudgetMs(opts = {}) {
+    const floor = Number(opts.floorMs) || 15000;
+    const cap = Math.max(floor, Number(opts.capMs) || 60000);
+    const bitrate = Number(opts.bitrate) || 0;
+    const fragSec = Number(opts.fragSeconds) || 6;
+    const bandwidth = Number(opts.bandwidthBps) || 0;
+    if (bitrate <= 0 || bandwidth <= 0) return floor;
+    const expectedMs = (bitrate * fragSec / bandwidth) * 1000;
+    return Math.round(Math.min(cap, Math.max(floor, expectedMs * 2 + 2000)));
+  }
   function hlsFragmentTimeoutMs(opts = {}) {
     const floor = Number(opts.floorMs) || 15000;
     const cap = Math.max(floor, Number(opts.capMs) || 60000);
@@ -2697,9 +2733,19 @@
   // duplicate event from a previous attempt must not move a stage),
   // unknown stages are ignored, and report() names the largest gap
   // so the bottleneck is measured, not guessed.
+  // v1.8.80: levelLoaded and segmentRequested split the gap his 1.8.78
+  // log could only report as one number - 5832ms between the manifest and
+  // the first segment, on a fragment that then took 2487ms to download.
+  // v1.8.82: the hunt became the largest gap (firstProvider->firstStream
+  // was 8.7-9.6s of a 13.4s ttff), and that one interval hid three
+  // different costs. firstSearch is the first search answer
+  // (provider_search), firstLinks the first player page that yielded a
+  // link (provider_links = page fetch + extraction), so the remaining
+  // step to firstStream is the pick and the push.
   const TTFF_STAGES = ["click", "discoveryStart", "firstProvider",
-    "firstStream", "candidateSelected", "playerInit",
-    "manifestParsed", "firstSegment", "firstFrame"];
+    "firstSearch", "firstLinks", "firstStream", "candidateSelected",
+    "playerInit", "manifestParsed", "levelLoaded", "segmentRequested",
+    "firstSegment", "firstFrame"];
   function createPlaybackTiming(now = () => Date.now()) {
     const marks = {};
     return {
@@ -5338,8 +5384,13 @@
   function startSeedBps(measuredBps, opts = {}) {
     const bw = Number(measuredBps) || 0;
     if (!(bw > 0)) return 0;
-    const div = Number(opts.divisor) > 0 ? Number(opts.divisor) : 4;
-    const lo = Number(opts.minBps) > 0 ? Number(opts.minBps) : 400000;
+    // v1.8.83 (D8): a divisor of 4 and a 400kbps floor seeded a measured
+    // 2Mbps line at 477kbps - under the 480p rung - so Auto opened at 176p
+    // and looked awful. A measured line is a floor on what it can carry,
+    // so the seed keeps 33% headroom, not 75%, and never starts under
+    // 700kbps; a weak (playlist) sample is divided wider at the call site.
+    const div = Number(opts.divisor) > 0 ? Number(opts.divisor) : 1.5;
+    const lo = Number(opts.minBps) > 0 ? Number(opts.minBps) : 700000;
     const hi = Number(opts.maxBps) > 0 ? Number(opts.maxBps) : 4000000;
     return Math.round(Math.max(lo, Math.min(hi, bw / div)));
   }
@@ -5747,7 +5798,735 @@
     return { qid: null, label: null, alternatives: list.slice(0, 5) };
   };
 
+  // ---------- burned-brand memory (v1.8.74) ----------
+  // Which STREAMS carry a site's mark burned into the pixels, so a
+  // clean source can be tried first. Requirement 1 of his player list:
+  // the picture must be clean, and clean beats quality.
+  //
+  // Evidence this is built on (sampled 2026-12-18): Akwam serves its
+  // own files from its CDN, named
+  // "Gladiator.2000.720p.BluRay.AKWAM.mp4", and a white اكوام mark is
+  // burned into the top-right corner at 480p AND 720p, still there 15
+  // minutes into the film. So (a) a signed filename is real evidence,
+  // (b) the verdict belongs to the FILE, never to the provider: a
+  // clean original and a branded dub from one provider are two
+  // different streams, which is why identity carries the audio kind
+  // and the height.
+  //
+  // Two strengths, deliberately kept apart:
+  //   "label"  - a brand token in the filename/label, or a known
+  //              branded host. A hint: it only breaks near-ties.
+  //   "pixels" - the corner sampler saw the mark. Evidence: it ranks
+  //              below every clean candidate whatever its quality.
+  const BRAND_MEMORY_VERSION = 1;
+  // Brand tokens as they appear inside file slugs and labels. Matched
+  // against a normalized slug (non-alphanumerics stripped), so
+  // "Gladiator.2000.720p.BluRay.AKWAM.mp4" -> "gladiator2000720pblurayakwam".
+  const BRAND_TOKENS = [
+    "akwam", "faselhd", "egybest", "egibest", "mycima", "wecima",
+    "shahid4u", "shahid4u", "cimalight", "cinemana", "egydead",
+    "tuktukcinema", "tuktukcima", "cimaclub", "cimacub", "aradrama",
+    "lodynet", "anime4up", "witanime", "animerco", "animewitcher",
+    "topcinema", "topcineema", "stardima", "conanaraby", "aflaam",
+    "arabseed", "anim3rb", "anime3rb", "arabnime",
+  ];
+  const BRAND_TOKEN_SET = new Set(BRAND_TOKENS);
+  // Hosts known to serve one brand's own re-encodes. Seeded only from
+  // evidence, never from a guess: dl365s.com is the CDN the Akwam
+  // watch pages hand out, and the files it served carried the mark.
+  const BRAND_HOSTS = { "dl365s.com": "akwam" };
+  const brandSlug = (s) => String(s || "").toLowerCase()
+    .replace(/[^a-z0-9\u0600-\u06FF]+/g, "");
+  function brandTokensIn(text) {
+    const slug = brandSlug(text);
+    if (!slug) return [];
+    const hits = [];
+    for (const tok of BRAND_TOKEN_SET) if (slug.includes(tok)) hits.push(tok);
+    return hits;
+  }
+  function brandHostToken(candidate) {
+    let host = "";
+    try {
+      host = new URL(candidate?.rawUrl || candidate?.url || "")
+        .hostname.toLowerCase().replace(/^www\./, "");
+    } catch { return null; }
+    for (const [h, brand] of Object.entries(BRAND_HOSTS))
+      if (host === h || host.endsWith("." + h)) return brand;
+    return null;
+  }
+  // Stable per-stream identity: host + a hash of the path (query is
+  // dropped: signed URLs rotate, the file does not) + audio kind +
+  // height. This is what keeps a clean original and a branded dub
+  // apart, and what makes a verdict survive a re-signed URL.
+  function streamIdentity(candidate) {
+    let host = "", path = "";
+    try {
+      const u = new URL(candidate?.rawUrl || candidate?.url || "");
+      host = u.hostname.toLowerCase().replace(/^www\./, "");
+      path = u.pathname || "";
+    } catch { /* identity from labels only */ }
+    let h = 2166136261;
+    for (let i = 0; i < path.length; i++) {
+      h ^= path.charCodeAt(i);
+      h = Math.imul(h, 16777619) >>> 0;
+    }
+    const audio = String(candidate?.audioLang || "original").toLowerCase()
+      .replace(/[^a-z]/g, "") || "original";
+    const height = Number(candidate?.verifiedQuality || candidate?.qualityNum) || 0;
+    return `${host}|${h.toString(36)}|${audio}|${height}`;
+  }
+  const brandMemoryRecord = (mem, candidate) => {
+    const key = streamIdentity(candidate);
+    return (mem && mem.streams && mem.streams[key]) || null;
+  };
+  // What we know about one candidate right now. `branded` is the
+  // answer to "is this a branded stream"; `strength` says how sure.
+  function brandSignal(candidate, mem) {
+    const stored = brandMemoryRecord(mem, candidate);
+    const why = [];
+    const hostTok = brandHostToken(candidate);
+    const labelHits = brandTokensIn(`${candidate?.rawUrl || candidate?.url || ""} `
+      + `${candidate?.title || ""} ${candidate?.name || ""} ${candidate?.label || ""}`);
+    if (hostTok) why.push("host:" + hostTok);
+    if (labelHits.length) why.push("label:" + labelHits[0]);
+    const token = (hostTok || labelHits[0]) || (stored && stored.token) || null;
+    // What the sampler SAW outranks any filename: a brand token in a
+    // path is a hint, the pixels are the answer. So a stored pixels
+    // verdict decides on its own, in both directions.
+    if (stored && stored.strength === "pixels") {
+      if (stored.verdict === "branded")
+        return { branded: true, strength: "pixels", token: token || stored.token,
+          why: ["pixels", ...why] };
+      return { branded: false, strength: null, token: null,
+        why: ["clean-seen", ...why] };
+    }
+    if (hostTok || labelHits.length)
+      return { branded: true, strength: "label", token, why };
+    // A remembered label hint (learned when the stream first played)
+    // still counts, at hint strength.
+    if (stored && stored.verdict === "branded")
+      return { branded: true, strength: "label", token: stored.token,
+        why: ["label-memory", ...why] };
+    return { branded: false, strength: null, token: null, why };
+  }
+  // Immutable write. A pixels verdict always replaces a label hint;
+  // a label hint never overwrites a pixels verdict.
+  function recordBrandVerdict(mem, candidate, verdict, opts = {}) {
+    const base = (mem && mem.streams) ? { ...mem, streams: { ...mem.streams } }
+      : { v: BRAND_MEMORY_VERSION, streams: {} };
+    if (verdict !== "branded" && verdict !== "clean") return base;
+    const key = streamIdentity(candidate);
+    const prev = base.streams[key] || null;
+    const strength = opts.strength === "pixels" ? "pixels" : "label";
+    if (prev && prev.strength === "pixels" && strength === "label") return base;
+    const now = Number(opts.now) || Date.now();
+    base.streams[key] = {
+      verdict, strength,
+      token: opts.token || (prev && prev.token) || null,
+      host: String((() => { try { return new URL(candidate?.rawUrl || candidate?.url || "").hostname; } catch { return ""; } })()),
+      seen: ((prev && prev.seen) || 0) + 1,
+      at: now,
+      // Evidence pointer for the release pack: the saved corner crops
+      // the sampler wrote when it judged this stream.
+      evidence: opts.evidence || (prev && prev.evidence) || null,
+    };
+    return base;
+  }
+  function pruneBrandMemory(mem, now = Date.now(), maxAgeMs = 90 * 24 * 3600 * 1000) {
+    const streams = {};
+    for (const [k, v] of Object.entries((mem && mem.streams) || {})) {
+      if (!v) continue;
+      if (Number(v.at) && now - Number(v.at) > maxAgeMs && v.strength !== "pixels") continue;
+      streams[k] = v;
+    }
+    return { v: BRAND_MEMORY_VERSION, streams };
+  }
+
+  // ---------- burned-in subtitles (item 7) ----------
+  // His clarification, 2026-12-18: "clean" means no site mark AND no
+  // subtitles burned into the picture. This is the opposite signal to
+  // a watermark - not static edges in a corner, but text that appears,
+  // changes with dialogue and goes away again.
+  //
+  // Guarantee it can never convict our own subtitles: the sampler reads
+  // the VIDEO ELEMENT's pixels (drawImage(video, ...)), which are the
+  // decoded frames. Our tracks are HTML text cues in a separate layer,
+  // and every control we draw is DOM, so none of it can reach the
+  // canvas. That is structural, not a promise to be careful.
+  const HARDSUB = {
+    bandTop: 0.62, bandBot: 0.94,   // lower third of the picture
+    cols: 48, rows: 10,             // occupancy signature
+    residualThr: 28,                // high-pass residual that counts as "ink"
+    inkMin: 0.0015, inkMax: 0.035,  // share of the band
+    minComponents: 4,
+    presentRatio: 0.45,             // share of samples with text
+    minOffTransitions: 2,           // text -> gone -> text
+    changeThr: 0.30,                // signature distance between samples
+    positionIou: 0.5,
+    minSamples: 8, minWatchMs: 45000,
+    sampleMs: 1500,
+  };
+  function hardsubBandBox(w, h, band = HARDSUB) {
+    const y0 = Math.round(h * band.bandTop);
+    const y1 = Math.round(h * band.bandBot);
+    return { x: 0, y: y0, w, h: Math.max(1, y1 - y0) };
+  }
+  // One look at the band. `luma` is the band downscaled to cols x rows
+  // of cells... no: it is the band at (w,h) resolution, and the
+  // signature is built from it.
+  function hardsubSample(luma, w, h, opts = {}) {
+    const band = { ...HARDSUB, ...opts };
+    if (!luma || w < 8 || h < 4) return { present: false, ink: 0, components: 0 };
+    // 5x5 local mean via a summed-area table, residual = detail.
+    // (A sliding window was wrong here once: the running sum lagged the
+    // window and every smooth gradient read as ink.)
+    const sat = new Float64Array((w + 1) * (h + 1));
+    for (let y = 0; y < h; y++) {
+      let rowSum = 0;
+      for (let x = 0; x < w; x++) {
+        rowSum += luma[y * w + x];
+        sat[(y + 1) * (w + 1) + (x + 1)] = sat[y * (w + 1) + (x + 1)] + rowSum;
+      }
+    }
+    const boxMean = (x, y) => {
+      const x1 = Math.max(0, x - 2), y1 = Math.max(0, y - 2);
+      const x2 = Math.min(w, x + 3), y2 = Math.min(h, y + 3);
+      const area = (x2 - x1) * (y2 - y1);
+      const sum = sat[y2 * (w + 1) + x2] - sat[y1 * (w + 1) + x2]
+        - sat[y2 * (w + 1) + x1] + sat[y1 * (w + 1) + x1];
+      return sum / area;
+    };
+    const mask = new Uint8Array(w * h);
+    for (let y = 0; y < h; y++) {
+      for (let x = 0; x < w; x++) {
+        const at = y * w + x;
+        mask[at] = Math.abs(luma[at] - boxMean(x, y)) >= band.residualThr ? 1 : 0;
+      }
+    }
+    let ink = 0, minX = w, maxX = -1, minY = h, maxY = -1;
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+      if (!mask[y * w + x]) continue;
+      ink++;
+      if (x < minX) minX = x; if (x > maxX) maxX = x;
+      if (y < minY) minY = y; if (y > maxY) maxY = y;
+    }
+    // Letter-like components: small connected blobs, not one big shape.
+    const seen = new Uint8Array(w * h);
+    let components = 0;
+    const stack = [];
+    for (let i = 0; i < mask.length; i++) {
+      if (!mask[i] || seen[i]) continue;
+      stack.length = 0; stack.push(i); seen[i] = 1;
+      let size = 0, bw = 0, bh = 0, bx0 = 1e9, by0 = 1e9;
+      while (stack.length) {
+        const cur = stack.pop(); size++;
+        const cx = cur % w, cy = (cur - cx) / w;
+        if (cx < bx0) bx0 = cx; if (cy < by0) by0 = cy;
+        if (cx > bw) bw = cx; if (cy > bh) bh = cy;
+        for (const [dx, dy] of [[1,0],[-1,0],[0,1],[0,-1]]) {
+          const nx = cx + dx, ny = cy + dy;
+          if (nx < 0 || ny < 0 || nx >= w || ny >= h) continue;
+          const nat = ny * w + nx;
+          if (mask[nat] && !seen[nat]) { seen[nat] = 1; stack.push(nat); }
+        }
+      }
+      const cw = bw - bx0 + 1, chh = bh - by0 + 1;
+      // A letter is compact and small; a scene edge is long or huge.
+      if (size >= 4 && size <= 400 && cw <= 40 && chh <= 40) components++;
+    }
+    const share = ink / (w * h);
+    const present = components >= band.minComponents
+      && share >= band.inkMin && share <= band.inkMax;
+    // Occupancy signature: where in the band the ink sits.
+    const sig = new Float32Array(band.cols * band.rows);
+    const cw2 = Math.max(1, Math.floor(w / band.cols));
+    const ch2 = Math.max(1, Math.floor(h / band.rows));
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+      if (!mask[y * w + x]) continue;
+      const c = Math.min(band.cols - 1, Math.floor(x / cw2));
+      const r = Math.min(band.rows - 1, Math.floor(y / ch2));
+      sig[r * band.cols + c] += 1;
+    }
+    const cell = cw2 * ch2;
+    for (let i = 0; i < sig.length; i++) sig[i] = Math.min(1, sig[i] / cell);
+    return {
+      present, ink: share, components,
+      box: ink ? { x: minX, y: minY, w: maxX - minX + 1, h: maxY - minY + 1 } : null,
+      sig: Array.from(sig),
+    };
+  }
+  // How different two looks are, measured on the ink pattern only:
+  // the difference relative to the ink they share, so a brighter or
+  // darker frame does not read as different text. Identical text scores
+  // near 0, a different line scores high.
+  const sigDistance = (a, b) => {
+    if (!a || !b || a.length !== b.length) return 1;
+    let diff = 0, union = 0;
+    for (let i = 0; i < a.length; i++) {
+      diff += Math.abs(a[i] - b[i]);
+      union += Math.max(a[i], b[i]);
+    }
+    if (union <= 1e-6) return 0;
+    return Math.min(1, diff / union);
+  };
+  const boxIou = (a, b) => {
+    if (!a || !b) return 0;
+    const x1 = Math.max(a.x, b.x), y1 = Math.max(a.y, b.y);
+    const x2 = Math.min(a.x + a.w, b.x + b.w), y2 = Math.min(a.y + a.h, b.y + b.h);
+    const inter = Math.max(0, x2 - x1) * Math.max(0, y2 - y1);
+    const union = a.w * a.h + b.w * b.h - inter;
+    return union > 0 ? inter / union : 0;
+  };
+  // The verdict. Three values, and "unknown" is never "clean".
+  function hardsubVerdict(samples, opts = {}) {
+    const cfg = { ...HARDSUB, ...opts };
+    const list = (Array.isArray(samples) ? samples : [])
+      .filter((s) => s && Number.isFinite(s.at))
+      .sort((a, b) => a.at - b.at);
+    if (list.length < cfg.minSamples)
+      return { verdict: "unknown", reason: "too-few-samples", samples: list.length };
+    const watched = list[list.length - 1].at - list[0].at;
+    if (watched < cfg.minWatchMs)
+      return { verdict: "unknown", reason: "too-short", samples: list.length, watched };
+    const text = list.filter((s) => s.present);
+    const ratio = text.length / list.length;
+    // Off-transitions: text present, then absent, then present again.
+    let offs = 0;
+    for (let i = 1; i < list.length; i++)
+      if (list[i - 1].present && !list[i].present) offs++;
+    let changes = 0, positions = 0, pairs = 0;
+    for (let i = 1; i < text.length; i++) {
+      pairs++;
+      if (sigDistance(text[i - 1].sig, text[i].sig) >= cfg.changeThr) changes++;
+      if (boxIou(text[i - 1].box, text[i].box) >= cfg.positionIou) positions++;
+    }
+    const changeRatio = pairs ? changes / pairs : 0;
+    const positionRatio = pairs ? positions / pairs : 0;
+    const base = { samples: list.length, watched, presentRatio: ratio,
+      offTransitions: offs, changeRatio, positionRatio };
+    if (ratio >= cfg.presentRatio && offs >= cfg.minOffTransitions
+        && changeRatio >= 0.5 && positionRatio >= 0.5)
+      return { verdict: "hardsubbed", reason: "dialogue-cadence", ...base };
+    // Text on screen that never changes or never leaves is a bug, a
+    // ticker or signage: that is not a clean picture either, and we
+    // cannot tell dialogue from it.
+    if (ratio >= cfg.presentRatio)
+      return { verdict: "unknown", reason: "static-or-continuous-text", ...base };
+    if (ratio <= 0.15 && offs === 0)
+      return { verdict: "clean", reason: "no-text-over-full-watch", ...base };
+    return { verdict: "unknown", reason: "inconclusive", ...base };
+  }
+
+  // ---------- the evidence export (v1.8.75) ----------
+  // One on-demand file that carries the proof off the machine: the
+  // TTFF numbers as a report, and every brand verdict with its crop
+  // reference but WITHOUT the crop bytes (the PNGs travel as their own
+  // files, so the summary stays small enough to read).
+  function evidenceExportSummary({ brandRecords = [], ttffSamples = [],
+    targetMs, ceilingMs, now } = {}) {
+    const report = ttffBudgetReport(ttffSamples, { targetMs, ceilingMs });
+    const records = (Array.isArray(brandRecords) ? brandRecords : [])
+      .filter((r) => r && typeof r === "object")
+      .map((r) => {
+        const { crop, ...rest } = r;
+        return { ...rest, hasCrop: !!crop };
+      });
+    const branded = records.filter((r) => r.verdict === "branded").length;
+    return {
+      exportedAt: Number(now) || null,
+      ttff: report,
+      brand: {
+        judged: records.length,
+        branded,
+        clean: records.filter((r) => r.verdict === "clean").length,
+        records,
+      },
+    };
+  }
+
+  // ---------- the start deadline (v1.8.74, requirement 3) ----------
+  // His numbers: 3s is the target, 10s is the line that must never be
+  // crossed. The app already marks every stage from click to first
+  // frame (TTFF_STAGES); this is the policy that spends the remaining
+  // budget instead of discovering until the line is crossed. It never
+  // invents a wait: every action either keeps what is already in hand
+  // or drops something.
+  const START_DEADLINE = { targetMs: 3000, ceilingMs: 10000,
+    // What a committed candidate still needs to show a frame after
+    // player init: manifest + first segment + decode. Measured shapes
+    // on this line have been 1.2-4s; 1500 is the floor the plan
+    // reserves before it stops taking new discovery.
+    reserveMs: 1500 };
+  function startDeadlinePlan({ elapsedMs = 0, stage = "click", haveStream = false,
+    remainingCandidates = 0, targetMs, ceilingMs, reserveMs } = {}) {
+    const target = Number(targetMs) || START_DEADLINE.targetMs;
+    const ceiling = Number(ceilingMs) || START_DEADLINE.ceilingMs;
+    const reserve = Number.isFinite(reserveMs) ? Number(reserveMs) : START_DEADLINE.reserveMs;
+    const elapsed = Math.max(0, Number(elapsedMs) || 0);
+    const left = ceiling - elapsed;
+    const committed = stage === "candidateSelected" || stage === "playerInit"
+      || stage === "manifestParsed" || stage === "firstSegment";
+    const overTarget = elapsed > target;
+    // Past the line with nothing to show. If the search is still
+    // running there IS something left to find, and calling that a
+    // give-up is what ended a playable title in 1.8.76; so a pending
+    // hunt keeps waiting (and says it is over target), and only a hunt
+    // with nothing left to find gives up.
+    if (left <= 0) {
+      if (committed) return { action: "switch", why: "ceiling-reached",
+        budgetMs: 0, overTarget };
+      if (haveStream) return { action: "commit-now", why: "ceiling-reached",
+        budgetMs: 0, overTarget };
+      if (remainingCandidates > 0) return { action: "continue",
+        why: "over-ceiling-but-hunting", budgetMs: 0, overTarget: true };
+      return { action: "give-up", why: "ceiling-reached", budgetMs: 0, overTarget };
+    }
+    // Discovery may not eat the time a committed candidate needs.
+    if (!committed && left <= reserve) {
+      if (haveStream) return { action: "commit-now", why: "discovery-would-eat-the-frame",
+        budgetMs: left, overTarget };
+      if (remainingCandidates <= 0) return { action: "give-up", why: "no-stream-and-no-budget",
+        budgetMs: left, overTarget };
+    }
+    if (committed && left <= 0)
+      return { action: "switch", why: "ceiling-reached", budgetMs: 0, overTarget };
+    return { action: "continue", why: overTarget ? "over-target" : "within-target",
+      budgetMs: left, overTarget };
+  }
+  // Racing the hunt against the ceiling, as a testable unit.
+  //
+  // The rule it encodes (learned from his 1.8.76 log, 2026-12-18): the
+  // ceiling decides when to COMMIT to a stream already in hand, never
+  // when to abandon the search. A hunt that is still in flight may
+  // resolve with candidates after the ceiling, and a title must play.
+  // So: commit-now is acted on, give-up never is, and the hunt's own
+  // promise is the only thing that can end the wait empty.
+  function raceWithDeadline({ hunt, live, plan, now = () => Date.now(),
+    setTimer = (fn, ms) => setTimeout(fn, ms), tickMs = 150,
+    onEvent = () => {} } = {}) {
+    return new Promise((resolve) => {
+      let settled = false;
+      const finish = (v) => { if (!settled) { settled = true; resolve(v); } };
+      Promise.resolve(hunt).then((list) => finish(list || [])).catch(() => finish([]));
+      const tick = () => {
+        if (settled) return;
+        let liveNow = [];
+        try { liveNow = (typeof live === "function" ? live() : []) || []; }
+        catch { liveNow = []; }
+        let decision = { action: "continue" };
+        try { decision = (typeof plan === "function" ? plan({ live: liveNow }) : null) || decision; }
+        catch { decision = { action: "continue" }; }
+        if (decision.action === "commit-now" && liveNow.length) {
+          onEvent({ action: "commit-now", live: liveNow.length, at: now() });
+          finish(liveNow);
+          return;
+        }
+        onEvent({ action: decision.action, live: liveNow.length, at: now() });
+        setTimer(tick, tickMs);
+      };
+      setTimer(tick, tickMs);
+    });
+  }
+
+  // The release number: what the recorded TTFF samples actually say.
+  // samples are the ms from his click to the first frame.
+  function ttffBudgetReport(samples, opts = {}) {
+    const target = Number(opts.targetMs) || START_DEADLINE.targetMs;
+    const ceiling = Number(opts.ceilingMs) || START_DEADLINE.ceilingMs;
+    const num = (x) => {
+      if (typeof x === "number") return x;
+      if (x && typeof x === "object") {
+        const v = x.total ?? x.ttff;
+        return typeof v === "number" ? v : NaN;
+      }
+      if (typeof x === "string" && x.trim() !== "") return Number(x);
+      return NaN; // null, undefined, booleans: not a measurement
+    };
+    const list = (Array.isArray(samples) ? samples : [])
+      .map(num)
+      .filter((x) => Number.isFinite(x) && x >= 0)
+      .sort((a, b) => a - b);
+    if (!list.length) return { count: 0, p50: null, p90: null, worst: null,
+      underTarget: 0, overCeiling: 0, target, ceiling };
+    const at = (p) => list[Math.min(list.length - 1, Math.floor(p * list.length))];
+    return {
+      count: list.length,
+      p50: at(0.5), p90: at(0.9), worst: list[list.length - 1],
+      underTarget: list.filter((x) => x <= target).length,
+      overCeiling: list.filter((x) => x > ceiling).length,
+      target, ceiling,
+    };
+  }
+
+  // ---------- every subtitle, not one (v1.8.74, requirement 2) ----------
+  // The player used to reduce a language's hits to ONE file
+  // (bestSubHit took the first, or the first whose release matched the
+  // title) and the panel listed languages, not files. He asked for all
+  // of them. This is the menu model: every file the services returned,
+  // per language, plus the tracks the stream itself carries, each with
+  // the index that identifies exactly that file.
+  function subtitleMenu({ hits = {}, embedded = [], offLabel = null } = {}) {
+    const rows = [];
+    if (offLabel != null) rows.push({ kind: "off", label: offLabel });
+    for (const tr of Array.isArray(embedded) ? embedded : []) {
+      if (!tr) continue;
+      rows.push({ kind: "embedded", index: Number(tr.index) || 0,
+        lang: String(tr.lang || "").slice(0, 8) || null,
+        label: String(tr.name || tr.lang || "").trim() || null });
+    }
+    for (const [lang, list] of Object.entries(hits || {})) {
+      const files = (Array.isArray(list) ? list : []).map((h, i) => ({
+        kind: "file", lang, index: i,
+        // What distinguishes two files of one language is the release
+        // name, then the service, then the order they arrived in.
+        release: String(h?.release || h?.name || "").trim() || null,
+        source: h?.source || (h?.file_id ? "opensubtitles" : null),
+        encoding: h?.encoding || null,
+      }));
+      if (!files.length) continue;
+      rows.push({ kind: "lang", lang, count: files.length, files });
+    }
+    return rows;
+  }
+  // The file a row refers to, by exact index. Null when the index is
+  // not a file of that language - never a silent fallback to the first
+  // one, which is the behaviour he complained about.
+  function subtitleHitAt(hits, lang, index) {
+    const list = (hits && hits[lang]) || [];
+    const i = Number(index);
+    if (!Array.isArray(list) || !Number.isInteger(i) || i < 0 || i >= list.length) return null;
+    return list[i];
+  }
+  // A release label short enough for a menu row, without pretending to
+  // know more than the file says.
+  function subtitleFileLabel(file, fallback = "") {
+    const rel = String(file?.release || "").replace(/\s+/g, " ").trim();
+    if (rel) return rel.length > 64 ? rel.slice(0, 61) + "..." : rel;
+    const src = String(file?.source || "").trim();
+    return src || fallback;
+  }
+
+  // ---------- the corner auditor (v1.8.74, requirement 1/6) ----------
+  // The pixel half of the brand model. Deliberately conservative:
+  // it can only say "branded" on strong evidence, "clean" only after a
+  // long baseline, and "unknown" for everything else - and unknown
+  // demotes nothing.
+  //
+  // Why it needs a long baseline: measured 2026-12-18 on real and
+  // synthetic clips, a few frames 0.5s apart cannot tell a small
+  // semi-transparent mark from ordinary detailed footage. The real
+  // Akwam 720p mark scored 1-2 flagged cells (the same as a clean
+  // control) because the mark is semi-transparent and encoder grain
+  // moves every pixel, while clean 1080p foliage scored 85 false
+  // positives. Over minutes the background changes completely and only
+  // a burned mark survives, so that is when the verdict is taken.
+  const BRAND_AUDIT = {
+    cornerFx: 0.26, cornerFy: 0.20, cell: 6,
+    // What a mark actually is, measured 2026-12-18 on a real Akwam
+    // 720p file against a clean 1080p control: an EDGE that is in the
+    // same place in every sample. The earlier rule (a cell whose mean
+    // luma barely moves) could not see the real mark at all - it
+    // scored 2 cells on the branded file and 2 on the clean one,
+    // because a semi-transparent mark lets the background move
+    // through it. Persistent edges scored 126 pixels / cluster 9 on
+    // the branded file and 0 / 0 on the clean one.
+    edgeThr: 60,        // |gx|+|gy| on 0-255 luma
+    minEdgePx: 3,       // persistent edge pixels for a cell to count
+    staticStd: 3.0, minContrast: 10.0, minCluster: 6,
+    // The picture must actually be moving, or the corner proves nothing
+    // (a still shot looks exactly like a logo).
+    minMotion: 0.15,
+    longBaselineMs: 60000,
+  };
+  // Letterbox: the rows that carry picture, not black bars. A mark can
+  // only sit inside the picture, and a bar would otherwise read as a
+  // huge "static" region.
+  function pictureBand(rowLuma, threshold = 14) {
+    const rows = Array.from(rowLuma || []);
+    let top = -1, bot = -1;
+    for (let i = 0; i < rows.length; i++) if (rows[i] > threshold) { top = i; break; }
+    for (let i = rows.length - 1; i >= 0; i--) if (rows[i] > threshold) { bot = i; break; }
+    if (top < 0 || bot <= top) return { top: 0, bot: Math.max(0, rows.length - 1) };
+    return { top, bot };
+  }
+  function cornerBoxes(w, h, band = null, opts = {}) {
+    const fx = opts.fx ?? BRAND_AUDIT.cornerFx;
+    const fy = opts.fy ?? BRAND_AUDIT.cornerFy;
+    const top = band ? band.top : 0;
+    const bot = band ? band.bot : h - 1;
+    const ph = Math.max(1, bot - top + 1);
+    const cw = Math.max(1, Math.round(w * fx));
+    const ch = Math.max(1, Math.round(ph * fy));
+    return {
+      TL: { x: 0, y: top, w: cw, h: ch },
+      TR: { x: w - cw, y: top, w: cw, h: ch },
+      BL: { x: 0, y: bot - ch + 1, w: cw, h: ch },
+      BR: { x: w - cw, y: bot - ch + 1, w: cw, h: ch },
+    };
+  }
+  // Biggest 4-neighbour cluster of flagged cells.
+  function maxCluster(flags, hc, wc) {
+    const seen = new Uint8Array(hc * wc);
+    let best = 0;
+    for (let i = 0; i < hc; i++) for (let j = 0; j < wc; j++) {
+      const at = i * wc + j;
+      if (!flags[at] || seen[at]) continue;
+      let count = 0;
+      const stack = [at];
+      seen[at] = 1;
+      while (stack.length) {
+        const cur = stack.pop();
+        count++;
+        const ci = Math.floor(cur / wc), cj = cur % wc;
+        for (const [di, dj] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+          const ni = ci + di, nj = cj + dj;
+          if (ni < 0 || nj < 0 || ni >= hc || nj >= wc) continue;
+          const nat = ni * wc + nj;
+          if (flags[nat] && !seen[nat]) { seen[nat] = 1; stack.push(nat); }
+        }
+      }
+      if (count > best) best = count;
+    }
+    return best;
+  }
+  // One corner across samples: cells whose cell-mean barely moves but
+  // which still carry contrast.
+  function auditCorner(corner, cell = BRAND_AUDIT.cell, opts = {}) {
+    const cw = corner.w, ch = corner.h;
+    const hc = Math.floor(ch / cell), wc = Math.floor(cw / cell);
+    if (hc < 2 || wc < 2) return { cells: 0, cluster: 0, hc, wc, edgePx: 0 };
+    const edgeThr = opts.edgeThr ?? BRAND_AUDIT.edgeThr;
+    const minEdgePx = opts.minEdgePx ?? BRAND_AUDIT.minEdgePx;
+    // An edge in every sample at the same pixel is a mark. A moving
+    // picture cannot keep an edge in one place; a burned logo cannot
+    // move.
+    const persistent = new Uint8Array(cw * ch).fill(1);
+    for (const luma of corner.samples) {
+      for (let y = 0; y < ch; y++) {
+        for (let x = 0; x < cw; x++) {
+          const at = y * cw + x;
+          if (!persistent[at]) continue;
+          const xl = x > 0 ? luma[at - 1] : luma[at];
+          const xr = x < cw - 1 ? luma[at + 1] : luma[at];
+          const yu = y > 0 ? luma[at - cw] : luma[at];
+          const yd = y < ch - 1 ? luma[at + cw] : luma[at];
+          const g = Math.abs(xr - xl) + Math.abs(yd - yu);
+          if (g < edgeThr) persistent[at] = 0;
+        }
+      }
+    }
+    let edgePx = 0;
+    for (let i = 0; i < persistent.length; i++) edgePx += persistent[i];
+    const flags = new Uint8Array(hc * wc);
+    for (let i = 0; i < hc; i++) for (let j = 0; j < wc; j++) {
+      let n = 0;
+      for (let y = i * cell; y < (i + 1) * cell; y++)
+        for (let x = j * cell; x < (j + 1) * cell; x++) n += persistent[y * cw + x];
+      if (n >= minEdgePx) flags[i * wc + j] = 1;
+    }
+    let cells = 0;
+    for (let k = 0; k < flags.length; k++) cells += flags[k];
+    return { cells, cluster: maxCluster(flags, hc, wc), hc, wc, edgePx };
+  }
+
+  // The whole audit. samples: [{ at, motion, corners: { TL: {w,h,samples:[luma,...]} } }]
+  // motion is the fraction of a downscaled full frame that changed.
+  function auditBrand(samples, opts = {}) {
+    const list = (Array.isArray(samples) ? samples : [])
+      .filter((s) => s && s.corners && Number.isFinite(s.at))
+      .sort((a, b) => a.at - b.at);
+    const need = opts.minSamples || 3;
+    if (list.length < need) return { verdict: "unknown", reason: "too-few-samples" };
+    const baseline = list[list.length - 1].at - list[0].at;
+    const moving = list.some((s) => Number(s.motion) >= (opts.minMotion ?? BRAND_AUDIT.minMotion));
+    if (!moving) return { verdict: "unknown", reason: "still-picture", baseline };
+    // -1, not 0: a corner with NO flagged cells is still a corner that
+    // was judged. Starting at 0 meant every corner lost the comparison,
+    // best.corner stayed null, and a genuinely clean stream came back
+    // "unknown / no-corners" - so it could never be recorded as clean.
+    // Found by running this rule against a real clean file (2026-12-18).
+    let best = { corner: null, cells: 0, cluster: -1 };
+    for (const name of ["TL", "TR", "BL", "BR"]) {
+      const per = list.map((s) => s.corners[name]).filter(Boolean);
+      if (per.length < need) continue;
+      const c = auditCorner({ w: per[0].w, h: per[0].h,
+        samples: per.map((p) => p.luma) }, opts.cell);
+      if (c.cluster > best.cluster) best = { corner: name, ...c };
+    }
+    if (!best.corner) return { verdict: "unknown", reason: "no-corners", baseline };
+    if (best.cluster >= (opts.minCluster ?? BRAND_AUDIT.minCluster))
+      return { verdict: "branded", reason: "persistent-edge-mark", corner: best.corner,
+        cluster: best.cluster, cells: best.cells, edgePx: best.edgePx, baseline };
+    if (baseline >= (opts.longBaselineMs ?? BRAND_AUDIT.longBaselineMs))
+      return { verdict: "clean", reason: "no-mark-over-long-baseline",
+        corner: best.corner, cluster: best.cluster, cells: best.cells,
+        edgePx: best.edgePx, baseline };
+    return { verdict: "unknown", reason: "short-baseline-clean",
+      corner: best.corner, cluster: best.cluster, cells: best.cells, baseline };
+  }
+  // Clean-first budget (his D2 answer, 2026-12-18): 3s is the target,
+  // 10s is the line that must never be crossed, and cleanliness may
+  // spend the difference - but only what is actually left, and only if
+  // the fallback still starts inside the ceiling. A clean attempt that
+  // would push the first frame past the ceiling is not taken: he gets
+  // the branded one at once instead.
+  const CLEAN_FIRST = { targetMs: 3000, ceilingMs: 10000, fallbackReserveMs: 1200 };
+  function planCleanFirst({ ranked = [], brandOf = null, elapsedMs = 0,
+    cleanEstimateMs = 0, fallbackEstimateMs = 0, targetMs, ceilingMs,
+    reserveMs } = {}) {
+    const target = Number(targetMs) || CLEAN_FIRST.targetMs;
+    const ceiling = Number(ceilingMs) || CLEAN_FIRST.ceilingMs;
+    const reserve = Number.isFinite(reserveMs) ? Number(reserveMs)
+      : CLEAN_FIRST.fallbackReserveMs;
+    const list = Array.isArray(ranked) ? ranked.filter(Boolean) : [];
+    if (!list.length) return { action: "none", why: "no-candidates" };
+    const sigOf = (c) => {
+      if (typeof brandOf !== "function") return { branded: false };
+      try { return brandOf(c) || { branded: false }; } catch { return { branded: false }; }
+    };
+    const first = list[0];
+    const firstSig = sigOf(first);
+    if (!firstSig.branded) return { action: "play", candidate: first,
+      why: "lead-is-clean", budgetMs: 0 };
+    // The lead is branded. Is there a clean one at all?
+    const clean = list.find((c) => c !== first && !sigOf(c).branded);
+    if (!clean) return { action: "play", candidate: first,
+      why: "no-clean-alternative", budgetMs: 0 };
+    const elapsed = Math.max(0, Number(elapsedMs) || 0);
+    // What is left before the ceiling, minus what the fallback needs to
+    // still produce a first frame.
+    const budget = ceiling - elapsed - reserve - (Number(fallbackEstimateMs) || 0);
+    const need = Math.max(0, Number(cleanEstimateMs) || 0);
+    if (budget <= 0 || need > budget)
+      return { action: "play", candidate: first, why: "clean-would-cross-ceiling",
+        budgetMs: Math.max(0, budget), cleanCandidate: clean };
+    return { action: "try-clean", candidate: clean, fallback: first,
+      why: elapsed + need <= target ? "within-target" : "spending-clean-budget",
+      budgetMs: budget };
+  }
+
+  // CORS plan. The repo already warns (main.js:12592) that forcing
+  // CORS mode on every proxy stream risks preflight breakage for no
+  // benefit, so it is set only for the local proxy (which answers
+  // Access-Control-Allow-Origin: * on every response) and only when
+  // the auditor needs it, and a media error then retries the same
+  // stream once without CORS instead of failing over.
+  function brandCorsPlan({ url, auditing, audio8d } = {}) {
+    const proxied = /mivo-stream\.localhost/i.test(String(url || ""));
+    const cors = !!(auditing && proxied) || !!audio8d;
+    return { cors, retryWithoutCorsOnError: !!(cors && !audio8d), proxied };
+  }
+
   return { canonicalMediaId, canonicalEpisodeId, dedupeMedia,
+    BRAND_MEMORY_VERSION, BRAND_TOKENS, BRAND_HOSTS,
+    brandSlug, brandTokensIn, brandHostToken, streamIdentity,
+    brandMemoryRecord, brandSignal, recordBrandVerdict, pruneBrandMemory,
+    BRAND_AUDIT, pictureBand, cornerBoxes, auditCorner, maxCluster,
+    auditBrand, brandCorsPlan, CLEAN_FIRST, planCleanFirst,
+    subtitleMenu, subtitleHitAt, subtitleFileLabel,
+    START_DEADLINE, startDeadlinePlan, ttffBudgetReport, raceWithDeadline,
+    evidenceExportSummary,
+    HARDSUB, hardsubBandBox, hardsubSample, hardsubVerdict, sigDistance, boxIou,
     WORKS_LIMIT, personWorksQuery, worksRowsFromBindings,
     applyWorkLabels, pickPersonEntity,
     adultContentReason, isAdultContent, filterAdultContent,
@@ -5784,6 +6563,7 @@
     mp4TrackLangs, mp4DurationSeconds, mp4MvhdInfo, audioLangsOfTracks, audioLangCode, AUDIO_LANG_ALIASES,
     trailerEvidence,
     startBudgetEstimate, startSeedBps, climbLevel, startLevelPick,
+    startupBudgetMs, isAutoQualityValue,
     bwSamplePush, bwSampleMedian,
     youtubeTrailerEmbedUrl, huntShouldStop, freshHuntNew, prepStuckStage,
     tvTypesMatchTitle, tvmazeSearchTitles, pickTvmazeSeason,

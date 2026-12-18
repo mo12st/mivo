@@ -48,12 +48,14 @@ test("library leads with resume + saved grid, counts, suggestions", () => {
 });
 
 test("last server failing runs the fresh hunt, not settings error", () => {
-  assert.ok(main.includes("!playCtx.retriedFresh) {\n    toast(t(\"switchingServer\"), \"play\");\n    playCandidate(opts.candIdx + 1);"));
+  assert.ok(main.includes("!playCtx.retriedFresh) {\n    playCandidate(opts.candIdx + 1);"));
   // Settings pointer only for the settings test stream.
   assert.ok(main.includes('item.id === "__test__"'));
   assert.ok(main.includes('data-a="pretry"'));
   assert.ok(main.includes("pretry: () => {"));
-  assert.ok(main.includes('t("streamFailBody")'));
+  // v1.8.75: the failure panel is the player's own quiet block, and the
+  // settings test stream is the only one pointed at Settings.
+  assert.ok(main.includes('data-a="psettings"'));
 });
 
 test("HEVC-hinted files rank below plain playable servers", () => {

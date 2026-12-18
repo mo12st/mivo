@@ -64,7 +64,9 @@ test("the player asks for that decision and honours it", () => {
 
 test("an explicit quality pick does not go through the auto cap", () => {
   // the manual branch pins the requested height and never calls the picker
-  const i = main.indexOf('if (settings.quality !== "auto") {');
+  // v1.8.79 supersedes the literal comparison: the branch asks the shared
+  // reading, so "" and null take the auto path exactly as the label shows.
+  const i = main.indexOf("if (!autoQ) {");
   assert.ok(i > 0, "the explicit-quality branch moved");
   const branch = main.slice(i, main.indexOf("} else {", i));
   assert.doesNotMatch(branch, /startLevelPick/);
@@ -81,15 +83,25 @@ test("fragment prefetch is off when the seed cannot afford one", () => {
 // persisted hls.js's own EWMA, which starts at our seed and moves
 // slowly. Seeding the full 11Mbps is not the answer either: it picks the
 // 9-13Mbps rendition whose 17MB fragments take 15s to arrive.
-test("the seed is a quarter of the measured line", () => {
-  assert.equal(ORCH.startSeedBps(11000000), 2750000);
-  assert.equal(ORCH.startSeedBps(519000), 400000);
+test("the seed keeps a third of headroom over the measured line", () => {
+  // v1.8.83 (audit D8) supersedes the quarter/400kbps rule this test
+  // pinned: a measured 1909kbps line seeded at 477kbps and Auto opened at
+  // 176p. The divisor is 1.5 and the floor 700kbps.
+  assert.equal(ORCH.startSeedBps(11000000), 4000000); // still capped
+  assert.equal(ORCH.startSeedBps(3000000), 2000000);
+  assert.equal(ORCH.startSeedBps(1909000), 1272667);
+  assert.equal(ORCH.startSeedBps(519000), 700000);
   assert.equal(ORCH.startSeedBps(50000000), 4000000);
   assert.equal(ORCH.startSeedBps(0), 0, "no measurement must fall back, not guess");
+  // a weak-only pool is divided wider at the call site
+  assert.equal(ORCH.startSeedBps(1909000, { divisor: 2.5, minBps: 600000 }), 763600);
 });
 
 test("nothing measured keeps the old start-budget default", () => {
-  assert.match(main, /const seeded = ORCH\?\.startSeedBps \? ORCH\.startSeedBps\(knownBw\) : 0;/);
+  // v1.8.83 (D8) supersedes the bare call: a weak-only pool now passes a
+  // wider divisor and its own floor
+  assert.match(main, /ORCH\.startSeedBps\(knownBw,/);
+  assert.match(main, /bwWeakOnly\(\) \? \{ divisor: 2\.5, minBps: 600000 \} : \{\}/);
   assert.match(main, /: \(ORCH\?\.startBudgetEstimate \? ORCH\.startBudgetEstimate\(0\) : 800000\);/);
 });
 
@@ -107,7 +119,7 @@ test("the remembered value is a measurement, never a seed", () => {
 });
 
 test("the quarter factor never touches an explicit quality choice", () => {
-  const i = main.indexOf('if (settings.quality !== "auto") {');
+  const i = main.indexOf("if (!autoQ) {"); // v1.8.81: shared reading
   const branch = main.slice(i, main.indexOf("} else {", i));
   assert.doesNotMatch(branch, /startSeedBps/);
   assert.doesNotMatch(branch, /startSeed/);

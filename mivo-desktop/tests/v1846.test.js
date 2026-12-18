@@ -110,7 +110,13 @@ test("the panel names the reason, not one vague sentence", () => {
 });
 
 test("other languages stay offered when one language has nothing", () => {
-  assert.match(main, /\.filter\(\(l\) => subProbe\.hits\[l\]\?\.length\)/);
+  // v1.8.74: the panel is built by ORCH.subtitleMenu, which skips a
+  // language with no hits and lists every file of the ones that have
+  // some (tests/subtitles-all.test.js pins that behaviour directly).
+  // The intent of this test is unchanged; only the mechanism moved.
+  assert.match(main, /ORCH\.subtitleMenu\(\{ hits: subProbe\.hits, embedded,/);
+  assert.ok(!main.includes("bestSubHit(subProbe.hits[lang])"),
+    "the panel must not collapse a language to one file");
 });
 
 // ---------- the settings field ----------

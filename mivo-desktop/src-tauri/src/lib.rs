@@ -6957,6 +6957,101 @@ fn install_panic_hook() {
     }));
 }
 
+/// A record name is a file name: safe alphabet only, bounded, and
+/// never empty. Pure so the rule can be tested without a file system.
+fn evidence_stem(name: &str) -> String {
+    let safe: String = name.chars()
+        .map(|c| if c.is_ascii_alphanumeric() || c == '-' || c == '_' { c } else { '-' })
+        .take(80).collect();
+    let trimmed = safe.trim_matches('-');
+    if trimmed.is_empty() { "record".to_string() } else { trimmed.to_string() }
+}
+
+/// Burned-brand evidence (v1.8.74): the exact corner crop and the
+/// record a "branded" or "clean" verdict was taken from, written to
+/// <app_data>/brand-evidence/ so the release pack can attach what the
+/// check actually saw instead of a verdict object. Text and one PNG,
+/// bounded, and never fatal: a failed write returns Err and the caller
+/// ignores it.
+#[tauri::command]
+async fn save_brand_evidence(app: tauri::AppHandle, name: String,
+    json: String, png_base64: Option<String>) -> Result<String, String> {
+    use base64::Engine;
+    use tauri::Manager;
+    let dir = app.path().app_data_dir()
+        .map_err(|e| e.to_string())?
+        .join("brand-evidence");
+    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    let stem = evidence_stem(&name);
+    if json.len() > 64 * 1024 {
+        return Err("evidence json too large".to_string());
+    }
+    let json_path = dir.join(format!("{stem}.json"));
+    std::fs::write(&json_path, json.as_bytes()).map_err(|e| e.to_string())?;
+    if let Some(b64) = png_base64 {
+        let b64 = b64.split(',').last().unwrap_or("").trim().to_string();
+        if !b64.is_empty() {
+            if b64.len() > 8 * 1024 * 1024 {
+                return Err("evidence image too large".to_string());
+            }
+            let bytes = base64::engine::general_purpose::STANDARD
+                .decode(b64.as_bytes()).map_err(|e| e.to_string())?;
+            std::fs::write(dir.join(format!("{stem}.png")), bytes)
+                .map_err(|e| e.to_string())?;
+        }
+    }
+    Ok(json_path.to_string_lossy().to_string())
+}
+
+/// On-demand export of the player evidence (v1.8.75). Copies every
+/// record and crop the brand auditor saved into
+/// <dest>/mivo-evidence-<stamp>/, and writes summary.json with the
+/// counts plus the wait-time report the frontend passes in. It runs
+/// only when the user asks for it and it never touches playback: it
+/// reads files the auditor already wrote and copies them.
+#[tauri::command]
+async fn export_brand_evidence(app: tauri::AppHandle, dest: String,
+    summary: String) -> Result<String, String> {
+    use tauri::Manager;
+    let src = app.path().app_data_dir()
+        .map_err(|e| e.to_string())?
+        .join("brand-evidence");
+    if dest.trim().is_empty() {
+        return Err("no destination".to_string());
+    }
+    let stamp = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0);
+    let out = std::path::Path::new(&dest).join(format!("mivo-evidence-{stamp}"));
+    std::fs::create_dir_all(&out).map_err(|e| e.to_string())?;
+    let mut copied = 0usize;
+    if let Ok(entries) = std::fs::read_dir(&src) {
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if !path.is_file() {
+                continue;
+            }
+            let Some(name) = path.file_name() else { continue };
+            if std::fs::copy(&path, out.join(name)).is_ok() {
+                copied += 1;
+            }
+        }
+    }
+    // The summary is the frontend's own report; this only adds what the
+    // copy did, so the file is self-describing when it arrives.
+    let mut value: serde_json::Value = serde_json::from_str(&summary)
+        .unwrap_or_else(|_| serde_json::json!({}));
+    if let Some(obj) = value.as_object_mut() {
+        obj.insert("filesCopied".to_string(), serde_json::json!(copied));
+        obj.insert("exportedFrom".to_string(),
+            serde_json::json!(src.to_string_lossy().to_string()));
+    }
+    let text = serde_json::to_vec_pretty(&value).map_err(|e| e.to_string())?;
+    std::fs::write(out.join("summary.json"), text).map_err(|e| e.to_string())?;
+    Ok(out.to_string_lossy().to_string())
+}
+
 /// Frontend breadcrumbs / JS errors land in the same crash.log, so a
 /// frontend boot failure is distinguishable from a native exit.
 #[tauri::command]
@@ -7671,7 +7766,7 @@ pub fn run() {
             log_line("boot", "setup done");
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![app_log, render_heartbeat, set_gpu_pref, get_home, get_catalog_page, search_titles, get_details, get_manifest, get_streams, provider_search, provider_links, provider_search_ext, provider_links_ext, fetch_plugin_bytes, provider_specs, extract_stream, register_stream_session, probe_stream_size, find_season_trailer, mal_details, fetch_repository, fetch_mega_repositories, cast_photos, search_subtitles, download_subtitle, search_subtitles_free, download_subtitle_free, search_subtitles_wyzie, download_subtitle_wyzie, google_sign_in, google_refresh, google_token_store, google_token_delete, google_drive_load, google_drive_save, open_external, app_info, check_update, download_update, install_update, downloads::download_start, downloads::download_list, downloads::download_pause, downloads::download_resume, downloads::download_cancel, downloads::download_delete, downloads::download_get_dir, downloads::download_set_dir, downloads::download_open_dir])
+        .invoke_handler(tauri::generate_handler![app_log, save_brand_evidence, export_brand_evidence, render_heartbeat, set_gpu_pref, get_home, get_catalog_page, search_titles, get_details, get_manifest, get_streams, provider_search, provider_links, provider_search_ext, provider_links_ext, fetch_plugin_bytes, provider_specs, extract_stream, register_stream_session, probe_stream_size, find_season_trailer, mal_details, fetch_repository, fetch_mega_repositories, cast_photos, search_subtitles, download_subtitle, search_subtitles_free, download_subtitle_free, search_subtitles_wyzie, download_subtitle_wyzie, google_sign_in, google_refresh, google_token_store, google_token_delete, google_drive_load, google_drive_save, open_external, app_info, check_update, download_update, install_update, downloads::download_start, downloads::download_list, downloads::download_pause, downloads::download_resume, downloads::download_cancel, downloads::download_delete, downloads::download_get_dir, downloads::download_set_dir, downloads::download_open_dir])
         .build(tauri::generate_context!());
     let app = match app {
         Ok(app) => app,
@@ -7772,6 +7867,15 @@ pub fn run() {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn evidence_stem_is_a_safe_file_name() {
+        assert_eq!(super::evidence_stem("Akwam|720p|ar"), "Akwam-720p-ar");
+        assert_eq!(super::evidence_stem("../../etc/passwd"), "etc-passwd");
+        assert_eq!(super::evidence_stem(""), "record");
+        assert_eq!(super::evidence_stem("///"), "record");
+        assert_eq!(super::evidence_stem(&"x".repeat(200)).len(), 80);
+    }
+
     use super::*;
 
     /// v1.8.54: a provider whose search redirects to another host used to
