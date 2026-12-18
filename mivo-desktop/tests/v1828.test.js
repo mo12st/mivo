@@ -7,15 +7,15 @@ const read = (p) => fs.readFileSync(path.join(root, p), "utf8").replace(/\r\n/g,
 const main = read("src/main.js"), css = read("src/styles.css");
 const ORCH = require("../src/orchestrator.js");
 
-test("version is 1.8.59 everywhere", () => {
-  assert.equal(JSON.parse(read("package.json")).version, "1.8.59");
-  assert.ok(read("src-tauri/Cargo.toml").includes('version = "1.8.59"'));
-  assert.equal(JSON.parse(read("src-tauri/tauri.conf.json")).version, "1.8.59");
+test("version is 1.8.60 everywhere", () => {
+  assert.equal(JSON.parse(read("package.json")).version, "1.8.60");
+  assert.ok(read("src-tauri/Cargo.toml").includes('version = "1.8.60"'));
+  assert.equal(JSON.parse(read("src-tauri/tauri.conf.json")).version, "1.8.60");
 });
 
 test("aspect-ratio 16/9 restored; nothing keeps a 37.5% band", () => {
   assert.equal((css.match(/aspect-ratio:16\/9/g) || []).length, 12);
-  // v1.8.59: the trailer no longer sits in a 16:9 band across the
+  // v1.8.60: the trailer no longer sits in a 16:9 band across the
   // poster - it is cover-cropped into the card's own media box, so no
   // rule may keep that 37.5% strip.
   const left = css.split("\n").filter((l) => l.includes("height:37.5%"));

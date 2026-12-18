@@ -1827,7 +1827,7 @@ dependencies = [
 
 [[package]]
 name = "mivo-desktop"
-version = "1.8.59"
+version = "1.8.60"
 dependencies = [
  "base64 0.22.1",
  "encoding_rs",

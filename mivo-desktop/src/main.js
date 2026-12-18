@@ -9343,7 +9343,7 @@ function scheduleViewportPrefetch(root) {
   }, { root: $("#view"), rootMargin: "0px", threshold: 0.65 });
   root.querySelectorAll(".mc[data-id]").forEach((el) => viewportObserver.observe(el));
 }
-// v1.8.59: the card has ONE media slot. The poster fills it with
+// v1.8.60: the card has ONE media slot. The poster fills it with
 // cover-fit; the trailer is the alternative occupant of that same
 // box, never a sibling layer with its own geometry. Before this the
 // trailer was a 16:9 band pinned across the middle of a 2:3 poster,
@@ -9691,6 +9691,20 @@ function markProviderRejected(item, episode, cand) {
   set.add(providerKeyOf(cand));
   rejectedProviders.set(key, set);
 }
+// v1.8.60: which providers have already been given their one
+// last-resort turn, per work. Kept apart from the rejected set because a
+// provider is usually already marked rejected when last-resort fires -
+// that first turn is the escape hatch, only the repeat is the loop.
+const lastResortOffers = new Map();
+const lastResortOfferedFor = (key) => {
+  let set = lastResortOffers.get(key);
+  if (!set) { set = new Set(); lastResortOffers.set(key, set); }
+  if (lastResortOffers.size > 24) {
+    const first = lastResortOffers.keys().next().value;
+    if (first !== key) lastResortOffers.delete(first);
+  }
+  return set;
+};
 const providerRejected = (cand) => {
   if (!cand || !playCtx) return false;
   const set = rejectedFor(workKey(playCtx.item, playCtx.episode));
@@ -11052,7 +11066,7 @@ async function autoPlay(item, episode = null, opts = {}) {
       <div><h4>${esc(item.title)}${episode ? " · " + esc(epLabelOf(episode, item)) : ""}</h4></div>
     </div>`;
   syncWatchRect();
-  // v1.8.59: what the title page shows when a hunt ends with nothing -
+  // v1.8.60: what the title page shows when a hunt ends with nothing -
   // one line, no modal, and the Sources pill stays available.
   const quietHuntEnd = (message) => {
     const note = $("#find-note");
@@ -11098,7 +11112,7 @@ async function autoPlay(item, episode = null, opts = {}) {
   if (!candidates.length) {
     session?.transition("failed", { reason: "no-source" });
     recordPlaybackMetric("no-source");
-    // v1.8.59: the "Choose a source" window must never open by itself.
+    // v1.8.60: the "Choose a source" window must never open by itself.
     // His screenshot had it covering the title page during a hunt,
     // listing twelve providers as "no streams found" while the hunt was
     // still running. The shell says it in one quiet line and the
@@ -11311,6 +11325,22 @@ function playCandidate(idx, extra = {}) {
     const others = (playCtx.candidates || [])
       .filter((c, i) => i !== idx && !providerRejected(c)).length;
     if (others === 0) {
+      // v1.8.60: last-resort gets exactly one turn per provider per
+      // work. His log looped six times on Anime3rb: last-resort
+      // re-offered a provider the probe had just rejected as
+      // invalid-response, and that rejection spends no attempt, so
+      // nothing counted the repeat and the rejection immediately
+      // re-armed last-resort. Once a provider has had its last-resort
+      // turn and been rejected, the work is terminal - the "all
+      // servers failed" state wins over any later last-resort.
+      const offered = lastResortOfferedFor(workKey(playCtx.item, playCtx.episode));
+      if (offered.has(provKey)) {
+        logEvent(`play-terminal provider=${provKey}`
+          + ` reason=last-resort-exhausted index=${idx}`);
+        if (recordTerminalFailure(playCtx)) toast(t("allSourcesFailed"), "alert");
+        return;
+      }
+      offered.add(provKey);
       logEvent(`play-last-resort provider=${provKey} index=${idx}`
         + ` category=${stamped?.failureCategory || "none"}`);
     } else if (providerRejected(stamped)) {
