@@ -1636,14 +1636,14 @@ const PROVIDERS: &[ProviderSpec] = &[
     ProviderSpec { kind: ProviderKind::Generic, internal: "SFlix", name: "SFlix", language: "en",
         base: "https://sflix2.me", mirrors: &[], search: &["/search/{q}", "/?s={q}"], watch: &["", "/watch/"], verified: false },
     ProviderSpec { kind: ProviderKind::Generic, internal: "AniWatch", name: "AniWatch", language: "en",
-        base: "https://aniwatch.cx", mirrors: &[], search: &["/search?keyword={q}", "/?s={q}"], watch: &["", "/watch/"], verified: false },
+        base: "https://aniwatch.cx", mirrors: &[], search: &["/search?q={q}"], watch: &["", "/watch/"], verified: false },
     // v1.8.96 foreign clean sources round 2, probed 2026-12-19:
     // Miruro watch SSR carries direct HLS; Anikoto ajax chain
     // proven to embed; HydraHD ajax server list proven.
     ProviderSpec { kind: ProviderKind::Generic, internal: "Miruro", name: "Miruro", language: "en",
         base: "https://miruro.to", mirrors: &["https://miruro.tv"], search: &["/search?q={q}"], watch: &[""], verified: false },
     ProviderSpec { kind: ProviderKind::Generic, internal: "Anikoto", name: "Anikoto", language: "en",
-        base: "https://anikoto.cz", mirrors: &[], search: &["/filter?keyword={q}"], watch: &[""], verified: false },
+        base: "https://anikoto.cz", mirrors: &[], search: &["/search?keyword={q}"], watch: &[""], verified: false },
     ProviderSpec { kind: ProviderKind::Generic, internal: "HydraHD", name: "HydraHD", language: "en",
         base: "https://hydrahd.app", mirrors: &["https://hydrahd.com"], search: &["/index.php?menu=search&query={q}"], watch: &[""], verified: false },
     ProviderSpec { kind: ProviderKind::Generic, internal: "SuperStream", name: "SuperStream", language: "en",
@@ -3314,6 +3314,19 @@ const EXTRACTORS: &[ExtractorSpec] = &[
     ExtractorSpec { name: "FastVip", hosts: &["fastvip.space"], requires_referer: true },
     ExtractorSpec { name: "OkStream", hosts: &["okstream.online"], requires_referer: true },
     ExtractorSpec { name: "FireStream", hosts: &["firestream.to", "firefreestream.space"], requires_referer: true },
+    // SFlix/HydraHD embed aggregators (probed 2026-12-19: pages are
+    // JS players; registration gives referer-correct generic mining
+    // instead of the servers never being tried at all).
+    ExtractorSpec { name: "VidFast", hosts: &["vidfast.vc", "vidfast.pro"], requires_referer: true },
+    ExtractorSpec { name: "VidLink", hosts: &["vidlink.pro"], requires_referer: true },
+    ExtractorSpec { name: "VidNest", hosts: &["vidnest.fun"], requires_referer: true },
+    ExtractorSpec { name: "VidStorm", hosts: &["vidstorm.ru", "vidspark.to"], requires_referer: true },
+    ExtractorSpec { name: "VixSrc", hosts: &["vixsrc.to"], requires_referer: true },
+    ExtractorSpec { name: "PrimeSrc", hosts: &["primesrc.me"], requires_referer: true },
+    ExtractorSpec { name: "OneSrc", hosts: &["1src.org"], requires_referer: true },
+    ExtractorSpec { name: "YtHd", hosts: &["ythd.org"], requires_referer: true },
+    ExtractorSpec { name: "XPass", hosts: &["play.xpass.top", "xpass.top"], requires_referer: true },
+    ExtractorSpec { name: "VidBolt", hosts: &["vidbolt.pro", "vidup.to", "airflix1.com", "embedmaster.link"], requires_referer: true },
 ];
 
 fn extractor_for(url: &str) -> Option<&'static ExtractorSpec> {
@@ -4293,6 +4306,117 @@ async fn hydra_embeds(html: &str, page_url: &str, internal: &str)
     out
 }
 
+
+/// Miruro (foreign anime, probed live 2026-12-19): SSR watch HTML
+/// carries tracks:[{track:"ssub"|"sub"|"dub",providers:[{servers:
+/// [{headers:{Origin,Referer},streams:[{url:…m3u8}]}]}]}]. The CDN
+/// 403s without those exact headers (his log: 32 candidates, six
+/// expired-url attempts, no first frame) and answers 200 with them.
+/// Clean rule: "ssub" is soft-subtitled raw video and "dub" is the
+/// clean dub; plain "sub" is hardsubbed — dropped when a clean
+/// track exists, otherwise kept but named hardsub so ranking puts
+/// it in the dirty tier, never presented as clean.
+fn miruro_streams(html: &str, internal: &str) -> Vec<ProviderStream> {
+    let mut clean: Vec<ProviderStream> = Vec::new();
+    let mut hard: Vec<ProviderStream> = Vec::new();
+    let mut seen = std::collections::HashSet::new();
+    let mut track = "ssub";
+    let mut pos = 0usize;
+    while pos < html.len() {
+        let rest = &html[pos..];
+        let next_track = rest.find("track:\"");
+        let next_url = rest.find("streams:[{url:\"");
+        match (next_track, next_url) {
+            (Some(t), Some(u)) if t < u => {
+                let seg = &rest[t + 7..(t + 20).min(rest.len())];
+                track = if seg.starts_with("ssub") { "ssub" }
+                    else if seg.starts_with("dub") { "dub" }
+                    else if seg.starts_with("sub") { "sub" } else { track };
+                pos += t + 7;
+            }
+            (_, Some(u)) => {
+                let at = pos + u;
+                // headers block sits just before streams:[ in the
+                // same server object.
+                let win_start = at.saturating_sub(400);
+                let win = &html[win_start..at];
+                let grab = |key: &str| -> Option<String> {
+                    let needle = format!("{key}:\"");
+                    let i = win.rfind(&needle)? + needle.len();
+                    win[i..].split('"').next().map(|v| v.to_string())
+                };
+                let url_start = at + "streams:[{url:\"".len();
+                let Some(end) = html[url_start..].find('"') else { break };
+                let url = html[url_start..url_start + end].to_string();
+                pos = url_start + end;
+                if !url.starts_with("http") || !seen.insert(url.clone()) {
+                    continue;
+                }
+                let referer = grab("Referer")
+                    .unwrap_or_else(|| "https://miruro.to/".to_string());
+                let mut headers = std::collections::BTreeMap::new();
+                if let Some(origin) = grab("Origin") {
+                    headers.insert("Origin".to_string(), origin);
+                }
+                let is_hard = track == "sub";
+                let st = ProviderStream {
+                    provider: internal.to_string(),
+                    name: if is_hard { "Hardsub".to_string() }
+                        else { "Direct".to_string() },
+                    quality: quality_of_url(&url),
+                    url,
+                    kind: "direct".to_string(),
+                    referer: Some(referer),
+                    headers: sanitize_stream_headers(&headers),
+                    session_id: session_id_for_provider(internal),
+                    audio_lang: if track == "dub" {
+                        Some("en".to_string())
+                    } else { None },
+                };
+                if is_hard { hard.push(st) } else { clean.push(st) }
+            }
+            _ => break,
+        }
+    }
+    // One candidate per CDN host per audio kind: 32 near-duplicates
+    // burned six attempts on one dead host family in his log.
+    let mut out: Vec<ProviderStream> = Vec::new();
+    let mut hosts = std::collections::HashSet::new();
+    for st in if clean.is_empty() { hard } else { clean } {
+        let key = format!("{}|{}", host_of(&st.url),
+            st.audio_lang.as_deref().unwrap_or("orig"));
+        if hosts.insert(key) { out.push(st); }
+        if out.len() >= 8 { break; }
+    }
+    out
+}
+
+/// SFlix (foreign movies/TV, probed live 2026-12-19): the title
+/// page inlines Servers = {"own":…,"embedru":…,"extra1":…} — most
+/// embed URLs are not /embed-shaped, so the generic miner never
+/// queued them and the hunt read no-links. Every server URL in
+/// that object goes through the extractor chain.
+fn sflix_embeds(html: &str, page_url: &str) -> Vec<String> {
+    if !host_of(page_url).starts_with("sflix") {
+        return Vec::new();
+    }
+    let Some(at) = html.find("Servers = {") else {
+        return Vec::new();
+    };
+    let seg = &html[at..(at + 2500).min(html.len())];
+    let mut out: Vec<String> = Vec::new();
+    for key in ["own", "alphaOne", "embedru", "superembed", "vidsrc",
+                "extra1", "extra2", "extra3", "extra4", "extra5"] {
+        if let Some(url) = json_string_value(seg, key) {
+            let url = html_unescape(&url);
+            if url.starts_with("http") && !out.contains(&url) {
+                out.push(url);
+            }
+        }
+    }
+    out
+}
+
 async fn generic_links(
     internal: &str,
     page_url: &str,
@@ -4358,7 +4482,13 @@ async fn generic_links(
                         .to_string();
                     continue;
                 }
-                let streams = extract_streams(&html, &url, internal);
+                let streams = if host_of(&url).starts_with("miruro.") {
+                    let m = miruro_streams(&html, internal);
+                    if m.is_empty() { extract_streams(&html, &url, internal) }
+                    else { m }
+                } else {
+                    extract_streams(&html, &url, internal)
+                };
                 // Gate targets hidden in page text are followed even
                 // when no iframe/stream was on the page itself.
                 let gates = gate_targets(&html, &url);
@@ -4369,6 +4499,7 @@ async fn generic_links(
                 let mut api_embeds = hianime_embeds(&url, episode, internal).await;
                 api_embeds.extend(anikoto_embeds(&html, &url, episode, internal).await);
                 api_embeds.extend(hydra_embeds(&html, &url, internal).await);
+                api_embeds.extend(sflix_embeds(&html, &url));
                 // Series index page: follow the wanted episode's
                 // own page (AnimeGG/GogoAnime/Arabic season pages).
                 // Only when the page itself yielded no player —
@@ -4406,7 +4537,12 @@ async fn generic_links(
                 for s in &streams {
                     if s.kind == "direct" && seen.insert(s.url.clone()) {
                         let mut s = s.clone();
-                        s.referer = Some(url.clone());
+                        // A stream that names its own referer (Miruro
+                        // SSR headers) keeps it: overwriting with the
+                        // page URL is what 403'd every candidate.
+                        if s.referer.is_none() {
+                            s.referer = Some(url.clone());
+                        }
                         out.push(s);
                     }
                 }

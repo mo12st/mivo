@@ -6470,7 +6470,16 @@
     // reserves before it stops taking new discovery.
     reserveMs: 1500 };
   function startDeadlinePlan({ elapsedMs = 0, stage = "click", haveStream = false,
-    remainingCandidates = 0, stalledMs = 0, targetMs, ceilingMs, reserveMs } = {}) {
+    haveCleanStream = null, remainingCandidates = 0, stalledMs = 0,
+    targetMs, ceilingMs, reserveMs } = {}) {
+    // Strict clean: a dirty-only hand (branded/hardsub) does not
+    // commit while the hunt may still deliver a clean foreign
+    // stream. Callers that do not classify pass haveCleanStream
+    // null and keep the old behaviour exactly.
+    const cleanInHand = haveCleanStream === null ? haveStream
+      : !!haveCleanStream;
+    const dirtyOnlyWait = haveStream && !cleanInHand
+      && remainingCandidates > 0;
     const target = Number(targetMs) || START_DEADLINE.targetMs;
     const ceiling = Number(ceilingMs) || START_DEADLINE.ceilingMs;
     const reserve = Number.isFinite(reserveMs) ? Number(reserveMs) : START_DEADLINE.reserveMs;
@@ -6487,6 +6496,13 @@
     if (left <= 0) {
       if (committed) return { action: "switch", why: "ceiling-reached",
         budgetMs: 0, overTarget };
+      // Past the ceiling a dirty-only hand still waits for a
+      // clean stream while providers are answering, bounded by
+      // the same stall rule — clean beats faster, but not forever.
+      if (dirtyOnlyWait && (Number(stalledMs) || 0) < 4000
+          && elapsed < ceiling + 7000)
+        return { action: "continue", why: "waiting-for-clean",
+          budgetMs: 0, overTarget: true };
       if (haveStream) return { action: "commit-now", why: "ceiling-reached",
         budgetMs: 0, overTarget };
       // v1.8.85 (D2): a hunt that is still ANSWERING keeps a little more
@@ -6506,12 +6522,13 @@
     // No stream in hand: nothing to commit, hunt continues - a
     // title must still play even when 3s is physically impossible
     // on a cold hunt, and the ttff verdict says over, honestly.
-    if (!committed && haveStream && elapsed >= target - reserve)
+    if (!committed && haveStream && elapsed >= target - reserve
+        && !dirtyOnlyWait)
       return { action: "commit-now", why: "first-frame-ceiling",
         budgetMs: Math.max(0, target - elapsed), overTarget };
     // Discovery may not eat the time a committed candidate needs.
     if (!committed && left <= reserve) {
-      if (haveStream) return { action: "commit-now", why: "discovery-would-eat-the-frame",
+      if (haveStream && !dirtyOnlyWait) return { action: "commit-now", why: "discovery-would-eat-the-frame",
         budgetMs: left, overTarget };
       if (remainingCandidates <= 0) return { action: "give-up", why: "no-stream-and-no-budget",
         budgetMs: left, overTarget };

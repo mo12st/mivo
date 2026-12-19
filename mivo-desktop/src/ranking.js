@@ -83,6 +83,15 @@
     // they no longer read as clean; only explicit clean wording or
     // a real verdict does. Unknown stays unknown.
     if (CLEAN_WORDS.test(text)) return "clean";
+    // Strict clean (his words 2026-12-19: clean video, even anime
+    // must not carry burned subtitles): an Arabic-source stream is
+    // presumed hardsub/branded — that is what those files are —
+    // unless a verdict or explicit clean wording above proved
+    // otherwise. Presumed-dirty ranks below every foreign unknown,
+    // so it only ever plays as honest last resort. A named dub is
+    // exempt: dubbing is audio, not burned text.
+    if (providerGroup(c.source || c.label) === "ar"
+        && !/\bdub\b|مدبلج/i.test(text)) return "dirty";
     return "unknown";
   }
   const cleanRank = (c) =>

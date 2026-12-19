@@ -11025,6 +11025,30 @@ function paintPlayPrep() {
 function markCandidateFailed(cand, category) {
   if (!cand || !category) return;
   cand.failureCategory = category;
+  // Expired/token-dead is a host-family verdict, not a per-URL one:
+  // his Miruro log burned six attempts on 32 same-family URLs.
+  // Stamp every sibling from the same provider+host so failover
+  // moves to a different family immediately.
+  if (category === "expired-url") {
+    try {
+      const host = new URL(cand.rawUrl || cand.url).hostname;
+      const prov = providerKeyOf(cand);
+      const stamp = (c) => {
+        try {
+          if (c !== cand && providerKeyOf(c) === prov
+              && new URL(c.rawUrl || c.url).hostname === host
+              && !c.failureCategory) {
+            c.failureCategory = category;
+            c.validationState = "failed";
+          }
+        } catch { /* unparseable sibling */ }
+      };
+      for (const c of playCtx?.candidates || []) stamp(c);
+      for (const entry of candidateCache.values())
+        for (const c of entry?.candidates || []) stamp(c);
+      logEvent(`expired-host-skip provider=${prov} host=${host}`);
+    } catch { /* best-effort */ }
+  }
   cand.validationState = "failed";
   const id = ORCH?.sourceIdentity ? ORCH.sourceIdentity(cand) : null;
   if (!id) return;
@@ -12792,6 +12816,8 @@ async function autoPlay(item, episode = null, opts = {}) {
           elapsedMs: Date.now() - huntStartAt,
           stage: "discoveryStart",
           haveStream: live.length > 0,
+          haveCleanStream: live.some((c) =>
+            cleanlinessOfCand(c) !== "dirty"),
           // Never a hardcoded zero: a pending hunt means the search is
           // still going, and "no stream in hand" is not "nothing left".
           // v1.8.85 (D2): a boolean "the hunt is unsettled" is not
@@ -14264,6 +14290,14 @@ function renderVideoPlayer(item, url, opts = {}) {
     // arriving behind it wins via a seamless switch — clean beats
     // faster even when faster already started. Dirty current
     // upgrades whenever found; unknown only early.
+    // Honest last resort: a dirty (branded/hardsub) stream that
+    // plays says so, once — never presented as clean — while the
+    // clean upgrade below keeps hunting behind it.
+    if (playCtx && cleanlinessOfCand(playCtx.candidates[playCtx.idx])
+        === "dirty") {
+      logEvent("dirty-last-resort-playing");
+      try { toast(t("dirtyLastResort"), "alert"); } catch { /* shell */ }
+    }
     if (!opts.cleanUpgraded && playCtx && RULES?.cleanUpgradeTarget) {
       const attemptAt = Date.now();
       const checkClean = () => {
