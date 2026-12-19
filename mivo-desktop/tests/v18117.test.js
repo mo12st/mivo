@@ -42,3 +42,17 @@ test("card A Editorial applied", () => {
   assert.ok(css.includes("Card A Editorial"));
   assert.ok(css.includes(".mc .cap b{"));
 });
+
+const O = require("../src/orchestrator.js");
+test("Frieren short/romaji identity passes", () => {
+  assert.ok(O.huntTitleQueries("Frieren: Beyond Journey's End",
+    { season: 1, episode: 19 })[0] === "frieren");
+  assert.ok(O.resultMatchScore(["Frieren: Beyond Journey's End"],
+    ["Sousou no Frieren"], { season: 1, episode: 19, anime: true }) >= 4);
+});
+test("Dark Knight sequel rejected, exact passes", () => {
+  assert.strictEqual(O.resultMatchScore(["The Dark Knight"],
+    ["The Dark Knight Rises"], { movie: true }), -Infinity);
+  assert.ok(O.resultMatchScore(["The Dark Knight"],
+    ["The Dark Knight"], { movie: true }) >= 4);
+});

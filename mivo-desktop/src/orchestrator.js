@@ -1195,6 +1195,15 @@
     // colon INSIDE the short name, so the first part alone ("Re")
     // is one token; "Re Zero" is the core. "Mission: Impossible"
     // never qualifies (its only >=2-token prefix is the full title).
+    // v1.8.117 Frieren: a single long distinctive core token
+    // ("Frieren: Beyond Journey's End") IS the short name sites
+    // index; requiring two tokens made core empty and the correct
+    // "Frieren"/"Sousou no Frieren" results score -Infinity.
+    const firstPart = titleTokens(raw.split(/\s*[:\u2013\u2014]\s*|\s+-\s+/)[0]);
+    if (firstPart.length === 1 && firstPart[0].length >= 6
+        && !["mission","spider","captain","doctor","professor",
+          "inspector","detective"].includes(firstPart[0])
+        && all.length > 1) return firstPart[0];
     let acc = [];
     for (const part of raw.split(/\s*[:\u2013\u2014]\s*|\s+-\s+/)) {
       acc = acc.concat(titleTokens(part));
@@ -1599,7 +1608,9 @@
     const coreStrong = coreDistinct.length >= 2
       && normTitle(gotTitle).includes(
         (core0 ? core0.split(" ") : want.slice(0, 2)).join(" "));
-    if (wantDistinct.length >= 3 && !coreStrong
+    const coreTokenHit = core0 && !core0.includes(" ")
+      && gotSet.has(core0);
+    if (wantDistinct.length >= 3 && !coreStrong && !coreTokenHit
         && coveredDistinct.length / wantDistinct.length < 0.34)
       return -Infinity;
     // Two-word title, one generic word shared ("Tokyo …" for
@@ -1623,6 +1634,8 @@
     // Only a core with two distinctive words earns the boost:
     // "the cold" (one real word) must not lift a stranger.
     if (want.length >= 4 && coreStrong)
+      score = Math.max(score, 6.5);
+    if (want.length >= 4 && coreTokenHit)
       score = Math.max(score, 6.5);
     const raw = String(gotTitle || "").toLowerCase();
     const year = parseInt(opts.year, 10) || 0;
@@ -1922,6 +1935,10 @@
         const wt = distinctive(want), gt = new Set(distinctive(got));
         const missing = wt.filter((t) => !gt.has(t));
         const extra = [...gt].filter((t) => !wt.includes(t));
+        // v1.8.117 Frieren: romaji short name shares only the
+        // distinctive core token; that token alone is identity.
+        const core = coreTitle(want);
+        if (core && !core.includes(" ") && gt.has(core)) return true;
         if (missing.length >= 2 && extra.length >= 2) return false;
         // Sibling film (v1.8.114, Spider-Man: Across the
         // Spider-Verse could-not-play frame): "Into the
@@ -1933,6 +1950,14 @@
         if (ep == null && opts.movie && !opts.anime
             && wt.length >= 4 && missing.length >= 1
             && extra.length >= 1) return false;
+        // v1.8.117 Dark Knight: short franchise title fully
+        // contained plus an extra identity token ("Rises") is
+        // the sequel, not this film. Edition markers exempt.
+        if (ep == null && opts.movie && !opts.anime
+            && wt.length >= 2 && missing.length === 0
+            && extra.some((t) => !["remastered","extended","edition",
+              "directors","cut","uncut","hd","4k","1080p","720p"].includes(t)
+              && !/^\d{4}$/.test(t))) return false;
         // Anime film identity (v1.8.109, his Made in Abyss:
         // Mezameru Shinpi log): a subtitled film is its own work.
         // The plain franchise entry is the TV series (1480s
