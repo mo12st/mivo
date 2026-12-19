@@ -68,11 +68,11 @@ test("repository copies dedupe against the native table", () => {
 });
 
 test("version is 1.8.64 everywhere", () => {
-  assert.strictEqual(JSON.parse(read("package.json")).version, "1.8.115");
-  assert.ok(read("src-tauri/Cargo.toml").includes('version = "1.8.115"'));
+  assert.strictEqual(JSON.parse(read("package.json")).version, "1.8.116");
+  assert.ok(read("src-tauri/Cargo.toml").includes('version = "1.8.116"'));
   assert.strictEqual(
-    JSON.parse(read("src-tauri/tauri.conf.json")).version, "1.8.115");
+    JSON.parse(read("src-tauri/tauri.conf.json")).version, "1.8.116");
   assert.ok(read("src-tauri/Cargo.lock").includes(
-    'name = "mivo-desktop"\nversion = "1.8.115"'));
+    'name = "mivo-desktop"\nversion = "1.8.116"'));
   assert.ok(read("package.json").includes("tests/*.test.js"));
 });

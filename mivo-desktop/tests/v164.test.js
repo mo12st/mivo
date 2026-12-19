@@ -26,7 +26,7 @@ test("toast dismisses on click and pauses on hover", () => {
 });
 
 test("cards expose full title: tooltip + accessible name", () => {
-  assert.match(main, /role="button" aria-label="\$\{esc\(settings\.lang === "ar"/);
+  assert.match(main, /role="button" aria-label="\$\{esc\(\["ar","eg"\].includes\(settings\.lang\)/);
   assert.match(main, /<div class="cap"><b title=/);
 });
 

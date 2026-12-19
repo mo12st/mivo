@@ -504,7 +504,7 @@ const DEFAULT_GOOGLE_CLIENT_SECRET = ["GOCSPX-J", "AFkMjwGg", "3UrtbsvL", "FYFdt
 // Extra interface languages: core chrome/navigation/player strings.
 // Anything not translated here falls back to English in t() — never
 // a raw key. Arabic stays the only RTL language.
-const UI_LANGS = [["en","English"],["ar","العربية"],["fr","Français"],["es","Español"],["de","Deutsch"],["tr","Türkçe"]];
+const UI_LANGS = [["en","English"],["ar","العربية"],["eg","مصري"],["fr","Français"],["es","Español"],["de","Deutsch"],["tr","Türkçe"]];
 const uiLocale = () => ({ar:"ar-EG",fr:"fr-FR",es:"es-ES",de:"de-DE",tr:"tr-TR"}[settings.lang] || "en-GB");
 
 const LANGS=[
@@ -539,8 +539,8 @@ const LANGS=[
 ["kk","Kazakh","Қазақша","kazakh|қазақша"],["uz","Uzbek","Oʻzbek","uzbek|oʻzbek|ozbek"],
 ["ca","Catalan","Català","catalan|català"],["eu","Basque","Euskara","basque|euskara"],
 ["gl","Galician","Galego","galician|galego"],["is","Icelandic","Íslenska","icelandic|íslenska"]];
-const langName=(c)=>{const l=LANGS.find(x=>x[0]===c);return l?(settings.lang==="ar"?l[2]:`${l[1]} · ${l[2]}`):c;};
-const langShort=(c)=>{const l=LANGS.find(x=>x[0]===c);return l?(settings.lang==="ar"?l[2]:l[1]):c;};
+const langName=(c)=>{const l=LANGS.find(x=>x[0]===c);return l?(["ar","eg"].includes(settings.lang)?l[2]:`${l[1]} · ${l[2]}`):c;};
+const langShort=(c)=>{const l=LANGS.find(x=>x[0]===c);return l?(["ar","eg"].includes(settings.lang)?l[2]:l[1]):c;};
 const SETTINGS_DEFAULTS = { version: 1, lang: "en", startup: "home", collapsed: false, onboarded: false,
   spoilers: true, spoilerBlurRestored: false, accent: "crimson", accentMigrated: false, accentCustom: false,
   theme: "obsidian", themeCustom: "", themeRadius: "theme",
@@ -2027,7 +2027,7 @@ function renderTop() {
     if (!hits.length) { box.hidden = true; box.innerHTML = ""; return; }
     box.innerHTML = hits.map((i) => `<button class="sug" data-a="open" data-id="${esc(i.id)}" data-type="${esc(i.media_type || "movie")}">
       ${i.poster_url ? `<img src="${esc(i.poster_url)}" alt="" loading="lazy">` : ""}
-      <span><b>${esc(settings.lang === "ar" && i.ar_title ? i.ar_title : i.title)}</b><small>${kindLabel(i)}${i.year ? " · " + esc(String(i.year).slice(0, 4)) : ""}${i.rating ? " · ★ " + esc(i.rating) : ""}</small></span></button>`).join("");
+      <span><b>${esc(["ar","eg"].includes(settings.lang) && i.ar_title ? i.ar_title : i.title)}</b><small>${kindLabel(i)}${i.year ? " · " + esc(String(i.year).slice(0, 4)) : ""}${i.rating ? " · ★ " + esc(i.rating) : ""}</small></span></button>`).join("");
     box.hidden = false;
   };
   inp.addEventListener("input", paintSuggest);
@@ -2067,7 +2067,7 @@ function renderTop() {
 }
 function applyLang() {
   document.documentElement.lang = settings.lang;
-  document.documentElement.dir = settings.lang === "ar" ? "rtl" : "ltr";
+  document.documentElement.dir = ["ar","eg"].includes(settings.lang) ? "rtl" : "ltr";
 }
 // Appearance: accent palette -> CSS vars, density + reduced-motion
 // body classes. Called at boot and on every appearance change.
@@ -2555,7 +2555,7 @@ function knownQuality(item) {
   return q ? `${q}p` : "";
 }
 function hoverCaption(i) {
-  const title = settings.lang === "ar" && i.ar_title ? i.ar_title : i.title;
+  const title = ["ar","eg"].includes(settings.lang) && i.ar_title ? i.ar_title : i.title;
   const eps = Number(i.episodesTotal)
     || (Array.isArray(i.episodes) ? i.episodes.length : 0);
   const meta = [i.year, eps ? t("episodesCount")(eps) : "",
@@ -2582,10 +2582,10 @@ function card(i, matchPct, o = {}) {
   const seAttr = se ? ` data-season="${se.season}"` : "";
   // Normal portrait posters everywhere (user verdict on the
   // v1.7.4 wide backdrop cards: wants the normal posters).
-  return `<div class="mc${o.rank ? " ranked" : ""}${o.inRail ? " hv" : ""}" tabindex="0" role="button" aria-label="${esc(settings.lang === "ar" && i.ar_title ? i.ar_title : i.title)}" data-a="open" data-id="${esc(i.id)}" data-type="${esc(i.media_type)}"${seAttr}>
+  return `<div class="mc${o.rank ? " ranked" : ""}${o.inRail ? " hv" : ""}" tabindex="0" role="button" aria-label="${esc(["ar","eg"].includes(settings.lang) && i.ar_title ? i.ar_title : i.title)}" data-a="open" data-id="${esc(i.id)}" data-type="${esc(i.media_type)}"${seAttr}>
     ${o.rank ? `<span class="rank-num" aria-hidden="true">${o.rank}</span>` : ""}
     <div class="poster"><div class="media">${art(i)}</div>${matchPct ? `<span class="match-bdg">${t("matchPct")(matchPct)}</span>` : ""}${inWatched(i.id) ? `<span class="watched-bdg">${ic("eye")}${t("watchedList")}</span>` : ""}<div class="po"><div class="cbtns"><button class="cbtn" data-a="open" data-id="${esc(i.id)}" data-type="${esc(i.media_type)}"${seAttr} aria-label="${t("moreDetails")}" title="${t("moreDetails")}">${ic("chevD")}</button><button class="cbtn${inList(i.id) ? " on" : ""}" data-a="wl" data-id="${esc(i.id)}" aria-pressed="${inList(i.id)}" aria-label="${inList(i.id) ? t("inLib") : t("addLib")}" title="${inList(i.id) ? t("inLib") : t("addLib")}">${ic(inList(i.id) ? "check" : "plus")}</button><button class="cbtn play" data-a="watch" data-id="${esc(i.id)}"${seAttr} aria-label="${t("watchNow")}" title="${t("watchNow")}">${ic("play")}</button></div></div></div>${progressBar(prog)}
-    <div class="cap"><b title="${esc(settings.lang === "ar" && i.ar_title ? i.ar_title : i.title)}">${esc(settings.lang === "ar" && i.ar_title ? i.ar_title : i.title)}</b>${se ? `<small class="seq-line">${esc(se.relationKind === "sequel" && se.sequelOfSeason ? t("sequelToSeason")(se.sequelOfSeason) : t("originalSeason"))}</small>` : ""}<span>${prog
+    <div class="cap"><b title="${esc(["ar","eg"].includes(settings.lang) && i.ar_title ? i.ar_title : i.title)}">${esc(["ar","eg"].includes(settings.lang) && i.ar_title ? i.ar_title : i.title)}</b>${se ? `<small class="seq-line">${esc(se.relationKind === "sequel" && se.sequelOfSeason ? t("sequelToSeason")(se.sequelOfSeason) : t("originalSeason"))}</small>` : ""}<span>${prog
       ? `${t("resume")}${prog.label ? " · " + esc(prog.label) : ""} · ${fmtTime(prog.pos)}${prog.dur ? " · " + t("timeLeft")(fmtTime(Math.max(0, prog.dur - prog.pos))) : ""}`
       : se ? [i.year, t("season")(se.season), se.count ? t("episodesCount")(se.count) : ""].filter(Boolean).map(esc).join(" · ")
       : [i.year, kindLabel(i)].filter(Boolean).map(esc).join(" · ")}</span></div>${o.inRail ? hoverCaption(i) : ""}</div>`;
@@ -2886,7 +2886,7 @@ const eraOf = (i) => { const y = yearNum(i); return y ? Math.floor(y / 10) * 10 
 const ERA_AR = { 1950: "الخمسينيات", 1960: "الستينيات", 1970: "السبعينيات",
   1980: "الثمانينيات", 1990: "التسعينيات", 2000: "الألفينيات",
   2010: "العقد الثاني", 2020: "العشرينيات" };
-const eraLabel = (e) => settings.lang === "ar" ? (ERA_AR[e] || String(e)) : `${e}s`;
+const eraLabel = (e) => ["ar","eg"].includes(settings.lang) ? (ERA_AR[e] || String(e)) : `${e}s`;
 const GENRE_AR = { Action: "أكشن", Adventure: "مغامرات", Animation: "رسوم متحركة",
   Biography: "سيرة ذاتية", Comedy: "كوميديا", Crime: "جريمة", Documentary: "وثائقي",
   Drama: "دراما", Family: "عائلي", Fantasy: "فانتازيا", History: "تاريخي",
@@ -2895,7 +2895,7 @@ const GENRE_AR = { Action: "أكشن", Adventure: "مغامرات", Animation: "
   Fantasy: "فانتازيا", Psychological: "نفسي", "Slice of Life": "شريحة من الحياة",
   Seinen: "سينين", Shounen: "شونين", Isekai: "إيسيكاي", Mecha: "ميكا", Supernatural: "خارق للطبيعة",
   War: "حرب", Western: "غربي" };
-const genreLabel = (g) => settings.lang === "ar" ? (GENRE_AR[g] || g) : g;
+const genreLabel = (g) => ["ar","eg"].includes(settings.lang) ? (GENRE_AR[g] || g) : g;
 // AniList status enums are not display text (RELEASING read raw in
 // the Discover filter); every value has a real label in both langs.
 const animeStatusLabel = (x) => t({ RELEASING: "statusAiring",
@@ -3327,7 +3327,7 @@ function vHome() {
   // image-only): logo artwork or big title, meta, overview and big
   // Watch / Details / Library buttons. Clicking the image itself
   // still opens details; dots switch slides.
-  const html = spot.length ? `<section class="spot spot-hero" id="spot" aria-roledescription="carousel">${spot.map((i, k) => `<div class="slide${k === spIdx ? " on" : ""}" aria-hidden="${k !== spIdx}"><button class="spot-img" data-a="open" data-id="${esc(i.id)}" data-type="${esc(i.media_type)}" aria-label="${esc(i.title)}" tabindex="${k === spIdx ? 0 : -1}">${art(i, true, k === spIdx, k !== spIdx)}</button><div class="shade"></div><div class="sc"><div class="tagrow"><span class="tag">${t("featured")}</span><span class="kind-tag">${kindLabel(i)}</span></div>${titleLogoHtml(i, k === spIdx)}${meta(i)}${i.overview ? `<p dir="auto">${esc(i.overview)}</p>` : ""}<div class="acts"><button class="btn p lg" data-a="watch" data-id="${esc(i.id)}">${ic("play")}${t("watchNow")}</button><button class="btn s lg" data-a="open" data-id="${esc(i.id)}" data-type="${esc(i.media_type)}">${ic("info")}${t("moreDetails")}</button><button class="btn s lg icon-only ${inList(i.id) ? "on" : ""}" data-a="wl" data-id="${esc(i.id)}" aria-pressed="${inList(i.id)}" aria-label="${inList(i.id) ? t("inLib") : t("addLib")}" title="${inList(i.id) ? t("inLib") : t("addLib")}">${ic(inList(i.id) ? "check" : "plus")}</button></div></div></div>`).join("")}${spot.length > 1 ? `<div class="spot-count" aria-hidden="true"><b>${String(spIdx + 1).padStart(2, "0")}</b><i></i><span>${String(spot.length).padStart(2, "0")}</span></div><div class="spot-thumbs">${spot.map((i, k) => `<button data-a="spot" data-i="${k}" class="spot-thumb${k === spIdx ? " on" : ""}" aria-label="${esc(i.title)}"${k === spIdx ? ' aria-current="true"' : ""}><span class="spot-thumb-art">${art(i, true, false, true)}</span><span class="spot-thumb-t">${esc(settings.lang === "ar" && i.ar_title ? i.ar_title : i.title)}</span><span class="spot-thumb-bar"><i></i></span></button>`).join("")}</div>` : ""}</section>` : "";
+  const html = spot.length ? `<section class="spot spot-hero" id="spot" aria-roledescription="carousel">${spot.map((i, k) => `<div class="slide${k === spIdx ? " on" : ""}" aria-hidden="${k !== spIdx}"><button class="spot-img" data-a="open" data-id="${esc(i.id)}" data-type="${esc(i.media_type)}" aria-label="${esc(i.title)}" tabindex="${k === spIdx ? 0 : -1}">${art(i, true, k === spIdx, k !== spIdx)}</button><div class="shade"></div><div class="sc"><div class="tagrow"><span class="tag">${t("featured")}</span><span class="kind-tag">${kindLabel(i)}</span></div>${titleLogoHtml(i, k === spIdx)}${meta(i)}${i.overview ? `<p dir="auto">${esc(i.overview)}</p>` : ""}<div class="acts"><button class="btn p lg" data-a="watch" data-id="${esc(i.id)}">${ic("play")}${t("watchNow")}</button><button class="btn s lg" data-a="open" data-id="${esc(i.id)}" data-type="${esc(i.media_type)}">${ic("info")}${t("moreDetails")}</button><button class="btn s lg icon-only ${inList(i.id) ? "on" : ""}" data-a="wl" data-id="${esc(i.id)}" aria-pressed="${inList(i.id)}" aria-label="${inList(i.id) ? t("inLib") : t("addLib")}" title="${inList(i.id) ? t("inLib") : t("addLib")}">${ic(inList(i.id) ? "check" : "plus")}</button></div></div></div>`).join("")}${spot.length > 1 ? `<div class="spot-count" aria-hidden="true"><b>${String(spIdx + 1).padStart(2, "0")}</b><i></i><span>${String(spot.length).padStart(2, "0")}</span></div><div class="spot-thumbs">${spot.map((i, k) => `<button data-a="spot" data-i="${k}" class="spot-thumb${k === spIdx ? " on" : ""}" aria-label="${esc(i.title)}"${k === spIdx ? ' aria-current="true"' : ""}><span class="spot-thumb-art">${art(i, true, false, true)}</span><span class="spot-thumb-t">${esc(["ar","eg"].includes(settings.lang) && i.ar_title ? i.ar_title : i.title)}</span><span class="spot-thumb-bar"><i></i></span></button>`).join("")}</div>` : ""}</section>` : "";
   // Personalized rows (affinity/picks/because/wrapped) are NOT built
   // in first paint: v0.6.0 defers them to idle time, chunked with
   // yields, into #home-personal. They were the heaviest synchronous
@@ -3750,7 +3750,7 @@ function paintSeasonalAnime(box) {
       // was a fake total. Past the cap show the loaded count only.
       animeSeasonState.total >= 5000 ? 0
         : animeSeasonState.total || all.length))}</p>`
-    + (schedule.length ? `<div class="season-schedule"><h3>${t("airingSchedule")}</h3>${schedule.map((i) => `<button data-a="open" data-id="${esc(i.id)}" data-type="${esc(i.media_type)}"><b>${esc(i.title)}</b><span>${esc(t("nextAiring")(i.nextAiring.episode, fmtDate(new Date(i.nextAiring.at).toISOString())))} · ${esc(new Date(i.nextAiring.at).toLocaleTimeString(settings.lang === "ar" ? "ar-EG" : undefined, { hour: "numeric", minute: "2-digit" }))}</span></button>`).join("")}</div>` : "")
+    + (schedule.length ? `<div class="season-schedule"><h3>${t("airingSchedule")}</h3>${schedule.map((i) => `<button data-a="open" data-id="${esc(i.id)}" data-type="${esc(i.media_type)}"><b>${esc(i.title)}</b><span>${esc(t("nextAiring")(i.nextAiring.episode, fmtDate(new Date(i.nextAiring.at).toISOString())))} · ${esc(new Date(i.nextAiring.at).toLocaleTimeString(["ar","eg"].includes(settings.lang) ? "ar-EG" : undefined, { hour: "numeric", minute: "2-digit" }))}</span></button>`).join("")}</div>` : "")
     + (list.length ? `<div class="grid season-grid">${list.map(seasonCardHtml).join("")}</div>`
       : `<p class="src-note">${t("seasonEmpty")}</p>`)
     + (animeSeasonState.hasNext
@@ -5555,7 +5555,7 @@ async function charactersViaTvMaze(item) {
   return out;
 }
 async function charactersViaWikidata(item) {
-  const lang = settings.lang === "ar" ? "ar,en" : "en";
+  const lang = ["ar","eg"].includes(settings.lang) ? "ar,en" : "en";
   const q = `SELECT ?actorLabel ?charLabel ?image ?dob ?dod ?desc WHERE { ?w wdt:P345 "${item.id}". ?w p:P161 ?s. ?s ps:P161 ?actor. OPTIONAL { ?s pq:P453 ?char. } OPTIONAL { ?actor wdt:P18 ?image. } OPTIONAL { ?actor wdt:P569 ?dob. } OPTIONAL { ?actor wdt:P570 ?dod. } OPTIONAL { ?actor schema:description ?desc. FILTER(LANG(?desc) IN ("en","ar")) } SERVICE wikibase:label { bd:serviceParam wikibase:language "${lang}". } } LIMIT 60`;
   const d = await malFetchJson("https://query.wikidata.org/sparql?format=json&query="
     + encodeURIComponent(q));
@@ -5577,7 +5577,7 @@ async function charactersViaWikidata(item) {
   return [...byActor.values()];
 }
 async function charactersFor(item) {
-  const key = "v5|" + normHistId(item.id) + "|" + (settings.lang === "ar" ? "ar" : "en");
+  const key = "v5|" + normHistId(item.id) + "|" + (["ar","eg"].includes(settings.lang) ? "ar" : "en");
   const cache = store("mivo-characters-cache", {});
   const hit = cache[key];
   if (hit && Date.now() - hit.at < 7 * 86400000) {
@@ -6201,7 +6201,7 @@ async function relatedViaAniList(item) {
 }
 async function relatedViaWikidata(item) {
   if (!/^tt\d+$/.test(String(item.id))) return [];
-  const lang = settings.lang === "ar" ? "ar,en" : "en";
+  const lang = ["ar","eg"].includes(settings.lang) ? "ar,en" : "en";
   // P179 part of the series, P155/P156 follows/followed by,
   // P144 based on, P4969 derivative work, P941 inspired by; plus
   // the reverse of based-on/inspired-by (works derived from this).
@@ -6249,7 +6249,7 @@ async function relatedViaWikidata(item) {
   return out.slice(0, 24);
 }
 async function relatedFor(item) {
-  const key = "v3|" + normHistId(item.id) + "|" + (settings.lang === "ar" ? "ar" : "en");
+  const key = "v3|" + normHistId(item.id) + "|" + (["ar","eg"].includes(settings.lang) ? "ar" : "en");
   const cache = store("mivo-related-cache", {});
   const hit = cache[key];
   if (hit && Date.now() - hit.at < 7 * 86400000) return hit.data;
@@ -6813,7 +6813,7 @@ function vProfile() {
   const movieIds = new Set(), seriesIds = new Set();
   for (const h of hist)
     (h.item.media_type === "series" ? seriesIds : movieIds).add(normHistId(h.item.id));
-  const initial = esc((g?.name || (settings.lang === "ar" ? "ض" : "G")).trim().charAt(0).toUpperCase());
+  const initial = esc((g?.name || (["ar","eg"].includes(settings.lang) ? "ض" : "G")).trim().charAt(0).toUpperCase());
   const hero = `<section class="profile-hero">
     <div class="av huge">${g?.picture ? `<img src="${esc(g.picture)}" alt="" referrerpolicy="no-referrer">` : initial}</div>
     <div class="profile-id">
@@ -7129,7 +7129,7 @@ async function downloadWrappedPng() {
   const W = 1080, H = 1350, cv = document.createElement("canvas");
   cv.width = W; cv.height = H;
   const c = cv.getContext("2d");
-  const rtl = settings.lang === "ar";
+  const rtl = ["ar","eg"].includes(settings.lang);
   const grad = c.createLinearGradient(0, 0, W, H);
   grad.addColorStop(0, "#761D2C"); grad.addColorStop(0.55, "#202024");
   grad.addColorStop(1, "#101012");
@@ -8833,7 +8833,7 @@ function settingsSection(sec, version, platform) {
       setMatch(t("subStyle")) ? `<div class="sr"><div><b>${t("subStyle")}</b></div>
         <div class="ctl2"><span class="subprev set-subprev" id="set-subprev"
           style="--sub-size:${st.size / 100};--sub-color:${esc(st.color)};--sub-bg:${st.bg / 100}">
-          <span dir="auto">${t("subPreview")}</span><span dir="auto" class="subprev-mix">${settings.lang === "ar" ? "Mivo 2026 · الحلقة 12" : "Mivo · الحلقة 12 · 2026"}</span></span></div></div>` : "",
+          <span dir="auto">${t("subPreview")}</span><span dir="auto" class="subprev-mix">${["ar","eg"].includes(settings.lang) ? "Mivo 2026 · الحلقة 12" : "Mivo · الحلقة 12 · 2026"}</span></span></div></div>` : "",
       subSlider(t("subSize"), "size", 50, 200, 5, "pct"),
       setMatch(`${t("subStyle")} ${t("subColor")}`) ? `<div class="sr"><div><b>${t("subColor")}</b></div>
         <div class="ctl2"><span class="sswatches">${["#F2EEEE", "#FFD54F", "#7FE7DC", "#A5D6A7", "#F48FB1"].map((c) =>
@@ -16927,7 +16927,7 @@ document.addEventListener("click", async (e) => {
       // (the old closest(.rh).nextElementSibling was null for the
       // edge arrows, so they were dead buttons).
       const car = el.closest("section,.sec")?.querySelector(".car,.cast");
-      if (car) car.scrollBy({ left: (settings.lang === "ar" ? -1 : 1) * +el.dataset.d * car.clientWidth * 0.8, behavior: reducedMotion() ? "auto" : "smooth" });
+      if (car) car.scrollBy({ left: (["ar","eg"].includes(settings.lang) ? -1 : 1) * +el.dataset.d * car.clientWidth * 0.8, behavior: reducedMotion() ? "auto" : "smooth" });
     },
     open: () => el.dataset.season != null
       ? openSeasonEntry(id, el.dataset.type, +el.dataset.season)
@@ -18005,10 +18005,10 @@ function showWelcome() {
       <img class="brand-gem" src="logo-${accentKey()}.png" alt="">
       <span class="wordmark">MIVO</span>
     </div>
-    <h2 class="wst" style="--d:90ms">${esc(t("welcomeTitle"))} <span dir="auto">${settings.lang === "ar" ? "Welcome to Mivo" : "أهلًا بيك في Mivo"}</span></h2>
+    <h2 class="wst" style="--d:90ms">${esc(t("welcomeTitle"))} <span dir="auto">${["ar","eg"].includes(settings.lang) ? "Welcome to Mivo" : "أهلًا بيك في Mivo"}</span></h2>
     <p class="wst" style="--d:170ms">${esc(t("welcomeBody"))}</p>
     <div class="welcome-langs wst" style="--d:250ms" role="group" aria-label="Language / اللغة">
-      <button class="btn ${settings.lang === "ar" ? "p" : "s"}" data-a="welcome-lang" data-v="ar" lang="ar">العربية</button>
+      <button class="btn ${["ar","eg"].includes(settings.lang) ? "p" : "s"}" data-a="welcome-lang" data-v="ar" lang="ar">العربية</button>
       <button class="btn ${settings.lang === "en" ? "p" : "s"}" data-a="welcome-lang" data-v="en" lang="en">English</button>
     </div>
     <p class="welcome-tour wst" style="--d:330ms">${esc(t("welcomeTour"))}</p>

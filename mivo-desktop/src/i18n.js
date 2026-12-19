@@ -389,6 +389,22 @@ STR.de = { home:"Start",discover:"Entdecken",movies:"Filme",tv:"Serien",anime:"A
 STR.tr = { home:"Ana Sayfa",discover:"Keşfet",movies:"Filmler",tv:"Diziler",anime:"Anime",animation:"Animasyon",library:"Kütüphane",history:"Geçmiş",downloads:"İndirilenler",extensions:"Eklentiler",settings:"Ayarlar",guest:"Misafir",localProfile:"Yerel profil",profile:"Profil",searchPh:"Film, dizi, anime ara…",featured:"Öne Çıkan",watchNow:"Şimdi İzle",moreDetails:"Daha Fazla Ayrıntı",addLib:"Kütüphaneye Ekle",inLib:"Kütüphanede",seeAll:"Tümünü Gör",trending:"Gündemdekiler",popMovies:"Popüler Filmler",popTv:"Popüler Diziler",animeColl:"Anime Koleksiyonu",recent:"Yeni Eklenenler",recommended:"Senin İçin Önerilenler",contWatch:"İzlemeye Devam Et",back:"Geri",play:"Oynat",watchTrailer:"Fragmanı İzle",playTrailer:"Fragmanı Oynat",favorite:"Favori",myList:"Listem",watchlist:"İzleme Listesi",favorites:"Favoriler",overview:"Genel Bakış",details:"Ayrıntılar",episodes:"Bölümler",season:(n)=>n===0?"Özel Bölümler":`Sezon ${n}`,episodeN:(n)=>`Bölüm ${n}`,movie:"Film",series:"Dizi",download:"İndir",cancel:"İptal",retry:"Tekrar Dene",loading:"Yükleniyor…",audioSubs:"Ses ve Altyazı",audio:"Ses / Dublaj",subtitles:"Altyazı",dubOriginal:"Orijinal ses",subOff:"Kapalı",readyChecking:"Kaynaklar kontrol ediliyor…",readyReady:"Oynatmaya hazır",readyNone:"Henüz yayın bulunamadı",readyStreams:(n)=>`${n} yayın`,readyBest:(q)=>`en iyi ${q}p`,readyFor:(l)=>`${l} için`,egyptianMovies:"Mısır Filmleri",egyptianSeries:"Mısır Dizileri",dubbingLabel:"Dublaj",dubChecking:"kontrol ediliyor…",dubOnlyOriginal:"yalnızca orijinal ses bulundu",dubAvailable:"mevcut",nextServer:"Sonraki sunucu",sources:"Kaynaklar",skipIntro:"İntroyu Atla",skipRecap:"Özeti Atla",skipEnding:"Kapanışı Atla",ifaceLang:"Arayüz dili",ifaceLangBody:"Arapça tüm arayüzü sağdan sola yapar.",general:"Genel",playback:"Oynatma",language:"Dil",about:"Hakkında",moreLike:"Benzerleri",castCrew:"Karakterler ve Oyuncular",trailersExtras:"Fragmanlar ve Ekstralar",watchedList:"İzlendi",markWatched:"İzlendi olarak işaretle",notInterested:"İlgilenmiyorum",resume:"Devam Et",remove:"Kaldır",all:"Tümü",genre:"Tür",anyYear:"Herhangi bir yıl",anyRating:"Herhangi bir puan",mostPop:"En popüler",topRated:"En yüksek puanlı",newest:"En yeni",reset:"Sıfırla",titles:(n)=>`${n} başlık`,noMatch:"Eşleşen başlık yok",clearFilters:"Filtreleri temizle",rails:{} };
   // Missing key: fall back to English, then to the key itself, so a new
   // string that only exists in one language never renders as "undefined".
+  // Egyptian dialect (his 2026-12-20 order): full Arabic table
+  // with dialect overrides for the visible chrome; titles use
+  // ar_title where the catalog carries one, overviews stay
+  // honest source text until a real Arabic overview exists.
+  STR.eg = { ...STR.ar,
+    home:"الرئيسية",discover:"اكتشف",movies:"أفلام",tv:"مسلسلات",library:"مكتبتي",
+    history:"اللي شفته",downloads:"التنزيلات",settings:"الإعدادات",
+    searchPh:"دوّر على فيلم أو مسلسل أو أنمي…",watchNow:"شغّل دلوقتي",
+    moreDetails:"تفاصيل أكتر",addLib:"زوّد في مكتبتي",inLib:"في مكتبتي",
+    seeAll:"شوف الكل",trending:"الرائج دلوقتي",contWatch:"كمّل مشاهدة",
+    recommended:"مقترح ليك",recent:"لسه نازل",back:"ارجع",overview:"نبذة",
+    episodes:"الحلقات",season:(n)=>n===0?"حلقات خاصة":`الموسم ${n}`,
+    episodeN:(n)=>`الحلقة ${n}`,movie:"فيلم",series:"مسلسل",
+    watchlist:"قايمة المشاهدة",favorites:"المفضلة",retry:"حاول تاني",
+    loading:"بيحمّل…",play:"شغّل",download:"نزّل",cancel:"إلغاء",
+    moreLike:"حاجات شبه دي",cast:"الممثلين",details:"التفاصيل" };
   function t(lang, key) {
     return (STR[lang] || STR.en)[key] ?? STR.en[key] ?? key;
   }

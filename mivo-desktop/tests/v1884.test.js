@@ -14,10 +14,10 @@ const main = read("src/main.js");
 const css = read("src/styles.css");
 const ranking = read("src/ranking.js");
 
-test("version is 1.8.115 everywhere", () => {
-  assert.equal(JSON.parse(read("package.json")).version, "1.8.115");
-  assert.match(read("src-tauri/Cargo.toml"), /^version = "1\.8\.115"$/m);
-  assert.match(read("src-tauri/tauri.conf.json"), /"version": "1\.8\.115"/);
+test("version is 1.8.116 everywhere", () => {
+  assert.equal(JSON.parse(read("package.json")).version, "1.8.116");
+  assert.match(read("src-tauri/Cargo.toml"), /^version = "1\.8\.116"$/m);
+  assert.match(read("src-tauri/tauri.conf.json"), /"version": "1\.8\.116"/);
 });
 
 test("Concept C layer is present and after the subtitle-group rules", () => {

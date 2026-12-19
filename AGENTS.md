@@ -78,3 +78,11 @@ app works; playback/UI behavior is only proven on the owner's PC.
 Where instructions conflict, the owner's explicit words win, then this
 file and the guardian skill, then older coordination notes — flag the
 conflict instead of silently picking one.
+
+
+## Design Intelligence (mandatory for visual work)
+Read `docs/engineering/MIVO_DESIGN_BIBLE.md` plus the relevant
+`.agents/skills/*design*`, `visual-art-direction`,
+`entertainment-*`, `motion-design-director`, `ux-architecture`,
+`accessibility-design`, `desktop-responsive-design` skills before
+visual changes. Senior design critic enforcement applies.
