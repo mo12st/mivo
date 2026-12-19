@@ -35,9 +35,11 @@
   function probeBudgetMs(elapsedMs, ceilingMs = FIRST_FRAME_CEILING_MS) {
     const elapsed = Math.max(0, Number(elapsedMs) || 0);
     const reserve = 900;
-    // No floor: past the ceiling the gate spends nothing and the
-    // candidate proceeds inconclusive. A minimum here would force
-    // probing after the deadline the rule sets.
+    // v1.8.95 (his 2026-12-19 log): once the ceiling is already
+    // missed, a 0ms gate let wrong-work short streams (1663s for a
+    // 7980s film) burn full attempts. The ceiling is gone; an 800ms
+    // recovery probe is cheaper than a 7-20s wrong attempt.
+    if (elapsed >= ceilingMs - reserve) return 800;
     return Math.max(0, Math.min(1500, ceilingMs - reserve - elapsed));
   }
   function firstFrameVerdict(clickAt, firstFrameAt,

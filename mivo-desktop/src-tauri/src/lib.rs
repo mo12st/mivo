@@ -1628,6 +1628,15 @@ const PROVIDERS: &[ProviderSpec] = &[
         base: "https://eva.animerco.org", mirrors: &["https://jet.animerco.org"], search: &["/?s={q}"], watch: &["/watch/", ""], verified: false },
     ProviderSpec { kind: ProviderKind::Generic, internal: "Animewitcher", name: "AnimeWitcher", language: "ar",
         base: "https://animewitcher.com", mirrors: &[], search: &["/?s={q}"], watch: &["/watch/", ""], verified: false },
+    // v1.8.95 foreign clean sources, probed 2026-12-19 from the
+    // check environment: SFlix /search/{q} returns title pages
+    // whose embeds include a direct-HLS page; AniWatch
+    // /search?keyword={q} returns anime title pages. Unverified
+    // until his PC proves playback.
+    ProviderSpec { kind: ProviderKind::Generic, internal: "SFlix", name: "SFlix", language: "en",
+        base: "https://sflix2.me", mirrors: &[], search: &["/search/{q}", "/?s={q}"], watch: &["", "/watch/"], verified: false },
+    ProviderSpec { kind: ProviderKind::Generic, internal: "AniWatch", name: "AniWatch", language: "en",
+        base: "https://aniwatch.cx", mirrors: &[], search: &["/search?keyword={q}", "/?s={q}"], watch: &["", "/watch/"], verified: false },
     ProviderSpec { kind: ProviderKind::Generic, internal: "SuperStream", name: "SuperStream", language: "en",
         base: "https://www.showbox.media", mirrors: &[], search: &["/search?q={q}", "/?s={q}"], watch: &["/watch/", ""], verified: false },
 ];
@@ -1878,6 +1887,7 @@ async fn probe_stream_size(url: String, referer: Option<String>,
         }
         let mut variants = Vec::new();
         let mut best: Option<(u64, String)> = None;
+        let mut variant_urls: Vec<(u64, String)> = Vec::new();
         let lines: Vec<&str> = body.lines().collect();
         for (i, line) in lines.iter().enumerate() {
             if line.starts_with("#EXT-X-STREAM-INF") {
@@ -1888,28 +1898,40 @@ async fn probe_stream_size(url: String, referer: Option<String>,
                     .and_then(|v| v.split('x').nth(1)).and_then(|v| v.trim().parse::<u64>().ok());
                 variants.push(SizeVariant { height, bandwidth: bw });
                 if let (Some(b), Some(next)) = (bw, lines.get(i + 1)) {
-                    if best.as_ref().map(|(bb, _)| b > *bb).unwrap_or(true) {
-                        if let Some(abs) = absolutize(&url, next.trim()) {
+                    if let Some(abs) = absolutize(&url, next.trim()) {
+                        variant_urls.push((b, abs.clone()));
+                        if best.as_ref().map(|(bb, _)| b > *bb)
+                            .unwrap_or(true) {
                             best = Some((b, abs));
                         }
                     }
                 }
             }
         }
-        // Duration from the best variant's media playlist (or this
-        // playlist itself when it is already a media playlist).
-        let media = match &best {
-            Some((_, u)) => fetch_page_ctx(u, referer.as_deref(), provider.as_deref()).await.unwrap_or_default(),
-            None => body.clone(),
-        };
+        // Duration from a variant media playlist (or this playlist
+        // itself when it is already a media playlist). v1.8.95:
+        // try variants highest->lowest until an EXTINF sum exists;
+        // best-variant fetch failure used to leave duration None
+        // while variants validated the candidate, skipping the
+        // wrong-work gate (1663s stream for a 7980s film).
         let mut duration = 0f64;
-        for line in media.lines() {
-            if let Some(rest) = line.strip_prefix("#EXTINF:") {
-                if let Ok(d) = rest.split(',').next().unwrap_or("").trim().parse::<f64>() {
-                    duration += d;
-                }
+        let sum_extinf = |media: &str| -> f64 {
+            media.lines().filter_map(|line| line.strip_prefix("#EXTINF:"))
+                .filter_map(|rest| rest.split(',').next().unwrap_or("")
+                    .trim().parse::<f64>().ok()).sum()
+        };
+        if variant_urls.is_empty() {
+            duration = sum_extinf(&body);
+        } else {
+            variant_urls.sort_by(|a, b| b.0.cmp(&a.0));
+            for (_, u) in variant_urls.iter().take(4) {
+                let media = fetch_page_ctx(u, referer.as_deref(),
+                    provider.as_deref()).await.unwrap_or_default();
+                duration = sum_extinf(&media);
+                if duration > 0.0 { break; }
             }
         }
+        let _ = &best;
         let ok = !variants.is_empty() || duration > 0.0;
         return Ok(SizeProbe {
             bytes: None,
@@ -3271,6 +3293,10 @@ const EXTRACTORS: &[ExtractorSpec] = &[
     ExtractorSpec { name: "Mp4Upload", hosts: &["mp4upload.com"], requires_referer: true },
     ExtractorSpec { name: "Vidsrc", hosts: &["vidsrc.to", "vidsrc.sh", "vidsrc.xyz", "vidsrc.cc", "vidsrc.net", "vidsrc.in", "2embed.cc", "multiembed.mov", "streamingnow.mov"], requires_referer: true },
     ExtractorSpec { name: "VidTube", hosts: &["down.vidtube.one", "vidtube.one"], requires_referer: true },
+    // SFlix embed families (probed 2026-12-19: vidrift embed page
+    // carries direct HLS in HTML; generic miner extracts it).
+    ExtractorSpec { name: "Vidrift", hosts: &["vidrift.net", "embed.vidrift.net"], requires_referer: true },
+    ExtractorSpec { name: "Cinezo", hosts: &["cinezo.live", "player.cinezo.live"], requires_referer: true },
     // Packed-script hosts (JWPlayer config in eval-packed JS): the
     // generic miner unpacks them; registration keeps referer rules
     // and mirror-label dispatch pointed at the right family.
@@ -4076,6 +4102,27 @@ fn wrong_episode_page(url: &str, html: &str,
     false
 }
 
+/// Same-host /watch/ anchors on a title page (Akwam shape:
+/// /watch/{server}/{id}/{slug} per quality, probed 2026-12-19).
+/// The title page itself carries no iframe, and appending a
+/// "/watch/" suffix to the title URL 404s — the real watch pages
+/// are these anchors. Followed only when the page yielded no
+/// player, through the same extractor chain.
+fn watch_anchor_targets(html: &str, base: &str) -> Vec<String> {
+    let base_host = host_of(base);
+    let mut out: Vec<String> = Vec::new();
+    for (href, _text) in anchors(html) {
+        let Some(url) = absolutize(base, &href) else { continue };
+        if host_of(&url) != base_host { continue; }
+        let clean = url.split('#').next().unwrap_or(&url).to_string();
+        if !clean.contains("/watch/") { continue; }
+        if clean.trim_end_matches('/').ends_with("/watch") { continue; }
+        if !out.contains(&clean) { out.push(clean); }
+        if out.len() >= 6 { break; }
+    }
+    out
+}
+
 async fn generic_links(
     internal: &str,
     page_url: &str,
@@ -4138,8 +4185,14 @@ async fn generic_links(
                 // a watch page with servers is never second-guessed.
                 let ep_pages = if streams.is_empty() && gates.is_empty()
                     && ajax_embeds.is_empty() && api_embeds.is_empty() {
-                    episode.map(|ep| episode_anchor_targets(&html, &url, season, ep, alt_episode))
-                        .unwrap_or_default()
+                    let mut pages = episode.map(|ep| episode_anchor_targets(&html, &url, season, ep, alt_episode))
+                        .unwrap_or_default();
+                    // Akwam-style title pages: real watch pages are
+                    // same-host /watch/ anchors, not a suffix.
+                    if pages.is_empty() {
+                        pages = watch_anchor_targets(&html, &url);
+                    }
+                    pages
                 } else {
                     Vec::new()
                 };
@@ -8228,7 +8281,7 @@ mod tests {
         assert!(spec_of("Anime3rb").is_none());
         assert_eq!(spec_of("HiAnime").unwrap().kind, ProviderKind::Api);
         assert_eq!(spec_of("Wecima").unwrap().kind, ProviderKind::Generic);
-        assert_eq!(PROVIDERS.len(), 26);
+        assert_eq!(PROVIDERS.len(), 28);
         assert!(PROVIDERS.iter().all(|p| !p.search.is_empty()));
         assert!(excluded_source_name("Anim3rb"));
         assert!(excluded_source_name("Anime3rbProvider"));

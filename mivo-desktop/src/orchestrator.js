@@ -2031,7 +2031,13 @@
       // #57's long-side rule is untouched: it still rejects a stream
       // much longer than the film, whatever the reading came from.
       const partial = probe?.durationPartial === true;
-      if (detail && partial && detail.side !== "long")
+      // v1.8.95: a partial read at 0.21x expected (1663s/7980s in
+      // his log) cannot be part 1 of a two-part release (~0.5x);
+      // extreme short-side condemns even from a partial read.
+      const extremeShort = detail && detail.side !== "long"
+        && Number(identity.expectedMin) > 0
+        && duration < 0.35 * Number(identity.expectedMin) * 60;
+      if (detail && partial && detail.side !== "long" && !extremeShort)
         return { state: "inconclusive", category: "duration-partial",
           verifiedQuality, verifiedBitrate, duration, bytes: bytes || null,
           durationPartial: true, durationDetail: detail };
@@ -2234,7 +2240,12 @@
     // v1.8.53: a provider that already failed this session gets a
     // short window, not another full one. His log spent 7s twice on
     // the same TopCinema candidate at position 0 with no frame.
-    if (opts.repeated) return opts.phase === "startup" ? 2500 : 5000;
+    // v1.8.95: repeated window scales with the line — at
+    // 600kbps-1.5Mbps one 744KB fragment needs 4-10s, so 2.5s
+    // killed attempts that then recovered playing (his log).
+    if (opts.repeated) return opts.phase === "startup"
+      ? (verySlow || slow ? 7000 : 2500)
+      : (verySlow || slow ? 9000 : 5000);
     if (opts.phase === "startup") {
       // v1.8.35: his Dec 17 log killed five attempts at exactly
       // ~4.0s; two then emitted `playing` 1-3s later as stale
@@ -3922,8 +3933,12 @@
     const magicMp4 = head.length >= 8 && head.slice(4, 8) === "ftyp";
     const magicEbml = head.charCodeAt(0) === 0x1a && head.charCodeAt(1) === 0x45;
     const magicOgg = head.startsWith("OggS");
+    // v1.8.95: header-only diagnostic (no body read) classified
+    // text/html as invalid-response; ct alone is html unless media
+    // magic proves otherwise (matches the Rust probe).
     const isHtml = /^<!doctype html|^<html[\s>]/i.test(trimmed)
-      || (ct.includes("text/html") && trimmed.startsWith("<"));
+      || (ct.includes("text/html") && !magicMp4 && !magicEbml
+        && !magicOgg && (trimmed.startsWith("<") || !trimmed));
     const isJson = ct.includes("json")
       || (/^[\[{]/.test(trimmed) && !magicMp4 && !magicEbml);
     const isHls = trimmed.startsWith("#EXTM3U")
@@ -5704,6 +5719,14 @@
     if (inflight > 0) return "blocked-inflight";
     if (cushion) return aged ? "aged" : "drain";
     if (aged && !playing) return "aged";
+    // v1.8.95: hard age cap during playback — cushion never forms
+    // on a rebuffering weak line, so next-episode prep starved for
+    // the whole film (repeated prep-drain-blocked in his log).
+    // Drain after 60s unless a rebuffer just happened.
+    const ageMs = Number(s.queuedAgeMs) || 0;
+    const sinceRebuffer = Number(s.msSinceRebuffer);
+    if (ageMs >= 60000 && (!Number.isFinite(sinceRebuffer)
+        || sinceRebuffer >= 15000)) return "aged";
     return "blocked-cushion";
   }
   function climbLevel(levels, bwBps, factor = 0.8) {

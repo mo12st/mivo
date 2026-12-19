@@ -10,12 +10,12 @@ const main = fs.readFileSync(path.join(__dirname, "../src/main.js"), "utf8")
   .replace(/\r\n/g, "\n");
 const pkg = require("../package.json");
 
-test("version is 1.8.94", () => assert.equal(pkg.version, "1.8.94"));
+test("version is 1.8.95", () => assert.equal(pkg.version, "1.8.95"));
 
 test("probe budget has no floor past the 3s ceiling", () => {
   assert.equal(P.probeBudgetMs(0), 1500);
-  assert.equal(P.probeBudgetMs(2100), 0);
-  assert.equal(P.probeBudgetMs(37543), 0);
+  assert.equal(P.probeBudgetMs(2100), 800);
+  assert.equal(P.probeBudgetMs(37543), 800);
 });
 
 test("soft subtitle tracks alone do not prove a clean picture", () => {

@@ -73,7 +73,7 @@ test("extensions UI and refresh log use the audit, not raw counts", () => {
 test("rust: adapter kinds, redirect guard, direct-media short-circuit", () => {
   assert.ok(lib.includes("enum ProviderKind { Generic, Api }"));
   assert.ok(!lib.includes('spec.internal == "Anim3rb"'));
-  assert.equal((lib.match(/kind: ProviderKind::/g) || []).length, 26);
+  assert.equal((lib.match(/kind: ProviderKind::/g) || []).length, 28);
   // Pooled clients refuse private-host redirects; since v1.8.16
   // provider/proxy fetches follow redirects manually (to capture
   // Set-Cookie per hop) and validate every hop is public instead.

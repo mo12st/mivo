@@ -1312,6 +1312,17 @@ const NATIVE_PROVIDERS = [
     description: "Arabic anime, native desktop provider." },
   { internalName: "Animewitcher", name: "AnimeWitcher", language: "ar", verified: false, animeOnly: true, animePriority: 10, priority: 90,
     description: "Arabic anime, native desktop provider." },
+  // v1.8.95 foreign clean sources (his 2026-12-19 direction:
+  // foreign matched to content, clean picture over branded Arabic;
+  // subtitles from subtitle services). Probed from check env
+  // 2026-12-19: SFlix search returns title pages carrying embed
+  // servers (vidrift page carried a direct HLS), AniWatch search
+  // returns anime title pages. verified:false — no proof on his
+  // PC yet.
+  { internalName: "SFlix", name: "SFlix", language: "en", verified: false, priority: 4,
+    description: "Foreign movies and series, native desktop provider." },
+  { internalName: "AniWatch", name: "AniWatch", language: "en", verified: false, animeOnly: true, animePriority: 4, priority: 90,
+    description: "Foreign anime, native desktop provider." },
   { internalName: "SuperStream", name: "SuperStream", language: "en", verified: false, priority: 60,
     description: "English movies and series, native desktop provider." },
 ];
@@ -10423,6 +10434,8 @@ function drainPrefetchQueue() {
         maxWaitMs: PREP_QUEUE_MAX_WAIT_MS,
         inflight: inflightCandidates.size,
         cushion: playbackBufferCushion(),
+        msSinceRebuffer: window.__mivoLastRebufferAt
+          ? Date.now() - window.__mivoLastRebufferAt : Infinity,
         playing: playbackActuallyPlaying() })
     : "drain";
   if (decision === "aged" && queuedPrefetch) {
@@ -10562,7 +10575,10 @@ function scheduleViewportPrefetch(root) {
         ? ORCH.viewportPrefetchPlan(cards, {
             enabled: settings.prefetchSources,
             saveData: !!navigator.connection?.saveData,
-            downlinkMbps: navigator.connection?.downlink,
+            // v1.8.95: measured bandwidth beats navigator downlink
+        // (distrusted in orchestrator) for stall windows.
+        downlinkMbps: (rememberedBandwidth() / 1e6)
+          || navigator.connection?.downlink,
             limit: 2 })
         : [];
       for (const c of plan)
@@ -13127,6 +13143,27 @@ function playCandidate(idx, extra = {}) {
         // the newer playback session.
         if (playCtx !== ctx || !playSessionCurrent(token)) return;
         fresh = visibleCandidates(fresh);
+        // v1.8.95 branded loop (his log): fresh hunts kept returning
+        // new branded candidates from the same provider after its
+        // branded streams already failed. Exhaust branded offers
+        // from providers already tried branded for this work; a
+        // clean candidate from anyone still plays, otherwise
+        // terminal/Retry surfaces instead of looping.
+        try {
+          const triedBranded = new Set(ctx.candidates
+            .filter((c) => brandSignalOf(c).branded)
+            .map((c) => providerKeyOf(c)));
+          if (triedBranded.size) {
+            const before = fresh.length;
+            fresh = fresh.filter((c) =>
+              !(brandSignalOf(c).branded
+                && triedBranded.has(providerKeyOf(c))));
+            if (fresh.length !== before)
+              logEvent(`fresh-hunt branded-exhausted`
+                + ` dropped=${before - fresh.length}`
+                + ` left=${fresh.length}`);
+          }
+        } catch { /* brand filter never breaks playback */ }
         if (fresh.length) {
           ctx.candidates = fresh;
           // Expired signed URLs get one fresh claim per stream
@@ -13520,6 +13557,11 @@ function failNext(opts, reason = "unknown") {
           + ` mime=${mime.split(";")[0] || "-"}`);
         markCandidateFailed(cand, real);
         sess?.noteFailure?.(cand, real);
+        // v1.8.95: non-transient probe verdict rejects the provider
+        // for this work too (gate path already did; diagnostic
+        // path let a sibling candidate be re-offered).
+        if (playCtx && ORCH?.isNonTransientFailure?.(real))
+          markProviderRejected(playCtx.item, playCtx.episode, cand);
         try { r.body?.cancel(); } catch { /* probe done */ }
       }).catch(() => logEvent(
         `stream-probe provider=${cand.source || cand.label || "?"}`
@@ -14443,6 +14485,7 @@ function renderVideoPlayer(item, url, opts = {}) {
       setState("loading"); armStall("playback");
       if (hasPlayed && !rebufferAt) {
         rebufferAt = Date.now();
+        window.__mivoLastRebufferAt = rebufferAt;
         if (opts.timing) opts.timing.rebuffers++;
       }
     }
@@ -14731,14 +14774,18 @@ function renderVideoPlayer(item, url, opts = {}) {
       // (capped to player size) instead of forcing the lowest
       // rendition and staying visibly soft while ABR climbs.
       startLevel: -1,
-      maxBufferLength: 30, maxMaxBufferLength: 60,
+      // v1.8.95: weak line builds cushion instead of climbing
+      // into rebuffer (551kbps rendition on 600kbps seed).
+      maxBufferLength: startSeed < 1000000 ? 60 : 30,
+      maxMaxBufferLength: 60,
       backBufferLength: 30, maxBufferSize: 60 * 1000 * 1000,
       maxBufferHole: 0.5, lowLatencyMode: false,
       // v1.8.88: the size cap is an Auto rule. With a pin the user has
       // already chosen the rendition, and a small window must not quietly
       // pull a pinned 1080 down to the lowest rung.
       capLevelToPlayerSize: isAutoQuality(),
-      abrBandWidthFactor: 0.8, abrBandWidthUpFactor: 0.7,
+      abrBandWidthFactor: 0.8,
+      abrBandWidthUpFactor: startSeed < 1000000 ? 0.55 : 0.7,
       maxStarvationDelay: 4,
       // v1.8.47: seed the estimate from the bandwidth the last play
       // measured, sized so the FIRST fragment lands inside ~2s. A
