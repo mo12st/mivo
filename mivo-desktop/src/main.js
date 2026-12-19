@@ -2599,7 +2599,9 @@ function toast(msg, icon = "check") {
       ? !ORCH.shouldShowToast(msg, lastToast, now)
       : msg === lastToast.msg && now - lastToast.at < 4000) return;
   lastToast = { msg, family, at: now };
-  uiCue(icon === "alert" ? "error" : "success");
+  uiCue(icon === "alert" ? "warning"
+    : icon === "download" ? "ping"
+    : icon === "bookmark" || icon === "heart" ? "place" : "success");
   logEvent("toast: " + msg);
   const el = document.createElement("div");
   el.className = "toast"; el.setAttribute("role", "status");
@@ -2624,6 +2626,7 @@ function toast(msg, icon = "check") {
 let modalReturnFocus = null;
 function modal(html, wide = false) {
   closeModal(true);
+  uiCue("open");
   modalReturnFocus = document.activeElement;
   const s = document.createElement("div");
   s.className = "scrim"; s.id = "modal";
@@ -2648,6 +2651,7 @@ function modal(html, wide = false) {
 }
 const closeModal = (keepFocus = false) => {
   const m = $("#modal"); if (!m) return;
+  if (!keepFocus) uiCue("close");
   m.remove();
   // Hand focus back to whatever opened the dialog (unless a new
   // modal is replacing this one, which sets its own target).
@@ -2702,45 +2706,26 @@ const setAmbientSoon = (title) => {
   clearTimeout(ambTimer);
   ambTimer = setTimeout(() => setAmbient(title), 120);
 };
-// Interface sounds: one lazy WebAudio context (separate from the
-// 8D graph), created/resumed on a user gesture, sine cues with a
-// quiet gain envelope. Silent while the player is open except
-// errors; settings.uiSounds turns the whole layer off.
-let uiAudioCtx = null, uiCueAt = 0, uiMoveAt = 0;
-const UI_CUES = { move: [660], select: [880, 1318], back: [523, 392],
-  play: [523, 784, 1046], success: [784, 1046], error: [196],
-  toggle: [740] };
+// Interface sounds (v1.8.91): CC0 pack tracks embedded in
+// ui-sounds.js, PS5-style processing (playbackRate ~1.1, soft
+// tail, alternating pan on move) — Mostafa approved the pack
+// demo and asked for more tracks; synthesized cues were
+// rejected and removed. Silent while the player is open
+// except warning/error; settings.uiSounds turns it all off.
+let uiCueAt = 0, uiMoveAt = 0;
 function uiCue(kind) {
   if (settings.uiSounds === false) return;
   const playerOpen = $("#player")?.classList.contains("show");
-  if (playerOpen && kind !== "error") return;
+  if (playerOpen && kind !== "warning" && kind !== "error") return;
   const now = Date.now();
   if (kind === "move") {
-    if (now - uiMoveAt < 60) return;
+    if (now - uiMoveAt < 70) return;
     uiMoveAt = now;
   }
-  if (now - uiCueAt < 50 && kind !== "error") return;
+  if (now - uiCueAt < 45 && kind !== "warning" && kind !== "error") return;
   uiCueAt = now;
-  try {
-    const AC = window.AudioContext || window.webkitAudioContext;
-    if (!AC) return;
-    uiAudioCtx = uiAudioCtx || new AC();
-    const ctx = uiAudioCtx;
-    const play = () => {
-    (UI_CUES[kind] || UI_CUES.select).forEach((freq, i) => {
-      const t0 = ctx.currentTime + i * 0.055;
-      const osc = ctx.createOscillator(), gain = ctx.createGain();
-      osc.type = "sine"; osc.frequency.value = freq;
-      gain.gain.setValueAtTime(0.0001, t0);
-      gain.gain.exponentialRampToValueAtTime(0.03, t0 + 0.012);
-      gain.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.14);
-      osc.connect(gain); gain.connect(ctx.destination);
-      osc.start(t0); osc.stop(t0 + 0.16);
-    });
-    };
-    if (ctx.state === "running") play();
-    else ctx.resume().then(play).catch(() => {});
-  } catch { /* sound is decoration, never a failure */ }
+  try { window.MIVO_UI_SOUNDS?.play(kind); }
+  catch { /* sound is decoration, never a failure */ }
 }
 // Directional focus (arrows + gamepad): nearest focusable in the
 // pressed visual direction, by rect centres. Physical direction
@@ -16172,10 +16157,15 @@ document.addEventListener("click", async (e) => {
   const a = el.dataset.a, id = el.dataset.id;
   if (a === "watch" || a === "episode") uiCue("play");
   else if (a === "back") { /* goBack cues itself */ }
-  else if (a === "set-toggle") uiCue("toggle");
+  else if (a === "set-toggle")
+    uiCue(el.classList.contains("on") ? "toggleOff" : "toggle");
+  else if (["wl", "fav", "char-fav"].includes(a)) { /* toast cues place */ }
   else if (["nav", "open", "spot", "car", "prof", "dscroll",
       "season-page", "trailer", "season-trailer"].includes(a))
     uiCue("select");
+  else if (a === "close") uiCue("close");
+  else if (a === "confirm") uiCue("confirm");
+  else uiCue("click");
   const item = id ? byId(id) || currentItem : null;
   const acts = {
     nav: () => {
@@ -17221,20 +17211,30 @@ function initTitlebar() { document.querySelector("#titlebar")?.remove(); }
 // guest. Existing users (settings blob already present) never
 // see it; closing without choosing shows it again next launch.
 function showWelcome() {
+  // PS5-like staged reveal (v1.8.91): gem -> welcome -> language
+  // -> sign-in/guest, ambient tint behind, welcome cue from the
+  // CC0 pack. Contract unchanged: fresh installs only, language
+  // applies immediately, re-shows if closed without choosing.
   modal(`<div class="welcome">
-    <h2>${esc(t("welcomeTitle"))} <span dir="auto">${settings.lang === "ar" ? "Welcome to Mivo" : "أهلًا بيك في Mivo"}</span></h2>
-    <p>${esc(t("welcomeBody"))}</p>
-    <div class="welcome-langs" role="group" aria-label="Language / اللغة">
+    <div class="welcome-gem wst" style="--d:0ms">
+      <img class="brand-gem" src="logo-${accentKey()}.png" alt="">
+      <span class="wordmark">MIVO</span>
+    </div>
+    <h2 class="wst" style="--d:90ms">${esc(t("welcomeTitle"))} <span dir="auto">${settings.lang === "ar" ? "Welcome to Mivo" : "أهلًا بيك في Mivo"}</span></h2>
+    <p class="wst" style="--d:170ms">${esc(t("welcomeBody"))}</p>
+    <div class="welcome-langs wst" style="--d:250ms" role="group" aria-label="Language / اللغة">
       <button class="btn ${settings.lang === "ar" ? "p" : "s"}" data-a="welcome-lang" data-v="ar" lang="ar">العربية</button>
       <button class="btn ${settings.lang === "en" ? "p" : "s"}" data-a="welcome-lang" data-v="en" lang="en">English</button>
     </div>
-    <p class="welcome-tour">${esc(t("welcomeTour"))}</p>
-    <div class="welcome-acts">
+    <p class="welcome-tour wst" style="--d:330ms">${esc(t("welcomeTour"))}</p>
+    <div class="welcome-acts wst" style="--d:410ms">
       <button class="btn p lg" id="g-signin" data-a="google-signin">${ic("user")}${esc(t("signInGoogle"))}</button>
       <button class="btn s lg" data-a="welcome-guest">${esc(t("continueGuest"))}</button>
     </div>
     <p class="src-note" id="g-status"></p>
-  </div>`);
+  </div>`, true);
+  setAmbient("Mivo");
+  uiCue("confirm");
 }
 
 // ---------- boot ----------

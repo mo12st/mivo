@@ -2472,3 +2472,46 @@ body[data-nav="back"] .vin.nav-anim{animation:vin-back calc(var(--t)*1.4) var(--
 /* Pressed feedback: one calm scale, transform only */
 .btn:active,.chip:active,.ni:active,.ib:active,.pib:active,
 .spot-thumb:active,.car-arrow:active{transform:scale(.97)}
+
+/* Smooth animation layer (v1.8.91, Mostafa: «الانمشينز السلسه»):
+   transform/opacity only, 150-350ms ease-out via --t (animation
+   speed setting) and .reduce kill-switch above. No blur/glass,
+   no layout properties animated, will-change only on hover. */
+.car{scroll-behavior:smooth}
+.mc:hover .poster,.mc:focus-visible .poster{transform:translateY(-4px) scale(1.03)}
+.poster{transition:transform calc(var(--t)*1.3) var(--ease),box-shadow calc(var(--t)*1.3) var(--ease)}
+.mc:hover{will-change:transform}
+#amb-a,#amb-b{transition:opacity calc(var(--t)*2.2) ease}
+.slide .sc>*{animation:rise calc(var(--t)*1.6) var(--ease) backwards}
+.slide .sc>*:nth-child(2){animation-delay:50ms}
+.slide .sc>*:nth-child(3){animation-delay:100ms}
+.slide .sc>*:nth-child(4){animation-delay:150ms}
+.modal{animation:pop calc(var(--t)*1.2) var(--ease)}
+.ctx,.pmenu,#prof-menu{animation:pop calc(var(--t)*.9) var(--ease);transform-origin:top center}
+.er{animation:card-in calc(var(--t)*1.4) var(--ease) backwards}
+.er:nth-child(2){animation-delay:35ms}.er:nth-child(3){animation-delay:70ms}
+.er:nth-child(4){animation-delay:105ms}.er:nth-child(5){animation-delay:140ms}
+.er:nth-child(6){animation-delay:175ms}
+.toast{animation:toast-in calc(var(--t)*1.3) var(--ease)}
+@keyframes toast-in{from{opacity:0;transform:translateY(12px) scale(.97)}to{opacity:1;transform:none}}
+.sk{animation:sh 1.5s ease-in-out infinite}
+.pl .ctl,.pl .top{transition:opacity calc(var(--t)*1.4) ease}
+.tg::after{transition:transform calc(var(--t)*1.1) var(--ease)}
+.tg.on::after{inset-inline-start:3px;transform:translateX(18px)}
+[dir=rtl] .tg.on::after{transform:translateX(-18px)}
+.bar i,.ext-bar i{transition:width calc(var(--t)*2.4) var(--ease)}
+.prog i,.pbar i{transition:width calc(var(--t)*1.8) var(--ease)}
+.chip,.seg button,.tabs button,.ni,.ib{transition:background var(--t) ease,color var(--t) ease,transform var(--t) var(--ease)}
+.btn{transition:background var(--t) ease,transform var(--t) var(--ease),opacity var(--t) ease}
+@media (prefers-reduced-motion:reduce){
+  *,*::before,*::after{animation-duration:.001ms!important;transition-duration:.001ms!important;scroll-behavior:auto!important}
+}
+
+/* First-run welcome, PS5-like staged reveal (v1.8.91) */
+.welcome{align-items:center;text-align:center;margin-inline:auto}
+.welcome-gem{display:flex;flex-direction:column;align-items:center;gap:8px}
+.welcome-gem img{width:84px;height:84px;animation:gem-in calc(var(--t)*2.6) var(--ease) backwards}
+.welcome-gem .wordmark{font-size:22px;letter-spacing:.34em;font-weight:800}
+@keyframes gem-in{from{opacity:0;transform:scale(.7) translateY(14px)}to{opacity:1;transform:none}}
+.wst{animation:rise calc(var(--t)*1.8) var(--ease) backwards;animation-delay:var(--d,0ms)}
+.welcome-langs,.welcome-acts{width:100%}
