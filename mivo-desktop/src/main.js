@@ -5861,7 +5861,9 @@ async function playSeasonEntry(item, season) {
   if (!allowedContent(item)) { blockedContentToast(); return; }
   let full = item;
   if (!full.episodes?.length) {
-    try { full = { ...item, ...(await catalogDetails({ id: item.id, mediaType: "series" })) }; }
+    try { const det = await catalogDetails({ id: item.id, mediaType: "series" });
+      full = { ...item, ...det, episodes: ORCH?.mergeEpisodeLists
+        ? ORCH.mergeEpisodeLists(item.episodes, det?.episodes || []) : det?.episodes }; }
     catch { /* fall through to the generic play path */ }
   }
   if (!allowedContent(full)) { blockedContentToast(); return; }
@@ -6059,7 +6061,7 @@ function vSeasonPage() {
           <span>${countLabel}</span>
           ${st.years ? `<span>${esc(st.years)}</span>` : ""}
           ${(item.genres || []).length ? `<span>${esc(item.genres.join(" · "))}</span>` : ""}
-          <span>${t("watchedOf")(st.watched, watchedTotal)}</span></div>
+          ${st.watched ? `<span>${t("watchedOf")(st.watched, watchedTotal)}</span>` : ""}</div>
         ${seasonItem.overview ? `<p class="season-ov">${esc(seasonItem.overview)}</p>` : ""}
         ${st.watched ? `<div class="season-bar wide"><i style="width:${pct}%"></i></div>` : ""}
         <div class="acts"><button class="btn p lg" data-a="watch" data-prep="1" data-id="${esc(item.id)}"${playEp}>${ic("play")}${playLabel}</button>

@@ -70,8 +70,8 @@ test("wiring: upgrade gate, strip hero, title treatment, whole poster", () => {
 });
 
 test("version is 1.8.64 everywhere", () => {
-  assert.strictEqual(JSON.parse(read("package.json")).version, "1.8.110");
+  assert.strictEqual(JSON.parse(read("package.json")).version, "1.8.111");
   assert.strictEqual(
-    JSON.parse(read("src-tauri/tauri.conf.json")).version, "1.8.110");
-  assert.match(read("src-tauri/Cargo.toml"), /^version = "1\.8\.110"$/m);
+    JSON.parse(read("src-tauri/tauri.conf.json")).version, "1.8.111");
+  assert.match(read("src-tauri/Cargo.toml"), /^version = "1\.8\.111"$/m);
 });

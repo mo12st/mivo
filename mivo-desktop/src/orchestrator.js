@@ -801,7 +801,10 @@
     // a permanent provider blacklist): non-transient categories
     // exclude that combo for the rest of this session.
     noteFailure(source, category) {
-      if (source && isNonTransientFailure(category))
+      // wrong-work/trailer judge ONE stream, never its host
+      // siblings (Made in Abyss mass-skip): stream-scoped only.
+      if (source && isNonTransientFailure(category)
+          && category !== "wrong-work" && category !== "trailer")
         this.failedCombos.add(PlaybackSession.comboKey(source));
       return this.failedCombos.size;
     }

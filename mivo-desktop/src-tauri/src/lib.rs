@@ -4257,7 +4257,7 @@ fn tmdb_id_in_page(html: &str) -> Option<String> {
             if digits.len() >= 2 { return Some(digits); }
         }
     }
-    for attr in ["data-tmdb-id", "data-tmdb", "data-id"] {
+    for attr in ["data-tmdb-id", "data-tmdb"] // bare data-id is any post/server id: wrong-work risk {
         if let Some(at) = html.find(attr) {
             let seg = &html[at..(at + 80).min(html.len())];
             if let Some(v) = attr_of(seg, attr) {
@@ -4340,6 +4340,10 @@ async fn hydra_embeds(html: &str, page_url: &str, internal: &str,
                 "https://embed.vidrift.net/embed/movie/{t}"),
         });
     }
+    // Vidrift already queued first: do not make the extractor
+    // race wait on the ajax server list (weak line: that wait
+    // alone read as no-links). Ajax only when no TMDB id.
+    if !out.is_empty() { return out; }
     let Some(body) = fetch_xhr(
         &format!("{origin}/ajax/mov_0.php?i={i}&t={t}"),
         page_url, internal).await else { return out };
