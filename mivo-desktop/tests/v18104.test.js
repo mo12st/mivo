@@ -1,4 +1,4 @@
-// v1.8.104: storage-full recovery + SFlix/HydraHD TMDB fallback
+// v1.8.105: storage-full recovery + SFlix/HydraHD TMDB fallback
 // (his log: settings write failed repeatedly; foreign pages
 // fetched but no-links on his PC while check env extracted).
 const test = require("node:test");
@@ -49,7 +49,22 @@ test("sflix/hydra TMDB fallback constructs Vidrift on page variants", () => {
   assert.ok(read("src/main.js").includes("storage prune recovered"));
 });
 
-test("version is 1.8.104 everywhere", () => {
-  assert.strictEqual(JSON.parse(read("package.json")).version, "1.8.104");
-  assert.ok(read("src-tauri/Cargo.toml").includes('version = "1.8.104"'));
+test("version is 1.8.105 everywhere", () => {
+  assert.strictEqual(JSON.parse(read("package.json")).version, "1.8.105");
+  assert.ok(read("src-tauri/Cargo.toml").includes('version = "1.8.105"'));
+});
+
+test("Steel Ball Run S1E1: Diamond is Unbreakable rejected, SBR wins", () => {
+  const O = require("../src/orchestrator.js");
+  const want = ["STEEL BALL RUN JoJo's Bizarre Adventure 2nd-3rd STAGE"];
+  const opts = { season: 1, episode: 1, anime: true };
+  assert.equal(O.resultMatchScore(want,
+    ["JoJo's Bizarre Adventure: Diamond is Unbreakable"], opts), -Infinity);
+  assert.ok(O.resultMatchScore(want,
+    ["JoJo's Bizarre Adventure: Steel Ball Run"], opts) >= 4);
+  // Stone Ocean regression stays green alongside.
+  assert.equal(O.resultMatchScore(["JoJo's Bizarre Adventure"],
+    ["JoJo's Bizarre Adventure"],
+    { season: 5, episode: 1, anime: true, episodeName: "Stone Ocean" }),
+    -Infinity);
 });

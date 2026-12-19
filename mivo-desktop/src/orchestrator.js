@@ -1876,6 +1876,25 @@
           return -Infinity;
       }
     }
+    // Distinctive-part identity (v1.8.105, his Steel Ball Run
+    // frame playing Diamond is Unbreakable/Josuke): a named part
+    // is its own work. When the wanted title carries distinctive
+    // tokens the result lacks AND the result carries its own
+    // distinctive tokens, it is a different part — reject, however
+    // many franchise tokens they share. Checked per want/got pair
+    // so an alt title (romaji) can still legitimately match.
+    if (ep != null) {
+      const stop = new Set(["the", "a", "an", "of", "and", "season",
+        "part", "stage", "episode", "final", "2nd", "3rd", "1st"]);
+      const distinctive = (t) => titleTokens(t).filter((x) => !stop.has(x));
+      const pairOk = wants.some((want) => gots.some((got) => {
+        const wt = distinctive(want), gt = new Set(distinctive(got));
+        const missing = wt.filter((t) => !gt.has(t));
+        const extra = [...gt].filter((t) => !wt.includes(t));
+        return !(missing.length >= 2 && extra.length >= 2);
+      }));
+      if (!pairOk) return -Infinity;
+    }
     let best = Math.max(...wants.flatMap((want) =>
       gots.map((got) => titleMatchScore(want, got, opts))));
     // Named-part identity (v1.8.99): hunting anime season >1 of

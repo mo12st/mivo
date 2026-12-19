@@ -31,7 +31,7 @@ test("verified flags untouched here (drift fix owned by parallel stack)", () => 
   // parallel stack is the canonical drift fix; 1.8.88 must not flip
   // the JS booleans to shallow-match Rust. Values stay at 1.8.87.
   for (const name of ["TopCinema", "Aflaam", "Faselhd", "Wecima"])
-    assert.ok(!main.includes(`internalName: "${name}"`), `${name} removed v1.8.104`);
+    assert.ok(!main.includes(`internalName: "${name}"`), `${name} removed v1.8.105`);
 });
 
 test("terminal waits for the hunt tail; new identity re-offers", () => {
@@ -43,11 +43,11 @@ test("terminal waits for the hunt tail; new identity re-offers", () => {
   assert.match(main, /if \(linksMs < 0\) linksMs = Date\.now\(\) - provT0;/);
 });
 
-test("version is 1.8.104 everywhere", () => {
-  assert.strictEqual(JSON.parse(read("package.json")).version, "1.8.104");
-  assert.ok(read("src-tauri/Cargo.toml").includes('version = "1.8.104"'));
+test("version is 1.8.105 everywhere", () => {
+  assert.strictEqual(JSON.parse(read("package.json")).version, "1.8.105");
+  assert.ok(read("src-tauri/Cargo.toml").includes('version = "1.8.105"'));
   assert.strictEqual(
-    JSON.parse(read("src-tauri/tauri.conf.json")).version, "1.8.104");
+    JSON.parse(read("src-tauri/tauri.conf.json")).version, "1.8.105");
 });
 
 test("Anime3rb/Anim3rb excluded however it arrives", () => {
@@ -59,7 +59,7 @@ test("Anime3rb/Anim3rb excluded however it arrives", () => {
     url: "https://video.vid3rb.com/player/1" }), true);
   assert.equal(x({ source: "Lodynet", url: "https://cdn.example/a.mp4",
     referer: "https://anime3rb.com/episode/1" }), true);
-  assert.equal(x({ source: "Witanime", url: "https://cdn.example/a.mp4" }), true); // v1.8.104 no Arabic sources
+  assert.equal(x({ source: "Witanime", url: "https://cdn.example/a.mp4" }), true); // v1.8.105 no Arabic sources
   // A work title mentioning it is not a source.
   assert.equal(x({ source: "Miruro", title: "Anime3rb story",
     url: "https://cdn.example/a.mp4" }), false);
