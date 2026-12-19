@@ -38,8 +38,9 @@ test("a short work is judged on the short side only", () => {
 
 test("episodes keep their own long-side rule", () => {
   assert.equal(ORCH.durationMismatch(25, 7242, EP), true);
-  assert.equal(ORCH.durationMismatch(24, 48 * 60, EP), false); // double episode
-  assert.equal(ORCH.durationMismatch(45, 90 * 60, EP), false);
+  assert.equal(ORCH.durationMismatch(24, 48 * 60, EP), true); // compilation
+  assert.equal(ORCH.durationMismatch(48, 48 * 60, EP), false); // real double ep
+  assert.equal(ORCH.durationMismatch(45, 90 * 60, EP), true);
 });
 
 test("no length evidence is never a mismatch", () => {

@@ -1775,8 +1775,12 @@
       }
       return null;
     }
-    const ratio = opts.exactRuntime ? 2.1 : 2.5;
-    const excessMin = opts.exactRuntime ? 30 : 45;
+    // v1.8.115 (Solo Leveling 38:40 compilation for a ~24min
+    // episode, ratio 1.61): 2.1x let compilations through.
+    // 1.45x/+12min still passes recaps-with-extras and long
+    // finales whose catalog runtime is the episode's own.
+    const ratio = opts.exactRuntime ? 1.45 : 1.6;
+    const excessMin = 12;
     // v1.8.85 (D14): the episode side is a conjunction of two thresholds,
     // so the printed allowance is the SMALLER excess that decides it, as an
     // integer the guard itself compares against.

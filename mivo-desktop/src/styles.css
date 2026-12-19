@@ -2278,7 +2278,7 @@ h1.title-fx{background:linear-gradient(180deg,var(--text) 52%,color-mix(in srgb,
 .vin-home{counter-reset:vault-rail 1}
 .rail .rh{border-top:1px solid var(--line);padding-top:20px;margin-top:36px}
 .rail .rh h2{font-size:20px;display:flex;align-items:baseline;gap:14px}
-.rail .rh h2::before{display:inline-block;counter-increment:vault-rail;content:counter(vault-rail,decimal-leading-zero);font-size:11px;font-weight:800;letter-spacing:.18em;color:var(--muted);border:1px solid var(--line);border-radius:3px;padding:2px 7px;transform:translateY(-2px)}
+.rail .rh h2::before{position:static;width:auto;background:none;display:inline-block;flex:none;counter-increment:vault-rail;content:counter(vault-rail,decimal-leading-zero);font-size:11px;font-weight:800;letter-spacing:.18em;color:var(--muted);border:1px solid var(--line);border-radius:3px;padding:2px 7px;transform:translateY(-2px)}
 .poster{border-radius:4px;clip-path:polygon(0 0,calc(100% - 14px) 0,100% 14px,100% 100%,0 100%)}
 .cap{border-top:1px solid var(--line);margin-top:10px;padding-top:8px}
 .pg{height:3px}

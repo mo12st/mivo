@@ -87,9 +87,9 @@ test("rule 4: no bare black frame when a title has no still", () => {
   assert.ok(rule.includes("var(--bg"), "theme tokens, not hardcoded black");
 });
 
-test("version is 1.8.114 everywhere it is asserted", () => {
-  assert.strictEqual(JSON.parse(read("package.json")).version, "1.8.114");
-  assert.ok(read("src-tauri/Cargo.toml").includes('version = "1.8.114"'));
+test("version is 1.8.115 everywhere it is asserted", () => {
+  assert.strictEqual(JSON.parse(read("package.json")).version, "1.8.115");
+  assert.ok(read("src-tauri/Cargo.toml").includes('version = "1.8.115"'));
   assert.strictEqual(
-    JSON.parse(read("src-tauri/tauri.conf.json")).version, "1.8.114");
+    JSON.parse(read("src-tauri/tauri.conf.json")).version, "1.8.115");
 });

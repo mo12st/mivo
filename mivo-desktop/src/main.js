@@ -1612,6 +1612,16 @@ function engineExtensions(item = null) {
 // if extraction finds nothing, that server simply does not exist
 // as a candidate. Generic labels only (no source names rule).
 const EMBED_SERVERS = [
+  // v1.8.115: Vidrift is the one family proven to carry direct
+  // HLS in its embed HTML, but it is TMDB-keyed and was only
+  // reached through an SFlix/HydraHD page naming the TMDB id --
+  // on his PC those pages yield no id, so the proven family was
+  // never queued and every movie read no-links. It is now a
+  // first-class server: the TMDB id is resolved from the IMDb
+  // id (Wikidata, cached) and the embed constructed directly.
+  { id: "srv-0", n: 0, priority: 1, tmdbKeyed: true,
+    movie: (id) => `https://embed.vidrift.net/embed/movie/${id}`,
+    tv: (id, se, ep) => `https://embed.vidrift.net/embed/tv/${id}/${se}/${ep}` },
   { id: "srv-1", n: 1, priority: 3,
     movie: (id) => `https://vidsrc.to/embed/movie/${id}`,
     tv: (id, se, ep) => `https://vidsrc.to/embed/tv/${id}/${se}/${ep}` },
@@ -1643,6 +1653,33 @@ const EMBED_SERVERS = [
 ];
 const embedUrl = (srv, item, episode) => { const id = imdbIdOf(item) || item.id;
   return episode ? srv.tv(id, episode.season, episode.episode) : srv.movie(id); };
+// IMDb -> TMDB id via Wikidata (P4947 film / P4983 series), no
+// API key, cached 30 days. Verified live 2026-12-20:
+// tt0468569 -> 155, and the Vidrift embed for 155 carries a
+// direct HLS while the IMDb-keyed URL 404s.
+async function tmdbIdFor(item) {
+  const imdb = imdbIdOf(item);
+  if (!imdb) return null;
+  const cache = store("mivo-tmdb-ids", {});
+  const hit = cache[imdb];
+  if (hit && Date.now() - hit.at < 30 * 86400000) return hit.tmdb;
+  const prop = item.media_type === "series" ? "P4983" : "P4947";
+  const q = `SELECT ?tmdb WHERE { ?w wdt:P345 "${imdb}" ; wdt:${prop} ?tmdb } LIMIT 1`;
+  try {
+    const d = await withTimeout(malFetchJson(
+      "https://query.wikidata.org/sparql?format=json&query="
+      + encodeURIComponent(q)), 6000);
+    const tmdb = d?.results?.bindings?.[0]?.tmdb?.value || null;
+    if (tmdb && /^\d+$/.test(tmdb)) {
+      const next = { ...cache, [imdb]: { tmdb, at: Date.now() } };
+      const keys = Object.keys(next);
+      if (keys.length > 400) for (const k of keys.slice(0, keys.length - 400)) delete next[k];
+      try { localStorage.setItem("mivo-tmdb-ids", JSON.stringify(next)); } catch { /* quota */ }
+      return tmdb;
+    }
+  } catch { /* unresolved: other families still hunt */ }
+  return null;
+}
 // Extracted streams sit behind CDN Referer/CORS checks: play them
 // through the Rust mivo-stream proxy, which replays the Referer and
 // rewrites HLS playlists. Just the video, in Mivo's own player.
@@ -6267,6 +6304,24 @@ async function loadRelated() {
   if (!sec) return;
   if (!list.length) { sec.remove(); return; }
   for (const i of list) relatedItemIndex.set(i.id, i);
+  // v1.8.115 (Ranma Season 3: "no seasons visible"): an AniList
+  // derived season carries only its own episodes renumbered S1,
+  // so the selector showed one chip. Its prequel/sequel works
+  // ARE the other seasons: surface them as derived chips in the
+  // selector, each opening its own page (own art/trailer/eps).
+  const sel = document.getElementById("seasons");
+  if (sel && String(item.id).startsWith("anilist:")) {
+    const kin = list.filter((i) => ["prequel", "sequel"].includes(i._relationKind));
+    for (const i of kin) {
+      if (sel.querySelector(`[data-id="${CSS.escape(i.id)}"]`)) continue;
+      const b = document.createElement("button");
+      b.className = "chip derived"; b.dataset.a = "open";
+      b.dataset.id = i.id; b.dataset.type = i.media_type || "series";
+      b.textContent = i.title; b.title = i.title;
+      if (i._relationKind === "prequel") sel.prepend(b); else sel.append(b);
+    }
+    syncSeasonArrows();
+  }
   const box = document.getElementById("related-list");
   if (box) { box.innerHTML = relatedHtml(list); scheduleArtwork(box); }
 }
@@ -9186,7 +9241,14 @@ const isAutoQuality = () => ORCH?.isAutoQualityValue
   : (settings.quality === "auto" || settings.quality === null
     || settings.quality === undefined || settings.quality === "");
 const prefQ = () => isAutoQuality() ? 9999 : parseInt(settings.quality, 10) || 9999;
-const qScore = (c) => { const q = effQ(c), cap = prefQ(); return q <= cap ? q : cap - (q - cap) / 4; };
+const qScore = (c) => { const q = effQ(c), cap = prefQ();
+  // v1.8.115 (Solo Leveling cam frame): a CAM/TS-labelled or
+  // known <=360p stream sinks below every real rendition; it
+  // only plays when nothing better exists at all.
+  const txt = `${c?.quality || ""} ${c?.name || ""} ${c?.title || ""} ${c?.label || ""}`;
+  const cam = /\b(cam|hdcam|hdts|ts|telesync|telecine)\b/i.test(txt) ? 600 : 0;
+  const low = qNum(c) && qNum(c) <= 360 ? 300 : 0;
+  return (q <= cap ? q : cap - (q - cap) / 4) - cam - low; };
 // What audio a found stream actually carries, from its labels.
 // Explicit dub markers only: Arabic sites mostly serve مترجم
 // (subtitled, original audio) — that must never read as a dub.
@@ -12244,7 +12306,7 @@ async function collectCandidatesInner(item, episode, run, opts = {}) {
         + serverNameScore(t("server")(b.n), huntCtx)
         - serverNameScore(t("server")(a.n), huntCtx))
       .forEach((srv, i) => {
-      const page = embedUrl(srv, item, episode);
+      const page = srv.tmdbKeyed ? null : embedUrl(srv, item, episode);
       extractionPending++;
       setStatus(`srv:${srv.id}`, t("server")(srv.n), "queued");
       jobs.push((async () => {
@@ -12252,9 +12314,15 @@ async function collectCandidatesInner(item, episode, run, opts = {}) {
           await laneGate(i, 4, 1800);
           if (run.abandoned) return;
           setStatus(`srv:${srv.id}`, t("server")(srv.n), "searching");
+          const pageUrl = page || await (async () => {
+            const tmdb = await tmdbIdFor(item);
+            return tmdb ? (episode ? srv.tv(tmdb, episode.season, episode.episode)
+              : srv.movie(tmdb)) : null;
+          })();
+          if (!pageUrl) { setStatus(`srv:${srv.id}`, t("server")(srv.n), "failed", { count: 0 }); return; }
           let links = null;
           const extractT0 = Date.now();
-          try { links = await withLateAnswer(invoke("extract_stream", { url: page, provider: srv.id }),
+          try { links = await withLateAnswer(invoke("extract_stream", { url: pageUrl, provider: srv.id }),
             Math.min(9000, Math.max(5000, settings.sourceTimeoutSec * 2200)),
             (late) => {
               const direct = (late || []).filter((l) => l.kind !== "embed");
@@ -12267,7 +12335,7 @@ async function collectCandidatesInner(item, episode, run, opts = {}) {
           catch { /* extraction failed: server dropped, never shown */ }
           const direct = (links || []).filter((l) => l.kind !== "embed");
           recordPlaybackMetric(direct.length ? "extract-ok" : "extract-fail");
-          recordServer({ source: t("server")(srv.n), url: page },
+          recordServer({ source: t("server")(srv.n), url: pageUrl },
             direct.length ? "extract-ok" : "extract-fail", Date.now() - extractT0, huntCtx);
           if (direct.length) {
             for (const l of direct)

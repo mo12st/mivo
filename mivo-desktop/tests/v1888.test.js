@@ -68,11 +68,11 @@ test("the long side tests and prints one integer", () => {
   // exactly at the printed allowance is not rejected
   assert.equal(O.durationMismatchDetail(100, 100 * 60 + 900), null);
   // an episode: the printed number is the smaller excess that decides it
-  const e = O.durationMismatchDetail(45, Math.round(45 * 60 * 2.5) + 1,
+  const e = O.durationMismatchDetail(45, Math.round(45 * 60 * 1.6) + 1,
     { episode: true });
   assert.equal(e.side, "long");
-  assert.equal(e.allowedSec, Math.round(45 * 60 * 2.5));
-  assert.equal(O.durationMismatchDetail(45, Math.round(45 * 60 * 2.5),
+  assert.equal(e.allowedSec, Math.round(45 * 60 * 1.6));
+  assert.equal(O.durationMismatchDetail(45, Math.round(45 * 60 * 1.6),
     { episode: true }), null);
 });
 

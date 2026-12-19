@@ -13,12 +13,12 @@ const ORCH = require("../src/orchestrator.js");
 const EP = { episode: true };
 
 test("version is 1.8.64 everywhere", () => {
-  assert.equal(JSON.parse(read("package.json")).version, "1.8.114");
-  assert.ok(read("src-tauri/Cargo.toml").includes('version = "1.8.114"'));
+  assert.equal(JSON.parse(read("package.json")).version, "1.8.115");
+  assert.ok(read("src-tauri/Cargo.toml").includes('version = "1.8.115"'));
   assert.equal(JSON.parse(read("src-tauri/tauri.conf.json")).version,
-    "1.8.114");
+    "1.8.115");
   assert.ok(read("src-tauri/Cargo.lock")
-    .includes('name = "mivo-desktop"\nversion = "1.8.114"'));
+    .includes('name = "mivo-desktop"\nversion = "1.8.115"'));
 });
 
 test("a compilation movie is not an episode", () => {
@@ -36,13 +36,15 @@ test("a compilation movie is not an episode", () => {
 
 test("real episodes still pass the long side", () => {
   assert.strictEqual(ORCH.durationMismatch(25, 24 * 60, EP), false);
-  // Double episode / extended finale ~2x is the same work.
-  assert.strictEqual(ORCH.durationMismatch(24, 48 * 60, EP), false);
-  assert.strictEqual(ORCH.durationMismatch(24, 48 * 60,
+  // v1.8.115: 2x a catalogued episode is a compilation (Solo
+  // Leveling 38:40 for ~24min); a real double episode carries
+  // its own ~48min catalog runtime and passes as 48 vs 48.
+  assert.strictEqual(ORCH.durationMismatch(24, 48 * 60, EP), true);
+  assert.strictEqual(ORCH.durationMismatch(48, 48 * 60,
     { episode: true, exactRuntime: true }), false);
-  assert.strictEqual(ORCH.durationMismatch(45, 90 * 60, EP), false);
-  // Slightly long cut of a normal episode.
-  assert.strictEqual(ORCH.durationMismatch(24, 40 * 60, EP), false);
+  assert.strictEqual(ORCH.durationMismatch(45, 90 * 60, EP), true);
+  assert.strictEqual(ORCH.durationMismatch(24, 40 * 60, EP), true);
+  assert.strictEqual(ORCH.durationMismatch(24, 28 * 60, EP), false);
   // Unknown duration never judges; unknown runtime still rejects
   // a movie-length stream for an episode (Konosuba 1:29:55).
   assert.strictEqual(ORCH.durationMismatch(0, 7242, EP), true);
