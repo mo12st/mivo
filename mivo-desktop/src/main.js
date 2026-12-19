@@ -1665,6 +1665,10 @@ async function tmdbIdFor(item) {
   if (hit && Date.now() - hit.at < 30 * 86400000) return hit.tmdb;
   const prop = item.media_type === "series" ? "P4983" : "P4947";
   const q = `SELECT ?tmdb WHERE { ?w wdt:P345 "${imdb}" ; wdt:${prop} ?tmdb } LIMIT 1`;
+  // v1.8.117 harness (298 titles): Wikidata intermittently 429s;
+  // one failed lookup used to kill the proven Vidrift family for
+  // that title. Retry with backoff before giving up.
+  for (let attempt = 0; attempt < 3; attempt++) {
   try {
     const d = await withTimeout(malFetchJson(
       "https://query.wikidata.org/sparql?format=json&query="
@@ -1677,7 +1681,9 @@ async function tmdbIdFor(item) {
       try { localStorage.setItem("mivo-tmdb-ids", JSON.stringify(next)); } catch { /* quota */ }
       return tmdb;
     }
-  } catch { /* unresolved: other families still hunt */ }
+    break; // answered, no TMDB id: retrying will not invent one
+  } catch { await new Promise((r) => setTimeout(r, 700 * (attempt + 1))); }
+  }
   return null;
 }
 // Extracted streams sit behind CDN Referer/CORS checks: play them
@@ -7993,7 +7999,9 @@ function checkForUpdates(silent = false) {
 async function checkForUpdatesInner(silent = false) {
   if (!invoke) { toast(t("needApp"), "alert"); return; }
   updateState = { ...updateState, status: "checking" };
-  render();
+  // v1.8.117 stability: a silent update check must never repaint
+  // the page he is reading/clicking (self-refresh + flicker).
+  if (!silent && view === "settings") render();
   try {
     const info = await invoke("check_update");
     updateState = { status: "done", info, at: Date.now() };
@@ -8020,7 +8028,8 @@ async function checkForUpdatesInner(silent = false) {
     if (!silent) toast(t("updateFail"), "alert");
     logEvent(`update check failed: ${e}`);
   }
-  render();
+  syncUpdateBadge();
+  if (view === "settings" || view === "profile") render();
 }
 
 let updateInstallerPath = "";
@@ -10929,8 +10938,9 @@ for (const ev of ["pointerover", "focusin"]) document.addEventListener(ev, (e) =
     if (cardItem) {
       uiCue("move");
       setAmbientSoon(cardItem.title);
-      ensureHls().catch(() => {});
-      intentPrefetch(cardItem, parseEpLabel(cardItem.episode_label), 320);
+      // v1.8.117: scanning cards must not saturate a Core 2 Duo:
+      // no HLS warm-up on hover, hunt only after real dwell.
+      intentPrefetch(cardItem, parseEpLabel(cardItem.episode_label), 900);
     }
   }
   const el = e.target.closest?.('[data-a="watch"], [data-a="episode"]');
@@ -11135,7 +11145,8 @@ function paintReadiness() {
   if (!box || !readinessCtx || box.dataset.key !== readinessCtx.key) return;
   if (!["details", "season"].includes(view)
       || currentItem?.id !== readinessCtx.itemId) return;
-  box.innerHTML = readinessInner(readinessCtx.item, readinessCtx.episode);
+  const html = readinessInner(readinessCtx.item, readinessCtx.episode);
+  if (box.__sig !== html) { box.__sig = html; box.innerHTML = html; }
   paintPlayPrep();
 }
 // Play button carries the preparation phase as a dot + title; it
@@ -18057,11 +18068,15 @@ async function refreshHomeInner() {
   // to throw on home.rails, killing the whole refresh (Home down).
   if (!home?.rails) home = { rails: [] };
   try {
+    const hadRails = home.rails.length > 0;
     const fresh = await catalogHome(async (rail) => {
       const i = home.rails.findIndex((r) => r.title === rail.title);
       if (i >= 0) home.rails[i] = rail; else home.rails.push(rail);
       allItems = home.rails.flatMap((r) => r.items);
-      if (view === "home") await phase("refresh rail render " + rail.title, () => render());
+      // v1.8.117: per-rail full repaints = flicker + swallowed
+      // clicks. Snapshot/cache already painted: one final render.
+      if (view === "home" && !hadRails && home.rails.length <= 1)
+        await phase("refresh rail render " + rail.title, () => render());
       await new Promise((r) => setTimeout(r, 250));
     });
     home = fresh; allItems = home.rails.flatMap((r) => r.items);
