@@ -4257,7 +4257,8 @@ fn tmdb_id_in_page(html: &str) -> Option<String> {
             if digits.len() >= 2 { return Some(digits); }
         }
     }
-    for attr in ["data-tmdb-id", "data-tmdb"] // bare data-id is any post/server id: wrong-work risk {
+    // bare data-id is any post/server id: wrong-work risk
+    for attr in ["data-tmdb-id", "data-tmdb"] {
         if let Some(at) = html.find(attr) {
             let seg = &html[at..(at + 80).min(html.len())];
             if let Some(v) = attr_of(seg, attr) {

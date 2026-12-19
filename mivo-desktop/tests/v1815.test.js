@@ -36,7 +36,7 @@ test("metahub and MAL twins keep working", () => {
     "https://images.metahub.space/poster/medium/tt123/img");
   assert.strictEqual(ORCH.artUpgradeUrl({},
     "https://images.metahub.space/background/small/tt123/img", true),
-    "https://images.metahub.space/background/medium/tt123/img");
+    "https://images.metahub.space/background/large/tt123/img");
   assert.strictEqual(ORCH.artUpgradeUrl({},
     "https://cdn.myanimelist.net/images/anime/1234/5678.jpg", false),
     "https://cdn.myanimelist.net/images/anime/1234/5678l.jpg");
@@ -70,8 +70,8 @@ test("wiring: upgrade gate, strip hero, title treatment, whole poster", () => {
 });
 
 test("version is 1.8.64 everywhere", () => {
-  assert.strictEqual(JSON.parse(read("package.json")).version, "1.8.111");
+  assert.strictEqual(JSON.parse(read("package.json")).version, "1.8.112");
   assert.strictEqual(
-    JSON.parse(read("src-tauri/tauri.conf.json")).version, "1.8.111");
-  assert.match(read("src-tauri/Cargo.toml"), /^version = "1\.8\.111"$/m);
+    JSON.parse(read("src-tauri/tauri.conf.json")).version, "1.8.112");
+  assert.match(read("src-tauri/Cargo.toml"), /^version = "1\.8\.112"$/m);
 });

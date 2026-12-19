@@ -4965,9 +4965,15 @@
   function artUpgradeUrl(item, first, backdrop = false) {
     const url = String(first || "");
     if (!url) return null;
-    if (backdrop)
-      return url.includes("/background/small/")
-        ? url.replace("/background/small/", "/background/medium/") : null;
+    if (backdrop) {
+      // Hero/details backdrop spans full width: medium stays
+      // blurry there, upgrade to large after first paint.
+      if (url.includes("/background/small/"))
+        return url.replace("/background/small/", "/background/large/");
+      if (url.includes("/background/medium/"))
+        return url.replace("/background/medium/", "/background/large/");
+      return null;
+    }
     const alt = item?.poster_alt_url;
     if (alt && alt !== url) return alt;
     const ani = url.match(/^(https?:\/\/[^/]*anilist\.co\/.*\/cover\/)(?:large|medium)\/(.+)$/);
