@@ -32,12 +32,12 @@ const byInternal = new Map(jsProviders.map((x) => [x.internalName, x]));
 const NEW_ARABIC = ["Akwam", "Egydead", "TukTukcima", "CimaClub"];
 const NEW_ANIME = ["Witanime", "Animerco", "Animewitcher"];
 
-test("JS and Rust provider tables stay in sync at 28", () => {
-  assert.equal(jsProviders.length, 28);
-  assert.equal(rustInternals.length, 28);
+test("JS and Rust provider tables stay in sync at 31", () => {
+  assert.equal(jsProviders.length, 31);
+  assert.equal(rustInternals.length, 31);
   assert.deepEqual([...rustInternals].sort(),
     jsProviders.map((x) => x.internalName).sort());
-  assert.ok(lib.includes("assert_eq!(PROVIDERS.len(), 28);"));
+  assert.ok(lib.includes("assert_eq!(PROVIDERS.len(), 31);"));
 });
 
 test("new Arabic sources are native, Arabic, honestly unverified", () => {
@@ -107,11 +107,11 @@ test("repository copies dedupe against the native table", () => {
 });
 
 test("version is 1.8.64 everywhere", () => {
-  assert.strictEqual(JSON.parse(read("package.json")).version, "1.8.95");
-  assert.ok(read("src-tauri/Cargo.toml").includes('version = "1.8.95"'));
+  assert.strictEqual(JSON.parse(read("package.json")).version, "1.8.96");
+  assert.ok(read("src-tauri/Cargo.toml").includes('version = "1.8.96"'));
   assert.strictEqual(
-    JSON.parse(read("src-tauri/tauri.conf.json")).version, "1.8.95");
+    JSON.parse(read("src-tauri/tauri.conf.json")).version, "1.8.96");
   assert.ok(read("src-tauri/Cargo.lock").includes(
-    'name = "mivo-desktop"\nversion = "1.8.95"'));
+    'name = "mivo-desktop"\nversion = "1.8.96"'));
   assert.ok(read("package.json").includes("tests/*.test.js"));
 });

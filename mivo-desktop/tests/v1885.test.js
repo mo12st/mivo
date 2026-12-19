@@ -20,10 +20,10 @@ const LEVELS = [
   { height: 1080, bitrate: 1319000 },
 ];
 
-test("version is 1.8.95 everywhere", () => {
-  assert.equal(JSON.parse(read("package.json")).version, "1.8.95");
-  assert.match(read("src-tauri/Cargo.toml"), /^version = "1\.8\.95"$/m);
-  assert.match(read("src-tauri/tauri.conf.json"), /"version": "1\.8\.95"/);
+test("version is 1.8.96 everywhere", () => {
+  assert.equal(JSON.parse(read("package.json")).version, "1.8.96");
+  assert.match(read("src-tauri/Cargo.toml"), /^version = "1\.8\.96"$/m);
+  assert.match(read("src-tauri/tauri.conf.json"), /"version": "1\.8\.96"/);
 });
 
 test("seed never exceeds the measurement (346kbps log line)", () => {

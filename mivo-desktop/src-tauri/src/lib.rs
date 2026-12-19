@@ -1637,6 +1637,15 @@ const PROVIDERS: &[ProviderSpec] = &[
         base: "https://sflix2.me", mirrors: &[], search: &["/search/{q}", "/?s={q}"], watch: &["", "/watch/"], verified: false },
     ProviderSpec { kind: ProviderKind::Generic, internal: "AniWatch", name: "AniWatch", language: "en",
         base: "https://aniwatch.cx", mirrors: &[], search: &["/search?keyword={q}", "/?s={q}"], watch: &["", "/watch/"], verified: false },
+    // v1.8.96 foreign clean sources round 2, probed 2026-12-19:
+    // Miruro watch SSR carries direct HLS; Anikoto ajax chain
+    // proven to embed; HydraHD ajax server list proven.
+    ProviderSpec { kind: ProviderKind::Generic, internal: "Miruro", name: "Miruro", language: "en",
+        base: "https://miruro.to", mirrors: &["https://miruro.tv"], search: &["/search?q={q}"], watch: &[""], verified: false },
+    ProviderSpec { kind: ProviderKind::Generic, internal: "Anikoto", name: "Anikoto", language: "en",
+        base: "https://anikoto.cz", mirrors: &[], search: &["/filter?keyword={q}"], watch: &[""], verified: false },
+    ProviderSpec { kind: ProviderKind::Generic, internal: "HydraHD", name: "HydraHD", language: "en",
+        base: "https://hydrahd.app", mirrors: &["https://hydrahd.com"], search: &["/index.php?menu=search&query={q}"], watch: &[""], verified: false },
     ProviderSpec { kind: ProviderKind::Generic, internal: "SuperStream", name: "SuperStream", language: "en",
         base: "https://www.showbox.media", mirrors: &[], search: &["/search?q={q}", "/?s={q}"], watch: &["/watch/", ""], verified: false },
 ];
@@ -4123,6 +4132,167 @@ fn watch_anchor_targets(html: &str, base: &str) -> Vec<String> {
     out
 }
 
+
+/// GET with XHR headers (Anikoto/HydraHD ajax gates return
+/// 500/404 without X-Requested-With + watch-page Referer;
+/// verified live 2026-12-19).
+async fn fetch_xhr(url: &str, referer: &str, internal: &str)
+    -> Option<String>
+{
+    let client = provider_client().ok()?;
+    let req = client.get(url)
+        .header("Referer", referer)
+        .header("X-Requested-With", "XMLHttpRequest")
+        .header("Accept", "application/json, text/html, */*");
+    let req = apply_session_to_request(req, internal, url);
+    let resp = req.send().await.ok()?;
+    capture_set_cookies(internal, resp.url().as_str(), resp.headers());
+    if !resp.status().is_success() { return None; }
+    resp.text().await.ok()
+}
+
+fn origin_of(page_url: &str) -> String {
+    let scheme = if page_url.starts_with("http://") { "http" }
+        else { "https" };
+    let authority = page_url.split("://").nth(1).unwrap_or("")
+        .split('/').next().unwrap_or("");
+    format!("{scheme}://{authority}")
+}
+
+/// Anikoto (foreign anime, probed 2026-12-19): watch page
+/// data-anime-id -> ajax/episode/list -> data-ids ->
+/// ajax/server/list -> data-link-id -> ajax/server?get= ->
+/// embed URL (megaplay family). Sub and dub servers both listed.
+async fn anikoto_embeds(html: &str, page_url: &str,
+    episode: Option<i64>, internal: &str) -> Vec<String>
+{
+    if !host_of(page_url).starts_with("anikoto.") {
+        return Vec::new();
+    }
+    let Some(anime_id) = attr_of(html, "data-anime-id") else {
+        return Vec::new();
+    };
+    let origin = origin_of(page_url);
+    let Some(list) = fetch_xhr(
+        &format!("{origin}/ajax/episode/list/{anime_id}"),
+        page_url, internal).await else { return Vec::new() };
+    // Episode items carry data-num + data-ids (order varies).
+    let want = episode.unwrap_or(1).to_string();
+    let lower = list.to_ascii_lowercase();
+    let mut ids: Option<String> = None;
+    let mut pos = 0usize;
+    while let Some(rel) = lower[pos..].find("data-num=") {
+        let start = pos + rel;
+        let mut seg_end = (start + 500).min(list.len());
+        while seg_end > start && !list.is_char_boundary(seg_end) {
+            seg_end -= 1;
+        }
+        let seg = &list[start..seg_end];
+        if attr_of(seg, "data-num").as_deref() == Some(&want) {
+            ids = attr_of(seg, "data-ids");
+            if ids.is_some() { break; }
+        }
+        pos = start + 9;
+        if pos >= list.len() { break; }
+    }
+    let Some(ids) = ids else { return Vec::new() };
+    let Some(servers) = fetch_xhr(
+        &format!("{origin}/ajax/server/list?servers={ids}"),
+        page_url, internal).await else { return Vec::new() };
+    let mut link_ids: Vec<String> = Vec::new();
+    let slower = servers.to_ascii_lowercase();
+    let mut pos = 0usize;
+    while let Some(rel) = slower[pos..].find("data-link-id=") {
+        let start = pos + rel;
+        let mut seg_end = (start + 200).min(servers.len());
+        while seg_end > start && !servers.is_char_boundary(seg_end) {
+            seg_end -= 1;
+        }
+        if let Some(id) = attr_of(&servers[start..seg_end],
+            "data-link-id") {
+            if !link_ids.contains(&id) { link_ids.push(id); }
+        }
+        pos = start + 13;
+        if pos >= servers.len() || link_ids.len() >= 8 { break; }
+    }
+    let mut out: Vec<String> = Vec::new();
+    for id in link_ids {
+        let Some(body) = fetch_xhr(
+            &format!("{origin}/ajax/server?get={id}"),
+            page_url, internal).await else { continue };
+        // {"status":200,"result":{"url":"https://…/embed/…"}}
+        if let Some(at) = body.find("\"url\"") {
+            let rest = &body[at + 5..];
+            if let Some(q) = rest.find('"') {
+                let after = &rest[q + 1..];
+                if let Some(end) = after.find('"') {
+                    let url = html_unescape(&after[..end])
+                        .replace("\\/", "/");
+                    if url.starts_with("http") && !out.contains(&url) {
+                        out.push(url);
+                    }
+                }
+            }
+        }
+    }
+    out
+}
+
+/// HydraHD (foreign movies/TV, probed 2026-12-19): watch HTML
+/// inlines $.get('/ajax/mov_0.php', {"i":imdb,"t":tmdb}); the
+/// ajax answer carries data-link server buttons.
+async fn hydra_embeds(html: &str, page_url: &str, internal: &str)
+    -> Vec<String>
+{
+    if !host_of(page_url).starts_with("hydrahd.") {
+        return Vec::new();
+    }
+    let Some(at) = html.find("mov_0.php") else {
+        return Vec::new();
+    };
+    let mut seg_end = (at + 300).min(html.len());
+    while seg_end > at && !html.is_char_boundary(seg_end) {
+        seg_end -= 1;
+    }
+    let seg = &html[at..seg_end];
+    let grab = |key: &str| -> Option<String> {
+        let needle = format!("\"{key}\":\"");
+        let start = seg.find(&needle)? + needle.len();
+        let rest = &seg[start..];
+        rest.split('"').next().map(|v| v.to_string())
+    };
+    let (Some(i), Some(t)) = (grab("i"), grab("t")) else {
+        return Vec::new();
+    };
+    let origin = origin_of(page_url);
+    let Some(body) = fetch_xhr(
+        &format!("{origin}/ajax/mov_0.php?i={i}&t={t}"),
+        page_url, internal).await else { return Vec::new() };
+    let mut out: Vec<String> = Vec::new();
+    for s in extract_streams(&body, page_url, internal) {
+        if !out.contains(&s.url) { out.push(s.url); }
+    }
+    // data-link buttons the miner may not classify as embeds.
+    let lower = body.to_ascii_lowercase();
+    let mut pos = 0usize;
+    while let Some(rel) = lower[pos..].find("data-link=") {
+        let start = pos + rel;
+        let mut seg_end = (start + 300).min(body.len());
+        while seg_end > start && !body.is_char_boundary(seg_end) {
+            seg_end -= 1;
+        }
+        if let Some(url) = attr_of(&body[start..seg_end], "data-link") {
+            let url = html_unescape(&url);
+            if url.starts_with("http") && !out.contains(&url) {
+                out.push(url);
+            }
+        }
+        pos = start + 10;
+        if pos >= body.len() || out.len() >= 12 { break; }
+    }
+    out
+}
+
 async fn generic_links(
     internal: &str,
     page_url: &str,
@@ -4131,6 +4301,24 @@ async fn generic_links(
     episode: Option<i64>,
     alt_episode: Option<i64>,
 ) -> Result<Vec<ProviderStream>, String> {
+    // Miruro (foreign anime, probed 2026-12-19): search lands on
+    // /info/<hash>/<slug>; the player lives at
+    // /watch/<hash>/<slug>?ep=N&audio=sub|dub with direct HLS in
+    // SSR HTML. Transform instead of suffix-appending.
+    if host_of(page_url).starts_with("miruro.")
+        && page_url.contains("/info/") {
+        let watch = page_url.replacen("/info/", "/watch/", 1);
+        let ep = episode.unwrap_or(1);
+        for audio in ["sub", "dub"] {
+            let url = format!("{}?ep={ep}&audio={audio}",
+                watch.split(['?', '#']).next().unwrap_or(&watch));
+            if let Ok(streams) = Box::pin(generic_links(
+                internal, &url, &[""], season, episode,
+                alt_episode)).await {
+                if !streams.is_empty() { return Ok(streams); }
+            }
+        }
+    }
     let mut last_err = "No player found on page".to_string();
     let mut tried: Vec<String> = Vec::new();
     for suffix in watch_suffixes {
@@ -4178,7 +4366,9 @@ async fn generic_links(
                 let ajax_embeds = ajax_server_embeds(&html, &url, internal).await;
                 // HiAnime: servers come from its episode API, never
                 // from the watch page markup.
-                let api_embeds = hianime_embeds(&url, episode, internal).await;
+                let mut api_embeds = hianime_embeds(&url, episode, internal).await;
+                api_embeds.extend(anikoto_embeds(&html, &url, episode, internal).await);
+                api_embeds.extend(hydra_embeds(&html, &url, internal).await);
                 // Series index page: follow the wanted episode's
                 // own page (AnimeGG/GogoAnime/Arabic season pages).
                 // Only when the page itself yielded no player —
@@ -8281,7 +8471,7 @@ mod tests {
         assert!(spec_of("Anime3rb").is_none());
         assert_eq!(spec_of("HiAnime").unwrap().kind, ProviderKind::Api);
         assert_eq!(spec_of("Wecima").unwrap().kind, ProviderKind::Generic);
-        assert_eq!(PROVIDERS.len(), 28);
+        assert_eq!(PROVIDERS.len(), 31);
         assert!(PROVIDERS.iter().all(|p| !p.search.is_empty()));
         assert!(excluded_source_name("Anim3rb"));
         assert!(excluded_source_name("Anime3rbProvider"));

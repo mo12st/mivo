@@ -1323,6 +1323,12 @@ const NATIVE_PROVIDERS = [
     description: "Foreign movies and series, native desktop provider." },
   { internalName: "AniWatch", name: "AniWatch", language: "en", verified: false, animeOnly: true, animePriority: 4, priority: 90,
     description: "Foreign anime, native desktop provider." },
+  { internalName: "Miruro", name: "Miruro", language: "en", verified: false, animeOnly: true, animePriority: 3, priority: 90,
+    description: "Foreign anime, native desktop provider." },
+  { internalName: "Anikoto", name: "Anikoto", language: "en", verified: false, animeOnly: true, animePriority: 3, priority: 90,
+    description: "Foreign anime, native desktop provider." },
+  { internalName: "HydraHD", name: "HydraHD", language: "en", verified: false, priority: 5,
+    description: "Foreign movies and series, native desktop provider." },
   { internalName: "SuperStream", name: "SuperStream", language: "en", verified: false, priority: 60,
     description: "English movies and series, native desktop provider." },
 ];
