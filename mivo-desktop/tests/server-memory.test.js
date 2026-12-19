@@ -114,3 +114,105 @@ test("discovery plan: promising capped at six, nobody dropped", () => {
   const diag = O.serverMemoryDiagnostics(mem, ctx, NOW);
   assert.ok(diag.servers >= 9 && diag.historicalSuccessRate > 0.9);
 });
+
+// ---- v1.8.93 hunt measurement counters ----
+const hunt = (mem, name, outcome, opts = {}) =>
+  O.recordHuntMemory(mem, name,
+    { queried: true, responded: false, matched: false,
+      anyLinks: false, found: false, ...outcome },
+    { now: NOW, ...opts });
+
+test("hunt counters count each stage under the canonical label bucket", () => {
+  let mem = null;
+  mem = hunt(mem, "MyCima", { responded: true, matched: true,
+    anyLinks: true, found: true }).memory;
+  mem = hunt(mem, "MyCima", { responded: true, matched: true }).memory;
+  mem = hunt(mem, "MyCima", {}).memory; // queried, never responded
+  const bucket = mem.servers["mycima|"];
+  assert.ok(bucket, "MyCima hunts land in the mycima| bucket");
+  assert.equal(bucket.hunts, 3);
+  assert.equal(bucket.huntResponded, 2);
+  assert.equal(bucket.huntMatched, 2);
+  assert.equal(bucket.huntLinks, 1);
+  assert.equal(bucket.huntStreams, 1);
+  assert.equal(bucket.lastHuntAt, NOW);
+  // Servers only: no scoped buckets are created by a hunt.
+  assert.equal(Object.keys(mem.scopes).length, 0);
+  const diag = O.serverMemoryDiagnostics(mem, ctx, NOW);
+  assert.deepEqual(diag.hunts.mycima, { hunts: 3, responded: 2,
+    matched: 2, links: 1, streams: 1, lastHuntAt: NOW });
+});
+
+test("hunt guards: not queried, abandoned, offline no-response never count", () => {
+  let mem = hunt(null, "FaselHD", { responded: true }).memory;
+  for (const [outcome, opts, reason] of [
+    [{ queried: false, responded: true }, {}, "not-queried"],
+    [{ abandoned: true, responded: true }, {}, "abandoned"],
+    [{}, { online: false }, "offline"],
+  ]) {
+    const out = O.recordHuntMemory(mem, "FaselHD",
+      { queried: true, ...outcome }, { now: NOW, ...opts });
+    assert.equal(out.recorded, false);
+    assert.equal(out.reason, reason);
+    mem = out.memory;
+  }
+  assert.equal(mem.servers["faselhd|"].hunts, 1);
+  // Offline but the provider DID respond: that is real evidence.
+  const ok = hunt(mem, "FaselHD", { responded: true }, { online: false });
+  assert.equal(ok.recorded, true);
+  assert.equal(ok.memory.servers["faselhd|"].hunts, 2);
+});
+
+test("hunt counters decay with the 14-day half-life, lastHuntAt does not", () => {
+  let mem = null;
+  for (let i = 0; i < 4; i++)
+    mem = hunt(mem, "EgyBest", { responded: true, found: true }).memory;
+  const later = O.decayServerStats(mem.servers["egybest|"],
+    NOW + 14 * 864e5);
+  assert.ok(Math.abs(later.hunts - 2) < 1e-9);
+  assert.ok(Math.abs(later.huntStreams - 2) < 1e-9);
+  assert.equal(later.lastHuntAt, NOW);
+});
+
+test("prune keeps a hunt-only bucket alive on lastHuntAt", () => {
+  const mem = hunt(null, "Wecima", { responded: true }).memory;
+  assert.equal(mem.servers["wecima|"].last, 0);
+  const kept = O.migrateServerMemory(mem, NOW + 100 * 864e5);
+  assert.ok(kept.servers["wecima|"], "hunt-only bucket survives prune");
+  const gone = O.migrateServerMemory(mem, NOW + 200 * 864e5);
+  assert.equal(Object.keys(gone.servers).length, 0);
+});
+
+test("hunt counters never move reliability, tiers or provider order", () => {
+  let mem = feed(null, cand("cdn-a.example"), "play-ok", 5);
+  const before = O.providerReliability(mem, "EgyBest", ctx, NOW);
+  const planBefore = O.planServerTiers(mem,
+    [{ name: "EgyBest" }, { name: "Unknown" }], ctx, NOW);
+  for (let i = 0; i < 20; i++)
+    mem = hunt(mem, "EgyBest", {}).memory; // total hunt failure
+  const after = O.providerReliability(mem, "EgyBest", ctx, NOW);
+  assert.deepEqual(after, before);
+  const planAfter = O.planServerTiers(mem,
+    [{ name: "EgyBest" }, { name: "Unknown" }], ctx, NOW);
+  assert.deepEqual(planAfter.annotated, planBefore.annotated);
+  // Playback reputation fields untouched by hunts.
+  const bucket = mem.servers["egybest|"];
+  assert.equal(bucket.ok, 0);
+  assert.equal(bucket.fail, 0);
+  assert.equal(bucket.recent, "");
+  assert.equal(bucket.streak, 0);
+  assert.equal(bucket.last, 0);
+});
+
+test("old buckets without hunt fields stay compatible", () => {
+  const legacy = { v: 2, scopes: {}, servers: {
+    "topcinema|cdn.example": { ok: 3, fail: 1, last: NOW,
+      lastOk: NOW, decayedAt: NOW, recent: "1110" } } };
+  const mem = hunt(legacy, "TopCinema",
+    { responded: true, matched: true, anyLinks: true }).memory;
+  assert.equal(mem.servers["topcinema|"].hunts, 1);
+  assert.equal(mem.servers["topcinema|cdn.example"].ok, 3);
+  const diag = O.serverMemoryDiagnostics(mem, ctx, NOW);
+  assert.equal(diag.hunts.topcinema.hunts, 1);
+  assert.equal(diag.hunts.topcinema.links, 1);
+});

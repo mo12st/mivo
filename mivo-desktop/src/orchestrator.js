@@ -1718,20 +1718,25 @@
       // special playing 40 minutes is a different question and the
       // short side above is what judges it.
       if (exp < 60) return null;
-      const allowedSec = Math.max(MOVIE_LONG_SLACK_MIN * 60,
-        expectedSec * MOVIE_LONG_SLACK_RATIO);
+      // v1.8.85 (D14): the long side had the short side's defect - it
+      // tested the float and printed the rounded value, so a file exactly
+      // at the printed allowance was still rejected by the remainder.
+      const allowedSec = Math.round(Math.max(MOVIE_LONG_SLACK_MIN * 60,
+        expectedSec * MOVIE_LONG_SLACK_RATIO));
       if (act - expectedSec > allowedSec) {
-        return { side: "long", expectedSec, actualSec: act,
-          allowedSec: Math.round(allowedSec) };
+        return { side: "long", expectedSec, actualSec: act, allowedSec };
       }
       return null;
     }
     const ratio = opts.exactRuntime ? 2.1 : 2.5;
     const excessMin = opts.exactRuntime ? 30 : 45;
-    if (act > expectedSec * ratio && act - expectedSec > excessMin * 60) {
-      return { side: "long", expectedSec, actualSec: act,
-        allowedSec: Math.round(Math.max(expectedSec * (ratio - 1),
-          excessMin * 60)) };
+    // v1.8.85 (D14): the episode side is a conjunction of two thresholds,
+    // so the printed allowance is the SMALLER excess that decides it, as an
+    // integer the guard itself compares against.
+    const allowedSec = Math.round(Math.max(expectedSec * ratio,
+      expectedSec + excessMin * 60));
+    if (act > allowedSec) {
+      return { side: "long", expectedSec, actualSec: act, allowedSec };
     }
     return null;
   }
@@ -2004,6 +2009,12 @@
     const heights = variants.map((v) => Number(v?.height) || 0)
       .filter((h) => h > 0);
     const verifiedQuality = heights.length ? Math.max(...heights) : 0;
+    // v1.8.88: the bitrate of that tallest variant, so "the picture is soft
+    // when it says 1080" can be answered with a number instead of a guess.
+    const tallest = heights.length
+      ? variants.filter((v) => (Number(v?.height) || 0) === verifiedQuality)[0]
+      : null;
+    const verifiedBitrate = Number(tallest?.bitrate) || 0;
     const duration = Number(probe?.duration) || 0;
     const bytes = Number(probe?.bytes) || 0;
     // A probe that actually measured the stream length can prove
@@ -2022,11 +2033,11 @@
       const partial = probe?.durationPartial === true;
       if (detail && partial && detail.side !== "long")
         return { state: "inconclusive", category: "duration-partial",
-          verifiedQuality, duration, bytes: bytes || null,
+          verifiedQuality, verifiedBitrate, duration, bytes: bytes || null,
           durationPartial: true, durationDetail: detail };
       if (detail)
         return { state: "invalid", category: "wrong-work",
-          verifiedQuality, duration, bytes: bytes || null,
+          verifiedQuality, verifiedBitrate, duration, bytes: bytes || null,
           durationDetail: detail };
     }
     const hls = !!candidate?.hls
@@ -2035,7 +2046,7 @@
       ? (variants.length > 0 || duration > 0)
       : bytes >= 256 * 1024);
     return { state: validated ? "validated" : "inconclusive",
-      verifiedQuality, duration: duration || null,
+      verifiedQuality, verifiedBitrate, duration: duration || null,
       bytes: bytes || null };
   }
   // One preparation phase from real state. "unverified" is the
@@ -2163,8 +2174,10 @@
       const prev = out[ck];
       if (!prev) { out[ck] = { ...st }; continue; }
       for (const f of ["ok", "fail", "extractOk", "extractFail",
-          "msTotal", "msSamples", "stalls", "stableSec"])
+          "msTotal", "msSamples", "stalls", "stableSec", "hunts",
+          "huntResponded", "huntMatched", "huntLinks", "huntStreams"])
         prev[f] = (prev[f] || 0) + (st[f] || 0);
+      prev.lastHuntAt = Math.max(prev.lastHuntAt || 0, st.lastHuntAt || 0);
       prev.quality = Math.max(prev.quality || 0, st.quality || 0);
       prev.streak = Math.max(prev.streak || 0, st.streak || 0);
       prev.last = Math.max(prev.last || 0, st.last || 0);
@@ -2193,6 +2206,14 @@
     // server was even tried.
     if (/bufferAppend|fragParsing|bufferAddCodec|decode/i.test(details))
       return { action: "failover", reason: "decode" };
+    // v1.8.88: a server that ANSWERED is not a network hiccup. A manifest
+    // that came back 404 or 410 does not come back by asking again, and
+    // startLoad() on a failed manifest request does not even re-request it,
+    // so the two retries bought nothing and the player sat on a paused
+    // element until the stall window expired. A definitive status fails
+    // over on the first answer.
+    const http = Number(data?.response?.code) || 0;
+    if (http >= 400) return { action: "failover", reason: `http-${http}` };
     if (type === "networkError" && (counts.network || 0) < 2)
       return { action: "startLoad", delayMs: 800 * ((counts.network || 0) + 1) };
     if (type === "mediaError" && (counts.media || 0) < 2)
@@ -2756,6 +2777,11 @@
         return true;
       },
       get(stage) { return marks[stage] ?? null; },
+      set(stage, at) {
+        if (!TTFF_STAGES.includes(stage)) return false;
+        marks[stage] = at;
+        return true;
+      },
       report() {
         const present = TTFF_STAGES.filter((x) => marks[x] != null);
         const gaps = {};
@@ -2873,11 +2899,17 @@
     return false;
   }
   // v1.8.26 (item 2): a re-hunt that only returns URLs already
-  // tried is not a fresh chain.
+  // tried is not a fresh chain. v1.8.88: identity, not the raw
+  // URL - his 18:47 log fresh-hunt returned the same Anime3rb
+  // stream re-signed (new query, same host+path), counted it
+  // new=1, and the last-resort loop guard then declared the work
+  // terminal without probing anything. A re-signed copy of a
+  // stream already judged invalid is not a fresh candidate.
   function freshHuntNew(fresh, knownUrls) {
     const known = knownUrls instanceof Set
       ? knownUrls : new Set(knownUrls || []);
-    return (fresh || []).filter((c) => c?.url && !known.has(c.url));
+    return (fresh || []).filter((c) => c?.url && !known.has(c.url)
+      && !known.has(sourceIdentity(c)));
   }
   // v1.8.26 (item 4): gate plugins on their declared tvTypes.
   // Empty/missing means unknown and stays eligible.
@@ -3263,7 +3295,13 @@
   const emptyServerStats = () => ({ ok: 0, fail: 0, extractOk: 0,
     extractFail: 0, stalls: 0, stableSec: 0, msTotal: 0, msSamples: 0,
     ttffTotal: 0, ttffSamples: 0, quality: 0, streak: 0, last: 0,
-    lastOk: 0, lastFail: 0, lastValidated: 0, decayedAt: 0, recent: "" });
+    lastOk: 0, lastFail: 0, lastValidated: 0, decayedAt: 0, recent: "",
+    // v1.8.90 hunt measurement: how often a native provider was
+    // actually queried and what the hunt yielded. Counters only —
+    // they never feed ranking, tiers or the verified flag, which
+    // wait for a per-source measurement decision on real data.
+    hunts: 0, huntResponded: 0, huntMatched: 0, huntLinks: 0,
+    huntStreams: 0, lastHuntAt: 0 });
   function decayServerStats(st, now = Date.now()) {
     const out = { ...emptyServerStats(), ...(st || {}) };
     const from = out.decayedAt || out.last || now;
@@ -3272,7 +3310,8 @@
       const f = Math.pow(0.5, age / SERVER_HALF_LIFE_MS);
       for (const k of ["ok", "fail", "extractOk", "extractFail",
           "stalls", "stableSec", "msTotal", "msSamples",
-          "ttffTotal", "ttffSamples"])
+          "ttffTotal", "ttffSamples", "hunts", "huntResponded",
+          "huntMatched", "huntLinks", "huntStreams"])
         out[k] = (out[k] || 0) * f;
       out.decayedAt = now;
     }
@@ -3280,9 +3319,10 @@
   }
   function pruneServerMemory(mem, now = Date.now()) {
     const cap = (map, limit) => {
+      const stamp = (st) => Math.max(st?.last || 0, st?.lastHuntAt || 0);
       const keys = Object.keys(map)
-        .filter((k) => now - (map[k].last || 0) < 180 * 864e5)
-        .sort((a, b) => (map[b].last || 0) - (map[a].last || 0));
+        .filter((k) => now - stamp(map[k]) < 180 * 864e5)
+        .sort((a, b) => stamp(map[b]) - stamp(map[a]));
       const out = {};
       for (const k of keys.slice(0, limit)) out[k] = map[k];
       return out;
@@ -3389,6 +3429,47 @@
     for (const scope of serverScopeKeys(candidate, opts.context || {}))
       memory.scopes[scope.key] = applyServerEvent(
         memory.scopes[scope.key], event, opts.ms, now, quality);
+    return { memory: pruneServerMemory(memory, now),
+      recorded: true, reason: "ok" };
+  }
+  // One native-provider hunt outcome (v1.8.90 measurement). Pure:
+  // decays the bucket, then counts the hunt. It deliberately does
+  // NOT touch ok/fail/recent/streak/last — playback reputation and
+  // ranking must read exactly as before until the counters have
+  // earned a decision. huntStreams is a lower bound: embed links
+  // extract asynchronously and may land after the provider settles.
+  function applyHuntOutcome(st, outcome = {}, now = Date.now()) {
+    const s = decayServerStats(st, now);
+    s.hunts = (s.hunts || 0) + 1;
+    if (outcome.responded) s.huntResponded = (s.huntResponded || 0) + 1;
+    if (outcome.matched) s.huntMatched = (s.huntMatched || 0) + 1;
+    if (outcome.anyLinks) s.huntLinks = (s.huntLinks || 0) + 1;
+    if (outcome.found) s.huntStreams = (s.huntStreams || 0) + 1;
+    s.lastHuntAt = now;
+    // Stamp the decay clock: a hunt-only bucket has last=0, and
+    // without this its counters would never decay.
+    s.decayedAt = now;
+    return s;
+  }
+  // Record one hunt into the provider's label-only server bucket
+  // (canonicalServerLabel(name) + "|", no host known yet). Guards:
+  // a provider that was never queried, an abandoned run, or an
+  // offline no-response says nothing about the source, so none of
+  // them count. Servers only — no scoped buckets.
+  function recordHuntMemory(mem, name, outcome = {}, opts = {}) {
+    const now = opts.now ?? Date.now();
+    const base = migrateServerMemory(mem, now);
+    if (!name || !outcome.queried)
+      return { memory: base, recorded: false, reason: "not-queried" };
+    if (outcome.abandoned)
+      return { memory: base, recorded: false, reason: "abandoned" };
+    if (opts.online === false && !outcome.responded)
+      return { memory: base, recorded: false, reason: "offline" };
+    const memory = { ...base, servers: { ...base.servers },
+      scopes: { ...base.scopes }, updatedAt: now };
+    const key = canonicalServerLabel(name) + "|";
+    memory.servers[key] = applyHuntOutcome(memory.servers[key],
+      outcome, now);
     return { memory: pruneServerMemory(memory, now),
       recorded: true, reason: "ok" };
   }
@@ -3507,7 +3588,7 @@
   }
   function serverMemoryDiagnostics(mem, ctx = {}, now = Date.now()) {
     const memory = migrateServerMemory(mem, now);
-    let ok = 0, fail = 0; const tiers = {};
+    let ok = 0, fail = 0; const tiers = {}; const hunts = {};
     for (const [key, st] of Object.entries(memory.servers)) {
       const s = decayServerStats(st, now);
       ok += s.ok + s.extractOk; fail += s.fail + s.extractFail;
@@ -3515,9 +3596,22 @@
       const rel = serverReliability(memory,
         { source: label, url: host ? "https://" + host : "" }, ctx, now);
       tiers[rel.tier] = (tiers[rel.tier] || 0) + 1;
+      // Hunt measurement per label (decayed counts, rounded for
+      // reading): the denominator verified/ranking decisions lacked.
+      if ((s.hunts || 0) > 0) {
+        const h = hunts[label] || (hunts[label] = { hunts: 0,
+          responded: 0, matched: 0, links: 0, streams: 0, lastHuntAt: 0 });
+        h.hunts += s.hunts; h.responded += s.huntResponded || 0;
+        h.matched += s.huntMatched || 0; h.links += s.huntLinks || 0;
+        h.streams += s.huntStreams || 0;
+        h.lastHuntAt = Math.max(h.lastHuntAt, s.lastHuntAt || 0);
+      }
     }
+    for (const h of Object.values(hunts))
+      for (const k of ["hunts", "responded", "matched", "links", "streams"])
+        h[k] = Math.round(h[k] * 100) / 100;
     return { servers: Object.keys(memory.servers).length,
-      scopes: Object.keys(memory.scopes).length, tiers,
+      scopes: Object.keys(memory.scopes).length, tiers, hunts,
       historicalSuccessRate: ok + fail > 0 ? ok / (ok + fail) : null };
   }
 
@@ -4066,6 +4160,46 @@
   // caller's domain recovery for this plugin.
   const EXTENSION_COMPAT_CLASSES = ["native-verified", "native-adapter",
     "pc-engine", "guessed-domain", "unsupported", "marked-down", "meta"];
+  // His 2026-12-18 order «ميرشحش انمي عرب طز فيه»: Anime3rb/Anim3rb
+  // is never a playback/download candidate again, however it arrives
+  // (curated table, repository plugin, addon, cache, remembered
+  // source, or a vid3rb embed handed over by another provider).
+  // Identity is name/host only; a work title mentioning it is not a
+  // source and never triggers this.
+  const EXCLUDED_SOURCE_NAMES = new Set(["anim3rb", "anime3rb", "vid3rb"]);
+  const EXCLUDED_SOURCE_HOSTS = ["anime3rb.com", "vid3rb.com"];
+  function excludedPlaybackSource(x, ctx = {}) {
+    if (!x || typeof x !== "object") return false;
+    const nameHit = (v) => {
+      const raw = String(v || "").toLowerCase();
+      if (/(^|[^a-z0-9])(anim3rb|anime3rb|vid3rb)([^a-z0-9]|$)/.test(raw))
+        return true;
+      const compact = raw.replace(/[أإآ]/g, "ا")
+        .replace(/[^a-z0-9\u0600-\u06FF]+/g, "")
+        .replace(/(provider|plugin)$/, "");
+      return EXCLUDED_SOURCE_NAMES.has(compact)
+        || compact.includes("عربانمي") || compact.includes("انميعرب");
+    };
+    if ([x.internalName, x.name, x.source, x.label, x.provider]
+        .some(nameHit)) return true;
+    const hostHit = (v) => {
+      const raw = String(v || "").trim().toLowerCase();
+      if (!raw) return false;
+      let host = raw.replace(/^www\./, "");
+      try { host = new URL(raw).hostname.replace(/^www\./, ""); }
+      catch { host = host.split(/[/?#]/)[0].split("@").pop().split(":")[0]; }
+      if (EXCLUDED_SOURCE_HOSTS.some((h) => host === h
+          || host.endsWith("." + h))) return true;
+      // Proxy URLs carry the origin in a query value.
+      try {
+        for (const val of new URL(raw).searchParams.values())
+          if (hostHit(val)) return true;
+      } catch { /* not a URL */ }
+      return false;
+    };
+    return [x.domain, x.baseUrl, x.url, x.rawUrl, x.referer, ctx.domain]
+      .some(hostHit);
+  }
   function classifyExtension(pl, ctx = {}) {
     const name = String(pl?.internalName || "");
     const inSet = (v) => !!v && (typeof v.has === "function"
@@ -4076,6 +4210,8 @@
       // Plugin code is never executed on desktop, in any class.
       codeExecutable: false, requiresJvm: false,
       searchPath: "none", playablePath: false };
+    if (excludedPlaybackSource(pl, ctx))
+      return { ...base, compatClass: "unsupported", excluded: true };
     if (name === "MegaProvider")
       return { ...base, compatClass: "meta", searchPath: "meta" };
     if (pl?.status != null && +pl.status === 0)
@@ -4713,6 +4849,7 @@
       return byQuality.get(q);
     };
     (input.candidates || []).forEach((c, idx) => {
+      if (c?.failureCategory) return; // judged failed: never offered
       const q = Number(c?.verifiedQuality) || Number(c?.qualityNum)
         || parseInt(c?.quality, 10) || 0;
       const opt = ensure(q);
@@ -5017,7 +5154,13 @@
   // never be nagged with onboarding after an update.
   function shouldShowWelcome(input) {
     const o = input || {};
-    return !o.hadSettings && !o.onboarded;
+    if (o.onboarded) return false;
+    // A blob that explicitly carries onboarded:false means the
+    // welcome was shown but never completed (language picked, or
+    // Google sign-in cancelled) — show it again. A blob without
+    // the key is a pre-welcome existing user: never nag them.
+    if (o.onboardedKnown) return true;
+    return !o.hadSettings;
   }
   // Runtime in the UI language: Arabic users saw raw "24 min"
   // inside an otherwise Arabic meta line (UI report 2026-12-16).
@@ -6224,7 +6367,7 @@
     // reserves before it stops taking new discovery.
     reserveMs: 1500 };
   function startDeadlinePlan({ elapsedMs = 0, stage = "click", haveStream = false,
-    remainingCandidates = 0, targetMs, ceilingMs, reserveMs } = {}) {
+    remainingCandidates = 0, stalledMs = 0, targetMs, ceilingMs, reserveMs } = {}) {
     const target = Number(targetMs) || START_DEADLINE.targetMs;
     const ceiling = Number(ceilingMs) || START_DEADLINE.ceilingMs;
     const reserve = Number.isFinite(reserveMs) ? Number(reserveMs) : START_DEADLINE.reserveMs;
@@ -6243,7 +6386,12 @@
         budgetMs: 0, overTarget };
       if (haveStream) return { action: "commit-now", why: "ceiling-reached",
         budgetMs: 0, overTarget };
-      if (remainingCandidates > 0) return { action: "continue",
+      // v1.8.85 (D2): a hunt that is still ANSWERING keeps a little more
+      // time; one that has gone quiet does not. `stalledMs` is the age of
+      // the last real sign of progress, so a stuck provider cannot hold the
+      // shell past the ceiling.
+      const stalled = Number(stalledMs) || 0;
+      if (remainingCandidates > 0 && stalled < 4000) return { action: "continue",
         why: "over-ceiling-but-hunting", budgetMs: 0, overTarget: true };
       return { action: "give-up", why: "ceiling-reached", budgetMs: 0, overTarget };
     }
@@ -6296,6 +6444,17 @@
         if (decision.action === "commit-now" && liveNow.length) {
           onEvent({ action: "commit-now", live: liveNow.length, at: now() });
           finish(liveNow);
+          return;
+        }
+        // v1.8.85 (D2): give-up was never acted on. The plan could decide
+        // it and the race kept waiting for the hunt promise, so the real
+        // ceiling was the hunt cap (12-20s) while the shell said ten. A
+        // give-up ends the WAIT with nothing, and the hunt is left running:
+        // it fills the cache behind the fail state, so the retry is fast.
+        if (decision.action === "give-up") {
+          onEvent({ action: "give-up", why: decision.why,
+            live: liveNow.length, at: now() });
+          finish([]);
           return;
         }
         onEvent({ action: decision.action, live: liveNow.length, at: now() });
@@ -6655,7 +6814,8 @@
     viewportPrefetchPlan, laneReleaseMs, summarizeTtffSamples,
     SERVER_MEMORY_VERSION, decayServerStats, migrateServerMemory,
     pruneServerMemory, streamProtocol, serverScopeKeys,
-    classifyPlaybackFailure, recordServerMemory, serverReliability,
+    classifyPlaybackFailure, recordServerMemory, applyHuntOutcome,
+    recordHuntMemory, serverReliability,
     providerReliability, planServerTiers, serverMemoryDiagnostics,
     arabicTokens, arabicTitleMatches, arabicQueryVariants,
     formatLabel, playerFullscreenPlan,
@@ -6670,7 +6830,7 @@
     createDedupedTaskPool, PLAYBACK_METRICS_VERSION,
     sanitizePlaybackMetrics, recordPlaybackMetric,
     summarizePlaybackMetrics,
-    EXTENSION_COMPAT_CLASSES, classifyExtension,
+    EXTENSION_COMPAT_CLASSES, classifyExtension, excludedPlaybackSource,
     extensionCompatibilitySummary,
     PLUGIN_HOST_REJECT, pluginHostRejected, pluginNameRatio,
     PLUGIN_WIN_THRESHOLD, recordPluginWin, isPromotedSpec,

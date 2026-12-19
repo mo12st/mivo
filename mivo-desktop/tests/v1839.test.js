@@ -32,12 +32,12 @@ const byInternal = new Map(jsProviders.map((x) => [x.internalName, x]));
 const NEW_ARABIC = ["Akwam", "Egydead", "TukTukcima", "CimaClub"];
 const NEW_ANIME = ["Witanime", "Animerco", "Animewitcher"];
 
-test("JS and Rust provider tables stay in sync at 27", () => {
-  assert.equal(jsProviders.length, 27);
-  assert.equal(rustInternals.length, 27);
+test("JS and Rust provider tables stay in sync at 26", () => {
+  assert.equal(jsProviders.length, 26);
+  assert.equal(rustInternals.length, 26);
   assert.deepEqual([...rustInternals].sort(),
     jsProviders.map((x) => x.internalName).sort());
-  assert.ok(lib.includes("assert_eq!(PROVIDERS.len(), 27);"));
+  assert.ok(lib.includes("assert_eq!(PROVIDERS.len(), 26);"));
 });
 
 test("new Arabic sources are native, Arabic, honestly unverified", () => {
@@ -58,7 +58,7 @@ test("new Arabic sources are native, Arabic, honestly unverified", () => {
   assert.equal(byInternal.get("Faselhd").priority, 2);
 });
 
-test("new Arabic-anime sources are anime-only behind Anim3rb", () => {
+test("new Arabic-anime sources are anime-only, Anim3rb excluded", () => {
   for (const name of NEW_ANIME) {
     const p = byInternal.get(name);
     assert.ok(p, `${name} missing from NATIVE_PROVIDERS`);
@@ -68,7 +68,7 @@ test("new Arabic-anime sources are anime-only behind Anim3rb", () => {
   }
   const ranks = NEW_ANIME.map((n) => byInternal.get(n).animePriority);
   assert.deepEqual(ranks, [8, 9, 10]);
-  assert.equal(byInternal.get("Anim3rb").animePriority, 1);
+  assert.equal(byInternal.has("Anim3rb"), false);
   assert.ok(Math.min(...ranks) > byInternal.get("Anime4up").animePriority);
 });
 
@@ -107,11 +107,11 @@ test("repository copies dedupe against the native table", () => {
 });
 
 test("version is 1.8.64 everywhere", () => {
-  assert.strictEqual(JSON.parse(read("package.json")).version, "1.8.87");
-  assert.ok(read("src-tauri/Cargo.toml").includes('version = "1.8.87"'));
+  assert.strictEqual(JSON.parse(read("package.json")).version, "1.8.93");
+  assert.ok(read("src-tauri/Cargo.toml").includes('version = "1.8.93"'));
   assert.strictEqual(
-    JSON.parse(read("src-tauri/tauri.conf.json")).version, "1.8.87");
+    JSON.parse(read("src-tauri/tauri.conf.json")).version, "1.8.93");
   assert.ok(read("src-tauri/Cargo.lock").includes(
-    'name = "mivo-desktop"\nversion = "1.8.87"'));
+    'name = "mivo-desktop"\nversion = "1.8.93"'));
   assert.ok(read("package.json").includes("tests/*.test.js"));
 });

@@ -252,7 +252,8 @@
       cleanlinessOf, currentIdx = -1) {
     let best = -1, bestRank = -1;
     (candidates || []).forEach((c, i) => {
-      if (i === currentIdx || audioKindOf(c) !== kind) return;
+      if (i === currentIdx || c?.failureCategory
+          || audioKindOf(c) !== kind) return;
       const clean = cleanlinessOf(c);
       if (kind !== "original" && clean === "dirty") return;
       const rank = clean === "clean" ? 2 : clean === "dirty" ? 0 : 1;
@@ -276,7 +277,7 @@
     const kind = audioKindOf(cur);
     let best = -1;
     (candidates || []).forEach((c, i) => {
-      if (best >= 0 || i === currentIdx) return;
+      if (best >= 0 || i === currentIdx || c?.failureCategory) return;
       if (audioKindOf(c) === kind && cleanlinessOf(c) === "clean")
         best = i;
     });

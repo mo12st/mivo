@@ -46,8 +46,11 @@ test("a pinned quality starts on its level instead of switching to it", () => {
   const fn = main.slice(i - 1200, i + 300);
   assert.match(fn, /const started = Number\(opts\.timing\?\.firstFragBytes\) > 0/);
   assert.match(fn, /if \(started\) hls\.currentLevel = best;/);
-  assert.doesNotMatch(fn, /else hls\.startLevel = best;/); // v1.8.87 pin is a ceiling
-  assert.match(main, /hls\.startLevel = plan\.start;/);
+  assert.doesNotMatch(fn, /else hls\.startLevel = best;/); // v1.8.88 pin is a ceiling
+  // v1.8.88: with no measurement the pin IS the start (a seed is a guess,
+  // the pin is the user's instruction); a measured line still starts where
+  // it pays and climbs to the pin.
+  assert.match(main, /hls\.startLevel = knownBw > 0 \? plan\.start : best;/);
   assert.match(fn, /mode=\$\{started \? "switch" : "start"\}/);
 });
 

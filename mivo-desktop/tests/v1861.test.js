@@ -142,7 +142,7 @@ test("the preparation probe measures a direct file's length before judging it", 
 });
 
 test("a trailer is filtered out of every candidate pool", () => {
-  assert.match(main, /const sources = \(list \|\| \[\]\)\.filter\(\(c\) => !\(ORCH\?\.trailerEvidence/);
+  assert.match(main, /excludedPlaybackSource\(c\)[\s\S]{0,120}trailerEvidence/);
   assert.match(main, /if \(!contentFilterOn\(\)\) return sources;/);
 });
 

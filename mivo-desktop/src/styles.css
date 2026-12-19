@@ -1993,7 +1993,7 @@ h1.title-fx{background:linear-gradient(180deg,var(--text) 52%,color-mix(in srgb,
 /* v1.8.26 item 7: deliberate soft hero when only a portrait
    poster exists (no backdrop): blur/scale/darken, no extra bytes.
    Spoiler blur exemption is the other deliberate filter. */
-.art.soft-hero img{filter:blur(18px) brightness(.72);transform:scale(1.12)}
+.art.soft-hero img{filter:blur(18px) brightness(.72)!important;transform:scale(1.12)}
 /* v1.8.59: one media slot per card. The poster fills it; on hover the
    muted trailer takes that same box, cover-cropped to the card, and
    the poster is hidden underneath instead of showing around it. */
@@ -2353,3 +2353,165 @@ h1.title-fx{background:linear-gradient(180deg,var(--text) 52%,color-mix(in srgb,
   .spot-hero .sc{padding-top:84px;padding-bottom:88px}
   .dmain{margin-top:-170px}
 }
+
+/* ---- v1.8.90 purpose + PS5-feel pass ----
+   Every element earns its place; motion is transform/opacity
+   only and bound to --t (the animation-speed setting), reduced
+   motion still kills it all. No blur/glass added — the two
+   deliberate filters (spoiler, soft hero) stay the only ones. */
+
+/* P0: Play reads in every theme. Ivory fill = var(--text), so the
+   label must be var(--bg): on Paper & Ink the old fixed #141416
+   sat on near-black ink and vanished. */
+.spot-hero .acts .btn.p,.dinfo .acts .btn.p{background:var(--text);color:var(--bg)}
+.spot-hero .acts .btn.p:hover,.dinfo .acts .btn.p:hover{
+  background:color-mix(in srgb,var(--text) 88%,var(--bg));color:var(--bg)}
+
+/* P0: the low-power reset (*{box-shadow:none!important}) also
+   killed Concept C's inset-shadow signals — they ARE the design
+   (red rule, not red fill). Restore exactly those, keep heavy
+   drop shadows off. Soft-hero blur joins spoiler blur as the
+   second deliberate filter. */
+#side .ni.on{box-shadow:inset 0 -2px 0 var(--red)!important}
+.chip.on{box-shadow:inset 0 -2px 0 var(--red)!important}
+.spot-thumb.on{box-shadow:inset 0 2px 0 var(--red)!important}
+.prof-top .av{box-shadow:0 0 0 2px color-mix(in srgb,var(--red) 55%,transparent)!important}
+.prof-top.on .av,.prof-side.on .av{box-shadow:0 0 0 2px var(--red)!important}
+.er.cur{box-shadow:inset 2px 0 0 var(--red)!important}
+[dir=rtl] .er.cur{box-shadow:inset -2px 0 0 var(--red)!important}
+.snav button.on{box-shadow:inset 2px 0 0 var(--red)!important}
+[dir=rtl] .snav button.on{box-shadow:inset -2px 0 0 var(--red)!important}
+.rail:hover .rh h2,.rail:focus-within .rh h2{box-shadow:0 0 0 8px var(--bg)!important}
+
+/* P0: offline bar sits below the floating top bar, never under it */
+#offline-bar{position:absolute;top:72px;inset-inline:0;z-index:35}
+
+/* P0: nav pill never grows over search/brand. At <=1240px the
+   hover label expansion is off (active label only, tooltip still
+   names the rest); compact navigation is icon-only at any width,
+   which is what its setting promises. */
+@media(max-width:1240px){
+  #side .ni:hover,#side .ni:focus-visible{width:40px;padding-inline:0}
+  #side .ni:hover .lbl,#side .ni:focus-visible .lbl{display:none}
+  #side .ni.on{width:auto;padding-inline:15px}
+  #side .ni.on .lbl{display:inline}
+  .collapsed #side .ni.on{width:40px;padding-inline:0}
+  .collapsed #side .ni.on .lbl{display:none}
+}
+.collapsed #side .ni:hover,.collapsed #side .ni:focus-visible{width:40px;padding-inline:0}
+.collapsed #side .ni:hover .lbl,.collapsed #side .ni:focus-visible .lbl{display:none}
+
+/* P1: no empty 64px catalogue strip when thumbs hide (<=1100px):
+   the plate and copy take the full hero height. */
+@media(max-width:1100px){
+  .spot-hero .slide .spot-img{bottom:0}
+  .spot-hero .shade{bottom:0}
+  .spot-hero .sc{padding-bottom:64px}
+  .spot-count{bottom:24px}
+}
+/* P1: hero numbering once — the 01/05 counter. Thumb index
+   numbers go; the "#n today" badge is removed in markup. */
+.spot-thumb-t::before{display:none}
+
+/* P1: top chrome follows the theme (was fixed near-black, wrong
+   over Paper & Ink). Solid-on-scroll already used var(--bg). */
+#top{background:linear-gradient(180deg,color-mix(in srgb,var(--bg) 55%,transparent),transparent)}
+#top .sbar{background:color-mix(in srgb,var(--bg2) 72%,transparent)}
+#top .sbar:hover,#top .sbar:focus-within{background:color-mix(in srgb,var(--bg2) 88%,transparent)}
+
+/* P2: Arabic headings keep their joins — Latin tracking cuts them */
+[dir=rtl] h1,[dir=rtl] h2,[dir=rtl] h3,[dir=rtl] h4,
+[dir=rtl] .sc h1,[dir=rtl] .dinfo h1,[dir=rtl] .ph h1,[dir=rtl] .rh h2{letter-spacing:0}
+
+/* Ambient tint (PS5 layer): two stacked washes behind the content
+   crossfade opacity only. Colour comes from the focused work's
+   designed placeholder palette (phGrad) — zero decode, no CORS;
+   it is an approximation of the artwork, not a sampled colour. */
+#amb-a,#amb-b{position:absolute;inset:0;z-index:0;pointer-events:none;
+  opacity:0;transition:opacity calc(var(--t)*3) var(--ease);
+  background:radial-gradient(120% 72% at 50% 0%,
+    color-mix(in srgb,var(--amb,transparent) 58%,transparent),transparent 66%)}
+#amb-a.on,#amb-b.on{opacity:.16}
+#view{position:relative;z-index:1}
+
+/* Directional page transitions, only on a real view change
+   (.nav-anim is added by render() then, never on repaint), and
+   every duration follows --t instead of a hardcoded value. */
+.vin{animation:none}
+body[data-nav="fwd"] .vin.nav-anim{animation:vin-fwd calc(var(--t)*1.4) var(--ease)}
+body[data-nav="back"] .vin.nav-anim{animation:vin-back calc(var(--t)*1.4) var(--ease)}
+[dir=rtl] body[data-nav="fwd"] .vin.nav-anim{animation-name:vin-back}
+[dir=rtl] body[data-nav="back"] .vin.nav-anim{animation-name:vin-fwd}
+@keyframes vin-fwd{from{opacity:0;transform:translateX(14px)}to{opacity:1;transform:none}}
+@keyframes vin-back{from{opacity:0;transform:translateX(-14px)}to{opacity:1;transform:none}}
+.mc{transition:transform calc(var(--t)*1.25) var(--ease)}
+.slide{transition:opacity calc(var(--t)*1.75) ease,visibility calc(var(--t)*1.75)}
+.modal,.ctx,.pmenu,.sugg{animation:pop calc(var(--t)*.9) var(--ease)}
+.scrim,.trl{animation:fade calc(var(--t)*.8) ease}
+.toast{animation:rise var(--t) var(--ease)}
+.pl.show{animation:fade var(--t) ease}
+.art img{transition:opacity var(--t) ease}
+
+/* Focus feel: keyboard focus answers instantly (no hover delay),
+   every focusable card family scales a touch, rail edges grow
+   inward, first cards stagger in on a page change. */
+.mc:focus-visible{transition-delay:0s}
+.tc,.rel-card{transition:transform var(--t) var(--ease)}
+.tc:focus-visible,.rel-card:focus-visible{transform:scale(1.03)}
+.er:focus-visible{transform:scale(1.015)}
+.car .mc:first-child{transform-origin:left center}
+.car .mc:last-child{transform-origin:right center}
+[dir=rtl] .car .mc:first-child{transform-origin:right center}
+[dir=rtl] .car .mc:last-child{transform-origin:left center}
+.vin.nav-anim .car .mc:nth-child(-n+4){animation:card-in calc(var(--t)*1.6) var(--ease) backwards}
+.vin.nav-anim .car .mc:nth-child(2){animation-delay:40ms}
+.vin.nav-anim .car .mc:nth-child(3){animation-delay:80ms}
+.vin.nav-anim .car .mc:nth-child(4){animation-delay:120ms}
+@keyframes card-in{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:none}}
+
+/* Pressed feedback: one calm scale, transform only */
+.btn:active,.chip:active,.ni:active,.ib:active,.pib:active,
+.spot-thumb:active,.car-arrow:active{transform:scale(.97)}
+
+/* Smooth animation layer (v1.8.91, Mostafa: «الانمشينز السلسه»):
+   transform/opacity only, 150-350ms ease-out via --t (animation
+   speed setting) and .reduce kill-switch above. No blur/glass,
+   no layout properties animated, will-change only on hover. */
+.car{scroll-behavior:smooth}
+.mc:hover .poster,.mc:focus-visible .poster{transform:translateY(-4px) scale(1.03)}
+.poster{transition:transform calc(var(--t)*1.3) var(--ease),box-shadow calc(var(--t)*1.3) var(--ease)}
+.mc:hover{will-change:transform}
+#amb-a,#amb-b{transition:opacity calc(var(--t)*2.2) ease}
+.slide .sc>*{animation:rise calc(var(--t)*1.6) var(--ease) backwards}
+.slide .sc>*:nth-child(2){animation-delay:50ms}
+.slide .sc>*:nth-child(3){animation-delay:100ms}
+.slide .sc>*:nth-child(4){animation-delay:150ms}
+.modal{animation:pop calc(var(--t)*1.2) var(--ease)}
+.ctx,.pmenu,#prof-menu{animation:pop calc(var(--t)*.9) var(--ease);transform-origin:top center}
+.er{animation:card-in calc(var(--t)*1.4) var(--ease) backwards}
+.er:nth-child(2){animation-delay:35ms}.er:nth-child(3){animation-delay:70ms}
+.er:nth-child(4){animation-delay:105ms}.er:nth-child(5){animation-delay:140ms}
+.er:nth-child(6){animation-delay:175ms}
+.toast{animation:toast-in calc(var(--t)*1.3) var(--ease)}
+@keyframes toast-in{from{opacity:0;transform:translateY(12px) scale(.97)}to{opacity:1;transform:none}}
+.sk{animation:sh 1.5s ease-in-out infinite}
+.pl .ctl,.pl .top{transition:opacity calc(var(--t)*1.4) ease}
+.tg::after{transition:transform calc(var(--t)*1.1) var(--ease)}
+.tg.on::after{inset-inline-start:3px;transform:translateX(18px)}
+[dir=rtl] .tg.on::after{transform:translateX(-18px)}
+.bar i,.ext-bar i{transition:width calc(var(--t)*2.4) var(--ease)}
+.prog i,.pbar i{transition:width calc(var(--t)*1.8) var(--ease)}
+.chip,.seg button,.tabs button,.ni,.ib{transition:background var(--t) ease,color var(--t) ease,transform var(--t) var(--ease)}
+.btn{transition:background var(--t) ease,transform var(--t) var(--ease),opacity var(--t) ease}
+@media (prefers-reduced-motion:reduce){
+  *,*::before,*::after{animation-duration:.001ms!important;transition-duration:.001ms!important;scroll-behavior:auto!important}
+}
+
+/* First-run welcome, PS5-like staged reveal (v1.8.91) */
+.welcome{align-items:center;text-align:center;margin-inline:auto}
+.welcome-gem{display:flex;flex-direction:column;align-items:center;gap:8px}
+.welcome-gem img{width:84px;height:84px;animation:gem-in calc(var(--t)*2.6) var(--ease) backwards}
+.welcome-gem .wordmark{font-size:22px;letter-spacing:.34em;font-weight:800}
+@keyframes gem-in{from{opacity:0;transform:scale(.7) translateY(14px)}to{opacity:1;transform:none}}
+.wst{animation:rise calc(var(--t)*1.8) var(--ease) backwards;animation-delay:var(--d,0ms)}
+.welcome-langs,.welcome-acts{width:100%}

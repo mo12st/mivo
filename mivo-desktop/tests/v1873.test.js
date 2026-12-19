@@ -15,6 +15,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 const main = fs.readFileSync(path.join(__dirname, "..", "src", "main.js"), "utf8")
   .replace(/\r\n/g, "\n");
+const ORCH = require("../src/orchestrator.js");
 
 const START = "if (!playCtx.lastResortOffers) playCtx.lastResortOffers = new Map();";
 const END = "if (offered.has(provKey) && playCtx.lastResortFailed === provKey) {";
@@ -30,6 +31,7 @@ const guard = () => {
   const src = main.slice(a, b);
   return new Function("playCtx", "provKey", "offered", "logEvent",
     "LAST_RESORT_OFFER_LIVE_MS", "LAST_RESORT_OFFER_WINDOW_MS",
+    "ORCH", "stamped",
     `${src}\nreturn "offered";`);
 };
 
@@ -40,7 +42,8 @@ const run = (prev, now = Date.now()) => {
   // lastResortOfferedFor(workKey(...)) and that survives a rebuilt ctx
   const offered = new Set(["TopCinema"]);
   const fn = guard();
-  const out = fn(playCtx, "TopCinema", offered, (l) => lines.push(l), 8000, 5000);
+  const out = fn(playCtx, "TopCinema", offered, (l) => lines.push(l), 8000, 5000,
+    ORCH, { url: "https://cdn.example/v/a.mp4", source: "TopCinema" });
   return { out, playCtx, offered, lines, now };
 };
 
@@ -88,8 +91,8 @@ test("an old offer outside the window is not a loop at all", () => {
 test("no previous offer at all is a plain offer", () => {
   const lines = [];
   const playCtx = { lastResortOffers: new Map() };
-  assert.equal(guard()(playCtx, "MyCima", (l) => lines.push(l), 8000, 5000),
-    "offered");
+  assert.equal(guard()(playCtx, "MyCima", new Set(), (l) => lines.push(l),
+    8000, 5000, ORCH, { url: "https://cdn.example/v/b.mp4" }), "offered");
   assert.equal(playCtx.lastResortFailed, undefined);
   assert.equal(lines.length, 0);
 });
@@ -106,7 +109,7 @@ test("the duplicate path returns before anything can terminate the work", () => 
 });
 
 test("an offer is recorded live and settled by every ending", () => {
-  assert.match(main, /lastResortOffers\.set\(provKey, \{ at: Date\.now\(\), live: true \}\)/);
+  assert.match(main, /lastResortOffers\.set\(provKey, \{ at: Date\.now\(\), live: true,/);
   // the probe gate rejection
   const gate = main.slice(main.indexOf("play-last-resort-spent"), main.indexOf("play-last-resort-spent") + 400);
   assert.ok(gate.length > 0);

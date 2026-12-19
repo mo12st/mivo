@@ -27,7 +27,7 @@
   // policy; the GROUP is the fact.
   const ARABIC_PROVIDERS = [
     // language: "ar" in the provider table
-    "anim3rb", "topcinema", "egibest", "aradrama", "lodynet",
+    "topcinema", "egibest", "aradrama", "lodynet",
     "conanaraby", "aflaam", "stardima", "anime4up", "faselhd",
     "wecima", "mycimaprovider", "shahid4u", "cimalight", "cinemana",
     "akwam", "egydead", "tuktukcima", "cimaclub", "witanime",

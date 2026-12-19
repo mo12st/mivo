@@ -2420,3 +2420,44 @@ the forwarded spec was NOT applied: Mostafa explicitly dropped
 that condition («مش شرط اربع مصادر»), and his log shows only
 TopCinema returning streams on his network, so removing the Arabic
 providers would remove playback itself.
+
+## Source log repair (v1.8.88)
+
+From Mostafa's 2026-12-18 18:46Z log (anilist:195516 1x1): the
+Anime3rb candidate was judged invalid-response in prep, re-offered
+as last-resort, probe-rejected, then the fresh hunt returned the
+same stream re-signed, counted it new=1, and the loop guard
+declared the work terminal while the hunt tail was still answering
+(Anim3rb found a stream two seconds later; the rest of the anime
+providers were pages with no extractable links, and only Lodynet
+returned a stream, after 18s, on a later episode). Fixes:
+fresh-hunt/waiter novelty is by source identity, not raw URL, so a
+re-signed judged stream is not fresh; nothing-new waits once for
+the hunt tail before terminal; a repeat last-resort offer carrying
+a different stream identity is probed on its own merits, not
+treated as the loop; failure-stamped candidates are evicted from
+and never written to the persisted candidate cache, so the invalid
+stream stops replaying every session; hunt-provider linksMs now
+records the first page answer even when extraction found no links.
+The provider-table-drift line is NOT fixed here: coordination
+(2026-12-18) gives the verified flag to the engine in the parallel
+stack, which is the canonical drift fix; this line keeps the
+1.8.87 JS booleans untouched so the two do not fight. Same
+evening, his order «ميرشحش انمي عرب طز فيه» removed
+Anime3rb/Anim3rb from candidacy entirely: absent from both
+provider tables (26 now), its Livewire search and Vid3rb extractor
+deleted, and a name/host exclusion gate in JS
+(ORCH.excludedPlaybackSource: visibleCandidates, isPlayable,
+engineExtensions, classifyExtension) and Rust
+(excluded_source_name/url/stream on provider search/links,
+extract_stream, generic_links results and download sources)
+closes the repository-plugin, addon, cache/remembered replay and
+vid3rb-embed routes. Cached copies are filtered on read and never
+persisted again; the re-3arabi repository stays seeded last for
+its other plugins, with no Arab-Anime-first scheduling.
+Honest limits: why the Anime3rb/vid3rb stream answers
+invalid-response, and why HiAnime/GogoAnime/Reanime/AnimeGG/
+WitAnime/Animerco pages yield no extractable links on his network,
+are not proven from here (anime3rb.com is unreachable from the
+sandbox); the next log's hunt-provider lines plus a ttff line are
+the evidence. No source is claimed fixed or clean from this batch.

@@ -545,7 +545,7 @@ const SETTINGS_DEFAULTS = { version: 1, lang: "en", startup: "home", collapsed: 
   theme: "obsidian", themeCustom: "", themeRadius: "theme",
   themeFont: "theme", themeScale: 100, themeAnim: "theme",
   themeBg: "theme", themeContrast: "theme", density: "comfortable", reducedMotion: "auto", gpuAccel: false,
-  spotlightRotate: true, episodeOpenMode: "cinematic",
+  spotlightRotate: true, uiSounds: true, episodeOpenMode: "cinematic",
   quality: "auto", dubLang: "original", subLang: "ar",
   autoplayNext: true, skipIntro: true, playbackRate: 1, audio8d: false,
   audio8dIntensity: 70, defaultVolume: 100, rememberVolume: true,
@@ -563,11 +563,14 @@ const SETTINGS_DEFAULTS = { version: 1, lang: "en", startup: "home", collapsed: 
 // Captured before any save: an existing settings blob means an
 // existing user, who must never see first-run onboarding (v1.8.23).
 let hadSettingsRaw = false;
+let onboardedKnownRaw = false;
 const settings = (() => {
   const t0 = performance.now();
   try {
     const stored = localStorage.getItem("mivo-settings");
     hadSettingsRaw = !!stored && stored !== "{}";
+    try { onboardedKnownRaw = !!stored
+      && "onboarded" in JSON.parse(stored || "{}"); } catch { }
     const raw = stored || "{}";
     if (raw.length > 65536) return { ...SETTINGS_DEFAULTS };
     const out = { ...SETTINGS_DEFAULTS, ...JSON.parse(raw) };
@@ -686,8 +689,9 @@ function visibleCandidates(list) {
   // this title at all (ORCH.trailerEvidence). It never enters a pool,
   // a source sheet or a readiness count, so it can never be the last
   // candidate standing when Play has to fall back to something.
-  const sources = (list || []).filter((c) => !(ORCH?.trailerEvidence
-    ? ORCH.trailerEvidence(c) : false));
+  const sources = (list || []).filter((c) => !(ORCH?.excludedPlaybackSource
+    ? ORCH.excludedPlaybackSource(c) : false)
+    && !(ORCH?.trailerEvidence ? ORCH.trailerEvidence(c) : false));
   if (!contentFilterOn()) return sources;
   return sources.filter((c) => !(ORCH?.isAdultCandidate
     ? ORCH.isAdultCandidate(c) : isAdultItem(c)));
@@ -720,7 +724,7 @@ const CATALOG_VIEWS = ["discover", "movies", "tv", "anime", "animation"];
 
 let home = null, allItems = [], view = "home", currentItem = null, spIdx = 0, spTimer = null;
 let homeFailedRails = 0;
-let lastAnnouncedView = "", focusMainOnRender = false; // v1.8.23: failed home rails are visible + retryable, never silently skipped
+let lastAnnouncedView = "", focusMainOnRender = false, navDir = "fwd"; // v1.8.23: failed home rails are visible + retryable, never silently skipped
 let libTab = "overview", setSec = "general", selSeason = null, epDesc = false, gAdv = false;
 // Separate-season-pages mode: which season page is open. This is
 // presentation state only — the season still belongs to the same
@@ -1219,16 +1223,14 @@ const saveSources = (a) => localStorage.setItem("mivo-sources", JSON.stringify(a
 // re-audited live on 2026-12-16 with real title searches: Wecima,
 // FaselHD, EgyBest, Aflaam and MyCima returned Arabic results;
 // HiAnime, Reanime, GogoAnime and AnimeGG returned anime results.
-// Blocked/unverifiable sources (Anim3rb, TopCinema, Shahid4u,
+// Blocked/unverifiable sources (TopCinema, Shahid4u,
 // Cimalight, Cinemana, SuperStream from the audit network) are not
 // deleted — Egypt-network reality may differ — but they no longer
 // take the first hunt slots. Server memory can reorder further.
+// Anime3rb/Anim3rb is deliberately absent (his 2026-12-18 order:
+// «ميرشحش انمي عرب طز فيه»); ORCH.excludedPlaybackSource also closes
+// the repository-plugin, cache and vid3rb-embed routes back in.
 const NATIVE_PROVIDERS = [
-  // عرب أنمي first: the stable Arabic-anime source, tried before
-  // every other provider for anime (see provider scheduling in the
-  // hunt). Its repository (re-3arabi) is also seeded by default.
-  { internalName: "Anim3rb", name: "Anime3rb", language: "ar", verified: false, animeOnly: true, animePriority: 1, priority: 90,
-    description: "Arabic anime (عرب أنمي), native desktop provider." },
   { internalName: "TopCinema", name: "TopCinema", language: "ar", verified: false, priority: 70,
     description: "Arabic movies and series, native desktop provider." },
   { internalName: "Egibest", name: "EgyBest", language: "ar", verified: true, priority: 3,
@@ -1273,7 +1275,7 @@ const NATIVE_PROVIDERS = [
   // maintained provider definitions, 2026-12-17). They stay
   // verified:false — no live search/playback proof on his PC yet —
   // and rank behind the audited Wecima/FaselHD/EgyBest/Aflaam/
-  // MyCima and Anim3rb/HiAnime lines; server memory reorders from
+  // MyCima and HiAnime lines; server memory reorders from
   // real outcomes. Repository copies dedupe by internal name.
   { internalName: "Akwam", name: "Akwam", language: "ar", verified: false, priority: 8,
     description: "Arabic movies and series, native desktop provider." },
@@ -1463,6 +1465,11 @@ async function loadProviderSpecs() {
       x.engineBase = spec.base;
       x.engineMirrors = spec.mirrors || [];
       x.engineKind = spec.kind;
+      // v1.8.88: the flag stays declared, not adopted. The engine's table
+      // and this one disagree on four sources, neither value is measured,
+      // and adopting one would move 25 ranking points and a ready pill onto
+      // the strength of a literal boolean. The disagreement is logged until
+      // there is a measurement to decide it.
       if (!!spec.verified !== !!x.verified)
         drift.push(`${x.internalName} ui=${!!x.verified} engine=${!!spec.verified}`);
     }
@@ -1553,6 +1560,9 @@ function engineExtensions(item = null) {
   enabledRepos().forEach((repo, repoIdx) => { for (const pl of repo.plugins || []) {
     const name = pl.internalName;
     if (!name || name === "MegaProvider") continue;
+    if (ORCH?.excludedPlaybackSource
+        && ORCH.excludedPlaybackSource(pl,
+          { domain: domainForPlugin(pl).domain })) continue;
     if (native.has(canon(name)) || native.has(canon(pl.name))) continue;
     if (seen.has(canon(name))) continue;
     if (pl.status != null && +pl.status === 0) continue; // repo itself marks it DOWN
@@ -1564,15 +1574,12 @@ function engineExtensions(item = null) {
     out.push({ internalName: name, name: pl.name || name, language: lang || "en",
       iconUrl: pl.iconUrl, domain, guessed, repoIdx, status: pl.status,
       tvTypes: pl.tvTypes || pl.tv_types || undefined,
-      arabRepo: /re-3arabi|3rabi|عربي/i.test(`${repo.url || ""} ${repo.name || ""}`),
       animePlugin: /anime|أنمي|انمي/i.test(`${name} ${pl.name || ""}`) });
   } });
-  // Scheduling priority, not a filter: for anime the عرب أنمي
-  // repository's plugins go first, then other anime plugins, then
-  // dub-language / Arabic / English; for everything else anime
-  // plugins sink to the back instead of wasting early hunt slots.
-  const rank = (x) => (anime && x.arabRepo && x.animePlugin ? 0
-    : anime && x.animePlugin ? 1
+  // Scheduling priority, not a filter: for anime, anime plugins go
+  // first, then dub-language / Arabic / English; for everything
+  // else anime plugins sink to the back instead of wasting slots.
+  const rank = (x) => (anime && x.animePlugin ? 0
     : x.language === settings.dubLang ? 2
     : x.language === "ar" || x.language === "en" ? 3 : 4)
     + (!anime && x.animePlugin ? 10 : 0)
@@ -1702,24 +1709,23 @@ const scrubGoogle = (a) => ORCH?.scrubGoogleAccount ? ORCH.scrubGoogleAccount(a)
   : a ? { name: a.name, email: a.email, picture: a.picture, expiresAt: a.expiresAt } : null;
 const saveGoogleAccount = (a) => a ? localStorage.setItem("mivo-google", JSON.stringify(scrubGoogle(a))) : localStorage.removeItem("mivo-google");
 let megaRunning = false;
-// Starter plugin pack, seeded automatically in the background and
-// kept in this order: عرب أنمي FIRST (the stable Arabic-anime
-// repository), then Arabic cartoons and the big verified
-// English/French/German/Italian catalogues (plugin counts checked
-// live 2026-12-16: 46 + 12 + 94 + 5 + 7 + 25 + 15). Seeding trails
+// Starter plugin pack, seeded automatically in the background:
+// Arabic cartoons and the big verified English/French/German/
+// Italian catalogues, with re-3arabi last for its other plugins
+// (its Anime3rb entry is excluded from candidacy; see above).
+// Seeding trails
 // boot, never gates it, adds one repository at a time with yields
 // so the Core 2 Duo never stalls, retries next launch on failure,
 // and respects an explicit user removal of any of them.
 const STARTER_REPOS = [
-  "https://raw.githubusercontent.com/Abodabodd/re-3arabi/refs/heads/main/repo.json",
   "https://raw.githubusercontent.com/med1245/cartoonyrepo/builds/repo.json",
   "https://raw.githubusercontent.com/phisher98/cloudstream-extensions-phisher/refs/heads/builds/repo.json",
   "https://raw.githubusercontent.com/recloudstream/extensions/master/repo.json",
   "https://raw.githubusercontent.com/mouradchaouche/cloudstream-frenchrepo/main/repo.json",
   "https://raw.githubusercontent.com/Bnyro/GermanProviders/refs/heads/master/repo.json",
   "https://raw.githubusercontent.com/doGior/doGiorsHadEnough/refs/heads/builds/repo.json",
+  "https://raw.githubusercontent.com/Abodabodd/re-3arabi/refs/heads/main/repo.json",
 ];
-const DEFAULT_REPO_URL = STARTER_REPOS[0];
 let starterSeeding = false;
 async function seedStarterRepos() {
   if (!invoke || starterSeeding) return;
@@ -1737,8 +1743,7 @@ async function seedStarterRepos() {
           ? ORCH.mergeRepositoryRefresh(null, fetched) : fetched;
         const cur = reposList();
         if (cur.some((r) => normRepoUrl(r.url) === normRepoUrl(repo.url))) continue;
-        // عرب أنمي stays first; the rest append in pack order.
-        saveRepos(url === DEFAULT_REPO_URL ? [repo, ...cur] : [...cur, repo]);
+        saveRepos([...cur, repo]);
         logEvent(`starter repository seeded: ${repo.name} (${repo.plugins.length} extensions)`);
         if (view === "extensions") render();
       } catch { /* offline: retry next launch, hunt still has natives */ }
@@ -1895,7 +1900,7 @@ function renderSide() {
   // centred at the top, the active section expanded with its label.
   // Brand/back live top-start, search + profile top-end (renderTop).
   const item = ([k, i]) =>
-    `<button class="ni ${view === k ? "on" : ""}" data-a="nav" data-to="${k}" data-tip="${esc(t(k))}" title="${esc(t(k))}" aria-label="${esc(t(k))}"${view === k ? ' aria-current="page"' : ""}>${ic(i)}<span class="lbl">${t(k)}</span></button>`;
+    `<button class="ni ${view === k ? "on" : ""}" data-a="nav" data-to="${k}" data-tip="${esc(t(k))}" aria-label="${esc(t(k))}"${view === k ? ' aria-current="page"' : ""}>${ic(i)}<span class="lbl">${t(k)}</span></button>`;
   $("#side").innerHTML = `<nav class="nav" aria-label="Mivo">${NAV.map(item).join("")}</nav>`;
   $("#app").classList.toggle("collapsed", settings.collapsed);
   syncDlBadge();
@@ -1907,7 +1912,7 @@ function renderTop() {
     <div class="brand" aria-label="Mivo"><img class="brand-gem" src="logo-${accentKey()}.png" alt=""><span class="wordmark">MIVO</span></div>
     <button class="ib" data-a="back" aria-label="${t("back")}" title="${t("back")}" ${navStack.length ? "" : "disabled"}><span class="flip">${ic("chevL")}</span></button>
     <div class="sp" style="flex:1"></div>
-    <div class="sbar">${ic("search")}<input id="tsearch" placeholder="${esc(t("searchPh"))}" autocomplete="off" aria-label="${t("discover")}"><kbd>Ctrl K</kbd>
+    <div class="sbar">${ic("search")}<input id="tsearch" value="${esc(CATALOG_VIEWS.includes(view) ? D.q : "")}" placeholder="${esc(t("searchPh"))}" autocomplete="off" aria-label="${t("discover")}"><kbd>Ctrl K</kbd>
       <div class="suggest" id="tsuggest" hidden></div></div>
     <button class="ib" data-a="keys" aria-label="${t("shortcuts")}">${ic("keys")}</button>
     <button class="prof-top ${PROFILE_MENU.some(([k]) => k === view) ? "on" : ""}" data-a="prof" title="${esc(profName)}" aria-label="${esc(t("profile"))}" aria-haspopup="menu" aria-expanded="${profMenuOpen}">
@@ -1949,6 +1954,16 @@ function renderTop() {
     box.hidden = false;
   };
   inp.addEventListener("input", paintSuggest);
+  // On a catalogue page the top search IS the page search: typing
+  // filters live (debounced catalogue fetch), Escape clears. Off
+  // catalogue pages it stays suggestions + Enter, as before.
+  let liveQTimer = null;
+  inp.addEventListener("input", () => {
+    if (!CATALOG_VIEWS.includes(view)) return;
+    D.q = inp.value; paintResults();
+    clearTimeout(liveQTimer);
+    liveQTimer = setTimeout(() => { resetExplore(); loadMore(); }, 500);
+  });
   inp.addEventListener("focus", paintSuggest);
   inp.addEventListener("blur", () => setTimeout(() => { box.hidden = true; }, 180));
   inp.addEventListener("keydown", (e) => {
@@ -1959,7 +1974,13 @@ function renderTop() {
       rows.forEach((r, k) => r.classList.toggle("on", k === sugIdx));
       return;
     }
-    if (e.key === "Escape") { box.hidden = true; return; }
+    if (e.key === "Escape") {
+      box.hidden = true;
+      if (CATALOG_VIEWS.includes(view) && D.q) {
+        D.q = ""; inp.value = ""; resetExplore(); paintResults(); loadMore();
+      }
+      return;
+    }
     if (e.key === "Enter") {
       if (sugIdx >= 0 && rows[sugIdx]) { rows[sugIdx].click(); return; }
       box.hidden = true;
@@ -2581,6 +2602,9 @@ function toast(msg, icon = "check") {
       ? !ORCH.shouldShowToast(msg, lastToast, now)
       : msg === lastToast.msg && now - lastToast.at < 4000) return;
   lastToast = { msg, family, at: now };
+  uiCue(icon === "alert" ? "error"
+    : icon === "download" ? "downloadDone"
+    : icon === "bookmark" || icon === "heart" ? "place" : "success");
   logEvent("toast: " + msg);
   const el = document.createElement("div");
   el.className = "toast"; el.setAttribute("role", "status");
@@ -2605,6 +2629,7 @@ function toast(msg, icon = "check") {
 let modalReturnFocus = null;
 function modal(html, wide = false) {
   closeModal(true);
+  uiCue("open");
   modalReturnFocus = document.activeElement;
   const s = document.createElement("div");
   s.className = "scrim"; s.id = "modal";
@@ -2629,6 +2654,7 @@ function modal(html, wide = false) {
 }
 const closeModal = (keepFocus = false) => {
   const m = $("#modal"); if (!m) return;
+  if (!keepFocus) uiCue("close");
   m.remove();
   // Hand focus back to whatever opened the dialog (unless a new
   // modal is replacing this one, which sets its own target).
@@ -2661,6 +2687,99 @@ function shortcuts() {
 const reducedMotion = () => settings.reducedMotion === "on" ? true
   : settings.reducedMotion === "off" ? false
   : !!window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+// ---------- PS5 layer: ambient tint + interface sounds (v1.8.90) ----------
+// Ambient: the room takes the focused work's colour. Two stacked
+// washes crossfade opacity only; the colour is the work's designed
+// placeholder palette (phGrad) — zero image decode, no CORS risk.
+// Honest limit: it approximates the artwork, it is not sampled
+// from the poster pixels.
+let ambFlip = false, ambTitle = "", ambTimer = null;
+function setAmbient(title) {
+  if (!title || title === ambTitle) return;
+  const a = $("#amb-a"), b = $("#amb-b");
+  if (!a || !b) return;
+  ambTitle = title;
+  const next = ambFlip ? a : b, prev = ambFlip ? b : a;
+  ambFlip = !ambFlip;
+  next.style.setProperty("--amb", phGrad(title)[0]);
+  next.classList.add("on");
+  prev.classList.remove("on");
+}
+const setAmbientSoon = (title) => {
+  clearTimeout(ambTimer);
+  ambTimer = setTimeout(() => setAmbient(title), 120);
+};
+// Interface sounds (v1.8.91): CC0 pack tracks embedded in
+// ui-sounds.js, PS5-style processing (playbackRate ~1.1, soft
+// tail, alternating pan on move) — Mostafa approved the pack
+// demo and asked for more tracks; synthesized cues were
+// rejected and removed. Silent while the player is open
+// except warning/error; settings.uiSounds turns it all off.
+let uiCueAt = 0, uiMoveAt = 0;
+function uiCue(kind, force) {
+  if (settings.uiSounds === false) return;
+  const playerOpen = $("#player")?.classList.contains("show");
+  if (playerOpen && kind !== "warning" && kind !== "error") return;
+  const now = Date.now();
+  if (kind === "move") {
+    if (now - uiMoveAt < 70) return;
+    uiMoveAt = now;
+  }
+  if (!force && now - uiCueAt < 45
+      && kind !== "warning" && kind !== "error") return;
+  uiCueAt = now;
+  try { window.MIVO_UI_SOUNDS?.play(kind); }
+  catch { /* sound is decoration, never a failure */ }
+}
+// Directional focus (arrows + gamepad): nearest focusable in the
+// pressed visual direction, by rect centres. Physical direction
+// in both LTR and RTL — the left key moves focus left on screen,
+// which is also "next" in an RTL row.
+function moveFocus(dir) {
+  const viewEl = $("#view");
+  if (!viewEl) return false;
+  const els = [...viewEl.querySelectorAll(
+    "button:not([disabled]),input:not([disabled]),select:not([disabled]),a[href],[tabindex='0']")]
+    .filter((el) => {
+      const r = el.getBoundingClientRect();
+      return r.width > 0 && r.height > 0
+        && el.offsetParent !== null
+        && !el.closest("[hidden],[aria-hidden='true'],.car-arrow,.po");
+    });
+  if (!els.length) return false;
+  const cur = els.includes(document.activeElement)
+    ? document.activeElement : null;
+  if (!cur) {
+    const first = els.find((el) => el.classList.contains("mc")) || els[0];
+    first.focus({ preventScroll: true });
+    first.scrollIntoView({ block: "nearest", inline: "nearest" });
+    uiCue("move");
+    return true;
+  }
+  const c = cur.getBoundingClientRect();
+  const cx = c.left + c.width / 2, cy = c.top + c.height / 2;
+  let best = null, bestScore = Infinity;
+  for (const el of els) {
+    if (el === cur || cur.contains(el) || el.contains(cur)) continue;
+    const r = el.getBoundingClientRect();
+    const dx = (r.left + r.width / 2) - cx;
+    const dy = (r.top + r.height / 2) - cy;
+    const primary = dir === "left" ? -dx : dir === "right" ? dx
+      : dir === "up" ? -dy : dy;
+    if (primary < 8) continue;
+    const score = primary
+      + Math.abs(dir === "left" || dir === "right" ? dy : dx) * 2.5;
+    if (score < bestScore) { bestScore = score; best = el; }
+  }
+  if (!best) return false;
+  best.focus({ preventScroll: true });
+  best.scrollIntoView({ block: "nearest", inline: "nearest" });
+  uiCue("move");
+  const cardItem = best.dataset?.id ? byId(best.dataset.id) : null;
+  if (cardItem) setAmbientSoon(cardItem.title);
+  return true;
+}
+
 const runtimeMin = (i) => {
   const s = String(i?.runtime || "");
   let m = s.match(/(\d+)\s*h(?:\s*(\d+))?/i);
@@ -2692,6 +2811,11 @@ const GENRE_AR = { Action: "أكشن", Adventure: "مغامرات", Animation: "
   Seinen: "سينين", Shounen: "شونين", Isekai: "إيسيكاي", Mecha: "ميكا", Supernatural: "خارق للطبيعة",
   War: "حرب", Western: "غربي" };
 const genreLabel = (g) => settings.lang === "ar" ? (GENRE_AR[g] || g) : g;
+// AniList status enums are not display text (RELEASING read raw in
+// the Discover filter); every value has a real label in both langs.
+const animeStatusLabel = (x) => t({ RELEASING: "statusAiring",
+  FINISHED: "statusFinished", NOT_YET_RELEASED: "statusUpcoming",
+  CANCELLED: "statusCancelled", HIATUS: "statusHiatus" }[x] || "statusAll");
 
 // Merge every copy of a title we hold (catalog, list, favorites,
 // history) so affinity uses the richest metadata available: catalog
@@ -3118,7 +3242,7 @@ function vHome() {
   // image-only): logo artwork or big title, meta, overview and big
   // Watch / Details / Library buttons. Clicking the image itself
   // still opens details; dots switch slides.
-  const html = spot.length ? `<section class="spot spot-hero" id="spot" aria-roledescription="carousel">${spot.map((i, k) => `<div class="slide${k === spIdx ? " on" : ""}" aria-hidden="${k !== spIdx}"><button class="spot-img" data-a="open" data-id="${esc(i.id)}" data-type="${esc(i.media_type)}" aria-label="${esc(i.title)}" tabindex="${k === spIdx ? 0 : -1}">${art(i, true, k === spIdx, k !== spIdx)}</button><div class="shade"></div><div class="sc"><div class="tagrow"><span class="tag">${t("featured")}</span><span class="rank-bdg">${ic("spark")}#${k + 1} ${t("today").toLowerCase()}</span><span class="kind-tag">${kindLabel(i)}</span></div>${titleLogoHtml(i, k === spIdx)}${meta(i)}${i.overview ? `<p dir="auto">${esc(i.overview)}</p>` : ""}<div class="acts"><button class="btn p lg" data-a="watch" data-id="${esc(i.id)}">${ic("play")}${t("watchNow")}</button><button class="btn s lg" data-a="open" data-id="${esc(i.id)}" data-type="${esc(i.media_type)}">${ic("info")}${t("moreDetails")}</button><button class="btn s lg icon-only ${inList(i.id) ? "on" : ""}" data-a="wl" data-id="${esc(i.id)}" aria-pressed="${inList(i.id)}" aria-label="${inList(i.id) ? t("inLib") : t("addLib")}" title="${inList(i.id) ? t("inLib") : t("addLib")}">${ic(inList(i.id) ? "check" : "plus")}</button></div></div></div>`).join("")}${spot.length > 1 ? `<div class="spot-count" aria-hidden="true"><b>${String(spIdx + 1).padStart(2, "0")}</b><i></i><span>${String(spot.length).padStart(2, "0")}</span></div><div class="spot-thumbs">${spot.map((i, k) => `<button data-a="spot" data-i="${k}" class="spot-thumb${k === spIdx ? " on" : ""}" aria-label="${esc(i.title)}"${k === spIdx ? ' aria-current="true"' : ""}><span class="spot-thumb-art">${art(i, true, false, true)}</span><span class="spot-thumb-t">${esc(settings.lang === "ar" && i.ar_title ? i.ar_title : i.title)}</span><span class="spot-thumb-bar"><i></i></span></button>`).join("")}</div>` : ""}</section>` : "";
+  const html = spot.length ? `<section class="spot spot-hero" id="spot" aria-roledescription="carousel">${spot.map((i, k) => `<div class="slide${k === spIdx ? " on" : ""}" aria-hidden="${k !== spIdx}"><button class="spot-img" data-a="open" data-id="${esc(i.id)}" data-type="${esc(i.media_type)}" aria-label="${esc(i.title)}" tabindex="${k === spIdx ? 0 : -1}">${art(i, true, k === spIdx, k !== spIdx)}</button><div class="shade"></div><div class="sc"><div class="tagrow"><span class="tag">${t("featured")}</span><span class="kind-tag">${kindLabel(i)}</span></div>${titleLogoHtml(i, k === spIdx)}${meta(i)}${i.overview ? `<p dir="auto">${esc(i.overview)}</p>` : ""}<div class="acts"><button class="btn p lg" data-a="watch" data-id="${esc(i.id)}">${ic("play")}${t("watchNow")}</button><button class="btn s lg" data-a="open" data-id="${esc(i.id)}" data-type="${esc(i.media_type)}">${ic("info")}${t("moreDetails")}</button><button class="btn s lg icon-only ${inList(i.id) ? "on" : ""}" data-a="wl" data-id="${esc(i.id)}" aria-pressed="${inList(i.id)}" aria-label="${inList(i.id) ? t("inLib") : t("addLib")}" title="${inList(i.id) ? t("inLib") : t("addLib")}">${ic(inList(i.id) ? "check" : "plus")}</button></div></div></div>`).join("")}${spot.length > 1 ? `<div class="spot-count" aria-hidden="true"><b>${String(spIdx + 1).padStart(2, "0")}</b><i></i><span>${String(spot.length).padStart(2, "0")}</span></div><div class="spot-thumbs">${spot.map((i, k) => `<button data-a="spot" data-i="${k}" class="spot-thumb${k === spIdx ? " on" : ""}" aria-label="${esc(i.title)}"${k === spIdx ? ' aria-current="true"' : ""}><span class="spot-thumb-art">${art(i, true, false, true)}</span><span class="spot-thumb-t">${esc(settings.lang === "ar" && i.ar_title ? i.ar_title : i.title)}</span><span class="spot-thumb-bar"><i></i></span></button>`).join("")}</div>` : ""}</section>` : "";
   // Personalized rows (affinity/picks/because/wrapped) are NOT built
   // in first paint: v0.6.0 defers them to idle time, chunked with
   // yields, into #home-personal. They were the heaviest synchronous
@@ -3306,6 +3430,7 @@ function paintSpot(s) {
     const btn = e.querySelector(".spot-img");
     if (btn) btn.tabIndex = on ? 0 : -1;
     if (on) {
+      setAmbient(btn?.getAttribute("aria-label"));
       const img = e.querySelector("img.deferred-art");
       if (img && img.dataset.defer) {
         delete img.dataset.defer;
@@ -3369,7 +3494,7 @@ function filterData() {
       (D.aEps === "any" || (i.episodesTotal && (D.aEps === "short" ? i.episodesTotal <= 13 : D.aEps === "mid" ? i.episodesTotal >= 14 && i.episodesTotal <= 26 : i.episodesTotal >= 27)))) &&
     (D.year === "any" || (D.year === "older" ? yearNum(i) < 2023 : yearNum(i) === +D.year)));
   if (searching && D.sort === "pop") return a; // relevance order
-  const s = { pop: (x, y) => ratingNum(y) - ratingNum(x), rate: (x, y) => ratingNum(y) - ratingNum(x),
+  const s = { pop: (x, y) => ((y.popularity || 0) - (x.popularity || 0)) || (ratingNum(y) - ratingNum(x)), rate: (x, y) => ratingNum(y) - ratingNum(x),
     apop: (x, y) => (y.popularity || 0) - (x.popularity || 0),
     new: (x, y) => yearNum(y) - yearNum(x), az: (x, y) => x.title.localeCompare(y.title) };
   return a.sort(s[D.sort]);
@@ -4077,10 +4202,9 @@ function vDiscover() {
   const years = [...new Set(visibleAll.map(yearNum).filter(Boolean))].sort((a, b) => b - a).slice(0, 6);
   const catBtn = (k, l) => `<button class="${D.cat === k ? "on" : ""}" data-a="cat" data-k="${k}">${l}</button>`;
   return `<div class="vin"><div class="ph"><div><h1>${title}</h1><p>${sub}</p></div>${view === "anime" ? `<button class="btn s sm" data-a="anime-browse" data-v="0">${ic("home")}${esc(t("animeHome"))}</button>` : ""}</div>
-  <div class="big"><div class="f">${ic("search")}<input id="bigq" value="${esc(D.q)}" placeholder="${esc(t("searchPh"))}" autocomplete="off"><kbd>Esc</kbd></div></div>
   <div class="tabs">${catBtn("all", t("all"))}${catBtn("movie", t("movies"))}${catBtn("tv", t("tv"))}${catBtn("anime", t("anime"))}${catBtn("animation", t("animation"))}</div>
   <div class="fp"><div class="fr"><span class="fl">${t("genre")}</span><div class="ch">${genres.map((g) =>
-    `<button class="chip ${D.genres.has(g) ? "on" : ""}" data-a="genre" data-g="${esc(g)}">${esc(g)}</button>`).join("")}</div></div>
+    `<button class="chip ${D.genres.has(g) ? "on" : ""}" data-a="genre" data-g="${esc(g)}">${esc(genreLabel(g))}</button>`).join("")}</div></div>
   <div class="fr"><span class="fl">${t("filter")}</span>
     <select class="sel" data-a="sel2" data-k="year"><option value="any">${t("anyYear")}</option>
       ${years.map((y) => `<option ${D.year == y ? "selected" : ""}>${y}</option>`).join("")}
@@ -4089,8 +4213,8 @@ function vDiscover() {
       `<option value="${v}" ${D.rating == v ? "selected" : ""}>${l}</option>`).join("")}</select>
     <select class="sel" data-a="sel2" data-k="sort">${[["pop",t("mostPop")],...(D.cat === "anime" ? [["apop",t("sortPopularity")]] : []),["rate",t("topRated")],["new",t("newest")],["az",t("az")]].map(([v,l]) =>
       `<option value="${v}" ${D.sort === v ? "selected" : ""}>${l}</option>`).join("")}</select>
-    ${D.cat === "anime" ? `<select class="sel" data-a="sel2" data-k="aFormat"><option value="any">${t("anyFormat")}</option>${["TV","MOVIE","OVA","ONA","SPECIAL","TV_SHORT"].map((x) => `<option ${D.aFormat === x ? "selected" : ""}>${x}</option>`).join("")}</select>
-    <select class="sel" data-a="sel2" data-k="aStatus"><option value="any">${t("anyStatus")}</option>${["RELEASING","FINISHED","NOT_YET_RELEASED","CANCELLED","HIATUS"].map((x) => `<option value="${x}" ${D.aStatus === x ? "selected" : ""}>${x.replace(/_/g, " ")}</option>`).join("")}</select>
+    ${D.cat === "anime" ? `<select class="sel" data-a="sel2" data-k="aFormat"><option value="any">${t("anyFormat")}</option>${["TV","MOVIE","OVA","ONA","SPECIAL","TV_SHORT"].map((x) => `<option value="${x}" ${D.aFormat === x ? "selected" : ""}>${esc(ORCH?.formatLabel ? ORCH.formatLabel(x) : x)}</option>`).join("")}</select>
+    <select class="sel" data-a="sel2" data-k="aStatus"><option value="any">${t("anyStatus")}</option>${["RELEASING","FINISHED","NOT_YET_RELEASED","CANCELLED","HIATUS"].map((x) => `<option value="${x}" ${D.aStatus === x ? "selected" : ""}>${esc(animeStatusLabel(x))}</option>`).join("")}</select>
     <select class="sel" data-a="sel2" data-k="aSeason"><option value="any">${t("anySeason")}</option>${ANIME_SEASONS.map((x) => `<option value="${x}" ${D.aSeason === x ? "selected" : ""}>${t(x.toLowerCase())}</option>`).join("")}</select>
     <select class="sel" data-a="sel2" data-k="aStudio"><option value="any">${t("anyStudio")}</option>${[...new Set(filterContent(allItems).map((i) => i.studio).filter(Boolean))].sort().slice(0, 40).map((x) => `<option ${D.aStudio === x ? "selected" : ""}>${esc(x)}</option>`).join("")}</select>
     <select class="sel" data-a="sel2" data-k="aEps"><option value="any">${t("anyEps")}</option>${[["short",t("epsShort")],["mid",t("epsMid")],["long",t("epsLong")]].map(([v,l]) => `<option value="${v}" ${D.aEps === v ? "selected" : ""}>${l}</option>`).join("")}</select>` : ""}
@@ -5863,12 +5987,9 @@ function vSeasonPage() {
       ? `<div class="season-banner"><div class="dback-in">${bannerArt({ title: seasonItem.title, year: seasonItem.year, poster_url: own.poster, poster_alt_url: null, backdrop_url: null, logo_url: null, _derivedPage: true })}</div></div>`
       : "";
   return `<div class="vin season-page">${banner}
-    <div class="dtop season-dtop"><button class="btn s sm" data-a="season-back">
-      <span class="flip">${ic("chevL")}</span>${t("backToSeries")}</button></div>
     <div class="season-hero"><div class="dside season-side"><div class="season-poster">${art(seasonItem, false, true)}</div></div>
       <div class="season-info">
-        <div class="tagrow"><span>${esc(t("derivedSeason"))}</span>
-          <span>${esc(sequelLine)}</span></div>
+        <div class="tagrow"><span>${esc(t("derivedSeason"))}</span></div>
         <h1>${esc(partName || `${item.title} · ${t("season")(season)}`)}</h1>
         <small class="seq-line big">${esc(sequelLine)} · ${esc(t("derivedFrom")(item.title))}</small>
         <div class="meta">${item.rating ? `<span>${ic("star", "f")} ${esc(item.rating)}</span>` : ""}
@@ -5891,13 +6012,10 @@ function vSeasonPage() {
       <span style="display:flex;gap:6px;align-items:center">
       <button class="btn g sm" data-a="season-page" data-k="${seasons[idx - 1]}" ${idx <= 0 ? "disabled" : ""}><span class="flip">${ic("chevL")}</span>${t("prevSeason")}</button>
       <button class="btn g sm" data-a="season-page" data-k="${seasons[idx + 1]}" ${idx >= seasons.length - 1 ? "disabled" : ""}>${t("nextSeason")}<span class="flip">${ic("chevR")}</span></button>
-      <button class="btn g sm" data-a="dl-season">${ic("download")}${t("dlSeasonBtn")}</button>
       <button class="btn g sm" data-a="epsort">${ic("rows")}${epDesc ? t("newestFirst") : t("oldestFirst")}</button></span></h3>
       <div id="episodes">${episodesHtml(item, season)}</div></div>
-    ${(trailerId || isLikelyAnime(item)) ? `<div class="sec" id="sec-tr"><h3>${t("trailersExtras")}</h3>
-      <div class="car">${trailerId ? `<button class="tc" data-a="season-trailer" data-yt="${esc(trailerId)}">
-        <span class="tth">${art(seasonItem, true)}<span class="pl2">${ic("play")}</span></span>
-        <span class="cap"><b>${t("seasonTrailer")}</b><span>${esc(seasonItem.title)}</span></span></button>` : `<span id="season-trailer-sec"></span>`}${isLikelyAnime(item) ? `<span class="src-note" id="themes-loading">${t("loadingThemes")}</span>` : ""}</div></div>` : `<div id="season-trailer-sec"></div>`}
+    ${isLikelyAnime(item) ? `<div class="sec" id="sec-tr"><h3>${t("trailersExtras")}</h3>
+      <div class="car"><span class="src-note" id="themes-loading">${t("loadingThemes")}</span></div></div>` : ""}
     <div class="sec" id="sec-cast"><h3>${t("castCrew")}</h3>
       <div class="cast" id="cast-list"><span class="src-note">${t("loadingCharacters")}</span></div></div>
     ${otherSeasons.length ? `<div class="sec" id="sec-seasons"><h3>${t("seasons")}</h3>
@@ -5929,20 +6047,6 @@ async function loadSeasonExtras() {
       || seasonPage?.season !== season) return;
   const slot = document.getElementById("season-trailer-slot");
   if (slot) slot.innerHTML = `<button class="btn s lg" data-a="season-trailer" data-yt="${esc(id)}">${ic("film")}${t("seasonTrailer")}</button>`;
-  const sec = document.getElementById("season-trailer-sec");
-  if (sec) {
-    const meta = seasonMetaOf(item, season);
-    const seasonItem = { ...item, title: meta?.name || `${item.title} · ${t("season")(season)}`,
-      poster_url: meta?.poster || item.poster_url,
-      backdrop_url: meta?.backdrop || meta?.thumb || null };
-    const card = `<button class="tc" data-a="season-trailer" data-yt="${esc(id)}">
-        <span class="tth">${art(seasonItem, true)}<span class="pl2">${ic("play")}</span></span>
-        <span class="cap"><b>${t("seasonTrailer")}</b><span>${esc(seasonItem.title)}</span></span></button>`;
-    if (sec.closest("#sec-tr .car")) sec.outerHTML = card;
-    else sec.outerHTML = `<div class="sec" id="sec-tr"><h3>${t("trailersExtras")}</h3>
-      <div class="car">${card}</div></div>`;
-    scheduleArtwork(document.getElementById("sec-tr"));
-  }
 }
 // ---------- related works / derived from ----------
 const REL_LABEL = { sequel: "relSequel", prequel: "relPrequel", spinOff: "relSpinOff",
@@ -6239,7 +6343,7 @@ async function vDetails(id, mediaType) {
   const itemBookmarks = bookmarksFor(item);
   const tabs = [["sec-ov", t("overview")],
     ...(seasons.length ? [["sec-ep", t("episodes")]] : []),
-    ...((item.trailer_youtube_id || isLikelyAnime(item)) ? [["sec-tr", t("trailersExtras")]] : []),
+    ...(isLikelyAnime(item) ? [["sec-tr", t("trailersExtras")]] : []),
     ...((item.cast?.length || /^tt\d+$/.test(id) || String(id).startsWith("anilist:")) ? [["sec-cast", t("castCrew")]] : []),
     ...(relatedPossible(item) ? [["sec-related", t("relatedWorks")]] : []),
     ...(itemBookmarks.length ? [["sec-bm", t("bookmarks")]] : []),
@@ -6282,11 +6386,8 @@ async function vDetails(id, mediaType) {
         `<button class="${i ? "" : "on"}" data-a="dscroll" data-t="${k}">${l}</button>`).join("")}</div>
       <div class="sec" id="sec-ov"><h3>${t("details")}</h3><div class="kv">${kv.map(([k, v, names, act]) => `<div><small>${k}</small><b>${names?.length && act ? nameLinks(names, act) : esc(v)}</b></div>`).join("")}</div></div>
       ${seasons.length ? episodesSectionHtml(item, seasons) : ""}
-      ${(item.trailer_youtube_id || isLikelyAnime(item)) ? `<div class="sec" id="sec-tr"><h3>${t("trailersExtras")}</h3>
-        <div class="car">${item.trailer_youtube_id ? `<button class="tc" data-a="trailer" data-id="${esc(id)}">
-          <span class="poster">${art(item, true)}
-          <span class="tplay"><i>${ic("play")}</i></span></span>
-          <span class="cap"><b>${t("trailer")}</b><span>${esc(item.title)}</span></span></button>` : ""}${isLikelyAnime(item) ? `<span class="src-note" id="themes-loading">${t("loadingThemes")}</span>` : ""}</div></div>` : ""}
+      ${isLikelyAnime(item) ? `<div class="sec" id="sec-tr"><h3>${t("trailersExtras")}</h3>
+        <div class="car"><span class="src-note" id="themes-loading">${t("loadingThemes")}</span></div></div>` : ""}
       ${(item.cast?.length || /^tt\d+$/.test(id) || String(id).startsWith("anilist:")) ? `<div class="sec" id="sec-cast"><div class="rh"><div><h3>${t("castCrew")}</h3></div><div class="ra"><button class="btn g sm" data-a="cast-all" data-id="${esc(id)}">${t("seeAll")}</button><button class="ib" data-a="car" data-d="-1" aria-label="Previous"><span class="flip">${ic("chevL")}</span></button><button class="ib" data-a="car" data-d="1" aria-label="Next"><span class="flip">${ic("chevR")}</span></button></div></div><div class="cast" id="cast-list">${item.cast?.length ? castCardsHtml(item.cast.map((actor) => ({ actor })), item) : `<span class="src-note">${t("loadingCharacters")}</span>`}</div></div>` : ""}
       ${relatedSectionHtml(item)}
       ${itemBookmarks.length ? `<div class="sec" id="sec-bm"><h3>${t("bookmarks")}</h3>${bookmarksHtml(itemBookmarks)}</div>` : ""}
@@ -6812,7 +6913,7 @@ function vWrapped() {
   const topTitle = st.topTitles[0];
   return `<div class="vin">${head}
     <section class="share-card" id="share-card">
-      <div class="sc-brand"><img class="brand-gem" src="logo-${accentKey()}.png" alt="Mivo"><span>${t("wrapped")}</span></div>
+      <div class="sc-brand"><span>MIVO · ${t("wrapped")}</span></div>
       <div class="sc-month">${esc(monthLabel(month))}</div>
       <div class="sc-hours"><b>${fmtHours(st.hours)}</b><span>${t("hoursWatched")}${st.estimated ? " · " + t("estimated") : ""}</span></div>
       <div class="sc-grid">
@@ -7823,7 +7924,7 @@ const SECTION_KEYS = {
   general: ["lang", "startup", "collapsed", "spoilers"],
   appearance: ["theme", "themeCustom", "themeRadius", "themeFont",
     "themeScale", "themeAnim", "themeBg", "themeContrast",
-    "accent", "accentCustom", "density", "reducedMotion", "spotlightRotate", "gpuAccel"],
+    "accent", "accentCustom", "density", "reducedMotion", "spotlightRotate", "uiSounds", "gpuAccel"],
   playback: ["episodeOpenMode",
     "quality", "dubLang", "subLang", "autoplayNext", "skipIntro",
     "playbackRate", "audio8d", "audio8dIntensity", "defaultVolume", "rememberVolume"],
@@ -8395,6 +8496,8 @@ function settingsSection(sec, version, platform) {
       sRow(t("reducedMotion"), t("reducedMotionBody"), sSelect("reducedMotion",
         [["auto", t("rmAuto")], ["on", t("rmOn")], ["off", t("rmOff")]])),
       sRow(t("spotlightRotate"), t("spotlightRotateBody"), sToggle("spotlightRotate", t("spotlightRotate"))),
+      sRow(t("uiSounds"), t("uiSoundsBody"), sToggle("uiSounds", t("uiSounds"))),
+      sRow(t("welcomeReplay"), t("welcomeReplayBody"), sBtn("welcome-replay", t("welcomeReplayBtn"))),
       sRow(t("gpuAccel"), t("gpuAccelBody"), sToggle("gpuAccel", t("gpuAccel"))),
     ]);
   } else if (sec === "playback") {
@@ -8601,7 +8704,6 @@ function settingsSection(sec, version, platform) {
   } else if (sec === "about") {
     groups = setMatch(`${t("secAbout")} mivo ${version} ${t("updates")} update`) ? `<div class="grp">
       <div class="sr"><div style="display:flex;gap:16px;align-items:center">
-        <img class="brand-gem" src="logo-${accentKey()}.png" alt="Mivo" style="width:44px;height:44px">
         <div><b style="font-size:18px">MIVO Desktop</b>
         <small>${version ? `${t("version")} ${esc(version)}` : ""}</small></div></div></div>
       ${platform ? sRow(t("platform"), esc(platform), "") : ""}
@@ -8836,7 +8938,8 @@ const qNum = (c) => {
 // Candidates are direct streams only; unknown quality counts as
 // 480 so a known 240p stream never wins by default.
 const effQ = (c) => qNum(c) || 480;
-const isPlayable = (c) => !!c?.url && c.kind === "direct";
+const isPlayable = (c) => !!c?.url && c.kind === "direct"
+  && !(ORCH?.excludedPlaybackSource && ORCH.excludedPlaybackSource(c));
 // v1.8.79: the single reading of the quality setting. "" and null mean
 // Auto, exactly as the label has always shown; before this the start-level
 // cap compared the raw value and took the pinned path for those.
@@ -8969,7 +9072,13 @@ function loadPersistedCandidates(item, episode) {
         Date.now(), { freshMs: CAND_FRESH_TTL, staleMs: CAND_STALE_TTL })
     : null;
   const list = (decision?.candidates || entry?.candidates || [])
-    .filter((c) => isPlayable(c) && !candidateExpired(c))
+    // v1.8.88: a candidate already judged invalid (his Anime3rb
+    // invalid-response) must not replay from the persisted cache
+    // every session and burn prep + last-resort on it again.
+    .filter((c) => isPlayable(c) && !candidateExpired(c)
+      && !c.failureCategory && c.validationState !== "failed"
+      && !(ORCH?.excludedPlaybackSource
+        && ORCH.excludedPlaybackSource(c)))
     .map((c) => annotateCandidate(ORCH?.sanitizeCandidateForCache
       ? ORCH.sanitizeCandidateForCache(c) : c));
   if (settings.streamUrl && item.id !== "__test__")
@@ -8996,7 +9105,8 @@ function persistCandidates(key, candidates) {
     // The custom-stream row depends on current settings; never persist it.
     const kept = candidates
       .filter((c) => isPlayable(c) && c.url !== settings.streamUrl
-        && !candidateExpired(c, now))
+        && !candidateExpired(c, now)
+        && !c.failureCategory && c.validationState !== "failed")
       .map((c) => annotateCandidate(ORCH?.sanitizeCandidateForCache
         ? ORCH.sanitizeCandidateForCache(c) : c)).slice(0, 20);
     all[key] = { at: now, cfg: discoveryFingerprint(), candidates: kept };
@@ -9245,6 +9355,28 @@ function recordServer(c, event, ms = null, ctx = null) {
     localStorage.setItem("mivo.serverMemory.v2",
       JSON.stringify(out.memory));
   } catch { /* memory is best-effort, never blocks playback */ }
+}
+// Hunt measurement (v1.8.90): one counter record per native
+// provider per hunt — queried/responded/matched/links/streams —
+// into the same server memory. Measurement only: no ranking,
+// tier or verified change reads these yet. Saves are debounced
+// because a hunt settles dozens of providers in a burst.
+let huntSaveTimer = null;
+function recordHunt(name, outcome) {
+  if (!name || !ORCH?.recordHuntMemory) return false;
+  try {
+    const out = ORCH.recordHuntMemory(serverMemory(), name, outcome,
+      { online: typeof navigator === "undefined"
+          || navigator.onLine !== false });
+    if (!out.recorded) return false;
+    serverMemoryCache = out.memory;
+    clearTimeout(huntSaveTimer);
+    huntSaveTimer = setTimeout(() => {
+      try { localStorage.setItem("mivo.serverMemory.v2",
+        JSON.stringify(serverMemoryCache)); } catch { /* best-effort */ }
+    }, 2000);
+    return true;
+  } catch { return false; /* measurement never blocks playback */ }
 }
 // Burned-brand memory (v1.8.74): which STREAMS carry a site's mark
 // burned into the picture. Requirement 1 is that the video is clean,
@@ -9812,7 +9944,15 @@ function huntDubs(item, episode, opts = {}) {
             { internal: ext.internalName, iconUrl: ext.iconUrl || null,
               domain: ext.domain, query: q }),
             Math.min(8000, Math.max(3500, settings.sourceTimeoutSec * 1000))); } catch { /* none */ }
-          for (const pick of (results || []).slice(0, 2)) {
+          const picks = visibleCandidates(results || []).map((r) => ({
+            r, score: ORCH?.resultMatchScore
+              ? ORCH.resultMatchScore([item.title], [r.title,
+                  ORCH?.resultSlugTitle ? ORCH.resultSlugTitle(r.url) : ""],
+                { year: item.year, season: target.season,
+                  episode: episode?.episode ?? null })
+              : 1 })).filter((x) => x.score >= 4)
+            .sort((a, b) => b.score - a.score).slice(0, 2);
+          for (const { r: pick } of picks) {
             if (over()) break;
             let links = null;
             try { links = await withTimeout(invoke("provider_links_ext",
@@ -9872,8 +10012,31 @@ const inflightCandidates = new Map();
 // results from a previous page/episode can never land.
 const preparations = new Map();
 let prepGen = 0;
-let prepValidating = false;
-let prepValidatingSince = 0; // v1.8.71: when the probe slot was taken
+// v1.8.88: one global probe slot became a map. The page prepares the next
+// episode while the current one is still being prepared, and a single flag
+// made the second preparation wait for the first, so its readiness was
+// measured from a probe that had nothing to do with it. Three may probe at
+// once, a slot is released by its own bound, and a slot held past the bound
+// is reclaimed by whoever asks next.
+const prepProbeSlots = new Map(); // work key -> takenAt (ms)
+const PREP_PROBE_MAX = 3;
+const PREP_PROBE_BOUND_MS = 4000;
+function prepProbeTake(key) {
+  const now = Date.now();
+  for (const [k, at] of [...prepProbeSlots]) {
+    const held = now - at;
+    if (held >= PREP_PROBE_BOUND_MS) {
+      prepProbeSlots.delete(k);
+      logEvent(`prep-probe-slot-stale work=${String(k).slice(0, 40)}`
+        + ` heldMs=${held}`);
+    }
+  }
+  if (prepProbeSlots.has(key)) return false; // this work is already probing
+  if (prepProbeSlots.size >= PREP_PROBE_MAX) return false;
+  prepProbeSlots.set(key, now);
+  return true;
+}
+function prepProbeRelease(key) { prepProbeSlots.delete(key); }
 // Runs stay joinable after their first candidate returns: if that
 // candidate dies, failover waits for late finds from THIS hunt
 // instead of launching a duplicate full hunt beside it.
@@ -9910,6 +10073,10 @@ function collectCandidates(item, episode, opts = {}) {
     background: !!opts.background, abandoned: false,
     claimedToken: opts.playToken || null, timing: opts.timing || null,
     startedAt: Date.now(), onProgress: opts.onProgress || null,
+    // v1.8.85 (D13): the same instants on the timing clock, so a prefetch
+    // hit can report when its discovery really happened instead of
+    // pretending it happened at the press.
+    startedPerf: performance.now(),
     playDeadlineAt: opts.onProgress ? Date.now() + 20000 : null };
   const promise = collectCandidatesInner(item, episode, run, opts)
     .finally(() => { inflightCandidates.delete(key); drainPrefetchQueue(); });
@@ -10338,6 +10505,8 @@ for (const ev of ["pointerover", "focusin"]) document.addEventListener(ev, (e) =
     // — or Play straight from the card — is already prepared.
     const cardItem = byId(cardEl.dataset.id);
     if (cardItem) {
+      uiCue("move");
+      setAmbientSoon(cardItem.title);
       ensureHls().catch(() => {});
       intentPrefetch(cardItem, parseEpLabel(cardItem.episode_label), 320);
     }
@@ -10583,6 +10752,24 @@ function markCandidateFailed(cand, category) {
         c.failureCategory = category;
         c.validationState = "failed";
       }
+  // v1.8.88: evict the same identity from the persisted cache too,
+  // or the next session loads it back unstamped (sanitize strips
+  // nothing about the verdict, but persist/load now filter it -
+  // eviction keeps the store honest for older entries as well).
+  try {
+    const all = candStore();
+    let changed = false;
+    for (const k of Object.keys(all)) {
+      const list = all[k]?.candidates || [];
+      const kept = list.filter((c) => ORCH.sourceIdentity(c) !== id);
+      if (kept.length !== list.length) {
+        all[k] = { ...all[k], candidates: kept };
+        changed = true;
+      }
+    }
+    if (changed)
+      localStorage.setItem("mivo.candidateCache.v7", JSON.stringify(all));
+  } catch { /* cache eviction is best-effort */ }
 }
 // v1.8.53: one attempt per distinct provider, and a provider the probe
 // already rejected for this title is never re-entered. His log tried
@@ -10713,20 +10900,19 @@ async function measureMissingDuration(cand, probe, identity) {
 // playlist / first byte-range the probe already requests.
 async function validatePrepared(item, episode) {
   if (!invoke || !ORCH?.pickValidationCandidate) return;
-  if (prepValidating) {
-    // v1.8.71: the single probe slot is taken. Count the wait instead
-    // of losing it, and never let one probe hold the slot forever.
-    const held = prepValidatingSince ? Date.now() - prepValidatingSince : 0;
-    const waiting = preparations.get(workKey(item, episode));
-    if (waiting) waiting.slotWaits = (waiting.slotWaits || 0) + 1;
-    if (held <= 15000) return;
-    logEvent(`prep-probe-slot-stale heldMs=${held}`);
-    prepValidating = false;
-  }
   const key = workKey(item, episode);
+  // v1.8.88: the wait for a probe slot is counted, not lost.
+  if (!prepProbeTake(key)) {
+    const waiting = preparations.get(key);
+    if (waiting) waiting.slotWaits = (waiting.slotWaits || 0) + 1;
+    return;
+  }
   const prep = preparations.get(key);
-  if (!prep || prep.cancelled || prep.validated.size) return;
-  if (readinessCtx?.key !== key) return;
+  if (!prep || prep.cancelled || prep.validated.size) {
+    prepProbeRelease(key);
+    return;
+  }
+  if (readinessCtx?.key !== key) { prepProbeRelease(key); return; }
   const cached = candidateCache.get(key)?.candidates || [];
   const live = inflightCandidates.get(key)?.run?.liveCandidates?.() || [];
   // v1.8.31: warm persisted candidates were shown by readiness
@@ -10741,15 +10927,14 @@ async function validatePrepared(item, episode) {
     rankCandidates(pool, rememberedSource(item, episode), { item, episode }),
     { attemptedIds: prep.attempted, maxAttempts: 3,
       idOf: (c) => ORCH.sourceIdentity(c) });
-  if (!cand) return;
+  if (!cand) { prepProbeRelease(key); return; }
   // v1.8.71: the moment a candidate first existed, so the next waitMs
   // can be split into discovery and probe-slot time instead of one
   // number that reads as a slow probe.
   if (!prep.poolAt) prep.poolAt = Date.now();
   const id = ORCH.sourceIdentity(cand);
   prep.attempted.add(id);
-  prep.validating = true; prepValidating = true;
-  prepValidatingSince = Date.now();
+  prep.validating = true;
   const gen = prep.generation;
   const probeT0 = Date.now();
   // v1.8.71: waitMs is measured from preparation start (page open), so
@@ -10789,6 +10974,7 @@ async function validatePrepared(item, episode) {
       logEvent(`prep-ready ms=${Date.now() - prep.startedAt}`
         + ` probeMs=${Date.now() - probeT0}`
         + ` discovered=${pool.length} quality=${verdict.verifiedQuality || 0}`
+        + ` bitrate=${Math.round((verdict.verifiedBitrate || 0) / 1000)}kbps`
         + ` ep=${prep.identity.season ?? "-"}x${prep.identity.episode ?? "-"}`);
     } else if (verdict.state === "invalid") {
       markCandidateFailed(cand, verdict.category);
@@ -10799,7 +10985,7 @@ async function validatePrepared(item, episode) {
         + (verdict.durationDetail
           ? ` side=${verdict.durationDetail.side}`
             + ` expected=${verdict.durationDetail.expectedSec}s`
-            + ` actual=${verdict.durationDetail.actualSec}s`
+            + ` actual=${Math.round(verdict.durationDetail.actualSec)}s`
             + ` allowed=${verdict.durationDetail.allowedSec}s`
           : ""));
     } else {
@@ -10807,7 +10993,8 @@ async function validatePrepared(item, episode) {
         + ` attempt=${prep.attempted.size}/3`);
     }
   } finally {
-    prep.validating = false; prepValidating = false; prepValidatingSince = 0;
+    prep.validating = false;
+    prepProbeRelease(key);
     paintReadiness();
   }
   // Still nothing validated and attempts remain: try the next
@@ -10940,6 +11127,7 @@ async function collectCandidatesInner(item, episode, run, opts = {}) {
     outIndex.set(identity, out.length);
     out.push(c);
     if (!run.firstStreamAt) { run.firstStreamAt = Date.now();
+      run.firstStreamPerf = performance.now();
       if (readinessCtx?.key === run.key)
         logEvent(`prep-first-candidate ms=${run.firstStreamAt - run.startedAt}`
           + ` provider=${c.source || c.label || "?"}`
@@ -10954,8 +11142,17 @@ async function collectCandidatesInner(item, episode, run, opts = {}) {
   };
   lastSourceRun = run;
   const setStatus = (key, name, state, extra = {}) => {
-    if (state !== "queued" && state !== "searching")
+    // v1.8.85 (D4): a provider that never answered is not the first
+    // provider. `failed` (and the statuses that never made a request) used
+    // to stamp firstProvider, which put the mark before any real answer and
+    // made the discovery gap unreadable for three rounds of fixes.
+    if (state === "found" || state === "no-links" || state === "no-results") {
+      if (run.firstProviderPerf == null) {
+        run.firstProviderPerf = performance.now();
+        run.lastProgressAt = Date.now();
+      }
       run.timing?.mark("firstProvider");
+    }
     run.status.set(key, { name, state, ...extra });
     refreshCandidateSheet();
   };
@@ -11120,12 +11317,11 @@ async function collectCandidatesInner(item, episode, run, opts = {}) {
   const huntCtx = { item, episode };
   const providerFit = (x) =>
     // Audited baseline first (Wecima/FaselHD/EgyBest/Aflaam/MyCima
-    // for Arabic; Anim3rb/HiAnime/Reanime/GogoAnime/AnimeGG for
+    // for Arabic; HiAnime/Reanime/GogoAnime/AnimeGG for
     // anime), then chosen-dub language, then live server memory —
     // a baseline favourite that keeps failing on this network is
     // demoted by memory instead of blocking every cold start.
     (ORCH?.sourcePriorityScore ? ORCH.sourcePriorityScore(x, animeTitle) : 0)
-    + (animeTitle && x.internalName === "Anim3rb" ? 40 : 0)
     + (animeTitle && x.animeOnly ? 80 : 0)
     + (x.verified ? 25 : 0)
     + (x.language === (opts.dubLang || settings.dubLang) ? 70 : 0)
@@ -11216,6 +11412,7 @@ async function collectCandidatesInner(item, episode, run, opts = {}) {
   };
   providers.forEach((prov, provIdx) => {
     setStatus(`cur:${prov.internalName}`, prov.name, "queued");
+    let finishHunt = () => {};
     jobs.push((async () => {
       await laneGate(provIdx);
       setStatus(`cur:${prov.internalName}`, prov.name, "searching");
@@ -11223,6 +11420,19 @@ async function collectCandidatesInner(item, episode, run, opts = {}) {
       const provT0 = Date.now();
       let searchMs = -1, linksMs = -1, pagesFetched = 0;
       let found = 0, responded = false, dubFound = false, anyLinks = false, matched = false;
+      let queried = false, huntRecorded = false;
+      // Record the hunt outcome exactly once, whatever path the
+      // job ends on (settle, invoke reject, abandon). Outside the
+      // hunt-provider log condition below: a provider that never
+      // responded is exactly the denominator measurement needs.
+      // found is a lower bound — embed extraction is async and
+      // may land after this provider settles.
+      finishHunt = () => {
+        if (huntRecorded) return;
+        huntRecorded = true;
+        recordHunt(prov.name, { queried, responded, matched,
+          anyLinks, found: found > 0, abandoned: run.abandoned });
+      };
       const seenPages = new Set();
       const searchBase = () => Math.min(2600, Math.max(1800, settings.sourceTimeoutSec * 667));
       // v1.8.40: the budget is a scheduling deadline, not a verdict
@@ -11258,10 +11468,12 @@ async function collectCandidatesInner(item, episode, run, opts = {}) {
               altEpisode: huntTargetOf(item, episode).altEpisodes[0] ?? null }),
             Math.min(9000, Math.max(5000, settings.sourceTimeoutSec * 2200))); } catch { /* failed */ }
           pagesFetched++;
-          if (links && links.length) {
-            if (linksMs < 0) linksMs = Date.now() - provT0;
-            run.timing?.mark("firstLinks");
-          }
+          // v1.8.88: linksMs is when the first page answered, even
+          // with no extractable links - his log read linksMs=-1
+          // beside pages=5, which looks like links were never
+          // attempted when extraction is exactly what failed.
+          if (linksMs < 0) linksMs = Date.now() - provT0;
+          if (links && links.length) run.timing?.mark("firstLinks");
           for (const l of links || []) {
             anyLinks = true;
             const cand = l.kind === "embed"
@@ -11278,6 +11490,7 @@ async function collectCandidatesInner(item, episode, run, opts = {}) {
       };
       const runQuery = async (q) => {
         if (run.abandoned || seenPages.size >= 5) return;
+        queried = true;
         const results = await withLateAnswer(
           invoke("provider_search", { provider: prov.internalName, query: q }),
           searchBudget(),
@@ -11320,6 +11533,7 @@ async function collectCandidatesInner(item, episode, run, opts = {}) {
       // number cannot say whether the time went to the search page or to
       // the player page. This splits a provider into searchMs
       // (provider_search) and linksMs (provider_links = page + extract).
+      finishHunt();
       if (responded || found || anyLinks)
         logEvent(`hunt-provider provider=${prov.internalName}`
           + ` searchMs=${searchMs} linksMs=${linksMs}`
@@ -11337,7 +11551,13 @@ async function collectCandidatesInner(item, episode, run, opts = {}) {
           && window.MivoRanking.coreTierOf(prov.internalName, { anime: animeTitle }))
         coreBreaker = window.MivoRanking.recordCoreOutcome(coreBreaker,
           prov.internalName, found ? "ok" : responded ? "soft" : "hard");
-    })().catch(() => setStatus(`cur:${prov.internalName}`, prov.name, "failed")));
+    })().catch(() => {
+      // An invoke reject is a hunt outcome too (queried, no
+      // response) — finishHunt is once-only, so a job that
+      // already recorded on settle does not double-count.
+      try { finishHunt(); } catch { /* measurement only */ }
+      setStatus(`cur:${prov.internalName}`, prov.name, "failed");
+    }));
   });
 
   // Repository extensions through a bounded worker pool. Dead
@@ -11616,7 +11836,8 @@ async function collectCandidatesInner(item, episode, run, opts = {}) {
   run.notifyCandidates = () => {
     for (let i = candidateWaiters.length - 1; i >= 0; i--) {
       const w = candidateWaiters[i];
-      const fresh = rankedNow().filter((c) => !w.known.has(c.url));
+      const fresh = rankedNow().filter((c) => !w.known.has(c.url)
+        && !(ORCH?.sourceIdentity && w.known.has(ORCH.sourceIdentity(c))));
       if (fresh.length) {
         candidateWaiters.splice(i, 1);
         clearTimeout(w.timer);
@@ -11626,14 +11847,16 @@ async function collectCandidatesInner(item, episode, run, opts = {}) {
   };
   run.waitForCandidates = (knownUrls, timeoutMs = 6000) => {
     const known = new Set(knownUrls || []);
-    const fresh = rankedNow().filter((c) => !known.has(c.url));
+    const isNew = (c) => !known.has(c.url)
+      && !(ORCH?.sourceIdentity && known.has(ORCH.sourceIdentity(c)));
+    const fresh = rankedNow().filter(isNew);
     if (fresh.length || run.done) return Promise.resolve(fresh);
     return new Promise((resolve) => {
       const waiter = { known, resolve, timer: null };
       waiter.timer = setTimeout(() => {
         const i = candidateWaiters.indexOf(waiter);
         if (i >= 0) candidateWaiters.splice(i, 1);
-        resolve(rankedNow().filter((c) => !known.has(c.url)));
+        resolve(rankedNow().filter(isNew));
       }, timeoutMs);
       candidateWaiters.push(waiter);
     });
@@ -11664,12 +11887,26 @@ async function collectCandidatesInner(item, episode, run, opts = {}) {
     }
   })().then(() => {
     settled = true; run.done = true;
+    // Hunt measurement summary at settle (v1.8.90): per-label
+    // decayed counters, so a real log carries the denominator.
+    try {
+      const diag = ORCH?.serverMemoryDiagnostics
+        ? ORCH.serverMemoryDiagnostics(serverMemory(),
+            memoryContext(item, episode)) : null;
+      const rows = Object.entries(diag?.hunts || {})
+        .sort((a, b) => b[1].hunts - a[1].hunts).slice(0, 12)
+        .map(([label, h]) => `${label}:${h.streams}/${h.links}`
+          + `/${h.matched}/${h.responded}/${h.hunts}`).join(" ");
+      if (rows) logEvent(`hunt-memory streams/links/matched`
+        + `/responded/hunts ${rows}`);
+    } catch { /* measurement only */ }
     if (activeCandidateRuns.get(run.key) === run)
       activeCandidateRuns.delete(run.key);
     run.notifyCandidates?.();
     for (const w of candidateWaiters.splice(0)) {
       clearTimeout(w.timer);
-      w.resolve(rankedNow().filter((c) => !w.known.has(c.url)));
+      w.resolve(rankedNow().filter((c) => !w.known.has(c.url)
+        && !(ORCH?.sourceIdentity && w.known.has(ORCH.sourceIdentity(c)))));
     }
   });
   // Ready in at most ~2s: the FIRST direct stream starts playback
@@ -12038,8 +12275,28 @@ function preparePlayerMode(mode, item, episode, opts = {}) {
       render();
     }
   }
-  applyWindowForMode(mode);
+  if (!opts.internal) applyWindowForMode(mode);
   syncWatchRect();
+}
+// v1.8.85 (D13): a prefetch hit discovered its candidates BEFORE the
+// press, so stamping discoveryStart/firstProvider/firstStream at press time
+// made those gaps zero and the reported p50 flatter than the plays a user
+// would call good. The stages now carry the run's own clock, and the click
+// is moved back to the hunt's start so `total` is the whole wait - the lead
+// is kept separately as prefetchLeadMs, so the press-only number survives.
+function stampPrefetchHit(timing, run) {
+  if (!timing || !run || !Number.isFinite(run.startedPerf)) return false;
+  timing.mark("discoveryStart", run.startedPerf);
+  if (Number.isFinite(run.firstProviderPerf))
+    timing.mark("firstProvider", run.firstProviderPerf);
+  if (Number.isFinite(run.firstStreamPerf))
+    timing.mark("firstStream", run.firstStreamPerf);
+  const click = timing.get?.("click");
+  if (click != null && run.startedPerf < click) {
+    timing.prefetchLeadMs = Math.round(click - run.startedPerf);
+    timing.set?.("click", run.startedPerf);
+  }
+  return true;
 }
 async function autoPlay(item, episode = null, opts = {}) {
   closeTrailerModal(); closeModal();
@@ -12086,8 +12343,7 @@ async function autoPlay(item, episode = null, opts = {}) {
     ? visibleCandidates(inflight.run.liveCandidates()) : null;
   if (live?.length) {
     timing.source = "prefetch"; timing.cacheState = "intent";
-    timing?.mark("discoveryStart"); timing?.mark("firstProvider");
-    timing?.mark("firstStream");
+    stampPrefetchHit(timing, inflight.run);
     inflight.run.background = false; inflight.run.abandoned = false;
     inflight.run.claimedToken = token;
     recordPlaybackMetric("cache-hit");
@@ -12104,8 +12360,10 @@ async function autoPlay(item, episode = null, opts = {}) {
     const stale = Date.now() - (cached.at || 0) >= CAND_FRESH_TTL;
     timing.source = stale ? "memory-stale" : "memory-fresh";
     timing.cacheState = stale ? "stale" : "fresh";
-    timing?.mark("discoveryStart"); timing?.mark("firstProvider");
-    timing?.mark("firstStream");
+    // v1.8.85 (D13): no run to ask, so the stages stay unmarked rather
+    // than being stamped at the press (a persisted cache was discovered in
+    // an earlier session, and inventing a zero here is what flattered p50).
+    if (timing) timing.prefetchLeadMs = null;
     if (cached.run) cached.run.claimedToken = token;
     recordPlaybackMetric("cache-hit");
     session?.transition("preparing");
@@ -12136,8 +12394,10 @@ async function autoPlay(item, episode = null, opts = {}) {
     timing.source = persisted.state === "stale"
       ? "persisted-stale" : "persisted-fresh";
     timing.cacheState = persisted.state;
-    timing?.mark("discoveryStart"); timing?.mark("firstProvider");
-    timing?.mark("firstStream");
+    // v1.8.85 (D13): no run to ask, so the stages stay unmarked rather
+    // than being stamped at the press (a persisted cache was discovered in
+    // an earlier session, and inventing a zero here is what flattered p50).
+    if (timing) timing.prefetchLeadMs = null;
     recordPlaybackMetric("cache-hit");
     session?.transition("preparing");
     playCtx = { item, episode, mode, token, timing, session,
@@ -12158,8 +12418,10 @@ async function autoPlay(item, episode = null, opts = {}) {
     const run = { key: workKey(item, episode), status: new Map(), done: true };
     timing.source = "remembered";
     timing.cacheState = "remembered";
-    timing?.mark("discoveryStart"); timing?.mark("firstProvider");
-    timing?.mark("firstStream");
+    // v1.8.85 (D13): no run to ask, so the stages stay unmarked rather
+    // than being stamped at the press (a persisted cache was discovered in
+    // an earlier session, and inventing a zero here is what flattered p50).
+    if (timing) timing.prefetchLeadMs = null;
     recordPlaybackMetric("cache-hit");
     session?.transition("preparing");
     playCtx = { item, episode, mode, token, timing, session,
@@ -12250,7 +12512,13 @@ async function autoPlay(item, episode = null, opts = {}) {
           haveStream: live.length > 0,
           // Never a hardcoded zero: a pending hunt means the search is
           // still going, and "no stream in hand" is not "nothing left".
-          remainingCandidates: huntPending() ? 1 : 0,
+          // v1.8.85 (D2): a boolean "the hunt is unsettled" is not
+          // progress. This is the number of providers that have not
+          // answered yet, and the age of the last sign of progress, so the
+          // plan can end the wait at the ceiling instead of waiting for a
+          // hunt that will not settle.
+          remainingCandidates: huntRemaining(),
+          stalledMs: Date.now() - (lastHuntProgressAt || huntStartAt),
         }),
         onEvent: (e) => {
           if (e.action === "commit-now")
@@ -12260,6 +12528,24 @@ async function autoPlay(item, episode = null, opts = {}) {
     : hunt;
   // Is this title's hunt still in flight? That is the honest answer to
   // "is there anything left to find".
+  // v1.8.85 (D2): how many providers are still to answer, and when the
+  // hunt last showed a sign of life.
+  let lastHuntProgressAt = 0;
+  const huntRemaining = () => {
+    try {
+      const key = workKey(item, episode);
+      const run = activeCandidateRuns.get(key) || inflightCandidates.get(key)?.run;
+      if (!run || run.done || run.abandoned) return 0;
+      let pending = 0;
+      for (const st of run.status.values())
+        if (st.state === "queued" || st.state === "searching") pending++;
+      if (run.firstStreamAt) lastHuntProgressAt = Math.max(lastHuntProgressAt, run.firstStreamAt);
+      for (const st of run.status.values())
+        if (st.state === "found" || st.state === "no-links" || st.state === "no-results")
+          lastHuntProgressAt = Math.max(lastHuntProgressAt, run.lastProgressAt || 0);
+      return pending;
+    } catch { return 0; }
+  };
   const huntPending = () => {
     try {
       const key = workKey(item, episode);
@@ -12319,7 +12605,16 @@ function captureSwitchState() {
 // every candidate exhausted (and the fresh hunt, if any, too).
 function recordTerminalFailure(ctx) {
   if (!ctx || ctx.terminalRecorded) return false;
+  // v1.8.85 (D6): the decision is the WORK's, so every caller is gated on
+  // the same key - not on whichever ctx happens to be asking. A rebuilt ctx
+  // and the original one can no longer both record the same failure.
+  const workK = workKey(ctx.item, ctx.episode);
+  if (terminalWorks.has(workK)) return false;
+  // v1.8.88: the gate is the work's, but only a session with nothing left
+  // may spend it. Marking the work before this check would spend the one
+  // record on a call that still had attempts and swallow the real one.
   if (ctx.session?.exhaust && !ctx.session.exhaust()) return false;
+  terminalWorks.add(workK);
   ctx.terminalRecorded = true;
   ctx.currentAttemptId = null;
   if (!ctx.session?.exhaust)
@@ -12385,7 +12680,9 @@ window.addEventListener("error", (e) => {
     + ` firstFrame=${playCtx.session?.confirmed ? 1 : 0}`
     + ` pos=${Math.round(video.currentTime || 0)}`);
   if (cand) recordServer(cand, "play-fail");
-  if (!playCtx.session?.confirmed) failOnce({ fragment: true });
+  if (!playCtx.session?.confirmed
+      && typeof window.__mivoFailOnce === "function")
+    window.__mivoFailOnce({ fragment: true });
   // Counted, not uncaught: the log line above is the evidence.
   e.preventDefault?.();
 }, true);
@@ -12486,7 +12783,11 @@ function playCandidate(idx, extra = {}) {
       const ctx = playCtx;
       const { item, episode, token } = ctx;
       candidateCache.delete(workKey(item, episode));
-      const known = new Set(ctx.candidates.map((c) => c.url));
+      // v1.8.88: known by identity as well as URL - a re-signed
+      // copy of the stream just judged invalid is not fresh.
+      const known = new Set(ctx.candidates.flatMap((c) =>
+        [c.url, ORCH?.sourceIdentity ? ORCH.sourceIdentity(c) : null]
+          .filter(Boolean)));
       const active = activeCandidateRuns.get(workKey(item, episode));
       // Join the original hunt first: its background tail may
       // already be seconds from a late stream. A duplicate full
@@ -12536,6 +12837,23 @@ function playCandidate(idx, extra = {}) {
         fresh = ORCH?.freshHuntNew ? ORCH.freshHuntNew(fresh, known)
           : fresh.filter((c) => !known.has(c.url));
         logEvent(`fresh-hunt candidates=${freshTotal} new=${fresh.length}`);
+        // v1.8.88: nothing genuinely new yet is not terminal while
+        // the hunt tail is still running - his 18:47 log declared
+        // last-resort-exhausted at 18:47:00 while Anim3rb found a
+        // stream at 18:47:02 and the rest of the tail was still
+        // answering. Wait once for an identity-new candidate.
+        if (!fresh.length && playCtx === ctx && playSessionCurrent(token)) {
+          const tail = activeCandidateRuns.get(workKey(item, episode));
+          if (tail && !tail.done && tail.waitForCandidates) {
+            const late = await tail.waitForCandidates(known, 8000);
+            const lateNew = ORCH?.freshHuntNew
+              ? ORCH.freshHuntNew(late, known)
+              : late.filter((c) => !known.has(c.url));
+            logEvent(`fresh-hunt-tail candidates=${late.length} new=${lateNew.length}`);
+            if (playCtx !== ctx || !playSessionCurrent(token)) return;
+            fresh = lateNew;
+          }
+        }
         // Full identity + generation, not just the series id:
         // switching episodes (or replaying, or closing) while this
         // hunt was pending must never let its results overwrite
@@ -12589,7 +12907,14 @@ function playCandidate(idx, extra = {}) {
     // a filter: if this is the last candidate standing, it plays.
     const others = (playCtx.candidates || [])
       .filter((c, i) => i !== idx && !providerRejected(c)).length;
-    if (others === 0) {
+    // v1.8.88: the last-resort decision belongs to the call that has NOT
+    // probed yet; the probe gate's re-entry (probePassed) owns PLAYING.
+    // Before this a single-candidate play offered, the gate re-entered,
+    // the re-entry met its own live offer and joined it, and both calls
+    // returned: the shell opened and nothing played, with no fail state
+    // and no timeout. His TopCinema log was four offers, each a join to
+    // itself, commit-now at 10.4s, no picture.
+    if (others === 0 && !extra.probePassed) {
       // v1.8.60: last-resort gets exactly one turn per provider per
       // work. His log looped six times on Anime3rb: last-resort
       // re-offered a provider the probe had just rejected as
@@ -12640,7 +12965,21 @@ function playCandidate(idx, extra = {}) {
           + ` since=${sinceOffer}ms action=join`);
         return; // the first offer is still starting: do not spend it
       }
-      if (prevOffer && !prevOffer.live && sinceOffer < LAST_RESORT_OFFER_WINDOW_MS) {
+      // v1.8.88: a repeat offer carrying a DIFFERENT stream from
+      // the same provider is a new candidate, not the loop - it
+      // gets probed on its own merits instead of the work being
+      // declared terminal over a stream nobody judged.
+      const offerIdentity = ORCH?.sourceIdentity
+        ? ORCH.sourceIdentity(stamped) : null;
+      if (prevOffer && !prevOffer.live && prevOffer.identity
+          && offerIdentity && prevOffer.identity !== offerIdentity) {
+        logEvent(`play-last-resort-new provider=${provKey}`
+          + ` since=${sinceOffer}ms action=reoffer`);
+        offered.delete(provKey);
+        if (playCtx.lastResortFailed === provKey)
+          playCtx.lastResortFailed = null;
+        if (offered.failed === provKey) offered.failed = null;
+      } else if (prevOffer && !prevOffer.live && sinceOffer < LAST_RESORT_OFFER_WINDOW_MS) {
         logEvent(`play-last-resort-loop provider=${provKey}`
           + ` since=${sinceOffer}ms reason=after-failure action=spend`);
         playCtx.lastResortFailed = provKey;
@@ -12658,8 +12997,9 @@ function playCandidate(idx, extra = {}) {
         // each: every re-entry came with a rebuilt ctx that had no memory
         // of the decision, so it re-decided and re-logged. The work is
         // decided once; later entries are silent and return at once.
-        if (terminalWorks.has(offerKey)) return;
-        terminalWorks.add(offerKey);
+        if (terminalWorks.has(offerKey)
+            || playCtx.terminalLogged) return;
+        playCtx.terminalLogged = true;
         logEvent(`play-terminal provider=${provKey}`
           + ` reason=last-resort-exhausted index=${idx}`
           + ` work=${String(offerKey).slice(0, 40)}`);
@@ -12671,15 +13011,16 @@ function playCandidate(idx, extra = {}) {
       playCtx.lastResortSpent.add(provKey);
       playCtx.lastResortOffer = { provKey, idx, at: Date.now() };
       if (playCtx.lastResortOffers)
-        playCtx.lastResortOffers.set(provKey, { at: Date.now(), live: true });
+        playCtx.lastResortOffers.set(provKey, { at: Date.now(), live: true,
+          identity: ORCH?.sourceIdentity ? ORCH.sourceIdentity(stamped) : null });
       playCtx.lastResortFailed = null;
       logEvent(`play-last-resort provider=${provKey} index=${idx}`
         + ` category=${stamped?.failureCategory || "none"}`);
-    } else if (providerRejected(stamped)) {
+    } else if (!extra.probePassed && providerRejected(stamped)) {
       logEvent(`play-skip provider=${provKey} reason=probe-rejected index=${idx}`);
       const next = firstUntriedIdx();
       return playCandidate(next >= 0 ? next : idx + 1, extra);
-    } else if (playCtx.triedProviders?.has(provKey)) {
+    } else if (!extra.probePassed && playCtx.triedProviders?.has(provKey)) {
       const next = firstUntriedIdx();
       if (next >= 0 && next !== idx) {
         logEvent(`play-skip provider=${provKey} reason=already-tried`
@@ -12719,7 +13060,8 @@ function playCandidate(idx, extra = {}) {
       headers: gateCand.headers || null }), probeMs, null)
       .catch(() => null)
       .then((probe) => {
-        if (playCtx !== ctx) return; // session moved on
+        if (playCtx !== ctx
+            || !playSessionCurrent(ctx.token)) return; // closed/moved on
         const verdict = ORCH.probeVerdict(probe, gateCand,
           expectedRuntimeFor(ctx.item, ctx.episode));
         if (verdict.state === "invalid") {
@@ -12758,7 +13100,7 @@ function playCandidate(idx, extra = {}) {
             + (verdict.durationDetail
               ? ` side=${verdict.durationDetail.side}`
                 + ` expected=${verdict.durationDetail.expectedSec}s`
-                + ` actual=${verdict.durationDetail.actualSec}s`
+                + ` actual=${Math.round(verdict.durationDetail.actualSec)}s`
                 + ` allowed=${verdict.durationDetail.allowedSec}s`
               : ""));
               playCandidate(idx + 1, extra);
@@ -12820,6 +13162,10 @@ function playCandidate(idx, extra = {}) {
     attemptStartedAt: playCtx.attemptStartedAt || null,
     timing: playCtx.timing || null,
     subCarry: lastSubtitle?.key === key ? lastSubtitle : null,
+    startAt: sw.startAt, paused: sw.paused, volume: sw.volume,
+    muted: sw.muted, rate: sw.rate, freeze: sw.freeze,
+    seamless: sw.seamless, cleanUpgraded: sw.cleanUpgraded,
+    qualityUpgraded: sw.qualityUpgraded,
     token: playCtx.token, ...sw,
     mode: extra.mode || playCtx.mode || playerMode,
     internal: extra.internal !== false });
@@ -13276,11 +13622,12 @@ async function openPlayer(item, opts = {}) {
     // player. Resolve it to a direct stream or fail honestly.
     const direct = await extractDirect(opts.streamUrl);
     if (gen !== autoPlayGen) return;
-    if (!direct) { openQuietFail(item, episode, opts.mode); return; }
+    if (!direct) { openQuietFail(item, opts.episode, opts.mode); return; }
     return openPlayer(item, { ...opts, embed: false,
       streamUrl: direct.url, hls: direct.hls });
   }
   if (opts.streamUrl) {
+    playerFailState = null;
     // Player UI first: HLS engine loads in parallel inside
     // renderVideoPlayer instead of blocking the shell on a cold
     // script load (it is normally warm from hover/Details anyway).
@@ -13352,7 +13699,6 @@ function renderVideoPlayer(item, url, opts = {}) {
         <div class="vol"><button class="pib nb" id="p-mute" aria-label="Mute">${ic("vol")}</button>
           <input type="range" id="p-vol" min="0" max="100" value="100" aria-label="Volume"></div>
         <span class="tm" id="p-time">0:00 / 0:00</span>
-        <span class="ptitle-c">${esc(item.title)}${item.episode_label ? " · " + esc(item.episode_label) : ""}</span>
         <div class="sp" style="flex:1"></div>
         <button class="pib nb" id="p-audiosubs" aria-label="${t("audioSubs")}" title="${t("audioSubs")}">${ic("subs")}</button>
         <button class="pib nb qbtn" id="p-qualitybar" aria-label="${t("quality")}" title="${t("quality")}"><span id="p-qualitybarlabel">${isAutoQuality() ? t("auto").split(" ")[0] : settings.quality + "p"}</span></button>
@@ -13365,7 +13711,6 @@ function renderVideoPlayer(item, url, opts = {}) {
       ${opts.candidates && opts.candIdx + 1 < opts.candidates.length ? `<button class="mrow accent" id="p-next">${ic("next")}<span>${t("nextServer")}</span></button>` : ""}
       ${opts.candidates ? `<button class="mrow" id="p-sources">${ic("layers")}<span>${t("sources")}</span></button>` : ""}
       ${opts.candidates ? `<button class="mrow" id="p-dirty">${ic("eye")}<span>${t("pictureNotClean")}</span></button>` : ""}
-      <button class="mrow" id="p-quality">${ic("gauge")}<span>${t("quality")}</span><b id="p-qlabel"></b></button>
       <button class="mrow" id="p-bookmark">${ic("bookmark")}<span>${t("bookmarkScene")}</span></button>
       <button class="mrow" id="p-pip">${ic("pip")}<span>${t("pip")}</span></button>
     </div>
@@ -13664,6 +14009,7 @@ function renderVideoPlayer(item, url, opts = {}) {
           typeof reason === "object" ? reason : { message: reason })
       : reason);
   };
+  window.__mivoFailOnce = failOnce;
   // Wrong-work guard: his screenshot played 10:53 of an
   // unrelated show labelled as a 24-minute episode (v1.8.13),
   // and Attack on Titan S4E11 played a 2:00:42 compilation
@@ -13764,8 +14110,15 @@ function renderVideoPlayer(item, url, opts = {}) {
       : (hasPlayed || !stallDeadline
           ? Date.now() + stallMs(phase) : stallDeadline);
     stallTimer = setTimeout(() => {
-      if (stallFired || video.paused || video.ended
-          || !document.body.contains(video)) return;
+      if (stallFired || video.ended || !document.body.contains(video)) return;
+      // v1.8.88: before the first frame a paused element is not the user
+      // pausing, it is a stream that never started. This guard returned on
+      // `paused` at every phase, so a dead manifest left the element paused
+      // at readyState 0 and the only failover timer bailed out on every
+      // tick: player open, no picture, no fail state, forever. Once
+      // something has played, paused means paused and the guard stands
+      // aside as before.
+      if (video.paused && (hasPlayed || phase !== "startup")) return;
       // A seek in flight is not a dead server: short explicit
       // extension instead of failing over mid-scrub.
       if (video.seeking || seekTarget != null) {
@@ -14089,7 +14442,10 @@ function renderVideoPlayer(item, url, opts = {}) {
       maxBufferLength: 30, maxMaxBufferLength: 60,
       backBufferLength: 30, maxBufferSize: 60 * 1000 * 1000,
       maxBufferHole: 0.5, lowLatencyMode: false,
-      capLevelToPlayerSize: true,
+      // v1.8.88: the size cap is an Auto rule. With a pin the user has
+      // already chosen the rendition, and a small window must not quietly
+      // pull a pinned 1080 down to the lowest rung.
+      capLevelToPlayerSize: isAutoQuality(),
       abrBandWidthFactor: 0.8, abrBandWidthUpFactor: 0.7,
       maxStarvationDelay: 4,
       // v1.8.47: seed the estimate from the bandwidth the last play
@@ -14171,6 +14527,7 @@ function renderVideoPlayer(item, url, opts = {}) {
       opts.hlsStage = "segment";
       opts.timing?.mark("manifestParsed");
       const levels = hls.levels || [];
+      opts.hlsLevels = levels;
       // v1.8.78: the startup window is derived from the fragment this
       // attempt will actually fetch (its bitrate and target duration)
       // against the measured line, so a big first segment is not thrown
@@ -14235,7 +14592,12 @@ function renderVideoPlayer(item, url, opts = {}) {
         if (best >= 0) {
           if (started) hls.currentLevel = best;
           else {
-            hls.startLevel = plan.start;
+            // v1.8.88: with no measurement the seed is a guess and the pin
+            // is his instruction, so the pin is where the first frame
+            // starts. A measured line still starts where it pays and climbs
+            // to the pin - that is what kept his 346kbps line from opening
+            // a 1080p fragment.
+            hls.startLevel = knownBw > 0 ? plan.start : best;
             try { hls.autoLevelCapping = best; } catch { /* older engine */ }
           }
         }
@@ -14400,7 +14762,8 @@ function renderVideoPlayer(item, url, opts = {}) {
         // hls.js stepping through every rendition in between.
         if (isAutoQuality() && !climbed) {
           const target = ORCH?.climbLevel
-            ? ORCH.climbLevel(levels, opts.timing.bwEstimate) : -1;
+            ? ORCH.climbLevel(opts.hlsLevels || hls.levels || [],
+                opts.timing.bwEstimate) : -1;
           if (target > 0 && target !== hls.currentLevel) {
             climbed = true;
             hls.nextLevel = target;
@@ -15607,6 +15970,8 @@ function pushNav() {
     : [...navStack.slice(-59), entry];
 }
 function goBack() {
+  navDir = "back";
+  uiCue("back");
   closeTrailerModal(); closeModal();
   const entry = navStack.pop();
   if (!entry) {
@@ -15695,6 +16060,10 @@ async function render() {
   // Screen-reader/keyboard: announce real page changes and move
   // focus to main on navigation (not on same-page repaints).
   if (view !== lastAnnouncedView) {
+    document.body.dataset.nav = navDir;
+    v.querySelector(".vin")?.classList.add("nav-anim");
+    if ((view === "details" || view === "season") && currentItem?.title)
+      setAmbient(currentItem.title);
     lastAnnouncedView = view;
     const label = view === "details" || view === "season"
       ? (currentItem?.title || t("details")) : window.MivoI18n.viewLabel(settings.lang, view);
@@ -15749,15 +16118,9 @@ async function render() {
   } else if (CATALOG_VIEWS.includes(view)) {
     paintResults();
     if (view === "anime") { loadAnimeDiscovery(); loadSeasonalAnime(); loadAnimeRows(); }
-    const q = $("#bigq");
-    let qTimer = null;
-    q.addEventListener("input", () => {
-      D.q = q.value; paintResults();
-      clearTimeout(qTimer);
-      qTimer = setTimeout(() => { resetExplore(); loadMore(); }, 500);
-    });
-    q.addEventListener("keydown", (e) => { if (e.key === "Escape") { D.q = ""; q.value = ""; resetExplore(); paintResults(); loadMore(); } });
-    if (D.q && !targetScroll) q.focus({ preventScroll: true });
+    // One search box in the app: the top bar. It shows the live
+    // query on catalogue pages and filters as you type (renderTop
+    // wires the input); there is no second in-page search. 
     // Arriving on a catalogue tab with a query whose search has not run
     // (or a category change reset the explore state): run it now
     // instead of leaving the pending loader up forever.
@@ -15776,6 +16139,7 @@ function go(to, opts = {}) {
   profMenuOpen = false;
   if (!home && !["settings", "taste", "wrapped", "library", "history", "profile", "extensions", "downloads"].includes(to)) return;
   const cat = VIEW_CAT[to];
+  if (to !== view) navDir = "fwd";
   const samePage = to === view && (!cat || cat === D.cat);
   if (!samePage && opts.push !== false) pushNav();
   seasonPage = null;
@@ -15786,9 +16150,11 @@ function go(to, opts = {}) {
   render();
 }
 async function openDetails(id, type) {
+  navDir = "fwd";
   if (!(view === "details" && currentItem?.id === id)) pushNav();
   seasonPage = null;
   currentItem = byId(id) || { id, media_type: type };
+  setAmbient(currentItem.title);
   view = "details";
   pendingScrollRestore = 0;
   await render();
@@ -15814,6 +16180,17 @@ document.addEventListener("click", async (e) => {
   const el = e.target.closest("[data-a]");
   if (!el) return;
   const a = el.dataset.a, id = el.dataset.id;
+  if (a === "watch" || a === "episode") uiCue("play");
+  else if (a === "back") { /* goBack cues itself */ }
+  else if (a === "set-toggle")
+    uiCue(el.classList.contains("on") ? "toggleOff" : "toggle");
+  else if (["wl", "fav", "char-fav"].includes(a)) { /* toast cues place */ }
+  else if (["nav", "open", "spot", "car", "prof", "dscroll",
+      "season-page", "trailer", "season-trailer"].includes(a))
+    uiCue("select");
+  else if (a === "close") uiCue("close");
+  else if (a === "confirm") uiCue("confirm");
+  else uiCue("click");
   const item = id ? byId(id) || currentItem : null;
   const acts = {
     nav: () => {
@@ -15836,6 +16213,7 @@ document.addEventListener("click", async (e) => {
     "welcome-lang": () => { settings.lang = el.dataset.v; saveSettings();
       applyLang(); renderSide(); renderTop(); render(); showWelcome(); },
     "welcome-guest": () => { settings.onboarded = true; saveSettings(); closeModal(); },
+    "welcome-replay": () => showWelcome(),
     "home-retry": () => { homeFailedRails = 0; render(); refreshHome(); },
     "works-retry": () => { if (!worksCtx) return;
       worksCtx.items = null; worksCtx.failed = false; worksCtx.alternatives = [];
@@ -15847,8 +16225,12 @@ document.addEventListener("click", async (e) => {
     confirm: () => { closeModal(); confirmCb?.(); },
     spot: () => { spIdx = +el.dataset.i; const s = $("#spot"); if (s) { paintSpot(s); startSpot(); } },
     car: () => {
-      const car = el.closest(".rh")?.nextElementSibling;
-      if (car) car.scrollBy({ left: (settings.lang === "ar" ? -1 : 1) * +el.dataset.d * car.clientWidth * 0.8, behavior: "smooth" });
+      // Edge arrows sit in .car-wrap beside the rail and header
+      // arrows in .rh above it; both resolve through their section
+      // (the old closest(.rh).nextElementSibling was null for the
+      // edge arrows, so they were dead buttons).
+      const car = el.closest("section,.sec")?.querySelector(".car,.cast");
+      if (car) car.scrollBy({ left: (settings.lang === "ar" ? -1 : 1) * +el.dataset.d * car.clientWidth * 0.8, behavior: reducedMotion() ? "auto" : "smooth" });
     },
     open: () => el.dataset.season != null
       ? openSeasonEntry(id, el.dataset.type, +el.dataset.season)
@@ -16262,20 +16644,13 @@ document.addEventListener("click", async (e) => {
       requestAnimationFrame(() => $("#anime-seasonal")?.scrollIntoView({ behavior: "smooth" })); },
     "season-page": () => {
       if (!currentItem || el.disabled) return;
+      navDir = "fwd";
       pushNav();
       selSeason = +el.dataset.k;
       seasonPage = { id: currentItem.id, season: selSeason };
       view = "season";
       pendingScrollRestore = 0;
       render();
-    },
-    "season-back": () => {
-      // Back to the series page the user came from (scroll and
-      // season restored); from a catalog card, the series page
-      // opens fresh and Back still returns to that catalog.
-      const top = navStack[navStack.length - 1];
-      if (top?.view === "details" && top.item?.id === currentItem?.id) goBack();
-      else { seasonPage = null; view = "details"; pendingScrollRestore = 0; render(); }
     },
     season: () => {
       selSeason = +el.dataset.k;
@@ -16417,15 +16792,15 @@ document.addEventListener("click", async (e) => {
     },
     "google-advanced": () => { gAdv = !gAdv; render(); },
     "google-signin": async () => {
-      settings.onboarded = true; saveSettings();
-      const idEl = $("#g-client-id"), secEl = $("#g-client-secret");
+      const root = $("#modal") || document;
+      const idEl = $("#g-client-id", root), secEl = $("#g-client-secret", root);
       if (idEl && secEl) {
         settings.googleClientId = idEl.value.trim();
         settings.googleClientSecret = secEl.value.trim();
         saveSettings();
       }
       if (!invoke) { toast(t("needApp"), "alert"); return; }
-      const btn = $("#g-signin"), st = $("#g-status");
+      const btn = $("#g-signin", root), st = $("#g-status", root);
       if (btn) btn.disabled = true;
       if (st) st.textContent = t("signingIn");
       try {
@@ -16440,6 +16815,7 @@ document.addEventListener("click", async (e) => {
         if (!activateGoogleLibrary(account))
           throw new Error("Could not switch the local library");
         saveGoogleAccount(account);
+        settings.onboarded = true; saveSettings();
         // Reconnect (v1.8.26 item 1): same handler re-mints the
         // token with the drive.appdata scope; same account keeps
         // its library namespace (activateGoogleLibrary above).
@@ -16449,6 +16825,10 @@ document.addEventListener("click", async (e) => {
         closeModal(); renderTop(); render();
         googleSync(true).then(() => render());
       } catch (e) {
+        // Cancelled/failed sign-in must not complete onboarding:
+        // persist onboarded:false explicitly so the welcome
+        // returns next launch instead of vanishing forever.
+        if (!settings.onboarded) saveSettings();
         if (st) st.textContent = `${t("signInFail")}: ${e}`;
         if (btn) btn.disabled = false;
       }
@@ -16471,6 +16851,8 @@ document.addEventListener("click", async (e) => {
       if (!playCtx) return;
       playCtx.retriedFresh = false;
       playCtx.terminalRecorded = false;
+      playCtx.terminalLogged = false;
+      terminalWorks.delete(workKey(playCtx.item, playCtx.episode));
       playCtx.session = newPlaySession(playCtx.item, playCtx.episode);
       playCandidate(playCtx.candidates.length, { noSeamless: true });
     },
@@ -16505,8 +16887,10 @@ document.addEventListener("click", async (e) => {
       const k = el.dataset.k;
       settings[k] = !settings[k];
       saveSettings();
-      el.classList.toggle("on", settings[k]);
-      el.setAttribute("aria-checked", String(settings[k]));
+      for (const copy of $$(`[data-a="set-toggle"][data-k="${k}"]`)) {
+        copy.classList.toggle("on", settings[k]);
+        copy.setAttribute("aria-checked", String(settings[k]));
+      }
       logEvent(`setting ${k} = ${settings[k]}`);
       if (k === "collapsed") renderSide();
       if (k === "contentFilter") {
@@ -16527,6 +16911,7 @@ document.addEventListener("click", async (e) => {
           "shield");
       }
       if (k === "audio8d") applyAudio8dToPlayer();
+      if (k === "gamepad" && settings[k]) startGamepadNav();
       if (k === "notifyNewEpisodes" && settings[k]) checkNewEpisodes(false);
       if (k === "gpuAccel") {
         // Persisted as a flag file Rust reads before creating the
@@ -16603,6 +16988,8 @@ document.addEventListener("click", async (e) => {
           settings[k] = k === "subStyle"
             ? { ...SETTINGS_DEFAULTS.subStyle } : SETTINGS_DEFAULTS[k];
         saveSettings(); applyLang(); applyAppearance(); renderSide();
+        invoke?.("set_gpu_pref", { enabled: !!settings.gpuAccel })
+          .catch(() => {});
         toast(t("restored")); render();
       });
     },
@@ -16618,6 +17005,8 @@ document.addEventListener("click", async (e) => {
 // Force crimson once; explicit picker choices after this stick.
 if (!settings.accentMigrated) { settings.accent = "crimson"; settings.accentMigrated = true; }
         saveSettings(); applyLang(); applyAppearance(); renderSide();
+        invoke?.("set_gpu_pref", { enabled: !!settings.gpuAccel })
+          .catch(() => {});
         toast(t("restored")); render();
       }),
     "set-export-data": () => { exportLibraryData(); toast(t("saved"), "download"); },
@@ -16675,7 +17064,18 @@ if (!settings.accentMigrated) { settings.accent = "crimson"; settings.accentMigr
   if (contentActs.has(a) && item && !allowedContent(item)) {
     e.preventDefault(); e.stopPropagation(); blockedContentToast(); return;
   }
-  if (acts[a]) { if (a !== "watch" && a !== "wl") e.preventDefault(); acts[a](); }
+  if (acts[a]) {
+    if (a !== "watch" && a !== "wl") e.preventDefault();
+    try {
+      const r = acts[a]();
+      if (r && typeof r.catch === "function")
+        r.catch((err) => { errorDiagnostic("action", err);
+          toast(t("actionFail") || "Something went wrong", "alert"); });
+    } catch (err) {
+      errorDiagnostic("action", err);
+      toast(t("actionFail") || "Something went wrong", "alert");
+    }
+  }
 });
 document.addEventListener("dragover", (e) => { if (e.target.id === "g-json") e.preventDefault(); });
 document.addEventListener("drop", async (e) => {
@@ -16826,6 +17226,17 @@ document.addEventListener("keydown", (e) => {
   if ((e.key === "Enter" || e.key === " ")
       && document.activeElement?.matches?.(".er,.mc,.rel-card,.watch-rec,[data-a][tabindex]"))
     { e.preventDefault(); document.activeElement.click(); }
+  // Arrow-key focus navigation (PS5 layer): not while typing, not
+  // with a modal/trailer up, and the player keeps its own keys
+  // (the playerOpen guard above already returned for fullscreen).
+  const arrowDir = { ArrowLeft: "left", ArrowRight: "right",
+    ArrowUp: "up", ArrowDown: "down" }[e.key];
+  if (arrowDir && !typing && !e.altKey && !e.ctrlKey && !e.metaKey
+      && !$("#modal") && !$("#trl")
+      && !(playerOpen && playerMode === "watch"
+        && document.activeElement?.closest?.("#player"))) {
+    if (moveFocus(arrowDir)) e.preventDefault();
+  }
 });
 
 // Mouse back button (button 3): same Back as the top-bar button.
@@ -16851,20 +17262,30 @@ function initTitlebar() { document.querySelector("#titlebar")?.remove(); }
 // guest. Existing users (settings blob already present) never
 // see it; closing without choosing shows it again next launch.
 function showWelcome() {
+  // PS5-like staged reveal (v1.8.91): gem -> welcome -> language
+  // -> sign-in/guest, ambient tint behind, welcome cue from the
+  // CC0 pack. Contract unchanged: fresh installs only, language
+  // applies immediately, re-shows if closed without choosing.
   modal(`<div class="welcome">
-    <h2>${esc(t("welcomeTitle"))} <span dir="auto">${settings.lang === "ar" ? "Welcome to Mivo" : "أهلًا بيك في Mivo"}</span></h2>
-    <p>${esc(t("welcomeBody"))}</p>
-    <div class="welcome-langs" role="group" aria-label="Language / اللغة">
+    <div class="welcome-gem wst" style="--d:0ms">
+      <img class="brand-gem" src="logo-${accentKey()}.png" alt="">
+      <span class="wordmark">MIVO</span>
+    </div>
+    <h2 class="wst" style="--d:90ms">${esc(t("welcomeTitle"))} <span dir="auto">${settings.lang === "ar" ? "Welcome to Mivo" : "أهلًا بيك في Mivo"}</span></h2>
+    <p class="wst" style="--d:170ms">${esc(t("welcomeBody"))}</p>
+    <div class="welcome-langs wst" style="--d:250ms" role="group" aria-label="Language / اللغة">
       <button class="btn ${settings.lang === "ar" ? "p" : "s"}" data-a="welcome-lang" data-v="ar" lang="ar">العربية</button>
       <button class="btn ${settings.lang === "en" ? "p" : "s"}" data-a="welcome-lang" data-v="en" lang="en">English</button>
     </div>
-    <p class="welcome-tour">${esc(t("welcomeTour"))}</p>
-    <div class="welcome-acts">
+    <p class="welcome-tour wst" style="--d:330ms">${esc(t("welcomeTour"))}</p>
+    <div class="welcome-acts wst" style="--d:410ms">
       <button class="btn p lg" id="g-signin" data-a="google-signin">${ic("user")}${esc(t("signInGoogle"))}</button>
       <button class="btn s lg" data-a="welcome-guest">${esc(t("continueGuest"))}</button>
     </div>
     <p class="src-note" id="g-status"></p>
-  </div>`);
+  </div>`, true);
+  setAmbient("Mivo");
+  uiCue("confirm", true);
 }
 
 // ---------- boot ----------
@@ -16983,7 +17404,64 @@ window.addEventListener("offline", paintOfflineBar);
 window.addEventListener("online", () => { paintOfflineBar(); refreshHome(); });
 window.addEventListener("gamepadconnected", (e) => {
   if (settings.gamepad) toast(t("gamepadConnected")(String(e.gamepad.id).slice(0, 40)), "keys");
+  startGamepadNav();
 });
+window.addEventListener("gamepaddisconnected", () => {
+  if (![...(navigator.getGamepads?.() || [])].some(Boolean))
+    stopGamepadNav();
+});
+// Gamepad page navigation (PS5 layer): D-pad / left stick move
+// focus, A selects, B goes back. Polled at 120ms only while a pad
+// is connected and the setting is on; the player has its own poll
+// and this one stands down while it is open. Edge-triggered
+// buttons, stick repeats on a calm 220ms cadence.
+let padNavTimer = null;
+function stopGamepadNav() {
+  clearTimeout(padNavTimer);
+  padNavTimer = null;
+}
+function startGamepadNav() {
+  if (padNavTimer || !settings.gamepad || !navigator.getGamepads) return;
+  const prev = new Set();
+  let stickAt = 0;
+  const poll = () => {
+    padNavTimer = null;
+    if (!settings.gamepad) return;
+    const pad = [...navigator.getGamepads()].find(Boolean);
+    if (!pad) return;
+    const playerOpen = $("#player")?.classList.contains("show");
+    const typing = /INPUT|TEXTAREA|SELECT/
+      .test(document.activeElement?.tagName || "");
+    if (!playerOpen && !typing && !$("#modal") && !$("#trl")) {
+      const pressed = (i) => !!pad.buttons[i]?.pressed;
+      const edge = (i, fn) => {
+        if (pressed(i) && !prev.has(i)) fn();
+        pressed(i) ? prev.add(i) : prev.delete(i);
+      };
+      edge(12, () => moveFocus("up"));
+      edge(13, () => moveFocus("down"));
+      edge(14, () => moveFocus("left"));
+      edge(15, () => moveFocus("right"));
+      edge(0, () => {
+        const el = document.activeElement;
+        if (el && el !== document.body) { uiCue("select"); el.click(); }
+      });
+      edge(1, () => goBack());
+      const now = Date.now();
+      if (now - stickAt > 220) {
+        const lx = pad.axes[0] || 0, ly = pad.axes[1] || 0;
+        if (Math.abs(lx) > 0.6 || Math.abs(ly) > 0.6) {
+          moveFocus(Math.abs(lx) > Math.abs(ly)
+            ? (lx > 0 ? "right" : "left")
+            : (ly > 0 ? "down" : "up"));
+          stickAt = now;
+        }
+      }
+    }
+    padNavTimer = setTimeout(poll, 120);
+  };
+  padNavTimer = setTimeout(poll, 120);
+}
 // Boot isolation + deferral: paint first, then run every init step
 // isolated and after the first frame. No single step (settings,
 // appearance, downloads, Google) may block or kill first paint, and
@@ -17081,8 +17559,10 @@ afterPaint(async () => {
     bootStep("welcome", () => {
       const show = ORCH?.shouldShowWelcome
         ? ORCH.shouldShowWelcome({ hadSettings: hadSettingsRaw,
-            onboarded: settings.onboarded })
-        : !hadSettingsRaw && !settings.onboarded;
+            onboarded: settings.onboarded,
+            onboardedKnown: onboardedKnownRaw })
+        : !settings.onboarded
+          && (onboardedKnownRaw || !hadSettingsRaw);
       if (show) showWelcome();
     });
     bootStep("downloads", () => { initDownloads().catch((e) => logEvent("downloads failed: " + e)); });

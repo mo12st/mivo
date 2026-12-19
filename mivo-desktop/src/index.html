@@ -8,16 +8,17 @@
   <!-- Critical CSS, inline on purpose: the very first paint must be
        the dark Mivo shell even if styles.css or the network is slow,
        broken, or offline. Nothing here depends on a fetch. -->
+  <script src="boot-theme.js"></script>
   <style>
     html,body{height:100%}
-    body{margin:0;background:#101012;color:#F2EEEE;overflow:hidden;
+    body{margin:0;background:var(--boot-bg,#101012);color:var(--boot-fg,#F2EEEE);overflow:hidden;
       font:14px/1.5 Manrope,Cairo,system-ui,-apple-system,"Segoe UI",sans-serif;
       display:flex;flex-direction:column;color-scheme:dark}
-    .app{display:flex;flex:1;min-height:0;background:#0a0a0c;position:relative}
+    .app{display:flex;flex:1;min-height:0;background:var(--boot-bg,#0a0a0c);position:relative}
     #side{position:absolute;top:13px;left:50%;transform:translateX(-50%);z-index:40;width:560px;max-width:60vw;height:52px;background:rgba(17,17,21,.86);border:1px solid rgba(255,255,255,.1);border-radius:99px}
-    .col{flex:1;min-width:0;display:flex;flex-direction:column;background:#101012;overflow:hidden;position:relative}
+    .col{flex:1;min-width:0;display:flex;flex-direction:column;background:var(--boot-bg,#101012);overflow:hidden;position:relative}
     #top{height:72px;flex:none;background:transparent}
-    #view{flex:1;overflow-y:auto;overflow-x:hidden;background:#101012;position:relative}
+    #view{flex:1;overflow-y:auto;overflow-x:hidden;background:transparent;position:relative;z-index:1}
     .boot{display:flex;flex-direction:column;align-items:center;justify-content:center;
       gap:18px;height:100%;min-height:320px;text-align:center;padding:48px}
     .boot img{width:72px;height:72px;border-radius:18px}
@@ -65,7 +66,7 @@
   <a class="skip-link" href="#view">Skip to content</a>
   <div class="app" id="app">
     <aside id="side" aria-label="Sections"></aside>
-    <div class="col"><header id="top"></header>
+    <div class="col"><div id="amb-a" aria-hidden="true"></div><div id="amb-b" aria-hidden="true"></div><header id="top"></header>
     <div id="offline-bar" role="status" hidden></div>
     <main id="view" tabindex="-1" aria-label="Mivo">
       <div class="boot" id="boot">
@@ -100,6 +101,7 @@
   <script src="artwork.js"></script>
   <script src="similar.js"></script>
   <script src="storage.js"></script>
+  <script src="ui-sounds.js"></script>
   <script src="main.js"></script>
 </body>
 </html>

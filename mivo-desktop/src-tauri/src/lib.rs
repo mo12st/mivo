@@ -1533,10 +1533,10 @@ fn pct_decode(t: &str) -> String {
 /// How a curated provider adapter actually talks to its site —
 /// the desktop equivalent of a CloudStream MainAPI subclass shape.
 /// Generic = search templates + anchor parsing + watch suffixes;
-/// Livewire = session/CSRF POST search (Anim3rb); Api = the site's
-/// own episode/server JSON API carries the servers (HiAnime).
+/// Api = the site's own episode/server JSON API carries the
+/// servers (HiAnime).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-enum ProviderKind { Generic, Livewire, Api }
+enum ProviderKind { Generic, Api }
 
 #[derive(Clone, Copy)]
 struct ProviderSpec {
@@ -1555,12 +1555,7 @@ struct ProviderSpec {
 }
 
 const PROVIDERS: &[ProviderSpec] = &[
-    // عرب أنمي first: stable Arabic-anime source. Search is a
-    // Livewire POST (special-cased in spec_search), not a GET
-    // template; the templates below are only a fallback shape.
-    ProviderSpec { kind: ProviderKind::Livewire, internal: "Anim3rb", name: "Anime3rb", language: "ar",
-        base: "https://anime3rb.com", mirrors: &[],
-        search: &["/?s={q}", "/search?q={q}"], watch: &[""], verified: false },
+    // Anime3rb/Anim3rb deliberately absent (his 2026-12-18 order).
     ProviderSpec { kind: ProviderKind::Generic,
         internal: "TopCinema", name: "TopCinema", language: "ar",
         // v1.8.54: topcineema.com redirects to topcineema.co, which is
@@ -2006,6 +2001,28 @@ pub(crate) fn host_of(url: &str) -> String {
     let rest = url.split("://").nth(1).unwrap_or(url);
     rest.split('/').next().unwrap_or("").split('?').next().unwrap_or("")
         .trim_start_matches("www.").to_lowercase()
+}
+
+/// His 2026-12-18 order: Anime3rb/Anim3rb is never a playback or
+/// download candidate again, however it arrives (repository plugin,
+/// addon, cache replay, or a vid3rb embed from another provider).
+pub(crate) fn excluded_source_name(name: &str) -> bool {
+    let compact: String = name.to_lowercase().chars()
+        .filter(|c| c.is_alphanumeric()).collect();
+    let compact = compact.strip_suffix("provider")
+        .or_else(|| compact.strip_suffix("plugin")).unwrap_or(&compact);
+    matches!(compact, "anim3rb" | "anime3rb" | "vid3rb")
+        || compact.contains("عربانمي") || compact.contains("انميعرب")
+}
+pub(crate) fn excluded_source_url(url: &str) -> bool {
+    let host = host_of(url.trim());
+    host == "anime3rb.com" || host.ends_with(".anime3rb.com")
+        || host == "vid3rb.com" || host.ends_with(".vid3rb.com")
+}
+pub(crate) fn excluded_stream(st: &ProviderStream) -> bool {
+    excluded_source_name(&st.provider) || excluded_source_name(&st.name)
+        || excluded_source_url(&st.url)
+        || st.referer.as_deref().map(excluded_source_url).unwrap_or(false)
 }
 
 pub(crate) fn absolutize(base: &str, href: &str) -> Option<String> {
@@ -2732,24 +2749,6 @@ fn gate_targets(html: &str, base: &str) -> Vec<String> {
             }
         }
     }
-    // Anime3rb episode pages carry the player URL in page text
-    // (video.vid3rb.com/player/...), not in an iframe.
-    {
-        let unescaped = unescape_js(html);
-        let mut pos = 0usize;
-        while let Some(rel) = unescaped[pos..].find("video.vid3rb.com/player/") {
-            let start = pos + rel;
-            let mut end = start;
-            while end < unescaped.len() {
-                let c = unescaped.as_bytes()[end] as char;
-                if matches!(c, '"' | '\'' | '<' | '>' | ' ' | ')' | '`') { break; }
-                end += 1;
-            }
-            push(&format!("https://{}", &unescaped[start..end]));
-            pos = end.max(start + 1);
-            if pos >= unescaped.len() { break; }
-        }
-    }
     // window.CFG = {"metaApi":"...","playerUrl":"/embed/player/...?vs=..."}
     if let Some(i) = html.find("\"playerUrl\"") {
         let mut seg_end = (i + 600).min(html.len());
@@ -3262,7 +3261,6 @@ const EXTRACTORS: &[ExtractorSpec] = &[
     ExtractorSpec { name: "Filemoon", hosts: &["filemoon.sx", "filemoon.in", "filemoon.to", "byse.sx"], requires_referer: true },
     ExtractorSpec { name: "Mp4Upload", hosts: &["mp4upload.com"], requires_referer: true },
     ExtractorSpec { name: "Vidsrc", hosts: &["vidsrc.to", "vidsrc.sh", "vidsrc.xyz", "vidsrc.cc", "vidsrc.net", "vidsrc.in", "2embed.cc", "multiembed.mov", "streamingnow.mov"], requires_referer: true },
-    ExtractorSpec { name: "Vid3rb", hosts: &["video.vid3rb.com", "vid3rb.com"], requires_referer: true },
     ExtractorSpec { name: "VidTube", hosts: &["down.vidtube.one", "vidtube.one"], requires_referer: true },
     // Packed-script hosts (JWPlayer config in eval-packed JS): the
     // generic miner unpacks them; registration keeps referer rules
@@ -3470,6 +3468,10 @@ fn direct_media_kind(url: &str) -> Option<&'static str> {
 
 async fn load_extractor(url: &str, internal: &str,
                         referer: Option<&str>) -> Vec<ProviderStream> {
+    if excluded_source_name(internal) || excluded_source_url(url)
+        || referer.map(excluded_source_url).unwrap_or(false) {
+        return Vec::new();
+    }
     let dub_kind = dub_kind_of_embed(url);
     let tag = |mut found: Vec<ProviderStream>| {
         if let Some(kind) = &dub_kind {
@@ -3479,7 +3481,7 @@ async fn load_extractor(url: &str, internal: &str,
                 }
             }
         }
-        found
+        found.into_iter().filter(|st| !excluded_stream(st)).collect()
     };
     if direct_media_kind(url).is_some() {
         return tag(vec![direct_stream(internal, "Direct", url.to_string(),
@@ -3513,6 +3515,9 @@ async fn extract_stream(url: String, provider: Option<String>)
     }
     let internal = provider.as_deref().map(str::trim)
         .filter(|p| !p.is_empty()).unwrap_or("Server");
+    if excluded_source_name(internal) || excluded_source_url(&url) {
+        return Err("Source excluded".to_string());
+    }
     let streams = load_extractor(&url, internal, None).await;
     if streams.is_empty() {
         return Err("No direct stream found on this server".to_string());
@@ -4110,8 +4115,7 @@ async fn generic_links(
                     continue;
                 }
                 let streams = extract_streams(&html, &url, internal);
-                // Gate targets hidden in page text (e.g. Anime3rb's
-                // video.vid3rb.com/player/... URL) are followed even
+                // Gate targets hidden in page text are followed even
                 // when no iframe/stream was on the page itself.
                 let gates = gate_targets(&html, &url);
                 // AJAX-loaded servers (only the first is an iframe).
@@ -4229,7 +4233,7 @@ async fn generic_links(
                     continue;
                 }
                 out.truncate(24);
-                return Ok(out);
+                return Ok(out.into_iter().filter(|st| !excluded_stream(st)).collect());
             }
             Err(e) => last_err = e,
         }
@@ -4291,218 +4295,8 @@ fn html_attr_value(html: &str, name: &str) -> Option<String> {
     None
 }
 
-/// Anime3rb (عرب أنمي) search: the site is Laravel Livewire, so
-/// search is a POST to /livewire/update carrying the page CSRF
-/// token + component snapshot, exactly like its own search box.
-/// When the query names an episode ("Title 1 3" / "Title 3"), the
-/// top title's episode page is resolved directly so provider_links
-/// lands on the right episode's player.
-const ANIM3RB_BASE: &str = "https://anime3rb.com";
-
-fn anim3rb_client() -> Result<reqwest::Client, String> {
-    // Shared pooled client: a fresh client per search meant a new
-    // TLS handshake + home-page fetch before the search POST even
-    // started — three sequential round trips for the first anime
-    // source. The pool + the session cache below cut it to one.
-    static CLIENT: OnceLock<reqwest::Client> = OnceLock::new();
-    if let Some(c) = CLIENT.get() {
-        return Ok(c.clone());
-    }
-    let client = reqwest::Client::builder()
-        .redirect(safe_redirect_policy())
-        .timeout(Duration::from_secs(5))
-        .connect_timeout(Duration::from_millis(2500))
-        .pool_max_idle_per_host(8)
-        .pool_idle_timeout(Duration::from_secs(90))
-        .user_agent("Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Mobile Safari/537.36")
-        .build()
-        .map_err(|e| e.to_string())?;
-    let _ = CLIENT.set(client.clone());
-    Ok(client)
-}
-
-#[derive(Clone)]
-struct Anim3rbSession {
-    csrf: String,
-    update_url: String,
-    snapshot: String,
-    cookies: Vec<String>,
-    at: std::time::Instant,
-}
-
-fn anim3rb_session_cache() -> &'static Mutex<Option<Anim3rbSession>> {
-    static CACHE: OnceLock<Mutex<Option<Anim3rbSession>>> = OnceLock::new();
-    CACHE.get_or_init(|| Mutex::new(None))
-}
-
-async fn anim3rb_session(force: bool) -> Result<Anim3rbSession, String> {
-    if !force {
-        if let Ok(guard) = anim3rb_session_cache().lock() {
-            if let Some(s) = guard.as_ref() {
-                if s.at.elapsed() < Duration::from_secs(600) {
-                    return Ok(s.clone());
-                }
-            }
-        }
-    }
-    let client = anim3rb_client()?;
-    let home = client.get(format!("{ANIM3RB_BASE}/")).send().await
-        .map_err(|e| e.to_string())?;
-    if !home.status().is_success() {
-        return Err(format!("HTTP {}", home.status().as_u16()));
-    }
-    let cookies: Vec<String> = home.headers()
-        .get_all(reqwest::header::SET_COOKIE).iter()
-        .filter_map(|v| v.to_str().ok())
-        .filter_map(|v| v.split(';').next().map(|c| c.trim().to_string()))
-        .collect();
-    let home_html = home.text().await.map_err(|e| e.to_string())?;
-    let csrf = html_attr_value(&home_html, "data-csrf")
-        .ok_or("Anime3rb search token not found")?;
-    let update_uri = html_attr_value(&home_html, "data-update-uri")
-        .unwrap_or_else(|| "/livewire/update".to_string());
-    let update_url = absolutize(ANIM3RB_BASE, &update_uri)
-        .unwrap_or_else(|| format!("{ANIM3RB_BASE}/livewire/update"));
-    let snapshot = html_attr_value(&home_html, "wire:snapshot")
-        .ok_or("Anime3rb search component not found")?;
-    if !cookies.is_empty() {
-        register_explicit_session("Anim3rb", ANIM3RB_BASE,
-            Some(&cookies.join("; ")), None);
-    }
-    let session = Anim3rbSession {
-        csrf, update_url, snapshot, cookies, at: std::time::Instant::now() };
-    if let Ok(mut guard) = anim3rb_session_cache().lock() {
-        *guard = Some(session.clone());
-    }
-    Ok(session)
-}
-
-async fn anim3rb_search(query: &str) -> Result<Vec<ProviderResult>, String> {
-    // Cached session first; a stale CSRF/snapshot (419/401/403)
-    // invalidates the cache and retries once with a fresh home
-    // fetch instead of failing the hunt.
-    match anim3rb_search_inner(query, false).await {
-        Ok(r) => Ok(r),
-        Err(e) if e.contains("419") || e.contains("401") || e.contains("403")
-            || e.contains("token") => anim3rb_search_inner(query, true).await,
-        Err(e) => Err(e),
-    }
-}
-
-async fn anim3rb_search_inner(
-    query: &str,
-    force_session: bool,
-) -> Result<Vec<ProviderResult>, String> {
-    const BASE: &str = ANIM3RB_BASE;
-    let client = anim3rb_client()?;
-    let session = anim3rb_session(force_session).await?;
-    let (csrf, update_url, snapshot, cookies) =
-        (session.csrf, session.update_url, session.snapshot, session.cookies);
-    // Strip trailing season/episode numbers from the search text;
-    // remember the episode so its page can be resolved below.
-    let tokens: Vec<&str> = query.split_whitespace().collect();
-    let mut ep_wanted: Option<u32> = None;
-    let mut text_end = tokens.len();
-    if tokens.len() >= 3 {
-        if let (Ok(_se), Ok(ep)) = (tokens[tokens.len() - 2].parse::<u32>(),
-                                    tokens[tokens.len() - 1].parse::<u32>()) {
-            ep_wanted = Some(ep);
-            text_end -= 2;
-        }
-    }
-    if ep_wanted.is_none() && tokens.len() >= 2 {
-        if let Ok(ep) = tokens[tokens.len() - 1].parse::<u32>() {
-            ep_wanted = Some(ep);
-            text_end -= 1;
-        }
-    }
-    let text = if text_end > 0 { tokens[..text_end].join(" ") } else { query.to_string() };
-    let payload = serde_json::json!({
-        "_token": csrf,
-        "components": [{
-            "snapshot": snapshot,
-            "updates": { "query": text },
-            "calls": []
-        }]
-    });
-    let mut req = client.post(&update_url)
-        .header("Accept", "*/*")
-        .header("X-Livewire", "1")
-        .header("Origin", BASE)
-        .header("Referer", format!("{BASE}/"))
-        .json(&payload);
-    if !cookies.is_empty() {
-        register_explicit_session("Anim3rb", ANIM3RB_BASE,
-            Some(&cookies.join("; ")), None);
-    }
-    req = apply_session_to_request(req, "Anim3rb", &update_url);
-    let resp = req.send().await.map_err(|e| e.to_string())?;
-    capture_set_cookies("Anim3rb", resp.url().as_str(), resp.headers());
-    if !resp.status().is_success() {
-        return Err(format!("HTTP {}", resp.status().as_u16()));
-    }
-    let data: Value = resp.json().await.map_err(|e| e.to_string())?;
-    let html = data.get("components").and_then(|c| c.as_array())
-        .and_then(|c| c.first())
-        .and_then(|c| c.get("effects"))
-        .and_then(|e| e.get("html"))
-        .and_then(|h| h.as_str())
-        .unwrap_or("");
-    let mut out: Vec<ProviderResult> = Vec::new();
-    let mut seen = std::collections::HashSet::new();
-    for (href, title) in anchors(html) {
-        let title = title.trim().to_string();
-        if title.chars().count() < 2 { continue; }
-        let Some(url) = absolutize(BASE, &href) else { continue };
-        if host_of(&url) != "anime3rb.com" || url.trim_end_matches('/') == BASE {
-            continue;
-        }
-        if seen.insert(url.clone()) {
-            out.push(ProviderResult {
-                provider: "Anim3rb".to_string(), title, url });
-        }
-        if out.len() >= 12 { break; }
-    }
-    if out.is_empty() {
-        return Err("No Anime3rb results".to_string());
-    }
-    // Resolve the wanted episode page for the top title so links
-    // extraction starts on that episode, not the series page.
-    if let Some(ep) = ep_wanted {
-        if let Ok(page) = fetch_page_ctx(&out[0].url, None, Some("Anim3rb")).await {
-            for (href, label) in anchors(&page) {
-                let digits: String = label.chars()
-                    .filter(|c| c.is_ascii_digit()).collect();
-                let href_ep = href.rsplit('/').next()
-                    .and_then(|t| t.parse::<u32>().ok());
-                if digits.parse::<u32>().ok() == Some(ep) || href_ep == Some(ep) {
-                    if let Some(url) = absolutize(BASE, &href) {
-                        if url != out[0].url {
-                            out[0].title = format!("{} الحلقة {}", out[0].title, ep);
-                            out[0].url = url;
-                        }
-                    }
-                    break;
-                }
-            }
-        }
-    }
-    Ok(out)
-}
-
 /// Search a curated provider across its base + mirror domains.
 async fn spec_search(spec: &ProviderSpec, query: &str) -> Result<Vec<ProviderResult>, String> {
-    if spec.kind == ProviderKind::Livewire {
-        match anim3rb_search(query).await {
-            Ok(r) if !r.is_empty() => return Ok(r),
-            Ok(_) => {}
-            Err(e) => {
-                // Livewire shape changed / blocked: fall through to
-                // the generic templates before giving up.
-                let _ = e;
-            }
-        }
-    }
     let mut last_err = "No search page responded".to_string();
     for base in std::iter::once(spec.base).chain(spec.mirrors.iter().copied()) {
         match generic_search(spec.internal, base, spec.search, query).await {
@@ -4532,6 +4326,9 @@ async fn provider_links(
     episode: Option<i64>,
     alt_episode: Option<i64>,
 ) -> Result<Vec<ProviderStream>, String> {
+    if excluded_source_name(&provider) || excluded_source_url(&url) {
+        return Err("Source excluded".to_string());
+    }
     let spec = spec_of(&provider).ok_or("Provider not available on desktop yet")?;
     generic_links(spec.internal, &url, spec.watch, season, episode, alt_episode).await
 }
@@ -4545,6 +4342,11 @@ async fn provider_search_ext(
     domain: Option<String>,
     query: String,
 ) -> Result<Vec<ProviderResult>, String> {
+    if excluded_source_name(&internal)
+        || domain.as_deref().map(excluded_source_url).unwrap_or(false)
+        || icon_url.as_deref().map(excluded_source_url).unwrap_or(false) {
+        return Err("Source excluded".to_string());
+    }
     if let Some(spec) = spec_of(&internal) {
         return spec_search(spec, &query).await;
     }
@@ -4568,6 +4370,9 @@ async fn provider_links_ext(
     episode: Option<i64>,
     alt_episode: Option<i64>,
 ) -> Result<Vec<ProviderStream>, String> {
+    if excluded_source_name(&internal) || excluded_source_url(&url) {
+        return Err("Source excluded".to_string());
+    }
     if let Some(spec) = spec_of(&internal) {
         return generic_links(spec.internal, &url, spec.watch, season, episode, alt_episode).await;
     }
@@ -4678,7 +4483,6 @@ fn provider_specs() -> Value {
                 "language": p.language,
                 "kind": match p.kind {
                     ProviderKind::Generic => "generic",
-                    ProviderKind::Livewire => "livewire",
                     ProviderKind::Api => "api",
                 },
                 "base": p.base,
@@ -8382,12 +8186,16 @@ mod tests {
         // v1.7.5 compatibility foundation: every curated spec
         // declares how it talks to its site; dispatch is by kind,
         // never by internal-name string matching.
-        assert_eq!(spec_of("Anim3rb").unwrap().kind, ProviderKind::Livewire);
+        assert!(spec_of("Anim3rb").is_none());
+        assert!(spec_of("Anime3rb").is_none());
         assert_eq!(spec_of("HiAnime").unwrap().kind, ProviderKind::Api);
         assert_eq!(spec_of("Wecima").unwrap().kind, ProviderKind::Generic);
-        assert_eq!(PROVIDERS.len(), 27);
-        assert!(PROVIDERS.iter().all(|p| !p.search.is_empty()
-            || p.kind == ProviderKind::Livewire));
+        assert_eq!(PROVIDERS.len(), 26);
+        assert!(PROVIDERS.iter().all(|p| !p.search.is_empty()));
+        assert!(excluded_source_name("Anim3rb"));
+        assert!(excluded_source_name("Anime3rbProvider"));
+        assert!(excluded_source_url("https://video.vid3rb.com/player/x"));
+        assert!(!excluded_source_url("https://witanime.site/watch"));
     }
 
     #[test]

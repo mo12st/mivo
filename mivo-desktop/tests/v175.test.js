@@ -14,7 +14,7 @@ const downloads = fs.readFileSync(
 
 const ctx = {
   nativeVerified: new Set(["Wecima"]),
-  nativeEngine: new Set(["Wecima", "Anim3rb"]),
+  nativeEngine: new Set(["Wecima"]),
 };
 
 test("extension classes: native, engine, guessed, unsupported, down", () => {
@@ -22,8 +22,10 @@ test("extension classes: native, engine, guessed, unsupported, down", () => {
     ORCH.classifyExtension(pl, { ...ctx, ...extra });
   assert.equal(c({ internalName: "Wecima", name: "Wecima" }).compatClass,
     "native-verified");
-  assert.equal(c({ internalName: "Anim3rb", name: "Anime3rb" }).compatClass,
-    "native-adapter");
+  const excluded = c({ internalName: "Anim3rb", name: "Anime3rb" },
+    { domain: "anime3rb.com" });
+  assert.equal(excluded.compatClass, "unsupported");
+  assert.equal(excluded.playablePath, false);
   assert.equal(c({ internalName: "SomeSite", name: "SomeSite" },
     { domain: "somesite.tv" }).compatClass, "pc-engine");
   assert.equal(c({ internalName: "SomeSite", name: "SomeSite" },
@@ -69,10 +71,9 @@ test("extensions UI and refresh log use the audit, not raw counts", () => {
 });
 
 test("rust: adapter kinds, redirect guard, direct-media short-circuit", () => {
-  assert.ok(lib.includes("enum ProviderKind { Generic, Livewire, Api }"));
-  assert.ok(lib.includes("spec.kind == ProviderKind::Livewire"));
+  assert.ok(lib.includes("enum ProviderKind { Generic, Api }"));
   assert.ok(!lib.includes('spec.internal == "Anim3rb"'));
-  assert.equal((lib.match(/kind: ProviderKind::/g) || []).length, 27);
+  assert.equal((lib.match(/kind: ProviderKind::/g) || []).length, 26);
   // Pooled clients refuse private-host redirects; since v1.8.16
   // provider/proxy fetches follow redirects manually (to capture
   // Set-Cookie per hop) and validate every hop is public instead.

@@ -34,10 +34,9 @@ test("duplicate heights keep best bitrate; unknown never invented", () => {
   assert.deepStrictEqual(ORCH.qualityOptions({ candidates: [{}] }), []);
 });
 
-test("picker is visible in bar, More menu and audio panel", () => {
+test("picker is visible in bar and audio panel, not duplicated in More", () => {
   assert.match(main, /id="p-qualitybar"/);
-  assert.match(main, /id="p-quality">/);
-  assert.doesNotMatch(main, /id="p-quality" hidden/);
+  assert.doesNotMatch(main, /id="p-quality">/);
   assert.match(main, /id="p-qsec" open/);
   assert.doesNotMatch(main, /sec\.hidden = qs\.length < 2/);
   assert.match(main, /qualityOptions\(\{ candidates: cands/);
@@ -46,15 +45,15 @@ test("picker is visible in bar, More menu and audio panel", () => {
 });
 
 test("auto resets ABR and in-stream pick sets the level", () => {
-  assert.match(main, /hls\.autoLevelCapping = -1/); // v1.8.87 lifts the pin ceiling
+  assert.match(main, /hls\.autoLevelCapping = -1/); // v1.8.88 lifts the pin ceiling
   assert.match(main, /hls\.currentLevel = -1;/);
   assert.match(main, /hls\.currentLevel = option\.levelIndex/);
   assert.match(main, /switchTo\(best, \{ manual: true \}\)/);
 });
 
 test("version is 1.8.64 everywhere", () => {
-  assert.strictEqual(JSON.parse(read("package.json")).version, "1.8.87");
+  assert.strictEqual(JSON.parse(read("package.json")).version, "1.8.93");
   assert.strictEqual(
-    JSON.parse(read("src-tauri/tauri.conf.json")).version, "1.8.87");
-  assert.match(read("src-tauri/Cargo.toml"), /^version = "1\.8.87"$/m);
+    JSON.parse(read("src-tauri/tauri.conf.json")).version, "1.8.93");
+  assert.match(read("src-tauri/Cargo.toml"), /^version = "1\.8.93"$/m);
 });

@@ -14,9 +14,9 @@ const main = read("src/main.js");
 const ORCH = require("../src/orchestrator.js");
 
 test("version is 1.8.64 everywhere", () => {
-  assert.equal(JSON.parse(read("package.json")).version, "1.8.87");
-  assert.ok(read("src-tauri/Cargo.toml").includes('version = "1.8.87"'));
-  assert.equal(JSON.parse(read("src-tauri/tauri.conf.json")).version, "1.8.87");
+  assert.equal(JSON.parse(read("package.json")).version, "1.8.93");
+  assert.ok(read("src-tauri/Cargo.toml").includes('version = "1.8.93"'));
+  assert.equal(JSON.parse(read("src-tauri/tauri.conf.json")).version, "1.8.93");
 });
 
 const eps = [

@@ -36,7 +36,8 @@ test("the failure path advances to an untried provider before the next index", (
 });
 
 test("a provider already tried is skipped in favour of an untried one", () => {
-  assert.match(main, /if \(playCtx\.triedProviders\?\.has\(provKey\)\) \{/);
+  // v1.8.88: the skip is guarded so the probe gate's re-entry plays
+  assert.match(main, /if \(!extra\.probePassed && playCtx\.triedProviders\?\.has\(provKey\)\) \{/);
   assert.match(main, /logEvent\(`play-skip provider=\$\{provKey\} reason=already-tried`/);
 });
 
@@ -55,7 +56,7 @@ test("a non-media answer never becomes a stream attempt", () => {
   // candidate it rejected is now skipped before the player sees it.
   for (const cat of ["invalid-response", "html-response"])
     assert.equal(O.probeVerdict({ category: cat }, {}, {}).state, "invalid", cat);
-  assert.match(main, /if \(providerRejected\(stamped\)\) \{/);
+  assert.match(main, /if \(!extra\.probePassed && providerRejected\(stamped\)\) \{/);
 });
 
 // ---------- a repeat offender gets a short window ----------
@@ -124,7 +125,7 @@ test("a skip can never leave nothing to play", () => {
   // v1.8.60 superseded the direct offer: last-resort now checks whether
   // this provider already had its one turn before offering it again, so
   // the offer sits behind that check. The escape hatch itself stands.
-  assert.match(main, /if \(others === 0\) \{\n\s+\/\/ v1\.8\.60/);
+  assert.match(main, /if \(others === 0 && !extra\.probePassed\) \{\n\s+\/\/ v1\.8\.60/);
   // v1.8.65: the offer now records the attempt it is about to make
   // (lastResortOffer) between the add and the log line, so the escape
   // hatch's own line moved two statements down.
