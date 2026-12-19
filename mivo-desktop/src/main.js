@@ -8493,6 +8493,7 @@ function settingsSection(sec, version, platform) {
         [["auto", t("rmAuto")], ["on", t("rmOn")], ["off", t("rmOff")]])),
       sRow(t("spotlightRotate"), t("spotlightRotateBody"), sToggle("spotlightRotate", t("spotlightRotate"))),
       sRow(t("uiSounds"), t("uiSoundsBody"), sToggle("uiSounds", t("uiSounds"))),
+      sRow(t("welcomeReplay"), t("welcomeReplayBody"), sBtn("welcome-replay", t("welcomeReplayBtn"))),
       sRow(t("gpuAccel"), t("gpuAccelBody"), sToggle("gpuAccel", t("gpuAccel"))),
     ]);
   } else if (sec === "playback") {
@@ -16188,6 +16189,7 @@ document.addEventListener("click", async (e) => {
     "welcome-lang": () => { settings.lang = el.dataset.v; saveSettings();
       applyLang(); renderSide(); renderTop(); render(); showWelcome(); },
     "welcome-guest": () => { settings.onboarded = true; saveSettings(); closeModal(); },
+    "welcome-replay": () => showWelcome(),
     "home-retry": () => { homeFailedRails = 0; render(); refreshHome(); },
     "works-retry": () => { if (!worksCtx) return;
       worksCtx.items = null; worksCtx.failed = false; worksCtx.alternatives = [];
