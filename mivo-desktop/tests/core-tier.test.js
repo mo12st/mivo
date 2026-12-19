@@ -114,6 +114,6 @@ test("the two source fixes that the tier depends on are in the table", () => {
   const rs = fs.readFileSync(path.join(__dirname, "../src-tauri/src/lib.rs"), "utf8");
   assert.ok(/internal: "GogoAnime"[\s\S]{0,200}search: &\["\/\?keyword=\{q\}", "\/\?s=\{q\}"\]/.test(rs),
     "GogoAnime searches by keyword first");
-  assert.ok(/internal: "MyCimaProvider"[\s\S]{0,240}base: "https:\/\/mycima\.fly"/.test(rs),
-    "MyCima's live host leads");
+  assert.ok(!rs.includes('internal: "MyCimaProvider"'),
+    "v1.8.103: Arabic sources removed entirely, not last resort");
 });

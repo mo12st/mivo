@@ -1252,34 +1252,6 @@ const saveSources = (a) => safeSet("mivo-sources", a);
 // «ميرشحش انمي عرب طز فيه»); ORCH.excludedPlaybackSource also closes
 // the repository-plugin, cache and vid3rb-embed routes back in.
 const NATIVE_PROVIDERS = [
-  { internalName: "TopCinema", name: "TopCinema", language: "ar", verified: false, priority: 70,
-    description: "Arabic movies and series, native desktop provider." },
-  { internalName: "Egibest", name: "EgyBest", language: "ar", verified: true, priority: 3,
-    description: "Arabic movies and series, native desktop provider." },
-  { internalName: "Aradrama", name: "Aradrama", language: "ar", verified: true, priority: 6,
-    description: "Arabic movies and series, native desktop provider." },
-  { internalName: "Lodynet", name: "Lodynet", language: "ar", verified: true, priority: 7,
-    description: "Arabic movies and series, native desktop provider." },
-  { internalName: "ConanAraby", name: "Conan Araby", language: "ar", verified: true, animeOnly: true, animePriority: 6, priority: 90,
-    description: "Arabic movies and series, native desktop provider." },
-  { internalName: "Aflaam", name: "Aflaam", language: "ar", verified: true, priority: 4,
-    description: "Arabic movies and series, native desktop provider." },
-  { internalName: "StarDima", name: "StarDima", language: "ar", verified: false, priority: 80,
-    description: "Arabic movies and series, native desktop provider." },
-  { internalName: "Anime4up", name: "Anime4up", language: "ar", verified: false, animeOnly: true, animePriority: 7, priority: 90,
-    description: "Arabic movies and series, native desktop provider." },
-  { internalName: "Faselhd", name: "FaselHD", language: "ar", verified: true, priority: 2,
-    description: "Arabic movies and series, native desktop provider." },
-  { internalName: "Wecima", name: "Wecima", language: "ar", verified: true, priority: 1,
-    description: "Arabic movies and series, native desktop provider." },
-  { internalName: "MyCimaProvider", name: "MyCima", language: "ar", verified: true, priority: 5,
-    description: "Arabic movies and series, native desktop provider." },
-  { internalName: "Shahid4u", name: "Shahid4u", language: "ar", verified: false, priority: 75,
-    description: "Arabic movies and series, native desktop provider." },
-  { internalName: "Cimalight", name: "Cimalight", language: "ar", verified: false, priority: 78,
-    description: "Arabic movies and series, native desktop provider." },
-  { internalName: "cinemana", name: "Cinemana", language: "ar", verified: false, priority: 79,
-    description: "Arabic movies and series, native desktop provider." },
   { internalName: "HiAnime", name: "HiAnime", language: "en", verified: true, animeOnly: true, animePriority: 2, priority: 90,
     description: "English movies and series, native desktop provider." },
   { internalName: "AnimeGG", name: "AnimeGG", language: "en", verified: true, animeOnly: true, animePriority: 5, priority: 90,
@@ -1298,20 +1270,6 @@ const NATIVE_PROVIDERS = [
   // and rank behind the audited Wecima/FaselHD/EgyBest/Aflaam/
   // MyCima and HiAnime lines; server memory reorders from
   // real outcomes. Repository copies dedupe by internal name.
-  { internalName: "Akwam", name: "Akwam", language: "ar", verified: false, priority: 8,
-    description: "Arabic movies and series, native desktop provider." },
-  { internalName: "Egydead", name: "EgyDead", language: "ar", verified: false, priority: 9,
-    description: "Arabic movies and series, native desktop provider." },
-  { internalName: "TukTukcima", name: "TukTukCima", language: "ar", verified: false, priority: 10,
-    description: "Arabic movies and series, native desktop provider." },
-  { internalName: "CimaClub", name: "CimaClub", language: "ar", verified: false, priority: 11,
-    description: "Arabic movies and series, native desktop provider." },
-  { internalName: "Witanime", name: "WitAnime", language: "ar", verified: false, animeOnly: true, animePriority: 8, priority: 90,
-    description: "Arabic anime, native desktop provider." },
-  { internalName: "Animerco", name: "Animerco", language: "ar", verified: false, animeOnly: true, animePriority: 9, priority: 90,
-    description: "Arabic anime, native desktop provider." },
-  { internalName: "Animewitcher", name: "AnimeWitcher", language: "ar", verified: false, animeOnly: true, animePriority: 10, priority: 90,
-    description: "Arabic anime, native desktop provider." },
   // v1.8.95 foreign clean sources (his 2026-12-19 direction:
   // foreign matched to content, clean picture over branded Arabic;
   // subtitles from subtitle services). Probed from check env
@@ -9533,7 +9491,42 @@ const rememberedCandidate = (item, episode) => {
   }
   return cand;
 };
+// v1.8.103 series server pin (his speed point): once a suitable
+// foreign server plays an episode, reopening it or moving to the
+// next episode goes to the SAME provider first instead of a full
+// hunt from scratch. Identity only — provider + host family +
+// quality/audio/subtitle choices, never a signed URL — persisted
+// across sessions; the full hunt is the fallback on failure.
+const seriesPinOf = (item) => {
+  try {
+    const pin = store("mivo.seriesPin.v1", {})[item?.id];
+    if (!pin?.provider) return null;
+    if (ORCH?.excludedPlaybackSource
+        && ORCH.excludedPlaybackSource({ source: pin.provider,
+          url: pin.host ? `https://${pin.host}/` : "" })) return null;
+    return pin;
+  } catch { return null; }
+};
+function rememberSeriesPin(item, episode, provider, rawUrl, cand) {
+  if (!item?.id || !provider) return;
+  try {
+    const all = { ...store("mivo.seriesPin.v1", {}) };
+    all[item.id] = { provider,
+      host: ORCH?.rememberHostOf ? ORCH.rememberHostOf(rawUrl || "") : "",
+      quality: Number(cand?.verifiedQuality || cand?.qualityNum
+        || cand?.quality) || 0,
+      audioLang: cand ? audioKind(cand) : "",
+      subLang: settings.subLang || "",
+      season: episode?.season ?? null, episode: episode?.episode ?? null,
+      at: Date.now() };
+    const keys = Object.keys(all);
+    for (const k of keys.slice(0, Math.max(0, keys.length - 200))) delete all[k];
+    localStorage.setItem("mivo.seriesPin.v1", JSON.stringify(all));
+    logEvent(`series-pin saved provider=${provider} ep=${episode ? episode.season + "x" + episode.episode : "movie"}`);
+  } catch { /* pin is an optimisation */ }
+}
 function rememberSource(item, episode, url, provider, rawUrl, cand) {
+  rememberSeriesPin(item, episode, provider, rawUrl, cand);
   if (!settings.rememberSource) return;
   try {
     const all = { ...store("mivo.workingSource.v2", {}) };
@@ -11535,7 +11528,7 @@ async function collectCandidatesInner(item, episode, run, opts = {}) {
     : [clean];
   const dubBase = coreQ || clean;
   const dubQueries = [
-    `${dubBase} مدبلج`, `${dubBase} dubbed`,
+    `${dubBase} dubbed`,
     ...(() => { const dl = opts.dubLang || settings.dubLang;
       if (!dl || dl === "original") return [];
       const L = LANGS.find((l) => l[0] === dl);
@@ -11756,6 +11749,16 @@ async function collectCandidatesInner(item, episode, run, opts = {}) {
   // Duo, strangling the fastest source itself. The tail still
   // runs — after a first stream or a real deadline — and enriches
   // behind playback; nothing is skipped.
+  // Series pin: pinned provider heads the hunt and the fast lane
+  // narrows to it, so reopen/next-episode does not re-search every
+  // source; the tail releases as fallback if it fails/slow.
+  const seriesPin = episode ? seriesPinOf(item) : null;
+  if (seriesPin) {
+    const at = providers.findIndex((p) =>
+      p.internalName === seriesPin.provider || p.name === seriesPin.provider);
+    if (at > 0) providers.unshift(providers.splice(at, 1)[0]);
+    if (at >= 0) phaseLog(`series-pin provider=${seriesPin.provider} host=${seriesPin.host || "-"} q=${seriesPin.quality || "-"} audio=${seriesPin.audioLang || "-"} sub=${seriesPin.subLang || "-"}`);
+  }
   const laneGate = async (idx, fastLane = 5, tailAfterMs = 3500) => {
     if (idx < fastLane) return;
     // Tail slots release on a stagger, including AFTER a stream
@@ -11775,7 +11778,7 @@ async function collectCandidatesInner(item, episode, run, opts = {}) {
     setStatus(`cur:${prov.internalName}`, prov.name, "queued");
     let finishHunt = () => {};
     jobs.push((async () => {
-      await laneGate(provIdx);
+      await laneGate(provIdx, seriesPin ? 1 : 5, seriesPin ? 2500 : 3500);
       setStatus(`cur:${prov.internalName}`, prov.name, "searching");
       // v1.8.82: one provider's own time, split into its two requests.
       const provT0 = Date.now();

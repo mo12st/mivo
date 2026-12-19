@@ -1,4 +1,4 @@
-// v1.8.102: JoJo S5E1 (Stone Ocean) played S1E1 (Jonathan) —
+// v1.8.103: JoJo S5E1 (Stone Ocean) played S1E1 (Jonathan) —
 // per-part anime sites index the plain parent title as the
 // first part, and nothing rejected it for a season-5 hunt.
 const test = require("node:test");
@@ -10,10 +10,10 @@ const read = (p) => fs.readFileSync(path.join(__dirname, "..", p), "utf8")
 const O = require("../src/orchestrator.js");
 const main = read("src/main.js");
 
-test("version is 1.8.102 everywhere it lives", () => {
-  assert.equal(JSON.parse(read("package.json")).version, "1.8.102");
-  assert.match(read("src-tauri/tauri.conf.json"), /"version": "1\.8\.102"/);
-  assert.match(read("src-tauri/Cargo.toml"), /version = "1\.8\.102"/);
+test("version is 1.8.103 everywhere it lives", () => {
+  assert.equal(JSON.parse(read("package.json")).version, "1.8.103");
+  assert.match(read("src-tauri/tauri.conf.json"), /"version": "1\.8\.103"/);
+  assert.match(read("src-tauri/Cargo.toml"), /version = "1\.8\.103"/);
 });
 
 test("JoJo S5E1: plain first-part entry rejected, Stone Ocean wins", () => {

@@ -1,0 +1,67 @@
+// v1.8.103: his orders — «قولتك مفيش مصادر عربيه» (no Arabic
+// sources at all, not last resort), «لازم ميفشلش» (foreign-only
+// must still succeed: Harry Potter short-query hunt), and the
+// series server pin for speed on reopen/next episode.
+const test = require("node:test");
+const assert = require("node:assert");
+const fs = require("node:fs");
+const path = require("node:path");
+const O = require("../src/orchestrator.js");
+const read = (f) => fs.readFileSync(path.join(__dirname, "..", f), "utf8")
+  .replace(/\r\n/g, "\n");
+const main = read("src/main.js");
+const lib = read("src-tauri/src/lib.rs");
+
+test("no Arabic source in either provider table", () => {
+  assert.ok(!main.includes('language: "ar", verified'));
+  assert.ok(!lib.includes('language: "ar"'));
+  for (const n of ["TopCinema", "Wecima", "Faselhd", "MyCimaProvider",
+      "Akwam", "CimaClub", "Witanime", "Egibest"])
+    assert.ok(!main.includes(`internalName: "${n}"`), n);
+});
+
+test("Arabic sources excluded however they arrive", () => {
+  const x = O.excludedPlaybackSource;
+  for (const c of [
+    { source: "TopCinema", url: "https://cdn.example/a.m3u8" },
+    { internalName: "WecimaProvider" },
+    { source: "Server", url: "https://wecima.cc/watch/1" },
+    { source: "Server", referer: "https://mycima.fly/movie/1" },
+    { internalName: "SomePlugin", language: "ar", tvTypes: ["Movie"] },
+    { source: "Akwam", sourceLang: "ar" },
+  ]) assert.equal(x(c), true, JSON.stringify(c));
+  for (const c of [
+    { source: "SFlix", url: "https://cdn.example/a.m3u8" },
+    { source: "Miruro", title: "Harry Potter", url: "https://x.top/a.m3u8" },
+  ]) assert.equal(x(c), false, JSON.stringify(c));
+  assert.ok(lib.includes('"topcinema"') && lib.includes('"wecima"'));
+});
+
+test("Harry Potter: short query is foreground", () => {
+  // Live 2026-12-19: SFlix full-title search = no results,
+  // "harry potter and" = philosophers-stone page (TMDB 671,
+  // Vidrift HLS manifest 200 with embed Referer).
+  const q = O.huntTitleQueries("Harry Potter and the Sorcerer's Stone",
+    { year: 2001 });
+  assert.ok(q.slice(0, 2).includes("harry potter and"), q.join(" | "));
+});
+
+test("series pin: identity only, pinned provider first, fallback hunt", () => {
+  assert.ok(main.includes('store("mivo.seriesPin.v1"'));
+  assert.ok(main.includes("series-pin saved provider="));
+  assert.ok(main.includes("series-pin provider="));
+  assert.ok(main.includes("seriesPin ? 1 : 5"));
+  const pinBlock = main.slice(main.indexOf("const seriesPinOf"),
+    main.indexOf("function rememberSource"));
+  assert.ok(!/rawUrl:.*pin|url: rawUrl/.test(pinBlock),
+    "pin never stores a signed URL");
+  assert.ok(pinBlock.includes("quality:") && pinBlock.includes("audioLang:")
+    && pinBlock.includes("subLang:"));
+});
+
+test("version is 1.8.103 everywhere", () => {
+  assert.strictEqual(JSON.parse(read("package.json")).version, "1.8.103");
+  assert.ok(read("src-tauri/Cargo.toml").includes('version = "1.8.103"'));
+  assert.strictEqual(
+    JSON.parse(read("src-tauri/tauri.conf.json")).version, "1.8.103");
+});

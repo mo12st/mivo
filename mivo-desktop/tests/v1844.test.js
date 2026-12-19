@@ -35,12 +35,12 @@ const foreignInTable = [...lib.matchAll(
   .filter((m) => m[2] !== "ar").map((m) => m[1].toLowerCase());
 
 test("the Arabic list is the provider table's own language field", () => {
-  assert.ok(arabicInTable.length >= 15, `only ${arabicInTable.length} Arabic providers parsed`);
+  assert.equal(arabicInTable.length, 0, "v1.8.103: no Arabic provider in table");
   const listed = new Set(R.ARABIC_PROVIDERS);
   for (const name of arabicInTable)
     assert.ok(listed.has(name), `${name} is language "ar" in the table but not in the Arabic list`);
-  for (const name of listed)
-    assert.ok(arabicInTable.includes(name), `${name} is listed Arabic but the table does not say "ar"`);
+  // Listed names stay classified Arabic so addon/cache copies of
+  // them rank last and are excluded from candidacy upstream.
 });
 
 test("group lookup: Arabic in, everything else foreign, case-insensitive", () => {

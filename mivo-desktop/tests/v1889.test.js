@@ -30,11 +30,8 @@ test("verified flags untouched here (drift fix owned by parallel stack)", () => 
   // Coordination 2026-12-18: engine-owns-verified-flag on the
   // parallel stack is the canonical drift fix; 1.8.88 must not flip
   // the JS booleans to shallow-match Rust. Values stay at 1.8.87.
-  for (const [name, v] of [["TopCinema", "false"], ["Aflaam", "true"],
-      ["Faselhd", "true"], ["Wecima", "true"]])
-    assert.ok(main.includes(
-      `internalName: "${name}", name: "${name === "Faselhd" ? "FaselHD" : name}", language: "ar", verified: ${v},`),
-      `${name} verified must stay ${v} until the stack lands`);
+  for (const name of ["TopCinema", "Aflaam", "Faselhd", "Wecima"])
+    assert.ok(!main.includes(`internalName: "${name}"`), `${name} removed v1.8.103`);
 });
 
 test("terminal waits for the hunt tail; new identity re-offers", () => {
@@ -46,11 +43,11 @@ test("terminal waits for the hunt tail; new identity re-offers", () => {
   assert.match(main, /if \(linksMs < 0\) linksMs = Date\.now\(\) - provT0;/);
 });
 
-test("version is 1.8.102 everywhere", () => {
-  assert.strictEqual(JSON.parse(read("package.json")).version, "1.8.102");
-  assert.ok(read("src-tauri/Cargo.toml").includes('version = "1.8.102"'));
+test("version is 1.8.103 everywhere", () => {
+  assert.strictEqual(JSON.parse(read("package.json")).version, "1.8.103");
+  assert.ok(read("src-tauri/Cargo.toml").includes('version = "1.8.103"'));
   assert.strictEqual(
-    JSON.parse(read("src-tauri/tauri.conf.json")).version, "1.8.102");
+    JSON.parse(read("src-tauri/tauri.conf.json")).version, "1.8.103");
 });
 
 test("Anime3rb/Anim3rb excluded however it arrives", () => {
@@ -62,9 +59,9 @@ test("Anime3rb/Anim3rb excluded however it arrives", () => {
     url: "https://video.vid3rb.com/player/1" }), true);
   assert.equal(x({ source: "Lodynet", url: "https://cdn.example/a.mp4",
     referer: "https://anime3rb.com/episode/1" }), true);
-  assert.equal(x({ source: "Witanime", url: "https://cdn.example/a.mp4" }), false);
+  assert.equal(x({ source: "Witanime", url: "https://cdn.example/a.mp4" }), true); // v1.8.103 no Arabic sources
   // A work title mentioning it is not a source.
-  assert.equal(x({ source: "Witanime", title: "Anime3rb story",
+  assert.equal(x({ source: "Miruro", title: "Anime3rb story",
     url: "https://cdn.example/a.mp4" }), false);
   const c = O.classifyExtension(
     { internalName: "Anim3rb", name: "Anime3rb" },

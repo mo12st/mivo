@@ -1555,50 +1555,12 @@ struct ProviderSpec {
 }
 
 const PROVIDERS: &[ProviderSpec] = &[
-    // Anime3rb/Anim3rb deliberately absent (his 2026-12-18 order).
-    ProviderSpec { kind: ProviderKind::Generic,
-        internal: "TopCinema", name: "TopCinema", language: "ar",
-        // v1.8.54: topcineema.com redirects to topcineema.co, which is
-        // where its content lives now. Measured 2026-12-18: both hosts
-        // answer, the .co one is the site. Its search shape was also
-        // probed (`/search/?query=` is the form's own endpoint) and came
-        // back with the same 11 navigation rows as `/?s=`, so the shape
-        // is left alone rather than changed on a hunch.
-        base: "https://topcineema.co",
-        mirrors: &["https://topcineema.com", "https://web.topcinema.io"],
-        search: &["/?s={q}"],
-        watch: &["/watch/"],
-        verified: true,
-    },
-    ProviderSpec { kind: ProviderKind::Generic, internal: "Egibest", name: "EgyBest", language: "ar",
-        base: "https://egybesttv.net", mirrors: &["https://egybest.co.in", "https://egybest.vip"], search: &["/?s={q}", "/search/{q}"], watch: &["/watch/", ""], verified: true },
-    ProviderSpec { kind: ProviderKind::Generic, internal: "Aradrama", name: "Aradrama", language: "ar",
-        base: "https://aradramatv.cc", mirrors: &[], search: &["/?s={q}"], watch: &["/watch/", ""], verified: true },
-    ProviderSpec { kind: ProviderKind::Generic, internal: "Lodynet", name: "Lodynet", language: "ar",
-        base: "https://lodynet.top", mirrors: &[], search: &["/?s={q}"], watch: &["/watch/", ""], verified: true },
-    ProviderSpec { kind: ProviderKind::Generic, internal: "ConanAraby", name: "Conan Araby", language: "ar",
-        base: "https://conanaraby.com", mirrors: &[], search: &["/?s={q}"], watch: &["/watch/", ""], verified: true },
-    ProviderSpec { kind: ProviderKind::Generic, internal: "Aflaam", name: "Aflaam", language: "ar",
-        base: "https://aflaam.com", mirrors: &[], search: &["/search?q={q}", "/?s={q}"], watch: &["/watch/", ""], verified: false },
-    ProviderSpec { kind: ProviderKind::Generic, internal: "StarDima", name: "StarDima", language: "ar",
-        base: "https://www.stardima.com", mirrors: &[], search: &["/?s={q}", "/search?q={q}"], watch: &["/watch/", ""], verified: false },
-    ProviderSpec { kind: ProviderKind::Generic, internal: "Anime4up", name: "Anime4up", language: "ar",
-        base: "https://anime4up.bond", mirrors: &["https://anime4up.tv", "https://anime4up.cc"], search: &["/?s={q}"], watch: &["/watch/", ""], verified: false },
-    ProviderSpec { kind: ProviderKind::Generic, internal: "Faselhd", name: "FaselHD", language: "ar",
-        base: "https://faselhd.tv", mirrors: &["https://faselhd.watch", "https://faselhd.online", "https://faselhd.club", "https://faselhd.co", "https://faselhd.cc"], search: &["/?s={q}", "/search?q={q}"], watch: &["/watch/", ""], verified: false },
-    ProviderSpec { kind: ProviderKind::Generic, internal: "Wecima", name: "Wecima", language: "ar",
-        base: "https://wecima.cc", mirrors: &["https://wecima.ac", "https://wecima.tv"], search: &["/search/{q}", "/?s={q}", "/search?q={q}"], watch: &["", "/watch/"], verified: false },
+    // v1.8.103: NO Arabic sources at all (his order «قولتك مفيش
+    // مصادر عربيه»). Foreign clean sources only; honest failure
+    // beats a burned-subtitle Arabic stream.
     // v1.8.53: mycima.io answers 200 but every link on it points at
     // mycima.fly, so the shell was being searched instead of the site.
     // The live host leads now and the shell stays behind as a mirror.
-    ProviderSpec { kind: ProviderKind::Generic, internal: "MyCimaProvider", name: "MyCima", language: "ar",
-        base: "https://mycima.fly", mirrors: &["https://mycima.io", "https://mycima.cc", "https://mycima.tv"], search: &["/?s={q}", "/search?q={q}"], watch: &["", "/watch/"], verified: true },
-    ProviderSpec { kind: ProviderKind::Generic, internal: "Shahid4u", name: "Shahid4u", language: "ar",
-        base: "https://shahid4u.com", mirrors: &["https://shahid4u.net", "https://shahid4u.cc"], search: &["/?s={q}", "/search?q={q}"], watch: &["/watch/", ""], verified: false },
-    ProviderSpec { kind: ProviderKind::Generic, internal: "Cimalight", name: "Cimalight", language: "ar",
-        base: "https://cimalight.com", mirrors: &[], search: &["/?s={q}", "/search?q={q}"], watch: &["/watch/", ""], verified: false },
-    ProviderSpec { kind: ProviderKind::Generic, internal: "cinemana", name: "Cinemana", language: "ar",
-        base: "https://cinemana.shabakaty.com", mirrors: &[], search: &["/search?q={q}", "/?s={q}"], watch: &["/watch/", ""], verified: false },
     ProviderSpec { kind: ProviderKind::Api, internal: "HiAnime", name: "HiAnime", language: "en",
         base: "https://hianime.fm", mirrors: &[], search: &["/search?keyword={q}", "/search?q={q}"], watch: &[""], verified: true },
     ProviderSpec { kind: ProviderKind::Generic, internal: "AnimeGG", name: "AnimeGG", language: "en",
@@ -1614,20 +1576,6 @@ const PROVIDERS: &[ProviderSpec] = &[
     // v1.8.39 add-source pass: current domains from maintained
     // provider definitions (2026-12-17); unverified until a live
     // search/playback on the user's PC proves each one.
-    ProviderSpec { kind: ProviderKind::Generic, internal: "Akwam", name: "Akwam", language: "ar",
-        base: "https://akwam.ss", mirrors: &["https://akwam.live"], search: &["/search?q={q}", "/search?q={q}&section=series", "/search?q={q}&section=movie"], watch: &["", "/watch/"], verified: false },
-    ProviderSpec { kind: ProviderKind::Generic, internal: "Egydead", name: "EgyDead", language: "ar",
-        base: "https://egydead.ca", mirrors: &["https://egydead.live"], search: &["/?s={q}", "/search?q={q}"], watch: &["/watch/", ""], verified: false },
-    ProviderSpec { kind: ProviderKind::Generic, internal: "TukTukcima", name: "TukTukCima", language: "ar",
-        base: "https://tuktukcinemas.com", mirrors: &["https://www.tuktukcinemas.com", "https://tuktukhd.com"], search: &["/?s={q}"], watch: &["/watch/", ""], verified: false },
-    ProviderSpec { kind: ProviderKind::Generic, internal: "CimaClub", name: "CimaClub", language: "ar",
-        base: "https://cimacub.com", mirrors: &[], search: &["/?s={q}"], watch: &["/watch/", ""], verified: false },
-    ProviderSpec { kind: ProviderKind::Generic, internal: "Witanime", name: "WitAnime", language: "ar",
-        base: "https://witanime.site", mirrors: &[], search: &["/?search_param=animes&s={q}", "/?s={q}"], watch: &["/watch/", ""], verified: false },
-    ProviderSpec { kind: ProviderKind::Generic, internal: "Animerco", name: "Animerco", language: "ar",
-        base: "https://eva.animerco.org", mirrors: &["https://jet.animerco.org"], search: &["/?s={q}"], watch: &["/watch/", ""], verified: false },
-    ProviderSpec { kind: ProviderKind::Generic, internal: "Animewitcher", name: "AnimeWitcher", language: "ar",
-        base: "https://animewitcher.com", mirrors: &[], search: &["/?s={q}"], watch: &["/watch/", ""], verified: false },
     // v1.8.95 foreign clean sources, probed 2026-12-19 from the
     // check environment: SFlix /search/{q} returns title pages
     // whose embeds include a direct-HLS page; AniWatch
@@ -2051,13 +1999,29 @@ pub(crate) fn excluded_source_name(name: &str) -> bool {
         .filter(|c| c.is_alphanumeric()).collect();
     let compact = compact.strip_suffix("provider")
         .or_else(|| compact.strip_suffix("plugin")).unwrap_or(&compact);
-    matches!(compact, "anim3rb" | "anime3rb" | "vid3rb")
+    // v1.8.103, his order: no Arabic sources at all, not last
+    // resort. Foreign clean sources only; honest failure beats a
+    // burned-subtitle Arabic stream.
+    matches!(compact, "anim3rb" | "anime3rb" | "vid3rb" | "topcinema"
+        | "topcima" | "egibest" | "egybest" | "aradrama" | "lodynet"
+        | "conanaraby" | "aflaam" | "stardima" | "anime4up" | "faselhd"
+        | "faselhdx" | "wecima" | "mycima" | "shahid4u" | "cimalight"
+        | "cinemana" | "akwam" | "egydead" | "tuktukcima"
+        | "tuktukcinema" | "cimaclub" | "cimacub" | "witanime"
+        | "animerco" | "animewitcher" | "arabseed" | "arabnime"
+        | "cimabest" | "cima4u" | "cimanow")
         || compact.contains("عربانمي") || compact.contains("انميعرب")
 }
 pub(crate) fn excluded_source_url(url: &str) -> bool {
     let host = host_of(url.trim());
-    host == "anime3rb.com" || host.ends_with(".anime3rb.com")
-        || host == "vid3rb.com" || host.ends_with(".vid3rb.com")
+    // Arabic source families rotate TLDs/mirrors; match any label.
+    const FAMILIES: &[&str] = &["anime3rb", "vid3rb", "topcinema",
+        "egybest", "egibest", "aradrama", "lodynet", "conanaraby",
+        "aflaam", "stardima", "anime4up", "faselhd", "wecima",
+        "mycima", "shahid4u", "cimalight", "cinemana", "akwam",
+        "egydead", "tuktukcinema", "tuktukcima", "cimaclub",
+        "cimacub", "witanime", "animerco", "animewitcher", "arabseed"];
+    host.split('.').any(|label| FAMILIES.contains(&label))
 }
 pub(crate) fn excluded_stream(st: &ProviderStream) -> bool {
     excluded_source_name(&st.provider) || excluded_source_name(&st.name)
@@ -8680,7 +8644,7 @@ mod tests {
         assert!(spec_of("Anime3rb").is_none());
         assert_eq!(spec_of("HiAnime").unwrap().kind, ProviderKind::Api);
         assert_eq!(spec_of("Wecima").unwrap().kind, ProviderKind::Generic);
-        assert_eq!(PROVIDERS.len(), 31);
+        assert_eq!(PROVIDERS.len(), 10);
         assert!(PROVIDERS.iter().all(|p| !p.search.is_empty()));
         assert!(excluded_source_name("Anim3rb"));
         assert!(excluded_source_name("Anime3rbProvider"));

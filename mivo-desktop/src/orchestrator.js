@@ -1241,7 +1241,16 @@
     for (const alt of opts.altTitles || [])
       push(ep != null ? `${titleTokens(alt).join(" ")} ${ep}` : titleTokens(alt).join(" "));
     const toks = titleTokens(title);
-    if (!core && toks.length > 4) push(toks.slice(0, 3).join(" "));
+    // Long movie titles (v1.8.103, his Harry Potter frame): SFlix
+    // search returns nothing for the full "harry potter and the
+    // sorcerers stone" but the work for "harry potter and" (live
+    // verified 2026-12-19; slug is philosophers-stone). The short
+    // query must be foreground, not buried behind the full title
+    // and year variants that already read no-results.
+    if (!core && toks.length > 4) {
+      const short = toks.slice(0, 3).join(" ");
+      if (!out.includes(short)) out.splice(Math.min(1, out.length), 0, short);
+    }
     return out;
   }
   // CloudStream-style progressive loadLinks budget (v1.7.9): a
@@ -4312,20 +4321,44 @@
   // source, or a vid3rb embed handed over by another provider).
   // Identity is name/host only; a work title mentioning it is not a
   // source and never triggers this.
-  const EXCLUDED_SOURCE_NAMES = new Set(["anim3rb", "anime3rb", "vid3rb"]);
-  const EXCLUDED_SOURCE_HOSTS = ["anime3rb.com", "vid3rb.com"];
+  // v1.8.103, his order «قولتك مفيش مصادر عربيه»: NO Arabic
+  // sources at all, not last resort. Foreign clean sources only;
+  // honest failure beats a burned-subtitle Arabic stream, even
+  // for Arabic-original content. Every Arabic source name/host
+  // known to the registry is excluded however it arrives
+  // (curated table, repository plugin, addon, cache, remembered
+  // source, embed handed over by another provider), and any
+  // repository plugin declaring language "ar" is excluded too.
+  const EXCLUDED_SOURCE_NAMES = new Set(["anim3rb", "anime3rb", "vid3rb",
+    "topcinema", "topcima", "egibest", "egybest", "aradrama", "lodynet",
+    "conanaraby", "aflaam", "stardima", "anime4up", "faselhd", "faselhdx",
+    "wecima", "mycima", "shahid4u", "cimalight", "cinemana", "akwam",
+    "egydead", "tuktukcima", "tuktukcinema", "cimaclub", "cimacub",
+    "witanime", "animerco", "animewitcher", "arabseed", "arabnime",
+    "cimabest", "cima4u", "cimanow", "arabictoon", "spacetoon"]);
+  const EXCLUDED_SOURCE_HOSTS = ["anime3rb.com", "vid3rb.com",
+    "topcinema", "egybest", "egibest", "aradrama", "lodynet",
+    "conanaraby", "aflaam", "stardima", "anime4up", "faselhd",
+    "wecima", "mycima", "shahid4u", "cimalight", "cinemana",
+    "akwam", "egydead", "tuktukcinema", "tuktukcima", "cimaclub",
+    "cimacub", "witanime", "animerco", "animewitcher", "arabseed"];
   function excludedPlaybackSource(x, ctx = {}) {
     if (!x || typeof x !== "object") return false;
     const nameHit = (v) => {
       const raw = String(v || "").toLowerCase();
-      if (/(^|[^a-z0-9])(anim3rb|anime3rb|vid3rb)([^a-z0-9]|$)/.test(raw))
-        return true;
+      const compactRaw = raw.replace(/[^a-z0-9]+/g, "")
+        .replace(/(provider|plugin)$/, "");
+      if (EXCLUDED_SOURCE_NAMES.has(compactRaw)) return true;
       const compact = raw.replace(/[أإآ]/g, "ا")
         .replace(/[^a-z0-9\u0600-\u06FF]+/g, "")
         .replace(/(provider|plugin)$/, "");
       return EXCLUDED_SOURCE_NAMES.has(compact)
         || compact.includes("عربانمي") || compact.includes("انميعرب");
     };
+    if (String(x.language || "").toLowerCase() === "ar"
+        && (x.internalName || x.tvTypes || x.tv_types || x.domain))
+      return true;
+    if (String(x.sourceLang || "").toLowerCase() === "ar") return true;
     if ([x.internalName, x.name, x.source, x.label, x.provider]
         .some(nameHit)) return true;
     const hostHit = (v) => {
@@ -4335,7 +4368,8 @@
       try { host = new URL(raw).hostname.replace(/^www\./, ""); }
       catch { host = host.split(/[/?#]/)[0].split("@").pop().split(":")[0]; }
       if (EXCLUDED_SOURCE_HOSTS.some((h) => host === h
-          || host.endsWith("." + h))) return true;
+          || host.endsWith("." + h)
+          || host.split(".").includes(h))) return true;
       // Proxy URLs carry the origin in a query value.
       try {
         for (const val of new URL(raw).searchParams.values())

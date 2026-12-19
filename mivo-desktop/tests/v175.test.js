@@ -13,14 +13,14 @@ const downloads = fs.readFileSync(
   path.join(__dirname, "../src-tauri/src/downloads.rs"), "utf8");
 
 const ctx = {
-  nativeVerified: new Set(["Wecima"]),
-  nativeEngine: new Set(["Wecima"]),
+  nativeVerified: new Set(["HiAnime"]),
+  nativeEngine: new Set(["HiAnime"]),
 };
 
 test("extension classes: native, engine, guessed, unsupported, down", () => {
   const c = (pl, extra = {}) =>
     ORCH.classifyExtension(pl, { ...ctx, ...extra });
-  assert.equal(c({ internalName: "Wecima", name: "Wecima" }).compatClass,
+  assert.equal(c({ internalName: "HiAnime", name: "HiAnime" }).compatClass,
     "native-verified");
   const excluded = c({ internalName: "Anim3rb", name: "Anime3rb" },
     { domain: "anime3rb.com" });
@@ -35,19 +35,19 @@ test("extension classes: native, engine, guessed, unsupported, down", () => {
   assert.equal(noDomain.requiresJvm, true);
   assert.equal(noDomain.playablePath, false);
   // Repo-marked DOWN wins over a native adapter claim.
-  assert.equal(c({ internalName: "Wecima", name: "Wecima", status: 0 })
+  assert.equal(c({ internalName: "HiAnime", name: "HiAnime", status: 0 })
     .compatClass, "marked-down");
   assert.equal(c({ internalName: "MegaProvider", name: "Mega" }).compatClass,
     "meta");
   // No class ever claims the Android plugin code runs here.
-  for (const pl of [{ internalName: "Wecima", name: "W" },
+  for (const pl of [{ internalName: "HiAnime", name: "H" },
                     { internalName: "X", name: "X" }])
     assert.equal(c(pl, { domain: "x.tv" }).codeExecutable, false);
 });
 
 test("compatibility summary never counts guesses as reachable", () => {
   const classified = [
-    ORCH.classifyExtension({ internalName: "Wecima", name: "W" }, ctx),
+    ORCH.classifyExtension({ internalName: "HiAnime", name: "H" }, ctx),
     ORCH.classifyExtension({ internalName: "A", name: "A" },
       { ...ctx, domain: "a.tv" }),
     ORCH.classifyExtension({ internalName: "B", name: "B" },
@@ -73,7 +73,7 @@ test("extensions UI and refresh log use the audit, not raw counts", () => {
 test("rust: adapter kinds, redirect guard, direct-media short-circuit", () => {
   assert.ok(lib.includes("enum ProviderKind { Generic, Api }"));
   assert.ok(!lib.includes('spec.internal == "Anim3rb"'));
-  assert.equal((lib.match(/kind: ProviderKind::/g) || []).length, 31);
+  assert.equal((lib.match(/kind: ProviderKind::/g) || []).length, 10);
   // Pooled clients refuse private-host redirects; since v1.8.16
   // provider/proxy fetches follow redirects manually (to capture
   // Set-Cookie per hop) and validate every hop is public instead.

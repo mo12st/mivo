@@ -32,68 +32,29 @@ const byInternal = new Map(jsProviders.map((x) => [x.internalName, x]));
 const NEW_ARABIC = ["Akwam", "Egydead", "TukTukcima", "CimaClub"];
 const NEW_ANIME = ["Witanime", "Animerco", "Animewitcher"];
 
-test("JS and Rust provider tables stay in sync at 31", () => {
-  assert.equal(jsProviders.length, 31);
-  assert.equal(rustInternals.length, 31);
+test("JS and Rust provider tables stay in sync at 10 foreign-only", () => {
+  assert.equal(jsProviders.length, 10);
+  assert.equal(rustInternals.length, 10);
   assert.deepEqual([...rustInternals].sort(),
     jsProviders.map((x) => x.internalName).sort());
-  assert.ok(lib.includes("assert_eq!(PROVIDERS.len(), 31);"));
+  assert.ok(lib.includes("assert_eq!(PROVIDERS.len(), 10);"));
 });
 
-test("new Arabic sources are native, Arabic, honestly unverified", () => {
-  for (const name of NEW_ARABIC) {
-    const p = byInternal.get(name);
-    assert.ok(p, `${name} missing from NATIVE_PROVIDERS`);
-    assert.equal(p.language, "ar");
-    assert.equal(p.verified, false, `${name} must not claim verified`);
-    assert.equal(p.animeOnly, false);
-  }
-  // Behind the audited Arabic line (Wecima 1 .. Lodynet 7),
-  // ahead of the demoted unverified tail (60+).
-  const ranks = NEW_ARABIC.map((n) => byInternal.get(n).priority);
-  assert.deepEqual(ranks, [8, 9, 10, 11]);
-  assert.ok(Math.min(...ranks) > byInternal.get("Lodynet").priority);
-  assert.ok(Math.max(...ranks) < byInternal.get("SuperStream").priority);
-  assert.equal(byInternal.get("Wecima").priority, 1);
-  assert.equal(byInternal.get("Faselhd").priority, 2);
+test("v1.8.103: Arabic sources removed entirely, foreign only", () => {
+  for (const name of [...NEW_ARABIC, ...NEW_ANIME, "TopCinema", "Wecima",
+      "Faselhd", "MyCimaProvider", "Egibest", "Anim3rb"])
+    assert.equal(byInternal.has(name), false, `${name} must be gone`);
+  assert.ok(jsProviders.every((x) => x.language !== "ar"),
+    "no Arabic-language native provider remains");
 });
 
-test("new Arabic-anime sources are anime-only, Anim3rb excluded", () => {
-  for (const name of NEW_ANIME) {
-    const p = byInternal.get(name);
-    assert.ok(p, `${name} missing from NATIVE_PROVIDERS`);
-    assert.equal(p.language, "ar");
-    assert.equal(p.verified, false, `${name} must not claim verified`);
-    assert.equal(p.animeOnly, true, `${name} must not hunt live-action`);
-  }
-  const ranks = NEW_ANIME.map((n) => byInternal.get(n).animePriority);
-  assert.deepEqual(ranks, [8, 9, 10]);
-  assert.equal(byInternal.has("Anim3rb"), false);
-  assert.ok(Math.min(...ranks) > byInternal.get("Anime4up").animePriority);
+
+test("rust specs carry no Arabic source", () => {
+  for (const name of [...NEW_ARABIC, ...NEW_ANIME])
+    assert.ok(!lib.includes(`internal: "${name}"`), `${name} gone from Rust`);
+  assert.ok(!lib.includes('language: "ar"'));
 });
 
-test("rust specs carry current domains, mirrors and search shapes", () => {
-  const specs = {
-    Akwam: ["https://akwam.ss", "https://akwam.live", "/search?q={q}"],
-    Egydead: ["https://egydead.ca", "https://egydead.live", "/?s={q}"],
-    TukTukcima: ["https://tuktukcinemas.com", "https://tuktukhd.com", "/?s={q}"],
-    CimaClub: ["https://cimacub.com", "/?s={q}"],
-    Witanime: ["https://witanime.site", "/?search_param=animes&s={q}"],
-    Animerco: ["https://eva.animerco.org", "https://jet.animerco.org", "/?s={q}"],
-    Animewitcher: ["https://animewitcher.com", "/?s={q}"],
-  };
-  for (const [name, needles] of Object.entries(specs)) {
-    const at = lib.indexOf(`internal: "${name}"`);
-    assert.ok(at >= 0, `${name} missing from Rust PROVIDERS`);
-    const block = lib.slice(at, at + 420);
-    for (const needle of needles)
-      assert.ok(block.includes(needle), `${name} spec missing ${needle}`);
-    assert.ok(block.includes("verified: false"),
-      `${name} rust spec must stay unverified`);
-    assert.ok(block.includes("ProviderKind::Generic") || lib.slice(at - 60, at).includes("ProviderKind::Generic"),
-      `${name} must use the generic adapter`);
-  }
-});
 
 test("repository copies dedupe against the native table", () => {
   // engineExtensions excludes any plugin whose canonical internal
@@ -103,15 +64,15 @@ test("repository copies dedupe against the native table", () => {
   assert.ok(main.includes("const native = new Set(NATIVE_PROVIDERS.flatMap"));
   assert.ok(main.includes("if (native.has(canon(name)) || native.has(canon(pl.name))) continue;"));
   for (const name of [...NEW_ARABIC, ...NEW_ANIME])
-    assert.ok(byInternal.has(name), `${name} exact repository internal name`);
+    assert.equal(byInternal.has(name), false, `${name} excluded, not deduped`);
 });
 
 test("version is 1.8.64 everywhere", () => {
-  assert.strictEqual(JSON.parse(read("package.json")).version, "1.8.102");
-  assert.ok(read("src-tauri/Cargo.toml").includes('version = "1.8.102"'));
+  assert.strictEqual(JSON.parse(read("package.json")).version, "1.8.103");
+  assert.ok(read("src-tauri/Cargo.toml").includes('version = "1.8.103"'));
   assert.strictEqual(
-    JSON.parse(read("src-tauri/tauri.conf.json")).version, "1.8.102");
+    JSON.parse(read("src-tauri/tauri.conf.json")).version, "1.8.103");
   assert.ok(read("src-tauri/Cargo.lock").includes(
-    'name = "mivo-desktop"\nversion = "1.8.102"'));
+    'name = "mivo-desktop"\nversion = "1.8.103"'));
   assert.ok(read("package.json").includes("tests/*.test.js"));
 });
