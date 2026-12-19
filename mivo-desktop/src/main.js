@@ -548,7 +548,7 @@ const SETTINGS_DEFAULTS = { version: 1, lang: "en", startup: "home", collapsed: 
   spotlightRotate: true, uiSounds: true, episodeOpenMode: "cinematic",
   quality: "auto", dubLang: "original", subLang: "ar",
   autoplayNext: true, skipIntro: true, playbackRate: 1, audio8d: false,
-  audio8dIntensity: 70, defaultVolume: 100, rememberVolume: true,
+  audio8dIntensity: 70, showServerDubs: false, defaultVolume: 100, rememberVolume: true,
   fullscreenOnPlay: true, seekStep: 10, volumeStep: 10, controlsHideSec: 3,
   doubleClickSeek: true, subStyle: { size: 100, color: "#F2EEEE", bg: 72, line: -4, delay: 0 },
   smartDownloads: false, deleteWatched: false, downloadQuality: "auto", gamepad: true,
@@ -8079,7 +8079,7 @@ const SECTION_KEYS = {
     "accent", "accentCustom", "density", "reducedMotion", "spotlightRotate", "uiSounds", "gpuAccel"],
   playback: ["episodeOpenMode",
     "quality", "dubLang", "subLang", "autoplayNext", "skipIntro",
-    "playbackRate", "audio8d", "audio8dIntensity", "defaultVolume", "rememberVolume"],
+    "playbackRate", "audio8d", "audio8dIntensity", "showServerDubs", "defaultVolume", "rememberVolume"],
   player: ["fullscreenOnPlay", "seekStep", "volumeStep", "controlsHideSec",
     "doubleClickSeek", "subStyle"],
   downloads: ["smartDownloads", "deleteWatched", "downloadQuality"],
@@ -8753,6 +8753,8 @@ function settingsSection(sec, version, platform) {
       sRow(t("skipIntroSet"), t("skipIntroBody"), sToggle("skipIntro", t("skipIntroSet"))),
       sRow(t("playbackSpeed"), "", sSelect("playbackRate",
         [0.5, 0.75, 1, 1.25, 1.5, 2].map((r) => [r, `${r}×`]), "num")),
+      sRow(t("showServerDubs"), t("showServerDubsBody"),
+        sToggle("showServerDubs", t("showServerDubs"))),
       sRow(t("audio8d"), t("audio8dBody"), sToggle("audio8d", t("audio8d"))),
       sRow(t("audio8dIntensity"), "", sSlider("audio8dIntensity", 0, 100, 5, "pct")),
       sRow(t("defVolume"), "", sSlider("defaultVolume", 0, 100, 5, "pct")),
@@ -15870,9 +15872,18 @@ function renderVideoPlayer(item, url, opts = {}) {
     // candidate exists; the currently playing kind is real by
     // definition, so it stays even if its candidate later failed.
     if (currentCandidate() && !found.has(cur)) found.set(cur, 0);
-    const kinds = [...(found.has("original") ? ["original"] : []),
-      ...[...found.keys()].filter((k) => k !== "original")];
-    const tracks = (typeof hls !== "undefined" && hls?.audioTracks?.length > 1)
+    // v1.8.101 dedupe (his panel screenshot): when the HLS
+    // stream itself carries the audio tracks (Japanese +
+    // English), server-based rows for the same languages are
+    // redundant — one English option only, one selection.
+    // Server dub rows return only if he enables them in
+    // Settings (showServerDubs, persisted, default off).
+    const hlsMulti = typeof hls !== "undefined"
+      && hls?.audioTracks?.length > 1;
+    const kinds = (hlsMulti && !settings.showServerDubs) ? []
+      : [...(found.has("original") ? ["original"] : []),
+        ...[...found.keys()].filter((k) => k !== "original")];
+    const tracks = hlsMulti
       ? hls.audioTracks.map((tr, i) => `<button class="asopt ${hls.audioTrack === i ? "on" : ""}" data-atrack="${i}">
           <span>${esc(tr.name || tr.lang || ("Audio " + (i + 1)))}</span><small>HLS</small>
           ${hls.audioTrack === i ? ic("check") : ""}</button>`).join("") : "";

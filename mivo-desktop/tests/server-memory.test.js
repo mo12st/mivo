@@ -115,7 +115,7 @@ test("discovery plan: promising capped at six, nobody dropped", () => {
   assert.ok(diag.servers >= 9 && diag.historicalSuccessRate > 0.9);
 });
 
-// ---- v1.8.100 hunt measurement counters ----
+// ---- v1.8.101 hunt measurement counters ----
 const hunt = (mem, name, outcome, opts = {}) =>
   O.recordHuntMemory(mem, name,
     { queried: true, responded: false, matched: false,

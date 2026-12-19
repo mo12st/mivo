@@ -1,4 +1,4 @@
-// v1.8.100: 8D tuning (his "fix the 8D mode") — audible smooth
+// v1.8.101: 8D tuning (his "fix the 8D mode") — audible smooth
 // rotation, limiter against clipping, lighter reverb, full
 // graph teardown. Honest limit: simulated stereo panning,
 // not true rotating spatial audio.
@@ -10,10 +10,10 @@ const read = (p) => fs.readFileSync(path.join(__dirname, "..", p), "utf8")
   .replace(/\r\n/g, "\n");
 const main = read("src/main.js");
 
-test("version is 1.8.100 everywhere it lives", () => {
-  assert.equal(JSON.parse(read("package.json")).version, "1.8.100");
-  assert.match(read("src-tauri/tauri.conf.json"), /"version": "1\.8\.100"/);
-  assert.match(read("src-tauri/Cargo.toml"), /version = "1\.8\.100"/);
+test("version is 1.8.101 everywhere it lives", () => {
+  assert.equal(JSON.parse(read("package.json")).version, "1.8.101");
+  assert.match(read("src-tauri/tauri.conf.json"), /"version": "1\.8\.101"/);
+  assert.match(read("src-tauri/Cargo.toml"), /version = "1\.8\.101"/);
 });
 
 test("8D rotation audible, limited, toggle persisted", () => {
