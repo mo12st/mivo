@@ -4254,8 +4254,8 @@ async fn anikoto_embeds(html: &str, page_url: &str,
 /// HydraHD (foreign movies/TV, probed 2026-12-19): watch HTML
 /// inlines $.get('/ajax/mov_0.php', {"i":imdb,"t":tmdb}); the
 /// ajax answer carries data-link server buttons.
-async fn hydra_embeds(html: &str, page_url: &str, internal: &str)
-    -> Vec<String>
+async fn hydra_embeds(html: &str, page_url: &str, internal: &str,
+    season: Option<i64>, episode: Option<i64>) -> Vec<String>
 {
     if !host_of(page_url).starts_with("hydrahd.") {
         return Vec::new();
@@ -4278,10 +4278,25 @@ async fn hydra_embeds(html: &str, page_url: &str, internal: &str)
         return Vec::new();
     };
     let origin = origin_of(page_url);
+    let mut out: Vec<String> = Vec::new();
+    // t is the TMDB id: the vidrift embed keyed by it carries a
+    // direct HLS in its HTML (verified live 2026-12-19 for movie
+    // and TV; manifest 200 only with the embed page as Referer,
+    // which resolve_embed tags). HydraHD's own server buttons are
+    // JS aggregators that extracted nothing on his network, so
+    // the proven direct family goes first.
+    if t.chars().all(|c| c.is_ascii_digit()) && !t.is_empty() {
+        out.push(match episode {
+            Some(ep) => format!(
+                "https://embed.vidrift.net/embed/tv/{t}/{}/{ep}",
+                season.unwrap_or(1)),
+            None => format!(
+                "https://embed.vidrift.net/embed/movie/{t}"),
+        });
+    }
     let Some(body) = fetch_xhr(
         &format!("{origin}/ajax/mov_0.php?i={i}&t={t}"),
-        page_url, internal).await else { return Vec::new() };
-    let mut out: Vec<String> = Vec::new();
+        page_url, internal).await else { return out };
     for s in extract_streams(&body, page_url, internal) {
         if !out.contains(&s.url) { out.push(s.url); }
     }
@@ -4296,7 +4311,8 @@ async fn hydra_embeds(html: &str, page_url: &str, internal: &str)
         }
         if let Some(url) = attr_of(&body[start..seg_end], "data-link") {
             let url = html_unescape(&url);
-            if url.starts_with("http") && !out.contains(&url) {
+            if url.starts_with("http") && !url.ends_with("/ajax/update.html")
+                && !out.contains(&url) {
                 out.push(url);
             }
         }
@@ -4396,7 +4412,8 @@ fn miruro_streams(html: &str, internal: &str) -> Vec<ProviderStream> {
 /// embed URLs are not /embed-shaped, so the generic miner never
 /// queued them and the hunt read no-links. Every server URL in
 /// that object goes through the extractor chain.
-fn sflix_embeds(html: &str, page_url: &str) -> Vec<String> {
+fn sflix_embeds(html: &str, page_url: &str,
+    season: Option<i64>, episode: Option<i64>) -> Vec<String> {
     if !host_of(page_url).starts_with("sflix") {
         return Vec::new();
     }
@@ -4405,11 +4422,32 @@ fn sflix_embeds(html: &str, page_url: &str) -> Vec<String> {
     };
     let seg = &html[at..(at + 2500).min(html.len())];
     let mut out: Vec<String> = Vec::new();
-    for key in ["own", "alphaOne", "embedru", "superembed", "vidsrc",
-                "extra1", "extra2", "extra3", "extra4", "extra5"] {
+    // Servers.id is the TMDB id. The vidrift embed keyed by it is
+    // the one family proven to carry direct HLS in HTML (live
+    // 2026-12-19, movie + TV); construct it even if the
+    // superembed slot rotates away, and queue it FIRST so the
+    // extractor race is not flooded by JS aggregators on a weak
+    // line (his log: SFlix pages=1 streams=0 at linksMs 8.7s —
+    // the answer landed after the JS deadline and was dropped).
+    if let Some(tmdb) = json_string_value(seg, "id") {
+        if !tmdb.is_empty()
+            && tmdb.chars().all(|c| c.is_ascii_digit()) {
+            out.push(match episode {
+                Some(ep) => format!(
+                    "https://embed.vidrift.net/embed/tv/{tmdb}/{}/{ep}",
+                    season.unwrap_or(1)),
+                None => format!(
+                    "https://embed.vidrift.net/embed/movie/{tmdb}"),
+            });
+        }
+    }
+    for key in ["superembed", "vidsrc", "extra3", "embedru",
+                "extra1", "extra2", "extra4", "extra5",
+                "own", "alphaOne"] {
         if let Some(url) = json_string_value(seg, key) {
             let url = html_unescape(&url);
-            if url.starts_with("http") && !out.contains(&url) {
+            if url.starts_with("http") && !url.ends_with("/ajax/update.html")
+                && !out.contains(&url) {
                 out.push(url);
             }
         }
@@ -4498,8 +4536,8 @@ async fn generic_links(
                 // from the watch page markup.
                 let mut api_embeds = hianime_embeds(&url, episode, internal).await;
                 api_embeds.extend(anikoto_embeds(&html, &url, episode, internal).await);
-                api_embeds.extend(hydra_embeds(&html, &url, internal).await);
-                api_embeds.extend(sflix_embeds(&html, &url));
+                api_embeds.extend(hydra_embeds(&html, &url, internal, season, episode).await);
+                api_embeds.extend(sflix_embeds(&html, &url, season, episode));
                 // Series index page: follow the wanted episode's
                 // own page (AnimeGG/GogoAnime/Arabic season pages).
                 // Only when the page itself yielded no player —
@@ -4564,7 +4602,16 @@ async fn generic_links(
                         targets.push(t.clone());
                     }
                 }
-                targets.truncate(16);
+                // Proven direct-HLS families first; a 16-way
+                // parallel flood on his weak line starved the one
+                // extractor that would have answered.
+                targets.sort_by_key(|t| {
+                    if t.contains("vidrift.") { 0 }
+                    else if t.contains("vidsrc.") { 1 }
+                    else if t.contains("cinezo.") { 2 }
+                    else { 3 }
+                });
+                targets.truncate(12);
                 let internal_owned = internal.to_string();
                 let page_owned = url.clone();
                 use futures::stream::{FuturesUnordered, StreamExt};

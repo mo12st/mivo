@@ -10,9 +10,9 @@ const R = require("../src/ranking.js");
 
 const P = (n) => ({ internalName: n, name: n });
 
-test("the tier is Akwam for film/series and HiAnime + GogoAnime for anime", () => {
-  assert.deepEqual(R.CORE_TIER.film, ["Akwam"]);
-  assert.deepEqual(R.CORE_TIER.anime, ["HiAnime", "GogoAnime"]);
+test("the tier is foreign clean for film/series and Miruro-led for anime", () => {
+  assert.deepEqual(R.CORE_TIER.film, ["SFlix", "HydraHD"]);
+  assert.deepEqual(R.CORE_TIER.anime, ["Miruro", "HiAnime", "GogoAnime"]);
 });
 
 test("MyCima is deliberately not a core while its search shape is unsettled", () => {
@@ -29,31 +29,32 @@ test("every core name exists in the engine's provider table", () => {
 });
 
 test("coreTierOf is case-insensitive and kind-aware", () => {
-  assert.equal(R.coreTierOf("Akwam"), "film");
-  assert.equal(R.coreTierOf("akwam"), "film");
+  assert.equal(R.coreTierOf("SFlix"), "film");
+  assert.equal(R.coreTierOf("sflix"), "film");
+  assert.equal(R.coreTierOf("Akwam"), null);
   assert.equal(R.coreTierOf("HiAnime", { anime: true }), "anime");
   assert.equal(R.coreTierOf("gogoanime", { anime: true }), "anime");
   assert.equal(R.coreTierOf("HiAnime", { anime: false }), null);
-  assert.equal(R.coreTierOf("Akwam", { anime: true }), null);
+  assert.equal(R.coreTierOf("SFlix", { anime: true }), null);
   assert.equal(R.coreTierOf("Faselhd", { anime: false }), null);
   assert.equal(R.coreTierOf("", {}), null);
 });
 
 test("planCoreOrder heads the hunt and keeps everyone else in order", () => {
-  const list = [P("Wecima"), P("Faselhd"), P("Akwam"), P("EgyBest"), P("MyCimaProvider")];
+  const list = [P("Wecima"), P("Faselhd"), P("SFlix"), P("EgyBest"), P("HydraHD")];
   const plan = R.planCoreOrder(list, {}, { anime: false });
   assert.deepEqual(plan.order.map((p) => p.internalName),
-    ["Akwam", "Wecima", "Faselhd", "EgyBest", "MyCimaProvider"]);
-  assert.deepEqual(plan.cores, ["Akwam"]);
+    ["SFlix", "HydraHD", "Wecima", "Faselhd", "EgyBest"]);
+  assert.deepEqual(plan.cores, ["SFlix", "HydraHD"]);
   assert.deepEqual(plan.demoted, []);
   assert.equal(plan.order.length, list.length, "nobody is dropped");
 });
 
 test("an anime hunt heads with the anime cores in declared order", () => {
-  const list = [P("GogoAnime"), P("Akwam"), P("HiAnime"), P("Anime4up")];
+  const list = [P("GogoAnime"), P("Akwam"), P("HiAnime"), P("Miruro")];
   const plan = R.planCoreOrder(list, {}, { anime: true });
   assert.deepEqual(plan.order.map((p) => p.internalName),
-    ["HiAnime", "GogoAnime", "Akwam", "Anime4up"]);
+    ["Miruro", "HiAnime", "GogoAnime", "Akwam"]);
 });
 
 test("a missing core is simply absent, never invented", () => {
@@ -64,31 +65,31 @@ test("a missing core is simply absent, never invented", () => {
 
 test("one hard fail does not demote; the second does, and the next source takes the slot", () => {
   let st = {};
-  st = R.recordCoreOutcome(st, "Akwam", "hard");
-  assert.equal(R.coreBreakerOpen(st, "Akwam"), false);
-  const still = R.planCoreOrder([P("Wecima"), P("Akwam")], st, { anime: false });
-  assert.deepEqual(still.order.map((p) => p.internalName), ["Akwam", "Wecima"]);
+  st = R.recordCoreOutcome(st, "SFlix", "hard");
+  assert.equal(R.coreBreakerOpen(st, "SFlix"), false);
+  const still = R.planCoreOrder([P("Wecima"), P("SFlix")], st, { anime: false });
+  assert.deepEqual(still.order.map((p) => p.internalName), ["SFlix", "Wecima"]);
 
-  st = R.recordCoreOutcome(st, "Akwam", "hard");
-  assert.equal(R.coreBreakerOpen(st, "Akwam"), true);
-  const after = R.planCoreOrder([P("Wecima"), P("Akwam")], st, { anime: false });
-  assert.deepEqual(after.order.map((p) => p.internalName), ["Wecima", "Akwam"]);
-  assert.deepEqual(after.demoted, ["Akwam"]);
+  st = R.recordCoreOutcome(st, "SFlix", "hard");
+  assert.equal(R.coreBreakerOpen(st, "SFlix"), true);
+  const after = R.planCoreOrder([P("Wecima"), P("SFlix")], st, { anime: false });
+  assert.deepEqual(after.order.map((p) => p.internalName), ["Wecima", "SFlix"]);
+  assert.deepEqual(after.demoted, ["SFlix"]);
 });
 
 test("an answer of any kind clears the breaker", () => {
-  let st = R.recordCoreOutcome({}, "Akwam", "hard");
-  st = R.recordCoreOutcome(st, "Akwam", "soft");
-  assert.equal(R.coreBreakerOpen(st, "Akwam"), false);
-  assert.equal(st.akwam.fails, 0);
-  st = R.recordCoreOutcome(R.recordCoreOutcome({}, "Akwam", "hard"), "Akwam", "ok");
-  assert.equal(R.coreBreakerOpen(st, "Akwam"), false);
+  let st = R.recordCoreOutcome({}, "SFlix", "hard");
+  st = R.recordCoreOutcome(st, "SFlix", "soft");
+  assert.equal(R.coreBreakerOpen(st, "SFlix"), false);
+  assert.equal(st.sflix.fails, 0);
+  st = R.recordCoreOutcome(R.recordCoreOutcome({}, "SFlix", "hard"), "SFlix", "ok");
+  assert.equal(R.coreBreakerOpen(st, "SFlix"), false);
 });
 
 test("recordCoreOutcome never mutates the state it was given", () => {
-  const before = R.recordCoreOutcome({}, "Akwam", "hard");
+  const before = R.recordCoreOutcome({}, "SFlix", "hard");
   const snapshot = JSON.stringify(before);
-  R.recordCoreOutcome(before, "Akwam", "hard");
+  R.recordCoreOutcome(before, "SFlix", "hard");
   assert.equal(JSON.stringify(before), snapshot);
 });
 

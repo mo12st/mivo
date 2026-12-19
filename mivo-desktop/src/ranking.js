@@ -268,7 +268,14 @@
   // is worse than no core, because it takes a fast-lane slot.
   // The tier is a HEAD on the existing order, never a new order: the
   // rest of the pool keeps exactly what planProviderOrder decided.
-  const CORE_TIER = { film: ["Akwam"], anime: ["HiAnime", "GogoAnime"] };
+  // v1.8.98: his direction is foreign clean sources matched to
+  // content (anime near-perfect via Miruro; movies still fell to
+  // branded Arabic because the foreign lane started behind the
+  // Arabic core and its answer landed after the deadline). The
+  // foreign clean sources head the hunt now; Arabic sources stay
+  // in the pool as last resort, nobody is dropped.
+  const CORE_TIER = { film: ["SFlix", "HydraHD"],
+    anime: ["Miruro", "HiAnime", "GogoAnime"] };
   const coreKey = (n) => String(n || "").trim().toLowerCase();
   function coreTierOf(name, opts = {}) {
     const key = coreKey(name);

@@ -11771,12 +11771,34 @@ async function collectCandidatesInner(item, episode, run, opts = {}) {
           if (seenPages.size >= 5 || seenPages.has(pick.r.url)) return;
           seenPages.add(pick.r.url);
           let links = null;
-          try { links = await withTimeout(invoke("provider_links",
+          // v1.8.98: a links answer that lands after the deadline
+          // is still used, like search late answers. His SFlix
+          // log read pages=1 streams=0 at linksMs 8.7s against
+          // the 9s cap — the foreign clean extraction was paid
+          // for and then dropped, and branded Arabic played.
+          const useLinks = (lateLinks) => {
+            if (!lateLinks?.length || run.abandoned) return;
+            if (Date.now() - run.startedAt >= 30000) return;
+            run.timing?.mark("firstLinks");
+            for (const l of lateLinks) {
+              anyLinks = true;
+              const cand = l.kind === "embed"
+                ? { url: l.url, kind: "embed", native: true, label: prov.name, source: prov.name,
+                    name: l.name, title: pick.r.title, quality: l.quality, order: 1, sourceLang: prov.language }
+                : directCandidate(l, { native: true, label: prov.name, source: prov.name,
+                    title: pick.r.title, order: 1, sourceLang: prov.language });
+              if (isPlayable(cand)) { pushOut(cand); found++; }
+              else extractEmbed(cand, (n) => { found += n; });
+              if (audioKind(cand) !== "original") dubFound = true;
+            }
+          };
+          try { links = await withLateAnswer(invoke("provider_links",
             { provider: prov.internalName, url: pick.r.url,
               season: huntTargetOf(item, episode).season,
               episode: episode?.episode ?? null,
               altEpisode: huntTargetOf(item, episode).altEpisodes[0] ?? null }),
-            Math.min(9000, Math.max(5000, settings.sourceTimeoutSec * 2200))); } catch { /* failed */ }
+            Math.min(9000, Math.max(5000, settings.sourceTimeoutSec * 2200)),
+            useLinks); } catch { /* failed */ }
           pagesFetched++;
           // v1.8.88: linksMs is when the first page answered, even
           // with no extractable links - his log read linksMs=-1
@@ -12107,7 +12129,16 @@ async function collectCandidatesInner(item, episode, run, opts = {}) {
           setStatus(`srv:${srv.id}`, t("server")(srv.n), "searching");
           let links = null;
           const extractT0 = Date.now();
-          try { links = await withTimeout(invoke("extract_stream", { url: page, provider: srv.id }), Math.min(9000, Math.max(5000, settings.sourceTimeoutSec * 2200))); }
+          try { links = await withLateAnswer(invoke("extract_stream", { url: page, provider: srv.id }),
+            Math.min(9000, Math.max(5000, settings.sourceTimeoutSec * 2200)),
+            (late) => {
+              const direct = (late || []).filter((l) => l.kind !== "embed");
+              if (!direct.length || run.abandoned) return;
+              if (Date.now() - run.startedAt >= 30000) return;
+              for (const l of direct)
+                pushOut(directCandidate(l, { label: t("server")(srv.n),
+                  source: t("server")(srv.n), title: t("directNote"), order: 3 + i }));
+            }); }
           catch { /* extraction failed: server dropped, never shown */ }
           const direct = (links || []).filter((l) => l.kind !== "embed");
           recordPlaybackMetric(direct.length ? "extract-ok" : "extract-fail");
