@@ -2174,8 +2174,10 @@
       const prev = out[ck];
       if (!prev) { out[ck] = { ...st }; continue; }
       for (const f of ["ok", "fail", "extractOk", "extractFail",
-          "msTotal", "msSamples", "stalls", "stableSec"])
+          "msTotal", "msSamples", "stalls", "stableSec", "hunts",
+          "huntResponded", "huntMatched", "huntLinks", "huntStreams"])
         prev[f] = (prev[f] || 0) + (st[f] || 0);
+      prev.lastHuntAt = Math.max(prev.lastHuntAt || 0, st.lastHuntAt || 0);
       prev.quality = Math.max(prev.quality || 0, st.quality || 0);
       prev.streak = Math.max(prev.streak || 0, st.streak || 0);
       prev.last = Math.max(prev.last || 0, st.last || 0);
@@ -3288,7 +3290,13 @@
   const emptyServerStats = () => ({ ok: 0, fail: 0, extractOk: 0,
     extractFail: 0, stalls: 0, stableSec: 0, msTotal: 0, msSamples: 0,
     ttffTotal: 0, ttffSamples: 0, quality: 0, streak: 0, last: 0,
-    lastOk: 0, lastFail: 0, lastValidated: 0, decayedAt: 0, recent: "" });
+    lastOk: 0, lastFail: 0, lastValidated: 0, decayedAt: 0, recent: "",
+    // v1.8.90 hunt measurement: how often a native provider was
+    // actually queried and what the hunt yielded. Counters only —
+    // they never feed ranking, tiers or the verified flag, which
+    // wait for a per-source measurement decision on real data.
+    hunts: 0, huntResponded: 0, huntMatched: 0, huntLinks: 0,
+    huntStreams: 0, lastHuntAt: 0 });
   function decayServerStats(st, now = Date.now()) {
     const out = { ...emptyServerStats(), ...(st || {}) };
     const from = out.decayedAt || out.last || now;
@@ -3297,7 +3305,8 @@
       const f = Math.pow(0.5, age / SERVER_HALF_LIFE_MS);
       for (const k of ["ok", "fail", "extractOk", "extractFail",
           "stalls", "stableSec", "msTotal", "msSamples",
-          "ttffTotal", "ttffSamples"])
+          "ttffTotal", "ttffSamples", "hunts", "huntResponded",
+          "huntMatched", "huntLinks", "huntStreams"])
         out[k] = (out[k] || 0) * f;
       out.decayedAt = now;
     }
@@ -3305,9 +3314,10 @@
   }
   function pruneServerMemory(mem, now = Date.now()) {
     const cap = (map, limit) => {
+      const stamp = (st) => Math.max(st?.last || 0, st?.lastHuntAt || 0);
       const keys = Object.keys(map)
-        .filter((k) => now - (map[k].last || 0) < 180 * 864e5)
-        .sort((a, b) => (map[b].last || 0) - (map[a].last || 0));
+        .filter((k) => now - stamp(map[k]) < 180 * 864e5)
+        .sort((a, b) => stamp(map[b]) - stamp(map[a]));
       const out = {};
       for (const k of keys.slice(0, limit)) out[k] = map[k];
       return out;
@@ -3414,6 +3424,47 @@
     for (const scope of serverScopeKeys(candidate, opts.context || {}))
       memory.scopes[scope.key] = applyServerEvent(
         memory.scopes[scope.key], event, opts.ms, now, quality);
+    return { memory: pruneServerMemory(memory, now),
+      recorded: true, reason: "ok" };
+  }
+  // One native-provider hunt outcome (v1.8.90 measurement). Pure:
+  // decays the bucket, then counts the hunt. It deliberately does
+  // NOT touch ok/fail/recent/streak/last — playback reputation and
+  // ranking must read exactly as before until the counters have
+  // earned a decision. huntStreams is a lower bound: embed links
+  // extract asynchronously and may land after the provider settles.
+  function applyHuntOutcome(st, outcome = {}, now = Date.now()) {
+    const s = decayServerStats(st, now);
+    s.hunts = (s.hunts || 0) + 1;
+    if (outcome.responded) s.huntResponded = (s.huntResponded || 0) + 1;
+    if (outcome.matched) s.huntMatched = (s.huntMatched || 0) + 1;
+    if (outcome.anyLinks) s.huntLinks = (s.huntLinks || 0) + 1;
+    if (outcome.found) s.huntStreams = (s.huntStreams || 0) + 1;
+    s.lastHuntAt = now;
+    // Stamp the decay clock: a hunt-only bucket has last=0, and
+    // without this its counters would never decay.
+    s.decayedAt = now;
+    return s;
+  }
+  // Record one hunt into the provider's label-only server bucket
+  // (canonicalServerLabel(name) + "|", no host known yet). Guards:
+  // a provider that was never queried, an abandoned run, or an
+  // offline no-response says nothing about the source, so none of
+  // them count. Servers only — no scoped buckets.
+  function recordHuntMemory(mem, name, outcome = {}, opts = {}) {
+    const now = opts.now ?? Date.now();
+    const base = migrateServerMemory(mem, now);
+    if (!name || !outcome.queried)
+      return { memory: base, recorded: false, reason: "not-queried" };
+    if (outcome.abandoned)
+      return { memory: base, recorded: false, reason: "abandoned" };
+    if (opts.online === false && !outcome.responded)
+      return { memory: base, recorded: false, reason: "offline" };
+    const memory = { ...base, servers: { ...base.servers },
+      scopes: { ...base.scopes }, updatedAt: now };
+    const key = canonicalServerLabel(name) + "|";
+    memory.servers[key] = applyHuntOutcome(memory.servers[key],
+      outcome, now);
     return { memory: pruneServerMemory(memory, now),
       recorded: true, reason: "ok" };
   }
@@ -3532,7 +3583,7 @@
   }
   function serverMemoryDiagnostics(mem, ctx = {}, now = Date.now()) {
     const memory = migrateServerMemory(mem, now);
-    let ok = 0, fail = 0; const tiers = {};
+    let ok = 0, fail = 0; const tiers = {}; const hunts = {};
     for (const [key, st] of Object.entries(memory.servers)) {
       const s = decayServerStats(st, now);
       ok += s.ok + s.extractOk; fail += s.fail + s.extractFail;
@@ -3540,9 +3591,22 @@
       const rel = serverReliability(memory,
         { source: label, url: host ? "https://" + host : "" }, ctx, now);
       tiers[rel.tier] = (tiers[rel.tier] || 0) + 1;
+      // Hunt measurement per label (decayed counts, rounded for
+      // reading): the denominator verified/ranking decisions lacked.
+      if ((s.hunts || 0) > 0) {
+        const h = hunts[label] || (hunts[label] = { hunts: 0,
+          responded: 0, matched: 0, links: 0, streams: 0, lastHuntAt: 0 });
+        h.hunts += s.hunts; h.responded += s.huntResponded || 0;
+        h.matched += s.huntMatched || 0; h.links += s.huntLinks || 0;
+        h.streams += s.huntStreams || 0;
+        h.lastHuntAt = Math.max(h.lastHuntAt, s.lastHuntAt || 0);
+      }
     }
+    for (const h of Object.values(hunts))
+      for (const k of ["hunts", "responded", "matched", "links", "streams"])
+        h[k] = Math.round(h[k] * 100) / 100;
     return { servers: Object.keys(memory.servers).length,
-      scopes: Object.keys(memory.scopes).length, tiers,
+      scopes: Object.keys(memory.scopes).length, tiers, hunts,
       historicalSuccessRate: ok + fail > 0 ? ok / (ok + fail) : null };
   }
 
@@ -6738,7 +6802,8 @@
     viewportPrefetchPlan, laneReleaseMs, summarizeTtffSamples,
     SERVER_MEMORY_VERSION, decayServerStats, migrateServerMemory,
     pruneServerMemory, streamProtocol, serverScopeKeys,
-    classifyPlaybackFailure, recordServerMemory, serverReliability,
+    classifyPlaybackFailure, recordServerMemory, applyHuntOutcome,
+    recordHuntMemory, serverReliability,
     providerReliability, planServerTiers, serverMemoryDiagnostics,
     arabicTokens, arabicTitleMatches, arabicQueryVariants,
     formatLabel, playerFullscreenPlan,

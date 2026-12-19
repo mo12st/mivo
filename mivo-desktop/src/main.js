@@ -545,7 +545,7 @@ const SETTINGS_DEFAULTS = { version: 1, lang: "en", startup: "home", collapsed: 
   theme: "obsidian", themeCustom: "", themeRadius: "theme",
   themeFont: "theme", themeScale: 100, themeAnim: "theme",
   themeBg: "theme", themeContrast: "theme", density: "comfortable", reducedMotion: "auto", gpuAccel: false,
-  spotlightRotate: true, episodeOpenMode: "cinematic",
+  spotlightRotate: true, uiSounds: true, episodeOpenMode: "cinematic",
   quality: "auto", dubLang: "original", subLang: "ar",
   autoplayNext: true, skipIntro: true, playbackRate: 1, audio8d: false,
   audio8dIntensity: 70, defaultVolume: 100, rememberVolume: true,
@@ -721,7 +721,7 @@ const CATALOG_VIEWS = ["discover", "movies", "tv", "anime", "animation"];
 
 let home = null, allItems = [], view = "home", currentItem = null, spIdx = 0, spTimer = null;
 let homeFailedRails = 0;
-let lastAnnouncedView = "", focusMainOnRender = false; // v1.8.23: failed home rails are visible + retryable, never silently skipped
+let lastAnnouncedView = "", focusMainOnRender = false, navDir = "fwd"; // v1.8.23: failed home rails are visible + retryable, never silently skipped
 let libTab = "overview", setSec = "general", selSeason = null, epDesc = false, gAdv = false;
 // Separate-season-pages mode: which season page is open. This is
 // presentation state only — the season still belongs to the same
@@ -1897,7 +1897,7 @@ function renderSide() {
   // centred at the top, the active section expanded with its label.
   // Brand/back live top-start, search + profile top-end (renderTop).
   const item = ([k, i]) =>
-    `<button class="ni ${view === k ? "on" : ""}" data-a="nav" data-to="${k}" data-tip="${esc(t(k))}" title="${esc(t(k))}" aria-label="${esc(t(k))}"${view === k ? ' aria-current="page"' : ""}>${ic(i)}<span class="lbl">${t(k)}</span></button>`;
+    `<button class="ni ${view === k ? "on" : ""}" data-a="nav" data-to="${k}" data-tip="${esc(t(k))}" aria-label="${esc(t(k))}"${view === k ? ' aria-current="page"' : ""}>${ic(i)}<span class="lbl">${t(k)}</span></button>`;
   $("#side").innerHTML = `<nav class="nav" aria-label="Mivo">${NAV.map(item).join("")}</nav>`;
   $("#app").classList.toggle("collapsed", settings.collapsed);
   syncDlBadge();
@@ -1909,7 +1909,7 @@ function renderTop() {
     <div class="brand" aria-label="Mivo"><img class="brand-gem" src="logo-${accentKey()}.png" alt=""><span class="wordmark">MIVO</span></div>
     <button class="ib" data-a="back" aria-label="${t("back")}" title="${t("back")}" ${navStack.length ? "" : "disabled"}><span class="flip">${ic("chevL")}</span></button>
     <div class="sp" style="flex:1"></div>
-    <div class="sbar">${ic("search")}<input id="tsearch" placeholder="${esc(t("searchPh"))}" autocomplete="off" aria-label="${t("discover")}"><kbd>Ctrl K</kbd>
+    <div class="sbar">${ic("search")}<input id="tsearch" value="${esc(CATALOG_VIEWS.includes(view) ? D.q : "")}" placeholder="${esc(t("searchPh"))}" autocomplete="off" aria-label="${t("discover")}"><kbd>Ctrl K</kbd>
       <div class="suggest" id="tsuggest" hidden></div></div>
     <button class="ib" data-a="keys" aria-label="${t("shortcuts")}">${ic("keys")}</button>
     <button class="prof-top ${PROFILE_MENU.some(([k]) => k === view) ? "on" : ""}" data-a="prof" title="${esc(profName)}" aria-label="${esc(t("profile"))}" aria-haspopup="menu" aria-expanded="${profMenuOpen}">
@@ -1951,6 +1951,16 @@ function renderTop() {
     box.hidden = false;
   };
   inp.addEventListener("input", paintSuggest);
+  // On a catalogue page the top search IS the page search: typing
+  // filters live (debounced catalogue fetch), Escape clears. Off
+  // catalogue pages it stays suggestions + Enter, as before.
+  let liveQTimer = null;
+  inp.addEventListener("input", () => {
+    if (!CATALOG_VIEWS.includes(view)) return;
+    D.q = inp.value; paintResults();
+    clearTimeout(liveQTimer);
+    liveQTimer = setTimeout(() => { resetExplore(); loadMore(); }, 500);
+  });
   inp.addEventListener("focus", paintSuggest);
   inp.addEventListener("blur", () => setTimeout(() => { box.hidden = true; }, 180));
   inp.addEventListener("keydown", (e) => {
@@ -1961,7 +1971,13 @@ function renderTop() {
       rows.forEach((r, k) => r.classList.toggle("on", k === sugIdx));
       return;
     }
-    if (e.key === "Escape") { box.hidden = true; return; }
+    if (e.key === "Escape") {
+      box.hidden = true;
+      if (CATALOG_VIEWS.includes(view) && D.q) {
+        D.q = ""; inp.value = ""; resetExplore(); paintResults(); loadMore();
+      }
+      return;
+    }
     if (e.key === "Enter") {
       if (sugIdx >= 0 && rows[sugIdx]) { rows[sugIdx].click(); return; }
       box.hidden = true;
@@ -2583,6 +2599,7 @@ function toast(msg, icon = "check") {
       ? !ORCH.shouldShowToast(msg, lastToast, now)
       : msg === lastToast.msg && now - lastToast.at < 4000) return;
   lastToast = { msg, family, at: now };
+  uiCue(icon === "alert" ? "error" : "success");
   logEvent("toast: " + msg);
   const el = document.createElement("div");
   el.className = "toast"; el.setAttribute("role", "status");
@@ -2663,6 +2680,117 @@ function shortcuts() {
 const reducedMotion = () => settings.reducedMotion === "on" ? true
   : settings.reducedMotion === "off" ? false
   : !!window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+// ---------- PS5 layer: ambient tint + interface sounds (v1.8.90) ----------
+// Ambient: the room takes the focused work's colour. Two stacked
+// washes crossfade opacity only; the colour is the work's designed
+// placeholder palette (phGrad) — zero image decode, no CORS risk.
+// Honest limit: it approximates the artwork, it is not sampled
+// from the poster pixels.
+let ambFlip = false, ambTitle = "", ambTimer = null;
+function setAmbient(title) {
+  if (!title || title === ambTitle) return;
+  const a = $("#amb-a"), b = $("#amb-b");
+  if (!a || !b) return;
+  ambTitle = title;
+  const next = ambFlip ? a : b, prev = ambFlip ? b : a;
+  ambFlip = !ambFlip;
+  next.style.setProperty("--amb", phGrad(title)[0]);
+  next.classList.add("on");
+  prev.classList.remove("on");
+}
+const setAmbientSoon = (title) => {
+  clearTimeout(ambTimer);
+  ambTimer = setTimeout(() => setAmbient(title), 120);
+};
+// Interface sounds: one lazy WebAudio context (separate from the
+// 8D graph), created/resumed on a user gesture, sine cues with a
+// quiet gain envelope. Silent while the player is open except
+// errors; settings.uiSounds turns the whole layer off.
+let uiAudioCtx = null, uiCueAt = 0, uiMoveAt = 0;
+const UI_CUES = { move: [660], select: [880, 1318], back: [523, 392],
+  play: [523, 784, 1046], success: [784, 1046], error: [196],
+  toggle: [740] };
+function uiCue(kind) {
+  if (settings.uiSounds === false) return;
+  const playerOpen = $("#player")?.classList.contains("show");
+  if (playerOpen && kind !== "error") return;
+  const now = Date.now();
+  if (kind === "move") {
+    if (now - uiMoveAt < 60) return;
+    uiMoveAt = now;
+  }
+  if (now - uiCueAt < 50 && kind !== "error") return;
+  uiCueAt = now;
+  try {
+    const AC = window.AudioContext || window.webkitAudioContext;
+    if (!AC) return;
+    uiAudioCtx = uiAudioCtx || new AC();
+    const ctx = uiAudioCtx;
+    const play = () => {
+    (UI_CUES[kind] || UI_CUES.select).forEach((freq, i) => {
+      const t0 = ctx.currentTime + i * 0.055;
+      const osc = ctx.createOscillator(), gain = ctx.createGain();
+      osc.type = "sine"; osc.frequency.value = freq;
+      gain.gain.setValueAtTime(0.0001, t0);
+      gain.gain.exponentialRampToValueAtTime(0.03, t0 + 0.012);
+      gain.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.14);
+      osc.connect(gain); gain.connect(ctx.destination);
+      osc.start(t0); osc.stop(t0 + 0.16);
+    });
+    };
+    if (ctx.state === "running") play();
+    else ctx.resume().then(play).catch(() => {});
+  } catch { /* sound is decoration, never a failure */ }
+}
+// Directional focus (arrows + gamepad): nearest focusable in the
+// pressed visual direction, by rect centres. Physical direction
+// in both LTR and RTL — the left key moves focus left on screen,
+// which is also "next" in an RTL row.
+function moveFocus(dir) {
+  const viewEl = $("#view");
+  if (!viewEl) return false;
+  const els = [...viewEl.querySelectorAll(
+    "button:not([disabled]),input:not([disabled]),select:not([disabled]),a[href],[tabindex='0']")]
+    .filter((el) => {
+      const r = el.getBoundingClientRect();
+      return r.width > 0 && r.height > 0
+        && el.offsetParent !== null
+        && !el.closest("[hidden],[aria-hidden='true'],.car-arrow,.po");
+    });
+  if (!els.length) return false;
+  const cur = els.includes(document.activeElement)
+    ? document.activeElement : null;
+  if (!cur) {
+    const first = els.find((el) => el.classList.contains("mc")) || els[0];
+    first.focus({ preventScroll: true });
+    first.scrollIntoView({ block: "nearest", inline: "nearest" });
+    uiCue("move");
+    return true;
+  }
+  const c = cur.getBoundingClientRect();
+  const cx = c.left + c.width / 2, cy = c.top + c.height / 2;
+  let best = null, bestScore = Infinity;
+  for (const el of els) {
+    if (el === cur || cur.contains(el) || el.contains(cur)) continue;
+    const r = el.getBoundingClientRect();
+    const dx = (r.left + r.width / 2) - cx;
+    const dy = (r.top + r.height / 2) - cy;
+    const primary = dir === "left" ? -dx : dir === "right" ? dx
+      : dir === "up" ? -dy : dy;
+    if (primary < 8) continue;
+    const score = primary
+      + Math.abs(dir === "left" || dir === "right" ? dy : dx) * 2.5;
+    if (score < bestScore) { bestScore = score; best = el; }
+  }
+  if (!best) return false;
+  best.focus({ preventScroll: true });
+  best.scrollIntoView({ block: "nearest", inline: "nearest" });
+  uiCue("move");
+  const cardItem = best.dataset?.id ? byId(best.dataset.id) : null;
+  if (cardItem) setAmbientSoon(cardItem.title);
+  return true;
+}
+
 const runtimeMin = (i) => {
   const s = String(i?.runtime || "");
   let m = s.match(/(\d+)\s*h(?:\s*(\d+))?/i);
@@ -2694,6 +2822,11 @@ const GENRE_AR = { Action: "أكشن", Adventure: "مغامرات", Animation: "
   Seinen: "سينين", Shounen: "شونين", Isekai: "إيسيكاي", Mecha: "ميكا", Supernatural: "خارق للطبيعة",
   War: "حرب", Western: "غربي" };
 const genreLabel = (g) => settings.lang === "ar" ? (GENRE_AR[g] || g) : g;
+// AniList status enums are not display text (RELEASING read raw in
+// the Discover filter); every value has a real label in both langs.
+const animeStatusLabel = (x) => t({ RELEASING: "statusAiring",
+  FINISHED: "statusFinished", NOT_YET_RELEASED: "statusUpcoming",
+  CANCELLED: "statusCancelled", HIATUS: "statusHiatus" }[x] || "statusAll");
 
 // Merge every copy of a title we hold (catalog, list, favorites,
 // history) so affinity uses the richest metadata available: catalog
@@ -3120,7 +3253,7 @@ function vHome() {
   // image-only): logo artwork or big title, meta, overview and big
   // Watch / Details / Library buttons. Clicking the image itself
   // still opens details; dots switch slides.
-  const html = spot.length ? `<section class="spot spot-hero" id="spot" aria-roledescription="carousel">${spot.map((i, k) => `<div class="slide${k === spIdx ? " on" : ""}" aria-hidden="${k !== spIdx}"><button class="spot-img" data-a="open" data-id="${esc(i.id)}" data-type="${esc(i.media_type)}" aria-label="${esc(i.title)}" tabindex="${k === spIdx ? 0 : -1}">${art(i, true, k === spIdx, k !== spIdx)}</button><div class="shade"></div><div class="sc"><div class="tagrow"><span class="tag">${t("featured")}</span><span class="rank-bdg">${ic("spark")}#${k + 1} ${t("today").toLowerCase()}</span><span class="kind-tag">${kindLabel(i)}</span></div>${titleLogoHtml(i, k === spIdx)}${meta(i)}${i.overview ? `<p dir="auto">${esc(i.overview)}</p>` : ""}<div class="acts"><button class="btn p lg" data-a="watch" data-id="${esc(i.id)}">${ic("play")}${t("watchNow")}</button><button class="btn s lg" data-a="open" data-id="${esc(i.id)}" data-type="${esc(i.media_type)}">${ic("info")}${t("moreDetails")}</button><button class="btn s lg icon-only ${inList(i.id) ? "on" : ""}" data-a="wl" data-id="${esc(i.id)}" aria-pressed="${inList(i.id)}" aria-label="${inList(i.id) ? t("inLib") : t("addLib")}" title="${inList(i.id) ? t("inLib") : t("addLib")}">${ic(inList(i.id) ? "check" : "plus")}</button></div></div></div>`).join("")}${spot.length > 1 ? `<div class="spot-count" aria-hidden="true"><b>${String(spIdx + 1).padStart(2, "0")}</b><i></i><span>${String(spot.length).padStart(2, "0")}</span></div><div class="spot-thumbs">${spot.map((i, k) => `<button data-a="spot" data-i="${k}" class="spot-thumb${k === spIdx ? " on" : ""}" aria-label="${esc(i.title)}"${k === spIdx ? ' aria-current="true"' : ""}><span class="spot-thumb-art">${art(i, true, false, true)}</span><span class="spot-thumb-t">${esc(settings.lang === "ar" && i.ar_title ? i.ar_title : i.title)}</span><span class="spot-thumb-bar"><i></i></span></button>`).join("")}</div>` : ""}</section>` : "";
+  const html = spot.length ? `<section class="spot spot-hero" id="spot" aria-roledescription="carousel">${spot.map((i, k) => `<div class="slide${k === spIdx ? " on" : ""}" aria-hidden="${k !== spIdx}"><button class="spot-img" data-a="open" data-id="${esc(i.id)}" data-type="${esc(i.media_type)}" aria-label="${esc(i.title)}" tabindex="${k === spIdx ? 0 : -1}">${art(i, true, k === spIdx, k !== spIdx)}</button><div class="shade"></div><div class="sc"><div class="tagrow"><span class="tag">${t("featured")}</span><span class="kind-tag">${kindLabel(i)}</span></div>${titleLogoHtml(i, k === spIdx)}${meta(i)}${i.overview ? `<p dir="auto">${esc(i.overview)}</p>` : ""}<div class="acts"><button class="btn p lg" data-a="watch" data-id="${esc(i.id)}">${ic("play")}${t("watchNow")}</button><button class="btn s lg" data-a="open" data-id="${esc(i.id)}" data-type="${esc(i.media_type)}">${ic("info")}${t("moreDetails")}</button><button class="btn s lg icon-only ${inList(i.id) ? "on" : ""}" data-a="wl" data-id="${esc(i.id)}" aria-pressed="${inList(i.id)}" aria-label="${inList(i.id) ? t("inLib") : t("addLib")}" title="${inList(i.id) ? t("inLib") : t("addLib")}">${ic(inList(i.id) ? "check" : "plus")}</button></div></div></div>`).join("")}${spot.length > 1 ? `<div class="spot-count" aria-hidden="true"><b>${String(spIdx + 1).padStart(2, "0")}</b><i></i><span>${String(spot.length).padStart(2, "0")}</span></div><div class="spot-thumbs">${spot.map((i, k) => `<button data-a="spot" data-i="${k}" class="spot-thumb${k === spIdx ? " on" : ""}" aria-label="${esc(i.title)}"${k === spIdx ? ' aria-current="true"' : ""}><span class="spot-thumb-art">${art(i, true, false, true)}</span><span class="spot-thumb-t">${esc(settings.lang === "ar" && i.ar_title ? i.ar_title : i.title)}</span><span class="spot-thumb-bar"><i></i></span></button>`).join("")}</div>` : ""}</section>` : "";
   // Personalized rows (affinity/picks/because/wrapped) are NOT built
   // in first paint: v0.6.0 defers them to idle time, chunked with
   // yields, into #home-personal. They were the heaviest synchronous
@@ -3308,6 +3441,7 @@ function paintSpot(s) {
     const btn = e.querySelector(".spot-img");
     if (btn) btn.tabIndex = on ? 0 : -1;
     if (on) {
+      setAmbient(btn?.getAttribute("aria-label"));
       const img = e.querySelector("img.deferred-art");
       if (img && img.dataset.defer) {
         delete img.dataset.defer;
@@ -3371,7 +3505,7 @@ function filterData() {
       (D.aEps === "any" || (i.episodesTotal && (D.aEps === "short" ? i.episodesTotal <= 13 : D.aEps === "mid" ? i.episodesTotal >= 14 && i.episodesTotal <= 26 : i.episodesTotal >= 27)))) &&
     (D.year === "any" || (D.year === "older" ? yearNum(i) < 2023 : yearNum(i) === +D.year)));
   if (searching && D.sort === "pop") return a; // relevance order
-  const s = { pop: (x, y) => ratingNum(y) - ratingNum(x), rate: (x, y) => ratingNum(y) - ratingNum(x),
+  const s = { pop: (x, y) => ((y.popularity || 0) - (x.popularity || 0)) || (ratingNum(y) - ratingNum(x)), rate: (x, y) => ratingNum(y) - ratingNum(x),
     apop: (x, y) => (y.popularity || 0) - (x.popularity || 0),
     new: (x, y) => yearNum(y) - yearNum(x), az: (x, y) => x.title.localeCompare(y.title) };
   return a.sort(s[D.sort]);
@@ -4079,10 +4213,9 @@ function vDiscover() {
   const years = [...new Set(visibleAll.map(yearNum).filter(Boolean))].sort((a, b) => b - a).slice(0, 6);
   const catBtn = (k, l) => `<button class="${D.cat === k ? "on" : ""}" data-a="cat" data-k="${k}">${l}</button>`;
   return `<div class="vin"><div class="ph"><div><h1>${title}</h1><p>${sub}</p></div>${view === "anime" ? `<button class="btn s sm" data-a="anime-browse" data-v="0">${ic("home")}${esc(t("animeHome"))}</button>` : ""}</div>
-  <div class="big"><div class="f">${ic("search")}<input id="bigq" value="${esc(D.q)}" placeholder="${esc(t("searchPh"))}" autocomplete="off"><kbd>Esc</kbd></div></div>
   <div class="tabs">${catBtn("all", t("all"))}${catBtn("movie", t("movies"))}${catBtn("tv", t("tv"))}${catBtn("anime", t("anime"))}${catBtn("animation", t("animation"))}</div>
   <div class="fp"><div class="fr"><span class="fl">${t("genre")}</span><div class="ch">${genres.map((g) =>
-    `<button class="chip ${D.genres.has(g) ? "on" : ""}" data-a="genre" data-g="${esc(g)}">${esc(g)}</button>`).join("")}</div></div>
+    `<button class="chip ${D.genres.has(g) ? "on" : ""}" data-a="genre" data-g="${esc(g)}">${esc(genreLabel(g))}</button>`).join("")}</div></div>
   <div class="fr"><span class="fl">${t("filter")}</span>
     <select class="sel" data-a="sel2" data-k="year"><option value="any">${t("anyYear")}</option>
       ${years.map((y) => `<option ${D.year == y ? "selected" : ""}>${y}</option>`).join("")}
@@ -4091,8 +4224,8 @@ function vDiscover() {
       `<option value="${v}" ${D.rating == v ? "selected" : ""}>${l}</option>`).join("")}</select>
     <select class="sel" data-a="sel2" data-k="sort">${[["pop",t("mostPop")],...(D.cat === "anime" ? [["apop",t("sortPopularity")]] : []),["rate",t("topRated")],["new",t("newest")],["az",t("az")]].map(([v,l]) =>
       `<option value="${v}" ${D.sort === v ? "selected" : ""}>${l}</option>`).join("")}</select>
-    ${D.cat === "anime" ? `<select class="sel" data-a="sel2" data-k="aFormat"><option value="any">${t("anyFormat")}</option>${["TV","MOVIE","OVA","ONA","SPECIAL","TV_SHORT"].map((x) => `<option ${D.aFormat === x ? "selected" : ""}>${x}</option>`).join("")}</select>
-    <select class="sel" data-a="sel2" data-k="aStatus"><option value="any">${t("anyStatus")}</option>${["RELEASING","FINISHED","NOT_YET_RELEASED","CANCELLED","HIATUS"].map((x) => `<option value="${x}" ${D.aStatus === x ? "selected" : ""}>${x.replace(/_/g, " ")}</option>`).join("")}</select>
+    ${D.cat === "anime" ? `<select class="sel" data-a="sel2" data-k="aFormat"><option value="any">${t("anyFormat")}</option>${["TV","MOVIE","OVA","ONA","SPECIAL","TV_SHORT"].map((x) => `<option value="${x}" ${D.aFormat === x ? "selected" : ""}>${esc(ORCH?.formatLabel ? ORCH.formatLabel(x) : x)}</option>`).join("")}</select>
+    <select class="sel" data-a="sel2" data-k="aStatus"><option value="any">${t("anyStatus")}</option>${["RELEASING","FINISHED","NOT_YET_RELEASED","CANCELLED","HIATUS"].map((x) => `<option value="${x}" ${D.aStatus === x ? "selected" : ""}>${esc(animeStatusLabel(x))}</option>`).join("")}</select>
     <select class="sel" data-a="sel2" data-k="aSeason"><option value="any">${t("anySeason")}</option>${ANIME_SEASONS.map((x) => `<option value="${x}" ${D.aSeason === x ? "selected" : ""}>${t(x.toLowerCase())}</option>`).join("")}</select>
     <select class="sel" data-a="sel2" data-k="aStudio"><option value="any">${t("anyStudio")}</option>${[...new Set(filterContent(allItems).map((i) => i.studio).filter(Boolean))].sort().slice(0, 40).map((x) => `<option ${D.aStudio === x ? "selected" : ""}>${esc(x)}</option>`).join("")}</select>
     <select class="sel" data-a="sel2" data-k="aEps"><option value="any">${t("anyEps")}</option>${[["short",t("epsShort")],["mid",t("epsMid")],["long",t("epsLong")]].map(([v,l]) => `<option value="${v}" ${D.aEps === v ? "selected" : ""}>${l}</option>`).join("")}</select>` : ""}
@@ -5865,12 +5998,9 @@ function vSeasonPage() {
       ? `<div class="season-banner"><div class="dback-in">${bannerArt({ title: seasonItem.title, year: seasonItem.year, poster_url: own.poster, poster_alt_url: null, backdrop_url: null, logo_url: null, _derivedPage: true })}</div></div>`
       : "";
   return `<div class="vin season-page">${banner}
-    <div class="dtop season-dtop"><button class="btn s sm" data-a="season-back">
-      <span class="flip">${ic("chevL")}</span>${t("backToSeries")}</button></div>
     <div class="season-hero"><div class="dside season-side"><div class="season-poster">${art(seasonItem, false, true)}</div></div>
       <div class="season-info">
-        <div class="tagrow"><span>${esc(t("derivedSeason"))}</span>
-          <span>${esc(sequelLine)}</span></div>
+        <div class="tagrow"><span>${esc(t("derivedSeason"))}</span></div>
         <h1>${esc(partName || `${item.title} · ${t("season")(season)}`)}</h1>
         <small class="seq-line big">${esc(sequelLine)} · ${esc(t("derivedFrom")(item.title))}</small>
         <div class="meta">${item.rating ? `<span>${ic("star", "f")} ${esc(item.rating)}</span>` : ""}
@@ -5893,13 +6023,10 @@ function vSeasonPage() {
       <span style="display:flex;gap:6px;align-items:center">
       <button class="btn g sm" data-a="season-page" data-k="${seasons[idx - 1]}" ${idx <= 0 ? "disabled" : ""}><span class="flip">${ic("chevL")}</span>${t("prevSeason")}</button>
       <button class="btn g sm" data-a="season-page" data-k="${seasons[idx + 1]}" ${idx >= seasons.length - 1 ? "disabled" : ""}>${t("nextSeason")}<span class="flip">${ic("chevR")}</span></button>
-      <button class="btn g sm" data-a="dl-season">${ic("download")}${t("dlSeasonBtn")}</button>
       <button class="btn g sm" data-a="epsort">${ic("rows")}${epDesc ? t("newestFirst") : t("oldestFirst")}</button></span></h3>
       <div id="episodes">${episodesHtml(item, season)}</div></div>
-    ${(trailerId || isLikelyAnime(item)) ? `<div class="sec" id="sec-tr"><h3>${t("trailersExtras")}</h3>
-      <div class="car">${trailerId ? `<button class="tc" data-a="season-trailer" data-yt="${esc(trailerId)}">
-        <span class="tth">${art(seasonItem, true)}<span class="pl2">${ic("play")}</span></span>
-        <span class="cap"><b>${t("seasonTrailer")}</b><span>${esc(seasonItem.title)}</span></span></button>` : `<span id="season-trailer-sec"></span>`}${isLikelyAnime(item) ? `<span class="src-note" id="themes-loading">${t("loadingThemes")}</span>` : ""}</div></div>` : `<div id="season-trailer-sec"></div>`}
+    ${isLikelyAnime(item) ? `<div class="sec" id="sec-tr"><h3>${t("trailersExtras")}</h3>
+      <div class="car"><span class="src-note" id="themes-loading">${t("loadingThemes")}</span></div></div>` : ""}
     <div class="sec" id="sec-cast"><h3>${t("castCrew")}</h3>
       <div class="cast" id="cast-list"><span class="src-note">${t("loadingCharacters")}</span></div></div>
     ${otherSeasons.length ? `<div class="sec" id="sec-seasons"><h3>${t("seasons")}</h3>
@@ -5931,20 +6058,6 @@ async function loadSeasonExtras() {
       || seasonPage?.season !== season) return;
   const slot = document.getElementById("season-trailer-slot");
   if (slot) slot.innerHTML = `<button class="btn s lg" data-a="season-trailer" data-yt="${esc(id)}">${ic("film")}${t("seasonTrailer")}</button>`;
-  const sec = document.getElementById("season-trailer-sec");
-  if (sec) {
-    const meta = seasonMetaOf(item, season);
-    const seasonItem = { ...item, title: meta?.name || `${item.title} · ${t("season")(season)}`,
-      poster_url: meta?.poster || item.poster_url,
-      backdrop_url: meta?.backdrop || meta?.thumb || null };
-    const card = `<button class="tc" data-a="season-trailer" data-yt="${esc(id)}">
-        <span class="tth">${art(seasonItem, true)}<span class="pl2">${ic("play")}</span></span>
-        <span class="cap"><b>${t("seasonTrailer")}</b><span>${esc(seasonItem.title)}</span></span></button>`;
-    if (sec.closest("#sec-tr .car")) sec.outerHTML = card;
-    else sec.outerHTML = `<div class="sec" id="sec-tr"><h3>${t("trailersExtras")}</h3>
-      <div class="car">${card}</div></div>`;
-    scheduleArtwork(document.getElementById("sec-tr"));
-  }
 }
 // ---------- related works / derived from ----------
 const REL_LABEL = { sequel: "relSequel", prequel: "relPrequel", spinOff: "relSpinOff",
@@ -6241,7 +6354,7 @@ async function vDetails(id, mediaType) {
   const itemBookmarks = bookmarksFor(item);
   const tabs = [["sec-ov", t("overview")],
     ...(seasons.length ? [["sec-ep", t("episodes")]] : []),
-    ...((item.trailer_youtube_id || isLikelyAnime(item)) ? [["sec-tr", t("trailersExtras")]] : []),
+    ...(isLikelyAnime(item) ? [["sec-tr", t("trailersExtras")]] : []),
     ...((item.cast?.length || /^tt\d+$/.test(id) || String(id).startsWith("anilist:")) ? [["sec-cast", t("castCrew")]] : []),
     ...(relatedPossible(item) ? [["sec-related", t("relatedWorks")]] : []),
     ...(itemBookmarks.length ? [["sec-bm", t("bookmarks")]] : []),
@@ -6284,11 +6397,8 @@ async function vDetails(id, mediaType) {
         `<button class="${i ? "" : "on"}" data-a="dscroll" data-t="${k}">${l}</button>`).join("")}</div>
       <div class="sec" id="sec-ov"><h3>${t("details")}</h3><div class="kv">${kv.map(([k, v, names, act]) => `<div><small>${k}</small><b>${names?.length && act ? nameLinks(names, act) : esc(v)}</b></div>`).join("")}</div></div>
       ${seasons.length ? episodesSectionHtml(item, seasons) : ""}
-      ${(item.trailer_youtube_id || isLikelyAnime(item)) ? `<div class="sec" id="sec-tr"><h3>${t("trailersExtras")}</h3>
-        <div class="car">${item.trailer_youtube_id ? `<button class="tc" data-a="trailer" data-id="${esc(id)}">
-          <span class="poster">${art(item, true)}
-          <span class="tplay"><i>${ic("play")}</i></span></span>
-          <span class="cap"><b>${t("trailer")}</b><span>${esc(item.title)}</span></span></button>` : ""}${isLikelyAnime(item) ? `<span class="src-note" id="themes-loading">${t("loadingThemes")}</span>` : ""}</div></div>` : ""}
+      ${isLikelyAnime(item) ? `<div class="sec" id="sec-tr"><h3>${t("trailersExtras")}</h3>
+        <div class="car"><span class="src-note" id="themes-loading">${t("loadingThemes")}</span></div></div>` : ""}
       ${(item.cast?.length || /^tt\d+$/.test(id) || String(id).startsWith("anilist:")) ? `<div class="sec" id="sec-cast"><div class="rh"><div><h3>${t("castCrew")}</h3></div><div class="ra"><button class="btn g sm" data-a="cast-all" data-id="${esc(id)}">${t("seeAll")}</button><button class="ib" data-a="car" data-d="-1" aria-label="Previous"><span class="flip">${ic("chevL")}</span></button><button class="ib" data-a="car" data-d="1" aria-label="Next"><span class="flip">${ic("chevR")}</span></button></div></div><div class="cast" id="cast-list">${item.cast?.length ? castCardsHtml(item.cast.map((actor) => ({ actor })), item) : `<span class="src-note">${t("loadingCharacters")}</span>`}</div></div>` : ""}
       ${relatedSectionHtml(item)}
       ${itemBookmarks.length ? `<div class="sec" id="sec-bm"><h3>${t("bookmarks")}</h3>${bookmarksHtml(itemBookmarks)}</div>` : ""}
@@ -6814,7 +6924,7 @@ function vWrapped() {
   const topTitle = st.topTitles[0];
   return `<div class="vin">${head}
     <section class="share-card" id="share-card">
-      <div class="sc-brand"><img class="brand-gem" src="logo-${accentKey()}.png" alt="Mivo"><span>${t("wrapped")}</span></div>
+      <div class="sc-brand"><span>MIVO · ${t("wrapped")}</span></div>
       <div class="sc-month">${esc(monthLabel(month))}</div>
       <div class="sc-hours"><b>${fmtHours(st.hours)}</b><span>${t("hoursWatched")}${st.estimated ? " · " + t("estimated") : ""}</span></div>
       <div class="sc-grid">
@@ -7825,7 +7935,7 @@ const SECTION_KEYS = {
   general: ["lang", "startup", "collapsed", "spoilers"],
   appearance: ["theme", "themeCustom", "themeRadius", "themeFont",
     "themeScale", "themeAnim", "themeBg", "themeContrast",
-    "accent", "accentCustom", "density", "reducedMotion", "spotlightRotate", "gpuAccel"],
+    "accent", "accentCustom", "density", "reducedMotion", "spotlightRotate", "uiSounds", "gpuAccel"],
   playback: ["episodeOpenMode",
     "quality", "dubLang", "subLang", "autoplayNext", "skipIntro",
     "playbackRate", "audio8d", "audio8dIntensity", "defaultVolume", "rememberVolume"],
@@ -8397,6 +8507,7 @@ function settingsSection(sec, version, platform) {
       sRow(t("reducedMotion"), t("reducedMotionBody"), sSelect("reducedMotion",
         [["auto", t("rmAuto")], ["on", t("rmOn")], ["off", t("rmOff")]])),
       sRow(t("spotlightRotate"), t("spotlightRotateBody"), sToggle("spotlightRotate", t("spotlightRotate"))),
+      sRow(t("uiSounds"), t("uiSoundsBody"), sToggle("uiSounds", t("uiSounds"))),
       sRow(t("gpuAccel"), t("gpuAccelBody"), sToggle("gpuAccel", t("gpuAccel"))),
     ]);
   } else if (sec === "playback") {
@@ -8603,7 +8714,6 @@ function settingsSection(sec, version, platform) {
   } else if (sec === "about") {
     groups = setMatch(`${t("secAbout")} mivo ${version} ${t("updates")} update`) ? `<div class="grp">
       <div class="sr"><div style="display:flex;gap:16px;align-items:center">
-        <img class="brand-gem" src="logo-${accentKey()}.png" alt="Mivo" style="width:44px;height:44px">
         <div><b style="font-size:18px">MIVO Desktop</b>
         <small>${version ? `${t("version")} ${esc(version)}` : ""}</small></div></div></div>
       ${platform ? sRow(t("platform"), esc(platform), "") : ""}
@@ -9255,6 +9365,28 @@ function recordServer(c, event, ms = null, ctx = null) {
     localStorage.setItem("mivo.serverMemory.v2",
       JSON.stringify(out.memory));
   } catch { /* memory is best-effort, never blocks playback */ }
+}
+// Hunt measurement (v1.8.90): one counter record per native
+// provider per hunt — queried/responded/matched/links/streams —
+// into the same server memory. Measurement only: no ranking,
+// tier or verified change reads these yet. Saves are debounced
+// because a hunt settles dozens of providers in a burst.
+let huntSaveTimer = null;
+function recordHunt(name, outcome) {
+  if (!name || !ORCH?.recordHuntMemory) return false;
+  try {
+    const out = ORCH.recordHuntMemory(serverMemory(), name, outcome,
+      { online: typeof navigator === "undefined"
+          || navigator.onLine !== false });
+    if (!out.recorded) return false;
+    serverMemoryCache = out.memory;
+    clearTimeout(huntSaveTimer);
+    huntSaveTimer = setTimeout(() => {
+      try { localStorage.setItem("mivo.serverMemory.v2",
+        JSON.stringify(serverMemoryCache)); } catch { /* best-effort */ }
+    }, 2000);
+    return true;
+  } catch { return false; /* measurement never blocks playback */ }
 }
 // Burned-brand memory (v1.8.74): which STREAMS carry a site's mark
 // burned into the picture. Requirement 1 is that the video is clean,
@@ -10375,6 +10507,8 @@ for (const ev of ["pointerover", "focusin"]) document.addEventListener(ev, (e) =
     // — or Play straight from the card — is already prepared.
     const cardItem = byId(cardEl.dataset.id);
     if (cardItem) {
+      uiCue("move");
+      setAmbientSoon(cardItem.title);
       ensureHls().catch(() => {});
       intentPrefetch(cardItem, parseEpLabel(cardItem.episode_label), 320);
     }
@@ -11280,6 +11414,7 @@ async function collectCandidatesInner(item, episode, run, opts = {}) {
   };
   providers.forEach((prov, provIdx) => {
     setStatus(`cur:${prov.internalName}`, prov.name, "queued");
+    let finishHunt = () => {};
     jobs.push((async () => {
       await laneGate(provIdx);
       setStatus(`cur:${prov.internalName}`, prov.name, "searching");
@@ -11287,6 +11422,19 @@ async function collectCandidatesInner(item, episode, run, opts = {}) {
       const provT0 = Date.now();
       let searchMs = -1, linksMs = -1, pagesFetched = 0;
       let found = 0, responded = false, dubFound = false, anyLinks = false, matched = false;
+      let queried = false, huntRecorded = false;
+      // Record the hunt outcome exactly once, whatever path the
+      // job ends on (settle, invoke reject, abandon). Outside the
+      // hunt-provider log condition below: a provider that never
+      // responded is exactly the denominator measurement needs.
+      // found is a lower bound — embed extraction is async and
+      // may land after this provider settles.
+      finishHunt = () => {
+        if (huntRecorded) return;
+        huntRecorded = true;
+        recordHunt(prov.name, { queried, responded, matched,
+          anyLinks, found: found > 0, abandoned: run.abandoned });
+      };
       const seenPages = new Set();
       const searchBase = () => Math.min(2600, Math.max(1800, settings.sourceTimeoutSec * 667));
       // v1.8.40: the budget is a scheduling deadline, not a verdict
@@ -11344,6 +11492,7 @@ async function collectCandidatesInner(item, episode, run, opts = {}) {
       };
       const runQuery = async (q) => {
         if (run.abandoned || seenPages.size >= 5) return;
+        queried = true;
         const results = await withLateAnswer(
           invoke("provider_search", { provider: prov.internalName, query: q }),
           searchBudget(),
@@ -11386,6 +11535,7 @@ async function collectCandidatesInner(item, episode, run, opts = {}) {
       // number cannot say whether the time went to the search page or to
       // the player page. This splits a provider into searchMs
       // (provider_search) and linksMs (provider_links = page + extract).
+      finishHunt();
       if (responded || found || anyLinks)
         logEvent(`hunt-provider provider=${prov.internalName}`
           + ` searchMs=${searchMs} linksMs=${linksMs}`
@@ -11403,7 +11553,13 @@ async function collectCandidatesInner(item, episode, run, opts = {}) {
           && window.MivoRanking.coreTierOf(prov.internalName, { anime: animeTitle }))
         coreBreaker = window.MivoRanking.recordCoreOutcome(coreBreaker,
           prov.internalName, found ? "ok" : responded ? "soft" : "hard");
-    })().catch(() => setStatus(`cur:${prov.internalName}`, prov.name, "failed")));
+    })().catch(() => {
+      // An invoke reject is a hunt outcome too (queried, no
+      // response) — finishHunt is once-only, so a job that
+      // already recorded on settle does not double-count.
+      try { finishHunt(); } catch { /* measurement only */ }
+      setStatus(`cur:${prov.internalName}`, prov.name, "failed");
+    }));
   });
 
   // Repository extensions through a bounded worker pool. Dead
@@ -11733,6 +11889,19 @@ async function collectCandidatesInner(item, episode, run, opts = {}) {
     }
   })().then(() => {
     settled = true; run.done = true;
+    // Hunt measurement summary at settle (v1.8.90): per-label
+    // decayed counters, so a real log carries the denominator.
+    try {
+      const diag = ORCH?.serverMemoryDiagnostics
+        ? ORCH.serverMemoryDiagnostics(serverMemory(),
+            memoryContext(item, episode)) : null;
+      const rows = Object.entries(diag?.hunts || {})
+        .sort((a, b) => b[1].hunts - a[1].hunts).slice(0, 12)
+        .map(([label, h]) => `${label}:${h.streams}/${h.links}`
+          + `/${h.matched}/${h.responded}/${h.hunts}`).join(" ");
+      if (rows) logEvent(`hunt-memory streams/links/matched`
+        + `/responded/hunts ${rows}`);
+    } catch { /* measurement only */ }
     if (activeCandidateRuns.get(run.key) === run)
       activeCandidateRuns.delete(run.key);
     run.notifyCandidates?.();
@@ -13523,7 +13692,6 @@ function renderVideoPlayer(item, url, opts = {}) {
         <div class="vol"><button class="pib nb" id="p-mute" aria-label="Mute">${ic("vol")}</button>
           <input type="range" id="p-vol" min="0" max="100" value="100" aria-label="Volume"></div>
         <span class="tm" id="p-time">0:00 / 0:00</span>
-        <span class="ptitle-c">${esc(item.title)}${item.episode_label ? " · " + esc(item.episode_label) : ""}</span>
         <div class="sp" style="flex:1"></div>
         <button class="pib nb" id="p-audiosubs" aria-label="${t("audioSubs")}" title="${t("audioSubs")}">${ic("subs")}</button>
         <button class="pib nb qbtn" id="p-qualitybar" aria-label="${t("quality")}" title="${t("quality")}"><span id="p-qualitybarlabel">${isAutoQuality() ? t("auto").split(" ")[0] : settings.quality + "p"}</span></button>
@@ -13536,7 +13704,6 @@ function renderVideoPlayer(item, url, opts = {}) {
       ${opts.candidates && opts.candIdx + 1 < opts.candidates.length ? `<button class="mrow accent" id="p-next">${ic("next")}<span>${t("nextServer")}</span></button>` : ""}
       ${opts.candidates ? `<button class="mrow" id="p-sources">${ic("layers")}<span>${t("sources")}</span></button>` : ""}
       ${opts.candidates ? `<button class="mrow" id="p-dirty">${ic("eye")}<span>${t("pictureNotClean")}</span></button>` : ""}
-      <button class="mrow" id="p-quality">${ic("gauge")}<span>${t("quality")}</span><b id="p-qlabel"></b></button>
       <button class="mrow" id="p-bookmark">${ic("bookmark")}<span>${t("bookmarkScene")}</span></button>
       <button class="mrow" id="p-pip">${ic("pip")}<span>${t("pip")}</span></button>
     </div>
@@ -15793,6 +15960,8 @@ function pushNav() {
     : [...navStack.slice(-59), entry];
 }
 function goBack() {
+  navDir = "back";
+  uiCue("back");
   closeTrailerModal(); closeModal();
   const entry = navStack.pop();
   if (!entry) {
@@ -15881,6 +16050,10 @@ async function render() {
   // Screen-reader/keyboard: announce real page changes and move
   // focus to main on navigation (not on same-page repaints).
   if (view !== lastAnnouncedView) {
+    document.body.dataset.nav = navDir;
+    v.querySelector(".vin")?.classList.add("nav-anim");
+    if ((view === "details" || view === "season") && currentItem?.title)
+      setAmbient(currentItem.title);
     lastAnnouncedView = view;
     const label = view === "details" || view === "season"
       ? (currentItem?.title || t("details")) : window.MivoI18n.viewLabel(settings.lang, view);
@@ -15935,15 +16108,9 @@ async function render() {
   } else if (CATALOG_VIEWS.includes(view)) {
     paintResults();
     if (view === "anime") { loadAnimeDiscovery(); loadSeasonalAnime(); loadAnimeRows(); }
-    const q = $("#bigq");
-    let qTimer = null;
-    q.addEventListener("input", () => {
-      D.q = q.value; paintResults();
-      clearTimeout(qTimer);
-      qTimer = setTimeout(() => { resetExplore(); loadMore(); }, 500);
-    });
-    q.addEventListener("keydown", (e) => { if (e.key === "Escape") { D.q = ""; q.value = ""; resetExplore(); paintResults(); loadMore(); } });
-    if (D.q && !targetScroll) q.focus({ preventScroll: true });
+    // One search box in the app: the top bar. It shows the live
+    // query on catalogue pages and filters as you type (renderTop
+    // wires the input); there is no second in-page search. 
     // Arriving on a catalogue tab with a query whose search has not run
     // (or a category change reset the explore state): run it now
     // instead of leaving the pending loader up forever.
@@ -15962,6 +16129,7 @@ function go(to, opts = {}) {
   profMenuOpen = false;
   if (!home && !["settings", "taste", "wrapped", "library", "history", "profile", "extensions", "downloads"].includes(to)) return;
   const cat = VIEW_CAT[to];
+  if (to !== view) navDir = "fwd";
   const samePage = to === view && (!cat || cat === D.cat);
   if (!samePage && opts.push !== false) pushNav();
   seasonPage = null;
@@ -15972,9 +16140,11 @@ function go(to, opts = {}) {
   render();
 }
 async function openDetails(id, type) {
+  navDir = "fwd";
   if (!(view === "details" && currentItem?.id === id)) pushNav();
   seasonPage = null;
   currentItem = byId(id) || { id, media_type: type };
+  setAmbient(currentItem.title);
   view = "details";
   pendingScrollRestore = 0;
   await render();
@@ -16000,6 +16170,12 @@ document.addEventListener("click", async (e) => {
   const el = e.target.closest("[data-a]");
   if (!el) return;
   const a = el.dataset.a, id = el.dataset.id;
+  if (a === "watch" || a === "episode") uiCue("play");
+  else if (a === "back") { /* goBack cues itself */ }
+  else if (a === "set-toggle") uiCue("toggle");
+  else if (["nav", "open", "spot", "car", "prof", "dscroll",
+      "season-page", "trailer", "season-trailer"].includes(a))
+    uiCue("select");
   const item = id ? byId(id) || currentItem : null;
   const acts = {
     nav: () => {
@@ -16033,8 +16209,12 @@ document.addEventListener("click", async (e) => {
     confirm: () => { closeModal(); confirmCb?.(); },
     spot: () => { spIdx = +el.dataset.i; const s = $("#spot"); if (s) { paintSpot(s); startSpot(); } },
     car: () => {
-      const car = el.closest(".rh")?.nextElementSibling;
-      if (car) car.scrollBy({ left: (settings.lang === "ar" ? -1 : 1) * +el.dataset.d * car.clientWidth * 0.8, behavior: "smooth" });
+      // Edge arrows sit in .car-wrap beside the rail and header
+      // arrows in .rh above it; both resolve through their section
+      // (the old closest(.rh).nextElementSibling was null for the
+      // edge arrows, so they were dead buttons).
+      const car = el.closest("section,.sec")?.querySelector(".car,.cast");
+      if (car) car.scrollBy({ left: (settings.lang === "ar" ? -1 : 1) * +el.dataset.d * car.clientWidth * 0.8, behavior: reducedMotion() ? "auto" : "smooth" });
     },
     open: () => el.dataset.season != null
       ? openSeasonEntry(id, el.dataset.type, +el.dataset.season)
@@ -16448,20 +16628,13 @@ document.addEventListener("click", async (e) => {
       requestAnimationFrame(() => $("#anime-seasonal")?.scrollIntoView({ behavior: "smooth" })); },
     "season-page": () => {
       if (!currentItem || el.disabled) return;
+      navDir = "fwd";
       pushNav();
       selSeason = +el.dataset.k;
       seasonPage = { id: currentItem.id, season: selSeason };
       view = "season";
       pendingScrollRestore = 0;
       render();
-    },
-    "season-back": () => {
-      // Back to the series page the user came from (scroll and
-      // season restored); from a catalog card, the series page
-      // opens fresh and Back still returns to that catalog.
-      const top = navStack[navStack.length - 1];
-      if (top?.view === "details" && top.item?.id === currentItem?.id) goBack();
-      else { seasonPage = null; view = "details"; pendingScrollRestore = 0; render(); }
     },
     season: () => {
       selSeason = +el.dataset.k;
@@ -17012,6 +17185,17 @@ document.addEventListener("keydown", (e) => {
   if ((e.key === "Enter" || e.key === " ")
       && document.activeElement?.matches?.(".er,.mc,.rel-card,.watch-rec,[data-a][tabindex]"))
     { e.preventDefault(); document.activeElement.click(); }
+  // Arrow-key focus navigation (PS5 layer): not while typing, not
+  // with a modal/trailer up, and the player keeps its own keys
+  // (the playerOpen guard above already returned for fullscreen).
+  const arrowDir = { ArrowLeft: "left", ArrowRight: "right",
+    ArrowUp: "up", ArrowDown: "down" }[e.key];
+  if (arrowDir && !typing && !e.altKey && !e.ctrlKey && !e.metaKey
+      && !$("#modal") && !$("#trl")
+      && !(playerOpen && playerMode === "watch"
+        && document.activeElement?.closest?.("#player"))) {
+    if (moveFocus(arrowDir)) e.preventDefault();
+  }
 });
 
 // Mouse back button (button 3): same Back as the top-bar button.
@@ -17169,7 +17353,64 @@ window.addEventListener("offline", paintOfflineBar);
 window.addEventListener("online", () => { paintOfflineBar(); refreshHome(); });
 window.addEventListener("gamepadconnected", (e) => {
   if (settings.gamepad) toast(t("gamepadConnected")(String(e.gamepad.id).slice(0, 40)), "keys");
+  startGamepadNav();
 });
+window.addEventListener("gamepaddisconnected", () => {
+  if (![...(navigator.getGamepads?.() || [])].some(Boolean))
+    stopGamepadNav();
+});
+// Gamepad page navigation (PS5 layer): D-pad / left stick move
+// focus, A selects, B goes back. Polled at 120ms only while a pad
+// is connected and the setting is on; the player has its own poll
+// and this one stands down while it is open. Edge-triggered
+// buttons, stick repeats on a calm 220ms cadence.
+let padNavTimer = null;
+function stopGamepadNav() {
+  clearTimeout(padNavTimer);
+  padNavTimer = null;
+}
+function startGamepadNav() {
+  if (padNavTimer || !settings.gamepad || !navigator.getGamepads) return;
+  const prev = new Set();
+  let stickAt = 0;
+  const poll = () => {
+    padNavTimer = null;
+    if (!settings.gamepad) return;
+    const pad = [...navigator.getGamepads()].find(Boolean);
+    if (!pad) return;
+    const playerOpen = $("#player")?.classList.contains("show");
+    const typing = /INPUT|TEXTAREA|SELECT/
+      .test(document.activeElement?.tagName || "");
+    if (!playerOpen && !typing && !$("#modal") && !$("#trl")) {
+      const pressed = (i) => !!pad.buttons[i]?.pressed;
+      const edge = (i, fn) => {
+        if (pressed(i) && !prev.has(i)) fn();
+        pressed(i) ? prev.add(i) : prev.delete(i);
+      };
+      edge(12, () => moveFocus("up"));
+      edge(13, () => moveFocus("down"));
+      edge(14, () => moveFocus("left"));
+      edge(15, () => moveFocus("right"));
+      edge(0, () => {
+        const el = document.activeElement;
+        if (el && el !== document.body) { uiCue("select"); el.click(); }
+      });
+      edge(1, () => goBack());
+      const now = Date.now();
+      if (now - stickAt > 220) {
+        const lx = pad.axes[0] || 0, ly = pad.axes[1] || 0;
+        if (Math.abs(lx) > 0.6 || Math.abs(ly) > 0.6) {
+          moveFocus(Math.abs(lx) > Math.abs(ly)
+            ? (lx > 0 ? "right" : "left")
+            : (ly > 0 ? "down" : "up"));
+          stickAt = now;
+        }
+      }
+    }
+    padNavTimer = setTimeout(poll, 120);
+  };
+  padNavTimer = setTimeout(poll, 120);
+}
 // Boot isolation + deferral: paint first, then run every init step
 // isolated and after the first frame. No single step (settings,
 // appearance, downloads, Google) may block or kill first paint, and
