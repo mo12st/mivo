@@ -4233,10 +4233,23 @@ async fn hydra_embeds(html: &str, page_url: &str, internal: &str,
     }
     let seg = &html[at..seg_end];
     let grab = |key: &str| -> Option<String> {
-        let needle = format!("\"{key}\":\"");
-        let start = seg.find(&needle)? + needle.len();
-        let rest = &seg[start..];
-        rest.split('"').next().map(|v| v.to_string())
+        for needle in [format!("\"{key}\":\""), format!("\"{key}\": \""),
+            format!("'{key}':'"), format!("{key}:\"")] {
+            if let Some(start) = seg.find(&needle) {
+                let rest = &seg[start + needle.len()..];
+                if let Some(v) = rest.split(['"', '\'']).next() {
+                    if !v.is_empty() { return Some(v.to_string()); }
+                }
+            }
+        }
+        // Fallback: TMDB id anywhere in the page still constructs
+        // the proven Vidrift embed (his PC: pages, no-links).
+        if key == "t" {
+            return json_string_value(html, "tmdb_id")
+                .or_else(|| json_string_value(html, "t"));
+        }
+        if key == "i" { return Some(String::new()); }
+        None
     };
     let (Some(i), Some(t)) = (grab("i"), grab("t")) else {
         return Vec::new();
@@ -4407,7 +4420,16 @@ fn sflix_embeds(html: &str, page_url: &str,
     if !host_of(page_url).starts_with("sflix") {
         return Vec::new();
     }
-    let Some(at) = html.find("Servers = {") else {
+    // His PC read pages=1 streams=0 no-links while the check
+    // environment extracted fine: page variants differ. Accept
+    // any Servers spacing, and if the object is absent entirely,
+    // recover the TMDB id from anywhere in the page and still
+    // construct the proven Vidrift embed.
+    let Some(at) = html.find("Servers = {")
+        .or_else(|| html.find("Servers={"))
+        .or_else(|| html.find("Servers ="))
+        .or_else(|| html.find("\"tmdb_id\""))
+        .or_else(|| html.find("tmdb_id")) else {
         return Vec::new();
     };
     let seg = &html[at..(at + 2500).min(html.len())];
@@ -4419,7 +4441,10 @@ fn sflix_embeds(html: &str, page_url: &str,
     // extractor race is not flooded by JS aggregators on a weak
     // line (his log: SFlix pages=1 streams=0 at linksMs 8.7s —
     // the answer landed after the JS deadline and was dropped).
-    if let Some(tmdb) = json_string_value(seg, "id") {
+    let tmdb_found = json_string_value(seg, "id")
+        .or_else(|| json_string_value(html, "tmdb_id"))
+        .or_else(|| json_string_value(html, "tmdbId"));
+    if let Some(tmdb) = tmdb_found {
         if !tmdb.is_empty()
             && tmdb.chars().all(|c| c.is_ascii_digit()) {
             out.push(match episode {

@@ -1,4 +1,4 @@
-// v1.8.103: his orders — «قولتك مفيش مصادر عربيه» (no Arabic
+// v1.8.104: his orders — «قولتك مفيش مصادر عربيه» (no Arabic
 // sources at all, not last resort), «لازم ميفشلش» (foreign-only
 // must still succeed: Harry Potter short-query hunt), and the
 // series server pin for speed on reopen/next episode.
@@ -59,9 +59,9 @@ test("series pin: identity only, pinned provider first, fallback hunt", () => {
     && pinBlock.includes("subLang:"));
 });
 
-test("version is 1.8.103 everywhere", () => {
-  assert.strictEqual(JSON.parse(read("package.json")).version, "1.8.103");
-  assert.ok(read("src-tauri/Cargo.toml").includes('version = "1.8.103"'));
+test("version is 1.8.104 everywhere", () => {
+  assert.strictEqual(JSON.parse(read("package.json")).version, "1.8.104");
+  assert.ok(read("src-tauri/Cargo.toml").includes('version = "1.8.104"'));
   assert.strictEqual(
-    JSON.parse(read("src-tauri/tauri.conf.json")).version, "1.8.103");
+    JSON.parse(read("src-tauri/tauri.conf.json")).version, "1.8.104");
 });

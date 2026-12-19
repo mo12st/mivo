@@ -1,4 +1,4 @@
-// v1.8.103: HLS audio tracks make server dub rows redundant
+// v1.8.104: HLS audio tracks make server dub rows redundant
 // (his panel screenshot: English HLS + Original + English dub
 // servers, two selections at once). Hidden by default, real
 // Settings toggle to bring them back.
@@ -11,10 +11,10 @@ const read = (p) => fs.readFileSync(path.join(__dirname, "..", p), "utf8")
 const main = read("src/main.js");
 const i18n = read("src/i18n.js");
 
-test("version is 1.8.103 everywhere it lives", () => {
-  assert.equal(JSON.parse(read("package.json")).version, "1.8.103");
-  assert.match(read("src-tauri/tauri.conf.json"), /"version": "1\.8\.103"/);
-  assert.match(read("src-tauri/Cargo.toml"), /version = "1\.8\.103"/);
+test("version is 1.8.104 everywhere it lives", () => {
+  assert.equal(JSON.parse(read("package.json")).version, "1.8.104");
+  assert.match(read("src-tauri/tauri.conf.json"), /"version": "1\.8\.104"/);
+  assert.match(read("src-tauri/Cargo.toml"), /version = "1\.8\.104"/);
 });
 
 test("server dub rows hidden when HLS tracks exist, settings toggle real", () => {

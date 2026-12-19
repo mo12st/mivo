@@ -115,5 +115,5 @@ test("the two source fixes that the tier depends on are in the table", () => {
   assert.ok(/internal: "GogoAnime"[\s\S]{0,200}search: &\["\/\?keyword=\{q\}", "\/\?s=\{q\}"\]/.test(rs),
     "GogoAnime searches by keyword first");
   assert.ok(!rs.includes('internal: "MyCimaProvider"'),
-    "v1.8.103: Arabic sources removed entirely, not last resort");
+    "v1.8.104: Arabic sources removed entirely, not last resort");
 });

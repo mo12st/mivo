@@ -22,6 +22,9 @@
     "mivo.workingSource.v2": 65536, "mivo.serverStats": 131072,
     "mivo.serverMemory.v2": 262144,
     "mivo-update-check": 65536,
+    "mivo.domainHealth.v1": 131072, "mivo.huntMemory.v1": 131072,
+    "mivo.seriesPin.v1": 65536, "mivo.cleanliness.v1": 65536,
+    "mivo.candidateCache.v6": 512000, "mivo.candidateCache.v5": 512000,
   };
 
   // User-owned keys, listed so the separation can be asserted instead of
@@ -76,15 +79,44 @@
 
     // Quota-safe write for user data: returns false (and tells the user)
     // instead of throwing mid-toggle and stranding half-applied state.
+    // Quota recovery (his log: "storage write failed: mivo-settings"
+    // + Storage-full toast repeatedly): disposable caches are
+    // pruned and the write retried once, so settings/user data
+    // save instead of failing while megabytes of cache sit there.
+    // User-data keys are never pruned.
+    function pruneCaches(exceptKey) {
+      let freed = 0;
+      for (const k of Object.keys(CACHE_CAPS)) {
+        if (k === exceptKey) continue;
+        try {
+          const raw = io.getItem(k);
+          if (raw != null) { freed += raw.length; io.removeItem(k); }
+        } catch { /* ignore */ }
+        cache.delete(k);
+      }
+      if (freed) io.log(`storage prune freed ${freed}B of disposable cache`);
+      return freed;
+    }
     function safeSet(key, value) {
-      try { io.setItem(key, JSON.stringify(value)); return true; }
-      catch {
-        io.onWriteFailed(key);
+      const raw = JSON.stringify(value);
+      // A disposable cache larger than its cap is dropped, never
+      // allowed to evict user data by filling the quota.
+      if (isCacheKey(key) && raw.length > CACHE_CAPS[key]) {
+        io.log(`store ${key} write ${raw.length}B > cap, skipped`);
         return false;
+      }
+      try { io.setItem(key, raw); return true; }
+      catch {
+        pruneCaches(key);
+        try { io.setItem(key, raw); return true; }
+        catch {
+          io.onWriteFailed(key);
+          return false;
+        }
       }
     }
 
-    return { store, safeSet };
+    return { store, safeSet, pruneCaches };
   }
 
   return { CACHE_CAPS, USER_DATA_KEYS, isCacheKey, createStore };

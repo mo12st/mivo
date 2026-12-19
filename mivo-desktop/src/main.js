@@ -601,6 +601,15 @@ const saveSettings = () => {
     localStorage.setItem("mivo-settings", JSON.stringify(settings));
     return true;
   } catch {
+    // Quota full of disposable cache must not lose settings:
+    // prune caches and retry once before surfacing the toast.
+    try {
+      for (const k of Object.keys(window.MivoStorage?.CACHE_CAPS || {}))
+        if (k !== "mivo-settings") localStorage.removeItem(k);
+      localStorage.setItem("mivo-settings", JSON.stringify(settings));
+      logEvent("storage prune recovered mivo-settings write");
+      return true;
+    } catch { /* fall through to toast */ }
     // A silently lost settings write reads as "the toggle does
     // nothing": surface it (throttled), never throw into handlers.
     logEvent("storage write failed: mivo-settings");
@@ -799,7 +808,7 @@ const mergeItems = (items) => {
 // user-data keys are never refused (returning a default would let a
 // later save overwrite real data) — they parse once, then cache.
 // Storage access lives in storage.js (loaded before this file).
-const { store, safeSet } = window.MivoStorage.createStore({
+const { store, safeSet, pruneCaches } = window.MivoStorage.createStore({
   getItem: (k) => localStorage.getItem(k),
   setItem: (k, v) => localStorage.setItem(k, v),
   removeItem: (k) => localStorage.removeItem(k),
