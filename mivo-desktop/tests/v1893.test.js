@@ -1,4 +1,4 @@
-// v1.8.99 — self-audit batch while 1.8.99 is on his PC (branch).
+// v1.8.100 — self-audit batch while 1.8.100 is on his PC (branch).
 const test = require("node:test");
 const assert = require("node:assert");
 const fs = require("node:fs");
@@ -7,11 +7,11 @@ const root = path.join(__dirname, "..");
 const read = (p) => fs.readFileSync(path.join(root, p), "utf8").replace(/\r\n/g, "\n");
 const ORCH = require(path.join(root, "src/orchestrator.js"));
 
-test("version is 1.8.99 everywhere", () => {
-  assert.strictEqual(JSON.parse(read("package.json")).version, "1.8.99");
-  assert.ok(read("src-tauri/Cargo.toml").includes('version = "1.8.99"'));
+test("version is 1.8.100 everywhere", () => {
+  assert.strictEqual(JSON.parse(read("package.json")).version, "1.8.100");
+  assert.ok(read("src-tauri/Cargo.toml").includes('version = "1.8.100"'));
   assert.strictEqual(
-    JSON.parse(read("src-tauri/tauri.conf.json")).version, "1.8.99");
+    JSON.parse(read("src-tauri/tauri.conf.json")).version, "1.8.100");
 });
 
 test("welcome returns after cancelled sign-in, never nags old users", () => {

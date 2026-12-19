@@ -7780,7 +7780,7 @@ const audio8dGraphs = new WeakMap();
 const audio8dUrlEligible = (url) => /mivo-stream\.localhost/.test(url || "")
   || /^(blob:|data:)/.test(url || "");
 function audio8dImpulse(ctx) {
-  const rate = ctx.sampleRate, len = Math.floor(rate * 1.8);
+  const rate = ctx.sampleRate, len = Math.floor(rate * 1.2);
   const buf = ctx.createBuffer(2, len, rate);
   for (let ch = 0; ch < 2; ch++) {
     const d = buf.getChannelData(ch);
@@ -7800,28 +7800,39 @@ function audio8dGraph(video) {
   const input = ctx.createGain();
   const bypass = ctx.createGain();
   const eqLow = ctx.createBiquadFilter();
-  eqLow.type = "lowshelf"; eqLow.frequency.value = 200; eqLow.gain.value = 3;
+  eqLow.type = "lowshelf"; eqLow.frequency.value = 200; eqLow.gain.value = 2;
   const eqMid = ctx.createBiquadFilter();
-  eqMid.type = "peaking"; eqMid.frequency.value = 3000; eqMid.Q.value = 0.8; eqMid.gain.value = 2;
+  eqMid.type = "peaking"; eqMid.frequency.value = 3000; eqMid.Q.value = 0.8; eqMid.gain.value = 1.5;
   const eqHigh = ctx.createBiquadFilter();
-  eqHigh.type = "highshelf"; eqHigh.frequency.value = 8000; eqHigh.gain.value = 2;
+  eqHigh.type = "highshelf"; eqHigh.frequency.value = 8000; eqHigh.gain.value = 1.5;
   const panner = ctx.createStereoPanner();
   const wet = ctx.createGain();
   const convolver = ctx.createConvolver();
   convolver.buffer = audio8dImpulse(ctx);
   const reverb = ctx.createGain();
   const lfo = ctx.createOscillator();
-  lfo.frequency.value = 0.08; // one full rotation ~ every 12.5s
+  // v1.8.100 tuning (his "fix the 8D mode"): 0.08 Hz was one
+  // rotation per 12.5s — inaudible as movement. Rate now maps
+  // from intensity in applyAudio8dToPlayer (~0.25 Hz at 70%).
+  lfo.frequency.value = 0.25;
   const lfoDepth = ctx.createGain();
   lfoDepth.gain.value = 0;
+  // Limiter on the wet path only: EQ boost + reverb + full wet
+  // gain clipped on loud scenes; dry bypass stays bit-clean.
+  const limiter = ctx.createDynamicsCompressor();
+  limiter.threshold.value = -12; limiter.knee.value = 18;
+  limiter.ratio.value = 8; limiter.attack.value = 0.004;
+  limiter.release.value = 0.18;
   source.connect(input);
   input.connect(bypass); bypass.connect(ctx.destination);
   input.connect(eqLow); eqLow.connect(eqMid); eqMid.connect(eqHigh);
-  eqHigh.connect(panner); panner.connect(wet); wet.connect(ctx.destination);
+  eqHigh.connect(panner); panner.connect(wet);
+  wet.connect(limiter); limiter.connect(ctx.destination);
   eqHigh.connect(convolver); convolver.connect(reverb); reverb.connect(panner);
   lfo.connect(lfoDepth); lfoDepth.connect(panner.pan);
   lfo.start();
-  g = { ctx, source, bypass, wet, reverb, lfo, lfoDepth, panner };
+  g = { ctx, source, input, bypass, wet, reverb, lfo, lfoDepth,
+    panner, limiter, convolver, eqLow, eqMid, eqHigh };
   audio8dGraphs.set(video, g);
   return g;
 }
@@ -7841,9 +7852,12 @@ function applyAudio8dToPlayer() {
     param.setTargetAtTime(v, now, 0.12);
   };
   ramp(g.bypass.gain, on ? 0 : 1);
-  ramp(g.wet.gain, on ? 0.55 + 0.45 * k : 0);
-  ramp(g.reverb.gain, on ? 0.35 * k : 0);
-  ramp(g.lfoDepth.gain, on ? 0.9 * k : 0);
+  // Wet makeup trimmed under unity (limiter catches peaks):
+  // rotation must be audible without loudness jumping.
+  ramp(g.wet.gain, on ? 0.72 + 0.18 * k : 0);
+  ramp(g.reverb.gain, on ? 0.22 * k : 0);
+  ramp(g.lfoDepth.gain, on ? 0.35 + 0.6 * k : 0);
+  ramp(g.lfo.frequency, on ? 0.12 + 0.18 * k : 0.12);
   if (!on) ramp(g.panner.pan, 0);
   logEvent(`8D audio ${on ? "on" : "off"} (intensity ${settings.audio8dIntensity})`);
 }
@@ -7851,7 +7865,14 @@ function releaseAudio8d(video) {
   const g = audio8dGraphs.get(video);
   if (g) {
     try { g.lfo.stop(); } catch { /* already stopped */ }
-    try { g.source.disconnect(); } catch { /* gone */ }
+    // Disconnect every node, not just the source: a graph left
+    // wired to destination keeps the convolver/LFO rendering
+    // on a dead element across source switches.
+    for (const n of [g.source, g.input, g.bypass, g.eqLow, g.eqMid,
+      g.eqHigh, g.convolver, g.reverb, g.panner, g.wet, g.limiter,
+      g.lfo, g.lfoDepth]) {
+      try { n?.disconnect(); } catch { /* gone */ }
+    }
     audio8dGraphs.delete(video);
   }
   if (audio8dVideo === video) { audio8dVideo = null; audio8dEligible = false; audio8dCorsClean = false; }
