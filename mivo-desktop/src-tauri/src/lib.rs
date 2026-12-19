@@ -8668,7 +8668,8 @@ mod tests {
         assert!(spec_of("Anim3rb").is_none());
         assert!(spec_of("Anime3rb").is_none());
         assert_eq!(spec_of("HiAnime").unwrap().kind, ProviderKind::Api);
-        assert_eq!(spec_of("Wecima").unwrap().kind, ProviderKind::Generic);
+        assert!(spec_of("Wecima").is_none()); // v1.8.103 no Arabic sources
+        assert_eq!(spec_of("SFlix").unwrap().kind, ProviderKind::Generic);
         assert_eq!(PROVIDERS.len(), 10);
         assert!(PROVIDERS.iter().all(|p| !p.search.is_empty()));
         assert!(excluded_source_name("Anim3rb"));
@@ -8678,7 +8679,7 @@ mod tests {
         assert!(excluded_source_url("https://user@www.anime3rb.com/watch"));
         assert_eq!(host_of("https://user@cdn.example.com:8443/v.mp4"),
             "cdn.example.com");
-        assert!(!excluded_source_url("https://witanime.site/watch"));
+        assert!(excluded_source_url("https://witanime.site/watch"));
     }
 
     #[test]

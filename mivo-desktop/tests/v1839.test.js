@@ -40,7 +40,7 @@ test("JS and Rust provider tables stay in sync at 10 foreign-only", () => {
   assert.ok(lib.includes("assert_eq!(PROVIDERS.len(), 10);"));
 });
 
-test("v1.8.106: Arabic sources removed entirely, foreign only", () => {
+test("v1.8.107: Arabic sources removed entirely, foreign only", () => {
   for (const name of [...NEW_ARABIC, ...NEW_ANIME, "TopCinema", "Wecima",
       "Faselhd", "MyCimaProvider", "Egibest", "Anim3rb"])
     assert.equal(byInternal.has(name), false, `${name} must be gone`);
@@ -68,11 +68,11 @@ test("repository copies dedupe against the native table", () => {
 });
 
 test("version is 1.8.64 everywhere", () => {
-  assert.strictEqual(JSON.parse(read("package.json")).version, "1.8.106");
-  assert.ok(read("src-tauri/Cargo.toml").includes('version = "1.8.106"'));
+  assert.strictEqual(JSON.parse(read("package.json")).version, "1.8.107");
+  assert.ok(read("src-tauri/Cargo.toml").includes('version = "1.8.107"'));
   assert.strictEqual(
-    JSON.parse(read("src-tauri/tauri.conf.json")).version, "1.8.106");
+    JSON.parse(read("src-tauri/tauri.conf.json")).version, "1.8.107");
   assert.ok(read("src-tauri/Cargo.lock").includes(
-    'name = "mivo-desktop"\nversion = "1.8.106"'));
+    'name = "mivo-desktop"\nversion = "1.8.107"'));
   assert.ok(read("package.json").includes("tests/*.test.js"));
 });

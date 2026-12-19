@@ -1,4 +1,4 @@
-// v1.8.106 audit-fix batch: behavioral where the policy is pure,
+// v1.8.107 audit-fix batch: behavioral where the policy is pure,
 // CRLF-safe wiring assertions for the DOM/Rust sides.
 const test = require("node:test");
 const assert = require("node:assert/strict");
@@ -13,10 +13,10 @@ const downloads = read("src-tauri/src/downloads.rs");
 const RULES = require("../src/playback-rules.js");
 const R = require("../src/ranking.js");
 
-test("version is 1.8.106 everywhere it lives", () => {
-  assert.equal(JSON.parse(read("package.json")).version, "1.8.106");
-  assert.match(read("src-tauri/tauri.conf.json"), /"version": "1\.8\.106"/);
-  assert.match(read("src-tauri/Cargo.toml"), /version = "1\.8\.106"/);
+test("version is 1.8.107 everywhere it lives", () => {
+  assert.equal(JSON.parse(read("package.json")).version, "1.8.107");
+  assert.match(read("src-tauri/tauri.conf.json"), /"version": "1\.8\.107"/);
+  assert.match(read("src-tauri/Cargo.toml"), /version = "1\.8\.107"/);
 });
 
 test("manual candidate choice is never silently overridden", () => {
