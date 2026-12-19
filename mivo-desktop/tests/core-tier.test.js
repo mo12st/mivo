@@ -12,7 +12,7 @@ const P = (n) => ({ internalName: n, name: n });
 
 test("the tier is foreign clean for film/series and Miruro-led for anime", () => {
   assert.deepEqual(R.CORE_TIER.film, ["SFlix", "HydraHD"]);
-  assert.deepEqual(R.CORE_TIER.anime, ["Miruro", "HiAnime", "GogoAnime"]);
+  assert.deepEqual(R.CORE_TIER.anime, ["Miruro", "AniWatch", "Anikoto"]);
 });
 
 test("MyCima is deliberately not a core while its search shape is unsettled", () => {
@@ -32,9 +32,9 @@ test("coreTierOf is case-insensitive and kind-aware", () => {
   assert.equal(R.coreTierOf("SFlix"), "film");
   assert.equal(R.coreTierOf("sflix"), "film");
   assert.equal(R.coreTierOf("Akwam"), null);
-  assert.equal(R.coreTierOf("HiAnime", { anime: true }), "anime");
-  assert.equal(R.coreTierOf("gogoanime", { anime: true }), "anime");
-  assert.equal(R.coreTierOf("HiAnime", { anime: false }), null);
+  assert.equal(R.coreTierOf("AniWatch", { anime: true }), "anime");
+  assert.equal(R.coreTierOf("anikoto", { anime: true }), "anime");
+  assert.equal(R.coreTierOf("AniWatch", { anime: false }), null);
   assert.equal(R.coreTierOf("SFlix", { anime: true }), null);
   assert.equal(R.coreTierOf("Faselhd", { anime: false }), null);
   assert.equal(R.coreTierOf("", {}), null);
@@ -51,10 +51,10 @@ test("planCoreOrder heads the hunt and keeps everyone else in order", () => {
 });
 
 test("an anime hunt heads with the anime cores in declared order", () => {
-  const list = [P("GogoAnime"), P("Akwam"), P("HiAnime"), P("Miruro")];
+  const list = [P("Anikoto"), P("Akwam"), P("AniWatch"), P("Miruro")];
   const plan = R.planCoreOrder(list, {}, { anime: true });
   assert.deepEqual(plan.order.map((p) => p.internalName),
-    ["Miruro", "HiAnime", "GogoAnime", "Akwam"]);
+    ["Miruro", "AniWatch", "Anikoto", "Akwam"]);
 });
 
 test("a missing core is simply absent, never invented", () => {
@@ -94,12 +94,12 @@ test("recordCoreOutcome never mutates the state it was given", () => {
 });
 
 test("the breaker is per core, not shared", () => {
-  let st = R.recordCoreOutcome(R.recordCoreOutcome({}, "HiAnime", "hard"), "HiAnime", "hard");
-  assert.equal(R.coreBreakerOpen(st, "HiAnime"), true);
-  assert.equal(R.coreBreakerOpen(st, "GogoAnime"), false);
-  const plan = R.planCoreOrder([P("GogoAnime"), P("HiAnime"), P("Anime4up")], st, { anime: true });
-  assert.deepEqual(plan.order.map((p) => p.internalName), ["GogoAnime", "HiAnime", "Anime4up"]);
-  assert.deepEqual(plan.demoted, ["HiAnime"]);
+  let st = R.recordCoreOutcome(R.recordCoreOutcome({}, "AniWatch", "hard"), "AniWatch", "hard");
+  assert.equal(R.coreBreakerOpen(st, "AniWatch"), true);
+  assert.equal(R.coreBreakerOpen(st, "Anikoto"), false);
+  const plan = R.planCoreOrder([P("Anikoto"), P("AniWatch"), P("Anime4up")], st, { anime: true });
+  assert.deepEqual(plan.order.map((p) => p.internalName), ["Anikoto", "AniWatch", "Anime4up"]);
+  assert.deepEqual(plan.demoted, ["AniWatch"]);
 });
 
 test("the hunt wires the tier, the breaker and the outcome recording", () => {

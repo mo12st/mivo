@@ -1624,7 +1624,7 @@ const EMBED_SERVERS = [
   { id: "srv-4", n: 4, priority: 4,
     movie: (id) => `https://multiembed.mov/?video_id=${id}&tmdb=0`,
     tv: (id, se, ep) => `https://multiembed.mov/?video_id=${id}&tmdb=0&s=${se}&e=${ep}` },
-  // v1.8.108, his "all the movie servers are down": more foreign
+  // v1.8.109, his "all the movie servers are down": more foreign
   // IMDb-keyed embed families so one dead family never empties
   // the movie hunt. Extraction only, same as above; a family
   // that resolves nothing contributes no candidate.
@@ -2177,7 +2177,8 @@ window.artOk = (el) => { el.classList.add("ok"); rememberArt(el.currentSrc || el
   // once the big file has actually arrived — never blank meanwhile.
   const up = el.dataset.upgrade;
   if (up && !el.dataset.upgraded) { el.dataset.upgraded = "1";
-    const im = new Image(); im.onload = () => { el.dataset.prevSrc = el.currentSrc || el.src; el.src = up; rememberArt(up); };
+    const im = new Image(); im.fetchPriority = "low";
+    im.onload = () => { el.dataset.prevSrc = el.currentSrc || el.src; el.src = up; rememberArt(up); };
     im.src = up; } };
 // Delegated artwork load/error handling (v1.4.5): replaces every
 // inline onload/onerror attribute so CSP script-src can drop
@@ -2223,7 +2224,7 @@ const artImg = (i, backdrop, cls = "", priority = false, low = false, eager = fa
   // medium) upgrades in place after first paint. Posters upgrade
   // only when priority (details) — cards keep the light cover so a
   // grid never queues dozens of extraLarge downloads.
-  const upgrade = upgradeUrl || ((backdrop || priority) && ORCH?.artUpgradeUrl
+  const upgrade = upgradeUrl || (ORCH?.artUpgradeUrl
     ? ORCH.artUpgradeUrl(i, first, backdrop) : null);
   // low = off-screen hero slides: lazy + low priority so only the
   // visible slide competes for bandwidth/decode on the Core 2 Duo.
@@ -3564,7 +3565,7 @@ const ANIME_EP_ITEMS = new Map();
 const epDate = (e) => { const d = Date.parse(e?.released || ""); return isFinite(d) ? d : null; };
 async function loadAnimeRows() {
   const box = $("#anime-rows");
-  // v1.8.108: the anime HUB has no #anime-rows box, and this early
+  // v1.8.109: the anime HUB has no #anime-rows box, and this early
   // return meant the loaders never fetched at all on the hub — the
   // whole anime section sat empty ("قسم الانمي واقع"). Hub paints
   // through animePaintWhere/repaintAnimeHub instead.
@@ -3899,7 +3900,7 @@ function setWorkStatus(item, status) {
       syncToggleButtons("watched", item.id, false); }
   }
 }
-const statusSelectHtml = (item) => { const cur = workStatusOf(item);
+const statusSelectHtml = (item, curOverride = null) => { const cur = curOverride ?? workStatusOf(item);
   return `<label class="status-wrap"><span>${esc(t("statusLabel"))}</span><select class="sel status-sel"
   data-a="work-status" data-id="${esc(item.id)}" aria-label="${esc(t("statusLabel"))}">
   <option value="" ${cur === "" ? "selected" : ""}>${t("alNone")}</option>
@@ -4462,7 +4463,7 @@ const nextEpisode = (item) => {
 function episodesHtml(item, season, currentEp = null) {
   let eps = (item.episodes || []).filter((e) => e.season === season)
     .sort((a, b) => a.episode - b.episode);
-  if (!eps.length) return "";
+  if (!eps.length) return `<p class="src-note">${esc(t("seasonEmpty"))}</p>`;
   if (epDesc) eps = [...eps].reverse();
   // Huge seasons (1000+ rows) stay light on old hardware: render a
   // bounded window; reverse order reaches the other end.
@@ -6063,7 +6064,7 @@ function vSeasonPage() {
         ${st.watched ? `<div class="season-bar wide"><i style="width:${pct}%"></i></div>` : ""}
         <div class="acts"><button class="btn p lg" data-a="watch" data-prep="1" data-id="${esc(item.id)}"${playEp}>${ic("play")}${playLabel}</button>
         <span id="season-trailer-slot">${trailerId ? `<button class="btn s lg" data-a="season-trailer" data-yt="${esc(trailerId)}">${ic("film")}${t("seasonTrailer")}</button>` : ""}</span>
-        ${statusSelectHtml(item)}
+        ${statusSelectHtml(item, st.watched === 0 ? "" : st.watched < watchedTotal ? "watching" : "completed")}
         <button class="btn s lg" data-a="dl-season">${ic("download")}${t("dlSeasonBtn")}</button>
         <button class="rb ${inFavs(item.id) ? "on" : ""}" style="width:52px;height:52px;background:rgba(255,255,255,.09)" data-a="fav" data-id="${esc(item.id)}" aria-label="${t("favorite")}" aria-pressed="${inFavs(item.id)}">${ic("heart")}</button>
         ${extRatingsHtml(item)}
@@ -11176,7 +11177,7 @@ const LAST_RESORT_OFFER_WINDOW_MS = 5000;
 const terminalWorks = new Set();
 const rejectedProviders = new Map(); // workKey -> Set(providerKey|id:identity)
 const rejectedFor = (key) => rejectedProviders.get(key) || null;
-// v1.8.108: a verdict about ONE stream is not a verdict about
+// v1.8.109: a verdict about ONE stream is not a verdict about
 // its provider. His Made in Abyss log: one Miruro candidate
 // measured 1480s (a TV episode) for the 71-minute film, the
 // wrong-work stamp rejected the whole provider, and the other
@@ -11835,7 +11836,7 @@ async function collectCandidatesInner(item, episode, run, opts = {}) {
     setStatus(`cur:${prov.internalName}`, prov.name, "queued");
     let finishHunt = () => {};
     jobs.push((async () => {
-      await laneGate(provIdx, seriesPin ? 1 : 5, seriesPin ? 2500 : 3500);
+      await laneGate(provIdx, seriesPin ? 1 : animeTitle ? 3 : 5, seriesPin ? 2500 : animeTitle ? 6000 : 3500);
       setStatus(`cur:${prov.internalName}`, prov.name, "searching");
       // v1.8.82: one provider's own time, split into its two requests.
       const provT0 = Date.now();
@@ -14985,8 +14986,8 @@ function renderVideoPlayer(item, url, opts = {}) {
       fragLoadingTimeOut: ORCH?.hlsFragmentTimeoutMs
         ? ORCH.hlsFragmentTimeoutMs({}) : 20000,
       fragLoadingMaxRetry: 2,
-      manifestLoadingMaxRetry: 1,
-      levelLoadingMaxRetry: 1, fragLoadingRetryDelay: 500,
+      manifestLoadingMaxRetry: 0,
+      levelLoadingMaxRetry: 0, fragLoadingRetryDelay: 500,
     });
     // Re-derive the fragment timeout whenever ABR has a real level and
     // a bandwidth estimate: hls.js reads the config per fragment, so a
@@ -15947,6 +15948,8 @@ function renderVideoPlayer(item, url, opts = {}) {
     const kinds = (hlsMulti && !settings.showServerDubs) ? []
       : [...(found.has("original") ? ["original"] : []),
         ...[...found.keys()].filter((k) => k !== "original")];
+    if (typeof hls !== "undefined" && hls?.audioTracks)
+      phaseLog(`audio-panel hlsTracks=${hls.audioTracks.length} serverKinds=${found.size}`);
     const tracks = hlsMulti
       ? hls.audioTracks.map((tr, i) => `<button class="asopt ${hls.audioTrack === i ? "on" : ""}" data-atrack="${i}">
           <span>${esc(tr.name || tr.lang || ("Audio " + (i + 1)))}</span><small>HLS</small>

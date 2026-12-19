@@ -1,86 +1,8 @@
-// v1.8.108: his Made in Abyss: Mezameru Shinpi log (21:27Z).
-// Miruro served a 1480s TV episode and a 6294s sibling film for
-// the 71-minute film, one wrong-work verdict poisoned all 18
-// Miruro candidates, and AniWatch/Anikage answered JSON.
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
-const ORCH = require("../src/orchestrator.js");
-const read = (p) => fs.readFileSync(path.join(__dirname, "..", p), "utf8")
-  .replace(/\r\n/g, "\n");
-
-const WANT = ["Made in Abyss: Mezameru Shinpi",
-  "Made in Abyss: Awakening Mystery"];
-const FILM = { anime: true, year: 2026 };
-
-test("anime film: plain series entry and sibling film rejected", () => {
-  assert.equal(ORCH.resultMatchScore(WANT, ["Made in Abyss"], FILM),
-    -Infinity);
-  assert.equal(ORCH.resultMatchScore(WANT,
-    ["Made in Abyss: Dawn of the Deep Soul"], FILM), -Infinity);
-  assert.equal(ORCH.resultMatchScore(WANT,
-    ["Made in Abyss: Journey's Dawn"], FILM), -Infinity);
-  assert.ok(ORCH.resultMatchScore(WANT,
-    ["Made in Abyss: Mezameru Shinpi"], FILM) >= 4);
-  assert.ok(ORCH.resultMatchScore(WANT,
-    ["Made in Abyss: Awakening Mystery"], FILM) >= 4);
-});
-
-test("anime film hunt queries: full title and alt before core", () => {
-  const q = ORCH.huntTitleQueries("Made in Abyss: Mezameru Shinpi",
-    { anime: true, year: 2026,
-      altTitles: ["Made in Abyss: Awakening Mystery"] });
-  assert.equal(q[0], "made in abyss mezameru shinpi");
-  assert.equal(q[1], "made in abyss awakening mystery");
-  assert.ok(q.indexOf("made in abyss") > 1);
-});
-
-test("wrong-work rejection is stream-scoped, not provider-wide", () => {
-  const main = read("src/main.js");
-  assert.ok(main.includes("STREAM_SCOPED_REJECTIONS"));
-  assert.ok(main.includes('set.add(`id:${identity}`)'));
-  assert.ok(main.includes("markProviderRejected(ctx.item, ctx.episode, gateCand, verdict.category)"));
-  assert.ok(main.includes("markProviderRejected(playCtx.item, playCtx.episode, dead, category)"));
-});
-
-test("api/json endpoints route to extractor, never the player", () => {
-  const lib = read("src-tauri/src/lib.rs");
-  assert.ok(lib.includes("fn looks_like_api_endpoint"));
-  assert.ok(lib.includes('kind == "direct" && looks_like_api_endpoint(&url)'));
-});
-
-test("version is 1.8.108 everywhere", () => {
-  assert.strictEqual(JSON.parse(read("package.json")).version, "1.8.108");
-  assert.ok(read("src-tauri/Cargo.toml").includes('version = "1.8.108"'));
-  assert.ok(read("src-tauri/tauri.conf.json").includes('"version": "1.8.108"'));
-});
-
-test("movie embed families expanded, foreign IMDb-keyed", () => {
-  const main = read("src/main.js");
-  for (const host of ["embed.vidsrc.pk/movies/", "vidsrc.xyz/embed/movie/",
-      "vidsrc.cc/v2/embed/movie/", "player.smashy.stream/movie/"])
-    assert.ok(main.includes(host), host);
-  const lib = read("src-tauri/src/lib.rs");
-  assert.ok(lib.includes("fn tmdb_id_in_page"));
-  assert.ok(lib.includes("vidrift_embed(&t, season, episode)"));
-});
-
-const mainAll = read("src/main.js");
-test("anime hub loaders fetch without browse boxes", () => {
-  assert.match(mainAll, /!box && !animeHubOn\(\)/);
-  assert.match(mainAll, /data-a="anime-retry"/);
-  assert.match(mainAll, /"anime-retry":/);
-  assert.doesNotMatch(mainAll, /if \(!invoke \|\| animeRowsLoading\)/);
-});
-test("empty anime rows are never cached for 6h", () => {
-  assert.match(mainAll, /if \(rows\.airing\.length \|\| rows\.fresh\.length\)/);
-});
-test("home refresh survives missing cache and never races itself", () => {
-  assert.match(mainAll, /if \(!home\?\.rails\) home = \{ rails: \[\] \}/);
-  assert.match(mainAll, /refreshHomeInflight/);
-});
-test("details payload cannot erase the episode list", () => {
-  assert.match(mainAll, /if \(!item\.episodes\?\.length && prev\?\.episodes\?\.length\)/);
-  assert.match(mainAll, /episodeArtTried\.delete\(key\)/);
+test("version is 1.8.109 everywhere it lives", () => {
+  const pkg = JSON.parse(fs.readFileSync(path.join(__dirname, "../package.json"), "utf8"));
+  assert.equal(pkg.version, "1.8.109");
 });

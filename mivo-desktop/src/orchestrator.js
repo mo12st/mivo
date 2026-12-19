@@ -984,7 +984,7 @@
   function seasonPageArt(item, meta, thumbUrl) {
     return {
       title: meta?.name || null,
-      poster: meta?.poster || item?.poster_url || null,
+      poster: meta?.poster || thumbUrl || null, // never parent collage
       posterOwn: !!meta?.poster,
       backdrop: meta?.backdrop || thumbUrl || null,
       overview: meta?.summary || null,
@@ -1211,7 +1211,7 @@
     const out = [];
     const push = (q) => { q = String(q || "").trim();
       if (q && !out.includes(q)) out.push(q); };
-    // Anime film (v1.8.108): the subtitle IS the identity, so
+    // Anime film (v1.8.109): the subtitle IS the identity, so
     // the full title and alt titles go foreground and the plain
     // franchise core only enriches behind them. Core-first
     // surfaced the TV series entry and a sibling compilation
@@ -1905,7 +1905,7 @@
         const missing = wt.filter((t) => !gt.has(t));
         const extra = [...gt].filter((t) => !wt.includes(t));
         if (missing.length >= 2 && extra.length >= 2) return false;
-        // Anime film identity (v1.8.108, his Made in Abyss:
+        // Anime film identity (v1.8.109, his Made in Abyss:
         // Mezameru Shinpi log): a subtitled film is its own work.
         // The plain franchise entry is the TV series (1480s
         // episode served for the 71-minute film) and a sibling

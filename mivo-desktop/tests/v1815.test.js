@@ -61,7 +61,7 @@ test("AniList banner strip is recognised and loses hero ranking", () => {
 test("wiring: upgrade gate, strip hero, title treatment, whole poster", () => {
   assert.match(main, /ORCH\.artUpgradeUrl\(i, first, backdrop\)/);
   // Cards keep the light cover; only priority posters upgrade.
-  assert.match(main, /\(backdrop \|\| priority\) && ORCH\?\.artUpgradeUrl/);
+  assert.match(main, /const upgrade = upgradeUrl \|\| \(ORCH\?\.artUpgradeUrl/);
   assert.match(main, /dback-strip/);
   assert.match(main, /class="title-fx"/);
   assert.match(css, /\.dposter \.art img\{object-fit:contain/);
@@ -70,8 +70,8 @@ test("wiring: upgrade gate, strip hero, title treatment, whole poster", () => {
 });
 
 test("version is 1.8.64 everywhere", () => {
-  assert.strictEqual(JSON.parse(read("package.json")).version, "1.8.108");
+  assert.strictEqual(JSON.parse(read("package.json")).version, "1.8.109");
   assert.strictEqual(
-    JSON.parse(read("src-tauri/tauri.conf.json")).version, "1.8.108");
-  assert.match(read("src-tauri/Cargo.toml"), /^version = "1\.8\.108"$/m);
+    JSON.parse(read("src-tauri/tauri.conf.json")).version, "1.8.109");
+  assert.match(read("src-tauri/Cargo.toml"), /^version = "1\.8\.109"$/m);
 });

@@ -275,7 +275,7 @@
   // foreign clean sources head the hunt now; Arabic sources stay
   // in the pool as last resort, nobody is dropped.
   const CORE_TIER = { film: ["SFlix", "HydraHD"],
-    anime: ["Miruro", "HiAnime", "GogoAnime"] };
+    anime: ["Miruro", "AniWatch", "Anikoto"] };
   const coreKey = (n) => String(n || "").trim().toLowerCase();
   function coreTierOf(name, opts = {}) {
     const key = coreKey(name);
