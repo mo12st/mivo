@@ -5839,7 +5839,7 @@ async function openSeasonEntry(id, type, season) {
       item = { ...item, ...det, episodes: merged };
       const cat = allItems.find((i) => i.id === item.id);
       if (cat) cat.episodes = merged;
-    } else if (det) item = { ...item, ...det };
+    } else if (det) item = { ...item, ...det, episodes: item.episodes }; // never shrink: empty det must not erase held episodes
     for (const f of ["poster_url", "backdrop_url", "logo_url"])
       if (!item[f]) item[f] = byId(id)?.[f] || null;
   } catch { /* keep what we hold; the page says what it has */ }
@@ -6362,8 +6362,10 @@ async function vDetails(id, mediaType, gen = null) {
       // Episode reading: a details payload with no episodes must
       // not erase the list we already have (AniList synthetic rows
       // vanished when get_details answered empty).
-      if (!item.episodes?.length && prev?.episodes?.length)
-        item.episodes = prev.episodes;
+      if (prev?.episodes?.length)
+        item.episodes = ORCH?.mergeEpisodeLists
+          ? ORCH.mergeEpisodeLists(prev.episodes, item.episodes || [])
+          : (item.episodes?.length ? item.episodes : prev.episodes);
       if (!item.overview && prev?.overview) item.overview = prev.overview;
     } catch { /* cached */ }
   }
@@ -11836,7 +11838,7 @@ async function collectCandidatesInner(item, episode, run, opts = {}) {
     setStatus(`cur:${prov.internalName}`, prov.name, "queued");
     let finishHunt = () => {};
     jobs.push((async () => {
-      await laneGate(provIdx, seriesPin ? 1 : animeTitle ? 3 : 5, seriesPin ? 2500 : animeTitle ? 6000 : 3500);
+      await laneGate(provIdx, seriesPin ? 1 : 5, seriesPin ? 2500 : 3500); // v1.8.110 regression restore: anime lane 3 + 6s tail (v1.8.109) made anime open slow; verified sources waited behind unverified core
       setStatus(`cur:${prov.internalName}`, prov.name, "searching");
       // v1.8.82: one provider's own time, split into its two requests.
       const provT0 = Date.now();
@@ -14531,8 +14533,11 @@ function renderVideoPlayer(item, url, opts = {}) {
   // never replay it. A download/custom URL the user opened
   // directly (no candidate session) is theirs to judge and is
   // never second-guessed.
-  video.addEventListener("loadedmetadata", () => {
+  let wrongWorkChecked = false;
+  const wrongWorkCheck = () => {
+    if (wrongWorkChecked) return;
     if (!opts.candidates || opts.candIdx == null) return;
+    if (!Number.isFinite(video.duration) || video.duration <= 60) return;
     const identity = expectedRuntimeFor(item, opts.episode);
     // v1.8.66: the log line carries the numbers (side, expected,
     // actual, allowance), so the next report can show either a
@@ -14561,10 +14566,15 @@ function renderVideoPlayer(item, url, opts = {}) {
         + ` item=${String(item?.id || "?").slice(0, 40)}`
         + ` title=${String(item?.title || item?.name || "?").slice(0, 60)}`
         + ` provider=${cand?.source || cand?.label || "?"}`);
+      wrongWorkChecked = true;
       markCandidateFailed(opts.candidates[opts.candIdx], "wrong-work");
       failOnce("wrong-work");
-    }
-  });
+    } else if (video.duration > 60) wrongWorkChecked = true;
+  };
+  // HLS duration often arrives after loadedmetadata (Infinity/NaN
+  // first), so re-check on durationchange/playing too.
+  for (const ev of ["loadedmetadata", "durationchange", "playing"])
+    video.addEventListener(ev, wrongWorkCheck);
   const stallMs = (phase) => {
     const base = ORCH?.stallTimeoutMs ? ORCH.stallTimeoutMs({ phase,
         alternatives: (playCtx?.candidates?.length || 0) > 1
@@ -15945,9 +15955,12 @@ function renderVideoPlayer(item, url, opts = {}) {
     // Settings (showServerDubs, persisted, default off).
     const hlsMulti = typeof hls !== "undefined"
       && hls?.audioTracks?.length > 1;
-    const kinds = (hlsMulti && !settings.showServerDubs) ? []
-      : [...(found.has("original") ? ["original"] : []),
-        ...[...found.keys()].filter((k) => k !== "original")];
+    const hlsLangs = hlsMulti ? new Set(hls.audioTracks.map((tr) =>
+      String(tr.lang || tr.name || "").toLowerCase().slice(0, 2))) : new Set();
+    const kinds = [...(found.has("original") ? ["original"] : []),
+        ...[...found.keys()].filter((k) => k !== "original")]
+      .filter((k) => settings.showServerDubs || !hlsMulti
+        || !hlsLangs.has(String(k).toLowerCase().slice(0, 2)));
     if (typeof hls !== "undefined" && hls?.audioTracks)
       phaseLog(`audio-panel hlsTracks=${hls.audioTracks.length} serverKinds=${found.size}`);
     const tracks = hlsMulti

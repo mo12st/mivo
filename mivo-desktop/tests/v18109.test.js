@@ -1,4 +1,4 @@
-// v1.8.109: his Made in Abyss: Mezameru Shinpi log (21:27Z).
+// v1.8.110: his Made in Abyss: Mezameru Shinpi log (21:27Z).
 // Miruro served a 1480s TV episode and a 6294s sibling film for
 // the 71-minute film, one wrong-work verdict poisoned all 18
 // Miruro candidates, and AniWatch/Anikage answered JSON.
@@ -50,10 +50,10 @@ test("api/json endpoints route to extractor, never the player", () => {
   assert.ok(lib.includes('kind == "direct" && looks_like_api_endpoint(&url)'));
 });
 
-test("version is 1.8.109 everywhere", () => {
-  assert.strictEqual(JSON.parse(read("package.json")).version, "1.8.109");
-  assert.ok(read("src-tauri/Cargo.toml").includes('version = "1.8.109"'));
-  assert.ok(read("src-tauri/tauri.conf.json").includes('"version": "1.8.109"'));
+test("version is 1.8.110 everywhere", () => {
+  assert.strictEqual(JSON.parse(read("package.json")).version, "1.8.110");
+  assert.ok(read("src-tauri/Cargo.toml").includes('version = "1.8.110"'));
+  assert.ok(read("src-tauri/tauri.conf.json").includes('"version": "1.8.110"'));
 });
 
 test("movie embed families expanded, foreign IMDb-keyed", () => {
@@ -81,7 +81,7 @@ test("home refresh survives missing cache and never races itself", () => {
   assert.match(mainAll, /refreshHomeInflight/);
 });
 test("details payload cannot erase the episode list", () => {
-  assert.match(mainAll, /if \(!item\.episodes\?\.length && prev\?\.episodes\?\.length\)/);
+  assert.match(mainAll, /mergeEpisodeLists\(prev\.episodes/);
   assert.match(mainAll, /episodeArtTried\.delete\(key\)/);
 });
 
@@ -100,6 +100,6 @@ test("poster upgrade applies to cards, episodes empty is honest", () => {
 
 test("anime fast lane is proven sources only, manifest fails fast", () => {
   const m = read("src/main.js");
-  assert.match(m, /animeTitle \? 3 : 5/);
+  assert.match(m, /seriesPin \? 1 : 5/);
   assert.match(m, /manifestLoadingMaxRetry: 0/);
 });

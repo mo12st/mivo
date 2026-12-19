@@ -1748,7 +1748,15 @@
           allowedSec: shortAllow };
       }
     }
-    if (exp < 8) return null;
+    if (exp < 8) {
+      // Unknown episode runtime must not disable the guard: a
+      // movie-length stream (>75min) is never a TV/anime episode
+      // (Konosuba S1E1 played 1:29:55). Double episodes pass.
+      if (opts.episode && act > 75 * 60)
+        return { side: "long", expectedSec: 0, actualSec: act,
+          allowedSec: 75 * 60 };
+      return null;
+    }
     if (!opts.episode) {
       // Only a feature-length work gets the long side; a 24-minute
       // special playing 40 minutes is a different question and the

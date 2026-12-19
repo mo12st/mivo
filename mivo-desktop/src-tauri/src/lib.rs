@@ -4500,7 +4500,20 @@ fn sflix_embeds(html: &str, page_url: &str,
         .or_else(|| html.find("\"tmdb_id\""))
         .or_else(|| html.find("tmdb_id"))
         .or_else(|| html.find("data-tmdb")) else {
-        return Vec::new();
+        // No marker at all (page variant on his network): still
+        // recover a TMDB id from anywhere and build Vidrift.
+        return match tmdb_id_in_page(html) {
+            Some(tmdb) if !tmdb.is_empty()
+                && tmdb.chars().all(|c| c.is_ascii_digit()) =>
+                vec![match episode {
+                    Some(ep) => format!(
+                        "https://embed.vidrift.net/embed/tv/{tmdb}/{}/{ep}",
+                        season.unwrap_or(1)),
+                    None => format!(
+                        "https://embed.vidrift.net/embed/movie/{tmdb}"),
+                }],
+            _ => Vec::new(),
+        };
     };
     let seg = &html[at..(at + 2500).min(html.len())];
     let mut out: Vec<String> = Vec::new();
@@ -4555,15 +4568,23 @@ async fn generic_links(
         && page_url.contains("/info/") {
         let watch = page_url.replacen("/info/", "/watch/", 1);
         let ep = episode.unwrap_or(1);
+        // Fetch sub AND dub and merge: returning on sub alone hid
+        // the HLS dub track from the audio panel.
+        let mut merged: Vec<ProviderStream> = Vec::new();
         for audio in ["sub", "dub"] {
             let url = format!("{}?ep={ep}&audio={audio}",
                 watch.split(['?', '#']).next().unwrap_or(&watch));
             if let Ok(streams) = Box::pin(generic_links(
                 internal, &url, &[""], season, episode,
                 alt_episode)).await {
-                if !streams.is_empty() { return Ok(streams); }
+                for st in streams {
+                    if !merged.iter().any(|m| m.url == st.url) {
+                        merged.push(st);
+                    }
+                }
             }
         }
+        if !merged.is_empty() { return Ok(merged); }
     }
     let mut last_err = "No player found on page".to_string();
     let mut tried: Vec<String> = Vec::new();

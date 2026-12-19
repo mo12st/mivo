@@ -1,0 +1,42 @@
+// v1.8.110 regression restore (version comparison audit):
+// anime lane 3+6s tail slowed open; short det payload shrank
+// episode lists; blanket server-dub hiding; Miruro sub-only
+// fetch hid HLS dub; SFlix marker absence killed TMDB recovery.
+const { test } = require("node:test");
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const path = require("node:path");
+const read = (p) => fs.readFileSync(path.join(__dirname, "..", p), "utf8").replace(/\r\n/g, "\n");
+test("version is 1.8.110 everywhere", () => {
+  assert.strictEqual(JSON.parse(read("package.json")).version, "1.8.110");
+  assert.ok(read("src-tauri/Cargo.toml").includes('version = "1.8.110"'));
+  assert.ok(read("src-tauri/tauri.conf.json").includes('"version": "1.8.110"'));
+});
+test("anime hunt lane restored to 5 / 3500", () => {
+  const m = read("src/main.js");
+  assert.match(m, /laneGate\(provIdx, seriesPin \? 1 : 5, seriesPin \? 2500 : 3500\)/);
+  assert.doesNotMatch(m, /animeTitle \? 3 : 5/);
+});
+test("episode lists never shrink on details merge", () => {
+  const m = read("src/main.js");
+  assert.match(m, /mergeEpisodeLists\(prev\.episodes/);
+  assert.match(m, /episodes: item\.episodes \}/);
+});
+test("server dub deduped by language, not blanket hidden", () => {
+  const m = read("src/main.js");
+  assert.match(m, /hlsLangs\.has/);
+  assert.doesNotMatch(m, /hlsMulti && !settings\.showServerDubs\) \? \[\]/);
+});
+test("Miruro merges sub and dub; SFlix recovers TMDB without marker", () => {
+  const r = read("src-tauri/src/lib.rs");
+  assert.match(r, /Fetch sub AND dub and merge/);
+  assert.match(r, /still\s*\n\s*\/\/ recover a TMDB id/);
+});
+test("movie-length stream rejected for episode even if runtime unknown", () => {
+  const ORCH = require("../src/orchestrator.js");
+  assert.ok(ORCH.durationMismatchDetail(0, 5395, { episode: true }));
+  assert.equal(ORCH.durationMismatchDetail(0, 2880, { episode: true }), null);
+  assert.ok(ORCH.durationMismatchDetail(23, 5395, { episode: true }));
+  const m = read("src/main.js");
+  assert.match(m, /durationchange.*playing|wrongWorkCheck/);
+});
