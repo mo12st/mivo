@@ -1,0 +1,229 @@
+# MIVO Feature Health Registry
+
+Working-features registry required by
+`.agents/skills/mivo-engineering-guardian/SKILL.md` (Rule 6). Features
+below are discovered from the actual codebase at desktop v1.8.109
+(main `262d11b`). Update an entry when its files, behavior, coverage, or
+verified status change.
+
+**Status honesty:** `Verified` needs named evidence. Green text/wiring
+tests are weak proof; playback/UI truth is the owner's PC log/frame.
+`UNKNOWN` is not PASS.
+
+Desktop code: `mivo-desktop/src/` (vanilla JS: `main.js` UI/wiring,
+`orchestrator.js`/`playback-rules.js`/`ranking.js`/`storage.js`/
+`library-sync.js`/`similar.js`/`artwork.js`/`i18n.js` pure logic),
+`mivo-desktop/src-tauri/src/` (Rust: `lib.rs`, `downloads.rs`).
+Tests: `mivo-desktop/tests/*.test.js` (Node `--test`, 152 files at
+v1.8.109) + Rust `cargo test`, both gated by `prebuild` in CI.
+
+---
+
+## Application startup / boot
+- Files: `src/boot-guard.js`, `src/boot-theme.js`, `src/main.js`,
+  `src-tauri/src/lib.rs`, `src/catalog-snapshot.js`
+- Dependencies: localStorage settings, WebView2, snapshot catalog
+- Expected: fast first paint in saved theme, no crash loop, software
+  rendering default, welcome only on fresh install (replay in Settings)
+- Coverage: wiring tests (v-series), boot tests; no WebView2 smoke in CI
+- Risks: heavy boot network/render, Rust settings sync (crash saga —
+  never reintroduce), blur/shadows on Core 2 Duo
+- Verification: owner-PC launch + crash.log tail; CI build success
+- Status: PARTIAL — launches on owner PC through v1.8.109; no automated
+  startup smoke test (UNKNOWN in CI)
+
+## Home page and recommendations
+- Files: `src/main.js`, `src/similar.js`, `src/catalog-snapshot.js`
+- Dependencies: Cinemeta/AniList catalog, library/history state
+- Expected: hero + rails, portrait posters, honest Match (none <45% /
+  no genre / seen / listed), Continue Watching deduped
+- Coverage: wiring + similar/ranking tests
+- Risks: null-cache refresh crash (fixed v1.8.109), concurrent refresh
+  races, landscape posters, fake rankings
+- Verification: owner screenshot; tests
+- Status: PARTIAL — owner reported Home bugs 2026-12-19, fixes in
+  v1.8.109 awaiting his verdict
+
+## Search and filtering
+- Files: `src/main.js`, `src/orchestrator.js`
+- Dependencies: Cinemeta, AniList/Jikan fallback, content filter
+- Expected: fast smart search, long romaji resolves, Arabic/Egyptian
+  tolerant matching, adult filter app-wide
+- Coverage: content-filter.test.js, orchestrator tests, v-series
+- Risks: filter bypass via search/recommendations, focus loss
+- Verification: tests + owner search checks
+- Status: PARTIAL — verified cases in tests; broad owner proof pending
+
+## Anime catalog / hub
+- Files: `src/main.js`, `src/orchestrator.js`
+- Dependencies: AniList (confirmed Japanese only), Jikan, episode dates
+- Expected: anime hub rows load, current season, airing from real
+  episode dates, non-Japanese animation in Animation section
+- Coverage: v-series wiring tests
+- Risks: hub loaders missing containers (fixed v1.8.109), empty-result
+  cached for hours, retry not refetching
+- Verification: owner open of Anime section; tests
+- Status: PARTIAL — was down on owner PC 2026-12-19; v1.8.109 fix
+  awaiting his verdict
+
+## Movie / series details
+- Files: `src/main.js`, `src/artwork.js`, `src/similar.js`
+- Dependencies: catalog metadata, IMDb/MAL ratings, trailers (YouTube)
+- Expected: own banner/poster/logo, meta/genres/credits, Play plays the
+  work, trailer separate windowed YouTube, More Like This genuinely
+  similar, no fake data
+- Coverage: artwork.test.js, v-series
+- Risks: borrowing parent art for derived works, wrong-work metadata
+- Verification: owner screenshots; tests
+- Status: PARTIAL
+
+## Seasons, episodes, derived works
+- Files: `src/main.js`, `src/orchestrator.js`
+- Dependencies: Cinemeta/AniList/TVMaze episode data, episode art
+- Expected: each derived part/season is its own work (own poster,
+  trailer, description, episodes, page); season selector navigates to
+  that season's own page; episode lists complete with stills/titles
+- Coverage: season-episodes-*.test.js, season-part-name.test.js
+- Risks: wrong-part playback (JoJo Stone Ocean/Steel Ball Run cases),
+  empty episode lists, parent poster/status inheritance (fixed
+  v1.8.109), OVA single-episode empty
+- Verification: regression tests + owner page/frame checks
+- Status: PARTIAL — known wrong-part and empty-list defects being fixed
+  batch by batch; owner retest owed
+
+## Repository management / extensions
+- Files: `src/main.js`, `src-tauri/src/lib.rs`
+- Dependencies: MegaRepo repo.json, extension metadata
+- Expected: import repositories, honest compatibility classes (.cs3
+  DEX never runs on desktop), init never blocks the app
+- Coverage: plugin-domain.test.js, plugin-promotion.test.js, security
+- Risks: counting metadata-only extensions as working, SSRF via repo
+  URLs, Arabic-language extensions entering playback (excluded)
+- Verification: tests; owner Extensions screen
+- Status: PARTIAL
+
+## Source discovery (hunt)
+- Files: `src/main.js`, `src/orchestrator.js`, `src/ranking.js`,
+  `src-tauri/src/lib.rs`
+- Dependencies: foreign clean providers only (SFlix/HydraHD movies-TV;
+  Miruro/AniWatch/Anikoto/HiAnime/Reanime/AnimeGG/GogoAnime anime),
+  hunt-memory counters, series-pin
+- Expected: no Arabic playback sources at all; Anime3rb never a
+  candidate; clean beats faster dirty; per-series pinned server reused
+  for reopen/next episode
+- Coverage: ranking.test.js, server-memory.test.js, clean-fast,
+  six-rules, v-series
+- Risks: dead providers flooding hunt (slow anime open), wrong-work
+  candidates, provider table drift JS vs Rust
+- Verification: owner hunt logs (`hunt-provider`, `series-pin` lines)
+- Status: PARTIAL — Miruro proven on owner PC; movie foreign extraction
+  still failing in owner logs through v1.8.107, v1.8.109 unproven
+
+## Stream extraction
+- Files: `src-tauri/src/lib.rs`, `src/main.js`
+- Dependencies: provider pages, embed families (Vidrift etc.), per-stream
+  Origin/Referer headers, SSRF guards
+- Expected: provider → extractor → direct link into Mivo player only;
+  unextractable/Turnstile servers simply do not appear; never an embed
+  player
+- Coverage: playback.test.js, security.test.js, Rust tests in CI
+- Risks: dropped headers → CDN 403, JSON API links reaching player
+  (fixed v1.8.109), signed URLs in logs (forbidden)
+- Verification: live manifest checks from check environment + owner log
+- Status: PARTIAL — anime extraction proven; movie families partially
+  unproven on owner network
+
+## Video playback
+- Files: `src/main.js`, `src/playback-rules.js`, `src/hls.min.js`
+- Dependencies: hls.js, proxy (`mivo-stream.localhost`), bandwidth seed
+- Expected: six rules — clean picture, all subtitle tracks, ≤3s to
+  first moving frame, one calm loading screen, backdrop tied to player,
+  real clean dub only; fullscreen start; bottom-bar controls; quality
+  picker always visible
+- Coverage: six-rules.test.js, start-deadline.test.js, behavioural,
+  brand-audit, hardsub
+- Risks: TTFF 5–27s in owner logs, rebuffers on weak line, wrong
+  work/season, candidate poisoning by one verdict (fixed v1.8.109)
+- Verification: owner mid-playback frame + `ttff` log lines ONLY
+- Status: FAILING speed rule in latest owner logs; clean anime proven,
+  clean movie playback not yet proven on owner PC
+
+## Audio and subtitles
+- Files: `src/main.js`, `src/orchestrator.js`
+- Dependencies: HLS audio tracks, subtitle services, OpenSubtitles
+- Expected: every existing subtitle track listed/working; HLS dub
+  surfaced when present, server-dub hidden then (Settings toggle);
+  auto-subtitle follows chosen language; 8D audio real toggle
+- Coverage: subtitles-all.test.js, v-series; `audio-panel hlsTracks=N`
+  log line added v1.8.109
+- Risks: fake dub options, duplicate tracks, burned-in subs presented
+  as soft
+- Verification: owner audio panel screenshot + log
+- Status: PARTIAL — HLS dub praised by owner for anime; panel gaps
+  reported 2026-12-19
+
+## Watch history / Continue Watching
+- Files: `src/main.js`, `src/storage.js`, `src/library-sync.js`
+- Dependencies: localStorage, Google Drive sync
+- Expected: dedupe by title+episode, progress preserved, clear is
+  complete and sync does not resurrect
+- Coverage: library-sync.test.js, storage.test.js
+- Risks: quota-full writes (safe-write added v1.8.107), resurrection
+  via sync tombstones
+- Verification: tests + owner library checks
+- Status: PARTIAL
+
+## Favorites / library / lists
+- Files: `src/main.js`, `src/library-sync.js`
+- Dependencies: localStorage, Drive appdata sync, Google sign-in
+- Expected: My List/Watched/Not Interested/Favorite Characters real;
+  adding never refreshes/jumps; account isolation by Google `sub`
+- Coverage: library-sync.test.js, v-series
+- Risks: Drive consent missing (`drive-consent-needed` in logs),
+  cross-account leakage
+- Verification: owner sign-in + sync proof — still owed
+- Status: PARTIAL — sync success not yet proven on owner PC
+
+## Caching and offline behavior
+- Files: `src/storage.js`, `src/main.js`, `src-tauri/src/downloads.rs`
+- Dependencies: localStorage (effectively the database), candidate
+  cache, server memory (name+host only, never signed URLs)
+- Expected: safe writes with pruning of disposable caches, user data
+  never pruned, stale-while-revalidate candidates, downloads to
+  `Videos\Mivo` with pause/resume
+- Coverage: storage.test.js, server-memory.test.js
+- Risks: quota exhaustion, WebView data loss = library loss, signed
+  URLs persisted
+- Verification: tests + owner storage-full absence in logs
+- Status: PARTIAL
+
+## Settings and themes
+- Files: `src/main.js`, `src/i18n.js`, `src/ui-sounds.js`
+- Dependencies: localStorage only (never Rust settings sync)
+- Expected: 12-section Settings Center, every control real, 10 themes,
+  gem colour selectable, UI sounds toggle, welcome replay
+- Coverage: i18n.test.js, v-series
+- Risks: fake controls, settings write loss, light-theme contrast
+- Verification: owner Settings walkthrough; tests
+- Status: PARTIAL
+
+## Updates and installation
+- Files: `src/main.js`, `src-tauri/src/lib.rs`
+- Dependencies: GitHub releases/Actions artifacts, SHA-256 check
+- Expected: in-app update check, silent NSIS install (setup.exe, not
+  MSI), version bump every release, unsigned accepted temporarily,
+  signed-but-invalid rejected
+- Coverage: security.test.js (prebuild gate, allowlist), v-series
+- Risks: update hijacking welcome/player, auto-check off ignored
+  (fixed v1.8.94), code-signing certificate is an owner money decision
+- Verification: CI run + owner install of named version
+- Status: PARTIAL — builds delivered repeatedly; signing open
+
+## Android app (separate surface, same repo)
+- Files: `app/src/main/java/com/lagradost/cloudstream3/ui/mivo2/`
+- Dependencies: CloudStream plugins engine, MegaRepo bootstrap
+- Expected: Arabic-first RTL from-scratch UI matching desktop identity
+- Coverage: emulator screens workflow; frame proof required
+- Risks: claiming done from CI; restart loop (guard in staging-mivo79)
+- Verification: owner visual verdict + frame — still owed
+- Status: UNKNOWN — awaiting owner verdict on staging-mivo79
