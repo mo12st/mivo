@@ -10133,13 +10133,30 @@ function huntDubs(item, episode, opts = {}) {
     // A dub search looks where dubs live: providers in the dub's own
     // language first (measured 2026-12-18: Akwam answers "Up مدبلج" in
     // 7.0s with 24 dub-marked rows), then the rest by name fit.
+    // v1.8.99: generalize the clean HLS anime dub to every
+    // anime. Foreign anime sources carry the dub as a track on
+    // the same page (Miruro ssub+dub, Anikoto/HiAnime dub
+    // servers), so for anime they lead this pass with the plain
+    // title query — Arabic dub words never match their index,
+    // and the language sort used to bury them past the slice.
+    const animeDub = isLikelyAnime(item);
+    if (animeDub) {
+      const plain = ORCH?.huntTitleQueries
+        ? ORCH.huntTitleQueries(item.title,
+            { season: target.season, episode: episode?.episode,
+              episodeName: episode?.name || null })
+        : [item.title];
+      run.queries = [...new Set([...plain.slice(0, 2),
+        ...run.queries])];
+    }
     const dubProviders = NATIVE_PROVIDERS
       .filter((x) => allowedPlugin(x) && providerEnabled(x.internalName)
         && extState()[x.internalName] !== false)
-      .sort((a, b) => ((b.language === lang) - (a.language === lang))
+      .sort((a, b) => ((animeDub && b.animeOnly) - (animeDub && a.animeOnly))
+        || ((b.language === lang) - (a.language === lang))
         || (serverNameScore(b.name, { item, episode })
           - serverNameScore(a.name, { item, episode })))
-      .slice(0, 6);
+      .slice(0, animeDub ? 8 : 6);
     for (const prov of dubProviders) {
       if (over() || out.length >= 4) break;
       for (const q of run.queries) {
@@ -10155,6 +10172,8 @@ function huntDubs(item, episode, opts = {}) {
             ? ORCH.resultMatchScore([item.title], [r.title,
                 ORCH?.resultSlugTitle ? ORCH.resultSlugTitle(r.url) : ""],
               { year: item.year, season: target.season,
+                anime: isLikelyAnime(item),
+                episodeName: episode?.name || null,
                 episode: episode?.episode ?? null })
             : 1 })).filter((x) => x.score >= 4)
           .sort((a, b) => b.score - a.score).slice(0, 2);
@@ -10196,6 +10215,8 @@ function huntDubs(item, episode, opts = {}) {
               ? ORCH.resultMatchScore([item.title], [r.title,
                   ORCH?.resultSlugTitle ? ORCH.resultSlugTitle(r.url) : ""],
                 { year: item.year, season: target.season,
+                  anime: isLikelyAnime(item),
+                  episodeName: episode?.name || null,
                   episode: episode?.episode ?? null })
               : 1 })).filter((x) => x.score >= 4)
             .sort((a, b) => b.score - a.score).slice(0, 2);
@@ -11486,6 +11507,7 @@ async function collectCandidatesInner(item, episode, run, opts = {}) {
   const plainQueries = ORCH?.huntTitleQueries
     ? ORCH.huntTitleQueries(item.title,
         { season: huntSeasonOf(item, episode), episode: episode?.episode,
+          episodeName: episode?.name || null,
           year: item.year, altTitles })
     : [clean];
   const dubBase = coreQ || clean;
@@ -11534,7 +11556,9 @@ async function collectCandidatesInner(item, episode, run, opts = {}) {
       ORCH?.resultSlugTitle ? ORCH.resultSlugTitle(r.url) : ""].filter(Boolean);
     const score = ORCH?.resultMatchScore
       ? ORCH.resultMatchScore([item.title, ...altTitles], gotTitles,
-          { year: item.year, ...huntTargetOf(item, episode) })
+          { year: item.year, anime: isLikelyAnime(item),
+            episodeName: episode?.name || null,
+            ...huntTargetOf(item, episode) })
       : want.filter((w) => norm(r.title).includes(w)).length * 3;
     return { r, score };
   }).filter((x) => x.score >= 4).sort((a, b) => b.score - a.score);

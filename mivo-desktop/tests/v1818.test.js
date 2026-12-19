@@ -57,8 +57,8 @@ test("downloads index atomic, backed up, throttled", () => {
 });
 
 test("version is 1.8.64 everywhere", () => {
-  assert.strictEqual(JSON.parse(read("package.json")).version, "1.8.98");
-  assert.ok(read("src-tauri/Cargo.toml").includes('version = "1.8.98"'));
+  assert.strictEqual(JSON.parse(read("package.json")).version, "1.8.99");
+  assert.ok(read("src-tauri/Cargo.toml").includes('version = "1.8.99"'));
   assert.strictEqual(
-    JSON.parse(read("src-tauri/tauri.conf.json")).version, "1.8.98");
+    JSON.parse(read("src-tauri/tauri.conf.json")).version, "1.8.99");
 });

@@ -4396,13 +4396,39 @@ fn miruro_streams(html: &str, internal: &str) -> Vec<ProviderStream> {
     }
     // One candidate per CDN host per audio kind: 32 near-duplicates
     // burned six attempts on one dead host family in his log.
+    // Round-robin by audio kind (v1.8.99, his "generalize this
+    // HLS dubbing to all anime"): the page carries ssub + dub
+    // tracks together, but ssub servers listed first could fill
+    // the 8-slot cap and cut the dub off entirely, so the dub
+    // only appeared on titles with few sub servers.
+    let pool = if clean.is_empty() { hard } else { clean };
+    let mut by_audio: Vec<Vec<ProviderStream>> = Vec::new();
+    for st in pool {
+        let kind = st.audio_lang.clone().unwrap_or_default();
+        match by_audio.iter_mut().find(|g| {
+            g.first().map(|f| f.audio_lang.clone().unwrap_or_default())
+                == Some(kind.clone())
+        }) {
+            Some(g) => g.push(st),
+            None => by_audio.push(vec![st]),
+        }
+    }
     let mut out: Vec<ProviderStream> = Vec::new();
     let mut hosts = std::collections::HashSet::new();
-    for st in if clean.is_empty() { hard } else { clean } {
-        let key = format!("{}|{}", host_of(&st.url),
-            st.audio_lang.as_deref().unwrap_or("orig"));
-        if hosts.insert(key) { out.push(st); }
-        if out.len() >= 8 { break; }
+    let mut round = 0usize;
+    while out.len() < 8 {
+        let mut progressed = false;
+        for group in &by_audio {
+            if let Some(st) = group.get(round) {
+                progressed = true;
+                let key = format!("{}|{}", host_of(&st.url),
+                    st.audio_lang.as_deref().unwrap_or("orig"));
+                if hosts.insert(key) { out.push(st.clone()); }
+                if out.len() >= 8 { break; }
+            }
+        }
+        if !progressed { break; }
+        round += 1;
     }
     out
 }

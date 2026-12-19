@@ -1220,6 +1220,20 @@
     // the season in the second foreground query surfaces the
     // right season's own entry.
     if (ep != null && se != null && se > 0) push(`${core || clean} season ${se}`);
+    // Named-part seasons (v1.8.99, his JoJo S5E1 frame playing
+    // S1E1): anime sites index each part as its own named work
+    // ("JoJo's Bizarre Adventure: STONE OCEAN"), never as
+    // "season 5". The catalogue episode/season name is the
+    // identity that surfaces the right part's entry.
+    if (ep != null && se != null && se > 1 && opts.episodeName) {
+      const name = titleTokens(opts.episodeName).join(" ");
+      const q = `${core || clean} ${name}`.trim();
+      // Foreground, right behind the core query: buried in the
+      // background wave it would only run after the plain
+      // first-part entry already answered.
+      if (name && name !== clean && !out.includes(q))
+        out.splice(Math.min(1, out.length), 0, q);
+    }
     if (ep != null) {
       if (core) push(`${core} ${ep}`);
       push(`${clean} ${se ?? ""} ${ep}`.replace(/\s+/g, " ").trim());
@@ -1853,8 +1867,45 @@
           return -Infinity;
       }
     }
-    return Math.max(...wants.flatMap((want) =>
+    let best = Math.max(...wants.flatMap((want) =>
       gots.map((got) => titleMatchScore(want, got, opts))));
+    // Named-part identity (v1.8.99): hunting anime season >1 of
+    // a parent work, a result that is exactly the plain parent
+    // title names the FIRST part on per-part sites (Miruro's
+    // plain "JoJo's Bizarre Adventure" is Phantom Blood), so
+    // S5E1 played S1E1 under an S5 label. When the catalogue
+    // names the part (episode/season name), the plain entry is
+    // the wrong work and is rejected; a result carrying that
+    // name is the right part and wins outright. Without a
+    // named part, plain is only demoted — it may be an
+    // all-seasons page on other sites.
+    if (opts.anime && se != null && se > 1 && ep != null
+        && best > -Infinity) {
+      const nameToks = titleTokens(opts.episodeName || "");
+      const gotToks = gots.flatMap((g) => titleTokens(g));
+      const gotSet = new Set(gotToks);
+      const nameHit = nameToks.length >= 1
+        && nameToks.every((t) => gotSet.has(t))
+        && !wants.some((w) => nameToks.every(
+          (t) => titleTokens(w).includes(t)));
+      if (nameHit) best += 6;
+      else {
+        const plainExact = wants.some((w) => {
+          const wt = titleTokens(w);
+          return wt.length && gots.some((g) => {
+            const gt = titleTokens(g);
+            return gt.length === wt.length
+              && gt.every((t, i) => t === wt[i]);
+          });
+        });
+        const qualified = gots.some((g) =>
+          explicitSeasonOf(g) === se || seasonPartOf(g)?.part != null
+          || seasonPartOf(g)?.final);
+        if (plainExact && !qualified)
+          best = nameToks.length ? -Infinity : best - 6;
+      }
+    }
+    return best;
   }
   const bayesianRate = (ok, fail, prior = 0.5, strength = 2) =>
     ((ok || 0) + prior * strength) / ((ok || 0) + (fail || 0) + strength);
