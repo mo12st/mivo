@@ -11635,6 +11635,7 @@ async function collectCandidatesInner(item, episode, run, opts = {}) {
     const score = ORCH?.resultMatchScore
       ? ORCH.resultMatchScore([item.title, ...altTitles], gotTitles,
           { year: item.year, anime: isLikelyAnime(item),
+            movie: !episode,
             episodeName: episode?.name || null,
             ...huntTargetOf(item, episode) })
       : want.filter((w) => norm(r.title).includes(w)).length * 3;
@@ -11725,7 +11726,14 @@ async function collectCandidatesInner(item, episode, run, opts = {}) {
     })().catch(() => {}));
   };
   const seenNames = new Set();
-  const animeTitle = isLikelyAnime(item);
+  // Animation film with an IMDb identity (Spider-Man: Across the
+  // Spider-Verse, v1.8.114) is a foreign movie hunt, not an anime
+  // hunt: a slim item with no country/language read as likely
+  // anime, anime cores filled the fast lane, and SFlix/HydraHD +
+  // TMDB/IMDb embed families waited in the tail. Confirmed
+  // Japanese anime films keep the anime hunt.
+  const animeTitle = episode ? isLikelyAnime(item)
+    : isAnime(item) || (isLikelyAnime(item) && !imdbIdOf(item));
   const huntCtx = { item, episode };
   const providerFit = (x) =>
     // Audited baseline first (Wecima/FaselHD/EgyBest/Aflaam/MyCima
@@ -11735,6 +11743,7 @@ async function collectCandidatesInner(item, episode, run, opts = {}) {
     // demoted by memory instead of blocking every cold start.
     (ORCH?.sourcePriorityScore ? ORCH.sourcePriorityScore(x, animeTitle) : 0)
     + (animeTitle && x.animeOnly ? 80 : 0)
+    + (!episode && !animeTitle && x.movieOnly ? 80 : 0)
     + (x.verified ? 25 : 0)
     + (x.language === (opts.dubLang || settings.dubLang) ? 70 : 0)
     + (x.language === "ar" ? 10 : 0)

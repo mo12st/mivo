@@ -3825,10 +3825,35 @@ fn names_final_season(text: &str) -> bool {
 /// source (his Steins;Gate sheet: 187 tried, 0 streams). Follow
 /// the anchor that explicitly names the wanted episode; a wrong
 /// explicit episode/season is rejected, never guessed.
+/// Distinctive title tokens in a URL path slug. Generic routing
+/// words, numbers and opaque ids carry no identity.
+fn slug_identity_tokens(url: &str) -> Vec<String> {
+    const STOP: &[&str] = &["watch", "episode", "ep", "season", "part",
+        "anime", "series", "movie", "show", "tv", "sub", "dub",
+        "subbed", "dubbed", "english", "online", "free", "hd",
+        "the", "a", "an", "of", "and", "to", "in", "on", "for",
+        "final", "stage", "st", "nd", "rd", "th", "s", "e"];
+    let path = url.split("://").nth(1).unwrap_or(url)
+        .splitn(2, '/').nth(1).unwrap_or("");
+    let mut out: Vec<String> = Vec::new();
+    for tok in path.to_ascii_lowercase()
+        .split(|c: char| !c.is_ascii_alphanumeric()) {
+        if tok.len() < 2 || STOP.contains(&tok)
+            || tok.chars().all(|c| c.is_ascii_digit())
+            // Opaque id segment (letters+digits mashed): no identity.
+            || (tok.len() >= 6 && tok.chars().any(|c| c.is_ascii_digit())) {
+            continue;
+        }
+        if !out.iter().any(|t| t == tok) { out.push(tok.to_string()); }
+    }
+    out
+}
+
 fn episode_anchor_targets(html: &str, base: &str, season: Option<i64>, episode: i64,
     alt_episode: Option<i64>) -> Vec<String> {
     let base_host = host_of(base);
-    let mut scored: Vec<(i64, String)> = Vec::new();
+    let base_tokens = slug_identity_tokens(base);
+    let mut scored: Vec<(i64, usize, String)> = Vec::new();
     for (href, text) in anchors(html) {
         let Some(url) = absolutize(base, &href) else { continue };
         let url_host = host_of(&url);
@@ -3899,12 +3924,34 @@ fn episode_anchor_targets(html: &str, base: &str, season: Option<i64>, episode: 
         let lower_href = href.to_ascii_lowercase();
         if lower_href.contains("#sub") { score += 1; }
         if lower_href.contains("#dub") { score -= 1; }
-        if !scored.iter().any(|(_, u)| u == &clean) {
-            scored.push((score, clean));
+        // Identity overlap with the picked page's own slug
+        // (v1.8.114, his Apothecary Diaries Season 3 frame playing
+        // Reborn as a Vending Machine): a series page also carries
+        // recommended/other-work episode anchors with the same
+        // episode number, and the candidate inherited the picked
+        // page's title, so no later identity check ever saw the
+        // wrong work. Anchors sharing the page's title tokens are
+        // this work; zero-overlap anchors are other works when a
+        // matching anchor exists. Opaque-id anchors (no title
+        // tokens anywhere) keep the old behavior.
+        let overlap = slug_identity_tokens(&clean).iter()
+            .filter(|t| base_tokens.contains(t)).count();
+        if !scored.iter().any(|(_, _, u)| u == &clean) {
+            scored.push((score, overlap, clean));
         }
     }
-    scored.sort_by(|a, b| b.0.cmp(&a.0));
-    scored.into_iter().map(|(_, u)| u).take(3).collect()
+    let max_overlap = scored.iter().map(|(_, o, _)| *o).max().unwrap_or(0);
+    if max_overlap >= 2 {
+        // Keep the best identity tier (one token of slack for an
+        // abbreviated slug); a different named part sharing only
+        // the franchise tokens (Diamond is Unbreakable anchors on
+        // a Stone Ocean page) falls below it.
+        scored.retain(|(_, o, _)| *o + 1 >= max_overlap);
+    } else if max_overlap == 1 {
+        scored.retain(|(_, o, _)| *o >= 1);
+    }
+    scored.sort_by(|a, b| b.1.cmp(&a.1).then(b.0.cmp(&a.0)));
+    scored.into_iter().map(|(_, _, u)| u).take(3).collect()
 }
 
 /// ZokoAnime player pages carry their config in window.__P: base64
@@ -4117,17 +4164,30 @@ fn wrong_episode_page(url: &str, html: &str,
 /// player, through the same extractor chain.
 fn watch_anchor_targets(html: &str, base: &str) -> Vec<String> {
     let base_host = host_of(base);
-    let mut out: Vec<String> = Vec::new();
+    let base_tokens = slug_identity_tokens(base);
+    let mut scored: Vec<(usize, String)> = Vec::new();
     for (href, _text) in anchors(html) {
         let Some(url) = absolutize(base, &href) else { continue };
         if host_of(&url) != base_host { continue; }
         let clean = url.split('#').next().unwrap_or(&url).to_string();
         if !clean.contains("/watch/") { continue; }
         if clean.trim_end_matches('/').ends_with("/watch") { continue; }
-        if !out.contains(&clean) { out.push(clean); }
-        if out.len() >= 6 { break; }
+        // Same identity rule as episode anchors (v1.8.114): a
+        // title page's recommended /watch/ links are other works.
+        let overlap = slug_identity_tokens(&clean).iter()
+            .filter(|t| base_tokens.contains(t)).count();
+        if !scored.iter().any(|(_, u)| u == &clean) {
+            scored.push((overlap, clean));
+        }
     }
-    out
+    let max_overlap = scored.iter().map(|(o, _)| *o).max().unwrap_or(0);
+    if max_overlap >= 2 {
+        scored.retain(|(o, _)| *o + 1 >= max_overlap);
+    } else if max_overlap == 1 {
+        scored.retain(|(o, _)| *o >= 1);
+    }
+    scored.sort_by(|a, b| b.0.cmp(&a.0));
+    scored.into_iter().map(|(_, u)| u).take(6).collect()
 }
 
 
@@ -8721,6 +8781,28 @@ mod tests {
         assert_eq!(out.first().map(String::as_str),
             Some("https://x/grand-blue-season-1-episode-10"));
         assert!(!out.iter().any(|u| u.ends_with("/ep-10")));
+        // v1.8.114 Apothecary Diaries Season 3 frame: recommended
+        // other-work episode anchors on the picked page must not
+        // be followed; only this work's own anchor survives.
+        let rec = r#"<a href="/reborn-as-a-vending-machine-episode-3">Episode 3</a>
+            <a href="/the-apothecary-diaries-season-3-episode-3">Episode 3</a>
+            <a href="/some-other-show-episode-3">Episode 3</a>"#;
+        let out = episode_anchor_targets(rec,
+            "https://x/anime/the-apothecary-diaries-season-3",
+            Some(3), 3, None);
+        assert_eq!(out, vec![
+            "https://x/the-apothecary-diaries-season-3-episode-3"]);
+        // Opaque-id anchors with no identity anywhere still work.
+        let opaque = r#"<a href="/watch/918273-episode-3">Episode 3</a>"#;
+        assert_eq!(episode_anchor_targets(opaque,
+            "https://x/anime/the-apothecary-diaries-season-3",
+            Some(3), 3, None).len(), 1);
+        // Watch anchors: recommended other works drop the same way.
+        let watch = r#"<a href="/watch/reborn-as-a-vending-machine">w</a>
+            <a href="/watch/the-apothecary-diaries-season-3">w</a>"#;
+        assert_eq!(watch_anchor_targets(watch,
+            "https://x/title/the-apothecary-diaries-season-3"),
+            vec!["https://x/watch/the-apothecary-diaries-season-3"]);
     }
 
     #[test]

@@ -1907,15 +1907,28 @@
     // distinctive tokens, it is a different part — reject, however
     // many franchise tokens they share. Checked per want/got pair
     // so an alt title (romaji) can still legitimately match.
-    if (ep != null || opts.anime) {
+    if (ep != null || opts.anime || opts.movie) {
       const stop = new Set(["the", "a", "an", "of", "and", "season",
         "part", "stage", "episode", "final", "2nd", "3rd", "1st"]);
-      const distinctive = (t) => titleTokens(t).filter((x) => !stop.has(x));
+      const alias = { sorcerers: "philosophers", sorcerer: "philosopher",
+        one: "1", two: "2", three: "3", four: "4", five: "5" };
+      const distinctive = (t) => titleTokens(t)
+        .map((x) => alias[x] || x).filter((x) => !stop.has(x));
       const pairOk = wants.some((want) => gots.some((got) => {
         const wt = distinctive(want), gt = new Set(distinctive(got));
         const missing = wt.filter((t) => !gt.has(t));
         const extra = [...gt].filter((t) => !wt.includes(t));
         if (missing.length >= 2 && extra.length >= 2) return false;
+        // Sibling film (v1.8.114, Spider-Man: Across the
+        // Spider-Verse could-not-play frame): "Into the
+        // Spider-Verse" shares the franchise tokens and cleared
+        // the >=4 gate for Across. Missing two identity tokens
+        // while carrying its own is a different film. A regional
+        // title variant (Sorcerer's/Philosopher's Stone, one
+        // token swapped) still passes.
+        if (ep == null && opts.movie && !opts.anime
+            && wt.length >= 4 && missing.length >= 1
+            && extra.length >= 1) return false;
         // Anime film identity (v1.8.109, his Made in Abyss:
         // Mezameru Shinpi log): a subtitled film is its own work.
         // The plain franchise entry is the TV series (1480s
