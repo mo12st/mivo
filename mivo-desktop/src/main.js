@@ -1319,7 +1319,7 @@ const NATIVE_PROVIDERS = [
   // servers (vidrift page carried a direct HLS), AniWatch search
   // returns anime title pages. verified:false — no proof on his
   // PC yet.
-  { internalName: "SFlix", name: "SFlix", language: "en", verified: false, priority: 4,
+  { internalName: "SFlix", name: "SFlix", language: "en", verified: false, priority: 4, movieOnly: true,
     description: "Foreign movies and series, native desktop provider." },
   { internalName: "AniWatch", name: "AniWatch", language: "en", verified: false, animeOnly: true, animePriority: 4, priority: 90,
     description: "Foreign anime, native desktop provider." },
@@ -1327,7 +1327,7 @@ const NATIVE_PROVIDERS = [
     description: "Foreign anime, native desktop provider." },
   { internalName: "Anikoto", name: "Anikoto", language: "en", verified: false, animeOnly: true, animePriority: 3, priority: 90,
     description: "Foreign anime, native desktop provider." },
-  { internalName: "HydraHD", name: "HydraHD", language: "en", verified: false, priority: 5,
+  { internalName: "HydraHD", name: "HydraHD", language: "en", verified: false, priority: 5, movieOnly: true,
     description: "Foreign movies and series, native desktop provider." },
   { internalName: "SuperStream", name: "SuperStream", language: "en", verified: false, priority: 60,
     description: "English movies and series, native desktop provider." },
@@ -11688,6 +11688,10 @@ async function collectCandidatesInner(item, episode, run, opts = {}) {
     // Anime-only sources never waste hunt slots on live-action,
     // and live-action hunts start faster for it.
     .filter((x) => animeTitle || !x.animeOnly)
+    // Foreign movie sources repeatedly read no-results on anime
+    // episode hunts (his 20:33Z log) while taking lane slots
+    // from the anime sources that answer; anime movies keep them.
+    .filter((x) => !(animeTitle && episode && x.movieOnly))
     .filter((x) => !seenNames.has(x.name.toLowerCase()) && seenNames.add(x.name.toLowerCase()))
     .sort((a, b) => providerFit(b) - providerFit(a));
   try { if (ORCH?.planServerTiers) {

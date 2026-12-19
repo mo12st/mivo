@@ -50,7 +50,7 @@ test("one back button: top bar only, no in-page duplicates", () => {
   assert.ok(main.includes('<button class="ib" data-a="back"'));
   assert.ok(!main.includes('<div class="dtop"><button class="btn s sm" data-a="back">'));
   assert.ok(!main.includes('<button class="btn s sm" data-a="pclose">'));
-  // v1.8.101: the season page's second Back is gone too — the
+  // v1.8.102: the season page's second Back is gone too — the
   // global top-bar Back is the only one, everywhere.
   assert.ok(!main.includes('data-a="season-back"'));
 });

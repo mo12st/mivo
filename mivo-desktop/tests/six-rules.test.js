@@ -118,7 +118,7 @@ test("rule3: probe budget respects the ceiling", () => {
   assert.equal(P.probeBudgetMs(0), 1500);
   assert.equal(P.probeBudgetMs(1000), 1100);
   assert.equal(P.probeBudgetMs(2000), 100);
-  assert.equal(P.probeBudgetMs(9000), 800); // v1.8.101 recovery probe past ceiling
+  assert.equal(P.probeBudgetMs(9000), 800); // v1.8.102 recovery probe past ceiling
   assert.deepEqual(P.firstFrameVerdict(1000, 3900),
     { ms: 2900, ceilingMs: 3000, ok: true });
   assert.equal(P.firstFrameVerdict(1000, 4001).ok, false);
