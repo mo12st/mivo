@@ -35,7 +35,7 @@ const foreignInTable = [...lib.matchAll(
   .filter((m) => m[2] !== "ar").map((m) => m[1].toLowerCase());
 
 test("the Arabic list is the provider table's own language field", () => {
-  assert.equal(arabicInTable.length, 0, "v1.8.105: no Arabic provider in table");
+  assert.equal(arabicInTable.length, 0, "v1.8.106: no Arabic provider in table");
   const listed = new Set(R.ARABIC_PROVIDERS);
   for (const name of arabicInTable)
     assert.ok(listed.has(name), `${name} is language "ar" in the table but not in the Arabic list`);

@@ -1,4 +1,4 @@
-// v1.8.105 — welcome replay button in Settings (branch build).
+// v1.8.106 — welcome replay button in Settings (branch build).
 const test = require("node:test");
 const assert = require("node:assert");
 const fs = require("node:fs");
@@ -6,11 +6,11 @@ const path = require("node:path");
 const root = path.join(__dirname, "..");
 const read = (p) => fs.readFileSync(path.join(root, p), "utf8").replace(/\r\n/g, "\n");
 
-test("version is 1.8.105 everywhere", () => {
-  assert.strictEqual(JSON.parse(read("package.json")).version, "1.8.105");
-  assert.ok(read("src-tauri/Cargo.toml").includes('version = "1.8.105"'));
+test("version is 1.8.106 everywhere", () => {
+  assert.strictEqual(JSON.parse(read("package.json")).version, "1.8.106");
+  assert.ok(read("src-tauri/Cargo.toml").includes('version = "1.8.106"'));
   assert.strictEqual(
-    JSON.parse(read("src-tauri/tauri.conf.json")).version, "1.8.105");
+    JSON.parse(read("src-tauri/tauri.conf.json")).version, "1.8.106");
 });
 
 test("settings replay button shows welcome without touching data", () => {

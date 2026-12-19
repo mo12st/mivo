@@ -17,7 +17,7 @@ const sbr = { season: 7, name: "Steel Ball Run", poster: "sbr-poster",
 const ordinary = { season: 2, name: "Season 2",
   poster: "sc-poster", summary: "SC summary" }; // generic label: not derived
 
-test("derived chip navigates to its own page, ordinary switches in place", () => {
+test("every season chip navigates to its own page (watch page excepted)", () => {
   const plan = O.seasonSelectorPlan(jojo, [1, 2, 7],
     { 2: ordinary, 7: sbr }, "details");
   assert.deepEqual(plan.map((p) => p.derived), [false, false, true]);
@@ -28,7 +28,7 @@ test("derived chip navigates to its own page, ordinary switches in place", () =>
   // First season is the original work, not a derived page.
   assert.equal(O.seasonSelectorPlan(jojo, [7], { 7: sbr }, "details")[0].derived, false);
   // Wiring: derived chip uses the season-page action with its name.
-  assert.ok(main.includes('data-a="${derived ? "season-page" : "season"}"'));
+  assert.ok(main.includes('data-a="${view === "watch" ? "season" : "season-page"}"'));
   assert.ok(main.includes("seasonSelectorPlan(item, seasons, metaBySeason, view)"));
 });
 

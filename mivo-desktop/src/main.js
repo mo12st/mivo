@@ -5882,7 +5882,7 @@ function seasonSelectorHtml(item, seasons, selected) {
       ? `${name} · ${t("season")(x)} · ${t("episodesCount")(count)} · ${t("openSeason")}`
       : `${t("season")(x)} · ${t("episodesCount")(count)}`;
     const text = derived && name ? `${t("season")(x)} · ${name}` : t("season")(x);
-    return `<button class="chip ${x === selected ? "on" : ""}${derived ? " derived" : ""}" data-a="${derived ? "season-page" : "season"}" data-k="${x}" title="${esc(label)}" aria-label="${esc(label)}" aria-pressed="${x === selected}">${esc(text)}</button>`;
+    return `<button class="chip ${x === selected ? "on" : ""}${derived ? " derived" : ""}" data-a="${view === "watch" ? "season" : "season-page"}" data-k="${x}" title="${esc(label)}" aria-label="${esc(label)}" aria-pressed="${x === selected}">${esc(text)}</button>`;
   }).join("");
   // Arrows flank the row so later seasons (9+) are reachable even
   // though the scrollbar is hidden; revealSeasonSelector hides an
@@ -6055,6 +6055,7 @@ function vSeasonPage() {
       <button class="btn g sm" data-a="season-page" data-k="${seasons[idx - 1]}" ${idx <= 0 ? "disabled" : ""}><span class="flip">${ic("chevL")}</span>${t("prevSeason")}</button>
       <button class="btn g sm" data-a="season-page" data-k="${seasons[idx + 1]}" ${idx >= seasons.length - 1 ? "disabled" : ""}>${t("nextSeason")}<span class="flip">${ic("chevR")}</span></button>
       <button class="btn g sm" data-a="epsort">${ic("rows")}${epDesc ? t("newestFirst") : t("oldestFirst")}</button></span></h3>
+      ${seasonSelectorHtml(item, seasons, season)}
       <div id="episodes">${episodesHtml(item, season)}</div></div>
     ${isLikelyAnime(item) ? `<div class="sec" id="sec-tr"><h3>${t("trailersExtras")}</h3>
       <div class="car"><span class="src-note" id="themes-loading">${t("loadingThemes")}</span></div></div>` : ""}

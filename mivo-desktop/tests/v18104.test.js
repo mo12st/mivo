@@ -1,4 +1,4 @@
-// v1.8.105: storage-full recovery + SFlix/HydraHD TMDB fallback
+// v1.8.106: storage-full recovery + SFlix/HydraHD TMDB fallback
 // (his log: settings write failed repeatedly; foreign pages
 // fetched but no-links on his PC while check env extracted).
 const test = require("node:test");
@@ -49,9 +49,9 @@ test("sflix/hydra TMDB fallback constructs Vidrift on page variants", () => {
   assert.ok(read("src/main.js").includes("storage prune recovered"));
 });
 
-test("version is 1.8.105 everywhere", () => {
-  assert.strictEqual(JSON.parse(read("package.json")).version, "1.8.105");
-  assert.ok(read("src-tauri/Cargo.toml").includes('version = "1.8.105"'));
+test("version is 1.8.106 everywhere", () => {
+  assert.strictEqual(JSON.parse(read("package.json")).version, "1.8.106");
+  assert.ok(read("src-tauri/Cargo.toml").includes('version = "1.8.106"'));
 });
 
 test("Steel Ball Run S1E1: Diamond is Unbreakable rejected, SBR wins", () => {
@@ -67,4 +67,12 @@ test("Steel Ball Run S1E1: Diamond is Unbreakable rejected, SBR wins", () => {
     ["JoJo's Bizarre Adventure"],
     { season: 5, episode: 1, anime: true, episodeName: "Stone Ocean" }),
     -Infinity);
+});
+
+test("season selector navigates to each season own page", () => {
+  const main = read("src/main.js");
+  assert.ok(main.includes('"season-page"}" data-k="${x}"'));
+  assert.ok(!main.includes('derived ? "season-page" : "season"'));
+  assert.ok(main.includes("seasonSelectorHtml(item, seasons, season)"));
+  assert.ok(main.includes("Own trailer only"));
 });

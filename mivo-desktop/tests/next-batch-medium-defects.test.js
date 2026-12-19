@@ -1,4 +1,4 @@
-// Next batch after v1.8.105 — the three medium defects the
+// Next batch after v1.8.106 — the three medium defects the
 // self-audit left open, pinned behaviorally:
 //  1. candidate-cache race: a hunt tail republishing its local
 //     list resurrected judged-invalid candidates, dropped dub

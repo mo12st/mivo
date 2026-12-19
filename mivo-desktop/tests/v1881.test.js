@@ -54,7 +54,7 @@ test("a terminal work is decided once, not once per re-entry", () => {
   const i = main.indexOf("if (terminalWorks.has(offerKey)");
   assert.ok(i > 0, "the terminal branch does not consult the per-work set");
   const fn = main.slice(i - 300, i + 600);
-  // v1.8.105: the memo is playCtx.terminalLogged; terminalWorks is
+  // v1.8.106: the memo is playCtx.terminalLogged; terminalWorks is
   // added only inside recordTerminalFailure, or its own gate
   // swallowed the failure screen entirely.
   assert.ok(fn.includes("playCtx.terminalLogged = true;"), fn);
