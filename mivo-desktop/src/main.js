@@ -306,7 +306,8 @@ function anilistItem(m) {
   if (!m?.id || !title) return null;
   const isMovie = m.format === "MOVIE";
   const nextEp = m.nextAiringEpisode?.episode || null;
-  const epCount = m.episodes || (nextEp > 1 ? nextEp - 1 : 0);
+  const epCount = m.episodes || (nextEp > 1 ? nextEp - 1
+    : ["OVA", "SPECIAL", "TV_SHORT", "MUSIC"].includes(m.format) ? 1 : 0);
   const adult = m.isAdult === true
     || [...(m.genres || []), ...(m.tags || []).map((x) => x?.name)]
       .some((g) => /^(adult|porn|pornographic|hentai|nsfw|xxx)$/i.test(String(g || "").trim()));
@@ -1623,6 +1624,22 @@ const EMBED_SERVERS = [
   { id: "srv-4", n: 4, priority: 4,
     movie: (id) => `https://multiembed.mov/?video_id=${id}&tmdb=0`,
     tv: (id, se, ep) => `https://multiembed.mov/?video_id=${id}&tmdb=0&s=${se}&e=${ep}` },
+  // v1.8.108, his "all the movie servers are down": more foreign
+  // IMDb-keyed embed families so one dead family never empties
+  // the movie hunt. Extraction only, same as above; a family
+  // that resolves nothing contributes no candidate.
+  { id: "srv-5", n: 5, priority: 2,
+    movie: (id) => `https://embed.vidsrc.pk/movies/${id}`,
+    tv: (id, se, ep) => `https://embed.vidsrc.pk/tv/${id}/${se}/${ep}` },
+  { id: "srv-6", n: 6, priority: 3,
+    movie: (id) => `https://vidsrc.xyz/embed/movie/${id}`,
+    tv: (id, se, ep) => `https://vidsrc.xyz/embed/tv/${id}/${se}/${ep}` },
+  { id: "srv-7", n: 7, priority: 3,
+    movie: (id) => `https://vidsrc.cc/v2/embed/movie/${id}`,
+    tv: (id, se, ep) => `https://vidsrc.cc/v2/embed/tv/${id}/${se}/${ep}` },
+  { id: "srv-8", n: 8, priority: 4,
+    movie: (id) => `https://player.smashy.stream/movie/${id}`,
+    tv: (id, se, ep) => `https://player.smashy.stream/tv/${id}?s=${se}&e=${ep}` },
 ];
 const embedUrl = (srv, item, episode) => { const id = imdbIdOf(item) || item.id;
   return episode ? srv.tv(id, episode.season, episode.episode) : srv.movie(id); };
@@ -3547,18 +3564,20 @@ const ANIME_EP_ITEMS = new Map();
 const epDate = (e) => { const d = Date.parse(e?.released || ""); return isFinite(d) ? d : null; };
 async function loadAnimeRows() {
   const box = $("#anime-rows");
-  // v1.8.72: a hub present without this box left box null and the paint
-  // threw "Cannot set properties of null (setting 'innerHTML')".
-  if (!box || D.cat !== "anime" || D.q.trim()) return;
-  if (animeRowsCache) { paintAnimeRows(box, animeRowsCache); return; }
+  // v1.8.108: the anime HUB has no #anime-rows box, and this early
+  // return meant the loaders never fetched at all on the hub — the
+  // whole anime section sat empty ("قسم الانمي واقع"). Hub paints
+  // through animePaintWhere/repaintAnimeHub instead.
+  if ((!box && !animeHubOn()) || D.cat !== "anime" || D.q.trim()) return;
+  if (animeRowsCache) { animePaintWhere(box, (b) => paintAnimeRows(b, animeRowsCache)); return; }
   const cached = store("mivo-anime-rows", null);
   if (cached?.at && Date.now() - cached.at < 6 * 3600000 && cached.rows) {
     animeRowsCache = cached.rows;
     cached.rows.items?.forEach((i) => ANIME_EP_ITEMS.set(normHistId(i.id), i));
-    paintAnimeRows(box, animeRowsCache);
+    animePaintWhere(box, (b) => paintAnimeRows(b, animeRowsCache));
     return;
   }
-  if (!invoke || animeRowsLoading) return;
+  if (animeRowsLoading) return;
   animeRowsLoading = true;
   if (box) box.innerHTML = `<div class="rh"><h2>${t("currentlyAiring")}</h2></div>
     <div class="skrow">${'<div class="sk skc"></div>'.repeat(6)}</div>`;
@@ -3611,12 +3630,16 @@ async function loadAnimeRows() {
     fresh.sort((a, b) => b.ep.at - a.ep.at);
     const rows = { airing: airing.slice(0, 20), fresh: fresh.slice(0, 24),
       items: [...ANIME_EP_ITEMS.values()] };
-    animeRowsCache = rows;
-    try { localStorage.setItem("mivo-anime-rows",
-      JSON.stringify({ at: Date.now(), rows })); } catch { /* quota */ }
+    // Never cache an empty result for 6h: one bad network minute
+    // used to pin the section empty until the cache expired.
+    if (rows.airing.length || rows.fresh.length) {
+      animeRowsCache = rows;
+      try { localStorage.setItem("mivo-anime-rows",
+        JSON.stringify({ at: Date.now(), rows })); } catch { /* quota */ }
+    }
     if (D.cat === "anime" && !D.q.trim())
       animePaintWhere($("#anime-rows"), (b) => paintAnimeRows(b, rows));
-  } catch { if (box) box.innerHTML = ""; }
+  } catch { if (box) box.innerHTML = ""; else repaintAnimeHub(); }
   finally { animeRowsLoading = false; }
 }
 // ---------- Anime: Seasonal browser (season + year) ----------
@@ -3708,8 +3731,7 @@ async function fetchSeasonPage(sel, page) {
 }
 async function loadSeasonalAnime(more = false) {
   const box = $("#anime-seasonal");
-  // v1.8.72: same null box as the rows loader above.
-  if (!box || D.cat !== "anime" || D.q.trim()) return;
+  if ((!box && !animeHubOn()) || D.cat !== "anime" || D.q.trim()) return;
   const sel = { ...animeSeasonSel }, key = seasonKeyOf(sel);
   if (animeSeasonState.key !== key) {
     Object.assign(animeSeasonState, { key, items: [], page: 0, total: 0,
@@ -3935,7 +3957,6 @@ async function loadHomeTrendingAnime() {
     cached.rails.trending.forEach((i) => mergeItems([i]));
     paint(cached.rails.trending); return;
   }
-  if (!invoke) return;
   try {
     const data = await anilistRaw(
       `query { trending: Page(perPage: 18) { media(type: ANIME, isAdult: false, sort: TRENDING_DESC) { ${ANILIST_FIELDS} } } }`,
@@ -3955,14 +3976,13 @@ async function loadHomeTrendingAnime() {
 }
 async function loadAnimeDiscovery() {
   const box = $("#anime-discovery");
-  // v1.8.72: same null box as the rows loader above.
-  if (!box || D.cat !== "anime" || D.q.trim()) return;
-  if (animeDiscCache) { paintAnimeDiscovery(box, animeDiscCache); return; }
+  if ((!box && !animeHubOn()) || D.cat !== "anime" || D.q.trim()) return;
+  if (animeDiscCache) { animePaintWhere(box, (b) => paintAnimeDiscovery(b, animeDiscCache)); return; }
   const cached = store("mivo-anime-discovery", null);
   if (cached?.at && Date.now() - cached.at < 6 * 3600000 && cached.rails) {
     animeDiscCache = cached.rails;
     Object.values(cached.rails).flat().forEach((i) => mergeItems([i]));
-    paintAnimeDiscovery(box, animeDiscCache); return;
+    animePaintWhere(box, (b) => paintAnimeDiscovery(b, animeDiscCache)); return;
   }
   if (animeDiscLoading) return;
   animeDiscLoading = true;
@@ -4219,7 +4239,7 @@ function animeHubInner() {
     + animeRail(t("animeUpcoming"), "", fresh(disc.upcoming));
   if (!season.length && !body) return animeHubBar()
     + `<div class="hub-empty">${Empty("spark", t("seasonEmpty"), t("animeLoadFail"),
-      `<button class="btn p sm" data-a="home-retry">${ic("refresh")}${t("retry")}</button>`)}</div>`;
+      `<button class="btn p sm" data-a="anime-retry">${ic("refresh")}${t("retry")}</button>`)}</div>`;
   return animeHubHero(season) + animeHubBar() + body;
 }
 function vAnimeHome() {
@@ -4658,7 +4678,7 @@ async function loadEpisodeArt(item = currentItem) {
       catch { /* quota: session merge still applies */ }
     }
   }
-  if (!rows?.length) return;
+  if (!rows?.length) { episodeArtTried.delete(key); return; }
   const merged = ORCH.mergeEpisodeMetadata(item.episodes, rows, item);
   if (!merged.changed) return;
   item.episodes = merged.episodes;
@@ -6338,6 +6358,12 @@ async function vDetails(id, mediaType, gen = null) {
       // have from the catalog/search copy.
       for (const f of ["poster_url", "backdrop_url", "logo_url"])
         if (!item[f]) item[f] = prev?.[f] || null;
+      // Episode reading: a details payload with no episodes must
+      // not erase the list we already have (AniList synthetic rows
+      // vanished when get_details answered empty).
+      if (!item.episodes?.length && prev?.episodes?.length)
+        item.episodes = prev.episodes;
+      if (!item.overview && prev?.overview) item.overview = prev.overview;
     } catch { /* cached */ }
   }
   if (stale()) return ""; // a newer navigation owns the page
@@ -11148,13 +11174,31 @@ const LAST_RESORT_OFFER_WINDOW_MS = 5000;
 // play attempt-chain. Re-entering playCandidate with a rebuilt ctx must
 // not re-decide it, re-log it, or restart a hunt for it.
 const terminalWorks = new Set();
-const rejectedProviders = new Map(); // workKey -> Set(providerKey)
+const rejectedProviders = new Map(); // workKey -> Set(providerKey|id:identity)
 const rejectedFor = (key) => rejectedProviders.get(key) || null;
-function markProviderRejected(item, episode, cand) {
+// v1.8.108: a verdict about ONE stream is not a verdict about
+// its provider. His Made in Abyss log: one Miruro candidate
+// measured 1480s (a TV episode) for the 71-minute film, the
+// wrong-work stamp rejected the whole provider, and the other
+// 13 Miruro candidates were play-skip probe-rejected without
+// ever being judged — any correct film copy among them died
+// with the wrong one. Stream-scoped categories reject only
+// that stream identity; provider-wide rejection stays for
+// host/token failures (expired-url stamps its host family in
+// markCandidateFailed).
+const STREAM_SCOPED_REJECTIONS = new Set(["wrong-work", "trailer",
+  "invalid-response", "html-response", "unsupported-format",
+  "unsupported-manifest", "unsupported-container",
+  "unsupported-codec"]);
+function markProviderRejected(item, episode, cand, category) {
   if (!cand) return;
   const key = workKey(item, episode);
   const set = rejectedProviders.get(key) || new Set();
-  set.add(providerKeyOf(cand));
+  const identity = ORCH?.sourceIdentity ? ORCH.sourceIdentity(cand) : "";
+  if (STREAM_SCOPED_REJECTIONS.has(category) && identity)
+    set.add(`id:${identity}`);
+  else
+    set.add(providerKeyOf(cand));
   rejectedProviders.set(key, set);
 }
 // v1.8.60: which providers have already been given their one
@@ -11180,7 +11224,10 @@ const lastResortOfferedFor = (key) => {
 const providerRejected = (cand) => {
   if (!cand || !playCtx) return false;
   const set = rejectedFor(workKey(playCtx.item, playCtx.episode));
-  return !!set && set.has(providerKeyOf(cand));
+  if (!set) return false;
+  if (set.has(providerKeyOf(cand))) return true;
+  const identity = ORCH?.sourceIdentity ? ORCH.sourceIdentity(cand) : "";
+  return !!identity && set.has(`id:${identity}`);
 };
 const noteProviderTried = (cand) => {
   if (!playCtx || !cand) return;
@@ -11331,7 +11378,7 @@ async function validatePrepared(item, episode) {
         + ` ep=${prep.identity.season ?? "-"}x${prep.identity.episode ?? "-"}`);
     } else if (verdict.state === "invalid") {
       markCandidateFailed(cand, verdict.category);
-      if (playCtx) markProviderRejected(playCtx.item, playCtx.episode, cand);
+      if (playCtx) markProviderRejected(playCtx.item, playCtx.episode, cand, verdict.category);
       logEvent(`prep-invalid provider=${cand.source || cand.label || "?"}`
         + ` category=${verdict.category}`
         + ` attempt=${prep.attempted.size}/3`
@@ -11534,7 +11581,7 @@ async function collectCandidatesInner(item, episode, run, opts = {}) {
     ? ORCH.huntTitleQueries(item.title,
         { season: huntSeasonOf(item, episode), episode: episode?.episode,
           episodeName: episode?.name || null,
-          year: item.year, altTitles })
+          year: item.year, altTitles, anime: isLikelyAnime(item) })
     : [clean];
   const dubBase = coreQ || clean;
   const dubQueries = [
@@ -13497,7 +13544,7 @@ function playCandidate(idx, extra = {}) {
           expectedRuntimeFor(ctx.item, ctx.episode));
         if (verdict.state === "invalid") {
           markCandidateFailed(gateCand, verdict.category);
-          markProviderRejected(ctx.item, ctx.episode, gateCand);
+          markProviderRejected(ctx.item, ctx.episode, gateCand, verdict.category);
           // v1.8.71: THE RUNAWAY. His log re-offered Pencurimovie's
           // last-resort turn ~18 times between 01:39:04 and 01:42:01:
           // offer, probe-reject invalid-response attempt-spent=0,
@@ -13688,7 +13735,7 @@ function failNext(opts, reason = "unknown") {
         // for this work too (gate path already did; diagnostic
         // path let a sibling candidate be re-offered).
         if (playCtx && ORCH?.isNonTransientFailure?.(real))
-          markProviderRejected(playCtx.item, playCtx.episode, cand);
+          markProviderRejected(playCtx.item, playCtx.episode, cand, real);
         try { r.body?.cancel(); } catch { /* probe done */ }
       }).catch(() => logEvent(
         `stream-probe provider=${cand.source || cand.label || "?"}`
@@ -13703,7 +13750,7 @@ function failNext(opts, reason = "unknown") {
       if (["wrong-work", "invalid-response", "html-response",
           "unsupported-manifest", "unsupported-container",
           "unsupported-codec"].includes(category)
-          && playCtx) markProviderRejected(playCtx.item, playCtx.episode, dead);
+          && playCtx) markProviderRejected(playCtx.item, playCtx.episode, dead, category);
     }
   }
   if (playCtx?.session) {
@@ -16767,6 +16814,9 @@ document.addEventListener("click", async (e) => {
     "welcome-guest": () => { settings.onboarded = true; saveSettings(); closeModal(); },
     "welcome-replay": () => showWelcome(),
     "home-retry": () => { homeFailedRails = 0; render(); refreshHome(); },
+    "anime-retry": () => { animeRowsCache = null; animeDiscCache = null;
+      animeSeasonState.items = []; animeSeasonState.page = 0;
+      render(); loadAnimeDiscovery(); loadSeasonalAnime(); loadAnimeRows(); },
     "works-retry": () => { if (!worksCtx) return;
       worksCtx.items = null; worksCtx.failed = false; worksCtx.alternatives = [];
       render(); loadWorks(); },
@@ -17899,8 +17949,18 @@ const slimHomeCache = (h) => ({ rails: (h?.rails || []).slice(0, 4).map((r) => (
     genres: (i.genres || []).slice(0, 8), runtime: i.runtime,
     country: i.country || null, language: i.language || null })),
 })) });
+let refreshHomeInflight = null;
 async function refreshHome() {
+  if (refreshHomeInflight) return refreshHomeInflight;
+  refreshHomeInflight = refreshHomeInner()
+    .finally(() => { refreshHomeInflight = null; });
+  return refreshHomeInflight;
+}
+async function refreshHomeInner() {
   networkAllowed = true; phaseLog("network refresh start"); setupLazyRails();
+  // No cache/snapshot yet: home is null and the rail callback used
+  // to throw on home.rails, killing the whole refresh (Home down).
+  if (!home?.rails) home = { rails: [] };
   try {
     const fresh = await catalogHome(async (rail) => {
       const i = home.rails.findIndex((r) => r.title === rail.title);

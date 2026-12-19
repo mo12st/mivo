@@ -137,7 +137,7 @@ test("the hub guard no longer lets a null box through", () => {
   for (const id of ["anime-rows", "anime-seasonal", "anime-discovery"]) {
     const i = main.indexOf(`const box = $("#${id}");`);
     assert.ok(i > 0, `${id} loader missing`);
-    const guard = main.slice(i, i + 200);
-    assert.match(guard, /if \(!box \|\|/, `${id} can still paint a null box`);
+    const guard = main.slice(i, i + 600);
+    assert.match(guard, /if \(\(!box && !animeHubOn\(\)\) \|\|/, `${id} hub guard`);
   }
 });

@@ -2520,6 +2520,24 @@ fn decode_layers(html: &str) -> Vec<String> {
     layers
 }
 
+/// API/JSON endpoints are extraction inputs, never playable
+/// streams (v1.8.108, his AniWatch/Anikage log: a candidate
+/// reached the player and answered 206 application/json).
+/// Player configs name such endpoints in file/src/stream keys
+/// with a token= query, which the miner classified direct.
+/// Routing them as embeds sends them through the extractor
+/// chain, which fetches the JSON and mines the real stream.
+fn looks_like_api_endpoint(url: &str) -> bool {
+    let path = url.split(['?', '#']).next().unwrap_or(url)
+        .to_ascii_lowercase();
+    if path.contains(".m3u8") || path.contains(".mp4")
+        || path.contains(".webm") {
+        return false;
+    }
+    path.ends_with(".json") || path.contains("/api/")
+        || path.contains("/ajax/") || path.ends_with("/api")
+}
+
 fn extract_streams(html: &str, base: &str, internal: &str) -> Vec<ProviderStream> {
     let mut out: Vec<ProviderStream> = Vec::new();
     let mut seen = std::collections::HashSet::new();
@@ -2528,6 +2546,9 @@ fn extract_streams(html: &str, base: &str, internal: &str) -> Vec<ProviderStream
             if is_ad_url(&url) {
                 return;
             }
+            let kind = if kind == "direct" && looks_like_api_endpoint(&url) {
+                "embed"
+            } else { kind };
             if seen.insert(url.clone()) {
                 out.push(ProviderStream {
                     provider: internal.to_string(),
@@ -4215,6 +4236,50 @@ async fn anikoto_embeds(html: &str, page_url: &str,
     out
 }
 
+/// TMDB id recovery from any page shape (v1.8.108, his movie
+/// servers all down: SFlix/HydraHD pages on his network carry
+/// neither the Servers object nor mov_0.php in the probed
+/// shape, so both read no-links while the id sat elsewhere in
+/// the HTML). Quoted or numeric, data-attr or JSON key.
+fn tmdb_id_in_page(html: &str) -> Option<String> {
+    for key in ["tmdb_id", "tmdbId", "tmdb"] {
+        if let Some(v) = json_string_value(html, key) {
+            if v.len() >= 2 && v.chars().all(|c| c.is_ascii_digit()) {
+                return Some(v);
+            }
+        }
+        // Numeric JSON value: "tmdb_id": 671
+        let needle = format!("\"{key}\":");
+        if let Some(at) = html.find(&needle) {
+            let rest = html[at + needle.len()..].trim_start();
+            let digits: String = rest.chars()
+                .take_while(|c| c.is_ascii_digit()).collect();
+            if digits.len() >= 2 { return Some(digits); }
+        }
+    }
+    for attr in ["data-tmdb-id", "data-tmdb", "data-id"] {
+        if let Some(at) = html.find(attr) {
+            let seg = &html[at..(at + 80).min(html.len())];
+            if let Some(v) = attr_of(seg, attr) {
+                if v.len() >= 2 && v.chars().all(|c| c.is_ascii_digit()) {
+                    return Some(v);
+                }
+            }
+        }
+    }
+    None
+}
+
+fn vidrift_embed(tmdb: &str, season: Option<i64>,
+    episode: Option<i64>) -> String {
+    match episode {
+        Some(ep) => format!(
+            "https://embed.vidrift.net/embed/tv/{tmdb}/{}/{ep}",
+            season.unwrap_or(1)),
+        None => format!("https://embed.vidrift.net/embed/movie/{tmdb}"),
+    }
+}
+
 /// HydraHD (foreign movies/TV, probed 2026-12-19): watch HTML
 /// inlines $.get('/ajax/mov_0.php', {"i":imdb,"t":tmdb}); the
 /// ajax answer carries data-link server buttons.
@@ -4225,7 +4290,11 @@ async fn hydra_embeds(html: &str, page_url: &str, internal: &str,
         return Vec::new();
     }
     let Some(at) = html.find("mov_0.php") else {
-        return Vec::new();
+        // Page variant without the ajax call: the TMDB id alone
+        // still constructs the proven Vidrift embed.
+        return tmdb_id_in_page(html)
+            .map(|t| vec![vidrift_embed(&t, season, episode)])
+            .unwrap_or_default();
     };
     let mut seg_end = (at + 300).min(html.len());
     while seg_end > at && !html.is_char_boundary(seg_end) {
@@ -4245,7 +4314,7 @@ async fn hydra_embeds(html: &str, page_url: &str, internal: &str,
         // Fallback: TMDB id anywhere in the page still constructs
         // the proven Vidrift embed (his PC: pages, no-links).
         if key == "t" {
-            return json_string_value(html, "tmdb_id")
+            return tmdb_id_in_page(html)
                 .or_else(|| json_string_value(html, "t"));
         }
         if key == "i" { return Some(String::new()); }
@@ -4429,7 +4498,8 @@ fn sflix_embeds(html: &str, page_url: &str,
         .or_else(|| html.find("Servers={"))
         .or_else(|| html.find("Servers ="))
         .or_else(|| html.find("\"tmdb_id\""))
-        .or_else(|| html.find("tmdb_id")) else {
+        .or_else(|| html.find("tmdb_id"))
+        .or_else(|| html.find("data-tmdb")) else {
         return Vec::new();
     };
     let seg = &html[at..(at + 2500).min(html.len())];
@@ -4442,8 +4512,7 @@ fn sflix_embeds(html: &str, page_url: &str,
     // line (his log: SFlix pages=1 streams=0 at linksMs 8.7s —
     // the answer landed after the JS deadline and was dropped).
     let tmdb_found = json_string_value(seg, "id")
-        .or_else(|| json_string_value(html, "tmdb_id"))
-        .or_else(|| json_string_value(html, "tmdbId"));
+        .or_else(|| tmdb_id_in_page(html));
     if let Some(tmdb) = tmdb_found {
         if !tmdb.is_empty()
             && tmdb.chars().all(|c| c.is_ascii_digit()) {
@@ -8232,6 +8301,18 @@ mod tests {
         let urls: Vec<&str> = out.iter().map(|x| x.url.as_str()).collect();
         assert!(urls.contains(&"https://vidsrc.buzz/embed/movie/98"), "{urls:?}");
         assert!(urls.contains(&"https://videm.buzz/embed/movie/98"), "{urls:?}");
+    }
+
+    #[test]
+    fn api_endpoint_is_embed_and_tmdb_recovery() {
+        // AniWatch/Anikage JSON answer must route to extraction.
+        let html = r#"<script>var c={"file":"https://anikage.example/api/stream?token=abc"};</script>"#;
+        let out = extract_streams(html, "https://aniwatch.cx/watch/x", "srv");
+        assert!(out.iter().all(|x| x.kind == "embed"), "{out:?}");
+        assert_eq!(tmdb_id_in_page(r#"{"tmdb_id": 671}"#).as_deref(), Some("671"));
+        assert_eq!(tmdb_id_in_page(r#"<div data-tmdb="603"></div>"#).as_deref(), Some("603"));
+        assert_eq!(vidrift_embed("671", None, None),
+            "https://embed.vidrift.net/embed/movie/671");
     }
 
     #[test]

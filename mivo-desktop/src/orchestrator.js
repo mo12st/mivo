@@ -1211,8 +1211,21 @@
     const out = [];
     const push = (q) => { q = String(q || "").trim();
       if (q && !out.includes(q)) out.push(q); };
-    if (core) push(core);
-    push(clean);
+    // Anime film (v1.8.108): the subtitle IS the identity, so
+    // the full title and alt titles go foreground and the plain
+    // franchise core only enriches behind them. Core-first
+    // surfaced the TV series entry and a sibling compilation
+    // film for Made in Abyss: Mezameru Shinpi in his log.
+    const animeFilm = ep == null && opts.anime && core;
+    if (animeFilm) {
+      push(clean);
+      for (const alt of opts.altTitles || [])
+        push(titleTokens(alt).join(" "));
+      push(core);
+    } else {
+      if (core) push(core);
+      push(clean);
+    }
     // Season-qualified query (v1.8.8): plain title search returns
     // the NEWEST season's entry first on anime sites, so asking
     // for S1E10 opened the season-3 page and played its episode
@@ -1883,7 +1896,7 @@
     // distinctive tokens, it is a different part — reject, however
     // many franchise tokens they share. Checked per want/got pair
     // so an alt title (romaji) can still legitimately match.
-    if (ep != null) {
+    if (ep != null || opts.anime) {
       const stop = new Set(["the", "a", "an", "of", "and", "season",
         "part", "stage", "episode", "final", "2nd", "3rd", "1st"]);
       const distinctive = (t) => titleTokens(t).filter((x) => !stop.has(x));
@@ -1891,7 +1904,32 @@
         const wt = distinctive(want), gt = new Set(distinctive(got));
         const missing = wt.filter((t) => !gt.has(t));
         const extra = [...gt].filter((t) => !wt.includes(t));
-        return !(missing.length >= 2 && extra.length >= 2);
+        if (missing.length >= 2 && extra.length >= 2) return false;
+        // Anime film identity (v1.8.108, his Made in Abyss:
+        // Mezameru Shinpi log): a subtitled film is its own work.
+        // The plain franchise entry is the TV series (1480s
+        // episode served for the 71-minute film) and a sibling
+        // film is a compilation/other part (6294s Dawn of the
+        // Deep Soul) — both passed the episode-only gate above
+        // because a film hunt has no episode number. A result
+        // carrying none of the subtitle tokens is a different
+        // work, however many franchise tokens it shares. The
+        // film may simply not be streaming yet; honest failure
+        // beats the wrong work under the right name.
+        if (ep == null && opts.anime) {
+          const core = coreTitle(want);
+          const coreToks = new Set(distinctive(core));
+          const subtitle = wt.filter((t) => !coreToks.has(t));
+          if (core && subtitle.length >= 2
+              && !subtitle.some((t) => gt.has(t))) return false;
+          // No colon to split on: a long wanted title whose
+          // result is only its franchise prefix (missing >=2
+          // distinctive tokens, nothing extra) is the plain
+          // series entry, not this film.
+          if (!core && wt.length >= 5 && missing.length >= 2
+              && extra.length === 0) return false;
+        }
+        return true;
       }));
       if (!pairOk) return -Infinity;
     }

@@ -43,12 +43,12 @@ test("a provider already tried is skipped in favour of an untried one", () => {
 
 // ---------- a probe verdict is final for the session ----------
 test("a probe-rejected provider is never re-entered", () => {
-  assert.match(main, /const rejectedProviders = new Map\(\); \/\/ workKey -> Set\(providerKey\)/);
-  assert.match(main, /function markProviderRejected\(item, episode, cand\)/);
+  assert.match(main, /const rejectedProviders = new Map\(\); \/\/ workKey -> Set\(providerKey\|id:identity\)/);
+  assert.match(main, /function markProviderRejected\(item, episode, cand, category\)/);
   assert.match(main, /logEvent\(`play-skip provider=\$\{provKey\} reason=probe-rejected/);
   // Fed from both places that reach a verdict.
-  assert.match(main, /markProviderRejected\(ctx\.item, ctx\.episode, gateCand\);/);
-  assert.match(main, /if \(playCtx\) markProviderRejected\(playCtx\.item, playCtx\.episode, cand\);/);
+  assert.match(main, /markProviderRejected\(ctx\.item, ctx\.episode, gateCand, verdict\.category\);/);
+  assert.match(main, /if \(playCtx\) markProviderRejected\(playCtx\.item, playCtx\.episode, cand, verdict\.category\);/);
 });
 
 test("a non-media answer never becomes a stream attempt", () => {

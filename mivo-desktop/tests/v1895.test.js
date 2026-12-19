@@ -11,10 +11,10 @@ const lib = read("src-tauri/src/lib.rs");
 const P = require("../src/playback-rules.js");
 const O = require("../src/orchestrator.js");
 
-test("version is 1.8.107 everywhere it lives", () => {
-  assert.equal(JSON.parse(read("package.json")).version, "1.8.107");
-  assert.match(read("src-tauri/tauri.conf.json"), /"version": "1\.8\.107"/);
-  assert.match(read("src-tauri/Cargo.toml"), /version = "1\.8\.107"/);
+test("version is 1.8.108 everywhere it lives", () => {
+  assert.equal(JSON.parse(read("package.json")).version, "1.8.108");
+  assert.match(read("src-tauri/tauri.conf.json"), /"version": "1\.8\.108"/);
+  assert.match(read("src-tauri/Cargo.toml"), /version = "1\.8\.108"/);
 });
 
 test("foreign clean sources present in JS and Rust, unverified", () => {
@@ -63,7 +63,7 @@ test("header-only text/html classifies html-response", () => {
   const cls = O.classifyStreamResponse(
     { status: 200, contentType: "text/html; charset=utf-8", url: "https://h/x" });
   assert.equal(cls.category, "html-response");
-  assert.ok(main.includes("markProviderRejected(playCtx.item, playCtx.episode, cand)"));
+  assert.ok(main.includes("markProviderRejected(playCtx.item, playCtx.episode, cand, real)"));
 });
 
 test("prep drain: 60s age cap ends starvation, recent rebuffer blocks", () => {
