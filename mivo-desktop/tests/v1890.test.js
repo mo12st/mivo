@@ -1,4 +1,4 @@
-// v1.8.93 — purpose pass (dead rail arrows, nav overlap, light
+// v1.8.94 — purpose pass (dead rail arrows, nav overlap, light
 // Play, killed Concept C signals, duplicates), PS5 layer
 // (ambient tint, focus feel, directional transitions, arrow +
 // gamepad nav, interface sounds) and hunt measurement counters.
@@ -111,7 +111,7 @@ test("interface sounds: setting, cues, player silence, i18n", () => {
   assert.match(main, /window\.MIVO_UI_SOUNDS\?\.play\(kind\)/);
   assert.match(main, /if \(playerOpen && kind !== "warning" && kind !== "error"\) return;/);
   assert.match(main, /uiCue\("play"\)/);
-  assert.match(main, /uiCue\(el\.classList\.contains\("on"\) \? "toggleOff" : "toggle"\)/);
+  assert.match(main, /uiCue\(settings\[k\] \? "toggle" : "toggleOff"\)/);
   assert.match(i18n, /uiSounds:"Interface sounds"/);
   assert.match(i18n, /uiSounds:"أصوات الواجهة"/);
 });
@@ -121,7 +121,7 @@ test("arrow + gamepad navigation and directional transitions", () => {
   assert.match(main, /ArrowLeft: "left"/);
   assert.match(main, /startGamepadNav\(\)/);
   assert.match(main, /edge\(14, \(\) => moveFocus\("left"\)\)/);
-  assert.match(main, /edge\(1, \(\) => goBack\(\)\)/);
+  assert.ok(main.includes('else if ($("#modal")) closeModal();'));
   assert.match(main, /document\.body\.dataset\.nav = navDir/);
   assert.match(main, /classList\.add\("nav-anim"\)/);
   assert.match(css, /body\[data-nav="fwd"\] \.vin\.nav-anim/);
@@ -141,11 +141,11 @@ test("verified flags and Anime3rb exclusion untouched", () => {
   assert.ok(!main.includes('internalName: "Anim3rb"'));
 });
 
-test("version is 1.8.93 everywhere", () => {
-  assert.strictEqual(JSON.parse(read("package.json")).version, "1.8.93");
-  assert.ok(read("src-tauri/Cargo.toml").includes('version = "1.8.93"'));
+test("version is 1.8.94 everywhere", () => {
+  assert.strictEqual(JSON.parse(read("package.json")).version, "1.8.94");
+  assert.ok(read("src-tauri/Cargo.toml").includes('version = "1.8.94"'));
   assert.strictEqual(
-    JSON.parse(read("src-tauri/tauri.conf.json")).version, "1.8.93");
+    JSON.parse(read("src-tauri/tauri.conf.json")).version, "1.8.94");
   assert.ok(read("src-tauri/Cargo.lock").includes(
-    'name = "mivo-desktop"\nversion = "1.8.93"'));
+    'name = "mivo-desktop"\nversion = "1.8.94"'));
 });

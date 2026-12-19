@@ -122,5 +122,8 @@ test("main wiring: attempt identity, stale gate, cleanup logger", () => {
   // Cleanup: logging guarded, teardown steps still present after it.
   const cleanup = main.slice(main.indexOf("playerCleanup = () => {"));
   assert.match(cleanup.slice(0, 900), /try \{\s*\n\s*if \(opts\.timing\?\.rebuffers\)/);
-  assert.match(cleanup.slice(0, 1600), /if \(hls\) hls\.destroy\(\);/);
+  // Destroyed AND nulled, so a deferred recovery call can never
+  // reach into the dead engine after close.
+  assert.match(cleanup.slice(0, 2400),
+    /if \(hls\) \{ hls\.destroy\(\); hls = null; \}/);
 });

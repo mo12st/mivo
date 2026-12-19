@@ -37,10 +37,10 @@ test("cross-module session helpers are pub(crate)", () => {
 });
 
 test("version is 1.8.64 everywhere", () => {
-  assert.strictEqual(JSON.parse(read("package.json")).version, "1.8.93");
-  assert.ok(read("src-tauri/Cargo.toml").includes('version = "1.8.93"'));
+  assert.strictEqual(JSON.parse(read("package.json")).version, "1.8.94");
+  assert.ok(read("src-tauri/Cargo.toml").includes('version = "1.8.94"'));
   assert.strictEqual(
-    JSON.parse(read("src-tauri/tauri.conf.json")).version, "1.8.93");
+    JSON.parse(read("src-tauri/tauri.conf.json")).version, "1.8.94");
 });
 
 // v1.8.21 report fixes (user-experience audit 2026-12-16).
@@ -73,12 +73,14 @@ test("library namespace plan claims once, then swaps", () => {
     target: "google:a", sameAccount: true }).action, "rename");
   assert.strictEqual(plan({ active: "google:a",
     target: "google:a" }).action, "none");
-  // Wiring: sign-in activates before sync, sign-out deletes the
-  // token before claiming signed out, boot reconciles owner.
+  // Wiring: sign-in activates before sync; sign-out swaps the
+  // namespace BEFORE deleting the token (a failed swap must not
+  // leave the Google library active under a signed-out profile);
+  // boot reconciles owner.
   assert.ok(main.includes("activateGoogleLibrary(account)"));
   const signOut = main.slice(main.indexOf('"google-signout": async'));
-  assert.ok(signOut.indexOf('invoke?.("google_token_delete")')
-    < signOut.indexOf('activateLibraryNamespace("anonymous")'));
+  assert.ok(signOut.indexOf('activateLibraryNamespace("anonymous")')
+    < signOut.indexOf('invoke?.("google_token_delete")'));
   assert.ok(main.includes('bootStep("library-owner"'));
 });
 

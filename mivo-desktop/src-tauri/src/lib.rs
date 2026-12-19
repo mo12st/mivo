@@ -1999,8 +1999,17 @@ async fn probe_stream_size(url: String, referer: Option<String>,
 
 pub(crate) fn host_of(url: &str) -> String {
     let rest = url.split("://").nth(1).unwrap_or(url);
-    rest.split('/').next().unwrap_or("").split('?').next().unwrap_or("")
-        .trim_start_matches("www.").to_lowercase()
+    let authority = rest.split('/').next().unwrap_or("")
+        .split('?').next().unwrap_or("").split('#').next().unwrap_or("");
+    // Strip userinfo and port: anime3rb.com:443 (or user@anime3rb.com)
+    // is still the excluded host.
+    let hostport = authority.rsplit('@').next().unwrap_or(authority);
+    let host = if let Some(rest) = hostport.strip_prefix('[') {
+        rest.split(']').next().unwrap_or(rest)
+    } else {
+        hostport.split(':').next().unwrap_or(hostport)
+    };
+    host.trim_start_matches("www.").to_lowercase()
 }
 
 /// His 2026-12-18 order: Anime3rb/Anim3rb is never a playback or
@@ -4844,6 +4853,11 @@ async fn google_session(token: &Value, keep_refresh: Option<String>) -> Result<G
         .json()
         .await
         .map_err(|_| "Google returned invalid profile data".to_string())?;
+    // A profile without subject+email cannot own a library
+    // namespace; refuse before any token is stored.
+    if s(&info, "sub").is_none() || s(&info, "email").is_none() {
+        return Err("Google returned an incomplete profile".to_string());
+    }
     // Persist the (possibly rotated) refresh token in the OS
     // credential store; it is never returned to the frontend.
     let refresh = s(token, "refresh_token").or(keep_refresh);
@@ -4993,17 +5007,21 @@ fn drive_revision(file: &Value) -> String {
 }
 async fn drive_find(access: &str) -> Result<Option<DriveFile>, String> {
     let q = url_encode(&format!("name='{DRIVE_FILE}'"));
-    let url = format!("https://www.googleapis.com/drive/v3/files?spaces=appDataFolder&q={q}&fields=files(id,modifiedTime,size,version,headRevisionId,md5Checksum)&pageSize=1");
+    let url = format!("https://www.googleapis.com/drive/v3/files?spaces=appDataFolder&q={q}&fields=files(id,modifiedTime,size,version,headRevisionId,md5Checksum)&pageSize=100&orderBy=modifiedTime%20desc");
     let resp = client()?.get(&url).bearer_auth(access).timeout(Duration::from_secs(30)).send().await
         .map_err(|_| "Could not connect to Google Drive".to_string())?;
     let status = resp.status();
     let body = resp.text().await.unwrap_or_default();
     if !status.is_success() { return Err(drive_error(status, &body)); }
     let v: Value = serde_json::from_str(&body).map_err(|_| "Google Drive returned invalid data".to_string())?;
-    Ok(v.pointer("/files/0").and_then(|f| {
-        s(f, "id").map(|id| DriveFile {
-            revision: drive_revision(f), id })
-    }))
+    // Duplicate appData files (created by a race): the newest
+    // modifiedTime wins deterministically, never list order.
+    let files = v.get("files").and_then(|f| f.as_array());
+    Ok(files.and_then(|list| list.iter()
+        .filter(|f| s(f, "id").is_some())
+        .max_by(|a, b| s(a, "modifiedTime").cmp(&s(b, "modifiedTime"))))
+        .and_then(|f| s(f, "id").map(|id| DriveFile {
+            revision: drive_revision(f), id })))
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -5861,7 +5879,11 @@ async fn proxy_fetch_h(
         .and_then(|v| v.to_str().ok())
         .map(|v| v.to_string());
     let total_len = resp.content_length().map(|n| n as usize);
-    let looks_playlist = stream.contains(".m3u8")
+    // Path only: a signed query mentioning .m3u8 must not turn a
+    // media file into a playlist (or vice versa).
+    let stream_path = stream.split(['?', '#']).next().unwrap_or(stream)
+        .to_lowercase();
+    let looks_playlist = stream_path.contains(".m3u8")
         || content_type.contains("mpegurl");
     let mut headers = vec![
         ("Access-Control-Allow-Origin".to_string(), "*".to_string()),
@@ -6005,6 +6027,22 @@ async fn proxy_fetch_h(
                 headers.push(("Content-Length".to_string(), bytes.len().to_string()));
                 return Ok((206, headers, bytes));
             }
+        }
+        // Chunked upstream with no known total: still a bounded
+        // 206 window (Content-Range with unknown total), never an
+        // error the player cannot recover from.
+        if !bytes.is_empty() {
+            let start = content_range.as_deref()
+                .and_then(|cr| cr.strip_prefix("bytes "))
+                .and_then(|span| span.split('-').next())
+                .and_then(|s| s.parse::<usize>().ok())
+                .or(range_start).unwrap_or(0);
+            let end = start + bytes.len() - 1;
+            headers.push(("Content-Range".to_string(),
+                format!("bytes {start}-{end}/*")));
+            headers.push(("Content-Length".to_string(),
+                bytes.len().to_string()));
+            return Ok((206, headers, bytes));
         }
         return Err("stream response too large".to_string());
     }
@@ -8195,6 +8233,10 @@ mod tests {
         assert!(excluded_source_name("Anim3rb"));
         assert!(excluded_source_name("Anime3rbProvider"));
         assert!(excluded_source_url("https://video.vid3rb.com/player/x"));
+        assert!(excluded_source_url("https://anime3rb.com:443/watch"));
+        assert!(excluded_source_url("https://user@www.anime3rb.com/watch"));
+        assert_eq!(host_of("https://user@cdn.example.com:8443/v.mp4"),
+            "cdn.example.com");
         assert!(!excluded_source_url("https://witanime.site/watch"));
     }
 

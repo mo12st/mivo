@@ -233,6 +233,7 @@
   function dubOptions(candidates, audioKindOf, cleanlinessOf) {
     const counts = new Map();
     for (const c of candidates || []) {
+      if (c?.failureCategory) continue; // a failed dub is not offered
       const kind = audioKindOf(c);
       if (!kind) continue;
       if (kind !== "original" && cleanlinessOf(c) === "dirty")
@@ -284,9 +285,42 @@
     return best;
   }
 
+  // Exactly one subtitle track shows at a time, whoever owns it:
+  // an in-stream HLS rendition, an external file track, or none.
+  // The transitions used to be open-coded per path and asymmetric —
+  // loading an external track never deselected the HLS rendition
+  // (a manifest DEFAULT=YES rendition auto-shows, so both rendered
+  // stacked), and picking an HLS track disabled every text track
+  // AFTER selecting it, switching the pick straight back off.
+  // Order is the contract: deselect/disable the other owner first,
+  // then show the chosen one, so the engine's own change handler
+  // sees a stable single-showing state and does not fight it.
+  // env: { hls, textTracks } (textTracks array-like of {mode});
+  // selection: { kind: "off" } | { kind: "hls", index }
+  //          | { kind: "external", track }.
+  function applySubtitleSelection(env, selection) {
+    const hls = env?.hls || null;
+    const tracks = env?.textTracks ? [...env.textTracks] : [];
+    const kind = selection?.kind || "off";
+    if (kind === "hls") {
+      for (const tr of tracks) tr.mode = "disabled";
+      if (hls) hls.subtitleTrack = selection.index;
+      return kind;
+    }
+    if (hls) hls.subtitleTrack = -1;
+    if (kind === "external" && selection.track) {
+      for (const tr of tracks)
+        if (tr !== selection.track) tr.mode = "disabled";
+      selection.track.mode = "showing";
+      return kind;
+    }
+    for (const tr of tracks) tr.mode = "disabled";
+    return "off";
+  }
+
   return { FIRST_FRAME_CEILING_MS, probeBudgetMs, firstFrameVerdict,
     loadingPlan, backdropFor, watchPinRect, pinChanged,
     normalizeLangCode, orderedSubHits, mergeSubHits, subtitleOptions,
     subtitleGroups, dubOptions, pickDubCandidate,
-    cleanUpgradeTarget };
+    cleanUpgradeTarget, applySubtitleSelection };
 });

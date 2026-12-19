@@ -209,7 +209,8 @@
       // clean one or a dub above the original.
       const tiers = new Map();
       for (const c of sorted) {
-        const k = tierOf(c) + ":" + cleanRank(c) + ":" + brandStrength(c) + ":" + hardStrength(c);
+        const k = tierOf(c) + ":" + cleanRank(c) + ":" + brandStrength(c) + ":" + hardStrength(c)
+          + ":" + groupOf(c.source || c.label);
         if (!tiers.has(k)) tiers.set(k, []);
         tiers.get(k).push(c);
       }

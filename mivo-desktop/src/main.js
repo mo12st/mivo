@@ -595,8 +595,21 @@ if (!settings.spoilerBlurRestored) { settings.spoilers = true; settings.spoilerB
 // debounced settings_set backup write is gone — it was the last
 // settings invoke left and the prime suspect for the v0.6.6 death
 // in Settings after ~3min.
+let saveSettingsFailAt = 0;
 const saveSettings = () => {
-  try { localStorage.setItem("mivo-settings", JSON.stringify(settings)); } catch { /* quota */ }
+  try {
+    localStorage.setItem("mivo-settings", JSON.stringify(settings));
+    return true;
+  } catch {
+    // A silently lost settings write reads as "the toggle does
+    // nothing": surface it (throttled), never throw into handlers.
+    logEvent("storage write failed: mivo-settings");
+    if (Date.now() - saveSettingsFailAt > 10000) {
+      saveSettingsFailAt = Date.now();
+      try { toast(t("storageFull"), "alert"); } catch { /* boot */ }
+    }
+    return false;
+  }
 };
 // Diagnostics ring buffer (Advanced -> Copy log). Local only.
 const mivoLog = [];
@@ -717,7 +730,10 @@ function visibleDownloads() {
 function visibleRepos() {
   return reposList().map((r) => ({ ...r,
     plugins: (r.plugins || []).filter(allowedPlugin) }))
-    .filter((r) => r.plugins.length || allowedPlugin(r));
+    // With the adult filter on, a repo left with no visible
+    // plugins is dropped, not shown as an empty shell.
+    .filter((r) => r.plugins.length
+      || (!contentFilterOn() && allowedPlugin(r)));
 }
 function blockedContentToast() { toast(t("contentFiltered"), "shield"); }
 const CATALOG_VIEWS = ["discover", "movies", "tv", "anime", "animation"];
@@ -726,6 +742,7 @@ let home = null, allItems = [], view = "home", currentItem = null, spIdx = 0, sp
 let homeFailedRails = 0;
 let lastAnnouncedView = "", focusMainOnRender = false, navDir = "fwd"; // v1.8.23: failed home rails are visible + retryable, never silently skipped
 let libTab = "overview", setSec = "general", selSeason = null, epDesc = false, gAdv = false;
+let selSeasonFor = null; // selSeason belongs to one title only
 // Separate-season-pages mode: which season page is open. This is
 // presentation state only — the season still belongs to the same
 // series item (canonical id, progress, favorites unchanged).
@@ -812,7 +829,7 @@ const favs = () => store("mivo-favs", []);
 const watchedStored = () => store("mivo-watched", []);
 const notIntList = () => store("mivo-not-interested", []);
 const favChars = () => store("mivo-fav-characters", []);
-const saveFavChars = (a) => { try { localStorage.setItem("mivo-fav-characters", JSON.stringify(a.slice(0, 300))); } catch { /* quota */ } };
+const saveFavChars = (a) => safeSet("mivo-fav-characters", a.slice(0, 300));
 const favEpisodes = () => ORCH?.normalizeFavoriteEpisodes
   ? ORCH.normalizeFavoriteEpisodes(store("mivo-fav-episodes", []))
   : store("mivo-fav-episodes", []);
@@ -945,12 +962,12 @@ function toggleFavChar(name, item, photo, character) {
   const key = charKey(name, item.id);
   const list = favChars();
   const has = list.some((c) => c.key === key);
-  saveFavChars(has ? list.filter((c) => c.key !== key)
+  const saved = saveFavChars(has ? list.filter((c) => c.key !== key)
     : [{ key, name, character: character || null, photo: photo || null, at: Date.now(),
         work: { id: item.id, title: item.title, year: item.year || "",
           media_type: item.media_type, poster_url: item.poster_url || null,
           backdrop_url: item.backdrop_url || null } }, ...list]);
-  return !has;
+  return saved ? !has : null;
 }
 function recordHistory(item) {
   if (!item?.id || item.id === "__test__" || !settings.historyEnabled) return;
@@ -1188,11 +1205,15 @@ const saveBookmarks = (a) => {
   // home path: keep frames only for the newest 20, cap entries at
   // 100, always — not just after a quota failure.
   const slim = a.slice(0, 100).map((b, i) => i < 20 ? b : { ...b, frame: null });
-  try { localStorage.setItem("mivo-bookmarks", JSON.stringify(slim)); }
+  try { localStorage.setItem("mivo-bookmarks", JSON.stringify(slim)); return true; }
   catch {
     try { localStorage.setItem("mivo-bookmarks",
-      JSON.stringify(slim.map((b) => ({ ...b, frame: null })))); }
-    catch { /* give up silently */ }
+      JSON.stringify(slim.map((b) => ({ ...b, frame: null })))); return true; }
+    catch {
+      logEvent("storage write failed: mivo-bookmarks");
+      toast(t("storageFull"), "alert");
+      return false;
+    }
   }
 };
 let bookmarksById = { ref: null, map: new Map() };
@@ -1218,7 +1239,7 @@ function applySubVars(el) {
   el.style.setProperty("--sub-bg", (st.bg / 100).toFixed(2));
 }
 const sourcesList = () => store("mivo-sources", []);
-const saveSources = (a) => localStorage.setItem("mivo-sources", JSON.stringify(a));
+const saveSources = (a) => safeSet("mivo-sources", a);
 // Mirror of the Rust curated provider table. verified/priority were
 // re-audited live on 2026-12-16 with real title searches: Wecima,
 // FaselHD, EgyBest, Aflaam and MyCima returned Arabic results;
@@ -1696,7 +1717,7 @@ const reposList = () => store("mivo-repos", []).map((r) => ({
   status: r.status || (r.lastError ? "error" : "ok"),
   addedAt: r.addedAt || 0, updatedAt: r.updatedAt || 0,
   failures: r.failures || 0, lastError: r.lastError || null }));
-const saveRepos = (a) => localStorage.setItem("mivo-repos", JSON.stringify(a));
+const saveRepos = (a) => safeSet("mivo-repos", a);
 const enabledRepos = () => visibleRepos().filter((r) => r.enabled !== false);
 const extState = () => store("mivo-ext-state", {});
 const megaState = () => store("mivo-mega", null);
@@ -1707,7 +1728,13 @@ const googleAccount = () => store("mivo-google", null);
 // with a refreshToken are migrated by migrateGoogleToken() below.
 const scrubGoogle = (a) => ORCH?.scrubGoogleAccount ? ORCH.scrubGoogleAccount(a)
   : a ? { name: a.name, email: a.email, picture: a.picture, expiresAt: a.expiresAt } : null;
-const saveGoogleAccount = (a) => a ? localStorage.setItem("mivo-google", JSON.stringify(scrubGoogle(a))) : localStorage.removeItem("mivo-google");
+const saveGoogleAccount = (a) => {
+  try {
+    if (a) localStorage.setItem("mivo-google", JSON.stringify(scrubGoogle(a)));
+    else localStorage.removeItem("mivo-google");
+    return true;
+  } catch { return false; }
+};
 let megaRunning = false;
 // Starter plugin pack, seeded automatically in the background:
 // Arabic cartoons and the big verified English/French/German/
@@ -1908,9 +1935,15 @@ function renderSide() {
 function renderTop() {
   const g = googleAccount();
   const profName = g?.name || t("guest");
+  // Rebuilding the top bar must not destroy a search in progress:
+  // keep value, focus and caret across the repaint.
+  const oldInp = $("#tsearch");
+  const searchKeep = oldInp && document.activeElement === oldInp
+    ? { value: oldInp.value, start: oldInp.selectionStart,
+        end: oldInp.selectionEnd } : null;
   $("#top").innerHTML = `
     <div class="brand" aria-label="Mivo"><img class="brand-gem" src="logo-${accentKey()}.png" alt=""><span class="wordmark">MIVO</span></div>
-    <button class="ib" data-a="back" aria-label="${t("back")}" title="${t("back")}" ${navStack.length ? "" : "disabled"}><span class="flip">${ic("chevL")}</span></button>
+    <button class="ib" data-a="back" aria-label="${t("back")}" title="${t("back")}" ${navStack.length || view !== "home" ? "" : "disabled"}><span class="flip">${ic("chevL")}</span></button>
     <div class="sp" style="flex:1"></div>
     <div class="sbar">${ic("search")}<input id="tsearch" value="${esc(CATALOG_VIEWS.includes(view) ? D.q : "")}" placeholder="${esc(t("searchPh"))}" autocomplete="off" aria-label="${t("discover")}"><kbd>Ctrl K</kbd>
       <div class="suggest" id="tsuggest" hidden></div></div>
@@ -1927,6 +1960,12 @@ function renderTop() {
     </div>`;
   syncDlBadge(); syncUpdateBadge();
   const inp = $("#tsearch");
+  if (searchKeep && inp) {
+    inp.value = searchKeep.value;
+    inp.focus({ preventScroll: true });
+    try { inp.setSelectionRange(searchKeep.start, searchKeep.end); }
+    catch { /* caret is best-effort */ }
+  }
   // Live suggestions from everything already on this PC (catalog +
   // lists + history): typing shows real titles instantly, Enter
   // still runs the full catalogue search.
@@ -2627,6 +2666,7 @@ function toast(msg, icon = "check") {
   arm();
 }
 let modalReturnFocus = null;
+let modalItem = null; // content a modal is about (adult-filter close)
 function modal(html, wide = false) {
   closeModal(true);
   uiCue("open");
@@ -2653,7 +2693,8 @@ function modal(html, wide = false) {
   dlg.focus({ preventScroll: true });
 }
 const closeModal = (keepFocus = false) => {
-  const m = $("#modal"); if (!m) return;
+  const m = $("#modal"); if (!m) { modalItem = null; return; }
+  modalItem = null;
   if (!keepFocus) uiCue("close");
   m.remove();
   // Hand focus back to whatever opened the dialog (unless a new
@@ -2725,8 +2766,9 @@ function uiCue(kind, force) {
     if (now - uiMoveAt < 70) return;
     uiMoveAt = now;
   }
+  // Open/close are never swallowed by a preceding select cue.
   if (!force && now - uiCueAt < 45
-      && kind !== "warning" && kind !== "error") return;
+      && !["warning", "error", "open", "close"].includes(kind)) return;
   uiCueAt = now;
   try { window.MIVO_UI_SOUNDS?.play(kind); }
   catch { /* sound is decoration, never a failure */ }
@@ -2736,10 +2778,14 @@ function uiCue(kind, force) {
 // in both LTR and RTL — the left key moves focus left on screen,
 // which is also "next" in an RTL row.
 function moveFocus(dir) {
-  const viewEl = $("#view");
-  if (!viewEl) return false;
-  const els = [...viewEl.querySelectorAll(
-    "button:not([disabled]),input:not([disabled]),select:not([disabled]),a[href],[tabindex='0']")]
+  // Scope: an open modal owns focus; otherwise the page plus the
+  // top chrome (search/profile/back) and nav pill are reachable.
+  const modalEl = $("#modal") || $("#trl");
+  const roots = modalEl ? [modalEl]
+    : [$("#view"), $("#top"), $("#side")].filter(Boolean);
+  if (!roots.length) return false;
+  const els = roots.flatMap((r) => [...r.querySelectorAll(
+    "button:not([disabled]),input:not([disabled]),select:not([disabled]),textarea:not([disabled]),a[href],[tabindex='0']")])
     .filter((el) => {
       const r = el.getBoundingClientRect();
       return r.width > 0 && r.height > 0
@@ -3390,9 +3436,12 @@ const LAZY_RAILS = [
   { title: "Thriller Series", type: "series", genre: "Thriller", all: "tv" },
 ];
 let networkAllowed=false;
+let lazyRailsIO = null;
 function setupLazyRails() {
   if(!networkAllowed){ phaseLog("lazy rails deferred until network stage"); return; }
   const els = $$(".lazy-rail");
+  lazyRailsIO?.disconnect(); // one observer, never a leak per render
+  lazyRailsIO = null;
   if (!els.length || !invoke) return;
   const io = new IntersectionObserver((entries) => {
     for (const en of entries) {
@@ -3417,6 +3466,7 @@ function setupLazyRails() {
         .catch(() => el.remove());
     }
   }, { root: $("#view"), rootMargin: "700px" });
+  lazyRailsIO = io;
   els.forEach((el) => io.observe(el));
 }
 // Paint the active hero slide + dot in place (no rerender, so
@@ -3464,6 +3514,9 @@ function startSpot() {
 }
 
 function filterData() {
+  if (!["pop", "rate", "apop", "new", "az"].includes(D.sort)) D.sort = "pop";
+  if (D.year !== "any" && D.year !== "older"
+      && !/^\d{4}$/.test(String(D.year))) D.year = "any";
   const q = D.q.trim().toLowerCase();
   const searching = !!q && SEARCH.key === q;
   const base = filterContent(searching ? SEARCH.items : allItems);
@@ -3486,7 +3539,7 @@ function filterData() {
     (searching || !q || (i.title + " " + (i.genres || []).join(" ")).toLowerCase().includes(q)) &&
     (searching || [...D.genres].every((g) => i.genres?.includes(g))) &&
     ratingNum(i) >= D.rating &&
-    (D.cat !== "anime" || (!D.aGenre || (i.genres || []).includes(D.aGenre) || (i.tags || []).includes(D.aGenre)) &&
+    (searching || D.cat !== "anime" || (!D.aGenre || (i.genres || []).includes(D.aGenre) || (i.tags || []).includes(D.aGenre)) &&
       (D.aFormat === "any" || i.format === D.aFormat) &&
       (D.aStatus === "any" || i.status === D.aStatus) &&
       (D.aSeason === "any" || i.season === D.aSeason) &&
@@ -4407,6 +4460,11 @@ function episodesHtml(item, season, currentEp = null) {
     .sort((a, b) => a.episode - b.episode);
   if (!eps.length) return "";
   if (epDesc) eps = [...eps].reverse();
+  // Huge seasons (1000+ rows) stay light on old hardware: render a
+  // bounded window; reverse order reaches the other end.
+  const EP_ROW_CAP = 300;
+  const epOverflow = Math.max(0, eps.length - EP_ROW_CAP);
+  if (epOverflow) eps = eps.slice(0, EP_ROW_CAP);
   const seen = watchedEps(item);
   // Exactly one highlighted episode: while one is playing (watch
   // page) it alone is marked — no second "Start here / Up next"
@@ -4458,7 +4516,7 @@ function episodesHtml(item, season, currentEp = null) {
       ${e.overview ? `<p class="${settings.spoilers && !isWatched ? "spo" : ""}">${esc(e.overview)}</p>` : ""}</span>
       <span class="ea">${pill}<button class="ib epfav ${favEp ? "on" : ""}" data-a="ep-fav" data-season="${e.season}" data-ep="${e.episode}" aria-pressed="${favEp}" aria-label="${favEp ? t("unfavEpisode") : t("favEpisode")}" title="${favEp ? t("unfavEpisode") : t("favEpisode")}">${ic("heart")}</button><button class="ib epw ${isWatched ? "on" : ""}" data-a="ep-watched" data-season="${e.season}" data-ep="${e.episode}" aria-pressed="${isWatched}" aria-label="${isWatched ? t("unmarkEpWatched") : t("markEpWatched")}" title="${isWatched ? t("unmarkEpWatched") : t("markEpWatched")}">${ic(isWatched ? "check" : "eye")}</button><button class="ib" data-a="epdl" data-season="${e.season}" data-ep="${e.episode}" aria-label="${t("downloadEp")}" title="${t("downloadEp")}">${ic("download")}</button></span>
     </div>`;
-  }).join("")}</div>`;
+  }).join("")}${epOverflow ? `<p class="src-note">${esc(t("epMoreNote")(epOverflow))}</p>` : ""}</div>`;
 }
 // Episode art/metadata enrichment (v1.8.12): AniList rows are
 // synthetic ("Episode N", no still) and Cinemeta sometimes repeats
@@ -6271,7 +6329,9 @@ function resolveImdbId(item) {
 }
 function resolveImdbForArt(item) { resolveImdbId(item); }
 let detailsPlayTarget = null, seasonPlayTarget = null;
-async function vDetails(id, mediaType) {
+async function vDetails(id, mediaType, gen = null) {
+  const stale = () => gen != null && gen !== renderGen;
+  if (selSeasonFor !== id) { selSeason = null; selSeasonFor = id; }
   let item = byId(id);
   if (item && !allowedContent(item))
     return Empty("shield", t("contentFiltered"), t("contentFilteredBody"),
@@ -6295,6 +6355,7 @@ async function vDetails(id, mediaType) {
         if (!item[f]) item[f] = prev?.[f] || null;
     } catch { /* cached */ }
   }
+  if (stale()) return ""; // a newer navigation owns the page
   if (!item) return Empty("alert", t("noMatch"), t("noMatchBody"), `<button class="btn p sm" data-a="nav" data-to="home">${t("home")}</button>`);
   if (!allowedContent(item))
     return Empty("shield", t("contentFiltered"), t("contentFilteredBody"),
@@ -6309,6 +6370,7 @@ async function vDetails(id, mediaType) {
   // gated on a CDN script fetch (script load only, no player).
   ensureHls().catch(() => {});
   const sim = await similarFor(item);
+  if (stale()) return "";
   const rel = sim.slice(0, 12);
   const rec = sim.slice(12, 24);
   const kv = [[t("type"), kindLabel(item)], [t("year"), item.year], [t("runtime"), runtimeLabel(item)],
@@ -6429,6 +6491,7 @@ const favEpisodesHtml = (list) => list.length
 // Character modal: photo, actor, every known appearance (saved works
 // + catalogue/library titles whose cast includes this actor).
 function openCharModal(name, workId, character, idx) {
+  modalItem = byId(workId) || { id: workId };
   const saved = visibleFavChars().filter((c) => c.name.trim().toLowerCase() === name.trim().toLowerCase());
   const entry = saved.find((c) => normHistId(c.work.id) === normHistId(workId)) || saved[0];
   const photo0 = entry?.photo || castPhotoCache[name] || null;
@@ -6741,9 +6804,12 @@ function vLibrary() {
   const list = myList(), favList = favs(), watched = watchedItems();
   const favEpsAll = visibleFavEpisodes(), charsAll = visibleFavChars();
   const bmsAll = visibleBookmarks(), notInt = notIntList();
-  const counts = { watchlist: list.length, favorites: favList.length,
-    favepisodes: favEpsAll.length, watched: watched.length,
-    notint: notInt.length, characters: charsAll.length,
+  const counts = { watchlist: filterContent(list).length,
+    favorites: filterContent(favList).length,
+    favepisodes: favEpsAll.length,
+    watched: filterContent(watched).length,
+    notint: filterContent(notInt.map((e) => e.item)).length,
+    characters: charsAll.length,
     continue: cont.length, bookmarks: bmsAll.length };
   const tabs = [["overview", t("overview")], ["watchlist", t("watchlist")], ["favorites", t("favorites")], ["favepisodes", t("favEpisodes")], ["watched", t("watchedList")], ["notint", t("notInterested")], ["characters", t("favCharacters")], ["continue", t("contWatch")], ["bookmarks", t("bookmarks")]];
   let body = "";
@@ -6762,7 +6828,7 @@ function vLibrary() {
       + (saved.length ? `<section class="rail"><div class="rh"><div><h2>${t("watchlist")}</h2></div>
           <div class="ra">${saved.length > 12 ? `<button class="btn g sm explore" data-a="lib" data-k="watchlist">${t("seeAll")} <span class="flip">${ic("chevR")}</span></button>` : ""}</div></div>
           ${Grid(saved.slice(0, 12), "watchlist")}</section>` : "")
-      + Carousel(t("favorites"), favList, { rail: "favorites", cap: 10 })
+      + Carousel(t("favorites"), filterContent(favList), { rail: "favorites", cap: 10 })
       + (favEpsAll.length ? `<div class="rh"><h2>${t("favEpisodes")}</h2></div>${favEpisodesHtml(favEpsAll.slice(0, 8))}` : "");
     if (!body) {
       // Empty library is a starting point, not a dead end: real
@@ -7069,6 +7135,7 @@ const dlPct = (d) => d.status === "completed" ? 100
   : d.total_bytes ? Math.min(100, (d.downloaded_bytes / d.total_bytes) * 100)
   : d.segments_total ? Math.min(100, (d.segments_done / d.segments_total) * 100) : 0;
 const dlStatus = (d) => ({ queued: ["dlQueued", "bl"], downloading: ["dlDownloading", "rd"],
+  pausing: ["dlPausingSt", "wn"],
   paused: ["dlPausedSt", "wn"], completed: ["dlCompleted", "ok"],
   failed: ["dlFailed", "rd"], cancelled: ["dlCancelledSt", ""] }[d.status] || ["dlQueued", ""]);
 const localDlUrl = (d, file) =>
@@ -7098,7 +7165,7 @@ function dlRow(d) {
     d.status === "downloading" || d.status === "queued" ? btn("dl-pause", "pause", t("dlPause")) : "",
     d.status === "paused" ? btn("dl-resume", "play", t("dlResume"), "btn p sm") : "",
     d.status === "failed" || d.status === "cancelled" ? btn("dl-resume", "download", t("dlRetry"), "btn p sm") : "",
-    d.status === "downloading" || d.status === "queued" || d.status === "paused"
+    d.status === "downloading" || d.status === "queued" || d.status === "paused" || d.status === "pausing"
       ? btn("dl-cancel", "x", t("dlCancel")) : "",
     btn("dl-delete", "trash", t("remove"), "btn d sm"),
   ].join("");
@@ -7108,7 +7175,7 @@ function dlRow(d) {
       <small>${esc(metaBits)}</small>
       <div class="dl-bar"><div class="bar ${d.status === "completed" ? "ok" : ""}"><i style="width:${pct.toFixed(1)}%"></i></div>
       <span class="dl-pct">${d.status === "downloading" || d.status === "paused" ? pct.toFixed(0) + "%" : ""}</span></div>
-      ${d.status === "failed" && d.error ? `<small class="dl-err">${esc(d.error)}</small>` : ""}
+      ${d.status === "failed" ? `<small class="dl-err">${esc(t("dlFailedBody"))}</small>` : ""}
     </div>
     <span class="pill ${pillCls}"><i></i>${t(statusKey)}</span>
     <div class="dl-acts">${actions}</div></div>`;
@@ -7186,9 +7253,9 @@ function upsertDownload(rec) {
   }
   if (prev && prev.status !== "failed" && rec.status === "failed")
     recordServer({ source: rec.source || "download", url: rec.source_url }, "play-fail");
-  if (prev && prev.status !== "failed" && rec.status === "failed" && rec.error
+  if (prev && prev.status !== "failed" && rec.status === "failed"
       && settings.notifyDownloadFailed && allowedDownload(rec))
-    toast(rec.error, "alert");
+    toast(t("dlFailedBody"), "alert");
   const activeAfter = visibleDownloads().filter((d) => d.status === "downloading" || d.status === "queued").length;
   if (activeBefore !== activeAfter) renderSide();
   paintDownloads(rec.status !== "downloading");
@@ -7783,10 +7850,33 @@ let updateState = { status: "idle", info: null, at: 0 };
 // a still-building artifact rechecks every 3 minutes, a long-open
 // app rechecks every 6 hours, and one click downloads, installs
 // silently and restarts (Rust install_update).
+const versionNewerThan = (a, b) => {
+  const pa = String(a || "0").split(".").map(Number);
+  const pb = String(b || "0").split(".").map(Number);
+  for (let i = 0; i < Math.max(pa.length, pb.length); i++) {
+    if ((pa[i] || 0) !== (pb[i] || 0)) return (pa[i] || 0) > (pb[i] || 0);
+  }
+  return false;
+};
 function updatePending() {
   const info = updateState.info;
   return !!(info?.update_available && info.download_url
+    && versionNewerThan(info.latest_version, info.current_version)
     && localStorage.getItem("mivo-update-skip") !== info.latest_version);
+}
+// A cached update check from a previous app version must not keep
+// badging after the update landed: if the running version moved,
+// the cached info is stale and dropped.
+async function validateUpdateCache() {
+  if (!invoke || !updateState.info) return;
+  try {
+    const a = await invoke("app_info");
+    if (a?.version && updateState.info.current_version !== a.version) {
+      updateState = { status: "idle", info: null, at: 0 };
+      try { localStorage.removeItem("mivo-update-check"); } catch { /* quota */ }
+      syncUpdateBadge();
+    }
+  } catch { /* badge stays until the next real check */ }
 }
 function syncUpdateBadge() {
   const on = updatePending();
@@ -7801,7 +7891,14 @@ function scheduleUpdateRecheck(delayMs) {
 }
 try { const u = JSON.parse(localStorage.getItem("mivo-update-check") || "null");
   if (u && u.info) updateState = { status: "done", info: u.info, at: u.at || 0 }; } catch { /* ignore */ }
-async function checkForUpdates(silent = false) {
+let updateCheckFlight = null;
+function checkForUpdates(silent = false) {
+  if (updateCheckFlight) return updateCheckFlight;
+  updateCheckFlight = checkForUpdatesInner(silent)
+    .finally(() => { updateCheckFlight = null; });
+  return updateCheckFlight;
+}
+async function checkForUpdatesInner(silent = false) {
   if (!invoke) { toast(t("needApp"), "alert"); return; }
   updateState = { ...updateState, status: "checking" };
   render();
@@ -7835,15 +7932,29 @@ async function checkForUpdates(silent = false) {
 }
 
 let updateInstallerPath = "";
+let updatePromptTimer = null;
 function promptUpdate(info) {
+  // Never hijack an open modal (welcome included) or the player:
+  // queue the prompt until the surface is free.
+  if ($("#modal") || $("#trl")
+      || $("#player")?.classList.contains("show")) {
+    clearTimeout(updatePromptTimer);
+    updatePromptTimer = setTimeout(() => {
+      if (updatePending()) promptUpdate(updateState.info);
+    }, 5000);
+    return;
+  }
   modal(`<h3>${esc(t("updates"))}</h3><p>${esc(t("updatePrompt")(info.latest_version))}</p>
     <div class="ma"><button class="btn s" data-a="update-skip">${esc(t("updateSkip"))}</button>
     <button class="btn s" data-a="close">${esc(t("updateLater"))}</button>
     <button class="btn p" data-a="update-now">${esc(t("updateNow"))}</button></div>`);
 }
+let updateDownloadBusy = false;
 async function downloadAndInstallUpdate() {
+  if (updateDownloadBusy) return;
   const info = updateState.info;
   if (!info?.download_url || !invoke) return;
+  updateDownloadBusy = true;
   const mb = (b) => (b / 1048576).toFixed(1);
   modal(`<h3>${esc(t("updates"))}</h3><p id="upd-msg">${esc(t("updateDownloading")(info.latest_version))}</p>
     <div style="height:8px;border-radius:99px;background:var(--graphite,#202024);overflow:hidden;margin:14px 0 8px">
@@ -7878,7 +7989,10 @@ async function downloadAndInstallUpdate() {
       : msg.startsWith("integrity:") ? "updateIntegrityFail"
       : "updateDownloadFail"), "alert");
     logEvent("update download failed: " + e);
-  } finally { try { unlisten?.(); } catch { /* gone */ } }
+  } finally {
+    updateDownloadBusy = false;
+    try { unlisten?.(); } catch { /* gone */ }
+  }
 }
 function updateRow() {
   const u = updateState, info = u.info;
@@ -7984,6 +8098,10 @@ const sTextField = (id, value, placeholder, saveAction, extraBtns = "", type = "
 const cacheBytes = () => ["mivo.candidateCache.v7", "mivo.candidateMeta.v1", "mivo.workingSource.v2"]
   .reduce((n, k) => n + (localStorage.getItem(k)?.length || 0) * 2, 0);
 function clearSourceCache() {
+  // Hunts already running must not repopulate what the user just
+  // cleared: their publishes carry the old generation and are
+  // dropped at the choke-point.
+  candidateCacheGen++;
   localStorage.removeItem("mivo.candidateCache.v7");
   localStorage.removeItem("mivo.candidateMeta.v1");
   localStorage.removeItem("mivo.workingSource.v2");
@@ -7993,9 +8111,15 @@ function clearSourceCache() {
   candidateCache.clear();
 }
 function clearHistoryData() {
+  // Tombstone first so Drive sync cannot resurrect what was just
+  // cleared (history/bookmarks identities + a cleared-at marker
+  // for progress/watchlog/episode-watched).
+  tombstoneSyncIds(["history", "bookmarks"], "history:cleared");
   for (const k of ["mivo-history", "mivo-progress", "mivo-watchlog",
-    "mivo-bookmarks", "mivo-skip-intro", "mivo-aniskip"]) localStorage.removeItem(k);
+    "mivo-bookmarks", "mivo-ep-watched", "mivo-skip-intro",
+    "mivo-aniskip"]) localStorage.removeItem(k);
   progressCache = null;
+  watchedCache.refs = null;
 }
 const downloadJson = (name, obj) => {
   const a = document.createElement("a");
@@ -8021,6 +8145,17 @@ const syncFieldDefs = () => [
 ];
 const tombstoneStore = () => store("mivo-tombstones", {});
 const saveTombstones = (t) => safeSet("mivo-tombstones", t);
+// Record deletions for the given sync fields (or all) plus the
+// library cleared-at marker importLibraryData honours for the
+// non-tombstoned stores (progress/watchlog/status).
+function tombstoneSyncIds(fields = null, marker = "library:cleared") {
+  const now = Date.now();
+  const tomb = { ...tombstoneStore(), [marker]: now };
+  for (const id of syncSnapshotIds())
+    if (!fields || fields.includes(id.split(":")[0])) tomb[id] = now;
+  saveTombstones(tomb);
+  return now;
+}
 const syncSnapshotIds = () => syncFieldDefs().flatMap(([field, key, keyOf]) =>
   (store(key, []) || []).map((i) => keyOf(i)).filter(Boolean)
     .map((id) => `${field}:${id}`));
@@ -8051,6 +8186,34 @@ function importLibraryData(j) {
         j[field] = ORCH.filterTombstoned(j[field], field, tomb, keyOf);
     }
     watchedCache.refs = null;
+    // A library clear on any device drops pre-clear progress,
+    // watchlog, episode-watched and status entries instead of
+    // union-merging them back to life.
+    const clearedAt = Math.max(Number(tomb["library:cleared"]) || 0,
+      Number(tomb["history:cleared"]) || 0);
+    const libraryClearedAt = Number(tomb["library:cleared"]) || 0;
+    if (clearedAt) {
+      const freshObj = (obj) => Object.fromEntries(
+        Object.entries(obj && typeof obj === "object" ? obj : {})
+          .filter(([, e]) => (Number(e?.at) || 0) > clearedAt));
+      const freshLog = (list) => (Array.isArray(list) ? list : [])
+        .filter((e) => (Number(e?.last || e?.at) || 0) > clearedAt);
+      writeProgress(freshObj(progressStore()));
+      writeEpWatched(freshObj(epWatchedStore()));
+      safeSet("mivo-watchlog", freshLog(watchLog()));
+      if (libraryClearedAt) {
+        const freshStatus = (obj) => Object.fromEntries(
+          Object.entries(obj && typeof obj === "object" ? obj : {})
+            .filter(([, e]) => (Number(e?.at) || 0) > libraryClearedAt));
+        safeSet("mivo-anime-library", freshStatus(animeLibStore()));
+        safeSet("mivo-work-status", freshStatus(workStatusStore()));
+        if (j.animeLibrary) j.animeLibrary = freshStatus(j.animeLibrary);
+        if (j.workStatus) j.workStatus = freshStatus(j.workStatus);
+      }
+      if (j.progress) j.progress = freshObj(j.progress);
+      if (j.epWatched) j.epWatched = freshObj(j.epWatched);
+      if (j.watchlog) j.watchlog = freshLog(j.watchlog);
+    }
   }
   const mergeBy = (key, incoming, keyOf) => {
     const m = window.MivoLibrarySync.mergeNew(store(key, []), incoming, keyOf);
@@ -8140,14 +8303,27 @@ function stashLibrary(ns) {
     return true;
   } catch { return false; }
 }
-function restoreLibrary(ns) {
-  const snap = store("mivo-library-namespaces", {})[ns] || {};
+function applyLibrarySnapshot(snap) {
   for (const k of LIBRARY_KEYS) {
     if (snap[k] == null) localStorage.removeItem(k);
     else localStorage.setItem(k, snap[k]);
   }
   progressCache = null;
   watchedCache.refs = null;
+}
+// All-or-nothing restore: a quota failure halfway through the key
+// loop used to leave a half-swapped library (account A's lists
+// under account B's owner). Roll back to the pre-swap snapshot.
+function restoreLibrary(ns) {
+  const snap = store("mivo-library-namespaces", {})[ns] || {};
+  const prev = snapshotLibrary();
+  try {
+    applyLibrarySnapshot(snap);
+    return true;
+  } catch {
+    try { applyLibrarySnapshot(prev); } catch { /* best effort */ }
+    return false;
+  }
 }
 function activateLibraryNamespace(target, sameAccount = false) {
   if (!target) return false;
@@ -8169,16 +8345,23 @@ function activateLibraryNamespace(target, sameAccount = false) {
       if (!localStorage.getItem("mivo-library-anonymous-backup"))
         localStorage.setItem("mivo-library-anonymous-backup",
           JSON.stringify(snapshotLibrary()));
-    } catch { /* backup is best-effort; claim still proceeds */ }
+    } catch { return false; } // no backup, no claim: data first
     return saveLibraryOwner({ active: target,
       claimedAnonymousBy: target });
   }
   // Swap: never destroy the outgoing library to make room. If it
   // cannot be stashed (quota), stay on it rather than lose it.
   if (!stashLibrary(active)) return false;
-  restoreLibrary(target);
-  return saveLibraryOwner({ active: target,
-    claimedAnonymousBy: meta.claimedAnonymousBy || "" });
+  const prevSnap = snapshotLibrary();
+  if (!restoreLibrary(target)) return false;
+  if (!saveLibraryOwner({ active: target,
+      claimedAnonymousBy: meta.claimedAnonymousBy || "" })) {
+    // Owner record failed: the keys and the owner must agree, so
+    // roll the keys back to the outgoing library.
+    try { applyLibrarySnapshot(prevSnap); } catch { /* best effort */ }
+    return false;
+  }
+  return true;
 }
 function activateGoogleLibrary(account) {
   const target = ORCH?.accountNamespaceId
@@ -8191,10 +8374,15 @@ function activateGoogleLibrary(account) {
 }
 function reconcileLibraryOwner() {
   const g = googleAccount();
-  if (g) { activateGoogleLibrary(g); return; }
+  if (g) {
+    if (!activateGoogleLibrary(g))
+      logEvent("library namespace activation failed at boot");
+    return;
+  }
   const meta = libraryOwner();
   if ((meta.active || "anonymous") !== "anonymous") {
-    activateLibraryNamespace("anonymous");
+    if (!activateLibraryNamespace("anonymous"))
+      logEvent("library namespace activation failed at boot");
     return;
   }
   // Legacy upgrade, signed out, but sync state names the account
@@ -8203,16 +8391,23 @@ function reconcileLibraryOwner() {
   const acct = String(syncState().account || "");
   if (acct.includes("@") && !meta.claimedAnonymousBy) {
     const owner = "google-email:" + acct.trim().toLowerCase();
-    if (stashLibrary(owner)) {
-      restoreLibrary("anonymous");
-      saveLibraryOwner({ active: "anonymous",
-        claimedAnonymousBy: owner });
-    }
+    if (stashLibrary(owner) && restoreLibrary("anonymous")
+        && !saveLibraryOwner({ active: "anonymous",
+          claimedAnonymousBy: owner }))
+      logEvent("library owner save failed at boot");
   }
 }
 let syncBusy = false;
 async function googleSync(manual = false) {
-  if (!invoke || !googleAccount() || syncBusy) return false;
+  if (!invoke || !googleAccount()) return false;
+  if (syncBusy) {
+    if (manual) toast(t("syncing"));
+    return false;
+  }
+  // Failure backoff: automatic sync waits out the retry window
+  // instead of hammering Drive every minute; manual always tries.
+  if (!manual && (syncState().nextRetryAt || 0) > Date.now())
+    return false;
   // Known-missing Drive consent: automatic sync stops retrying
   // (repeated drive-consent-needed in his log); manual Sync now
   // and a fresh sign-in still retry, local data is preserved.
@@ -8272,7 +8467,8 @@ async function googleSync(manual = false) {
         logEvent("google-sync revision conflict; re-pull and merge");
       }
     }
-    saveSyncState({ at: Date.now(), error: "", account: acct,
+    saveSyncState({ at: Date.now(), error: "", failCount: 0,
+      nextRetryAt: 0, account: acct,
       consentNeeded: false, consentAt: 0, consentAccount: "", consentEmail: "",
       ids: syncSnapshotIds(),
       hash: ORCH?.libraryHash ? ORCH.libraryHash(payload) : "" });
@@ -8285,7 +8481,10 @@ async function googleSync(manual = false) {
     const friendly = msg.includes("drive-consent-needed") ? t("syncNeedConsent")
       : msg.includes("drive-api-disabled") ? t("syncApiOff")
       : `${t("syncFail")}: ${msg}`;
-    saveSyncState({ error: friendly,
+    const failCount = (syncState().failCount || 0) + 1;
+    saveSyncState({ error: friendly, failCount,
+      nextRetryAt: Date.now()
+        + Math.min(30 * 60000, 60000 * 2 ** Math.min(failCount, 5)),
       ...(msg.includes("drive-consent-needed")
         ? { consentNeeded: true, consentAt: Date.now(),
             consentAccount: ORCH?.accountNamespaceId
@@ -8978,9 +9177,10 @@ const cleanlinessOfCand = (c) => {
     ? window.MivoRanking.cleanlinessOf(c) : "unknown";
 };
 function availableAudio(candidates) {
+  const live = (candidates || []).filter((c) => !c?.failureCategory);
   if (RULES?.dubOptions)
-    return RULES.dubOptions(candidates, audioKind, cleanlinessOfCand);
-  return ORCH.availableAudioKinds(candidates, LANGS);
+    return RULES.dubOptions(live, audioKind, cleanlinessOfCand);
+  return ORCH.availableAudioKinds(live, LANGS);
 }
 const withTimeout = (p, ms) => ORCH.withTimeout(p, ms, null);
 // v1.8.40: same deadline, but the answer that lands after it is
@@ -9000,6 +9200,36 @@ const withLateAnswer = async (p, ms, onLate) => {
 };
 const candidateCache = new Map();
 const workKey = (item, episode) => `${item.id}:${episode ? episode.season + "x" + episode.episode : "movie"}`;
+// One publish choke-point for hunt results. A hunt's tail keeps
+// publishing after its foreground return, from its own local list;
+// the old unconditional whole-list replace resurrected candidates
+// judged invalid meanwhile (the failure stamp lives on cache
+// copies, never on the hunt's originals), dropped dub finds merged
+// in meanwhile, let an empty/partial list wipe a usable cache, and
+// let an older hunt's tail overwrite a newer hunt's fresher entry.
+// Merge instead (ORCH.mergeCandidatePublish), never publish from a
+// run that predates a user cache clear, and return the merged list
+// so the open player receives the same truth the cache holds.
+let candidateCacheGen = 0;
+let candidateRunSeq = 0;
+function publishRunCandidates(run, incoming, opts = {}) {
+  const cur = run ? candidateCache.get(run.key) : null;
+  if (!run || run.cacheGen !== candidateCacheGen)
+    return cur?.candidates || [];
+  if (!incoming?.length) return cur?.candidates || [];
+  const superseded = !!(cur?.run && cur.run !== run
+    && (cur.run.seq || 0) > (run.seq || 0));
+  const merged = ORCH?.mergeCandidatePublish
+    ? ORCH.mergeCandidatePublish(cur?.candidates || [], incoming,
+        { superseded })
+    : incoming;
+  candidateCache.set(run.key, { candidates: merged,
+    run: superseded ? cur.run : run,
+    at: superseded ? cur.at : (opts.at ?? Date.now()) });
+  if (opts.persist && merged.length)
+    persistCandidates(run.key, merged);
+  return merged;
+}
 // Multi-layer candidate cache (v1.4.9):
 //  1) in-memory active candidates (candidateCache, timestamped),
 //  2) persistent discovery metadata (host/quality/audio/expiry,
@@ -9979,20 +10209,39 @@ function huntDubs(item, episode, opts = {}) {
 }
 // A dub found late is merged into the same candidate list the player is
 // already using, persisted, and painted - no restart, no second list.
+// Adopt a republished candidate list without corrupting the
+// playing index: match the current candidate by identity, and if
+// the new list dropped it, keep it inserted at its old position so
+// idx always points at the candidate actually playing.
+function adoptCandidateList(list) {
+  if (!playCtx) return list;
+  const cur = playCtx.candidates[playCtx.idx];
+  if (!cur) { playCtx.candidates = list; return list; }
+  const idOf = (c) => ORCH?.sourceIdentity ? ORCH.sourceIdentity(c) : c?.url;
+  const curId = idOf(cur);
+  let ni = list.findIndex((c) => c === cur || c.url === cur.url
+    || (curId && idOf(c) === curId));
+  if (ni < 0) {
+    ni = Math.min(playCtx.idx, list.length);
+    list = [...list.slice(0, ni), cur, ...list.slice(ni)];
+  }
+  playCtx.candidates = list;
+  playCtx.idx = ni;
+  return list;
+}
 function publishDubs(item, episode, dubs) {
   const key = workKey(item, episode);
   const cur = candidateCache.get(key);
   const merged = rankCandidates(
     visibleCandidates([...(cur?.candidates || []), ...dubs]),
     rememberedSource(item, episode), { item, episode });
-  candidateCache.set(key, { candidates: merged, run: cur?.run, at: Date.now() });
+  // Keep the original cache timestamp: a dub merge is not a fresh
+  // hunt and must not extend the signed URLs' freshness window.
+  candidateCache.set(key, { candidates: merged, run: cur?.run,
+    at: cur?.at || Date.now() });
   persistCandidates(key, merged);
-  if (playCtx && workKey(playCtx.item, playCtx.episode) === key) {
-    const curUrl = playCtx.candidates[playCtx.idx]?.url;
-    playCtx.candidates = merged;
-    const ni = merged.findIndex((c) => c.url === curUrl);
-    if (ni >= 0) playCtx.idx = ni;
-  }
+  if (playCtx && workKey(playCtx.item, playCtx.episode) === key)
+    adoptCandidateList(merged);
   refreshCandidateSheet();
   refreshAudioPanel?.();
 }
@@ -10070,6 +10319,7 @@ function collectCandidates(item, episode, opts = {}) {
     return existing.promise;
   }
   const run = { key, itemId: item.id, episode, status: new Map(), done: false,
+    seq: ++candidateRunSeq, cacheGen: candidateCacheGen,
     background: !!opts.background, abandoned: false,
     claimedToken: opts.playToken || null, timing: opts.timing || null,
     startedAt: Date.now(), onProgress: opts.onProgress || null,
@@ -10221,8 +10471,14 @@ function prefetchCandidates(item, episode = null, opts = {}) {
       || !settings.prefetchSources) return;
   const key = workKey(item, episode);
   if (inflightCandidates.has(key)) return "joined";
+  // The foreground promise resolves while the hunt tail still runs;
+  // a partial list from that tail is not a fresh complete cache,
+  // and a second hunt beside the tail is the duplicate-hunt race.
+  const activeRun = activeCandidateRuns.get(key);
+  if (activeRun && !activeRun.done) return "joined";
   const memory = candidateCache.get(key);
   if (memory?.candidates?.length
+      && (!memory.run || memory.run.done)
       && Date.now() - (memory.at || 0) < CAND_FRESH_TTL
       && memory.candidates.some((c) => !candidateExpired(c))) return "memory-cache";
   const persisted = loadPersistedCandidates(item, episode);
@@ -10480,7 +10736,11 @@ function mountTrailerSlot(cardEl, poster, embed) {
     trailerSlotEl.appendChild(frame);
     poster.appendChild(trailerSlotEl);
     trailerGiveUpTimer = setTimeout(() => {
-      if (!trailerSlotEl || trailerSlotEl.classList.contains("live")) return;
+      // Keyboard navigation detaches the card without the click/
+      // scroll that stops the preview; a detached slot never going
+      // live is navigation, not a dead trailer.
+      if (!trailerSlotEl || !trailerSlotEl.isConnected
+          || trailerSlotEl.classList.contains("live")) return;
       trailerFailed(cardEl.dataset.id);
     }, 6000);
   }
@@ -11146,12 +11406,16 @@ async function collectCandidatesInner(item, episode, run, opts = {}) {
     // provider. `failed` (and the statuses that never made a request) used
     // to stamp firstProvider, which put the mark before any real answer and
     // made the discovery gap unreadable for three rounds of fixes.
-    if (state === "found" || state === "no-links" || state === "no-results") {
-      if (run.firstProviderPerf == null) {
-        run.firstProviderPerf = performance.now();
-        run.lastProgressAt = Date.now();
+    if (state === "found" || state === "no-links" || state === "no-results"
+        || state === "failed") {
+      // Every provider answer is progress (TTFF/hunt-tail liveness),
+      // not only the first one.
+      run.lastProgressAt = Date.now();
+      if (state !== "failed") {
+        if (run.firstProviderPerf == null)
+          run.firstProviderPerf = performance.now();
+        run.timing?.mark("firstProvider");
       }
-      run.timing?.mark("firstProvider");
     }
     run.status.set(key, { name, state, ...extra });
     refreshCandidateSheet();
@@ -11935,7 +12199,7 @@ async function collectCandidatesInner(item, episode, run, opts = {}) {
       if (!firstAt) firstAt = Date.now();
       if (!candidateCache.get(run.key)?.candidates?.length) {
         const nowRanked = rankedNow();
-        candidateCache.set(run.key, { candidates: nowRanked, run, at: Date.now() });
+        publishRunCandidates(run, nowRanked);
         // Warm the winning stream (manifest / first bytes through
         // the proxy) while the grace runs, so Play's first frame
         // does not pay a cold CDN connection.
@@ -11958,7 +12222,7 @@ async function collectCandidatesInner(item, episode, run, opts = {}) {
     wakeRace = () => {};
   }
   const ranked = rankedNow();
-  candidateCache.set(run.key, { candidates: ranked, run, at: Date.now() });
+  const published = publishRunCandidates(run, ranked);
   // Publish late finds incrementally (throttled): a dub/quality
   // found at t=20s must reach the panel and dub hunt then, not
   // only when every one of hundreds of plugins has finished.
@@ -11967,32 +12231,29 @@ async function collectCandidatesInner(item, episode, run, opts = {}) {
     if (run.done) { clearInterval(publishTimer); return; }
     if (out.length === lastPubN || Date.now() - lastPub < 600) return;
     lastPub = Date.now(); lastPubN = out.length;
-    const late = rankedNow();
-    candidateCache.set(run.key, { candidates: late, run, at: Date.now() });
     // Persist as soon as streams exist: backing out or closing the
-    // app mid-hunt must not throw away a found server.
-    if (late.length) persistCandidates(run.key, late);
+    // app mid-hunt must not throw away a found server. The merged
+    // list is what persists and what the player receives, so a
+    // verdict or dub find landed meanwhile is never undone here.
+    const late = publishRunCandidates(run, rankedNow(),
+      { persist: true, at: candidateCache.get(run.key)?.at });
     // Only the session that claimed this hunt may receive its late
     // results: same series/episode is not enough — a previous
     // session's hunt must never overwrite a newer one's list.
     if (playCtx && run.claimedToken
         && playCtx.token === run.claimedToken
         && playSessionCurrent(playCtx.token)) {
-      const curUrl = playCtx.candidates[playCtx.idx]?.url;
-      playCtx.candidates = late;
-      const ni = late.findIndex((c) => c.url === curUrl);
-      if (ni >= 0) playCtx.idx = ni;
+      adoptCandidateList(late);
       playCtx.sourceRun = run;
     }
     refreshCandidateSheet();
     paintReadiness();
   }, 700);
-  if (ranked.length) persistCandidates(run.key, ranked);
+  if (published.length) persistCandidates(run.key, published);
   // Late results enrich the cache and the open Sources sheet.
   allJobs.then(() => {
-    const late = rankedNow();
-    candidateCache.set(run.key, { candidates: late, run, at: Date.now() });
-    if (late.length) persistCandidates(run.key, late);
+    const late = publishRunCandidates(run, rankedNow(),
+      { persist: true, at: candidateCache.get(run.key)?.at });
     // Same title/episode is not enough: only the claiming session
     // (full identity + generation) receives late results, so an
     // episode-1 hunt can never overwrite episode 2, and a replay
@@ -12000,10 +12261,7 @@ async function collectCandidatesInner(item, episode, run, opts = {}) {
     if (playCtx && run.claimedToken
         && playCtx.token === run.claimedToken
         && playSessionCurrent(playCtx.token)) {
-      const curUrl = playCtx.candidates[playCtx.idx]?.url;
-      playCtx.candidates = late;
-      const ni = late.findIndex((c) => c.url === curUrl);
-      if (ni >= 0) playCtx.idx = ni;
+      adoptCandidateList(late);
       playCtx.sourceRun = run;
     }
     refreshCandidateSheet();
@@ -12389,8 +12647,10 @@ async function autoPlay(item, episode = null, opts = {}) {
   if (persisted?.candidates?.length)
     persisted.candidates = visibleCandidates(persisted.candidates);
   if (persisted?.candidates?.length) {
-    const run = { key: workKey(item, episode), status: new Map(), done: true };
-    candidateCache.set(run.key, { candidates: persisted.candidates, run, at: persisted.at });
+    const run = { key: workKey(item, episode), status: new Map(), done: true,
+      seq: ++candidateRunSeq, cacheGen: candidateCacheGen };
+    publishRunCandidates(run, persisted.candidates,
+      { at: persisted.at });
     timing.source = persisted.state === "stale"
       ? "persisted-stale" : "persisted-fresh";
     timing.cacheState = persisted.state;
@@ -12785,9 +13045,16 @@ function playCandidate(idx, extra = {}) {
       candidateCache.delete(workKey(item, episode));
       // v1.8.88: known by identity as well as URL - a re-signed
       // copy of the stream just judged invalid is not fresh.
-      const known = new Set(ctx.candidates.flatMap((c) =>
-        [c.url, ORCH?.sourceIdentity ? ORCH.sourceIdentity(c) : null]
-          .filter(Boolean)));
+      // An explicit manual Retry earns ONE identity retry: the same
+      // streams may be tried again (a transient death is not a
+      // verdict). The flag is consumed here so the next automatic
+      // fresh hunt rejects known identities again.
+      const allowIdentityRetry = !!ctx.identityRetry;
+      ctx.identityRetry = false;
+      const known = allowIdentityRetry ? new Set()
+        : new Set(ctx.candidates.flatMap((c) =>
+          [c.url, ORCH?.sourceIdentity ? ORCH.sourceIdentity(c) : null]
+            .filter(Boolean)));
       const active = activeCandidateRuns.get(workKey(item, episode));
       // Join the original hunt first: its background tail may
       // already be seconds from a late stream. A duplicate full
@@ -12914,7 +13181,7 @@ function playCandidate(idx, extra = {}) {
     // returned: the shell opened and nothing played, with no fail state
     // and no timeout. His TopCinema log was four offers, each a join to
     // itself, commit-now at 10.4s, no picture.
-    if (others === 0 && !extra.probePassed) {
+    if (others === 0 && !extra.probePassed && !extra.manual) {
       // v1.8.60: last-resort gets exactly one turn per provider per
       // work. His log looped six times on Anime3rb: last-resort
       // re-offered a provider the probe had just rejected as
@@ -13016,11 +13283,11 @@ function playCandidate(idx, extra = {}) {
       playCtx.lastResortFailed = null;
       logEvent(`play-last-resort provider=${provKey} index=${idx}`
         + ` category=${stamped?.failureCategory || "none"}`);
-    } else if (!extra.probePassed && providerRejected(stamped)) {
+    } else if (!extra.manual && !extra.probePassed && providerRejected(stamped)) {
       logEvent(`play-skip provider=${provKey} reason=probe-rejected index=${idx}`);
       const next = firstUntriedIdx();
       return playCandidate(next >= 0 ? next : idx + 1, extra);
-    } else if (!extra.probePassed && playCtx.triedProviders?.has(provKey)) {
+    } else if (!extra.manual && !extra.probePassed && playCtx.triedProviders?.has(provKey)) {
       const next = firstUntriedIdx();
       if (next >= 0 && next !== idx) {
         logEvent(`play-skip provider=${provKey} reason=already-tried`
@@ -13319,6 +13586,7 @@ function failNext(opts, reason = "unknown") {
 }
 function openCandidateSheet() {
   if (!playCtx || !allowedContent(playCtx.item)) return;
+  modalItem = playCtx.item;
   const run = playCtx.sourceRun || lastSourceRun;
   const entries = run ? [...run.status.values()]
     .filter((e) => allowedPlugin({ name: e.name })) : [];
@@ -13345,11 +13613,14 @@ function openCandidateSheet() {
   const deadLine = t("srcDead")(countState("failed"),
     countState("resting"), countState("deferred"), noDom,
     countState("no-results"));
+  // Neutral labels only: no source/provider names or domains on
+  // the app surface (Extensions diagnostics is the management
+  // exception; this candidate sheet is not).
   const statusRows = entries.filter((e) => e.state in order)
     .sort((a, b) =>
-    (order[a.state] - order[b.state]) || a.name.localeCompare(b.name)).map((e) => `
+    (order[a.state] - order[b.state]) || a.name.localeCompare(b.name)).map((e, i) => `
     <div class="stream" style="cursor:default">${ic(e.state === "found" ? "check" : e.state === "searching" || e.state === "queued" ? "clock" : "x")}
-    <span class="stx"><b>${esc(e.name)}</b><small>${esc(stateLabel(e))}${e.guessed ? ` · ${t("stGuessed")}` : ""}${e.domain ? ` · ${esc(e.domain)}` : ""}</small></span></div>`).join("")
+    <span class="stx"><b>${esc(t("server")(i + 1))}</b><small>${esc(stateLabel(e))}</small></span></div>`).join("")
     + (deadLine ? `<p class="src-note" style="margin-top:10px">${esc(deadLine)}</p>` : "");
   modal(`<h3>${t("sources")}</h3><p>${esc(playCtx.item.title)}${playCtx.episode ? ` · S${playCtx.episode.season} E${playCtx.episode.episode}` : ""}</p>
     ${entries.length ? `<p class="src-note" style="margin:-12px 0 12px">${esc(t("srcSummary")(tried, entries.length, foundSrc, noDom))}${searching ? `<br>${esc(t("srcStillSearching"))}` : ""}</p>` : ""}
@@ -13359,7 +13630,7 @@ function openCandidateSheet() {
       .filter(([c]) => visibleCandidates([c]).length)
       .map(([c, i]) => `
       <button class="stream" data-a="cand" data-i="${i}">${ic(i === playCtx.idx ? "check" : "play")}
-      <span class="stx"><b>${esc(c.source || c.label || c.name || "Stream")}${i === playCtx.idx ? ` · ${esc(t("nowPlaying"))}` : i === 0 ? " · ★" : ""}</b><small class="src-state" data-state="${esc(ORCH?.candidateState ? ORCH.candidateState(c, { playing: i === playCtx.idx, recommended: i === 0 }) : "discovered")}"></small><small>${esc([c.container ? c.container.toUpperCase() : "", audioKind(c), c.title && c.title !== c.label ? c.title : t("directNote")].filter(Boolean).join(" · "))}</small></span>
+      <span class="stx"><b>${esc(t("server")(i + 1))}${i === playCtx.idx ? ` · ${esc(t("nowPlaying"))}` : i === 0 ? " · ★" : ""}</b><small class="src-state" data-state="${esc(ORCH?.candidateState ? ORCH.candidateState(c, { playing: i === playCtx.idx, recommended: i === 0 }) : "discovered")}"></small><small>${esc([qNum(c) ? qNum(c) + "p" : "", c.container ? c.container.toUpperCase() : "", audioKind(c), t("directNote")].filter(Boolean).join(" · "))}</small></span>
       ${qNum(c) ? `<span class="qbadge">${qNum(c)}p</span>` : ""}</button>`).join("")}
     ${entries.length ? `<details ${wasOpen ? "open" : ""} style="margin-top:14px"><summary class="src-note" style="cursor:pointer">${esc(t("srcSummary")(tried, entries.length, foundSrc, noDom))}</summary>
       <div style="margin-top:10px">${statusRows}</div></details>` : ""}</div>
@@ -13544,6 +13815,9 @@ function closePlayer(keepFs = false, opts = {}) {
   if (!keepFs) {
     autoPlayGen++;
     playCtx?.session?.complete("user-close");
+    // No stale session survives a full close: deferred dub/subtitle
+    // work must never start a hunt for a title nobody is watching.
+    playCtx = null;
     playSessions?.invalidate();
     const wasWatch = view === "watch" && nowPlaying;
     const item = watchCtx?.item || nowPlaying?.item;
@@ -13763,7 +14037,19 @@ function renderVideoPlayer(item, url, opts = {}) {
   const video = $("#p-video"), playBtn = $("#p-play"), tl = $("#p-tl");
   const fill = $("#p-fill"), buf = $("#p-buf"), kn = $("#p-kn"), tip = $("#p-tip"), timeEl = $("#p-time");
   const qualityBtn = $("#p-quality"), qLabel = $("#p-qlabel"), qMenu = $("#p-qmenu");
-  let hls = null, idleTimer = null, loadTimer = null, upgradeTimer = null;
+  let hls = null, idleTimer = null, upgradeTimer = null;
+  let cleanTimer = null;
+  // Every deferred action this player arms (loading note, subtitle
+  // probe, dub auto-pass, HLS recovery, subtitle lift) goes through
+  // one bag drained by playerCleanup. Handles used to scatter —
+  // some never stored — so they fired into the next title's player
+  // after close/failover (the loading note over a playing film, a
+  // subtitle probe painting a closed title's rows, a dub hunt for a
+  // title nobody is watching).
+  const playerTimers = ORCH?.createTimerBag
+    ? ORCH.createTimerBag() : null;
+  const after = (ms, fn) => playerTimers
+    ? playerTimers.after(ms, fn) : setTimeout(fn, ms);
   let premiumTick = () => {}, premiumEnded = () => false, savePos = () => {};
   let premiumCleanup = () => {}, applyCueStyle = () => {}, detectRecap = () => {};
   let learnFromSeek = () => {}, premiumKeys = null;
@@ -13791,14 +14077,13 @@ function renderVideoPlayer(item, url, opts = {}) {
   // rebuffer mid-playback keeps the last frame and says nothing. The
   // hairline is never reset here - a switch continues from where it was.
   // One line, only if the wait passes eight seconds, and never a number.
-  let noteTimer = setTimeout(() => {
-    if (revealed) return;
+  let noteTimer = after(8000, () => {
+    if (revealed || !document.body.contains(video)) return;
     const n = $("#find-note");
     if (n && n.hidden) { n.textContent = t("playerStillStarting"); n.hidden = false; }
-  }, 8000);
+  });
   let loadNoteTimer = noteTimer;
   const setState = (s) => {
-    clearTimeout(loadTimer);
     if (s !== "loading") {
       clearTimeout(loadNoteTimer);
       const note = $("#find-note");
@@ -13946,9 +14231,9 @@ function renderVideoPlayer(item, url, opts = {}) {
           switchTo(idx, { cleanUpgraded: true });
           return;
         }
-        setTimeout(checkClean, 2000);
+        cleanTimer = after(2000, checkClean);
       };
-      setTimeout(checkClean, 1500);
+      cleanTimer = after(1500, checkClean);
     }
     // Quality floor: stuck at 240p/360p is not acceptable when the
     // hundreds of background sources may do better. Keep playing,
@@ -13972,15 +14257,16 @@ function renderVideoPlayer(item, url, opts = {}) {
               switchTo(idx, { qualityUpgraded: true });
           return;
         }
-        upgradeTimer = setTimeout(check, 2000);
+        upgradeTimer = after(2000, check);
       };
-      upgradeTimer = setTimeout(check, 1500);
+      upgradeTimer = after(1500, check);
     }
   });
   // Stall watchdog: a server that buffers without advancing for
   // 12s (or never starts within 15s) is abandoned for the next
   // candidate automatically — no sitting on a spinner.
   let stallTimer = null, stallAt = -1, stallFired = false;
+  let seekExtensionMs = 0;
   let stallDeadline = 0, stallBufferedAt = 0;
   let lastMediaProgressAt = 0;
   const attemptT0 = Date.now();
@@ -14118,10 +14404,15 @@ function renderVideoPlayer(item, url, opts = {}) {
       // tick: player open, no picture, no fail state, forever. Once
       // something has played, paused means paused and the guard stands
       // aside as before.
-      if (video.paused && (hasPlayed || phase !== "startup")) return;
+      if (video.paused && (hasPlayed || phase !== "startup"
+          || opts.paused)) return; // intentional paused start is not a stall
       // A seek in flight is not a dead server: short explicit
       // extension instead of failing over mid-scrub.
-      if (video.seeking || seekTarget != null) {
+      if ((video.seeking || seekTarget != null)
+          && seekExtensionMs < 15000) {
+        // Bounded total: a seek that never lands cannot extend the
+        // watchdog forever.
+        seekExtensionMs += 2000;
         stallDeadline = Date.now() + 2000; armStall(phase, true); return;
       }
       if (video.currentTime > stallAt + 0.5) {
@@ -14143,7 +14434,7 @@ function renderVideoPlayer(item, url, opts = {}) {
       if (opts.candidates?.[opts.candIdx] && attemptIsLive(opts))
         recordServer(opts.candidates[opts.candIdx], "stall");
       if (!failOnce({ stall: true,
-          stage: opts.hlsStage || "startup" })) setState("loading");
+          stage: opts.hlsStage || "startup" })) setState("error");
     }, Math.max(50, stallDeadline - Date.now()));
   };
   let hasPlayed = false, rebufferAt = 0;
@@ -14161,6 +14452,7 @@ function renderVideoPlayer(item, url, opts = {}) {
     if (!attemptIsLive(opts)) return; // stale: owns nothing
     clearTimeout(stallTimer);
     stallDeadline = 0;
+    seekExtensionMs = 0;
     firstFrameGateUntil = 0; // discovery may enrich behind playback
     hasPlayed = true;
     if (rebufferAt && opts.timing) {
@@ -14522,6 +14814,14 @@ function renderVideoPlayer(item, url, opts = {}) {
     opts.hlsStage = "manifest";
     hls.loadSource(url);
     hls.attachMedia(video);
+    // Subtitle selection is Mivo's, never the manifest's: a
+    // DEFAULT=YES rendition auto-showing behind the panel both
+    // ignored the user's off/language choice and stacked under an
+    // external track loaded later (duplicate lines). Deselecting
+    // here (after loadSource, whose manifest-loading reset already
+    // ran) turns the engine's default-track selection off; the
+    // panel/auto-load then picks exactly one track.
+    try { hls.subtitleTrack = -1; } catch { /* best-effort */ }
     hls.on(window.Hls.Events.MANIFEST_PARSED, () => {
       if (!document.body.contains(video) || !attemptIsLive(opts)) return;
       opts.hlsStage = "segment";
@@ -14646,15 +14946,19 @@ function renderVideoPlayer(item, url, opts = {}) {
       if (decision.action === "startLoad") {
         hlsRecovery.network++;
         setState("loading");
-        setTimeout(() => { try { hls?.startLoad(); } catch { /* gone */ } },
-          decision.delayMs || 800);
+        after(decision.delayMs || 800, () => {
+          if (!document.body.contains(video)) return;
+          try { hls?.startLoad(); } catch { /* gone */ }
+        });
         return;
       }
       if (decision.action === "recoverMedia") {
         hlsRecovery.media++;
         setState("loading");
-        setTimeout(() => { try { hls?.recoverMediaError(); } catch { /* gone */ } },
-          decision.delayMs || 300);
+        after(decision.delayMs || 300, () => {
+          if (!document.body.contains(video)) return;
+          try { hls?.recoverMediaError(); } catch { /* gone */ }
+        });
         return;
       }
       if (!failOnce({ message: `${data.type || ""} ${data.details || ""}`,
@@ -14899,14 +15203,18 @@ function renderVideoPlayer(item, url, opts = {}) {
       try { preloadVideo.currentTime = video.currentTime + 3; } catch { /* ignore */ }
     }
   });
+  let switchGen = 0, switchTimer = null;
   function switchTo(idx, extra = {}) {
     const c = playCtx?.candidates?.[idx];
     if (!c) return;
+    const gen = ++switchGen; // a newer switch supersedes this one
+    clearTimeout(switchTimer);
     if (c.kind !== "direct") { playCandidate(idx, extra); return; }
     const pv = preloadCandidate(idx);
     let done = false;
     const go = () => {
-      if (done || !document.body.contains(video)) return;
+      if (done || gen !== switchGen
+          || !document.body.contains(video)) return;
       done = true;
       playCandidate(idx, { ...extra, manual: true,
         startAt: seekTarget ?? video.currentTime, paused: video.paused,
@@ -14916,7 +15224,8 @@ function renderVideoPlayer(item, url, opts = {}) {
     // Current stream keeps playing while the next buffers; switch
     // the moment it can play (2.5s cap), never a spinner.
     if (!pv || pv.readyState >= 3) go();
-    else { pv.addEventListener("canplay", go, { once: true }); setTimeout(go, 2500); }
+    else { pv.addEventListener("canplay", go, { once: true });
+      switchTimer = setTimeout(go, 2500); }
   }
   // ---- premium: exact resume, skip intro/recap, autoplay next,
   // speed, PiP, scene bookmarks, subtitle styling ----
@@ -15273,6 +15582,7 @@ function renderVideoPlayer(item, url, opts = {}) {
   // ---- audio / subtitles panel: only what actually exists ----
   let pendingDub = null, dubTimer = null, asTimer = null;
   let loadedSubLang = null, subLoadGen = 0, subLoadingLang = null;
+  let subLoadingKey = null;
   const subProbe = { state: "idle", hits: {}, note: "" };
   // v1.8.46: "nothing found" has three different meanings and the
   // panel says which one it is instead of one vague sentence.
@@ -15393,9 +15703,11 @@ function renderVideoPlayer(item, url, opts = {}) {
     // here when a server that has it is found, and the hunt keeps
     // running behind playback so late finds appear live.
     const found = new Map(avail.map((a) => [a.kind, a.count]));
-    if (!found.has("original")) found.set("original", 0);
-    if (!found.has(cur)) found.set(cur, 0);
-    const kinds = ["original",
+    // Only real audio: never invent an Original row when no original
+    // candidate exists; the currently playing kind is real by
+    // definition, so it stays even if its candidate later failed.
+    if (currentCandidate() && !found.has(cur)) found.set(cur, 0);
+    const kinds = [...(found.has("original") ? ["original"] : []),
       ...[...found.keys()].filter((k) => k !== "original")];
     const tracks = (typeof hls !== "undefined" && hls?.audioTracks?.length > 1)
       ? hls.audioTracks.map((tr, i) => `<button class="asopt ${hls.audioTrack === i ? "on" : ""}" data-atrack="${i}">
@@ -15448,7 +15760,10 @@ function renderVideoPlayer(item, url, opts = {}) {
     // waits for the buffer cushion before every request).
     if (kinds.length === 1 && !dubAutoTried && !dubPass) {
       dubAutoTried = true;
-      setTimeout(() => { if (playCtx?.item && !dubPass) startDubPass(); }, 2500);
+      after(2500, () => {
+        if (document.body.contains(video) && playCtx?.item && !dubPass)
+          startDubPass();
+      });
     }
   }
   // Rule 2: EVERY subtitle that exists is listed and playable —
@@ -15527,6 +15842,9 @@ function renderVideoPlayer(item, url, opts = {}) {
   }
   // Native cues sit above the control bar, never under it.
   const addSubTrack = (vtt, lang = settings.subLang) => {
+    // A file track replaces any in-stream HLS subtitle rendition:
+    // both showing at once is the double-subtitle defect.
+    try { if (hls) hls.subtitleTrack = -1; } catch { /* engine gone */ }
     for (const old of video.querySelectorAll("track")) old.remove();
     const track = document.createElement("track");
     track.kind = "subtitles"; track.label = lang; track.srclang = lang;
@@ -15538,12 +15856,27 @@ function renderVideoPlayer(item, url, opts = {}) {
         const tt = track.track;
         applyCueStyle();
         detectRecap(tt?.cues);
-        if (tt) tt.mode = loadedSubLang === lang ? "showing" : "disabled";
+        if (!tt) return;
+        // Identity, not language alone: a newer pick (off, an HLS
+        // rendition, another file) within the lift window must not
+        // be undone by this stale timer resurrecting the old track.
+        if (loadedSubLang !== lang || !video.contains(track)) {
+          tt.mode = "disabled";
+          return;
+        }
+        // Exactly one showing: deselect the HLS rendition and
+        // disable every other track before this one shows, or the
+        // embedded and external cues render stacked.
+        if (RULES?.applySubtitleSelection)
+          RULES.applySubtitleSelection(
+            { hls, textTracks: video.textTracks },
+            { kind: "external", track: tt });
+        else tt.mode = "showing";
       } catch { /* cue styling is best-effort */ }
     };
     track.addEventListener("load", lift);
     video.appendChild(track);
-    setTimeout(lift, 150); setTimeout(lift, 800);
+    after(150, lift); after(800, lift);
     loadedSubLang = lang;
     lastSubtitle = { key: workKey(item, opts.episode), vtt, lang };
     paintSubs();
@@ -15568,7 +15901,10 @@ function renderVideoPlayer(item, url, opts = {}) {
   // downloads. A dead first file no longer reads as "subtitles
   // fail" while the rest of the language sits unlisted.
   async function loadSub(lang, firstKey = null) {
-    if (subLoadingLang === lang) return;
+    // A second pick in the same language supersedes the in-flight
+    // load (generation cancel, like chooseSub) instead of being
+    // silently dropped by a same-language loading guard.
+    if (subLoadingLang === lang && subLoadingKey === firstKey) return;
     const group = subOptionsNow().filter((o) => o.lang === lang
       && o.origin !== "hls");
     if (!group.length) return;
@@ -15577,7 +15913,7 @@ function renderVideoPlayer(item, url, opts = {}) {
          ...group.filter((o) => o.key !== firstKey)]
       : group;
     const gen = ++subLoadGen;
-    subLoadingLang = lang;
+    subLoadingLang = lang; subLoadingKey = firstKey;
     try {
       for (const o of ordered) {
         try {
@@ -15593,15 +15929,23 @@ function renderVideoPlayer(item, url, opts = {}) {
         } catch { /* next track in the same language */ }
       }
       if (gen === subLoadGen) toast(t("subFail"), "alert");
-    } finally { if (subLoadingLang === lang) subLoadingLang = null; }
+    } finally {
+      if (gen === subLoadGen) { subLoadingLang = null; subLoadingKey = null; }
+    }
   }
   function chooseSubOption(o) {
     settings.subLang = o.lang; saveSettings();
     if (o.origin === "hls") {
-      subLoadGen++; subLoadingLang = null;
-      if (hls) hls.subtitleTrack = o.hlsIndex;
+      subLoadGen++; subLoadingLang = null; subLoadingKey = null;
       loadedSubLang = o.lang; loadedSubKey = o.key;
-      for (const tr of video.textTracks) tr.mode = "disabled";
+      // Disable the external track BEFORE selecting the rendition:
+      // the old order selected, then disabled everything including
+      // the pick, and the engine switched it straight back off.
+      if (RULES?.applySubtitleSelection)
+        RULES.applySubtitleSelection(
+          { hls, textTracks: video.textTracks },
+          { kind: "hls", index: o.hlsIndex });
+      else if (hls) hls.subtitleTrack = o.hlsIndex;
       paintSubs();
       return;
     }
@@ -15611,11 +15955,16 @@ function renderVideoPlayer(item, url, opts = {}) {
   }
   function chooseSub(lang, fileIndex = 0) {
     settings.subLang = lang; saveSettings();
-    subLoadGen++; subLoadingLang = null; // cancel any in-flight load
+    subLoadGen++; subLoadingLang = null; subLoadingKey = null; // cancel any in-flight load
     if (lang === "off") {
       loadedSubLang = null; loadedSubKey = null;
-      if (hls) hls.subtitleTrack = -1;
-      for (const tr of video.textTracks) tr.mode = "disabled";
+      if (RULES?.applySubtitleSelection)
+        RULES.applySubtitleSelection(
+          { hls, textTracks: video.textTracks }, { kind: "off" });
+      else {
+        if (hls) hls.subtitleTrack = -1;
+        for (const tr of video.textTracks) tr.mode = "disabled";
+      }
       paintSubs();
       return;
     }
@@ -15627,7 +15976,12 @@ function renderVideoPlayer(item, url, opts = {}) {
         && (fileIndex == null || fileIndex === 0
           || loadedSubKey === fileIndex)) {
       loadedSubLang = lang;
-      for (const tr of video.textTracks) tr.mode = tr === existing.track ? "showing" : "disabled";
+      if (RULES?.applySubtitleSelection)
+        RULES.applySubtitleSelection(
+          { hls, textTracks: video.textTracks },
+          { kind: "external", track: existing.track });
+      else
+        for (const tr of video.textTracks) tr.mode = tr === existing.track ? "showing" : "disabled";
       applyCueStyle();
       paintSubs();
       return;
@@ -15676,13 +16030,13 @@ function renderVideoPlayer(item, url, opts = {}) {
   // any throw inside it an unhandled rejection. Same for the first
   // paint it does.
   const startProbe = () => {
-    if (subProbeStarted) return;
+    if (subProbeStarted || !document.body.contains(video)) return;
     subProbeStarted = true;
     try { probeSubs().catch(() => { /* probe is best-effort */ }); }
     catch { /* synchronous throw is the same thing */ }
   };
-  video.addEventListener("playing", () => setTimeout(startProbe, 1500), { once: true });
-  setTimeout(startProbe, 6000);
+  video.addEventListener("playing", () => after(1500, startProbe), { once: true });
+  after(6000, startProbe);
   // ---- dub picking: switch to a server that actually has it, or
   // keep hunting in the background and switch seamlessly when found.
   function startDubHunt() {
@@ -15884,8 +16238,16 @@ function renderVideoPlayer(item, url, opts = {}) {
     el.removeEventListener("mousemove", wake);
     clearTimeout(clickTimer); clearTimeout(padTimer);
     releaseAudio8d(video);
-    clearTimeout(idleTimer); clearTimeout(loadTimer);
-    clearTimeout(upgradeTimer); clearTimeout(seekTimer); clearTimeout(stallTimer);
+    // The loading-note timer was never cleared here (cleanup named
+    // a dead variable instead), so it fired over the next attempt's
+    // film. The bag drains it and every other deferred action this
+    // player armed; scheduling after dispose is a no-op.
+    clearTimeout(noteTimer);
+    playerTimers?.dispose();
+    clearTimeout(idleTimer);
+    clearTimeout(upgradeTimer); clearTimeout(cleanTimer);
+    clearTimeout(switchTimer); switchGen++;
+    clearTimeout(seekTimer); clearTimeout(stallTimer);
     clearInterval(stableTimer);
     clearInterval(dubTimer); clearInterval(asTimer);
     // v1.8.74: stop any corner auditor with the player it belongs to.
@@ -15895,7 +16257,7 @@ function renderVideoPlayer(item, url, opts = {}) {
     opts.hardsubAuditStop = null;
     premiumCleanup();
     destroyPreload();
-    if (hls) hls.destroy();
+    if (hls) { hls.destroy(); hls = null; }
     // load() after removing src: without it a direct stream can keep
     // playing as ghost audio with no visible player.
     video.pause(); video.removeAttribute("src"); video.load();
@@ -16041,7 +16403,7 @@ async function render() {
   if (view === "home") h = `<div class="vin vin-home">${vHome()}</div>`;
   else if (animeHubOn()) h = vAnimeHome();
   else if (CATALOG_VIEWS.includes(view)) h = vDiscover();
-  else if (view === "details") h = await vDetails(currentItem?.id, currentItem?.media_type);
+  else if (view === "details") h = await vDetails(currentItem?.id, currentItem?.media_type, gen);
   else if (view === "season") h = vSeasonPage();
   else if (view === "works") h = vWorks();
   else if (view === "profile") h = vProfile();
@@ -16182,8 +16544,7 @@ document.addEventListener("click", async (e) => {
   const a = el.dataset.a, id = el.dataset.id;
   if (a === "watch" || a === "episode") uiCue("play");
   else if (a === "back") { /* goBack cues itself */ }
-  else if (a === "set-toggle")
-    uiCue(el.classList.contains("on") ? "toggleOff" : "toggle");
+  else if (a === "set-toggle") { /* cue after the flip, in the handler */ }
   else if (["wl", "fav", "char-fav"].includes(a)) { /* toast cues place */ }
   else if (["nav", "open", "spot", "car", "prof", "dscroll",
       "season-page", "trailer", "season-trailer"].includes(a))
@@ -16250,7 +16611,7 @@ document.addEventListener("click", async (e) => {
       const ep = parseEpLabel(item.episode_label);
       autoPlay(item, ep);
     },
-    dscroll: () => document.getElementById(el.dataset.t)?.scrollIntoView({ behavior: "smooth", block: "start" }),
+    dscroll: () => document.getElementById(el.dataset.t)?.scrollIntoView({ behavior: reducedMotion() ? "auto" : "smooth", block: "start" }),
     epsort: () => { epDesc = !epDesc; const box = $("#episodes"); if (box && currentItem) box.innerHTML = episodesHtml(currentItem, selSeason, view === "watch" ? watchCtx?.episode : null); el.innerHTML = ic("rows") + (epDesc ? t("newestFirst") : t("oldestFirst")); },
     "ep-watched": () => {
       e.stopPropagation();
@@ -16390,7 +16751,7 @@ document.addEventListener("click", async (e) => {
           && nowPlaying.episode.season === ep.season
           && nowPlaying.episode.episode === ep.episode
           && normHistId(nowPlaying.item.id) === normHistId(currentItem.id)) {
-        $("#watch-slot")?.scrollIntoView({ behavior: "smooth", block: "start" });
+        $("#watch-slot")?.scrollIntoView({ behavior: reducedMotion() ? "auto" : "smooth", block: "start" });
         return;
       }
       autoPlay(currentItem, { ...ep, label: `S${ep.season} E${ep.episode}` },
@@ -16455,7 +16816,7 @@ document.addEventListener("click", async (e) => {
       const next = !names.some((n) => providerEnabled(n));
       for (const n of names) st[n] = next;
       st[id] = next;
-      localStorage.setItem("mivo-providers", JSON.stringify(st));
+      if (!safeSet("mivo-providers", st)) return;
       if (view === "settings" && el.classList.contains("toggle")) {
         el.classList.toggle("on", st[id]);
         el.setAttribute("aria-checked", String(st[id]));
@@ -16471,7 +16832,7 @@ document.addEventListener("click", async (e) => {
     },
     "ext-toggle": () => {
       const st = extState(); st[id] = st[id] === false ? true : false;
-      localStorage.setItem("mivo-ext-state", JSON.stringify(st));
+      if (!safeSet("mivo-ext-state", st)) return;
       if (id === "MegaProvider" && st[id]) { render(); runMegaProvider(); return; }
       render();
     },
@@ -16615,10 +16976,15 @@ document.addEventListener("click", async (e) => {
       const box = $("#anime-library"); if (box) { box.innerHTML = animeLibraryHtml(); scheduleArtwork(box); } },
     lib: () => { libTab = el.dataset.k; render(); },
     rmhist: () => {
-      // Rows are per-episode: remove only this episode's row.
+      // Rows are per-episode: remove only this episode's row,
+      // matched by normalized identity (legacy label formats and
+      // decorated ids included), and drop its resume point too.
       const ep = el.dataset.ep || "";
+      const key = histKeyOf(id, ep);
       safeSet("mivo-history", historyList().filter((h) =>
-        !(h.item.id === id && (h.item.episode_label || "") === ep)));
+        histKey(h) !== key));
+      const prog = { ...progressStore() };
+      if (prog[key]) { delete prog[key]; writeProgress(prog); }
       toast(t("removedHist"), "x"); render();
     },
     clearhist: () => confirmDlg(t("clearHistQ"), t("clearHistBody"), t("clearHistory"), () => {
@@ -16641,7 +17007,7 @@ document.addEventListener("click", async (e) => {
       el.setAttribute("aria-expanded", String(!open));
       el.textContent = open ? t("readMore") : t("showLess"); },
     "home-season-all": () => { animeSeasonSel = currentAnimeSeason(); animeBrowse = true; go("anime");
-      requestAnimationFrame(() => $("#anime-seasonal")?.scrollIntoView({ behavior: "smooth" })); },
+      requestAnimationFrame(() => $("#anime-seasonal")?.scrollIntoView({ behavior: reducedMotion() ? "auto" : "smooth" })); },
     "season-page": () => {
       if (!currentItem || el.disabled) return;
       navDir = "fwd";
@@ -16672,7 +17038,7 @@ document.addEventListener("click", async (e) => {
       if (!row) return;
       const rtl = document.documentElement.dir === "rtl";
       row.scrollBy({ left: (+el.dataset.d) * (rtl ? -1 : 1)
-        * Math.max(160, row.clientWidth * 0.8), behavior: "smooth" });
+        * Math.max(160, row.clientWidth * 0.8), behavior: reducedMotion() ? "auto" : "smooth" });
       setTimeout(syncSeasonArrows, 350);
     },
     trailer: () => { if (item) openTrailerModal(
@@ -16812,9 +17178,14 @@ document.addEventListener("click", async (e) => {
         const account = { subject: r.subject, name: r.name,
           email: r.email, picture: r.picture,
           expiresAt: Date.now() + (r.expires_in || 3600) * 1000 };
-        if (!activateGoogleLibrary(account))
+        if (!activateGoogleLibrary(account)) {
+          // No half sign-in: a stored token with the wrong library
+          // namespace active would sync the wrong lists.
+          try { await invoke("google_token_delete"); } catch { /* gone */ }
           throw new Error("Could not switch the local library");
-        saveGoogleAccount(account);
+        }
+        if (!saveGoogleAccount(account))
+          toast(t("storageFull"), "alert");
         settings.onboarded = true; saveSettings();
         // Reconnect (v1.8.26 item 1): same handler re-mints the
         // token with the drive.appdata scope; same account keeps
@@ -16835,12 +17206,19 @@ document.addEventListener("click", async (e) => {
     },
     "google-sync": async () => { await googleSync(true); render(); },
     "google-signout": async () => {
-      try { await invoke?.("google_token_delete"); }
-      catch (e) { toast(`${t("syncFail")}: ${e}`, "alert"); return; }
+      // Swap the library namespace FIRST: deleting the token while
+      // the Google library is still active left it visible (and
+      // syncable) under a signed-out profile if the swap failed.
+      const account = googleAccount();
       if (!activateLibraryNamespace("anonymous")) {
         toast(t("storageFull"), "alert"); return;
       }
-      saveGoogleAccount(null);
+      try { await invoke?.("google_token_delete"); }
+      catch (e) {
+        if (account) activateGoogleLibrary(account); // roll back
+        toast(`${t("syncFail")}: ${e}`, "alert"); return;
+      }
+      if (!saveGoogleAccount(null)) toast(t("storageFull"), "alert");
       toast(t("signedOut"), "check"); renderTop(); render(); },
     pclose: () => backFromPlayer(),
     psources: () => { if (playCtx) openCandidateSheet(); },
@@ -16850,11 +17228,17 @@ document.addEventListener("click", async (e) => {
     pretry: () => {
       if (!playCtx) return;
       playCtx.retriedFresh = false;
+      playCtx.identityRetry = true;
       playCtx.terminalRecorded = false;
       playCtx.terminalLogged = false;
       terminalWorks.delete(workKey(playCtx.item, playCtx.episode));
       playCtx.session = newPlaySession(playCtx.item, playCtx.episode);
-      playCandidate(playCtx.candidates.length, { noSeamless: true });
+      // Retry must look alive at once: warm shell (still + hairline)
+      // replaces the failure box while the fresh hunt runs.
+      closePlayer(true);
+      warmShell(playCtx.item, playCtx.episode, playCtx.mode);
+      playCandidate(playCtx.candidates.length,
+        { noSeamless: true, manual: true });
     },
     "bm-play": () => {
       const b = bookmarksList().find((x) => x.id === id);
@@ -16887,6 +17271,7 @@ document.addEventListener("click", async (e) => {
       const k = el.dataset.k;
       settings[k] = !settings[k];
       saveSettings();
+      uiCue(settings[k] ? "toggle" : "toggleOff");
       for (const copy of $$(`[data-a="set-toggle"][data-k="${k}"]`)) {
         copy.classList.toggle("on", settings[k]);
         copy.setAttribute("aria-checked", String(settings[k]));
@@ -16903,12 +17288,23 @@ document.addEventListener("click", async (e) => {
           abandonBackgroundHunts();
           if (trailerModalItem && !allowedContent(trailerModalItem))
             closeTrailerModal();
+          if (modalItem && !allowedContent(modalItem)) closeModal();
+          if (currentItem && !allowedContent(currentItem)
+              && ["details", "season"].includes(view)) {
+            view = "home"; pendingScrollRestore = 0;
+          }
           if (nowPlaying?.item && !allowedContent(nowPlaying.item))
             closePlayer();
         }
         renderSide();
         toast(t("contentFilter") + ": " + (settings[k] ? "✓" : "✕"),
           "shield");
+      }
+      if (k === "autoCheckUpdates") {
+        if (!settings[k]) {
+          clearTimeout(updateRecheckTimer);
+          clearTimeout(updatePromptTimer);
+        } else scheduleUpdateRecheck(6 * 60 * 60 * 1000);
       }
       if (k === "audio8d") applyAudio8dToPlayer();
       if (k === "gamepad" && settings[k]) startGamepadNav();
@@ -17015,13 +17411,15 @@ if (!settings.accentMigrated) { settings.accent = "crimson"; settings.accentMigr
     "set-import-settings": () => { const f = $("#set-import-file"); f.dataset.kind = "settings"; f.click(); },
     "set-clear-library": () => confirmDlg(t("clearLibraryQ"), t("clearLibraryBody"),
       t("clear"), () => {
-        localStorage.setItem("mivo-list", "[]");
-        localStorage.setItem("mivo-favs", "[]");
-        localStorage.setItem("mivo-watched", "[]");
-        localStorage.setItem("mivo-not-interested", "[]");
-        localStorage.setItem("mivo-fav-characters", "[]");
-        localStorage.setItem("mivo-fav-episodes", "[]");
-        localStorage.setItem("mivo-ep-watched", "{}");
+        // Complete clear: every library key (lists, history,
+        // watchlog, progress, bookmarks, anime/status), with
+        // tombstones so sync cannot resurrect any of it.
+        tombstoneSyncIds();
+        for (const k of LIBRARY_KEYS) {
+          if (k === "mivo-tombstones") continue;
+          try { localStorage.removeItem(k); } catch { /* quota */ }
+        }
+        progressCache = null;
         watchedCache.refs = null;
         toast(t("libraryCleared"), "trash"); render();
       }),
@@ -17385,8 +17783,12 @@ async function refreshGoogleInner() {
       name: r.name || g.name, email: r.email || g.email,
       picture: r.picture || g.picture,
       expiresAt: Date.now() + (r.expires_in || 3600) * 1000 };
-    activateGoogleLibrary(account);
-    saveGoogleAccount(account);
+    if (!activateGoogleLibrary(account)) {
+      logEvent("library namespace activation failed on refresh");
+      return; // never save the profile over the wrong namespace
+    }
+    if (!saveGoogleAccount(account))
+      logEvent("google profile save failed on refresh");
     if (!$("#tsearch")?.value) renderTop();
   } catch { /* keep profile; user can sign in again from Settings */ }
 }
@@ -17430,25 +17832,39 @@ function startGamepadNav() {
     const pad = [...navigator.getGamepads()].find(Boolean);
     if (!pad) return;
     const playerOpen = $("#player")?.classList.contains("show");
-    const typing = /INPUT|TEXTAREA|SELECT/
-      .test(document.activeElement?.tagName || "");
-    if (!playerOpen && !typing && !$("#modal") && !$("#trl")) {
+    if (playerOpen) prev.clear(); // held state never leaks across surfaces
+    const active = document.activeElement;
+    const typing = /INPUT|TEXTAREA/.test(active?.tagName || "")
+      && !["checkbox", "radio", "range", "button"].includes(active?.type);
+    const inSelect = active?.tagName === "SELECT";
+    if (!playerOpen) {
       const pressed = (i) => !!pad.buttons[i]?.pressed;
       const edge = (i, fn) => {
         if (pressed(i) && !prev.has(i)) fn();
         pressed(i) ? prev.add(i) : prev.delete(i);
       };
+      // Form controls are not traps: up/down leave the field,
+      // left/right keep the caret, B blurs, A activates selects.
       edge(12, () => moveFocus("up"));
       edge(13, () => moveFocus("down"));
-      edge(14, () => moveFocus("left"));
-      edge(15, () => moveFocus("right"));
+      if (!typing) {
+        edge(14, () => moveFocus("left"));
+        edge(15, () => moveFocus("right"));
+      } else { prev.delete(14); prev.delete(15); }
       edge(0, () => {
         const el = document.activeElement;
-        if (el && el !== document.body) { uiCue("select"); el.click(); }
+        if (el && el !== document.body && !typing) {
+          uiCue("select"); el.click();
+        }
       });
-      edge(1, () => goBack());
+      edge(1, () => {
+        if (typing || inSelect) { active.blur(); prev.clear(); }
+        else if ($("#trl")) closeTrailerModal();
+        else if ($("#modal")) closeModal();
+        else goBack();
+      });
       const now = Date.now();
-      if (now - stickAt > 220) {
+      if (!typing && now - stickAt > 220) {
         const lx = pad.axes[0] || 0, ly = pad.axes[1] || 0;
         if (Math.abs(lx) > 0.6 || Math.abs(ly) > 0.6) {
           moveFocus(Math.abs(lx) > Math.abs(ly)
@@ -17588,7 +18004,8 @@ afterPaint(async () => {
     if (settings.autoCheckUpdates !== false && invoke) {
       // Silent launch check (v0.8.0): never gates boot, prompts only
       // when a newer version really exists.
-      setTimeout(() => checkForUpdates(true).catch(() => {}), 6000);
+      setTimeout(() => validateUpdateCache()
+        .then(() => checkForUpdates(true)).catch(() => {}), 6000);
     }
   });
 });

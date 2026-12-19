@@ -3198,6 +3198,86 @@
     return { state: stale ? "stale" : "fresh", candidates,
       refresh: stale, metadata: entry.metadata || [] };
   }
+  // Merge one hunt publish into the cached candidate list instead of
+  // replacing it wholesale. A hunt's tail keeps publishing after its
+  // foreground return, from its own local list: a whole-list replace
+  // there resurrects candidates judged invalid during prep/playback
+  // (the failure stamp lives on cache copies, never on the hunt's
+  // originals), drops dub finds merged in meanwhile, and lets an
+  // empty/partial list wipe a usable cache. Rules: an empty publish
+  // never wipes; incoming order (ranked) leads; entries only the
+  // cache has (dubs, stamped verdicts) survive; a failure verdict or
+  // a prepared validation on the cached copy is inherited by the
+  // incoming copy of the same stream; a superseded run (an older
+  // hunt publishing over a newer hunt's entry) may only add streams
+  // the entry lacks, never overwrite the fresher copy.
+  function mergeCandidatePublish(existing, incoming, opts = {}) {
+    const cur = Array.isArray(existing) ? existing : [];
+    const inc = Array.isArray(incoming) ? incoming : [];
+    if (!inc.length) return cur.slice();
+    const idOf = (c) => sourceIdentity(c) || String(c?.url || "");
+    const curById = new Map();
+    for (const c of cur) {
+      const id = idOf(c);
+      if (id && !curById.has(id)) curById.set(id, c);
+    }
+    const out = [], seen = new Set();
+    for (const c of inc) {
+      if (!c?.url) continue;
+      const id = idOf(c);
+      if (id && seen.has(id)) continue;
+      if (id) seen.add(id);
+      const prev = id ? curById.get(id) : null;
+      if (!prev) { out.push(c); continue; }
+      if (opts.superseded) { out.push(prev); continue; }
+      const merged = { ...c };
+      if (prev.failureCategory && !merged.failureCategory) {
+        merged.failureCategory = prev.failureCategory;
+        merged.validationState = "failed";
+      } else if (prev.validationState === "prepared"
+          && (!merged.validationState
+            || merged.validationState === "discovered"))
+        merged.validationState = "prepared";
+      out.push(merged);
+    }
+    for (const c of cur) {
+      const id = idOf(c);
+      if (!id || seen.has(id)) continue;
+      seen.add(id);
+      out.push(c);
+    }
+    return out;
+  }
+  // A bag of one-shot timers with one dispose: everything scheduled
+  // through it is cancelled together, and scheduling after dispose
+  // is a no-op. The player arms several deferred actions (loading
+  // note, subtitle probe, dub pass, HLS recovery) whose handles used
+  // to scatter across the closure — some never stored, so they fired
+  // into the next title's player after close/failover. Timers are
+  // injectable so the dispose contract is unit-tested, not grepped.
+  function createTimerBag(opts = {}) {
+    const setTimer = opts.setTimer
+      || ((fn, ms) => setTimeout(fn, ms));
+    const clearTimer = opts.clearTimer
+      || ((id) => clearTimeout(id));
+    const pending = new Set();
+    let disposed = false;
+    return {
+      after(ms, fn) {
+        if (disposed || typeof fn !== "function") return null;
+        const id = setTimer(() => { pending.delete(id); fn(); }, ms);
+        pending.add(id);
+        return id;
+      },
+      dispose() {
+        disposed = true;
+        for (const id of pending) clearTimer(id);
+        pending.clear();
+      },
+      get size() { return pending.size; },
+      get disposed() { return disposed; },
+    };
+  }
   // Metadata layer: what discovery learned (host, quality, audio,
   // order, expiry) without persisting another copy of signed URLs.
   function candidateMetadata(candidates) {
@@ -6811,6 +6891,7 @@
     toggleFavoriteEpisode, sourcePriorityScore,
     toastFamily, shouldShowToast,
     streamUrlExpiry, candidateCacheDecision, candidateMetadata,
+    mergeCandidatePublish, createTimerBag,
     viewportPrefetchPlan, laneReleaseMs, summarizeTtffSamples,
     SERVER_MEMORY_VERSION, decayServerStats, migrateServerMemory,
     pruneServerMemory, streamProtocol, serverScopeKeys,

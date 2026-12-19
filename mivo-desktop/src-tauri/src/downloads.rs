@@ -430,8 +430,20 @@ fn update_record<F: FnOnce(&mut DownloadRecord)>(id: &str, f: F) -> Option<Downl
     Some(rec)
 }
 
+/// Progress/list payloads never carry signed source URLs, referers
+/// or stream headers: the frontend needs status and progress only.
+fn public_record(rec: &DownloadRecord) -> DownloadRecord {
+    let mut out = rec.clone();
+    out.sources = Vec::new();
+    out.headers.clear();
+    out.referer = None;
+    out.source_url = String::new();
+    out.session_id = None;
+    out
+}
+
 fn emit(app: &tauri::AppHandle, rec: &DownloadRecord) {
-    let _ = app.emit("download-progress", rec.clone());
+    let _ = app.emit("download-progress", public_record(rec));
 }
 
 fn control_for(id: &str) -> Arc<AtomicU8> {
@@ -1556,6 +1568,13 @@ fn finish(app: &tauri::AppHandle, id: &str, outcome: Outcome) {
             Outcome::Completed => {
                 r.status = "completed".to_string();
                 r.error = None;
+                // Signed URLs/headers/referer have no life after
+                // completion: never persist them in the index.
+                r.sources = Vec::new();
+                r.headers.clear();
+                r.referer = None;
+                r.source_url = String::new();
+                r.session_id = None;
                 let size = dir_size(Path::new(&r.dir_path));
                 if size > 0 {
                     r.downloaded_bytes = size;
@@ -1630,7 +1649,11 @@ fn spawn(app: &tauri::AppHandle, id: String) {
         SpawnDecision::Restart => {
             // Worker still finishing the previous run: ask it to
             // rerun instead of spawning a duplicate that would
-            // fight over the same folder/record.
+            // fight over the same folder/record. CTRL_RUN must be
+            // set here too: pause -> quick-resume left the flag at
+            // CTRL_PAUSE, so should_rerun refused and the resume
+            // was silently lost.
+            set_control(&id, CTRL_RUN);
             if let Some(entry) = map.get(&id) {
                 entry.state.restart.store(true, Ordering::SeqCst);
             }
@@ -1963,7 +1986,7 @@ pub fn download_list(app: tauri::AppHandle) -> Vec<DownloadRecord> {
             }
         }
     }
-    records
+    records.iter().map(public_record).collect()
 }
 
 #[tauri::command]
@@ -1972,8 +1995,20 @@ pub fn download_pause(app: tauri::AppHandle, id: String) -> Result<DownloadRecor
     let rec = get_record(&id).ok_or("Download not found")?;
     if lifecycle_allows(&rec.status, "pause") {
         set_control(&id, CTRL_PAUSE);
+        // Return the state the user just caused, not the stale
+        // pre-pause record: "pausing" while the worker winds down,
+        // "paused" when nothing is running.
+        let next = if worker_active(&id) { "pausing" } else { "paused" };
+        if let Some(updated) = update_record(&id, |r| {
+            r.status = next.to_string();
+            r.speed_bps = 0;
+            r.eta_secs = None;
+        }) {
+            emit(&app, &updated);
+            return Ok(public_record(&updated));
+        }
     }
-    Ok(rec)
+    Ok(public_record(&rec))
 }
 
 #[tauri::command]

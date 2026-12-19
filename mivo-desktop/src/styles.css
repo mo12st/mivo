@@ -2515,3 +2515,9 @@ body[data-nav="back"] .vin.nav-anim{animation:vin-back calc(var(--t)*1.4) var(--
 @keyframes gem-in{from{opacity:0;transform:scale(.7) translateY(14px)}to{opacity:1;transform:none}}
 .wst{animation:rise calc(var(--t)*1.8) var(--ease) backwards;animation-delay:var(--d,0ms)}
 .welcome-langs,.welcome-acts{width:100%}
+
+/* v1.8.94 audit: reduced motion kills smooth scrolling too;
+   episode rows skip off-screen layout on old hardware. */
+body.reduce .car,body.reduce .cast{scroll-behavior:auto}
+@media (prefers-reduced-motion:reduce){.car,.cast{scroll-behavior:auto}}
+.er{content-visibility:auto;contain-intrinsic-size:auto 120px}

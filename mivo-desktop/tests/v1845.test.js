@@ -87,7 +87,7 @@ test("a late dub find is published into the live list, not a second one", () => 
   const pub = main.slice(at, at + 1200);
   assert.ok(pub.includes("candidateCache.set(key,"), "the find is not cached");
   assert.ok(pub.includes("persistCandidates(key, merged)"), "the find is not persisted");
-  assert.ok(pub.includes("playCtx.candidates = merged"),
+  assert.ok(pub.includes("adoptCandidateList(merged)"),
     "the playing session never sees the new dub");
   assert.ok(pub.includes("refreshAudioPanel?.()"), "the panel is not repainted");
   // Only dubs are published: re-finding the original is not a dub result.
@@ -103,8 +103,13 @@ test("the panel offers one honest action, with a state and an empty line", () =>
   // The pass also runs by itself once per playback when nothing is on offer.
   assert.ok(main.includes("if (kinds.length === 1 && !dubAutoTried && !dubPass)"),
     "the pass does not start on its own");
-  assert.ok(main.includes("setTimeout(() => { if (playCtx?.item && !dubPass) startDubPass(); }, 2500)"),
+  // Still delayed past the first frame, now through the player's
+  // timer bag so closing within the window cancels the pass
+  // instead of hunting dubs for a title nobody is watching.
+  assert.ok(main.includes("after(2500, () => {"),
     "the auto start is not delayed past the first frame");
+  assert.ok(main.includes("document.body.contains(video) && playCtx?.item && !dubPass"),
+    "the auto start is not liveness-guarded");
 });
 
 test("every new panel string exists in both languages", () => {

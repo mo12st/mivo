@@ -121,16 +121,16 @@ test("a single-candidate play plays or fails, never neither", () => {
   // probePassed, the re-entry met its own live offer, joined it and
   // returned - so both calls returned and the shell sat there with no
   // frame, no fail state and no timeout.
-  assert.ok(main.includes("if (others === 0 && !extra.probePassed) {"),
+  assert.ok(main.includes("if (others === 0 && !extra.probePassed && !extra.manual) {"),
     "the offer block still runs on the gate's re-entry");
-  assert.ok(main.includes("} else if (!extra.probePassed && providerRejected(stamped)) {"),
+  assert.ok(main.includes("} else if (!extra.manual && !extra.probePassed && providerRejected(stamped)) {"),
     "a probe-passed candidate can still be skipped as rejected");
-  assert.ok(main.includes("} else if (!extra.probePassed && playCtx.triedProviders?.has(provKey)) {"),
+  assert.ok(main.includes("} else if (!extra.manual && !extra.probePassed && playCtx.triedProviders?.has(provKey)) {"),
     "a probe-passed candidate can still be skipped as already tried");
   // the gate re-enters with probePassed, so the player path is reached
   assert.ok(main.includes("playCandidate(idx, { ...extra, probePassed: true });"));
   // the join that swallowed the re-entry is inside the guarded block
-  const guard = main.indexOf("if (others === 0 && !extra.probePassed) {");
+  const guard = main.indexOf("if (others === 0 && !extra.probePassed && !extra.manual) {");
   const join = main.indexOf("action=join");
   const player = main.indexOf('const switching = $("#p-video")');
   assert.ok(guard > 0 && join > guard && join < player,
@@ -158,8 +158,9 @@ test("a stream that never started fails over even though the element is paused",
   // timer bailed out on every tick
   const i = main.indexOf("const armStall = (phase, resetBaseline = false) => {");
   assert.ok(i > 0, "armStall is not where it was");
-  const fn = main.slice(i, i + 3000);
-  assert.ok(fn.includes('if (video.paused && (hasPlayed || phase !== "startup")) return;'), fn);
+  const fn = main.slice(i, i + 4500);
+  assert.ok(fn.includes('if (video.paused && (hasPlayed || phase !== "startup"'), fn);
+  assert.ok(fn.includes("|| opts.paused)) return;"), fn);
   assert.ok(!fn.includes("if (stallFired || video.paused || video.ended"), fn);
 });
 
