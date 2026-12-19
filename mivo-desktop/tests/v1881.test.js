@@ -51,12 +51,16 @@ test("the wrong-work line names where the expectation came from", () => {
 
 test("a terminal work is decided once, not once per re-entry", () => {
   assert.ok(main.includes("const terminalWorks = new Set();"));
-  const i = main.indexOf("if (terminalWorks.has(offerKey)) return;");
+  const i = main.indexOf("if (terminalWorks.has(offerKey)");
   assert.ok(i > 0, "the terminal branch does not consult the per-work set");
   const fn = main.slice(i - 300, i + 600);
-  assert.ok(fn.includes("terminalWorks.add(offerKey);"), fn);
-  // the log sits after the memo, so it prints once
-  assert.ok(fn.indexOf("play-terminal") > fn.indexOf("terminalWorks.add"));
+  // v1.8.93: the memo is playCtx.terminalLogged; terminalWorks is
+  // added only inside recordTerminalFailure, or its own gate
+  // swallowed the failure screen entirely.
+  assert.ok(fn.includes("playCtx.terminalLogged = true;"), fn);
+  assert.ok(!fn.includes("terminalWorks.add(offerKey);"), fn);
+  assert.ok(fn.indexOf("play-terminal")
+    > fn.indexOf("playCtx.terminalLogged"));
 });
 
 test("a decided work does not start another fresh hunt", () => {

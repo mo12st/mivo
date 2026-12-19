@@ -563,11 +563,14 @@ const SETTINGS_DEFAULTS = { version: 1, lang: "en", startup: "home", collapsed: 
 // Captured before any save: an existing settings blob means an
 // existing user, who must never see first-run onboarding (v1.8.23).
 let hadSettingsRaw = false;
+let onboardedKnownRaw = false;
 const settings = (() => {
   const t0 = performance.now();
   try {
     const stored = localStorage.getItem("mivo-settings");
     hadSettingsRaw = !!stored && stored !== "{}";
+    try { onboardedKnownRaw = !!stored
+      && "onboarded" in JSON.parse(stored || "{}"); } catch { }
     const raw = stored || "{}";
     if (raw.length > 65536) return { ...SETTINGS_DEFAULTS };
     const out = { ...SETTINGS_DEFAULTS, ...JSON.parse(raw) };
@@ -2599,8 +2602,8 @@ function toast(msg, icon = "check") {
       ? !ORCH.shouldShowToast(msg, lastToast, now)
       : msg === lastToast.msg && now - lastToast.at < 4000) return;
   lastToast = { msg, family, at: now };
-  uiCue(icon === "alert" ? "warning"
-    : icon === "download" ? "ping"
+  uiCue(icon === "alert" ? "error"
+    : icon === "download" ? "downloadDone"
     : icon === "bookmark" || icon === "heart" ? "place" : "success");
   logEvent("toast: " + msg);
   const el = document.createElement("div");
@@ -2713,7 +2716,7 @@ const setAmbientSoon = (title) => {
 // rejected and removed. Silent while the player is open
 // except warning/error; settings.uiSounds turns it all off.
 let uiCueAt = 0, uiMoveAt = 0;
-function uiCue(kind) {
+function uiCue(kind, force) {
   if (settings.uiSounds === false) return;
   const playerOpen = $("#player")?.classList.contains("show");
   if (playerOpen && kind !== "warning" && kind !== "error") return;
@@ -2722,7 +2725,8 @@ function uiCue(kind) {
     if (now - uiMoveAt < 70) return;
     uiMoveAt = now;
   }
-  if (now - uiCueAt < 45 && kind !== "warning" && kind !== "error") return;
+  if (!force && now - uiCueAt < 45
+      && kind !== "warning" && kind !== "error") return;
   uiCueAt = now;
   try { window.MIVO_UI_SOUNDS?.play(kind); }
   catch { /* sound is decoration, never a failure */ }
@@ -9940,7 +9944,15 @@ function huntDubs(item, episode, opts = {}) {
             { internal: ext.internalName, iconUrl: ext.iconUrl || null,
               domain: ext.domain, query: q }),
             Math.min(8000, Math.max(3500, settings.sourceTimeoutSec * 1000))); } catch { /* none */ }
-          for (const pick of (results || []).slice(0, 2)) {
+          const picks = visibleCandidates(results || []).map((r) => ({
+            r, score: ORCH?.resultMatchScore
+              ? ORCH.resultMatchScore([item.title], [r.title,
+                  ORCH?.resultSlugTitle ? ORCH.resultSlugTitle(r.url) : ""],
+                { year: item.year, season: target.season,
+                  episode: episode?.episode ?? null })
+              : 1 })).filter((x) => x.score >= 4)
+            .sort((a, b) => b.score - a.score).slice(0, 2);
+          for (const { r: pick } of picks) {
             if (over()) break;
             let links = null;
             try { links = await withTimeout(invoke("provider_links_ext",
@@ -12263,7 +12275,7 @@ function preparePlayerMode(mode, item, episode, opts = {}) {
       render();
     }
   }
-  applyWindowForMode(mode);
+  if (!opts.internal) applyWindowForMode(mode);
   syncWatchRect();
 }
 // v1.8.85 (D13): a prefetch hit discovered its candidates BEFORE the
@@ -12282,7 +12294,7 @@ function stampPrefetchHit(timing, run) {
   const click = timing.get?.("click");
   if (click != null && run.startedPerf < click) {
     timing.prefetchLeadMs = Math.round(click - run.startedPerf);
-    timing.marks.click = run.startedPerf;
+    timing.set?.("click", run.startedPerf);
   }
   return true;
 }
@@ -12668,7 +12680,9 @@ window.addEventListener("error", (e) => {
     + ` firstFrame=${playCtx.session?.confirmed ? 1 : 0}`
     + ` pos=${Math.round(video.currentTime || 0)}`);
   if (cand) recordServer(cand, "play-fail");
-  if (!playCtx.session?.confirmed) failOnce({ fragment: true });
+  if (!playCtx.session?.confirmed
+      && typeof window.__mivoFailOnce === "function")
+    window.__mivoFailOnce({ fragment: true });
   // Counted, not uncaught: the log line above is the evidence.
   e.preventDefault?.();
 }, true);
@@ -12983,8 +12997,9 @@ function playCandidate(idx, extra = {}) {
         // each: every re-entry came with a rebuilt ctx that had no memory
         // of the decision, so it re-decided and re-logged. The work is
         // decided once; later entries are silent and return at once.
-        if (terminalWorks.has(offerKey)) return;
-        terminalWorks.add(offerKey);
+        if (terminalWorks.has(offerKey)
+            || playCtx.terminalLogged) return;
+        playCtx.terminalLogged = true;
         logEvent(`play-terminal provider=${provKey}`
           + ` reason=last-resort-exhausted index=${idx}`
           + ` work=${String(offerKey).slice(0, 40)}`);
@@ -13045,7 +13060,8 @@ function playCandidate(idx, extra = {}) {
       headers: gateCand.headers || null }), probeMs, null)
       .catch(() => null)
       .then((probe) => {
-        if (playCtx !== ctx) return; // session moved on
+        if (playCtx !== ctx
+            || !playSessionCurrent(ctx.token)) return; // closed/moved on
         const verdict = ORCH.probeVerdict(probe, gateCand,
           expectedRuntimeFor(ctx.item, ctx.episode));
         if (verdict.state === "invalid") {
@@ -13146,6 +13162,10 @@ function playCandidate(idx, extra = {}) {
     attemptStartedAt: playCtx.attemptStartedAt || null,
     timing: playCtx.timing || null,
     subCarry: lastSubtitle?.key === key ? lastSubtitle : null,
+    startAt: sw.startAt, paused: sw.paused, volume: sw.volume,
+    muted: sw.muted, rate: sw.rate, freeze: sw.freeze,
+    seamless: sw.seamless, cleanUpgraded: sw.cleanUpgraded,
+    qualityUpgraded: sw.qualityUpgraded,
     token: playCtx.token, ...sw,
     mode: extra.mode || playCtx.mode || playerMode,
     internal: extra.internal !== false });
@@ -13602,11 +13622,12 @@ async function openPlayer(item, opts = {}) {
     // player. Resolve it to a direct stream or fail honestly.
     const direct = await extractDirect(opts.streamUrl);
     if (gen !== autoPlayGen) return;
-    if (!direct) { openQuietFail(item, episode, opts.mode); return; }
+    if (!direct) { openQuietFail(item, opts.episode, opts.mode); return; }
     return openPlayer(item, { ...opts, embed: false,
       streamUrl: direct.url, hls: direct.hls });
   }
   if (opts.streamUrl) {
+    playerFailState = null;
     // Player UI first: HLS engine loads in parallel inside
     // renderVideoPlayer instead of blocking the shell on a cold
     // script load (it is normally warm from hover/Details anyway).
@@ -13988,6 +14009,7 @@ function renderVideoPlayer(item, url, opts = {}) {
           typeof reason === "object" ? reason : { message: reason })
       : reason);
   };
+  window.__mivoFailOnce = failOnce;
   // Wrong-work guard: his screenshot played 10:53 of an
   // unrelated show labelled as a 24-minute episode (v1.8.13),
   // and Attack on Titan S4E11 played a 2:00:42 compilation
@@ -14505,6 +14527,7 @@ function renderVideoPlayer(item, url, opts = {}) {
       opts.hlsStage = "segment";
       opts.timing?.mark("manifestParsed");
       const levels = hls.levels || [];
+      opts.hlsLevels = levels;
       // v1.8.78: the startup window is derived from the fragment this
       // attempt will actually fetch (its bitrate and target duration)
       // against the measured line, so a big first segment is not thrown
@@ -14739,7 +14762,8 @@ function renderVideoPlayer(item, url, opts = {}) {
         // hls.js stepping through every rendition in between.
         if (isAutoQuality() && !climbed) {
           const target = ORCH?.climbLevel
-            ? ORCH.climbLevel(levels, opts.timing.bwEstimate) : -1;
+            ? ORCH.climbLevel(opts.hlsLevels || hls.levels || [],
+                opts.timing.bwEstimate) : -1;
           if (target > 0 && target !== hls.currentLevel) {
             climbed = true;
             hls.nextLevel = target;
@@ -16768,15 +16792,15 @@ document.addEventListener("click", async (e) => {
     },
     "google-advanced": () => { gAdv = !gAdv; render(); },
     "google-signin": async () => {
-      settings.onboarded = true; saveSettings();
-      const idEl = $("#g-client-id"), secEl = $("#g-client-secret");
+      const root = $("#modal") || document;
+      const idEl = $("#g-client-id", root), secEl = $("#g-client-secret", root);
       if (idEl && secEl) {
         settings.googleClientId = idEl.value.trim();
         settings.googleClientSecret = secEl.value.trim();
         saveSettings();
       }
       if (!invoke) { toast(t("needApp"), "alert"); return; }
-      const btn = $("#g-signin"), st = $("#g-status");
+      const btn = $("#g-signin", root), st = $("#g-status", root);
       if (btn) btn.disabled = true;
       if (st) st.textContent = t("signingIn");
       try {
@@ -16791,6 +16815,7 @@ document.addEventListener("click", async (e) => {
         if (!activateGoogleLibrary(account))
           throw new Error("Could not switch the local library");
         saveGoogleAccount(account);
+        settings.onboarded = true; saveSettings();
         // Reconnect (v1.8.26 item 1): same handler re-mints the
         // token with the drive.appdata scope; same account keeps
         // its library namespace (activateGoogleLibrary above).
@@ -16800,6 +16825,10 @@ document.addEventListener("click", async (e) => {
         closeModal(); renderTop(); render();
         googleSync(true).then(() => render());
       } catch (e) {
+        // Cancelled/failed sign-in must not complete onboarding:
+        // persist onboarded:false explicitly so the welcome
+        // returns next launch instead of vanishing forever.
+        if (!settings.onboarded) saveSettings();
         if (st) st.textContent = `${t("signInFail")}: ${e}`;
         if (btn) btn.disabled = false;
       }
@@ -16822,6 +16851,8 @@ document.addEventListener("click", async (e) => {
       if (!playCtx) return;
       playCtx.retriedFresh = false;
       playCtx.terminalRecorded = false;
+      playCtx.terminalLogged = false;
+      terminalWorks.delete(workKey(playCtx.item, playCtx.episode));
       playCtx.session = newPlaySession(playCtx.item, playCtx.episode);
       playCandidate(playCtx.candidates.length, { noSeamless: true });
     },
@@ -16856,8 +16887,10 @@ document.addEventListener("click", async (e) => {
       const k = el.dataset.k;
       settings[k] = !settings[k];
       saveSettings();
-      el.classList.toggle("on", settings[k]);
-      el.setAttribute("aria-checked", String(settings[k]));
+      for (const copy of $$(`[data-a="set-toggle"][data-k="${k}"]`)) {
+        copy.classList.toggle("on", settings[k]);
+        copy.setAttribute("aria-checked", String(settings[k]));
+      }
       logEvent(`setting ${k} = ${settings[k]}`);
       if (k === "collapsed") renderSide();
       if (k === "contentFilter") {
@@ -16878,6 +16911,7 @@ document.addEventListener("click", async (e) => {
           "shield");
       }
       if (k === "audio8d") applyAudio8dToPlayer();
+      if (k === "gamepad" && settings[k]) startGamepadNav();
       if (k === "notifyNewEpisodes" && settings[k]) checkNewEpisodes(false);
       if (k === "gpuAccel") {
         // Persisted as a flag file Rust reads before creating the
@@ -16954,6 +16988,8 @@ document.addEventListener("click", async (e) => {
           settings[k] = k === "subStyle"
             ? { ...SETTINGS_DEFAULTS.subStyle } : SETTINGS_DEFAULTS[k];
         saveSettings(); applyLang(); applyAppearance(); renderSide();
+        invoke?.("set_gpu_pref", { enabled: !!settings.gpuAccel })
+          .catch(() => {});
         toast(t("restored")); render();
       });
     },
@@ -16969,6 +17005,8 @@ document.addEventListener("click", async (e) => {
 // Force crimson once; explicit picker choices after this stick.
 if (!settings.accentMigrated) { settings.accent = "crimson"; settings.accentMigrated = true; }
         saveSettings(); applyLang(); applyAppearance(); renderSide();
+        invoke?.("set_gpu_pref", { enabled: !!settings.gpuAccel })
+          .catch(() => {});
         toast(t("restored")); render();
       }),
     "set-export-data": () => { exportLibraryData(); toast(t("saved"), "download"); },
@@ -17026,7 +17064,18 @@ if (!settings.accentMigrated) { settings.accent = "crimson"; settings.accentMigr
   if (contentActs.has(a) && item && !allowedContent(item)) {
     e.preventDefault(); e.stopPropagation(); blockedContentToast(); return;
   }
-  if (acts[a]) { if (a !== "watch" && a !== "wl") e.preventDefault(); acts[a](); }
+  if (acts[a]) {
+    if (a !== "watch" && a !== "wl") e.preventDefault();
+    try {
+      const r = acts[a]();
+      if (r && typeof r.catch === "function")
+        r.catch((err) => { errorDiagnostic("action", err);
+          toast(t("actionFail") || "Something went wrong", "alert"); });
+    } catch (err) {
+      errorDiagnostic("action", err);
+      toast(t("actionFail") || "Something went wrong", "alert");
+    }
+  }
 });
 document.addEventListener("dragover", (e) => { if (e.target.id === "g-json") e.preventDefault(); });
 document.addEventListener("drop", async (e) => {
@@ -17236,7 +17285,7 @@ function showWelcome() {
     <p class="src-note" id="g-status"></p>
   </div>`, true);
   setAmbient("Mivo");
-  uiCue("confirm");
+  uiCue("confirm", true);
 }
 
 // ---------- boot ----------
@@ -17510,8 +17559,10 @@ afterPaint(async () => {
     bootStep("welcome", () => {
       const show = ORCH?.shouldShowWelcome
         ? ORCH.shouldShowWelcome({ hadSettings: hadSettingsRaw,
-            onboarded: settings.onboarded })
-        : !hadSettingsRaw && !settings.onboarded;
+            onboarded: settings.onboarded,
+            onboardedKnown: onboardedKnownRaw })
+        : !settings.onboarded
+          && (onboardedKnownRaw || !hadSettingsRaw);
       if (show) showWelcome();
     });
     bootStep("downloads", () => { initDownloads().catch((e) => logEvent("downloads failed: " + e)); });

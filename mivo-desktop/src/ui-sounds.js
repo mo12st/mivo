@@ -3096,7 +3096,15 @@ window.MIVO_UI_SOUNDS = (() => {
       src.start();
     }).catch(() => {});
     if (ctx.state === "running") run();
-    else ctx.resume().then(run).catch(() => {});
+    else {
+      // No user gesture yet (boot welcome): resume() stays pending
+      // until first interaction, and queued cues would burst out
+      // stale. Drop anything older than 800ms.
+      const queuedAt = Date.now();
+      ctx.resume().then(() => {
+        if (Date.now() - queuedAt < 800) run();
+      }).catch(() => {});
+    }
   }
   return { play, tracks: Object.keys(DATA), events: Object.keys(EVENTS) };
 })();

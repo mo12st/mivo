@@ -1,4 +1,4 @@
-// v1.8.92 — purpose pass (dead rail arrows, nav overlap, light
+// v1.8.93 — purpose pass (dead rail arrows, nav overlap, light
 // Play, killed Concept C signals, duplicates), PS5 layer
 // (ambient tint, focus feel, directional transitions, arrow +
 // gamepad nav, interface sounds) and hunt measurement counters.
@@ -141,11 +141,11 @@ test("verified flags and Anime3rb exclusion untouched", () => {
   assert.ok(!main.includes('internalName: "Anim3rb"'));
 });
 
-test("version is 1.8.92 everywhere", () => {
-  assert.strictEqual(JSON.parse(read("package.json")).version, "1.8.92");
-  assert.ok(read("src-tauri/Cargo.toml").includes('version = "1.8.92"'));
+test("version is 1.8.93 everywhere", () => {
+  assert.strictEqual(JSON.parse(read("package.json")).version, "1.8.93");
+  assert.ok(read("src-tauri/Cargo.toml").includes('version = "1.8.93"'));
   assert.strictEqual(
-    JSON.parse(read("src-tauri/tauri.conf.json")).version, "1.8.92");
+    JSON.parse(read("src-tauri/tauri.conf.json")).version, "1.8.93");
   assert.ok(read("src-tauri/Cargo.lock").includes(
-    'name = "mivo-desktop"\nversion = "1.8.92"'));
+    'name = "mivo-desktop"\nversion = "1.8.93"'));
 });

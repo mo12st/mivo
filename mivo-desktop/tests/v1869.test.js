@@ -61,5 +61,5 @@ test("the hls no-bits throw is counted, not uncaught", () => {
   assert.match(fn, /hls-fragment-nobits provider=/);
   assert.match(fn, /attempt=/);
   // a stream that already has a frame is not killed over one fragment
-  assert.match(fn, /if \(!playCtx\.session\?\.confirmed\) failOnce\(\{ fragment: true \}\);/);
+  assert.match(fn, /__mivoFailOnce\(\{ fragment: true \}\)/);
 });

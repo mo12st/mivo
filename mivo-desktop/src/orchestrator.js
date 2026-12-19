@@ -2777,6 +2777,11 @@
         return true;
       },
       get(stage) { return marks[stage] ?? null; },
+      set(stage, at) {
+        if (!TTFF_STAGES.includes(stage)) return false;
+        marks[stage] = at;
+        return true;
+      },
       report() {
         const present = TTFF_STAGES.filter((x) => marks[x] != null);
         const gaps = {};
@@ -4844,6 +4849,7 @@
       return byQuality.get(q);
     };
     (input.candidates || []).forEach((c, idx) => {
+      if (c?.failureCategory) return; // judged failed: never offered
       const q = Number(c?.verifiedQuality) || Number(c?.qualityNum)
         || parseInt(c?.quality, 10) || 0;
       const opt = ensure(q);
@@ -5148,7 +5154,13 @@
   // never be nagged with onboarding after an update.
   function shouldShowWelcome(input) {
     const o = input || {};
-    return !o.hadSettings && !o.onboarded;
+    if (o.onboarded) return false;
+    // A blob that explicitly carries onboarded:false means the
+    // welcome was shown but never completed (language picked, or
+    // Google sign-in cancelled) — show it again. A blob without
+    // the key is a pre-welcome existing user: never nag them.
+    if (o.onboardedKnown) return true;
+    return !o.hadSettings;
   }
   // Runtime in the UI language: Arabic users saw raw "24 min"
   // inside an otherwise Arabic meta line (UI report 2026-12-16).
