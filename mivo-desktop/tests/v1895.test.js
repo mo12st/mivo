@@ -11,10 +11,10 @@ const lib = read("src-tauri/src/lib.rs");
 const P = require("../src/playback-rules.js");
 const O = require("../src/orchestrator.js");
 
-test("version is 1.8.112 everywhere it lives", () => {
-  assert.equal(JSON.parse(read("package.json")).version, "1.8.112");
-  assert.match(read("src-tauri/tauri.conf.json"), /"version": "1\.8\.112"/);
-  assert.match(read("src-tauri/Cargo.toml"), /version = "1\.8\.112"/);
+test("version is 1.8.113 everywhere it lives", () => {
+  assert.equal(JSON.parse(read("package.json")).version, "1.8.113");
+  assert.match(read("src-tauri/tauri.conf.json"), /"version": "1\.8\.113"/);
+  assert.match(read("src-tauri/Cargo.toml"), /version = "1\.8\.113"/);
 });
 
 test("foreign clean sources present in JS and Rust, unverified", () => {

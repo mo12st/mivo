@@ -100,8 +100,8 @@ test("source identity keeps variants, collapses re-signing", () => {
 });
 
 test("version is 1.8.64 everywhere", () => {
-  assert.strictEqual(JSON.parse(read("package.json")).version, "1.8.112");
-  assert.ok(read("src-tauri/Cargo.toml").includes('version = "1.8.112"'));
+  assert.strictEqual(JSON.parse(read("package.json")).version, "1.8.113");
+  assert.ok(read("src-tauri/Cargo.toml").includes('version = "1.8.113"'));
   assert.strictEqual(
-    JSON.parse(read("src-tauri/tauri.conf.json")).version, "1.8.112");
+    JSON.parse(read("src-tauri/tauri.conf.json")).version, "1.8.113");
 });
