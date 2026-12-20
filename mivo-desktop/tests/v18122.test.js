@@ -1,4 +1,4 @@
-// v1.8.122 full sweep: click-swallowing panel repaints, Pulse
+// v1.8.123 full sweep: click-swallowing panel repaints, Pulse
 // wiring into ranking, clipping fixes, design skills depth.
 const test = require("node:test");
 const assert = require("node:assert/strict");
@@ -54,8 +54,9 @@ test("dirty first stream waits bounded, clean commits at once", () => {
     bestCleanliness: "dirty", huntElapsedMs: 500 }), false);
   assert.equal(ORCH.huntShouldStop({ count: 1, elapsedMs: 2600,
     bestCleanliness: "dirty", huntElapsedMs: 3000 }), true);
+  // v1.8.123: cap runs from first stream, not hunt start
   assert.equal(ORCH.huntShouldStop({ count: 1, elapsedMs: 100,
-    bestCleanliness: "dirty", huntElapsedMs: 6500 }), true);
+    bestCleanliness: "dirty", huntElapsedMs: 6500 }), false);
   assert.equal(ORCH.huntShouldStop({ count: 1, elapsedMs: 100,
     bestCleanliness: "unknown", huntElapsedMs: 500 }), false);
   assert.equal(ORCH.huntShouldStop({ count: 1, elapsedMs: 950,
@@ -74,6 +75,6 @@ test("verified-clean is host equality, arabic cannot self-certify", () => {
 test("subtitle cap and short-title gate keep real tracks", () => {
   const lib = read("../src-tauri/src/lib.rs");
   assert.ok(!lib.includes("out.truncate(20)"));
-  assert.match(main, /if \(!words\.length\) return \(hits \|\| \[\]\)\[0\]/);
+  assert.match(main, /subHitsFiltered/);
   assert.match(read("../src/orchestrator.js"), /"tmdb_id", "nativeTitle"/);
 });

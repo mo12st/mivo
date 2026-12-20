@@ -2523,7 +2523,7 @@ body.reduce .car,body.reduce .cast{scroll-behavior:auto}
 .er{content-visibility:auto;contain-intrinsic-size:auto 120px}
 /* v1.8.113 one-update: motion tokens + PS5 focus feel.
    Transform/opacity only, light on Core 2 Duo, no sidebar. */
-:root{--motion-fast:140ms;--motion-med:240ms;--motion-slow:420ms;--motion-ease:cubic-bezier(.22,1,.36,1);--focus-scale:1.035}
+:root{--motion-fast:calc(var(--t)*.7);--motion-med:calc(var(--t)*1.2);--motion-slow:calc(var(--t)*2.1); /* one token system: derived from --t (v1.8.123) */--motion-ease:cubic-bezier(.22,1,.36,1);--focus-scale:1.035}
 .card,.poster,.ec,.ext-card{transition:transform var(--motion-med) var(--motion-ease),opacity var(--motion-fast) ease}
 .card:focus-visible,.poster:focus-visible,.ec:focus-visible{transform:scale(var(--focus-scale));outline:2px solid var(--red,#F04452);outline-offset:2px}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation-duration:.01ms!important;transition-duration:.01ms!important;scroll-behavior:auto!important}}

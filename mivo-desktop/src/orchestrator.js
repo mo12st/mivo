@@ -3077,10 +3077,11 @@
     // 900ms grace for a clean arrival; dirty-only waits up to
     // 2.5s from the first stream (never past 6s of hunt), then
     // commits and the late clean-upgrade swaps seamlessly.
-    if (bestCleanliness === "dirty")
-      return elapsedMs >= 2500 || huntElapsedMs >= 6000;
-    if (bestCleanliness === "unknown" && elapsedMs < 900
-        && huntElapsedMs < 6000) return false;
+    // Cap from first stream, not hunt start (v1.8.123): a dirty
+    // stream landing at 6s of hunt used to commit instantly with
+    // no chance for a clean one behind it.
+    if (bestCleanliness === "dirty") return elapsedMs >= 2500;
+    if (bestCleanliness === "unknown" && elapsedMs < 900) return false;
     // v1.8.41: the first valid candidate plays NOW. v1.8.31 held a
     // single-candidate hunt for 2s so a second server could land and
     // rank first; on a line where the other sources are slow that was
@@ -4464,14 +4465,18 @@
     "conanaraby", "aflaam", "stardima", "anime4up", "faselhd",
     "wecima", "mycima", "shahid4u", "cimalight", "cinemana",
     "akwam", "egydead", "tuktukcinema", "tuktukcima", "cimaclub",
-    "cimacub", "witanime", "animerco", "animewitcher", "arabseed"];
+    "cimacub", "witanime", "animerco", "animewitcher", "arabseed",
+    "cimabest", "cima4u", "cimanow", "arabnime", "arabictoon", "spacetoon"];
   function excludedPlaybackSource(x, ctx = {}) {
     if (!x || typeof x !== "object") return false;
     const nameHit = (v) => {
       const raw = String(v || "").toLowerCase();
       const compactRaw = raw.replace(/[^a-z0-9]+/g, "")
         .replace(/(provider|plugin)$/, "");
-      if (EXCLUDED_SOURCE_NAMES.has(compactRaw)) return true;
+      // Prefix match (v1.8.123): "TopCinema HD"/"AkwamHD" renames
+      // must not slip the no-Arabic rule.
+      for (const t of EXCLUDED_SOURCE_NAMES)
+        if (compactRaw === t || compactRaw.startsWith(t)) return true;
       const compact = raw.replace(/[أإآ]/g, "ا")
         .replace(/[^a-z0-9\u0600-\u06FF]+/g, "")
         .replace(/(provider|plugin)$/, "");
@@ -4479,7 +4484,8 @@
         || compact.includes("عربانمي") || compact.includes("انميعرب");
     };
     if (String(x.language || "").toLowerCase() === "ar"
-        && (x.internalName || x.tvTypes || x.tv_types || x.domain))
+        && (x.internalName || x.tvTypes || x.tv_types || x.domain
+          || x.source || x.provider || x.label || x.url || x.rawUrl))
       return true;
     if (String(x.sourceLang || "").toLowerCase() === "ar") return true;
     if ([x.internalName, x.name, x.source, x.label, x.provider]
@@ -4492,7 +4498,8 @@
       catch { host = host.split(/[/?#]/)[0].split("@").pop().split(":")[0]; }
       if (EXCLUDED_SOURCE_HOSTS.some((h) => host === h
           || host.endsWith("." + h)
-          || host.split(".").includes(h))) return true;
+          || host.split(".").some((label) => label === h
+            || label.startsWith(h)))) return true;
       // Proxy URLs carry the origin in a query value.
       try {
         for (const val of new URL(raw).searchParams.values())

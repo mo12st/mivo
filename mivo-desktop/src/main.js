@@ -519,7 +519,7 @@ const DEFAULT_GOOGLE_CLIENT_SECRET = ["GOCSPX-J", "AFkMjwGg", "3UrtbsvL", "FYFdt
 // Anything not translated here falls back to English in t() — never
 // a raw key. Arabic stays the only RTL language.
 const UI_LANGS = [["en","English"],["ar","العربية"],["eg","مصري"],["fr","Français"],["es","Español"],["de","Deutsch"],["tr","Türkçe"]];
-const uiLocale = () => ({ar:"ar-EG",fr:"fr-FR",es:"es-ES",de:"de-DE",tr:"tr-TR"}[settings.lang] || "en-GB");
+const uiLocale = () => ({ar:"ar-EG",eg:"ar-EG",fr:"fr-FR",es:"es-ES",de:"de-DE",tr:"tr-TR"}[settings.lang] || "en-GB");
 
 const LANGS=[
 ["ar","Arabic","العربية","arabic|مدبلج|دبلجة"],["en","English","English","english"],
@@ -2108,7 +2108,7 @@ function renderTop() {
   });
 }
 function applyLang() {
-  document.documentElement.lang = settings.lang;
+  document.documentElement.lang = settings.lang === "eg" ? "ar-EG" : settings.lang; // eg is not BCP-47 (v1.8.123)
   document.documentElement.dir = ["ar","eg"].includes(settings.lang) ? "rtl" : "ltr";
 }
 // Appearance: accent palette -> CSS vars, density + reduced-motion
@@ -10233,7 +10233,10 @@ function serverScore(c, ctx = null) {
     if (PULSE?.profileScore) {
       const key = String(c?.source || c?.label || "").toLowerCase().trim()
         + "|" + PULSE.hostOf(serverHost(c));
-      const prof = pulseState()?.profiles?.[key];
+      // Hunt observations key provider-only ("name|"); fall back to
+      // them so hunt evidence actually ranks (v1.8.123).
+      const prof = pulseState()?.profiles?.[key]
+        || pulseState()?.profiles?.[String(c?.source || c?.label || "").toLowerCase().trim() + "|"];
       if (prof && (prof.ok + prof.fail) >= 2)
         score += Math.round((PULSE.profileScore(prof) - 0.5) * 120);
     }
@@ -11083,16 +11086,24 @@ for (const ev of ["pointerover", "focusin"]) document.addEventListener(ev, (e) =
 // reuses the same hunt/cache, so no discovery repeats.
 const subDiscovery = new Map(); // workKey -> {state,hits,at,promise}
 const SUB_DISCOVERY_TTL = 2 * 60 * 60 * 1000;
-const subHitMatches = (item, episode, hits) => {
-  if (!episode) return hits?.[0] || null;
-  const words = item.title.toLowerCase().split(/[^a-z0-9]+/)
+// Per-hit filter (v1.8.123): one matching release used to keep
+// every hit incl. wrong-title tracks; none matching dropped all.
+// Word-boundary title token + SxxExx must agree when present.
+const subHitsFiltered = (item, episode, hits) => {
+  if (!episode) return hits || [];
+  const words = String(item.title || "").toLowerCase().split(/[^a-z0-9]+/)
     .filter((w) => w.length > 3);
-  // Short/non-Latin titles ("It", "Up", "86") have no long word:
-  // the episode-scoped query already targeted this episode, so
-  // keep the hits instead of discarding every subtitle (rule 2).
-  if (!words.length) return (hits || [])[0] || null;
-  return (hits || []).find((x) =>
-    words.some((w) => (x.release || "").toLowerCase().includes(w))) || null;
+  if (!words.length) return hits || []; // short title: query was episode-scoped
+  const se = "s" + String(episode.season).padStart(2, "0")
+    + "e" + String(episode.episode).padStart(2, "0");
+  return (hits || []).filter((x) => {
+    const rel = String(x.release || "").toLowerCase();
+    if (!rel) return true; // no release name: cannot judge, keep
+    const tokens = new Set(rel.split(/[^a-z0-9]+/));
+    if (!words.some((w) => tokens.has(w))) return false;
+    const m = rel.match(/s(\d{1,2})e(\d{1,3})/);
+    return !m || ("s" + m[1].padStart(2, "0") + "e" + m[2].padStart(2, "0")) === se;
+  });
 };
 // One subtitle discovery per title+episode, shared by the Details
 // readiness strip and the player panel (deduped, cached 2h in
@@ -11109,7 +11120,12 @@ function discoverSubtitles(item, episode, onUpdate, opts = {}) {
   const entry = { state: "searching", hits: {}, at: Date.now(),
     listeners: onUpdate ? [onUpdate] : [], promise: null, expand: null };
   subDiscovery.set(key, entry);
-  const notify = () => entry.listeners.forEach((fn) => { try { fn(entry); } catch { /* listener gone */ } });
+  const notify = () => {
+    entry.listeners.forEach((fn) => { try { fn(entry); } catch { /* listener gone */ } });
+    // Prune on done (v1.8.123): stale player listeners repainted
+    // the next episode's panel with the old episode's hits.
+    if (entry.state === "done") entry.listeners = [];
+  };
   // Two phases: preferred + Arabic + English + UI language first
   // (what almost everyone needs, ~4 requests instead of ~60 on
   // every details page); the full language sweep runs when the
@@ -11150,9 +11166,7 @@ function discoverSubtitles(item, episode, onUpdate, opts = {}) {
             ? RULES.mergeSubHits(lists) : lists.flat();
           // Legacy episode search can return a wrong title; only
           // count hits whose release plausibly matches.
-          entry.hits[lang] = episode
-            ? (subHitMatches(item, episode, subs || []) ? subs : [])
-            : (subs || []);
+          entry.hits[lang] = subHitsFiltered(item, episode, subs || []);
         } catch { entry.hits[lang] = []; }
       }));
       notify(); // progressive: verified languages appear per batch
@@ -14937,7 +14951,7 @@ function renderVideoPlayer(item, url, opts = {}) {
     if (!document.body.contains(video) || video.paused || video.ended
         || video.readyState < 3 || !attemptIsLive(opts)) return;
     if (opts.candidates?.[opts.candIdx])
-      recordServer(opts.candidates[opts.candIdx], "stable", 30);
+      recordServer(opts.candidates[opts.candIdx], "stable", null); // 30 was seconds, read as 30ms latency (v1.8.123)
   }, 30000);
   video.addEventListener("playing", () => {
     if (!document.body.contains(video)) return;

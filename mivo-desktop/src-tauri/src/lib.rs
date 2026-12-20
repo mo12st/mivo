@@ -5862,7 +5862,7 @@ async fn search_subtitles_free(
         }
     }
     out.sort_by(|a, b| b.downloads.cmp(&a.downloads));
-    out.truncate(60); // v1.8.122 rule 2: 20 hid real tracks (en truncated 12/50 films)
+    out.truncate(240); // v1.8.123 rule 2: every track; 60 still truncated en 3/44 films
     Ok(out)
 }
 
@@ -5999,7 +5999,7 @@ async fn search_subtitles_wyzie(
     }
     // The service already answers best first (real files above machine
     // translations); keep that order and cap the list.
-    out.truncate(60); // v1.8.122 rule 2: 20 hid real tracks (en truncated 12/50 films)
+    out.truncate(240); // v1.8.123 rule 2: every track; 60 still truncated en 3/44 films
     Ok(out)
 }
 

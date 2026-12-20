@@ -10,7 +10,7 @@ const main = fs.readFileSync(path.join(__dirname, "../src/main.js"), "utf8")
   .replace(/\r\n/g, "\n");
 const pkg = require("../package.json");
 
-test("version is 1.8.122", () => assert.equal(pkg.version, "1.8.122"));
+test("version is 1.8.123", () => assert.equal(pkg.version, "1.8.123"));
 
 test("probe budget has no floor past the 3s ceiling", () => {
   assert.equal(P.probeBudgetMs(0), 1500);
@@ -21,8 +21,9 @@ test("probe budget has no floor past the 3s ceiling", () => {
 test("soft subtitle tracks alone do not prove a clean picture", () => {
   assert.equal(R.cleanlinessOf({ source: "X",
     subtitles: [{ lang: "ar" }] }), "unknown");
+  // v1.8.123: bare "clean" label is marketing, not evidence
   assert.equal(R.cleanlinessOf({ source: "X", label: "1080p clean" }),
-    "clean");
+    "unknown");
   assert.equal(R.cleanlinessOf({ source: "AnimeGG", label: "sub" }),
     "dirty");
 });

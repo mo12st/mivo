@@ -12,19 +12,19 @@ const lib = read("src-tauri/src/lib.rs");
 const R = require("../src/ranking.js");
 const O = require("../src/orchestrator.js");
 
-test("version is 1.8.122 everywhere it lives", () => {
-  assert.equal(JSON.parse(read("package.json")).version, "1.8.122");
-  assert.match(read("src-tauri/tauri.conf.json"), /"version": "1\.8\.122"/);
-  assert.match(read("src-tauri/Cargo.toml"), /version = "1\.8\.122"/);
+test("version is 1.8.123 everywhere it lives", () => {
+  assert.equal(JSON.parse(read("package.json")).version, "1.8.123");
+  assert.match(read("src-tauri/tauri.conf.json"), /"version": "1\.8\.123"/);
+  assert.match(read("src-tauri/Cargo.toml"), /version = "1\.8\.123"/);
 });
 
 test("Arabic-source stream is presumed dirty, foreign unknown wins", () => {
   assert.equal(R.cleanlinessOf({ source: "TopCinema" }), "dirty");
   assert.equal(R.cleanlinessOf({ source: "MyCimaProvider" }), "dirty");
   assert.equal(R.cleanlinessOf({ source: "SFlix" }), "unknown");
-  assert.equal(R.cleanlinessOf({ source: "Miruro" }), "clean");
+  assert.equal(R.cleanlinessOf({ source: "Miruro", url: "https://miruro.tv/x.m3u8" }), "clean");
   // explicit clean verdict still proves clean; clean WORDING from
-  // an Arabic source no longer self-certifies (v1.8.122 audit:
+  // an Arabic source no longer self-certifies (v1.8.123 audit:
   // label "clean"/"raw" was spoofable past the hardsub presumption)
   assert.equal(R.cleanlinessOf(
     { source: "TopCinema", cleanliness: "clean" }), "clean");

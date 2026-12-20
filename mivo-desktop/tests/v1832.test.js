@@ -13,9 +13,9 @@ const main = read("src/main.js");
 const css = read("src/styles.css");
 
 test("version is 1.8.64 everywhere", () => {
-  assert.equal(JSON.parse(read("package.json")).version, "1.8.122");
-  assert.ok(read("src-tauri/Cargo.toml").includes('version = "1.8.122"'));
-  assert.equal(JSON.parse(read("src-tauri/tauri.conf.json")).version, "1.8.122");
+  assert.equal(JSON.parse(read("package.json")).version, "1.8.123");
+  assert.ok(read("src-tauri/Cargo.toml").includes('version = "1.8.123"'));
+  assert.equal(JSON.parse(read("src-tauri/tauri.conf.json")).version, "1.8.123");
 });
 
 test("classics ask AniList by start date, not seasonYear_lesser", () => {

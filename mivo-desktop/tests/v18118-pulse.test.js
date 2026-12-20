@@ -1,4 +1,4 @@
-// v1.8.122 MIVO PULSE: predictive source intelligence policy.
+// v1.8.123 MIVO PULSE: predictive source intelligence policy.
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const fs = require("node:fs");

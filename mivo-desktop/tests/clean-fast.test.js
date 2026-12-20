@@ -38,7 +38,7 @@ test("a clean slower source beats a dirty faster/higher one", () => {
   const out = make().rankCandidates([
     { id: "dirty1080", q: 1080, cleanliness: "dirty", order: 0 },
     { id: "unknown720", q: 720, order: 1 },
-    { id: "clean480", q: 480, label: "480p clean", order: 2 },
+    { id: "clean480", q: 480, cleanliness: "clean", order: 2 },
   ], "", null, "");
   assert.deepEqual(ids(out), ["clean480", "unknown720", "dirty1080"]);
 });

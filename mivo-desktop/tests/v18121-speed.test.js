@@ -1,4 +1,4 @@
-// v1.8.122: attack rule 3 (<=3s cold) + rule 1/6 partials.
+// v1.8.123: attack rule 3 (<=3s cold) + rule 1/6 partials.
 // Verified-clean stream commits immediately; unknown keeps reserve
 // wait; dirty keeps waiting for clean. Vidrift/Miruro families are
 // evidence-clean; viewer verdict and dirty words override.
@@ -35,9 +35,9 @@ test("rule1/3: dirty-only never fast-commits", () => {
   assert.notEqual(p.action, "commit-now");
 });
 test("rule1: Vidrift and Miruro families are evidence-clean", () => {
-  assert.equal(R.cleanlinessOf({ source: "Vidrift", label: "1080p" }), "clean");
+  assert.equal(R.cleanlinessOf({ source: "Vidrift", url: "https://vidrift.net/x.m3u8" }), "clean");
   assert.equal(R.cleanlinessOf({ url: "https://embed.vidrift.net/x.m3u8" }), "clean");
-  assert.equal(R.cleanlinessOf({ source: "Miruro", label: "1080p" }), "clean");
+  assert.equal(R.cleanlinessOf({ source: "Miruro", url: "https://miruro.tv/x.m3u8" }), "clean");
 });
 test("rule1: dirty words and viewer verdict override family clean", () => {
   assert.equal(R.cleanlinessOf({ source: "Miruro", label: "hardsub" }), "dirty");

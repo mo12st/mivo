@@ -16,10 +16,9 @@
 })(typeof self !== "undefined" ? self : this, function () {
   "use strict";
 
-  // v1.8.44: FOREIGN providers first, Arabic providers LAST. His
-  // words: "Arabic goes last, because most Arabic providers are not
-  // reliable" (this replaces the earlier Arabic-first instruction of
-  // the same evening). The classification stays factual: every
+  // Arabic providers are excluded upstream entirely (his
+  // 2026-12-19 order: no Arabic sources at all); this group only
+  // classifies presumed-dirty if one ever slips through. The classification stays factual: every
   // provider in src-tauri/src/lib.rs declares its own language
   // ("ar" | "en"), the list below is exactly the ones that say "ar",
   // and tests/v1844.test.js fails if the list and the table ever
@@ -35,8 +34,12 @@
   ];
   const ARABIC_SET = new Set(ARABIC_PROVIDERS);
   function providerGroup(name) {
-    const key = String(name || "").trim().toLowerCase();
-    return ARABIC_SET.has(key) ? "ar" : "foreign";
+    // Compact + prefix (v1.8.123): "TopCinema HD" / "AkwamHD" are
+    // the same Arabic provider with a suffix, not a foreign source.
+    const key = String(name || "").toLowerCase().replace(/[^a-z0-9]+/g, "");
+    if (!key) return "foreign";
+    for (const t of ARABIC_SET) if (key === t || key.startsWith(t)) return "ar";
+    return "foreign";
   }
   // Rank 0 goes out first. Foreign providers are 0, Arabic 1: an
   // Arabic source only leads when nothing foreign is available, which
@@ -67,16 +70,21 @@
   // 300s/720s (2026-12-18); its dub had neither, so only the sub
   // variant is marked.
   const DIRTY_WORDS = /hard[\s-]?sub|burned|burnt[\s-]?in|watermark|latanime|animeultima|ترجمة محروقة|مترجمة محروقة|علامة مائية/i;
-  const CLEAN_WORDS = /soft[\s-]?sub|no[\s-]?subs?\b|raw\b|clean\b|بدون ترجمة|من غير ترجمة/i;
+  const CLEAN_WORDS = /soft[\s-]?sub|no[\s-]?subs?\b|بدون ترجمة|من غير ترجمة/i; // bare clean/raw in a label is marketing, not evidence (v1.8.123)
   function cleanlinessOf(c) {
     if (!c || typeof c !== "object") return "unknown";
     const verdict = String(c.cleanliness || "").toLowerCase();
     if (verdict === "clean" || verdict === "dirty") return verdict;
     if (c.clean === true) return "clean";
     if (c.clean === false || c.hardSub || c.watermark) return "dirty";
-    const text = [c.label, c.name, c.title, c.source, c.audioLabel]
+    // Stream properties only (v1.8.123): the work's title/name must
+    // never certify or condemn a stream ("The Clean Room" is not a
+    // clean stream). Dirty words also count in host/path.
+    const text = [c.label, c.source, c.audioLabel]
       .filter(Boolean).join(" ");
-    if (DIRTY_WORDS.test(text)) return "dirty";
+    if (DIRTY_WORDS.test(text) || DIRTY_WORDS.test(String(c.name || ""))
+        || DIRTY_WORDS.test(String(c.url || ""))
+        || DIRTY_WORDS.test(String(c.rawUrl || ""))) return "dirty";
     const src = String(c.source || c.label || "").trim().toLowerCase();
     if (src === "animegg" && !/\bdub\b|مدبلج/i.test(text)) return "dirty";
     // Soft subtitle tracks prove nothing about a burned logo, so
@@ -105,16 +113,7 @@
         || h === "miruro.tv" || h.endsWith(".miruro.tv")
         || h === "miruro.com" || h.endsWith(".miruro.com")
         || h === "miruro.to" || h.endsWith(".miruro.to"))
-        || srcName === "vidrift" || srcName === "miruro") return "clean";
-    // Strict clean (his words 2026-12-19: clean video, even anime
-    // must not carry burned subtitles): an Arabic-source stream is
-    // presumed hardsub/branded — that is what those files are —
-    // unless a verdict or explicit clean wording above proved
-    // otherwise. Presumed-dirty ranks below every foreign unknown,
-    // so it only ever plays as honest last resort. A named dub is
-    // exempt: dubbing is audio, not burned text.
-    if (providerGroup(c.source || c.label) === "ar"
-        && !/\bdub\b|مدبلج/i.test(text)) return "dirty";
+        ) return "clean"; // host evidence only; name never self-certifies (v1.8.123)
     return "unknown";
   }
   const cleanRank = (c) =>

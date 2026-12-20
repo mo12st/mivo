@@ -29,7 +29,7 @@ test("rule1: clean slower beats dirty faster; dirty only if alone", () => {
   const out = ranking.rankCandidates([
     { id: "dirty", q: 1080, cleanliness: "dirty" },
     { id: "unknown", q: 720 },
-    { id: "clean", q: 480, label: "480p clean" },
+    { id: "clean", q: 480, cleanliness: "clean" },
   ], "", null, "");
   assert.deepEqual(out.map((c) => c.id),
     ["clean", "unknown", "dirty"]);
