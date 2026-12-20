@@ -83,6 +83,16 @@ function ClickName($pattern, $timeoutSec = 15) {
   Log "FAIL click $pattern (no bounds)"; return $false
 }
 
+
+function ClickAt($x, $y, $what) {
+  [System.Windows.Forms.Cursor]::Position = New-Object System.Drawing.Point($x, $y)
+  Start-Sleep -Milliseconds 300
+  [W]::mouse_event(0x02, 0, 0, 0, [IntPtr]::Zero)
+  [W]::mouse_event(0x04, 0, 0, 0, [IntPtr]::Zero)
+  Start-Sleep -Milliseconds 400
+  Log "clicked-at $what ($x,$y)"
+}
+
 function Resize($w, $h) {
   [void][W]::SetWindowPos($script:hwnd, [IntPtr]::Zero, 0, 0, $w, $h, 0x0040)
   [void][W]::SetForegroundWindow($script:hwnd)
@@ -109,33 +119,32 @@ try { $script:root = [System.Windows.Automation.AutomationElement]::FromHandle($
 catch { Log "uia root error: $($_.Exception.Message)" }
 Start-Sleep -Seconds 12
 
+# The runner screen is 1024x768, so the window is held at 1024x720 and every
+# click is made at coordinates read off that exact frame. UIAutomation cannot
+# reach WebView2 content, so coordinates are the reliable route here.
 Log "stage: guest"
-Resize 1280 720
-if (ClickName ([regex]::new("Continue as guest", "i"))) { Start-Sleep -Seconds 2 }
-Shot "home-1280x720"
+Resize 1024 720
+Start-Sleep -Seconds 3
+ClickAt 662 618 "Continue as guest"
+Start-Sleep -Seconds 3
+Shot "home-1024x720"
 
 Log "stage: control center"
-if (ClickName ([regex]::new("Control Center", "i"))) {
-  Start-Sleep -Seconds 2
-  Shot "toggles-1280x720"
-  [System.Windows.Forms.SendKeys]::SendWait("{ESC}")
-  Start-Sleep -Seconds 1
-}
+ClickAt 935 44 "control centre"
+Start-Sleep -Seconds 2
+Shot "toggles-1024x720"
+[System.Windows.Forms.SendKeys]::SendWait("{ESC}")
+Start-Sleep -Seconds 2
 
 Log "stage: watch now"
-if (ClickName ([regex]::new("^\s*(Watch Now|Play)\s*$", "i"))) {
-  Start-Sleep -Seconds 15
-  Shot "player-1280x720"
-  $err = FindEl ([regex]::new("could not play|something went wrong|failed", "i")) 5
-  if ($err) { Log "player shows: $($err.Current.Name)" } else { Log "player: no error text found" }
-} else {
-  Log "FAIL no Watch Now or Play control; player shot skipped honestly"
-}
+ClickAt 123 414 "Watch Now"
+Start-Sleep -Seconds 18
+Shot "player-1024x720"
 
-Resize 1024 720
-Shot "home-1024x720"
-Resize 1366 768
-Shot "home-1366x768"
+Log "stage: back to home"
+ClickAt 30 60 "back"
+Start-Sleep -Seconds 3
+Shot "home-after-player-1024x720"
 
 Log "done alive=$(-not $p.HasExited)"
 Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue
