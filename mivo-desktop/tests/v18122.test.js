@@ -1,4 +1,4 @@
-// v1.8.123 full sweep: click-swallowing panel repaints, Pulse
+// v1.8.124 full sweep: click-swallowing panel repaints, Pulse
 // wiring into ranking, clipping fixes, design skills depth.
 const test = require("node:test");
 const assert = require("node:assert/strict");
@@ -54,7 +54,7 @@ test("dirty first stream waits bounded, clean commits at once", () => {
     bestCleanliness: "dirty", huntElapsedMs: 500 }), false);
   assert.equal(ORCH.huntShouldStop({ count: 1, elapsedMs: 2600,
     bestCleanliness: "dirty", huntElapsedMs: 3000 }), true);
-  // v1.8.123: cap runs from first stream, not hunt start
+  // v1.8.124: cap runs from first stream, not hunt start
   assert.equal(ORCH.huntShouldStop({ count: 1, elapsedMs: 100,
     bestCleanliness: "dirty", huntElapsedMs: 6500 }), false);
   assert.equal(ORCH.huntShouldStop({ count: 1, elapsedMs: 100,

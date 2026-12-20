@@ -246,3 +246,17 @@ v1.8.109) + Rust `cargo test`, both gated by `prebuild` in CI.
 - Verification: owner-PC log lines `pulse-warmup`, `pulse-buffer`,
   `pulse-seek`, `pulse-summary` + ttff verdict; UNKNOWN until then
 - Status: PARTIAL — policy tested, owner-PC proof owed
+
+## v1.8.124 identity + PS5 focus + Control Center
+
+- Cross-feed dedupe is multi-alias (imdb/anilist/mal/tmdb/exact
+  title+year+type); derived Season>1 never canonicalises to its
+  parent; embed season comes from the hunt target, not AniList S1
+  numbering. Behavioral tests in `tests/v18124.test.js`.
+- PS5 dynamic focus backdrop + Control Center (real toggles:
+  interface sounds, spotlight rotation, autoplay next, skip
+  intro) — UNKNOWN on the owner's PC until a frame/log proves it.
+- Six rules unchanged in status: subtitles/loading/backdrop PASS
+  in check environment; clean/dub partial; speed ≤3s still FAIL
+  cold on the owner's PC. Vidrift/AniList 403 from check-env IP
+  is not evidence either way.

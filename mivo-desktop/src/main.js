@@ -805,6 +805,8 @@ const mergeItems = (items) => {
         if (vals.length) prev[k] = [...new Set(vals)];
       }
       if (!prev.age_rating && i.age_rating) prev.age_rating = i.age_rating;
+      for (const k of ["imdb_id", "mal_id", "anilist_id", "tmdb_id", "moviedb_id"])
+        if (prev[k] == null && i[k] != null) prev[k] = i[k];
     }
   }
   if (added && typeof prefetchPosters === "function")
@@ -1666,7 +1668,12 @@ const EMBED_SERVERS = [
     tv: (id, se, ep) => `https://player.smashy.stream/tv/${id}?s=${se}&e=${ep}` },
 ];
 const embedUrl = (srv, item, episode) => { const id = imdbIdOf(item) || item.id;
-  return episode ? srv.tv(id, episode.season, episode.episode) : srv.movie(id); };
+  if (!episode) return srv.movie(id);
+  // AniList seasons are numbered S1 always; the title's real
+  // season (hunt target) is what the embed must ask for, or
+  // Apothecary Season 3 E3 resolves as S1E3.
+  const target = huntTargetOf(item, episode);
+  return srv.tv(id, target.season ?? episode.season, episode.episode); };
 // IMDb -> TMDB id via Wikidata (P4947 film / P4983 series), no
 // API key, cached 30 days. Verified live 2026-12-20:
 // tt0468569 -> 155, and the Vidrift embed for 155 carries a
@@ -1988,6 +1995,7 @@ const ratingNum = (i) => parseFloat(i.rating) || 0;
 const NAV = [["home","home"],["discover","compass"],["movies","film"],["tv","tv"],["anime","spark"],["animation","layers"],["library","library"]];
 const PROFILE_MENU = [["profile","user"],["history","clock"],["taste","dna"],["wrapped","spark"],["downloads","download"],["extensions","puzzle"],["settings","settings"]];
 let profMenuOpen = false;
+let ccOpen = false;
 const activeDownloadCount = () => visibleDownloads()
   .filter((d) => d.status === "downloading" || d.status === "queued").length;
 // Downloads badge lives on the avatar now; existing download
@@ -1996,6 +2004,11 @@ const activeDownloadCount = () => visibleDownloads()
 function syncDlBadge() {
   const n = activeDownloadCount();
   $$(".prof-dl").forEach((b) => { b.textContent = n; b.hidden = !n; });
+}
+function closeCc() {
+  ccOpen = false;
+  const m = $("#cc-menu"); if (m) m.hidden = true;
+  $("[data-a='cc']")?.setAttribute("aria-expanded", "false");
 }
 function closeProfMenu() {
   profMenuOpen = false;
@@ -2028,6 +2041,16 @@ function renderTop() {
     <div class="sbar">${ic("search")}<input id="tsearch" value="${esc(CATALOG_VIEWS.includes(view) ? D.q : "")}" placeholder="${esc(t("searchPh"))}" autocomplete="off" aria-label="${t("discover")}"><kbd>Ctrl K</kbd>
       <div class="suggest" id="tsuggest" hidden></div></div>
     <button class="ib" data-a="keys" aria-label="${t("shortcuts")}">${ic("keys")}</button>
+    <button class="ib" data-a="cc" aria-label="${t("controlCenter")}" title="${t("controlCenter")}" aria-haspopup="menu" aria-expanded="${ccOpen}">${ic("gauge")}</button>
+    <div class="ctx cc-menu" id="cc-menu" role="menu" aria-label="${t("controlCenter")}" ${ccOpen ? "" : "hidden"}>
+      <div class="prof-menu-head"><b>${t("controlCenter")}</b></div><hr>
+      ${[["uiSounds","uiSounds"],["spotlightRotate","spotlightRotate"],
+         ["autoplayNext","autoplayNext"],["skipIntro","skipIntro"]]
+        .map(([k, label]) => `<div class="cc-row"><span>${t(label)}</span><button class="toggle ${settings[k] ? "on" : ""}" role="switch" aria-checked="${!!settings[k]}" aria-label="${esc(t(label))}" data-a="set-toggle" data-k="${k}"><i></i></button></div>`).join("")}
+      <hr>
+      <button role="menuitem" data-a="nav" data-to="downloads">${ic("download")}<span>${t("downloads")}</span><span class="cnt prof-dl" hidden></span></button>
+      <button role="menuitem" data-a="nav" data-to="settings">${ic("settings")}<span>${t("settings")}</span></button>
+    </div>
     <button class="prof-top ${PROFILE_MENU.some(([k]) => k === view) ? "on" : ""}" data-a="prof" title="${esc(profName)}" aria-label="${esc(t("profile"))}" aria-haspopup="menu" aria-expanded="${profMenuOpen}">
       <span class="av">${g?.picture ? `<img src="${esc(g.picture)}" alt="" referrerpolicy="no-referrer">` : esc(profName.trim().charAt(0).toUpperCase() || "G")}</span>
       <span class="prof-dl" hidden></span><span class="prof-upd" hidden></span>
@@ -2831,6 +2854,29 @@ const setAmbientSoon = (title) => {
   clearTimeout(ambTimer);
   ambTimer = setTimeout(() => setAmbient(title), 120);
 };
+// PS5 dynamic focus backdrop (v1.8.124): browsing focus paints the
+// focused work's own backdrop behind the page, crossfaded. Small
+// candidate only, debounced so scanning a rail does not decode a
+// backdrop per card; browsing views only, never over the player.
+let fbgFlip = false, fbgId = "", fbgTimer = null;
+function setFocusBackdrop(item) {
+  if (!item || item.id === fbgId) return;
+  if (!NAV.some(([k]) => k === view)) return;
+  const url = artCandidates(item, true)[0];
+  if (!url) return;
+  const a = $("#fbg-a"), b = $("#fbg-b");
+  if (!a || !b) return;
+  fbgId = item.id;
+  const next = fbgFlip ? a : b, prev = fbgFlip ? b : a;
+  fbgFlip = !fbgFlip;
+  next.style.backgroundImage = `url("${url.replace(/"/g, "%22")}")`;
+  next.classList.add("on");
+  prev.classList.remove("on");
+}
+const setFocusBackdropSoon = (item) => {
+  clearTimeout(fbgTimer);
+  fbgTimer = setTimeout(() => setFocusBackdrop(item), 350);
+};
 // Interface sounds (v1.8.91): CC0 pack tracks embedded in
 // ui-sounds.js, PS5-style processing (playbackRate ~1.1, soft
 // tail, alternating pan on move) — Mostafa approved the pack
@@ -2903,7 +2949,7 @@ function moveFocus(dir) {
   best.scrollIntoView({ block: "nearest", inline: "nearest" });
   uiCue("move");
   const cardItem = best.dataset?.id ? byId(best.dataset.id) : null;
-  if (cardItem) setAmbientSoon(cardItem.title);
+  if (cardItem) { setAmbientSoon(cardItem.title); setFocusBackdropSoon(cardItem); }
   return true;
 }
 
@@ -5081,6 +5127,12 @@ function malTitleScore(item, titles, year, type) {
     }
   }
   const y = parseInt(item.year, 10);
+  // Year is a gate, not a penalty: Ranma 1989 vs the 2024 remake
+  // scored 81 and passed. A season/part/final marker explains a
+  // later year (Apothecary S3 vs its 2023 parent); nothing else does.
+  const seasonMarked = /\b(season|part|final|cour)\b/i
+    .test(String(item.title || "") + " " + (titles || []).join(" "));
+  if (y && year && Math.abs(y - year) > 3 && !seasonMarked) return -Infinity;
   if (y && year) best += Math.abs(y - year) <= 1 ? 12 : Math.abs(y - year) > 3 ? -25 : 0;
   if (type) best += (item.media_type === "movie") === /movie/i.test(type) ? 6 : -6;
   return best;
@@ -11058,6 +11110,7 @@ for (const ev of ["pointerover", "focusin"]) document.addEventListener(ev, (e) =
     if (cardItem) {
       uiCue("move");
       setAmbientSoon(cardItem.title);
+      setFocusBackdropSoon(cardItem);
       // v1.8.117: scanning cards must not saturate a Core 2 Duo:
       // no HLS warm-up on hover, hunt only after real dwell.
       // v1.8.121: focus (keyboard/gamepad) is deliberate intent, so
@@ -12465,7 +12518,9 @@ async function collectCandidatesInner(item, episode, run, opts = {}) {
           setStatus(`srv:${srv.id}`, t("server")(srv.n), "searching");
           const pageUrl = page || await (async () => {
             const tmdb = await tmdbIdFor(item);
-            return tmdb ? (episode ? srv.tv(tmdb, episode.season, episode.episode)
+            const target = episode ? huntTargetOf(item, episode) : null;
+            return tmdb ? (episode
+              ? srv.tv(tmdb, target.season ?? episode.season, episode.episode)
               : srv.movie(tmdb)) : null;
           })();
           if (!pageUrl) { setStatus(`srv:${srv.id}`, t("server")(srv.n), "failed", { count: 0 }); return; }
@@ -17073,6 +17128,8 @@ document.addEventListener("click", async (e) => {
   // handled by nav below) closes it; the avatar toggles it.
   if (profMenuOpen && !e.target.closest("#prof-menu, .prof-top"))
     closeProfMenu();
+  if (ccOpen && !e.target.closest("#cc-menu, [data-a='cc']"))
+    closeCc();
   const el = e.target.closest("[data-a]");
   if (!el) return;
   const a = el.dataset.a, id = el.dataset.id;
@@ -17629,7 +17686,15 @@ document.addEventListener("click", async (e) => {
     },
     // v1.6.9: avatar opens the menu (Profile + the sections that
     // left the pill); Profile itself is the first menu item.
+    cc: () => {
+      closeProfMenu();
+      ccOpen = !ccOpen;
+      const m = $("#cc-menu"); if (m) m.hidden = !ccOpen;
+      el.setAttribute("aria-expanded", String(ccOpen));
+      if (ccOpen) m?.querySelector("button")?.focus();
+    },
     prof: () => {
+      closeCc();
       profMenuOpen = !profMenuOpen;
       const m = $("#prof-menu"); if (m) m.hidden = !profMenuOpen;
       el.setAttribute("aria-expanded", String(profMenuOpen));
@@ -18147,7 +18212,8 @@ document.addEventListener("keydown", (e) => {
   const typing = /INPUT|TEXTAREA|SELECT/.test(document.activeElement?.tagName || "");
   if (e.key === "?" && !typing) shortcuts();
   if (e.key === "Escape") {
-    if (profMenuOpen) { closeProfMenu(); $(".prof-top")?.focus(); }
+    if (ccOpen) { closeCc(); $("[data-a='cc']")?.focus(); }
+    else if (profMenuOpen) { closeProfMenu(); $(".prof-top")?.focus(); }
     else if ($("#trl")) closeTrailerModal();
     else if ($("#modal")) closeModal();
     else if (!typing && navStack.length) goBack();

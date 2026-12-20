@@ -2432,6 +2432,22 @@ h1.title-fx{background:linear-gradient(180deg,var(--text) 52%,color-mix(in srgb,
   background:radial-gradient(120% 72% at 50% 0%,
     color-mix(in srgb,var(--amb,transparent) 58%,transparent),transparent 66%)}
 #amb-a.on,#amb-b.on{opacity:.16}
+/* PS5 dynamic focus: the room takes the focused work's backdrop.
+   Two layers crossfade opacity only (Core 2 Duo); the image is the
+   small backdrop candidate, masked to fade into the page, never a
+   layout element and never above content. */
+#fbg-a,#fbg-b{position:absolute;inset:0;z-index:0;pointer-events:none;opacity:0;
+  transition:opacity calc(var(--t)*3) var(--ease);background-size:cover;
+  background-position:center 18%;
+  -webkit-mask-image:linear-gradient(180deg,#000 0%,transparent 62%);
+  mask-image:linear-gradient(180deg,#000 0%,transparent 62%)}
+#fbg-a.on,#fbg-b.on{opacity:.20}
+body.reduce #fbg-a,body.reduce #fbg-b{transition:none}
+/* Control Center: quick real toggles, same ctx surface as profile. */
+.cc-menu{min-width:280px}
+.cc-row{display:flex;align-items:center;gap:10px;padding:9px 12px}
+.cc-row span{flex:1;font-size:13.5px;font-weight:600}
+.cc-row .toggle{flex:none}
 #view{position:relative;z-index:1}
 
 /* Directional page transitions, only on a real view change

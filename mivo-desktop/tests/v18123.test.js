@@ -1,4 +1,4 @@
-// v1.8.123 fix-test loop: behavioural regressions for defects found
+// v1.8.124 fix-test loop: behavioural regressions for defects found
 // by adversarial probes (not grep tests).
 const test = require("node:test");
 const assert = require("node:assert");

@@ -7,11 +7,11 @@ const path = require("node:path");
 const root = path.join(__dirname, "..");
 const read = (p) => fs.readFileSync(path.join(root, p), "utf8").replace(/\r\n/g, "\n");
 
-test("version is 1.8.123 everywhere", () => {
-  assert.strictEqual(JSON.parse(read("package.json")).version, "1.8.123");
-  assert.ok(read("src-tauri/Cargo.toml").includes('version = "1.8.123"'));
+test("version is 1.8.124 everywhere", () => {
+  assert.strictEqual(JSON.parse(read("package.json")).version, "1.8.124");
+  assert.ok(read("src-tauri/Cargo.toml").includes('version = "1.8.124"'));
   assert.strictEqual(
-    JSON.parse(read("src-tauri/tauri.conf.json")).version, "1.8.123");
+    JSON.parse(read("src-tauri/tauri.conf.json")).version, "1.8.124");
 });
 
 test("40 CC0 tracks embedded, rich event map with variants", () => {

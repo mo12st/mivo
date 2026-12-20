@@ -24,23 +24,63 @@
 
   // ---------- canonical media identity ----------
   const normTitle = (s) => String(s || "").toLowerCase()
+    .replace(/½/g, " 1/2 ").replace(/¼/g, " 1/4 ").replace(/¾/g, " 3/4 ")
     .normalize("NFKD").replace(/[\u0300-\u036f]/g, "")
     .replace(/[^a-z0-9\u0600-\u06FF ]/g, " ").replace(/\s+/g, " ").trim();
   // IMDb ids are the strongest identity Mivo has; AniList/MAL ids are
   // kept in their own namespaces so an anime found via AniList never
   // collides with an unrelated IMDb entry. Title+year+type is the
   // last-resort key for entries with no external id at all.
+  // A derived season/part is its own work: Season 3 of a parent
+  // must never canonicalise to the parent, or dedupe eats it and
+  // playback resolves the wrong season (Apothecary S3 -> S1).
+  const seasonQualifier = (item) => {
+    const fromEntry = item?._seasonEntry?.season;
+    if (fromEntry > 1) return ":s" + fromEntry;
+    const m = String(item?.title || "").match(/\bseason\s*(\d+)\b/i);
+    return m && +m[1] > 1 ? ":s" + m[1] : "";
+  };
   function canonicalMediaId(item) {
     if (!item) return "";
     const id = String(item.id || "");
-    const imdb = id.match(/tt\d{5,}/);
-    if (imdb) return "imdb:" + imdb[0];
-    if (/^(anilist|mal):\d+$/.test(id)) return id;
-    if (item.mal_id) return "mal:" + item.mal_id;
+    // v1.8.124: identity fields carried on the record outrank the
+    // namespace of its id — an AniList copy with a resolved
+    // imdb_id is the same work as the Cinemeta tt copy.
+    const imdb = String(item.imdb_id || item.canonicalId || id)
+      .match(/tt\d{5,}/);
+    if (imdb) return "imdb:" + imdb[0] + seasonQualifier(item);
+    if (/^(anilist|mal):\d+$/.test(id)) return id + seasonQualifier(item);
+    if (item.mal_id) return "mal:" + item.mal_id + seasonQualifier(item);
     const title = normTitle(item.title);
     if (!title) return id ? "raw:" + id : "";
     const year = String(item.year || "").slice(0, 4);
-    return `title:${item.media_type || "movie"}:${title}:${year}`;
+    return `title:${item.media_type || "movie"}:${title}:${year}`
+      + seasonQualifier(item);
+  }
+  // Every name one work answers to, for cross-feed dedupe: the
+  // same title arrives as tt…, anilist:…, mal:… and tmdb-keyed
+  // copies, and one key per copy meant duplicates on screen.
+  function mediaAliases(item) {
+    const out = new Set([canonicalMediaId(item)]);
+    const q = seasonQualifier(item);
+    const imdb = String(item?.imdb_id || item?.canonicalId || item?.id || "")
+      .match(/tt\d{5,}/);
+    if (imdb) out.add("imdb:" + imdb[0] + q);
+    if (/^(anilist|mal):\d+$/.test(String(item?.id || "")))
+      out.add(String(item.id) + q);
+    if (item?.mal_id) out.add("mal:" + item.mal_id + q);
+    if (item?.anilist_id) out.add("anilist:" + item.anilist_id + q);
+    const tmdb = String(item?.tmdb_id || item?.moviedb_id || "");
+    if (/^\d+$/.test(tmdb))
+      out.add(`tmdb:${item.media_type || "movie"}:${tmdb}` + q);
+    // Exact title+year+type is a last alias: it merges the tt and
+    // AniList copies of one anime (Ranma 1/2 2024) while a
+    // different year (Ranma 1989) stays its own work.
+    const title = normTitle(item?.title);
+    const year = String(item?.year || "").slice(0, 4);
+    if (title && year)
+      out.add(`title:${item.media_type || "movie"}:${title}:${year}` + q);
+    return [...out].filter(Boolean);
   }
   function canonicalEpisodeId(item, episode) {
     const base = canonicalMediaId(item);
@@ -59,10 +99,15 @@
   // filled from the duplicate. Order of first appearance is kept.
   function dedupeMedia(items) {
     const byKey = new Map();
+    const aliasToKey = new Map();
     for (const item of items || []) {
       if (!item?.id && !item?.title) continue;
-      const key = canonicalMediaId(item);
+      const aliases = mediaAliases(item);
+      const key = aliases.find((a) => aliasToKey.has(a))
+        ? aliasToKey.get(aliases.find((a) => aliasToKey.has(a)))
+        : canonicalMediaId(item);
       if (!key) continue;
+      for (const a of aliases) aliasToKey.set(a, key);
       const prev = byKey.get(key);
       if (!prev) { byKey.set(key, item); continue; }
       const [rich, poor] = richness(item) > richness(prev) ? [item, prev] : [prev, item];
@@ -81,7 +126,13 @@
           .filter((x) => typeof x === "string" && x.trim());
         if (vals.length) merged[k] = [...new Set(vals)];
       }
-      merged.canonicalId = key;
+      // Identity survives the merge: prefer the tt id as the
+      // record id and keep every external id either copy carried.
+      const ttCopy = [prev, item].find((x) => /^tt\d+$/.test(String(x.id || "")));
+      if (ttCopy) merged.id = ttCopy.id;
+      for (const k of ["imdb_id", "mal_id", "anilist_id", "tmdb_id", "moviedb_id"])
+        if (merged[k] == null) merged[k] = prev[k] ?? item[k] ?? merged[k];
+      merged.canonicalId = canonicalMediaId(merged);
       byKey.set(key, merged);
     }
     return [...byKey.values()];
