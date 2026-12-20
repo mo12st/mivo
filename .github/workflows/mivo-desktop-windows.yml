@@ -58,10 +58,10 @@ jobs:
           if-no-files-found: error
 
       - name: Screenshot the built app
-        shell: bash
+        shell: pwsh
         working-directory: mivo-desktop
         continue-on-error: true
-        run: node scripts/ci-shots-cdp.mjs
+        run: ./scripts/ci-screenshots.ps1
 
       - name: Upload app screenshots
         if: always()
