@@ -3,7 +3,7 @@
 Working-features registry required by
 `.agents/skills/mivo-engineering-guardian/SKILL.md` (Rule 6). Features
 below are discovered from the actual codebase at desktop v1.8.109,
-status refreshed at v1.8.129 (main base `1db9746` v1.8.128). Update an entry when its files, behavior, coverage, or
+status refreshed at v1.8.130 (main base `1db9746` v1.8.128). Update an entry when its files, behavior, coverage, or
 verified status change.
 
 **Status honesty:** `Verified` needs named evidence. Green text/wiring

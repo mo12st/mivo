@@ -43,11 +43,11 @@ test("terminal waits for the hunt tail; new identity re-offers", () => {
   assert.match(main, /if \(linksMs < 0\) linksMs = Date\.now\(\) - provT0;/);
 });
 
-test("version is 1.8.129 everywhere", () => {
-  assert.strictEqual(JSON.parse(read("package.json")).version, "1.8.129");
-  assert.ok(read("src-tauri/Cargo.toml").includes('version = "1.8.129"'));
+test("version is 1.8.130 everywhere", () => {
+  assert.strictEqual(JSON.parse(read("package.json")).version, "1.8.130");
+  assert.ok(read("src-tauri/Cargo.toml").includes('version = "1.8.130"'));
   assert.strictEqual(
-    JSON.parse(read("src-tauri/tauri.conf.json")).version, "1.8.129");
+    JSON.parse(read("src-tauri/tauri.conf.json")).version, "1.8.130");
 });
 
 test("Anime3rb/Anim3rb excluded however it arrives", () => {

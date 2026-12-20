@@ -1,4 +1,4 @@
-// v1.8.129: unified audio-aware commit, clean-only pin,
+// v1.8.130: unified audio-aware commit, clean-only pin,
 // Rust grace by cleanliness, catalog-normalize extraction.
 const test = require("node:test");
 const assert = require("node:assert");

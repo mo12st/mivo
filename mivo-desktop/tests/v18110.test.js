@@ -1,4 +1,4 @@
-// v1.8.129 regression restore (version comparison audit):
+// v1.8.130 regression restore (version comparison audit):
 // anime lane 3+6s tail slowed open; short det payload shrank
 // episode lists; blanket server-dub hiding; Miruro sub-only
 // fetch hid HLS dub; SFlix marker absence killed TMDB recovery.
@@ -7,10 +7,10 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
 const read = (p) => fs.readFileSync(path.join(__dirname, "..", p), "utf8").replace(/\r\n/g, "\n");
-test("version is 1.8.129 everywhere", () => {
-  assert.strictEqual(JSON.parse(read("package.json")).version, "1.8.129");
-  assert.ok(read("src-tauri/Cargo.toml").includes('version = "1.8.129"'));
-  assert.ok(read("src-tauri/tauri.conf.json").includes('"version": "1.8.129"'));
+test("version is 1.8.130 everywhere", () => {
+  assert.strictEqual(JSON.parse(read("package.json")).version, "1.8.130");
+  assert.ok(read("src-tauri/Cargo.toml").includes('version = "1.8.130"'));
+  assert.ok(read("src-tauri/tauri.conf.json").includes('"version": "1.8.130"'));
 });
 test("anime hunt lane restored to 5 / 3500", () => {
   const m = read("src/main.js");

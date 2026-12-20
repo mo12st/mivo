@@ -1,4 +1,4 @@
-// v1.8.129 compressed commit waits (rule 3) without weakening
+// v1.8.130 compressed commit waits (rule 3) without weakening
 // clean-beats-dirty: clean still commits at 40ms, unknown grace
 // 900->550, dirty-only 2500->1800, probe cap 1500->1100.
 const test = require("node:test");
@@ -35,4 +35,14 @@ test("probe budget cap compressed, recovery probe bounded", () => {
   assert.equal(RULES.probeBudgetMs(0), 1100);
   assert.equal(RULES.probeBudgetMs(5000), 800);
   assert.equal(RULES.probeBudgetMs(20000), 0);
+});
+
+test("future work is honest not-yet-released, bare year is not", () => {
+  const now = Date.parse("2026-12-20T00:00:00Z");
+  assert.equal(ORCH.releaseState({ title: "The Odyssey",
+    released: "2027-07-17" }, now).state, "future");
+  assert.equal(ORCH.releaseState({ year: "2027" }, now).state, "future");
+  assert.equal(ORCH.releaseState({ year: "2026" }, now).state, "unknown");
+  assert.equal(ORCH.releaseState({ released: "2026-07-17" }, now).state,
+    "released");
 });

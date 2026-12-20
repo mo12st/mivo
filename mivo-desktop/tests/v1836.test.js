@@ -15,10 +15,10 @@ const lib = read("src-tauri/src/lib.rs");
 const ORCH = require("../src/orchestrator.js");
 
 test("version is 1.8.64 everywhere", () => {
-  assert.equal(JSON.parse(read("package.json")).version, "1.8.129");
-  assert.ok(read("src-tauri/Cargo.toml").includes('version = "1.8.129"'));
+  assert.equal(JSON.parse(read("package.json")).version, "1.8.130");
+  assert.ok(read("src-tauri/Cargo.toml").includes('version = "1.8.130"'));
   assert.equal(JSON.parse(read("src-tauri/tauri.conf.json")).version,
-    "1.8.129");
+    "1.8.130");
 });
 
 test("auto subtitle follows the user's choice exactly", () => {
@@ -55,7 +55,7 @@ test("dub variant survives extraction into the audio panel", () => {
   assert.ok(lib.includes("rename = \"audioLang\""));
   assert.ok(main.includes("audioLang: l.audioLang || null"));
   // Pending dub target earns the longer extraction grace.
-  assert.ok(lib.includes("if dub_pending { 700 }")); // grace_ms_for v1.8.129
+  assert.ok(lib.includes("if dub_pending { 700 }")); // grace_ms_for v1.8.130
 });
 
 test("HLS subtitle renditions are listed and auto-picked", () => {

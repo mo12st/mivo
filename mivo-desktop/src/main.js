@@ -2468,7 +2468,7 @@ function warmDetailsArt(item) {
 }
 const runtimeLabel = (i) => ORCH?.runtimeLabelFor
   ? ORCH.runtimeLabelFor(runtimeMin(i), settings.lang) : (i?.runtime || null);
-const meta = (i) => `<div class="meta">${i.rating ? `<span class="rate">${ic("star","f")}${esc(i.rating)}</span>` : ""}${i.year ? `<span>${esc(i.year)}</span>` : ""}<span>${kindLabel(i)}</span>${runtimeLabel(i) ? `<span>${esc(runtimeLabel(i))}</span>` : ""}${i.genres?.length ? `<span>${esc(i.genres.slice(0,3).map(genreLabel).join(" · "))}</span>` : ""}</div>`;
+const meta = (i) => `<div class="meta">${i.rating && ORCH?.releaseState?.(i)?.state !== "future" ? `<span class="rate">${ic("star","f")}${esc(i.rating)}</span>` : ""}${i.year ? `<span>${esc(i.year)}</span>` : ""}<span>${kindLabel(i)}</span>${runtimeLabel(i) ? `<span>${esc(runtimeLabel(i))}</span>` : ""}${i.genres?.length ? `<span>${esc(i.genres.slice(0,3).map(genreLabel).join(" · "))}</span>` : ""}</div>`;
 // Hero/details title treatment: the work's own logo artwork (name
 // as designed) when it exists — from metadata, else constructed
 // metahub logo URLs from the IMDb id — with the plain title text
@@ -9658,7 +9658,7 @@ const seriesPinOf = (item) => {
     if (ORCH?.excludedPlaybackSource
         && ORCH.excludedPlaybackSource({ source: pin.provider,
           url: pin.host ? `https://${pin.host}/` : "" })) return null;
-    // v1.8.129: a pin recorded as non-clean (or whose provider/host
+    // v1.8.130: a pin recorded as non-clean (or whose provider/host
     // now classifies dirty) is dropped, never auto-served.
     if (pin.cleanliness && pin.cleanliness !== "clean") return null;
     if (window.MivoRanking?.cleanlinessOf
@@ -9670,7 +9670,7 @@ const seriesPinOf = (item) => {
 };
 function rememberSeriesPin(item, episode, provider, rawUrl, cand) {
   if (!item?.id || !provider) return;
-  // v1.8.129 clean-only pin: a dirty/unknown stream must not become
+  // v1.8.130 clean-only pin: a dirty/unknown stream must not become
   // the series' automatic first server — that would re-serve the
   // watermark/hardsub on every reopen and next episode (rule 1).
   if (!cand || cleanlinessOfCand(cand) !== "clean") return;
@@ -12647,7 +12647,7 @@ async function collectCandidatesInner(item, episode, run, opts = {}) {
         if (run.background && nowRanked[0]) warmStream(nowRanked[0]);
       }
     }
-    // v1.8.129: one audio-aware commit state — cleanliness is
+    // v1.8.130: one audio-aware commit state — cleanliness is
     // judged on the dub-matching subset, not any candidate.
     const commitState = ORCH?.huntCommitState
       ? ORCH.huntCommitState(out, dubPref, cleanlinessOfCand, dubMatch)
@@ -13016,6 +13016,14 @@ async function autoPlay(item, episode = null, opts = {}) {
   const relAt = episode?.released ? Date.parse(episode.released) : NaN;
   if (isFinite(relAt) && relAt > Date.now() + 86400000) {
     toast(t("notReleasedYet")(fmtDate(episode.released)), "clock");
+    return;
+  }
+  // v1.8.130: future work (The Odyssey 2026) — honest state, no hunt.
+  const relState = ORCH?.releaseState ? ORCH.releaseState(item) : null;
+  if (!episode && relState?.state === "future") {
+    toast(t("titleNotReleasedYet")(relState.at
+      ? fmtDate(new Date(relState.at).toISOString())
+      : relState.year ? String(relState.year) : ""), "clock");
     return;
   }
   const gen = ++autoPlayGen;
