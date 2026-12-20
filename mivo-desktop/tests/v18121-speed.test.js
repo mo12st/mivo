@@ -1,4 +1,4 @@
-// v1.8.125: attack rule 3 (<=3s cold) + rule 1/6 partials.
+// v1.8.126: attack rule 3 (<=3s cold) + rule 1/6 partials.
 // Verified-clean stream commits immediately; unknown keeps reserve
 // wait; dirty keeps waiting for clean. Vidrift/Miruro families are
 // evidence-clean; viewer verdict and dirty words override.

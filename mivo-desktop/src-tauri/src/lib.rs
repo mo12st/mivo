@@ -4640,7 +4640,7 @@ async fn generic_links(
         let base = watch.split(['?', '#']).next().unwrap_or(&watch).to_string();
         let sub_url = format!("{base}?ep={ep}&audio=sub");
         let dub_url = format!("{base}?ep={ep}&audio=dub");
-        let (sub_res, dub_res) = tokio::join!(
+        let (sub_res, dub_res) = futures::join!(
             Box::pin(generic_links(internal, &sub_url, &[""], season, episode, alt_episode)),
             Box::pin(generic_links(internal, &dub_url, &[""], season, episode, alt_episode)));
         let mut merged: Vec<ProviderStream> = Vec::new();

@@ -1,4 +1,4 @@
-// v1.8.125 speed: dub grace, Miruro parallel, probe skip, softsub
+// v1.8.126 speed: dub grace, Miruro parallel, probe skip, softsub
 // not clean, HLS dub panel dedupe.
 const test = require("node:test");
 const assert = require("node:assert");
@@ -21,7 +21,7 @@ test("rust dub grace no longer holds first stream 2.5s", () => {
 
 test("miruro sub and dub fetch in parallel", () => {
   const lib = read("src-tauri/src/lib.rs");
-  assert.match(lib, /tokio::join!\(/);
+  assert.match(lib, /futures::join!\(/);
   assert.match(lib, /audio=sub/);
   assert.match(lib, /audio=dub/);
 });

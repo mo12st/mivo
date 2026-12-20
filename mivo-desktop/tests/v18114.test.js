@@ -1,4 +1,4 @@
-// v1.8.125: his Apothecary Diaries Season 3 S1E3 frame playing
+// v1.8.126: his Apothecary Diaries Season 3 S1E3 frame playing
 // Reborn as a Vending Machine. Root cause: episode/watch anchor
 // following in Rust accepted any same-episode anchor on the picked
 // page (recommended other works included) and the candidate
@@ -79,9 +79,9 @@ test("anchor following is identity-scoped in Rust", () => {
   assert.ok(lib.includes("max_overlap"));
 });
 
-test("version is 1.8.125 everywhere", () => {
-  assert.strictEqual(JSON.parse(read("package.json")).version, "1.8.125");
-  assert.ok(read("src-tauri/Cargo.toml").includes('version = "1.8.125"'));
+test("version is 1.8.126 everywhere", () => {
+  assert.strictEqual(JSON.parse(read("package.json")).version, "1.8.126");
+  assert.ok(read("src-tauri/Cargo.toml").includes('version = "1.8.126"'));
   assert.strictEqual(
-    JSON.parse(read("src-tauri/tauri.conf.json")).version, "1.8.125");
+    JSON.parse(read("src-tauri/tauri.conf.json")).version, "1.8.126");
 });
