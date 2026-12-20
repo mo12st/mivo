@@ -7,11 +7,11 @@ const path = require("node:path");
 const root = path.join(__dirname, "..");
 const read = (p) => fs.readFileSync(path.join(root, p), "utf8").replace(/\r\n/g, "\n");
 
-test("version is 1.8.136 everywhere", () => {
-  assert.strictEqual(JSON.parse(read("package.json")).version, "1.8.136");
-  assert.ok(read("src-tauri/Cargo.toml").includes('version = "1.8.136"'));
+test("version is 1.8.137 everywhere", () => {
+  assert.strictEqual(JSON.parse(read("package.json")).version, "1.8.137");
+  assert.ok(read("src-tauri/Cargo.toml").includes('version = "1.8.137"'));
   assert.strictEqual(
-    JSON.parse(read("src-tauri/tauri.conf.json")).version, "1.8.136");
+    JSON.parse(read("src-tauri/tauri.conf.json")).version, "1.8.137");
 });
 
 test("40 CC0 tracks embedded, rich event map with variants", () => {
@@ -31,7 +31,7 @@ test("main delegates to pack, no synthesized UI cues", () => {
   const main = read("src/main.js");
   assert.ok(main.includes("window.MIVO_UI_SOUNDS?.play(kind)"));
   assert.ok(!main.includes("UI_CUES"));
-  // v1.8.136: 328K pack loads lazily on first cue, not at boot.
+  // v1.8.137: 328K pack loads lazily on first cue, not at boot.
   assert.ok(main.includes('sc.src = "ui-sounds.js"'));
   assert.ok(!read("src/index.html").includes('<script src="ui-sounds.js">'));
   assert.ok(read("src/ui-sounds-LICENSE.txt").includes("CC0"));

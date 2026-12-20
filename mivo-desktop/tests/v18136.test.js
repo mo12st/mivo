@@ -1,4 +1,4 @@
-// v1.8.136 emergency: owner on v1.8.135 "disaster: hangs, ugly
+// v1.8.137 emergency: owner on v1.8.135 "disaster: hangs, ugly
 // shape, clicks ignored". Lite CSS from 134/135 must not return:
 // content-visibility on rails/cards (layout pop, moving click
 // targets), universal transition-duration, blank hovered cards
@@ -11,8 +11,8 @@ const path = require("node:path");
 const read = (p) => fs.readFileSync(path.join(__dirname, "..", p), "utf8")
   .replace(/\r\n/g, "\n");
 const main = read("src/main.js"), css = read("src/styles.css");
-test("version is 1.8.136", () => {
-  assert.equal(JSON.parse(read("package.json")).version, "1.8.136");
+test("version is 1.8.137", () => {
+  assert.equal(JSON.parse(read("package.json")).version, "1.8.137");
 });
 test("lite has no layout containment or universal transitions", () => {
   assert.ok(!css.includes("body.lite .rail,body.lite .mc,body.lite .tc{content-visibility"));

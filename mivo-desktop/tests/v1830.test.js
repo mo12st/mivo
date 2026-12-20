@@ -14,9 +14,9 @@ const css = read("src/styles.css");
 const html = read("src/index.html");
 
 test("version is 1.8.64 everywhere", () => {
-  assert.equal(JSON.parse(read("package.json")).version, "1.8.136");
-  assert.ok(read("src-tauri/Cargo.toml").includes('version = "1.8.136"'));
-  assert.equal(JSON.parse(read("src-tauri/tauri.conf.json")).version, "1.8.136");
+  assert.equal(JSON.parse(read("package.json")).version, "1.8.137");
+  assert.ok(read("src-tauri/Cargo.toml").includes('version = "1.8.137"'));
+  assert.equal(JSON.parse(read("src-tauri/tauri.conf.json")).version, "1.8.137");
 });
 
 test("heading font is actually loaded, not just named in CSS", () => {

@@ -12,10 +12,10 @@ const lib = read("src-tauri/src/lib.rs");
 const R = require("../src/ranking.js");
 const O = require("../src/orchestrator.js");
 
-test("version is 1.8.136 everywhere it lives", () => {
-  assert.equal(JSON.parse(read("package.json")).version, "1.8.136");
-  assert.match(read("src-tauri/tauri.conf.json"), /"version": "1\.8\.136"/);
-  assert.match(read("src-tauri/Cargo.toml"), /version = "1\.8\.136"/);
+test("version is 1.8.137 everywhere it lives", () => {
+  assert.equal(JSON.parse(read("package.json")).version, "1.8.137");
+  assert.match(read("src-tauri/tauri.conf.json"), /"version": "1\.8\.137"/);
+  assert.match(read("src-tauri/Cargo.toml"), /version = "1\.8\.137"/);
 });
 
 test("Arabic-source stream is presumed dirty, foreign unknown wins", () => {

@@ -10,10 +10,10 @@ const read = (p) => fs.readFileSync(path.join(__dirname, "..", p), "utf8")
 const O = require("../src/orchestrator.js");
 const main = read("src/main.js");
 
-test("version is 1.8.136 everywhere it lives", () => {
-  assert.equal(JSON.parse(read("package.json")).version, "1.8.136");
-  assert.match(read("src-tauri/tauri.conf.json"), /"version": "1\.8\.136"/);
-  assert.match(read("src-tauri/Cargo.toml"), /version = "1\.8\.136"/);
+test("version is 1.8.137 everywhere it lives", () => {
+  assert.equal(JSON.parse(read("package.json")).version, "1.8.137");
+  assert.match(read("src-tauri/tauri.conf.json"), /"version": "1\.8\.137"/);
+  assert.match(read("src-tauri/Cargo.toml"), /version = "1\.8\.137"/);
 });
 
 test("JoJo S5E1: plain first-part entry rejected, Stone Ocean wins", () => {

@@ -1,4 +1,4 @@
-// v1.8.136: video-frame fixes — nav label duplication, raw status
+// v1.8.137: video-frame fixes — nav label duplication, raw status
 // enum, wrong empty-season copy, initials-only cast, episode click
 // errors swallowed outside the action handler.
 const test = require("node:test");
@@ -63,8 +63,8 @@ test("working server survives episode change (Firefly Wedding)", () => {
   assert.ok(main.includes("seriesPin ? 3 : 5, seriesPin ? 1800 : 3500"));
 });
 
-test("version is 1.8.136 everywhere it lives", () => {
-  assert.equal(JSON.parse(read("package.json")).version, "1.8.136");
-  assert.ok(read("src-tauri/Cargo.toml").includes('version = "1.8.136"'));
-  assert.equal(JSON.parse(read("src-tauri/tauri.conf.json")).version, "1.8.136");
+test("version is 1.8.137 everywhere it lives", () => {
+  assert.equal(JSON.parse(read("package.json")).version, "1.8.137");
+  assert.ok(read("src-tauri/Cargo.toml").includes('version = "1.8.137"'));
+  assert.equal(JSON.parse(read("src-tauri/tauri.conf.json")).version, "1.8.137");
 });

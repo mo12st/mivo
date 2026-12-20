@@ -1,4 +1,4 @@
-// v1.8.136: Fool Night identity queries + visible lite mode.
+// v1.8.137: Fool Night identity queries + visible lite mode.
 // His frame/log 2026-12-20 16:57 EET: Fool Night S1E3 could not
 // play, every anime provider no-results/no-links. The Cinemeta
 // item carries only the English name; romaji/native spellings
@@ -15,8 +15,8 @@ const main = read("src/main.js");
 const css = read("src/styles.css");
 const pkg = JSON.parse(read("package.json"));
 
-test("version is 1.8.136", () => {
-  assert.equal(pkg.version, "1.8.136");
+test("version is 1.8.137", () => {
+  assert.equal(pkg.version, "1.8.137");
 });
 
 test("Fool Night alt titles survive as hunt queries", () => {
@@ -45,8 +45,8 @@ test("lite mode is visible weight cut on weak hardware", () => {
     "no hero rotation in lite");
   assert.ok(main.includes("!el.dataset.upgraded && !liteMode()"),
     "no artwork quality upgrade in lite");
-  assert.ok(!css.includes("body.lite .spot-hero{height:clamp(300px,40vh,380px)}")); // superseded v1.8.136 disaster
+  assert.ok(!css.includes("body.lite .spot-hero{height:clamp(300px,40vh,380px)}")); // superseded v1.8.137 disaster
   assert.ok(css.includes("body.lite .er .tx p.spo{filter:none!important;opacity:.35}"),
     "no spoiler blur filter in lite");
-  assert.ok(!css.includes("body.lite .rail,body.lite .mc,body.lite .tc{content-visibility:auto")); // superseded v1.8.136
+  assert.ok(!css.includes("body.lite .rail,body.lite .mc,body.lite .tc{content-visibility:auto")); // superseded v1.8.137
 });

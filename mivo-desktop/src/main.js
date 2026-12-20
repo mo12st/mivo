@@ -2866,7 +2866,7 @@ function ensureUiSounds() {
   document.head.appendChild(sc);
 }
 function uiCue(kind, force) {
-  // v1.8.136: never parse the 328K sound pack on the click path
+  // v1.8.137: never parse the 328K sound pack on the click path
   // (first click hung / was ignored on 2 cores); idle-load below.
   if (!window.MIVO_UI_SOUNDS) scheduleUiSounds();
   if (settings.uiSounds === false) return;
@@ -4219,7 +4219,7 @@ const hubCard = (i, o = {}) => {
   // Cinemeta writes a still-running series' year as "2015–"; the dash
   // reads as a typo next to a score.
   const yr = String(i.year || "").replace(/[\s\u2013\u2014-]+$/, "");
-  if (i.rating && yr)
+  if (+i.rating > 0 && yr)
     c = c.replace(`<span>${esc(i.year)} · ${esc(kindLabel(i))}</span>`,
       `<span>${esc(yr)} · ★ ${esc(i.rating)}</span>`);
   if (o.badge) c = c.replace('<div class="poster">',
@@ -4631,7 +4631,7 @@ function episodesHtml(item, season, currentEp = null) {
     const isWatched = seen.has(label);
     const isCur = !!currentEp && currentEp.season === e.season && currentEp.episode === e.episode;
     const isNext = !isCur && !!nx && nx.season === e.season && nx.episode === e.episode;
-    // v1.8.136 honest state (GOT frame): selected != playing.
+    // v1.8.137 honest state (GOT frame): selected != playing.
     // "Now playing" only after a confirmed first frame and not
     // in the fail shell; loading/failed shows no pill.
     const isPlaying = isCur && !!playCtx?.session?.confirmed
@@ -5027,8 +5027,8 @@ async function similarFor(item) {
 // (title + year) rather than a guessed title page.
 const imdbIdOf = (item) => {
   const raw = String(item?.imdb_id || item?.canonicalId || item?.id || "");
-  const m = raw.match(/(?:^|:)tt\d+$/);
-  if (m) return m[0].replace(/^:/, "");
+  const m = raw.match(/(?:^|:)(tt\d+)(?::\d+:\d+)?$/); // episode-suffixed id
+  if (m) return m[1];
   if (String(item?.id || "").startsWith("anilist:")) {
     try {
       const hit = JSON.parse(localStorage.getItem("mivo-imdb-art-v1")
@@ -5055,7 +5055,7 @@ const imdbRatingOf = (item) => {
   if (item?._imdbRating) return item._imdbRating;
   if (/^tt\d+$/.test(String(item?.id || ""))) {
     const r = parseFloat(item.rating);
-    return Number.isFinite(r) ? r : null;
+    return r > 0 ? r : null; // "0" is no rating
   }
   return null;
 };
@@ -5083,7 +5083,7 @@ async function loadImdbRating() {
     const kind = item.media_type === "series" ? "series" : "movie";
     const data = await malFetchJson(`${CINEMETA}/meta/${kind}/${id}.json`);
     const r = parseFloat(data?.meta?.imdbRating);
-    if (!Number.isFinite(r) || currentItem?.id !== item.id) return;
+    if (!(r > 0) || currentItem?.id !== item.id) return;
     item._imdbRating = r;
     const score = document.getElementById("imdb-score");
     if (score) score.innerHTML = extScoreHtml(r);
@@ -9238,8 +9238,14 @@ async function openSources(item, episode = null) {
       <p class="src-note">${t("loadingStreams")}</p></div>`).join("")
       : providers.length || settings.streamUrl ? "" : `<div class="src-group"><h4>${t("noSources")}</h4><p class="src-note">${t("noSourcesBody")}</p></div>`}
     ${/^tt\d+$/.test(item.id) && EMBED_SERVERS.some((x) => providerEnabled(x.id)) ? `<div class="src-group"><h4>${t("servers")}</h4>
-      ${EMBED_SERVERS.filter((x) => providerEnabled(x.id)).map((srv) => {
-        const idx = streamPool.push({ url: embedUrl(srv, item, episode), name: t("server")(srv.n), kind: "embed" }) - 1;
+      ${EMBED_SERVERS.filter((x) => providerEnabled(x.id)
+        && (!x.tmdbKeyed || /^\d+$/.test(String(item.tmdb_id || item.moviedb_id || "")))).map((srv) => {
+        const url = srv.tmdbKeyed
+          ? (episode ? srv.tv(item.tmdb_id || item.moviedb_id,
+              huntTargetOf(item, episode).season ?? episode.season, episode.episode)
+            : srv.movie(item.tmdb_id || item.moviedb_id))
+          : embedUrl(srv, item, episode);
+        const idx = streamPool.push({ url, name: t("server")(srv.n), kind: "embed" }) - 1;
         return `<button class="stream" data-a="stream" data-i="${idx}">${ic("play")}<span class="stx"><b>${t("server")(srv.n)}</b><small>${t("embedNote")}</small></span></button>`;
       }).join("")}</div>` : ""}
     </div>
@@ -12619,7 +12625,7 @@ async function collectCandidatesInner(item, episode, run, opts = {}) {
   // Built-in servers: extractor inputs only. The video is pulled
   // out and played in Mivo's player; if extraction finds nothing
   // the server contributes no candidate at all.
-  if (imdbIdOf(item))
+  if (imdbIdOf(item) || /^\d+$/.test(String(item.tmdb_id || item.moviedb_id || "")))
     EMBED_SERVERS.filter((x) => providerEnabled(x.id))
       .sort((a, b) => ((a.priority || 9) - (b.priority || 9)) * 20
         + serverNameScore(t("server")(b.n), huntCtx)
@@ -12628,7 +12634,7 @@ async function collectCandidatesInner(item, episode, run, opts = {}) {
         // moviedb 326247) pins the TMDB-keyed family first;
         // memory score must not push it into the 1.8s tail
         // behind IMDb-keyed families that read no-links.
-        // v1.8.136 GOT S1E1: the proven TMDB-keyed family goes
+        // v1.8.137 GOT S1E1: the proven TMDB-keyed family goes
         // first for TV/movies too, not only anime carrying an id;
         // memory score must not bury it in the extraction tail.
         + ((b.tmdbKeyed ? 1000 : 0) - (a.tmdbKeyed ? 1000 : 0)))
@@ -14291,7 +14297,7 @@ function openCandidateSheet() {
       .filter(([c]) => visibleCandidates([c]).length)
       .map(([c, i]) => `
       <button class="stream" data-a="cand" data-i="${i}">${ic(i === playCtx.idx ? "check" : "play")}
-      <span class="stx"><b>${esc(t("server")(i + 1))}${i === playCtx.idx ? ` · ${esc(t("nowPlaying"))}` : i === 0 ? " · ★" : ""}</b><small class="src-state" data-state="${esc(ORCH?.candidateState ? ORCH.candidateState(c, { playing: i === playCtx.idx, recommended: i === 0 }) : "discovered")}"></small><small>${esc([qNum(c) ? qNum(c) + "p" : "", c.container ? c.container.toUpperCase() : "", audioKind(c), t("directNote")].filter(Boolean).join(" · "))}</small></span>
+      <span class="stx"><b>${esc(t("server")(i + 1))}${i === playCtx.idx && playCtx.session?.confirmed && !playerFailState ? ` · ${esc(t("nowPlaying"))}` : i === 0 ? " · ★" : ""}</b><small class="src-state" data-state="${esc(ORCH?.candidateState ? ORCH.candidateState(c, { playing: i === playCtx.idx && !!playCtx.session?.confirmed && !playerFailState, recommended: i === 0 }) : "discovered")}"></small><small>${esc([qNum(c) ? qNum(c) + "p" : "", c.container ? c.container.toUpperCase() : "", audioKind(c), t("directNote")].filter(Boolean).join(" · "))}</small></span>
       ${qNum(c) ? `<span class="qbadge">${qNum(c)}p</span>` : ""}</button>`).join("")}
     ${entries.length ? `<details ${wasOpen ? "open" : ""} style="margin-top:14px"><summary class="src-note" style="cursor:pointer">${esc(t("srcSummary")(tried, entries.length, foundSrc, noDom))}</summary>
       <div style="margin-top:10px">${statusRows}</div></details>` : ""}</div>
@@ -17506,7 +17512,8 @@ document.addEventListener("click", async (e) => {
       if (!ep) return;
       // Clicking the episode already playing on the watch page
       // just brings the player back into view, never restarts it.
-      if (view === "watch" && nowPlaying?.episode
+      if (view === "watch" && playCtx?.session?.confirmed && !playerFailState
+          && nowPlaying?.episode
           && nowPlaying.episode.season === ep.season
           && nowPlaying.episode.episode === ep.episode
           && normHistId(nowPlaying.item.id) === normHistId(currentItem.id)) {
@@ -18468,7 +18475,9 @@ function skeleton() {
 const slimHomeCache = (h) => ({ rails: (h?.rails || []).slice(0, 4).map((r) => ({
   title: r.title,
   items: (r.items || []).slice(0, 12).map((i) => ({ id: i.id, title: i.title,
-    year: i.year, media_type: i.media_type, rating: i.rating,
+    year: i.year, media_type: i.media_type,
+    rating: +i.rating > 0 ? i.rating : null,
+    tmdb_id: i.tmdb_id || i.moviedb_id || null,
     overview: i.overview ? String(i.overview).slice(0, 300) : null,
     poster_url: i.poster_url, backdrop_url: i.backdrop_url,
     adult: !!i.adult, isAdult: !!i.isAdult,

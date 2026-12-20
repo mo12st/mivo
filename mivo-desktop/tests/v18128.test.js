@@ -53,7 +53,7 @@ test("no audio preference keeps legacy policy", () => {
     bestCleanliness: "dirty" }), false);
 });
 
-test("pin is never dirty on save and read (unknown pins, v1.8.136)", () => {
+test("pin is never dirty on save and read (unknown pins, v1.8.137)", () => {
   const main = read("src/main.js");
   assert.match(main, /pinCleanliness === "dirty"\) return/);
   assert.match(main, /pin\.cleanliness === "dirty"\) return null/);
