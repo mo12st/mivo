@@ -1,4 +1,4 @@
-// v1.8.128 identity traps + clean-evidence plumbing + keyless art.
+// v1.8.129 identity traps + clean-evidence plumbing + keyless art.
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const fs = require("node:fs");

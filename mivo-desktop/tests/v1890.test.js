@@ -138,11 +138,11 @@ test("verified flags and Anime3rb exclusion untouched", () => {
   assert.ok(!main.includes('internalName: "Anim3rb"'));
 });
 
-test("version is 1.8.128 everywhere", () => {
-  assert.strictEqual(JSON.parse(read("package.json")).version, "1.8.128");
-  assert.ok(read("src-tauri/Cargo.toml").includes('version = "1.8.128"'));
+test("version is 1.8.129 everywhere", () => {
+  assert.strictEqual(JSON.parse(read("package.json")).version, "1.8.129");
+  assert.ok(read("src-tauri/Cargo.toml").includes('version = "1.8.129"'));
   assert.strictEqual(
-    JSON.parse(read("src-tauri/tauri.conf.json")).version, "1.8.128");
+    JSON.parse(read("src-tauri/tauri.conf.json")).version, "1.8.129");
   assert.ok(read("src-tauri/Cargo.lock").includes(
-    'name = "mivo-desktop"\nversion = "1.8.128"'));
+    'name = "mivo-desktop"\nversion = "1.8.129"'));
 });

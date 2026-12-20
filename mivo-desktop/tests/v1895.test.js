@@ -11,10 +11,10 @@ const lib = read("src-tauri/src/lib.rs");
 const P = require("../src/playback-rules.js");
 const O = require("../src/orchestrator.js");
 
-test("version is 1.8.128 everywhere it lives", () => {
-  assert.equal(JSON.parse(read("package.json")).version, "1.8.128");
-  assert.match(read("src-tauri/tauri.conf.json"), /"version": "1\.8\.128"/);
-  assert.match(read("src-tauri/Cargo.toml"), /version = "1\.8\.128"/);
+test("version is 1.8.129 everywhere it lives", () => {
+  assert.equal(JSON.parse(read("package.json")).version, "1.8.129");
+  assert.match(read("src-tauri/tauri.conf.json"), /"version": "1\.8\.129"/);
+  assert.match(read("src-tauri/Cargo.toml"), /version = "1\.8\.129"/);
 });
 
 test("foreign clean sources present in JS and Rust, unverified", () => {
@@ -32,9 +32,9 @@ test("foreign clean sources present in JS and Rust, unverified", () => {
 });
 
 test("probe gate keeps a recovery budget past the ceiling", () => {
-  assert.equal(P.probeBudgetMs(0), 1500);
+  assert.equal(P.probeBudgetMs(0), 1100);
   assert.equal(P.probeBudgetMs(5000), 800);
-  assert.equal(P.probeBudgetMs(37543), 0); // v1.8.128 bounded recovery probe
+  assert.equal(P.probeBudgetMs(37543), 0); // v1.8.129 bounded recovery probe
 });
 
 test("partial duration: extreme short condemns, half stays inconclusive", () => {

@@ -31,7 +31,7 @@
   // ceiling after reserving time for the first frame itself. A cold
   // hunt that already ate the budget leaves the probe 0ms (inconclusive
   // proceeds, as before); an instant cached Play keeps the full
-  // 1.5s gate that rejects HTML/JSON endpoints before the player.
+  // 1.1s gate that rejects HTML/JSON endpoints before the player.
   function probeBudgetMs(elapsedMs, ceilingMs = FIRST_FRAME_CEILING_MS) {
     const elapsed = Math.max(0, Number(elapsedMs) || 0);
     const reserve = 900;
@@ -45,7 +45,7 @@
     // anyway. Past ceiling+3s the player starts directly.
     if (elapsed >= ceilingMs + 3000) return 0;
     if (elapsed >= ceilingMs - reserve) return 800;
-    return Math.max(0, Math.min(1500, ceilingMs - reserve - elapsed));
+    return Math.max(0, Math.min(1100, ceilingMs - reserve - elapsed)); // v1.8.129 cap 1500->1100
   }
   function firstFrameVerdict(clickAt, firstFrameAt,
       ceilingMs = FIRST_FRAME_CEILING_MS) {

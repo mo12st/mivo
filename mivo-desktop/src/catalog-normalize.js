@@ -1,4 +1,4 @@
-// Catalog normalization (extracted from main.js v1.8.128):
+// Catalog normalization (extracted from main.js v1.8.129):
 // Cinemeta meta -> Mivo catalog item, and catalog page URLs.
 // Pure: episode ordering is injected, no DOM/storage/network.
 (function (root, factory) {

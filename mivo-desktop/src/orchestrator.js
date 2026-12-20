@@ -3180,7 +3180,7 @@
     if (s.checking) return "discovery";
     return "no-candidate";
   }
-  // v1.8.128 unified audio-aware commit state: cleanliness and
+  // v1.8.129 unified audio-aware commit state: cleanliness and
   // dub-readiness used to be computed over DIFFERENT candidates
   // (any clean sub + any dirty dub read as "clean dub ready" and
   // committed at 40ms). One state, judged on the subset that
@@ -3205,33 +3205,34 @@
       huntElapsedMs = 0 } = {}) {
     if (!count) return false;
     if (dubCleanliness !== undefined) {
-      // Audio-aware path (v1.8.128): the dub subset decides.
+      // Audio-aware path (v1.8.129): the dub subset decides.
       if (dubCleanliness === "clean") return elapsedMs >= 40;
-      if (dubCleanliness === "unknown") return elapsedMs >= 900;
+      if (dubCleanliness === "unknown") return elapsedMs >= 550; // v1.8.129 compressed grace, late clean upgrade still swaps
       if (dubCleanliness === "dirty") {
         // A dirty dub is never offered (rule 6); a clean original
         // already in hand beats waiting 2.5s for a clean dub.
-        if (bestCleanliness === "clean") return elapsedMs >= 450;
-        return elapsedMs >= 2500;
+        if (bestCleanliness === "clean") return elapsedMs >= 300;
+        return elapsedMs >= 1800;
       }
       // No dub yet: dub grace, but cleanliness still gates.
-      if (bestCleanliness === "dirty") return elapsedMs >= 2500;
-      if (bestCleanliness === "unknown") return elapsedMs >= 900;
-      return elapsedMs >= 450;
+      if (bestCleanliness === "dirty") return elapsedMs >= 1800;
+      if (bestCleanliness === "unknown") return elapsedMs >= 550;
+      return elapsedMs >= 300;
     }
     // v1.8.122 (rules 1+3): the 40ms first-stream commit ignored
     // cleanliness, so a dirty stream landing first played while a
     // clean one 300ms behind never got its chance — the deadline
     // clean-wait below was dead code on the cold path. One stated
     // trade-off now: clean commits at once; unknown gets a short
-    // 900ms grace for a clean arrival; dirty-only waits up to
-    // 2.5s from the first stream (never past 6s of hunt), then
+    // 550ms grace for a clean arrival (v1.8.129: 900ms made
+    // the 3s ceiling unreachable cold; late clean upgrade swaps
+    // seamlessly); dirty-only waits up to 1.8s from the first stream (never past 6s of hunt), then
     // commits and the late clean-upgrade swaps seamlessly.
     // Cap from first stream, not hunt start (v1.8.123): a dirty
     // stream landing at 6s of hunt used to commit instantly with
     // no chance for a clean one behind it.
-    if (bestCleanliness === "dirty") return elapsedMs >= 2500;
-    if (bestCleanliness === "unknown" && elapsedMs < 900) return false;
+    if (bestCleanliness === "dirty") return elapsedMs >= 1800;
+    if (bestCleanliness === "unknown" && elapsedMs < 550) return false;
     // v1.8.41: the first valid candidate plays NOW. v1.8.31 held a
     // single-candidate hunt for 2s so a second server could land and
     // rank first; on a line where the other sources are slow that was
@@ -3240,7 +3241,7 @@
     // player's own upgrade path swaps in a better source when one
     // lands, so the wait bought ranking, not reliability.
     if (dubReady && elapsedMs >= 40) return true;
-    if (!dubReady && elapsedMs >= 450) return true;
+    if (!dubReady && elapsedMs >= 300) return true;
     return false;
   }
   // v1.8.26 (item 2): a re-hunt that only returns URLs already

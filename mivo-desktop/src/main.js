@@ -9658,7 +9658,7 @@ const seriesPinOf = (item) => {
     if (ORCH?.excludedPlaybackSource
         && ORCH.excludedPlaybackSource({ source: pin.provider,
           url: pin.host ? `https://${pin.host}/` : "" })) return null;
-    // v1.8.128: a pin recorded as non-clean (or whose provider/host
+    // v1.8.129: a pin recorded as non-clean (or whose provider/host
     // now classifies dirty) is dropped, never auto-served.
     if (pin.cleanliness && pin.cleanliness !== "clean") return null;
     if (window.MivoRanking?.cleanlinessOf
@@ -9670,7 +9670,7 @@ const seriesPinOf = (item) => {
 };
 function rememberSeriesPin(item, episode, provider, rawUrl, cand) {
   if (!item?.id || !provider) return;
-  // v1.8.128 clean-only pin: a dirty/unknown stream must not become
+  // v1.8.129 clean-only pin: a dirty/unknown stream must not become
   // the series' automatic first server — that would re-serve the
   // watermark/hardsub on every reopen and next episode (rule 1).
   if (!cand || cleanlinessOfCand(cand) !== "clean") return;
@@ -12647,7 +12647,7 @@ async function collectCandidatesInner(item, episode, run, opts = {}) {
         if (run.background && nowRanked[0]) warmStream(nowRanked[0]);
       }
     }
-    // v1.8.128: one audio-aware commit state — cleanliness is
+    // v1.8.129: one audio-aware commit state — cleanliness is
     // judged on the dub-matching subset, not any candidate.
     const commitState = ORCH?.huntCommitState
       ? ORCH.huntCommitState(out, dubPref, cleanlinessOfCand, dubMatch)

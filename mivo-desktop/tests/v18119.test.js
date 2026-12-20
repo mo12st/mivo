@@ -9,7 +9,7 @@ const block = main.slice(main.indexOf("async function tmdbIdFor"),
 
 test("cinemetaItem carries moviedb_id as tmdb_id", () => {
   assert.ok(read("src/catalog-normalize.js")
-    .includes("tmdb_id: /^\\d+$/.test(_str(v.moviedb_id)")); // moved v1.8.128
+    .includes("tmdb_id: /^\\d+$/.test(_str(v.moviedb_id)")); // moved v1.8.129
 });
 
 test("carried TMDB id wins before any network lookup", () => {

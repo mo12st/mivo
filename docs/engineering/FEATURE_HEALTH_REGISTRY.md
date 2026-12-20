@@ -2,8 +2,8 @@
 
 Working-features registry required by
 `.agents/skills/mivo-engineering-guardian/SKILL.md` (Rule 6). Features
-below are discovered from the actual codebase at desktop v1.8.109
-(main `262d11b`). Update an entry when its files, behavior, coverage, or
+below are discovered from the actual codebase at desktop v1.8.109,
+status refreshed at v1.8.129 (main base `1db9746` v1.8.128). Update an entry when its files, behavior, coverage, or
 verified status change.
 
 **Status honesty:** `Verified` needs named evidence. Green text/wiring
@@ -15,7 +15,7 @@ Desktop code: `mivo-desktop/src/` (vanilla JS: `main.js` UI/wiring,
 `library-sync.js`/`similar.js`/`artwork.js`/`i18n.js` pure logic),
 `mivo-desktop/src-tauri/src/` (Rust: `lib.rs`, `downloads.rs`).
 Tests: `mivo-desktop/tests/*.test.js` (Node `--test`, 152 files at
-v1.8.109) + Rust `cargo test`, both gated by `prebuild` in CI.
+v1.8.109; 1251 tests green at v1.8.128) + Rust `cargo test`, both gated by `prebuild` in CI.
 
 ---
 
