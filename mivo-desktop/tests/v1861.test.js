@@ -158,7 +158,7 @@ test("the row card carries its own hover caption, drawn only in a row", () => {
 
 test("the caption's meta line is real data only", () => {
   assert.match(main, /eps \? t\("episodesCount"\)\(eps\) : ""/);
-  assert.match(main, /knownQuality\(i\), i\.rating \? "★ " \+ i\.rating : ""/);
+  assert.match(main, /knownQuality\(i\), \+i\.rating > 0 \? "★ " \+ i\.rating : ""/);
   // overview is the catalogue field the details page reads, never a provider
   assert.match(main, /const overview = String\(i\.overview \|\| ""\)\.trim\(\);/);
   assert.match(main, /return q \? `\$\{q\}p` : "";/);

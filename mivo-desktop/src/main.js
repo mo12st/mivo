@@ -2039,7 +2039,7 @@ function renderTop() {
     if (!hits.length) { box.hidden = true; box.innerHTML = ""; return; }
     box.innerHTML = hits.map((i) => `<button class="sug" data-a="open" data-id="${esc(i.id)}" data-type="${esc(i.media_type || "movie")}">
       ${i.poster_url ? `<img src="${esc(i.poster_url)}" alt="" loading="lazy">` : ""}
-      <span><b>${esc(["ar","eg"].includes(settings.lang) && i.ar_title ? i.ar_title : i.title)}</b><small>${kindLabel(i)}${i.year ? " · " + esc(String(i.year).slice(0, 4)) : ""}${i.rating ? " · ★ " + esc(i.rating) : ""}</small></span></button>`).join("");
+      <span><b>${esc(["ar","eg"].includes(settings.lang) && i.ar_title ? i.ar_title : i.title)}</b><small>${kindLabel(i)}${i.year ? " · " + esc(String(i.year).slice(0, 4)) : ""}${+i.rating > 0 ? " · ★ " + esc(i.rating) : ""}</small></span></button>`).join("");
     box.hidden = false;
   };
   inp.addEventListener("input", paintSuggest);
@@ -2471,7 +2471,7 @@ function warmDetailsArt(item) {
 }
 const runtimeLabel = (i) => ORCH?.runtimeLabelFor
   ? ORCH.runtimeLabelFor(runtimeMin(i), settings.lang) : (i?.runtime || null);
-const meta = (i) => `<div class="meta">${i.rating && ORCH?.releaseState?.(i)?.state !== "future" ? `<span class="rate">${ic("star","f")}${esc(i.rating)}</span>` : ""}${i.year ? `<span>${esc(i.year)}</span>` : ""}<span>${kindLabel(i)}</span>${runtimeLabel(i) ? `<span>${esc(runtimeLabel(i))}</span>` : ""}${i.genres?.length ? `<span>${esc(i.genres.slice(0,3).map(genreLabel).join(" · "))}</span>` : ""}</div>`;
+const meta = (i) => `<div class="meta">${+i.rating > 0 && ORCH?.releaseState?.(i)?.state !== "future" ? `<span class="rate">${ic("star","f")}${esc(i.rating)}</span>` : ""}${i.year ? `<span>${esc(i.year)}</span>` : ""}<span>${kindLabel(i)}</span>${runtimeLabel(i) ? `<span>${esc(runtimeLabel(i))}</span>` : ""}${i.genres?.length ? `<span>${esc(i.genres.slice(0,3).map(genreLabel).join(" · "))}</span>` : ""}</div>`;
 // Hero/details title treatment: the work's own logo artwork (name
 // as designed) when it exists — from metadata, else constructed
 // metahub logo URLs from the IMDb id — with the plain title text
@@ -2578,7 +2578,7 @@ function hoverCaption(i) {
   const eps = Number(i.episodesTotal)
     || (Array.isArray(i.episodes) ? i.episodes.length : 0);
   const meta = [i.year, eps ? t("episodesCount")(eps) : "",
-    knownQuality(i), i.rating ? "★ " + i.rating : ""].filter(Boolean)
+    knownQuality(i), +i.rating > 0 ? "★ " + i.rating : ""].filter(Boolean)
     .map(String).join(" · ");
   const overview = String(i.overview || "").trim();
   return `<div class="hcap" aria-hidden="true"><b>${esc(title)}</b>${meta
@@ -2850,6 +2850,14 @@ const setFocusBackdropSoon = (item) => {
 // rejected and removed. Silent while the player is open
 // except warning/error; settings.uiSounds turns it all off.
 let uiCueAt = 0, uiMoveAt = 0, uiSoundsLoading = false;
+let uiSoundsTimer = 0;
+function scheduleUiSounds() {
+  if (window.MIVO_UI_SOUNDS || uiSoundsLoading || uiSoundsTimer) return;
+  const load = () => { uiSoundsTimer = 0; ensureUiSounds(); };
+  uiSoundsTimer = (window.requestIdleCallback
+    ? requestIdleCallback(load, { timeout: 4000 })
+    : setTimeout(load, 2500));
+}
 function ensureUiSounds() {
   if (window.MIVO_UI_SOUNDS || uiSoundsLoading) return;
   uiSoundsLoading = true;
@@ -2858,7 +2866,9 @@ function ensureUiSounds() {
   document.head.appendChild(sc);
 }
 function uiCue(kind, force) {
-  ensureUiSounds();
+  // v1.8.136: never parse the 328K sound pack on the click path
+  // (first click hung / was ignored on 2 cores); idle-load below.
+  if (!window.MIVO_UI_SOUNDS) scheduleUiSounds();
   if (settings.uiSounds === false) return;
   const playerOpen = $("#player")?.classList.contains("show");
   if (playerOpen && kind !== "warning" && kind !== "error") return;
@@ -4621,7 +4631,12 @@ function episodesHtml(item, season, currentEp = null) {
     const isWatched = seen.has(label);
     const isCur = !!currentEp && currentEp.season === e.season && currentEp.episode === e.episode;
     const isNext = !isCur && !!nx && nx.season === e.season && nx.episode === e.episode;
-    const pill = isCur ? `<span class="pill rd"><i></i>${t("nowPlaying")}</span>`
+    // v1.8.136 honest state (GOT frame): selected != playing.
+    // "Now playing" only after a confirmed first frame and not
+    // in the fail shell; loading/failed shows no pill.
+    const isPlaying = isCur && !!playCtx?.session?.confirmed
+      && !playerFailState;
+    const pill = isPlaying ? `<span class="pill rd"><i></i>${t("nowPlaying")}</span>`
       : isNext && progressFor(item, e) ? `<span class="pill rd"><i></i>${t("resume")}</span>`
       : isWatched ? `<span class="pill ok">${ic("check")}${t("watched")}</span>`
       : isNext ? `<span class="pill rd"><i></i>${seen.size ? t("upNext") : t("startHere")}</span>` : "";
@@ -6197,7 +6212,7 @@ function vSeasonPage() {
         <div class="tagrow"><span>${esc(t("derivedSeason"))}</span></div>
         <h1>${esc(partName || `${item.title} · ${t("season")(season)}`)}</h1>
         <small class="seq-line big">${esc(sequelLine)} · ${esc(t("derivedFrom")(item.title))}</small>
-        <div class="meta">${item.rating ? `<span>${ic("star", "f")} ${esc(item.rating)}</span>` : ""}
+        <div class="meta">${+item.rating > 0 ? `<span>${ic("star", "f")} ${esc(item.rating)}</span>` : ""}
           <span>${countLabel}</span>
           ${st.years ? `<span>${esc(st.years)}</span>` : ""}
           ${(item.genres || []).length ? `<span>${esc(item.genres.map(genreLabel).join(" · "))}</span>` : ""}
@@ -6386,7 +6401,7 @@ const relatedCardHtml = (i) => `
     <small>${[i.year, kindLabel(i),
       ORCH?.formatLabel ? ORCH.formatLabel(i.format) : i.format,
       i.episodesTotal ? t("episodesCount")(i.episodesTotal) : null,
-      i.rating ? "★ " + i.rating : null].filter(Boolean).join(" · ")}</small>
+      +i.rating > 0 ? "★ " + i.rating : null].filter(Boolean).join(" · ")}</small>
     <small class="rel-from">${["derived","spinoff"].includes(ORCH?.relationGroup?.(i._relationKind)) && i._derivedFromTitle
       ? esc(t("derivedFrom")(i._derivedFromTitle)) + " · " : ""}${t("independentWork")}</small></span></div>`;
 const relatedHtml = (rawList) => {
@@ -6549,7 +6564,7 @@ async function vDetails(id, mediaType, gen = null) {
   const rel = sim.slice(0, 12);
   const rec = sim.slice(12, 24);
   const kv = [[t("type"), kindLabel(item)], [t("year"), item.year], [t("runtime"), runtimeLabel(item)],
-    [t("rating"), item.rating ? `${item.rating} / 10` : null], [t("genres"), item.genres?.map(genreLabel).join(", ")],
+    [t("rating"), +item.rating > 0 ? `${item.rating} / 10` : null], [t("genres"), item.genres?.map(genreLabel).join(", ")],
     [t("director"), item.directors?.join(", "), item.directors, "person-works"], [t("writer"), item.writers?.join(", "), item.writers, "person-works"],
     [t("country"), item.country], [t("language"), item.language], [t("status"), item.status ? statusLabel(item.status) : null],
     ...(item.season && item.seasonYear ? [[t("seasonalAnime"), seasonLabel(item.season, item.seasonYear)]] : []),
@@ -6649,7 +6664,7 @@ function favEpisodeCard(entry) {
   if (!item?.id || !ep) return "";
   const label = `S${ep.season} · E${ep.episode}`;
   const meta = [label, ep.name && ep.name !== `Episode ${ep.episode}` ? ep.name : null,
-    ep.released || null, ep.rating ? `★ ${Number(ep.rating).toFixed(1)}` : null]
+    ep.released || null, +ep.rating > 0 ? `★ ${Number(ep.rating).toFixed(1)}` : null]
     .filter(Boolean).join(" · ");
   const img = ep.still || item.backdrop_url || item.poster_url;
   return `<div class="row fav-ep-row">
@@ -12613,8 +12628,10 @@ async function collectCandidatesInner(item, episode, run, opts = {}) {
         // moviedb 326247) pins the TMDB-keyed family first;
         // memory score must not push it into the 1.8s tail
         // behind IMDb-keyed families that read no-links.
-        + ((animeTitle && /^\d+$/.test(String(item.tmdb_id || item.moviedb_id || "")))
-          ? ((b.tmdbKeyed ? 1000 : 0) - (a.tmdbKeyed ? 1000 : 0)) : 0))
+        // v1.8.136 GOT S1E1: the proven TMDB-keyed family goes
+        // first for TV/movies too, not only anime carrying an id;
+        // memory score must not bury it in the extraction tail.
+        + ((b.tmdbKeyed ? 1000 : 0) - (a.tmdbKeyed ? 1000 : 0)))
       .forEach((srv, i) => {
       const page = srv.tmdbKeyed ? null : embedUrl(srv, item, episode);
       extractionPending++;
@@ -12958,7 +12975,7 @@ function watchInfoHtml(item, episode) {
   const ep = watchEpFull(item, episode);
   const epLine = ep ? `S${ep.season} E${ep.episode}${ep.name ? " · " + esc(ep.name) : ""}` : "";
   return `<h1>${esc(item.title)}</h1>
-    ${epLine ? `<h2>${epLine}${ep.released ? ` <small>${esc(fmtDate(ep.released))}</small>` : ""}${ep.rating ? ` <small>★ ${esc(ep.rating)}</small>` : ""}</h2>` : ""}
+    ${epLine ? `<h2>${epLine}${ep.released ? ` <small>${esc(fmtDate(ep.released))}</small>` : ""}${+ep.rating > 0 ? ` <small>★ ${esc(ep.rating)}</small>` : ""}</h2>` : ""}
     ${meta(item)}
     ${item.genres?.length ? `<div class="gen">${item.genres.map((g) =>
       `<button data-a="dgenre" data-g="${esc(g)}">${esc(genreLabel(g))}</button>`).join("")}</div>` : ""}
@@ -12978,7 +12995,7 @@ function watchSideHtml(item, episode) {
         data-a="open" data-id="${esc(i.id)}" data-type="${esc(i.media_type)}">
         <span class="watch-rec-th">${art(i)}${hoverActs(i)}</span>
         <span class="tx"><b>${esc(i.title)}</b>
-        <small>${kindLabel(i)}${i.year ? " · " + esc(i.year) : ""}${i.rating ? " · ★ " + esc(i.rating) : ""}</small>
+        <small>${kindLabel(i)}${i.year ? " · " + esc(i.year) : ""}${+i.rating > 0 ? " · ★ " + esc(i.rating) : ""}</small>
         ${i.genres?.length ? `<small>${esc(i.genres.slice(0, 3).join(" · "))}</small>` : ""}</span></div>`).join("");
   return `${seasons.length ? `<div class="watch-sec"><h3>${t("episodes")}
       <span class="src-note ep-count">${t("episodesCount")((item.episodes || []).filter((e) => e.season === season).length)}</span></h3>

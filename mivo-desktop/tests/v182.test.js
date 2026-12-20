@@ -52,8 +52,8 @@ test("Rust installs silently and relaunches, wizard only as fallback", () => {
 });
 
 test("version is 1.8.64 everywhere", () => {
-  assert.strictEqual(JSON.parse(read("package.json")).version, "1.8.135");
-  assert.match(read("src-tauri/Cargo.toml"), /^version = "1\.8\.135"/m);
+  assert.strictEqual(JSON.parse(read("package.json")).version, "1.8.136");
+  assert.match(read("src-tauri/Cargo.toml"), /^version = "1\.8\.136"/m);
   assert.strictEqual(
-    JSON.parse(read("src-tauri/tauri.conf.json")).version, "1.8.135");
+    JSON.parse(read("src-tauri/tauri.conf.json")).version, "1.8.136");
 });

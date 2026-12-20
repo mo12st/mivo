@@ -2564,25 +2564,22 @@ body.reduce .car,body.reduce .cast{scroll-behavior:auto}
 .mc .poster,.tc .poster{transition:transform var(--motion-med) var(--motion-ease),opacity var(--motion-fast) ease,box-shadow var(--motion-med) ease}
 @media (max-height:640px){.spot-hero{min-height:0}.spot-hero .sc{padding-top:72px;padding-bottom:28px}}
 
-/* v1.8.134 LITE (Core 2 Duo / software rendering): visible
-   weight cut. Smaller hero, no hover lift/scale, no spoiler
-   blur filter (opacity mask instead), offscreen rails and
-   cards skipped, shorter transitions, no card shadow paint. */
-body.lite .spot-hero{height:clamp(300px,40vh,380px)}
-body.lite .spot-hero .sc h1{font-size:clamp(30px,3.4vw,44px)}
+/* v1.8.136 emergency: v1.8.134/135 lite CSS caused the disaster
+   he reported (hangs, ugly, clicks ignored). content-visibility
+   on rails/cards made layout pop and click targets move on his
+   WebView2; body.lite * transition-duration forced transitions
+   on everything; hcap:none + cap visibility:hidden left hovered
+   cards blank; clip-path:none flattened poster corners; the
+   shrunken hero read as broken. Lite now keeps ONLY invisible
+   wins: no hover scale (cap stays visible), no spoiler blur
+   filter, no vignette animation. Downloads/trailer/ambient/
+   rotation gates stay in main.js. Shape = v1.8.133. */
 body.lite .mc:hover,body.lite .char-card:hover,
 body.lite .mc:hover .poster,body.lite .mc:focus-visible .poster,
 body.lite .poster:hover,body.lite .tc:hover .poster{transform:none;box-shadow:none}
+body.lite .mc.hv:not(.ranked):hover,body.lite .mc.hv:not(.ranked):focus-visible{transform:none}
+body.lite .mc.hv:not(.ranked):hover > .cap,body.lite .mc.hv:not(.ranked):focus-visible > .cap{visibility:visible}
+body.lite .mc.hv:not(.ranked):hover > .hcap,body.lite .mc.hv:not(.ranked):focus-visible > .hcap{display:none}
 body.lite .er .tx p.spo{filter:none!important;opacity:.35}
 body.lite .er:hover .tx p.spo,body.lite .er:focus-within .tx p.spo{opacity:1}
-body.lite .rail,body.lite .mc,body.lite .tc{content-visibility:auto;contain-intrinsic-size:auto 320px}
 body.lite .vin{animation:none}
-body.lite .slide{transition:opacity .18s ease,visibility .18s}
-body.lite *{transition-duration:.12s!important}
-
-/* v1.8.135 lite gaps: hover scale specificity, clip, scroll */
-body.lite .mc.hv:not(.ranked):hover,body.lite .mc.hv:not(.ranked):focus-visible{transform:none}
-body.lite .hcap{display:none!important}
-body.lite .poster,body.lite .dposter{clip-path:none}
-body.lite .car{scroll-behavior:auto;scroll-snap-type:none}
-html.lite .spot-hero{height:clamp(300px,40vh,380px)}

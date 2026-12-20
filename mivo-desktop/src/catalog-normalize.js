@@ -10,6 +10,8 @@
   const _str = (v) => (typeof v === "string" && v.trim()) ? v
     : (typeof v === "number" ? String(v) : null);
   const _strList = (v) => Array.isArray(v) ? v.filter((x) => typeof x === "string") : [];
+  const _rating = (v) => { const s = _str(v);
+    return s && parseFloat(s) > 0 ? s : null; }; // "0" is no rating, never ★0
   const _strOrList = (v) => typeof v === "string" && v.trim() ? [v] : _strList(v);
   function cinemetaItem(v, normalizeEpisodes) {
     const id = _str(v?.imdb_id) || _str(v?.id), title = _str(v?.name);
@@ -23,7 +25,7 @@
         name: _str(e.name) || ("Episode " + episode),
         overview: _str(e.overview) || _str(e.description),
         thumbnail_url: _str(e.thumbnail),
-        released: _str(e.released) || _str(e.firstAired), rating: _str(e.rating) };
+        released: _str(e.released) || _str(e.firstAired), rating: _rating(e.rating) };
     });
     // One row per season+episode in release order (v1.8.38):
     // catalog videos can repeat an episode or arrive scrambled.
@@ -46,7 +48,7 @@
       tmdb_id: /^\d+$/.test(_str(v.moviedb_id) || "") ? _str(v.moviedb_id) : null,
       isAdult: adult, age_rating, tags,
       kind: media_type === "series" ? "Series" : "Movie",
-      rating: _str(v.imdbRating), overview: _str(v.description),
+      rating: _rating(v.imdbRating), overview: _str(v.description),
       // v1.8.127 keyless artwork: metahub serves poster/background/
       // logo by IMDb id with no API key (measured live: poster
       // small ~21-60KB, background small ~22KB). A Cinemeta row

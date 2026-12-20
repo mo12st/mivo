@@ -10,7 +10,7 @@ const main = fs.readFileSync(path.join(__dirname, "../src/main.js"), "utf8")
   .replace(/\r\n/g, "\n");
 const pkg = require("../package.json");
 
-test("version is 1.8.135", () => assert.equal(pkg.version, "1.8.135"));
+test("version is 1.8.136", () => assert.equal(pkg.version, "1.8.136"));
 
 test("probe budget has no floor past the 3s ceiling", () => {
   assert.equal(P.probeBudgetMs(0), 1100);

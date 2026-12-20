@@ -1,0 +1,50 @@
+// v1.8.136 emergency: owner on v1.8.135 "disaster: hangs, ugly
+// shape, clicks ignored". Lite CSS from 134/135 must not return:
+// content-visibility on rails/cards (layout pop, moving click
+// targets), universal transition-duration, blank hovered cards
+// (cap hidden + hcap none), flattened poster clip, shrunken hero.
+// Sound pack must not parse on the click path.
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const path = require("node:path");
+const read = (p) => fs.readFileSync(path.join(__dirname, "..", p), "utf8")
+  .replace(/\r\n/g, "\n");
+const main = read("src/main.js"), css = read("src/styles.css");
+test("version is 1.8.136", () => {
+  assert.equal(JSON.parse(read("package.json")).version, "1.8.136");
+});
+test("lite has no layout containment or universal transitions", () => {
+  assert.ok(!css.includes("body.lite .rail,body.lite .mc,body.lite .tc{content-visibility"));
+  assert.ok(!css.includes("body.lite *{transition-duration"));
+  assert.ok(!css.includes("body.lite .spot-hero{height:clamp(300px"));
+  assert.ok(!css.includes("body.lite .poster,body.lite .dposter{clip-path:none}"));
+});
+test("hovered lite card keeps its caption visible", () => {
+  assert.ok(css.includes("body.lite .mc.hv:not(.ranked):hover > .cap"));
+  assert.ok(css.includes("visibility:visible"));
+  assert.ok(css.includes("body.lite .mc.hv:not(.ranked):hover,body.lite .mc.hv:not(.ranked):focus-visible{transform:none}"));
+});
+test("sound pack idle-loads, never on click path", () => {
+  assert.ok(main.includes("function scheduleUiSounds()"));
+  assert.ok(main.includes("requestIdleCallback"));
+  assert.ok(!main.includes("function uiCue(kind, force) {\n  ensureUiSounds();"));
+});
+test("invisible lite wins stay: trailer/ambient/art gates", () => {
+  assert.ok(main.includes("if (liteMode()) return; // no YouTube embed decode"));
+  assert.ok(main.includes("if (liteMode()) return; // full-viewport crossfade"));
+  assert.ok(main.includes("if (liteMode()) return; // hover downloads"));
+});
+test("GOT: no fake star 0, honest now-playing, TV server pinned first", () => {
+  const norm = require("../src/catalog-normalize.js");
+  const item = norm.cinemetaItem({ id: "tt0944947", name: "Game of Thrones",
+    type: "series", imdbRating: "0",
+    videos: [{ season: 1, episode: 1, name: "Winter Is Coming", rating: "0" }] },
+    (eps) => eps);
+  assert.equal(item.rating, null);
+  assert.equal(item.episodes[0].rating, null);
+  assert.ok(main.includes("const isPlaying = isCur && !!playCtx?.session?.confirmed"));
+  assert.ok(main.includes("&& !playerFailState;"));
+  assert.ok(main.includes("+ ((b.tmdbKeyed ? 1000 : 0) - (a.tmdbKeyed ? 1000 : 0)))"));
+  assert.ok(main.includes("srv.tv(tmdb, target.season ?? episode.season, episode.episode)"));
+});
