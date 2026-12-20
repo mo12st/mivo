@@ -10,10 +10,10 @@ const read = (p) => fs.readFileSync(path.join(__dirname, "..", p), "utf8")
   .replace(/\r\n/g, "\n");
 const main = read("src/main.js");
 
-test("version is 1.8.127 everywhere it lives", () => {
-  assert.equal(JSON.parse(read("package.json")).version, "1.8.127");
-  assert.match(read("src-tauri/tauri.conf.json"), /"version": "1\.8\.127"/);
-  assert.match(read("src-tauri/Cargo.toml"), /version = "1\.8\.127"/);
+test("version is 1.8.128 everywhere it lives", () => {
+  assert.equal(JSON.parse(read("package.json")).version, "1.8.128");
+  assert.match(read("src-tauri/tauri.conf.json"), /"version": "1\.8\.128"/);
+  assert.match(read("src-tauri/Cargo.toml"), /version = "1\.8\.128"/);
 });
 
 test("8D rotation audible, limited, toggle persisted", () => {

@@ -7,10 +7,10 @@ const read = (f) => fs.readFileSync(path.join(__dirname, "..", f), "utf8").repla
 const main = read("src/main.js");
 const ORCH = require("../src/orchestrator.js");
 
-test("version is 1.8.127 everywhere it lives", () => {
-  assert.equal(JSON.parse(read("package.json")).version, "1.8.127");
-  assert.ok(read("src-tauri/Cargo.toml").includes('version = "1.8.127"'));
-  assert.equal(JSON.parse(read("src-tauri/tauri.conf.json")).version, "1.8.127");
+test("version is 1.8.128 everywhere it lives", () => {
+  assert.equal(JSON.parse(read("package.json")).version, "1.8.128");
+  assert.ok(read("src-tauri/Cargo.toml").includes('version = "1.8.128"'));
+  assert.equal(JSON.parse(read("src-tauri/tauri.conf.json")).version, "1.8.128");
 });
 
 test("Vidrift is a first-class TMDB-keyed server, resolved via Wikidata", () => {

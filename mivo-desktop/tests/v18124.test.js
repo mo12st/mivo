@@ -1,4 +1,4 @@
-// v1.8.127: identity dedupe across feeds, PS5 dynamic focus
+// v1.8.128: identity dedupe across feeds, PS5 dynamic focus
 // backdrop, Control Center with real toggles.
 const test = require("node:test");
 const assert = require("node:assert");

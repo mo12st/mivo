@@ -1,4 +1,4 @@
-// v1.8.127: his Made in Abyss: Mezameru Shinpi log (21:27Z).
+// v1.8.128: his Made in Abyss: Mezameru Shinpi log (21:27Z).
 // Miruro served a 1480s TV episode and a 6294s sibling film for
 // the 71-minute film, one wrong-work verdict poisoned all 18
 // Miruro candidates, and AniWatch/Anikage answered JSON.
@@ -50,10 +50,10 @@ test("api/json endpoints route to extractor, never the player", () => {
   assert.ok(lib.includes('kind == "direct" && looks_like_api_endpoint(&url)'));
 });
 
-test("version is 1.8.127 everywhere", () => {
-  assert.strictEqual(JSON.parse(read("package.json")).version, "1.8.127");
-  assert.ok(read("src-tauri/Cargo.toml").includes('version = "1.8.127"'));
-  assert.ok(read("src-tauri/tauri.conf.json").includes('"version": "1.8.127"'));
+test("version is 1.8.128 everywhere", () => {
+  assert.strictEqual(JSON.parse(read("package.json")).version, "1.8.128");
+  assert.ok(read("src-tauri/Cargo.toml").includes('version = "1.8.128"'));
+  assert.ok(read("src-tauri/tauri.conf.json").includes('"version": "1.8.128"'));
 });
 
 test("movie embed families expanded, foreign IMDb-keyed", () => {
