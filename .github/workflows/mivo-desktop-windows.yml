@@ -57,6 +57,22 @@ jobs:
             mivo-desktop/src-tauri/target/release/bundle/msi/*.msi
           if-no-files-found: error
 
+      - name: Screenshot the built app
+        shell: pwsh
+        working-directory: mivo-desktop
+        continue-on-error: true
+        run: ./scripts/ci-screenshots.ps1
+
+      - name: Upload app screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: mivo-desktop-screenshots
+          path: |
+            mivo-desktop/ci-shots/*.png
+            mivo-desktop/ci-shots/*.log
+          if-no-files-found: warn
+
       - name: Read app version
         id: ver
         shell: bash
