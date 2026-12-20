@@ -66,7 +66,7 @@
   // burned English subtitles plus an animeultima watermark at
   // 300s/720s (2026-12-18); its dub had neither, so only the sub
   // variant is marked.
-  const DIRTY_WORDS = /hard[\s-]?sub|burned|burnt[\s-]?in|watermark|ترجمة محروقة|مترجمة محروقة|علامة مائية/i;
+  const DIRTY_WORDS = /hard[\s-]?sub|burned|burnt[\s-]?in|watermark|latanime|animeultima|ترجمة محروقة|مترجمة محروقة|علامة مائية/i;
   const CLEAN_WORDS = /soft[\s-]?sub|no[\s-]?subs?\b|raw\b|clean\b|بدون ترجمة|من غير ترجمة/i;
   function cleanlinessOf(c) {
     if (!c || typeof c !== "object") return "unknown";

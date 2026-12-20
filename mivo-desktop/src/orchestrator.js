@@ -6342,6 +6342,10 @@
     "lodynet", "anime4up", "witanime", "animerco", "animewitcher",
     "topcinema", "topcineema", "stardima", "conanaraby", "aflaam",
     "arabseed", "anim3rb", "anime3rb", "arabnime",
+    // Frame evidence: LATANIME.ORG watermark on his Ranma frame
+    // (2026-12-20); animeultima watermark on AnimeGG sub frames
+    // (2026-12-18). Both are burned marks, rule 1 dirty.
+    "latanime", "animeultima",
   ];
   const BRAND_TOKEN_SET = new Set(BRAND_TOKENS);
   // Hosts known to serve one brand's own re-encodes. Seeded only from

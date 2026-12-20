@@ -77,8 +77,8 @@ test("hunt wiring: plan, health recording, dead summary line", () => {
 });
 
 test("version is 1.8.64 everywhere", () => {
-  assert.strictEqual(JSON.parse(read("package.json")).version, "1.8.119");
-  assert.ok(read("src-tauri/Cargo.toml").includes('version = "1.8.119"'));
+  assert.strictEqual(JSON.parse(read("package.json")).version, "1.8.120");
+  assert.ok(read("src-tauri/Cargo.toml").includes('version = "1.8.120"'));
   assert.strictEqual(
-    JSON.parse(read("src-tauri/tauri.conf.json")).version, "1.8.119");
+    JSON.parse(read("src-tauri/tauri.conf.json")).version, "1.8.120");
 });
