@@ -1,4 +1,4 @@
-// v1.8.134: Fool Night identity queries + visible lite mode.
+// v1.8.135: Fool Night identity queries + visible lite mode.
 // His frame/log 2026-12-20 16:57 EET: Fool Night S1E3 could not
 // play, every anime provider no-results/no-links. The Cinemeta
 // item carries only the English name; romaji/native spellings
@@ -15,8 +15,8 @@ const main = read("src/main.js");
 const css = read("src/styles.css");
 const pkg = JSON.parse(read("package.json"));
 
-test("version is 1.8.134", () => {
-  assert.equal(pkg.version, "1.8.134");
+test("version is 1.8.135", () => {
+  assert.equal(pkg.version, "1.8.135");
 });
 
 test("Fool Night alt titles survive as hunt queries", () => {

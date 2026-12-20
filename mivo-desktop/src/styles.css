@@ -2579,3 +2579,10 @@ body.lite .rail,body.lite .mc,body.lite .tc{content-visibility:auto;contain-intr
 body.lite .vin{animation:none}
 body.lite .slide{transition:opacity .18s ease,visibility .18s}
 body.lite *{transition-duration:.12s!important}
+
+/* v1.8.135 lite gaps: hover scale specificity, clip, scroll */
+body.lite .mc.hv:not(.ranked):hover,body.lite .mc.hv:not(.ranked):focus-visible{transform:none}
+body.lite .hcap{display:none!important}
+body.lite .poster,body.lite .dposter{clip-path:none}
+body.lite .car{scroll-behavior:auto;scroll-snap-type:none}
+html.lite .spot-hero{height:clamp(300px,40vh,380px)}

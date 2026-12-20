@@ -2421,6 +2421,7 @@ const bannerArt = (i) => {
   return `<div class="art banner-art">${ph}${img(small, "banner-small", [])}${bigImg}</div>`;
 }
 function startBannerBig(fromEl) {
+  if (liteMode()) return; // v1.8.135: no 1920px repaint in lite
   const big = fromEl?.closest?.(".banner-art")?.querySelector?.("img.banner-big[data-src]");
   if (!big) return;
   const src = big.dataset.src;
@@ -2450,6 +2451,7 @@ const logoCandidates = (i) => {
 // any more; it used to starve everything else. Deduped per URL.
 const bannerWarmed = new Set();
 function warmDetailsArt(item) {
+  if (liteMode()) return; // hover downloads starve posters in lite
   if (!item?.id || !allowedContent(item)) return;
   const back = artCandidates(item, true);
   const urls = [artCandidates(item, false)[0],
@@ -2823,6 +2825,7 @@ const setAmbientSoon = (title) => {
 // backdrop per card; browsing views only, never over the player.
 let fbgFlip = false, fbgId = "", fbgTimer = null;
 function setFocusBackdrop(item) {
+  if (liteMode()) return; // full-viewport crossfade in software
   if (!item || item.id === fbgId) return;
   if (!NAV.some(([k]) => k === view)) return;
   const url = artCandidates(item, true)[0];
@@ -11094,6 +11097,7 @@ function stopTrailerPreview() {
   trailerSlotEl = null;
 }
 document.addEventListener("pointerover", (e) => {
+  if (liteMode()) return; // no YouTube embed decode on 2 cores
   if (view !== "home" || e.pointerType === "touch") return;
   const cardEl = e.target.closest?.(".mc[data-id]");
   if (!cardEl || cardEl === trailerPreviewCard) return;
