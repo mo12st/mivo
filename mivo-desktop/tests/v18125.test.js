@@ -1,4 +1,4 @@
-// v1.8.131 speed: dub grace, Miruro parallel, probe skip, softsub
+// v1.8.132 speed: dub grace, Miruro parallel, probe skip, softsub
 // not clean, HLS dub panel dedupe.
 const test = require("node:test");
 const assert = require("node:assert");
@@ -10,12 +10,12 @@ const R = require("../src/ranking.js");
 
 test("soft-sub label alone is unknown, never verified clean", () => {
   assert.equal(R.cleanlinessOf({ label: "1080p softsub", source: "X" }), "unknown");
-  assert.equal(R.cleanlinessOf({ label: "1080p no subs", source: "X" }), "unknown"); // v1.8.131: no-subs is not watermark evidence
+  assert.equal(R.cleanlinessOf({ label: "1080p no subs", source: "X" }), "unknown"); // v1.8.132: no-subs is not watermark evidence
 });
 
 test("rust dub grace no longer holds first stream 2.5s", () => {
   const lib = read("src-tauri/src/lib.rs");
-  assert.match(lib, /"clean" => if dub_pending \{ 700 \} else \{ 200 \}/); // grace by cleanliness v1.8.131
+  assert.match(lib, /"clean" => if dub_pending \{ 700 \} else \{ 200 \}/); // grace by cleanliness v1.8.132
   assert.doesNotMatch(lib, /dub_pending > 0 \{ 2500 \}/);
 });
 

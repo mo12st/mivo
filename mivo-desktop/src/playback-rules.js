@@ -45,7 +45,7 @@
     // anyway. Past ceiling+3s the player starts directly.
     if (elapsed >= ceilingMs + 3000) return 0;
     if (elapsed >= ceilingMs - reserve) return 800;
-    return Math.max(0, Math.min(1100, ceilingMs - reserve - elapsed)); // v1.8.131 cap 1500->1100
+    return Math.max(0, Math.min(1100, ceilingMs - reserve - elapsed)); // v1.8.132 cap 1500->1100
   }
   function firstFrameVerdict(clickAt, firstFrameAt,
       ceilingMs = FIRST_FRAME_CEILING_MS) {

@@ -7537,6 +7537,21 @@ async function openDownloadDialog(item, episode = null) {
     candidates = await collectCandidates(item, episode).catch(() => candidates);
   const box = $("#dl-ask");
   if (!box) return; // dialog closed while hunting
+  // v1.8.132: collectCandidates resolves at commit; the hunt tail
+  // keeps publishing. The dialog used to freeze on that snapshot
+  // and dead-end at "no downloadable quality yet" forever. Wait
+  // for the tail (bounded), updating honestly, before giving up.
+  const dlWaitT0 = Date.now();
+  while (!candidates.filter(isPlayable).length
+      && Date.now() - dlWaitT0 < 25000
+      && document.body.contains(box)) {
+    box.innerHTML = `<p class="src-note">${t("dlFinding")}</p>`;
+    await new Promise((r) => setTimeout(r, 700));
+    candidates = visibleCandidates(
+      candidateCache.get(workKey(item, episode))?.candidates
+      || candidates);
+  }
+  if (!document.body.contains(box)) return;
   const groups = new Map();
   for (const c of candidates.filter(isPlayable)) {
     const q = qNum(c);
@@ -7544,7 +7559,13 @@ async function openDownloadDialog(item, episode = null) {
     groups.get(q).push(c);
   }
   const qs = [...groups.keys()].sort((a, b) => b - a);
-  if (!qs.length) { box.innerHTML = `<p class="src-note">${t("dlNoQuality")}</p>`; return; }
+  if (!qs.length) {
+    box.innerHTML = `<p class="src-note">${t("dlNoQuality")}</p>`
+      + `<div class="ma"><button class="btn p" id="dl-ask-retry">${t("retry")}</button></div>`;
+    const rb = $("#dl-ask-retry");
+    if (rb) rb.onclick = () => openDownloadDialog(item, episode);
+    return;
+  }
   const mins = runtimeMin(item) || (episode ? 24 : 100);
   box.innerHTML = `<p class="src-note">${t("dlProbing")}</p>`;
   const sizes = await Promise.all(qs.map(async (q) => {
@@ -9658,7 +9679,7 @@ const seriesPinOf = (item) => {
     if (ORCH?.excludedPlaybackSource
         && ORCH.excludedPlaybackSource({ source: pin.provider,
           url: pin.host ? `https://${pin.host}/` : "" })) return null;
-    // v1.8.131: a pin recorded as non-clean (or whose provider/host
+    // v1.8.132: a pin recorded as non-clean (or whose provider/host
     // now classifies dirty) is dropped, never auto-served.
     if (pin.cleanliness && pin.cleanliness !== "clean") return null;
     if (window.MivoRanking?.cleanlinessOf
@@ -9670,7 +9691,7 @@ const seriesPinOf = (item) => {
 };
 function rememberSeriesPin(item, episode, provider, rawUrl, cand) {
   if (!item?.id || !provider) return;
-  // v1.8.131 clean-only pin: a dirty/unknown stream must not become
+  // v1.8.132 clean-only pin: a dirty/unknown stream must not become
   // the series' automatic first server — that would re-serve the
   // watermark/hardsub on every reopen and next episode (rule 1).
   if (!cand || cleanlinessOfCand(cand) !== "clean") return;
@@ -12153,7 +12174,7 @@ async function collectCandidatesInner(item, episode, run, opts = {}) {
               season: huntTargetOf(item, episode).season,
               episode: episode?.episode ?? null,
               altEpisode: huntTargetOf(item, episode).altEpisodes[0] ?? null }),
-            Math.min(6000, Math.max(3500, settings.sourceTimeoutSec * 1500)), // v1.8.131 zero-link pages ate 10s of weak line
+            Math.min(6000, Math.max(3500, settings.sourceTimeoutSec * 1500)), // v1.8.132 zero-link pages ate 10s of weak line
             useLinks); } catch { /* failed */ }
           pagesFetched++;
           // v1.8.88: linksMs is when the first page answered, even
@@ -12647,7 +12668,7 @@ async function collectCandidatesInner(item, episode, run, opts = {}) {
         if (run.background && nowRanked[0]) warmStream(nowRanked[0]);
       }
     }
-    // v1.8.131: one audio-aware commit state — cleanliness is
+    // v1.8.132: one audio-aware commit state — cleanliness is
     // judged on the dub-matching subset, not any candidate.
     const commitState = ORCH?.huntCommitState
       ? ORCH.huntCommitState(out, dubPref, cleanlinessOfCand, dubMatch)
@@ -13018,7 +13039,7 @@ async function autoPlay(item, episode = null, opts = {}) {
     toast(t("notReleasedYet")(fmtDate(episode.released)), "clock");
     return;
   }
-  // v1.8.131: future work (The Odyssey 2026) — honest state, no hunt.
+  // v1.8.132: future work (The Odyssey 2026) — honest state, no hunt.
   const relState = ORCH?.releaseState ? ORCH.releaseState(item) : null;
   if (!episode && relState?.state === "future") {
     toast(t("titleNotReleasedYet")(relState.at

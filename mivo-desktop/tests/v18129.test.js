@@ -1,4 +1,4 @@
-// v1.8.131 compressed commit waits (rule 3) without weakening
+// v1.8.132 compressed commit waits (rule 3) without weakening
 // clean-beats-dirty: clean still commits at 40ms, unknown grace
 // 900->550, dirty-only 2500->1800, probe cap 1500->1100.
 const test = require("node:test");

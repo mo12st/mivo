@@ -20,10 +20,10 @@ const LEVELS = [
   { height: 1080, bitrate: 1319000 },
 ];
 
-test("version is 1.8.131 everywhere", () => {
-  assert.equal(JSON.parse(read("package.json")).version, "1.8.131");
-  assert.match(read("src-tauri/Cargo.toml"), /^version = "1\.8\.131"$/m);
-  assert.match(read("src-tauri/tauri.conf.json"), /"version": "1\.8\.131"/);
+test("version is 1.8.132 everywhere", () => {
+  assert.equal(JSON.parse(read("package.json")).version, "1.8.132");
+  assert.match(read("src-tauri/Cargo.toml"), /^version = "1\.8\.132"$/m);
+  assert.match(read("src-tauri/tauri.conf.json"), /"version": "1\.8\.132"/);
 });
 
 test("seed never exceeds the measurement (346kbps log line)", () => {
@@ -61,7 +61,7 @@ test("aged prep never hunts against live playback or a running hunt", () => {
   // aged and nothing playing (browsing / paused / fail shell) -> drains
   assert.equal(O.prepDrainDecision(
     { ...base, inflight: 0, cushion: false, playing: false }), "aged");
-  // v1.8.131: aged + not playing drains behind a stale tail
+  // v1.8.132: aged + not playing drains behind a stale tail
   // (prepHitRate 0); aged + playing still never competes
   assert.equal(O.prepDrainDecision(
     { ...base, inflight: 1, cushion: true, playing: false }), "aged");
