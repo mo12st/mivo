@@ -6675,7 +6675,8 @@
     // reserves before it stops taking new discovery.
     reserveMs: 1500 };
   function startDeadlinePlan({ elapsedMs = 0, stage = "click", haveStream = false,
-    haveCleanStream = null, remainingCandidates = 0, stalledMs = 0,
+    haveCleanStream = null, haveVerifiedCleanStream = false,
+    remainingCandidates = 0, stalledMs = 0,
     targetMs, ceilingMs, reserveMs } = {}) {
     // Strict clean: a dirty-only hand (branded/hardsub) does not
     // commit while the hunt may still deliver a clean foreign
@@ -6719,6 +6720,16 @@
         why: "over-ceiling-but-hunting", budgetMs: 0, overTarget: true };
       return { action: "give-up", why: "ceiling-reached", budgetMs: 0, overTarget };
     }
+    // v1.8.121 fast commit: a VERIFIED-clean stream in hand commits
+    // immediately, however early. Waiting out target-reserve for a
+    // possibly better candidate spent up to 1.5s of the 3s budget on
+    // discovery while manifest+segment still needed their time; the
+    // hunt keeps filling behind playback and the late clean/quality
+    // upgrade still switches seamlessly. Unknown streams keep the
+    // old reserve wait (clean beats faster), dirty keeps waiting.
+    if (!committed && haveStream && haveVerifiedCleanStream)
+      return { action: "commit-now", why: "verified-clean-fast-commit",
+        budgetMs: Math.max(0, target - elapsed), overTarget };
     // v1.8.87 strict ceiling: with a stream already in hand,
     // discovery may not spend the frame's reserve inside the 3s
     // target either. Commit at target-reserve so manifest + first

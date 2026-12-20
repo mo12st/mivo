@@ -1,4 +1,4 @@
-// v1.8.120 six-rules retest: frame-proven watermarks classify dirty.
+// v1.8.121 six-rules retest: frame-proven watermarks classify dirty.
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
 const R = require("../src/ranking.js");
@@ -17,5 +17,5 @@ test("rule1: brand tokens recognise both marks in file slugs", () => {
   assert.deepEqual(O.brandTokensIn("Frieren.S01E01.1080p.mkv"), []);
 });
 test("rule1: ordinary foreign candidate stays unknown, not dirty", () => {
-  assert.equal(R.cleanlinessOf({ source: "Miruro", label: "1080p" }), "unknown");
+  assert.equal(R.cleanlinessOf({ source: "SFlix", label: "1080p" }), "unknown");
 });

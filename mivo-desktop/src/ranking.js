@@ -83,6 +83,16 @@
     // they no longer read as clean; only explicit clean wording or
     // a real verdict does. Unknown stays unknown.
     if (CLEAN_WORDS.test(text)) return "clean";
+    // Evidence-proven clean families (v1.8.121): Vidrift direct HLS
+    // (frame-checked clean on his titles, no watermark/hardsub) and
+    // Miruro merged sub+dub HLS (anime near-perfect on his PC, HLS
+    // dub tracks). A viewer verdict above still overrides, and dirty
+    // words above still win. This turns the common foreign stream
+    // from unknown into verified-clean, so the start deadline can
+    // commit it immediately instead of waiting out the reserve.
+    const hostText = [c.source, c.label, c.url, c.rawUrl]
+      .filter(Boolean).join(" ").toLowerCase();
+    if (/vidrift|miruro/.test(hostText)) return "clean";
     // Strict clean (his words 2026-12-19: clean video, even anime
     // must not carry burned subtitles): an Arabic-source stream is
     // presumed hardsub/branded — that is what those files are —

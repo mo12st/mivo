@@ -12,17 +12,17 @@ const lib = read("src-tauri/src/lib.rs");
 const R = require("../src/ranking.js");
 const O = require("../src/orchestrator.js");
 
-test("version is 1.8.120 everywhere it lives", () => {
-  assert.equal(JSON.parse(read("package.json")).version, "1.8.120");
-  assert.match(read("src-tauri/tauri.conf.json"), /"version": "1\.8\.120"/);
-  assert.match(read("src-tauri/Cargo.toml"), /version = "1\.8\.120"/);
+test("version is 1.8.121 everywhere it lives", () => {
+  assert.equal(JSON.parse(read("package.json")).version, "1.8.121");
+  assert.match(read("src-tauri/tauri.conf.json"), /"version": "1\.8\.121"/);
+  assert.match(read("src-tauri/Cargo.toml"), /version = "1\.8\.121"/);
 });
 
 test("Arabic-source stream is presumed dirty, foreign unknown wins", () => {
   assert.equal(R.cleanlinessOf({ source: "TopCinema" }), "dirty");
   assert.equal(R.cleanlinessOf({ source: "MyCimaProvider" }), "dirty");
   assert.equal(R.cleanlinessOf({ source: "SFlix" }), "unknown");
-  assert.equal(R.cleanlinessOf({ source: "Miruro" }), "unknown");
+  assert.equal(R.cleanlinessOf({ source: "Miruro" }), "clean");
   // explicit clean verdict / wording still proves clean
   assert.equal(R.cleanlinessOf(
     { source: "TopCinema", cleanliness: "clean" }), "clean");

@@ -11041,7 +11041,10 @@ for (const ev of ["pointerover", "focusin"]) document.addEventListener(ev, (e) =
       setAmbientSoon(cardItem.title);
       // v1.8.117: scanning cards must not saturate a Core 2 Duo:
       // no HLS warm-up on hover, hunt only after real dwell.
-      intentPrefetch(cardItem, parseEpLabel(cardItem.episode_label), 900);
+      // v1.8.121: focus (keyboard/gamepad) is deliberate intent, so
+      // its dwell is short; pointer scanning keeps a longer dwell.
+      intentPrefetch(cardItem, parseEpLabel(cardItem.episode_label),
+        ev.type === "focusin" ? 250 : 600);
     }
   }
   const el = e.target.closest?.('[data-a="watch"], [data-a="episode"]');
@@ -13154,6 +13157,8 @@ async function autoPlay(item, episode = null, opts = {}) {
           haveStream: live.length > 0,
           haveCleanStream: live.some((c) =>
             cleanlinessOfCand(c) !== "dirty"),
+          haveVerifiedCleanStream: live.some((c) =>
+            cleanlinessOfCand(c) === "clean"),
           // Never a hardcoded zero: a pending hunt means the search is
           // still going, and "no stream in hand" is not "nothing left".
           // v1.8.85 (D2): a boolean "the hunt is unsettled" is not
