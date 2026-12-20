@@ -15,8 +15,8 @@ const main = read("src/main.js");
 const css = read("src/styles.css");
 const pkg = JSON.parse(read("package.json"));
 
-test("version is 1.8.139", () => {
-  assert.equal(pkg.version, "1.8.139");
+test("version is 1.8.140", () => {
+  assert.equal(pkg.version, "1.8.140");
 });
 
 test("Fool Night alt titles survive as hunt queries", () => {

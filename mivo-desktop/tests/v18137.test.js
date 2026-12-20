@@ -9,8 +9,8 @@ const path = require("node:path");
 const read = (p) => fs.readFileSync(path.join(__dirname, "..", p), "utf8")
   .replace(/\r\n/g, "\n");
 const main = read("src/main.js");
-test("version is 1.8.139", () => {
-  assert.equal(JSON.parse(read("package.json")).version, "1.8.139");
+test("version is 1.8.140", () => {
+  assert.equal(JSON.parse(read("package.json")).version, "1.8.140");
 });
 test("embed lane unlocks on carried TMDB id; sheet never builds dead URL", () => {
   assert.ok(main.includes('if (imdbIdOf(item) || /^\\d+$/.test(String(item.tmdb_id'));

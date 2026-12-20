@@ -49,6 +49,10 @@ test("Gladiator hunt: onclick servers mined, extraction not abandoned", () => {
   // that finish after the old 5s abandonment.
   const extracts = [...main.matchAll(
     /invoke\("extract_stream"[^)]*\)[^)]*Math\.min\((\d+)/g)];
-  assert.ok(extracts.length >= 2);
-  for (const m of extracts) assert.equal(m[1], "9000");
+  // Budget may be hoisted into budgetMs for the extract-fail log
+  // line; the 9s cap itself must still be the extract budget.
+  const budgets = [...main.matchAll(
+    /const budgetMs = Math\.min\((\d+), Math\.max\(5000/g)];
+  assert.ok(extracts.length + budgets.length >= 2);
+  for (const m of [...extracts, ...budgets]) assert.equal(m[1], "9000");
 });

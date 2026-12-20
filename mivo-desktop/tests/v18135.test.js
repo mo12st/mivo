@@ -8,8 +8,8 @@ const path = require("node:path");
 const read = (p) => fs.readFileSync(path.join(__dirname, "..", p), "utf8")
   .replace(/\r\n/g, "\n");
 const main = read("src/main.js"), css = read("src/styles.css");
-test("version is 1.8.139", () => {
-  assert.equal(JSON.parse(read("package.json")).version, "1.8.139");
+test("version is 1.8.140", () => {
+  assert.equal(JSON.parse(read("package.json")).version, "1.8.140");
 });
 test("lite hover scale actually loses", () => {
   assert.ok(css.includes("body.lite .mc.hv:not(.ranked):hover"));

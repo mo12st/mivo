@@ -34,12 +34,12 @@ const aotEpisodes = () => {
 };
 
 test("version is 1.8.64 everywhere", () => {
-  assert.equal(JSON.parse(read("package.json")).version, "1.8.139");
-  assert.ok(read("src-tauri/Cargo.toml").includes('version = "1.8.139"'));
+  assert.equal(JSON.parse(read("package.json")).version, "1.8.140");
+  assert.ok(read("src-tauri/Cargo.toml").includes('version = "1.8.140"'));
   assert.equal(JSON.parse(read("src-tauri/tauri.conf.json")).version,
-    "1.8.139");
+    "1.8.140");
   assert.ok(read("src-tauri/Cargo.lock")
-    .includes('name = "mivo-desktop"\nversion = "1.8.139"'));
+    .includes('name = "mivo-desktop"\nversion = "1.8.140"'));
   assert.ok(JSON.parse(read("package.json")).scripts.test
     .includes("tests/*.test.js"));
 });

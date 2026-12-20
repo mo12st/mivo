@@ -2131,21 +2131,31 @@ fn attr_of(tag: &str, name: &str) -> Option<String> {
     // "data-src", and the scan runs on an ASCII-lowercased copy so
     // byte offsets always line up with the original tag.
     let lower = tag.to_ascii_lowercase();
+    // HiAnime/Anikoto APIs return HTML inside escaped JSON
+    // (data-number=\"1\"), so the escaped-quote shape is the same
+    // attribute, not a different one. Without it extraction found
+    // zero episodes/servers for every title (Overgeared 1.8.139).
     for quote in ['"', '\''] {
-        let needle = format!("{name}={quote}");
-        let mut pos = 0usize;
-        while let Some(rel) = lower[pos..].find(&needle) {
-            let i = pos + rel;
-            let boundary = i == 0
-                || matches!(lower.as_bytes()[i - 1], b' ' | b'\t' | b'\n' | b'\r' | b'<');
-            if boundary {
-                let after = &tag[i + needle.len()..];
-                if let Some(j) = after.find(quote) {
-                    return Some(html_unescape(&after[..j]));
+        for (needle, closer) in [
+            (format!("{name}={quote}"), quote.to_string()),
+            (format!("{name}=\\{quote}"), format!("\\{quote}")),
+        ] {
+            let mut pos = 0usize;
+            while let Some(rel) = lower[pos..].find(&needle) {
+                let i = pos + rel;
+                let boundary = i == 0
+                    || matches!(lower.as_bytes()[i - 1],
+                        b' ' | b'\t' | b'\n' | b'\r' | b'<' | b'\\');
+                if boundary {
+                    let after = &tag[i + needle.len()..];
+                    if let Some(j) = after.find(&closer) {
+                        return Some(html_unescape(&after[..j])
+                            .replace("\\/", "/"));
+                    }
+                    return None;
                 }
-                return None;
+                pos = i + needle.len();
             }
-            pos = i + needle.len();
         }
     }
     None
@@ -3615,16 +3625,20 @@ async fn load_extractor(url: &str, internal: &str,
 async fn extract_stream(url: String, provider: Option<String>)
     -> Result<Vec<ProviderStream>, String> {
     if !url.starts_with("https://") && !url.starts_with("http://") {
-        return Err("Stream page URL must start with http:// or https://".to_string());
+        return Err("code=bad-url reason=bad-url Stream page URL must start with http:// or https://".to_string());
     }
     let internal = provider.as_deref().map(str::trim)
         .filter(|p| !p.is_empty()).unwrap_or("Server");
     if excluded_source_name(internal) || excluded_source_url(&url) {
-        return Err("Source excluded".to_string());
+        return Err("code=source-excluded reason=source-excluded Source excluded".to_string());
     }
     let streams = load_extractor(&url, internal, None).await;
     if streams.is_empty() {
-        return Err("No direct stream found on this server".to_string());
+        // Machine-readable cause: JS logs this verbatim as
+        // code=/reason= on the extract-fail line. No HTTP status
+        // is claimed here — the embed fetch may have answered 200
+        // with no stream in it.
+        return Err("code=no-direct-stream reason=no-direct-stream No direct stream found on this server".to_string());
     }
     Ok(streams)
 }
@@ -8822,6 +8836,22 @@ mod tests {
             Some(&sid));
         assert!(pl.contains(&format!("&sid={sid}")));
         assert!(!pl.contains("secret"));
+    }
+
+    #[test]
+    fn attr_of_reads_escaped_json_html() {
+        // HiAnime/Anikoto API shape (live 2026-12-20, Overgeared):
+        // HTML inside escaped JSON. Plain shape still works, and
+        // data-src must not satisfy a src lookup either way.
+        let esc = r#"{\"html\":\"<a data-number=\"1\" data-id=\"149892\" data-hash=\"aHR0cHM6Ly94L3N1Yg==\" data-ids=\"ab\/cd\">\"}"#;
+        assert_eq!(attr_of(esc, "data-number").as_deref(), Some("1"));
+        assert_eq!(attr_of(esc, "data-id").as_deref(), Some("149892"));
+        assert_eq!(attr_of(esc, "data-hash").as_deref(),
+            Some("aHR0cHM6Ly94L3N1Yg=="));
+        assert_eq!(attr_of(esc, "data-ids").as_deref(), Some("ab/cd"));
+        assert_eq!(attr_of("<a data-number=\"2\">", "data-number")
+            .as_deref(), Some("2"));
+        assert_eq!(attr_of(r#"<img data-src=\"x.png\">"#, "src"), None);
     }
 
     #[test]

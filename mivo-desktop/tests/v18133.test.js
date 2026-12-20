@@ -63,8 +63,8 @@ test("working server survives episode change (Firefly Wedding)", () => {
   assert.ok(main.includes("seriesPin ? 3 : 5, seriesPin ? 1800 : 3500"));
 });
 
-test("version is 1.8.139 everywhere it lives", () => {
-  assert.equal(JSON.parse(read("package.json")).version, "1.8.139");
-  assert.ok(read("src-tauri/Cargo.toml").includes('version = "1.8.139"'));
-  assert.equal(JSON.parse(read("src-tauri/tauri.conf.json")).version, "1.8.139");
+test("version is 1.8.140 everywhere it lives", () => {
+  assert.equal(JSON.parse(read("package.json")).version, "1.8.140");
+  assert.ok(read("src-tauri/Cargo.toml").includes('version = "1.8.140"'));
+  assert.equal(JSON.parse(read("src-tauri/tauri.conf.json")).version, "1.8.140");
 });

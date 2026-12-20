@@ -2048,15 +2048,26 @@
         // Core alone is identity only when the result adds no
         // distinctive words of its own beyond season/episode/
         // quality/dub markers.
-        const MARKERS = new Set(["season","episode","ep","part","final",
+        const MARKERS = new Set(["season","episode","episodes","ep","eps",
+          "part","final",
           "dub","dubbed","sub","subbed","hd","4k","1080p","720p","480p",
           "remastered","extended","edition","uncut",
+          // Card metadata, not identity (Overgeared/Fool Night:
+          // "Overgeared ONA Episodes" / "Fool Night TV" is the
+          // right work wearing its format label; a real subtitle
+          // word still rejects below).
+          "ona","ova","tv","watch","online","free",
           // romaji/grammar particles are not identity words:
           // "Sousou no Frieren" adds only "sousou" of substance
           "the","a","an","of","and","no","wa","ni","ga","mo","de",
           "la","le","el","to","in","on","at","for","with"]);
         const extraDistinct = extra.filter((t) => !MARKERS.has(t)
-          && !/^\d+$/.test(t));
+          && !/^\d+$/.test(t)
+          // Slug hash/id tokens ("overgeared-a487c") are card
+          // metadata: a long letter+digit mix is never a subtitle
+          // word. Pure-letter subtitle words still reject.
+          && !(/^[a-z0-9]{5,}$/.test(t) && /[a-z]/.test(t)
+            && /\d/.test(t)));
         if (core && !core.includes(" ") && gt.has(core)
             && extraDistinct.length < 2) return true;
         if (missing.length >= 2 && extra.length >= 2) return false;
@@ -4530,16 +4541,52 @@
       || (errText ? String(errText).replace(/\s+/g, "-").slice(0, 80) : null)
       || (text ? "-" : "empty-message");
     const message = fields.message || text || "empty-event";
-    const provider = fields.provider || pick("provider") || "-";
+    const tok = (v) => String(v ?? "-").replace(/\s+/g, "-") || "-";
+    const provider = tok(fields.provider || pick("provider") || "-");
     const urlInText = String(input || "").match(/https?:\/\/[^\s"')]+/i)?.[0];
     const host = safeLogUrl(fields.url || fields.host || pick("host") || urlInText || "-");
-    const work = fields.work || pick("work") || "-";
-    const ep = fields.ep || pick("ep") || "-";
+    const work = tok(fields.work || pick("work") || "-");
+    const ep = tok(fields.ep || pick("ep") || "-");
     const ms = fields.ms ?? pick("ms") ?? pick("clickToFrameMs") ?? pick("openMs")
       ?? pick("searchMs") ?? "-";
     const q = (v) => JSON.stringify(String(v ?? "-").slice(0, 240));
     return `${event} message=${q(message)} provider=${provider} host=${host}`
-      + ` status=${status} code=${code} reason=${reason} work=${work} ep=${ep} ms=${ms}`;
+      + ` status=${status} code=${String(code).replace(/\s+/g, "-")}`
+      + ` reason=${String(reason).replace(/\s+/g, "-")} work=${work} ep=${ep} ms=${ms}`;
+  }
+  // One extraction failure -> the exact status/code/reason its log
+  // line carries. v1.8.139 artifact: extractFail=22 and not one of
+  // the 22 lines named provider/host/status/code/reason — the
+  // failures were counted in main.js and never logged at all, and
+  // the Rust error strings carried no machine-readable cause.
+  // status is "-" only when no HTTP response exists (timeout,
+  // empty page, invoke error); it is never invented.
+  function classifyExtractFailure({ error = null, links = null,
+      elapsedMs = null, budgetMs = null, reason = null } = {}) {
+    const errText = String(error?.message || error || "");
+    const status = errText.match(
+      /\b(?:HTTP\s*|status(?:_code)?[= :"]+|responded with\s+)([1-5][0-9]{2})\b/i)?.[1]
+      || "-";
+    const named = errText.match(/\bcode=([A-Za-z0-9_.-]+)/)?.[1];
+    let r = reason || named || null;
+    if (!r) {
+      if (status !== "-") r = `http-${status}`;
+      else if (/no direct stream/i.test(errText)) r = "no-direct-stream";
+      else if (/no player found/i.test(errText)) r = "no-player-on-page";
+      else if (/wrong season/i.test(errText)) r = "wrong-season-page";
+      else if (/source excluded/i.test(errText)) r = "source-excluded";
+      else if (/must start with http/i.test(errText)) r = "bad-url";
+      else if (/timed?\s?out|timeout|abort/i.test(errText)
+          || (links == null && budgetMs != null
+            && elapsedMs != null && elapsedMs >= budgetMs - 50))
+        r = "timeout";
+      else if (Array.isArray(links) && links.length
+          && links.every((l) => l?.kind === "embed")) r = "embed-only";
+      else if (Array.isArray(links) && !links.length) r = "no-links";
+      else if (errText) r = "invoke-error";
+      else r = "no-direct-stream";
+    }
+    return { status, code: named || r, reason: r };
   }
   function formatErrorDiagnostic(kind, err) {
     const name = err?.name || "Error";
@@ -7464,6 +7511,7 @@
     artUpgradeUrl, isStripBanner,
     genericEpisodeName, streamingEpisodeRow, episodeArtNeeds, mergeEpisodeMetadata,
     normalizeTrackLanguages, formatErrorDiagnostic, formatLogLine, safeLogUrl,
+    classifyExtractFailure,
     createDedupedTaskPool, PLAYBACK_METRICS_VERSION,
     sanitizePlaybackMetrics, recordPlaybackMetric,
     summarizePlaybackMetrics,

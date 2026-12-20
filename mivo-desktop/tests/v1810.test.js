@@ -82,8 +82,8 @@ test("sources UI reflects real state, never fake success", () => {
 });
 
 test("version is 1.8.64 everywhere", () => {
-  assert.strictEqual(JSON.parse(read("package.json")).version, "1.8.139");
-  assert.ok(read("src-tauri/Cargo.toml").includes('version = "1.8.139"'));
+  assert.strictEqual(JSON.parse(read("package.json")).version, "1.8.140");
+  assert.ok(read("src-tauri/Cargo.toml").includes('version = "1.8.140"'));
   assert.strictEqual(
-    JSON.parse(read("src-tauri/tauri.conf.json")).version, "1.8.139");
+    JSON.parse(read("src-tauri/tauri.conf.json")).version, "1.8.140");
 });

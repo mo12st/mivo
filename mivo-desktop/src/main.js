@@ -601,6 +601,22 @@ function logEvent(msg, fields) {
   mivoLog.push(`${new Date().toISOString()} ${line.slice(0, 600)}`);
   if (mivoLog.length > 600) mivoLog.splice(0, mivoLog.length - 600);
 }
+// EVERY extraction failure writes one full line: provider, host
+// (query/token stripped by formatLogLine), HTTP status when a
+// response exists, code, reason, work, ep, ms. v1.8.139 counted
+// extractFail=22 and logged none of them.
+function logExtractFail(provider, url, opts = {}) {
+  const c = ORCH?.classifyExtractFailure
+    ? ORCH.classifyExtractFailure(opts)
+    : { status: "-", code: opts.reason || "no-direct-stream",
+        reason: opts.reason || "no-direct-stream" };
+  logEvent(`extract-fail provider=${String(provider || "-").replace(/\s+/g, "-")}`,
+    { provider: provider || "-", url: url || "-",
+      status: c.status, code: c.code, reason: c.reason,
+      error: opts.error || null,
+      work: opts.work || "-", ep: opts.ep || "-",
+      ms: opts.ms ?? "-" });
+}
 // Render breadcrumbs in crash.log: on the Core 2 Duo the process died
 // while painting home posters with no JS error, so each render stage
 // and poster-queue milestone is logged (throttled by the callers).
@@ -10584,14 +10600,23 @@ function huntDubs(item, episode, opts = {}) {
         if (embeds++ >= 4 || over()) continue; // bounded extraction
         await cushionWait();
         if (over()) return;
+        const budgetMs = Math.min(9000, Math.max(5000, settings.sourceTimeoutSec * 2200));
+        const extractT0 = Date.now();
+        let direct = null, extractErr = null;
         try {
-          const direct = await withTimeout(invoke("extract_stream",
-            { url: l.url, provider: label }),
-            Math.min(9000, Math.max(5000, settings.sourceTimeoutSec * 2200)));
-          for (const d of (direct || []).filter((x) => x.kind !== "embed"))
-            push(directCandidate(d, { native: true, label, source: label,
-              title: item.title, order: 2, sourceLang }));
-        } catch { /* this embed contributes nothing */ }
+          direct = await withTimeout(invoke("extract_stream",
+            { url: l.url, provider: label }), budgetMs);
+        } catch (e) { extractErr = e; }
+        const directOnly = (direct || []).filter((x) => x.kind !== "embed");
+        if (!directOnly.length)
+          logExtractFail(label, l.url,
+            { error: extractErr, links: direct,
+              elapsedMs: Date.now() - extractT0, budgetMs,
+              work: item?.id, ep: episode ? `S${episode.season}E${episode.episode}` : "-",
+              ms: Date.now() - extractT0 });
+        for (const d of directOnly)
+          push(directCandidate(d, { native: true, label, source: label,
+            title: item.title, order: 2, sourceLang }));
       }
     };
     const target = huntTargetOf(item, episode);
@@ -12156,12 +12181,20 @@ async function collectCandidatesInner(item, episode, run, opts = {}) {
           // Queued extraction is enrichment once a stream exists;
           // it must not compete with the first frame (v1.8.3).
           await waitFirstFrameGate();
-          let links = null;
+          let links = null, extractErr = null;
+          const budgetMs = Math.min(9000, Math.max(5000, settings.sourceTimeoutSec * 2200));
+          const extractT0 = Date.now();
           try { links = await withTimeout(invoke("extract_stream", { url: cand.url, provider: cand.source || cand.label || "Server" }),
-            Math.min(9000, Math.max(5000, settings.sourceTimeoutSec * 2200))); }
-          catch { /* extraction failed: server dropped */ }
+            budgetMs); }
+          catch (e) { extractErr = e; }
           const direct = (links || []).filter((l) => l.kind !== "embed");
           recordPlaybackMetric(direct.length ? "extract-ok" : "extract-fail");
+          if (!direct.length)
+            logExtractFail(cand.source || cand.label || "Server", cand.url,
+              { error: extractErr, links,
+                elapsedMs: Date.now() - extractT0, budgetMs,
+                work: item?.id, ep: episode ? `S${episode.season}E${episode.episode}` : "-",
+                ms: Date.now() - extractT0 });
           return direct;
         };
         const direct = extractPool
@@ -12372,15 +12405,24 @@ async function collectCandidatesInner(item, episode, run, opts = {}) {
               if (audioKind(cand) !== "original") dubFound = true;
             }
           };
+          const linksBudgetMs = Math.min(6000, Math.max(3500, settings.sourceTimeoutSec * 1500)); // v1.8.132 zero-link pages ate 10s of weak line
+          const linksT0 = Date.now();
+          let linksErr = null;
           try { links = await withLateAnswer(invoke("provider_links",
             { provider: prov.internalName, url: pick.r.url,
               season: huntTargetOf(item, episode).season,
               episode: episode?.episode ?? null,
               altEpisode: huntTargetOf(item, episode).altEpisodes[0] ?? null })
             .catch((e) => { failReason = failReason || String(e?.message || e).slice(0, 80); throw e; }),
-            Math.min(6000, Math.max(3500, settings.sourceTimeoutSec * 1500)), // v1.8.132 zero-link pages ate 10s of weak line
-            useLinks); } catch (e) { lastHuntError = e; lastHuntUrl = pick.r.url;
+            linksBudgetMs,
+            useLinks); } catch (e) { linksErr = e; lastHuntError = e; lastHuntUrl = pick.r.url;
               failReason = failReason || String(e?.message || e).slice(0, 80); }
+          if (!links?.length)
+            logExtractFail(prov.internalName, pick.r.url,
+              { error: linksErr, links,
+                elapsedMs: Date.now() - linksT0, budgetMs: linksBudgetMs,
+                work: item?.id, ep: episode ? `S${episode.season}E${episode.episode}` : "-",
+                ms: Date.now() - linksT0 });
           pagesFetched++;
           // v1.8.88: linksMs is when the first page answered, even
           // with no extractable links - his log read linksMs=-1
@@ -12585,12 +12627,21 @@ async function collectCandidatesInner(item, episode, run, opts = {}) {
           await Promise.all(picks.map(async (pick) => {
             if (seenPages.size >= 4) return;
             seenPages.add(pick.r.url);
-            const links = await withTimeout(invoke("provider_links_ext",
+            const linksBudgetMs = Math.min(9000, Math.max(5000, settings.sourceTimeoutSec * 2200));
+            const linksT0 = Date.now();
+            let links = null, linksErr = null;
+            try { links = await withTimeout(invoke("provider_links_ext",
               { internal: ext.internalName, url: pick.r.url,
                 season: huntTargetOf(item, episode).season,
                 episode: episode?.episode ?? null,
                 altEpisode: huntTargetOf(item, episode).altEpisodes[0] ?? null }),
-              Math.min(9000, Math.max(5000, settings.sourceTimeoutSec * 2200)));
+              linksBudgetMs); } catch (e) { linksErr = e; }
+            if (!links?.length)
+              logExtractFail(ext.internalName, pick.r.url,
+                { error: linksErr, links,
+                  elapsedMs: Date.now() - linksT0, budgetMs: linksBudgetMs,
+                  work: item?.id, ep: episode ? `S${episode.season}E${episode.episode}` : "-",
+                  ms: Date.now() - linksT0 });
             for (const l of links || []) {
               anyLinks = true;
               const cand = l.kind === "embed"
@@ -12740,11 +12791,17 @@ async function collectCandidatesInner(item, episode, run, opts = {}) {
               ? srv.tv(tmdb, target.season ?? episode.season, episode.episode)
               : srv.movie(tmdb)) : null;
           })();
-          if (!pageUrl) { setStatus(`srv:${srv.id}`, t("server")(srv.n), "failed", { count: 0 }); return; }
-          let links = null;
+          if (!pageUrl) {
+            logExtractFail(srv.id, "-", { reason: "no-tmdb-id",
+              work: item?.id, ep: episode ? `S${episode.season}E${episode.episode}` : "-",
+              ms: 0 });
+            setStatus(`srv:${srv.id}`, t("server")(srv.n), "failed", { count: 0 }); return;
+          }
+          let links = null, extractErr = null;
           const extractT0 = Date.now();
+          const budgetMs = Math.min(9000, Math.max(5000, settings.sourceTimeoutSec * 2200));
           try { links = await withLateAnswer(invoke("extract_stream", { url: pageUrl, provider: srv.id }),
-            Math.min(9000, Math.max(5000, settings.sourceTimeoutSec * 2200)),
+            budgetMs,
             (late) => {
               const direct = (late || []).filter((l) => l.kind !== "embed");
               if (!direct.length || run.abandoned) return;
@@ -12753,9 +12810,15 @@ async function collectCandidatesInner(item, episode, run, opts = {}) {
                 pushOut(directCandidate(l, { label: t("server")(srv.n),
                   source: t("server")(srv.n), title: t("directNote"), order: 3 + i }));
             }); }
-          catch { /* extraction failed: server dropped, never shown */ }
+          catch (e) { extractErr = e; }
           const direct = (links || []).filter((l) => l.kind !== "embed");
           recordPlaybackMetric(direct.length ? "extract-ok" : "extract-fail");
+          if (!direct.length)
+            logExtractFail(srv.id, pageUrl,
+              { error: extractErr, links,
+                elapsedMs: Date.now() - extractT0, budgetMs,
+                work: item?.id, ep: episode ? `S${episode.season}E${episode.episode}` : "-",
+                ms: Date.now() - extractT0 });
           recordServer({ source: t("server")(srv.n), url: pageUrl },
             direct.length ? "extract-ok" : "extract-fail", Date.now() - extractT0, huntCtx);
           if (direct.length) {
@@ -14679,15 +14742,23 @@ async function openPlayer(item, opts = {}) {
 // never rendered — no iframe player exists in this app anymore.
 async function extractDirect(url, provider) {
   if (!invoke || !url) return null;
+  const budgetMs = Math.max(3000, settings.sourceTimeoutSec * 1000);
+  const extractT0 = Date.now();
+  let links = null, extractErr = null;
   try {
-    const links = await withTimeout(invoke("extract_stream",
-      { url, provider: provider || null }),
-      Math.max(3000, settings.sourceTimeoutSec * 1000));
-    const direct = (links || []).filter((l) => l.kind === "direct");
-    if (!direct.length) return null;
-    direct.sort((a, b) => (parseInt(b.quality) || 0) - (parseInt(a.quality) || 0));
-    return directCandidate(direct[0]);
-  } catch { return null; }
+    links = await withTimeout(invoke("extract_stream",
+      { url, provider: provider || null }), budgetMs);
+  } catch (e) { extractErr = e; }
+  const direct = (links || []).filter((l) => l.kind === "direct");
+  if (!direct.length) {
+    logExtractFail(provider || "Server", url,
+      { error: extractErr, links,
+        elapsedMs: Date.now() - extractT0, budgetMs,
+        ms: Date.now() - extractT0 });
+    return null;
+  }
+  direct.sort((a, b) => (parseInt(b.quality) || 0) - (parseInt(a.quality) || 0));
+  return directCandidate(direct[0]);
 }
 function renderVideoPlayer(item, url, opts = {}) {
   opts.timing?.mark("playerInit");

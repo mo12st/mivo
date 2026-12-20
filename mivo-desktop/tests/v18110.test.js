@@ -7,10 +7,10 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
 const read = (p) => fs.readFileSync(path.join(__dirname, "..", p), "utf8").replace(/\r\n/g, "\n");
-test("version is 1.8.139 everywhere", () => {
-  assert.strictEqual(JSON.parse(read("package.json")).version, "1.8.139");
-  assert.ok(read("src-tauri/Cargo.toml").includes('version = "1.8.139"'));
-  assert.ok(read("src-tauri/tauri.conf.json").includes('"version": "1.8.139"'));
+test("version is 1.8.140 everywhere", () => {
+  assert.strictEqual(JSON.parse(read("package.json")).version, "1.8.140");
+  assert.ok(read("src-tauri/Cargo.toml").includes('version = "1.8.140"'));
+  assert.ok(read("src-tauri/tauri.conf.json").includes('"version": "1.8.140"'));
 });
 test("anime hunt lane restored to 5 / 3500", () => {
   const m = read("src/main.js");
