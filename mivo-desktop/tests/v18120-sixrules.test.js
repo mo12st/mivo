@@ -1,4 +1,4 @@
-// v1.8.121 six-rules retest: frame-proven watermarks classify dirty.
+// v1.8.122 six-rules retest: frame-proven watermarks classify dirty.
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
 const R = require("../src/ranking.js");

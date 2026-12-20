@@ -1564,7 +1564,7 @@
     "backdrop_url", "logo_url", "rating", "genres", "tags",
     "adult", "isAdult", "age_rating", "runtime", "country",
     "language", "status", "format", "season", "seasonYear",
-    "episodesTotal", "mal_id", "imdb_id", "nativeTitle",
+    "episodesTotal", "mal_id", "imdb_id", "tmdb_id", "nativeTitle",
     "romajiTitle", "studio", "episode_label", "_seasonEntry",
     "_relationKind", "trailer_youtube_id"];
   function slimStoredItem(item) {
@@ -3066,8 +3066,21 @@
     return "no-candidate";
   }
   function huntShouldStop({ count = 0, dubReady = true,
-      elapsedMs = 0 } = {}) {
+      elapsedMs = 0, bestCleanliness = "clean",
+      huntElapsedMs = 0 } = {}) {
     if (!count) return false;
+    // v1.8.122 (rules 1+3): the 40ms first-stream commit ignored
+    // cleanliness, so a dirty stream landing first played while a
+    // clean one 300ms behind never got its chance — the deadline
+    // clean-wait below was dead code on the cold path. One stated
+    // trade-off now: clean commits at once; unknown gets a short
+    // 900ms grace for a clean arrival; dirty-only waits up to
+    // 2.5s from the first stream (never past 6s of hunt), then
+    // commits and the late clean-upgrade swaps seamlessly.
+    if (bestCleanliness === "dirty")
+      return elapsedMs >= 2500 || huntElapsedMs >= 6000;
+    if (bestCleanliness === "unknown" && elapsedMs < 900
+        && huntElapsedMs < 6000) return false;
     // v1.8.41: the first valid candidate plays NOW. v1.8.31 held a
     // single-candidate hunt for 2s so a second server could land and
     // rank first; on a line where the other sources are slow that was

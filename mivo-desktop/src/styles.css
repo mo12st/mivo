@@ -2536,3 +2536,14 @@ body.reduce .car,body.reduce .cast{scroll-behavior:auto}
 .mc .cap{padding:10px 1px 0;border-top:1px solid transparent}
 .mc .cap b{font-size:13.5px;font-weight:650;letter-spacing:0;line-height:1.35;white-space:normal;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
 .mc .cap span{font-size:11px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:var(--muted)}
+
+/* v1.8.122 sweep: clipping + dead motion rule fixes.
+   Card A caption clamp needs overflow hidden or long titles push
+   uneven caption heights; rail headings need min-width:0 so long
+   Arabic titles shrink instead of squeezing the rail actions;
+   .card matched zero elements (cards are .mc/.tc) so the motion
+   token rule never applied to real cards. */
+.mc .cap b{overflow:hidden;min-height:2.7em}
+.rail .rh h2{min-width:0;overflow:hidden;text-overflow:ellipsis}
+.mc .poster,.tc .poster{transition:transform var(--motion-med) var(--motion-ease),opacity var(--motion-fast) ease,box-shadow var(--motion-med) ease}
+@media (max-height:640px){.spot-hero{min-height:0}.spot-hero .sc{padding-top:72px;padding-bottom:28px}}

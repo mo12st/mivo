@@ -80,8 +80,8 @@ test("proxy first window is bounded, later windows bounded", () => {
 });
 
 test("version is 1.8.64 everywhere", () => {
-  assert.strictEqual(JSON.parse(read("package.json")).version, "1.8.121");
-  assert.ok(read("src-tauri/Cargo.toml").includes('version = "1.8.121"'));
+  assert.strictEqual(JSON.parse(read("package.json")).version, "1.8.122");
+  assert.ok(read("src-tauri/Cargo.toml").includes('version = "1.8.122"'));
   assert.strictEqual(
-    JSON.parse(read("src-tauri/tauri.conf.json")).version, "1.8.121");
+    JSON.parse(read("src-tauri/tauri.conf.json")).version, "1.8.122");
 });

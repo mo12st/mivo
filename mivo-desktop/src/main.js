@@ -10222,7 +10222,23 @@ function serverScore(c, ctx = null) {
   const context = ctx?.item ? memoryContext(ctx.item, ctx.episode)
     : ctx || (typeof playCtx !== "undefined" && playCtx
       ? memoryContext(playCtx.item, playCtx.episode) : {});
-  return ORCH.serverReliability(serverMemory(), c, context).score;
+  let score = ORCH.serverReliability(serverMemory(), c, context).score;
+  // Pulse wiring (v1.8.122): rolling source profiles were recorded
+  // and logged but never reordered anything — Pulse's core promise
+  // unplugged. Bounded bonus (+-60 against reliability's +-180):
+  // a proven-fast source leads equals, a cooling-down source sinks,
+  // but Pulse alone never outranks cleanliness/quality tiers and
+  // never bans a source (foreign pool must not starve).
+  try {
+    if (PULSE?.profileScore) {
+      const key = String(c?.source || c?.label || "").toLowerCase().trim()
+        + "|" + PULSE.hostOf(serverHost(c));
+      const prof = pulseState()?.profiles?.[key];
+      if (prof && (prof.ok + prof.fail) >= 2)
+        score += Math.round((PULSE.profileScore(prof) - 0.5) * 120);
+    }
+  } catch { /* ranking never blocks on measurement */ }
+  return score;
 }
 const serverNameScore = (name, ctx = null) => ORCH?.providerReliability
   ? ORCH.providerReliability(serverMemory(), name,
@@ -11071,6 +11087,10 @@ const subHitMatches = (item, episode, hits) => {
   if (!episode) return hits?.[0] || null;
   const words = item.title.toLowerCase().split(/[^a-z0-9]+/)
     .filter((w) => w.length > 3);
+  // Short/non-Latin titles ("It", "Up", "86") have no long word:
+  // the episode-scoped query already targeted this episode, so
+  // keep the hits instead of discarding every subtitle (rule 2).
+  if (!words.length) return (hits || [])[0] || null;
   return (hits || []).find((x) =>
     words.some((w) => (x.release || "").toLowerCase().includes(w))) || null;
 };
@@ -12594,8 +12614,13 @@ async function collectCandidatesInner(item, episode, run, opts = {}) {
     const dubReady = !dubPref || out.some((c) => dubMatch(c, dubPref));
     // v1.8.26 item 2: 40ms grace only once >=3 candidates landed;
     // a two-server title keeps hunting instead of cutting early.
+    const bestCleanliness = out.some((c) =>
+        cleanlinessOfCand(c) === "clean") ? "clean"
+      : out.some((c) => cleanlinessOfCand(c) === "unknown")
+        ? "unknown" : "dirty";
     if (ORCH?.huntShouldStop
       ? ORCH.huntShouldStop({ count: out.length, dubReady,
+          bestCleanliness, huntElapsedMs: Date.now() - t0,
           elapsedMs: Date.now() - firstAt })
       : (out.length && Date.now() - firstAt >= 40)) break;
     // Sleep until the next candidate lands (pushOut wakes us) or
@@ -16123,16 +16148,28 @@ function renderVideoPlayer(item, url, opts = {}) {
         switchTo(best, { manual: true });
       paintQuality(); wake();
     };
+    // Signature guard (v1.8.122): asTimer repaints every 2s while
+    // the panel is open; unconditional innerHTML swallowed clicks
+    // landing across a repaint and flickered. Same guard as
+    // paintReadiness: repaint only when the rows actually change.
     if (box) {
-      box.innerHTML = optionHtml(false);
-      box.querySelectorAll("[data-quality]").forEach((b) =>
-        b.onclick = () => chooseQuality(b.dataset.quality));
+      const html = optionHtml(false);
+      if (box.__sig !== html) {
+        box.__sig = html;
+        box.innerHTML = html;
+        box.querySelectorAll("[data-quality]").forEach((b) =>
+          b.onclick = () => chooseQuality(b.dataset.quality));
+      }
     }
     if (qMenu) {
-      qMenu.innerHTML = `<h6>${t("quality")}</h6>` + optionHtml(true);
-      qMenu.querySelectorAll("[data-quality]").forEach((b) =>
-        b.onclick = () => { qMenu.hidden = true;
-          chooseQuality(b.dataset.quality); });
+      const html = `<h6>${t("quality")}</h6>` + optionHtml(true);
+      if (qMenu.__sig !== html) {
+        qMenu.__sig = html;
+        qMenu.innerHTML = html;
+        qMenu.querySelectorAll("[data-quality]").forEach((b) =>
+          b.onclick = () => { qMenu.hidden = true;
+            chooseQuality(b.dataset.quality); });
+      }
     }
   }
   // v1.8.45: the dub pass, started once per playback when the list has
@@ -16190,7 +16227,7 @@ function renderVideoPlayer(item, url, opts = {}) {
       ? hls.audioTracks.map((tr, i) => `<button class="asopt ${hls.audioTrack === i ? "on" : ""}" data-atrack="${i}">
           <span>${esc(tr.name || tr.lang || ("Audio " + (i + 1)))}</span><small>HLS</small>
           ${hls.audioTrack === i ? ic("check") : ""}</button>`).join("") : "";
-    box.innerHTML = tracks + kinds.map((kind) => {
+    const audioHtml = tracks + kinds.map((kind) => {
       const n = found.get(kind) || 0;
       const tag = kind === cur || !n ? "" : t("dubFoundTag")(n);
       return `<button class="asopt ${kind === cur ? "on" : ""}" data-dub="${kind}">
@@ -16225,12 +16262,18 @@ function renderVideoPlayer(item, url, opts = {}) {
         ? `<p class="src-note">${t("dubChecking")}</p>` : "");
     const acur = $("#p-audio-cur");
     if (acur) acur.textContent = dubLabel(cur);
-    box.querySelectorAll("[data-dub]").forEach((b) => b.onclick = () => chooseDub(b.dataset.dub));
-    const dsearch = box.querySelector('[data-a="dubsearch"]');
-    if (dsearch) dsearch.onclick = () => startDubPass(true);
-    box.querySelectorAll("[data-atrack]").forEach((b) => b.onclick = () => {
-      if (hls) { hls.audioTrack = parseInt(b.dataset.atrack, 10); paintAudio(); }
-    });
+    // Signature guard (v1.8.122): see paintQuality — the 2s panel
+    // timer must not rebuild rows under the user's click.
+    if (box.__sig !== audioHtml) {
+      box.__sig = audioHtml;
+      box.innerHTML = audioHtml;
+      box.querySelectorAll("[data-dub]").forEach((b) => b.onclick = () => chooseDub(b.dataset.dub));
+      const dsearch = box.querySelector('[data-a="dubsearch"]');
+      if (dsearch) dsearch.onclick = () => startDubPass(true);
+      box.querySelectorAll("[data-atrack]").forEach((b) => b.onclick = () => {
+        if (hls) { hls.audioTrack = parseInt(b.dataset.atrack, 10); paintAudio(); }
+      });
+    }
     paintState();
     // Nothing to offer but the original: look for dubs in the
     // background, once, well after the first frame (the pass itself

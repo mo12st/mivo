@@ -82,6 +82,11 @@
     // Soft subtitle tracks prove nothing about a burned logo, so
     // they no longer read as clean; only explicit clean wording or
     // a real verdict does. Unknown stays unknown.
+    // Arabic-presumed-dirty before clean words (v1.8.122): an
+    // Arabic source labelling itself "clean" must not self-certify
+    // past the hardsub presumption. Named dub stays exempt.
+    if (providerGroup(c.source || c.label) === "ar"
+        && !/\bdub\b|مدبلج/i.test(text)) return "dirty";
     if (CLEAN_WORDS.test(text)) return "clean";
     // Evidence-proven clean families (v1.8.121): Vidrift direct HLS
     // (frame-checked clean on his titles, no watermark/hardsub) and
@@ -90,9 +95,17 @@
     // words above still win. This turns the common foreign stream
     // from unknown into verified-clean, so the start deadline can
     // commit it immediately instead of waiting out the reserve.
-    const hostText = [c.source, c.label, c.url, c.rawUrl]
-      .filter(Boolean).join(" ").toLowerCase();
-    if (/vidrift|miruro/.test(hostText)) return "clean";
+    // Host equality, not substring (v1.8.122): evil.example/vidrift
+    // must not inherit Vidrift's verified-clean evidence.
+    const hostOf = (u) => String(u || "").toLowerCase()
+      .replace(/^https?:\/\//, "").split(/[/?#]/)[0].split(":")[0];
+    const hosts = [c.url, c.rawUrl].map(hostOf).filter(Boolean);
+    const srcName = String(c.source || c.label || "").trim().toLowerCase();
+    if (hosts.some((h) => h === "vidrift.net" || h.endsWith(".vidrift.net")
+        || h === "miruro.tv" || h.endsWith(".miruro.tv")
+        || h === "miruro.com" || h.endsWith(".miruro.com")
+        || h === "miruro.to" || h.endsWith(".miruro.to"))
+        || srcName === "vidrift" || srcName === "miruro") return "clean";
     // Strict clean (his words 2026-12-19: clean video, even anime
     // must not carry burned subtitles): an Arabic-source stream is
     // presumed hardsub/branded — that is what those files are —
