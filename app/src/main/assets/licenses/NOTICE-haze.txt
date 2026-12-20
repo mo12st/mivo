@@ -1,5 +1,0 @@
-Haze, by Chris Banes and contributors.
-https://github.com/chrisbanes/haze
-Licensed under the Apache License, Version 2.0, full text in APACHE-2.0.txt in this folder.
-
-Used for real blur behind the app header, the player chrome and the bottom bar.

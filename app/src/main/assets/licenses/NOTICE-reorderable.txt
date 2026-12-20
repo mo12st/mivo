@@ -1,5 +1,0 @@
-Reorderable, by Calvin Liang.
-https://github.com/Calvin-LL/Reorderable
-Licensed under the Apache License, Version 2.0, full text in APACHE-2.0.txt in this folder.
-
-Used for drag to reorder the home rows and the library list.
