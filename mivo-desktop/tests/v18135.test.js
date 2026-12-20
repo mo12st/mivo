@@ -8,13 +8,13 @@ const path = require("node:path");
 const read = (p) => fs.readFileSync(path.join(__dirname, "..", p), "utf8")
   .replace(/\r\n/g, "\n");
 const main = read("src/main.js"), css = read("src/styles.css");
-test("version is 1.8.137", () => {
-  assert.equal(JSON.parse(read("package.json")).version, "1.8.137");
+test("version is 1.8.138", () => {
+  assert.equal(JSON.parse(read("package.json")).version, "1.8.138");
 });
 test("lite hover scale actually loses", () => {
   assert.ok(css.includes("body.lite .mc.hv:not(.ranked):hover"));
-  assert.ok(!css.includes("body.lite .hcap{display:none!important}")); // superseded v1.8.137
-  assert.ok(!css.includes("body.lite .poster,body.lite .dposter{clip-path:none}")); // superseded v1.8.137
+  assert.ok(!css.includes("body.lite .hcap{display:none!important}")); // superseded v1.8.138
+  assert.ok(!css.includes("body.lite .poster,body.lite .dposter{clip-path:none}")); // superseded v1.8.138
 });
 test("lite gates hover downloads and banner upgrade", () => {
   assert.ok(main.includes("if (liteMode()) return; // no YouTube embed decode"));

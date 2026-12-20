@@ -44,7 +44,7 @@ test("extraction success updates provider status from no-links", () => {
 });
 
 test("embed servers accept prefixed IMDb ids; HLS starts auto", () => {
-  assert.ok(main.includes("if (imdbIdOf(item) ||")); // v1.8.137 TMDB-carried too
+  assert.ok(main.includes("if (imdbIdOf(item) ||")); // v1.8.138 TMDB-carried too
   assert.ok(main.includes("const id = imdbIdOf(item) || item.id"));
   assert.ok(main.includes("startLevel: -1"));
   assert.ok(!main.includes("startLevel: 0"));

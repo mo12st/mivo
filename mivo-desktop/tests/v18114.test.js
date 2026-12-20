@@ -79,9 +79,9 @@ test("anchor following is identity-scoped in Rust", () => {
   assert.ok(lib.includes("max_overlap"));
 });
 
-test("version is 1.8.137 everywhere", () => {
-  assert.strictEqual(JSON.parse(read("package.json")).version, "1.8.137");
-  assert.ok(read("src-tauri/Cargo.toml").includes('version = "1.8.137"'));
+test("version is 1.8.138 everywhere", () => {
+  assert.strictEqual(JSON.parse(read("package.json")).version, "1.8.138");
+  assert.ok(read("src-tauri/Cargo.toml").includes('version = "1.8.138"'));
   assert.strictEqual(
-    JSON.parse(read("src-tauri/tauri.conf.json")).version, "1.8.137");
+    JSON.parse(read("src-tauri/tauri.conf.json")).version, "1.8.138");
 });
