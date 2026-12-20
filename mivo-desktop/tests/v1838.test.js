@@ -34,12 +34,12 @@ const aotEpisodes = () => {
 };
 
 test("version is 1.8.64 everywhere", () => {
-  assert.equal(JSON.parse(read("package.json")).version, "1.8.130");
-  assert.ok(read("src-tauri/Cargo.toml").includes('version = "1.8.130"'));
+  assert.equal(JSON.parse(read("package.json")).version, "1.8.131");
+  assert.ok(read("src-tauri/Cargo.toml").includes('version = "1.8.131"'));
   assert.equal(JSON.parse(read("src-tauri/tauri.conf.json")).version,
-    "1.8.130");
+    "1.8.131");
   assert.ok(read("src-tauri/Cargo.lock")
-    .includes('name = "mivo-desktop"\nversion = "1.8.130"'));
+    .includes('name = "mivo-desktop"\nversion = "1.8.131"'));
   assert.ok(JSON.parse(read("package.json")).scripts.test
     .includes("tests/*.test.js"));
 });
@@ -215,7 +215,7 @@ test("history storage is slim and quota-safe", () => {
 
 test("wiring: hunt target, cache purge, dual numbering to Rust", () => {
   assert.ok(main.includes("const huntTargetOf = (item, episode)"));
-  assert.ok(main.includes("...huntTargetOf(item, episode)")); // v1.8.130 opts carry movie/anime too
+  assert.ok(main.includes("...huntTargetOf(item, episode)")); // v1.8.131 opts carry movie/anime too
   assert.ok(main.includes(
     "altEpisode: huntTargetOf(item, episode).altEpisodes[0] ?? null"));
   assert.ok(main.includes("item._partMap = partMap"));

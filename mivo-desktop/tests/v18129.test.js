@@ -1,4 +1,4 @@
-// v1.8.130 compressed commit waits (rule 3) without weakening
+// v1.8.131 compressed commit waits (rule 3) without weakening
 // clean-beats-dirty: clean still commits at 40ms, unknown grace
 // 900->550, dirty-only 2500->1800, probe cap 1500->1100.
 const test = require("node:test");
@@ -45,4 +45,16 @@ test("future work is honest not-yet-released, bare year is not", () => {
   assert.equal(ORCH.releaseState({ year: "2026" }, now).state, "unknown");
   assert.equal(ORCH.releaseState({ released: "2026-07-17" }, now).state,
     "released");
+});
+
+test("aged details prep drains behind stale inflight tail", () => {
+  assert.equal(ORCH.prepDrainDecision({ queuedAgeMs: 5000,
+    maxWaitMs: 4000, inflight: 2, cushion: false,
+    playing: false }), "aged");
+  assert.equal(ORCH.prepDrainDecision({ queuedAgeMs: 1000,
+    maxWaitMs: 4000, inflight: 2, cushion: false,
+    playing: false }), "blocked-inflight");
+  assert.equal(ORCH.prepDrainDecision({ queuedAgeMs: 5000,
+    maxWaitMs: 4000, inflight: 2, cushion: false,
+    playing: true, msSinceRebuffer: 1000 }), "blocked-inflight");
 });

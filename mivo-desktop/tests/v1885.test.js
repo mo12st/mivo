@@ -20,10 +20,10 @@ const LEVELS = [
   { height: 1080, bitrate: 1319000 },
 ];
 
-test("version is 1.8.130 everywhere", () => {
-  assert.equal(JSON.parse(read("package.json")).version, "1.8.130");
-  assert.match(read("src-tauri/Cargo.toml"), /^version = "1\.8\.130"$/m);
-  assert.match(read("src-tauri/tauri.conf.json"), /"version": "1\.8\.130"/);
+test("version is 1.8.131 everywhere", () => {
+  assert.equal(JSON.parse(read("package.json")).version, "1.8.131");
+  assert.match(read("src-tauri/Cargo.toml"), /^version = "1\.8\.131"$/m);
+  assert.match(read("src-tauri/tauri.conf.json"), /"version": "1\.8\.131"/);
 });
 
 test("seed never exceeds the measurement (346kbps log line)", () => {
@@ -61,10 +61,13 @@ test("aged prep never hunts against live playback or a running hunt", () => {
   // aged and nothing playing (browsing / paused / fail shell) -> drains
   assert.equal(O.prepDrainDecision(
     { ...base, inflight: 0, cushion: false, playing: false }), "aged");
-  // aged never starts a second hunt beside a running one
+  // v1.8.131: aged + not playing drains behind a stale tail
+  // (prepHitRate 0); aged + playing still never competes
   assert.equal(O.prepDrainDecision(
-    { ...base, inflight: 1, cushion: true, playing: false }),
-    "blocked-inflight");
+    { ...base, inflight: 1, cushion: true, playing: false }), "aged");
+  assert.equal(O.prepDrainDecision(
+    { ...base, inflight: 1, cushion: true, playing: true,
+      msSinceRebuffer: 1000 }), "blocked-inflight");
   // real cushion drains normally, young or aged
   assert.equal(O.prepDrainDecision(
     { maxWaitMs: 4000, queuedAgeMs: 100, inflight: 0,

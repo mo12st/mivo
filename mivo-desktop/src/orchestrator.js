@@ -3180,13 +3180,13 @@
     if (s.checking) return "discovery";
     return "no-candidate";
   }
-  // v1.8.130 unified audio-aware commit state: cleanliness and
+  // v1.8.131 unified audio-aware commit state: cleanliness and
   // dub-readiness used to be computed over DIFFERENT candidates
   // (any clean sub + any dirty dub read as "clean dub ready" and
   // committed at 40ms). One state, judged on the subset that
   // satisfies the audio preference.
 
-  // v1.8.130: a work whose release date is still in the future
+  // v1.8.131: a work whose release date is still in the future
   // (The Odyssey 2026 frame) must say so honestly instead of
   // hunting dead servers and reporting "could not play". A bare
   // current year with no date is NOT future evidence.
@@ -3222,9 +3222,9 @@
       huntElapsedMs = 0 } = {}) {
     if (!count) return false;
     if (dubCleanliness !== undefined) {
-      // Audio-aware path (v1.8.130): the dub subset decides.
+      // Audio-aware path (v1.8.131): the dub subset decides.
       if (dubCleanliness === "clean") return elapsedMs >= 40;
-      if (dubCleanliness === "unknown") return elapsedMs >= 550; // v1.8.130 compressed grace, late clean upgrade still swaps
+      if (dubCleanliness === "unknown") return elapsedMs >= 550; // v1.8.131 compressed grace, late clean upgrade still swaps
       if (dubCleanliness === "dirty") {
         // A dirty dub is never offered (rule 6); a clean original
         // already in hand beats waiting 2.5s for a clean dub.
@@ -3241,7 +3241,7 @@
     // clean one 300ms behind never got its chance — the deadline
     // clean-wait below was dead code on the cold path. One stated
     // trade-off now: clean commits at once; unknown gets a short
-    // 550ms grace for a clean arrival (v1.8.130: 900ms made
+    // 550ms grace for a clean arrival (v1.8.131: 900ms made
     // the 3s ceiling unreachable cold; late clean upgrade swaps
     // seamlessly); dirty-only waits up to 1.8s from the first stream (never past 6s of hunt), then
     // commits and the late clean-upgrade swaps seamlessly.
@@ -6115,6 +6115,11 @@
     const playing = !!s.playing;
     const aged = (Number(s.queuedAgeMs) || 0)
       >= (Number(s.maxWaitMs) > 0 ? Number(s.maxWaitMs) : 4000);
+    // v1.8.131: aged prep for the title on screen drains even
+    // behind a stale inflight tail when nothing is playing —
+    // prepHitRate was 0 in his log because details prep queued
+    // behind the previous title's hunt tail forever.
+    if (aged && !playing) return "aged";
     if (inflight > 0) return "blocked-inflight";
     if (cushion) return aged ? "aged" : "drain";
     if (aged && !playing) return "aged";
