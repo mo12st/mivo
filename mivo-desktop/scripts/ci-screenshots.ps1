@@ -158,5 +158,21 @@ ClickAt 30 60 "back"
 Start-Sleep -Seconds 3
 Shot "home-after-player-1024x720"
 
+# The app writes its own log (diag-home, diag-play, diag-download) under the
+# user profile, which nothing uploads by default. Copy whatever it wrote so
+# the artifact carries the app's own reason, not just the harness log.
+foreach ($root in @($env:APPDATA, $env:LOCALAPPDATA)) {
+  if (-not $root) { continue }
+  $dirs = Get-ChildItem $root -Directory -ErrorAction SilentlyContinue |
+    Where-Object { $_.Name -match "mivo" }
+  foreach ($d in $dirs) {
+    Get-ChildItem $d.FullName -Filter *.log -Recurse -ErrorAction SilentlyContinue |
+      ForEach-Object {
+        Copy-Item $_.FullName "$out/app-$($_.Name)" -Force
+        Log "copied app log $($_.FullName)"
+      }
+  }
+}
+
 Log "done alive=$(-not $p.HasExited)"
 Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue
