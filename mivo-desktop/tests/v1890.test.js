@@ -38,7 +38,7 @@ test("hunt counters: record, guards, diagnostics denominator", () => {
 
 test("hunt recording is wired outside the hunt-provider log condition", () => {
   const finish = main.indexOf("finishHunt();");
-  const logCond = main.indexOf("if (responded || found || anyLinks)");
+  const logCond = main.indexOf("const huntState =");
   assert.ok(finish > 0 && logCond > finish,
     "recordHunt runs before/outside the log condition");
   assert.match(main, /queried = true;/);
@@ -138,11 +138,11 @@ test("verified flags and Anime3rb exclusion untouched", () => {
   assert.ok(!main.includes('internalName: "Anim3rb"'));
 });
 
-test("version is 1.8.138 everywhere", () => {
-  assert.strictEqual(JSON.parse(read("package.json")).version, "1.8.138");
-  assert.ok(read("src-tauri/Cargo.toml").includes('version = "1.8.138"'));
+test("version is 1.8.139 everywhere", () => {
+  assert.strictEqual(JSON.parse(read("package.json")).version, "1.8.139");
+  assert.ok(read("src-tauri/Cargo.toml").includes('version = "1.8.139"'));
   assert.strictEqual(
-    JSON.parse(read("src-tauri/tauri.conf.json")).version, "1.8.138");
+    JSON.parse(read("src-tauri/tauri.conf.json")).version, "1.8.139");
   assert.ok(read("src-tauri/Cargo.lock").includes(
-    'name = "mivo-desktop"\nversion = "1.8.138"'));
+    'name = "mivo-desktop"\nversion = "1.8.139"'));
 });

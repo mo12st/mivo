@@ -1,4 +1,4 @@
-// v1.8.138: Control Center frame (Boy and the Heron) — switches
+// v1.8.139: Control Center frame (Boy and the Heron) — switches
 // stretched into full-width red bars clipped top-left. Cause:
 // .ctx button{width:100%} outranks .toggle{width:46px}, and the
 // bare fixed .ctx had no inset. Panel audit: prof-menu, pmenu,
@@ -10,8 +10,8 @@ const path = require("node:path");
 const read = (p) => fs.readFileSync(path.join(__dirname, "..", p), "utf8")
   .replace(/\r\n/g, "\n");
 const css = read("src/styles.css");
-test("version is 1.8.138", () => {
-  assert.equal(JSON.parse(read("package.json")).version, "1.8.138");
+test("version is 1.8.139", () => {
+  assert.equal(JSON.parse(read("package.json")).version, "1.8.139");
 });
 test("cc switches keep switch size inside ctx menus", () => {
   assert.ok(css.includes(

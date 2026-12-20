@@ -29,7 +29,10 @@ test("cards render the normal poster artwork at 2:3", () => {
 test("home/library/profile rails use normal posters, wider caps", () => {
   assert.ok(main.includes('add(t("contWatch"), hist, { noExpand: true })'));
   assert.ok(main.includes('Carousel(t("contWatch"), cont, { noExpand: true })'));
-  assert.ok(main.includes('Carousel(t("egyptianMovies"), egMovies, { all: "movies", cap: 10 })'));
+  // v1.8.139: Egyptian rails pass the same name+year+art contract
+  // and no-duplicate filter as every other Home rail (egM/egS).
+  assert.ok(main.includes('Carousel(t("egyptianMovies"), egM, { all: "movies", cap: 10 })'));
+  assert.ok(main.includes("const railCardOk ="));
   assert.ok(main.includes("shown.slice(0, 10)"));
   // Hero stays a backdrop (16:9 surface, not a card).
   assert.ok(main.includes("art(i, true, k === spIdx"));

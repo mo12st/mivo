@@ -20,7 +20,14 @@ window.__mivoBootError = function (msg) {
     }
   } catch (e) { /* overlay is best-effort */ }
   try {
-    window.__TAURI__?.core?.invoke?.("app_log", { level: "error", message: String(msg) });
+    var text = String(msg || "empty-event");
+    var host = (text.match(/https?:\/\/[^\s"')]+/i) || ["-"])[0].replace(/[?#].*$/, "");
+    var status = (text.match(/\b(?:HTTP|status)[= :"]+([1-5][0-9]{2})\b/i) || [])[1] || "-";
+    window.__TAURI__?.core?.invoke?.("app_log", { level: "error",
+      message: "boot-error message=" + JSON.stringify(text.slice(0,240))
+        + " provider=- host=" + host + " status=" + status
+        + " code=" + (status === "-" ? "-" : "http-" + status)
+        + " reason=boot-error work=- ep=- ms=-" });
   } catch (e) { /* logging is best-effort */ }
 };
 window.addEventListener("error", function (e) {

@@ -192,8 +192,12 @@ test("hover type is sized for the screen, not blown up by the transform", () => 
 test("the card's caption lives inside the card", () => {
   // #49 left one closing div too many after the media box, so every
   // card's caption became a sibling flex item of the card in the row.
-  assert.match(main, /\$\{progressBar\(prog\)\}\n    <div class="cap">/);
-  assert.doesNotMatch(main, /\$\{progressBar\(prog\)\}<\/div>\n    <div class="cap">/);
+  // v1.8.139: the progress bar moved INSIDE .poster (it used to sit
+  // under the caption as a stray white dot/line); exactly one
+  // closing div — the poster's — stands between it and the caption,
+  // which stays a child of the card.
+  assert.match(main, /\$\{progressBar\(prog\)\}<\/div>\n    <div class="cap">/);
+  assert.doesNotMatch(main, /\$\{progressBar\(prog\)\}<\/div><\/div>\n    <div class="cap">/);
 });
 
 test("an embed that loads but cannot play leaves the poster alone", () => {

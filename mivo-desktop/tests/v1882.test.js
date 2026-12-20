@@ -35,7 +35,7 @@ test("a missing stage does not invent a gap", () => {
 test("each provider's time is split into search and page", () => {
   const i = main.indexOf("logEvent(`hunt-provider provider=");
   assert.ok(i > 0, "no per-provider hunt line");
-  const fn = main.slice(i - 200, i + 600);
+  const fn = main.slice(i - 200, i + 1200);
   assert.ok(fn.includes("searchMs=${searchMs}"), fn);
   assert.ok(fn.includes("linksMs=${linksMs}"), fn);
   assert.ok(fn.includes("pages=${pagesFetched}"), fn);

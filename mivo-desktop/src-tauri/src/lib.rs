@@ -3594,6 +3594,18 @@ async fn load_extractor(url: &str, internal: &str,
         // gate APIs) before the server is dropped.
         let _ = spec.requires_referer;
     }
+    // Playfix: a registered extractor that requires a referer
+    // (Vidrift) was fetched with none when extract_stream built
+    // the embed itself; the embed page is its own referer.
+    let own_referer;
+    let referer = match referer {
+        Some(r) => Some(r),
+        None if extractor_for(url).map(|s| s.requires_referer).unwrap_or(false) => {
+            own_referer = url.to_string();
+            Some(own_referer.as_str())
+        }
+        None => None,
+    };
     let mut visited = std::collections::HashSet::new();
     tag(resolve_embed(url, internal, referer, 0, &mut visited).await
         .into_iter().filter(|s| s.kind == "direct").collect())
@@ -7577,7 +7589,22 @@ async fn export_brand_evidence(app: tauri::AppHandle, dest: String,
 #[tauri::command]
 async fn app_log(level: String, message: String) {
     let level: String = level.chars().take(16).collect();
-    let message: String = message.chars().take(4000).collect();
+    let mut message: String = message.chars().take(4000).collect();
+    // Strip URL query/fragment: signed params never reach crash.log.
+    while let Some(q) = message.find('?') {
+        let end = message[q..].find(|c: char| c.is_whitespace() || c == '"' || c == ')')
+            .map(|i| q + i).unwrap_or(message.len());
+        message.replace_range(q..end, "");
+    }
+    if message.trim().is_empty() {
+        message = "empty-event message=\"empty-event\" provider=- host=- status=- code=- reason=empty-message work=- ep=- ms=-".into();
+    } else {
+        for field in ["message=", "provider=", "host=", "status=", "code=", "reason=", "work=", "ep=", "ms="] {
+            if !message.contains(field) {
+                message.push_str(&format!(" {field}-"));
+            }
+        }
+    }
     log_line(&format!("js:{level}"), &message);
 }
 

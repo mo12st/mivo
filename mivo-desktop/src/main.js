@@ -63,7 +63,8 @@ const bootTimeout = (promise, ms, label) => Promise.race([promise,
 // phase is now timed into crash.log (level "phase"), heavy phases
 // yield to the main thread between chunks, and localStorage values
 // are parsed once and cached (see store()).
-const phaseLog = (msg) => { try { invoke?.("app_log", { level: "phase", message: msg }); } catch { /* best-effort */ } };
+const appLog = (level, msg, fields) => { try { invoke?.("app_log", { level, message: ORCH?.formatLogLine ? ORCH.formatLogLine(msg, fields) : String(msg || "empty-event") }); } catch { /* best-effort */ } };
+const phaseLog = (msg, fields) => appLog("phase", msg, fields);
 const phase = (name, fn) => {
   const t0 = performance.now();
   try { return fn(); }
@@ -265,6 +266,17 @@ async function catalogHome(onRail) {
 function anilistItem(m) {
   const title = m?.title?.english || m?.title?.romaji;
   if (!m?.id || !title) return null;
+  // Manga/novel entries and anthology segments are not standalone
+  // anime (Sisters / Imouto no Ane is a manga segment of Fujimoto
+  // Tatsuki 17-26; it invented a page with a manga poster and a
+  // same-title Turkish backdrop). A segment with a PARENT anime
+  // relation belongs to that parent work only — the parent enters
+  // the catalog through its own entry, never via the segment.
+  if (m.type && m.type !== "ANIME") return null;
+  if (["MANGA", "NOVEL", "ONE_SHOT"].includes(m.format)) return null;
+  const parentEdge = (m.relations?.edges || [])
+    .find((e) => e?.relationType === "PARENT" && e?.node?.type === "ANIME");
+  if (parentEdge) return null;
   const isMovie = m.format === "MOVIE";
   const nextEp = m.nextAiringEpisode?.episode || null;
   const epCount = m.episodes || (nextEp > 1 ? nextEp - 1
@@ -336,7 +348,7 @@ async function anilistRaw(gql, variables, label) {
   } catch (e) { phaseLog("fetch anilist " + label + " failed " + (e?.name || e)); return null; }
   finally { clearTimeout(timer); }
 }
-const ANILIST_FIELDS = "id idMal isAdult title { romaji english native } coverImage { extraLarge large } bannerImage season seasonYear averageScore popularity episodes duration format description(asHtml: false) genres tags { name rank } studios(isMain: true) { nodes { name } } source startDate { year month day } trending favourites meanScore status nextAiringEpisode { episode airingAt } trailer { id site }";
+const ANILIST_FIELDS = "id idMal type isAdult title { romaji english native } coverImage { extraLarge large } bannerImage season seasonYear averageScore popularity episodes duration format description(asHtml: false) genres tags { name rank } studios(isMain: true) { nodes { name } } source startDate { year month day } trending favourites meanScore status nextAiringEpisode { episode airingAt } trailer { id site } relations { edges { relationType node { id type } } }";
 async function anilistSearchJS(q) {
   const media = await anilistFetch(
     `query ($s: String) { Page(perPage: 12) { media(search: $s, type: ANIME${contentFilterOn() ? ", isAdult: false" : ""}, sort: SEARCH_MATCH) { ${ANILIST_FIELDS} } } }`,
@@ -584,8 +596,9 @@ const saveSettings = () => {
 };
 // Diagnostics ring buffer (Advanced -> Copy log). Local only.
 const mivoLog = [];
-function logEvent(msg) {
-  mivoLog.push(`${new Date().toISOString()} ${String(msg).slice(0, 300)}`);
+function logEvent(msg, fields) {
+  const line = ORCH?.formatLogLine ? ORCH.formatLogLine(msg, fields) : String(msg || "empty-event");
+  mivoLog.push(`${new Date().toISOString()} ${line.slice(0, 600)}`);
   if (mivoLog.length > 600) mivoLog.splice(0, mivoLog.length - 600);
 }
 // Render breadcrumbs in crash.log: on the Core 2 Duo the process died
@@ -597,7 +610,7 @@ function logEvent(msg) {
 const diagWork = (item, ep) => `work=${item?.id || "?"}`
   + ` title=${JSON.stringify(String(item?.title || "?").slice(0, 60))}`
   + (ep ? ` ep=S${ep.season}E${ep.episode}` : "");
-const renderLog = (msg) => { try { invoke?.("app_log", { level: "render", message: msg }); } catch { /* best-effort */ } };
+const renderLog = (msg, fields) => appLog("render", msg, fields);
 // Full stack traces to crash.log (v1.6.5): the recurring
 // "Assignment to constant variable" arrived message-only, so the
 // throwing line was unfindable. formatErrorDiagnostic strips URL
@@ -616,8 +629,7 @@ const errorDiagnostic = (kind, err) => {
       .find((f) => /main\.js|orchestrator\.js/.test(f));
     if (frame) logEvent(`${kind}-at ${frame.slice(0, 160)}`);
   } catch { /* diagnostics never throw */ }
-  try { invoke?.("app_log", { level: "error", message: line }); }
-  catch { /* best-effort */ }
+  appLog("error", line, { error: err, reason: kind });
 };
 window.addEventListener("error", (e) =>
   errorDiagnostic("error", e.error || e.message || e.type));
@@ -1652,6 +1664,16 @@ async function tmdbIdFor(item) {
     try { localStorage.setItem("mivo-tmdb-ids", JSON.stringify(next)); } catch { /* quota */ }
     return tmdb || null;
   };
+  // Playfix: Cinemeta meta carries moviedb_id directly and
+  // answers fast; Wikidata SPARQL (429s + retries) was gating
+  // the proven Vidrift family behind seconds of lookup.
+  try {
+    const kind = item.media_type === "series" ? "series" : "movie";
+    const d = await withTimeout(malFetchJson(
+      `${CINEMETA}/meta/${kind}/${imdb}.json`), 6000);
+    const tmdb = String(d?.meta?.moviedb_id || "");
+    if (/^\d+$/.test(tmdb)) return remember(tmdb);
+  } catch { /* Wikidata below */ }
   // Both TMDB properties: media_type is sometimes missing or
   // mislabelled (animation film vs series), and the single-prop
   // query then answered empty for a title that does resolve.
@@ -1670,16 +1692,6 @@ async function tmdbIdFor(item) {
       break; // answered, no TMDB id there: try Cinemeta below
     } catch { await new Promise((r) => setTimeout(r, 700 * (attempt + 1))); }
   }
-  // v1.8.119 fallback resolver: Cinemeta meta moviedb_id.
-  // Harness 2026-12-20: Wikidata resolved 396/399; the other 3
-  // (newer titles) all carry moviedb_id in Cinemeta meta.
-  try {
-    const kind = item.media_type === "series" ? "series" : "movie";
-    const d = await withTimeout(malFetchJson(
-      `${CINEMETA}/meta/${kind}/${imdb}.json`), 6000);
-    const tmdb = String(d?.meta?.moviedb_id || "");
-    if (/^\d+$/.test(tmdb)) return remember(tmdb);
-  } catch { /* fall through to negative cache */ }
   return remember(null);
 }
 // Extracted streams sit behind CDN Referer/CORS checks: play them
@@ -1989,12 +2001,11 @@ function renderTop() {
         end: oldInp.selectionEnd } : null;
   $("#top").innerHTML = `
     <div class="brand" aria-label="Mivo"><img class="brand-gem" src="logo-${accentKey()}.png" alt=""><span class="wordmark">MIVO</span></div>
-    <button class="ib" data-a="back" aria-label="${t("back")}" title="${t("back")}" ${navStack.length || view !== "home" ? "" : "disabled"}><span class="flip">${ic("chevL")}</span></button>
+    ${navStack.length || view !== "home" ? `<button class="ib" data-a="back" aria-label="${t("back")}" title="${t("back")}"><span class="flip">${ic("chevL")}</span></button>` : ""}
     <div class="sp" style="flex:1"></div>
     <div class="sbar">${ic("search")}<input id="tsearch" value="${esc(CATALOG_VIEWS.includes(view) ? D.q : "")}" placeholder="${esc(t("searchPh"))}" autocomplete="off" aria-label="${t("discover")}"><kbd>Ctrl K</kbd>
       <div class="suggest" id="tsuggest" hidden></div></div>
-    <button class="ib" data-a="keys" aria-label="${t("shortcuts")}">${ic("keys")}</button>
-    <button class="ib" data-a="cc" aria-label="${t("controlCenter")}" title="${t("controlCenter")}" aria-haspopup="menu" aria-expanded="${ccOpen}">${ic("gauge")}</button>
+    <button class="ib top-cc" data-a="cc" aria-label="${t("controlCenter")}" title="${t("controlCenter")}" aria-haspopup="menu" aria-expanded="${ccOpen}">${ic("gauge")}</button>
     <div class="ctx cc-menu" id="cc-menu" role="menu" aria-label="${t("controlCenter")}" ${ccOpen ? "" : "hidden"}>
       <div class="prof-menu-head"><b>${t("controlCenter")}</b></div><hr>
       ${[["uiSounds","uiSounds"],["spotlightRotate","spotlightRotate"],
@@ -2193,9 +2204,11 @@ window.imgFallback = (el) => {
     return;
   }
   if (el.classList.contains("banner-small")) startBannerBig(el);
-  if (el.classList.contains("dlogo"))
-    (el.closest(".slide,.dinfo") || document)
-      .querySelector(".logo-fallback")?.removeAttribute("hidden");
+  if (el.classList.contains("dlogo")) {
+    const fb = (el.closest(".slide,.dinfo") || document)
+      .querySelector(".logo-fallback");
+    if (fb) { fb.removeAttribute("hidden"); fb.style.display = ""; }
+  }
   el.remove();
 };
 // Instant artwork (v0.7.9): posters render with a real src,
@@ -2244,9 +2257,13 @@ document.addEventListener("load", (e) => {
   if (!el || el.tagName !== "IMG") return;
   if (el.classList.contains("dlogo")) {
     el.classList.add("ok");
-    const fb = el.closest(".dtitle")?.querySelector(".logo-fallback")
-      || el.previousElementSibling;
-    if (fb?.classList?.contains("logo-fallback")) fb.style.display = "none";
+    // Details puts the text title before the logo, the hero after
+    // it — checking only the previous sibling left BOTH visible on
+    // Home (logo + text title = the duplicated-title defect).
+    const fb = el.closest(".dtitle,.slide")?.querySelector(".logo-fallback")
+      || [el.previousElementSibling, el.nextElementSibling]
+        .find((s) => s?.classList?.contains("logo-fallback"));
+    if (fb) fb.style.display = "none";
     rememberArt(el.currentSrc || el.src);
   } else if (el.classList.contains("deferred-art")) window.artOk(el);
 }, true);
@@ -2297,6 +2314,7 @@ const artImg = (i, backdrop, cls = "", priority = false, low = false, eager = fa
 // priority during idle time so visible posters always win bandwidth.
 const artPrefetching = new Set();
 function prefetchPosters(items, limit = 60) {
+  if (liteMode()) return; // background poster warming starves visible art in lite
   const urls = [];
   for (const i of filterContent(items)) {
     if (urls.length >= limit) break;
@@ -2342,7 +2360,7 @@ function scheduleArtwork(root = document) {
           if (el.fetchPriority === "low") el.fetchPriority = "auto";
         }
       }
-    }, { rootMargin: "900px 400px" });
+    }, { rootMargin: liteMode() ? "300px 200px" : "900px 400px" });
   }
   imgs.forEach((el) => {
     if (el.complete && el.naturalWidth) { window.artOk(el); return; }
@@ -2592,7 +2610,9 @@ function hoverCaption(i) {
     ? `<p>${esc(overview)}</p>` : ""}</div>`;
 }
 function card(i, matchPct, o = {}) {
-  if (!allowedContent(i)) return "";
+  // An untitled card is a clipped empty box, never a work: drop it
+  // at the one place every card family is built.
+  if (!allowedContent(i) || !String(i?.title || "").trim()) return "";
   // Only a real matchFor score (52..99) may show; anything else
   // (e.g. an array index leaking in via .map(card)) is hidden.
   if (!(matchPct >= 45 && matchPct <= 99)) matchPct = 0;
@@ -2609,7 +2629,7 @@ function card(i, matchPct, o = {}) {
   // v1.7.4 wide backdrop cards: wants the normal posters).
   return `<div class="mc${o.rank ? " ranked" : ""}${o.inRail ? " hv" : ""}" tabindex="0" role="button" aria-label="${esc(["ar","eg"].includes(settings.lang) && i.ar_title ? i.ar_title : i.title)}" data-a="open" data-id="${esc(i.id)}" data-type="${esc(i.media_type)}"${seAttr}>
     ${o.rank ? `<span class="rank-num" aria-hidden="true">${o.rank}</span>` : ""}
-    <div class="poster"><div class="media">${art(i)}</div>${matchPct ? `<span class="match-bdg">${t("matchPct")(matchPct)}</span>` : ""}${inWatched(i.id) ? `<span class="watched-bdg">${ic("eye")}${t("watchedList")}</span>` : ""}<div class="po"><div class="cbtns"><button class="cbtn" data-a="open" data-id="${esc(i.id)}" data-type="${esc(i.media_type)}"${seAttr} aria-label="${t("moreDetails")}" title="${t("moreDetails")}">${ic("chevD")}</button><button class="cbtn${inList(i.id) ? " on" : ""}" data-a="wl" data-id="${esc(i.id)}" aria-pressed="${inList(i.id)}" aria-label="${inList(i.id) ? t("inLib") : t("addLib")}" title="${inList(i.id) ? t("inLib") : t("addLib")}">${ic(inList(i.id) ? "check" : "plus")}</button><button class="cbtn play" data-a="watch" data-id="${esc(i.id)}"${seAttr} aria-label="${t("watchNow")}" title="${t("watchNow")}">${ic("play")}</button></div></div></div>${progressBar(prog)}
+    <div class="poster"><div class="media">${art(i)}</div>${matchPct ? `<span class="match-bdg">${t("matchPct")(matchPct)}</span>` : ""}${inWatched(i.id) ? `<span class="watched-bdg">${ic("eye")}${t("watchedList")}</span>` : ""}<div class="po"><div class="cbtns"><button class="cbtn" data-a="open" data-id="${esc(i.id)}" data-type="${esc(i.media_type)}"${seAttr} aria-label="${t("moreDetails")}" title="${t("moreDetails")}">${ic("chevD")}</button><button class="cbtn${inList(i.id) ? " on" : ""}" data-a="wl" data-id="${esc(i.id)}" aria-pressed="${inList(i.id)}" aria-label="${inList(i.id) ? t("inLib") : t("addLib")}" title="${inList(i.id) ? t("inLib") : t("addLib")}">${ic(inList(i.id) ? "check" : "plus")}</button><button class="cbtn play" data-a="watch" data-id="${esc(i.id)}"${seAttr} aria-label="${t("watchNow")}" title="${t("watchNow")}">${ic("play")}</button></div></div>${progressBar(prog)}</div>
     <div class="cap"><b title="${esc(["ar","eg"].includes(settings.lang) && i.ar_title ? i.ar_title : i.title)}">${esc(["ar","eg"].includes(settings.lang) && i.ar_title ? i.ar_title : i.title)}</b>${se ? `<small class="seq-line">${esc(se.relationKind === "sequel" && se.sequelOfSeason ? t("sequelToSeason")(se.sequelOfSeason) : t("originalSeason"))}</small>` : ""}<span>${prog
       ? `${t("resume")}${prog.label ? " · " + esc(prog.label) : ""} · ${fmtTime(prog.pos)}${prog.dur ? " · " + t("timeLeft")(fmtTime(Math.max(0, prog.dur - prog.pos))) : ""}`
       : se ? [i.year, t("season")(se.season), se.count ? t("episodesCount")(se.count) : ""].filter(Boolean).map(esc).join(" · ")
@@ -2674,12 +2694,24 @@ const syncTopBar = () => {
 document.addEventListener("scroll", (e) => {
   if (e.target?.id === "view") syncTopBar();
 }, { capture: true, passive: true });
+// One rail-card contract, shared by Carousel and Home's rail
+// budget so filtered rows never consume a slot or block a later rail.
+const railCardOk = (i) => !!String(i?.title || "").trim()
+  && yearNum(i) > 0
+  && !!(i.poster_url || i.poster_alt_url || i.backdrop_url
+    || (!i._seasonEntry && /tt\d+/.test(String(i.id || ""))));
 function Carousel(title, items, o = {}) {
   items = uniqItems(filterContent(o.showHidden ? items : hideNotInt(items)));
   // Derived part-entries (named season with its own identity) are
   // added beside the parent; Continue Watching opts out (it points
   // at one specific episode, not at a part entry).
   if (!o.noExpand) items = catalogEntries(items);
+  // Every rail card carries a name, a year and real artwork of its
+  // own. Untitled/year-less/art-less rows (merged history/catalogue
+  // leftovers) rendered as empty Top-rated posters and clipped
+  // untitled cards; a derived season entry must bring its OWN
+  // poster, never borrow the parent's through the tt id.
+  items = items.filter(railCardOk);
   items = items.slice(0, o.cap || 8); // ultra-light cap
   if (!items.length) return "";
   // Netflix-style row: heading with an explore link that reveals on
@@ -3397,7 +3429,12 @@ function vHome() {
   // art() walks backdrop -> poster -> logo -> constructed metahub
   // URLs and finally the designed placeholder. Only the visible
   // slide loads eager/high; hidden slides are lazy/low (Core 2 Duo).
-  const heroPool = hideNotInt(filterContent(allItems).filter((i) => i.overview));
+  // A hero slide needs its own title, description and artwork —
+  // an overview-only row rendered as an empty plate with the
+  // description pushed out by the placeholder title.
+  const heroPool = hideNotInt(filterContent(allItems).filter((i) =>
+    i.overview && String(i.title || "").trim()
+    && (i.backdrop_url || i.poster_url || i.poster_alt_url)));
   // Deterministic editorial ranking (artwork, metadata, rating,
   // recognition, freshness, taste) with genre/type diversity —
   // never just the first five rows the catalog happened to return.
@@ -3419,7 +3456,7 @@ function vHome() {
   // image-only): logo artwork or big title, meta, overview and big
   // Watch / Details / Library buttons. Clicking the image itself
   // still opens details; dots switch slides.
-  const html = spot.length ? `<section class="spot spot-hero" id="spot" aria-roledescription="carousel">${spot.map((i, k) => `<div class="slide${k === spIdx ? " on" : ""}" aria-hidden="${k !== spIdx}"><button class="spot-img" data-a="open" data-id="${esc(i.id)}" data-type="${esc(i.media_type)}" aria-label="${esc(i.title)}" tabindex="${k === spIdx ? 0 : -1}">${art(i, true, k === spIdx, k !== spIdx)}</button><div class="shade"></div><div class="sc"><div class="tagrow"><span class="tag">${t("featured")}</span><span class="kind-tag">${kindLabel(i)}</span></div>${titleLogoHtml(i, k === spIdx)}${meta(i)}${i.overview ? `<p dir="auto">${esc(i.overview)}</p>` : ""}<div class="acts"><button class="btn p lg" data-a="watch" data-id="${esc(i.id)}">${ic("play")}${t("watchNow")}</button><button class="btn s lg" data-a="open" data-id="${esc(i.id)}" data-type="${esc(i.media_type)}">${ic("info")}${t("moreDetails")}</button><button class="btn s lg icon-only ${inList(i.id) ? "on" : ""}" data-a="wl" data-id="${esc(i.id)}" aria-pressed="${inList(i.id)}" aria-label="${inList(i.id) ? t("inLib") : t("addLib")}" title="${inList(i.id) ? t("inLib") : t("addLib")}">${ic(inList(i.id) ? "check" : "plus")}</button></div></div></div>`).join("")}${spot.length > 1 ? `<div class="spot-count" aria-hidden="true"><b>${String(spIdx + 1).padStart(2, "0")}</b><i></i><span>${String(spot.length).padStart(2, "0")}</span></div><div class="spot-thumbs">${spot.map((i, k) => `<button data-a="spot" data-i="${k}" class="spot-thumb${k === spIdx ? " on" : ""}" aria-label="${esc(i.title)}"${k === spIdx ? ' aria-current="true"' : ""}><span class="spot-thumb-art">${art(i, true, false, true)}</span><span class="spot-thumb-t">${esc(["ar","eg"].includes(settings.lang) && i.ar_title ? i.ar_title : i.title)}</span><span class="spot-thumb-bar"><i></i></span></button>`).join("")}</div>` : ""}</section>` : "";
+  const html = spot.length ? `<section class="spot spot-hero" id="spot" aria-roledescription="carousel">${spot.map((i, k) => `<div class="slide${k === spIdx ? " on" : ""}" aria-hidden="${k !== spIdx}"><button class="spot-img" data-a="open" data-id="${esc(i.id)}" data-type="${esc(i.media_type)}" aria-label="${esc(i.title)}" tabindex="${k === spIdx ? 0 : -1}">${art(i, true, k === spIdx, k !== spIdx)}</button><div class="shade"></div><div class="sc"><div class="tagrow"><span class="tag">${t("featured")}</span><span class="kind-tag">${kindLabel(i)}</span></div>${titleLogoHtml(i, k === spIdx)}${meta(i)}${i.overview ? `<p dir="auto">${esc(i.overview)}</p>` : ""}<div class="acts"><button class="btn p lg" data-a="watch" data-id="${esc(i.id)}">${ic("play")}${t("watchNow")}</button><button class="btn s lg" data-a="open" data-id="${esc(i.id)}" data-type="${esc(i.media_type)}">${ic("info")}${t("moreDetails")}</button><button class="btn s lg icon-only ${inList(i.id) ? "on" : ""}" data-a="wl" data-id="${esc(i.id)}" aria-pressed="${inList(i.id)}" aria-label="${inList(i.id) ? t("inLib") : t("addLib")}" title="${inList(i.id) ? t("inLib") : t("addLib")}">${ic(inList(i.id) ? "check" : "plus")}</button></div></div></div>`).join("")}${spot.length > 1 ? `<div class="spot-thumbs">${spot.map((i, k) => `<button data-a="spot" data-i="${k}" class="spot-thumb${k === spIdx ? " on" : ""}" aria-label="${esc(i.title)}"${k === spIdx ? ' aria-current="true"' : ""}><span class="spot-thumb-t" aria-hidden="true">${String(k + 1).padStart(2, "0")}</span><span class="spot-thumb-bar"><i></i></span></button>`).join("")}</div>` : ""}</section>` : "";
   // Personalized rows (affinity/picks/because/wrapped) are NOT built
   // in first paint: v0.6.0 defers them to idle time, chunked with
   // yields, into #home-personal. They were the heaviest synchronous
@@ -3437,7 +3474,8 @@ function vHome() {
   const maxRails = 8;
   const railSeen = new Set();
   const add = (title, items, opts = {}) => {
-    const fresh = (items || []).filter((i) => !railSeen.has(normHistId(i.id)));
+    const fresh = (items || []).filter((i) =>
+      railCardOk(i) && !railSeen.has(normHistId(i.id)));
     if (railCount >= maxRails || budget <= 0 || !fresh.length) return "";
     const cap = Math.min(opts.cap || 8, budget);
     const out = Carousel(title, fresh, { ...opts, cap });
@@ -3445,7 +3483,12 @@ function vHome() {
     if (out) { railCount++; budget -= cap; }
     return out;
   };
-  const body = add(t("contWatch"), hist, { noExpand: true })
+  const contRail = add(t("contWatch"), hist, { noExpand: true });
+  // One title per screen: the hero works do not repeat in the
+  // discovery rails below (Continue Watching above may still
+  // resume one — that is a different job, not a duplicate).
+  spotSeen.forEach((id) => railSeen.add(id));
+  const body = contRail
     + (hasSignals ? `<div id="home-personal"></div>` : "")
     + `<div id="home-season"></div>`
     + `<div id="home-trending-anime"></div>`
@@ -3459,8 +3502,15 @@ function vHome() {
   const egMovies = filterContent(egyptianItems("movie")),
     egSeries = filterContent(egyptianItems("series"));
   mergeItems([...egMovies, ...egSeries]);
-  const egyptRails = Carousel(t("egyptianMovies"), egMovies, { all: "movies", cap: 10 })
-    + Carousel(t("egyptianSeries"), egSeries, { all: "tv", cap: 10 });
+  // Egyptian rails sit outside the core rail cap (both must show)
+  // but inside the same no-duplicate / name+year+art contract.
+  const egFresh = (items) => items.filter((i) =>
+    railCardOk(i) && !railSeen.has(normHistId(i.id)));
+  const egM = egFresh(egMovies), egS = egFresh(egSeries);
+  [...egM.slice(0, 10), ...egS.slice(0, 10)]
+    .forEach((i) => railSeen.add(normHistId(i.id)));
+  const egyptRails = Carousel(t("egyptianMovies"), egM, { all: "movies", cap: 10 })
+    + Carousel(t("egyptianSeries"), egS, { all: "tv", cap: 10 });
   const lazy = LAZY_RAILS.slice(0, 6).map((r) => `<section class="rail lazy-rail" data-title="${esc(r.title)}" data-type="${r.type}" data-genre="${esc(r.genre)}">
         <div class="rh"><h2>${esc(railTitle(r.title))}</h2></div></section>`).join("");
   phaseLog(`home core build ${Math.round(performance.now() - t0)}ms rails=${railCount} personal=${hasSignals ? "deferred" : "none"}`);
@@ -3596,7 +3646,7 @@ function setupLazyRails() {
         })
         .catch(() => el.remove());
     }
-  }, { root: $("#view"), rootMargin: "700px" });
+  }, { root: $("#view"), rootMargin: liteMode() ? "200px" : "700px" });
   lazyRailsIO = io;
   els.forEach((el) => io.observe(el));
 }
@@ -5977,7 +6027,7 @@ async function learnSeasonsFor(items, cap = 16) {
       } catch { /* stays one entry */ }
     }
   };
-  await Promise.all(Array.from({ length: Math.min(4, want.length) }, worker));
+  await Promise.all(Array.from({ length: Math.min(liteMode() ? 1 : 4, want.length) }, worker));
   return learned;
 }
 // Open a season entry straight on its own season page. Details are
@@ -8750,7 +8800,8 @@ async function googleSync(manual = false) {
       hash: ORCH?.libraryHash ? ORCH.libraryHash(payload) : "" });
     logEvent(`google-sync ok merged=${merged}`);
     if (manual) toast(t("syncedOk"), "check");
-    if (merged && (view === "library" || view === "profile" || view === "home")) render();
+    if (merged && view === "home") queueBackgroundHomeRepaint("drive-merge");
+    else if (merged && (view === "library" || view === "profile")) render();
     return true;
   } catch (e) {
     const msg = String(e || "");
@@ -10988,7 +11039,10 @@ let viewportObserver = null, viewportDwell = null;
 function scheduleViewportPrefetch(root) {
   viewportObserver?.disconnect();
   clearTimeout(viewportDwell);
-  if (!root || !settings.prefetchSources
+  // Lite: no speculative viewport hunt on 2 cores. Intent
+  // (hover/focus Play) and Details readiness hunts are separate
+  // paths and stay on, so anime speed/dubs are unaffected.
+  if (!root || liteMode() || !settings.prefetchSources
       || !["home", "discover", "movies", "tv", "anime", "animation", "library"].includes(view)
       || !("IntersectionObserver" in window)) return;
   const visible = new Map();
@@ -11873,6 +11927,9 @@ function startReadiness(item, episode) {
 
 async function collectCandidatesInner(item, episode, run, opts = {}) {
   activeCandidateRuns.set(run.key, run);
+  // Playfix: resolve TMDB id in parallel with provider search so
+  // the Vidrift embed job never waits on the lookup serially.
+  const tmdbWarm = tmdbIdFor(item).catch(() => null);
   const out = [];
   // Event-driven first stream: every found candidate wakes the
   // race below immediately instead of waiting for the next poll
@@ -12253,7 +12310,7 @@ async function collectCandidatesInner(item, episode, run, opts = {}) {
       const provT0 = Date.now();
       let searchMs = -1, linksMs = -1, pagesFetched = 0;
       let found = 0, responded = false, dubFound = false, anyLinks = false, matched = false;
-      let queried = false, huntRecorded = false;
+      let queried = false, huntRecorded = false, failReason = "", lastHuntError = null, lastHuntUrl = null;
       // Record the hunt outcome exactly once, whatever path the
       // job ends on (settle, invoke reject, abandon). Outside the
       // hunt-provider log condition below: a provider that never
@@ -12319,9 +12376,11 @@ async function collectCandidatesInner(item, episode, run, opts = {}) {
             { provider: prov.internalName, url: pick.r.url,
               season: huntTargetOf(item, episode).season,
               episode: episode?.episode ?? null,
-              altEpisode: huntTargetOf(item, episode).altEpisodes[0] ?? null }),
+              altEpisode: huntTargetOf(item, episode).altEpisodes[0] ?? null })
+            .catch((e) => { failReason = failReason || String(e?.message || e).slice(0, 80); throw e; }),
             Math.min(6000, Math.max(3500, settings.sourceTimeoutSec * 1500)), // v1.8.132 zero-link pages ate 10s of weak line
-            useLinks); } catch { /* failed */ }
+            useLinks); } catch (e) { lastHuntError = e; lastHuntUrl = pick.r.url;
+              failReason = failReason || String(e?.message || e).slice(0, 80); }
           pagesFetched++;
           // v1.8.88: linksMs is when the first page answered, even
           // with no extractable links - his log read linksMs=-1
@@ -12346,10 +12405,14 @@ async function collectCandidatesInner(item, episode, run, opts = {}) {
       const runQuery = async (q) => {
         if (run.abandoned || seenPages.size >= 5) return;
         queried = true;
-        const results = await withLateAnswer(
-          invoke("provider_search", { provider: prov.internalName, query: q }),
+        let results = null;
+        try { results = await withLateAnswer(
+          invoke("provider_search", { provider: prov.internalName, query: q })
+            .catch((e) => { failReason = failReason || String(e?.message || e).slice(0, 80); throw e; }),
           searchBudget(),
           (late) => { if (Date.now() - run.startedAt < 30000) useResults(late); });
+        } catch (e) { lastHuntError = e;
+          failReason = failReason || String(e?.message || e).slice(0, 80); }
         if (searchMs < 0) {
           searchMs = Date.now() - provT0;
           run.timing?.mark("firstSearch");
@@ -12393,13 +12456,18 @@ async function collectCandidatesInner(item, episode, run, opts = {}) {
       // the player page. This splits a provider into searchMs
       // (provider_search) and linksMs (provider_links = page + extract).
       finishHunt();
-      if (responded || found || anyLinks)
-        logEvent(`hunt-provider provider=${prov.internalName}`
-          + ` searchMs=${searchMs} linksMs=${linksMs}`
-          + ` pages=${pagesFetched} streams=${found}`
-          + ` dub=${dubFound ? 1 : 0}`
-          + ` state=${found ? "found" : matched ? "no-links"
-              : responded ? "no-results" : "failed"}`);
+      const huntState = found ? "found" : matched ? "no-links"
+        : responded ? "no-results" : "failed";
+      logEvent(`hunt-provider provider=${prov.internalName}`
+        + ` searchMs=${searchMs} linksMs=${linksMs}`
+        + ` pages=${pagesFetched} streams=${found}`
+        + ` dub=${dubFound ? 1 : 0} state=${huntState}`
+        + (failReason ? ` reason=${JSON.stringify(failReason)}` : ""),
+        { provider: prov.internalName, url: lastHuntUrl, error: lastHuntError,
+          reason: failReason ? failReason.replace(/\s+/g, "-")
+            : huntState === "found" ? "-" : huntState,
+          work: item?.id, ep: episode ? `S${episode.season}E${episode.episode}` : "-",
+          ms: Date.now() - provT0 });
       setStatus(`cur:${prov.internalName}`, prov.name,
         found ? "found" : matched ? "no-links"
           : responded ? "no-results" : "failed", { count: found });
@@ -12410,7 +12478,10 @@ async function collectCandidatesInner(item, episode, run, opts = {}) {
           && window.MivoRanking.coreTierOf(prov.internalName, { anime: animeTitle }))
         coreBreaker = window.MivoRanking.recordCoreOutcome(coreBreaker,
           prov.internalName, found ? "ok" : responded ? "soft" : "hard");
-    })().catch(() => {
+    })().catch((e) => {
+      logEvent(`hunt-provider provider=${prov.internalName} state=failed`,
+        { provider: prov.internalName, url: lastHuntUrl, error: e, reason: "invoke-failed",
+          work: item?.id, ep: episode ? `S${episode.season}E${episode.episode}` : "-" });
       // An invoke reject is a hunt outcome too (queried, no
       // response) — finishHunt is once-only, so a job that
       // already recorded on settle does not double-count.
@@ -12663,7 +12734,7 @@ async function collectCandidatesInner(item, episode, run, opts = {}) {
           if (run.abandoned) return;
           setStatus(`srv:${srv.id}`, t("server")(srv.n), "searching");
           const pageUrl = page || await (async () => {
-            const tmdb = await tmdbIdFor(item);
+            const tmdb = await tmdbWarm;
             const target = episode ? huntTargetOf(item, episode) : null;
             return tmdb ? (episode
               ? srv.tv(tmdb, target.season ?? episode.season, episode.episode)
@@ -14447,7 +14518,7 @@ function warmShell(item, episode, mode) {
 // line says it plainly, and two quiet actions are offered. No alert icon,
 // no "all servers failed" alarm, and he is not thrown out of the player.
 function paintPlayerFail(item, episode) {
-  logEvent(`diag-play result=fail ${diagWork(item, episode)}`);
+  logEvent(`diag-play result=fail ${diagWork(item, episode)}`, { work: item?.id, ep: episode ? `S${episode.season}E${episode.episode}` : "-", reason: "could-not-play" });
   playerFailState = Date.now(); // v1.8.83 (D1): this is not playback
   const el = $("#player");
   if (!el || !el.classList.contains("show")) return false;  el.classList.remove("warming");
@@ -17146,6 +17217,30 @@ function goBack() {
 }
 
 let renderGen = 0;
+// Background Home repaints (catalog refresh, season learning,
+// Drive merge) used to replace the whole Home DOM several times
+// in the first seconds after open; one landing between
+// pointerdown and pointerup ate the click, and each repaint
+// re-ran personal/season/trending/viewport work on 2 cores.
+// They now coalesce into ONE repaint after a short idle window,
+// deferred while the pointer is held; if that click navigated
+// away, the repaint is dropped. User-driven render() is untouched.
+let pointerHeld = false, pointerHeldAt = 0, bgHomeRepaintTimer = null;
+document.addEventListener("pointerdown", () => { pointerHeld = true; pointerHeldAt = Date.now(); }, true);
+for (const ev of ["pointerup", "pointercancel"])
+  document.addEventListener(ev, () => { pointerHeld = false; }, true);
+function queueBackgroundHomeRepaint(reason) {
+  if (view !== "home") return;
+  clearTimeout(bgHomeRepaintTimer);
+  const fire = () => {
+    bgHomeRepaintTimer = null;
+    if (pointerHeld && Date.now() - pointerHeldAt < 5000) { bgHomeRepaintTimer = setTimeout(fire, 250); return; }
+    if (view !== "home") return;
+    renderLog("background home repaint " + reason);
+    render();
+  };
+  bgHomeRepaintTimer = setTimeout(fire, 400);
+}
 async function render() {
   const gen = ++renderGen;
   // Scroll policy: Back restores the exact position, forward
@@ -17220,7 +17315,7 @@ async function render() {
   requestAnimationFrame(() => syncAllCarArrows(v));
   requestAnimationFrame(revealSeasonSelector);
   requestAnimationFrame(() => { renderLog(`render ${view} first paint`);
-    if (view === "home") logEvent(`diag-home openMs=${Math.round(performance.now() - renderT0)}`
+    if (view === "home") logEvent(`diag-home lite=${liteMode() ? 1 : 0} openMs=${Math.round(performance.now() - renderT0)}`
       + ` nodes=${v.querySelectorAll("*").length} cards=${v.querySelectorAll(".mc").length}`
       + ` posters=${v.querySelectorAll("img.deferred-art").length} htmlKB=${Math.round(h.length / 1024)}`); });
   v.scrollTop = targetScroll;
@@ -17250,10 +17345,11 @@ async function render() {
   if (view === "home") { startSpot(); setupLazyRails(); queueHomePersonal(); loadHomeSeason(); loadHomeTrendingAnime(); }
   if (["home", "library", "profile"].includes(view)) {
     const v0 = view;
-    learnSeasonsFor(filterContent([...myList(), ...favs(), ...allItems]), 16)
+    learnSeasonsFor(filterContent([...myList(), ...favs(), ...allItems]), liteMode() ? 6 : 16)
       .then((learned) => {
         // Repaint only near the top so learning never yanks scroll.
-        if (learned && view === v0 && ($("#view")?.scrollTop || 0) < 80) render();
+        if (learned && view === v0 && ($("#view")?.scrollTop || 0) < 80)
+          v0 === "home" ? queueBackgroundHomeRepaint("season-learn") : render();
       }).catch(() => {});
   }
   if (animeHubOn()) {
@@ -18520,8 +18616,12 @@ async function refreshHomeInner() {
   // No cache/snapshot yet: home is null and the rail callback used
   // to throw on home.rails, killing the whole refresh (Home down).
   if (!home?.rails) home = { rails: [] };
+  const hadRails = home.rails.length > 0;
+  const beforeFailed = homeFailedRails;
+  const railSig = (h) => (h?.rails || []).map((r) => r.title + ":"
+    + (r.items || []).map((i) => i.id + "|" + (i.poster_url || "")).join(",")).join(";");
+  const beforeSig = hadRails ? railSig(home) : "";
   try {
-    const hadRails = home.rails.length > 0;
     const fresh = await catalogHome(async (rail) => {
       const i = home.rails.findIndex((r) => r.title === rail.title);
       if (i >= 0) home.rails[i] = rail; else home.rails.push(rail);
@@ -18534,12 +18634,20 @@ async function refreshHomeInner() {
     });
     home = fresh; allItems = home.rails.flatMap((r) => r.items);
     homeFailedRails = fresh.failedRails || 0;
-    if (view === "home") render();
+    if (view === "home" && hadRails
+        && railSig(home) === beforeSig
+        && homeFailedRails === beforeFailed)
+      phaseLog("network refresh identical rails, repaint skipped");
+    else if (view === "home" && hadRails)
+      queueBackgroundHomeRepaint("catalog-refresh");
+    else if (view === "home") render();
     idleMain(() => { try { localStorage.setItem("mivo-home-cache", JSON.stringify(slimHomeCache(home))); } catch {} });
     phaseLog("network refresh done failedRails=" + homeFailedRails);
   } catch (e) {
     homeFailedRails = Math.max(homeFailedRails, 1);
-    if (view === "home") render();
+    if (view === "home" && hadRails)
+      queueBackgroundHomeRepaint("catalog-refresh-failed");
+    else if (view === "home") render();
     phaseLog("network refresh failed " + (e?.message || e));
   }
 }
@@ -18697,7 +18805,7 @@ function startGamepadNav() {
 // appearance, downloads, Google) may block or kill first paint, and
 // a JS failure shows the boot-error overlay instead of a dead
 // window. Breadcrumbs go to %APPDATA%\Mivo\crash.log via app_log.
-const bootLog = (msg) => { try { invoke?.("app_log", { level: "boot", message: msg }); } catch { /* best-effort */ } };
+const bootLog = (msg, fields) => appLog("boot", msg, fields);
 const bootStep = (name, fn) => {
   bootLog("step " + name + " start");
   const t0 = performance.now();

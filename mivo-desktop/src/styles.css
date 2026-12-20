@@ -2592,3 +2592,152 @@ body.lite .mc.hv:not(.ranked):hover > .hcap,body.lite .mc.hv:not(.ranked):focus-
 body.lite .er .tx p.spo{filter:none!important;opacity:.35}
 body.lite .er:hover .tx p.spo,body.lite .er:focus-within .tx p.spo{opacity:1}
 body.lite .vin{animation:none}
+
+/* Invisible overlays must never eat clicks (his "clicks ignored"
+   on the heavy UI): hover-only layers are pointer-events:none
+   until actually visible, exactly like .po already was. The
+   .po buttons were auto even at opacity:0, so invisible
+   watched/list buttons sat on hub posters; .hov-acts covered
+   whole thumbs; .car-arrow/.explore were invisible click
+   targets over rail edges/headings (disabled arrows included).
+   Visible hover/focus state is unchanged. Lite also drops the
+   four full-viewport ambient/focus layers from compositing:
+   they never turn on in lite (gated in main.js), so this is
+   invisible on screen and pure software-rendering savings. */
+.hov-acts{pointer-events:none}
+*:hover>.hov-acts,*:focus-within>.hov-acts{pointer-events:auto}
+.car-arrow{pointer-events:none}
+.rail:hover .car-arrow,.rail:focus-within .car-arrow{pointer-events:auto}
+.rail:hover .car-arrow[disabled],.rail:focus-within .car-arrow[disabled]{pointer-events:none}
+.rail .explore{pointer-events:none}
+.rail:hover .explore,.rail:focus-within .explore,.rail .explore:focus-visible{pointer-events:auto}
+.hub .hub-rail .explore{pointer-events:auto}
+.epplay,.ec .th .pl2,.er .th .pl2{pointer-events:none}
+.po .rb,.po .btn,.po .cbtn{pointer-events:none}
+.mc:hover .po .rb,.mc:hover .po .btn,.mc:hover .po .cbtn,
+.mc:focus-within .po .rb,.mc:focus-within .po .btn,.mc:focus-within .po .cbtn{pointer-events:auto}
+body.lite #amb-a,body.lite #amb-b,body.lite #fbg-a,body.lite #fbg-b{display:none}
+
+/* ---- v1.8.139 Home / poster / 1024 defect pass ----
+   Measurable contract for the Home screen, replacing the drifted
+   per-layer values above (this layer wins by order):
+   - 8px grid: every spacing/size below is a multiple of 8
+     (hairlines, progress bars and icon glyphs excepted).
+   - Five font sizes on Home: 12 / 14 / 16 / 20 / 40 (32 for the
+     hero title at <=1100px). The ranked numeral is a graphic.
+   - One title per work: the hero logo OR its text fallback, never
+     both, and no placeholder/thumb copy of the same title.
+   - No empty element: lazy rails collapse to an invisible 1px
+     observer target until real cards replace them; empty Home
+     containers take no space; disabled rail arrows are removed,
+     enabled ones are visible without hover.
+   Geometry at 1024px (the reported overlap): nav pill is
+   icon-only, 7 x 40 + 6 x 2 gaps + 8 padding/border = 300px,
+   centred => 362..662. Search is 264px ending at
+   1024 - 24 pad - 40 profile - 8 gap = 952, so it starts at 688:
+   a 26px clear gap from the pill, and 264px fits the full
+   "Search movies, shows, anime…" placeholder (icon 16 + gap 8 +
+   text ~200 + padding 32 = 256) with no clipping. The back arrow
+   renders only when there is somewhere to go back to, the
+   keyboard-shortcuts box is gone from the bar (Settings + "?"
+   keep it), and Control Center yields below 1100px (every one of
+   its toggles also lives in Settings). */
+:root{--vpx:32px;--card-w:176px;--rail-gutter:32px;--rail-bleed:120px}
+body.density-compact{--card-w:144px;--vpx:24px}
+/* chrome on the grid */
+#side{top:16px;height:48px;padding:4px}
+#side .ni{width:40px;height:40px}
+#side .ni .lbl{font-size:14px}
+#top{height:72px;padding-inline:32px;gap:16px}
+#top .brand{gap:8px}
+#top .brand-gem{width:32px;height:32px}
+#top .wordmark{font-size:16px}
+#top .sbar{width:264px;height:40px;padding-inline:16px;gap:8px}
+#top .sbar input{font-size:14px}
+#top .sbar kbd{font-size:12px;padding:4px 8px}
+.ib{width:40px;height:40px}
+/* hero: one title, description always inside the plate */
+.spot-hero{height:clamp(512px,72vh,656px);margin:-80px 0 0}
+.spot-hero .sc{width:43%;padding:96px 40px 88px;gap:16px}
+.spot-hero .sc h1{font-size:40px;line-height:1.08}
+.spot-logo{max-width:min(448px,92%);max-height:96px}
+.spot-logo.ok + .logo-fallback{display:none}
+.slide .art-ph b,.slide .art-ph small{display:none}
+.spot-hero .tagrow{gap:8px;font-size:12px}
+.spot-hero .tag{padding:4px 8px}
+.spot-hero .meta{font-size:14px}
+.spot-hero .sc p{font-size:16px;line-height:1.5;-webkit-line-clamp:3}
+.spot-hero .acts{flex-wrap:nowrap;gap:8px;margin-top:0}
+.spot-hero .acts .btn.lg{height:48px;padding-inline:24px;font-size:16px;gap:8px;flex:none}
+.spot-hero .acts .btn.icon-only{width:48px;padding:0}
+/* featured tab bar: numbered index, visible at every width,
+   no repeated work titles to clip or duplicate the hero title */
+.spot-thumbs{display:flex;height:64px}
+.spot-thumb{padding:16px}
+.spot-thumb-t{font-size:12px;font-weight:800;letter-spacing:.16em;text-align:center}
+.spot-thumb.on .spot-thumb-t{color:var(--red)}
+.spot-thumb-bar{inset-inline:16px;bottom:8px;height:4px}
+/* rails + cards: name + year under every poster, nothing empty */
+.rail .rh{margin:32px 0 16px;padding-top:16px;z-index:8}
+.rail .rh h2{font-size:20px;gap:16px}
+.rail .rh h2::before{font-size:12px;padding:4px 8px}
+.rail .rsub{font-size:14px}
+.rail .explore{opacity:.8;font-size:14px}
+.rail:hover .explore,.rail:focus-within .explore{opacity:1}
+.vin-home .rail .car,.vin-library .rail .car{gap:16px;
+  padding-inline:var(--rail-gutter);scroll-padding-inline:var(--rail-gutter)}
+.vin-home .rail .rh,.vin-library .rail .rh{padding-inline:var(--rail-gutter)}
+.rail-car{padding-block:var(--rail-bleed);margin-block:-120px -88px}
+.car-arrow{width:48px;top:16px;bottom:32px;opacity:.55}
+.rail:hover .car-arrow,.rail:focus-within .car-arrow{opacity:1}
+.car-arrow[disabled]{display:none}
+.grid{gap:24px 16px}
+.grid .mc{min-width:0}
+.mc .poster{border-radius:8px}
+.mc .art-ph b,.mc .art-ph small{display:none}
+.mc .cap{margin-top:8px;padding:8px 0 0}
+.mc .cap b{font-size:14px;line-height:1.35;min-height:2.7em}
+.mc .cap span{font-size:12px}
+.match-bdg,.watched-bdg{top:8px;inset-inline-start:8px;font-size:12px;padding:4px 8px}
+.cbtns{bottom:16px;gap:8px}
+.cbtn{width:32px;height:32px}
+.cbtn svg{width:16px;height:16px}
+.mc .pbar{height:4px;z-index:3}
+.mc.ranked{grid-template-columns:auto 160px}
+.mc.ranked .poster{width:160px}
+.rank-num{font-size:120px;margin-inline-end:-16px}
+.mc.hv .hcap b{font-size:calc(16px / var(--hv))}
+.mc.hv .hcap span{font-size:calc(14px / var(--hv))}
+.mc.hv .hcap p{font-size:calc(12px / var(--hv))}
+/* not-yet-loaded Home pieces occupy no visible space */
+.lazy-rail{min-height:0;height:1px;margin:0;padding:0;overflow:hidden;visibility:hidden}
+#home-personal:empty,#home-season:empty,#home-trending-anime:empty{display:none}
+.rail-notice{margin:16px 0 0;padding:16px;font-size:14px;gap:16px}
+@media(max-width:1240px){
+  #top .sbar{width:264px}
+}
+@media(max-width:1100px){
+  :root{--vpx:24px;--card-w:152px;--rail-gutter:24px}
+  #top{padding-inline:24px;gap:8px}
+  #top .sbar{width:264px}
+  #top .top-cc{display:none}
+  /* icon-only pill: the active label is what pushed the pill
+     over the search box at 1024px */
+  #side .ni,#side .ni.on{width:40px;height:40px;padding-inline:0}
+  #side .ni.on .lbl{display:none}
+  .spot-hero .sc{width:48%;padding:96px 32px 88px}
+  .spot-hero .slide .spot-img,.spot-hero .shade{inset-inline-start:48%;bottom:64px}
+  .spot-hero .sc h1{font-size:32px}
+  .spot-logo{max-height:80px}
+  .spot-hero .sc p{-webkit-line-clamp:2}
+  .spot-hero .acts .btn.lg{padding-inline:16px}
+  .mc.ranked{grid-template-columns:auto 144px}
+  .mc.ranked .poster{width:144px}
+}
+@media(max-width:900px){
+  #side{top:auto;bottom:16px}
+  #view{padding-bottom:88px}
+  #top .sbar{width:auto;flex:1}
+  .spot-hero .sc{width:100%;padding:88px 24px 88px;justify-content:flex-end}
+  .spot-hero .slide .spot-img,.spot-hero .shade{inset-inline-start:0;bottom:64px}
+}

@@ -13,10 +13,10 @@ const main = read("src/main.js");
 const lib = read("src-tauri/src/lib.rs");
 const R = require("../src/ranking.js");
 
-test("version is 1.8.138 everywhere it lives", () => {
-  assert.equal(JSON.parse(read("package.json")).version, "1.8.138");
-  assert.match(read("src-tauri/tauri.conf.json"), /"version": "1\.8\.138"/);
-  assert.match(read("src-tauri/Cargo.toml"), /version = "1\.8\.138"/);
+test("version is 1.8.139 everywhere it lives", () => {
+  assert.equal(JSON.parse(read("package.json")).version, "1.8.139");
+  assert.match(read("src-tauri/tauri.conf.json"), /"version": "1\.8\.139"/);
+  assert.match(read("src-tauri/Cargo.toml"), /version = "1\.8\.139"/);
 });
 
 test("foreign clean sources head the movie hunt, Miruro heads anime", () => {
@@ -37,7 +37,7 @@ test("SFlix and HydraHD construct the proven vidrift embed from TMDB id", () => 
   assert.ok(lib.includes("embed.vidrift.net/embed/tv/{t}/"));
   // proven-direct families race first, flood capped
   assert.ok(lib.includes('t.contains("vidrift.")'));
-  assert.ok(lib.includes("targets.truncate(6)")) // v1.8.138 extractor flood cap;
+  assert.ok(lib.includes("targets.truncate(6)")) // v1.8.139 extractor flood cap;
 });
 
 test("late links/extraction answers are used, not dropped", () => {

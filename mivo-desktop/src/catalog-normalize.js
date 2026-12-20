@@ -17,6 +17,10 @@
     const id = _str(v?.imdb_id) || _str(v?.id), title = _str(v?.name);
     if (!id || !title) return null;
     const media_type = _str(v.type) || "movie";
+    // Manga/novel rows are not watchable works: a manga segment
+    // (Sisters / Imouto no Ane) must never become a standalone
+    // anime page with borrowed artwork.
+    if (!["movie", "series"].includes(media_type)) return null;
     const trailer = (v.trailers || []).map((x) => _str(x?.source)).find(Boolean)
       || (v.trailerStreams || []).map((x) => _str(x?.ytId)).find(Boolean) || null;
     const episodes = (Array.isArray(v.videos) ? v.videos : []).map((e) => {

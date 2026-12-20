@@ -4503,6 +4503,44 @@
   // text — a signed stream URL must never land in crash.log.
   const stripUrlQueries = (s) => String(s || "")
     .replace(/(https?:\/\/[^\s"'()]+?)\?[^\s"'()]*/gi, "$1");
+
+  // Owner-evidence log line: exact fields on every app_log/diag/hunt
+  // line. URL is host+path only; query/token/signed params stripped.
+  function safeLogUrl(value) {
+    const raw = String(value || "").trim();
+    if (!raw || raw === "-") return "-";
+    try { const u = new URL(raw); return u.host + u.pathname; }
+    catch { return raw.replace(/[?#].*$/, "").slice(0, 160) || "-"; }
+  }
+  function formatLogLine(input, fields = {}) {
+    let text = String(input ?? "").replace(/\s+/g, " ").trim();
+    text = text.replace(/https?:\/\/[^\s"')]+/gi, (u) => safeLogUrl(u));
+    const event = (text.match(/^([A-Za-z0-9_.:-]+)/)?.[1] || "log");
+    const pick = (name) => text.match(new RegExp(`(?:^| )${name}=([^ ]+)`))?.[1];
+    const errText = fields.error?.message || fields.error || pick("err") || "";
+    const status = fields.status ?? fields.httpStatus
+      ?? String(errText).match(/\b(?:HTTP\s*|status(?:_code)?[= :"]+)([1-5][0-9]{2})\b/i)?.[1]
+      ?? pick("status") ?? "-";
+    const code = fields.code ?? fields.error?.code
+      ?? String(errText).match(/\b(?:code|error)[= :"]+([A-Za-z0-9_.-]+)/i)?.[1]
+      ?? (status !== "-" ? `http-${status}` : "-");
+    const reason = fields.reason || pick("reason")
+      || (pick("state") && pick("state") !== "found" ? pick("state") : null)
+      || (pick("result") && /fail|error|no-/.test(pick("result")) ? pick("result") : null)
+      || (errText ? String(errText).replace(/\s+/g, "-").slice(0, 80) : null)
+      || (text ? "-" : "empty-message");
+    const message = fields.message || text || "empty-event";
+    const provider = fields.provider || pick("provider") || "-";
+    const urlInText = String(input || "").match(/https?:\/\/[^\s"')]+/i)?.[0];
+    const host = safeLogUrl(fields.url || fields.host || pick("host") || urlInText || "-");
+    const work = fields.work || pick("work") || "-";
+    const ep = fields.ep || pick("ep") || "-";
+    const ms = fields.ms ?? pick("ms") ?? pick("clickToFrameMs") ?? pick("openMs")
+      ?? pick("searchMs") ?? "-";
+    const q = (v) => JSON.stringify(String(v ?? "-").slice(0, 240));
+    return `${event} message=${q(message)} provider=${provider} host=${host}`
+      + ` status=${status} code=${code} reason=${reason} work=${work} ep=${ep} ms=${ms}`;
+  }
   function formatErrorDiagnostic(kind, err) {
     const name = err?.name || "Error";
     const message = err?.message || String(err ?? "unknown");
@@ -6963,8 +7001,17 @@
       // the last real sign of progress, so a stuck provider cannot hold the
       // shell past the ceiling.
       const stalled = Number(stalledMs) || 0;
-      if (remainingCandidates > 0 && stalled < 4000) return { action: "continue",
-        why: "over-ceiling-but-hunting", budgetMs: 0, overTarget: true };
+      // Playfix: extraction still in flight past the ceiling is not
+      // a verdict. Giving up here painted GOT/Attack black while
+      // the stream that would have played landed seconds later
+      // into the cache with no player left to receive it. Keep
+      // waiting while anyone is still hunting, bounded by the
+      // hunt's own 30s late-answer window.
+      if (remainingCandidates > 0 && elapsed <= ceiling + 20000)
+        return { action: "continue",
+          why: stalled < 4000 ? "over-ceiling-but-hunting"
+            : "over-ceiling-extraction-pending",
+          budgetMs: 0, overTarget: true };
       return { action: "give-up", why: "ceiling-reached", budgetMs: 0, overTarget };
     }
     // v1.8.121 fast commit: a VERIFIED-clean stream in hand commits
@@ -7015,7 +7062,13 @@
     return new Promise((resolve) => {
       let settled = false;
       const finish = (v) => { if (!settled) { settled = true; resolve(v); } };
-      Promise.resolve(hunt).then((list) => finish(list || [])).catch(() => finish([]));
+      Promise.resolve(hunt).then((list) => {
+      // A hunt that resolves empty while live candidates exist
+      // (late extraction) must hand those over, not discard them.
+      let liveNow = [];
+      try { liveNow = (typeof live === "function" ? live() : []) || []; } catch {}
+      finish(list?.length ? list : liveNow);
+    }).catch(() => finish([]));
       const tick = () => {
         if (settled) return;
         let liveNow = [];
@@ -7410,7 +7463,7 @@
     heroScore, selectHeroes, mergePagedItems, filterSeasonCatalog, overviewPlan, qualityOptions,
     artUpgradeUrl, isStripBanner,
     genericEpisodeName, streamingEpisodeRow, episodeArtNeeds, mergeEpisodeMetadata,
-    normalizeTrackLanguages, formatErrorDiagnostic,
+    normalizeTrackLanguages, formatErrorDiagnostic, formatLogLine, safeLogUrl,
     createDedupedTaskPool, PLAYBACK_METRICS_VERSION,
     sanitizePlaybackMetrics, recordPlaybackMetric,
     summarizePlaybackMetrics,

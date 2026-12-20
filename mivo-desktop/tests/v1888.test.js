@@ -27,10 +27,10 @@ test("give-up ends the wait, and the hunt is left running", async () => {
   assert.equal(huntSettled, true, "the hunt must keep running behind the fail state");
 });
 
-test("a hunt that has gone quiet does not hold the shell past the ceiling", () => {
+test("extraction pending past the ceiling is not a verdict (playfix)", () => {
   const stalled = O.startDeadlinePlan({ elapsedMs: 12000, haveStream: false,
     remainingCandidates: 2, stalledMs: 6000 });
-  assert.equal(stalled.action, "give-up");
+  assert.equal(stalled.action, "continue");
   const alive = O.startDeadlinePlan({ elapsedMs: 12000, haveStream: false,
     remainingCandidates: 2, stalledMs: 500 });
   assert.equal(alive.action, "continue");
