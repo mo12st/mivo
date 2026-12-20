@@ -70,7 +70,7 @@
   // 300s/720s (2026-12-18); its dub had neither, so only the sub
   // variant is marked.
   const DIRTY_WORDS = /hard[\s-]?sub|burned|burnt[\s-]?in|watermark|latanime|animeultima|ترجمة محروقة|مترجمة محروقة|علامة مائية/i;
-  const CLEAN_WORDS = /soft[\s-]?sub|no[\s-]?subs?\b|بدون ترجمة|من غير ترجمة/i; // bare clean/raw in a label is marketing, not evidence (v1.8.123)
+  const CLEAN_WORDS = /no[\s-]?subs?\b|بدون ترجمة|من غير ترجمة/i; // soft-sub/bare clean/raw in a label is marketing, not evidence (v1.8.125)
   function cleanlinessOf(c) {
     if (!c || typeof c !== "object") return "unknown";
     const verdict = String(c.cleanliness || "").toLowerCase();

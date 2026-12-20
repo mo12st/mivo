@@ -4635,13 +4635,17 @@ async fn generic_links(
         let ep = episode.unwrap_or(1);
         // Fetch sub AND dub and merge: returning on sub alone hid
         // the HLS dub track from the audio panel.
+        // Sub and dub pages fetch in parallel (v1.8.125): serial
+        // cost a whole page fetch before any candidate existed.
+        let base = watch.split(['?', '#']).next().unwrap_or(&watch).to_string();
+        let sub_url = format!("{base}?ep={ep}&audio=sub");
+        let dub_url = format!("{base}?ep={ep}&audio=dub");
+        let (sub_res, dub_res) = tokio::join!(
+            Box::pin(generic_links(internal, &sub_url, &[""], season, episode, alt_episode)),
+            Box::pin(generic_links(internal, &dub_url, &[""], season, episode, alt_episode)));
         let mut merged: Vec<ProviderStream> = Vec::new();
-        for audio in ["sub", "dub"] {
-            let url = format!("{}?ep={ep}&audio={audio}",
-                watch.split(['?', '#']).next().unwrap_or(&watch));
-            if let Ok(streams) = Box::pin(generic_links(
-                internal, &url, &[""], season, episode,
-                alt_episode)).await {
+        for res in [sub_res, dub_res] {
+            if let Ok(streams) = res {
                 for st in streams {
                     if !merged.iter().any(|m| m.url == st.url) {
                         merged.push(st);
@@ -4816,9 +4820,12 @@ async fn generic_links(
                             if was_dub && dub_pending > 0 { dub_pending -= 1; }
                             if !found.is_empty() && grace_until.is_none() {
                                 // A dub server still extracting earns
-                                // up to 2.5s; otherwise the first
-                                // stream starts playback immediately.
-                                let grace = if dub_pending > 0 { 2500 } else { 200 };
+                                // a short grace only (v1.8.125): the
+                                // old 2.5s held a ready clean stream
+                                // hostage and broke the 3s ceiling on
+                                // its own. Dub still surfaces via the
+                                // audio-panel hunt and late candidates.
+                                let grace = if dub_pending > 0 { 700 } else { 200 };
                                 grace_until = Some(std::time::Instant::now()
                                     + Duration::from_millis(grace));
                             }

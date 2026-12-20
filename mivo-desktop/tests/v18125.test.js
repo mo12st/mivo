@@ -1,0 +1,39 @@
+// v1.8.125 speed: dub grace, Miruro parallel, probe skip, softsub
+// not clean, HLS dub panel dedupe.
+const test = require("node:test");
+const assert = require("node:assert");
+const fs = require("node:fs");
+const path = require("node:path");
+const read = (p) => fs.readFileSync(path.join(__dirname, "..", p), "utf8")
+  .replace(/\r\n/g, "\n");
+const R = require("../src/ranking.js");
+
+test("soft-sub label alone is unknown, never verified clean", () => {
+  assert.equal(R.cleanlinessOf({ label: "1080p softsub", source: "X" }), "unknown");
+  assert.equal(R.cleanlinessOf({ label: "1080p no subs", source: "X" }), "clean");
+});
+
+test("rust dub grace no longer holds first stream 2.5s", () => {
+  const lib = read("src-tauri/src/lib.rs");
+  assert.match(lib, /let grace = if dub_pending > 0 \{ 700 \} else \{ 200 \}/);
+  assert.doesNotMatch(lib, /dub_pending > 0 \{ 2500 \}/);
+});
+
+test("miruro sub and dub fetch in parallel", () => {
+  const lib = read("src-tauri/src/lib.rs");
+  assert.match(lib, /tokio::join!\(/);
+  assert.match(lib, /audio=sub/);
+  assert.match(lib, /audio=dub/);
+});
+
+test("verified-clean HLS skips serial probe", () => {
+  const main = read("src/main.js");
+  assert.match(main, /probeSkipClean/);
+  assert.match(main, /!probeSkipClean/);
+});
+
+test("HLS tracks own original row; no redundant dub hunt", () => {
+  const main = read("src/main.js");
+  assert.match(main, /k !== "original" && !hlsLangs\.has\(lang2\(k\)\)/);
+  assert.match(main, /kinds\.length === 1 && !hlsMulti && !dubAutoTried/);
+});

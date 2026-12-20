@@ -101,7 +101,7 @@ test("the panel offers one honest action, with a state and an empty line", () =>
     "no running state");
   assert.ok(main.includes("!dubPass.found"), "no empty state");
   // The pass also runs by itself once per playback when nothing is on offer.
-  assert.ok(main.includes("if (kinds.length === 1 && !dubAutoTried && !dubPass)"),
+  assert.ok(main.includes("if (kinds.length === 1 && !hlsMulti && !dubAutoTried && !dubPass)"),
     "the pass does not start on its own");
   // Still delayed past the first frame, now through the player's
   // timer bag so closing within the window cancels the pass

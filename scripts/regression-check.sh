@@ -18,6 +18,9 @@ done
 grep -q "mivo-engineering-guardian" AGENTS.md || {
   echo "AGENTS.md does not reference the guardian skill" >&2; exit 1; }
 
+echo "== static smoke =="
+node scripts/smoke.mjs
+
 echo "== JS suite (mivo-desktop) =="
 (cd mivo-desktop && npm test)
 

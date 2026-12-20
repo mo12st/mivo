@@ -1,4 +1,4 @@
-// v1.8.124: storage-full recovery + SFlix/HydraHD TMDB fallback
+// v1.8.125: storage-full recovery + SFlix/HydraHD TMDB fallback
 // (his log: settings write failed repeatedly; foreign pages
 // fetched but no-links on his PC while check env extracted).
 const test = require("node:test");
@@ -49,9 +49,9 @@ test("sflix/hydra TMDB fallback constructs Vidrift on page variants", () => {
   assert.ok(read("src/main.js").includes("storage prune recovered"));
 });
 
-test("version is 1.8.124 everywhere", () => {
-  assert.strictEqual(JSON.parse(read("package.json")).version, "1.8.124");
-  assert.ok(read("src-tauri/Cargo.toml").includes('version = "1.8.124"'));
+test("version is 1.8.125 everywhere", () => {
+  assert.strictEqual(JSON.parse(read("package.json")).version, "1.8.125");
+  assert.ok(read("src-tauri/Cargo.toml").includes('version = "1.8.125"'));
 });
 
 test("Steel Ball Run S1E1: Diamond is Unbreakable rejected, SBR wins", () => {

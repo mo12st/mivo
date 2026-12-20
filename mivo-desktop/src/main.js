@@ -13807,7 +13807,13 @@ function playCandidate(idx, extra = {}) {
   // inconclusive/timeout proceeds exactly as before, and a
   // prepared (already validated) candidate skips the gate.
   const gateCand = playCtx.candidates[idx];
+  // Verified-clean HLS (Vidrift/Miruro host evidence) skips the
+  // serial probe (v1.8.125): the probe re-fetched the manifest
+  // hls.js then fetched again, 200-800ms on every cold play.
+  const probeSkipClean = cleanlinessOfCand(gateCand) === "clean"
+    && /\.m3u8(\?|$)/i.test(String(gateCand.rawUrl || gateCand.url || ""));
   if (invoke && ORCH?.probeVerdict && !extra.probePassed
+      && !probeSkipClean
       && gateCand.validationState !== "prepared"
       && !gateCand.failureCategory) {
     const ctx = playCtx;
@@ -16284,12 +16290,19 @@ function renderVideoPlayer(item, url, opts = {}) {
     // Settings (showServerDubs, persisted, default off).
     const hlsMulti = typeof hls !== "undefined"
       && hls?.audioTracks?.length > 1;
+    const lang2 = (x) => {
+      const code = ORCH?.audioLangCode ? ORCH.audioLangCode(x) : x;
+      return String(code || "").toLowerCase().slice(0, 2);
+    };
     const hlsLangs = hlsMulti ? new Set(hls.audioTracks.map((tr) =>
-      String(tr.lang || tr.name || "").toLowerCase().slice(0, 2))) : new Set();
+      lang2(tr.lang || tr.name || ""))) : new Set();
     const kinds = [...(found.has("original") ? ["original"] : []),
         ...[...found.keys()].filter((k) => k !== "original")]
+      // v1.8.125: with HLS tracks the server "Original" row is a
+      // duplicate that cannot switch back to the original track;
+      // the HLS track rows own every language incl. the original.
       .filter((k) => settings.showServerDubs || !hlsMulti
-        || !hlsLangs.has(String(k).toLowerCase().slice(0, 2)));
+        || (k !== "original" && !hlsLangs.has(lang2(k))));
     if (typeof hls !== "undefined" && hls?.audioTracks)
       phaseLog(`audio-panel hlsTracks=${hls.audioTracks.length} serverKinds=${found.size}`);
     const tracks = hlsMulti
@@ -16303,7 +16316,7 @@ function renderVideoPlayer(item, url, opts = {}) {
         <span>${dubLabel(kind)}</span>${tag ? `<small>${tag}</small>` : ""}
         ${kind === cur ? ic("check") : ""}</button>`;
     }).join("")
-      + (kinds.length === 1 && !dubPass?.running
+      + (kinds.length === 1 && !hlsMulti && !dubPass?.running
         ? `<button class="asopt" data-a="dubsearch"><span>${t("dubSearch")}</span><small>${t("dubSearchHint")}</small></button>`
         : "")
       + (dubPass?.running ? `<p class="src-note">${t("dubSearching")}</p>` : "")
@@ -16347,7 +16360,7 @@ function renderVideoPlayer(item, url, opts = {}) {
     // Nothing to offer but the original: look for dubs in the
     // background, once, well after the first frame (the pass itself
     // waits for the buffer cushion before every request).
-    if (kinds.length === 1 && !dubAutoTried && !dubPass) {
+    if (kinds.length === 1 && !hlsMulti && !dubAutoTried && !dubPass) {
       dubAutoTried = true;
       after(2500, () => {
         if (document.body.contains(video) && playCtx?.item && !dubPass)
