@@ -1321,8 +1321,32 @@
       if (core) push(`${core} ${ep}`);
       push(`${clean} ${se ?? ""} ${ep}`.replace(/\s+/g, " ").trim());
     } else if (opts.year) push(`${clean} ${opts.year}`);
-    for (const alt of opts.altTitles || [])
-      push(ep != null ? `${titleTokens(alt).join(" ")} ${ep}` : titleTokens(alt).join(" "));
+    // v1.8.134 Fool Night: alt titles must survive as queries.
+    // normTitle strips Japanese entirely, so the native title
+    // produced an empty query; romaji macrons fold to a single
+    // vowel (Fūru -> furu) while sites index fuuru. Expand
+    // macrons from the RAW string, keep native verbatim, and
+    // put the first romaji spelling in the foreground wave.
+    const MACRON = { "ā":"aa","ē":"ee","ī":"ii","ō":"oo","ū":"uu",
+      "â":"aa","ê":"ee","î":"ii","ô":"oo","û":"uu" };
+    const altQueries = [];
+    for (const alt of opts.altTitles || []) {
+      const raw = String(alt || "").trim();
+      if (!raw) continue;
+      if (!/[a-z]/i.test(raw)) { altQueries.push(raw); continue; }
+      const long = raw.toLowerCase()
+        .replace(/[āēīōūâêîôû]/g, (c) => MACRON[c]);
+      for (const v of [titleTokens(long).join(" "),
+        titleTokens(long.replace(/oo/g, "ou").replace(/ee/g, "ei")).join(" "),
+        titleTokens(raw).join(" ")])
+        if (v && !altQueries.includes(v)) altQueries.push(v);
+    }
+    if (opts.anime && altQueries.length) {
+      const first = altQueries[0];
+      if (!out.includes(first)) out.splice(Math.min(1, out.length), 0, first);
+    }
+    for (const v of altQueries.slice(0, 6))
+      push(ep != null ? `${v} ${ep}` : v);
     const toks = titleTokens(title);
     // Long movie titles (v1.8.103, his Harry Potter frame): SFlix
     // search returns nothing for the full "harry potter and the
@@ -1643,8 +1667,13 @@
     "le", "el", "في", "من", "إلى", "الى", "على", "أن", "ان"]);
   const distinctiveTokens = (toks) =>
     [...new Set(toks.filter((w) => !TITLE_STOPWORDS.has(w)))];
+  // Romaji long vowels fold both ways (fuuru == furu == Fūru)
+  // for SCORING only; canonical keys keep normTitle as-is.
+  const foldLongVowel = (t) => t.replace(/([aeiou])\1+/g, "$1")
+    .replace(/ou/g, "o");
   function titleMatchScore(wantTitle, gotTitle, opts = {}) {
-    const want = titleTokens(wantTitle), got = titleTokens(gotTitle);
+    const want = titleTokens(wantTitle).map(foldLongVowel);
+    const got = titleTokens(gotTitle).map(foldLongVowel);
     if (!want.length || !got.length) return -Infinity;
     const gotSet = new Set(got);
     const covered = want.filter((w) => gotSet.has(w)).length;
@@ -1984,6 +2013,13 @@
           return -Infinity;
       }
     }
+    // Native-script identity (v1.8.134 Fool Night): a CJK want
+    // title appearing verbatim in the result is an exact match;
+    // normTitle would strip it to nothing and reject the right
+    // answer. Episode/season gates above already ran.
+    const nativeWant = wants.find((w) => /[\u3040-\u30ff\u4e00-\u9fff]/.test(w));
+    if (nativeWant && gots.some((g) => String(g).includes(nativeWant)))
+      return 13;
     // Distinctive-part identity (v1.8.105, his Steel Ball Run
     // frame playing Diamond is Unbreakable/Josuke): a named part
     // is its own work. When the wanted title carries distinctive
@@ -1997,7 +2033,8 @@
       const alias = { sorcerers: "philosophers", sorcerer: "philosopher",
         one: "1", two: "2", three: "3", four: "4", five: "5" };
       const distinctive = (t) => titleTokens(t)
-        .map((x) => alias[x] || x).filter((x) => !stop.has(x));
+        .map((x) => foldLongVowel(alias[x] || x))
+        .filter((x) => !stop.has(x));
       const pairOk = wants.some((want) => gots.some((got) => {
         const wt = distinctive(want), gt = new Set(distinctive(got));
         const missing = wt.filter((t) => !gt.has(t));

@@ -2157,6 +2157,7 @@ function applyAppearance(opts = {}) {
   if (opts.windowIcon) applyWindowIcon(key);
   document.body.classList.toggle("density-compact", settings.density === "compact");
   document.body.classList.toggle("reduce", reducedMotion());
+  document.body.classList.toggle("lite", liteMode());
 }
 
 // ---------- components ----------
@@ -2225,7 +2226,7 @@ window.artOk = (el) => { el.classList.add("ok"); rememberArt(el.currentSrc || el
   // screenshots: "where did the banner go?"). Upgrade in place
   // once the big file has actually arrived — never blank meanwhile.
   const up = el.dataset.upgrade;
-  if (up && !el.dataset.upgraded) { el.dataset.upgraded = "1";
+  if (up && !el.dataset.upgraded && !liteMode()) { el.dataset.upgraded = "1";
     const im = new Image(); im.fetchPriority = "low";
     im.onload = () => { el.dataset.prevSrc = el.currentSrc || el.src; el.src = up; rememberArt(up); };
     im.src = up; } };
@@ -2783,6 +2784,17 @@ function shortcuts() {
 const reducedMotion = () => settings.reducedMotion === "on" ? true
   : settings.reducedMotion === "off" ? false
   : !!window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+// v1.8.134 visible lite mode (owner: "literally nothing changed,
+// UI very heavy" on Core 2 Duo + software rendering). Few cores
+// or software rendering = lite: smaller hero, no hero rotation,
+// no hover lift, no spoiler blur filter, offscreen rails/cards
+// skipped by content-visibility, no artwork quality upgrades,
+// no ambient crossfade. A change he can SEE and feel, not a
+// token tweak. GPU rendering on a many-core machine stays full.
+const liteMode = () => {
+  const cores = navigator.hardwareConcurrency || 4;
+  return cores <= 2 || (cores <= 4 && !settings.gpuAccel);
+};
 // ---------- PS5 layer: ambient tint + interface sounds (v1.8.90) ----------
 // Ambient: the room takes the focused work's colour. Two stacked
 // washes crossfade opacity only; the colour is the work's designed
@@ -2791,7 +2803,7 @@ const reducedMotion = () => settings.reducedMotion === "on" ? true
 // from the poster pixels.
 let ambFlip = false, ambTitle = "", ambTimer = null;
 function setAmbient(title) {
-  if (!title || title === ambTitle) return;
+  if (liteMode() || !title || title === ambTitle) return;
   const a = $("#amb-a"), b = $("#amb-b");
   if (!a || !b) return;
   ambTitle = title;
@@ -2834,8 +2846,16 @@ const setFocusBackdropSoon = (item) => {
 // demo and asked for more tracks; synthesized cues were
 // rejected and removed. Silent while the player is open
 // except warning/error; settings.uiSounds turns it all off.
-let uiCueAt = 0, uiMoveAt = 0;
+let uiCueAt = 0, uiMoveAt = 0, uiSoundsLoading = false;
+function ensureUiSounds() {
+  if (window.MIVO_UI_SOUNDS || uiSoundsLoading) return;
+  uiSoundsLoading = true;
+  const sc = document.createElement("script");
+  sc.src = "ui-sounds.js"; sc.async = true;
+  document.head.appendChild(sc);
+}
 function uiCue(kind, force) {
+  ensureUiSounds();
   if (settings.uiSounds === false) return;
   const playerOpen = $("#player")?.classList.contains("show");
   if (playerOpen && kind !== "warning" && kind !== "error") return;
@@ -3594,7 +3614,7 @@ function startSpot() {
   const n = $$(".slide", s).length; if (n < 2) return;
   spIdx = ((spIdx % n) + n) % n;
   paintSpot(s);
-  if (reducedMotion() || !settings.spotlightRotate) return;
+  if (reducedMotion() || liteMode() || !settings.spotlightRotate) return;
   spTimer = setInterval(() => {
     // Pause while the user is interacting with the hero or the
     // window is hidden; resume on the next tick.
@@ -4907,7 +4927,7 @@ function setupSpy() {
   const back = $(".dback-in"), backBox = $(".dback");
   if (!tabs.length && !back) return;
   const ids = tabs.map((b) => b.dataset.t);
-  const parallax = back && !reducedMotion();
+  const parallax = back && !reducedMotion() && !liteMode();
   let ticking = false;
   const paint = () => {
     ticking = false;
@@ -5124,7 +5144,15 @@ async function malViaAniList(item) {
     if (!best || score > best.score) best = { score, m };
   }
   if (!best || best.score < 55) return null;
-  return { malId: best.m.idMal || null, anilistScore: best.m.averageScore || null };
+  // v1.8.134 Fool Night: keep the identity titles AniList knows.
+  // A Cinemeta anime item carries only the English name, so the
+  // hunt searched one spelling on every source and read
+  // no-results everywhere; romaji/native are the other spellings
+  // anime sites index.
+  return { malId: best.m.idMal || null, anilistScore: best.m.averageScore || null,
+    romajiTitle: best.m.title?.romaji || null,
+    nativeTitle: best.m.title?.native || null,
+    synonyms: (best.m.synonyms || []).slice(0, 4) };
 }
 const malFromJikan = (a) => a?.mal_id ? {
   malId: a.mal_id, url: a.url || `https://myanimelist.net/anime/${a.mal_id}`,
@@ -5197,7 +5225,10 @@ async function malLookup(item) {
   if (!malId) {
     const [a, js] = await Promise.all([
       malViaAniList(item).catch(() => null), jikanSearch()]);
-    if (a) { malId = a.malId; anilistScore = a.anilistScore; }
+    if (a) { malId = a.malId; anilistScore = a.anilistScore;
+      if (!item.romajiTitle && a.romajiTitle) item.romajiTitle = a.romajiTitle;
+      if (!item.nativeTitle && a.nativeTitle) item.nativeTitle = a.nativeTitle;
+      if (!item.synonyms?.length && a.synonyms?.length) item.synonyms = a.synonyms; }
     searched = js;
     if (!malId && searched) malId = searched.malId;
   }
@@ -11885,7 +11916,24 @@ async function collectCandidatesInner(item, episode, run, opts = {}) {
   const want = norm(item.title);
   const clean = item.title.replace(/['’:.\-]/g, " ").replace(/\s+/g, " ").trim();
   const dubChosen = (opts.dubLang || settings.dubLang) !== "original";
-  const altTitles = [item.romajiTitle, item.nativeTitle]
+  // v1.8.134 Fool Night: a Cinemeta anime with no romaji/native
+  // searched one English spelling everywhere and read no-results
+  // on every source. One bounded AniList identity lookup (900ms
+  // race, prep usually already did it on Details) supplies the
+  // spellings anime sites index; timeout = hunt as before.
+  if (isLikelyAnime(item) && !item.romajiTitle && !item.nativeTitle) {
+    try {
+      const a = await withTimeout(malViaAniList(item), 900);
+      if (a?.romajiTitle) item.romajiTitle = a.romajiTitle;
+      if (a?.nativeTitle) item.nativeTitle = a.nativeTitle;
+      if (a?.synonyms?.length && !item.synonyms?.length)
+        item.synonyms = a.synonyms;
+      if (a) logEvent(`anime-identity romaji=${item.romajiTitle || "-"}`
+        + ` native=${item.nativeTitle ? 1 : 0}`);
+    } catch { /* identity lookup is enrichment, never a gate */ }
+  }
+  const altTitles = [item.romajiTitle, item.nativeTitle,
+    ...(item.synonyms || [])]
     .filter((x) => x && x !== item.title);
   // Short core name first ("re zero"), then the full catalogue
   // title: sites index the short name, and searching every source
@@ -12556,7 +12604,13 @@ async function collectCandidatesInner(item, episode, run, opts = {}) {
     EMBED_SERVERS.filter((x) => providerEnabled(x.id))
       .sort((a, b) => ((a.priority || 9) - (b.priority || 9)) * 20
         + serverNameScore(t("server")(b.n), huntCtx)
-        - serverNameScore(t("server")(a.n), huntCtx))
+        - serverNameScore(t("server")(a.n), huntCtx)
+        // v1.8.134: anime carrying a TMDB id (Fool Night
+        // moviedb 326247) pins the TMDB-keyed family first;
+        // memory score must not push it into the 1.8s tail
+        // behind IMDb-keyed families that read no-links.
+        + ((animeTitle && /^\d+$/.test(String(item.tmdb_id || item.moviedb_id || "")))
+          ? ((b.tmdbKeyed ? 1000 : 0) - (a.tmdbKeyed ? 1000 : 0)) : 0))
       .forEach((srv, i) => {
       const page = srv.tmdbKeyed ? null : embedUrl(srv, item, episode);
       extractionPending++;

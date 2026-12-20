@@ -2563,3 +2563,19 @@ body.reduce .car,body.reduce .cast{scroll-behavior:auto}
 .rail .rh h2{min-width:0;overflow:hidden;text-overflow:ellipsis}
 .mc .poster,.tc .poster{transition:transform var(--motion-med) var(--motion-ease),opacity var(--motion-fast) ease,box-shadow var(--motion-med) ease}
 @media (max-height:640px){.spot-hero{min-height:0}.spot-hero .sc{padding-top:72px;padding-bottom:28px}}
+
+/* v1.8.134 LITE (Core 2 Duo / software rendering): visible
+   weight cut. Smaller hero, no hover lift/scale, no spoiler
+   blur filter (opacity mask instead), offscreen rails and
+   cards skipped, shorter transitions, no card shadow paint. */
+body.lite .spot-hero{height:clamp(300px,40vh,380px)}
+body.lite .spot-hero .sc h1{font-size:clamp(30px,3.4vw,44px)}
+body.lite .mc:hover,body.lite .char-card:hover,
+body.lite .mc:hover .poster,body.lite .mc:focus-visible .poster,
+body.lite .poster:hover,body.lite .tc:hover .poster{transform:none;box-shadow:none}
+body.lite .er .tx p.spo{filter:none!important;opacity:.35}
+body.lite .er:hover .tx p.spo,body.lite .er:focus-within .tx p.spo{opacity:1}
+body.lite .rail,body.lite .mc,body.lite .tc{content-visibility:auto;contain-intrinsic-size:auto 320px}
+body.lite .vin{animation:none}
+body.lite .slide{transition:opacity .18s ease,visibility .18s}
+body.lite *{transition-duration:.12s!important}
