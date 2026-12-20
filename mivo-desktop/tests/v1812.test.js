@@ -71,8 +71,8 @@ test("details, season and watch pages trigger episode enrichment", () => {
 });
 
 test("version is 1.8.64 everywhere", () => {
-  assert.strictEqual(JSON.parse(read("package.json")).version, "1.8.118");
-  assert.ok(read("src-tauri/Cargo.toml").includes('version = "1.8.118"'));
+  assert.strictEqual(JSON.parse(read("package.json")).version, "1.8.119");
+  assert.ok(read("src-tauri/Cargo.toml").includes('version = "1.8.119"'));
   assert.strictEqual(
-    JSON.parse(read("src-tauri/tauri.conf.json")).version, "1.8.118");
+    JSON.parse(read("src-tauri/tauri.conf.json")).version, "1.8.119");
 });

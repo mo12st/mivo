@@ -185,6 +185,11 @@ function cinemetaItem(v) {
     || tags.some((g) => /^(adult|porn|pornographic|hentai|nsfw|xxx)$/i.test(g.trim()))
     || /^(nc-17|x|xxx|rx - hentai|r18)$/i.test(age_rating || "");
   return { id, title, year: _str(v.year), media_type, adult,
+    // v1.8.119: Cinemeta meta already carries the TMDB id
+    // (moviedb_id); dropping it forced a Wikidata lookup that
+    // misses newer titles (harness: 3/399 unresolved there,
+    // all 3 present here). Carry it so Vidrift never waits.
+    tmdb_id: /^\d+$/.test(_str(v.moviedb_id) || "") ? _str(v.moviedb_id) : null,
     isAdult: adult, age_rating, tags,
     kind: media_type === "series" ? "Series" : "Movie",
     rating: _str(v.imdbRating), overview: _str(v.description),
@@ -1668,32 +1673,54 @@ const embedUrl = (srv, item, episode) => { const id = imdbIdOf(item) || item.id;
 // direct HLS while the IMDb-keyed URL 404s.
 async function tmdbIdFor(item) {
   const imdb = imdbIdOf(item);
+  // v1.8.119 success-rate: the id the catalog already gave us
+  // wins instantly; Wikidata is only a fallback now.
+  const carried = String(item?.tmdb_id || item?.moviedb_id || "");
+  if (/^\d+$/.test(carried)) return carried;
   if (!imdb) return null;
   const cache = store("mivo-tmdb-ids", {});
   const hit = cache[imdb];
-  if (hit && Date.now() - hit.at < 30 * 86400000) return hit.tmdb;
-  const prop = item.media_type === "series" ? "P4983" : "P4947";
-  const q = `SELECT ?tmdb WHERE { ?w wdt:P345 "${imdb}" ; wdt:${prop} ?tmdb } LIMIT 1`;
+  if (hit?.tmdb && Date.now() - hit.at < 30 * 86400000) return hit.tmdb;
+  // Negative answers expire in 6h: a title Wikidata/Cinemeta
+  // learns tomorrow must not stay dead for a month, but a dead
+  // lookup must not repeat on every Play either.
+  if (hit && !hit.tmdb && Date.now() - hit.at < 6 * 3600000) return null;
+  const remember = (tmdb) => {
+    const next = { ...cache, [imdb]: { tmdb: tmdb || null, at: Date.now() } };
+    const keys = Object.keys(next);
+    if (keys.length > 400) for (const k of keys.slice(0, keys.length - 400)) delete next[k];
+    try { localStorage.setItem("mivo-tmdb-ids", JSON.stringify(next)); } catch { /* quota */ }
+    return tmdb || null;
+  };
+  // Both TMDB properties: media_type is sometimes missing or
+  // mislabelled (animation film vs series), and the single-prop
+  // query then answered empty for a title that does resolve.
+  const q = `SELECT ?tmdb WHERE { ?w wdt:P345 "${imdb}" . `
+    + `{ ?w wdt:P4947 ?tmdb } UNION { ?w wdt:P4983 ?tmdb } } LIMIT 1`;
   // v1.8.117 harness (298 titles): Wikidata intermittently 429s;
   // one failed lookup used to kill the proven Vidrift family for
   // that title. Retry with backoff before giving up.
   for (let attempt = 0; attempt < 3; attempt++) {
-  try {
-    const d = await withTimeout(malFetchJson(
-      "https://query.wikidata.org/sparql?format=json&query="
-      + encodeURIComponent(q)), 6000);
-    const tmdb = d?.results?.bindings?.[0]?.tmdb?.value || null;
-    if (tmdb && /^\d+$/.test(tmdb)) {
-      const next = { ...cache, [imdb]: { tmdb, at: Date.now() } };
-      const keys = Object.keys(next);
-      if (keys.length > 400) for (const k of keys.slice(0, keys.length - 400)) delete next[k];
-      try { localStorage.setItem("mivo-tmdb-ids", JSON.stringify(next)); } catch { /* quota */ }
-      return tmdb;
-    }
-    break; // answered, no TMDB id: retrying will not invent one
-  } catch { await new Promise((r) => setTimeout(r, 700 * (attempt + 1))); }
+    try {
+      const d = await withTimeout(malFetchJson(
+        "https://query.wikidata.org/sparql?format=json&query="
+        + encodeURIComponent(q)), 6000);
+      const tmdb = d?.results?.bindings?.[0]?.tmdb?.value || null;
+      if (tmdb && /^\d+$/.test(tmdb)) return remember(tmdb);
+      break; // answered, no TMDB id there: try Cinemeta below
+    } catch { await new Promise((r) => setTimeout(r, 700 * (attempt + 1))); }
   }
-  return null;
+  // v1.8.119 fallback resolver: Cinemeta meta moviedb_id.
+  // Harness 2026-12-20: Wikidata resolved 396/399; the other 3
+  // (newer titles) all carry moviedb_id in Cinemeta meta.
+  try {
+    const kind = item.media_type === "series" ? "series" : "movie";
+    const d = await withTimeout(malFetchJson(
+      `${CINEMETA}/meta/${kind}/${imdb}.json`), 6000);
+    const tmdb = String(d?.meta?.moviedb_id || "");
+    if (/^\d+$/.test(tmdb)) return remember(tmdb);
+  } catch { /* fall through to negative cache */ }
+  return remember(null);
 }
 // Extracted streams sit behind CDN Referer/CORS checks: play them
 // through the Rust mivo-stream proxy, which replays the Referer and

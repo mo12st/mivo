@@ -13,10 +13,10 @@ const main = read("src/main.js");
 const lib = read("src-tauri/src/lib.rs");
 const R = require("../src/ranking.js");
 
-test("version is 1.8.118 everywhere it lives", () => {
-  assert.equal(JSON.parse(read("package.json")).version, "1.8.118");
-  assert.match(read("src-tauri/tauri.conf.json"), /"version": "1\.8\.118"/);
-  assert.match(read("src-tauri/Cargo.toml"), /version = "1\.8\.118"/);
+test("version is 1.8.119 everywhere it lives", () => {
+  assert.equal(JSON.parse(read("package.json")).version, "1.8.119");
+  assert.match(read("src-tauri/tauri.conf.json"), /"version": "1\.8\.119"/);
+  assert.match(read("src-tauri/Cargo.toml"), /version = "1\.8\.119"/);
 });
 
 test("foreign clean sources head the movie hunt, Miruro heads anime", () => {

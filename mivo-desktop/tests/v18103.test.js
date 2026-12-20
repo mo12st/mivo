@@ -50,7 +50,7 @@ test("series pin: identity only, pinned provider first, fallback hunt", () => {
   assert.ok(main.includes('store("mivo.seriesPin.v1"'));
   assert.ok(main.includes("series-pin saved provider="));
   assert.ok(main.includes("series-pin provider="));
-  assert.ok(main.includes("seriesPin ? 1 : 5")); // v1.8.118 lane restore
+  assert.ok(main.includes("seriesPin ? 1 : 5")); // v1.8.119 lane restore
   const pinBlock = main.slice(main.indexOf("const seriesPinOf"),
     main.indexOf("function rememberSource"));
   assert.ok(!/rawUrl:.*pin|url: rawUrl/.test(pinBlock),
@@ -59,9 +59,9 @@ test("series pin: identity only, pinned provider first, fallback hunt", () => {
     && pinBlock.includes("subLang:"));
 });
 
-test("version is 1.8.118 everywhere", () => {
-  assert.strictEqual(JSON.parse(read("package.json")).version, "1.8.118");
-  assert.ok(read("src-tauri/Cargo.toml").includes('version = "1.8.118"'));
+test("version is 1.8.119 everywhere", () => {
+  assert.strictEqual(JSON.parse(read("package.json")).version, "1.8.119");
+  assert.ok(read("src-tauri/Cargo.toml").includes('version = "1.8.119"'));
   assert.strictEqual(
-    JSON.parse(read("src-tauri/tauri.conf.json")).version, "1.8.118");
+    JSON.parse(read("src-tauri/tauri.conf.json")).version, "1.8.119");
 });

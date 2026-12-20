@@ -91,6 +91,26 @@ stages.push(await timed("wikidata-imdb-tmdb", async () => {
     batches, rateLimited };
 }));
 
+// v1.8.119 fallback resolver: Cinemeta meta moviedb_id for
+// whatever Wikidata missed. Measures the combined rate.
+stages.push(await timed("cinemeta-moviedb-fallback", async () => {
+  const missing = [...movies.map((m) => [m, "movie"]),
+    ...series.map((m) => [m, "series"])]
+    .filter(([m]) => !tmdbByImdb.has(m.imdb_id || m.id));
+  let recovered = 0;
+  for (const [m, kind] of missing) {
+    try {
+      const d = await getJson(
+        `https://v3-cinemeta.strem.io/meta/${kind}/${m.imdb_id || m.id}.json`);
+      const tmdb = String(d.meta?.moviedb_id || "");
+      if (/^\d+$/.test(tmdb)) { tmdbByImdb.set(m.imdb_id || m.id, tmdb); recovered++; }
+    } catch { /* counted below */ }
+  }
+  return { missing: missing.length, recovered,
+    combined: tmdbByImdb.size, asked: imdbIds.length,
+    rate: imdbIds.length ? +(tmdbByImdb.size / imdbIds.length).toFixed(3) : 0 };
+}));
+
 // Vidrift embed status for a bounded subset of resolved movies.
 // Status + latency only; bodies/URLs never printed.
 stages.push(await timed("vidrift-embed-status", async () => {
