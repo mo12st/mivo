@@ -62,7 +62,11 @@ const artCandidates = (i, backdrop) => {
     push(`https://images.metahub.space/poster/medium/${ttKnown}/img`);
   }
   const tt = String(i.id || "").match(/tt\d+/)?.[0];
-  if (tt && !out.length) {
+  // v1.8.127: a derived season/part card with no art of its own
+  // must not inherit the parent's poster/banner through this
+  // last fallback either (same rule as the constructed URLs
+  // above); the titled placeholder is honest, borrowed art is not.
+  if (tt && !out.length && !i._seasonEntry && !i._derivedPage) {
     // Constructed URLs only when metadata gave us nothing: when
     // fields exist but 404, the constructed twin 404s too and
     // just delays the placeholder.

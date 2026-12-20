@@ -86,3 +86,9 @@ Read `docs/engineering/MIVO_DESIGN_BIBLE.md` plus the relevant
 `entertainment-*`, `motion-design-director`, `ux-architecture`,
 `accessibility-design`, `desktop-responsive-design` skills before
 visual changes. Senior design critic enforcement applies.
+
+The ten design skill folders keep their original directory names;
+each skill's identity is its `name: mivo-*` frontmatter. Snapshot
+pushes cannot delete/rename directories, so do not duplicate them
+under `mivo-*` folders — a real rename needs a push with delete
+permission from the owner or the parallel agent.

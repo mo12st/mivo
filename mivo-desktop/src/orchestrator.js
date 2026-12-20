@@ -1691,7 +1691,16 @@
     const raw = String(gotTitle || "").toLowerCase();
     const year = parseInt(opts.year, 10) || 0;
     const years = [...raw.matchAll(/\b(19|20)\d{2}\b/g)].map((m) => +m[0]);
-    if (year && years.length) score += years.includes(year) ? 2 : -4;
+    if (year && years.length) {
+      // v1.8.127 remake gate: an explicitly named year a
+      // generation away (Ranma 2024 vs 1989, Dune 2021 vs 1984)
+      // is a different work, not a -4 nudge. Small gaps stay a
+      // penalty: a later season legitimately names a later year.
+      if (!years.includes(year)
+          && Math.min(...years.map((y) => Math.abs(y - year))) > 15)
+        return -Infinity;
+      score += years.includes(year) ? 2 : -4;
+    }
     const ep = opts.episode, se = opts.season;
     // Season/part identity (v1.8.38): "Final Season Episode 1"
     // and "Season 3 Part 2 Episode 1" are different works from
@@ -1989,8 +1998,32 @@
         // v1.8.117 Frieren: romaji short name shares only the
         // distinctive core token; that token alone is identity.
         const core = coreTitle(want);
-        if (core && !core.includes(" ") && gt.has(core)) return true;
+        // v1.8.127: the Frieren core bypass must not wave through
+        // a sibling work carrying its own subtitle ("Konosuba
+        // Legend of Crimson Episode 1" for S1E1 scored 10.5).
+        // Core alone is identity only when the result adds no
+        // distinctive words of its own beyond season/episode/
+        // quality/dub markers.
+        const MARKERS = new Set(["season","episode","ep","part","final",
+          "dub","dubbed","sub","subbed","hd","4k","1080p","720p","480p",
+          "remastered","extended","edition","uncut",
+          // romaji/grammar particles are not identity words:
+          // "Sousou no Frieren" adds only "sousou" of substance
+          "the","a","an","of","and","no","wa","ni","ga","mo","de",
+          "la","le","el","to","in","on","at","for","with"]);
+        const extraDistinct = extra.filter((t) => !MARKERS.has(t)
+          && !/^\d+$/.test(t));
+        if (core && !core.includes(" ") && gt.has(core)
+            && extraDistinct.length < 2) return true;
         if (missing.length >= 2 && extra.length >= 2) return false;
+        // v1.8.127: an anime S1 episode hunt whose result carries
+        // an extra distinctive subtitle the wanted title lacks is
+        // the compilation/sibling film ("Solo Leveling
+        // ReAwakening Episode 1" scored 17 for S1E1). Later
+        // seasons legitimately carry season subtitles, so S1 only.
+        if (ep != null && opts.anime && (se == null || se <= 1)
+            && missing.length === 0 && extraDistinct.length >= 1
+            && !coreTitle(want)) return false;
         // Sibling film (v1.8.114, Spider-Man: Across the
         // Spider-Verse could-not-play frame): "Into the
         // Spider-Verse" shares the franchise tokens and cleared
@@ -2049,6 +2082,27 @@
     // name is the right part and wins outright. Without a
     // named part, plain is only demoted — it may be an
     // all-seasons page on other sites.
+    // v1.8.127: a plain result naming no season/part serving a
+    // season>1 hunt is demoted for every kind, not only named
+    // anime parts: "The Apothecary Diaries Episode 4" scored 10
+    // for S3E4 and played S1 under an S3 label when it was the
+    // only page that answered. Demotion, not rejection: some
+    // sites index every season on one plain page, and the
+    // season-qualified page always outranks it now.
+    if (se != null && se > 1 && ep != null && best > -Infinity
+        && !gots.some((g) => explicitSeasonOf(g) === se
+          || seasonPartOf(g)?.part != null || seasonPartOf(g)?.final
+          || new RegExp(`(?:season|الموسم|موسم)\\s*0*${se}\\b`)
+            .test(String(g).toLowerCase()))) {
+      const plainish = wants.some((w) => {
+        const wt = new Set(titleTokens(w));
+        return gots.some((g) => titleTokens(g)
+          .filter((t) => !["episode","ep","season"].includes(t)
+            && !/^\d+$/.test(t))
+          .every((t) => wt.has(t)));
+      });
+      if (plainish && !opts.anime) best -= 6;
+    }
     if (opts.anime && se != null && se > 1 && ep != null
         && best > -Infinity) {
       const nameToks = titleTokens(opts.episodeName || "");
@@ -2062,8 +2116,18 @@
       else {
         const plainExact = wants.some((w) => {
           const wt = titleTokens(w);
+          // The wanted title itself carrying the part name is
+          // not the plain parent entry ("...: Steel Ball Run
+          // Episode 1" is the right part, not Phantom Blood).
+          if (nameToks.length
+              && nameToks.every((t) => wt.includes(t))) return false;
           return wt.length && gots.some((g) => {
-            const gt = titleTokens(g);
+            // v1.8.127: site titles carry "Episode 1"; strip
+            // episode/season/number tokens before the plain
+            // comparison or the plain entry escapes the gate.
+            const gt = titleTokens(g).filter((t) =>
+              !["episode","ep","season"].includes(t)
+              && !/^\d+$/.test(t));
             return gt.length === wt.length
               && gt.every((t, i) => t === wt[i]);
           });
@@ -5826,10 +5890,20 @@
     ron: "ro", gre: "el", ell: "el", heb: "he", ind: "id", may: "ms",
     msa: "ms", tha: "th", vie: "vi", ukr: "uk", fil: "fil", tgl: "fil",
   };
+  const AUDIO_LANG_NAMES = { english: "en", arabic: "ar",
+    japanese: "ja", french: "fr", spanish: "es", german: "de",
+    italian: "it", portuguese: "pt", russian: "ru", turkish: "tr",
+    hindi: "hi", urdu: "ur", persian: "fa", korean: "ko",
+    chinese: "zh", dutch: "nl", polish: "pl" };
   function audioLangCode(code) {
-    const c = String(code || "").toLowerCase();
+    // v1.8.127: HLS renditions name "en-US" / "English" /
+    // "Japanese"; returning "" broke panel dedupe and showed
+    // duplicate dub rows.
+    const c = String(code || "").trim().toLowerCase();
     if (!c || c === "und" || c === "unk") return "";
-    return AUDIO_LANG_ALIASES[c] || (c.length === 2 ? c : "");
+    if (AUDIO_LANG_NAMES[c]) return AUDIO_LANG_NAMES[c];
+    const head = c.split(/[-_]/)[0];
+    return AUDIO_LANG_ALIASES[head] || (head.length === 2 ? head : "");
   }
   // The audio languages a file really carries, with the video tracks
   // dropped. An empty list means "not known yet", never "no audio".

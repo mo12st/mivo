@@ -39,6 +39,11 @@
     // missed, a 0ms gate let wrong-work short streams (1663s for a
     // 7980s film) burn full attempts. The ceiling is gone; an 800ms
     // recovery probe is cheaper than a 7-20s wrong attempt.
+    // v1.8.127: the recovery probe is bounded. It used to stay
+    // 800ms forever, so every failover long past the ceiling
+    // paid a serial probe before the manifest hls.js fetches
+    // anyway. Past ceiling+3s the player starts directly.
+    if (elapsed >= ceilingMs + 3000) return 0;
     if (elapsed >= ceilingMs - reserve) return 800;
     return Math.max(0, Math.min(1500, ceilingMs - reserve - elapsed));
   }

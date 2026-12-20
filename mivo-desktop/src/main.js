@@ -193,7 +193,18 @@ function cinemetaItem(v) {
     isAdult: adult, age_rating, tags,
     kind: media_type === "series" ? "Series" : "Movie",
     rating: _str(v.imdbRating), overview: _str(v.description),
-    poster_url: _str(v.poster), backdrop_url: _str(v.background),
+    // v1.8.127 keyless artwork: metahub serves poster/background/
+    // logo by IMDb id with no API key (measured live: poster
+    // small ~21-60KB, background small ~22KB). A Cinemeta row
+    // missing poster used to be dropped from the catalog
+    // entirely; construct the keyless URL instead. TMDB's API
+    // needs a key we do not have; this is the alternative.
+    poster_url: _str(v.poster)
+      || (/^tt\d+$/.test(id)
+        ? `https://images.metahub.space/poster/medium/${id}/img` : null),
+    backdrop_url: _str(v.background)
+      || (/^tt\d+$/.test(id)
+        ? `https://images.metahub.space/background/medium/${id}/img` : null),
     genres, cast: _strList(v.cast), runtime: _str(v.runtime),
     trailer_youtube_id: trailer, logo_url: _str(v.logo),
     directors: _strOrList(v.director), writers: _strOrList(v.writer),
@@ -2485,7 +2496,11 @@ const logoCandidates = (i) => {
   const cands = [];
   const push = (u) => { if (u && !cands.includes(u)) cands.push(u); };
   metahubVariants(i?.logo_url).forEach(push); push(i?.logo_url);
-  const tt = String(i?.id || "").match(/tt\d+/)?.[0];
+  // v1.8.127: AniList-shaped items carry imdb_id, not a tt id;
+  // derived pages never borrow the parent logo.
+  const tt = (i?._seasonEntry || i?._derivedPage) ? null
+    : String(i?.imdb_id || i?.canonicalId || i?.id || "")
+      .match(/tt\d+/)?.[0];
   if (tt) for (const size of ["small", "medium"])
     for (const host of ["images.metahub.space", "live.metahub.space"])
       push(`https://${host}/logo/${size}/${tt}/img`);
@@ -9230,7 +9245,9 @@ async function openSources(item, episode = null) {
             ORCH?.resultSlugTitle ? ORCH.resultSlugTitle(r.url) : ""].filter(Boolean);
           const score = ORCH?.resultMatchScore
             ? ORCH.resultMatchScore([item.title], gotTitles,
-                { year: item.year, ...huntTargetOf(item, episode) })
+                { year: item.year, movie: !episode,
+                  anime: isLikelyAnime(item),
+                  ...huntTargetOf(item, episode) })
             : want.filter((w) => norm(r.title).includes(w)).length * 3;
           return { r, score };
         }).filter((x) => x.score >= 4).sort((a, b) => b.score - a.score);
@@ -10472,6 +10489,7 @@ function huntDubs(item, episode, opts = {}) {
             ? ORCH.resultMatchScore([item.title], [r.title,
                 ORCH?.resultSlugTitle ? ORCH.resultSlugTitle(r.url) : ""],
               { year: item.year, season: target.season,
+                movie: !episode,
                 anime: isLikelyAnime(item),
                 episodeName: episode?.name || null,
                 episode: episode?.episode ?? null })
@@ -10515,6 +10533,7 @@ function huntDubs(item, episode, opts = {}) {
               ? ORCH.resultMatchScore([item.title], [r.title,
                   ORCH?.resultSlugTitle ? ORCH.resultSlugTitle(r.url) : ""],
                 { year: item.year, season: target.season,
+                  movie: !episode,
                   anime: isLikelyAnime(item),
                   episodeName: episode?.name || null,
                   episode: episode?.episode ?? null })

@@ -70,7 +70,9 @@
   // 300s/720s (2026-12-18); its dub had neither, so only the sub
   // variant is marked.
   const DIRTY_WORDS = /hard[\s-]?sub|burned|burnt[\s-]?in|watermark|latanime|animeultima|ترجمة محروقة|مترجمة محروقة|علامة مائية/i;
-  const CLEAN_WORDS = /no[\s-]?subs?\b|بدون ترجمة|من غير ترجمة/i; // soft-sub/bare clean/raw in a label is marketing, not evidence (v1.8.125)
+  // v1.8.127: "no subs" proves no burned subtitles, not no
+  // watermark; it is no longer clean evidence. Only an explicit
+  // verdict or a proven-clean extractor family certifies clean.
   function cleanlinessOf(c) {
     if (!c || typeof c !== "object") return "unknown";
     const verdict = String(c.cleanliness || "").toLowerCase();
@@ -95,7 +97,6 @@
     // past the hardsub presumption. Named dub stays exempt.
     if (providerGroup(c.source || c.label) === "ar"
         && !/\bdub\b|مدبلج/i.test(text)) return "dirty";
-    if (CLEAN_WORDS.test(text)) return "clean";
     // Evidence-proven clean families (v1.8.121): Vidrift direct HLS
     // (frame-checked clean on his titles, no watermark/hardsub) and
     // Miruro merged sub+dub HLS (anime near-perfect on his PC, HLS
@@ -107,7 +108,14 @@
     // must not inherit Vidrift's verified-clean evidence.
     const hostOf = (u) => String(u || "").toLowerCase()
       .replace(/^https?:\/\//, "").split(/[/?#]/)[0].split(":")[0];
-    const hosts = [c.url, c.rawUrl].map(hostOf).filter(Boolean);
+    // v1.8.127: the real candidate shape is url=local proxy,
+    // rawUrl=CDN, referer=extractor page. Host-checking url/
+    // rawUrl alone classified every real Miruro/Vidrift stream
+    // unknown, costing the 900ms grace + probe + no fast commit
+    // on the common foreign stream. The referer is set by our
+    // own extractor from the page it extracted, so its host is
+    // the same evidence class as the stream host.
+    const hosts = [c.url, c.rawUrl, c.referer].map(hostOf).filter(Boolean);
     const srcName = String(c.source || c.label || "").trim().toLowerCase();
     if (hosts.some((h) => h === "vidrift.net" || h.endsWith(".vidrift.net")
         || h === "miruro.tv" || h.endsWith(".miruro.tv")
