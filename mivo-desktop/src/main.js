@@ -586,11 +586,17 @@ const saveSettings = () => {
 const mivoLog = [];
 function logEvent(msg) {
   mivoLog.push(`${new Date().toISOString()} ${String(msg).slice(0, 300)}`);
-  if (mivoLog.length > 200) mivoLog.splice(0, mivoLog.length - 200);
+  if (mivoLog.length > 600) mivoLog.splice(0, mivoLog.length - 600);
 }
 // Render breadcrumbs in crash.log: on the Core 2 Duo the process died
 // while painting home posters with no JS error, so each render stage
 // and poster-queue milestone is logged (throttled by the callers).
+// v1.8.139 owner-evidence lines: one greppable prefix per defect
+// (diag-home / diag-play / diag-download), title+episode named,
+// host only, never a signed URL. Copy via Settings -> Copy log.
+const diagWork = (item, ep) => `work=${item?.id || "?"}`
+  + ` title=${JSON.stringify(String(item?.title || "?").slice(0, 60))}`
+  + (ep ? ` ep=S${ep.season}E${ep.episode}` : "");
 const renderLog = (msg) => { try { invoke?.("app_log", { level: "render", message: msg }); } catch { /* best-effort */ } };
 // Full stack traces to crash.log (v1.6.5): the recurring
 // "Assignment to constant variable" arrived message-only, so the
@@ -7436,6 +7442,10 @@ function upsertDownload(rec) {
   const i = downloadsList.findIndex((d) => d.id === rec.id);
   const prev = i >= 0 ? downloadsList[i] : null;
   if (i >= 0) downloadsList[i] = rec; else downloadsList.unshift(rec);
+  if (!prev || prev.status !== rec.status)
+    logEvent(`diag-download status=${rec.status} title=${JSON.stringify(String(rec.title || "?").slice(0, 60))}`
+      + ` quality=${rec.quality || "?"} pct=${rec.total ? Math.round(100 * (rec.downloaded || 0) / rec.total) : "?"}`
+      + (rec.error ? ` err=${String(rec.error).slice(0, 120)}` : ""));
   if (prev && prev.status !== "completed" && rec.status === "completed") {
     recordServer({ source: rec.source || "download", url: rec.source_url }, "play-ok");
     if (settings.notifyDownloadComplete && allowedDownload(rec))
@@ -7531,9 +7541,12 @@ async function startDownload(item, episode = null, opts = {}) {
       source: c.source || c.label || null });
     if (sources.length >= 8) break;
   }
-  if (!sources.length) { if (!opts.quiet) toast(t("dlEmbedOnly"), "alert"); return false; }
+  if (!sources.length) { logEvent(`diag-download result=no-sources ${diagWork(item, episode)} candidates=${candidates.length}`);
+    if (!opts.quiet) toast(t("dlEmbedOnly"), "alert"); return false; }
+
   if (!opts.smart && !opts.quiet && sources.length > 1) toast(t("dlTryingServers")(sources.length), "download");
   const best = sources[0];
+  logEvent(`diag-download result=start ${diagWork(item, episode)} quality=${best.quality || "?"} sources=${sources.length}`);
   try {
     const rec = await invoke("download_start", { request: {
       itemId: item.id, mediaType: item.media_type || "movie", title: item.title,
@@ -7549,12 +7562,14 @@ async function startDownload(item, episode = null, opts = {}) {
       force: !!opts.quality,
       sources,
     } });
+    logEvent(`diag-download result=started ${diagWork(item, episode)} status=${rec?.status || "?"}`);
     upsertDownload(rec);
     if (opts.quiet) return true;
     toast(opts.smart
       ? t("dlNextStarted")(`${item.title} · S${episode.season} E${episode.episode}`)
       : t("dlStarted"), "download");
   } catch (e) {
+    logEvent(`diag-download result=error ${diagWork(item, episode)} err=${String(e?.message || e).slice(0, 120)}`);
     if (!opts.quiet) toast(typeof e === "string" ? e : t("dlStartFail"), "alert");
     return false;
   }
@@ -14432,6 +14447,7 @@ function warmShell(item, episode, mode) {
 // line says it plainly, and two quiet actions are offered. No alert icon,
 // no "all servers failed" alarm, and he is not thrown out of the player.
 function paintPlayerFail(item, episode) {
+  logEvent(`diag-play result=fail ${diagWork(item, episode)}`);
   playerFailState = Date.now(); // v1.8.83 (D1): this is not playback
   const el = $("#player");
   if (!el || !el.classList.contains("show")) return false;  el.classList.remove("warming");
@@ -15265,6 +15281,9 @@ function renderVideoPlayer(item, url, opts = {}) {
             ttffMs: opts.timing?.report?.().total ?? (Date.now() - playT0) });
         }
       }
+      logEvent(`diag-play result=first-frame ${diagWork(playCtx?.item, playCtx?.episode)}`
+        + ` clickToFrameMs=${opts.timing?.report?.().total ?? (Date.now() - playT0)}`
+        + ` height=${video.videoHeight || "?"}`);
       recordServer({ ...opts.candidates[opts.candIdx],
         quality: video.videoHeight ? video.videoHeight + "p" : opts.candidates[opts.candIdx].quality },
         "play-ok", Date.now() - playT0);
@@ -17159,6 +17178,7 @@ async function render() {
     syncWatchRect();
     return;
   }
+  const renderT0 = performance.now();
   let h = "";
   if (view === "home") h = `<div class="vin vin-home">${vHome()}</div>`;
   else if (animeHubOn()) h = vAnimeHome();
@@ -17199,7 +17219,10 @@ async function render() {
   scheduleViewportPrefetch(v);
   requestAnimationFrame(() => syncAllCarArrows(v));
   requestAnimationFrame(revealSeasonSelector);
-  requestAnimationFrame(() => renderLog(`render ${view} first paint`));
+  requestAnimationFrame(() => { renderLog(`render ${view} first paint`);
+    if (view === "home") logEvent(`diag-home openMs=${Math.round(performance.now() - renderT0)}`
+      + ` nodes=${v.querySelectorAll("*").length} cards=${v.querySelectorAll(".mc").length}`
+      + ` posters=${v.querySelectorAll("img.deferred-art").length} htmlKB=${Math.round(h.length / 1024)}`); });
   v.scrollTop = targetScroll;
   if (targetScroll) requestAnimationFrame(() => { v.scrollTop = targetScroll; });
   v.onscroll = null;
