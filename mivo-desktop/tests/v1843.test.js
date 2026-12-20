@@ -86,7 +86,7 @@ test("a seek still never re-resolves the source", () => {
   // handler, a seek would pay for a whole new hunt.
   const at = main.indexOf("const scheduleSeek = (t, delay = 180) =>");
   const handler = main.slice(at, at + 1400);
-  assert.ok(handler.includes("video.currentTime = seekTarget"));
+  assert.ok(handler.includes("video.currentTime = plan ? plan.target : seekTarget"));
   for (const forbidden of ["extract_stream", "loadSource", "collectCandidates", "openPlayer"])
     assert.ok(!handler.includes(forbidden), `seek handler calls ${forbidden}`);
 });

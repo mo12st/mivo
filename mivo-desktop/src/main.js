@@ -10,6 +10,8 @@ const invoke = window.__TAURI__?.core?.invoke;
 const ORCH = window.MivoOrchestrator || null;
 // The six playback rules as pure policy (src/playback-rules.js).
 const RULES = window.MivoPlaybackRules || null;
+// MIVO PULSE predictive source intelligence (src/pulse.js).
+const PULSE = window.MivoPulse || null;
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -130,6 +132,13 @@ function finishPlayTiming(timing) {
       if (ORCH?.summarizeTtffSamples)
         phaseLog("ttff-summary "
           + JSON.stringify(ORCH.summarizeTtffSamples(kept)));
+      // PULSE prep accounting: a non-cold source means preparation
+      // (Details/intent/viewport/next-episode) paid off at Play.
+      if (PULSE) {
+        pulseCache = PULSE.recordPrepOutcome(pulseState(),
+          lastTtff.source !== "cold", timing.prefetchLeadMs || 0);
+        pulseSave(); pulseSummaryLog();
+      }
     } catch { /* diagnostics only */ }
   });
 }
@@ -6443,6 +6452,7 @@ async function vDetails(id, mediaType, gen = null) {
   // by the time they press Play the candidates are usually cached.
   const nx0 = (item.episodes || []).length ? nextEpisode(item) : null;
   prefetchCandidates(item, nx0 ? { ...nx0, label: `S${nx0.season} E${nx0.episode}` } : null);
+  pulseWarmup(seriesPinOf(item)?.host || "");
   // Warm hls.js while reading Details so Play's first frame is not
   // gated on a CDN script fetch (script load only, no player).
   ensureHls().catch(() => {});
@@ -9727,6 +9737,9 @@ function recordServer(c, event, ms = null, ctx = null) {
         online: typeof navigator === "undefined" || navigator.onLine !== false });
     if (!out.recorded) return;
     serverMemoryCache = out.memory;
+    pulseObserve(c.source || c.provider || "server",
+      c.host || c.url || "", /ok|stable/.test(event),
+      Number.isFinite(ms) ? ms : null);
     localStorage.setItem("mivo.serverMemory.v2",
       JSON.stringify(out.memory));
   } catch { /* memory is best-effort, never blocks playback */ }
@@ -9745,6 +9758,7 @@ function recordHunt(name, outcome) {
           || navigator.onLine !== false });
     if (!out.recorded) return false;
     serverMemoryCache = out.memory;
+    pulseObserve(name, "", !!outcome.found);
     clearTimeout(huntSaveTimer);
     huntSaveTimer = setTimeout(() => {
       try { localStorage.setItem("mivo.serverMemory.v2",
@@ -9752,6 +9766,66 @@ function recordHunt(name, outcome) {
     }, 2000);
     return true;
   } catch { return false; /* measurement never blocks playback */ }
+}
+// MIVO PULSE (v1.8.118): rolling source-intelligence profiles,
+// prep hit-rate and seek-to-frame samples, persisted bounded in
+// mivo.pulse.v1 (provider label + host only, never a signed URL).
+// Pure policy in pulse.js; this is only the store + wiring. Every
+// write is best-effort and debounced: measurement never blocks Play.
+let pulseCache = null, pulseSaveTimer = null;
+function pulseState() {
+  if (pulseCache) return pulseCache;
+  let raw = null;
+  try { raw = store("mivo.pulse.v1", null); } catch { raw = null; }
+  pulseCache = PULSE ? PULSE.sanitizePulse(raw) : null;
+  return pulseCache;
+}
+function pulseSave() {
+  clearTimeout(pulseSaveTimer);
+  pulseSaveTimer = setTimeout(() => {
+    try { localStorage.setItem("mivo.pulse.v1",
+      JSON.stringify(pulseCache)); } catch { /* best-effort */ }
+  }, 1500);
+}
+function pulseObserve(provider, host, ok, latencyMs = null) {
+  if (!PULSE || !provider) return;
+  try {
+    pulseCache = PULSE.recordObservation(pulseState(),
+      { provider, host, ok, latencyMs });
+    pulseSave();
+  } catch { /* measurement never blocks playback */ }
+}
+// Connection warmup on Details: preconnect the pin host and the
+// best-profile source hosts (bounded, save-data/slow-line aware in
+// pulse.js) so DNS/TLS is already done when Play extracts. Links
+// are replaced per page, never accumulated.
+function pulseWarmup(pinHost = "") {
+  if (!PULSE || !settings.prefetchSources) return;
+  try {
+    const origins = PULSE.warmupPlan({ state: pulseState(), pinHost,
+      saveData: !!navigator.connection?.saveData,
+      downlinkMbps: (rememberedBandwidth() / 1e6)
+        || navigator.connection?.downlink || 0, limit: 4 });
+    document.querySelectorAll("link[data-pulse-warmup]")
+      .forEach((el) => el.remove());
+    for (const origin of origins) {
+      const link = document.createElement("link");
+      link.rel = "preconnect"; link.href = origin;
+      link.crossOrigin = "anonymous";
+      link.dataset.pulseWarmup = "1";
+      document.head.appendChild(link);
+    }
+    if (origins.length)
+      logEvent(`pulse-warmup origins=${origins.length}`);
+  } catch { /* warmup is an optimization, never a gate */ }
+}
+function pulseSummaryLog() {
+  if (!PULSE) return;
+  try {
+    const ring = JSON.parse(localStorage.getItem("mivo-ttff") || "[]");
+    logEvent("pulse-summary "
+      + JSON.stringify(PULSE.summarize(pulseState(), ring)));
+  } catch { /* diagnostics only */ }
 }
 // Burned-brand memory (v1.8.74): which STREAMS carry a site's mark
 // burned into the picture. Requirement 1 is that the video is clean,
@@ -14769,6 +14843,7 @@ function renderVideoPlayer(item, url, opts = {}) {
       if (hasPlayed && !rebufferAt) {
         rebufferAt = Date.now();
         window.__mivoLastRebufferAt = rebufferAt;
+        window.__mivoRebufferCount = (window.__mivoRebufferCount || 0) + 1;
         if (opts.timing) opts.timing.rebuffers++;
       }
     }
@@ -14784,6 +14859,16 @@ function renderVideoPlayer(item, url, opts = {}) {
     if (rebufferAt && opts.timing) {
       opts.timing.rebufferMs += Date.now() - rebufferAt;
       rebufferAt = 0;
+    }
+    // PULSE seek-to-frame: settled when playback resumes after a
+    // stamped seek; logged with its mode (buffered vs fetch).
+    if (window.__mivoSeekStamp && PULSE) {
+      const ms = Math.round(performance.now()
+        - window.__mivoSeekStamp.at);
+      logEvent(`pulse-seek ms=${ms} mode=${window.__mivoSeekStamp.mode}`);
+      try { pulseCache = PULSE.recordSeek(pulseState(), ms);
+        pulseSave(); } catch { /* diagnostics only */ }
+      window.__mivoSeekStamp = null;
     }
   });
   armStall("startup", true);
@@ -14965,7 +15050,15 @@ function renderVideoPlayer(item, url, opts = {}) {
     seekTimer = setTimeout(() => {
       if (seekTarget != null && Math.abs(video.currentTime - seekTarget) > 0.4) {
         learnFromSeek(video.currentTime, seekTarget);
-        video.currentTime = seekTarget;
+        const ranges = [];
+        try { for (let i = 0; i < video.buffered.length; i++)
+          ranges.push({ start: video.buffered.start(i),
+            end: video.buffered.end(i) }); } catch { /* none */ }
+        const plan = PULSE ? PULSE.seekPlan({ target: seekTarget,
+          duration: video.duration, buffered: ranges }) : null;
+        window.__mivoSeekStamp = { at: performance.now(),
+          mode: plan?.mode || "fetch" };
+        video.currentTime = plan ? plan.target : seekTarget;
       }
       seekTarget = null;
     }, delay);
@@ -15042,6 +15135,12 @@ function renderVideoPlayer(item, url, opts = {}) {
       + ` from=${seeded > 0 ? "measured" : "default"}`
       + ` measured=${Math.round(knownBw / 1000)}kbps`);
     let climbed = false; // one jump to the measured level, then auto
+    // PULSE adaptive buffer: measured seed + this session's
+    // rebuffers pick the cushion/climb, bounded in pulse.js.
+    const bufPlan = PULSE ? PULSE.bufferPlan({ seedBps: startSeed,
+      rebuffers: window.__mivoRebufferCount || 0 }) : null;
+    if (bufPlan) logEvent(`pulse-buffer reason=${bufPlan.reason}`
+      + ` max=${bufPlan.maxBufferLength}s up=${bufPlan.abrBandWidthUpFactor}`);
     hls = new window.Hls({
       // First frame fast: prefetch the first fragment while the
       // level playlist loads, start from a conservative bandwidth
@@ -15052,23 +15151,25 @@ function renderVideoPlayer(item, url, opts = {}) {
       // v1.8.66: prefetch only pays off when the seed can afford the
       // first fragment; on a slow line it fetches a fragment for the
       // level we are about to leave.
-      startFragPrefetch: startSeed >= 1200000,
+      startFragPrefetch: bufPlan ? bufPlan.startFragPrefetch : startSeed >= 1200000,
       // v1.5.8: auto start level from the bandwidth estimate
       // (capped to player size) instead of forcing the lowest
       // rendition and staying visibly soft while ABR climbs.
       startLevel: -1,
       // v1.8.95: weak line builds cushion instead of climbing
       // into rebuffer (551kbps rendition on 600kbps seed).
-      maxBufferLength: startSeed < 1000000 ? 60 : 30,
-      maxMaxBufferLength: 60,
-      backBufferLength: 30, maxBufferSize: 60 * 1000 * 1000,
+      maxBufferLength: bufPlan?.maxBufferLength
+        ?? (startSeed < 1000000 ? 60 : 30),
+      maxMaxBufferLength: bufPlan?.maxMaxBufferLength ?? 60,
+      backBufferLength: bufPlan?.backBufferLength ?? 30,
+      maxBufferSize: (bufPlan?.maxBufferSizeMB ?? 60) * 1000 * 1000,
       maxBufferHole: 0.5, lowLatencyMode: false,
       // v1.8.88: the size cap is an Auto rule. With a pin the user has
       // already chosen the rendition, and a small window must not quietly
       // pull a pinned 1080 down to the lowest rung.
       capLevelToPlayerSize: isAutoQuality(),
       abrBandWidthFactor: 0.8,
-      abrBandWidthUpFactor: startSeed < 1000000 ? 0.55 : 0.7,
+      abrBandWidthUpFactor: bufPlan?.abrBandWidthUpFactor ?? (startSeed < 1000000 ? 0.55 : 0.7),
       maxStarvationDelay: 4,
       // v1.8.47: seed the estimate from the bandwidth the last play
       // measured, sized so the FIRST fragment lands inside ~2s. A

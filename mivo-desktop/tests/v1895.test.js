@@ -11,10 +11,10 @@ const lib = read("src-tauri/src/lib.rs");
 const P = require("../src/playback-rules.js");
 const O = require("../src/orchestrator.js");
 
-test("version is 1.8.117 everywhere it lives", () => {
-  assert.equal(JSON.parse(read("package.json")).version, "1.8.117");
-  assert.match(read("src-tauri/tauri.conf.json"), /"version": "1\.8\.117"/);
-  assert.match(read("src-tauri/Cargo.toml"), /version = "1\.8\.117"/);
+test("version is 1.8.118 everywhere it lives", () => {
+  assert.equal(JSON.parse(read("package.json")).version, "1.8.118");
+  assert.match(read("src-tauri/tauri.conf.json"), /"version": "1\.8\.118"/);
+  assert.match(read("src-tauri/Cargo.toml"), /version = "1\.8\.118"/);
 });
 
 test("foreign clean sources present in JS and Rust, unverified", () => {
@@ -80,7 +80,7 @@ test("prep drain: 60s age cap ends starvation, recent rebuffer blocks", () => {
 
 test("branded fresh-hunt exhaustion + weak-line ABR wiring", () => {
   assert.ok(main.includes("fresh-hunt branded-exhausted"));
-  assert.ok(main.includes("abrBandWidthUpFactor: startSeed < 1000000 ? 0.55 : 0.7"));
+  assert.ok(main.includes("abrBandWidthUpFactor: bufPlan?.abrBandWidthUpFactor ?? (startSeed < 1000000 ? 0.55 : 0.7)"));
   assert.ok(lib.includes("variant_urls.sort_by"));
   assert.ok(lib.includes("fn watch_anchor_targets"));
 });

@@ -227,3 +227,22 @@ v1.8.109) + Rust `cargo test`, both gated by `prebuild` in CI.
 - Risks: claiming done from CI; restart loop (guard in staging-mivo79)
 - Verification: owner visual verdict + frame — still owed
 - Status: UNKNOWN — awaiting owner verdict on staging-mivo79
+
+## MIVO PULSE predictive preparation (v1.8.118)
+- Files: `src/pulse.js` (pure policy), `src/main.js` wiring,
+  `scripts/pulse-harness.mjs`, `docs/engineering/OSS_ARCHITECTURE_RESEARCH.md`
+- Dependencies: prepared playback/prefetch queues, series pin, server
+  memory + hunt counters, hls.js config, localStorage `mivo.pulse.v1`
+- Expected: rolling source profiles (EWMA + cooldown, host-only),
+  bounded preconnect warmup on Details, adaptive buffer plan from
+  measured seed/rebuffers, seek plan + seek-to-frame samples, prep
+  hit-rate/ttff/seek summary in diagnostics log
+- Coverage: `tests/v18118-pulse.test.js` (11 tests); harness 399 titles
+  (Wikidata IMDb->TMDB 396/399; episode invariants 25 series/1123 eps
+  ordered, no dupes; AniList/Vidrift 403 from check env, not app proof)
+- Risks: warmup competing with first frame (bounded + save-data/slow
+  line off), profile storage growth (64 cap), buffer plan regressing
+  weak-line cushion (plan keeps 60s weak/rebuffering)
+- Verification: owner-PC log lines `pulse-warmup`, `pulse-buffer`,
+  `pulse-seek`, `pulse-summary` + ttff verdict; UNKNOWN until then
+- Status: PARTIAL — policy tested, owner-PC proof owed

@@ -74,7 +74,7 @@ test("an explicit quality pick does not go through the auto cap", () => {
 });
 
 test("fragment prefetch is off when the seed cannot afford one", () => {
-  assert.match(main, /startFragPrefetch: startSeed >= 1200000,/);
+  assert.match(main, /startFragPrefetch: bufPlan \? bufPlan\.startFragPrefetch : startSeed >= 1200000,/);
 });
 
 // v1.8.68: the seed comes from a measurement, at a quarter of it.
