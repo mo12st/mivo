@@ -53,11 +53,11 @@ test("no audio preference keeps legacy policy", () => {
     bestCleanliness: "dirty" }), false);
 });
 
-test("pin is clean-only on save and read", () => {
+test("pin is never dirty on save and read (unknown pins, v1.8.133)", () => {
   const main = read("src/main.js");
-  assert.match(main, /clean-only pin/);
-  assert.match(main, /cleanlinessOfCand\(cand\) !== "clean"\) return/);
-  assert.match(main, /pin\.cleanliness !== "clean"\) return null/);
+  assert.match(main, /pinCleanliness === "dirty"\) return/);
+  assert.match(main, /pin\.cleanliness === "dirty"\) return null/);
+  assert.match(main, /sessionSeriesPin/);
 });
 
 test("rust grace is by cleanliness, not flat", () => {

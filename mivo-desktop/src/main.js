@@ -1967,7 +1967,7 @@ function renderSide() {
   // centred at the top, the active section expanded with its label.
   // Brand/back live top-start, search + profile top-end (renderTop).
   const item = ([k, i]) =>
-    `<button class="ni ${view === k ? "on" : ""}" data-a="nav" data-to="${k}" data-tip="${esc(t(k))}" aria-label="${esc(t(k))}"${view === k ? ' aria-current="page"' : ""}>${ic(i)}<span class="lbl">${t(k)}</span></button>`;
+    `<button class="ni ${view === k ? "on" : ""}" data-a="nav" data-to="${k}" aria-label="${esc(t(k))}"${view === k ? ' aria-current="page"' : ""}>${ic(i)}<span class="lbl">${t(k)}</span></button>`;
   $("#side").innerHTML = `<nav class="nav" aria-label="Mivo">${NAV.map(item).join("")}</nav>`;
   $("#app").classList.toggle("collapsed", settings.collapsed);
   syncDlBadge();
@@ -2940,6 +2940,20 @@ const genreLabel = (g) => ["ar","eg"].includes(settings.lang) ? (GENRE_AR[g] || 
 const animeStatusLabel = (x) => t({ RELEASING: "statusAiring",
   FINISHED: "statusFinished", NOT_YET_RELEASED: "statusUpcoming",
   CANCELLED: "statusCancelled", HIATUS: "statusHiatus" }[x] || "statusAll");
+// v1.8.133: display status never leaks a raw enum (NOT_YET_RELEASED
+// in his Dandadan frame). AniList enums map to labels; Cinemeta
+// free-text status passes through title-cased, never "All".
+const statusLabel = (x) => {
+  if (!x) return "";
+  const k = { RELEASING: "statusAiring", FINISHED: "statusFinished",
+    NOT_YET_RELEASED: "statusUpcoming", CANCELLED: "statusCancelled",
+    HIATUS: "statusHiatus" }[x];
+  if (k) return t(k);
+  return String(x).replace(/_/g, " ").toLowerCase()
+    .replace(/\b\w/g, (c) => c.toUpperCase());
+};
+const sourceLabel = (x) => x ? String(x).replace(/_/g, " ").toLowerCase()
+  .replace(/\b\w/g, (c) => c.toUpperCase()) : x;
 
 // Merge every copy of a title we hold (catalog, list, favorites,
 // history) so affinity uses the richest metadata available: catalog
@@ -3763,13 +3777,13 @@ function seasonalHeadHtml(full = true) {
     <select class="sel" data-a="anime-season-filter" data-k="genre"><option value="any">${t("allGenres")}</option>
       ${ANIME_GENRE_CARDS.filter(([, k]) => k === "genre").map(([g]) => `<option ${animeSeasonFilter.genre === g ? "selected" : ""}>${esc(genreLabel(g))}</option>`).join("")}</select>
     <select class="sel" data-a="anime-season-filter" data-k="format"><option value="any">${t("anyFormat")}</option>
-      ${["TV","MOVIE","OVA","ONA","SPECIAL","TV_SHORT"].map((x) => `<option ${animeSeasonFilter.format === x ? "selected" : ""}>${x.replace("_", " ")}</option>`).join("")}</select>
+      ${["TV","MOVIE","OVA","ONA","SPECIAL","TV_SHORT"].map((x) => `<option value="${x}" ${animeSeasonFilter.format === x ? "selected" : ""}>${esc(ORCH?.formatLabel ? ORCH.formatLabel(x) : sourceLabel(x))}</option>`).join("")}</select>
     <select class="sel" data-a="anime-season-filter" data-k="sort">${[["popularity","sortPopularity"],["rating","sortRating"],["recent","sortRecent"],["next","sortNext"],["title","sortTitle"]].map(([v,l]) => `<option value="${v}" ${animeSeasonFilter.sort === v ? "selected" : ""}>${t(l)}</option>`).join("")}</select>
   </div>` : ""}`;
 }
 const seasonCardHtml = (item) => {
-  const note = [item.format ? item.format.replace(/_/g, " ") : null,
-    item.status ? item.status.replace(/_/g, " ") : null,
+  const note = [item.format ? (ORCH?.formatLabel ? ORCH.formatLabel(item.format) : sourceLabel(item.format)) : null,
+    item.status ? statusLabel(item.status) : null,
     item.nextAiring?.at ? t("nextAiring")(item.nextAiring.episode,
       fmtDate(new Date(item.nextAiring.at).toISOString())) : null,
   ].filter(Boolean).join(" · ");
@@ -4539,7 +4553,7 @@ const nextEpisode = (item) => {
 function episodesHtml(item, season, currentEp = null) {
   let eps = (item.episodes || []).filter((e) => e.season === season)
     .sort((a, b) => a.episode - b.episode);
-  if (!eps.length) return `<p class="src-note">${esc(t("seasonEmpty"))}</p>`;
+  if (!eps.length) return `<p class="src-note">${esc(t("episodesEmpty"))}</p>`;
   if (epDesc) eps = [...eps].reverse();
   // Huge seasons (1000+ rows) stay light on old hardware: render a
   // bounded window; reverse order reaches the other end.
@@ -5467,7 +5481,7 @@ const castCardsHtml = (list, item) => { CAST_LISTS.set(normHistId(item.id), list
     ? `${c.voice ? t("voiceBy") : t("playedBy")} ${actor}` : "";
   const subHtml = character && actor
     ? `<span class="cm-actor">${c.voice ? t("voiceBy") : t("playedBy")} <button class="name-link" data-a="person-works" data-name="${esc(actor)}" title="${esc(t("allWorks")(actor))}">${esc(actor)}</button></span>` : "";
-  return `<div class="cm" data-a="char-open" data-idx="${idx}" data-name="${esc(actor || character)}" data-character="${esc(character)}" data-id="${esc(item.id)}" tabindex="0" role="button" title="${esc(sub ? main + " — " + sub : main)}"><div class="cav" ${c.photo ? "" : `data-cast-name="${esc(actor || character)}"`} style="background:linear-gradient(135deg,#28282D,#202024)">${c.photo ? `<img src="${esc(c.photo)}" alt="" loading="lazy">` : ""}${esc(initials)}</div><b>${esc(main)}</b>${subHtml}${c.role ? `<span class="cm-role">${esc(c.role)}</span>` : ""}<button class="char-heart ${inFavChars(actor || character, item.id) ? "on" : ""}" data-a="char-fav" data-name="${esc(actor || character)}" data-character="${esc(character)}" data-id="${esc(item.id)}" aria-label="${t("favCharacters")}" aria-pressed="${inFavChars(actor || character, item.id)}">${ic("heart")}</button></div>`;
+  return `<div class="cm" data-a="char-open" data-idx="${idx}" data-name="${esc(actor || character)}" data-character="${esc(character)}" data-id="${esc(item.id)}" tabindex="0" role="button" title="${esc(sub ? main + " — " + sub : main)}"><div class="cav" ${!c.photo && actor ? `data-cast-name="${esc(actor)}"` : ""} style="background:linear-gradient(135deg,#28282D,#202024)">${c.photo ? `<img src="${esc(c.photo)}" alt="" loading="lazy">` : ""}${esc(initials)}</div><b>${esc(main)}</b>${subHtml}${c.role ? `<span class="cm-role">${esc(c.role)}</span>` : ""}<button class="char-heart ${inFavChars(actor || character, item.id) ? "on" : ""}" data-a="char-fav" data-name="${esc(actor || character)}" data-character="${esc(character)}" data-id="${esc(item.id)}" aria-label="${t("favCharacters")}" aria-pressed="${inFavChars(actor || character, item.id)}">${ic("heart")}</button></div>`;
 }).join(""); };
 async function charactersViaAniList(item) {
   const fields = "characters(sort:ROLE,perPage:25){edges{role node{id name{full native} image{large} description(asHtml:false) age gender dateOfBirth{year month day} bloodType favourites} voiceActors(language:JAPANESE){name{full} image{large}}}}";
@@ -5657,7 +5671,13 @@ async function charactersFor(item) {
       ? [charactersViaTvMaze, charactersViaWikidata]
       : [charactersViaWikidata];
     for (const fn of tries) {
-      try { found = await fn(item); } catch { found = []; }
+      let rows = [];
+      try { rows = await fn(item); } catch { rows = []; }
+      // v1.8.133: never replace richer rows (actor+photo) with a
+      // poorer set just because neither named the character.
+      const richerRows = (r) => r.some((c) => c.character || c.photo);
+      if (rows.length && (!found.length || richerRows(rows) || !richerRows(found)))
+        found = rows;
       if (found.some((c) => c.character)) break;
     }
   }
@@ -5691,6 +5711,10 @@ async function loadCharacters() {
   const richer = list?.some((c) => c.character || c.photo)
     || (list?.length || 0) > (item.cast || []).length;
   if (!richer) {
+    // v1.8.133: actor-only rows still deserve real photos; the
+    // initials-only cast in his video was this early return
+    // skipping the photo lookup entirely.
+    loadCastPhotos();
     if (view === "season") document.getElementById("sec-cast")?.remove();
     return;
   }
@@ -6142,7 +6166,7 @@ function vSeasonPage() {
         <div class="meta">${item.rating ? `<span>${ic("star", "f")} ${esc(item.rating)}</span>` : ""}
           <span>${countLabel}</span>
           ${st.years ? `<span>${esc(st.years)}</span>` : ""}
-          ${(item.genres || []).length ? `<span>${esc(item.genres.join(" · "))}</span>` : ""}
+          ${(item.genres || []).length ? `<span>${esc(item.genres.map(genreLabel).join(" · "))}</span>` : ""}
           ${st.watched ? `<span>${t("watchedOf")(st.watched, watchedTotal)}</span>` : ""}</div>
         ${seasonItem.overview ? `<p class="season-ov">${esc(seasonItem.overview)}</p>` : ""}
         ${st.watched ? `<div class="season-bar wide"><i style="width:${pct}%"></i></div>` : ""}
@@ -6491,14 +6515,14 @@ async function vDetails(id, mediaType, gen = null) {
   const rel = sim.slice(0, 12);
   const rec = sim.slice(12, 24);
   const kv = [[t("type"), kindLabel(item)], [t("year"), item.year], [t("runtime"), runtimeLabel(item)],
-    [t("rating"), item.rating ? `${item.rating} / 10` : null], [t("genres"), item.genres?.join(", ")],
+    [t("rating"), item.rating ? `${item.rating} / 10` : null], [t("genres"), item.genres?.map(genreLabel).join(", ")],
     [t("director"), item.directors?.join(", "), item.directors, "person-works"], [t("writer"), item.writers?.join(", "), item.writers, "person-works"],
-    [t("country"), item.country], [t("language"), item.language], [t("status"), item.status],
+    [t("country"), item.country], [t("language"), item.language], [t("status"), item.status ? statusLabel(item.status) : null],
     ...(item.season && item.seasonYear ? [[t("seasonalAnime"), seasonLabel(item.season, item.seasonYear)]] : []),
     ...(item.format ? [[t("type"), ORCH?.formatLabel ? ORCH.formatLabel(item.format) : item.format.replace(/_/g, " ")]] : []),
     ...(item.episodesTotal ? [[t("episodes"), t("episodesCount")(item.episodesTotal)]] : []),
     [t("nativeTitle"), item.nativeTitle], [t("romajiTitle"), item.romajiTitle !== item.title ? item.romajiTitle : null],
-    [t("studio"), item.studio, item.studio ? [item.studio] : null, "studio-works"], [t("sourceMaterial"), item.source],
+    [t("studio"), item.studio, item.studio ? [item.studio] : null, "studio-works"], [t("sourceMaterial"), item.source ? sourceLabel(item.source) : null],
     [t("tags"), item.tags?.join(", ")],
     [t("popularity"), item.popularity ? Number(item.popularity).toLocaleString() : null],
     [t("released"), item.released ? fmtDate(item.released) : null], [t("awards"), item.awards]]
@@ -6537,7 +6561,7 @@ async function vDetails(id, mediaType, gen = null) {
   return `<div class="vin dwrap">
     <div class="dback${ORCH?.isStripBanner?.(item.backdrop_url) ? " dback-strip" : ""}"><div class="dback-in">${bannerArt(item)}</div>${item.trailer_youtube_id ? `<button class="dbanner-trailer" data-a="trailer" data-id="${esc(id)}" aria-label="${t("playTrailer")}"><span class="dbanner-trailer-ic">${ic("play")}</span><span class="dbanner-trailer-lbl">${t("playTrailer")}</span></button>` : ""}</div>
     <div class="dmain"><div class="dside"><div class="dposter">${art(item, false, true)}</div></div>
-      <div class="dinfo"><div class="tagrow"><span>${kindLabel(item)}</span>${item._relationKind ? `<span class="rel-tag">${esc(relationLabel(item._relationKind))} · ${t("independentWork")}</span>` : ""}${item.status ? `<span>${esc(item.status)}</span>` : ""}${(() => {
+      <div class="dinfo"><div class="tagrow"><span>${kindLabel(item)}</span>${item._relationKind ? `<span class="rel-tag">${esc(relationLabel(item._relationKind))} · ${t("independentWork")}</span>` : ""}${item.status ? `<span>${esc(statusLabel(item.status))}</span>` : ""}${(() => {
         const m = historyList().some((h) => normHistId(h.item.id) === normHistId(item.id))
           ? null : matchFor(item, affinity());
         return m ? `<span class="match-pill">${t("matchPct")(m.pct)}</span>` : "";
@@ -7544,6 +7568,8 @@ async function openDownloadDialog(item, episode = null) {
   const dlWaitT0 = Date.now();
   while (!candidates.filter(isPlayable).length
       && Date.now() - dlWaitT0 < 25000
+      && !(activeCandidateRuns.get(workKey(item, episode))?.done
+        && Date.now() - dlWaitT0 > 1500)
       && document.body.contains(box)) {
     box.innerHTML = `<p class="src-note">${t("dlFinding")}</p>`;
     await new Promise((r) => setTimeout(r, 700));
@@ -7557,6 +7583,30 @@ async function openDownloadDialog(item, episode = null) {
     const q = qNum(c);
     if (!groups.has(q)) groups.set(q, []);
     groups.get(q).push(c);
+  }
+  // v1.8.133: HLS master candidates carry no quality in the URL,
+  // so every tier collapsed into one "Best available" group and
+  // the dialog offered no real choice (his download frame).
+  // Probe the master playlist variants and expand real heights
+  // into quality groups sharing the same candidate list; the
+  // Rust pick_variant cap already honours the chosen tier.
+  if (groups.has(0)) {
+    const hlsCand = groups.get(0).find((c) => c.hls || /\.m3u8(\?|$)/i.test(c.rawUrl || c.url || ""));
+    if (hlsCand) {
+      try {
+        const { url, referer, headers, sessionId } = candidateRaw(hlsCand);
+        const probe = await withTimeout(invoke("probe_stream_size",
+          { url, referer: referer || null, sessionId: sessionId || null,
+            headers }), 7000);
+        const heights = [...new Set((probe?.variants || [])
+          .map((v) => v.height).filter((h) => h >= 144))].sort((x, y) => y - x);
+        if (heights.length > 1) {
+          const shared = groups.get(0);
+          groups.delete(0);
+          for (const h of heights) if (!groups.has(h)) groups.set(h, shared);
+        }
+      } catch { /* keep Best available */ }
+    }
   }
   const qs = [...groups.keys()].sort((a, b) => b - a);
   if (!qs.length) {
@@ -9672,16 +9722,18 @@ const rememberedCandidate = (item, episode) => {
 // hunt from scratch. Identity only — provider + host family +
 // quality/audio/subtitle choices, never a signed URL — persisted
 // across sessions; the full hunt is the fallback on failure.
+let sessionSeriesPin = null; // v1.8.133: in-session working server
 const seriesPinOf = (item) => {
   try {
-    const pin = store("mivo.seriesPin.v1", {})[item?.id];
+    const pin = store("mivo.seriesPin.v1", {})[item?.id]
+      || (sessionSeriesPin?.itemId === item?.id ? sessionSeriesPin : null);
     if (!pin?.provider) return null;
     if (ORCH?.excludedPlaybackSource
         && ORCH.excludedPlaybackSource({ source: pin.provider,
           url: pin.host ? `https://${pin.host}/` : "" })) return null;
     // v1.8.132: a pin recorded as non-clean (or whose provider/host
     // now classifies dirty) is dropped, never auto-served.
-    if (pin.cleanliness && pin.cleanliness !== "clean") return null;
+    if (pin.cleanliness === "dirty") return null;
     if (window.MivoRanking?.cleanlinessOf
         && window.MivoRanking.cleanlinessOf({ source: pin.provider,
           referer: pin.host ? `https://${pin.host}/` : "" }) === "dirty")
@@ -9691,10 +9743,16 @@ const seriesPinOf = (item) => {
 };
 function rememberSeriesPin(item, episode, provider, rawUrl, cand) {
   if (!item?.id || !provider) return;
-  // v1.8.132 clean-only pin: a dirty/unknown stream must not become
-  // the series' automatic first server — that would re-serve the
-  // watermark/hardsub on every reopen and next episode (rule 1).
-  if (!cand || cleanlinessOfCand(cand) !== "clean") return;
+  // v1.8.133: pin the working server unless proven dirty. The
+  // clean-only pin (v1.8.132) meant AniWatch-class unknown-clean
+  // anime winners never pinned, so changing episode lost the
+  // server that just played (his Firefly Wedding report). Pin is
+  // ordering only; ranking still prefers clean over unknown.
+  const pinCleanliness = cand ? cleanlinessOfCand(cand) : "unknown";
+  if (pinCleanliness === "dirty") return;
+  sessionSeriesPin = { itemId: item.id, provider,
+    host: ORCH?.rememberHostOf ? ORCH.rememberHostOf(rawUrl || "") : "",
+    cleanliness: pinCleanliness, at: Date.now() };
   try {
     const all = { ...store("mivo.seriesPin.v1", {}) };
     all[item.id] = { provider,
@@ -9702,7 +9760,7 @@ function rememberSeriesPin(item, episode, provider, rawUrl, cand) {
       quality: Number(cand?.verifiedQuality || cand?.qualityNum
         || cand?.quality) || 0,
       audioLang: cand ? audioKind(cand) : "",
-      cleanliness: "clean",
+      cleanliness: pinCleanliness,
       subLang: settings.subLang || "",
       season: episode?.season ?? null, episode: episode?.episode ?? null,
       at: Date.now() };
@@ -12101,7 +12159,7 @@ async function collectCandidatesInner(item, episode, run, opts = {}) {
     setStatus(`cur:${prov.internalName}`, prov.name, "queued");
     let finishHunt = () => {};
     jobs.push((async () => {
-      await laneGate(provIdx, seriesPin ? 1 : 5, seriesPin ? 2500 : 3500); // v1.8.110 regression restore: anime lane 3 + 6s tail (v1.8.109) made anime open slow; verified sources waited behind unverified core
+      await laneGate(provIdx, seriesPin ? 3 : 5, seriesPin ? 1800 : 3500); // v1.8.133 pin + backups: a full pinned server must not strand the episode // v1.8.110 regression restore: anime lane 3 + 6s tail (v1.8.109) made anime open slow; verified sources waited behind unverified core
       setStatus(`cur:${prov.internalName}`, prov.name, "searching");
       // v1.8.82: one provider's own time, split into its two requests.
       const provT0 = Date.now();
@@ -12213,7 +12271,11 @@ async function collectCandidatesInner(item, episode, run, opts = {}) {
       // Foreground wave: only the top two providers run a second
       // query in parallel; everyone else starts with the single
       // best query so t=0 stays a handful of requests.
-      const fg = provIdx < 2 ? queries : queries.slice(0, 1);
+      // v1.8.133: every provider runs both foreground queries.
+      // Providers idx>=2 used to run only queries[0] (the core
+      // "dexter") and the full title was excluded from background,
+      // so "dexter resurrection" never searched there at all.
+      const fg = queries;
       const batches = provIdx < 2 && fg.length > 1
         ? [fg.slice(0, 2), ...fg.slice(2).map((q) => [q])]
         : fg.map((q) => [q]);
@@ -13023,6 +13085,18 @@ function stampPrefetchHit(timing, run) {
   return true;
 }
 async function autoPlay(item, episode = null, opts = {}) {
+  // v1.8.133: a throw after the black shell is up stranded Dexter
+  // on "Opening…" forever with only a Something-went-wrong toast.
+  // Any failure in the play chain paints the honest fail state
+  // (Retry/Sources) instead of a dead shell.
+  try { return await autoPlayInner(item, episode, opts); }
+  catch (err) {
+    errorDiagnostic("autoPlay", err);
+    if (!paintPlayerFail(item, episode))
+      toast(t("actionFail") || "Something went wrong", "alert");
+  }
+}
+async function autoPlayInner(item, episode = null, opts = {}) {
   closeTrailerModal(); closeModal();
   warmReset(); // a new play starts the one hairline over; a switch never does
   playerFailState = null; // v1.8.83 (D1): a new play is not the failed one
@@ -13928,7 +14002,7 @@ function playCandidate(idx, extra = {}) {
   // Source/dub/quality switches are internal: same mode. Only
   // autoPlay's first candidate is a fresh open
   // (it passes internal:false unless advancing to the next episode).
-  openPlayer(playCtx.item, { streamUrl: c.url, hls: !!c.hls,
+  Promise.resolve(openPlayer(playCtx.item, { streamUrl: c.url, hls: !!c.hls,
     episode: playCtx.episode, candidates: playCtx.candidates, candIdx: idx,
     attemptId: playCtx.currentAttemptId || null,
     attemptStartedAt: playCtx.attemptStartedAt || null,
@@ -13940,7 +14014,9 @@ function playCandidate(idx, extra = {}) {
     qualityUpgraded: sw.qualityUpgraded,
     token: playCtx.token, ...sw,
     mode: extra.mode || playCtx.mode || playerMode,
-    internal: extra.internal !== false });
+    internal: extra.internal !== false }))
+    .catch((err) => { errorDiagnostic("openPlayer", err);
+      failNext({}, "open-player-error"); });
 }
 function failNext(opts, reason = "unknown") {
   // Stale player events (an old element/HLS instance firing after
@@ -16864,6 +16940,12 @@ function renderVideoPlayer(item, url, opts = {}) {
 // ---------- routing / actions ----------
 
 const castPhotoCache = {};
+// v1.8.133: broken cast photo falls back to initials (delegated,
+// CSP forbids inline onerror).
+document.addEventListener("error", (e) => {
+  const el = e.target;
+  if (el?.tagName === "IMG" && el.closest?.(".cav")) el.remove();
+}, true);
 async function loadCastPhotos() {
   if (!invoke) return;
   const els = [...document.querySelectorAll("[data-cast-name]")];
@@ -17356,7 +17438,7 @@ document.addEventListener("click", async (e) => {
         $("#watch-slot")?.scrollIntoView({ behavior: reducedMotion() ? "auto" : "smooth", block: "start" });
         return;
       }
-      autoPlay(currentItem, { ...ep, label: `S${ep.season} E${ep.episode}` },
+      return autoPlay(currentItem, { ...ep, label: `S${ep.season} E${ep.episode}` },
         view === "watch" ? { mode: "watch" } : {});
     },
     stream: async () => {

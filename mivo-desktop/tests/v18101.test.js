@@ -11,10 +11,10 @@ const read = (p) => fs.readFileSync(path.join(__dirname, "..", p), "utf8")
 const main = read("src/main.js");
 const i18n = read("src/i18n.js");
 
-test("version is 1.8.132 everywhere it lives", () => {
-  assert.equal(JSON.parse(read("package.json")).version, "1.8.132");
-  assert.match(read("src-tauri/tauri.conf.json"), /"version": "1\.8\.132"/);
-  assert.match(read("src-tauri/Cargo.toml"), /version = "1\.8\.132"/);
+test("version is 1.8.133 everywhere it lives", () => {
+  assert.equal(JSON.parse(read("package.json")).version, "1.8.133");
+  assert.match(read("src-tauri/tauri.conf.json"), /"version": "1\.8\.133"/);
+  assert.match(read("src-tauri/Cargo.toml"), /version = "1\.8\.133"/);
 });
 
 test("server dub rows hidden when HLS tracks exist, settings toggle real", () => {

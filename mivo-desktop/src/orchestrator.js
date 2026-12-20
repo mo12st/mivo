@@ -1285,6 +1285,13 @@
       for (const alt of opts.altTitles || [])
         push(titleTokens(alt).join(" "));
       push(core);
+    } else if (!opts.anime && core && !core.includes(" ")
+        && clean.split(" ").length === 2) {
+      // v1.8.133 live-action franchise subtitle (Dexter:
+      // Resurrection): the one-word core is the parent series,
+      // identity-rejected everywhere; full title first.
+      push(clean);
+      push(core);
     } else {
       if (core) push(core);
       push(clean);

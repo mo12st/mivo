@@ -72,8 +72,8 @@ test("a decided work does not start another fresh hunt", () => {
 test("a user pressing play again decides afresh", () => {
   // the terminal set must not outlive the attempt-chain: autoPlay (the
   // user's own play) clears it, an internal re-entry does not
-  const i = main.indexOf("async function autoPlay(item, episode = null, opts = {}) {");
-  const fn = main.slice(i, i + 700);
+  const i = main.indexOf("async function autoPlayInner(item, episode = null, opts = {}) {");
+  const fn = main.slice(i, i + 900);
   assert.ok(fn.includes("if (!opts.internal) terminalWorks.delete(workKey(item, episode));"), fn);
   const j = main.indexOf("function playManualCandidate(item, episode, candidate, extra = {}) {");
   const manual = main.slice(j, j + 900);

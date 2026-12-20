@@ -7,14 +7,14 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
 const read = (p) => fs.readFileSync(path.join(__dirname, "..", p), "utf8").replace(/\r\n/g, "\n");
-test("version is 1.8.132 everywhere", () => {
-  assert.strictEqual(JSON.parse(read("package.json")).version, "1.8.132");
-  assert.ok(read("src-tauri/Cargo.toml").includes('version = "1.8.132"'));
-  assert.ok(read("src-tauri/tauri.conf.json").includes('"version": "1.8.132"'));
+test("version is 1.8.133 everywhere", () => {
+  assert.strictEqual(JSON.parse(read("package.json")).version, "1.8.133");
+  assert.ok(read("src-tauri/Cargo.toml").includes('version = "1.8.133"'));
+  assert.ok(read("src-tauri/tauri.conf.json").includes('"version": "1.8.133"'));
 });
 test("anime hunt lane restored to 5 / 3500", () => {
   const m = read("src/main.js");
-  assert.match(m, /laneGate\(provIdx, seriesPin \? 1 : 5, seriesPin \? 2500 : 3500\)/);
+  assert.match(m, /laneGate\(provIdx, seriesPin \? 3 : 5, seriesPin \? 1800 : 3500\)/);
   assert.doesNotMatch(m, /animeTitle \? 3 : 5/);
 });
 test("episode lists never shrink on details merge", () => {

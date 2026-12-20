@@ -1551,8 +1551,8 @@ body{background:#0a0a0c}
 /* v1.6.4 micro-UX: every state, not just the happy one */
 /* tooltips answer the keyboard too, not only the mouse */
 [data-tip]:focus-visible::after{content:attr(data-tip);position:absolute;top:calc(100% + 8px);left:50%;transform:translateX(-50%);background:var(--elev);color:var(--text);padding:5px 10px;border-radius:8px;font-size:12px;font-weight:600;white-space:nowrap;box-shadow:0 8px 24px rgba(0,0,0,.5);z-index:150;pointer-events:none;animation:fade .15s .35s both}
-#side [data-tip]:focus-visible::after{top:50%;left:calc(100% + 12px);transform:translateY(-50%)}
-[dir=rtl] #side [data-tip]:focus-visible::after{left:auto;right:calc(100% + 12px)}
+#side [data-tip]:focus-visible::after{top:calc(100% + 12px);left:50%;right:auto;transform:translateX(-50%)}
+[dir=rtl] #side [data-tip]:focus-visible::after{left:50%;right:auto}
 .pl [data-tip]:focus-visible::after{top:auto;bottom:calc(100% + 10px)}
 /* disabled means disabled: cursor + dim on every control family */
 button:disabled{cursor:not-allowed}
@@ -1942,7 +1942,7 @@ h1.title-fx{background:linear-gradient(180deg,var(--text) 52%,color-mix(in srgb,
 .welcome-acts{display:flex;gap:10px;flex-wrap:wrap}
 .welcome-acts .btn{flex:1;justify-content:center}
 /* nav discoverability: label expands on hover/focus, not only active */
-#side .ni{transition:width var(--t) var(--ease),padding var(--t) var(--ease),background var(--t),color var(--t)}
+#side .ni{transition:padding var(--t) var(--ease),background var(--t),color var(--t)}#side .ni .lbl{white-space:nowrap}
 #side .ni:hover,#side .ni:focus-visible{width:auto;padding-inline:15px}
 #side .ni:hover .lbl,#side .ni:focus-visible .lbl{display:inline}
 .collapsed #side .ni:hover .lbl,.collapsed #side .ni:focus-visible .lbl{display:inline}

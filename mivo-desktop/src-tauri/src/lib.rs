@@ -4630,7 +4630,13 @@ fn sflix_embeds(html: &str, page_url: &str,
             _ => Vec::new(),
         };
     };
-    let seg = &html[at..(at + 2500).min(html.len())];
+    // Char-boundary safe slice: a multibyte char at at+2500
+    // panicked the Tauri command (v1.8.133 audit).
+    let mut seg_end = (at + 2500).min(html.len());
+    while seg_end > at && !html.is_char_boundary(seg_end) {
+        seg_end -= 1;
+    }
+    let seg = &html[at..seg_end];
     let mut out: Vec<String> = Vec::new();
     // Servers.id is the TMDB id. The vidrift embed keyed by it is
     // the one family proven to carry direct HLS in HTML (live
@@ -4835,7 +4841,10 @@ async fn generic_links(
                     else if t.contains("cinezo.") { 2 }
                     else { 3 }
                 });
-                targets.truncate(12);
+                // v1.8.133: cap the extractor flood at 6 (sorted
+                // proven-first above); 12 parallel aggregator
+                // fetches starved Vidrift on his weak line.
+                targets.truncate(6);
                 let internal_owned = internal.to_string();
                 let page_owned = url.clone();
                 use futures::stream::{FuturesUnordered, StreamExt};

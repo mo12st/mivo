@@ -64,8 +64,10 @@ test("small-window and discoverability CSS", () => {
   assert.ok(css.includes("@media(max-height:640px)"));
   // v1.8.107: data-tip is the one tooltip; the native title
   // duplicate on nav items is gone.
-  assert.ok(main.includes('data-tip="${esc(t(k))}"'));
-  assert.ok(!main.includes('data-tip="${esc(t(k))}" title='));
+  // v1.8.133: nav label expands inline; a data-tip tooltip on top
+  // duplicated it (his video overlap). No tooltip on nav items.
+  assert.ok(!main.slice(main.indexOf("function renderSide()"),
+    main.indexOf("function renderTop()")).includes("data-tip"));
 });
 
 test("library, status, settings clarity", () => {
@@ -106,10 +108,10 @@ test("landmarks, skip link, announcements, offline banner", () => {
 });
 
 test("version is 1.8.64 everywhere", () => {
-  assert.strictEqual(JSON.parse(read("package.json")).version, "1.8.132");
-  assert.ok(read("src-tauri/Cargo.toml").includes('version = "1.8.132"'));
+  assert.strictEqual(JSON.parse(read("package.json")).version, "1.8.133");
+  assert.ok(read("src-tauri/Cargo.toml").includes('version = "1.8.133"'));
   assert.strictEqual(
-    JSON.parse(read("src-tauri/tauri.conf.json")).version, "1.8.132");
+    JSON.parse(read("src-tauri/tauri.conf.json")).version, "1.8.133");
   assert.ok(read("src-tauri/Cargo.lock").includes(
-    'name = "mivo-desktop"\nversion = "1.8.132"'));
+    'name = "mivo-desktop"\nversion = "1.8.133"'));
 });

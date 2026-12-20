@@ -50,10 +50,10 @@ test("api/json endpoints route to extractor, never the player", () => {
   assert.ok(lib.includes('kind == "direct" && looks_like_api_endpoint(&url)'));
 });
 
-test("version is 1.8.132 everywhere", () => {
-  assert.strictEqual(JSON.parse(read("package.json")).version, "1.8.132");
-  assert.ok(read("src-tauri/Cargo.toml").includes('version = "1.8.132"'));
-  assert.ok(read("src-tauri/tauri.conf.json").includes('"version": "1.8.132"'));
+test("version is 1.8.133 everywhere", () => {
+  assert.strictEqual(JSON.parse(read("package.json")).version, "1.8.133");
+  assert.ok(read("src-tauri/Cargo.toml").includes('version = "1.8.133"'));
+  assert.ok(read("src-tauri/tauri.conf.json").includes('"version": "1.8.133"'));
 });
 
 test("movie embed families expanded, foreign IMDb-keyed", () => {
@@ -100,6 +100,6 @@ test("poster upgrade applies to cards, episodes empty is honest", () => {
 
 test("anime fast lane is proven sources only, manifest fails fast", () => {
   const m = read("src/main.js");
-  assert.match(m, /seriesPin \? 1 : 5/);
+  assert.match(m, /seriesPin \? 3 : 5/);
   assert.match(m, /manifestLoadingMaxRetry: 0/);
 });

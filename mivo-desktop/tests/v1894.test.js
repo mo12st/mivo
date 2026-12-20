@@ -13,10 +13,10 @@ const downloads = read("src-tauri/src/downloads.rs");
 const RULES = require("../src/playback-rules.js");
 const R = require("../src/ranking.js");
 
-test("version is 1.8.132 everywhere it lives", () => {
-  assert.equal(JSON.parse(read("package.json")).version, "1.8.132");
-  assert.match(read("src-tauri/tauri.conf.json"), /"version": "1\.8\.132"/);
-  assert.match(read("src-tauri/Cargo.toml"), /version = "1\.8\.132"/);
+test("version is 1.8.133 everywhere it lives", () => {
+  assert.equal(JSON.parse(read("package.json")).version, "1.8.133");
+  assert.match(read("src-tauri/tauri.conf.json"), /"version": "1\.8\.133"/);
+  assert.match(read("src-tauri/Cargo.toml"), /version = "1\.8\.133"/);
 });
 
 test("manual candidate choice is never silently overridden", () => {
