@@ -55,7 +55,7 @@ test("dub variant survives extraction into the audio panel", () => {
   assert.ok(lib.includes("rename = \"audioLang\""));
   assert.ok(main.includes("audioLang: l.audioLang || null"));
   // Pending dub target earns the longer extraction grace.
-  assert.ok(lib.includes("dub_pending > 0 { 700 }"));
+  assert.ok(lib.includes("if dub_pending { 700 }")); // grace_ms_for v1.8.128
 });
 
 test("HLS subtitle renditions are listed and auto-picked", () => {

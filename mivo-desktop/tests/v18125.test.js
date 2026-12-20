@@ -15,7 +15,7 @@ test("soft-sub label alone is unknown, never verified clean", () => {
 
 test("rust dub grace no longer holds first stream 2.5s", () => {
   const lib = read("src-tauri/src/lib.rs");
-  assert.match(lib, /let grace = if dub_pending > 0 \{ 700 \} else \{ 200 \}/);
+  assert.match(lib, /"clean" => if dub_pending \{ 700 \} else \{ 200 \}/); // grace by cleanliness v1.8.128
   assert.doesNotMatch(lib, /dub_pending > 0 \{ 2500 \}/);
 });
 

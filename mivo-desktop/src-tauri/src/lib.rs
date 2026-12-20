@@ -973,6 +973,55 @@ pub struct ProviderStream {
 /// HiAnime's dub servers are the English dub; a bare /dub on an
 /// unknown host still proves a dub exists, tagged "dub" so the
 /// frontend can resolve it against the provider language.
+/// v1.8.128 grace by cleanliness, mirroring the JS commit policy
+/// (orchestrator huntShouldStop): clean commits fast, unknown gets
+/// a short grace for a clean arrival, dirty-only waits longest.
+/// Rust used a flat 150-300ms, so a dirty stream landing first
+/// closed the extractor race before a clean sibling arrived.
+fn stream_cleanliness_hint(s: &ProviderStream) -> &'static str {
+    let text = format!("{} {} {} {}", s.provider, s.name, s.url,
+        s.referer.clone().unwrap_or_default()).to_ascii_lowercase();
+    for w in ["hardsub", "hard-sub", "burned", "watermark",
+              "latanime", "animeultima"] {
+        if text.contains(w) { return "dirty"; }
+    }
+    let host = |u: &str| u.to_ascii_lowercase()
+        .split("://").nth(1).unwrap_or("")
+        .split(['/', '?', '#', ':']).next().unwrap_or("").to_string();
+    for u in [Some(s.url.as_str()), s.referer.as_deref()] {
+        if let Some(u) = u {
+            let h = host(u);
+            if h == "vidrift.net" || h.ends_with(".vidrift.net")
+                || h.contains("miruro") {
+                return "clean";
+            }
+        }
+    }
+    "unknown"
+}
+fn grace_ms_for(best: &str, dub_pending: bool) -> u64 {
+    // Smaller than the JS windows on purpose: graces stack
+    // (embed chain inside extractor race inside JS hunt), so the
+    // combined dirty-only wait stays near the JS 2.5s budget
+    // instead of doubling it.
+    match best {
+        "clean" => if dub_pending { 700 } else { 200 },
+        "dirty" => 1500,
+        _ => 500,
+    }
+}
+fn best_cleanliness(streams: &[ProviderStream]) -> &'static str {
+    let mut best = "dirty";
+    for s in streams {
+        match stream_cleanliness_hint(s) {
+            "clean" => return "clean",
+            "unknown" => best = "unknown",
+            _ => {}
+        }
+    }
+    if streams.is_empty() { "unknown" } else { best }
+}
+
 fn dub_kind_of_embed(url: &str) -> Option<String> {
     let lower = url.to_ascii_lowercase();
     let path = lower.split("://").nth(1).unwrap_or(&lower);
@@ -3077,8 +3126,9 @@ fn resolve_embed<'a>(
             match tokio::time::timeout(wait, pending.next()).await {
                 Ok(Some(mut sub)) => {
                     if !sub.is_empty() && grace_until.is_none() {
+                        let g = grace_ms_for(best_cleanliness(&sub), false);
                         grace_until = Some(
-                            std::time::Instant::now() + Duration::from_millis(150));
+                            std::time::Instant::now() + Duration::from_millis(g));
                     }
                     out.append(&mut sub);
                     if out.len() >= 8 {
@@ -4805,7 +4855,8 @@ async fn generic_links(
                 let mut grace_until: Option<std::time::Instant> = if out.is_empty() {
                     None
                 } else {
-                    Some(std::time::Instant::now() + Duration::from_millis(300))
+                    let g = grace_ms_for(best_cleanliness(&out), dub_pending > 0);
+                    Some(std::time::Instant::now() + Duration::from_millis(g))
                 };
                 while !pending.is_empty() {
                     let wait = match grace_until {
@@ -4825,7 +4876,8 @@ async fn generic_links(
                                 // hostage and broke the 3s ceiling on
                                 // its own. Dub still surfaces via the
                                 // audio-panel hunt and late candidates.
-                                let grace = if dub_pending > 0 { 700 } else { 200 };
+                                let grace = grace_ms_for(
+                                    best_cleanliness(&found), dub_pending > 0);
                                 grace_until = Some(std::time::Instant::now()
                                     + Duration::from_millis(grace));
                             }

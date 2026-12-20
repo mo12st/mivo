@@ -66,8 +66,10 @@ stages.push(await timed("anilist-anime", async () => {
 
 // IMDb -> TMDB via Wikidata, batched VALUES (50/query), the same
 // P4947/P4983 properties the app uses.
-const imdbIds = [...movies, ...series]
-  .map((m) => m.imdb_id || m.id).filter((id) => /^tt\d+$/.test(id || ""));
+// Dedupe: one id can sit in both catalogs; counting it twice
+// made a 398/398 result print as 0.997 (v1.8.128 denominator fix).
+const imdbIds = [...new Set([...movies, ...series]
+  .map((m) => m.imdb_id || m.id).filter((id) => /^tt\d+$/.test(id || "")))];
 const tmdbByImdb = new Map();
 stages.push(await timed("wikidata-imdb-tmdb", async () => {
   let batches = 0, rateLimited = 0;

@@ -3180,10 +3180,45 @@
     if (s.checking) return "discovery";
     return "no-candidate";
   }
+  // v1.8.128 unified audio-aware commit state: cleanliness and
+  // dub-readiness used to be computed over DIFFERENT candidates
+  // (any clean sub + any dirty dub read as "clean dub ready" and
+  // committed at 40ms). One state, judged on the subset that
+  // satisfies the audio preference.
+  function huntCommitState(cands, dubPref, cleanOf, dubMatchFn) {
+    const live = (cands || []).filter(Boolean);
+    const bestOf = (rows) => rows.some((c) => cleanOf(c) === "clean")
+      ? "clean" : rows.some((c) => cleanOf(c) === "unknown")
+        ? "unknown" : rows.length ? "dirty" : null;
+    const dubRows = dubPref
+      ? live.filter((c) => dubMatchFn(c, dubPref)) : [];
+    return { count: live.length,
+      dubReady: !dubPref || dubRows.length > 0,
+      bestCleanliness: bestOf(live) || "unknown",
+      // undefined = no audio preference (legacy policy);
+      // null = preference set, no dub candidate yet.
+      dubCleanliness: dubPref ? bestOf(dubRows) : undefined };
+  }
   function huntShouldStop({ count = 0, dubReady = true,
       elapsedMs = 0, bestCleanliness = "clean",
+      dubCleanliness = undefined,
       huntElapsedMs = 0 } = {}) {
     if (!count) return false;
+    if (dubCleanliness !== undefined) {
+      // Audio-aware path (v1.8.128): the dub subset decides.
+      if (dubCleanliness === "clean") return elapsedMs >= 40;
+      if (dubCleanliness === "unknown") return elapsedMs >= 900;
+      if (dubCleanliness === "dirty") {
+        // A dirty dub is never offered (rule 6); a clean original
+        // already in hand beats waiting 2.5s for a clean dub.
+        if (bestCleanliness === "clean") return elapsedMs >= 450;
+        return elapsedMs >= 2500;
+      }
+      // No dub yet: dub grace, but cleanliness still gates.
+      if (bestCleanliness === "dirty") return elapsedMs >= 2500;
+      if (bestCleanliness === "unknown") return elapsedMs >= 900;
+      return elapsedMs >= 450;
+    }
     // v1.8.122 (rules 1+3): the 40ms first-stream commit ignored
     // cleanliness, so a dirty stream landing first played while a
     // clean one 300ms behind never got its chance — the deadline
@@ -7283,7 +7318,7 @@
     pinnedStartLevel, prepDrainDecision,
     startupBudgetMs, isAutoQualityValue,
     bwSamplePush, bwSampleMedian,
-    youtubeTrailerEmbedUrl, huntShouldStop, freshHuntNew, prepStuckStage,
+    youtubeTrailerEmbedUrl, huntShouldStop, huntCommitState, freshHuntNew, prepStuckStage,
     tvTypesMatchTitle, tvmazeSearchTitles, pickTvmazeSeason,
     sideStoryItems, ageFromDates, sanitizeCharacterAge,
     sanitizeCharacterFacts, castLookupEligible, charBioPlan,

@@ -8,7 +8,8 @@ const block = main.slice(main.indexOf("async function tmdbIdFor"),
   main.indexOf("const proxyStreamUrl"));
 
 test("cinemetaItem carries moviedb_id as tmdb_id", () => {
-  assert.ok(main.includes("tmdb_id: /^\\d+$/.test(_str(v.moviedb_id)"));
+  assert.ok(read("src/catalog-normalize.js")
+    .includes("tmdb_id: /^\\d+$/.test(_str(v.moviedb_id)")); // moved v1.8.128
 });
 
 test("carried TMDB id wins before any network lookup", () => {
