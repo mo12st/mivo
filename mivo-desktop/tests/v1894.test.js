@@ -13,10 +13,10 @@ const downloads = read("src-tauri/src/downloads.rs");
 const RULES = require("../src/playback-rules.js");
 const R = require("../src/ranking.js");
 
-test("version is 1.8.140 everywhere it lives", () => {
-  assert.equal(JSON.parse(read("package.json")).version, "1.8.140");
-  assert.match(read("src-tauri/tauri.conf.json"), /"version": "1\.8\.140"/);
-  assert.match(read("src-tauri/Cargo.toml"), /version = "1\.8\.140"/);
+test("version is 1.8.141 everywhere it lives", () => {
+  assert.equal(JSON.parse(read("package.json")).version, "1.8.141");
+  assert.match(read("src-tauri/tauri.conf.json"), /"version": "1\.8\.141"/);
+  assert.match(read("src-tauri/Cargo.toml"), /version = "1\.8\.141"/);
 });
 
 test("manual candidate choice is never silently overridden", () => {
@@ -219,9 +219,9 @@ test("sound cue after flip; open/close exempt from throttle", () => {
   assert.ok(main.includes('!["warning", "error", "open", "close"].includes(kind)'));
 });
 
-test("lazy rails single observer; episode rows capped; reduced motion", () => {
+test("lazy rails single observer; episode rows uncapped; reduced motion", () => {
   assert.ok(main.includes("lazyRailsIO?.disconnect();"));
-  assert.ok(main.includes("const EP_ROW_CAP = 300;"));
+  assert.ok(!main.includes("EP_ROW_CAP"));
   assert.ok(!main.includes('behavior: "smooth"'));
   assert.ok(read("src/styles.css").includes("content-visibility:auto"));
 });

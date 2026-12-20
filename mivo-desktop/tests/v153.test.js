@@ -99,7 +99,7 @@ test("audited source priority orders the fast lane", () => {
   // worker, embeds first-three, DOWN/guessed plugins demoted.
   assert.match(main, /fastLane = 5/);
   assert.match(main, /workerIdx >= 1/);
-  assert.match(main, /laneGate\(i, 4, 1800\)/);
+  assert.match(main, /laneGate\(i, animeEp \? 1 : 4, animeEp \? 6000 : 1800\)/);
   assert.match(main, /pl\.status != null && \+pl\.status === 0/);
   assert.match(main, /x\.guessed \? 6 : 0/);
   assert.match(main, /pl\.status != null && Number\.isFinite\(\+pl\.status\)/);

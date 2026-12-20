@@ -1483,7 +1483,7 @@ body{background:#08080a}
 /* v1.5.5 — season selector: one row, number only. Never wraps
    into a block (his Re:Zero screenshot); extra seasons scroll
    sideways inside the row, selected number kept visible by JS. */
-.ssel{flex-wrap:nowrap;overflow-x:auto;overflow-y:hidden;scrollbar-width:none}
+.ssel{flex-wrap:wrap;overflow-x:visible;overflow-y:visible}
 .ssel::-webkit-scrollbar{display:none}
 .ssel .chip{flex:0 0 auto;min-width:40px;height:34px;padding:0 10px;text-align:center;font-variant-numeric:tabular-nums}
 .watch-side .ssel{gap:6px}

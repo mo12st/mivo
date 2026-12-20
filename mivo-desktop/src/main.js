@@ -610,12 +610,23 @@ function logExtractFail(provider, url, opts = {}) {
     ? ORCH.classifyExtractFailure(opts)
     : { status: "-", code: opts.reason || "no-direct-stream",
         reason: opts.reason || "no-direct-stream" };
-  logEvent(`extract-fail provider=${String(provider || "-").replace(/\s+/g, "-")}`,
-    { provider: provider || "-", url: url || "-",
+  const fields = { provider: provider || "-", url: url || "-",
       status: c.status, code: c.code, reason: c.reason,
       error: opts.error || null,
       work: opts.work || "-", ep: opts.ep || "-",
-      ms: opts.ms ?? "-" });
+      ms: opts.ms ?? "-" };
+  const msg = `extract-fail provider=${String(provider || "-").replace(/\s+/g, "-")}`;
+  logEvent(msg, fields);
+  // v1.8.141: ring buffer only meant CI crash.log showed hunt-plan
+  // then silence. Mirror every attempt to app_log (crash.log).
+  phaseLog(msg, fields);
+}
+function logExtractOk(provider, url, opts = {}) {
+  const fields = { provider: provider || "-", url: url || "-",
+    status: "-", code: "ok", reason: `streams=${opts.count ?? "-"}`,
+    work: opts.work || "-", ep: opts.ep || "-", ms: opts.ms ?? "-" };
+  const msg = `extract-ok provider=${String(provider || "-").replace(/\s+/g, "-")} streams=${opts.count ?? "-"}`;
+  logEvent(msg, fields); phaseLog(msg, fields);
 }
 // Render breadcrumbs in crash.log: on the Core 2 Duo the process died
 // while painting home posters with no JS error, so each render stage
@@ -1165,6 +1176,15 @@ function refreshEpisodeList(item) {
   if (box && currentItem && normHistId(currentItem.id) === normHistId(item.id))
     box.innerHTML = episodesHtml(currentItem, selSeason,
       view === "watch" ? watchCtx?.episode : null);
+}
+function revealCurrentEpisode() {
+  const side = document.querySelector(".watch-side");
+  const cur = document.querySelector("#episodes .er.cur");
+  if (!side || !cur) return;
+  // Scroll only the side container; all earlier episodes/seasons
+  // stay in the DOM above and remain reachable by scrolling back.
+  side.scrollTop = Math.max(0, cur.offsetTop - side.offsetTop - 80);
+  revealSeasonSelector();
 }
 let latestProgCache = { ref: null, map: new Map() };
 const latestProgress = (item) => {
@@ -4660,11 +4680,9 @@ function episodesHtml(item, season, currentEp = null) {
     .sort((a, b) => a.episode - b.episode);
   if (!eps.length) return `<p class="src-note">${esc(t("episodesEmpty"))}</p>`;
   if (epDesc) eps = [...eps].reverse();
-  // Huge seasons (1000+ rows) stay light on old hardware: render a
-  // bounded window; reverse order reaches the other end.
-  const EP_ROW_CAP = 300;
-  const epOverflow = Math.max(0, eps.length - EP_ROW_CAP);
-  if (epOverflow) eps = eps.slice(0, EP_ROW_CAP);
+  // No truncation/window around current: every episode from the
+  // first renders; current is highlighted and scrolled into view
+  // by revealCurrentEpisode, earlier rows remain scrollable.
   const seen = watchedEps(item);
   // Exactly one highlighted episode: while one is playing (watch
   // page) it alone is marked — no second "Start here / Up next"
@@ -4721,7 +4739,7 @@ function episodesHtml(item, season, currentEp = null) {
       ${e.overview ? `<p class="${settings.spoilers && !isWatched ? "spo" : ""}">${esc(e.overview)}</p>` : ""}</span>
       <span class="ea">${pill}<button class="ib epfav ${favEp ? "on" : ""}" data-a="ep-fav" data-season="${e.season}" data-ep="${e.episode}" aria-pressed="${favEp}" aria-label="${favEp ? t("unfavEpisode") : t("favEpisode")}" title="${favEp ? t("unfavEpisode") : t("favEpisode")}">${ic("heart")}</button><button class="ib epw ${isWatched ? "on" : ""}" data-a="ep-watched" data-season="${e.season}" data-ep="${e.episode}" aria-pressed="${isWatched}" aria-label="${isWatched ? t("unmarkEpWatched") : t("markEpWatched")}" title="${isWatched ? t("unmarkEpWatched") : t("markEpWatched")}">${ic(isWatched ? "check" : "eye")}</button><button class="ib" data-a="epdl" data-season="${e.season}" data-ep="${e.episode}" aria-label="${t("downloadEp")}" title="${t("downloadEp")}">${ic("download")}</button></span>
     </div>`;
-  }).join("")}${epOverflow ? `<p class="src-note">${esc(t("epMoreNote")(epOverflow))}</p>` : ""}</div>`;
+  }).join("")}</div>`;
 }
 // Episode art/metadata enrichment (v1.8.12): AniList rows are
 // synthetic ("Episode N", no still) and Cinemeta sometimes repeats
@@ -7091,7 +7109,7 @@ function vLibrary() {
           <div class="ra">${saved.length > 12 ? `<button class="btn g sm explore" data-a="lib" data-k="watchlist">${t("seeAll")} <span class="flip">${ic("chevR")}</span></button>` : ""}</div></div>
           ${Grid(saved.slice(0, 12), "watchlist")}</section>` : "")
       + Carousel(t("favorites"), filterContent(favList), { rail: "favorites", cap: 10 })
-      + (favEpsAll.length ? `<div class="rh"><h2>${t("favEpisodes")}</h2></div>${favEpisodesHtml(favEpsAll.slice(0, 8))}` : "");
+      + (favEpsAll.length ? `<div class="rh"><h2>${t("favEpisodes")}</h2></div>${favEpisodesHtml(favEpsAll)}` : "");
     if (!body) {
       // Empty library is a starting point, not a dead end: real
       // top-rated suggestions to save, straight from the catalog.
@@ -10608,6 +10626,10 @@ function huntDubs(item, episode, opts = {}) {
             { url: l.url, provider: label }), budgetMs);
         } catch (e) { extractErr = e; }
         const directOnly = (direct || []).filter((x) => x.kind !== "embed");
+        if (directOnly.length)
+          logExtractOk(label, l.url, { count: directOnly.length,
+            work: item?.id, ep: episode ? `S${episode.season}E${episode.episode}` : "-",
+            ms: Date.now() - extractT0 });
         if (!directOnly.length)
           logExtractFail(label, l.url,
             { error: extractErr, links: direct,
@@ -12189,6 +12211,11 @@ async function collectCandidatesInner(item, episode, run, opts = {}) {
           catch (e) { extractErr = e; }
           const direct = (links || []).filter((l) => l.kind !== "embed");
           recordPlaybackMetric(direct.length ? "extract-ok" : "extract-fail");
+          if (direct.length)
+            logExtractOk(cand.source || cand.label || "Server", cand.url,
+              { count: direct.length, work: item?.id,
+                ep: episode ? `S${episode.season}E${episode.episode}` : "-",
+                ms: Date.now() - extractT0 });
           if (!direct.length)
             logExtractFail(cand.source || cand.label || "Server", cand.url,
               { error: extractErr, links,
@@ -12417,6 +12444,10 @@ async function collectCandidatesInner(item, episode, run, opts = {}) {
             linksBudgetMs,
             useLinks); } catch (e) { linksErr = e; lastHuntError = e; lastHuntUrl = pick.r.url;
               failReason = failReason || String(e?.message || e).slice(0, 80); }
+          if (links?.length)
+            logExtractOk(prov.internalName, pick.r.url, { count: links.length,
+              work: item?.id, ep: episode ? `S${episode.season}E${episode.episode}` : "-",
+              ms: Date.now() - linksT0 });
           if (!links?.length)
             logExtractFail(prov.internalName, pick.r.url,
               { error: linksErr, links,
@@ -12500,7 +12531,7 @@ async function collectCandidatesInner(item, episode, run, opts = {}) {
       finishHunt();
       const huntState = found ? "found" : matched ? "no-links"
         : responded ? "no-results" : "failed";
-      logEvent(`hunt-provider provider=${prov.internalName}`
+      phaseLog(`hunt-provider provider=${prov.internalName}`
         + ` searchMs=${searchMs} linksMs=${linksMs}`
         + ` pages=${pagesFetched} streams=${found}`
         + ` dub=${dubFound ? 1 : 0} state=${huntState}`
@@ -12521,7 +12552,7 @@ async function collectCandidatesInner(item, episode, run, opts = {}) {
         coreBreaker = window.MivoRanking.recordCoreOutcome(coreBreaker,
           prov.internalName, found ? "ok" : responded ? "soft" : "hard");
     })().catch((e) => {
-      logEvent(`hunt-provider provider=${prov.internalName} state=failed`,
+      phaseLog(`hunt-provider provider=${prov.internalName} state=failed`,
         { provider: prov.internalName, url: lastHuntUrl, error: e, reason: "invoke-failed",
           work: item?.id, ep: episode ? `S${episode.season}E${episode.episode}` : "-" });
       // An invoke reject is a hunt outcome too (queried, no
@@ -12636,6 +12667,10 @@ async function collectCandidatesInner(item, episode, run, opts = {}) {
                 episode: episode?.episode ?? null,
                 altEpisode: huntTargetOf(item, episode).altEpisodes[0] ?? null }),
               linksBudgetMs); } catch (e) { linksErr = e; }
+            if (links?.length)
+              logExtractOk(ext.internalName, pick.r.url, { count: links.length,
+                work: item?.id, ep: episode ? `S${episode.season}E${episode.episode}` : "-",
+                ms: Date.now() - linksT0 });
             if (!links?.length)
               logExtractFail(ext.internalName, pick.r.url,
                 { error: linksErr, links,
@@ -12781,7 +12816,15 @@ async function collectCandidatesInner(item, episode, run, opts = {}) {
       setStatus(`srv:${srv.id}`, t("server")(srv.n), "queued");
       jobs.push((async () => {
         try {
-          await laneGate(i, 4, 1800);
+          // Confirmed/likely anime episode: film embed families
+          // are fallback, not fast lane. His log: srv-0..8 all
+          // extract-fail no-direct-stream while the anime hunt
+          // needed the line. The TMDB-keyed head (i=0, the Fool
+          // Night fallback) still races; the rest tail at 6s,
+          // behind a first stream if one lands. Movie/TV and
+          // anime films keep the 4-wide 1.8s lane unchanged.
+          const animeEp = animeTitle && !!episode;
+          await laneGate(i, animeEp ? 1 : 4, animeEp ? 6000 : 1800);
           if (run.abandoned) return;
           setStatus(`srv:${srv.id}`, t("server")(srv.n), "searching");
           const pageUrl = page || await (async () => {
@@ -12813,6 +12856,10 @@ async function collectCandidatesInner(item, episode, run, opts = {}) {
           catch (e) { extractErr = e; }
           const direct = (links || []).filter((l) => l.kind !== "embed");
           recordPlaybackMetric(direct.length ? "extract-ok" : "extract-fail");
+          if (direct.length)
+            logExtractOk(srv.id, pageUrl, { count: direct.length,
+              work: item?.id, ep: episode ? `S${episode.season}E${episode.episode}` : "-",
+              ms: Date.now() - extractT0 });
           if (!direct.length)
             logExtractFail(srv.id, pageUrl,
               { error: extractErr, links,
@@ -13188,6 +13235,7 @@ function paintWatchPage() {
     watchSlotRO.observe(slot);
   }
   syncWatchRect(); syncWatchRectSoon(); ensureWatchPinLoop();
+  requestAnimationFrame(revealCurrentEpisode);
 }
 // Fill in real details + recommendations around the already-playing
 // embedded player; only the info/side sections repaint, the player
@@ -13225,7 +13273,7 @@ async function enrichWatch(gen) {
   const info = $("#watch-info"), side = $("#watch-side");
   if (info) info.innerHTML = watchInfoHtml(ctx.item, ctx.episode);
   if (side) side.innerHTML = watchSideHtml(ctx.item, ctx.episode);
-  syncWatchRect(); syncWatchRectSoon();
+  syncWatchRect(); syncWatchRectSoon(); requestAnimationFrame(revealCurrentEpisode);
 }
 function enterWatch(item, episode) {
   const sameTitle = watchCtx
@@ -13491,6 +13539,7 @@ async function autoPlayInner(item, episode = null, opts = {}) {
     if (note) { note.textContent = message; note.hidden = false; }
     el.classList.remove("warming");
     phaseLog("hunt-quiet-end shown=note");
+    recordPlaybackMetric("no-source");
   };
   const onProgress = (ms) => {
     // Creeps on time alone and never completes: a player warming up,
@@ -13607,7 +13656,6 @@ async function autoPlayInner(item, episode = null, opts = {}) {
   if (gen !== autoPlayGen) return; // closed or superseded mid-hunt
   if (!candidates.length) {
     session?.transition("failed", { reason: "no-source" });
-    recordPlaybackMetric("no-source");
     // v1.8.60: the "Choose a source" window must never open by itself.
     // His screenshot had it covering the title page during a hunt,
     // listing twelve providers as "no streams found" while the hunt was
@@ -13833,9 +13881,16 @@ function playCandidate(idx, extra = {}) {
       // fresh hunt rejects known identities again.
       const allowIdentityRetry = !!ctx.identityRetry;
       ctx.identityRetry = false;
+      // Expired-url is a dead SIGNATURE, not a dead stream: the
+      // exact dead URL stays known, but its identity must be
+      // allowed back re-signed or the fresh hunt can never
+      // recover a single-provider title (his Miruro log: 8
+      // streams, every attempt expired/stall, no fallback).
+      // Every other verdict keeps its identity known (v1.8.88).
       const known = allowIdentityRetry ? new Set()
         : new Set(ctx.candidates.flatMap((c) =>
-          [c.url, ORCH?.sourceIdentity ? ORCH.sourceIdentity(c) : null]
+          [c.url, c.failureCategory === "expired-url" ? null
+            : ORCH?.sourceIdentity ? ORCH.sourceIdentity(c) : null]
             .filter(Boolean)));
       const active = activeCandidateRuns.get(workKey(item, episode));
       // Join the original hunt first: its background tail may
@@ -13959,9 +14014,15 @@ function playCandidate(idx, extra = {}) {
   // loadedmetadata guard noticed, five seconds in.
   {
     const stamped = playCtx.candidates[idx];
+    // expired-url is not in NON_TRANSIENT_FAILURES (a re-signed
+    // copy may play), but THIS stamped URL is dead and its
+    // host-family siblings were stamped with it: offering them
+    // burned his attempts one by one. Skip to a different
+    // family, or past the end into the one fresh re-extract.
     const fatal = stamped?.failureCategory
-      && (ORCH?.isNonTransientFailure
-        ? ORCH.isNonTransientFailure(stamped.failureCategory) : true);
+      && (stamped.failureCategory === "expired-url"
+        || (ORCH?.isNonTransientFailure
+          ? ORCH.isNonTransientFailure(stamped.failureCategory) : true));
     if (fatal) {
       logEvent(`play-skip provider=${stamped.source || stamped.label || "?"}`
         + ` category=${stamped.failureCategory} index=${idx}`);
@@ -14351,6 +14412,12 @@ function failNext(opts, reason = "unknown") {
           "unsupported-manifest", "unsupported-container",
           "unsupported-codec"].includes(category)
           && playCtx) markProviderRejected(playCtx.item, playCtx.episode, dead, category);
+      // Player-side expired-url stamps the dead host family
+      // (markCandidateFailed), same as the probe gate. Clean HLS
+      // skips that gate, so without this nothing stamped it and
+      // failover retried every same-family sibling. Provider is
+      // NOT rejected: a re-signed copy from it may still play.
+      if (category === "expired-url") markCandidateFailed(dead, category);
     }
   }
   if (playCtx?.session) {
@@ -14757,6 +14824,8 @@ async function extractDirect(url, provider) {
         ms: Date.now() - extractT0 });
     return null;
   }
+  logExtractOk(provider || "Server", url, { count: direct.length,
+    ms: Date.now() - extractT0 });
   direct.sort((a, b) => (parseInt(b.quality) || 0) - (parseInt(a.quality) || 0));
   return directCandidate(direct[0]);
 }
@@ -15766,15 +15835,22 @@ function renderVideoPlayer(item, url, opts = {}) {
           || (hls.currentLevel >= 0 && hls.media
             && Number(hls.media.readyState) > 0);
         if (best >= 0) {
-          if (started) hls.currentLevel = best;
-          else {
-            // v1.8.88: with no measurement the seed is a guess and the pin
-            // is his instruction, so the pin is where the first frame
-            // starts. A measured line still starts where it pays and climbs
-            // to the pin - that is what kept his 346kbps line from opening
-            // a 1080p fragment.
-            hls.startLevel = knownBw > 0 ? plan.start : best;
-            try { hls.autoLevelCapping = best; } catch { /* older engine */ }
+          try { hls.autoLevelCapping = best; } catch { /* older engine */ }
+          if (started) {
+            // Manifest parsed after loading began: force the pin
+            // only when the seed actually pays for it; otherwise
+            // the cap lets ABR climb without choking the start.
+            if (plan.start === best) hls.currentLevel = best;
+          } else {
+            // The pin is a ceiling, never the start level - also
+            // with no measurement. His device log: seed=500kbps
+            // (the no-measurement default) yet level=1080 on a
+            // line that then measured 276kbps; the first fragment
+            // choked and the attempt died stall-timeout. Start
+            // where the seed pays (plan.start), climb to the pin.
+            // A manual quality pick in the player still switches
+            // immediately; this only governs the opening level.
+            hls.startLevel = plan.start;
           }
         }
         logEvent(`hls-pinned want=${want} level=${best}`

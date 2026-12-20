@@ -25,8 +25,8 @@ test("both season selectors share the number-only helper", () => {
   assert.match(main, /title="\$\{esc\(label\)\}" aria-label="\$\{esc\(label\)\}"/);
 });
 
-test("season row never wraps; selected number stays visible", () => {
-  assert.match(css, /\.ssel\{flex-wrap:nowrap;overflow-x:auto;overflow-y:hidden/);
+test("season row wraps, every season visible; selected stays highlighted", () => {
+  assert.match(css, /\.ssel\{flex-wrap:wrap;overflow-x:visible/);
   assert.match(css, /\.ssel \.chip\{flex:0 0 auto;min-width:40px/);
   assert.match(css, /\.watch-side \.ssel \.chip\{min-width:36px/);
   assert.match(main, /function revealSeasonSelector\(\)/);

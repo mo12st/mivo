@@ -85,3 +85,12 @@ test("all extraction paths in main.js log the failure, none swallow it", () => {
   const rust = fs.readFileSync(path.join(__dirname, "../src-tauri/src/lib.rs"), "utf8");
   assert.match(rust, /code=no-direct-stream reason=no-direct-stream/);
 });
+
+test("extract lines mirror to crash.log phaseLog, not ring only", () => {
+  const main = require("node:fs").readFileSync(
+    require("node:path").join(__dirname, "..", "src", "main.js"), "utf8");
+  assert.ok(main.includes("phaseLog(msg, fields)"));
+  assert.ok(main.includes("function logExtractOk"));
+  assert.ok(main.includes('phaseLog(`hunt-provider provider='));
+  assert.ok(main.includes('recordPlaybackMetric("no-source")'));
+});

@@ -52,8 +52,9 @@ test("hunt wiring: budget, guessed deferral, workers, embed race", () => {
   assert.ok(main.includes("Date.now() - run.startedAt > 7000"));
   assert.ok(main.includes("Array.from({ length: 4 }, (_, i) => extWorker(i))"));
   assert.ok(main.includes("ext.guessed ? 1 : 2"));
-  // IMDb-keyed servers need no search: all four race at t=0.
-  assert.ok(main.includes("await laneGate(i, 4, 1800)"));
+  // IMDb-keyed servers need no search: four race at t=0 for
+  // movie/TV; anime episodes defer all but the TMDB-keyed head.
+  assert.ok(main.includes("await laneGate(i, animeEp ? 1 : 4, animeEp ? 6000 : 1800)"));
   // Foreground cap is 20s, not the 30s spinner in his screenshot.
   assert.ok(main.includes("Math.max(20000, (run.playDeadlineAt || 0) - t0)"));
   assert.ok(!main.includes("Date.now() + 30000"));

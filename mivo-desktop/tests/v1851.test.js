@@ -26,7 +26,7 @@ const main = read("src/main.js");
 
 // ---------- 1. a rejected candidate never plays ----------
 test("a candidate already stamped with a fatal failure is skipped, not played", () => {
-  assert.match(main, /const fatal = stamped\?\.failureCategory\n\s+&& \(ORCH\?\.isNonTransientFailure/);
+  assert.match(main, /const fatal = stamped\?\.failureCategory\n\s+&& \(stamped\.failureCategory === "expired-url"\n\s+\|\| \(ORCH\?\.isNonTransientFailure/);
   assert.match(main, /logEvent\(`play-skip provider=/);
   // It moves on to the next candidate instead of showing a stranger.
   assert.match(main, /reason=probe-rejected index=\$/);

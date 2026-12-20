@@ -1077,8 +1077,9 @@
           backdrop_url: s.backdrop || s.thumb || null,
           trailer_youtube_id: s.trailer || null,
           overview: s.summary || null,
-          episodes: item.episodes?.length
-            ? item.episodes.filter((e) => e.season === s.season) : item.episodes,
+          // Keep every season/episode: selector must list from
+          // season 1, never a window starting at the derived part.
+          episodes: item.episodes,
           _seasonEntry: { season: s.season, count: s.count,
             year: s.year, thumb: s.thumb, poster: s.poster,
             backdrop: s.backdrop || null, trailer: s.trailer || null,
