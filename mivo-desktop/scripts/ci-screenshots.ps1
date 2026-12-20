@@ -125,7 +125,7 @@ Start-Sleep -Seconds 12
 Log "stage: guest"
 Resize 1024 720
 Start-Sleep -Seconds 3
-ClickAt 662 618 "Continue as guest"
+ClickAt 643 590 "Continue as guest"
 Start-Sleep -Seconds 3
 Shot "home-1024x720"
 
@@ -137,9 +137,21 @@ Shot "toggles-1024x720"
 Start-Sleep -Seconds 2
 
 Log "stage: watch now"
-ClickAt 123 414 "Watch Now"
+ClickAt 137 441 "Watch Now"
 Start-Sleep -Seconds 18
 Shot "player-1024x720"
+# If the frame did not change, the click missed the control. Try the
+# row directly under the title once, then say so if it still did not move.
+$h1 = (Get-FileHash "$out/home-1024x720.png" -Algorithm MD5).Hash
+$h2 = (Get-FileHash "$out/player-1024x720.png" -Algorithm MD5).Hash
+if ($h1 -eq $h2) {
+  Log "player frame unchanged after first click; retrying lower"
+  ClickAt 137 470 "Watch Now retry"
+  Start-Sleep -Seconds 18
+  Shot "player-retry-1024x720"
+  $h3 = (Get-FileHash "$out/player-retry-1024x720.png" -Algorithm MD5).Hash
+  if ($h3 -eq $h1) { Log "FAIL player never opened; both frames identical" } else { Log "player opened on retry" }
+} else { Log "player frame differs from home" }
 
 Log "stage: back to home"
 ClickAt 30 60 "back"
