@@ -45,14 +45,20 @@ function Shot($name) {
 function FindEl($match, $timeoutSec = 15) {
   $deadline = (Get-Date).AddSeconds($timeoutSec)
   while ((Get-Date) -lt $deadline) {
-    $all = [System.Windows.Automation.AutomationElement]::RootElement.FindAll(
-      [System.Windows.Automation.TreeScope]::Descendants,
-      [System.Windows.Automation.Condition]::TrueCondition)
-    foreach ($el in $all) {
-      try {
-        $n = $el.Current.Name
-        if ($n -and $match.IsMatch($n)) { return $el }
-      } catch { }
+    try {
+      $root = $script:root
+      if (-not $root) { $root = [System.Windows.Automation.AutomationElement]::RootElement }
+      $all = $root.FindAll(
+        [System.Windows.Automation.TreeScope]::Descendants,
+        [System.Windows.Automation.Condition]::TrueCondition)
+      foreach ($el in $all) {
+        try {
+          $n = $el.Current.Name
+          if ($n -and $match.IsMatch($n)) { return $el }
+        } catch { }
+      }
+    } catch {
+      Log "uia lookup error: $($_.Exception.Message)"
     }
     Start-Sleep -Milliseconds 600
   }
@@ -99,12 +105,16 @@ for ($i = 0; $i -lt 60; $i++) {
 }
 if ($script:hwnd -eq [IntPtr]::Zero) { Log "FAIL no main window after 60s"; exit 1 }
 Log "window handle $($script:hwnd)"
+try { $script:root = [System.Windows.Automation.AutomationElement]::FromHandle($script:hwnd); Log "uia root bound" }
+catch { Log "uia root error: $($_.Exception.Message)" }
 Start-Sleep -Seconds 12
 
+Log "stage: guest"
 Resize 1280 720
 if (ClickName ([regex]::new("Continue as guest", "i"))) { Start-Sleep -Seconds 2 }
 Shot "home-1280x720"
 
+Log "stage: control center"
 if (ClickName ([regex]::new("Control Center", "i"))) {
   Start-Sleep -Seconds 2
   Shot "toggles-1280x720"
@@ -112,6 +122,7 @@ if (ClickName ([regex]::new("Control Center", "i"))) {
   Start-Sleep -Seconds 1
 }
 
+Log "stage: watch now"
 if (ClickName ([regex]::new("^\s*(Watch Now|Play)\s*$", "i"))) {
   Start-Sleep -Seconds 15
   Shot "player-1280x720"
