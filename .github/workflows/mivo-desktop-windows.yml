@@ -68,6 +68,11 @@ jobs:
         continue-on-error: true
         run: node scripts/ci-play.mjs
 
+      - name: Stop the app after the play proof
+        if: always() && inputs.play_proof == true
+        shell: pwsh
+        run: Stop-Process -Name mivo-desktop -Force -ErrorAction SilentlyContinue
+
       - name: Upload play proof
         if: always() && inputs.play_proof == true
         uses: actions/upload-artifact@v4

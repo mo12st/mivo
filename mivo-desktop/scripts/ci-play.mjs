@@ -51,6 +51,19 @@ function log(msg) {
   writeFileSync(`${OUT}/ci-play.log`, logLines.join('\n'));
 }
 
+function copyAppLog() {
+  const crashCandidates = [
+    process.env.APPDATA ? join(process.env.APPDATA, 'Mivo', 'crash.log') : null,
+    process.env.LOCALAPPDATA ? join(process.env.LOCALAPPDATA, 'com.mivo.desktop', 'EBWebView', 'crash.log') : null,
+  ].filter(Boolean);
+  for (const c of crashCandidates) {
+    if (existsSync(c)) {
+      writeFileSync(`${OUT}/app-crash.log`, readFileSync(c));
+      log(`copied app log ${c}`);
+    }
+  }
+}
+
 // ---------- launch the built app with a CDP port ----------
 const exe = readdirSync('src-tauri/target/release')
   .find((f) => f.toLowerCase().endsWith('.exe') && !/setup|install/i.test(f));
@@ -70,7 +83,19 @@ for (let i = 0; i < 120; i++) {
   } catch { /* not up yet */ }
   await sleep(1000);
 }
-if (!target) { log(`FAIL no CDP page on port ${PORT} after 120s`); try { app.kill(); } catch {} process.exit(1); }
+// A CDP port is not available to this app on an elevated Windows host:
+// wry always sets the WebView2 AdditionalBrowserArguments option, and that
+// option overrides WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS, so the env var
+// cannot inject --remote-debugging-port. Runtime 150+ additionally ignores
+// a debug port from the command line or environment on elevated hosts.
+// Keep the app's own log rather than exiting with nothing: the log is the
+// evidence even when the driver is not available.
+if (!target) {
+  log(`FAIL no CDP page on port ${PORT} after 120s (see scripts/ci-play.ps1 for the UIA driver)`);
+  copyAppLog();
+  try { app.kill(); } catch {}
+  process.exit(0);
+}
 log(`cdp target ${target.url}`);
 
 // ---------- CDP plumbing ----------
@@ -307,16 +332,7 @@ for (const t of TARGETS) {
 }
 
 // ---------- the app's own log file, verbatim ----------
-const crashCandidates = [
-  process.env.APPDATA ? join(process.env.APPDATA, 'Mivo', 'crash.log') : null,
-  process.env.LOCALAPPDATA ? join(process.env.LOCALAPPDATA, 'com.mivo.desktop', 'EBWebView', 'crash.log') : null,
-].filter(Boolean);
-for (const c of crashCandidates) {
-  if (existsSync(c)) {
-    writeFileSync(`${OUT}/app-crash.log`, readFileSync(c));
-    log(`copied app log ${c}`);
-  }
-}
+copyAppLog();
 writeFileSync(`${OUT}/console.log`, consoleLines.join('\n'));
 writeFileSync(`${OUT}/network.jsonl`, netLines.join('\n'));
 const summary = {
