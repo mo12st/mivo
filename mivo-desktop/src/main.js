@@ -10677,7 +10677,10 @@ function proofFinish() {
   });
   const text = block?.text || "MIVO PLAYER PROOF\nresult: MISSING (the proof module did not load)";
   logEvent(`proof-block pass=${block?.passed ?? "?"} fail=${block?.failed ?? "?"} missing=${block?.missing ?? "?"}`);
-  phaseLog(text.split("\n").join(" | ").slice(0, 900));
+  // One log line per block line. A single joined line was truncated by the
+  // log formatter, which is how the first proof run kept line 1 of 6 and
+  // lost the rest.
+  for (const line of text.split("\n")) if (line.trim()) phaseLog(`proof ${line}`);
   modal(`<div class="proof"><h3>قياس الست قواعد</h3>
     <pre id="proof-text" style="white-space:pre-wrap;font-size:12px;line-height:1.5;max-height:52vh;overflow:auto">${esc(text)}</pre>
     <div class="pl-fail-acts">
