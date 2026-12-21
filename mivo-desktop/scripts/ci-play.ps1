@@ -119,10 +119,15 @@ Shot "02-home"
 
 function PlayTarget($label, $title, $isSeries) {
   Log "=== target $label title=$title series=$isSeries"
-  # Ctrl+K is the app's own shortcut: it focuses and selects the search
-  # input, so no coordinate guess is involved in getting the title typed.
+  # The search input sits at about (785,68) on the 1024x720 window, read
+  # off the frame this script captured (shot 03 in the first run showed a
+  # click at 640,36 landing on the nav row and the query never being
+  # typed). Ctrl+K is the app's own shortcut and focuses the same input,
+  # so it is sent first and the click is the fallback.
   [System.Windows.Forms.SendKeys]::SendWait("^k")
-  Start-Sleep -Milliseconds 700
+  Start-Sleep -Milliseconds 500
+  [void](ClickAt 785 68 "search-input")
+  Start-Sleep -Milliseconds 500
   [System.Windows.Forms.SendKeys]::SendWait("^a")
   [System.Windows.Forms.SendKeys]::SendWait($title)
   Start-Sleep -Milliseconds 900
@@ -138,6 +143,11 @@ function PlayTarget($label, $title, $isSeries) {
   [System.Windows.Forms.SendKeys]::SendWait("{ENTER}")
   Start-Sleep -Seconds 7
   Shot "$label-04-detail"
+  # The detail page opens on its hero; Play and the episode list sit below
+  # the fold, so the page is scrolled before anything is clicked.
+  [System.Windows.Forms.SendKeys]::SendWait("{PGDN}")
+  Start-Sleep -Seconds 2
+  Shot "$label-04b-detail-scrolled"
 
   $before = LogSize
   $verdict = $null
