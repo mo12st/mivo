@@ -5965,6 +5965,21 @@
   // markers only: Arabic sites mostly serve مترجم (subtitled, original audio),
   // which must never read as a dub.
   function audioKindOf(c, langs) {
+    // v1.8.152: a dub is claimed only when the label says dub. A bare
+    // language name is not a dub, a provider's declared audioLang alone
+    // is not a dub, and a label that says subbed is never one - the
+    // old first line returned audioLang before any of that was read,
+    // which is how a title with no Arabic dub at all reported one.
+    const early = `${c?.name || ""} ${c?.title || ""} ${c?.label || ""} ${c?.source || ""}`
+      .toLowerCase()
+      // A dub marker inside the URL counts too: providers put it in the
+      // path, and dropping it would lose real dubs.
+      + " " + decodeURIComponent(String(c?.rawUrl || c?.url || "")).toLowerCase()
+        .replace(/https?:\/\/[^/]+/, " ").replace(/[^a-z\u0600-\u06FF]+/g, " ");
+    const saysDub = /مدبلج|دبلجة|دبلجه|\bdub\b|dubbed|doblaje|doblado|dublado|dublaj|дубляж|吹替|더빙|พากย์|szinkron|dabing|lektor|doubl\u00e9|\bvf\b|озвучка|מדובב|دوبله/.test(early);
+    const saysSub = /مترجم|\bsubbed\b|\bsubs?\b|subtitle/.test(early) && !saysDub;
+    if (saysSub) return "original"; // a subtitle track is never audio
+    if (!saysDub) return "original"; // nothing in the label claims audio
     if (c?.audioLang && c.audioLang !== "original") return c.audioLang;
     const txt = `${c?.name || ""} ${c?.title || ""} ${c?.label || ""} ${c?.source || ""} ${c?.quality || ""}`.toLowerCase();
     const urlTxt = decodeURIComponent(String(c?.rawUrl || c?.url || "")).toLowerCase()
