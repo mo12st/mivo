@@ -5703,7 +5703,12 @@
   // season that can hold them; never leave the bulk in the unknown
   // bucket, and report it when it cannot be resolved.
   function assignUnnumberedSeasons(episodes, opts = {}) {
-    const list = Array.isArray(episodes) ? episodes.map((e) => ({ ...e })) : [];
+    // Numbers out, whatever came in: a string season is the same season,
+    // and every consumer downstream compares numerically.
+    const list = Array.isArray(episodes)
+      ? episodes.map((e) => ({ ...e, season: Number(e?.season) || 0,
+          episode: Number(e?.episode) || 0 }))
+      : [];
     if (!list.length) return { episodes: list, moved: 0, remaining: 0 };
     const numbered = list.filter((e) => +e?.season >= 1);
     let loose = list.filter((e) => !(+e?.season >= 1));

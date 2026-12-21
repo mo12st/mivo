@@ -5002,8 +5002,14 @@ const nextEpisode = (item) => {
   return eps[0] || null;
 };
 function episodesHtml(item, season, currentEp = null) {
-  let eps = (item.episodes || []).filter((e) => e.season === season)
-    .sort((a, b) => a.episode - b.episode);
+  // Compare numerically: a payload that carries season/episode as
+  // strings ("1") against a tab that carries a number (1) matched
+  // nothing, so every tab read "0 episodes" while the payload held the
+  // whole season (his Jujutsu Kaisen page: tabs 1-4, all empty, and
+  // Cinemeta returns 67 videos for that title).
+  let eps = (item.episodes || [])
+    .filter((e) => Number(e?.season) === Number(season))
+    .sort((a, b) => Number(a.episode) - Number(b.episode));
   if (!eps.length) return `<p class="src-note">${esc(t("episodesEmpty"))}</p>`;
   if (epDesc) eps = [...eps].reverse();
   // No truncation/window around current: every episode from the

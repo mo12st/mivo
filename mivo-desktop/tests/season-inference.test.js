@@ -51,3 +51,22 @@ test("a bulk of unassigned episodes is reported as a merge failure", () => {
   assert.match(String(bulk), /ep-season-bulk unassigned=4 of=5/);
   assert.equal(O.unassignedBulkLine({ episodes: [ep(1, 1), ep(1, 2)] }), null);
 });
+
+// The Jujutsu Kaisen shape: Cinemeta carries 67 videos (S1:24 S2:23
+// S3:12 S4:1 S0:7) but a payload whose season arrives as a string
+// matched no tab, because the tab holds a number. Every tab read
+// "0 episodes" while the payload held the whole season.
+test("string seasons still land under their numeric season", () => {
+  const raw = [];
+  const push = (s, n) => { for (let i = 1; i <= n; i++) raw.push({ season: String(s), episode: String(i) }); };
+  push(1, 24); push(2, 23); push(3, 12); push(4, 1); push(0, 7);
+  const r = O.assignUnnumberedSeasons(raw);
+  const by = new Map();
+  for (const e of r.episodes) by.set(e.season, (by.get(e.season) || 0) + 1);
+  assert.equal(by.get(1), 24, "season 1 keeps its twenty-four");
+  assert.equal(by.get(2), 23);
+  assert.equal(by.get(3), 12);
+  assert.equal(by.get(4), 1);
+  assert.ok(r.episodes.every((e) => typeof e.season === "number"),
+    "every season is a number on the way out");
+});
