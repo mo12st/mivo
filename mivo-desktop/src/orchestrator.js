@@ -6147,6 +6147,28 @@
     return vals.length % 2 ? vals[mid]
       : Math.round((vals[mid - 1] + vals[mid]) / 2);
   }
+  // The lane belongs to the title, not to the button that was pressed.
+  // A title that has episodes plays an episode; a film plays as a film.
+  // His 1.8.144 log: the home hero's Play sent a series down the film
+  // lane with ep=-, hunted film servers for it, and ended in
+  // could-not-play while the anime providers that did answer were found
+  // 100ms earlier and never tried. Pure, so every entry point (hero,
+  // card, detail, deep link) gets the same answer and a test can hold it.
+  function laneEpisode(item, episode, opts = {}) {
+    if (episode) return episode;
+    const eps = (Array.isArray(item?.episodes) ? item.episodes : [])
+      .filter((e) => e && Number.isFinite(+e.episode));
+    const looksSeries = item?.media_type === "series" || eps.length > 0
+      || !!item?.episode_label;
+    if (!looksSeries || !eps.length) return null;
+    const want = opts.want || null;
+    const hit = want && eps.find((e) => +e.season === want.season
+      && +e.episode === want.episode);
+    const pick = hit || eps.slice().sort((a, b) =>
+      ((+a.season || 0) - (+b.season || 0))
+      || ((+a.episode || 0) - (+b.episode || 0)))[0];
+    return { ...pick, label: `S${pick.season} E${pick.episode}` };
+  }
   function startSeedBps(measuredBps, opts = {}) {
     const bw = Number(measuredBps) || 0;
     if (!(bw > 0)) return 0;
@@ -7486,7 +7508,7 @@
     providerSpeedClass, planProviderOrder, hlsFragmentTimeoutMs,
     mp4TrackLangs, mp4DurationSeconds, mp4MvhdInfo, audioLangsOfTracks, audioLangCode, AUDIO_LANG_ALIASES,
     trailerEvidence,
-    startBudgetEstimate, startSeedBps, climbLevel, startLevelPick,
+    laneEpisode, startBudgetEstimate, startSeedBps, climbLevel, startLevelPick,
     pinnedStartLevel, prepDrainDecision,
     startupBudgetMs, isAutoQualityValue,
     bwSamplePush, bwSampleMedian,

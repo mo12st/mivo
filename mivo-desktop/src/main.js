@@ -13830,6 +13830,22 @@ async function autoPlay(item, episode = null, opts = {}) {
       toast(t("actionFail") || "Something went wrong", "alert");
   }
 }
+// The lane belongs to the title, not to the button that was pressed.
+// A title that has episodes plays an episode; a film plays as a film.
+// His 1.8.144 log is the reason this exists: the home hero's Play sent a
+// series down the film lane with ep=-, hunted film servers for it, and
+// ended in could-not-play while the anime providers that did answer were
+// never tried. The decision is taken here, from what the app knows about
+// the title, so every entry point (hero, card, detail, deep link) gets
+// the same answer.
+function episodeForPlay(item, episode) {
+  if (episode || !item) return episode || null;
+  // Resume the episode he was last on for this title, else the first one.
+  const h = (historyList() || []).find((x) =>
+    normHistId(x.item?.id) === normHistId(item.id) && x.item?.episode_label);
+  const want = h ? parseEpLabel(h.item.episode_label) : null;
+  return ORCH?.laneEpisode ? ORCH.laneEpisode(item, episode, { want }) : null;
+}
 async function autoPlayInner(item, episode = null, opts = {}) {
   closeTrailerModal(); closeModal();
   warmReset(); // a new play starts the one hairline over; a switch never does
@@ -13840,6 +13856,26 @@ async function autoPlayInner(item, episode = null, opts = {}) {
   // decision; without this the work would stay dead until the app closed.
   // Internal re-entries (next episode, mode switches) keep the decision.
   if (!opts.internal) terminalWorks.delete(workKey(item, episode));
+  // Lane decision, before anything is hunted: an episode for a title that
+  // has episodes, a film for a film. Episodes may not be loaded yet on a
+  // cold entry (hero/card), so they are fetched once here rather than
+  // letting the play fall through to the film lane.
+  if (!episode) {
+    let resolved = episodeForPlay(item, null);
+    if (!resolved && item?.media_type === "series" && invoke) {
+      try {
+        const d = await catalogDetails({ id: item.id, mediaType: item.media_type });
+        const eps = d?.episodes || [];
+        if (eps.length) { item = { ...item, episodes: eps }; resolved = episodeForPlay(item, null); }
+      } catch { /* logged below as no-episodes-known */ }
+    }
+    if (resolved) {
+      episode = resolved;
+      logEvent(`lane-series work=${item.id} ep=S${resolved.season}E${resolved.episode} reason=title-has-episodes`);
+    } else if (item?.media_type === "series" || (item?.episodes || []).length) {
+      logEvent(`lane-series work=${item.id} ep=- reason=no-episodes-known`);
+    }
+  }
   // Unreleased episode: every server would answer "no content", so
   // say when it airs instead of opening a dead player.
   const relAt = episode?.released ? Date.parse(episode.released) : NaN;
