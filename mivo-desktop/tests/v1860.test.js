@@ -44,9 +44,27 @@ test("the terminal state owns the failure, once", () => {
   // v1.8.75: the failure is painted inside the player (one line, two
   // quiet actions) instead of a toast over a video he is not watching.
   assert.match(block, /recordTerminalFailure\(playCtx\);\n        return;/);
-  // v1.8.148: the failure screen takes the attribution as an argument
-  // instead of reaching for a context that may not exist.
-  assert.match(main, /if \(ctx === playCtx\) paintPlayerFail\(ctx\.item, ctx\.episode, "failReasonStream",/);
+  // v1.8.149: assert the behaviour, not a line of source. A merge
+  // silently reverted the v1.8.148 fix while this assertion was pinned
+  // to the old text, so it now checks what the test exists to protect:
+  // the terminal path paints the failure exactly once, for this item's
+  // own episode, with an explicit reason, and hands the screen the
+  // attribution instead of letting it reach for a context that may not
+  // exist.
+  const termFn = (main.match(/function recordTerminalFailure\([\s\S]*?\n}/) || [""])[0];
+  assert.ok(termFn.length > 0, "recordTerminalFailure must exist");
+  const paints = (termFn.match(/paintPlayerFail\(/g) || []).length;
+  assert.equal(paints, 1,
+    "the terminal path must paint the failure exactly once");
+  assert.match(termFn,
+    /paintPlayerFail\(\s*ctx\.item\s*,\s*ctx\.episode\s*,\s*"failReasonStream"/,
+    "the failure must be painted with the item's own episode and the stream reason");
+  assert.match(termFn, /paintPlayerFail\([^;]*lastFailedAttempt/s,
+    "the failure screen must be handed its attribution, not reach for it");
+  const failFn = (main.match(/function paintPlayerFail\([\s\S]*?\n}/) || [""])[0];
+  assert.ok(failFn.length > 0, "paintPlayerFail must exist");
+  assert.ok(!/playCtx/.test(failFn),
+    "the failure screen must not read a play context it may not have");
   assert.match(block, /reason=last-resort-exhausted/);
 });
 

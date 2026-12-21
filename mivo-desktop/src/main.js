@@ -14342,7 +14342,8 @@ function recordTerminalFailure(ctx) {
   // v1.8.75: the failure is said inside the player, in the same calm
   // shape as the wait - the still stays, one line, two quiet actions.
   // No alarm toast over a video he is no longer watching.
-  if (ctx === playCtx) paintPlayerFail(ctx.item, ctx.episode);
+  if (ctx === playCtx) paintPlayerFail(ctx.item, ctx.episode, "failReasonStream",
+    ctx.lastFailedAttempt || null);
   // Kill the dead player so no late event can resurrect the
   // session visually or in diagnostics.
   if (ctx === playCtx && playerCleanup) {
@@ -15371,12 +15372,13 @@ function warmShell(item, episode, mode) {
 // One failure, in the same language as the wait: the still stays, one
 // line says it plainly, and two quiet actions are offered. No alert icon,
 // no "all servers failed" alarm, and he is not thrown out of the player.
-function paintPlayerFail(item, episode, reasonKey = "failReasonStream") {
-  const ctx = typeof playCtx !== "undefined" ? playCtx : null;
-  const la = ctx?.lastFailedAttempt || {};
+function paintPlayerFail(item, episode, reasonKey = "failReasonStream", diag = null) {
+  // The failure screen owns nothing but what it is given: the origin of
+  // the failure arrives as an argument, so this function never reaches
+  // for a play context that may not exist when the screen is painted.
   diagPlay(`diag-play result=fail ${diagWork(item, episode)}`
-    + ` fail_origin=${la.origin || "unknown"} fail_code=${la.code || "-"}`
-    + ` candidates=${ctx?.candidates?.length ?? "-"}`,
+    + (diag ? ` fail_origin=${diag.origin || "unknown"} fail_code=${diag.code || "-"}` : "")
+    + (diag && diag.candidates != null ? ` candidates=${diag.candidates}` : ""),
     { work: item?.id, ep: episode ? `S${episode.season}E${episode.episode}` : "-", reason: "could-not-play" });
   playerFailState = Date.now(); // v1.8.83 (D1): this is not playback
   const el = $("#player");
@@ -15430,7 +15432,8 @@ function openQuietFail(item, episode, mode) {
   if (!item) return false;
   const el = warmShell(item, episode, mode);
   if (!el) return false;
-  return paintPlayerFail(item, episode, "failReasonNoSource");
+  return paintPlayerFail(item, episode, "failReasonNoSource",
+    playCtx?.lastFailedAttempt || null);
 }
 function closePlayer(keepFs = false, opts = {}) {
   firstFrameGateUntil = 0;
@@ -15758,7 +15761,8 @@ function renderVideoPlayer(item, url, opts = {}) {
     // "error" is only ever reached with no failover left (every caller
     // guards it with failOnce), so it is the terminal state: say it here,
     // in the player's own frame, instead of leaving a still and a spinner.
-    if (s === "error") paintPlayerFail(item, opts.episode || null);
+    if (s === "error") paintPlayerFail(item, opts.episode || null, "failReasonStream",
+      playCtx?.lastFailedAttempt || null);
   };
   setState("loading");
   // A source switch warms in the same frame: hairline back where it was,
