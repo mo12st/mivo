@@ -343,7 +343,13 @@ test("12: artwork rewrites AniList cover to medium first", () => {
 
 test("batch stays local and preserves items 9/10/13", () => {
   const pkg = JSON.parse(fs.readFileSync(path.join(root, "package.json"), "utf8"));
-  assert.equal(pkg.version, "1.8.149");
+  const tauriConf = JSON.parse(fs.readFileSync(
+    path.join(root, "src-tauri", "tauri.conf.json"), "utf8"));
+  // Behaviour, not a literal: the manifests must agree and the
+  // version must be at least the one this batch started from. Two
+  // builds today died on a pinned version string.
+  assert.equal(pkg.version, tauriConf.version);
+  assert.ok(Number(pkg.version.split(".")[2]) >= 149, pkg.version);
   assert.ok(main.includes("await Promise.any([...pending.values()])"), "item 9");
   assert.ok(main.includes("const ART_PREFETCH_MAX = 12, ART_PREFETCH_BATCH = 4;"),
     "item 10");

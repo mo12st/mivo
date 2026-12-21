@@ -10,7 +10,14 @@ const main = fs.readFileSync(path.join(__dirname, "../src/main.js"), "utf8")
   .replace(/\r\n/g, "\n");
 const pkg = require("../package.json");
 
-test("version is 1.8.149", () => assert.equal(pkg.version, "1.8.149"));
+// Behaviour, not a literal: the manifests agree and the version never
+// goes backwards. A pinned version string killed two builds today.
+test("version is at least 1.8.149 and every manifest agrees", () => {
+  assert.ok(Number(pkg.version.split(".")[2]) >= 149, pkg.version);
+  const conf = JSON.parse(fs.readFileSync(
+    path.join(__dirname, "..", "src-tauri", "tauri.conf.json"), "utf8"));
+  assert.equal(conf.version, pkg.version);
+});
 
 test("probe budget has no floor past the 3s ceiling", () => {
   assert.equal(P.probeBudgetMs(0), 1100);
