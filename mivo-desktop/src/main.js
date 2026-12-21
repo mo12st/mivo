@@ -16239,6 +16239,8 @@ function renderVideoPlayer(item, url, opts = {}) {
   const isHls = !!opts.hls || /\.m3u8(\?|$)/i.test(url)
     || (() => { try { return /\.m3u8/i.test(decodeURIComponent(url)); } catch { return false; } })();
   const attachHls = () => {
+    phaseLog(`hls-attach host=${hostOfUrl(url)} hls=${!!window.Hls}`
+      + ` present=${document.body.contains(video)} already=${!!hls}`);
     if (hls || !document.body.contains(video)) return;
     const knownBw = rememberedBandwidth({ log: true });
     // v1.8.68: the remembered value is a measurement, so it seeds at a
@@ -16505,6 +16507,9 @@ function renderVideoPlayer(item, url, opts = {}) {
     });
     const hlsRecovery = { network: 0, media: 0 };
     hls.on(window.Hls.Events.ERROR, (_e, data) => {
+      phaseLog(`hls-error type=${data?.type || "?"} details=${data?.details || "?"}`
+        + ` fatal=${!!data?.fatal}`
+        + ` url=${hostOfUrl(data?.frag?.url || data?.url || data?.response?.url || "")}`);
       if (!data?.fatal || !document.body.contains(video)) return;
       const decision = ORCH?.decideHlsRecovery
         ? ORCH.decideHlsRecovery(data, hlsRecovery)
