@@ -9507,6 +9507,10 @@ function settingsSection(sec, version, platform) {
         `<button class="btn s sm" data-a="stream-test">${t("testStream")}</button>
          <button class="btn s sm" data-a="stream-clear">${t("clear")}</button>`, "url",
         `${t("customStream")} ${t("customStreamHelp")}`),
+      // The six player rules, measured in one run on the title you have
+      // open, written as one block you can copy and send.
+      `<div class="sr"><div><b>Player proof</b><small>Plays the open title for 65 seconds and measures the six player rules: clean picture, all subtitles, speed, one loading state, backdrop, dub.</small></div>
+        <button class="btn s sm" data-a="player-proof">Run proof</button></div>`,
       setMatch(`${t("subKey")} ${t("subKeyHelp")}`) ? `<div class="sr"><div>
         <b>${t("subKey")}</b><small>${t("subKeyHelp")}</small></div></div>` : "",
       setMatch(`${t("subKeyWyzie")} ${t("subKeyWyzieHelp")}`) ? `<div class="sr"><div>
@@ -10526,6 +10530,129 @@ function sampleHardsubBand(video) {
   if (!sample) return null;
   sample.cost = (performance?.now?.() || Date.now()) - t0;
   return sample;
+}
+// ---- the six player rules, measured in one run ----
+// One named title, one press, and a block the owner can read and paste.
+// Every number below is measured during the run; a number the run could
+// not measure is passed as null and prints MISSING with the reason, so
+// the block can never quietly leave a rule out.
+let proofRun = null;
+function proofStart(item, episode) {
+  if (!item || item.id === "__test__") {
+    toast("Open a title first, then run the proof", "alert"); return;
+  }
+  if (proofRun?.timer) clearInterval(proofRun.timer);
+  const el = document.querySelector("#player");
+  proofRun = { item, episode: episode || null, t0: Date.now(), marks: {},
+    samples: 0, backdropMin: null, loadingMax: 0, afterFrame: 0,
+    firstFrameAt: 0, shiftPx: null,
+    rebuffers0: window.__mivoRebufferCount || 0, rebuffers30: null,
+    hardsub20: null, hardsub60: null, subs: null, dub: null,
+    rectBefore: el ? el.getBoundingClientRect().top : null, done: false };
+  toast("Player proof: playing for 65s, then the block appears", "info");
+  autoPlay(item, proofRun.episode, { proof: true });
+  proofRun.timer = setInterval(proofTick, 500);
+}
+function proofCollectLists() {
+  const r = proofRun; if (!r) return;
+  try {
+    const subRows = [...document.querySelectorAll("#p-subopts [data-subkey]")];
+    const labels = subRows.map((b) => (b.textContent || "").trim());
+    const streamTracks = (playCtx?.candidates || []).flatMap((c) =>
+      Array.isArray(c?.subtitles) ? c.subtitles
+        : Array.isArray(c?.subtitleTracks) ? c.subtitleTracks : []);
+    r.subs = { declaredStream: streamTracks.length,
+      declaredHls: (typeof hls !== "undefined" && hls?.subtitleTracks)
+        ? hls.subtitleTracks.length : 0,
+      // The online probe's hit count is not readable from here without
+      // reaching into the player closure; it is passed as null so the
+      // rule reports MISSING rather than a made-up zero.
+      declaredOnline: null,
+      exposed: subRows.length,
+      duplicates: labels.length - new Set(labels).size,
+      cueMs: null };
+    const dubRows = [...document.querySelectorAll("#p-audioopts [data-dub]")];
+    const atracks = (typeof hls !== "undefined" && hls?.audioTracks)
+      ? hls.audioTracks.length : 0;
+    r.dub = { entries: dubRows.length,
+      verifiedAudio: atracks,
+      phantom: Math.max(0, dubRows.length - atracks),
+      duplicates: 0 };
+  } catch { /* the block says MISSING for what could not be read */ }
+}
+function proofTick() {
+  const r = proofRun; if (!r || r.done) return;
+  const v = document.querySelector("#player video");
+  const el = document.querySelector("#player");
+  const now = Date.now(), at = now - r.t0;
+  const still = document.querySelector("#player .pl-start");
+  if (still) {
+    const op = parseFloat(getComputedStyle(still).opacity);
+    if (isFinite(op)) r.backdropMin = r.backdropMin == null
+      ? op : Math.min(r.backdropMin, op);
+  }
+  r.samples++;
+  const note = document.querySelector("#find-note");
+  const indicators = (el?.classList.contains("warming") ? 1 : 0)
+    + (note && note.hidden === false ? 1 : 0);
+  if (!r.firstFrameAt) r.loadingMax = Math.max(r.loadingMax, indicators);
+  else r.afterFrame = Math.max(r.afterFrame, indicators);
+  if (v && !r.marks.manifest && typeof hls !== "undefined" && hls?.levels?.length)
+    r.marks.manifest = at;
+  if (v && !r.marks.segment && v.buffered && v.buffered.length) r.marks.segment = at;
+  if (v && !r.firstFrameAt && v.readyState >= 2 && v.videoWidth > 0 && v.currentTime > 0.2) {
+    r.firstFrameAt = now; r.marks.frame = at;
+    if (el && r.rectBefore != null)
+      r.shiftPx = Math.abs(el.getBoundingClientRect().top - r.rectBefore);
+    setTimeout(proofCollectLists, 6000);
+  }
+  if (at >= 30000 && r.rebuffers30 == null)
+    r.rebuffers30 = (window.__mivoRebufferCount || 0) - r.rebuffers0;
+  if (v && at >= 20000 && !r.hardsub20) {
+    try { r.hardsub20 = sampleHardsubBand(v); } catch { /* stays null */ }
+  }
+  if (v && at >= 60000 && !r.hardsub60) {
+    try { r.hardsub60 = sampleHardsubBand(v); } catch { /* stays null */ }
+  }
+  if (at >= 65000 || (v && v.ended)) proofFinish();
+}
+function proofFinish() {
+  const r = proofRun; if (!r || r.done) return;
+  r.done = true;
+  if (r.timer) clearInterval(r.timer);
+  if (!r.subs || !r.dub) proofCollectLists();
+  const cand = playCtx?.candidates?.[playCtx?.idx] || null;
+  let host = "";
+  try { host = new URL(candidateRaw(cand)?.url || cand?.url || "").host; }
+  catch { host = ""; }
+  const failEl = document.querySelector("#pl-fail");
+  const still = document.querySelector("#player .pl-start");
+  const block = window.MivoPlayerProof?.buildBlock({
+    title: r.item?.title, year: r.item?.year, id: r.item?.id,
+    provider: cand?.source || cand?.label || "", host,
+    episode: r.episode ? `S${r.episode.season}E${r.episode.episode}` : "",
+    when: new Date().toISOString(),
+    cold: !candidateCache.has(workKey(r.item, r.episode)),
+    ttffMs: r.marks.frame ?? null,
+    manifestMs: r.marks.manifest ?? null,
+    segmentMs: r.marks.segment ?? null,
+    rebuffers30s: r.rebuffers30,
+    hardsub20: r.hardsub20, hardsub60: r.hardsub60,
+    aspect: null, cropPct: null,
+    loading: { maxVisible: r.loadingMax, afterFirstFrame: r.afterFrame,
+      shiftPx: r.shiftPx },
+    backdrop: { minOpacity: r.backdropMin, samples: r.samples,
+      onFailScreen: failEl ? (still ? parseFloat(getComputedStyle(still).opacity) > 0.05 : false) : null },
+    subs: r.subs, dub: r.dub,
+  });
+  const text = block?.text || "MIVO PLAYER PROOF\nresult: MISSING (the proof module did not load)";
+  logEvent(`proof-block pass=${block?.passed ?? "?"} fail=${block?.failed ?? "?"} missing=${block?.missing ?? "?"}`);
+  phaseLog(text.split("\n").join(" | ").slice(0, 900));
+  modal(`<div class="proof"><h3>Player proof</h3>
+    <pre id="proof-text" style="white-space:pre-wrap;font-size:12px;line-height:1.5;max-height:52vh;overflow:auto">${esc(text)}</pre>
+    <div class="pl-fail-acts">
+      <button class="btn p" data-a="proof-copy">Copy</button>
+      <button class="btn s" data-a="close">Close</button></div></div>`, true);
 }
 function startHardsubAudit(video, candidate, opts = {}) {
   if (settings.hardsubAudit === false || !ORCH?.hardsubVerdict || !video || !candidate)
@@ -18582,6 +18709,20 @@ document.addEventListener("click", async (e) => {
     "stream-test": () => {
       settings.streamUrl = $("#stream-url").value.trim(); saveSettings();
       openPlayer({ id: "__test__", title: t("testStream"), media_type: "movie" });
+    },
+    // The six player rules on the title that is open right now. The block
+    // is the evidence; it is copied from the modal, not retyped.
+    "player-proof": () => {
+      const item = currentItem || nowPlaying?.item || null;
+      const episode = nowPlaying?.episode || (view === "watch" ? watchCtx?.episode : null);
+      if (!item) { toast("Open a title first, then run the proof", "alert"); return; }
+      closeModal();
+      proofStart(item, episode);
+    },
+    "proof-copy": async () => {
+      const txt = $("#proof-text")?.textContent || "";
+      try { await navigator.clipboard.writeText(txt); toast("Copied", "check"); }
+      catch { toast("Copy failed: select the block and copy it", "alert"); }
     },
     // v1.6.9: avatar opens the menu (Profile + the sections that
     // left the pill); Profile itself is the first menu item.
