@@ -105,7 +105,7 @@ test("the seed logs where it came from at the moment it is chosen", () => {
   const i = main.indexOf("bw-seed bps=");
   assert.ok(i > 0);
   const fn = main.slice(i, i + 400);
-  assert.match(fn, /from=\$\{seeded > 0 \? "measured" : "default"\}/);
+  assert.match(fn, /from=\$\{seeded > 0 \? "measured" : downlink \? "navigator-downlink" : "default-500k"\}/);
   // and it sits in the player setup, before the engine is built
   const attach = main.indexOf("const attachHls = () => {");
   const engine = main.indexOf("hls = new window.Hls({");

@@ -6172,7 +6172,12 @@
     const bw = Number(bwBps) || 0;
     const fragSec = Number(opts.fragSec) > 0 ? Number(opts.fragSec) : 6;
     const budgetSec = Number(opts.budgetSec) > 0 ? Number(opts.budgetSec) : 2;
-    if (!bw) return 500000; // nothing measured yet: start on the small end
+    if (!bw) {
+      const down = Number(opts.downlinkMbps) || 0;
+      // One default, one place: navigator.connection.downlink when
+      // present (capped), else 500kbps. Never an 800kbps literal.
+      return down > 0 ? Math.max(250000, Math.min(4000000, Math.round(down * 1000000 / 1.5))) : 500000;
+    }
     const target = bw * (budgetSec / fragSec);
     // hls.js compares the estimate against bitrate * abrBandWidthFactor
     // (0.8 by default), so divide it back out to land on the intended level.

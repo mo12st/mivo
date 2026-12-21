@@ -1,5 +1,5 @@
 "use strict";
-// AniWatch/Overgeared S1E1, 2026-12-21 (1.8.143): sources returned
+// AniWatch/Overgeared S1E1, 2026-12-21 (1.8.144): sources returned
 // streams but the player said Could not play. The embed page
 // declared referer=https://play.anien.top/ for its .m3u8; the
 // generic extractor attached the embed page URL instead, the CDN

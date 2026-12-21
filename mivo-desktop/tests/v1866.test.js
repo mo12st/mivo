@@ -104,7 +104,8 @@ test("nothing measured keeps the old start-budget default", () => {
   // wider divisor and its own floor
   assert.match(main, /ORCH\.startSeedBps\(knownBw,/);
   assert.match(main, /bwWeakOnly\(\) \? \{ divisor: 2\.5, minBps: 600000 \} : \{\}/);
-  assert.match(main, /: \(ORCH\?\.startBudgetEstimate \? ORCH\.startBudgetEstimate\(0\) : 800000\);/);
+  assert.match(main, /startBudgetEstimate\(0, \{ downlinkMbps: downlink \}\) : 500000/);
+  assert.ok(!main.includes(": 800000"));
 });
 
 test("the remembered value is a measurement, never a seed", () => {

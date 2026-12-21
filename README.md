@@ -2,31 +2,19 @@
 
 # Mivo
 
-Mivo is a private, cinematic media app for **Android** and **Windows** — dark-only, minimal, with red as a signal accent. The Android app is Arabic-first (RTL); the Windows desktop app defaults to English with an Arabic/RTL toggle.
+Mivo is a private, cinematic media app for **Windows** — dark-only, minimal, with red as a signal accent. The Windows desktop app defaults to English with an Arabic/RTL toggle.
 
-> ملحوظة: ميفو تطبيق وسائط خاص للأندرويد والويندوز، داكن دائمًا، العربي أولًا على الأندرويد، والإنجليزي هو الافتراضي على الكمبيوتر مع إمكانية التبديل للعربي.
+> ملحوظة: ميفو تطبيق وسائط خاص للويندوز، داكن دائمًا، والإنجليزي هو الافتراضي مع إمكانية التبديل للعربي.
 
 ## Download / تحميل
 
-[![Download for Android](https://img.shields.io/badge/Download-Android%20APK-3DDC84?style=for-the-badge&logo=android&logoColor=white)](https://github.com/mo12st/mivo/releases)
 [![Download for Windows](https://img.shields.io/badge/Download-Windows%20Desktop-0078D4?style=for-the-badge&logo=windows&logoColor=white)](https://github.com/mo12st/mivo/actions/workflows/mivo-desktop-windows.yml)
 
-- **Android:** download the APK from the [latest release](https://github.com/mo12st/mivo/releases) (all builds: [Releases](https://github.com/mo12st/mivo/releases)).
 - **Windows:** open the [Mivo desktop (Windows) workflow](https://github.com/mo12st/mivo/actions/workflows/mivo-desktop-windows.yml), pick the latest successful run, and download the `mivo-desktop-windows` artifact (NSIS `.exe` + MSI installers inside). Desktop installers ship as Actions artifacts for now, not as release assets.
 
 These are test builds under active development, not final releases.
 
 ## Platforms
-
-### Android
-
-Derived from [CloudStream](https://github.com/recloudstream/cloudstream) (GPL v3), rebuilt with Mivo's own identity: Obsidian `#101012` background, Graphite `#202024` cards, Ivory `#F2EEEE` primary actions, red `#F04452` accent, Bricolage Grotesque headings, Manrope body, Cairo/Tajawal for Arabic.
-
-- Netflix-pattern home, details, library and player surfaces in Mivo's identity (no Netflix assets).
-- On first run, the MegaRepo extension repository is added and a starter set of extensions installs in the background (size-capped, Arabic providers first). Extensions are user-managed after that.
-- Player with Mivo controls below the progress bar, Arabic labels, subtitles and episode navigation.
-- Downloads, library, history and search built on the inherited CloudStream engine.
-- No ads. No source/provider names on the app surface. No fake ratings, cast or placeholder data.
 
 ### Windows desktop (`mivo-desktop/`)
 
@@ -40,16 +28,6 @@ A Tauri 2 app (Rust core, web UI) — see [`mivo-desktop/README.md`](mivo-deskto
 - Full Settings Center (12 searchable sections), Episode Opening Behavior modes, Google sign-in.
 
 ## Building
-
-### Android
-
-Requirements: JDK 17 and the Android SDK. Create `local.properties` with `sdk.dir` pointing to your SDK (not committed).
-
-```bash
-./gradlew assembleDebug
-```
-
-Application ID is `com.mira.app`; user-visible branding is Mivo.
 
 ### Windows desktop
 
@@ -66,7 +44,7 @@ Installers are also built by the **Mivo desktop (Windows)** GitHub Actions workf
 
 ## Status
 
-Active development. Android test builds are published as pre-releases on the [Releases](https://github.com/mo12st/mivo/releases) page; desktop builds come from GitHub Actions artifacts. These are test builds, not final releases — expect rough edges, especially around source availability, which depends on third-party sites.
+Active development. Desktop builds come from GitHub Actions artifacts. These are test builds, not final releases — expect rough edges, especially around source availability, which depends on third-party sites.
 
 ## Origin and license
 

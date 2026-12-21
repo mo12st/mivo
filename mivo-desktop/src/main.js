@@ -1174,11 +1174,21 @@ function noteEpPlayed(item, episode, deltaSec) {
   writeEpWatched(all);
   if (all[key].watched) refreshEpisodeList(item);
 }
+const episodeCountFor = (item, season) =>
+  (item?.episodes || []).filter((e) => e.season === season).length;
+function syncEpisodeCountHeader(item, season) {
+  $$(".ep-count").forEach((el) => {
+    el.textContent = t("episodesCount")(episodeCountFor(item, season));
+  });
+}
 function refreshEpisodeList(item) {
   const box = document.querySelector("#episodes");
-  if (box && currentItem && normHistId(currentItem.id) === normHistId(item.id))
-    box.innerHTML = episodesHtml(currentItem, selSeason,
+  if (box && currentItem && normHistId(currentItem.id) === normHistId(item.id)) {
+    const season = view === "watch" ? (watchCtx?.season ?? selSeason) : selSeason;
+    box.innerHTML = episodesHtml(currentItem, season,
       view === "watch" ? watchCtx?.episode : null);
+    syncEpisodeCountHeader(currentItem, season);
+  }
 }
 function revealCurrentEpisode() {
   const side = document.querySelector(".watch-side");
@@ -4902,7 +4912,10 @@ async function loadEpisodeArt(item = currentItem) {
   }
   if (!rows?.length) { episodeArtTried.delete(key); return; }
   const merged = ORCH.mergeEpisodeMetadata(item.episodes, rows, item);
-  if (!merged.changed) return;
+  if (!merged.changed) {
+    syncEpisodeCountHeader(item, view === "watch" ? (watchCtx?.season ?? selSeason) : selSeason);
+    return;
+  }
   item.episodes = merged.episodes;
   phaseLog(`episode-art ${item.id} enriched=${merged.changed}/${item.episodes.length}`);
   if (currentItem?.id !== item.id) return;
@@ -4912,6 +4925,7 @@ async function loadEpisodeArt(item = currentItem) {
     box.innerHTML = episodesHtml(item, season,
       view === "watch" ? watchCtx?.episode : null);
     scheduleArtwork(box);
+    syncEpisodeCountHeader(item, season);
   }
   if (view === "watch" && watchCtx?.item?.id === item.id) {
     const info = document.getElementById("watch-info");
@@ -6192,7 +6206,7 @@ function syncSeasonArrows() {
 // identity additionally gets a derived catalog entry/page.
 function episodesSectionHtml(item, seasons) {
   return `<div class="sec" id="sec-ep"><h3>${t("episodes")}
-    <span style="display:flex;gap:6px;align-items:center"><span class="src-note ep-count">${t("episodesCount")((item.episodes || []).filter((e) => e.season === selSeason).length)}</span>
+    <span style="display:flex;gap:6px;align-items:center"><span class="src-note ep-count">${t("episodesCount")(episodeCountFor(item, selSeason))}</span>
     <button class="btn g sm" data-a="dl-season">${ic("download")}${t("dlSeasonBtn")}</button>
     <button class="btn g sm" data-a="epsort">${ic("rows")}${epDesc ? t("newestFirst") : t("oldestFirst")}</button></span></h3>
     ${seasonSelectorHtml(item, seasons, selSeason)}
@@ -13203,7 +13217,7 @@ function watchSideHtml(item, episode) {
         <small>${kindLabel(i)}${i.year ? " · " + esc(i.year) : ""}${+i.rating > 0 ? " · ★ " + esc(i.rating) : ""}</small>
         ${i.genres?.length ? `<small>${esc(i.genres.slice(0, 3).join(" · "))}</small>` : ""}</span></div>`).join("");
   return `${seasons.length ? `<div class="watch-sec"><h3>${t("episodes")}
-      <span class="src-note ep-count">${t("episodesCount")((item.episodes || []).filter((e) => e.season === season).length)}</span></h3>
+      <span class="src-note ep-count">${t("episodesCount")(episodeCountFor(item, season))}</span></h3>
       ${seasonSelectorHtml(item, seasons, season)}
       <div id="episodes">${episodesHtml(item, season, episode)}</div></div>` : ""}
     ${sim === null || sim === undefined || sim.length
@@ -15649,13 +15663,16 @@ function renderVideoPlayer(item, url, opts = {}) {
       ? ORCH.startSeedBps(knownBw,
           bwWeakOnly() ? { divisor: 2.5, minBps: 600000 } : {})
       : 0;
-    const startSeed = seeded > 0
-      ? seeded
-      : (ORCH?.startBudgetEstimate ? ORCH.startBudgetEstimate(0) : 800000);
+    if (!ORCH?.startBudgetEstimate || !ORCH?.startSeedBps)
+      phaseLog("boot-assert FAILED orchestrator-missing seed-policy-unavailable");
+    const downlink = navigator.connection?.downlink || 0;
+    const startSeed = seeded > 0 ? Math.min(seeded, knownBw || seeded)
+      : (ORCH?.startBudgetEstimate
+          ? ORCH.startBudgetEstimate(0, { downlinkMbps: downlink }) : 500000);
     // v1.8.72: the seed is logged where it is decided, so a play that
     // opens at the floor says whether it had a measurement or a default.
     logEvent(`bw-seed bps=${Math.round(startSeed / 1000)}kbps`
-      + ` from=${seeded > 0 ? "measured" : "default"}`
+      + ` from=${seeded > 0 ? "measured" : downlink ? "navigator-downlink" : "default-500k"}`
       + ` measured=${Math.round(knownBw / 1000)}kbps`);
     let climbed = false; // one jump to the measured level, then auto
     // PULSE adaptive buffer: measured seed + this session's
@@ -16020,8 +16037,10 @@ function renderVideoPlayer(item, url, opts = {}) {
         retuneHlsTimeouts(); // v1.8.78: the measurement just changed
         if (Number.isFinite(ms) && ms > 0 && bytes >= BW_MIN_SAMPLE_BYTES) {
           const measured = Math.round((bytes * 8) / ms) * 1000;
-          if (measured > 100000 && measured < 200000000)
+          if (measured > 100000 && measured < 200000000) {
             rememberBandwidth(measured, "measured");
+            opts.timing.bwEstimate = measured; // first fragment feeds ABR/second attempt
+          }
           else logEvent(`bw-skip reason=out-of-range bps=${measured}`
             + ` fragKB=${Math.round(bytes / 1024)}`
             + ` loadMs=${Math.round(ms)}`);
@@ -16033,7 +16052,7 @@ function renderVideoPlayer(item, url, opts = {}) {
         if (isAutoQuality() && !climbed) {
           const target = ORCH?.climbLevel
             ? ORCH.climbLevel(opts.hlsLevels || hls.levels || [],
-                opts.timing.bwEstimate) : -1;
+                opts.timing.bwEstimate || hls.bandwidthEstimate) : -1;
           if (target > 0 && target !== hls.currentLevel) {
             climbed = true;
             hls.nextLevel = target;

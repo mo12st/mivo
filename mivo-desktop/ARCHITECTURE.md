@@ -3,7 +3,7 @@
 ## 1. Audit (before this change)
 
 Playback worked, but the architecture was implicit and tangled in one
-7,800-line `src/main.js`:
+7,800-line `mivo-desktop/src/main.js`:
 
 - **Discovery** (`collectCandidatesInner`) mixed four provider families
   inline — curated native providers, hundreds of repository extensions

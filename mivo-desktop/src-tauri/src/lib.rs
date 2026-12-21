@@ -6591,6 +6591,14 @@ fn manifest_reject_category(bytes: &[u8]) -> Option<&'static str> {
     }
     Some(classify_proxy_body(bytes).unwrap_or("unsupported-manifest"))
 }
+fn proxy_reject_category(bytes: &[u8], content_type: &str) -> Option<&'static str> {
+    classify_proxy_body(bytes).or_else(|| {
+        let ct = content_type.to_ascii_lowercase();
+        if ct.contains("application/json") || ct.contains("text/html") {
+            Some("invalid-response")
+        } else { None }
+    })
+}
 fn effective_media_type<'a>(upstream: &'a str, bytes: &[u8],
     stream: &str) -> Option<&'a str> {
     let ct = upstream.trim().to_lowercase();
@@ -6766,12 +6774,7 @@ async fn proxy_fetch_h(
                         let to = (end + 1).saturating_sub(chunk_start).min(chunk.len());
                         if to > from { slice.extend_from_slice(&chunk[from..to]); }
                     }
-                    if let Some(cat) = classify_proxy_body(&slice).or_else(|| {
-                        let ct = content_type.to_ascii_lowercase();
-                        if ct.contains("application/json") || ct.contains("text/html") {
-                            Some("invalid-response")
-                        } else { None }
-                    }) {
+                    if let Some(cat) = proxy_reject_category(&slice, &content_type) {
                         let provider = session_id
                             .and_then(provider_for_session_id)
                             .unwrap_or_else(|| "-".to_string());
@@ -6869,12 +6872,7 @@ async fn proxy_fetch_h(
         return Ok((status, headers, rewritten.into_bytes()));
     }
     if status < 400 {
-        if let Some(cat) = classify_proxy_body(&bytes).or_else(|| {
-            let ct = content_type.to_ascii_lowercase();
-            if ct.contains("application/json") || ct.contains("text/html") {
-                Some("invalid-response")
-            } else { None }
-        }) {
+        if let Some(cat) = proxy_reject_category(&bytes, &content_type) {
             // Non-media (JSON/HTML/error body) is never delivered
             // to the player as 206 application/json: reject here
             // so the candidate is skipped with a full log line.
@@ -8877,6 +8875,20 @@ mod tests {
         assert_eq!(update_title_version("Desktop design v1.5.7").as_deref(), Some("1.5.7"));
         assert_eq!(update_title_version("Desktop v1.6.0: update pipeline").as_deref(), Some("1.6.0"));
         assert_eq!(update_title_version("no version here"), None);
+    }
+
+    #[test]
+    fn proxy_rejects_non_media_behaviorally() {
+        // JSON on a .mp4 URL and HTML on a playlist URL reject;
+        // real media magic passes regardless of lying type.
+        assert_eq!(proxy_reject_category(br#"{"error":"expired"}"#, "application/json"),
+            Some("invalid-response"));
+        assert_eq!(proxy_reject_category(b"<html>blocked</html>", "text/html"),
+            Some("html-response"));
+        assert_eq!(manifest_reject_category(b"<html>blocked</html>"),
+            Some("html-response"));
+        assert_eq!(proxy_reject_category(b"\0\0\0\x18ftypisom\0\0\0\0", "application/json"), None);
+        assert_eq!(proxy_reject_category(b"#EXTM3U\n#EXTINF:6,\nseg.ts", "application/vnd.apple.mpegurl"), None);
     }
 
     #[test]
