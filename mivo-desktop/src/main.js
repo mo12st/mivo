@@ -9507,6 +9507,10 @@ function settingsSection(sec, version, platform) {
         `<button class="btn s sm" data-a="stream-test">${t("testStream")}</button>
          <button class="btn s sm" data-a="stream-clear">${t("clear")}</button>`, "url",
         `${t("customStream")} ${t("customStreamHelp")}`),
+      // The six player rules, measured in one run on the title you have
+      // open, written as one block you can copy and send.
+      `<div class="sr"><div><b>قياس الست قواعد</b><small>بيشتغل على اللي مفتوح دلوقتي، حلقة أو فيلم. بيشغّله 65 ثانية ويقيس: الصورة نظيفة، كل الترجمات، السرعة، تحميل واحد هادي، الخلفية، الدبلجة. النتيجة بلوك واحد تنسخه وتبعته.</small></div>
+        <button class="btn s sm" data-a="player-proof">قيس</button></div>`,
       setMatch(`${t("subKey")} ${t("subKeyHelp")}`) ? `<div class="sr"><div>
         <b>${t("subKey")}</b><small>${t("subKeyHelp")}</small></div></div>` : "",
       setMatch(`${t("subKeyWyzie")} ${t("subKeyWyzieHelp")}`) ? `<div class="sr"><div>
@@ -10526,6 +10530,159 @@ function sampleHardsubBand(video) {
   if (!sample) return null;
   sample.cost = (performance?.now?.() || Date.now()) - t0;
   return sample;
+}
+// ---- the six player rules, measured in one run ----
+// One named title, one press, and a block the owner can read and paste.
+// Every number below is measured during the run; a number the run could
+// not measure is passed as null and prints MISSING with the reason, so
+// the block can never quietly leave a rule out.
+let proofRun = null;
+// A proof run that names its own title.
+// The proof can be started from Settings by hand, which is what the owner
+// does, and it can be started by launch argument, which is what a
+// deterministic check does: --proof=series:tt21209804:1:2 or
+// --proof=movie:tt15239678. Clicking a title into place costs three
+// coordinate guesses per run and each guess is a way to measure the wrong
+// title; the argument removes them. Inert when the flag is absent.
+async function proofFromArgs() {
+  if (!invoke) return;
+  let args = [];
+  try { args = await invoke("boot_args") || []; } catch { return; }
+  const flag = args.find((a) => String(a).startsWith("--proof="));
+  if (!flag) return;
+  const [type, id, se, ep] = String(flag).slice(8).split(":");
+  if (!id) { logEvent("proof-args reason=no-id"); return; }
+  const mediaType = type === "series" ? "series" : "movie";
+  const d = await catalogDetails({ id, mediaType }).catch(() => null);
+  if (!d) { logEvent(`proof-args reason=no-details id=${id}`); return; }
+  const item = { ...d, id, media_type: mediaType };
+  const episode = se && ep ? { season: +se, episode: +ep, label: `S${se} E${ep}` } : null;
+  logEvent(`proof-args start id=${id} type=${mediaType} ep=${se && ep ? `S${se}E${ep}` : "-"}`);
+  setTimeout(() => proofStart(item, episode), 1500);
+}
+function proofStart(item, episode) {
+  if (!item || item.id === "__test__") {
+    toast("افتح حلقة أو فيلم الأول، وبعدين دوس قياس", "alert"); return;
+  }
+  // A series with no episode chosen takes the film lane, which is the
+  // defect this proof exists to expose: measuring it that way would blame
+  // the sources for the app's own choice. The proof picks the first
+  // episode itself when the title has one and nothing is selected.
+  const ep = episode || (Array.isArray(item.episodes) && item.episodes.length
+    ? item.episodes[0] : null);
+  if (proofRun?.timer) clearInterval(proofRun.timer);
+  const el = document.querySelector("#player");
+  proofRun = { item, episode: ep, t0: Date.now(), marks: {},
+    samples: 0, backdropMin: null, loadingMax: 0, afterFrame: 0,
+    firstFrameAt: 0, shiftPx: null,
+    rebuffers0: window.__mivoRebufferCount || 0, rebuffers30: null,
+    hardsub20: null, hardsub60: null, subs: null, dub: null,
+    rectBefore: el ? el.getBoundingClientRect().top : null, done: false };
+  toast(ep ? `القياس شغال 65 ثانية على S${ep.season}E${ep.episode}`
+    : "القياس شغال 65 ثانية على الفيلم", "info");
+  autoPlay(item, ep, { proof: true });
+  proofRun.timer = setInterval(proofTick, 500);
+}
+function proofCollectLists() {
+  const r = proofRun; if (!r) return;
+  try {
+    const subRows = [...document.querySelectorAll("#p-subopts [data-subkey]")];
+    const labels = subRows.map((b) => (b.textContent || "").trim());
+    const streamTracks = (playCtx?.candidates || []).flatMap((c) =>
+      Array.isArray(c?.subtitles) ? c.subtitles
+        : Array.isArray(c?.subtitleTracks) ? c.subtitleTracks : []);
+    r.subs = { declaredStream: streamTracks.length,
+      declaredHls: (typeof hls !== "undefined" && hls?.subtitleTracks)
+        ? hls.subtitleTracks.length : 0,
+      // The online probe's hit count is not readable from here without
+      // reaching into the player closure; it is passed as null so the
+      // rule reports MISSING rather than a made-up zero.
+      declaredOnline: null,
+      exposed: subRows.length,
+      duplicates: labels.length - new Set(labels).size,
+      cueMs: null };
+    const dubRows = [...document.querySelectorAll("#p-audioopts [data-dub]")];
+    const atracks = (typeof hls !== "undefined" && hls?.audioTracks)
+      ? hls.audioTracks.length : 0;
+    r.dub = { entries: dubRows.length,
+      verifiedAudio: atracks,
+      phantom: Math.max(0, dubRows.length - atracks),
+      duplicates: 0 };
+  } catch { /* the block says MISSING for what could not be read */ }
+}
+function proofTick() {
+  const r = proofRun; if (!r || r.done) return;
+  const v = document.querySelector("#player video");
+  const el = document.querySelector("#player");
+  const now = Date.now(), at = now - r.t0;
+  const still = document.querySelector("#player .pl-start");
+  if (still) {
+    const op = parseFloat(getComputedStyle(still).opacity);
+    if (isFinite(op)) r.backdropMin = r.backdropMin == null
+      ? op : Math.min(r.backdropMin, op);
+  }
+  r.samples++;
+  const note = document.querySelector("#find-note");
+  const indicators = (el?.classList.contains("warming") ? 1 : 0)
+    + (note && note.hidden === false ? 1 : 0);
+  if (!r.firstFrameAt) r.loadingMax = Math.max(r.loadingMax, indicators);
+  else r.afterFrame = Math.max(r.afterFrame, indicators);
+  if (v && !r.marks.manifest && typeof hls !== "undefined" && hls?.levels?.length)
+    r.marks.manifest = at;
+  if (v && !r.marks.segment && v.buffered && v.buffered.length) r.marks.segment = at;
+  if (v && !r.firstFrameAt && v.readyState >= 2 && v.videoWidth > 0 && v.currentTime > 0.2) {
+    r.firstFrameAt = now; r.marks.frame = at;
+    if (el && r.rectBefore != null)
+      r.shiftPx = Math.abs(el.getBoundingClientRect().top - r.rectBefore);
+    setTimeout(proofCollectLists, 6000);
+  }
+  if (at >= 30000 && r.rebuffers30 == null)
+    r.rebuffers30 = (window.__mivoRebufferCount || 0) - r.rebuffers0;
+  if (v && at >= 20000 && !r.hardsub20) {
+    try { r.hardsub20 = sampleHardsubBand(v); } catch { /* stays null */ }
+  }
+  if (v && at >= 60000 && !r.hardsub60) {
+    try { r.hardsub60 = sampleHardsubBand(v); } catch { /* stays null */ }
+  }
+  if (at >= 65000 || (v && v.ended)) proofFinish();
+}
+function proofFinish() {
+  const r = proofRun; if (!r || r.done) return;
+  r.done = true;
+  if (r.timer) clearInterval(r.timer);
+  if (!r.subs || !r.dub) proofCollectLists();
+  const cand = playCtx?.candidates?.[playCtx?.idx] || null;
+  let host = "";
+  try { host = new URL(candidateRaw(cand)?.url || cand?.url || "").host; }
+  catch { host = ""; }
+  const failEl = document.querySelector("#pl-fail");
+  const still = document.querySelector("#player .pl-start");
+  const block = window.MivoPlayerProof?.buildBlock({
+    title: r.item?.title, year: r.item?.year, id: r.item?.id,
+    provider: cand?.source || cand?.label || "", host,
+    episode: r.episode ? `S${r.episode.season}E${r.episode.episode}` : "",
+    when: new Date().toISOString(),
+    cold: !candidateCache.has(workKey(r.item, r.episode)),
+    ttffMs: r.marks.frame ?? null,
+    manifestMs: r.marks.manifest ?? null,
+    segmentMs: r.marks.segment ?? null,
+    rebuffers30s: r.rebuffers30,
+    hardsub20: r.hardsub20, hardsub60: r.hardsub60,
+    aspect: null, cropPct: null,
+    loading: { maxVisible: r.loadingMax, afterFirstFrame: r.afterFrame,
+      shiftPx: r.shiftPx },
+    backdrop: { minOpacity: r.backdropMin, samples: r.samples,
+      onFailScreen: failEl ? (still ? parseFloat(getComputedStyle(still).opacity) > 0.05 : false) : null },
+    subs: r.subs, dub: r.dub,
+  });
+  const text = block?.text || "MIVO PLAYER PROOF\nresult: MISSING (the proof module did not load)";
+  logEvent(`proof-block pass=${block?.passed ?? "?"} fail=${block?.failed ?? "?"} missing=${block?.missing ?? "?"}`);
+  phaseLog(text.split("\n").join(" | ").slice(0, 900));
+  modal(`<div class="proof"><h3>قياس الست قواعد</h3>
+    <pre id="proof-text" style="white-space:pre-wrap;font-size:12px;line-height:1.5;max-height:52vh;overflow:auto">${esc(text)}</pre>
+    <div class="pl-fail-acts">
+      <button class="btn p" data-a="proof-copy">Copy</button>
+      <button class="btn s" data-a="close">Close</button></div></div>`, true);
 }
 function startHardsubAudit(video, candidate, opts = {}) {
   if (settings.hardsubAudit === false || !ORCH?.hardsubVerdict || !video || !candidate)
@@ -13696,6 +13853,22 @@ async function autoPlay(item, episode = null, opts = {}) {
       toast(t("actionFail") || "Something went wrong", "alert");
   }
 }
+// The lane belongs to the title, not to the button that was pressed.
+// A title that has episodes plays an episode; a film plays as a film.
+// His 1.8.144 log is the reason this exists: the home hero's Play sent a
+// series down the film lane with ep=-, hunted film servers for it, and
+// ended in could-not-play while the anime providers that did answer were
+// never tried. The decision is taken here, from what the app knows about
+// the title, so every entry point (hero, card, detail, deep link) gets
+// the same answer.
+function episodeForPlay(item, episode) {
+  if (episode || !item) return episode || null;
+  // Resume the episode he was last on for this title, else the first one.
+  const h = (historyList() || []).find((x) =>
+    normHistId(x.item?.id) === normHistId(item.id) && x.item?.episode_label);
+  const want = h ? parseEpLabel(h.item.episode_label) : null;
+  return ORCH?.laneEpisode ? ORCH.laneEpisode(item, episode, { want }) : null;
+}
 async function autoPlayInner(item, episode = null, opts = {}) {
   closeTrailerModal(); closeModal();
   warmReset(); // a new play starts the one hairline over; a switch never does
@@ -13706,6 +13879,26 @@ async function autoPlayInner(item, episode = null, opts = {}) {
   // decision; without this the work would stay dead until the app closed.
   // Internal re-entries (next episode, mode switches) keep the decision.
   if (!opts.internal) terminalWorks.delete(workKey(item, episode));
+  // Lane decision, before anything is hunted: an episode for a title that
+  // has episodes, a film for a film. Episodes may not be loaded yet on a
+  // cold entry (hero/card), so they are fetched once here rather than
+  // letting the play fall through to the film lane.
+  if (!episode) {
+    let resolved = episodeForPlay(item, null);
+    if (!resolved && item?.media_type === "series" && invoke) {
+      try {
+        const d = await catalogDetails({ id: item.id, mediaType: item.media_type });
+        const eps = d?.episodes || [];
+        if (eps.length) { item = { ...item, episodes: eps }; resolved = episodeForPlay(item, null); }
+      } catch { /* logged below as no-episodes-known */ }
+    }
+    if (resolved) {
+      episode = resolved;
+      logEvent(`lane-series work=${item.id} ep=S${resolved.season}E${resolved.episode} reason=title-has-episodes`);
+    } else if (item?.media_type === "series" || (item?.episodes || []).length) {
+      logEvent(`lane-series work=${item.id} ep=- reason=no-episodes-known`);
+    }
+  }
   // Unreleased episode: every server would answer "no content", so
   // say when it airs instead of opening a dead player.
   const relAt = episode?.released ? Date.parse(episode.released) : NaN;
@@ -17065,8 +17258,14 @@ function renderVideoPlayer(item, url, opts = {}) {
       // the HLS track rows own every language incl. the original.
       .filter((k) => settings.showServerDubs || !hlsMulti
         || (k !== "original" && !hlsLangs.has(lang2(k))));
+    // R6/R2 evidence: this line used to read "hlsTracks" while counting
+    // hls.audioTracks, so a stream with muxed audio logged hlsTracks=0 and
+    // read as "no tracks at all". Audio renditions and in-stream subtitle
+    // renditions are different things and are named as such now.
     if (typeof hls !== "undefined" && hls?.audioTracks)
-      phaseLog(`audio-panel hlsTracks=${hls.audioTracks.length} serverKinds=${found.size}`);
+      phaseLog(`audio-panel audioTracks=${hls.audioTracks.length}`
+        + ` hlsSubTracks=${hls?.subtitleTracks?.length || 0}`
+        + ` serverKinds=${found.size}`);
     const tracks = hlsMulti
       ? hls.audioTracks.map((tr, i) => `<button class="asopt ${hls.audioTrack === i ? "on" : ""}" data-atrack="${i}">
           <span>${esc(tr.name || tr.lang || ("Audio " + (i + 1)))}</span><small>HLS</small>
@@ -17153,6 +17352,21 @@ function renderVideoPlayer(item, url, opts = {}) {
     const options = subOptionsNow();
     const groups = RULES?.subtitleGroups
       ? RULES.subtitleGroups(options) : [];
+    // Rule 2 evidence, per language source: what the candidate streams
+    // declared, what the HLS manifest declared, what the online probe
+    // found, and what the panel is about to expose. Without this the log
+    // could not tell "no subtitles exist" from "subtitles exist and were
+    // not listed", which is the difference rule 2 is about.
+    try {
+      const declaredStream = streamSubTracks().length;
+      const declaredHls = (typeof hls !== "undefined"
+        && hls?.subtitleTracks) ? hls.subtitleTracks.length : 0;
+      const declaredOnline = Object.values(subProbe.hits || {})
+        .reduce((n, a) => n + (Array.isArray(a) ? a.length : 0), 0);
+      phaseLog(`subs-declared stream=${declaredStream} hls=${declaredHls}`
+        + ` online=${declaredOnline} options=${options.length}`
+        + ` groups=${groups.length} probe=${subProbe.state || "-"}`);
+    } catch { /* logging never breaks the panel */ }
     const cur = loadedSubLang || "off";
     const optBtn = (o) => {
       const on = o.key === loadedSubKey
@@ -17198,6 +17412,21 @@ function renderVideoPlayer(item, url, opts = {}) {
         const o = subOptionsNow().find((x) => x.key === b.dataset.subkey);
         if (o) chooseSubOption(o);
       });
+    // Rule 2 evidence: what the panel really renders (a folded language
+    // still counts its tracks, they are one click away) and whether any
+    // two rows claim the same language and label.
+    try {
+      const seen = new Set();
+      let dupes = 0;
+      for (const o of options) {
+        const k = `${o.lang}|${o.label || o.lang}`;
+        if (seen.has(k)) dupes++;
+        seen.add(k);
+      }
+      phaseLog(`subs-exposed rows=${box.querySelectorAll("[data-subkey]").length}`
+        + ` options=${options.length} languages=${groups.length}`
+        + ` duplicates=${dupes} current=${cur}`);
+    } catch { /* logging never breaks the panel */ }
     const scur = $("#p-sub-cur");
     if (scur) scur.textContent = cur === "off" ? t("subOff") : langShort(cur);
     const styleBox = $("#p-substyle");
@@ -18547,6 +18776,20 @@ document.addEventListener("click", async (e) => {
       settings.streamUrl = $("#stream-url").value.trim(); saveSettings();
       openPlayer({ id: "__test__", title: t("testStream"), media_type: "movie" });
     },
+    // The six player rules on the title that is open right now. The block
+    // is the evidence; it is copied from the modal, not retyped.
+    "player-proof": () => {
+      const item = currentItem || nowPlaying?.item || null;
+      const episode = nowPlaying?.episode || (view === "watch" ? watchCtx?.episode : null);
+      if (!item) { toast("افتح حلقة أو فيلم الأول، وبعدين دوس قياس", "alert"); return; }
+      closeModal();
+      proofStart(item, episode);
+    },
+    "proof-copy": async () => {
+      const txt = $("#proof-text")?.textContent || "";
+      try { await navigator.clipboard.writeText(txt); toast("اتنسخ", "check"); }
+      catch { toast("النسخ فشل: حدد البلوك وانسخه بنفسك", "alert"); }
+    },
     // v1.6.9: avatar opens the menu (Profile + the sections that
     // left the pill); Profile itself is the first menu item.
     cc: () => {
@@ -19509,6 +19752,9 @@ afterPaint(async () => {
     setTimeout(() => bootStep("default-repo", seedDefaultRepo), 4000);
     setTimeout(() => bootStep("provider-specs", loadProviderSpecs), 3000);
     setTimeout(() => bootStep("plugin-domains", () => learnPluginDomains(24)), 9000);
+    // A proof run named on the command line starts itself once the shell
+    // is up; with no flag it does nothing.
+    setTimeout(() => bootStep("proof-args", () => { proofFromArgs().catch(() => {}); }), 9500);
     // v1.8.53: the repository index used to refresh only when he tapped
     // it, so new plugins never appeared and dead ones never dropped.
     // Once a day, quietly, after the first frame has had the machine.

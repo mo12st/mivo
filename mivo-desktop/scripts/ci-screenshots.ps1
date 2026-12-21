@@ -172,6 +172,7 @@ ClickAt 123 414 "watch-now"
 Start-Sleep -Seconds 18
 Shot "player-1024x720"
 $crash = Join-Path $env:APPDATA "Mivo/crash.log"
+function CopyAppLog { if (Test-Path $crash) { Copy-Item $crash "$out/app-crash.log" -Force } }
 $appLog = if (Test-Path $crash) { Get-Content $crash -Tail 400 | Out-String } else { "" }
 if ($appLog -match "Could not play|diag-play[^\n]*result=fail") {
   FailStage "player" "Could not play in app log"
@@ -188,4 +189,5 @@ Log "done alive=$(-not $p.HasExited) stageFailures=$($script:stageFailures.Count
 foreach ($f in $script:stageFailures) { Log "STAGE-FAIL $f" }
 Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue
 
+CopyAppLog
 if ($script:stageFailures.Count -gt 0) { exit 1 }
