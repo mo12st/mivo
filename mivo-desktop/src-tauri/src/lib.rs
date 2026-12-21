@@ -6116,9 +6116,13 @@ async fn search_subtitles_free(
     // Arabic: both queries above go to an endpoint that answers every
     // non-browser client with a Cloudflare challenge, so ask the one
     // keyless source that answers a plain GET.
-    if out.is_empty() && language == "ar" {
+    // Every language subf2m carries, not only Arabic: the playing
+    // source declares almost nothing, and the list he sees has to be
+    // every language that exists for the episode, not what one stream
+    // happens to carry.
+    if out.is_empty() {
         if let Some(name) = title.as_deref() {
-            out = subf2m_arabic(name).await;
+            out = subf2m_language(name, &language).await;
         }
     }
     out.sort_by(|a, b| b.downloads.cmp(&a.downloads));
@@ -6220,7 +6224,35 @@ fn hrefs_under(html: &str, prefix: &str) -> Vec<String> {
     out
 }
 
+// subf2m names a language by its English name in the URL. Every
+// language the app asks for that it carries is mapped here; the rest
+// simply are not searched there.
+fn subf2m_lang(code: &str) -> Option<&'static str> {
+    Some(match code {
+        "ar" => "arabic", "en" => "english", "fr" => "french", "es" => "spanish",
+        "de" => "german", "it" => "italian", "pt" => "portuguese", "ru" => "russian",
+        "tr" => "turkish", "fa" => "farsi_persian", "ur" => "urdu", "hi" => "hindi",
+        "ja" => "japanese", "ko" => "korean", "zh" => "chinese-bg-code",
+        "nl" => "dutch", "pl" => "polish", "sv" => "swedish", "da" => "danish",
+        "no" => "norwegian", "fi" => "finnish", "cs" => "czech", "sk" => "slovak",
+        "hu" => "hungarian", "ro" => "romanian", "bg" => "bulgarian",
+        "hr" => "croatian", "sr" => "serbian", "uk" => "ukrainian", "el" => "greek",
+        "he" => "hebrew", "id" => "indonesian", "ms" => "malay", "th" => "thai",
+        "vi" => "vietnamese", "bn" => "bengali", "ta" => "tamil", "te" => "telugu",
+        "ml" => "malayalam", "kn" => "kannada", "mr" => "marathi", "sq" => "albanian",
+        "mk" => "macedonian", "ka" => "georgian", "hy" => "armenian", "az" => "azerbaijani",
+        "kk" => "kazakh", "uz" => "uzbek", "ca" => "catalan", "eu" => "basque",
+        "gl" => "galician", "is" => "icelandic", "lt" => "lithuanian", "lv" => "latvian",
+        "et" => "estonian", "sl" => "slovenian", "fil" => "tagalog",
+        _ => return None,
+    })
+}
+
 async fn subf2m_arabic(title: &str) -> Vec<SubtitleHit> {
+    subf2m_language(title, "ar").await
+}
+
+async fn subf2m_language(title: &str, language: &str) -> Vec<SubtitleHit> {
     let name = title.trim();
     if name.chars().count() < 2 { return Vec::new(); }
     let c = match client() { Ok(c) => c, Err(_) => return Vec::new() };
@@ -6247,13 +6279,14 @@ async fn subf2m_arabic(title: &str) -> Vec<SubtitleHit> {
         }
     }
     let (_, slug) = match best { Some(b) => b, None => return Vec::new() };
-    let list_url = format!("https://subf2m.co/subtitles/{slug}/arabic");
+    let Some(slug_lang) = subf2m_lang(language) else { return Vec::new() };
+    let list_url = format!("https://subf2m.co/subtitles/{slug}/{slug_lang}");
     let list = match c.get(&list_url).header("User-Agent", SUBF2M_UA)
         .timeout(Duration::from_secs(12)).send().await {
         Ok(r) if r.status().is_success() => r.text().await.unwrap_or_default(),
         _ => return Vec::new(),
     };
-    let prefix = format!("/subtitles/{slug}/arabic/");
+    let prefix = format!("/subtitles/{slug}/{slug_lang}/");
     let label = slug.replace('-', " ");
     let mut out: Vec<SubtitleHit> = Vec::new();
     for href in hrefs_under(&list, &prefix) {
@@ -6262,11 +6295,11 @@ async fn subf2m_arabic(title: &str) -> Vec<SubtitleHit> {
         out.push(SubtitleHit {
             source: Some("subf2m".to_string()),
             file_id: 0,
-            language: "ar".to_string(),
+            language: language.to_string(),
             release: Some(label.clone()),
             downloads: 0,
             download_url: Some(format!(
-                "https://subf2m.co/subtitles/{slug}/arabic/{id}/download")),
+                "https://subf2m.co/subtitles/{slug}/{slug_lang}/{id}/download")),
             encoding: None,
         });
         if out.len() >= 12 { break; }
@@ -6375,7 +6408,7 @@ fn ass_to_srt(text: &str) -> String {
 }
 
 #[tauri::command]
-async fn download_subtitle_subf2m(url: String) -> Result<String, String> {
+async fn download_subtitle_subf2m(url: String, language: Option<String>) -> Result<String, String> {
     if !url.starts_with("https://subf2m.co/subtitles/") || !url.ends_with("/download") {
         return Err("Invalid subtitle link".to_string());
     }
@@ -6421,9 +6454,14 @@ async fn download_subtitle_subf2m(url: String) -> Result<String, String> {
     };
     // Verified, not assumed: a file that carries no Arabic must never
     // be shown as the Arabic track.
-    let arabic = text.chars()
-        .filter(|ch| ('\u{0600}'..='\u{06ff}').contains(ch)).count();
-    if arabic < 20 { return Err("That file was not Arabic".to_string()); }
+    // Verified, not assumed, but only for Arabic: a file that carries
+    // no Arabic must never be shown as the Arabic track, and every
+    // other language is accepted on its own page's word.
+    if language.as_deref() == Some("ar") {
+        let arabic = text.chars()
+            .filter(|ch| ('\u{0600}'..='\u{06ff}').contains(ch)).count();
+        if arabic < 20 { return Err("That file was not Arabic".to_string()); }
+    }
     Ok(text)
 }
 

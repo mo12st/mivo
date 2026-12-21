@@ -16999,7 +16999,36 @@ function renderVideoPlayer(item, url, opts = {}) {
   } else {
     phaseLog(`player-attach direct host=${hostOfUrl(url)}`);
     video.src = url;
-    if (!opts.paused) video.play().catch(() => {});
+    // play() straight after setting src rejects on a file that has not
+    // loaded yet, and the rejection was swallowed: the element stayed
+    // paused at 0:00 / 0:00 until he dragged the seek bar, which is
+    // what forced the load (Paprika). Start on the metadata, and start
+    // again on canplay if the first call was refused.
+    const startPlay = () => {
+      if (opts.paused || !document.body.contains(video)) return;
+      video.play().catch(() => {
+        video.addEventListener("canplay", () => {
+          if (!opts.paused && document.body.contains(video))
+            video.play().catch(() => {});
+        }, { once: true });
+      });
+    };
+    video.addEventListener("loadedmetadata", startPlay, { once: true });
+    startPlay();
+    // The player does not stay up on a black element: real media means
+    // a duration and a clock that moves. Otherwise this attempt has
+    // failed and the next candidate gets its turn.
+    const attachAt = Date.now();
+    const mediaWatch = setTimeout(() => {
+      if (!document.body.contains(video)) return;
+      const moving = video.duration > 0 && (video.currentTime > 0 || !video.paused);
+      if (moving) return;
+      phaseLog(`media-guard no-media ms=${Date.now() - attachAt}`
+        + ` duration=${Number.isFinite(video.duration) ? Math.round(video.duration) : "?"}`
+        + ` t=${video.currentTime.toFixed(2)} paused=${video.paused}`);
+      if (!failOnce("no-media")) setState("error");
+    }, 8000);
+    video.addEventListener("playing", () => clearTimeout(mediaWatch), { once: true });
   }
   const srcBtn = $("#p-sources"); if (srcBtn) srcBtn.onclick = openCandidateSheet;
   const nextBtn = $("#p-next");
@@ -17901,7 +17930,8 @@ function renderVideoPlayer(item, url, opts = {}) {
       ? invoke("download_subtitle_wyzie",
         { url: hit.download_url, encoding: hit.encoding || null })
       : hit.source === "subf2m"
-        ? invoke("download_subtitle_subf2m", { url: hit.download_url })
+        ? invoke("download_subtitle_subf2m",
+          { url: hit.download_url, language: hit.language || null })
       : hit.download_url
         ? invoke("download_subtitle_free",
           { url: hit.download_url, encoding: hit.encoding || null })
