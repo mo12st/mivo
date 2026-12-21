@@ -5275,10 +5275,7 @@ function openTrailerModal(item, media = null, opts = {}) {
         ${thumb ? `<img src="${esc(thumb)}" alt="">` : ""}
         <span class="dbanner-trailer-ic">${ic("play")}</span><span>${media ? t("play") : t("playTrailer")}</span></button></div>
     <div class="trinfo"><div><b>${esc(title)}</b><small>${esc(sub)}</small></div>
-      <div style="display:flex;gap:10px;flex-wrap:wrap">
-        <button class="btn p" data-a="watch" data-id="${esc(item.id)}">${ic("play")}${t("watchNow")}</button>
-        <button class="btn s" data-a="wl" data-id="${esc(item.id)}" aria-pressed="${inList(item.id)}">${ic(inList(item.id) ? "check" : "plus")}${inList(item.id) ? t("inLib") : t("addLib")}</button>
-      </div></div></div>`;
+      </div></div>`;
   el.addEventListener("mousedown", (e) => { if (e.target === el) closeTrailerModal(); });
   $("#layer").appendChild(el);
   if (opts.autoplay) playTrailerInModal();
@@ -5295,6 +5292,55 @@ function closeTrailerModal() {
   trailerModalItem = null;
   trailerModalMedia = null;
 }
+// A YouTube embed that never reports playback is a wall, not a
+// trailer. The player posts onReady / onStateChange / onError to us
+// once it is listening; anything else (no event in seven seconds, or
+// an error code) means it will not play here, so say that and offer
+// the one path that does work: the browser.
+function watchTrailerHandshake(box, frame, item, gen) {
+  let done = false;
+  const settle = (ok, why) => {
+    if (done || gen !== trailerModalGen) return;
+    done = true;
+    clearTimeout(timer);
+    window.removeEventListener("message", onMsg);
+    if (ok) return;
+    try { frame.remove(); } catch { /* gone */ }
+    const panel = document.createElement("div");
+    panel.className = "trerror";
+    panel.innerHTML = `<p>${esc(t("trailerBlocked"))}</p>
+      <div style="display:flex;gap:10px;flex-wrap:wrap">
+      <button class="btn p" data-a="trailer-external"
+        data-url="https://www.youtube.com/watch?v=${esc(item.trailer_youtube_id)}">${esc(t("openOnYouTube"))}</button>
+      <button class="btn s" data-a="trailer-play">${t("retry")}</button></div>`;
+    if (document.body.contains(box)) box.appendChild(panel);
+    phaseLog(`trailer-embed blocked why=${why} id=${item.trailer_youtube_id}`);
+  };
+  const onMsg = (e) => {
+    let d = e.data;
+    if (typeof d === "string") { try { d = JSON.parse(d); } catch { return; } }
+    if (!d || typeof d !== "object") return;
+    const ev = String(d.event || "");
+    if (ev === "onReady") return; // loaded, still not proof of playback
+    if (ev === "onStateChange") {
+      if ([1, 3].includes(Number(d.info))) settle(true, "playing");
+      return;
+    }
+    if (ev === "onError") settle(false, `error-${d.info}`);
+  };
+  window.addEventListener("message", onMsg);
+  const timer = setTimeout(() => settle(false, "no-playback-event"), 7000);
+  try {
+    frame.addEventListener("load", () => {
+      // Ask the player to start posting events to this window.
+      try {
+        frame.contentWindow?.postMessage(
+          JSON.stringify({ event: "listening", id: "mivo-trailer" }), "*");
+      } catch { /* cross-origin: the API posts anyway */ }
+    });
+  } catch { /* best-effort */ }
+}
+
 async function playTrailerInModal() {
   const item = trailerModalItem, media = trailerModalMedia;
   const box = $("#trl .trv");
@@ -5304,8 +5350,16 @@ async function playTrailerInModal() {
   box.querySelector(".trerror")?.remove();
   box.querySelector("iframe, video")?.remove();
   if (!media?.url && item.trailer_youtube_id) {
+    // v1.8.150: the embed can answer with YouTube's own "Sign In to
+    // confirm you're not a bot" page, which looks like a player and
+    // tells the app nothing. The JS-API handshake (enablejsapi=1 plus
+    // the postMessage listener below) is the only honest way to tell
+    // a playing video from that wall: no event in 7s, or an onError,
+    // means the trailer is not playing and the window says so
+    // instead of leaving him staring at a Google sign-in.
     const embed = ORCH?.youtubeTrailerEmbedUrl
-      ? ORCH.youtubeTrailerEmbedUrl(item.trailer_youtube_id) : null;
+      ? ORCH.youtubeTrailerEmbedUrl(item.trailer_youtube_id,
+        { api: true, origin: location.origin }) : null;
     if (embed) {
       const frame = document.createElement("iframe");
       frame.className = "trvideo";
@@ -5315,6 +5369,7 @@ async function playTrailerInModal() {
       frame.allowFullscreen = true;
       frame.referrerPolicy = "strict-origin-when-cross-origin";
       box.appendChild(frame);
+      watchTrailerHandshake(box, frame, item, gen);
       return;
     }
   }
@@ -19003,6 +19058,10 @@ document.addEventListener("click", async (e) => {
     trailer: () => { if (item) openTrailerModal(
       item?.trailer_youtube_id ? item : currentItem, null, { autoplay: true }); },
     "trailer-play": () => playTrailerInModal(),
+    "trailer-external": (el) => {
+      try { invoke?.("open_external", { url: el.dataset.url }); } catch { /* no bridge */ }
+      closeTrailerModal();
+    },
     "theme-play": () => {
       const th = detailsThemes.itemId === currentItem?.id
         ? detailsThemes.themes[+el.dataset.i] : null;

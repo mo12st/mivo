@@ -16,7 +16,15 @@ test("trailer embed URL only for validated YouTube ids", () => {
   assert.equal(orch.youtubeTrailerEmbedUrl("abc/def?autoplay=0"), null);
   assert.equal(orch.youtubeTrailerEmbedUrl('"><script>'), null);
   // The modal uses the embed; episode/movie extraction is untouched.
-  assert.match(main, /youtubeTrailerEmbedUrl\(item\.trailer_youtube_id\)/);
+  // v1.8.150: behaviour, not the exact call text - the modal passes
+  // options now, and what matters is that the id comes from the item
+  // and the URL is a nocookie embed of that id.
+  assert.match(main, /youtubeTrailerEmbedUrl\(\s*item\.trailer_youtube_id/);
+  const embed = orch.youtubeTrailerEmbedUrl("dQw4w9WgXcQ",
+    { api: true, origin: "https://tauri.localhost" });
+  assert.ok(embed.startsWith("https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ?"), embed);
+  assert.ok(embed.includes("enablejsapi=1"),
+    "the handshake needs the JS API switched on");
   assert.match(main, /frame\.src = "about:blank"/);
 });
 
