@@ -14541,8 +14541,13 @@ function playCandidate(idx, extra = {}) {
   }
   // Hard rule: only direct streams ever play, in Mivo's player.
   if (!isPlayable(playCtx.candidates[idx])
-      || !visibleCandidates([playCtx.candidates[idx]]).length)
+      || !visibleCandidates([playCtx.candidates[idx]]).length) {
+    const c0 = playCtx.candidates[idx];
+    phaseLog(`play-skip reason=not-playable-or-hidden index=${idx}`
+      + ` kind=${c0?.kind || "?"} host=${hostOfUrl(c0?.url)}`
+      + ` trailer=${c0 && ORCH?.trailerEvidence ? !!ORCH.trailerEvidence(c0) : "?"}`);
     return playCandidate(idx + 1, extra);
+  }
   // v1.8.51: a candidate a previous stage already stamped with a
   // definitive failure never reaches the player. His log played a
   // 494-second stranger for a 96-minute film: prep had already said
@@ -14739,6 +14744,10 @@ function playCandidate(idx, extra = {}) {
             || !playSessionCurrent(ctx.token)) return; // closed/moved on
         const verdict = ORCH.probeVerdict(probe, gateCand,
           expectedRuntimeFor(ctx.item, ctx.episode));
+        phaseLog(`probe-verdict provider=${gateCand.source || gateCand.label || "?"}`
+          + ` state=${verdict.state || "?"} category=${verdict.category || "-"}`
+          + ` host=${hostOfUrl(gateCand.rawUrl || gateCand.url)}`
+          + ` ms=${probeMs}`);
         if (verdict.state === "invalid") {
           markCandidateFailed(gateCand, verdict.category);
           markProviderRejected(ctx.item, ctx.episode, gateCand, verdict.category);
@@ -14770,7 +14779,7 @@ function playCandidate(idx, extra = {}) {
               + ` provider=${ctx.lastResortOffer.provKey}`
               + ` category=${verdict.category} via=probe-gate`);
           }
-          logEvent(`probe-reject provider=${gateCand.source || gateCand.label || "?"}`
+          phaseLog(`probe-reject provider=${gateCand.source || gateCand.label || "?"}`
             + ` category=${verdict.category} attempt-spent=0`
             + (verdict.durationDetail
               ? ` side=${verdict.durationDetail.side}`
