@@ -10537,6 +10537,29 @@ function sampleHardsubBand(video) {
 // not measure is passed as null and prints MISSING with the reason, so
 // the block can never quietly leave a rule out.
 let proofRun = null;
+// A proof run that names its own title.
+// The proof can be started from Settings by hand, which is what the owner
+// does, and it can be started by launch argument, which is what a
+// deterministic check does: --proof=series:tt21209804:1:2 or
+// --proof=movie:tt15239678. Clicking a title into place costs three
+// coordinate guesses per run and each guess is a way to measure the wrong
+// title; the argument removes them. Inert when the flag is absent.
+async function proofFromArgs() {
+  if (!invoke) return;
+  let args = [];
+  try { args = await invoke("boot_args") || []; } catch { return; }
+  const flag = args.find((a) => String(a).startsWith("--proof="));
+  if (!flag) return;
+  const [type, id, se, ep] = String(flag).slice(8).split(":");
+  if (!id) { logEvent("proof-args reason=no-id"); return; }
+  const mediaType = type === "series" ? "series" : "movie";
+  const d = await catalogDetails({ id, mediaType }).catch(() => null);
+  if (!d) { logEvent(`proof-args reason=no-details id=${id}`); return; }
+  const item = { ...d, id, media_type: mediaType };
+  const episode = se && ep ? { season: +se, episode: +ep, label: `S${se} E${ep}` } : null;
+  logEvent(`proof-args start id=${id} type=${mediaType} ep=${se && ep ? `S${se}E${ep}` : "-"}`);
+  setTimeout(() => proofStart(item, episode), 1500);
+}
 function proofStart(item, episode) {
   if (!item || item.id === "__test__") {
     toast("افتح حلقة أو فيلم الأول، وبعدين دوس قياس", "alert"); return;
@@ -19729,6 +19752,9 @@ afterPaint(async () => {
     setTimeout(() => bootStep("default-repo", seedDefaultRepo), 4000);
     setTimeout(() => bootStep("provider-specs", loadProviderSpecs), 3000);
     setTimeout(() => bootStep("plugin-domains", () => learnPluginDomains(24)), 9000);
+    // A proof run named on the command line starts itself once the shell
+    // is up; with no flag it does nothing.
+    setTimeout(() => bootStep("proof-args", () => { proofFromArgs().catch(() => {}); }), 9500);
     // v1.8.53: the repository index used to refresh only when he tapped
     // it, so new plugins never appeared and dead ones never dropped.
     // Once a day, quietly, after the first frame has had the machine.
