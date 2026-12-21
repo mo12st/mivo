@@ -154,7 +154,7 @@ function PlayTarget($label, $title, $isSeries) {
     Shot "$label-05-watch-clicked"
   }
 
-  $before = LogSize()
+  $before = LogSize
   $deadline = (Get-Date).AddSeconds(80)
   $verdict = $null
   while ((Get-Date) -lt $deadline) {
