@@ -99,12 +99,16 @@ test("the seed keeps a third of headroom over the measured line", () => {
   assert.equal(ORCH.startSeedBps(1909000, { divisor: 2.5, minBps: 600000 }), 763600);
 });
 
-test("nothing measured keeps the old start-budget default", () => {
+test("nothing measured seeds at a stated floor, never from a downlink hint", () => {
   // v1.8.83 (D8) supersedes the bare call: a weak-only pool now passes a
   // wider divisor and its own floor
   assert.match(main, /ORCH\.startSeedBps\(knownBw,/);
   assert.match(main, /bwWeakOnly\(\) \? \{ divisor: 2\.5, minBps: 600000 \} : \{\}/);
-  assert.match(main, /startBudgetEstimate\(0, \{ downlinkMbps: downlink \}\) : 500000/);
+  // v1.8.148: his 1.8.145 block seeded 800kbps from navigator-downlink
+  // while its own measurement read 0kbps, and the line named neither
+  // source. With nothing measured the seed is a floor and says so.
+  assert.match(main, /const startSeed = seeded > 0 \? Math\.min\(seeded, knownBw \|\| seeded\) : SEED_FLOOR_BPS;/);
+  assert.match(main, /seed_source=\$\{seedSource\}/);
   assert.ok(!main.includes(": 800000"));
 });
 

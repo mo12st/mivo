@@ -14898,6 +14898,25 @@ function failNext(opts, reason = "unknown") {
   // 2517ms, the same attempt emitted playing at 4389ms, and that
   // working stream was thrown away as stale).
   if (playCtx) playCtx.lastFailedAttempt = { id: deadAttemptId, category };
+  // Who owns this failure, printed once, in the file log. A proxy 5xx
+  // reported as a bad format is how an hour of today was spent on the
+  // wrong layer.
+  const attrib = ORCH?.failureAttribution
+    ? ORCH.failureAttribution({
+        url: failedCand?.url,
+        httpStatus: (typeof reason === "object" && reason?.httpStatus) || 0,
+        failureHeader: failedCand?.failureHeader,
+        category,
+        message: typeof reason === "object" ? reason?.message : reason })
+    : { origin: "unknown", code: category };
+  phaseLog(`fail-attrib origin=${attrib.origin} code=${attrib.code}`
+    + ` category=${category} provider=${failedCand?.source || failedCand?.label || "?"}`
+    + ` host=${hostOfUrl(failedCand?.url)}`
+    + ` candidates=${playCtx?.candidates?.length ?? "-"} idx=${opts?.candIdx ?? "-"}`);
+  if (playCtx?.lastFailedAttempt) {
+    playCtx.lastFailedAttempt.origin = attrib.origin;
+    playCtx.lastFailedAttempt.code = attrib.code;
+  }
   if (playCtx?.lastResortOffer && failedCand
       && providerKeyOf(failedCand) === playCtx.lastResortOffer.provKey) {
     playCtx.lastResortFailed = playCtx.lastResortOffer.provKey;
@@ -14917,7 +14936,8 @@ function failNext(opts, reason = "unknown") {
   // v1.5.9: every failover leaves one diagnostic line (provider,
   // host only, stage, reason, position) so "Switching to another
   // server" in the log is explainable after the fact.
-  if (ORCH?.sourceAttemptLine) logEvent(ORCH.sourceAttemptLine({
+  if (ORCH?.sourceAttemptLine) {
+    const attemptLine = ORCH.sourceAttemptLine({
     attempt: playCtx?.session?.attempts || 0,
     candidates: playCtx?.candidates?.length || 0,
     idx: opts?.candIdx ?? -1,
@@ -14932,7 +14952,11 @@ function failNext(opts, reason = "unknown") {
       ? Date.now() - playCtx.attemptStartedAt : null,
     extractor: failedCand?.extractor || failedCand?.adapterId,
     firstFrame: !!playCtx?.session?.confirmed,
-    position: $("#p-video")?.currentTime || 0 }));
+    position: $("#p-video")?.currentTime || 0 });
+    // Ring only until now: candidates, host and reason of a failover
+    // never reached crash.log, so a rejection could not be explained.
+    logEvent(attemptLine); phaseLog(attemptLine);
+  }
   recordPlaybackMetric("failover");
   // Unsupported-format is the video element's generic shrug: probe
   // the proxy headers in the background (never delaying failover)
@@ -15222,7 +15246,11 @@ function warmShell(item, episode, mode) {
 // line says it plainly, and two quiet actions are offered. No alert icon,
 // no "all servers failed" alarm, and he is not thrown out of the player.
 function paintPlayerFail(item, episode, reasonKey = "failReasonStream") {
-  diagPlay(`diag-play result=fail ${diagWork(item, episode)}`, { work: item?.id, ep: episode ? `S${episode.season}E${episode.episode}` : "-", reason: "could-not-play" });
+  const la = playCtx?.lastFailedAttempt || {};
+  diagPlay(`diag-play result=fail ${diagWork(item, episode)}`
+    + ` fail_origin=${la.origin || "unknown"} fail_code=${la.code || "-"}`
+    + ` candidates=${playCtx?.candidates?.length ?? "-"}`,
+    { work: item?.id, ep: episode ? `S${episode.season}E${episode.episode}` : "-", reason: "could-not-play" });
   playerFailState = Date.now(); // v1.8.83 (D1): this is not playback
   const el = $("#player");
   if (!el || !el.classList.contains("show")) return false;
@@ -16256,14 +16284,19 @@ function renderVideoPlayer(item, url, opts = {}) {
     if (!ORCH?.startBudgetEstimate || !ORCH?.startSeedBps)
       phaseLog("boot-assert FAILED orchestrator-missing seed-policy-unavailable");
     const downlink = navigator.connection?.downlink || 0;
-    const startSeed = seeded > 0 ? Math.min(seeded, knownBw || seeded)
-      : (ORCH?.startBudgetEstimate
-          ? ORCH.startBudgetEstimate(0, { downlinkMbps: downlink }) : 500000);
+    // A downlink hint is not a measurement (his 1.8.145 log: seeded
+    // 800kbps from navigator-downlink while bw-read said 0kbps). With
+    // nothing measured the seed is a floor, and it says so.
+    const SEED_FLOOR_BPS = 1500000;
+    const startSeed = seeded > 0 ? Math.min(seeded, knownBw || seeded) : SEED_FLOOR_BPS;
+    const seedSource = seeded > 0 ? "measured" : "floor";
     // v1.8.72: the seed is logged where it is decided, so a play that
     // opens at the floor says whether it had a measurement or a default.
-    logEvent(`bw-seed bps=${Math.round(startSeed / 1000)}kbps`
-      + ` from=${seeded > 0 ? "measured" : downlink ? "navigator-downlink" : "default-500k"}`
-      + ` measured=${Math.round(knownBw / 1000)}kbps`);
+    phaseLog(`bw-seed bps=${Math.round(startSeed / 1000)}kbps`
+      + ` from=${seedSource} measured=${Math.round(knownBw / 1000)}kbps`);
+    phaseLog(`bw-seed-src seed_kbps=${Math.round(startSeed / 1000)}`
+      + ` seed_source=${seedSource} measured_kbps=${Math.round(knownBw / 1000)}`
+      + ` downlink_mbps=${downlink || 0}`);
     let climbed = false; // one jump to the measured level, then auto
     // PULSE adaptive buffer: measured seed + this session's
     // rebuffers pick the cushion/climb, bounded in pulse.js.
