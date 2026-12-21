@@ -22,8 +22,8 @@
   "use strict";
 
   const num = (v) => (typeof v === "number" && isFinite(v) ? v : null);
-  const pct = (v) => (num(v) == null ? "MISSING" : `${v >= 0 ? "+" : ""}${v.toFixed(2)}%`);
-  const ms = (v) => (num(v) == null ? "MISSING" : `${Math.round(v)}ms`);
+  const pct = (v) => (num(v) == null ? "مش مقيس" : `${v >= 0 ? "+" : ""}${v.toFixed(2)}%`);
+  const ms = (v) => (num(v) == null ? "مش مقيس" : `${Math.round(v)}ms`);
 
   // Each rule returns { id, name, pass, detail }. pass is true, false, or
   // null for "cannot be measured in this run" (which prints MISSING).
@@ -36,20 +36,20 @@
     let pass = null;
     if (h20 || h60) {
       const bad = (h20 && h20.present) || (h60 && h60.present);
-      parts.push(`text20=${h20 ? (h20.present ? "YES" : "no") : "MISSING"}`,
-        `text60=${h60 ? (h60.present ? "YES" : "no") : "MISSING"}`);
+      parts.push(`text20=${h20 ? (h20.present ? "في" : "مفيش") : "مش مقيس"}`,
+        `text60=${h60 ? (h60.present ? "في" : "مفيش") : "مش مقيس"}`);
       pass = !bad;
     } else {
-      parts.push("text20=MISSING", "text60=MISSING");
+      parts.push("text20=مش مقيس", "text60=مش مقيس");
     }
     parts.push(`aspect=${m.aspect && num(m.aspect.actual) && num(m.aspect.meta)
       ? `${m.aspect.actual.toFixed(3)}/${m.aspect.meta.toFixed(3)} (${pct(aspectErr)})`
-      : "MISSING"}`);
-    parts.push(`crop=${crop == null ? "MISSING" : crop.toFixed(1) + "%"}`);
+      : "مش مقيس"}`);
+    parts.push(`crop=${crop == null ? "مش مقيس" : crop.toFixed(1) + "%"}`);
     if (pass != null && aspectErr != null && aspectErr > 0.5) pass = false;
     if (pass != null && crop != null && crop > 2) pass = false;
     if (pass != null && aspectErr == null) pass = null; // half the rule unmeasured
-    return { id: 1, name: "Clean picture", pass, detail: parts.join(" ") };
+    return { id: 1, name: "الصورة نظيفة", pass, detail: parts.join(" ") };
   }
 
   function allSubtitles(m) {
@@ -60,10 +60,10 @@
     const dupes = num(s.duplicates);
     const cue = num(s.cueMs);
     const parts = [
-      `declared stream=${s.declaredStream ?? "MISSING"} hls=${s.declaredHls ?? "MISSING"} online=${s.declaredOnline ?? "MISSING"}`,
-      `exposed=${s.exposed ?? "MISSING"}`,
-      `duplicates=${s.duplicates ?? "MISSING"}`,
-      `firstCue=${cue == null ? "MISSING" : ms(cue)}`,
+      `declared stream=${s.declaredStream ?? "مش مقيس"} hls=${s.declaredHls ?? "مش مقيس"} online=${s.declaredOnline ?? "مش مقيس"}`,
+      `exposed=${s.exposed ?? "مش مقيس"}`,
+      `duplicates=${s.duplicates ?? "مش مقيس"}`,
+      `firstCue=${cue == null ? "مش مقيس" : ms(cue)}`,
     ];
     let pass = null;
     if (declared && exposed != null && dupes != null) {
@@ -74,7 +74,7 @@
       if (pass && cue != null) pass = cue <= 2000;
       else if (pass) pass = null; // cue layer unmeasured
     }
-    return { id: 2, name: "All subtitles", pass, detail: parts.join(" ") };
+    return { id: 2, name: "كل الترجمات", pass, detail: parts.join(" ") };
   }
 
   function speed(m) {
@@ -82,66 +82,66 @@
     const warm = m.cold === false;
     const target = warm ? 1200 : 2000;
     const parts = [
-      `ttff=${ms(ttff)} target<=${target}ms (${warm ? "warm" : "cold"})`,
+      `ttff=${ms(ttff)} target<=${target}ms (${warm ? "دافي" : "بارد"})`,
       `manifest=${ms(m.manifestMs)}`,
       `segment=${ms(m.segmentMs)}`,
-      `rebuffers30s=${m.rebuffers30s ?? "MISSING"}`,
-      `p50/p90/p95/p99=MISSING (needs 50 opens, this run is 1)`,
+      `rebuffers30s=${m.rebuffers30s ?? "مش مقيس"}`,
+      `p50/p90/p95/p99=مش مقيس (محتاج 50 تشغيل، وده تشغيل واحد)`,
     ];
     let pass = null;
     if (ttff != null) {
       pass = ttff <= target && (m.rebuffers30s === 0);
     }
-    return { id: 3, name: "Speed", pass, detail: parts.join(" ") };
+    return { id: 3, name: "السرعة", pass, detail: parts.join(" ") };
   }
 
   function oneLoading(m) {
     const l = m.loading || {};
     const parts = [
-      `maxVisible=${l.maxVisible ?? "MISSING"}`,
-      `afterFirstFrame=${l.afterFirstFrame ?? "MISSING"}`,
-      `shift=${l.shiftPx == null ? "MISSING" : Math.round(l.shiftPx) + "px"}`,
+      `maxVisible=${l.maxVisible ?? "مش مقيس"}`,
+      `afterFirstFrame=${l.afterFirstFrame ?? "مش مقيس"}`,
+      `shift=${l.shiftPx == null ? "مش مقيس" : Math.round(l.shiftPx) + "px"}`,
     ];
     let pass = null;
     if (num(l.maxVisible) != null && num(l.afterFirstFrame) != null) {
       pass = l.maxVisible <= 1 && l.afterFirstFrame === 0;
       if (pass && num(l.shiftPx) != null) pass = l.shiftPx <= 4;
     }
-    return { id: 4, name: "One calm loading", pass, detail: parts.join(" ") };
+    return { id: 4, name: "تحميل واحد هادي", pass, detail: parts.join(" ") };
   }
 
   function backdrop(m) {
     const b = m.backdrop || {};
     const parts = [
-      `minOpacity=${b.minOpacity == null ? "MISSING" : b.minOpacity.toFixed(2)} (needs >0.05)`,
-      `samples=${b.samples ?? "MISSING"}`,
-      `onFailureScreen=${b.onFailScreen == null ? "MISSING" : (b.onFailScreen ? "visible" : "gone")}`,
+      `minOpacity=${b.minOpacity == null ? "مش مقيس" : b.minOpacity.toFixed(2)} (المطلوب أكبر من 0.05)`,
+      `samples=${b.samples ?? "مش مقيس"}`,
+      `onFailureScreen=${b.onFailScreen == null ? "مش مقيس" : (b.onFailScreen ? "باينة" : "مش باينة")}`,
     ];
     let pass = null;
     if (num(b.minOpacity) != null) pass = b.minOpacity > 0.05;
-    return { id: 5, name: "Backdrop tied to the player", pass, detail: parts.join(" ") };
+    return { id: 5, name: "الخلفية مربوطة بالمشغل", pass, detail: parts.join(" ") };
   }
 
   function cleanDub(m) {
     const d = m.dub || {};
     const parts = [
-      `entries=${d.entries ?? "MISSING"}`,
-      `verifiedAudio=${d.verifiedAudio ?? "MISSING"}`,
-      `phantom=${d.phantom ?? "MISSING"}`,
-      `duplicates=${d.duplicates ?? "MISSING"}`,
+      `entries=${d.entries ?? "مش مقيس"}`,
+      `verifiedAudio=${d.verifiedAudio ?? "مش مقيس"}`,
+      `phantom=${d.phantom ?? "مش مقيس"}`,
+      `duplicates=${d.duplicates ?? "مش مقيس"}`,
     ];
     let pass = null;
     if (num(d.entries) != null && num(d.verifiedAudio) != null
         && num(d.phantom) != null && num(d.duplicates) != null) {
       pass = d.entries === d.verifiedAudio && d.phantom === 0 && d.duplicates === 0;
     }
-    return { id: 6, name: "Real clean dub only", pass, detail: parts.join(" ") };
+    return { id: 6, name: "دبلجة حقيقية نظيفة", pass, detail: parts.join(" ") };
   }
 
   const RULES = [cleanPicture, allSubtitles, speed, oneLoading, backdrop, cleanDub];
 
   function verdictWord(pass) {
-    return pass === true ? "PASS" : pass === false ? "FAIL" : "MISSING";
+    return pass === true ? "عدّى" : pass === false ? "فشل" : "مش مقيس";
   }
 
   function buildBlock(m) {
@@ -151,11 +151,11 @@
     const missing = rows.filter((r) => r.pass === null).length;
     const head = [
       "MIVO PLAYER PROOF",
-      `title: ${m?.title || "MISSING"}${m?.year ? ` (${m.year})` : ""}${m?.id ? ` id=${m.id}` : ""}`,
-      `provider: ${m?.provider || "MISSING"} host: ${m?.host || "MISSING"}`,
+      `title: ${m?.title || "مش مقيس"}${m?.year ? ` (${m.year})` : ""}${m?.id ? ` id=${m.id}` : ""}`,
+      `provider: ${m?.provider || "مش مقيس"} host: ${m?.host || "مش مقيس"}`,
       `episode: ${m?.episode || "film"}`,
-      `when: ${m?.when || "MISSING"}`,
-      `result: ${passed} pass / ${failed} fail / ${missing} missing of 6`,
+      `when: ${m?.when || "مش مقيس"}`,
+      `result: ${passed} عدّى / ${failed} فشل / ${missing} مش مقيس من 6`,
       "",
     ];
     const body = rows.map((r) => `${r.id} ${r.name.padEnd(28)} ${verdictWord(r.pass).padEnd(8)} ${r.detail}`);

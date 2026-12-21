@@ -34,7 +34,7 @@ test("six numbered rules, each with a verdict and its numbers", () => {
   const b = P.buildBlock(full);
   const lines = b.text.split("\n").filter((l) => /^\d /.test(l));
   assert.equal(lines.length, 6);
-  for (const l of lines) assert.match(l, /\b(PASS|FAIL|MISSING)\b/);
+  for (const l of lines) assert.match(l, /(عدّى|فشل|مش مقيس)/);
   assert.equal(b.passed + b.failed + b.missing, 6);
 });
 
@@ -47,10 +47,11 @@ test("a passing run passes all six", () => {
 test("a number the run could not measure says MISSING, not nothing", () => {
   const b = P.buildBlock({ ...full, hardsub20: null, hardsub60: null,
     subs: { ...full.subs, cueMs: null } });
-  assert.match(b.text, /text20=MISSING/);
-  assert.match(b.text, /firstCue=MISSING/);
+  assert.match(b.text, /text20=مش مقيس/);
+  assert.match(b.text, /firstCue=مش مقيس/);
   assert.ok(b.missing >= 1, "a rule with an unmeasured half is MISSING, not PASS");
   assert.doesNotMatch(b.text, /\bundefined\b/);
+  assert.match(b.text, /عدّى|فشل|مش مقيس/);
 });
 
 test("speed fails on a slow first frame and on any rebuffer in the first 30s", () => {
@@ -61,19 +62,19 @@ test("speed fails on a slow first frame and on any rebuffer in the first 30s", (
 
 test("a single run never claims the p50/p95/p99 distribution", () => {
   const b = P.buildBlock(full);
-  assert.match(b.text, /p50\/p90\/p95\/p99=MISSING \(needs 50 opens, this run is 1\)/);
+  assert.match(b.text, /p50\/p90\/p95\/p99=مش مقيس/);
 });
 
 test("subtitles fail when the panel lists fewer tracks than were declared", () => {
   const b = P.buildBlock({ ...full, subs: { ...full.subs, declaredHls: 4, exposed: 2 } });
   const line = b.text.split("\n").find((l) => l.startsWith("2 "));
-  assert.match(line, /FAIL/);
+  assert.match(line, /فشل/);
 });
 
 test("the dub rule fails on a row the stream does not carry", () => {
   const b = P.buildBlock({ ...full, dub: { entries: 1, verifiedAudio: 0, phantom: 1, duplicates: 0 } });
   const line = b.text.split("\n").find((l) => l.startsWith("6 "));
-  assert.match(line, /FAIL/);
+  assert.match(line, /فشل/);
 });
 
 test("the proof is wired into the app, not only available as a module", () => {

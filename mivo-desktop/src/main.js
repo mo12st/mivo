@@ -9509,8 +9509,8 @@ function settingsSection(sec, version, platform) {
         `${t("customStream")} ${t("customStreamHelp")}`),
       // The six player rules, measured in one run on the title you have
       // open, written as one block you can copy and send.
-      `<div class="sr"><div><b>Player proof</b><small>Plays the open title for 65 seconds and measures the six player rules: clean picture, all subtitles, speed, one loading state, backdrop, dub.</small></div>
-        <button class="btn s sm" data-a="player-proof">Run proof</button></div>`,
+      `<div class="sr"><div><b>قياس الست قواعد</b><small>بيشتغل على اللي مفتوح دلوقتي، حلقة أو فيلم. بيشغّله 65 ثانية ويقيس: الصورة نظيفة، كل الترجمات، السرعة، تحميل واحد هادي، الخلفية، الدبلجة. النتيجة بلوك واحد تنسخه وتبعته.</small></div>
+        <button class="btn s sm" data-a="player-proof">قيس</button></div>`,
       setMatch(`${t("subKey")} ${t("subKeyHelp")}`) ? `<div class="sr"><div>
         <b>${t("subKey")}</b><small>${t("subKeyHelp")}</small></div></div>` : "",
       setMatch(`${t("subKeyWyzie")} ${t("subKeyWyzieHelp")}`) ? `<div class="sr"><div>
@@ -10539,18 +10539,25 @@ function sampleHardsubBand(video) {
 let proofRun = null;
 function proofStart(item, episode) {
   if (!item || item.id === "__test__") {
-    toast("Open a title first, then run the proof", "alert"); return;
+    toast("افتح حلقة أو فيلم الأول، وبعدين دوس قياس", "alert"); return;
   }
+  // A series with no episode chosen takes the film lane, which is the
+  // defect this proof exists to expose: measuring it that way would blame
+  // the sources for the app's own choice. The proof picks the first
+  // episode itself when the title has one and nothing is selected.
+  const ep = episode || (Array.isArray(item.episodes) && item.episodes.length
+    ? item.episodes[0] : null);
   if (proofRun?.timer) clearInterval(proofRun.timer);
   const el = document.querySelector("#player");
-  proofRun = { item, episode: episode || null, t0: Date.now(), marks: {},
+  proofRun = { item, episode: ep, t0: Date.now(), marks: {},
     samples: 0, backdropMin: null, loadingMax: 0, afterFrame: 0,
     firstFrameAt: 0, shiftPx: null,
     rebuffers0: window.__mivoRebufferCount || 0, rebuffers30: null,
     hardsub20: null, hardsub60: null, subs: null, dub: null,
     rectBefore: el ? el.getBoundingClientRect().top : null, done: false };
-  toast("Player proof: playing for 65s, then the block appears", "info");
-  autoPlay(item, proofRun.episode, { proof: true });
+  toast(ep ? `القياس شغال 65 ثانية على S${ep.season}E${ep.episode}`
+    : "القياس شغال 65 ثانية على الفيلم", "info");
+  autoPlay(item, ep, { proof: true });
   proofRun.timer = setInterval(proofTick, 500);
 }
 function proofCollectLists() {
@@ -10648,7 +10655,7 @@ function proofFinish() {
   const text = block?.text || "MIVO PLAYER PROOF\nresult: MISSING (the proof module did not load)";
   logEvent(`proof-block pass=${block?.passed ?? "?"} fail=${block?.failed ?? "?"} missing=${block?.missing ?? "?"}`);
   phaseLog(text.split("\n").join(" | ").slice(0, 900));
-  modal(`<div class="proof"><h3>Player proof</h3>
+  modal(`<div class="proof"><h3>قياس الست قواعد</h3>
     <pre id="proof-text" style="white-space:pre-wrap;font-size:12px;line-height:1.5;max-height:52vh;overflow:auto">${esc(text)}</pre>
     <div class="pl-fail-acts">
       <button class="btn p" data-a="proof-copy">Copy</button>
@@ -18715,14 +18722,14 @@ document.addEventListener("click", async (e) => {
     "player-proof": () => {
       const item = currentItem || nowPlaying?.item || null;
       const episode = nowPlaying?.episode || (view === "watch" ? watchCtx?.episode : null);
-      if (!item) { toast("Open a title first, then run the proof", "alert"); return; }
+      if (!item) { toast("افتح حلقة أو فيلم الأول، وبعدين دوس قياس", "alert"); return; }
       closeModal();
       proofStart(item, episode);
     },
     "proof-copy": async () => {
       const txt = $("#proof-text")?.textContent || "";
-      try { await navigator.clipboard.writeText(txt); toast("Copied", "check"); }
-      catch { toast("Copy failed: select the block and copy it", "alert"); }
+      try { await navigator.clipboard.writeText(txt); toast("اتنسخ", "check"); }
+      catch { toast("النسخ فشل: حدد البلوك وانسخه بنفسك", "alert"); }
     },
     // v1.6.9: avatar opens the menu (Profile + the sections that
     // left the pill); Profile itself is the first menu item.
