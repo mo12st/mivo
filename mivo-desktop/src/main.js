@@ -14814,8 +14814,17 @@ function playCandidate(idx, extra = {}) {
   if (!playCtx.session)
     playCtx.session = newPlaySession(playCtx.item, playCtx.episode);
   if (playCtx.session) {
-    const claim = playCtx.session.claim(c, { force: !!extra.manual });
+    // A probe-gate re-entry (probePassed) is the SAME candidate continuing
+    // the attempt it already started, not a second attempt at it: without
+    // the force the session answered "duplicate", the candidate was
+    // skipped, and the play ended in a terminal failure 68ms after an
+    // inconclusive probe, with nothing in the log to say why.
+    const claim = playCtx.session.claim(c,
+      { force: !!extra.manual || !!extra.probePassed });
     if (!claim.ok) {
+      phaseLog(`play-claim-refused reason=${claim.reason || "?"}`
+        + ` provider=${c?.source || c?.label || "?"} index=${idx}`
+        + ` host=${hostOfUrl(c?.url)} probePassed=${!!extra.probePassed}`);
       if (claim.reason === "duplicate"
           || claim.reason === "duplicate-provider-failure")
         return playCandidate(idx + 1, extra); // same stream/combo
