@@ -211,3 +211,27 @@ test("interleaving stays inside the winning audio tier", () => {
   assert.deepEqual(ids(out).slice(0, 2).sort(), ["orig1", "orig2"]);
   assert.equal(out[2].audio, "en");
 });
+
+test("a provider with more streams wins a near-tie, never a quality step", () => {
+  // v1.8.148: his 16:28 log had Miruro answering eight streams and
+  // AniWatch one, and the play went to AniWatch. Breadth is failover
+  // room and breaks ties; it does not beat quality.
+  const out = make().rankCandidates([
+    { id: "solo", q: 720, source: "AniWatch" },
+    { id: "wide1", q: 720, source: "Miruro" },
+    { id: "wide2", q: 720, source: "Miruro" },
+    { id: "wide3", q: 720, source: "Miruro" },
+  ], "", null, "");
+  assert.deepEqual(ids(out).slice(0, 1), ["wide1"]);
+  // and a real quality step still wins over any breadth
+  const out2 = make().rankCandidates([
+    { id: "solo", q: 1080, source: "AniWatch" },
+    { id: "wide1", q: 480, source: "Miruro" },
+    { id: "wide2", q: 480, source: "Miruro" },
+    { id: "wide3", q: 480, source: "Miruro" },
+    { id: "wide4", q: 480, source: "Miruro" },
+    { id: "wide5", q: 480, source: "Miruro" },
+    { id: "wide6", q: 480, source: "Miruro" },
+  ], "", null, "");
+  assert.equal(ids(out2)[0], "solo");
+});

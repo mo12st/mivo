@@ -12072,6 +12072,19 @@ function paintPlayPrep() {
 function markCandidateFailed(cand, category) {
   if (!cand || !category) return;
   cand.failureCategory = category;
+  // Every rejection is named, with the host it was pointed at, how many
+  // streams its provider had in hand, and when it happened. A rejection
+  // with no reason is its own defect, and a provider with eight streams
+  // losing to one with a single stream cannot be explained without this.
+  try {
+    const prov = providerKeyOf(cand);
+    const streams = (playCtx?.candidates || [])
+      .filter((c) => providerKeyOf(c) === prov).length;
+    phaseLog(`cand-reject host=${hostOfUrl(cand.rawUrl || cand.url)}`
+      + ` provider=${prov || "?"} reason=${category}`
+      + ` streams=${playCtx ? streams : "-"}`
+      + ` idx=${playCtx?.idx ?? "-"} at=${Date.now()}`);
+  } catch { /* diagnostics never throw */ }
   // Expired/token-dead is a host-family verdict, not a per-URL one:
   // his Miruro log burned six attempts on 32 same-family URLs.
   // Stamp every sibling from the same provider+host so failover

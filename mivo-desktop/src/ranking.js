@@ -154,6 +154,18 @@
       list = deps.visible(list).filter((c) =>
         !(c.failureCategory && deps.isNonTransientFailure
           && deps.isNonTransientFailure(c.failureCategory)));
+      // v1.8.148: how many streams a provider actually has in hand.
+      // His 16:28 log: Miruro answered eight streams and AniWatch one,
+      // and the play went to AniWatch. Breadth is failover room, so it
+      // breaks near-ties only: it can never outrank a quality step, a
+      // clean picture, or a recorded verdict.
+      const breadth = new Map();
+      for (const c of list) {
+        const k = String(c.source || c.label || "").toLowerCase().trim();
+        breadth.set(k, (breadth.get(k) || 0) + 1);
+      }
+      const breadthOf = (c) =>
+        breadth.get(String(c.source || c.label || "").toLowerCase().trim()) || 1;
       const kindRank = (c) => c.native ? 0 : 1;
       // Fast seek: segmented HLS and range-served mp4 scrub instantly.
       const seekRank = (c) => (c.hls || /\.m3u8/i.test(c.rawUrl || c.url)) ? 3
@@ -180,7 +192,8 @@
         // sink below playable ones instead of burning attempt #1
         // with unsupported-format; still tried if nothing else.
         - (deps.formatPenalty ? deps.formatPenalty(c.rawUrl || c.url) : 0)
-        - (c.order ?? 99) * 2;
+        - (c.order ?? 99) * 2
+        + Math.min(60, 15 * (breadthOf(c) - 1));
       // Audio tier (v1.8.44): the ORIGINAL track ranks above any dub, and
       // that is the whole audio policy. His rule: a dub is only ever
       // chosen in the player, so a dub language in settings must not
