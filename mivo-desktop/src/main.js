@@ -15312,7 +15312,10 @@ function closePlayer(keepFs = false, opts = {}) {
   }
 }
 async function openPlayer(item, opts = {}) {
+  phaseLog(`open-player enter id=${item?.id || "?"} streamUrl=${opts.streamUrl ? "yes" : "no"}`
+    + ` hls=${opts.hls ? "yes" : "no"} gen=${autoPlayGen}`);
   if (item?.id !== "__test__" && !allowedContent(item)) {
+    phaseLog(`open-player return reason=content-gate id=${item?.id || "?"}`);
     blockedContentToast(); return;
   }
   // Trailers (and OP/ED) play in their own window, never
@@ -15346,8 +15349,14 @@ async function openPlayer(item, opts = {}) {
   let full = item;
   if (!opts.streamUrl && !item.trailer_youtube_id && invoke && item.id !== "__test__") {
     try { full = { ...item, ...(await catalogDetails( { id: item.id, mediaType: item.media_type })) }; } catch { /* keep */ }
-    if (gen !== autoPlayGen) return; // closed/superseded while loading
-    if (!allowedContent(full)) { blockedContentToast(); return; }
+    if (gen !== autoPlayGen) {
+      phaseLog(`open-player return reason=superseded gen=${gen} now=${autoPlayGen}`);
+      return; // closed/superseded while loading
+    }
+    if (!allowedContent(full)) {
+      phaseLog(`open-player return reason=content-gate-after-details id=${item?.id || "?"}`);
+      blockedContentToast(); return;
+    }
   }
   if (opts.episode) full = { ...full, episode_label: opts.episode.label };
   // Episode opening behaviour applies to episodes and movies alike
@@ -15379,6 +15388,7 @@ async function openPlayer(item, opts = {}) {
       streamUrl: direct.url, hls: direct.hls });
   }
   if (opts.streamUrl) {
+    phaseLog(`open-player render host=${hostOfUrl(opts.streamUrl)}`);
     playerFailState = null;
     // Player UI first: HLS engine loads in parallel inside
     // renderVideoPlayer instead of blocking the shell on a cold
@@ -15386,6 +15396,7 @@ async function openPlayer(item, opts = {}) {
     return renderVideoPlayer(full, opts.streamUrl, opts);
   }
   if (settings.streamUrl && item.id === "__test__") return renderVideoPlayer(full, settings.streamUrl);
+  phaseLog(`open-player return reason=no-stream-url id=${item?.id || "?"}`);
   const el = $("#player");
   el.className = "pl show ready " + modeClass();
   el.innerHTML = `<div class="top"><button class="pib" data-a="pclose" aria-label="${t("back")}"><span class="flip">${ic("chevL")}</span></button>
