@@ -14408,6 +14408,29 @@ function playCandidate(idx, extra = {}) {
     phaseLog(`play-start candidates=${playCtx.candidates?.length || 0}`
       + ` first=${c0?.source || c0?.label || "?"} kind=${c0?.kind || "?"}`
       + ` hls=${c0?.hls ? "yes" : "no"}`);
+    // The order itself (v1.8.148): his 16:28 log had a provider with
+    // eight streams and a play that never reached it, and nothing in
+    // any log said whether it was in the list, where, or why not.
+    // One line answers all three.
+    const orderList = playCtx.candidates || [];
+    const slug = (v) => String(v || "?").trim().toLowerCase()
+      .replace(/\s+/g, "-").slice(0, 24);
+    phaseLog(`play-order count=${orderList.length} `
+      + orderList.slice(0, 8).map((c, i) => `${i}:${slug(c?.source || c?.label)}`
+        + `@${hostOfUrl(c?.rawUrl || c?.url)}`
+        + `${c?.hls ? "-hls" : "-direct"}`
+        + `${c?.validationState === "prepared" ? "-prepared" : ""}`
+        + `${c?.failureCategory ? "-fail:" + slug(c.failureCategory) : ""}`).join(" "));
+    try {
+      const run = playCtx.sourceRun;
+      const found = run?.status ? [...run.status.values()] : [];
+      const listed = new Set(orderList.map((c) => slug(c?.source || c?.label)));
+      const dropped = found.filter((e) => e.state === "found"
+        && !listed.has(slug(e.name)))
+        .map((e) => `${slug(e.name)}:${e.count ?? "?"}`);
+      if (dropped.length)
+        phaseLog(`play-dropped providers=${dropped.join(",")}`);
+    } catch { /* diagnostics never throw */ }
   }
   if (playCtx && !allowedContent(playCtx.item)) {
     blockedContentToast(); closePlayer(); return;
