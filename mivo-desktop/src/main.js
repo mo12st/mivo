@@ -17065,8 +17065,14 @@ function renderVideoPlayer(item, url, opts = {}) {
       // the HLS track rows own every language incl. the original.
       .filter((k) => settings.showServerDubs || !hlsMulti
         || (k !== "original" && !hlsLangs.has(lang2(k))));
+    // R6/R2 evidence: this line used to read "hlsTracks" while counting
+    // hls.audioTracks, so a stream with muxed audio logged hlsTracks=0 and
+    // read as "no tracks at all". Audio renditions and in-stream subtitle
+    // renditions are different things and are named as such now.
     if (typeof hls !== "undefined" && hls?.audioTracks)
-      phaseLog(`audio-panel hlsTracks=${hls.audioTracks.length} serverKinds=${found.size}`);
+      phaseLog(`audio-panel audioTracks=${hls.audioTracks.length}`
+        + ` hlsSubTracks=${hls?.subtitleTracks?.length || 0}`
+        + ` serverKinds=${found.size}`);
     const tracks = hlsMulti
       ? hls.audioTracks.map((tr, i) => `<button class="asopt ${hls.audioTrack === i ? "on" : ""}" data-atrack="${i}">
           <span>${esc(tr.name || tr.lang || ("Audio " + (i + 1)))}</span><small>HLS</small>
@@ -17153,6 +17159,21 @@ function renderVideoPlayer(item, url, opts = {}) {
     const options = subOptionsNow();
     const groups = RULES?.subtitleGroups
       ? RULES.subtitleGroups(options) : [];
+    // Rule 2 evidence, per language source: what the candidate streams
+    // declared, what the HLS manifest declared, what the online probe
+    // found, and what the panel is about to expose. Without this the log
+    // could not tell "no subtitles exist" from "subtitles exist and were
+    // not listed", which is the difference rule 2 is about.
+    try {
+      const declaredStream = streamSubTracks().length;
+      const declaredHls = (typeof hls !== "undefined"
+        && hls?.subtitleTracks) ? hls.subtitleTracks.length : 0;
+      const declaredOnline = Object.values(subProbe.hits || {})
+        .reduce((n, a) => n + (Array.isArray(a) ? a.length : 0), 0);
+      phaseLog(`subs-declared stream=${declaredStream} hls=${declaredHls}`
+        + ` online=${declaredOnline} options=${options.length}`
+        + ` groups=${groups.length} probe=${subProbe.state || "-"}`);
+    } catch { /* logging never breaks the panel */ }
     const cur = loadedSubLang || "off";
     const optBtn = (o) => {
       const on = o.key === loadedSubKey
@@ -17198,6 +17219,21 @@ function renderVideoPlayer(item, url, opts = {}) {
         const o = subOptionsNow().find((x) => x.key === b.dataset.subkey);
         if (o) chooseSubOption(o);
       });
+    // Rule 2 evidence: what the panel really renders (a folded language
+    // still counts its tracks, they are one click away) and whether any
+    // two rows claim the same language and label.
+    try {
+      const seen = new Set();
+      let dupes = 0;
+      for (const o of options) {
+        const k = `${o.lang}|${o.label || o.lang}`;
+        if (seen.has(k)) dupes++;
+        seen.add(k);
+      }
+      phaseLog(`subs-exposed rows=${box.querySelectorAll("[data-subkey]").length}`
+        + ` options=${options.length} languages=${groups.length}`
+        + ` duplicates=${dupes} current=${cur}`);
+    } catch { /* logging never breaks the panel */ }
     const scur = $("#p-sub-cur");
     if (scur) scur.textContent = cur === "off" ? t("subOff") : langShort(cur);
     const styleBox = $("#p-substyle");

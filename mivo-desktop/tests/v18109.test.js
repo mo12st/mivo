@@ -97,7 +97,11 @@ test("poster upgrade applies to cards, episodes empty is honest", () => {
   assert.match(m, /const upgrade = upgradeUrl \|\| \(priority && ORCH\?\.artUpgradeUrl/);
   assert.match(m, /if \(!eps\.length\) return `<p class="src-note">/);
   assert.match(m, /st\.watched === 0 \? ""/);
-  assert.match(m, /audio-panel hlsTracks=/);
+  // v1.8.146: the panel line counts AUDIO renditions and used to be named
+  // hlsTracks, which read as "no tracks at all" for a stream with muxed
+  // audio. It names what it counts now, and carries the subtitle count.
+  assert.match(m, /audio-panel audioTracks=/);
+  assert.match(m, /hlsSubTracks=/);
 });
 
 test("anime fast lane is proven sources only, manifest fails fast", () => {
