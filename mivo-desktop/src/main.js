@@ -14995,6 +14995,25 @@ function playCandidate(idx, extra = {}) {
         }
         if (verdict.state === "validated")
           gateCand.validationState = "prepared";
+        // v1.8.151: an inconclusive probe used to be enough to commit.
+        // With one candidate that is a dead stream and "Opening…" on
+        // screen for as long as the app is left open (his Violet
+        // Evergarden run: candidates=1, probe-verdict inconclusive,
+        // probePassed=true, then nothing for two minutes). If there is
+        // no other candidate to fall back to, refuse the commit and
+        // fail honestly, so the player says so and offers the retry.
+        if (verdict.state !== "validated") {
+          const others = (ctx.candidates || [])
+            .filter((c, i) => i !== idx && !providerRejected(c)).length;
+          if (others === 0) {
+            phaseLog(`probe-inconclusive-refused provider=`
+              + `${gateCand.source || gateCand.label || "?"} idx=${idx}`
+              + ` candidates=${(ctx.candidates || []).length}`);
+            failNext({ candidates: ctx.candidates, candIdx: idx },
+              "probe-inconclusive");
+            return;
+          }
+        }
         playCandidate(idx, { ...extra, probePassed: true });
       });
     return;
@@ -15109,10 +15128,16 @@ function failNext(opts, reason = "unknown") {
         category,
         message: typeof reason === "object" ? reason?.message : reason })
     : { origin: "unknown", code: category };
-  phaseLog(`fail-attrib origin=${attrib.origin} code=${attrib.code}`
-    + ` category=${category} provider=${failedCand?.source || failedCand?.label || "?"}`
-    + ` host=${hostOfUrl(failedCand?.url)}`
-    + ` candidates=${ctx?.candidates?.length ?? "-"} idx=${opts?.candIdx ?? "-"}`);
+  // Logging must never break the chain: a ReferenceError here killed
+  // failNext before it could advance, so one dead candidate ended the
+  // play with "Opening..." on screen and nothing in the log but the
+  // throw (his Violet Evergarden run, 21:32:58).
+  try {
+    phaseLog(`fail-attrib origin=${attrib.origin} code=${attrib.code}`
+      + ` category=${category} provider=${failedCand?.source || failedCand?.label || "?"}`
+      + ` host=${hostOfUrl(failedCand?.url)}`
+      + ` candidates=${playCtx?.candidates?.length ?? "-"} idx=${opts?.candIdx ?? "-"}`);
+  } catch { /* the failure path never dies of its own logging */ }
   if (playCtx?.lastFailedAttempt) {
     playCtx.lastFailedAttempt.origin = attrib.origin;
     playCtx.lastFailedAttempt.code = attrib.code;
