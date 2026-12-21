@@ -1,19 +1,20 @@
 # Play proof on the Windows runner: does a real series and a real film
 # actually play in the built app?
 #
-# Why UI Automation and coordinates rather than the DevTools protocol:
-# a debug port cannot exist here. wry always sets the WebView2
+# Why UI Automation and keys rather than the DevTools protocol: a debug
+# port cannot exist here. wry always sets the WebView2
 # AdditionalBrowserArguments option, which overrides
 # WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS, and WebView2 Runtime 150+
 # ignores a debug port supplied by command line or environment on an
 # elevated host (wry#1805, webdriverio/desktop-mobile#542). So the app is
-# driven the way a person drives it: click, type, Enter, arrows.
+# driven the way a person drives it: Ctrl+K, type the title, Enter,
+# arrows, Enter, click.
 #
 # What makes this evidence rather than a screenshot: the app writes its
 # own diag-play / extract-fail / proxy lines to %APPDATA%\Mivo\crash.log.
-# This script waits on those lines for the verdict, keeps the whole log
-# beside the frames, and reports the failure code when a title does not
-# play. Nothing is drawn or faked.
+# This script waits on those lines for the verdict, keeps the log from the
+# press onward beside the frames, and reports the failure code when a
+# title does not play. Nothing is drawn or faked.
 
 $ErrorActionPreference = "Continue"
 Add-Type -AssemblyName System.Windows.Forms, System.Drawing
@@ -63,8 +64,8 @@ function ClickAt($x, $y, $what) {
   return $true
 }
 
-# The app's own log, from a byte offset, so a verdict can be attributed to
-# the press that is being measured and not to an earlier stage.
+# The app's own log, from a byte offset, so a verdict is attributed to the
+# press being measured and not to an earlier stage.
 function LogFrom($offset) {
   if (-not (Test-Path $script:crash)) { return "" }
   try {
@@ -76,13 +77,9 @@ function LogFrom($offset) {
     return $text
   } catch { return "" }
 }
-function LogSize() {
+function LogSize {
   if (-not (Test-Path $script:crash)) { return 0 }
   try { return (Get-Item $script:crash).Length } catch { return 0 }
-}
-function LogAll() {
-  if (-not (Test-Path $script:crash)) { return "" }
-  try { return (Get-Content $script:crash -Raw) } catch { return "" }
 }
 
 # A fresh profile every run: onboarding state lives in the webview profile,
@@ -114,69 +111,77 @@ if ($script:hwnd -eq [IntPtr]::Zero) { Log "FAIL no main window after 60s"; exit
 Start-Sleep -Seconds 14
 Shot "01-boot"
 
-# Continue as guest (the welcome screen's button, coordinates from the
-# existing screenshot script on this exact window size).
+# Continue as guest (the welcome button, coordinates from the existing
+# screenshot script on this exact window size).
 [void](ClickAt 662 618 "guest")
 Start-Sleep -Seconds 3
 Shot "02-home"
 
-# ---- one target: search, open, play, hold 60s ----
 function PlayTarget($label, $title, $isSeries) {
   Log "=== target $label title=$title series=$isSeries"
-  # The search box lives in the top bar; clicking it focuses the input.
-  [void](ClickAt 640 36 "search-box")
+  # Ctrl+K is the app's own shortcut: it focuses and selects the search
+  # input, so no coordinate guess is involved in getting the title typed.
+  [System.Windows.Forms.SendKeys]::SendWait("^k")
   Start-Sleep -Milliseconds 700
   [System.Windows.Forms.SendKeys]::SendWait("^a")
   [System.Windows.Forms.SendKeys]::SendWait($title)
-  Start-Sleep -Milliseconds 800
+  Start-Sleep -Milliseconds 900
   [System.Windows.Forms.SendKeys]::SendWait("{ENTER}")
   Log "typed $title"
-  Start-Sleep -Seconds 9
+  Start-Sleep -Seconds 10
   Shot "$label-03-results"
 
-  # First result card: arrow keys move focus between cards, Enter opens.
+  # First result: arrows move focus between cards, Enter activates the
+  # focused one (the app's own keyboard layer does the click).
   [System.Windows.Forms.SendKeys]::SendWait("{DOWN}")
-  Start-Sleep -Milliseconds 500
+  Start-Sleep -Milliseconds 600
   [System.Windows.Forms.SendKeys]::SendWait("{ENTER}")
-  Start-Sleep -Seconds 6
+  Start-Sleep -Seconds 7
   Shot "$label-04-detail"
 
-  if ($isSeries) {
-    # The episode list: click episode 2's row. Coordinates are read off
-    # the detail layout at 1024x720; the screenshot after the click says
-    # whether it landed.
-    [void](ClickAt 300 560 "$label-episode-row")
-    Start-Sleep -Seconds 3
-    Shot "$label-05-episode-clicked"
-  } else {
-    [void](ClickAt 150 430 "$label-watch")
-    Start-Sleep -Seconds 3
-    Shot "$label-05-watch-clicked"
-  }
-
   $before = LogSize
-  $deadline = (Get-Date).AddSeconds(80)
   $verdict = $null
-  while ((Get-Date) -lt $deadline) {
-    Start-Sleep -Seconds 2
-    $tail = LogFrom $before
-    if ($tail -match "diag-play[^\n]*result=first-frame") { $verdict = "first-frame"; break }
-    if ($tail -match "diag-play[^\n]*result=fail") { $verdict = "fail"; break }
+  $attempts = @(
+    @{ name = "click" },
+    @{ name = "keys-down" },
+    @{ name = "keys-tab" }
+  )
+  foreach ($a in $attempts) {
+    if ($a.name -eq "click") {
+      if ($isSeries) { [void](ClickAt 300 560 "$label-episode-row") }
+      else { [void](ClickAt 150 430 "$label-watch") }
+    } elseif ($a.name -eq "keys-down") {
+      [System.Windows.Forms.SendKeys]::SendWait("{DOWN}")
+      Start-Sleep -Milliseconds 500
+      [System.Windows.Forms.SendKeys]::SendWait("{ENTER}")
+    } else {
+      [System.Windows.Forms.SendKeys]::SendWait("{TAB}")
+      Start-Sleep -Milliseconds 400
+      [System.Windows.Forms.SendKeys]::SendWait("{TAB}")
+      Start-Sleep -Milliseconds 400
+      [System.Windows.Forms.SendKeys]::SendWait("{ENTER}")
+    }
+    Log "attempt $label/$($a.name)"
+    $deadline = (Get-Date).AddSeconds(18)
+    while ((Get-Date) -lt $deadline) {
+      Start-Sleep -Seconds 2
+      $tail = LogFrom $before
+      if ($tail -match "diag-play[^\n]*result=first-frame") { $verdict = "first-frame"; break }
+      if ($tail -match "diag-play[^\n]*result=fail") { $verdict = "fail"; break }
+    }
+    Shot "$label-05-$($a.name)"
+    if ($verdict) { break }
   }
-  Shot "$label-06-verdict"
   $tail = LogFrom $before
   $tail | Out-File -Encoding utf8 "$out/$label.applog.txt"
   if ($verdict -eq "first-frame") {
-    Log "RESULT $label PLAYING"
     $ttff = ([regex]::Match($tail, "clickToFrameMs=(\d+)")).Groups[1].Value
-    Log "RESULT $label ttffMs=$ttff"
+    Log "RESULT $label PLAYING ttffMs=$ttff"
     Start-Sleep -Seconds 60
     Shot "$label-07-at-60s"
     $later = LogFrom $before
     $later | Out-File -Encoding utf8 "$out/$label.applog-after60.txt"
-    if ($later -match "rebuffer") {
-      Log "RESULT $label rebuffer-lines=$(([regex]::Matches($later, 'rebuffer')).Count)"
-    } else { Log "RESULT $label rebuffer-lines=0" }
+    Log "RESULT $label rebuffer-lines=$(([regex]::Matches($later, 'rebuffer')).Count)"
   } else {
     $code = ([regex]::Match($tail, "code=([a-z-]+)")).Groups[1].Value
     $reason = ([regex]::Match($tail, "reason=([^\s]+)")).Groups[1].Value
@@ -185,7 +190,6 @@ function PlayTarget($label, $title, $isSeries) {
 }
 
 PlayTarget "series" "Solo Leveling" $true
-# Back to home before the next target.
 [System.Windows.Forms.SendKeys]::SendWait("{ESC}")
 Start-Sleep -Seconds 2
 PlayTarget "film" "Your Name" $false
@@ -193,7 +197,6 @@ PlayTarget "film" "Your Name" $false
 Start-Sleep -Seconds 2
 PlayTarget "negative" "Dune Part Two" $false
 
-# The whole app log, verbatim, beside the frames.
 if (Test-Path $script:crash) {
   Copy-Item $script:crash "$out/app-crash.log" -Force
   Log "copied app log"
