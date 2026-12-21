@@ -65,6 +65,11 @@ const bootTimeout = (promise, ms, label) => Promise.race([promise,
 // are parsed once and cached (see store()).
 const appLog = (level, msg, fields) => { try { invoke?.("app_log", { level, message: ORCH?.formatLogLine ? ORCH.formatLogLine(msg, fields) : String(msg || "empty-event") }); } catch { /* best-effort */ } };
 const phaseLog = (msg, fields) => appLog("phase", msg, fields);
+// Host only, never the signed URL: every player line names where it was
+// pointing without putting a token in the log.
+const hostOfUrl = (u) => {
+  try { return new URL(String(u)).host || "-"; } catch { return "-"; }
+};
 const phase = (name, fn) => {
   const t0 = performance.now();
   try { return fn(); }
@@ -14381,11 +14386,22 @@ function playManualCandidate(item, episode, candidate, extra = {}) {
   return true;
 }
 function playCandidate(idx, extra = {}) {
+  // Entry evidence: a play that stops before the player leaves no other
+  // trace, and that is how a candidate in hand produced no frame and no
+  // error line.
+  if (idx === 0 && playCtx) {
+    const c0 = playCtx.candidates?.[0];
+    logEvent(`play-start candidates=${playCtx.candidates?.length || 0}`
+      + ` first=${c0?.source || c0?.label || "?"} kind=${c0?.kind || "?"}`
+      + ` hls=${c0?.hls ? "yes" : "no"}`);
+  }
   if (playCtx && !allowedContent(playCtx.item)) {
     blockedContentToast(); closePlayer(); return;
   }
   if (!playCtx || idx >= playCtx.candidates.length) {
     firstFrameGateUntil = 0; // discovery is the priority again
+    if (playCtx) logEvent(`play-exhausted candidates=${playCtx.candidates.length}`
+      + ` retriedFresh=${!!playCtx.retriedFresh}`);
     // Every candidate failed — often expired signed URLs from the
     // persistent cache. One automatic fresh hunt before giving up.
     if (playCtx && invoke && !playCtx.retriedFresh
@@ -16603,12 +16619,23 @@ function renderVideoPlayer(item, url, opts = {}) {
   else if (isHls) {
     // Cold engine: shell is already up; attach the moment the
     // local script lands, fail over honestly if it never does.
+    logEvent(`player-attach wait=hls-engine hls=${!!window.Hls} host=${hostOfUrl(url)}`);
     ensureHls().then((ok) => {
       if (!document.body.contains(video)) return;
       if (ok && window.Hls?.isSupported()) attachHls();
-      else if (!failOnce("hls-engine-unavailable")) setState("error");
-    }).catch(() => { if (!failOnce("hls-engine-load-failed")) setState("error"); });
+      else if (!failOnce("hls-engine-unavailable")) {
+        // This used to fail with no line at all: a play that never
+        // reached the engine read exactly like a play that reached it
+        // and died.
+        logEvent(`player-attach fail reason=hls-engine-unavailable hls=${!!window.Hls} host=${hostOfUrl(url)}`);
+        setState("error");
+      }
+    }).catch((err) => {
+      logEvent(`player-attach fail reason=hls-engine-load-failed err=${String(err).slice(0, 80)}`);
+      if (!failOnce("hls-engine-load-failed")) setState("error");
+    });
   } else {
+    logEvent(`player-attach direct host=${hostOfUrl(url)}`);
     video.src = url;
     if (!opts.paused) video.play().catch(() => {});
   }
