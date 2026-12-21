@@ -6592,6 +6592,12 @@ fn manifest_reject_category(bytes: &[u8]) -> Option<&'static str> {
     Some(classify_proxy_body(bytes).unwrap_or("unsupported-manifest"))
 }
 fn proxy_reject_category(bytes: &[u8], content_type: &str) -> Option<&'static str> {
+    // Real media magic wins over a lying JSON/HTML Content-Type.
+    let media_magic = (bytes.len() >= 12 && &bytes[4..8] == b"ftyp")
+        || bytes.starts_with(&[0x1A, 0x45, 0xDF, 0xA3])
+        || bytes.starts_with(b"OggS") || bytes.starts_with(b"#EXTM3U")
+        || bytes.first() == Some(&0x47) || bytes.starts_with(b"ID3");
+    if media_magic { return classify_proxy_body(bytes); }
     classify_proxy_body(bytes).or_else(|| {
         let ct = content_type.to_ascii_lowercase();
         if ct.contains("application/json") || ct.contains("text/html") {
