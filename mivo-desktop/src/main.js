@@ -11285,6 +11285,10 @@ function adoptCandidateList(list) {
   }
   playCtx.candidates = list;
   playCtx.idx = ni;
+  // A fresh list is in hand: the short stale-entry playlist timeout
+  // exists only to get past dead URLs fast, and it must not follow
+  // the fresh winner into its attempt.
+  playCtx.staleEntry = false;
   return list;
 }
 function publishDubs(item, episode, dubs) {
@@ -14092,6 +14096,13 @@ async function autoPlayInner(item, episode = null, opts = {}) {
       { at: persisted.at });
     timing.source = persisted.state === "stale"
       ? "persisted-stale" : "persisted-fresh";
+    // A stale entry's signed URLs are usually dead, and every dead one
+    // cost a full manifest timeout plus failover before the fresh hunt
+    // took over: his log showed 39.9s with 33.3s of it inside
+    // playerInit->manifestParsed. The flag below shortens the playlist
+    // timeout for this attempt only (see the Hls config), so a dead
+    // URL is known in under two seconds and the fresh winner plays.
+    const staleEntry = persisted.state === "stale";
     timing.cacheState = persisted.state;
     // v1.8.85 (D13): no run to ask, so the stages stay unmarked rather
     // than being stamped at the press (a persisted cache was discovered in
@@ -14099,9 +14110,11 @@ async function autoPlayInner(item, episode = null, opts = {}) {
     if (timing) timing.prefetchLeadMs = null;
     recordPlaybackMetric("cache-hit");
     session?.transition("preparing");
-    playCtx = { item, episode, mode, token, timing, session,
+    playCtx = { item, episode, mode, token, timing, session, staleEntry,
       candidates: rankCandidates(persisted.candidates, rememberedSource(item, episode), { item, episode }),
       idx: 0, sourceRun: run };
+    if (staleEntry)
+      phaseLog(`stale-entry key=${workKey(item, episode)} ageMs=${Date.now() - (persisted.at || 0)} candidates=${persisted.candidates.length}`);
     playCandidate(0, { ...opts, mode, internal: !!opts.internal });
     if (invoke && persisted.refresh)
       collectCandidates(item, episode, { background: true, playToken: token }).catch(() => {});
@@ -16474,7 +16487,13 @@ function renderVideoPlayer(item, url, opts = {}) {
       // (a 5MB first fragment) and too low on a fast one (visible
       // softness for nothing).
       abrEwmaDefaultEstimate: startSeed,
-      manifestLoadingTimeOut: 3500, levelLoadingTimeOut: 3500,
+      // A stale-entry attempt (see staleEntry above) gets a shorter
+      // playlist timeout: a playlist is a few KB, so one that has not
+      // arrived in 1.8s is not going to make a fast frame, and waiting
+      // the full 3.5s per dead candidate is what turned a stale entry
+      // into 33 seconds inside the manifest stage.
+      manifestLoadingTimeOut: playCtx?.staleEntry ? 1800 : 3500,
+      levelLoadingTimeOut: playCtx?.staleEntry ? 1800 : 3500,
       // v1.8.45: the fragment timeout is derived from the level's own
       // bitrate against the measured bandwidth (ORCH.hlsFragmentTimeoutMs)
       // instead of a flat 4.5s, which was shorter than a single
