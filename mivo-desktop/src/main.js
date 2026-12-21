@@ -65,6 +65,11 @@ const bootTimeout = (promise, ms, label) => Promise.race([promise,
 // are parsed once and cached (see store()).
 const appLog = (level, msg, fields) => { try { invoke?.("app_log", { level, message: ORCH?.formatLogLine ? ORCH.formatLogLine(msg, fields) : String(msg || "empty-event") }); } catch { /* best-effort */ } };
 const phaseLog = (msg, fields) => appLog("phase", msg, fields);
+// Host only, never the signed URL: every player line names where it was
+// pointing without putting a token in the log.
+const hostOfUrl = (u) => {
+  try { return new URL(String(u)).host || "-"; } catch { return "-"; }
+};
 const phase = (name, fn) => {
   const t0 = performance.now();
   try { return fn(); }
@@ -10677,9 +10682,12 @@ function proofFinish() {
   });
   const text = block?.text || "MIVO PLAYER PROOF\nresult: MISSING (the proof module did not load)";
   logEvent(`proof-block pass=${block?.passed ?? "?"} fail=${block?.failed ?? "?"} missing=${block?.missing ?? "?"}`);
-  phaseLog(text.split("\n").join(" | ").slice(0, 900));
+  // One log line per block line. A single joined line was truncated by the
+  // log formatter, which is how the first proof run kept line 1 of 6 and
+  // lost the rest.
+  for (const line of text.split("\n")) if (line.trim()) phaseLog(`proof ${line}`);
   modal(`<div class="proof"><h3>قياس الست قواعد</h3>
-    <pre id="proof-text" style="white-space:pre-wrap;font-size:12px;line-height:1.5;max-height:52vh;overflow:auto">${esc(text)}</pre>
+    <pre id="proof-text" style="white-space:pre-wrap;word-break:break-word;overflow-x:hidden;font-size:11px;line-height:1.55;max-height:52vh;overflow-y:auto">${esc(text)}</pre>
     <div class="pl-fail-acts">
       <button class="btn p" data-a="proof-copy">Copy</button>
       <button class="btn s" data-a="close">Close</button></div></div>`, true);
@@ -13849,6 +13857,7 @@ async function autoPlay(item, episode = null, opts = {}) {
   try { return await autoPlayInner(item, episode, opts); }
   catch (err) {
     errorDiagnostic("autoPlay", err);
+    phaseLog(`autoplay-threw err=${String(err?.message || err).slice(0, 160)}`);
     if (!paintPlayerFail(item, episode))
       toast(t("actionFail") || "Something went wrong", "alert");
   }
@@ -14378,11 +14387,22 @@ function playManualCandidate(item, episode, candidate, extra = {}) {
   return true;
 }
 function playCandidate(idx, extra = {}) {
+  // Entry evidence: a play that stops before the player leaves no other
+  // trace, and that is how a candidate in hand produced no frame and no
+  // error line.
+  if (idx === 0 && playCtx) {
+    const c0 = playCtx.candidates?.[0];
+    phaseLog(`play-start candidates=${playCtx.candidates?.length || 0}`
+      + ` first=${c0?.source || c0?.label || "?"} kind=${c0?.kind || "?"}`
+      + ` hls=${c0?.hls ? "yes" : "no"}`);
+  }
   if (playCtx && !allowedContent(playCtx.item)) {
     blockedContentToast(); closePlayer(); return;
   }
   if (!playCtx || idx >= playCtx.candidates.length) {
     firstFrameGateUntil = 0; // discovery is the priority again
+    if (playCtx) phaseLog(`play-exhausted candidates=${playCtx.candidates.length}`
+      + ` retriedFresh=${!!playCtx.retriedFresh}`);
     // Every candidate failed — often expired signed URLs from the
     // persistent cache. One automatic fresh hunt before giving up.
     if (playCtx && invoke && !playCtx.retriedFresh
@@ -14521,8 +14541,13 @@ function playCandidate(idx, extra = {}) {
   }
   // Hard rule: only direct streams ever play, in Mivo's player.
   if (!isPlayable(playCtx.candidates[idx])
-      || !visibleCandidates([playCtx.candidates[idx]]).length)
+      || !visibleCandidates([playCtx.candidates[idx]]).length) {
+    const c0 = playCtx.candidates[idx];
+    phaseLog(`play-skip reason=not-playable-or-hidden index=${idx}`
+      + ` kind=${c0?.kind || "?"} host=${hostOfUrl(c0?.url)}`
+      + ` trailer=${c0 && ORCH?.trailerEvidence ? !!ORCH.trailerEvidence(c0) : "?"}`);
     return playCandidate(idx + 1, extra);
+  }
   // v1.8.51: a candidate a previous stage already stamped with a
   // definitive failure never reaches the player. His log played a
   // 494-second stranger for a 96-minute film: prep had already said
@@ -14716,9 +14741,17 @@ function playCandidate(idx, extra = {}) {
       .catch(() => null)
       .then((probe) => {
         if (playCtx !== ctx
-            || !playSessionCurrent(ctx.token)) return; // closed/moved on
+            || !playSessionCurrent(ctx.token)) { // closed/moved on
+          phaseLog(`probe-dropped reason=session-moved ctxSame=${playCtx === ctx}`
+            + ` tokenCurrent=${playSessionCurrent(ctx.token)}`);
+          return;
+        }
         const verdict = ORCH.probeVerdict(probe, gateCand,
           expectedRuntimeFor(ctx.item, ctx.episode));
+        phaseLog(`probe-verdict provider=${gateCand.source || gateCand.label || "?"}`
+          + ` state=${verdict.state || "?"} category=${verdict.category || "-"}`
+          + ` host=${hostOfUrl(gateCand.rawUrl || gateCand.url)}`
+          + ` ms=${probeMs}`);
         if (verdict.state === "invalid") {
           markCandidateFailed(gateCand, verdict.category);
           markProviderRejected(ctx.item, ctx.episode, gateCand, verdict.category);
@@ -14750,7 +14783,7 @@ function playCandidate(idx, extra = {}) {
               + ` provider=${ctx.lastResortOffer.provKey}`
               + ` category=${verdict.category} via=probe-gate`);
           }
-          logEvent(`probe-reject provider=${gateCand.source || gateCand.label || "?"}`
+          phaseLog(`probe-reject provider=${gateCand.source || gateCand.label || "?"}`
             + ` category=${verdict.category} attempt-spent=0`
             + (verdict.durationDetail
               ? ` side=${verdict.durationDetail.side}`
@@ -14767,6 +14800,8 @@ function playCandidate(idx, extra = {}) {
       });
     return;
   }
+  phaseLog(`play-enter index=${idx} probePassed=${!!extra.probePassed}`
+    + ` host=${hostOfUrl(playCtx.candidates[idx]?.url)}`);
   const switching = $("#p-video") && playCtx.idx !== idx && !extra.noSeamless;
   const sw = switching ? { ...captureSwitchState(), ...extra } : extra;
   playCtx.idx = idx;
@@ -14785,8 +14820,17 @@ function playCandidate(idx, extra = {}) {
   if (!playCtx.session)
     playCtx.session = newPlaySession(playCtx.item, playCtx.episode);
   if (playCtx.session) {
-    const claim = playCtx.session.claim(c, { force: !!extra.manual });
+    // A probe-gate re-entry (probePassed) is the SAME candidate continuing
+    // the attempt it already started, not a second attempt at it: without
+    // the force the session answered "duplicate", the candidate was
+    // skipped, and the play ended in a terminal failure 68ms after an
+    // inconclusive probe, with nothing in the log to say why.
+    const claim = playCtx.session.claim(c,
+      { force: !!extra.manual || !!extra.probePassed });
     if (!claim.ok) {
+      phaseLog(`play-claim-refused reason=${claim.reason || "?"}`
+        + ` provider=${c?.source || c?.label || "?"} index=${idx}`
+        + ` host=${hostOfUrl(c?.url)} probePassed=${!!extra.probePassed}`);
       if (claim.reason === "duplicate"
           || claim.reason === "duplicate-provider-failure")
         return playCandidate(idx + 1, extra); // same stream/combo
@@ -15268,7 +15312,10 @@ function closePlayer(keepFs = false, opts = {}) {
   }
 }
 async function openPlayer(item, opts = {}) {
+  phaseLog(`open-player enter id=${item?.id || "?"} streamUrl=${opts.streamUrl ? "yes" : "no"}`
+    + ` hls=${opts.hls ? "yes" : "no"} gen=${autoPlayGen}`);
   if (item?.id !== "__test__" && !allowedContent(item)) {
+    phaseLog(`open-player return reason=content-gate id=${item?.id || "?"}`);
     blockedContentToast(); return;
   }
   // Trailers (and OP/ED) play in their own window, never
@@ -15302,8 +15349,14 @@ async function openPlayer(item, opts = {}) {
   let full = item;
   if (!opts.streamUrl && !item.trailer_youtube_id && invoke && item.id !== "__test__") {
     try { full = { ...item, ...(await catalogDetails( { id: item.id, mediaType: item.media_type })) }; } catch { /* keep */ }
-    if (gen !== autoPlayGen) return; // closed/superseded while loading
-    if (!allowedContent(full)) { blockedContentToast(); return; }
+    if (gen !== autoPlayGen) {
+      phaseLog(`open-player return reason=superseded gen=${gen} now=${autoPlayGen}`);
+      return; // closed/superseded while loading
+    }
+    if (!allowedContent(full)) {
+      phaseLog(`open-player return reason=content-gate-after-details id=${item?.id || "?"}`);
+      blockedContentToast(); return;
+    }
   }
   if (opts.episode) full = { ...full, episode_label: opts.episode.label };
   // Episode opening behaviour applies to episodes and movies alike
@@ -15335,6 +15388,7 @@ async function openPlayer(item, opts = {}) {
       streamUrl: direct.url, hls: direct.hls });
   }
   if (opts.streamUrl) {
+    phaseLog(`open-player render host=${hostOfUrl(opts.streamUrl)}`);
     playerFailState = null;
     // Player UI first: HLS engine loads in parallel inside
     // renderVideoPlayer instead of blocking the shell on a cold
@@ -15342,6 +15396,7 @@ async function openPlayer(item, opts = {}) {
     return renderVideoPlayer(full, opts.streamUrl, opts);
   }
   if (settings.streamUrl && item.id === "__test__") return renderVideoPlayer(full, settings.streamUrl);
+  phaseLog(`open-player return reason=no-stream-url id=${item?.id || "?"}`);
   const el = $("#player");
   el.className = "pl show ready " + modeClass();
   el.innerHTML = `<div class="top"><button class="pib" data-a="pclose" aria-label="${t("back")}"><span class="flip">${ic("chevL")}</span></button>
@@ -16184,6 +16239,8 @@ function renderVideoPlayer(item, url, opts = {}) {
   const isHls = !!opts.hls || /\.m3u8(\?|$)/i.test(url)
     || (() => { try { return /\.m3u8/i.test(decodeURIComponent(url)); } catch { return false; } })();
   const attachHls = () => {
+    phaseLog(`hls-attach host=${hostOfUrl(url)} hls=${!!window.Hls}`
+      + ` present=${document.body.contains(video)} already=${!!hls}`);
     if (hls || !document.body.contains(video)) return;
     const knownBw = rememberedBandwidth({ log: true });
     // v1.8.68: the remembered value is a measurement, so it seeds at a
@@ -16450,6 +16507,12 @@ function renderVideoPlayer(item, url, opts = {}) {
     });
     const hlsRecovery = { network: 0, media: 0 };
     hls.on(window.Hls.Events.ERROR, (_e, data) => {
+      phaseLog(`hls-error type=${data?.type || "?"} details=${data?.details || "?"}`
+        + ` fatal=${!!data?.fatal}`
+        + ` status=${data?.response?.code ?? "-"}`
+        + ` net=${data?.error?.code ?? data?.reason ?? "-"}`
+        + ` msg=${String(data?.error?.message || data?.response?.text || "-").replace(/\s+/g, " ").slice(0, 90)}`
+        + ` url=${hostOfUrl(data?.frag?.url || data?.url || data?.response?.url || "")}`);
       if (!data?.fatal || !document.body.contains(video)) return;
       const decision = ORCH?.decideHlsRecovery
         ? ORCH.decideHlsRecovery(data, hlsRecovery)
@@ -16600,12 +16663,23 @@ function renderVideoPlayer(item, url, opts = {}) {
   else if (isHls) {
     // Cold engine: shell is already up; attach the moment the
     // local script lands, fail over honestly if it never does.
+    phaseLog(`player-attach wait=hls-engine hls=${!!window.Hls} host=${hostOfUrl(url)}`);
     ensureHls().then((ok) => {
       if (!document.body.contains(video)) return;
       if (ok && window.Hls?.isSupported()) attachHls();
-      else if (!failOnce("hls-engine-unavailable")) setState("error");
-    }).catch(() => { if (!failOnce("hls-engine-load-failed")) setState("error"); });
+      else if (!failOnce("hls-engine-unavailable")) {
+        // This used to fail with no line at all: a play that never
+        // reached the engine read exactly like a play that reached it
+        // and died.
+        phaseLog(`player-attach fail reason=hls-engine-unavailable hls=${!!window.Hls} host=${hostOfUrl(url)}`);
+        setState("error");
+      }
+    }).catch((err) => {
+      phaseLog(`player-attach fail reason=hls-engine-load-failed err=${String(err).slice(0, 80)}`);
+      if (!failOnce("hls-engine-load-failed")) setState("error");
+    });
   } else {
+    phaseLog(`player-attach direct host=${hostOfUrl(url)}`);
     video.src = url;
     if (!opts.paused) video.play().catch(() => {});
   }

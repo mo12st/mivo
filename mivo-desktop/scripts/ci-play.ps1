@@ -92,7 +92,7 @@ foreach ($t in $targets) {
   }
   if ($script:hwnd -ne [IntPtr]::Zero) { Shot "$($t.label)-frame" }
   if (Test-Path $script:crash) {
-    Get-Content $script:crash -Tail 400 | Out-File -Encoding utf8 "$out/$($t.label).applog.txt"
+    Get-Content $script:crash -Tail 1500 | Out-File -Encoding utf8 "$out/$($t.label).applog.txt"
   }
   if ($block) {
     Log "RESULT $($t.label) BLOCK $block"

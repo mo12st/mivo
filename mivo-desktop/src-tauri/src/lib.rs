@@ -6720,6 +6720,13 @@ async fn proxy_fetch_h(
         .to_lowercase();
     let looks_playlist = stream_path.contains(".m3u8")
         || content_type.contains("mpegurl");
+    // A playlist the CDN refuses is the whole cause of a failed play,
+    // and until now only the engine knew the status (one bare
+    // manifestLoadError). Say it here, where the request is.
+    if looks_playlist && status >= 400 {
+        log_line("proxy", &format!("proxy-status host={} status={status} content-type={}",
+            host_of(stream), if content_type.is_empty() { "-" } else { content_type.as_str() }));
+    }
     let mut headers = vec![
         ("Access-Control-Allow-Origin".to_string(), "*".to_string()),
         // Segments are immutable: let WebView2 cache them so seeking
@@ -8488,10 +8495,41 @@ pub fn run() {
             tauri::async_runtime::spawn(async move {
                 let (status, headers, body) = if !local_id.is_empty() {
                     downloads::serve_local(&local_id, &local_file, range)
-                } else { match proxy_fetch_h(&stream, &referer, range,
-                    &stream_headers, session_id.as_deref()).await {
+                } else {
+                    // Every proxied request is named on entry: without
+                    // this line a refused request and a request that
+                    // never arrived looked identical from the player
+                    // side (both are one hls.js networkError).
+                    let proxy_host = host_of(&stream);
+                    let ranged = range.is_some();
+                    // Whether a referer and a session jar travelled with
+                    // the request decides which fix applies when a CDN
+                    // answers 403 for a playlist it signed itself: no
+                    // cookie jar and an IP-bound url look identical from
+                    // the player side.
+                    log_line("proxy", &format!(
+                        "proxy-in host={proxy_host} range={} referer={} sid={}",
+                        if ranged { "yes" } else { "no" },
+                        if referer.is_empty() { "no" } else { "yes" },
+                        if session_id.is_some() { "yes" } else { "no" }));
+                    match proxy_fetch_h(&stream, &referer, range,
+                        &stream_headers, session_id.as_deref()).await {
                     Ok(x) => x,
-                    Err(e) => (502, vec![("Content-Type".to_string(), "text/plain".to_string())], e.into_bytes()),
+                    Err(e) => {
+                        // The failure text carries the signed URL;
+                        // collapse it to the host before logging.
+                        let msg: String = e.replace(stream.as_str(), proxy_host.as_str())
+                            .chars().take(140).collect();
+                        log_line("proxy", &format!("proxy-fail host={proxy_host} err={msg}"));
+                        // A 502 without CORS headers reaches a media
+                        // element but not hls.js's XHR: the engine then
+                        // reports an opaque networkError and the real
+                        // cause is lost.
+                        (502, vec![
+                            ("Content-Type".to_string(), "text/plain".to_string()),
+                            ("Access-Control-Allow-Origin".to_string(), "*".to_string()),
+                        ], e.into_bytes())
+                    }
                 } };
                 let mut builder = tauri::http::Response::builder().status(status);
                 for (k, v) in headers {

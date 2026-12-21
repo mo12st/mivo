@@ -27,6 +27,12 @@
 
   // Each rule returns { id, name, pass, detail }. pass is true, false, or
   // null for "cannot be measured in this run" (which prints MISSING).
+  // A rule that needs a picture cannot pass on a run that never produced
+  // one: without this, a play that never starts shows "backdrop PASS"
+  // because the still was up the whole time, which is the opposite of
+  // what the rule means.
+  const played = (m) => m && m.ttffMs != null;
+
   function cleanPicture(m) {
     const h20 = m.hardsub20, h60 = m.hardsub60;
     const aspectErr = m.aspect && num(m.aspect.actual) && num(m.aspect.meta)
@@ -49,6 +55,7 @@
     if (pass != null && aspectErr != null && aspectErr > 0.5) pass = false;
     if (pass != null && crop != null && crop > 2) pass = false;
     if (pass != null && aspectErr == null) pass = null; // half the rule unmeasured
+    if (!played(m)) { pass = null; parts.unshift("مفيش أول فريم في التشغيل ده"); }
     return { id: 1, name: "الصورة نظيفة", pass, detail: parts.join(" ") };
   }
 
@@ -92,6 +99,7 @@
     if (ttff != null) {
       pass = ttff <= target && (m.rebuffers30s === 0);
     }
+    if (!played(m)) { pass = null; parts.unshift("مفيش أول فريم في التشغيل ده"); }
     return { id: 3, name: "السرعة", pass, detail: parts.join(" ") };
   }
 
@@ -107,6 +115,7 @@
       pass = l.maxVisible <= 1 && l.afterFirstFrame === 0;
       if (pass && num(l.shiftPx) != null) pass = l.shiftPx <= 4;
     }
+    if (!played(m)) { pass = null; parts.unshift("مفيش أول فريم في التشغيل ده"); }
     return { id: 4, name: "تحميل واحد هادي", pass, detail: parts.join(" ") };
   }
 
@@ -119,6 +128,7 @@
     ];
     let pass = null;
     if (num(b.minOpacity) != null) pass = b.minOpacity > 0.05;
+    if (!played(m)) { pass = null; parts.unshift("مفيش أول فريم في التشغيل ده"); }
     return { id: 5, name: "الخلفية مربوطة بالمشغل", pass, detail: parts.join(" ") };
   }
 
