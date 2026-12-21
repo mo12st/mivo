@@ -2641,7 +2641,11 @@ const bannerArt = (i) => {
   const img = (src, cls, fb) => `<img class="deferred-art ${cls}${artKnown.has(src) ? " ok" : ""}" loading="eager" decoding="async" fetchpriority="high" data-priority="1" alt="" src="${esc(src)}" data-fallbacks="${esc(JSON.stringify(fb))}">`;
   if (artKnown.has(big))
     return `<div class="art banner-art">${ph}${img(big, "banner-big", rest)}</div>`;
-  return `<div class="art banner-art">${ph}${img(small, "banner-small", [])}${img(big, "banner-big", rest)}</div>`;
+  // One request, the good one: the small backdrop is kept only as the
+  // fallback if the medium fails, so the page does not pull 30KB and
+  // 1MB for the same picture (measured: small 21-30KB, medium
+  // 963KB-1.01MB on two titles).
+  return `<div class="art banner-art">${ph}${img(big, "banner-big", [small, ...rest])}</div>`;
 }
 function startBannerBig(fromEl) {
   if (liteMode()) return; // no backdrop repaint in lite

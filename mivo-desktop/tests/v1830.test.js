@@ -4,6 +4,13 @@
 // one Play action, dangling meta separators, Egyptian poster
 // 404s, settings centring, Wrapped nav state, heading font.
 const test = require("node:test");
+// Slice one declaration out of main.js so the test can run it.
+const extract = (from, to) => {
+  const i = main.indexOf(from);
+  const j = main.indexOf(to, i);
+  if (i < 0 || j < 0) throw new Error(`could not extract ${from}`);
+  return main.slice(i, j);
+};
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
@@ -34,16 +41,26 @@ test("heading font is actually loaded, not just named in CSS", () => {
 });
 
 test("the details banner asks for the good resolution first", () => {
-  // v1.8.155, his order: the banner is the image he looks at while he
-  // reads the page, so the medium/large backdrop is requested eagerly
-  // at high priority, in parallel with the small one. It is no longer
-  // deferred to idle - that path stays for grids.
-  assert.ok(!main.includes('data-src="${esc(big)}"'),
-    "the big backdrop is not deferred behind data-src");
-  assert.ok(/fetchpriority="\$\{cls === "banner-big" \? "low"/.test(main) === false,
-    "the big backdrop is not requested at low priority");
-  assert.ok(main.includes('img(big, "banner-big", rest)'),
-    "the big backdrop is rendered eagerly beside the small one");
+  // Behaviour, not source text: render the banner and read what it
+  // asks the browser for. The visible banner requests the good
+  // resolution, eagerly and at high priority, and the small one is
+  // only a fallback - one picture, one request.
+  const bannerArt = new Function("phGrad", "artCandidates", "esc",
+    "artKnown", "art", "ORCH", "liteMode", "idleMain",
+    extract("const bannerArt = (i) => {", "// The work's own logo")
+    + "; return { bannerArt };")(
+    () => ["#111", "#222"],
+    () => ["https://images.metahub.space/background/small/tt1/img",
+      "https://images.metahub.space/background/medium/tt1/img"],
+    (x) => x, new Set(), () => '<div class="art"></div>', {},
+    () => false, () => { throw new Error("the banner must not wait for idle"); });
+  const html = bannerArt.bannerArt({ title: "Film", id: "tt1" });
+  const srcs = [...html.matchAll(/\ssrc="([^"]+)"/g)].map((m) => m[1]);
+  assert.deepEqual(srcs, ["https://images.metahub.space/background/medium/tt1/img"],
+    "exactly one image request, and it is the good one");
+  assert.ok(/fetchpriority="high"/.test(html), "requested at high priority");
+  assert.ok(/background\/small\/tt1\/img/.test(html),
+    "the small one survives only as the fallback");
 });
 
 test("card meta has no dangling separator without a year", () => {
