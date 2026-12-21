@@ -5712,6 +5712,7 @@
     const has = new Map(seasons.map((sv) => [sv, new Set(
       numbered.filter((e) => +e.season === sv).map((e) => +e.episode))]));
     let moved = 0;
+    const tally = new Map(); // `${rule}:${season}` -> count
     // 1) adjacency: an episode that sits next to a known number in
     // exactly one season belongs to that season.
     for (let pass = 0; pass < 8 && loose.length; pass++) {
@@ -5722,6 +5723,8 @@
           || has.get(sv).has(n + 1));
         if (fits.length === 1) {
           e.season = fits[0]; has.get(fits[0]).add(n); moved++;
+          const k = `adjacency:${fits[0]}`;
+          tally.set(k, (tally.get(k) || 0) + 1);
         } else still.push(e);
       }
       if (still.length === loose.length) break;
@@ -5735,7 +5738,11 @@
       const target = Number(opts.currentSeason) >= 1 && counts.has(+opts.currentSeason)
         ? +opts.currentSeason
         : [...counts.entries()].sort((a, b) => a[1] - b[1])[0][0];
-      for (const e of loose) { e.season = target; moved++; }
+      for (const e of loose) {
+        e.season = target; moved++;
+        const k = `shortest-season:${target}`;
+        tally.set(k, (tally.get(k) || 0) + 1);
+      }
       loose = [];
     }
     // Placement can collide with a row that already carried a season
@@ -5758,6 +5765,13 @@
         || (+a.episode || 0) - (+b.episode || 0)),
       moved,
       remaining: loose.length,
+      // What was inferred and from what: an inferred season is a guess
+      // by design, and this line is how a wrong one is seen in the log
+      // instead of being reported back as a bad screen.
+      log: [...tally.entries()].sort().map(([k, n]) => {
+        const [rule, season] = k.split(":");
+        return `${rule}=${n}->${season}`;
+      }).join(" "),
     };
   }
   // The unknown bucket must never hold most of the episodes: when it

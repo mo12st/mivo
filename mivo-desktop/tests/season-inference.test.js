@@ -25,6 +25,8 @@ test("unnumbered episodes are placed in the season that can hold them", () => {
   assert.equal(bySeason.get(2), 12);
   assert.equal(r.remaining, 0);
   assert.equal(r.moved, 16);
+  // Every placement says what it inferred and from what.
+  assert.match(r.log, /adjacency=\d+->3|shortest-season=\d+->3/);
   // The panel's own count, which is what he read on screen.
   assert.equal(r.episodes.filter((e) => e.season === 3).length, 16);
 });

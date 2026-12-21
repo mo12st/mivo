@@ -246,7 +246,7 @@ async function catalogDetails({ id, mediaType }) {
         const r = ORCH.assignUnnumberedSeasons(item.episodes);
         if (r.moved || r.remaining) {
           item.episodes = r.episodes;
-          phaseLog(`ep-season-inferred moved=${r.moved} remaining=${r.remaining}`);
+          phaseLog(`ep-season-inferred moved=${r.moved} remaining=${r.remaining} ${r.log || ""}`);
         }
         const bulk = ORCH.unassignedBulkLine?.(item);
         if (bulk) phaseLog(bulk);
@@ -262,7 +262,7 @@ async function catalogDetails({ id, mediaType }) {
     const r = ORCH.assignUnnumberedSeasons(item.episodes);
     if (r.moved || r.remaining) {
       item.episodes = r.episodes;
-      phaseLog(`ep-season-inferred moved=${r.moved} remaining=${r.remaining}`);
+      phaseLog(`ep-season-inferred moved=${r.moved} remaining=${r.remaining} ${r.log || ""}`);
     }
     const bulk = ORCH.unassignedBulkLine?.(item);
     if (bulk) phaseLog(bulk);
