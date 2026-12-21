@@ -13857,6 +13857,7 @@ async function autoPlay(item, episode = null, opts = {}) {
   try { return await autoPlayInner(item, episode, opts); }
   catch (err) {
     errorDiagnostic("autoPlay", err);
+    phaseLog(`autoplay-threw err=${String(err?.message || err).slice(0, 160)}`);
     if (!paintPlayerFail(item, episode))
       toast(t("actionFail") || "Something went wrong", "alert");
   }
@@ -14391,7 +14392,7 @@ function playCandidate(idx, extra = {}) {
   // error line.
   if (idx === 0 && playCtx) {
     const c0 = playCtx.candidates?.[0];
-    logEvent(`play-start candidates=${playCtx.candidates?.length || 0}`
+    phaseLog(`play-start candidates=${playCtx.candidates?.length || 0}`
       + ` first=${c0?.source || c0?.label || "?"} kind=${c0?.kind || "?"}`
       + ` hls=${c0?.hls ? "yes" : "no"}`);
   }
@@ -14400,7 +14401,7 @@ function playCandidate(idx, extra = {}) {
   }
   if (!playCtx || idx >= playCtx.candidates.length) {
     firstFrameGateUntil = 0; // discovery is the priority again
-    if (playCtx) logEvent(`play-exhausted candidates=${playCtx.candidates.length}`
+    if (playCtx) phaseLog(`play-exhausted candidates=${playCtx.candidates.length}`
       + ` retriedFresh=${!!playCtx.retriedFresh}`);
     // Every candidate failed — often expired signed URLs from the
     // persistent cache. One automatic fresh hunt before giving up.
@@ -16619,7 +16620,7 @@ function renderVideoPlayer(item, url, opts = {}) {
   else if (isHls) {
     // Cold engine: shell is already up; attach the moment the
     // local script lands, fail over honestly if it never does.
-    logEvent(`player-attach wait=hls-engine hls=${!!window.Hls} host=${hostOfUrl(url)}`);
+    phaseLog(`player-attach wait=hls-engine hls=${!!window.Hls} host=${hostOfUrl(url)}`);
     ensureHls().then((ok) => {
       if (!document.body.contains(video)) return;
       if (ok && window.Hls?.isSupported()) attachHls();
@@ -16627,15 +16628,15 @@ function renderVideoPlayer(item, url, opts = {}) {
         // This used to fail with no line at all: a play that never
         // reached the engine read exactly like a play that reached it
         // and died.
-        logEvent(`player-attach fail reason=hls-engine-unavailable hls=${!!window.Hls} host=${hostOfUrl(url)}`);
+        phaseLog(`player-attach fail reason=hls-engine-unavailable hls=${!!window.Hls} host=${hostOfUrl(url)}`);
         setState("error");
       }
     }).catch((err) => {
-      logEvent(`player-attach fail reason=hls-engine-load-failed err=${String(err).slice(0, 80)}`);
+      phaseLog(`player-attach fail reason=hls-engine-load-failed err=${String(err).slice(0, 80)}`);
       if (!failOnce("hls-engine-load-failed")) setState("error");
     });
   } else {
-    logEvent(`player-attach direct host=${hostOfUrl(url)}`);
+    phaseLog(`player-attach direct host=${hostOfUrl(url)}`);
     video.src = url;
     if (!opts.paused) video.play().catch(() => {});
   }
