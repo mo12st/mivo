@@ -57,6 +57,11 @@ test("invisible overlays never eat clicks; visible state unchanged", () => {
   ]) assert.ok(css.includes(s), s);
 });
 
-test("version is 1.8.144", () => {
-  assert.equal(JSON.parse(read("package.json")).version, "1.8.144");
+test("package, Tauri, and Cargo versions match", () => {
+  const version = JSON.parse(read("package.json")).version;
+  assert.match(version, /^\d+\.\d+\.\d+$/);
+  assert.equal(JSON.parse(read("src-tauri/tauri.conf.json")).version, version);
+  const cargo = read("src-tauri/Cargo.toml");
+  const cargoVersion = cargo.match(/^\[package\][\s\S]*?^version\s*=\s*"([^"]+)"/m)?.[1];
+  assert.equal(cargoVersion, version);
 });
