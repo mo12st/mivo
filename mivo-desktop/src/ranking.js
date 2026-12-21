@@ -352,6 +352,18 @@
       : { fails: (prev.fails || 0) + 1, demoted: (prev.fails || 0) + 1 >= CORE_HARD_FAIL_LIMIT };
     return { ...(state || {}), [key]: next };
   }
+  // The breaker is a latch: a demoted core is never asked again, so it
+  // never produces an outcome, so it is never un-demoted. His 16:28 log
+  // is the shape - Miruro extracting eight streams all session while
+  // never being in the plan. Every user-initiated play revives the
+  // demoted cores once; one answer of any kind clears the record.
+  function reviveCores(state) {
+    const out = {};
+    for (const [k, rec] of Object.entries(state || {})) {
+      out[k] = rec && rec.demoted ? { fails: rec.fails || 0, demoted: false } : rec;
+    }
+    return out;
+  }
   function coreBreakerOpen(state, name) {
     const rec = state && state[coreKey(name)];
     return !!(rec && rec.demoted);
@@ -382,7 +394,7 @@
   return { createRanking, providerGroup, groupRank, BRAND_HINT_PENALTY,
     cleanlinessOf, cleanRank, applyCleanlinessMemory,
     CORE_TIER, CORE_HARD_FAIL_LIMIT, coreTierOf, recordCoreOutcome,
-    coreBreakerOpen, planCoreOrder,
+    coreBreakerOpen, planCoreOrder, reviveCores,
     sustainableQuality, firstFrameBonus,
     ARABIC_PROVIDERS: [...ARABIC_PROVIDERS] };
 });

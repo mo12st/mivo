@@ -63,8 +63,21 @@ const bootTimeout = (promise, ms, label) => Promise.race([promise,
 // phase is now timed into crash.log (level "phase"), heavy phases
 // yield to the main thread between chunks, and localStorage values
 // are parsed once and cached (see store()).
+// The Copy button exported mivoLog (logEvent) only, so every phase line
+// - the ordering decisions, the timings, the core tier - was written to
+// crash.log and never reachable from the one artifact the owner can send.
+// phaseLog now also keeps its own short ring, and Copy prints both
+// merged by time, de-duplicated.
+const mivoPhaseRing = [];
 const appLog = (level, msg, fields) => { try { invoke?.("app_log", { level, message: ORCH?.formatLogLine ? ORCH.formatLogLine(msg, fields) : String(msg || "empty-event") }); } catch { /* best-effort */ } };
-const phaseLog = (msg, fields) => appLog("phase", msg, fields);
+const phaseLog = (msg, fields) => {
+  try {
+    const line = ORCH?.formatLogLine ? ORCH.formatLogLine(msg, fields) : String(msg || "empty-event");
+    mivoPhaseRing.push(`${new Date().toISOString()} ${line.slice(0, 600)}`);
+    if (mivoPhaseRing.length > 300) mivoPhaseRing.splice(0, mivoPhaseRing.length - 300);
+  } catch { /* the ring never blocks a log line */ }
+  appLog("phase", msg, fields);
+};
 // Host only, never the signed URL: every player line names where it was
 // pointing without putting a token in the log.
 const hostOfUrl = (u) => {
@@ -12824,11 +12837,20 @@ async function collectCandidatesInner(item, episode, run, opts = {}) {
       const plan = window.MivoRanking.planCoreOrder(providers, coreBreaker,
         { anime: animeTitle });
       providers = plan.order;
-      if (plan.cores.length || plan.demoted.length)
-        phaseLog(`core tier: ${plan.cores.join(",") || "none"}`
-          + (plan.demoted.length ? ` demoted=${plan.demoted.join(",")}` : ""));
+      if (plan.cores.length || plan.demoted.length) {
+        const tierLine = `core tier: cores=[${plan.cores.join(",") || "none"}]`
+          + ` demoted=[${plan.demoted.join(",") || "none"}] anime=${animeTitle ? 1 : 0}`;
+        phaseLog(tierLine); logEvent(tierLine);
+      }
     }
   } catch { /* the tier is a head on the order, never a failure */ }
+  // The plan itself, on the channel the owner can copy: which providers
+  // were asked, in what order, and how many there were.
+  try {
+    const planLine = `hunt plan n=${providers.length}`
+      + ` order=${providers.map((p) => p.internalName).join(",")}`;
+    phaseLog(planLine); logEvent(planLine);
+  } catch { /* diagnostics never throw */ }
   // Fast lane (v1.5.3 audit): only the five best-fit providers
   // search immediately. The old eight-provider/two-query burst
   // fired 20-35 HTTP requests at t=0 on a slow line and a Core 2
@@ -13044,6 +13066,15 @@ async function collectCandidatesInner(item, episode, run, opts = {}) {
       setStatus(`cur:${prov.internalName}`, prov.name,
         found ? "found" : matched ? "no-links"
           : responded ? "no-results" : "failed", { count: found });
+      // One line per provider, on the copy channel: what it returned and
+      // whether it entered the plan. A provider with streams that never
+      // becomes a candidate now says so, with its reason.
+      try {
+        const decisionReason = found ? "-"
+          : failReason ? String(failReason).replace(/\s+/g, "-") : huntState;
+        logEvent(`candidate name=${prov.internalName} streams=${found}`
+          + ` decision=${found ? "planned" : "dropped"} reason=${decisionReason}`);
+      } catch { /* diagnostics never throw */ }
       // v1.8.53: only a hard fail (no answer at all) counts against a
       // core. A source that answered and had nothing is not broken, so
       // it keeps its slot.
@@ -14093,6 +14124,19 @@ async function autoPlayInner(item, episode = null, opts = {}) {
       note.hidden = false;
     }
   };
+  // A demoted core is a one-way latch: never asked, so never answered,
+  // so never un-demoted. Every user-initiated play gives the demoted
+  // cores one probe back.
+  try {
+    if (window.MivoRanking?.reviveCores && coreBreaker
+        && Object.values(coreBreaker).some((r) => r && r.demoted)) {
+      const revived = Object.entries(coreBreaker)
+        .filter(([, r]) => r && r.demoted).map(([k]) => k);
+      coreBreaker = window.MivoRanking.reviveCores(coreBreaker);
+      const line = `core revive demoted=[${revived.join(",")}] play=user`;
+      phaseLog(line); logEvent(line);
+    }
+  } catch { /* the breaker never blocks a play */ }
   timing?.mark("discoveryStart");
   const hunt = invoke
     ? collectCandidates(item, episode, { onProgress, playToken: token, timing })
@@ -19311,7 +19355,15 @@ if (!settings.accentMigrated) { settings.accent = "crimson"; settings.accentMigr
       } catch { toast(t("exportEvidenceFail"), "alert"); }
     },
     "set-copy-logs": async () => {
-      const text = mivoLog.join("\n") || "(empty)";
+      // Both channels, merged by the ISO timestamp each line starts
+      // with, and de-duplicated because a mirrored line appears in
+      // both. The owner gets one paste that contains the decisions.
+      const seen = new Set();
+      const text = [...mivoLog, ...mivoPhaseRing]
+        .sort((a, b) => String(a).slice(0, 24).localeCompare(String(b).slice(0, 24)))
+        .filter((l) => { const k = String(l).slice(25);
+          if (seen.has(k)) return false; seen.add(k); return true; })
+        .join("\n") || "(empty)";
       try { await navigator.clipboard.writeText(text); toast(t("logsCopied"), "copy"); }
       catch { toast(t("copyFail"), "alert"); }
     },

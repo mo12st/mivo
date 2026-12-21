@@ -235,3 +235,22 @@ test("a provider with more streams wins a near-tie, never a quality step", () =>
   ], "", null, "");
   assert.equal(ids(out2)[0], "solo");
 });
+
+test("a demoted core is re-probed on the next play instead of staying out forever", () => {
+  // The breaker was a one-way latch: never asked, never answered, never
+  // un-demoted. His 16:28 log is that shape - Miruro extracting eight
+  // streams all session while never entering the plan.
+  let s = {};
+  s = R.recordCoreOutcome(s, "Miruro", "hard");
+  s = R.recordCoreOutcome(s, "Miruro", "hard");
+  assert.equal(R.coreBreakerOpen(s, "Miruro"), true);
+  // one user-initiated play revives it, and it is asked again
+  s = R.reviveCores(s);
+  assert.equal(R.coreBreakerOpen(s, "Miruro"), false);
+  const plan = R.planCoreOrder([{ internalName: "Miruro", name: "Miruro" },
+    { internalName: "AniWatch", name: "AniWatch" }], s, { anime: true });
+  assert.equal(plan.order[0].internalName, "Miruro");
+  // and one answer of any kind returns it for good
+  s = R.recordCoreOutcome(s, "Miruro", "soft");
+  assert.deepEqual(s.miruro, { fails: 0, demoted: false });
+});
