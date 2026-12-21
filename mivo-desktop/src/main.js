@@ -17611,10 +17611,18 @@ function renderVideoPlayer(item, url, opts = {}) {
       // alone cannot tell them apart.
       const hlsLangs = (typeof hls !== "undefined" && hls?.subtitleTracks
         ? hls.subtitleTracks : []).map((tr) => tr?.lang || tr?.name || "und").join(",");
+      // Which languages the online probe actually holds: the count
+      // alone cannot tell "Arabic was searched and not found" from
+      // "Arabic was never in the result", and those need different
+      // fixes.
+      const onlineLangs = Object.keys(subProbe.hits || {})
+        .filter((k) => (subProbe.hits[k] || []).length)
+        .sort().join(",");
       phaseLog(`subs-declared stream=${declaredStream} hls=${declaredHls}`
         + ` online=${declaredOnline} options=${options.length}`
         + ` groups=${groups.length} probe=${subProbe.state || "-"}`
-        + ` hlsLangs=${hlsLangs || "-"}`);
+        + ` hlsLangs=${hlsLangs || "-"}`
+        + ` onlineLangs=${onlineLangs || "-"}`);
     } catch { /* logging never breaks the panel */ }
     const cur = loadedSubLang || "off";
     const optBtn = (o) => {
