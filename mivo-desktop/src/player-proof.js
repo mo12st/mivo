@@ -72,14 +72,21 @@
       `duplicates=${s.duplicates ?? "مش مقيس"}`,
       `firstCue=${cue == null ? "مش مقيس" : ms(cue)}`,
     ];
+    // A source nobody measured is not a zero: counting an unmeasured
+    // online probe as "declared 0" is how this rule compared 110 exposed
+    // tracks against nothing and blamed the panel.
+    const measuredDeclared = [s.declaredStream, s.declaredHls, s.declaredOnline]
+      .filter((v) => num(v) != null);
     let pass = null;
-    if (declared && exposed != null && dupes != null) {
-      const declaredTotal = (s.declaredStream || 0) + (s.declaredHls || 0) + (s.declaredOnline || 0);
+    if (measuredDeclared.length && exposed != null && dupes != null) {
+      const declaredTotal = measuredDeclared.reduce((a, v) => a + Number(v), 0);
       // "Declared = exposed exactly" compares what exists with what the
       // panel lists; a folded language still counts as exposed.
       pass = exposed >= declaredTotal ? (dupes === 0) : false;
+      // The rule is about every track being listed. The first cue is a
+      // playback fact and is reported, but it cannot turn a listing
+      // verdict into a missing one on a play that never paints.
       if (pass && cue != null) pass = cue <= 2000;
-      else if (pass) pass = null; // cue layer unmeasured
     }
     return { id: 2, name: "كل الترجمات", pass, detail: parts.join(" ") };
   }
@@ -115,7 +122,9 @@
       pass = l.maxVisible <= 1 && l.afterFirstFrame === 0;
       if (pass && num(l.shiftPx) != null) pass = l.shiftPx <= 4;
     }
-    if (!played(m)) { pass = null; parts.unshift("مفيش أول فريم في التشغيل ده"); }
+    // The loading state is measured, not inferred from a picture: this
+    // rule reads the frame, so a play that never paints still has a
+    // number and a verdict.
     return { id: 4, name: "تحميل واحد هادي", pass, detail: parts.join(" ") };
   }
 
@@ -128,7 +137,10 @@
     ];
     let pass = null;
     if (num(b.minOpacity) != null) pass = b.minOpacity > 0.05;
-    if (!played(m)) { pass = null; parts.unshift("مفيش أول فريم في التشغيل ده"); }
+    // On a play that never painted, the failure screen is the whole
+    // picture: the backdrop must still be visible there, and that is a
+    // measurement, not a missing one.
+    if (!played(m) && b.onFailScreen === false) pass = false;
     return { id: 5, name: "الخلفية مربوطة بالمشغل", pass, detail: parts.join(" ") };
   }
 

@@ -69,7 +69,7 @@ test("the player seeds hls from the measured bandwidth and jumps once", () => {
   // v1.8.83 (D8) supersedes the bare call: a weak-only pool passes a
   // wider divisor and its own floor
   assert.match(main, /ORCH\.startSeedBps\(knownBw,/);
-  assert.match(main, /ORCH\.startBudgetEstimate\(0,/);
+  assert.match(main, /: SEED_FLOOR_BPS;/);
   assert.match(main, /hls\.nextLevel = target;/);
   // Back to auto after the jump, so ABR owns the level again.
   assert.match(main, /if \(climbed\) \{ climbed = false; try \{ hls\.nextLevel = -1;/);

@@ -63,8 +63,21 @@ const bootTimeout = (promise, ms, label) => Promise.race([promise,
 // phase is now timed into crash.log (level "phase"), heavy phases
 // yield to the main thread between chunks, and localStorage values
 // are parsed once and cached (see store()).
+// The Copy button exported mivoLog (logEvent) only, so every phase line
+// - the ordering decisions, the timings, the core tier - was written to
+// crash.log and never reachable from the one artifact the owner can send.
+// phaseLog now also keeps its own short ring, and Copy prints both
+// merged by time, de-duplicated.
+const mivoPhaseRing = [];
 const appLog = (level, msg, fields) => { try { invoke?.("app_log", { level, message: ORCH?.formatLogLine ? ORCH.formatLogLine(msg, fields) : String(msg || "empty-event") }); } catch { /* best-effort */ } };
-const phaseLog = (msg, fields) => appLog("phase", msg, fields);
+const phaseLog = (msg, fields) => {
+  try {
+    const line = ORCH?.formatLogLine ? ORCH.formatLogLine(msg, fields) : String(msg || "empty-event");
+    mivoPhaseRing.push(`${new Date().toISOString()} ${line.slice(0, 600)}`);
+    if (mivoPhaseRing.length > 300) mivoPhaseRing.splice(0, mivoPhaseRing.length - 300);
+  } catch { /* the ring never blocks a log line */ }
+  appLog("phase", msg, fields);
+};
 // Host only, never the signed URL: every player line names where it was
 // pointing without putting a token in the log.
 const hostOfUrl = (u) => {
@@ -10628,7 +10641,13 @@ function proofTick() {
   }
   r.samples++;
   const note = document.querySelector("#find-note");
-  const indicators = (el?.classList.contains("warming") ? 1 : 0)
+  // Count what is actually visible, not which classes exist: the note and
+  // the hairline are one indicator when the note is up (the hairline
+  // steps aside), and two only when both really paint.
+  const hair = document.querySelector("#player .pl-hair");
+  const hairOn = hair
+    ? (parseFloat(getComputedStyle(hair).opacity) || 0) > 0.05 : false;
+  const indicators = (hairOn ? 1 : 0)
     + (note && note.hidden === false ? 1 : 0);
   if (!r.firstFrameAt) r.loadingMax = Math.max(r.loadingMax, indicators);
   else r.afterFrame = Math.max(r.afterFrame, indicators);
@@ -12072,6 +12091,19 @@ function paintPlayPrep() {
 function markCandidateFailed(cand, category) {
   if (!cand || !category) return;
   cand.failureCategory = category;
+  // Every rejection is named, with the host it was pointed at, how many
+  // streams its provider had in hand, and when it happened. A rejection
+  // with no reason is its own defect, and a provider with eight streams
+  // losing to one with a single stream cannot be explained without this.
+  try {
+    const prov = providerKeyOf(cand);
+    const streams = (playCtx?.candidates || [])
+      .filter((c) => providerKeyOf(c) === prov).length;
+    phaseLog(`cand-reject host=${hostOfUrl(cand.rawUrl || cand.url)}`
+      + ` provider=${prov || "?"} reason=${category}`
+      + ` streams=${playCtx ? streams : "-"}`
+      + ` idx=${playCtx?.idx ?? "-"} at=${Date.now()}`);
+  } catch { /* diagnostics never throw */ }
   // Expired/token-dead is a host-family verdict, not a per-URL one:
   // his Miruro log burned six attempts on 32 same-family URLs.
   // Stamp every sibling from the same provider+host so failover
@@ -12811,11 +12843,20 @@ async function collectCandidatesInner(item, episode, run, opts = {}) {
       const plan = window.MivoRanking.planCoreOrder(providers, coreBreaker,
         { anime: animeTitle });
       providers = plan.order;
-      if (plan.cores.length || plan.demoted.length)
-        phaseLog(`core tier: ${plan.cores.join(",") || "none"}`
-          + (plan.demoted.length ? ` demoted=${plan.demoted.join(",")}` : ""));
+      if (plan.cores.length || plan.demoted.length) {
+        const tierLine = `core tier: cores=[${plan.cores.join(",") || "none"}]`
+          + ` demoted=[${plan.demoted.join(",") || "none"}] anime=${animeTitle ? 1 : 0}`;
+        phaseLog(tierLine); logEvent(tierLine);
+      }
     }
   } catch { /* the tier is a head on the order, never a failure */ }
+  // The plan itself, on the channel the owner can copy: which providers
+  // were asked, in what order, and how many there were.
+  try {
+    const planLine = `hunt plan n=${providers.length}`
+      + ` order=${providers.map((p) => p.internalName).join(",")}`;
+    phaseLog(planLine); logEvent(planLine);
+  } catch { /* diagnostics never throw */ }
   // Fast lane (v1.5.3 audit): only the five best-fit providers
   // search immediately. The old eight-provider/two-query burst
   // fired 20-35 HTTP requests at t=0 on a slow line and a Core 2
@@ -13031,6 +13072,15 @@ async function collectCandidatesInner(item, episode, run, opts = {}) {
       setStatus(`cur:${prov.internalName}`, prov.name,
         found ? "found" : matched ? "no-links"
           : responded ? "no-results" : "failed", { count: found });
+      // One line per provider, on the copy channel: what it returned and
+      // whether it entered the plan. A provider with streams that never
+      // becomes a candidate now says so, with its reason.
+      try {
+        const decisionReason = found ? "-"
+          : failReason ? String(failReason).replace(/\s+/g, "-") : huntState;
+        logEvent(`candidate name=${prov.internalName} streams=${found}`
+          + ` decision=${found ? "planned" : "dropped"} reason=${decisionReason}`);
+      } catch { /* diagnostics never throw */ }
       // v1.8.53: only a hard fail (no answer at all) counts against a
       // core. A source that answered and had nothing is not broken, so
       // it keeps its slot.
@@ -14080,6 +14130,19 @@ async function autoPlayInner(item, episode = null, opts = {}) {
       note.hidden = false;
     }
   };
+  // A demoted core is a one-way latch: never asked, so never answered,
+  // so never un-demoted. Every user-initiated play gives the demoted
+  // cores one probe back.
+  try {
+    if (window.MivoRanking?.reviveCores && coreBreaker
+        && Object.values(coreBreaker).some((r) => r && r.demoted)) {
+      const revived = Object.entries(coreBreaker)
+        .filter(([, r]) => r && r.demoted).map(([k]) => k);
+      coreBreaker = window.MivoRanking.reviveCores(coreBreaker);
+      const line = `core revive demoted=[${revived.join(",")}] play=user`;
+      phaseLog(line); logEvent(line);
+    }
+  } catch { /* the breaker never blocks a play */ }
   timing?.mark("discoveryStart");
   const hunt = invoke
     ? collectCandidates(item, episode, { onProgress, playToken: token, timing })
@@ -14395,6 +14458,29 @@ function playCandidate(idx, extra = {}) {
     phaseLog(`play-start candidates=${playCtx.candidates?.length || 0}`
       + ` first=${c0?.source || c0?.label || "?"} kind=${c0?.kind || "?"}`
       + ` hls=${c0?.hls ? "yes" : "no"}`);
+    // The order itself (v1.8.148): his 16:28 log had a provider with
+    // eight streams and a play that never reached it, and nothing in
+    // any log said whether it was in the list, where, or why not.
+    // One line answers all three.
+    const orderList = playCtx.candidates || [];
+    const slug = (v) => String(v || "?").trim().toLowerCase()
+      .replace(/\s+/g, "-").slice(0, 24);
+    phaseLog(`play-order count=${orderList.length} `
+      + orderList.slice(0, 8).map((c, i) => `${i}:${slug(c?.source || c?.label)}`
+        + `@${hostOfUrl(c?.rawUrl || c?.url)}`
+        + `${c?.hls ? "-hls" : "-direct"}`
+        + `${c?.validationState === "prepared" ? "-prepared" : ""}`
+        + `${c?.failureCategory ? "-fail:" + slug(c.failureCategory) : ""}`).join(" "));
+    try {
+      const run = playCtx.sourceRun;
+      const found = run?.status ? [...run.status.values()] : [];
+      const listed = new Set(orderList.map((c) => slug(c?.source || c?.label)));
+      const dropped = found.filter((e) => e.state === "found"
+        && !listed.has(slug(e.name)))
+        .map((e) => `${slug(e.name)}:${e.count ?? "?"}`);
+      if (dropped.length)
+        phaseLog(`play-dropped providers=${dropped.join(",")}`);
+    } catch { /* diagnostics never throw */ }
   }
   if (playCtx && !allowedContent(playCtx.item)) {
     blockedContentToast(); closePlayer(); return;
@@ -14898,6 +14984,26 @@ function failNext(opts, reason = "unknown") {
   // 2517ms, the same attempt emitted playing at 4389ms, and that
   // working stream was thrown away as stale).
   if (playCtx) playCtx.lastFailedAttempt = { id: deadAttemptId, category };
+  // Who owns this failure, printed once, in the file log. A proxy 5xx
+  // reported as a bad format is how an hour of today was spent on the
+  // wrong layer.
+  const attrib = ORCH?.failureAttribution
+    ? ORCH.failureAttribution({
+        url: failedCand?.url,
+        httpStatus: (typeof reason === "object" && reason?.httpStatus)
+          || playCtx?.lastFailStatus || 0,
+        failureHeader: failedCand?.failureHeader,
+        category,
+        message: typeof reason === "object" ? reason?.message : reason })
+    : { origin: "unknown", code: category };
+  phaseLog(`fail-attrib origin=${attrib.origin} code=${attrib.code}`
+    + ` category=${category} provider=${failedCand?.source || failedCand?.label || "?"}`
+    + ` host=${hostOfUrl(failedCand?.url)}`
+    + ` candidates=${playCtx?.candidates?.length ?? "-"} idx=${opts?.candIdx ?? "-"}`);
+  if (playCtx?.lastFailedAttempt) {
+    playCtx.lastFailedAttempt.origin = attrib.origin;
+    playCtx.lastFailedAttempt.code = attrib.code;
+  }
   if (playCtx?.lastResortOffer && failedCand
       && providerKeyOf(failedCand) === playCtx.lastResortOffer.provKey) {
     playCtx.lastResortFailed = playCtx.lastResortOffer.provKey;
@@ -14917,7 +15023,8 @@ function failNext(opts, reason = "unknown") {
   // v1.5.9: every failover leaves one diagnostic line (provider,
   // host only, stage, reason, position) so "Switching to another
   // server" in the log is explainable after the fact.
-  if (ORCH?.sourceAttemptLine) logEvent(ORCH.sourceAttemptLine({
+  if (ORCH?.sourceAttemptLine) {
+    const attemptLine = ORCH.sourceAttemptLine({
     attempt: playCtx?.session?.attempts || 0,
     candidates: playCtx?.candidates?.length || 0,
     idx: opts?.candIdx ?? -1,
@@ -14932,7 +15039,11 @@ function failNext(opts, reason = "unknown") {
       ? Date.now() - playCtx.attemptStartedAt : null,
     extractor: failedCand?.extractor || failedCand?.adapterId,
     firstFrame: !!playCtx?.session?.confirmed,
-    position: $("#p-video")?.currentTime || 0 }));
+    position: $("#p-video")?.currentTime || 0 });
+    // Ring only until now: candidates, host and reason of a failover
+    // never reached crash.log, so a rejection could not be explained.
+    logEvent(attemptLine); phaseLog(attemptLine);
+  }
   recordPlaybackMetric("failover");
   // Unsupported-format is the video element's generic shrug: probe
   // the proxy headers in the background (never delaying failover)
@@ -15222,7 +15333,11 @@ function warmShell(item, episode, mode) {
 // line says it plainly, and two quiet actions are offered. No alert icon,
 // no "all servers failed" alarm, and he is not thrown out of the player.
 function paintPlayerFail(item, episode, reasonKey = "failReasonStream") {
-  diagPlay(`diag-play result=fail ${diagWork(item, episode)}`, { work: item?.id, ep: episode ? `S${episode.season}E${episode.episode}` : "-", reason: "could-not-play" });
+  const la = playCtx?.lastFailedAttempt || {};
+  diagPlay(`diag-play result=fail ${diagWork(item, episode)}`
+    + ` fail_origin=${la.origin || "unknown"} fail_code=${la.code || "-"}`
+    + ` candidates=${playCtx?.candidates?.length ?? "-"}`,
+    { work: item?.id, ep: episode ? `S${episode.season}E${episode.episode}` : "-", reason: "could-not-play" });
   playerFailState = Date.now(); // v1.8.83 (D1): this is not playback
   const el = $("#player");
   if (!el || !el.classList.contains("show")) return false;
@@ -15563,6 +15678,7 @@ function renderVideoPlayer(item, url, opts = {}) {
     clearTimeout(noteTimer);
     const n = $("#find-note");
     if (n) n.hidden = true;
+    el.classList.remove("note-on");
     video.style.opacity = "1";
     el.classList.remove("warming");
     const fz = el.querySelector(".freeze");
@@ -15579,7 +15695,10 @@ function renderVideoPlayer(item, url, opts = {}) {
   let noteTimer = after(8000, () => {
     if (revealed || !document.body.contains(video)) return;
     const n = $("#find-note");
-    if (n && n.hidden) { n.textContent = t("playerStillStarting"); n.hidden = false; }
+    if (n && n.hidden) {
+      n.textContent = t("playerStillStarting"); n.hidden = false;
+      el.classList.add("note-on"); // the note replaces the hairline
+    }
   });
   let loadNoteTimer = noteTimer;
   const setState = (s) => {
@@ -15587,6 +15706,7 @@ function renderVideoPlayer(item, url, opts = {}) {
       clearTimeout(loadNoteTimer);
       const note = $("#find-note");
       if (note) note.hidden = true;
+      el.classList.remove("note-on");
     }
     if (s === "loading") {
       if (!revealed) el.classList.add("warming");
@@ -16256,14 +16376,22 @@ function renderVideoPlayer(item, url, opts = {}) {
     if (!ORCH?.startBudgetEstimate || !ORCH?.startSeedBps)
       phaseLog("boot-assert FAILED orchestrator-missing seed-policy-unavailable");
     const downlink = navigator.connection?.downlink || 0;
-    const startSeed = seeded > 0 ? Math.min(seeded, knownBw || seeded)
-      : (ORCH?.startBudgetEstimate
-          ? ORCH.startBudgetEstimate(0, { downlinkMbps: downlink }) : 500000);
+    // A downlink hint is not a measurement (his 1.8.145 log: seeded
+    // 800kbps from navigator-downlink while bw-read said 0kbps). With
+    // nothing measured the seed is a floor, and it says so.
+    // The floor is the long-standing 500kbps default, not a bigger guess:
+    // seeding above a slow line is what sized a first fragment for a line
+    // twice as fast as the one measured (his 346kbps line, 2026-12-18).
+    const SEED_FLOOR_BPS = 500000;
+    const startSeed = seeded > 0 ? Math.min(seeded, knownBw || seeded) : SEED_FLOOR_BPS;
+    const seedSource = seeded > 0 ? "measured" : "floor";
     // v1.8.72: the seed is logged where it is decided, so a play that
     // opens at the floor says whether it had a measurement or a default.
-    logEvent(`bw-seed bps=${Math.round(startSeed / 1000)}kbps`
-      + ` from=${seeded > 0 ? "measured" : downlink ? "navigator-downlink" : "default-500k"}`
-      + ` measured=${Math.round(knownBw / 1000)}kbps`);
+    phaseLog(`bw-seed bps=${Math.round(startSeed / 1000)}kbps`
+      + ` from=${seedSource} measured=${Math.round(knownBw / 1000)}kbps`);
+    phaseLog(`bw-seed-src seed_kbps=${Math.round(startSeed / 1000)}`
+      + ` seed_source=${seedSource} measured_kbps=${Math.round(knownBw / 1000)}`
+      + ` downlink_mbps=${downlink || 0}`);
     let climbed = false; // one jump to the measured level, then auto
     // PULSE adaptive buffer: measured seed + this session's
     // rebuffers pick the cushion/climb, bounded in pulse.js.
@@ -16535,6 +16663,7 @@ function renderVideoPlayer(item, url, opts = {}) {
         });
         return;
       }
+      if (playCtx) playCtx.lastFailStatus = data.response?.code || 0;
       if (!failOnce({ message: `${data.type || ""} ${data.details || ""}`,
           httpStatus: data.response?.code,
           stage: ORCH?.hlsFailureStage
@@ -19239,7 +19368,15 @@ if (!settings.accentMigrated) { settings.accent = "crimson"; settings.accentMigr
       } catch { toast(t("exportEvidenceFail"), "alert"); }
     },
     "set-copy-logs": async () => {
-      const text = mivoLog.join("\n") || "(empty)";
+      // Both channels, merged by the ISO timestamp each line starts
+      // with, and de-duplicated because a mirrored line appears in
+      // both. The owner gets one paste that contains the decisions.
+      const seen = new Set();
+      const text = [...mivoLog, ...mivoPhaseRing]
+        .sort((a, b) => String(a).slice(0, 24).localeCompare(String(b).slice(0, 24)))
+        .filter((l) => { const k = String(l).slice(25);
+          if (seen.has(k)) return false; seen.add(k); return true; })
+        .join("\n") || "(empty)";
       try { await navigator.clipboard.writeText(text); toast(t("logsCopied"), "copy"); }
       catch { toast(t("copyFail"), "alert"); }
     },

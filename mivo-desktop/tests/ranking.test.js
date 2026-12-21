@@ -211,3 +211,46 @@ test("interleaving stays inside the winning audio tier", () => {
   assert.deepEqual(ids(out).slice(0, 2).sort(), ["orig1", "orig2"]);
   assert.equal(out[2].audio, "en");
 });
+
+test("a provider with more streams wins a near-tie, never a quality step", () => {
+  // v1.8.148: his 16:28 log had Miruro answering eight streams and
+  // AniWatch one, and the play went to AniWatch. Breadth is failover
+  // room and breaks ties; it does not beat quality.
+  const out = make().rankCandidates([
+    { id: "solo", q: 720, source: "AniWatch" },
+    { id: "wide1", q: 720, source: "Miruro" },
+    { id: "wide2", q: 720, source: "Miruro" },
+    { id: "wide3", q: 720, source: "Miruro" },
+  ], "", null, "");
+  assert.deepEqual(ids(out).slice(0, 1), ["wide1"]);
+  // and a real quality step still wins over any breadth
+  const out2 = make().rankCandidates([
+    { id: "solo", q: 1080, source: "AniWatch" },
+    { id: "wide1", q: 480, source: "Miruro" },
+    { id: "wide2", q: 480, source: "Miruro" },
+    { id: "wide3", q: 480, source: "Miruro" },
+    { id: "wide4", q: 480, source: "Miruro" },
+    { id: "wide5", q: 480, source: "Miruro" },
+    { id: "wide6", q: 480, source: "Miruro" },
+  ], "", null, "");
+  assert.equal(ids(out2)[0], "solo");
+});
+
+test("a demoted core is re-probed on the next play instead of staying out forever", () => {
+  // The breaker was a one-way latch: never asked, never answered, never
+  // un-demoted. His 16:28 log is that shape - Miruro extracting eight
+  // streams all session while never entering the plan.
+  let s = {};
+  s = R.recordCoreOutcome(s, "Miruro", "hard");
+  s = R.recordCoreOutcome(s, "Miruro", "hard");
+  assert.equal(R.coreBreakerOpen(s, "Miruro"), true);
+  // one user-initiated play revives it, and it is asked again
+  s = R.reviveCores(s);
+  assert.equal(R.coreBreakerOpen(s, "Miruro"), false);
+  const plan = R.planCoreOrder([{ internalName: "Miruro", name: "Miruro" },
+    { internalName: "AniWatch", name: "AniWatch" }], s, { anime: true });
+  assert.equal(plan.order[0].internalName, "Miruro");
+  // and one answer of any kind returns it for good
+  s = R.recordCoreOutcome(s, "Miruro", "soft");
+  assert.deepEqual(s.miruro, { fails: 0, demoted: false });
+});

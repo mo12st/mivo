@@ -63,6 +63,7 @@ test("invisible overlays never eat clicks; visible state unchanged", () => {
 // the three agree instead of pinning a literal that goes stale the
 // moment someone bumps the version (1.8.145 shipped with this test
 // still asserting 1.8.144, so the prebuild gate was red on main).
+
 test("version agrees across package.json, tauri.conf.json and Cargo.toml", () => {
   const pkg = JSON.parse(read("package.json")).version;
   const conf = JSON.parse(read("src-tauri/tauri.conf.json")).version;

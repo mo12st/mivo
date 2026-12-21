@@ -4457,6 +4457,31 @@
       return "network";
     return "unknown";
   }
+  // Who owns a failed play (v1.8.148). Until now every failure was
+  // reported to the viewer as "could not play", and a 502 from our own
+  // proxy arrived as an unsupported format from the source. The origin
+  // is the first thing a failure line must say: a proxy 5xx is ours, a
+  // 4xx passed through is the CDN's, and only a decoder refusal is the
+  // player's.
+  function failureAttribution(input = {}) {
+    const status = Number(input.httpStatus) || 0;
+    const url = String(input.url || "");
+    const proxied = /mivo-stream\.localhost/i.test(url);
+    const header = String(input.failureHeader || "");
+    const category = String(input.category || "");
+    const message = String(input.message || "").toLowerCase();
+    if (proxied && status >= 500)
+      return { origin: "proxy", code: "proxy-" + status };
+    if (proxied && !status
+        && /timeout|timed out|refused|dns|tls|connection|reset|abort/.test(message))
+      return { origin: "proxy", code: "proxy-transport" };
+    if (header) return { origin: "cdn", code: header };
+    if (proxied && status >= 400) return { origin: "cdn", code: "cdn-" + status };
+    if (category === "unsupported-format" || category === "decode"
+        || category === "unsupported-container" || category === "unsupported-codec")
+      return { origin: "player", code: category };
+    return { origin: "player", code: category || "unknown" };
+  }
   const diagField = (v, max = 48) => String(v ?? "")
     .replace(/[\s|]+/g, "-").replace(/[^\w.:@/-]/g, "").slice(0, max) || "-";
   // Which HLS stage actually died (v1.8.17): manifest vs level
@@ -7530,7 +7555,7 @@
     providerReliability, planServerTiers, serverMemoryDiagnostics,
     arabicTokens, arabicTitleMatches, arabicQueryVariants,
     formatLabel, playerFullscreenPlan,
-    failureReasonCategory, sourceAttemptLine, hlsFailureStage, formatPenalty,
+    failureReasonCategory, failureAttribution, sourceAttemptLine, hlsFailureStage, formatPenalty,
     classifyStreamResponse, validateHlsPlaylist, validateDashManifest,
     sanitizeStreamHeaders, headerContextKey, validSessionId,
     stripCandidateSecrets, sanitizeCandidateForCache, candidateState, mapBounded, isNonTransientFailure, syncConsentGate, currentAnimeSeason, seasonAnimeTitle,

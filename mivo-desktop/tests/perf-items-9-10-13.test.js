@@ -230,8 +230,8 @@ test("13: render wiring skips identical innerHTML and box refills", () => {
   assert.ok(!main.includes("learnSeasonsFor(filterContent([...myList(), ...favs(), ...allItems]), liteMode() ? 6 : 16)\n      .then"));
 });
 
-test("batch stays local: version still 1.8.147", () => {
+test("batch stays local: version still 1.8.148", () => {
   const pkg = JSON.parse(fs.readFileSync(
     path.join(__dirname, "..", "package.json"), "utf8"));
-  assert.equal(pkg.version, "1.8.147");
+  assert.equal(pkg.version, "1.8.148");
 });

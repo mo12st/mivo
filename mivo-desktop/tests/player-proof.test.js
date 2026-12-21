@@ -86,14 +86,21 @@ test("the proof is wired into the app, not only available as a module", () => {
   assert.ok(idx.includes("player-proof.js"), "the module must be loaded by the page");
 });
 
-test("a run with no first frame cannot pass a rule that needs a picture", () => {
+test("only the rules that read pixels need a first frame", () => {
   const b = P.buildBlock({ ...full, ttffMs: null, manifestMs: null, segmentMs: null });
   const lines = b.text.split("\n");
-  for (const id of ["1", "3", "4", "5"]) {
+  // 1 and 3 judge pixels and speed of a picture that never arrived.
+  for (const id of ["1", "3"]) {
     const line = lines.find((l) => l.startsWith(id + " "));
     assert.match(line, /مش مقيس/, `rule ${id} must not pass without a picture`);
     assert.match(line, /مفيش أول فريم/, `rule ${id} must say why`);
   }
-  // Rules 2 and 6 read the panel, not the picture, so they may still pass.
-  assert.ok(b.passed <= 2, b.text);
+  // 4 reads the loading state and 5 the backdrop: both exist on a play
+  // that never paints, so both must produce a real verdict, never a
+  // missing one. Rules 2 and 6 read the panel and already do.
+  for (const id of ["2", "4", "5", "6"]) {
+    const line = lines.find((l) => l.startsWith(id + " "));
+    assert.doesNotMatch(line, /مفيش أول فريم/, `rule ${id} reads the frame, not the picture`);
+    assert.match(line, /(عدّى|فشل)/, `rule ${id} must reach a verdict`);
+  }
 });

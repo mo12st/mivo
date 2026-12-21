@@ -445,6 +445,9 @@ input[type=range]{accent-color:var(--red);width:180px}
 .pl-scrim{position:absolute;inset:0;pointer-events:none;background:radial-gradient(ellipse at 50% 42%,rgba(0,0,0,.10) 0%,rgba(0,0,0,.42) 72%,rgba(0,0,0,.62) 100%)}
 .pl-hair{position:absolute;left:0;right:0;bottom:0;height:2px;background:rgba(255,255,255,.10);overflow:hidden;z-index:5;opacity:0;transition:opacity .3s ease}
 .pl.warming .pl-hair{opacity:1}
+/* One indicator, never two: while the wait has something to say, the
+   hairline steps aside instead of sitting under the line. */
+.pl.note-on .pl-hair{opacity:0}
 /* While the first picture is on its way the frame carries nothing to read:
    no transport bar, no 0:00 / 0:00, no counters. */
 .pl.warming .ctl{opacity:0;pointer-events:none}
