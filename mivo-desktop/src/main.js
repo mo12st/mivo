@@ -11526,6 +11526,40 @@ function drainPrefetchQueue() {
     + ` waitedMs=${waitedMs}`);
   prefetchCandidates(q.item, q.episode, { priority: q.priority });
 }
+// The press should find the stream already warm. The hunt and the probe
+// are already off the press (they run here on Details); the manifest is
+// now cacheable for 15s, and this pulls the head of the winning stream so
+// the player's own first request is answered from the cache instead of
+// from the CDN. It is dropped the moment he leaves the page: the poll
+// stops and an in-flight fetch is aborted.
+let segmentWarm = null;
+function warmFirstSegment(key, item, episode) {
+  if (!invoke || !settings.prefetchSources || !key) return;
+  try { segmentWarm?.ctrl?.abort(); } catch { /* nothing in flight */ }
+  const ctrl = new AbortController();
+  segmentWarm = { key, ctrl };
+  const t0 = Date.now();
+  const tick = setInterval(() => {
+    const same = readinessCtx?.key === key;
+    if (!same || Date.now() - t0 > 12000) {
+      clearInterval(tick);
+      if (!same) { try { ctrl.abort(); } catch { /* gone */ } }
+      return;
+    }
+    const list = candidateCache.get(key)?.candidates || [];
+    const top = list.find((c) => isPlayable(c) && !candidateExpired(c));
+    if (!top) return;
+    clearInterval(tick);
+    fetch(top.url, { headers: { Range: "bytes=0-262143" }, signal: ctrl.signal })
+      .then(async (r) => {
+        try { await r.arrayBuffer(); } catch { /* partial body */ }
+        logEvent(`warm-segment host=${hostOfUrl(top.url)} status=${r.status}`
+          + ` ms=${Date.now() - t0}`);
+      })
+      .catch(() => logEvent(`warm-segment host=${hostOfUrl(top.url)} aborted=1`
+        + ` ms=${Date.now() - t0}`));
+  }, 250);
+}
 function prefetchCandidates(item, episode = null, opts = {}) {
   if (!invoke || !item?.id || !allowedContent(item)
       || !settings.prefetchSources) return;
@@ -12436,6 +12470,7 @@ function startReadiness(item, episode) {
   if (!settings.prefetchSources) return;
   ensureHls().catch(() => {}); // engine ready before Play, not during
   logEvent(`prep-hunt state=${prefetchCandidates(item, episode) || "off"}`);
+  warmFirstSegment(key, item, episode);
   validatePrepared(item, episode);
   // Subtitles wait until a stream is actually ready (or 2.5s):
   // probing ~60 languages in batches competed with the source

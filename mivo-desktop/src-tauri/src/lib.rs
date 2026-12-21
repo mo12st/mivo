@@ -6730,10 +6730,21 @@ async fn proxy_fetch_h(
     let mut headers = vec![
         ("Access-Control-Allow-Origin".to_string(), "*".to_string()),
         // Segments are immutable: let WebView2 cache them so seeking
-        // back into buffered territory is instant. Playlists must
-        // stay fresh.
+        // back into buffered territory is instant.
+        //
+        // Playlists are the one deliberate exception to no-store. The
+        // press is supposed to cost nothing, and a manifest that cannot
+        // be reused cannot be warmed on the details page, so it was
+        // being fetched again at the press, through the proxy, on the
+        // one path the owner is timing. The lifetime is 15s on purpose:
+        // candidateExpired() already treats a URL within 30s of its
+        // expiry as dead, so a manifest this cache is allowed to serve
+        // can never be one the app would have refused. Past 15s the
+        // browser asks again and this handler fetches fresh, so a stale
+        // manifest falls back to a real request rather than into a
+        // broken play.
         ("Cache-Control".to_string(), if looks_playlist {
-            "no-store".to_string()
+            "private, max-age=15".to_string()
         } else {
             "private, max-age=3600".to_string()
         }),
