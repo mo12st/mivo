@@ -6720,6 +6720,13 @@ async fn proxy_fetch_h(
         .to_lowercase();
     let looks_playlist = stream_path.contains(".m3u8")
         || content_type.contains("mpegurl");
+    // A playlist the CDN refuses is the whole cause of a failed play,
+    // and until now only the engine knew the status (one bare
+    // manifestLoadError). Say it here, where the request is.
+    if looks_playlist && status >= 400 {
+        log_line("proxy", &format!("proxy-status host={} status={status} content-type={}",
+            host_of(stream), if content_type.is_empty() { "-" } else { content_type.as_str() }));
+    }
     let mut headers = vec![
         ("Access-Control-Allow-Origin".to_string(), "*".to_string()),
         // Segments are immutable: let WebView2 cache them so seeking
@@ -8495,8 +8502,16 @@ pub fn run() {
                     // side (both are one hls.js networkError).
                     let proxy_host = host_of(&stream);
                     let ranged = range.is_some();
+                    // Whether a referer and a session jar travelled with
+                    // the request decides which fix applies when a CDN
+                    // answers 403 for a playlist it signed itself: no
+                    // cookie jar and an IP-bound url look identical from
+                    // the player side.
                     log_line("proxy", &format!(
-                        "proxy-in host={proxy_host} range={}", if ranged { "yes" } else { "no" }));
+                        "proxy-in host={proxy_host} range={} referer={} sid={}",
+                        if ranged { "yes" } else { "no" },
+                        if referer.is_empty() { "no" } else { "yes" },
+                        if session_id.is_some() { "yes" } else { "no" }));
                     match proxy_fetch_h(&stream, &referer, range,
                         &stream_headers, session_id.as_deref()).await {
                     Ok(x) => x,
