@@ -11526,6 +11526,40 @@ function drainPrefetchQueue() {
     + ` waitedMs=${waitedMs}`);
   prefetchCandidates(q.item, q.episode, { priority: q.priority });
 }
+// The press should find the stream already warm. The hunt and the probe
+// are already off the press (they run here on Details); the manifest is
+// now cacheable for 15s, and this pulls the head of the winning stream so
+// the player's own first request is answered from the cache instead of
+// from the CDN. It is dropped the moment he leaves the page: the poll
+// stops and an in-flight fetch is aborted.
+let segmentWarm = null;
+function warmFirstSegment(key, item, episode) {
+  if (!invoke || !settings.prefetchSources || !key) return;
+  try { segmentWarm?.ctrl?.abort(); } catch { /* nothing in flight */ }
+  const ctrl = new AbortController();
+  segmentWarm = { key, ctrl };
+  const t0 = Date.now();
+  const tick = setInterval(() => {
+    const same = readinessCtx?.key === key;
+    if (!same || Date.now() - t0 > 12000) {
+      clearInterval(tick);
+      if (!same) { try { ctrl.abort(); } catch { /* gone */ } }
+      return;
+    }
+    const list = candidateCache.get(key)?.candidates || [];
+    const top = list.find((c) => isPlayable(c) && !candidateExpired(c));
+    if (!top) return;
+    clearInterval(tick);
+    fetch(top.url, { headers: { Range: "bytes=0-262143" }, signal: ctrl.signal })
+      .then(async (r) => {
+        try { await r.arrayBuffer(); } catch { /* partial body */ }
+        logEvent(`warm-segment host=${hostOfUrl(top.url)} status=${r.status}`
+          + ` ms=${Date.now() - t0}`);
+      })
+      .catch(() => logEvent(`warm-segment host=${hostOfUrl(top.url)} aborted=1`
+        + ` ms=${Date.now() - t0}`));
+  }, 250);
+}
 function prefetchCandidates(item, episode = null, opts = {}) {
   if (!invoke || !item?.id || !allowedContent(item)
       || !settings.prefetchSources) return;
@@ -11924,7 +11958,11 @@ function discoverSubtitles(item, episode, onUpdate, opts = {}) {
           // Every attempt is silent: a language with no hit is a
           // language with no hit, never an error to explain.
           const subArgs = { imdbId: subImdbId, season: episode?.season ?? null,
-            episode: episode?.episode ?? null, language: lang };
+            episode: episode?.episode ?? null, language: lang,
+            // The keyless source searches by id first and, when that
+            // finds nothing, by this name: an anime's Arabic file is
+            // rarely attached to the same id as its English one.
+            title: String(item?.title || item?.name || "") };
           // v1.8.87: every configured service answers in parallel
           // and ALL their tracks merge - the old fallback chain
           // stopped at the first non-empty service, hiding tracks
@@ -12436,6 +12474,7 @@ function startReadiness(item, episode) {
   if (!settings.prefetchSources) return;
   ensureHls().catch(() => {}); // engine ready before Play, not during
   logEvent(`prep-hunt state=${prefetchCandidates(item, episode) || "off"}`);
+  warmFirstSegment(key, item, episode);
   validatePrepared(item, episode);
   // Subtitles wait until a stream is actually ready (or 2.5s):
   // probing ~60 languages in batches competed with the source
@@ -14303,8 +14342,7 @@ function recordTerminalFailure(ctx) {
   // v1.8.75: the failure is said inside the player, in the same calm
   // shape as the wait - the still stays, one line, two quiet actions.
   // No alarm toast over a video he is no longer watching.
-  if (ctx === playCtx) paintPlayerFail(ctx.item, ctx.episode, "failReasonStream",
-    ctx.lastFailedAttempt || null);
+  if (ctx === playCtx) paintPlayerFail(ctx.item, ctx.episode);
   // Kill the dead player so no late event can resurrect the
   // session visually or in diagnostics.
   if (ctx === playCtx && playerCleanup) {
@@ -15000,7 +15038,7 @@ function failNext(opts, reason = "unknown") {
   phaseLog(`fail-attrib origin=${attrib.origin} code=${attrib.code}`
     + ` category=${category} provider=${failedCand?.source || failedCand?.label || "?"}`
     + ` host=${hostOfUrl(failedCand?.url)}`
-    + ` candidates=${playCtx?.candidates?.length ?? "-"} idx=${opts?.candIdx ?? "-"}`);
+    + ` candidates=${ctx?.candidates?.length ?? "-"} idx=${opts?.candIdx ?? "-"}`);
   if (playCtx?.lastFailedAttempt) {
     playCtx.lastFailedAttempt.origin = attrib.origin;
     playCtx.lastFailedAttempt.code = attrib.code;
@@ -15333,13 +15371,12 @@ function warmShell(item, episode, mode) {
 // One failure, in the same language as the wait: the still stays, one
 // line says it plainly, and two quiet actions are offered. No alert icon,
 // no "all servers failed" alarm, and he is not thrown out of the player.
-function paintPlayerFail(item, episode, reasonKey = "failReasonStream", diag = null) {
-  // The failure screen owns nothing but what it is given: the origin of
-  // the failure arrives as an argument, so this function never reaches
-  // for a play context that may not exist when the screen is painted.
+function paintPlayerFail(item, episode, reasonKey = "failReasonStream") {
+  const ctx = typeof playCtx !== "undefined" ? playCtx : null;
+  const la = ctx?.lastFailedAttempt || {};
   diagPlay(`diag-play result=fail ${diagWork(item, episode)}`
-    + (diag ? ` fail_origin=${diag.origin || "unknown"} fail_code=${diag.code || "-"}` : "")
-    + (diag && diag.candidates != null ? ` candidates=${diag.candidates}` : ""),
+    + ` fail_origin=${la.origin || "unknown"} fail_code=${la.code || "-"}`
+    + ` candidates=${ctx?.candidates?.length ?? "-"}`,
     { work: item?.id, ep: episode ? `S${episode.season}E${episode.episode}` : "-", reason: "could-not-play" });
   playerFailState = Date.now(); // v1.8.83 (D1): this is not playback
   const el = $("#player");
@@ -15393,8 +15430,7 @@ function openQuietFail(item, episode, mode) {
   if (!item) return false;
   const el = warmShell(item, episode, mode);
   if (!el) return false;
-  return paintPlayerFail(item, episode, "failReasonNoSource",
-    playCtx?.lastFailedAttempt || null);
+  return paintPlayerFail(item, episode, "failReasonNoSource");
 }
 function closePlayer(keepFs = false, opts = {}) {
   firstFrameGateUntil = 0;
@@ -15722,8 +15758,7 @@ function renderVideoPlayer(item, url, opts = {}) {
     // "error" is only ever reached with no failover left (every caller
     // guards it with failOnce), so it is the terminal state: say it here,
     // in the player's own frame, instead of leaving a still and a spinner.
-    if (s === "error") paintPlayerFail(item, opts.episode || null, "failReasonStream",
-      playCtx?.lastFailedAttempt || null);
+    if (s === "error") paintPlayerFail(item, opts.episode || null);
   };
   setState("loading");
   // A source switch warms in the same frame: hairline back where it was,
@@ -17571,9 +17606,24 @@ function renderVideoPlayer(item, url, opts = {}) {
         && hls?.subtitleTracks) ? hls.subtitleTracks.length : 0;
       const declaredOnline = Object.values(subProbe.hits || {})
         .reduce((n, a) => n + (Array.isArray(a) ? a.length : 0), 0);
+      // Which languages the manifest actually declared, not just how
+      // many tracks: "no Arabic on screen" is a panel bug when hlsLangs
+      // contains ar, and a sourcing gap when it does not, and the count
+      // alone cannot tell them apart.
+      const hlsLangs = (typeof hls !== "undefined" && hls?.subtitleTracks
+        ? hls.subtitleTracks : []).map((tr) => tr?.lang || tr?.name || "und").join(",");
+      // Which languages the online probe actually holds: the count
+      // alone cannot tell "Arabic was searched and not found" from
+      // "Arabic was never in the result", and those need different
+      // fixes.
+      const onlineLangs = Object.keys(subProbe.hits || {})
+        .filter((k) => (subProbe.hits[k] || []).length)
+        .sort().join(",");
       phaseLog(`subs-declared stream=${declaredStream} hls=${declaredHls}`
         + ` online=${declaredOnline} options=${options.length}`
-        + ` groups=${groups.length} probe=${subProbe.state || "-"}`);
+        + ` groups=${groups.length} probe=${subProbe.state || "-"}`
+        + ` hlsLangs=${hlsLangs || "-"}`
+        + ` onlineLangs=${onlineLangs || "-"}`);
     } catch { /* logging never breaks the panel */ }
     const cur = loadedSubLang || "off";
     const optBtn = (o) => {
@@ -17604,6 +17654,15 @@ function renderVideoPlayer(item, url, opts = {}) {
                 ? `<button class="asopt submore" data-submore="${esc(g.lang)}">
                     <span>${t("subMore")(g.options.length - shown.length)}</span></button>` : ""}</details>`;
         }).join("")
+      // He asked for Arabic twice and the list held none: say that
+      // in the panel instead of showing a list that quietly has no
+      // Arabic in it (rule 2 - what exists, and what does not).
+      + (subProbe.state === "done" && options.length
+          && !options.some((o) => {
+            const l = String(o.lang || "").toLowerCase();
+            return l === "ar" || l === "ara" || l.startsWith("arab");
+          })
+        ? `<p class="src-note">${esc(t("subNoArabic"))}</p>` : "")
       + (subProbe.state === "searching"
         ? `<p class="src-note">${t("subSearching")}</p>`
         : subProbe.state === "done" && !options.length
@@ -17692,6 +17751,8 @@ function renderVideoPlayer(item, url, opts = {}) {
     return hit.source === "wyzie"
       ? invoke("download_subtitle_wyzie",
         { url: hit.download_url, encoding: hit.encoding || null })
+      : hit.source === "subf2m"
+        ? invoke("download_subtitle_subf2m", { url: hit.download_url })
       : hit.download_url
         ? invoke("download_subtitle_free",
           { url: hit.download_url, encoding: hit.encoding || null })

@@ -343,7 +343,7 @@ test("12: artwork rewrites AniList cover to medium first", () => {
 
 test("batch stays local and preserves items 9/10/13", () => {
   const pkg = JSON.parse(fs.readFileSync(path.join(root, "package.json"), "utf8"));
-  assert.equal(pkg.version, "1.8.148");
+  assert.equal(pkg.version, "1.8.149");
   assert.ok(main.includes("await Promise.any([...pending.values()])"), "item 9");
   assert.ok(main.includes("const ART_PREFETCH_MAX = 12, ART_PREFETCH_BATCH = 4;"),
     "item 10");

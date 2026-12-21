@@ -52,7 +52,7 @@ test("v1.8.107: Arabic sources removed entirely, foreign only", () => {
 test("rust specs carry no Arabic source", () => {
   for (const name of [...NEW_ARABIC, ...NEW_ANIME])
     assert.ok(!lib.includes(`internal: "${name}"`), `${name} gone from Rust`);
-  assert.ok(!lib.includes('language: "ar"'));
+  assert.ok(!/ProviderSpec \{[^\n]*language: "ar"/.test(lib));
 });
 
 

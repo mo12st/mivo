@@ -6018,6 +6018,11 @@ async fn search_subtitles_free(
     season: Option<i64>,
     episode: Option<i64>,
     language: String,
+    // The title as the app knows it. An Arabic subtitle for an anime is
+    // almost never filed under the English name and often not under the
+    // imdb id at all, so when the id search comes back empty this is the
+    // one query that can still find it.
+    title: Option<String>,
 ) -> Result<Vec<SubtitleHit>, String> {
     let numeric = imdb_id.trim().trim_start_matches("tt").to_string();
     if numeric.is_empty() || !numeric.chars().all(|c| c.is_ascii_digit()) {
@@ -6062,6 +6067,58 @@ async fn search_subtitles_free(
                 download_url: link,
                 encoding: s(row, "SubEncoding"),
             });
+        }
+    }
+    // Nothing under this id: ask by name. Same service, same language
+    // filter, one query - the id search is exact and an anime's Arabic
+    // file is usually attached to a different id or none.
+    if out.is_empty() {
+        if let Some(name) = title.as_deref().map(str::trim).filter(|t| t.len() >= 2) {
+            let q = url_encode(name);
+            let by_name = format!(
+                "https://rest.opensubtitles.org/search/query-{q}/sublanguageid-{lang}");
+            if let Ok(r2) = client()?
+                .get(&by_name)
+                .header("User-Agent", "MivoDesktop v0.4")
+                .timeout(Duration::from_secs(10))
+                .send()
+                .await
+            {
+                if r2.status().is_success() {
+                    if let Ok(d2) = r2.json::<Value>().await {
+                        if let Some(rows) = d2.as_array() {
+                            for row in rows {
+                                let link = s(row, "SubDownloadLink");
+                                let format = s(row, "SubFormat").unwrap_or_default();
+                                if link.is_none()
+                                    || (!format.is_empty() && format.to_lowercase() != "srt")
+                                {
+                                    continue;
+                                }
+                                out.push(SubtitleHit {
+                                    source: Some("free".to_string()),
+                                    file_id: 0,
+                                    language: os_lang(&language).0.to_string(),
+                                    release: s(row, "SubFileName"),
+                                    downloads: s(row, "SubDownloadsCnt")
+                                        .and_then(|d| d.parse::<i64>().ok())
+                                        .unwrap_or(0),
+                                    download_url: link,
+                                    encoding: s(row, "SubEncoding"),
+                                });
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    // Arabic: both queries above go to an endpoint that answers every
+    // non-browser client with a Cloudflare challenge, so ask the one
+    // keyless source that answers a plain GET.
+    if out.is_empty() && language == "ar" {
+        if let Some(name) = title.as_deref() {
+            out = subf2m_arabic(name).await;
         }
     }
     out.sort_by(|a, b| b.downloads.cmp(&a.downloads));
@@ -6131,6 +6188,243 @@ async fn download_subtitle_url(url: String) -> Result<String, String> {
         return Err("Invalid subtitle link".to_string());
     }
     fetch_subtitle_text(&url, None).await
+}
+
+// ---- subf2m: the keyless Arabic source -----------------------------
+// rest.opensubtitles.org answers every non-browser client with a
+// Cloudflare challenge page (403, "Just a moment..."), so the free
+// source returned nothing at all - Arabic included - however many
+// languages the panel asked it for. subf2m.co answers a plain GET
+// with the same community files. Verified live 2026-12-21: 19 Arabic
+// files for one film, the download a .zip holding a UTF-8 .srt with
+// 27k Arabic characters.
+const SUBF2M_UA: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) \
+AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36";
+
+// Every link that starts with `prefix`, either quote style, in page
+// order, without duplicates. The pages are plain HTML and hand-parsing
+// two attributes is sturdier than pulling an HTML parser in for it.
+fn hrefs_under(html: &str, prefix: &str) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    let mut rest = html;
+    while let Some(i) = rest.find(prefix) {
+        let tail = &rest[i + prefix.len()..];
+        let end = tail.find(|c| c == '"' || c == '\'').unwrap_or(tail.len());
+        let href = &tail[..end];
+        if !href.is_empty() && !out.iter().any(|x| x == href) {
+            out.push(href.to_string());
+        }
+        if end >= tail.len() { break; }
+        rest = &tail[end + 1..];
+    }
+    out
+}
+
+async fn subf2m_arabic(title: &str) -> Vec<SubtitleHit> {
+    let name = title.trim();
+    if name.chars().count() < 2 { return Vec::new(); }
+    let c = match client() { Ok(c) => c, Err(_) => return Vec::new() };
+    let search_url = format!(
+        "https://subf2m.co/subtitles/searchbytitle?query={}&l=", url_encode(name));
+    let html = match c.get(&search_url).header("User-Agent", SUBF2M_UA)
+        .timeout(Duration::from_secs(12)).send().await {
+        Ok(r) if r.status().is_success() => r.text().await.unwrap_or_default(),
+        _ => return Vec::new(),
+    };
+    // Score every title page by how many of the name's words its slug
+    // carries: the search page lists near-misses first, and an Arabic
+    // file for the wrong film is worse than none at all.
+    let words: Vec<String> = name.to_lowercase()
+        .split(|ch: char| !ch.is_alphanumeric())
+        .filter(|w| w.chars().count() > 2).map(|w| w.to_string()).collect();
+    let mut best: Option<(usize, String)> = None;
+    for href in hrefs_under(&html, "/subtitles/") {
+        let slug = href.trim_start_matches("/subtitles/").to_string();
+        if slug.is_empty() || slug.contains('/') { continue; }
+        let score = words.iter().filter(|w| slug.contains(w.as_str())).count();
+        if score > 0 && best.as_ref().map(|(b, _)| score > *b).unwrap_or(true) {
+            best = Some((score, slug));
+        }
+    }
+    let (_, slug) = match best { Some(b) => b, None => return Vec::new() };
+    let list_url = format!("https://subf2m.co/subtitles/{slug}/arabic");
+    let list = match c.get(&list_url).header("User-Agent", SUBF2M_UA)
+        .timeout(Duration::from_secs(12)).send().await {
+        Ok(r) if r.status().is_success() => r.text().await.unwrap_or_default(),
+        _ => return Vec::new(),
+    };
+    let prefix = format!("/subtitles/{slug}/arabic/");
+    let label = slug.replace('-', " ");
+    let mut out: Vec<SubtitleHit> = Vec::new();
+    for href in hrefs_under(&list, &prefix) {
+        let id = href.trim_start_matches(prefix.as_str()).to_string();
+        if id.is_empty() || !id.chars().all(|ch| ch.is_ascii_digit()) { continue; }
+        out.push(SubtitleHit {
+            source: Some("subf2m".to_string()),
+            file_id: 0,
+            language: "ar".to_string(),
+            release: Some(label.clone()),
+            downloads: 0,
+            download_url: Some(format!(
+                "https://subf2m.co/subtitles/{slug}/arabic/{id}/download")),
+            encoding: None,
+        });
+        if out.len() >= 12 { break; }
+    }
+    out
+}
+
+// One readable subtitle out of a zip: the first .srt/.vtt/.ass entry,
+// inflated through flate2 (already a dependency for the .gz sources).
+fn unzip_first_text(zip: &[u8]) -> Option<Vec<u8>> {
+    let n = zip.len();
+    if n < 22 { return None; }
+    // End of central directory record, searched from the end.
+    let floor = n.saturating_sub(65557);
+    let mut i = n - 22;
+    let eocd = loop {
+        if zip[i] == 0x50 && zip[i + 1] == 0x4b && zip[i + 2] == 0x05 && zip[i + 3] == 0x06 {
+            break i;
+        }
+        if i == floor { return None; }
+        i -= 1;
+    };
+    let count = u16::from_le_bytes([zip[eocd + 10], zip[eocd + 11]]) as usize;
+    let mut p = u32::from_le_bytes([
+        zip[eocd + 16], zip[eocd + 17], zip[eocd + 18], zip[eocd + 19]]) as usize;
+    for _ in 0..count {
+        if p + 46 > n { return None; }
+        if !(zip[p] == 0x50 && zip[p + 1] == 0x4b && zip[p + 2] == 0x01 && zip[p + 3] == 0x02) {
+            return None;
+        }
+        let method = u16::from_le_bytes([zip[p + 10], zip[p + 11]]);
+        let csize = u32::from_le_bytes([
+            zip[p + 20], zip[p + 21], zip[p + 22], zip[p + 23]]) as usize;
+        let name_len = u16::from_le_bytes([zip[p + 28], zip[p + 29]]) as usize;
+        let extra_len = u16::from_le_bytes([zip[p + 30], zip[p + 31]]) as usize;
+        let comment_len = u16::from_le_bytes([zip[p + 32], zip[p + 33]]) as usize;
+        let lho = u32::from_le_bytes([
+            zip[p + 42], zip[p + 43], zip[p + 44], zip[p + 45]]) as usize;
+        if p + 46 + name_len > n { return None; }
+        let name = String::from_utf8_lossy(&zip[p + 46..p + 46 + name_len]).to_lowercase();
+        let wanted = name.ends_with(".srt") || name.ends_with(".vtt")
+            || name.ends_with(".ass") || name.ends_with(".ssa");
+        if wanted && csize > 0 {
+            if lho + 30 > n { return None; }
+            let lname = u16::from_le_bytes([zip[lho + 26], zip[lho + 27]]) as usize;
+            let lextra = u16::from_le_bytes([zip[lho + 28], zip[lho + 29]]) as usize;
+            let start = lho + 30 + lname + lextra;
+            if start + csize > n { return None; }
+            let data = &zip[start..start + csize];
+            if method == 0 { return Some(data.to_vec()); }
+            use std::io::Read;
+            let mut d = flate2::read::DeflateDecoder::new(data);
+            let mut buf: Vec<u8> = Vec::new();
+            match d.take(8 * 1024 * 1024).read_to_end(&mut buf) {
+                Ok(_) => return Some(buf),
+                Err(_) => return None,
+            }
+        }
+        p += 46 + name_len + extra_len + comment_len;
+    }
+    None
+}
+
+// ASS/SSA to SRT: anime subtitle files are often ASS, and the player
+// reads SRT. Only the dialogue lines and their timing survive, which
+// is all a subtitle track needs.
+fn ass_to_srt(text: &str) -> String {
+    fn stamp(t: &str) -> String {
+        // 0:00:53.02 -> 00:00:53,020
+        let t = t.trim();
+        let mut hms = t.split(':');
+        let h = hms.next().unwrap_or("0").parse::<u32>().unwrap_or(0);
+        let m = hms.next().unwrap_or("0").parse::<u32>().unwrap_or(0);
+        let secs = hms.next().unwrap_or("0");
+        let (sec, frac) = secs.split_once('.').unwrap_or((secs, "0"));
+        let s = sec.parse::<u32>().unwrap_or(0);
+        let ms = format!("{:0<3}", frac.chars().take(3).collect::<String>());
+        format!("{h:02}:{m:02}:{s:02},{ms}")
+    }
+    fn plain(body: &str) -> String {
+        let mut out = String::new();
+        let mut depth = 0usize;
+        for ch in body.chars() {
+            match ch {
+                '{' => depth += 1,
+                '}' => depth = depth.saturating_sub(1),
+                _ if depth == 0 => out.push(ch),
+                _ => {}
+            }
+        }
+        out.replace("\\N", "\n").replace("\\n", "\n").replace("\\h", " ")
+    }
+    let mut out = String::new();
+    let mut n = 0usize;
+    for line in text.lines() {
+        let Some(rest) = line.trim_start().strip_prefix("Dialogue:") else { continue };
+        let parts: Vec<&str> = rest.splitn(10, ',').collect();
+        if parts.len() < 10 { continue; }
+        let body = plain(parts[9]);
+        if body.trim().is_empty() { continue; }
+        n += 1;
+        out.push_str(&format!("{n}\n{} --> {}\n{}\n\n",
+            stamp(parts[1]), stamp(parts[2]), body.trim()));
+    }
+    out
+}
+
+#[tauri::command]
+async fn download_subtitle_subf2m(url: String) -> Result<String, String> {
+    if !url.starts_with("https://subf2m.co/subtitles/") || !url.ends_with("/download") {
+        return Err("Invalid subtitle link".to_string());
+    }
+    const MAX_SUB: usize = 8 * 1024 * 1024;
+    let resp = client()?
+        .get(&url)
+        .header("User-Agent", SUBF2M_UA)
+        .header("Referer", "https://subf2m.co/")
+        .timeout(Duration::from_secs(20))
+        .send()
+        .await
+        .map_err(|_| "Could not download the subtitle file".to_string())?;
+    if !resp.status().is_success() {
+        return Err(format!(
+            "Subtitle service responded with {}", resp.status().as_u16()));
+    }
+    let bytes = resp.bytes().await
+        .map_err(|_| "Could not read the subtitle file".to_string())?;
+    if bytes.len() > MAX_SUB { return Err("Subtitle file too large".to_string()); }
+    let raw: Vec<u8> = if bytes.starts_with(b"PK\x03\x04") {
+        unzip_first_text(&bytes)
+            .ok_or_else(|| "Could not unpack the subtitle file".to_string())?
+    } else {
+        bytes.to_vec()
+    };
+    let text = match String::from_utf8(raw.clone()) {
+        Ok(t) => t,
+        Err(_) => {
+            // Arabic files predate UTF-8: Windows-1256 is what the
+            // community used, ISO-8859-6 the older one.
+            let w = encoding_rs::WINDOWS_1256.decode(&raw).0.into_owned();
+            if w.chars().any(|ch| ('\u{0600}'..='\u{06ff}').contains(&ch)) {
+                w
+            } else {
+                encoding_rs::ISO_8859_6.decode(&raw).0.into_owned()
+            }
+        }
+    };
+    let text = if text.trim_start().starts_with("[Script Info]") {
+        ass_to_srt(&text)
+    } else {
+        text
+    };
+    // Verified, not assumed: a file that carries no Arabic must never
+    // be shown as the Arabic track.
+    let arabic = text.chars()
+        .filter(|ch| ('\u{0600}'..='\u{06ff}').contains(ch)).count();
+    if arabic < 20 { return Err("That file was not Arabic".to_string()); }
+    Ok(text)
 }
 
 // Wyzie Subs (v1.8.46): one aggregator in front of ~15 subtitle
@@ -6730,10 +7024,21 @@ async fn proxy_fetch_h(
     let mut headers = vec![
         ("Access-Control-Allow-Origin".to_string(), "*".to_string()),
         // Segments are immutable: let WebView2 cache them so seeking
-        // back into buffered territory is instant. Playlists must
-        // stay fresh.
+        // back into buffered territory is instant.
+        //
+        // Playlists are the one deliberate exception to no-store. The
+        // press is supposed to cost nothing, and a manifest that cannot
+        // be reused cannot be warmed on the details page, so it was
+        // being fetched again at the press, through the proxy, on the
+        // one path the owner is timing. The lifetime is 15s on purpose:
+        // candidateExpired() already treats a URL within 30s of its
+        // expiry as dead, so a manifest this cache is allowed to serve
+        // can never be one the app would have refused. Past 15s the
+        // browser asks again and this handler fetches fresh, so a stale
+        // manifest falls back to a real request rather than into a
+        // broken play.
         ("Cache-Control".to_string(), if looks_playlist {
-            "no-store".to_string()
+            "private, max-age=15".to_string()
         } else {
             "private, max-age=3600".to_string()
         }),
@@ -8574,7 +8879,7 @@ pub fn run() {
             log_line("boot", "setup done");
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![app_log, boot_args, save_brand_evidence, export_brand_evidence, render_heartbeat, set_gpu_pref, get_home, get_catalog_page, search_titles, get_details, get_manifest, get_streams, provider_search, provider_links, provider_search_ext, provider_links_ext, fetch_plugin_bytes, provider_specs, extract_stream, register_stream_session, probe_stream_size, find_season_trailer, mal_details, fetch_repository, fetch_mega_repositories, cast_photos, search_subtitles, download_subtitle, search_subtitles_free, download_subtitle_free, download_subtitle_url, search_subtitles_wyzie, download_subtitle_wyzie, google_sign_in, google_refresh, google_token_store, google_token_delete, google_drive_load, google_drive_save, open_external, app_info, check_update, download_update, install_update, downloads::download_start, downloads::download_list, downloads::download_pause, downloads::download_resume, downloads::download_cancel, downloads::download_delete, downloads::download_get_dir, downloads::download_set_dir, downloads::download_open_dir])
+        .invoke_handler(tauri::generate_handler![app_log, boot_args, save_brand_evidence, export_brand_evidence, render_heartbeat, set_gpu_pref, get_home, get_catalog_page, search_titles, get_details, get_manifest, get_streams, provider_search, provider_links, provider_search_ext, provider_links_ext, fetch_plugin_bytes, provider_specs, extract_stream, register_stream_session, probe_stream_size, find_season_trailer, mal_details, fetch_repository, fetch_mega_repositories, cast_photos, search_subtitles, download_subtitle, search_subtitles_free, download_subtitle_free, download_subtitle_url, search_subtitles_wyzie, download_subtitle_wyzie, download_subtitle_subf2m, google_sign_in, google_refresh, google_token_store, google_token_delete, google_drive_load, google_drive_save, open_external, app_info, check_update, download_update, install_update, downloads::download_start, downloads::download_list, downloads::download_pause, downloads::download_resume, downloads::download_cancel, downloads::download_delete, downloads::download_get_dir, downloads::download_set_dir, downloads::download_open_dir])
         .build(tauri::generate_context!());
     let app = match app {
         Ok(app) => app,
