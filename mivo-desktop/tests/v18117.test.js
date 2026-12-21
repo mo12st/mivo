@@ -6,10 +6,10 @@ const read = (p) => fs.readFileSync(path.join(__dirname, "..", p), "utf8");
 const main = read("src/main.js");
 const css = read("src/styles.css");
 
-test("version is 1.8.144 everywhere", () => {
-  assert.strictEqual(JSON.parse(read("package.json")).version, "1.8.144");
-  assert.ok(read("src-tauri/Cargo.toml").includes('version = "1.8.144"'));
-  assert.strictEqual(JSON.parse(read("src-tauri/tauri.conf.json")).version, "1.8.144");
+test("version is 1.8.145 everywhere", () => {
+  assert.strictEqual(JSON.parse(read("package.json")).version, "1.8.145");
+  assert.ok(read("src-tauri/Cargo.toml").includes('version = "1.8.145"'));
+  assert.strictEqual(JSON.parse(read("src-tauri/tauri.conf.json")).version, "1.8.145");
 });
 
 test("silent update check never repaints the page (self-refresh)", () => {

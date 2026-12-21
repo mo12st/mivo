@@ -157,11 +157,20 @@ const CINEMETA = "https://v3-cinemeta.strem.io";
 const CATNORM = window.MivoCatalogNormalize || null;
 const cinemetaItem = (v) => CATNORM.cinemetaItem(v,
   ORCH?.normalizeEpisodes ? ORCH.normalizeEpisodes : null);
-async function fetchJsonLogged(url, label, ms = 6000) {
+async function fetchJsonLogged(url, label, ms = 6000, signal = null) {
   phaseLog(`fetch ${label} start`);
   const t0 = performance.now();
   const ctl = new AbortController();
   const timer = setTimeout(() => ctl.abort(), ms);
+  // Optional caller abort (search-variant race, item 9): the
+  // per-fetch timeout above is unchanged; a caller that no longer
+  // needs this answer can stop it instead of letting it run to
+  // the timeout on a slow line.
+  const onAbort = () => ctl.abort();
+  if (signal) {
+    if (signal.aborted) ctl.abort();
+    else signal.addEventListener("abort", onAbort, { once: true });
+  }
   try {
     const r = await fetch(url, { signal: ctl.signal });
     if (!r.ok) throw new Error("HTTP " + r.status);
@@ -169,16 +178,19 @@ async function fetchJsonLogged(url, label, ms = 6000) {
     phaseLog(`fetch ${label} done ${Math.round(performance.now() - t0)}ms`);
     return data;
   } catch (e) {
-    phaseLog(`fetch ${label} failed ${Math.round(performance.now() - t0)}ms ${e?.name || e}`);
+    phaseLog(`fetch ${label} ${signal?.aborted ? "aborted" : "failed"} ${Math.round(performance.now() - t0)}ms ${e?.name || e}`);
     throw e;
-  } finally { clearTimeout(timer); }
+  } finally {
+    clearTimeout(timer);
+    if (signal) signal.removeEventListener("abort", onAbort);
+  }
 }
 const catalogUrl = (args) => CATNORM.catalogUrl(CINEMETA, args);
 const _pageCache = ORCH?.createBoundedCache
   ? ORCH.createBoundedCache({ max: 80, ttlMs: 15 * 60 * 1000 }) : new Map();
 const _detailsCache = ORCH?.createBoundedCache
   ? ORCH.createBoundedCache({ max: 160, ttlMs: 30 * 60 * 1000 }) : new Map();
-async function catalogPage(args, noFallback) {
+async function catalogPage(args, noFallback, signal = null) {
   const url = catalogUrl(args);
   // Cache stays raw so toggling the content filter applies instantly
   // in both directions; callers get the filtered view unless they
@@ -188,12 +200,12 @@ async function catalogPage(args, noFallback) {
     return args.raw ? cached : filterContent(cached);
   }
   try {
-    const data = await fetchJsonLogged(url, `page ${args.mediaType}/${args.genre || args.search || "top"}/${args.skip || 0}`);
+    const data = await fetchJsonLogged(url, `page ${args.mediaType}/${args.genre || args.search || "top"}/${args.skip || 0}`, 6000, signal);
     const items = (data.metas || []).map(cinemetaItem).filter((i) => i?.poster_url);
     _pageCache.set(url, items);
     return args.raw ? items : filterContent(items);
   } catch (e) {
-    if (!invoke || noFallback) throw e;
+    if (!invoke || noFallback || signal?.aborted) throw e;
     phaseLog("fetch page rust-fallback");
     const { raw, ...rustArgs } = args;
     const items = await invoke("get_catalog_page", rustArgs);
@@ -369,6 +381,52 @@ const titleMatches = (i, q) => {
   return normAr(i.title).includes(nq)
     || (i.ar_title && normAr(i.ar_title).includes(nq));
 };
+// Item 9: search variants used to run strictly serially — variant
+// after variant, movie then series inside each, every fetch with
+// its own abort timeout (6s catalog / 8s AniList) — so a long
+// romaji or translated query paid the SUM of the latencies before
+// the first strong variant stopped the loop. Variants now race:
+// all start together, Promise.any reports each landing, and the
+// race commits at exactly the prefix the serial loop would have
+// stopped at — the first variant (lowest index) whose result is
+// strong, once every earlier variant has also landed. Scoring is
+// therefore identical to serial (same entries, same variant
+// penalty, same early break); only the wall time changes, from
+// sum-of-prefix to slowest-of-prefix. Variants past the commit
+// point are aborted through their signal instead of running to
+// their timeout. fetchVariant(v, vi, signal) resolves
+// { entries, strong } and never rejects for a failed fetch
+// (a failed variant is an empty one, as in the serial loop).
+async function raceSearchVariants(variants, fetchVariant) {
+  const controllers = variants.map(() => new AbortController());
+  const landed = new Map();
+  const pending = new Map(variants.map((v, vi) => [vi,
+    Promise.resolve()
+      .then(() => fetchVariant(v, vi, controllers[vi].signal))
+      .then((result) => ({ vi, result }),
+        () => ({ vi, result: { entries: [], strong: false } }))]));
+  let commit = variants.length - 1;
+  while (pending.size) {
+    const { vi, result } = await Promise.any([...pending.values()]);
+    pending.delete(vi);
+    landed.set(vi, result);
+    // Prefix commit: scan from variant 0 while landings are
+    // contiguous; the first strong one is where serial stopped.
+    let gap = false;
+    for (let k = 0; k < variants.length; k++) {
+      if (!landed.has(k)) { gap = true; break; }
+      if (landed.get(k).strong) { commit = k; gap = false; break; }
+      if (k === variants.length - 1) gap = false;
+    }
+    if (!gap) break;
+  }
+  for (const [vi, ctl] of controllers.entries())
+    if (vi > commit) ctl.abort();
+  const out = [];
+  for (let vi = 0; vi <= commit; vi++)
+    out.push(landed.get(vi) || { entries: [], strong: false });
+  return out;
+}
 async function catalogSearch({ query }) {
   let q = (query || "").trim();
   if (!q) return [];
@@ -399,34 +457,43 @@ async function catalogSearch({ query }) {
     words.slice(0, 3).join(" "), words.slice(0, 2).join(" ")].filter(Boolean))];
   const qtokens = q.toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
   const best = new Map();
-  for (const [vi, v] of variants.entries()) {
-    for (const mediaType of ["movie", "series"]) {
-      try {
-        const items = await catalogPage({ mediaType, search: v, skip: 0 }, true);
-        for (const item of items) {
-          const ttokens = item.title.toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
-          const matched = qtokens.filter((tok) => ttokens.includes(tok)).length;
-          // An Arabic query asked in translation: a result sharing
-          // no word with it is catalogue junk, not a result.
-          // Every translated word must be in the title: «عسل اسود»
-          // -> "black honey" must not return every Black-* film.
-          if (isArabicQuery && arVariants.length
-              && matched < qtokens.length) continue;
-          let score = matched * 10 + (matched === qtokens.length ? 15 : 0) - vi * 2;
-          // Exact title beats a prefixed one ("World War III" the
-          // Egyptian film over "Katt Williams: World War III"), and
-          // an Arabic query prefers the Arabic work itself.
-          if (ttokens.join(" ") === qtokens.join(" ")) score += 12;
-          if (isArabicQuery && (/egypt/i.test(item.country || "")
-              || /arabic/i.test(item.language || "") || item.ar_title)) score += 20;
-          if (!best.has(item.id) || score > best.get(item.id).score)
-            best.set(item.id, { score, item });
-        }
-      } catch { /* variant skipped */ }
+  // Item 9: variants race (raceSearchVariants); movie+series of
+  // one variant also run together. Entries merge back in variant
+  // order, movie before series — the serial order — so best-score
+  // ties resolve exactly as before.
+  const scoreVariant = async (v, vi, signal) => {
+    const pages = await Promise.all(["movie", "series"].map((mediaType) =>
+      catalogPage({ mediaType, search: v, skip: 0 }, true, signal)
+        .catch(() => []))); // failed/aborted fetch = empty page
+    const entries = [];
+    for (const items of pages) {
+      for (const item of items) {
+        const ttokens = item.title.toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
+        const matched = qtokens.filter((tok) => ttokens.includes(tok)).length;
+        // An Arabic query asked in translation: a result sharing
+        // no word with it is catalogue junk, not a result.
+        // Every translated word must be in the title: «عسل اسود»
+        // -> "black honey" must not return every Black-* film.
+        if (isArabicQuery && arVariants.length
+            && matched < qtokens.length) continue;
+        let score = matched * 10 + (matched === qtokens.length ? 15 : 0) - vi * 2;
+        // Exact title beats a prefixed one ("World War III" the
+        // Egyptian film over "Katt Williams: World War III"), and
+        // an Arabic query prefers the Arabic work itself.
+        if (ttokens.join(" ") === qtokens.join(" ")) score += 12;
+        if (isArabicQuery && (/egypt/i.test(item.country || "")
+            || /arabic/i.test(item.language || "") || item.ar_title)) score += 20;
+        entries.push({ score, item });
+      }
     }
-    if ([...best.values()].some((x) => x.score >= 20)) break;
-    await yieldMain();
-  }
+    // Serial stopped after a variant once any accumulated score
+    // reached 20; accumulated >= 20 iff some variant entry did.
+    return { entries, strong: entries.some((x) => x.score >= 20) };
+  };
+  for (const { entries } of await raceSearchVariants(variants, scoreVariant))
+    for (const { score, item } of entries)
+      if (!best.has(item.id) || score > best.get(item.id).score)
+        best.set(item.id, { score, item });
   const strong = [...best.values()].some((x) => x.score >= qtokens.length * 10 + 15);
   if (!strong) {
     for (const item of await anilistSearchJS(q)) {
@@ -2017,7 +2084,13 @@ const activeDownloadCount = () => visibleDownloads()
 // the top bar (which would wipe the search box mid-typing).
 function syncDlBadge() {
   const n = activeDownloadCount();
-  $$(".prof-dl").forEach((b) => { b.textContent = n; b.hidden = !n; });
+  $$(".prof-dl").forEach((b) => { b.textContent = n; b.hidden = !n;
+    b.title = n ? `${t("downloads")}: ${n}` : ""; });
+  // Item 8: a bare count badge on the avatar explains nothing;
+  // name what it counts for hover and assistive tech.
+  const prof = $(".prof-top");
+  if (prof) prof.setAttribute("aria-label",
+    n ? `${t("profile")} · ${t("downloads")}: ${n}` : t("profile"));
 }
 function closeCc() {
   ccOpen = false;
@@ -2054,6 +2127,7 @@ function renderTop() {
     <div class="sp" style="flex:1"></div>
     <div class="sbar">${ic("search")}<input id="tsearch" value="${esc(CATALOG_VIEWS.includes(view) ? D.q : "")}" placeholder="${esc(t("searchPh"))}" autocomplete="off" aria-label="${t("discover")}"><kbd>Ctrl K</kbd>
       <div class="suggest" id="tsuggest" hidden></div></div>
+    <button class="ib top-settings ${view === "settings" ? "on" : ""}" data-a="nav" data-to="settings" aria-label="${esc(t("settings"))}" title="${esc(t("settings"))}"${view === "settings" ? ' aria-current="page"' : ""}>${ic("settings")}</button>
     <button class="ib top-cc" data-a="cc" aria-label="${t("controlCenter")}" title="${t("controlCenter")}" aria-haspopup="menu" aria-expanded="${ccOpen}">${ic("gauge")}</button>
     <div class="ctx cc-menu" id="cc-menu" role="menu" aria-label="${t("controlCenter")}" ${ccOpen ? "" : "hidden"}>
       <div class="prof-menu-head"><b>${t("controlCenter")}</b></div><hr>
@@ -2237,7 +2311,7 @@ function applyAppearance(opts = {}) {
 // When every candidate fails the <img> is removed and the placeholder
 // (gradient + title typography) is what remains.
 // Artwork fallback chain lives in artwork.js (loaded before this file).
-const { phGrad, metahubVariants, artCandidates } = window.MivoArtwork;
+const { phGrad, epPhGrad, metahubVariants, artCandidates } = window.MivoArtwork;
 // Inline onerror target: try the next candidate, else drop the <img>
 // so the placeholder shows (logo: reveal the text title instead).
 window.imgFallback = (el) => {
@@ -2295,9 +2369,15 @@ window.artOk = (el) => { el.classList.add("ok"); rememberArt(el.currentSrc || el
   // once the big file has actually arrived — never blank meanwhile.
   const up = el.dataset.upgrade;
   if (up && !el.dataset.upgraded && !liteMode()) { el.dataset.upgraded = "1";
-    const im = new Image(); im.fetchPriority = "low";
-    im.onload = () => { el.dataset.prevSrc = el.currentSrc || el.src; el.src = up; rememberArt(up); };
-    im.src = up; } };
+    // Item 11: the sharper twin is deferred to idle at low
+    // priority — it used to start the moment the small image
+    // painted and compete with the posters still loading.
+    idleMain(() => {
+      if (!el.isConnected) return;
+      const im = new Image(); im.fetchPriority = "low";
+      im.onload = () => { el.dataset.prevSrc = el.currentSrc || el.src; el.src = up; rememberArt(up); };
+      im.src = up;
+    }, 4000); } };
 // Delegated artwork load/error handling (v1.4.5): replaces every
 // inline onload/onerror attribute so CSP script-src can drop
 // 'unsafe-inline'. load/error do not bubble, so listen in capture.
@@ -2346,7 +2426,11 @@ const artImg = (i, backdrop, cls = "", priority = false, low = false, eager = fa
   // medium) upgrades in place after first paint. Posters upgrade
   // only when priority (details) — cards keep the light cover so a
   // grid never queues dozens of extraLarge downloads.
-  const upgrade = upgradeUrl || (ORCH?.artUpgradeUrl
+  // Items 11/12: only priority art (details poster, active
+  // hero) earns the sharper twin. Cards keep the small/medium
+  // cover — every card upgrading to extraLarge/large was the
+  // bandwidth sink the comment above always claimed to avoid.
+  const upgrade = upgradeUrl || (priority && ORCH?.artUpgradeUrl
     ? ORCH.artUpgradeUrl(i, first, backdrop) : null);
   // low = off-screen hero slides: lazy + low priority so only the
   // visible slide competes for bandwidth/decode on the Core 2 Duo.
@@ -2361,28 +2445,60 @@ const artImg = (i, backdrop, cls = "", priority = false, low = false, eager = fa
 // Prefetch: warm the browser cache for posters of items we hold but
 // have not painted yet (next grid page, rails below the fold), at low
 // priority during idle time so visible posters always win bandwidth.
+// Item 10: this used to queue up to 60 offscreen posters (~1.7MB)
+// per mergeItems call, in 12-at-a-time batches forced after 800ms
+// even mid-paint, and queued URLs were only marked once warming
+// started — repeated merges re-queued the same posters. Now one
+// shared queue: at most 12 pending+in-flight, warmed 4 at a time
+// on idle (3s timeout, so visible art wins the line first),
+// deduplicated from enqueue until settle, and posters already in
+// the DOM are skipped — the browser/scheduleArtwork already own
+// visible and near-viewport art at eager/high priority. Queue
+// order is incoming (rail) order, nearest content first; anything
+// past the cap still lazy-loads on scroll as before.
+const ART_PREFETCH_MAX = 12, ART_PREFETCH_BATCH = 4;
+const artPrefetchQueue = [], artPrefetchQueued = new Set();
 const artPrefetching = new Set();
-function prefetchPosters(items, limit = 60) {
-  if (liteMode()) return; // background poster warming starves visible art in lite
-  const urls = [];
-  for (const i of filterContent(items)) {
-    if (urls.length >= limit) break;
-    const u = artCandidates(i, false)[0];
-    if (u && !artKnown.has(u) && !artPrefetching.has(u)) urls.push(u);
+let artPrefetchScheduled = false;
+function scheduleArtPrefetch() {
+  if (artPrefetchScheduled || !artPrefetchQueue.length) return;
+  artPrefetchScheduled = true;
+  idleMain(warmArtPrefetch, 3000);
+}
+function warmArtPrefetch() {
+  artPrefetchScheduled = false;
+  if (document.hidden) { scheduleArtPrefetch(); return; }
+  for (const u of artPrefetchQueue.splice(0, ART_PREFETCH_BATCH)) {
+    artPrefetching.add(u);
+    const im = new Image();
+    im.fetchPriority = "low";
+    const settle = (ok) => {
+      artPrefetching.delete(u); artPrefetchQueued.delete(u);
+      if (ok) rememberArt(u);
+      scheduleArtPrefetch();
+    };
+    im.onload = () => settle(true);
+    im.onerror = () => settle(false);
+    im.src = u;
   }
-  if (!urls.length) return;
-  const warm = () => {
-    for (const u of urls.splice(0, 12)) {
-      artPrefetching.add(u);
-      const im = new Image();
-      im.fetchPriority = "low";
-      im.onload = () => { artPrefetching.delete(u); rememberArt(u); };
-      im.onerror = () => artPrefetching.delete(u);
-      im.src = u;
+  scheduleArtPrefetch();
+}
+function prefetchPosters(items, limit = ART_PREFETCH_MAX) {
+  if (liteMode()) return; // background poster warming starves visible art in lite
+  let room = Math.min(limit, ART_PREFETCH_MAX)
+    - artPrefetchQueue.length - artPrefetching.size;
+  if (room <= 0) return;
+  const inDom = new Set();
+  (document.querySelectorAll?.("img.deferred-art") || [])
+    .forEach((el) => { const s = el.getAttribute?.("src"); if (s) inDom.add(s); });
+  for (const i of filterContent(items)) {
+    if (room <= 0) break;
+    const u = artCandidates(i, false)[0];
+    if (u && !artKnown.has(u) && !artPrefetchQueued.has(u) && !inDom.has(u)) {
+      artPrefetchQueue.push(u); artPrefetchQueued.add(u); room--;
     }
-    if (urls.length) idleMain(warm, 800);
-  };
-  idleMain(warm, 800);
+  }
+  scheduleArtPrefetch();
 }
 // Kept for existing callers: no queueing any more. Visible/near
 // posters stay eager+high; far off-screen ones drop to low priority
@@ -2475,31 +2591,31 @@ const bannerArt = (i) => {
     const html = art(i, true, true);
     return soft ? html.replace('class="art"', 'class="art soft-hero"') : html;
   }
-  // v1.8.31: metahub background/medium is 1280px — stretched
-  // 1.13x across a 1440 window (1.5x at 1920). The details banner
-  // upgrades to background/large (1920); medium stays in the
-  // fallback chain if large 404s. Small still paints first.
-  const bigLarge = /\/background\/medium\//.test(big)
-    ? big.replace("/background/medium/", "/background/large/") : big;
-  const rest = cands.filter((u) => u !== small && u !== bigLarge);
+  // Item 11: the large backdrop measured 477,783B and started
+  // after 2.5s (or on small paint), competing with posters.
+  // The banner now sharpens only to medium (1280px, a fraction
+  // of the bytes) and startBannerBig defers it to idle at low
+  // priority. Small still paints first either way.
+  const rest = cands.filter((u) => u !== small && u !== big);
   const img = (src, cls, fb) => `<img class="deferred-art ${cls}${artKnown.has(src) ? " ok" : ""}" loading="eager" decoding="async" fetchpriority="${cls === "banner-big" ? "low" : "high"}" data-priority="1" alt="" src="${esc(src)}" data-fallbacks="${esc(JSON.stringify(fb))}">`;
-  if (artKnown.has(bigLarge))
-    return `<div class="art banner-art">${ph}${img(bigLarge, "banner-big", rest)}</div>`;
-  // Big (520-720KB) no longer starts in parallel: it starved the
-  // poster, logo and episode stills on his line. It starts the
-  // moment the small banner paints (artOk), if small fails
-  // (imgFallback), or after 2.5s if small stalls — the small
-  // backdrop is on screen first either way, then it sharpens.
-  const bigImg = `<img class="deferred-art banner-big" loading="eager" decoding="async" fetchpriority="low" data-priority="1" alt="" data-src="${esc(bigLarge)}" data-fallbacks="${esc(JSON.stringify(rest))}">`;
+  if (artKnown.has(big))
+    return `<div class="art banner-art">${ph}${img(big, "banner-big", rest)}</div>`;
+  const bigImg = `<img class="deferred-art banner-big" loading="lazy" decoding="async" fetchpriority="low" data-src="${esc(big)}" data-fallbacks="${esc(JSON.stringify(rest))}">`;
   return `<div class="art banner-art">${ph}${img(small, "banner-small", [])}${bigImg}</div>`;
 }
 function startBannerBig(fromEl) {
-  if (liteMode()) return; // v1.8.135: no 1920px repaint in lite
+  if (liteMode()) return; // no backdrop repaint in lite
   const big = fromEl?.closest?.(".banner-art")?.querySelector?.("img.banner-big[data-src]");
-  if (!big) return;
-  const src = big.dataset.src;
-  delete big.dataset.src;
-  big.src = src;
+  if (!big || big.dataset.bigScheduled) return;
+  big.dataset.bigScheduled = "1";
+  // Deferred: posters/stills in flight win the line first;
+  // the medium backdrop sharpens on idle (4s ceiling).
+  idleMain(() => {
+    if (!big.isConnected || !big.dataset.src) return;
+    const src = big.dataset.src;
+    delete big.dataset.src;
+    big.src = src;
+  }, 4000);
 };
 // The work's own logo artwork candidates (name as designed):
 // metadata logo variants first, then constructed metahub URLs.
@@ -2553,10 +2669,10 @@ const detailsTitleHtml = (i) => {
   const cands = logoCandidates(i);
   // No logo artwork (most AniList anime): designed title treatment
   // instead of flat text — his "text effect missing" complaint.
-  if (!cands.length) return `<h1 class="title-fx">${esc(i.title)}</h1>`;
+  if (!cands.length) return `<h1 class="title-fx" dir="auto">${esc(displayTitle(i))}</h1>`;
   const [first, ...rest] = cands;
   const known = artKnown.has(first);
-  return `<div class="dtitle"><h1 class="logo-fallback title-fx"${known ? ' style="display:none"' : ""}>${esc(i.title)}</h1><img class="dlogo${known ? " ok" : ""}" loading="eager" decoding="async" fetchpriority="high" src="${esc(first)}" alt="${esc(i.title)}" data-fallbacks="${esc(JSON.stringify(rest))}"></div>`;
+  return `<div class="dtitle"><h1 class="logo-fallback title-fx" dir="auto"${known ? ' style="display:none"' : ""}>${esc(displayTitle(i))}</h1><img class="dlogo${known ? " ok" : ""}" loading="eager" decoding="async" fetchpriority="high" src="${esc(first)}" alt="${esc(displayTitle(i))}" data-fallbacks="${esc(JSON.stringify(rest))}"></div>`;
 };
 const titleLogoHtml = (i, active = true) => {
   const cands = logoCandidates(i);
@@ -2831,7 +2947,11 @@ function modal(html, wide = false) {
     if (e.shiftKey && (document.activeElement === first || document.activeElement === s.firstElementChild)) { e.preventDefault(); last.focus(); }
     else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
   });
-  $("#layer").appendChild(s);
+  // Item 6: a modal appended to #layer is outside the
+  // fullscreen player element, so Sources opened invisibly
+  // behind fullscreen and the click looked dead. Mount the
+  // scrim inside the fullscreen element when there is one.
+  (document.fullscreenElement || $("#layer")).appendChild(s);
   const dlg = s.firstElementChild;
   const heading = dlg.querySelector("h3,h2")?.textContent?.trim();
   if (heading) dlg.setAttribute("aria-label", heading);
@@ -3069,11 +3189,170 @@ const statusLabel = (x) => {
     NOT_YET_RELEASED: "statusUpcoming", CANCELLED: "statusCancelled",
     HIATUS: "statusHiatus" }[x];
   if (k) return t(k);
-  return String(x).replace(/_/g, " ").toLowerCase()
+  const pretty = String(x).replace(/_/g, " ").toLowerCase()
     .replace(/\b\w/g, (c) => c.toUpperCase());
+  // statusLabel is defined before the items 1-4 helpers; the
+  // Arabic map is read lazily at call time, never at load.
+  return ["ar", "eg"].includes(settings.lang)
+    ? (STATUS_AR[pretty] || pretty) : pretty;
 };
 const sourceLabel = (x) => x ? String(x).replace(/_/g, " ").toLowerCase()
   .replace(/\b\w/g, (c) => c.toUpperCase()) : x;
+
+// Items 1-4: work-page values in the UI language where the value
+// is a known enum/name with a real Arabic equivalent. Free text
+// (story, studio, cast, unknown tags) is never machine-invented:
+// it stays as the source wrote it, labelled honestly.
+const isArUi = () => ["ar", "eg"].includes(settings.lang);
+const hasArabicScript = (v) => /[\u0600-\u06FF]/.test(String(v || ""));
+// An "Arabic name" field holding an English title is not an
+// Arabic name: only a real Arabic-script ar_title may headline
+// the Arabic work page (and only it earns the Arabic-name row).
+const displayTitle = (i) => isArUi() && hasArabicScript(i?.ar_title)
+  ? i.ar_title : (i?.title || "");
+const LANGUAGE_AR = { Japanese: "اليابانية", English: "الإنجليزية",
+  Arabic: "العربية", "Egyptian Arabic": "العربية المصرية",
+  Korean: "الكورية", Chinese: "الصينية", Mandarin: "الماندرين",
+  Cantonese: "الكانتونيز", French: "الفرنسية", German: "الألمانية",
+  Spanish: "الإسبانية", Italian: "الإيطالية", Hindi: "الهندية",
+  Turkish: "التركية", Russian: "الروسية", Portuguese: "البرتغالية",
+  Thai: "التايلاندية", Indonesian: "الإندونيسية", Vietnamese: "الفيتنامية",
+  Polish: "البولندية", Dutch: "الهولندية", Swedish: "السويدية",
+  Danish: "الدنماركية", Norwegian: "النرويجية", Finnish: "الفنلندية",
+  Hebrew: "العبرية", Persian: "الفارسية", Urdu: "الأردية",
+  Bengali: "البنغالية", Tamil: "التاميلية", Telugu: "التيلوغو" };
+const COUNTRY_AR = { Japan: "اليابان", Egypt: "مصر",
+  "United States": "الولايات المتحدة", USA: "الولايات المتحدة",
+  "United States of America": "الولايات المتحدة",
+  "United Kingdom": "المملكة المتحدة", UK: "المملكة المتحدة",
+  "South Korea": "كوريا الجنوبية", Korea: "كوريا", China: "الصين",
+  France: "فرنسا", Germany: "ألمانيا", India: "الهند",
+  Canada: "كندا", Australia: "أستراليا", Italy: "إيطاليا",
+  Spain: "إسبانيا", Turkey: "تركيا", Russia: "روسيا",
+  Brazil: "البرازيل", Mexico: "المكسيك", "New Zealand": "نيوزيلندا",
+  Ireland: "أيرلندا", Sweden: "السويد", Denmark: "الدنمارك",
+  Norway: "النرويج", Finland: "فنلندا", Netherlands: "هولندا",
+  Belgium: "بلجيكا", Switzerland: "سويسرا", Austria: "النمسا",
+  Poland: "بولندا", Thailand: "تايلاند", Indonesia: "إندونيسيا",
+  "Hong Kong": "هونغ كونغ", Taiwan: "تايوان", Argentina: "الأرجنتين",
+  Chile: "تشيلي", Colombia: "كولومبيا", "South Africa": "جنوب أفريقيا",
+  Nigeria: "نيجيريا", Lebanon: "لبنان", Syria: "سوريا",
+  Jordan: "الأردن", "Saudi Arabia": "السعودية", Kuwait: "الكويت",
+  Morocco: "المغرب", Algeria: "الجزائر", Tunisia: "تونس",
+  Iraq: "العراق", Palestine: "فلسطين", Iran: "إيران",
+  Pakistan: "باكستان", Bangladesh: "بنغلاديش", Philippines: "الفلبين",
+  Vietnam: "فيتنام", Malaysia: "ماليزيا", Singapore: "سنغافورة",
+  Greece: "اليونان", Portugal: "البرتغال", Hungary: "المجر",
+  "Czech Republic": "التشيك", Romania: "رومانيا", Ukraine: "أوكرانيا",
+  Iceland: "آيسلندا", Israel: "إسرائيل" };
+const TAG_AR = { "Super Power": "قوى خارقة", School: "مدرسة",
+  Military: "عسكري", Demons: "شياطين", Vampire: "مصاصو دماء",
+  Vampires: "مصاصو دماء", "Martial Arts": "فنون قتالية",
+  "Time Travel": "سفر عبر الزمن", Space: "فضاء",
+  Cyberpunk: "سايبربانك", "Post-Apocalyptic": "ما بعد نهاية العالم",
+  Survival: "نجاة", Revenge: "انتقام", "Coming of Age": "نضج",
+  "Found Family": "عائلة مختارة", Historical: "تاريخي",
+  Mythology: "أساطير", Magic: "سحر", Dragons: "تنانين",
+  Robots: "روبوتات", Aliens: "كائنات فضائية", Pirates: "قراصنة",
+  Samurai: "ساموراي", Ninja: "نينجا", Detective: "محقق",
+  Police: "شرطة", Cooking: "طبخ", Shoujo: "شوجو", Josei: "جوسي",
+  Kids: "أطفال", Iyashikei: "إياشيكي", "Video Games": "ألعاب فيديو",
+  Game: "لعبة", Gambling: "قمار", "Workplace": "مكان عمل",
+  "Slice of Life": "شريحة من الحياة", "Adult Cast": "طاقم بالغ",
+  "Female Protagonist": "بطلة", "Male Protagonist": "بطل",
+  "Ensemble Cast": "طاقم جماعي", "Primarily Adult Cast": "طاقم بالغ غالبًا",
+  "Primarily Female Cast": "طاقم نسائي غالبًا",
+  "Primarily Male Cast": "طاقم ذكوري غالبًا",
+  "Alternate Universe": "عالم بديل", Dystopian: "ديستوبيا",
+  "Parallel Universe": "عالم موازٍ", Cultivation: "زراعة روحية",
+  "Reincarnation": "تناسخ", "Time Loop": "حلقة زمنية",
+  "Zombie": "زومبي", Zombies: "زومبي", Ghost: "أشباح",
+  Witch: "ساحرات", Witches: "ساحرات", Elf: "جان", Elves: "جان",
+  "Monster Girl": "فتاة وحش", "Kemonomimi": "كيمونوميمي",
+  "School Club": "نادي مدرسي", "Student Council": "مجلس طلاب",
+  Teacher: "معلم", University: "جامعة", College: "كلية",
+  "Office Lady": "موظفة مكتب", Salaryman: "موظف",
+  "Idol": "آيدول", "Music Band": "فرقة موسيقية",
+  "Band": "فرقة", "Rock Music": "موسيقى روك",
+  "Classical Music": "موسيقى كلاسيكية", Jazz: "جاز",
+  "Basketball": "كرة سلة", Football: "كرة قدم",
+  Soccer: "كرة قدم", Baseball: "بيسبول", Boxing: "ملاكمة",
+  "Racing": "سباقات", Cycling: "دراجات", Fishing: "صيد",
+  "Board Game": "لعبة لوحية", "Card Game": "لعبة ورق",
+  "Mahjong": "ماجونغ", Shogi: "شوغي", Go: "غو",
+  "Battle Royale": "باتل رويال", Tournament: "بطولة",
+  "Proxy Battle": "معارك بالوكالة", "Espionage": "تجسس",
+  "Assassins": "قتلة مأجورون", Mafia: "مافيا",
+  "Yakuza": "ياكوزا", "Delinquents": "جانحون",
+  "Gangs": "عصابات", "Organized Crime": "جريمة منظمة",
+  "Terrorism": "إرهاب", "War": "حرب", "Anti-War": "ضد الحرب",
+  "Politics": "سياسة", "Economics": "اقتصاد",
+  "Philosophy": "فلسفة", "Religion": "دين",
+  "Medicine": "طب", "Science": "علوم", "Technology": "تقنية",
+  "Artificial Intelligence": "ذكاء اصطناعي",
+  "Virtual World": "عالم افتراضي", "MMORPG": "لعبة أونلاين جماعية",
+  "Augmented Reality": "واقع معزز", "Virtual Reality": "واقع افتراضي",
+  "Memory Manipulation": "تلاعب بالذاكرة", "Amnesia": "فقدان ذاكرة",
+  "Tragedy": "مأساة", "Bullying": "تنمر", "Suicide": "انتحار",
+  "Death": "موت", "Disease": "مرض", "Disability": "إعاقة",
+  "Family Life": "حياة عائلية", "Parenthood": "أبوة وأمومة",
+  "Adoption": "تبني", "Marriage": "زواج", "Divorce": "طلاق",
+  "Friendship": "صداقة", "Love Triangle": "مثلث حب",
+  "Unrequited Love": "حب من طرف واحد", "Confession": "اعتراف",
+  "First Love": "حب أول", "Childhood Friends": "أصدقاء طفولة",
+  "Cohabitation": "سكن مشترك", "Neighbours": "جيران",
+  Neighbors: "جيران", "Roommates": "زملاء سكن" };
+const FORMAT_AR = { TV: "مسلسل تلفزيوني", "TV Short": "مسلسل قصير",
+  Movie: "فيلم", Special: "حلقة خاصة", OVA: "أوفا (OVA)",
+  ONA: "أونا (ONA)", Music: "موسيقي", CM: "إعلان", PV: "فيديو ترويجي" };
+const SOURCE_AR = { Manga: "مانغا", "Light Novel": "رواية خفيفة",
+  Novel: "رواية", "Web Novel": "رواية ويب", Original: "عمل أصلي",
+  "Video Game": "لعبة فيديو", "Visual Novel": "رواية مرئية",
+  Comic: "كوميكس", Anime: "أنمي", "Live Action": "تمثيل حي",
+  "Multimedia Project": "مشروع متعدد الوسائط",
+  "Picture Book": "كتاب مصور", Other: "أخرى", Doujinshi: "دوجينشي",
+  "Web Comic": "كوميكس ويب", "Game": "لعبة" };
+const STATUS_AR = { Ended: "انتهى", Continuing: "مستمر",
+  Running: "يعرض الآن", Released: "صدر", "In Production": "قيد الإنتاج",
+  Cancelled: "ملغي", Canceled: "ملغي", Planned: "مخطط",
+  "Returning Series": "مسلسل مستمر", Pilot: "حلقة تجريبية",
+  "Releasing": "يعرض الآن", Finished: "انتهى",
+  "Not Yet Released": "لم يصدر بعد", Hiatus: "متوقف مؤقتًا" };
+const valueAr = (v, map) => {
+  if (!v) return v;
+  const raw = String(v).trim();
+  if (!isArUi() || hasArabicScript(raw)) return raw;
+  return map[raw] || map[sourceLabel(raw)] || raw;
+};
+const languageLabel = (v) => valueAr(v, LANGUAGE_AR);
+const countryLabel = (v) => valueAr(v, COUNTRY_AR);
+const tagLabel = (v) => isArUi()
+  ? (TAG_AR[String(v || "").trim()] || genreLabel(v)) : v;
+const formatValueLabel = (f) => {
+  const base = ORCH?.formatLabel ? ORCH.formatLabel(f)
+    : (f ? String(f).replace(/_/g, " ") : null);
+  return base ? valueAr(base, FORMAT_AR) : null;
+};
+const sourceValueLabel = (x) => x ? valueAr(sourceLabel(x), SOURCE_AR) : null;
+// Item 4: "8.8 / 10" must read score-first in RTL too; a bidi
+// isolate keeps the pair in logical order on the Arabic page.
+const ratingOutOf10 = (r) => `<bdi dir="ltr">${esc(r)} / 10</bdi>`;
+// Item 3: every season chip leads with Season N; a derived
+// work's own name is secondary, and the series' own name is
+// never passed off as a season name.
+const seasonChipLabel = (n, name, seriesTitle) => {
+  const sub = name && name !== seriesTitle ? name : null;
+  return { main: t("season")(n), sub };
+};
+const derivedSeasonNumber = (item, rel) => {
+  const explicit = ORCH?.explicitSeasonOf?.(rel?.title)
+    || ORCH?.explicitSeasonOf?.(rel?.romajiTitle);
+  if (explicit) return explicit;
+  const cur = ORCH?.explicitSeasonOf?.(item?.title)
+    || ORCH?.explicitSeasonOf?.(item?.romajiTitle) || 1;
+  return rel?._relationKind === "prequel" ? Math.max(1, cur - 1) : cur + 1;
+};
+// End items 1-4 helpers
 
 // Merge every copy of a title we hold (catalog, list, favorites,
 // history) so affinity uses the richest metadata available: catalog
@@ -3505,7 +3784,7 @@ function vHome() {
   // image-only): logo artwork or big title, meta, overview and big
   // Watch / Details / Library buttons. Clicking the image itself
   // still opens details; dots switch slides.
-  const html = spot.length ? `<section class="spot spot-hero" id="spot" aria-roledescription="carousel">${spot.map((i, k) => `<div class="slide${k === spIdx ? " on" : ""}" aria-hidden="${k !== spIdx}"><button class="spot-img" data-a="open" data-id="${esc(i.id)}" data-type="${esc(i.media_type)}" aria-label="${esc(i.title)}" tabindex="${k === spIdx ? 0 : -1}">${art(i, true, k === spIdx, k !== spIdx)}</button><div class="shade"></div><div class="sc"><div class="tagrow"><span class="tag">${t("featured")}</span><span class="kind-tag">${kindLabel(i)}</span></div>${titleLogoHtml(i, k === spIdx)}${meta(i)}${i.overview ? `<p dir="auto">${esc(i.overview)}</p>` : ""}<div class="acts"><button class="btn p lg" data-a="watch" data-id="${esc(i.id)}">${ic("play")}${t("watchNow")}</button><button class="btn s lg" data-a="open" data-id="${esc(i.id)}" data-type="${esc(i.media_type)}">${ic("info")}${t("moreDetails")}</button><button class="btn s lg icon-only ${inList(i.id) ? "on" : ""}" data-a="wl" data-id="${esc(i.id)}" aria-pressed="${inList(i.id)}" aria-label="${inList(i.id) ? t("inLib") : t("addLib")}" title="${inList(i.id) ? t("inLib") : t("addLib")}">${ic(inList(i.id) ? "check" : "plus")}</button></div></div></div>`).join("")}${spot.length > 1 ? `<div class="spot-thumbs">${spot.map((i, k) => `<button data-a="spot" data-i="${k}" class="spot-thumb${k === spIdx ? " on" : ""}" aria-label="${esc(i.title)}"${k === spIdx ? ' aria-current="true"' : ""}><span class="spot-thumb-t" aria-hidden="true">${String(k + 1).padStart(2, "0")}</span><span class="spot-thumb-bar"><i></i></span></button>`).join("")}</div>` : ""}</section>` : "";
+  const html = spot.length ? `<section class="spot spot-hero" id="spot" aria-roledescription="carousel">${spot.map((i, k) => `<div class="slide${k === spIdx ? " on" : ""}" aria-hidden="${k !== spIdx}"><button class="spot-img" data-a="open" data-id="${esc(i.id)}" data-type="${esc(i.media_type)}" aria-label="${esc(i.title)}" tabindex="${k === spIdx ? 0 : -1}">${art(i, true, k === spIdx, k !== spIdx)}</button><div class="shade"></div><div class="sc"><div class="tagrow"><span class="tag">${t("featured")}</span><span class="kind-tag">${kindLabel(i)}</span></div>${titleLogoHtml(i, k === spIdx)}${meta(i)}${i.overview ? `<p dir="auto">${esc(i.overview)}</p>` : ""}<div class="acts"><button class="btn p lg" data-a="watch" data-id="${esc(i.id)}">${ic("play")}${t("watchNow")}</button><button class="btn s lg" data-a="open" data-id="${esc(i.id)}" data-type="${esc(i.media_type)}">${ic("info")}${t("moreDetails")}</button><button class="btn s lg icon-only ${inList(i.id) ? "on" : ""}" data-a="wl" data-id="${esc(i.id)}" aria-pressed="${inList(i.id)}" aria-label="${inList(i.id) ? t("inLib") : t("addLib")}" title="${inList(i.id) ? t("inLib") : t("addLib")}">${ic(inList(i.id) ? "check" : "plus")}</button></div></div></div>`).join("")}${spot.length > 1 ? `<div class="spot-thumbs">${spot.map((i, k) => `<button data-a="spot" data-i="${k}" class="spot-thumb${k === spIdx ? " on" : ""}" aria-label="${esc(displayTitle(i))}" title="${esc(displayTitle(i))}"${k === spIdx ? ' aria-current="true"' : ""}><span class="spot-thumb-t" dir="auto">${esc(displayTitle(i))}</span><span class="spot-thumb-bar"><i></i></span></button>`).join("")}</div>` : ""}</section>` : "";
   // Personalized rows (affinity/picks/because/wrapped) are NOT built
   // in first paint: v0.6.0 defers them to idle time, chunked with
   // yields, into #home-personal. They were the heaviest synchronous
@@ -3723,8 +4002,6 @@ function paintSpot(s) {
     if (k === spIdx) e.setAttribute("aria-current", "true");
     else e.removeAttribute("aria-current");
   });
-  const cnt = s.querySelector(".spot-count b");
-  if (cnt) cnt.textContent = String(spIdx + 1).padStart(2, "0");
 }
 function startSpot() {
   clearInterval(spTimer);
@@ -4720,12 +4997,16 @@ function episodesHtml(item, season, currentEp = null) {
     const thBig = th && th.includes("/w185.") ? th.replace("/w185.", "/w342.") : null;
     // No fallback to series art (that is the duplicate); without an
     // own still, a distinct designed placeholder per episode.
-    const generic = ORCH?.genericEpisodeName
-      ? ORCH.genericEpisodeName(e.name, e.episode) : !e.name;
-    // v1.8.26 item 8: no still -> the tile shows the episode
-    // number (E7), not the clipped series title; no year line.
-    return art({ id: "", title: th ? (e.name || item.title)
-        : `E${e.episode}`,
+    if (!th) {
+      // Item 2: no real still -> neutral varied placeholder with
+      // no number on it (the row title already names the episode
+      // once); never the same red gradient down the whole list.
+      const [g1, g2] = epPhGrad
+        ? epPhGrad(`${item.title}:${e.season}:${e.episode}`)
+        : ["#2B3138", "#171A1F"];
+      return `<div class="art ep-ph" style="--ph1:${g1};--ph2:${g2}" aria-hidden="true"><span class="ep-ph-ic">${ic("film")}</span></div>`;
+    }
+    return art({ id: "", title: e.name || item.title,
       year: null, genres: [],
       backdrop_url: th, poster_url: null, logo_url: null },
       true, false, false, idx < 8, thBig); };
@@ -4744,11 +5025,22 @@ function episodesHtml(item, season, currentEp = null) {
       : isWatched ? `<span class="pill ok">${ic("check")}${t("watched")}</span>`
       : isNext ? `<span class="pill rd"><i></i>${seen.size ? t("upNext") : t("startHere")}</span>` : "";
     const favEp = isFavEpisode(item, e);
-    return `<div class="er ${isNext ? "nx" : ""} ${isCur ? "cur" : ""} ${isWatched ? "seen" : ""}" tabindex="0" role="button" data-a="episode" data-season="${e.season}" data-ep="${e.episode}"${isCur ? ' aria-current="true"' : ""}>
-      <span class="en">${e.episode}</span>
+    // Item 2: a generic "Episode N" name is UI text, so it is
+    // localized; a real episode title stays as written and the
+    // localized Season/Episode line sits under it. Either way
+    // the number is named once — no .en column, no E-number
+    // tile, no SxEx repeat under a generic title.
+    const genericName = ORCH?.genericEpisodeName
+      ? ORCH.genericEpisodeName(e.name, e.episode) : !e.name;
+    const epTitle = genericName ? t("episodeN")(e.episode) : e.name;
+    const epMeta = [genericName ? null
+        : `${t("season")(e.season)} · ${t("episodeN")(e.episode)}`,
+      e.released ? fmtDate(e.released) : null, e.runtime || null]
+      .filter(Boolean).join(" · ");
+    return `<div class="er ${isNext ? "nx" : ""} ${isCur ? "cur" : ""} ${isWatched ? "seen" : ""}" tabindex="0" role="button" data-a="episode" data-season="${e.season}" data-ep="${e.episode}"${isCur ? ' aria-current="true"' : ""} aria-label="${esc(epTitle)}">
       <span class="th">${epArt(e, epIdx)}<span class="pl2">${ic("play")}</span>${progressBar(progressFor(item, e))}</span>
-      <span class="tx"><span class="eh"><b>${esc(e.name || t("episodeN")(e.episode))}</b>${+e.rating > 0 ? `<span class="rt3">★ ${esc(e.rating)}</span>` : ""}</span>
-      <small>S${e.season} · E${e.episode}${e.released ? " · " + esc(fmtDate(e.released)) : ""}${e.runtime ? " · " + esc(e.runtime) : ""}</small>
+      <span class="tx"><span class="eh"><b dir="auto">${esc(epTitle)}</b>${+e.rating > 0 ? `<span class="rt3">★ ${esc(e.rating)}</span>` : ""}</span>
+      ${epMeta ? `<small>${esc(epMeta)}</small>` : ""}
       ${e.overview ? `<p class="${settings.spoilers && !isWatched ? "spo" : ""}">${esc(e.overview)}</p>` : ""}</span>
       <span class="ea">${pill}<button class="ib epfav ${favEp ? "on" : ""}" data-a="ep-fav" data-season="${e.season}" data-ep="${e.episode}" aria-pressed="${favEp}" aria-label="${favEp ? t("unfavEpisode") : t("favEpisode")}" title="${favEp ? t("unfavEpisode") : t("favEpisode")}">${ic("heart")}</button><button class="ib epw ${isWatched ? "on" : ""}" data-a="ep-watched" data-season="${e.season}" data-ep="${e.episode}" aria-pressed="${isWatched}" aria-label="${isWatched ? t("unmarkEpWatched") : t("markEpWatched")}" title="${isWatched ? t("unmarkEpWatched") : t("markEpWatched")}">${ic(isWatched ? "check" : "eye")}</button><button class="ib" data-a="epdl" data-season="${e.season}" data-ep="${e.episode}" aria-label="${t("downloadEp")}" title="${t("downloadEp")}">${ic("download")}</button></span>
     </div>`;
@@ -5167,7 +5459,7 @@ const imdbRatingOf = (item) => {
   return null;
 };
 const extScoreHtml = (score) => score != null
-  ? `${ic("star", "f")}${score.toFixed(1)}<small>/ 10</small>`
+  ? `${ic("star", "f")}<bdi dir="ltr">${score.toFixed(1)}<small> / 10</small></bdi>`
   : `<span class="ext-none">—</span>`;
 const imdbCardHtml = (item) => {
   const id = imdbIdOf(item), score = imdbRatingOf(item);
@@ -5587,7 +5879,7 @@ function malPaint(item, d) {
     ...stats].join(" · ");
   box.innerHTML = `<span class="ext-top"><span class="mal-badge">MAL</span></span>
     <span class="ext-score">${d.score != null
-      ? `${ic("star", "f")}${d.score.toFixed(2)}<small>/ 10</small>`
+      ? `${ic("star", "f")}<bdi dir="ltr">${d.score.toFixed(2)}<small> / 10</small></bdi>`
       : extScoreHtml(null)}</span>
     <span class="ext-bar"><i style="width:${d.score != null ? Math.round(d.score * 10) : 0}%"></i></span>
     <span class="ext-sub">${d.score != null
@@ -6166,8 +6458,8 @@ function seasonSelectorHtml(item, seasons, selected) {
     const label = derived && name
       ? `${name} · ${t("season")(x)} · ${t("episodesCount")(count)} · ${t("openSeason")}`
       : `${t("season")(x)} · ${t("episodesCount")(count)}`;
-    const text = derived && name ? `${t("season")(x)} · ${name}` : t("season")(x);
-    return `<button class="chip ${x === selected ? "on" : ""}${derived ? " derived" : ""}" data-a="${view === "watch" ? "season" : "season-page"}" data-k="${x}" title="${esc(label)}" aria-label="${esc(label)}" aria-pressed="${x === selected}">${esc(text)}</button>`;
+    const chip = seasonChipLabel(x, derived ? name : null, item.title);
+    return `<button class="chip ${x === selected ? "on" : ""}${derived ? " derived" : ""}" data-a="${view === "watch" ? "season" : "season-page"}" data-k="${x}" title="${esc(label)}" aria-label="${esc(label)}" aria-pressed="${x === selected}">${esc(chip.main)}${chip.sub ? `<small class="chip-sub" dir="auto">${esc(chip.sub)}</small>` : ""}</button>`;
   }).join("");
   // Arrows flank the row so later seasons (9+) are reachable even
   // though the scrollbar is hidden; revealSeasonSelector hides an
@@ -6502,11 +6794,11 @@ const REL_GROUP_LABEL = { mainline: "relGroupMainline",
 const relatedCardHtml = (i) => `
   <div class="rel-card" tabindex="0" role="button" data-a="open" data-id="${esc(i.id)}"
     data-type="${esc(i.media_type || "movie")}"
-    aria-label="${esc(i.title)} · ${esc(relationLabel(i._relationKind))} · ${esc(t("independentWork"))}">
+    aria-label="${esc(displayTitle(i))} · ${esc(relationLabel(i._relationKind))} · ${esc(t("independentWork"))}">
     <span class="rel-th">${art(i)}${hoverActs(i)}<span class="rel-bdg">${esc(relationLabel(i._relationKind))}</span></span>
-    <span class="rel-tx"><b>${esc(i.title)}</b>
+    <span class="rel-tx"><b dir="auto">${esc(displayTitle(i))}</b>
     <small>${[i.year, kindLabel(i),
-      ORCH?.formatLabel ? ORCH.formatLabel(i.format) : i.format,
+      formatValueLabel(i.format),
       i.episodesTotal ? t("episodesCount")(i.episodesTotal) : null,
       +i.rating > 0 ? "★ " + i.rating : null].filter(Boolean).join(" · ")}</small>
     <small class="rel-from">${["derived","spinoff"].includes(ORCH?.relationGroup?.(i._relationKind)) && i._derivedFromTitle
@@ -6542,7 +6834,16 @@ async function loadRelated() {
       const b = document.createElement("button");
       b.className = "chip derived"; b.dataset.a = "open";
       b.dataset.id = i.id; b.dataset.type = i.media_type || "series";
-      b.textContent = i.title; b.title = i.title;
+      // Item 3: the chip leads with Season N (explicit in the
+      // derived title, else the prequel/sequel relation), the
+      // derived work's name secondary — never the series name
+      // standing where "Season 2" belongs.
+      const chip = seasonChipLabel(derivedSeasonNumber(item, i),
+        displayTitle(i), displayTitle(item));
+      b.innerHTML = `${esc(chip.main)}${chip.sub
+        ? `<small class="chip-sub" dir="auto">${esc(chip.sub)}</small>` : ""}`;
+      b.title = chip.sub ? `${chip.main} · ${chip.sub}` : chip.main;
+      b.setAttribute("aria-label", b.title);
       if (i._relationKind === "prequel") sel.prepend(b); else sel.append(b);
     }
     syncSeasonArrows();
@@ -6671,15 +6972,16 @@ async function vDetails(id, mediaType, gen = null) {
   const rel = sim.slice(0, 12);
   const rec = sim.slice(12, 24);
   const kv = [[t("type"), kindLabel(item)], [t("year"), item.year], [t("runtime"), runtimeLabel(item)],
-    [t("rating"), +item.rating > 0 ? `${item.rating} / 10` : null], [t("genres"), item.genres?.map(genreLabel).join(", ")],
+    [t("rating"), +item.rating > 0 ? ratingOutOf10(item.rating) : null, null, null, true], [t("genres"), item.genres?.map(genreLabel).join(", ")],
     [t("director"), item.directors?.join(", "), item.directors, "person-works"], [t("writer"), item.writers?.join(", "), item.writers, "person-works"],
-    [t("country"), item.country], [t("language"), item.language], [t("status"), item.status ? statusLabel(item.status) : null],
+    [t("country"), countryLabel(item.country)], [t("language"), languageLabel(item.language)], [t("status"), item.status ? statusLabel(item.status) : null],
     ...(item.season && item.seasonYear ? [[t("seasonalAnime"), seasonLabel(item.season, item.seasonYear)]] : []),
-    ...(item.format ? [[t("type"), ORCH?.formatLabel ? ORCH.formatLabel(item.format) : item.format.replace(/_/g, " ")]] : []),
+    ...(item.format ? [[t("format"), formatValueLabel(item.format)]] : []),
     ...(item.episodesTotal ? [[t("episodes"), t("episodesCount")(item.episodesTotal)]] : []),
+    [t("arabicTitle"), hasArabicScript(item.ar_title) ? item.ar_title : null],
     [t("nativeTitle"), item.nativeTitle], [t("romajiTitle"), item.romajiTitle !== item.title ? item.romajiTitle : null],
-    [t("studio"), item.studio, item.studio ? [item.studio] : null, "studio-works"], [t("sourceMaterial"), item.source ? sourceLabel(item.source) : null],
-    [t("tags"), item.tags?.join(", ")],
+    [t("studio"), item.studio, item.studio ? [item.studio] : null, "studio-works"], [t("sourceMaterial"), sourceValueLabel(item.source)],
+    [t("tags"), item.tags?.map(tagLabel).join(", ")],
     [t("popularity"), item.popularity ? Number(item.popularity).toLocaleString() : null],
     [t("released"), item.released ? fmtDate(item.released) : null], [t("awards"), item.awards]]
     .filter(([, v]) => v);
@@ -6725,10 +7027,13 @@ async function vDetails(id, mediaType, gen = null) {
       ${detailsTitleHtml(item)}
       ${item.nativeTitle && item.nativeTitle !== item.title ? `<div class="meta"><span>${esc(item.nativeTitle)}</span>${item.romajiTitle && item.romajiTitle !== item.title ? `<span>${esc(item.romajiTitle)}</span>` : ""}</div>` : ""}
       ${meta(item)}
-      ${item.country || item.language ? `<div class="meta">${item.country ? `<span>${esc(item.country)}</span>` : ""}${item.language ? `<span>${esc(item.language)}</span>` : ""}</div>` : ""}
+      ${item.country || item.language ? `<div class="meta">${item.country ? `<span>${esc(countryLabel(item.country))}</span>` : ""}${item.language ? `<span>${esc(languageLabel(item.language))}</span>` : ""}</div>` : ""}
       ${item.genres?.length ? `<div class="gen">${item.genres.map((g) => `<button data-a="dgenre" data-g="${esc(g)}">${esc(genreLabel(g))}</button>`).join("")}</div>` : ""}
       ${(() => { const ov = ORCH?.overviewPlan ? ORCH.overviewPlan(item.overview || "") : { text: item.overview || "", collapsed: item.overview || "", needsToggle: false };
-        return ov.text ? `<p class="d-overview" dir="auto" data-full="${esc(ov.text)}" data-short="${esc(ov.collapsed)}">${esc(ov.collapsed)}</p>${ov.needsToggle ? `<button class="btn g sm overview-toggle" data-a="overview-toggle" aria-expanded="false">${t("readMore")}</button>` : ""}` : ""; })()}
+        if (!ov.text) return "";
+        const srcNote = isArUi() && !hasArabicScript(ov.text)
+          ? `<small class="story-src">${esc(t("storySourceEnglish"))}</small>` : "";
+        return `<div class="story-block"><h4 class="story-h">${esc(t("story"))}</h4>${srcNote}<p class="d-overview" dir="auto" data-full="${esc(ov.text)}" data-short="${esc(ov.collapsed)}">${esc(ov.collapsed)}</p>${ov.needsToggle ? `<button class="btn g sm overview-toggle" data-a="overview-toggle" aria-expanded="false">${t("readMore")}</button>` : ""}</div>`; })()}
       ${credits ? `<div class="credits">${credits}</div>` : ""}
       <div class="acts"><button class="btn p lg" data-a="watch" data-prep="1" data-id="${esc(id)}"${playEp}>${ic("play")}${playLabel}</button>
       <button class="btn s lg" data-a="dl" data-id="${esc(id)}"${playEp}>${ic("download")}${nx ? t("downloadEp") : t("download")}</button></div>
@@ -6743,7 +7048,7 @@ async function vDetails(id, mediaType, gen = null) {
     <div class="dbody">
       <div class="dtabs">${tabs.map(([k, l], i) =>
         `<button class="${i ? "" : "on"}" data-a="dscroll" data-t="${k}">${l}</button>`).join("")}</div>
-      <div class="sec" id="sec-ov"><h3>${t("details")}</h3><div class="kv">${kv.map(([k, v, names, act]) => `<div><small>${k}</small><b>${names?.length && act ? nameLinks(names, act) : esc(v)}</b></div>`).join("")}</div></div>
+      <div class="sec" id="sec-ov"><h3>${t("details")}</h3><div class="kv">${kv.map(([k, v, names, act, html]) => `<div><small>${k}</small><b dir="auto">${names?.length && act ? nameLinks(names, act) : html ? v : esc(v)}</b></div>`).join("")}</div></div>
       ${seasons.length ? episodesSectionHtml(item, seasons) : ""}
       ${isLikelyAnime(item) ? `<div class="sec" id="sec-tr"><h3>${t("trailersExtras")}</h3>
         <div class="car"><span class="src-note" id="themes-loading">${t("loadingThemes")}</span></div></div>` : ""}
@@ -13552,10 +13857,13 @@ async function autoPlayInner(item, episode = null, opts = {}) {
   // v1.8.60: what the title page shows when a hunt ends with nothing -
   // one line, no modal, and the Sources pill stays available.
   const quietHuntEnd = (message) => {
-    const note = $("#find-note");
-    if (note) { note.textContent = message; note.hidden = false; }
-    el.classList.remove("warming");
-    phaseLog("hunt-quiet-end shown=note");
+    // Item 5: this used to leave one 13px grey note on black
+    // (removing .warming faded the backdrop to opacity 0) with
+    // no icon, no retry and no reason. The hunt ending with
+    // nothing is a failure: paint the fail shell over the
+    // still, with icon, reason, Retry and Sources.
+    paintPlayerFail(item, episode, "failReasonNoSource");
+    phaseLog("hunt-quiet-end shown=fail-shell");
     recordPlaybackMetric("no-source");
   };
   const onProgress = (ms) => {
@@ -14534,7 +14842,9 @@ function openCandidateSheet() {
       ${qNum(c) ? `<span class="qbadge">${qNum(c)}p</span>` : ""}</button>`).join("")}
     ${entries.length ? `<details ${wasOpen ? "open" : ""} style="margin-top:14px"><summary class="src-note" style="cursor:pointer">${esc(t("srcSummary")(tried, entries.length, foundSrc, noDom))}</summary>
       <div style="margin-top:10px">${statusRows}</div></details>` : ""}</div>
-    <div class="src-actions"><button class="btn g" data-a="close">${t("cancel")}</button></div>`, true);
+    ${!playCtx.candidates.length && !entries.length
+      ? `<p class="src-note">${esc(t("noSourcesBody"))}</p>` : ""}
+    <div class="src-actions"><button class="btn p" data-a="pretry">${ic("refresh")}${esc(t("retry"))}</button><button class="btn g" data-a="close">${t("cancel")}</button></div>`, true);
   const m = $(".modal"); if (m && scroll) m.scrollTop = scroll;
 }
 const srtToVtt = (txt) => "WEBVTT\n\n" + String(txt).replace(/^\uFEFF/, "")
@@ -14585,7 +14895,17 @@ function setPlayerFullscreen(on) {
 // exit the embedded player snaps back to its slot rect.
 document.addEventListener("fullscreenchange", () => {
   fsByPlayer = !!document.fullscreenElement;
-  if (!document.fullscreenElement) syncWatchRect();
+  if (document.fullscreenElement) {
+    // Chromium reserves Escape to leave fullscreen and may
+    // never deliver the keydown; the Keyboard Lock API hands
+    // it to the page so Escape exits the player (item 6).
+    // Best-effort: unsupported WebViews keep native behaviour.
+    try { navigator.keyboard?.lock?.(["Escape"])?.catch?.(() => {}); }
+    catch { /* native Escape still leaves fullscreen */ }
+  } else {
+    try { navigator.keyboard?.unlock?.(); } catch { /* noop */ }
+    syncWatchRect();
+  }
 });
 // Back / Escape / gamepad-B closes playback and returns to the
 // page Play was pressed on. There is no mini player.
@@ -14664,31 +14984,51 @@ function warmShell(item, episode, mode) {
 // One failure, in the same language as the wait: the still stays, one
 // line says it plainly, and two quiet actions are offered. No alert icon,
 // no "all servers failed" alarm, and he is not thrown out of the player.
-function paintPlayerFail(item, episode) {
+function paintPlayerFail(item, episode, reasonKey = "failReasonStream") {
   diagPlay(`diag-play result=fail ${diagWork(item, episode)}`, { work: item?.id, ep: episode ? `S${episode.season}E${episode.episode}` : "-", reason: "could-not-play" });
   playerFailState = Date.now(); // v1.8.83 (D1): this is not playback
   const el = $("#player");
-  if (!el || !el.classList.contains("show")) return false;  el.classList.remove("warming");
-  el.classList.add("error");
+  if (!el || !el.classList.contains("show")) return false;
+  el.classList.remove("warming", "idle");
+  el.classList.add("error", "on");
   $("#find-note")?.setAttribute("hidden", "");
+  // Item 5: the backdrop stays visible behind the failure.
+  // .pl.error .pl-start is opacity .92 in CSS; if this shell
+  // never had a still (direct-stream failure), add one now.
+  if (!el.querySelector(".pl-start")) {
+    const still = playerStill(item);
+    const bg = document.createElement("div");
+    bg.className = "pl-start";
+    if (still) bg.style.backgroundImage = `url("${still}")`;
+    el.prepend(bg);
+  }
   if ($("#pl-fail")) return true;
   const box = document.createElement("div");
   box.id = "pl-fail";
   box.className = "pl-fail";
+  box.setAttribute("dir", "auto");
+  box.setAttribute("role", "alert");
   // The settings test stream has nowhere to fail over to: it offers the
   // settings that produced it instead of a retry that cannot work.
   box.innerHTML = item?.id === "__test__"
-    ? `<p>${esc(t("streamFail"))}</p>
+    ? `<span class="pl-fail-ic">${ic("alert")}</span>
+    <p>${esc(t("streamFail"))}</p>
+    <small class="pl-fail-reason">${esc(t("failReasonStream"))}</small>
     <div class="pl-fail-acts">
       <button class="btn p" data-a="psettings">${esc(t("settings"))}</button>
       <button class="btn s" data-a="pclose">${esc(t("back"))}</button>
     </div>`
-    : `<p>${esc(t("allSourcesFailed"))}</p>
+    : `<span class="pl-fail-ic">${ic("alert")}</span>
+    <p>${esc(t("allSourcesFailed"))}</p>
+    <small class="pl-fail-reason">${esc(t(reasonKey))}</small>
     <div class="pl-fail-acts">
       <button class="btn p" data-a="pretry">${ic("refresh")}${esc(t("retry"))}</button>
-      <button class="btn s" data-a="psources">${esc(t("sources"))}</button>
+      <button class="btn s" data-a="psources">${ic("layers")}${esc(t("sources"))}</button>
+      <button class="btn s" data-a="pclose">${esc(t("back"))}</button>
     </div>`;
   el.appendChild(box);
+  box.querySelector("[data-a='pretry'],[data-a='psettings']")
+    ?.focus({ preventScroll: true });
   return true;
 }
 // A failure before the player is on screen still gets the player's frame:
@@ -14698,7 +15038,7 @@ function openQuietFail(item, episode, mode) {
   if (!item) return false;
   const el = warmShell(item, episode, mode);
   if (!el) return false;
-  return paintPlayerFail(item, episode);
+  return paintPlayerFail(item, episode, "failReasonNoSource");
 }
 function closePlayer(keepFs = false, opts = {}) {
   firstFrameGateUntil = 0;
@@ -17182,7 +17522,7 @@ function renderVideoPlayer(item, url, opts = {}) {
   const onKey = (e) => {
     if (/INPUT|TEXTAREA|SELECT/.test(document.activeElement?.tagName || "")) return;
     if (watchPageFocus()) return;
-    if ($("#modal") || $("#trl")) { if (e.key === "Escape") { closeModal(); closeTrailerModal(); } return; }
+    if ($("#modal") || $("#trl")) return; // Escape: global handler
     const k = e.key, lk = k.toLowerCase();
     if (k === " " || lk === "k") { e.preventDefault(); togglePlay(); }
     else if (k === "ArrowRight" || lk === "l") jump(settings.seekStep);
@@ -17204,8 +17544,9 @@ function renderVideoPlayer(item, url, opts = {}) {
     else if (k === "[") premiumKeys?.rate(-1);
     else if (k === "]") premiumKeys?.rate(1);
     else if (/^[0-9]$/.test(k) && video.duration) scheduleSeek(video.duration * (+k) / 10, 0);
-    else if (k === "Escape" && !document.fullscreenElement) {
-      backFromPlayer();
+    else if (k === "Escape") {
+      // Owned by the global Escape handler (item 6); handling
+      // it here too closed the player twice / navigated twice.
     }
     wake();
   };
@@ -17421,6 +17762,54 @@ function queueBackgroundHomeRepaint(reason) {
   };
   bgHomeRepaintTimer = setTimeout(fire, 400);
 }
+// Item 13: Home was rebuilt up to 8 times in the first seconds —
+// every render() launched a learnSeasonsFor batch (cap 16, budget
+// 128), a learned batch queued a full repaint, and that repaint
+// launched the next batch. Two guards now: (1) season learning
+// runs as ONE session that walks its batches silently, painting
+// at most twice (first learned batch, then once at the end; the
+// 400ms background debounce merges those when they land close);
+// (2) a Home render whose HTML is byte-identical to the Home
+// already in the DOM skips the innerHTML rebuild and the loaders
+// that refill its boxes (personal/season/trending/lazy rails).
+let lastHomeHtml = null;
+const isIdenticalHomePaint = (viewName, html, last, hasHomeDom) =>
+  viewName === "home" && !!html && html === last && !!hasHomeDom;
+let seasonLearnSession = null;
+function queueSeasonLearn() {
+  if (seasonLearnSession) return seasonLearnSession;
+  if (!["home", "library", "profile"].includes(view)) return null;
+  seasonLearnSession = (async () => {
+    let learnedAny = false, learnedSinceRepaint = false, repainted = false;
+    const repaint = () => {
+      // Repaint only near the top so learning never yanks scroll.
+      if ((($("#view")?.scrollTop) || 0) >= 80) return false;
+      if (view === "home") queueBackgroundHomeRepaint("season-learn");
+      else if (view === "library" || view === "profile") render();
+      else return false;
+      return true;
+    };
+    try {
+      // Bounded by the tried-set: a batch that attempts nothing
+      // new (all known, or the 128 budget spent) ends the session.
+      for (let batch = 0; batch < 32; batch++) {
+        if (!["home", "library", "profile"].includes(view)) break;
+        const triedBefore = seasonLearnTried.size;
+        const learned = await learnSeasonsFor(
+          filterContent([...myList(), ...favs(), ...allItems]),
+          liteMode() ? 6 : 16);
+        if (seasonLearnTried.size === triedBefore) break;
+        if (learned) { learnedAny = true; learnedSinceRepaint = true; }
+        if (learnedSinceRepaint && !repainted && repaint()) {
+          repainted = true; learnedSinceRepaint = false;
+        }
+        await yieldMain();
+      }
+      if (learnedAny && learnedSinceRepaint) repaint();
+    } catch { /* learning is best-effort; entries stay one work */ }
+  })().finally(() => { seasonLearnSession = null; });
+  return seasonLearnSession;
+}
 async function render() {
   const gen = ++renderGen;
   // Scroll policy: Back restores the exact position, forward
@@ -17473,7 +17862,14 @@ async function render() {
   // (Details/Settings fetch): never paint stale HTML over it.
   if (gen !== renderGen) return;
   renderLog(`render ${view} html=${h.length} start`);
-  phase(`render ${view} innerHTML`, () => { v.innerHTML = h; });
+  const homeIdentical = isIdenticalHomePaint(view, h, lastHomeHtml,
+    v.querySelector(".vin-home"));
+  if (homeIdentical)
+    renderLog("render home identical html, innerHTML skipped");
+  else {
+    phase(`render ${view} innerHTML`, () => { v.innerHTML = h; });
+    lastHomeHtml = view === "home" ? h : null;
+  }
   // Screen-reader/keyboard: announce real page changes and move
   // focus to main on navigation (not on same-page repaints).
   if (view !== lastAnnouncedView) {
@@ -17522,16 +17918,12 @@ async function render() {
       }, 220);
     });
   }
-  if (view === "home") { startSpot(); setupLazyRails(); queueHomePersonal(); loadHomeSeason(); loadHomeTrendingAnime(); }
-  if (["home", "library", "profile"].includes(view)) {
-    const v0 = view;
-    learnSeasonsFor(filterContent([...myList(), ...favs(), ...allItems]), liteMode() ? 6 : 16)
-      .then((learned) => {
-        // Repaint only near the top so learning never yanks scroll.
-        if (learned && view === v0 && ($("#view")?.scrollTop || 0) < 80)
-          v0 === "home" ? queueBackgroundHomeRepaint("season-learn") : render();
-      }).catch(() => {});
-  }
+  // Identical Home: DOM, filled personal/season/trending boxes and
+  // the lazy-rail observer are already in place — only the hero
+  // timer (cleared above) restarts. Refilling would repaint boxes
+  // the identical-HTML guard just saved.
+  if (view === "home") { startSpot(); if (!homeIdentical) { setupLazyRails(); queueHomePersonal(); loadHomeSeason(); loadHomeTrendingAnime(); } }
+  if (["home", "library", "profile"].includes(view)) queueSeasonLearn();
   if (animeHubOn()) {
     // Same three loaders the browse page uses; each repaints the home
     // in place when its data lands.
@@ -18294,11 +18686,22 @@ document.addEventListener("click", async (e) => {
       if (!saveGoogleAccount(null)) toast(t("storageFull"), "alert");
       toast(t("signedOut"), "check"); renderTop(); render(); },
     pclose: () => backFromPlayer(),
-    psources: () => { if (playCtx) openCandidateSheet(); },
+    psources: () => {
+      // Item 6: Sources must never be a dead click. A failure
+      // shell opened without a hunt (extract failure) has no
+      // playCtx yet — build the minimal one for this title so
+      // the sheet (and its Retry) always opens.
+      if (!playCtx && nowPlaying?.item)
+        playCtx = { item: nowPlaying.item, episode: nowPlaying.episode,
+          candidates: [], idx: 0, session: null,
+          sourceRun: lastSourceRun };
+      if (playCtx) openCandidateSheet();
+    },
     // Manual retry after every server failed: a fresh session and
     // a fresh hunt (explicit user action, so the attempt budget
     // and the one automatic fresh hunt both reset).
     pretry: () => {
+      closeModal();
       if (!playCtx) return;
       playCtx.retriedFresh = false;
       playCtx.identityRetry = true;
@@ -18675,6 +19078,21 @@ document.addEventListener("keydown", (e) => {
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "b") {
     e.preventDefault();
     settings.collapsed = !settings.collapsed; saveSettings(); renderSide();
+    return;
+  }
+  // Item 6: Escape exits the player from every shell — hunt,
+  // failure and playing, fullscreen or not. This used to
+  // return early for a non-watch player and rely on the video
+  // player's own handler, which the hunt/fail shells never
+  // install and which ignored Escape in fullscreen, so Escape
+  // did nothing there. A modal/trailer on top closes first;
+  // typing in the page search keeps its own Escape.
+  if (e.key === "Escape" && playerOpen
+      && !/INPUT|TEXTAREA|SELECT/.test(document.activeElement?.tagName || "")) {
+    e.preventDefault();
+    if ($("#trl")) closeTrailerModal();
+    else if ($("#modal")) closeModal();
+    else backFromPlayer();
     return;
   }
   // The embedded watch-page player shares the page: page shortcuts

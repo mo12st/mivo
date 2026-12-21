@@ -16,8 +16,10 @@ test("both season selectors share the number-only helper", () => {
   // chip label stays gone from both places.
   // v1.6.8: ordinary chips still read "Season N"; a derived part
   // chip appends its own name and opens its own page instead.
-  assert.match(main, /const text = derived && name \? `\$\{t\("season"\)\(x\)\} · \$\{name\}` : t\("season"\)\(x\);/);
-  assert.match(main, /aria-pressed="\$\{x === selected\}">\$\{esc\(text\)\}<\/button>/);
+  // Item 3 (local batch): chip leads Season N via seasonChipLabel,
+  // derived name secondary in .chip-sub, series name suppressed.
+  assert.match(main, /const chip = seasonChipLabel\(x, derived \? name : null, item\.title\);/);
+  assert.match(main, /aria-pressed="\$\{x === selected\}">\$\{esc\(chip\.main\)\}/);
   assert.doesNotMatch(main,
     /data-a="season" data-k="\$\{x\}">\$\{t\("season"\)\(x\)\} ·/);
   // Full label survives for hover/screen readers.

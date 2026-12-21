@@ -36,7 +36,8 @@ test("metahub and MAL twins keep working", () => {
     "https://images.metahub.space/poster/medium/tt123/img");
   assert.strictEqual(ORCH.artUpgradeUrl({},
     "https://images.metahub.space/background/small/tt123/img", true),
-    "https://images.metahub.space/background/large/tt123/img");
+    // Item 11: medium ceiling, not the 477KB large.
+    "https://images.metahub.space/background/medium/tt123/img");
   assert.strictEqual(ORCH.artUpgradeUrl({},
     "https://cdn.myanimelist.net/images/anime/1234/5678.jpg", false),
     "https://cdn.myanimelist.net/images/anime/1234/5678l.jpg");
@@ -61,7 +62,7 @@ test("AniList banner strip is recognised and loses hero ranking", () => {
 test("wiring: upgrade gate, strip hero, title treatment, whole poster", () => {
   assert.match(main, /ORCH\.artUpgradeUrl\(i, first, backdrop\)/);
   // Cards keep the light cover; only priority posters upgrade.
-  assert.match(main, /const upgrade = upgradeUrl \|\| \(ORCH\?\.artUpgradeUrl/);
+  assert.match(main, /const upgrade = upgradeUrl \|\| \(priority && ORCH\?\.artUpgradeUrl/);
   assert.match(main, /dback-strip/);
   assert.match(main, /class="title-fx"/);
   assert.match(css, /\.dposter \.art img\{object-fit:contain/);
@@ -70,8 +71,8 @@ test("wiring: upgrade gate, strip hero, title treatment, whole poster", () => {
 });
 
 test("version is 1.8.64 everywhere", () => {
-  assert.strictEqual(JSON.parse(read("package.json")).version, "1.8.144");
+  assert.strictEqual(JSON.parse(read("package.json")).version, "1.8.145");
   assert.strictEqual(
-    JSON.parse(read("src-tauri/tauri.conf.json")).version, "1.8.144");
-  assert.match(read("src-tauri/Cargo.toml"), /^version = "1\.8\.144"$/m);
+    JSON.parse(read("src-tauri/tauri.conf.json")).version, "1.8.145");
+  assert.match(read("src-tauri/Cargo.toml"), /^version = "1\.8\.145"$/m);
 });

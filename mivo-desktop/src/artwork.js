@@ -19,6 +19,28 @@ const phGrad = (title) => {
   for (const c of String(title || "mivo")) h = (h * 31 + c.codePointAt(0)) >>> 0;
   return PH_GRADS[h % PH_GRADS.length];
 };
+// Item 2: episode tiles without a real still get a neutral,
+// varied placeholder — not the same red gradient with the
+// episode number repeated on it.
+const EP_PH_GRADS = [["#2B3138", "#171A1F"], ["#24333A", "#141A1E"],
+  ["#33302A", "#1C1A16"], ["#2A2E3A", "#16181F"],
+  ["#26332E", "#141B18"], ["#38303A", "#1E181F"],
+  ["#2E3A33", "#171E1A"], ["#3A332A", "#201B14"]];
+const epPhGrad = (seed) => {
+  let h = 0;
+  for (const c of String(seed || "mivo")) h = (h * 33 + c.codePointAt(0)) >>> 0;
+  return EP_PH_GRADS[h % EP_PH_GRADS.length];
+};
+// Item 12: AniList covers arrive as large (47.5KB measured)
+// where a metahub small poster is ~29KB. The CDN path itself
+// names the size, so rewrite large/extraLarge to medium first
+// (large stays the fallback; the details poster still upgrades
+// to extraLarge through artUpgradeUrl, cards never do).
+const anilistVariants = (url) => {
+  const m = String(url || "").match(/^(https?:\/\/[^/]*anilist\.co\/.*\/cover\/)(?:extraLarge|large|medium)\/(.+)$/);
+  if (!m) return [];
+  return [`${m[1]}medium/${m[2]}`, `${m[1]}large/${m[2]}`];
+};
 const metahubVariants = (url, backdrop) => {
   const m = String(url || "").match(/^(https?:\/\/)(?:images|live)\.metahub\.space\/(poster|background|logo)\/(small|medium|large)\/(tt\d+)\/img(.*)$/);
   if (!m) return [];
@@ -54,7 +76,12 @@ const artCandidates = (i, backdrop) => {
     push(`https://images.metahub.space/background/small/${ttKnown}/img`);
     push(`https://images.metahub.space/background/medium/${ttKnown}/img`);
   }
-  for (const f of fields) { const v = metahubVariants(f, backdrop); if (v.length) v.forEach(push); else push(f); }
+  for (const f of fields) {
+    const v = metahubVariants(f, backdrop);
+    if (v.length) { v.forEach(push); continue; }
+    const a = backdrop ? [] : anilistVariants(f);
+    if (a.length) a.forEach(push); else push(f);
+  }
   // v1.8.29 (bundle item 3): metahub poster as the last real image
   // behind a failing AniList CDN, when the IMDb id is known.
   if (ttKnown && !i._seasonEntry && !i._derivedPage) {
@@ -81,5 +108,5 @@ const artCandidates = (i, backdrop) => {
     ? out.filter((u) => !/\/poster\/small\//.test(u)) : out;
 };
 
-  return { PH_GRADS, phGrad, metahubVariants, artCandidates };
+  return { PH_GRADS, phGrad, EP_PH_GRADS, epPhGrad, metahubVariants, anilistVariants, artCandidates };
 });

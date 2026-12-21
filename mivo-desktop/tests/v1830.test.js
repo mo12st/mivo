@@ -14,9 +14,9 @@ const css = read("src/styles.css");
 const html = read("src/index.html");
 
 test("version is 1.8.64 everywhere", () => {
-  assert.equal(JSON.parse(read("package.json")).version, "1.8.144");
-  assert.ok(read("src-tauri/Cargo.toml").includes('version = "1.8.144"'));
-  assert.equal(JSON.parse(read("src-tauri/tauri.conf.json")).version, "1.8.144");
+  assert.equal(JSON.parse(read("package.json")).version, "1.8.145");
+  assert.ok(read("src-tauri/Cargo.toml").includes('version = "1.8.145"'));
+  assert.equal(JSON.parse(read("src-tauri/tauri.conf.json")).version, "1.8.145");
 });
 
 test("heading font is actually loaded, not just named in CSS", () => {
@@ -25,8 +25,11 @@ test("heading font is actually loaded, not just named in CSS", () => {
 });
 
 test("details banner upgrades to metahub large, medium is fallback", () => {
-  assert.ok(main.includes('big.replace("/background/medium/", "/background/large/")'));
-  assert.ok(main.includes("data-src=\"${esc(bigLarge)}\""));
+  // Item 11: large (477,783B, after 2.5s) competed with posters;
+  // banner sharpens small -> medium, deferred to idle.
+  assert.ok(!main.includes('big.replace("/background/medium/", "/background/large/")'));
+  assert.ok(main.includes('data-src="${esc(big)}"'));
+  assert.ok(main.includes("idleMain(() => {\n    if (!big.isConnected"));
 });
 
 test("card meta has no dangling separator without a year", () => {

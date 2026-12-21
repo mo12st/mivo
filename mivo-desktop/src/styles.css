@@ -2741,3 +2741,23 @@ body.density-compact{--card-w:144px;--vpx:24px}
   .spot-hero .sc{width:100%;padding:88px 24px 88px;justify-content:flex-end}
   .spot-hero .slide .spot-img,.spot-hero .shade{inset-inline-start:0;bottom:64px}
 }
+
+/* Items 1-8, 11-12 (local batch) */
+.story-block{margin-top:14px}
+.story-h{margin:0 0 4px;font-size:13px;font-weight:800;letter-spacing:.04em;color:var(--muted);text-transform:uppercase}
+.story-src{display:block;margin-bottom:6px;color:var(--muted);font-size:12px;font-weight:600}
+.chip-sub{opacity:.65;font-size:11px;font-weight:500;margin-inline-start:6px}
+.ep-ph{background:linear-gradient(155deg,var(--ph1,#2B3138),var(--ph2,#171A1F) 72%);display:grid;place-items:center;color:rgba(242,238,238,.45)}
+.ep-ph-ic{display:grid;place-items:center}
+.ep-ph-ic svg{width:26px;height:26px}
+.pl.error .pl-start{opacity:.92}
+.pl.error .vid{visibility:hidden}
+.pl.error .pl-hair{opacity:0}
+.pl-fail-ic{width:68px;height:68px;border-radius:50%;background:color-mix(in srgb,var(--red) 15%,transparent);color:var(--red);display:grid;place-items:center}
+.pl-fail-ic svg{width:30px;height:30px}
+.pl-fail-reason{color:#cfcbcc;font-size:14px;font-weight:600;max-width:52ch}
+.top-settings.on{background:color-mix(in srgb,var(--red) 16%,transparent);color:var(--red)}
+
+/* Item 8: unexplained section-number badges (02 beside every
+   rail/section/settings heading, from CSS counters) removed. */
+.rail .rh h2::before,.sec>h3::before,.snav button::before{content:none!important;display:none!important}

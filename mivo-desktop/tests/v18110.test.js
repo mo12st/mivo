@@ -7,10 +7,10 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
 const read = (p) => fs.readFileSync(path.join(__dirname, "..", p), "utf8").replace(/\r\n/g, "\n");
-test("version is 1.8.144 everywhere", () => {
-  assert.strictEqual(JSON.parse(read("package.json")).version, "1.8.144");
-  assert.ok(read("src-tauri/Cargo.toml").includes('version = "1.8.144"'));
-  assert.ok(read("src-tauri/tauri.conf.json").includes('"version": "1.8.144"'));
+test("version is 1.8.145 everywhere", () => {
+  assert.strictEqual(JSON.parse(read("package.json")).version, "1.8.145");
+  assert.ok(read("src-tauri/Cargo.toml").includes('version = "1.8.145"'));
+  assert.ok(read("src-tauri/tauri.conf.json").includes('"version": "1.8.145"'));
 });
 test("anime hunt lane restored to 5 / 3500", () => {
   const m = read("src/main.js");
@@ -49,7 +49,9 @@ test("wrong-work does not poison host siblings; hydra vidrift not delayed", () =
 });
 test("backdrop upgrades to large for hero sharpness", () => {
   const ORCH = require("../src/orchestrator.js");
-  assert.match(ORCH.artUpgradeUrl({}, "https://images.metahub.space/background/small/tt1/img", true), /background\/large/);
+  // Item 11: large measured 477,783B competing with posters;
+  // the backdrop ceiling is medium now.
+  assert.match(ORCH.artUpgradeUrl({}, "https://images.metahub.space/background/small/tt1/img", true), /background\/medium/);
 });
 test("motion tokens + reduced motion, transform/opacity only", () => {
   const css = read("src/styles.css");

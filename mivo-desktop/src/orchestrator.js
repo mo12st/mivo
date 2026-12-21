@@ -5326,12 +5326,11 @@
     const url = String(first || "");
     if (!url) return null;
     if (backdrop) {
-      // Hero/details backdrop spans full width: medium stays
-      // blurry there, upgrade to large after first paint.
+      // Item 11: hero/details backdrop sharpens small -> medium
+      // only. Large measured 477,783B and competed with the
+      // posters; medium is the ceiling now.
       if (url.includes("/background/small/"))
-        return url.replace("/background/small/", "/background/large/");
-      if (url.includes("/background/medium/"))
-        return url.replace("/background/medium/", "/background/large/");
+        return url.replace("/background/small/", "/background/medium/");
       return null;
     }
     const alt = item?.poster_alt_url;

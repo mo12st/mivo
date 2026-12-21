@@ -50,10 +50,10 @@ test("api/json endpoints route to extractor, never the player", () => {
   assert.ok(lib.includes('kind == "direct" && looks_like_api_endpoint(&url)'));
 });
 
-test("version is 1.8.144 everywhere", () => {
-  assert.strictEqual(JSON.parse(read("package.json")).version, "1.8.144");
-  assert.ok(read("src-tauri/Cargo.toml").includes('version = "1.8.144"'));
-  assert.ok(read("src-tauri/tauri.conf.json").includes('"version": "1.8.144"'));
+test("version is 1.8.145 everywhere", () => {
+  assert.strictEqual(JSON.parse(read("package.json")).version, "1.8.145");
+  assert.ok(read("src-tauri/Cargo.toml").includes('version = "1.8.145"'));
+  assert.ok(read("src-tauri/tauri.conf.json").includes('"version": "1.8.145"'));
 });
 
 test("movie embed families expanded, foreign IMDb-keyed", () => {
@@ -92,7 +92,9 @@ test("derived poster never borrows parent collage", () => {
 });
 test("poster upgrade applies to cards, episodes empty is honest", () => {
   const m = read("src/main.js");
-  assert.match(m, /const upgrade = upgradeUrl \|\| \(ORCH\?\.artUpgradeUrl/);
+  // Items 11/12: upgrade is priority-only now; cards keep the
+  // light cover instead of every card downloading extraLarge.
+  assert.match(m, /const upgrade = upgradeUrl \|\| \(priority && ORCH\?\.artUpgradeUrl/);
   assert.match(m, /if \(!eps\.length\) return `<p class="src-note">/);
   assert.match(m, /st\.watched === 0 \? ""/);
   assert.match(m, /audio-panel hlsTracks=/);

@@ -77,7 +77,11 @@ test("item7: poster-only banner is a soft hero, backdrop untouched", () => {
 });
 
 test("item8: episode tile shows E-number without still", () => {
-  assert.ok(main.includes(": `E${e.episode}`,"));
+  // Item 2 (local batch): the E-number tile repeated the row
+  // title on the same red gradient; neutral varied placeholder
+  // with no number replaces it.
+  assert.ok(main.includes('class="art ep-ph"'));
+  assert.ok(!main.includes(": `E${e.episode}`,"));
   assert.ok(!main.includes("generic ? `${item.title} · E${e.episode}`"));
 });
 
@@ -126,8 +130,8 @@ test("item12: side stories only, empty renders nothing", () => {
 });
 
 test("version is 1.8.64 everywhere", () => {
-  assert.strictEqual(JSON.parse(read("package.json")).version, "1.8.144");
-  assert.ok(read("src-tauri/Cargo.toml").includes('version = "1.8.144"'));
+  assert.strictEqual(JSON.parse(read("package.json")).version, "1.8.145");
+  assert.ok(read("src-tauri/Cargo.toml").includes('version = "1.8.145"'));
   assert.strictEqual(
-    JSON.parse(read("src-tauri/tauri.conf.json")).version, "1.8.144");
+    JSON.parse(read("src-tauri/tauri.conf.json")).version, "1.8.145");
 });

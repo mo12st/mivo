@@ -1,3 +1,28 @@
+# Mivo Desktop — Architecture (current, 1.8.145 tree / 1.8.145 batch)
+
+Actual code today: `src/main.js` (~19.3k lines: UI, catalog, hunt
+wiring, player), `src/orchestrator.js` (~7.5k: identity, ranking,
+commit policy, log formatting), plus `catalog-normalize.js`,
+`artwork.js`, `i18n.js`, `playback-rules.js`, `pulse.js`,
+`ranking.js`, `similar.js`, `storage.js`, `library-sync.js`,
+`ui-sounds.js`, `boot-guard.js`. Rust core is
+`src-tauri/src/lib.rs` (~9.3k: provider/extractor engine, stream
+proxy with non-media rejection, downloads, updater, tray, Google
+token in Windows Credential Manager). Settings are localStorage-only;
+there is no `settings.rs` module (deleted, not emptied — snapshot
+push cannot delete files, so removal from the remote tree needs a
+delete-capable push by the owner). Playback is own-player-only:
+provider -> extractor -> direct stream or honest failure; ordinary
+trailers are the owner's exception and play in the YouTube player in
+their own window. CI screenshot harness
+(`scripts/ci-screenshots.ps1`) fails a stage when the toggles frame
+md5 equals home, when the player log says Could not play / has no
+diag-play first-frame, and when a coordinate click lands outside
+the window or leaves the frame unchanged (empty-coordinate click).
+Historical sections below describe earlier versions and are kept
+for archaeology; where they conflict with this header, this header
+and the code win.
+
 # Mivo Desktop — Unified Streaming Architecture (v0.9.1)
 
 ## 1. Audit (before this change)
@@ -131,8 +156,7 @@ Desktop now mirrors that end to end:
   and `selectSource` cannot revive one, even with
   `allowEmbedFallback: true`.
 - The embed player, overlay masks, dead-embed probe, mini-player
-  iframe and YouTube trailer iframe are deleted. Trailers extract
-  to a direct stream and play in Mivo's player, or fail honestly.
+  iframe and YouTube trailer iframe are deleted. Ordinary trailers play in the YouTube player in their own window (owner exception).
 - Extraction failure means that server contributes nothing. There
   is no fallback player, by design. Protected/Turnstile-gated
   servers therefore simply do not appear until an extractor can
@@ -447,7 +471,7 @@ HLS segment downloads remain sequential.
   part is explicitly NOT claimed done.
 - Settings architecture, reconciled: localStorage-only is the
   design (Rust settings invokes killed v0.6.5/v0.6.6; see main.js
-  comment). `settings.rs` is uncompiled historical reference,
+  comment). `settings.rs` is deleted locally; remote deletion needs a delete-capable push,
   now labelled as such at the top of the file; README no longer
   describes it as the live settings model.
 - CI: `npm run build` triggers `prebuild` (`npm test && cargo

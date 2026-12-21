@@ -21,7 +21,9 @@ test("nothing in the play path opens the sources sheet", () => {
 
 test("a hunt that ends with nothing says so in one quiet line", () => {
   assert.match(main, /const quietHuntEnd = \(message\) => \{/);
-  assert.match(main, /if \(note\) \{ note\.textContent = message; note\.hidden = false; \}/);
+  // Item 5: the quiet line was 13px grey on black (backdrop
+  // faded to 0, no icon/retry/reason); the fail shell replaces it.
+  assert.match(main, /paintPlayerFail\(item, episode, "failReasonNoSource"\)/);
   assert.match(main, /return quietHuntEnd\(t\("allSourcesFailed"\)\);/);
 });
 
