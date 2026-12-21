@@ -8488,17 +8488,32 @@ pub fn run() {
             tauri::async_runtime::spawn(async move {
                 let (status, headers, body) = if !local_id.is_empty() {
                     downloads::serve_local(&local_id, &local_file, range)
-                } else { match proxy_fetch_h(&stream, &referer, range,
-                    &stream_headers, session_id.as_deref()).await {
+                } else {
+                    // Every proxied request is named on entry: without
+                    // this line a refused request and a request that
+                    // never arrived looked identical from the player
+                    // side (both are one hls.js networkError).
+                    let proxy_host = host_of(&stream);
+                    let ranged = range.is_some();
+                    log_line("proxy", &format!(
+                        "proxy-in host={proxy_host} range={}", if ranged { "yes" } else { "no" }));
+                    match proxy_fetch_h(&stream, &referer, range,
+                        &stream_headers, session_id.as_deref()).await {
                     Ok(x) => x,
                     Err(e) => {
-                        // The 502 carried the reason to the player and
-                        // nowhere else: hls.js only says manifestLoadError,
-                        // so a bad url, a timeout and a connect error read
-                        // the same in the log. Name it here, host only.
-                        log_line("proxy", &format!("proxy-error host={} err={}",
-                            if stream.is_empty() { "-" } else { host_of(&stream) }, e));
-                        (502, vec![("Content-Type".to_string(), "text/plain".to_string())], e.into_bytes())
+                        // The failure text carries the signed URL;
+                        // collapse it to the host before logging.
+                        let msg: String = e.replace(stream.as_str(), proxy_host.as_str())
+                            .chars().take(140).collect();
+                        log_line("proxy", &format!("proxy-fail host={proxy_host} err={msg}"));
+                        // A 502 without CORS headers reaches a media
+                        // element but not hls.js's XHR: the engine then
+                        // reports an opaque networkError and the real
+                        // cause is lost.
+                        (502, vec![
+                            ("Content-Type".to_string(), "text/plain".to_string()),
+                            ("Access-Control-Allow-Origin".to_string(), "*".to_string()),
+                        ], e.into_bytes())
                     }
                 } };
                 let mut builder = tauri::http::Response::builder().status(status);

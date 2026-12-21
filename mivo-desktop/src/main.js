@@ -16511,6 +16511,8 @@ function renderVideoPlayer(item, url, opts = {}) {
         + ` fatal=${!!data?.fatal}`
         + ` status=${data?.response?.code ?? "-"}`
         + ` net=${data?.error?.code ?? data?.reason ?? "-"}`
+        + ` msg=${String(data?.error?.message || data?.response?.text || "-")`
+            .replace(/\s+/g, " ").slice(0, 90)}`
         + ` url=${hostOfUrl(data?.frag?.url || data?.url || data?.response?.url || "")}`);
       if (!data?.fatal || !document.body.contains(video)) return;
       const decision = ORCH?.decideHlsRecovery
