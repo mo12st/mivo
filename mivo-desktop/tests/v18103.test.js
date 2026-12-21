@@ -14,7 +14,9 @@ const lib = read("src-tauri/src/lib.rs");
 
 test("no Arabic source in either provider table", () => {
   assert.ok(!main.includes('language: "ar", verified'));
-  assert.ok(!lib.includes('language: "ar"'));
+  // Provider specs only (v1.8.145): a subtitle hit that names Arabic is
+  // not a streaming source, and the guard is about sources.
+  assert.ok(!/ProviderSpec \{[^\n]*language: "ar"/.test(lib));
   for (const n of ["TopCinema", "Wecima", "Faselhd", "MyCimaProvider",
       "Akwam", "CimaClub", "Witanime", "Egibest"])
     assert.ok(!main.includes(`internalName: "${n}"`), n);

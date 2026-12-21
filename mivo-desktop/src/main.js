@@ -17645,6 +17645,15 @@ function renderVideoPlayer(item, url, opts = {}) {
                 ? `<button class="asopt submore" data-submore="${esc(g.lang)}">
                     <span>${t("subMore")(g.options.length - shown.length)}</span></button>` : ""}</details>`;
         }).join("")
+      // He asked for Arabic twice and the list held none: say that
+      // in the panel instead of showing a list that quietly has no
+      // Arabic in it (rule 2 - what exists, and what does not).
+      + (subProbe.state === "done" && options.length
+          && !options.some((o) => {
+            const l = String(o.lang || "").toLowerCase();
+            return l === "ar" || l === "ara" || l.startsWith("arab");
+          })
+        ? `<p class="src-note">${esc(t("subNoArabic"))}</p>` : "")
       + (subProbe.state === "searching"
         ? `<p class="src-note">${t("subSearching")}</p>`
         : subProbe.state === "done" && !options.length
@@ -17733,6 +17742,8 @@ function renderVideoPlayer(item, url, opts = {}) {
     return hit.source === "wyzie"
       ? invoke("download_subtitle_wyzie",
         { url: hit.download_url, encoding: hit.encoding || null })
+      : hit.source === "subf2m"
+        ? invoke("download_subtitle_subf2m", { url: hit.download_url })
       : hit.download_url
         ? invoke("download_subtitle_free",
           { url: hit.download_url, encoding: hit.encoding || null })
