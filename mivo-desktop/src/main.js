@@ -2633,11 +2633,15 @@ const bannerArt = (i) => {
   // of the bytes) and startBannerBig defers it to idle at low
   // priority. Small still paints first either way.
   const rest = cands.filter((u) => u !== small && u !== big);
-  const img = (src, cls, fb) => `<img class="deferred-art ${cls}${artKnown.has(src) ? " ok" : ""}" loading="eager" decoding="async" fetchpriority="${cls === "banner-big" ? "low" : "high"}" data-priority="1" alt="" src="${esc(src)}" data-fallbacks="${esc(JSON.stringify(fb))}">`;
+  // v1.8.155: the banner is the one image he looks at the whole time
+  // he reads the page, so the good resolution is requested first, at
+  // high priority, in parallel with the small one - it is no longer
+  // deferred to idle while he stares at the soft copy. Grids keep the
+  // progressive path, which is right for many images.
+  const img = (src, cls, fb) => `<img class="deferred-art ${cls}${artKnown.has(src) ? " ok" : ""}" loading="eager" decoding="async" fetchpriority="high" data-priority="1" alt="" src="${esc(src)}" data-fallbacks="${esc(JSON.stringify(fb))}">`;
   if (artKnown.has(big))
     return `<div class="art banner-art">${ph}${img(big, "banner-big", rest)}</div>`;
-  const bigImg = `<img class="deferred-art banner-big" loading="lazy" decoding="async" fetchpriority="low" data-src="${esc(big)}" data-fallbacks="${esc(JSON.stringify(rest))}">`;
-  return `<div class="art banner-art">${ph}${img(small, "banner-small", [])}${bigImg}</div>`;
+  return `<div class="art banner-art">${ph}${img(small, "banner-small", [])}${img(big, "banner-big", rest)}</div>`;
 }
 function startBannerBig(fromEl) {
   if (liteMode()) return; // no backdrop repaint in lite

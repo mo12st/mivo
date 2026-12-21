@@ -33,12 +33,17 @@ test("heading font is actually loaded, not just named in CSS", () => {
   assert.ok(html.includes("family=Bricolage+Grotesque"));
 });
 
-test("details banner upgrades to metahub large, medium is fallback", () => {
-  // Item 11: large (477,783B, after 2.5s) competed with posters;
-  // banner sharpens small -> medium, deferred to idle.
-  assert.ok(!main.includes('big.replace("/background/medium/", "/background/large/")'));
-  assert.ok(main.includes('data-src="${esc(big)}"'));
-  assert.ok(main.includes("idleMain(() => {\n    if (!big.isConnected"));
+test("the details banner asks for the good resolution first", () => {
+  // v1.8.155, his order: the banner is the image he looks at while he
+  // reads the page, so the medium/large backdrop is requested eagerly
+  // at high priority, in parallel with the small one. It is no longer
+  // deferred to idle - that path stays for grids.
+  assert.ok(!main.includes('data-src="${esc(big)}"'),
+    "the big backdrop is not deferred behind data-src");
+  assert.ok(/fetchpriority="\$\{cls === "banner-big" \? "low"/.test(main) === false,
+    "the big backdrop is not requested at low priority");
+  assert.ok(main.includes('img(big, "banner-big", rest)'),
+    "the big backdrop is rendered eagerly beside the small one");
 });
 
 test("card meta has no dangling separator without a year", () => {

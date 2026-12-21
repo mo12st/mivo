@@ -282,20 +282,18 @@ test("11: banner sharpens to medium on idle, never large at 2.5s", () => {
     (fn, ms) => idle.push({ fn, ms }));
   const html = bannerArt.bannerArt({ title: "Film", id: "tt123",
     backdrop_url: "https://images.metahub.space/background/medium/tt123/img" });
-  assert.ok(html.includes("/background/small/tt123/img"), "small paints first");
-  assert.ok(html.includes('data-src="https://images.metahub.space/background/medium/tt123/img"'));
-  assert.ok(!html.includes("/background/large/"), "477KB large is gone");
-  assert.ok(html.includes('fetchpriority="low"'));
-  assert.ok(html.includes('loading="lazy"'));
-  // startBannerBig defers: src only after the idle callback.
-  const big = { dataset: { src: "https://x/medium.jpg" }, isConnected: true };
-  const fromEl = { closest: () => ({ querySelector: () => big }) };
-  bannerArt.startBannerBig(fromEl);
-  assert.equal(big.src, undefined, "not started immediately");
-  assert.equal(idle.length, 1);
-  assert.equal(idle[0].ms, 4000);
-  idle[0].fn();
-  assert.equal(big.src, "https://x/medium.jpg");
+  // v1.8.155, his order: the banner requests the good resolution
+  // first, eagerly and at high priority, beside the small one.
+  assert.ok(html.includes("/background/small/tt123/img"), "small still paints");
+  assert.ok(html.includes('src="https://images.metahub.space/background/medium/tt123/img"'),
+    "the good resolution is requested, not deferred");
+  assert.ok(!html.includes('data-src="https://images.metahub.space/background/medium/tt123/img"'),
+    "no idle deferral for the visible banner");
+  assert.ok(!html.includes("/background/large/"), "477KB large is still gone");
+  assert.ok(!html.includes('fetchpriority="low"'), "the banner is not low priority");
+  // The idle helper still exists for the grid path, but the banner no
+  // longer waits for it.
+  assert.equal(idle.length, 0, "the banner did not schedule an idle upgrade");
   assert.equal(ORCH.artUpgradeUrl({},
     "https://images.metahub.space/background/small/tt1/img", true),
     "https://images.metahub.space/background/medium/tt1/img");
