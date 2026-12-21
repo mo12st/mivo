@@ -66,7 +66,9 @@ jobs:
         shell: pwsh
         working-directory: mivo-desktop
         continue-on-error: true
-        run: node scripts/ci-play.mjs
+        run: |
+          ./scripts/ci-play.ps1
+          if (-not (Test-Path ci-play/ci-play.log)) { Write-Host "play proof produced no log" }
 
       - name: Stop the app after the play proof
         if: always() && inputs.play_proof == true
