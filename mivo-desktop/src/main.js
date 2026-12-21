@@ -10682,7 +10682,7 @@ function proofFinish() {
   // lost the rest.
   for (const line of text.split("\n")) if (line.trim()) phaseLog(`proof ${line}`);
   modal(`<div class="proof"><h3>قياس الست قواعد</h3>
-    <pre id="proof-text" style="white-space:pre-wrap;font-size:12px;line-height:1.5;max-height:52vh;overflow:auto">${esc(text)}</pre>
+    <pre id="proof-text" style="white-space:pre-wrap;word-break:break-word;overflow-x:hidden;font-size:11px;line-height:1.55;max-height:52vh;overflow-y:auto">${esc(text)}</pre>
     <div class="pl-fail-acts">
       <button class="btn p" data-a="proof-copy">Copy</button>
       <button class="btn s" data-a="close">Close</button></div></div>`, true);

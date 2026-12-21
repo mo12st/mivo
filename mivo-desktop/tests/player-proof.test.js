@@ -85,3 +85,15 @@ test("the proof is wired into the app, not only available as a module", () => {
   const idx = fs.readFileSync(path.join(__dirname, "..", "src", "index.html"), "utf8");
   assert.ok(idx.includes("player-proof.js"), "the module must be loaded by the page");
 });
+
+test("a run with no first frame cannot pass a rule that needs a picture", () => {
+  const b = P.buildBlock({ ...full, ttffMs: null, manifestMs: null, segmentMs: null });
+  const lines = b.text.split("\n");
+  for (const id of ["1", "3", "4", "5"]) {
+    const line = lines.find((l) => l.startsWith(id + " "));
+    assert.match(line, /مش مقيس/, `rule ${id} must not pass without a picture`);
+    assert.match(line, /مفيش أول فريم/, `rule ${id} must say why`);
+  }
+  // Rules 2 and 6 read the panel, not the picture, so they may still pass.
+  assert.ok(b.passed <= 2, b.text);
+});
