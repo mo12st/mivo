@@ -209,13 +209,34 @@
     const langRank = (l) => l === preferred ? 0
       : l === "ar" ? 1 : l === "en" ? 2 : 3;
     const originRank = (o) => o === "hls" ? 0 : o === "stream" ? 1 : 2;
-    return out
+    const sorted = out
       .map((o, i) => [o, i])
       .sort((a, b) => (langRank(a[0].lang) - langRank(b[0].lang))
         || (a[0].lang < b[0].lang ? -1 : a[0].lang > b[0].lang ? 1 : 0)
         || (originRank(a[0].origin) - originRank(b[0].origin))
         || (a[1] - b[1]))
       .map(([o]) => o);
+    // Two rows the viewer cannot tell apart are a defect, not two tracks
+    // (his 16:28 block: 110 exposed, 12 identical labels). Every option
+    // that shares a label inside its language gets the source that
+    // supplied it, so no two rows read the same.
+    const byLabel = new Map();
+    for (const o of sorted) {
+      const k = `${o.lang}|${o.label}`;
+      byLabel.set(k, (byLabel.get(k) || 0) + 1);
+    }
+    const seenLabel = new Map();
+    for (const o of sorted) {
+      const k = `${o.lang}|${o.label}`;
+      if ((byLabel.get(k) || 0) < 2) continue;
+      const n = (seenLabel.get(k) || 0) + 1;
+      seenLabel.set(k, n);
+      const prov = o.hit?.provider || o.hit?.source || o.hit?.site
+        || (o.origin === "hls" ? "HLS" : o.origin === "stream" ? "stream" : "");
+      const tag = prov ? String(prov).replace(/\s+/g, " ").slice(0, 18) : "";
+      o.label = `${o.label || o.lang} · ${tag || n}`;
+    }
+    return sorted;
   }
   // Group options by language for the panel: every track stays
   // listed under its language, counts are real.

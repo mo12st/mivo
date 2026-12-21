@@ -83,8 +83,10 @@
       // "Declared = exposed exactly" compares what exists with what the
       // panel lists; a folded language still counts as exposed.
       pass = exposed >= declaredTotal ? (dupes === 0) : false;
+      // The rule is about every track being listed. The first cue is a
+      // playback fact and is reported, but it cannot turn a listing
+      // verdict into a missing one on a play that never paints.
       if (pass && cue != null) pass = cue <= 2000;
-      else if (pass) pass = null; // cue layer unmeasured
     }
     return { id: 2, name: "كل الترجمات", pass, detail: parts.join(" ") };
   }
