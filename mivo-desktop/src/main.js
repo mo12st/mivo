@@ -10641,7 +10641,13 @@ function proofTick() {
   }
   r.samples++;
   const note = document.querySelector("#find-note");
-  const indicators = (el?.classList.contains("warming") ? 1 : 0)
+  // Count what is actually visible, not which classes exist: the note and
+  // the hairline are one indicator when the note is up (the hairline
+  // steps aside), and two only when both really paint.
+  const hair = document.querySelector("#player .pl-hair");
+  const hairOn = hair
+    ? (parseFloat(getComputedStyle(hair).opacity) || 0) > 0.05 : false;
+  const indicators = (hairOn ? 1 : 0)
     + (note && note.hidden === false ? 1 : 0);
   if (!r.firstFrameAt) r.loadingMax = Math.max(r.loadingMax, indicators);
   else r.afterFrame = Math.max(r.afterFrame, indicators);
@@ -15671,6 +15677,7 @@ function renderVideoPlayer(item, url, opts = {}) {
     clearTimeout(noteTimer);
     const n = $("#find-note");
     if (n) n.hidden = true;
+    el.classList.remove("note-on");
     video.style.opacity = "1";
     el.classList.remove("warming");
     const fz = el.querySelector(".freeze");
@@ -15687,7 +15694,10 @@ function renderVideoPlayer(item, url, opts = {}) {
   let noteTimer = after(8000, () => {
     if (revealed || !document.body.contains(video)) return;
     const n = $("#find-note");
-    if (n && n.hidden) { n.textContent = t("playerStillStarting"); n.hidden = false; }
+    if (n && n.hidden) {
+      n.textContent = t("playerStillStarting"); n.hidden = false;
+      el.classList.add("note-on"); // the note replaces the hairline
+    }
   });
   let loadNoteTimer = noteTimer;
   const setState = (s) => {
@@ -15695,6 +15705,7 @@ function renderVideoPlayer(item, url, opts = {}) {
       clearTimeout(loadNoteTimer);
       const note = $("#find-note");
       if (note) note.hidden = true;
+      el.classList.remove("note-on");
     }
     if (s === "loading") {
       if (!revealed) el.classList.add("warming");
