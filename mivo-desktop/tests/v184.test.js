@@ -122,12 +122,12 @@ test("wiring: failover, consent state, rust proxy classification", () => {
   assert.match(main, /consentNeeded: true/);
   assert.match(rust, /fn classify_proxy_body/);
   assert.match(rust, /X-Mivo-Failure/);
-  assert.match(rust, /stream-classification category=/);
+  assert.match(rust, /reason=non-media-body stage=proxy/);
 });
 
 test("version is 1.8.64 everywhere", () => {
-  assert.strictEqual(JSON.parse(read("package.json")).version, "1.8.142");
-  assert.match(read("src-tauri/Cargo.toml"), /version = "1\.8\.142"/);
+  assert.strictEqual(JSON.parse(read("package.json")).version, "1.8.143");
+  assert.match(read("src-tauri/Cargo.toml"), /version = "1\.8\.143"/);
   assert.strictEqual(
-    JSON.parse(read("src-tauri/tauri.conf.json")).version, "1.8.142");
+    JSON.parse(read("src-tauri/tauri.conf.json")).version, "1.8.143");
 });

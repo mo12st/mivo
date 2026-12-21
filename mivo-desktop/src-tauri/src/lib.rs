@@ -6766,6 +6766,26 @@ async fn proxy_fetch_h(
                         let to = (end + 1).saturating_sub(chunk_start).min(chunk.len());
                         if to > from { slice.extend_from_slice(&chunk[from..to]); }
                     }
+                    if let Some(cat) = classify_proxy_body(&slice).or_else(|| {
+                        let ct = content_type.to_ascii_lowercase();
+                        if ct.contains("application/json") || ct.contains("text/html") {
+                            Some("invalid-response")
+                        } else { None }
+                    }) {
+                        let provider = session_id
+                            .and_then(provider_for_session_id)
+                            .unwrap_or_else(|| "-".to_string());
+                        log_line("proxy", &format!(
+                            "extract-fail provider={} host={} status={status} \
+                             content-type={} bytes={} code={cat} reason=non-media-body stage=proxy",
+                            provider.replace(' ', "-"), host_of(stream),
+                            if content_type.is_empty() { "-" } else { &content_type },
+                            slice.len()));
+                        headers.push(("X-Mivo-Failure".to_string(), cat.to_string()));
+                        headers.push(("Content-Type".to_string(), "text/plain".to_string()));
+                        headers.push(("Content-Length".to_string(), "0".to_string()));
+                        return Ok((502, headers, Vec::new()));
+                    }
                     if let Some(ct) = effective_media_type(
                         &content_type, &slice, stream) {
                         headers.push(("Content-Type".to_string(),
@@ -6849,12 +6869,28 @@ async fn proxy_fetch_h(
         return Ok((status, headers, rewritten.into_bytes()));
     }
     if status < 400 {
-        if let Some(cat) = classify_proxy_body(&bytes) {
-            // Host only in the log: never the signed stream URL.
+        if let Some(cat) = classify_proxy_body(&bytes).or_else(|| {
+            let ct = content_type.to_ascii_lowercase();
+            if ct.contains("application/json") || ct.contains("text/html") {
+                Some("invalid-response")
+            } else { None }
+        }) {
+            // Non-media (JSON/HTML/error body) is never delivered
+            // to the player as 206 application/json: reject here
+            // so the candidate is skipped with a full log line.
+            let provider = session_id
+                .and_then(provider_for_session_id)
+                .unwrap_or_else(|| "-".to_string());
             log_line("proxy", &format!(
-                "stream-classification category={cat} host={} status={status}",
-                host_of(stream)));
+                "extract-fail provider={} host={} status={status} \
+                 content-type={} bytes={} code={cat} reason=non-media-body stage=proxy",
+                provider.replace(' ', "-"), host_of(stream),
+                if content_type.is_empty() { "-" } else { &content_type },
+                bytes.len()));
             headers.push(("X-Mivo-Failure".to_string(), cat.to_string()));
+            headers.push(("Content-Type".to_string(), "text/plain".to_string()));
+            headers.push(("Content-Length".to_string(), "0".to_string()));
+            return Ok((502, headers, Vec::new()));
         }
     }
     if let Some(ct) = effective_media_type(&content_type, &bytes, stream) {

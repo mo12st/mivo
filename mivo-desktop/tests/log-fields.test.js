@@ -94,3 +94,18 @@ test("extract lines mirror to crash.log phaseLog, not ring only", () => {
   assert.ok(main.includes('phaseLog(`hunt-provider provider='));
   assert.ok(main.includes('recordPlaybackMetric("no-source")'));
 });
+
+test("diag-play mirrors to crash.log, not ring only", () => {
+  const main = fs.readFileSync(path.join(__dirname, "../src/main.js"), "utf8");
+  assert.match(main, /const diagPlay = \(msg, fields\) => \{ logEvent\(msg, fields\); phaseLog\(msg, fields\); \}/);
+  assert.match(main, /diagPlay\(`diag-play result=fail/);
+  assert.match(main, /diagPlay\(`diag-play result=first-frame/);
+  assert.ok(!main.includes("logEvent(`diag-play"));
+});
+
+test("proxy rejects non-media JSON instead of delivering 206", () => {
+  const rust = fs.readFileSync(path.join(__dirname, "../src-tauri/src/lib.rs"), "utf8");
+  assert.match(rust, /reason=non-media-body stage=proxy/);
+  assert.match(rust, /content-type=\{\} bytes=\{\} code=\{cat\}/);
+  assert.ok((rust.match(/return Ok\(\(502, headers, Vec::new\(\)\)\)/g) || []).length >= 3);
+});

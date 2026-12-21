@@ -14,9 +14,9 @@ const main = read("src/main.js");
 const ORCH = require(path.join(root, "src/orchestrator.js"));
 
 test("version is 1.8.64 everywhere", () => {
-  assert.equal(JSON.parse(read("package.json")).version, "1.8.142");
-  assert.ok(read("src-tauri/Cargo.toml").includes('version = "1.8.142"'));
-  assert.equal(JSON.parse(read("src-tauri/tauri.conf.json")).version, "1.8.142");
+  assert.equal(JSON.parse(read("package.json")).version, "1.8.143");
+  assert.ok(read("src-tauri/Cargo.toml").includes('version = "1.8.143"'));
+  assert.equal(JSON.parse(read("src-tauri/tauri.conf.json")).version, "1.8.143");
 });
 
 test("one candidate stops the race at once, tail enriches", () => {

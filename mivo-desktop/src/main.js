@@ -638,6 +638,9 @@ const diagWork = (item, ep) => `work=${item?.id || "?"}`
   + ` title=${JSON.stringify(String(item?.title || "?").slice(0, 60))}`
   + (ep ? ` ep=S${ep.season}E${ep.episode}` : "");
 const renderLog = (msg, fields) => appLog("render", msg, fields);
+// diag-play is acceptance evidence: mirror it to crash.log like
+// extract lines, not only the in-memory Copy-log ring.
+const diagPlay = (msg, fields) => { logEvent(msg, fields); phaseLog(msg, fields); };
 // Full stack traces to crash.log (v1.6.5): the recurring
 // "Assignment to constant variable" arrived message-only, so the
 // throwing line was unfindable. formatErrorDiagnostic strips URL
@@ -14648,7 +14651,7 @@ function warmShell(item, episode, mode) {
 // line says it plainly, and two quiet actions are offered. No alert icon,
 // no "all servers failed" alarm, and he is not thrown out of the player.
 function paintPlayerFail(item, episode) {
-  logEvent(`diag-play result=fail ${diagWork(item, episode)}`, { work: item?.id, ep: episode ? `S${episode.season}E${episode.episode}` : "-", reason: "could-not-play" });
+  diagPlay(`diag-play result=fail ${diagWork(item, episode)}`, { work: item?.id, ep: episode ? `S${episode.season}E${episode.episode}` : "-", reason: "could-not-play" });
   playerFailState = Date.now(); // v1.8.83 (D1): this is not playback
   const el = $("#player");
   if (!el || !el.classList.contains("show")) return false;  el.classList.remove("warming");
@@ -15492,9 +15495,15 @@ function renderVideoPlayer(item, url, opts = {}) {
             ttffMs: opts.timing?.report?.().total ?? (Date.now() - playT0) });
         }
       }
-      logEvent(`diag-play result=first-frame ${diagWork(playCtx?.item, playCtx?.episode)}`
+      diagPlay(`diag-play result=first-frame ${diagWork(playCtx?.item, playCtx?.episode)}`
         + ` clickToFrameMs=${opts.timing?.report?.().total ?? (Date.now() - playT0)}`
-        + ` height=${video.videoHeight || "?"}`);
+        + ` height=${video.videoHeight || "?"}`
+        + ` cleanliness=${cleanlinessOfCand(opts.candidates[opts.candIdx])}`
+        + ` audio=${audioKind(opts.candidates[opts.candIdx])}`,
+        { provider: opts.candidates[opts.candIdx].source || opts.candidates[opts.candIdx].label || "-",
+          url: opts.candidates[opts.candIdx].url,
+          work: playCtx?.item?.id, ep: playCtx?.episode ? `S${playCtx.episode.season}E${playCtx.episode.episode}` : "-",
+          ms: opts.timing?.report?.().total ?? (Date.now() - playT0) });
       recordServer({ ...opts.candidates[opts.candIdx],
         quality: video.videoHeight ? video.videoHeight + "p" : opts.candidates[opts.candIdx].quality },
         "play-ok", Date.now() - playT0);
@@ -15933,6 +15942,11 @@ function renderVideoPlayer(item, url, opts = {}) {
         if (idx >= 0 && hls.audioTrack !== idx) hls.audioTrack = idx;
       }
       if (!$("#p-aspanel")?.hidden) paintAudio();
+    });
+    hls.on(window.Hls.Events.SUBTITLE_TRACKS_UPDATED, () => {
+      // Late HLS subtitle renditions are real tracks too (rule 2):
+      // list and autoload them instead of only painting at open.
+      try { paintSubs(); maybeAutoLoad(); } catch { /* panel gone */ }
     });
     hls.on(window.Hls.Events.FRAG_LOADED, (_e, d) => {
       // v1.8.47: the numbers that decide whether 3 seconds is reachable
