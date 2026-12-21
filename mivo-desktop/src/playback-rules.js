@@ -234,7 +234,11 @@
       const prov = o.hit?.provider || o.hit?.source || o.hit?.site
         || (o.origin === "hls" ? "HLS" : o.origin === "stream" ? "stream" : "");
       const tag = prov ? String(prov).replace(/\s+/g, " ").slice(0, 18) : "";
-      o.label = `${o.label || o.lang} · ${tag || n}`;
+      // A label that equals the language (or is empty) is rendered as the
+      // short language name, so every such row read identically however
+      // many sources it came from. Give it the source too.
+      const base = o.label && o.label !== o.lang ? o.label : o.lang;
+      o.label = `${base} · ${tag || n}`;
     }
     return sorted;
   }

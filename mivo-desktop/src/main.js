@@ -14990,7 +14990,8 @@ function failNext(opts, reason = "unknown") {
   const attrib = ORCH?.failureAttribution
     ? ORCH.failureAttribution({
         url: failedCand?.url,
-        httpStatus: (typeof reason === "object" && reason?.httpStatus) || 0,
+        httpStatus: (typeof reason === "object" && reason?.httpStatus)
+          || playCtx?.lastFailStatus || 0,
         failureHeader: failedCand?.failureHeader,
         category,
         message: typeof reason === "object" ? reason?.message : reason })
@@ -16662,6 +16663,7 @@ function renderVideoPlayer(item, url, opts = {}) {
         });
         return;
       }
+      if (playCtx) playCtx.lastFailStatus = data.response?.code || 0;
       if (!failOnce({ message: `${data.type || ""} ${data.details || ""}`,
           httpStatus: data.response?.code,
           stage: ORCH?.hlsFailureStage
