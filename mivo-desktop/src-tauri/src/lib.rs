@@ -6018,6 +6018,11 @@ async fn search_subtitles_free(
     season: Option<i64>,
     episode: Option<i64>,
     language: String,
+    // The title as the app knows it. An Arabic subtitle for an anime is
+    // almost never filed under the English name and often not under the
+    // imdb id at all, so when the id search comes back empty this is the
+    // one query that can still find it.
+    title: Option<String>,
 ) -> Result<Vec<SubtitleHit>, String> {
     let numeric = imdb_id.trim().trim_start_matches("tt").to_string();
     if numeric.is_empty() || !numeric.chars().all(|c| c.is_ascii_digit()) {
@@ -6062,6 +6067,50 @@ async fn search_subtitles_free(
                 download_url: link,
                 encoding: s(row, "SubEncoding"),
             });
+        }
+    }
+    // Nothing under this id: ask by name. Same service, same language
+    // filter, one query - the id search is exact and an anime's Arabic
+    // file is usually attached to a different id or none.
+    if out.is_empty() {
+        if let Some(name) = title.as_deref().map(str::trim).filter(|t| t.len() >= 2) {
+            let q = url_encode(name);
+            let by_name = format!(
+                "https://rest.opensubtitles.org/search/query-{q}/sublanguageid-{lang}");
+            if let Ok(r2) = client()?
+                .get(&by_name)
+                .header("User-Agent", "MivoDesktop v0.4")
+                .timeout(Duration::from_secs(10))
+                .send()
+                .await
+            {
+                if r2.status().is_success() {
+                    if let Ok(d2) = r2.json::<Value>().await {
+                        if let Some(rows) = d2.as_array() {
+                            for row in rows {
+                                let link = s(row, "SubDownloadLink");
+                                let format = s(row, "SubFormat").unwrap_or_default();
+                                if link.is_none()
+                                    || (!format.is_empty() && format.to_lowercase() != "srt")
+                                {
+                                    continue;
+                                }
+                                out.push(SubtitleHit {
+                                    source: Some("free".to_string()),
+                                    file_id: 0,
+                                    language: os_lang(&language).0.to_string(),
+                                    release: s(row, "SubFileName"),
+                                    downloads: s(row, "SubDownloadsCnt")
+                                        .and_then(|d| d.parse::<i64>().ok())
+                                        .unwrap_or(0),
+                                    download_url: link,
+                                    encoding: s(row, "SubEncoding"),
+                                });
+                            }
+                        }
+                    }
+                }
+            }
         }
     }
     out.sort_by(|a, b| b.downloads.cmp(&a.downloads));

@@ -11958,7 +11958,11 @@ function discoverSubtitles(item, episode, onUpdate, opts = {}) {
           // Every attempt is silent: a language with no hit is a
           // language with no hit, never an error to explain.
           const subArgs = { imdbId: subImdbId, season: episode?.season ?? null,
-            episode: episode?.episode ?? null, language: lang };
+            episode: episode?.episode ?? null, language: lang,
+            // The keyless source searches by id first and, when that
+            // finds nothing, by this name: an anime's Arabic file is
+            // rarely attached to the same id as its English one.
+            title: String(item?.title || item?.name || "") };
           // v1.8.87: every configured service answers in parallel
           // and ALL their tracks merge - the old fallback chain
           // stopped at the first non-empty service, hiding tracks
@@ -17601,9 +17605,16 @@ function renderVideoPlayer(item, url, opts = {}) {
         && hls?.subtitleTracks) ? hls.subtitleTracks.length : 0;
       const declaredOnline = Object.values(subProbe.hits || {})
         .reduce((n, a) => n + (Array.isArray(a) ? a.length : 0), 0);
+      // Which languages the manifest actually declared, not just how
+      // many tracks: "no Arabic on screen" is a panel bug when hlsLangs
+      // contains ar, and a sourcing gap when it does not, and the count
+      // alone cannot tell them apart.
+      const hlsLangs = (typeof hls !== "undefined" && hls?.subtitleTracks
+        ? hls.subtitleTracks : []).map((tr) => tr?.lang || tr?.name || "und").join(",");
       phaseLog(`subs-declared stream=${declaredStream} hls=${declaredHls}`
         + ` online=${declaredOnline} options=${options.length}`
-        + ` groups=${groups.length} probe=${subProbe.state || "-"}`);
+        + ` groups=${groups.length} probe=${subProbe.state || "-"}`
+        + ` hlsLangs=${hlsLangs || "-"}`);
     } catch { /* logging never breaks the panel */ }
     const cur = loadedSubLang || "off";
     const optBtn = (o) => {
