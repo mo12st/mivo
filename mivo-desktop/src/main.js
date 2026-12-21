@@ -14741,7 +14741,11 @@ function playCandidate(idx, extra = {}) {
       .catch(() => null)
       .then((probe) => {
         if (playCtx !== ctx
-            || !playSessionCurrent(ctx.token)) return; // closed/moved on
+            || !playSessionCurrent(ctx.token)) { // closed/moved on
+          phaseLog(`probe-dropped reason=session-moved ctxSame=${playCtx === ctx}`
+            + ` tokenCurrent=${playSessionCurrent(ctx.token)}`);
+          return;
+        }
         const verdict = ORCH.probeVerdict(probe, gateCand,
           expectedRuntimeFor(ctx.item, ctx.episode));
         phaseLog(`probe-verdict provider=${gateCand.source || gateCand.label || "?"}`
@@ -14796,6 +14800,8 @@ function playCandidate(idx, extra = {}) {
       });
     return;
   }
+  phaseLog(`play-enter index=${idx} probePassed=${!!extra.probePassed}`
+    + ` host=${hostOfUrl(playCtx.candidates[idx]?.url)}`);
   const switching = $("#p-video") && playCtx.idx !== idx && !extra.noSeamless;
   const sw = switching ? { ...captureSwitchState(), ...extra } : extra;
   playCtx.idx = idx;
