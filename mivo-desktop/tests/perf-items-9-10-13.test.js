@@ -1,4 +1,4 @@
-// Performance items 9, 10, 13 (local batch on the v1.8.145 tree).
+// Performance items 9, 10, 13 (local batch on the v1.8.146 tree).
 // Behavioral tests: the real functions are extracted from
 // src/main.js and executed with stubbed dependencies — no DOM,
 // no network. Timing assertions use loose margins (race vs the
@@ -230,8 +230,8 @@ test("13: render wiring skips identical innerHTML and box refills", () => {
   assert.ok(!main.includes("learnSeasonsFor(filterContent([...myList(), ...favs(), ...allItems]), liteMode() ? 6 : 16)\n      .then"));
 });
 
-test("batch stays local: version still 1.8.145", () => {
+test("batch stays local: version still 1.8.146", () => {
   const pkg = JSON.parse(fs.readFileSync(
     path.join(__dirname, "..", "package.json"), "utf8"));
-  assert.equal(pkg.version, "1.8.145");
+  assert.equal(pkg.version, "1.8.146");
 });

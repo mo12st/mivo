@@ -49,9 +49,9 @@ test("sflix/hydra TMDB fallback constructs Vidrift on page variants", () => {
   assert.ok(read("src/main.js").includes("storage prune recovered"));
 });
 
-test("version is 1.8.145 everywhere", () => {
-  assert.strictEqual(JSON.parse(read("package.json")).version, "1.8.145");
-  assert.ok(read("src-tauri/Cargo.toml").includes('version = "1.8.145"'));
+test("version is 1.8.146 everywhere", () => {
+  assert.strictEqual(JSON.parse(read("package.json")).version, "1.8.146");
+  assert.ok(read("src-tauri/Cargo.toml").includes('version = "1.8.146"'));
 });
 
 test("Steel Ball Run S1E1: Diamond is Unbreakable rejected, SBR wins", () => {

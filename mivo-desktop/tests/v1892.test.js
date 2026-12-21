@@ -6,11 +6,11 @@ const path = require("node:path");
 const root = path.join(__dirname, "..");
 const read = (p) => fs.readFileSync(path.join(root, p), "utf8").replace(/\r\n/g, "\n");
 
-test("version is 1.8.145 everywhere", () => {
-  assert.strictEqual(JSON.parse(read("package.json")).version, "1.8.145");
-  assert.ok(read("src-tauri/Cargo.toml").includes('version = "1.8.145"'));
+test("version is 1.8.146 everywhere", () => {
+  assert.strictEqual(JSON.parse(read("package.json")).version, "1.8.146");
+  assert.ok(read("src-tauri/Cargo.toml").includes('version = "1.8.146"'));
   assert.strictEqual(
-    JSON.parse(read("src-tauri/tauri.conf.json")).version, "1.8.145");
+    JSON.parse(read("src-tauri/tauri.conf.json")).version, "1.8.146");
 });
 
 test("settings replay button shows welcome without touching data", () => {

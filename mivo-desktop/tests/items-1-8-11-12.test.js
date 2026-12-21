@@ -1,4 +1,4 @@
-// Items 1-8 then 11-12 (local batch on the v1.8.145 tree).
+// Items 1-8 then 11-12 (local batch on the v1.8.146 tree).
 // Behavioral/DOM tests: real functions extracted from src/main.js
 // and executed with stubbed dependencies; artwork/orchestrator/
 // i18n are required for real. No network, no push, no bump.
@@ -343,7 +343,7 @@ test("12: artwork rewrites AniList cover to medium first", () => {
 
 test("batch stays local and preserves items 9/10/13", () => {
   const pkg = JSON.parse(fs.readFileSync(path.join(root, "package.json"), "utf8"));
-  assert.equal(pkg.version, "1.8.145");
+  assert.equal(pkg.version, "1.8.146");
   assert.ok(main.includes("await Promise.any([...pending.values()])"), "item 9");
   assert.ok(main.includes("const ART_PREFETCH_MAX = 12, ART_PREFETCH_BATCH = 4;"),
     "item 10");

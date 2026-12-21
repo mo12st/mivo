@@ -1,4 +1,4 @@
-# Mivo Desktop — Architecture (current, 1.8.145 tree / 1.8.145 batch)
+# Mivo Desktop — Architecture (current, 1.8.146 tree / 1.8.146 batch)
 
 Actual code today: `src/main.js` (~19.3k lines: UI, catalog, hunt
 wiring, player), `src/orchestrator.js` (~7.5k: identity, ranking,
