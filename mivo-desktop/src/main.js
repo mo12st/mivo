@@ -16300,7 +16300,10 @@ function renderVideoPlayer(item, url, opts = {}) {
     // A downlink hint is not a measurement (his 1.8.145 log: seeded
     // 800kbps from navigator-downlink while bw-read said 0kbps). With
     // nothing measured the seed is a floor, and it says so.
-    const SEED_FLOOR_BPS = 1500000;
+    // The floor is the long-standing 500kbps default, not a bigger guess:
+    // seeding above a slow line is what sized a first fragment for a line
+    // twice as fast as the one measured (his 346kbps line, 2026-12-18).
+    const SEED_FLOOR_BPS = 500000;
     const startSeed = seeded > 0 ? Math.min(seeded, knownBw || seeded) : SEED_FLOOR_BPS;
     const seedSource = seeded > 0 ? "measured" : "floor";
     // v1.8.72: the seed is logged where it is decided, so a play that
