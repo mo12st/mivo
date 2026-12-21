@@ -50,10 +50,10 @@ test("api/json endpoints route to extractor, never the player", () => {
   assert.ok(lib.includes('kind == "direct" && looks_like_api_endpoint(&url)'));
 });
 
-test("version is 1.8.141 everywhere", () => {
-  assert.strictEqual(JSON.parse(read("package.json")).version, "1.8.141");
-  assert.ok(read("src-tauri/Cargo.toml").includes('version = "1.8.141"'));
-  assert.ok(read("src-tauri/tauri.conf.json").includes('"version": "1.8.141"'));
+test("version is 1.8.142 everywhere", () => {
+  assert.strictEqual(JSON.parse(read("package.json")).version, "1.8.142");
+  assert.ok(read("src-tauri/Cargo.toml").includes('version = "1.8.142"'));
+  assert.ok(read("src-tauri/tauri.conf.json").includes('"version": "1.8.142"'));
 });
 
 test("movie embed families expanded, foreign IMDb-keyed", () => {

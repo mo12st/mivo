@@ -57,6 +57,6 @@ test("invisible overlays never eat clicks; visible state unchanged", () => {
   ]) assert.ok(css.includes(s), s);
 });
 
-test("version is 1.8.141", () => {
-  assert.equal(JSON.parse(read("package.json")).version, "1.8.141");
+test("version is 1.8.142", () => {
+  assert.equal(JSON.parse(read("package.json")).version, "1.8.142");
 });

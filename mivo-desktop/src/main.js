@@ -617,7 +617,7 @@ function logExtractFail(provider, url, opts = {}) {
       ms: opts.ms ?? "-" };
   const msg = `extract-fail provider=${String(provider || "-").replace(/\s+/g, "-")}`;
   logEvent(msg, fields);
-  // v1.8.141: ring buffer only meant CI crash.log showed hunt-plan
+  // v1.8.142: ring buffer only meant CI crash.log showed hunt-plan
   // then silence. Mirror every attempt to app_log (crash.log).
   phaseLog(msg, fields);
 }

@@ -45,8 +45,8 @@ test("season count never shows AniList's capped 5000 total", () => {
 });
 
 test("version is 1.8.64 everywhere", () => {
-  assert.strictEqual(JSON.parse(read("package.json")).version, "1.8.141");
-  assert.ok(read("src-tauri/Cargo.toml").includes('version = "1.8.141"'));
+  assert.strictEqual(JSON.parse(read("package.json")).version, "1.8.142");
+  assert.ok(read("src-tauri/Cargo.toml").includes('version = "1.8.142"'));
   assert.strictEqual(
-    JSON.parse(read("src-tauri/tauri.conf.json")).version, "1.8.141");
+    JSON.parse(read("src-tauri/tauri.conf.json")).version, "1.8.142");
 });

@@ -2597,9 +2597,95 @@ fn looks_like_api_endpoint(url: &str) -> bool {
         || path.contains("/ajax/") || path.ends_with("/api")
 }
 
+/// Referer values an embed/player page declares for its own stream
+/// (player config: {"referer":"https://cdn.example/"} or a headers
+/// object {"Referer":"..."}). The page's own JS/proxy sends that
+/// exact value; attaching the embed page URL instead is what made
+/// a working AniWatch stream answer 200 text/html for its .m3u8
+/// (wrong-referer HTML manifest, 2026-12-21 handoff repro: page
+/// declared https://play.anien.top/, extractor sent the anisrc
+/// embed URL). Generic: keyed on the declared key, never a host.
+fn declared_referers(html: &str) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    // Second layer: JS-escaped config (\"referer\":\"https:\/\/
+    // host\/\") with the quote escapes resolved too.
+    let unescaped = unescape_js(html)
+        .replace("\\\"", "\"").replace("\\'", "'");
+    for layer in [html.to_string(), unescaped] {
+        let lower = layer.to_ascii_lowercase();
+        for key in ["referer", "referrer"] {
+            let mut pos = 0usize;
+            while let Some(rel) = lower[pos..].find(key) {
+                let at = pos + rel;
+                pos = at + key.len();
+                // Key boundary: not the tail of a longer identifier
+                // (document.referrer, xreferer). data-referer and
+                // quoted/bare config keys still count.
+                let before_ok = at == 0 || matches!(
+                    layer.as_bytes()[at - 1],
+                    b'"' | b'\'' | b'{' | b',' | b';' | b'-' | b' '
+                    | b'\t' | b'\n' | b'\r' | b'(');
+                if !before_ok {
+                    continue;
+                }
+                let rest = layer[pos..].trim_start();
+                let rest = rest.strip_prefix(['"', '\''])
+                    .unwrap_or(rest).trim_start();
+                let Some(rest) = rest.strip_prefix([':', '='])
+                else { continue };
+                let rest = rest.trim_start();
+                let mut chars = rest.chars();
+                let Some(quote) = chars.next() else { continue };
+                if quote != '"' && quote != '\'' {
+                    continue;
+                }
+                let Some(end) = rest[quote.len_utf8()..].find(quote)
+                else { continue };
+                let raw = &rest[quote.len_utf8()..quote.len_utf8() + end];
+                let value = html_unescape(&unescape_js(raw))
+                    .trim().to_string();
+                if (value.starts_with("https://")
+                    || value.starts_with("http://"))
+                    && is_public_http_url(&value)
+                    && !is_ad_url(&value)
+                    && host_of(&value).contains('.')
+                    && !out.contains(&value)
+                {
+                    out.push(value);
+                    if out.len() >= 8 {
+                        return out;
+                    }
+                }
+            }
+        }
+    }
+    out
+}
+
+/// Which declared referer belongs to one stream: a declaration on
+/// the stream's own host always wins; a page declaring exactly one
+/// referer means that one; several unrelated declarations are
+/// ambiguous, so the caller falls back to the embed page URL
+/// (previous behaviour) instead of guessing another server's.
+fn pick_declared_referer(declared: &[String],
+    stream_url: &str) -> Option<String> {
+    let host = host_of(stream_url);
+    if let Some(v) = declared.iter()
+        .find(|v| host_of(v) == host) {
+        return Some(v.clone());
+    }
+    if declared.len() == 1 {
+        return Some(declared[0].clone());
+    }
+    None
+}
+
 fn extract_streams(html: &str, base: &str, internal: &str) -> Vec<ProviderStream> {
     let mut out: Vec<ProviderStream> = Vec::new();
     let mut seen = std::collections::HashSet::new();
+    // Declared referer beats the page URL (see declared_referers);
+    // callers only fill the embed/page URL when this is None.
+    let declared = declared_referers(html);
     let mut push = |out: &mut Vec<ProviderStream>, raw: &str, kind: &str, name: &str| {
         if let Some(url) = absolutize(base, raw) {
             if is_ad_url(&url) {
@@ -2609,13 +2695,16 @@ fn extract_streams(html: &str, base: &str, internal: &str) -> Vec<ProviderStream
                 "embed"
             } else { kind };
             if seen.insert(url.clone()) {
+                let referer = if kind == "direct" {
+                    pick_declared_referer(&declared, &url)
+                } else { None };
                 out.push(ProviderStream {
                     provider: internal.to_string(),
                     name: name.to_string(),
                     quality: quality_of_url(&url),
                     url,
                     kind: kind.to_string(),
-                    referer: None,
+                    referer,
                     headers: Default::default(),
                     session_id: session_id_for_provider(internal),
         audio_lang: None,
@@ -2929,13 +3018,17 @@ async fn extract_buzz_race(
     let Ok(resp) = fetch_page_ctx(&api, Some(url), Some(internal)).await else {
         return Vec::new();
     };
+    let declared = declared_referers(html);
     let mut out: Vec<ProviderStream> = Vec::new();
     for layer in decode_layers(&resp) {
         for mut st in extract_streams(&layer, url, internal)
             .into_iter()
             .filter(|x| x.kind == "direct")
         {
-            st.referer = Some(url.to_string());
+            if st.referer.is_none() {
+                st.referer = Some(pick_declared_referer(&declared, &st.url)
+                    .unwrap_or_else(|| url.to_string()));
+            }
             if !out.iter().any(|x: &ProviderStream| x.url == st.url) {
                 out.push(st);
             }
@@ -2963,19 +3056,26 @@ fn resolve_embed<'a>(
         let Ok(body) = fetch_page_ctx(url, referer, Some(internal)).await else {
             return out;
         };
+        // Referer this page declares for its stream wins over the
+        // embed page URL everywhere below (wrong-referer HTML
+        // manifest, 2026-12-21).
+        let declared = declared_referers(&body);
         // JSON gate response: {"src":"https://.../embed/..."} etc.
         let trimmed = body.trim_start();
         if trimmed.starts_with('{') {
             for key in ["src", "url", "file", "stream", "player"] {
                 if let Some(v) = json_string_value(&body, key) {
                     if v.contains(".m3u8") || v.contains(".mp4") {
+                        let stream_referer =
+                            pick_declared_referer(&declared, &v)
+                                .unwrap_or_else(|| url.to_string());
                         out.push(ProviderStream {
                             provider: internal.to_string(),
                             name: "Direct".to_string(),
                             quality: quality_of_url(&v),
                             url: v,
                             kind: "direct".to_string(),
-                            referer: Some(url.to_string()),
+                            referer: Some(stream_referer),
                             headers: Default::default(),
                             session_id: session_id_for_provider(internal),
         audio_lang: None,
@@ -2994,7 +3094,12 @@ fn resolve_embed<'a>(
         for s in &streams {
             if s.kind == "direct" {
                 let mut s = s.clone();
-                s.referer = Some(url.to_string());
+                // A declared referer (extract_streams) is the one
+                // the CDN checks; overwriting it with the embed
+                // page URL returned an HTML page as the manifest.
+                if s.referer.is_none() {
+                    s.referer = Some(url.to_string());
+                }
                 out.push(s);
             }
         }
@@ -3051,7 +3156,11 @@ fn resolve_embed<'a>(
                         for layer in decode_layers(&resp) {
                             let streams = extract_streams(&layer, url, internal);
                             for mut st in streams.into_iter().filter(|x| x.kind == "direct") {
-                                st.referer = Some(url.to_string());
+                                if st.referer.is_none() {
+                                    st.referer = Some(
+                                        pick_declared_referer(&declared, &st.url)
+                                            .unwrap_or_else(|| url.to_string()));
+                                }
                                 if !out.iter().any(|x: &ProviderStream| x.url == st.url) {
                                     out.push(st);
                                 }
@@ -6460,6 +6569,28 @@ fn classify_proxy_body(bytes: &[u8]) -> Option<&'static str> {
     }
     None
 }
+/// Why a body fetched for a playlist URL is NOT an HLS manifest,
+/// or None when it really is one. A .m3u8 path proves nothing: a
+/// CDN that rejects the Referer answers 200 text/html (a whole
+/// web page), and dressing that up as application/vnd.apple.
+/// mpegurl handed hls.js a manifestParsingError with no usable
+/// log line (AniWatch/Overgeared, 2026-12-21). Body evidence
+/// decides, exactly like classify_proxy_body for media files.
+fn manifest_reject_category(bytes: &[u8]) -> Option<&'static str> {
+    let mut head = bytes;
+    if head.starts_with(&[0xEF, 0xBB, 0xBF]) {
+        head = &head[3..];
+    }
+    while matches!(head.first(), Some(b' ' | b'\t' | b'\r' | b'\n')) {
+        head = &head[1..];
+    }
+    if head.starts_with(b"#EXTM3U") {
+        // Real header; a bare one with no variant/segment is
+        // still unsupported-manifest via the classifier.
+        return classify_proxy_body(bytes);
+    }
+    Some(classify_proxy_body(bytes).unwrap_or("unsupported-manifest"))
+}
 fn effective_media_type<'a>(upstream: &'a str, bytes: &[u8],
     stream: &str) -> Option<&'a str> {
     let ct = upstream.trim().to_lowercase();
@@ -6676,7 +6807,37 @@ async fn proxy_fetch_h(
         }
         bytes.extend_from_slice(&chunk);
     }
-    let is_playlist = looks_playlist || bytes.starts_with(b"#EXTM3U");
+    // HTML/JSON/binary for a .m3u8 URL is never a playlist, however
+    // the path or Content-Type labels it: fail honestly here with
+    // a full log line instead of manifestParsingError in hls.js.
+    // A binary segment mislabelled mpegurl (no .m3u8 path, body
+    // classifies as media) still passes through below untouched.
+    if looks_playlist && status < 400 {
+        if let Some(cat) = manifest_reject_category(&bytes) {
+            if stream_path.contains(".m3u8")
+                || classify_proxy_body(&bytes).is_some() {
+                let code = if cat == "html-response" {
+                    "wrong-referer-html-manifest"
+                } else { cat };
+                let provider = session_id
+                    .and_then(provider_for_session_id)
+                    .unwrap_or_else(|| "-".to_string());
+                log_line("proxy", &format!(
+                    "extract-fail provider={} host={} status={status} \
+                     code={code} reason={cat} stage=manifest bytes={}",
+                    provider.replace(' ', "-"), host_of(stream),
+                    bytes.len()));
+                headers.push(("X-Mivo-Failure".to_string(),
+                    cat.to_string()));
+                headers.push(("Content-Type".to_string(),
+                    "text/plain".to_string()));
+                headers.push(("Content-Length".to_string(),
+                    "0".to_string()));
+                return Ok((502, headers, Vec::new()));
+            }
+        }
+    }
+    let is_playlist = manifest_reject_category(&bytes).is_none();
     if is_playlist && status < 400 {
         let text = String::from_utf8_lossy(&bytes);
         let rewritten = rewrite_playlist_h(&text, stream, referer,
@@ -8758,6 +8919,78 @@ mod tests {
         assert!(pl.contains("seg1.ts") && pl.contains("&h="));
     }
 
+
+    #[test]
+    fn declared_referer_beats_embed_page_url() {
+        // AniWatch/Overgeared 2026-12-21: embed page declares the
+        // stream host root as referer; sending the embed URL got
+        // 200 text/html for the .m3u8. Declared wins, generically.
+        let html = r#"<script>window.cfg={"file":"https://play.anien.top/hls/x/index.m3u8","referer":"https://play.anien.top/","needsProxy":true}</script>"#;
+        let out = extract_streams(html,
+            "https://anisrc.com/anilist/212888/1/sub", "AniWatch");
+        let direct: Vec<_> = out.iter()
+            .filter(|x| x.kind == "direct").collect();
+        assert_eq!(direct.len(), 1);
+        assert_eq!(direct[0].referer.as_deref(),
+            Some("https://play.anien.top/"));
+        // Headers-object shape, bare key, single declaration.
+        let html2 = r#"<script>var c={headers:{Referer:"https://cdn.example/"},src:"https://media.example/v.m3u8"}</script>"#;
+        let out2 = extract_streams(html2,
+            "https://embed.example/e/1", "srv");
+        assert_eq!(out2[0].referer.as_deref(),
+            Some("https://cdn.example/"));
+        // Several unrelated declarations: host match wins, no
+        // guessing another server's referer for a third host.
+        let declared = declared_referers(
+            r#"{"referer":"https://a.example/","referer":"https://b.example/"}"#);
+        assert_eq!(pick_declared_referer(&declared,
+            "https://b.example/v.m3u8").as_deref(),
+            Some("https://b.example/"));
+        assert_eq!(pick_declared_referer(&declared,
+            "https://c.example/v.m3u8"), None);
+        // Live page shape: entity-escaped JSON in an attribute
+        // (&quot;referer&quot;:&quot;https://play.anien.top/&quot;).
+        assert_eq!(declared_referers(
+            "&quot;referer&quot;:&quot;https://play.anien.top/&quot;"),
+            vec!["https://play.anien.top/".to_string()]);
+        // JS-escaped JSON config shape resolves too.
+        assert_eq!(declared_referers(
+            r#"{\"referer\":\"https:\/\/play.anien.top\/\"}"#),
+            vec!["https://play.anien.top/".to_string()]);
+        // No declaration / JS expression: nothing invented, the
+        // caller keeps the embed page URL as before.
+        assert!(declared_referers(
+            "referer: document.referrer").is_empty());
+        let out3 = extract_streams(
+            r#"<video src="https://media.example/v.mp4">"#,
+            "https://embed.example/e/1", "srv");
+        assert_eq!(out3[0].referer, None);
+    }
+
+    #[test]
+    fn html_is_never_an_hls_playlist() {
+        // Wrong-referer CDN answer: 200 text/html for a .m3u8 URL.
+        assert_eq!(manifest_reject_category(
+            b"<!DOCTYPE html><html><body>blocked</body></html>"),
+            Some("html-response"));
+        assert_eq!(manifest_reject_category(
+            br#"{"error":"bad referer"}"#),
+            Some("invalid-response"));
+        assert_eq!(manifest_reject_category(b""),
+            Some("invalid-response"));
+        assert_eq!(manifest_reject_category(b"#EXTM3U"),
+            Some("unsupported-manifest"));
+        assert_eq!(manifest_reject_category(
+            b"#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=1\nv.m3u8\n"),
+            None);
+        assert_eq!(manifest_reject_category(
+            b"\xef\xbb\xbf#EXTM3U\n#EXTINF:4,\nseg.ts\n"), None);
+        // Binary segment bytes are not a manifest either (the
+        // proxy only rejects them on a .m3u8 path).
+        assert_eq!(manifest_reject_category(
+            b"\x47\x40\x11\x10segmentbytes"),
+            Some("unsupported-manifest"));
+    }
 
     #[test]
     fn provider_session_cookies_are_scoped_and_isolated() {

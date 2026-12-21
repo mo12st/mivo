@@ -10,8 +10,8 @@ const path = require("node:path");
 const read = (p) => fs.readFileSync(path.join(__dirname, "..", p), "utf8")
   .replace(/\r\n/g, "\n");
 const css = read("src/styles.css");
-test("version is 1.8.141", () => {
-  assert.equal(JSON.parse(read("package.json")).version, "1.8.141");
+test("version is 1.8.142", () => {
+  assert.equal(JSON.parse(read("package.json")).version, "1.8.142");
 });
 test("cc switches keep switch size inside ctx menus", () => {
   assert.ok(css.includes(

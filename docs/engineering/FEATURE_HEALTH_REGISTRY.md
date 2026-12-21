@@ -126,9 +126,16 @@ v1.8.109; 1251 tests green at v1.8.128) + Rust `cargo test`, both gated by `preb
 - Expected: provider → extractor → direct link into Mivo player only;
   unextractable/Turnstile servers simply do not appear; never an embed
   player
-- Coverage: playback.test.js, security.test.js, Rust tests in CI
+- Coverage: playback.test.js, security.test.js, Rust tests in CI,
+  declared-referer-manifest.test.js + Rust
+  declared_referer_beats_embed_page_url/html_is_never_an_hls_playlist
 - Risks: dropped headers → CDN 403, JSON API links reaching player
-  (fixed v1.8.109), signed URLs in logs (forbidden)
+  (fixed v1.8.109), signed URLs in logs (forbidden); declared
+  referer overwritten by embed URL → 200 HTML manifest dressed as
+  playlist (AniWatch/Overgeared 1.8.141, fixed locally for 1.8.142:
+  page-declared referer wins, proxy validates manifest body and
+  fails honestly with extract-fail code=wrong-referer-html-manifest;
+  owner-PC/CI frame still owed, UNKNOWN ≠ PASS)
 - Verification: live manifest checks from check environment + owner log
 - Status: PARTIAL — anime extraction proven; movie families partially
   unproven on owner network
