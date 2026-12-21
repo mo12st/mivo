@@ -244,10 +244,11 @@ async function catalogDetails({ id, mediaType }) {
       // only as a page that disagrees with its source.
       if (ORCH?.assignUnnumberedSeasons) {
         const r = ORCH.assignUnnumberedSeasons(item.episodes);
-        if (r.moved || r.remaining) {
-          item.episodes = r.episodes;
+        // Always assign: the normalised list (numeric seasons) is the
+        // single rule, so no consumer has to coerce anything.
+        if (Array.isArray(item.episodes)) item.episodes = r.episodes;
+        if (r.moved || r.remaining)
           phaseLog(`ep-season-inferred moved=${r.moved} remaining=${r.remaining} ${r.log || ""}`);
-        }
         const bulk = ORCH.unassignedBulkLine?.(item);
         if (bulk) phaseLog(bulk);
       }
@@ -260,10 +261,9 @@ async function catalogDetails({ id, mediaType }) {
   const item = await invoke("get_details", { id, mediaType });
   if (item && ORCH?.assignUnnumberedSeasons) {
     const r = ORCH.assignUnnumberedSeasons(item.episodes);
-    if (r.moved || r.remaining) {
-      item.episodes = r.episodes;
+    if (Array.isArray(item.episodes)) item.episodes = r.episodes;
+    if (r.moved || r.remaining)
       phaseLog(`ep-season-inferred moved=${r.moved} remaining=${r.remaining} ${r.log || ""}`);
-    }
     const bulk = ORCH.unassignedBulkLine?.(item);
     if (bulk) phaseLog(bulk);
   }
@@ -5006,9 +5006,8 @@ function episodesHtml(item, season, currentEp = null) {
   // carrying 1 matched nothing, so every tab read "0 episodes" while
   // the payload held the whole season (Jujutsu Kaisen: Cinemeta returns
   // 67 videos, S1:24 S2:23 S3:12 S4:1 S0:7, and his tabs were empty).
-  let eps = (item.episodes || [])
-    .filter((e) => Number(e?.season) === Number(season))
-    .sort((a, b) => Number(a.episode) - Number(b.episode));
+  let eps = (item.episodes || []).filter((e) => e.season === season)
+    .sort((a, b) => a.episode - b.episode);
   if (!eps.length) return `<p class="src-note">${esc(t("episodesEmpty"))}</p>`;
   if (epDesc) eps = [...eps].reverse();
   // No truncation/window around current: every episode from the
@@ -15033,16 +15032,23 @@ function playCandidate(idx, extra = {}) {
             phaseLog(`probe-inconclusive-try provider=`
               + `${gateCand.source || gateCand.label || "?"} idx=${idx}`
               + ` candidates=${(ctx.candidates || []).length} budget=9000ms`);
-            const attId = ctx.currentAttemptId;
-            after(9000, () => {
-              if (playCtx !== ctx || ctx.currentAttemptId !== attId) return;
+            // `after` lives inside renderVideoPlayer and is not in
+            // scope here (that ReferenceError is what shipped in
+            // 1.8.153 and killed the very path it was written for).
+            // setTimeout, held on the attempt context, cleared the
+            // moment that context moves on.
+            const timer = setTimeout(() => {
+              if (playCtx !== ctx || ctx.probeTryTimer !== timer) return;
+              ctx.probeTryTimer = null;
               const v = $("#p-video");
               if (v && v.readyState >= 2 && v.currentTime > 0) return;
               phaseLog(`probe-inconclusive-timeout provider=`
                 + `${gateCand.source || gateCand.label || "?"} idx=${idx}`);
-              failNext({ candidates: ctx.candidates, candIdx: idx,
-                attemptId: attId }, "probe-inconclusive-timeout");
-            });
+              failNext({ candidates: ctx.candidates, candIdx: idx },
+                "probe-inconclusive-timeout");
+            }, 9000);
+            if (ctx.probeTryTimer) clearTimeout(ctx.probeTryTimer);
+            ctx.probeTryTimer = timer;
           }
         }
         playCandidate(idx, { ...extra, probePassed: true });
@@ -15146,6 +15152,10 @@ function failNext(opts, reason = "unknown") {
   // event (his 00:48:18 log: attempt 2/20 failed stall-timeout at
   // 2517ms, the same attempt emitted playing at 4389ms, and that
   // working stream was thrown away as stale).
+  if (playCtx?.probeTryTimer) {
+    clearTimeout(playCtx.probeTryTimer);
+    playCtx.probeTryTimer = null;
+  }
   if (playCtx) playCtx.lastFailedAttempt = { id: deadAttemptId, category };
   // Who owns this failure, printed once, in the file log. A proxy 5xx
   // reported as a bad format is how an hour of today was spent on the
