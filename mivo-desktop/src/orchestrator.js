@@ -5703,7 +5703,12 @@
   // season that can hold them; never leave the bulk in the unknown
   // bucket, and report it when it cannot be resolved.
   function assignUnnumberedSeasons(episodes, opts = {}) {
-    const list = Array.isArray(episodes) ? episodes.map((e) => ({ ...e })) : [];
+    // Numbers out, whatever came in: a string season is the same season,
+    // and every consumer downstream compares numerically.
+    const list = Array.isArray(episodes)
+      ? episodes.map((e) => ({ ...e, season: Number(e?.season) || 0,
+          episode: Number(e?.episode) || 0 }))
+      : [];
     if (!list.length) return { episodes: list, moved: 0, remaining: 0 };
     const numbered = list.filter((e) => +e?.season >= 1);
     let loose = list.filter((e) => !(+e?.season >= 1));
@@ -5712,6 +5717,7 @@
     const has = new Map(seasons.map((sv) => [sv, new Set(
       numbered.filter((e) => +e.season === sv).map((e) => +e.episode))]));
     let moved = 0;
+    const looseAtStart = loose.length;
     const tally = new Map(); // `${rule}:${season}` -> count
     // 1) adjacency: an episode that sits next to a known number in
     // exactly one season belongs to that season.
@@ -5733,7 +5739,15 @@
     // 2) what is left belongs to the season that can hold it: the one
     // he is on, else the shortest numbered season (the one a flat list
     // is almost always describing).
-    if (loose.length && seasons.length) {
+    // Season 0 is two different things: specials the source really
+    // filed as 0, and episodes whose season never arrived. A handful
+    // beside a full season list is specials (Jujutsu Kaisen: 7 of 67);
+    // the bulk of the list is a merge failure (Re: Zero: 16 of 41).
+    // Judged on what arrived loose, not on what adjacency has already
+    // placed: a flat season that adjacency half-fixed is still a merge
+    // failure, and must not be left half-hidden.
+    const smallMinority = looseAtStart * 3 < list.length;
+    if (loose.length && seasons.length && !smallMinority) {
       const counts = new Map(seasons.map((sv) => [sv, has.get(sv).size]));
       const target = Number(opts.currentSeason) >= 1 && counts.has(+opts.currentSeason)
         ? +opts.currentSeason
