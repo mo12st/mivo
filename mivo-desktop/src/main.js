@@ -242,6 +242,15 @@ async function catalogDetails({ id, mediaType }) {
       // Diagnostic: the episode shape of every details payload, so a
       // short list names itself in the app log instead of surfacing
       // only as a page that disagrees with its source.
+      if (ORCH?.assignUnnumberedSeasons) {
+        const r = ORCH.assignUnnumberedSeasons(item.episodes);
+        if (r.moved || r.remaining) {
+          item.episodes = r.episodes;
+          phaseLog(`ep-season-inferred moved=${r.moved} remaining=${r.remaining}`);
+        }
+        const bulk = ORCH.unassignedBulkLine?.(item);
+        if (bulk) phaseLog(bulk);
+      }
       if (ORCH?.episodeShapeLine) phaseLog(ORCH.episodeShapeLine(item));
       _detailsCache.set(key, item);
       try { recordSeasonIndex(item); } catch { /* index is best-effort */ }
@@ -249,6 +258,15 @@ async function catalogDetails({ id, mediaType }) {
     } catch (e) { if (!invoke) throw e; phaseLog("fetch details rust-fallback"); }
   }
   const item = await invoke("get_details", { id, mediaType });
+  if (item && ORCH?.assignUnnumberedSeasons) {
+    const r = ORCH.assignUnnumberedSeasons(item.episodes);
+    if (r.moved || r.remaining) {
+      item.episodes = r.episodes;
+      phaseLog(`ep-season-inferred moved=${r.moved} remaining=${r.remaining}`);
+    }
+    const bulk = ORCH.unassignedBulkLine?.(item);
+    if (bulk) phaseLog(bulk);
+  }
   if (ORCH?.episodeShapeLine && item) phaseLog(ORCH.episodeShapeLine(item));
   return item;
 }

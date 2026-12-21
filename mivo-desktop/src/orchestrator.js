@@ -5693,6 +5693,82 @@
   // His Stone Ocean page held six rows of a 38-episode season and the
   // only way to see that was to compare the page against the source by
   // hand; with this line the app log names the short list itself.
+  // An episode with no season number must be placed, not parked. One
+  // source knows seasons, another returns a flat list, and the merge
+  // kept both: the flat ones landed in season 0, which nobody can see,
+  // and a title whose real season had sixteen episodes rendered as a
+  // season of one beside a season he was actually watching (his
+  // Re: Zero screenshot, S3E16 above a "Season 3 · 1 episode" list).
+  // Place them by episode-number adjacency first, then by the one
+  // season that can hold them; never leave the bulk in the unknown
+  // bucket, and report it when it cannot be resolved.
+  function assignUnnumberedSeasons(episodes, opts = {}) {
+    const list = Array.isArray(episodes) ? episodes.map((e) => ({ ...e })) : [];
+    if (!list.length) return { episodes: list, moved: 0, remaining: 0 };
+    const numbered = list.filter((e) => +e?.season >= 1);
+    let loose = list.filter((e) => !(+e?.season >= 1));
+    if (!loose.length) return { episodes: list, moved: 0, remaining: 0 };
+    const seasons = [...new Set(numbered.map((e) => +e.season))].sort((a, b) => a - b);
+    const has = new Map(seasons.map((sv) => [sv, new Set(
+      numbered.filter((e) => +e.season === sv).map((e) => +e.episode))]));
+    let moved = 0;
+    // 1) adjacency: an episode that sits next to a known number in
+    // exactly one season belongs to that season.
+    for (let pass = 0; pass < 8 && loose.length; pass++) {
+      const still = [];
+      for (const e of loose) {
+        const n = +e.episode;
+        const fits = seasons.filter((sv) => has.get(sv).has(n - 1)
+          || has.get(sv).has(n + 1));
+        if (fits.length === 1) {
+          e.season = fits[0]; has.get(fits[0]).add(n); moved++;
+        } else still.push(e);
+      }
+      if (still.length === loose.length) break;
+      loose = still;
+    }
+    // 2) what is left belongs to the season that can hold it: the one
+    // he is on, else the shortest numbered season (the one a flat list
+    // is almost always describing).
+    if (loose.length && seasons.length) {
+      const counts = new Map(seasons.map((sv) => [sv, has.get(sv).size]));
+      const target = Number(opts.currentSeason) >= 1 && counts.has(+opts.currentSeason)
+        ? +opts.currentSeason
+        : [...counts.entries()].sort((a, b) => a[1] - b[1])[0][0];
+      for (const e of loose) { e.season = target; moved++; }
+      loose = [];
+    }
+    // Placement can collide with a row that already carried a season
+    // (a flat list repeating 1..16 beside a numbered 16). One row per
+    // season:episode, and the numbered copy keeps its fields.
+    const byKey = new Map();
+    for (const e of list) {
+      const k = `${+e.season || 0}:${+e.episode || 0}`;
+      const prev = byKey.get(k);
+      if (!prev) { byKey.set(k, e); continue; }
+      const win = (+prev.season >= 1) ? prev : e;
+      const lose = win === prev ? e : prev;
+      const merged = { ...lose, ...win };
+      for (const f of ["name", "overview", "thumbnail_url", "released", "rating", "runtime"])
+        if (merged[f] == null || merged[f] === "") merged[f] = lose[f] ?? win[f];
+      byKey.set(k, merged);
+    }
+    return {
+      episodes: [...byKey.values()].sort((a, b) => (+a.season || 0) - (+b.season || 0)
+        || (+a.episode || 0) - (+b.episode || 0)),
+      moved,
+      remaining: loose.length,
+    };
+  }
+  // The unknown bucket must never hold most of the episodes: when it
+  // does, that is a merge failure, and it says so in one line.
+  function unassignedBulkLine(item) {
+    const eps = Array.isArray(item?.episodes) ? item.episodes : [];
+    if (!eps.length) return null;
+    const loose = eps.filter((e) => !(+e?.season >= 1)).length;
+    if (loose < 3 || loose * 2 < eps.length) return null;
+    return `ep-season-bulk unassigned=${loose} of=${eps.length}`;
+  }
   function episodeShapeLine(item) {
     const eps = Array.isArray(item?.episodes) ? item.episodes : [];
     if (!eps.length) return `details ${item?.id || "?"} episodes=0`;
@@ -7586,7 +7662,7 @@
     mergeEpisodeLists, carryStoredEpisodes, seasonAiringCounts,
     partNameFromEpisode, tvmazePartAccepted, titleCaseShouting,
     mergeEpisodeLists,
-    episodeShapeLine,
+    episodeShapeLine, assignUnnumberedSeasons, unassignedBulkLine,
     isFinishedProgress, shouldStoreResume, RESUME_MIN_SEC, FINISHED_TAIL_SEC, FINISHED_RATIO,
     audioKindOf, dubMatches, availableAudioKinds, durationMismatchDetail };
 });
