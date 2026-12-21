@@ -16509,6 +16509,8 @@ function renderVideoPlayer(item, url, opts = {}) {
     hls.on(window.Hls.Events.ERROR, (_e, data) => {
       phaseLog(`hls-error type=${data?.type || "?"} details=${data?.details || "?"}`
         + ` fatal=${!!data?.fatal}`
+        + ` status=${data?.response?.code ?? "-"}`
+        + ` net=${data?.error?.code ?? data?.reason ?? "-"}`
         + ` url=${hostOfUrl(data?.frag?.url || data?.url || data?.response?.url || "")}`);
       if (!data?.fatal || !document.body.contains(video)) return;
       const decision = ORCH?.decideHlsRecovery

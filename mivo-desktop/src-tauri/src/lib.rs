@@ -8491,7 +8491,15 @@ pub fn run() {
                 } else { match proxy_fetch_h(&stream, &referer, range,
                     &stream_headers, session_id.as_deref()).await {
                     Ok(x) => x,
-                    Err(e) => (502, vec![("Content-Type".to_string(), "text/plain".to_string())], e.into_bytes()),
+                    Err(e) => {
+                        // The 502 carried the reason to the player and
+                        // nowhere else: hls.js only says manifestLoadError,
+                        // so a bad url, a timeout and a connect error read
+                        // the same in the log. Name it here, host only.
+                        log_line("proxy", &format!("proxy-error host={} err={}",
+                            if stream.is_empty() { "-" } else { host_of(&stream) }, e));
+                        (502, vec![("Content-Type".to_string(), "text/plain".to_string())], e.into_bytes())
+                    }
                 } };
                 let mut builder = tauri::http::Response::builder().status(status);
                 for (k, v) in headers {
