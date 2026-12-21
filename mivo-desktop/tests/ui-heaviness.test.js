@@ -57,6 +57,17 @@ test("invisible overlays never eat clicks; visible state unchanged", () => {
   ]) assert.ok(css.includes(s), s);
 });
 
-test("version is 1.8.144", () => {
-  assert.equal(JSON.parse(read("package.json")).version, "1.8.144");
+// The version lives in three files and the app reports Cargo's copy at
+// runtime (env!("CARGO_PKG_VERSION") in app_info), so a release that
+// bumps two of the three ships a build that lies about itself. Assert
+// the three agree instead of pinning a literal that goes stale the
+// moment someone bumps the version (1.8.145 shipped with this test
+// still asserting 1.8.144, so the prebuild gate was red on main).
+test("package.json, tauri.conf.json and Cargo.toml agree on the version", () => {
+  const pkg = JSON.parse(read("package.json")).version;
+  const conf = JSON.parse(read("src-tauri/tauri.conf.json")).version;
+  const cargo = /\[package\][\s\S]*?\nversion = "([^"]+)"/.exec(read("src-tauri/Cargo.toml"))[1];
+  assert.match(pkg, /^\d+\.\d+\.\d+$/);
+  assert.equal(conf, pkg);
+  assert.equal(cargo, pkg);
 });

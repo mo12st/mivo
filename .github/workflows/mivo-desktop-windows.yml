@@ -7,6 +7,10 @@ on:
         description: "Publish the built installer as a GitHub release"
         type: boolean
         default: false
+      play_proof:
+        description: "Run the play proof (a real series and a real film, with logs and frames)"
+        type: boolean
+        default: false
   push:
     paths:
       - "mivo-desktop/**"
@@ -56,6 +60,21 @@ jobs:
             mivo-desktop/src-tauri/target/release/bundle/nsis/*.exe
             mivo-desktop/src-tauri/target/release/bundle/msi/*.msi
           if-no-files-found: error
+
+      - name: Play proof
+        if: inputs.play_proof == true
+        shell: pwsh
+        working-directory: mivo-desktop
+        continue-on-error: true
+        run: node scripts/ci-play.mjs
+
+      - name: Upload play proof
+        if: always() && inputs.play_proof == true
+        uses: actions/upload-artifact@v4
+        with:
+          name: mivo-play-proof
+          path: mivo-desktop/ci-play/**
+          if-no-files-found: warn
 
       - name: Screenshot the built app
         shell: pwsh
