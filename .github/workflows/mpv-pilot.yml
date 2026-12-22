@@ -68,7 +68,19 @@ jobs:
           ./target/release/mivo-mpv-pilot.exe --decode-only $media
           Get-Content out/decode-only.json
 
-      - name: Embed (window we own, d3d11 on WARP) and capture it
+      - name: Embed (window we own, d3d11 on WARP) - record only, not a gate
+        working-directory: mivo-desktop/pilot-mpv
+        continue-on-error: true
+        run: |
+          $ErrorActionPreference = "Continue"
+          New-Item -ItemType Directory -Force out | Out-Null
+          $media = Join-Path $PWD "..\tests\media\odyssey-pilot.mkv"
+          & (Join-Path $PWD "..\scripts\pilot-capture.ps1") `
+            -Exe (Join-Path $PWD "target\release\mivo-mpv-pilot.exe") `
+            -Media $media `
+            -OutDir (Join-Path $PWD "out")
+
+      - name: Render through the software render API (no desktop needed)
         working-directory: mivo-desktop/pilot-mpv
         run: |
           $ErrorActionPreference = "Stop"
@@ -76,51 +88,20 @@ jobs:
           $env:MIVO_LIBMPV = Join-Path $PWD "libmpv-2.dll"
           $env:PILOT_OUT = Join-Path $PWD "out"
           $media = Join-Path $PWD "..\tests\media\odyssey-pilot.mkv"
-          $p = Start-Process -FilePath "./target/release/mivo-mpv-pilot.exe" `
-            -ArgumentList @("--embed", $media, "--seconds", "30") -PassThru `
-            -RedirectStandardOutput "out/embed.stdout.log" `
-            -RedirectStandardError "out/embed.stderr.log"
-          $deadline = (Get-Date).AddSeconds(40)
-          while ((Get-Date) -lt $deadline -and $p.MainWindowHandle -eq 0 -and -not $p.HasExited) {
-            Start-Sleep -Milliseconds 250
-            $p.Refresh()
-          }
-          if ($p.HasExited) { throw "the pilot exited before a window appeared" }
-          Start-Sleep -Seconds 8
+          ./target/release/mivo-mpv-pilot.exe --render-sw $media --seconds 20 --size 640x360
+          $renderExit = $LASTEXITCODE
+          if (-not (Test-Path out/render-sw.json)) { throw "render-sw did not write JSON (exit $renderExit)" }
+          $json = Get-Content out/render-sw.json -Raw | ConvertFrom-Json
+          "render-sw frames=$($json.frames_rendered) distinct_colours=$($json.distinct_colours) mean_luminance=$($json.mean_luminance)" |
+            Tee-Object -FilePath pilot-verify.txt -Append
+          if ($renderExit -ne 0) { throw "render-sw exited $renderExit" }
+          if ([int]$json.frames_rendered -eq 0) { throw "render-sw produced zero frames" }
+          if ([int]$json.distinct_colours -lt 2) { throw "uniform frame: distinct=$($json.distinct_colours)" }
           Add-Type -AssemblyName System.Drawing
-          Add-Type @"
-          using System;
-          using System.Runtime.InteropServices;
-          public class P {
-            [StructLayout(LayoutKind.Sequential)] public struct RECT { public int Left, Top, Right, Bottom; }
-            [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out RECT r);
-          }
-          "@
-          $r = New-Object P+RECT
-          [void][P]::GetWindowRect($p.MainWindowHandle, [ref]$r)
-          $w = $r.Right - $r.Left
-          $h = $r.Bottom - $r.Top
-          if ($w -le 0 -or $h -le 0) { throw "window rect empty: $w x $h" }
-          $bmp = New-Object System.Drawing.Bitmap $w, $h
-          $g = [System.Drawing.Graphics]::FromImage($bmp)
-          $g.CopyFromScreen($r.Left, $r.Top, 0, 0, (New-Object System.Drawing.Size $w, $h))
-          $bmp.Save((Join-Path $PWD "out/frame-embed.png"), [System.Drawing.Imaging.ImageFormat]::Png)
-          # A frame is not a single flat colour: sample a grid and require
-          # at least two distinct values. Crude, and it catches the case
-          # that matters - a black or grey rectangle where video should be.
-          $seen = @{}
-          for ($x = 4; $x -lt $w - 4; $x += [Math]::Max(1, [int]($w / 12))) {
-            for ($y = 4; $y -lt $h - 4; $y += [Math]::Max(1, [int]($h / 12))) {
-              $seen[$bmp.GetPixel($x, $y).ToArgb()] = $true
-            }
-          }
-          $distinct = $seen.Keys.Count
-          "frame ${w}x${h} distinct_sampled_colours=$distinct" | Tee-Object -FilePath pilot-verify.txt -Append
-          $g.Dispose(); $bmp.Dispose()
-          if (-not $p.HasExited) { $p.WaitForExit(20000) | Out-Null }
-          if (-not $p.HasExited) { $p.Kill() }
-          if ($distinct -lt 2) { throw "the captured frame is a flat colour ($distinct)" }
-          if ($p.ExitCode -ne 0) { throw "the pilot exited $($p.ExitCode)" }
+          $bmp = [System.Drawing.Bitmap]::FromFile((Join-Path $PWD "out/frame-sw.bmp"))
+          $bmp.Save((Join-Path $PWD "out/frame-sw.png"), [System.Drawing.Imaging.ImageFormat]::Png)
+          "frame-sw $($bmp.Width)x$($bmp.Height) -> png" | Tee-Object -FilePath pilot-verify.txt -Append
+          $bmp.Dispose()
 
       - name: What the runner cannot prove, stated beside the result
         if: always()

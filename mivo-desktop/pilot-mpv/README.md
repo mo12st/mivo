@@ -27,8 +27,9 @@ It exists to answer three questions with evidence rather than opinion:
 ## Modes
 
     mivo-mpv-pilot --decode-only <file>
+    mivo-mpv-pilot --render-sw <file> [--seconds N] [--size 640x360]
     mivo-mpv-pilot --embed <file> [--seconds N]
-    mivo-mpv-pilot --render <file>      # exits 3, not implemented
+    mivo-mpv-pilot --render <file>      # exits 3, see below
 
 `--decode-only` sets `vo=null ao=null`, loads the file, waits for
 `MPV_EVENT_END_FILE`, and writes `decode-only.json` with the mpv
@@ -45,10 +46,20 @@ the number of video reconfig events, the mpv version, the codec and the
 active video output. It exits non-zero if the file never loads or no
 video output is ever configured.
 
-`--render` exits 3 with a message. A render-API path is a D3D11 device,
-a texture, a swapchain and a frame callback; several hundred lines of
-unsafe code written blind and never compiled would be worse than no
-code at all. It is the next increment, not a forgotten branch.
+`--render-sw` uses mpv's software render API: mpv draws into a buffer
+we allocate, so there is no device, no swapchain and no desktop in the
+way. It renders for `--seconds`, then writes `render-sw.json` and
+`frame-sw.bmp`, and exits non-zero if no frame arrived or the frame is a
+single colour. The JSON carries the number of frames rendered, the
+number of distinct colours and the mean luminance, so a black frame is
+a stated fact in the log rather than something a person has to notice.
+
+`--render` (the D3D11 render API) exits 3 with a message, and the reason
+is worth keeping: a hosted runner has no GPU driver, so D3D11 there is
+WARP, which is a software rasteriser - it would prove what `--render-sw`
+already proves while needing a swapchain and a per-frame readback. The
+D3D11 comparison belongs on hardware that has a GPU, against the HWND
+mode, which is what his Task 3 actually asks for.
 
 ## Environment
 

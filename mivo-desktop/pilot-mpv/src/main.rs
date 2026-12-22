@@ -26,7 +26,11 @@ use std::fs;
 use std::os::raw::{c_char, c_int, c_void};
 use std::path::PathBuf;
 use std::ptr;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
+
+mod render_sw;
 
 type Handle = *mut c_void;
 type Hwnd = isize;
@@ -121,6 +125,13 @@ struct Mpv {
     wait_event: unsafe extern "C" fn(*mut c_void, f64) -> *mut MpvEvent,
     free: unsafe extern "C" fn(*mut c_void),
     terminate_destroy: unsafe extern "C" fn(*mut c_void),
+    // Render API, used by --render-sw only.
+    render_create: unsafe extern "C" fn(
+        *mut *mut c_void, *mut c_void, *mut render_sw::RenderParam) -> c_int,
+    render_draw: unsafe extern "C" fn(*mut c_void, *mut render_sw::RenderParam) -> c_int,
+    render_free: unsafe extern "C" fn(*mut c_void),
+    render_set_update: unsafe extern "C" fn(
+        *mut c_void, Option<unsafe extern "C" fn(*mut c_void)>, *mut c_void),
 }
 
 fn wide(s: &str) -> Vec<u16> {
@@ -166,6 +177,11 @@ unsafe fn load_mpv(dll: &str) -> Mpv {
         wait_event: std::mem::transmute(sym(module, "mpv_wait_event")),
         free: std::mem::transmute(sym(module, "mpv_free")),
         terminate_destroy: std::mem::transmute(sym(module, "mpv_terminate_destroy")),
+        render_create: std::mem::transmute(sym(module, "mpv_render_context_create")),
+        render_draw: std::mem::transmute(sym(module, "mpv_render_context_render")),
+        render_free: std::mem::transmute(sym(module, "mpv_render_context_free")),
+        render_set_update: std::mem::transmute(
+            sym(module, "mpv_render_context_set_update_callback")),
     };
     if (initialize)(handle) < 0 {
         eprintln!("mpv_initialize failed");
@@ -301,7 +317,11 @@ fn main() {
         // device, a texture, a swapchain and a frame callback; shipping
         // several hundred lines of unsafe code that has never been
         // compiled would be worse than shipping none.
-        eprintln!("--render is not implemented in this commit: see README.md");
+        eprintln!("--render (D3D11 render API) is not implemented: see README.md.");
+        eprintln!("On a hosted runner D3D11 means WARP, which is a software");
+        eprintln!("rasteriser, so it would prove what --render-sw already proves");
+        eprintln!("while needing a swapchain and a readback. Use --render-sw here,");
+        eprintln!("and take the D3D11 comparison to hardware that has a GPU.");
         std::process::exit(3);
     }
 
@@ -367,6 +387,196 @@ fn main() {
             (mpv.terminate_destroy)(mpv.handle);
             if !ended || error_code != 0 {
                 eprintln!("decode did not reach a clean EOF");
+                std::process::exit(1);
+            }
+            return;
+        }
+
+        if mode == "--render-sw" {
+            let seconds: u64 = {
+                let mut n = 20u64;
+                for (i, a) in args.iter().enumerate() {
+                    if a == "--seconds" {
+                        if let Some(v) = args.get(i + 1).and_then(|v| v.parse().ok()) {
+                            n = v;
+                        }
+                    }
+                }
+                n
+            };
+            // A size the fixture actually has, so no scaling is needed
+            // and a frame cannot be "empty because it was resized to
+            // nothing". Overridable with --size WxH.
+            let (w, h): (i32, i32) = {
+                let mut size = (640, 360);
+                for (i, a) in args.iter().enumerate() {
+                    if a == "--size" {
+                        if let Some(v) = args.get(i + 1) {
+                            let mut it = v.split('x');
+                            if let (Some(a), Some(b)) = (it.next(), it.next()) {
+                                if let (Ok(x), Ok(y)) = (a.parse(), b.parse()) {
+                                    size = (x, y);
+                                }
+                            }
+                        }
+                    }
+                }
+                size
+            };
+            mpv.opt("vo", "libmpv"); // mandatory for the render API
+            mpv.opt("hwdec", "no");
+            mpv.opt("ao", "null");
+            mpv.opt("audio", "no");
+            if w <= 0 || h <= 0 {
+                eprintln!("invalid render target size {}x{}", w, h);
+                (mpv.terminate_destroy)(mpv.handle);
+                std::process::exit(2);
+            }
+            // The API recommends 64-byte alignment for both the stride
+            // and buffer pointer. rgb0's minimum pixel alignment is 4.
+            let row_bytes = (w as usize).checked_mul(4).and_then(|n| n.checked_add(63));
+            let stride = match row_bytes {
+                Some(n) => n & !63usize,
+                None => {
+                    eprintln!("render target row size overflow");
+                    (mpv.terminate_destroy)(mpv.handle);
+                    std::process::exit(2);
+                }
+            };
+            let buffer_len = match stride.checked_mul(h as usize) {
+                Some(n) if n > 0 && n % 64 == 0 && n <= 512 * 1024 * 1024 => n,
+                _ => {
+                    eprintln!("render target buffer size is invalid or too large");
+                    (mpv.terminate_destroy)(mpv.handle);
+                    std::process::exit(2);
+                }
+            };
+            let mut aligned = vec![render_sw::Aligned64([0u8; 64]); buffer_len / 64];
+
+            let mut api = *b"sw\0";
+            let mut create_params = [
+                render_sw::RenderParam {
+                    kind: render_sw::API_TYPE,
+                    data: api.as_mut_ptr() as *mut c_void,
+                },
+                render_sw::RenderParam { kind: 0, data: ptr::null_mut() },
+            ];
+            let mut ctx: *mut c_void = ptr::null_mut();
+            let rc = (mpv.render_create)(&mut ctx, mpv.handle, create_params.as_mut_ptr());
+            if rc < 0 || ctx.is_null() {
+                eprintln!("mpv_render_context_create(sw) failed rc={} context_null={}", rc, ctx.is_null());
+                (mpv.terminate_destroy)(mpv.handle);
+                std::process::exit(1);
+            }
+            if let Err((load_rc, text)) = mpv.load_file(&file) {
+                eprintln!("render-sw loadfile refused rc={} error={}", load_rc, text);
+                (mpv.render_free)(ctx);
+                (mpv.terminate_destroy)(mpv.handle);
+                std::process::exit(1);
+            }
+            let render_context = render_sw::RenderContextHandle(ctx);
+            let render_call = mpv.render_draw;
+            let render_free = mpv.render_free;
+            let render_set_update = mpv.render_set_update;
+            let ready = Arc::new(AtomicBool::new(false));
+            let stop = Arc::new(AtomicBool::new(false));
+            let worker_ready = Arc::clone(&ready);
+            let worker_stop = Arc::clone(&stop);
+            let render_thread = std::thread::spawn(move || {
+                let ctx = render_context.0;
+                unsafe {
+                    render_set_update(ctx, Some(render_sw::on_update), ptr::null_mut());
+                }
+                let mut aligned = aligned;
+                let buf = unsafe {
+                    std::slice::from_raw_parts_mut(aligned.as_mut_ptr().cast::<u8>(), buffer_len)
+                };
+                let mut size_param = [w, h];
+                let mut format_param = *b"rgb0\0";
+                let mut stride_param = stride;
+                let mut render_params = render_sw::make_params(
+                    w, h, stride, buf.as_mut_ptr(), &mut size_param, &mut format_param, &mut stride_param,
+                );
+                let mut frames = 0u32;
+                let mut render_errors = 0u32;
+                let mut last_render_rc = 0;
+                while !worker_stop.load(Ordering::SeqCst) {
+                    if worker_ready.load(Ordering::SeqCst)
+                        && (frames == 0 || render_sw::DIRTY.swap(false, Ordering::SeqCst))
+                    {
+                        let rc = unsafe { render_call(ctx, render_params.as_mut_ptr()) };
+                        if rc >= 0 {
+                            frames += 1;
+                        } else {
+                            render_errors += 1;
+                            last_render_rc = rc;
+                            if render_errors == 1 {
+                                eprintln!("mpv_render_context_render(sw) failed rc={}", rc);
+                            }
+                        }
+                    }
+                    std::thread::sleep(Duration::from_millis(10));
+                }
+                drop(render_params);
+                unsafe { render_free(ctx); }
+                drop(buf);
+                (frames, render_errors, last_render_rc, aligned)
+            });
+            let mut loaded = false;
+            let deadline = Instant::now() + Duration::from_secs(seconds);
+            while Instant::now() < deadline {
+                let ev = mpv.wait(0.05);
+                if !ev.is_null() {
+                    match (*ev).event_id {
+                        MPV_EVENT_FILE_LOADED => {
+                            loaded = true;
+                            ready.store(true, Ordering::SeqCst);
+                        }
+                        MPV_EVENT_SHUTDOWN => break,
+                        _ => {}
+                    }
+                }
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            if !loaded {
+                eprintln!("render-sw: FILE_LOADED was not received before the timeout");
+            }
+            stop.store(true, Ordering::SeqCst);
+            let (frames, render_errors, last_render_rc, aligned) = match render_thread.join() {
+                Ok(result) => result,
+                Err(_) => {
+                    eprintln!("render-sw worker thread panicked");
+                    (mpv.terminate_destroy)(mpv.handle);
+                    std::process::exit(1);
+                }
+            };
+            let buf = unsafe {
+                std::slice::from_raw_parts(aligned.as_ptr().cast::<u8>(), buffer_len)
+            };
+            let (distinct, mean_luma) = render_sw::colour_stats(buf, w, h, stride);
+            let bmp = out_dir().join("frame-sw.bmp");
+            let wrote = render_sw::write_bmp(
+                bmp.to_str().unwrap_or("frame-sw.bmp"), buf, w, h, stride).is_ok();
+            let version = mpv.prop("mpv-version").unwrap_or_default();
+            let codec = mpv.prop("video-codec").unwrap_or_default();
+            let elapsed = started.elapsed().as_millis();
+            let body = format!(
+                "{{\n  \"mode\": \"render-sw\",\n  \"file\": \"{}\",\n  \"frames_rendered\": {},\n  \"render_api_errors\": {},\n  \"last_render_api_rc\": {},\n  \"size\": \"{}x{}\",\n  \"distinct_colours\": {},\n  \"mean_luminance\": {:.3},\n  \"bmp_written\": {},\n  \"mpv_version\": \"{}\",\n  \"video_codec\": \"{}\",\n  \"elapsed_ms\": {}\n}}\n",
+                json_escape(&file), frames, render_errors, last_render_rc, w, h, distinct, mean_luma, wrote,
+                json_escape(&version), json_escape(&codec), elapsed
+            );
+            let path = out_dir().join("render-sw.json");
+            let _ = fs::write(&path, body.clone());
+            print!("{}", body);
+
+            (mpv.terminate_destroy)(mpv.handle);
+
+            // A uniform frame is a failure, not a pass. The black capture
+            // that got through last run is why this is a hard exit.
+            if frames == 0 || distinct < 2 {
+                eprintln!(
+                    "NO FRAME: frames={} distinct_colours={} mean_luminance={:.3}",
+                    frames, distinct, mean_luma);
                 std::process::exit(1);
             }
             return;
