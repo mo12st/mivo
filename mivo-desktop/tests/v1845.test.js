@@ -99,6 +99,20 @@ test("a late dub find is published into the live list, not a second one", () => 
   assert.ok(dubFilter.includes("audioKind(c)"), "the label rule is gone");
   assert.ok(dubFilter.includes("audioLang"), "a declared audio language is ignored");
   assert.ok(!/out\.filter\(\(c\) => true\)/.test(main), "everything is not a dub");
+  // Behaviour: hunting Arabic must not publish an English audio track,
+  // and an unknown language is not a dub at all.
+  const dubPick = new Function("audioKind", "dubMatch", "run", "out",
+    "return " + (main.match(/const dubs = out\.filter\(\(c\) => \{[\s\S]*?\}\);/)
+      || ["null"])[0].replace("const dubs = ", "").replace(/;$/, "") + ";");
+  const en = { audioLang: "en", name: "Film English audio" };
+  const none = { name: "Film" };
+  const ar = { audioLang: "ar", name: "Film Arabic dub" };
+  assert.deepEqual(dubPick(() => "original", () => false, { lang: "ar" }, [en]),
+    [], "an English track is not an Arabic dub");
+  assert.deepEqual(dubPick(() => "original", () => false, { lang: "ar" }, [none]),
+    [], "an unknown language is not a dub");
+  assert.deepEqual(dubPick(() => "original", () => false, { lang: "ar" }, [ar]),
+    [ar], "an Arabic track is offered");
 });
 
 test("the panel offers one honest action, with a state and an empty line", () => {

@@ -11272,7 +11272,7 @@ function huntDubs(item, episode, opts = {}) {
           Math.min(9000, Math.max(4000, settings.sourceTimeoutSec * 1200))); } catch { /* none */ }
         const picks = (visibleCandidates(results || [])).map((r) => ({
           r, score: ORCH?.resultMatchScore
-            ? ORCH.resultMatchScore([item.title], [r.title,
+            ? ORCH.resultMatchScore([item.title, ...dubAltTitles], [r.title,
                 ORCH?.resultSlugTitle ? ORCH.resultSlugTitle(r.url) : ""],
               { year: item.year, season: target.season,
                 movie: !episode,
@@ -11295,6 +11295,13 @@ function huntDubs(item, episode, opts = {}) {
         }
       }
     }
+    // Sources index a work under whichever of its names they chose:
+    // Anikoto returns "Even the Student Council Has Its Holes!" for a
+    // show we know as "Seitokai ni mo Ana wa Aru!". Scoring a result
+    // against item.title alone rejects it, so every known name is
+    // offered to the gate here, as the main hunt already does.
+    const dubAltTitles = [item.romajiTitle, item.nativeTitle,
+      ...(item.synonyms || [])].filter((x) => x && x !== item.title);
     // Arabic dubs mostly live in the repository plugins, so they get a
     // small explicit budget too - only when the curated lanes found
     // nothing, and only real domains.
@@ -11316,7 +11323,7 @@ function huntDubs(item, episode, opts = {}) {
             Math.min(8000, Math.max(3500, settings.sourceTimeoutSec * 1000))); } catch { /* none */ }
           const picks = visibleCandidates(results || []).map((r) => ({
             r, score: ORCH?.resultMatchScore
-              ? ORCH.resultMatchScore([item.title], [r.title,
+              ? ORCH.resultMatchScore([item.title, ...dubAltTitles], [r.title,
                   ORCH?.resultSlugTitle ? ORCH.resultSlugTitle(r.url) : ""],
                 { year: item.year, season: target.season,
                   movie: !episode,
@@ -11345,8 +11352,17 @@ function huntDubs(item, episode, opts = {}) {
     // language counts too - that is the source declaring a dub, which
     // is exactly the evidence the label rule was missing (Your Name:
     // the English dub exists, the panel said none).
-    const dubs = out.filter((c) => audioKind(c) !== "original"
-      || (c?.audioLang && c.audioLang !== "original"));
+    // The language has to be the hunted one: "not original" is not a
+    // dub in this language, and an unknown language is not a dub at
+    // all. Hunting Arabic and publishing an English audio track as an
+    // Arabic dub is the exact false claim this pass exists to stop.
+    const dubs = out.filter((c) => {
+      const declared = c?.audioLang;
+      const lang = declared && declared !== "original"
+        ? declared : audioKind(c);
+      if (!lang || lang === "original") return false;
+      return lang === run.lang || dubMatch(c, run.lang);
+    });
     run.found = dubs.length;
     if (dubs.length) publishDubs(item, episode, dubs);
     phaseLog(`dub-hunt lang=${run.lang} queries=${run.queries.length}`
