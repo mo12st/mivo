@@ -1,0 +1,146 @@
+name: mpv pilot (Windows)
+
+# The first compile this crate has ever had is in this job, and so is
+# the first time libmpv runs on this repository's account of it. It is a
+# separate workflow on purpose: a pilot failure must be visible on its
+# own, not hidden inside a green release run.
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - "mivo-desktop/pilot-mpv/**"
+      - ".github/workflows/mpv-pilot.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  pilot:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      # 7-Zip is present on the windows-latest image; if it ever is not,
+      # this step fails loudly rather than silently skipping extraction.
+      - name: Fetch and verify libmpv (archive, then DLL)
+        run: |
+          $ErrorActionPreference = "Stop"
+          $url = "https://github.com/shinchiro/mpv-winbuild-cmake/releases/download/20261210/mpv-dev-x86_64-20261210-git-afd386480c.7z"
+          $archive = "mpv-dev.7z"
+          Invoke-WebRequest -Uri $url -OutFile $archive
+          $wantArchive = "9f7cb0c52e4e1297aa5ab2e33fe59273b81646a8d93b9361042d8d4c875d3af5"
+          $gotArchive = (Get-FileHash $archive -Algorithm SHA256).Hash.ToLower()
+          $archiveSize = (Get-Item $archive).Length
+          "archive bytes=$archiveSize sha256=$gotArchive" | Tee-Object -FilePath pilot-verify.txt
+          if ($archiveSize -ne 32156873) { throw "archive size $archiveSize != 32156873" }
+          if ($gotArchive -ne $wantArchive) { throw "archive sha256 $gotArchive != $wantArchive" }
+          7z x $archive -o"libmpv" -y | Out-Null
+          $dll = Get-ChildItem -Recurse -Filter libmpv-2.dll "libmpv" | Select-Object -First 1
+          if (-not $dll) { throw "libmpv-2.dll not found in the archive" }
+          $wantDll = "0cdea144d82472c0fa7b74e6184d30cbea123d2bcad9f4f8dec9bded4fccb62a"
+          $gotDll = (Get-FileHash $dll.FullName -Algorithm SHA256).Hash.ToLower()
+          $dllSize = (Get-Item $dll.FullName).Length
+          "dll bytes=$dllSize sha256=$gotDll" | Tee-Object -FilePath pilot-verify.txt -Append
+          if ($dllSize -ne 123267584) { throw "dll size $dllSize != 123267584" }
+          if ($gotDll -ne $wantDll) { throw "dll sha256 $gotDll != $wantDll" }
+          Copy-Item $dll.FullName "mivo-desktop/pilot-mpv/libmpv-2.dll"
+
+      - name: Build the pilot (its first compile)
+        working-directory: mivo-desktop/pilot-mpv
+        run: |
+          cargo build --release 2>&1 | Tee-Object -FilePath build.log
+          if ($LASTEXITCODE -ne 0) { throw "cargo build failed" }
+
+      - name: Decode only (vo=null, no presentation)
+        working-directory: mivo-desktop/pilot-mpv
+        run: |
+          $ErrorActionPreference = "Stop"
+          New-Item -ItemType Directory -Force out | Out-Null
+          $env:MIVO_LIBMPV = Join-Path $PWD "libmpv-2.dll"
+          $env:PILOT_OUT = Join-Path $PWD "out"
+          $media = Join-Path $PWD "..\tests\media\odyssey-pilot.mkv"
+          ./target/release/mivo-mpv-pilot.exe --decode-only $media
+          Get-Content out/decode-only.json
+
+      - name: Embed (window we own, d3d11 on WARP) and capture it
+        working-directory: mivo-desktop/pilot-mpv
+        run: |
+          $ErrorActionPreference = "Stop"
+          New-Item -ItemType Directory -Force out | Out-Null
+          $env:MIVO_LIBMPV = Join-Path $PWD "libmpv-2.dll"
+          $env:PILOT_OUT = Join-Path $PWD "out"
+          $media = Join-Path $PWD "..\tests\media\odyssey-pilot.mkv"
+          $p = Start-Process -FilePath "./target/release/mivo-mpv-pilot.exe" `
+            -ArgumentList @("--embed", $media, "--seconds", "30") -PassThru `
+            -RedirectStandardOutput "out/embed.stdout.log" `
+            -RedirectStandardError "out/embed.stderr.log"
+          $deadline = (Get-Date).AddSeconds(40)
+          while ((Get-Date) -lt $deadline -and $p.MainWindowHandle -eq 0 -and -not $p.HasExited) {
+            Start-Sleep -Milliseconds 250
+            $p.Refresh()
+          }
+          if ($p.HasExited) { throw "the pilot exited before a window appeared" }
+          Start-Sleep -Seconds 8
+          Add-Type -AssemblyName System.Drawing
+          Add-Type @"
+          using System;
+          using System.Runtime.InteropServices;
+          public class P {
+            [StructLayout(LayoutKind.Sequential)] public struct RECT { public int Left, Top, Right, Bottom; }
+            [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out RECT r);
+          }
+"@
+          $r = New-Object P+RECT
+          [void][P]::GetWindowRect($p.MainWindowHandle, [ref]$r)
+          $w = $r.Right - $r.Left
+          $h = $r.Bottom - $r.Top
+          if ($w -le 0 -or $h -le 0) { throw "window rect empty: $w x $h" }
+          $bmp = New-Object System.Drawing.Bitmap $w, $h
+          $g = [System.Drawing.Graphics]::FromImage($bmp)
+          $g.CopyFromScreen($r.Left, $r.Top, 0, 0, (New-Object System.Drawing.Size $w, $h))
+          $bmp.Save((Join-Path $PWD "out/frame-embed.png"), [System.Drawing.Imaging.ImageFormat]::Png)
+          # A frame is not a single flat colour: sample a grid and require
+          # at least two distinct values. Crude, and it catches the case
+          # that matters - a black or grey rectangle where video should be.
+          $seen = @{}
+          for ($x = 4; $x -lt $w - 4; $x += [Math]::Max(1, [int]($w / 12))) {
+            for ($y = 4; $y -lt $h - 4; $y += [Math]::Max(1, [int]($h / 12))) {
+              $seen[$bmp.GetPixel($x, $y).ToArgb()] = $true
+            }
+          }
+          $distinct = $seen.Keys.Count
+          "frame ${w}x${h} distinct_sampled_colours=$distinct" | Tee-Object -FilePath pilot-verify.txt -Append
+          $g.Dispose(); $bmp.Dispose()
+          if (-not $p.HasExited) { $p.WaitForExit(20000) | Out-Null }
+          if (-not $p.HasExited) { $p.Kill() }
+          if ($distinct -lt 2) { throw "the captured frame is a flat colour ($distinct)" }
+          if ($p.ExitCode -ne 0) { throw "the pilot exited $($p.ExitCode)" }
+
+      - name: What the runner cannot prove, stated beside the result
+        if: always()
+        run: |
+          @(
+            "no GPU driver: vulkan-1.dll absent, d3d11 runs on WARP",
+            "no hardware decode: hwdec is off in this job",
+            "the runner CPU has AVX2, so the non-AVX2 path is untested",
+            "local fixture only: no network, no provider, no CDN",
+            "unsigned binary fetched without the mark of the web: SmartScreen untested"
+          ) | Tee-Object -FilePath pilot-limits.txt
+
+      - name: Upload pilot artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: mpv-pilot
+          path: |
+            mivo-desktop/pilot-mpv/out/*
+            mivo-desktop/pilot-mpv/build.log
+            pilot-verify.txt
+            pilot-limits.txt
+          if-no-files-found: warn

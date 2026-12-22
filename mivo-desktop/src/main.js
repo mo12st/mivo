@@ -129,7 +129,12 @@ function finishPlayTiming(timing, ctx = null) {
     cacheState: timing.cacheState || timing.source || "cold",
     providerHost: timing.providerHost || "",
     rebuffers: timing.rebuffers || 0,
-    rebufferMs: Math.round(timing.rebufferMs || 0), at: Date.now() };
+    rebufferMs: Math.round(timing.rebufferMs || 0),
+    // Identity of the play this record describes, so a test can prove
+    // the record belongs to the session it just drove instead of
+    // believing whichever record the ring happened to keep.
+    work: (ctx && ctx.work) || "", ep: (ctx && ctx.ep) || "",
+    at: Date.now() };
   const verdict = RULES?.firstFrameVerdict
     ? RULES.firstFrameVerdict(0, r.total) : null;
   phaseLog(`ttff total=${r.total}ms`

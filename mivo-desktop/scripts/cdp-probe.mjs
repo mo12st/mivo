@@ -11,6 +11,7 @@
 // Usage: node scripts/cdp-probe.mjs <port> <outDir>
 
 import { writeFileSync, mkdirSync } from "node:fs";
+import { pickSessionTtff, RING_KEY } from "./ttff-ring.mjs";
 
 const port = Number(process.argv[2] || 9222);
 const outDir = process.argv[3] || "ci-shots";
@@ -257,6 +258,10 @@ async function playGate(send, outDir) {
   const hasWatch = await evalJs(`!!document.querySelector('${watchSel}')`);
   if (!hasWatch) throw new Error(`no ${watchSel} on the home page: nothing to open`);
   log(`opening a title with ${watchSel}`);
+  // Everything the ring holds from before this moment belongs to an
+  // earlier session and may not satisfy this gate. main.js stamps each
+  // record with `at: Date.now()` when the first frame lands.
+  const playStartedAt = Date.now();
   await clickFirstHit(watchSel);
   const playerUntil = Date.now() + 15000;
   let playerOpen = false;
@@ -362,11 +367,21 @@ async function playGate(send, outDir) {
   const shot = await send("Page.captureScreenshot", { format: "png" });
   if (shot?.data) writeFileSync(`${outDir}/player-frame.png`, Buffer.from(shot.data, "base64"));
 
-  const ttff = await evalJs(`(() => {
-    try { const r = JSON.parse(localStorage.getItem('mivo-ttff')||'[]');
-      return r.length ? r[r.length-1] : null; } catch (e) { return null; }
+  // The ring is newest-first (main.js unshifts, then keeps 40), so index
+  // 0 is this session. Reading the last element read the oldest record
+  // still kept, and any earlier successful play satisfied it.
+  const ring = await evalJs(`(() => {
+    try { return JSON.parse(localStorage.getItem(${JSON.stringify(RING_KEY)})||'[]'); }
+    catch (e) { return []; }
   })()`);
-  log(`ttff ring latest ${JSON.stringify(ttff)}`);
+  // Identity we can assert today: the media host. main.js stamps
+  // providerHost only when a server candidate exists, so a record that
+  // carries none is reported absent rather than counted as a match.
+  const expectHost = (() => { try { return new URL(mediaUrl).host; } catch { return ""; } })();
+  const picked = pickSessionTtff(ring, { sinceMs: playStartedAt, expect: { providerHost: expectHost } });
+  const ttff = picked.record;
+  log(`ttff ring ${Array.isArray(ring) ? ring.length : 0} records; session started ${playStartedAt};`
+    + ` newest at ${ttff ? ttff.at : "-"}; identity ${picked.identity} (${picked.reason})`);
 
   // ---- audio panel: the instrument he reads ---------------------------
   // With MIVO_AUDIO_EXPECT set, the gate opens the panel the user opens,
@@ -439,16 +454,21 @@ async function playGate(send, outDir) {
   }
 
   writeFileSync(`${outDir}/play-gate.json`, JSON.stringify({
-    frame, ttff, mediaUrl, playing: frame?.src || null, audio: audio ? {
+    frame, ttff, mediaUrl, playing: frame?.src || null, ttffCheck: {
+      ok: picked.ok, identity: picked.identity, reason: picked.reason,
+      sinceMs: playStartedAt, ringLength: Array.isArray(ring) ? ring.length : 0,
+      newestAt: ttff ? ttff.at : null,
+    }, audio: audio ? {
       expect: audio.expect, text: audio.text, rows: audio.rows,
       clickedOn: audio.clickedOn } : null,
     selectors: { watch: watchSel, sources: srcSel, custom: customSel },
     at: new Date().toISOString() }, null, 2));
   if (!(frame?.found && frame.ready >= 2 && frame.t > 0.2))
     throw new Error(`no moving frame: ${JSON.stringify(frame)}`);
-  if (!ttff || !(ttff.total > 0))
-    throw new Error("no ttff record in the ring: the play never reached first frame");
-  log(`PLAY GATE PASSED ttff=${ttff.total}ms gaps=${JSON.stringify(ttff.gaps || {})}`);
+  if (!picked.ok)
+    throw new Error(`ttff: ${picked.reason}`);
+  log(`PLAY GATE PASSED ttff=${ttff.total}ms identity=${picked.identity}`
+    + ` gaps=${JSON.stringify(ttff.gaps || {})}`);
 }
 
 // ---- the audio panel, read as text -----------------------------------

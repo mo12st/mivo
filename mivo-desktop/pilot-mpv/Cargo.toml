@@ -1,0 +1,21 @@
+[package]
+name = "mivo-mpv-pilot"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+# Its own workspace root on purpose: this crate sits inside mivo-desktop/
+# but must never inherit settings from the Tauri app beside it.
+[workspace]
+
+[[bin]]
+name = "mivo-mpv-pilot"
+path = "src/main.rs"
+
+# No dependencies at all. libmpv is loaded at runtime with LoadLibraryW
+# and GetProcAddress, so nothing is linked and the app does not gain a
+# 123 MB dependency by this crate existing.
+[dependencies]
+
+[profile.release]
+panic = "abort"
