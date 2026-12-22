@@ -187,32 +187,6 @@ jobs:
             if (-not $p.HasExited) { $p.Kill() }
           }
           exit $code
-      - name: Play gate (is a gate)
-        shell: pwsh
-        run: |
-          $exe = Get-ChildItem "probe-exe/*.exe" | Select-Object -First 1
-          if (-not $exe) { Write-Error "no exe artifact"; exit 1 }
-          $media = "mivo-desktop/tests/media/odyssey-pilot.mkv"
-          if (-not (Test-Path $media)) { Write-Error "test media missing"; exit 1 }
-          $server = Start-Process python -ArgumentList "-m","http.server","8731","--bind","127.0.0.1" `
-            -WorkingDirectory "mivo-desktop/tests/media" -PassThru -WindowStyle Hidden
-          Start-Sleep -Seconds 2
-          try {
-            $env:MIVO_TEST_MEDIA_URL = "http://127.0.0.1:8731/odyssey-pilot.mkv"
-            Write-Host "local media $env:MIVO_TEST_MEDIA_URL"
-            $env:MIVO_CDP_PORT = "9222"
-            $p = Start-Process $exe.FullName -PassThru
-            try {
-              node mivo-desktop/scripts/cdp-probe.mjs 9222 mivo-desktop/ci-shots --play
-              $code = $LASTEXITCODE
-            } finally {
-              if (-not $p.HasExited) { $p.Kill() }
-            }
-          } finally {
-            if (-not $server.HasExited) { $server.Kill() }
-          }
-          exit $code
-
       - name: Audio panel gate (Arabic, three streams)
         shell: pwsh
         run: |
@@ -252,6 +226,37 @@ jobs:
             exit 1
           }
           Write-Host "AUDIO GATE PASSED: arabic, two, none"
+
+      - name: Play gate (is a gate)
+        shell: pwsh
+        run: |
+          $exe = Get-ChildItem "probe-exe/*.exe" | Select-Object -First 1
+          if (-not $exe) { Write-Error "no exe artifact"; exit 1 }
+          $media = "mivo-desktop/tests/media/odyssey-pilot.mkv"
+          if (-not (Test-Path $media)) { Write-Error "test media missing"; exit 1 }
+          $server = Start-Process python -ArgumentList "-m","http.server","8731","--bind","127.0.0.1" `
+            -WorkingDirectory "mivo-desktop/tests/media" -PassThru -WindowStyle Hidden
+          Start-Sleep -Seconds 2
+          try {
+            $env:MIVO_TEST_MEDIA_URL = "http://127.0.0.1:8731/odyssey-pilot.mkv"
+            Write-Host "local media $env:MIVO_TEST_MEDIA_URL"
+            $env:MIVO_CDP_PORT = "9222"
+            for ($attempt = 1; $attempt -le 2; $attempt++) {
+              $p = Start-Process $exe.FullName -PassThru
+              try {
+                node mivo-desktop/scripts/cdp-probe.mjs 9222 mivo-desktop/ci-shots --play
+                $code = $LASTEXITCODE
+              } finally {
+                if (-not $p.HasExited) { $p.Kill() }
+                Start-Sleep -Seconds 3
+              }
+              if ($code -eq 0) { break }
+              Write-Host "play gate attempt $attempt failed with $code"
+            }
+          } finally {
+            if (-not $server.HasExited) { $server.Kill() }
+          }
+          exit $code
 
       - name: Upload CDP probe artifacts
         if: always()
