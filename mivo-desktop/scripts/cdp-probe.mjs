@@ -102,6 +102,11 @@ async function main() {
   writeFileSync(`${outDir}/cdp-probe.json`, JSON.stringify({
     reached: true, title: title.result?.value, dom: dom.result?.value,
     at: new Date().toISOString() }, null, 2));
+  if (process.argv.includes("--play")) {
+    try { await playGate(send, outDir); }
+    finally { ws.close(); }
+    return;
+  }
   ws.close();
   log("CDP REACHED THE APP");
 }
@@ -114,3 +119,84 @@ main().catch((e) => {
   } catch { /* best effort */ }
   process.exit(1);
 });
+
+// ---- play gate (stage 1.1, objective 2) -------------------------------
+// Runs only with --play. Clicks a real title, then Play, through CDP at
+// the element's centre (UIAutomation has no coordinates for a WebView2
+// control, which is why the old walkthrough clicked nothing and called
+// the home page player-1024x720.png). Then it asserts on the app's own
+// state: a video element with a moving clock, and a ttff record in the
+// ring the app already keeps. No frame, no pass.
+async function playGate(send, outDir) {
+  const evalJs = async (expression) => {
+    const r = await send("Runtime.evaluate", { expression, returnByValue: true, awaitPromise: true });
+    if (r.exceptionDetails) throw new Error(r.exceptionDetails.text || "eval failed");
+    return r.result?.value;
+  };
+  const click = async (selector) => {
+    const box = await evalJs(`(() => {
+      const el = document.querySelector(${JSON.stringify(selector)});
+      if (!el) return null;
+      el.scrollIntoView({block:"center"});
+      const r = el.getBoundingClientRect();
+      if (!r.width || !r.height) return null;
+      return {x: r.left + r.width/2, y: r.top + r.height/2, tag: el.tagName};
+    })()`);
+    if (!box) return null;
+    for (const type of ["mousePressed", "mouseReleased"])
+      await send("Input.dispatchMouseEvent", {
+        type, x: box.x, y: box.y, button: "left", clickCount: 1 });
+    return box;
+  };
+
+  const cardSel = await evalJs(`(() => {
+    const cands = ['[data-a="open"]','.card','[data-card]','.poster','.tile'];
+    for (const s of cands) if (document.querySelector(s)) return s;
+    return null;
+  })()`);
+  if (!cardSel) throw new Error("no title card selector matched on the home page");
+  log(`clicking a title with ${cardSel}`);
+  const card = await click(cardSel);
+  if (!card) throw new Error(`card ${cardSel} had no box`);
+  await sleep(6000);
+
+  const playSel = await evalJs(`(() => {
+    const cands = ['[data-a="play"]','#p-play','button[data-a="resume"]','.btn.play'];
+    for (const s of cands) if (document.querySelector(s)) return s;
+    return null;
+  })()`);
+  if (!playSel) throw new Error("no play control found after opening a title");
+  log(`pressing play with ${playSel}`);
+  if (!(await click(playSel))) throw new Error(`play control ${playSel} had no box`);
+
+  // A frame is a video element with a clock that moved.
+  const until = Date.now() + 45000;
+  let frame = null;
+  while (Date.now() < until) {
+    await sleep(2000);
+    frame = await evalJs(`(() => {
+      const v = document.querySelector('#p-video');
+      if (!v) return {found:false};
+      return {found:true, ready:v.readyState, t:v.currentTime, w:v.videoWidth, h:v.videoHeight,
+        paused:v.paused, err:v.error ? v.error.code : null};
+    })()`);
+    if (frame?.found && frame.ready >= 2 && frame.t > 0.2) break;
+  }
+  log(`video state ${JSON.stringify(frame)}`);
+  const shot = await send("Page.captureScreenshot", { format: "png" });
+  if (shot?.data) writeFileSync(`${outDir}/player-frame.png`, Buffer.from(shot.data, "base64"));
+
+  const ttff = await evalJs(`(() => {
+    try { const r = JSON.parse(localStorage.getItem('mivo-ttff')||'[]');
+      return r.length ? r[r.length-1] : null; } catch (e) { return null; }
+  })()`);
+  log(`ttff ring latest ${JSON.stringify(ttff)}`);
+
+  writeFileSync(`${outDir}/play-gate.json`, JSON.stringify({
+    frame, ttff, cardSel, playSel, at: new Date().toISOString() }, null, 2));
+  if (!(frame?.found && frame.ready >= 2 && frame.t > 0.2))
+    throw new Error(`no moving frame: ${JSON.stringify(frame)}`);
+  if (!ttff || !(ttff.total > 0))
+    throw new Error("no ttff record in the ring: the play never reached first frame");
+  log(`PLAY GATE PASSED ttff=${ttff.total}ms gaps=${JSON.stringify(ttff.gaps || {})}`);
+}

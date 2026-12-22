@@ -57,7 +57,9 @@ jobs:
             mivo-desktop/src-tauri/target/release/bundle/msi/*.msi
           if-no-files-found: error
 
-      - name: Screenshot the built app
+      # Not a gate: it records what the app looks like and is allowed to
+      # fail while it is being built. It shares no name with a gate.
+      - name: Screenshot walkthrough (not a gate)
         shell: pwsh
         working-directory: mivo-desktop
         continue-on-error: true
@@ -163,6 +165,21 @@ jobs:
             if (-not $p.HasExited) { $p.Kill() }
           }
           exit $code
+      - name: Play gate (is a gate)
+        shell: pwsh
+        run: |
+          $exe = Get-ChildItem "probe-exe/*.exe" | Select-Object -First 1
+          if (-not $exe) { Write-Error "no exe artifact"; exit 1 }
+          $env:MIVO_CDP_PORT = "9222"
+          $p = Start-Process $exe.FullName -PassThru
+          try {
+            node mivo-desktop/scripts/cdp-probe.mjs 9222 mivo-desktop/ci-shots --play
+            $code = $LASTEXITCODE
+          } finally {
+            if (-not $p.HasExited) { $p.Kill() }
+          }
+          exit $code
+
       - name: Upload CDP probe artifacts
         if: always()
         uses: actions/upload-artifact@v4
@@ -171,4 +188,6 @@ jobs:
           path: |
             mivo-desktop/ci-shots/cdp-probe.png
             mivo-desktop/ci-shots/cdp-probe.json
+            mivo-desktop/ci-shots/player-frame.png
+            mivo-desktop/ci-shots/play-gate.json
           if-no-files-found: warn
