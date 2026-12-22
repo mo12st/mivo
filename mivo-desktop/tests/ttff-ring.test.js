@@ -54,8 +54,12 @@ test("rejects a ring whose newest record is older than this session", async () =
 
 test("accepts a record written after the session started", async () => {
   const { pickSessionTtff } = await load();
-  const picked = pickSessionTtff([{ total: 1500, at: 60001 }], { sinceMs: 60000 });
+  const picked = pickSessionTtff(
+    [{ total: 1500, at: 60001, providerHost: "media.example" }],
+    { sinceMs: 60000, expect: { providerHost: "media.example" } }
+  );
   assert.equal(picked.ok, true);
+  assert.equal(picked.identity, "verified");
 });
 
 test("rejects an empty ring and a missing ring", async () => {
@@ -84,13 +88,13 @@ test("a mismatched identity fails the gate", async () => {
   assert.match(picked.reason, /work/);
 });
 
-test("a record with no identity field is reported absent, not verified", async () => {
+test("a record with no identity field is rejected as absent", async () => {
   const { pickSessionTtff } = await load();
   const picked = pickSessionTtff(
     [{ total: 900, at: 5000 }],
     { sinceMs: 1000, expect: { work: "w", providerHost: "127.0.0.1:8731" } }
   );
-  assert.equal(picked.ok, true);
+  assert.equal(picked.ok, false);
   assert.equal(picked.identity, "absent");
   assert.match(picked.reason, /carries no/);
 });
@@ -99,6 +103,16 @@ test("a matching provider host verifies identity on today's records", async () =
   const { pickSessionTtff } = await load();
   const picked = pickSessionTtff(
     [{ total: 900, at: 5000, providerHost: "127.0.0.1:8731" }],
+    { sinceMs: 1000, expect: { providerHost: "127.0.0.1:8731" } }
+  );
+  assert.equal(picked.ok, true);
+  assert.equal(picked.identity, "verified");
+});
+
+test("normalizes provider host ports before comparing", async () => {
+  const { pickSessionTtff } = await load();
+  const picked = pickSessionTtff(
+    [{ total: 900, at: 5000, providerHost: "127.0.0.1" }],
     { sinceMs: 1000, expect: { providerHost: "127.0.0.1:8731" } }
   );
   assert.equal(picked.ok, true);
@@ -115,9 +129,9 @@ test("a different provider host fails the gate", async () => {
   assert.equal(picked.identity, "mismatch");
 });
 
-test("no expectation means the identity is recorded as absent, not assumed", async () => {
+test("no expected identity does not pass as verified", async () => {
   const { pickSessionTtff } = await load();
   const picked = pickSessionTtff([{ total: 900, at: 5000 }], { sinceMs: 1000 });
-  assert.equal(picked.ok, true);
+  assert.equal(picked.ok, false);
   assert.equal(picked.identity, "absent");
 });

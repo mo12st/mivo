@@ -343,7 +343,7 @@ fn main() {
             let path = out_dir().join("decode-only.json");
             let _ = fs::write(&path, body.clone());
             print!("{}", body);
-            mpv.terminate_destroy(mpv.handle);
+            (mpv.terminate_destroy)(mpv.handle);
             if !ended || error_code != 0 {
                 eprintln!("decode did not reach a clean EOF");
                 std::process::exit(1);
@@ -418,7 +418,7 @@ fn main() {
             let _ = fs::write(&path, body.clone());
             print!("{}", body);
             DestroyWindow(hwnd);
-            mpv.terminate_destroy(mpv.handle);
+            (mpv.terminate_destroy)(mpv.handle);
             if !loaded || reconfigs == 0 {
                 eprintln!("no video reconfig: libmpv did not present a video output");
                 std::process::exit(1);

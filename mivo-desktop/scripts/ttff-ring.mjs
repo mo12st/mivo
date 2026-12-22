@@ -19,6 +19,20 @@ export const RING_KEY = "mivo-ttff";
 const fail = (reason) =>
   ({ record: null, ok: false, identity: "absent", reason });
 
+// Host identity is about the machine serving the media, not its port.
+// The probe URL can include a port while the app's record may store only
+// the hostname. Parse either form as a URL host and compare hostnames.
+function normalizeHostname(value) {
+  const text = String(value ?? "").trim();
+  if (!text) return null;
+  try {
+    const url = new URL(text.includes("://") ? text : `http://${text}`);
+    return url.hostname.toLowerCase() || null;
+  } catch {
+    return null;
+  }
+}
+
 // expect: { work, ep, providerHost } - any subset. Fields the record does
 // not carry are reported as "absent" rather than treated as a match,
 // because an unverified identity must never read as a verified one.
@@ -31,7 +45,11 @@ function compareIdentity(record, expect) {
     const got = record[field];
     if (got == null || got === "")
       return { state: "absent", reason: `record carries no ${field}` };
-    if (String(got) !== String(want))
+    const normalizedGot = field === "providerHost" ? normalizeHostname(got) : String(got);
+    const normalizedWant = field === "providerHost" ? normalizeHostname(want) : String(want);
+    if (normalizedGot == null || normalizedWant == null)
+      return { state: "mismatch", reason: `${field} is not a valid identity value` };
+    if (normalizedGot !== normalizedWant)
       return {
         state: "mismatch",
         reason: `${field}: record has ${JSON.stringify(got)}, expected ${JSON.stringify(want)}`,
@@ -67,11 +85,11 @@ export function pickSessionTtff(ring, opts = {}) {
     );
 
   const identity = compareIdentity(newest, expect);
-  if (identity.state === "mismatch")
-    return { record: newest, ok: false, identity: "mismatch", reason: identity.reason };
+  // Missing or uncheckable identity is not evidence that this record
+  // belongs to the playback the gate just drove.
+  if (identity.state !== "verified")
+    return { record: newest, ok: false, identity: identity.state, reason: identity.reason };
 
-  // An absent identity is not a failure, but it must not read as a
-  // verified one: the reason carries why it could not be checked.
   return {
     record: newest,
     ok: true,
