@@ -86,7 +86,10 @@ test("a seek still never re-resolves the source", () => {
   // handler, a seek would pay for a whole new hunt.
   const at = main.indexOf("const scheduleSeek = (t, delay = 180) =>");
   const handler = main.slice(at, at + 1400);
-  assert.ok(handler.includes("video.currentTime = plan ? plan.target : seekTarget"));
+  // Stage 0, task 4: the playhead move goes through the playback
+  // engine now; the element assignment remains the fallback path.
+  assert.ok(handler.includes("engine?.seek(plan ? plan.target : seekTarget)")
+    || handler.includes("video.currentTime = plan ? plan.target : seekTarget"));
   for (const forbidden of ["extract_stream", "loadSource", "collectCandidates", "openPlayer"])
     assert.ok(!handler.includes(forbidden), `seek handler calls ${forbidden}`);
 });
