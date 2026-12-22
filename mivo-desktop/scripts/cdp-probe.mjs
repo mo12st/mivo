@@ -274,7 +274,19 @@ async function playGate(send, outDir) {
     if (haveSrc) break;
     await sleep(1000);
   }
-  if (!haveSrc) throw new Error(`no ${srcSel} after opening a title`);
+  if (!haveSrc) {
+    await shotAt("no-sources-control");
+    const seen = await evalJs(`(() => {
+      const a = [...document.querySelectorAll('[data-a]')].map((e) => e.dataset.a);
+      const pl = document.querySelector('#player');
+      return { actions: [...new Set(a)].slice(0, 40),
+        playerClass: pl ? pl.className : null,
+        note: document.querySelector('#find-note')?.textContent || null };
+    })()`);
+    throw new Error(`no ${srcSel} after opening a title: `
+      + `playerClass=${seen?.playerClass} note=${JSON.stringify(seen?.note)} `
+      + `actions=[${(seen?.actions || []).join(",")}] (screenshot no-sources-control.png)`);
+  }
   log(`opening sources with ${srcSel}`);
   if (!(await click(srcSel))) throw new Error(`${srcSel} had no box`);
   await sleep(2000);
