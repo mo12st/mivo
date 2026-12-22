@@ -25,21 +25,26 @@ async function targets() {
   return res.json();
 }
 
-async function waitForTarget(deadlineMs = 60000) {
+// The app's own page, not the first page target that happens to exist.
+// v1.8.165 passed against about:blank because it took the first one; a
+// probe that passes without the app is worse than no probe at all.
+const APP_URL = "tauri.localhost";
+
+async function waitForTarget(deadlineMs = 90000) {
   const until = Date.now() + deadlineMs;
-  let lastErr = "no attempt";
+  let last = [];
   while (Date.now() < until) {
     try {
       const list = await targets();
-      const page = list.find((t) => t.type === "page" && t.webSocketDebuggerUrl);
+      last = list;
+      const page = list.find((t) => t.type === "page"
+        && t.webSocketDebuggerUrl && String(t.url || "").includes(APP_URL));
       if (page) return page;
-      lastErr = `no page target among ${list.length}`;
-    } catch (e) {
-      lastErr = e.message;
-    }
+    } catch { /* not listening yet */ }
     await sleep(1000);
   }
-  throw new Error(`no devtools target after ${deadlineMs}ms (${lastErr})`);
+  const seen = last.map((t) => `${t.type}:${t.url}`).join(", ") || "none";
+  throw new Error(`no ${APP_URL} page target after ${deadlineMs}ms (targets: ${seen})`);
 }
 
 function client(ws) {
@@ -82,6 +87,10 @@ async function main() {
   const dom = await send("Runtime.evaluate", {
     expression: "({url: location.href, nodes: document.querySelectorAll('*').length, player: !!document.querySelector('#player')})",
     returnByValue: true });
+  if (!String(dom.result?.value?.url || "").includes(APP_URL))
+    throw new Error(`attached to the wrong page: ${dom.result?.value?.url}`);
+  if (!title.result?.value)
+    throw new Error("attached page has no title: not the app");
   log(`document.title=${JSON.stringify(title.result?.value)}`);
   log(`dom=${JSON.stringify(dom.result?.value)}`);
   await send("Page.enable");
