@@ -62,7 +62,6 @@ jobs:
         working-directory: mivo-desktop
         continue-on-error: true
         run: ./scripts/ci-screenshots.ps1
-
       - name: Upload app screenshots
         if: always()
         uses: actions/upload-artifact@v4
@@ -126,3 +125,34 @@ jobs:
           fi
           gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json tagName,assets \
             -q '.tagName, (.assets[] | "\(.name) \(.size) bytes")'
+
+      # Stage 1.1, objective 2, first fact: does CDP reach the WebView2?
+      # Runs after the release so a probe failure is a red run and a
+      # visible answer, never a reason the user gets no build.
+      - name: CDP probe (does the lab reach the app)
+        shell: pwsh
+        working-directory: mivo-desktop
+        run: |
+          $exe = Get-ChildItem "src-tauri/target/release/*.exe" |
+            Where-Object { $_.Name -notmatch "setup|install" } | Select-Object -First 1
+          if (-not $exe) { Write-Error "no built exe"; exit 1 }
+          $env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = "--remote-debugging-port=9222"
+          Write-Host "launch $($exe.FullName) with $env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS"
+          $p = Start-Process $exe.FullName -PassThru
+          try {
+            node scripts/cdp-probe.mjs 9222 ci-shots
+            $code = $LASTEXITCODE
+          } finally {
+            if (-not $p.HasExited) { $p.Kill() }
+          }
+          exit $code
+
+      - name: Upload CDP probe artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: mivo-cdp-probe
+          path: |
+            mivo-desktop/ci-shots/cdp-probe.png
+            mivo-desktop/ci-shots/cdp-probe.json
+          if-no-files-found: warn
