@@ -41,6 +41,8 @@ pub struct RenderParam {
 #[derive(Clone, Copy)]
 pub struct Aligned64(pub [u8; 64]);
 
+pub static DIRTY: AtomicBool = AtomicBool::new(false);
+
 pub struct RenderContextHandle(pub *mut c_void);
 
 // The pinned pilot libmpv is 0.42; render API calls can run on a dedicated
