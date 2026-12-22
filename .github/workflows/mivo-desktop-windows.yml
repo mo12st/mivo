@@ -81,6 +81,18 @@ jobs:
           path: mivo-desktop/src-tauri/target/release/mivo-desktop.exe
           if-no-files-found: error
 
+  # Publishing is the last gate: it needs the build AND the playback gate,
+  # so a red gate stops a release instead of shipping beside one.
+  publish:
+    needs: [build-windows, cdp-probe]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: mivo-desktop-windows
+          path: .
+
       - name: Read app version
         id: ver
         shell: bash

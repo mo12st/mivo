@@ -30,21 +30,31 @@ async function targets() {
 // probe that passes without the app is worse than no probe at all.
 const APP_URL = "tauri.localhost";
 
-async function waitForTarget(deadlineMs = 90000) {
+// The app creates its webview seconds after launch, so this races it.
+// Poll the list fresh on every attempt for the whole window, and keep
+// the two failures apart: a devtools endpoint that never opened is a
+// different finding from one that opened without the app's page.
+async function waitForTarget(deadlineMs = 180000) {
   const until = Date.now() + deadlineMs;
   let last = [];
+  let endpointOpened = false;
+  let attempts = 0;
   while (Date.now() < until) {
+    attempts++;
     try {
-      const list = await targets();
+      const list = await targets();      // fresh every attempt
+      endpointOpened = true;
       last = list;
       const page = list.find((t) => t.type === "page"
         && t.webSocketDebuggerUrl && String(t.url || "").includes(APP_URL));
-      if (page) return page;
+      if (page) { log(`target after ${attempts} attempts`); return page; }
     } catch { /* not listening yet */ }
     await sleep(1000);
   }
   const seen = last.map((t) => `${t.type}:${t.url}`).join(", ") || "none";
-  throw new Error(`no ${APP_URL} page target after ${deadlineMs}ms (targets: ${seen})`);
+  if (!endpointOpened)
+    throw new Error(`devtools endpoint never opened on port ${port} after ${attempts} attempts: the app did not take MIVO_CDP_PORT`);
+  throw new Error(`devtools opened but no ${APP_URL} page target in ${attempts} attempts (targets: ${seen})`);
 }
 
 function client(ws) {
