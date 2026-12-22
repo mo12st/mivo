@@ -193,71 +193,54 @@ async function playGate(send, outDir) {
     throw new Error(`could not dismiss onboarding: ${onboard.why || onboard.text || "control still on screen"}`);
   await sleep(1500);
 
-  // Deterministic local media: the gate must test the player, not the
-  // internet. The URL comes from the probe job's own HTTP server.
+  // Exact facts read from main.js, not guessed:
+  //  - settings live in localStorage "mivo-settings"; onboarding is
+  //    suppressed when that blob carries onboarded:true (main.js:635,658).
+  //  - a card's Watch button is [data-a="watch"] with data-id/data-type
+  //    (main.js:2854) and opens the player directly.
+  //  - the player's sources button is [data-a="psources"] (main.js:15612).
+  //  - the custom-stream row is [data-a="stream-custom"] and plays
+  //    settings.streamUrl as a direct file (main.js:19060).
+  //  - the play/pause control is #p-play (main.js:15883).
   const mediaUrl = process.env.MIVO_TEST_MEDIA_URL || "";
-  if (mediaUrl) {
-    log(`local media ${mediaUrl}`);
-    await evalJs(`(() => {
-      const s = JSON.parse(localStorage.getItem('mivo-settings')||'{}');
-      s.streamUrl = ${JSON.stringify(mediaUrl)};
-      s.onboarded = true;
-      localStorage.setItem('mivo-settings', JSON.stringify(s));
-      return true;
-    })()`);
-    await send("Page.reload", { ignoreCache: false });
-    const until = Date.now() + 30000;
-    let ready = false;
-    while (Date.now() < until) {
-      await sleep(1000);
-      ready = await evalJs("!!document.querySelector('[data-a], .card, #home, body *')").catch(() => false);
-      if (ready) break;
-    }
-    if (!ready) throw new Error("app did not come back after reload with local media");
-    await sleep(2000);
-  }
-
-  const cardSel = await evalJs(`(() => {
-    const cands = ['[data-a="open"]','.card','[data-card]','.poster','.tile'];
-    for (const s of cands) if (document.querySelector(s)) return s;
-    return null;
+  if (!mediaUrl) throw new Error("MIVO_TEST_MEDIA_URL is not set: the gate must play local media");
+  await evalJs(`(() => {
+    const s = JSON.parse(localStorage.getItem('mivo-settings')||'{}');
+    s.onboarded = true;
+    s.streamUrl = ${JSON.stringify(mediaUrl)};
+    localStorage.setItem('mivo-settings', JSON.stringify(s));
+    return true;
   })()`);
-  if (!cardSel) throw new Error("no title card selector matched on the home page");
-  log(`clicking a title with ${cardSel}`);
-  const card = await click(cardSel);
-  if (!card) throw new Error(`card ${cardSel} had no box`);
+  log(`settings written: onboarded=true streamUrl=${mediaUrl}`);
+  await send("Page.reload", { ignoreCache: false });
   await sleep(6000);
 
-  if (mediaUrl) {
-    const srcSel = await evalJs(`(() => {
-      const cands = ['[data-a="psources"]','[data-a="sources"]','.pl-srcbtn'];
-      for (const s of cands) if (document.querySelector(s)) return s;
-      return null;
-    })()`);
-    if (!srcSel) throw new Error("local media: no sources control on the title page");
-    log(`opening sources with ${srcSel}`);
-    if (!(await click(srcSel))) throw new Error(`sources control ${srcSel} had no box`);
-    await sleep(2000);
-    const customSel = '[data-a="stream-custom"]';
-    const hasCustom = await evalJs(`!!document.querySelector('${customSel}')`);
-    if (!hasCustom) throw new Error("local media: the custom-stream row is not in the sources list");
-    log("playing the local file through the custom stream row");
-    if (!(await click(customSel))) throw new Error("custom stream row had no box");
+  const watchSel = '[data-a="watch"]';
+  const hasWatch = await evalJs(`!!document.querySelector('${watchSel}')`);
+  if (!hasWatch) throw new Error(`no ${watchSel} on the home page: nothing to open`);
+  log(`opening a title with ${watchSel}`);
+  if (!(await click(watchSel))) throw new Error(`${watchSel} had no box`);
+  await sleep(4000);
+
+  const srcSel = '[data-a="psources"]';
+  const until2 = Date.now() + 30000;
+  let haveSrc = false;
+  while (Date.now() < until2) {
+    haveSrc = await evalJs(`!!document.querySelector('${srcSel}')`);
+    if (haveSrc) break;
     await sleep(1000);
   }
+  if (!haveSrc) throw new Error(`no ${srcSel} after opening a title`);
+  log(`opening sources with ${srcSel}`);
+  if (!(await click(srcSel))) throw new Error(`${srcSel} had no box`);
+  await sleep(2000);
 
-  const playSel = await evalJs(`(() => {
-    const cands = ['[data-a="play"]','#p-play','button[data-a="resume"]','.btn.play'];
-    for (const s of cands) if (document.querySelector(s)) return s;
-    return null;
-  })()`);
-  if (!playSel) throw new Error("no play control found after opening a title");
-  if (mediaUrl && await evalJs("!!document.querySelector('#p-video')")) {
-    log("custom stream opened the player; no separate Play press needed");
-  } else {
-  log(`pressing play with ${playSel}`);
-  if (!(await click(playSel))) throw new Error(`play control ${playSel} had no box`);
-  }
+  const customSel = '[data-a="stream-custom"]';
+  const haveCustom = await evalJs(`!!document.querySelector('${customSel}')`);
+  if (!haveCustom) throw new Error(`the custom-stream row ${customSel} is not in the sources list (is streamUrl set?)`);
+  log(`playing the local file with ${customSel}`);
+  if (!(await click(customSel))) throw new Error(`${customSel} had no box`);
+  await sleep(1500);
 
   // A frame is a video element with a clock that moved.
   const until = Date.now() + 45000;
@@ -283,7 +266,8 @@ async function playGate(send, outDir) {
   log(`ttff ring latest ${JSON.stringify(ttff)}`);
 
   writeFileSync(`${outDir}/play-gate.json`, JSON.stringify({
-    frame, ttff, cardSel, playSel, at: new Date().toISOString() }, null, 2));
+    frame, ttff, mediaUrl, selectors: { watch: watchSel, sources: srcSel, custom: customSel },
+    at: new Date().toISOString() }, null, 2));
   if (!(frame?.found && frame.ready >= 2 && frame.t > 0.2))
     throw new Error(`no moving frame: ${JSON.stringify(frame)}`);
   if (!ttff || !(ttff.total > 0))
