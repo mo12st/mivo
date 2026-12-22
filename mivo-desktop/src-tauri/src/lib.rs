@@ -8777,6 +8777,13 @@ fn present_main_window(window: &tauri::WebviewWindow, reason: &str) {
 /// no port at all - there is no test-only control in the shipped app.
 /// One startup line says whether the app got the port, so a red lab
 /// tells us in one look whether the port ever reached the webview.
+#[cfg(not(feature = "devtools-port"))]
+fn cdp_browser_args() -> String {
+    // Compiled out of every normal build: no env read, no port, ever.
+    String::new()
+}
+
+#[cfg(feature = "devtools-port")]
 fn cdp_browser_args() -> String {
     let port = match std::env::var("MIVO_CDP_PORT") {
         Ok(v) => v,

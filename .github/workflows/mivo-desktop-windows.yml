@@ -74,6 +74,12 @@ jobs:
             mivo-desktop/ci-shots/*.log
           if-no-files-found: warn
 
+      # The probe runs against a build that carries the devtools-port
+      # feature; the installers above are the default build without it.
+      - name: Build probe exe (devtools-port feature)
+        working-directory: mivo-desktop
+        run: cargo build --release --features devtools-port --manifest-path src-tauri/Cargo.toml
+
       - name: Upload built exe for the probe job
         uses: actions/upload-artifact@v4
         with:

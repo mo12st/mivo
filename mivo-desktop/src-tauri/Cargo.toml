@@ -1,9 +1,14 @@
 [package]
 name = "mivo-desktop"
-version = "1.8.170"
+version = "1.8.171"
 description = "Mivo for Windows — Tauri 2 desktop app with a Rust core"
 authors = ["Mostafa"]
 edition = "2021"
+
+[features]
+# Off by default: a release build contains no path that can open a
+# devtools port. The Windows playback lab builds with it on.
+devtools-port = []
 
 [lib]
 name = "mivo_desktop_lib"
