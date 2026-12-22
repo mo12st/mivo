@@ -8772,7 +8772,29 @@ fn present_main_window(window: &tauri::WebviewWindow, reason: &str) {
 /// logged; only if every attempt fails does setup give up (and the
 /// log says exactly why). Callable from setup and from the
 /// single-instance callback (zombie first instance with no window).
+/// Devtools port for the Windows playback lab (stage 1.1). Read at
+/// runtime, empty unless MIVO_CDP_PORT is set, so a normal launch opens
+/// no port at all - there is no test-only control in the shipped app.
+/// One startup line says whether the app got the port, so a red lab
+/// tells us in one look whether the port ever reached the webview.
+fn cdp_browser_args() -> String {
+    let port = match std::env::var("MIVO_CDP_PORT") {
+        Ok(v) => v,
+        Err(_) => return String::new(),
+    };
+    let port: u16 = match port.trim().parse() {
+        Ok(p) if p > 0 => p,
+        _ => {
+            log_line("cdp", &format!("ignored MIVO_CDP_PORT value={}", port.trim()));
+            return String::new();
+        }
+    };
+    log_line("cdp", &format!("devtools port requested port={port}"));
+    format!("--remote-debugging-port={port}")
+}
+
 fn build_main_window(app: &tauri::AppHandle) -> Result<(), String> {
+    let cdp_args = cdp_browser_args();
     use tauri::Manager;
     if let Some(window) = app.get_webview_window("main") {
         log_line("window", "main window already exists; presenting it");
@@ -8785,6 +8807,7 @@ fn build_main_window(app: &tauri::AppHandle) -> Result<(), String> {
     // visible title + taskbar button cannot hide that way.
     log_line("window", "building main window (decorated, 1100x700)");
     match tauri::WebviewWindowBuilder::new(app, "main", tauri::WebviewUrl::App("index.html".into()))
+            .additional_browser_args(&cdp_args)
         .title("Mivo")
         .inner_size(1100.0, 700.0)
         .min_inner_size(900.0, 560.0)
@@ -8818,6 +8841,7 @@ fn build_main_window(app: &tauri::AppHandle) -> Result<(), String> {
     // 2) Plain decorated window.
     log_line("window", "building main window (plain fallback)");
     match tauri::WebviewWindowBuilder::new(app, "main", tauri::WebviewUrl::App("index.html".into()))
+            .additional_browser_args(&cdp_args)
         .title("Mivo")
         .inner_size(1100.0, 700.0)
         .decorations(true)
@@ -8850,6 +8874,7 @@ fn build_main_window(app: &tauri::AppHandle) -> Result<(), String> {
     // the log line above carries the OS error.
     log_line("window", "building main window (minimal fallback)");
     match tauri::WebviewWindowBuilder::new(app, "main", tauri::WebviewUrl::App("index.html".into()))
+            .additional_browser_args(&cdp_args)
         .title("Mivo")
         .decorations(true)
         .transparent(false)
