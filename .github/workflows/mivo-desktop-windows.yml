@@ -213,6 +213,46 @@ jobs:
           }
           exit $code
 
+      - name: Audio panel gate (Arabic, three streams)
+        shell: pwsh
+        run: |
+          $exe = Get-ChildItem "probe-exe/*.exe" | Select-Object -First 1
+          if (-not $exe) { Write-Error "no exe artifact"; exit 1 }
+          $server = Start-Process python -ArgumentList "-m","http.server","8731","--bind","127.0.0.1" `
+            -WorkingDirectory "mivo-desktop/tests/media" -PassThru -WindowStyle Hidden
+          Start-Sleep -Seconds 2
+          $failed = @()
+          try {
+            $cases = @(
+              @{ dir = "hls-ar";     expect = "arabic"; out = "ci-shots/audio-ar" },
+              @{ dir = "hls-ar-two"; expect = "two";    out = "ci-shots/audio-ar-two" },
+              @{ dir = "hls-noar";   expect = "none";   out = "ci-shots/audio-noar" }
+            )
+            foreach ($c in $cases) {
+              New-Item -ItemType Directory -Force -Path "mivo-desktop/$($c.out)" | Out-Null
+              $env:MIVO_TEST_MEDIA_URL = "http://127.0.0.1:8731/$($c.dir)/master.m3u8"
+              $env:MIVO_AUDIO_EXPECT = $c.expect
+              $env:MIVO_CDP_PORT = "9222"
+              Write-Host "audio case $($c.dir) expect=$($c.expect) url=$env:MIVO_TEST_MEDIA_URL"
+              $p = Start-Process $exe.FullName -PassThru
+              try {
+                node mivo-desktop/scripts/cdp-probe.mjs 9222 "mivo-desktop/$($c.out)" --play
+                $code = $LASTEXITCODE
+              } finally {
+                if (-not $p.HasExited) { $p.Kill() }
+                Start-Sleep -Seconds 3
+              }
+              if ($code -ne 0) { $failed += $c.dir }
+            }
+          } finally {
+            if (-not $server.HasExited) { $server.Kill() }
+          }
+          if ($failed.Count -gt 0) {
+            Write-Host "AUDIO GATE FAILED on: $($failed -join ', ')"
+            exit 1
+          }
+          Write-Host "AUDIO GATE PASSED: arabic, two, none"
+
       - name: Upload CDP probe artifacts
         if: always()
         uses: actions/upload-artifact@v4
@@ -223,4 +263,6 @@ jobs:
             mivo-desktop/ci-shots/cdp-probe.json
             mivo-desktop/ci-shots/player-frame.png
             mivo-desktop/ci-shots/play-gate.json
+            mivo-desktop/ci-shots/audio-*/audio-panel.json
+            mivo-desktop/ci-shots/audio-*/audio-panel.png
           if-no-files-found: warn

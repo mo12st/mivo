@@ -343,12 +343,123 @@ async function playGate(send, outDir) {
   })()`);
   log(`ttff ring latest ${JSON.stringify(ttff)}`);
 
+  // ---- audio panel: the instrument he reads ---------------------------
+  // With MIVO_AUDIO_EXPECT set, the gate opens the panel the user opens,
+  // reads the rows as text, and asserts the Arabic state per fixture.
+  // A panel that says the wrong thing is a fail, not a note.
+  const expect = String(process.env.MIVO_AUDIO_EXPECT || "").trim().toLowerCase();
+  let audio = null;
+  if (expect) {
+    audio = await readAudioPanel(send, evalJs, outDir);
+    const ar = audio.rows.filter((r) => /^ar\b|^ar-|^ara$|arab|عرب/.test(`${r.lang} ${r.name}`.toLowerCase()));
+    const names = [...new Set(ar.map((r) => r.name).filter(Boolean))];
+    const noDub = /No dub found for this title|مفيش دبلجة/i.test(audio.text);
+    const noAr = audio.rows.some((r) => /noarabic/i.test(r.noteKey || ""))
+      || /No Arabic audio on this stream|مفيش صوت عربي/i.test(audio.text);
+    const moved = Number.isFinite(audio.second.t) && Number.isFinite(audio.first.t)
+      && audio.second.t > audio.first.t;
+    const problems = [];
+    if (!audio.opened) problems.push("the audio panel never opened");
+    if (expect === "arabic") {
+      if (!ar.length) problems.push("no Arabic rendition row in the panel");
+      if (ar.some((r) => !r.name)) problems.push("an Arabic row has no name from the stream");
+      if (noDub) problems.push('the panel still says "No dub found for this title."');
+      if (!moved) problems.push(`the clock did not move while the panel was open (${audio.first.t} -> ${audio.second.t})`);
+      if (ar.length && !audio.clickedOn)
+        problems.push("clicking the Arabic row did not select it (no .on row after the click)");
+    } else if (expect === "two") {
+      if (names.length < 2) problems.push(`expected two named Arabic renditions, panel shows ${JSON.stringify(names)}`);
+      if (noDub) problems.push('the panel still says "No dub found for this title."');
+      if (!moved) problems.push(`the clock did not move while the panel was open (${audio.first.t} -> ${audio.second.t})`);
+    } else if (expect === "none") {
+      if (ar.length) problems.push(`panel lists Arabic renditions on a stream without Arabic: ${JSON.stringify(names)}`);
+      if (!noAr) problems.push('the panel does not say there is no Arabic audio');
+    } else {
+      problems.push(`unknown MIVO_AUDIO_EXPECT=${expect}`);
+    }
+    writeFileSync(`${outDir}/audio-panel.json`, JSON.stringify({
+      expect, audio, arabicRows: ar, arabicNames: names,
+      noDub, noAr, moved, problems, at: new Date().toISOString() }, null, 2));
+    log(`AUDIO PANEL (${expect}) text=${JSON.stringify(audio.text)}`);
+    log(`AUDIO PANEL arabic=${JSON.stringify(names)} noDub=${noDub} noArabic=${noAr} moved=${moved}`);
+    if (problems.length)
+      throw new Error(`audio panel wrong on ${expect}: ${problems.join("; ")}`);
+    log(`AUDIO PANEL PASSED ${expect}`);
+  }
+
   writeFileSync(`${outDir}/play-gate.json`, JSON.stringify({
-    frame, ttff, mediaUrl, selectors: { watch: watchSel, sources: srcSel, custom: customSel },
+    frame, ttff, mediaUrl, audio: audio ? {
+      expect: audio.expect, text: audio.text, rows: audio.rows,
+      clickedOn: audio.clickedOn } : null,
+    selectors: { watch: watchSel, sources: srcSel, custom: customSel },
     at: new Date().toISOString() }, null, 2));
   if (!(frame?.found && frame.ready >= 2 && frame.t > 0.2))
     throw new Error(`no moving frame: ${JSON.stringify(frame)}`);
   if (!ttff || !(ttff.total > 0))
     throw new Error("no ttff record in the ring: the play never reached first frame");
   log(`PLAY GATE PASSED ttff=${ttff.total}ms gaps=${JSON.stringify(ttff.gaps || {})}`);
+}
+
+// ---- the audio panel, read as text -----------------------------------
+// He reads the panel, not a log, so the gate reads exactly what the
+// panel shows: every row's visible text, the notes, and whether the
+// clock kept moving while it was open.
+async function readAudioPanel(send, evalJs, outDir) {
+  const snapshot = () => evalJs(`(() => {
+    const box = document.querySelector('#p-audioopts');
+    const panel = document.querySelector('#p-aspanel');
+    const clean = (s) => String(s || '').replace(/\\s+/g, ' ').trim();
+    const rows = [...(box ? box.querySelectorAll('button.asopt') : [])].map((b) => ({
+      text: clean(b.innerText),
+      name: b.dataset.aname || clean(b.querySelector('span')?.innerText),
+      lang: String(b.dataset.alang || '').toLowerCase(),
+      kind: b.dataset.atrack !== undefined ? 'track' : (b.dataset.dub || 'other'),
+      on: b.classList.contains('on'),
+    }));
+    const notes = [...(box ? box.querySelectorAll('.src-note') : [])].map((n) => ({
+      text: clean(n.innerText),
+      noteKey: n.dataset.noar ? 'noArabic' : (n.classList.contains('dub-ar') ? 'arabicRow' : ''),
+    }));
+    const v = document.querySelector('#p-video');
+    return {
+      panelOpen: panel ? !panel.hidden : false,
+      rows, notes,
+      text: clean(box ? box.innerText : ''),
+      t: v ? v.currentTime : null,
+    };
+  })()`);
+  const opened = await evalJs(`(() => {
+    const b = document.querySelector('#p-audiosubs');
+    if (!b) return false;
+    b.click();
+    return true;
+  })()`);
+  await sleep(1500);
+  const first = await snapshot();
+  // Prove a rendition is really selectable: click the first Arabic row
+  // through the app's own handler, then read whether it took.
+  const clicked = await evalJs(`(() => {
+    const box = document.querySelector('#p-audioopts');
+    if (!box) return false;
+    const row = [...box.querySelectorAll('button.asopt')].find((b) =>
+      /^(ar|ara)\b|^ar-|arab|عرب/.test(((b.dataset.alang || '') + ' ' + (b.dataset.aname || '')).toLowerCase()));
+    if (!row) return false;
+    row.click();
+    return true;
+  })()`);
+  await sleep(2500);
+  const second = await snapshot();
+  const clickedOn = clicked && second.rows.some((r) =>
+    r.on && /^(ar|ara)\b|^ar-|arab|عرب/.test(`${r.lang} ${r.name}`.toLowerCase()));
+  const shot = await send('Page.captureScreenshot', { format: 'png' });
+  if (shot?.data) writeFileSync(`${outDir}/audio-panel.png`, Buffer.from(shot.data, 'base64'));
+  const notes = [...first.notes, ...second.notes];
+  return {
+    opened, clicked, clickedOn,
+    first: { t: first.t, rows: first.rows, notes: first.notes, text: first.text },
+    second: { t: second.t, rows: second.rows, notes: second.notes, text: second.text },
+    rows: second.rows.length ? second.rows : first.rows,
+    notes,
+    text: second.text || first.text,
+  };
 }

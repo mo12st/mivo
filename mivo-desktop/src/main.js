@@ -17863,7 +17863,8 @@ function renderVideoPlayer(item, url, opts = {}) {
         + ` hlsSubTracks=${hls?.subtitleTracks?.length || 0}`
         + ` serverKinds=${found.size}`);
     const tracks = hlsMulti
-      ? hls.audioTracks.map((tr, i) => `<button class="asopt ${hls.audioTrack === i ? "on" : ""}" data-atrack="${i}">
+      ? hls.audioTracks.map((tr, i) => `<button class="asopt ${hls.audioTrack === i ? "on" : ""}" data-atrack="${i}"
+          data-alang="${esc(String(tr.lang || "").toLowerCase())}" data-aname="${esc(tr.name || tr.lang || ("Audio " + (i + 1)))}">
           <span>${esc(tr.name || tr.lang || ("Audio " + (i + 1)))}</span><small>HLS</small>
           ${hls.audioTrack === i ? ic("check") : ""}</button>`).join("") : "";
     const audioHtml = tracks + kinds.map((kind) => {
@@ -17877,8 +17878,20 @@ function renderVideoPlayer(item, url, opts = {}) {
         ? `<button class="asopt" data-a="dubsearch"><span>${t("dubSearch")}</span><small>${t("dubSearchHint")}</small></button>`
         : "")
       + (dubPass?.running ? `<p class="src-note">${t("dubSearching")}</p>` : "")
-      // v1.8.181: never say "no dub found" when the stream itself
-      // carries Arabic audio - that was the lie he saw on Your Name.
+      // v1.8.181: the panel is the instrument he reads, so the state is
+      // its own row, named, not a log line. Arabic renditions come from
+      // the stream's own declaration (hls.audioTracks), never from a
+      // provider label.
+      + (() => {
+        const ar = opts.arabicAudio || [];
+        if (ar.length && !hlsMulti)
+          return `<p class="src-note dub-ar">${t("dubArabic")}: `
+            + ar.map((a) => esc(a.name || a.lang || "ar")).join(" · ")
+            + `</p>`;
+        if (!ar.length && typeof hls !== "undefined" && hls?.audioTracks?.length)
+          return `<p class="src-note" data-noar="1">${t("noArabicAudio")}</p>`;
+        return "";
+      })()
       + (dubPass && !dubPass.running && !dubPass.found
         && !(opts.arabicAudio && opts.arabicAudio.length)
         ? `<p class="src-note">${t("dubNone")}</p>` : "")
@@ -17913,7 +17926,11 @@ function renderVideoPlayer(item, url, opts = {}) {
       const dsearch = box.querySelector('[data-a="dubsearch"]');
       if (dsearch) dsearch.onclick = () => startDubPass(true);
       box.querySelectorAll("[data-atrack]").forEach((b) => b.onclick = () => {
-        if (hls) { hls.audioTrack = parseInt(b.dataset.atrack, 10); paintAudio(); }
+        // v1.8.181: a rendition switch is a real engine audio switch.
+        const idx = parseInt(b.dataset.atrack, 10);
+        if (!engine?.selectAudio(idx))
+          try { hls.audioTrack = idx; } catch { /* best-effort */ }
+        paintAudio();
       });
     }
     paintState();
