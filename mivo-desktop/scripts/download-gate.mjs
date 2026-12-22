@@ -204,6 +204,8 @@ async function main() {
   paused = await ours();
   const pausedDisk = fileSize(paused?.file_path || "");
   log(`paused: record=${paused?.downloaded_bytes} disk=${pausedDisk} status=${paused?.status}`);
+  if (paused?.status === "completed")
+    log("the payload finished before it could be paused: the throttle is not on the URL");
   check(paused?.status === "paused", "the download paused", `status=${paused?.status}`);
   check(pausedDisk > 0 && pausedDisk < SIZE, "a partial file is on disk while paused", `bytes=${pausedDisk}`);
   await sleep(2500);
