@@ -282,8 +282,12 @@ jobs:
             Write-Host "download gate phase $name"
             $p = Start-Process $exe.FullName -PassThru
             try {
-              node mivo-desktop/scripts/download-gate.mjs 9222 mivo-desktop/ci-shots
-              return $LASTEXITCODE
+              # Out-Host, not the pipeline: a function's output becomes its
+              # return value, so piping node through the function swallowed
+              # every line the gate printed and made its exit code an array.
+              node mivo-desktop/scripts/download-gate.mjs 9222 mivo-desktop/ci-shots | Out-Host
+              $code = $LASTEXITCODE
+              return $code
             } finally {
               if (-not $p.HasExited) { $p.Kill() }
               Start-Sleep -Seconds 3

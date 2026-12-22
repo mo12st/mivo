@@ -71,6 +71,7 @@ const check = (ok, what, detail) => {
 const fileSize = (p) => { try { return statSync(p).size; } catch { return -1; } };
 
 async function main() {
+  log(`gate phase ${phase} size=${SIZE} url=${MEDIA}`);
   const target = await waitForTarget();
   const ws = new WebSocket(target.webSocketDebuggerUrl);
   await new Promise((res, rej) => {
