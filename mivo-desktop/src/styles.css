@@ -2764,3 +2764,27 @@ body.density-compact{--card-w:144px;--vpx:24px}
 /* Item 8: unexplained section-number badges (02 beside every
    rail/section/settings heading, from CSS counters) removed. */
 .rail .rh h2::before,.sec>h3::before,.snav button::before{content:none!important;display:none!important}
+
+/* ---------- Downloads: 4K releases ---------- */
+.dlr{margin-bottom:22px}
+.dlr-top h2{font-size:17px;font-weight:800;margin:0 0 4px}
+.dlr-top .src-note{margin:0}
+.dlr-search{display:flex;gap:8px;margin:14px 0 12px}
+.dlr-search input{flex:1;min-width:0;background:var(--bg);border:1px solid rgba(255,255,255,.1);
+  border-radius:10px;padding:10px 12px;color:var(--fg);font:inherit}
+.dlr-search input:focus{outline:2px solid var(--red);outline-offset:2px}
+.dlr-hit .th{display:grid;place-items:center;background:var(--bg);color:var(--muted)}
+.dlr-hit .th img{width:100%;height:100%;object-fit:cover}
+.dlr-rel{align-items:flex-start}
+.dlr-rel .tx small{display:block;margin-top:3px;line-height:1.45;
+  overflow-wrap:anywhere}
+.dlr-rel.open{background:rgba(255,255,255,.04)}
+.dlr-paste{display:flex;gap:8px;margin-top:10px}
+.dlr-paste input{flex:1;min-width:0}
+.dlr-head{display:flex;align-items:center;gap:12px;margin:4px 0 12px;flex-wrap:wrap}
+.dlr-head b{font-size:15px}
+.dlr-head small{color:var(--muted);font-weight:700}
+.dlr-note{margin:10px 2px 0}
+.dlr-err-line{margin:8px 2px 0;color:#ff8a94;font-size:13px;font-weight:600}
+.dlr-err-line[hidden]{display:none}
+.dl-size-ok{color:#5fd08c!important;display:block;margin-top:4px}

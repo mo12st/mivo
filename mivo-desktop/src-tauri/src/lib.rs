@@ -5438,6 +5438,22 @@ async fn fetch_repository(url: String) -> Result<Value, String> {
 /// entry really points without executing one instruction of it. Public
 /// URLs only, .cs3/.zip only, capped; nothing is written to disk — the
 /// frontend keeps the recovered host and discards the bytes.
+/// Fetch a release page as text for the Downloads section's 4K listings.
+///
+/// Public http(s) only, through the same page client and the same
+/// Cloudflare-challenge fallback every provider page already uses. The
+/// frontend parses the markup, so nothing here interprets it: this is a
+/// fetch, not a source adapter, and it can reach no host the provider
+/// engine could not already reach.
+#[tauri::command]
+async fn page_text(url: String, referer: Option<String>) -> Result<String, String> {
+    let url = url.trim().to_string();
+    if !url.starts_with("https://") && !url.starts_with("http://") {
+        return Err("Refused non-public URL".to_string());
+    }
+    fetch_page_ctx(&url, referer.as_deref(), None).await
+}
+
 #[tauri::command]
 async fn fetch_plugin_bytes(url: String) -> Result<String, String> {
     use base64::Engine;
@@ -9164,7 +9180,7 @@ pub fn run() {
             log_line("boot", "setup done");
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![app_log, boot_args, save_brand_evidence, export_brand_evidence, render_heartbeat, set_gpu_pref, get_home, get_catalog_page, search_titles, get_details, get_manifest, get_streams, provider_search, provider_links, provider_search_ext, provider_links_ext, fetch_plugin_bytes, provider_specs, extract_stream, register_stream_session, probe_stream_size, find_season_trailer, mal_details, fetch_repository, fetch_mega_repositories, cast_photos, search_subtitles, download_subtitle, search_subtitles_free, download_subtitle_free, download_subtitle_url, search_subtitles_wyzie, download_subtitle_wyzie, download_subtitle_subf2m, google_sign_in, google_refresh, google_token_store, google_token_delete, google_drive_load, google_drive_save, open_external, app_info, check_update, download_update, install_update, downloads::download_start, downloads::download_list, downloads::download_pause, downloads::download_resume, downloads::download_cancel, downloads::download_delete, downloads::download_get_dir, downloads::download_set_dir, downloads::download_open_dir])
+        .invoke_handler(tauri::generate_handler![app_log, boot_args, save_brand_evidence, export_brand_evidence, render_heartbeat, set_gpu_pref, get_home, get_catalog_page, search_titles, get_details, get_manifest, get_streams, provider_search, provider_links, provider_search_ext, provider_links_ext, fetch_plugin_bytes, provider_specs, extract_stream, register_stream_session, probe_stream_size, find_season_trailer, mal_details, fetch_repository, fetch_mega_repositories, cast_photos, search_subtitles, download_subtitle, search_subtitles_free, download_subtitle_free, download_subtitle_url, search_subtitles_wyzie, download_subtitle_wyzie, download_subtitle_subf2m, google_sign_in, google_refresh, google_token_store, google_token_delete, google_drive_load, google_drive_save, open_external, app_info, check_update, download_update, install_update, downloads::download_start, downloads::download_list, downloads::download_pause, downloads::download_resume, downloads::download_cancel, downloads::download_delete, downloads::download_get_dir, downloads::download_set_dir, downloads::download_open_dir, page_text])
         .build(tauri::generate_context!());
     let app = match app {
         Ok(app) => app,

@@ -7897,6 +7897,7 @@ function dlRow(d) {
       <div class="dl-bar"><div class="bar ${d.status === "completed" ? "ok" : ""}"><i style="width:${pct.toFixed(1)}%"></i></div>
       <span class="dl-pct">${d.status === "downloading" || d.status === "paused" ? pct.toFixed(0) + "%" : ""}</span></div>
       ${d.status === "failed" ? `<small class="dl-err">${esc(t("dlFailedBody"))}</small>` : ""}
+      ${dlrSizeNote(d)}
     </div>
     <span class="pill ${pillCls}"><i></i>${t(statusKey)}</span>
     <div class="dl-acts">${actions}</div></div>`;
@@ -7930,6 +7931,7 @@ function dlBodyHtml() {
 }
 function vDownloads() {
   return `<div class="vin"><div class="ph"><div><h1>${t("downloads")}</h1><p>${t("dlSub")}</p></div></div>
+    ${dlReleasesHtml()}
     <div id="dl-wrap">${dlBodyHtml()}</div></div>`;
 }
 function paintDownloads(force = false) {
@@ -7973,6 +7975,7 @@ function upsertDownload(rec) {
       + (rec.error ? ` err=${String(rec.error).slice(0, 120)}` : ""));
   if (prev && prev.status !== "completed" && rec.status === "completed") {
     recordServer({ source: rec.source || "download", url: rec.source_url }, "play-ok");
+    dlrVerifyCompleted(rec);
     if (settings.notifyDownloadComplete && allowedDownload(rec))
       toast(t("dlDone")(rec.title), "download");
   }
@@ -7993,6 +7996,253 @@ async function initDownloads() {
   } catch { /* list still refreshes when the page opens */ }
   await refreshDownloads();
 }
+// ---------- Downloads: 4K releases (files, not streams) ----------
+// The Downloads page also finds releases that exist only as files. Every
+// number on these rows is the source's own declaration - the quality and
+// size in its release header, the file name under it - and the queue is
+// the existing download engine, untouched, so progress, pause, resume and
+// offline playback behave exactly as they do for a title download.
+//
+// Two refusals live here on purpose: the disk check before a 16 GB file
+// starts, and the size check after it finishes. Both say the numbers.
+const REL = window.MivoReleases || null;
+const DLR_EXPECT_KEY = "mivo-dl-expected";
+const dlRel = { q: "", phase: "idle", error: "", results: [], page: null,
+  pageUrl: "", openKey: "", busy: false };
+
+function dlrExpectedMap() {
+  try { return JSON.parse(localStorage.getItem(DLR_EXPECT_KEY) || "{}") || {}; }
+  catch { return {}; }
+}
+function dlrRememberExpected(id, bytes, title) {
+  if (!id || !(bytes > 0)) return;
+  try {
+    const map = dlrExpectedMap();
+    map[id] = { bytes, title: String(title || "").slice(0, 120), at: Date.now() };
+    const keep = Object.keys(map)
+      .sort((a, b) => (map[b].at || 0) - (map[a].at || 0)).slice(0, 40);
+    const trimmed = {};
+    for (const k of keep) trimmed[k] = map[k];
+    localStorage.setItem(DLR_EXPECT_KEY, JSON.stringify(trimmed));
+  } catch { /* no room: the check is skipped, never faked */ }
+}
+// A finished download is only finished at the size the listing declared.
+// The engine checks the server's Content-Length; this checks the number
+// the person was actually shown before they started.
+function dlrVerifyCompleted(rec) {
+  const exp = dlrExpectedMap()[rec?.id];
+  if (!exp || !REL) return;
+  const actual = Number(rec.downloaded_bytes || rec.total_bytes || 0);
+  const v = REL.completedVerdict(exp.bytes, actual);
+  if (!v.checked) return;
+  logEvent(`diag-releases verify=${v.ok ? "ok" : "short"} declared=${exp.bytes}`
+    + ` actual=${actual} short=${Math.round(v.short || 0)}`);
+  // The row keeps the verdict: a toast fades, and a short file is
+  // exactly the thing that must not fade.
+  dlrRememberVerdict(rec.id, exp, actual, v);
+  if (!v.ok) toast(t("dlrShort")(fmtBytes(exp.bytes), fmtBytes(actual)), "alert");
+}
+function dlrRememberVerdict(id, exp, actual, v) {
+  try {
+    const map = dlrExpectedMap();
+    map[id] = { ...exp, actual, ok: v.ok, checkedAt: Date.now() };
+    localStorage.setItem(DLR_EXPECT_KEY, JSON.stringify(map));
+  } catch { /* no room: the toast still said it */ }
+}
+// The line under a finished download row: the size it actually landed
+// at, checked against what the listing declared before it started.
+function dlrSizeNote(d) {
+  const exp = dlrExpectedMap()[d?.id];
+  if (!exp || exp.ok == null || d?.status !== "completed") return "";
+  if (exp.ok) return `<small class="dl-size-ok">${esc(t("dlrSizeOk")(fmtBytes(exp.bytes)))}</small>`;
+  return `<small class="dl-err">${esc(t("dlrShort")(fmtBytes(exp.bytes), fmtBytes(exp.actual || 0)))}</small>`;
+}
+function dlrSetError(msg) {
+  const node = $("#dlr-err");
+  if (node) {
+    node.textContent = msg || "";
+    node.hidden = !msg;
+    // The refusal belongs beside the button that was pressed, in view:
+    // a message under a long list is the same as no message.
+    if (msg) { try { node.scrollIntoView({ block: "nearest" }); } catch { /* no scroll */ } }
+  }
+  dlRel.error = msg || "";
+}
+async function dlrPageText(url) {
+  if (!invoke) throw new Error("offline");
+  const html = await invoke("page_text", { url });
+  if (typeof html !== "string" || html.length < 200) throw new Error("empty-page");
+  return html;
+}
+async function dlrSearch() {
+  if (!REL || dlRel.busy) return;
+  const q = ($("#dlr-q")?.value || dlRel.q || "").trim();
+  dlRel.q = q;
+  dlRel.error = "";
+  if (!q) { dlRel.phase = "idle"; dlRel.results = []; dlRel.page = null; paintReleases(); return; }
+  dlRel.busy = true; dlRel.phase = "searching"; dlRel.results = []; dlRel.page = null;
+  paintReleases();
+  let failure = "no-results";
+  for (const url of REL.searchUrls(q)) {
+    try {
+      const rows = REL.parseSearch(await dlrPageText(url), url);
+      if (rows.length) {
+        dlRel.results = rows; dlRel.phase = "results"; dlRel.busy = false;
+        logEvent(`diag-releases search=ok results=${rows.length} q=${JSON.stringify(q.slice(0, 40))}`);
+        paintReleases();
+        return;
+      }
+    } catch (e) { failure = String(e?.message || e); }
+  }
+  dlRel.busy = false;
+  dlRel.phase = failure === "no-results" ? "empty" : "error";
+  logEvent(`diag-releases search=fail reason=${failure.slice(0, 80)}`);
+  paintReleases();
+}
+async function dlrOpen(url) {
+  if (!REL || dlRel.busy || !url) return;
+  dlRel.busy = true; dlRel.phase = "loading"; dlRel.error = "";
+  paintReleases();
+  try {
+    const page = REL.parsePage(await dlrPageText(url), url);
+    page.items.sort(REL.byQualityDesc);
+    dlRel.page = page; dlRel.pageUrl = url; dlRel.openKey = "";
+    dlRel.phase = "page";
+    logEvent(`diag-releases page=ok items=${page.items.length}`
+      + ` top=${page.items[0]?.quality || "?"} title=${JSON.stringify(String(page.title || "").slice(0, 60))}`);
+  } catch (e) {
+    dlRel.phase = "error";
+    dlRel.error = String(e?.message || e);
+    logEvent(`diag-releases page=fail reason=${dlRel.error.slice(0, 80)}`);
+  }
+  dlRel.busy = false;
+  paintReleases();
+}
+// A button either points at a file or at a page that hands the file out
+// after a click. A page cannot be resolved without running its JavaScript,
+// so the row says so and takes the link the person pastes back.
+async function dlrGet(item) {
+  const url = dlRel.pageUrl || "";
+  try { await navigator.clipboard.writeText(url); } catch { /* the toast still says it */ }
+  if (url) { try { await invoke("open_external", { url }); } catch { /* not allowlisted */ } }
+  dlRel.openKey = item.key;
+  paintReleases();
+  toast(t("dlrCopied"), "copy");
+}
+async function dlrQueue(item, directUrl) {
+  if (!REL || !item) return;
+  const raw = (directUrl || $(`#dlr-url-${item.key}`)?.value || "").trim();
+  if (!/^https?:\/\//i.test(raw)) { dlrSetError(t("dlrBadLink")); return; }
+  const verdict = REL.spaceVerdict(item.sizeBytes, dlDirInfo?.free_bytes);
+  if (!verdict.ok) {
+    const msg = verdict.reason === "not-enough-space"
+      ? t("dlrNeedSpace")(fmtBytes(verdict.need), fmtBytes(verdict.free))
+      : verdict.reason === "unknown-free" ? t("dlrFreeUnknown") : t("dlSizeUnknown");
+    dlrSetError(msg);
+    logEvent(`diag-releases queue=refused reason=${verdict.reason}`
+      + ` need=${Math.round(verdict.need || 0)} free=${verdict.free == null ? "?" : Math.round(verdict.free)}`);
+    return;
+  }
+  try {
+    const rec = await invoke("download_start", { request: {
+      itemId: `dlr-${item.key}`, mediaType: "movie",
+      title: dlRel.page?.title || dlRel.q || item.label,
+      episodeLabel: item.episode || null, season: null, episode: null,
+      episodeName: item.filename,
+      posterUrl: dlRel.page?.poster || dlRel.results.find((r) => r.url === dlRel.pageUrl)?.poster || null,
+      adult: false, quality: item.quality, url: raw,
+      referer: dlRel.pageUrl || null, headers: {}, sessionId: null,
+      sources: [], force: false,
+    } });
+    dlrRememberExpected(rec?.id, item.sizeBytes, item.filename);
+    upsertDownload(rec);
+    dlRel.openKey = "";
+    dlrSetError("");
+    toast(t("dlrQueued"), "download");
+    logEvent(`diag-releases queue=started quality=${item.quality || "?"}`
+      + ` size=${item.sizeBytes || 0} kind=${item.kind}`);
+    paintReleases();
+  } catch (e) {
+    const msg = String(e?.message || e);
+    dlrSetError(msg);
+    logEvent(`diag-releases queue=fail reason=${msg.slice(0, 80)}`);
+  }
+}
+function dlrHitHtml(r) {
+  const chips = (r.formats || [])
+    .filter((f) => /^(2160p|1080p|720p|4K|HEVC|REMUX|BluRay|WEB-DL)$/i.test(f)).slice(0, 3);
+  return `<div class="row dlr-hit">
+    <div class="th">${r.poster ? `<img src="${esc(r.poster)}" alt="" loading="lazy">` : ic("film")}</div>
+    <div class="tx"><b>${esc(r.title || "?")}</b>
+      <small>${esc([r.year, ...chips].filter(Boolean).join(" · "))}</small></div>
+    ${r.has4k ? `<span class="pill bl"><i></i>4K</span>` : ""}
+    <div class="dl-acts"><button class="btn s sm" data-a="dlr-open" data-url="${esc(r.url)}">${ic("download")}${esc(t("dlrView"))}</button></div>
+  </div>`;
+}
+function dlrReleaseHtml(it) {
+  const size = it.sizeBytes ? fmtBytes(it.sizeBytes) : (it.sizeText || t("dlSizeUnknown"));
+  const open = dlRel.openKey === it.key;
+  const direct = it.candidates.find((c) => c.kind === "direct" || c.kind === "direct-archive");
+  const act = direct
+    ? `<button class="btn p sm" data-a="dlr-direct" data-key="${it.key}">${ic("download")}${esc(t("dlrDownload"))}</button>`
+    : `<button class="btn s sm" data-a="dlr-get" data-key="${it.key}">${ic("download")}${esc(t("dlrGet"))}</button>`;
+  return `<div class="row dlr-rel${open ? " open" : ""}">
+    <div class="tx"><b>${esc(it.label)}</b>
+      <small>${esc([size, it.languages, it.display || it.filename].filter(Boolean).join(" · "))}</small>
+      ${open ? `<div class="dlr-paste"><input class="set-input" id="dlr-url-${it.key}" placeholder="${esc(t("dlrPastePh"))}" spellcheck="false" autocomplete="off"><button class="btn p sm" data-a="dlr-queue" data-key="${it.key}">${esc(t("dlrDownload"))}</button></div>
+        <p class="dlr-err-line" id="dlr-err"${dlRel.error ? "" : " hidden"}>${esc(dlRel.error)}</p>` : ""}
+    </div>
+    <span class="pill">${esc(it.quality || "?")}</span>
+    ${it.kind === "archive" ? `<span class="pill wn"><i></i>${esc(t("dlrArchive"))}</span>` : ""}
+    <div class="dl-acts">${act}</div>
+  </div>`;
+}
+function dlrBodyHtml() {
+  let body = "";
+  if (dlRel.phase === "searching" || dlRel.phase === "loading")
+    body = `<p class="src-note dlr-note">${esc(t("dlrSearching"))}</p>`;
+  else if (dlRel.phase === "empty")
+    body = Empty("download", t("dlrNoResults"), t("dlrHint"));
+  else if (dlRel.phase === "error")
+    body = `<p class="src-note dlr-note">${esc(t("dlrFail"))}</p>
+      <button class="btn s sm" data-a="dlr-search">${ic("refresh")}${esc(t("dlrRetry"))}</button>`;
+  else if (dlRel.phase === "results")
+    body = dlRel.results.map(dlrHitHtml).join("");
+  else if (dlRel.phase === "page" && dlRel.page) {
+    body = `<div class="dlr-head"><button class="btn g sm" data-a="dlr-back">${ic("chevL")}${esc(t("dlrBack"))}</button>
+        <b>${esc(dlRel.page.title || "")}</b>
+        <small>${esc(t("dlrCount")(dlRel.page.items.length))}</small></div>`
+      + dlRel.page.items.map(dlrReleaseHtml).join("")
+      + `<p class="src-note dlr-note">${esc(t("dlrHint"))}</p>`;
+  } else
+    body = `<p class="src-note dlr-note">${esc(t("dlrHint"))}</p>`;
+  // One error node, in the row when a row is open, at the end otherwise.
+  if (!dlRel.openKey)
+    body += `<p class="dlr-err-line" id="dlr-err"${dlRel.error ? "" : " hidden"}>${esc(dlRel.error)}</p>`;
+  return body;
+}
+function dlReleasesHtml() {
+  if (!REL) return "";
+  return `<div class="pnl dlr" id="dlr">
+    <div class="dlr-top"><h2>${esc(t("dlrTitle"))}</h2>
+      <p class="src-note">${esc(t("dlrSub"))}</p></div>
+    <div class="dlr-search"><input id="dlr-q" type="search" value="${esc(dlRel.q)}"
+        placeholder="${esc(t("dlrPh"))}" autocomplete="off" aria-label="${esc(t("dlrPh"))}">
+      <button class="btn p sm" data-a="dlr-search">${ic("search")}${esc(t("dlrSearch"))}</button></div>
+    <div id="dlr-body">${dlrBodyHtml()}</div></div>`;
+}
+function paintReleases() {
+  const body = $("#dlr-body");
+  if (body) body.innerHTML = dlrBodyHtml();
+}
+// Enter searches, the way the top search box does.
+document.addEventListener("keydown", (e) => {
+  if (e.target && e.target.id === "dlr-q" && e.key === "Enter") {
+    e.preventDefault();
+    dlrSearch();
+  }
+});
+
 // Raw downloadable URL + referer behind a candidate (extracted streams
 // play through the proxy; the download engine needs the origin URL).
 function candidateRaw(c) {
@@ -19075,6 +19325,25 @@ document.addEventListener("click", async (e) => {
     "dl-dir-clear": async () => {
       try { dlDirInfo = await invoke("download_set_dir", { dir: null }); render(); }
       catch (err) { toast(String(err), "alert"); }
+    },
+    "dlr-search": () => { dlrSearch(); },
+    "dlr-open": () => { dlrOpen(el.dataset.url); },
+    "dlr-back": () => {
+      dlRel.phase = dlRel.results.length ? "results" : "idle";
+      dlRel.page = null; dlRel.openKey = ""; dlrSetError(""); paintReleases();
+    },
+    "dlr-get": () => {
+      const it = dlRel.page?.items.find((x) => x.key === el.dataset.key);
+      if (it) dlrGet(it);
+    },
+    "dlr-queue": () => {
+      const it = dlRel.page?.items.find((x) => x.key === el.dataset.key);
+      if (it) dlrQueue(it);
+    },
+    "dlr-direct": () => {
+      const it = dlRel.page?.items.find((x) => x.key === el.dataset.key);
+      const c = it?.candidates.find((x) => x.kind === "direct" || x.kind === "direct-archive");
+      if (it && c) dlrQueue(it, c.url);
     },
     trclose: () => closeTrailerModal(),
     episode: () => {

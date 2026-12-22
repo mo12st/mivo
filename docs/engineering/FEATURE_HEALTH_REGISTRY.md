@@ -267,3 +267,39 @@ v1.8.109; 1251 tests green at v1.8.128) + Rust `cargo test`, both gated by `preb
   in check environment; clean/dub partial; speed ≤3s still FAIL
   cold on the owner's PC. Vidrift/AniList 403 from check-env IP
   is not evidence either way.
+
+## Downloads — 4K releases (v1.8.181)
+
+**What it does.** The Downloads page also lists releases that exist only
+as files: search a title, see each release with the quality and size the
+source itself declares, and queue one. Queueing goes through the existing
+download engine, so progress, pause, resume and offline playback are the
+same paths a title download already uses.
+
+**Files.** `mivo-desktop/src/releases.js` (parsing, size and space
+arithmetic — pure, no DOM/Tauri), the "Downloads: 4K releases" section of
+`mivo-desktop/src/main.js` (ids prefixed `dlr-`), `mivo-desktop/src/index.html`
+(script order), `mivo-desktop/src/i18n.js` (`dlr*` keys), `mivo-desktop/src/styles.css`
+(`.dlr*`), `mivo-desktop/src-tauri/src/lib.rs` (`page_text` command only).
+
+**Depends on.** `download_start` / `download_pause` / `download_resume` /
+`download_get_dir` (unchanged), `open_external` (unchanged), the hidden
+webview fallback inside `fetch_page_ctx` (unchanged).
+
+**Two refusals, both deliberate.** A download does not start unless free
+space covers the declared size plus 1 GiB (or 2%, whichever is larger);
+a finished download is compared with the declared size and the row keeps
+the verdict — a toast alone would fade.
+
+**Honest limit.** Every download button on these listings points at a
+page that hands the file out after a click (an ad mediator), not at a
+file. MIVO cannot resolve that without running the page's JavaScript, so
+the row says so and takes the link the person pastes back. Automatic
+resolution is not implemented and is not claimed.
+
+**Verified.** `tests/releases.test.js` (13 cases against pages captured
+2026-12-22) and a headless run of the real renderer over a mock bridge:
+search, listing, disk refusal, queue, progress, pause, resume, completion
+with bytes on disk. Not verified: the Rust `page_text` command compiles
+and runs (no toolchain here — the CI `prebuild` gate is the first proof),
+and nothing has run on the owner's PC.
