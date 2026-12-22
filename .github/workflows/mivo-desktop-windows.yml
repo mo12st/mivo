@@ -182,13 +182,24 @@ jobs:
         run: |
           $exe = Get-ChildItem "probe-exe/*.exe" | Select-Object -First 1
           if (-not $exe) { Write-Error "no exe artifact"; exit 1 }
-          $env:MIVO_CDP_PORT = "9222"
-          $p = Start-Process $exe.FullName -PassThru
+          $media = "mivo-desktop/tests/media/odyssey-pilot.mkv"
+          if (-not (Test-Path $media)) { Write-Error "test media missing"; exit 1 }
+          $server = Start-Process python -ArgumentList "-m","http.server","8731","--bind","127.0.0.1" `
+            -WorkingDirectory "mivo-desktop/tests/media" -PassThru -WindowStyle Hidden
+          Start-Sleep -Seconds 2
           try {
-            node mivo-desktop/scripts/cdp-probe.mjs 9222 mivo-desktop/ci-shots --play
-            $code = $LASTEXITCODE
+            $env:MIVO_TEST_MEDIA_URL = "http://127.0.0.1:8731/odyssey-pilot.mkv"
+            Write-Host "local media $env:MIVO_TEST_MEDIA_URL"
+            $env:MIVO_CDP_PORT = "9222"
+            $p = Start-Process $exe.FullName -PassThru
+            try {
+              node mivo-desktop/scripts/cdp-probe.mjs 9222 mivo-desktop/ci-shots --play
+              $code = $LASTEXITCODE
+            } finally {
+              if (-not $p.HasExited) { $p.Kill() }
+            }
           } finally {
-            if (-not $p.HasExited) { $p.Kill() }
+            if (-not $server.HasExited) { $server.Kill() }
           }
           exit $code
 

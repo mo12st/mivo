@@ -193,6 +193,30 @@ async function playGate(send, outDir) {
     throw new Error(`could not dismiss onboarding: ${onboard.why || onboard.text || "control still on screen"}`);
   await sleep(1500);
 
+  // Deterministic local media: the gate must test the player, not the
+  // internet. The URL comes from the probe job's own HTTP server.
+  const mediaUrl = process.env.MIVO_TEST_MEDIA_URL || "";
+  if (mediaUrl) {
+    log(`local media ${mediaUrl}`);
+    await evalJs(`(() => {
+      const s = JSON.parse(localStorage.getItem('mivo-settings')||'{}');
+      s.streamUrl = ${JSON.stringify(mediaUrl)};
+      s.onboarded = true;
+      localStorage.setItem('mivo-settings', JSON.stringify(s));
+      return true;
+    })()`);
+    await send("Page.reload", { ignoreCache: false });
+    const until = Date.now() + 30000;
+    let ready = false;
+    while (Date.now() < until) {
+      await sleep(1000);
+      ready = await evalJs("!!document.querySelector('[data-a], .card, #home, body *')").catch(() => false);
+      if (ready) break;
+    }
+    if (!ready) throw new Error("app did not come back after reload with local media");
+    await sleep(2000);
+  }
+
   const cardSel = await evalJs(`(() => {
     const cands = ['[data-a="open"]','.card','[data-card]','.poster','.tile'];
     for (const s of cands) if (document.querySelector(s)) return s;
@@ -204,14 +228,36 @@ async function playGate(send, outDir) {
   if (!card) throw new Error(`card ${cardSel} had no box`);
   await sleep(6000);
 
+  if (mediaUrl) {
+    const srcSel = await evalJs(`(() => {
+      const cands = ['[data-a="psources"]','[data-a="sources"]','.pl-srcbtn'];
+      for (const s of cands) if (document.querySelector(s)) return s;
+      return null;
+    })()`);
+    if (!srcSel) throw new Error("local media: no sources control on the title page");
+    log(`opening sources with ${srcSel}`);
+    if (!(await click(srcSel))) throw new Error(`sources control ${srcSel} had no box`);
+    await sleep(2000);
+    const customSel = '[data-a="stream-custom"]';
+    const hasCustom = await evalJs(`!!document.querySelector('${customSel}')`);
+    if (!hasCustom) throw new Error("local media: the custom-stream row is not in the sources list");
+    log("playing the local file through the custom stream row");
+    if (!(await click(customSel))) throw new Error("custom stream row had no box");
+    await sleep(1000);
+  }
+
   const playSel = await evalJs(`(() => {
     const cands = ['[data-a="play"]','#p-play','button[data-a="resume"]','.btn.play'];
     for (const s of cands) if (document.querySelector(s)) return s;
     return null;
   })()`);
   if (!playSel) throw new Error("no play control found after opening a title");
+  if (mediaUrl && await evalJs("!!document.querySelector('#p-video')")) {
+    log("custom stream opened the player; no separate Play press needed");
+  } else {
   log(`pressing play with ${playSel}`);
   if (!(await click(playSel))) throw new Error(`play control ${playSel} had no box`);
+  }
 
   // A frame is a video element with a clock that moved.
   const until = Date.now() + 45000;
