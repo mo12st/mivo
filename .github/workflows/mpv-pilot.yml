@@ -95,7 +95,7 @@ jobs:
             [StructLayout(LayoutKind.Sequential)] public struct RECT { public int Left, Top, Right, Bottom; }
             [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out RECT r);
           }
-"@
+          "@
           $r = New-Object P+RECT
           [void][P]::GetWindowRect($p.MainWindowHandle, [ref]$r)
           $w = $r.Right - $r.Left
