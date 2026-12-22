@@ -275,6 +275,7 @@ jobs:
           Start-Sleep -Seconds 3
           $env:MIVO_CDP_PORT = "9222"
           $env:MIVO_DL_BYTES = "314572800"
+          $env:MIVO_DL_BPS = "4194304"
           $env:MIVO_DL_URL = "http://127.0.0.1:8731/synth/314572800.bin"
           $failed = @()
           function Run-Phase($name) {

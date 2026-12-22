@@ -35,15 +35,31 @@ function rangeOf(header, size) {
   return { start, end: Math.min(end, size - 1) };
 }
 
-function synthStream(size, start, end) {
+// bps throttles the stream so a download can be observed, paused and
+// interrupted while it is still running. A local 300 MB file otherwise
+// finishes in about three seconds and there is nothing to pause.
+function synthStream(size, start, end, bps) {
   let sent = start;
+  let timer = null;
   const chunk = Buffer.alloc(64 * 1024, 0x61);
+  const every = bps > 0 ? Math.max(1, Math.round((chunk.length / bps) * 1000)) : 0;
   return new Readable({
     read() {
-      if (sent > end) { this.push(null); return; }
-      const n = Math.min(chunk.length, end - sent + 1);
-      sent += n;
-      this.push(chunk.subarray(0, n));
+      if (timer) return; // one pump only: extra read() calls must not add streams
+      const push = this.push.bind(this);
+      const step = () => {
+        if (sent > end) { push(null); return false; }
+        const n = Math.min(chunk.length, end - sent + 1);
+        sent += n;
+        push(chunk.subarray(0, n));
+        return true;
+      };
+      if (!every) { while (step()) { /* as fast as the socket takes it */ } return; }
+      if (!step()) return;
+      timer = setInterval(() => {
+        if (!step()) { clearInterval(timer); timer = null; }
+      }, every);
+      this.on("close", () => { if (timer) { clearInterval(timer); timer = null; } });
     },
   });
 }
@@ -60,6 +76,7 @@ createServer((req, res) => {
   if (req.method === "OPTIONS") { res.writeHead(204, head); res.end(); return; }
 
   const synth = /^\/synth\/(\d+)\.bin$/.exec(url);
+  const bps = Number(new URLSearchParams((req.url || "").split("?")[1] || "").get("bps") || 0);
   if (synth) {
     const size = Number(synth[1]);
     const r = rangeOf(req.headers.range, size);
@@ -68,11 +85,11 @@ createServer((req, res) => {
       res.writeHead(206, { ...head, "Content-Type": "application/octet-stream",
         "Content-Length": r.end - r.start + 1,
         "Content-Range": `bytes ${r.start}-${r.end}/${size}` });
-      synthStream(size, r.start, r.end).pipe(res);
+      synthStream(size, r.start, r.end, bps).pipe(res);
       return;
     }
     res.writeHead(200, { ...head, "Content-Type": "application/octet-stream", "Content-Length": size });
-    synthStream(size, 0, size - 1).pipe(res);
+    synthStream(size, 0, size - 1, bps).pipe(res);
     return;
   }
 

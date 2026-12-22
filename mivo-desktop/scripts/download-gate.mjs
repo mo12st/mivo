@@ -20,7 +20,8 @@ const outDir = process.argv[3] || "ci-shots";
 const phase = String(process.env.MIVO_DL_PHASE || "run").toLowerCase();
 const APP_URL = "tauri.localhost";
 const SIZE = Number(process.env.MIVO_DL_BYTES || 300 * 1024 * 1024);
-const MEDIA = process.env.MIVO_DL_URL || `http://127.0.0.1:8731/synth/${SIZE}.bin`;
+const BPS = Number(process.env.MIVO_DL_BPS || 4 * 1024 * 1024);
+const MEDIA = process.env.MIVO_DL_URL || `http://127.0.0.1:8731/synth/${SIZE}.bin?bps=${BPS}`;
 const KEY = "gate-dl";
 
 mkdirSync(outDir, { recursive: true });
@@ -164,7 +165,10 @@ async function main() {
       ${JSON.stringify(MEDIA)}); return true; })()`);
     await sleep(1500);
     const shown = await evalJs(`(String(dlRel.error||"") + " " + String(document.querySelector("#dlr-err")?.innerText||"")).trim()`);
-    const numbers = await evalJs(`(() => ({ need: fmtBytes(${declared}), free: fmtBytes(${Number(di.free)}) }))()`);
+    // the app decides what "need" is (it keeps headroom above the file),
+    // so the assertion reads its own number instead of guessing it
+    const numbers = await evalJs(`(() => { const v = REL.spaceVerdict(${declared}, ${Number(di.free)});
+      return { need: fmtBytes(v.need), free: fmtBytes(v.free) }; })()`);
     log(`refusal said: ${JSON.stringify(shown)} need=${numbers.need} free=${numbers.free}`);
     check(!!shown, "the queue refuses a download that does not fit");
     check(shown.includes(numbers.need), "the refusal names the size it needs", `want ${numbers.need}`);
