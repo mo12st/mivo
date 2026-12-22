@@ -295,7 +295,10 @@ async function playGate(send, outDir) {
   if (early && early.ready >= 2 && early.t > 0.2)
     log(`a provider stream is already playing, switching to the local fixture: ${JSON.stringify(early)}`);
   srcSel = '[data-a="psources"]';
-  const until2 = Date.now() + 30000;
+  // The audio cases are short on purpose: the fixture must still be
+  // playing when the panel is read, so do not spend 30s hunting for a
+  // sources button the cinematic shell does not show.
+  const until2 = Date.now() + (forceCustom ? 3000 : 30000);
   let haveSrc = false;
   while (Date.now() < until2) {
     haveSrc = await evalJs(`!!document.querySelector('${srcSel}')`);
@@ -368,7 +371,7 @@ async function playGate(send, outDir) {
     // A failover right after the first frame resets the clock and the
     // rendition list (seen: t back to 0, hls levels 0). Read the panel
     // from a player that has been stable for a few seconds.
-    const settleUntil = Date.now() + 40000;
+    const settleUntil = Date.now() + 15000;
     let stable = 0;
     while (Date.now() < settleUntil) {
       const st = await evalJs(`(() => {
@@ -380,7 +383,7 @@ async function playGate(send, outDir) {
       })()`);
       if (st && st.ready >= 2 && st.t > 0.2 && st.levels > 0) stable += 1; else stable = 0;
       log(`settle ${JSON.stringify(st)} stable=${stable}`);
-      if (stable >= 3) break;
+      if (stable >= 2) break;
       await sleep(1000);
     }
   }
