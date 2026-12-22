@@ -270,6 +270,7 @@ async function playGate(send, outDir) {
   // class "pl show mode-cinematic ready" and the DOM carried pclose,
   // cc, dubsearch and no psources at all. So look for a frame first and
   // only fall back to the sources path when nothing is playing.
+  let srcSel = null, customSel = null;
   const frameNow = async () => evalJs(`(() => {
     const v = document.querySelector('#p-video');
     if (!v) return null;
@@ -285,7 +286,7 @@ async function playGate(send, outDir) {
   if (early && early.ready >= 2 && early.t > 0.2) {
     log(`frame already playing before the sources step: ${JSON.stringify(early)}`);
   } else {
-  const srcSel = '[data-a="psources"]';
+  srcSel = '[data-a="psources"]';
   const until2 = Date.now() + 30000;
   let haveSrc = false;
   while (Date.now() < until2) {
@@ -310,7 +311,7 @@ async function playGate(send, outDir) {
   if (!(await click(srcSel))) throw new Error(`${srcSel} had no box`);
   await sleep(2000);
 
-  const customSel = '[data-a="stream-custom"]';
+  customSel = '[data-a="stream-custom"]';
   const haveCustom = await evalJs(`!!document.querySelector('${customSel}')`);
   if (!haveCustom) throw new Error(`the custom-stream row ${customSel} is not in the sources list (is streamUrl set?)`);
   // (sources path continues below)
