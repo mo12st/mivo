@@ -271,6 +271,12 @@ async function playGate(send, outDir) {
   // cc, dubsearch and no psources at all. So look for a frame first and
   // only fall back to the sources path when nothing is playing.
   let srcSel = null, customSel = null;
+  // In CI a real provider stream is reachable, so the player can already be
+  // showing the title's own stream when the gate looks. That stream is not
+  // the fixture under test: when the audio panel is the subject, the gate
+  // always drives the sources -> custom-stream path so the thing playing is
+  // the local file, not whatever a provider handed over.
+  const forceCustom = !!String(process.env.MIVO_AUDIO_EXPECT || "").trim();
   const frameNow = async () => evalJs(`(() => {
     const v = document.querySelector('#p-video');
     if (!v) return null;
@@ -283,9 +289,11 @@ async function playGate(send, outDir) {
     if (early && early.ready >= 2 && early.t > 0.2) break;
     await sleep(1000);
   }
-  if (early && early.ready >= 2 && early.t > 0.2) {
+  if (early && early.ready >= 2 && early.t > 0.2 && !forceCustom) {
     log(`frame already playing before the sources step: ${JSON.stringify(early)}`);
   } else {
+  if (early && early.ready >= 2 && early.t > 0.2)
+    log(`a provider stream is already playing, switching to the local fixture: ${JSON.stringify(early)}`);
   srcSel = '[data-a="psources"]';
   const until2 = Date.now() + 30000;
   let haveSrc = false;
@@ -329,7 +337,7 @@ async function playGate(send, outDir) {
       const v = document.querySelector('#p-video');
       if (!v) return {found:false};
       return {found:true, ready:v.readyState, t:v.currentTime, w:v.videoWidth, h:v.videoHeight,
-        paused:v.paused, err:v.error ? v.error.code : null};
+        paused:v.paused, err:v.error ? v.error.code : null, src:v.currentSrc};
     })()`);
     if (frame?.found && frame.ready >= 2 && frame.t > 0.2) break;
   }
@@ -389,7 +397,7 @@ async function playGate(send, outDir) {
   }
 
   writeFileSync(`${outDir}/play-gate.json`, JSON.stringify({
-    frame, ttff, mediaUrl, audio: audio ? {
+    frame, ttff, mediaUrl, playing: frame?.src || null, audio: audio ? {
       expect: audio.expect, text: audio.text, rows: audio.rows,
       clickedOn: audio.clickedOn } : null,
     selectors: { watch: watchSel, sources: srcSel, custom: customSel },
@@ -444,6 +452,8 @@ async function readAudioPanel(send, evalJs, outDir) {
     const panel = document.querySelector('#p-aspanel');
     const ring = Array.isArray(window.__mivoPhaseRing) ? window.__mivoPhaseRing : [];
     return {
+      src: document.querySelector('#p-video')?.currentSrc || null,
+      ringLen: Array.isArray(window.__mivoPhaseRing) ? window.__mivoPhaseRing.length : -1,
       panelExists: !!panel, panelHidden: panel ? panel.hidden : null,
       secOpen: document.querySelector('#p-audiosec')?.open ?? null,
       boxChildren: box ? box.children.length : -1,
