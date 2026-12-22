@@ -97,7 +97,11 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           name: mivo-desktop-windows
-          path: .
+          # upload-artifact strips the shared prefix, so the artifact holds
+          # nsis/... and msi/... . Unpacking into the bundle directory makes
+          # the publish step's existing globs correct instead of changing
+          # them and hoping.
+          path: mivo-desktop/src-tauri/target/release/bundle
 
       - name: Read app version
         id: ver
