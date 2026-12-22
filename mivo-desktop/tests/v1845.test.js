@@ -90,8 +90,15 @@ test("a late dub find is published into the live list, not a second one", () => 
   assert.ok(pub.includes("adoptCandidateList(merged)"),
     "the playing session never sees the new dub");
   assert.ok(pub.includes("refreshAudioPanel?.()"), "the panel is not repainted");
-  // Only dubs are published: re-finding the original is not a dub result.
-  assert.ok(main.includes('const dubs = out.filter((c) => audioKind(c) !== "original");'));
+  // Only dubs are published: re-finding the original is not a dub
+  // result. Behaviour, not the exact line: a candidate counts when the
+  // label says dub OR the source itself names an audio language, which
+  // is the source declaring a dub version.
+  const dubFilter = (main.match(/const dubs = out\.filter\([\s\S]{0,240}?\);/)
+    || [""])[0];
+  assert.ok(dubFilter.includes("audioKind(c)"), "the label rule is gone");
+  assert.ok(dubFilter.includes("audioLang"), "a declared audio language is ignored");
+  assert.ok(!/out\.filter\(\(c\) => true\)/.test(main), "everything is not a dub");
 });
 
 test("the panel offers one honest action, with a state and an empty line", () => {

@@ -11340,7 +11340,13 @@ function huntDubs(item, episode, opts = {}) {
     }
     // Only dubs are useful here: the original was already found by the
     // hunt, and re-finding it must not be published as a dub result.
-    const dubs = out.filter((c) => audioKind(c) !== "original");
+    // A dub is a separate stream from a source that publishes one, so
+    // a candidate found by a dub query whose provider names its audio
+    // language counts too - that is the source declaring a dub, which
+    // is exactly the evidence the label rule was missing (Your Name:
+    // the English dub exists, the panel said none).
+    const dubs = out.filter((c) => audioKind(c) !== "original"
+      || (c?.audioLang && c.audioLang !== "original"));
     run.found = dubs.length;
     if (dubs.length) publishDubs(item, episode, dubs);
     phaseLog(`dub-hunt lang=${run.lang} queries=${run.queries.length}`
