@@ -185,11 +185,17 @@ async function playGate(send, outDir) {
   //  - the play/pause control is #p-play (main.js:15883).
   const mediaUrl = process.env.MIVO_TEST_MEDIA_URL || "";
   if (!mediaUrl) throw new Error("MIVO_TEST_MEDIA_URL is not set: the gate must play local media");
+  // The audio cases each need a fresh app: the app resumes the last thing
+  // it played, and a resumed previous case is what the panel then
+  // describes (seen: the hls-ar case played the mkv from the case before).
+  const isAudioCase = !!String(process.env.MIVO_AUDIO_EXPECT || "").trim();
   await evalJs(`(() => {
     const s = JSON.parse(localStorage.getItem('mivo-settings')||'{}');
     s.onboarded = true;
     s.streamUrl = ${JSON.stringify(mediaUrl)};
     localStorage.setItem('mivo-settings', JSON.stringify(s));
+    ${isAudioCase ? `for (const k of Object.keys(localStorage))
+      if (k !== 'mivo-settings' && k.startsWith('mivo-')) localStorage.removeItem(k);` : ''}
     return true;
   })()`);
   log(`settings written: onboarded=true streamUrl=${mediaUrl}`);
