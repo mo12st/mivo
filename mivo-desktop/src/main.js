@@ -17403,6 +17403,13 @@ function renderVideoPlayer(item, url, opts = {}) {
           if (measured > 100000 && measured < 200000000) {
             rememberBandwidth(measured, "measured");
             opts.timing.bwEstimate = measured; // first fragment feeds ABR/second attempt
+            // The accepted sample used to be silent, which made the fix
+            // for the "ms is not defined" throw impossible to see in a
+            // CI run: the only trace of the fragment path was the error
+            // that no longer happens. Same shape as the playlist line
+            // above, so a grep for bw-measure src= now finds both.
+            logEvent(`bw-measure src=frag bytes=${Math.round(bytes)}`
+              + ` ms=${Math.round(ms)} kbps=${Math.round(measured / 1000)}`);
           }
           else logEvent(`bw-skip reason=out-of-range bps=${measured}`
             + ` fragKB=${Math.round(bytes / 1024)}`
