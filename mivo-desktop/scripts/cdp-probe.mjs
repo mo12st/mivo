@@ -195,12 +195,61 @@ async function playGate(send, outDir) {
     log("no onboarding modal on the second load (settings blob suppressed it)");
   }
 
+  // Click the first candidate that is actually topmost at its own
+  // centre. Coordinates hit whatever is on top, and the first
+  // [data-a="watch"] sits inside a poster's hover actions, so the old
+  // click landed on the poster and opened a details view instead.
+  const clickFirstHit = async (selector) => {
+    const pick = await evalJs(`(() => {
+      const els = [...document.querySelectorAll(${JSON.stringify(selector)})];
+      for (let i = 0; i < els.length; i++) {
+        const el = els[i];
+        el.scrollIntoView({ block: "center" });
+        const r = el.getBoundingClientRect();
+        if (r.width < 4 || r.height < 4) continue;
+        const x = r.left + r.width / 2, y = r.top + r.height / 2;
+        const hit = document.elementFromPoint(x, y);
+        if (hit && (hit === el || el.contains(hit) || hit.contains(el)))
+          return { x, y, index: i, count: els.length, tag: el.tagName };
+      }
+      const el = els[0];
+      let at = null;
+      if (el) { const r = el.getBoundingClientRect();
+        const h = document.elementFromPoint(r.left + r.width/2, r.top + r.height/2);
+        at = h ? h.tagName + "." + String(h.className || "").slice(0,60) : null; }
+      return { none: true, count: els.length, topmost: at };
+    })()`);
+    if (pick?.none)
+      throw new Error(`no clickable ${selector}: ${pick.count} found, topmost at the first one is ${pick.topmost || "nothing"}`);
+    for (const type of ["mousePressed", "mouseReleased"])
+      await send("Input.dispatchMouseEvent", {
+        type, x: pick.x, y: pick.y, button: "left", clickCount: 1 });
+    log(`clicked ${selector} index=${pick.index}/${pick.count} at ${Math.round(pick.x)},${Math.round(pick.y)}`);
+    return pick;
+  };
+  const shotAt = async (name) => {
+    const s2 = await send("Page.captureScreenshot", { format: "png" });
+    if (s2?.data) writeFileSync(`${outDir}/${name}.png`, Buffer.from(s2.data, "base64"));
+  };
+
   const watchSel = '[data-a="watch"]';
   const hasWatch = await evalJs(`!!document.querySelector('${watchSel}')`);
   if (!hasWatch) throw new Error(`no ${watchSel} on the home page: nothing to open`);
   log(`opening a title with ${watchSel}`);
-  if (!(await click(watchSel))) throw new Error(`${watchSel} had no box`);
-  await sleep(4000);
+  await clickFirstHit(watchSel);
+  const playerUntil = Date.now() + 15000;
+  let playerOpen = false;
+  while (Date.now() < playerUntil) {
+    playerOpen = await evalJs("!!document.querySelector('#player')");
+    if (playerOpen) break;
+    await sleep(500);
+  }
+  if (!playerOpen) {
+    await shotAt("no-player-after-watch");
+    throw new Error(`the player never opened after clicking ${watchSel}; screenshot no-player-after-watch.png`);
+  }
+  log("player opened");
+  await sleep(1500);
 
   const srcSel = '[data-a="psources"]';
   const until2 = Date.now() + 30000;
