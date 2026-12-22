@@ -116,7 +116,8 @@ struct Mpv {
     set_property: unsafe extern "C" fn(*mut c_void, *const c_char, c_int, *mut c_void) -> c_int,
     set_property_string: unsafe extern "C" fn(*mut c_void, *const c_char, *const c_char) -> c_int,
     get_property_string: unsafe extern "C" fn(*mut c_void, *const c_char) -> *mut c_char,
-    command_string: unsafe extern "C" fn(*mut c_void, *const c_char) -> c_int,
+    command: unsafe extern "C" fn(*mut c_void, *const *const c_char) -> c_int,
+    error_string: unsafe extern "C" fn(c_int) -> *const c_char,
     wait_event: unsafe extern "C" fn(*mut c_void, f64) -> *mut MpvEvent,
     free: unsafe extern "C" fn(*mut c_void),
     terminate_destroy: unsafe extern "C" fn(*mut c_void),
@@ -160,7 +161,8 @@ unsafe fn load_mpv(dll: &str) -> Mpv {
         set_property: std::mem::transmute(sym(module, "mpv_set_property")),
         set_property_string: std::mem::transmute(sym(module, "mpv_set_property_string")),
         get_property_string: std::mem::transmute(sym(module, "mpv_get_property_string")),
-        command_string: std::mem::transmute(sym(module, "mpv_command_string")),
+        command: std::mem::transmute(sym(module, "mpv_command")),
+        error_string: std::mem::transmute(sym(module, "mpv_error_string")),
         wait_event: std::mem::transmute(sym(module, "mpv_wait_event")),
         free: std::mem::transmute(sym(module, "mpv_free")),
         terminate_destroy: std::mem::transmute(sym(module, "mpv_terminate_destroy")),
@@ -190,8 +192,23 @@ impl Mpv {
         Some(s)
     }
 
-    unsafe fn cmd(&self, line: &str) -> c_int {
-        (self.command_string)(self.handle, cs(line).as_ptr())
+    unsafe fn load_file(&self, path: &str) -> Result<(), (c_int, String)> {
+        eprintln!("libmpv loadfile path={}", path);
+        let command = cs("loadfile");
+        let path_arg = cs(path);
+        let args = [command.as_ptr(), path_arg.as_ptr(), ptr::null()];
+        let rc = (self.command)(self.handle, args.as_ptr());
+        if rc >= 0 {
+            eprintln!("libmpv loadfile accepted path={} rc={}", path, rc);
+            return Ok(());
+        }
+        let error = (self.error_string)(rc);
+        let text = if error.is_null() {
+            "unknown libmpv error".to_string()
+        } else {
+            CStr::from_ptr(error).to_string_lossy().into_owned()
+        };
+        Err((rc, text))
     }
 
     unsafe fn wait(&self, seconds: f64) -> *mut MpvEvent {
@@ -300,7 +317,11 @@ fn main() {
             mpv.opt("vo", "null");
             mpv.opt("audio", "no");
             mpv.opt("ao", "null");
-            mpv.cmd(&format!("loadfile \"{}\"", file));
+            if let Err((rc, text)) = mpv.load_file(&file) {
+                eprintln!("libmpv loadfile command was refused path={} rc={} text={}", file, rc, text);
+                (mpv.terminate_destroy)(mpv.handle);
+                std::process::exit(1);
+            }
             let mut ended = false;
             let mut error_code = 0;
             let deadline = Instant::now() + Duration::from_secs(180);
@@ -381,7 +402,12 @@ fn main() {
             mpv.opt("gpu-api", "d3d11"); // no GPU driver on the runner: WARP
             mpv.opt("hwdec", "no"); // no hardware decode there either
             mpv.opt("input-vo-keyboard", "no"); // the host keeps the keyboard
-            mpv.cmd(&format!("loadfile \"{}\"", file));
+            if let Err((rc, text)) = mpv.load_file(&file) {
+                eprintln!("libmpv loadfile command was refused path={} rc={} text={}", file, rc, text);
+                DestroyWindow(hwnd);
+                (mpv.terminate_destroy)(mpv.handle);
+                std::process::exit(1);
+            }
             let mut reconfigs = 0;
             let mut loaded = false;
             let deadline = Instant::now() + Duration::from_secs(seconds);
