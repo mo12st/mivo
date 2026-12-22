@@ -21,7 +21,11 @@ tauri-build = { version = "2", features = [] }
 tauri = { version = "2", features = ["image-png"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls", "stream"] }
+# gzip, brotli and deflate are not defaults: with default-features
+# off, reqwest cannot decode a compressed response at all, and a
+# provider that answers compressed produces "error decoding response
+# body" instead of a page. His 22 Dec log has six of those.
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls", "stream", "gzip", "brotli", "deflate"] }
 sha2 = "0.10"
 base64 = "0.22"
 rand = "0.8"

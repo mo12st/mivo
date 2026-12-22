@@ -17338,12 +17338,19 @@ function renderVideoPlayer(item, url, opts = {}) {
         // Logging the seed, the level actually chosen and its bitrate,
         // the fragment's own load time and the implied throughput
         // separates the three on his next play instead of guessing.
+        // v1.8.183: the first fragment's measurement is taken once, in
+        // the scope that uses it. It used to be two consts declared
+        // inside the block below and read outside it, which threw
+        // ReferenceError on the first fragment of every HLS play and
+        // killed the only real bandwidth measurement the app has.
+        const frag = ORCH?.fragmentSample
+          ? ORCH.fragmentSample(d, opts.timing.firstFragBytes)
+          : { ms: NaN, bytes: Number(opts.timing.firstFragBytes) || 0,
+              impliedKbps: 0, usable: false };
+        const ms = frag.ms, bytes = frag.bytes;
         {
           const lvl = hls?.levels?.[hls.currentLevel] || null;
-          const ms = Number(d?.frag?.stats?.loading?.end)
-            - Number(d?.frag?.stats?.loading?.start);
-          const bytes = opts.timing.firstFragBytes;
-          const impliedKbps = ms > 0 ? Math.round((bytes * 8) / ms) : 0;
+          const impliedKbps = frag.impliedKbps;
           // v1.8.80: `configured` is what hls.js was actually built with,
           // read back from the engine, so this line cannot disagree with
           // the seed that was applied. `marks` splits the wait between the
