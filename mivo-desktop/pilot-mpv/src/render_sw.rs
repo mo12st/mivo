@@ -49,6 +49,12 @@ pub struct RenderContextHandle(pub *mut c_void);
 // render thread. The handle is moved there and not used concurrently.
 unsafe impl Send for RenderContextHandle {}
 
+impl RenderContextHandle {
+    pub fn into_raw(self) -> *mut c_void {
+        self.0
+    }
+}
+
 
 pub unsafe extern "C" fn on_update(_ctx: *mut c_void) {
     DIRTY.store(true, Ordering::SeqCst);

@@ -483,7 +483,7 @@ fn main() {
             let worker_ready = Arc::clone(&ready);
             let worker_stop = Arc::clone(&stop);
             let render_thread = std::thread::spawn(move || {
-                let ctx = render_context.0;
+                let ctx = render_context.into_raw();
                 unsafe {
                     render_set_update(ctx, Some(render_sw::on_update), ptr::null_mut());
                 }
