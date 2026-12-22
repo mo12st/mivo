@@ -396,7 +396,12 @@ async function playGate(send, outDir) {
   let audio = null;
   if (expect) {
     audio = await readAudioPanel(send, evalJs, outDir);
-    const ar = audio.rows.filter((r) => /^ar\b|^ar-|^ara$|arab|عرب/.test(`${r.lang} ${r.name}`.toLowerCase()));
+    // Arabic is decided on the stream's own language code or its name:
+    // "ara" and "ar" are codes, "Arabic" is a name, and a rendition can
+    // be named "Fusha" or "Egyptian" with only the code to say it.
+    const isArabic = (r) => /^ar/i.test(String(r.lang || ""))
+      || /arab|عرب/i.test(String(r.name || ""));
+    const ar = audio.rows.filter(isArabic);
     const names = [...new Set(ar.map((r) => r.name).filter(Boolean))];
     const noDub = /No dub found for this title|مفيش دبلجة/i.test(audio.text);
     const noAr = audio.rows.some((r) => /noarabic/i.test(r.noteKey || ""))
@@ -525,7 +530,7 @@ async function readAudioPanel(send, evalJs, outDir) {
     const box = document.querySelector('#p-audioopts');
     if (!box) return false;
     const row = [...box.querySelectorAll('button.asopt')].find((b) =>
-      /^(ar|ara)\b|^ar-|arab|عرب/.test(((b.dataset.alang || '') + ' ' + (b.dataset.aname || '')).toLowerCase()));
+      /^ar/i.test(b.dataset.alang || '') || /arab|عرب/i.test(b.dataset.aname || ''));
     if (!row) return false;
     row.click();
     return true;
@@ -533,7 +538,7 @@ async function readAudioPanel(send, evalJs, outDir) {
   await sleep(2500);
   const second = await snapshot();
   const clickedOn = clicked && second.rows.some((r) =>
-    r.on && /^(ar|ara)\b|^ar-|arab|عرب/.test(`${r.lang} ${r.name}`.toLowerCase()));
+    r.on && (/^ar/i.test(String(r.lang || '')) || /arab|عرب/i.test(String(r.name || ''))));
   const shot = await send('Page.captureScreenshot', { format: 'png' });
   if (shot?.data) writeFileSync(`${outDir}/audio-panel.png`, Buffer.from(shot.data, 'base64'));
   const notes = [...first.notes, ...second.notes];
