@@ -15,7 +15,7 @@ on:
 # The in-app updater (check_update in src-tauri/src/lib.rs) offers an
 # update from the newest GitHub release that carries a .exe asset whose
 # name contains "mivo". Without a release there is nothing to update
-# to, so the build publishes one itself.
+# to. Only a manual run with publish enabled can publish one.
 permissions:
   contents: write
 
@@ -49,6 +49,7 @@ jobs:
         run: npm run build
 
       - name: Upload installers
+        if: github.event_name == 'workflow_dispatch' && inputs.publish == true
         uses: actions/upload-artifact@v4
         with:
           name: mivo-desktop-windows
@@ -90,6 +91,7 @@ jobs:
   # Publishing is the last gate: it needs the build AND the playback gate,
   # so a red gate stops a release instead of shipping beside one.
   publish:
+    if: github.event_name == 'workflow_dispatch' && inputs.publish == true
     needs: [build-windows, cdp-probe]
     runs-on: ubuntu-latest
     steps:
@@ -112,10 +114,7 @@ jobs:
           echo "tag=v$V" >> "$GITHUB_OUTPUT"
 
       - name: Publish release
-        # A push to main publishes, and so does a manual dispatch with
-        # publish=true. The step skips a version whose release already carries
-        # an installer, so a rebuild can never overwrite what shipped.
-        if: github.ref == 'refs/heads/main' || inputs.publish == true
+        # Leave an existing release alone if it already carries an installer.
         shell: bash
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}

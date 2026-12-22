@@ -3,7 +3,17 @@
 // No sample data, no provider names on the surface.
 "use strict";
 window.__mivoMainParsed = true;
-const invoke = window.__TAURI__?.core?.invoke;
+const tauriInvoke = window.__TAURI__?.core?.invoke;
+const invoke = tauriInvoke && ((command, ...args) => {
+  const result = tauriInvoke(command, ...args);
+  if (command !== "download_list") return result;
+  // Native completion can be visible before its progress event arrives.
+  // Reconcile size verdicts before exposing the completed snapshot.
+  return result.then((records) => {
+    for (const rec of records || []) dlrVerifyCompleted(rec);
+    return records;
+  });
+});
 // Unified streaming architecture (src/orchestrator.js): canonical
 // media identity, catalog/source dedupe, bounded playback recovery.
 // Guarded so a failed module load degrades to the old behaviour.
@@ -7973,9 +7983,9 @@ function upsertDownload(rec) {
     logEvent(`diag-download status=${rec.status} title=${JSON.stringify(String(rec.title || "?").slice(0, 60))}`
       + ` quality=${rec.quality || "?"} pct=${rec.total ? Math.round(100 * (rec.downloaded || 0) / rec.total) : "?"}`
       + (rec.error ? ` err=${String(rec.error).slice(0, 120)}` : ""));
+  dlrVerifyCompleted(rec);
   if (prev && prev.status !== "completed" && rec.status === "completed") {
     recordServer({ source: rec.source || "download", url: rec.source_url }, "play-ok");
-    dlrVerifyCompleted(rec);
     if (settings.notifyDownloadComplete && allowedDownload(rec))
       toast(t("dlDone")(rec.title), "download");
   }
@@ -8030,9 +8040,11 @@ function dlrRememberExpected(id, bytes, title) {
 // The engine checks the server's Content-Length; this checks the number
 // the person was actually shown before they started.
 function dlrVerifyCompleted(rec) {
-  const exp = dlrExpectedMap()[rec?.id];
-  if (!exp || !REL) return;
-  const actual = Number(rec.downloaded_bytes || rec.total_bytes || 0);
+  if (rec?.status !== "completed" || !REL) return;
+  const exp = dlrExpectedMap()[rec.id];
+  if (!exp) return;
+  const actual = Number(rec.downloaded_bytes);
+  if (typeof exp.ok === "boolean" && exp.actual === actual) return;
   const v = REL.completedVerdict(exp.bytes, actual);
   if (!v.checked) return;
   logEvent(`diag-releases verify=${v.ok ? "ok" : "short"} declared=${exp.bytes}`
