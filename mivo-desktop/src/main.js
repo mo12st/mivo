@@ -17001,6 +17001,39 @@ function renderVideoPlayer(item, url, opts = {}) {
     // Multi-audio HLS: the dub is an audio rendition of THIS
     // stream — surface it in the panel, no server switch needed.
     hls.on(window.Hls.Events.AUDIO_TRACKS_UPDATED, () => {
+      // v1.8.181: look for Arabic audio whatever the preference is.
+      // dubLang defaults to "original", so before this the app never
+      // even read the renditions for a normal user - it reported "no dub
+      // found" on titles whose stream carried an Arabic track. Detecting
+      // is unconditional; only the automatic selection depends on the
+      // setting.
+      try {
+        const tracks = hls.audioTracks || [];
+        const arabic = [];
+        for (let i = 0; i < tracks.length; i++) {
+          const code = String(tracks[i]?.lang || "").toLowerCase();
+          const nm = String(tracks[i]?.name || "").toLowerCase();
+          if (code === "ar" || code.startsWith("ar-") || code === "ara"
+              || nm.includes("arab") || nm.includes("عرب"))
+            arabic.push({ index: i, lang: tracks[i]?.lang || "",
+              name: tracks[i]?.name || "" });
+        }
+        opts.arabicAudio = arabic;
+        phaseLog(`dub-audio tracks=${tracks.length} arabic=${arabic.length}`
+          + (arabic.length
+            ? ` names=[${arabic.map((a) => a.name || a.lang).join(",")}]`
+            : " names=[]"));
+        const pref = String(settings.dubLang || "").toLowerCase();
+        if ((pref === "ar" || pref === "ara") && arabic.length) {
+          const target = arabic[0].index;
+          if (hls.audioTrack !== target && !engine?.selectAudio(target))
+            try { hls.audioTrack = target; } catch { /* best-effort */ }
+          if (hls.audioTrack === target)
+            phaseLog(`dub-selected index=${target}`
+              + ` lang=${hls.audioTracks?.[target]?.lang || "-"}`
+              + ` name=${hls.audioTracks?.[target]?.name || "-"}`);
+        }
+      } catch { /* detection never breaks playback */ }
       // Preferred dub as an in-stream rendition: select it here
       // instead of switching servers for the same audio.
       const want = settings.dubLang;
@@ -17844,7 +17877,10 @@ function renderVideoPlayer(item, url, opts = {}) {
         ? `<button class="asopt" data-a="dubsearch"><span>${t("dubSearch")}</span><small>${t("dubSearchHint")}</small></button>`
         : "")
       + (dubPass?.running ? `<p class="src-note">${t("dubSearching")}</p>` : "")
+      // v1.8.181: never say "no dub found" when the stream itself
+      // carries Arabic audio - that was the lie he saw on Your Name.
       + (dubPass && !dubPass.running && !dubPass.found
+        && !(opts.arabicAudio && opts.arabicAudio.length)
         ? `<p class="src-note">${t("dubNone")}</p>` : "")
       + (audioKind(currentCandidate() || {}) !== "original"
         ? `<p class="src-note dub-note">${t("playingDub")(
