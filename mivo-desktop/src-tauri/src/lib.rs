@@ -1696,6 +1696,191 @@ fn provider_client_manual() -> Result<reqwest::Client, String> {
     Ok(client)
 }
 
+
+// ---------- a challenge page, rendered once (v1.8.159) ----------
+// A Cloudflare managed challenge is a JavaScript gate. No header set
+// passes it (measured 2026-12-22: 403 "Just a moment..." with a full
+// Chrome UA and Sec-Fetch-* on). Windows ships WebView2 with the app,
+// so the page can be rendered the way the user's own browser renders
+// it. The window is hidden, incognito (WebView2's non-persistent data
+// store, so no cookie from these hosts outlives the call) and
+// destroyed when the fetch ends. Nothing is typed into it: if a host
+// answers the challenge and then asks for an account, this returns
+// what it got and the extractor finds no stream. No sign-in, no
+// paywall, no stored credential.
+static BROWSER_FETCH_BUSY: Mutex<Option<bool>> = Mutex::new(None);
+static BROWSER_FETCH_HOSTS: Mutex<Option<std::collections::HashSet<String>>> =
+    Mutex::new(None);
+static BROWSER_FETCH_SEQ: Mutex<Option<u64>> = Mutex::new(None);
+
+/// The interstitial, not a dead host. Kept narrow on purpose: a real
+/// page that merely mentions Cloudflare must not be re-fetched.
+fn challenge_page(body: &str) -> bool {
+    let l = body.to_ascii_lowercase();
+    (l.contains("just a moment") && l.contains("cloudflare"))
+        || l.contains("cf-chl")
+        || l.contains("__cf_chl_opt")
+        || l.contains("challenge-platform")
+        || (l.contains("attention required") && l.contains("cloudflare"))
+        || l.contains("enable javascript and cookies to continue")
+}
+
+/// eval_with_callback hands back a JSON-encoded value; the DOM is a
+/// JSON string in the normal case and a bare string otherwise.
+fn eval_string_value(raw: &str) -> String {
+    let t = raw.trim();
+    if t.starts_with('"') {
+        if let Ok(v) = serde_json::from_str::<String>(t) {
+            return v;
+        }
+    }
+    t.to_string()
+}
+
+const JS_READ_DOM: &str =
+    "(function(){try{return document.documentElement?document.documentElement.outerHTML:''}catch(e){return ''}})()";
+
+fn host_key_of(url: &str) -> String {
+    url.split("://").nth(1).unwrap_or(url)
+        .split('/').next().unwrap_or("")
+        .to_ascii_lowercase()
+}
+
+/// One hidden webview, one host, one attempt per session. Returns the
+/// rendered DOM once the challenge has cleared.
+async fn browser_fetch_html(url: &str, timeout_ms: u64) -> Result<String, String> {
+    let app = APP_HANDLE.get().cloned()
+        .ok_or_else(|| "browser fetch unavailable".to_string())?;
+    if !is_public_http_url(url) {
+        return Err("Refused non-public URL".to_string());
+    }
+    {
+        let mut busy = BROWSER_FETCH_BUSY.lock().unwrap();
+        if busy.unwrap_or(false) {
+            return Err("browser fetch busy".to_string());
+        }
+        let host = host_key_of(url);
+        let mut hosts = BROWSER_FETCH_HOSTS.lock().unwrap();
+        let set = hosts.get_or_insert_with(std::collections::HashSet::new);
+        if !set.insert(host) {
+            return Err("browser fetch already tried".to_string());
+        }
+        *busy = Some(true);
+    }
+    let out = browser_fetch_inner(&app, url, timeout_ms).await;
+    *BROWSER_FETCH_BUSY.lock().unwrap() = Some(false);
+    match &out {
+        Ok(html) => log_line("browser-fetch", &format!(
+            "ok host={} bytes={}", host_key_of(url), html.len())),
+        Err(e) => log_line("browser-fetch", &format!(
+            "fail host={} reason={}", host_key_of(url), e)),
+    }
+    out
+}
+
+async fn browser_fetch_inner(app: &tauri::AppHandle, url: &str,
+                             timeout_ms: u64) -> Result<String, String> {
+    use tauri::Manager;
+    let seq = {
+        let mut s = BROWSER_FETCH_SEQ.lock().unwrap();
+        let v = s.unwrap_or(0) + 1;
+        *s = Some(v);
+        v
+    };
+    let label = format!("cfetch{seq}");
+    let parsed = url.parse()
+        .map_err(|e| format!("bad url: {e}"))?;
+    // Window creation belongs to the main thread; the result comes back
+    // through this slot so the async caller never blocks the loop.
+    let built: std::sync::Arc<Mutex<Option<Result<(), String>>>> =
+        std::sync::Arc::new(Mutex::new(None));
+    let built_tx = built.clone();
+    let app_main = app.clone();
+    let label_main = label.clone();
+    app.run_on_main_thread(move || {
+        let r = tauri::WebviewWindowBuilder::new(&app_main, &label_main,
+                tauri::WebviewUrl::External(parsed))
+            .title("mivo")
+            .visible(false)
+            .skip_taskbar(true)
+            .decorations(false)
+            .incognito(true)
+            .build()
+            .map(|_| ())
+            .map_err(|e| e.to_string());
+        *built_tx.lock().unwrap() = Some(r);
+    }).map_err(|e| e.to_string())?;
+    let create_deadline = tokio::time::Instant::now()
+        + Duration::from_millis(5000);
+    loop {
+        let ready = { built.lock().unwrap().clone() };
+        if let Some(r) = ready {
+            r?;
+            break;
+        }
+        if tokio::time::Instant::now() >= create_deadline {
+            return Err("browser window did not open".to_string());
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    let dom: std::sync::Arc<Mutex<Option<String>>> =
+        std::sync::Arc::new(Mutex::new(None));
+    let deadline = tokio::time::Instant::now() + Duration::from_millis(timeout_ms);
+    let mut out: Result<String, String> =
+        Err("browser fetch timed out".to_string());
+    let mut saw_challenge = false;
+    loop {
+        if tokio::time::Instant::now() >= deadline {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(800)).await;
+        let Some(win) = app.get_webview_window(&label) else { break };
+        let dom_tx = dom.clone();
+        { *dom.lock().unwrap() = None; }
+        if win.eval_with_callback(JS_READ_DOM, move |v| {
+            if let Ok(mut slot) = dom_tx.lock() {
+                *slot = Some(v);
+            }
+        }).is_err() {
+            break;
+        }
+        let probe_deadline = tokio::time::Instant::now()
+            + Duration::from_millis(1500);
+        loop {
+            let got = { dom.lock().unwrap().take() };
+            if let Some(raw) = got {
+                let html = eval_string_value(&raw);
+                if html.len() > 512 {
+                    if challenge_page(&html) {
+                        saw_challenge = true;
+                    } else {
+                        out = Ok(html);
+                    }
+                }
+                break;
+            }
+            if tokio::time::Instant::now() >= probe_deadline {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(60)).await;
+        }
+        if out.is_ok() {
+            break;
+        }
+    }
+    let app_close = app.clone();
+    let label_close = label.clone();
+    let _ = app.run_on_main_thread(move || {
+        if let Some(w) = app_close.get_webview_window(&label_close) {
+            let _ = w.destroy();
+        }
+    });
+    if out.is_err() && saw_challenge {
+        return Err("challenge not passed".to_string());
+    }
+    out
+}
+
 async fn fetch_page(url: &str) -> Result<String, String> {
     fetch_page_ref(url, None).await
 }
@@ -1821,7 +2006,16 @@ async fn fetch_page_ctx(url: &str, referer: Option<&str>,
     let mut cookie_retried = false;
     loop {
         match fetch_page_once(url, referer, provider).await {
-            Ok(body) => return Ok(body),
+            Ok(body) => {
+                // v1.8.159: a 200 that is the challenge page is not the
+                // page. Render it once in the hidden webview.
+                if challenge_page(&body) {
+                    if let Ok(html) = browser_fetch_html(url, 14000).await {
+                        return Ok(html);
+                    }
+                }
+                return Ok(body);
+            }
             Err(FetchPageError::CookieGate) if !cookie_retried => {
                 cookie_retried = true;
             }
@@ -1829,6 +2023,13 @@ async fn fetch_page_ctx(url: &str, referer: Option<&str>,
                 return Err("HTTP 403".to_string());
             }
             Err(FetchPageError::Http(status)) => {
+                // 403/503/429 from a page fetch is as likely a gate as a
+                // dead host; one hidden webview decides which.
+                if matches!(status, 403 | 429 | 503) {
+                    if let Ok(html) = browser_fetch_html(url, 14000).await {
+                        return Ok(html);
+                    }
+                }
                 return Err(format!("HTTP {status}"));
             }
             Err(FetchPageError::Transport(e)) => {
@@ -6988,8 +7189,22 @@ async fn proxy_fetch_h(
     let mut resp = loop {
         let mut req = proxy_client()
             .get(&current)
+            // Browser-shaped egress (v1.8.159): Cloudflare's managed
+            // challenge looks past the IP at what the client says it
+            // is. A desktop UA with no Sec-Fetch-* headers and no
+            // browser Accept reads as a script; these are the headers
+            // a Chrome media request sends, and they are free and
+            // local - nothing here changes the network path.
+            .header("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) \
+AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36")
             .header("Accept", "*/*")
-            .header("Accept-Language", "ar,en;q=0.8");
+            .header("Accept-Language", "ar-EG,ar;q=0.9,en-US;q=0.8,en;q=0.7")
+            .header("Sec-Fetch-Dest", "video")
+            .header("Sec-Fetch-Mode", "no-cors")
+            .header("Sec-Fetch-Site", "cross-site")
+            .header("Sec-CH-UA", "\"Chromium\";v=\"120\", \"Google Chrome\";v=\"120\"")
+            .header("Sec-CH-UA-Mobile", "?0")
+            .header("Sec-CH-UA-Platform", "\"Windows\"");
         if !referer.is_empty() && is_public_http_url(referer) {
             req = req.header("Referer", referer);
             // Origin matching the referer page, as a browser would send.

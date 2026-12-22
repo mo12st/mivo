@@ -14410,7 +14410,12 @@ async function autoPlayInner(item, episode = null, opts = {}) {
     // listing twelve providers as "no streams found" while the hunt was
     // still running. The shell says it in one quiet line and the
     // Sources button is right there for when he wants to choose.
-    return quietHuntEnd(t("allSourcesFailed"));
+    const ended = quietHuntEnd(t("allSourcesFailed"));
+    // v1.8.159: the shell is not final while this work's hunt is still
+    // running. A candidate that lands while it is on screen plays.
+    lateCandidateResume({ item, episode, gen, token, timing, session,
+      mode: playerMode || mode });
+    return ended;
   }
   // The user may have switched mode during the hunt; that wins.
   const liveMode = playerMode || mode;
@@ -14775,7 +14780,22 @@ function playCandidate(idx, extra = {}) {
           // identity; the attempt budget is not reset.
           ctx.session?.freshHunt();
           playCandidate(0, { ...extra, noSeamless: true });
-        } else recordTerminalFailure(ctx);
+        } else {
+          // v1.8.159: the deep pass is the last chance, so its own tail
+          // gets a real wait instead of two 8s windows. His Odyssey
+          // retry found Pencurimovie 15s in, after both had expired.
+          const late = await awaitLateCandidates(item, episode, known, 20000);
+          if (playCtx !== ctx || !playSessionCurrent(token)) return;
+          const lateNew = visibleCandidates(ORCH?.freshHuntNew
+            ? ORCH.freshHuntNew(late, known)
+            : late.filter((c) => !known.has(c.url)));
+          if (lateNew.length) {
+            logEvent(`fresh-hunt-late candidates=${lateNew.length}`);
+            ctx.candidates = lateNew;
+            ctx.session?.freshHunt();
+            playCandidate(0, { ...extra, noSeamless: true });
+          } else recordTerminalFailure(ctx);
+        }
       }).catch(() => {
         if (playCtx === ctx && playSessionCurrent(token))
           recordTerminalFailure(ctx);
@@ -15155,6 +15175,60 @@ function playCandidate(idx, extra = {}) {
     internal: extra.internal !== false }))
     .catch((err) => { errorDiagnostic("openPlayer", err);
       failNext({}, "open-player-error"); });
+}
+// v1.8.159: a hunt that answers late is still an answer. His Odyssey
+// run, 2026-12-22: the first press planned 3 providers and 6 links
+// (73 parked as resting), every one of them answered nothing, and the
+// fail shell went up at 00:37:42. The retry's deep pass reached
+// Pencurimovie at 00:38:09 and Filmo at 00:38:19 with a stream each,
+// into a play that was already over - nothing offered them, nothing
+// played them. Two waits close that gap: the retry keeps listening
+// until its own hunt settles, and a fail shell that is still on screen
+// plays the first candidate that lands for its work.
+async function awaitLateCandidates(item, episode, known, maxMs) {
+  const key = workKey(item, episode);
+  const deadline = Date.now() + Math.max(0, maxMs || 0);
+  const seen = new Set(known || []);
+  let fresh = [];
+  while (Date.now() < deadline) {
+    const run = activeCandidateRuns.get(key) || inflightCandidates.get(key)?.run;
+    if (!run || run.abandoned || !run.waitForCandidates) break;
+    const left = Math.max(1500, Math.min(8000, deadline - Date.now()));
+    fresh = await run.waitForCandidates(seen, left);
+    fresh = visibleCandidates(fresh || []);
+    if (fresh.length) break;
+    if (run.done) break;
+  }
+  return fresh;
+}
+function lateCandidateResume(args) {
+  const { item, episode, gen, token, timing, session, mode } = args || {};
+  if (!invoke || !item) return;
+  const key = workKey(item, episode);
+  const mine = () => gen === autoPlayGen;
+  void (async () => {
+    const known = new Set((playCtx?.candidates || []).map((c) => c.url));
+    const late = await awaitLateCandidates(item, episode, known,
+      args.maxWaitMs || 24000);
+    if (!late.length || !mine()) return;
+    // Only while this work's failure screen is the one on screen: he
+    // may have closed the player or opened another title.
+    const el = $("#player");
+    if (!el || !el.classList.contains("show") || !el.classList.contains("error")) return;
+    if (playCtx?.item && workKey(playCtx.item, playCtx.episode) !== key) return;
+    const ranked = rankCandidates(late.filter((c) => isPlayable(c)
+      && !candidateExpired(c)), rememberedSource(item, episode), { item, episode });
+    const fresh = ranked.length ? ranked : late;
+    const lateMode = playerMode || mode;
+    session?.transition("preparing");
+    playCtx = { item, episode, mode: lateMode, token, timing, session,
+      candidates: fresh, idx: 0,
+      sourceRun: activeCandidateRuns.get(key) || playCtx?.sourceRun };
+    phaseLog(`late-candidate resume candidates=${fresh.length}`
+      + ` host=${hostOfUrl(fresh[0]?.url)}`);
+    recordPlaybackMetric("late-resume");
+    playCandidate(0, { mode: lateMode });
+  })().catch(() => {});
 }
 function failNext(opts, reason = "unknown") {
   // Stale player events (an old element/HLS instance firing after
