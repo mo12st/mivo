@@ -364,6 +364,26 @@ async function playGate(send, outDir) {
   // reads the rows as text, and asserts the Arabic state per fixture.
   // A panel that says the wrong thing is a fail, not a note.
   const expect = String(process.env.MIVO_AUDIO_EXPECT || "").trim().toLowerCase();
+  if (expect) {
+    // A failover right after the first frame resets the clock and the
+    // rendition list (seen: t back to 0, hls levels 0). Read the panel
+    // from a player that has been stable for a few seconds.
+    const settleUntil = Date.now() + 40000;
+    let stable = 0;
+    while (Date.now() < settleUntil) {
+      const st = await evalJs(`(() => {
+        const v = document.querySelector('#p-video');
+        const h = window.__mivoHls;
+        return { t: v ? v.currentTime : -1, ready: v ? v.readyState : -1,
+          levels: h ? (h.levels || []).length : -1,
+          tracks: h ? (h.audioTracks || []).length : -1 };
+      })()`);
+      if (st && st.ready >= 2 && st.t > 0.2 && st.levels > 0) stable += 1; else stable = 0;
+      log(`settle ${JSON.stringify(st)} stable=${stable}`);
+      if (stable >= 3) break;
+      await sleep(1000);
+    }
+  }
   let audio = null;
   if (expect) {
     audio = await readAudioPanel(send, evalJs, outDir);
@@ -454,7 +474,20 @@ async function readAudioPanel(send, evalJs, outDir) {
     if (sec) sec.open = true;
     return true;
   })()`);
-  await sleep(3000);
+  const paintUntil = Date.now() + 20000;
+  let painted = null;
+  while (Date.now() < paintUntil) {
+    await sleep(1000);
+    painted = await evalJs(`(() => {
+      const box = document.querySelector('#p-audioopts');
+      const v = document.querySelector('#p-video');
+      return { rows: box ? box.querySelectorAll('button.asopt').length : -1,
+        notes: box ? box.querySelectorAll('.src-note').length : -1,
+        t: v ? v.currentTime : -1 };
+    })()`);
+    if (painted && painted.rows > 0 && painted.t > 0.2) break;
+  }
+  log(`panel painted ${JSON.stringify(painted)}`);
   const diag = await evalJs(`(() => {
     const box = document.querySelector('#p-audioopts');
     const panel = document.querySelector('#p-aspanel');
