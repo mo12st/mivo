@@ -159,40 +159,6 @@ async function playGate(send, outDir) {
     return box;
   };
 
-  // Onboarding sits over the home page on a first run, so the title
-  // click lands behind it and the gate fails for the wrong reason.
-  // Dismiss it first, and say plainly when it cannot be dismissed.
-  const dismissOnboarding = async () => {
-    const hit = await evalJs(`(() => {
-      const want = /continue as guest|guest|skip|متابعة|تخطي|زائر/i;
-      const nodes = [...document.querySelectorAll('button,[role="button"],a,[data-a]')];
-      const el = nodes.find((n) => want.test((n.textContent||"").trim())
-        && n.getBoundingClientRect().width > 0);
-      if (!el) return null;
-      const r = el.getBoundingClientRect();
-      return { x: r.left + r.width/2, y: r.top + r.height/2,
-        text: (el.textContent||"").trim().slice(0,40) };
-    })()`);
-    if (!hit) return { dismissed: false, why: "no guest/continue control on screen" };
-    for (const type of ["mousePressed", "mouseReleased"])
-      await send("Input.dispatchMouseEvent", {
-        type, x: hit.x, y: hit.y, button: "left", clickCount: 1 });
-    await sleep(1500);
-    const gone = await evalJs(`(() => {
-      const want = /continue as guest|guest|متابعة|تخطي|زائر/i;
-      return ![...document.querySelectorAll('button,[role="button"],a,[data-a]')]
-        .some((n) => want.test((n.textContent||"").trim())
-          && n.getBoundingClientRect().width > 0);
-    })()`);
-    return { dismissed: !!gone, text: hit.text };
-  };
-
-  const onboard = await dismissOnboarding();
-  log(`onboarding ${JSON.stringify(onboard)}`);
-  if (!onboard.dismissed)
-    throw new Error(`could not dismiss onboarding: ${onboard.why || onboard.text || "control still on screen"}`);
-  await sleep(1500);
-
   // Exact facts read from main.js, not guessed:
   //  - settings live in localStorage "mivo-settings"; onboarding is
   //    suppressed when that blob carries onboarded:true (main.js:635,658).
@@ -214,6 +180,20 @@ async function playGate(send, outDir) {
   log(`settings written: onboarded=true streamUrl=${mediaUrl}`);
   await send("Page.reload", { ignoreCache: false });
   await sleep(6000);
+  // Pre-seeding the blob above should mean the welcome never renders on
+  // the second load. If it does, dismiss it by its own selector - never
+  // by a text matcher: a bare "skip" matched the "Skip to content"
+  // accessibility link and cost two runs.
+  const guestSel = '[data-a="welcome-guest"]';
+  if (await evalJs(`!!document.querySelector('${guestSel}')`)) {
+    log(`dismissing onboarding with ${guestSel}`);
+    if (!(await click(guestSel))) throw new Error(`${guestSel} had no box`);
+    await sleep(1500);
+    if (await evalJs(`!!document.querySelector('${guestSel}')`))
+      throw new Error("could not dismiss onboarding: welcome-guest still on screen");
+  } else {
+    log("no onboarding modal on the second load (settings blob suppressed it)");
+  }
 
   const watchSel = '[data-a="watch"]';
   const hasWatch = await evalJs(`!!document.querySelector('${watchSel}')`);
