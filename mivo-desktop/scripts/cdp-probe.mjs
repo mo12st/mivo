@@ -92,6 +92,21 @@ async function main() {
   log("websocket open");
   const send = client(ws);
   await send("Runtime.enable");
+  // The websocket opens while the webview is still on about:blank, so
+  // the first read of location can be the blank one. Poll until the app
+  // page is really there instead of judging on the first answer.
+  const navUntil = Date.now() + 10000;
+  let where = null;
+  while (Date.now() < navUntil) {
+    where = await send("Runtime.evaluate", {
+      expression: "location.href", returnByValue: true });
+    if (String(where.result?.value || "").includes(APP_URL)) break;
+    await sleep(300);
+  }
+  log(`location ${JSON.stringify(where?.result?.value)}`);
+  if (!String(where?.result?.value || "").includes(APP_URL))
+    throw new Error(`attached page never navigated to the app: ${where?.result?.value}`);
+
   const title = await send("Runtime.evaluate", {
     expression: "document.title", returnByValue: true });
   const dom = await send("Runtime.evaluate", {
