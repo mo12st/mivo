@@ -261,6 +261,48 @@ jobs:
           }
           exit $code
 
+      # The download claim needs its own gate: a real file through the
+      # shipped app, checked on disk. Four launches: refusal, a full
+      # download with pause and resume, an interrupted download that the
+      # app is killed in the middle of, and the recovery after restart.
+      - name: Download gate (real file, real disk)
+        shell: pwsh
+        run: |
+          $exe = Get-ChildItem "probe-exe/*.exe" | Select-Object -First 1
+          if (-not $exe) { Write-Error "no exe artifact"; exit 1 }
+          $server = Start-Process node -ArgumentList "mivo-desktop/scripts/serve-media.mjs","8731","mivo-desktop/tests/media" `
+            -PassThru -WindowStyle Hidden
+          Start-Sleep -Seconds 3
+          $env:MIVO_CDP_PORT = "9222"
+          $env:MIVO_DL_BYTES = "314572800"
+          $env:MIVO_DL_URL = "http://127.0.0.1:8731/synth/314572800.bin"
+          $failed = @()
+          function Run-Phase($name) {
+            $env:MIVO_DL_PHASE = $name
+            Write-Host "download gate phase $name"
+            $p = Start-Process $exe.FullName -PassThru
+            try {
+              node mivo-desktop/scripts/download-gate.mjs 9222 mivo-desktop/ci-shots
+              return $LASTEXITCODE
+            } finally {
+              if (-not $p.HasExited) { $p.Kill() }
+              Start-Sleep -Seconds 3
+            }
+          }
+          try {
+            if ((Run-Phase "refusal") -ne 0) { $failed += "refusal" }
+            if ((Run-Phase "run") -ne 0) { $failed += "run" }
+            if ((Run-Phase "interrupt") -ne 0) { $failed += "interrupt" }
+            if ((Run-Phase "recover") -ne 0) { $failed += "recover" }
+          } finally {
+            if (-not $server.HasExited) { $server.Kill() }
+          }
+          if ($failed.Count -gt 0) {
+            Write-Host "DOWNLOAD GATE FAILED on: $($failed -join ', ')"
+            exit 1
+          }
+          Write-Host "DOWNLOAD GATE PASSED: refusal, run, interrupt, recover"
+
       - name: Upload CDP probe artifacts
         if: always()
         uses: actions/upload-artifact@v4
@@ -273,4 +315,5 @@ jobs:
             mivo-desktop/ci-shots/play-gate.json
             mivo-desktop/ci-shots/audio-*/audio-panel.json
             mivo-desktop/ci-shots/audio-*/audio-panel.png
+            mivo-desktop/ci-shots/download-gate-*.json
           if-no-files-found: warn
