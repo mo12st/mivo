@@ -520,7 +520,7 @@ async function readAudioPanel(send, evalJs, outDir) {
       rowsRaw: box ? [...box.querySelectorAll('button.asopt')].map((b) => ({
         text: b.innerText, lang: b.dataset.alang || '', name: b.dataset.aname || '',
         atrack: b.dataset.atrack ?? null, dub: b.dataset.dub ?? null })) : [],
-      phase: ring.filter((l) => /dub-audio|audio-panel|hls-attach|dub-selected/.test(l)).slice(-12),
+      phase: ring.filter((l) => /dub-audio|audio-panel|hls-attach|dub-selected|bw-measure src=frag/.test(l)).slice(-12),
     };
   })()`);
   const first = await snapshot();
