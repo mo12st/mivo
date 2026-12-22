@@ -16775,6 +16775,10 @@ function renderVideoPlayer(item, url, opts = {}) {
       manifestLoadingMaxRetry: 0,
       levelLoadingMaxRetry: 0, fragLoadingRetryDelay: 500,
     });
+    // The devtools gate reads the stream's own audio rendition list from
+    // the live instance: the panel must describe what the stream says,
+    // and this is that declaration.
+    try { window.__mivoHls = hls; } catch { /* diagnostics only */ }
     // Re-derive the fragment timeout whenever ABR has a real level and
     // a bandwidth estimate: hls.js reads the config per fragment, so a
     // seek after a level switch uses the new value too.

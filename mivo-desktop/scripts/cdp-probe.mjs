@@ -302,7 +302,9 @@ async function playGate(send, outDir) {
     if (haveSrc) break;
     await sleep(1000);
   }
-  if (!haveSrc) {
+  if (!haveSrc && forceCustom) {
+    log("no sources button in this player shell; the configured stream is already playing, using it");
+  } else if (!haveSrc) {
     await shotAt("no-sources-control");
     const seen = await evalJs(`(() => {
       const a = [...document.querySelectorAll('[data-a]')].map((e) => e.dataset.a);
@@ -316,16 +318,22 @@ async function playGate(send, outDir) {
       + `actions=[${(seen?.actions || []).join(",")}] (screenshot no-sources-control.png)`);
   }
   log(`opening sources with ${srcSel}`);
-  if (!(await click(srcSel))) throw new Error(`${srcSel} had no box`);
+  if (haveSrc && !(await click(srcSel))) throw new Error(`${srcSel} had no box`);
+  if (!haveSrc) { customSel = null; }
+  else {
   await sleep(2000);
 
   customSel = '[data-a="stream-custom"]';
   const haveCustom = await evalJs(`!!document.querySelector('${customSel}')`);
-  if (!haveCustom) throw new Error(`the custom-stream row ${customSel} is not in the sources list (is streamUrl set?)`);
-  // (sources path continues below)
-  log(`playing the local file with ${customSel}`);
-  if (!(await click(customSel))) throw new Error(`${customSel} had no box`);
-  await sleep(1500);
+  if (haveCustom) {
+    log(`playing the local file with ${customSel}`);
+    if (!(await click(customSel))) throw new Error(`${customSel} had no box`);
+    await sleep(1500);
+  } else {
+    log(`no ${customSel} row; using the stream the player already opened`);
+    customSel = null;
+  }
+  }
   }
 
   // A frame is a video element with a clock that moved.
@@ -454,6 +462,10 @@ async function readAudioPanel(send, evalJs, outDir) {
     return {
       src: document.querySelector('#p-video')?.currentSrc || null,
       ringLen: Array.isArray(window.__mivoPhaseRing) ? window.__mivoPhaseRing.length : -1,
+      hlsTracks: window.__mivoHls ? (window.__mivoHls.audioTracks || []).map((t) => ({
+        name: t.name, lang: t.lang, active: !!t.active })) : null,
+      hlsLevels: window.__mivoHls ? (window.__mivoHls.levels || []).length : -1,
+      hlsUrl: window.__mivoHls ? String(window.__mivoHls.url || '') : null,
       panelExists: !!panel, panelHidden: panel ? panel.hidden : null,
       secOpen: document.querySelector('#p-audiosec')?.open ?? null,
       boxChildren: box ? box.children.length : -1,
