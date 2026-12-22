@@ -266,6 +266,25 @@ async function playGate(send, outDir) {
   log("player opened");
   await sleep(1500);
 
+  // A ready player has no sources control: on 1.8.177 the player reached
+  // class "pl show mode-cinematic ready" and the DOM carried pclose,
+  // cc, dubsearch and no psources at all. So look for a frame first and
+  // only fall back to the sources path when nothing is playing.
+  const frameNow = async () => evalJs(`(() => {
+    const v = document.querySelector('#p-video');
+    if (!v) return null;
+    return { ready: v.readyState, t: v.currentTime, w: v.videoWidth, paused: v.paused };
+  })()`);
+  const earlyUntil = Date.now() + 20000;
+  let early = null;
+  while (Date.now() < earlyUntil) {
+    early = await frameNow();
+    if (early && early.ready >= 2 && early.t > 0.2) break;
+    await sleep(1000);
+  }
+  if (early && early.ready >= 2 && early.t > 0.2) {
+    log(`frame already playing before the sources step: ${JSON.stringify(early)}`);
+  } else {
   const srcSel = '[data-a="psources"]';
   const until2 = Date.now() + 30000;
   let haveSrc = false;
@@ -294,9 +313,11 @@ async function playGate(send, outDir) {
   const customSel = '[data-a="stream-custom"]';
   const haveCustom = await evalJs(`!!document.querySelector('${customSel}')`);
   if (!haveCustom) throw new Error(`the custom-stream row ${customSel} is not in the sources list (is streamUrl set?)`);
+  // (sources path continues below)
   log(`playing the local file with ${customSel}`);
   if (!(await click(customSel))) throw new Error(`${customSel} had no box`);
   await sleep(1500);
+  }
 
   // A frame is a video element with a clock that moved.
   const until = Date.now() + 45000;
