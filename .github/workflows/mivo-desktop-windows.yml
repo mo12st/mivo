@@ -192,9 +192,12 @@ jobs:
         run: |
           $exe = Get-ChildItem "probe-exe/*.exe" | Select-Object -First 1
           if (-not $exe) { Write-Error "no exe artifact"; exit 1 }
-          $server = Start-Process python -ArgumentList "-m","http.server","8731","--bind","127.0.0.1" `
-            -WorkingDirectory "mivo-desktop/tests/media" -PassThru -WindowStyle Hidden
-          Start-Sleep -Seconds 2
+          # CORS matters: hls.js fetches playlists with XHR from
+          # http://tauri.localhost, and python's http.server sends no
+          # Access-Control-Allow-Origin, so every HLS fixture was blocked.
+          $server = Start-Process node -ArgumentList "mivo-desktop/scripts/serve-media.mjs","8731","mivo-desktop/tests/media" `
+            -PassThru -WindowStyle Hidden
+          Start-Sleep -Seconds 3
           $failed = @()
           try {
             $cases = @(
@@ -234,9 +237,9 @@ jobs:
           if (-not $exe) { Write-Error "no exe artifact"; exit 1 }
           $media = "mivo-desktop/tests/media/odyssey-pilot.mkv"
           if (-not (Test-Path $media)) { Write-Error "test media missing"; exit 1 }
-          $server = Start-Process python -ArgumentList "-m","http.server","8731","--bind","127.0.0.1" `
-            -WorkingDirectory "mivo-desktop/tests/media" -PassThru -WindowStyle Hidden
-          Start-Sleep -Seconds 2
+          $server = Start-Process node -ArgumentList "mivo-desktop/scripts/serve-media.mjs","8731","mivo-desktop/tests/media" `
+            -PassThru -WindowStyle Hidden
+          Start-Sleep -Seconds 3
           try {
             $env:MIVO_TEST_MEDIA_URL = "http://127.0.0.1:8731/odyssey-pilot.mkv"
             Write-Host "local media $env:MIVO_TEST_MEDIA_URL"
