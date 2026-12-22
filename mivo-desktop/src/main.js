@@ -69,6 +69,7 @@ const bootTimeout = (promise, ms, label) => Promise.race([promise,
 // phaseLog now also keeps its own short ring, and Copy prints both
 // merged by time, de-duplicated.
 const mivoPhaseRing = [];
+window.__mivoPhaseRing = mivoPhaseRing;
 const appLog = (level, msg, fields) => { try { invoke?.("app_log", { level, message: ORCH?.formatLogLine ? ORCH.formatLogLine(msg, fields) : String(msg || "empty-event") }); } catch { /* best-effort */ } };
 const phaseLog = (msg, fields) => {
   try {
@@ -15909,7 +15910,7 @@ function renderVideoPlayer(item, url, opts = {}) {
       <h4>${t("audioSubs")}</h4>
       <details class="as-sec" id="p-qsec" open><summary><span>${t("quality")}</span><b id="p-q-cur"></b><span class="as-chev">${ic("chevD")}</span></summary>
       <div class="asopts" id="p-qopts"></div></details>
-      <details class="as-sec" id="p-audiosec"><summary><span>${t("audio")}</span><b id="p-audio-cur"></b><span class="as-chev">${ic("chevD")}</span></summary>
+      <details class="as-sec" id="p-audiosec" open><summary><span>${t("audio")}</span><b id="p-audio-cur"></b><span class="as-chev">${ic("chevD")}</span></summary>
       <div class="asopts" id="p-audioopts"></div>
       <div class="as8d">
         <button class="asopt ${settings.audio8d ? "on" : ""}" id="p-8d-toggle" role="switch"

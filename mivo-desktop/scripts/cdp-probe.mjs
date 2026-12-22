@@ -381,6 +381,7 @@ async function playGate(send, outDir) {
       expect, audio, arabicRows: ar, arabicNames: names,
       noDub, noAr, moved, problems, at: new Date().toISOString() }, null, 2));
     log(`AUDIO PANEL (${expect}) text=${JSON.stringify(audio.text)}`);
+    log(`AUDIO DIAG ${JSON.stringify(audio.diag)}`);
     log(`AUDIO PANEL arabic=${JSON.stringify(names)} noDub=${noDub} noArabic=${noAr} moved=${moved}`);
     if (problems.length)
       throw new Error(`audio panel wrong on ${expect}: ${problems.join("; ")}`);
@@ -432,9 +433,27 @@ async function readAudioPanel(send, evalJs, outDir) {
     const b = document.querySelector('#p-audiosubs');
     if (!b) return false;
     b.click();
+    // he reads the audio section, so the gate opens it the same way
+    const sec = document.querySelector('#p-audiosec');
+    if (sec) sec.open = true;
     return true;
   })()`);
-  await sleep(1500);
+  await sleep(3000);
+  const diag = await evalJs(`(() => {
+    const box = document.querySelector('#p-audioopts');
+    const panel = document.querySelector('#p-aspanel');
+    const ring = Array.isArray(window.__mivoPhaseRing) ? window.__mivoPhaseRing : [];
+    return {
+      panelExists: !!panel, panelHidden: panel ? panel.hidden : null,
+      secOpen: document.querySelector('#p-audiosec')?.open ?? null,
+      boxChildren: box ? box.children.length : -1,
+      boxHtml: box ? box.innerHTML.length : -1,
+      rowsRaw: box ? [...box.querySelectorAll('button.asopt')].map((b) => ({
+        text: b.innerText, lang: b.dataset.alang || '', name: b.dataset.aname || '',
+        atrack: b.dataset.atrack ?? null, dub: b.dataset.dub ?? null })) : [],
+      phase: ring.filter((l) => /dub-audio|audio-panel|hls-attach|dub-selected/.test(l)).slice(-12),
+    };
+  })()`);
   const first = await snapshot();
   // Prove a rendition is really selectable: click the first Arabic row
   // through the app's own handler, then read whether it took.
@@ -455,7 +474,7 @@ async function readAudioPanel(send, evalJs, outDir) {
   if (shot?.data) writeFileSync(`${outDir}/audio-panel.png`, Buffer.from(shot.data, 'base64'));
   const notes = [...first.notes, ...second.notes];
   return {
-    opened, clicked, clickedOn,
+    opened, clicked, clickedOn, diag,
     first: { t: first.t, rows: first.rows, notes: first.notes, text: first.text },
     second: { t: second.t, rows: second.rows, notes: second.notes, text: second.text },
     rows: second.rows.length ? second.rows : first.rows,
