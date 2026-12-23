@@ -2694,7 +2694,41 @@ local function draw_buffering(M)
     return out
 end
 
+-- Spec 6: a panel or card on the leading side pushes the subtitle block away,
+-- 600 window px. sub-ass-style-overrides margins are in the subtitle script's
+-- own units, not window pixels, so the app sends the pair that converts them:
+-- `caption-space {"script_w":N,"video_w":M}`. Absence is not zero: an embedded
+-- track, a URL track and an SRT send nothing at all, and the inset stays off
+-- for them rather than guessing a PlayRes.
+local CAPTION_INSET = 600
+
+local function caption_inset_want()
+    local sp = state.caption_space
+    if not state.panel or type(sp) ~= "table" then
+        return ""
+    end
+    local sw, vw = tonumber(sp.script_w), tonumber(sp.video_w)
+    if not sw or not vw or sw <= 0 or vw <= 0 then
+        return ""
+    end
+    local units = round(CAPTION_INSET * sw / vw)
+    if state.rtl then
+        return "MarginL=" .. units .. ",Alignment=3"
+    end
+    return "MarginR=" .. units
+end
+
+local function sync_caption_inset()
+    local want = caption_inset_want()
+    if state.caption_inset == want then
+        return
+    end
+    state.caption_inset = want
+    mp.set_property("sub-ass-style-overrides", want)
+end
+
 local function render()
+    sync_caption_inset()
     if state.fw <= 0 or state.fh <= 0 then
         return
     end
@@ -2966,6 +3000,9 @@ end)
 mp.observe_property("sid", "native", function(_, v)
     state.subs = (v ~= nil and v ~= false and v ~= "no")
     state.sid = (type(v) == "number") and v or nil
+    -- A new track's script has its own resolution, and it may have none: the
+    -- old number must not outlive the track it described.
+    state.caption_space = nil
     state.sub_lang = nil
     if state.sid then
         for _, tr in ipairs(state.tracks.sub or {}) do
@@ -3188,6 +3225,23 @@ mp.register_script_message("episodes", function(json)
 end)
 
 -- The app's UI language decides the panel's side (panels spec, section 8).
+-- The app owns the subtitle script's resolution (mpv_window.rs sends this when
+-- a track is selected and on every change). A track with no number sends
+-- nothing, and an open panel must lose its inset then, so this both stores and
+-- re-syncs.
+mp.register_script_message("caption-space", function(arg)
+    local v = decode(arg)
+    if type(v) == "table" and tonumber(v.script_w) and tonumber(v.video_w) then
+        state.caption_space = { script_w = tonumber(v.script_w), video_w = tonumber(v.video_w) }
+    else
+        state.caption_space = nil
+    end
+    sync_caption_inset()
+    if state.panel then
+        render()
+    end
+end)
+
 mp.register_script_message("lang", function(code)
     state.rtl = (tostring(code):lower():sub(1, 2) == "ar")
     request_render()

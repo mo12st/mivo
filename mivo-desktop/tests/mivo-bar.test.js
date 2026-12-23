@@ -610,3 +610,23 @@ test("the rail fills from the right in Arabic, and the pointer agrees with it", 
   // A click near the right edge is the start of the file in Arabic, not the end.
   assert.match(bar, /if state\.rtl then\n\s*p = 1 - p\n\s*end/);
 });
+
+test("the caption inset uses the app's script resolution, and stays off without one", () => {
+  // sub-ass-style-overrides margins are in the script's units, so 600 window px
+  // is only 600 there when the script is authored at the window's width. The
+  // app sends the pair; the bar converts.
+  assert.match(bar, /local CAPTION_INSET = 600/);
+  assert.match(bar, /local units = round\(CAPTION_INSET \* sw \/ vw\)/);
+  assert.match(bar, /mp\.register_script_message\("caption-space"/);
+  // Absence is not zero: no message, an empty payload or a zero width leaves
+  // the inset off rather than guessing a PlayRes.
+  assert.match(bar, /if not sw or not vw or sw <= 0 or vw <= 0 then\n\s*return ""/);
+  assert.match(bar, /state\.caption_space = nil/);
+  // A late message applies with a panel already open, and a track change drops
+  // the old number so an active inset cannot outlive the track it described.
+  const handler = bar.slice(bar.indexOf('mp.register_script_message("caption-space"'), bar.indexOf('mp.register_script_message("lang"'));
+  assert.match(handler, /sync_caption_inset\(\)/);
+  assert.match(handler, /if state\.panel then\n\s*render\(\)/);
+  const sid = bar.slice(bar.indexOf('mp.observe_property("sid"'), bar.indexOf('mp.observe_property("sid"') + 600);
+  assert.match(sid, /state\.caption_space = nil/);
+});
