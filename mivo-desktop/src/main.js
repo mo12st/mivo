@@ -3116,12 +3116,15 @@ const bannerArt = (i) => {
 // line. It is a sibling of .dback-in, not a child: the parallax wrapper
 // carries a transform, and a mask under a transformed ancestor is at the
 // compositor's mercy. No filter, no backdrop-filter, no extra picture.
-const softFootHtml = (i) => {
-  const cands = artCandidates(i, true);
-  const small = cands.find((u) => /\/background\/small\//.test(u));
-  const big = cands.find((u) => /\/background\/(medium|large)\//.test(u));
-  if (!small || !big || small === big) return "";
-  return `<div class="dback-soft" aria-hidden="true" style="background-image:url('${esc(small)}')"></div>`;
+const softFootHtml = () => {
+  // The foot used to paint the provider's SMALL backdrop under the medium
+  // one, on the assumption that the two are the same picture at two sizes.
+  // For some titles they are not: on Blue Box the small file is a different
+  // scene, so the mask's first stop drew a hard line across the hero where
+  // one picture became another. A soft copy that is a different picture is
+  // worse than no soft copy, so the foot is carried by the banner's own
+  // gradient now.
+  return "";
 };
 function startBannerBig(fromEl) {
   if (liteMode()) return; // no backdrop repaint in lite
@@ -7457,15 +7460,22 @@ function vSeasonPage() {
   // v1.8.28: no own backdrop but an OWN poster -> deliberate
   // soft hero from that poster instead of no banner at all.
   // The parent's poster/backdrop are never borrowed here.
-  const banner = seasonItem.backdrop_url
-    ? `<div class="season-banner"><div class="dback-in">${bannerArt({ ...seasonItem, poster_url: null, logo_url: null, _derivedPage: true })}</div></div>`
+  // A season's OWN backdrop only. The episode still that seasonPageArt
+  // offers as a backdrop is not the season's picture either: it 404s for
+  // this one, so the banner painted a full screen of gradient with the
+  // season name in dark grey on it. With no own backdrop the page opens on
+  // the season block, which is a page, rather than on a screen of nothing.
+  const ownBackdrop = meta?.backdrop || null;
+  const banner = ownBackdrop
+    ? `<div class="season-banner"><div class="dback-in">${bannerArt({ ...seasonItem, backdrop_url: ownBackdrop, poster_url: null, logo_url: null, _derivedPage: true })}</div></div>`
     : own.posterOwn
       ? `<div class="season-banner"><div class="dback-in">${bannerArt({ title: seasonItem.title, year: seasonItem.year, poster_url: own.poster, poster_alt_url: null, backdrop_url: null, logo_url: null, _derivedPage: true })}</div></div>`
       : "";
   return `<div class="vin season-page">${banner}
     <div class="season-hero"><div class="dside season-side"><div class="season-poster">${own.posterOwn
       ? art(seasonItem, false, true)
-      : `<div class="art"><div class="art-ph ep-ph" aria-hidden="true"><span class="ep-ph-ic">${ic("film")}</span></div></div>`}</div></div>
+      : (() => { const [p1, p2] = phGrad(item.title);
+          return `<div class="art"><div class="art-ph" style="--ph1:${p1};--ph2:${p2}" aria-hidden="true"><b dir="auto">${esc(item.title)}</b><small>${esc(t("season")(season))}</small></div></div>`; })()}</div></div>
       <div class="season-info">
         <div class="tagrow"><span>${esc(t("derivedSeason"))}</span></div>
         <h1>${esc(partName || `${item.title} · ${t("season")(season)}`)}</h1>

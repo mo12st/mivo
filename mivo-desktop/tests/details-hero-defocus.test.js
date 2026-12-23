@@ -30,6 +30,16 @@ test("the defocus layer is one named selector and it uses no filter", () => {
   assert.equal((css.match(/\.dback-soft\{/g) || []).length, 1);
 });
 
-test("the soft copy comes from the small backdrop, not a new request", () => {
-  assert.match(main, /const softFootHtml = \(i\) => \{[\s\S]{0,400}?background\\\/small\\\//);
+// Rewritten deliberately (2026-12-24). This guard used to require the foot
+// to be painted from the provider's 480px backdrop, on the assumption that
+// the small and medium files are the same picture at two sizes. For some
+// titles they are not: on Blue Box the small file is a different scene, so
+// the mask's first stop drew a hard line across the hero at y=458 where one
+// picture became another. The rule now is that the banner paints exactly one
+// picture, and the foot is carried by the banner's own gradient.
+test("the banner paints one picture: no second backdrop under the foot", () => {
+  assert.match(main, /const softFootHtml = \(\) => \{/,
+    "the soft foot paints nothing, so it takes no item");
+  assert.ok(!/softFootHtml = [\s\S]{0,900}?background-image/.test(main),
+    "no second picture is painted inside the banner");
 });
