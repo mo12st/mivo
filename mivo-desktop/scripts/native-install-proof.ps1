@@ -45,21 +45,44 @@ $installerProcess = Start-Process -FilePath $installer -ArgumentList "/S" -PassT
 Log "installer exit=$($installerProcess.ExitCode)"
 if ($installerProcess.ExitCode -ne 0) { throw "the installer exited $($installerProcess.ExitCode)" }
 
-# The NSIS bundle installs per-user. Look where it goes instead of assuming.
-$roots = @(
+# The NSIS bundle installs per-user. Look where it goes instead of assuming,
+# and keep looking for a while: a silent install can hand back before the
+# files are all on disk. The app's binary is mivo-desktop.exe (the Cargo
+# package name), not the product name, so the search is by prefix.
+$rootCandidates = @(
   (Join-Path $env:LOCALAPPDATA "Mivo"),
   (Join-Path $env:LOCALAPPDATA "Programs\Mivo"),
   (Join-Path $env:ProgramFiles "Mivo"),
   (Join-Path ${env:ProgramFiles(x86)} "Mivo")
-) | Where-Object { $_ -and (Test-Path $_) }
+) | Where-Object { $_ }
+
+function Find-InstalledExe {
+  foreach ($root in $rootCandidates) {
+    if (-not (Test-Path $root)) { continue }
+    $found = Get-ChildItem -Path $root -Filter "mivo*.exe" -Recurse -ErrorAction SilentlyContinue |
+      Where-Object { $_.Name -notmatch 'uninstall|setup' } |
+      Select-Object -First 1
+    if ($found) { return $found }
+  }
+  return $null
+}
 
 $exe = $null
-foreach ($root in $roots) {
-  $found = Get-ChildItem -Path $root -Filter "Mivo.exe" -Recurse -ErrorAction SilentlyContinue |
-    Select-Object -First 1
-  if ($found) { $exe = $found; break }
+$until = (Get-Date).AddSeconds(120)
+while ((Get-Date) -lt $until) {
+  $exe = Find-InstalledExe
+  if ($exe) { break }
+  Start-Sleep -Seconds 3
 }
-if (-not $exe) { throw "no Mivo.exe under: $($roots -join ' | ')" }
+if (-not $exe) {
+  foreach ($root in $rootCandidates) {
+    if (-not (Test-Path $root)) { Log "no such directory: $root"; continue }
+    $listing = Get-ChildItem -Path $root -Recurse -ErrorAction SilentlyContinue |
+      Select-Object -First 40 | ForEach-Object { $_.FullName }
+    Log "under $root : $($listing -join ', ')"
+  }
+  throw "no mivo*.exe appeared under: $($rootCandidates -join ' | ')"
+}
 $installDir = Split-Path -Parent $exe.FullName
 Log "installed exe=$($exe.FullName) bytes=$($exe.Length)"
 
