@@ -521,6 +521,15 @@ fn dir_size(dir: &Path) -> u64 {
     total
 }
 
+const WINDOWS_DEVICE_NAMES: [&str; 22] = [
+    "CON", "PRN", "AUX", "NUL",
+    "COM1", "COM2", "COM3", "COM4", "COM5", "COM6", "COM7", "COM8", "COM9",
+    "LPT1", "LPT2", "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8", "LPT9",
+];
+
+/// A folder name Windows can actually create. Device names are reserved with
+/// or without an extension, and a trailing dot or space is dropped by Win32,
+/// so "NUL" would silently become a device handle instead of a directory.
 fn sanitize(name: &str) -> String {
     let cleaned: String = name
         .chars()
@@ -535,10 +544,11 @@ fn sanitize(name: &str) -> String {
     let cleaned = cleaned.split_whitespace().collect::<Vec<_>>().join(" ");
     let truncated: String = cleaned.chars().take(60).collect();
     let trimmed = truncated.trim().trim_end_matches('.').trim().to_string();
-    if trimmed.is_empty() {
-        "Download".to_string()
+    let stem = if trimmed.is_empty() { "Download".to_string() } else { trimmed };
+    if WINDOWS_DEVICE_NAMES.contains(&stem.to_uppercase().as_str()) {
+        format!("{stem} file")
     } else {
-        trimmed
+        stem
     }
 }
 
@@ -2418,6 +2428,22 @@ fn completion_shortfall(declared: Option<u64>, actual: u64) -> Option<u64> {
 #[cfg(test)]
 mod lifecycle_tests {
     use super::*;
+
+    #[test]
+    fn windows_device_names_are_not_used_as_folder_names() {
+        for name in ["CON", "con", "NUL", "COM1", "lpt9", "AUX"] {
+            let got = sanitize(name);
+            assert!(!WINDOWS_DEVICE_NAMES.contains(&got.to_uppercase().as_str()),
+                "{name} sanitized to a reserved device name: {got}");
+        }
+        assert_eq!(sanitize("NUL"), "NUL file");
+        // Ordinary names are untouched.
+        assert_eq!(sanitize("Blue Box S02"), "Blue Box S02");
+        // The existing rules still hold.
+        assert_eq!(sanitize("  ...  "), "Download");
+        assert_eq!(sanitize("a/b\\c:d"), "a b c d");
+        assert_eq!(sanitize(&"x".repeat(200)).len(), 60);
+    }
 
     #[test]
     fn a_short_file_is_not_complete() {
