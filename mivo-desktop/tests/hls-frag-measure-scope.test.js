@@ -44,6 +44,9 @@ function run(overrides = {}) {
     startSeed: 2000000,
     BW_MIN_SAMPLE_BYTES: 100000,
     logEvent: (line) => logs.push(String(line)),
+    // The accepted sample is also written to the phase ring (the
+    // Windows probe exports it), so the region needs that sink too.
+    phaseLog: (line) => logs.push(String(line)),
     retuneHlsTimeouts: () => {},
     rememberBandwidth: (...args) => samples.push(args),
     Math, Number, console,
