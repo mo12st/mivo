@@ -181,8 +181,11 @@
     };
     (hlsTracks || []).forEach((tr, i) => {
       const lang = normalizeLangCode(tr?.lang) || "und";
+      // Forced is a property of the track, not a separate list: the
+      // stream marks it, the row says so (his 2026-12-24 rule).
+      const forced = !!(tr?.forced || /forced/i.test(String(tr?.name || "")));
       push({ key: `hls:${i}`, lang, origin: "hls", hlsIndex: i,
-        label: tr?.name || tr?.lang || "" });
+        forced, label: tr?.name || tr?.lang || "" });
     });
     for (const tr of streamTracks || []) {
       if (!tr || typeof tr !== "object") continue;
@@ -191,6 +194,7 @@
       const lang = normalizeLangCode(tr.lang || tr.language
         || tr.srclang) || "und";
       push({ key: `stream:${lang}:${url}`, lang, origin: "stream",
+        forced: !!tr.forced || /forced/i.test(String(tr.label || tr.name || "")),
         url, label: tr.label || tr.name || tr.release || "" });
     }
     for (const [rawLang, hits] of Object.entries(hitsByLang || {})) {
@@ -244,6 +248,59 @@
   }
   // Group options by language for the panel: every track stays
   // listed under its language, counts are real.
+  // Every audio track the stream carries, as rows (his 2026-12-24 rule:
+  // every dub, not a curated few). Three sources, all of them kept:
+  // the HLS manifest's own renditions, the file's track languages, and
+  // the server dubs the hunt found. An Arabic track is named by its
+  // form where the stream says which (ar-EG = Egyptian, ar-SA/ar-001 =
+  // Fusha, plain ar claims nothing), and a dub that comes from a site
+  // is named by that site so a SpaceToon dub and an akwam dub are not
+  // both just "Arabic".
+  const AR_EGYPTIAN = /^ar-(eg|egp)$/;
+  const AR_FUSHA = /^ar-(sa|001|xa|arb|eg-|jo|ae|kw|qa|bh|om|ye|iq|sy|lb|ps|ma|dz|tn|ly|sd)$/;
+  function audioRows({ hlsTracks = [], audioLangs = [], candidates = [],
+      dubKindOf = null } = {}) {
+    const rows = [], seen = new Set();
+    const add = (row) => {
+      if (!row || seen.has(row.key)) return;
+      seen.add(row.key);
+      rows.push(row);
+    };
+    (hlsTracks || []).forEach((tr, i) => {
+      const tag = String(tr?.lang || "").toLowerCase();
+      const lang = normalizeLangCode(tag) || "und";
+      add({ key: `hls:${i}`, origin: "hls", index: i, lang,
+        form: arabicForm(tag), name: String(tr?.name || "") });
+    });
+    // The file's own track tags repeat what the manifest already named.
+    // One row per track, not two: a language+form the manifest declared
+    // is already listed and is the row that can be selected.
+    const declared = new Set(rows.filter((r) => r.origin === "hls")
+      .map((r) => `${r.lang}|${r.form}`));
+    for (const raw of audioLangs || []) {
+      const tag = String(raw || "").toLowerCase();
+      const lang = normalizeLangCode(tag) || "und";
+      const form = arabicForm(tag);
+      if (declared.has(`${lang}|${form}`)) continue;
+      declared.add(`${lang}|${form}`);
+      add({ key: `file:${tag}`, origin: "file", lang, form, name: "" });
+    }
+    for (const c of candidates || []) {
+      if (!c || c.failureCategory) continue;
+      const kind = dubKindOf ? dubKindOf(c) : "";
+      if (!kind || kind === "original") continue;
+      const site = String(c.label || c.source || c.name || "").trim();
+      add({ key: `dub:${kind}:${site}`, origin: "server", lang: kind,
+        form: arabicForm(String(c.audioLang || "")), site, name: site });
+    }
+    return rows;
+  }
+  function arabicForm(tag) {
+    const t = String(tag || "").toLowerCase().replace(/_/g, "-");
+    if (AR_EGYPTIAN.test(t)) return "eg";
+    if (AR_FUSHA.test(t)) return "fusha";
+    return "";
+  }
   function subtitleGroups(options) {
     const groups = [], byLang = new Map();
     for (const o of options || []) {
@@ -253,8 +310,15 @@
       }
       byLang.get(o.lang).options.push(o);
     }
-    return groups;
+    // Arabic first (his rule), then the rest in discovery order. Inside a
+    // language the non-forced tracks lead: a forced track is a fragment
+    // for signs, not the dialogue.
+    for (const g of groups)
+      g.options.sort((a, b) => (a.forced ? 1 : 0) - (b.forced ? 1 : 0));
+    return groups.sort((a, b) => (isArabicLang(a.lang) ? 0 : 1)
+      - (isArabicLang(b.lang) ? 0 : 1));
   }
+  const isArabicLang = (l) => /^ar\b|^ar-/.test(String(l || ""));
 
   // ---- rules 1+6: clean dubbing, late clean upgrade ----
   // Dub kinds that actually exist on clean-enough streams. A
@@ -353,6 +417,7 @@
   return { FIRST_FRAME_CEILING_MS, probeBudgetMs, firstFrameVerdict,
     loadingPlan, backdropFor, watchPinRect, pinChanged,
     normalizeLangCode, orderedSubHits, mergeSubHits, subtitleOptions,
+    audioRows, arabicForm, isArabicLang,
     subtitleGroups, dubOptions, pickDubCandidate,
     cleanUpgradeTarget, applySubtitleSelection };
 });

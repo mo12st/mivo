@@ -96,9 +96,14 @@ test("loading tries the exact track he picked first, never bestSubHit", () => {
     "a language must not collapse to one file again");
 });
 
-test("the fold is complete: it offers the rest behind a count", () => {
-  assert.ok(main.includes('t("subMore")(g.options.length - shown.length)'));
-  assert.ok(main.includes("subShowAll.add(b.dataset.submore)"));
+test("every track is listed: no fold, no slice, groups open", () => {
+  // His 2026-12-24 rule replaced the earlier fold: "a long list is the
+  // point; a short list that hides what exists is the bug he reported".
+  // The panel now renders every option of every language, open.
+  assert.ok(!main.includes("g.options.slice(0, 3)"),
+    "the panel must not slice a language's tracks");
+  assert.ok(main.includes("const shown = g.options;"));
+  assert.ok(main.includes('class="as-subgroup" open>'));
 });
 
 test("the same language with a different file reloads instead of reusing", () => {
