@@ -8,21 +8,22 @@
 .wmark-box {
   display: flex;
   align-items: center;
-  min-height: 128px;
+  min-height: 92px;   /* the design slot; assets are stored at 256 tall */
   max-width: 384px;
 }
 .wmark {
   display: block;
-  max-height: 128px;
+  max-height: 92px;
   max-width: 384px;
   width: auto;
   height: auto;
 }
-/* A wordmark whose mean luminance is under 70 disappears on #101012.
-   The ingest stores that number; this is what the page does with it: a
-   hairline white halo that lifts the mark off the ground without
-   recolouring it. */
-.wmark[data-dark="1"] {
+/* A wordmark that either sits under 70 mean luminance or carries under
+   3:1 contrast against #101012 disappears on this ground. The ingest
+   stores both numbers and flags the ones that need lifting; this is what
+   the page does with the flag: a hairline white halo that lifts the mark
+   off the ground without recolouring it. */
+.wmark[data-lift="1"] {
   filter: drop-shadow(0 0 1px rgba(255, 255, 255, .65))
           drop-shadow(0 0 2px rgba(255, 255, 255, .35));
 }

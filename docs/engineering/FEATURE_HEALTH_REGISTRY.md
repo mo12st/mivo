@@ -25,12 +25,13 @@ v1.8.109; 1251 tests green at v1.8.128) + Rust `cargo test`, both gated by `preb
   `mivo-desktop/scripts/logo-preview.mjs`
 - Dependencies: metahub (`images.metahub.space`), keyed on the IMDb id,
   no key; no runtime network call.
-- Expected: one trimmed PNG per work (height 128, width <= 384, alpha
-  kept) with width, height, aspect and mean opaque luminance in the
-  index; dark marks marked so the page can lift them; a work with no
-  wordmark renders its title in the same box.
-- Coverage: 139 of 140 works ingested 2026-12-23; 17 of 139 dark; the
-  only miss is tt46984178.
+- Expected: one trimmed PNG per work (height 256, width <= 768, alpha
+  kept) with width, height, aspect, mean opaque luminance, dominant
+  colour and contrast against the ground in the index; marks that would
+  vanish (dark by luminance or under 3:1 contrast) flagged for lifting; a
+  work with no wordmark renders its title in the same box.
+- Coverage: 139 of 140 works ingested 2026-12-23, 15.5 MB total; 30 of
+  139 need lifting; the only miss is tt46984178.
 - Tests: `mivo-desktop/tests/logo-art.test.js` (6).
 - Status: pipeline Verified (ingest, index, resolver, rendered preview
   inspected). Painting on the details page UNKNOWN and deliberately not

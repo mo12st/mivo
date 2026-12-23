@@ -29,6 +29,7 @@ const cases = [
   ["tt0245429", "very wide (9.45)"],
   ["tt0050083", "dark and near square"],
   ["tt0877057", "dark (luminance 17)"],
+  ["tt18224594", "dark orange: luminance 88, contrast 1.55"],
   ["tt46984178", "no wordmark at all"],
   ["tt0000000", "no wordmark, long title (hypothetical work)",
     "The Lord of the Rings: The Return of the King"],
@@ -45,7 +46,8 @@ const rows = cases.map(([id, note, titleOverride]) => {
   const inner = L.wordmarkMarkup(item, asset)
     .replace(/src="assets\/logos\//g, `src="file://${root}/assets/logos/`);
   const state = asset
-    ? `${asset.w}x${asset.h} · lum ${asset.luminance}${L.wordmarkDark(asset) ? " · lifted" : ""}`
+    ? `${asset.w}x${asset.h} · lum ${asset.luminance} · contrast ${asset.contrast}:1`
+      + `${L.wordmarkLift(asset) ? " · lifted" : ""}`
     : `no asset (${index.rejected?.[id] || "not ingested"}) · typeset`;
   return `<figure>
     <div class="wmark-box">${inner}</div>

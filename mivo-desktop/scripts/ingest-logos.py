@@ -43,15 +43,68 @@ from PIL import Image
 
 UA = "MivoDesktop/1.8 (https://github.com/mo12st/mivo)"
 HOST = "https://images.metahub.space/logo/small/{}/img"
-HEIGHT = 128        # every asset is normalised to this height...
-MAX_WIDTH = 384     # ...unless that would make it wider than this
-DARK_BELOW = 70     # mean opaque luminance under this vanishes on #101012
+HEIGHT = 256        # every asset is normalised to this height: the design
+                    # slot is 92 CSS px, which is 184 device px on a 2x
+                    # display, so 128 was already soft and 256 is the
+                    # honest number.
+MAX_WIDTH = 768     # ...unless that would make it wider than this
+DARK_BELOW = 70     # mean opaque luminance under this vanishes on the ground
+CONTRAST_BELOW = 3.0  # WCAG contrast of the mark's dominant colour against
+                      # the page ground; under 3:1 it reads as a smudge.
+GROUND = (0x10, 0x10, 0x12)  # --bg
 
 
 def fetch(url, timeout=25):
     req = urllib.request.Request(url, headers={"User-Agent": UA})
     with urllib.request.urlopen(req, timeout=timeout) as r:
         return r.status, r.read()
+
+
+def _linear(channel):
+    c = channel / 255.0
+    return c / 12.92 if c <= 0.03928 else ((c + 0.055) / 1.055) ** 2.4
+
+
+def relative_luminance(rgb):
+    r, g, b = rgb
+    return 0.2126 * _linear(r) + 0.7152 * _linear(g) + 0.0722 * _linear(b)
+
+
+def contrast_ratio(a, b):
+    la, lb = relative_luminance(a), relative_luminance(b)
+    hi, lo = max(la, lb), min(la, lb)
+    return (hi + 0.05) / (lo + 0.05)
+
+
+def dominant_colour(im):
+    """The colour a viewer reads the mark as.
+
+    Mean luminance alone is the wrong measurement: a black mark and a dark
+    orange one can carry the same number and only one of them disappears.
+    So the mark's own colour is found by bucketing the opaque pixels
+    coarsely and taking the biggest bucket's mean, then its WCAG contrast
+    against the page ground decides whether the page has to lift it.
+    """
+    buckets = {}
+    px = im.convert("RGBA")
+    pixels = (px.get_flattened_data() if hasattr(px, "get_flattened_data")
+              else px.getdata())
+    for r, g, b, a in pixels:
+        if a <= 200:
+            continue
+        k = (r >> 4, g >> 4, b >> 4)
+        acc = buckets.get(k)
+        if acc is None:
+            buckets[k] = [1, r, g, b]
+        else:
+            acc[0] += 1
+            acc[1] += r
+            acc[2] += g
+            acc[3] += b
+    if not buckets:
+        return None
+    n, r, g, b = max(buckets.values(), key=lambda v: v[0])
+    return (round(r / n), round(g / n), round(b / n))
 
 
 def luminance(im):
@@ -95,8 +148,10 @@ def ingest_one(tt, out_dir):
     if size != (w, h):
         im = im.resize(size, Image.LANCZOS)
     lum = luminance(im)
-    if lum is None:
+    dom = dominant_colour(im)
+    if lum is None or dom is None:
         return None, "empty-alpha"
+    contrast = contrast_ratio(dom, GROUND)
     path = os.path.join(out_dir, f"{tt}.png")
     im.save(path, "PNG", optimize=True)
     return {
@@ -106,6 +161,10 @@ def ingest_one(tt, out_dir):
         "aspect": round(im.size[0] / float(im.size[1]), 3),
         "luminance": round(lum),
         "dark": lum < DARK_BELOW,
+        "dominant": "#%02x%02x%02x" % dom,
+        "contrast": round(contrast, 2),
+        "low_contrast": contrast < CONTRAST_BELOW,
+        "lift": (lum < DARK_BELOW) or (contrast < CONTRAST_BELOW),
         "bytes": os.path.getsize(path),
         "source": url,
         "fetched_at": datetime.now(timezone.utc).strftime("%Y-%m-%d"),
@@ -125,6 +184,7 @@ def main():
     os.makedirs(args.out, exist_ok=True)
     index_path = os.path.join(args.out, "index.json")
     index = {"height": HEIGHT, "max_width": MAX_WIDTH, "dark_below": DARK_BELOW,
+             "contrast_below": CONTRAST_BELOW, "ground": "#%02x%02x%02x" % GROUND,
              "entries": {}, "rejected": {}}
     if os.path.exists(index_path):
         try:
@@ -133,6 +193,14 @@ def main():
             index.setdefault("rejected", {})
         except Exception:
             pass
+
+    # The contract lives at the top of the file, not in whatever an older
+    # index happened to record.
+    index["height"] = HEIGHT
+    index["max_width"] = MAX_WIDTH
+    index["dark_below"] = DARK_BELOW
+    index["contrast_below"] = CONTRAST_BELOW
+    index["ground"] = "#%02x%02x%02x" % GROUND
 
     todo = works[: args.limit] if args.limit else works
     added = skipped = 0
@@ -163,7 +231,11 @@ def main():
     if reasons:
         print("rejected:", ", ".join(f"{k}={v}" for k, v in sorted(reasons.items())))
     dark = sum(1 for e in index["entries"].values() if e.get("dark"))
-    print(f"dark wordmarks (vanish on #101012): {dark} of {len(index['entries'])}")
+    lowc = sum(1 for e in index["entries"].values() if e.get("low_contrast"))
+    lift = sum(1 for e in index["entries"].values() if e.get("lift"))
+    print(f"dark by luminance (<{DARK_BELOW}): {dark}; "
+          f"low contrast (<{CONTRAST_BELOW}:1 vs {index['ground']}): {lowc}; "
+          f"need lifting (either): {lift} of {len(index['entries'])}")
     return 0
 
 

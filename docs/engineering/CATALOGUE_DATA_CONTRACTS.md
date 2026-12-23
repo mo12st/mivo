@@ -214,24 +214,39 @@ shipping them inside a paid product, is a licensing question this note
 does not answer. It is a note, not a blocker.
 
 **What is stored.** Trimmed to the alpha bounding box, PNG with alpha,
-height 128, width capped at 384. `assets/logos/index.json` records width,
-height, aspect, mean opaque luminance, a `dark` flag, bytes, source URL
-and fetch date per work, and a `rejected` map with a reason code
+height 256, width capped at 768. The design slot is 92 CSS px, which is
+184 device pixels on a 2x display, so 128 was already soft and 256 is the
+honest number; if the slot grows past 128 CSS px this has to grow with
+it. `assets/logos/index.json` records width, height, aspect, mean opaque
+luminance, the mark's dominant colour, its WCAG contrast against the page
+ground, a `dark` flag, a `low_contrast` flag, a combined `lift` flag,
+bytes, source URL and fetch date per work, plus a `rejected` map with a
+reason code
 (`no-logo-404`, `too-small`, `empty-alpha`, `decode`, …) so "why has this
 work no wordmark" is a line, not an investigation. Cached: a work already
 ingested is skipped unless `--force`.
 
 **Measured, 2026-12-23, 140 works (132 trending catalogue + 8 named).**
 139 carry a wordmark; the only miss is Yani Neko Mini Anime
-(tt46984178, 404 on both hosts). 17 of 139 are dark — mean opaque
-luminance under 70 — and would disappear on `#101012`; the index stores
-the number and the CSS lifts those with a hairline white halo rather than
-recolouring the mark. Trimmed aspect ranges 0.98 (12 Angry Men) to 10.48
-(American Beauty), median about 3.3, so the slot sizes by height with a
-width cap and the index's stored size reserves the box before decode.
-116 of 138 source files are a padded 800x310 canvas with the wordmark
-floating inside, which is why trimming is mandatory. None of the 37
-measured had a baked background.
+(tt46984178, 404 on both hosts). Trimmed aspect ranges 0.98 (12 Angry
+Men) to 10.48 (American Beauty), median about 3.3, so the slot sizes by
+height with a width cap and the index's stored size reserves the box
+before decode. 116 of 138 source files are a padded 800x310 canvas with
+the wordmark floating inside, which is why trimming is mandatory. None of
+the 37 measured had a baked background. 15.5 MB of PNGs for 139 works,
+median 98 KB, largest 387 KB.
+
+**Two measurements, because one was not enough.** 17 of 139 are dark —
+mean opaque luminance under 70. That rule alone let Blade Runner 2049
+through at luminance 88 while it read as a smudge on the ground, because
+it is dark orange rather than black. The index therefore also stores the
+mark's dominant colour and its WCAG contrast against `#101012`, and the
+page lifts anything under 3:1. Counts: 17 fail the luminance rule, 21
+fail the contrast rule, 30 of 139 need lifting on one or the other. The
+lift is a hairline white halo, never a recolour. Under about 2:1 a dark
+coloured mark still reads dim with the halo alone, so the design may want
+a stronger treatment for that band; the number is in the index either
+way.
 
 **What is not available.** No language guarantee: metahub returns one
 logo per id with no metadata, so a "logo" can be Japanese, mixed, or not

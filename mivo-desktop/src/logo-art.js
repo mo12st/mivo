@@ -18,9 +18,11 @@
 // read, a redistribution question if this ever ships commercially. See
 // the header of the ingest script and docs/engineering/CATALOGUE_DATA_CONTRACTS.md.
 const WORDMARK = {
-  height: 128,      // every asset is normalised to this height at ingest
-  maxWidth: 384,    // ...and capped at this width
-  darkBelow: 70,    // mean opaque luminance that disappears on #101012
+  height: 256,        // every asset is normalised to this height at ingest
+  maxWidth: 768,      // ...and capped at this width
+  darkBelow: 70,      // mean opaque luminance that disappears on the ground
+  contrastBelow: 3.0, // WCAG contrast of the mark's colour against #101012
+  displayHeight: 92,  // the design slot, in CSS px
   maxCharsOneLine: 26,
 };
 
@@ -45,10 +47,29 @@ function wordmarkAsset(index, item) {
   return { ...entry, id: tt };
 }
 
+// Two measurements, because one was not enough: a black mark and a dark
+// orange one can carry the same mean luminance and only one of them
+// disappears on the page ground (Blade Runner 2049 sits at 88 and reads
+// as a smudge; Death Note at 17 reads fine once lifted). Luminance is
+// kept, contrast against the ground decides, and either one can ask for
+// the lift.
 function wordmarkDark(asset) {
   if (!asset) return false;
   if (typeof asset.dark === "boolean") return asset.dark;
   return Number(asset.luminance) < WORDMARK.darkBelow;
+}
+
+function wordmarkLowContrast(asset) {
+  if (!asset) return false;
+  if (typeof asset.low_contrast === "boolean") return asset.low_contrast;
+  if (asset.contrast == null) return false;
+  return Number(asset.contrast) < WORDMARK.contrastBelow;
+}
+
+function wordmarkLift(asset) {
+  if (!asset) return false;
+  if (typeof asset.lift === "boolean") return asset.lift;
+  return wordmarkDark(asset) || wordmarkLowContrast(asset);
 }
 
 // The fallback has to look deliberate, so the title is broken where a
@@ -83,7 +104,7 @@ function wordmarkMarkup(item, asset, opts = {}) {
     return `<img class="wmark${cls}" src="${esc(asset.file.startsWith("assets/")
       ? asset.file : `assets/logos/${asset.file}`)}" width="${w}" height="${h}"`
       + ` alt="${esc(title)}" decoding="async"`
-      + `${wordmarkDark(asset) ? ' data-dark="1"' : ""}>`;
+      + `${wordmarkLift(asset) ? ' data-lift="1"' : ""}>`;
   }
   const lines = wordmarkLines(title, opts.maxChars);
   if (!lines.length) return "";
@@ -93,5 +114,6 @@ function wordmarkMarkup(item, asset, opts = {}) {
 }
 
 module.exports = {
-  WORDMARK, imdbIdOf, wordmarkAsset, wordmarkDark, wordmarkLines, wordmarkMarkup, esc,
+  WORDMARK, imdbIdOf, wordmarkAsset, wordmarkDark, wordmarkLowContrast,
+  wordmarkLift, wordmarkLines, wordmarkMarkup, esc,
 };
