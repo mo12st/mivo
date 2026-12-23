@@ -221,11 +221,46 @@ async function huntTiming(send, outDir) {
     label(`no card for ${id} on the home page: the harness has nothing to press`);
     process.exit(2);
   }
-  if (!(await click(sel))) {
+  // el.click(), not a synthetic mouse event at coordinates: the card's
+  // Watch button sits under a poster whose hover actions cover it, and a
+  // coordinate click lands on the poster and opens details instead (the
+  // play gate hit exactly that). A real click on the element runs the same
+  // handler and cannot miss.
+  const pressWatch = () => evalJs(`(() => {
+    const el = document.querySelector(${JSON.stringify(sel)});
+    if (!el) return false;
+    el.click();
+    return true;
+  })()`);
+  if (!(await pressWatch())) {
     label(`card for ${id} had no box: nothing to press`);
     process.exit(2);
   }
   label(`pressed Play on ${id}`);
+  // If the player did not open, the click landed on a card body and opened
+  // details: press the details page's own Watch button once.
+  const playerBy = Date.now() + 20000;
+  while (Date.now() < playerBy) {
+    if (await evalJs("!!document.querySelector('#player')")) break;
+    await sleep(1000);
+  }
+  if (!(await evalJs("!!document.querySelector('#player')"))) {
+    label("no player after the card's Watch: opening the title and pressing Play there");
+    const openSel = `[data-a="open"][data-id="${id}"]`;
+    await evalJs(`(() => {
+      const b = document.querySelector(${JSON.stringify(openSel)});
+      if (b) b.click();
+      return true;
+    })()`);
+    await sleep(3000);
+    await pressWatch();
+    const again = Date.now() + 20000;
+    while (Date.now() < again) {
+      if (await evalJs("!!document.querySelector('#player')")) break;
+      await sleep(1000);
+    }
+  }
+  label(`player open: ${await evalJs("!!document.querySelector('#player')")}`);
 
   // The line lands at the first frame. Until then the hunt is still
   // running, and a hunt that finds nothing never writes it at all.
