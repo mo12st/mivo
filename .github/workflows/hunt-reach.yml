@@ -90,8 +90,11 @@ jobs:
               if [ -z "$stats" ]; then stats="000 0 0"; fi
               read -r code bytes secs <<<"$stats"
               local links hints
-              links=$(grep -o 'href="[^"]*watch[^"]*"' /tmp/body.html 2>/dev/null | wc -l)
-              hints=$(grep -oE 'm3u8|\.mp4' /tmp/body.html 2>/dev/null | wc -l)
+              # grep exits 1 when nothing matches, and this runner runs
+              # with -e and pipefail: a family with no matches would end
+              # the whole probe. Count what is there, including nothing.
+              links=$( { grep -o 'href="[^"]*watch[^"]*"' /tmp/body.html 2>/dev/null || true; } | wc -l)
+              hints=$( { grep -oE 'm3u8|\.mp4' /tmp/body.html 2>/dev/null || true; } | wc -l)
               if [ "$code" = "200" ]; then ok=$((ok+1)); fi
               echo "$name|$code|$bytes|$secs|$links|$hints"
             done
