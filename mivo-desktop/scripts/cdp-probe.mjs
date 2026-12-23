@@ -251,55 +251,53 @@ async function huntTiming(send, outDir) {
     catch (e) { label(`hover then click did not land: ${e.message}`); }
   }
   if (!pressed) {
-    // The card body itself is the details link; clicking what is actually on
-    // top opens the title, where Play is an ordinary button.
+    // The card body is the details link: open the title, then press the
+    // details page's own Play, which is an ordinary button with nothing on
+    // top of it. Opening details is not pressing Play - the first version of
+    // this counted the open click as a press and then waited 90 seconds on a
+    // player that had never been asked to play.
     const openSel = `[data-a="open"][data-id="${id}"]`;
-    try { await clickTopmost(send, evalJs, openSel, label); pressed = true; }
-    catch (e) {
-      if (at) {
-        for (const type of ["mousePressed", "mouseReleased"])
-          await send("Input.dispatchMouseEvent",
-            { type, x: at.x, y: at.y, button: "left", clickCount: 1 });
-        pressed = true;
-      } else label(`card for ${id} has no box and no details link: ${e.message}`);
+    try {
+      await clickTopmost(send, evalJs, openSel, label);
+      await sleep(3000);
+      await pressWatch();
+      pressed = true;
+    } catch (e) {
+      label(`details route did not land: ${e.message}`);
     }
   }
   label(`pressed Play on ${id}: ${pressed}`);
-  const playerBy = Date.now() + 20000;
-  while (Date.now() < playerBy) {
-    if (await evalJs("!!document.querySelector('#player')")) break;
-    await sleep(1000);
-  }
-  if (!(await evalJs("!!document.querySelector('#player')"))) {
-    label("no player after the card's Watch: opening the title and pressing Play there");
-    const openSel = `[data-a="open"][data-id="${id}"]`;
-    try { await clickTopmost(send, evalJs, openSel, label); }
-    catch (e) { label(`details for ${id} could not be opened: ${e.message}`); }
-    await sleep(3000);
-    try { await pressWatch(); }
-    catch (e) { label(`details Play could not be pressed: ${e.message}`); }
-    const again = Date.now() + 20000;
-    while (Date.now() < again) {
-      if (await evalJs("!!document.querySelector('#player')")) break;
-      await sleep(1000);
-    }
-  }
-  label(`player open: ${await evalJs("!!document.querySelector('#player')")}`);
 
-  // The line lands at the first frame. Until then the hunt is still
-  // running, and a hunt that finds nothing never writes it at all.
-  const until = Date.now() + 90000;
-  let lines = [];
+  // #player exists in the DOM on the home page too, so its presence proves
+  // nothing. The frame is a video element whose clock moves, and the
+  // timeline lands in the phase ring at that frame; wait for either, with a
+  // heartbeat so a stuck run says what it is stuck on.
+  const videoState = () => evalJs(`(() => {
+    const v = document.querySelector('#p-video');
+    return v ? { ready: v.readyState, t: v.currentTime, paused: v.paused,
+      w: v.videoWidth, err: v.error ? v.error.code : null } : null;
+  })()`);
+  const until = Date.now() + 120000;
+  let lines = [], frame = null, lastBeat = 0;
   while (Date.now() < until) {
     lines = await evalJs(`(window.__mivoPhaseRing || [])
       .filter((l) => /hunt-timeline|hunt-family|hunt-wait|ttff total/.test(l))`);
     if (lines && lines.some((l) => l.includes("hunt-timeline"))) break;
+    frame = await videoState();
+    if (frame && frame.ready >= 2 && frame.t > 0.2) {
+      await sleep(2000);
+      lines = await evalJs(`(window.__mivoPhaseRing || [])
+        .filter((l) => /hunt-timeline|hunt-family|hunt-wait/.test(l))`);
+      if (lines && lines.some((l) => l.includes("hunt-timeline"))) break;
+    }
+    if (Date.now() - lastBeat > 15000) {
+      lastBeat = Date.now();
+      label(`waiting: video=${JSON.stringify(frame)} ringLines=${(lines || []).length}`);
+    }
     await sleep(2000);
   }
   for (const l of lines || []) label(l.replace(/^\S+\s+/, ""));
   if (!lines || !lines.some((l) => l.includes("hunt-timeline"))) {
-    // No first frame, so no timeline. Say what the sheet says instead of
-    // reporting a number that does not exist.
     const sheet = await evalJs(`(() => {
       const b = document.querySelector('[data-a="psources"]');
       if (!b) return "no sources control on screen";
@@ -311,7 +309,10 @@ async function huntTiming(send, outDir) {
       const m = document.querySelector('.modal');
       return m ? m.innerText.replace(/\s+/g, " ").slice(0, 600) : "no sheet";
     })()`);
-    label(`no hunt-timeline line within 90s (${sheet}): ${text}`);
+    const tail = await evalJs(`(window.__mivoPhaseRing || []).slice(-6)`);
+    label(`no hunt-timeline line within 120s (${sheet}): ${text}`);
+    label(`video=${JSON.stringify(await videoState())}`);
+    for (const l of tail || []) label(`ring: ${String(l).replace(/^\S+\s+/, "")}`);
     label("this is the honest datacenter result for today: the hunt did not reach a frame here");
     process.exit(2);
   }
