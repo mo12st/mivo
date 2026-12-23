@@ -7726,7 +7726,6 @@ async function vDetails(id, mediaType, gen = null) {
     ...(item.format ? [[t("format"), formatValueLabel(item.format)]] : []),
     ...(item.episodesTotal ? [[t("episodes"), t("episodesCount")(item.episodesTotal)]] : []),
     [t("arabicTitle"), hasArabicScript(item.ar_title) ? item.ar_title : null],
-    [t("romajiTitle"), item.romajiTitle !== item.title ? item.romajiTitle : null],
     [t("studio"), item.studio, item.studio ? [item.studio] : null, "studio-works"], [t("sourceMaterial"), sourceValueLabel(item.source)],
     [t("tags"), item.tags?.map(tagLabel).join(", "), null, null, null, true],
     [t("popularity"), item.popularity ? Number(item.popularity).toLocaleString() : null],

@@ -3382,6 +3382,16 @@ body::after{
     color-mix(in srgb,var(--bg) 10%,transparent) 86%,
     transparent 100%)}
 
+/* The banner is the page, not a card on it. It used to sit inset by one
+   gutter with a 1px border and a 6px radius, which drew a rectangle around
+   the picture: a hard edge down both sides and a line across the foot
+   wherever the art was brighter than the ground. With the inset, the
+   border and the radius gone, there is no edge for the picture to stop on;
+   the foot dissolves through the defocus layer and the block's own ground,
+   which is the merge the owner asked for. Scoped to the details wrapper so
+   the season page keeps its own banner. */
+.dwrap .dback{margin:0;border:0;border-radius:0}
+
 /* The one glass exception (owner's call, 2026-12-23). The global rule
    above switches off every backdrop-filter, blur and shadow for the
    Core 2 Duo target, and it stays as it is. This is the single surface
