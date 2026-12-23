@@ -1,0 +1,89 @@
+// His 2026-12-24 rule for the panel: every audio track the stream carries
+// appears, an Arabic track is named by its form (Fusha or Egyptian) where
+// the stream says which, a dub from a site is named by that site, every
+// subtitle track appears with the Arabic ones first and Forced marked, and
+// nothing is dropped because the list is long.
+//
+// The test case is the Anikoto stream he decrypted: fifteen audio tracks
+// and sixty-plus subtitles. If the panel shows fifteen and sixty, it is
+// right.
+const { test } = require("node:test");
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const path = require("node:path");
+
+const root = path.join(__dirname, "..");
+const RULES = require(path.join(root, "src", "playback-rules.js"));
+const main = fs.readFileSync(path.join(root, "src", "main.js"), "utf8")
+  .replace(/\r\n/g, "\n");
+const i18n = fs.readFileSync(path.join(root, "src", "i18n.js"), "utf8")
+  .replace(/\r\n/g, "\n");
+
+test("fifteen audio tracks produce fifteen rows, none folded away", () => {
+  const hlsTracks = Array.from({ length: 12 }, (_, i) => ({
+    lang: ["ja", "en", "ar", "ar-eg", "ar-sa", "es", "fr", "de", "it", "pt", "ru", "ko"][i],
+    name: `Track ${i + 1}` }));
+  const audioLangs = ["ja", "en", "ar-eg", "hi"];
+  const candidates = [
+    { label: "Akwam", audioLang: "ar" },
+    { label: "SpaceToon", audioLang: "ar" },
+  ];
+  const rows = RULES.audioRows({ hlsTracks, audioLangs, candidates,
+    dubKindOf: (c) => c.audioLang });
+  // 12 manifest renditions + 1 file track the manifest did not name
+  // (hi) + 2 site dubs = 15.
+  assert.equal(rows.length, 15);
+  const ar = rows.filter((r) => r.lang === "ar");
+  // Both Arabic dubs are present and distinguishable by site.
+  assert.ok(ar.some((r) => r.site === "Akwam"));
+  assert.ok(ar.some((r) => r.site === "SpaceToon"));
+  // The manifest's ar-eg row says Egyptian; the plain ar row claims nothing.
+  assert.equal(rows.find((r) => r.key === "hls:3").form, "eg");
+  assert.equal(rows.find((r) => r.key === "hls:2").form, "");
+  assert.equal(rows.find((r) => r.key === "file:ar-sa")?.form ?? "absent", "absent");
+});
+
+test("Arabic form is claimed only where the stream says which", () => {
+  assert.equal(RULES.arabicForm("ar-eg"), "eg");
+  assert.equal(RULES.arabicForm("ar-EG"), "eg");
+  assert.equal(RULES.arabicForm("ar-sa"), "fusha");
+  assert.equal(RULES.arabicForm("ar-001"), "fusha");
+  assert.equal(RULES.arabicForm("ar"), "");
+  assert.equal(RULES.arabicForm("en"), "");
+  const rows = RULES.audioRows({ audioLangs: ["ar-sa"] });
+  assert.equal(rows[0].form, "fusha");
+});
+
+test("sixty-plus subtitle tracks all survive, Arabic first, forced marked", () => {
+  const hlsTracks = Array.from({ length: 62 }, (_, i) => ({
+    lang: i === 0 ? "ar" : i === 1 ? "ar" : "en",
+    name: i === 0 ? "Arabic" : i === 1 ? "Arabic (Forced)" : `Track ${i}`,
+    forced: i === 1 }));
+  const options = RULES.subtitleOptions({ hlsTracks, hitsByLang: {},
+    streamTracks: [], title: "X", preferred: "en" });
+  assert.equal(options.length, 62, "no track may be dropped");
+  const groups = RULES.subtitleGroups(options);
+  assert.equal(groups[0].lang, "ar", "Arabic comes first");
+  assert.equal(groups.find((g) => g.lang === "ar").options.length, 2);
+  assert.equal(groups.find((g) => g.lang === "ar").options[1].forced, true);
+  assert.equal(groups.find((g) => g.lang === "ar").options[0].forced, false);
+});
+
+test("the panel renders the rows it is given, with the form and the site", () => {
+  assert.match(main, /ORCH\.audioRows\(\{/);
+  assert.match(main, /formEgyptian/);
+  assert.match(main, /formFusha/);
+  assert.match(main, /r\.origin === "server" && r\.site/);
+  assert.ok(i18n.includes('formEgyptian:"Egyptian"'));
+  assert.ok(i18n.includes('formEgyptian:"مصري"'));
+  assert.ok(i18n.includes('formFusha:"فصحى"'));
+  assert.ok(i18n.includes('subForced:"إجباري"'));
+});
+
+test("no audio row is capped: the panel maps every row", () => {
+  const at = main.indexOf("const rows = ORCH?.audioRows");
+  assert.ok(at > 0, "the panel lost the audio rows");
+  const body = main.slice(at, at + 1600);
+  assert.equal(/rows\.slice\(/.test(body), false, "the audio list must not be sliced");
+  assert.match(body, /rows\.map\(\(r\) =>/);
+});

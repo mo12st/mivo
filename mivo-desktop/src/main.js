@@ -19354,39 +19354,49 @@ function renderVideoPlayer(item, url, opts = {}) {
         + ` hlsSubTracks=${hls?.subtitleTracks?.length || 0}`
         + ` declaredAudio=${hlsTracks.length}`
         + ` serverKinds=${found.size}`);
-    // Arabic first (it is what he opens this panel for), then the
-    // playlist's own default track, then the rest in manifest order.
-    // Fifteen rows at once is a list nobody reads, so the tail folds
-    // behind one row that says how many it holds.
-    const audioOrder = RULES?.audioTrackOrder
-      ? RULES.audioTrackOrder(hlsTracks)
-      : hlsTracks.map((tr, i) => ({ tr, i }));
-    const AUDIO_ROWS = 4;
-    const shownAudio = audioShowAll ? audioOrder : audioOrder.slice(0, AUDIO_ROWS);
-    // Which row is the live one: hls.js tells us directly; the native
-    // player is known by the language the bar last confirmed.
-    const trackOn = (i, tr) => hls?.audioTrack === i
-      || (!hls && !!nativeAudioLang
-        && lang2(tr.lang || tr.name || "") === nativeAudioLang);
-    const tracks = shownAudio.map(({ tr, i }) => {
-      const label = tr.name || tr.lang || ("Audio " + (i + 1));
-      const on = trackOn(i, tr);
-      return `<button class="asopt ${on ? "on" : ""}" data-atrack="${i}"
-          data-alang="${esc(String(tr.lang || "").toLowerCase())}" data-aname="${esc(label)}">
-          <span>${esc(label)}</span><small>${esc(String(tr.lang || "").toUpperCase()) || "HLS"}</small>
-          ${on ? ic("check") : ""}</button>`;
+    // Every audio track the stream carries is a row (his 2026-12-24
+    // rule: every dub, not a curated few): the manifest's own
+    // renditions, the file's track languages, and the server dubs the
+    // hunt found. Nothing is folded away, an Arabic row says which
+    // Arabic it is where the stream says so, and a dub from a site is
+    // named by that site.
+    const rows = ORCH?.audioRows ? ORCH.audioRows({
+      hlsTracks: (typeof hls !== "undefined" && hls?.audioTracks) || [],
+      audioLangs: Array.isArray(currentCandidate()?.audioLangs)
+        ? currentCandidate().audioLangs : [],
+      candidates: playCtx?.candidates || opts.candidates || [],
+      dubKindOf: (c) => audioKind(c),
+    }) : [];
+    const formTag = (r) => r.form === "eg" ? t("formEgyptian")
+      : r.form === "fusha" ? t("formFusha") : "";
+    const rowLabel = (r) => {
+      const base = r.origin === "server" ? dubLabel(r.lang) : langName(r.lang);
+      const bits = [base];
+      const f = formTag(r);
+      if (f) bits.push(f);
+      if (r.origin === "server" && r.site) bits.push(r.site);
+      else if (r.origin === "hls" && r.name
+          && r.name.toLowerCase() !== String(r.lang).toLowerCase())
+        bits.push(r.name);
+      return bits.join(" · ");
+    };
+    const audioHtml = rows.map((r) => {
+      const on = r.origin === "hls" ? hls?.audioTrack === r.index
+        : r.origin === "server" ? r.lang === cur : false;
+      const attr = r.origin === "hls" ? `data-atrack="${r.index}"`
+        : r.origin === "server" ? `data-dub="${esc(r.lang)}"` : "";
+      const tag = r.origin === "hls" ? "HLS"
+        : r.origin === "file" ? t("audioInFile") : "";
+      const n = r.origin === "server" ? (found.get(r.lang) || 0) : 0;
+      return `<button class="asopt ${on ? "on" : ""}" ${attr}>
+        <span>${esc(rowLabel(r))}</span>${tag ? `<small>${esc(tag)}</small>`
+          : n > 1 ? `<small>${esc(t("dubFoundTag")(n))}</small>` : ""}
+        ${on ? ic("check") : ""}</button>`;
     }).join("")
-      + (audioOrder.length > AUDIO_ROWS
-        ? `<button class="asopt" data-a="audiomore"><span>${t("moreAudioLangs")}</span>`
-          + `<small>${audioShowAll ? t("showLess") : "+" + (audioOrder.length - AUDIO_ROWS)}</small></button>`
-        : "");
-    const audioHtml = tracks + kinds.map((kind) => {
-      const n = found.get(kind) || 0;
-      const tag = kind === cur || !n ? "" : t("dubFoundTag")(n);
-      return `<button class="asopt ${kind === cur ? "on" : ""}" data-dub="${kind}">
-        <span>${dubLabel(kind)}</span>${tag ? `<small>${tag}</small>` : ""}
-        ${kind === cur ? ic("check") : ""}</button>`;
-    }).join("")
+      + (cur === "original" || found.has("original")
+        ? `<button class="asopt ${cur === "original" ? "on" : ""}" data-dub="original">
+            <span>${dubLabel("original")}</span>${cur === "original" ? ic("check") : ""}</button>`
+        : "")
       + (kinds.length === 1 && !hlsMulti && !dubPass?.running
         ? `<button class="asopt" data-a="dubsearch"><span>${t("dubSearch")}</span><small>${t("dubSearchHint")}</small></button>`
         : "")
@@ -19438,8 +19448,6 @@ function renderVideoPlayer(item, url, opts = {}) {
       box.querySelectorAll("[data-dub]").forEach((b) => b.onclick = () => chooseDub(b.dataset.dub));
       const dsearch = box.querySelector('[data-a="dubsearch"]');
       if (dsearch) dsearch.onclick = () => startDubPass(true);
-      const amore = box.querySelector('[data-a="audiomore"]');
-      if (amore) amore.onclick = () => { audioShowAll = !audioShowAll; paintAudio(); };
       box.querySelectorAll("[data-atrack]").forEach((b) => b.onclick = () => {
         // v1.8.181: a rendition switch is a real engine audio switch.
         const idx = parseInt(b.dataset.atrack, 10);
@@ -19474,7 +19482,6 @@ function renderVideoPlayer(item, url, opts = {}) {
   // Grouped by language in the panel, each track its own row.
   let loadedSubKey = null;
   let subShowAll = new Set();  // languages whose fold is open (stack)
-  let audioShowAll = false;    // the audio tail behind "more languages"
   const streamSubTracks = () => (playCtx?.candidates
       || opts.candidates || [])
     .flatMap((c) => Array.isArray(c?.subtitles) ? c.subtitles
@@ -19542,14 +19549,18 @@ function renderVideoPlayer(item, url, opts = {}) {
           // Every track is listed (rule 2); a long language folds
           // behind one "more" row instead of thirty rows of
           // scrolling (stack), and the fold opens in place.
-          const showAll = subShowAll.has(g.lang);
-          const shown = showAll ? g.options : g.options.slice(0, 3);
-          return `<details class="as-subgroup" ${g.lang === settings.subLang ? "open" : ""}>
+          // Every track is listed and the group is OPEN by default (his
+          // 2026-12-24 rule: a long list is the point, a short list that
+          // hides what exists is the bug). The fold stays only as an
+          // explicit collapse the viewer chooses.
+          const shown = g.options;
+          const forcedTag = (o) => o.forced
+            ? `<small>${esc(t("subForced"))}</small>` : "";
+          return `<details class="as-subgroup" open>
               <summary><span>${esc(langShort(g.lang))}</span>
               <small>${g.options.length}</small></summary>
-              ${shown.map(optBtn).join("")}${g.options.length > shown.length
-                ? `<button class="asopt submore" data-submore="${esc(g.lang)}">
-                    <span>${t("subMore")(g.options.length - shown.length)}</span></button>` : ""}</details>`;
+              ${shown.map((o) => optBtn(o).replace("</span>",
+                `</span>${forcedTag(o)}`)).join("")}</details>`;
         }).join("")
       // He asked for Arabic twice and the list held none: say that
       // in the panel instead of showing a list that quietly has no
