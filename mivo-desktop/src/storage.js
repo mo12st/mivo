@@ -38,6 +38,20 @@
 
   const isCacheKey = (k) => Object.prototype.hasOwnProperty.call(CACHE_CAPS, k);
 
+  // v1.8.183: a write that fails because there is no room is a different
+  // fact from a write that failed for any other reason, and the user is
+  // told which. Quota errors are how localStorage reports a full profile;
+  // the message text catches the WebView2 variants that carry no code.
+  const QUOTA_CODES = new Set([22, 1014]); // QUOTA_EXCEEDED_ERR, NS_ERROR_DOM_QUOTA_REACHED
+  function isStorageFull(err) {
+    if (!err) return false;
+    const name = String(err.name || "");
+    const code = Number(err.code);
+    if (QUOTA_CODES.has(code)) return true;
+    return /quota/i.test(name) || /quota|disk is full|no space|not enough space/i
+      .test(String(err.message || ""));
+  }
+
   /**
    * io: { getItem, setItem, removeItem, now, log }
    * store(key, fallback)  read + parse, cached by the raw string
@@ -97,6 +111,11 @@
       if (freed) io.log(`storage prune freed ${freed}B of disposable cache`);
       return freed;
     }
+    // A write that could not be stored is kept here, in memory, and retried
+    // by flushPending(). Dropping it silently is how a toggle looks applied
+    // and is gone after a restart; the value stays until it lands or the
+    // session ends.
+    const pending = new Map();
     function safeSet(key, value) {
       const raw = JSON.stringify(value);
       // A disposable cache larger than its cap is dropped, never
@@ -105,19 +124,36 @@
         io.log(`store ${key} write ${raw.length}B > cap, skipped`);
         return false;
       }
-      try { io.setItem(key, raw); return true; }
-      catch {
+      try { io.setItem(key, raw); pending.delete(key); return true; }
+      catch (err) {
         pruneCaches(key);
-        try { io.setItem(key, raw); return true; }
-        catch {
-          io.onWriteFailed(key);
+        try { io.setItem(key, raw); pending.delete(key); return true; }
+        catch (err2) {
+          const full = isStorageFull(err2) || isStorageFull(err);
+          pending.set(key, raw);
+          io.onWriteFailed(key, { reason: full ? "disk-full" : "write-failed" });
           return false;
         }
       }
     }
+    // Retry every write that failed, oldest first. Called on a timer while
+    // anything is pending and after any successful write.
+    function flushPending() {
+      if (!pending.size) return 0;
+      let landed = 0;
+      for (const [key, raw] of [...pending]) {
+        try { io.setItem(key, raw); pending.delete(key); landed++; }
+        catch (err) {
+          if (isStorageFull(err)) break; // still full: keep the rest queued
+        }
+      }
+      if (landed) io.log(`storage retry landed ${landed}/${pending.size + landed}`);
+      return landed;
+    }
+    const pendingWrites = () => pending.size;
 
-    return { store, safeSet, pruneCaches };
+    return { store, safeSet, pruneCaches, flushPending, pendingWrites };
   }
 
-  return { CACHE_CAPS, USER_DATA_KEYS, isCacheKey, createStore };
+  return { CACHE_CAPS, USER_DATA_KEYS, isCacheKey, isStorageFull, createStore };
 });

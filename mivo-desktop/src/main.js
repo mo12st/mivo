@@ -703,9 +703,18 @@ if (!settings.spoilerBlurRestored) { settings.spoilers = true; settings.spoilerB
 // settings invoke left and the prime suspect for the v0.6.6 death
 // in Settings after ~3min.
 let saveSettingsFailAt = 0;
+let lastWriteError = null;
+// v1.8.183: the subtitle key lives in the OS credential store, not in
+// settings on disk. Every write of the settings object goes through this,
+// so a key that was typed once cannot reappear in localStorage or in an
+// exported profile.
+const settingsForDisk = () => {
+  const { wyzieKey, ...rest } = settings;
+  return rest;
+};
 const saveSettings = () => {
   try {
-    localStorage.setItem("mivo-settings", JSON.stringify(settings));
+    localStorage.setItem("mivo-settings", JSON.stringify(settingsForDisk()));
     return true;
   } catch {
     // Quota full of disposable cache must not lose settings:
@@ -713,18 +722,42 @@ const saveSettings = () => {
     try {
       for (const k of Object.keys(window.MivoStorage?.CACHE_CAPS || {}))
         if (k !== "mivo-settings") localStorage.removeItem(k);
-      localStorage.setItem("mivo-settings", JSON.stringify(settings));
+      localStorage.setItem("mivo-settings", JSON.stringify(settingsForDisk()));
       logEvent("storage prune recovered mivo-settings write");
       return true;
-    } catch { /* fall through to toast */ }
-    // A silently lost settings write reads as "the toggle does
-    // nothing": surface it (throttled), never throw into handlers.
-    logEvent("storage write failed: mivo-settings");
+    } catch (err) { lastWriteError = err; /* fall through to the toast */ }
+    // v1.8.183: a full disk is its own answer, and the settings are kept
+    // in the retry queue so they land when there is room.
+    const full = window.MivoStorage?.isStorageFull
+      ? window.MivoStorage.isStorageFull(lastWriteError) : false;
+    logEvent(`storage write failed: mivo-settings reason=${full ? "disk-full" : "write-failed"}`);
+    try { safeSet("mivo-settings", settingsForDisk()); } catch { /* queued */ }
     if (Date.now() - saveSettingsFailAt > 10000) {
       saveSettingsFailAt = Date.now();
-      try { toast(t("storageFull"), "alert"); } catch { /* boot */ }
+      try { toast(t(full ? "storageDiskFull" : "storageFull"), "alert"); } catch { /* boot */ }
     }
     return false;
+  }
+};
+// v1.8.183: the subtitle key moved out of plain settings into the Windows
+// Credential Manager (subtitle_key_store / subtitle_key_load). A key an
+// older build left in settings is moved once and then scrubbed, because
+// every settings write now goes through settingsForDisk. Nothing here
+// throws: a missing credential store leaves the field usable this session.
+const migrateSubtitleKey = async () => {
+  if (!invoke) return;
+  const legacy = String(settings.wyzieKey || "").trim();
+  try {
+    if (legacy) {
+      await invoke("subtitle_key_store", { key: legacy });
+      logEvent("subtitle key moved to the credential store");
+      saveSettings();
+      return;
+    }
+    const stored = await invoke("subtitle_key_load");
+    if (stored) settings.wyzieKey = stored;
+  } catch (e) {
+    logEvent("subtitle key store unavailable: " + String(e).slice(0, 120));
   }
 };
 // Diagnostics ring buffer (Advanced -> Copy log). Local only.
@@ -953,14 +986,31 @@ const mergeItems = (items) => {
 // user-data keys are never refused (returning a default would let a
 // later save overwrite real data) — they parse once, then cache.
 // Storage access lives in storage.js (loaded before this file).
-const { store, safeSet, pruneCaches } = window.MivoStorage.createStore({
+const { store, safeSet, pruneCaches, flushPending, pendingWrites } =
+  window.MivoStorage.createStore({
   getItem: (k) => localStorage.getItem(k),
   setItem: (k, v) => localStorage.setItem(k, v),
   removeItem: (k) => localStorage.removeItem(k),
   now: () => performance.now(),
   log: (msg) => phaseLog(msg),
-  onWriteFailed: (k) => { logEvent("storage write failed: " + k); toast(t("storageFull"), "alert"); },
+  // v1.8.183: a full disk is said as that, and the write is kept and
+  // retried instead of being lost with a generic toast.
+  onWriteFailed: (k, info) => {
+    const full = info?.reason === "disk-full";
+    logEvent(`storage write failed: ${k} reason=${info?.reason || "write-failed"}`
+      + ` pending=${pendingWrites()}`);
+    toast(t(full ? "storageDiskFull" : "storageFull"), "alert");
+    if (full && !storageRetryTimer) {
+      storageRetryTimer = setInterval(() => {
+        const landed = flushPending();
+        if (landed) logEvent(`storage retry landed ${landed}`);
+        if (!pendingWrites()) { clearInterval(storageRetryTimer); storageRetryTimer = null; }
+      }, 15000);
+    }
+  },
 });
+// v1.8.183: retries queued storage writes while the disk is full.
+let storageRetryTimer = null;
 // Identity-keyed id sets: list refs are stable while the raw store
 // string is unchanged, so per-card membership becomes a Set lookup.
 const idSetCache = new WeakMap();
@@ -19734,13 +19784,21 @@ document.addEventListener("click", async (e) => {
       settings.osApiKey = $("#os-key").value.trim(); saveSettings(); toast(t("saved"));
     },
     "wyzie-save": () => {
-      settings.wyzieKey = $("#wyzie-key").value.trim(); saveSettings(); toast(t("saved"));
+      settings.wyzieKey = $("#wyzie-key").value.trim();
+      // v1.8.183: the key goes to the Credential Manager; settings on disk
+      // never carry it (settingsForDisk strips it).
+      try { invoke?.("subtitle_key_store", { key: settings.wyzieKey }); }
+      catch { /* the field still works for this session */ }
+      saveSettings(); toast(t("saved"));
     },
     // A real answer instead of a promise: one Arabic search for a
     // film everyone has a subtitle for, so the key is proven here
     // and not inside a play the user has to sit through.
     "wyzie-test": () => {
-      settings.wyzieKey = $("#wyzie-key").value.trim(); saveSettings();
+      settings.wyzieKey = $("#wyzie-key").value.trim();
+      try { invoke?.("subtitle_key_store", { key: settings.wyzieKey }); }
+      catch { /* the field still works for this session */ }
+      saveSettings();
       if (!settings.wyzieKey) { toast(t("subNoKey"), "alert"); return; }
       toast(t("subKeyTesting"));
       invoke("search_subtitles_wyzie", { apiKey: settings.wyzieKey,
@@ -20732,6 +20790,7 @@ afterPaint(async () => {
     bootStep("downloads", () => { initDownloads().catch((e) => logEvent("downloads failed: " + e)); });
     await yieldMain();
     bootStep("google", async () => { await refreshGoogle(); await googleSync(false); });
+    bootStep("subtitle-key", migrateSubtitleKey);
     await yieldMain();
     // عرب أنمي repository: automatic, first, trailing boot.
     setTimeout(() => bootStep("default-repo", seedDefaultRepo), 4000);

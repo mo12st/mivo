@@ -125,7 +125,10 @@ test("other languages stay offered when one language has nothing", () => {
 // ---------- the settings field ----------
 test("the key has its own field, its own save, and a real test", () => {
   assert.match(main, /sTextField\("wyzie-key", settings\.wyzieKey, "wyzie-…", "wyzie-save",/);
-  assert.match(main, /"wyzie-save": \(\) => \{\n\s+settings\.wyzieKey = \$\("#wyzie-key"\)\.value\.trim\(\); saveSettings\(\);/);
+  // v1.8.183: the save still takes the field, and now also writes the key
+  // to the OS credential store, because settings on disk no longer carry it.
+  assert.match(main, /"wyzie-save": \(\) => \{\n\s+settings\.wyzieKey = \$\("#wyzie-key"\)\.value\.trim\(\);/);
+  assert.match(main, /invoke\?\.\("subtitle_key_store", \{ key: settings\.wyzieKey \}\)/);
   assert.match(main, /"wyzie-test": \(\) => \{/);
   assert.match(main, /imdbId: "tt0111161", season: null, episode: null, language: "ar" \}/);
   assert.match(main, /type="\$\{type\}"/); // password fields, not plain text
