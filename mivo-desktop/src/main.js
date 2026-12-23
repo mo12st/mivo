@@ -12609,9 +12609,30 @@ function paintPlayPrep() {
 // candidate (same source identity), so readiness counts, ranking
 // and the next Play session all skip it instead of replaying a
 // JSON/HTML error page as if it were a stream.
+// A verdict is about a STREAM, and the object that carries it is not always
+// the object the player holds: the probe gate judges its own candidate while
+// playCtx holds another instance of the same stream. Keyed by identity so the
+// player's failure can name the verdict the app already reached instead of
+// falling back to the element's code 4.
+const failureCategoryByIdentity = new Map();
+const failureKeyOf = (cand) => {
+  const identity = ORCH?.sourceIdentity ? ORCH.sourceIdentity(cand) : "";
+  if (!identity || !playCtx) return null;
+  return `${workKey(playCtx.item, playCtx.episode)}|${identity}`;
+};
+function knownCategoryOf(cand) {
+  if (!cand) return null;
+  if (cand.failureCategory) return cand.failureCategory;
+  const k = failureKeyOf(cand);
+  return (k && failureCategoryByIdentity.get(k)) || null;
+}
 function markCandidateFailed(cand, category) {
   if (!cand || !category) return;
   cand.failureCategory = category;
+  {
+    const k = failureKeyOf(cand);
+    if (k) failureCategoryByIdentity.set(k, category);
+  }
   // Every rejection is named, with the host it was pointed at, how many
   // streams its provider had in hand, and when it happened. A rejection
   // with no reason is its own defect, and a provider with eight streams
@@ -15685,7 +15706,7 @@ function failNext(opts, reason = "unknown") {
         // evidence; the element's generic code is not. Without this the log
         // said unsupported-format for a candidate the same run had already
         // called invalid-response one line earlier.
-        knownCategory: failedCand?.failureCategory })
+        knownCategory: knownCategoryOf(failedCand) })
     : reason;
   // v1.8.61: the attempt that just died, and why. A `playing` that
   // lands a moment later needs this to tell a late start from a stale
@@ -15796,9 +15817,11 @@ function failNext(opts, reason = "unknown") {
         if (playCtx && ORCH?.isNonTransientFailure?.(real))
           markProviderRejected(playCtx.item, playCtx.episode, cand, real);
         try { r.body?.cancel(); } catch { /* probe done */ }
-      }).catch(() => logEvent(
-        `stream-probe provider=${cand.source || cand.label || "?"}`
-        + " category=unavailable"));
+      }).catch((e) => {
+        const line = `stream-probe provider=${cand.source || cand.label || "?"}`
+          + ` category=unavailable reason=${String(e?.message || e || "unknown")}`;
+        logEvent(line); phaseLog(line);
+      });
   }
   // v1.8.53: the provider that just failed is done for this session,
   // and a probe verdict is final for it too.

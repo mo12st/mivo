@@ -315,13 +315,26 @@ test("a category the app already decided beats the element's code 4", () => {
 });
 
 test("the failure path hands its known verdict to the classifier", () => {
-  assert.ok(main.includes("knownCategory: failedCand?.failureCategory"),
+  // The verdict is about a stream, and the object that carries it is not
+  // always the object the player holds: the probe gate judges its own
+  // candidate while playCtx holds another instance of the same stream. The
+  // lookup is keyed by stream identity for exactly that reason, and the
+  // first version of this fix (the candidate's own field only) did not take
+  // effect on a real run because of it.
+  assert.ok(main.includes("knownCategory: knownCategoryOf(failedCand)"),
     "failNext must pass the verdict it already has");
+  assert.ok(main.includes("const failureCategoryByIdentity = new Map();"));
+  assert.ok(main.includes("return `${workKey(playCtx.item, playCtx.episode)}|${identity}`;"),
+    "the lookup must be per work and per stream identity");
+  assert.ok(main.includes("if (k) failureCategoryByIdentity.set(k, category);"));
 });
 
 test("the proxy-header probe reaches the ring, not only crash.log", () => {
   assert.ok(main.includes("logEvent(probeLine); phaseLog(probeLine);"),
     "stream-probe must be in the ring: it is the line that names a refused candidate");
+  // A fetch that never ran and a capture that said "unavailable" must not
+  // look the same: the catch reaches the ring too, with its reason.
+  assert.ok(main.includes('category=unavailable reason=${String(e?.message || e || "unknown")}'));
   assert.ok(main.includes("` hdr=${failure || \"-\"}`"));
   assert.ok(main.includes("` host=${hostOfUrl(cand.rawUrl || cand.url)}`"));
 });
