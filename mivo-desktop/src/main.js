@@ -13950,6 +13950,17 @@ async function collectCandidatesInner(item, episode, run, opts = {}) {
             episodeName: episode?.name || null,
             ...huntTargetOf(item, episode) })
       : want.filter((w) => norm(r.title).includes(w)).length * 3;
+    // A rejection that says nothing is a shrug (rule 3): name the card
+    // and the year that made it a different work, so a miss on a
+    // shared title can be read instead of guessed at.
+    if (score === -Infinity) {
+      const gotYears = gotTitles.join(" ")
+        .match(/\b(19|20)\d{2}\b/g) || [];
+      if (gotYears.length && item.year)
+        logEvent(`cand-reject host=${String(r.url || "")
+          .replace(/^https?:\/\//, "").split("/")[0]} reason=year-mismatch`
+          + ` got=${gotYears.join(",")} wanted=${item.year}`);
+    }
     return { r, score };
   }).filter((x) => x.score >= 4).sort((a, b) => b.score - a.score);
 

@@ -2065,6 +2065,30 @@
           return -Infinity;
       }
     }
+    // Card-level year identity (his Ranma ½ frame, 2026-12-24): the
+    // remake gate inside titleMatchScore reads ONE got at a time and
+    // the caller takes the max across title and slug, so a card titled
+    // "Ranma 1/2" whose url says ranma-2024-2559 scored a perfect 13
+    // for the 1989 series - and the remake played. Year is evidence
+    // about the CARD, not about one string, so it is judged once on
+    // every got together: when the card names any year and none of
+    // them is within 15 years of the wanted year, it is a different
+    // work and it is rejected, not demoted. A card naming no year
+    // stays eligible; that is a gap in the provider's data, not a
+    // claim about which work it is.
+    const wantYear = parseInt(opts.year, 10) || 0;
+    if (wantYear) {
+      const cardYears = [];
+      for (const g of gots) {
+        for (const m of String(g).matchAll(/\b(19|20)\d{2}\b/g)) {
+          const y = +m[0];
+          if (y >= 1950 && y <= 2100) cardYears.push(y);
+        }
+      }
+      if (cardYears.length
+          && !cardYears.some((y) => Math.abs(y - wantYear) <= 15))
+        return -Infinity;
+    }
     // Native-script identity (v1.8.134 Fool Night): a CJK want
     // title appearing verbatim in the result is an exact match;
     // normTitle would strip it to nothing and reject the right
