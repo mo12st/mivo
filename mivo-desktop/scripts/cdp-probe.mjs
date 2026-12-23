@@ -309,10 +309,23 @@ async function huntTiming(send, outDir) {
       const m = document.querySelector('.modal');
       return m ? m.innerText.replace(/\s+/g, " ").slice(0, 600) : "no sheet";
     })()`);
-    const tail = await evalJs(`(window.__mivoPhaseRing || []).slice(-6)`);
+    // The app already records why an attempt died (fail-attrib names the
+    // origin, the code, the provider and the host), and the last six ring
+    // lines never reach it. Print the play-relevant slice and keep the whole
+    // ring as an artifact, so a failure can be named instead of guessed.
+    const ring = await evalJs(`(window.__mivoPhaseRing || [])`);
+    const relevant = (ring || []).filter((l) =>
+      /fail-attrib|cand-reject|cand-accept|probe-|media-guard|hls-|play-|extract-|dub-audio|player-src/.test(String(l)));
     label(`no hunt-timeline line within 120s (${sheet}): ${text}`);
     label(`video=${JSON.stringify(await videoState())}`);
-    for (const l of tail || []) label(`ring: ${String(l).replace(/^\S+\s+/, "")}`);
+    for (const l of relevant.slice(-40))
+      label(`ring: ${String(l).replace(/^\S+\s+/, "")}`);
+    try {
+      writeFileSync(`${outDir}/hunt-timing-ring.json`,
+        JSON.stringify({ title: id, ip, at: new Date().toISOString(),
+          ring: ring || [], relevant }, null, 2));
+      label(`wrote ${outDir}/hunt-timing-ring.json (${(ring || []).length} ring lines, ${relevant.length} play lines)`);
+    } catch (e) { label(`could not write the ring: ${e.message}`); }
     label("this is the honest datacenter result for today: the hunt did not reach a frame here");
     process.exit(2);
   }
