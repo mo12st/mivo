@@ -16314,6 +16314,20 @@ function nativeTellBar(name, arg) {
   } catch { /* the bar is a nicety; the player never depends on it */ }
 }
 
+// The bar's "Load from file" row asks for a picker; the picker is the
+// webview's own, because mpv has no dialog. The chosen text goes to the app's
+// command, which writes it where mpv can read it, and the bar adds the track
+// with the path that comes back.
+function nativePickSubtitleFile() {
+  try {
+    const invoke = window.__TAURI__?.core?.invoke || window.__TAURI__?.invoke;
+    if (!invoke || !window.MivoSubsPick) return;
+    window.MivoSubsPick.open({ doc, invoke, tellBar: nativeTellBar, log: logEvent });
+  } catch (e) {
+    logEvent(`subs-pick-failed ${String((e && e.message) || e).slice(0, 120)}`);
+  }
+}
+
 function nativeSwitchQuality(id, at) {
   const idx = Number(id);
   const c = nativeSession?.candidates?.[idx];
@@ -16333,6 +16347,8 @@ function nativeOnBarMessage(payload) {
     nativeSwitchQuality(id, at);
   } else if (name === "mivo-next") {
     if (typeof barNextEpisode === "function") barNextEpisode();
+  } else if (name === "mivo-subfile") {
+    nativePickSubtitleFile();
   }
 }
 

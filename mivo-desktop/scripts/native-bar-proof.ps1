@@ -85,6 +85,9 @@ $env:MIVO_BAR_PROOF_HOVER = "next"
 # Arabic frames for the same card and the same pill: a composite is the only
 # place that can show whether the overlay shapes Arabic.
 $env:MIVO_BAR_PROOF_ARABIC = "1"
+# The Load from file row, from the app's side of the wire: the proof sends the
+# message the app sends when a picked file comes back, so the list has to grow.
+$env:MIVO_BAR_PROOF_SUBFILE = $MediaUrl -replace "\.mkv$", ".srt" -replace "odyssey-pilot", "picked"
 # The error card is a state, not a panel: the proof puts it up for one frame.
 $env:MIVO_BAR_PROOF_ERROR = "1"
 # The picture proof needs a picture, not sound. This only reaches the app
@@ -104,6 +107,17 @@ if ($TierC) {
   foreach ($drop in @("MIVO_BAR_PROOF_CAPTION", "MIVO_BAR_PROOF_ARABIC",
                       "MIVO_BAR_PROOF_ERROR", "MIVO_BAR_PROOF_BUFFERING")) {
     Remove-Item "Env:$drop" -ErrorAction SilentlyContinue
+  }
+  # The app restores its last window geometry from %APPDATA%\Mivo\window.json,
+  # and the tier A pass earlier in this job wrote 1600x900 there. Without this
+  # the restore beats MIVO_WINDOW_SIZE and a run that asked for tier C draws
+  # tier A, which is exactly what the tier check caught on the first attempt.
+  $geom = Join-Path $env:APPDATA "Mivo/window.json"
+  if (Test-Path $geom) {
+    Remove-Item $geom -Force
+    Log "tier C: removed the last pass's geometry at $geom"
+  } else {
+    Log "tier C: no saved geometry at $geom"
   }
   Log "tier C pass: window $env:MIVO_WINDOW_SIZE panels $env:MIVO_BAR_PROOF_PANELS"
 }

@@ -1140,6 +1140,12 @@ local function sub_rows()
             state.sid ~= nil and state.sid == tr.id,
             function() mp.set_property("sid", tostring(tr.id)) end)
     end
+    -- The design's last row in this list. The picker itself belongs to the
+    -- app: a file dialog is a window thing and mpv has none, so the press
+    -- asks the app for one and the app answers with a path (see `sub-file`).
+    rows[#rows + 1] = row("Load from file" .. TXT.ell, nil, false, function()
+        PANEL.request_sub_file()
+    end)
     return rows
 end
 
@@ -3270,6 +3276,29 @@ mp.register_script_message("qualities", function(json)
     request_render()
 end)
 
+-- Load from file: the bar draws the row, the app opens the picker, and the
+-- bytes come back here as a path to add. The ask goes out as a client
+-- message the app already forwards to its webview; the answer comes in as
+-- `script-message-to mivo_bar sub-file <path>`.
+PANEL.request_sub_file = function()
+    mp.commandv("script-message", "mivo-subfile")
+end
+
+mp.register_script_message("sub-file", function(path)
+    if type(path) ~= "string" or path == "" then
+        mp.log("error", "mivo bar: the app sent no subtitle path")
+        return
+    end
+    -- `select` because a viewer who just picked a file expects to see it, not
+    -- to hunt for it in the list it is already looking at.
+    mp.commandv("sub-add", path, "select")
+    -- The sheet stays open: the new track appearing in this list is what
+    -- proves the row worked, and it is already the list in front of them.
+    state.panel = "subs"
+    state.panel_kind = "subs"
+    request_render()
+end)
+
 -- The app can open a panel directly: `script-message-to mivo_bar panel subs`
 -- (or audio, quality), which is what a menu item in the app would do.
 local PANEL_NAMES = {
@@ -3663,10 +3692,13 @@ local function arm_proof()
     local function shoot_panels(i)
         if i > #panels then
             state.rtl = was_rtl
-            close_panel()
-            local ok, size = take_proof_shot()
-            mp.log("info", string.format("mivo bar proof shot=%s ok=%s bytes=%s",
-                tostring(proof_shot), tostring(ok), tostring(size)))
+            -- On the table, not a local: the chunk is at the local ceiling.
+            PANEL.proof_subfile(function()
+                close_panel()
+                local ok, size = take_proof_shot()
+                mp.log("info", string.format("mivo bar proof shot=%s ok=%s bytes=%s",
+                    tostring(proof_shot), tostring(ok), tostring(size)))
+            end)
             return
         end
         -- A name ending in -ar shoots that panel right to left, so the mirrored
@@ -3689,6 +3721,43 @@ local function arm_proof()
             shoot_panels(i + 1)
         end)
     end
+    -- Load from file, the app's half of it: the proof sends the same message
+    -- the app sends when a file comes back from the picker, then shoots the
+    -- list. The track count before and after is what fails if the handler or
+    -- the add breaks; the frame is what shows the row and the new track.
+    PANEL.proof_subfile = function(next_fn)
+        local url = os.getenv("MIVO_BAR_PROOF_SUBFILE")
+        if not url or url == "" then
+            next_fn()
+            return
+        end
+        state.panel = "subs"
+        state.panel_kind = "subs"
+        show()
+        render()
+        mp.add_timeout(0.4, function()
+            local before = #((state.tracks or {}).sub or {})
+            mp.commandv("script-message-to", "mivo_bar", "sub-file", url)
+            mp.add_timeout(1.4, function()
+                local after = #((state.tracks or {}).sub or {})
+                state.panel = "subs"
+                state.panel_kind = "subs"
+                render()
+                mp.add_timeout(0.4, function()
+                    local path = proof_shot:gsub("%.png$", "") .. "-subfile.png"
+                    local size = shot_to(path)
+                    mp.log("info", string.format(
+                        "mivo bar proof subfile=%s bytes=%s tracks=%d->%d",
+                        tostring(path), tostring(size), before, after))
+                    write_report(proof_shot .. ".subfile", {
+                        before = before, after = after, url = url,
+                    })
+                    next_fn()
+                end)
+            end)
+        end)
+    end
+
     -- The caption inset needs a caption that obeys style margins, and every
     -- event in the fixture's own ASS carries an explicit \pos. The sidecar
     -- beside the media has a Default style and no \pos, so the block moves when

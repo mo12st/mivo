@@ -253,6 +253,24 @@ async function main() {
       else if (!pattern.test(got)) problems.push(`${suffix} applied "${got}", expected ${pattern}`);
     }
   }
+  if (process.env.MIVO_BAR_PROOF_SUBFILE) {
+    // The bar's Load from file row, the app's half: the proof sent the same
+    // message the app sends, so the list must have grown by exactly one track
+    // and there must be a frame of it. A handler that stopped adding the
+    // track fails here.
+    const frame = shot.replace(/\.png$/, "-subfile.png");
+    if (!existsSync(frame)) problems.push(`no load-from-file frame at ${frame}`);
+    else if (statSync(frame).size <= 1000) problems.push(`the load-from-file frame is empty (${frame})`);
+    const note = `${shot}.subfile`;
+    if (!existsSync(note)) {
+      problems.push("the bar recorded no track count for the load-from-file pass");
+    } else {
+      const counts = JSON.parse(readFileSync(note, "utf8"));
+      if (!(counts.after === counts.before + 1)) {
+        problems.push(`load from file left ${counts.before}->${counts.after} subtitle tracks, not +1`);
+      }
+    }
+  }
   if (process.env.MIVO_BAR_PROOF_BUFFERING) {
     const pill = shot.replace(/\.png$/, "-buffering.png");
     if (!existsSync(pill)) problems.push(`no buffering pill shot at ${pill}`);
