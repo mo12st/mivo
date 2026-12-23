@@ -11,6 +11,7 @@
 // Usage: node scripts/cdp-probe.mjs <port> <outDir>
 
 import { writeFileSync, mkdirSync } from "node:fs";
+import fixtureGuard from "./probe-fixture-guard.cjs";
 
 const port = Number(process.argv[2] || 9222);
 const outDir = process.argv[3] || "ci-shots";
@@ -396,6 +397,25 @@ async function playGate(send, outDir) {
   let audio = null;
   if (expect) {
     audio = await readAudioPanel(send, evalJs, outDir);
+    // Before judging the app, prove this case measured the fixture. The
+    // gate clicks a real title, so the player can be showing a provider
+    // stream; on 23 Dec a run did exactly that, measured a live stream
+    // with no renditions, and reported the app as broken (see the probe's
+    // own line "no [data-a=stream-custom] row; using the stream the player
+    // already opened"). A case that measured the wrong stream is
+    // inconclusive, and it must say so instead of blaming the app.
+    const verdict = fixtureGuard.fixtureVerdict({
+      expectedUrl: mediaUrl,
+      hlsUrl: audio.diag && audio.diag.hlsUrl,
+      videoSrc: audio.diag && audio.diag.src,
+      hlsLevels: audio.diag && audio.diag.hlsLevels,
+    });
+    log(`AUDIO CASE measured=${verdict.measured || "-"} fixture=${mediaUrl}`
+      + ` verdict=${verdict.ok ? "fixture" : "inconclusive"}`);
+    if (!verdict.ok) {
+      throw new Error("AUDIO CASE INCONCLUSIVE (harness, not the app): "
+        + verdict.reason);
+    }
     // Arabic is decided on the stream's own language code or its name:
     // "ara" and "ar" are codes, "Arabic" is a name, and a rendition can
     // be named "Fusha" or "Egyptian" with only the code to say it.
