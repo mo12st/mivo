@@ -32,6 +32,9 @@ function Log([string]$m) {
 
 $wantDllSize = 123267584
 $wantDll = "0cdea144d82472c0fa7b74e6184d30cbea123d2bcad9f4f8dec9bded4fccb62a"
+# The one import Windows does not always provide. It ships beside the player.
+$wantVkSize = 1657784
+$wantVk = "9498883131ff5cf0519700bdcda52713c917b2355cc277af8fade5fd2fe45969"
 
 if (-not (Test-Path $InstallerPath)) { throw "installer missing: $InstallerPath" }
 if (-not (Test-Path $ProbeExePath)) { throw "probe exe missing: $ProbeExePath" }
@@ -99,6 +102,53 @@ Log "installed dll=$dll bytes=$dllSize sha256=$dllHash"
 if ($dllSize -ne $wantDllSize) { throw "installed dll size $dllSize != $wantDllSize" }
 if ($dllHash -ne $wantDll) { throw "installed dll sha256 $dllHash != $wantDll" }
 
+# ---- 1b. the loader libmpv imports, and where it came from --------------
+# His machine had libmpv-2.dll and Windows would not load it: vulkan-1.dll is
+# a hard import, and a clean Windows has no Vulkan loader. The installer now
+# carries it. This proves two things a hash cannot: that the DLL loads from
+# the install directory, and that the vulkan-1.dll satisfying the import was
+# OUR copy rather than a System32 one that happens to be on the runner.
+$vk = Join-Path $installDir "vulkan-1.dll"
+if (-not (Test-Path $vk)) {
+  throw "vulkan-1.dll is NOT beside the app after installing: libmpv-2.dll cannot load without it"
+}
+$vkSize = (Get-Item $vk).Length
+$vkHash = (Get-FileHash $vk -Algorithm SHA256).Hash.ToLower()
+Log "installed vulkan-1.dll=$vk bytes=$vkSize sha256=$vkHash"
+if ($vkSize -ne $wantVkSize) { throw "installed vulkan-1.dll size $vkSize != $wantVkSize" }
+if ($vkHash -ne $wantVk) { throw "installed vulkan-1.dll sha256 $vkHash != $wantVk" }
+
+Add-Type -Namespace Mivo -Name Loader -MemberDefinition @"
+[DllImport("kernel32", CharSet = CharSet.Unicode, SetLastError = true)]
+public static extern bool SetDllDirectoryW(string path);
+[DllImport("kernel32", CharSet = CharSet.Unicode, SetLastError = true)]
+public static extern IntPtr LoadLibraryExW(string path, IntPtr file, uint flags);
+[DllImport("kernel32", CharSet = CharSet.Unicode, SetLastError = true)]
+public static extern IntPtr GetModuleHandleW(string name);
+[DllImport("kernel32", CharSet = CharSet.Unicode, SetLastError = true)]
+public static extern uint GetModuleFileNameW(IntPtr module, System.Text.StringBuilder buffer, uint size);
+"@
+
+[void][Mivo.Loader]::SetDllDirectoryW($installDir)
+# LOAD_WITH_ALTERED_SEARCH_PATH: the loaded DLL's own directory comes first for
+# its dependencies, which is the search order the installed app gets.
+$module = [Mivo.Loader]::LoadLibraryExW((Join-Path $installDir "libmpv-2.dll"), [IntPtr]::Zero, 0x8)
+if ($module -eq [IntPtr]::Zero) {
+  $err = [System.Runtime.InteropServices.Marshal]::GetLastWin32Error()
+  throw "libmpv-2.dll would not load from the install directory (win32 error $err)"
+}
+$vkModule = [Mivo.Loader]::GetModuleHandleW("vulkan-1.dll")
+if ($vkModule -eq [IntPtr]::Zero) {
+  throw "libmpv-2.dll loaded but vulkan-1.dll is not in the process: the import was not satisfied"
+}
+$buffer = New-Object System.Text.StringBuilder 1024
+[void][Mivo.Loader]::GetModuleFileNameW($vkModule, $buffer, 1024)
+$vkFrom = $buffer.ToString()
+Log "vulkan-1.dll resolved from: $vkFrom"
+if (-not $vkFrom.StartsWith($installDir, [System.StringComparison]::OrdinalIgnoreCase)) {
+  throw "vulkan-1.dll was loaded from $vkFrom, not from the install directory: this run proves nothing about a machine without one"
+}
+
 # ---- 2. the installed DLL plays, with the bar over the picture -----------
 # The probe exe is the only build that can be driven over CDP; it is copied
 # in beside the installed DLL so nothing here depends on the CI-side copy.
@@ -130,6 +180,9 @@ $result = [ordered]@{
   dll_bytes = $dllSize
   dll_sha256 = $dllHash
   dll_is_pinned_build = ($dllHash -eq $wantDll)
+  vulkan_dll = $vk
+  vulkan_dll_sha256 = $vkHash
+  vulkan_loaded_from = $vkFrom
   bar_proof_exit = $barCode
 }
 $result | ConvertTo-Json -Depth 4 | Out-File -FilePath $report -Encoding utf8
