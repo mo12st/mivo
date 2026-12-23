@@ -54,10 +54,13 @@ $env:MIVO_BAR_PROOF_SHOT = $shot
 $env:MIVO_BAR_PROOF_DELAY = "8"
 # One capture per panel, then the bar shot; the harness waits for the bar's
 # report, which the script writes last, so every panel file is on disk by then.
-$env:MIVO_BAR_PROOF_PANELS = "subs,audio,quality,more"
+$env:MIVO_BAR_PROOF_PANELS = "subs,audio,quality,more,upnext"
 # The quality list belongs to the app; the proof feeds the design's own
 # reference rows so the panel can be judged before the app is wired.
 $env:MIVO_BAR_PROOF_QUALITIES = '{"current":"1080p","items":[{"id":"auto","label":"Auto","meta":"recommended"},{"id":"2160p","label":"2160p HDR","meta":"18.4 GB"},{"id":"1080p","label":"1080p","meta":"6.2 GB"},{"id":"720p","label":"720p","meta":"2.1 GB"}]}'
+# The card's copy comes from the app in normal use; the proof feeds the design's
+# own reference card so it can be judged before that wiring lands.
+$env:MIVO_BAR_PROOF_UPNEXT = '{"open":true,"eyebrow":"UP NEXT","title":"The Vanishing of Will Byers","meta":"S1 E2 - 48 min","button":"Play next","countdown":"12s","progress":0.62}'
 $env:MIVO_MPV_LOG = "1"
 $env:MIVO_TEST_MEDIA_URL = $MediaUrl
 

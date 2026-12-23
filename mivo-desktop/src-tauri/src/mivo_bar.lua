@@ -1859,6 +1859,9 @@ local proof_delay = tonumber(os.getenv("MIVO_BAR_PROOF_DELAY") or "6") or 6
 -- quality list for the app-fed panel (the app sends the real one).
 local proof_panels = os.getenv("MIVO_BAR_PROOF_PANELS")
 local proof_qualities = os.getenv("MIVO_BAR_PROOF_QUALITIES")
+-- The app owns the next episode; the proof feeds the card so it can be judged
+-- before the app is wired to send one.
+local proof_upnext = os.getenv("MIVO_BAR_PROOF_UPNEXT")
 
 if proof_shot then
     local f = io.open(proof_shot .. ".loaded", "w")
@@ -2434,6 +2437,12 @@ local function arm_proof()
     if proof_panels then
         for name in proof_panels:gmatch("[^,]+") do
             panels[#panels + 1] = name
+        end
+    end
+    if proof_upnext and mp.utils and mp.utils.parse_json then
+        local ok, v = pcall(mp.utils.parse_json, proof_upnext)
+        if ok and type(v) == "table" then
+            state.upnext = v
         end
     end
     if proof_qualities and mp.utils and mp.utils.parse_json then
