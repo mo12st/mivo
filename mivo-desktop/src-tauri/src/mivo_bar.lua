@@ -278,10 +278,12 @@ local TIERS = {
         top_h = 92, play_glyph = 24, icon_glyph = 18, time_box = 36,
         time_h = 15, title_x = 46, back_title_gap = 12, has_chip = false,
         has_next = false, chap_h = 9,
-        left = { play = 28, back = 74, fwd = 111, vol = 148, vol_rail = 185 },
+        -- Follows the gap table (3 px in a cluster), which disagrees with the
+        -- sheet's worked x values (4 px there); the table is the rule.
+        left = { play = 28, back = 71, fwd = 108, vol = 145, vol_rail = 181 },
         -- Tier C drops the speed chip and the next-episode button; both stay
         -- reachable from the panel and the keys, and nothing replaces them.
-        right = { sub = -138, audio = -100, fs = -62 },
+        right = { sub = -136, audio = -99, fs = -62 },
     },
 }
 
@@ -531,27 +533,38 @@ local function draw_bar()
         return fill(HOVER, OPAQUE, circle_path(box.x + box.w / 2, Y(M, box.y + box.h / 2), box.w / 2))
     end
 
-    -- Scrim: the spec's 24 alpha stops, doubled to 48 bands because the
-    -- spec allows that on a frame bright enough to show the steps, with the
-    -- alpha interpolated at each band's midpoint.
-    local BANDS = 48
-    local band_h = M.scrim / BANDS
-    for i = 1, BANDS do
-        local mid = (i - 0.5) * band_h
-        local pos = (mid / M.scrim) * (#SCRIM_ALPHA - 1) + 1
-        local i0 = math.floor(pos)
-        local frac = pos - i0
-        local a0 = SCRIM_ALPHA[i0]
-        local a1 = SCRIM_ALPHA[math.min(#SCRIM_ALPHA, i0 + 1)]
-        local alpha = math.floor(a0 + (a1 - a0) * frac + 0.5)
-        local y0 = M.fh - M.scrim + (i - 1) * band_h
-        out[#out + 1] = fill(BLACK, alpha, rect_path(state.ox, state.oy + y0, M.fw, band_h + 1))
+    -- Scrim. ASS cannot fill a shape with a gradient, and stacked bands of
+    -- 16 px show as stripes at this alpha range, so this is one rect per
+    -- pixel row, each overlapping the next by a row, with the alpha taken
+    -- from the spec's stop table at that row's position. The gradient stops
+    -- at the band: the bar's own height, nothing above it.
+    local function gradient(stops, height, top_down)
+        local out_rows = {}
+        local n = math.max(1, math.floor(height))
+        for i = 0, n - 1 do
+            local t = (i + 0.5) / n
+            if top_down then
+                t = 1 - t
+            end
+            local pos = t * (#stops - 1) + 1
+            local i0 = math.floor(pos)
+            local frac = pos - i0
+            local a0 = stops[i0]
+            local a1 = stops[math.min(#stops, i0 + 1)]
+            local alpha = math.floor(a0 + (a1 - a0) * frac + 0.5)
+            out_rows[#out_rows + 1] = { y = i, alpha = alpha }
+        end
+        return out_rows
     end
-    -- Top bar scrim: 8 bands over 118 px.
-    local top_h = M.top_h / #TOPSCRIM_ALPHA
-    for i, alpha in ipairs(TOPSCRIM_ALPHA) do
-        local y0 = (i - 1) * top_h
-        out[#out + 1] = fill(BLACK, alpha, rect_path(state.ox, state.oy + y0, M.fw, top_h + 1))
+
+    local band_px = math.max(1, math.floor(M.band))
+    for _, row in ipairs(gradient(SCRIM_ALPHA, band_px, false)) do
+        -- Row 0 is the frame's bottom edge: the dark end of the curve.
+        local y = state.oy + M.fh - (row.y + 1)
+        out[#out + 1] = fill(BLACK, row.alpha, rect_path(state.ox, y, M.fw, 2))
+    end
+    for _, row in ipairs(gradient(TOPSCRIM_ALPHA, M.top_h, true)) do
+        out[#out + 1] = fill(BLACK, row.alpha, rect_path(state.ox, state.oy + row.y, M.fw, 2))
     end
 
     -- Title: the real media title, nothing invented.

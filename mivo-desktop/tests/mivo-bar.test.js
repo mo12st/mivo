@@ -85,10 +85,15 @@ test("the three tiers carry the spec's numbers, and tier C drops two controls", 
   // Tier A right cluster: 1313, 1361, 1409, 1462, 1510 at 1600 wide.
   assert.match(bar, /right = \{ sub = -287, audio = -239, chip = -191, next = -138, fs = -90 \}/);
   assert.match(bar, /right = \{ sub = -254, audio = -210, chip = -166, next = -120, fs = -76 \}/);
-  assert.match(bar, /right = \{ sub = -138, audio = -100, fs = -62 \}/);
-  // The scrim is the spec's stop table, doubled to 48 bands.
-  assert.match(bar, /local BANDS = 48/);
+  assert.match(bar, /right = \{ sub = -136, audio = -99, fs = -62 \}/);
+  // Tier C follows the gap table (3), not the sheet's worked x values.
+  assert.match(bar, /left = \{ play = 28, back = 71, fwd = 108, vol = 145, vol_rail = 181 \}/);
+  // The scrim is the spec's stop table drawn one row at a time, and it
+  // stops at the band instead of running up the picture.
   assert.match(bar, /local SCRIM_ALPHA = \{/);
+  assert.match(bar, /local function gradient\(stops, height, top_down\)/);
+  assert.match(bar, /local band_px = math\.max\(1, math\.floor\(M\.band\)\)/);
+  assert.match(bar, /local y = state\.oy \+ M\.fh - \(row\.y \+ 1\)/);
 });
 
 test("every control the bar paints also does something", () => {
