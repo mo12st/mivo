@@ -273,3 +273,23 @@ test("stats and sleep read mpv and need nothing from the app", () => {
   assert.match(bar, /state\.sleep_eof = true/);
   assert.match(bar, /return sleep_rows\(\), "SLEEP"/);
 });
+
+test("chapters are a capped list with a door, never a scroll", () => {
+  assert.match(bar, /chapters = 380, chapters_all = 380,/);
+  assert.match(bar, /kind = "row", h = 34, label = ch\.title or/);
+  // The current chapter keeps the red time and the .10 fill, and carries no
+  // check: the sheet says the time is the marker there.
+  assert.match(bar, /selected = \(i == cur\), no_check = true,/);
+  assert.match(bar, /meta_warn = \(i == cur\),/);
+  assert.match(bar, /it\.meta_warn and RED or PANEL_DIM/);
+  assert.match(bar, /if it\.selected and not it\.no_check then/);
+  // The count row is a door to the full list, not a scrollbar.
+  assert.match(bar, /kind = "countrow", h = 32,/);
+  assert.match(bar, /act = function\(\) state\.panel = "chapters_all" end/);
+  assert.match(bar, /local items = chapter_rows\(6\)/);
+  assert.match(bar, /local items = chapter_rows\(12\)/);
+  // The full list has a back chevron, and no scroll state exists anywhere.
+  assert.match(bar, /state\.panel == "chapters_all"/);
+  assert.match(bar, /act = function\(\) state\.panel = "chapters" end/);
+  assert.ok(!/state\.scroll|scroll_offset|scrollTop/.test(bar), "no scroll state in the bar");
+});

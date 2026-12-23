@@ -639,7 +639,7 @@ local ICON = "&H73EEEEF2"
 -- Panel frames: the sheet's own sizes, one per panel.
 local PANEL_W = {
     subs = 308, audio = 308, quality = 308, more = 356,
-    speed = 308, chapters = 308, loop = 308, sleep = 308, stats = 420, all = 308,
+    speed = 308, chapters = 380, chapters_all = 380, loop = 308, sleep = 308, stats = 420, all = 308,
 }
 
 local LANGS = {
@@ -775,16 +775,49 @@ local function speed_rows()
     return rows
 end
 
-local function chapter_rows()
-    local rows = {}
+-- Which chapter the playhead is in, so the list can mark it.
+local function current_chapter()
+    local idx = nil
     for i, ch in ipairs(state.chapters or {}) do
-        rows[#rows + 1] = row(ch.title or ("Chapter " .. i), fmt_time(ch.time, false),
-            false, function() mp.commandv("seek", string.format("%.3f", ch.time), "absolute") end)
+        if state.time >= ch.time then idx = i end
+    end
+    return idx
+end
+
+local function chapter_rows(limit)
+    local rows = {}
+    local cur = current_chapter()
+    for i, ch in ipairs(state.chapters or {}) do
+        if limit and i > limit then break end
+        rows[#rows + 1] = {
+            kind = "row", h = 34, label = ch.title or ("Chapter " .. i),
+            meta = fmt_time(ch.time, false), selected = (i == cur), no_check = true,
+            meta_warn = (i == cur),
+            act = function() mp.commandv("seek", string.format("%.3f", ch.time), "absolute") end,
+        }
     end
     if #rows == 0 then
         rows[1] = { kind = "note", h = PANEL.row, label = "No chapters in this file" }
     end
     return rows
+end
+
+-- The count row is a door, not a scrollbar: it opens the full list.
+local function chapters_items()
+    local items = chapter_rows(6)
+    local n = #(state.chapters or {})
+    if n > 0 then
+        items[#items + 1] = { kind = "divider", h = 1 }
+        items[#items + 1] = { kind = "countrow", h = 32,
+            label = (n == 1) and "1 chapter" or (n .. " chapters"),
+            act = function() state.panel = "chapters_all" end }
+    end
+    return items, "CHAPTERS"
+end
+
+local function chapters_all_items()
+    local items = chapter_rows(12)
+    return items, "CHAPTERS"
 end
 
 local function loop_rows()
@@ -1020,7 +1053,8 @@ local function panel_items(M)
     if p == "quality" then return quality_items() end
     if p == "more" then return more_items() end
     if p == "speed" then return list_items(speed_rows()), "SPEED" end
-    if p == "chapters" then return list_items(chapter_rows()), "CHAPTERS" end
+    if p == "chapters" then return chapters_items() end
+    if p == "chapters_all" then return chapters_all_items() end
     if p == "loop" then return list_items(loop_rows()), "LOOP" end
     if p == "sleep" then return sleep_rows(), "SLEEP" end
     if p == "stats" then return stat_rows(), "STATS" end
@@ -1171,6 +1205,16 @@ local function draw_panel(M)
     end
     hits[#hits + 1] = { x = close.x, y = close.y, w = close.w, h = close.h, key = "close",
         act = function() state.panel = nil end }
+    if state.panel == "chapters_all" then
+        local dir = state.rtl and 1 or -1
+        local bx = state.rtl and (P.x + P.w - 18 * s) or (P.x + 18 * s)
+        local bcy = head_y + header_h / 2
+        out[#out + 1] = fill(state.hover_panel == "back" and IVORY or PANEL_LABEL, OPAQUE,
+            poly_path({ { bx + dir * 4 * s, bcy - 6 * s }, { bx - dir * 3 * s, bcy },
+                { bx + dir * 4 * s, bcy + 6 * s } }))
+        hits[#hits + 1] = { x = P.x + 6 * s, y = head_y, w = 30 * s, h = header_h, key = "back",
+            act = function() state.panel = "chapters" end }
+    end
     P.cursor = P.cursor + header_h
 
     local n = 0
@@ -1202,9 +1246,10 @@ local function draw_panel(M)
             end
             if it.meta and #it.meta > 0 then
                 out[#out + 1] = label_right(meta_right, text_y + 1.5 * s, 11 * s,
-                    F_TEXT_BOLD, 700, PANEL_DIM, OPAQUE, string.format("%.2f", 0.66 * s), it.meta)
+                    F_TEXT_BOLD, 700, it.meta_warn and RED or PANEL_DIM, OPAQUE,
+                    string.format("%.2f", 0.66 * s), it.meta)
             end
-            if it.selected then
+            if it.selected and not it.no_check then
                 local cx = state.rtl and (P.body_x + PANEL.row_pad * s + 7.5 * s)
                     or (P.body_x + P.body_w - PANEL.row_pad * s - 7.5 * s)
                 if not blit("check", cx - 7.5 * s, y + PANEL.row * s / 2 - 7.5 * s, 15 * s, 15 * s) then
@@ -1286,6 +1331,21 @@ local function draw_panel(M)
                 11 * s, F_TEXT_BOLD, 700, PANEL_DIM, OPAQUE, string.format("%.2f", 0.66 * s), it.label)
             out[#out + 1] = label_right(P.body_x + P.body_w - 10 * s, y + (PANEL.row * s - 12 * s * 1.3) / 2,
                 12 * s, F_TEXT_BLACK, 800, it.warn and RED or PANEL_DIM, OPAQUE, "0", it.value)
+        elseif it.kind == "countrow" then
+            local key = "count" .. n
+            if state.hover_panel == key then
+                out[#out + 1] = fill(PANEL_HOVER, OPAQUE,
+                    rr_path(P.body_x, y + 1 * s, P.body_w, ih - 2 * s, PANEL.row_radius * s))
+            end
+            out[#out + 1] = label(P.body_x + PANEL.row_pad * s, y + (ih - 13.5 * s * 1.3) / 2,
+                13.5 * s, F_TEXT, 600, IVORY, OPAQUE, "0", it.label)
+            local dir = state.rtl and -1 or 1
+            local chx = state.rtl and (P.body_x + PANEL.row_pad * s + 3 * s)
+                or (P.body_x + P.body_w - PANEL.row_pad * s - 9 * s)
+            local cy = y + ih / 2
+            out[#out + 1] = fill(PANEL_DIM, OPAQUE, poly_path({
+                { chx, cy - 5 * s }, { chx + dir * 6 * s, cy }, { chx, cy + 5 * s } }))
+            hits[#hits + 1] = { x = P.body_x, y = y, w = P.body_w, h = ih, key = key, act = it.act }
         elseif it.kind == "cells" then
             local cols = 2
             local cell_w = (P.body_w - PANEL.cell_gap * s) / cols
@@ -2038,7 +2098,7 @@ end)
 -- (or audio, quality), which is what a menu item in the app would do.
 local PANEL_NAMES = {
     subs = true, audio = true, quality = true, more = true,
-    speed = true, chapters = true, loop = true, sleep = true, stats = true,
+    speed = true, chapters = true, chapters_all = true, loop = true, sleep = true, stats = true,
 }
 mp.register_script_message("panel", function(name)
     if PANEL_NAMES[name] then
