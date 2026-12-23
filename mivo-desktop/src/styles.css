@@ -2898,3 +2898,12 @@ img.wordmark{width:96px;height:auto;display:block;object-fit:contain;
    "دوّر على فيلم أو مسلسل…"). Measured in the real top bar at 1600x900:
    field content 179px, placeholders 169/170/159px. */
 @media(min-width:1241px){#top .sbar{width:300px}}
+
+/* engine/ui — the Arabic eyebrow in the player's next-up card.
+   The Latin eyebrow is 11px uppercase with .08em tracking and 2px of flex
+   gap to the title under it. Arabic has no uppercase, tracking breaks the
+   joins, and Cairo at this size sits close enough to the title that its ink
+   meets it — the designer's plate caught the eyebrow and the title touching.
+   Arabic gets Cairo at 11px/700, line-height 1.4, no tracking, and 9px of
+   air under it (2px flex gap + 7px). The Latin eyebrow is untouched. */
+[dir=rtl] .nextup .nu-tx small{font-size:11px;font-weight:700;line-height:1.4;letter-spacing:0;margin-bottom:7px}
