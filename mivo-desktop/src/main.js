@@ -8664,6 +8664,9 @@ function wireEpisodeNav(item, ep, onGo, onResolve) {
     nav.next = info; onResolve?.(1, info);
     if (document.body.contains(nextBtn)) paint(nextBtn, info, t("nextEpisode"));
     if (info) prefetchCandidates(info.item, info.episode);
+    // The bar's card is about this episode, so it is told as soon as it is
+    // known, and again when its still has been turned into pixels.
+    if (info) nativeSendUpNext(info);
   }).catch(() => {});
   if (prevBtn) prevBtn.onclick = () => { if (nav.prev) onGo(nav.prev); };
   if (nextBtn) nextBtn.onclick = () => { if (nav.next) onGo(nav.next); };
@@ -16325,6 +16328,37 @@ function nativePickSubtitleFile() {
     window.MivoSubsPick.open({ doc, invoke, tellBar: nativeTellBar, log: logEvent });
   } catch (e) {
     logEvent(`subs-pick-failed ${String((e && e.message) || e).slice(0, 120)}`);
+  }
+}
+
+// The up-next card: the next episode's copy, then its still as the pixels the
+// bar can blit. No countdown is sent, because nothing advances on its own yet
+// and a number counting down to nothing is a control that does nothing.
+function nativeSendUpNext(info) {
+  try {
+    const e = info?.episode;
+    if (!e) return;
+    const se = `S${e.season} E${e.episode}`;
+    const title = e.name || displayTitle(info.item) || "";
+    const copy = { eyebrow: "UP NEXT", title, meta: se, button: "Play next" };
+    nativeTellBar("upnext", JSON.stringify(copy));
+    const url = e.thumbnail_url || info.item?.backdrop_url || info.item?.poster_url || "";
+    const invoke = window.__TAURI__?.core?.invoke || window.__TAURI__?.invoke;
+    const F = window.MivoFrameExport;
+    if (!url || !invoke || !F) return;
+    F.exportStill({
+      url, invoke, name: "upnext",
+      decode: F.realDecode, draw: F.realDraw,
+    }).then((out) => {
+      if (!out.ok) { logEvent(`upnext-still-skipped ${out.reason}`); return; }
+      nativeTellBar("upnext", JSON.stringify({
+        ...copy, thumb: out.path, thumb_w: out.width, thumb_h: out.height,
+      }));
+    }).catch((err) => {
+      logEvent(`upnext-still-failed ${String((err && err.message) || err).slice(0, 120)}`);
+    });
+  } catch (e) {
+    logEvent(`upnext-send-failed ${String((e && e.message) || e).slice(0, 120)}`);
   }
 }
 
