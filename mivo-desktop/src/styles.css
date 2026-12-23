@@ -2772,7 +2772,7 @@ body.density-compact{--card-w:144px;--vpx:24px}
 .ep-ph{background:linear-gradient(155deg,var(--ph1,#2B3138),var(--ph2,#171A1F) 72%);display:grid;place-items:center;color:rgba(242,238,238,.45)}
 /* An episode card with no still says what it knows: the number, then the
    title. Same neutral tone as before, bottom-aligned like a caption. */
-.epc-th .ep-ph{display:flex;flex-direction:column;justify-content:flex-end;align-items:flex-start;gap:3px;padding:10px 12px;text-align:start}
+.epc-th .ep-ph{display:flex;flex-direction:column;justify-content:flex-end;align-items:flex-start;gap:3px;padding:12px 14px;text-align:start}
 .epc-th .ep-ph b{font-size:22px;font-weight:800;letter-spacing:-.02em;color:rgba(242,238,238,.92)}
 .epc-th .ep-ph small{font-size:11.5px;line-height:1.25;color:rgba(242,238,238,.56);display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
 .ep-ph-ic{display:grid;place-items:center}

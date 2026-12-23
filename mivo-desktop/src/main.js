@@ -5558,8 +5558,10 @@ function episodesHtml(item, season, currentEp = null) {
     const [g1, g2] = epPhGrad
       ? epPhGrad(`${item.title}:${e.season}:${e.episode}`)
       : ["#2B3138", "#171A1F"];
-    const nm = e.name && !/^episode\s*\d+$/i.test(String(e.name).trim()) ? e.name : "";
-    return `<div class="art-ph ep-ph" style="--ph1:${g1};--ph2:${g2}" aria-hidden="true"><b>E${e.episode}</b>${nm ? `<small dir="auto">${esc(nm)}</small>` : ""}</div>`;
+    // The number only: the row under the plate already names the episode
+    // and its runtime, and two copies of the same words stacked read as
+    // unfinished. The plate's job is to stop the thumb being a void.
+    return `<div class="art-ph ep-ph" style="--ph1:${g1};--ph2:${g2}" aria-hidden="true"><b>E${e.episode}</b></div>`;
   };
   const epArt = (e, idx = 99) => { const raw = epThumb(e);
     // Cinemeta stills redirect to TMDB w780 (~59KB each); w185 is
