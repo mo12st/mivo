@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<title>Mivo failure card — proof</title>
+<!-- The app's own stylesheet, so a frame of this page is a frame of the card
+     the app draws, not a drawing of it. -->
+<link rel="stylesheet" href="styles.css" />
+<style>
+  /* Proof chrome only: the card itself is absolute inside its shell, so the
+     page gives each one a shell the size the player gives it. */
+  body{margin:0;background:#0b0b0d;font-family:Manrope,system-ui,sans-serif}
+  .grid{display:grid;grid-template-columns:1fr 1fr;gap:0}
+  .cell{position:relative;height:340px;border:1px solid #1c1c20;overflow:hidden}
+  .cell .pl-start{position:absolute;inset:0;background:linear-gradient(135deg,#2a2430,#11161c 60%,#3a2a2a)}
+  .ptag{position:absolute;top:6px;left:8px;z-index:9;font:600 11px Manrope;color:#7d7d86;letter-spacing:.08em;text-transform:uppercase}
+</style>
+</head>
+<body>
+<div class="grid" id="grid"></div>
+<script src="i18n.js"></script>
+<script src="fail-card.js"></script>
+<script>
+  const params = new URLSearchParams(location.search);
+  const reasons = (params.get("reasons") || "failReasonCodec,failReasonOffline").split(",");
+  const langs = (params.get("langs") || "en,ar").split(",");
+  const esc = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, (c) =>
+    ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  const grid = document.getElementById("grid");
+  let focusFirst = params.get("focus") !== "0";
+  for (const lang of langs) {
+    for (const reason of reasons) {
+      const cell = document.createElement("div");
+      cell.className = "cell";
+      cell.setAttribute("dir", lang === "ar" ? "rtl" : "ltr");
+      const tag = document.createElement("span");
+      tag.className = "ptag";
+      tag.textContent = `${reason} · ${lang}`;
+      const bg = document.createElement("div");
+      bg.className = "pl-start";
+      const box = document.createElement("div");
+      box.className = "pl-fail";
+      box.setAttribute("role", "alert");
+      box.innerHTML = window.MivoFailCard.boxHtml({
+        reasonKey: reason,
+        t: (key) => window.MivoI18n.t(lang, key),
+        esc,
+      });
+      cell.append(bg, tag, box);
+      grid.appendChild(cell);
+      // The app focuses the primary button when the card appears, so the ring
+      // is part of what the frame has to show.
+      if (focusFirst) {
+        box.querySelector("[data-a='pretry']")?.focus({ preventScroll: true });
+        focusFirst = false;
+      }
+    }
+  }
+</script>
+</body>
+</html>

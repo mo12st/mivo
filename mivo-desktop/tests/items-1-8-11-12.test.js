@@ -200,6 +200,9 @@ function loadFail() {
     : sel === "#find-note" ? { setAttribute() {} } : null;
   const document = { createElement: mkEl };
   let failState = null;
+  // The card's markup lives in its own module now; the harness hands it in the
+  // way the app's window does, so this still tests the shipped template.
+  globalThis.window = { MivoFailCard: require("../src/fail-card.js") };
   const fn = new Function("$", "document", "diagPlay", "diagWork",
     "playerStill", "t", "esc", "ic", "playerFailState",
     extract("function paintPlayerFail(", "// A failure before the player")

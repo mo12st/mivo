@@ -16079,16 +16079,19 @@ function paintPlayerFail(item, episode, reasonKey = "failReasonStream", diag = n
   box.className = "pl-fail";
   box.setAttribute("dir", "auto");
   box.setAttribute("role", "alert");
-  // The settings test stream has nowhere to fail over to: it offers the
-  // settings that produced it instead of a retry that cannot work.
-  box.innerHTML = item?.id === "__test__"
-    ? `<span class="pl-fail-ic">${ic("alert")}</span>
-    <p>${esc(t("streamFail"))}</p>
-    <small class="pl-fail-reason">${esc(t("failReasonStream"))}</small>
-    <div class="pl-fail-acts">
-      <button class="btn p" data-a="psettings">${esc(t("settings"))}</button>
-      <button class="btn s" data-a="pclose">${esc(t("back"))}</button>
-    </div>`
+  // Which sentence: the caller names the two causes it knows for certain
+  // (nothing was found, or the search ended), and for a stream failure the
+  // attribution the app already wrote to diag picks a more exact one where it
+  // genuinely distinguishes them. The card may say less than the log, never
+  // more.
+  const card = (typeof window !== "undefined" && window.MivoFailCard) || null;
+  const failKey = reasonKey === "failReasonStream" && card
+    ? card.reasonKeyFor(diag)
+    : reasonKey;
+  box.innerHTML = card
+    ? card.boxHtml({
+        reasonKey: failKey, t, esc, testStream: item?.id === "__test__",
+      })
     : `<span class="pl-fail-ic">${ic("alert")}</span>
     <p>${esc(t("allSourcesFailed"))}</p>
     <small class="pl-fail-reason">${esc(t(reasonKey))}</small>
