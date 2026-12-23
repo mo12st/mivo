@@ -6163,6 +6163,11 @@ async function loadImdbRating() {
   if (currentItem?.id === item.id && imdbRatingOf(item) == null) {
     const score = document.getElementById("imdb-score");
     if (score) score.innerHTML = extScoreHtml(null);
+    // A source pill with no value behind it is not rendered at all: the
+    // label alone read as a value that failed to load (his Made in Abyss
+    // frame). Only the action-row pill goes; the source card in the hero
+    // keeps its link to IMDb.
+    score?.closest(".dinfo .acts")?.querySelector(".ext-card.imdb")?.classList.add("is-empty");
     const sub = document.getElementById("imdb-sub");
     if (sub) sub.textContent = `${t("extNoRating")} · ${t("imdbOpen")}`;
   }
@@ -10685,7 +10690,7 @@ function settingsSection(sec, version, platform, nativeDllStatus = null) {
       sRow(t("shortcuts"), t("shortcutsBody"), sBtn("keys", t("viewShortcuts"))),
     ]) + (setMatch(`${t("shortcuts")} keyboard`) ? `<div class="grp"><div class="sr">
       <dl class="shl set-shl">
-      ${row(t("kSearch"), "Ctrl K")}${row(t("kSidebar"), "Ctrl B")}${row(t("kBack"), "Esc")}
+      ${row(t("kSearch"), "Ctrl K")}${row(t("kBack"), "Esc")}
       ${row(t("kPlay"), "Space / K")}${row(t("kSeek"), `← → / J L · ${t("secondsUnit")(settings.seekStep)}`)}
       ${row(t("kVolume"), "↑ ↓")}${row(t("kMute"), "M")}${row(t("kFull"), "F")}
       ${row(t("kSkip"), "S")}${row(t("kNextEp"), "N")}${row(t("kPrevEp"), "Shift N")}${row(t("kBookmark"), "B")}
