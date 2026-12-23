@@ -110,6 +110,42 @@ struct MpvEventEndFile {
     playlist_insert_num_entries: c_int,
 }
 
+/// The player settings mpv has to act on itself. The app sends them with the
+/// play, so a row in Settings changes the native path too instead of being
+/// honoured by HTML5 alone. Every field is optional on the wire: a play that
+/// sends nothing gets exactly the player this file had before.
+#[derive(Clone, serde::Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct NativeOptions {
+    pub speed: f64,
+    pub alang: String,
+    pub slang: String,
+    pub sub_size: f64,
+    pub sub_color: String,
+    pub sub_bg: f64,
+    pub sub_pos: f64,
+    pub sub_delay: f64,
+    pub hwdec: String,
+    pub normalize: bool,
+}
+
+impl Default for NativeOptions {
+    fn default() -> Self {
+        NativeOptions {
+            speed: 1.0,
+            alang: String::new(),
+            slang: String::new(),
+            sub_size: 100.0,
+            sub_color: "#F2EEEE".to_string(),
+            sub_bg: 72.0,
+            sub_pos: -4.0,
+            sub_delay: 0.0,
+            hwdec: "auto".to_string(),
+            normalize: false,
+        }
+    }
+}
+
 /// What a `script-message` from the bar looks like once it reaches the app.
 #[derive(Clone, serde::Serialize)]
 struct MpvMessage {
@@ -352,6 +388,7 @@ pub fn mpv_play(
     native_controls: bool,
     start: Option<f64>,
     x: i32, y: i32, w: i32, h: i32,
+    options: Option<NativeOptions>,
 ) -> Result<String, String> {
     let mut guard = slot().lock().map_err(|_| "native player lock poisoned".to_string())?;
     if guard.is_some() {
@@ -388,8 +425,45 @@ pub fn mpv_play(
         }
         opt("vo", "gpu-next");
         opt("gpu-api", "d3d11"); // his machine has a driver; d3d11 is the safe one
-        opt("hwdec", "auto-safe");
         opt("keep-open", "no");
+        // Settings the app owns, applied here so the native path honours the
+        // same rows the HTML5 path does. Anything left at its default is not
+        // written at all, so mpv keeps its own default rather than ours.
+        let nopt = options.unwrap_or_default();
+        opt("hwdec", if nopt.hwdec == "off" { "no" } else { "auto-safe" });
+        if nopt.speed.is_finite() && (nopt.speed - 1.0).abs() > 0.001 {
+            opt("speed", &format!("{:.2}", nopt.speed.clamp(0.25, 4.0)));
+        }
+        // "original" and "off" are the app's words for "no preference", not
+        // language codes: only a two-letter code reaches mpv.
+        let language = |raw: &str| -> Option<String> {
+            let code = raw.trim().to_ascii_lowercase();
+            if code.len() == 2 && code.chars().all(|c| c.is_ascii_alphabetic()) {
+                Some(code)
+            } else {
+                None
+            }
+        };
+        if let Some(code) = language(&nopt.alang) { opt("alang", &code); }
+        if let Some(code) = language(&nopt.slang) { opt("slang", &code); }
+        // Subtitle rendering: the five values the HTML5 path writes as CSS,
+        // as mpv's own options. mpv's sub-font-size is 55 at the app's 100%.
+        let size = if nopt.sub_size.is_finite() { nopt.sub_size.clamp(50.0, 200.0) } else { 100.0 };
+        opt("sub-font-size", &format!("{:.0}", (55.0 * size / 100.0).round()));
+        let colour = nopt.sub_color.trim();
+        let hex = colour.len() == 7 && colour.starts_with('#')
+            && colour[1..].chars().all(|c| c.is_ascii_hexdigit());
+        if hex { opt("sub-color", colour); }
+        let bg = if nopt.sub_bg.is_finite() { nopt.sub_bg.clamp(0.0, 100.0) } else { 72.0 };
+        opt("sub-back-color", &format!("#{:02X}000000", (bg * 2.55).round() as u8));
+        let line = if nopt.sub_pos.is_finite() { nopt.sub_pos.clamp(-12.0, 2.0) } else { -4.0 };
+        opt("sub-pos", &format!("{:.0}", (100.0 + line * 4.0).clamp(0.0, 150.0)));
+        if nopt.sub_delay.is_finite() && nopt.sub_delay.abs() > 0.001 {
+            opt("sub-delay", &format!("{:.2}", nopt.sub_delay.clamp(-5.0, 5.0)));
+        }
+        if nopt.normalize {
+            opt("af", "dynaudnorm");
+        }
         // Proof-only, and it cannot exist in a shipped build: the whole block
         // is compiled only with the `devtools-port` feature, which the
         // installer build does not enable (see the Windows workflow: the
@@ -638,7 +712,7 @@ pub fn mpv_status() -> String {
 // the same everywhere. They are never registered on a Windows build.
 #[cfg(not(target_os = "windows"))]
 #[tauri::command]
-pub fn mpv_play(_u: String, _headers: Vec<(String, String)>, _native_controls: bool, _start: Option<f64>, _x: i32, _y: i32, _w: i32, _height: i32)
+pub fn mpv_play(_u: String, _headers: Vec<(String, String)>, _native_controls: bool, _start: Option<f64>, _x: i32, _y: i32, _w: i32, _height: i32, _options: Option<NativeOptions>)
     -> Result<String, String> {
     Err("the native player is Windows-only".to_string())
 }

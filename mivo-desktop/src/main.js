@@ -989,7 +989,9 @@ const SETTINGS_DEFAULTS = { version: 1, lang: "en", startup: "home", collapsed: 
   quality: "auto", dubLang: "original", subLang: "ar",
   autoplayNext: true, skipIntro: true, playbackRate: 1, audio8d: false,
   audio8dIntensity: 70, showServerDubs: false, defaultVolume: 100, rememberVolume: true,
-  fullscreenOnPlay: true, nativeEngine: true, nativeControls: true, nativeMigrated: false, seekStep: 10, volumeStep: 10, controlsHideSec: 3,
+  fullscreenOnPlay: true, nativeEngine: true, nativeControls: true, nativeMigrated: false,
+  nativeHwdec: "auto", nativeNormalize: false,
+  seekStep: 10, volumeStep: 10, controlsHideSec: 3,
   doubleClickSeek: true, subStyle: { size: 100, color: "#F2EEEE", bg: 72, line: -4, delay: 0 },
   smartDownloads: false, deleteWatched: false, downloadQuality: "auto", gamepad: true,
   historyEnabled: true, resumeEnabled: true, historyLimit: 100, sourceTimeoutSec: 6,
@@ -9901,13 +9903,14 @@ const SECTION_KEYS = {
     "themeScale", "themeAnim", "themeBg", "themeContrast",
     "accent", "accentCustom", "density", "reducedMotion", "spotlightRotate", "uiSounds", "gpuAccel"],
   playback: ["episodeOpenMode",
-    "quality", "dubLang", "subLang", "autoplayNext", "skipIntro",
-    "playbackRate", "audio8d", "audio8dIntensity", "showServerDubs", "defaultVolume", "rememberVolume"],
-  player: ["fullscreenOnPlay", "nativeEngine", "nativeControls", "seekStep", "volumeStep", "controlsHideSec",
-    "doubleClickSeek", "subStyle"],
+    "quality", "audio8d", "audio8dIntensity", "showServerDubs"],
+  player: ["fullscreenOnPlay", "nativeEngine", "nativeControls", "nativeHwdec", "nativeNormalize",
+    "seekStep", "volumeStep", "controlsHideSec", "doubleClickSeek", "subStyle",
+    "dubLang", "subLang", "autoplayNext", "skipIntro", "playbackRate",
+    "defaultVolume", "rememberVolume", "resumeEnabled"],
   downloads: ["smartDownloads", "deleteWatched", "downloadQuality"],
   keyboard: ["seekStep", "volumeStep", "gamepad"],
-  library: ["historyEnabled", "resumeEnabled", "historyLimit"],
+  library: ["historyEnabled", "historyLimit"],
   network: ["sourceTimeoutSec", "prefetchSources", "streamUrl", "osApiKey",
     "wyzieKey", "providerOrder"],
   notifications: ["notifyDownloadComplete", "notifyDownloadFailed",
@@ -10599,6 +10602,10 @@ function settingsSection(sec, version, platform, nativeDllStatus = null) {
         ? t("nativeEngineFound")(esc(nativeDllStatus.path))
         : t("nativeEngineCheckFailed");
     const nativeEngineDesc = `${t("nativeEngineBody")}${nativeDllNote ? `<br>${nativeDllNote}` : ""}`;
+    const windows = platform === "windows";
+    // The native-only rows appear only where they can act. A row that cannot
+    // change anything on this machine is not drawn at all.
+    const nativeOn = windows && settings.nativeEngine;
     const subSlider = (label, field, min, max, step, fmt) => {
       if (!setMatch(`${t("subStyle")} ${label}`)) return "";
       return `<div class="sr"><div><b>${label}</b></div><div class="ctl2"><span class="slider-ctl">
@@ -10607,17 +10614,33 @@ function settingsSection(sec, version, platform, nativeDllStatus = null) {
         <b data-subval-for="${field}">${fmtSetVal(st[field], fmt)}</b></span></div></div>`;
     };
     groups = sGroup([
-      platform === "windows" ? sRow(t("nativeEngine"), nativeEngineDesc,
+      windows ? sRow(t("nativeEngine"), nativeEngineDesc,
         sToggle("nativeEngine", t("nativeEngine")), "libmpv native engine") : "",
-      platform === "windows" && settings.nativeEngine
-        ? sRow(t("nativeControls"), t("nativeControlsBody"),
-          sToggle("nativeControls", t("nativeControls")), "mivo player bar over the native video") : "",
+      nativeOn ? sRow(t("nativeControls"), t("nativeControlsBody"),
+        sToggle("nativeControls", t("nativeControls")), "mivo player bar over the native video") : "",
+      nativeOn ? sRow(t("nativeHwdec"), t("nativeHwdecBody"), sSelect("nativeHwdec",
+        [["auto", t("nativeHwdecAuto")], ["off", t("nativeHwdecOff")]]),
+        "hardware decoding gpu native player only") : "",
+      nativeOn ? sRow(t("nativeNormalize"), t("nativeNormalizeBody"),
+        sToggle("nativeNormalize", t("nativeNormalize")), "loudness normalisation audio native player only") : "",
+    ]) + sGroup([
+      sRow(t("playbackSpeed"), t("playbackSpeedBody"), sSelect("playbackRate",
+        [0.5, 0.75, 1, 1.25, 1.5, 2].map((r) => [r, `${r}×`]), "num")),
+      sRow(t("autoplayNext"), t("autoplayNextBody"), sToggle("autoplayNext", t("autoplayNext"))),
+      sRow(t("resumeEnabled"), t("resumeEnabledBody"), sToggle("resumeEnabled", t("resumeEnabled"))),
+      sRow(t("skipIntroSet"), t("skipIntroBody"), sToggle("skipIntro", t("skipIntroSet"))),
       sRow(t("fullscreenOnPlay"), t("fullscreenOnPlayBody"), sToggle("fullscreenOnPlay", t("fullscreenOnPlay"))),
+      sRow(t("controlsHide"), t("controlsHideBody"), sSlider("controlsHideSec", 1, 10, 1, "s")),
       sRow(t("seekStep"), t("seekStepBody"), sSlider("seekStep", 5, 60, 5, "s")),
       sRow(t("volumeStep"), "", sSlider("volumeStep", 5, 25, 5, "pct")),
-      sRow(t("controlsHide"), t("controlsHideBody"), sSlider("controlsHideSec", 1, 10, 1, "s")),
       sRow(t("doubleClickSeek"), t("doubleClickSeekBody"), sToggle("doubleClickSeek", t("doubleClickSeek"))),
+      sRow(t("defVolume"), t("defVolumeBody"), sSlider("defaultVolume", 0, 100, 5, "pct")),
+      sRow(t("rememberVolume"), t("rememberVolumeBody"), sToggle("rememberVolume", t("rememberVolume"))),
     ]) + sGroup([
+      sRow(t("audio"), t("audioDefaultBody"), sSelect("dubLang",
+        [["original", t("dubOriginal")], ...LANGS.map(l=>[l[0],langName(l[0])])])),
+      sRow(t("subtitles"), t("subDefaultBody"), sSelect("subLang",
+        [["off", t("subOff")], ...LANGS.map(l=>[l[0],langName(l[0])])])),
       setMatch(t("subStyle")) ? `<div class="sr"><div><b>${t("subStyle")}</b></div>
         <div class="ctl2"><span class="subprev set-subprev" id="set-subprev"
           style="--sub-size:${st.size / 100};--sub-color:${esc(st.color)};--sub-bg:${st.bg / 100}">
@@ -17105,6 +17128,25 @@ function nativeQualityList() {
   }));
 }
 
+// What the native path needs from Settings, in the shape mpv_window.rs
+// reads. Without this every row here would be an HTML5-only row that says
+// nothing about it, which is the one thing these rows must not be.
+function nativePlayOptions() {
+  const st = subStyle();
+  return {
+    speed: Number(settings.playbackRate) || 1,
+    alang: settings.dubLang || "original",
+    slang: settings.subLang || "off",
+    subSize: Number(st.size) || 100,
+    subColor: String(st.color || "#F2EEEE"),
+    subBg: Number(st.bg) || 0,
+    subPos: Number(st.line) || 0,
+    subDelay: Number(st.delay) || 0,
+    hwdec: settings.nativeHwdec === "off" ? "off" : "auto",
+    normalize: !!settings.nativeNormalize,
+  };
+}
+
 function nativeTellBar(name, arg) {
   try {
     const invoke = window.__TAURI__?.core?.invoke || window.__TAURI__?.invoke;
@@ -17207,6 +17249,7 @@ function nativePlayAttempt(url, opts, fallbackHtml5) {
       start: Number(opts?.start) || 0,
       x: Math.round(r.left), y: Math.round(r.top),
       w: Math.max(1, Math.round(r.width)), h: Math.max(1, Math.round(r.height)),
+      options: nativePlayOptions(),
     });
     if (playback) playback.native = true;
     pending.then(() => {

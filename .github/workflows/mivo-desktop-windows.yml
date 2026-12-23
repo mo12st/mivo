@@ -376,6 +376,25 @@ jobs:
           }
           Write-Host "DOWNLOAD GATE PASSED: refusal, run, interrupt, recover"
 
+      # He asked for the player to have a real settings section: this opens
+      # Settings -> Player in the shipped UI and fails if a row it promises is
+      # not there. The screenshot is the record.
+      - name: Player settings gate (the section, on screen)
+        shell: pwsh
+        run: |
+          $exe = Get-ChildItem "probe-exe/*.exe" | Select-Object -First 1
+          if (-not $exe) { Write-Error "no exe artifact"; exit 1 }
+          $env:MIVO_CDP_PORT = "9222"
+          $p = Start-Process $exe.FullName -PassThru
+          try {
+            node mivo-desktop/scripts/cdp-probe.mjs 9222 mivo-desktop/ci-shots --settings
+            $code = $LASTEXITCODE
+          } finally {
+            if (-not $p.HasExited) { $p.Kill() }
+          }
+          if ($code -ne 0) { Write-Host "PLAYER SETTINGS GATE FAILED ($code)"; exit $code }
+          Write-Host "PLAYER SETTINGS GATE PASSED"
+
       - name: Upload CDP probe artifacts
         if: always()
         uses: actions/upload-artifact@v4
@@ -389,6 +408,8 @@ jobs:
             mivo-desktop/ci-shots/audio-*/audio-panel.json
             mivo-desktop/ci-shots/audio-*/audio-panel.png
             mivo-desktop/ci-shots/download-gate-*.json
+            mivo-desktop/ci-shots/player-settings.png
+            mivo-desktop/ci-shots/player-settings.json
           if-no-files-found: warn
 
   # Datacenter hunt timing: a comparison tool, never a target. Dispatch
