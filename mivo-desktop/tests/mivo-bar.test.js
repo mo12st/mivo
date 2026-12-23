@@ -310,8 +310,12 @@ test("the up-next card draws what the app sends and owns the countdown", () => {
   assert.match(bar, /state\.panel = "upnext"/);
   // The card: a full-bleed plate, then eyebrow, title, meta, the red button
   // and the countdown, with the progress line at the foot.
-  assert.match(bar, /kind = "thumb", h = 191/);
-  assert.match(bar, /kind = "cardbody", h = 120,/);
+  // The plate and the body are the card's own sizes, and the card has its own
+  // numbers at tier C (spec 12): 153 tall, not 191, and 272 wide, not 340.
+  assert.match(bar, /kind = "thumb", h = \(CH and CH\.thumb_h\) or 191/);
+  assert.match(bar, /kind = "cardbody", h = \(CH and CH\.body_h\) or 120,/);
+  assert.match(bar, /PANEL\.tier_c_card = \{\n    w = 272, radius = 14, header = 0, close = 0,\n    pad_top = 0, pad_side = 12, thumb_h = 153, body_h = 112,/);
+  assert.match(bar, /if tier == "C" and \(panel == "upnext" or panel == "preview"\) then\n        return PANEL\.tier_c_card/);
   assert.match(bar, /local btn_w = it\.button and \(text_width\(it\.button, 11\.5 \* s\)/);
   assert.match(bar, /go_episode\("next"\)\n            state\.panel = nil/);
   assert.match(bar, /local py = P\.y \+ P\.h - 2 \* s/);
@@ -422,8 +426,9 @@ test("the hover preview is the up-next card, not a second card", () => {
   assert.match(bar, /local function preview_items\(\)/);
   assert.match(bar, /upnext = 340, preview = 340/);
   assert.match(bar, /if p == "preview" then return preview_items\(\) end/);
-  // No close button on a card the mouse is holding open.
-  assert.match(bar, /if state\.panel ~= "preview" then/);
+  // No close button on a card the mouse is holding open, and none on a card
+  // whose chrome has no header row at all.
+  assert.match(bar, /if state\.panel ~= "preview" and header_h > 0 then/);
 });
 
 test("the pair mirrors in Arabic and the copy is isolated", () => {

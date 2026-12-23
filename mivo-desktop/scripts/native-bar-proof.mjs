@@ -189,6 +189,36 @@ async function main() {
   if (report.shot_mode !== "window") problems.push(`screenshot mode is ${report.shot_mode}, not window: no OSD in it`);
   if (!(report.shot_bytes > 1000)) problems.push(`screenshot is empty or missing (${report.shot_bytes} bytes)`);
   if (report.json_selftest !== "ok") problems.push(`the bar cannot read messages from the app (json_selftest=${report.json_selftest})`);
+  // The card's and the sheet's boxes are read off the bar's own overlay dump,
+  // not off a guess at the pixels: the fill and its border are the same
+  // rounded path, so the width that appears twice in the dump is the box.
+  // Gated on the tier the bar actually drew, which the check below has already
+  // held to the tier the run asked for.
+  if (process.env.MIVO_BAR_PROOF_DUMP) {
+    const want = { A: { upnext: 340, more: 356 }, C: { upnext: 272, more: 300 } }[report.tier];
+    if (want) {
+      for (const [panel, width] of Object.entries(want)) {
+        const dump = shot.replace(/\.png$/, `-${panel}.png.ass`);
+        if (!existsSync(dump)) continue;
+        const counts = new Map();
+        for (const line of readFileSync(dump, "utf8").split("\n")) {
+          const xs = [];
+          const m = /\bm (-?[\d.]+) (-?[\d.]+)/.exec(line);
+          if (m) xs.push(Number(m[1]));
+          for (const l of line.matchAll(/\bl (-?[\d.]+) (-?[\d.]+)/g)) xs.push(Number(l[1]));
+          if (xs.length < 2) continue;
+          const w = Math.round(Math.max(...xs) - Math.min(...xs));
+          if (w < 150 || w > 500) continue;
+          counts.set(w, (counts.get(w) || 0) + 1);
+        }
+        const ranked = [...counts.entries()].sort((a, b) => b[1] - a[1]);
+        const got = ranked.length ? ranked[0][0] : null;
+        if (got !== width) {
+          problems.push(`the ${panel} box is ${got} wide at tier ${report.tier}, not ${width}`);
+        }
+      }
+    }
+  }
   // A proof that asks for a tier must have drawn that tier: a window size the
   // app ignored would otherwise pass as evidence of a layout it never drew.
   if (process.env.MIVO_BAR_PROOF_TIER && report.tier !== process.env.MIVO_BAR_PROOF_TIER) {

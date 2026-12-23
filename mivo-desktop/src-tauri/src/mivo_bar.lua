@@ -1019,11 +1019,26 @@ PANEL.tier_c_more = {
     cell_label = 12.5, cell_value = 10.5,
 }
 
--- Which chrome this panel is drawn with: the tier C sheet only where the spec
--- gives tier C numbers, the sheet's own sizes everywhere else.
+-- Player-states spec 12: the up-next card at tier C. 272 wide, radius 14, a
+-- 153 px still that bleeds to the card's edge, and no header row at all: the
+-- design's card carries its eyebrow inside the body, so the 36 px header the
+-- panels have would be a second title over a card that already has one. The
+-- body is 11 top, 12 sides, 15 bottom around an eyebrow, a title, a meta line
+-- and a 30 px row, which is 112.
+PANEL.tier_c_card = {
+    w = 272, radius = 14, header = 0, close = 0,
+    pad_top = 0, pad_side = 12, thumb_h = 153, body_h = 112,
+}
+
+-- Which chrome this panel is drawn with: the tier C sheet and the tier C card
+-- only where the spec gives tier C numbers, the sheet's own sizes everywhere
+-- else.
 PANEL.chrome_for = function(tier, panel)
     if tier == "C" and panel == "more" then
         return PANEL.tier_c_more
+    end
+    if tier == "C" and (panel == "upnext" or panel == "preview") then
+        return PANEL.tier_c_card
     end
     return nil
 end
@@ -1481,10 +1496,11 @@ end
 -- progress line.
 local function upnext_items()
     local u = state.upnext or {}
+    local CH = PANEL.chrome_for(metrics().tier, "upnext")
     local items = {}
-    items[#items + 1] = { kind = "thumb", h = 191, path = u.thumb,
+    items[#items + 1] = { kind = "thumb", h = (CH and CH.thumb_h) or 191, path = u.thumb,
         path_w = u.thumb_w, path_h = u.thumb_h }
-    items[#items + 1] = { kind = "cardbody", h = 120,
+    items[#items + 1] = { kind = "cardbody", h = (CH and CH.body_h) or 120,
         eyebrow = u.eyebrow, title = u.title,
         meta = state.rtl and isolate(u.meta) or u.meta,
         button = u.button or "Play next", countdown = u.countdown,
@@ -1501,12 +1517,13 @@ end
 local function preview_items()
     local dir = state.hover_ep or "next"
     local e = (state.episodes or {})[dir] or {}
+    local CH = PANEL.chrome_for(metrics().tier, "preview")
     local items = {}
-    items[#items + 1] = { kind = "thumb", h = 191, path = e.thumb,
+    items[#items + 1] = { kind = "thumb", h = (CH and CH.thumb_h) or 191, path = e.thumb,
         path_w = e.thumb_w, path_h = e.thumb_h }
     -- Three lines and no button: the body is exactly as tall as its copy, so
     -- the card does not hang an empty band under the title.
-    items[#items + 1] = { kind = "cardbody", h = 78,
+    items[#items + 1] = { kind = "cardbody", h = (CH and CH.body_h and CH.body_h - 34) or 78,
         eyebrow = e.eyebrow or (state.rtl
             and (dir == "prev" and "\216\167\217\132\216\173\217\132\217\130\216\169\32\216\167\217\132\216\179\216\167\216\168\217\130\216\169" or "\216\167\217\132\216\173\217\132\217\130\216\169\32\216\167\217\132\216\170\216\167\217\132\217\138\216\169")
             or (dir == "prev" and "PREVIOUS EPISODE" or "NEXT EPISODE")),
@@ -1612,10 +1629,14 @@ local function panel_metrics(M)
     if top < state.oy then
         top = state.oy
     end
+    -- The card's still bleeds to the card's edge, so its own padding is the
+    -- card's, not the sheet's: a chrome may say 0 at the top and 12 at the
+    -- sides, and the thumb then starts at the card's top corner.
+    local pad = ((CH and CH.pad_side) or PANEL.pad) * s
     return {
         x = x, y = top, w = w, h = h, bottom = bottom, header = header, items = items, s = s,
-        body_x = x + PANEL.pad * s, body_w = w - PANEL.pad * s * 2,
-        cursor = top + PANEL.pad * s,
+        body_x = x + pad, body_w = w - pad * 2,
+        cursor = top + ((CH and CH.pad_top) or PANEL.pad) * s,
     }
 end
 
@@ -1750,7 +1771,10 @@ local function draw_panel(M)
     local title_y = head_y + (header_h - 10 * s * 1.3) / 2
     local header_font = font_for(P.header, F_TEXT_BLACK)
     local header_track = has_arabic(P.header) and "0" or string.format("%.2f", 1.8 * s)
-    if state.rtl then
+    if header_h <= 0 then
+        -- A card with no header row: its eyebrow is in the body and there is
+        -- nothing to close here (the card is dismissed the way the panels are).
+    elseif state.rtl then
         out[#out + 1] = label_right(title_x, title_y, 10 * s, header_font, 800, PANEL_LABEL, OPAQUE,
             header_track, P.header)
     else
@@ -1765,7 +1789,7 @@ local function draw_panel(M)
         or (P.x + P.w - PANEL.close_inset * s - close_sz)
     local close = { x = close_x, y = head_y + (header_h - PANEL.close * s) / 2,
         w = PANEL.close * s, h = PANEL.close * s }
-    if state.panel ~= "preview" then
+    if state.panel ~= "preview" and header_h > 0 then
         if state.hover_panel == "close" then
             out[#out + 1] = fill(PANEL_HOVER, OPAQUE, rr_path(close.x, close.y, close.w, close.h, 8 * s))
         end
