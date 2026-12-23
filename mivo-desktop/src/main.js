@@ -978,7 +978,7 @@ const SETTINGS_DEFAULTS = { version: 1, lang: "en", startup: "home", collapsed: 
   quality: "auto", dubLang: "original", subLang: "ar",
   autoplayNext: true, skipIntro: true, playbackRate: 1, audio8d: false,
   audio8dIntensity: 70, showServerDubs: false, defaultVolume: 100, rememberVolume: true,
-  fullscreenOnPlay: true, seekStep: 10, volumeStep: 10, controlsHideSec: 3,
+  fullscreenOnPlay: true, nativeEngine: false, nativeControls: true, seekStep: 10, volumeStep: 10, controlsHideSec: 3,
   doubleClickSeek: true, subStyle: { size: 100, color: "#F2EEEE", bg: 72, line: -4, delay: 0 },
   smartDownloads: false, deleteWatched: false, downloadQuality: "auto", gamepad: true,
   historyEnabled: true, resumeEnabled: true, historyLimit: 100, sourceTimeoutSec: 6,
@@ -9611,7 +9611,7 @@ const SECTION_KEYS = {
   playback: ["episodeOpenMode",
     "quality", "dubLang", "subLang", "autoplayNext", "skipIntro",
     "playbackRate", "audio8d", "audio8dIntensity", "showServerDubs", "defaultVolume", "rememberVolume"],
-  player: ["fullscreenOnPlay", "seekStep", "volumeStep", "controlsHideSec",
+  player: ["fullscreenOnPlay", "nativeEngine", "nativeControls", "seekStep", "volumeStep", "controlsHideSec",
     "doubleClickSeek", "subStyle"],
   downloads: ["smartDownloads", "deleteWatched", "downloadQuality"],
   keyboard: ["seekStep", "volumeStep", "gamepad"],
@@ -10176,9 +10176,16 @@ async function vSettings() {
     catch { /* ignore */ }
     try { dlDirInfo = await invoke("download_get_dir"); } catch { /* keep */ }
   }
+  let nativeDllStatus = null;
+  if (settings.nativeEngine && platform === "windows") {
+    try {
+      const path = await invoke("mpv_dll_path");
+      nativeDllStatus = path ? { state: "found", path } : { state: "missing" };
+    } catch { nativeDllStatus = { state: "unknown" }; }
+  }
   const searching = !!setQ.trim();
   const shown = searching ? SET_SECTIONS.map(([k]) => k) : [setSec];
-  const body = shown.map((sec) => settingsSection(sec, version, platform))
+  const body = shown.map((sec) => settingsSection(sec, version, platform, nativeDllStatus))
     .filter(Boolean).join("");
   return `<div class="vin"><div class="ph"><div><h1>${t("settings")}</h1></div>
       <div class="sbar set-search">${ic("search")}
@@ -10190,7 +10197,7 @@ async function vSettings() {
     <input type="file" id="set-import-file" accept="application/json,.json" hidden></div></div></div>`;
 }
 
-function settingsSection(sec, version, platform) {
+function settingsSection(sec, version, platform, nativeDllStatus = null) {
   const meta = SET_SECTIONS.find(([k]) => k === sec);
   let groups = "";
   if (sec === "general") {
@@ -10294,6 +10301,12 @@ function settingsSection(sec, version, platform) {
     ]);
   } else if (sec === "player") {
     const st = subStyle();
+    const nativeDllNote = !settings.nativeEngine ? "" :
+      nativeDllStatus?.state === "missing" ? t("nativeEngineMissing") :
+      nativeDllStatus?.state === "found"
+        ? t("nativeEngineFound")(esc(nativeDllStatus.path))
+        : t("nativeEngineCheckFailed");
+    const nativeEngineDesc = `${t("nativeEngineBody")}${nativeDllNote ? `<br>${nativeDllNote}` : ""}`;
     const subSlider = (label, field, min, max, step, fmt) => {
       if (!setMatch(`${t("subStyle")} ${label}`)) return "";
       return `<div class="sr"><div><b>${label}</b></div><div class="ctl2"><span class="slider-ctl">
@@ -10302,6 +10315,11 @@ function settingsSection(sec, version, platform) {
         <b data-subval-for="${field}">${fmtSetVal(st[field], fmt)}</b></span></div></div>`;
     };
     groups = sGroup([
+      platform === "windows" ? sRow(t("nativeEngine"), nativeEngineDesc,
+        sToggle("nativeEngine", t("nativeEngine")), "libmpv native engine") : "",
+      platform === "windows" && settings.nativeEngine
+        ? sRow(t("nativeControls"), t("nativeControlsBody"),
+          sToggle("nativeControls", t("nativeControls")), "mpv osc on-screen controller") : "",
       sRow(t("fullscreenOnPlay"), t("fullscreenOnPlayBody"), sToggle("fullscreenOnPlay", t("fullscreenOnPlay"))),
       sRow(t("seekStep"), t("seekStepBody"), sSlider("seekStep", 5, 60, 5, "s")),
       sRow(t("volumeStep"), "", sSlider("volumeStep", 5, 25, 5, "pct")),
@@ -16596,7 +16614,24 @@ function openQuietFail(item, episode, mode) {
   return paintPlayerFail(item, episode, "failReasonNoSource",
     playCtx?.lastFailedAttempt || null);
 }
+function stopNativePlayback() {
+  const playback = currentPlayback;
+  if (!playback?.native) return Promise.resolve();
+  playback.native = false;
+  const invoke = window.__TAURI__?.core?.invoke || window.__TAURI__?.invoke;
+  if (!invoke) return Promise.resolve();
+  try {
+    return Promise.resolve(invoke("mpv_stop")).catch((e) => {
+      logEvent(`native-stop-failed ${String((e && e.message) || e).slice(0, 120)}`);
+    });
+  } catch (e) {
+    logEvent(`native-stop-failed ${String((e && e.message) || e).slice(0, 120)}`);
+    return Promise.resolve();
+  }
+}
+
 function closePlayer(keepFs = false, opts = {}) {
+  if (!keepFs && currentPlayback?.native) stopNativePlayback();
   firstFrameGateUntil = 0;
   if (playerCleanup) {
     try { playerCleanup(); } catch { /* teardown continues */ }
@@ -16664,6 +16699,7 @@ async function openPlayer(item, opts = {}) {
     playCtx = null;
     playSessions?.invalidate();
   }
+  if (currentPlayback?.native) await stopNativePlayback();
   closePlayer(true);
   let full = item;
   if (!opts.streamUrl && !item.trailer_youtube_id && invoke && item.id !== "__test__") {
@@ -16753,6 +16789,42 @@ async function extractDirect(url, provider) {
   direct.sort((a, b) => (parseInt(b.quality) || 0) - (parseInt(a.quality) || 0));
   return directCandidate(direct[0]);
 }
+// The native player, behind settings.nativeEngine and off by default.
+// Returns true only when the call was actually issued; every failure
+// path falls back to the HTML5 branch that would have run anyway, so a
+// missing DLL or a refused window cannot leave a black rectangle.
+function nativePlayAttempt(url, opts, fallbackHtml5) {
+  try {
+    const invoke = window.__TAURI__?.core?.invoke || window.__TAURI__?.invoke;
+    if (!invoke || !url) return false;
+    const el = $("#player") || document.body;
+    const r = el.getBoundingClientRect();
+    const headers = Object.entries(opts?.headers || {})
+      .filter(([k, v]) => k && v != null)
+      .map(([k, v]) => [k, String(v)]);
+    const playback = currentPlayback;
+    const pending = invoke("mpv_play", {
+      url, headers, nativeControls: !!settings.nativeControls,
+      x: Math.round(r.left), y: Math.round(r.top),
+      w: Math.max(1, Math.round(r.width)), h: Math.max(1, Math.round(r.height)),
+    });
+    if (playback) playback.native = true;
+    pending.then(() => {
+      logEvent(`native-play host=${hostOfUrl(url)}`
+        + ` rect=${Math.round(r.width)}x${Math.round(r.height)}`
+        + ` hls=${currentPlayback?.hls ? 1 : 0}`);
+    }).catch((e) => {
+      if (playback) playback.native = false;
+      logEvent(`native-play-failed ${String((e && e.message) || e).slice(0, 120)}`);
+      try { fallbackHtml5(); }
+      catch (fallbackError) {
+        logEvent(`native-html5-fallback-failed ${String((fallbackError && fallbackError.message) || fallbackError).slice(0, 120)}`);
+      }
+    });
+    return true;
+  } catch { return false; }
+}
+
 function renderVideoPlayer(item, url, opts = {}) {
   opts.timing?.mark("playerInit");
   currentPlayback = { url,
@@ -18067,59 +18139,56 @@ function renderVideoPlayer(item, url, opts = {}) {
       opts.timing?.mark("firstSegment");
     });
   };
-  if (isHls && window.Hls?.isSupported()) attachHls();
-  else if (isHls) {
-    // Cold engine: shell is already up; attach the moment the
-    // local script lands, fail over honestly if it never does.
-    phaseLog(`player-attach wait=hls-engine hls=${!!window.Hls} host=${hostOfUrl(url)}`);
-    ensureHls().then((ok) => {
-      if (!document.body.contains(video)) return;
-      if (ok && window.Hls?.isSupported()) attachHls();
-      else if (!failOnce("hls-engine-unavailable")) {
-        // This used to fail with no line at all: a play that never
-        // reached the engine read exactly like a play that reached it
-        // and died.
-        phaseLog(`player-attach fail reason=hls-engine-unavailable hls=${!!window.Hls} host=${hostOfUrl(url)}`);
-        setState("error");
-      }
-    }).catch((err) => {
-      phaseLog(`player-attach fail reason=hls-engine-load-failed err=${String(err).slice(0, 80)}`);
-      if (!failOnce("hls-engine-load-failed")) setState("error");
-    });
-  } else {
-    phaseLog(`player-attach direct host=${hostOfUrl(url)}`);
-    video.src = url;
-    // play() straight after setting src rejects on a file that has not
-    // loaded yet, and the rejection was swallowed: the element stayed
-    // paused at 0:00 / 0:00 until he dragged the seek bar, which is
-    // what forced the load (Paprika). Start on the metadata, and start
-    // again on canplay if the first call was refused.
-    const startPlay = () => {
-      if (opts.paused || !document.body.contains(video)) return;
-      video.play().catch(() => {
-        video.addEventListener("canplay", () => {
-          if (!opts.paused && document.body.contains(video))
-            video.play().catch(() => {});
-        }, { once: true });
+  const attachHtml5 = () => {
+    if (!document.body.contains(video)) return;
+    if (isHls && window.Hls?.isSupported()) attachHls();
+    else if (isHls) {
+      // Cold engine: shell is already up; attach the moment the
+      // local script lands, fail over honestly if it never does.
+      phaseLog(`player-attach wait=hls-engine hls=${!!window.Hls} host=${hostOfUrl(url)}`);
+      ensureHls().then((ok) => {
+        if (!document.body.contains(video)) return;
+        if (ok && window.Hls?.isSupported()) attachHls();
+        else if (!failOnce("hls-engine-unavailable")) {
+          phaseLog(`player-attach fail reason=hls-engine-unavailable hls=${!!window.Hls} host=${hostOfUrl(url)}`);
+          setState("error");
+        }
+      }).catch((err) => {
+        phaseLog(`player-attach fail reason=hls-engine-load-failed err=${String(err).slice(0, 80)}`);
+        if (!failOnce("hls-engine-load-failed")) setState("error");
       });
-    };
-    video.addEventListener("loadedmetadata", startPlay, { once: true });
-    startPlay();
-    // The player does not stay up on a black element: real media means
-    // a duration and a clock that moves. Otherwise this attempt has
-    // failed and the next candidate gets its turn.
-    const attachAt = Date.now();
-    const mediaWatch = setTimeout(() => {
-      if (!document.body.contains(video)) return;
-      const moving = video.duration > 0 && (video.currentTime > 0 || !video.paused);
-      if (moving) return;
-      phaseLog(`media-guard no-media ms=${Date.now() - attachAt}`
-        + ` duration=${Number.isFinite(video.duration) ? Math.round(video.duration) : "?"}`
-        + ` t=${video.currentTime.toFixed(2)} paused=${video.paused}`);
-      if (!failOnce("no-media")) setState("error");
-    }, 8000);
-    video.addEventListener("playing", () => clearTimeout(mediaWatch), { once: true });
-  }
+    } else {
+      phaseLog(`player-attach direct host=${hostOfUrl(url)}`);
+      video.src = url;
+      // Use the same metadata/canplay retry as the default HTML5 path.
+      const startPlay = () => {
+        if (opts.paused || !document.body.contains(video)) return;
+        video.play().catch(() => {
+          video.addEventListener("canplay", () => {
+            if (!opts.paused && document.body.contains(video))
+              video.play().catch(() => {});
+          }, { once: true });
+        });
+      };
+      video.addEventListener("loadedmetadata", startPlay, { once: true });
+      startPlay();
+      const attachAt = Date.now();
+      const mediaWatch = setTimeout(() => {
+        if (!document.body.contains(video)) return;
+        const moving = video.duration > 0 && (video.currentTime > 0 || !video.paused);
+        if (moving) return;
+        phaseLog(`media-guard no-media ms=${Date.now() - attachAt}`
+          + ` duration=${Number.isFinite(video.duration) ? Math.round(video.duration) : "?"}`
+          + ` t=${video.currentTime.toFixed(2)} paused=${video.paused}`);
+        if (!failOnce("no-media")) setState("error");
+      }, 8000);
+      video.addEventListener("playing", () => clearTimeout(mediaWatch), { once: true });
+    }
+  };
+  if (settings.nativeEngine && nativePlayAttempt(url, opts, attachHtml5)) {
+    // The native engine owns this play; a rejected command invokes the
+    // same HTML5 attachment path used when the flag is off.
+  } else attachHtml5();
   const srcBtn = $("#p-sources"); if (srcBtn) srcBtn.onclick = openCandidateSheet;
   const nextBtn = $("#p-next");
   if (nextBtn) nextBtn.onclick = () => { switchTo(opts.candIdx + 1); };
@@ -20635,6 +20704,7 @@ document.addEventListener("click", async (e) => {
         invoke?.("set_gpu_pref", { enabled: !!settings[k] }).catch(() => {});
         toast(t("gpuRestart"));
       }
+      if (k === "nativeEngine" || k === "nativeControls") render();
     },
     "theme-apply": () => {
       settings.theme = el.dataset.v; themePreviewId = null;

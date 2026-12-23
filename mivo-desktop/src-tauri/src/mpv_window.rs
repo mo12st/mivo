@@ -1,0 +1,380 @@
+//! The native player, behind a flag: libmpv draws into a child window of
+//! the main window, and the WebView keeps the rest of the app.
+//!
+//! NEVER COMPILED on anything but CI. Written without a Windows host.
+//!
+//! What this is for tonight: one real title playing through mpv on his
+//! own machine, with the HTML5 player still the default and untouched.
+//! It is deliberately not the finished engine - see the list at the
+//! bottom of this file for what is knowingly missing.
+//!
+//! Loading: libmpv-2.dll is loaded at the first play, not at boot, and
+//! from the executable's own directory first. A missing DLL therefore
+//! cannot affect startup, cannot affect CI (where it is absent), and
+//! cannot break the HTML5 path. The 123 MB file is not bundled yet: an
+//! installer change is a separate decision from "does a film play".
+
+use std::ffi::{c_char, c_int, c_void, CString};
+use std::ptr;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Mutex, OnceLock};
+
+type Handle = *mut c_void;
+type Hwnd = isize;
+
+#[cfg(target_os = "windows")]
+mod win {
+    use super::*;
+    #[link(name = "kernel32")]
+    extern "system" {
+        pub fn LoadLibraryW(name: *const u16) -> Handle;
+        pub fn GetProcAddress(module: Handle, name: *const c_char) -> *mut c_void;
+        pub fn GetModuleHandleW(name: *const u16) -> isize;
+    }
+    #[link(name = "user32")]
+    extern "system" {
+        pub fn CreateWindowExW(
+            ex: u32, class: *const u16, title: *const u16, style: u32,
+            x: c_int, y: c_int, w: c_int, h: c_int,
+            parent: Hwnd, menu: Hwnd, instance: isize, param: *mut c_void) -> Hwnd;
+        pub fn DestroyWindow(h: Hwnd) -> c_int;
+        pub fn SetWindowPos(h: Hwnd, after: Hwnd, x: c_int, y: c_int,
+                            cx: c_int, cy: c_int, flags: u32) -> c_int;
+        pub fn ShowWindow(h: Hwnd, cmd: c_int) -> c_int;
+        pub fn DefWindowProcW(h: Hwnd, msg: u32, wp: usize, lp: isize) -> isize;
+        pub fn RegisterClassW(class: *const WndClassW) -> u16;
+    }
+    #[repr(C)]
+    pub struct WndClassW {
+        pub style: u32,
+        pub wnd_proc: Option<unsafe extern "system" fn(Hwnd, u32, usize, isize) -> isize>,
+        pub cls_extra: c_int,
+        pub wnd_extra: c_int,
+        pub instance: isize,
+        pub icon: isize,
+        pub cursor: isize,
+        pub background: isize,
+        pub menu_name: *const u16,
+        pub class_name: *const u16,
+    }
+    pub unsafe extern "system" fn wnd_proc(h: Hwnd, m: u32, w: usize, l: isize) -> isize {
+        DefWindowProcW(h, m, w, l)
+    }
+}
+
+#[repr(C)]
+struct MpvEvent {
+    event_id: c_int,
+    error: c_int,
+    reply_userdata: u64,
+    data: *mut c_void,
+}
+
+const MPV_FORMAT_INT64: c_int = 4;
+const MPV_EVENT_SHUTDOWN: c_int = 1;
+
+struct Api {
+    create: unsafe extern "C" fn() -> Handle,
+    initialize: unsafe extern "C" fn(Handle) -> c_int,
+    set_option_string: unsafe extern "C" fn(Handle, *const c_char, *const c_char) -> c_int,
+    set_property: unsafe extern "C" fn(Handle, *const c_char, c_int, *mut c_void) -> c_int,
+    command: unsafe extern "C" fn(Handle, *const *const c_char) -> c_int,
+    wait_event: unsafe extern "C" fn(Handle, f64) -> *mut MpvEvent,
+    terminate_destroy: unsafe extern "C" fn(Handle),
+}
+
+struct SendMpvHandle(Handle);
+unsafe impl Send for SendMpvHandle {}
+impl SendMpvHandle {
+    fn into_raw(self) -> Handle { self.0 }
+}
+
+struct Session {
+    handle: Handle,
+    container: Hwnd,
+    stop: std::sync::Arc<AtomicBool>,
+    thread: Option<std::thread::JoinHandle<()>>,
+}
+
+unsafe impl Send for Session {}
+
+static SESSION: OnceLock<Mutex<Option<Session>>> = OnceLock::new();
+fn slot() -> &'static Mutex<Option<Session>> {
+    SESSION.get_or_init(|| Mutex::new(None))
+}
+
+fn wide(s: &str) -> Vec<u16> {
+    s.encode_utf16().chain(std::iter::once(0)).collect()
+}
+
+fn cs(s: &str) -> CString {
+    CString::new(s.replace('\0', "")).unwrap_or_else(|_| CString::new("").unwrap())
+}
+
+/// Where the DLL may live, in the order tried. The exe directory first:
+/// that is the one he can drop a file into tonight without touching an
+/// installer.
+fn dll_candidates() -> Vec<String> {
+    let mut out = Vec::new();
+    if let Ok(exe) = std::env::current_exe() {
+        if let Some(dir) = exe.parent() {
+            out.push(dir.join("libmpv-2.dll").to_string_lossy().into_owned());
+        }
+    }
+    if let Ok(appdata) = std::env::var("APPDATA") {
+        out.push(format!("{appdata}\\Mivo\\libmpv-2.dll"));
+    }
+    out.push("libmpv-2.dll".to_string());
+    out
+}
+
+#[cfg(target_os = "windows")]
+#[tauri::command]
+pub fn mpv_dll_path() -> Option<String> {
+    dll_candidates().into_iter()
+        .find(|path| std::path::Path::new(path).is_file())
+}
+
+#[cfg(target_os = "windows")]
+unsafe fn load_api() -> Result<(Handle, Api), String> {
+    use std::mem::transmute;
+    let mut module: Handle = ptr::null_mut();
+    let mut tried = Vec::new();
+    for path in dll_candidates() {
+        tried.push(path.clone());
+        let w = wide(&path);
+        module = win::LoadLibraryW(w.as_ptr());
+        if !module.is_null() {
+            break;
+        }
+    }
+    if module.is_null() {
+        return Err(format!("libmpv-2.dll not found (tried {})", tried.join(" | ")));
+    }
+    let get = |name: &str| -> Result<*mut c_void, String> {
+        let p = win::GetProcAddress(module, cs(name).as_ptr());
+        if p.is_null() { Err(format!("libmpv is missing {name}")) } else { Ok(p) }
+    };
+    // Resolve all symbols before creating a handle. Initialization is left
+    // to mpv_play, after wid and every startup option have been set.
+    let api = Api {
+        create: transmute(get("mpv_create")?),
+        initialize: transmute(get("mpv_initialize")?),
+        set_option_string: transmute(get("mpv_set_option_string")?),
+        set_property: transmute(get("mpv_set_property")?),
+        command: transmute(get("mpv_command")?),
+        wait_event: transmute(get("mpv_wait_event")?),
+        terminate_destroy: transmute(get("mpv_terminate_destroy")?),
+    };
+    let handle = (api.create)();
+    if handle.is_null() {
+        return Err("mpv_create returned null".to_string());
+    }
+    Ok((handle, api))
+}
+
+#[cfg(target_os = "windows")]
+unsafe fn make_container(parent: Hwnd, x: i32, y: i32, w: i32, h: i32) -> Hwnd {
+    let instance = win::GetModuleHandleW(ptr::null());
+    let class_name = wide("MivoNativeVideo");
+    let class = win::WndClassW {
+        style: 0x0002 | 0x0001,
+        wnd_proc: Some(win::wnd_proc),
+        cls_extra: 0,
+        wnd_extra: 0,
+        instance,
+        icon: 0,
+        cursor: 0,
+        background: 0,
+        menu_name: ptr::null(),
+        class_name: class_name.as_ptr(),
+    };
+    let _ = win::RegisterClassW(&class);
+    // WS_CHILD | WS_VISIBLE | WS_CLIPCHILDREN, clipped to the player rect
+    // so the rest of the WebView stays visible and interactive.
+    let hwnd = win::CreateWindowExW(
+        0, class_name.as_ptr(), ptr::null(), 0x4000_0000 | 0x1000_0000 | 0x0200_0000,
+        x, y, w, h, parent, 0, instance, ptr::null_mut());
+    if hwnd != 0 {
+        win::ShowWindow(hwnd, 5); // SW_SHOW
+    }
+    hwnd
+}
+
+#[cfg(target_os = "windows")]
+fn mpv_parent_hwnd(window: &tauri::WebviewWindow) -> Result<i64, String> {
+    let hwnd = window.hwnd().map_err(|e| format!("no window handle: {e}"))?;
+    Ok(hwnd.0 as isize as i64)
+}
+
+/// Play a URL in a child window of the app window. `x/y/w/h` are the
+/// player rectangle in the window's client coordinates, which is what
+/// makes this usable tonight: only that rectangle is covered.
+#[cfg(target_os = "windows")]
+#[tauri::command]
+pub fn mpv_play(
+    window: tauri::WebviewWindow,
+    url: String,
+    headers: Vec<(String, String)>,
+    native_controls: bool,
+    x: i32, y: i32, w: i32, h: i32,
+) -> Result<String, String> {
+    let mut guard = slot().lock().map_err(|_| "native player lock poisoned".to_string())?;
+    if guard.is_some() {
+        return Err("native player already playing; stop it first".to_string());
+    }
+    let parent = mpv_parent_hwnd(&window)?;
+    unsafe {
+        let (handle, api) = load_api()?;
+        let container = make_container(parent as Hwnd, x, y, w, h);
+        if container == 0 {
+            (api.terminate_destroy)(handle);
+            return Err("could not create the video window".to_string());
+        }
+        // wid must be set before the file loads: mpv creates its own
+        // child inside this one and owns presentation from there.
+        let mut wid: i64 = container as i64;
+        let rc = (api.set_property)(handle, cs("wid").as_ptr(), MPV_FORMAT_INT64,
+                                    &mut wid as *mut i64 as *mut c_void);
+        if rc < 0 {
+            (api.terminate_destroy)(handle);
+            win::DestroyWindow(container);
+            return Err(format!("mpv rejected wid (rc={rc})"));
+        }
+        let opt = |k: &str, v: &str| {
+            (api.set_option_string)(handle, cs(k).as_ptr(), cs(v).as_ptr());
+        };
+        opt("config", "no");
+        opt("terminal", "no");
+        opt("vo", "gpu-next");
+        opt("gpu-api", "d3d11"); // his machine has a driver; d3d11 is the safe one
+        opt("hwdec", "auto-safe");
+        opt("keep-open", "no");
+        opt("input-vo-keyboard", if native_controls { "yes" } else { "no" }); // only when the native video has focus
+        opt("input-default-bindings", if native_controls { "yes" } else { "no" });
+        opt("input-cursor", if native_controls { "yes" } else { "no" }); // OSC needs VO pointer events
+        opt("osc", if native_controls { "yes" } else { "no" }); // Mivo controls may replace OSC later
+        if !headers.is_empty() {
+            // mpv wants one comma-separated field list. Values are
+            // whatever the play path already sends upstream.
+            let joined = headers.iter()
+                .map(|(k, v)| format!("{k}: {}", v.replace(',', " ")))
+                .collect::<Vec<_>>().join(",");
+            opt("http-header-fields", &joined);
+        }
+        drop(opt);
+        let init_rc = (api.initialize)(handle);
+        if init_rc < 0 {
+            (api.terminate_destroy)(handle);
+            win::DestroyWindow(container);
+            return Err(format!("mpv_initialize failed (rc={init_rc})"));
+        }
+        // Pass the URL as a distinct argument. mpv_command_string parses
+        // quoting; URLs with query parameters should not need escaping.
+        let command = cs("loadfile");
+        let url_arg = cs(&url);
+        let command_args = [command.as_ptr(), url_arg.as_ptr(), ptr::null()];
+        let rc = (api.command)(handle, command_args.as_ptr());
+        if rc < 0 {
+            (api.terminate_destroy)(handle);
+            win::DestroyWindow(container);
+            return Err(format!("mpv refused the URL (rc={rc})"));
+        }
+        let stop = std::sync::Arc::new(AtomicBool::new(false));
+        let stop_thread = stop.clone();
+        let thread_handle = SendMpvHandle(handle);
+        let thread = std::thread::spawn(move || {
+            let handle = thread_handle.into_raw();
+            // The thread that owns the handle also destroys it: mpv is
+            // not safe to tear down from a command while its own event
+            // loop is running, and this is the one place that can wait.
+            loop {
+                if stop_thread.load(Ordering::SeqCst) {
+                    break;
+                }
+                let ev = (api.wait_event)(handle, 0.1);
+                if ev.is_null() {
+                    continue;
+                }
+                if (*ev).event_id == MPV_EVENT_SHUTDOWN {
+                    break;
+                }
+            }
+            (api.terminate_destroy)(handle);
+        });
+        *guard = Some(Session { handle, container, stop, thread: Some(thread) });
+        Ok("playing".to_string())
+    }
+}
+
+#[cfg(target_os = "windows")]
+#[tauri::command]
+pub fn mpv_stop() -> Result<String, String> {
+    let mut guard = slot().lock().map_err(|_| "native player lock poisoned".to_string())?;
+    let Some(mut session) = guard.take() else { return Ok("idle".to_string()) };
+    session.stop.store(true, Ordering::SeqCst);
+    if let Some(t) = session.thread.take() {
+        let _ = t.join();
+    }
+    unsafe { win::DestroyWindow(session.container); }
+    Ok("stopped".to_string())
+}
+
+/// Reposition the video rectangle, for a resize or a fullscreen toggle.
+#[cfg(target_os = "windows")]
+#[tauri::command]
+pub fn mpv_place(x: i32, y: i32, w: i32, h: i32) -> Result<(), String> {
+    let guard = slot().lock().map_err(|_| "native player lock poisoned".to_string())?;
+    let Some(session) = guard.as_ref() else { return Err("nothing playing".to_string()) };
+    unsafe {
+        // SWP_NOZORDER | SWP_NOACTIVATE: never steal focus from the app.
+        win::SetWindowPos(session.container, 0, x, y, w, h, 0x0004 | 0x0010);
+    }
+    Ok(())
+}
+
+#[cfg(target_os = "windows")]
+#[tauri::command]
+pub fn mpv_status() -> String {
+    match slot().lock() {
+        Ok(g) => if g.is_some() { "playing".to_string() } else { "idle".to_string() },
+        Err(_) => "unknown".to_string(),
+    }
+}
+
+// Non-Windows stubs so the crate still builds and the command list stays
+// the same everywhere. They are never registered on a Windows build.
+#[cfg(not(target_os = "windows"))]
+#[tauri::command]
+pub fn mpv_play(_u: String, _headers: Vec<(String, String)>, _native_controls: bool, _x: i32, _y: i32, _w: i32, _height: i32)
+    -> Result<String, String> {
+    Err("the native player is Windows-only".to_string())
+}
+#[cfg(not(target_os = "windows"))]
+#[tauri::command]
+pub fn mpv_stop() -> Result<String, String> {
+    Err("the native player is Windows-only".to_string())
+}
+#[cfg(not(target_os = "windows"))]
+#[tauri::command]
+pub fn mpv_place(_x: i32, _y: i32, _w: i32, _h: i32) -> Result<(), String> {
+    Err("the native player is Windows-only".to_string())
+}
+#[cfg(not(target_os = "windows"))]
+#[tauri::command]
+pub fn mpv_status() -> String {
+    "unsupported".to_string()
+}
+#[cfg(not(target_os = "windows"))]
+#[tauri::command]
+pub fn mpv_dll_path() -> Option<String> {
+    None
+}
+
+// What is knowingly missing in this first build, so nobody has to
+// discover it: no position, duration or error events back to the app
+// (so the progress bar, TTFF, the media guard and failover do not see a
+// native play); no external subtitle loading; no fullscreen handling
+// beyond mpv_place; the app's controls sit under the video rectangle,
+// not over it; and nothing here is exercised by CI, which has no DLL and
+// therefore only proves this compiles.
