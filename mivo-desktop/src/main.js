@@ -2810,6 +2810,11 @@ function applyAppearance(opts = {}) {
 // (gradient + title typography) is what remains.
 // Artwork fallback chain lives in artwork.js (loaded before this file).
 const { phGrad, epPhGrad, metahubVariants, artCandidates } = window.MivoArtwork;
+// Which art an episode card paints, and when to stop asking for it, is decided
+// by episode-art.js (loaded before this file). The gate is per season, because
+// the measured holes are whole seasons, not scattered episodes.
+const EPART = window.MivoEpisodeArt || null;
+const epStillGate = EPART?.createSeasonGate ? EPART.createSeasonGate({ maxProbes: 1 }) : null;
 // Inline onerror target: try the next candidate, else drop the <img>
 // so the placeholder shows (logo: reveal the text title instead).
 window.imgFallback = (el) => {
@@ -5563,7 +5568,14 @@ function episodesHtml(item, season, currentEp = null) {
     // unfinished. The plate's job is to stop the thumb being a void.
     return `<div class="art-ph ep-ph" style="--ph1:${g1};--ph2:${g2}" aria-hidden="true"><b>E${e.episode}</b></div>`;
   };
-  const epArt = (e, idx = 99) => { const raw = epThumb(e);
+  const epArt = (e, idx = 99) => {
+    // Ask the season gate before requesting a still: a season that has
+    // already answered 404 is not asked twelve more times.
+    // typeof guards: the episode-row builder is evaluated on its own in the
+    // test harness, where the module scope these come from does not exist.
+    const stillOpen = !(typeof epStillGate !== "undefined" && epStillGate
+      && epStillGate.decide(e.season) === "skip");
+    const raw = stillOpen ? epThumb(e) : null;
     // Cinemeta stills redirect to TMDB w780 (~59KB each); w185 is
     // ~6KB and paints instantly in the 196px row, w342 upgrades
     // behind it (v1.4.4: stills were placeholders on screen).
@@ -5572,15 +5584,26 @@ function episodesHtml(item, season, currentEp = null) {
     // No fallback to series art (that is the duplicate); without an
     // own still, a distinct designed placeholder per episode.
     if (!th) return `<div class="art">${epPlate(e)}</div>`;
-    // The card's base layer is the designed empty state, not the poster
-    // placeholder: the still paints over it when it loads, and when the
-    // URL 404s (Cinemeta hands out episode stills that do not exist for
-    // some seasons) the card shows the neutral episode plate with the
-    // film glyph - never a coloured gradient that looks like a failure.
+    // What this card paints is the chain from episode-art.js: the episode's
+    // own still, then TVMaze, then the title's own art, then the explicit
+    // empty state. The card's base layer is the episode plate, so a URL that
+    // fails paints the plate rather than a poster placeholder.
+    const chain = (typeof EPART !== "undefined" && EPART?.episodeArtChain)
+      ? EPART.episodeArtChain(EPART.sourcesForEpisode({
+      episode: { thumbnail: th },
+      title: { background: item.backdrop_url, poster: item.poster_url,
+        posterAlt: item.poster_alt_url } })) : [{ kind: th ? "still" : "empty", url: th }];
+    // Only the episode's own art is a card's art: the chain's backdrop and
+    // poster rungs are the TITLE's picture, and painting them on every card
+    // of a blank season is twelve copies of one image - the duplicate-art
+    // defect epThumb above already guards against. The episode plate, which
+    // names the episode, is the card's empty state instead.
+    const pick = chain.find((c) => c.kind === "still" || c.kind === "tvmaze");
+    if (!pick || !pick.url) return `<div class="art">${epPlate(e)}</div>`;
     const html = art({ id: "", title: e.name || item.title,
       year: null, genres: [],
-      backdrop_url: th, poster_url: null, logo_url: null },
-      true, false, false, idx < 8, thBig);
+      backdrop_url: pick.url, poster_url: null, logo_url: null },
+      true, false, false, idx < 8, pick.kind === "still" ? thBig : null);
     return html.replace(/<div class="art-ph"[^>]*>[\s\S]*?<\/div>/, epPlate(e)); };
   return `<div class="car ep-car">${eps.map((e, epIdx) => {
     const label = `S${e.season} E${e.episode}`;
@@ -7875,6 +7898,21 @@ function pinAboutPanel() {
   // title can make the content block taller than the hero's foot.
   panel.style.marginTop = `${Math.max(24, Math.round(heroH - 121 - natural))}px`;
 }
+// Feeds the season gate: a still that does not paint is a 404 for that
+// season, and one is enough to stop the season being asked again.
+function watchEpisodeStills() {
+  if (!epStillGate) return;
+  document.querySelectorAll(".epc").forEach((card) => {
+    const img = card.querySelector(".epc-th img");
+    if (!img || img.dataset.gateWatched) return;
+    img.dataset.gateWatched = "1";
+    const season = card.dataset.season;
+    const failed = () => { if (img.complete && !img.naturalWidth) epStillGate.observe(season, 404); };
+    if (img.complete) failed();
+    else img.addEventListener("error", failed, { once: true });
+  });
+}
+
 async function vDetails(id, mediaType, gen = null) {
   const stale = () => gen != null && gen !== renderGen;
   if (selSeasonFor !== id) { selSeason = null; selSeasonFor = id; }
@@ -20256,8 +20294,8 @@ async function render() {
   v.scrollTop = targetScroll;
   if (targetScroll) requestAnimationFrame(() => { v.scrollTop = targetScroll; });
   v.onscroll = null;
-  if (view === "details") { setupSpy(); requestAnimationFrame(syncCastChrome); requestAnimationFrame(pinAboutPanel); loadCastPhotos(); loadMalBox(); loadImdbRating(); loadCharacters(); loadRelated(); loadAnimeThemes(); loadEpisodeArt(currentItem); startReadiness(currentItem, detailsPlayTarget); }
-  if (view === "season") { loadRelated(); loadMalBox(); loadImdbRating(); loadSeasonExtras(); loadAnimeThemes(); loadEpisodeArt(currentItem); startReadiness(currentItem, seasonPlayTarget); }
+  if (view === "details") { setupSpy(); requestAnimationFrame(syncCastChrome); requestAnimationFrame(pinAboutPanel); watchEpisodeStills(); setTimeout(watchEpisodeStills, 2000); loadCastPhotos(); loadMalBox(); loadImdbRating(); loadCharacters(); loadRelated(); loadAnimeThemes(); loadEpisodeArt(currentItem); startReadiness(currentItem, detailsPlayTarget); }
+  if (view === "season") { watchEpisodeStills(); setTimeout(watchEpisodeStills, 2000); loadRelated(); loadMalBox(); loadImdbRating(); loadSeasonExtras(); loadAnimeThemes(); loadEpisodeArt(currentItem); startReadiness(currentItem, seasonPlayTarget); }
   if (view === "works") loadWorks();
   if (view === "library" || view === "profile") loadCastPhotos();
   if (view === "downloads") refreshDownloads();
