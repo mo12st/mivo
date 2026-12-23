@@ -1967,12 +1967,190 @@ local function take_proof_shot()
         shot_mode = mode,
         shot_bytes = size,
         overlay_bytes = #(osd.data or ""),
+        -- The bar reads what the app sends with its own decoder, because the
+        -- libmpv build the app ships has no mp.utils. A decoder that breaks
+        -- empties every panel silently, so the proof checks it every run.
+        json_selftest = (function()
+            local v = json_decode('{"t":"ok","n":0.62,"a":[1,2],"b":true}')
+            if type(v) == "table" and v.t == "ok" and v.n == 0.62 and #v.a == 2 and v.b == true then
+                return "ok"
+            end
+            return "bad"
+        end)(),
+        -- The card's copy comes from the app; an empty card in the shot is a
+        -- channel failure, not a styling choice.
+        upnext_title = (state.upnext and state.upnext.title) or "",
         script = "mivo_bar.lua",
     })
     return ok, size
 end
 
 -- ------------------------------------------------------------- mpv wiring
+
+-- libmpv on Windows ships without `mp.utils`, so the bar cannot lean on it to
+-- read what the app sends. A channel that silently drops every message is
+-- worse than no channel, so the bar carries its own decoder. Plain Lua 5.2:
+-- objects, arrays, strings (with \u escapes, surrogate pairs included),
+-- numbers, true/false/null.
+local function json_decode(text)
+    local pos = 1
+    local function fail(why)
+        error(why .. " at " .. pos, 0)
+    end
+    local function skip()
+        local _, e = text:find("^[ \t\r\n]*", pos)
+        pos = (e or (pos - 1)) + 1
+    end
+    local function utf8_char(cp)
+        if cp < 0x80 then
+            return string.char(cp)
+        elseif cp < 0x800 then
+            return string.char(0xC0 + math.floor(cp / 0x40), 0x80 + cp % 0x40)
+        elseif cp < 0x10000 then
+            return string.char(0xE0 + math.floor(cp / 0x1000),
+                0x80 + math.floor(cp / 0x40) % 0x40, 0x80 + cp % 0x40)
+        end
+        return string.char(0xF0 + math.floor(cp / 0x40000),
+            0x80 + math.floor(cp / 0x1000) % 0x40,
+            0x80 + math.floor(cp / 0x40) % 0x40, 0x80 + cp % 0x40)
+    end
+    local parse_value
+    local function parse_string()
+        pos = pos + 1
+        local out = {}
+        while true do
+            local c = text:sub(pos, pos)
+            if c == "" then
+                fail("unterminated string")
+            end
+            if c == '"' then
+                pos = pos + 1
+                return table.concat(out)
+            end
+            if c == "\\" then
+                local e = text:sub(pos + 1, pos + 1)
+                local simple = { b = "\b", f = "\f", n = "\n", r = "\r", t = "\t",
+                    ['"'] = '"', ["\\"] = "\\", ["/"] = "/" }
+                if simple[e] then
+                    out[#out + 1] = simple[e]
+                    pos = pos + 2
+                elseif e == "u" then
+                    local cp = tonumber(text:sub(pos + 2, pos + 5), 16) or 0xFFFD
+                    pos = pos + 6
+                    if cp >= 0xD800 and cp <= 0xDBFF and text:sub(pos, pos + 1) == "\\u" then
+                        local lo = tonumber(text:sub(pos + 2, pos + 5), 16)
+                        if lo and lo >= 0xDC00 and lo <= 0xDFFF then
+                            cp = 0x10000 + (cp - 0xD800) * 0x400 + (lo - 0xDC00)
+                            pos = pos + 6
+                        end
+                    end
+                    out[#out + 1] = utf8_char(cp)
+                else
+                    fail("bad escape")
+                end
+            else
+                local j = text:find('[\\"]', pos)
+                if not j then
+                    fail("unterminated string")
+                end
+                out[#out + 1] = text:sub(pos, j - 1)
+                pos = j
+            end
+        end
+    end
+    local function parse_number()
+        local _, e = text:find("^-?%d+%.?%d*[eE]?[-+]?%d*", pos)
+        if not e then
+            fail("bad number")
+        end
+        local n = tonumber(text:sub(pos, e))
+        pos = e + 1
+        return n
+    end
+    local function parse_array()
+        pos = pos + 1
+        local arr = {}
+        skip()
+        if text:sub(pos, pos) == "]" then
+            pos = pos + 1
+            return arr
+        end
+        while true do
+            arr[#arr + 1] = parse_value()
+            skip()
+            local c = text:sub(pos, pos)
+            pos = pos + 1
+            if c == "]" then
+                return arr
+            end
+            if c ~= "," then
+                fail("bad array")
+            end
+        end
+    end
+    local function parse_object()
+        pos = pos + 1
+        local obj = {}
+        skip()
+        if text:sub(pos, pos) == "}" then
+            pos = pos + 1
+            return obj
+        end
+        while true do
+            skip()
+            if text:sub(pos, pos) ~= '"' then
+                fail("bad key")
+            end
+            local k = parse_string()
+            skip()
+            if text:sub(pos, pos) ~= ":" then
+                fail("missing colon")
+            end
+            pos = pos + 1
+            obj[k] = parse_value()
+            skip()
+            local c = text:sub(pos, pos)
+            pos = pos + 1
+            if c == "}" then
+                return obj
+            end
+            if c ~= "," then
+                fail("bad object")
+            end
+        end
+    end
+    parse_value = function()
+        skip()
+        local c = text:sub(pos, pos)
+        if c == "{" then return parse_object() end
+        if c == "[" then return parse_array() end
+        if c == '"' then return parse_string() end
+        if c == "t" and text:sub(pos, pos + 3) == "true" then pos = pos + 4; return true end
+        if c == "f" and text:sub(pos, pos + 4) == "false" then pos = pos + 5; return false end
+        if c == "n" and text:sub(pos, pos + 3) == "null" then pos = pos + 4; return nil end
+        return parse_number()
+    end
+    local value = parse_value()
+    skip()
+    if pos <= #text then
+        fail("trailing text")
+    end
+    return value
+end
+
+-- Read one message from the app. A message the bar cannot read is logged and
+-- dropped rather than taking the render loop down with it.
+local function decode(text)
+    if type(text) ~= "string" then
+        return nil
+    end
+    local ok, v = pcall(json_decode, text)
+    if not ok then
+        mp.log("error", "mivo bar: could not read a message from the app: " .. tostring(v))
+        return nil
+    end
+    return v
+end
 
 local function request_render()
     if state.fw > 0 and state.fh > 0 then
@@ -2163,11 +2341,8 @@ end)
 --   script-message-to mivo_bar qualities {"current":"1080p","items":[...]}
 -- and gets the pick back as `script-message mivo-quality <id>`.
 mp.register_script_message("qualities", function(json)
-    if not (mp.utils and mp.utils.parse_json) then
-        return
-    end
-    local ok, v = pcall(mp.utils.parse_json, json)
-    if not ok or type(v) ~= "table" then
+    local v = decode(json)
+    if type(v) ~= "table" then
         mp.log("error", "mivo bar: could not read the quality list")
         return
     end
@@ -2202,11 +2377,8 @@ end)
 -- The app owns the next episode: it sends the copy, and the bar draws the
 -- card and owns the countdown and the progress line.
 mp.register_script_message("upnext", function(json)
-    if not (mp.utils and mp.utils.parse_json) then
-        return
-    end
-    local ok, v = pcall(mp.utils.parse_json, json)
-    if not ok or type(v) ~= "table" then
+    local v = decode(json)
+    if type(v) ~= "table" then
         return
     end
     state.upnext = v
@@ -2453,15 +2625,15 @@ local function arm_proof()
             panels[#panels + 1] = name
         end
     end
-    if proof_upnext and mp.utils and mp.utils.parse_json then
-        local ok, v = pcall(mp.utils.parse_json, proof_upnext)
-        if ok and type(v) == "table" then
+    if proof_upnext then
+        local v = decode(proof_upnext)
+        if type(v) == "table" then
             state.upnext = v
         end
     end
-    if proof_qualities and mp.utils and mp.utils.parse_json then
-        local ok, v = pcall(mp.utils.parse_json, proof_qualities)
-        if ok and type(v) == "table" then
+    if proof_qualities then
+        local v = decode(proof_qualities)
+        if type(v) == "table" then
             state.qualities = v.items or {}
             state.quality_cur = v.current
         end

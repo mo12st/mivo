@@ -162,6 +162,11 @@ async function main() {
   // the file itself is the evidence.
   if (report.shot_mode !== "window") problems.push(`screenshot mode is ${report.shot_mode}, not window: no OSD in it`);
   if (!(report.shot_bytes > 1000)) problems.push(`screenshot is empty or missing (${report.shot_bytes} bytes)`);
+  if (report.json_selftest !== "ok") problems.push(`the bar cannot read messages from the app (json_selftest=${report.json_selftest})`);
+  const wantedPanels = (process.env.MIVO_BAR_PROOF_PANELS || "").split(",").map((s) => s.trim()).filter(Boolean);
+  if (wantedPanels.includes("upnext") && !report.upnext_title) {
+    problems.push("the up-next card drew with no copy: the app message never reached the bar");
+  }
   if (!existsSync(shot)) problems.push(`no screenshot at ${shot}`);
   if (problems.length) {
     console.error(`[bar-proof] FAIL: ${problems.join("; ")}`);

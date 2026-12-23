@@ -330,3 +330,21 @@ test("the countdown cannot move the Play next button", () => {
   assert.match(bar, /local cd_w = text_width\(it\.countdown, 10 \* s\)/);
   assert.match(bar, /if bx \+ btn_w \+ 8 \* s \+ cd_w <= bx \+ bw then/);
 });
+
+test("the bar reads app messages with its own decoder, not mp.utils", () => {
+  // The libmpv build the app ships has no mp.utils; gating a handler on it
+  // turns the whole app-to-bar channel into a silent no-op, which is exactly
+  // how the up-next card drew empty in CI while every test passed.
+  assert.doesNotMatch(bar, /mp\.utils\.parse_json/);
+  assert.match(bar, /local function json_decode\(text\)/);
+  assert.match(bar, /elseif e == "u" then/);
+  assert.match(bar, /local function decode\(text\)/);
+  assert.match(bar, /mp\.register_script_message\("upnext", function\(json\)\n    local v = decode\(json\)/);
+  assert.match(bar, /mp\.register_script_message\("qualities", function\(json\)\n    local v = decode\(json\)/);
+});
+
+test("the proof fails when the card or the decoder is empty", () => {
+  const mjs = fs.readFileSync(path.join(__dirname, "..", "scripts", "native-bar-proof.mjs"), "utf8");
+  assert.match(mjs, /report\.json_selftest !== "ok"/);
+  assert.match(mjs, /report\.upnext_title/);
+});
