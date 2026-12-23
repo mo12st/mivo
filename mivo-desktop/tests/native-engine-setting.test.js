@@ -34,7 +34,11 @@ test("the native engine is on by default and keeps the existing persistent toggl
   assert.match(toggleHandler, /saveSettings\(\)/);
   assert.match(toggleHandler, /if \(k === "nativeEngine" \|\| k === "nativeControls"\) render\(\)/);
   assert.match(main, /url, headers, nativeControls: !!settings\.nativeControls/);
-  assert.match(main, /if \(settings\.nativeEngine && nativePlayAttempt\(url, opts, attachHtml5\)\)/);
+  assert.match(main, /if \(settings\.nativeEngine && nativePlayAttempt\(url, opts, attachHtml5AfterNative\)\)/);
+  // The fallback must not leave a black rectangle: if the HTML5 path cannot
+  // play either, the error card says so.
+  assert.match(main, /native-fallback-no-frame/);
+  assert.match(main, /if \(!failOnce\("native-fallback"\)\) setState\("error"\)/);
   assert.match(main, /\} else attachHtml5\(\);/);
 });
 
@@ -68,7 +72,17 @@ test("the installer carries the DLL where the loader looks for it", () => {
   // bundle.resources -> the resource directory, which on Windows is the
   // install directory. The map form pins the name so it cannot land in a
   // subfolder the loader does not know about.
-  assert.deepEqual(conf.bundle.resources, { "resources/libmpv-2.dll": "libmpv-2.dll" });
+  assert.deepEqual(conf.bundle.resources, {
+    "resources/libmpv-2.dll": "libmpv-2.dll",
+    "resources/vulkan-1.dll": "vulkan-1.dll",
+    "resources/VulkanRT-License.txt": "VulkanRT-License.txt",
+  });
+  // libmpv-2.dll imports vulkan-1.dll directly, and a clean Windows has no
+  // Vulkan loader: that missing import is why Windows refused the DLL on his
+  // machine. The bundle carries it, with its licence.
+  assert.match(read("scripts/fetch-libmpv.ps1"), /vulkan-1\.dll/);
+  assert.match(read("scripts/fetch-libmpv.ps1"), /9498883131ff5cf0519700bdcda52713c917b2355cc277af8fade5fd2fe45969/);
+  assert.match(read("scripts/check-libmpv-imports.py"), /SHIPPED = \{"vulkan-1\.dll"\}/);
   assert.match(mpv, /static RESOURCE_DIR: OnceLock<String> = OnceLock::new\(\)/);
   assert.match(mpv, /pub fn set_resource_dir\(dir: String\)/);
   assert.match(mpv, /dir\.join\("resources"\)\.join\("libmpv-2\.dll"\)/);

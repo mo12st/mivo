@@ -7,3 +7,8 @@ src/logo-*.png
 # Fetched and verified by scripts/fetch-libmpv.ps1 before a build; 123 MB,
 # never committed. The installer carries it.
 src-tauri/resources/libmpv-2.dll
+# Fetched and verified by scripts/fetch-libmpv.ps1 before a build; the
+# installer carries both. See the import-table gate for why the
+# Vulkan loader is one of them.
+src-tauri/resources/vulkan-1.dll
+src-tauri/resources/VulkanRT-License.txt
