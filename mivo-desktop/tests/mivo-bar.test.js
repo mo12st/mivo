@@ -151,3 +151,69 @@ test("the settings row still names the bar the user sees", () => {
   assert.match(main, /nativeControls: true/);
   assert.match(main, /sToggle\("nativeControls"/);
 });
+
+test("the panels carry the panels-spec numbers, and every row acts", () => {
+  // Section 1 and 2: 308 wide (More 356), radius 16, padding 8, 40 header,
+  // 38 rows, 16 divider, chips 30, and fixed pixels at every width (7.4).
+  assert.match(bar, /pad = 8, radius = 16, header = 40, close = 26, close_inset = 10,/);
+  assert.match(bar, /row = 38, row_radius = 10, row_pad = 10,/);
+  assert.match(bar, /slider = 16, ticks = 12, chips = 30, chip_min = 34, chip_gap = 6,/);
+  assert.match(bar, /subs = 308, audio = 308, quality = 308, more = 356,/);
+  // Measured fill .96, and the panel-only text tokens raised so small text
+  // clears AA over a bright frame; the bar's own tokens are untouched.
+  assert.match(bar, /local PANEL_LABEL = "&H80EEEEF2"/);
+  assert.match(bar, /local PANEL_DIM = "&H70EEEEF2"/);
+  assert.match(bar, /local PANEL_VALUE = "&H66EEEEF2"/);
+  assert.match(bar, /local PANEL_BG = "&H0A141414"/);
+  assert.match(bar, /local PANEL_BD = "&HDEFFFFFF"/);
+  // Chrome in the sheet's event order: six shadows, fill, 1 px border.
+  assert.match(bar, /local sh = \{ \{ 2, 0xE6 \}, \{ 4, 0xEE \}, \{ 6, 0xF2 \}, \{ 8, 0xF5 \}, \{ 10, 0xF7 \}, \{ 12, 0xFA \} \}/);
+  assert.match(bar, /out\[#out \+ 1\] = stroke\(PANEL_BD, OPAQUE, math\.max\(1, round\(s\)\), rr_path\(P\.x, P\.y, P\.w, P\.h, PANEL\.radius \* s\)\)/);
+  // Anchored right 46 and bottom on the band, mirrored to the left in RTL.
+  assert.match(bar, /local bottom = Y\(M, M\.band\)/);
+  assert.match(bar, /x = M\.left \+ M\.fw - M\.side - w/);
+  assert.match(bar, /x = M\.left \+ M\.side/);
+  // Subtitles: Off, the real tracks, the Size slider, the Background chips.
+  assert.match(bar, /row\("Off", nil, not state\.subs, function\(\) mp\.set_property\("sid", "no"\) end\)/);
+  assert.match(bar, /group_slider\("Size", size_value\(\)/);
+  assert.match(bar, /mp\.set_property_number\("sub-scale", 0\.7 \+ p \* 0\.8\)/);
+  assert.match(bar, /mp\.set_property\("sub-back-color"/);
+  // Audio: channel layout, the delay slider, the boost row.
+  assert.match(bar, /if n == 6 then return "5\.1" end/);
+  assert.match(bar, /mp\.set_property_number\("audio-delay"/);
+  assert.match(bar, /label = "Boost dialogue"/);
+  assert.match(bar, /"audio-normalize-downmix"/);
+  // Quality: the app's list and the decoder chips.
+  assert.match(bar, /mp\.register_script_message\("qualities"/);
+  assert.match(bar, /mp\.commandv\("script-message", "mivo-quality", tostring\(q\.id\)\)/);
+  assert.match(bar, /label = "No qualities from the app"/);
+  assert.match(bar, /set_hw\("d3d11va"\)/);
+  // More: eight cells, two columns, and Sleep is a timer the bar owns.
+  assert.match(bar, /kind = "cells", h = 4 \* PANEL\.cell \+ 3 \* PANEL\.cell_gap/);
+  assert.match(bar, /state\.sleep_timer = mp\.add_timeout\(minutes \* 60/);
+  // No row can be painted without an action behind it.
+  assert.match(bar, /hits\[#hits \+ 1\] = \{ x = P\.body_x, y = y, w = P\.body_w, h = ih, key = key, act = it\.act \}/);
+  // Chip widths come from the shipped font's metrics: libass cannot measure.
+  assert.match(bar, /local ADV_PACKED = "/);
+  assert.match(bar, /text_width\(c\.label, 12 \* s\) \+ 18 \* s/);
+});
+
+test("the More button sits at the left end of the right cluster", () => {
+  assert.match(bar, /more = \{ x = 1265, size = 44, dot = 4\.2, dot_gap = 4\.8 \}/);
+  assert.match(bar, /more = \{ x = -302, size = 40, dot = 3\.8, dot_gap = 4\.4 \}/);
+  assert.match(bar, /more = \{ x = -173, size = 34, dot = 3\.2, dot_gap = 3\.8 \}/);
+  assert.match(bar, /if inside\(M\.more_box\) then return "more", M end/);
+  assert.match(bar, /id == "more" then\s*open_panel\("more"\)/);
+  // Its open state, and the modified dot that stands in for the speed chip
+  // at tier C.
+  assert.match(bar, /if state\.panel == "more" then/);
+  assert.match(bar, /local function modified\(\)/);
+  assert.match(bar, /if modified\(\) then/);
+});
+
+test("a signed run is pinned left to right, so Arabic keeps the minus first", () => {
+  assert.match(bar, /local function ltr\(text\)/);
+  assert.match(bar, /return "\\226\\128\\142" \.\. text \.\. "\\226\\128\\142"/);
+  assert.match(bar, /esc\(ltr\("-" \.\. fmt_time\(remain, hours\)\)\)/);
+  assert.match(bar, /group_slider\("Delay", ltr\(string\.format\("%\+\.1f s"/);
+});

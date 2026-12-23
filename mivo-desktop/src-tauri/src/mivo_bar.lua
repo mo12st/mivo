@@ -495,7 +495,15 @@ local PANEL = {
     cell = 40, cell_gap = 2, cell_pad = 12,
     cap = 8,
 }
-local PANEL_BG = "&H42141414"
+-- Measured fill .96 (alpha 0x0A): a single layer, and it is what stops a
+-- bright frame reading through the small labels.
+local PANEL_BG = "&H0A141414"
+-- Text inside a panel is not the bar's text. The bar's tokens were tuned
+-- against the scrimmed band; on a floating panel their ceiling is their own
+-- alpha, so they are raised here only: section .50, meta .56, value .60.
+local PANEL_LABEL = "&H80EEEEF2"
+local PANEL_DIM = "&H70EEEEF2"
+local PANEL_VALUE = "&H66EEEEF2"
 local PANEL_BD = "&HDEFFFFFF"
 local PANEL_ROW_SEL = "&HE05244F0"
 local PANEL_HOVER = "&HEDFFFFFF"
@@ -977,10 +985,10 @@ local function draw_panel(M)
     local title_x = state.rtl and (P.x + P.w - 10 * s) or (P.x + 10 * s)
     local title_y = head_y + (header_h - 10 * s * 1.3) / 2
     if state.rtl then
-        out[#out + 1] = label_right(title_x, title_y, 10 * s, F_TEXT_BLACK, 800, DIM, OPAQUE,
+        out[#out + 1] = label_right(title_x, title_y, 10 * s, F_TEXT_BLACK, 800, PANEL_LABEL, OPAQUE,
             string.format("%.2f", 1.8 * s), P.header)
     else
-        out[#out + 1] = label(title_x, title_y, 10 * s, F_TEXT_BLACK, 800, DIM, OPAQUE,
+        out[#out + 1] = label(title_x, title_y, 10 * s, F_TEXT_BLACK, 800, PANEL_LABEL, OPAQUE,
             string.format("%.2f", 1.8 * s), P.header)
     end
     local close_x = state.rtl and (P.x + PANEL.close_inset * s)
@@ -990,7 +998,7 @@ local function draw_panel(M)
     if state.hover_panel == "close" then
         out[#out + 1] = fill(PANEL_HOVER, OPAQUE, rr_path(close.x, close.y, close.w, close.h, 8 * s))
     end
-    out[#out + 1] = fill(state.hover_panel == "close" and IVORY or DIM, OPAQUE,
+    out[#out + 1] = fill(state.hover_panel == "close" and IVORY or PANEL_LABEL, OPAQUE,
         cross_path(close.x + close.w / 2, close.y + close.h / 2, 14 * s, math.max(1, 1.4 * s)))
     hits[#hits + 1] = { x = close.x, y = close.y, w = close.w, h = close.h, key = "close",
         act = function() state.panel = nil end }
@@ -1025,7 +1033,7 @@ local function draw_panel(M)
             end
             if it.meta and #it.meta > 0 then
                 out[#out + 1] = label_right(meta_right, text_y + 1.5 * s, 11 * s,
-                    F_TEXT_BOLD, 700, DIM, OPAQUE, string.format("%.2f", 0.66 * s), it.meta)
+                    F_TEXT_BOLD, 700, PANEL_DIM, OPAQUE, string.format("%.2f", 0.66 * s), it.meta)
             end
             if it.selected then
                 local cx = state.rtl and (P.body_x + PANEL.row_pad * s + 7.5 * s)
@@ -1036,16 +1044,16 @@ local function draw_panel(M)
             hits[#hits + 1] = { x = P.body_x, y = y, w = P.body_w, h = ih, key = key, act = it.act }
         elseif it.kind == "note" then
             out[#out + 1] = label(P.body_x + PANEL.row_pad * s, y + (PANEL.row * s - 13.5 * s * 1.3) / 2,
-                13.5 * s, F_TEXT, 600, DIM, OPAQUE, "0", it.label)
+                13.5 * s, F_TEXT, 600, PANEL_DIM, OPAQUE, "0", it.label)
         elseif it.kind == "divider" then
             out[#out + 1] = fill(PANEL_DIV, OPAQUE,
                 rect_path(P.body_x + 8 * s, y + 7 * s, P.body_w - 16 * s, math.max(1, s)))
         elseif it.kind == "slidergroup" then
             local gy = y + PANEL.group_top * s + PANEL.label_top * s
             out[#out + 1] = label(P.body_x + 10 * s, gy + (PANEL.label_line * s - 11 * s * 1.3) / 2,
-                11 * s, F_TEXT_BLACK, 800, DIM, OPAQUE, string.format("%.2f", 1.54 * s), it.label)
+                11 * s, F_TEXT_BLACK, 800, PANEL_LABEL, OPAQUE, string.format("%.2f", 1.54 * s), it.label)
             out[#out + 1] = label_right(P.body_x + P.body_w - 10 * s, gy + (PANEL.label_line * s - 11.5 * s * 1.3) / 2,
-                11.5 * s, F_TEXT_BLACK, 800, IVORY, OPAQUE, "0", it.value)
+                11.5 * s, F_TEXT_BLACK, 800, PANEL_VALUE, OPAQUE, "0", it.value)
             local ty = gy + PANEL.label_line * s + PANEL.label_top * s + (PANEL.slider * s - 3 * s) / 2
             local track_x = P.body_x + 10 * s
             local track_w = P.body_w - 20 * s
@@ -1068,11 +1076,11 @@ local function draw_panel(M)
                 if state.rtl then frac = 1 - frac end
                 local tx = track_x + track_w * frac
                 if i == 1 and not state.rtl then
-                    out[#out + 1] = label(tx, tick_y, 9.5 * s, F_TEXT_BOLD, 700, DIM, OPAQUE, "0", t)
+                    out[#out + 1] = label(tx, tick_y, 9.5 * s, F_TEXT_BOLD, 700, PANEL_DIM, OPAQUE, "0", t)
                 elseif i == count and not state.rtl then
-                    out[#out + 1] = label_right(tx, tick_y, 9.5 * s, F_TEXT_BOLD, 700, DIM, OPAQUE, "0", t)
+                    out[#out + 1] = label_right(tx, tick_y, 9.5 * s, F_TEXT_BOLD, 700, PANEL_DIM, OPAQUE, "0", t)
                 else
-                    out[#out + 1] = label_mid(tx, tick_y + 6 * s, 9.5 * s, F_TEXT_BOLD, 700, DIM, OPAQUE, "0", t)
+                    out[#out + 1] = label_mid(tx, tick_y + 6 * s, 9.5 * s, F_TEXT_BOLD, 700, PANEL_DIM, OPAQUE, "0", t)
                 end
             end
             hits[#hits + 1] = { x = track_x - 6 * s, y = ty - 8 * s, w = track_w + 12 * s,
@@ -1082,7 +1090,7 @@ local function draw_panel(M)
             if it.label then
                 out[#out + 1] = label(P.body_x + 10 * s, cy + PANEL.label_top * s
                     + (PANEL.label_line * s - 11 * s * 1.3) / 2,
-                    11 * s, F_TEXT_BLACK, 800, DIM, OPAQUE, string.format("%.2f", 1.54 * s), it.label)
+                    11 * s, F_TEXT_BLACK, 800, PANEL_LABEL, OPAQUE, string.format("%.2f", 1.54 * s), it.label)
                 cy = cy + (PANEL.label_line + PANEL.label_top + 9) * s
             else
                 cy = cy + 15 * s
@@ -1115,7 +1123,7 @@ local function draw_panel(M)
                 end
                 local val_x = state.rtl and (cx + PANEL.cell_pad * s) or (cx + cell_w - PANEL.cell_pad * s)
                 out[#out + 1] = label_right(val_x, cy + (PANEL.cell * s - 11.5 * s * 1.3) / 2,
-                    11.5 * s, F_TEXT_BOLD, 700, DIM, OPAQUE, "0", c.value)
+                    11.5 * s, F_TEXT_BOLD, 700, PANEL_VALUE, OPAQUE, "0", c.value)
                 hits[#hits + 1] = { x = cx, y = cy, w = cell_w, h = PANEL.cell * s, key = key, act = c.act }
             end
         end
