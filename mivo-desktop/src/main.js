@@ -14156,6 +14156,25 @@ async function collectCandidatesInner(item, episode, run, opts = {}) {
     while (!run.abandoned && !enrichmentGateOpen())
       await new Promise((r) => setTimeout(r, 160));
   };
+  // One line per resolved source, and the only place a source answer
+  // costs the host anything. A source that is alive and empty (the
+  // second embed on the SFlix page says "MEDIA NOT FOUND") falls through
+  // to the next candidate at once and is never counted as a host
+  // failure; a wall is our client's problem, not the host's; only proof
+  // of death lowers the host's standing.
+  const noteFilmSource = (label, url, info) => {
+    const state = ORCH?.filmSourceState
+      ? ORCH.filmSourceState(info)
+      : ((Number(info?.streams) || 0) > 0 ? "media" : "unknown");
+    const policy = ORCH?.filmSourcePolicy
+      ? ORCH.filmSourcePolicy(state) : { penalizeHost: state === "dead" };
+    try {
+      phaseLog(`film-source state=${state} provider=${String(label || "-").replace(/\s+/g, "-")}`
+        + ` host=${hostOfUrl(url)} streams=${info?.streams ?? 0}`
+        + ` code=${info?.code || "-"} ms=${info?.ms ?? "-"}`);
+    } catch { /* diagnostics never throw */ }
+    return { state, ...policy };
+  };
   const extractEmbed = (cand, onFound) => {
     if (!invoke || run.abandoned || cand.kind !== "embed"
         || !visibleCandidates([cand]).length) return;
@@ -14195,8 +14214,12 @@ async function collectCandidatesInner(item, episode, run, opts = {}) {
           ? await extractPool.run(cand.url, doExtract,
               { isCancelled: () => run.abandoned }) || []
           : await doExtract();
-        recordServer(cand, direct.length ? "extract-ok" : "extract-fail",
-          Date.now() - t0x, huntCtx);
+        const src = noteFilmSource(cand.source || cand.label || "Server",
+          cand.url, { streams: direct.length, error: extractErr, links,
+            elapsedMs: Date.now() - t0x, budgetMs });
+        if (direct.length || src.penalizeHost)
+          recordServer(cand, direct.length ? "extract-ok" : "extract-fail",
+            Date.now() - t0x, huntCtx);
         if (direct.length) onFound?.(direct.length);
         for (const l of direct)
           pushOut(directCandidate(l, { native: cand.native, label: cand.label,
@@ -14869,8 +14892,12 @@ async function collectCandidatesInner(item, episode, run, opts = {}) {
                 elapsedMs: Date.now() - extractT0, budgetMs,
                 work: item?.id, ep: episode ? `S${episode.season}E${episode.episode}` : "-",
                 ms: Date.now() - extractT0 });
-          recordServer({ source: t("server")(srv.n), url: pageUrl },
-            direct.length ? "extract-ok" : "extract-fail", Date.now() - extractT0, huntCtx);
+          const srcState = noteFilmSource(srv.id, pageUrl,
+            { streams: direct.length, error: extractErr, links,
+              elapsedMs: Date.now() - extractT0, budgetMs });
+          if (direct.length || srcState.penalizeHost)
+            recordServer({ source: t("server")(srv.n), url: pageUrl },
+              direct.length ? "extract-ok" : "extract-fail", Date.now() - extractT0, huntCtx);
           if (direct.length) {
             for (const l of direct)
               pushOut(directCandidate(l, { label: t("server")(srv.n),
