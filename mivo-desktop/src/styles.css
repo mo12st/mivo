@@ -55,7 +55,7 @@ svg.i.f{fill:currentColor;stroke:none}
 .sbar{display:flex;align-items:center;gap:10px;height:40px;padding-inline:14px;background:var(--card);border-radius:11px;color:var(--muted);flex:0 1 420px;border:1px solid transparent;transition:border-color var(--t),background var(--t)}
 .sbar:focus-within,.sbar:hover{border-color:var(--line);background:var(--elev)}
 .sbar input{background:none;border:0;outline:0;flex:1;min-width:0;color:var(--text)}
-kbd{font:600 11px Manrope,sans-serif;background:rgba(255,255,255,.07);border-radius:6px;padding:2px 7px;color:var(--muted);white-space:nowrap}
+kbd{font:600 11px Manrope,sans-serif;background:rgba(255,255,255,.07);border-radius:6px;padding:2px 7px;color:var(--muted);white-space:nowrap;direction:ltr;unicode-bidi:isolate}
 .crumb{font-weight:700;font-size:15px;margin-inline-start:6px}
 #view{flex:1;overflow-y:auto;overflow-x:hidden;padding:var(--vpy) var(--vpx) 64px;position:relative}
 .vin{animation:rise .28s var(--ease)}
@@ -380,6 +380,16 @@ input[type=range]{accent-color:var(--red);width:180px}
 .toast svg{color:var(--red);width:18px;height:18px}
 /* player */
 .pl{position:fixed;inset:0;z-index:80;background:#000;display:none;direction:ltr;color:#fff;overflow:hidden;user-select:none}
+/* Arabic is a direction, not a translation (foundation section 3). The player
+   surface carried a hardcoded direction:ltr, so every Arabic string inside it
+   was laid out left to right: the title-bar meta line reordered and the 360p
+   badge split into two boxes with the year and kind between them, the back
+   chevron sat on the wrong side, and the more-menu rows read icon-then-label
+   in an rtl app. The surface now follows the document. The seek timeline is
+   the one thing that stays left-to-right: a progress bar runs left to right in
+   every language, so it keeps its own direction instead of inheriting. */
+[dir=rtl] .pl{direction:rtl}
+[dir=rtl] .pl .tl{direction:ltr}
 .pl.show{display:block;animation:fade .25s}
 .pl.idle.on.ready{cursor:none}
 .pl .vid{position:absolute;inset:0;cursor:pointer}
@@ -519,7 +529,7 @@ html[data-theme-kind="light"] .pl-srcbtn{background:rgba(250,248,245,.85);color:
 .stream .stx{flex:1;min-width:0}
 .stream .stx b{display:block;font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .stream .stx small{color:var(--muted);display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.qbadge{flex:none;background:var(--red);color:#fff;font-weight:800;font-size:11px;border-radius:6px;padding:2px 7px}
+.qbadge{flex:none;background:var(--red);color:#fff;font-weight:800;font-size:11px;border-radius:6px;padding:2px 7px;direction:ltr;unicode-bidi:isolate}
 .tbadge{flex:none;background:rgba(255,255,255,.12);font-weight:700;font-size:11px;border-radius:6px;padding:2px 7px}
 .src-note{color:var(--muted);font-size:13px}
 .src-overview{margin:-8px 0 4px;font-variant-numeric:tabular-nums}
