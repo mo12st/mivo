@@ -1354,10 +1354,17 @@ local function draw_panel(M)
         elseif it.kind == "thumb" then
             -- The plate is always there; a supplied thumbnail is blitted over
             -- it, because an image can only sit above this layer, not under.
-            out[#out + 1] = fill("&H30000000", OPAQUE, rect_path(P.x, P.y, P.w, ih))
             -- A real still needs the app to hand over raw RGBA and its size,
             -- because overlay-add takes pixels, not a JPEG. Until that exists
-            -- the plate stands in rather than a torn image.
+            -- the plate stands in rather than a torn image, and it reads as a
+            -- placeholder: a soft vertical ramp from the panel fill down to
+            -- near black, one pixel row at a time so there is no banding.
+            local rows = math.max(1, math.floor(ih))
+            for i = 0, rows - 1 do
+                local t = (i + 0.5) / rows
+                local a = math.floor(0.5 + 255 - (255 - 18) * (t ^ 1.1))
+                out[#out + 1] = fill("&H00000000", a, rect_path(P.x, P.y + i, P.w, 1))
+            end
         elseif it.kind == "cardbody" then
             local bx = P.body_x
             local bw = P.body_w
@@ -1383,9 +1390,16 @@ local function draw_panel(M)
                 { bx + 12 * s, cy + 8 * s }, { bx + 21 * s, cy + bh / 2 }, { bx + 12 * s, cy + bh - 8 * s } }))
             out[#out + 1] = label(bx + 12 * s + 11 * s + 6 * s, cy + (bh - 11.5 * s * 1.3) / 2,
                 11.5 * s, F_TEXT_BOLD, 700, WHITE, OPAQUE, "0", it.button)
+            -- The countdown never moves the button: the button is sized by its
+            -- own label, and a countdown that will not fit beside it is dropped
+            -- rather than allowed to push it. "12s" and "9s" must land the same
+            -- button.
             if it.countdown and #it.countdown > 0 then
-                out[#out + 1] = label_right(bx + bw, cy + (bh - 10 * s * 1.3) / 2,
-                    10 * s, F_TEXT_BOLD, 700, PANEL_DIM, OPAQUE, "0", it.countdown)
+                local cd_w = text_width(it.countdown, 10 * s)
+                if bx + btn_w + 8 * s + cd_w <= bx + bw then
+                    out[#out + 1] = label_right(bx + bw, cy + (bh - 10 * s * 1.3) / 2,
+                        10 * s, F_TEXT_BOLD, 700, PANEL_DIM, OPAQUE, "0", it.countdown)
+                end
             end
             hits[#hits + 1] = { x = bx, y = cy, w = btn_w, h = bh, key = "upnext" .. n, act = it.act }
             local pg = tonumber(it.progress) or 0

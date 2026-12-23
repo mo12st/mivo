@@ -310,3 +310,23 @@ test("the up-next card draws what the app sends and owns the countdown", () => {
   // a torn image.
   assert.match(bar, /the plate stands in rather than a torn image/);
 });
+
+test("the up-next plate is a placeholder ramp, not a black hole", () => {
+  // One pixel row per step from the panel fill down to near black: a flat fill
+  // reads as a missing image.
+  assert.match(bar, /local rows = math\.max\(1, math\.floor\(ih\)\)/);
+  assert.match(bar, /local a = math\.floor\(0\.5 \+ 255 - \(255 - 18\) \* \(t \^ 1\.1\)\)/);
+  assert.match(bar, /rect_path\(P\.x, P\.y \+ i, P\.w, 1\)/);
+  assert.doesNotMatch(bar, /fill\("&H30000000", OPAQUE, rect_path\(P\.x, P\.y, P\.w, ih\)\)/);
+});
+
+test("the countdown cannot move the Play next button", () => {
+  // The button is sized by its own label only, so 12s and 9s land identically.
+  const line = bar.split("\n").find((l) => l.includes("local btn_w = text_width(it.button"));
+  assert.ok(line, "the button width line is missing");
+  assert.doesNotMatch(line, /countdown/);
+  // A countdown that will not fit beside the button is dropped, never allowed
+  // to overlap it.
+  assert.match(bar, /local cd_w = text_width\(it\.countdown, 10 \* s\)/);
+  assert.match(bar, /if bx \+ btn_w \+ 8 \* s \+ cd_w <= bx \+ bw then/);
+});
