@@ -5655,7 +5655,7 @@ function closeTrailerModal() {
 // once it is listening; anything else (no event in seven seconds, or
 // an error code) means it will not play here, so say that and offer
 // the one path that does work: the browser.
-function watchTrailerHandshake(box, frame, item, gen) {
+function watchTrailerHandshake(box, frame, item, gen, youtubeId = null) {
   let done = false;
   const settle = (ok, why) => {
     if (done || gen !== trailerModalGen) return;
@@ -5669,10 +5669,10 @@ function watchTrailerHandshake(box, frame, item, gen) {
     panel.innerHTML = `<p>${esc(t("trailerBlocked"))}</p>
       <div style="display:flex;gap:10px;flex-wrap:wrap">
       <button class="btn p" data-a="trailer-external"
-        data-url="https://www.youtube.com/watch?v=${esc(item.trailer_youtube_id)}">${esc(t("openOnYouTube"))}</button>
+        data-url="https://www.youtube.com/watch?v=${esc(youtubeId || item.trailer_youtube_id)}">${esc(t("openOnYouTube"))}</button>
       <button class="btn s" data-a="trailer-play">${t("retry")}</button></div>`;
     if (document.body.contains(box)) box.appendChild(panel);
-    phaseLog(`trailer-embed blocked why=${why} id=${item.trailer_youtube_id}`);
+    phaseLog(`trailer-embed blocked why=${why} id=${youtubeId || item.trailer_youtube_id}`);
   };
   const onMsg = (e) => {
     let d = e.data;
@@ -5707,7 +5707,8 @@ async function playTrailerInModal() {
   box.querySelector(".trplay")?.remove();
   box.querySelector(".trerror")?.remove();
   box.querySelector("iframe, video")?.remove();
-  if (!media?.url && item.trailer_youtube_id) {
+  const ytId = media?.youtubeId || (!media?.url ? item.trailer_youtube_id : null);
+  if (ytId) {
     // v1.8.150: the embed can answer with YouTube's own "Sign In to
     // confirm you're not a bot" page, which looks like a player and
     // tells the app nothing. The JS-API handshake (enablejsapi=1 plus
@@ -5716,7 +5717,7 @@ async function playTrailerInModal() {
     // means the trailer is not playing and the window says so
     // instead of leaving him staring at a Google sign-in.
     const embed = ORCH?.youtubeTrailerEmbedUrl
-      ? ORCH.youtubeTrailerEmbedUrl(item.trailer_youtube_id,
+      ? ORCH.youtubeTrailerEmbedUrl(ytId,
         { api: true, origin: location.origin }) : null;
     if (embed) {
       const frame = document.createElement("iframe");
@@ -5727,7 +5728,7 @@ async function playTrailerInModal() {
       frame.allowFullscreen = true;
       frame.referrerPolicy = "strict-origin-when-cross-origin";
       box.appendChild(frame);
-      watchTrailerHandshake(box, frame, item, gen);
+      watchTrailerHandshake(box, frame, item, gen, ytId);
       return;
     }
   }
@@ -6113,6 +6114,82 @@ async function malLookup(item) {
   return data;
 }
 
+// ---------- openings and endings from vetted YouTube channels ----------
+// The rule the owner set: a trustworthy source, not any upload. The
+// channel list and the acceptance rule live in op-ed-channels.js as
+// data; this only searches, asks YouTube who published each result
+// (oEmbed), and applies that rule. Measured 2026-12-23 on 16 popular
+// anime: an opening on a vetted channel for 10 (62%) with one query
+// phrase, and endings only once the search asks two or three ways
+// ("ending", "ending 1", "ED"), which is why every kind runs its
+// phrasings in turn rather than one shallow query. A title with nothing
+// on the list gets nothing: no fallback, no similarity ranking.
+const THEMES = window.MivoThemes || null;
+const THEME_PHRASINGS = {
+  OP: ["{t} opening", "{t} opening 1", "{t} OP", "{t} オープニング"],
+  ED: ["{t} ending", "{t} ending 1", "{t} ED", "{t} エンディング"],
+};
+
+async function youtubeSearchIds(query, limit = 8) {
+  if (!invoke) return [];
+  // The webview cannot read youtube.com cross-origin; page_text fetches
+  // it through Rust, the same path the season-trailer finder uses.
+  const html = await invoke("page_text", {
+    url: "https://www.youtube.com/results?search_query=" + encodeURIComponent(query) });
+  const ids = [];
+  for (const chunk of String(html || "").split('"videoId":"').slice(1)) {
+    const id = chunk.split('"')[0];
+    if (/^[A-Za-z0-9_-]{11}$/.test(id) && !ids.includes(id)) ids.push(id);
+    if (ids.length >= limit) break;
+  }
+  return ids;
+}
+
+async function youtubeOembed(id) {
+  if (!invoke) return null;
+  try {
+    const raw = await invoke("page_text", { url:
+      "https://www.youtube.com/oembed?format=json&url="
+      + encodeURIComponent("https://www.youtube.com/watch?v=" + id) });
+    return JSON.parse(raw);
+  } catch { return null; }
+}
+
+async function themesViaYouTube(item) {
+  if (!THEMES || !invoke) return [];
+  // A season page passes the season's own names only: a later season
+  // with no opening of its own shows nothing rather than borrowing the
+  // series' (the owner's call, 2026-12-23).
+  const names = [item.title, item.romajiTitle, item.nativeTitle].filter(Boolean);
+  const out = [];
+  for (const type of ["OP", "ED"]) {
+    let found = null;
+    for (const phrasing of THEME_PHRASINGS[type]) {
+      const query = phrasing.replace("{t}", item.title);
+      let ids = [];
+      try { ids = await youtubeSearchIds(query); } catch { ids = []; }
+      for (const id of ids) {
+        const meta = await youtubeOembed(id);
+        if (!meta) continue;
+        const verdict = THEMES.looksLikeTheme({ videoTitle: meta.title,
+          channelRef: meta.author_url, workNames: names });
+        if (verdict.ok) { found = { id, meta, channel: verdict.channel.name }; break; }
+        // Every rejection is named, so "why is this opening not here"
+        // is a log line rather than an investigation.
+        phaseLog(`theme rejected ${type} ${id} ${verdict.reason} ${String(meta.title || "").slice(0, 60)}`);
+      }
+      if (found) break;
+    }
+    if (!found) continue;
+    out.push({ type, sequence: out.filter((t) => t.type === type).length + 1,
+      song: found.meta.title || null, artists: found.channel,
+      channel: found.channel, videoId: found.id, url: null,
+      version: null, episodes: null, resolution: null, source: "youtube" });
+  }
+  if (out.length) phaseLog(`themes youtube op=${out.filter((t) => t.type === "OP").length} ed=${out.filter((t) => t.type === "ED").length}`);
+  return out;
+}
+
 // ---------- official anime openings & endings (v1.4.8) ----------
 // AnimeThemes holds the anime's actual OP/ED sequences (creditless
 // where available). Looked up by the exact MAL entry (season-aware
@@ -6168,7 +6245,11 @@ async function loadAnimeThemes() {
         { season: seasonPage.season, episode: 1 });
     } catch { /* series entry fallback below */ }
   }
-  const themes = await animeThemesFor(item, malId).catch(() => []);
+  let themes = await animeThemesFor(item, malId).catch(() => []);
+  // AnimeThemes holds the creditless sequence as a video file, which is
+  // the better card when it answers; it was returning 503 on 2026-12-23,
+  // so the vetted-channel path is what actually fills this section.
+  if (!themes.length) themes = await themesViaYouTube(item).catch(() => []);
   if (currentItem?.id !== item.id || view !== viewAt) return;
   const sec = document.getElementById("sec-tr");
   if (!sec) return;
@@ -20109,7 +20190,7 @@ document.addEventListener("click", async (e) => {
       const th = detailsThemes.itemId === currentItem?.id
         ? detailsThemes.themes[+el.dataset.i] : null;
       if (!th || !currentItem) return;
-      openTrailerModal(currentItem, { url: th.url,
+      openTrailerModal(currentItem, { url: th.url, youtubeId: th.videoId || null,
         label: themeLabel(th),
         title: `${themeLabel(th)}${th.version ? " v" + th.version : ""} · ${currentItem.title}`,
         subtitle: [th.song, th.artists,

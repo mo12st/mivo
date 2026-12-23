@@ -102,3 +102,58 @@ test("the Japanese marker is understood, since the publisher uploads are titled 
   });
   assert.equal(verdict.ok, true);
 });
+
+// ---------- wiring ----------
+
+test("the section searches every phrasing before it gives up", () => {
+  const fs = require("node:fs");
+  const path = require("node:path");
+  const main = fs.readFileSync(path.join(__dirname, "..", "src", "main.js"), "utf8")
+    .replace(/\r\n/g, "\n");
+  // Endings only surface when the search asks more than one way
+  // (measured: 0 of 16 with "ending" alone, 5 of 6 with four phrasings).
+  assert.match(main, /THEME_PHRASINGS = \{/);
+  assert.match(main, /\{t\} ending 1/);
+  assert.match(main, /\{t\} ED/);
+  assert.match(main, /\{t\} opening 1/);
+  // And the loop must run them in turn, not pick the first phrase.
+  assert.match(main, /for \(const phrasing of THEME_PHRASINGS\[type\]\)/);
+});
+
+test("every rejection is logged with its reason", () => {
+  const fs = require("node:fs");
+  const path = require("node:path");
+  const main = fs.readFileSync(path.join(__dirname, "..", "src", "main.js"), "utf8");
+  assert.match(main, /phaseLog\(`theme rejected \$\{type\} \$\{id\} \$\{verdict\.reason\}/);
+});
+
+test("a theme plays through the trailer window's YouTube embed, with the right id on the fallback", () => {
+  const fs = require("node:fs");
+  const path = require("node:path");
+  const main = fs.readFileSync(path.join(__dirname, "..", "src", "main.js"), "utf8");
+  assert.match(main, /const ytId = media\?\.youtubeId \|\| \(!media\?\.url \? item\.trailer_youtube_id : null\)/);
+  assert.match(main, /watchTrailerHandshake\(box, frame, item, gen, ytId\)/);
+  // The blocked-embed fallback must open the video that failed, not the
+  // work's first trailer.
+  assert.match(main, /youtubeId \|\| item\.trailer_youtube_id/);
+  assert.match(main, /youtubeId: th\.videoId \|\| null/);
+});
+
+test("the section is anime-only and removes itself when nothing is found", () => {
+  const fs = require("node:fs");
+  const path = require("node:path");
+  const main = fs.readFileSync(path.join(__dirname, "..", "src", "main.js"), "utf8");
+  assert.match(main, /if \(!item \|\| !allowedContent\(item\) \|\| !isLikelyAnime\(item\)/);
+  assert.match(main, /sec\.remove\(\);/);
+  // No similarity fallback: the only sources are the two lookups.
+  assert.match(main, /let themes = await animeThemesFor\(item, malId\)/);
+  assert.match(main, /if \(!themes\.length\) themes = await themesViaYouTube\(item\)/);
+});
+
+test("the module is loaded before main.js", () => {
+  const fs = require("node:fs");
+  const path = require("node:path");
+  const html = fs.readFileSync(path.join(__dirname, "..", "src", "index.html"), "utf8");
+  assert.ok(html.indexOf('src="op-ed-channels.js"') > 0);
+  assert.ok(html.indexOf('src="op-ed-channels.js"') < html.indexOf('src="main.js"'));
+});
