@@ -17,6 +17,27 @@ Desktop code: `mivo-desktop/src/` (vanilla JS: `main.js` UI/wiring,
 Tests: `mivo-desktop/tests/*.test.js` (Node `--test`, 152 files at
 v1.8.109; 1251 tests green at v1.8.128) + Rust `cargo test`, both gated by `prebuild` in CI.
 
+## Title wordmarks (English)
+
+- Files: `mivo-desktop/scripts/ingest-logos.py`,
+  `mivo-desktop/src/logo-art.js`, `mivo-desktop/src/logo-art.css`,
+  `mivo-desktop/assets/logos/` (index + PNGs),
+  `mivo-desktop/scripts/logo-preview.mjs`
+- Dependencies: metahub (`images.metahub.space`), keyed on the IMDb id,
+  no key; no runtime network call.
+- Expected: one trimmed PNG per work (height 128, width <= 384, alpha
+  kept) with width, height, aspect and mean opaque luminance in the
+  index; dark marks marked so the page can lift them; a work with no
+  wordmark renders its title in the same box.
+- Coverage: 139 of 140 works ingested 2026-12-23; 17 of 139 dark; the
+  only miss is tt46984178.
+- Tests: `mivo-desktop/tests/logo-art.test.js` (6).
+- Status: pipeline Verified (ingest, index, resolver, rendered preview
+  inspected). Painting on the details page UNKNOWN and deliberately not
+  wired: the title treatment is under design review.
+- Caveat: metahub has no published terms; the marks belong to the rights
+  holders. See `docs/engineering/CATALOGUE_DATA_CONTRACTS.md` section 6.
+
 ---
 
 ## Application startup / boot

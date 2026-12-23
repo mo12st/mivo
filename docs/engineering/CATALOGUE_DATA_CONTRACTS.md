@@ -188,3 +188,63 @@ clip, correctly rejected).
   loaded, and the catalogue feed has no company field to query. "Every
   work by Marvel" from the loaded set is a subset; a complete list is a
   separate data job, not a filter.
+
+---
+
+## 6. English wordmarks (title treatment)
+
+A title is the work's own wordmark, not a line set in our heading face.
+`scripts/ingest-logos.py` builds one asset per work;
+`src/logo-art.js` is the pure resolver the app will call; `src/logo-art.css`
+is the slot both paths share. **Nothing is wired into a view yet** — the
+details page is under design review, and this ships as data plus a
+rendered preview (`node scripts/logo-preview.mjs`).
+
+**Source.** metahub, Stremio's image CDN, keyed on the IMDb id:
+`https://images.metahub.space/logo/small/{tt}/img`. No key, no account.
+All three size paths return the same 800x310 PNG, so there is no
+resolution to pick.
+
+**Licensing, stated once and plainly.** metahub is an aggregator CDN with
+no published terms. The files are contributed artwork from community
+databases (TMDB, Fanart.tv, TheTVDB) and the marks belong to the rights
+holders. Reading them from this host is fine for this app, which already
+takes its posters and stills from the same host. Redistributing them, or
+shipping them inside a paid product, is a licensing question this note
+does not answer. It is a note, not a blocker.
+
+**What is stored.** Trimmed to the alpha bounding box, PNG with alpha,
+height 128, width capped at 384. `assets/logos/index.json` records width,
+height, aspect, mean opaque luminance, a `dark` flag, bytes, source URL
+and fetch date per work, and a `rejected` map with a reason code
+(`no-logo-404`, `too-small`, `empty-alpha`, `decode`, …) so "why has this
+work no wordmark" is a line, not an investigation. Cached: a work already
+ingested is skipped unless `--force`.
+
+**Measured, 2026-12-23, 140 works (132 trending catalogue + 8 named).**
+139 carry a wordmark; the only miss is Yani Neko Mini Anime
+(tt46984178, 404 on both hosts). 17 of 139 are dark — mean opaque
+luminance under 70 — and would disappear on `#101012`; the index stores
+the number and the CSS lifts those with a hairline white halo rather than
+recolouring the mark. Trimmed aspect ranges 0.98 (12 Angry Men) to 10.48
+(American Beauty), median about 3.3, so the slot sizes by height with a
+width cap and the index's stored size reserves the box before decode.
+116 of 138 source files are a padded 800x310 canvas with the wordmark
+floating inside, which is why trimming is mandatory. None of the 37
+measured had a baked background.
+
+**What is not available.** No language guarantee: metahub returns one
+logo per id with no metadata, so a "logo" can be Japanese, mixed, or not
+a wordmark at all (Fight Club's asset is the photographed soap bar). The
+three sources that serve properly tagged English logos all need their own
+key, verified 401 anonymous: TMDB (its own id or IMDb via `/find`,
+`iso_639_1`, free key, attribution, non-commercial, written agreement for
+commercial), TheTVDB (licensing conversation, series 473423 for this
+work), Fanart.tv (key required; its terms page refused a read from here).
+AniList has no logo field at all, TVMaze's show object has none, MAL and
+Kitsu carry no logo.
+
+**Fallback.** A work with no wordmark gets its title set in our heading
+face inside the same box: one line where it fits, two where it does not,
+broken at a space near the middle. Never the Japanese mark, never a
+placeholder card, never a hole. The mini is the live case.

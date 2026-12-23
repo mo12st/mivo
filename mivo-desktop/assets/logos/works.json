@@ -1,0 +1,705 @@
+{
+ "note": "Works the logo ingest covers. ids are IMDb ids: metahub keys on them.",
+ "works": [
+  {
+   "id": "tt39551330",
+   "title": "Chainsmoker Cat",
+   "type": "series"
+  },
+  {
+   "id": "tt46984178",
+   "title": "Yani Neko Mini Anime",
+   "type": "series"
+  },
+  {
+   "id": "tt2560140",
+   "title": "Attack on Titan",
+   "type": "series"
+  },
+  {
+   "id": "tt9335498",
+   "title": "Demon Slayer",
+   "type": "series"
+  },
+  {
+   "id": "tt22248376",
+   "title": "Frieren",
+   "type": "series"
+  },
+  {
+   "id": "tt0111161",
+   "title": "The Shawshank Redemption",
+   "type": "movie"
+  },
+  {
+   "id": "tt1375666",
+   "title": "Inception",
+   "type": "movie"
+  },
+  {
+   "id": "tt0133093",
+   "title": "The Matrix",
+   "type": "movie"
+  },
+  {
+   "id": "tt0110912",
+   "title": "Pulp Fiction",
+   "type": "movie"
+  },
+  {
+   "id": "tt0877057",
+   "title": "Death Note",
+   "type": "series"
+  },
+  {
+   "id": "tt0245429",
+   "title": "Spirited Away",
+   "type": "movie"
+  },
+  {
+   "id": "tt0050083",
+   "title": "12 Angry Men",
+   "type": "movie"
+  },
+  {
+   "id": "tt18270542",
+   "title": "Ray Gunn",
+   "type": "movie"
+  },
+  {
+   "id": "tt1160419",
+   "title": "Dune",
+   "type": "movie"
+  },
+  {
+   "id": "tt38973703",
+   "title": "En nombre de otro",
+   "type": "movie"
+  },
+  {
+   "id": "tt15239678",
+   "title": "Dune: Part Two",
+   "type": "movie"
+  },
+  {
+   "id": "tt45368240",
+   "title": "You Can See Everything",
+   "type": "movie"
+  },
+  {
+   "id": "tt11995650",
+   "title": "I Play Rocky",
+   "type": "movie"
+  },
+  {
+   "id": "tt33764258",
+   "title": "The Odyssey",
+   "type": "movie"
+  },
+  {
+   "id": "tt4154796",
+   "title": "Avengers: Endgame",
+   "type": "movie"
+  },
+  {
+   "id": "tt0099785",
+   "title": "Home Alone",
+   "type": "movie"
+  },
+  {
+   "id": "tt22084616",
+   "title": "Spider-Man: Brand New Day",
+   "type": "movie"
+  },
+  {
+   "id": "tt0314331",
+   "title": "Love Actually",
+   "type": "movie"
+  },
+  {
+   "id": "tt0097958",
+   "title": "National Lampoon's Christmas Vacation",
+   "type": "movie"
+  },
+  {
+   "id": "tt34385689",
+   "title": "Paper Tiger",
+   "type": "movie"
+  },
+  {
+   "id": "tt38884617",
+   "title": "'Tis So Sweet",
+   "type": "movie"
+  },
+  {
+   "id": "tt0319343",
+   "title": "Elf",
+   "type": "movie"
+  },
+  {
+   "id": "tt34890576",
+   "title": "Clayface",
+   "type": "movie"
+  },
+  {
+   "id": "tt2056785",
+   "title": "Wildwood",
+   "type": "movie"
+  },
+  {
+   "id": "tt4154756",
+   "title": "Avengers: Infinity War",
+   "type": "movie"
+  },
+  {
+   "id": "tt10676052",
+   "title": "The Fantastic Four: First Steps",
+   "type": "movie"
+  },
+  {
+   "id": "tt36482679",
+   "title": "The Only Living Pickpocket in New York",
+   "type": "movie"
+  },
+  {
+   "id": "tt0095016",
+   "title": "Die Hard",
+   "type": "movie"
+  },
+  {
+   "id": "tt37969426",
+   "title": "The Muppet Show",
+   "type": "movie"
+  },
+  {
+   "id": "tt0170016",
+   "title": "How the Grinch Stole Christmas",
+   "type": "movie"
+  },
+  {
+   "id": "tt0457939",
+   "title": "The Holiday",
+   "type": "movie"
+  },
+  {
+   "id": "tt33043892",
+   "title": "Dexter: Resurrection",
+   "type": "series"
+  },
+  {
+   "id": "tt31614143",
+   "title": "The Murder of JonBenét Ramsey",
+   "type": "series"
+  },
+  {
+   "id": "tt7441658",
+   "title": "Black Clover",
+   "type": "series"
+  },
+  {
+   "id": "tt37196475",
+   "title": "Frisco King",
+   "type": "series"
+  },
+  {
+   "id": "tt26598805",
+   "title": "Nocturne",
+   "type": "series"
+  },
+  {
+   "id": "tt11691774",
+   "title": "Only Murders in the Building",
+   "type": "series"
+  },
+  {
+   "id": "tt9813792",
+   "title": "From",
+   "type": "series"
+  },
+  {
+   "id": "tt36475261",
+   "title": "Pride and Prejudice",
+   "type": "series"
+  },
+  {
+   "id": "tt16358384",
+   "title": "Tulsa King",
+   "type": "series"
+  },
+  {
+   "id": "tt8014982",
+   "title": "The Body",
+   "type": "series"
+  },
+  {
+   "id": "tt31038430",
+   "title": "The Hunting Wives",
+   "type": "series"
+  },
+  {
+   "id": "tt4406178",
+   "title": "The Gilded Age",
+   "type": "series"
+  },
+  {
+   "id": "tt31510819",
+   "title": "MobLand",
+   "type": "series"
+  },
+  {
+   "id": "tt4276618",
+   "title": "C.B. Strike",
+   "type": "series"
+  },
+  {
+   "id": "tt7631058",
+   "title": "The Lord of the Rings: The Rings of Power",
+   "type": "series"
+  },
+  {
+   "id": "tt15203646",
+   "title": "Bad Monkey",
+   "type": "series"
+  },
+  {
+   "id": "tt11041332",
+   "title": "Yellowjackets",
+   "type": "series"
+  },
+  {
+   "id": "tt0944947",
+   "title": "Game of Thrones",
+   "type": "series"
+  },
+  {
+   "id": "tt18224594",
+   "title": "Blade Runner 2099",
+   "type": "series"
+  },
+  {
+   "id": "tt1196946",
+   "title": "The Mentalist",
+   "type": "series"
+  },
+  {
+   "id": "tt12324366",
+   "title": "Percy Jackson and the Olympians",
+   "type": "series"
+  },
+  {
+   "id": "tt9140554",
+   "title": "Loki",
+   "type": "series"
+  },
+  {
+   "id": "tt5875444",
+   "title": "Slow Horses",
+   "type": "series"
+  },
+  {
+   "id": "tt21097264",
+   "title": "East of Eden",
+   "type": "series"
+  },
+  {
+   "id": "tt36881756",
+   "title": "Ted: The Animated Series",
+   "type": "series"
+  },
+  {
+   "id": "tt0388629",
+   "title": "One Piece",
+   "type": "series"
+  },
+  {
+   "id": "tt0121955",
+   "title": "South Park",
+   "type": "series"
+  },
+  {
+   "id": "tt43613803",
+   "title": "Fool Night",
+   "type": "series"
+  },
+  {
+   "id": "tt0096697",
+   "title": "The Simpsons",
+   "type": "series"
+  },
+  {
+   "id": "tt2861424",
+   "title": "Rick and Morty",
+   "type": "series"
+  },
+  {
+   "id": "tt6741278",
+   "title": "Invincible",
+   "type": "series"
+  },
+  {
+   "id": "tt12343534",
+   "title": "Jujutsu Kaisen",
+   "type": "series"
+  },
+  {
+   "id": "tt5607616",
+   "title": "Re: Zero - Starting Life in Another World",
+   "type": "series"
+  },
+  {
+   "id": "tt0182576",
+   "title": "Family Guy",
+   "type": "series"
+  },
+  {
+   "id": "tt12590266",
+   "title": "Cyberpunk: Edgerunners",
+   "type": "series"
+  },
+  {
+   "id": "tt1561755",
+   "title": "Bob's Burgers",
+   "type": "series"
+  },
+  {
+   "id": "tt2359704",
+   "title": "JoJo's Bizarre Adventure",
+   "type": "series"
+  },
+  {
+   "id": "tt5626028",
+   "title": "My Hero Academia",
+   "type": "series"
+  },
+  {
+   "id": "tt26743760",
+   "title": "The Apothecary Diaries",
+   "type": "series"
+  },
+  {
+   "id": "tt10233448",
+   "title": "Vinland Saga",
+   "type": "series"
+  },
+  {
+   "id": "tt11126994",
+   "title": "Arcane",
+   "type": "series"
+  },
+  {
+   "id": "tt2098220",
+   "title": "Hunter X Hunter",
+   "type": "series"
+  },
+  {
+   "id": "tt1355642",
+   "title": "Fullmetal Alchemist: Brotherhood",
+   "type": "series"
+  },
+  {
+   "id": "tt13196080",
+   "title": "Tokyo Revengers",
+   "type": "series"
+  },
+  {
+   "id": "tt0417299",
+   "title": "Avatar: The Last Airbender",
+   "type": "series"
+  },
+  {
+   "id": "tt20969586",
+   "title": "Thunderbolts*",
+   "type": "movie"
+  },
+  {
+   "id": "tt21285562",
+   "title": "The Dog Stars",
+   "type": "movie"
+  },
+  {
+   "id": "tt0848228",
+   "title": "The Avengers",
+   "type": "movie"
+  },
+  {
+   "id": "tt7526136",
+   "title": "Heart of the Beast",
+   "type": "movie"
+  },
+  {
+   "id": "tt35866986",
+   "title": "How to Rob a Bank",
+   "type": "movie"
+  },
+  {
+   "id": "tt12003946",
+   "title": "Violent Night",
+   "type": "movie"
+  },
+  {
+   "id": "tt14948432",
+   "title": "Red One",
+   "type": "movie"
+  },
+  {
+   "id": "tt0087182",
+   "title": "Dune",
+   "type": "movie"
+  },
+  {
+   "id": "tt0120737",
+   "title": "The Lord of the Rings: The Fellowship of the Ring",
+   "type": "movie"
+  },
+  {
+   "id": "tt2395427",
+   "title": "Avengers: Age of Ultron",
+   "type": "movie"
+  },
+  {
+   "id": "tt27165187",
+   "title": "The End of Oak Street",
+   "type": "movie"
+  },
+  {
+   "id": "tt27369017",
+   "title": "Hope",
+   "type": "movie"
+  },
+  {
+   "id": "tt1392170",
+   "title": "The Hunger Games",
+   "type": "movie"
+  },
+  {
+   "id": "tt15047880",
+   "title": "Disclosure Day",
+   "type": "movie"
+  },
+  {
+   "id": "tt6263850",
+   "title": "Deadpool & Wolverine",
+   "type": "movie"
+  },
+  {
+   "id": "tt12042730",
+   "title": "Project Hail Mary",
+   "type": "movie"
+  },
+  {
+   "id": "tt6611324",
+   "title": "The Bodyguard",
+   "type": "movie"
+  },
+  {
+   "id": "tt0104431",
+   "title": "Home Alone 2: Lost in New York",
+   "type": "movie"
+  },
+  {
+   "id": "tt14173636",
+   "title": "The Invite",
+   "type": "movie"
+  },
+  {
+   "id": "tt2709692",
+   "title": "The Grinch",
+   "type": "movie"
+  },
+  {
+   "id": "tt0096061",
+   "title": "Scrooged",
+   "type": "movie"
+  },
+  {
+   "id": "tt4729430",
+   "title": "Klaus",
+   "type": "movie"
+  },
+  {
+   "id": "tt0111070",
+   "title": "The Santa Clause",
+   "type": "movie"
+  },
+  {
+   "id": "tt30144839",
+   "title": "One Battle After Another",
+   "type": "movie"
+  },
+  {
+   "id": "tt38515310",
+   "title": "A Dog's Perfect Christmas",
+   "type": "movie"
+  },
+  {
+   "id": "tt0047673",
+   "title": "White Christmas",
+   "type": "movie"
+  },
+  {
+   "id": "tt14849194",
+   "title": "The Holdovers",
+   "type": "movie"
+  },
+  {
+   "id": "tt0104940",
+   "title": "The Muppet Christmas Carol",
+   "type": "movie"
+  },
+  {
+   "id": "tt0903747",
+   "title": "Breaking Bad",
+   "type": "series"
+  },
+  {
+   "id": "tt37287335",
+   "title": "Obsession",
+   "type": "movie"
+  },
+  {
+   "id": "tt35538033",
+   "title": "Resident Evil",
+   "type": "movie"
+  },
+  {
+   "id": "tt34374553",
+   "title": "Victorian Psycho",
+   "type": "movie"
+  },
+  {
+   "id": "tt26657236",
+   "title": "Backrooms",
+   "type": "movie"
+  },
+  {
+   "id": "tt3850590",
+   "title": "Krampus",
+   "type": "movie"
+  },
+  {
+   "id": "tt9213874",
+   "title": "Breeder",
+   "type": "movie"
+  },
+  {
+   "id": "tt0087363",
+   "title": "Gremlins",
+   "type": "movie"
+  },
+  {
+   "id": "tt35298123",
+   "title": "Teenage Sex and Death at Camp Miasma",
+   "type": "movie"
+  },
+  {
+   "id": "tt37281055",
+   "title": "Buddy",
+   "type": "movie"
+  },
+  {
+   "id": "tt23468450",
+   "title": "Longlegs",
+   "type": "movie"
+  },
+  {
+   "id": "tt31193180",
+   "title": "Sinners",
+   "type": "movie"
+  },
+  {
+   "id": "tt26581740",
+   "title": "Weapons",
+   "type": "movie"
+  },
+  {
+   "id": "tt8036976",
+   "title": "Send Help",
+   "type": "movie"
+  },
+  {
+   "id": "tt5040012",
+   "title": "Nosferatu",
+   "type": "movie"
+  },
+  {
+   "id": "tt32358390",
+   "title": "The Cycle",
+   "type": "movie"
+  },
+  {
+   "id": "tt35672862",
+   "title": "Hokum",
+   "type": "movie"
+  },
+  {
+   "id": "tt0102926",
+   "title": "The Silence of the Lambs",
+   "type": "movie"
+  },
+  {
+   "id": "tt40311603",
+   "title": "Ghosts: The Possession of Button House",
+   "type": "movie"
+  },
+  {
+   "id": "tt32612507",
+   "title": "Lee Cronin's The Mummy",
+   "type": "movie"
+  },
+  {
+   "id": "tt0360486",
+   "title": "Constantine",
+   "type": "movie"
+  },
+  {
+   "id": "tt34385135",
+   "title": "Colony",
+   "type": "movie"
+  },
+  {
+   "id": "tt0816692",
+   "title": "Interstellar",
+   "type": "movie"
+  },
+  {
+   "id": "tt10545296",
+   "title": "The Hunger Games: The Ballad of Songbirds & Snakes",
+   "type": "movie"
+  },
+  {
+   "id": "tt0482571",
+   "title": "The Prestige",
+   "type": "movie"
+  },
+  {
+   "id": "tt0094012",
+   "title": "Spaceballs",
+   "type": "movie"
+  },
+  {
+   "id": "tt1951265",
+   "title": "The Hunger Games: Mockingjay - Part 1",
+   "type": "movie"
+  },
+  {
+   "id": "tt0458339",
+   "title": "Captain America: The First Avenger",
+   "type": "movie"
+  },
+  {
+   "id": "tt0075860",
+   "title": "Close Encounters of the Third Kind",
+   "type": "movie"
+  },
+  {
+   "id": "tt14371256",
+   "title": "Klara and the Sun",
+   "type": "movie"
+  },
+  {
+   "id": "tt0290334",
+   "title": "X2: X-Men United",
+   "type": "movie"
+  }
+ ]
+}
