@@ -718,17 +718,48 @@ local function utf8_cp(ch)
     return ((b - 0xC0) * 0x40) + (ch:byte(2) - 0x80)
 end
 
+-- Text fitting state: the non-ASCII punctuation the bar draws itself (the en
+-- dash a range is written with, the ellipsis a truncated label ends with, in
+-- the same 1/1000 em units as the table above, so neither falls to the 560
+-- default), and the 0.06 em meta tracking, which is Latin only because
+-- tracking breaks Arabic joining and invalidates every Arabic width.
+local TXT = {
+    ell = "\226\128\166",
+    track = 0.66,
+    extra = { [0x2013] = 556, [0x2026] = 1000, [0x00D7] = 584, [0x00A0] = 260 },
+}
+
 local function text_width(text, size)
     local total = 0
     for _, ch in ipairs(utf8_chars(text)) do
         local cp = utf8_cp(ch)
         local adv = ADV[ch]
         if not adv then
-            adv = arabic_adv(cp) or 560
+            adv = TXT.extra[cp] or arabic_adv(cp) or 560
         end
         total = total + adv
     end
     return total / 1000 * size
+end
+
+-- 9. Text fitting: a label is one line and it ends in U+2026 rather than
+-- running under the value it sits beside. Widths come from the tables above,
+-- never from a guess at 0.56 em.
+TXT.fit = function(text, size, max_w)
+    if type(text) ~= "string" or text == "" or max_w <= 0 then
+        return ""
+    end
+    if text_width(text, size) <= max_w then
+        return text
+    end
+    local out = ""
+    for _, ch in ipairs(utf8_chars(text)) do
+        if text_width(out .. ch .. TXT.ell, size) > max_w then
+            break
+        end
+        out = out .. ch
+    end
+    return out .. TXT.ell
 end
 
 -- Any string that leaves Latin needs the Arabic face: Mivo Text, Text Bold
@@ -916,6 +947,10 @@ local PANEL = {
     cell = 40, cell_gap = 2, cell_pad = 12,
     cap = 8,
 }
+-- The chip group's own width: a 308 panel less its padding and the group's
+-- 10 px insets on each side, and the row that carries what will not fit.
+PANEL.chip_w_total = 272
+PANEL.more_label = "More sizes"
 -- Measured fill .96 (alpha 0x0A): a single layer, and it is what stops a
 -- bright frame reading through the small labels.
 local PANEL_BG = "&H0A141414"
@@ -1421,8 +1456,32 @@ local function preview_items()
     return items, dir == "prev" and "PREVIOUS" or "NEXT"
 end
 
+-- 9. Text fitting, on the data no panel carries yet: a label long enough to
+-- truncate, the panel's reserved meta cell, a size that differs across the
+-- selection (a range, not two stacked values), and a chip group with more
+-- options than two lines hold. Reached only from MIVO_BAR_PROOF_PANELS=typing,
+-- the same proof-only door the quality list uses; no app path opens it.
+local function typing_items()
+    local items = {}
+    items[#items + 1] = row("English (SDH) - Signs and Songs, US broadcast", "recommended", false, nil)
+    items[#items + 1] = row("Fran\195\167ais (Canada) - Sous-titres complets", "SDH", true, nil)
+    items[#items + 1] = row("\216\170\216\185\216\178\217\138\216\178 \216\167\217\132\216\173\217\136\216\167\216\177", "\217\133\217\136\216\181\217\137 \216\168\217\135", false, nil)
+    items[#items + 1] = { kind = "divider", h = PANEL.divider }
+    local size = group_slider("Size", "S\226\128\147XL", 0.4, { "S", "M", "L", "XL" }, function() end)
+    -- A ranged slider: no knob, and the covered span as the lighter band.
+    size.range = { 0.25, 0.85 }
+    items[#items + 1] = size
+    local chips = {}
+    for i, text in ipairs({ "None", "Soft", "Solid", "Boxed", "Outline", "Blur", "Custom", "Reset", "Default" }) do
+        chips[#chips + 1] = { label = text, selected = i == 2 }
+    end
+    items[#items + 1] = group_chips("Background", nil, chips)
+    return items, "TEXT FITTING"
+end
+
 local function panel_items(M)
     local p = state.panel
+    if p == "typing" then return typing_items() end
     if p == "subs" then return subs_items() end
     if p == "audio" then return audio_items() end
     if p == "quality" then return quality_items() end
@@ -1448,6 +1507,20 @@ local function panel_metrics(M)
     local s = 1
     local header_h = (PANEL.header + (state.panel == "more" and 8 or 0)) * s
     local h = PANEL.pad * 2 * s + header_h
+    -- A chip group's height is its real line count (9.4): two lines at most,
+    -- and one line more per line when its More sizes row has been opened.
+    for i, it in ipairs(items) do
+        if it.kind == "chipgroup" then
+            it.key = it.key or ("chip" .. i)
+            it.base_h = it.base_h or it.h
+            local expanded = state.more_chips and state.more_chips[it.key]
+            local reserve = expanded and 0 or (PANEL.chip_w(PANEL.more_label, 1) + PANEL.chip_gap)
+            local _, _, lines = PANEL.chip_place(it.chips, 1, 0, PANEL.chip_w_total, reserve,
+                expanded and math.huge or 2)
+            local shown = expanded and lines or math.min(lines, 2)
+            it.h = it.base_h + (shown - 1) * (PANEL.chips + PANEL.chip_gap)
+        end
+    end
     for _, it in ipairs(items) do
         h = h + (it.h or PANEL.row) * s
     end
@@ -1470,26 +1543,49 @@ local function panel_metrics(M)
     }
 end
 
-local function chip_row(out, hits, P, x0, y, items, key, chip_h, h)
-    local s = P.s
-    local cx = x0
-    for i, c in ipairs(items) do
-        local w = math.max(PANEL.chip_min * s, text_width(c.label, 12 * s) + 18 * s)
-        if c.selected then
-            out[#out + 1] = fill(CHIPON, OPAQUE, rr_path(cx, y, w, chip_h, 9 * s))
-            out[#out + 1] = stroke(CHIPONBD, OPAQUE, math.max(1, round(s)), rr_path(cx, y, w, chip_h, 9 * s))
-        else
-            out[#out + 1] = fill(CHIPBG, OPAQUE, rr_path(cx, y, w, chip_h, 9 * s))
-            out[#out + 1] = stroke(CHIP_OFF_BD, OPAQUE, math.max(1, round(s)), rr_path(cx, y, w, chip_h, 9 * s))
+PANEL.chip_w = function(label, s)
+    return math.max(PANEL.chip_min * s, text_width(label, 12 * s) + 18 * s)
+end
+
+-- One chip draw, so a chip looks the same on whichever line it lands on.
+PANEL.draw_chip = function(out, hits, c, x, y, chip_h, s, key)
+    local w = PANEL.chip_w(c.label, s)
+    if c.selected then
+        out[#out + 1] = fill(CHIPON, OPAQUE, rr_path(x, y, w, chip_h, 9 * s))
+        out[#out + 1] = stroke(CHIPONBD, OPAQUE, math.max(1, round(s)), rr_path(x, y, w, chip_h, 9 * s))
+    else
+        out[#out + 1] = fill(CHIPBG, OPAQUE, rr_path(x, y, w, chip_h, 9 * s))
+        out[#out + 1] = stroke(CHIP_OFF_BD, OPAQUE, math.max(1, round(s)), rr_path(x, y, w, chip_h, 9 * s))
+    end
+    if state.hover_panel == key then
+        out[#out + 1] = fill(PANEL_HOVER, OPAQUE, rr_path(x, y, w, chip_h, 9 * s))
+    end
+    out[#out + 1] = label_mid(x + w / 2, y + chip_h / 2, 12 * s, F_TEXT_BOLD, 700,
+        IVORY, OPAQUE, "0", c.label)
+    hits[#hits + 1] = { x = x, y = y, w = w, h = chip_h, key = key, act = c.act }
+end
+
+-- 9.4 Chips wrap at a 6 px gap and a group never takes a third line: what
+-- does not fit in two goes behind a More sizes row, because an ASS overlay
+-- cannot scroll a clipped list inside a rounded box. `reserve` keeps room on
+-- the second line for that row.
+PANEL.chip_place = function(items, s, x0, max_w, reserve, cap)
+    cap = cap or 2
+    local placed, cx, line = {}, x0, 1
+    for _, c in ipairs(items) do
+        local w = PANEL.chip_w(c.label, s)
+        local limit = x0 + max_w - ((line == 2) and reserve or 0)
+        if cx > x0 and cx + w > limit then
+            line = line + 1
+            cx = x0
         end
-        if state.hover_panel == (key .. "_" .. i) then
-            out[#out + 1] = fill(PANEL_HOVER, OPAQUE, rr_path(cx, y, w, chip_h, 9 * s))
+        if line > cap then
+            return placed, true, line
         end
-        out[#out + 1] = label_mid(cx + w / 2, y + chip_h / 2, 12 * s, F_TEXT_BOLD, 700,
-            IVORY, OPAQUE, "0", c.label)
-        hits[#hits + 1] = { x = cx, y = y, w = w, h = chip_h, key = key .. "_" .. i, act = c.act }
+        placed[#placed + 1] = { c = c, x = cx, w = w, line = line }
         cx = cx + w + PANEL.chip_gap * s
     end
+    return placed, false, line
 end
 
 local function draw_cell_icon(out, name, x, y, s)
@@ -1543,6 +1639,17 @@ local function draw_panel(M)
     local s = P.s
     local out = {}
     local hits = {}
+    -- The panel's meta cell, from its widest meta string (9.1).
+    local meta_col = 0
+    for _, it in ipairs(P.items) do
+        if it.kind == "row" and type(it.meta) == "string" and #it.meta > 0 then
+            local w = text_width(it.meta, 11 * s)
+                + TXT.track * s * math.max(0, #utf8_chars(it.meta) - 1)
+            if w > meta_col then
+                meta_col = w
+            end
+        end
+    end
 
     -- Chrome, in the sheet's own order: six shadow events, each the same
     -- rounded path 2 px larger and 2 px lower than the last, then the fill,
@@ -1617,21 +1724,35 @@ local function draw_panel(M)
                     rr_path(P.body_x, y + 1 * s, P.body_w, ih - 2 * s, PANEL.row_radius * s))
             end
             local text_y = y + (PANEL.row * s - 13.5 * s * 1.3) / 2
-            local meta_right = P.body_x + P.body_w - PANEL.row_pad * s
-            if it.selected then
-                meta_right = meta_right - 15 * s - 8 * s
-            end
+            -- 9.1 The meta cell is reserved from the widest string in the
+            -- panel, not sized per row, so 1.0x to 1.25x never moves a label.
+            -- What is left, less 10 px of gap and 23 px for a check, is the
+            -- label column: the label truncates rather than running under the
+            -- value, and the row stays 38 tall.
+            local check_w = (it.selected and not it.no_check) and 23 * s or 0
+            local label_max = P.body_w - PANEL.row_pad * s * 2 - 10 * s - meta_col - check_w
+            local text = TXT.fit(it.label, 13.5 * s, label_max)
             if state.rtl then
                 out[#out + 1] = label_right(P.body_x + P.body_w - PANEL.row_pad * s, text_y,
-                    13.5 * s, F_TEXT, 600, IVORY, OPAQUE, "0", it.label)
+                    13.5 * s, font_for(text, F_TEXT), 600, IVORY, OPAQUE, "0", text)
             else
                 out[#out + 1] = label(P.body_x + PANEL.row_pad * s, text_y,
-                    13.5 * s, F_TEXT, 600, IVORY, OPAQUE, "0", it.label)
+                    13.5 * s, font_for(text, F_TEXT), 600, IVORY, OPAQUE, "0", text)
             end
             if it.meta and #it.meta > 0 then
-                out[#out + 1] = label_right(meta_right, text_y + 1.5 * s, 11 * s,
-                    F_TEXT_BOLD, 700, it.meta_warn and RED or PANEL_DIM, OPAQUE,
-                    string.format("%.2f", 0.66 * s), it.meta)
+                -- 9.5 The meta's 0.06 em tracking is Latin only: on an Arabic
+                -- value it breaks joining and invalidates its width.
+                local mtrack = has_arabic(it.meta) and "0" or string.format("%.2f", TXT.track * s)
+                local mface = font_for(it.meta, F_TEXT_BOLD)
+                local mcolour = it.meta_warn and RED or PANEL_DIM
+                if state.rtl then
+                    -- Mirrored: the value takes the cell the label left free.
+                    out[#out + 1] = label(P.body_x + PANEL.row_pad * s + check_w,
+                        text_y + 1.5 * s, 11 * s, mface, 700, mcolour, OPAQUE, mtrack, it.meta)
+                else
+                    out[#out + 1] = label_right(P.body_x + P.body_w - PANEL.row_pad * s - check_w,
+                        text_y + 1.5 * s, 11 * s, mface, 700, mcolour, OPAQUE, mtrack, it.meta)
+                end
             end
             if it.selected and not it.no_check then
                 local cx = state.rtl and (P.body_x + PANEL.row_pad * s + 7.5 * s)
@@ -1663,13 +1784,30 @@ local function draw_panel(M)
             if state.rtl then
                 fill_x = track_x + track_w * (1 - v)
             end
-            if fill_w > 0 then
-                out[#out + 1] = fill(RED, OPAQUE, rr_path(fill_x, ty, math.max(3 * s, fill_w), 3 * s, 1.5 * s))
+            -- 9.3 A ranged slider hides its knob and paints the covered span
+            -- as a lighter red band (rgba(240,68,82,.45) is &H8C over RED)
+            -- instead of the solid played portion. The ticks stay put.
+            local lo, hi
+            if type(it.range) == "table" then
+                lo = math.max(0, math.min(1, it.range[1] or 0))
+                hi = math.max(0, math.min(1, it.range[2] or 0))
+                if hi < lo then
+                    lo, hi = hi, lo
+                end
             end
-            local kx = state.rtl and (track_x + track_w * (1 - v)) or (track_x + track_w * v)
-            if not blit("knob", kx - 7 * s, ty + 1.5 * s - 7 * s, 14 * s, 14 * s) then
-                out[#out + 1] = fill("&H80000000", OPAQUE, circle_path(kx, ty + 1.5 * s + 1 * s, 6 * s))
-                out[#out + 1] = fill(WHITE, OPAQUE, circle_path(kx, ty + 1.5 * s, 6 * s))
+            if lo then
+                local bx = state.rtl and (track_x + track_w * (1 - hi)) or (track_x + track_w * lo)
+                local bw = math.max(3 * s, track_w * (hi - lo))
+                out[#out + 1] = fill(RED, 140, rr_path(bx, ty, bw, 3 * s, 1.5 * s))
+            else
+                if fill_w > 0 then
+                    out[#out + 1] = fill(RED, OPAQUE, rr_path(fill_x, ty, math.max(3 * s, fill_w), 3 * s, 1.5 * s))
+                end
+                local kx = state.rtl and (track_x + track_w * (1 - v)) or (track_x + track_w * v)
+                if not blit("knob", kx - 7 * s, ty + 1.5 * s - 7 * s, 14 * s, 14 * s) then
+                    out[#out + 1] = fill("&H80000000", OPAQUE, circle_path(kx, ty + 1.5 * s + 1 * s, 6 * s))
+                    out[#out + 1] = fill(WHITE, OPAQUE, circle_path(kx, ty + 1.5 * s, 6 * s))
+                end
             end
             local tick_y = ty + PANEL.slider * s + 2 * s
             local count = #it.ticks
@@ -1692,12 +1830,34 @@ local function draw_panel(M)
             if it.label then
                 out[#out + 1] = label(P.body_x + 10 * s, cy + PANEL.label_top * s
                     + (PANEL.label_line * s - 11 * s * 1.3) / 2,
-                    11 * s, F_TEXT_BLACK, 800, PANEL_LABEL, OPAQUE, string.format("%.2f", 1.54 * s), it.label)
+                    11 * s, font_for(it.label, F_TEXT_BLACK), 800, PANEL_LABEL, OPAQUE,
+                    has_arabic(it.label) and "0" or string.format("%.2f", 1.54 * s), it.label)
                 cy = cy + (PANEL.label_line + PANEL.label_top + 9) * s
             else
                 cy = cy + 15 * s
             end
-            chip_row(out, hits, P, P.body_x + 10 * s, cy, it.chips, "chip" .. n, PANEL.chips * s, ih)
+            local ckey = it.key or ("chip" .. n)
+            local expanded = state.more_chips and state.more_chips[ckey]
+            local more_w = PANEL.chip_w(PANEL.more_label, s)
+            local reserve = expanded and 0 or (more_w + PANEL.chip_gap * s)
+            local placed, overflow = PANEL.chip_place(it.chips, s, P.body_x + 10 * s,
+                PANEL.chip_w_total * s, reserve, expanded and math.huge or 2)
+            local step = (PANEL.chips + PANEL.chip_gap) * s
+            for i, p in ipairs(placed) do
+                PANEL.draw_chip(out, hits, p.c, p.x, cy + (p.line - 1) * step, PANEL.chips * s, s,
+                    ckey .. "_" .. i)
+            end
+            if overflow and not expanded then
+                local last = placed[#placed]
+                local mx, my = P.body_x + 10 * s, cy + step
+                if last and last.line == 2 then
+                    mx = last.x + last.w + PANEL.chip_gap * s
+                end
+                PANEL.draw_chip(out, hits, { label = PANEL.more_label, act = function()
+                    state.more_chips = state.more_chips or {}
+                    state.more_chips[ckey] = true
+                end }, mx, my, PANEL.chips * s, s, ckey .. "_more")
+            end
         elseif it.kind == "section" then
             out[#out + 1] = label(P.body_x + 10 * s, y + 9 * s, 9 * s, F_TEXT_BLACK, 800,
                 PANEL_LABEL, OPAQUE, string.format("%.2f", 1.62 * s), it.label)
@@ -3270,16 +3430,26 @@ local function arm_proof()
             state.quality_cur = v.current
         end
     end
+    local was_rtl = state.rtl
     local function shoot_panels(i)
         if i > #panels then
+            state.rtl = was_rtl
             close_panel()
             local ok, size = take_proof_shot()
             mp.log("info", string.format("mivo bar proof shot=%s ok=%s bytes=%s",
                 tostring(proof_shot), tostring(ok), tostring(size)))
             return
         end
-        state.panel = panels[i]
-        state.panel_kind = (panels[i] == "all") and "subs" or panels[i]
+        -- A name ending in -ar shoots that panel right to left, so the mirrored
+        -- layout is judged in a frame and not from the code.
+        local name = panels[i]
+        state.rtl = was_rtl
+        if name:sub(-3) == "-ar" then
+            name = name:sub(1, -4)
+            state.rtl = true
+        end
+        state.panel = name
+        state.panel_kind = (name == "all") and "subs" or name
         show()
         render()
         mp.add_timeout(0.6, function()

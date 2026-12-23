@@ -193,6 +193,13 @@ async function main() {
   if (wantedPanels.includes("upnext") && !report.upnext_title) {
     problems.push("the up-next card drew with no copy: the app message never reached the bar");
   }
+  // Every panel the proof asked for has its own frame: a panel that stops
+  // drawing fails here instead of passing on the bar shot alone.
+  for (const name of wantedPanels) {
+    const p = shot.replace(/\.png$/, `-${name}.png`);
+    if (!existsSync(p)) problems.push(`no panel frame at ${p}`);
+    else if (statSync(p).size <= 1000) problems.push(`the ${name} panel frame is empty (${p})`);
+  }
   if (!existsSync(shot)) problems.push(`no screenshot at ${shot}`);
   if (process.env.MIVO_BAR_PROOF_ERROR) {
     const frames = ["-error.png"];

@@ -198,7 +198,7 @@ test("the panels carry the panels-spec numbers, and every row acts", () => {
   assert.match(bar, /hits\[#hits \+ 1\] = \{ x = P\.body_x, y = y, w = P\.body_w, h = ih, key = key, act = it\.act \}/);
   // Chip widths come from the shipped font's metrics: libass cannot measure.
   assert.match(bar, /local ADV_PACKED = "/);
-  assert.match(bar, /text_width\(c\.label, 12 \* s\) \+ 18 \* s/);
+  assert.match(bar, /PANEL\.chip_w = function\(label, s\)\n    return math\.max\(PANEL\.chip_min \* s, text_width\(label, 12 \* s\) \+ 18 \* s\)/);
 });
 
 test("the More button sits at the left end of the right cluster", () => {
@@ -460,7 +460,7 @@ test("Arabic widths come from the Arabic font, not a guess", () => {
   // it out of its own pill.
   assert.match(bar, /local ARABIC_PACKED = "/);
   assert.match(bar, /local function arabic_adv\(cp\)/);
-  assert.match(bar, /adv = arabic_adv\(cp\) or 560/);
+  assert.match(bar, /adv = TXT\.extra\[cp\] or arabic_adv\(cp\) or 560/);
   assert.match(bar, /local function utf8_cp\(ch\)/);
 });
 
