@@ -638,3 +638,17 @@ test("the caption inset uses the app's script resolution, and stays off without 
   const sid = bar.slice(bar.indexOf('mp.observe_property("sid"'), bar.indexOf('mp.observe_property("sid"') + 600);
   assert.match(sid, /state\.caption_space = nil/);
 });
+
+test("an image left behind cannot cover a panel", () => {
+  // mpv composites overlay-add images above the ASS layer, so a blit that is
+  // not redrawn must be removed: a still left over from the card sat across
+  // the middle of the English text-fitting panel while the Arabic one, drawn
+  // later in the same run, was clean.
+  assert.match(bar, /state\.blits_used\[key\] = true/);
+  assert.match(bar, /state\.blits_used\[name\] = true/);
+  assert.match(bar, /state\.blits_used = \{\}/);
+  assert.match(bar, /clear_blits\(state\.blits_used\)/);
+  const fn = bar.slice(bar.indexOf("local function clear_blits"), bar.indexOf("local function clear_blits") + 700);
+  assert.match(fn, /if not \(keep and keep\[key\]\) then/);
+  assert.match(fn, /mp\.commandv\("overlay-remove", tostring\(b\.id\)\)/);
+});

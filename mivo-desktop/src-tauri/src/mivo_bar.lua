@@ -903,6 +903,7 @@ local function blit_rgba(key, path, sw, sh, x, y, w, h)
         and math.abs(cur.w - w) < 0.5 then
         return true
     end
+    state.blits_used[key] = true
     local id = cur and cur.id or nil
     if not id then
         blit_seq = blit_seq + 1
@@ -927,6 +928,7 @@ local function blit(name, x, y, w, h)
         and math.abs(cur.w - w) < 0.5 then
         return true
     end
+    state.blits_used[name] = true
     local id = cur and cur.id or nil
     if not id then
         blit_seq = blit_seq + 1
@@ -940,11 +942,23 @@ local function blit(name, x, y, w, h)
     return true
 end
 
-local function clear_blits()
-    for _, b in pairs(state.blits or {}) do
-        mp.commandv("overlay-remove", tostring(b.id))
+-- mpv composites `overlay-add` images above the ASS layer, so an image left
+-- behind does not sit under the panel: it covers it. A frame marks every blit
+-- it drew and clears the rest here. That is what put a still of the picture
+-- across the middle of the English text-fitting panel while the Arabic one,
+-- drawn later in the same run, was clean.
+local function clear_blits(keep)
+    local dead
+    for key, b in pairs(state.blits or {}) do
+        if not (keep and keep[key]) then
+            mp.commandv("overlay-remove", tostring(b.id))
+            dead = dead or {}
+            dead[#dead + 1] = key
+        end
     end
-    state.blits = {}
+    for _, key in ipairs(dead or {}) do
+        state.blits[key] = nil
+    end
 end
 
 -- ---------------------------------------------------------------- panels
@@ -2771,6 +2785,7 @@ local function render()
     if state.fw <= 0 or state.fh <= 0 then
         return
     end
+    state.blits_used = {}
     local parts = {}
     -- The veil goes under the bar: the sheet keeps the bar live so the viewer
     -- can still scrub or leave while the card is up.
@@ -2793,6 +2808,7 @@ local function render()
             parts[#parts + 1] = line
         end
     end
+    clear_blits(state.blits_used)
     local data = table.concat(parts, "\n")
     if osd.data == data and osd.res_x == state.w and osd.res_y == state.h then
         return
