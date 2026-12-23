@@ -210,8 +210,6 @@ kbd{font:600 11px Manrope,sans-serif;background:rgba(255,255,255,.07);border-rad
 .dwrap{margin:calc(-1*var(--vpy)) calc(-1*var(--vpx)) 0;overflow-x:clip;background:var(--field,var(--bg))}
 .dback{position:relative;height:clamp(360px,54vh,540px);overflow:hidden}
 .dback .art svg{transform:scale(1.25);transform-origin:70% 50%}
-.dback::after{content:"";position:absolute;inset:0;z-index:2;pointer-events:none;background:linear-gradient(0deg,var(--bg) 2%,color-mix(in srgb,var(--bg) 38%,transparent) 42%,transparent 78%),linear-gradient(90deg,color-mix(in srgb,var(--bg) 45%,transparent),transparent 55%)}
-[dir=rtl] .dback::after{background:linear-gradient(0deg,var(--bg) 2%,color-mix(in srgb,var(--bg) 38%,transparent) 42%,transparent 78%),linear-gradient(270deg,color-mix(in srgb,var(--bg) 45%,transparent),transparent 55%)}
 .dtop{position:absolute;top:18px;inset-inline-start:32px;z-index:3}
 .dbanner-trailer{position:absolute;top:18px;inset-inline-end:32px;z-index:3;height:48px;padding:0 20px 0 8px;border:1px solid rgba(255,255,255,.28);border-radius:999px;background:color-mix(in srgb,var(--bg) 78%,transparent);color:#fff;font:inherit;font-weight:800;display:inline-flex;align-items:center;gap:11px;cursor:pointer;transition:background var(--t),transform var(--t),border-color var(--t)}
 [dir=rtl] .dbanner-trailer{padding:0 8px 0 20px}
@@ -1216,8 +1214,6 @@ img.deferred-art{background:transparent}
 .dback .empty-hero .art-ph b,.season-banner .empty-hero .art-ph b{display:-webkit-box}
 .dback .empty-hero .art-ph small,.season-banner .empty-hero .art-ph small{display:block}
 .dback .art img{object-position:center 22%}
-.dback::after{background:linear-gradient(0deg,var(--bg) 1%,color-mix(in srgb,var(--bg) 32%,transparent) 38%,transparent 72%),linear-gradient(90deg,color-mix(in srgb,var(--bg) 50%,transparent),transparent 58%)}
-[dir=rtl] .dback::after{background:linear-gradient(0deg,var(--bg) 1%,color-mix(in srgb,var(--bg) 32%,transparent) 38%,transparent 72%),linear-gradient(270deg,color-mix(in srgb,var(--bg) 50%,transparent),transparent 58%)}
 .dmain{grid-template-columns:232px minmax(0,1fr);gap:clamp(28px,3.4vw,44px);padding:0 40px;margin-top:-216px;max-width:1440px;align-items:start}
 .dposter{max-width:232px;border-radius:16px}
 .dinfo{gap:12px;padding-top:8px;max-width:980px}
@@ -1295,8 +1291,6 @@ img.deferred-art{background:transparent}
    Play. Season page gets the same panel treatment. ---- */
 .dback{height:clamp(440px,64vh,660px)}
 .dback .art img{object-position:center 18%}
-.dback::after{background:linear-gradient(0deg,var(--bg) 0%,color-mix(in srgb,var(--bg) 55%,transparent) 34%,color-mix(in srgb,var(--bg) 8%,transparent) 68%,color-mix(in srgb,var(--bg) 35%,transparent) 100%),linear-gradient(90deg,color-mix(in srgb,var(--bg) 55%,transparent),transparent 55%)}
-[dir=rtl] .dback::after{background:linear-gradient(0deg,var(--bg) 0%,color-mix(in srgb,var(--bg) 55%,transparent) 34%,color-mix(in srgb,var(--bg) 8%,transparent) 68%,color-mix(in srgb,var(--bg) 35%,transparent) 100%),linear-gradient(270deg,color-mix(in srgb,var(--bg) 55%,transparent),transparent 55%)}
 .dbanner-trailer{top:34%;inset-inline-end:48px}
 .dmain{width:min(1380px,calc(100% - 64px));margin:-208px auto 0;padding:30px;grid-template-columns:210px minmax(0,1fr);gap:34px;background:linear-gradient(180deg,#19191d,var(--bg2) 46%);border:1px solid rgba(255,255,255,.09);border-radius:24px;box-shadow:0 34px 80px rgba(0,0,0,.55);align-items:start}
 .dposter{max-width:210px;margin-top:0;border-radius:16px;border:0;box-shadow:0 22px 48px rgba(0,0,0,.55)}
@@ -1333,8 +1327,6 @@ img.deferred-art{background:transparent}
    tab bar box), title as the work's own logo artwork, compact
    arrow sections for dubbing/subtitles, verified dubs only. */
 .dback{height:clamp(480px,72vh,760px)}
-.dback::after{background:linear-gradient(0deg,var(--bg) 0%,color-mix(in srgb,var(--bg) 72%,transparent) 26%,color-mix(in srgb,var(--bg) 18%,transparent) 58%,color-mix(in srgb,var(--bg) 32%,transparent) 100%),linear-gradient(90deg,color-mix(in srgb,var(--bg) 62%,transparent),transparent 58%)}
-[dir=rtl] .dback::after{background:linear-gradient(0deg,var(--bg) 0%,color-mix(in srgb,var(--bg) 72%,transparent) 26%,color-mix(in srgb,var(--bg) 18%,transparent) 58%,color-mix(in srgb,var(--bg) 32%,transparent) 100%),linear-gradient(270deg,color-mix(in srgb,var(--bg) 62%,transparent),transparent 58%)}
 .dmain{width:min(1380px,calc(100% - 80px));margin:-300px auto 0;padding:0;background:none;border:0;border-radius:0;box-shadow:none}
 .dposter{box-shadow:0 24px 54px rgba(0,0,0,.6)}
 .dinfo{text-shadow:0 2px 14px rgba(0,0,0,.55)}
@@ -1663,8 +1655,6 @@ html[data-theme-kind="light"] .ni.on{background:rgba(185,45,64,.13)}
      stayed red under Midnight/Dracula/Cyberpunk accents.
    - Derived-part page never painted its own banner.
    Player-on-video whites stay white on purpose. */
-.dback::after{background:linear-gradient(0deg,var(--bg) 0%,color-mix(in srgb,var(--bg) 72%,transparent) 26%,color-mix(in srgb,var(--bg) 18%,transparent) 58%,color-mix(in srgb,var(--bg) 32%,transparent) 100%),linear-gradient(90deg,color-mix(in srgb,var(--bg) 58%,transparent),transparent 55%)}
-[dir=rtl] .dback::after{background:linear-gradient(0deg,var(--bg) 0%,color-mix(in srgb,var(--bg) 72%,transparent) 26%,color-mix(in srgb,var(--bg) 18%,transparent) 58%,color-mix(in srgb,var(--bg) 32%,transparent) 100%),linear-gradient(270deg,color-mix(in srgb,var(--bg) 58%,transparent),transparent 55%)}
 .chip.on{background:color-mix(in srgb,var(--red) 16%,transparent);border-color:color-mix(in srgb,var(--red) 55%,transparent);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--red) 35%,transparent)}
 .ni.on{background:linear-gradient(90deg,color-mix(in srgb,var(--red) 17%,transparent),color-mix(in srgb,var(--red) 4%,transparent))}
 .dback::before{background:radial-gradient(ellipse at 78% 30%,color-mix(in srgb,var(--red) 10%,transparent),transparent 62%)}
@@ -3378,7 +3368,7 @@ body::after{
    transformed ancestor is at the compositor's mercy. */
 /* No wash across the foot any more: the defocus carries the transition and
    the content block carries its own ground (see .dinfo::before). */
-.dback::after{z-index:4;background:linear-gradient(0deg,color-mix(in srgb,var(--bg) 26%,transparent) 0%,transparent 26%)}
+.dback::after{content:"";position:absolute;inset:0;z-index:4;pointer-events:none;background:linear-gradient(0deg,color-mix(in srgb,var(--bg) 26%,transparent) 0%,transparent 26%)}
 /* The block's ground is local and radial: anchored to the block, sized to
    the block, and gone before it reaches the middle of the hero. It is not
    a scrim across the picture - the defocus runs underneath it, and this
@@ -3463,11 +3453,11 @@ body:has(.dwrap) #top .sbar{background:var(--card);border-color:var(--line)}
 .dwrap .dback{height:var(--banner-h)}
 .dwrap .dmain{margin-top:calc(119px - var(--banner-h))}
 @media(max-width:720px){.dwrap{--banner-h:clamp(300px,86vw,430px)}}
-.about-panel{position:relative;z-index:2;max-width:1480px;margin:290px auto 0;padding:22px 26px 18px;
+.about-panel{position:relative;z-index:5;max-width:1480px;margin:290px auto 0;padding:22px 26px 18px;
   /* A surface, not a wash. At 90% the synopsis sat on the red artwork and
      the type went dim; the field at 96% is the surface the text is measured
      against, and the art still reads through the edge. */
-  background:color-mix(in srgb,var(--field,var(--bg)) 96%,transparent);
+  background:color-mix(in srgb,var(--field,var(--bg)) 98%,transparent);
   /* No edge: a 1px light border on a 96% panel draws the hard line the
      owner saw across the artwork. The surface's own tone separates it. */
   border:0;border-radius:18px}
