@@ -9294,6 +9294,20 @@ pub fn run() {
             log_line("boot", "setup entered");
             let handle = app.handle().clone();
             let _ = APP_HANDLE.set(handle.clone());
+            // Where the installer put libmpv-2.dll. Recorded before the
+            // window exists: the first play can happen the moment it does.
+            // A failure here is not fatal, the loader has its own list.
+            {
+                use tauri::Manager;
+                match handle.path().resource_dir() {
+                    Ok(dir) => {
+                        let dir = dir.to_string_lossy().into_owned();
+                        log_line("native", &format!("resource dir={dir}"));
+                        mpv_window::set_resource_dir(dir);
+                    }
+                    Err(e) => log_line("native", &format!("no resource dir: {e}")),
+                }
+            }
             // Window first, everything else after it is on screen.
             // A setup error here used to exit the process silently
             // via .expect(); now the failure is logged verbatim.

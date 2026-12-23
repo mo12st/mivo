@@ -22,6 +22,9 @@
       "nsis",
       "msi"
     ],
+    "resources": {
+      "resources/libmpv-2.dll": "libmpv-2.dll"
+    },
     "windows": {
       "nsis": {
         "installMode": "currentUser",

@@ -989,7 +989,7 @@ const SETTINGS_DEFAULTS = { version: 1, lang: "en", startup: "home", collapsed: 
   quality: "auto", dubLang: "original", subLang: "ar",
   autoplayNext: true, skipIntro: true, playbackRate: 1, audio8d: false,
   audio8dIntensity: 70, showServerDubs: false, defaultVolume: 100, rememberVolume: true,
-  fullscreenOnPlay: true, nativeEngine: false, nativeControls: true, seekStep: 10, volumeStep: 10, controlsHideSec: 3,
+  fullscreenOnPlay: true, nativeEngine: true, nativeControls: true, nativeMigrated: false, seekStep: 10, volumeStep: 10, controlsHideSec: 3,
   doubleClickSeek: true, subStyle: { size: 100, color: "#F2EEEE", bg: 72, line: -4, delay: 0 },
   smartDownloads: false, deleteWatched: false, downloadQuality: "auto", gamepad: true,
   historyEnabled: true, resumeEnabled: true, historyLimit: 100, sourceTimeoutSec: 6,
@@ -1031,6 +1031,13 @@ if (!settings.accentMigrated) { settings.accent = "crimson"; settings.accentMigr
 // killed the episode spoiler blur. Turn it back on once; the
 // Settings toggle still sticks afterwards.
 if (!settings.spoilerBlurRestored) { settings.spoilers = true; settings.spoilerBlurRestored = true; }
+// The native player stops being opt-in. While libmpv-2.dll had to be
+// dropped beside Mivo.exe by hand, the flag was off by default and every
+// stored profile carries that false, so a changed default alone would
+// reach nobody who already has settings. The installer carries the DLL
+// now, so the flag is turned on once for anyone who never chose it; an
+// explicit off after this sticks, because the marker is written with it.
+if (!settings.nativeMigrated) { settings.nativeEngine = true; settings.nativeMigrated = true; }
 // Local-only save (v0.6.9): no Rust invoke of any kind. The old
 // debounced settings_set backup write is gone — it was the last
 // settings invoke left and the prime suspect for the v0.6.6 death
@@ -16916,6 +16923,8 @@ function stopNativePlayback() {
 }
 
 function closePlayer(keepFs = false, opts = {}) {
+  nativeSink = null;
+  nativeRect = null;
   if (!keepFs && currentPlayback?.native) stopNativePlayback();
   firstFrameGateUntil = 0;
   if (playerCleanup) {
@@ -17131,6 +17140,47 @@ try {
   if (ev?.listen) ev.listen("mivo://mpv-message", (e) => nativeOnBarMessage(e.payload));
 } catch { /* no bridge, no bar messages */ }
 
+// mpv reports its own clock, pause state and end-of-file, and the app turns
+// those into the same resume point and watched mark the HTML5 player writes.
+// Without it a film watched natively would leave no trace: Continue Watching
+// would never move and a resume would always start at zero.
+let nativeSink = null;
+let nativeRect = null;
+// The native picture is a child window, so it does not follow a layout
+// change by itself: a resize or a fullscreen toggle has to move it. The
+// state event is the free clock for that check.
+function nativeSyncRect() {
+  if (!currentPlayback?.native) return;
+  const invoke = window.__TAURI__?.core?.invoke || window.__TAURI__?.invoke;
+  const el = $("#player");
+  if (!invoke || !el) return;
+  const r = el.getBoundingClientRect();
+  const x = Math.round(r.left), y = Math.round(r.top);
+  const w = Math.max(1, Math.round(r.width)), h = Math.max(1, Math.round(r.height));
+  if (nativeRect && Math.abs(nativeRect.x - x) < 2 && Math.abs(nativeRect.y - y) < 2
+      && Math.abs(nativeRect.w - w) < 2 && Math.abs(nativeRect.h - h) < 2) return;
+  nativeRect = { x, y, w, h };
+  invoke("mpv_place", { x, y, w, h }).catch(() => { /* the rect catches up next tick */ });
+}
+function nativeOnState(state) {
+  if (!currentPlayback?.native) return;
+  nativeSyncRect();
+  try { nativeSink?.(state); } catch { /* a save must never kill playback */ }
+}
+try {
+  const ev = window.__TAURI__?.event;
+  if (ev?.listen) ev.listen("mivo://mpv-state", (e) => nativeOnState(e.payload));
+} catch { /* no bridge, no state */ }
+// A failed native start is never silent: he is about to watch a different
+// player, and the line says which one and why.
+function nativeFailureLine(reason) {
+  const raw = String(reason || "");
+  if (raw.includes("missing-dll")) return t("nativeFailedMissing");
+  if (raw.includes("load-failed")) return t("nativeFailedLoad");
+  const first = raw.replace(/^Error:\s*/, "").split(/[|\n]/)[0].trim().slice(0, 120);
+  return first ? `${t("nativeFailedOther")} ${first}` : t("nativeFailedOther");
+}
+
 function nativePlayAttempt(url, opts, fallbackHtml5) {
   try {
     const invoke = window.__TAURI__?.core?.invoke || window.__TAURI__?.invoke;
@@ -17141,6 +17191,7 @@ function nativePlayAttempt(url, opts, fallbackHtml5) {
       .filter(([k, v]) => k && v != null)
       .map(([k, v]) => [k, String(v)]);
     const playback = currentPlayback;
+    nativeRect = null;
     nativeSession = {
       url, opts, headers,
       candIdx: Number(opts?.candIdx) || 0,
@@ -17168,7 +17219,9 @@ function nativePlayAttempt(url, opts, fallbackHtml5) {
       }
     }).catch((e) => {
       if (playback) playback.native = false;
-      logEvent(`native-play-failed ${String((e && e.message) || e).slice(0, 120)}`);
+      const reason = String((e && e.message) || e);
+      logEvent(`native-play-failed ${reason.slice(0, 160)}`);
+      try { toast(nativeFailureLine(reason), "alert"); } catch { /* boot */ }
       try { fallbackHtml5(); }
       catch (fallbackError) {
         logEvent(`native-html5-fallback-failed ${String((fallbackError && fallbackError.message) || fallbackError).slice(0, 120)}`);
@@ -18690,6 +18743,40 @@ function renderVideoPlayer(item, url, opts = {}) {
   savePos = () => {
     if (video.currentTime > 0)
       saveProgress(item, ep, video.currentTime, video.duration || 0);
+  };
+  // The native path has no <video>, so mpv's own clock feeds the same two
+  // writes: the resume point every few seconds, and the watched mark from
+  // real playhead advance only (a seek is not watching). A film that stops
+  // on an error says so; a film that reaches its end runs the same
+  // autoplay-next path the HTML5 "ended" event runs.
+  let nativePos = 0, nativeDur = 0, nativeSavedAt = -1;
+  nativeSink = (state) => {
+    const time = Number(state?.time) || 0;
+    const dur = Number(state?.dur) || 0;
+    if (dur > 0) nativeDur = dur;
+    if (time > 0) {
+      if (!state?.paused) {
+        const delta = time - nativePos;
+        if (ep && delta > 0 && delta <= 12) noteEpPlayed(item, ep, delta);
+      }
+      nativePos = time;
+      if (state?.paused || Math.abs(time - nativeSavedAt) >= 5) {
+        nativeSavedAt = time;
+        saveProgress(item, ep, time, nativeDur);
+      }
+    }
+    if (state?.error) {
+      const reason = String(state.error);
+      logEvent(`native-playback-error ${reason.slice(0, 160)}`);
+      nativeSink = null;
+      try { toast(nativeFailureLine(reason), "alert"); } catch { /* closing */ }
+      return;
+    }
+    if (state?.eof) {
+      nativeSink = null;
+      if (nativePos > 0) saveProgress(item, ep, nativePos, nativeDur);
+      onPlaybackEnded(item, opts);
+    }
   };
   let lastPlayPos = video.currentTime || 0;
   const posTimer = setInterval(() => {
