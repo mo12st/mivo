@@ -9122,7 +9122,10 @@ async function startDownload(item, episode = null, opts = {}) {
       // variant picker caps at what the user asked for.
       quality: qNum(c) ? `${qNum(c)}p`
         : opts.quality ? `${opts.quality}p` : (c.quality || null),
-      source: c.source || c.label || null });
+      source: c.source || c.label || null,
+      // A size the play gate already probed rides along; the engine's
+      // DownloadSource ignores it, the request field below uses it.
+      sizeBytes: Number(c.sizeBytes) || null });
     if (sources.length >= 8) break;
   }
   if (!sources.length) { logEvent(`diag-download result=no-sources ${diagWork(item, episode)} candidates=${candidates.length}`);
@@ -9130,6 +9133,19 @@ async function startDownload(item, episode = null, opts = {}) {
 
   if (!opts.smart && !opts.quiet && sources.length > 1) toast(t("dlTryingServers")(sources.length), "download");
   const best = sources[0];
+  // No size in hand: one probe, exactly as the download dialog does, so
+  // the engine's short-file verdict has something to compare against.
+  // Skipped when the candidate already carries a size, so the path that
+  // knows pays nothing.
+  let declaredSize = Number(best?.sizeBytes) || 0;
+  if (!declaredSize && invoke && best?.url) {
+    try {
+      const p = await withTimeout(invoke("probe_stream_size", {
+        url: best.url, referer: best.referer || null,
+        sessionId: best.sessionId || null, headers: best.headers || null }), 7000);
+      if (p?.bytes) declaredSize = Number(p.bytes) || 0;
+    } catch { /* queue without a declared size */ }
+  }
   logEvent(`diag-download result=start ${diagWork(item, episode)} quality=${best.quality || "?"} sources=${sources.length}`);
   try {
     const rec = await invoke("download_start", { request: {
@@ -9144,11 +9160,11 @@ async function startDownload(item, episode = null, opts = {}) {
       // Explicit quality pick (download dialog) may replace a
       // completed download of another quality instead of no-oping.
       force: !!opts.quality,
-      // Same field as the downloads-page queue. On this path no
-      // candidate carries a size today, so this is null until one
-      // does; the engine's short-file verdict therefore has nothing
-      // to compare against here.
-      sizeBytes: best.sizeBytes || null,
+      // Same field as the downloads-page queue: the size the play gate
+      // already probed when it had one, otherwise the probe above. Null
+      // only when neither could say, and then the engine's short-file
+      // verdict has nothing to compare against.
+      sizeBytes: declaredSize || null,
       sources,
     } });
     logEvent(`diag-download result=started ${diagWork(item, episode)} status=${rec?.status || "?"}`);
@@ -16197,6 +16213,11 @@ function playCandidate(idx, extra = {}) {
             + ` tokenCurrent=${playSessionCurrent(ctx.token)}`);
           return;
         }
+        // The gate already paid for this probe, so keep what it measured:
+        // a download of this same candidate then knows the declared size
+        // for free instead of paying for a second probe.
+        if (probe && Number(probe.bytes) > 0)
+          gateCand.sizeBytes = Number(probe.bytes);
         const verdict = ORCH.probeVerdict(probe, gateCand,
           expectedRuntimeFor(ctx.item, ctx.episode));
         phaseLog(`probe-verdict provider=${gateCand.source || gateCand.label || "?"}`
