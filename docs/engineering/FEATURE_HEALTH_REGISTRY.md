@@ -32,6 +32,41 @@ v1.8.109; 1251 tests green at v1.8.128) + Rust `cargo test`, both gated by `preb
 - Status: PARTIAL — launches on owner PC through v1.8.109; no automated
   startup smoke test (UNKNOWN in CI)
 
+## Catalogue production companies
+- Files: `src/companies.js` (pure parser + rail rule), `src/main.js`
+  (`enrichCompanies`, cache, the three call sites), `src/catalog-normalize.js`
+  (`companies: []` on every item), `src/orchestrator.js` (`dedupeMedia`
+  unions companies), `src/i18n.js` (rail label, en + ar)
+- Dependencies: Wikidata Query Service (P272 by IMDb id, 40 ids per
+  request), English Wikipedia `action=parse` section 0 (infobox
+  `studio` for films, `company` for television), AniList studios for
+  anime, `mivo-companies-cache` (disposable cache, 262144B cap)
+- Expected: every catalogue item carries `companies: []` from
+  normalisation; the field fills in after the rail paints, never
+  blocking it; a company with three titles can form a rail; a title
+  with no company shows none rather than an invented one
+- Coverage: `tests/companies.test.js` (21 tests: infobox shapes,
+  template/ref/comment artefacts, the Q-id and sentence rejections,
+  Wikidata bindings, the rail threshold, wiring, cache classification)
+- Risks: Wikidata P272 has mistakes (a person listed as a studio is
+  filtered by P31=Q5, a distributor listed beside the producer is
+  not); Wikipedia infoboxes are hand-written, so a malformed field is
+  rejected rather than repaired; a title with neither source shows
+  nothing; Arabic labels exist for large studios only, so an Arabic
+  rail can mix scripts (label service falls back to English)
+- Measured 2026-12-23 on 132 live titles across eight catalogue
+  pages: Wikidata answered 76.5% (films 84.6%, series 61.7%); the
+  infobox fallback answered the remaining 31, taking the sample to
+  132/132. 183 distinct companies, 48 on two or more titles, 17 on
+  three or more. A live re-run of the shipped parser over 60 of
+  those articles parsed 59; the miss is a 2026 anime with no company
+  field in its infobox yet
+- Verification: `npm test`; live parser run against the real articles
+  (not part of the suite). UI truth is the owner's frame — no rail is
+  drawn until the design pass lands
+- Status: PARTIAL — data verified against live sources; the rail is
+  not in the app yet
+
 ## Home page and recommendations
 - Files: `src/main.js`, `src/similar.js`, `src/catalog-snapshot.js`
 - Dependencies: Cinemeta/AniList catalog, library/history state

@@ -121,7 +121,7 @@
       merged.adult = !!(prev.adult || item.adult
         || isAdultContent(prev) || isAdultContent(item));
       merged.isAdult = !!(prev.isAdult || item.isAdult || merged.adult);
-      for (const k of ["genres", "tags", "keywords", "categories"]) {
+      for (const k of ["genres", "tags", "keywords", "categories", "companies"]) {
         const vals = [...(prev[k] || []), ...(item[k] || [])]
           .filter((x) => typeof x === "string" && x.trim());
         if (vals.length) merged[k] = [...new Set(vals)];

@@ -15,7 +15,8 @@
   const SYNC_POLICIES = new Set(["local", "library-sync", "never-sync", "local-until-declared"]);
 
   // [key, owner, kind, sync, retention]
-  // Inventory pinned from source at 64970fe (v1.8.182): 68 storage keys.
+  // Inventory pinned from source at 64970fe (v1.8.182): 68 storage keys,
+  // 69 after mivo-companies-cache (production companies, catalog cache).
   // Filenames and postMessage ids that merely start with "mivo-" are excluded.
   const ROWS = [
     ["mivo-anime-discovery", "catalog", "cache", "never-sync", "disposable"],
@@ -27,6 +28,7 @@
     ["mivo-art-ok", "artwork", "user-data", "local-until-declared", "until-user-deletes"],
     ["mivo-bookmarks", "library", "user-data", "library-sync", "until-user-deletes"],
     ["mivo-characters-cache", "catalog", "cache", "never-sync", "disposable"],
+    ["mivo-companies-cache", "catalog", "cache", "never-sync", "disposable"],
     ["mivo-direct-mp4", "playback", "cache", "never-sync", "disposable"],
     ["mivo-dl-expected", "downloads", "session", "never-sync", "until-expired"],
     ["mivo-ep-seen", "library", "user-data", "library-sync", "until-user-deletes"],

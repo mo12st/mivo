@@ -70,6 +70,11 @@
       directors: _strOrList(v.director), writers: _strOrList(v.writer),
       country: _str(v.country), language: _str(v.language),
       awards: _str(v.awards), status: _str(v.status),
+      // The feed carries no company field today (measured against live
+      // Cinemeta meta 2026-12-23); the key exists so every item has the
+      // same shape from the moment it is normalised, and main.js fills
+      // it from Wikidata and Wikipedia afterwards.
+      companies: [],
       released: _str(v.released), episodes: orderedEpisodes };
   }
   function catalogUrl(base, { mediaType, genre, skip, search }) {

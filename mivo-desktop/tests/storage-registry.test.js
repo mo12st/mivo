@@ -3,9 +3,9 @@ const assert = require("node:assert/strict");
 const R = require("../src/storage-registry.js");
 const S = require("../src/storage.js");
 
-test("registry covers the pinned 68-key inventory with owners", () => {
-  assert.equal(R.REGISTRY.length, 68);
-  assert.deepEqual(R.validateRegistry(), { ok: true, errors: [], count: 68 });
+test("registry covers the pinned 69-key inventory with owners", () => {
+  assert.equal(R.REGISTRY.length, 69);
+  assert.deepEqual(R.validateRegistry(), { ok: true, errors: [], count: 69 });
   assert.ok(R.REGISTRY.every((entry) => entry.owner && entry.kind && entry.sync && entry.retention));
 });
 
