@@ -598,3 +598,15 @@ test("Arabic mirrors the panel: chips from the right, label right and value left
   assert.match(group, /label_right\(P\.body_x \+ P\.body_w - 10 \* s/);
   assert.match(group, /value_text\(it\.value\)/);
 });
+
+test("the rail fills from the right in Arabic, and the pointer agrees with it", () => {
+  // One place decides which end zero is at, so the fill, the buffer, the
+  // chapter ticks, the knob and the seek all land on the same pixel.
+  assert.match(bar, /local function rail_x\(frac\)/);
+  assert.match(bar, /return state\.rtl and \(t\.x \+ t\.w \* \(1 - frac\)\) or \(t\.x \+ t\.w \* frac\)/);
+  assert.match(bar, /rr_path\(rail_x\(bp\)/);
+  assert.match(bar, /circle_path\(rail_x\(p\)/);
+  assert.match(bar, /local cx = rail_x\(math\.min\(1, ch\.time \/ state\.duration\)\)/);
+  // A click near the right edge is the start of the file in Arabic, not the end.
+  assert.match(bar, /if state\.rtl then\n\s*p = 1 - p\n\s*end/);
+});

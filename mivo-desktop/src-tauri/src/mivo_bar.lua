@@ -2311,30 +2311,40 @@ local function draw_bar()
     local p = progress(M)
     local t = M.track
     local hours = state.duration >= 3600
+    -- Arabic fills the rail from the right, and the pointer reads the same
+    -- rail it seeks on: rail_x is the only place that decides which end zero
+    -- is at, for the fill, the buffer, the ticks and the knob alike.
+    local function rail_x(frac)
+        return state.rtl and (t.x + t.w * (1 - frac)) or (t.x + t.w * frac)
+    end
     out[#out + 1] = fill(TRACK, OPAQUE, rr_path(t.x, Y(M, t.y + t.h), t.w, t.h, t.h / 2))
     if state.cache_time and state.duration > 0 then
         local bp = math.min(1, math.max(0, state.cache_time / state.duration))
         if bp > p then
             out[#out + 1] = fill(BUF, OPAQUE,
-                rr_path(t.x + t.w * p, Y(M, t.y + t.h), t.w * (bp - p), t.h, t.h / 2))
+                rr_path(rail_x(bp), Y(M, t.y + t.h), t.w * (bp - p), t.h, t.h / 2))
         end
     end
     if p > 0 then
+        -- A very small progress keeps a pill's width, anchored at the end it
+        -- grows from: the left in English, the right in Arabic.
+        local played_w = math.max(t.h, t.w * p)
         out[#out + 1] = fill(RED, OPAQUE,
-            rr_path(t.x, Y(M, t.y + t.h), math.max(t.h, t.w * p), t.h, t.h / 2))
+            rr_path(state.rtl and (t.x + t.w - played_w) or t.x, Y(M, t.y + t.h),
+                played_w, t.h, t.h / 2))
     end
     -- Chapter ticks, when the file has chapters.
     if state.chapters and #state.chapters > 1 and state.duration > 0 then
         for _, ch in ipairs(state.chapters) do
             if ch.time > 0 then
-                local cx = t.x + t.w * math.min(1, ch.time / state.duration)
+                local cx = rail_x(math.min(1, ch.time / state.duration))
                 local a = (state.hover == "track") and OPAQUE or 0x66
                 out[#out + 1] = fill(CHAP, a, rect_path(cx, Y(M, t.y + t.h + 3 * M.s), math.max(1, M.s), t.h + 6 * M.s))
             end
         end
     end
     local knob_r = (state.hover == "track" or state.held == "track") and M.knob / 2 + 2 * M.s or M.knob / 2
-    out[#out + 1] = fill(WHITE, OPAQUE, circle_path(t.x + t.w * p, Y(M, t.y + t.h / 2), knob_r))
+    out[#out + 1] = fill(WHITE, OPAQUE, circle_path(rail_x(p), Y(M, t.y + t.h / 2), knob_r))
 
     -- Elapsed left-aligned in its box, remaining right-aligned: the jitter
     -- stays in the empty space (spec section 10).
@@ -3228,6 +3238,11 @@ local function seek_to_mouse(px, M)
         return
     end
     local p = (px - t.x) / t.w
+    -- The rail runs the other way in Arabic, so the pointer does too: a click
+    -- near the right edge is the start of the file, not the end.
+    if state.rtl then
+        p = 1 - p
+    end
     if p < 0 then p = 0 end
     if p > 1 then p = 1 end
     mp.commandv("seek", string.format("%.4f", p * 100), "absolute-percent")
