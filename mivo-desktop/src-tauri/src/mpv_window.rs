@@ -75,6 +75,7 @@ const MPV_FORMAT_INT64: c_int = 4;
 const MPV_FORMAT_DOUBLE: c_int = 5;
 const MPV_FORMAT_FLAG: c_int = 3;
 const MPV_EVENT_SHUTDOWN: c_int = 1;
+const MPV_EVENT_LOG_MESSAGE: c_int = 2;
 const MPV_EVENT_END_FILE: c_int = 7;
 const MPV_EVENT_CLIENT_MESSAGE: c_int = 16;
 const MPV_EVENT_PROPERTY_CHANGE: c_int = 22;
@@ -99,6 +100,14 @@ struct MpvState {
     h: i64,
     out_w: i64,
     out_h: i64,
+}
+
+#[repr(C)]
+struct MpvEventLogMessage {
+    prefix: *const c_char,
+    level: *const c_char,
+    text: *const c_char,
+    log_level: c_int,
 }
 
 #[repr(C)]
@@ -139,6 +148,11 @@ pub struct NativeOptions {
     /// a 4K display is being scaled whatever this says; this chooses which
     /// scaler does it instead of leaving it to a default.
     pub upscale: String,
+    /// A detail-reconstruction shader stage: "off", "anime" or "gentle".
+    /// These are vendored Anime4K hooks (MIT); they rebuild edges that
+    /// compression destroyed, which is not the same thing as inventing
+    /// resolution, and the preset is named by what it does.
+    pub shader: String,
 }
 
 impl Default for NativeOptions {
@@ -155,6 +169,7 @@ impl Default for NativeOptions {
             hwdec: "auto".to_string(),
             normalize: false,
             upscale: "balanced".to_string(),
+            shader: "off".to_string(),
         }
     }
 }
@@ -180,6 +195,7 @@ struct Api {
     set_property: unsafe extern "C" fn(Handle, *const c_char, c_int, *mut c_void) -> c_int,
     command: unsafe extern "C" fn(Handle, *const *const c_char) -> c_int,
     observe_property: unsafe extern "C" fn(Handle, u64, *const c_char, c_int) -> c_int,
+    request_log_messages: unsafe extern "C" fn(Handle, *const c_char) -> c_int,
     wait_event: unsafe extern "C" fn(Handle, f64) -> *mut MpvEvent,
     terminate_destroy: unsafe extern "C" fn(Handle),
 }
@@ -255,6 +271,71 @@ fn dll_candidates() -> Vec<String> {
 /// Lua script and draws it over the picture through its own OSD overlay:
 /// no second window, no compositing, no new dependency, and the same
 /// script on every machine.
+/// Where the vendored shader hooks live once the installer has run.
+fn shader_dir() -> Option<std::path::PathBuf> {
+    if let Some(dir) = RESOURCE_DIR.get() {
+        let direct = std::path::PathBuf::from(dir).join("shaders");
+        if direct.is_dir() {
+            return Some(direct);
+        }
+    }
+    if let Ok(exe) = std::env::current_exe() {
+        if let Some(dir) = exe.parent() {
+            let beside = dir.join("shaders");
+            if beside.is_dir() {
+                return Some(beside);
+            }
+        }
+    }
+    None
+}
+
+/// The files a preset needs, or None when any of them is missing. A preset
+/// that cannot load is never half-applied.
+fn shader_files(preset: &str) -> Option<Vec<String>> {
+    let names: &[&str] = match preset {
+        "anime" => &["Anime4K_Clamp_Highlights.glsl", "Anime4K_Restore_CNN_M.glsl"],
+        "gentle" => &["Anime4K_Clamp_Highlights.glsl", "Anime4K_Restore_CNN_Soft_M.glsl"],
+        _ => return None,
+    };
+    let dir = shader_dir()?;
+    let mut out = Vec::new();
+    for name in names {
+        let path = dir.join(name);
+        if !path.is_file() {
+            return None;
+        }
+        out.push(path.to_string_lossy().into_owned());
+    }
+    Some(out)
+}
+
+/// Which presets this install can actually run, for the Settings row: a
+/// preset with no files is offered as unavailable rather than silently doing
+/// nothing when it is picked.
+#[derive(Clone, serde::Serialize)]
+pub struct ShaderPresets {
+    pub dir: String,
+    pub anime: bool,
+    pub gentle: bool,
+}
+
+#[cfg(target_os = "windows")]
+#[tauri::command]
+pub fn mpv_shader_presets() -> ShaderPresets {
+    ShaderPresets {
+        dir: shader_dir().map(|d| d.to_string_lossy().into_owned()).unwrap_or_default(),
+        anime: shader_files("anime").is_some(),
+        gentle: shader_files("gentle").is_some(),
+    }
+}
+
+#[cfg(not(target_os = "windows"))]
+#[tauri::command]
+pub fn mpv_shader_presets() -> ShaderPresets {
+    ShaderPresets { dir: String::new(), anime: false, gentle: false }
+}
+
 #[cfg(target_os = "windows")]
 const MIVO_BAR_LUA: &str = include_str!("mivo_bar.lua");
 
@@ -345,6 +426,7 @@ unsafe fn load_api() -> Result<(Handle, Api), String> {
         set_property: transmute(get("mpv_set_property")?),
         command: transmute(get("mpv_command")?),
         observe_property: transmute(get("mpv_observe_property")?),
+        request_log_messages: transmute(get("mpv_request_log_messages")?),
         wait_event: transmute(get("mpv_wait_event")?),
         terminate_destroy: transmute(get("mpv_terminate_destroy")?),
     };
@@ -501,6 +583,15 @@ pub fn mpv_play(
         // The window is the render target; dithering at the panel's depth is
         // what keeps a scaled gradient from banding.
         opt("dither-depth", "auto");
+        // A detail-reconstruction stage, off unless asked for. The files are
+        // vendored in the bundle, so this is a local path and never a
+        // download; if a file is not there the stage is not set at all and
+        // the app is told, rather than drawing the row as if it were on.
+        if let Some(files) = shader_files(&nopt.shader) {
+            opt("glsl-shaders", &files.join(","));
+        } else if nopt.shader != "off" {
+            eprintln!("mivo-bar: shader preset {} has no files in the bundle", nopt.shader);
+        }
         // Proof-only, and it cannot exist in a shipped build: the whole block
         // is compiled only with the `devtools-port` feature, which the
         // installer build does not enable (see the Windows workflow: the
@@ -536,6 +627,10 @@ pub fn mpv_play(
             opt("http-header-fields", &joined);
         }
         drop(opt);
+        // Warnings only, and only to us: a shader that fails to compile says
+        // so here, and the app turns that into one line instead of leaving a
+        // preset looking active while it draws nothing.
+        let _ = (api.request_log_messages)(handle, cs("warn").as_ptr());
         let init_rc = (api.initialize)(handle);
         if init_rc < 0 {
             (api.terminate_destroy)(handle);
@@ -625,6 +720,22 @@ pub fn mpv_play(
                 }
                 if (*ev).event_id == MPV_EVENT_SHUTDOWN {
                     break;
+                }
+                if (*ev).event_id == MPV_EVENT_LOG_MESSAGE && !(*ev).data.is_null() {
+                    let msg = &*((*ev).data as *const MpvEventLogMessage);
+                    if !msg.text.is_null() {
+                        let text = std::ffi::CStr::from_ptr(msg.text)
+                            .to_string_lossy().into_owned();
+                        let lower = text.to_ascii_lowercase();
+                        let shader_problem = lower.contains("shader")
+                            && (lower.contains("error") || lower.contains("fail")
+                                || lower.contains("compile") || lower.contains("invalid"));
+                        if shader_problem {
+                            use tauri::Emitter;
+                            let line = text.chars().take(240).collect::<String>();
+                            let _ = events_to.emit("mivo://mpv-shader-failed", line);
+                        }
+                    }
                 }
                 if (*ev).event_id == MPV_EVENT_PROPERTY_CHANGE && !(*ev).data.is_null() {
                     let prop = &*((*ev).data as *const MpvEventProperty);

@@ -25,7 +25,8 @@
     "resources": {
       "resources/libmpv-2.dll": "libmpv-2.dll",
       "resources/vulkan-1.dll": "vulkan-1.dll",
-      "resources/VulkanRT-License.txt": "VulkanRT-License.txt"
+      "resources/VulkanRT-License.txt": "VulkanRT-License.txt",
+      "resources/shaders/": "shaders/"
     },
     "windows": {
       "nsis": {

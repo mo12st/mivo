@@ -76,6 +76,7 @@ test("the installer carries the DLL where the loader looks for it", () => {
     "resources/libmpv-2.dll": "libmpv-2.dll",
     "resources/vulkan-1.dll": "vulkan-1.dll",
     "resources/VulkanRT-License.txt": "VulkanRT-License.txt",
+    "resources/shaders/": "shaders/",
   });
   // libmpv-2.dll imports vulkan-1.dll directly, and a clean Windows has no
   // Vulkan loader: that missing import is why Windows refused the DLL on his

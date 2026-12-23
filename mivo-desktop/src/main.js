@@ -990,7 +990,7 @@ const SETTINGS_DEFAULTS = { version: 1, lang: "en", startup: "home", collapsed: 
   autoplayNext: true, skipIntro: true, playbackRate: 1, audio8d: false,
   audio8dIntensity: 70, showServerDubs: false, defaultVolume: 100, rememberVolume: true,
   fullscreenOnPlay: true, nativeEngine: true, nativeControls: true, nativeMigrated: false,
-  nativeHwdec: "auto", nativeNormalize: false, upscaleQuality: "balanced",
+  nativeHwdec: "auto", nativeNormalize: false, upscaleQuality: "balanced", shaderPreset: "off",
   seekStep: 10, volumeStep: 10, controlsHideSec: 3,
   doubleClickSeek: true, subStyle: { size: 100, color: "#F2EEEE", bg: 72, line: -4, delay: 0 },
   smartDownloads: false, deleteWatched: false, downloadQuality: "auto", gamepad: true,
@@ -9905,7 +9905,7 @@ const SECTION_KEYS = {
   playback: ["episodeOpenMode",
     "quality", "audio8d", "audio8dIntensity", "showServerDubs"],
   player: ["fullscreenOnPlay", "nativeEngine", "nativeControls", "nativeHwdec", "nativeNormalize",
-    "upscaleQuality",
+    "upscaleQuality", "shaderPreset",
     "seekStep", "volumeStep", "controlsHideSec", "doubleClickSeek", "subStyle",
     "dubLang", "subLang", "autoplayNext", "skipIntro", "playbackRate",
     "defaultVolume", "rememberVolume", "resumeEnabled"],
@@ -10478,10 +10478,14 @@ async function vSettings() {
       const path = await invoke("mpv_dll_path");
       nativeDllStatus = path ? { state: "found", path } : { state: "missing" };
     } catch { nativeDllStatus = { state: "unknown" }; }
+    // A preset with no files in the bundle is offered as unavailable rather
+    // than silently doing nothing when it is picked.
+    try { nativeShaderStatus = await invoke("mpv_shader_presets"); }
+    catch { nativeShaderStatus = null; }
   }
   const searching = !!setQ.trim();
   const shown = searching ? SET_SECTIONS.map(([k]) => k) : [setSec];
-  const body = shown.map((sec) => settingsSection(sec, version, platform, nativeDllStatus))
+  const body = shown.map((sec) => settingsSection(sec, version, platform, nativeDllStatus, nativeShaderStatus))
     .filter(Boolean).join("");
   return `<div class="vin"><div class="ph"><div><h1>${t("settings")}</h1></div>
       <div class="sbar set-search">${ic("search")}
@@ -10493,7 +10497,7 @@ async function vSettings() {
     <input type="file" id="set-import-file" accept="application/json,.json" hidden></div></div></div>`;
 }
 
-function settingsSection(sec, version, platform, nativeDllStatus = null) {
+function settingsSection(sec, version, platform, nativeDllStatus = null, shaders = null) {
   const meta = SET_SECTIONS.find(([k]) => k === sec);
   let groups = "";
   if (sec === "general") {
@@ -10627,6 +10631,11 @@ function settingsSection(sec, version, platform, nativeDllStatus = null) {
       nativeOn ? sRow(t("upscaleQuality"), t("upscaleQualityBody"), sSelect("upscaleQuality",
         [["fast", t("upscaleFast")], ["balanced", t("upscaleBalanced")], ["best", t("upscaleBest")]]),
         "upscaling scaler 4k sharpening native player only") : "",
+      nativeOn ? sRow(t("shaderStage"), `${t("shaderStageBody")}${
+        shaders && (shaders.anime === false || shaders.gentle === false)
+          ? `<br>${t("shaderUnavailable")}` : ""}`, sSelect("shaderPreset",
+        [["off", t("shaderOff")], ["anime", t("shaderAnime")], ["gentle", t("shaderGentle")]]),
+        "shader detail reconstruction anime live action native player only") : "",
     ]) + sGroup([
       sRow(t("playbackSpeed"), t("playbackSpeedBody"), sSelect("playbackRate",
         [0.5, 0.75, 1, 1.25, 1.5, 2].map((r) => [r, `${r}×`]), "num")),
@@ -17171,8 +17180,20 @@ function nativeQualityList() {
 // What the native path needs from Settings, in the shape mpv_window.rs
 // reads. Without this every row here would be an HTML5-only row that says
 // nothing about it, which is the one thing these rows must not be.
+// The preset the app will actually ask for. A preset whose files are not in
+// the bundle is never sent as if it were running: it goes out as "off" and
+// the trace says "missing".
+let nativeShaderStatus = null;
+function nativeShaderChoice() {
+  const preset = settings.shaderPreset || "off";
+  if (preset === "off") return "off";
+  if (nativeShaderStatus && nativeShaderStatus[preset] === false) return "missing";
+  return preset;
+}
+
 function nativePlayOptions(opts) {
   const st = subStyle();
+  const shader = nativeShaderChoice();
   // The 4K row asks for the best scaler for that play; every other play uses
   // the profile in Settings.
   const upscale = opts?.upscale === "best" ? "best"
@@ -17190,6 +17211,7 @@ function nativePlayOptions(opts) {
     hwdec: settings.nativeHwdec === "off" ? "off" : "auto",
     normalize: !!settings.nativeNormalize,
     upscale,
+    shader: shader === "missing" ? "off" : shader,
   };
 }
 
@@ -17269,6 +17291,7 @@ function nativeOnState(state) {
       logEvent(`diag-native-scale source=${state.w}x${state.h}`
         + ` output=${state.outW}x${state.outH}`
         + ` upscale=${nativePlayOptions().upscale}`
+        + ` shader=${nativeShaderChoice()}`
         + ` upscaled=${state.outW > state.w || state.outH > state.h}`);
     }
   }
@@ -17277,6 +17300,14 @@ function nativeOnState(state) {
 try {
   const ev = window.__TAURI__?.event;
   if (ev?.listen) ev.listen("mivo://mpv-state", (e) => nativeOnState(e.payload));
+  // mpv reports a shader that will not compile as a warning. A preset that is
+  // on but drawing nothing is worse than one that is off, so the app says it
+  // once, in one line, and the trace carries shader=failed.
+  if (ev?.listen) ev.listen("mivo://mpv-shader-failed", (e) => {
+    const why = String(e?.payload || "").slice(0, 200);
+    logEvent(`diag-native-scale shader=failed ${why}`);
+    try { toast(t("shaderFailed"), "alert"); } catch { /* boot */ }
+  });
 } catch { /* no bridge, no state */ }
 // A fullscreen toggle moves the player rectangle between two state events,
 // so the picture would lag a second behind it. Move it on the event itself.

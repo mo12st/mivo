@@ -82,8 +82,9 @@ test("a native-only row is drawn only where it can act, and says so", () => {
   assert.match(playerSection, /nativeOn \? sRow\(t\("nativeNormalize"\)/);
   // hardware decoding, volume levelling and upscaling are the three that
   // cannot act on the HTML5 path, and each says so in both languages.
-  assert.equal((i18n.match(/Native player only\./g) || []).length, 3);
-  assert.equal((i18n.match(/المشغل الأصلي بس\./g) || []).length, 3);
+  assert.equal((i18n.match(/Native player only\./g) || []).length, 4);
+  assert.equal((i18n.match(/المشغل الأصلي بس\./g) || []).length, 4);
+  assert.match(playerSection, /nativeOn \? sRow\(t\("shaderStage"\)/);
   assert.match(playerSection, /nativeOn \? sRow\(t\("upscaleQuality"\)/);
 });
 

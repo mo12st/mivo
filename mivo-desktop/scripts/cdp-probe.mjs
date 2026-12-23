@@ -889,7 +889,7 @@ async function settingsGate(send, outDir) {
   // Every row he was told the section covers, plus the ones that were already
   // there and must not have been lost in the rebuild.
   const want = ["nativeEngine", "nativeControls", "nativeHwdec", "nativeNormalize",
-    "upscaleQuality",
+    "upscaleQuality", "shaderPreset",
     "playbackRate", "autoplayNext", "resumeEnabled", "skipIntro", "fullscreenOnPlay",
     "controlsHideSec", "seekStep", "volumeStep", "doubleClickSeek", "defaultVolume",
     "rememberVolume", "dubLang", "subLang", "size", "bg", "line", "delay"];
