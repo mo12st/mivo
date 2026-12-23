@@ -2253,7 +2253,12 @@ h1.title-fx{background:linear-gradient(180deg,var(--text) 52%,color-mix(in srgb,
 .spot-hero{height:clamp(520px,72vh,660px);margin:-84px 0 10px;border:1px solid var(--line);border-radius:6px;background:var(--bg2);box-shadow:none}
 .spot-hero .slide .spot-img{position:absolute;top:0;bottom:64px;inset-inline-start:43%;inset-inline-end:0;width:auto;height:auto;border-inline-start:1px solid var(--line)}
 .spot-hero .shade{inset-inline-start:43%;bottom:64px;background:linear-gradient(90deg,var(--bg2),transparent 16%)}
-[dir=rtl] .spot-hero .shade{background:linear-gradient(270deg,var(--bg2),transparent 16%)}
+/* engine/ui: the RTL mirror is for the horizontal scrim only. It used to
+   be unscoped, so its specificity (0,3,0) beat the stacked-hero rule at
+   max-width:900px (0,2,0) and Arabic kept a right-edge gradient where the
+   layout wants a floor: the stacked title and overview sat on bright
+   artwork. Scoped to the widths that actually use the horizontal scrim. */
+@media(min-width:901px){[dir=rtl] .spot-hero .shade{background:linear-gradient(270deg,var(--bg2),transparent 16%)}}
 .spot-hero .sc{width:43%;padding:104px 40px 108px;justify-content:center}
 .spot-hero .sc h1{font-size:clamp(36px,3.6vw,56px)}
 .spot-hero .tag{background:none;border:1px solid var(--red);color:var(--text);box-shadow:none;border-radius:3px;letter-spacing:.14em}
