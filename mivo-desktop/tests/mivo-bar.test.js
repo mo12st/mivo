@@ -167,7 +167,9 @@ test("the panels carry the panels-spec numbers, and every row acts", () => {
   assert.match(bar, /local PANEL_LABEL = "&H80EEEEF2"/);
   assert.match(bar, /local PANEL_DIM = "&H70EEEEF2"/);
   assert.match(bar, /local PANEL_VALUE = "&H66EEEEF2"/);
-  assert.match(bar, /local PANEL_BG = "&H0A141414"/);
+  // Opaque: at .96 the frame behind put a seam down the stats panel (see the
+  // comment at the constant), and a panel floats above the scrim.
+  assert.match(bar, /local PANEL_BG = "&H00141414"/);
   assert.match(bar, /local PANEL_BD = "&HDEFFFFFF"/);
   // Chrome in the sheet's event order: six shadows, fill, 1 px border.
   assert.match(bar, /local sh = \{ \{ 2, 0xE6 \}, \{ 4, 0xEE \}, \{ 6, 0xF2 \}, \{ 8, 0xF5 \}, \{ 10, 0xF7 \}, \{ 12, 0xFA \} \}/);
@@ -263,17 +265,22 @@ test("the four above-text things are images, and every asset is whole", () => {
 });
 
 test("stats and sleep read mpv and need nothing from the app", () => {
-  // Stats: three sections of four 24 px rows, values right aligned and
+  // Stats: three sections of 24 px rows, values right aligned and
   // LTR-isolated so a mixed run cannot scramble, red only where a number is
-  // a fault.
+  // a fault. The section counts its own rows, so VIDEO can carry the output
+  // size as a fifth row without overflowing.
   assert.match(bar, /stats = 420,/);
   assert.match(bar, /section\("VIDEO"/);
   assert.match(bar, /section\("AUDIO"/);
   assert.match(bar, /section\("PLAYBACK"/);
-  assert.match(bar, /kind = "section", h = 24 \+ 4 \* 24/);
+  assert.match(bar, /kind = "section", h = 24 \+ #rows_ \* 24/);
   assert.match(bar, /r\.warn and RED or PANEL_VALUE/);
   assert.match(bar, /mp\.observe_property\("frame-drop-count"/);
   assert.match(bar, /mp\.observe_property\("hwdec-current"/);
+  // "no" is not an answer: the row says software or hardware, or unknown.
+  assert.match(bar, /elseif name == "no" then\n        stat_set\("decoder", "software"\)/);
+  assert.match(bar, /stat_set\("decoder", "hardware"\)/);
+  assert.match(bar, /stat_set\("decoder", "unknown"\)/);
   // Sleep: six rows, a bar-owned timer, and the footer that counts down.
   assert.match(bar, /\{ "45 minutes", 45 \}, \{ "1 hour", 60 \}, \{ "End of episode", -1 \}/);
   assert.match(bar, /kind = "footer", h = PANEL\.row, label = "STOPS IN"/);
@@ -310,8 +317,20 @@ test("the up-next card draws what the app sends and owns the countdown", () => {
   assert.match(bar, /state\.panel = "upnext"/);
   // The card: a full-bleed plate, then eyebrow, title, meta, the red button
   // and the countdown, with the progress line at the foot.
-  assert.match(bar, /kind = "thumb", h = 191/);
-  assert.match(bar, /kind = "cardbody", h = 120,/);
+  // The plate and the body are the card's own sizes, and the card has its own
+  // numbers at tier C (spec 12): 153 tall, not 191, and 272 wide, not 340.
+  assert.match(bar, /kind = "thumb", h = \(CH and CH\.thumb_h\) or 191/);
+  assert.match(bar, /kind = "cardbody", h = \(CH and CH\.body_h\) or 120,/);
+  // No header row, but a close: the X moves into the still rather than leaving
+  // the card undismissable.
+  assert.match(bar, /PANEL\.tier_c_card = \{\n    w = 272, radius = 14, header = 0, close = 24,\n    pad_top = 0, pad_v = 0, pad_side = 12, thumb_h = 153, body_h = 112,/);
+  // Both tiers: a card has no header row at all (spec 3 gives 331 = 191 + 140,
+  // which is 36 less than a card carrying one), and tier C has its own numbers.
+  assert.match(bar, /if panel == "upnext" or panel == "preview" then\n        if tier == "C" then\n            return PANEL\.tier_c_card\n        end\n        return PANEL\.card_a/);
+  assert.match(bar, /PANEL\.card_a = \{\n    w = 340, radius = 16, header = 0, close = 24,\n    pad_top = 0, pad_v = 10, pad_side = 10, thumb_h = 191, body_h = 120,/);
+  // The chrome is read before the height uses it, or a card inherits the
+  // sheet's padding and its header and comes out 56 px too tall.
+  assert.match(bar, /local CH = PANEL\.chrome_for\(M\.tier, state\.panel\)\n    -- Panels are fixed pixels/);
   assert.match(bar, /local btn_w = it\.button and \(text_width\(it\.button, 11\.5 \* s\)/);
   assert.match(bar, /go_episode\("next"\)\n            state\.panel = nil/);
   assert.match(bar, /local py = P\.y \+ P\.h - 2 \* s/);
@@ -418,12 +437,31 @@ test("a button with no episode behind it is not a control", () => {
   assert.match(bar, /if M\.next_box and state\.playlist_count > state\.playlist_pos \+ 1 and inside\(M\.next_box\) then return "next", M end/);
 });
 
+test("the stats panel says what the output size is, and whether it is upscaled", () => {
+  // mpv draws into a surface of its own; that surface is what reaches the
+  // screen, so the readout carries it beside the source resolution.
+  assert.match(bar, /mp\.observe_property\("osd-width", "number"/);
+  assert.match(bar, /mp\.observe_property\("osd-height", "number"/);
+  assert.match(bar, /\{ "Output", v\("output"\) \}/);
+  // The multiplier is the point: a bigger output has to be visible without
+  // the viewer doing the division.
+  assert.match(bar, /ratio = math\.min\(ow \/ w, oh \/ h\)/);
+  assert.match(bar, /if ratio >= 1\.01 then/);
+  assert.match(bar, /%\.1f\\195\\151/);
+  // One row, and a section that counts its own rows so the fifth cannot
+  // overflow the block it is drawn in.
+  assert.match(bar, /h = 24 \+ #rows_ \* 24/);
+  assert.ok(!/scaler|scaling essay|upscaler/i.test(bar), "the panel stays a readout");
+});
+
 test("the hover preview is the up-next card, not a second card", () => {
   assert.match(bar, /local function preview_items\(\)/);
   assert.match(bar, /upnext = 340, preview = 340/);
   assert.match(bar, /if p == "preview" then return preview_items\(\) end/);
-  // No close button on a card the mouse is holding open.
-  assert.match(bar, /if state\.panel ~= "preview" then/);
+  // No close button on a card the mouse is holding open. A card with no header
+  // row still gets its X, in the still's top corner.
+  assert.match(bar, /if state\.panel ~= "preview" and close_sz > 0 then/);
+  assert.match(bar, /or \(P\.y \+ PANEL\.close_inset \* s\)/);
 });
 
 test("the pair mirrors in Arabic and the copy is isolated", () => {

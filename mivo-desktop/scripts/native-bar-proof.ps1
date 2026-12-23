@@ -11,7 +11,11 @@ param(
   [Parameter(Mandatory = $true)][string]$ExePath,
   [Parameter(Mandatory = $true)][string]$MediaUrl,
   [string]$OutDir = "mivo-desktop/ci-shots/native-bar",
-  [int]$TimeoutSeconds = 240
+  [int]$TimeoutSeconds = 240,
+  # Tier C is a window width, not a mode the app can switch mid-run: the tier
+  # is picked at launch from the window size, so proving it means a second run
+  # at a narrow window rather than another frame from the wide one.
+  [switch]$TierC
 )
 
 $ErrorActionPreference = "Stop"
@@ -57,7 +61,10 @@ $env:MIVO_BAR_PROOF_DELAY = "8"
 # The last two are the text-fitting pass: a label long enough to truncate, the
 # panel's reserved meta cell, a ranged slider and a chip group past two lines,
 # each in both directions. That panel exists only for this proof.
-$env:MIVO_BAR_PROOF_PANELS = "subs,audio,quality,more,upnext,typing,typing-ar,typing2,typing3"
+# `stats` is in the list for one row: the output size comes from mpv's own
+# osd-width and osd-height, so the frame is the only place that can show the
+# readout really carries it.
+$env:MIVO_BAR_PROOF_PANELS = "subs,audio,quality,more,upnext,stats,typing,typing-ar,typing2,typing3"
 # The quality list belongs to the app; the proof feeds the design's own
 # reference rows so the panel can be judged before the app is wired.
 $env:MIVO_BAR_PROOF_QUALITIES = '{"current":"1080p","items":[{"id":"auto","label":"Auto","meta":"recommended"},{"id":"2160p","label":"2160p HDR","meta":"18.4 GB"},{"id":"1080p","label":"1080p","meta":"6.2 GB"},{"id":"720p","label":"720p","meta":"2.1 GB"}]}'
@@ -81,6 +88,9 @@ $env:MIVO_BAR_PROOF_HOVER = "next"
 # Arabic frames for the same card and the same pill: a composite is the only
 # place that can show whether the overlay shapes Arabic.
 $env:MIVO_BAR_PROOF_ARABIC = "1"
+# The Load from file row, from the app's side of the wire: the proof sends the
+# message the app sends when a picked file comes back, so the list has to grow.
+$env:MIVO_BAR_PROOF_SUBFILE = $MediaUrl -replace "\.mkv$", ".srt" -replace "odyssey-pilot", "picked"
 # The error card is a state, not a panel: the proof puts it up for one frame.
 $env:MIVO_BAR_PROOF_ERROR = "1"
 # The picture proof needs a picture, not sound. This only reaches the app
@@ -88,6 +98,32 @@ $env:MIVO_BAR_PROOF_ERROR = "1"
 $env:MIVO_PROOF_NULL_AUDIO = "1"
 $env:MIVO_MPV_LOG = "1"
 $env:MIVO_TEST_MEDIA_URL = $MediaUrl
+
+if ($TierC) {
+  # 900 is under the 960 tier boundary, so this run draws the narrow cluster
+  # and the 78px bar. Only the frames that are about tiers are kept: the
+  # caption, Arabic, error and buffering frames already have their proof at
+  # tier A and re-shooting them here would only add time.
+  $env:MIVO_WINDOW_SIZE = "900x600"
+  $env:MIVO_BAR_PROOF_PANELS = "more,upnext"
+  $env:MIVO_BAR_PROOF_TIER = "C"
+  foreach ($drop in @("MIVO_BAR_PROOF_CAPTION", "MIVO_BAR_PROOF_ARABIC",
+                      "MIVO_BAR_PROOF_ERROR", "MIVO_BAR_PROOF_BUFFERING")) {
+    Remove-Item "Env:$drop" -ErrorAction SilentlyContinue
+  }
+  # The app restores its last window geometry from %APPDATA%\Mivo\window.json,
+  # and the tier A pass earlier in this job wrote 1600x900 there. Without this
+  # the restore beats MIVO_WINDOW_SIZE and a run that asked for tier C draws
+  # tier A, which is exactly what the tier check caught on the first attempt.
+  $geom = Join-Path $env:APPDATA "Mivo/window.json"
+  if (Test-Path $geom) {
+    Remove-Item $geom -Force
+    Log "tier C: removed the last pass's geometry at $geom"
+  } else {
+    Log "tier C: no saved geometry at $geom"
+  }
+  Log "tier C pass: window $env:MIVO_WINDOW_SIZE panels $env:MIVO_BAR_PROOF_PANELS"
+}
 
 $stdout = Join-Path $outFull "app.stdout.log"
 $stderr = Join-Path $outFull "app.stderr.log"

@@ -517,10 +517,33 @@ jobs:
           if ($code -ne 0) { Write-Host "NATIVE BAR PROOF FAILED ($code)"; exit $code }
           Write-Host "NATIVE BAR PROOF PASSED"
 
+      - name: Mivo bar at tier C (screenshot proof)
+        shell: pwsh
+        run: |
+          $exe = Get-ChildItem "probe-exe/*.exe" | Select-Object -First 1
+          if (-not $exe) { Write-Error "no exe artifact"; exit 1 }
+          $server = Start-Process node -ArgumentList "mivo-desktop/scripts/serve-media.mjs","8731","mivo-desktop/tests/media" `
+            -PassThru -WindowStyle Hidden
+          Start-Sleep -Seconds 3
+          try {
+            & mivo-desktop/scripts/native-bar-proof.ps1 `
+              -ExePath $exe.FullName `
+              -MediaUrl "http://127.0.0.1:8731/odyssey-pilot.mkv" `
+              -OutDir "mivo-desktop/ci-shots/native-bar-c" `
+              -TierC
+            $code = $LASTEXITCODE
+          } finally {
+            if (-not $server.HasExited) { $server.Kill() }
+          }
+          if ($code -ne 0) { Write-Host "TIER C PROOF FAILED ($code)"; exit $code }
+          Write-Host "TIER C PROOF PASSED"
+
       - name: Upload native bar proof
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: mivo-native-bar-proof
-          path: mivo-desktop/ci-shots/native-bar/**
+          path: |
+            mivo-desktop/ci-shots/native-bar/**
+            mivo-desktop/ci-shots/native-bar-c/**
           if-no-files-found: warn

@@ -475,6 +475,12 @@ input[type=range]{accent-color:var(--red);width:180px}
 .pl-fail{position:absolute;inset:0;z-index:7;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:18px;text-align:center;padding:24px;background:rgba(8,8,10,.55)}
 .pl-fail p{margin:0;font-size:16px;font-weight:600;color:#f2eeee}
 .pl-fail-acts{display:flex;gap:10px;flex-wrap:wrap;justify-content:center}
+/* The card focuses its primary button when it appears, so the ring has to read
+   on a focus nobody typed - and on the red fill, where the app's red ring is
+   red on red. White on a dark halo: visible against the button and against the
+   card behind it, whichever of the two the ring lands on. */
+.pl-fail-acts .btn.p:focus{outline:2px solid #fff;outline-offset:2px;box-shadow:0 0 0 5px rgba(8,8,10,.9)}
+.pl-fail-acts .btn.p:focus-visible{outline:2px solid #fff;outline-offset:2px;box-shadow:0 0 0 5px rgba(8,8,10,.9)}
 .pl-srcbtn{position:absolute;inset-inline-start:16px;bottom:28px;display:inline-flex;align-items:center;gap:8px;padding:8px 14px;border-radius:999px;background:rgba(20,20,24,.72);border:1px solid rgba(255,255,255,.12);color:#eee;font-size:13px;cursor:pointer}
 .pl-srcbtn:hover{background:rgba(32,32,38,.92)}
 html[data-theme-kind="light"] .pl-srcbtn{background:rgba(250,248,245,.85);color:#211d18;border-color:rgba(33,29,24,.15)}

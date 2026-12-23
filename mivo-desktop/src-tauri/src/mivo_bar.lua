@@ -981,9 +981,13 @@ local PANEL = {
 -- 10 px insets on each side, and the row that carries what will not fit.
 PANEL.chip_w_total = 272
 PANEL.more_label = "More sizes"
--- Measured fill .96 (alpha 0x0A): a single layer, and it is what stops a
--- bright frame reading through the small labels.
-local PANEL_BG = "&H0A141414"
+-- Opaque (alpha 0x00), not the design's .74 and not the .96 that was here
+-- before it. At .96 a frame with a hard vertical edge put a seam straight down
+-- the stats panel: measured (25,20,25) on the magenta side against (20,25,25)
+-- on the cyan side, 10 units of picture per channel, which reads as a fault in
+-- the panel rather than as the frame behind it. Panels float above the scrim,
+-- so nothing darker can carry the small labels for them (panels spec 11).
+local PANEL_BG = "&H00141414"
 -- The app's filled primary is red2 #B92D40 (the foundation's own value);
 -- #F04452 is a signal, for a live badge or an active marker, not a button.
 local RED2 = "&H00402DB9"
@@ -1019,11 +1023,38 @@ PANEL.tier_c_more = {
     cell_label = 12.5, cell_value = 10.5,
 }
 
--- Which chrome this panel is drawn with: the tier C sheet only where the spec
--- gives tier C numbers, the sheet's own sizes everywhere else.
+-- Player-states spec 12: the up-next card at tier C. 272 wide, radius 14, a
+-- 153 px still that bleeds to the card's edge, and no header row at all: the
+-- design's card carries its eyebrow inside the body, so the 36 px header the
+-- panels have would be a second title over a card that already has one. The
+-- body is 11 top, 12 sides, 15 bottom around an eyebrow, a title, a meta line
+-- and a 30 px row, which is 112.
+PANEL.tier_c_card = {
+    w = 272, radius = 14, header = 0, close = 24,
+    pad_top = 0, pad_v = 0, pad_side = 12, thumb_h = 153, body_h = 112,
+}
+
+-- Spec 3: the same card at tier A is 340 wide with a 191 still and a 140 body,
+-- 331 in all. Its body is 120 with the sheet's 10 px pad above and below it,
+-- and it has no header row either, which is why the design's 331 is 36 less
+-- than a card carrying one.
+PANEL.card_a = {
+    w = 340, radius = 16, header = 0, close = 24,
+    pad_top = 0, pad_v = 10, pad_side = 10, thumb_h = 191, body_h = 120,
+}
+
+-- Which chrome this panel is drawn with: the tier C sheet and the tier C card
+-- only where the spec gives tier C numbers, the sheet's own sizes everywhere
+-- else.
 PANEL.chrome_for = function(tier, panel)
     if tier == "C" and panel == "more" then
         return PANEL.tier_c_more
+    end
+    if panel == "upnext" or panel == "preview" then
+        if tier == "C" then
+            return PANEL.tier_c_card
+        end
+        return PANEL.card_a
     end
     return nil
 end
@@ -1140,6 +1171,12 @@ local function sub_rows()
             state.sid ~= nil and state.sid == tr.id,
             function() mp.set_property("sid", tostring(tr.id)) end)
     end
+    -- The design's last row in this list. The picker itself belongs to the
+    -- app: a file dialog is a window thing and mpv has none, so the press
+    -- asks the app for one and the app answers with a path (see `sub-file`).
+    rows[#rows + 1] = row("Load from file" .. TXT.ell, nil, false, function()
+        PANEL.request_sub_file()
+    end)
     return rows
 end
 
@@ -1290,10 +1327,11 @@ local function stat_rows()
         return tostring(x)
     end
     local function section(label, rows_)
-        return { kind = "section", h = 24 + 4 * 24, label = label, rows = rows_ }
+        return { kind = "section", h = 24 + #rows_ * 24, label = label, rows = rows_ }
     end
     return {
         section("VIDEO", { { "Codec", v("vcodec") }, { "Resolution", v("resolution") },
+            { "Output", v("output") },
             { "Frame rate", v("fps") }, { "Bitrate", v("vbitrate") } }),
         { kind = "divider", h = PANEL.divider },
         section("AUDIO", { { "Codec", v("acodec") }, { "Channels", v("channels") },
@@ -1475,10 +1513,11 @@ end
 -- progress line.
 local function upnext_items()
     local u = state.upnext or {}
+    local CH = PANEL.chrome_for(metrics().tier, "upnext")
     local items = {}
-    items[#items + 1] = { kind = "thumb", h = 191, path = u.thumb,
+    items[#items + 1] = { kind = "thumb", h = (CH and CH.thumb_h) or 191, path = u.thumb,
         path_w = u.thumb_w, path_h = u.thumb_h }
-    items[#items + 1] = { kind = "cardbody", h = 120,
+    items[#items + 1] = { kind = "cardbody", h = (CH and CH.body_h) or 120,
         eyebrow = u.eyebrow, title = u.title,
         meta = state.rtl and isolate(u.meta) or u.meta,
         button = u.button or "Play next", countdown = u.countdown,
@@ -1495,12 +1534,13 @@ end
 local function preview_items()
     local dir = state.hover_ep or "next"
     local e = (state.episodes or {})[dir] or {}
+    local CH = PANEL.chrome_for(metrics().tier, "preview")
     local items = {}
-    items[#items + 1] = { kind = "thumb", h = 191, path = e.thumb,
+    items[#items + 1] = { kind = "thumb", h = (CH and CH.thumb_h) or 191, path = e.thumb,
         path_w = e.thumb_w, path_h = e.thumb_h }
     -- Three lines and no button: the body is exactly as tall as its copy, so
     -- the card does not hang an empty band under the title.
-    items[#items + 1] = { kind = "cardbody", h = 78,
+    items[#items + 1] = { kind = "cardbody", h = (CH and CH.body_h and CH.body_h - 34) or 78,
         eyebrow = e.eyebrow or (state.rtl
             and (dir == "prev" and "\216\167\217\132\216\173\217\132\217\130\216\169\32\216\167\217\132\216\179\216\167\216\168\217\130\216\169" or "\216\167\217\132\216\173\217\132\217\130\216\169\32\216\167\217\132\216\170\216\167\217\132\217\138\216\169")
             or (dir == "prev" and "PREVIOUS EPISODE" or "NEXT EPISODE")),
@@ -1570,12 +1610,16 @@ end
 
 local function panel_metrics(M)
     local items, header = panel_items(M)
+    -- The chrome has to be known before the height uses it: a card's header is
+    -- zero and its padding lives inside its body, so the sheet's 10 px frame
+    -- padding would be 56 px of empty card under the body.
+    local CH = PANEL.chrome_for(M.tier, state.panel)
     -- Panels are fixed pixels at every width (panels spec 7.4): the bar
     -- scales at tier A, the panels never do.
     local s = 1
     local header_h = ((CH and CH.header) or PANEL.header) * s
         + ((state.panel == "more" and not CH) and 8 or 0) * s
-    local h = ((CH and CH.pad) or PANEL.pad) * 2 * s + header_h
+    local h = ((CH and CH.pad_v) or PANEL.pad) * 2 * s + header_h
     -- A chip group's height is its real line count (9.4): two lines at most,
     -- and one line more per line when its More sizes row has been opened.
     for i, it in ipairs(items) do
@@ -1593,7 +1637,6 @@ local function panel_metrics(M)
     for _, it in ipairs(items) do
         h = h + (it.h or PANEL.row) * s
     end
-    local CH = PANEL.chrome_for(M.tier, state.panel)
     local w = ((CH and CH.w) or PANEL_W[state.panel] or 308) * s
     local x
     if state.rtl then
@@ -1606,10 +1649,14 @@ local function panel_metrics(M)
     if top < state.oy then
         top = state.oy
     end
+    -- The card's still bleeds to the card's edge, so its own padding is the
+    -- card's, not the sheet's: a chrome may say 0 at the top and 12 at the
+    -- sides, and the thumb then starts at the card's top corner.
+    local pad = ((CH and CH.pad_side) or PANEL.pad) * s
     return {
         x = x, y = top, w = w, h = h, bottom = bottom, header = header, items = items, s = s,
-        body_x = x + PANEL.pad * s, body_w = w - PANEL.pad * s * 2,
-        cursor = top + PANEL.pad * s,
+        body_x = x + pad, body_w = w - pad * 2,
+        cursor = top + ((CH and CH.pad_top) or PANEL.pad) * s,
     }
 end
 
@@ -1744,7 +1791,10 @@ local function draw_panel(M)
     local title_y = head_y + (header_h - 10 * s * 1.3) / 2
     local header_font = font_for(P.header, F_TEXT_BLACK)
     local header_track = has_arabic(P.header) and "0" or string.format("%.2f", 1.8 * s)
-    if state.rtl then
+    if header_h <= 0 then
+        -- A card with no header row: its eyebrow is in the body and there is
+        -- nothing to close here (the card is dismissed the way the panels are).
+    elseif state.rtl then
         out[#out + 1] = label_right(title_x, title_y, 10 * s, header_font, 800, PANEL_LABEL, OPAQUE,
             header_track, P.header)
     else
@@ -1754,12 +1804,21 @@ local function draw_panel(M)
     -- A preview is not dismissable: there is nothing to close, and a close
     -- button would be a control that only hides a card the mouse is holding
     -- open anyway.
+    -- The close sits in the header when the panel has one, and in the still's
+    -- top corner when it does not: the design's card has no header row, and a
+    -- card the viewer cannot dismiss would be worse than an X on the artwork.
     local close_sz = ((CH and CH.close) or PANEL.close) * s
     local close_x = state.rtl and (P.x + PANEL.close_inset * s)
         or (P.x + P.w - PANEL.close_inset * s - close_sz)
-    local close = { x = close_x, y = head_y + (header_h - PANEL.close * s) / 2,
-        w = PANEL.close * s, h = PANEL.close * s }
-    if state.panel ~= "preview" then
+    local close_y = header_h > 0 and (head_y + (header_h - close_sz) / 2)
+        or (P.y + PANEL.close_inset * s)
+    local close = { x = close_x, y = close_y, w = close_sz, h = close_sz }
+    if state.panel ~= "preview" and close_sz > 0 then
+        if header_h <= 0 then
+            -- Over artwork the X needs its own darkness to read.
+            out[#out + 1] = fill(BLACK, 0x66,
+                rr_path(close.x - 3 * s, close.y - 3 * s, close.w + 6 * s, close.h + 6 * s, 8 * s))
+        end
         if state.hover_panel == "close" then
             out[#out + 1] = fill(PANEL_HOVER, OPAQUE, rr_path(close.x, close.y, close.w, close.h, 8 * s))
         end
@@ -3179,6 +3238,33 @@ local function stat_set(key, value)
 end
 mp.observe_property("video-codec", "string", function(_, v) stat_set("vcodec", v) end)
 mp.observe_property("audio-codec", "string", function(_, v) stat_set("acodec", v) end)
+-- The output size: mpv draws into a surface of its own, so osd-width and
+-- osd-height are the pixels that actually reach the screen. When that surface
+-- is bigger than the source, the row carries the multiplier rather than
+-- leaving the arithmetic to the viewer.
+PANEL.stat_output = function()
+    local ow, oh = state.stat.ow, state.stat.oh
+    if not ow or not oh or ow <= 0 or oh <= 0 then return end
+    local w, h = state.stat.w, state.stat.h
+    local text = string.format("%d \195\151 %d", ow, oh)
+    local ratio = 0
+    if w and h and w > 0 and h > 0 then
+        ratio = math.min(ow / w, oh / h)
+    end
+    if ratio >= 1.01 then
+        text = text .. string.format(" \194\183 %.1f\195\151", ratio)
+    end
+    state.stat.upscale = (ratio >= 1.01) and ratio or nil
+    stat_set("output", text)
+end
+mp.observe_property("osd-width", "number", function(_, v)
+    state.stat.ow = v
+    PANEL.stat_output()
+end)
+mp.observe_property("osd-height", "number", function(_, v)
+    state.stat.oh = v
+    PANEL.stat_output()
+end)
 mp.observe_property("width", "number", function(_, v)
     state.stat.w = v
     if state.stat.w and state.stat.h then
@@ -3206,7 +3292,19 @@ end)
 mp.observe_property("frame-drop-count", "number", function(_, v)
     stat_set("drops", v and tostring(v) or "0")
 end)
-mp.observe_property("hwdec-current", "string", function(_, v) stat_set("decoder", v) end)
+-- mpv answers "no" when nothing is decoding in hardware, which is not an
+-- answer to a viewer: this row says software or hardware, and unknown when mpv
+-- has not decided yet.
+mp.observe_property("hwdec-current", "string", function(_, v)
+    local name = v and tostring(v):lower() or ""
+    if name == "" then
+        stat_set("decoder", "unknown")
+    elseif name == "no" then
+        stat_set("decoder", "software")
+    else
+        stat_set("decoder", "hardware")
+    end
+end)
 mp.observe_property("demuxer-cache-duration", "number", function(_, v)
     stat_set("cache", v and string.format("%.1f s", v) or nil)
 end)
@@ -3267,6 +3365,29 @@ mp.register_script_message("qualities", function(json)
     end
     state.qualities = v.items or {}
     state.quality_cur = v.current
+    request_render()
+end)
+
+-- Load from file: the bar draws the row, the app opens the picker, and the
+-- bytes come back here as a path to add. The ask goes out as a client
+-- message the app already forwards to its webview; the answer comes in as
+-- `script-message-to mivo_bar sub-file <path>`.
+PANEL.request_sub_file = function()
+    mp.commandv("script-message", "mivo-subfile")
+end
+
+mp.register_script_message("sub-file", function(path)
+    if type(path) ~= "string" or path == "" then
+        mp.log("error", "mivo bar: the app sent no subtitle path")
+        return
+    end
+    -- `select` because a viewer who just picked a file expects to see it, not
+    -- to hunt for it in the list it is already looking at.
+    mp.commandv("sub-add", path, "select")
+    -- The sheet stays open: the new track appearing in this list is what
+    -- proves the row worked, and it is already the list in front of them.
+    state.panel = "subs"
+    state.panel_kind = "subs"
     request_render()
 end)
 
@@ -3663,10 +3784,13 @@ local function arm_proof()
     local function shoot_panels(i)
         if i > #panels then
             state.rtl = was_rtl
-            close_panel()
-            local ok, size = take_proof_shot()
-            mp.log("info", string.format("mivo bar proof shot=%s ok=%s bytes=%s",
-                tostring(proof_shot), tostring(ok), tostring(size)))
+            -- On the table, not a local: the chunk is at the local ceiling.
+            PANEL.proof_subfile(function()
+                close_panel()
+                local ok, size = take_proof_shot()
+                mp.log("info", string.format("mivo bar proof shot=%s ok=%s bytes=%s",
+                    tostring(proof_shot), tostring(ok), tostring(size)))
+            end)
             return
         end
         -- A name ending in -ar shoots that panel right to left, so the mirrored
@@ -3689,6 +3813,43 @@ local function arm_proof()
             shoot_panels(i + 1)
         end)
     end
+    -- Load from file, the app's half of it: the proof sends the same message
+    -- the app sends when a file comes back from the picker, then shoots the
+    -- list. The track count before and after is what fails if the handler or
+    -- the add breaks; the frame is what shows the row and the new track.
+    PANEL.proof_subfile = function(next_fn)
+        local url = os.getenv("MIVO_BAR_PROOF_SUBFILE")
+        if not url or url == "" then
+            next_fn()
+            return
+        end
+        state.panel = "subs"
+        state.panel_kind = "subs"
+        show()
+        render()
+        mp.add_timeout(0.4, function()
+            local before = #((state.tracks or {}).sub or {})
+            mp.commandv("script-message-to", "mivo_bar", "sub-file", url)
+            mp.add_timeout(1.4, function()
+                local after = #((state.tracks or {}).sub or {})
+                state.panel = "subs"
+                state.panel_kind = "subs"
+                render()
+                mp.add_timeout(0.4, function()
+                    local path = proof_shot:gsub("%.png$", "") .. "-subfile.png"
+                    local size = shot_to(path)
+                    mp.log("info", string.format(
+                        "mivo bar proof subfile=%s bytes=%s tracks=%d->%d",
+                        tostring(path), tostring(size), before, after))
+                    write_report(proof_shot .. ".subfile", {
+                        before = before, after = after, url = url,
+                    })
+                    next_fn()
+                end)
+            end)
+        end)
+    end
+
     -- The caption inset needs a caption that obeys style margins, and every
     -- event in the fixture's own ASS carries an explicit \pos. The sidecar
     -- beside the media has a Default style and no \pos, so the block moves when

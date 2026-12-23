@@ -9413,6 +9413,9 @@ function wireEpisodeNav(item, ep, onGo, onResolve) {
     nav.next = info; onResolve?.(1, info);
     if (document.body.contains(nextBtn)) paint(nextBtn, info, t("nextEpisode"));
     if (info) prefetchCandidates(info.item, info.episode);
+    // The bar's card is about this episode, so it is told as soon as it is
+    // known, and again when its still has been turned into pixels.
+    if (info) nativeSendUpNext(info);
   }).catch(() => {});
   if (prevBtn) prevBtn.onclick = () => { if (nav.prev) onGo(nav.prev); };
   if (nextBtn) nextBtn.onclick = () => { if (nav.next) onGo(nav.next); };
@@ -16904,16 +16907,19 @@ function paintPlayerFail(item, episode, reasonKey = "failReasonStream", diag = n
   box.className = "pl-fail";
   box.setAttribute("dir", "auto");
   box.setAttribute("role", "alert");
-  // The settings test stream has nowhere to fail over to: it offers the
-  // settings that produced it instead of a retry that cannot work.
-  box.innerHTML = item?.id === "__test__"
-    ? `<span class="pl-fail-ic">${ic("alert")}</span>
-    <p>${esc(t("streamFail"))}</p>
-    <small class="pl-fail-reason">${esc(t("failReasonStream"))}</small>
-    <div class="pl-fail-acts">
-      <button class="btn p" data-a="psettings">${esc(t("settings"))}</button>
-      <button class="btn s" data-a="pclose">${esc(t("back"))}</button>
-    </div>`
+  // Which sentence: the caller names the two causes it knows for certain
+  // (nothing was found, or the search ended), and for a stream failure the
+  // attribution the app already wrote to diag picks a more exact one where it
+  // genuinely distinguishes them. The card may say less than the log, never
+  // more.
+  const card = (typeof window !== "undefined" && window.MivoFailCard) || null;
+  const failKey = reasonKey === "failReasonStream" && card
+    ? card.reasonKeyFor(diag)
+    : reasonKey;
+  box.innerHTML = card
+    ? card.boxHtml({
+        reasonKey: failKey, t, esc, testStream: item?.id === "__test__",
+      })
     : `<span class="pl-fail-ic">${ic("alert")}</span>
     <p>${esc(t("allSourcesFailed"))}</p>
     <small class="pl-fail-reason">${esc(t(reasonKey))}</small>
@@ -17144,6 +17150,51 @@ function nativeTellBar(name, arg) {
   } catch { /* the bar is a nicety; the player never depends on it */ }
 }
 
+// The bar's "Load from file" row asks for a picker; the picker is the
+// webview's own, because mpv has no dialog. The chosen text goes to the app's
+// command, which writes it where mpv can read it, and the bar adds the track
+// with the path that comes back.
+function nativePickSubtitleFile() {
+  try {
+    const invoke = window.__TAURI__?.core?.invoke || window.__TAURI__?.invoke;
+    if (!invoke || !window.MivoSubsPick) return;
+    window.MivoSubsPick.open({ doc, invoke, tellBar: nativeTellBar, log: logEvent });
+  } catch (e) {
+    logEvent(`subs-pick-failed ${String((e && e.message) || e).slice(0, 120)}`);
+  }
+}
+
+// The up-next card: the next episode's copy, then its still as the pixels the
+// bar can blit. No countdown is sent, because nothing advances on its own yet
+// and a number counting down to nothing is a control that does nothing.
+function nativeSendUpNext(info) {
+  try {
+    const e = info?.episode;
+    if (!e) return;
+    const se = `S${e.season} E${e.episode}`;
+    const title = e.name || displayTitle(info.item) || "";
+    const copy = { eyebrow: "UP NEXT", title, meta: se, button: "Play next" };
+    nativeTellBar("upnext", JSON.stringify(copy));
+    const url = e.thumbnail_url || info.item?.backdrop_url || info.item?.poster_url || "";
+    const invoke = window.__TAURI__?.core?.invoke || window.__TAURI__?.invoke;
+    const F = window.MivoFrameExport;
+    if (!url || !invoke || !F) return;
+    F.exportStill({
+      url, invoke, name: "upnext",
+      decode: F.realDecode, draw: F.realDraw,
+    }).then((out) => {
+      if (!out.ok) { logEvent(`upnext-still-skipped ${out.reason}`); return; }
+      nativeTellBar("upnext", JSON.stringify({
+        ...copy, thumb: out.path, thumb_w: out.width, thumb_h: out.height,
+      }));
+    }).catch((err) => {
+      logEvent(`upnext-still-failed ${String((err && err.message) || err).slice(0, 120)}`);
+    });
+  } catch (e) {
+    logEvent(`upnext-send-failed ${String((e && e.message) || e).slice(0, 120)}`);
+  }
+}
+
 function nativeSwitchQuality(id, at) {
   const idx = Number(id);
   const c = nativeSession?.candidates?.[idx];
@@ -17163,6 +17214,8 @@ function nativeOnBarMessage(payload) {
     nativeSwitchQuality(id, at);
   } else if (name === "mivo-next") {
     if (typeof barNextEpisode === "function") barNextEpisode();
+  } else if (name === "mivo-subfile") {
+    nativePickSubtitleFile();
   }
 }
 
