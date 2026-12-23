@@ -12,6 +12,8 @@ mod downloads;
 // The native player, feature-flagged from the renderer and off by
 // default. Windows-only: it embeds libmpv into a child window.
 mod mpv_window;
+#[cfg(all(target_os = "windows", feature = "devtools-port"))]
+mod overlay_proof;
 // NOTE: no `mod settings` (v0.6.9). The Rust settings commands were
 // deregistered entirely: settings_get killed v0.6.5 at 16.7s and
 // settings_set is the prime suspect for v0.6.6 dying in Settings
@@ -9164,6 +9166,13 @@ pub fn run() {
                 log_line("boot", &format!("FATAL: could not build main window: {e}"));
                 e
             })?;
+            #[cfg(all(target_os = "windows", feature = "devtools-port"))]
+            if std::env::var("MIVO_NATIVE_OVERLAY_PROOF").ok().as_deref() == Some("1") {
+                overlay_proof::start(&handle).map_err(|e| {
+                    log_line("overlay-proof", &format!("setup failed: {e}"));
+                    std::io::Error::new(std::io::ErrorKind::Other, e)
+                })?;
+            }
             log_line("boot", "main window on screen; deferring downloads init");
             spawn_render_watchdog(handle.clone());
             spawn_process_ticker();

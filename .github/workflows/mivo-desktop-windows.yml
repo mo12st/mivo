@@ -171,6 +171,24 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
+      - name: Native child and transparent overlay proof (physical capture)
+        shell: pwsh
+        continue-on-error: true
+        run: |
+          $exe = Get-ChildItem "probe-exe/*.exe" | Select-Object -First 1
+          if (-not $exe) { Write-Error "no exe artifact"; exit 1 }
+          New-Item -ItemType Directory -Force -Path "mivo-desktop/ci-shots" | Out-Null
+          & mivo-desktop/scripts/native-overlay-proof.ps1 -ExePath $exe.FullName -OutputPath "mivo-desktop/ci-shots/native-overlay-proof.png"
+          Write-Host "native overlay proof exit=$LASTEXITCODE (diagnostic only; see screenshot and log artifact)"
+      - name: Upload native overlay proof
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: mivo-native-overlay-proof
+          path: |
+            mivo-desktop/ci-shots/native-overlay-proof.png
+            mivo-desktop/ci-shots/native-overlay-proof.log
+          if-no-files-found: warn
       - name: CDP probe (does the lab reach the app)
         shell: pwsh
         run: |
