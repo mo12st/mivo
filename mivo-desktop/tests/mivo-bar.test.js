@@ -314,7 +314,9 @@ test("the up-next card draws what the app sends and owns the countdown", () => {
   // numbers at tier C (spec 12): 153 tall, not 191, and 272 wide, not 340.
   assert.match(bar, /kind = "thumb", h = \(CH and CH\.thumb_h\) or 191/);
   assert.match(bar, /kind = "cardbody", h = \(CH and CH\.body_h\) or 120,/);
-  assert.match(bar, /PANEL\.tier_c_card = \{\n    w = 272, radius = 14, header = 0, close = 0,\n    pad_top = 0, pad_v = 0, pad_side = 12, thumb_h = 153, body_h = 112,/);
+  // No header row, but a close: the X moves into the still rather than leaving
+  // the card undismissable.
+  assert.match(bar, /PANEL\.tier_c_card = \{\n    w = 272, radius = 14, header = 0, close = 24,\n    pad_top = 0, pad_v = 0, pad_side = 12, thumb_h = 153, body_h = 112,/);
   // Both tiers: a card has no header row at all (spec 3 gives 331 = 191 + 140,
   // which is 36 less than a card carrying one), and tier C has its own numbers.
   assert.match(bar, /if panel == "upnext" or panel == "preview" then\n        if tier == "C" then\n            return PANEL\.tier_c_card\n        end\n        return PANEL\.card_a/);

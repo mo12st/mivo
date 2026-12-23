@@ -1026,7 +1026,7 @@ PANEL.tier_c_more = {
 -- body is 11 top, 12 sides, 15 bottom around an eyebrow, a title, a meta line
 -- and a 30 px row, which is 112.
 PANEL.tier_c_card = {
-    w = 272, radius = 14, header = 0, close = 0,
+    w = 272, radius = 14, header = 0, close = 24,
     pad_top = 0, pad_v = 0, pad_side = 12, thumb_h = 153, body_h = 112,
 }
 
