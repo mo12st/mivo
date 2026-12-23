@@ -981,9 +981,13 @@ local PANEL = {
 -- 10 px insets on each side, and the row that carries what will not fit.
 PANEL.chip_w_total = 272
 PANEL.more_label = "More sizes"
--- Measured fill .96 (alpha 0x0A): a single layer, and it is what stops a
--- bright frame reading through the small labels.
-local PANEL_BG = "&H0A141414"
+-- Opaque (alpha 0x00), not the design's .74 and not the .96 that was here
+-- before it. At .96 a frame with a hard vertical edge put a seam straight down
+-- the stats panel: measured (25,20,25) on the magenta side against (20,25,25)
+-- on the cyan side, 10 units of picture per channel, which reads as a fault in
+-- the panel rather than as the frame behind it. Panels float above the scrim,
+-- so nothing darker can carry the small labels for them (panels spec 11).
+local PANEL_BG = "&H00141414"
 -- The app's filled primary is red2 #B92D40 (the foundation's own value);
 -- #F04452 is a signal, for a live badge or an active marker, not a button.
 local RED2 = "&H00402DB9"
@@ -3288,7 +3292,19 @@ end)
 mp.observe_property("frame-drop-count", "number", function(_, v)
     stat_set("drops", v and tostring(v) or "0")
 end)
-mp.observe_property("hwdec-current", "string", function(_, v) stat_set("decoder", v) end)
+-- mpv answers "no" when nothing is decoding in hardware, which is not an
+-- answer to a viewer: this row says software or hardware, and unknown when mpv
+-- has not decided yet.
+mp.observe_property("hwdec-current", "string", function(_, v)
+    local name = v and tostring(v):lower() or ""
+    if name == "" then
+        stat_set("decoder", "unknown")
+    elseif name == "no" then
+        stat_set("decoder", "software")
+    else
+        stat_set("decoder", "hardware")
+    end
+end)
 mp.observe_property("demuxer-cache-duration", "number", function(_, v)
     stat_set("cache", v and string.format("%.1f s", v) or nil)
 end)

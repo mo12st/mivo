@@ -167,7 +167,9 @@ test("the panels carry the panels-spec numbers, and every row acts", () => {
   assert.match(bar, /local PANEL_LABEL = "&H80EEEEF2"/);
   assert.match(bar, /local PANEL_DIM = "&H70EEEEF2"/);
   assert.match(bar, /local PANEL_VALUE = "&H66EEEEF2"/);
-  assert.match(bar, /local PANEL_BG = "&H0A141414"/);
+  // Opaque: at .96 the frame behind put a seam down the stats panel (see the
+  // comment at the constant), and a panel floats above the scrim.
+  assert.match(bar, /local PANEL_BG = "&H00141414"/);
   assert.match(bar, /local PANEL_BD = "&HDEFFFFFF"/);
   // Chrome in the sheet's event order: six shadows, fill, 1 px border.
   assert.match(bar, /local sh = \{ \{ 2, 0xE6 \}, \{ 4, 0xEE \}, \{ 6, 0xF2 \}, \{ 8, 0xF5 \}, \{ 10, 0xF7 \}, \{ 12, 0xFA \} \}/);
@@ -275,6 +277,10 @@ test("stats and sleep read mpv and need nothing from the app", () => {
   assert.match(bar, /r\.warn and RED or PANEL_VALUE/);
   assert.match(bar, /mp\.observe_property\("frame-drop-count"/);
   assert.match(bar, /mp\.observe_property\("hwdec-current"/);
+  // "no" is not an answer: the row says software or hardware, or unknown.
+  assert.match(bar, /elseif name == "no" then\n        stat_set\("decoder", "software"\)/);
+  assert.match(bar, /stat_set\("decoder", "hardware"\)/);
+  assert.match(bar, /stat_set\("decoder", "unknown"\)/);
   // Sleep: six rows, a bar-owned timer, and the footer that counts down.
   assert.match(bar, /\{ "45 minutes", 45 \}, \{ "1 hour", 60 \}, \{ "End of episode", -1 \}/);
   assert.match(bar, /kind = "footer", h = PANEL\.row, label = "STOPS IN"/);
