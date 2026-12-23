@@ -2389,6 +2389,7 @@ local proof_buffering = os.getenv("MIVO_BAR_PROOF_BUFFERING")
 local proof_episodes = os.getenv("MIVO_BAR_PROOF_EPISODES")
 local proof_hover = os.getenv("MIVO_BAR_PROOF_HOVER")
 local proof_still = os.getenv("MIVO_BAR_PROOF_STILL")
+local proof_arabic = os.getenv("MIVO_BAR_PROOF_ARABIC")
 
 if proof_shot then
     local f = io.open(proof_shot .. ".loaded", "w")
@@ -3086,9 +3087,38 @@ local function arm_proof()
             shoot_panels(i + 1)
         end)
     end
+    -- Arabic proof frames: the card's eyebrow, the pill's label and the
+    -- panel headers are the three places the bar draws Arabic, and a composite
+    -- is the only place that can show whether it is shaped.
+    local function shoot_arabic(next_fn)
+        if not proof_arabic then
+            next_fn()
+            return
+        end
+        local was = state.rtl
+        state.rtl = true
+        show()
+        render()
+        mp.add_timeout(0.6, function()
+            local path = proof_shot:gsub("%.png$", "") .. "-arabic.png"
+            local size = shot_to(path)
+            mp.log("info", string.format("mivo bar proof arabic=%s bytes=%s",
+                tostring(path), tostring(size)))
+            if state.buffering then
+                local pill = proof_shot:gsub("%.png$", "") .. "-buffering-ar.png"
+                local n = shot_to(pill)
+                mp.log("info", string.format("mivo bar proof arabic pill=%s bytes=%s",
+                    tostring(pill), tostring(n)))
+            end
+            state.rtl = was
+            render()
+            next_fn()
+        end)
+    end
+
     local function shoot_hover()
         if not proof_hover then
-            shoot_panels(1)
+            shoot_arabic(function() shoot_panels(1) end)
             return
         end
         -- Hovering a button is what a mouse does; the proof puts the state
@@ -3102,9 +3132,12 @@ local function arm_proof()
             local size = shot_to(path)
             mp.log("info", string.format("mivo bar proof hover=%s bytes=%s",
                 tostring(path), tostring(size)))
-            state.hover = nil
-            state.hover_ep = nil
-            shoot_panels(1)
+            shoot_arabic(function()
+                state.hover = nil
+                state.hover_ep = nil
+                render()
+                shoot_panels(1)
+            end)
         end)
     end
     mp.add_timeout(proof_delay, function()

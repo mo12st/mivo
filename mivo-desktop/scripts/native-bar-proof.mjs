@@ -194,6 +194,13 @@ async function main() {
     problems.push("the up-next card drew with no copy: the app message never reached the bar");
   }
   if (!existsSync(shot)) problems.push(`no screenshot at ${shot}`);
+  if (process.env.MIVO_BAR_PROOF_ARABIC) {
+    for (const suffix of ["-arabic.png", "-buffering-ar.png"]) {
+      const p = shot.replace(/\.png$/, suffix);
+      if (!existsSync(p)) problems.push(`no Arabic proof frame at ${p}`);
+      else if (statSync(p).size <= 1000) problems.push(`the Arabic frame is empty (${p})`);
+    }
+  }
   if (process.env.MIVO_BAR_PROOF_HOVER) {
     const dir = process.env.MIVO_BAR_PROOF_HOVER;
     const card = shot.replace(/\.png$/, `-hover-${dir}.png`);

@@ -69,6 +69,9 @@ $env:MIVO_BAR_PROOF_BUFFERING = "1"
 $env:MIVO_BAR_PROOF_STILL = (Join-Path $outFull "still.rgba")
 $env:MIVO_BAR_PROOF_EPISODES = '{"prev":{"title":"The Weirdo on Maple Street","meta":"S1 E1 - 47 min"},"next":{"title":"Holly, Jolly","meta":"S1 E3 - 51 min"}}'
 $env:MIVO_BAR_PROOF_HOVER = "next"
+# Arabic frames for the same card and the same pill: a composite is the only
+# place that can show whether the overlay shapes Arabic.
+$env:MIVO_BAR_PROOF_ARABIC = "1"
 # The picture proof needs a picture, not sound. This only reaches the app
 # through the devtools-port build; the installer does not carry it.
 $env:MIVO_PROOF_NULL_AUDIO = "1"
