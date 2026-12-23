@@ -1890,6 +1890,25 @@ async fn fetch_page(url: &str) -> Result<String, String> {
     fetch_page_ref(url, None).await
 }
 
+/// The whole error chain, one line: wrapper, then every source down to
+/// the OS error. `{:#}` does not do this for reqwest - its Display does
+/// not honour the alternate flag - so the chain has to be walked by
+/// hand or DNS, connect, TLS and reset stay indistinguishable, which is
+/// exactly the question his 22 Dec log could not answer.
+fn error_chain(err: &dyn std::error::Error) -> String {
+    let mut out = err.to_string();
+    let mut source = err.source();
+    while let Some(s) = source {
+        let next = s.to_string();
+        if !next.is_empty() && !out.contains(&next) {
+            out.push_str(" <- ");
+            out.push_str(&next);
+        }
+        source = s.source();
+    }
+    out
+}
+
 /// Dropped-connection failures are worth one retry; timeouts,
 /// DNS and TLS failures will not change 250ms later.
 fn fetch_error_retryable(err: &str) -> bool {
@@ -1934,8 +1953,13 @@ async fn fetch_page_once(url: &str, referer: Option<&str>,
         if let Some(p) = provider {
             req = apply_session_to_request(req, p, &current);
         }
+        // reqwest's Display does not expand the source chain, so
+        // error_chain walks source() by hand. Without it every failure reads
+        // "error sending request for url (host)" and DNS, connect, TLS and reset
+        // are indistinguishable - which is exactly the question his 22 Dec
+        // log could not answer.
         let resp = req.send().await
-            .map_err(|e| FetchPageError::Transport(e.to_string()))?;
+            .map_err(|e| FetchPageError::Transport(error_chain(&e)))?;
         let status = resp.status().as_u16();
         let final_url = resp.url().to_string();
         let captured = provider
@@ -1974,15 +1998,39 @@ async fn fetch_page_once(url: &str, referer: Option<&str>,
             .and_then(|v| v.to_ascii_lowercase()
                 .split("charset=").nth(1)
                 .map(|s| s.trim().trim_matches('"').to_string()));
+        // Kept for the one diagnostic line below: a page that answers
+        // 200 with a consent or challenge body is indistinguishable from
+        // a page whose markup changed unless the mime, the encoding and
+        // the size are recorded. Host only, never the URL.
+        let page_type = resp.headers()
+            .get(reqwest::header::CONTENT_TYPE)
+            .and_then(|v| v.to_str().ok())
+            .unwrap_or("-")
+            .split(';').next().unwrap_or("-").to_string();
+        let page_encoding = resp.headers()
+            .get(reqwest::header::CONTENT_ENCODING)
+            .and_then(|v| v.to_str().ok())
+            .unwrap_or("-").to_string();
         let mut resp = resp;
         let mut body: Vec<u8> = Vec::new();
         while let Some(chunk) = resp.chunk().await
-            .map_err(|e| FetchPageError::Transport(e.to_string()))? {
+            .map_err(|e| FetchPageError::Transport(
+                format!("{} encoding={page_encoding}", error_chain(&e))))? {
             if body.len() + chunk.len() > MAX_PAGE_BYTES {
                 return Err(FetchPageError::Transport(
                     "page too large".to_string()));
             }
             body.extend_from_slice(&chunk);
+        }
+        // One line per page fetched, host only: status, mime, encoding
+        // and real size. This is what tells "markup changed" apart from
+        // "the server answered with a block page" on the next run.
+        {
+            let host = final_url.split("://").nth(1).unwrap_or(&final_url)
+                .split('/').next().unwrap_or("-");
+            log_line("fetch", &format!(
+                "page host={host} status={status} mime={page_type} encoding={page_encoding} bytes={bytes}",
+                bytes = body.len()));
         }
         return Ok(match charset.as_deref() {
             Some(c) if c.contains("1256") =>

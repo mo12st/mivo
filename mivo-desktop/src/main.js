@@ -18121,6 +18121,12 @@ function renderVideoPlayer(item, url, opts = {}) {
           if (measured > 100000 && measured < 200000000) {
             rememberBandwidth(measured, "measured");
             opts.timing.bwEstimate = measured; // first fragment feeds ABR/second attempt
+            // The accepted sample is retained in the local Copy log and
+            // in the phase ring that the Windows probe exports.
+            const bwLine = `bw-measure src=frag bytes=${Math.round(bytes)}`
+              + ` ms=${Math.round(ms)} kbps=${Math.round(measured / 1000)}`;
+            logEvent(bwLine);
+            phaseLog(bwLine);
           }
           else logEvent(`bw-skip reason=out-of-range bps=${measured}`
             + ` fragKB=${Math.round(bytes / 1024)}`

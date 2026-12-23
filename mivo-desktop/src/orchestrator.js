@@ -2747,6 +2747,27 @@
     }
     return t;
   }
+  // One fragment's own measurement: how long it took and how big it
+  // was. Pure so it can be tested, and so the numbers used to decide
+  // bandwidth are not computed inline in a handler where a variable
+  // can fall out of scope.
+  //
+  // This exists because of a real defect: the first-fragment sample in
+  // main.js was computed with consts scoped to an inner block and then
+  // read outside it, so the handler threw ReferenceError on the first
+  // fragment of every HLS play and the only real bandwidth measurement
+  // the app has never landed. Returning a value instead of leaking two
+  // locals makes that mistake impossible to repeat.
+  function fragmentSample(fragOrEvent, fallbackBytes) {
+    const stats = fragOrEvent?.frag?.stats || fragOrEvent?.stats || {};
+    const start = Number(stats?.loading?.start);
+    const end = Number(stats?.loading?.end);
+    const ms = Number.isFinite(start) && Number.isFinite(end) ? end - start : NaN;
+    const bytes = Number(fallbackBytes) || Number(stats.total) || Number(stats.loaded) || 0;
+    const impliedKbps = Number.isFinite(ms) && ms > 0
+      ? Math.round((bytes * 8) / ms) : 0;
+    return { ms, bytes, impliedKbps, usable: Number.isFinite(ms) && ms > 0 };
+  }
   // Pick an HLS audio rendition for a preferred language without
   // switching servers. Matches lang code (ar, ara, ar-EG), native
   // or English names supplied by the caller, or the track name.
@@ -4534,6 +4555,19 @@
       return { origin: "proxy", code: "proxy-transport" };
     if (header) return { origin: "cdn", code: header };
     if (proxied && status >= 400) return { origin: "cdn", code: "cdn-" + status };
+    // A proxied URL that failed inside the player with a format or
+    // decode error, and whose status we do not know yet, is not
+    // evidence against the format: the proxy may have answered with an
+    // error body that the element then shrugged at. His 22 Dec log has
+    // exactly that - unsupported-format on mivo-stream.localhost, then
+    // a 502 discovered 690ms later by the probe. Claim the proxy until
+    // the status says otherwise, so the first line in the log stops
+    // blaming the format layer.
+    if (proxied && !status
+        && (category === "unsupported-format" || category === "decode"
+            || category === "unsupported-container"
+            || category === "unsupported-codec"))
+      return { origin: "proxy", code: "proxy-unverified" };
     if (category === "unsupported-format" || category === "decode"
         || category === "unsupported-container" || category === "unsupported-codec")
       return { origin: "player", code: category };
@@ -7804,7 +7838,7 @@
     mergeServerStats, decideHlsRecovery, stallTimeoutMs,
     stallDeadlineMs, stallProgressDeadline, failoverOrderAfterStall,
     firstFrameGateActive,
-    clampSeekTarget, audioTrackIndexForLang,
+    clampSeekTarget, audioTrackIndexForLang, fragmentSample,
     TTFF_STAGES, createPlaybackTiming, normalizeAnimeThemes,
     keepLateAnswer, searchBudgetMs, enrichmentGateActive,
     rememberHostOf, rememberedSourceEntry, orderProvidersForTitle,
