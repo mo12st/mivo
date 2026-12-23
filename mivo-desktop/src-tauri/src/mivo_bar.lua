@@ -1007,6 +1007,27 @@ local PANEL_W = {
     upnext = 340, preview = 340, all = 308,
 }
 
+-- Player-states spec 9: at tier C the More sheet is a smaller thing, 300 x 207
+-- with a 14 radius, to match the tier C grammar of 34 px controls and 3 px
+-- gaps. Built to the element values (pad 7, header 36, cell 36, gap 2), which
+-- make the sheet 300 x 214: four 36 px rows, two 7 px pads and the header are
+-- 200, and the sheet's own header carries an extra 7 the way the tier A one
+-- carries 8, which is where the spec's 207 comes from. Flagged, not guessed.
+PANEL.tier_c_more = {
+    w = 300, radius = 14, pad = 7, header = 36, close = 24,
+    cell = 36, cell_pad = 10, cell_radius = 9, icon = 15,
+    cell_label = 12.5, cell_value = 10.5,
+}
+
+-- Which chrome this panel is drawn with: the tier C sheet only where the spec
+-- gives tier C numbers, the sheet's own sizes everywhere else.
+PANEL.chrome_for = function(tier, panel)
+    if tier == "C" and panel == "more" then
+        return PANEL.tier_c_more
+    end
+    return nil
+end
+
 local LANGS = {
     ar = "Arabic", en = "English", fr = "French", es = "Spanish",
     de = "German", tr = "Turkish", hi = "Hindi", ur = "Urdu",
@@ -1393,7 +1414,9 @@ local function quality_items()
     return items, "QUALITY"
 end
 
-local function more_items()
+local function more_items(M)
+    local mc = PANEL.chrome_for(M.tier, "more")
+    local cell_h = (mc and mc.cell) or PANEL.cell
     local cells = {
         { label = "Speed", value = string.format("%.2gx", state.speed or 1), icon = "speed",
           act = function() state.panel = "speed" end },
@@ -1412,7 +1435,7 @@ local function more_items()
         { label = "Sleep", value = state.sleep_min and (state.sleep_min .. " min") or "Off", icon = "moon",
           act = function() state.panel = "sleep" end },
     }
-    return { { kind = "cells", h = 4 * PANEL.cell + 3 * PANEL.cell_gap, cells = cells } }, "MORE"
+    return { { kind = "cells", h = 4 * cell_h + 3 * PANEL.cell_gap, cells = cells } }, "MORE"
 end
 
 local function list_items(rows)
@@ -1530,7 +1553,7 @@ local function panel_items(M)
     if p == "subs" then return subs_items() end
     if p == "audio" then return audio_items() end
     if p == "quality" then return quality_items() end
-    if p == "more" then return more_items() end
+    if p == "more" then return more_items(M) end
     if p == "speed" then return list_items(speed_rows()), "SPEED" end
     if p == "chapters" then return chapters_items() end
     if p == "chapters_all" then return chapters_all_items() end
@@ -1550,8 +1573,9 @@ local function panel_metrics(M)
     -- Panels are fixed pixels at every width (panels spec 7.4): the bar
     -- scales at tier A, the panels never do.
     local s = 1
-    local header_h = (PANEL.header + (state.panel == "more" and 8 or 0)) * s
-    local h = PANEL.pad * 2 * s + header_h
+    local header_h = ((CH and CH.header) or PANEL.header) * s
+        + ((state.panel == "more" and not CH) and 8 or 0) * s
+    local h = ((CH and CH.pad) or PANEL.pad) * 2 * s + header_h
     -- A chip group's height is its real line count (9.4): two lines at most,
     -- and one line more per line when its More sizes row has been opened.
     for i, it in ipairs(items) do
@@ -1569,7 +1593,8 @@ local function panel_metrics(M)
     for _, it in ipairs(items) do
         h = h + (it.h or PANEL.row) * s
     end
-    local w = (PANEL_W[state.panel] or 308) * s
+    local CH = PANEL.chrome_for(M.tier, state.panel)
+    local w = ((CH and CH.w) or PANEL_W[state.panel] or 308) * s
     local x
     if state.rtl then
         x = M.left + M.side
@@ -1681,6 +1706,7 @@ end
 
 local function draw_panel(M)
     local P = panel_metrics(M)
+    local CH = PANEL.chrome_for(M.tier, state.panel)
     local s = P.s
     local out = {}
     local hits = {}
@@ -1703,14 +1729,17 @@ local function draw_panel(M)
     for _, l in ipairs(sh) do
         local grow = l[1] * s
         out[#out + 1] = fill(BLACK, l[2],
-            rr_path(P.x - grow, P.y + grow, P.w + grow * 2, P.h + grow * 2, (PANEL.radius + grow) * s))
+            rr_path(P.x - grow, P.y + grow, P.w + grow * 2, P.h + grow * 2,
+                (((CH and CH.radius) or PANEL.radius) + grow) * s))
     end
-    out[#out + 1] = fill(PANEL_BG, OPAQUE, rr_path(P.x, P.y, P.w, P.h, PANEL.radius * s))
-    out[#out + 1] = stroke(PANEL_BD, OPAQUE, math.max(1, round(s)), rr_path(P.x, P.y, P.w, P.h, PANEL.radius * s))
+    local radius = (CH and CH.radius) or PANEL.radius
+    out[#out + 1] = fill(PANEL_BG, OPAQUE, rr_path(P.x, P.y, P.w, P.h, radius * s))
+    out[#out + 1] = stroke(PANEL_BD, OPAQUE, math.max(1, round(s)), rr_path(P.x, P.y, P.w, P.h, radius * s))
 
     -- Header: title on the panel's own side, close on the other.
     local head_y = P.cursor
-    local header_h = (PANEL.header + (state.panel == "more" and 8 or 0)) * s
+    local header_h = ((CH and CH.header) or PANEL.header) * s
+        + ((state.panel == "more" and not CH) and 8 or 0) * s
     local title_x = state.rtl and (P.x + P.w - 10 * s) or (P.x + 10 * s)
     local title_y = head_y + (header_h - 10 * s * 1.3) / 2
     local header_font = font_for(P.header, F_TEXT_BLACK)
@@ -1725,8 +1754,9 @@ local function draw_panel(M)
     -- A preview is not dismissable: there is nothing to close, and a close
     -- button would be a control that only hides a card the mouse is holding
     -- open anyway.
+    local close_sz = ((CH and CH.close) or PANEL.close) * s
     local close_x = state.rtl and (P.x + PANEL.close_inset * s)
-        or (P.x + P.w - PANEL.close_inset * s - PANEL.close * s)
+        or (P.x + P.w - PANEL.close_inset * s - close_sz)
     local close = { x = close_x, y = head_y + (header_h - PANEL.close * s) / 2,
         w = PANEL.close * s, h = PANEL.close * s }
     if state.panel ~= "preview" then
@@ -2057,36 +2087,42 @@ local function draw_panel(M)
             hits[#hits + 1] = { x = P.body_x, y = y, w = P.body_w, h = ih, key = key, act = it.act }
         elseif it.kind == "cells" then
             local cols = 2
+            local cell_h = ((CH and CH.cell) or PANEL.cell) * s
+            local cell_pad = ((CH and CH.cell_pad) or PANEL.cell_pad) * s
+            local cell_radius = ((CH and CH.cell_radius) or 10) * s
             local cell_w = (P.body_w - PANEL.cell_gap * s) / cols
             for i, c in ipairs(it.cells) do
                 local col = (i - 1) % cols
                 local rowi = math.floor((i - 1) / cols)
                 if state.rtl then col = cols - 1 - col end
                 local cx = P.body_x + col * (cell_w + PANEL.cell_gap * s)
-                local cy = y + rowi * (PANEL.cell + PANEL.cell_gap) * s
+                local cy = y + rowi * (cell_h + PANEL.cell_gap * s)
                 local key = "cell" .. i
                 if state.hover_panel == key then
                     out[#out + 1] = fill(PANEL_HOVER, OPAQUE,
-                        rr_path(cx, cy, cell_w, PANEL.cell * s, 10 * s))
+                        rr_path(cx, cy, cell_w, cell_h, cell_radius))
                 end
-                local icon_x = state.rtl and (cx + cell_w - PANEL.cell_pad * s - 17 * s)
-                    or (cx + PANEL.cell_pad * s)
-                local icon_y = cy + (PANEL.cell * s - 17 * s) / 2
-                if not blit("i_" .. c.icon, icon_x, icon_y, 17 * s, 17 * s) then
+                local icon_sz = ((CH and CH.icon) or 17) * s
+                local icon_x = state.rtl and (cx + cell_w - cell_pad - icon_sz)
+                    or (cx + cell_pad)
+                local icon_y = cy + (cell_h - icon_sz) / 2
+                if not blit("i_" .. c.icon, icon_x, icon_y, icon_sz, icon_sz) then
                     draw_cell_icon(out, c.icon, icon_x, icon_y, s)
                 end
-                local label_x = state.rtl and (icon_x - 9 * s) or (icon_x + 17 * s + 9 * s)
+                local label_x = state.rtl and (icon_x - 9 * s) or (icon_x + icon_sz + 9 * s)
+                local label_sz = ((CH and CH.cell_label) or 13.5) * s
                 if state.rtl then
-                    out[#out + 1] = label_right(label_x, cy + (PANEL.cell * s - 13.5 * s * 1.3) / 2,
-                        13.5 * s, F_TEXT, 600, IVORY, OPAQUE, "0", c.label)
+                    out[#out + 1] = label_right(label_x, cy + (cell_h - label_sz * 1.3) / 2,
+                        label_sz, F_TEXT, 600, IVORY, OPAQUE, "0", c.label)
                 else
-                    out[#out + 1] = label(label_x, cy + (PANEL.cell * s - 13.5 * s * 1.3) / 2,
-                        13.5 * s, F_TEXT, 600, IVORY, OPAQUE, "0", c.label)
+                    out[#out + 1] = label(label_x, cy + (cell_h - label_sz * 1.3) / 2,
+                        label_sz, F_TEXT, 600, IVORY, OPAQUE, "0", c.label)
                 end
-                local val_x = state.rtl and (cx + PANEL.cell_pad * s) or (cx + cell_w - PANEL.cell_pad * s)
-                out[#out + 1] = label_right(val_x, cy + (PANEL.cell * s - 11.5 * s * 1.3) / 2,
-                    11.5 * s, F_TEXT_BOLD, 700, PANEL_VALUE, OPAQUE, "0", c.value)
-                hits[#hits + 1] = { x = cx, y = cy, w = cell_w, h = PANEL.cell * s, key = key, act = c.act }
+                local value_sz = ((CH and CH.cell_value) or 11.5) * s
+                local val_x = state.rtl and (cx + cell_pad) or (cx + cell_w - cell_pad)
+                out[#out + 1] = label_right(val_x, cy + (cell_h - value_sz * 1.3) / 2,
+                    value_sz, F_TEXT_BOLD, 700, PANEL_VALUE, OPAQUE, "0", c.value)
+                hits[#hits + 1] = { x = cx, y = cy, w = cell_w, h = cell_h, key = key, act = c.act }
             end
         end
         P.cursor = P.cursor + ih
@@ -2426,11 +2462,16 @@ local function draw_bar()
     out[#out + 1] = draw_audio_glyph(M, M.audio_box, WHITE,
         (state.aid_count > 1 or hovered("audio")) and OPAQUE or 0x33)
 
+    -- Tier C drops the speed chip: the More sheet is the route to speed there,
+    -- and the dot on the More button is the cue that speed is not 1.0x. The
+    -- chip is drawn only when the tier has one.
     local chip = M.chip_box
-    local speed_text = string.format("%.1fx", state.speed or 1.0)
-    out[#out + 1] = fill(CHIPBG, OPAQUE, rr_path(chip.x, Y(M, chip.y + chip.h), chip.w, chip.h, 11 * M.s))
-    out[#out + 1] = label_mid(chip.x + chip.w / 2, Y(M, chip.y + chip.h / 2), M.chip_size,
-        F_TEXT_BOLD, 700, WHITE, hovered("speed") and OPAQUE or 0x22, "0", speed_text)
+    if chip then
+        local speed_text = string.format("%.1fx", state.speed or 1.0)
+        out[#out + 1] = fill(CHIPBG, OPAQUE, rr_path(chip.x, Y(M, chip.y + chip.h), chip.w, chip.h, 11 * M.s))
+        out[#out + 1] = label_mid(chip.x + chip.w / 2, Y(M, chip.y + chip.h / 2), M.chip_size,
+            F_TEXT_BOLD, 700, WHITE, hovered("speed") and OPAQUE or 0x22, "0", speed_text)
+    end
 
     -- The episode pair. A button with nothing behind it is not drawn as
     -- live: at the first episode prev dims, at the last next dims, and

@@ -171,7 +171,8 @@ test("the panels carry the panels-spec numbers, and every row acts", () => {
   assert.match(bar, /local PANEL_BD = "&HDEFFFFFF"/);
   // Chrome in the sheet's event order: six shadows, fill, 1 px border.
   assert.match(bar, /local sh = \{ \{ 2, 0xE6 \}, \{ 4, 0xEE \}, \{ 6, 0xF2 \}, \{ 8, 0xF5 \}, \{ 10, 0xF7 \}, \{ 12, 0xFA \} \}/);
-  assert.match(bar, /out\[#out \+ 1\] = stroke\(PANEL_BD, OPAQUE, math\.max\(1, round\(s\)\), rr_path\(P\.x, P\.y, P\.w, P\.h, PANEL\.radius \* s\)\)/);
+  assert.match(bar, /local radius = \(CH and CH\.radius\) or PANEL\.radius/);
+  assert.match(bar, /out\[#out \+ 1\] = stroke\(PANEL_BD, OPAQUE, math\.max\(1, round\(s\)\), rr_path\(P\.x, P\.y, P\.w, P\.h, radius \* s\)\)/);
   // Anchored right 46 and bottom on the band, mirrored to the left in RTL.
   assert.match(bar, /local bottom = Y\(M, M\.band\)/);
   assert.match(bar, /x = M\.left \+ M\.fw - M\.side - w/);
@@ -192,7 +193,7 @@ test("the panels carry the panels-spec numbers, and every row acts", () => {
   assert.match(bar, /label = "No qualities from the app"/);
   assert.match(bar, /set_hw\("d3d11va"\)/);
   // More: eight cells, two columns, and Sleep is a timer the bar owns.
-  assert.match(bar, /kind = "cells", h = 4 \* PANEL\.cell \+ 3 \* PANEL\.cell_gap/);
+  assert.match(bar, /kind = "cells", h = 4 \* cell_h \+ 3 \* PANEL\.cell_gap/);
   assert.match(bar, /state\.sleep_timer = mp\.add_timeout\(minutes \* 60/);
   // No row can be painted without an action behind it.
   assert.match(bar, /hits\[#hits \+ 1\] = \{ x = P\.body_x, y = y, w = P\.body_w, h = ih, key = key, act = it\.act \}/);
@@ -651,4 +652,15 @@ test("an image left behind cannot cover a panel", () => {
   const fn = bar.slice(bar.indexOf("local function clear_blits"), bar.indexOf("local function clear_blits") + 700);
   assert.match(fn, /if not \(keep and keep\[key\]\) then/);
   assert.match(fn, /mp\.commandv\("overlay-remove", tostring\(b\.id\)\)/);
+});
+
+test("the More sheet is a smaller thing at tier C, and tier C draws at all", () => {
+  // Player-states spec 9: 300 x 207, radius 14, cell 36, icon 15.
+  assert.match(bar, /PANEL\.tier_c_more = \{/);
+  assert.match(bar, /w = 300, radius = 14, pad = 7, header = 36, close = 24,/);
+  assert.match(bar, /cell = 36, cell_pad = 10, cell_radius = 9, icon = 15,/);
+  assert.match(bar, /if tier == "C" and panel == "more" then\n\s*return PANEL\.tier_c_more/);
+  // Tier C drops the speed chip, so the chip box is nil there: drawing it
+  // unguarded crashed the whole bar at any width under 960.
+  assert.match(bar, /local chip = M\.chip_box\n    if chip then/);
 });
