@@ -135,16 +135,46 @@ fn dll_candidates() -> Vec<String> {
 #[cfg(target_os = "windows")]
 const MIVO_BAR_LUA: &str = include_str!("mivo_bar.lua");
 
-/// mpv reads scripts from a file, so the compiled-in bar is written out
-/// once per play under the temp directory. Forward slashes because the
-/// path is handed to mpv as an option string.
+/// The static faces the bar names by family. libass selects a face by name
+/// and cannot read woff2 or a weight axis, so each weight ships as its own
+/// TTF; fonts/OFL.txt carries their licences.
 #[cfg(target_os = "windows")]
-fn write_bar_script() -> Option<String> {
+const BAR_FONTS: [(&str, &[u8]); 5] = [
+    ("MivoDisplay-Regular.ttf", include_bytes!("fonts/MivoDisplay-Regular.ttf")),
+    ("MivoText-Regular.ttf", include_bytes!("fonts/MivoText-Regular.ttf")),
+    ("MivoTextBold-Regular.ttf", include_bytes!("fonts/MivoTextBold-Regular.ttf")),
+    ("MivoTextBlack-Regular.ttf", include_bytes!("fonts/MivoTextBlack-Regular.ttf")),
+    ("MivoArabic-Regular.ttf", include_bytes!("fonts/MivoArabic-Regular.ttf")),
+];
+
+/// mpv reads scripts from a file and fonts from a directory, so the
+/// compiled-in bar is written out under the temp directory on every play.
+/// Forward slashes because both paths are handed to mpv as option strings.
+#[cfg(target_os = "windows")]
+fn write_bar_script() -> Option<(String, Option<String>)> {
     let dir = std::env::temp_dir().join("mivo-bar");
     std::fs::create_dir_all(&dir).ok()?;
     let path = dir.join("mivo_bar.lua");
     std::fs::write(&path, MIVO_BAR_LUA).ok()?;
-    Some(path.to_string_lossy().replace('\\', "/"))
+    let font_dir = dir.join("fonts");
+    let mut fonts = None;
+    if std::fs::create_dir_all(&font_dir).is_ok() {
+        let mut wrote = true;
+        for (name, bytes) in BAR_FONTS.iter() {
+            let target = font_dir.join(name);
+            let same = std::fs::read(&target)
+                .map(|have| have == *bytes)
+                .unwrap_or(false);
+            if !same && std::fs::write(&target, bytes).is_err() {
+                wrote = false;
+                break;
+            }
+        }
+        if wrote {
+            fonts = Some(font_dir.to_string_lossy().replace('\\', "/"));
+        }
+    }
+    Some((path.to_string_lossy().replace('\\', "/"), fonts))
 }
 
 #[cfg(target_os = "windows")]
@@ -285,6 +315,10 @@ pub fn mpv_play(
         // then loaded nothing: mpv went from "Waiting for scripts" straight
         // to "Done loading scripts" with the bar already on disk, twice.
         let bar_script = if native_controls { write_bar_script() } else { None };
+        if let Some((_, Some(fonts))) = bar_script.as_ref() {
+            // libass looks here for the families the bar names.
+            opt("fonts-dir", fonts);
+        }
         if !headers.is_empty() {
             // mpv wants one comma-separated field list. Values are
             // whatever the play path already sends upstream.
@@ -303,7 +337,7 @@ pub fn mpv_play(
         // The script must be attached before the file is loaded, so it sees
         // file-loaded. A rejected command is not fatal: the picture plays,
         // it just has no bar.
-        if let Some(path) = bar_script.as_ref() {
+        if let Some((path, _)) = bar_script.as_ref() {
             let cmd = cs("load-script");
             let arg = cs(path);
             let args = [cmd.as_ptr(), arg.as_ptr(), ptr::null()];

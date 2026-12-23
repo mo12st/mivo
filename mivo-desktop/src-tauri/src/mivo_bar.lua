@@ -4,9 +4,14 @@
 -- only chrome over the video: it runs inside mpv, draws through mpv's own
 -- OSD overlay, and needs no second window and no compositing trick.
 --
--- Every control here acts on mpv: play/pause, -10s/+10s, mute, subtitles,
--- fullscreen, and the progress bar seeks. The quality chip is a label that
--- shows the real decoded height, not a button.
+-- The numbers come from the player bar implementation spec (v1, 23 December
+-- 2026). One script unit is one device pixel: the overlay is submitted with
+-- res_x/res_y equal to the output size and mpv writes the same values into
+-- the ASS header, so the table in section 5 of the spec can be used as is,
+-- multiplied by the tier scale.
+--
+-- Tier A is implemented as specified. Tiers B and C are a marked derivation
+-- (see metrics()) until the designer's tables for them land.
 --
 -- Proof hook: when MIVO_BAR_PROOF_SHOT is set, the bar stays visible and,
 -- once the file is loaded, the script saves the mpv window (picture + this
@@ -16,34 +21,73 @@
 local mp = require "mp"
 
 local OSD_Z = 1000
-local HIDE_AFTER = 3.0
+local HIDE_AFTER = 2.5
 
--- Mivo palette, as ASS colours (&HAABBGGRR).
+-- Colour tokens, spec section 9 (&HAABBGGRR).
 local RED = "&H005244F0" -- #F04452
-local WHITE = "&H00FFFFFF"
-local DISCBG = "&H6B0F0C0C" -- rgba(12,12,15,.58): the play disc, frosted dark
-local DISCBD = "&HC2FFFFFF" -- rgba(255,255,255,.24)
 local IVORY = "&H00EEEEF2" -- #F2EEEE
-local GRAPHITE = "&H00202024" -- #202024
-local OBSIDIAN = "&H00101012" -- #101012
+local MUTE = "&H61EEEEF2" -- rgba(242,238,238,.62)
+local DIM = "&H94EEEEF2" -- rgba(242,238,238,.42)
+local TIME = "&H38EEEEF2" -- rgba(242,238,238,.78)
+local TIMER = "&H66EEEEF2" -- rgba(242,238,238,.60)
+local TRACK = "&HCCFFFFFF" -- rgba(255,255,255,.20)
+local BUF = "&HA8FFFFFF" -- rgba(255,255,255,.34)
+local CHAP = "&H94FFFFFF" -- rgba(255,255,255,.42)
+local HOVER = "&HE3FFFFFF" -- rgba(255,255,255,.11)
+local CHIPBG = "&HF2FFFFFF" -- rgba(255,255,255,.05)
+local CHIPON = "&HD15244F0" -- rgba(240,68,82,.18)
+local CHIPONBD = "&H735244F0" -- rgba(240,68,82,.55)
+local DISCBG = "&H6B0F0C0C" -- rgba(12,12,15,.58)
+local DISCBD = "&HC2FFFFFF" -- rgba(255,255,255,.24)
+local WHITE = "&H00FFFFFF"
 local BLACK = "&H00000000"
 local OPAQUE = 0x00
 
+-- The scrim, spec section 4: 24 stacked rectangles, alpha per band.
+local SCRIM_ALPHA = {
+    16, 26, 37, 55, 72, 89, 106, 120, 133, 147, 161, 175,
+    189, 199, 208, 218, 228, 237, 242, 244, 246, 249, 251, 254,
+}
+local SCRIM_H = 400
+-- The top bar's mirror: 8 bands over 118 px.
+local TOPSCRIM_ALPHA = { 26, 72, 120, 161, 199, 228, 244, 251 }
+local TOPSCRIM_H = 118
+
+-- Families built for the overlay (fonts/ beside this script).
+local F_DISPLAY = "Mivo Display"
+local F_TEXT = "Mivo Text"
+local F_TEXT_BOLD = "Mivo Text Bold"
+local F_TEXT_BLACK = "Mivo Text Black"
+
 local state = {
-    w = 0,
+    w = 0, -- window size
     h = 0,
+    ox = 0, -- frame rect inside the window (letterbox aware)
+    oy = 0,
+    fw = 0,
+    fh = 0,
     duration = 0,
     time = 0,
+    cache_time = 0,
     pause = false,
     volume = 100,
     mute = false,
     subs = false,
+    aid = nil,
+    aid_count = 0,
+    speed = 1.0,
     vheight = 0,
+    chapters = nil,
+    playlist_pos = 0,
+    playlist_count = 0,
+    title = "",
     visible = false,
     hide_at = 0,
     hover = nil,
     held = nil,
     in_bar = false,
+    fad_in = 0,
+    fad_out = 0,
 }
 
 local osd = mp.create_osd_overlay("ass-events")
@@ -54,7 +98,7 @@ local function round(v)
     return math.floor(v + 0.5)
 end
 
-local function fmt_time(t)
+local function fmt_time(t, with_hours)
     if type(t) ~= "number" or t ~= t or t < 0 then
         t = 0
     end
@@ -62,7 +106,7 @@ local function fmt_time(t)
     local h = math.floor(t / 3600)
     local m = math.floor((t % 3600) / 60)
     local s = t % 60
-    if h > 0 then
+    if h > 0 or with_hours then
         return string.format("%d:%02d:%02d", h, m, s)
     end
     return string.format("%d:%02d", m, s)
@@ -77,40 +121,66 @@ local function esc(s)
     return s
 end
 
--- A filled shape. Coordinates in the path are absolute OSD pixels.
+local function fade_tag()
+    if state.fad_in > 0 then
+        return string.format("\\fad(%d,0)", state.fad_in)
+    end
+    if state.fad_out > 0 then
+        return string.format("\\fad(0,%d)", state.fad_out)
+    end
+    return ""
+end
+
+-- Colour tokens are &HAABBGGRR, alpha first and inverted (spec section 9).
+-- The ASS tags want the two apart, so split them here; an explicit alpha
+-- argument overrides the token's own (hover states), 0 or nil keeps it.
+local function split_color(token, alpha)
+    local hex = tostring(token):gsub("&H", ""):gsub("&", "")
+    local a, body
+    if #hex == 8 then
+        a = hex:sub(1, 2)
+        body = "&H" .. hex:sub(3)
+    else
+        a = "00"
+        body = "&H" .. hex
+    end
+    if alpha ~= nil and alpha ~= 0 then
+        a = string.format("%02X", alpha)
+    end
+    return body, a
+end
+
 local function fill(color, alpha, path)
+    local body, a = split_color(color, alpha)
     return string.format(
-        "{\\an7\\pos(0,0)\\p1\\bord0\\shad0\\1c%s\\1a&H%02X&}%s{\\p0}",
-        color, alpha, path)
+        "{\\an7\\pos(0,0)%s\\p1\\bord0\\shad0\\1c%s\\1a&H%s&}%s{\\p0}",
+        fade_tag(), body, a, path)
 end
 
--- Same, softened: used for the scrim bands so their seams do not read as
--- stripes over a bright frame.
-local function fill_blur(color, alpha, path, blur)
-    return string.format(
-        "{\\an7\\pos(0,0)\\p1\\bord0\\shad0\\blur%d\\1c%s\\1a&H%02X&}%s{\\p0}",
-        blur, color, alpha, path)
-end
-
--- A stroked shape (no fill).
 local function stroke(color, alpha, width, path)
+    local body, a = split_color(color, alpha)
     return string.format(
-        "{\\an7\\pos(0,0)\\p1\\bord%d\\shad0\\1a&HFF&\\3c%s\\3a&H%02X&}%s{\\p0}",
-        width, color, alpha, path)
+        "{\\an7\\pos(0,0)%s\\p1\\bord%d\\shad0\\1a&HFF&\\3c%s\\3a&H%s&}%s{\\p0}",
+        fade_tag(), width, body, a, path)
 end
 
-local function label(x, y, size, color, alpha, bold, text)
+-- label(x, y, size, family, weight, color, alpha, tracking, text)
+-- x,y is the top-left of the text box (an7).
+local function label(x, y, size, family, weight, color, alpha, tracking, text)
+    local body, a = split_color(color, alpha)
     return string.format(
-        "{\\an7\\pos(%d,%d)\\p0\\bord0\\shad0\\fnSegoe UI\\fs%d\\b%d\\1c%s\\1a&H%02X&}%s",
-        round(x), round(y), round(size), bold, color, alpha, esc(text))
+        "{\\an7\\pos(%d,%d)%s\\p0\\bord0\\shad0\\fn%s\\fs%d\\b%d\\1c%s\\1a&H%s&\\fsp%s}%s",
+        round(x), round(y), fade_tag(), family, round(size), weight,
+        body, a, tracking or "0", esc(text))
 end
 
--- Centred text: x,y is the middle of the text, which is what a chip label
--- wants (the box it sits in was placed first).
-local function label_mid(x, y, size, color, alpha, bold, text)
+-- Centred text: x,y is the middle of the box (an5).
+local function label_mid(x, y, size, family, weight, color, alpha, tracking, text)
+    local body, a = split_color(color, alpha)
     return string.format(
-        "{\\an5\\pos(%d,%d)\\p0\\bord0\\shad0\\fnSegoe UI\\fs%d\\b%d\\1c%s\\1a&H%02X&}%s",
-        round(x), round(y), round(size), bold, color, alpha, esc(text))
+        "{\\an5\\pos(%d,%d)%s\\p0\\bord0\\shad0\\fn%s\\fs%d\\b%d\\1c%s\\1a&H%s&\\fsp%s}%s",
+        round(x), round(y), fade_tag(), family, round(size), weight,
+        body, a, tracking or "0", esc(text))
 end
 
 local function rect_path(x, y, w, h)
@@ -128,30 +198,20 @@ local function rr_path(x, y, w, h, r)
     if r <= 0 then
         return rect_path(x, y, w, h)
     end
-    if r > w / 2 then
-        r = w / 2
-    end
-    if r > h / 2 then
-        r = h / 2
-    end
+    if r > w / 2 then r = w / 2 end
+    if r > h / 2 then r = h / 2 end
     local k = r * 0.5523
     local p = {}
-    local function add(s)
-        p[#p + 1] = s
-    end
+    local function add(s) p[#p + 1] = s end
     add(string.format("m %.1f %.1f", x + r, y))
     add(string.format("l %.1f %.1f", x + w - r, y))
-    add(string.format("b %.1f %.1f %.1f %.1f %.1f %.1f",
-        x + w - r + k, y, x + w, y + r - k, x + w, y + r))
+    add(string.format("b %.1f %.1f %.1f %.1f %.1f %.1f", x + w - r + k, y, x + w, y + r - k, x + w, y + r))
     add(string.format("l %.1f %.1f", x + w, y + h - r))
-    add(string.format("b %.1f %.1f %.1f %.1f %.1f %.1f",
-        x + w, y + h - r + k, x + w - r + k, y + h, x + w - r, y + h))
+    add(string.format("b %.1f %.1f %.1f %.1f %.1f %.1f", x + w, y + h - r + k, x + w - r + k, y + h, x + w - r, y + h))
     add(string.format("l %.1f %.1f", x + r, y + h))
-    add(string.format("b %.1f %.1f %.1f %.1f %.1f %.1f",
-        x + r - k, y + h, x, y + h - r + k, x, y + h - r))
+    add(string.format("b %.1f %.1f %.1f %.1f %.1f %.1f", x + r - k, y + h, x, y + h - r + k, x, y + h - r))
     add(string.format("l %.1f %.1f", x, y + r))
-    add(string.format("b %.1f %.1f %.1f %.1f %.1f %.1f",
-        x, y + r - k, x + r - k, y, x + r, y))
+    add(string.format("b %.1f %.1f %.1f %.1f %.1f %.1f", x, y + r - k, x + r - k, y, x + r, y))
     return table.concat(p, " ")
 end
 
@@ -180,50 +240,155 @@ end
 
 -- ----------------------------------------------------------------- layout
 
--- One place computes the geometry: the drawing and the hit tests read the
--- same numbers, so a control can never be painted somewhere it cannot be
--- clicked.
-local function layout()
-    local w, h = state.w, state.h
-    local bar_h = math.max(58, math.min(104, math.floor(h * 0.12)))
-    local pad = math.max(18, math.floor(w * 0.025))
-    local top = h - bar_h
-    local prog_y = top + math.floor(bar_h * 0.26)
-    local row_y = top + math.floor(bar_h * 0.64)
-    local r = math.max(12, math.min(20, math.floor(bar_h * 0.21)))
-    local L = {
-        w = w, h = h, bar_h = bar_h, pad = pad, top = top,
-        prog_y = prog_y, row_y = row_y, r = r,
+-- The three tiers, from the spec's element tables (tier A section 5, tiers
+-- B and C from the companion sheet). One script unit is one output pixel.
+-- Tier A is scaled by s; B and C are fixed pixel values at any width in
+-- their range, with both clusters anchored to their edges and the rail
+-- taking the difference.
+local TIERS = {
+    A = {
+        side = 46, ctrl = 52, icon = 44, gap = 4, bottom = 26, rail_row = 18,
+        track_h = 4, knob = 13, title = 22, time = 11.5, chip = 13.5,
+        chip_w = 49, rail_gap = 16, vol_rail_w = 94, vol_gap = 2,
+        vol_rail_h = 4, vol_knob = 12, top_inset = 30, scrim = 400,
+        top_h = 118, play_glyph = 32, icon_glyph = 23, time_box = 44,
+        time_h = 18, title_x = 58, back_title_gap = 16, has_chip = true,
+        has_next = true, chap_h = 10,
+        left = { play = 46, back = 102, fwd = 150, vol = 198, vol_rail = 244 },
+        -- Absolute tier A x at 1600 minus the frame width: 1313, 1361,
+        -- 1409, 1462, 1510.
+        right = { sub = -287, audio = -239, chip = -191, next = -138, fs = -90 },
+    },
+    B = {
+        side = 36, ctrl = 48, icon = 40, gap = 4, bottom = 22, rail_row = 18,
+        track_h = 4, knob = 12, title = 20, time = 11, chip = 12,
+        chip_w = 42, rail_gap = 14, vol_rail_w = 84, vol_gap = 2,
+        vol_rail_h = 4, vol_knob = 11, top_inset = 26, scrim = 320,
+        top_h = 104, play_glyph = 29, icon_glyph = 21, time_box = 40,
+        time_h = 16, title_x = 54, back_title_gap = 16, has_chip = true,
+        has_next = true, chap_h = 9,
+        left = { play = 36, back = 88, fwd = 132, vol = 176, vol_rail = 218 },
+        right = { sub = -254, audio = -210, chip = -166, next = -120, fs = -76 },
+    },
+    C = {
+        side = 28, ctrl = 40, icon = 34, gap = 3, bottom = 18, rail_row = 16,
+        track_h = 4, knob = 12, title = 18, time = 10.5, chip = 0,
+        chip_w = 0, rail_gap = 10, vol_rail_w = 64, vol_gap = 2,
+        vol_rail_h = 4, vol_knob = 10, top_inset = 22, scrim = 260,
+        top_h = 92, play_glyph = 24, icon_glyph = 18, time_box = 36,
+        time_h = 15, title_x = 46, back_title_gap = 12, has_chip = false,
+        has_next = false, chap_h = 9,
+        left = { play = 28, back = 74, fwd = 111, vol = 148, vol_rail = 185 },
+        -- Tier C drops the speed chip and the next-episode button; both stay
+        -- reachable from the panel and the keys, and nothing replaces them.
+        right = { sub = -138, audio = -100, fs = -62 },
+    },
+}
+
+local function metrics()
+    local fw, fh = state.fw, state.fh
+    local tier, s
+    if fw >= 1280 then
+        tier = "A"
+        s = math.min(fw / 1600, 1.25)
+    elseif fw >= 960 then
+        tier = "B"
+        s = 1
+    else
+        tier = "C"
+        s = 1
+    end
+    local T = TIERS[tier]
+    local M = { tier = tier, s = s, fw = fw, fh = fh, left = state.ox }
+    local function px(v)
+        return v * s
+    end
+    M.side = px(T.side)
+    M.ctrl = px(T.ctrl)
+    M.icon = px(T.icon)
+    M.gap = px(T.gap)
+    M.bottom = px(T.bottom)
+    M.rail_row = px(T.rail_row)
+    M.track_h = px(T.track_h)
+    M.knob = px(T.knob)
+    M.title_size = px(T.title)
+    M.time_size = px(T.time)
+    M.chip_size = px(T.chip)
+    M.chip_w = px(T.chip_w)
+    M.rail_gap = px(T.rail_gap)
+    M.vol_rail_w = px(T.vol_rail_w)
+    M.vol_gap = px(T.vol_gap)
+    M.vol_rail_h = px(T.vol_rail_h)
+    M.vol_knob = px(T.vol_knob)
+    M.top_inset = px(T.top_inset)
+    M.scrim = px(T.scrim)
+    M.top_h = px(T.top_h)
+    M.play_glyph = px(T.play_glyph)
+    M.icon_glyph = px(T.icon_glyph)
+    M.time_box = px(T.time_box)
+    M.time_h = px(T.time_h)
+    M.title_x = px(T.title_x)
+    M.chap_h = px(T.chap_h)
+    M.has_chip = T.has_chip
+    M.has_next = T.has_next
+
+    M.ctrl_row_bottom = M.bottom
+    M.ctrl_row_top = M.bottom + M.ctrl
+    M.rail_top = M.ctrl_row_top + M.gap + M.rail_row
+    M.band = M.rail_top
+
+    local y_icon = M.ctrl_row_bottom + (M.ctrl - M.icon) / 2
+    local frame_right = M.left + M.fw
+
+    M.play_box = { x = M.left + px(T.left.play), y = M.ctrl_row_bottom, w = M.ctrl, h = M.ctrl }
+    M.back_box = { x = M.left + px(T.left.back), y = y_icon, w = M.icon, h = M.icon }
+    M.fwd_box = { x = M.left + px(T.left.fwd), y = y_icon, w = M.icon, h = M.icon }
+    M.vol_box = { x = M.left + px(T.left.vol), y = y_icon, w = M.icon, h = M.icon }
+    M.vol_rail = {
+        x = M.left + px(T.left.vol_rail),
+        y = M.ctrl_row_bottom + (M.ctrl - M.vol_rail_h) / 2,
+        w = M.vol_rail_w,
+        h = M.vol_rail_h,
     }
-    local x = pad + math.floor(bar_h * 0.26)
-    L.play = { cx = x, cy = row_y, r = math.max(r, math.floor(bar_h * 0.26)) }
-    x = x + r + math.floor(r * 2.1)
-    L.back = { cx = x, cy = row_y, r = math.floor(r * 0.8) }
-    x = x + math.floor(r * 2.4)
-    L.fwd = { cx = x, cy = row_y, r = math.floor(r * 0.8) }
-    x = x + math.floor(r * 2.4)
-    L.vol = { cx = x, cy = row_y, r = math.floor(r * 0.8) }
-    L.time_x = x + math.floor(r * 1.6)
-    L.time_y = row_y - math.floor(r * 0.6)
-    local rx = w - pad
-    L.fs = { cx = rx - r, cy = row_y, r = math.floor(r * 0.8) }
-    rx = rx - math.floor(r * 2.0) - 18
-    L.cc = { cx = rx - 17, cy = row_y, w = 34, h = 22 }
-    rx = rx - 34 - 18
-    L.qual = { cx = rx - 28, cy = row_y, w = 56, h = 22 }
-    L.track = { x0 = pad, x1 = w - pad, y = prog_y }
-    return L
+
+    local function right_box(offset, w, h, y)
+        return { x = frame_right + px(offset), y = y, w = w, h = h }
+    end
+    M.fs_box = right_box(T.right.fs, M.icon, M.icon, y_icon)
+    if M.has_next then
+        M.next_box = right_box(T.right.next, M.icon, M.icon, y_icon)
+    end
+    if M.has_chip then
+        M.chip_box = right_box(T.right.chip, M.chip_w, M.icon, M.ctrl_row_bottom)
+    end
+    M.audio_box = right_box(T.right.audio, M.icon, M.icon, y_icon)
+    M.sub_box = right_box(T.right.sub, M.icon, M.icon, y_icon)
+
+    local rail_y = M.ctrl_row_top + M.gap + (M.rail_row - M.time_h) / 2
+    local time_w = M.time_box
+    M.time_box = { x = M.left + M.side, y = rail_y, w = time_w, h = M.time_h }
+    M.remain_box = { x = frame_right - M.side - time_w, y = rail_y, w = time_w, h = M.time_h }
+    local track_x = M.left + M.side + time_w + M.rail_gap
+    M.track = {
+        x = track_x,
+        y = M.ctrl_row_top + M.gap + (M.rail_row - M.track_h) / 2,
+        w = (frame_right - M.side - time_w - M.rail_gap) - track_x,
+        h = M.track_h,
+    }
+    M.title_pos = { x = M.left + M.side + M.title_x, y = M.top_inset }
+    return M
 end
 
-local function progress(L)
+-- y measured from the frame bottom to an ASS y for the frame's own top.
+local function Y(M, y_from_bottom)
+    return state.oy + M.fh - y_from_bottom
+end
+
+local function progress(M)
     if state.duration and state.duration > 0 then
         local p = state.time / state.duration
-        if p < 0 then
-            p = 0
-        end
-        if p > 1 then
-            p = 1
-        end
+        if p < 0 then p = 0 end
+        if p > 1 then p = 1 end
         return p
     end
     return 0
@@ -231,150 +396,274 @@ end
 
 -- --------------------------------------------------------------- drawing
 
-local function draw_bar()
-    local L = layout()
+local function draw_glyph_play(M, box, paused)
+    local cx, cy = box.x + box.w / 2, Y(M, box.y + box.h / 2)
+    if paused then
+        local s = M.play_glyph * 0.5
+        return fill(WHITE, OPAQUE, poly_path({
+            { cx - s * 0.45, cy - s },
+            { cx + s * 0.75, cy },
+            { cx - s * 0.45, cy + s },
+        }))
+    end
+    local bw = math.max(3 * M.s, M.play_glyph * 0.19)
+    local bh = M.play_glyph * 0.92
+    return fill(WHITE, OPAQUE, rect_path(cx - bw * 1.9, cy - bh / 2, bw, bh))
+        .. "\n" .. fill(WHITE, OPAQUE, rect_path(cx + bw * 0.9, cy - bh / 2, bw, bh))
+end
+
+local function draw_chevrons(M, box, dir, color, alpha)
+    local cx, cy = box.x + box.w / 2, Y(M, box.y + box.h / 2)
+    local s = M.icon_glyph * 0.5
     local out = {}
-
-    -- Bottom scrim: three overlapping soft panels instead of a stack of
-    -- hard bands, so the bar reads over a bright frame without stripes.
-    local scrim_top = math.max(0, L.top - math.floor(L.bar_h * 0.30))
-    out[#out + 1] = fill_blur(BLACK, 0x38,
-        rect_path(0, scrim_top, L.w, L.h - scrim_top), 22)
-    out[#out + 1] = fill_blur(BLACK, 0x50,
-        rect_path(0, L.top, L.w, L.h - L.top), 14)
-    out[#out + 1] = fill_blur(BLACK, 0x40,
-        rect_path(0, L.row_y - math.floor(L.bar_h * 0.34), L.w,
-            L.h - L.row_y + math.floor(L.bar_h * 0.34)), 8)
-
-    -- Progress track, played part, knob.
-    local tw = L.track.x1 - L.track.x0
-    local p = progress(L)
-    out[#out + 1] = fill(IVORY, 0x88, rr_path(L.track.x0, L.track.y - 2, tw, 4, 2))
-    if p > 0 then
-        out[#out + 1] = fill(RED, OPAQUE,
-            rr_path(L.track.x0, L.track.y - 2, math.max(4, tw * p), 4, 2))
-    end
-    local knob_r = (state.held == "track" or state.hover == "track") and 8 or 6
-    out[#out + 1] = fill(RED, OPAQUE,
-        circle_path(L.track.x0 + tw * p, L.track.y, knob_r))
-
-    -- Play / pause, on a red disc: the app's primary action.
-    local hover = function(id)
-        return state.hover == id or state.held == id
-    end
-    -- The transport is dark frosted with a white glyph. Red is state, not a
-    -- button: it stays on the progress fill and the active subtitle track.
-    out[#out + 1] = fill(DISCBG, OPAQUE, circle_path(L.play.cx, L.play.cy, L.play.r))
-    out[#out + 1] = stroke(DISCBD, OPAQUE, 1, circle_path(L.play.cx, L.play.cy, L.play.r))
-    if state.pause then
-        local s = L.play.r * 0.56
-        out[#out + 1] = fill(WHITE, OPAQUE, poly_path({
-            { L.play.cx - s * 0.42, L.play.cy - s },
-            { L.play.cx + s * 0.72, L.play.cy },
-            { L.play.cx - s * 0.42, L.play.cy + s },
+    for i = -1, 1, 2 do
+        local x = cx + i * s * 0.55
+        out[#out + 1] = fill(color, alpha, poly_path({
+            { x - dir * s * 0.30, cy - s },
+            { x + dir * s * 0.42, cy },
+            { x - dir * s * 0.30, cy + s },
         }))
-    else
-        local bw = math.max(3, math.floor(L.play.r * 0.20))
-        local bh = math.floor(L.play.r * 0.88)
-        out[#out + 1] = fill(WHITE, OPAQUE,
-            rect_path(L.play.cx - bw * 1.9, L.play.cy - bh / 2, bw, bh))
-        out[#out + 1] = fill(WHITE, OPAQUE,
-            rect_path(L.play.cx + bw * 0.9, L.play.cy - bh / 2, bw, bh))
     end
+    return table.concat(out, "\n")
+end
 
-    -- -10s / +10s: two chevrons each, the seek steps the app uses.
-    local function chevrons(c, dir, alpha)
-        local s = c.r * 0.52
-        local gap = c.r * 0.62
-        for i = -1, 1, 2 do
-            local cx = c.cx + i * gap
-            out[#out + 1] = fill(IVORY, alpha, poly_path({
-                { cx - dir * s * 0.35, c.cy - s },
-                { cx + dir * s * 0.45, c.cy },
-                { cx - dir * s * 0.35, c.cy + s },
-            }))
-        end
-    end
-    chevrons(L.back, -1, hover("back") and OPAQUE or 0x33)
-    chevrons(L.fwd, 1, hover("fwd") and OPAQUE or 0x33)
-
-    -- Volume: speaker, with a red slash when muted.
-    local vc = L.vol
-    local vs = vc.r
-    local vol_alpha = hover("vol") and OPAQUE or 0x33
-    out[#out + 1] = fill(IVORY, vol_alpha, poly_path({
-        { vc.cx - vs * 0.95, vc.cy - vs * 0.32 },
-        { vc.cx - vs * 0.45, vc.cy - vs * 0.32 },
-        { vc.cx + vs * 0.05, vc.cy - vs * 0.85 },
-        { vc.cx + vs * 0.05, vc.cy + vs * 0.85 },
-        { vc.cx - vs * 0.45, vc.cy + vs * 0.32 },
-        { vc.cx - vs * 0.95, vc.cy + vs * 0.32 },
+local function draw_speaker(M, box, color, alpha, muted)
+    local cx, cy = box.x + box.w / 2, Y(M, box.y + box.h / 2)
+    local s = M.icon_glyph * 0.5
+    local out = {}
+    out[#out + 1] = fill(color, alpha, poly_path({
+        { cx - s * 0.95, cy - s * 0.30 },
+        { cx - s * 0.42, cy - s * 0.30 },
+        { cx + s * 0.10, cy - s * 0.85 },
+        { cx + s * 0.10, cy + s * 0.85 },
+        { cx - s * 0.42, cy + s * 0.30 },
+        { cx - s * 0.95, cy + s * 0.30 },
     }))
-    if state.mute or state.volume <= 0 then
+    if muted then
         out[#out + 1] = fill(RED, OPAQUE, poly_path({
-            { vc.cx + vs * 0.05, vc.cy - vs * 0.95 },
-            { vc.cx + vs * 0.30, vc.cy - vs * 0.95 },
-            { vc.cx + vs * 1.25, vc.cy + vs * 0.85 },
-            { vc.cx + vs * 1.00, vc.cy + vs * 0.85 },
+            { cx + s * 0.15, cy - s * 0.95 },
+            { cx + s * 0.40, cy - s * 0.95 },
+            { cx + s * 1.25, cy + s * 0.85 },
+            { cx + s * 1.00, cy + s * 0.85 },
+        }))
+    else
+        out[#out + 1] = fill(color, alpha, poly_path({
+            { cx + s * 0.42, cy - s * 0.42 },
+            { cx + s * 0.72, cy - s * 0.42 },
+            { cx + s * 0.72, cy + s * 0.42 },
+            { cx + s * 0.42, cy + s * 0.42 },
         }))
     end
+    return table.concat(out, "\n")
+end
 
-    -- Clock.
-    local clock = fmt_time(state.time) .. "  /  " .. fmt_time(state.duration)
-    out[#out + 1] = label(L.time_x, L.time_y, math.floor(L.bar_h * 0.19),
-        IVORY, 0x22, 0, clock)
+-- Subtitles: a caption box with two lines in it.
+local function draw_caption_glyph(M, box, color, alpha)
+    local cx, cy = box.x + box.w / 2, Y(M, box.y + box.h / 2)
+    local s = M.icon_glyph * 0.5
+    local out = {}
+    out[#out + 1] = stroke(color, alpha, math.max(1, round(1.6 * M.s)),
+        rr_path(cx - s * 0.95, cy - s * 0.62, s * 1.9, s * 1.24, 2 * M.s))
+    out[#out + 1] = fill(color, alpha, rect_path(cx - s * 0.55, cy + s * 0.06, s * 0.55, math.max(1, 1.6 * M.s)))
+    out[#out + 1] = fill(color, alpha, rect_path(cx + s * 0.10, cy + s * 0.06, s * 0.45, math.max(1, 1.6 * M.s)))
+    return table.concat(out, "\n")
+end
 
-    -- Subtitles toggle: a chip that is outlined when subtitles are off and
-    -- filled with red when they are on.
-    local cc_on = state.subs
-    local cc_alpha = hover("cc") and OPAQUE or 0x33
-    if cc_on then
-        out[#out + 1] = fill(RED, 0x22,
-            rr_path(L.cc.cx - L.cc.w / 2, L.cc.cy - L.cc.h / 2, L.cc.w, L.cc.h, 5))
-        out[#out + 1] = label_mid(L.cc.cx, L.cc.cy, 13, IVORY, OPAQUE, 1, "CC")
-    else
-        out[#out + 1] = stroke(IVORY, cc_alpha, 2,
-            rr_path(L.cc.cx - L.cc.w / 2, L.cc.cy - L.cc.h / 2, L.cc.w, L.cc.h, 5))
-        out[#out + 1] = label_mid(L.cc.cx, L.cc.cy, 13, IVORY, cc_alpha, 1, "CC")
+-- Audio: a waveform, so it never reads as the volume control.
+local function draw_audio_glyph(M, box, color, alpha)
+    local cx, cy = box.x + box.w / 2, Y(M, box.y + box.h / 2)
+    local s = M.icon_glyph * 0.5
+    local bar = math.max(2 * M.s, 2)
+    local out = {}
+    local heights = { 0.45, 0.95, 0.62, 0.80 }
+    for i = 1, 4 do
+        local h = s * heights[i]
+        local x = cx - s * 0.72 + (i - 1) * s * 0.48
+        out[#out + 1] = fill(color, alpha, rr_path(x, cy - h, bar, h * 2, bar / 2))
     end
+    return table.concat(out, "\n")
+end
 
-    -- Quality: a label of what is actually decoding, never a button.
-    if state.vheight and state.vheight > 0 then
-        out[#out + 1] = fill(GRAPHITE, 0x40,
-            rr_path(L.qual.cx - L.qual.w / 2, L.qual.cy - L.qual.h / 2,
-                L.qual.w, L.qual.h, 5))
-        out[#out + 1] = label_mid(L.qual.cx, L.qual.cy, 13, IVORY, 0x22, 1,
-            state.vheight .. "p")
-    end
+local function draw_next_glyph(M, box, color, alpha)
+    local cx, cy = box.x + box.w / 2, Y(M, box.y + box.h / 2)
+    local s = M.icon_glyph * 0.5
+    local out = {}
+    out[#out + 1] = fill(color, alpha, poly_path({
+        { cx - s * 0.75, cy - s },
+        { cx + s * 0.05, cy },
+        { cx - s * 0.75, cy + s },
+    }))
+    out[#out + 1] = fill(color, alpha, rect_path(cx + s * 0.25, cy - s, math.max(2 * M.s, 2), s * 2))
+    return table.concat(out, "\n")
+end
 
-    -- Fullscreen: four corner brackets, two bars each.
-    local fs = L.fs
-    local f = fs.r * 0.95
-    local a = hover("fs") and OPAQUE or 0x33
+local function draw_fullscreen_glyph(M, box, color, alpha)
+    local cx, cy = box.x + box.w / 2, Y(M, box.y + box.h / 2)
+    local f = M.icon_glyph * 0.5
     local arm = f * 0.62
-    local th = 2
+    local th = math.max(1, round(1.8 * M.s))
+    local out = {}
     local corners = {
-        { fs.cx - f, fs.cy - f, 1, 1 },
-        { fs.cx + f, fs.cy - f, -1, 1 },
-        { fs.cx - f, fs.cy + f, 1, -1 },
-        { fs.cx + f, fs.cy + f, -1, -1 },
+        { cx - f, cy - f, 1, 1 },
+        { cx + f, cy - f, -1, 1 },
+        { cx - f, cy + f, 1, -1 },
+        { cx + f, cy + f, -1, -1 },
     }
     for _, c in ipairs(corners) do
         local x, y, sx, sy = c[1], c[2], c[3], c[4]
         local x0 = sx > 0 and x or x - arm
         local y0 = sy > 0 and y or y - th
-        out[#out + 1] = fill(IVORY, a, rect_path(x0, y0, arm, th))
+        out[#out + 1] = fill(color, alpha, rect_path(x0, y0, arm, th))
         local xv = sx > 0 and x or x - th
         local yv = sy > 0 and y or y - arm
-        out[#out + 1] = fill(IVORY, a, rect_path(xv, yv, th, arm))
+        out[#out + 1] = fill(color, alpha, rect_path(xv, yv, th, arm))
+    end
+    return table.concat(out, "\n")
+end
+
+local function draw_bar()
+    local M = metrics()
+    local out = {}
+    local hovered = function(id)
+        return state.hover == id or state.held == id
+    end
+    local hover_disc = function(box)
+        return fill(HOVER, OPAQUE, circle_path(box.x + box.w / 2, Y(M, box.y + box.h / 2), box.w / 2))
     end
 
+    -- Scrim: the spec's 24 alpha stops, doubled to 48 bands because the
+    -- spec allows that on a frame bright enough to show the steps, with the
+    -- alpha interpolated at each band's midpoint.
+    local BANDS = 48
+    local band_h = M.scrim / BANDS
+    for i = 1, BANDS do
+        local mid = (i - 0.5) * band_h
+        local pos = (mid / M.scrim) * (#SCRIM_ALPHA - 1) + 1
+        local i0 = math.floor(pos)
+        local frac = pos - i0
+        local a0 = SCRIM_ALPHA[i0]
+        local a1 = SCRIM_ALPHA[math.min(#SCRIM_ALPHA, i0 + 1)]
+        local alpha = math.floor(a0 + (a1 - a0) * frac + 0.5)
+        local y0 = M.fh - M.scrim + (i - 1) * band_h
+        out[#out + 1] = fill(BLACK, alpha, rect_path(state.ox, state.oy + y0, M.fw, band_h + 1))
+    end
+    -- Top bar scrim: 8 bands over 118 px.
+    local top_h = M.top_h / #TOPSCRIM_ALPHA
+    for i, alpha in ipairs(TOPSCRIM_ALPHA) do
+        local y0 = (i - 1) * top_h
+        out[#out + 1] = fill(BLACK, alpha, rect_path(state.ox, state.oy + y0, M.fw, top_h + 1))
+    end
+
+    -- Title: the real media title, nothing invented.
+    if state.title and #state.title > 0 then
+        local cap = M.tier == "A" and 46 or (M.tier == "B" and 30 or 24)
+        local text = state.title
+        if #text > cap then
+            text = text:sub(1, cap - 1) .. "…"
+        end
+        out[#out + 1] = label(M.title_pos.x, M.title_pos.y, M.title_size,
+            F_DISPLAY, 700, IVORY, OPAQUE, string.format("%.2f", -0.01 * M.title_size), text)
+    end
+
+    -- Rail row.
+    local p = progress(M)
+    local t = M.track
+    local hours = state.duration >= 3600
+    out[#out + 1] = fill(TRACK, OPAQUE, rr_path(t.x, Y(M, t.y + t.h), t.w, t.h, t.h / 2))
+    if state.cache_time and state.duration > 0 then
+        local bp = math.min(1, math.max(0, state.cache_time / state.duration))
+        if bp > p then
+            out[#out + 1] = fill(BUF, OPAQUE,
+                rr_path(t.x + t.w * p, Y(M, t.y + t.h), t.w * (bp - p), t.h, t.h / 2))
+        end
+    end
+    if p > 0 then
+        out[#out + 1] = fill(RED, OPAQUE,
+            rr_path(t.x, Y(M, t.y + t.h), math.max(t.h, t.w * p), t.h, t.h / 2))
+    end
+    -- Chapter ticks, when the file has chapters.
+    if state.chapters and #state.chapters > 1 and state.duration > 0 then
+        for _, ch in ipairs(state.chapters) do
+            if ch.time > 0 then
+                local cx = t.x + t.w * math.min(1, ch.time / state.duration)
+                local a = (state.hover == "track") and OPAQUE or 0x66
+                out[#out + 1] = fill(CHAP, a, rect_path(cx, Y(M, t.y + t.h + 3 * M.s), math.max(1, M.s), t.h + 6 * M.s))
+            end
+        end
+    end
+    local knob_r = (state.hover == "track" or state.held == "track") and M.knob / 2 + 2 * M.s or M.knob / 2
+    out[#out + 1] = fill(WHITE, OPAQUE, circle_path(t.x + t.w * p, Y(M, t.y + t.h / 2), knob_r))
+
+    -- Elapsed left-aligned in its box, remaining right-aligned: the jitter
+    -- stays in the empty space (spec section 10).
+    local tb = M.time_box
+    out[#out + 1] = label(tb.x, Y(M, tb.y + tb.h), M.time_size, F_TEXT_BOLD, 700,
+        TIME, OPAQUE, string.format("%.2f", 0.02 * M.time_size), fmt_time(state.time, hours))
+    local rb = M.remain_box
+    local remain = math.max(0, (state.duration or 0) - state.time)
+    local rb_body, rb_alpha = split_color(TIMER, nil)
+    out[#out + 1] = string.format(
+        "{\\an7\\pos(%d,%d)%s\\p0\\bord0\\shad0\\fn%s\\fs%d\\b700\\1c%s\\1a&H%s&\\fsp%s\\q2}%s",
+        round(rb.x + rb.w), round(Y(M, rb.y + rb.h)), fade_tag(), F_TEXT_BOLD,
+        round(M.time_size), rb_body, rb_alpha, string.format("%.2f", 0.02 * M.time_size),
+        esc("-" .. fmt_time(remain, hours)))
+
+    -- Play disc: dark frosted, white glyph. Red is state, not a button.
+    local pb = M.play_box
+    local pcx, pcy = pb.x + pb.w / 2, Y(M, pb.y + pb.h / 2)
+    out[#out + 1] = fill(DISCBG, OPAQUE, circle_path(pcx, pcy, pb.w / 2))
+    out[#out + 1] = stroke(DISCBD, OPAQUE, 1, circle_path(pcx, pcy, pb.w / 2))
+    out[#out + 1] = draw_glyph_play(M, pb, state.pause)
+
+    -- Skip back / forward.
+    if hovered("back") then out[#out + 1] = hover_disc(M.back_box) end
+    out[#out + 1] = draw_chevrons(M, M.back_box, -1, WHITE, hovered("back") and OPAQUE or 0x33)
+    if hovered("fwd") then out[#out + 1] = hover_disc(M.fwd_box) end
+    out[#out + 1] = draw_chevrons(M, M.fwd_box, 1, WHITE, hovered("fwd") and OPAQUE or 0x33)
+
+    -- Volume: icon plus its own rail.
+    if hovered("vol") then out[#out + 1] = hover_disc(M.vol_box) end
+    out[#out + 1] = draw_speaker(M, M.vol_box, WHITE, hovered("vol") and OPAQUE or 0x33,
+        state.mute or state.volume <= 0)
+    local vr = M.vol_rail
+    local vp = math.max(0, math.min(1, (state.mute and 0 or state.volume) / 100))
+    out[#out + 1] = fill(TRACK, OPAQUE, rr_path(vr.x, Y(M, vr.y + vr.h), vr.w, vr.h, vr.h / 2))
+    if vp > 0 then
+        out[#out + 1] = fill(WHITE, OPAQUE,
+            rr_path(vr.x, Y(M, vr.y + vr.h), math.max(vr.h, vr.w * vp), vr.h, vr.h / 2))
+    end
+    out[#out + 1] = fill(WHITE, OPAQUE,
+        circle_path(vr.x + vr.w * vp, Y(M, vr.y + vr.h / 2), math.max(5 * M.s, vr.h)))
+
+    -- Right cluster.
+    local sub_color = state.subs and RED or WHITE
+    if hovered("sub") then out[#out + 1] = hover_disc(M.sub_box) end
+    out[#out + 1] = draw_caption_glyph(M, M.sub_box, sub_color,
+        (state.subs or hovered("sub")) and OPAQUE or 0x33)
+
+    if hovered("audio") then out[#out + 1] = hover_disc(M.audio_box) end
+    out[#out + 1] = draw_audio_glyph(M, M.audio_box, WHITE,
+        (state.aid_count > 1 or hovered("audio")) and OPAQUE or 0x33)
+
+    local chip = M.chip_box
+    local speed_text = string.format("%.1fx", state.speed or 1.0)
+    out[#out + 1] = fill(CHIPBG, OPAQUE, rr_path(chip.x, Y(M, chip.y + chip.h), chip.w, chip.h, 11 * M.s))
+    out[#out + 1] = label_mid(chip.x + chip.w / 2, Y(M, chip.y + chip.h / 2), M.chip_size,
+        F_TEXT_BOLD, 700, WHITE, hovered("speed") and OPAQUE or 0x22, "0", speed_text)
+
+    if state.playlist_count > state.playlist_pos + 1 then
+        if hovered("next") then out[#out + 1] = hover_disc(M.next_box) end
+        out[#out + 1] = draw_next_glyph(M, M.next_box, WHITE, hovered("next") and OPAQUE or 0x33)
+    end
+
+    if hovered("fs") then out[#out + 1] = hover_disc(M.fs_box) end
+    out[#out + 1] = draw_fullscreen_glyph(M, M.fs_box, WHITE, hovered("fs") and OPAQUE or 0x33)
 
     return table.concat(out, "\n")
 end
 
 local function render()
-    if state.w <= 0 or state.h <= 0 then
+    if state.fw <= 0 or state.fh <= 0 then
         return
     end
     local data = ""
@@ -389,17 +678,28 @@ local function render()
     osd.z = OSD_Z
     osd.data = data
     osd:update()
+    state.fad_in, state.fad_out = 0, 0
 end
 
 local function show()
+    if not state.visible then
+        state.fad_in = 160
+        state.fad_out = 0
+    end
     state.visible = true
     state.hide_at = mp.get_time() + HIDE_AFTER
     render()
 end
 
 local function hide()
-    state.visible = false
-    render()
+    if state.visible then
+        state.fad_out = 240
+        state.fad_in = 0
+        state.visible = false
+        -- One frame with the fade out attached, then the overlay clears.
+        render()
+        state.fad_out = 0
+    end
 end
 
 -- ----------------------------------------------------------- proof report
@@ -407,8 +707,6 @@ end
 local proof_shot = os.getenv("MIVO_BAR_PROOF_SHOT")
 local proof_delay = tonumber(os.getenv("MIVO_BAR_PROOF_DELAY") or "6") or 6
 
--- Proof runs leave a marker the moment the script is up, so a missing
--- report can be told apart from a script that never loaded.
 if proof_shot then
     local f = io.open(proof_shot .. ".loaded", "w")
     if f then
@@ -434,9 +732,7 @@ local function write_report(path, fields)
     local parts = {}
     for _, k in ipairs(keys) do
         local v = fields[k]
-        if type(v) == "number" then
-            parts[#parts + 1] = jstr(k) .. ": " .. tostring(v)
-        elseif type(v) == "boolean" then
+        if type(v) == "number" or type(v) == "boolean" then
             parts[#parts + 1] = jstr(k) .. ": " .. tostring(v)
         else
             parts[#parts + 1] = jstr(k) .. ": " .. jstr(v)
@@ -463,6 +759,8 @@ end
 
 local function take_proof_shot()
     state.visible = true
+    state.fad_in = 0
+    state.fad_out = 0
     render()
     local shot = proof_shot
     -- "window" is the only mode that carries the OSD, which is where the
@@ -471,22 +769,23 @@ local function take_proof_shot()
     mp.command_native({ "screenshot-to-file", shot, mode })
     local size = file_size(shot)
     if size <= 0 then
-        -- Fall back to the picture alone rather than leaving nothing, and
-        -- record which mode produced the file so the proof can tell them
-        -- apart.
         mode = "subtitles"
         mp.command_native({ "screenshot-to-file", shot, mode })
         size = file_size(shot)
     end
-    local L = layout()
+    local M = metrics()
     local ok = write_report(shot .. ".json", {
         mpv_version = mp.get_property("mpv-version") or "",
         video_width = mp.get_property_number("width") or 0,
         video_height = mp.get_property_number("height") or 0,
         osd_width = state.w,
         osd_height = state.h,
-        bar_height = L.bar_h,
-        bar_top = L.top,
+        frame_width = state.fw,
+        frame_height = state.fh,
+        tier = M.tier,
+        scale = M.s,
+        bar_height = M.band,
+        bar_top = state.oy + M.fh - M.band,
         time_pos = state.time,
         duration = state.duration,
         paused = state.pause,
@@ -501,17 +800,23 @@ end
 -- ------------------------------------------------------------- mpv wiring
 
 local function request_render()
-    if state.w > 0 and state.h > 0 then
+    if state.fw > 0 and state.fh > 0 then
         render()
     end
 end
 
 mp.observe_property("osd-dimensions", "native", function(_, v)
-    if v then
-        state.w = v.w or 0
-        state.h = v.h or 0
-        render()
+    if not v then
+        return
     end
+    local m = v.margins or {}
+    state.w = v.w or 0
+    state.h = v.h or 0
+    state.ox = m.l or 0
+    state.oy = m.t or 0
+    state.fw = math.max(0, (v.w or 0) - (m.l or 0) - (m.r or 0))
+    state.fh = math.max(0, (v.h or 0) - (m.t or 0) - (m.b or 0))
+    render()
 end)
 mp.observe_property("duration", "number", function(_, v)
     state.duration = v or 0
@@ -521,13 +826,13 @@ mp.observe_property("time-pos", "number", function(_, v)
     state.time = v or 0
     request_render()
 end)
+mp.observe_property("demuxer-cache-time", "number", function(_, v)
+    state.cache_time = v or 0
+    request_render()
+end)
 mp.observe_property("pause", "bool", function(_, v)
     state.pause = v and true or false
-    if state.pause then
-        show()
-    else
-        state.hide_at = mp.get_time() + HIDE_AFTER
-    end
+    if state.pause then show() else state.hide_at = mp.get_time() + HIDE_AFTER end
     request_render()
 end)
 mp.observe_property("volume", "number", function(_, v)
@@ -542,6 +847,24 @@ mp.observe_property("sid", "native", function(_, v)
     state.subs = (v ~= nil and v ~= false and v ~= "no")
     request_render()
 end)
+mp.observe_property("aid", "native", function(_, v)
+    state.aid = v
+    request_render()
+end)
+mp.observe_property("track-list", "native", function(_, v)
+    local count = 0
+    if type(v) == "table" then
+        for _, tr in ipairs(v) do
+            if tr.type == "audio" then count = count + 1 end
+        end
+    end
+    state.aid_count = count
+    request_render()
+end)
+mp.observe_property("speed", "number", function(_, v)
+    state.speed = v or 1.0
+    request_render()
+end)
 mp.observe_property("current-tracks/video", "native", function(_, v)
     if v and v.demux_h then
         state.vheight = v.demux_h
@@ -552,66 +875,109 @@ mp.observe_property("current-tracks/video", "native", function(_, v)
     end
     request_render()
 end)
+mp.observe_property("chapter-list", "native", function(_, v)
+    state.chapters = (type(v) == "table" and #v > 0) and v or nil
+    request_render()
+end)
+mp.observe_property("playlist-pos", "number", function(_, v)
+    state.playlist_pos = v or 0
+    request_render()
+end)
+mp.observe_property("playlist-count", "number", function(_, v)
+    state.playlist_count = v or 0
+    request_render()
+end)
+mp.observe_property("media-title", "string", function(_, v)
+    state.title = v or ""
+    request_render()
+end)
 
--- Hit testing, in the same pixels the bar is drawn in.
+-- Hit testing reads the same metrics the drawing does.
 local function hit_test(px, py)
-    local L = layout()
-    if py >= L.top - 6 then
-        if math.abs(py - L.track.y) <= 12 and px >= L.track.x0 - 6 and px <= L.track.x1 + 6 then
-            return "track", L
-        end
-        local function in_circle(c)
-            local dx, dy = px - c.cx, py - c.cy
-            local rr = c.r + 8
-            return dx * dx + dy * dy <= rr * rr
-        end
-        if in_circle(L.play) then return "play", L end
-        if in_circle(L.back) then return "back", L end
-        if in_circle(L.fwd) then return "fwd", L end
-        if in_circle(L.vol) then return "vol", L end
-        if in_circle(L.fs) then return "fs", L end
-        if math.abs(px - L.cc.cx) <= L.cc.w / 2 + 6
-            and math.abs(py - L.cc.cy) <= L.cc.h / 2 + 6 then
-            return "cc", L
-        end
-        return "bar", L
+    local M = metrics()
+    local function inside(box, pad)
+        pad = pad or 2 * M.s
+        return px >= box.x - pad and px <= box.x + box.w + pad
+            and py >= Y(M, box.y + box.h) - pad and py <= Y(M, box.y) + pad
     end
-    return nil, L
+    local t = M.track
+    if px >= t.x - 4 and px <= t.x + t.w + 4
+        and math.abs(py - Y(M, t.y + t.h / 2)) <= math.max(8, t.h) then
+        return "track", M
+    end
+    if inside(M.play_box) then return "play", M end
+    if inside(M.back_box) then return "back", M end
+    if inside(M.fwd_box) then return "fwd", M end
+    if inside(M.vol_box) then return "vol", M end
+    if inside({ x = M.vol_rail.x - 6, y = M.vol_rail.y - 6, w = M.vol_rail.w + 12, h = M.vol_rail.h + 12 }) then
+        return "volrail", M
+    end
+    if inside(M.sub_box) then return "sub", M end
+    if inside(M.audio_box) then return "audio", M end
+    if inside(M.chip_box) then return "speed", M end
+    if state.playlist_count > state.playlist_pos + 1 and inside(M.next_box) then return "next", M end
+    if inside(M.fs_box) then return "fs", M end
+    if py >= Y(M, M.band) then return "bar", M end
+    return nil, M
 end
 
-local function seek_to_mouse(px)
-    local L = layout()
-    local tw = L.track.x1 - L.track.x0
-    if tw <= 0 then
+local function seek_to_mouse(px, M)
+    local t = M.track
+    if t.w <= 0 then
         return
     end
-    local p = (px - L.track.x0) / tw
+    local p = (px - t.x) / t.w
     if p < 0 then p = 0 end
     if p > 1 then p = 1 end
     mp.commandv("seek", string.format("%.4f", p * 100), "absolute-percent")
 end
 
+local function set_volume_from_mouse(px, M)
+    local vr = M.vol_rail
+    if vr.w <= 0 then
+        return
+    end
+    local p = (px - vr.x) / vr.w
+    if p < 0 then p = 0 end
+    if p > 1 then p = 1 end
+    mp.set_property_number("volume", math.floor(p * 100 + 0.5))
+end
+
+local SPEEDS = { 1.0, 1.5, 2.0 }
+local function cycle_speed()
+    local now = state.speed or 1.0
+    local idx = 1
+    for i, v in ipairs(SPEEDS) do
+        if math.abs(v - now) < 0.01 then idx = i end
+    end
+    local next_speed = SPEEDS[(idx % #SPEEDS) + 1]
+    mp.set_property_number("speed", next_speed)
+end
+
 local function mouse_pos()
-    local x, y = mp.get_mouse_pos()
-    return x, y
+    return mp.get_mouse_pos()
 end
 
 mp.set_key_bindings({
     { "mouse_move", function()
         local px, py = mouse_pos()
         local id = hit_test(px, py)
-        local was_hover = state.hover
+        local was = state.hover
         state.hover = id
         state.in_bar = id ~= nil
         if state.held == "track" then
-            seek_to_mouse(px)
+            local _, M = hit_test(px, py)
+            seek_to_mouse(px, M)
+        elseif state.held == "volrail" then
+            local _, M = hit_test(px, py)
+            set_volume_from_mouse(px, M)
         end
         if not state.visible then
             show()
         else
             state.hide_at = mp.get_time() + HIDE_AFTER
         end
-        if was_hover ~= id then
+        if was ~= id then
             render()
         end
     end },
@@ -626,7 +992,8 @@ mp.enable_key_bindings("mivo_bar")
 mp.set_key_bindings({
     { "mbtn_left", function()
         local px, py = mouse_pos()
-        local id = hit_test(px, py)
+        local id, M = hit_test(px, py)
+        local held = state.held
         state.held = nil
         if id == "play" then
             mp.commandv("cycle", "pause")
@@ -636,23 +1003,38 @@ mp.set_key_bindings({
             mp.commandv("seek", "10", "relative")
         elseif id == "vol" then
             mp.commandv("cycle", "mute")
-        elseif id == "cc" then
+        elseif id == "volrail" then
+            set_volume_from_mouse(px, M)
+        elseif id == "sub" then
             mp.commandv("cycle", "sub")
+        elseif id == "audio" then
+            mp.commandv("cycle", "audio")
+        elseif id == "speed" then
+            cycle_speed()
+        elseif id == "next" then
+            mp.commandv("playlist-next")
         elseif id == "fs" then
             mp.commandv("cycle", "fullscreen")
         elseif id == "track" then
-            seek_to_mouse(px)
+            seek_to_mouse(px, M)
             show()
-        elseif not state.visible then
+        elseif id == nil and not state.visible then
             mp.commandv("cycle", "pause")
+        end
+        if held then
+            state.held = nil
         end
         render()
     end, function()
         local px, py = mouse_pos()
-        local id = hit_test(px, py)
+        local id, M = hit_test(px, py)
         if id == "track" then
             state.held = "track"
-            seek_to_mouse(px)
+            seek_to_mouse(px, M)
+            render()
+        elseif id == "volrail" then
+            state.held = "volrail"
+            set_volume_from_mouse(px, M)
             render()
         end
     end },
@@ -685,9 +1067,9 @@ local function arm_proof()
     end
     proof_armed = true
     mp.add_timeout(proof_delay, function()
-        local ok, result = take_proof_shot()
-        mp.log("info", string.format("mivo bar proof shot=%s ok=%s result=%s",
-            tostring(proof_shot), tostring(ok), tostring(result)))
+        local ok, size = take_proof_shot()
+        mp.log("info", string.format("mivo bar proof shot=%s ok=%s bytes=%s",
+            tostring(proof_shot), tostring(ok), tostring(size)))
     end)
 end
 
@@ -696,7 +1078,6 @@ mp.register_event("file-loaded", function()
     arm_proof()
 end)
 
--- Attached to a handle that is already playing: no file-loaded will come.
 if (mp.get_property_number("duration") or 0) > 0 then
     mp.add_timeout(0.5, function()
         show()

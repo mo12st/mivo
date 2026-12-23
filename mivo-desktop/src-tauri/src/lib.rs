@@ -8823,6 +8823,31 @@ fn cdp_browser_args() -> String {
 
 fn build_main_window(app: &tauri::AppHandle) -> Result<(), String> {
     let cdp_args = cdp_browser_args();
+/// Window size for the main window. MIVO_WINDOW_SIZE exists so a proof run
+/// can open the window at the width a design tier is written for: the CI
+/// screen is smaller than the layout the bar is specified against. It is
+/// unset in normal use, and the default stays exactly what it was.
+fn main_window_size() -> (f64, f64) {
+    let fallback = (1100.0, 700.0);
+    match std::env::var("MIVO_WINDOW_SIZE") {
+        Ok(raw) => {
+            let mut it = raw.split(['x', 'X']);
+            let w = it.next().and_then(|v| v.trim().parse::<f64>().ok());
+            let h = it.next().and_then(|v| v.trim().parse::<f64>().ok());
+            match (w, h) {
+                (Some(w), Some(h)) if w >= 640.0 && h >= 400.0 && w <= 5120.0 && h <= 2880.0 => {
+                    (w, h)
+                }
+                _ => {
+                    log_line("window", &format!("ignored MIVO_WINDOW_SIZE value={raw}"));
+                    fallback
+                }
+            }
+        }
+        Err(_) => fallback,
+    }
+}
+
     use tauri::Manager;
     if let Some(window) = app.get_webview_window("main") {
         log_line("window", "main window already exists; presenting it");
@@ -8833,11 +8858,12 @@ fn build_main_window(app: &tauri::AppHandle) -> Result<(), String> {
     // frameless/custom-titlebar window built and painted on the
     // user's PC but was never seen; a standard window with a
     // visible title + taskbar button cannot hide that way.
-    log_line("window", "building main window (decorated, 1100x700)");
+    let size = main_window_size();
+    log_line("window", &format!("building main window (decorated, {}x{})", size.0, size.1));
     match tauri::WebviewWindowBuilder::new(app, "main", tauri::WebviewUrl::App("index.html".into()))
             .additional_browser_args(&cdp_args)
         .title("Mivo")
-        .inner_size(1100.0, 700.0)
+        .inner_size(size.0, size.1)
         .min_inner_size(900.0, 560.0)
         .resizable(true)
         .decorations(true)
@@ -8871,7 +8897,7 @@ fn build_main_window(app: &tauri::AppHandle) -> Result<(), String> {
     match tauri::WebviewWindowBuilder::new(app, "main", tauri::WebviewUrl::App("index.html".into()))
             .additional_browser_args(&cdp_args)
         .title("Mivo")
-        .inner_size(1100.0, 700.0)
+        .inner_size(size.0, size.1)
         .decorations(true)
         .transparent(false)
         .background_color(tauri::window::Color(16, 16, 18, 255))

@@ -43,7 +43,13 @@ $dll = Join-Path $exeDir "libmpv-2.dll"
 if (-not (Test-Path $dll)) { throw "libmpv-2.dll is not beside the app: the native player cannot start" }
 Log "app=$ExePath libmpv=$dll media=$MediaUrl"
 
+# The design's widest tier needs a wider screen than the image ships with.
+& (Join-Path $PSScriptRoot "set-display.ps1") -Width 1920 -Height 1080 | ForEach-Object { Log $_ }
+Start-Sleep -Seconds 2
+
 $env:MIVO_CDP_PORT = "9222"
+# Ask for a tier A window; the app ignores this in normal use.
+$env:MIVO_WINDOW_SIZE = "1600x900"
 $env:MIVO_BAR_PROOF_SHOT = $shot
 $env:MIVO_BAR_PROOF_DELAY = "8"
 $env:MIVO_MPV_LOG = "1"
