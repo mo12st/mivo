@@ -7458,7 +7458,9 @@ function vSeasonPage() {
       ? `<div class="season-banner"><div class="dback-in">${bannerArt({ title: seasonItem.title, year: seasonItem.year, poster_url: own.poster, poster_alt_url: null, backdrop_url: null, logo_url: null, _derivedPage: true })}</div></div>`
       : "";
   return `<div class="vin season-page">${banner}
-    <div class="season-hero"><div class="dside season-side"><div class="season-poster">${art(seasonItem, false, true)}</div></div>
+    <div class="season-hero"><div class="dside season-side"><div class="season-poster">${own.posterOwn
+      ? art(seasonItem, false, true)
+      : `<div class="art"><div class="art-ph ep-ph" aria-hidden="true"><span class="ep-ph-ic">${ic("film")}</span></div></div>`}</div></div>
       <div class="season-info">
         <div class="tagrow"><span>${esc(t("derivedSeason"))}</span></div>
         <h1>${esc(partName || `${item.title} · ${t("season")(season)}`)}</h1>

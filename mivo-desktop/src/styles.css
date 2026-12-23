@@ -3278,7 +3278,14 @@ body::after{
    My List. The brand mark is a glyph inside it, not a filled rectangle in a
    second colour: the row has one filled control (Play) and everything else
    is outline, which is the rule the whole page follows. */
-.dinfo .acts .ext-card{background:none;border:1px solid var(--line);box-shadow:none}
+.dinfo .acts .ext-card{background:linear-gradient(180deg, rgba(14,14,17,.80), rgba(9,9,11,.72));
+  border:1px solid rgba(255,255,255,.14);box-shadow:none}
+/* The source pill carries a plate: with no fill the score sat on bright
+   key art and its value faded out mid-number, which reads as a clipped
+   value. The row keeps one filled control (Play); this is the quiet
+   ground the number needs to be legible, not a second primary. */
+.dinfo .acts .ext-card .ext-score{color:var(--text)}
+.dinfo .acts .ext-card .ext-score small{color:var(--soft)}
 /* The source pill sizes to its content: a long score, or a long MAL value
    beside it, is never clipped by a fixed min-width at some window width. */
 .dinfo .acts .ext-card{flex:0 0 auto;width:max-content;max-width:100%;white-space:nowrap}
