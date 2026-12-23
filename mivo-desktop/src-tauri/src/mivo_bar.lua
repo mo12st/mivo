@@ -3021,6 +3021,10 @@ local function arm_proof()
         return
     end
     proof_armed = true
+    -- The proof takes its last shot after the panels, which can be past the
+    -- end of a short fixture. keep-open holds the final frame so the shot has
+    -- a picture in it instead of an empty video output.
+    mp.set_property("keep-open", "yes")
     -- Park the playhead mid-file so the shot shows the bar in a real state:
     -- progress fill, buffered portion and the chapter ticks all visible.
     local dur = mp.get_property_number("duration") or 0

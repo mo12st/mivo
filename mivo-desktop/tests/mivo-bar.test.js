@@ -499,3 +499,9 @@ test("overlay ids stay inside the range mpv accepts", () => {
   assert.match(bar, /id = blit_seq/);
   assert.doesNotMatch(bar, /id = 640 \+ blit_seq/);
 });
+
+test("the proof holds the last frame so its last shot has a picture", () => {
+  // The fixture is 20 s and the panel sweep runs past the end of it, which is
+  // how the final shot came back as an empty video output.
+  assert.match(bar, /mp\.set_property\("keep-open", "yes"\)/);
+});
