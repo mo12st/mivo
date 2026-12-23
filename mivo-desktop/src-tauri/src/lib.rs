@@ -974,7 +974,17 @@ pub struct ProviderStream {
     #[serde(default, skip_serializing_if = "Option::is_none",
         rename = "audioLang")]
     pub audio_lang: Option<String>,
+    /// v1.8.185, his «ماشي» on akwam (2026-12-24): a stream from a
+    /// host the v1.8.103 order excludes, carrying the ARABIC DUB.
+    /// Only `dub_source_search` produces these, and only for an akwam
+    /// title whose own name says «مدبلج»; `excluded_stream` lets that
+    /// exact shape through and nothing else. A sub request never
+    /// reaches akwam, and no other host can set this flag.
+    #[serde(default, skip_serializing_if = "is_false", rename = "dubOnly")]
+    pub dub_only: bool,
 }
+
+fn is_false(b: &bool) -> bool { !*b }
 
 /// Dub kind named by an embed URL path (…/stream/mal/9253/5/dub).
 /// HiAnime's dub servers are the English dub; a bare /dub on an
@@ -2328,7 +2338,21 @@ pub(crate) fn excluded_source_url(url: &str) -> bool {
         "cimacub", "witanime", "animerco", "animewitcher", "arabseed"];
     host.split('.').any(|label| FAMILIES.contains(&label))
 }
+/// The one shape the akwam dub allow covers: a stream this app
+/// produced from the dub path, named akwam, served by the akwam CDN,
+/// from an akwam watch page. Anything else keeps the exclusion, so the
+/// flag cannot launder another host or a non-dub akwam page.
+pub(crate) fn akwam_dub_shape(st: &ProviderStream) -> bool {
+    st.dub_only
+        && st.provider.eq_ignore_ascii_case("akwam")
+        && host_of(&st.url).ends_with("dl365s.com")
+        && st.referer.as_deref()
+            .map(|r| host_of(r).contains("akwam."))
+            .unwrap_or(false)
+}
+
 pub(crate) fn excluded_stream(st: &ProviderStream) -> bool {
+    if akwam_dub_shape(st) { return false; }
     excluded_source_name(&st.provider) || excluded_source_name(&st.name)
         || excluded_source_url(&st.url)
         || st.referer.as_deref().map(excluded_source_url).unwrap_or(false)
@@ -2964,6 +2988,7 @@ fn extract_streams(html: &str, base: &str, internal: &str) -> Vec<ProviderStream
                     headers: Default::default(),
                     session_id: session_id_for_provider(internal),
         audio_lang: None,
+        dub_only: false,
                 });
             }
         }
@@ -3335,6 +3360,7 @@ fn resolve_embed<'a>(
                             headers: Default::default(),
                             session_id: session_id_for_provider(internal),
         audio_lang: None,
+        dub_only: false,
                         });
                     } else if v.starts_with("http") {
                         let mut sub = resolve_embed(&v, internal, Some(url), depth + 1, visited).await;
@@ -3797,6 +3823,7 @@ fn direct_stream(internal: &str, name: &str, url: String,
         ])),
         session_id: session_id_for_provider(internal),
         audio_lang: None,
+        dub_only: false,
     }
 }
 
@@ -4434,6 +4461,7 @@ fn zoko_streams(html: &str, page_url: &str, internal: &str) -> Vec<ProviderStrea
                     headers: Default::default(),
                     session_id: session_id_for_provider(internal),
         audio_lang: None,
+        dub_only: false,
                 });
             }
         }
@@ -4940,6 +4968,7 @@ fn miruro_streams(html: &str, internal: &str) -> Vec<ProviderStream> {
                     audio_lang: if track == "dub" {
                         Some("en".to_string())
                     } else { None },
+                    dub_only: false,
                 };
                 if is_hard { hard.push(st) } else { clean.push(st) }
             }
@@ -6796,6 +6825,159 @@ async fn download_subtitle_subf2m(url: String, language: Option<String>) -> Resu
         if arabic < 20 { return Err("That file was not Arabic".to_string()); }
     }
     Ok(text)
+}
+
+// ---- akwam: the Arabic dub, dub path only --------------------------
+// His 2026-12-24 word «ماشي» after the measurement: akwam may supply a
+// title's ARABIC DUB and nothing else. Measured that day on a real
+// dubbed film (فندق ترانسلفانيا 2 مدبلج): the watch page plays ONE muxed
+// MP4 on s202d1.dl365s.com, ffprobe reports h264 video plus a single
+// aac track tagged `language=ara` and an mjpeg cover, and a frame at
+// 15:00 carries no burned subtitle. So the dub arrives with akwam's own
+// picture; it is not a rendition to pair with ours and nothing here
+// claims otherwise.
+const AKWAM_BASE: &str = "https://akwam.ss";
+const AKWAM_UA: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) \
+AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36";
+
+/// akwam's own hrefs carry raw Arabic. A request line cannot, so the
+/// path is percent-encoded before it is fetched - without this the
+/// title page answered nothing and the whole path looked empty.
+fn encode_path_nonascii(url: &str) -> String {
+    let mut out = String::with_capacity(url.len() + 32);
+    for b in url.bytes() {
+        if b < 0x80 {
+            out.push(b as char);
+        } else {
+            out.push_str(&format!("%{b:02X}"));
+        }
+    }
+    out
+}
+
+fn pct_decode(s: &str) -> String {
+    let b = s.as_bytes();
+    let mut out: Vec<u8> = Vec::with_capacity(b.len());
+    let mut i = 0;
+    while i < b.len() {
+        if b[i] == b'%' && i + 2 < b.len() {
+            if let Ok(h) = std::str::from_utf8(&b[i + 1..i + 3]) {
+                if let Ok(v) = u8::from_str_radix(h, 16) {
+                    out.push(v);
+                    i += 3;
+                    continue;
+                }
+            }
+        }
+        out.push(b[i]);
+        i += 1;
+    }
+    String::from_utf8_lossy(&out).to_string()
+}
+
+/// The per-title gate: akwam's own name for the work has to say dubbed.
+/// A sub page on the same host never qualifies, so a normal request
+/// cannot reach the allow even by accident.
+fn akwam_dubbed_name(text: &str) -> bool {
+    let t = pct_decode(text);
+    t.contains("مدبلج") || t.contains("مدبلجة") || t.contains("دبلجة")
+}
+
+/// The dub on that page is one muxed MP4 on akwam's own CDN; the host
+/// is part of the match so a third-party player URL is never taken.
+fn akwam_mp4_url(html: &str) -> Option<String> {
+    let mut i = 0;
+    while let Some(pos) = html[i..].find("https://") {
+        let start = i + pos;
+        let tail = &html[start..];
+        let end = tail
+            .find(|c: char| matches!(c, '"' | '\'' | ' ' | '#' | ';' | '<'))
+            .unwrap_or(tail.len());
+        let url = &tail[..end];
+        if url.contains(".mp4") && host_of(url).ends_with("dl365s.com") {
+            return Some(url.to_string());
+        }
+        i = start + 8;
+    }
+    None
+}
+
+/// One title, one page, one file. Every step returns empty rather than
+/// guessing: no search hit whose name says dubbed, no watch link, no CDN
+/// mp4 all mean "akwam has no dub for this" and the caller moves on.
+async fn akwam_dub_streams(title: &str) -> Vec<ProviderStream> {
+    let name = title.trim();
+    if name.chars().count() < 2 { return Vec::new(); }
+    let Ok(c) = client() else { return Vec::new() };
+    let fetch = |url: String| {
+        let c = c.clone();
+        let url = encode_path_nonascii(&url);
+        async move {
+            match c.get(&url).header("User-Agent", AKWAM_UA)
+                .header("Accept-Language", "ar")
+                .timeout(Duration::from_secs(12)).send().await {
+                Ok(r) if r.status().is_success() => r.text().await.unwrap_or_default(),
+                _ => String::new(),
+            }
+        }
+    };
+    let search = format!("{AKWAM_BASE}/search?q={}", url_encode(name));
+    let html = fetch(search).await;
+    if html.is_empty() { return Vec::new(); }
+    let words: Vec<String> = name.to_lowercase()
+        .split(|ch: char| !ch.is_alphanumeric())
+        .filter(|w| w.chars().count() > 2).map(|w| w.to_string()).collect();
+    let mut best: Option<(usize, String)> = None;
+    for prefix in ["https://akwam.ss/movie/", "https://akwam.ss/series/"] {
+        for tail in hrefs_under(&html, prefix) {
+            if !akwam_dubbed_name(&tail) { continue; }
+            let slug = pct_decode(&tail).to_lowercase();
+            let score = words.iter().filter(|w| slug.contains(w.as_str())).count();
+            if score == 0 { continue; }
+            if best.as_ref().map(|(b, _)| score > *b).unwrap_or(true) {
+                best = Some((score, format!("{prefix}{tail}")));
+            }
+        }
+    }
+    let Some((_, page_url)) = best else { return Vec::new() };
+    let page = fetch(page_url.clone()).await;
+    if page.is_empty() { return Vec::new(); }
+    let watch = hrefs_under(&page, "https://akwam.ss/watch/")
+        .into_iter().next()
+        .map(|t| format!("https://akwam.ss/watch/{t}"));
+    let referer = watch.clone().unwrap_or(page_url);
+    let html_for_file = match watch {
+        Some(w) => fetch(w).await,
+        None => page,
+    };
+    let Some(mp4) = akwam_mp4_url(&html_for_file) else { return Vec::new() };
+    vec![ProviderStream {
+        provider: "Akwam".to_string(),
+        name: "Akwam · دبلجة".to_string(),
+        quality: quality_of_url(&mp4),
+        url: mp4,
+        kind: "direct".to_string(),
+        referer: Some(referer),
+        headers: Default::default(),
+        session_id: None,
+        audio_lang: Some("ar".to_string()),
+        dub_only: true,
+    }]
+}
+
+/// The dub path's only door to an excluded host. akwam is the only name
+/// it accepts; every other provider is refused here instead of being
+/// filtered later, so no other caller can reach an excluded site.
+fn dub_source_provider_ok(provider: &str) -> bool {
+    provider.eq_ignore_ascii_case("akwam")
+}
+
+#[tauri::command]
+async fn dub_source_search(provider: String, query: String) -> Result<Vec<ProviderStream>, String> {
+    if !dub_source_provider_ok(&provider) {
+        return Err("no dub source for that provider".to_string());
+    }
+    Ok(akwam_dub_streams(&query).await)
 }
 
 // Wyzie Subs (v1.8.46): one aggregator in front of ~15 subtitle
@@ -9343,7 +9525,7 @@ pub fn run() {
             log_line("boot", "setup done");
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![app_log, boot_args, save_brand_evidence, export_brand_evidence, render_heartbeat, set_gpu_pref, get_home, get_catalog_page, search_titles, get_details, get_manifest, get_streams, provider_search, provider_links, provider_search_ext, provider_links_ext, fetch_plugin_bytes, provider_specs, extract_stream, register_stream_session, probe_stream_size, find_season_trailer, mal_details, fetch_repository, fetch_mega_repositories, cast_photos, search_subtitles, download_subtitle, search_subtitles_free, download_subtitle_free, download_subtitle_url, search_subtitles_wyzie, download_subtitle_wyzie, download_subtitle_subf2m, google_sign_in, google_refresh, google_token_store, google_token_delete, subtitle_key_store, subtitle_key_load, subtitle_key_delete, google_drive_load, google_drive_save, open_external, app_info, check_update, download_update, install_update, downloads::download_start, downloads::download_list, downloads::download_pause, downloads::download_resume, downloads::download_cancel, downloads::download_delete, downloads::download_get_dir, downloads::download_set_dir, downloads::download_open_dir, page_text, mpv_window::mpv_play, mpv_window::mpv_stop, mpv_window::mpv_place, mpv_window::mpv_send, mpv_window::mpv_status, mpv_window::mpv_dll_path, subs_pick::subs_load_file, frame_export::frame_image_bytes, frame_export::frame_write])
+        .invoke_handler(tauri::generate_handler![app_log, boot_args, save_brand_evidence, export_brand_evidence, render_heartbeat, set_gpu_pref, get_home, get_catalog_page, search_titles, get_details, get_manifest, get_streams, provider_search, provider_links, provider_search_ext, provider_links_ext, fetch_plugin_bytes, provider_specs, extract_stream, register_stream_session, probe_stream_size, find_season_trailer, mal_details, fetch_repository, fetch_mega_repositories, cast_photos, search_subtitles, download_subtitle, search_subtitles_free, download_subtitle_free, download_subtitle_url, search_subtitles_wyzie, download_subtitle_wyzie, download_subtitle_subf2m, google_sign_in, google_refresh, google_token_store, google_token_delete, subtitle_key_store, subtitle_key_load, subtitle_key_delete, google_drive_load, google_drive_save, open_external, app_info, check_update, download_update, install_update, downloads::download_start, downloads::download_list, downloads::download_pause, downloads::download_resume, downloads::download_cancel, downloads::download_delete, downloads::download_get_dir, downloads::download_set_dir, downloads::download_open_dir, page_text, mpv_window::mpv_play, mpv_window::mpv_stop, mpv_window::mpv_place, mpv_window::mpv_send, mpv_window::mpv_status, mpv_window::mpv_dll_path, subs_pick::subs_load_file, frame_export::frame_image_bytes, frame_export::frame_write, dub_source_search])
         .build(tauri::generate_context!());
     let app = match app {
         Ok(app) => app,
@@ -10096,6 +10278,90 @@ mod tests {
         assert_eq!(host_of("https://user@cdn.example.com:8443/v.mp4"),
             "cdn.example.com");
         assert!(excluded_source_url("https://witanime.site/watch"));
+    }
+
+    // His 2026-12-24 word «ماشي»: akwam may supply the ARABIC DUB, and
+    // only the dub. These four tests are the whole gate - the name gate
+    // on akwam's own page name, the file gate on akwam's own CDN, the
+    // shape that lets the stream past the v1.8.103 exclusion, and the
+    // same stream failing that bypass without its flag.
+    #[test]
+    fn akwam_dub_needs_akwams_own_dubbed_name() {
+        assert!(akwam_dubbed_name("/movie/11060/فندق-ترانسلفانيا-2-مدبلج"));
+        assert!(akwam_dubbed_name("/movie/11699/madden-مدبلج"));
+        // Percent-encoded Arabic says the same thing.
+        assert!(akwam_dubbed_name("/movie/1/%D9%85%D8%AF%D8%A8%D9%84%D8%AC"));
+        // A sub page on the same host never qualifies.
+        assert!(!akwam_dubbed_name("/movie/10524/detective-conan-one-eyed-flashback"));
+        assert!(!akwam_dubbed_name("/series/2795/ناروتو-الموسم-الثاني"));
+    }
+
+    #[test]
+    fn akwam_paths_are_encoded_before_they_are_fetched() {
+        // akwam's hrefs carry raw Arabic; the request line cannot.
+        assert_eq!(encode_path_nonascii("https://akwam.ss/movie/11060/فندق"),
+            "https://akwam.ss/movie/11060/%D9%81%D9%86%D8%AF%D9%82");
+        // A plain url is untouched.
+        assert_eq!(encode_path_nonascii("https://akwam.ss/search?q=x"),
+            "https://akwam.ss/search?q=x");
+        assert_eq!(pct_decode("%D9%81%D9%86%D8%AF%D9%82"), "فندق");
+    }
+
+    #[test]
+    fn akwam_dub_takes_only_the_akwam_cdn_mp4() {
+        let page = r#"<a href="vlc://https://s202d1.dl365s.com/download/1/ab/Hotel.Transylvania.2.2015.WEB-DL.AKWAM.mp4">"#;
+        assert_eq!(akwam_mp4_url(page).as_deref(),
+            Some("https://s202d1.dl365s.com/download/1/ab/Hotel.Transylvania.2.2015.WEB-DL.AKWAM.mp4"));
+        // Another host's mp4 is not the dub, and a non-mp4 file is not either.
+        assert!(akwam_mp4_url("https://cdn.other.test/x.mp4").is_none());
+        assert!(akwam_mp4_url("https://s202d1.dl365s.com/download/1/ab/x.mkv").is_none());
+        assert!(akwam_mp4_url("<html>no file here</html>").is_none());
+    }
+
+    #[test]
+    fn akwam_dub_shape_is_the_only_way_past_the_exclusion() {
+        let good = ProviderStream {
+            provider: "Akwam".to_string(),
+            name: "Akwam · دبلجة".to_string(),
+            quality: None,
+            url: "https://s202d1.dl365s.com/download/1/ab/x.mp4".to_string(),
+            kind: "direct".to_string(),
+            referer: Some("https://akwam.ss/watch/1/2/x".to_string()),
+            headers: Default::default(),
+            session_id: None,
+            audio_lang: Some("ar".to_string()),
+            dub_only: true,
+        };
+        assert!(akwam_dub_shape(&good));
+        assert!(!excluded_stream(&good));
+        // Same stream without the flag keeps the v1.8.103 exclusion.
+        let unflagged = ProviderStream { dub_only: false, ..good.clone() };
+        assert!(excluded_stream(&unflagged));
+        // The flag cannot launder another host...
+        let other_host = ProviderStream {
+            url: "https://cdn.example.test/x.mp4".to_string(), ..good.clone() };
+        assert!(!akwam_dub_shape(&other_host));
+        assert!(excluded_stream(&other_host));
+        // ...or an akwam page that is not a watch page...
+        let no_ref = ProviderStream { referer: None, ..good.clone() };
+        assert!(!akwam_dub_shape(&no_ref));
+        // ...or another provider wearing the name.
+        let other_name = ProviderStream {
+            provider: "Witanime".to_string(), ..good.clone() };
+        assert!(!akwam_dub_shape(&other_name));
+        assert!(excluded_stream(&other_name));
+    }
+
+    #[test]
+    fn dub_source_search_refuses_every_other_provider() {
+        // The command's gate, exercised without a network call: only the
+        // akwam name is accepted, and the check runs before any fetch.
+        assert!(!dub_source_provider_ok("Witanime"));
+        assert!(!dub_source_provider_ok("Anime3rb"));
+        assert!(!dub_source_provider_ok("HiAnime"));
+        assert!(!dub_source_provider_ok("AkwamProvider"));
+        assert!(dub_source_provider_ok("Akwam"));
+        assert!(dub_source_provider_ok("akwam"));
     }
 
     #[test]

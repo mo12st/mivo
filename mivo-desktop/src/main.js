@@ -12395,6 +12395,48 @@ function huntDubs(item, episode, opts = {}) {
     // offered to the gate here, as the main hunt already does.
     const dubAltTitles = [item.romajiTitle, item.nativeTitle,
       ...(item.synonyms || [])].filter((x) => x && x !== item.title);
+    // akwam (his «ماشي», 2026-12-24): the ONE excluded host allowed,
+    // and only for the dub. Three things keep it narrow: this call is
+    // the only place in the app that asks for it, the Rust command
+    // refuses every other provider name, and it returns a stream only
+    // when akwam's own page name says «مدبلج». A sub request never
+    // reaches akwam. Its dub is one muxed MP4 - Arabic audio track,
+    // akwam's own clean picture, no burned subtitle - so the candidate
+    // is tagged Arabic audio, named as a dub, and marked dubOnly.
+    if (["ar", "ara"].includes(String(lang).toLowerCase())
+        && !over() && out.length < 4) {
+      // akwam files a dub under its own Arabic name, so the Arabic title
+      // goes first and the known title second. Two queries at most.
+      const akwamQueries = [...new Set([item.ar_title, item.title]
+        .filter((x) => x && String(x).trim().length > 1))].slice(0, 2);
+      let dubs = [];
+      for (const q of akwamQueries) {
+        if (over() || out.length >= 4) break;
+        try {
+          const got = await withTimeout(invoke("dub_source_search",
+            { provider: "akwam", query: q }),
+            Math.min(9000, Math.max(5000, settings.sourceTimeoutSec * 2200)));
+          if (got && got.length) { dubs = got; break; }
+        } catch { /* akwam has no dub under that name */ }
+      }
+      for (const d of dubs) {
+        const cand = directCandidate(d, { native: true, label: "Akwam",
+          source: "Akwam", title: item.title, order: 2,
+          sourceLang: "ar", audioLang: "ar", dubOnly: true });
+        // akwam's CDN sends its leaf certificate without the issuing
+        // intermediate (measured 2026-12-24: `*.dl365s.com` by SSL2BUY,
+        // verify code 21), which the proxy's strict TLS refuses. The
+        // file needs no referer - measured: 206 without one, range
+        // honoured - so the player takes the url directly and the
+        // webview's own TLS stack resolves the chain. Seek and resume
+        // ride the same range support.
+        cand.url = d.url;
+        cand.noProxy = true;
+        push(cand);
+      }
+      logEvent(`dub-akwam found=${dubs.length}`
+        + ` queries=${akwamQueries.length} lang=${lang}`);
+    }
     // Arabic dubs mostly live in the repository plugins, so they get a
     // small explicit budget too - only when the curated lanes found
     // nothing, and only real domains.
@@ -19668,6 +19710,15 @@ function renderVideoPlayer(item, url, opts = {}) {
   async function probeSubs() {
     const maybeAutoLoad = () => {
       if (loadedSubLang || settings.subLang === "off") return;
+      // Keep the automatic skip limited to this explicitly marked
+      // Akwam dub; other providers keep their existing subtitle behavior.
+      const current = currentCandidate();
+      if (current.source === "Akwam" && current.dubOnly === true
+          && settings.subLang && currentAudioKind() === settings.subLang) {
+        phaseLog(`subs-auto-skip audio=${settings.subLang}`
+          + " reason=audio-already-that-language");
+        return;
+      }
       // The chosen language auto-loads from whichever source really
       // has it — stream/HLS track or online hit. No silent
       // substitute language when the chosen one is absent.
