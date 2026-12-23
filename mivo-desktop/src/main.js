@@ -7769,6 +7769,7 @@ async function vDetails(id, mediaType, gen = null) {
       ${item.genres?.length ? `<div class="gen-line">${item.genres.map((g) => `<button data-a="dgenre" data-g="${esc(g)}">${esc(genreLabel(g))}</button>`).join("<i aria-hidden=\"true\">·</i>")}</div>` : ""}
       ${detailsTitleHtml(item)}
       ${factsLineHtml(item)}
+      ${credits ? `<div class="credits-line">${credits}</div>` : ""}
       ${(() => { const ov = ORCH?.overviewPlan ? ORCH.overviewPlan(item.overview || "") : { text: item.overview || "", collapsed: item.overview || "", needsToggle: false };
         if (!ov.text) return "";
         const srcNote = isArUi() && !hasArabicScript(ov.text)
@@ -7795,11 +7796,9 @@ async function vDetails(id, mediaType, gen = null) {
         ${imdbCardHtml(item)}
         ${isLikelyAnime(item) ? malBoxHtml(item) : ""}
       </div>
-      ${readinessHtml(item, detailsPlayTarget)}
       ${inProg ? `<div class="dprog">${progressBar(inProg, "wide")}<small>${t("resume")}${inProg.label ? " · " + esc(inProg.label) : ""} · ${fmtTime(inProg.pos)}${inProg.dur ? " / " + fmtTime(inProg.dur) + " · " + t("timeLeft")(fmtTime(Math.max(0, inProg.dur - inProg.pos))) : ""}</small></div>` : ""}
       </div></div>
     <div class="dbody">
-      <div class="sec" id="sec-ov"><h3>${t("details")}</h3><div class="kv">${kv.map(([k, v, names, act, html, wide]) => `<div${wide ? ' class="kv-wide"' : ""}><small>${k}</small><b dir="auto">${names?.length && act ? nameLinks(names, act) : html ? v : esc(v)}</b></div>`).join("")}</div></div>
       ${seasons.length ? episodesSectionHtml(item, seasons) : ""}
       ${(item.cast?.length || /^tt\d+$/.test(id) || String(id).startsWith("anilist:")) ? `<div class="sec" id="sec-cast"><div class="rh"><div><h3>${t("castCrew")}</h3></div><div class="ra"><button class="btn g sm" data-a="cast-all" data-id="${esc(id)}">${t("seeAll")}</button><button class="ib" data-a="car" data-d="-1" aria-label="Previous"><span class="flip">${ic("chevL")}</span></button><button class="ib" data-a="car" data-d="1" aria-label="Next"><span class="flip">${ic("chevR")}</span></button></div></div><div class="cast" id="cast-list">${item.cast?.length ? castCardsHtml(item.cast.map((actor) => ({ actor })), item) : `<span class="src-note">${t("loadingCharacters")}</span>`}</div></div>` : ""}
       ${(hasTrailers(item) || isLikelyAnime(item)) ? `<div class="sec" id="sec-tr"><h3>${t("trailersExtras")}</h3>
