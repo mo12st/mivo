@@ -1,6 +1,7 @@
 use std::ffi::c_void;
 use std::ptr;
 use tauri::{Manager, WebviewUrl, WebviewWindowBuilder};
+use super::log_line;
 
 type Hwnd = isize;
 
@@ -47,6 +48,7 @@ fn wide(value: &str) -> Vec<u16> {
 /// pixels; the owned transparent WebView must show both the pixels and its
 /// red marker in the runner's physical screen capture.
 pub fn start(app: &tauri::AppHandle) -> Result<(), String> {
+    log_line("overlay-proof", "begin");
     let main = app
         .get_webview_window("main")
         .ok_or_else(|| "main window is missing".to_string())?;
@@ -55,6 +57,7 @@ pub fn start(app: &tauri::AppHandle) -> Result<(), String> {
         .map_err(|e| format!("main HWND unavailable: {e}"))?
         .0 as isize;
 
+    log_line("overlay-proof", &format!("main HWND={main_hwnd}"));
     let class = wide("STATIC");
     let title = wide("Native video HWND proof surface");
     let surface = unsafe {
@@ -76,6 +79,7 @@ pub fn start(app: &tauri::AppHandle) -> Result<(), String> {
     if surface == 0 {
         return Err("could not create the native white proof surface".to_string());
     }
+    log_line("overlay-proof", &format!("native surface HWND={surface}"));
     let shown = unsafe {
         SetWindowPos(
             surface,
@@ -97,6 +101,8 @@ pub fn start(app: &tauri::AppHandle) -> Result<(), String> {
     let size = main
         .inner_size()
         .map_err(|e| format!("main client size unavailable: {e}"))?;
+    log_line("overlay-proof", &format!("main client pos={},{} size={}x{}", position.x, position.y, size.width, size.height));
+    log_line("overlay-proof", "building owned transparent WebView");
     let builder = WebviewWindowBuilder::new(
         app,
         "native-overlay-proof",
@@ -123,6 +129,7 @@ pub fn start(app: &tauri::AppHandle) -> Result<(), String> {
     overlay
         .set_size(size)
         .map_err(|e| format!("could not align proof overlay size: {e}"))?;
+    log_line("overlay-proof", "owned transparent WebView built and positioned");
     overlay
         .show()
         .map_err(|e| format!("could not show proof overlay: {e}"))?;

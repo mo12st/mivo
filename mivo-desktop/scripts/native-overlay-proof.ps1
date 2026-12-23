@@ -28,6 +28,7 @@ function Log([string]$message) {
   Write-Host $line
   Add-Content -Path $logPath -Value $line
 }
+Log "starting proof executable=$ExePath"
 
 if (-not (Test-Path $ExePath)) { throw "probe executable missing: $ExePath" }
 $env:MIVO_NATIVE_OVERLAY_PROOF = "1"
@@ -37,7 +38,15 @@ try {
   $overlayHwnd = [IntPtr]::Zero
   while ((Get-Date) -lt $deadline) {
     $process.Refresh()
-    if ($process.HasExited) { throw "Mivo exited before the overlay proof (code $($process.ExitCode))" }
+    if ($process.HasExited) {
+      $crashLog = Join-Path $env:APPDATA "Mivo/crash.log"
+      if (Test-Path $crashLog) {
+        Add-Content -Path $logPath -Value "--- app crash.log tail ---"
+        Get-Content -Path $crashLog -Tail 180 | Add-Content -Path $logPath
+      }
+      Log "Mivo exited before the overlay proof (code $($process.ExitCode))"
+      throw "Mivo exited before the overlay proof (code $($process.ExitCode))"
+    }
     $overlayHwnd = [OverlayProofWin32]::FindWindow($null, "Mivo Native Overlay Proof")
     if ($overlayHwnd -ne [IntPtr]::Zero) { break }
     Start-Sleep -Milliseconds 500
