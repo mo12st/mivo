@@ -4717,6 +4717,49 @@
     }
     return { status, code: named || r, reason: r };
   }
+  // Three states, not two, because one page produced all three tonight:
+  // SFlix -> vidrift carried Dune Part Two to a decoded 720p frame; the
+  // second embed on that same page (vidsrc.sh) is alive and says "MEDIA
+  // NOT FOUND"; and the segment CDN answers a plain client with 403
+  // while serving a real browser. Collapsing those into alive-or-dead
+  // either walls a good host or spends the budget on a dead candidate.
+  //
+  // `dead` and `unknown` are kept apart from `wall` for the same reason
+  // the domain rule was: a timeout or a transport reset from a network
+  // that is not his is not proof the host is gone.
+  function filmSourceState({ streams = 0, error = null, links = null,
+      elapsedMs = null, budgetMs = null, reason = null } = {}) {
+    if ((Number(streams) || 0) > 0) return "media";
+    const c = classifyExtractFailure({ error, links, elapsedMs, budgetMs, reason });
+    const code = String(c.code || "");
+    const why = String(c.reason || "");
+    const status = String(c.status || "-");
+    const text = String(error?.message || error || "");
+    if (status === "403" || status === "429" || status === "451"
+        || /wall|challenge|captcha/i.test(code + " " + why)
+        || /just a moment|challenge|captcha|cf-mitigated/i.test(text))
+      return "wall";
+    if (code === "no-direct-stream" || why === "no-direct-stream"
+        || code === "no-links" || why === "no-links"
+        || code === "no-player-on-page" || why === "no-player-on-page"
+        || code === "embed-only" || why === "embed-only")
+      return "empty";
+    if (code === "bad-url" || code === "source-excluded"
+        || /dns|tls|certificate|connection refused|reset by peer|network/i.test(text))
+      return "dead";
+    return "unknown";
+  }
+  // What a state costs: an empty source falls through to the next
+  // candidate immediately and is never counted against the host; a wall
+  // is our client's problem (the domain rule already handles it); only
+  // proof of death lowers the host's standing.
+  function filmSourcePolicy(state) {
+    return {
+      state,
+      fallThrough: state !== "media",
+      penalizeHost: state === "dead",
+    };
+  }
   function formatErrorDiagnostic(kind, err) {
     const name = err?.name || "Error";
     const message = err?.message || String(err ?? "unknown");
@@ -7944,7 +7987,7 @@
     genericEpisodeName, streamingEpisodeRow, episodeArtNeeds, mergeEpisodeMetadata,
     rowsForWork,
     normalizeTrackLanguages, formatErrorDiagnostic, formatLogLine, safeLogUrl,
-    classifyExtractFailure,
+    classifyExtractFailure, filmSourceState, filmSourcePolicy,
     createDedupedTaskPool, PLAYBACK_METRICS_VERSION,
     sanitizePlaybackMetrics, recordPlaybackMetric,
     summarizePlaybackMetrics,

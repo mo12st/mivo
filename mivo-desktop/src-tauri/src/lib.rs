@@ -3328,6 +3328,40 @@ async fn extract_buzz_race(
 /// Follow an embed page (and its iframe/gate chain) until direct
 /// stream URLs appear. Returns direct streams only, each tagged with
 /// the page it was extracted from as Referer.
+/// A player page that says, in so many words, that it has no media.
+/// The second embed on the SFlix film page is exactly this: alive,
+/// fast, and empty ("MEDIA NOT FOUND"). Recognising it here means the
+/// lane learns the answer in the time of one page fetch instead of
+/// spending the whole render budget on extractors that cannot succeed.
+/// Narrow on purpose: a body that carries any stream hint is never
+/// "empty", however it talks.
+fn empty_source_page(body: &str) -> Option<&'static str> {
+    let l = body.to_ascii_lowercase();
+    if l.contains(".m3u8") || l.contains(".mp4") || l.contains(".ts?")
+        || l.contains("#ext-x-") || l.contains("<video")
+        || l.contains("<iframe") || l.contains("jwplayer")
+        || l.contains("hls.js") || l.contains("file:") || l.contains("source src")
+    {
+        return None;
+    }
+    for marker in [
+        "media not found",
+        "no media found",
+        "media is not available",
+        "video not found",
+        "video is not available",
+        "no sources available",
+        "no source available",
+        "content not found",
+        "file not found",
+    ] {
+        if l.contains(marker) {
+            return Some(marker);
+        }
+    }
+    None
+}
+
 fn resolve_embed<'a>(
     url: &'a str,
     internal: &'a str,
@@ -3343,6 +3377,13 @@ fn resolve_embed<'a>(
         let Ok(body) = fetch_page_ctx(url, referer, Some(internal)).await else {
             return out;
         };
+        // Alive and empty is an answer, not a dead end: say so in one
+        // line and fall through to the next candidate immediately.
+        if let Some(marker) = empty_source_page(&body) {
+            log_line("extract-empty", &format!(
+                "host={} marker={}", host_of(url), marker));
+            return out;
+        }
         // Referer this page declares for its stream wins over the
         // embed page URL everywhere below (wrong-referer HTML
         // manifest, 2026-12-21).
