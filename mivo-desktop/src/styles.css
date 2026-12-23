@@ -1,9 +1,14 @@
 
-:root{--vpy:28px;--vpx:32px;--bg:#101012;--bg2:#151518;--card:#202024;--elev:#28282D;--red:#F04452;--crimson:#761D2C;--red2:#B92D40;--text:#F2EEEE;--muted:#A3A3AB;--soft:#CFCBCC;--line:rgba(255,255,255,.07);--on-accent:#fff;--glow:rgba(240,68,82,.35);--font-head:'Bricolage Grotesque',Manrope,Cairo,system-ui,sans-serif;--font-body:Manrope,Cairo,system-ui,sans-serif;--fs:14px;--r:14px;--sw:236px;--card-w:176px;--ease:cubic-bezier(.2,.7,.2,1);--t:200ms;color-scheme:dark}
+:root{--vpy:28px;--vpx:32px;--bg:#101012;--bg2:#151518;--card:#202024;--elev:#28282D;--red:#F04452;--crimson:#761D2C;--red2:#B92D40;--text:#F2EEEE;--muted:#A3A3AB;--soft:#CFCBCC;--line:rgba(255,255,255,.07);--on-accent:#fff;--glow:rgba(240,68,82,.35);--font-head:'Bricolage Grotesque',Manrope,Cairo,system-ui,sans-serif;--font-body:Manrope,Cairo,system-ui,sans-serif;--fs:14px;--r:14px;--sw:236px;--card-w:176px;--ease:cubic-bezier(.2,.7,.2,1);--t:200ms;--scrim-from:90deg;color-scheme:dark}
 *{box-sizing:border-box}
 html,body{height:100%}
 body{margin:0;background:var(--bg);color:var(--text);font:var(--fs)/1.5 var(--font-body);overflow:hidden;-webkit-font-smoothing:antialiased;display:flex;flex-direction:column}
 [dir=rtl] body{font-family:Cairo,Manrope,system-ui,sans-serif}
+/* The scrim angle is the one place direction is decided: 90deg puts the dark
+   stop at the left edge, 270deg at the right edge. Every hero scrim reads it,
+   so the dark stop always sits on the side the copy sits on. Never mirror a
+   gradient without moving the copy with it. */
+[dir=rtl]{--scrim-from:270deg}
 button,select,input{font:inherit;color:inherit}
 button{cursor:pointer}
 svg.i{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;flex:none}
@@ -114,8 +119,10 @@ kbd{font:600 11px Manrope,sans-serif;background:rgba(255,255,255,.07);border-rad
 [dir=rtl] .slide .art svg{transform:translateX(-18%) scale(1.05)}
 .slide.on .art svg{transform:translateX(15%) scale(1.14)}
 [dir=rtl] .slide.on .art svg{transform:translateX(-15%) scale(1.14)}
-.shade{position:absolute;inset:0;background:linear-gradient(90deg,rgba(16,16,18,.94) 0%,rgba(16,16,18,.6) 38%,rgba(16,16,18,0) 74%),linear-gradient(0deg,rgba(16,16,18,.75),rgba(16,16,18,0) 45%)}
-[dir=rtl] .shade{background:linear-gradient(270deg,rgba(16,16,18,.94) 0%,rgba(16,16,18,.6) 38%,rgba(16,16,18,0) 74%),linear-gradient(0deg,rgba(16,16,18,.75),rgba(16,16,18,0) 45%)}
+/* Dark stop on the copy side, taken from --scrim-from (see :root). A blind
+   mirrored copy of this rule put the dark stop on the opposite side to the
+   copy wherever the copy's own side was set elsewhere. */
+.shade{position:absolute;inset:0;background:linear-gradient(var(--scrim-from),rgba(16,16,18,.94) 0%,rgba(16,16,18,.6) 38%,rgba(16,16,18,0) 74%),linear-gradient(0deg,rgba(16,16,18,.75),rgba(16,16,18,0) 45%)}
 .sc{position:absolute;inset-block:0;inset-inline-start:0;width:min(560px,86%);padding:0 clamp(24px,4vw,52px);display:flex;flex-direction:column;justify-content:center;gap:14px}
 .sc h1{margin:0;font-size:clamp(28px,3.4vw,44px);line-height:1.08;font-weight:800;letter-spacing:-.02em;text-wrap:balance}
 .sc p{margin:0;color:var(--soft);max-width:46ch;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
@@ -2252,13 +2259,7 @@ h1.title-fx{background:linear-gradient(180deg,var(--text) 52%,color-mix(in srgb,
 /* split exhibition hero: editorial column + framed backdrop plate */
 .spot-hero{height:clamp(520px,72vh,660px);margin:-84px 0 10px;border:1px solid var(--line);border-radius:6px;background:var(--bg2);box-shadow:none}
 .spot-hero .slide .spot-img{position:absolute;top:0;bottom:64px;inset-inline-start:43%;inset-inline-end:0;width:auto;height:auto;border-inline-start:1px solid var(--line)}
-.spot-hero .shade{inset-inline-start:43%;bottom:64px;background:linear-gradient(90deg,var(--bg2),transparent 16%)}
-/* engine/ui: the RTL mirror is for the horizontal scrim only. It used to
-   be unscoped, so its specificity (0,3,0) beat the stacked-hero rule at
-   max-width:900px (0,2,0) and Arabic kept a right-edge gradient where the
-   layout wants a floor: the stacked title and overview sat on bright
-   artwork. Scoped to the widths that actually use the horizontal scrim. */
-@media(min-width:901px){[dir=rtl] .spot-hero .shade{background:linear-gradient(270deg,var(--bg2),transparent 16%)}}
+.spot-hero .shade{inset-inline-start:43%;bottom:64px;background:linear-gradient(var(--scrim-from),var(--bg2),transparent 16%)}
 .spot-hero .sc{width:43%;padding:104px 40px 108px;justify-content:center}
 .spot-hero .sc h1{font-size:clamp(36px,3.6vw,56px)}
 .spot-hero .tag{background:none;border:1px solid var(--red);color:var(--text);box-shadow:none;border-radius:3px;letter-spacing:.14em}
@@ -2883,3 +2884,17 @@ img.wordmark{width:96px;height:auto;display:block;object-fit:contain;
    numbers". The chip and the flex gap that made room for it go. */
 .rail .rh h2{display:block}
 .rail .rh h2::before{content:none;display:none}
+
+/* engine/ui — the search field clipped the wrong end in Arabic.
+   A placeholder longer than the field is cut at its logical end. In English
+   that end is the tail, so the first word survives ("Search movies, shows").
+   In Arabic the field's direction put the Latin placeholder's logical end at
+   its first word, so the plate read "h movies, shows, anime" — the wrong end
+   was the one being clipped. Chrome cuts an input's placeholder at the
+   field's logical end whatever the placeholder's own script, so the fix is
+   to stop it overflowing: the desktop field is 36px wider (the Ctrl K hint
+   had taken that room) and the placeholder text is short enough to fit it
+   (i18n: en "Search movies, shows…", ar "ابحث عن أفلام ومسلسلات…", eg
+   "دوّر على فيلم أو مسلسل…"). Measured in the real top bar at 1600x900:
+   field content 179px, placeholders 169/170/159px. */
+@media(min-width:1241px){#top .sbar{width:300px}}

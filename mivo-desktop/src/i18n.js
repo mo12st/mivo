@@ -14,7 +14,7 @@
 const STR = {
   en: {
     home:"Home",discover:"Discover",movies:"Movies",tv:"TV Shows",anime:"Anime",animation:"Animation",library:"Library",history:"History",downloads:"Downloads",extensions:"Extensions",settings:"Settings",controlCenter:"Control Center",
-    guest:"Guest",localProfile:"Local profile",profile:"Profile",profileSub:"Your Google account, lists and viewing stats in one place.",moviesWatched:"Movies watched",seriesWatched:"Series watched",finishedTitles:"Finished",yourLists:"Your lists",recentHistory:"Recent history",profileLocalNote:"Your lists, history and progress sync to your Google account (hidden Drive app folder) and come back when you sign in anywhere.",profileGuestBody:"Sign in with Google and this page becomes your profile — your avatar and name, with your lists and stats under them.",searchPh:"Search movies, shows, anime…",featured:"Featured",
+    guest:"Guest",localProfile:"Local profile",profile:"Profile",profileSub:"Your Google account, lists and viewing stats in one place.",moviesWatched:"Movies watched",seriesWatched:"Series watched",finishedTitles:"Finished",yourLists:"Your lists",recentHistory:"Recent history",profileLocalNote:"Your lists, history and progress sync to your Google account (hidden Drive app folder) and come back when you sign in anywhere.",profileGuestBody:"Sign in with Google and this page becomes your profile — your avatar and name, with your lists and stats under them.",searchPh:"Search movies, shows…",featured:"Featured",
     watchNow:"Watch Now",moreDetails:"More Details",addLib:"Add to Library",inLib:"In Library",seeAll:"See all",
     trending:"Trending Now",popMovies:"Popular Movies",popTv:"Popular TV Shows",animeColl:"Anime Collection",recent:"Recently Added",recommended:"Recommended For You",contWatch:"Continue Watching",
     discoverSub:"Search the entire catalogue, then narrow it down.",moviesSub:"Browse the full catalogue of movies.",tvSub:"Browse the full catalogue of TV shows.",animeSub:"Japanese anime only — western cartoons live under Animation.",animationSub:"Animated movies and shows from outside Japan — anime has its own section.",
@@ -199,7 +199,7 @@ const STR = {
   },
   ar: {
     home:"الرئيسية",discover:"استكشف",movies:"أفلام",tv:"مسلسلات",anime:"أنمي",animation:"رسوم متحركة",library:"المكتبة",history:"السجل",downloads:"التنزيلات",extensions:"الإضافات",settings:"الإعدادات",controlCenter:"مركز التحكم",
-    guest:"ضيف",localProfile:"ملف محلي",profile:"الملف الشخصي",profileSub:"حساب جوجل وقوائمك وإحصائيات مشاهدتك في مكان واحد.",moviesWatched:"أفلام شاهدتها",seriesWatched:"مسلسلات شاهدتها",finishedTitles:"خلّصتها",yourLists:"قوائمك",recentHistory:"آخر مشاهداتك",profileLocalNote:"قوائمك وهيستوريك وتقدمك بيتحفظوا على حساب جوجل بتاعك (ملف مخفي في درايف) ويرجعولك لما تسجل دخول في أي مكان.",profileGuestBody:"سجّل دخول بجوجل والصفحة دي تبقى بروفايلك — صورتك واسمك، وتحتاهم قوائمك وإحصائياتك.",searchPh:"ابحث عن أفلام ومسلسلات وأنمي…",featured:"مميز",
+    guest:"ضيف",localProfile:"ملف محلي",profile:"الملف الشخصي",profileSub:"حساب جوجل وقوائمك وإحصائيات مشاهدتك في مكان واحد.",moviesWatched:"أفلام شاهدتها",seriesWatched:"مسلسلات شاهدتها",finishedTitles:"خلّصتها",yourLists:"قوائمك",recentHistory:"آخر مشاهداتك",profileLocalNote:"قوائمك وهيستوريك وتقدمك بيتحفظوا على حساب جوجل بتاعك (ملف مخفي في درايف) ويرجعولك لما تسجل دخول في أي مكان.",profileGuestBody:"سجّل دخول بجوجل والصفحة دي تبقى بروفايلك — صورتك واسمك، وتحتاهم قوائمك وإحصائياتك.",searchPh:"ابحث عن أفلام ومسلسلات…",featured:"مميز",
     watchNow:"شاهد الآن",moreDetails:"مزيد من التفاصيل",addLib:"أضف إلى المكتبة",inLib:"في المكتبة",seeAll:"عرض الكل",
     trending:"الأكثر رواجًا",popMovies:"أفلام شائعة",popTv:"مسلسلات شائعة",animeColl:"مجموعة الأنمي",recent:"أضيف حديثًا",recommended:"مقترح لك",contWatch:"متابعة المشاهدة",
     discoverSub:"ابحث في الكتالوج كله وبعدين ضيّق النتائج.",moviesSub:"تصفح كتالوج الأفلام كله.",tvSub:"تصفح كتالوج المسلسلات كله.",animeSub:"أنمي ياباني بس — الكرتون الغربي في قسم الرسوم المتحركة.",animationSub:"أفلام ومسلسلات رسوم متحركة من بره اليابان — الأنمي ليه قسمه لوحده.",
@@ -398,7 +398,7 @@ STR.tr = { home:"Ana Sayfa",discover:"Keşfet",movies:"Filmler",tv:"Diziler",ani
   STR.eg = { ...STR.ar,
     home:"الرئيسية",discover:"اكتشف",movies:"أفلام",tv:"مسلسلات",library:"مكتبتي",
     history:"اللي شفته",downloads:"التنزيلات",settings:"الإعدادات",controlCenter:"مركز التحكم",
-    searchPh:"دوّر على فيلم أو مسلسل أو أنمي…",watchNow:"شغّل دلوقتي",
+    searchPh:"دوّر على فيلم أو مسلسل…",watchNow:"شغّل دلوقتي",
     moreDetails:"تفاصيل أكتر",addLib:"زوّد في مكتبتي",inLib:"في مكتبتي",
     seeAll:"شوف الكل",trending:"الرائج دلوقتي",contWatch:"كمّل مشاهدة",
     recommended:"مقترح ليك",recent:"لسه نازل",back:"ارجع",overview:"نبذة",
