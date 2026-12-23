@@ -652,7 +652,7 @@ const SETTINGS_DEFAULTS = { version: 1, lang: "en", startup: "home", collapsed: 
   quality: "auto", dubLang: "original", subLang: "ar",
   autoplayNext: true, skipIntro: true, playbackRate: 1, audio8d: false,
   audio8dIntensity: 70, showServerDubs: false, defaultVolume: 100, rememberVolume: true,
-  fullscreenOnPlay: true, seekStep: 10, volumeStep: 10, controlsHideSec: 3,
+  fullscreenOnPlay: true, nativeEngine: false, seekStep: 10, volumeStep: 10, controlsHideSec: 3,
   doubleClickSeek: true, subStyle: { size: 100, color: "#F2EEEE", bg: 72, line: -4, delay: 0 },
   smartDownloads: false, deleteWatched: false, downloadQuality: "auto", gamepad: true,
   historyEnabled: true, resumeEnabled: true, historyLimit: 100, sourceTimeoutSec: 6,
@@ -9105,7 +9105,7 @@ const SECTION_KEYS = {
   playback: ["episodeOpenMode",
     "quality", "dubLang", "subLang", "autoplayNext", "skipIntro",
     "playbackRate", "audio8d", "audio8dIntensity", "showServerDubs", "defaultVolume", "rememberVolume"],
-  player: ["fullscreenOnPlay", "seekStep", "volumeStep", "controlsHideSec",
+  player: ["fullscreenOnPlay", "nativeEngine", "seekStep", "volumeStep", "controlsHideSec",
     "doubleClickSeek", "subStyle"],
   downloads: ["smartDownloads", "deleteWatched", "downloadQuality"],
   keyboard: ["seekStep", "volumeStep", "gamepad"],
@@ -9670,9 +9670,16 @@ async function vSettings() {
     catch { /* ignore */ }
     try { dlDirInfo = await invoke("download_get_dir"); } catch { /* keep */ }
   }
+  let nativeDllStatus = null;
+  if (settings.nativeEngine && platform === "windows") {
+    try {
+      const path = await invoke("mpv_dll_path");
+      nativeDllStatus = path ? { state: "found", path } : { state: "missing" };
+    } catch { nativeDllStatus = { state: "unknown" }; }
+  }
   const searching = !!setQ.trim();
   const shown = searching ? SET_SECTIONS.map(([k]) => k) : [setSec];
-  const body = shown.map((sec) => settingsSection(sec, version, platform))
+  const body = shown.map((sec) => settingsSection(sec, version, platform, nativeDllStatus))
     .filter(Boolean).join("");
   return `<div class="vin"><div class="ph"><div><h1>${t("settings")}</h1></div>
       <div class="sbar set-search">${ic("search")}
@@ -9684,7 +9691,7 @@ async function vSettings() {
     <input type="file" id="set-import-file" accept="application/json,.json" hidden></div></div></div>`;
 }
 
-function settingsSection(sec, version, platform) {
+function settingsSection(sec, version, platform, nativeDllStatus = null) {
   const meta = SET_SECTIONS.find(([k]) => k === sec);
   let groups = "";
   if (sec === "general") {
@@ -9788,6 +9795,12 @@ function settingsSection(sec, version, platform) {
     ]);
   } else if (sec === "player") {
     const st = subStyle();
+    const nativeDllNote = !settings.nativeEngine ? "" :
+      nativeDllStatus?.state === "missing" ? t("nativeEngineMissing") :
+      nativeDllStatus?.state === "found"
+        ? t("nativeEngineFound")(esc(nativeDllStatus.path))
+        : t("nativeEngineCheckFailed");
+    const nativeEngineDesc = `${t("nativeEngineBody")}${nativeDllNote ? `<br>${nativeDllNote}` : ""}`;
     const subSlider = (label, field, min, max, step, fmt) => {
       if (!setMatch(`${t("subStyle")} ${label}`)) return "";
       return `<div class="sr"><div><b>${label}</b></div><div class="ctl2"><span class="slider-ctl">
@@ -9796,6 +9809,8 @@ function settingsSection(sec, version, platform) {
         <b data-subval-for="${field}">${fmtSetVal(st[field], fmt)}</b></span></div></div>`;
     };
     groups = sGroup([
+      platform === "windows" ? sRow(t("nativeEngine"), nativeEngineDesc,
+        sToggle("nativeEngine", t("nativeEngine")), "libmpv native engine") : "",
       sRow(t("fullscreenOnPlay"), t("fullscreenOnPlayBody"), sToggle("fullscreenOnPlay", t("fullscreenOnPlay"))),
       sRow(t("seekStep"), t("seekStepBody"), sSlider("seekStep", 5, 60, 5, "s")),
       sRow(t("volumeStep"), "", sSlider("volumeStep", 5, 25, 5, "pct")),
@@ -20021,6 +20036,7 @@ document.addEventListener("click", async (e) => {
         invoke?.("set_gpu_pref", { enabled: !!settings[k] }).catch(() => {});
         toast(t("gpuRestart"));
       }
+      if (k === "nativeEngine") render();
     },
     "theme-apply": () => {
       settings.theme = el.dataset.v; themePreviewId = null;

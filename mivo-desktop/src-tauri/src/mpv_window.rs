@@ -129,6 +129,13 @@ fn dll_candidates() -> Vec<String> {
 }
 
 #[cfg(target_os = "windows")]
+#[tauri::command]
+pub fn mpv_dll_path() -> Option<String> {
+    dll_candidates().into_iter()
+        .find(|path| std::path::Path::new(path).is_file())
+}
+
+#[cfg(target_os = "windows")]
 unsafe fn load_api() -> Result<(Handle, Api), String> {
     use std::mem::transmute;
     let mut module: Handle = ptr::null_mut();
@@ -354,6 +361,11 @@ pub fn mpv_place(_x: i32, _y: i32, _w: i32, _h: i32) -> Result<(), String> {
 #[tauri::command]
 pub fn mpv_status() -> String {
     "unsupported".to_string()
+}
+#[cfg(not(target_os = "windows"))]
+#[tauri::command]
+pub fn mpv_dll_path() -> Option<String> {
+    None
 }
 
 // What is knowingly missing in this first build, so nobody has to
