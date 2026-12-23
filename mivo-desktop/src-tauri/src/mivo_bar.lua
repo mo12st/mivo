@@ -3108,12 +3108,16 @@ local function arm_proof()
             local size = shot_to(path)
             mp.log("info", string.format("mivo bar proof arabic=%s bytes=%s",
                 tostring(path), tostring(size)))
-            if state.buffering then
-                local pill = proof_shot:gsub("%.png$", "") .. "-buffering-ar.png"
-                local n = shot_to(pill)
-                mp.log("info", string.format("mivo bar proof arabic pill=%s bytes=%s",
-                    tostring(pill), tostring(n)))
-            end
+            -- The pill is not up during this pass, so put it up: its label is
+            -- the other place the bar draws Arabic.
+            local was_buffering = state.buffering
+            state.buffering = true
+            render()
+            local pill = proof_shot:gsub("%.png$", "") .. "-buffering-ar.png"
+            local n = shot_to(pill)
+            mp.log("info", string.format("mivo bar proof arabic pill=%s bytes=%s",
+                tostring(pill), tostring(n)))
+            state.buffering = was_buffering
             state.rtl = was
             render()
             next_fn()

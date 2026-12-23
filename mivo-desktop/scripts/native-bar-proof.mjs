@@ -213,7 +213,11 @@ async function main() {
     else if (statSync(pill).size <= 1000) problems.push(`the buffering pill shot is empty (${statSync(pill).size} bytes)`);
   }
   if (problems.length) {
-    console.error(`[bar-proof] FAIL: ${problems.join("; ")}`);
+    // The workflow only keeps this process's stdout, so a failure printed to
+    // stderr alone is a red run with no reason in the log.
+    const line = `[bar-proof] FAIL: ${problems.join("; ")}`;
+    console.log(line);
+    console.error(line);
     process.exit(1);
   }
   log(`PASS: bar drew ${report.overlay_bytes} bytes over a ${report.video_height}p picture at ${report.time_pos}s`);
