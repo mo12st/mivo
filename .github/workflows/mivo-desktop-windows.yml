@@ -150,8 +150,14 @@ jobs:
             echo "release $TAG exists without an installer: adding one"
             gh release upload "$TAG" "${FILES[@]}" --repo "$GITHUB_REPOSITORY" --clobber
           else
+            # --target pins the tag to the commit this run was built from.
+            # Without it gh tags the default branch head at publish time, so
+            # the tag named a different tree than the installer: v1.8.183
+            # was built from 6370261c4 and tagged on 36bd3086f. A tag that
+            # moves is worse than one that is a commit ahead, so it is
+            # pinned here rather than retagged after the fact.
             gh release create "$TAG" "${FILES[@]}" --repo "$GITHUB_REPOSITORY" $DRAFT \
-              --title "Mivo $V" --generate-notes
+              --target "$GITHUB_SHA" --title "Mivo $V" --generate-notes
           fi
           gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json tagName,assets \
             -q '.tagName, (.assets[] | "\(.name) \(.size) bytes")'
