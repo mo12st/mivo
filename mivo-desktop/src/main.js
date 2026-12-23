@@ -17171,6 +17171,10 @@ try {
   const ev = window.__TAURI__?.event;
   if (ev?.listen) ev.listen("mivo://mpv-state", (e) => nativeOnState(e.payload));
 } catch { /* no bridge, no state */ }
+// A fullscreen toggle moves the player rectangle between two state events,
+// so the picture would lag a second behind it. Move it on the event itself.
+document.addEventListener("fullscreenchange", () => nativeSyncRect());
+window.addEventListener("resize", () => nativeSyncRect());
 // A failed native start is never silent: he is about to watch a different
 // player, and the line says which one and why.
 function nativeFailureLine(reason) {
@@ -17211,6 +17215,9 @@ function nativePlayAttempt(url, opts, fallbackHtml5) {
         + ` hls=${currentPlayback?.hls ? 1 : 0}`);
       // The bar cannot see the app's sources, so it is told what they are;
       // the pick comes back as mivo-quality.
+      // The rect is measured before the window is up; take it again now that
+      // the player is on screen, so the picture is never a size behind.
+      nativeSyncRect();
       const items = nativeQualityList();
       if (items.length) {
         nativeTellBar("qualities", JSON.stringify({
