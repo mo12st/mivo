@@ -323,30 +323,44 @@ const _detailsCache = ORCH?.createBoundedCache
 // ---------- production companies ----------
 // The catalogue feed carries no company field (checked against live
 // Cinemeta meta: cast, director, writer, genres, country and nothing
-// else), so companies are read from Wikidata by IMDb id, one request
-// per 40 titles, with the English Wikipedia infobox as the fallback
-// for the titles Wikidata has none for. Measured 2026-12-23 on 132
-// live titles across eight catalogue pages: Wikidata answered 76.5%
-// (films 84.6%, series 61.7%) and the infobox fallback answered the
-// rest. Nothing here waits on a render: an item gains its companies
-// when the answer lands, and the answer is cached.
+// else), so companies come from Wikidata P272 by IMDb id, one request
+// per 40 titles, with the English Wikipedia infobox as the fallback for
+// the titles Wikidata has none for. Measured 2026-12-23 on 132 live
+// titles across eight catalogue pages: Wikidata answered 76.5% (films
+// 84.6%, series 61.7%) and the infobox answered the rest.
+//
+// Each company then gets an identity and a logo: the Q-id from P272, or
+// the article the infobox linked resolved through Wikidata's sitelinks
+// (a label lookup is ambiguous - "Netflix" answers four entities), and
+// the logo from P154 on Commons. Measured on the same sample: 13 of the
+// 17 companies that would earn a tile have a P154 logo, 34 of the 48 on
+// two or more titles. A company with no logo carries its initials so a
+// tile is never a blank square.
+//
+// Nothing here waits on a render: an item gains its companies when the
+// answer lands, and the answer is cached.
 const COMPANIES = window.MivoCompanies || null;
 const COMPANIES_CACHE = "mivo-companies-cache";
-const COMPANIES_HIT_TTL = 30 * 86400000;
+const COMPANIES_TTL = 30 * 86400000;
 const COMPANIES_MISS_TTL = 7 * 86400000;
 const COMPANIES_INFLIGHT = new Set();
 const companiesLang = () => (["ar", "eg"].includes(settings.lang) ? "ar" : "en");
-const companiesKey = (id, lang) => "v1|" + lang + "|" + id;
+const companiesTitleKey = (id, lang) => "t|v2|" + lang + "|" + id;
+const companyRefKey = (name) => "c|v1|" + String(name || "").trim().toLowerCase();
 
-function applyCompanies(item, names) {
-  if (!item) return false;
-  const list = (names || []).filter((n) => typeof n === "string" && n.trim());
-  item.companies = list.slice(0, 6);
-  return list.length > 0;
+function companyRef(name, id, logo) {
+  return { name, id: id || null, slug: COMPANIES.companySlug(name),
+    logo: logo || null, initials: COMPANIES.companyInitials(name) };
+}
+
+function companiesCacheSave(cache) {
+  const keys = Object.keys(cache);
+  if (keys.length > 900) for (const k of keys.slice(0, keys.length - 900)) delete cache[k];
+  safeSet(COMPANIES_CACHE, cache);
 }
 
 async function companiesViaWikidata(ids, lang) {
-  const out = { companies: {}, articles: {} };
+  const out = { companies: {}, companyIds: {}, articles: {} };
   const batch = COMPANIES.WIKIDATA_BATCH;
   for (let i = 0; i < ids.length; i += batch) {
     const chunk = ids.slice(i, i + batch);
@@ -358,6 +372,7 @@ async function companiesViaWikidata(ids, lang) {
         "companies wikidata " + chunk.length, 12000);
       const part = COMPANIES.parseWikidata(data);
       Object.assign(out.companies, part.companies);
+      Object.assign(out.companyIds, part.companyIds);
       Object.assign(out.articles, part.articles);
     } catch (e) { phaseLog("companies wikidata failed " + chunk.length + " " + (e?.name || e)); }
   }
@@ -368,20 +383,49 @@ async function companiesViaWikipedia(article) {
   try {
     const data = await fetchJsonLogged(COMPANIES.wikipediaUrl(article),
       "companies wiki " + article, 8000);
-    const hit = COMPANIES.companiesFromInfobox(COMPANIES.wikitextOf(data));
-    return hit ? hit.names : [];
-  } catch { return []; }
+    return COMPANIES.companiesFromInfobox(COMPANIES.wikitextOf(data));
+  } catch { return null; }
 }
 
-function companiesCacheSave(cache) {
-  const keys = Object.keys(cache);
-  if (keys.length > 600) for (const k of keys.slice(0, keys.length - 600)) delete cache[k];
-  safeSet(COMPANIES_CACHE, cache);
+// Article titles -> Q-ids, 50 at a time. The article a person linked is
+// exact; matching the displayed name is not.
+async function companyIdsForArticles(articles) {
+  const out = {};
+  const unique = [...new Set((articles || []).filter(Boolean))];
+  for (let i = 0; i < unique.length; i += COMPANIES.ENTITIES_BATCH) {
+    const chunk = unique.slice(i, i + COMPANIES.ENTITIES_BATCH);
+    const url = COMPANIES.wikipediaIdsUrl(chunk);
+    if (!url) continue;
+    try {
+      const data = await fetchJsonLogged(url, "company ids " + chunk.length, 9000);
+      Object.assign(out, COMPANIES.parseWikipediaIds(data));
+    } catch { phaseLog("company ids failed " + chunk.length); }
+  }
+  return out;
 }
 
-// Attach companies to items in place. Returns how many titles ended up
-// with at least one company. Safe to call for the same items twice: an
-// id already in flight is skipped, and a cached answer is instant.
+// Logos by Q-id, 60 at a time, from Wikidata P154 (a Commons file).
+async function companyLogos(qids) {
+  const out = {};
+  const unique = [...new Set((qids || []).filter(Boolean))];
+  for (let i = 0; i < unique.length; i += 60) {
+    const chunk = unique.slice(i, i + 60);
+    const query = COMPANIES.logoQuery(chunk);
+    if (!query) continue;
+    try {
+      const data = await fetchJsonLogged(
+        "https://query.wikidata.org/sparql?format=json&query=" + encodeURIComponent(query),
+        "company logos " + chunk.length, 12000);
+      Object.assign(out, COMPANIES.parseLogoBindings(data));
+    } catch { phaseLog("company logos failed " + chunk.length); }
+  }
+  return out;
+}
+
+// Attach companies, their ids and their logos to items in place.
+// Returns how many titles ended up with at least one company. Safe to
+// call for the same items twice: an id already in flight is skipped and
+// a cached answer is instant.
 async function enrichCompanies(items) {
   if (!COMPANIES) return 0;
   const list = (items || []).filter((i) => i && /^tt\d+$/.test(String(i.id || "")));
@@ -389,47 +433,90 @@ async function enrichCompanies(items) {
   const lang = companiesLang();
   const cache = { ...store(COMPANIES_CACHE, {}) };
   const fresh = (e) => e && Date.now() - (e.at || 0)
-    < ((Array.isArray(e.companies) && e.companies.length) ? COMPANIES_HIT_TTL : COMPANIES_MISS_TTL);
+    < ((e.entries && e.entries.length) ? COMPANIES_TTL : COMPANIES_MISS_TTL);
+
+  // 1. titles -> company names (Wikidata, then Wikipedia for the misses)
+  const need = list.filter((i) => !fresh(cache[companiesTitleKey(i.id, lang)])
+    && !COMPANIES_INFLIGHT.has(companiesTitleKey(i.id, lang)));
+  if (need.length) {
+    for (const item of need) COMPANIES_INFLIGHT.add(companiesTitleKey(item.id, lang));
+    try {
+      const wd = await companiesViaWikidata(need.map((i) => i.id), lang);
+      const toWiki = [];
+      for (const item of need) {
+        const names = wd.companies[item.id] || [];
+        const ids = wd.companyIds[item.id] || [];
+        if (names.length) {
+          cache[companiesTitleKey(item.id, lang)] = { at: Date.now(),
+            entries: names.map((name, k) => ({ name, id: ids[k] || null, article: null })) };
+        } else if (wd.articles[item.id]) {
+          toWiki.push(item);
+        } else {
+          cache[companiesTitleKey(item.id, lang)] = { at: Date.now(), entries: [] };
+        }
+      }
+      // Three at a time: a rail of misses must not open two dozen
+      // requests on the owner's line at once.
+      let cursor = 0;
+      const worker = async () => {
+        while (cursor < toWiki.length) {
+          const item = toWiki[cursor++];
+          const hit = await companiesViaWikipedia(wd.articles[item.id]);
+          const entries = hit ? hit.names.map((name) => ({ name, id: null,
+            article: (hit.articles && hit.articles[name]) || null })) : [];
+          cache[companiesTitleKey(item.id, lang)] = { at: Date.now(), entries };
+        }
+      };
+      await Promise.all([worker(), worker(), worker()]);
+    } finally {
+      for (const item of need) COMPANIES_INFLIGHT.delete(companiesTitleKey(item.id, lang));
+    }
+  }
+
+  // 2. companies -> Q-id and logo, resolved once per company and shared
+  // across every title that names it.
+  const entries = [];
+  for (const item of list) {
+    const hit = cache[companiesTitleKey(item.id, lang)];
+    for (const e of (hit && hit.entries) || []) entries.push(e);
+  }
+  const stale = (name) => {
+    const c = cache[companyRefKey(name)];
+    return !c || Date.now() - (c.at || 0) >= COMPANIES_TTL;
+  };
+  const todo = entries.filter((e) => stale(e.name));
+  if (todo.length) {
+    const byName = new Map();
+    for (const e of todo) if (!byName.has(e.name)) byName.set(e.name, e);
+    const articles = [...byName.values()].filter((e) => !e.id && e.article).map((e) => e.article);
+    const resolved = articles.length ? await companyIdsForArticles(articles) : {};
+    const qids = [];
+    for (const e of byName.values()) {
+      const id = e.id || resolved[e.article] || null;
+      if (id) qids.push(id);
+    }
+    const logos = qids.length ? await companyLogos(qids) : {};
+    for (const e of byName.values()) {
+      const id = e.id || resolved[e.article] || null;
+      const file = id ? logos[id] : null;
+      cache[companyRefKey(e.name)] = { at: Date.now(), id,
+        logo: file ? COMPANIES.logoUrl(file) : null };
+    }
+  }
+
+  // 3. put the names, ids and logos on the items
   let changed = 0;
   for (const item of list) {
-    const hit = cache[companiesKey(item.id, lang)];
-    if (hit && fresh(hit) && applyCompanies(item, hit.companies)) changed++;
+    const hit = cache[companiesTitleKey(item.id, lang)];
+    const refs = ((hit && hit.entries) || []).map((e) => {
+      const c = cache[companyRefKey(e.name)] || {};
+      return companyRef(e.name, c.id, c.logo);
+    });
+    item.companies = refs.map((r) => r.name);
+    item.companyRefs = refs;
+    if (refs.length) changed++;
   }
-  const need = list.filter((i) => !fresh(cache[companiesKey(i.id, lang)])
-    && !COMPANIES_INFLIGHT.has(companiesKey(i.id, lang)));
-  if (!need.length) return changed;
-  for (const item of need) COMPANIES_INFLIGHT.add(companiesKey(item.id, lang));
-  try {
-    const wd = await companiesViaWikidata(need.map((i) => i.id), lang);
-    const toWiki = [];
-    for (const item of need) {
-      const names = wd.companies[item.id] || [];
-      if (names.length) {
-        cache[companiesKey(item.id, lang)] = { at: Date.now(), companies: names, src: "wikidata" };
-        if (applyCompanies(item, names)) changed++;
-      } else if (wd.articles[item.id]) {
-        toWiki.push(item);
-      } else {
-        cache[companiesKey(item.id, lang)] = { at: Date.now(), companies: [], src: "none" };
-      }
-    }
-    // Three at a time: a rail of misses must not open two dozen
-    // requests on the owner's line at once.
-    let cursor = 0;
-    const worker = async () => {
-      while (cursor < toWiki.length) {
-        const item = toWiki[cursor++];
-        const names = await companiesViaWikipedia(wd.articles[item.id]);
-        cache[companiesKey(item.id, lang)] = { at: Date.now(), companies: names,
-          src: names.length ? "wikipedia" : "none" };
-        if (names.length && applyCompanies(item, names)) changed++;
-      }
-    };
-    await Promise.all([worker(), worker(), worker()]);
-    companiesCacheSave(cache);
-  } finally {
-    for (const item of need) COMPANIES_INFLIGHT.delete(companiesKey(item.id, lang));
-  }
+  companiesCacheSave(cache);
   // The rail's design belongs elsewhere; this only announces that the
   // items now carry their companies.
   try {

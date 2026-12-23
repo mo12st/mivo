@@ -44,21 +44,32 @@ v1.8.109; 1251 tests green at v1.8.128) + Rust `cargo test`, both gated by `preb
 - Expected: every catalogue item carries `companies: []` from
   normalisation; the field fills in after the rail paints, never
   blocking it; a company with three titles can form a rail; a title
-  with no company shows none rather than an invented one
-- Coverage: `tests/companies.test.js` (21 tests: infobox shapes,
+  with no company shows none rather than an invented one. Each company
+  carries `{name, id, slug, logo, initials}` in `companyRefs`: the id
+  is its Wikidata Q-id, the slug is derived from the name, the logo is
+  a Commons thumbnail from P154, and `initials` is what a tile shows
+  when there is no logo
+- Coverage: `tests/companies.test.js` (28 tests: infobox shapes,
   template/ref/comment artefacts, the Q-id and sentence rejections,
-  Wikidata bindings, the rail threshold, wiring, cache classification)
+  Wikidata bindings, article links, entity ids, slug, initials, the
+  logo query and URL, the rail threshold and grouping, wiring, cache
+  classification)
 - Risks: Wikidata P272 has mistakes (a person listed as a studio is
   filtered by P31=Q5, a distributor listed beside the producer is
   not); Wikipedia infoboxes are hand-written, so a malformed field is
   rejected rather than repaired; a title with neither source shows
-  nothing; Arabic labels exist for large studios only, so an Arabic
-  rail can mix scripts (label service falls back to English)
+  nothing; resolving a company by its displayed name is ambiguous
+  ("Netflix" answers four entities), so ids come only from P272 or
+  from the article the infobox linked; logos are P154 only — the
+  Wikipedia lead image was measured and rejected (58 requests, 15
+  thumbnails, and among them people's portraits), so a company with
+  no P154 logo falls back to initials, not to a photo
 - Measured 2026-12-23 on 132 live titles across eight catalogue
   pages: Wikidata answered 76.5% (films 84.6%, series 61.7%); the
   infobox fallback answered the remaining 31, taking the sample to
   132/132. 183 distinct companies, 48 on two or more titles, 17 on
-  three or more. A live re-run of the shipped parser over 60 of
+  three or more. Of those 17, 13 carry a P154 logo; of the 48 on two
+  or more, 34 do. A live re-run of the shipped parser over 60 of
   those articles parsed 59; the miss is a 2026 anime with no company
   field in its infobox yet
 - Verification: `npm test`; live parser run against the real articles

@@ -152,8 +152,8 @@ test("bindings become companies plus the article that answers the misses", () =>
 });
 
 test("a failed or empty response is empty, not a crash", () => {
-  assert.deepEqual(C.parseWikidata(null), { companies: {}, articles: {} });
-  assert.deepEqual(C.parseWikidata({}), { companies: {}, articles: {} });
+  assert.deepEqual(C.parseWikidata(null), { companies: {}, companyIds: {}, articles: {} });
+  assert.deepEqual(C.parseWikidata({}), { companies: {}, companyIds: {}, articles: {} });
 });
 
 test("the article URL is the section-0 wikitext of that article", () => {
@@ -248,4 +248,98 @@ test("a merged duplicate keeps both copies' companies", () => {
   assert.equal(merged.length, 1);
   assert.deepEqual(merged[0].companies.sort(),
     ["Marvel Studios", "Paramount Pictures"]);
+});
+
+// ---------- identity and logo ----------
+
+test("the infobox's wikilink is the company's article, and that is what resolves it", () => {
+  // A label lookup for "Netflix" answers four different entities; the
+  // article a person linked answers exactly one.
+  const wikitext = [
+    "{{Infobox television",
+    "| company = {{plainlist|",
+    "* [[Netflix]]",
+    "* [[Warner Bros. Television|Warner Bros. TV]]",
+    "* Some Unlinked Studio",
+    "}}",
+    "}}",
+  ].join("\n");
+  const hit = C.companiesFromInfobox(wikitext);
+  assert.deepEqual(hit.names, ["Netflix", "Warner Bros. TV", "Some Unlinked Studio"]);
+  assert.equal(hit.articles["Netflix"], "Netflix");
+  assert.equal(hit.articles["Warner Bros. TV"], "Warner Bros. Television");
+  assert.equal(hit.articles["Some Unlinked Studio"], undefined);
+});
+
+test("article titles become Q-ids, following a redirect to the page that answered", () => {
+  const url = C.wikipediaIdsUrl(["Netflix", "Warner Bros. Television"]);
+  assert.match(url, /action=query/);
+  assert.match(url, /ppprop=wikibase_item/);
+  assert.match(url, /redirects=1/);
+  assert.match(url, /titles=Netflix%7CWarner%20Bros.%20Television/);
+  assert.equal(C.wikipediaIdsUrl([]), null);
+  const ids = C.parseWikipediaIds({ query: {
+    normalized: [{ from: "mgm television", to: "Mgm television" }],
+    redirects: [{ from: "Mgm television", to: "Metro-Goldwyn-Mayer Television" }],
+    pages: { "1": { title: "Netflix", pageprops: { wikibase_item: "Q907311" } },
+      "2": { title: "Metro-Goldwyn-Mayer Television", pageprops: { wikibase_item: "Q1753712" } },
+      "3": { title: "No Item", pageprops: {} } },
+  } });
+  assert.equal(ids.Netflix, "Q907311");
+  assert.equal(ids["Metro-Goldwyn-Mayer Television"], "Q1753712");
+  assert.equal(ids["mgm television"], "Q1753712");
+  assert.equal(ids["No Item"], undefined);
+});
+
+test("a slug is stable, readable and derived from the name alone", () => {
+  assert.equal(C.companySlug("Warner Bros. Entertainment"), "warner-bros-entertainment");
+  assert.equal(C.companySlug("  Marvel Studios  "), "marvel-studios");
+  assert.equal(C.companySlug("Lionsgate Television"), C.companySlug("Lionsgate Television"));
+  assert.equal(C.companySlug("A&E Networks"), "a-and-e-networks");
+  assert.equal(C.companySlug("شركات الإنتاج"), "شركات-الإنتاج");
+});
+
+test("a company with no logo still has something to draw", () => {
+  assert.equal(C.companyInitials("Warner Bros. Entertainment"), "WB");
+  assert.equal(C.companyInitials("MAPPA"), "MA");
+  assert.equal(C.companyInitials("101 Studios"), "1S");
+  assert.equal(C.companyInitials(""), "?");
+});
+
+test("the logo query asks P154 and the URL is a Commons thumbnail", () => {
+  const q = C.logoQuery(["Q367466", "bad", "Q907311"]);
+  assert.match(q, /VALUES \?item \{ wd:Q367466 wd:Q907311 \}/);
+  assert.match(q, /wdt:P154/);
+  assert.equal(C.logoQuery(["bad"]), null);
+  const files = C.parseLogoBindings({ results: { bindings: [
+    { item: { value: "http://www.wikidata.org/entity/Q367466" },
+      logo: { value: "http://commons.wikimedia.org/wiki/Special:FilePath/Marvel%20Studios%202016%20logo.svg" } },
+  ] } });
+  assert.equal(files.Q367466, "Marvel Studios 2016 logo.svg");
+  assert.equal(C.logoUrl(files.Q367466),
+    "https://commons.wikimedia.org/wiki/Special:FilePath/Marvel_Studios_2016_logo.svg?width=240");
+  assert.equal(C.logoUrl(null), null);
+});
+
+test("a rail groups by identity, so one company under two spellings is one tile", () => {
+  const items = [
+    { id: "a", companyRefs: [{ name: "Marvel Studios", id: "Q367466", slug: "marvel-studios", logo: "x" }] },
+    { id: "b", companyRefs: [{ name: "Marvel Studios", id: "Q367466", slug: "marvel-studios", logo: "x" }] },
+    { id: "c", companyRefs: [{ name: "Marvel Studios", id: "Q367466", slug: "marvel-studios", logo: "x" }] },
+  ];
+  const rails = C.companyRails(items);
+  assert.equal(rails.length, 1);
+  assert.equal(rails[0].id, "Q367466");
+  assert.equal(rails[0].slug, "marvel-studios");
+  assert.equal(rails[0].logo, "x");
+  assert.equal(rails[0].initials, "MS");
+});
+
+test("a tile without a logo carries initials rather than a blank", () => {
+  const items = [1, 2, 3].map((n) => ({ id: "t" + n,
+    companies: ["Great Oaks Productions"] }));
+  const rails = C.companyRails(items);
+  assert.equal(rails[0].logo, null);
+  assert.equal(rails[0].initials, "GO");
+  assert.equal(rails[0].slug, "great-oaks-productions");
 });

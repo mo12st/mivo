@@ -154,6 +154,51 @@
     return uniq(out).slice(0, 6);
   }
 
+  // A company's article, read from the wikilink that named it. The
+  // displayed name is not enough to resolve an entity - a label lookup
+  // for "Netflix" answers four different items - but the article a
+  // person linked is exact, and one wbgetentities call turns up to 50
+  // article titles into Q-ids.
+  function linkTargets(raw) {
+    const out = {};
+    if (typeof raw !== "string") return out;
+    for (const m of raw.matchAll(/\[\[([^\]|]+)\|([^\]]+)\]\]/g)) {
+      const target = m[1].trim(), label = m[2].trim();
+      if (target && label && !out[label]) out[label] = target;
+    }
+    for (const m of raw.matchAll(/\[\[([^\]|]+)\]\]/g)) {
+      const target = m[1].trim();
+      if (target && !out[target]) out[target] = target;
+    }
+    return out;
+  }
+
+  // A stable key a route can take. The Q-id is the real identity; the
+  // slug is what is left when Wikidata has no id for a company, and it
+  // is the same string every time the same name appears.
+  function companySlug(name) {
+    const raw = String(name || "").trim();
+    // Decomposing an Arabic name splits its hamza into a separate mark
+    // that then reads as a separator, so only Latin is folded.
+    const s = /[\u0600-\u06FF]/.test(raw) ? raw
+      : raw.normalize("NFKD").replace(/[\u0300-\u036f]/g, "");
+    return s.toLowerCase()
+      .replace(/&/g, " and ")
+      .replace(/[^a-z0-9\u0600-\u06FF]+/g, "-")
+      .replace(/^-+|-+$/g, "")
+      .slice(0, 64);
+  }
+
+  // What a tile shows when there is no logo: the initials, not a blank
+  // square. "Warner Bros. Entertainment" -> WB, "MAPPA" -> MA.
+  function companyInitials(name) {
+    const words = String(name || "").replace(/[^\p{L}\p{N} ]+/gu, " ")
+      .split(/\s+/).filter(Boolean);
+    if (!words.length) return "?";
+    if (words.length === 1) return words[0].slice(0, 2).toUpperCase();
+    return (words[0][0] + words[1][0]).toUpperCase();
+  }
+
   // The lead section opens with a run of other templates (Short
   // description, Use mdy dates, ...), so the infobox is found by name
   // and everything is read inside it. Returns {field, names} or null.
@@ -194,7 +239,11 @@
     }
     const raw = value.join("\n").split("=").slice(1).join("=");
     const names = companyNames(raw);
-    return names.length ? { field, names } : null;
+    if (!names.length) return null;
+    const links = linkTargets(raw);
+    const articles = {};
+    for (const n of names) if (links[n]) articles[n] = links[n];
+    return { field, names, articles };
   }
 
   // ---------- Wikidata ----------
@@ -225,7 +274,7 @@
   }
 
   function parseWikidata(json) {
-    const out = { companies: {}, articles: {} };
+    const out = { companies: {}, companyIds: {}, articles: {} };
     const rows = json?.results?.bindings;
     if (!Array.isArray(rows)) return out;
     for (const b of rows) {
@@ -235,7 +284,13 @@
       // An unlabelled entity comes back as its Q-id; that is not a name.
       if (label && !/^Q\d+$/.test(label)) {
         const list = out.companies[imdb] || (out.companies[imdb] = []);
-        if (!list.some((n) => n.toLowerCase() === label.toLowerCase())) list.push(label);
+        const ids = out.companyIds[imdb] || (out.companyIds[imdb] = []);
+        if (!list.some((n) => n.toLowerCase() === label.toLowerCase())) {
+          list.push(label);
+          // The Q-id is the identity a route and a logo both need.
+          const qid = String(b?.company?.value || "").split("/").pop();
+          ids.push(/^Q\d+$/.test(qid) ? qid : null);
+        }
       }
       const article = b?.article?.value;
       if (article && !out.articles[imdb]) {
@@ -264,6 +319,79 @@
     return json?.parse?.wikitext?.["*"] || "";
   }
 
+  // ---------- company identity and logo ----------
+  // Wikidata's own article sitelinks turn the article a wikilink named
+  // into the one Q-id it belongs to, 50 titles a call.
+  const ENTITIES_BATCH = 50;
+
+  function wikipediaIdsUrl(titles) {
+    const clean = (titles || []).map((t) => String(t || "").trim())
+      .filter(Boolean).slice(0, ENTITIES_BATCH);
+    if (!clean.length) return null;
+    return "https://en.wikipedia.org/w/api.php?action=query&format=json"
+      + "&prop=pageprops&ppprop=wikibase_item&redirects=1&origin=*&titles="
+      + encodeURIComponent(clean.join("|"));
+  }
+
+  // Wikipedia follows the redirect and hands back the item id, so a
+  // company whose article was renamed still resolves. wbgetentities
+  // does neither without extra parameters it refuses in bulk.
+  function parseWikipediaIds(json) {
+    const out = {};
+    const pages = json?.query?.pages || {};
+    const byTitle = {};
+    for (const key of Object.keys(pages)) {
+      const page = pages[key];
+      const qid = page?.pageprops?.wikibase_item;
+      if (page?.title && qid) byTitle[page.title] = qid;
+    }
+    const chain = new Map();
+    for (const n of json?.query?.normalized || []) chain.set(n.from, n.to);
+    for (const r of json?.query?.redirects || []) chain.set(r.from, r.to);
+    for (const [title, qid] of Object.entries(byTitle)) {
+      let t = title;
+      for (let i = 0; i < 4 && chain.has(t); i++) t = chain.get(t);
+      out[title] = qid;
+      if (t !== title) out[t] = qid;
+    }
+    // The titles that were asked for may only exist as a redirect
+    // source; walk each one forward to the page that answered.
+    for (const asked of json?.query?.normalized?.map((n) => n.from) || []) {
+      let t = asked;
+      for (let i = 0; i < 4 && chain.has(t); i++) t = chain.get(t);
+      if (byTitle[t]) out[asked] = byTitle[t];
+    }
+    return out;
+  }
+
+  // P154 is the logo property: a Commons file, so it comes with a
+  // licence and a thumbnail and needs no scraping.
+  function logoQuery(qids) {
+    const clean = (qids || []).filter((id) => /^Q\d+$/.test(String(id)));
+    if (!clean.length) return null;
+    return "SELECT ?item ?logo WHERE { VALUES ?item { "
+      + clean.map((id) => "wd:" + id).join(" ") + " } ?item wdt:P154 ?logo . }";
+  }
+
+  function parseLogoBindings(json) {
+    const out = {};
+    for (const b of json?.results?.bindings || []) {
+      const qid = String(b?.item?.value || "").split("/").pop();
+      const file = String(b?.logo?.value || "").split("/").pop();
+      if (!qid || !file) continue;
+      try { out[qid] = decodeURIComponent(file); } catch { out[qid] = file; }
+    }
+    return out;
+  }
+
+  // Special:FilePath serves a thumbnail of any width from the file name
+  // alone, so no second API call is needed to turn a file into an image.
+  function logoUrl(file) {
+    if (!file) return null;
+    return "https://commons.wikimedia.org/wiki/Special:FilePath/"
+      + encodeURIComponent(String(file).replace(/ /g, "_")) + "?width=240";
+  }
+
   // ---------- rails ----------
   // A rail is only a rail when the same company stands behind more than
   // a couple of titles: two is a coincidence, three is a row. Measured
@@ -275,10 +403,13 @@
     const cap = opts?.cap ?? 24;
     const groups = new Map();
     for (const item of items || []) {
-      for (const name of (item && item.companies) || []) {
-        const key = String(name).trim().toLowerCase();
-        if (!key) continue;
-        const g = groups.get(key) || { company: String(name).trim(), items: [] };
+      const refs = (item && item.companyRefs)
+        || ((item && item.companies) || []).map((name) => ({ name }));
+      for (const ref of refs) {
+        const name = String(ref?.name || "").trim();
+        if (!name) continue;
+        const key = ref.id || ref.slug || companySlug(name);
+        const g = groups.get(key) || { ref, items: [] };
         if (!g.items.includes(item)) g.items.push(item);
         groups.set(key, g);
       }
@@ -286,12 +417,18 @@
     return [...groups.values()]
       .filter((g) => g.items.length >= min)
       .sort((a, b) => b.items.length - a.items.length
-        || a.company.localeCompare(b.company))
+        || String(a.ref.name).localeCompare(String(b.ref.name)))
       .slice(0, max)
-      .map((g) => ({ company: g.company, count: g.items.length,
-        items: g.items.slice(0, cap) }));
+      .map((g) => ({ company: g.ref.name, id: g.ref.id || null,
+        slug: g.ref.slug || companySlug(g.ref.name),
+        logo: g.ref.logo || null,
+        initials: g.ref.initials || companyInitials(g.ref.name),
+        count: g.items.length, items: g.items.slice(0, cap) }));
   }
 
-  return { INFOBOX_FIELDS, WIKIDATA_BATCH, companyNames, companiesFromInfobox,
-    wikidataQuery, parseWikidata, wikipediaUrl, wikitextOf, companyRails };
+  return { INFOBOX_FIELDS, WIKIDATA_BATCH, ENTITIES_BATCH, companyNames,
+    companiesFromInfobox, linkTargets, companySlug, companyInitials,
+    wikidataQuery, parseWikidata, wikipediaUrl, wikitextOf,
+    wikipediaIdsUrl, parseWikipediaIds, logoQuery, parseLogoBindings, logoUrl,
+    companyRails };
 });
