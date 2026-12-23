@@ -121,10 +121,39 @@
     return false;
   }
 
+  // The handle or id a channel URL points at, without the list lookup.
+  // Needed for the work's own channel, which is not on the list and does
+  // not need to be: the binding comes from the metadata source, not from
+  // a name that looks official.
+  function channelKey(ref) {
+    const s = String(ref || "").trim().replace(/\/+$/, "");
+    if (!s) return null;
+    if (/^UC[\w-]{22}$/.test(s)) return s;
+    const tail = s.split("/").pop() || "";
+    if (/^UC[\w-]{22}$/.test(tail)) return tail;
+    return tail.replace(/^@/, "").toLowerCase() || null;
+  }
+
+  // Is the video's channel the one the metadata source declares for this
+  // work? AniList publishes the work's own YouTube link (Yani Neko:
+  // youtube.com/@yanineko_anime), so this is a binding a person can
+  // check, not a guess from the channel's name.
+  function sameChannel(a, b) {
+    const ka = channelKey(a), kb = channelKey(b);
+    return !!ka && !!kb && ka === kb;
+  }
+
   // The one acceptance rule. Everything it rejects is rejected for a
   // stated reason, so a log line can say why a theme is not on screen.
-  function looksLikeTheme({ videoTitle, channelRef, workNames } = {}) {
-    const channel = channelFor(channelRef);
+  // workChannelRef is the work's own channel as the metadata source
+  // declares it; when it matches, the video is trusted the same way a
+  // listed publisher is, because the work itself published it.
+  function looksLikeTheme({ videoTitle, channelRef, workNames, workChannelRef } = {}) {
+    let channel = channelFor(channelRef);
+    if (!channel && workChannelRef && sameChannel(channelRef, workChannelRef)) {
+      channel = { id: channelKey(workChannelRef), handle: channelKey(workChannelRef),
+        name: "the work's channel", why: "declared as this work's own channel by the metadata source" };
+    }
     if (!channel) return { ok: false, reason: "channel-not-vetted", channel: null };
     const title = String(videoTitle || "");
     if (!title) return { ok: false, reason: "no-title", channel };
@@ -137,5 +166,5 @@
     return { ok: true, reason: "accepted", channel };
   }
 
-  return { CHANNELS, channelFor, looksLikeTheme, namesWork };
+  return { CHANNELS, channelFor, channelKey, sameChannel, looksLikeTheme, namesWork };
 });

@@ -6155,12 +6155,30 @@ async function youtubeOembed(id) {
   } catch { return null; }
 }
 
+// The work's own channel, as the metadata source declares it: AniList
+// lists a work's YouTube link when it has one (Yani Neko ->
+// youtube.com/@yanineko_anime). That is a checkable binding, so the
+// work's own uploads count as trusted without being on the publisher
+// list - and a channel that merely looks official still does not.
+async function workYouTubeChannel(item) {
+  if (!ORCH) return null;
+  const m = String(item.id || "").match(/^anilist:(\d+)$/);
+  const arg = m ? `id:${m[1]}` : (item.mal_id ? `idMal:${+item.mal_id}` : null);
+  if (!arg) return null;
+  const d = await anilistRaw(`query{Media(${arg},type:ANIME){externalLinks{site url}}}`, {}, "work channel");
+  const link = ((d?.Media?.externalLinks) || [])
+    .find((l) => /youtube\.com|youtu\.be/i.test(String(l?.url || "")));
+  return link ? link.url : null;
+}
+
 async function themesViaYouTube(item) {
   if (!THEMES || !invoke) return [];
   // A season page passes the season's own names only: a later season
   // with no opening of its own shows nothing rather than borrowing the
   // series' (the owner's call, 2026-12-23).
   const names = [item.title, item.romajiTitle, item.nativeTitle].filter(Boolean);
+  const workChannel = await workYouTubeChannel(item).catch(() => null);
+  if (workChannel) phaseLog(`themes work channel ${workChannel}`);
   const out = [];
   for (const type of ["OP", "ED"]) {
     let found = null;
@@ -6172,7 +6190,8 @@ async function themesViaYouTube(item) {
         const meta = await youtubeOembed(id);
         if (!meta) continue;
         const verdict = THEMES.looksLikeTheme({ videoTitle: meta.title,
-          channelRef: meta.author_url, workNames: names });
+          channelRef: meta.author_url, workNames: names,
+          workChannelRef: workChannel });
         if (verdict.ok) { found = { id, meta, channel: verdict.channel.name }; break; }
         // Every rejection is named, so "why is this opening not here"
         // is a log line rather than an investigation.

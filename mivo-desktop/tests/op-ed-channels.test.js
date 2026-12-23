@@ -157,3 +157,48 @@ test("the module is loaded before main.js", () => {
   assert.ok(html.indexOf('src="op-ed-channels.js"') > 0);
   assert.ok(html.indexOf('src="op-ed-channels.js"') < html.indexOf('src="main.js"'));
 });
+
+// ---------- the work's own channel ----------
+
+test("the work's own channel is trusted when the metadata source declares it", () => {
+  // AniList lists youtube.com/@yanineko_anime as Yani Neko's own link, and
+  // that channel carries the work's creditless opening and ending.
+  const verdict = T.looksLikeTheme({
+    videoTitle: "TV\u30a2\u30cb\u30e1\u300e\u30e4\u30cb\u306d\u3053\u300f\u30ce\u30f3\u30af\u30ec\u30b8\u30c3\u30c8\u30aa\u30fc\u30d7\u30cb\u30f3\u30b0\u6620\u50cf\uff5c\u5fd8\u308c\u3089\u3093\u306d\u3048\u3088\u300c\u306a\u3093\u3082\u306d\u3048\u300d",
+    channelRef: "https://www.youtube.com/@yanineko_anime",
+    workNames: ["\u30e4\u30cb\u306d\u3053", "Yani Neko"],
+    workChannelRef: "https://www.youtube.com/@yanineko_anime",
+  });
+  assert.equal(verdict.ok, true);
+  assert.equal(verdict.channel.name, "the work's channel");
+});
+
+test("a declared channel for another work does not open the door", () => {
+  const verdict = T.looksLikeTheme({
+    videoTitle: "Attack on Titan Opening 1",
+    channelRef: "https://www.youtube.com/@someoneelse",
+    workNames: ["Attack on Titan"],
+    workChannelRef: "https://www.youtube.com/@yanineko_anime",
+  });
+  assert.equal(verdict.ok, false);
+  assert.equal(verdict.reason, "channel-not-vetted");
+});
+
+test("a channel URL and its handle resolve to the same key", () => {
+  assert.equal(T.channelKey("https://www.youtube.com/@yanineko_anime"), "yanineko_anime");
+  assert.equal(T.channelKey("@yanineko_anime"), "yanineko_anime");
+  assert.equal(T.channelKey("https://www.youtube.com/channel/UC6pGDc4bFGD1_36IKv3FnYg"),
+    "UC6pGDc4bFGD1_36IKv3FnYg");
+  assert.equal(T.sameChannel("https://www.youtube.com/@yanineko_anime/", "@YaniNeko_anime"), true);
+  assert.equal(T.sameChannel("https://www.youtube.com/@a", "https://www.youtube.com/@b"), false);
+  assert.equal(T.sameChannel(null, "@a"), false);
+});
+
+test("the work's channel is read from the metadata source, not guessed", () => {
+  const fs = require("node:fs");
+  const path = require("node:path");
+  const main = fs.readFileSync(path.join(__dirname, "..", "src", "main.js"), "utf8");
+  assert.match(main, /async function workYouTubeChannel\(item\)/);
+  assert.match(main, /externalLinks\{site url\}/);
+  assert.match(main, /workChannelRef: workChannel/);
+});
