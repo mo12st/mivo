@@ -16,7 +16,11 @@ test("boot paint probe matches the chrome that exists", () => {
   // renderSide paints the nav pill into #side; renderTop paints
   // the brand into #top. The probe must check those, not the
   // pre-v1.5.7 sidebar brand.
-  assert.match(main, /"#side"\)\.innerHTML = `<nav class="nav"/);
+  // F direction: renderTop builds the nav beside the wordmark and
+  // renderSide refreshes its items, so the probe checks the nav that
+  // exists rather than the pill that used to exist.
+  assert.match(main, /navHtml = \(\) => `<nav id="side" class="nav"/);
+  assert.match(main, /\$\("#side"\)/);
   assert.match(main, /<div class="brand" aria-label="Mivo">/);
   assert.match(main, /querySelector\("#side \.nav"\)/);
   assert.match(main, /querySelector\("#top \.brand"\)/);

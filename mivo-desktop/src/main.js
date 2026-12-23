@@ -319,6 +319,211 @@ const _pageCache = ORCH?.createBoundedCache
   ? ORCH.createBoundedCache({ max: 80, ttlMs: 15 * 60 * 1000 }) : new Map();
 const _detailsCache = ORCH?.createBoundedCache
   ? ORCH.createBoundedCache({ max: 160, ttlMs: 30 * 60 * 1000 }) : new Map();
+
+// ---------- production companies ----------
+// The catalogue feed carries no company field (checked against live
+// Cinemeta meta: cast, director, writer, genres, country and nothing
+// else), so companies come from Wikidata P272 by IMDb id, one request
+// per 40 titles, with the English Wikipedia infobox as the fallback for
+// the titles Wikidata has none for. Measured 2026-12-23 on 132 live
+// titles across eight catalogue pages: Wikidata answered 76.5% (films
+// 84.6%, series 61.7%) and the infobox answered the rest.
+//
+// Each company then gets an identity and a logo: the Q-id from P272, or
+// the article the infobox linked resolved through Wikidata's sitelinks
+// (a label lookup is ambiguous - "Netflix" answers four entities), and
+// the logo from P154 on Commons. Measured on the same sample: 13 of the
+// 17 companies that would earn a tile have a P154 logo, 34 of the 48 on
+// two or more titles. A company with no logo carries its initials so a
+// tile is never a blank square.
+//
+// Nothing here waits on a render: an item gains its companies when the
+// answer lands, and the answer is cached.
+const COMPANIES = window.MivoCompanies || null;
+const COMPANIES_CACHE = "mivo-companies-cache";
+const COMPANIES_TTL = 30 * 86400000;
+const COMPANIES_MISS_TTL = 7 * 86400000;
+const COMPANIES_INFLIGHT = new Set();
+const companiesLang = () => (["ar", "eg"].includes(settings.lang) ? "ar" : "en");
+const companiesTitleKey = (id, lang) => "t|v2|" + lang + "|" + id;
+const companyRefKey = (name) => "c|v1|" + String(name || "").trim().toLowerCase();
+
+function companyRef(name, id, logo) {
+  return { name, id: id || null, slug: COMPANIES.companySlug(name),
+    logo: logo || null, initials: COMPANIES.companyInitials(name) };
+}
+
+function companiesCacheSave(cache) {
+  const keys = Object.keys(cache);
+  if (keys.length > 900) for (const k of keys.slice(0, keys.length - 900)) delete cache[k];
+  safeSet(COMPANIES_CACHE, cache);
+}
+
+async function companiesViaWikidata(ids, lang) {
+  const out = { companies: {}, companyIds: {}, articles: {} };
+  const batch = COMPANIES.WIKIDATA_BATCH;
+  for (let i = 0; i < ids.length; i += batch) {
+    const chunk = ids.slice(i, i + batch);
+    const query = COMPANIES.wikidataQuery(chunk, lang);
+    if (!query) continue;
+    try {
+      const data = await fetchJsonLogged(
+        "https://query.wikidata.org/sparql?format=json&query=" + encodeURIComponent(query),
+        "companies wikidata " + chunk.length, 12000);
+      const part = COMPANIES.parseWikidata(data);
+      Object.assign(out.companies, part.companies);
+      Object.assign(out.companyIds, part.companyIds);
+      Object.assign(out.articles, part.articles);
+    } catch (e) { phaseLog("companies wikidata failed " + chunk.length + " " + (e?.name || e)); }
+  }
+  return out;
+}
+
+async function companiesViaWikipedia(article) {
+  try {
+    const data = await fetchJsonLogged(COMPANIES.wikipediaUrl(article),
+      "companies wiki " + article, 8000);
+    return COMPANIES.companiesFromInfobox(COMPANIES.wikitextOf(data));
+  } catch { return null; }
+}
+
+// Article titles -> Q-ids, 50 at a time. The article a person linked is
+// exact; matching the displayed name is not.
+async function companyIdsForArticles(articles) {
+  const out = {};
+  const unique = [...new Set((articles || []).filter(Boolean))];
+  for (let i = 0; i < unique.length; i += COMPANIES.ENTITIES_BATCH) {
+    const chunk = unique.slice(i, i + COMPANIES.ENTITIES_BATCH);
+    const url = COMPANIES.wikipediaIdsUrl(chunk);
+    if (!url) continue;
+    try {
+      const data = await fetchJsonLogged(url, "company ids " + chunk.length, 9000);
+      Object.assign(out, COMPANIES.parseWikipediaIds(data));
+    } catch { phaseLog("company ids failed " + chunk.length); }
+  }
+  return out;
+}
+
+// Logos by Q-id, 60 at a time, from Wikidata P154 (a Commons file).
+async function companyLogos(qids) {
+  const out = {};
+  const unique = [...new Set((qids || []).filter(Boolean))];
+  for (let i = 0; i < unique.length; i += 60) {
+    const chunk = unique.slice(i, i + 60);
+    const query = COMPANIES.logoQuery(chunk);
+    if (!query) continue;
+    try {
+      const data = await fetchJsonLogged(
+        "https://query.wikidata.org/sparql?format=json&query=" + encodeURIComponent(query),
+        "company logos " + chunk.length, 12000);
+      Object.assign(out, COMPANIES.parseLogoBindings(data));
+    } catch { phaseLog("company logos failed " + chunk.length); }
+  }
+  return out;
+}
+
+// Attach companies, their ids and their logos to items in place.
+// Returns how many titles ended up with at least one company. Safe to
+// call for the same items twice: an id already in flight is skipped and
+// a cached answer is instant.
+async function enrichCompanies(items) {
+  if (!COMPANIES) return 0;
+  const list = (items || []).filter((i) => i && /^tt\d+$/.test(String(i.id || "")));
+  if (!list.length) return 0;
+  const lang = companiesLang();
+  const cache = { ...store(COMPANIES_CACHE, {}) };
+  const fresh = (e) => e && Date.now() - (e.at || 0)
+    < ((e.entries && e.entries.length) ? COMPANIES_TTL : COMPANIES_MISS_TTL);
+
+  // 1. titles -> company names (Wikidata, then Wikipedia for the misses)
+  const need = list.filter((i) => !fresh(cache[companiesTitleKey(i.id, lang)])
+    && !COMPANIES_INFLIGHT.has(companiesTitleKey(i.id, lang)));
+  if (need.length) {
+    for (const item of need) COMPANIES_INFLIGHT.add(companiesTitleKey(item.id, lang));
+    try {
+      const wd = await companiesViaWikidata(need.map((i) => i.id), lang);
+      const toWiki = [];
+      for (const item of need) {
+        const names = wd.companies[item.id] || [];
+        const ids = wd.companyIds[item.id] || [];
+        if (names.length) {
+          cache[companiesTitleKey(item.id, lang)] = { at: Date.now(),
+            entries: names.map((name, k) => ({ name, id: ids[k] || null, article: null })) };
+        } else if (wd.articles[item.id]) {
+          toWiki.push(item);
+        } else {
+          cache[companiesTitleKey(item.id, lang)] = { at: Date.now(), entries: [] };
+        }
+      }
+      // Three at a time: a rail of misses must not open two dozen
+      // requests on the owner's line at once.
+      let cursor = 0;
+      const worker = async () => {
+        while (cursor < toWiki.length) {
+          const item = toWiki[cursor++];
+          const hit = await companiesViaWikipedia(wd.articles[item.id]);
+          const entries = hit ? hit.names.map((name) => ({ name, id: null,
+            article: (hit.articles && hit.articles[name]) || null })) : [];
+          cache[companiesTitleKey(item.id, lang)] = { at: Date.now(), entries };
+        }
+      };
+      await Promise.all([worker(), worker(), worker()]);
+    } finally {
+      for (const item of need) COMPANIES_INFLIGHT.delete(companiesTitleKey(item.id, lang));
+    }
+  }
+
+  // 2. companies -> Q-id and logo, resolved once per company and shared
+  // across every title that names it.
+  const entries = [];
+  for (const item of list) {
+    const hit = cache[companiesTitleKey(item.id, lang)];
+    for (const e of (hit && hit.entries) || []) entries.push(e);
+  }
+  const stale = (name) => {
+    const c = cache[companyRefKey(name)];
+    return !c || Date.now() - (c.at || 0) >= COMPANIES_TTL;
+  };
+  const todo = entries.filter((e) => stale(e.name));
+  if (todo.length) {
+    const byName = new Map();
+    for (const e of todo) if (!byName.has(e.name)) byName.set(e.name, e);
+    const articles = [...byName.values()].filter((e) => !e.id && e.article).map((e) => e.article);
+    const resolved = articles.length ? await companyIdsForArticles(articles) : {};
+    const qids = [];
+    for (const e of byName.values()) {
+      const id = e.id || resolved[e.article] || null;
+      if (id) qids.push(id);
+    }
+    const logos = qids.length ? await companyLogos(qids) : {};
+    for (const e of byName.values()) {
+      const id = e.id || resolved[e.article] || null;
+      const file = id ? logos[id] : null;
+      cache[companyRefKey(e.name)] = { at: Date.now(), id,
+        logo: file ? COMPANIES.logoUrl(file) : null };
+    }
+  }
+
+  // 3. put the names, ids and logos on the items
+  let changed = 0;
+  for (const item of list) {
+    const hit = cache[companiesTitleKey(item.id, lang)];
+    const refs = ((hit && hit.entries) || []).map((e) => {
+      const c = cache[companyRefKey(e.name)] || {};
+      return companyRef(e.name, c.id, c.logo);
+    });
+    item.companies = refs.map((r) => r.name);
+    item.companyRefs = refs;
+    if (refs.length) changed++;
+  }
+  companiesCacheSave(cache);
+  // The rail's design belongs elsewhere; this only announces that the
+  // items now carry their companies.
+  try {
+    document.dispatchEvent(new CustomEvent("mivo:companies", { detail: { items: list } }));
+  } catch { /* no document (tests, node) */ }
+  return changed;
+}
 async function catalogPage(args, noFallback, signal = null) {
   const url = catalogUrl(args);
   // Cache stays raw so toggling the content filter applies instantly
@@ -332,6 +537,7 @@ async function catalogPage(args, noFallback, signal = null) {
     const data = await fetchJsonLogged(url, `page ${args.mediaType}/${args.genre || args.search || "top"}/${args.skip || 0}`, 6000, signal);
     const items = (data.metas || []).map(cinemetaItem).filter((i) => i?.poster_url);
     _pageCache.set(url, items);
+    enrichCompanies(items);
     return args.raw ? items : filterContent(items);
   } catch (e) {
     if (!invoke || noFallback || signal?.aborted) throw e;
@@ -365,6 +571,7 @@ async function catalogDetails({ id, mediaType }) {
       }
       if (ORCH?.episodeShapeLine) phaseLog(ORCH.episodeShapeLine(item));
       _detailsCache.set(key, item);
+      enrichCompanies([item]);
       try { recordSeasonIndex(item); } catch { /* index is best-effort */ }
       return item;
     } catch (e) { if (!invoke) throw e; phaseLog("fetch details rust-fallback"); }
@@ -379,6 +586,7 @@ async function catalogDetails({ id, mediaType }) {
     if (bulk) phaseLog(bulk);
   }
   if (ORCH?.episodeShapeLine && item) phaseLog(ORCH.episodeShapeLine(item));
+  if (item) enrichCompanies([item]);
   return item;
 }
 async function catalogHome(onRail) {
@@ -419,6 +627,8 @@ async function catalogHome(onRail) {
   const hero = rails.flatMap((r) => filterContent(r.items))
     .find((i) => i.backdrop_url && i.overview) || null;
   phaseLog(`fetch home done rails=${rails.length}`);
+  // Companies arrive after the rails paint, never before them.
+  enrichCompanies(rails.flatMap((r) => r.items));
   return { hero, rails, failedRails };
 }
 
@@ -467,6 +677,9 @@ function anilistItem(m) {
     nativeTitle: m.title?.native || null, romajiTitle: m.title?.romaji || null,
     tags: (m.tags || []).filter((x) => x?.name).sort((a, b) => (b.rank || 0) - (a.rank || 0)).slice(0, 12).map((x) => x.name),
     studio: m.studios?.nodes?.[0]?.name || null,
+    // AniList's studio IS the production company for anime, so an
+    // anime title needs no Wikidata round trip to have one.
+    companies: (m.studios?.nodes || []).map((x) => x?.name).filter(Boolean).slice(0, 3),
     source: m.source ? m.source.replace(/_/g, " ") : null,
     startDate: m.startDate?.year ? [m.startDate.year, m.startDate.month, m.startDate.day].filter(Boolean).join("-") : null,
     trending: m.trending || null, favourites: m.favourites || null,
@@ -521,12 +734,17 @@ const normAr = (s) => String(s || "").toLowerCase()
   .replace(/[إأآ]/g, "ا").replace(/ة/g, "ه").replace(/ى/g, "ي")
   .replace(/ؤ/g, "و").replace(/ئ/g, "ي").trim();
 const titleMatches = (i, q) => {
+  // A work answers to every name it is known by: the one the catalogue
+  // shows and the alternates merged in from the other source.
+  const alts = Array.isArray(i.alt_titles) ? i.alt_titles : [];
   if (ORCH?.arabicTitleMatches)
     return ORCH.arabicTitleMatches(q, i.title)
-      || (i.ar_title && ORCH.arabicTitleMatches(q, i.ar_title));
+      || (i.ar_title && ORCH.arabicTitleMatches(q, i.ar_title))
+      || alts.some((n) => ORCH.arabicTitleMatches(q, n));
   const nq = normAr(q);
   return normAr(i.title).includes(nq)
-    || (i.ar_title && normAr(i.ar_title).includes(nq));
+    || (i.ar_title && normAr(i.ar_title).includes(nq))
+    || alts.some((n) => normAr(n).includes(nq));
 };
 // Item 9: search variants used to run strictly serially — variant
 // after variant, movie then series inside each, every fetch with
@@ -641,10 +859,29 @@ async function catalogSearch({ query }) {
     for (const { score, item } of entries)
       if (!best.has(item.id) || score > best.get(item.id).score)
         best.set(item.id, { score, item });
-  const strong = [...best.values()].some((x) => x.score >= qtokens.length * 10 + 15);
+  // An exact title is what proves the catalogue has this work. A
+  // prefixed one ("Yani Neko Mini-Anime" for the query "Yani Neko") is a
+  // match, not the work, and it must not stop the AniList lookup that
+  // carries the series itself.
+  const strong = [...best.values()].some((x) => x.score >= qtokens.length * 10 + 15 + 12);
   if (!strong) {
     for (const item of await anilistSearchJS(q)) {
       if (best.has(item.id)) continue;
+      // The same work under another name (Cinemeta's "Chainsmoker Cat"
+      // is AniList's "Yani Neko") is one work: the names merge onto the
+      // row that is already there, so the query's own name finds it
+      // without a second entry appearing beside it.
+      const twin = [...best.values()].find((x) => ORCH?.sameSearchWork
+        && ORCH.sameSearchWork(x.item, item));
+      if (twin) {
+        twin.item = ORCH.withAltTitles(twin.item,
+          [item.title, item.romajiTitle, item.nativeTitle]);
+        // The row now answers to the name that was typed, so it ranks as
+        // that match: above a prefixed title, below an exact one. Left
+        // at its own title's score it would sink under unrelated rows.
+        twin.score = Math.max(twin.score, qtokens.length * 10 + 15 + 10);
+        continue;
+      }
       // Romaji query matches AniList titles literally; rank just
       // below an equal catalog hit, above partial catalog matches.
       best.set(item.id, { score: qtokens.length * 10 + 14, item });
@@ -2253,13 +2490,54 @@ function closeProfMenu() {
   const m = $("#prof-menu"); if (m) m.hidden = true;
   $(".prof-top")?.setAttribute("aria-expanded", "false");
 }
+// The sections are words, not icons (F direction, approved 2026-12-23):
+// the plates put Home Discover Movies TV Anime Animation Library as a row
+// of text next to the wordmark, because a label is what the person is
+// actually reading, and a row of glyphs made every section a guess.
+const navItem = ([k]) =>
+  `<button class="ni ${view === k ? "on" : ""}" data-a="nav" data-to="${k}" aria-label="${esc(t(k))}"${view === k ? ' aria-current="page"' : ""}><span class="lbl">${t(k)}</span></button>`;
+const navHtml = () => `<nav id="side" class="nav" aria-label="Mivo">${NAV.map(navItem).join("")}</nav>`;
+// The owner's own score for a work, kept locally like every other list in
+// the app. 1..10, absent when unrated - never a zero standing in for "no
+// opinion".
+// The three lists a work can sit in. One membership, not three independent
+// switches: a work is in favourites OR want-to-watch OR watching, and the
+// button that opens the menu says which without being opened.
+const LIST_DEFS = [
+  ["favs", "favorite", "mivo-favs"],
+  ["watch", "watchingNow", "mivo-watching"],
+  ["want", "wantToWatch", "mivo-mylist"],
+  ["seen", "watchedList", "mivo-watched"],
+];
+const listHas = (key, id) => store(key, []).some((x) => normHistId(x?.id) === normHistId(id));
+const listMembership = (id) => {
+  const hit = LIST_DEFS.find(([, , key]) => listHas(key, id));
+  return hit ? hit[0] : null;
+};
+const setMembership = (id, which) => {
+  const item = byId(id) || currentItem;
+  if (!item) return;
+  const keep = which && which !== listMembership(id) ? which : null;
+  for (const [k, , key] of LIST_DEFS) {
+    const list = store(key, []);
+    const without = list.filter((x) => normHistId(x?.id) !== normHistId(id));
+    const next = k === keep ? [slimItem(item), ...without] : without;
+    try { localStorage.setItem(key, JSON.stringify(next)); } catch { /* quota */ }
+  }
+};
+const myRating = (id) => {
+  const all = store("mivo-ratings", {}) || {};
+  const v = Number(all[normHistId(id)]);
+  return v >= 1 && v <= 10 ? v : 0;
+};
+const setMyRating = (id, v) => {
+  const all = { ...(store("mivo-ratings", {}) || {}) };
+  if (v) all[normHistId(id)] = v; else delete all[normHistId(id)];
+  try { localStorage.setItem("mivo-ratings", JSON.stringify(all)); } catch { /* quota */ }
+};
 function renderSide() {
-  // v1.5.7 (his neon mockup): no sidebar — one floating icon pill
-  // centred at the top, the active section expanded with its label.
-  // Brand/back live top-start, search + profile top-end (renderTop).
-  const item = ([k, i]) =>
-    `<button class="ni ${view === k ? "on" : ""}" data-a="nav" data-to="${k}" aria-label="${esc(t(k))}"${view === k ? ' aria-current="page"' : ""}>${ic(i)}<span class="lbl">${t(k)}</span></button>`;
-  $("#side").innerHTML = `<nav class="nav" aria-label="Mivo">${NAV.map(item).join("")}</nav>`;
+  const el = $("#side");
+  if (el) el.innerHTML = NAV.map(navItem).join("");
   $("#app").classList.toggle("collapsed", settings.collapsed);
   syncDlBadge();
 }
@@ -2275,6 +2553,7 @@ function renderTop() {
   $("#top").innerHTML = `
     <div class="brand" aria-label="Mivo"><img class="brand-gem" src="logo-${accentKey()}.png" alt=""><img class="wordmark" src="logo-wordmark.svg" alt="Mivo" width="96" height="34"></div>
     ${navStack.length || view !== "home" ? `<button class="ib" data-a="back" aria-label="${t("back")}" title="${t("back")}"><span class="flip">${ic("chevL")}</span></button>` : ""}
+    ${navHtml()}
     <div class="sp" style="flex:1"></div>
     <div class="sbar">${ic("search")}<input id="tsearch" value="${esc(CATALOG_VIEWS.includes(view) ? D.q : "")}" placeholder="${esc(t("searchPh"))}" autocomplete="off" aria-label="${t("discover")}"><kbd>Ctrl K</kbd>
       <div class="suggest" id="tsuggest" hidden></div></div>
@@ -2762,6 +3041,20 @@ const bannerArt = (i) => {
   // 963KB-1.01MB on two titles).
   return `<div class="art banner-art">${ph}${img(big, "banner-big", [small, ...rest])}</div>`;
 }
+// The foot of the banner defocuses into the page. The layer is the SAME
+// picture at the same crop, drawn from the 480px backdrop: at the banner's
+// width it is soft where the sharp art above it is not, and the mask ramps
+// it in so the art dissolves into its own defocus rather than stopping on a
+// line. It is a sibling of .dback-in, not a child: the parallax wrapper
+// carries a transform, and a mask under a transformed ancestor is at the
+// compositor's mercy. No filter, no backdrop-filter, no extra picture.
+const softFootHtml = (i) => {
+  const cands = artCandidates(i, true);
+  const small = cands.find((u) => /\/background\/small\//.test(u));
+  const big = cands.find((u) => /\/background\/(medium|large)\//.test(u));
+  if (!small || !big || small === big) return "";
+  return `<div class="dback-soft" aria-hidden="true" style="background-image:url('${esc(small)}')"></div>`;
+};
 function startBannerBig(fromEl) {
   if (liteMode()) return; // no backdrop repaint in lite
   const big = fromEl?.closest?.(".banner-art")?.querySelector?.("img.banner-big[data-src]");
@@ -2949,6 +3242,13 @@ function card(i, matchPct, o = {}) {
   if (se && prog?.label
       && !normEpLabel(prog.label).startsWith(`S${se.season} `)) prog = null;
   const seAttr = se ? ` data-season="${se.season}"` : "";
+  // Two card types, and only two (F direction, approved 2026-12-23):
+  // a portrait poster with the title under it, the default everywhere,
+  // and a wide card that survives in exactly three places because the
+  // width does work there - Continue Watching (the progress bar needs
+  // the run), the ranked row (the numeral lives in the picture) and the
+  // episode row. A fourth caller is a mistake, not a variant.
+  if (o.wide) return wideCard(i, { ...o, seAttr, matchPct, prog });
   // Normal portrait posters everywhere (user verdict on the
   // v1.7.4 wide backdrop cards: wants the normal posters).
   return `<div class="mc${o.rank ? " ranked" : ""}${o.inRail ? " hv" : ""}" tabindex="0" role="button" aria-label="${esc(["ar","eg"].includes(settings.lang) && i.ar_title ? i.ar_title : i.title)}" data-a="open" data-id="${esc(i.id)}" data-type="${esc(i.media_type)}"${seAttr}>
@@ -2958,6 +3258,25 @@ function card(i, matchPct, o = {}) {
       ? `${t("resume")}${prog.label ? " · " + esc(prog.label) : ""} · ${fmtTime(prog.pos)}${prog.dur ? " · " + t("timeLeft")(fmtTime(Math.max(0, prog.dur - prog.pos))) : ""}`
       : se ? [i.year, t("season")(se.season), se.count ? t("episodesCount")(se.count) : ""].filter(Boolean).map(esc).join(" · ")
       : [i.year, kindLabel(i)].filter(Boolean).map(esc).join(" · ")}</span></div>${o.inRail ? hoverCaption(i) : ""}</div>`;
+}
+// The wide card: a 16:9 still with the work's name on it, the rank
+// numeral inside the picture when the row is ranked, and the progress
+// run along the bottom edge when the row continues something. It has no
+// caption underneath - the picture is the caption - which is exactly why
+// it is not the default: a rail of these tells you less than a rail of
+// posters does.
+function wideCard(i, o = {}) {
+  const title = ["ar", "eg"].includes(settings.lang) && i.ar_title ? i.ar_title : i.title;
+  const match = o.matchPct ? `<span class="match-bdg">${t("matchPct")(o.matchPct)}</span>` : "";
+  return `<div class="mc wide${o.rank ? " ranked" : ""}${o.inRail ? " hv" : ""}" tabindex="0" role="button" aria-label="${esc(title)}" data-a="open" data-id="${esc(i.id)}" data-type="${esc(i.media_type)}"${o.seAttr || ""}>
+    <div class="poster wide-p"><div class="media">${art(i, true)}</div>
+      <span class="wide-shade" aria-hidden="true"></span>
+      ${o.rank ? `<span class="rank-num" aria-hidden="true">${o.rank}</span>` : ""}
+      ${match}
+      <b class="wide-t" dir="auto" title="${esc(title)}">${esc(title)}</b>
+      <div class="po"><div class="cbtns"><button class="cbtn" data-a="open" data-id="${esc(i.id)}" data-type="${esc(i.media_type)}"${o.seAttr || ""} aria-label="${t("moreDetails")}" title="${t("moreDetails")}">${ic("chevD")}</button><button class="cbtn${inList(i.id) ? " on" : ""}" data-a="wl" data-id="${esc(i.id)}" aria-pressed="${inList(i.id)}" aria-label="${inList(i.id) ? t("inLib") : t("addLib")}" title="${inList(i.id) ? t("inLib") : t("addLib")}">${ic(inList(i.id) ? "check" : "plus")}</button><button class="cbtn play" data-a="watch" data-id="${esc(i.id)}" aria-label="${t("watchNow")}" title="${t("watchNow")}">${ic("play")}</button></div></div>
+      ${progressBar(o.prog)}
+    </div></div>`;
 }
 // Scene bookmark card (Library + Details): frame, moment, note.
 function bookmarkCard(b) {
@@ -3943,7 +4262,7 @@ function vHome() {
   // image-only): logo artwork or big title, meta, overview and big
   // Watch / Details / Library buttons. Clicking the image itself
   // still opens details; dots switch slides.
-  const html = spot.length ? `<section class="spot spot-hero" id="spot" aria-roledescription="carousel">${spot.map((i, k) => `<div class="slide${k === spIdx ? " on" : ""}" aria-hidden="${k !== spIdx}"><button class="spot-img" data-a="open" data-id="${esc(i.id)}" data-type="${esc(i.media_type)}" aria-label="${esc(i.title)}" tabindex="${k === spIdx ? 0 : -1}">${art(i, true, k === spIdx, k !== spIdx)}</button><div class="shade"></div><div class="sc"><div class="tagrow"><span class="tag">${t("featured")}</span><span class="kind-tag">${kindLabel(i)}</span></div>${titleLogoHtml(i, k === spIdx)}${meta(i)}${i.overview ? `<p dir="auto">${esc(i.overview)}</p>` : ""}<div class="acts"><button class="btn p lg" data-a="watch" data-id="${esc(i.id)}">${ic("play")}${t("watchNow")}</button><button class="btn s lg" data-a="open" data-id="${esc(i.id)}" data-type="${esc(i.media_type)}">${ic("info")}${t("moreDetails")}</button><button class="btn s lg icon-only ${inList(i.id) ? "on" : ""}" data-a="wl" data-id="${esc(i.id)}" aria-pressed="${inList(i.id)}" aria-label="${inList(i.id) ? t("inLib") : t("addLib")}" title="${inList(i.id) ? t("inLib") : t("addLib")}">${ic(inList(i.id) ? "check" : "plus")}</button></div></div></div>`).join("")}${spot.length > 1 ? `<div class="spot-thumbs">${spot.map((i, k) => `<button data-a="spot" data-i="${k}" class="spot-thumb${k === spIdx ? " on" : ""}" aria-label="${esc(displayTitle(i))}" title="${esc(displayTitle(i))}"${k === spIdx ? ' aria-current="true"' : ""}><span class="spot-thumb-t" dir="auto">${esc(displayTitle(i))}</span><span class="spot-thumb-bar"><i></i></span></button>`).join("")}</div>` : ""}</section>` : "";
+  const html = spot.length ? `<section class="spot spot-hero" id="spot" aria-roledescription="carousel">${spot.map((i, k) => `<div class="slide${k === spIdx ? " on" : ""}" aria-hidden="${k !== spIdx}"><button class="spot-img" data-a="open" data-id="${esc(i.id)}" data-type="${esc(i.media_type)}" aria-label="${esc(i.title)}" tabindex="${k === spIdx ? 0 : -1}">${art(i, true, k === spIdx, k !== spIdx)}</button><div class="shade"></div><div class="sc"><div class="hero-block">${titleLogoHtml(i, k === spIdx)}${meta(i)}<div class="acts"><button class="btn p lg" data-a="watch" data-id="${esc(i.id)}">${ic("play")}${t("play")}</button><button class="btn s lg" data-a="open" data-id="${esc(i.id)}" data-type="${esc(i.media_type)}">${ic("info")}${t("moreDetails")}</button></div></div></div></div>`).join("")}${spot.length > 1 ? `<div class="spot-dots" role="tablist" aria-label="${esc(t("featured"))}">${spot.map((i, k) => `<button data-a="spot" data-i="${k}" role="tab" class="spot-dot${k === spIdx ? " on" : ""}" aria-label="${esc(displayTitle(i))}" title="${esc(displayTitle(i))}" aria-selected="${k === spIdx}"></button>`).join("")}</div>` : ""}</section>` : "";
   // Personalized rows (affinity/picks/because/wrapped) are NOT built
   // in first paint: v0.6.0 defers them to idle time, chunked with
   // yields, into #home-personal. They were the heaviest synchronous
@@ -3970,7 +4289,7 @@ function vHome() {
     if (out) { railCount++; budget -= cap; }
     return out;
   };
-  const contRail = add(t("contWatch"), hist, { noExpand: true });
+  const contRail = add(t("contWatch"), hist, { noExpand: true, wide: true });
   // One title per screen: the hero works do not repeat in the
   // discovery rails below (Continue Watching above may still
   // resume one — that is a different job, not a duplicate).
@@ -3980,7 +4299,7 @@ function vHome() {
     + `<div id="home-season"></div>`
     + `<div id="home-trending-anime"></div>`
     + add(t("myList"), myList(), { all: "library", rail: "mylist" })
-    + add(t("topRatedRail"), byRating, { all: "discover", ranked: true, cap: 10 })
+    + add(t("topRatedRail"), byRating, { all: "discover", ranked: true, cap: 10, wide: true })
     + add(t("popMovies"), railItems("Trending Movies"), { all: "movies" })
     + add(t("popTv"), railItems("Trending Series"), { all: "tv" })
     + add(t("animeColl"), railItems("Anime").filter((i) => isAnime(i)), { all: "anime" })
@@ -5125,6 +5444,14 @@ const nextEpisode = (item) => {
   return eps[0] || null;
 };
 function episodesHtml(item, season, currentEp = null) {
+  // The plate writes a runtime as "1h 16m". Rows carry "48 min" or a bare
+  // number depending on the source, so it is normalised in one place.
+  const epRuntimeLabel = (e) => {
+    const m = String(e?.runtime || "").match(/(\d+)/);
+    if (!m) return "";
+    const mins = Number(m[1]);
+    return ORCH?.runtimeLabelFor ? ORCH.runtimeLabelFor(mins, settings.lang) : `${mins} min`;
+  };
   // Compare numerically: a payload carrying season "1" against a tab
   // carrying 1 matched nothing, so every tab read "0 episodes" while
   // the payload held the whole season (Jujutsu Kaisen: Cinemeta returns
@@ -5173,7 +5500,7 @@ function episodesHtml(item, season, currentEp = null) {
       year: null, genres: [],
       backdrop_url: th, poster_url: null, logo_url: null },
       true, false, false, idx < 8, thBig); };
-  return `<div class="ep-list">${eps.map((e, epIdx) => {
+  return `<div class="car ep-car">${eps.map((e, epIdx) => {
     const label = `S${e.season} E${e.episode}`;
     const isWatched = seen.has(label);
     const isCur = !!currentEp && currentEp.season === e.season && currentEp.episode === e.episode;
@@ -5200,13 +5527,15 @@ function episodesHtml(item, season, currentEp = null) {
         : `${t("season")(e.season)} · ${t("episodeN")(e.episode)}`,
       e.released ? fmtDate(e.released) : null, e.runtime || null]
       .filter(Boolean).join(" · ");
-    return `<div class="er ${isNext ? "nx" : ""} ${isCur ? "cur" : ""} ${isWatched ? "seen" : ""}" tabindex="0" role="button" data-a="episode" data-season="${e.season}" data-ep="${e.episode}"${isCur ? ' aria-current="true"' : ""} aria-label="${esc(epTitle)}">
-      <span class="th">${epArt(e, epIdx)}<span class="pl2">${ic("play")}</span>${progressBar(progressFor(item, e))}</span>
-      <span class="tx"><span class="eh"><b dir="auto">${esc(epTitle)}</b>${+e.rating > 0 ? `<span class="rt3">★ ${esc(e.rating)}</span>` : ""}</span>
-      ${epMeta ? `<small>${esc(epMeta)}</small>` : ""}
-      ${e.overview ? `<p class="${settings.spoilers && !isWatched ? "spo" : ""}">${esc(e.overview)}</p>` : ""}</span>
-      <span class="ea">${pill}<button class="ib epfav ${favEp ? "on" : ""}" data-a="ep-fav" data-season="${e.season}" data-ep="${e.episode}" aria-pressed="${favEp}" aria-label="${favEp ? t("unfavEpisode") : t("favEpisode")}" title="${favEp ? t("unfavEpisode") : t("favEpisode")}">${ic("heart")}</button><button class="ib epw ${isWatched ? "on" : ""}" data-a="ep-watched" data-season="${e.season}" data-ep="${e.episode}" aria-pressed="${isWatched}" aria-label="${isWatched ? t("unmarkEpWatched") : t("markEpWatched")}" title="${isWatched ? t("unmarkEpWatched") : t("markEpWatched")}">${ic(isWatched ? "check" : "eye")}</button><button class="ib" data-a="epdl" data-season="${e.season}" data-ep="${e.episode}" aria-label="${t("downloadEp")}" title="${t("downloadEp")}">${ic("download")}</button></span>
-    </div>`;
+    // The episode row is the third and last place a wide card is allowed
+    // (F direction): a 16:9 still is the only shape that shows the frame,
+    // and the row runs sideways so a season is one gesture.
+    return `<article class="epc er ${isNext ? "nx" : ""} ${isCur ? "cur" : ""} ${isWatched ? "seen" : ""}" tabindex="0" role="button" data-a="episode" data-season="${e.season}" data-ep="${e.episode}"${isCur ? ' aria-current="true"' : ""} aria-label="${esc(epMeta ? epTitle + " · " + epMeta : epTitle)}">
+      <div class="epc-th">${epArt(e, epIdx)}<span class="pl2">${ic("play")}</span>${progressBar(progressFor(item, e))}${pill ? `<span class="epc-pill">${pill}</span>` : ""}</div>
+      <div class="epc-line"><b dir="auto"><span class="epc-n" aria-hidden="true">${e.episode}</span>${esc(epTitle)}</b>${epRuntimeLabel(e) ? `<span class="epc-rt">${esc(epRuntimeLabel(e))}</span>` : ""}</div>
+      ${e.overview ? `<p class="epc-desc${settings.spoilers && !isWatched ? " spo" : ""}" dir="auto">${esc(e.overview)}</p>` : ""}
+      <span class="ea">${favEp !== undefined ? `<button class="ib epfav ${favEp ? "on" : ""}" data-a="ep-fav" data-season="${e.season}" data-ep="${e.episode}" aria-pressed="${favEp}" aria-label="${favEp ? t("unfavEpisode") : t("favEpisode")}" title="${favEp ? t("unfavEpisode") : t("favEpisode")}">${ic("heart")}</button>` : ""}<button class="ib epw ${isWatched ? "on" : ""}" data-a="ep-watched" data-season="${e.season}" data-ep="${e.episode}" aria-pressed="${isWatched}" aria-label="${isWatched ? t("unmarkEpWatched") : t("markEpWatched")}" title="${isWatched ? t("unmarkEpWatched") : t("markEpWatched")}">${ic(isWatched ? "check" : "eye")}</button><button class="ib" data-a="epdl" data-season="${e.season}" data-ep="${e.episode}" aria-label="${t("downloadEp")}" title="${t("downloadEp")}">${ic("download")}</button></span>
+    </article>`;
   }).join("")}</div>`;
 }
 // Episode art/metadata enrichment (v1.8.12): AniList rows are
@@ -5340,7 +5669,9 @@ async function loadEpisodeArt(item = currentItem) {
   if (!ORCH.episodeArtNeeds(item.episodes, item).needed) return;
   // v3 (v1.8.38): v2 rows can carry Part 1 titles/stills on
   // Part 2 episodes; never replay them.
-  const key = "v3|" + normHistId(item.id) + "|" + item.episodes.length + "|"
+  // v4: v3 rows were written before the season-inference fix and can
+  // carry another work's titles (the mini's on the Yani Neko series).
+  const key = "v4|" + normHistId(item.id) + "|" + item.episodes.length + "|"
     + [...new Set(item.episodes.map((e) => e.season))].join(",");
   if (episodeArtTried.has(key)) return;
   episodeArtTried.add(key);
@@ -5355,8 +5686,15 @@ async function loadEpisodeArt(item = currentItem) {
     // Merge priority: Cinemeta < TVMaze < Jikan < AniList, so an
     // AniList streaming thumbnail/title wins while the others
     // fill aired/score/summary/still gaps it does not carry.
-    rows = [settled[3], settled[2], settled[1], settled[0]]
-      .flatMap((r) => r.status === "fulfilled" ? r.value : []);
+    // Each source is filtered on its own: a list describing more
+    // episodes than this work has is not this work's list, and it must
+    // not reach the merge or the cache.
+    rows = [["cinemeta", settled[3]], ["tvmaze", settled[2]],
+      ["jikan", settled[1]], ["anilist", settled[0]]]
+      .flatMap(([src, r]) => r.status === "fulfilled"
+        ? (ORCH?.rowsForWork ? ORCH.rowsForWork(r.value, item) : r.value)
+          .map((row) => ({ ...row, _src: src }))
+        : []);
     if (rows.length) {
       const next = { ...cache, [key]: { at: Date.now(), rows } };
       const keys = Object.keys(next);
@@ -5442,7 +5780,7 @@ function closeTrailerModal() {
 // once it is listening; anything else (no event in seven seconds, or
 // an error code) means it will not play here, so say that and offer
 // the one path that does work: the browser.
-function watchTrailerHandshake(box, frame, item, gen) {
+function watchTrailerHandshake(box, frame, item, gen, youtubeId = null) {
   let done = false;
   const settle = (ok, why) => {
     if (done || gen !== trailerModalGen) return;
@@ -5456,10 +5794,10 @@ function watchTrailerHandshake(box, frame, item, gen) {
     panel.innerHTML = `<p>${esc(t("trailerBlocked"))}</p>
       <div style="display:flex;gap:10px;flex-wrap:wrap">
       <button class="btn p" data-a="trailer-external"
-        data-url="https://www.youtube.com/watch?v=${esc(item.trailer_youtube_id)}">${esc(t("openOnYouTube"))}</button>
+        data-url="https://www.youtube.com/watch?v=${esc(youtubeId || item.trailer_youtube_id)}">${esc(t("openOnYouTube"))}</button>
       <button class="btn s" data-a="trailer-play">${t("retry")}</button></div>`;
     if (document.body.contains(box)) box.appendChild(panel);
-    phaseLog(`trailer-embed blocked why=${why} id=${item.trailer_youtube_id}`);
+    phaseLog(`trailer-embed blocked why=${why} id=${youtubeId || item.trailer_youtube_id}`);
   };
   const onMsg = (e) => {
     let d = e.data;
@@ -5494,7 +5832,8 @@ async function playTrailerInModal() {
   box.querySelector(".trplay")?.remove();
   box.querySelector(".trerror")?.remove();
   box.querySelector("iframe, video")?.remove();
-  if (!media?.url && item.trailer_youtube_id) {
+  const ytId = media?.youtubeId || (!media?.url ? item.trailer_youtube_id : null);
+  if (ytId) {
     // v1.8.150: the embed can answer with YouTube's own "Sign In to
     // confirm you're not a bot" page, which looks like a player and
     // tells the app nothing. The JS-API handshake (enablejsapi=1 plus
@@ -5503,7 +5842,7 @@ async function playTrailerInModal() {
     // means the trailer is not playing and the window says so
     // instead of leaving him staring at a Google sign-in.
     const embed = ORCH?.youtubeTrailerEmbedUrl
-      ? ORCH.youtubeTrailerEmbedUrl(item.trailer_youtube_id,
+      ? ORCH.youtubeTrailerEmbedUrl(ytId,
         { api: true, origin: location.origin }) : null;
     if (embed) {
       const frame = document.createElement("iframe");
@@ -5514,7 +5853,7 @@ async function playTrailerInModal() {
       frame.allowFullscreen = true;
       frame.referrerPolicy = "strict-origin-when-cross-origin";
       box.appendChild(frame);
-      watchTrailerHandshake(box, frame, item, gen);
+      watchTrailerHandshake(box, frame, item, gen, ytId);
       return;
     }
   }
@@ -5683,7 +6022,7 @@ const imdbCardHtml = (item) => {
   const id = imdbIdOf(item), score = imdbRatingOf(item);
   return `<button class="ext-card imdb" data-a="ext-open" data-url="${esc(imdbUrlOf(item))}"
     title="${esc(id ? t("imdbOpen") : t("imdbSearch"))}">
-    <span class="ext-top"><span class="imdb-badge">IMDb</span></span>
+    <span class="ext-top">${ic("star", "f")}<span class="imdb-badge">IMDb</span></span>
     <span class="ext-score" id="imdb-score">${score != null ? extScoreHtml(score)
       : id ? `<span class="ext-none">…</span>` : extScoreHtml(null)}</span>
     <span class="ext-bar"><i id="imdb-bar" style="width:${score != null ? Math.round(score * 10) : 0}%"></i></span>
@@ -5691,6 +6030,35 @@ const imdbCardHtml = (item) => {
   </button>`;
 };
 const extRatingsHtml = (item) => `<div class="ext-row">${imdbCardHtml(item)}${isLikelyAnime(item) ? malBoxHtml(item) : ""}</div>`;
+// One facts line under the title: match, IMDb, year, seasons, kind. A field
+// with no answer is ABSENT, never a dash and never a zero - the line gets
+// shorter and the title still reads. This is the rule the owner set for the
+// details page, and it is why nothing here renders a placeholder.
+const factsLineHtml = (item) => {
+  const parts = [];
+  const seen = historyList().some((h) => normHistId(h.item.id) === normHistId(item.id));
+  const m = seen ? null : matchFor(item, affinity());
+  if (m?.pct) parts.push(`<span class="fact match">${t("matchPct")(m.pct)}</span>`);
+  const imdb = imdbRatingOf(item);
+  if (imdb != null) parts.push(`<span class="fact imdb"><bdi dir="ltr">IMDb ${Number(imdb).toFixed(1)}</bdi></span>`);
+  const y = String(item.year || "").match(/\d{4}/)?.[0];
+  if (y) parts.push(`<span class="fact">${esc(y)}</span>`);
+  const seasons = [...new Set((item.episodes || []).map((e) => e.season))].filter((n) => n > 0);
+  // Specials are a separate list, not episodes of the work: counting them
+  // said "36 episodes" for a 12-episode series that files 24 specials.
+  const epCount = (item.episodes || []).filter((e) => +e.season >= 1).length
+    || item.episodesTotal || 0;
+  // One line of facts, not a shape description: beside an episode count a
+  // season count says the same thing twice, so it is only used when there
+  // is no episode count to speak for the shape of the work.
+  if (epCount) parts.push(`<span class="fact">${esc(t("episodesCount")(epCount))}</span>`);
+  else if (seasons.length) parts.push(`<span class="fact">${esc(t("seasonsCount")(seasons.length))}</span>`);
+  const rt = runtimeLabel(item);
+  if (rt) parts.push(`<span class="fact">${esc(rt)}</span>`);
+  const kind = kindLabel(item);
+  if (kind) parts.push(`<span class="fact">${esc(kind)}</span>`);
+  return parts.length ? `<div class="facts-line">${parts.join('<i aria-hidden="true">·</i>')}</div>` : "";
+};
 async function loadImdbRating() {
   const item = currentItem, el = document.getElementById("imdb-score");
   if (!item || !el || imdbRatingOf(item) != null) return;
@@ -5900,6 +6268,101 @@ async function malLookup(item) {
   return data;
 }
 
+// ---------- openings and endings from vetted YouTube channels ----------
+// The rule the owner set: a trustworthy source, not any upload. The
+// channel list and the acceptance rule live in op-ed-channels.js as
+// data; this only searches, asks YouTube who published each result
+// (oEmbed), and applies that rule. Measured 2026-12-23 on 16 popular
+// anime: an opening on a vetted channel for 10 (62%) with one query
+// phrase, and endings only once the search asks two or three ways
+// ("ending", "ending 1", "ED"), which is why every kind runs its
+// phrasings in turn rather than one shallow query. A title with nothing
+// on the list gets nothing: no fallback, no similarity ranking.
+const THEMES = window.MivoThemes || null;
+const THEME_PHRASINGS = {
+  OP: ["{t} opening", "{t} opening 1", "{t} OP", "{t} オープニング"],
+  ED: ["{t} ending", "{t} ending 1", "{t} ED", "{t} エンディング"],
+};
+
+async function youtubeSearchIds(query, limit = 8) {
+  if (!invoke) return [];
+  // The webview cannot read youtube.com cross-origin; page_text fetches
+  // it through Rust, the same path the season-trailer finder uses.
+  const html = await invoke("page_text", {
+    url: "https://www.youtube.com/results?search_query=" + encodeURIComponent(query) });
+  const ids = [];
+  for (const chunk of String(html || "").split('"videoId":"').slice(1)) {
+    const id = chunk.split('"')[0];
+    if (/^[A-Za-z0-9_-]{11}$/.test(id) && !ids.includes(id)) ids.push(id);
+    if (ids.length >= limit) break;
+  }
+  return ids;
+}
+
+async function youtubeOembed(id) {
+  if (!invoke) return null;
+  try {
+    const raw = await invoke("page_text", { url:
+      "https://www.youtube.com/oembed?format=json&url="
+      + encodeURIComponent("https://www.youtube.com/watch?v=" + id) });
+    return JSON.parse(raw);
+  } catch { return null; }
+}
+
+// The work's own channel, as the metadata source declares it: AniList
+// lists a work's YouTube link when it has one (Yani Neko ->
+// youtube.com/@yanineko_anime). That is a checkable binding, so the
+// work's own uploads count as trusted without being on the publisher
+// list - and a channel that merely looks official still does not.
+async function workYouTubeChannel(item) {
+  if (!ORCH) return null;
+  const m = String(item.id || "").match(/^anilist:(\d+)$/);
+  const arg = m ? `id:${m[1]}` : (item.mal_id ? `idMal:${+item.mal_id}` : null);
+  if (!arg) return null;
+  const d = await anilistRaw(`query{Media(${arg},type:ANIME){externalLinks{site url}}}`, {}, "work channel");
+  const link = ((d?.Media?.externalLinks) || [])
+    .find((l) => /youtube\.com|youtu\.be/i.test(String(l?.url || "")));
+  return link ? link.url : null;
+}
+
+async function themesViaYouTube(item) {
+  if (!THEMES || !invoke) return [];
+  // A season page passes the season's own names only: a later season
+  // with no opening of its own shows nothing rather than borrowing the
+  // series' (the owner's call, 2026-12-23).
+  const names = [item.title, item.romajiTitle, item.nativeTitle].filter(Boolean);
+  const workChannel = await workYouTubeChannel(item).catch(() => null);
+  if (workChannel) phaseLog(`themes work channel ${workChannel}`);
+  const out = [];
+  for (const type of ["OP", "ED"]) {
+    let found = null;
+    for (const phrasing of THEME_PHRASINGS[type]) {
+      const query = phrasing.replace("{t}", item.title);
+      let ids = [];
+      try { ids = await youtubeSearchIds(query); } catch { ids = []; }
+      for (const id of ids) {
+        const meta = await youtubeOembed(id);
+        if (!meta) continue;
+        const verdict = THEMES.looksLikeTheme({ videoTitle: meta.title,
+          channelRef: meta.author_url, workNames: names,
+          workChannelRef: workChannel });
+        if (verdict.ok) { found = { id, meta, channel: verdict.channel.name }; break; }
+        // Every rejection is named, so "why is this opening not here"
+        // is a log line rather than an investigation.
+        phaseLog(`theme rejected ${type} ${id} ${verdict.reason} ${String(meta.title || "").slice(0, 60)}`);
+      }
+      if (found) break;
+    }
+    if (!found) continue;
+    out.push({ type, sequence: out.filter((t) => t.type === type).length + 1,
+      song: found.meta.title || null, artists: found.channel,
+      channel: found.channel, videoId: found.id, url: null,
+      version: null, episodes: null, resolution: null, source: "youtube" });
+  }
+  if (out.length) phaseLog(`themes youtube op=${out.filter((t) => t.type === "OP").length} ed=${out.filter((t) => t.type === "ED").length}`);
+  return out;
+}
+
 // ---------- official anime openings & endings (v1.4.8) ----------
 // AnimeThemes holds the anime's actual OP/ED sequences (creditless
 // where available). Looked up by the exact MAL entry (season-aware
@@ -5936,6 +6399,33 @@ async function animeThemesFor(item, malIdOverride = null) {
 }
 const themeLabel = (th) => th.type === "OP"
   ? t("officialOpening")(th.sequence) : t("officialEnding")(th.sequence);
+// Every work the provider knows carries its trailers (the data contract
+// measures 12 of 12 films and 12 of 12 series with at least one), so the
+// section is not an anime extra: it is the work's trailers, plus the
+// openings and endings when the work is anime and they exist.
+const trailerCardsHtml = (item) => {
+  const list = (item.trailers?.length ? item.trailers
+    : item.trailer_youtube_id ? [{ id: item.trailer_youtube_id, type: "Trailer" }] : [])
+    .filter((x) => x && x.id);
+  // The badge carries the type the provider gave and nothing else. Three
+  // trailers of one type are three cards whose pictures differ; numbering
+  // them "Trailer 1..3" put a badge on the first card that said 1 while
+  // the picture under it read "Official Trailer 3".
+  // No caption. The provider carries only an id and a type - its trailer
+  // streams repeat the work's own title for every trailer - so a caption
+  // could only repeat the page's own heading three times. The badge says
+  // what kind of trailer it is, the picture says which one, and the name
+  // the person needs is already the name of the page.
+  return list.map((tr) => {
+    const label = tr.type || t("trailer");
+    return `<button class="tc trailer-card" data-a="trailer-card" data-yt="${esc(tr.id)}"
+    aria-label="${esc(item.title + " — " + label)}" title="${esc(item.title + " — " + label)}">
+    <span class="poster"><img src="https://i.ytimg.com/vi/${encodeURIComponent(tr.id)}/hqdefault.jpg" alt="" loading="lazy">
+    <span class="theme-bdg">${esc(label)}</span>
+    <span class="tplay"><i>${ic("play")}</i></span></span></button>`;
+  }).join("");
+};
+const hasTrailers = (item) => !!(item?.trailers?.length || item?.trailer_youtube_id);
 function themeCardsHtml(item, themes) {
   return themes.map((th, i) => `<button class="tc theme-card" data-a="theme-play" data-i="${i}">
     <span class="poster">${art(item, true)}
@@ -5955,7 +6445,11 @@ async function loadAnimeThemes() {
         { season: seasonPage.season, episode: 1 });
     } catch { /* series entry fallback below */ }
   }
-  const themes = await animeThemesFor(item, malId).catch(() => []);
+  let themes = await animeThemesFor(item, malId).catch(() => []);
+  // AnimeThemes holds the creditless sequence as a video file, which is
+  // the better card when it answers; it was returning 503 on 2026-12-23,
+  // so the vetted-channel path is what actually fills this section.
+  if (!themes.length) themes = await themesViaYouTube(item).catch(() => []);
   if (currentItem?.id !== item.id || view !== viewAt) return;
   const sec = document.getElementById("sec-tr");
   if (!sec) return;
@@ -6062,7 +6556,11 @@ const malFmt = (n) => n == null ? null
   : n >= 1e6 ? (n / 1e6).toFixed(1).replace(/\.0$/, "") + "M"
   : n >= 1e3 ? (n / 1e3).toFixed(1).replace(/\.0$/, "") + "K" : String(n);
 function malBoxHtml(item) {
-  return `<div class="ext-card mal" id="mal-box" role="button" tabindex="0"
+  // Hidden until a score exists: the owner asked for a MAL button only
+  // where there is something behind it, and the MAL source is currently
+  // down, so in practice this stays hidden rather than opening a page of
+  // nothing.
+  return `<div class="ext-card mal is-empty" id="mal-box" role="button" tabindex="0"
     data-a="ext-open" data-url="${esc(malSearchUrl(item.title))}"
     title="${esc(t("malOpen"))}">
     <span class="ext-top"><span class="mal-badge">MAL</span></span>
@@ -6074,7 +6572,8 @@ function malBoxHtml(item) {
 function malPaint(item, d) {
   const box = document.getElementById("mal-box");
   if (!box || !["details", "season"].includes(view) || currentItem?.id !== item.id) return;
-  if (!d) {
+  if (!d || d.score == null) {
+    box.classList.add("is-empty");
     box.dataset.url = malSearchUrl(item.title);
     box.title = t("malSearch");
     box.innerHTML = `<span class="ext-top"><span class="mal-badge">MAL</span></span>
@@ -6091,6 +6590,7 @@ function malPaint(item, d) {
      d.season && d.year ? `${d.season} ${d.year}` : d.year].filter(Boolean).join(" · ") || null,
     d.anilistScore ? `${t("anilistScore")} ${d.anilistScore}%` : null,
   ].filter(Boolean);
+  box.classList.remove("is-empty");
   box.dataset.url = d.url;
   box.title = [t("malOpen"),
     d.score != null ? `${t("malScore")} ${d.score.toFixed(2)}/10` : t("malScoreNa"),
@@ -6150,7 +6650,12 @@ const castCardsHtml = (list, item) => { CAST_LISTS.set(normHistId(item.id), list
   return `<div class="cm" data-a="char-open" data-idx="${idx}" data-name="${esc(actor || character)}" data-character="${esc(character)}" data-id="${esc(item.id)}" tabindex="0" role="button" title="${esc(sub ? main + " — " + sub : main)}"><div class="cav" ${!c.photo && actor ? `data-cast-name="${esc(actor)}"` : ""} style="background:linear-gradient(135deg,#28282D,#202024)">${c.photo ? `<img src="${esc(c.photo)}" alt="" loading="lazy">` : ""}${esc(initials)}</div><b>${esc(main)}</b>${subHtml}${c.role ? `<span class="cm-role">${esc(c.role)}</span>` : ""}<button class="char-heart ${inFavChars(actor || character, item.id) ? "on" : ""}" data-a="char-fav" data-name="${esc(actor || character)}" data-character="${esc(character)}" data-id="${esc(item.id)}" aria-label="${t("favCharacters")}" aria-pressed="${inFavChars(actor || character, item.id)}">${ic("heart")}</button></div>`;
 }).join(""); };
 async function charactersViaAniList(item) {
-  const fields = "characters(sort:ROLE,perPage:25){edges{role node{id name{full native} image{large} description(asHtml:false) age gender dateOfBirth{year month day} bloodType favourites} voiceActors(language:JAPANESE){name{full} image{large}}}}";
+  // Both voice tracks in one request: AniList carries the Japanese
+  // (sub) and English (dub) actor for the same character, and asking
+  // for only one of them is why an anime cast card could name the sub
+  // actor and not the dub one. Measured on Attack on Titan: 25
+  // characters, 25 with a sub actor, 24 with a dub actor.
+  const fields = "characters(sort:ROLE,perPage:25){edges{role node{id name{full native} image{large} description(asHtml:false) age gender dateOfBirth{year month day} bloodType favourites} sub: voiceActors(language:JAPANESE){name{full} image{large}} dub: voiceActors(language:ENGLISH){name{full} image{large}}}}";
   let arg = null;
   const m = String(item.id).match(/^anilist:(\d+)$/);
   if (m) arg = `id:${m[1]}`;
@@ -6176,8 +6681,10 @@ async function charactersViaAniList(item) {
   const malId = d?.data?.Media?.idMal || item.mal_id || null;
   return (d?.data?.Media?.characters?.edges || []).map((e) => ({ _malId: malId, _anilistCharId: e.node?.id || null,
     character: e.node?.name?.full || null,
-    actor: e.voiceActors?.[0]?.name?.full || null,
-    photo: e.node?.image?.large || e.voiceActors?.[0]?.image?.large || null,
+    actor: e.sub?.[0]?.name?.full || null,
+    photo: e.node?.image?.large || e.sub?.[0]?.image?.large || null,
+    dubActor: e.dub?.[0]?.name?.full || null,
+    dubPhoto: e.dub?.[0]?.image?.large || null,
     role: e.role ? e.role.charAt(0) + e.role.slice(1).toLowerCase() : null,
     bio: cleanBio(e.node?.description), bioSource: "anilist",
     age: ORCH?.sanitizeCharacterAge
@@ -6368,6 +6875,19 @@ async function charactersFor(item) {
   }
   return merged;
 }
+// The cast row shows what the source actually sent. A row holding one
+// name that still offers "See all" and two arrows promises a list that
+// does not exist - the row said one thing and the chrome another. The
+// chrome now follows the row: it is there only when the row holds more
+// than it can show.
+function syncCastChrome() {
+  const sec = document.getElementById("sec-cast");
+  if (!sec) return;
+  const row = sec.querySelector(".cast");
+  if (!row) return;
+  const overflows = row.scrollWidth > row.clientWidth + 2;
+  sec.classList.toggle("no-more", !overflows);
+}
 async function loadCharacters() {
   const item = currentItem;
   const box = document.getElementById("cast-list");
@@ -6381,12 +6901,17 @@ async function loadCharacters() {
     // initials-only cast in his video was this early return
     // skipping the photo lookup entirely.
     loadCastPhotos();
-    if (view === "season") document.getElementById("sec-cast")?.remove();
+    syncCastChrome();
+    // Nothing came back and nothing was held: there are no cards to show,
+    // so the section goes, heading and all. A heading sitting over
+    // "Loading characters..." forever is a promise the page cannot keep.
+    const held = document.getElementById("cast-list");
+    if (!held || !held.querySelector(".cm")) document.getElementById("sec-cast")?.remove();
     return;
   }
   if (!["details", "season"].includes(view) || currentItem?.id !== item.id) return;
   const el = document.getElementById("cast-list");
-  if (el) { el.innerHTML = castCardsHtml(list, item); loadCastPhotos(); }
+  if (el) { el.innerHTML = castCardsHtml(list, item); loadCastPhotos(); syncCastChrome(); }
 }
 
 // ---------- seasons inside the work, derived parts beside it ----------
@@ -6852,8 +7377,8 @@ function vSeasonPage() {
       <button class="btn g sm" data-a="epsort">${ic("rows")}${epDesc ? t("newestFirst") : t("oldestFirst")}</button></span></h3>
       ${seasonSelectorHtml(item, seasons, season)}
       <div id="episodes">${episodesHtml(item, season)}</div></div>
-    ${isLikelyAnime(item) ? `<div class="sec" id="sec-tr"><h3>${t("trailersExtras")}</h3>
-      <div class="car"><span class="src-note" id="themes-loading">${t("loadingThemes")}</span></div></div>` : ""}
+    ${(hasTrailers(item) || isLikelyAnime(item)) ? `<div class="sec" id="sec-tr"><h3>${t("trailersExtras")}</h3>
+      <div class="car">${trailerCardsHtml(item)}${isLikelyAnime(item) ? `<span class="src-note" id="themes-loading">${t("loadingThemes")}</span>` : ""}</div></div>` : ""}
     <div class="sec" id="sec-cast"><h3>${t("castCrew")}</h3>
       <div class="cast" id="cast-list"><span class="src-note">${t("loadingCharacters")}</span></div></div>
     ${otherSeasons.length ? `<div class="sec" id="sec-seasons"><h3>${t("seasons")}</h3>
@@ -7168,6 +7693,10 @@ async function vDetails(id, mediaType, gen = null) {
           ? ORCH.mergeEpisodeLists(prev.episodes, item.episodes || [])
           : (item.episodes?.length ? item.episodes : prev.episodes);
       if (!item.overview && prev?.overview) item.overview = prev.overview;
+      // The page reads the name the card read. The provider's meta name
+      // becomes an alternate instead of replacing it, so a work is not
+      // titled one way in the list and another way on its own page.
+      if (ORCH?.preferCatalogueLabel) item = ORCH.preferCatalogueLabel(item, prev);
     } catch { /* cached */ }
   }
   if (stale()) return ""; // a newer navigation owns the page
@@ -7197,9 +7726,9 @@ async function vDetails(id, mediaType, gen = null) {
     ...(item.format ? [[t("format"), formatValueLabel(item.format)]] : []),
     ...(item.episodesTotal ? [[t("episodes"), t("episodesCount")(item.episodesTotal)]] : []),
     [t("arabicTitle"), hasArabicScript(item.ar_title) ? item.ar_title : null],
-    [t("nativeTitle"), item.nativeTitle], [t("romajiTitle"), item.romajiTitle !== item.title ? item.romajiTitle : null],
+    [t("romajiTitle"), item.romajiTitle !== item.title ? item.romajiTitle : null],
     [t("studio"), item.studio, item.studio ? [item.studio] : null, "studio-works"], [t("sourceMaterial"), sourceValueLabel(item.source)],
-    [t("tags"), item.tags?.map(tagLabel).join(", ")],
+    [t("tags"), item.tags?.map(tagLabel).join(", "), null, null, null, true],
     [t("popularity"), item.popularity ? Number(item.popularity).toLocaleString() : null],
     [t("released"), item.released ? fmtDate(item.released) : null], [t("awards"), item.awards]]
     .filter(([, v]) => v);
@@ -7222,7 +7751,7 @@ async function vDetails(id, mediaType, gen = null) {
   const itemBookmarks = bookmarksFor(item);
   const tabs = [["sec-ov", t("overview")],
     ...(seasons.length ? [["sec-ep", t("episodes")]] : []),
-    ...(isLikelyAnime(item) ? [["sec-tr", t("trailersExtras")]] : []),
+    ...((hasTrailers(item) || isLikelyAnime(item)) ? [["sec-tr", t("trailersExtras")]] : []),
     ...((item.cast?.length || /^tt\d+$/.test(id) || String(id).startsWith("anilist:")) ? [["sec-cast", t("castCrew")]] : []),
     ...(relatedPossible(item) ? [["sec-related", t("relatedWorks")]] : []),
     ...(itemBookmarks.length ? [["sec-bm", t("bookmarks")]] : []),
@@ -7235,42 +7764,47 @@ async function vDetails(id, mediaType, gen = null) {
     .filter(([, v]) => v?.length)
     .map(([k, v, act]) => `<div class="credit"><small>${k}</small><b>${nameLinks(v, act)}</b></div>`).join("");
   return `<div class="vin dwrap">
-    <div class="dback${ORCH?.isStripBanner?.(item.backdrop_url) ? " dback-strip" : ""}"><div class="dback-in">${bannerArt(item)}</div>${item.trailer_youtube_id ? `<button class="dbanner-trailer" data-a="trailer" data-id="${esc(id)}" aria-label="${t("playTrailer")}"><span class="dbanner-trailer-ic">${ic("play")}</span><span class="dbanner-trailer-lbl">${t("playTrailer")}</span></button>` : ""}</div>
+    <div class="dback${ORCH?.isStripBanner?.(item.backdrop_url) ? " dback-strip" : ""}"><div class="dback-in">${bannerArt(item)}</div>${softFootHtml(item)}</div>
     <div class="dmain"><div class="dside"><div class="dposter">${art(item, false, true)}</div></div>
-      <div class="dinfo"><div class="tagrow"><span>${kindLabel(item)}</span>${item._relationKind ? `<span class="rel-tag">${esc(relationLabel(item._relationKind))} · ${t("independentWork")}</span>` : ""}${item.status ? `<span>${esc(statusLabel(item.status))}</span>` : ""}${(() => {
-        const m = historyList().some((h) => normHistId(h.item.id) === normHistId(item.id))
-          ? null : matchFor(item, affinity());
-        return m ? `<span class="match-pill">${t("matchPct")(m.pct)}</span>` : "";
-      })()}</div>
+      <div class="dinfo">
+      ${item.genres?.length ? `<div class="gen-line">${item.genres.map((g) => `<button data-a="dgenre" data-g="${esc(g)}">${esc(genreLabel(g))}</button>`).join("<i aria-hidden=\"true\">·</i>")}</div>` : ""}
       ${detailsTitleHtml(item)}
-      ${item.nativeTitle && item.nativeTitle !== item.title ? `<div class="meta"><span>${esc(item.nativeTitle)}</span>${item.romajiTitle && item.romajiTitle !== item.title ? `<span>${esc(item.romajiTitle)}</span>` : ""}</div>` : ""}
-      ${meta(item)}
-      ${item.country || item.language ? `<div class="meta">${item.country ? `<span>${esc(countryLabel(item.country))}</span>` : ""}${item.language ? `<span>${esc(languageLabel(item.language))}</span>` : ""}</div>` : ""}
-      ${item.genres?.length ? `<div class="gen">${item.genres.map((g) => `<button data-a="dgenre" data-g="${esc(g)}">${esc(genreLabel(g))}</button>`).join("")}</div>` : ""}
+      ${factsLineHtml(item)}
       ${(() => { const ov = ORCH?.overviewPlan ? ORCH.overviewPlan(item.overview || "") : { text: item.overview || "", collapsed: item.overview || "", needsToggle: false };
         if (!ov.text) return "";
         const srcNote = isArUi() && !hasArabicScript(ov.text)
           ? `<small class="story-src">${esc(t("storySourceEnglish"))}</small>` : "";
-        return `<div class="story-block"><h4 class="story-h">${esc(t("story"))}</h4>${srcNote}<p class="d-overview" dir="auto" data-full="${esc(ov.text)}" data-short="${esc(ov.collapsed)}">${esc(ov.collapsed)}</p>${ov.needsToggle ? `<button class="btn g sm overview-toggle" data-a="overview-toggle" aria-expanded="false">${t("readMore")}</button>` : ""}</div>`; })()}
-      ${credits ? `<div class="credits">${credits}</div>` : ""}
-      <div class="acts"><button class="btn p lg" data-a="watch" data-prep="1" data-id="${esc(id)}"${playEp}>${ic("play")}${playLabel}</button>
-      <button class="btn s lg" data-a="dl" data-id="${esc(id)}"${playEp}>${ic("download")}${nx ? t("downloadEp") : t("download")}</button></div>
-      <div class="acts sub">
-      ${statusSelectHtml(item)}
-      <button class="btn s ${inFavs(id) ? "on" : ""}" data-a="fav" data-id="${esc(id)}" aria-pressed="${inFavs(id)}">${ic("heart")}${t("favorite")}</button>
-      ${extRatingsHtml(item)}
+        return `<p class="d-overview" dir="auto" data-full="${esc(ov.text)}" data-short="${esc(ov.collapsed)}">${esc(ov.collapsed)}</p>${srcNote}${ov.needsToggle ? `<button class="btn g sm overview-toggle" data-a="overview-toggle" aria-expanded="false">${t("readMore")}</button>` : ""}`; })()}
+      <div class="acts">
+        <button class="btn p lg" data-a="watch" data-prep="1" data-id="${esc(id)}"${playEp}>${ic("play")}${playLabel}</button>
+        <div class="act-wrap">
+          <button class="btn s lg act-rate" data-a="rate-open" aria-expanded="false" aria-haspopup="true">${ic("star")}${myRating(id) ? `<bdi dir="ltr">${myRating(id)} / 10</bdi>` : t("rate")}</button>
+          <div class="ctx act-pop rate-pop" role="menu" hidden>
+            <div class="act-pop-h">${t("yourRating")}</div>
+            <div class="stars" role="radiogroup" aria-label="${esc(t("yourRating"))}">
+              ${[1,2,3,4,5,6,7,8,9,10].map((n) => `<button class="star${myRating(id) >= n ? " on" : ""}" role="radio" aria-checked="${myRating(id) === n}" data-a="rate" data-v="${n}" data-id="${esc(id)}" aria-label="${n} / 10"><bdi dir="ltr">${n}</bdi></button>`).join("")}
+            </div>
+          </div>
+        </div>
+        <div class="act-wrap">
+          <button class="btn s lg act-list${listMembership(id) ? " on" : ""}" data-a="list-open" aria-expanded="false" aria-haspopup="true">${ic(listMembership(id) ? "check" : "plus")}${listMembership(id) ? esc(LIST_DEFS.find(([k]) => k === listMembership(id))[1] && t(LIST_DEFS.find(([k]) => k === listMembership(id))[1])) : t("myList")}</button>
+          <div class="ctx act-pop list-pop" role="menu" hidden>
+            <div class="act-pop-h">${t("myList")}</div>
+            ${LIST_DEFS.map(([k, label]) => `<button role="menuitemradio" aria-checked="${listMembership(id) === k}" data-a="list-set" data-id="${esc(id)}" data-k="${k}"><span>${t(label)}</span>${listMembership(id) === k ? ic("check") : ""}</button>`).join("")}
+          </div>
+        </div>
+        ${imdbCardHtml(item)}
+        ${isLikelyAnime(item) ? malBoxHtml(item) : ""}
       </div>
       ${readinessHtml(item, detailsPlayTarget)}
       ${inProg ? `<div class="dprog">${progressBar(inProg, "wide")}<small>${t("resume")}${inProg.label ? " · " + esc(inProg.label) : ""} · ${fmtTime(inProg.pos)}${inProg.dur ? " / " + fmtTime(inProg.dur) + " · " + t("timeLeft")(fmtTime(Math.max(0, inProg.dur - inProg.pos))) : ""}</small></div>` : ""}
       </div></div>
     <div class="dbody">
-      <div class="dtabs">${tabs.map(([k, l], i) =>
-        `<button class="${i ? "" : "on"}" data-a="dscroll" data-t="${k}">${l}</button>`).join("")}</div>
-      <div class="sec" id="sec-ov"><h3>${t("details")}</h3><div class="kv">${kv.map(([k, v, names, act, html]) => `<div><small>${k}</small><b dir="auto">${names?.length && act ? nameLinks(names, act) : html ? v : esc(v)}</b></div>`).join("")}</div></div>
+      <div class="sec" id="sec-ov"><h3>${t("details")}</h3><div class="kv">${kv.map(([k, v, names, act, html, wide]) => `<div${wide ? ' class="kv-wide"' : ""}><small>${k}</small><b dir="auto">${names?.length && act ? nameLinks(names, act) : html ? v : esc(v)}</b></div>`).join("")}</div></div>
       ${seasons.length ? episodesSectionHtml(item, seasons) : ""}
-      ${isLikelyAnime(item) ? `<div class="sec" id="sec-tr"><h3>${t("trailersExtras")}</h3>
-        <div class="car"><span class="src-note" id="themes-loading">${t("loadingThemes")}</span></div></div>` : ""}
       ${(item.cast?.length || /^tt\d+$/.test(id) || String(id).startsWith("anilist:")) ? `<div class="sec" id="sec-cast"><div class="rh"><div><h3>${t("castCrew")}</h3></div><div class="ra"><button class="btn g sm" data-a="cast-all" data-id="${esc(id)}">${t("seeAll")}</button><button class="ib" data-a="car" data-d="-1" aria-label="Previous"><span class="flip">${ic("chevL")}</span></button><button class="ib" data-a="car" data-d="1" aria-label="Next"><span class="flip">${ic("chevR")}</span></button></div></div><div class="cast" id="cast-list">${item.cast?.length ? castCardsHtml(item.cast.map((actor) => ({ actor })), item) : `<span class="src-note">${t("loadingCharacters")}</span>`}</div></div>` : ""}
+      ${(hasTrailers(item) || isLikelyAnime(item)) ? `<div class="sec" id="sec-tr"><h3>${t("trailersExtras")}</h3>
+        <div class="car">${trailerCardsHtml(item)}${isLikelyAnime(item) ? `<span class="src-note" id="themes-loading">${t("loadingThemes")}</span>` : ""}</div></div>` : ""}
       ${relatedSectionHtml(item)}
       ${itemBookmarks.length ? `<div class="sec" id="sec-bm"><h3>${t("bookmarks")}</h3>${bookmarksHtml(itemBookmarks)}</div>` : ""}
       ${rel.length ? `<div class="sec" id="sec-rel" style="margin-top:20px">${Carousel(t("moreLike"), rel)}</div>` : ""}
@@ -19270,7 +19804,7 @@ async function render() {
   v.scrollTop = targetScroll;
   if (targetScroll) requestAnimationFrame(() => { v.scrollTop = targetScroll; });
   v.onscroll = null;
-  if (view === "details") { setupSpy(); loadCastPhotos(); loadMalBox(); loadImdbRating(); loadCharacters(); loadRelated(); loadAnimeThemes(); loadEpisodeArt(currentItem); startReadiness(currentItem, detailsPlayTarget); }
+  if (view === "details") { setupSpy(); requestAnimationFrame(syncCastChrome); loadCastPhotos(); loadMalBox(); loadImdbRating(); loadCharacters(); loadRelated(); loadAnimeThemes(); loadEpisodeArt(currentItem); startReadiness(currentItem, detailsPlayTarget); }
   if (view === "season") { loadRelated(); loadMalBox(); loadImdbRating(); loadSeasonExtras(); loadAnimeThemes(); loadEpisodeArt(currentItem); startReadiness(currentItem, seasonPlayTarget); }
   if (view === "works") loadWorks();
   if (view === "library" || view === "profile") loadCastPhotos();
@@ -19400,6 +19934,40 @@ document.addEventListener("click", async (e) => {
     "welcome-lang": () => { settings.lang = el.dataset.v; saveSettings();
       applyLang(); renderSide(); renderTop(); render(); showWelcome(); },
     "welcome-guest": () => { settings.onboarded = true; saveSettings(); closeModal(); },
+    "rate-open": () => {
+      const pop = el.parentElement.querySelector(".rate-pop");
+      const open = pop.hidden;
+      $$(".act-pop").forEach((p) => { p.hidden = true; });
+      $$(".act-rate,.act-list").forEach((b2) => b2.setAttribute("aria-expanded", "false"));
+      pop.hidden = !open;
+      el.setAttribute("aria-expanded", String(open));
+    },
+    "list-open": () => {
+      const pop = el.parentElement.querySelector(".list-pop");
+      const open = pop.hidden;
+      $$(".act-pop").forEach((p) => { p.hidden = true; });
+      $$(".act-rate,.act-list").forEach((b2) => b2.setAttribute("aria-expanded", "false"));
+      pop.hidden = !open;
+      el.setAttribute("aria-expanded", String(open));
+    },
+    "list-set": () => {
+      const id = el.dataset.id, k = el.dataset.k;
+      setMembership(id, k);
+      render();
+    },
+    rate: () => {
+      const id = el.dataset.id, v = Number(el.dataset.v) || 0;
+      // Pressing the score you already gave clears it: a rating you cannot
+      // take back is a rating people avoid giving.
+      setMyRating(id, myRating(id) === v ? 0 : v);
+      $$(".star", el.parentElement).forEach((b) => {
+        const n = Number(b.dataset.v);
+        b.classList.toggle("on", myRating(id) >= n);
+        b.setAttribute("aria-checked", String(myRating(id) === n));
+      });
+      const btn = document.querySelector(".act-rate");
+      if (btn) btn.innerHTML = ic("star") + (myRating(id) ? `<bdi dir="ltr">${myRating(id)} / 10</bdi>` : t("rate"));
+    },
     "welcome-replay": () => showWelcome(),
     "home-retry": () => { homeFailedRails = 0; render(); refreshHome(); },
     "anime-retry": () => { animeRowsCache = null; animeDiscCache = null;
@@ -19910,7 +20478,7 @@ document.addEventListener("click", async (e) => {
       const th = detailsThemes.itemId === currentItem?.id
         ? detailsThemes.themes[+el.dataset.i] : null;
       if (!th || !currentItem) return;
-      openTrailerModal(currentItem, { url: th.url,
+      openTrailerModal(currentItem, { url: th.url, youtubeId: th.videoId || null,
         label: themeLabel(th),
         title: `${themeLabel(th)}${th.version ? " v" + th.version : ""} · ${currentItem.title}`,
         subtitle: [th.song, th.artists,
@@ -19920,6 +20488,8 @@ document.addEventListener("click", async (e) => {
         thumb: currentItem.backdrop_url || currentItem.poster_url || null },
         { autoplay: true });
     },
+    "trailer-card": () => { if (currentItem && el.dataset.yt)
+      openTrailerModal({ ...currentItem, trailer_youtube_id: el.dataset.yt }, null, { autoplay: true }); },
     "season-trailer": () => { if (currentItem && el.dataset.yt)
       openTrailerModal({ ...currentItem,
         title: `${currentItem.title} · ${t("season")(seasonPage?.season ?? selSeason ?? "")}`,

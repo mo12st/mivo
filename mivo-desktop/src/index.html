@@ -15,7 +15,6 @@
       font:14px/1.5 Manrope,Cairo,system-ui,-apple-system,"Segoe UI",sans-serif;
       display:flex;flex-direction:column;color-scheme:dark}
     .app{display:flex;flex:1;min-height:0;background:var(--boot-bg,#0a0a0c);position:relative}
-    #side{position:absolute;top:13px;left:50%;transform:translateX(-50%);z-index:40;width:560px;max-width:60vw;height:52px;background:rgba(17,17,21,.86);border:1px solid rgba(255,255,255,.1);border-radius:99px}
     .col{flex:1;min-width:0;display:flex;flex-direction:column;background:var(--boot-bg,#101012);overflow:hidden;position:relative}
     #top{height:72px;flex:none;background:transparent}
     #view{flex:1;overflow-y:auto;overflow-x:hidden;background:transparent;position:relative;z-index:1}
@@ -65,7 +64,6 @@
 <body>
   <a class="skip-link" href="#view">Skip to content</a>
   <div class="app" id="app">
-    <aside id="side" aria-label="Sections"></aside>
     <div class="col"><div id="amb-a" aria-hidden="true"></div><div id="amb-b" aria-hidden="true"></div><div id="fbg-a" aria-hidden="true"></div><div id="fbg-b" aria-hidden="true"></div><header id="top"></header>
     <div id="offline-bar" role="status" hidden></div>
     <main id="view" tabindex="-1" aria-label="Mivo">
@@ -105,6 +103,8 @@
   <script src="storage.js"></script>
   <script src="releases.js"></script>
   <!-- ui-sounds.js (328K base64) loads lazily on first interaction (v1.8.134 lite boot) -->
+  <script src="companies.js"></script>
+  <script src="op-ed-channels.js"></script>
   <script src="catalog-normalize.js"></script>
   <script src="player-proof.js"></script>
   <script src="playback-engine.js"></script>

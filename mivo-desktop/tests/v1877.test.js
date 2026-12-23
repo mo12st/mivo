@@ -8,7 +8,8 @@ const fs = require("node:fs");
 const path = require("node:path");
 const read = (p) => fs.readFileSync(path.join(__dirname, "..", p), "utf8").replace(/\r\n/g, "\n");
 const css = read("src/styles.css");
-const layer = css.slice(css.indexOf("v1.8.77 Concept C detailed"));
+const { withoutGlass } = require("./glass-exception");
+const layer = withoutGlass(css).slice(withoutGlass(css).indexOf("v1.8.77 Concept C detailed"));
 const pkg = JSON.parse(read("package.json"));
 
 test("the version is one number in package.json, tauri.conf.json and Cargo.toml", () => {

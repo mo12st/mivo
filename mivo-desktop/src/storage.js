@@ -25,6 +25,7 @@
     "mivo.domainHealth.v1": 131072, "mivo.huntMemory.v1": 131072,
     "mivo.seriesPin.v1": 65536, "mivo.cleanliness.v1": 65536,
     "mivo.candidateCache.v6": 512000, "mivo.candidateCache.v5": 512000,
+    "mivo-companies-cache": 262144,
   };
 
   // User-owned keys, listed so the separation can be asserted instead of
