@@ -2920,6 +2920,11 @@ img.wordmark{width:96px;height:auto;display:block;object-fit:contain;
    169/170/159. */
 #top .sbar{max-width:calc(50vw - 400px)}
 @media(max-width:1379px){#top .sbar kbd{display:none}}
+/* Below 1240 the field is too narrow to hold its own placeholder, so it shows
+   the magnifier alone - an icon-only search field is a pattern people already
+   know, and losing a placeholder is cheaper than clipping one. The input keeps
+   its aria-label, so the field is still named for a screen reader. */
+@media(max-width:1240px){#top .sbar input::placeholder{color:transparent}}
 
 /* engine/ui — the Arabic eyebrow in the player's next-up card.
    The Latin eyebrow is 11px uppercase with .08em tracking and 2px of flex
@@ -2951,3 +2956,27 @@ body::after{
   background-image:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='128' height='128'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='3' stitchTiles='stitch'/></filter><rect width='128' height='128' filter='url(%23n)'/></svg>");
   background-size:128px 128px;
 }
+
+/* ==========================================================================
+   Details header at the minimum supported height.
+   --------------------------------------------------------------------------
+   The sheet states .dback's height six times. The rules next to the original
+   declaration are dead: 1141, 1223, 1305, 1338 and 1339 all come later at the
+   same specificity and win. At 1280x720 the winning rule was
+   clamp(440px,64vh,660px) = 461px, which put the primary action at y=676-732 -
+   12px past the window - and the second action row (Favorite, IMDb) at y=766,
+   entirely off screen. A primary action has to be reachable at the height the
+   app supports.
+   The backdrop is therefore derived from the space the rest of the header
+   needs rather than switched at a number: the header below the backdrop's
+   bottom measures 366px for this title (poster row, title, facts line, genre
+   chips, two action rows), so 100vh - 400px leaves the two rows on screen at
+   every height with a margin for a title whose genres wrap to a third line.
+   400 = 366 of header + 12 of view padding + 22 of slack.
+   The 260px floor is what keeps it from collapsing into a band; the cost is
+   that below about 640px of viewport height the header cannot fit at all, and
+   the app's minimum is 560, so at 560 the second row clips. There is no
+   arrangement of this header that fits 366px of content plus a backdrop worth
+   looking at into 560px.
+   ========================================================================== */
+.dback{height:clamp(260px,100vh - 400px,660px)}
