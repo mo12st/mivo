@@ -298,20 +298,26 @@ async function huntTiming(send, outDir) {
     await sleep(2000);
   }
   for (const l of lines || []) label(l.replace(/^\S+\s+/, ""));
-  const measured = (lines || []).some((l) =>
-    l.includes("hunt-timeline") || l.includes("hunt-giveup"));
-  if (!measured) {
-    const sheet = await evalJs(`(() => {
-      const b = document.querySelector('[data-a="psources"]');
-      if (!b) return "no sources control on screen";
-      b.click();
-      return "opened the sources sheet";
-    })()`);
-    await sleep(1500);
-    const text = await evalJs(`(() => {
-      const m = document.querySelector('.modal');
-      return m ? m.innerText.replace(/\s+/g, " ").slice(0, 600) : "no sheet";
-    })()`);
+  const measured = (lines || []).some((l) => l.includes("hunt-timeline"));
+  // A give-up is a measurement too, and it is the one that needs the play
+  // lines: the numbers say it did not reach a frame, the ring says why.
+  const gaveUp = (lines || []).some((l) => l.includes("hunt-giveup"));
+  if (!measured || gaveUp) {
+    let sheet = "a give-up line, so the sheet is not the evidence";
+    let text = "";
+    if (!measured) {
+      sheet = await evalJs(`(() => {
+        const b = document.querySelector('[data-a="psources"]');
+        if (!b) return "no sources control on screen";
+        b.click();
+        return "opened the sources sheet";
+      })()`);
+      await sleep(1500);
+      text = await evalJs(`(() => {
+        const m = document.querySelector('.modal');
+        return m ? m.innerText.replace(/\s+/g, " ").slice(0, 600) : "no sheet";
+      })()`);
+    }
     // The app already records why an attempt died (fail-attrib names the
     // origin, the code, the provider and the host), and the last six ring
     // lines never reach it. Print the play-relevant slice and keep the whole
@@ -319,7 +325,8 @@ async function huntTiming(send, outDir) {
     const ring = await evalJs(`(window.__mivoPhaseRing || [])`);
     const relevant = (ring || []).filter((l) =>
       /fail-attrib|cand-reject|cand-accept|probe-|media-guard|hls-|play-|extract-|dub-audio|player-src/.test(String(l)));
-    label(`no hunt-timeline line within 120s (${sheet}): ${text}`);
+    label(measured ? "give-up measured: play lines below"
+      : `no hunt-timeline line within 120s (${sheet}): ${text}`);
     label(`video=${JSON.stringify(await videoState())}`);
     for (const l of relevant.slice(-40))
       label(`ring: ${String(l).replace(/^\S+\s+/, "")}`);
@@ -330,7 +337,7 @@ async function huntTiming(send, outDir) {
       label(`wrote ${outDir}/hunt-timing-ring.json (${(ring || []).length} ring lines, ${relevant.length} play lines)`);
     } catch (e) { label(`could not write the ring: ${e.message}`); }
     label("this is the honest datacenter result for today: the hunt did not reach a frame here");
-    process.exit(2);
+    process.exit(measured ? 0 : 2);
   }
   label(`measured runner_ip=${ip} - datacenter numbers, not his line`);
 }
