@@ -12162,8 +12162,14 @@ function stopTrailerPreview() {
   if (trailerSlotEl) { trailerSlotEl.innerHTML = ""; trailerSlotEl.remove(); }
   trailerSlotEl = null;
 }
+// engine/ui: the in-card trailer is his own request, and lite mode used
+// to refuse it outright, so it never played on the machine he uses.
+// The cost stays bounded instead of cancelled: a longer dwell before
+// anything is fetched or decoded, one embed at a time, muted, and it
+// dies with the pointer. Lite machines get the slower dwell, not a
+// feature that silently does not exist.
+const trailerIntentDelay = () => (liteMode() ? 1100 : 700);
 document.addEventListener("pointerover", (e) => {
-  if (liteMode()) return; // no YouTube embed decode on 2 cores
   if (view !== "home" || e.pointerType === "touch") return;
   const cardEl = e.target.closest?.(".mc[data-id]");
   if (!cardEl || cardEl === trailerPreviewCard) return;
@@ -12188,7 +12194,7 @@ document.addEventListener("pointerover", (e) => {
           || !cardEl.isConnected || !cardEl.matches(":hover")) return;
       mountTrailerSlot(cardEl, poster, embed);
     });
-  }, 700);
+  }, trailerIntentDelay());
 });
 function mountTrailerSlot(cardEl, poster, embed) {
   {
