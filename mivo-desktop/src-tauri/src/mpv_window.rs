@@ -71,8 +71,24 @@ struct MpvEvent {
 }
 
 const MPV_FORMAT_INT64: c_int = 4;
+const MPV_FORMAT_DOUBLE: c_int = 5;
 const MPV_EVENT_SHUTDOWN: c_int = 1;
+const MPV_EVENT_CLIENT_MESSAGE: c_int = 16;
 
+/// What a `script-message` from the bar looks like once it reaches the app.
+#[derive(Clone, serde::Serialize)]
+struct MpvMessage {
+    name: String,
+    arg: String,
+}
+
+#[repr(C)]
+struct MpvEventClientMessage {
+    num_args: c_int,
+    args: *mut *mut c_char,
+}
+
+#[derive(Clone, Copy)]
 struct Api {
     create: unsafe extern "C" fn() -> Handle,
     initialize: unsafe extern "C" fn(Handle) -> c_int,
@@ -91,6 +107,7 @@ impl SendMpvHandle {
 
 struct Session {
     handle: Handle,
+    api: Api,
     container: Hwnd,
     stop: std::sync::Arc<AtomicBool>,
     thread: Option<std::thread::JoinHandle<()>>,
@@ -266,6 +283,7 @@ pub fn mpv_play(
     url: String,
     headers: Vec<(String, String)>,
     native_controls: bool,
+    start: Option<f64>,
     x: i32, y: i32, w: i32, h: i32,
 ) -> Result<String, String> {
     let mut guard = slot().lock().map_err(|_| "native player lock poisoned".to_string())?;
@@ -346,6 +364,19 @@ pub fn mpv_play(
                 eprintln!("mivo-bar: load-script rc={rc} path={path}");
             }
         }
+        // A title resumes where it was left. `start` is mpv's own option, so
+        // the file opens at that position instead of seeking after the fact.
+        if let Some(seconds) = start {
+            if seconds > 0.0 {
+                let key = cs("start");
+                let mut value: f64 = seconds;
+                let rc = (api.set_property)(handle, key.as_ptr(), MPV_FORMAT_DOUBLE,
+                    &mut value as *mut f64 as *mut std::ffi::c_void);
+                if rc < 0 {
+                    eprintln!("mivo-bar: start position refused (rc={rc})");
+                }
+            }
+        }
         // Pass the URL as a distinct argument. mpv_command_string parses
         // quoting; URLs with query parameters should not need escaping.
         let command = cs("loadfile");
@@ -360,6 +391,7 @@ pub fn mpv_play(
         let stop = std::sync::Arc::new(AtomicBool::new(false));
         let stop_thread = stop.clone();
         let thread_handle = SendMpvHandle(handle);
+        let events_to = window.clone();
         let thread = std::thread::spawn(move || {
             let handle = thread_handle.into_raw();
             // The thread that owns the handle also destroys it: mpv is
@@ -376,10 +408,32 @@ pub fn mpv_play(
                 if (*ev).event_id == MPV_EVENT_SHUTDOWN {
                     break;
                 }
+                // The bar talks to the app with `script-message`; mpv hands
+                // those to us as client messages, and the webview is where the
+                // app's own commands live.
+                if (*ev).event_id == MPV_EVENT_CLIENT_MESSAGE && !(*ev).data.is_null() {
+                    let msg = &*((*ev).data as *const MpvEventClientMessage);
+                    if msg.num_args > 0 && !msg.args.is_null() {
+                        let mut parts: Vec<String> = Vec::new();
+                        for i in 0..msg.num_args as isize {
+                            let p = *msg.args.offset(i);
+                            if p.is_null() {
+                                continue;
+                            }
+                            parts.push(std::ffi::CStr::from_ptr(p).to_string_lossy().into_owned());
+                        }
+                        if !parts.is_empty() {
+                            let name = parts.remove(0);
+                            let payload = MpvMessage { name, arg: parts.join(" ") };
+                            use tauri::Emitter;
+                            let _ = events_to.emit("mivo://mpv-message", payload);
+                        }
+                    }
+                }
             }
             (api.terminate_destroy)(handle);
         });
-        *guard = Some(Session { handle, container, stop, thread: Some(thread) });
+        *guard = Some(Session { handle, api, container, stop, thread: Some(thread) });
         Ok("playing".to_string())
     }
 }
@@ -410,6 +464,28 @@ pub fn mpv_place(x: i32, y: i32, w: i32, h: i32) -> Result<(), String> {
     Ok(())
 }
 
+/// Send one `script-message-to mivo_bar` line, which is how the app hands the
+/// bar data it owns: the quality list, the UI language, a panel to open.
+#[cfg(target_os = "windows")]
+#[tauri::command]
+pub fn mpv_send(name: String, arg: String) -> Result<String, String> {
+    let guard = slot().lock().map_err(|_| "native player lock poisoned".to_string())?;
+    let Some(session) = guard.as_ref() else { return Err("nothing playing".to_string()) };
+    let api = session.api;
+    unsafe {
+        let cmd = cs("script-message-to");
+        let script = cs("mivo_bar");
+        let key = cs(&name);
+        let value = cs(&arg);
+        let args = [cmd.as_ptr(), script.as_ptr(), key.as_ptr(), value.as_ptr(), ptr::null()];
+        let rc = (api.command)(session.handle, args.as_ptr());
+        if rc < 0 {
+            return Err(format!("mpv refused the message (rc={rc})"));
+        }
+    }
+    Ok("sent".to_string())
+}
+
 #[cfg(target_os = "windows")]
 #[tauri::command]
 pub fn mpv_status() -> String {
@@ -423,7 +499,7 @@ pub fn mpv_status() -> String {
 // the same everywhere. They are never registered on a Windows build.
 #[cfg(not(target_os = "windows"))]
 #[tauri::command]
-pub fn mpv_play(_u: String, _headers: Vec<(String, String)>, _native_controls: bool, _x: i32, _y: i32, _w: i32, _height: i32)
+pub fn mpv_play(_u: String, _headers: Vec<(String, String)>, _native_controls: bool, _start: Option<f64>, _x: i32, _y: i32, _w: i32, _height: i32)
     -> Result<String, String> {
     Err("the native player is Windows-only".to_string())
 }
@@ -439,6 +515,11 @@ pub fn mpv_place(_x: i32, _y: i32, _w: i32, _h: i32) -> Result<(), String> {
 }
 #[cfg(not(target_os = "windows"))]
 #[tauri::command]
+pub fn mpv_send(_name: String, _arg: String) -> Result<String, String> {
+    Err("the native player is Windows-only".to_string())
+}
+#[cfg(not(target_os = "windows"))]
+#[tauri::command]
 pub fn mpv_status() -> String {
     "unsupported".to_string()
 }
@@ -449,7 +530,8 @@ pub fn mpv_dll_path() -> Option<String> {
 }
 
 // What is knowingly missing in this first build, so nobody has to
-// discover it: no position, duration or error events back to the app
+// discover it: the bar can send to the app (mivo://mpv-message), but the
+// app still gets no position, duration or error events back from mpv
 // (so the progress bar, TTFF, the media guard and failover do not see a
 // native play); no external subtitle loading; no fullscreen handling
 // beyond mpv_place; the app's controls sit under the video rectangle,

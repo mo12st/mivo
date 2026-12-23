@@ -135,6 +135,16 @@ local function round(v)
     return math.floor(v + 0.5)
 end
 
+-- Bidi moves a leading "-" to the end of an Arabic run ("43:06-"). A
+-- left-to-right mark on each side pins it: the sign stays first in both
+-- languages. Anything that starts with a sign goes through here.
+local function ltr(text)
+    if text:sub(1, 1) == "-" or text:sub(1, 1) == "+" then
+        return "\226\128\142" .. text .. "\226\128\142"
+    end
+    return text
+end
+
 local function fmt_time(t, with_hours)
     if type(t) ~= "number" or t ~= t or t < 0 then
         t = 0
@@ -759,7 +769,7 @@ local function audio_items()
     local items = {}
     for _, r in ipairs(audio_rows()) do items[#items + 1] = r end
     items[#items + 1] = { kind = "divider", h = PANEL.divider }
-    items[#items + 1] = group_slider("Delay", string.format("%.1f s", state.audio_delay or 0),
+    items[#items + 1] = group_slider("Delay", ltr(string.format("%+.1f s", state.audio_delay or 0)),
         ((state.audio_delay or 0) + 0.5),
         { "-0.5", "0", "+0.5" },
         function(p) mp.set_property_number("audio-delay", math.floor(p * 4 + 0.5) / 2 - 0.5) end)
@@ -1384,7 +1394,7 @@ local function draw_bar()
         "{\\an7\\pos(%d,%d)%s\\p0\\bord0\\shad0\\fn%s\\fs%d\\b700\\1c%s\\1a&H%s&\\fsp%s\\q2}%s",
         round(rb.x + rb.w), round(Y(M, rb.y + rb.h)), fade_tag(), F_TEXT_BOLD,
         round(M.time_size), rb_body, rb_alpha, string.format("%.2f", 0.02 * M.time_size),
-        esc("-" .. fmt_time(remain, hours)))
+        esc(ltr("-" .. fmt_time(remain, hours))))
 
     -- Play disc: dark frosted, white glyph. Red is state, not a button.
     local pb = M.play_box
