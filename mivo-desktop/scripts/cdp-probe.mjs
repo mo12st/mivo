@@ -226,14 +226,11 @@ async function huntTiming(send, outDir) {
   // coordinate click lands on the poster and opens details instead (the
   // play gate hit exactly that). A real click on the element runs the same
   // handler and cannot miss.
-  const pressWatch = () => evalJs(`(() => {
-    const el = document.querySelector(${JSON.stringify(sel)});
-    if (!el) return false;
-    el.click();
-    return true;
-  })()`);
-  if (!(await pressWatch())) {
-    label(`card for ${id} had no box: nothing to press`);
+  const pressWatch = () => clickTopmost(send, evalJs, sel, label);
+  try {
+    await pressWatch();
+  } catch (e) {
+    label(`card for ${id} could not be pressed: ${e.message}`);
     process.exit(2);
   }
   label(`pressed Play on ${id}`);
@@ -247,13 +244,11 @@ async function huntTiming(send, outDir) {
   if (!(await evalJs("!!document.querySelector('#player')"))) {
     label("no player after the card's Watch: opening the title and pressing Play there");
     const openSel = `[data-a="open"][data-id="${id}"]`;
-    await evalJs(`(() => {
-      const b = document.querySelector(${JSON.stringify(openSel)});
-      if (b) b.click();
-      return true;
-    })()`);
+    try { await clickTopmost(send, evalJs, openSel, label); }
+    catch (e) { label(`details for ${id} could not be opened: ${e.message}`); }
     await sleep(3000);
-    await pressWatch();
+    try { await pressWatch(); }
+    catch (e) { label(`details Play could not be pressed: ${e.message}`); }
     const again = Date.now() + 20000;
     while (Date.now() < again) {
       if (await evalJs("!!document.querySelector('#player')")) break;
@@ -292,6 +287,44 @@ async function huntTiming(send, outDir) {
     process.exit(2);
   }
   label(`measured runner_ip=${ip} - datacenter numbers, not his line`);
+}
+
+// ---- one click rule for every harness --------------------------------
+// Click the element that is actually topmost at its own centre. A card's
+// Watch button sits inside a poster whose hover actions cover it, so a
+// plain centre click lands on the poster and opens details instead of
+// playing. The play gate learned that months ago and the workaround stayed
+// inside that one function, so the hunt harness repeated the same mistake
+// and pressed nothing for 90 seconds. It lives here now, for both.
+async function clickTopmost(send, evalJs, selector, log = () => {}) {
+  const pick = await evalJs(`(() => {
+    const els = [...document.querySelectorAll(${JSON.stringify(selector)})];
+    for (let i = 0; i < els.length; i++) {
+      const el = els[i];
+      el.scrollIntoView({ block: "center" });
+      const r = el.getBoundingClientRect();
+      if (r.width < 4 || r.height < 4) continue;
+      const x = r.left + r.width / 2, y = r.top + r.height / 2;
+      const hit = document.elementFromPoint(x, y);
+      if (hit && (hit === el || el.contains(hit) || hit.contains(el)))
+        return { x, y, index: i, count: els.length, tag: el.tagName };
+    }
+    const el = els[0];
+    let at = null;
+    if (el) { const r = el.getBoundingClientRect();
+      const h = document.elementFromPoint(r.left + r.width/2, r.top + r.height/2);
+      at = h ? h.tagName + "." + String(h.className || "").slice(0,60) : null; }
+    return { none: true, count: els.length, topmost: at };
+  })()`);
+  if (pick?.none)
+    throw new Error(`no clickable ${selector}: ${pick.count} found, `
+      + `topmost at the first one is ${pick.topmost || "nothing"}`);
+  for (const type of ["mousePressed", "mouseReleased"])
+    await send("Input.dispatchMouseEvent",
+      { type, x: pick.x, y: pick.y, button: "left", clickCount: 1 });
+  log(`clicked ${selector} index=${pick.index}/${pick.count} at `
+    + `${Math.round(pick.x)},${Math.round(pick.y)}`);
+  return pick;
 }
 
 // ---- play gate (stage 1.1, objective 2) -------------------------------
@@ -369,34 +402,8 @@ async function playGate(send, outDir) {
   // centre. Coordinates hit whatever is on top, and the first
   // [data-a="watch"] sits inside a poster's hover actions, so the old
   // click landed on the poster and opened a details view instead.
-  const clickFirstHit = async (selector) => {
-    const pick = await evalJs(`(() => {
-      const els = [...document.querySelectorAll(${JSON.stringify(selector)})];
-      for (let i = 0; i < els.length; i++) {
-        const el = els[i];
-        el.scrollIntoView({ block: "center" });
-        const r = el.getBoundingClientRect();
-        if (r.width < 4 || r.height < 4) continue;
-        const x = r.left + r.width / 2, y = r.top + r.height / 2;
-        const hit = document.elementFromPoint(x, y);
-        if (hit && (hit === el || el.contains(hit) || hit.contains(el)))
-          return { x, y, index: i, count: els.length, tag: el.tagName };
-      }
-      const el = els[0];
-      let at = null;
-      if (el) { const r = el.getBoundingClientRect();
-        const h = document.elementFromPoint(r.left + r.width/2, r.top + r.height/2);
-        at = h ? h.tagName + "." + String(h.className || "").slice(0,60) : null; }
-      return { none: true, count: els.length, topmost: at };
-    })()`);
-    if (pick?.none)
-      throw new Error(`no clickable ${selector}: ${pick.count} found, topmost at the first one is ${pick.topmost || "nothing"}`);
-    for (const type of ["mousePressed", "mouseReleased"])
-      await send("Input.dispatchMouseEvent", {
-        type, x: pick.x, y: pick.y, button: "left", clickCount: 1 });
-    log(`clicked ${selector} index=${pick.index}/${pick.count} at ${Math.round(pick.x)},${Math.round(pick.y)}`);
-    return pick;
-  };
+  // Delegates to the shared rule: same behaviour, one owner.
+  const clickFirstHit = (selector) => clickTopmost(send, evalJs, selector, log);
   const shotAt = async (name) => {
     const s2 = await send("Page.captureScreenshot", { format: "png" });
     if (s2?.data) writeFileSync(`${outDir}/${name}.png`, Buffer.from(s2.data, "base64"));

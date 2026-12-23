@@ -297,7 +297,23 @@ function finish(ws) {
 }
 
 main().catch((e) => {
-  console.log(`DL GATE DID NOT RUN: ${e.message}`);
-  try { writeFileSync(`${outDir}/download-gate-${phase}.json`, JSON.stringify({ phase, error: e.message, at: new Date().toISOString() }, null, 2)); } catch { /* best effort */ }
+  // "Uncaught" with no message told a reader nothing: a flake and a break
+  // looked identical, and the next person lost the afternoon working out
+  // which one it was. Name, message and stack always; and an exception
+  // that carries no message is its own failure line, because a silent throw
+  // in a gate is a defect in the gate even when the app is fine.
+  const name = String(e?.name || "Error");
+  const message = String(e?.message ?? "");
+  const stack = String(e?.stack || "");
+  console.log(`DL GATE DID NOT RUN: ${name}: ${message || "(no message)"}`);
+  if (stack) console.log(stack);
+  if (!message)
+    console.log("DL GATE DID NOT RUN: the exception carried no message at all, "
+      + "which is itself a gate failure: a silent throw cannot be told from a flake");
+  try {
+    writeFileSync(`${outDir}/download-gate-${phase}.json`, JSON.stringify(
+      { phase, name, error: message || "(no message)", stack, at: new Date().toISOString() },
+      null, 2));
+  } catch { /* best effort */ }
   process.exit(1);
 });
