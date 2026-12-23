@@ -70,13 +70,49 @@ try {
   Log "window handle $($process.MainWindowHandle)"
 
   # Drive the app's own native play command and wait for the bar's artifacts.
+  Log "harness start"
   node mivo-desktop/scripts/native-bar-proof.mjs 9222 $OutDir $MediaUrl | ForEach-Object { Log $_ }
-  if ($LASTEXITCODE -ne 0) { throw "the bar proof harness failed with $LASTEXITCODE" }
+  $harnessCode = $LASTEXITCODE
+  Log "harness exit=$harnessCode"
 
+  # The app window as the desktop sees it, while the app is still up: a
+  # record, not the proof.
+  try {
+    [void][BarProofWin]::SetForegroundWindow($process.MainWindowHandle)
+    Start-Sleep -Seconds 2
+    $r = New-Object BarProofWin+RECT
+    if ([BarProofWin]::GetWindowRect($process.MainWindowHandle, [ref]$r)) {
+      $ww = $r.Right - $r.Left; $wh = $r.Bottom - $r.Top
+      if ($ww -gt 0 -and $wh -gt 0) {
+        $screen = New-Object System.Drawing.Bitmap $ww, $wh
+        $g = [System.Drawing.Graphics]::FromImage($screen)
+        $g.CopyFromScreen($r.Left, $r.Top, 0, 0, (New-Object System.Drawing.Size $ww, $wh))
+        $screen.Save((Join-Path $outFull "app-window.png"), [System.Drawing.Imaging.ImageFormat]::Png)
+        $g.Dispose(); $screen.Dispose()
+        Log "app window capture ${ww}x${wh} -> app-window.png (record only)"
+      }
+    }
+  } catch {
+    Log "app window capture skipped: $($_.Exception.Message)"
+  }
+
+  # Close the app and everything it started before touching its files: a
+  # leftover WebView2 child keeps the step alive and a live process can hold
+  # the screenshot open.
+  Log "stopping the app"
+  try { & taskkill /PID $process.Id /T /F 2>&1 | ForEach-Object { Log "taskkill: $_" } } catch { }
+  $stopUntil = (Get-Date).AddSeconds(20)
+  while (-not $process.HasExited -and (Get-Date) -lt $stopUntil) { Start-Sleep -Milliseconds 250; $process.Refresh() }
+  Log "app exited=$($process.HasExited)"
+
+  if ($harnessCode -ne 0) { throw "the bar proof harness failed with $harnessCode" }
   if (-not (Test-Path $shot)) { throw "no screenshot at $shot" }
 
   # ---- pixels, read from the real capture -----------------------------
-  $bmp = [System.Drawing.Bitmap]::FromFile($shot)
+  $copy = Join-Path $outFull "mivo-bar-readback.png"
+  Copy-Item $shot $copy -Force
+  Log "reading $copy"
+  $bmp = [System.Drawing.Bitmap]::FromFile($copy)
   try {
     $w = $bmp.Width; $h = $bmp.Height
     Log "capture ${w}x${h}"
@@ -138,25 +174,6 @@ try {
     $bmp.Dispose()
   }
 
-  # ---- the app window as the desktop sees it (a record, not the proof) --
-  try {
-    [void][BarProofWin]::SetForegroundWindow($process.MainWindowHandle)
-    Start-Sleep -Seconds 2
-    $r = New-Object BarProofWin+RECT
-    if ([BarProofWin]::GetWindowRect($process.MainWindowHandle, [ref]$r)) {
-      $ww = $r.Right - $r.Left; $wh = $r.Bottom - $r.Top
-      if ($ww -gt 0 -and $wh -gt 0) {
-        $screen = New-Object System.Drawing.Bitmap $ww, $wh
-        $g = [System.Drawing.Graphics]::FromImage($screen)
-        $g.CopyFromScreen($r.Left, $r.Top, 0, 0, (New-Object System.Drawing.Size $ww, $wh))
-        $screen.Save((Join-Path $outFull "app-window.png"), [System.Drawing.Imaging.ImageFormat]::Png)
-        $g.Dispose(); $screen.Dispose()
-        Log "app window capture ${ww}x${wh} -> app-window.png (record only)"
-      }
-    }
-  } catch {
-    Log "app window capture skipped: $($_.Exception.Message)"
-  }
 } catch {
   $failed = $true
   Log "FAIL: $($_.Exception.Message)"
@@ -164,7 +181,7 @@ try {
   if (Test-Path $stderr) { Get-Content $stderr -Tail 120 | ForEach-Object { Log "app-err: $_" } }
 } finally {
   if ($process -and -not $process.HasExited) {
-    try { $process.Kill() } catch { }
+    try { & taskkill /PID $process.Id /T /F | Out-Null } catch { }
   }
 }
 if ($failed) { exit 1 }

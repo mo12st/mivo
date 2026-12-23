@@ -20,6 +20,9 @@ local HIDE_AFTER = 3.0
 
 -- Mivo palette, as ASS colours (&HAABBGGRR).
 local RED = "&H005244F0" -- #F04452
+local WHITE = "&H00FFFFFF"
+local DISCBG = "&H6B0F0C0C" -- rgba(12,12,15,.58): the play disc, frosted dark
+local DISCBD = "&HC2FFFFFF" -- rgba(255,255,255,.24)
 local IVORY = "&H00EEEEF2" -- #F2EEEE
 local GRAPHITE = "&H00202024" -- #202024
 local OBSIDIAN = "&H00101012" -- #101012
@@ -192,8 +195,8 @@ local function layout()
         w = w, h = h, bar_h = bar_h, pad = pad, top = top,
         prog_y = prog_y, row_y = row_y, r = r,
     }
-    local x = pad + r
-    L.play = { cx = x, cy = row_y, r = r }
+    local x = pad + math.floor(bar_h * 0.26)
+    L.play = { cx = x, cy = row_y, r = math.max(r, math.floor(bar_h * 0.26)) }
     x = x + r + math.floor(r * 2.1)
     L.back = { cx = x, cy = row_y, r = math.floor(r * 0.8) }
     x = x + math.floor(r * 2.4)
@@ -259,10 +262,13 @@ local function draw_bar()
     local hover = function(id)
         return state.hover == id or state.held == id
     end
-    out[#out + 1] = fill(RED, OPAQUE, circle_path(L.play.cx, L.play.cy, L.play.r))
+    -- The transport is dark frosted with a white glyph. Red is state, not a
+    -- button: it stays on the progress fill and the active subtitle track.
+    out[#out + 1] = fill(DISCBG, OPAQUE, circle_path(L.play.cx, L.play.cy, L.play.r))
+    out[#out + 1] = stroke(DISCBD, OPAQUE, 1, circle_path(L.play.cx, L.play.cy, L.play.r))
     if state.pause then
         local s = L.play.r * 0.56
-        out[#out + 1] = fill(IVORY, OPAQUE, poly_path({
+        out[#out + 1] = fill(WHITE, OPAQUE, poly_path({
             { L.play.cx - s * 0.42, L.play.cy - s },
             { L.play.cx + s * 0.72, L.play.cy },
             { L.play.cx - s * 0.42, L.play.cy + s },
@@ -270,9 +276,9 @@ local function draw_bar()
     else
         local bw = math.max(3, math.floor(L.play.r * 0.20))
         local bh = math.floor(L.play.r * 0.88)
-        out[#out + 1] = fill(IVORY, OPAQUE,
+        out[#out + 1] = fill(WHITE, OPAQUE,
             rect_path(L.play.cx - bw * 1.9, L.play.cy - bh / 2, bw, bh))
-        out[#out + 1] = fill(IVORY, OPAQUE,
+        out[#out + 1] = fill(WHITE, OPAQUE,
             rect_path(L.play.cx + bw * 0.9, L.play.cy - bh / 2, bw, bh))
     end
 
@@ -363,9 +369,6 @@ local function draw_bar()
         out[#out + 1] = fill(IVORY, a, rect_path(xv, yv, th, arm))
     end
 
-    -- Mivo mark: small, quiet, at the left above the track.
-    out[#out + 1] = label(L.pad, L.top + math.floor(L.bar_h * 0.02),
-        math.floor(L.bar_h * 0.14), IVORY, 0x66, 0, "mivo")
 
     return table.concat(out, "\n")
 end

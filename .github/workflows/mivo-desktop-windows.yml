@@ -346,6 +346,9 @@ jobs:
   native-bar-proof:
     needs: build-windows
     runs-on: windows-latest
+    # A hung child process must not hold the whole run open; the artifact
+    # step runs even then, so a timeout still leaves the log to read.
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
 

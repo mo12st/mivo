@@ -39,7 +39,11 @@ test("the bar is drawn in Mivo's palette, not mpv's", () => {
   assert.match(bar, /local RED = "&H005244F0"/);
   assert.match(bar, /local IVORY = "&H00EEEEF2"/);
   assert.match(bar, /local GRAPHITE = "&H00202024"/);
-  assert.match(bar, /fnSegoe UI/);
+  // The spec keeps red off the transport: the play disc is dark frosted with
+  // a white glyph, and red is state (progress fill, active track).
+  assert.match(bar, /local DISCBG = "&H6B0F0C0C"/);
+  assert.match(bar, /fill\(DISCBG, OPAQUE, circle_path\(L\.play\.cx, L\.play\.cy, L\.play\.r\)\)/);
+  assert.doesNotMatch(bar, /fill\(RED, OPAQUE, circle_path\(L\.play/);
 });
 
 test("every control the bar paints also does something", () => {
