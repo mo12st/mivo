@@ -80,17 +80,20 @@ test("a native-only row is drawn only where it can act, and says so", () => {
   assert.match(playerSection, /const nativeOn = windows && settings\.nativeEngine;/);
   assert.match(playerSection, /nativeOn \? sRow\(t\("nativeHwdec"\)/);
   assert.match(playerSection, /nativeOn \? sRow\(t\("nativeNormalize"\)/);
-  assert.equal((i18n.match(/Native player only\./g) || []).length, 2);
-  assert.equal((i18n.match(/المشغل الأصلي بس\./g) || []).length, 2);
+  // hardware decoding, volume levelling and upscaling are the three that
+  // cannot act on the HTML5 path, and each says so in both languages.
+  assert.equal((i18n.match(/Native player only\./g) || []).length, 3);
+  assert.equal((i18n.match(/المشغل الأصلي بس\./g) || []).length, 3);
+  assert.match(playerSection, /nativeOn \? sRow\(t\("upscaleQuality"\)/);
 });
 
 test("the native play carries every one of those settings to mpv", () => {
-  assert.match(main, /function nativePlayOptions\(\)/);
+  assert.match(main, /function nativePlayOptions\(opts\)/);
   for (const field of ["speed:", "alang:", "slang:", "subSize:", "subColor:", "subBg:",
-    "subPos:", "subDelay:", "hwdec:", "normalize:"]) {
+    "subPos:", "subDelay:", "hwdec:", "normalize:", "upscale,"]) {
     assert.ok(main.includes(field), `nativePlayOptions is missing ${field}`);
   }
-  assert.match(main, /options: nativePlayOptions\(\),/);
+  assert.match(main, /options: nativePlayOptions\(opts\),/);
   // And mpv acts on them rather than receiving them and doing nothing.
   assert.match(mpv, /pub struct NativeOptions/);
   assert.match(mpv, /#\[serde\(rename_all = "camelCase", default\)\]/);

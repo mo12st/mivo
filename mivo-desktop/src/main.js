@@ -990,7 +990,7 @@ const SETTINGS_DEFAULTS = { version: 1, lang: "en", startup: "home", collapsed: 
   autoplayNext: true, skipIntro: true, playbackRate: 1, audio8d: false,
   audio8dIntensity: 70, showServerDubs: false, defaultVolume: 100, rememberVolume: true,
   fullscreenOnPlay: true, nativeEngine: true, nativeControls: true, nativeMigrated: false,
-  nativeHwdec: "auto", nativeNormalize: false,
+  nativeHwdec: "auto", nativeNormalize: false, upscaleQuality: "balanced",
   seekStep: 10, volumeStep: 10, controlsHideSec: 3,
   doubleClickSeek: true, subStyle: { size: 100, color: "#F2EEEE", bg: 72, line: -4, delay: 0 },
   smartDownloads: false, deleteWatched: false, downloadQuality: "auto", gamepad: true,
@@ -9905,6 +9905,7 @@ const SECTION_KEYS = {
   playback: ["episodeOpenMode",
     "quality", "audio8d", "audio8dIntensity", "showServerDubs"],
   player: ["fullscreenOnPlay", "nativeEngine", "nativeControls", "nativeHwdec", "nativeNormalize",
+    "upscaleQuality",
     "seekStep", "volumeStep", "controlsHideSec", "doubleClickSeek", "subStyle",
     "dubLang", "subLang", "autoplayNext", "skipIntro", "playbackRate",
     "defaultVolume", "rememberVolume", "resumeEnabled"],
@@ -10623,6 +10624,9 @@ function settingsSection(sec, version, platform, nativeDllStatus = null) {
         "hardware decoding gpu native player only") : "",
       nativeOn ? sRow(t("nativeNormalize"), t("nativeNormalizeBody"),
         sToggle("nativeNormalize", t("nativeNormalize")), "loudness normalisation audio native player only") : "",
+      nativeOn ? sRow(t("upscaleQuality"), t("upscaleQualityBody"), sSelect("upscaleQuality",
+        [["fast", t("upscaleFast")], ["balanced", t("upscaleBalanced")], ["best", t("upscaleBest")]]),
+        "upscaling scaler 4k sharpening native player only") : "",
     ]) + sGroup([
       sRow(t("playbackSpeed"), t("playbackSpeedBody"), sSelect("playbackRate",
         [0.5, 0.75, 1, 1.25, 1.5, 2].map((r) => [r, `${r}×`]), "num")),
@@ -17119,20 +17123,61 @@ let nativeSession = null;
 // advance without knowing anything about the queue.
 let barNextEpisode = null;
 
+const nativeQualityOf = (c) => Number(String(c?.quality ?? "").replace(/\D/g, "")) || 0;
+function nativeBestIndex() {
+  const cands = Array.isArray(nativeSession?.candidates) ? nativeSession.candidates : [];
+  let best = -1, bestQ = -1;
+  cands.forEach((c, i) => {
+    const q = nativeQualityOf(c);
+    if (q > bestQ) { bestQ = q; best = i; }
+  });
+  return best;
+}
+// 4K only where 4K is what actually leaves the player: the display has to be
+// a 4K one and the play has to go fullscreen, because the render target is the
+// player window. A 4K row over a 1080 output is the lie this row could become,
+// so where that is what would happen there is no row at all.
+function nativeCanOutput4k() {
+  try {
+    const dpr = window.devicePixelRatio || 1;
+    const h = Math.round((window.screen?.height || 0) * dpr);
+    const w = Math.round((window.screen?.width || 0) * dpr);
+    return h >= 2160 || w >= 3840;
+  } catch { return false; }
+}
 function nativeQualityList() {
   const cands = Array.isArray(nativeSession?.candidates) ? nativeSession.candidates : [];
-  return cands.map((c, i) => ({
+  const items = cands.map((c, i) => ({
     id: String(i),
     label: c?.quality ? `${c.quality}p` : `${t("source") || "Source"} ${i + 1}`,
     meta: c?.provider || c?.server || "",
   }));
+  const has4k = cands.some((c) => nativeQualityOf(c) >= 2160);
+  if (!has4k && cands.length && nativeCanOutput4k() && settings.fullscreenOnPlay !== false) {
+    const best = nativeBestIndex();
+    const from = best >= 0 ? nativeQualityOf(cands[best]) : 0;
+    items.push({
+      id: "4k",
+      label: t("upscale4kRow"),
+      // The row he asked for, with the source it really came from in the
+      // meta line. The full trace (source, output, scaler) is in the stats
+      // readout and the diagnostics log.
+      meta: from ? `${from}p ${t("upscale4kFrom")}` : t("upscale4kFrom"),
+    });
+  }
+  return items;
 }
 
 // What the native path needs from Settings, in the shape mpv_window.rs
 // reads. Without this every row here would be an HTML5-only row that says
 // nothing about it, which is the one thing these rows must not be.
-function nativePlayOptions() {
+function nativePlayOptions(opts) {
   const st = subStyle();
+  // The 4K row asks for the best scaler for that play; every other play uses
+  // the profile in Settings.
+  const upscale = opts?.upscale === "best" ? "best"
+    : (["fast", "balanced", "best"].includes(settings.upscaleQuality)
+      ? settings.upscaleQuality : "balanced");
   return {
     speed: Number(settings.playbackRate) || 1,
     alang: settings.dubLang || "original",
@@ -17144,6 +17189,7 @@ function nativePlayOptions() {
     subDelay: Number(st.delay) || 0,
     hwdec: settings.nativeHwdec === "off" ? "off" : "auto",
     normalize: !!settings.nativeNormalize,
+    upscale,
   };
 }
 
@@ -17156,10 +17202,14 @@ function nativeTellBar(name, arg) {
 }
 
 function nativeSwitchQuality(id, at) {
-  const idx = Number(id);
+  // "4k" is the upscaled row: the best source there is, drawn at the best
+  // scaler, at the window size the display allows.
+  const upscaleRow = id === "4k";
+  const idx = upscaleRow ? nativeBestIndex() : Number(id);
   const c = nativeSession?.candidates?.[idx];
   if (!c?.url) return;
   const next = { ...(nativeSession.opts || {}), candIdx: idx, start: Number(at) || 0 };
+  if (upscaleRow) next.upscale = "best";
   const invoke = window.__TAURI__?.core?.invoke || window.__TAURI__?.invoke;
   const go = () => nativePlayAttempt(c.url, next, () => {});
   if (!invoke) return;
@@ -17204,9 +17254,24 @@ function nativeSyncRect() {
   nativeRect = { x, y, w, h };
   invoke("mpv_place", { x, y, w, h }).catch(() => { /* the rect catches up next tick */ });
 }
+// What mpv is really drawing, kept so the readout and the log can never say
+// more than the picture does: the source size and the output size differ
+// whenever anything is scaled.
+let nativeScale = null;
+let nativeScaleLogged = false;
 function nativeOnState(state) {
   if (!currentPlayback?.native) return;
   nativeSyncRect();
+  if (state && state.outW > 0 && state.w > 0) {
+    nativeScale = { w: state.w, h: state.h, outW: state.outW, outH: state.outH };
+    if (!nativeScaleLogged) {
+      nativeScaleLogged = true;
+      logEvent(`diag-native-scale source=${state.w}x${state.h}`
+        + ` output=${state.outW}x${state.outH}`
+        + ` upscale=${nativePlayOptions().upscale}`
+        + ` upscaled=${state.outW > state.w || state.outH > state.h}`);
+    }
+  }
   try { nativeSink?.(state); } catch { /* a save must never kill playback */ }
 }
 try {
@@ -17238,6 +17303,8 @@ function nativePlayAttempt(url, opts, fallbackHtml5) {
       .map(([k, v]) => [k, String(v)]);
     const playback = currentPlayback;
     nativeRect = null;
+    nativeScale = null;
+    nativeScaleLogged = false;
     nativeSession = {
       url, opts, headers,
       candIdx: Number(opts?.candIdx) || 0,
@@ -17249,7 +17316,7 @@ function nativePlayAttempt(url, opts, fallbackHtml5) {
       start: Number(opts?.start) || 0,
       x: Math.round(r.left), y: Math.round(r.top),
       w: Math.max(1, Math.round(r.width)), h: Math.max(1, Math.round(r.height)),
-      options: nativePlayOptions(),
+      options: nativePlayOptions(opts),
     });
     if (playback) playback.native = true;
     pending.then(() => {

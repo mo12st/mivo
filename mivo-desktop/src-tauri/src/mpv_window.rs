@@ -92,6 +92,13 @@ struct MpvState {
     paused: bool,
     eof: bool,
     error: String,
+    /// Source size and what is actually being drawn. They differ whenever the
+    /// picture is scaled, which is the whole point of the 4K row: the app
+    /// keeps both so the readout can never claim more than mpv is drawing.
+    w: i64,
+    h: i64,
+    out_w: i64,
+    out_h: i64,
 }
 
 #[repr(C)]
@@ -127,6 +134,11 @@ pub struct NativeOptions {
     pub sub_delay: f64,
     pub hwdec: String,
     pub normalize: bool,
+    /// How the picture is scaled to the window: "fast", "balanced" or "best".
+    /// libplacebo renders every frame at the window size, so a 1080 source on
+    /// a 4K display is being scaled whatever this says; this chooses which
+    /// scaler does it instead of leaving it to a default.
+    pub upscale: String,
 }
 
 impl Default for NativeOptions {
@@ -142,6 +154,7 @@ impl Default for NativeOptions {
             sub_delay: 0.0,
             hwdec: "auto".to_string(),
             normalize: false,
+            upscale: "balanced".to_string(),
         }
     }
 }
@@ -464,6 +477,30 @@ pub fn mpv_play(
         if nopt.normalize {
             opt("af", "dynaudnorm");
         }
+        // Output scaling, chosen rather than inherited. A 1080 film on a 4K
+        // window is scaled by one of these on every frame; the profile decides
+        // which one and how much it costs the GPU.
+        match nopt.upscale.as_str() {
+            "fast" => {
+                opt("scale", "spline36");
+                opt("cscale", "spline36");
+                opt("dscale", "mitchell");
+            }
+            "best" => {
+                opt("scale", "ewa_lanczossharp");
+                opt("cscale", "ewa_lanczossoft");
+                opt("dscale", "mitchell");
+                opt("deband", "yes");
+            }
+            _ => {
+                opt("scale", "lanczos");
+                opt("cscale", "lanczos");
+                opt("dscale", "mitchell");
+            }
+        }
+        // The window is the render target; dithering at the panel's depth is
+        // what keeps a scaled gradient from banding.
+        opt("dither-depth", "auto");
         // Proof-only, and it cannot exist in a shipped build: the whole block
         // is compiled only with the `devtools-port` feature, which the
         // installer build does not enable (see the Windows workflow: the
@@ -513,6 +550,10 @@ pub fn mpv_play(
             ("duration", MPV_FORMAT_DOUBLE),
             ("pause", MPV_FORMAT_FLAG),
             ("eof-reached", MPV_FORMAT_FLAG),
+            ("width", MPV_FORMAT_INT64),
+            ("height", MPV_FORMAT_INT64),
+            ("osd-width", MPV_FORMAT_INT64),
+            ("osd-height", MPV_FORMAT_INT64),
         ] {
             let key = cs(name);
             let rc = (api.observe_property)(handle, 0, key.as_ptr(), format);
@@ -567,6 +608,7 @@ pub fn mpv_play(
             // loop is running, and this is the one place that can wait.
             let mut state = MpvState {
                 time: 0.0, dur: 0.0, paused: false, eof: false, error: String::new(),
+                w: 0, h: 0, out_w: 0, out_h: 0,
             };
             // One state event a second is enough for a resume point, and
             // far below the rate mpv changes time-pos at.
@@ -591,12 +633,17 @@ pub fn mpv_play(
                             .to_string_lossy().into_owned();
                         let as_double = || *(prop.data as *const f64);
                         let as_flag = || *(prop.data as *const i32) != 0;
+                        let as_int = || *(prop.data as *const i64);
                         let mut immediate = false;
                         match name.as_str() {
                             "time-pos" => state.time = as_double(),
                             "duration" => state.dur = as_double(),
                             "pause" => { state.paused = as_flag(); immediate = true; }
                             "eof-reached" => { state.eof = as_flag(); immediate = true; }
+                            "width" => { state.w = as_int(); immediate = true; }
+                            "height" => { state.h = as_int(); immediate = true; }
+                            "osd-width" => { state.out_w = as_int(); immediate = true; }
+                            "osd-height" => { state.out_h = as_int(); immediate = true; }
                             _ => {}
                         }
                         if immediate || last_state.elapsed().as_millis() >= 900 {
