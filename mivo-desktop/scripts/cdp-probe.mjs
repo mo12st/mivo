@@ -328,7 +328,9 @@ async function huntTiming(send, outDir) {
     label(measured ? "give-up measured: play lines below"
       : `no hunt-timeline line within 120s (${sheet}): ${text}`);
     label(`video=${JSON.stringify(await videoState())}`);
-    for (const l of relevant.slice(-40))
+    // Every relevant line, not the last forty: the line that explains a
+    // failure is usually the earliest one, and a cap hides exactly that.
+    for (const l of relevant.slice(-200))
       label(`ring: ${String(l).replace(/^\S+\s+/, "")}`);
     try {
       writeFileSync(`${outDir}/hunt-timing-ring.json`,
