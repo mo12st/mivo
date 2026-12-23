@@ -2848,3 +2848,16 @@ body{line-height:var(--lh-body)}
 [dir=rtl] .ph h1,[dir=rtl] .rh h2,[dir=rtl] .rail .rh h2,
 [dir=rtl] .mc .cap b,[dir=rtl] .mc .cap span,
 [dir=rtl] .story-h,[dir=rtl] .tagrow{letter-spacing:0;text-transform:none}
+
+/* Design system v1, components — one primary, and it is red.
+   "Vivid Red marks the thing you can act on now: the primary button ..."
+   Four earlier rules forced a white fill on the hero and details CTAs
+   (.spot-hero .acts .btn.p at 2028/2267/2374 and .dinfo .acts .btn.p at
+   1299/2374), which made the one action that matters read as a neutral
+   button. The label stays ivory, the hover goes to the pressed red. */
+.btn.p,
+.spot-hero .acts .btn.p,
+.dinfo .acts .btn.p{background:var(--red);color:#fff;box-shadow:none}
+.btn.p:hover,
+.spot-hero .acts .btn.p:hover,
+.dinfo .acts .btn.p:hover{background:var(--red2);color:#fff}
