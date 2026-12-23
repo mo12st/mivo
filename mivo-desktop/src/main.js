@@ -15792,8 +15792,15 @@ function failNext(opts, reason = "unknown") {
   if (category === "unsupported-format" && failedCand?.url
       && /mivo-stream\.localhost/i.test(failedCand.url)) {
     const cand = failedCand, sess = playCtx?.session;
-    fetch(cand.url, { headers: { Range: "bytes=0-2047" } })
+    // Bounded: a fetch that neither resolves nor rejects leaves no line at
+    // all, which is the same silence as a capture that never ran. It aborts
+    // at 2.5s and says so.
+    const probeAbort = new AbortController();
+    const probeTimer = setTimeout(() => probeAbort.abort(), 2500);
+    fetch(cand.url, { headers: { Range: "bytes=0-2047" },
+        signal: probeAbort.signal })
       .then((r) => {
+        clearTimeout(probeTimer);
         const failure = r.headers.get("x-mivo-failure");
         const mime = r.headers.get("content-type") || "";
         const real = ORCH?.failureReasonCategory
@@ -15818,8 +15825,11 @@ function failNext(opts, reason = "unknown") {
           markProviderRejected(playCtx.item, playCtx.episode, cand, real);
         try { r.body?.cancel(); } catch { /* probe done */ }
       }).catch((e) => {
+        clearTimeout(probeTimer);
+        const why = e?.name === "AbortError" ? "timeout-2500ms"
+          : String(e?.message || e || "unknown");
         const line = `stream-probe provider=${cand.source || cand.label || "?"}`
-          + ` category=unavailable reason=${String(e?.message || e || "unknown")}`;
+          + ` category=unavailable reason=${why}`;
         logEvent(line); phaseLog(line);
       });
   }

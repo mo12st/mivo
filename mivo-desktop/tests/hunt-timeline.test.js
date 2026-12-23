@@ -334,7 +334,10 @@ test("the proxy-header probe reaches the ring, not only crash.log", () => {
     "stream-probe must be in the ring: it is the line that names a refused candidate");
   // A fetch that never ran and a capture that said "unavailable" must not
   // look the same: the catch reaches the ring too, with its reason.
-  assert.ok(main.includes('category=unavailable reason=${String(e?.message || e || "unknown")}'));
+  assert.ok(main.includes('category=unavailable reason=${why}'),
+    "a failed capture must say why it failed");
+  assert.ok(main.includes('e?.name === "AbortError" ? "timeout-2500ms"'),
+    "a fetch that never settles must not be silent either");
   assert.ok(main.includes("` hdr=${failure || \"-\"}`"));
   assert.ok(main.includes("` host=${hostOfUrl(cand.rawUrl || cand.url)}`"));
 });
