@@ -7361,6 +7361,22 @@ function episodesSectionHtml(item, seasons) {
 // season's own air window; the accepted name is written into the season
 // index so the heading, the cards and the part's identity all agree.
 const partNameTried = new Set();
+// Drop a season name that turned out to be an ordinary episode title.
+// Written once per page visit at most, and only when there is a name to
+// drop, so a stale value cannot be carried forward.
+function forgetSeasonName(item, season) {
+  try {
+    const key = item?.id + "|S" + season;
+    if (!item?.id || partNameTried.has("forget|" + key)) return;
+    partNameTried.add("forget|" + key);
+    const idx = store("mivo-season-index", {});
+    const row = (idx[item.id]?.seasons || []).find((x) => x.season === season);
+    if (!row || !row.name) return;
+    row.name = null;
+    row.learnedFrom = null;
+    localStorage.setItem("mivo-season-index", JSON.stringify(idx));
+  } catch { /* best-effort: the page still renders without the name */ }
+}
 async function learnPartName(item, season, name, eps) {
   const key = item?.id + "|S" + season;
   if (!name || !item?.id || partNameTried.has(key)) return;
@@ -7372,10 +7388,15 @@ async function learnPartName(item, season, name, eps) {
       show?.name && nameEq(show.name, name)
       && ORCH?.tvmazePartAccepted?.(show, eps));
     if (!hit) return;
+    // Provenance: a name learned from an episode is marked as such, so a
+    // later reading can tell it from a real TVMaze season name and drop
+    // it when it turns out to be an ordinary episode title.
+    if (ORCH?.seasonNameUsable && !ORCH.seasonNameUsable(hit.name, name)) return;
     const idx = store("mivo-season-index", {});
     const row = (idx[item.id]?.seasons || []).find((x) => x.season === season);
     if (!row || row.name) return;
     row.name = hit.name;
+    row.learnedFrom = "episode";
     try { localStorage.setItem("mivo-season-index", JSON.stringify(idx)); } catch { /* quota */ }
     if (view === "season" && seasonPage?.id === item.id && seasonPage?.season === season) render();
   } catch { /* the episode's own title still stands as the name */ }
@@ -7413,10 +7434,29 @@ function vSeasonPage() {
   // season's own first episode carries it (his Steel Ball Run season 6,
   // where Cinemeta calls E1 "STEEL BALL RUN"). Generic first-episode
   // titles keep the "Series · Season N" fallback.
-  const partName = meta?.name
-    || (ORCH?.partNameFromEpisode
-      ? ORCH.partNameFromEpisode(st.eps[0]?.name, item.title) : null);
-  if (!meta?.name && partName) learnPartName(item, season, partName, st.eps);
+  // A stored name that is nothing but this season's own first episode
+  // title is an episode title (Blue Box S2 "Déjà Vu"), not a work's
+  // name: stop using it here and drop it, so a machine that already
+  // learned the bad value heals instead of repeating it.
+  const firstEpName = st.eps[0]?.name || null;
+  const storedNameUsable = meta?.name && (!ORCH?.seasonNameUsable
+    || ORCH.seasonNameUsable(meta.name, firstEpName));
+  if (meta?.name && !storedNameUsable) forgetSeasonName(item, season);
+  const epPartName = ORCH?.partNameFromEpisode
+    ? ORCH.partNameFromEpisode(st.eps[0]?.name, item.title) : null;
+  // A first-episode title names the part on its own only when it reads
+  // like a part name (shouted, or carrying the marker word). "Déjà Vu"
+  // is Blue Box's second-season opener, not the name of a work, and
+  // naming the page after it presented an ordinary sequel as a derived
+  // work. A catalogue/TVMaze season name is evidence and always stands.
+  // Trust is judged on the episode title as the source wrote it
+  // ("STEEL BALL RUN"), not on the title-cased form the page displays.
+  const trustedEpPart = epPartName
+    && (!ORCH?.looksLikePartName || ORCH.looksLikePartName(firstEpName))
+    ? epPartName : null;
+  const partName = (storedNameUsable ? meta.name : null) || trustedEpPart;
+  if (!storedNameUsable && partName)
+    learnPartName(item, season, partName, st.eps);
   const nums = seasons.filter((n) => n > 0);
   const prevSeason = nums.filter((n) => n < season).at(-1) ?? null;
   const sequelLine = season > 0 && prevSeason !== null

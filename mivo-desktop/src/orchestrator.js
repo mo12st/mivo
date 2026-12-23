@@ -5857,8 +5857,35 @@
         : w.replace(/^([^\p{L}]*)(\p{L})/u, (m, pre, c) => pre + c.toUpperCase()))
       .join(" ");
   };
+  // A part/arc name says so: it carries the marker word, or it is
+  // shouted the way Cinemeta files one ("STEEL BALL RUN"). An ordinary
+  // episode title is not a work's name, and naming a season page after
+  // one turned Blue Box S2 ("Déjà Vu") into a "derived work" he read as
+  // broken. Catalogue and TVMaze season names never pass through here.
+  const PART_NAME_MARKER =
+    /\b(?:part|arc|saga|chapter|cour|hen|season)\b|篇|章|編|シーズン/i;
+  function looksLikePartName(text) {
+    const t = String(text || "").trim();
+    if (!t) return false;
+    if (PART_NAME_MARKER.test(t)) return true;
+    return !/\p{Ll}/u.test(t); // shouted: no lowercase letter at all
+  }
+  // A stored or learned season name is usable unless it is nothing but
+  // that season's own first episode title. That is how a name learned
+  // from "Déjà Vu" keeps being used on a machine that already has it.
+  function seasonNameUsable(name, firstEpisodeTitle) {
+    const n = String(name || "").trim();
+    if (!n) return false;
+    const norm = (x) => String(x || "").toLowerCase()
+      .replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+    if (firstEpisodeTitle && norm(n) === norm(firstEpisodeTitle))
+      return looksLikePartName(n);
+    return true;
+  }
   // A season's first episode names the part when it is a real title and
-  // not the series' own name repeated back.
+  // not the series' own name repeated. Whether that name may be USED is
+  // a separate question (looksLikePartName): "Stone Ocean" is a part,
+  // "Déjà Vu" is an episode that happens to be first.
   function partNameFromEpisode(title, seriesTitle) {
     const t = String(title || "").trim();
     if (!t || GENERIC_EPISODE_TITLE.test(t)) return null;
@@ -7920,6 +7947,7 @@
     normalizeHistoryId, normalizeEpisodeLabel, historyKeyOf, dedupeHistory,
     mergeEpisodeLists, carryStoredEpisodes, seasonAiringCounts,
     partNameFromEpisode, tvmazePartAccepted, titleCaseShouting,
+    looksLikePartName, seasonNameUsable,
     mergeEpisodeLists,
     episodeShapeLine, assignUnnumberedSeasons, unassignedBulkLine,
     isFinishedProgress, shouldStoreResume, RESUME_MIN_SEC, FINISHED_TAIL_SEC, FINISHED_RATIO,
