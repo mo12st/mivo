@@ -88,9 +88,46 @@ local state = {
     in_bar = false,
     fad_in = 0,
     fad_out = 0,
+    sid = nil,
+    tracks = { sub = {}, audio = {} },
+    sub_delay = 0,
+    sub_scale = 1,
+    panel = nil,
+    panel_kind = nil,
+    panel_hits = nil,
+    panel_box = nil,
+    hover_panel = nil,
+    qualities = nil,
+    quality_cur = nil,
+    quality_label = nil,
+    audio_delay = 0,
+    hwdec = "auto",
+    loop_file = "no",
+    loop_playlist = "no",
+    sleep_min = nil,
+    sleep_timer = nil,
+    stats = false,
+    sub_bg = "soft",
+    sub_lang = nil,
+    boost = false,
+    rtl = false,
 }
 
 local osd = mp.create_osd_overlay("ass-events")
+
+-- The More button's modified dot: anything inside the sheet that is not at
+-- its default. At tier C the sheet is the only route to speed, so the dot is
+-- the only cue that playback is not at 1.0x.
+local function modified()
+    if math.abs((state.speed or 1) - 1) > 0.01 then return true end
+    if state.quality_cur and state.quality_cur ~= "auto" then return true end
+    if (state.loop_file or "no") ~= "no" or (state.loop_playlist or "no") ~= "no" then return true end
+    if state.sleep_min then return true end
+    if state.stats then return true end
+    return false
+end
+
+
 
 -- ---------------------------------------------------------------- helpers
 
@@ -183,6 +220,15 @@ local function label_mid(x, y, size, family, weight, color, alpha, tracking, tex
         body, a, tracking or "0", esc(text))
 end
 
+-- Right-aligned text: x is the box's right edge, y its top (an9).
+local function label_right(x, y, size, family, weight, color, alpha, tracking, text)
+    local body, a = split_color(color, alpha)
+    return string.format(
+        "{\\an9\\pos(%d,%d)%s\\p0\\bord0\\shad0\\fn%s\\fs%d\\b%d\\1c%s\\1a&H%s&\\fsp%s}%s",
+        round(x), round(y), fade_tag(), family, round(size), weight,
+        body, a, tracking or "0", esc(text))
+end
+
 local function rect_path(x, y, w, h)
     if w <= 0 or h <= 0 then
         return ""
@@ -258,6 +304,8 @@ local TIERS = {
         -- Absolute tier A x at 1600 minus the frame width: 1313, 1361,
         -- 1409, 1462, 1510.
         right = { sub = -287, audio = -239, chip = -191, next = -138, fs = -90 },
+        -- Left end of the right cluster, immediately left of Subtitles.
+        more = { x = 1265, size = 44, dot = 4.2, dot_gap = 4.8 },
     },
     B = {
         side = 36, ctrl = 48, icon = 40, gap = 4, bottom = 22, rail_row = 18,
@@ -269,6 +317,7 @@ local TIERS = {
         has_next = true, chap_h = 9,
         left = { play = 36, back = 88, fwd = 132, vol = 176, vol_rail = 218 },
         right = { sub = -254, audio = -210, chip = -166, next = -120, fs = -76 },
+        more = { x = -302, size = 40, dot = 3.8, dot_gap = 4.4 },
     },
     C = {
         side = 28, ctrl = 40, icon = 34, gap = 3, bottom = 18, rail_row = 16,
@@ -278,12 +327,13 @@ local TIERS = {
         top_h = 92, play_glyph = 24, icon_glyph = 18, time_box = 36,
         time_h = 15, title_x = 46, back_title_gap = 12, has_chip = false,
         has_next = false, chap_h = 9,
-        -- The corrected sheet's own worked x values: 3 px between the small
-        -- icons, 6 px after the play disc, 2 px before the volume rail.
-        left = { play = 28, back = 74, fwd = 111, vol = 148, vol_rail = 184 },
+        -- 3 px inside the cluster including after the disc (it ends at 68),
+        -- then 2 px before the volume rail: the designer's corrected sheet.
+        left = { play = 28, back = 71, fwd = 108, vol = 145, vol_rail = 181 },
         -- Tier C drops the speed chip and the next-episode button; both stay
         -- reachable from the panel and the keys, and nothing replaces them.
         right = { sub = -136, audio = -99, fs = -62 },
+        more = { x = -173, size = 34, dot = 3.2, dot_gap = 3.8 },
     },
 }
 
@@ -365,6 +415,11 @@ local function metrics()
     end
     M.audio_box = right_box(T.right.audio, M.icon, M.icon, y_icon)
     M.sub_box = right_box(T.right.sub, M.icon, M.icon, y_icon)
+    local more_w = px(T.more.size)
+    local more_x = T.more.x < 0 and (frame_right + px(T.more.x)) or (M.left + px(T.more.x))
+    M.more_box = { x = more_x, y = M.ctrl_row_bottom + (M.ctrl - more_w) / 2, w = more_w, h = more_w }
+    M.more_dot = px(T.more.dot)
+    M.more_dot_gap = px(T.more.dot_gap)
 
     local rail_y = M.ctrl_row_top + M.gap + (M.rail_row - M.time_h) / 2
     local time_w = M.time_box
@@ -394,6 +449,708 @@ local function progress(M)
         return p
     end
     return 0
+end
+
+-- Advance widths from the shipped Mivo Text Bold, in 1/1000 em, three
+-- hex digits per character in this order. Precomputed because libass
+-- cannot measure text: chips, truncation and the meta column need it.
+local ADV_CHARS = " ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789.,:;!?/()[]{}%+-_=<>&@#'|~$^"
+local ADV_PACKED = "0c829e2772e22bc24920c2dc2d21181f42872163572ce2ee27e2ee29429225e2d02803d029026429824026824026925a17a26827211812021a11838327226a26826918f21e1b127222932222a2302162921b625424626024a26e21626426e1301301561581682291b11c51c51a81a81c11c138423c1a42942ee27e27e29c3923a410412c2cc2742a8"
+local ADV = {}
+for i = 1, #ADV_CHARS do
+    ADV[ADV_CHARS:sub(i, i)] = tonumber(ADV_PACKED:sub((i - 1) * 3 + 1, i * 3), 16) or 600
+end
+
+local function text_width(text, size)
+    local total = 0
+    for i = 1, #text do
+        total = total + (ADV[text:sub(i, i)] or 600)
+    end
+    return total / 1000 * size
+end
+
+-- ---------------------------------------------------------------- panels
+-- Panels spec (panels-spec.md), tier A numbers at 1600x900 scaled by the
+-- bar's own scale. Chrome is drawn as ASS on the parent's instruction:
+-- a real bezier rounded rect for the fill, a stroke for the 1px border and
+-- a short stack of low-alpha rounded rects behind it for the shadow. mpv
+-- composites `overlay-add` images above this layer, so a pre-rendered panel
+-- PNG could only ever cover the text, not sit under it.
+
+local PANEL = {
+    pad = 8, radius = 16, header = 40, close = 26, close_inset = 10,
+    row = 38, row_radius = 10, row_pad = 10,
+    divider = 16, group_top = 4, label_line = 13, label_top = 6,
+    slider = 16, ticks = 12, chips = 30, chip_min = 34, chip_gap = 6,
+    cell = 40, cell_gap = 2, cell_pad = 12,
+    cap = 8,
+}
+local PANEL_BG = "&H42141414"
+local PANEL_BD = "&HDEFFFFFF"
+local PANEL_ROW_SEL = "&HE05244F0"
+local PANEL_HOVER = "&HEDFFFFFF"
+local PANEL_DIV = "&HE8FFFFFF"
+local CHIP_OFF_BD = "&HDBFFFFFF"
+local ICON = "&H73EEEEF2"
+
+-- Panel frames: the sheet's own sizes, one per panel.
+local PANEL_W = {
+    subs = 308, audio = 308, quality = 308, more = 356,
+    speed = 308, chapters = 308, loop = 308, sleep = 308, stats = 308, all = 308,
+}
+
+local LANGS = {
+    ar = "Arabic", en = "English", fr = "French", es = "Spanish",
+    de = "German", tr = "Turkish", hi = "Hindi", ur = "Urdu",
+    ja = "Japanese", ko = "Korean", zh = "Chinese", ru = "Russian",
+    it = "Italian", pt = "Portuguese", fa = "Persian", he = "Hebrew",
+}
+
+-- A quad along a segment: two of these make a check or a cross without
+-- depending on a font having the glyph.
+local function bar_quad(x1, y1, x2, y2, th)
+    local dx, dy = x2 - x1, y2 - y1
+    local len = math.sqrt(dx * dx + dy * dy)
+    if len <= 0 then
+        return { { x1, y1 }, { x1, y1 }, { x1, y1 }, { x1, y1 } }
+    end
+    local nx, ny = -dy / len * th / 2, dx / len * th / 2
+    return {
+        { x1 + nx, y1 + ny }, { x2 + nx, y2 + ny },
+        { x2 - nx, y2 - ny }, { x1 - nx, y1 - ny },
+    }
+end
+
+local function check_path(cx, cy, size, th)
+    local a = { cx - size * 0.42, cy }
+    local b = { cx - size * 0.08, cy + size * 0.34 }
+    local c = { cx + size * 0.44, cy - size * 0.36 }
+    return poly_path(bar_quad(a[1], a[2], b[1], b[2], th))
+        .. " " .. poly_path(bar_quad(b[1], b[2], c[1], c[2], th))
+end
+
+local function cross_path(cx, cy, size, th)
+    local r = size / 2
+    return poly_path(bar_quad(cx - r, cy - r, cx + r, cy + r, th))
+        .. " " .. poly_path(bar_quad(cx - r, cy + r, cx + r, cy - r, th))
+end
+
+local function ring_path(cx, cy, r, th)
+    local outer = circle_path(cx, cy, r)
+    return outer .. " " .. circle_path(cx, cy, math.max(1, r - th))
+end
+
+local function channel_label(tr)
+    local n = tonumber(tr["demux-channel-count"]) or 0
+    if n == 1 then return "Mono" end
+    if n == 2 then return "Stereo" end
+    if n == 6 then return "5.1" end
+    if n == 8 then return "7.1" end
+    if n > 0 then return n .. "ch" end
+    return tr.codec and tostring(tr.codec):upper() or nil
+end
+
+local function track_label(tr, fallback)
+    if tr.title and #tr.title > 0 then
+        return tr.title
+    end
+    local lang = tr.lang and tostring(tr.lang):lower() or nil
+    if lang and LANGS[lang] then
+        return LANGS[lang]
+    end
+    if lang and #lang > 0 then
+        return lang:upper()
+    end
+    return fallback
+end
+
+local function lang_of(tr)
+    local lang = tr.lang and tostring(tr.lang):upper() or nil
+    return lang
+end
+
+-- ---------------------------------------------------------- panel contents
+-- Every item is a block with its own height, so the panel's height is the
+-- sum of what it actually holds and never a guessed constant.
+
+local function row(label, meta, selected, act)
+    return { kind = "row", h = PANEL.row, label = label, meta = meta, selected = selected, act = act }
+end
+
+local function sub_rows()
+    local rows = { row("Off", nil, not state.subs, function() mp.set_property("sid", "no") end) }
+    for _, tr in ipairs(state.tracks.sub or {}) do
+        local meta
+        if tr.forced then
+            meta = "FORCED"
+        elseif tr["hearing-impaired"] then
+            meta = "SDH"
+        elseif tr.external then
+            meta = "EXTERNAL"
+        else
+            meta = tr.codec and tostring(tr.codec):upper()
+        end
+        rows[#rows + 1] = row(track_label(tr, "Subtitles"), meta,
+            state.sid ~= nil and state.sid == tr.id,
+            function() mp.set_property("sid", tostring(tr.id)) end)
+    end
+    return rows
+end
+
+local function audio_rows()
+    local rows = {}
+    for _, tr in ipairs(state.tracks.audio or {}) do
+        rows[#rows + 1] = row(track_label(tr, "Audio"), channel_label(tr),
+            state.aid ~= nil and state.aid == tr.id,
+            function() mp.set_property("aid", tostring(tr.id)) end)
+    end
+    return rows
+end
+
+-- The quality list belongs to the app: it holds the sources, mpv only ever
+-- sees the one URL it was given. The app sends it with
+-- `script-message-to mivo_bar qualities {json}` and gets the pick back as
+-- `script-message mivo-quality <id>`.
+local function quality_rows()
+    local rows = {}
+    for _, q in ipairs(state.qualities or {}) do
+        rows[#rows + 1] = row(q.label or tostring(q.id), q.meta,
+            state.quality_cur ~= nil and q.id == state.quality_cur,
+            function() mp.commandv("script-message", "mivo-quality", tostring(q.id)) end)
+    end
+    return rows
+end
+
+local SPEEDS = { 0.5, 0.75, 1.0, 1.25, 1.5, 2.0 }
+local function speed_rows()
+    local rows = {}
+    for _, v in ipairs(SPEEDS) do
+        rows[#rows + 1] = row(string.format("%.2gx", v), nil,
+            math.abs((state.speed or 1) - v) < 0.01,
+            function() mp.set_property_number("speed", v) end)
+    end
+    return rows
+end
+
+local function chapter_rows()
+    local rows = {}
+    for i, ch in ipairs(state.chapters or {}) do
+        rows[#rows + 1] = row(ch.title or ("Chapter " .. i), fmt_time(ch.time, false),
+            false, function() mp.commandv("seek", string.format("%.3f", ch.time), "absolute") end)
+    end
+    if #rows == 0 then
+        rows[1] = { kind = "note", h = PANEL.row, label = "No chapters in this file" }
+    end
+    return rows
+end
+
+local function loop_rows()
+    local function set(file, playlist)
+        return function()
+            mp.set_property("loop-file", file)
+            mp.set_property("loop-playlist", playlist)
+        end
+    end
+    local file = state.loop_file or "no"
+    local list = state.loop_playlist or "no"
+    return {
+        row("Off", nil, file == "no" and list == "no", set("no", "no")),
+        row("This file", nil, file ~= "no", set("inf", "no")),
+        row("Whole playlist", nil, file == "no" and list ~= "no", set("no", "inf")),
+    }
+end
+
+local SLEEPS = { { "Off", 0 }, { "15 min", 15 }, { "30 min", 30 }, { "60 min", 60 } }
+local function sleep_rows()
+    local rows = {}
+    for _, s in ipairs(SLEEPS) do
+        local minutes = s[2]
+        rows[#rows + 1] = row(s[1], nil, (state.sleep_min or 0) == minutes, function()
+            state.sleep_min = minutes > 0 and minutes or nil
+            if state.sleep_timer then
+                state.sleep_timer:kill()
+                state.sleep_timer = nil
+            end
+            if minutes > 0 then
+                state.sleep_timer = mp.add_timeout(minutes * 60, function()
+                    mp.set_property("pause", true)
+                    state.sleep_min = nil
+                    state.sleep_timer = nil
+                    show()
+                    render()
+                end)
+            end
+        end)
+    end
+    return rows
+end
+
+local function stats_rows()
+    return {
+        row("Off", nil, not state.stats, function() state.stats = false end),
+        row("On", nil, state.stats, function()
+            mp.commandv("script-binding", "stats/display-stats-toggle")
+            state.stats = not state.stats
+        end),
+    }
+end
+
+local function all_rows()
+    local kind = state.panel_kind or "audio"
+    if kind == "subs" then return sub_rows() end
+    if kind == "quality" then return quality_rows() end
+    if kind == "chapters" then return chapter_rows() end
+    return audio_rows()
+end
+
+local function all_header()
+    local kind = state.panel_kind or "audio"
+    if kind == "subs" then return "ALL SUBTITLE TRACKS" end
+    if kind == "quality" then return "ALL QUALITIES" end
+    if kind == "chapters" then return "ALL CHAPTERS" end
+    return "ALL AUDIO TRACKS"
+end
+
+-- Group blocks: a label line with its value, then either a slider with its
+-- ticks or a row of chips.
+local function group_slider(label, value, frac, ticks, act)
+    return { kind = "slidergroup", h = PANEL.group_top + PANEL.label_line + PANEL.label_top + 9
+        + PANEL.slider + 2 + PANEL.ticks,
+        label = label, value = value, frac = frac, ticks = ticks, act = act }
+end
+
+local function group_chips(label, value, chips)
+    local h = PANEL.chips + 10 + PANEL.group_top + (label and 0 or 15)
+    if label then
+        h = h + PANEL.label_line + PANEL.label_top + 9
+    end
+    return { kind = "chipgroup", h = h, label = label, value = value, chips = chips }
+end
+
+local function size_value()
+    return string.format("%d%%", round((state.sub_scale or 1) * 100))
+end
+
+local function subs_items()
+    local items = {}
+    for _, r in ipairs(sub_rows()) do items[#items + 1] = r end
+    items[#items + 1] = { kind = "divider", h = PANEL.divider }
+    items[#items + 1] = group_slider("Size", size_value(),
+        ((state.sub_scale or 1) - 0.7) / 0.8,
+        { "S", "M", "L", "XL" },
+        function(p) mp.set_property_number("sub-scale", 0.7 + p * 0.8) end)
+    local bg = state.sub_bg or "soft"
+    local function set_bg(mode)
+        return function()
+            state.sub_bg = mode
+            local alpha = (mode == "none") and "00" or (mode == "solid" and "FF" or "80")
+            mp.set_property("sub-back-color", "#" .. alpha .. "000000")
+        end
+    end
+    items[#items + 1] = group_chips("Background", nil, {
+        { label = "None", act = set_bg("none"), selected = bg == "none" },
+        { label = "Soft", act = set_bg("soft"), selected = bg == "soft" },
+        { label = "Solid", act = set_bg("solid"), selected = bg == "solid" },
+    })
+    return items, "SUBTITLES"
+end
+
+local function audio_items()
+    local items = {}
+    for _, r in ipairs(audio_rows()) do items[#items + 1] = r end
+    items[#items + 1] = { kind = "divider", h = PANEL.divider }
+    items[#items + 1] = group_slider("Delay", string.format("%.1f s", state.audio_delay or 0),
+        ((state.audio_delay or 0) + 0.5),
+        { "-0.5", "0", "+0.5" },
+        function(p) mp.set_property_number("audio-delay", math.floor(p * 4 + 0.5) / 2 - 0.5) end)
+    -- The boost row carries the group's own bottom padding in the sheet.
+    items[#items + 1] = { kind = "row", h = PANEL.row + 13, label = "Boost dialogue",
+        meta = state.boost and "On" or "Off", selected = false,
+        act = function() mp.commandv("cycle-values", "audio-normalize-downmix", "yes", "no") end }
+    return items, "AUDIO"
+end
+
+local function quality_items()
+    local items = {}
+    local rows = quality_rows()
+    if #rows == 0 then
+        items[1] = { kind = "note", h = PANEL.row, label = "No qualities from the app" }
+    else
+        for _, r in ipairs(rows) do items[#items + 1] = r end
+    end
+    items[#items + 1] = { kind = "divider", h = PANEL.divider }
+    local hw = state.hwdec or "auto"
+    local function set_hw(v)
+        return function()
+            state.hwdec = v
+            mp.set_property("hwdec", v)
+        end
+    end
+    items[#items + 1] = group_chips(nil, nil, {
+        { label = "Auto", act = set_hw("auto"), selected = hw == "auto" },
+        { label = "Hardware", act = set_hw("d3d11va"), selected = hw == "d3d11va" },
+        { label = "Software", act = set_hw("no"), selected = hw == "no" },
+    })
+    return items, "QUALITY"
+end
+
+local function more_items()
+    local cells = {
+        { label = "Speed", value = string.format("%.2gx", state.speed or 1), icon = "speed",
+          act = function() state.panel = "speed" end },
+        { label = "Chapters", value = tostring(#(state.chapters or {})), icon = "list",
+          act = function() state.panel = "chapters" end },
+        { label = "Audio", value = channel_label(state.tracks.audio and state.tracks.audio[1] or {}) or "Off",
+          icon = "speaker", act = function() state.panel = "audio" end },
+        { label = "Subtitles", value = (state.sub_lang or (state.subs and "On" or "Off")), icon = "caption",
+          act = function() state.panel = "subs" end },
+        { label = "Quality", value = state.quality_label or "Auto", icon = "screen",
+          act = function() state.panel = "quality" end },
+        { label = "Stats", value = state.stats and "On" or "Off", icon = "bars",
+          act = function() state.panel = "stats" end },
+        { label = "Loop", value = (state.loop_file ~= "no" and state.loop_file) or "Off", icon = "loop",
+          act = function() state.panel = "loop" end },
+        { label = "Sleep", value = state.sleep_min and (state.sleep_min .. " min") or "Off", icon = "moon",
+          act = function() state.panel = "sleep" end },
+    }
+    return { { kind = "cells", h = 4 * PANEL.cell + 3 * PANEL.cell_gap, cells = cells } }, "MORE"
+end
+
+local function list_items(rows)
+    local items = {}
+    local shown = math.min(#rows, PANEL.cap)
+    for i = 1, shown do items[#items + 1] = rows[i] end
+    if #rows > PANEL.cap then
+        items[#items + 1] = row("All tracks", tostring(#rows), false, function()
+            state.panel_kind = state.panel
+            state.panel = "all"
+        end)
+    end
+    return items
+end
+
+local function panel_items(M)
+    local p = state.panel
+    if p == "subs" then return subs_items() end
+    if p == "audio" then return audio_items() end
+    if p == "quality" then return quality_items() end
+    if p == "more" then return more_items() end
+    if p == "speed" then return list_items(speed_rows()), "SPEED" end
+    if p == "chapters" then return list_items(chapter_rows()), "CHAPTERS" end
+    if p == "loop" then return list_items(loop_rows()), "LOOP" end
+    if p == "sleep" then return list_items(sleep_rows()), "SLEEP TIMER" end
+    if p == "stats" then return list_items(stats_rows()), "STATS" end
+    if p == "all" then return list_items(all_rows()), all_header() end
+    return {}, ""
+end
+
+-- ------------------------------------------------------------- panel frame
+
+local function panel_metrics(M)
+    local items, header = panel_items(M)
+    -- Panels are fixed pixels at every width (panels spec 7.4): the bar
+    -- scales at tier A, the panels never do.
+    local s = 1
+    local header_h = (PANEL.header + (state.panel == "more" and 8 or 0)) * s
+    local h = PANEL.pad * 2 * s + header_h
+    for _, it in ipairs(items) do
+        h = h + (it.h or PANEL.row) * s
+    end
+    local w = (PANEL_W[state.panel] or 308) * s
+    local x
+    if state.rtl then
+        x = M.left + M.side
+    else
+        x = M.left + M.fw - M.side - w
+    end
+    local bottom = Y(M, M.band)
+    local top = bottom - h
+    if top < state.oy then
+        top = state.oy
+    end
+    return {
+        x = x, y = top, w = w, h = h, bottom = bottom, header = header, items = items, s = s,
+        body_x = x + PANEL.pad * s, body_w = w - PANEL.pad * s * 2,
+        cursor = top + PANEL.pad * s,
+    }
+end
+
+local function chip_row(out, hits, P, x0, y, items, key, chip_h, h)
+    local s = P.s
+    local cx = x0
+    for i, c in ipairs(items) do
+        local w = math.max(PANEL.chip_min * s, text_width(c.label, 12 * s) + 18 * s)
+        if c.selected then
+            out[#out + 1] = fill(CHIPON, OPAQUE, rr_path(cx, y, w, chip_h, 9 * s))
+            out[#out + 1] = stroke(CHIPONBD, OPAQUE, math.max(1, round(s)), rr_path(cx, y, w, chip_h, 9 * s))
+        else
+            out[#out + 1] = fill(CHIPBG, OPAQUE, rr_path(cx, y, w, chip_h, 9 * s))
+            out[#out + 1] = stroke(CHIP_OFF_BD, OPAQUE, math.max(1, round(s)), rr_path(cx, y, w, chip_h, 9 * s))
+        end
+        if state.hover_panel == (key .. "_" .. i) then
+            out[#out + 1] = fill(PANEL_HOVER, OPAQUE, rr_path(cx, y, w, chip_h, 9 * s))
+        end
+        out[#out + 1] = label_mid(cx + w / 2, y + chip_h / 2, 12 * s, F_TEXT_BOLD, 700,
+            IVORY, OPAQUE, "0", c.label)
+        hits[#hits + 1] = { x = cx, y = y, w = w, h = chip_h, key = key .. "_" .. i, act = c.act }
+        cx = cx + w + PANEL.chip_gap * s
+    end
+end
+
+local function draw_cell_icon(out, name, x, y, s)
+    local c = ICON
+    local cx, cy = x + 8.5 * s, y + 8.5 * s
+    if name == "speed" then
+        out[#out + 1] = stroke(c, OPAQUE, math.max(1, round(1.4 * s)), ring_path(cx, cy, 7.5 * s, 3 * s))
+        out[#out + 1] = fill(c, OPAQUE, poly_path(bar_quad(cx, cy, cx + 4 * s, cy - 5 * s, 1.6 * s)))
+    elseif name == "list" then
+        for i = 0, 2 do
+            out[#out + 1] = fill(c, OPAQUE, rr_path(cx - 7 * s, cy - 5 * s + i * 5 * s, 14 * s, 1.6 * s, 0.8 * s))
+        end
+    elseif name == "speaker" then
+        out[#out + 1] = fill(c, OPAQUE, poly_path({
+            { cx - 7 * s, cy - 3 * s }, { cx - 2 * s, cy - 3 * s }, { cx + 2 * s, cy - 7 * s },
+            { cx + 2 * s, cy + 7 * s }, { cx - 2 * s, cy + 3 * s }, { cx - 7 * s, cy + 3 * s } }))
+        out[#out + 1] = stroke(c, OPAQUE, math.max(1, round(1.3 * s)), ring_path(cx + 1 * s, cy, 6 * s, 3.4 * s))
+    elseif name == "caption" then
+        out[#out + 1] = stroke(c, OPAQUE, math.max(1, round(1.4 * s)), rr_path(cx - 7.5 * s, cy - 5 * s, 15 * s, 10 * s, 2 * s))
+        out[#out + 1] = fill(c, OPAQUE, rr_path(cx - 4.5 * s, cy + 0.5 * s, 4 * s, 1.6 * s, 0.8 * s))
+        out[#out + 1] = fill(c, OPAQUE, rr_path(cx + 1 * s, cy + 0.5 * s, 3.5 * s, 1.6 * s, 0.8 * s))
+    elseif name == "screen" then
+        out[#out + 1] = stroke(c, OPAQUE, math.max(1, round(1.4 * s)), rr_path(cx - 8 * s, cy - 6 * s, 16 * s, 11 * s, 2 * s))
+        out[#out + 1] = fill(c, OPAQUE, rr_path(cx - 3 * s, cy + 5 * s, 6 * s, 1.6 * s, 0.8 * s))
+    elseif name == "bars" then
+        local hs = { 4, 9, 6 }
+        for i = 1, 3 do
+            out[#out + 1] = fill(c, OPAQUE,
+                rr_path(cx - 7 * s + (i - 1) * 5 * s, cy + 6 * s - hs[i] * s, 2.4 * s, hs[i] * s, 1.2 * s))
+        end
+    elseif name == "loop" then
+        out[#out + 1] = stroke(c, OPAQUE, math.max(1, round(1.4 * s)), rr_path(cx - 7 * s, cy - 5 * s, 14 * s, 10 * s, 4 * s))
+        out[#out + 1] = fill(c, OPAQUE, poly_path({
+            { cx + 1 * s, cy - 8 * s }, { cx + 5 * s, cy - 5 * s }, { cx + 1 * s, cy - 2 * s } }))
+    elseif name == "moon" then
+        local pts = {}
+        for i = 0, 17 do
+            local a = -1.9 + i * (3.4 / 17)
+            pts[#pts + 1] = { cx + math.cos(a) * 7.5 * s, cy + math.sin(a) * 7.5 * s }
+        end
+        for i = 0, 12 do
+            local a = 1.9 - i * (3.4 / 12)
+            pts[#pts + 1] = { cx + 4 * s + math.cos(a) * 7.5 * s, cy + math.sin(a) * 7.5 * s }
+        end
+        out[#out + 1] = fill(c, OPAQUE, poly_path(pts))
+    end
+end
+
+local function draw_panel(M)
+    local P = panel_metrics(M)
+    local s = P.s
+    local out = {}
+    local hits = {}
+
+    -- Chrome, in the sheet's own order: six shadow events, each the same
+    -- rounded path 2 px larger and 2 px lower than the last, then the fill,
+    -- then the 1 px border with its fill suppressed.
+    local sh = { { 2, 0xE6 }, { 4, 0xEE }, { 6, 0xF2 }, { 8, 0xF5 }, { 10, 0xF7 }, { 12, 0xFA } }
+    for _, l in ipairs(sh) do
+        local grow = l[1] * s
+        out[#out + 1] = fill(BLACK, l[2],
+            rr_path(P.x - grow, P.y + grow, P.w + grow * 2, P.h + grow * 2, (PANEL.radius + grow) * s))
+    end
+    out[#out + 1] = fill(PANEL_BG, OPAQUE, rr_path(P.x, P.y, P.w, P.h, PANEL.radius * s))
+    out[#out + 1] = stroke(PANEL_BD, OPAQUE, math.max(1, round(s)), rr_path(P.x, P.y, P.w, P.h, PANEL.radius * s))
+
+    -- Header: title on the panel's own side, close on the other.
+    local head_y = P.cursor
+    local header_h = (PANEL.header + (state.panel == "more" and 8 or 0)) * s
+    local title_x = state.rtl and (P.x + P.w - 10 * s) or (P.x + 10 * s)
+    local title_y = head_y + (header_h - 10 * s * 1.3) / 2
+    if state.rtl then
+        out[#out + 1] = label_right(title_x, title_y, 10 * s, F_TEXT_BLACK, 800, DIM, OPAQUE,
+            string.format("%.2f", 1.8 * s), P.header)
+    else
+        out[#out + 1] = label(title_x, title_y, 10 * s, F_TEXT_BLACK, 800, DIM, OPAQUE,
+            string.format("%.2f", 1.8 * s), P.header)
+    end
+    local close_x = state.rtl and (P.x + PANEL.close_inset * s)
+        or (P.x + P.w - PANEL.close_inset * s - PANEL.close * s)
+    local close = { x = close_x, y = head_y + (header_h - PANEL.close * s) / 2,
+        w = PANEL.close * s, h = PANEL.close * s }
+    if state.hover_panel == "close" then
+        out[#out + 1] = fill(PANEL_HOVER, OPAQUE, rr_path(close.x, close.y, close.w, close.h, 8 * s))
+    end
+    out[#out + 1] = fill(state.hover_panel == "close" and IVORY or DIM, OPAQUE,
+        cross_path(close.x + close.w / 2, close.y + close.h / 2, 14 * s, math.max(1, 1.4 * s)))
+    hits[#hits + 1] = { x = close.x, y = close.y, w = close.w, h = close.h, key = "close",
+        act = function() state.panel = nil end }
+    P.cursor = P.cursor + header_h
+
+    local n = 0
+    for _, it in ipairs(P.items) do
+        n = n + 1
+        local ih = (it.h or PANEL.row) * s
+        local y = P.cursor
+        if it.kind == "row" then
+            local key = "row" .. n
+            local hot = state.hover_panel == key
+            if it.selected then
+                out[#out + 1] = fill(PANEL_ROW_SEL, OPAQUE,
+                    rr_path(P.body_x, y + 1 * s, P.body_w, ih - 2 * s, PANEL.row_radius * s))
+            elseif hot then
+                out[#out + 1] = fill(PANEL_HOVER, OPAQUE,
+                    rr_path(P.body_x, y + 1 * s, P.body_w, ih - 2 * s, PANEL.row_radius * s))
+            end
+            local text_y = y + (PANEL.row * s - 13.5 * s * 1.3) / 2
+            local meta_right = P.body_x + P.body_w - PANEL.row_pad * s
+            if it.selected then
+                meta_right = meta_right - 15 * s - 8 * s
+            end
+            if state.rtl then
+                out[#out + 1] = label_right(P.body_x + P.body_w - PANEL.row_pad * s, text_y,
+                    13.5 * s, F_TEXT, 600, IVORY, OPAQUE, "0", it.label)
+            else
+                out[#out + 1] = label(P.body_x + PANEL.row_pad * s, text_y,
+                    13.5 * s, F_TEXT, 600, IVORY, OPAQUE, "0", it.label)
+            end
+            if it.meta and #it.meta > 0 then
+                out[#out + 1] = label_right(meta_right, text_y + 1.5 * s, 11 * s,
+                    F_TEXT_BOLD, 700, DIM, OPAQUE, string.format("%.2f", 0.66 * s), it.meta)
+            end
+            if it.selected then
+                local cx = state.rtl and (P.body_x + PANEL.row_pad * s + 7.5 * s)
+                    or (P.body_x + P.body_w - PANEL.row_pad * s - 7.5 * s)
+                out[#out + 1] = fill(RED, OPAQUE,
+                    check_path(cx, y + PANEL.row * s / 2, 15 * s, math.max(1, 1.6 * s)))
+            end
+            hits[#hits + 1] = { x = P.body_x, y = y, w = P.body_w, h = ih, key = key, act = it.act }
+        elseif it.kind == "note" then
+            out[#out + 1] = label(P.body_x + PANEL.row_pad * s, y + (PANEL.row * s - 13.5 * s * 1.3) / 2,
+                13.5 * s, F_TEXT, 600, DIM, OPAQUE, "0", it.label)
+        elseif it.kind == "divider" then
+            out[#out + 1] = fill(PANEL_DIV, OPAQUE,
+                rect_path(P.body_x + 8 * s, y + 7 * s, P.body_w - 16 * s, math.max(1, s)))
+        elseif it.kind == "slidergroup" then
+            local gy = y + PANEL.group_top * s + PANEL.label_top * s
+            out[#out + 1] = label(P.body_x + 10 * s, gy + (PANEL.label_line * s - 11 * s * 1.3) / 2,
+                11 * s, F_TEXT_BLACK, 800, DIM, OPAQUE, string.format("%.2f", 1.54 * s), it.label)
+            out[#out + 1] = label_right(P.body_x + P.body_w - 10 * s, gy + (PANEL.label_line * s - 11.5 * s * 1.3) / 2,
+                11.5 * s, F_TEXT_BLACK, 800, IVORY, OPAQUE, "0", it.value)
+            local ty = gy + PANEL.label_line * s + PANEL.label_top * s + (PANEL.slider * s - 3 * s) / 2
+            local track_x = P.body_x + 10 * s
+            local track_w = P.body_w - 20 * s
+            local v = math.max(0, math.min(1, it.frac or 0))
+            out[#out + 1] = fill(TRACK, OPAQUE, rr_path(track_x, ty, track_w, 3 * s, 1.5 * s))
+            local fill_x, fill_w = track_x, track_w * v
+            if state.rtl then
+                fill_x = track_x + track_w * (1 - v)
+            end
+            if fill_w > 0 then
+                out[#out + 1] = fill(RED, OPAQUE, rr_path(fill_x, ty, math.max(3 * s, fill_w), 3 * s, 1.5 * s))
+            end
+            local kx = state.rtl and (track_x + track_w * (1 - v)) or (track_x + track_w * v)
+            out[#out + 1] = fill("&H80000000", OPAQUE, circle_path(kx, ty + 1.5 * s + 1 * s, 6 * s))
+            out[#out + 1] = fill(WHITE, OPAQUE, circle_path(kx, ty + 1.5 * s, 6 * s))
+            local tick_y = ty + PANEL.slider * s + 2 * s
+            local count = #it.ticks
+            for i, t in ipairs(it.ticks) do
+                local frac = (i - 1) / math.max(1, count - 1)
+                if state.rtl then frac = 1 - frac end
+                local tx = track_x + track_w * frac
+                if i == 1 and not state.rtl then
+                    out[#out + 1] = label(tx, tick_y, 9.5 * s, F_TEXT_BOLD, 700, DIM, OPAQUE, "0", t)
+                elseif i == count and not state.rtl then
+                    out[#out + 1] = label_right(tx, tick_y, 9.5 * s, F_TEXT_BOLD, 700, DIM, OPAQUE, "0", t)
+                else
+                    out[#out + 1] = label_mid(tx, tick_y + 6 * s, 9.5 * s, F_TEXT_BOLD, 700, DIM, OPAQUE, "0", t)
+                end
+            end
+            hits[#hits + 1] = { x = track_x - 6 * s, y = ty - 8 * s, w = track_w + 12 * s,
+                h = PANEL.slider * s + 16 * s, key = "slider" .. n, act = it.act, slider = true }
+        elseif it.kind == "chipgroup" then
+            local cy = y + PANEL.group_top * s
+            if it.label then
+                out[#out + 1] = label(P.body_x + 10 * s, cy + PANEL.label_top * s
+                    + (PANEL.label_line * s - 11 * s * 1.3) / 2,
+                    11 * s, F_TEXT_BLACK, 800, DIM, OPAQUE, string.format("%.2f", 1.54 * s), it.label)
+                cy = cy + (PANEL.label_line + PANEL.label_top + 9) * s
+            else
+                cy = cy + 15 * s
+            end
+            chip_row(out, hits, P, P.body_x + 10 * s, cy, it.chips, "chip" .. n, PANEL.chips * s, ih)
+        elseif it.kind == "cells" then
+            local cols = 2
+            local cell_w = (P.body_w - PANEL.cell_gap * s) / cols
+            for i, c in ipairs(it.cells) do
+                local col = (i - 1) % cols
+                local rowi = math.floor((i - 1) / cols)
+                if state.rtl then col = cols - 1 - col end
+                local cx = P.body_x + col * (cell_w + PANEL.cell_gap * s)
+                local cy = y + rowi * (PANEL.cell + PANEL.cell_gap) * s
+                local key = "cell" .. i
+                if state.hover_panel == key then
+                    out[#out + 1] = fill(PANEL_HOVER, OPAQUE,
+                        rr_path(cx, cy, cell_w, PANEL.cell * s, 10 * s))
+                end
+                local icon_x = state.rtl and (cx + cell_w - PANEL.cell_pad * s - 17 * s)
+                    or (cx + PANEL.cell_pad * s)
+                draw_cell_icon(out, c.icon, icon_x, cy + (PANEL.cell * s - 17 * s) / 2, s)
+                local label_x = state.rtl and (icon_x - 9 * s) or (icon_x + 17 * s + 9 * s)
+                if state.rtl then
+                    out[#out + 1] = label_right(label_x, cy + (PANEL.cell * s - 13.5 * s * 1.3) / 2,
+                        13.5 * s, F_TEXT, 600, IVORY, OPAQUE, "0", c.label)
+                else
+                    out[#out + 1] = label(label_x, cy + (PANEL.cell * s - 13.5 * s * 1.3) / 2,
+                        13.5 * s, F_TEXT, 600, IVORY, OPAQUE, "0", c.label)
+                end
+                local val_x = state.rtl and (cx + PANEL.cell_pad * s) or (cx + cell_w - PANEL.cell_pad * s)
+                out[#out + 1] = label_right(val_x, cy + (PANEL.cell * s - 11.5 * s * 1.3) / 2,
+                    11.5 * s, F_TEXT_BOLD, 700, DIM, OPAQUE, "0", c.value)
+                hits[#hits + 1] = { x = cx, y = cy, w = cell_w, h = PANEL.cell * s, key = key, act = c.act }
+            end
+        end
+        P.cursor = P.cursor + ih
+    end
+    state.panel_box = { x = P.x, y = P.y, w = P.w, h = P.h }
+    state.panel_hits = hits
+    return out
+end
+
+-- The hit rects the panel just drew, so the pointer and the drawing can
+-- never disagree about where a row is.
+local function panel_hit_at(px, py)
+    for _, h in ipairs(state.panel_hits or {}) do
+        if px >= h.x and px <= h.x + h.w and py >= h.y and py <= h.y + h.h then
+            return h
+        end
+    end
+    return nil
+end
+
+local function inside_panel(px, py)
+    local b = state.panel_box
+    return b ~= nil and px >= b.x and px <= b.x + b.w and py >= b.y and py <= b.y + b.h
+end
+
+local function close_panel()
+    if state.panel then
+        state.panel = nil
+        state.panel_kind = nil
+        state.hover_panel = nil
+        state.held_slider = nil
+        return true
+    end
+    return false
+end
+
+local function open_panel(kind)
+    if state.panel == kind then
+        close_panel()
+        return
+    end
+    state.panel = kind
+    state.panel_kind = kind
+    state.hover_panel = nil
 end
 
 -- --------------------------------------------------------------- drawing
@@ -680,6 +1437,38 @@ local function draw_bar()
     if hovered("fs") then out[#out + 1] = hover_disc(M.fs_box) end
     out[#out + 1] = draw_fullscreen_glyph(M, M.fs_box, WHITE, hovered("fs") and OPAQUE or 0x33)
 
+    -- More: the entry point to the More sheet, left end of the right cluster.
+    local mb = M.more_box
+    if state.panel == "more" then
+        out[#out + 1] = fill("&HDBFFFFFF", OPAQUE, rr_path(mb.x, Y(M, mb.y + mb.h), mb.w, mb.h, mb.w / 2))
+    elseif hovered("more") then
+        out[#out + 1] = hover_disc(mb)
+    end
+    local dot = M.more_dot
+    local gap = M.more_dot_gap
+    local mid_x = mb.x + mb.w / 2
+    local mid_y = Y(M, mb.y + mb.h / 2)
+    for i = -1, 1 do
+        out[#out + 1] = fill(WHITE, OPAQUE,
+            circle_path(mid_x + i * (dot + gap), mid_y, dot / 2))
+    end
+    if modified() then
+        local inset = M.tier == "C" and 7 * M.s or 8 * M.s
+        out[#out + 1] = fill(RED, OPAQUE,
+            circle_path(mb.x + mb.w - inset, Y(M, mb.y + mb.h) + inset, 2 * M.s))
+    end
+
+    -- The panel is part of the same overlay, drawn last so it sits over the
+    -- bar and the picture.
+    if state.panel then
+        for _, line in ipairs(draw_panel(M)) do
+            out[#out + 1] = line
+        end
+    else
+        state.panel_hits = nil
+        state.panel_box = nil
+    end
+
     return table.concat(out, "\n")
 end
 
@@ -727,6 +1516,10 @@ end
 
 local proof_shot = os.getenv("MIVO_BAR_PROOF_SHOT")
 local proof_delay = tonumber(os.getenv("MIVO_BAR_PROOF_DELAY") or "6") or 6
+-- Proof only: a comma list of panels to capture before the bar shot, and a
+-- quality list for the app-fed panel (the app sends the real one).
+local proof_panels = os.getenv("MIVO_BAR_PROOF_PANELS")
+local proof_qualities = os.getenv("MIVO_BAR_PROOF_QUALITIES")
 
 if proof_shot then
     local f = io.open(proof_shot .. ".loaded", "w")
@@ -778,22 +1571,27 @@ local function file_size(path)
     return size
 end
 
-local function take_proof_shot()
+-- "window" is the only mode that carries the OSD, which is where the bar
+-- lives; it is scaled to the window, not to the video.
+local function shot_to(path)
     state.visible = true
     state.fad_in = 0
     state.fad_out = 0
     render()
-    local shot = proof_shot
-    -- "window" is the only mode that carries the OSD, which is where the
-    -- bar lives; it is scaled to the window, not to the video.
     local mode = "window"
-    mp.command_native({ "screenshot-to-file", shot, mode })
-    local size = file_size(shot)
+    mp.command_native({ "screenshot-to-file", path, mode })
+    local size = file_size(path)
     if size <= 0 then
         mode = "subtitles"
-        mp.command_native({ "screenshot-to-file", shot, mode })
-        size = file_size(shot)
+        mp.command_native({ "screenshot-to-file", path, mode })
+        size = file_size(path)
     end
+    return size, mode
+end
+
+local function take_proof_shot()
+    local shot = proof_shot
+    local size, mode = shot_to(shot)
     local M = metrics()
     local ok = write_report(shot .. ".json", {
         mpv_version = mp.get_property("mpv-version") or "",
@@ -866,6 +1664,15 @@ mp.observe_property("mute", "bool", function(_, v)
 end)
 mp.observe_property("sid", "native", function(_, v)
     state.subs = (v ~= nil and v ~= false and v ~= "no")
+    state.sid = (type(v) == "number") and v or nil
+    state.sub_lang = nil
+    if state.sid then
+        for _, tr in ipairs(state.tracks.sub or {}) do
+            if tr.id == state.sid then
+                state.sub_lang = lang_of(tr) or track_label(tr, "On")
+            end
+        end
+    end
     request_render()
 end)
 mp.observe_property("aid", "native", function(_, v)
@@ -873,13 +1680,47 @@ mp.observe_property("aid", "native", function(_, v)
     request_render()
 end)
 mp.observe_property("track-list", "native", function(_, v)
-    local count = 0
+    local subs, auds = {}, {}
     if type(v) == "table" then
         for _, tr in ipairs(v) do
-            if tr.type == "audio" then count = count + 1 end
+            if tr.type == "sub" then
+                subs[#subs + 1] = tr
+            elseif tr.type == "audio" then
+                auds[#auds + 1] = tr
+            end
         end
     end
-    state.aid_count = count
+    state.tracks.sub = subs
+    state.tracks.audio = auds
+    state.aid_count = #auds
+    request_render()
+end)
+mp.observe_property("sub-delay", "number", function(_, v)
+    state.sub_delay = v or 0
+    request_render()
+end)
+mp.observe_property("sub-scale", "number", function(_, v)
+    state.sub_scale = v or 1
+    request_render()
+end)
+mp.observe_property("audio-delay", "number", function(_, v)
+    state.audio_delay = v or 0
+    request_render()
+end)
+mp.observe_property("hwdec", "string", function(_, v)
+    state.hwdec = v or "auto"
+    request_render()
+end)
+mp.observe_property("loop-file", "string", function(_, v)
+    state.loop_file = v or "no"
+    request_render()
+end)
+mp.observe_property("loop-playlist", "string", function(_, v)
+    state.loop_playlist = v or "no"
+    request_render()
+end)
+mp.observe_property("audio-normalize-downmix", "bool", function(_, v)
+    state.boost = v and true or false
     request_render()
 end)
 mp.observe_property("speed", "number", function(_, v)
@@ -913,6 +1754,51 @@ mp.observe_property("media-title", "string", function(_, v)
     request_render()
 end)
 
+-- The app owns the source list, so it tells the bar what qualities exist:
+--   script-message-to mivo_bar qualities {"current":"1080p","items":[...]}
+-- and gets the pick back as `script-message mivo-quality <id>`.
+mp.register_script_message("qualities", function(json)
+    if not (mp.utils and mp.utils.parse_json) then
+        return
+    end
+    local ok, v = pcall(mp.utils.parse_json, json)
+    if not ok or type(v) ~= "table" then
+        mp.log("error", "mivo bar: could not read the quality list")
+        return
+    end
+    state.qualities = v.items or {}
+    state.quality_cur = v.current
+    request_render()
+end)
+
+-- The app can open a panel directly: `script-message-to mivo_bar panel subs`
+-- (or audio, quality), which is what a menu item in the app would do.
+local PANEL_NAMES = {
+    subs = true, audio = true, quality = true, more = true,
+    speed = true, chapters = true, loop = true, sleep = true, stats = true,
+}
+mp.register_script_message("panel", function(name)
+    if PANEL_NAMES[name] then
+        open_panel(name)
+        show()
+        render()
+    elseif name == "all" then
+        state.panel = "all"
+        state.panel_kind = state.panel_kind or "subs"
+        show()
+        render()
+    elseif name == "close" then
+        close_panel()
+        render()
+    end
+end)
+
+-- The app's UI language decides the panel's side (panels spec, section 8).
+mp.register_script_message("lang", function(code)
+    state.rtl = (tostring(code):lower():sub(1, 2) == "ar")
+    request_render()
+end)
+
 -- Hit testing reads the same metrics the drawing does.
 local function hit_test(px, py)
     local M = metrics()
@@ -938,6 +1824,7 @@ local function hit_test(px, py)
     if inside(M.chip_box) then return "speed", M end
     if state.playlist_count > state.playlist_pos + 1 and inside(M.next_box) then return "next", M end
     if inside(M.fs_box) then return "fs", M end
+    if inside(M.more_box) then return "more", M end
     if py >= Y(M, M.band) then return "bar", M end
     return nil, M
 end
@@ -983,22 +1870,30 @@ mp.set_key_bindings({
     { "mouse_move", function()
         local px, py = mouse_pos()
         local id = hit_test(px, py)
-        local was = state.hover
+        local was, was_panel = state.hover, state.hover_panel
         state.hover = id
-        state.in_bar = id ~= nil
+        local ph = state.panel and panel_hit_at(px, py) or nil
+        state.hover_panel = ph and ph.key or nil
+        state.in_bar = id ~= nil or inside_panel(px, py)
         if state.held == "track" then
             local _, M = hit_test(px, py)
             seek_to_mouse(px, M)
         elseif state.held == "volrail" then
             local _, M = hit_test(px, py)
             set_volume_from_mouse(px, M)
+        elseif state.held_slider then
+            local h = state.held_slider
+            local p = (px - h.x) / h.w
+            if p < 0 then p = 0 end
+            if p > 1 then p = 1 end
+            if h.act then h.act(p) end
         end
         if not state.visible then
             show()
         else
             state.hide_at = mp.get_time() + HIDE_AFTER
         end
-        if was ~= id then
+        if was ~= id or was_panel ~= state.hover_panel then
             render()
         end
     end },
@@ -1016,6 +1911,26 @@ mp.set_key_bindings({
         local id, M = hit_test(px, py)
         local held = state.held
         state.held = nil
+        -- A panel takes the click before the bar does: its rows are controls,
+        -- its background swallows the click, and a click outside closes it
+        -- without also toggling play.
+        if state.panel then
+            local ph = panel_hit_at(px, py)
+            if ph then
+                if ph.act then ph.act() end
+                state.held_slider = ph.slider and ph or nil
+                show()
+                render()
+                return
+            end
+            if inside_panel(px, py) then
+                return
+            end
+            close_panel()
+            show()
+            render()
+            return
+        end
         if id == "play" then
             mp.commandv("cycle", "pause")
         elseif id == "back" then
@@ -1027,15 +1942,20 @@ mp.set_key_bindings({
         elseif id == "volrail" then
             set_volume_from_mouse(px, M)
         elseif id == "sub" then
-            mp.commandv("cycle", "sub")
+            open_panel("subs")
+            show()
         elseif id == "audio" then
-            mp.commandv("cycle", "audio")
+            open_panel("audio")
+            show()
         elseif id == "speed" then
             cycle_speed()
         elseif id == "next" then
             mp.commandv("playlist-next")
         elseif id == "fs" then
             mp.commandv("cycle", "fullscreen")
+        elseif id == "more" then
+            open_panel("more")
+            show()
         elseif id == "track" then
             seek_to_mouse(px, M)
             show()
@@ -1060,6 +1980,12 @@ mp.set_key_bindings({
         end
     end },
     { "mbtn_left_dbl", "ignore" },
+    { "ESC", function()
+        if close_panel() then
+            show()
+            render()
+        end
+    end },
     { "wheel_up", function()
         mp.commandv("add", "volume", "5")
     end },
@@ -1075,6 +2001,9 @@ mp.add_periodic_timer(0.5, function()
     end
     if state.visible and not state.pause and state.held == nil and not state.in_bar
         and mp.get_time() > (state.hide_at or 0) then
+        if close_panel() then
+            render()
+        end
         hide()
     end
 end)
@@ -1093,10 +2022,41 @@ local function arm_proof()
     if dur > 20 then
         mp.commandv("seek", string.format("%.3f", dur * 0.5), "absolute")
     end
+    local panels = {}
+    if proof_panels then
+        for name in proof_panels:gmatch("[^,]+") do
+            panels[#panels + 1] = name
+        end
+    end
+    if proof_qualities and mp.utils and mp.utils.parse_json then
+        local ok, v = pcall(mp.utils.parse_json, proof_qualities)
+        if ok and type(v) == "table" then
+            state.qualities = v.items or {}
+            state.quality_cur = v.current
+        end
+    end
+    local function shoot_panels(i)
+        if i > #panels then
+            close_panel()
+            local ok, size = take_proof_shot()
+            mp.log("info", string.format("mivo bar proof shot=%s ok=%s bytes=%s",
+                tostring(proof_shot), tostring(ok), tostring(size)))
+            return
+        end
+        state.panel = panels[i]
+        state.panel_kind = (panels[i] == "all") and "subs" or panels[i]
+        show()
+        render()
+        mp.add_timeout(0.6, function()
+            local path = proof_shot:gsub("%.png$", "") .. "-" .. panels[i] .. ".png"
+            local size = shot_to(path)
+            mp.log("info", string.format("mivo bar proof panel=%s bytes=%s",
+                tostring(path), tostring(size)))
+            shoot_panels(i + 1)
+        end)
+    end
     mp.add_timeout(proof_delay, function()
-        local ok, size = take_proof_shot()
-        mp.log("info", string.format("mivo bar proof shot=%s ok=%s bytes=%s",
-            tostring(proof_shot), tostring(ok), tostring(size)))
+        shoot_panels(1)
     end)
 end
 

@@ -86,8 +86,8 @@ test("the three tiers carry the spec's numbers, and tier C drops two controls", 
   assert.match(bar, /right = \{ sub = -287, audio = -239, chip = -191, next = -138, fs = -90 \}/);
   assert.match(bar, /right = \{ sub = -254, audio = -210, chip = -166, next = -120, fs = -76 \}/);
   assert.match(bar, /right = \{ sub = -136, audio = -99, fs = -62 \}/);
-  // Tier C left cluster: the corrected sheet's worked x values, 3 px apart.
-  assert.match(bar, /left = \{ play = 28, back = 74, fwd = 111, vol = 148, vol_rail = 184 \}/);
+  // Tier C left cluster: 3 px inside the cluster, including after the disc.
+  assert.match(bar, /left = \{ play = 28, back = 71, fwd = 108, vol = 145, vol_rail = 181 \}/);
   // The scrim is the designer's opacity curve drawn one pixel row at a time,
   // bottom-anchored over the tier's full 400 / 320 / 260 px height.
   assert.match(bar, /local SCRIM_STOPS = \{/);
@@ -107,8 +107,12 @@ test("every control the bar paints also does something", () => {
   assert.match(bar, /id == "back" then\s*mp\.commandv\("seek", "-10", "relative"\)/);
   assert.match(bar, /id == "fwd" then\s*mp\.commandv\("seek", "10", "relative"\)/);
   assert.match(bar, /id == "vol" then\s*mp\.commandv\("cycle", "mute"\)/);
-  assert.match(bar, /id == "sub" then\s*mp\.commandv\("cycle", "sub"\)/);
-  assert.match(bar, /id == "audio" then\s*mp\.commandv\("cycle", "audio"\)/);
+  // The subtitle and audio buttons open their panels, which is where a track
+  // is chosen (panels spec), instead of cycling blind; More opens its sheet.
+  assert.match(bar, /id == "sub" then\s*open_panel\("subs"\)/);
+  assert.match(bar, /id == "audio" then\s*open_panel\("audio"\)/);
+  assert.match(bar, /id == "more" then\s*open_panel\("more"\)/);
+  assert.match(bar, /if inside\(M\.more_box\) then return "more", M end/);
   assert.match(bar, /id == "speed" then\s*cycle_speed\(\)/);
   assert.match(bar, /id == "next" then\s*mp\.commandv\("playlist-next"\)/);
   assert.match(bar, /id == "fs" then\s*mp\.commandv\("cycle", "fullscreen"\)/);
@@ -133,10 +137,11 @@ test("the screenshot proof is opt-in through the environment", () => {
   assert.match(bar, /local function arm_proof\(\)[\s\S]*if not proof_shot or proof_armed then/);
   assert.match(bar, /mp\.register_event\("file-loaded"[\s\S]*arm_proof\(\)/);
   assert.match(bar, /screenshot-to-file/);
+  assert.match(bar, /local function shot_to\(path\)/);
   assert.match(bar, /local mode = "window"/);
   // The window shot is checked on disk and only then trusted; a fallback
   // that overwrote it would silently drop the OSD.
-  assert.match(bar, /local size = file_size\(shot\)/);
+  assert.match(bar, /local size = file_size\(path\)/);
   assert.match(bar, /if size <= 0 then/);
   // A normal play never writes a file: the proof path is behind the guard.
   assert.match(bar, /if not proof_shot or proof_armed then\s*return\s*end/);

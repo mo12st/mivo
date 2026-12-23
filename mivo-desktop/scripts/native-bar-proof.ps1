@@ -52,6 +52,12 @@ $env:MIVO_CDP_PORT = "9222"
 $env:MIVO_WINDOW_SIZE = "1600x900"
 $env:MIVO_BAR_PROOF_SHOT = $shot
 $env:MIVO_BAR_PROOF_DELAY = "8"
+# One capture per panel, then the bar shot; the harness waits for the bar's
+# report, which the script writes last, so every panel file is on disk by then.
+$env:MIVO_BAR_PROOF_PANELS = "subs,audio,quality,more"
+# The quality list belongs to the app; the proof feeds the design's own
+# reference rows so the panel can be judged before the app is wired.
+$env:MIVO_BAR_PROOF_QUALITIES = '{"current":"1080p","items":[{"id":"auto","label":"Auto","meta":"recommended"},{"id":"2160p","label":"2160p HDR","meta":"18.4 GB"},{"id":"1080p","label":"1080p","meta":"6.2 GB"},{"id":"720p","label":"720p","meta":"2.1 GB"}]}'
 $env:MIVO_MPV_LOG = "1"
 $env:MIVO_TEST_MEDIA_URL = $MediaUrl
 
