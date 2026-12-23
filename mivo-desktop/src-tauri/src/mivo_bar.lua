@@ -43,15 +43,15 @@ local WHITE = "&H00FFFFFF"
 local BLACK = "&H00000000"
 local OPAQUE = 0x00
 
--- The scrim, spec section 4: 24 stacked rectangles, alpha per band.
-local SCRIM_ALPHA = {
-    16, 26, 37, 55, 72, 89, 106, 120, 133, 147, 161, 175,
-    189, 199, 208, 218, 228, 237, 242, 244, 246, 249, 251, 254,
+-- The scrim, spec section 4 as the designer amended it: pure black, opacity
+-- on this curve, the fractions measured from the frame's bottom edge as a
+-- share of the scrim height (the tier's own 400 / 320 / 260 px).
+local SCRIM_STOPS = {
+    { 0.00, 0.96 }, { 0.10, 0.86 }, { 0.26, 0.60 },
+    { 0.52, 0.26 }, { 0.74, 0.06 }, { 1.00, 0.00 },
 }
-local SCRIM_H = 400
--- The top bar's mirror: 8 bands over 118 px.
-local TOPSCRIM_ALPHA = { 26, 72, 120, 161, 199, 228, 244, 251 }
-local TOPSCRIM_H = 118
+-- The top bar carries the mirror of the same curve: 0.62 at the top edge.
+local TOPSCRIM_PEAK = 0.62
 
 -- Families built for the overlay (fonts/ beside this script).
 local F_DISPLAY = "Mivo Display"
@@ -278,9 +278,9 @@ local TIERS = {
         top_h = 92, play_glyph = 24, icon_glyph = 18, time_box = 36,
         time_h = 15, title_x = 46, back_title_gap = 12, has_chip = false,
         has_next = false, chap_h = 9,
-        -- Follows the gap table (3 px in a cluster), which disagrees with the
-        -- sheet's worked x values (4 px there); the table is the rule.
-        left = { play = 28, back = 71, fwd = 108, vol = 145, vol_rail = 181 },
+        -- The corrected sheet's own worked x values: 3 px between the small
+        -- icons, 6 px after the play disc, 2 px before the volume rail.
+        left = { play = 28, back = 74, fwd = 111, vol = 148, vol_rail = 184 },
         -- Tier C drops the speed chip and the next-episode button; both stay
         -- reachable from the panel and the keys, and nothing replaces them.
         right = { sub = -136, audio = -99, fs = -62 },
@@ -533,38 +533,46 @@ local function draw_bar()
         return fill(HOVER, OPAQUE, circle_path(box.x + box.w / 2, Y(M, box.y + box.h / 2), box.w / 2))
     end
 
-    -- Scrim. ASS cannot fill a shape with a gradient, and stacked bands of
-    -- 16 px show as stripes at this alpha range, so this is one rect per
-    -- pixel row, each overlapping the next by a row, with the alpha taken
-    -- from the spec's stop table at that row's position. The gradient stops
-    -- at the band: the bar's own height, nothing above it.
-    local function gradient(stops, height, top_down)
-        local out_rows = {}
-        local n = math.max(1, math.floor(height))
-        for i = 0, n - 1 do
-            local t = (i + 0.5) / n
-            if top_down then
-                t = 1 - t
+    -- Scrim. ASS has no gradient fill, and an overlay-add image lands above
+    -- this layer, so the ramp is one full-width rect per pixel row, rows
+    -- abutting exactly with no overlap: the curve moves under one 8-bit step
+    -- per row, so the steps cannot band, and the overlap that did band is
+    -- gone. Height is the tier's scrim height, bottom-anchored; the top bar
+    -- carries the mirror of the same curve at its own height.
+    local function scrim_alpha(t)
+        local st = SCRIM_STOPS
+        if t <= st[1][1] then return st[1][2] end
+        for i = 2, #st do
+            local t1, a1 = st[i][1], st[i][2]
+            if t <= t1 then
+                local t0, a0 = st[i - 1][1], st[i - 1][2]
+                return a0 + (a1 - a0) * (t - t0) / (t1 - t0)
             end
-            local pos = t * (#stops - 1) + 1
-            local i0 = math.floor(pos)
-            local frac = pos - i0
-            local a0 = stops[i0]
-            local a1 = stops[math.min(#stops, i0 + 1)]
-            local alpha = math.floor(a0 + (a1 - a0) * frac + 0.5)
-            out_rows[#out_rows + 1] = { y = i, alpha = alpha }
         end
-        return out_rows
+        return st[#st][2]
     end
 
-    local band_px = math.max(1, math.floor(M.band))
-    for _, row in ipairs(gradient(SCRIM_ALPHA, band_px, false)) do
-        -- Row 0 is the frame's bottom edge: the dark end of the curve.
-        local y = state.oy + M.fh - (row.y + 1)
-        out[#out + 1] = fill(BLACK, row.alpha, rect_path(state.ox, y, M.fw, 2))
+    local function scrim_rows(height, peak)
+        local n = math.max(1, math.floor(height))
+        local rows = { n = n }
+        for i = 0, n - 1 do
+            local a = scrim_alpha((i + 0.5) / n) / SCRIM_STOPS[1][2] * peak
+            rows[i + 1] = math.floor(a * 255 + 0.5)
+        end
+        return rows
     end
-    for _, row in ipairs(gradient(TOPSCRIM_ALPHA, M.top_h, true)) do
-        out[#out + 1] = fill(BLACK, row.alpha, rect_path(state.ox, state.oy + row.y, M.fw, 2))
+
+    -- fill()'s alpha argument is ASS transparency: 0 opaque, 255 clear.
+    local bottom = scrim_rows(M.scrim, SCRIM_STOPS[1][2])
+    for i = 0, bottom.n - 1 do
+        -- Row 0 is the frame's bottom edge: the dark end of the curve.
+        out[#out + 1] = fill(BLACK, 255 - bottom[i + 1],
+            rect_path(state.ox, state.oy + M.fh - (i + 1), M.fw, 1))
+    end
+    local top = scrim_rows(M.top_h, TOPSCRIM_PEAK)
+    for i = 0, top.n - 1 do
+        out[#out + 1] = fill(BLACK, 255 - top[i + 1],
+            rect_path(state.ox, state.oy + i, M.fw, 1))
     end
 
     -- Title: the real media title, nothing invented.
