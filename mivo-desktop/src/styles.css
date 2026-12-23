@@ -1,9 +1,14 @@
 
-:root{--vpy:28px;--vpx:32px;--bg:#101012;--bg2:#151518;--card:#202024;--elev:#28282D;--red:#F04452;--crimson:#761D2C;--red2:#B92D40;--text:#F2EEEE;--muted:#A3A3AB;--soft:#CFCBCC;--line:rgba(255,255,255,.07);--on-accent:#fff;--glow:rgba(240,68,82,.35);--font-head:'Bricolage Grotesque',Manrope,Cairo,system-ui,sans-serif;--font-body:Manrope,Cairo,system-ui,sans-serif;--fs:14px;--r:14px;--sw:236px;--card-w:176px;--ease:cubic-bezier(.2,.7,.2,1);--t:200ms;color-scheme:dark}
+:root{--vpy:28px;--vpx:32px;--bg:#101012;--bg2:#151518;--card:#202024;--elev:#28282D;--red:#F04452;--crimson:#761D2C;--red2:#B92D40;--text:#F2EEEE;--muted:#A3A3AB;--soft:#CFCBCC;--line:rgba(255,255,255,.07);--on-accent:#fff;--glow:rgba(240,68,82,.35);--font-head:'Bricolage Grotesque',Manrope,Cairo,system-ui,sans-serif;--font-body:Manrope,Cairo,system-ui,sans-serif;--fs:14px;--r:14px;--sw:236px;--card-w:176px;--ease:cubic-bezier(.2,.7,.2,1);--t:200ms;--scrim-from:90deg;color-scheme:dark}
 *{box-sizing:border-box}
 html,body{height:100%}
 body{margin:0;background:var(--bg);color:var(--text);font:var(--fs)/1.5 var(--font-body);overflow:hidden;-webkit-font-smoothing:antialiased;display:flex;flex-direction:column}
 [dir=rtl] body{font-family:Cairo,Manrope,system-ui,sans-serif}
+/* The scrim angle is the one place direction is decided: 90deg puts the dark
+   stop at the left edge, 270deg at the right edge. Every hero scrim reads it,
+   so the dark stop always sits on the side the copy sits on. Never mirror a
+   gradient without moving the copy with it. */
+[dir=rtl]{--scrim-from:270deg}
 button,select,input{font:inherit;color:inherit}
 button{cursor:pointer}
 svg.i{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;flex:none}
@@ -114,8 +119,10 @@ kbd{font:600 11px Manrope,sans-serif;background:rgba(255,255,255,.07);border-rad
 [dir=rtl] .slide .art svg{transform:translateX(-18%) scale(1.05)}
 .slide.on .art svg{transform:translateX(15%) scale(1.14)}
 [dir=rtl] .slide.on .art svg{transform:translateX(-15%) scale(1.14)}
-.shade{position:absolute;inset:0;background:linear-gradient(90deg,rgba(16,16,18,.94) 0%,rgba(16,16,18,.6) 38%,rgba(16,16,18,0) 74%),linear-gradient(0deg,rgba(16,16,18,.75),rgba(16,16,18,0) 45%)}
-[dir=rtl] .shade{background:linear-gradient(270deg,rgba(16,16,18,.94) 0%,rgba(16,16,18,.6) 38%,rgba(16,16,18,0) 74%),linear-gradient(0deg,rgba(16,16,18,.75),rgba(16,16,18,0) 45%)}
+/* Dark stop on the copy side, taken from --scrim-from (see :root). A blind
+   mirrored copy of this rule put the dark stop on the opposite side to the
+   copy wherever the copy's own side was set elsewhere. */
+.shade{position:absolute;inset:0;background:linear-gradient(var(--scrim-from),rgba(16,16,18,.94) 0%,rgba(16,16,18,.6) 38%,rgba(16,16,18,0) 74%),linear-gradient(0deg,rgba(16,16,18,.75),rgba(16,16,18,0) 45%)}
 .sc{position:absolute;inset-block:0;inset-inline-start:0;width:min(560px,86%);padding:0 clamp(24px,4vw,52px);display:flex;flex-direction:column;justify-content:center;gap:14px}
 .sc h1{margin:0;font-size:clamp(28px,3.4vw,44px);line-height:1.08;font-weight:800;letter-spacing:-.02em;text-wrap:balance}
 .sc p{margin:0;color:var(--soft);max-width:46ch;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
@@ -2252,8 +2259,7 @@ h1.title-fx{background:linear-gradient(180deg,var(--text) 52%,color-mix(in srgb,
 /* split exhibition hero: editorial column + framed backdrop plate */
 .spot-hero{height:clamp(520px,72vh,660px);margin:-84px 0 10px;border:1px solid var(--line);border-radius:6px;background:var(--bg2);box-shadow:none}
 .spot-hero .slide .spot-img{position:absolute;top:0;bottom:64px;inset-inline-start:43%;inset-inline-end:0;width:auto;height:auto;border-inline-start:1px solid var(--line)}
-.spot-hero .shade{inset-inline-start:43%;bottom:64px;background:linear-gradient(90deg,var(--bg2),transparent 16%)}
-[dir=rtl] .spot-hero .shade{background:linear-gradient(270deg,var(--bg2),transparent 16%)}
+.spot-hero .shade{inset-inline-start:43%;bottom:64px;background:linear-gradient(var(--scrim-from),var(--bg2),transparent 16%)}
 .spot-hero .sc{width:43%;padding:104px 40px 108px;justify-content:center}
 .spot-hero .sc h1{font-size:clamp(36px,3.6vw,56px)}
 .spot-hero .tag{background:none;border:1px solid var(--red);color:var(--text);box-shadow:none;border-radius:3px;letter-spacing:.14em}
@@ -2791,3 +2797,113 @@ body.density-compact{--card-w:144px;--vpx:24px}
 .dlr-err-line{margin:8px 2px 0;color:#ff8a94;font-size:13px;font-weight:600}
 .dlr-err-line[hidden]{display:none}
 .dl-size-ok{color:#5fd08c!important;display:block;margin-top:4px}
+
+/* ==========================================================================
+   MIVO DESIGN SYSTEM v1 (Dec 2026) — type and space
+   --------------------------------------------------------------------------
+   Source: the designer's system, pages 3-5. Sizes do the ranking; colour only
+   shifts ivory -> soft -> muted. The token layer already existed (v1.8.6);
+   three later layers then re-stated the same surfaces with off-system values
+   (page title 32, card title 13.5/650 then 14/650, card meta 11px UPPERCASE
+   with .06em tracking). This block makes the tokens the single source again
+   and puts the three surfaces back on them. Nothing here invents a value: the
+   numbers are the system's.
+   ========================================================================== */
+:root{
+  /* type */
+  --fs-display:clamp(44px,4.4vw,56px);
+  --fs-page:28px;
+  --fs-section:20px;
+  --fs-body:14px;
+  --fs-card:14.5px;
+  --fs-meta:12px;
+  --fs-caption:12px;
+  --track-display:-.02em;
+  --track-page:-.02em;
+  --track-section:-.01em;
+  --lh-body:1.5;
+  --lh-card:1.35;
+  /* space: 4px base; page padding 32, 24 under 1500, 16 under 860 */
+  --pad-page:32px;
+  --section-top:38px;
+  --heading-gap:14px;
+  --gap-card:16px;
+  /* one page gutter for everything that reads it (rails, headers, view) */
+  --vpx:var(--pad-page);
+}
+@media(max-width:1499px){:root{--pad-page:24px}}
+@media(max-width:860px){:root{--pad-page:16px}}
+
+body{line-height:var(--lh-body)}
+/* one type rhythm: page / section / card / meta */
+.ph h1{font-size:var(--fs-page);font-weight:800;letter-spacing:var(--track-page)}
+.rh h2,.rail .rh h2{font-size:var(--fs-section);font-weight:800;letter-spacing:var(--track-section)}
+.rh{margin-block:var(--section-top) var(--heading-gap)}
+.mc .cap b{font-size:var(--fs-card);font-weight:700;line-height:var(--lh-card);letter-spacing:0}
+.mc .cap span{font-size:var(--fs-meta);font-weight:600;letter-spacing:0;text-transform:none}
+.car{gap:var(--gap-card)}
+
+/* Arabic is a direction, not a translation: Cairo, no tracking, a little more
+   line, never uppercase. Latin titles keep their own direction via dir="auto". */
+[dir=rtl] body{font-family:Cairo,Manrope,system-ui,sans-serif;line-height:calc(var(--lh-body) + .1)}
+[dir=rtl] .ph h1,[dir=rtl] .rh h2,[dir=rtl] .rail .rh h2,
+[dir=rtl] .mc .cap b,[dir=rtl] .mc .cap span,
+[dir=rtl] .story-h,[dir=rtl] .tagrow{letter-spacing:0;text-transform:none}
+
+/* Design system v1, components — one primary, and it is red.
+   "Vivid Red marks the thing you can act on now: the primary button ..."
+   Four earlier rules forced a white fill on the hero and details CTAs
+   (.spot-hero .acts .btn.p at 2028/2267/2374 and .dinfo .acts .btn.p at
+   1299/2374), which made the one action that matters read as a neutral
+   button. The label stays ivory, the hover goes to the pressed red. */
+.btn.p,
+.spot-hero .acts .btn.p,
+.dinfo .acts .btn.p{background:var(--red);color:#fff;box-shadow:none}
+.btn.p:hover,
+.spot-hero .acts .btn.p:hover,
+.dinfo .acts .btn.p:hover{background:var(--red2);color:#fff}
+
+/* Design system v1, brand — the wordmark is artwork, not text.
+   The approved mark is Bricolage ExtraBold outlined, lowercase, -3% tracking,
+   with the Vivid Red i. The app drew it as letter-spaced uppercase text
+   ("M I V O"), which is a different mark. The file replaces it in place:
+   same class, same collapse/narrow hiding, no second wordmark beside it. */
+img.wordmark{width:96px;height:auto;display:block;object-fit:contain;
+  letter-spacing:normal;font-size:0;line-height:0}
+.welcome-gem img.wordmark{width:120px}
+.collapsed img.wordmark{display:none}
+@media(max-width:1100px){img.wordmark{display:none}}
+/* A lockup is artwork, not a sentence: gem then wordmark in both directions.
+   Without this the RTL flex row put the gem on the outside ("mivo gem"),
+   which is a different lockup from the approved one. */
+[dir=rtl] .brand,[dir=rtl] .welcome-gem{direction:ltr}
+
+/* Design system v1 — rail headings are headings, not an index.
+   The Concept C layer prefixed every rail title with a counted chip
+   ("01", "02" ...) and the system rejects "headings clipped by index
+   numbers". The chip and the flex gap that made room for it go. */
+.rail .rh h2{display:block}
+.rail .rh h2::before{content:none;display:none}
+
+/* engine/ui — the search field clipped the wrong end in Arabic.
+   A placeholder longer than the field is cut at its logical end. In English
+   that end is the tail, so the first word survives ("Search movies, shows").
+   In Arabic the field's direction put the Latin placeholder's logical end at
+   its first word, so the plate read "h movies, shows, anime" — the wrong end
+   was the one being clipped. Chrome cuts an input's placeholder at the
+   field's logical end whatever the placeholder's own script, so the fix is
+   to stop it overflowing: the desktop field is 36px wider (the Ctrl K hint
+   had taken that room) and the placeholder text is short enough to fit it
+   (i18n: en "Search movies, shows…", ar "ابحث عن أفلام ومسلسلات…", eg
+   "دوّر على فيلم أو مسلسل…"). Measured in the real top bar at 1600x900:
+   field content 179px, placeholders 169/170/159px. */
+@media(min-width:1241px){#top .sbar{width:300px}}
+
+/* engine/ui — the Arabic eyebrow in the player's next-up card.
+   The Latin eyebrow is 11px uppercase with .08em tracking and 2px of flex
+   gap to the title under it. Arabic has no uppercase, tracking breaks the
+   joins, and Cairo at this size sits close enough to the title that its ink
+   meets it — the designer's plate caught the eyebrow and the title touching.
+   Arabic gets Cairo at 11px/700, line-height 1.4, no tracking, and 9px of
+   air under it (2px flex gap + 7px). The Latin eyebrow is untouched. */
+[dir=rtl] .nextup .nu-tx small{font-size:11px;font-weight:700;line-height:1.4;letter-spacing:0;margin-bottom:7px}

@@ -52,7 +52,10 @@ test("rule 2: subtitle cap no longer truncates at 60", () => {
   assert.ok(!lib.includes("out.truncate(60)"));
   assert.ok(lib.includes("out.truncate(240)"));
 });
-test("egyptian locale is valid BCP-47 ar-EG", () => {
-  assert.ok(main.includes('eg:"ar-EG"'));
+test("egyptian locale is valid BCP-47 ar-EG, with Latin numerals for numbers", () => {
+  // engine/ui (design system v1): formatting asks for Latin digits with the
+  // -u-nu-latn extension, so ٢٦ ديسمبر ٢٠٢٦ reads 26 ديسمبر 2026 while the month
+  // name stays Arabic. The document's own lang tag stays the plain ar-EG.
+  assert.ok(main.includes('eg:"ar-EG-u-nu-latn"'));
   assert.ok(main.includes('settings.lang === "eg" ? "ar-EG"'));
 });

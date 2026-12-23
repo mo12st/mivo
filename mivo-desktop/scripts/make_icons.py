@@ -1,11 +1,16 @@
 #!/usr/bin/env python3
 """Generate Mivo desktop icons (crimson gem tile, the default icon).
 
-Icons are generated in CI instead of committed as binaries. The gem artwork
-lives as base64 text in assets/mivo-gem.png.b64 at the repo root (text-only
-pushes cannot carry binaries); this script decodes it, writes the Tauri
-icon set, and drops src/logo.png for the sidebar brand mark.
+Icons are generated in CI instead of committed as binaries. The artwork lives
+as base64 text under assets/ at the repo root (text-only pushes cannot carry
+binaries); this script decodes it, writes the Tauri icon set, and drops the
+src/logo-*.png marks the sidebar and the favicon read.
 Requires Pillow: pip install pillow
+
+Sources since the Dec 2026 brand pack (designer deliverable, v1): the tile
+masters come from brand/mivo-icon-{1024,64}.png, and the in-app marks from
+brand/mivo-mark.svg plus its five accent colourways, rendered at 512 and
+stored as base64. The SVG is the source of truth; the PNGs are its renders.
 """
 import base64
 import io
@@ -30,12 +35,12 @@ def gem(color: str = "red") -> Image.Image:
 
 
 def icon_master() -> Image.Image:
-    """The app/setup icon master: the cleaned crystal, 1024x1024 RGBA.
+    """The app/setup icon master: the gem tile, 1024x1024 RGBA.
 
-    Supplied by Mostafa 2026-12-18 as a PNG with real transparency (the
-    checkerboard from the earlier JPEG removed). Every icon size below is
-    generated from this one file, so the .ico carries genuine per-size
-    renders rather than one bitmap scaled down.
+    brand/mivo-icon-1024.png from the Dec 2026 brand pack: the crimson gem at
+    60% of the tile width on obsidian, 22.5% corner radius, no text. Every
+    icon size below is generated from this one file, so the .ico carries
+    genuine per-size renders rather than one bitmap scaled down.
     """
     path = os.path.join(ASSETS, "mivo-icon-master.png.b64")
     with open(path) as f:
@@ -43,12 +48,12 @@ def icon_master() -> Image.Image:
 
 
 def icon_small_master() -> Image.Image:
-    """Small-size icon master: the same crystal, tuned for 16-48px.
+    """Small-size icon master: the same tile art rendered for 16-48px.
 
-    Supplied by Mostafa 2026-12-18 and approved against the detailed render at
-    16/24/32/48. Unsharpened, contrast 1.22, quantised to 8 colours, alpha
-    clamped at 70/190 so the silhouette and the facets survive downscaling. The
-    detailed master above still supplies 64px and up.
+    brand/mivo-icon-64.png: the pack's own small render, so the 16/24/32/48
+    frames of the .ico downscale from 64 instead of from 1024, where the
+    facet edges would soften. The detailed master above still supplies 64px
+    and up.
     """
     path = os.path.join(ASSETS, "mivo-icon-small-master.png.b64")
     with open(path) as f:
@@ -56,7 +61,11 @@ def icon_small_master() -> Image.Image:
 
 
 def isolated_gem() -> Image.Image:
-    """Gem stone cut out from its background (transparent), for in-app logo."""
+    """The gem on its own, transparent: the in-app mark (sidebar, favicon).
+
+    brand/mivo-mark.svg rendered at 512. No tile, no wordmark beside it - the
+    brand sheet allows one gem on screen and this is it.
+    """
     path = os.path.join(ASSETS, "mivo-gem-isolated.png.b64")
     with open(path) as f:
         return Image.open(io.BytesIO(base64.b64decode(f.read()))).convert("RGBA")

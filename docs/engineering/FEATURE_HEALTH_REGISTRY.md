@@ -39,8 +39,11 @@ v1.8.109; 1251 tests green at v1.8.128) + Rust `cargo test`, both gated by `preb
   no genre / seen / listed), Continue Watching deduped
 - Coverage: wiring + similar/ranking tests
 - Risks: null-cache refresh crash (fixed v1.8.109), concurrent refresh
-  races, landscape posters, fake rankings
-- Verification: owner screenshot; tests
+  races, landscape posters, fake rankings, a hero scrim whose dark stop
+  lands on the side the copy is not on (2026-12-23: direction is now one
+  token, --scrim-from, read by both .shade and .spot-hero .shade)
+- Verification: owner screenshot; tests; headless render at 1600x900 in
+  both directions (rtl-hero-scrim.test.js)
 - Status: PARTIAL — owner reported Home bugs 2026-12-19, fixes in
   v1.8.109 awaiting his verdict
 
@@ -50,8 +53,10 @@ v1.8.109; 1251 tests green at v1.8.128) + Rust `cargo test`, both gated by `preb
 - Expected: fast smart search, long romaji resolves, Arabic/Egyptian
   tolerant matching, adult filter app-wide
 - Coverage: content-filter.test.js, orchestrator tests, v-series
-- Risks: filter bypass via search/recommendations, focus loss
-- Verification: tests + owner search checks
+- Risks: filter bypass via search/recommendations, focus loss, a
+  placeholder longer than the field being clipped at its first word in
+  RTL (2026-12-23: shorter placeholders + 300px desktop field)
+- Verification: tests + owner search checks (rtl-search-placeholder.test.js)
 - Status: PARTIAL — verified cases in tests; broad owner proof pending
 
 ## Anime catalog / hub

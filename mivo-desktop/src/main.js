@@ -607,7 +607,11 @@ const DEFAULT_GOOGLE_CLIENT_SECRET = ["GOCSPX-J", "AFkMjwGg", "3UrtbsvL", "FYFdt
 // Anything not translated here falls back to English in t() — never
 // a raw key. Arabic stays the only RTL language.
 const UI_LANGS = [["en","English"],["ar","العربية"],["eg","مصري"],["fr","Français"],["es","Español"],["de","Deutsch"],["tr","Türkçe"]];
-const uiLocale = () => ({ar:"ar-EG",eg:"ar-EG",fr:"fr-FR",es:"es-ES",de:"de-DE",tr:"tr-TR"}[settings.lang] || "en-GB");
+// engine/ui: the design system keeps numbers Latin in both directions
+// ("they read faster and they match the player's timecode"), so the Arabic
+// locale asks for Latin digits with -u-nu-latn. Month and weekday names stay
+// Arabic; only the numerals change: ٢٦ ديسمبر ٢٠٢٦ -> 26 ديسمبر 2026.
+const uiLocale = () => ({ar:"ar-EG-u-nu-latn",eg:"ar-EG-u-nu-latn",fr:"fr-FR",es:"es-ES",de:"de-DE",tr:"tr-TR"}[settings.lang] || "en-GB");
 
 const LANGS=[
 ["ar","Arabic","العربية","arabic|مدبلج|دبلجة"],["en","English","English","english"],
@@ -2184,7 +2188,7 @@ function renderTop() {
     ? { value: oldInp.value, start: oldInp.selectionStart,
         end: oldInp.selectionEnd } : null;
   $("#top").innerHTML = `
-    <div class="brand" aria-label="Mivo"><img class="brand-gem" src="logo-${accentKey()}.png" alt=""><span class="wordmark">MIVO</span></div>
+    <div class="brand" aria-label="Mivo"><img class="brand-gem" src="logo-${accentKey()}.png" alt=""><img class="wordmark" src="logo-wordmark.svg" alt="Mivo" width="96" height="34"></div>
     ${navStack.length || view !== "home" ? `<button class="ib" data-a="back" aria-label="${t("back")}" title="${t("back")}"><span class="flip">${ic("chevL")}</span></button>` : ""}
     <div class="sp" style="flex:1"></div>
     <div class="sbar">${ic("search")}<input id="tsearch" value="${esc(CATALOG_VIEWS.includes(view) ? D.q : "")}" placeholder="${esc(t("searchPh"))}" autocomplete="off" aria-label="${t("discover")}"><kbd>Ctrl K</kbd>
@@ -4288,7 +4292,7 @@ function paintSeasonalAnime(box) {
       // was a fake total. Past the cap show the loaded count only.
       animeSeasonState.total >= 5000 ? 0
         : animeSeasonState.total || all.length))}</p>`
-    + (schedule.length ? `<div class="season-schedule"><h3>${t("airingSchedule")}</h3>${schedule.map((i) => `<button data-a="open" data-id="${esc(i.id)}" data-type="${esc(i.media_type)}"><b>${esc(i.title)}</b><span>${esc(t("nextAiring")(i.nextAiring.episode, fmtDate(new Date(i.nextAiring.at).toISOString())))} · ${esc(new Date(i.nextAiring.at).toLocaleTimeString(["ar","eg"].includes(settings.lang) ? "ar-EG" : undefined, { hour: "numeric", minute: "2-digit" }))}</span></button>`).join("")}</div>` : "")
+    + (schedule.length ? `<div class="season-schedule"><h3>${t("airingSchedule")}</h3>${schedule.map((i) => `<button data-a="open" data-id="${esc(i.id)}" data-type="${esc(i.media_type)}"><b>${esc(i.title)}</b><span>${esc(t("nextAiring")(i.nextAiring.episode, fmtDate(new Date(i.nextAiring.at).toISOString())))} · ${esc(new Date(i.nextAiring.at).toLocaleTimeString(["ar","eg"].includes(settings.lang) ? "ar-EG-u-nu-latn" : undefined, { hour: "numeric", minute: "2-digit" }))}</span></button>`).join("")}</div>` : "")
     + (list.length ? `<div class="grid season-grid">${list.map(seasonCardHtml).join("")}</div>`
       : `<p class="src-note">${t("seasonEmpty")}</p>`)
     + (animeSeasonState.hasNext
@@ -14715,10 +14719,32 @@ async function autoPlayInner(item, episode = null, opts = {}) {
     // still running. The shell says it in one quiet line and the
     // Sources button is right there for when he wants to choose.
     const ended = quietHuntEnd(t("allSourcesFailed"));
+    // v1.8.183 (sources engine): the first hunt asks only the sources
+    // that are not resting (planExtensionHunt), and for a film the ones
+    // that carry it are often among the resting ones - his Odyssey run
+    // planned 3 providers and 6 extensions against 73 resting, and the
+    // deep pass found Pencurimovie and Filmo only after he pressed
+    // Retry by hand. One deep pass now runs here by itself; the fail
+    // shell below plays its first candidate if one lands while it is
+    // still on screen, so the wait costs nothing when the title really
+    // has no source.
+    const rescue = ORCH?.deepRescueNeeded
+      ? ORCH.deepRescueNeeded({ invoke: !!invoke, deep: !!opts.deep,
+          background: !!opts.background, candidates: candidates.length,
+          pending: huntPending() })
+      : false;
+    if (rescue) {
+      const line = `deep-rescue start work=${item?.id}`
+        + ` ep=${episode ? `S${episode.season}E${episode.episode}` : "-"}`;
+      phaseLog(line);
+      try { logEvent(line); } catch { /* diagnostics never throw */ }
+      collectCandidates(item, episode, { playToken: token, deep: true })
+        .catch(() => []);
+    }
     // v1.8.159: the shell is not final while this work's hunt is still
     // running. A candidate that lands while it is on screen plays.
     lateCandidateResume({ item, episode, gen, token, timing, session,
-      mode: playerMode || mode });
+      mode: playerMode || mode, expectRun: rescue });
     return ended;
   }
   // The user may have switched mode during the hunt; that wins.
@@ -15489,14 +15515,23 @@ function playCandidate(idx, extra = {}) {
 // played them. Two waits close that gap: the retry keeps listening
 // until its own hunt settles, and a fail shell that is still on screen
 // plays the first candidate that lands for its work.
-async function awaitLateCandidates(item, episode, known, maxMs) {
+async function awaitLateCandidates(item, episode, known, maxMs, opts = {}) {
   const key = workKey(item, episode);
   const deadline = Date.now() + Math.max(0, maxMs || 0);
   const seen = new Set(known || []);
   let fresh = [];
+  // v1.8.183: a rescue deep pass is started by the caller just before
+  // this runs, and its run object only exists once the hunt has reached
+  // its own bookkeeping - so when a run is expected, wait for it rather
+  // than reading "no run yet" as "nothing is coming".
+  const readyBy = opts.expectRun ? Date.now() + 3000 : 0;
   while (Date.now() < deadline) {
     const run = activeCandidateRuns.get(key) || inflightCandidates.get(key)?.run;
-    if (!run || run.abandoned || !run.waitForCandidates) break;
+    if (!run || run.abandoned || !run.waitForCandidates) {
+      if (Date.now() >= readyBy) break;
+      await new Promise((r) => setTimeout(r, 100));
+      continue;
+    }
     const left = Math.max(1500, Math.min(8000, deadline - Date.now()));
     fresh = await run.waitForCandidates(seen, left);
     fresh = visibleCandidates(fresh || []);
@@ -15513,7 +15548,7 @@ function lateCandidateResume(args) {
   void (async () => {
     const known = new Set((playCtx?.candidates || []).map((c) => c.url));
     const late = await awaitLateCandidates(item, episode, known,
-      args.maxWaitMs || 24000);
+      args.maxWaitMs || 24000, { expectRun: !!args.expectRun });
     if (!late.length || !mine()) return;
     // Only while this work's failure screen is the one on screen: he
     // may have closed the player or opened another title.
@@ -17486,11 +17521,19 @@ function renderVideoPlayer(item, url, opts = {}) {
         // Logging the seed, the level actually chosen and its bitrate,
         // the fragment's own load time and the implied throughput
         // separates the three on his next play instead of guessing.
+        // v1.8.183: ms and bytes are read again below, after this block
+        // (the bandwidth sample), so they are declared here rather than
+        // inside it. Declared inside, the first read threw "ms is not
+        // defined" - the ReferenceError hls.js reported as
+        // internalException on the first fragment of a play (his 22:23
+        // log, 22 Dec). The block keeps its own log line unchanged.
+        let ms = NaN;
+        let bytes = 0;
         {
           const lvl = hls?.levels?.[hls.currentLevel] || null;
-          const ms = Number(d?.frag?.stats?.loading?.end)
+          ms = Number(d?.frag?.stats?.loading?.end)
             - Number(d?.frag?.stats?.loading?.start);
-          const bytes = opts.timing.firstFragBytes;
+          bytes = opts.timing.firstFragBytes;
           const impliedKbps = ms > 0 ? Math.round((bytes * 8) / ms) : 0;
           // v1.8.80: `configured` is what hls.js was actually built with,
           // read back from the engine, so this line cannot disagree with
@@ -20492,7 +20535,7 @@ function showWelcome() {
   modal(`<div class="welcome">
     <div class="welcome-gem wst" style="--d:0ms">
       <img class="brand-gem" src="logo-${accentKey()}.png" alt="">
-      <span class="wordmark">MIVO</span>
+      <img class="wordmark" src="logo-wordmark.svg" alt="Mivo" width="96" height="34">
     </div>
     <h2 class="wst" style="--d:90ms">${esc(t("welcomeTitle"))} <span dir="auto">${["ar","eg"].includes(settings.lang) ? "Welcome to Mivo" : "أهلًا بيك في Mivo"}</span></h2>
     <p class="wst" style="--d:170ms">${esc(t("welcomeBody"))}</p>
