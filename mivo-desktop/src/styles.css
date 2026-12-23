@@ -2861,3 +2861,18 @@ body{line-height:var(--lh-body)}
 .btn.p:hover,
 .spot-hero .acts .btn.p:hover,
 .dinfo .acts .btn.p:hover{background:var(--red2);color:#fff}
+
+/* Design system v1, brand — the wordmark is artwork, not text.
+   The approved mark is Bricolage ExtraBold outlined, lowercase, -3% tracking,
+   with the Vivid Red i. The app drew it as letter-spaced uppercase text
+   ("M I V O"), which is a different mark. The file replaces it in place:
+   same class, same collapse/narrow hiding, no second wordmark beside it. */
+img.wordmark{width:96px;height:auto;display:block;object-fit:contain;
+  letter-spacing:normal;font-size:0;line-height:0}
+.welcome-gem img.wordmark{width:120px}
+.collapsed img.wordmark{display:none}
+@media(max-width:1100px){img.wordmark{display:none}}
+/* A lockup is artwork, not a sentence: gem then wordmark in both directions.
+   Without this the RTL flex row put the gem on the outside ("mivo gem"),
+   which is a different lockup from the approved one. */
+[dir=rtl] .brand,[dir=rtl] .welcome-gem{direction:ltr}
