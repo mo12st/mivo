@@ -58,6 +58,7 @@ local F_DISPLAY = "Mivo Display"
 local F_TEXT = "Mivo Text"
 local F_TEXT_BOLD = "Mivo Text Bold"
 local F_TEXT_BLACK = "Mivo Text Black"
+local F_ARABIC = "Mivo Arabic"
 
 local state = {
     w = 0, -- window size
@@ -114,6 +115,10 @@ local state = {
     blits = {},
     stat = {},
     upnext = nil,
+    buffering = false,
+    episodes = {},
+    hover_ep = nil,
+    buffer_phase = 0,
     sleep_at = nil,
     sleep_eof = false,
 }
@@ -148,6 +153,15 @@ local function ltr(text)
         return "\226\128\142" .. text .. "\226\128\142"
     end
     return text
+end
+
+-- A short Latin run inside an Arabic line reorders unless it is isolated:
+-- "S1 E2 - 48 min" comes back as "48 - E2 S1" without it. LRI ... PDI.
+local function isolate(text)
+    if type(text) ~= "string" or text == "" then
+        return text
+    end
+    return "\226\129\166" .. text .. "\226\129\169"
 end
 
 local function fmt_time(t, with_hours)
@@ -318,9 +332,12 @@ local TIERS = {
         left = { play = 46, back = 102, fwd = 150, vol = 198, vol_rail = 244 },
         -- Absolute tier A x at 1600 minus the frame width: 1313, 1361,
         -- 1409, 1462, 1510.
-        right = { sub = -287, audio = -239, chip = -191, next = -138, fs = -90 },
-        -- Left end of the right cluster, immediately left of Subtitles.
-        more = { x = 1265, size = 44, dot = 4.2, dot_gap = 4.8 },
+        -- The episode pair takes a slot of its own: prev sits one step (48)
+        -- left of next, and everything left of it moves with it. The More
+        -- button rides the cluster instead of a fixed x, so it cannot be
+        -- overrun when the cluster grows.
+        right = { sub = -330, audio = -282, chip = -234, prev = -186, next = -138, fs = -90 },
+        more = { x = -378, size = 44, dot = 4.2, dot_gap = 4.8 },
     },
     B = {
         side = 36, ctrl = 48, icon = 40, gap = 4, bottom = 22, rail_row = 18,
@@ -331,8 +348,8 @@ local TIERS = {
         time_h = 16, title_x = 54, back_title_gap = 16, has_chip = true,
         has_next = true, chap_h = 9,
         left = { play = 36, back = 88, fwd = 132, vol = 176, vol_rail = 218 },
-        right = { sub = -254, audio = -210, chip = -166, next = -120, fs = -76 },
-        more = { x = -302, size = 40, dot = 3.8, dot_gap = 4.4 },
+        right = { sub = -294, audio = -250, chip = -206, prev = -162, next = -120, fs = -76 },
+        more = { x = -342, size = 40, dot = 3.8, dot_gap = 4.4 },
     },
     C = {
         side = 28, ctrl = 40, icon = 34, gap = 3, bottom = 18, rail_row = 16,
@@ -423,7 +440,12 @@ local function metrics()
     end
     M.fs_box = right_box(T.right.fs, M.icon, M.icon, y_icon)
     if M.has_next then
-        M.next_box = right_box(T.right.next, M.icon, M.icon, y_icon)
+        -- Reading order decides which is which: in English the previous
+        -- episode sits left of the next one, in Arabic it sits right.
+        local a, b = T.right.prev, T.right.next
+        if state.rtl then a, b = b, a end
+        M.prev_box = right_box(a, M.icon, M.icon, y_icon)
+        M.next_box = right_box(b, M.icon, M.icon, y_icon)
     end
     if M.has_chip then
         M.chip_box = right_box(T.right.chip, M.chip_w, M.icon, M.ctrl_row_bottom)
@@ -476,10 +498,31 @@ for i = 1, #ADV_CHARS do
     ADV[ADV_CHARS:sub(i, i)] = tonumber(ADV_PACKED:sub((i - 1) * 3 + 1, i * 3), 16) or 600
 end
 
+-- Width by character, not by byte: an Arabic label is multi-byte, and
+-- counting bytes made a 12 px Arabic pill three times too wide.
+local function utf8_chars(text)
+    local chars = {}
+    local i = 1
+    while i <= #text do
+        local b = text:byte(i) or 0
+        local len = 1
+        if b >= 0xF0 then
+            len = 4
+        elseif b >= 0xE0 then
+            len = 3
+        elseif b >= 0xC0 then
+            len = 2
+        end
+        chars[#chars + 1] = text:sub(i, i + len - 1)
+        i = i + len
+    end
+    return chars
+end
+
 local function text_width(text, size)
     local total = 0
-    for i = 1, #text do
-        total = total + (ADV[text:sub(i, i)] or 600)
+    for _, ch in ipairs(utf8_chars(text)) do
+        total = total + (ADV[ch] or ((#ch > 1) and 560 or 600))
     end
     return total / 1000 * size
 end
@@ -624,6 +667,9 @@ local PANEL = {
 -- Measured fill .96 (alpha 0x0A): a single layer, and it is what stops a
 -- bright frame reading through the small labels.
 local PANEL_BG = "&H0A141414"
+-- The app's filled primary is red2 #B92D40 (the foundation's own value);
+-- #F04452 is a signal, for a live badge or an active marker, not a button.
+local RED2 = "&H00402DB9"
 -- Text inside a panel is not the bar's text. The bar's tokens were tuned
 -- against the scrimmed band; on a floating panel their ceiling is their own
 -- alpha, so they are raised here only: section .50, meta .56, value .60.
@@ -641,7 +687,7 @@ local ICON = "&H73EEEEF2"
 local PANEL_W = {
     subs = 308, audio = 308, quality = 308, more = 356,
     speed = 308, chapters = 380, chapters_all = 380, loop = 308, sleep = 308, stats = 420,
-    upnext = 340, all = 308,
+    upnext = 340, preview = 340, all = 308,
 }
 
 local LANGS = {
@@ -683,6 +729,23 @@ end
 local function ring_path(cx, cy, r, th)
     local outer = circle_path(cx, cy, r)
     return outer .. " " .. circle_path(cx, cy, math.max(1, r - th))
+end
+
+-- An arc with thickness: an annular sector, outer edge one way round and the
+-- inner edge back. ASS has no stroked path, only filled polygons, so a
+-- spinner has to be built as a shape.
+local function arc_path(cx, cy, r_out, r_in, a0, a1)
+    local steps = 24
+    local pts = {}
+    for i = 0, steps do
+        local a = a0 + (a1 - a0) * i / steps
+        pts[#pts + 1] = { cx + r_out * math.sin(a), cy - r_out * math.cos(a) }
+    end
+    for i = steps, 0, -1 do
+        local a = a0 + (a1 - a0) * i / steps
+        pts[#pts + 1] = { cx + r_in * math.sin(a), cy - r_in * math.cos(a) }
+    end
+    return poly_path(pts)
 end
 
 local function channel_label(tr)
@@ -1048,6 +1111,25 @@ local function list_items(rows)
     return items
 end
 
+-- One path for changing episode: the two buttons, the N / Shift N keys and
+-- the up-next card all come through here, so they cannot drift apart. The
+-- playlist is the source of truth; the script message is a notification so
+-- the app can update its own state.
+local function go_episode(dir)
+    if dir == "prev" then
+        if (state.playlist_pos or 0) <= 0 then
+            return
+        end
+        mp.commandv("playlist-prev")
+    else
+        if state.playlist_count <= state.playlist_pos + 1 then
+            return
+        end
+        mp.commandv("playlist-next")
+    end
+    mp.commandv("script-message", "mivo-" .. dir)
+end
+
 -- The up-next card. The app owns the next episode, so it sends the copy and
 -- (when it has one) a thumbnail path; the bar owns the countdown and the
 -- progress line.
@@ -1056,13 +1138,33 @@ local function upnext_items()
     local items = {}
     items[#items + 1] = { kind = "thumb", h = 191, path = u.thumb }
     items[#items + 1] = { kind = "cardbody", h = 120,
-        eyebrow = u.eyebrow, title = u.title, meta = u.meta,
+        eyebrow = u.eyebrow, title = u.title,
+        meta = state.rtl and isolate(u.meta) or u.meta,
         button = u.button or "Play next", countdown = u.countdown,
         progress = u.progress, act = function()
-            mp.commandv("script-message", "mivo-next")
+            go_episode("next")
             state.panel = nil
         end }
     return items, "UP NEXT"
+end
+
+-- The hover preview is the up-next card, with the episode under the mouse
+-- and no button: the card next to it must not disagree with it, so there is
+-- one card, not two.
+local function preview_items()
+    local dir = state.hover_ep or "next"
+    local e = (state.episodes or {})[dir] or {}
+    local items = {}
+    items[#items + 1] = { kind = "thumb", h = 191, path = e.thumb }
+    -- Three lines and no button: the body is exactly as tall as its copy, so
+    -- the card does not hang an empty band under the title.
+    items[#items + 1] = { kind = "cardbody", h = 78,
+        eyebrow = e.eyebrow or (state.rtl
+            and (dir == "prev" and "\216\167\217\132\216\173\217\132\217\130\216\169\32\216\167\217\132\216\179\216\167\216\168\217\130\216\169" or "\216\167\217\132\216\173\217\132\217\130\216\169\32\216\167\217\132\216\170\216\167\217\132\217\138\216\169")
+            or (dir == "prev" and "PREVIOUS EPISODE" or "NEXT EPISODE")),
+        title = e.title,
+        meta = state.rtl and isolate(e.meta) or e.meta }
+    return items, dir == "prev" and "PREVIOUS" or "NEXT"
 end
 
 local function panel_items(M)
@@ -1078,6 +1180,7 @@ local function panel_items(M)
     if p == "sleep" then return sleep_rows(), "SLEEP" end
     if p == "stats" then return stat_rows(), "STATS" end
     if p == "upnext" then return upnext_items() end
+    if p == "preview" then return preview_items() end
     if p == "all" then return list_items(all_rows()), all_header() end
     return {}, ""
 end
@@ -1211,20 +1314,25 @@ local function draw_panel(M)
         out[#out + 1] = label(title_x, title_y, 10 * s, F_TEXT_BLACK, 800, PANEL_LABEL, OPAQUE,
             string.format("%.2f", 1.8 * s), P.header)
     end
+    -- A preview is not dismissable: there is nothing to close, and a close
+    -- button would be a control that only hides a card the mouse is holding
+    -- open anyway.
     local close_x = state.rtl and (P.x + PANEL.close_inset * s)
         or (P.x + P.w - PANEL.close_inset * s - PANEL.close * s)
     local close = { x = close_x, y = head_y + (header_h - PANEL.close * s) / 2,
         w = PANEL.close * s, h = PANEL.close * s }
-    if state.hover_panel == "close" then
-        out[#out + 1] = fill(PANEL_HOVER, OPAQUE, rr_path(close.x, close.y, close.w, close.h, 8 * s))
+    if state.panel ~= "preview" then
+        if state.hover_panel == "close" then
+            out[#out + 1] = fill(PANEL_HOVER, OPAQUE, rr_path(close.x, close.y, close.w, close.h, 8 * s))
+        end
+        local xname = state.hover_panel == "close" and "x_ivory" or "x_dim"
+        if not blit(xname, close.x + close.w / 2 - 7 * s, close.y + close.h / 2 - 7 * s, 14 * s, 14 * s) then
+            out[#out + 1] = fill(state.hover_panel == "close" and IVORY or PANEL_LABEL, OPAQUE,
+                cross_path(close.x + close.w / 2, close.y + close.h / 2, 14 * s, math.max(1, 1.4 * s)))
+        end
+        hits[#hits + 1] = { x = close.x, y = close.y, w = close.w, h = close.h, key = "close",
+            act = function() state.panel = nil end }
     end
-    local xname = state.hover_panel == "close" and "x_ivory" or "x_dim"
-    if not blit(xname, close.x + close.w / 2 - 7 * s, close.y + close.h / 2 - 7 * s, 14 * s, 14 * s) then
-        out[#out + 1] = fill(state.hover_panel == "close" and IVORY or PANEL_LABEL, OPAQUE,
-            cross_path(close.x + close.w / 2, close.y + close.h / 2, 14 * s, math.max(1, 1.4 * s)))
-    end
-    hits[#hits + 1] = { x = close.x, y = close.y, w = close.w, h = close.h, key = "close",
-        act = function() state.panel = nil end }
     if state.panel == "chapters_all" then
         local dir = state.rtl and 1 or -1
         local bx = state.rtl and (P.x + P.w - 18 * s) or (P.x + 18 * s)
@@ -1369,39 +1477,66 @@ local function draw_panel(M)
             local bx = P.body_x
             local bw = P.body_w
             local cy = y + 11 * s
+            -- The card's text follows the reading direction, like every panel.
+            local function line_left(text_x, ty, size, font, weight, color, track, text)
+                if state.rtl then
+                    return label_right(text_x + bw, ty, size, font, weight, color, OPAQUE, track, text)
+                end
+                return label(text_x, ty, size, font, weight, color, OPAQUE, track, text)
+            end
             if it.eyebrow and #it.eyebrow > 0 then
-                out[#out + 1] = label(bx, cy, 9 * s, F_TEXT_BLACK, 800, RED, OPAQUE,
+                out[#out + 1] = line_left(bx, cy, 9 * s, F_TEXT_BLACK, 800, RED,
                     string.format("%.2f", 1.62 * s), it.eyebrow)
                 cy = cy + 9 * s + 7 * s
             end
             if it.title and #it.title > 0 then
-                out[#out + 1] = label(bx, cy, 13.5 * s, F_TEXT_BOLD, 700, IVORY, OPAQUE,
+                out[#out + 1] = line_left(bx, cy, 13.5 * s, F_TEXT_BOLD, 700, IVORY,
                     string.format("%.2f", -0.135 * s), it.title)
                 cy = cy + 13.5 * s + 6 * s
             end
             if it.meta and #it.meta > 0 then
-                out[#out + 1] = label(bx, cy, 10 * s, F_TEXT, 600, PANEL_DIM, OPAQUE, "0", it.meta)
+                out[#out + 1] = line_left(bx, cy, 10 * s, F_TEXT, 600, PANEL_DIM, "0", it.meta)
                 cy = cy + 10 * s + 10 * s
             end
             local bh = 30 * s
-            local btn_w = text_width(it.button, 11.5 * s) + 24 * s + 11 * s + 6 * s
-            out[#out + 1] = fill(RED, OPAQUE, rr_path(bx, cy, btn_w, bh, 8 * s))
-            out[#out + 1] = fill(WHITE, OPAQUE, poly_path({
-                { bx + 12 * s, cy + 8 * s }, { bx + 21 * s, cy + bh / 2 }, { bx + 12 * s, cy + bh - 8 * s } }))
-            out[#out + 1] = label(bx + 12 * s + 11 * s + 6 * s, cy + (bh - 11.5 * s * 1.3) / 2,
-                11.5 * s, F_TEXT_BOLD, 700, WHITE, OPAQUE, "0", it.button)
+            local btn_w = it.button and (text_width(it.button, 11.5 * s) + 24 * s + 11 * s + 6 * s) or 0
+            -- The primary action is a filled button, and the app's filled
+            -- primary is red2 (#B92D40), not the signal red.
+            local btn_x = state.rtl and (bx + bw - btn_w) or bx
+            if it.button then
+            out[#out + 1] = fill(RED2, OPAQUE, rr_path(btn_x, cy, btn_w, bh, 8 * s))
+            if state.rtl then
+                out[#out + 1] = fill(WHITE, OPAQUE, poly_path({
+                    { btn_x + btn_w - 12 * s, cy + 8 * s }, { btn_x + btn_w - 21 * s, cy + bh / 2 },
+                    { btn_x + btn_w - 12 * s, cy + bh - 8 * s } }))
+                out[#out + 1] = label_right(btn_x + btn_w - 12 * s - 11 * s - 6 * s,
+                    cy + (bh - 11.5 * s * 1.3) / 2, 11.5 * s, F_TEXT_BOLD, 700, WHITE, OPAQUE, "0", it.button)
+            else
+                out[#out + 1] = fill(WHITE, OPAQUE, poly_path({
+                    { btn_x + 12 * s, cy + 8 * s }, { btn_x + 21 * s, cy + bh / 2 }, { btn_x + 12 * s, cy + bh - 8 * s } }))
+                out[#out + 1] = label(btn_x + 12 * s + 11 * s + 6 * s, cy + (bh - 11.5 * s * 1.3) / 2,
+                    11.5 * s, F_TEXT_BOLD, 700, WHITE, OPAQUE, "0", it.button)
+            end
             -- The countdown never moves the button: the button is sized by its
             -- own label, and a countdown that will not fit beside it is dropped
             -- rather than allowed to push it. "12s" and "9s" must land the same
             -- button.
             if it.countdown and #it.countdown > 0 then
                 local cd_w = text_width(it.countdown, 10 * s)
-                if bx + btn_w + 8 * s + cd_w <= bx + bw then
-                    out[#out + 1] = label_right(bx + bw, cy + (bh - 10 * s * 1.3) / 2,
-                        10 * s, F_TEXT_BOLD, 700, PANEL_DIM, OPAQUE, "0", it.countdown)
+                if btn_w + 8 * s + cd_w <= bw then
+                    if state.rtl then
+                        out[#out + 1] = label(bx, cy + (bh - 10 * s * 1.3) / 2,
+                            10 * s, F_TEXT_BOLD, 700, PANEL_DIM, OPAQUE, "0", it.countdown)
+                    else
+                        out[#out + 1] = label_right(bx + bw, cy + (bh - 10 * s * 1.3) / 2,
+                            10 * s, F_TEXT_BOLD, 700, PANEL_DIM, OPAQUE, "0", it.countdown)
+                    end
                 end
             end
-            hits[#hits + 1] = { x = bx, y = cy, w = btn_w, h = bh, key = "upnext" .. n, act = it.act }
+            end
+            if it.act then
+                hits[#hits + 1] = { x = btn_x, y = cy, w = btn_w, h = bh, key = "upnext" .. n, act = it.act }
+            end
             local pg = tonumber(it.progress) or 0
             local py = P.y + P.h - 2 * s
             out[#out + 1] = fill("&HB0000000", OPAQUE, rect_path(P.x, py, P.w, 2 * s))
@@ -1606,6 +1741,19 @@ local function draw_next_glyph(M, box, color, alpha)
     return table.concat(out, "\n")
 end
 
+local function draw_prev_glyph(M, box, color, alpha)
+    local cx, cy = box.x + box.w / 2, Y(M, box.y + box.h / 2)
+    local s = M.icon_glyph * 0.5
+    local out = {}
+    out[#out + 1] = fill(color, alpha, poly_path({
+        { cx + s * 0.75, cy - s },
+        { cx - s * 0.05, cy },
+        { cx + s * 0.75, cy + s },
+    }))
+    out[#out + 1] = fill(color, alpha, rect_path(cx - s * 0.25 - math.max(2 * M.s, 2), cy - s, math.max(2 * M.s, 2), s * 2))
+    return table.concat(out, "\n")
+end
+
 local function draw_fullscreen_glyph(M, box, color, alpha)
     local cx, cy = box.x + box.w / 2, Y(M, box.y + box.h / 2)
     local f = M.icon_glyph * 0.5
@@ -1779,9 +1927,20 @@ local function draw_bar()
     out[#out + 1] = label_mid(chip.x + chip.w / 2, Y(M, chip.y + chip.h / 2), M.chip_size,
         F_TEXT_BOLD, 700, WHITE, hovered("speed") and OPAQUE or 0x22, "0", speed_text)
 
-    if state.playlist_count > state.playlist_pos + 1 then
-        if hovered("next") then out[#out + 1] = hover_disc(M.next_box) end
-        out[#out + 1] = draw_next_glyph(M, M.next_box, WHITE, hovered("next") and OPAQUE or 0x33)
+    -- The episode pair. A button with nothing behind it is not drawn as
+    -- live: at the first episode prev dims, at the last next dims, and
+    -- neither can be clicked in that state.
+    if M.prev_box then
+        local can_prev = (state.playlist_pos or 0) > 0
+        if can_prev and hovered("prev") then out[#out + 1] = hover_disc(M.prev_box) end
+        out[#out + 1] = draw_prev_glyph(M, M.prev_box, WHITE,
+            (can_prev and (hovered("prev") and OPAQUE or 0x33)) or 0x55)
+    end
+    if M.next_box then
+        local can_next = state.playlist_count > state.playlist_pos + 1
+        if can_next and hovered("next") then out[#out + 1] = hover_disc(M.next_box) end
+        out[#out + 1] = draw_next_glyph(M, M.next_box, WHITE,
+            (can_next and (hovered("next") and OPAQUE or 0x33)) or 0x55)
     end
 
     if hovered("fs") then out[#out + 1] = hover_disc(M.fs_box) end
@@ -1820,19 +1979,106 @@ local function draw_bar()
         if state.blits and next(state.blits) then
             clear_blits()
         end
+        -- Hovering an episode button opens the same card the up-next panel
+        -- draws, carrying that episode: one card, so the two cannot disagree.
+        if state.hover_ep then
+            state.panel = "preview"
+            for _, line in ipairs(draw_panel(M)) do
+                out[#out + 1] = line
+            end
+            state.panel = nil
+            state.panel_hits = nil
+            state.panel_box = nil
+        end
     end
 
     return table.concat(out, "\n")
+end
+
+-- ------------------------------------------------------------- buffering
+-- States spec section 4: a pill 140 x 44 centred horizontally with its top at
+-- 44% of the frame height, because a bare ring disappears into a bright shot.
+-- The sheet's worked value is 374 on an 850-tall frame (374 / 850 = 0.44), so
+-- the rule is the percentage, not the pixel: at our 900-tall tier A frame the
+-- top lands at 396.
+local BUFFER = {
+    w = 140, h = 44, radius = 22, top = 0.44,
+    ring = 20, stroke = 2.5, gap = 11, pad_x = 16,
+    sweep = 96, lead = 24,
+}
+local BUFFER_BG = "&H610C0C0E"     -- rgba(12,12,14,.62)
+local BUFFER_BD = "&HE6FFFFFF"     -- rgba(255,255,255,.1)
+local BUFFER_TRACK = "&HC7FFFFFF"  -- rgba(255,255,255,.22)
+local BUFFER_TEXT = "&H38EEEEF2"   -- rgba(242,238,238,.78)
+
+local function draw_buffering(M)
+    local s = M.s
+    local out = {}
+    local rtl = state.rtl
+    local text = rtl and "\216\172\216\167\216\177\217\141\32\216\167\217\132\216\170\216\173\217\133\217\138\217\132"
+        or "BUFFERING"
+    local size = rtl and 12 * s or 10.5 * s
+    local track = rtl and 0 or 0.18 * size
+    -- The sheet's 140 is a floor, not a cage: "BUFFERING" at 10.5 px Black with
+    -- .18 em tracking measures 108 px, so 16 + 20 + 11 + 108 + 16 = 171. A pill
+    -- that clips its own label is worse than a wider pill, so the width follows
+    -- the label and stays 140 when the label fits.
+    local text_w = text_width(text, size) + track * #text
+    local w = math.max(BUFFER.w * s, BUFFER.pad_x * 2 * s + BUFFER.ring * s + BUFFER.gap * s + text_w)
+    local h = BUFFER.h * s
+    local x = M.left + math.floor((M.fw - w) / 2)
+    local y = state.oy + math.floor(M.fh * BUFFER.top)
+    -- Shadow 0 16 40 rgba(0,0,0,.5): the house rule, a short stack of
+    -- low-alpha rounded rects, never a pre-rendered image.
+    local sh = { { 2, 0xE8 }, { 5, 0xEF }, { 8, 0xF4 }, { 11, 0xF8 } }
+    for _, l in ipairs(sh) do
+        local grow = l[1] * s
+        out[#out + 1] = fill(BLACK, l[2],
+            rr_path(x - grow, y + grow, w + grow * 2, h + grow * 2, BUFFER.radius * s + grow))
+    end
+    out[#out + 1] = fill(BUFFER_BG, OPAQUE, rr_path(x, y, w, h, BUFFER.radius * s))
+    out[#out + 1] = stroke(BUFFER_BD, OPAQUE, math.max(1, round(s)), rr_path(x, y, w, h, BUFFER.radius * s))
+
+    local cy = y + h / 2
+    local rr = BUFFER.ring * s / 2
+    local th = BUFFER.stroke * s
+    local ring_cx = rtl and (x + w - BUFFER.pad_x * s - rr) or (x + BUFFER.pad_x * s + rr)
+    out[#out + 1] = fill(BUFFER_TRACK, OPAQUE, arc_path(ring_cx, cy, rr, rr - th, 0, math.pi * 2))
+    -- The arc spins; a still frame has its leading edge at 24 degrees, which
+    -- is the pose the sheet draws.
+    local lead = math.rad(BUFFER.lead + (state.buffer_phase or 0) * 360)
+    local tail = lead - math.rad(BUFFER.sweep)
+    out[#out + 1] = fill(RED, OPAQUE, arc_path(ring_cx, cy, rr, rr - th, tail, lead))
+
+    local font = rtl and F_ARABIC or F_TEXT_BLACK
+    -- fsp is in pixels: .18 em at this size, not .18 px.
+    local tracking = rtl and "0" or string.format("%.2f", 0.18 * size)
+    local tx
+    if rtl then
+        tx = x + w - BUFFER.pad_x * s - BUFFER.ring * s - BUFFER.gap * s
+        out[#out + 1] = label_right(tx, cy - size * 1.3 / 2, size, font, 800, BUFFER_TEXT, OPAQUE, tracking, text)
+    else
+        tx = x + BUFFER.pad_x * s + BUFFER.ring * s + BUFFER.gap * s
+        out[#out + 1] = label(tx, cy - size * 1.3 / 2, size, font, 800, BUFFER_TEXT, OPAQUE, tracking, text)
+    end
+    return out
 end
 
 local function render()
     if state.fw <= 0 or state.fh <= 0 then
         return
     end
-    local data = ""
+    local parts = {}
     if state.visible then
-        data = draw_bar()
+        parts[#parts + 1] = draw_bar()
     end
+    -- The pill is not part of the bar: it shows whether or not the bar is up.
+    if state.buffering then
+        for _, line in ipairs(draw_buffering(metrics())) do
+            parts[#parts + 1] = line
+        end
+    end
+    local data = table.concat(parts, "\n")
     if osd.data == data and osd.res_x == state.w and osd.res_y == state.h then
         return
     end
@@ -1876,6 +2122,9 @@ local proof_qualities = os.getenv("MIVO_BAR_PROOF_QUALITIES")
 -- The app owns the next episode; the proof feeds the card so it can be judged
 -- before the app is wired to send one.
 local proof_upnext = os.getenv("MIVO_BAR_PROOF_UPNEXT")
+local proof_buffering = os.getenv("MIVO_BAR_PROOF_BUFFERING")
+local proof_episodes = os.getenv("MIVO_BAR_PROOF_EPISODES")
+local proof_hover = os.getenv("MIVO_BAR_PROOF_HOVER")
 
 if proof_shot then
     local f = io.open(proof_shot .. ".loaded", "w")
@@ -2158,6 +2407,44 @@ local function request_render()
     end
 end
 
+-- The pill shows while mpv is filling its cache. The bar can read that
+-- itself (`paused-for-cache`), so this one needs no app work; the app can also
+-- drive it with `script-message-to mivo_bar buffering 1`.
+local BUFFER_SPIN = 0.09
+local buffer_timer = nil
+local function buffer_spin()
+    buffer_timer = nil
+    if not state.buffering then
+        return
+    end
+    state.buffer_phase = ((state.buffer_phase or 0) + 0.06) % 1
+    render()
+    buffer_timer = mp.add_timeout(BUFFER_SPIN, buffer_spin)
+end
+local function set_buffering(on)
+    on = on and true or false
+    if state.buffering == on then
+        return
+    end
+    state.buffering = on
+    if on then
+        if not buffer_timer then
+            buffer_timer = mp.add_timeout(BUFFER_SPIN, buffer_spin)
+        end
+    elseif buffer_timer then
+        buffer_timer:kill()
+        buffer_timer = nil
+    end
+    render()
+end
+mp.observe_property("paused-for-cache", "bool", function(_, v)
+    set_buffering(v)
+end)
+mp.register_script_message("buffering", function(v)
+    local t = tostring(v):lower()
+    set_buffering(t == "1" or t == "true" or t == "on")
+end)
+
 mp.observe_property("osd-dimensions", "native", function(_, v)
     if not v then
         return
@@ -2390,6 +2677,18 @@ mp.register_script_message("upnext", function(json)
     request_render()
 end)
 
+-- The app owns what the episodes are called and what they look like. It
+-- sends both neighbours so a hover can answer before the click:
+--   script-message-to mivo_bar episodes {"prev":{"title":"..","meta":".."},"next":{..}}
+mp.register_script_message("episodes", function(json)
+    local v = decode(json)
+    if type(v) ~= "table" then
+        return
+    end
+    state.episodes = { prev = v.prev, next = v.next }
+    request_render()
+end)
+
 -- The app's UI language decides the panel's side (panels spec, section 8).
 mp.register_script_message("lang", function(code)
     state.rtl = (tostring(code):lower():sub(1, 2) == "ar")
@@ -2419,7 +2718,8 @@ local function hit_test(px, py)
     if inside(M.sub_box) then return "sub", M end
     if inside(M.audio_box) then return "audio", M end
     if inside(M.chip_box) then return "speed", M end
-    if state.playlist_count > state.playlist_pos + 1 and inside(M.next_box) then return "next", M end
+    if M.prev_box and (state.playlist_pos or 0) > 0 and inside(M.prev_box) then return "prev", M end
+    if M.next_box and state.playlist_count > state.playlist_pos + 1 and inside(M.next_box) then return "next", M end
     if inside(M.fs_box) then return "fs", M end
     if inside(M.more_box) then return "more", M end
     if py >= Y(M, M.band) then return "bar", M end
@@ -2464,11 +2764,16 @@ local function mouse_pos()
 end
 
 mp.set_key_bindings({
+    -- The shortcut sheet documents N and Shift N for next and previous
+    -- episode; both go through the same function as the buttons.
+    { "n", function() go_episode("next") end },
+    { "N", function() go_episode("prev") end },
     { "mouse_move", function()
         local px, py = mouse_pos()
         local id = hit_test(px, py)
         local was, was_panel = state.hover, state.hover_panel
         state.hover = id
+        state.hover_ep = (id == "prev" or id == "next") and id or nil
         local ph = state.panel and panel_hit_at(px, py) or nil
         state.hover_panel = ph and ph.key or nil
         state.in_bar = id ~= nil or inside_panel(px, py)
@@ -2496,6 +2801,7 @@ mp.set_key_bindings({
     end },
     { "mouse_leave", function()
         state.hover = nil
+        state.hover_ep = nil
         state.in_bar = false
         render()
     end },
@@ -2547,7 +2853,9 @@ mp.set_key_bindings({
         elseif id == "speed" then
             cycle_speed()
         elseif id == "next" then
-            mp.commandv("playlist-next")
+            go_episode("next")
+        elseif id == "prev" then
+            go_episode("prev")
         elseif id == "fs" then
             mp.commandv("cycle", "fullscreen")
         elseif id == "more" then
@@ -2631,6 +2939,12 @@ local function arm_proof()
             state.upnext = v
         end
     end
+    if proof_episodes then
+        local v = decode(proof_episodes)
+        if type(v) == "table" then
+            state.episodes = { prev = v.prev, next = v.next }
+        end
+    end
     if proof_qualities then
         local v = decode(proof_qualities)
         if type(v) == "table" then
@@ -2658,8 +2972,45 @@ local function arm_proof()
             shoot_panels(i + 1)
         end)
     end
+    local function shoot_hover()
+        if not proof_hover then
+            shoot_panels(1)
+            return
+        end
+        -- Hovering a button is what a mouse does; the proof puts the state
+        -- there directly so the composite can be judged.
+        state.hover = proof_hover
+        state.hover_ep = proof_hover
+        show()
+        render()
+        mp.add_timeout(0.6, function()
+            local path = proof_shot:gsub("%.png$", "") .. "-hover-" .. proof_hover .. ".png"
+            local size = shot_to(path)
+            mp.log("info", string.format("mivo bar proof hover=%s bytes=%s",
+                tostring(path), tostring(size)))
+            state.hover = nil
+            state.hover_ep = nil
+            shoot_panels(1)
+        end)
+    end
     mp.add_timeout(proof_delay, function()
-        shoot_panels(1)
+        if proof_buffering then
+            -- The pill is not a panel: it gets its own frame before the panels.
+            state.buffering = true
+            state.buffer_phase = 0
+            show()
+            render()
+            mp.add_timeout(0.6, function()
+                local path = proof_shot:gsub("%.png$", "") .. "-buffering.png"
+                local size = shot_to(path)
+                mp.log("info", string.format("mivo bar proof buffering=%s bytes=%s",
+                    tostring(path), tostring(size)))
+                state.buffering = false
+                shoot_hover()
+            end)
+        else
+            shoot_hover()
+        end
     end)
 end
 

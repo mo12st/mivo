@@ -82,9 +82,11 @@ test("the three tiers carry the spec's numbers, and tier C drops two controls", 
   assert.match(bar, /C = \{[\s\S]*has_chip = false,\s*has_next = false/);
   assert.match(bar, /if M\.has_chip then[\s\S]*M\.chip_box = right_box/);
   assert.match(bar, /if M\.has_next then[\s\S]*M\.next_box = right_box/);
-  // Tier A right cluster: 1313, 1361, 1409, 1462, 1510 at 1600 wide.
-  assert.match(bar, /right = \{ sub = -287, audio = -239, chip = -191, next = -138, fs = -90 \}/);
-  assert.match(bar, /right = \{ sub = -254, audio = -210, chip = -166, next = -120, fs = -76 \}/);
+  // Tier A right cluster: the episode pair takes a slot of its own, so prev
+  // sits one 48 px step left of next and everything left of it moves with it:
+  // 1270, 1318, 1366, 1414, 1462, 1510 at 1600 wide.
+  assert.match(bar, /right = \{ sub = -330, audio = -282, chip = -234, prev = -186, next = -138, fs = -90 \}/);
+  assert.match(bar, /right = \{ sub = -294, audio = -250, chip = -206, prev = -162, next = -120, fs = -76 \}/);
   assert.match(bar, /right = \{ sub = -136, audio = -99, fs = -62 \}/);
   // Tier C left cluster: 3 px inside the cluster, including after the disc.
   assert.match(bar, /left = \{ play = 28, back = 71, fwd = 108, vol = 145, vol_rail = 181 \}/);
@@ -114,7 +116,8 @@ test("every control the bar paints also does something", () => {
   assert.match(bar, /id == "more" then\s*open_panel\("more"\)/);
   assert.match(bar, /if inside\(M\.more_box\) then return "more", M end/);
   assert.match(bar, /id == "speed" then\s*cycle_speed\(\)/);
-  assert.match(bar, /id == "next" then\s*mp\.commandv\("playlist-next"\)/);
+  assert.match(bar, /id == "next" then\s*go_episode\("next"\)/);
+  assert.match(bar, /id == "prev" then\s*go_episode\("prev"\)/);
   assert.match(bar, /id == "fs" then\s*mp\.commandv\("cycle", "fullscreen"\)/);
   assert.match(bar, /id == "volrail" then\s*set_volume_from_mouse\(px, M\)/);
   assert.match(bar, /seek_to_mouse\(px, M\)/);
@@ -199,8 +202,10 @@ test("the panels carry the panels-spec numbers, and every row acts", () => {
 });
 
 test("the More button sits at the left end of the right cluster", () => {
-  assert.match(bar, /more = \{ x = 1265, size = 44, dot = 4\.2, dot_gap = 4\.8 \}/);
-  assert.match(bar, /more = \{ x = -302, size = 40, dot = 3\.8, dot_gap = 4\.4 \}/);
+  // More rides the cluster at tiers A and B now that the episode pair sits
+  // beside it: -378 at tier A, -342 at tier B, both from the frame edge.
+  assert.match(bar, /more = \{ x = -378, size = 44, dot = 4\.2, dot_gap = 4\.8 \}/);
+  assert.match(bar, /more = \{ x = -342, size = 40, dot = 3\.8, dot_gap = 4\.4 \}/);
   assert.match(bar, /more = \{ x = -173, size = 34, dot = 3\.2, dot_gap = 3\.8 \}/);
   assert.match(bar, /if inside\(M\.more_box\) then return "more", M end/);
   assert.match(bar, /id == "more" then\s*open_panel\("more"\)/);
@@ -302,8 +307,8 @@ test("the up-next card draws what the app sends and owns the countdown", () => {
   // and the countdown, with the progress line at the foot.
   assert.match(bar, /kind = "thumb", h = 191/);
   assert.match(bar, /kind = "cardbody", h = 120,/);
-  assert.match(bar, /local btn_w = text_width\(it\.button, 11\.5 \* s\)/);
-  assert.match(bar, /mp\.commandv\("script-message", "mivo-next"\)/);
+  assert.match(bar, /local btn_w = it\.button and \(text_width\(it\.button, 11\.5 \* s\)/);
+  assert.match(bar, /go_episode\("next"\)\n            state\.panel = nil/);
   assert.match(bar, /local py = P\.y \+ P\.h - 2 \* s/);
   assert.match(bar, /local px = state\.rtl and \(P\.x \+ P\.w - pw\) or P\.x/);
   // A still needs raw RGBA from the app, so the plate stands in rather than
@@ -322,13 +327,13 @@ test("the up-next plate is a placeholder ramp, not a black hole", () => {
 
 test("the countdown cannot move the Play next button", () => {
   // The button is sized by its own label only, so 12s and 9s land identically.
-  const line = bar.split("\n").find((l) => l.includes("local btn_w = text_width(it.button"));
+  const line = bar.split("\n").find((l) => l.includes("local btn_w = it.button and"));
   assert.ok(line, "the button width line is missing");
   assert.doesNotMatch(line, /countdown/);
   // A countdown that will not fit beside the button is dropped, never allowed
   // to overlap it.
   assert.match(bar, /local cd_w = text_width\(it\.countdown, 10 \* s\)/);
-  assert.match(bar, /if bx \+ btn_w \+ 8 \* s \+ cd_w <= bx \+ bw then/);
+  assert.match(bar, /if btn_w \+ 8 \* s \+ cd_w <= bw then/);
 });
 
 test("the bar reads app messages with its own decoder, not mp.utils", () => {
@@ -347,4 +352,78 @@ test("the proof fails when the card or the decoder is empty", () => {
   const mjs = fs.readFileSync(path.join(__dirname, "..", "scripts", "native-bar-proof.mjs"), "utf8");
   assert.match(mjs, /report\.json_selftest !== "ok"/);
   assert.match(mjs, /report\.upnext_title/);
+});
+
+test("the buffering pill exists and follows the frame, not the sheet's pixel", () => {
+  // A bare ring disappears into a bright shot, so the pill is not optional.
+  assert.match(bar, /local BUFFER = \{/);
+  assert.match(bar, /top = 0\.44/);
+  // The sheet's 374 is 44% of an 850-tall frame; the rule is the percentage.
+  assert.match(bar, /local y = state\.oy \+ math\.floor\(M\.fh \* BUFFER\.top\)/);
+  assert.match(bar, /BUFFER_BG = "&H610C0C0E"/);
+  assert.match(bar, /BUFFER_TRACK = "&HC7FFFFFF"/);
+  // The ring is a real arc with thickness: ASS has no stroked path.
+  assert.match(bar, /local function arc_path\(cx, cy, r_out, r_in, a0, a1\)/);
+  assert.match(bar, /local lead = math\.rad\(BUFFER\.lead \+ \(state\.buffer_phase or 0\) \* 360\)/);
+});
+
+test("the pill shows while mpv fills its cache, and it spins", () => {
+  assert.match(bar, /mp\.observe_property\("paused-for-cache", "bool"/);
+  assert.match(bar, /mp\.register_script_message\("buffering"/);
+  assert.match(bar, /buffer_timer = mp\.add_timeout\(BUFFER_SPIN, buffer_spin\)/);
+  assert.match(bar, /buffer_timer:kill\(\)/);
+  assert.match(bar, /if state\.buffering then/);
+});
+
+test("the pill's label is measured in characters, not bytes", () => {
+  // An Arabic label is multi-byte; counting bytes made the pill three times
+  // too wide and pushed it off centre.
+  assert.match(bar, /local function utf8_chars\(text\)/);
+  assert.match(bar, /for _, ch in ipairs\(utf8_chars\(text\)\) do/);
+  assert.match(bar, /fsp is in pixels/);
+});
+
+test("the episode buttons, the keys and the card share one path", () => {
+  // Two ways in that do different things is how a shortcut and a button
+  // drift apart, so both land in go_episode.
+  assert.match(bar, /local function go_episode\(dir\)/);
+  assert.match(bar, /mp\.commandv\("playlist-prev"\)/);
+  assert.match(bar, /mp\.commandv\("playlist-next"\)/);
+  assert.match(bar, /\{ "n", function\(\) go_episode\("next"\) end \}/);
+  assert.match(bar, /\{ "N", function\(\) go_episode\("prev"\) end \}/);
+  assert.match(bar, /elseif id == "next" then\n            go_episode\("next"\)\n        elseif id == "prev" then\n            go_episode\("prev"\)/);
+  // The up-next card goes through the same door.
+  assert.match(bar, /go_episode\("next"\)\n            state\.panel = nil/);
+  // Nothing else may call playlist-next behind its back.
+  const calls = bar.split("\n").filter((l) => /commandv\("playlist-next"\)/.test(l));
+  assert.equal(calls.length, 1, `playlist-next is called in ${calls.length} places`);
+});
+
+test("a button with no episode behind it is not a control", () => {
+  assert.match(bar, /local can_prev = \(state\.playlist_pos or 0\) > 0/);
+  assert.match(bar, /local can_next = state\.playlist_count > state\.playlist_pos \+ 1/);
+  assert.match(bar, /if M\.prev_box and \(state\.playlist_pos or 0\) > 0 and inside\(M\.prev_box\) then return "prev", M end/);
+  assert.match(bar, /if M\.next_box and state\.playlist_count > state\.playlist_pos \+ 1 and inside\(M\.next_box\) then return "next", M end/);
+});
+
+test("the hover preview is the up-next card, not a second card", () => {
+  assert.match(bar, /local function preview_items\(\)/);
+  assert.match(bar, /upnext = 340, preview = 340/);
+  assert.match(bar, /if p == "preview" then return preview_items\(\) end/);
+  // No close button on a card the mouse is holding open.
+  assert.match(bar, /if state\.panel ~= "preview" then/);
+});
+
+test("the pair mirrors in Arabic and the copy is isolated", () => {
+  assert.match(bar, /local a, b = T\.right\.prev, T\.right\.next\n        if state\.rtl then a, b = b, a end/);
+  assert.match(bar, /local function isolate\(text\)/);
+  assert.match(bar, /meta = state\.rtl and isolate\(u\.meta\) or u\.meta/);
+  assert.match(bar, /meta = state\.rtl and isolate\(e\.meta\) or e\.meta/);
+  // The card's own lines follow the reading direction.
+  assert.match(bar, /local function line_left\(text_x, ty, size, font, weight, color, track, text\)/);
+});
+
+test("the filled primary action is red2, not the signal red", () => {
+  assert.match(bar, /local RED2 = "&H00402DB9"/);
+  assert.match(bar, /out\[#out \+ 1\] = fill\(RED2, OPAQUE, rr_path\(btn_x, cy, btn_w, bh, 8 \* s\)\)/);
 });

@@ -8,7 +8,7 @@
 //
 // Usage: node scripts/native-bar-proof.mjs <port> <outDir> <mediaUrl>
 
-import { readFileSync, existsSync, mkdirSync } from "node:fs";
+import { readFileSync, existsSync, mkdirSync, statSync } from "node:fs";
 import { resolve } from "node:path";
 
 const port = Number(process.argv[2] || 9222);
@@ -168,6 +168,17 @@ async function main() {
     problems.push("the up-next card drew with no copy: the app message never reached the bar");
   }
   if (!existsSync(shot)) problems.push(`no screenshot at ${shot}`);
+  if (process.env.MIVO_BAR_PROOF_HOVER) {
+    const dir = process.env.MIVO_BAR_PROOF_HOVER;
+    const card = shot.replace(/\.png$/, `-hover-${dir}.png`);
+    if (!existsSync(card)) problems.push(`no hover card shot at ${card}`);
+    else if (statSync(card).size <= 1000) problems.push(`the hover card shot is empty (${statSync(card).size} bytes)`);
+  }
+  if (process.env.MIVO_BAR_PROOF_BUFFERING) {
+    const pill = shot.replace(/\.png$/, "-buffering.png");
+    if (!existsSync(pill)) problems.push(`no buffering pill shot at ${pill}`);
+    else if (statSync(pill).size <= 1000) problems.push(`the buffering pill shot is empty (${statSync(pill).size} bytes)`);
+  }
   if (problems.length) {
     console.error(`[bar-proof] FAIL: ${problems.join("; ")}`);
     process.exit(1);

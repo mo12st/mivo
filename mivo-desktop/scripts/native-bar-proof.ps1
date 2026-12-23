@@ -61,6 +61,11 @@ $env:MIVO_BAR_PROOF_QUALITIES = '{"current":"1080p","items":[{"id":"auto","label
 # The card's copy comes from the app in normal use; the proof feeds the design's
 # own reference card so it can be judged before that wiring lands.
 $env:MIVO_BAR_PROOF_UPNEXT = '{"open":true,"eyebrow":"UP NEXT","title":"The Vanishing of Will Byers","meta":"S1 E2 - 48 min","button":"Play next","countdown":"12s","progress":0.62}'
+# The pill is not a panel: it gets its own frame.
+$env:MIVO_BAR_PROOF_BUFFERING = "1"
+# The episode pair: two neighbours to name, and a hover frame for each side.
+$env:MIVO_BAR_PROOF_EPISODES = '{"prev":{"title":"The Weirdo on Maple Street","meta":"S1 E1 - 47 min"},"next":{"title":"Holly, Jolly","meta":"S1 E3 - 51 min"}}'
+$env:MIVO_BAR_PROOF_HOVER = "next"
 $env:MIVO_MPV_LOG = "1"
 $env:MIVO_TEST_MEDIA_URL = $MediaUrl
 
