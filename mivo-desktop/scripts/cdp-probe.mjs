@@ -430,6 +430,13 @@ async function playGate(send, outDir) {
   await evalJs(`(() => {
     const s = JSON.parse(localStorage.getItem('mivo-settings')||'{}');
     s.onboarded = true;
+    // These gates prove the HTML5 path on purpose: the audio panel, the
+    // first-frame number and the play gate all read hls.js and the <video>
+    // element. The native player is the default now, so it is turned off
+    // here explicitly instead of being reached and falling back - the
+    // native path has its own gates (native-bar-proof, native-default-proof)
+    // where libmpv is beside the exe and the bar's own pixels are read.
+    s.nativeEngine = false;
     s.streamUrl = ${JSON.stringify(mediaUrl)};
     localStorage.setItem('mivo-settings', JSON.stringify(s));
     ${isAudioCase ? `for (const k of Object.keys(localStorage))

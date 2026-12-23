@@ -1,10 +1,19 @@
+// The native player is the default player, not an opt-in behind a flag.
+//
+// This file used to assert the opposite: nativeEngine defaulted off and the
+// DLL had to be placed beside Mivo.exe by hand. That contract is gone on
+// purpose. The installer carries libmpv-2.dll now, the flag turns on once
+// for a profile that never chose, and a failed native start says why before
+// it falls back - so the tests below guard the new contract instead.
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
 const read = (name) => fs.readFileSync(path.join(__dirname, "..", name), "utf8");
 const main = read("src/main.js");
+const i18n = read("src/i18n.js");
 const mpv = read("src-tauri/src/mpv_window.rs");
+const conf = JSON.parse(read("src-tauri/tauri.conf.json"));
 
 const playerSection = main.slice(
   main.indexOf('} else if (sec === "player")'),
@@ -15,8 +24,8 @@ const toggleHandler = main.slice(
   main.indexOf('"theme-apply": () =>'),
 );
 
-test("native engine setting defaults off and uses the existing persistent toggle", () => {
-  assert.match(main, /nativeEngine: false/);
+test("the native engine is on by default and keeps the existing persistent toggle", () => {
+  assert.match(main, /nativeEngine: true/);
   assert.match(main, /nativeControls: true/);
   assert.match(main, /player: \["fullscreenOnPlay", "nativeEngine", "nativeControls"/);
   assert.match(playerSection, /sToggle\("nativeEngine", t\("nativeEngine"\)\)/);
@@ -27,6 +36,84 @@ test("native engine setting defaults off and uses the existing persistent toggle
   assert.match(main, /url, headers, nativeControls: !!settings\.nativeControls/);
   assert.match(main, /if \(settings\.nativeEngine && nativePlayAttempt\(url, opts, attachHtml5\)\)/);
   assert.match(main, /\} else attachHtml5\(\);/);
+});
+
+test("a profile that never chose the flag is turned on once, and an explicit off sticks", () => {
+  // The whole settings object is written to disk, so every stored profile
+  // carries the old default (false). Without this migration a changed
+  // default would reach nobody who already has settings.
+  assert.match(main, /nativeMigrated: false/);
+  assert.match(main, /if \(!settings\.nativeMigrated\) \{ settings\.nativeEngine = true; settings\.nativeMigrated = true; \}/);
+  // The marker is part of the persisted object, so the next launch leaves
+  // whatever the toggle set alone.
+  assert.match(main, /const settingsForDisk = \(\) => \{/);
+});
+
+test("a failed native start says what failed before it falls back", () => {
+  // Silent fallback would leave him watching a different player with no
+  // idea why. Both failure classes and mpv's own first line are named.
+  assert.match(main, /function nativeFailureLine\(reason\)/);
+  assert.match(main, /raw\.includes\("missing-dll"\)/);
+  assert.match(main, /raw\.includes\("load-failed"\)/);
+  assert.match(main, /toast\(nativeFailureLine\(reason\), "alert"\)/);
+  assert.match(i18n, /nativeFailedMissing:/);
+  assert.match(i18n, /nativeFailedLoad:/);
+  assert.match(i18n, /nativeFailedOther:/);
+  // Both languages, because he reads the Arabic one.
+  assert.equal(i18n.match(/nativeFailedMissing:/g).length, 2);
+  assert.equal(i18n.match(/nativeFailedOther:/g).length, 2);
+});
+
+test("the installer carries the DLL where the loader looks for it", () => {
+  // bundle.resources -> the resource directory, which on Windows is the
+  // install directory. The map form pins the name so it cannot land in a
+  // subfolder the loader does not know about.
+  assert.deepEqual(conf.bundle.resources, { "resources/libmpv-2.dll": "libmpv-2.dll" });
+  assert.match(mpv, /static RESOURCE_DIR: OnceLock<String> = OnceLock::new\(\)/);
+  assert.match(mpv, /pub fn set_resource_dir\(dir: String\)/);
+  assert.match(mpv, /dir\.join\("resources"\)\.join\("libmpv-2\.dll"\)/);
+  assert.match(read("src-tauri/src/lib.rs"), /mpv_window::set_resource_dir\(dir\)/);
+  // The exe directory stays first: a DLL placed by hand keeps working.
+  const candidates = mpv.slice(
+    mpv.indexOf("fn dll_candidates()"),
+    mpv.indexOf("/// Mivo's own player bar"),
+  );
+  assert.ok(
+    candidates.indexOf('dir.join("libmpv-2.dll")') < candidates.indexOf('dir.join("resources")'),
+    "the exe directory must be tried before the nested resources folder",
+  );
+});
+
+test("a DLL that is there but will not load is not reported as missing", () => {
+  assert.match(mpv, /load-failed: \{path\} is there but Windows would not load it/);
+  assert.match(mpv, /missing-dll: libmpv-2\.dll was not found/);
+});
+
+test("mpv reports its own clock back, so resume and watched marks survive", () => {
+  assert.match(mpv, /const MPV_EVENT_PROPERTY_CHANGE: c_int = 22;/);
+  assert.match(mpv, /struct MpvEventProperty/);
+  assert.match(mpv, /observe_property: unsafe extern "C" fn\(Handle, u64, \*const c_char, c_int\) -> c_int/);
+  for (const prop of ["time-pos", "duration", "pause", "eof-reached"]) {
+    assert.ok(mpv.includes(`("${prop}", MPV_FORMAT`), `missing observation: ${prop}`);
+  }
+  assert.match(mpv, /emit\("mivo:\/\/mpv-state", state\.clone\(\)\)/);
+  assert.match(mpv, /const MPV_EVENT_END_FILE: c_int = 7;/);
+  assert.match(mpv, /mpv stopped on error/);
+  // The webview side turns that clock into the same writes HTML5 makes.
+  assert.match(main, /ev\.listen\("mivo:\/\/mpv-state"/);
+  assert.match(main, /function nativeOnState\(state\)/);
+  assert.match(main, /nativeSink = \(state\) => \{/);
+  assert.match(main, /saveProgress\(item, ep, time, nativeDur\)/);
+  assert.match(main, /noteEpPlayed\(item, ep, delta\)/);
+  assert.match(main, /onPlaybackEnded\(item, opts\)/);
+  assert.match(main, /nativeSink = null;/);
+});
+
+test("the native picture follows the player rectangle on resize and fullscreen", () => {
+  assert.match(main, /function nativeSyncRect\(\)/);
+  assert.match(main, /invoke\("mpv_place", \{ x, y, w, h \}\)/);
+  assert.match(main, /nativeRect = null;\n    nativeSession = \{/);
+  assert.match(main, /function closePlayer\(keepFs = false, opts = \{\}\) \{\n  nativeSink = null;\n  nativeRect = null;/);
 });
 
 test("enabled native setting reports whether libmpv was found in the loader search paths", () => {

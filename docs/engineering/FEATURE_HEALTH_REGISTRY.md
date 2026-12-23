@@ -230,27 +230,42 @@ v1.8.109; 1251 tests green at v1.8.128) + Rust `cargo test`, both gated by `preb
 
 ## Native player (libmpv) and Mivo's bar
 - Files: `src-tauri/src/mpv_window.rs`, `src-tauri/src/mivo_bar.lua`,
-  `scripts/native-bar-proof.mjs`, `scripts/native-bar-proof.ps1`
-- Dependencies: `libmpv-2.dll` beside the exe, mpv's Lua scripting and
-  OSD overlay, the Windows child window inside the app window
-- Expected: native play renders the picture in the app's own rectangle;
-  Mivo's bar (play/pause, -10s/+10s, mute, subtitles, fullscreen, seek by
-  click/drag, real decoded height, clock) draws over it; mpv's own OSC is
-  off in every case
+  `src-tauri/src/subs_pick.rs`, `src-tauri/src/frame_export.rs`,
+  `src-tauri/tauri.conf.json` (bundle.resources),
+  `scripts/fetch-libmpv.ps1`, `scripts/native-bar-proof.mjs`,
+  `scripts/native-bar-proof.ps1`, `scripts/native-install-proof.ps1`
+- Dependencies: `libmpv-2.dll` carried by the installer (pinned mpv build,
+  archive and DLL hashes in `fetch-libmpv.ps1`), the Tauri resource
+  directory, mpv's Lua scripting and OSD overlay, the Windows child window
+  inside the app window
+- Expected: this is the default player — install, press play, native
+  picture with Mivo's bar, nothing to find in Settings and nothing to place
+  by hand. The bar (play/pause, -10s/+10s, mute, subtitles, fullscreen,
+  seek by click/drag, real decoded height, clock) draws over it; mpv's own
+  OSC is off in every case. mpv's clock, pause state and end-of-file reach
+  the app, so the resume point, the 5-minute watched mark and autoplay-next
+  behave as they do on HTML5. A start that fails says which failure it was
+  (missing DLL / DLL Windows will not load / mpv's own first line) before
+  it falls back to HTML5 — it never falls back silently.
 - Coverage: `mivo-bar.test.js` (wiring and control map),
-  `native-engine-setting.test.js`; CI job `native-bar-proof` runs the app
-  with libmpv, plays a local fixture, has the bar save the mpv window from
-  inside mpv, and reads the pixels back (Mivo red in the bar, a non-flat
-  picture above it, a dark bar bed)
-- Risks: hosted runner has no GPU driver (d3d11 on WARP), so the proof
-  covers drawing and pixels, not frame cadence; the bar takes clicks only
-  while the native surface has focus; the app's HTML controls still sit
-  under the native rectangle and are not wired to it
-- Verification: CI `native-bar-proof` screenshot artifact; owner-PC frame
-  still required for the final look
-- Status: PARTIAL — bar drawing over the native picture proven in CI; not
-  yet seen on the owner's PC, and bar-to-app wiring (subtitles menu,
-  quality menu, episode next) is not built
+  `native-engine-setting.test.js` (default on, the one-time migration, the
+  failure line, the DLL search order, the state events); CI job
+  `native-bar-proof` plays a local fixture and reads the bar's own pixels
+  back; the `build-windows` job now also runs `native-install-proof.ps1`,
+  which installs that run's NSIS setup silently, asserts the DLL beside
+  `Mivo.exe` at the pinned hash, and plays a file through that installed
+  copy with the same pixel checks
+- Risks: the installer grows from ~6.9 MB to ~40 MB (the DLL is 123 MB raw,
+  ~32 MB compressed) — a visible change to what he downloads; hosted runner
+  has no GPU driver (d3d11 on WARP), so the proof covers drawing and
+  pixels, not frame cadence; the bar takes clicks only while the native
+  surface has focus; a native stream that dies mid-film says so but does
+  not fail over to another source
+- Verification: CI `native-install-proof` and `native-bar-proof` artifacts
+  (frames + JSON); owner-PC frame still required for the final look
+- Status: PARTIAL — delivery and drawing proven in CI; not yet seen on the
+  owner's PC, and the frame export for the up-next still is wired but its
+  webview half is the bar agent's
 
 ## Audio and subtitles
 - Files: `src/main.js`, `src/orchestrator.js`

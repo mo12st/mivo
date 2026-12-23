@@ -4,3 +4,6 @@ src-tauri/gen/
 src-tauri/icons/
 src/logo.png
 src/logo-*.png
+# Fetched and verified by scripts/fetch-libmpv.ps1 before a build; 123 MB,
+# never committed. The installer carries it.
+src-tauri/resources/libmpv-2.dll

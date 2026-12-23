@@ -52,6 +52,15 @@ jobs:
         working-directory: mivo-desktop
         run: npm install
 
+      # The installer carries the native player. libmpv-2.dll is 123 MB and
+      # is not in git, so the pinned build is fetched and both hashes are
+      # checked before the bundle is built: a missing or wrong DLL fails the
+      # build here instead of shipping an installer with no native player.
+      - name: Fetch libmpv for the installer (verified)
+        shell: pwsh
+        working-directory: mivo-desktop
+        run: ./scripts/fetch-libmpv.ps1
+
       - name: Build Windows installers (NSIS + MSI)
         working-directory: mivo-desktop
         run: npm run build
@@ -95,6 +104,35 @@ jobs:
           name: mivo-app-exe
           path: mivo-desktop/src-tauri/target/release/mivo-desktop.exe
           if-no-files-found: error
+
+      # The installer is the thing he runs, so the installer is what gets
+      # tested: a silent install of this run's NSIS setup, the DLL on disk
+      # next to Mivo.exe at the pinned hash, and then that installed copy
+      # playing a real file with Mivo's bar over it. It runs after the
+      # publish-gated upload, so a publish run still has its installer.
+      - name: Native install proof (does the installer deliver the player)
+        shell: pwsh
+        run: |
+          $installer = Get-ChildItem -Filter "*.exe" "mivo-desktop/src-tauri/target/release/bundle/nsis" |
+            Select-Object -First 1
+          if (-not $installer) { Write-Error "no NSIS installer was produced"; exit 1 }
+          $probe = "mivo-desktop/src-tauri/target/release/mivo-desktop.exe"
+          if (-not (Test-Path $probe)) { Write-Error "probe exe missing"; exit 1 }
+          & mivo-desktop/scripts/native-install-proof.ps1 `
+            -InstallerPath $installer.FullName -ProbeExePath $probe
+          if ($LASTEXITCODE -ne 0) {
+            Write-Host "NATIVE INSTALL PROOF FAILED ($LASTEXITCODE)"
+            exit $LASTEXITCODE
+          }
+          Write-Host "NATIVE INSTALL PROOF PASSED"
+
+      - name: Upload native install proof
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: mivo-native-install-proof
+          path: mivo-desktop/ci-shots/native-install/**
+          if-no-files-found: warn
 
   # Publishing is the last gate: it needs the build AND the playback gate,
   # so a red gate stops a release instead of shipping beside one.

@@ -22,6 +22,9 @@
       "nsis",
       "msi"
     ],
+    "resources": {
+      "resources/libmpv-2.dll": "libmpv-2.dll"
+    },
     "windows": {
       "nsis": {
         "installMode": "currentUser",
@@ -34,5 +37,5 @@
   },
   "identifier": "com.mivo.desktop",
   "productName": "Mivo",
-  "version": "1.8.183"
+  "version": "1.8.184"
 }

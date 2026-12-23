@@ -1,18 +1,19 @@
-//! The native player, behind a flag: libmpv draws into a child window of
-//! the main window, and the WebView keeps the rest of the app.
+//! The native player: libmpv draws into a child window of the main window,
+//! and the WebView keeps the rest of the app. It is the default player.
 //!
 //! NEVER COMPILED on anything but CI. Written without a Windows host.
 //!
-//! What this is for tonight: one real title playing through mpv on his
-//! own machine, with the HTML5 player still the default and untouched.
-//! It is deliberately not the finished engine - see the list at the
-//! bottom of this file for what is knowingly missing.
+//! Loading: libmpv-2.dll is loaded at the first play, not at boot, so a
+//! broken or missing DLL can never affect startup. The installer carries
+//! it (bundle.resources -> the resource directory, which on Windows is the
+//! install directory next to Mivo.exe), so there is nothing to place by
+//! hand. A copy beside the exe still wins if one is there, which is how a
+//! hand-placed DLL keeps working.
 //!
-//! Loading: libmpv-2.dll is loaded at the first play, not at boot, and
-//! from the executable's own directory first. A missing DLL therefore
-//! cannot affect startup, cannot affect CI (where it is absent), and
-//! cannot break the HTML5 path. The 123 MB file is not bundled yet: an
-//! installer change is a separate decision from "does a film play".
+//! The player reports its own clock back to the app (mivo://mpv-state) so
+//! the resume point, the watched mark and the end of a film behave the
+//! same as they do on the HTML5 path. See the list at the bottom of this
+//! file for what is still missing.
 
 use std::ffi::{c_char, c_int, c_void, CString};
 use std::ptr;
@@ -72,8 +73,42 @@ struct MpvEvent {
 
 const MPV_FORMAT_INT64: c_int = 4;
 const MPV_FORMAT_DOUBLE: c_int = 5;
+const MPV_FORMAT_FLAG: c_int = 3;
 const MPV_EVENT_SHUTDOWN: c_int = 1;
+const MPV_EVENT_END_FILE: c_int = 7;
 const MPV_EVENT_CLIENT_MESSAGE: c_int = 16;
+const MPV_EVENT_PROPERTY_CHANGE: c_int = 22;
+/// mpv_event_end_file.reason values that mean the file did not end by
+/// playing to the end.
+const MPV_END_FILE_REASON_EOF: c_int = 0;
+const MPV_END_FILE_REASON_ERROR: c_int = 4;
+
+/// What mpv reports about its own clock, so the app can keep the resume
+/// point and the watched mark without a <video> element to read.
+#[derive(Clone, serde::Serialize)]
+struct MpvState {
+    time: f64,
+    dur: f64,
+    paused: bool,
+    eof: bool,
+    error: String,
+}
+
+#[repr(C)]
+struct MpvEventProperty {
+    name: *const c_char,
+    format: c_int,
+    data: *mut c_void,
+}
+
+#[repr(C)]
+struct MpvEventEndFile {
+    reason: c_int,
+    error: c_int,
+    playlist_entry_id: i64,
+    playlist_insert_id: i64,
+    playlist_insert_num_entries: c_int,
+}
 
 /// What a `script-message` from the bar looks like once it reaches the app.
 #[derive(Clone, serde::Serialize)]
@@ -95,6 +130,7 @@ struct Api {
     set_option_string: unsafe extern "C" fn(Handle, *const c_char, *const c_char) -> c_int,
     set_property: unsafe extern "C" fn(Handle, *const c_char, c_int, *mut c_void) -> c_int,
     command: unsafe extern "C" fn(Handle, *const *const c_char) -> c_int,
+    observe_property: unsafe extern "C" fn(Handle, u64, *const c_char, c_int) -> c_int,
     wait_event: unsafe extern "C" fn(Handle, f64) -> *mut MpvEvent,
     terminate_destroy: unsafe extern "C" fn(Handle),
 }
@@ -128,20 +164,41 @@ fn cs(s: &str) -> CString {
     CString::new(s.replace('\0', "")).unwrap_or_else(|_| CString::new("").unwrap())
 }
 
+/// The resource directory Tauri resolves for this app, recorded once at
+/// startup by lib.rs. On Windows that is the install directory, so the
+/// bundled DLL and Mivo.exe sit together; the extra candidates below also
+/// cover a build that nests resources one level down.
+static RESOURCE_DIR: OnceLock<String> = OnceLock::new();
+
+pub fn set_resource_dir(dir: String) {
+    let _ = RESOURCE_DIR.set(dir);
+}
+
 /// Where the DLL may live, in the order tried. The exe directory first:
-/// that is the one he can drop a file into tonight without touching an
-/// installer.
+/// a DLL placed by hand there keeps working, and the installer puts the
+/// bundled one in the same place.
 fn dll_candidates() -> Vec<String> {
-    let mut out = Vec::new();
+    let mut out: Vec<String> = Vec::new();
+    let mut add = |p: String| {
+        if !out.contains(&p) {
+            out.push(p);
+        }
+    };
     if let Ok(exe) = std::env::current_exe() {
         if let Some(dir) = exe.parent() {
-            out.push(dir.join("libmpv-2.dll").to_string_lossy().into_owned());
+            add(dir.join("libmpv-2.dll").to_string_lossy().into_owned());
+            add(dir.join("resources").join("libmpv-2.dll").to_string_lossy().into_owned());
         }
     }
-    if let Ok(appdata) = std::env::var("APPDATA") {
-        out.push(format!("{appdata}\\Mivo\\libmpv-2.dll"));
+    if let Some(dir) = RESOURCE_DIR.get() {
+        let dir = std::path::PathBuf::from(dir);
+        add(dir.join("libmpv-2.dll").to_string_lossy().into_owned());
+        add(dir.join("resources").join("libmpv-2.dll").to_string_lossy().into_owned());
     }
-    out.push("libmpv-2.dll".to_string());
+    if let Ok(appdata) = std::env::var("APPDATA") {
+        add(format!("{appdata}\\Mivo\\libmpv-2.dll"));
+    }
+    add("libmpv-2.dll".to_string());
     out
 }
 
@@ -215,7 +272,16 @@ unsafe fn load_api() -> Result<(Handle, Api), String> {
         }
     }
     if module.is_null() {
-        return Err(format!("libmpv-2.dll not found (tried {})", tried.join(" | ")));
+        // Two different failures, and the app says which one: a file that
+        // is not there is a broken install, a file that is there but will
+        // not load is a wrong-architecture or missing-dependency DLL.
+        return Err(match tried.iter().find(|p| std::path::Path::new(p).is_file()) {
+            Some(path) => format!("load-failed: {path} is there but Windows would not load it"),
+            None => format!(
+                "missing-dll: libmpv-2.dll was not found (tried {})",
+                tried.join(" | ")
+            ),
+        });
     }
     let get = |name: &str| -> Result<*mut c_void, String> {
         let p = win::GetProcAddress(module, cs(name).as_ptr());
@@ -229,6 +295,7 @@ unsafe fn load_api() -> Result<(Handle, Api), String> {
         set_option_string: transmute(get("mpv_set_option_string")?),
         set_property: transmute(get("mpv_set_property")?),
         command: transmute(get("mpv_command")?),
+        observe_property: transmute(get("mpv_observe_property")?),
         wait_event: transmute(get("mpv_wait_event")?),
         terminate_destroy: transmute(get("mpv_terminate_destroy")?),
     };
@@ -364,6 +431,21 @@ pub fn mpv_play(
             win::DestroyWindow(container);
             return Err(format!("mpv_initialize failed (rc={init_rc})"));
         }
+        // The app's clock, pause state and end-of-file come from mpv itself:
+        // without them the resume point, the watched mark and "the film
+        // ended" would all be invisible on the native path.
+        for (name, format) in [
+            ("time-pos", MPV_FORMAT_DOUBLE),
+            ("duration", MPV_FORMAT_DOUBLE),
+            ("pause", MPV_FORMAT_FLAG),
+            ("eof-reached", MPV_FORMAT_FLAG),
+        ] {
+            let key = cs(name);
+            let rc = (api.observe_property)(handle, 0, key.as_ptr(), format);
+            if rc < 0 {
+                eprintln!("mivo-bar: could not observe {name} (rc={rc})");
+            }
+        }
         // The script must be attached before the file is loaded, so it sees
         // file-loaded. A rejected command is not fatal: the picture plays,
         // it just has no bar.
@@ -409,6 +491,14 @@ pub fn mpv_play(
             // The thread that owns the handle also destroys it: mpv is
             // not safe to tear down from a command while its own event
             // loop is running, and this is the one place that can wait.
+            let mut state = MpvState {
+                time: 0.0, dur: 0.0, paused: false, eof: false, error: String::new(),
+            };
+            // One state event a second is enough for a resume point, and
+            // far below the rate mpv changes time-pos at.
+            let mut last_state = std::time::Instant::now()
+                - std::time::Duration::from_secs(5);
+            let mut ended = false;
             loop {
                 if stop_thread.load(Ordering::SeqCst) {
                     break;
@@ -419,6 +509,43 @@ pub fn mpv_play(
                 }
                 if (*ev).event_id == MPV_EVENT_SHUTDOWN {
                     break;
+                }
+                if (*ev).event_id == MPV_EVENT_PROPERTY_CHANGE && !(*ev).data.is_null() {
+                    let prop = &*((*ev).data as *const MpvEventProperty);
+                    if !prop.name.is_null() && !prop.data.is_null() {
+                        let name = std::ffi::CStr::from_ptr(prop.name)
+                            .to_string_lossy().into_owned();
+                        let as_double = || *(prop.data as *const f64);
+                        let as_flag = || *(prop.data as *const i32) != 0;
+                        let mut immediate = false;
+                        match name.as_str() {
+                            "time-pos" => state.time = as_double(),
+                            "duration" => state.dur = as_double(),
+                            "pause" => { state.paused = as_flag(); immediate = true; }
+                            "eof-reached" => { state.eof = as_flag(); immediate = true; }
+                            _ => {}
+                        }
+                        if immediate || last_state.elapsed().as_millis() >= 900 {
+                            last_state = std::time::Instant::now();
+                            use tauri::Emitter;
+                            let _ = events_to.emit("mivo://mpv-state", state.clone());
+                        }
+                    }
+                }
+                // A file that stops on an error must not look like a film
+                // that ended: the app gets the reason and says it.
+                if (*ev).event_id == MPV_EVENT_END_FILE && !(*ev).data.is_null() {
+                    let end = &*((*ev).data as *const MpvEventEndFile);
+                    if end.reason == MPV_END_FILE_REASON_ERROR {
+                        state.error = format!("mpv stopped on error {}", end.error);
+                    } else if end.reason == MPV_END_FILE_REASON_EOF {
+                        state.eof = true;
+                    }
+                    if !ended {
+                        ended = true;
+                        use tauri::Emitter;
+                        let _ = events_to.emit("mivo://mpv-state", state.clone());
+                    }
                 }
                 // The bar talks to the app with `script-message`; mpv hands
                 // those to us as client messages, and the webview is where the
@@ -541,11 +668,10 @@ pub fn mpv_dll_path() -> Option<String> {
     None
 }
 
-// What is knowingly missing in this first build, so nobody has to
-// discover it: the bar can send to the app (mivo://mpv-message), but the
-// app still gets no position, duration or error events back from mpv
-// (so the progress bar, TTFF, the media guard and failover do not see a
-// native play); no external subtitle loading; no fullscreen handling
-// beyond mpv_place; the app's controls sit under the video rectangle,
-// not over it; and nothing here is exercised by CI, which has no DLL and
-// therefore only proves this compiles.
+// What is knowingly missing, so nobody has to discover it: the app still
+// gets no subtitle tracks or chapter list from mpv (the bar's own panel is
+// the only subtitle control on the native path); no frame export yet, so
+// the up-next card's still is not filled by the app; fullscreen is handled
+// by re-placing the child window, not by mpv's own fullscreen; and the
+// native path has no failover to another source when a stream dies - it
+// says what failed and leaves the pick to the viewer.
