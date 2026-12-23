@@ -293,3 +293,20 @@ test("chapters are a capped list with a door, never a scroll", () => {
   assert.match(bar, /act = function\(\) state\.panel = "chapters" end/);
   assert.ok(!/state\.scroll|scroll_offset|scrollTop/.test(bar), "no scroll state in the bar");
 });
+
+test("the up-next card draws what the app sends and owns the countdown", () => {
+  assert.match(bar, /upnext = 340,/);
+  assert.match(bar, /mp\.register_script_message\("upnext"/);
+  assert.match(bar, /state\.panel = "upnext"/);
+  // The card: a full-bleed plate, then eyebrow, title, meta, the red button
+  // and the countdown, with the progress line at the foot.
+  assert.match(bar, /kind = "thumb", h = 191/);
+  assert.match(bar, /kind = "cardbody", h = 120,/);
+  assert.match(bar, /local btn_w = text_width\(it\.button, 11\.5 \* s\)/);
+  assert.match(bar, /mp\.commandv\("script-message", "mivo-next"\)/);
+  assert.match(bar, /local py = P\.y \+ P\.h - 2 \* s/);
+  assert.match(bar, /local px = state\.rtl and \(P\.x \+ P\.w - pw\) or P\.x/);
+  // A still needs raw RGBA from the app, so the plate stands in rather than
+  // a torn image.
+  assert.match(bar, /the plate stands in rather than a torn image/);
+});

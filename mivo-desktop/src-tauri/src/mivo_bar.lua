@@ -113,6 +113,7 @@ local state = {
     rtl = false,
     blits = {},
     stat = {},
+    upnext = nil,
     sleep_at = nil,
     sleep_eof = false,
 }
@@ -639,7 +640,8 @@ local ICON = "&H73EEEEF2"
 -- Panel frames: the sheet's own sizes, one per panel.
 local PANEL_W = {
     subs = 308, audio = 308, quality = 308, more = 356,
-    speed = 308, chapters = 380, chapters_all = 380, loop = 308, sleep = 308, stats = 420, all = 308,
+    speed = 308, chapters = 380, chapters_all = 380, loop = 308, sleep = 308, stats = 420,
+    upnext = 340, all = 308,
 }
 
 local LANGS = {
@@ -1046,6 +1048,23 @@ local function list_items(rows)
     return items
 end
 
+-- The up-next card. The app owns the next episode, so it sends the copy and
+-- (when it has one) a thumbnail path; the bar owns the countdown and the
+-- progress line.
+local function upnext_items()
+    local u = state.upnext or {}
+    local items = {}
+    items[#items + 1] = { kind = "thumb", h = 191, path = u.thumb }
+    items[#items + 1] = { kind = "cardbody", h = 120,
+        eyebrow = u.eyebrow, title = u.title, meta = u.meta,
+        button = u.button or "Play next", countdown = u.countdown,
+        progress = u.progress, act = function()
+            mp.commandv("script-message", "mivo-next")
+            state.panel = nil
+        end }
+    return items, "UP NEXT"
+end
+
 local function panel_items(M)
     local p = state.panel
     if p == "subs" then return subs_items() end
@@ -1058,6 +1077,7 @@ local function panel_items(M)
     if p == "loop" then return list_items(loop_rows()), "LOOP" end
     if p == "sleep" then return sleep_rows(), "SLEEP" end
     if p == "stats" then return stat_rows(), "STATS" end
+    if p == "upnext" then return upnext_items() end
     if p == "all" then return list_items(all_rows()), all_header() end
     return {}, ""
 end
@@ -1331,6 +1351,51 @@ local function draw_panel(M)
                 11 * s, F_TEXT_BOLD, 700, PANEL_DIM, OPAQUE, string.format("%.2f", 0.66 * s), it.label)
             out[#out + 1] = label_right(P.body_x + P.body_w - 10 * s, y + (PANEL.row * s - 12 * s * 1.3) / 2,
                 12 * s, F_TEXT_BLACK, 800, it.warn and RED or PANEL_DIM, OPAQUE, "0", it.value)
+        elseif it.kind == "thumb" then
+            -- The plate is always there; a supplied thumbnail is blitted over
+            -- it, because an image can only sit above this layer, not under.
+            out[#out + 1] = fill("&H30000000", OPAQUE, rect_path(P.x, P.y, P.w, ih))
+            -- A real still needs the app to hand over raw RGBA and its size,
+            -- because overlay-add takes pixels, not a JPEG. Until that exists
+            -- the plate stands in rather than a torn image.
+        elseif it.kind == "cardbody" then
+            local bx = P.body_x
+            local bw = P.body_w
+            local cy = y + 11 * s
+            if it.eyebrow and #it.eyebrow > 0 then
+                out[#out + 1] = label(bx, cy, 9 * s, F_TEXT_BLACK, 800, RED, OPAQUE,
+                    string.format("%.2f", 1.62 * s), it.eyebrow)
+                cy = cy + 9 * s + 7 * s
+            end
+            if it.title and #it.title > 0 then
+                out[#out + 1] = label(bx, cy, 13.5 * s, F_TEXT_BOLD, 700, IVORY, OPAQUE,
+                    string.format("%.2f", -0.135 * s), it.title)
+                cy = cy + 13.5 * s + 6 * s
+            end
+            if it.meta and #it.meta > 0 then
+                out[#out + 1] = label(bx, cy, 10 * s, F_TEXT, 600, PANEL_DIM, OPAQUE, "0", it.meta)
+                cy = cy + 10 * s + 10 * s
+            end
+            local bh = 30 * s
+            local btn_w = text_width(it.button, 11.5 * s) + 24 * s + 11 * s + 6 * s
+            out[#out + 1] = fill(RED, OPAQUE, rr_path(bx, cy, btn_w, bh, 8 * s))
+            out[#out + 1] = fill(WHITE, OPAQUE, poly_path({
+                { bx + 12 * s, cy + 8 * s }, { bx + 21 * s, cy + bh / 2 }, { bx + 12 * s, cy + bh - 8 * s } }))
+            out[#out + 1] = label(bx + 12 * s + 11 * s + 6 * s, cy + (bh - 11.5 * s * 1.3) / 2,
+                11.5 * s, F_TEXT_BOLD, 700, WHITE, OPAQUE, "0", it.button)
+            if it.countdown and #it.countdown > 0 then
+                out[#out + 1] = label_right(bx + bw, cy + (bh - 10 * s * 1.3) / 2,
+                    10 * s, F_TEXT_BOLD, 700, PANEL_DIM, OPAQUE, "0", it.countdown)
+            end
+            hits[#hits + 1] = { x = bx, y = cy, w = btn_w, h = bh, key = "upnext" .. n, act = it.act }
+            local pg = tonumber(it.progress) or 0
+            local py = P.y + P.h - 2 * s
+            out[#out + 1] = fill("&HB0000000", OPAQUE, rect_path(P.x, py, P.w, 2 * s))
+            if pg > 0 then
+                local pw = P.w * math.max(0, math.min(1, pg))
+                local px = state.rtl and (P.x + P.w - pw) or P.x
+                out[#out + 1] = fill(RED, OPAQUE, rect_path(px, py, pw, 2 * s))
+            end
         elseif it.kind == "countrow" then
             local key = "count" .. n
             if state.hover_panel == key then
@@ -2098,7 +2163,8 @@ end)
 -- (or audio, quality), which is what a menu item in the app would do.
 local PANEL_NAMES = {
     subs = true, audio = true, quality = true, more = true,
-    speed = true, chapters = true, chapters_all = true, loop = true, sleep = true, stats = true,
+    speed = true, chapters = true, chapters_all = true, loop = true, sleep = true,
+    stats = true, upnext = true,
 }
 mp.register_script_message("panel", function(name)
     if PANEL_NAMES[name] then
@@ -2114,6 +2180,25 @@ mp.register_script_message("panel", function(name)
         close_panel()
         render()
     end
+end)
+
+-- The app owns the next episode: it sends the copy, and the bar draws the
+-- card and owns the countdown and the progress line.
+mp.register_script_message("upnext", function(json)
+    if not (mp.utils and mp.utils.parse_json) then
+        return
+    end
+    local ok, v = pcall(mp.utils.parse_json, json)
+    if not ok or type(v) ~= "table" then
+        return
+    end
+    state.upnext = v
+    if v.open then
+        state.panel = "upnext"
+    elseif state.panel == "upnext" then
+        state.panel = nil
+    end
+    request_render()
 end)
 
 -- The app's UI language decides the panel's side (panels spec, section 8).
