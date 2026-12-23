@@ -615,12 +615,16 @@ test("the caption inset uses the app's script resolution, and stays off without 
   // sub-ass-style-overrides margins are in the script's units, so 600 window px
   // is only 600 there when the script is authored at the window's width. The
   // app sends the pair; the bar converts.
-  assert.match(bar, /local CAPTION_INSET = 600/);
+  assert.match(bar, /local CAPTION = { inset = 600 }/);
   // The divisor is the displayed width, not the coded one: libass maps the
   // script onto the video as the window shows it. 600 * 640/640 would have
   // been 600 units, 1500 px, and pushed the caption off a 1600 px frame.
-  assert.match(bar, /local units = round\(CAPTION_INSET \* sw \/ shown_w\)/);
-  assert.match(bar, /local shown_w = state\.fw/);
+  assert.match(bar, /local units = round\(CAPTION\.inset \* sw \/ shown_w\)/);
+  // The divisor is the displayed video rectangle, not the window: a
+  // pillarboxed picture is narrower than the window, and dividing by the
+  // window would over-inset by exactly the pillar width.
+  assert.match(bar, /local shown_w = CAPTION\.video_w\(\)/);
+  assert.match(bar, /return math\.min\(fw, fh \* \(vw \/ vh\)\)/);
   assert.match(bar, /mp\.register_script_message\("caption-space"/);
   // Absence is not zero: no message, an empty payload or a zero width leaves
   // the inset off rather than guessing a PlayRes.
@@ -629,7 +633,7 @@ test("the caption inset uses the app's script resolution, and stays off without 
   // A late message applies with a panel already open, and a track change drops
   // the old number so an active inset cannot outlive the track it described.
   const handler = bar.slice(bar.indexOf('mp.register_script_message("caption-space"'), bar.indexOf('mp.register_script_message("lang"'));
-  assert.match(handler, /sync_caption_inset\(\)/);
+  assert.match(handler, /CAPTION\.sync\(\)/);
   assert.match(handler, /if state\.panel then\n\s*render\(\)/);
   const sid = bar.slice(bar.indexOf('mp.observe_property("sid"'), bar.indexOf('mp.observe_property("sid"') + 600);
   assert.match(sid, /state\.caption_space = nil/);

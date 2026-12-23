@@ -2700,33 +2700,50 @@ end
 -- `caption-space {"script_w":N,"video_w":M}`. Absence is not zero: an embedded
 -- track, a URL track and an SRT send nothing at all, and the inset stays off
 -- for them rather than guessing a PlayRes.
-local CAPTION_INSET = 600
+-- Spec 6: a panel or card on the leading side pushes the subtitle block away,
+-- 600 window px. sub-ass-style-overrides margins are in the subtitle script's
+-- own units, not window pixels, so the app sends `caption-space
+-- {"script_w":N,"video_w":M}` and the bar converts. Absence is not zero: an
+-- embedded track, a URL track and an SRT send nothing, and the inset stays off
+-- for them rather than guessing a PlayRes.
+local CAPTION = { inset = 600 }
 
-local function caption_inset_want()
+-- The video's own rectangle inside the window: the coded aspect fitted into
+-- the OSD area, which is what libass scales the script onto. Not the window:
+-- a pillarboxed picture leaves the rect narrower, and dividing by the window
+-- would over-inset by exactly the pillar width.
+CAPTION.video_w = function()
+    local fw, fh = state.fw, state.fh
+    if fw <= 0 or fh <= 0 then
+        return 0
+    end
+    local vw = state.stat and state.stat.w or 0
+    local vh = state.stat and state.stat.h or 0
+    if vw <= 0 or vh <= 0 then
+        return fw
+    end
+    return math.min(fw, fh * (vw / vh))
+end
+
+CAPTION.want = function()
     local sp = state.caption_space
     if not state.panel or type(sp) ~= "table" then
         return ""
     end
     local sw = tonumber(sp.script_w)
-    -- libass maps the script's units onto the video as it is displayed in the
-    -- window, not onto its coded size: a 640-wide script shown in a 1600-wide
-    -- window is 2.5 window px per unit. So the divisor is the displayed width
-    -- the bar already knows, and video_w from the app is deliberately unused:
-    -- 600 * 640/640 would have been 600 units, i.e. 1500 px, and pushed the
-    -- caption off a 1600 px frame. Measured, not guessed.
-    local shown_w = state.fw
+    local shown_w = CAPTION.video_w()
     if not sw or sw <= 0 or not shown_w or shown_w <= 0 then
         return ""
     end
-    local units = round(CAPTION_INSET * sw / shown_w)
+    local units = round(CAPTION.inset * sw / shown_w)
     if state.rtl then
         return "MarginL=" .. units .. ",Alignment=3"
     end
     return "MarginR=" .. units
 end
 
-local function sync_caption_inset()
-    local want = caption_inset_want()
+CAPTION.sync = function()
+    local want = CAPTION.want()
     if state.caption_inset == want then
         return
     end
@@ -2735,7 +2752,7 @@ local function sync_caption_inset()
 end
 
 local function render()
-    sync_caption_inset()
+    CAPTION.sync()
     if state.fw <= 0 or state.fh <= 0 then
         return
     end
@@ -3244,7 +3261,7 @@ mp.register_script_message("caption-space", function(arg)
     else
         state.caption_space = nil
     end
-    sync_caption_inset()
+    CAPTION.sync()
     if state.panel then
         render()
     end
