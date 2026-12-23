@@ -372,3 +372,19 @@ jobs:
             if (-not $p.HasExited) { $p.Kill() }
           }
           exit $code
+      # A green comparator run that says no-frame is not a success, and
+      # nobody should be able to read it as one six weeks from now.
+      - name: Say plainly what this run is not
+        if: always()
+        shell: pwsh
+        run: |
+          $summary = @(
+            "### Datacenter hunt timing: a comparator, never his line",
+            "",
+            "- This measured a datacenter network, not the user's connection.",
+            "- **A green job is not a success.** Green means the harness produced a number.",
+            "  `outcome=no-frame` means the hunt did not reach a picture, which is a result, not a pass.",
+            "- The movie path cannot be measured here at all: vidrift answers this runner with 403 and a 9-byte body.",
+            "- The runner's egress IP changes between runs, so week-to-week comparison is a trend, not a measurement."
+          )
+          $summary | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append
