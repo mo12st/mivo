@@ -228,6 +228,30 @@ v1.8.109; 1251 tests green at v1.8.128) + Rust `cargo test`, both gated by `preb
 - Status: FAILING speed rule in latest owner logs; clean anime proven,
   clean movie playback not yet proven on owner PC
 
+## Native player (libmpv) and Mivo's bar
+- Files: `src-tauri/src/mpv_window.rs`, `src-tauri/src/mivo_bar.lua`,
+  `scripts/native-bar-proof.mjs`, `scripts/native-bar-proof.ps1`
+- Dependencies: `libmpv-2.dll` beside the exe, mpv's Lua scripting and
+  OSD overlay, the Windows child window inside the app window
+- Expected: native play renders the picture in the app's own rectangle;
+  Mivo's bar (play/pause, -10s/+10s, mute, subtitles, fullscreen, seek by
+  click/drag, real decoded height, clock) draws over it; mpv's own OSC is
+  off in every case
+- Coverage: `mivo-bar.test.js` (wiring and control map),
+  `native-engine-setting.test.js`; CI job `native-bar-proof` runs the app
+  with libmpv, plays a local fixture, has the bar save the mpv window from
+  inside mpv, and reads the pixels back (Mivo red in the bar, a non-flat
+  picture above it, a dark bar bed)
+- Risks: hosted runner has no GPU driver (d3d11 on WARP), so the proof
+  covers drawing and pixels, not frame cadence; the bar takes clicks only
+  while the native surface has focus; the app's HTML controls still sit
+  under the native rectangle and are not wired to it
+- Verification: CI `native-bar-proof` screenshot artifact; owner-PC frame
+  still required for the final look
+- Status: PARTIAL — bar drawing over the native picture proven in CI; not
+  yet seen on the owner's PC, and bar-to-app wiring (subtitles menu,
+  quality menu, episode next) is not built
+
 ## Audio and subtitles
 - Files: `src/main.js`, `src/orchestrator.js`
 - Dependencies: HLS audio tracks, subtitle services, OpenSubtitles

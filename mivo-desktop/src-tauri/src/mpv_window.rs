@@ -71,8 +71,24 @@ struct MpvEvent {
 }
 
 const MPV_FORMAT_INT64: c_int = 4;
+const MPV_FORMAT_DOUBLE: c_int = 5;
 const MPV_EVENT_SHUTDOWN: c_int = 1;
+const MPV_EVENT_CLIENT_MESSAGE: c_int = 16;
 
+/// What a `script-message` from the bar looks like once it reaches the app.
+#[derive(Clone, serde::Serialize)]
+struct MpvMessage {
+    name: String,
+    arg: String,
+}
+
+#[repr(C)]
+struct MpvEventClientMessage {
+    num_args: c_int,
+    args: *mut *mut c_char,
+}
+
+#[derive(Clone, Copy)]
 struct Api {
     create: unsafe extern "C" fn() -> Handle,
     initialize: unsafe extern "C" fn(Handle) -> c_int,
@@ -91,6 +107,7 @@ impl SendMpvHandle {
 
 struct Session {
     handle: Handle,
+    api: Api,
     container: Hwnd,
     stop: std::sync::Arc<AtomicBool>,
     thread: Option<std::thread::JoinHandle<()>>,
@@ -126,6 +143,55 @@ fn dll_candidates() -> Vec<String> {
     }
     out.push("libmpv-2.dll".to_string());
     out
+}
+
+/// Mivo's own player bar, compiled into the binary. mpv loads it as a
+/// Lua script and draws it over the picture through its own OSD overlay:
+/// no second window, no compositing, no new dependency, and the same
+/// script on every machine.
+#[cfg(target_os = "windows")]
+const MIVO_BAR_LUA: &str = include_str!("mivo_bar.lua");
+
+/// The static faces the bar names by family. libass selects a face by name
+/// and cannot read woff2 or a weight axis, so each weight ships as its own
+/// TTF; fonts/OFL.txt carries their licences.
+#[cfg(target_os = "windows")]
+const BAR_FONTS: [(&str, &[u8]); 5] = [
+    ("MivoDisplay-Regular.ttf", include_bytes!("fonts/MivoDisplay-Regular.ttf")),
+    ("MivoText-Regular.ttf", include_bytes!("fonts/MivoText-Regular.ttf")),
+    ("MivoTextBold-Regular.ttf", include_bytes!("fonts/MivoTextBold-Regular.ttf")),
+    ("MivoTextBlack-Regular.ttf", include_bytes!("fonts/MivoTextBlack-Regular.ttf")),
+    ("MivoArabic-Regular.ttf", include_bytes!("fonts/MivoArabic-Regular.ttf")),
+];
+
+/// mpv reads scripts from a file and fonts from a directory, so the
+/// compiled-in bar is written out under the temp directory on every play.
+/// Forward slashes because both paths are handed to mpv as option strings.
+#[cfg(target_os = "windows")]
+fn write_bar_script() -> Option<(String, Option<String>)> {
+    let dir = std::env::temp_dir().join("mivo-bar");
+    std::fs::create_dir_all(&dir).ok()?;
+    let path = dir.join("mivo_bar.lua");
+    std::fs::write(&path, MIVO_BAR_LUA).ok()?;
+    let font_dir = dir.join("fonts");
+    let mut fonts = None;
+    if std::fs::create_dir_all(&font_dir).is_ok() {
+        let mut wrote = true;
+        for (name, bytes) in BAR_FONTS.iter() {
+            let target = font_dir.join(name);
+            let same = std::fs::read(&target)
+                .map(|have| have == *bytes)
+                .unwrap_or(false);
+            if !same && std::fs::write(&target, bytes).is_err() {
+                wrote = false;
+                break;
+            }
+        }
+        if wrote {
+            fonts = Some(font_dir.to_string_lossy().replace('\\', "/"));
+        }
+    }
+    Some((path.to_string_lossy().replace('\\', "/"), fonts))
 }
 
 #[cfg(target_os = "windows")]
@@ -217,6 +283,7 @@ pub fn mpv_play(
     url: String,
     headers: Vec<(String, String)>,
     native_controls: bool,
+    start: Option<f64>,
     x: i32, y: i32, w: i32, h: i32,
 ) -> Result<String, String> {
     let mut guard = slot().lock().map_err(|_| "native player lock poisoned".to_string())?;
@@ -246,14 +313,42 @@ pub fn mpv_play(
         };
         opt("config", "no");
         opt("terminal", "no");
+        // Diagnostics for a proof run: mpv's own log on stdout, off unless
+        // something asks for it.
+        if std::env::var("MIVO_MPV_LOG").is_ok() {
+            opt("terminal", "yes");
+            opt("msg-level", "all=v");
+        }
         opt("vo", "gpu-next");
         opt("gpu-api", "d3d11"); // his machine has a driver; d3d11 is the safe one
         opt("hwdec", "auto-safe");
         opt("keep-open", "no");
+        // Proof-only, and it cannot exist in a shipped build: the whole block
+        // is compiled only with the `devtools-port` feature, which the
+        // installer build does not enable (see the Windows workflow: the
+        // bundle comes from `npm run build`, the proof exe from a separate
+        // `cargo build --features devtools-port`). The picture proof needs a
+        // picture, not sound, and a runner without an audio endpoint kills
+        // playback before the bar can be shot. The audio gate keeps its own
+        // run with real audio, and any shot taken this way says so.
+        #[cfg(feature = "devtools-port")]
+        if std::env::var("MIVO_PROOF_NULL_AUDIO").is_ok() {
+            opt("ao", "null");
+        }
         opt("input-vo-keyboard", if native_controls { "yes" } else { "no" }); // only when the native video has focus
         opt("input-default-bindings", if native_controls { "yes" } else { "no" });
-        opt("input-cursor", if native_controls { "yes" } else { "no" }); // OSC needs VO pointer events
-        opt("osc", if native_controls { "yes" } else { "no" }); // Mivo controls may replace OSC later
+        opt("input-cursor", if native_controls { "yes" } else { "no" }); // the bar needs pointer events
+        // Mivo's own bar replaces mpv's OSC: same overlay, Mivo's controls.
+        opt("osc", "no");
+        // The bar is attached with the load-script command after init, not
+        // with the --script option. The option was accepted under libmpv and
+        // then loaded nothing: mpv went from "Waiting for scripts" straight
+        // to "Done loading scripts" with the bar already on disk, twice.
+        let bar_script = if native_controls { write_bar_script() } else { None };
+        if let Some((_, Some(fonts))) = bar_script.as_ref() {
+            // libass looks here for the families the bar names.
+            opt("fonts-dir", fonts);
+        }
         if !headers.is_empty() {
             // mpv wants one comma-separated field list. Values are
             // whatever the play path already sends upstream.
@@ -269,6 +364,31 @@ pub fn mpv_play(
             win::DestroyWindow(container);
             return Err(format!("mpv_initialize failed (rc={init_rc})"));
         }
+        // The script must be attached before the file is loaded, so it sees
+        // file-loaded. A rejected command is not fatal: the picture plays,
+        // it just has no bar.
+        if let Some((path, _)) = bar_script.as_ref() {
+            let cmd = cs("load-script");
+            let arg = cs(path);
+            let args = [cmd.as_ptr(), arg.as_ptr(), ptr::null()];
+            let rc = (api.command)(handle, args.as_ptr());
+            if std::env::var("MIVO_MPV_LOG").is_ok() {
+                eprintln!("mivo-bar: load-script rc={rc} path={path}");
+            }
+        }
+        // A title resumes where it was left. `start` is mpv's own option, so
+        // the file opens at that position instead of seeking after the fact.
+        if let Some(seconds) = start {
+            if seconds > 0.0 {
+                let key = cs("start");
+                let mut value: f64 = seconds;
+                let rc = (api.set_property)(handle, key.as_ptr(), MPV_FORMAT_DOUBLE,
+                    &mut value as *mut f64 as *mut std::ffi::c_void);
+                if rc < 0 {
+                    eprintln!("mivo-bar: start position refused (rc={rc})");
+                }
+            }
+        }
         // Pass the URL as a distinct argument. mpv_command_string parses
         // quoting; URLs with query parameters should not need escaping.
         let command = cs("loadfile");
@@ -283,6 +403,7 @@ pub fn mpv_play(
         let stop = std::sync::Arc::new(AtomicBool::new(false));
         let stop_thread = stop.clone();
         let thread_handle = SendMpvHandle(handle);
+        let events_to = window.clone();
         let thread = std::thread::spawn(move || {
             let handle = thread_handle.into_raw();
             // The thread that owns the handle also destroys it: mpv is
@@ -299,10 +420,32 @@ pub fn mpv_play(
                 if (*ev).event_id == MPV_EVENT_SHUTDOWN {
                     break;
                 }
+                // The bar talks to the app with `script-message`; mpv hands
+                // those to us as client messages, and the webview is where the
+                // app's own commands live.
+                if (*ev).event_id == MPV_EVENT_CLIENT_MESSAGE && !(*ev).data.is_null() {
+                    let msg = &*((*ev).data as *const MpvEventClientMessage);
+                    if msg.num_args > 0 && !msg.args.is_null() {
+                        let mut parts: Vec<String> = Vec::new();
+                        for i in 0..msg.num_args as isize {
+                            let p = *msg.args.offset(i);
+                            if p.is_null() {
+                                continue;
+                            }
+                            parts.push(std::ffi::CStr::from_ptr(p).to_string_lossy().into_owned());
+                        }
+                        if !parts.is_empty() {
+                            let name = parts.remove(0);
+                            let payload = MpvMessage { name, arg: parts.join(" ") };
+                            use tauri::Emitter;
+                            let _ = events_to.emit("mivo://mpv-message", payload);
+                        }
+                    }
+                }
             }
             (api.terminate_destroy)(handle);
         });
-        *guard = Some(Session { handle, container, stop, thread: Some(thread) });
+        *guard = Some(Session { handle, api, container, stop, thread: Some(thread) });
         Ok("playing".to_string())
     }
 }
@@ -333,6 +476,28 @@ pub fn mpv_place(x: i32, y: i32, w: i32, h: i32) -> Result<(), String> {
     Ok(())
 }
 
+/// Send one `script-message-to mivo_bar` line, which is how the app hands the
+/// bar data it owns: the quality list, the UI language, a panel to open.
+#[cfg(target_os = "windows")]
+#[tauri::command]
+pub fn mpv_send(name: String, arg: String) -> Result<String, String> {
+    let guard = slot().lock().map_err(|_| "native player lock poisoned".to_string())?;
+    let Some(session) = guard.as_ref() else { return Err("nothing playing".to_string()) };
+    let api = session.api;
+    unsafe {
+        let cmd = cs("script-message-to");
+        let script = cs("mivo_bar");
+        let key = cs(&name);
+        let value = cs(&arg);
+        let args = [cmd.as_ptr(), script.as_ptr(), key.as_ptr(), value.as_ptr(), ptr::null()];
+        let rc = (api.command)(session.handle, args.as_ptr());
+        if rc < 0 {
+            return Err(format!("mpv refused the message (rc={rc})"));
+        }
+    }
+    Ok("sent".to_string())
+}
+
 #[cfg(target_os = "windows")]
 #[tauri::command]
 pub fn mpv_status() -> String {
@@ -346,7 +511,7 @@ pub fn mpv_status() -> String {
 // the same everywhere. They are never registered on a Windows build.
 #[cfg(not(target_os = "windows"))]
 #[tauri::command]
-pub fn mpv_play(_u: String, _headers: Vec<(String, String)>, _native_controls: bool, _x: i32, _y: i32, _w: i32, _height: i32)
+pub fn mpv_play(_u: String, _headers: Vec<(String, String)>, _native_controls: bool, _start: Option<f64>, _x: i32, _y: i32, _w: i32, _height: i32)
     -> Result<String, String> {
     Err("the native player is Windows-only".to_string())
 }
@@ -362,6 +527,11 @@ pub fn mpv_place(_x: i32, _y: i32, _w: i32, _h: i32) -> Result<(), String> {
 }
 #[cfg(not(target_os = "windows"))]
 #[tauri::command]
+pub fn mpv_send(_name: String, _arg: String) -> Result<String, String> {
+    Err("the native player is Windows-only".to_string())
+}
+#[cfg(not(target_os = "windows"))]
+#[tauri::command]
 pub fn mpv_status() -> String {
     "unsupported".to_string()
 }
@@ -372,7 +542,8 @@ pub fn mpv_dll_path() -> Option<String> {
 }
 
 // What is knowingly missing in this first build, so nobody has to
-// discover it: no position, duration or error events back to the app
+// discover it: the bar can send to the app (mivo://mpv-message), but the
+// app still gets no position, duration or error events back from mpv
 // (so the progress bar, TTFF, the media guard and failover do not see a
 // native play); no external subtitle loading; no fullscreen handling
 // beyond mpv_place; the app's controls sit under the video rectangle,

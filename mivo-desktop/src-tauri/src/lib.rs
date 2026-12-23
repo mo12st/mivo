@@ -8932,6 +8932,31 @@ fn cdp_browser_args() -> String {
 
 fn build_main_window(app: &tauri::AppHandle) -> Result<(), String> {
     let cdp_args = cdp_browser_args();
+/// Window size for the main window. MIVO_WINDOW_SIZE exists so a proof run
+/// can open the window at the width a design tier is written for: the CI
+/// screen is smaller than the layout the bar is specified against. It is
+/// unset in normal use, and the default stays exactly what it was.
+fn main_window_size() -> (f64, f64) {
+    let fallback = (1100.0, 700.0);
+    match std::env::var("MIVO_WINDOW_SIZE") {
+        Ok(raw) => {
+            let mut it = raw.split(['x', 'X']);
+            let w = it.next().and_then(|v| v.trim().parse::<f64>().ok());
+            let h = it.next().and_then(|v| v.trim().parse::<f64>().ok());
+            match (w, h) {
+                (Some(w), Some(h)) if w >= 640.0 && h >= 400.0 && w <= 5120.0 && h <= 2880.0 => {
+                    (w, h)
+                }
+                _ => {
+                    log_line("window", &format!("ignored MIVO_WINDOW_SIZE value={raw}"));
+                    fallback
+                }
+            }
+        }
+        Err(_) => fallback,
+    }
+}
+
     use tauri::Manager;
     if let Some(window) = app.get_webview_window("main") {
         log_line("window", "main window already exists; presenting it");
@@ -8942,11 +8967,12 @@ fn build_main_window(app: &tauri::AppHandle) -> Result<(), String> {
     // frameless/custom-titlebar window built and painted on the
     // user's PC but was never seen; a standard window with a
     // visible title + taskbar button cannot hide that way.
-    log_line("window", "building main window (decorated, 1100x700)");
+    let size = main_window_size();
+    log_line("window", &format!("building main window (decorated, {}x{})", size.0, size.1));
     match tauri::WebviewWindowBuilder::new(app, "main", tauri::WebviewUrl::App("index.html".into()))
             .additional_browser_args(&cdp_args)
         .title("Mivo")
-        .inner_size(1100.0, 700.0)
+        .inner_size(size.0, size.1)
         .min_inner_size(900.0, 560.0)
         .resizable(true)
         .decorations(true)
@@ -8980,7 +9006,7 @@ fn build_main_window(app: &tauri::AppHandle) -> Result<(), String> {
     match tauri::WebviewWindowBuilder::new(app, "main", tauri::WebviewUrl::App("index.html".into()))
             .additional_browser_args(&cdp_args)
         .title("Mivo")
-        .inner_size(1100.0, 700.0)
+        .inner_size(size.0, size.1)
         .decorations(true)
         .transparent(false)
         .background_color(tauri::window::Color(16, 16, 18, 255))
@@ -9301,7 +9327,7 @@ pub fn run() {
             log_line("boot", "setup done");
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![app_log, boot_args, save_brand_evidence, export_brand_evidence, render_heartbeat, set_gpu_pref, get_home, get_catalog_page, search_titles, get_details, get_manifest, get_streams, provider_search, provider_links, provider_search_ext, provider_links_ext, fetch_plugin_bytes, provider_specs, extract_stream, register_stream_session, probe_stream_size, find_season_trailer, mal_details, fetch_repository, fetch_mega_repositories, cast_photos, search_subtitles, download_subtitle, search_subtitles_free, download_subtitle_free, download_subtitle_url, search_subtitles_wyzie, download_subtitle_wyzie, download_subtitle_subf2m, google_sign_in, google_refresh, google_token_store, google_token_delete, subtitle_key_store, subtitle_key_load, subtitle_key_delete, google_drive_load, google_drive_save, open_external, app_info, check_update, download_update, install_update, downloads::download_start, downloads::download_list, downloads::download_pause, downloads::download_resume, downloads::download_cancel, downloads::download_delete, downloads::download_get_dir, downloads::download_set_dir, downloads::download_open_dir, page_text, mpv_window::mpv_play, mpv_window::mpv_stop, mpv_window::mpv_place, mpv_window::mpv_status, mpv_window::mpv_dll_path])
+        .invoke_handler(tauri::generate_handler![app_log, boot_args, save_brand_evidence, export_brand_evidence, render_heartbeat, set_gpu_pref, get_home, get_catalog_page, search_titles, get_details, get_manifest, get_streams, provider_search, provider_links, provider_search_ext, provider_links_ext, fetch_plugin_bytes, provider_specs, extract_stream, register_stream_session, probe_stream_size, find_season_trailer, mal_details, fetch_repository, fetch_mega_repositories, cast_photos, search_subtitles, download_subtitle, search_subtitles_free, download_subtitle_free, download_subtitle_url, search_subtitles_wyzie, download_subtitle_wyzie, download_subtitle_subf2m, google_sign_in, google_refresh, google_token_store, google_token_delete, google_drive_load, google_drive_save, open_external, app_info, check_update, download_update, install_update, downloads::download_start, downloads::download_list, downloads::download_pause, downloads::download_resume, downloads::download_cancel, downloads::download_delete, downloads::download_get_dir, downloads::download_set_dir, downloads::download_open_dir, page_text, mpv_window::mpv_play, mpv_window::mpv_stop, mpv_window::mpv_place, mpv_window::mpv_send, mpv_window::mpv_status, mpv_window::mpv_dll_path, subtitle_key_store, subtitle_key_load, subtitle_key_delete])
         .build(tauri::generate_context!());
     let app = match app {
         Ok(app) => app,

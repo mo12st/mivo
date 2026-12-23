@@ -9397,6 +9397,8 @@ function wireEpisodeNav(item, ep, onGo, onResolve) {
   }).catch(() => {});
   if (prevBtn) prevBtn.onclick = () => { if (nav.prev) onGo(nav.prev); };
   if (nextBtn) nextBtn.onclick = () => { if (nav.next) onGo(nav.next); };
+  // The bar's More sheet can ask for the same thing the button does.
+  barNextEpisode = () => { if (nav.next) onGo(nav.next); };
   return nav;
 }
 // Jump to a saved scene moment, offline copy first when downloaded.
@@ -10602,7 +10604,7 @@ function settingsSection(sec, version, platform, nativeDllStatus = null) {
         sToggle("nativeEngine", t("nativeEngine")), "libmpv native engine") : "",
       platform === "windows" && settings.nativeEngine
         ? sRow(t("nativeControls"), t("nativeControlsBody"),
-          sToggle("nativeControls", t("nativeControls")), "mpv osc on-screen controller") : "",
+          sToggle("nativeControls", t("nativeControls")), "mivo player bar over the native video") : "",
       sRow(t("fullscreenOnPlay"), t("fullscreenOnPlayBody"), sToggle("fullscreenOnPlay", t("fullscreenOnPlay"))),
       sRow(t("seekStep"), t("seekStepBody"), sSlider("seekStep", 5, 60, 5, "s")),
       sRow(t("volumeStep"), "", sSlider("volumeStep", 5, 25, 5, "pct")),
@@ -17076,6 +17078,59 @@ async function extractDirect(url, provider) {
 // Returns true only when the call was actually issued; every failure
 // path falls back to the HTML5 branch that would have run anyway, so a
 // missing DLL or a refused window cannot leave a black rectangle.
+//
+// While it runs, nativeSession holds what the bar cannot know by itself:
+// the sources it may switch to and where it is. The bar sends its picks
+// back with script-message, which mpv_window.rs forwards as a Tauri event.
+let nativeSession = null;
+// The current player's next-episode action, so the bar's More sheet can
+// advance without knowing anything about the queue.
+let barNextEpisode = null;
+
+function nativeQualityList() {
+  const cands = Array.isArray(nativeSession?.candidates) ? nativeSession.candidates : [];
+  return cands.map((c, i) => ({
+    id: String(i),
+    label: c?.quality ? `${c.quality}p` : `${t("source") || "Source"} ${i + 1}`,
+    meta: c?.provider || c?.server || "",
+  }));
+}
+
+function nativeTellBar(name, arg) {
+  try {
+    const invoke = window.__TAURI__?.core?.invoke || window.__TAURI__?.invoke;
+    if (!invoke) return;
+    invoke("mpv_send", { name, arg: String(arg ?? "") }).catch(() => {});
+  } catch { /* the bar is a nicety; the player never depends on it */ }
+}
+
+function nativeSwitchQuality(id, at) {
+  const idx = Number(id);
+  const c = nativeSession?.candidates?.[idx];
+  if (!c?.url) return;
+  const next = { ...(nativeSession.opts || {}), candIdx: idx, start: Number(at) || 0 };
+  const invoke = window.__TAURI__?.core?.invoke || window.__TAURI__?.invoke;
+  const go = () => nativePlayAttempt(c.url, next, () => {});
+  if (!invoke) return;
+  invoke("mpv_stop").then(go).catch(go);
+}
+
+function nativeOnBarMessage(payload) {
+  const name = payload?.name;
+  const arg = payload?.arg ?? "";
+  if (name === "mivo-quality") {
+    const [id, at] = String(arg).split(/\s+/);
+    nativeSwitchQuality(id, at);
+  } else if (name === "mivo-next") {
+    if (typeof barNextEpisode === "function") barNextEpisode();
+  }
+}
+
+try {
+  const ev = window.__TAURI__?.event;
+  if (ev?.listen) ev.listen("mivo://mpv-message", (e) => nativeOnBarMessage(e.payload));
+} catch { /* no bridge, no bar messages */ }
+
 function nativePlayAttempt(url, opts, fallbackHtml5) {
   try {
     const invoke = window.__TAURI__?.core?.invoke || window.__TAURI__?.invoke;
@@ -17086,8 +17141,15 @@ function nativePlayAttempt(url, opts, fallbackHtml5) {
       .filter(([k, v]) => k && v != null)
       .map(([k, v]) => [k, String(v)]);
     const playback = currentPlayback;
+    nativeSession = {
+      url, opts, headers,
+      candIdx: Number(opts?.candIdx) || 0,
+      candidates: Array.isArray(opts?.candidates) ? opts.candidates : [],
+    };
     const pending = invoke("mpv_play", {
       url, headers, nativeControls: !!settings.nativeControls,
+      // A title resumes where it was left; 0 means from the start.
+      start: Number(opts?.start) || 0,
       x: Math.round(r.left), y: Math.round(r.top),
       w: Math.max(1, Math.round(r.width)), h: Math.max(1, Math.round(r.height)),
     });
@@ -17096,6 +17158,14 @@ function nativePlayAttempt(url, opts, fallbackHtml5) {
       logEvent(`native-play host=${hostOfUrl(url)}`
         + ` rect=${Math.round(r.width)}x${Math.round(r.height)}`
         + ` hls=${currentPlayback?.hls ? 1 : 0}`);
+      // The bar cannot see the app's sources, so it is told what they are;
+      // the pick comes back as mivo-quality.
+      const items = nativeQualityList();
+      if (items.length) {
+        nativeTellBar("qualities", JSON.stringify({
+          current: String(nativeSession?.candIdx ?? 0), items,
+        }));
+      }
     }).catch((e) => {
       if (playback) playback.native = false;
       logEvent(`native-play-failed ${String((e && e.message) || e).slice(0, 120)}`);
