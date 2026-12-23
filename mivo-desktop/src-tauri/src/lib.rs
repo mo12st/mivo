@@ -1716,9 +1716,32 @@ fn provider_client_manual() -> Result<reqwest::Client, String> {
 // what it got and the extractor finds no stream. No sign-in, no
 // paywall, no stored credential.
 static BROWSER_FETCH_BUSY: Mutex<Option<bool>> = Mutex::new(None);
-static BROWSER_FETCH_HOSTS: Mutex<Option<std::collections::HashSet<String>>> =
-    Mutex::new(None);
+/// One webview attempt per host, but not for the rest of the app run:
+/// a host that spent its shot at 21:04 and failed must be able to try
+/// again at 21:20 without him restarting the app. Without this, every
+/// film after the first failed instantly on a host whose single attempt
+/// had already been used.
+const BROWSER_FETCH_HOST_TTL: std::time::Duration =
+    std::time::Duration::from_secs(600);
+static BROWSER_FETCH_HOSTS: Mutex<Option<
+    std::collections::HashMap<String, std::time::Instant>>> = Mutex::new(None);
 static BROWSER_FETCH_SEQ: Mutex<Option<u64>> = Mutex::new(None);
+
+/// Prune hosts whose attempt has aged out, then decide whether this
+/// host may use the webview now (and record the attempt if it may).
+/// Pure so the rule is testable without opening a window.
+fn host_attempt_allowed(
+    map: &mut std::collections::HashMap<String, std::time::Instant>,
+    host: &str,
+    now: std::time::Instant,
+) -> bool {
+    map.retain(|_, t| now.saturating_duration_since(*t) < BROWSER_FETCH_HOST_TTL);
+    if map.contains_key(host) {
+        return false;
+    }
+    map.insert(host.to_string(), now);
+    true
+}
 
 /// The interstitial, not a dead host. Kept narrow on purpose: a real
 /// page that merely mentions Cloudflare must not be re-fetched.
@@ -1753,8 +1776,8 @@ fn host_key_of(url: &str) -> String {
         .to_ascii_lowercase()
 }
 
-/// One hidden webview, one host, one attempt per session. Returns the
-/// rendered DOM once the challenge has cleared.
+/// One hidden webview, one attempt per host per ten minutes. Returns
+/// the rendered DOM once the challenge has cleared.
 async fn browser_fetch_html(url: &str, timeout_ms: u64) -> Result<String, String> {
     let app = APP_HANDLE.get().cloned()
         .ok_or_else(|| "browser fetch unavailable".to_string())?;
@@ -1768,8 +1791,8 @@ async fn browser_fetch_html(url: &str, timeout_ms: u64) -> Result<String, String
         }
         let host = host_key_of(url);
         let mut hosts = BROWSER_FETCH_HOSTS.lock().unwrap();
-        let set = hosts.get_or_insert_with(std::collections::HashSet::new);
-        if !set.insert(host) {
+        let map = hosts.get_or_insert_with(std::collections::HashMap::new);
+        if !host_attempt_allowed(map, &host, std::time::Instant::now()) {
             return Err("browser fetch already tried".to_string());
         }
         *busy = Some(true);
@@ -2075,6 +2098,14 @@ async fn fetch_page_ctx(url: &str, referer: Option<&str>,
                 cookie_retried = true;
             }
             Err(FetchPageError::CookieGate) => {
+                // The cookie was captured and sent and the host still
+                // answered 401/403. That is exactly the case the
+                // webview exists for, so try it before declaring a
+                // wall: skipping it here benched cookie-gated hosts
+                // that a real browser passes.
+                if let Ok(html) = browser_fetch_html(url, 14000).await {
+                    return Ok(html);
+                }
                 return Err("HTTP 403".to_string());
             }
             Err(FetchPageError::Http(status)) => {
@@ -9444,6 +9475,26 @@ pub fn run() {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_walled_host_gets_its_webview_shot_back_after_ten_minutes() {
+        let mut hosts = std::collections::HashMap::new();
+        let t0 = std::time::Instant::now();
+        let at = |s: u64| t0 + std::time::Duration::from_secs(s);
+        assert!(super::host_attempt_allowed(&mut hosts, "sflix.to", at(0)));
+        assert!(!super::host_attempt_allowed(&mut hosts, "sflix.to", at(60)));
+        assert!(!super::host_attempt_allowed(&mut hosts, "sflix.to", at(599)));
+        assert!(super::host_attempt_allowed(&mut hosts, "sflix.to", at(601)));
+        // A different host has its own shot.
+        assert!(super::host_attempt_allowed(&mut hosts, "hydrahd.app", at(0)));
+        assert!(!super::host_attempt_allowed(&mut hosts, "hydrahd.app", at(30)));
+        // Aged-out entries are pruned, not merely ignored: a host that
+        // has not been tried in ten minutes is gone from the map.
+        assert!(super::host_attempt_allowed(&mut hosts, "other.site", at(1300)));
+        assert!(!hosts.contains_key("sflix.to"));
+        assert!(!hosts.contains_key("hydrahd.app"));
+        assert!(hosts.contains_key("other.site"));
+    }
+
     #[test]
     fn evidence_stem_is_a_safe_file_name() {
         assert_eq!(super::evidence_stem("Akwam|720p|ar"), "Akwam-720p-ar");

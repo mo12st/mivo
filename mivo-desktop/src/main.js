@@ -14209,9 +14209,10 @@ async function collectCandidatesInner(item, episode, run, opts = {}) {
       // Aflaam in 3.5s against a flat 2.6s budget, so both were
       // dropped and the hunt ended at its 20s cap with nothing),
       // and the answer that lands after it is still used below.
-      const searchBudget = () => (ORCH?.searchBudgetMs
+      const searchBudget = (webview) => (ORCH?.searchBudgetMs
         ? ORCH.searchBudgetMs({ baseMs: searchBase(), ceilingMs: 7000,
-            elapsedMs: Date.now() - run.startedAt, found: out.length })
+            elapsedMs: Date.now() - run.startedAt, found: out.length,
+            webview: !!webview })
         : searchBase());
       const useResults = async (results) => {
         if (!results || run.abandoned || seenPages.size >= 5) return;
@@ -14293,6 +14294,10 @@ async function collectCandidatesInner(item, episode, run, opts = {}) {
           }
         }));
       };
+      // The hidden webview is tried once per host, so only this
+      // provider's first search can pay for a challenge render (14s).
+      // That attempt gets the extended ceiling; later ones do not.
+      let wallShot = true;
       const runQuery = async (q) => {
         if (run.abandoned || seenPages.size >= 5) return;
         queried = true;
@@ -14300,10 +14305,11 @@ async function collectCandidatesInner(item, episode, run, opts = {}) {
         try { results = await withLateAnswer(
           invoke("provider_search", { provider: prov.internalName, query: q })
             .catch((e) => { failReason = failReason || String(e?.message || e).slice(0, 80); throw e; }),
-          searchBudget(),
+          searchBudget(wallShot),
           (late) => { if (Date.now() - run.startedAt < 30000) useResults(late); });
         } catch (e) { lastHuntError = e;
           failReason = failReason || String(e?.message || e).slice(0, 80); }
+        wallShot = false;
         if (searchMs < 0) {
           searchMs = Date.now() - provT0;
           run.timing?.mark("firstSearch");
@@ -14519,6 +14525,7 @@ async function collectCandidatesInner(item, episode, run, opts = {}) {
             }
           }));
         };
+        let extWallShot = true;
         for (const q of extQueries) {
           if (run.abandoned) break;
           if (seenPages.size >= 4 || ((found || anyLinks)
@@ -14534,10 +14541,12 @@ async function collectCandidatesInner(item, episode, run, opts = {}) {
             .catch((e) => { err = e; throw e; });
           const extBudget = ORCH?.searchBudgetMs
             ? ORCH.searchBudgetMs({ baseMs: Math.min(3500, settings.sourceTimeoutSec * 1000),
-                ceilingMs: 8000, elapsedMs: Date.now() - run.startedAt, found: out.length })
+                ceilingMs: 8000, elapsedMs: Date.now() - run.startedAt, found: out.length,
+                webview: extWallShot })
             : Math.min(3500, settings.sourceTimeoutSec * 1000);
           const results = await withLateAnswer(searchP, extBudget,
             (late) => { if (Date.now() - run.startedAt < 30000) useExtResults(late); });
+          extWallShot = false;
           if (err) {
             // The site answered (HTTP error / no usable search
             // page) or never did (DNS/TLS): different rest times.

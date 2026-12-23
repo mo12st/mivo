@@ -2927,11 +2927,23 @@
   // transport's own ceiling instead of dropping a source that was
   // still answering. With a candidate already in hand the tight
   // budget stays: the tail is enrichment then, not the play path.
+  // A walled host answers 403 and the hidden webview renders the
+  // challenge, which costs up to 14s (lib.rs `browser_fetch_html`). The
+  // search budget was 3.5-8s, so the rescue could not land inside the
+  // time it was given: the provider was counted failed before the
+  // webview answered, and the path was wired to lose. Only the first
+  // attempt at a host can enter the webview (the host is remembered
+  // afterwards), so that attempt alone gets a ceiling past the webview
+  // budget plus a margin. A fast host still answers in its own time:
+  // this is a ceiling, not a wait.
+  const WEBVIEW_BUDGET_MS = 14000;
+  const WEBVIEW_MARGIN_MS = 4000;
   function searchBudgetMs(opts = {}) {
     const num = (v, d) => (Number.isFinite(Number(v)) ? Number(v) : d);
     const base = Math.min(20000, Math.max(800, num(opts.baseMs, 2600)));
-    const ceiling = Math.min(20000,
-      Math.max(base, num(opts.ceilingMs, 7000)));
+    const ceiling = Math.min(20000, opts.webview
+      ? Math.max(base, WEBVIEW_BUDGET_MS + WEBVIEW_MARGIN_MS)
+      : Math.max(base, num(opts.ceilingMs, 7000)));
     if ((Number(opts.found) || 0) > 0) return Math.round(base);
     const elapsed = Math.max(0, Number(opts.elapsedMs) || 0);
     if (elapsed <= 2500) return Math.round(base);
@@ -7862,7 +7874,8 @@
     firstFrameGateActive,
     clampSeekTarget, audioTrackIndexForLang, fragmentSample,
     TTFF_STAGES, createPlaybackTiming, normalizeAnimeThemes,
-    keepLateAnswer, searchBudgetMs, enrichmentGateActive,
+    keepLateAnswer, searchBudgetMs, WEBVIEW_BUDGET_MS, WEBVIEW_MARGIN_MS,
+    enrichmentGateActive,
     rememberHostOf, rememberedSourceEntry, orderProvidersForTitle,
     providerSpeedClass, planProviderOrder, hlsFragmentTimeoutMs,
     mp4TrackLangs, mp4DurationSeconds, mp4MvhdInfo, audioLangsOfTracks, audioLangCode, AUDIO_LANG_ALIASES,
