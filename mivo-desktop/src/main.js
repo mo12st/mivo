@@ -18647,9 +18647,27 @@ function renderVideoPlayer(item, url, opts = {}) {
       video.addEventListener("playing", () => clearTimeout(mediaWatch), { once: true });
     }
   };
-  if (settings.nativeEngine && nativePlayAttempt(url, opts, attachHtml5)) {
+  // A native failure falls back to the HTML5 path, but if that cannot play
+  // either he must not be left looking at a black rectangle. Twelve seconds
+  // - the media guard's own eight plus room for an HLS manifest and segment -
+  // and then the error card says what happened instead of the frame staying
+  // black with nothing to read.
+  const attachHtml5AfterNative = () => {
+    attachHtml5();
+    setTimeout(() => {
+      const v = $("#p-video");
+      const player = $("#player");
+      if (!player || !document.body.contains(player)) return;
+      const moving = !!v && v.readyState >= 2 && (v.currentTime > 0 || !v.paused);
+      if (moving) return;
+      logEvent("native-fallback-no-frame");
+      if (!failOnce("native-fallback")) setState("error");
+    }, 12000);
+  };
+  if (settings.nativeEngine && nativePlayAttempt(url, opts, attachHtml5AfterNative)) {
     // The native engine owns this play; a rejected command invokes the
-    // same HTML5 attachment path used when the flag is off.
+    // HTML5 attachment path above, which also guards against that path
+    // failing quietly.
   } else attachHtml5();
   const srcBtn = $("#p-sources"); if (srcBtn) srcBtn.onclick = openCandidateSheet;
   const nextBtn = $("#p-next");

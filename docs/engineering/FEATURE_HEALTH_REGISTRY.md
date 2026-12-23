@@ -252,9 +252,13 @@ v1.8.109; 1251 tests green at v1.8.128) + Rust `cargo test`, both gated by `preb
   failure line, the DLL search order, the state events); CI job
   `native-bar-proof` plays a local fixture and reads the bar's own pixels
   back; the `build-windows` job now also runs `native-install-proof.ps1`,
-  which installs that run's NSIS setup silently, asserts the DLL beside
-  `Mivo.exe` at the pinned hash, and plays a file through that installed
-  copy with the same pixel checks
+  which installs that run's NSIS setup silently, asserts both DLLs beside
+  `Mivo.exe` at their pinned hashes, loads the installed `libmpv-2.dll` and
+  checks that the `vulkan-1.dll` satisfying its import came from the install
+  directory rather than System32, then plays a file through that installed
+  copy with the same pixel checks; `scripts/check-libmpv-imports.py` reads
+  the real import table in the build job and fails on any dependency that is
+  neither Windows nor shipped
 - Risks: the installer grows from ~6.9 MB to ~40 MB (the DLL is 123 MB raw,
   ~32 MB compressed) — a visible change to what he downloads; hosted runner
   has no GPU driver (d3d11 on WARP), so the proof covers drawing and
@@ -263,9 +267,9 @@ v1.8.109; 1251 tests green at v1.8.128) + Rust `cargo test`, both gated by `preb
   not fail over to another source
 - Verification: CI `native-install-proof` and `native-bar-proof` artifacts
   (frames + JSON); owner-PC frame still required for the final look
-- Status: PARTIAL — delivery and drawing proven in CI; not yet seen on the
-  owner's PC, and the frame export for the up-next still is wired but its
-  webview half is the bar agent's
+- Status: PARTIAL — delivery and drawing proven in CI, including the loader
+  import; on the owner's PC the first run failed on that missing import and
+  the fix (shipping vulkan-1.dll) has not been seen there yet
 
 ## Audio and subtitles
 - Files: `src/main.js`, `src/orchestrator.js`

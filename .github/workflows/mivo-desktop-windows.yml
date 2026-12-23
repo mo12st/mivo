@@ -56,10 +56,22 @@ jobs:
       # is not in git, so the pinned build is fetched and both hashes are
       # checked before the bundle is built: a missing or wrong DLL fails the
       # build here instead of shipping an installer with no native player.
-      - name: Fetch libmpv for the installer (verified)
+      - name: Fetch libmpv and its loader for the installer (verified)
         shell: pwsh
         working-directory: mivo-desktop
         run: ./scripts/fetch-libmpv.ps1
+
+      # The native player failed on his machine because one hard import was
+      # not on it. This reads the real import table of the file the installer
+      # carries and fails on anything Windows does not provide, so the next
+      # archive bump cannot reintroduce that failure silently.
+      - name: libmpv import table gate
+        shell: pwsh
+        working-directory: mivo-desktop
+        run: |
+          python scripts/check-libmpv-imports.py
+          if ($LASTEXITCODE -ne 0) { Write-Host "IMPORT TABLE GATE FAILED"; exit $LASTEXITCODE }
+          Write-Host "IMPORT TABLE GATE PASSED"
 
       - name: Build Windows installers (NSIS + MSI)
         working-directory: mivo-desktop
