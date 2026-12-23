@@ -7,6 +7,14 @@ on:
         description: "Publish the built installer as a GitHub release"
         type: boolean
         default: false
+      hunt:
+        description: "Run the datacenter hunt-timing harness (comparison only)"
+        type: boolean
+        default: false
+      hunt_title:
+        description: "Title id the hunt harness presses Play on"
+        type: string
+        default: "tt1160419"
   push:
     paths:
       - "mivo-desktop/**"
@@ -326,3 +334,41 @@ jobs:
             mivo-desktop/ci-shots/audio-*/audio-panel.png
             mivo-desktop/ci-shots/download-gate-*.json
           if-no-files-found: warn
+
+  # Datacenter hunt timing: a comparison tool, never a target. Dispatch
+  # only, and it says so in its own output. Its numbers say whether a change
+  # cost or saved time on the same runner week to week; they say nothing
+  # about his line, and they cannot speak about the movie path at all.
+  hunt-timing:
+    if: github.event_name == 'workflow_dispatch' && inputs.hunt == true
+    needs: build-windows
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: mivo-app-exe
+          path: probe-exe
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Hunt timing (datacenter)
+        shell: pwsh
+        env:
+          MIVO_HUNT_ID: ${{ inputs.hunt_title }}
+        run: |
+          $ip = (Invoke-RestMethod -Uri "https://api.ipify.org" -TimeoutSec 10)
+          $env:MIVO_RUNNER_IP = "$ip"
+          Write-Host "runner egress ip: $ip"
+          $exe = Get-ChildItem "probe-exe/*.exe" | Select-Object -First 1
+          if (-not $exe) { Write-Error "no exe artifact"; exit 1 }
+          $env:MIVO_CDP_PORT = "9222"
+          $p = Start-Process $exe.FullName -PassThru
+          try {
+            node mivo-desktop/scripts/cdp-probe.mjs 9222 mivo-desktop/ci-shots --hunt-timing
+            $code = $LASTEXITCODE
+          } finally {
+            if (-not $p.HasExited) { $p.Kill() }
+          }
+          exit $code

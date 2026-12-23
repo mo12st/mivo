@@ -133,6 +133,11 @@ async function main() {
     finally { ws.close(); }
     return;
   }
+  if (process.argv.includes("--hunt-timing")) {
+    try { await huntTiming(send, outDir); }
+    finally { ws.close(); }
+    return;
+  }
   ws.close();
   log("CDP REACHED THE APP");
 }
@@ -145,6 +150,114 @@ main().catch((e) => {
   } catch { /* best effort */ }
   process.exit(1);
 });
+
+// ---- hunt timing (datacenter harness) --------------------------------
+// Runs only with --hunt-timing. It presses Play on a real title with no
+// fixture configured, so the app hunts the real providers from this runner,
+// and prints the app's own hunt-timeline line (src/hunt-timeline.js).
+//
+// Two facts the harness prints with every number, so no reader has to know
+// them beforehand:
+//  - this is a datacenter measurement, and the runner's egress IP is on the
+//    line, because that IP changes between runs;
+//  - it cannot measure the movie path: vidrift, the family the film path
+//    leans on, refuses the runner with a 403 and a 9-byte body.
+async function huntTiming(send, outDir) {
+  const evalJs = async (expression) => {
+    const r = await send("Runtime.evaluate",
+      { expression, returnByValue: true, awaitPromise: true });
+    if (r.exceptionDetails) throw new Error(r.exceptionDetails.text || "eval failed");
+    return r.result?.value;
+  };
+  const click = async (selector) => {
+    const box = await evalJs(`(() => {
+      const el = document.querySelector(${JSON.stringify(selector)});
+      if (!el) return null;
+      el.scrollIntoView({block:"center"});
+      const r = el.getBoundingClientRect();
+      if (!r.width || !r.height) return null;
+      return {x: r.left + r.width/2, y: r.top + r.height/2};
+    })()`);
+    if (!box) return null;
+    for (const type of ["mousePressed", "mouseReleased"])
+      await send("Input.dispatchMouseEvent",
+        { type, x: box.x, y: box.y, button: "left", clickCount: 1 });
+    return box;
+  };
+  const id = String(process.env.MIVO_HUNT_ID || "tt1160419").trim();
+  const ip = String(process.env.MIVO_RUNNER_IP || "unknown").trim();
+  const label = (msg) => log(`[hunt-timing] ${msg}`);
+  label(`datacenter=yes runner_ip=${ip} title=${id}`);
+  label("not his line: a datacenter runner, and the movie path cannot be measured here "
+    + "(vidrift, the family films lean on, answers this runner with 403 and a 9-byte body)");
+
+  // No streamUrl: a configured stream would short-circuit the hunt and the
+  // number would be a fixture number wearing a datacenter label.
+  await evalJs(`(() => {
+    const s = JSON.parse(localStorage.getItem('mivo-settings')||'{}');
+    s.onboarded = true;
+    delete s.streamUrl;
+    localStorage.setItem('mivo-settings', JSON.stringify(s));
+    return true;
+  })()`);
+  await send("Page.reload", { ignoreCache: false });
+  await sleep(6000);
+  const guest = '[data-a="welcome-guest"]';
+  if (await evalJs(`!!document.querySelector('${guest}')`)) {
+    await click(guest);
+    await sleep(1500);
+  }
+
+  // The bundled home snapshot carries real ids, so this works with no
+  // catalog call: [data-a="watch"][data-id="tt..."] is the card's own button.
+  const sel = `[data-a="watch"][data-id="${id}"]`;
+  let haveCard = await evalJs(`!!document.querySelector(${JSON.stringify(sel)})`);
+  if (!haveCard) {
+    // The card may not be on the first rail; search the whole page.
+    haveCard = await evalJs(`[...document.querySelectorAll('[data-a="watch"]')]
+      .some((e) => e.dataset.id === ${JSON.stringify(id)})`);
+  }
+  if (!haveCard) {
+    label(`no card for ${id} on the home page: the harness has nothing to press`);
+    process.exit(2);
+  }
+  if (!(await click(sel))) {
+    label(`card for ${id} had no box: nothing to press`);
+    process.exit(2);
+  }
+  label(`pressed Play on ${id}`);
+
+  // The line lands at the first frame. Until then the hunt is still
+  // running, and a hunt that finds nothing never writes it at all.
+  const until = Date.now() + 90000;
+  let lines = [];
+  while (Date.now() < until) {
+    lines = await evalJs(`(window.__mivoPhaseRing || [])
+      .filter((l) => /hunt-timeline|hunt-family|hunt-wait|ttff total/.test(l))`);
+    if (lines && lines.some((l) => l.includes("hunt-timeline"))) break;
+    await sleep(2000);
+  }
+  for (const l of lines || []) label(l.replace(/^\S+\s+/, ""));
+  if (!lines || !lines.some((l) => l.includes("hunt-timeline"))) {
+    // No first frame, so no timeline. Say what the sheet says instead of
+    // reporting a number that does not exist.
+    const sheet = await evalJs(`(() => {
+      const b = document.querySelector('[data-a="psources"]');
+      if (!b) return "no sources control on screen";
+      b.click();
+      return "opened the sources sheet";
+    })()`);
+    await sleep(1500);
+    const text = await evalJs(`(() => {
+      const m = document.querySelector('.modal');
+      return m ? m.innerText.replace(/\s+/g, " ").slice(0, 600) : "no sheet";
+    })()`);
+    label(`no hunt-timeline line within 90s (${sheet}): ${text}`);
+    label("this is the honest datacenter result for today: the hunt did not reach a frame here");
+    process.exit(2);
+  }
+  label(`measured runner_ip=${ip} - datacenter numbers, not his line`);
+}
 
 // ---- play gate (stage 1.1, objective 2) -------------------------------
 // Runs only with --play. Clicks a real title, then Play, through CDP at
