@@ -2829,6 +2829,7 @@ local proof_still = os.getenv("MIVO_BAR_PROOF_STILL")
 local proof_arabic = os.getenv("MIVO_BAR_PROOF_ARABIC")
 local proof_error = os.getenv("MIVO_BAR_PROOF_ERROR")
 local proof_caption = os.getenv("MIVO_BAR_PROOF_CAPTION")
+local proof_dump = os.getenv("MIVO_BAR_PROOF_DUMP")
 
 if proof_shot then
     local f = io.open(proof_shot .. ".loaded", "w")
@@ -2887,6 +2888,16 @@ local function shot_to(path)
     state.fad_in = 0
     state.fad_out = 0
     render()
+    -- A frame that does not draw is a string that did not draw: keep the exact
+    -- overlay beside the shot so the next reader can see what libass was given
+    -- rather than guess at it.
+    if proof_dump then
+        local f = io.open(path .. ".ass", "w")
+        if f then
+            f:write(osd.data or "")
+            f:close()
+        end
+    end
     local mode = "window"
     mp.command_native({ "screenshot-to-file", path, mode })
     local size = file_size(path)
@@ -3525,6 +3536,10 @@ local function arm_proof()
     if dur > 20 then
         mp.commandv("seek", string.format("%.3f", dur * 0.5), "absolute")
     end
+    -- The shots take longer than the fixture's tail. A file that ends before
+    -- the last shot takes the report with it, and the run fails with nothing
+    -- to read, so the proof holds the picture instead of racing it.
+    mp.set_property("pause", "yes")
     local panels = {}
     if proof_panels then
         for name in proof_panels:gmatch("[^,]+") do

@@ -67,6 +67,9 @@ $env:MIVO_BAR_PROOF_UPNEXT = '{"open":true,"eyebrow":"UP NEXT","title":"The Vani
 # The caption inset: four frames from the subtitles panel, with a number and
 # with nothing in each direction. The pair with nothing is the control.
 $env:MIVO_BAR_PROOF_CAPTION = "1"
+# Keep the exact overlay text beside every frame: a frame that does not draw is
+# a string that did not draw, and reading it beats guessing at it.
+$env:MIVO_BAR_PROOF_DUMP = "1"
 # The pill is not a panel: it gets its own frame.
 $env:MIVO_BAR_PROOF_BUFFERING = "1"
 # The episode pair: two neighbours to name, and a hover frame for each side.
