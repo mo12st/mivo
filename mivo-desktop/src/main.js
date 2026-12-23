@@ -2089,6 +2089,18 @@ function recordDomain(ext, outcome) {
     ext.domain, outcome, { guessed: !!ext.guessed,
       online: typeof navigator === "undefined"
         || navigator.onLine !== false });
+  // One line per non-ok answer, so a bench can be told from a death in
+  // the log after the fact: the outcome, how long the rest is, and the
+  // failure count the rest was chosen from.
+  if (outcome !== "ok") {
+    try {
+      const rec = domainHealthCache[ORCH.domainKey?.(ext.domain)] || {};
+      phaseLog(`domain-outcome host=${ext.domain}`
+        + ` outcome=${rec.outcome || outcome}`
+        + ` rest=${Math.round(((rec.until || 0) - Date.now()) / 60000)}m`
+        + ` fails=${rec.fails || 0} guessed=${rec.guessed ? 1 : 0}`);
+    } catch { /* diagnostics never throw */ }
+  }
   clearTimeout(domainHealthTimer);
   domainHealthTimer = setTimeout(() => {
     try { localStorage.setItem("mivo.domainHealth.v1",
@@ -14541,8 +14553,16 @@ async function collectCandidatesInner(item, episode, run, opts = {}) {
           if (err) {
             // The site answered (HTTP error / no usable search
             // page) or never did (DNS/TLS): different rest times.
-            errorKind = /HTTP \d|No results/i
-              .test(String(err?.message || err)) ? "useless" : "fail";
+            // A 403 / 429 / challenge is a WALL, not a death: it must
+            // not count as a failure and must not bench the domain for
+            // twelve hours (seven days when guessed). ORCH decides.
+            {
+              const msg = String(err?.message || err);
+              const code = (msg.match(/\b(?:HTTP|responded with)\s*(\d{3})\b/i) || [])[1];
+              errorKind = ORCH?.domainOutcomeFor
+                ? ORCH.domainOutcomeFor(code || 0, msg)
+                : (/HTTP \d|No results/i.test(msg) ? "useless" : "fail");
+            }
           }
           if (results) responded = true;
           // No answer from this host: a second query to the same
@@ -14559,7 +14579,8 @@ async function collectCandidatesInner(item, episode, run, opts = {}) {
 
       setStatus(`ext:${ext.internalName}`, ext.name,
         found ? "found" : matched ? "no-links"
-          : responded ? "no-results" : "failed",
+          : responded ? "no-results"
+          : errorKind === "blocked" ? "blocked" : "failed",
         { count: found, guessed: ext.guessed, domain: ext.domain });
     }
   };
@@ -16665,7 +16686,8 @@ function openCandidateSheet() {
     : e.state === "no-results" ? t("stNoResults")
     : e.state === "resting" ? t("stResting")
     : e.state === "deferred" ? t("stDeferred")
-    : e.state === "no-domain" ? t("stNoDomain") : t("stFailed");
+    : e.state === "no-domain" ? t("stNoDomain")
+    : e.state === "blocked" ? t("stBlocked") : t("stFailed");
   const order = { found: 0, "no-links": 1, searching: 2, queued: 3 };
   const wasOpen = $("#src-body details")?.open;
   const scroll = $(".modal")?.scrollTop || 0;

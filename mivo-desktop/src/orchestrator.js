@@ -4987,12 +4987,37 @@
   const DOMAIN_HEALTH_MAX = 600;
   const domainKey = (d) => String(d || "").toLowerCase()
     .replace(/^www\./, "").trim();
+  // A 403 or a Cloudflare challenge is a WALL, not a death. Resting a
+  // domain for 12 hours (7 days when guessed) because it answered a
+  // datacenter with a challenge benched working providers for a week and
+  // looked to him exactly like sources that are dead. `blocked` gets a
+  // short cool-down, no failure counted, and the outcome is stored so a
+  // bench can be told apart from a death after the fact.
+  const BLOCKED_COOLDOWN_MS = 15 * 60e3;
+  const BLOCKED_COOLDOWN_GUESSED_MS = 60 * 60e3;
   function domainCooldownMs(fails, guessed, outcome) {
     const H = 3600e3, D = 24 * H;
+    if (outcome === "blocked")
+      return guessed ? BLOCKED_COOLDOWN_GUESSED_MS : BLOCKED_COOLDOWN_MS;
     if (guessed) return outcome === "useless" ? 7 * D : 30 * D;
     if (outcome === "useless") return 12 * H;
     return fails <= 1 ? 6 * H : fails === 2 ? D
       : fails === 3 ? 3 * D : 7 * D;
+  }
+  // What a provider answer actually was. 403/429/451 and the shapes a
+  // challenge takes are `blocked`; an HTTP error or an empty search page
+  // is `useless`; anything else (DNS, TLS, timeout) is `fail`.
+  function domainOutcomeFor(status, text) {
+    const code = Number(status) || 0;
+    if (code === 403 || code === 429 || code === 451) return "blocked";
+    // Any other HTTP status is an answer, not silence.
+    if (code >= 400) return "useless";
+    const t = String(text || "");
+    if (/\b(403|429|451)\b/.test(t)) return "blocked";
+    if (/just a moment|checking your browser|cf-mitigated|challenge|captcha|access denied|too many requests|blocked by/i.test(t))
+      return "blocked";
+    if (/HTTP \d|No results|responded with \d{3}/i.test(t)) return "useless";
+    return "fail";
   }
   function recordDomainHealth(store, domain, outcome, opts = {}) {
     const key = domainKey(domain);
@@ -5002,12 +5027,20 @@
     const prev = out[key] || {};
     if (outcome === "ok") {
       out[key] = { fails: 0, lastOk: now, lastTry: now,
-        guessed: !!opts.guessed, until: 0 };
+        guessed: !!opts.guessed, until: 0, outcome: "ok" };
+    } else if (outcome === "blocked") {
+      // No failure counted: a wall is not the provider's fault and must
+      // not push it toward the dead tiers.
+      out[key] = { fails: prev.fails || 0, lastOk: prev.lastOk || 0,
+        lastTry: now, guessed: !!opts.guessed,
+        until: now + domainCooldownMs(prev.fails || 0, !!opts.guessed, "blocked"),
+        outcome: "blocked" };
     } else {
       const fails = (prev.fails || 0) + 1;
       out[key] = { fails, lastOk: prev.lastOk || 0, lastTry: now,
         guessed: !!opts.guessed,
-        until: now + domainCooldownMs(fails, !!opts.guessed, outcome) };
+        until: now + domainCooldownMs(fails, !!opts.guessed, outcome),
+        outcome };
     }
     // Bounded + self-cleaning: drop entries untouched for 90 days,
     // then the oldest beyond the cap.
@@ -7910,7 +7943,7 @@
     recordDirectMp4, directMp4Count,
     pluginHostCandidates, pickPluginDomain, zipDirectory, zipEntryBytes,
     pluginDomainFromArchive,
-    recordDomainHealth, domainResting, planExtensionHunt, deepRescueNeeded,
+    recordDomainHealth, domainOutcomeFor, domainResting, domainKey, planExtensionHunt, deepRescueNeeded,
     normalizeRepoUrl, normalizeRepositoryIndex, mergeRepositoryRefresh,
     repositoryBackoffMs, repositoryHealth, aggregateExtensions,
     THEMES, THEME_FONTS, themeById, validateTheme,
