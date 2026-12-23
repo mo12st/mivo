@@ -223,6 +223,31 @@ async function main() {
     if (!existsSync(card)) problems.push(`no hover card shot at ${card}`);
     else if (statSync(card).size <= 1000) problems.push(`the hover card shot is empty (${statSync(card).size} bytes)`);
   }
+  if (process.env.MIVO_BAR_PROOF_CAPTION) {
+    // Four frames, and the override the bar actually applied for each: the two
+    // with no number must be empty, or the pair with a number proves nothing.
+    const want = {
+      "-caption.png": /^MarginR=\d+$/,
+      "-caption-none.png": /^$/,
+      "-caption-ar.png": /^MarginL=\d+,Alignment=3$/,
+      "-caption-ar-none.png": /^$/,
+    };
+    const note = `${shot}.caption`;
+    const applied = existsSync(note)
+      ? Object.fromEntries(readFileSync(note, "utf8").trim().split("\n").map((l) => {
+        const i = l.indexOf("=");
+        return [l.slice(0, i), l.slice(i + 1)];
+      }))
+      : {};
+    for (const [suffix, pattern] of Object.entries(want)) {
+      const p = shot.replace(/\.png$/, suffix);
+      if (!existsSync(p)) problems.push(`no caption frame at ${p}`);
+      else if (statSync(p).size <= 1000) problems.push(`the caption frame is empty (${p})`);
+      const got = applied[suffix];
+      if (got === undefined) problems.push(`the bar recorded no inset for ${suffix}`);
+      else if (!pattern.test(got)) problems.push(`${suffix} applied "${got}", expected ${pattern}`);
+    }
+  }
   if (process.env.MIVO_BAR_PROOF_BUFFERING) {
     const pill = shot.replace(/\.png$/, "-buffering.png");
     if (!existsSync(pill)) problems.push(`no buffering pill shot at ${pill}`);

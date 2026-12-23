@@ -616,11 +616,15 @@ test("the caption inset uses the app's script resolution, and stays off without 
   // is only 600 there when the script is authored at the window's width. The
   // app sends the pair; the bar converts.
   assert.match(bar, /local CAPTION_INSET = 600/);
-  assert.match(bar, /local units = round\(CAPTION_INSET \* sw \/ vw\)/);
+  // The divisor is the displayed width, not the coded one: libass maps the
+  // script onto the video as the window shows it. 600 * 640/640 would have
+  // been 600 units, 1500 px, and pushed the caption off a 1600 px frame.
+  assert.match(bar, /local units = round\(CAPTION_INSET \* sw \/ shown_w\)/);
+  assert.match(bar, /local shown_w = state\.fw/);
   assert.match(bar, /mp\.register_script_message\("caption-space"/);
   // Absence is not zero: no message, an empty payload or a zero width leaves
   // the inset off rather than guessing a PlayRes.
-  assert.match(bar, /if not sw or not vw or sw <= 0 or vw <= 0 then\n\s*return ""/);
+  assert.match(bar, /if not sw or sw <= 0 or not shown_w or shown_w <= 0 then\n\s*return ""/);
   assert.match(bar, /state\.caption_space = nil/);
   // A late message applies with a panel already open, and a track change drops
   // the old number so an active inset cannot outlive the track it described.

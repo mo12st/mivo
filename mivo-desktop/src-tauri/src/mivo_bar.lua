@@ -2707,11 +2707,18 @@ local function caption_inset_want()
     if not state.panel or type(sp) ~= "table" then
         return ""
     end
-    local sw, vw = tonumber(sp.script_w), tonumber(sp.video_w)
-    if not sw or not vw or sw <= 0 or vw <= 0 then
+    local sw = tonumber(sp.script_w)
+    -- libass maps the script's units onto the video as it is displayed in the
+    -- window, not onto its coded size: a 640-wide script shown in a 1600-wide
+    -- window is 2.5 window px per unit. So the divisor is the displayed width
+    -- the bar already knows, and video_w from the app is deliberately unused:
+    -- 600 * 640/640 would have been 600 units, i.e. 1500 px, and pushed the
+    -- caption off a 1600 px frame. Measured, not guessed.
+    local shown_w = state.fw
+    if not sw or sw <= 0 or not shown_w or shown_w <= 0 then
         return ""
     end
-    local units = round(CAPTION_INSET * sw / vw)
+    local units = round(CAPTION_INSET * sw / shown_w)
     if state.rtl then
         return "MarginL=" .. units .. ",Alignment=3"
     end
@@ -2804,6 +2811,7 @@ local proof_hover = os.getenv("MIVO_BAR_PROOF_HOVER")
 local proof_still = os.getenv("MIVO_BAR_PROOF_STILL")
 local proof_arabic = os.getenv("MIVO_BAR_PROOF_ARABIC")
 local proof_error = os.getenv("MIVO_BAR_PROOF_ERROR")
+local proof_caption = os.getenv("MIVO_BAR_PROOF_CAPTION")
 
 if proof_shot then
     local f = io.open(proof_shot .. ".loaded", "w")
@@ -3570,6 +3578,58 @@ local function arm_proof()
             shoot_panels(i + 1)
         end)
     end
+    -- The caption inset needs a caption that obeys style margins, and every
+    -- event in the fixture's own ASS carries an explicit \pos. The sidecar
+    -- beside the media has a Default style and no \pos, so the block moves when
+    -- the inset is set. Four frames from one panel: with a number and with
+    -- nothing, in each direction, because the pair with nothing is the control.
+    local function shoot_caption(next_fn)
+        if not proof_caption then
+            next_fn()
+            return
+        end
+        local media = mp.get_property("path") or ""
+        mp.commandv("sub-add", media:gsub("%.mkv$", ".ass"), "select")
+        state.panel = "subs"
+        state.panel_kind = "subs"
+        local shots = {
+            { suffix = "-caption.png", rtl = false, space = { script_w = 640, video_w = 640 } },
+            { suffix = "-caption-none.png", rtl = false, space = nil },
+            { suffix = "-caption-ar.png", rtl = true, space = { script_w = 640, video_w = 640 } },
+            { suffix = "-caption-ar-none.png", rtl = true, space = nil },
+        }
+        local lines = {}
+        local function step(i)
+            if i > #shots then
+                local f = io.open(proof_shot .. ".caption", "w")
+                if f then
+                    f:write(table.concat(lines, "\n") .. "\n")
+                    f:close()
+                end
+                state.caption_space = nil
+                state.rtl = was_rtl
+                close_panel()
+                render()
+                next_fn()
+                return
+            end
+            local sh = shots[i]
+            state.rtl = sh.rtl
+            state.caption_space = sh.space
+            show()
+            render()
+            mp.add_timeout(0.6, function()
+                local path = proof_shot:gsub("%.png$", "") .. sh.suffix
+                local size = shot_to(path)
+                lines[#lines + 1] = sh.suffix .. "=" .. tostring(state.caption_inset or "")
+                mp.log("info", string.format("mivo bar proof caption=%s inset=%s bytes=%s",
+                    tostring(path), tostring(state.caption_inset), tostring(size)))
+                step(i + 1)
+            end)
+        end
+        step(1)
+    end
+
     -- Arabic proof frames: the card's eyebrow, the pill's label and the
     -- panel headers are the three places the bar draws Arabic, and a composite
     -- is the only place that can show whether it is shaped.
@@ -3635,7 +3695,7 @@ local function arm_proof()
 
     local function shoot_hover()
         if not proof_hover then
-            shoot_arabic(function() shoot_panels(1) end)
+            shoot_arabic(function() shoot_caption(function() shoot_panels(1) end) end)
             return
         end
         -- Hovering a button is what a mouse does; the proof puts the state
@@ -3653,7 +3713,7 @@ local function arm_proof()
                 state.hover = nil
                 state.hover_ep = nil
                 render()
-                shoot_panels(1)
+                shoot_caption(function() shoot_panels(1) end)
             end)
         end)
     end
