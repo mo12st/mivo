@@ -607,7 +607,11 @@ const DEFAULT_GOOGLE_CLIENT_SECRET = ["GOCSPX-J", "AFkMjwGg", "3UrtbsvL", "FYFdt
 // Anything not translated here falls back to English in t() — never
 // a raw key. Arabic stays the only RTL language.
 const UI_LANGS = [["en","English"],["ar","العربية"],["eg","مصري"],["fr","Français"],["es","Español"],["de","Deutsch"],["tr","Türkçe"]];
-const uiLocale = () => ({ar:"ar-EG",eg:"ar-EG",fr:"fr-FR",es:"es-ES",de:"de-DE",tr:"tr-TR"}[settings.lang] || "en-GB");
+// engine/ui: the design system keeps numbers Latin in both directions
+// ("they read faster and they match the player's timecode"), so the Arabic
+// locale asks for Latin digits with -u-nu-latn. Month and weekday names stay
+// Arabic; only the numerals change: ٢٦ ديسمبر ٢٠٢٦ -> 26 ديسمبر 2026.
+const uiLocale = () => ({ar:"ar-EG-u-nu-latn",eg:"ar-EG-u-nu-latn",fr:"fr-FR",es:"es-ES",de:"de-DE",tr:"tr-TR"}[settings.lang] || "en-GB");
 
 const LANGS=[
 ["ar","Arabic","العربية","arabic|مدبلج|دبلجة"],["en","English","English","english"],
@@ -2184,7 +2188,7 @@ function renderTop() {
     ? { value: oldInp.value, start: oldInp.selectionStart,
         end: oldInp.selectionEnd } : null;
   $("#top").innerHTML = `
-    <div class="brand" aria-label="Mivo"><img class="brand-gem" src="logo-${accentKey()}.png" alt=""><span class="wordmark">MIVO</span></div>
+    <div class="brand" aria-label="Mivo"><img class="brand-gem" src="logo-${accentKey()}.png" alt=""><img class="wordmark" src="logo-wordmark.svg" alt="Mivo" width="96" height="34"></div>
     ${navStack.length || view !== "home" ? `<button class="ib" data-a="back" aria-label="${t("back")}" title="${t("back")}"><span class="flip">${ic("chevL")}</span></button>` : ""}
     <div class="sp" style="flex:1"></div>
     <div class="sbar">${ic("search")}<input id="tsearch" value="${esc(CATALOG_VIEWS.includes(view) ? D.q : "")}" placeholder="${esc(t("searchPh"))}" autocomplete="off" aria-label="${t("discover")}"><kbd>Ctrl K</kbd>
@@ -4288,7 +4292,7 @@ function paintSeasonalAnime(box) {
       // was a fake total. Past the cap show the loaded count only.
       animeSeasonState.total >= 5000 ? 0
         : animeSeasonState.total || all.length))}</p>`
-    + (schedule.length ? `<div class="season-schedule"><h3>${t("airingSchedule")}</h3>${schedule.map((i) => `<button data-a="open" data-id="${esc(i.id)}" data-type="${esc(i.media_type)}"><b>${esc(i.title)}</b><span>${esc(t("nextAiring")(i.nextAiring.episode, fmtDate(new Date(i.nextAiring.at).toISOString())))} · ${esc(new Date(i.nextAiring.at).toLocaleTimeString(["ar","eg"].includes(settings.lang) ? "ar-EG" : undefined, { hour: "numeric", minute: "2-digit" }))}</span></button>`).join("")}</div>` : "")
+    + (schedule.length ? `<div class="season-schedule"><h3>${t("airingSchedule")}</h3>${schedule.map((i) => `<button data-a="open" data-id="${esc(i.id)}" data-type="${esc(i.media_type)}"><b>${esc(i.title)}</b><span>${esc(t("nextAiring")(i.nextAiring.episode, fmtDate(new Date(i.nextAiring.at).toISOString())))} · ${esc(new Date(i.nextAiring.at).toLocaleTimeString(["ar","eg"].includes(settings.lang) ? "ar-EG-u-nu-latn" : undefined, { hour: "numeric", minute: "2-digit" }))}</span></button>`).join("")}</div>` : "")
     + (list.length ? `<div class="grid season-grid">${list.map(seasonCardHtml).join("")}</div>`
       : `<p class="src-note">${t("seasonEmpty")}</p>`)
     + (animeSeasonState.hasNext
@@ -20383,7 +20387,7 @@ function showWelcome() {
   modal(`<div class="welcome">
     <div class="welcome-gem wst" style="--d:0ms">
       <img class="brand-gem" src="logo-${accentKey()}.png" alt="">
-      <span class="wordmark">MIVO</span>
+      <img class="wordmark" src="logo-wordmark.svg" alt="Mivo" width="96" height="34">
     </div>
     <h2 class="wst" style="--d:90ms">${esc(t("welcomeTitle"))} <span dir="auto">${["ar","eg"].includes(settings.lang) ? "Welcome to Mivo" : "أهلًا بيك في Mivo"}</span></h2>
     <p class="wst" style="--d:170ms">${esc(t("welcomeBody"))}</p>
