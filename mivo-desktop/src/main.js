@@ -5613,6 +5613,16 @@ async function loadEpisodeArt(item = currentItem) {
   }
   if (!rows?.length) { episodeArtTried.delete(key); return; }
   const merged = ORCH.mergeEpisodeMetadata(item.episodes, rows, item);
+  // A stored title no source agrees with is a line in the log, not a
+  // notice on the screen: the next wrong name is visible here before
+  // it is visible on his page.
+  if (merged.renamed || merged.disputed?.length) {
+    const ex = merged.disputed?.[0];
+    phaseLog(`ep-name-audit ${item.id} disputed=${merged.disputed?.length || 0}`
+      + ` corrected=${merged.renamed || 0}`
+      + (ex ? ` first=S${ex.season}E${ex.episode} held=${JSON.stringify(ex.held)}`
+        + ` offered=${JSON.stringify(ex.offered)} sources=${ex.sources}` : ""));
+  }
   if (!merged.changed) {
     syncEpisodeCountHeader(item, view === "watch" ? (watchCtx?.season ?? selSeason) : selSeason);
     return;

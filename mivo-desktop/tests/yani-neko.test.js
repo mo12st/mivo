@@ -158,3 +158,27 @@ test("the AniList page ends with the series' own twelve names", () => {
   assert.equal(merged.episodes.length, 12);
   assert.deepEqual(merged.episodes.map((e) => e.name), realNames);
 });
+
+test("the audit names a disputed row without touching it", () => {
+  // One source offering a different name is not enough to rewrite a
+  // stored title, but it is enough to say so in the log.
+  const stale = anilistItem();
+  for (const e of stale.episodes) e.name = `"Yani Neko" Mini Anime #${e.episode}`;
+  const one = [{ season: 1, episode: 1, name: "Real 1", _src: "cinemeta" }];
+  const m = O.mergeEpisodeMetadata(stale.episodes, one, stale);
+  assert.equal(m.renamed, 0, "nothing corrected on one source");
+  assert.equal(m.disputed.length, 1);
+  assert.equal(m.disputed[0].episode, 1);
+  assert.equal(m.disputed[0].held, '"Yani Neko" Mini Anime #1');
+  assert.equal(m.disputed[0].offered, "real 1");
+  assert.equal(m.disputed[0].sources, 1);
+  // Two sources: corrected, and counted as corrected rather than disputed.
+  const two = [...one, { season: 1, episode: 1, name: "Wording 1", _src: "tvmaze" }];
+  const m2 = O.mergeEpisodeMetadata(stale.episodes, two, stale);
+  assert.equal(m2.renamed, 1);
+  assert.equal(m2.disputed.length, 0);
+  // A clean page says nothing at all.
+  const clean = O.mergeEpisodeMetadata(anilistItem().episodes, [], {});
+  assert.equal(clean.renamed, 0);
+  assert.equal(clean.disputed.length, 0);
+});

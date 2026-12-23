@@ -5680,6 +5680,12 @@
       offered.set(key, byName);
     }
     let changed = 0;
+    // Audit trail for the log: a name we hold that the sources do not
+    // agree with. Disputed names that were corrected are counted; the
+    // ones left alone are kept with what was offered, so a wrong title
+    // is a line in the log before it is a surprise on his screen.
+    let renamed = 0;
+    const disputed = [];
     for (const e of eps) {
       const r = byKey.get((+e.season || 0) + ":" + (+e.episode || 0));
       if (!r) continue;
@@ -5693,7 +5699,11 @@
         if (byName && !byName.has(normName(e.name))) {
           const srcs = new Set();
           for (const set of byName.values()) for (const src of set) srcs.add(src);
-          if (srcs.size >= 2) e.name = r.name;
+          const offeredName = [...byName.keys()][0] || "";
+          if (srcs.size >= 2) { e.name = r.name; renamed++; }
+          else if (disputed.length < 5) disputed.push({ season: +e.season || 0,
+            episode: +e.episode || 0, held: e.name, offered: offeredName,
+            sources: srcs.size });
         }
       }
       const ownThumb = e.thumbnail_url && e.thumbnail_url !== item.poster_url
@@ -5706,7 +5716,7 @@
       if (r.runtime && !e.runtime) e.runtime = r.runtime;
       if (JSON.stringify(e) !== before) changed++;
     }
-    return { episodes: eps, changed };
+    return { episodes: eps, changed, renamed, disputed };
   }
   // Union of two episode lists, keyed by season+episode. A details
   // fetch may hold more rows than the copy we kept, and the copy we
