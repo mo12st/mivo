@@ -19,7 +19,16 @@ test("semantic tokens derive from the active theme", () => {
 });
 
 test("shell follows theme; no hardcoded black frame in layer", () => {
-  assert.match(layer, /body,\.app\{background:var\(--bg\)\}/);
+  // The theme ground moved from body/.app to the root element when the base
+  // layer shipped: the root background is the canvas and always fills the
+  // viewport, where a body ground can end at a content-height edge (the
+  // designer's capture harness saw the field stop at 752 of 900 for exactly
+  // that reason). The invariant is unchanged - the shell's ground is the
+  // theme variable, never a hardcoded black - so it is asserted on its new
+  // owner, and body/.app are asserted transparent so nobody repaints a
+  // ground over the field.
+  assert.match(layer, /html\{\s*background-color:var\(--bg\)/);
+  assert.match(layer, /body,\.app\{background:transparent\}/);
   assert.doesNotMatch(layer, /#0a0a0c|rgba\(17,17,21/);
   assert.doesNotMatch(layer, /backdrop-filter/);
   // v1.8.26 item 7 deliberate exception: soft-hero blur only.

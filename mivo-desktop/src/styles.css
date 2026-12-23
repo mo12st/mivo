@@ -2,7 +2,7 @@
 :root{--vpy:28px;--vpx:32px;--bg:#101012;--bg2:#151518;--card:#202024;--elev:#28282D;--red:#F04452;--crimson:#761D2C;--red2:#B92D40;--text:#F2EEEE;--muted:#A3A3AB;--soft:#CFCBCC;--line:rgba(255,255,255,.07);--on-accent:#fff;--glow:rgba(240,68,82,.35);--font-head:'Bricolage Grotesque',Manrope,Cairo,system-ui,sans-serif;--font-body:Manrope,Cairo,system-ui,sans-serif;--fs:14px;--r:14px;--sw:236px;--card-w:176px;--ease:cubic-bezier(.2,.7,.2,1);--t:200ms;--scrim-from:90deg;color-scheme:dark}
 *{box-sizing:border-box}
 html,body{height:100%}
-body{margin:0;background:var(--bg);color:var(--text);font:var(--fs)/1.5 var(--font-body);overflow:hidden;-webkit-font-smoothing:antialiased;display:flex;flex-direction:column}
+body{margin:0;background:transparent;color:var(--text);font:var(--fs)/1.5 var(--font-body);overflow:hidden;-webkit-font-smoothing:antialiased;display:flex;flex-direction:column}
 [dir=rtl] body{font-family:Cairo,Manrope,system-ui,sans-serif}
 /* The scrim angle is the one place direction is decided: 90deg puts the dark
    stop at the left edge, 270deg at the right edge. Every hero scrim reads it,
@@ -1411,7 +1411,7 @@ body{background:#08080a}
 .app{padding:10px;gap:10px;background:#08080a}
 #side{width:248px;border:1px solid var(--line);border-radius:18px;padding:18px 14px;background:linear-gradient(180deg,#141417,#101013 240px)}
 .collapsed #side{width:72px}
-.col{position:relative;border:1px solid var(--line);border-radius:18px;overflow:hidden;background:var(--bg)}
+.col{position:relative;border:1px solid var(--line);border-radius:18px;overflow:hidden;background-color:transparent}
 #top{position:absolute;top:0;inset-inline:0;z-index:30;height:68px;padding-inline:20px;border-bottom:0;background:linear-gradient(180deg,rgba(8,8,10,.55),transparent);pointer-events:none}
 #top>*{pointer-events:auto}
 #top .sbar{position:relative;left:auto;transform:none;width:min(460px,38vw);flex:none;height:44px;border-radius:99px;background:rgba(16,16,18,.62);border:1px solid rgba(255,255,255,.14);margin-inline-start:6px}
@@ -1508,7 +1508,7 @@ body{background:#08080a}
    Continue Watching cards. No blur/glass — Core 2 Duo. */
 body{background:#0a0a0c}
 .app{padding:0;gap:0;background:#0a0a0c;position:relative}
-.col{border:0;border-radius:0;background:var(--bg)}
+.col{border:0;border-radius:0;background-color:transparent}
 :root{--vpx:36px}
 #side{position:absolute;top:13px;left:50%;transform:translateX(-50%);z-index:40;width:auto;height:52px;padding:5px;border:1px solid rgba(255,255,255,.1);border-radius:99px;background:rgba(17,17,21,.86);box-shadow:0 14px 36px rgba(0,0,0,.45);display:block}
 #side .nav{flex-direction:row;gap:2px;align-items:center}
@@ -1868,7 +1868,7 @@ h1,h2,h3{text-wrap:balance}
 }
 html[data-theme-kind="light"]{--shadow-pop:0 18px 44px rgba(60,45,30,.18);--shadow-card:0 12px 28px rgba(60,45,30,.16)}
 /* shell follows the theme, not a hardcoded black frame */
-body,.app{background:var(--bg)}
+body,.app{background:transparent}
 #side{background:color-mix(in srgb,var(--surface-pop) 88%,transparent);border-color:var(--border);box-shadow:var(--shadow-pop)}
 #top .sbar{background:color-mix(in srgb,var(--surface-card) 82%,transparent);border:1px solid var(--border);border-radius:var(--r-pill);height:var(--ctl-h)}
 #top .sbar:focus-within{border-color:color-mix(in srgb,var(--accent) 55%,transparent);box-shadow:0 0 0 3px color-mix(in srgb,var(--accent) 18%,transparent)}
@@ -2907,3 +2907,25 @@ img.wordmark{width:96px;height:auto;display:block;object-fit:contain;
    Arabic gets Cairo at 11px/700, line-height 1.4, no tracking, and 9px of
    air under it (2px flex gap + 7px). The Latin eyebrow is untouched. */
 [dir=rtl] .nextup .nu-tx small{font-size:11px;font-weight:700;line-height:1.4;letter-spacing:0;margin-bottom:7px}
+
+/* MIVO base layer — a still field behind the interface.
+   Painted on html, not on body: the root background is the canvas, so the
+   field always fills the viewport and can never end at a content-height
+   edge. Four painted layers built from the tokens — a warm pool, one soft
+   lift, a vertical ramp — plus a dither tile against 8-bit banding.
+   No image, no blur, no filter, no animation, no JavaScript.
+   Measured peak #211C1E against #101012, --muted 6.71:1 on that peak.
+   Spec: spec/base-layer.md. */
+html{
+  background-color:var(--bg);
+  background-image:
+    radial-gradient(1400px 900px at 50% 42%, rgba(118,29,44,.11), transparent 78%),
+    radial-gradient(900px 700px at 74% 30%, rgba(255,255,255,.032), transparent 72%),
+    linear-gradient(180deg, rgba(0,0,0,.22) 0%, rgba(0,0,0,0) 30%, rgba(0,0,0,0) 62%, rgba(0,0,0,.34) 100%);
+  background-repeat:no-repeat;
+}
+body::after{
+  content:"";position:fixed;inset:0;z-index:0;pointer-events:none;opacity:.025;
+  background-image:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='128' height='128'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='3' stitchTiles='stitch'/></filter><rect width='128' height='128' filter='url(%23n)'/></svg>");
+  background-size:128px 128px;
+}
