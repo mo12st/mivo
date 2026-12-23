@@ -17379,11 +17379,19 @@ function renderVideoPlayer(item, url, opts = {}) {
         // Logging the seed, the level actually chosen and its bitrate,
         // the fragment's own load time and the implied throughput
         // separates the three on his next play instead of guessing.
+        // v1.8.183: ms and bytes are read again below, after this block
+        // (the bandwidth sample), so they are declared here rather than
+        // inside it. Declared inside, the first read threw "ms is not
+        // defined" - the ReferenceError hls.js reported as
+        // internalException on the first fragment of a play (his 22:23
+        // log, 22 Dec). The block keeps its own log line unchanged.
+        let ms = NaN;
+        let bytes = 0;
         {
           const lvl = hls?.levels?.[hls.currentLevel] || null;
-          const ms = Number(d?.frag?.stats?.loading?.end)
+          ms = Number(d?.frag?.stats?.loading?.end)
             - Number(d?.frag?.stats?.loading?.start);
-          const bytes = opts.timing.firstFragBytes;
+          bytes = opts.timing.firstFragBytes;
           const impliedKbps = ms > 0 ? Math.round((bytes * 8) / ms) : 0;
           // v1.8.80: `configured` is what hls.js was actually built with,
           // read back from the engine, so this line cannot disagree with
