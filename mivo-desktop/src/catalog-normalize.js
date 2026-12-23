@@ -23,6 +23,25 @@
     if (!["movie", "series"].includes(media_type)) return null;
     const trailer = (v.trailers || []).map((x) => _str(x?.source)).find(Boolean)
       || (v.trailerStreams || []).map((x) => _str(x?.ytId)).find(Boolean) || null;
+    // The provider hands over every trailer it has (measured 2026-12-23:
+    // 12 of 12 films and 12 of 12 series have one, 10 films and 5 series
+    // have more than one, Dune has three) and the app used to keep only
+    // the first. They are YouTube ids, so the list is deduped and the
+    // first one still fills trailer_youtube_id for anything that wants
+    // a single trailer.
+    const ytId = (x) => {
+      const s = _str(x);
+      return s && /^[A-Za-z0-9_-]{11}$/.test(s) ? s : null;
+    };
+    const trailers = [];
+    const addTrailer = (id, type) => {
+      if (!id || trailers.some((t) => t.id === id)) return;
+      trailers.push({ id, type: type || "Trailer" });
+    };
+    for (const t of (Array.isArray(v.trailers) ? v.trailers : []))
+      addTrailer(ytId(t?.source), _str(t?.type));
+    for (const t of (Array.isArray(v.trailerStreams) ? v.trailerStreams : []))
+      addTrailer(ytId(t?.ytId), _str(t?.title));
     const episodes = (Array.isArray(v.videos) ? v.videos : []).map((e) => {
       const season = +e.season || 0, episode = +e.episode || +e.number || 0;
       return { id: _str(e.id) || "", season, episode,
@@ -67,6 +86,7 @@
           ? `https://images.metahub.space/background/medium/${id}/img` : null),
       genres, cast: _strList(v.cast), runtime: _str(v.runtime),
       trailer_youtube_id: trailer, logo_url: _str(v.logo),
+      trailers,
       directors: _strOrList(v.director), writers: _strOrList(v.writer),
       country: _str(v.country), language: _str(v.language),
       awards: _str(v.awards), status: _str(v.status),

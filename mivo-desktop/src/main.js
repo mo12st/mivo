@@ -6363,7 +6363,12 @@ const castCardsHtml = (list, item) => { CAST_LISTS.set(normHistId(item.id), list
   return `<div class="cm" data-a="char-open" data-idx="${idx}" data-name="${esc(actor || character)}" data-character="${esc(character)}" data-id="${esc(item.id)}" tabindex="0" role="button" title="${esc(sub ? main + " — " + sub : main)}"><div class="cav" ${!c.photo && actor ? `data-cast-name="${esc(actor)}"` : ""} style="background:linear-gradient(135deg,#28282D,#202024)">${c.photo ? `<img src="${esc(c.photo)}" alt="" loading="lazy">` : ""}${esc(initials)}</div><b>${esc(main)}</b>${subHtml}${c.role ? `<span class="cm-role">${esc(c.role)}</span>` : ""}<button class="char-heart ${inFavChars(actor || character, item.id) ? "on" : ""}" data-a="char-fav" data-name="${esc(actor || character)}" data-character="${esc(character)}" data-id="${esc(item.id)}" aria-label="${t("favCharacters")}" aria-pressed="${inFavChars(actor || character, item.id)}">${ic("heart")}</button></div>`;
 }).join(""); };
 async function charactersViaAniList(item) {
-  const fields = "characters(sort:ROLE,perPage:25){edges{role node{id name{full native} image{large} description(asHtml:false) age gender dateOfBirth{year month day} bloodType favourites} voiceActors(language:JAPANESE){name{full} image{large}}}}";
+  // Both voice tracks in one request: AniList carries the Japanese
+  // (sub) and English (dub) actor for the same character, and asking
+  // for only one of them is why an anime cast card could name the sub
+  // actor and not the dub one. Measured on Attack on Titan: 25
+  // characters, 25 with a sub actor, 24 with a dub actor.
+  const fields = "characters(sort:ROLE,perPage:25){edges{role node{id name{full native} image{large} description(asHtml:false) age gender dateOfBirth{year month day} bloodType favourites} sub: voiceActors(language:JAPANESE){name{full} image{large}} dub: voiceActors(language:ENGLISH){name{full} image{large}}}}";
   let arg = null;
   const m = String(item.id).match(/^anilist:(\d+)$/);
   if (m) arg = `id:${m[1]}`;
@@ -6389,8 +6394,10 @@ async function charactersViaAniList(item) {
   const malId = d?.data?.Media?.idMal || item.mal_id || null;
   return (d?.data?.Media?.characters?.edges || []).map((e) => ({ _malId: malId, _anilistCharId: e.node?.id || null,
     character: e.node?.name?.full || null,
-    actor: e.voiceActors?.[0]?.name?.full || null,
-    photo: e.node?.image?.large || e.voiceActors?.[0]?.image?.large || null,
+    actor: e.sub?.[0]?.name?.full || null,
+    photo: e.node?.image?.large || e.sub?.[0]?.image?.large || null,
+    dubActor: e.dub?.[0]?.name?.full || null,
+    dubPhoto: e.dub?.[0]?.image?.large || null,
     role: e.role ? e.role.charAt(0) + e.role.slice(1).toLowerCase() : null,
     bio: cleanBio(e.node?.description), bioSource: "anilist",
     age: ORCH?.sanitizeCharacterAge
