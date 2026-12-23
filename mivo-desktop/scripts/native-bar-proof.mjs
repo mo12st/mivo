@@ -168,6 +168,10 @@ async function main() {
     process.exit(1);
   }
   log(`PASS: bar drew ${report.overlay_bytes} bytes over a ${report.video_height}p picture at ${report.time_pos}s`);
+  // The CDP socket keeps the event loop alive, and the PowerShell step reads
+  // this process's stdout to completion: without this the step hangs after a
+  // pass and the job dies on its 20 minute timeout.
+  process.exit(0);
 }
 
 main().catch((e) => {
