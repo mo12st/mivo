@@ -3369,13 +3369,18 @@ body::after{
    the block, and gone before it reaches the middle of the hero. It is not
    a scrim across the picture - the defocus runs underneath it, and this
    only holds the wordmark and the facts line off the art. */
-.dinfo{position:relative;isolation:isolate}
-.dinfo::before{content:"";position:absolute;z-index:-1;pointer-events:none;
-  inset:-26px -80px -26px -92px;
+/* The ground belongs to the whole content block, not to the text column.
+   It used to sit on .dinfo alone, which left the poster outside it: a card
+   hanging off the block's edge, reading as debris on the new full-bleed
+   banner. On the block, the poster sits inside the same ground as the
+   title, the facts and the actions, which is the plate's arrangement. */
+.dmain{position:relative;isolation:isolate}
+.dmain::before{content:"";position:absolute;z-index:-1;pointer-events:none;
+  inset:-26px -80px -26px -46px;
   /* Radii in pixels, fitted inside the box: a percentage radius reaches
      past the box's own top and leaves a hard edge there, which is the
      seam that showed as a line across the banner. */
-  background:radial-gradient(ellipse 660px 250px at 34% 48%,
+  background:radial-gradient(ellipse 820px 280px at 26% 50%,
     color-mix(in srgb,var(--bg) 95%,transparent) 0%,
     color-mix(in srgb,var(--bg) 84%,transparent) 34%,
     color-mix(in srgb,var(--bg) 42%,transparent) 64%,
@@ -3391,6 +3396,20 @@ body::after{
    which is the merge the owner asked for. Scoped to the details wrapper so
    the season page keeps its own banner. */
 .dwrap .dback{margin:0;border:0;border-radius:0}
+
+/* The strip over a full-bleed banner holds its own ground. The top bar is
+   absolutely placed over the content, which was harmless while the banner
+   was a card starting below it; with the banner running to the window's
+   edge the nav, the search field and the avatar were sitting on artwork and
+   legible by luck. The ground is solid and it is the page's own colour, not
+   a fade over the picture (a gradient over the art is what was rejected
+   twice on the banner): with a solid ground there is nothing under the
+   strip to fight, so the numbers are the palette's numbers for every frame
+   - primary text #F4F5F1 on #0B0D0C is 17.8:1, secondary #A5AEA6 is 8.55:1.
+   Scoped to the details wrapper so the home spotlight keeps its cinematic
+   transparent bar. */
+body:has(.dwrap) #top{background:var(--bg);border-bottom:1px solid var(--line)}
+body:has(.dwrap) #top .sbar{background:var(--card);border-color:var(--line)}
 
 /* The one glass exception (owner's call, 2026-12-23). The global rule
    above switches off every backdrop-filter, blur and shadow for the
