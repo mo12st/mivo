@@ -263,14 +263,15 @@ test("the four above-text things are images, and every asset is whole", () => {
 });
 
 test("stats and sleep read mpv and need nothing from the app", () => {
-  // Stats: three sections of four 24 px rows, values right aligned and
+  // Stats: three sections of 24 px rows, values right aligned and
   // LTR-isolated so a mixed run cannot scramble, red only where a number is
-  // a fault.
+  // a fault. The section counts its own rows, so VIDEO can carry the output
+  // size as a fifth row without overflowing.
   assert.match(bar, /stats = 420,/);
   assert.match(bar, /section\("VIDEO"/);
   assert.match(bar, /section\("AUDIO"/);
   assert.match(bar, /section\("PLAYBACK"/);
-  assert.match(bar, /kind = "section", h = 24 \+ 4 \* 24/);
+  assert.match(bar, /kind = "section", h = 24 \+ #rows_ \* 24/);
   assert.match(bar, /r\.warn and RED or PANEL_VALUE/);
   assert.match(bar, /mp\.observe_property\("frame-drop-count"/);
   assert.match(bar, /mp\.observe_property\("hwdec-current"/);
@@ -428,6 +429,23 @@ test("a button with no episode behind it is not a control", () => {
   assert.match(bar, /local can_next = state\.playlist_count > state\.playlist_pos \+ 1/);
   assert.match(bar, /if M\.prev_box and \(state\.playlist_pos or 0\) > 0 and inside\(M\.prev_box\) then return "prev", M end/);
   assert.match(bar, /if M\.next_box and state\.playlist_count > state\.playlist_pos \+ 1 and inside\(M\.next_box\) then return "next", M end/);
+});
+
+test("the stats panel says what the output size is, and whether it is upscaled", () => {
+  // mpv draws into a surface of its own; that surface is what reaches the
+  // screen, so the readout carries it beside the source resolution.
+  assert.match(bar, /mp\.observe_property\("osd-width", "number"/);
+  assert.match(bar, /mp\.observe_property\("osd-height", "number"/);
+  assert.match(bar, /\{ "Output", v\("output"\) \}/);
+  // The multiplier is the point: a bigger output has to be visible without
+  // the viewer doing the division.
+  assert.match(bar, /ratio = math\.min\(ow \/ w, oh \/ h\)/);
+  assert.match(bar, /if ratio >= 1\.01 then/);
+  assert.match(bar, /%\.1f\\195\\151/);
+  // One row, and a section that counts its own rows so the fifth cannot
+  // overflow the block it is drawn in.
+  assert.match(bar, /h = 24 \+ #rows_ \* 24/);
+  assert.ok(!/scaler|scaling essay|upscaler/i.test(bar), "the panel stays a readout");
 });
 
 test("the hover preview is the up-next card, not a second card", () => {

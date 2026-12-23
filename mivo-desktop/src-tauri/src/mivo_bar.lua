@@ -1323,10 +1323,11 @@ local function stat_rows()
         return tostring(x)
     end
     local function section(label, rows_)
-        return { kind = "section", h = 24 + 4 * 24, label = label, rows = rows_ }
+        return { kind = "section", h = 24 + #rows_ * 24, label = label, rows = rows_ }
     end
     return {
         section("VIDEO", { { "Codec", v("vcodec") }, { "Resolution", v("resolution") },
+            { "Output", v("output") },
             { "Frame rate", v("fps") }, { "Bitrate", v("vbitrate") } }),
         { kind = "divider", h = PANEL.divider },
         section("AUDIO", { { "Codec", v("acodec") }, { "Channels", v("channels") },
@@ -3233,6 +3234,33 @@ local function stat_set(key, value)
 end
 mp.observe_property("video-codec", "string", function(_, v) stat_set("vcodec", v) end)
 mp.observe_property("audio-codec", "string", function(_, v) stat_set("acodec", v) end)
+-- The output size: mpv draws into a surface of its own, so osd-width and
+-- osd-height are the pixels that actually reach the screen. When that surface
+-- is bigger than the source, the row carries the multiplier rather than
+-- leaving the arithmetic to the viewer.
+PANEL.stat_output = function()
+    local ow, oh = state.stat.ow, state.stat.oh
+    if not ow or not oh or ow <= 0 or oh <= 0 then return end
+    local w, h = state.stat.w, state.stat.h
+    local text = string.format("%d \195\151 %d", ow, oh)
+    local ratio = 0
+    if w and h and w > 0 and h > 0 then
+        ratio = math.min(ow / w, oh / h)
+    end
+    if ratio >= 1.01 then
+        text = text .. string.format(" \194\183 %.1f\195\151", ratio)
+    end
+    state.stat.upscale = (ratio >= 1.01) and ratio or nil
+    stat_set("output", text)
+end
+mp.observe_property("osd-width", "number", function(_, v)
+    state.stat.ow = v
+    PANEL.stat_output()
+end)
+mp.observe_property("osd-height", "number", function(_, v)
+    state.stat.oh = v
+    PANEL.stat_output()
+end)
 mp.observe_property("width", "number", function(_, v)
     state.stat.w = v
     if state.stat.w and state.stat.h then
