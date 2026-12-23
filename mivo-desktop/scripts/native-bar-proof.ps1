@@ -64,6 +64,9 @@ $env:MIVO_BAR_PROOF_UPNEXT = '{"open":true,"eyebrow":"UP NEXT","title":"The Vani
 # The pill is not a panel: it gets its own frame.
 $env:MIVO_BAR_PROOF_BUFFERING = "1"
 # The episode pair: two neighbours to name, and a hover frame for each side.
+# The still is raw RGBA, because overlay-add takes pixels; the harness writes
+# it, so the card can be judged with a picture in it and not a black plate.
+$env:MIVO_BAR_PROOF_STILL = (Join-Path $outFull "still.rgba")
 $env:MIVO_BAR_PROOF_EPISODES = '{"prev":{"title":"The Weirdo on Maple Street","meta":"S1 E1 - 47 min"},"next":{"title":"Holly, Jolly","meta":"S1 E3 - 51 min"}}'
 $env:MIVO_BAR_PROOF_HOVER = "next"
 $env:MIVO_MPV_LOG = "1"

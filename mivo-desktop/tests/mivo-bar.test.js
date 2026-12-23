@@ -427,3 +427,39 @@ test("the filled primary action is red2, not the signal red", () => {
   assert.match(bar, /local RED2 = "&H00402DB9"/);
   assert.match(bar, /out\[#out \+ 1\] = fill\(RED2, OPAQUE, rr_path\(btn_x, cy, btn_w, bh, 8 \* s\)\)/);
 });
+
+test("the Arabic face follows the string, not the bar's language", () => {
+  // Mivo Text, Text Bold and Text Black carry no Arabic codepoint at all, so
+  // an Arabic string in those faces is a row of tofu boxes.
+  const fonts = path.join(__dirname, "..", "src-tauri", "src", "fonts");
+  for (const f of ["MivoText-Regular.ttf", "MivoTextBold-Regular.ttf", "MivoTextBlack-Regular.ttf"]) {
+    const bytes = fs.readFileSync(path.join(fonts, f));
+    assert.ok(!bytes.includes(Buffer.from("uni062C")), f + " unexpectedly carries Arabic glyphs");
+  }
+  assert.match(bar, /local function has_arabic\(text\)/);
+  assert.match(bar, /local function font_for\(text, latin\)/);
+  assert.match(bar, /font = font_for\(text, font\)/);
+  assert.match(bar, /local header_font = font_for\(P\.header, F_TEXT_BLACK\)/);
+  // Bidi controls are not letters: an isolated Latin run stays Latin.
+  assert.match(bar, /local control = \(cp == 0x200E or cp == 0x200F/);
+});
+
+test("Arabic widths come from the Arabic font, not a guess", () => {
+  // Per-byte widths made the Arabic label three times too wide, which pushed
+  // it out of its own pill.
+  assert.match(bar, /local ARABIC_PACKED = "/);
+  assert.match(bar, /local function arabic_adv\(cp\)/);
+  assert.match(bar, /adv = arabic_adv\(cp\) or 560/);
+  assert.match(bar, /local function utf8_cp\(ch\)/);
+});
+
+test("the card can carry a real still, in raw RGBA", () => {
+  // overlay-add takes pixels, so the app hands over RGBA and its size.
+  assert.match(bar, /local function blit_rgba\(key, path, sw, sh, x, y, w, h\)/);
+  assert.match(bar, /blit_rgba\("thumb", it\.path, it\.path_w, it\.path_h, P\.x, P\.y, P\.w, ih\)/);
+  assert.match(bar, /path_w = u\.thumb_w, path_h = u\.thumb_h/);
+  assert.match(bar, /path_w = e\.thumb_w, path_h = e\.thumb_h/);
+  const mjs = fs.readFileSync(path.join(__dirname, "..", "scripts", "native-bar-proof.mjs"), "utf8");
+  assert.match(mjs, /MIVO_BAR_PROOF_STILL/);
+  assert.match(mjs, /Buffer\.alloc\(w \* h \* 4\)/);
+});

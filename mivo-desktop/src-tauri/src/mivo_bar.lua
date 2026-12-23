@@ -493,6 +493,24 @@ end
 -- cannot measure text: chips, truncation and the meta column need it.
 local ADV_CHARS = " ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789.,:;!?/()[]{}%+-_=<>&@#'|~$^"
 local ADV_PACKED = "0c829e2772e22bc24920c2dc2d21181f42872163572ce2ee27e2ee29429225e2d02803d029026429824026824026925a17a26827211812021a11838327226a26826918f21e1b127222932222a2302162921b625424626024a26e21626426e1301301561581682291b11c51c51a81a81c11c138423c1a42942ee27e27e29c3923a410412c2cc2742a8"
+-- The Latin table above is Mivo Text. Arabic has its own font with its own
+-- advances, so a multi-byte character cannot be guessed at 0.56 em: this is
+-- the Arabic block U+0600..U+06FF measured from MivoArabic-Regular.ttf, in
+-- the same 1/1000 em units, 000 for a codepoint the font does not carry.
+local ARABIC_PACKED = "0000000000000000000000000000000000000e60e80000000000000000000000000000000000000000ff0000000001c100022911911922c11938f11932325432332324d24d24d1e71e71171173e73e73e73e730830822d22d0000000000000000fa3e736d3212a327d2a325422c38f38f0000000000000000000000000000000000000000000000000000000000000001081412152b91d22ae1ed27827821323b0e80c41a332336d00011900000000000000000000032300000000000032300000000000000000000024d0001e70000000000000000000000001170000000000000000001170000000000000000000000003e70000003e70000000000003270000000000000003270000000000000000000000000000002a300000000031900000025425425400000000000000000000000038f0000000000000002e02e017d0000000000000000000000000000000000000000000000000000000000000000000000000000000001081412152b92ab2371e1278278213000000000000000000"
+
+local function arabic_adv(cp)
+    local i = (cp - 0x600) * 3 + 1
+    if i < 1 or i + 2 > #ARABIC_PACKED then
+        return nil
+    end
+    local v = tonumber(ARABIC_PACKED:sub(i, i + 2), 16)
+    if not v or v == 0 then
+        return nil
+    end
+    return v
+end
+
 local ADV = {}
 for i = 1, #ADV_CHARS do
     ADV[ADV_CHARS:sub(i, i)] = tonumber(ADV_PACKED:sub((i - 1) * 3 + 1, i * 3), 16) or 600
@@ -519,12 +537,54 @@ local function utf8_chars(text)
     return chars
 end
 
+local function utf8_cp(ch)
+    local b = ch:byte(1) or 0
+    if b < 0x80 then
+        return b
+    elseif b >= 0xF0 then
+        return ((b - 0xF0) * 0x40000) + ((ch:byte(2) - 0x80) * 0x1000)
+            + ((ch:byte(3) - 0x80) * 0x40) + (ch:byte(4) - 0x80)
+    elseif b >= 0xE0 then
+        return ((b - 0xE0) * 0x1000) + ((ch:byte(2) - 0x80) * 0x40) + (ch:byte(3) - 0x80)
+    end
+    return ((b - 0xC0) * 0x40) + (ch:byte(2) - 0x80)
+end
+
 local function text_width(text, size)
     local total = 0
     for _, ch in ipairs(utf8_chars(text)) do
-        total = total + (ADV[ch] or ((#ch > 1) and 560 or 600))
+        local cp = utf8_cp(ch)
+        local adv = ADV[ch]
+        if not adv then
+            adv = arabic_adv(cp) or 560
+        end
+        total = total + adv
     end
     return total / 1000 * size
+end
+
+-- Any string that leaves Latin needs the Arabic face: Mivo Text, Text Bold
+-- and Text Black carry no Arabic codepoint at all, and a missing glyph in the
+-- overlay is a tofu box, not a fallback.
+local function has_arabic(text)
+    if type(text) ~= "string" then
+        return false
+    end
+    for _, ch in ipairs(utf8_chars(text)) do
+        local cp = utf8_cp(ch)
+        -- Bidi controls are not letters: an isolated Latin run carries LRI and
+        -- PDI and is still Latin.
+        local control = (cp == 0x200E or cp == 0x200F or (cp >= 0x202A and cp <= 0x202E)
+            or (cp >= 0x2066 and cp <= 0x2069))
+        if not control and cp >= 0x600 then
+            return true
+        end
+    end
+    return false
+end
+
+local function font_for(text, latin)
+    return has_arabic(text) and F_ARABIC or latin
 end
 
 -- The four things the sheet keeps as images, because they sit above all
@@ -616,6 +676,30 @@ end
 local blit_seq = 0
 -- Images sit above the ASS layer in mpv, which is right for these four and
 -- wrong for the panel frame. Each one is re-placed only when it moves.
+-- A still the app supplied: raw RGBA on disk, its own size, drawn into the
+-- card's plate. overlay-add takes pixels, so a JPEG path cannot be drawn;
+-- the app decodes its own artwork and writes RGBA beside the bar's assets.
+local function blit_rgba(key, path, sw, sh, x, y, w, h)
+    if type(path) ~= "string" or path == "" or not sw or not sh or sw <= 0 or sh <= 0 then
+        return false
+    end
+    local cur = state.blits[key]
+    if cur and cur.path == path and math.abs(cur.x - x) < 0.5 and math.abs(cur.y - y) < 0.5
+        and math.abs(cur.w - w) < 0.5 then
+        return true
+    end
+    local id = cur and cur.id or nil
+    if not id then
+        blit_seq = blit_seq + 1
+        id = 640 + blit_seq
+    end
+    mp.commandv("overlay-add", tostring(id), tostring(round(x)), tostring(round(y)),
+        path, "0", "rgba", tostring(sw), tostring(sh), tostring(sw * 4),
+        tostring(round(w)), tostring(round(h)))
+    state.blits[key] = { x = x, y = y, w = w, h = h, id = id, path = path }
+    return true
+end
+
 local function blit(name, x, y, w, h)
     if not ensure_assets() then
         return false
@@ -1136,7 +1220,8 @@ end
 local function upnext_items()
     local u = state.upnext or {}
     local items = {}
-    items[#items + 1] = { kind = "thumb", h = 191, path = u.thumb }
+    items[#items + 1] = { kind = "thumb", h = 191, path = u.thumb,
+        path_w = u.thumb_w, path_h = u.thumb_h }
     items[#items + 1] = { kind = "cardbody", h = 120,
         eyebrow = u.eyebrow, title = u.title,
         meta = state.rtl and isolate(u.meta) or u.meta,
@@ -1155,7 +1240,8 @@ local function preview_items()
     local dir = state.hover_ep or "next"
     local e = (state.episodes or {})[dir] or {}
     local items = {}
-    items[#items + 1] = { kind = "thumb", h = 191, path = e.thumb }
+    items[#items + 1] = { kind = "thumb", h = 191, path = e.thumb,
+        path_w = e.thumb_w, path_h = e.thumb_h }
     -- Three lines and no button: the body is exactly as tall as its copy, so
     -- the card does not hang an empty band under the title.
     items[#items + 1] = { kind = "cardbody", h = 78,
@@ -1307,12 +1393,14 @@ local function draw_panel(M)
     local header_h = (PANEL.header + (state.panel == "more" and 8 or 0)) * s
     local title_x = state.rtl and (P.x + P.w - 10 * s) or (P.x + 10 * s)
     local title_y = head_y + (header_h - 10 * s * 1.3) / 2
+    local header_font = font_for(P.header, F_TEXT_BLACK)
+    local header_track = has_arabic(P.header) and "0" or string.format("%.2f", 1.8 * s)
     if state.rtl then
-        out[#out + 1] = label_right(title_x, title_y, 10 * s, F_TEXT_BLACK, 800, PANEL_LABEL, OPAQUE,
-            string.format("%.2f", 1.8 * s), P.header)
+        out[#out + 1] = label_right(title_x, title_y, 10 * s, header_font, 800, PANEL_LABEL, OPAQUE,
+            header_track, P.header)
     else
-        out[#out + 1] = label(title_x, title_y, 10 * s, F_TEXT_BLACK, 800, PANEL_LABEL, OPAQUE,
-            string.format("%.2f", 1.8 * s), P.header)
+        out[#out + 1] = label(title_x, title_y, 10 * s, header_font, 800, PANEL_LABEL, OPAQUE,
+            header_track, P.header)
     end
     -- A preview is not dismissable: there is nothing to close, and a close
     -- button would be a control that only hides a card the mouse is holding
@@ -1467,6 +1555,9 @@ local function draw_panel(M)
             -- the plate stands in rather than a torn image, and it reads as a
             -- placeholder: a soft vertical ramp from the panel fill down to
             -- near black, one pixel row at a time so there is no banding.
+            if it.path then
+                blit_rgba("thumb", it.path, it.path_w, it.path_h, P.x, P.y, P.w, ih)
+            end
             local rows = math.max(1, math.floor(ih))
             for i = 0, rows - 1 do
                 local t = (i + 0.5) / rows
@@ -1479,6 +1570,12 @@ local function draw_panel(M)
             local cy = y + 11 * s
             -- The card's text follows the reading direction, like every panel.
             local function line_left(text_x, ty, size, font, weight, color, track, text)
+                -- The face follows the string, not the bar's language: the app
+                -- owns the copy and may send Arabic in an English UI.
+                font = font_for(text, font)
+                if has_arabic(text) then
+                    track = "0"
+                end
                 if state.rtl then
                     return label_right(text_x + bw, ty, size, font, weight, color, OPAQUE, track, text)
                 end
@@ -2125,6 +2222,7 @@ local proof_upnext = os.getenv("MIVO_BAR_PROOF_UPNEXT")
 local proof_buffering = os.getenv("MIVO_BAR_PROOF_BUFFERING")
 local proof_episodes = os.getenv("MIVO_BAR_PROOF_EPISODES")
 local proof_hover = os.getenv("MIVO_BAR_PROOF_HOVER")
+local proof_still = os.getenv("MIVO_BAR_PROOF_STILL")
 
 if proof_shot then
     local f = io.open(proof_shot .. ".loaded", "w")
@@ -2943,6 +3041,21 @@ local function arm_proof()
         local v = decode(proof_episodes)
         if type(v) == "table" then
             state.episodes = { prev = v.prev, next = v.next }
+        end
+    end
+    if proof_still then
+        -- A picture in the card, at the size the harness wrote it.
+        local size = { thumb = proof_still, thumb_w = 320, thumb_h = 180 }
+        for _, k in ipairs({ "prev", "next" }) do
+            state.episodes[k] = state.episodes[k] or {}
+            state.episodes[k].thumb = size.thumb
+            state.episodes[k].thumb_w = size.thumb_w
+            state.episodes[k].thumb_h = size.thumb_h
+        end
+        if state.upnext then
+            state.upnext.thumb = size.thumb
+            state.upnext.thumb_w = size.thumb_w
+            state.upnext.thumb_h = size.thumb_h
         end
     end
     if proof_qualities then

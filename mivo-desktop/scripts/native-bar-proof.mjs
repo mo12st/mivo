@@ -8,13 +8,34 @@
 //
 // Usage: node scripts/native-bar-proof.mjs <port> <outDir> <mediaUrl>
 
-import { readFileSync, existsSync, mkdirSync, statSync } from "node:fs";
+import { readFileSync, writeFileSync, existsSync, mkdirSync, statSync } from "node:fs";
 import { resolve } from "node:path";
 
 const port = Number(process.argv[2] || 9222);
 const outDir = process.argv[3] || "ci-shots";
 const mediaUrl = process.argv[4] || process.env.MIVO_TEST_MEDIA_URL || "";
 const shot = process.env.MIVO_BAR_PROOF_SHOT || resolve(outDir, "mivo-bar.png");
+
+// The card's still is raw RGBA: overlay-add takes pixels, not a JPEG, so the
+// proof writes the pixels the app would write. A plain gradient with a bright
+// band, big enough that a wrong crop or a wrong stride shows.
+if (process.env.MIVO_BAR_PROOF_STILL) {
+  const w = 320;
+  const h = 180;
+  const buf = Buffer.alloc(w * h * 4);
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      const i = (y * w + x) * 4;
+      const band = y > 96 && y < 128;
+      buf[i] = band ? 250 : Math.round(20 + (x / w) * 90);
+      buf[i + 1] = band ? 210 : Math.round(40 + (y / h) * 70);
+      buf[i + 2] = band ? 90 : 120;
+      buf[i + 3] = 255;
+    }
+  }
+  mkdirSync(outDir, { recursive: true });
+  writeFileSync(process.env.MIVO_BAR_PROOF_STILL, buf);
+}
 const reportPath = `${shot}.json`;
 
 mkdirSync(outDir, { recursive: true });
