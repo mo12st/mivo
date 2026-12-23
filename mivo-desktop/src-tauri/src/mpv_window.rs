@@ -194,6 +194,12 @@ unsafe fn make_container(parent: Hwnd, x: i32, y: i32, w: i32, h: i32) -> Hwnd {
     hwnd
 }
 
+#[cfg(target_os = "windows")]
+fn mpv_parent_hwnd(window: &tauri::WebviewWindow) -> Result<i64, String> {
+    let hwnd = window.hwnd().map_err(|e| format!("no window handle: {e}"))?;
+    Ok(hwnd.0 as isize as i64)
+}
+
 /// Play a URL in a child window of the app window. `x/y/w/h` are the
 /// player rectangle in the window's client coordinates, which is what
 /// makes this usable tonight: only that rectangle is covered.
@@ -209,10 +215,10 @@ pub fn mpv_play(
     if guard.is_some() {
         return Err("native player already playing; stop it first".to_string());
     }
-    let parent = window.hwnd().map_err(|e| format!("no window handle: {e}"))? as Hwnd;
+    let parent = mpv_parent_hwnd(&window)?;
     unsafe {
         let (handle, api) = load_api()?;
-        let container = make_container(parent, x, y, w, h);
+        let container = make_container(parent as Hwnd, x, y, w, h);
         if container == 0 {
             (api.terminate_destroy)(handle);
             return Err("could not create the video window".to_string());
