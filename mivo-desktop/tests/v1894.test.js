@@ -172,7 +172,9 @@ test("downloads: resume flag, signed-url strip, pausing state", () => {
 });
 
 test("storage writes surface failure instead of throwing/silence", () => {
-  assert.ok(main.includes('logEvent("storage write failed: mivo-settings")'));
+  // v1.8.183: the line now names the reason, so a full disk is not read as
+  // a generic failure
+  assert.ok(main.includes('logEvent(`storage write failed: mivo-settings reason='));
   assert.ok(main.includes(
     'const saveFavChars = (a) => safeSet("mivo-fav-characters"'));
   assert.ok(main.includes(

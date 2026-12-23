@@ -5700,6 +5700,67 @@ fn google_token_delete() -> Result<(), String> {
     delete_google_refresh()
 }
 
+// ---------- Subtitle (Wyzie) key: OS credential store ----------
+// The subtitle key is a personal API key, so it lives where the Google
+// refresh token lives (v1.8.183) instead of in plain settings in
+// localStorage. Same shape as the Google block above: the key is written,
+// read and deleted through the Credential Manager, and it never appears in
+// the settings object on disk.
+const SUBTITLE_CRED_SERVICE: &str = "com.mivo.desktop.subtitles";
+const SUBTITLE_CRED_USER: &str = "wyzie-key";
+
+#[cfg(windows)]
+fn subtitle_cred_entry() -> Result<keyring::Entry, String> {
+    keyring::Entry::new(SUBTITLE_CRED_SERVICE, SUBTITLE_CRED_USER)
+        .map_err(|e| format!("Credential store unavailable: {e}"))
+}
+#[cfg(windows)]
+fn store_subtitle_key(key: &str) -> Result<(), String> {
+    subtitle_cred_entry()?.set_password(key)
+        .map_err(|e| format!("Could not store the subtitle key: {e}"))
+}
+#[cfg(windows)]
+fn load_subtitle_key() -> Result<Option<String>, String> {
+    match subtitle_cred_entry()?.get_password() {
+        Ok(k) if !k.trim().is_empty() => Ok(Some(k)),
+        Ok(_) => Ok(None),
+        Err(keyring::Error::NoEntry) => Ok(None),
+        Err(e) => Err(format!("Could not read the subtitle key: {e}")),
+    }
+}
+#[cfg(windows)]
+fn delete_subtitle_key() -> Result<(), String> {
+    match subtitle_cred_entry()?.delete_credential() {
+        Ok(()) | Err(keyring::Error::NoEntry) => Ok(()),
+        Err(e) => Err(format!("Could not delete the subtitle key: {e}")),
+    }
+}
+#[cfg(not(windows))]
+fn store_subtitle_key(_key: &str) -> Result<(), String> {
+    Err("OS credential store is only available on Windows".to_string())
+}
+#[cfg(not(windows))]
+fn load_subtitle_key() -> Result<Option<String>, String> { Ok(None) }
+#[cfg(not(windows))]
+fn delete_subtitle_key() -> Result<(), String> { Ok(()) }
+
+#[tauri::command]
+fn subtitle_key_store(key: String) -> Result<(), String> {
+    let k = key.trim();
+    if k.is_empty() { return Err("Empty subtitle key".to_string()); }
+    store_subtitle_key(k)
+}
+
+#[tauri::command]
+fn subtitle_key_load() -> Result<Option<String>, String> {
+    load_subtitle_key()
+}
+
+#[tauri::command]
+fn subtitle_key_delete() -> Result<(), String> {
+    delete_subtitle_key()
+}
+
 fn b64url(bytes: &[u8]) -> String {
     use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine as _};
     URL_SAFE_NO_PAD.encode(bytes)
@@ -9180,7 +9241,7 @@ pub fn run() {
             log_line("boot", "setup done");
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![app_log, boot_args, save_brand_evidence, export_brand_evidence, render_heartbeat, set_gpu_pref, get_home, get_catalog_page, search_titles, get_details, get_manifest, get_streams, provider_search, provider_links, provider_search_ext, provider_links_ext, fetch_plugin_bytes, provider_specs, extract_stream, register_stream_session, probe_stream_size, find_season_trailer, mal_details, fetch_repository, fetch_mega_repositories, cast_photos, search_subtitles, download_subtitle, search_subtitles_free, download_subtitle_free, download_subtitle_url, search_subtitles_wyzie, download_subtitle_wyzie, download_subtitle_subf2m, google_sign_in, google_refresh, google_token_store, google_token_delete, google_drive_load, google_drive_save, open_external, app_info, check_update, download_update, install_update, downloads::download_start, downloads::download_list, downloads::download_pause, downloads::download_resume, downloads::download_cancel, downloads::download_delete, downloads::download_get_dir, downloads::download_set_dir, downloads::download_open_dir, page_text])
+        .invoke_handler(tauri::generate_handler![app_log, boot_args, save_brand_evidence, export_brand_evidence, render_heartbeat, set_gpu_pref, get_home, get_catalog_page, search_titles, get_details, get_manifest, get_streams, provider_search, provider_links, provider_search_ext, provider_links_ext, fetch_plugin_bytes, provider_specs, extract_stream, register_stream_session, probe_stream_size, find_season_trailer, mal_details, fetch_repository, fetch_mega_repositories, cast_photos, search_subtitles, download_subtitle, search_subtitles_free, download_subtitle_free, download_subtitle_url, search_subtitles_wyzie, download_subtitle_wyzie, download_subtitle_subf2m, google_sign_in, google_refresh, google_token_store, google_token_delete, subtitle_key_store, subtitle_key_load, subtitle_key_delete, google_drive_load, google_drive_save, open_external, app_info, check_update, download_update, install_update, downloads::download_start, downloads::download_list, downloads::download_pause, downloads::download_resume, downloads::download_cancel, downloads::download_delete, downloads::download_get_dir, downloads::download_set_dir, downloads::download_open_dir, page_text])
         .build(tauri::generate_context!());
     let app = match app {
         Ok(app) => app,
