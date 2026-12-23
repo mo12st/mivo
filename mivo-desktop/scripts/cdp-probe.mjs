@@ -139,6 +139,11 @@ async function main() {
     finally { ws.close(); }
     return;
   }
+  if (process.argv.includes("--settings")) {
+    try { await settingsGate(send, outDir); }
+    finally { ws.close(); }
+    return;
+  }
   ws.close();
   log("CDP REACHED THE APP");
 }
@@ -807,4 +812,100 @@ async function readAudioPanel(send, evalJs, outDir) {
     notes,
     text: second.text || first.text,
   };
+}
+
+// ---- player settings gate ------------------------------------------------
+// He asked for the player to have a real settings section. The failure that
+// would embarrass the app is a section that looks right and is missing rows,
+// or a row that changes nothing, so this opens Settings -> Player on the
+// shipped UI, reads the controls out of the DOM, and fails if any of the rows
+// it promises is absent. The screenshot is the record; the JSON is the proof.
+async function settingsGate(send, outDir) {
+  mkdirSync(outDir, { recursive: true });
+  const evalJs = async (expression) => {
+    const r = await send("Runtime.evaluate", {
+      expression, returnByValue: true, awaitPromise: true });
+    if (r.exceptionDetails) throw new Error(r.exceptionDetails.text || "eval failed");
+    return r.result?.value;
+  };
+  const click = async (selector) => {
+    const box = await evalJs(`(() => {
+      const el = document.querySelector(${JSON.stringify(selector)});
+      if (!el) return null;
+      const r = el.getBoundingClientRect();
+      if (!r.width || !r.height) return null;
+      return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+    })()`);
+    if (!box) return false;
+    for (const type of ["mousePressed", "mouseReleased"]) {
+      await send("Input.dispatchMouseEvent", {
+        type, x: box.x, y: box.y, button: "left", clickCount: 1 });
+    }
+    return true;
+  };
+
+  // A profile that never chose anything: the defaults are the subject, and an
+  // earlier gate in this job may have written nativeEngine=false into the
+  // same blob. Deleting the marker lets the one-time migration run again,
+  // which is also the only way this gate can prove that migration works.
+  await evalJs(`(() => {
+    const s = JSON.parse(localStorage.getItem('mivo-settings') || '{}');
+    s.onboarded = true;
+    delete s.nativeEngine;
+    delete s.nativeMigrated;
+    localStorage.setItem('mivo-settings', JSON.stringify(s));
+    return true;
+  })()`);
+  await send("Page.reload", { ignoreCache: false });
+  await sleep(6000);
+  if (await evalJs(`!!document.querySelector('[data-a="welcome-guest"]')`)) {
+    await click('[data-a="welcome-guest"]');
+    await sleep(1500);
+  }
+  log("opening settings");
+  if (!(await click('[data-a="nav"][data-to="settings"]')))
+    throw new Error("no settings button on the page");
+  await sleep(1500);
+  if (!(await click('[data-a="sec"][data-k="player"]')))
+    throw new Error("no Player section in the settings navigation");
+  await sleep(1200);
+
+  const report = await evalJs(`(() => {
+    const panel = document.querySelector('.spn') || document;
+    const keys = [...new Set([...panel.querySelectorAll('[data-k]')]
+      .map((e) => e.dataset.k))];
+    const sec = document.querySelector('.set-sec[data-sec="player"]');
+    return {
+      section: !!sec,
+      heading: sec ? (sec.querySelector('h2')?.textContent || "").trim() : "",
+      keys,
+      groups: document.querySelectorAll('.spn .grp').length,
+      rows: document.querySelectorAll('.spn .sr').length,
+      subPreview: !!document.querySelector('#set-subprev'),
+      text: (sec ? sec.textContent : "").replace(/\s+/g, " ").slice(0, 3000),
+    };
+  })()`);
+
+  // Every row he was told the section covers, plus the ones that were already
+  // there and must not have been lost in the rebuild.
+  const want = ["nativeEngine", "nativeControls", "nativeHwdec", "nativeNormalize",
+    "upscaleQuality", "shaderPreset",
+    "playbackRate", "autoplayNext", "resumeEnabled", "skipIntro", "fullscreenOnPlay",
+    "controlsHideSec", "seekStep", "volumeStep", "doubleClickSeek", "defaultVolume",
+    "rememberVolume", "dubLang", "subLang", "size", "bg", "line", "delay"];
+  const missing = want.filter((k) => !report.keys.includes(k));
+
+  const shot = await send("Page.captureScreenshot", { format: "png" });
+  if (shot?.data) {
+    writeFileSync(`${outDir}/player-settings.png`, Buffer.from(shot.data, "base64"));
+    log(`player settings screenshot bytes=${Buffer.from(shot.data, "base64").length}`);
+  }
+  writeFileSync(`${outDir}/player-settings.json`,
+    JSON.stringify({ ...report, want, missing, at: new Date().toISOString() }, null, 2));
+  log(`player section: heading=${JSON.stringify(report.heading)} rows=${report.rows} `
+    + `groups=${report.groups} controls=${report.keys.length}`);
+
+  if (!report.section) throw new Error("the player section did not render");
+  if (missing.length) throw new Error(`the player section is missing rows: ${missing.join(", ")}`);
+  log(`PLAYER SETTINGS GATE PASSED: ${report.keys.length} controls, ${report.rows} rows`);
 }

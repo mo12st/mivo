@@ -76,6 +76,7 @@ test("the installer carries the DLL where the loader looks for it", () => {
     "resources/libmpv-2.dll": "libmpv-2.dll",
     "resources/vulkan-1.dll": "vulkan-1.dll",
     "resources/VulkanRT-License.txt": "VulkanRT-License.txt",
+    "resources/shaders/": "shaders/",
   });
   // libmpv-2.dll imports vulkan-1.dll directly, and a clean Windows has no
   // Vulkan loader: that missing import is why Windows refused the DLL on his
@@ -126,7 +127,7 @@ test("mpv reports its own clock back, so resume and watched marks survive", () =
 test("the native picture follows the player rectangle on resize and fullscreen", () => {
   assert.match(main, /function nativeSyncRect\(\)/);
   assert.match(main, /invoke\("mpv_place", \{ x, y, w, h \}\)/);
-  assert.match(main, /nativeRect = null;\n    nativeSession = \{/);
+  assert.match(main, /nativeRect = null;\n    nativeScale = null;\n    nativeScaleLogged = false;\n    nativeSession = \{/);
   assert.match(main, /function closePlayer\(keepFs = false, opts = \{\}\) \{\n  nativeSink = null;\n  nativeRect = null;/);
 });
 

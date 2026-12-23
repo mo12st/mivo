@@ -989,7 +989,9 @@ const SETTINGS_DEFAULTS = { version: 1, lang: "en", startup: "home", collapsed: 
   quality: "auto", dubLang: "original", subLang: "ar",
   autoplayNext: true, skipIntro: true, playbackRate: 1, audio8d: false,
   audio8dIntensity: 70, showServerDubs: false, defaultVolume: 100, rememberVolume: true,
-  fullscreenOnPlay: true, nativeEngine: true, nativeControls: true, nativeMigrated: false, seekStep: 10, volumeStep: 10, controlsHideSec: 3,
+  fullscreenOnPlay: true, nativeEngine: true, nativeControls: true, nativeMigrated: false,
+  nativeHwdec: "auto", nativeNormalize: false, upscaleQuality: "balanced", shaderPreset: "off",
+  seekStep: 10, volumeStep: 10, controlsHideSec: 3,
   doubleClickSeek: true, subStyle: { size: 100, color: "#F2EEEE", bg: 72, line: -4, delay: 0 },
   smartDownloads: false, deleteWatched: false, downloadQuality: "auto", gamepad: true,
   historyEnabled: true, resumeEnabled: true, historyLimit: 100, sourceTimeoutSec: 6,
@@ -10023,13 +10025,15 @@ const SECTION_KEYS = {
     "themeScale", "themeAnim", "themeBg", "themeContrast",
     "accent", "accentCustom", "density", "reducedMotion", "spotlightRotate", "uiSounds", "gpuAccel"],
   playback: ["episodeOpenMode",
-    "quality", "dubLang", "subLang", "autoplayNext", "skipIntro",
-    "playbackRate", "audio8d", "audio8dIntensity", "showServerDubs", "defaultVolume", "rememberVolume"],
-  player: ["fullscreenOnPlay", "nativeEngine", "nativeControls", "seekStep", "volumeStep", "controlsHideSec",
-    "doubleClickSeek", "subStyle"],
+    "quality", "audio8d", "audio8dIntensity", "showServerDubs"],
+  player: ["fullscreenOnPlay", "nativeEngine", "nativeControls", "nativeHwdec", "nativeNormalize",
+    "upscaleQuality", "shaderPreset",
+    "seekStep", "volumeStep", "controlsHideSec", "doubleClickSeek", "subStyle",
+    "dubLang", "subLang", "autoplayNext", "skipIntro", "playbackRate",
+    "defaultVolume", "rememberVolume", "resumeEnabled"],
   downloads: ["smartDownloads", "deleteWatched", "downloadQuality"],
   keyboard: ["seekStep", "volumeStep", "gamepad"],
-  library: ["historyEnabled", "resumeEnabled", "historyLimit"],
+  library: ["historyEnabled", "historyLimit"],
   network: ["sourceTimeoutSec", "prefetchSources", "streamUrl", "osApiKey",
     "wyzieKey", "providerOrder"],
   notifications: ["notifyDownloadComplete", "notifyDownloadFailed",
@@ -10596,10 +10600,14 @@ async function vSettings() {
       const path = await invoke("mpv_dll_path");
       nativeDllStatus = path ? { state: "found", path } : { state: "missing" };
     } catch { nativeDllStatus = { state: "unknown" }; }
+    // A preset with no files in the bundle is offered as unavailable rather
+    // than silently doing nothing when it is picked.
+    try { nativeShaderStatus = await invoke("mpv_shader_presets"); }
+    catch { nativeShaderStatus = null; }
   }
   const searching = !!setQ.trim();
   const shown = searching ? SET_SECTIONS.map(([k]) => k) : [setSec];
-  const body = shown.map((sec) => settingsSection(sec, version, platform, nativeDllStatus))
+  const body = shown.map((sec) => settingsSection(sec, version, platform, nativeDllStatus, nativeShaderStatus))
     .filter(Boolean).join("");
   return `<div class="vin"><div class="ph"><div><h1>${t("settings")}</h1></div>
       <div class="sbar set-search">${ic("search")}
@@ -10611,7 +10619,7 @@ async function vSettings() {
     <input type="file" id="set-import-file" accept="application/json,.json" hidden></div></div></div>`;
 }
 
-function settingsSection(sec, version, platform, nativeDllStatus = null) {
+function settingsSection(sec, version, platform, nativeDllStatus = null, shaders = null) {
   const meta = SET_SECTIONS.find(([k]) => k === sec);
   let groups = "";
   if (sec === "general") {
@@ -10721,6 +10729,10 @@ function settingsSection(sec, version, platform, nativeDllStatus = null) {
         ? t("nativeEngineFound")(esc(nativeDllStatus.path))
         : t("nativeEngineCheckFailed");
     const nativeEngineDesc = `${t("nativeEngineBody")}${nativeDllNote ? `<br>${nativeDllNote}` : ""}`;
+    const windows = platform === "windows";
+    // The native-only rows appear only where they can act. A row that cannot
+    // change anything on this machine is not drawn at all.
+    const nativeOn = windows && settings.nativeEngine;
     const subSlider = (label, field, min, max, step, fmt) => {
       if (!setMatch(`${t("subStyle")} ${label}`)) return "";
       return `<div class="sr"><div><b>${label}</b></div><div class="ctl2"><span class="slider-ctl">
@@ -10729,17 +10741,41 @@ function settingsSection(sec, version, platform, nativeDllStatus = null) {
         <b data-subval-for="${field}">${fmtSetVal(st[field], fmt)}</b></span></div></div>`;
     };
     groups = sGroup([
-      platform === "windows" ? sRow(t("nativeEngine"), nativeEngineDesc,
+      windows ? sRow(t("nativeEngine"), nativeEngineDesc,
         sToggle("nativeEngine", t("nativeEngine")), "libmpv native engine") : "",
-      platform === "windows" && settings.nativeEngine
-        ? sRow(t("nativeControls"), t("nativeControlsBody"),
-          sToggle("nativeControls", t("nativeControls")), "mivo player bar over the native video") : "",
+      nativeOn ? sRow(t("nativeControls"), t("nativeControlsBody"),
+        sToggle("nativeControls", t("nativeControls")), "mivo player bar over the native video") : "",
+      nativeOn ? sRow(t("nativeHwdec"), t("nativeHwdecBody"), sSelect("nativeHwdec",
+        [["auto", t("nativeHwdecAuto")], ["off", t("nativeHwdecOff")]]),
+        "hardware decoding gpu native player only") : "",
+      nativeOn ? sRow(t("nativeNormalize"), t("nativeNormalizeBody"),
+        sToggle("nativeNormalize", t("nativeNormalize")), "loudness normalisation audio native player only") : "",
+      nativeOn ? sRow(t("upscaleQuality"), t("upscaleQualityBody"), sSelect("upscaleQuality",
+        [["fast", t("upscaleFast")], ["balanced", t("upscaleBalanced")], ["best", t("upscaleBest")]]),
+        "upscaling scaler 4k sharpening native player only") : "",
+      nativeOn ? sRow(t("shaderStage"), `${t("shaderStageBody")}${
+        shaders && (shaders.anime === false || shaders.gentle === false)
+          ? `<br>${t("shaderUnavailable")}` : ""}`, sSelect("shaderPreset",
+        [["off", t("shaderOff")], ["anime", t("shaderAnime")], ["gentle", t("shaderGentle")]]),
+        "shader detail reconstruction anime live action native player only") : "",
+    ]) + sGroup([
+      sRow(t("playbackSpeed"), t("playbackSpeedBody"), sSelect("playbackRate",
+        [0.5, 0.75, 1, 1.25, 1.5, 2].map((r) => [r, `${r}×`]), "num")),
+      sRow(t("autoplayNext"), t("autoplayNextBody"), sToggle("autoplayNext", t("autoplayNext"))),
+      sRow(t("resumeEnabled"), t("resumeEnabledBody"), sToggle("resumeEnabled", t("resumeEnabled"))),
+      sRow(t("skipIntroSet"), t("skipIntroBody"), sToggle("skipIntro", t("skipIntroSet"))),
       sRow(t("fullscreenOnPlay"), t("fullscreenOnPlayBody"), sToggle("fullscreenOnPlay", t("fullscreenOnPlay"))),
+      sRow(t("controlsHide"), t("controlsHideBody"), sSlider("controlsHideSec", 1, 10, 1, "s")),
       sRow(t("seekStep"), t("seekStepBody"), sSlider("seekStep", 5, 60, 5, "s")),
       sRow(t("volumeStep"), "", sSlider("volumeStep", 5, 25, 5, "pct")),
-      sRow(t("controlsHide"), t("controlsHideBody"), sSlider("controlsHideSec", 1, 10, 1, "s")),
       sRow(t("doubleClickSeek"), t("doubleClickSeekBody"), sToggle("doubleClickSeek", t("doubleClickSeek"))),
+      sRow(t("defVolume"), t("defVolumeBody"), sSlider("defaultVolume", 0, 100, 5, "pct")),
+      sRow(t("rememberVolume"), t("rememberVolumeBody"), sToggle("rememberVolume", t("rememberVolume"))),
     ]) + sGroup([
+      sRow(t("audio"), t("audioDefaultBody"), sSelect("dubLang",
+        [["original", t("dubOriginal")], ...LANGS.map(l=>[l[0],langName(l[0])])])),
+      sRow(t("subtitles"), t("subDefaultBody"), sSelect("subLang",
+        [["off", t("subOff")], ...LANGS.map(l=>[l[0],langName(l[0])])])),
       setMatch(t("subStyle")) ? `<div class="sr"><div><b>${t("subStyle")}</b></div>
         <div class="ctl2"><span class="subprev set-subprev" id="set-subprev"
           style="--sub-size:${st.size / 100};--sub-color:${esc(st.color)};--sub-bg:${st.bg / 100}">
@@ -17245,13 +17281,87 @@ let nativeSession = null;
 // advance without knowing anything about the queue.
 let barNextEpisode = null;
 
+const nativeQualityOf = (c) => Number(String(c?.quality ?? "").replace(/\D/g, "")) || 0;
+function nativeBestIndex() {
+  const cands = Array.isArray(nativeSession?.candidates) ? nativeSession.candidates : [];
+  let best = -1, bestQ = -1;
+  cands.forEach((c, i) => {
+    const q = nativeQualityOf(c);
+    if (q > bestQ) { bestQ = q; best = i; }
+  });
+  return best;
+}
+// 4K only where 4K is what actually leaves the player: the display has to be
+// a 4K one and the play has to go fullscreen, because the render target is the
+// player window. A 4K row over a 1080 output is the lie this row could become,
+// so where that is what would happen there is no row at all.
+function nativeCanOutput4k() {
+  try {
+    const dpr = window.devicePixelRatio || 1;
+    const h = Math.round((window.screen?.height || 0) * dpr);
+    const w = Math.round((window.screen?.width || 0) * dpr);
+    return h >= 2160 || w >= 3840;
+  } catch { return false; }
+}
 function nativeQualityList() {
   const cands = Array.isArray(nativeSession?.candidates) ? nativeSession.candidates : [];
-  return cands.map((c, i) => ({
+  const items = cands.map((c, i) => ({
     id: String(i),
     label: c?.quality ? `${c.quality}p` : `${t("source") || "Source"} ${i + 1}`,
     meta: c?.provider || c?.server || "",
   }));
+  const has4k = cands.some((c) => nativeQualityOf(c) >= 2160);
+  if (!has4k && cands.length && nativeCanOutput4k() && settings.fullscreenOnPlay !== false) {
+    const best = nativeBestIndex();
+    const from = best >= 0 ? nativeQualityOf(cands[best]) : 0;
+    items.push({
+      id: "4k",
+      label: t("upscale4kRow"),
+      // The row he asked for, with the source it really came from in the
+      // meta line. The full trace (source, output, scaler) is in the stats
+      // readout and the diagnostics log.
+      meta: from ? `${from}p ${t("upscale4kFrom")}` : t("upscale4kFrom"),
+    });
+  }
+  return items;
+}
+
+// What the native path needs from Settings, in the shape mpv_window.rs
+// reads. Without this every row here would be an HTML5-only row that says
+// nothing about it, which is the one thing these rows must not be.
+// The preset the app will actually ask for. A preset whose files are not in
+// the bundle is never sent as if it were running: it goes out as "off" and
+// the trace says "missing".
+let nativeShaderStatus = null;
+function nativeShaderChoice() {
+  const preset = settings.shaderPreset || "off";
+  if (preset === "off") return "off";
+  if (nativeShaderStatus && nativeShaderStatus[preset] === false) return "missing";
+  return preset;
+}
+
+function nativePlayOptions(opts) {
+  const st = subStyle();
+  const shader = nativeShaderChoice();
+  // The 4K row asks for the best scaler for that play; every other play uses
+  // the profile in Settings.
+  const upscale = opts?.upscale === "best" ? "best"
+    : (["fast", "balanced", "best"].includes(settings.upscaleQuality)
+      ? settings.upscaleQuality : "balanced");
+  return {
+    speed: Number(settings.playbackRate) || 1,
+    alang: settings.dubLang || "original",
+    slang: settings.subLang || "off",
+    subSize: Number(st.size) || 100,
+    subColor: String(st.color || "#F2EEEE"),
+    subBg: Number(st.bg) || 0,
+    subPos: Number(st.line) || 0,
+    subDelay: Number(st.delay) || 0,
+    hwdec: settings.nativeHwdec === "off" ? "off" : "auto",
+    normalize: !!settings.nativeNormalize,
+    upscale,
+    shader: shader === "missing" ? "off" : shader,
+  };
 }
 
 function nativeTellBar(name, arg) {
@@ -17308,10 +17418,14 @@ function nativeSendUpNext(info) {
 }
 
 function nativeSwitchQuality(id, at) {
-  const idx = Number(id);
+  // "4k" is the upscaled row: the best source there is, drawn at the best
+  // scaler, at the window size the display allows.
+  const upscaleRow = id === "4k";
+  const idx = upscaleRow ? nativeBestIndex() : Number(id);
   const c = nativeSession?.candidates?.[idx];
   if (!c?.url) return;
   const next = { ...(nativeSession.opts || {}), candIdx: idx, start: Number(at) || 0 };
+  if (upscaleRow) next.upscale = "best";
   const invoke = window.__TAURI__?.core?.invoke || window.__TAURI__?.invoke;
   const go = () => nativePlayAttempt(c.url, next, () => {});
   if (!invoke) return;
@@ -17358,14 +17472,38 @@ function nativeSyncRect() {
   nativeRect = { x, y, w, h };
   invoke("mpv_place", { x, y, w, h }).catch(() => { /* the rect catches up next tick */ });
 }
+// What mpv is really drawing, kept so the readout and the log can never say
+// more than the picture does: the source size and the output size differ
+// whenever anything is scaled.
+let nativeScale = null;
+let nativeScaleLogged = false;
 function nativeOnState(state) {
   if (!currentPlayback?.native) return;
   nativeSyncRect();
+  if (state && state.outW > 0 && state.w > 0) {
+    nativeScale = { w: state.w, h: state.h, outW: state.outW, outH: state.outH };
+    if (!nativeScaleLogged) {
+      nativeScaleLogged = true;
+      logEvent(`diag-native-scale source=${state.w}x${state.h}`
+        + ` output=${state.outW}x${state.outH}`
+        + ` upscale=${nativePlayOptions().upscale}`
+        + ` shader=${nativeShaderChoice()}`
+        + ` upscaled=${state.outW > state.w || state.outH > state.h}`);
+    }
+  }
   try { nativeSink?.(state); } catch { /* a save must never kill playback */ }
 }
 try {
   const ev = window.__TAURI__?.event;
   if (ev?.listen) ev.listen("mivo://mpv-state", (e) => nativeOnState(e.payload));
+  // mpv reports a shader that will not compile as a warning. A preset that is
+  // on but drawing nothing is worse than one that is off, so the app says it
+  // once, in one line, and the trace carries shader=failed.
+  if (ev?.listen) ev.listen("mivo://mpv-shader-failed", (e) => {
+    const why = String(e?.payload || "").slice(0, 200);
+    logEvent(`diag-native-scale shader=failed ${why}`);
+    try { toast(t("shaderFailed"), "alert"); } catch { /* boot */ }
+  });
 } catch { /* no bridge, no state */ }
 // A fullscreen toggle moves the player rectangle between two state events,
 // so the picture would lag a second behind it. Move it on the event itself.
@@ -17392,6 +17530,8 @@ function nativePlayAttempt(url, opts, fallbackHtml5) {
       .map(([k, v]) => [k, String(v)]);
     const playback = currentPlayback;
     nativeRect = null;
+    nativeScale = null;
+    nativeScaleLogged = false;
     nativeSession = {
       url, opts, headers,
       candIdx: Number(opts?.candIdx) || 0,
@@ -17403,6 +17543,7 @@ function nativePlayAttempt(url, opts, fallbackHtml5) {
       start: Number(opts?.start) || 0,
       x: Math.round(r.left), y: Math.round(r.top),
       w: Math.max(1, Math.round(r.width)), h: Math.max(1, Math.round(r.height)),
+      options: nativePlayOptions(opts),
     });
     if (playback) playback.native = true;
     pending.then(() => {

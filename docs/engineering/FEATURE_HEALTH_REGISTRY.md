@@ -265,6 +265,15 @@ v1.8.109; 1251 tests green at v1.8.128) + Rust `cargo test`, both gated by `preb
   pixels, not frame cadence; the bar takes clicks only while the native
   surface has focus; a native stream that dies mid-film says so but does
   not fail over to another source
+- Upscaling: libplacebo draws every frame at the window size, so a 1080
+  source on a 4K window is always being scaled; the scaler is now chosen
+  rather than inherited (fast = spline36, balanced = lanczos, best =
+  ewa_lanczossharp with deband; Settings -> Player -> Upscaling, native
+  only). The quality list carries a 4K row only where the display is 4K and
+  the play fills the screen, because the render target is the player window;
+  it plays the best source available at the best scaler. The real source and
+  the real output are both kept and logged once per play as
+  `diag-native-scale source=WxH output=WxH upscale=<profile> upscaled=<bool>`
 - Verification: CI `native-install-proof` and `native-bar-proof` artifacts
   (frames + JSON); owner-PC frame still required for the final look
 - Status: PARTIAL — delivery and drawing proven in CI, including the loader

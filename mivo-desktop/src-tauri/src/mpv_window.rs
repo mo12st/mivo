@@ -75,6 +75,7 @@ const MPV_FORMAT_INT64: c_int = 4;
 const MPV_FORMAT_DOUBLE: c_int = 5;
 const MPV_FORMAT_FLAG: c_int = 3;
 const MPV_EVENT_SHUTDOWN: c_int = 1;
+const MPV_EVENT_LOG_MESSAGE: c_int = 2;
 const MPV_EVENT_END_FILE: c_int = 7;
 const MPV_EVENT_CLIENT_MESSAGE: c_int = 16;
 const MPV_EVENT_PROPERTY_CHANGE: c_int = 22;
@@ -92,6 +93,21 @@ struct MpvState {
     paused: bool,
     eof: bool,
     error: String,
+    /// Source size and what is actually being drawn. They differ whenever the
+    /// picture is scaled, which is the whole point of the 4K row: the app
+    /// keeps both so the readout can never claim more than mpv is drawing.
+    w: i64,
+    h: i64,
+    out_w: i64,
+    out_h: i64,
+}
+
+#[repr(C)]
+struct MpvEventLogMessage {
+    prefix: *const c_char,
+    level: *const c_char,
+    text: *const c_char,
+    log_level: c_int,
 }
 
 #[repr(C)]
@@ -108,6 +124,54 @@ struct MpvEventEndFile {
     playlist_entry_id: i64,
     playlist_insert_id: i64,
     playlist_insert_num_entries: c_int,
+}
+
+/// The player settings mpv has to act on itself. The app sends them with the
+/// play, so a row in Settings changes the native path too instead of being
+/// honoured by HTML5 alone. Every field is optional on the wire: a play that
+/// sends nothing gets exactly the player this file had before.
+#[derive(Clone, serde::Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct NativeOptions {
+    pub speed: f64,
+    pub alang: String,
+    pub slang: String,
+    pub sub_size: f64,
+    pub sub_color: String,
+    pub sub_bg: f64,
+    pub sub_pos: f64,
+    pub sub_delay: f64,
+    pub hwdec: String,
+    pub normalize: bool,
+    /// How the picture is scaled to the window: "fast", "balanced" or "best".
+    /// libplacebo renders every frame at the window size, so a 1080 source on
+    /// a 4K display is being scaled whatever this says; this chooses which
+    /// scaler does it instead of leaving it to a default.
+    pub upscale: String,
+    /// A detail-reconstruction shader stage: "off", "anime" or "gentle".
+    /// These are vendored Anime4K hooks (MIT); they rebuild edges that
+    /// compression destroyed, which is not the same thing as inventing
+    /// resolution, and the preset is named by what it does.
+    pub shader: String,
+}
+
+impl Default for NativeOptions {
+    fn default() -> Self {
+        NativeOptions {
+            speed: 1.0,
+            alang: String::new(),
+            slang: String::new(),
+            sub_size: 100.0,
+            sub_color: "#F2EEEE".to_string(),
+            sub_bg: 72.0,
+            sub_pos: -4.0,
+            sub_delay: 0.0,
+            hwdec: "auto".to_string(),
+            normalize: false,
+            upscale: "balanced".to_string(),
+            shader: "off".to_string(),
+        }
+    }
 }
 
 /// What a `script-message` from the bar looks like once it reaches the app.
@@ -131,6 +195,7 @@ struct Api {
     set_property: unsafe extern "C" fn(Handle, *const c_char, c_int, *mut c_void) -> c_int,
     command: unsafe extern "C" fn(Handle, *const *const c_char) -> c_int,
     observe_property: unsafe extern "C" fn(Handle, u64, *const c_char, c_int) -> c_int,
+    request_log_messages: unsafe extern "C" fn(Handle, *const c_char) -> c_int,
     wait_event: unsafe extern "C" fn(Handle, f64) -> *mut MpvEvent,
     terminate_destroy: unsafe extern "C" fn(Handle),
 }
@@ -206,6 +271,71 @@ fn dll_candidates() -> Vec<String> {
 /// Lua script and draws it over the picture through its own OSD overlay:
 /// no second window, no compositing, no new dependency, and the same
 /// script on every machine.
+/// Where the vendored shader hooks live once the installer has run.
+fn shader_dir() -> Option<std::path::PathBuf> {
+    if let Some(dir) = RESOURCE_DIR.get() {
+        let direct = std::path::PathBuf::from(dir).join("shaders");
+        if direct.is_dir() {
+            return Some(direct);
+        }
+    }
+    if let Ok(exe) = std::env::current_exe() {
+        if let Some(dir) = exe.parent() {
+            let beside = dir.join("shaders");
+            if beside.is_dir() {
+                return Some(beside);
+            }
+        }
+    }
+    None
+}
+
+/// The files a preset needs, or None when any of them is missing. A preset
+/// that cannot load is never half-applied.
+fn shader_files(preset: &str) -> Option<Vec<String>> {
+    let names: &[&str] = match preset {
+        "anime" => &["Anime4K_Clamp_Highlights.glsl", "Anime4K_Restore_CNN_M.glsl"],
+        "gentle" => &["Anime4K_Clamp_Highlights.glsl", "Anime4K_Restore_CNN_Soft_M.glsl"],
+        _ => return None,
+    };
+    let dir = shader_dir()?;
+    let mut out = Vec::new();
+    for name in names {
+        let path = dir.join(name);
+        if !path.is_file() {
+            return None;
+        }
+        out.push(path.to_string_lossy().into_owned());
+    }
+    Some(out)
+}
+
+/// Which presets this install can actually run, for the Settings row: a
+/// preset with no files is offered as unavailable rather than silently doing
+/// nothing when it is picked.
+#[derive(Clone, serde::Serialize)]
+pub struct ShaderPresets {
+    pub dir: String,
+    pub anime: bool,
+    pub gentle: bool,
+}
+
+#[cfg(target_os = "windows")]
+#[tauri::command]
+pub fn mpv_shader_presets() -> ShaderPresets {
+    ShaderPresets {
+        dir: shader_dir().map(|d| d.to_string_lossy().into_owned()).unwrap_or_default(),
+        anime: shader_files("anime").is_some(),
+        gentle: shader_files("gentle").is_some(),
+    }
+}
+
+#[cfg(not(target_os = "windows"))]
+#[tauri::command]
+pub fn mpv_shader_presets() -> ShaderPresets {
+    ShaderPresets { dir: String::new(), anime: false, gentle: false }
+}
+
 #[cfg(target_os = "windows")]
 const MIVO_BAR_LUA: &str = include_str!("mivo_bar.lua");
 
@@ -296,6 +426,7 @@ unsafe fn load_api() -> Result<(Handle, Api), String> {
         set_property: transmute(get("mpv_set_property")?),
         command: transmute(get("mpv_command")?),
         observe_property: transmute(get("mpv_observe_property")?),
+        request_log_messages: transmute(get("mpv_request_log_messages")?),
         wait_event: transmute(get("mpv_wait_event")?),
         terminate_destroy: transmute(get("mpv_terminate_destroy")?),
     };
@@ -352,6 +483,7 @@ pub fn mpv_play(
     native_controls: bool,
     start: Option<f64>,
     x: i32, y: i32, w: i32, h: i32,
+    options: Option<NativeOptions>,
 ) -> Result<String, String> {
     let mut guard = slot().lock().map_err(|_| "native player lock poisoned".to_string())?;
     if guard.is_some() {
@@ -388,8 +520,78 @@ pub fn mpv_play(
         }
         opt("vo", "gpu-next");
         opt("gpu-api", "d3d11"); // his machine has a driver; d3d11 is the safe one
-        opt("hwdec", "auto-safe");
         opt("keep-open", "no");
+        // Settings the app owns, applied here so the native path honours the
+        // same rows the HTML5 path does. Anything left at its default is not
+        // written at all, so mpv keeps its own default rather than ours.
+        let nopt = options.unwrap_or_default();
+        opt("hwdec", if nopt.hwdec == "off" { "no" } else { "auto-safe" });
+        if nopt.speed.is_finite() && (nopt.speed - 1.0).abs() > 0.001 {
+            opt("speed", &format!("{:.2}", nopt.speed.clamp(0.25, 4.0)));
+        }
+        // "original" and "off" are the app's words for "no preference", not
+        // language codes: only a two-letter code reaches mpv.
+        let language = |raw: &str| -> Option<String> {
+            let code = raw.trim().to_ascii_lowercase();
+            if code.len() == 2 && code.chars().all(|c| c.is_ascii_alphabetic()) {
+                Some(code)
+            } else {
+                None
+            }
+        };
+        if let Some(code) = language(&nopt.alang) { opt("alang", &code); }
+        if let Some(code) = language(&nopt.slang) { opt("slang", &code); }
+        // Subtitle rendering: the five values the HTML5 path writes as CSS,
+        // as mpv's own options. mpv's sub-font-size is 55 at the app's 100%.
+        let size = if nopt.sub_size.is_finite() { nopt.sub_size.clamp(50.0, 200.0) } else { 100.0 };
+        opt("sub-font-size", &format!("{:.0}", (55.0 * size / 100.0).round()));
+        let colour = nopt.sub_color.trim();
+        let hex = colour.len() == 7 && colour.starts_with('#')
+            && colour[1..].chars().all(|c| c.is_ascii_hexdigit());
+        if hex { opt("sub-color", colour); }
+        let bg = if nopt.sub_bg.is_finite() { nopt.sub_bg.clamp(0.0, 100.0) } else { 72.0 };
+        opt("sub-back-color", &format!("#{:02X}000000", (bg * 2.55).round() as u8));
+        let line = if nopt.sub_pos.is_finite() { nopt.sub_pos.clamp(-12.0, 2.0) } else { -4.0 };
+        opt("sub-pos", &format!("{:.0}", (100.0 + line * 4.0).clamp(0.0, 150.0)));
+        if nopt.sub_delay.is_finite() && nopt.sub_delay.abs() > 0.001 {
+            opt("sub-delay", &format!("{:.2}", nopt.sub_delay.clamp(-5.0, 5.0)));
+        }
+        if nopt.normalize {
+            opt("af", "dynaudnorm");
+        }
+        // Output scaling, chosen rather than inherited. A 1080 film on a 4K
+        // window is scaled by one of these on every frame; the profile decides
+        // which one and how much it costs the GPU.
+        match nopt.upscale.as_str() {
+            "fast" => {
+                opt("scale", "spline36");
+                opt("cscale", "spline36");
+                opt("dscale", "mitchell");
+            }
+            "best" => {
+                opt("scale", "ewa_lanczossharp");
+                opt("cscale", "ewa_lanczossoft");
+                opt("dscale", "mitchell");
+                opt("deband", "yes");
+            }
+            _ => {
+                opt("scale", "lanczos");
+                opt("cscale", "lanczos");
+                opt("dscale", "mitchell");
+            }
+        }
+        // The window is the render target; dithering at the panel's depth is
+        // what keeps a scaled gradient from banding.
+        opt("dither-depth", "auto");
+        // A detail-reconstruction stage, off unless asked for. The files are
+        // vendored in the bundle, so this is a local path and never a
+        // download; if a file is not there the stage is not set at all and
+        // the app is told, rather than drawing the row as if it were on.
+        if let Some(files) = shader_files(&nopt.shader) {
+            opt("glsl-shaders", &files.join(","));
+        } else if nopt.shader != "off" {
+            eprintln!("mivo-bar: shader preset {} has no files in the bundle", nopt.shader);
+        }
         // Proof-only, and it cannot exist in a shipped build: the whole block
         // is compiled only with the `devtools-port` feature, which the
         // installer build does not enable (see the Windows workflow: the
@@ -425,6 +627,10 @@ pub fn mpv_play(
             opt("http-header-fields", &joined);
         }
         drop(opt);
+        // Warnings only, and only to us: a shader that fails to compile says
+        // so here, and the app turns that into one line instead of leaving a
+        // preset looking active while it draws nothing.
+        let _ = (api.request_log_messages)(handle, cs("warn").as_ptr());
         let init_rc = (api.initialize)(handle);
         if init_rc < 0 {
             (api.terminate_destroy)(handle);
@@ -439,6 +645,10 @@ pub fn mpv_play(
             ("duration", MPV_FORMAT_DOUBLE),
             ("pause", MPV_FORMAT_FLAG),
             ("eof-reached", MPV_FORMAT_FLAG),
+            ("width", MPV_FORMAT_INT64),
+            ("height", MPV_FORMAT_INT64),
+            ("osd-width", MPV_FORMAT_INT64),
+            ("osd-height", MPV_FORMAT_INT64),
         ] {
             let key = cs(name);
             let rc = (api.observe_property)(handle, 0, key.as_ptr(), format);
@@ -493,6 +703,7 @@ pub fn mpv_play(
             // loop is running, and this is the one place that can wait.
             let mut state = MpvState {
                 time: 0.0, dur: 0.0, paused: false, eof: false, error: String::new(),
+                w: 0, h: 0, out_w: 0, out_h: 0,
             };
             // One state event a second is enough for a resume point, and
             // far below the rate mpv changes time-pos at.
@@ -510,6 +721,22 @@ pub fn mpv_play(
                 if (*ev).event_id == MPV_EVENT_SHUTDOWN {
                     break;
                 }
+                if (*ev).event_id == MPV_EVENT_LOG_MESSAGE && !(*ev).data.is_null() {
+                    let msg = &*((*ev).data as *const MpvEventLogMessage);
+                    if !msg.text.is_null() {
+                        let text = std::ffi::CStr::from_ptr(msg.text)
+                            .to_string_lossy().into_owned();
+                        let lower = text.to_ascii_lowercase();
+                        let shader_problem = lower.contains("shader")
+                            && (lower.contains("error") || lower.contains("fail")
+                                || lower.contains("compile") || lower.contains("invalid"));
+                        if shader_problem {
+                            use tauri::Emitter;
+                            let line = text.chars().take(240).collect::<String>();
+                            let _ = events_to.emit("mivo://mpv-shader-failed", line);
+                        }
+                    }
+                }
                 if (*ev).event_id == MPV_EVENT_PROPERTY_CHANGE && !(*ev).data.is_null() {
                     let prop = &*((*ev).data as *const MpvEventProperty);
                     if !prop.name.is_null() && !prop.data.is_null() {
@@ -517,12 +744,17 @@ pub fn mpv_play(
                             .to_string_lossy().into_owned();
                         let as_double = || *(prop.data as *const f64);
                         let as_flag = || *(prop.data as *const i32) != 0;
+                        let as_int = || *(prop.data as *const i64);
                         let mut immediate = false;
                         match name.as_str() {
                             "time-pos" => state.time = as_double(),
                             "duration" => state.dur = as_double(),
                             "pause" => { state.paused = as_flag(); immediate = true; }
                             "eof-reached" => { state.eof = as_flag(); immediate = true; }
+                            "width" => { state.w = as_int(); immediate = true; }
+                            "height" => { state.h = as_int(); immediate = true; }
+                            "osd-width" => { state.out_w = as_int(); immediate = true; }
+                            "osd-height" => { state.out_h = as_int(); immediate = true; }
                             _ => {}
                         }
                         if immediate || last_state.elapsed().as_millis() >= 900 {
@@ -638,7 +870,7 @@ pub fn mpv_status() -> String {
 // the same everywhere. They are never registered on a Windows build.
 #[cfg(not(target_os = "windows"))]
 #[tauri::command]
-pub fn mpv_play(_u: String, _headers: Vec<(String, String)>, _native_controls: bool, _start: Option<f64>, _x: i32, _y: i32, _w: i32, _height: i32)
+pub fn mpv_play(_u: String, _headers: Vec<(String, String)>, _native_controls: bool, _start: Option<f64>, _x: i32, _y: i32, _w: i32, _height: i32, _options: Option<NativeOptions>)
     -> Result<String, String> {
     Err("the native player is Windows-only".to_string())
 }
