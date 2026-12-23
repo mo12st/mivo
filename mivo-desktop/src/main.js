@@ -11046,6 +11046,14 @@ const qNum = (c) => {
 const effQ = (c) => qNum(c) || 480;
 const isPlayable = (c) => !!c?.url && c.kind === "direct"
   && !(ORCH?.excludedPlaybackSource && ORCH.excludedPlaybackSource(c));
+// Audio renditions that actually failed on this stream, keyed per work
+// and index. A row is marked only after its own rendition failed once
+// (never pre-marked from a guess), and the mark clears when a later tap
+// on it succeeds. A missing rendition must never be able to fail the
+// stream: the player reverts to the last track that worked.
+const audioTrackFailed = new Set();
+let audioTrackBefore = 0;
+const audioTrackKey = (work, index) => `${work || "-"}|${index}`;
 // v1.8.79: the single reading of the quality setting. "" and null mean
 // Auto, exactly as the label has always shown; before this the start-level
 // cap compared the raw value and took the pinned path for those.
@@ -18390,6 +18398,22 @@ function renderVideoPlayer(item, url, opts = {}) {
         + ` msg=${String(data?.error?.message || data?.response?.text || "-").replace(/\s+/g, " ").slice(0, 90)}`
         + ` url=${hostOfUrl(data?.frag?.url || data?.url || data?.response?.url || "")}`);
       if (!data?.fatal || !document.body.contains(video)) return;
+      // A rendition the CDN does not serve is a missing ROW, not a dead
+      // stream: revert to the track that worked, keep playing, and mark
+      // that row. This sits before the generic recovery, which would
+      // otherwise see the 404 and fail the whole candidate over.
+      if (/audioTrack/i.test(String(data?.details || ""))) {
+        const want = typeof hls?.audioTrack === "number" ? hls.audioTrack : null;
+        const back = audioTrackBefore || 0;
+        try { hls.audioTrack = back; } catch { /* gone */ }
+        if (want != null)
+          audioTrackFailed.add(audioTrackKey(workKey(playCtx?.item, playCtx?.episode), want));
+        phaseLog(`audio-track-fail index=${want ?? "-"} reverted=${back}`
+          + ` status=${data?.response?.code ?? "-"}`
+          + ` details=${data?.details || "?"}`);
+        refreshAudioPanel?.();
+        return;
+      }
       const decision = ORCH?.decideHlsRecovery
         ? ORCH.decideHlsRecovery(data, hlsRecovery)
         : { action: "failover" };
@@ -18420,6 +18444,17 @@ function renderVideoPlayer(item, url, opts = {}) {
     });
     // Multi-audio HLS: the dub is an audio rendition of THIS
     // stream — surface it in the panel, no server switch needed.
+    hls.on(window.Hls.Events.AUDIO_TRACK_SWITCHED, (_e, d) => {
+      // A switch that landed proves that rendition is served: clear its
+      // mark, so a panel that once said "not on this CDN" stops saying
+      // it once the CDN carries it.
+      const idx = Number(d?.id);
+      if (Number.isFinite(idx)) {
+        audioTrackBefore = idx;
+        const k = audioTrackKey(workKey(playCtx?.item, playCtx?.episode), idx);
+        if (audioTrackFailed.delete(k)) refreshAudioPanel?.();
+      }
+    });
     hls.on(window.Hls.Events.AUDIO_TRACKS_UPDATED, () => {
       // v1.8.181: look for Arabic audio whatever the preference is.
       // dubLang defaults to "original", so before this the app never
@@ -19380,18 +19415,32 @@ function renderVideoPlayer(item, url, opts = {}) {
         bits.push(r.name);
       return bits.join(" · ");
     };
+    const wk = workKey(playCtx?.item, playCtx?.episode);
     const audioHtml = rows.map((r) => {
       const on = r.origin === "hls" ? hls?.audioTrack === r.index
         : r.origin === "server" ? r.lang === cur : false;
-      const attr = r.origin === "hls" ? `data-atrack="${r.index}"`
-        : r.origin === "server" ? `data-dub="${esc(r.lang)}"` : "";
+      // A row the CDN does not serve is marked only after its own
+      // rendition failed once; it stays listed, because listing every
+      // track is the rule, and it stays tappable so a later tap can
+      // clear the mark.
+      const dead = r.origin === "hls"
+        && audioTrackFailed.has(audioTrackKey(wk, r.index));
       const tag = r.origin === "hls" ? "HLS"
         : r.origin === "file" ? t("audioInFile") : "";
       const n = r.origin === "server" ? (found.get(r.lang) || 0) : 0;
-      return `<button class="asopt ${on ? "on" : ""}" ${attr}>
-        <span>${esc(rowLabel(r))}</span>${tag ? `<small>${esc(tag)}</small>`
-          : n > 1 ? `<small>${esc(t("dubFoundTag")(n))}</small>` : ""}
-        ${on ? ic("check") : ""}</button>`;
+      const note = dead ? t("audioTrackDead")
+        : tag || (n > 1 ? t("dubFoundTag")(n) : "");
+      const label = `<span>${esc(rowLabel(r))}</span>`
+        + (note ? `<small>${esc(note)}</small>` : "")
+        + (on ? ic("check") : "");
+      // A track the file carries but the manifest did not name cannot be
+      // selected, so it does not look like a button (his rule: a row that
+      // looks tappable and does nothing is a lie in a quieter register).
+      if (r.origin === "file")
+        return `<div class="asopt static" aria-disabled="true">${label}</div>`;
+      const attr = r.origin === "hls" ? `data-atrack="${r.index}"`
+        : `data-dub="${esc(r.lang)}"`;
+      return `<button class="asopt ${on ? "on" : ""}${dead ? " dead" : ""}" ${attr}>${label}</button>`;
     }).join("")
       + (cur === "original" || found.has("original")
         ? `<button class="asopt ${cur === "original" ? "on" : ""}" data-dub="original">
@@ -19453,6 +19502,8 @@ function renderVideoPlayer(item, url, opts = {}) {
         const idx = parseInt(b.dataset.atrack, 10);
         if (!engine?.selectAudio(idx)) {
           // v1.8.187: under the native player there is no hls object to
+        // What to go back to if this rendition turns out to be missing.
+        audioTrackBefore = typeof hls?.audioTrack === "number" ? hls.audioTrack : 0;
           // set and mpv owns the track list, so the bar switches by
           // language and answers with what it did.
           if (nativeSession)
