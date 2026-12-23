@@ -57,7 +57,7 @@ $env:MIVO_BAR_PROOF_DELAY = "8"
 # The last two are the text-fitting pass: a label long enough to truncate, the
 # panel's reserved meta cell, a ranged slider and a chip group past two lines,
 # each in both directions. That panel exists only for this proof.
-$env:MIVO_BAR_PROOF_PANELS = "subs,audio,quality,more,upnext,typing,typing-ar"
+$env:MIVO_BAR_PROOF_PANELS = "subs,audio,quality,more,upnext,typing,typing-ar,typing2,typing3"
 # The quality list belongs to the app; the proof feeds the design's own
 # reference rows so the panel can be judged before the app is wired.
 $env:MIVO_BAR_PROOF_QUALITIES = '{"current":"1080p","items":[{"id":"auto","label":"Auto","meta":"recommended"},{"id":"2160p","label":"2160p HDR","meta":"18.4 GB"},{"id":"1080p","label":"1080p","meta":"6.2 GB"},{"id":"720p","label":"720p","meta":"2.1 GB"}]}'

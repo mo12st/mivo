@@ -1477,27 +1477,42 @@ end
 -- selection (a range, not two stacked values), and a chip group with more
 -- options than two lines hold. Reached only from MIVO_BAR_PROOF_PANELS=typing,
 -- the same proof-only door the quality list uses; no app path opens it.
-local function typing_items()
+local function typing_items(variant)
     local items = {}
+    -- The bisect: the English frame loses a band of this panel while the Arabic
+    -- one of the same panel draws it, so the same data is shot three ways and
+    -- the hole is followed to the item it belongs to.
+    if variant == "rows" then
+        items[#items + 1] = row("Rows removed for the bisect", nil, false, nil)
+        return items, "TEXT FITTING"
+    end
+    local want_slider = variant ~= "chips"
+    local want_chips = variant ~= "chips"
     items[#items + 1] = row("English (SDH) - Signs and Songs, US broadcast", "recommended", false, nil)
     items[#items + 1] = row("Fran\195\167ais (Canada) - Sous-titres complets", "SDH", true, nil)
     items[#items + 1] = row("\216\170\216\185\216\178\217\138\216\178 \216\167\217\132\216\173\217\136\216\167\216\177", "\217\133\217\136\216\181\217\137 \216\168\217\135", false, nil)
     items[#items + 1] = { kind = "divider", h = PANEL.divider }
-    local size = group_slider("Size", "S\226\128\147XL", 0.4, { "S", "M", "L", "XL" }, function() end)
-    -- A ranged slider: no knob, and the covered span as the lighter band.
-    size.range = { 0.25, 0.85 }
-    items[#items + 1] = size
-    local chips = {}
-    for i, text in ipairs({ "None", "Soft", "Solid", "Boxed", "Outline", "Blur", "Custom", "Reset", "Default" }) do
-        chips[#chips + 1] = { label = text, selected = i == 2 }
+    if want_slider then
+        local size = group_slider("Size", "S\226\128\147XL", 0.4, { "S", "M", "L", "XL" }, function() end)
+        -- A ranged slider: no knob, and the covered span as the lighter band.
+        size.range = { 0.25, 0.85 }
+        items[#items + 1] = size
     end
-    items[#items + 1] = group_chips("Background", nil, chips)
+    if want_chips then
+        local chips = {}
+        for i, text in ipairs({ "None", "Soft", "Solid", "Boxed", "Outline", "Blur", "Custom", "Reset", "Default" }) do
+            chips[#chips + 1] = { label = text, selected = i == 2 }
+        end
+        items[#items + 1] = group_chips("Background", nil, chips)
+    end
     return items, "TEXT FITTING"
 end
 
 local function panel_items(M)
     local p = state.panel
     if p == "typing" then return typing_items() end
+    if p == "typing2" then return typing_items("chips") end
+    if p == "typing3" then return typing_items("rows") end
     if p == "subs" then return subs_items() end
     if p == "audio" then return audio_items() end
     if p == "quality" then return quality_items() end
