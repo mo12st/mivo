@@ -15678,7 +15678,14 @@ function failNext(opts, reason = "unknown") {
   if (failedCand) recordServer(failedCand, "play-fail");
   const category = ORCH?.failureReasonCategory
     ? ORCH.failureReasonCategory({ ...(typeof reason === "object"
-        ? reason : { message: reason }), url: failedCand?.url })
+        ? reason : { message: reason }), url: failedCand?.url,
+        // The app may already have judged this candidate: a probe verdict or
+        // an earlier attempt can have named it invalid-response or
+        // http-error before the element shrugged with code 4. That verdict is
+        // evidence; the element's generic code is not. Without this the log
+        // said unsupported-format for a candidate the same run had already
+        // called invalid-response one line earlier.
+        knownCategory: failedCand?.failureCategory })
     : reason;
   // v1.8.61: the attempt that just died, and why. A `playing` that
   // lands a moment later needs this to tell a late start from a stale
@@ -15772,9 +15779,15 @@ function failNext(opts, reason = "unknown") {
           ? ORCH.failureReasonCategory({ failureHeader: failure,
               httpStatus: r.status, contentType: mime,
               url: cand.rawUrl || cand.url }) : category;
-        logEvent(`stream-probe provider=${cand.source || cand.label || "?"}`
+        // Ring as well as crash.log: the ring is what a probe harness and a
+        // pasted log can both see, and this line is the one that says whether
+        // a refused candidate was a page, a refusal or a real codec problem.
+        const probeLine = `stream-probe provider=${cand.source || cand.label || "?"}`
           + ` category=${real} status=${r.status}`
-          + ` mime=${mime.split(";")[0] || "-"}`);
+          + ` mime=${mime.split(";")[0] || "-"}`
+          + ` hdr=${failure || "-"}`
+          + ` host=${hostOfUrl(cand.rawUrl || cand.url)}`;
+        logEvent(probeLine); phaseLog(probeLine);
         markCandidateFailed(cand, real);
         sess?.noteFailure?.(cand, real);
         // v1.8.95: non-transient probe verdict rejects the provider

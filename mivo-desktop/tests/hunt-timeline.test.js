@@ -295,3 +295,50 @@ test("the failure screen is where the give-up line is written", () => {
   assert.ok(main.includes("huntTimelineReported = false;"),
     "each play starts unreported");
 });
+
+// ---- a verdict the app already made outranks the element's shrug ------
+
+const ORCH = require("../src/orchestrator.js");
+
+test("a category the app already decided beats the element's code 4", () => {
+  // The ring showed play-enter, then cand-reject invalid-response for the
+  // same candidate, then fail-attrib unsupported-format. The app contradicted
+  // itself in two adjacent lines: the element's generic shrug overwrote a
+  // verdict the app had already reached.
+  assert.equal(ORCH.failureReasonCategory(
+    { knownCategory: "invalid-response", errorCode: 4 }), "invalid-response");
+  assert.equal(ORCH.failureReasonCategory(
+    { knownCategory: "http-error", errorCode: 4 }), "http-error");
+  // Without a known category the old behaviour stands: code 4 is the
+  // generic fallback, not a finding.
+  assert.equal(ORCH.failureReasonCategory({ errorCode: 4 }), "unsupported-format");
+});
+
+test("the failure path hands its known verdict to the classifier", () => {
+  assert.ok(main.includes("knownCategory: failedCand?.failureCategory"),
+    "failNext must pass the verdict it already has");
+});
+
+test("the proxy-header probe reaches the ring, not only crash.log", () => {
+  assert.ok(main.includes("logEvent(probeLine); phaseLog(probeLine);"),
+    "stream-probe must be in the ring: it is the line that names a refused candidate");
+  assert.ok(main.includes("` hdr=${failure || \"-\"}`"));
+  assert.ok(main.includes("` host=${hostOfUrl(cand.rawUrl || cand.url)}`"));
+});
+
+test("a candidate the app already rejected never reaches the player", () => {
+  // The guard already exists in playCandidate: a candidate the app has
+  // judged is skipped before the player is asked, keyed by stream identity,
+  // which is what a probe verdict writes into the rejected set. What was
+  // missing was not this guard but the attribution: the verdict could arrive
+  // after play-enter, and then the element's code 4 was reported as
+  // unsupported-format while the app's own verdict sat one line above it.
+  assert.ok(main.includes(
+    "} else if (!extra.manual && !extra.probePassed && providerRejected(stamped)) {"),
+    "the play path must skip a candidate it has already rejected");
+  assert.ok(main.includes("set.add(`id:${identity}`)"),
+    "a probe verdict must be recorded by stream identity or the guard cannot see it");
+  assert.ok(main.includes(
+    'const identity = ORCH?.sourceIdentity ? ORCH.sourceIdentity(cand) : "";'),
+    "the guard and the verdict must agree on identity");
+});

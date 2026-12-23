@@ -4421,6 +4421,12 @@
     "trailer"]);
   const isNonTransientFailure = (c) => NON_TRANSIENT_FAILURES.has(c);
   function failureReasonCategory(input = {}) {
+    // A category the app already decided beats anything derived here: a
+    // probe verdict or an earlier attempt that named this candidate
+    // invalid-response or http-error is evidence, where the video element's
+    // code 4 is a shrug. Without this the log reported unsupported-format for
+    // a candidate the same run had already rejected as invalid-response.
+    if (input.knownCategory) return String(input.knownCategory);
     const code = Number(input.errorCode) || 0;
     const status = Number(input.httpStatus) || 0;
     const text = String(input.message || input.type || input.details || "")
