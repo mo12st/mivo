@@ -1,6 +1,6 @@
 [package]
 name = "mivo-desktop"
-version = "1.8.183"
+version = "1.8.184"
 description = "Mivo for Windows — Tauri 2 desktop app with a Rust core"
 authors = ["Mostafa"]
 edition = "2021"
