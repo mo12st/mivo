@@ -8961,6 +8961,7 @@ async function dlrQueue(item, directUrl) {
       adult: false, quality: item.quality, url: raw,
       referer: dlRel.pageUrl || null, headers: {}, sessionId: null,
       sources: [], force: false,
+      sizeBytes: item.sizeBytes || null,   // <- add this line
     } });
     dlrRememberExpected(rec?.id, item.sizeBytes, item.filename);
     upsertDownload(rec);

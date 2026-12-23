@@ -104,6 +104,9 @@ pub struct DownloadRecord {
     pub etag: Option<String>,
     #[serde(default)]
     pub last_modified: Option<String>,
+    /// The listing's declared size, kept for the completion verdict.
+    #[serde(default)]
+    pub declared_bytes: Option<u64>,
     #[serde(default)]
     pub speed_bps: u64,
     #[serde(default)]
@@ -164,6 +167,10 @@ pub struct DownloadRequest {
     /// download instead of returning it unchanged.
     #[serde(default)]
     pub force: bool,
+    /// The size the listing showed the person before they pressed download.
+    /// Optional: older frontends and HLS sources carry none.
+    #[serde(default)]
+    pub size_bytes: Option<u64>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -1589,6 +1596,18 @@ fn finish(app: &tauri::AppHandle, id: &str, outcome: Outcome) {
         r.eta_secs = None;
         match &outcome {
             Outcome::Completed => {
+                let size = dir_size(Path::new(&r.dir_path));
+                if let Some(short) = completion_shortfall(r.declared_bytes, size) {
+                    r.status = "failed".to_string();
+                    r.error = Some(format!(
+                        "The download ended {short} bytes short of the {} bytes the listing \
+                         declared. Retry to resume.",
+                        r.declared_bytes.unwrap_or(0)));
+                    r.speed_bps = 0;
+                    r.eta_secs = None;
+                    r.downloaded_bytes = size;
+                    return; // keep the partial: Retry resumes it
+                }
                 r.status = "completed".to_string();
                 r.error = None;
                 // Signed URLs/headers/referer have no life after
@@ -1964,6 +1983,7 @@ pub fn download_start(
         dir_path: dir.to_string_lossy().to_string(),
         downloaded_bytes: 0,
         total_bytes: None,
+        declared_bytes: request.size_bytes,
         etag: None,
         last_modified: None,
         speed_bps: 0,
@@ -2386,9 +2406,30 @@ fn validator_changed(rec: &DownloadRecord, etag: Option<&str>,
     matches!(now, Some(n) if n != stored)
 }
 
+/// Bytes short of the declared size, when the shortfall is beyond the same
+/// tolerance the frontend uses (2%, at least 8 MB). None means "not short".
+fn completion_shortfall(declared: Option<u64>, actual: u64) -> Option<u64> {
+    let d = declared?;
+    if d == 0 { return None; }
+    let tol = std::cmp::max(8 * 1024 * 1024, (d as f64 * 0.02) as u64);
+    if actual + tol < d { Some(d.saturating_sub(actual)) } else { None }
+}
+
 #[cfg(test)]
 mod lifecycle_tests {
     use super::*;
+
+    #[test]
+    fn a_short_file_is_not_complete() {
+        let d = 5_000_000_000u64;          // 5 GB declared
+        assert_eq!(completion_shortfall(Some(d), d), None);
+        assert_eq!(completion_shortfall(Some(d), d - 4_000_000), None); // within tolerance
+        assert_eq!(completion_shortfall(Some(d), d - 900_000_000), Some(900_000_000));
+        assert_eq!(completion_shortfall(None, 1), None);   // nothing declared
+        assert_eq!(completion_shortfall(Some(0), 0), None);
+        // A bigger-than-declared file is not a shortfall.
+        assert_eq!(completion_shortfall(Some(d), d + 1_000_000), None);
+    }
 
     fn record_with_validator(etag: Option<&str>, last_modified: Option<&str>) -> DownloadRecord {
         DownloadRecord {
@@ -2416,6 +2457,7 @@ mod lifecycle_tests {
             dir_path: "C:/tmp".to_string(),
             downloaded_bytes: 0,
             total_bytes: None,
+            declared_bytes: None,
             etag: etag.map(str::to_string),
             last_modified: last_modified.map(str::to_string),
             speed_bps: 0,
