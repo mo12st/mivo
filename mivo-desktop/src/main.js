@@ -9144,6 +9144,11 @@ async function startDownload(item, episode = null, opts = {}) {
       // Explicit quality pick (download dialog) may replace a
       // completed download of another quality instead of no-oping.
       force: !!opts.quality,
+      // Same field as the downloads-page queue. On this path no
+      // candidate carries a size today, so this is null until one
+      // does; the engine's short-file verdict therefore has nothing
+      // to compare against here.
+      sizeBytes: best.sizeBytes || null,
       sources,
     } });
     logEvent(`diag-download result=started ${diagWork(item, episode)} status=${rec?.status || "?"}`);
