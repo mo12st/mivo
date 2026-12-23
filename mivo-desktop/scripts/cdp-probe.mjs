@@ -226,16 +226,45 @@ async function huntTiming(send, outDir) {
   // coordinate click lands on the poster and opens details instead (the
   // play gate hit exactly that). A real click on the element runs the same
   // handler and cannot miss.
+  // Three ways to press Play, tried in order, each logged, because the card's
+  // Watch button lives in a hover panel that the poster covers until the
+  // pointer is over the card:
+  //  1. hover the card, then click the button (the way a person does it);
+  //  2. click the card itself, which opens details, then press Play there;
+  //  3. the hero's own Play button if this title is the hero.
+  const hoverCard = async () => evalJs(`(() => {
+    const el = document.querySelector(${JSON.stringify(sel)});
+    if (!el) return null;
+    const card = el.closest('.car') || el.parentElement || el;
+    card.scrollIntoView({ block: "center" });
+    const r = card.getBoundingClientRect();
+    return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+  })()`);
   const pressWatch = () => clickTopmost(send, evalJs, sel, label);
-  try {
-    await pressWatch();
-  } catch (e) {
-    label(`card for ${id} could not be pressed: ${e.message}`);
-    process.exit(2);
+  let pressed = false;
+  const at = await hoverCard();
+  if (at) {
+    await send("Input.dispatchMouseEvent",
+      { type: "mouseMoved", x: at.x, y: at.y, button: "none" });
+    await sleep(500);
+    try { await pressWatch(); pressed = true; }
+    catch (e) { label(`hover then click did not land: ${e.message}`); }
   }
-  label(`pressed Play on ${id}`);
-  // If the player did not open, the click landed on a card body and opened
-  // details: press the details page's own Watch button once.
+  if (!pressed) {
+    // The card body itself is the details link; clicking what is actually on
+    // top opens the title, where Play is an ordinary button.
+    const openSel = `[data-a="open"][data-id="${id}"]`;
+    try { await clickTopmost(send, evalJs, openSel, label); pressed = true; }
+    catch (e) {
+      if (at) {
+        for (const type of ["mousePressed", "mouseReleased"])
+          await send("Input.dispatchMouseEvent",
+            { type, x: at.x, y: at.y, button: "left", clickCount: 1 });
+        pressed = true;
+      } else label(`card for ${id} has no box and no details link: ${e.message}`);
+    }
+  }
+  label(`pressed Play on ${id}: ${pressed}`);
   const playerBy = Date.now() + 20000;
   while (Date.now() < playerBy) {
     if (await evalJs("!!document.querySelector('#player')")) break;
