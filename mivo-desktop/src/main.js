@@ -2822,6 +2822,11 @@ function applyAppearance(opts = {}) {
 // (gradient + title typography) is what remains.
 // Artwork fallback chain lives in artwork.js (loaded before this file).
 const { phGrad, epPhGrad, metahubVariants, artCandidates } = window.MivoArtwork;
+// Which art an episode card paints, and when to stop asking for it, is decided
+// by episode-art.js (loaded before this file). The gate is per season, because
+// the measured holes are whole seasons, not scattered episodes.
+const EPART = window.MivoEpisodeArt || null;
+const epStillGate = EPART?.createSeasonGate ? EPART.createSeasonGate({ maxProbes: 1 }) : null;
 // Inline onerror target: try the next candidate, else drop the <img>
 // so the placeholder shows (logo: reveal the text title instead).
 window.imgFallback = (el) => {
@@ -3128,12 +3133,15 @@ const bannerArt = (i) => {
 // line. It is a sibling of .dback-in, not a child: the parallax wrapper
 // carries a transform, and a mask under a transformed ancestor is at the
 // compositor's mercy. No filter, no backdrop-filter, no extra picture.
-const softFootHtml = (i) => {
-  const cands = artCandidates(i, true);
-  const small = cands.find((u) => /\/background\/small\//.test(u));
-  const big = cands.find((u) => /\/background\/(medium|large)\//.test(u));
-  if (!small || !big || small === big) return "";
-  return `<div class="dback-soft" aria-hidden="true" style="background-image:url('${esc(small)}')"></div>`;
+const softFootHtml = () => {
+  // The foot used to paint the provider's SMALL backdrop under the medium
+  // one, on the assumption that the two are the same picture at two sizes.
+  // For some titles they are not: on Blue Box the small file is a different
+  // scene, so the mask's first stop drew a hard line across the hero where
+  // one picture became another. A soft copy that is a different picture is
+  // worse than no soft copy, so the foot is carried by the banner's own
+  // gradient now.
+  return "";
 };
 function startBannerBig(fromEl) {
   if (liteMode()) return; // no backdrop repaint in lite
@@ -5559,7 +5567,27 @@ function episodesHtml(item, season, currentEp = null) {
   const epThumb = (e) => (e.thumbnail_url
     && e.thumbnail_url !== item.backdrop_url && e.thumbnail_url !== item.poster_url
     && (thumbCount.get(e.thumbnail_url) || 0) < 3) ? e.thumbnail_url : null;
-  const epArt = (e, idx = 99) => { const raw = epThumb(e);
+  // The card's empty state carries what the card DOES know - the episode
+  // number and its title - on the placeholder tone, instead of a glyph in a
+  // void: a season with no art is then a row that reads E1..E12 rather than
+  // a row of grey boxes that look like failed loads.
+  const epPlate = (e) => {
+    const [g1, g2] = epPhGrad
+      ? epPhGrad(`${item.title}:${e.season}:${e.episode}`)
+      : ["#2B3138", "#171A1F"];
+    // The number only: the row under the plate already names the episode
+    // and its runtime, and two copies of the same words stacked read as
+    // unfinished. The plate's job is to stop the thumb being a void.
+    return `<div class="art-ph ep-ph" style="--ph1:${g1};--ph2:${g2}" aria-hidden="true"><b>E${e.episode}</b></div>`;
+  };
+  const epArt = (e, idx = 99) => {
+    // Ask the season gate before requesting a still: a season that has
+    // already answered 404 is not asked twelve more times.
+    // typeof guards: the episode-row builder is evaluated on its own in the
+    // test harness, where the module scope these come from does not exist.
+    const stillOpen = !(typeof epStillGate !== "undefined" && epStillGate
+      && epStillGate.decide(e.season) === "skip");
+    const raw = stillOpen ? epThumb(e) : null;
     // Cinemeta stills redirect to TMDB w780 (~59KB each); w185 is
     // ~6KB and paints instantly in the 196px row, w342 upgrades
     // behind it (v1.4.4: stills were placeholders on screen).
@@ -5567,19 +5595,28 @@ function episodesHtml(item, season, currentEp = null) {
     const thBig = th && th.includes("/w185.") ? th.replace("/w185.", "/w342.") : null;
     // No fallback to series art (that is the duplicate); without an
     // own still, a distinct designed placeholder per episode.
-    if (!th) {
-      // Item 2: no real still -> neutral varied placeholder with
-      // no number on it (the row title already names the episode
-      // once); never the same red gradient down the whole list.
-      const [g1, g2] = epPhGrad
-        ? epPhGrad(`${item.title}:${e.season}:${e.episode}`)
-        : ["#2B3138", "#171A1F"];
-      return `<div class="art ep-ph" style="--ph1:${g1};--ph2:${g2}" aria-hidden="true"><span class="ep-ph-ic">${ic("film")}</span></div>`;
-    }
-    return art({ id: "", title: e.name || item.title,
+    if (!th) return `<div class="art">${epPlate(e)}</div>`;
+    // What this card paints is the chain from episode-art.js: the episode's
+    // own still, then TVMaze, then the title's own art, then the explicit
+    // empty state. The card's base layer is the episode plate, so a URL that
+    // fails paints the plate rather than a poster placeholder.
+    const chain = (typeof EPART !== "undefined" && EPART?.episodeArtChain)
+      ? EPART.episodeArtChain(EPART.sourcesForEpisode({
+      episode: { thumbnail: th },
+      title: { background: item.backdrop_url, poster: item.poster_url,
+        posterAlt: item.poster_alt_url } })) : [{ kind: th ? "still" : "empty", url: th }];
+    // Only the episode's own art is a card's art: the chain's backdrop and
+    // poster rungs are the TITLE's picture, and painting them on every card
+    // of a blank season is twelve copies of one image - the duplicate-art
+    // defect epThumb above already guards against. The episode plate, which
+    // names the episode, is the card's empty state instead.
+    const pick = chain.find((c) => c.kind === "still" || c.kind === "tvmaze");
+    if (!pick || !pick.url) return `<div class="art">${epPlate(e)}</div>`;
+    const html = art({ id: "", title: e.name || item.title,
       year: null, genres: [],
-      backdrop_url: th, poster_url: null, logo_url: null },
-      true, false, false, idx < 8, thBig); };
+      backdrop_url: pick.url, poster_url: null, logo_url: null },
+      true, false, false, idx < 8, pick.kind === "still" ? thBig : null);
+    return html.replace(/<div class="art-ph"[^>]*>[\s\S]*?<\/div>/, epPlate(e)); };
   return `<div class="car ep-car">${eps.map((e, epIdx) => {
     const label = `S${e.season} E${e.episode}`;
     const isWatched = seen.has(label);
@@ -6168,6 +6205,11 @@ async function loadImdbRating() {
   if (currentItem?.id === item.id && imdbRatingOf(item) == null) {
     const score = document.getElementById("imdb-score");
     if (score) score.innerHTML = extScoreHtml(null);
+    // A source pill with no value behind it is not rendered at all: the
+    // label alone read as a value that failed to load (his Made in Abyss
+    // frame). Only the action-row pill goes; the source card in the hero
+    // keeps its link to IMDb.
+    score?.closest(".dinfo .acts")?.querySelector(".ext-card.imdb")?.classList.add("is-empty");
     const sub = document.getElementById("imdb-sub");
     if (sub) sub.textContent = `${t("extNoRating")} · ${t("imdbOpen")}`;
   }
@@ -7457,13 +7499,22 @@ function vSeasonPage() {
   // v1.8.28: no own backdrop but an OWN poster -> deliberate
   // soft hero from that poster instead of no banner at all.
   // The parent's poster/backdrop are never borrowed here.
-  const banner = seasonItem.backdrop_url
-    ? `<div class="season-banner"><div class="dback-in">${bannerArt({ ...seasonItem, poster_url: null, logo_url: null, _derivedPage: true })}</div></div>`
+  // A season's OWN backdrop only. The episode still that seasonPageArt
+  // offers as a backdrop is not the season's picture either: it 404s for
+  // this one, so the banner painted a full screen of gradient with the
+  // season name in dark grey on it. With no own backdrop the page opens on
+  // the season block, which is a page, rather than on a screen of nothing.
+  const ownBackdrop = meta?.backdrop || null;
+  const banner = ownBackdrop
+    ? `<div class="season-banner"><div class="dback-in">${bannerArt({ ...seasonItem, backdrop_url: ownBackdrop, poster_url: null, logo_url: null, _derivedPage: true })}</div></div>`
     : own.posterOwn
       ? `<div class="season-banner"><div class="dback-in">${bannerArt({ title: seasonItem.title, year: seasonItem.year, poster_url: own.poster, poster_alt_url: null, backdrop_url: null, logo_url: null, _derivedPage: true })}</div></div>`
       : "";
   return `<div class="vin season-page">${banner}
-    <div class="season-hero"><div class="dside season-side"><div class="season-poster">${art(seasonItem, false, true)}</div></div>
+    <div class="season-hero"><div class="dside season-side"><div class="season-poster">${own.posterOwn
+      ? art(seasonItem, false, true)
+      : (() => { const [p1, p2] = phGrad(item.title);
+          return `<div class="art"><div class="art-ph" style="--ph1:${p1};--ph2:${p2}" aria-hidden="true"><b dir="auto">${esc(item.title)}</b><small>${esc(t("season")(season))}</small></div></div>`; })()}</div></div>
       <div class="season-info">
         <div class="tagrow"><span>${esc(t("derivedSeason"))}</span></div>
         <h1>${esc(partName || `${item.title} · ${t("season")(season)}`)}</h1>
@@ -7840,6 +7891,40 @@ function fieldTone(r, gr, b) {
     .toString(16).padStart(2, "0")).join("");
 }
 
+// The About panel sits at the hero's foot by construction. The hero is
+// 62vw tall, so its bottom edge no longer moves with the window; this
+// measures the content block above the panel and puts the panel's top
+// 121px above that edge - the plate's overlap - instead of leaving a
+// fixed 180px margin that only landed on the foot at one window size.
+function pinAboutPanel() {
+  const wrap = document.querySelector(".dwrap");
+  const panel = wrap?.querySelector(".about-panel");
+  const hero = wrap?.querySelector(".dback");
+  if (!wrap || !panel || !hero) return;
+  if (window.innerWidth <= 900) { panel.style.marginTop = ""; return; }
+  const heroH = hero.getBoundingClientRect().height;
+  if (!heroH) return;
+  panel.style.marginTop = "0px";
+  const natural = panel.getBoundingClientRect().top - wrap.getBoundingClientRect().top;
+  // Never let the pin push the panel up over the title block: a long
+  // title can make the content block taller than the hero's foot.
+  panel.style.marginTop = `${Math.max(24, Math.round(heroH - 121 - natural))}px`;
+}
+// Feeds the season gate: a still that does not paint is a 404 for that
+// season, and one is enough to stop the season being asked again.
+function watchEpisodeStills() {
+  if (!epStillGate) return;
+  document.querySelectorAll(".epc").forEach((card) => {
+    const img = card.querySelector(".epc-th img");
+    if (!img || img.dataset.gateWatched) return;
+    img.dataset.gateWatched = "1";
+    const season = card.dataset.season;
+    const failed = () => { if (img.complete && !img.naturalWidth) epStillGate.observe(season, 404); };
+    if (img.complete) failed();
+    else img.addEventListener("error", failed, { once: true });
+  });
+}
+
 async function vDetails(id, mediaType, gen = null) {
   const stale = () => gen != null && gen !== renderGen;
   if (selSeasonFor !== id) { selSeason = null; selSeasonFor = id; }
@@ -7946,9 +8031,9 @@ async function vDetails(id, mediaType, gen = null) {
     <div class="dback${ORCH?.isStripBanner?.(item.backdrop_url) ? " dback-strip" : ""}"><div class="dback-in">${bannerArt(item)}</div>${softFootHtml(item)}</div>
     <div class="dmain"><div class="dside"><div class="dposter">${art(item, false, true)}</div></div>
       <div class="dinfo">
-      ${item.genres?.length ? `<div class="gen-line">${item.genres.map((g) => `<button data-a="dgenre" data-g="${esc(g)}">${esc(genreLabel(g))}</button>`).join("<i aria-hidden=\"true\">·</i>")}</div>` : ""}
       ${detailsTitleHtml(item)}
       ${factsLineHtml(item)}
+      ${item.genres?.length ? `<div class="gen-line">${item.genres.map((g) => `<button data-a="dgenre" data-g="${esc(g)}">${esc(genreLabel(g))}</button>`).join("<i aria-hidden=\"true\">·</i>")}</div>` : ""}
       <div class="acts">
         <button class="btn p lg" data-a="watch" data-prep="1" data-id="${esc(id)}"${playEp}>${ic("play")}${playLabel}</button>
         <div class="act-wrap">
@@ -10694,7 +10779,7 @@ function settingsSection(sec, version, platform, nativeDllStatus = null) {
       sRow(t("shortcuts"), t("shortcutsBody"), sBtn("keys", t("viewShortcuts"))),
     ]) + (setMatch(`${t("shortcuts")} keyboard`) ? `<div class="grp"><div class="sr">
       <dl class="shl set-shl">
-      ${row(t("kSearch"), "Ctrl K")}${row(t("kSidebar"), "Ctrl B")}${row(t("kBack"), "Esc")}
+      ${row(t("kSearch"), "Ctrl K")}${row(t("kBack"), "Esc")}
       ${row(t("kPlay"), "Space / K")}${row(t("kSeek"), `← → / J L · ${t("secondsUnit")(settings.seekStep)}`)}
       ${row(t("kVolume"), "↑ ↓")}${row(t("kMute"), "M")}${row(t("kFull"), "F")}
       ${row(t("kSkip"), "S")}${row(t("kNextEp"), "N")}${row(t("kPrevEp"), "Shift N")}${row(t("kBookmark"), "B")}
@@ -20338,8 +20423,8 @@ async function render() {
   v.scrollTop = targetScroll;
   if (targetScroll) requestAnimationFrame(() => { v.scrollTop = targetScroll; });
   v.onscroll = null;
-  if (view === "details") { setupSpy(); requestAnimationFrame(syncCastChrome); loadCastPhotos(); loadMalBox(); loadImdbRating(); loadCharacters(); loadRelated(); loadAnimeThemes(); loadEpisodeArt(currentItem); startReadiness(currentItem, detailsPlayTarget); }
-  if (view === "season") { loadRelated(); loadMalBox(); loadImdbRating(); loadSeasonExtras(); loadAnimeThemes(); loadEpisodeArt(currentItem); startReadiness(currentItem, seasonPlayTarget); }
+  if (view === "details") { setupSpy(); requestAnimationFrame(syncCastChrome); requestAnimationFrame(pinAboutPanel); watchEpisodeStills(); setTimeout(watchEpisodeStills, 2000); loadCastPhotos(); loadMalBox(); loadImdbRating(); loadCharacters(); loadRelated(); loadAnimeThemes(); loadEpisodeArt(currentItem); startReadiness(currentItem, detailsPlayTarget); }
+  if (view === "season") { watchEpisodeStills(); setTimeout(watchEpisodeStills, 2000); loadRelated(); loadMalBox(); loadImdbRating(); loadSeasonExtras(); loadAnimeThemes(); loadEpisodeArt(currentItem); startReadiness(currentItem, seasonPlayTarget); }
   if (view === "works") loadWorks();
   if (view === "library" || view === "profile") loadCastPhotos();
   if (view === "downloads") refreshDownloads();

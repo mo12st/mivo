@@ -52,7 +52,7 @@ svg.i.f{fill:currentColor;stroke:none}
 .ib:hover{background:rgba(255,255,255,.06);color:var(--text)}
 .ib:disabled{opacity:.3;pointer-events:none}
 .ib.dot::before{content:"";position:absolute;top:8px;inset-inline-end:9px;width:8px;height:8px;border-radius:50%;background:var(--red);border:2px solid var(--bg)}
-.sbar{display:flex;align-items:center;gap:10px;height:40px;padding-inline:14px;background:var(--card);border-radius:11px;color:var(--muted);flex:0 1 420px;border:1px solid transparent;transition:border-color var(--t),background var(--t)}
+.sbar{display:flex;align-items:center;gap:10px;height:40px;padding-inline:14px;background:var(--card);border-radius:11px;color:var(--muted);flex:0 1 420px;min-width:220px;border:1px solid transparent;transition:border-color var(--t),background var(--t)}
 .sbar:focus-within,.sbar:hover{border-color:var(--line);background:var(--elev)}
 .sbar input{background:none;border:0;outline:0;flex:1;min-width:0;color:var(--text)}
 kbd{font:600 11px Manrope,sans-serif;background:rgba(255,255,255,.07);border-radius:6px;padding:2px 7px;color:var(--muted);white-space:nowrap;direction:ltr;unicode-bidi:isolate}
@@ -210,8 +210,6 @@ kbd{font:600 11px Manrope,sans-serif;background:rgba(255,255,255,.07);border-rad
 .dwrap{margin:calc(-1*var(--vpy)) calc(-1*var(--vpx)) 0;overflow-x:clip;background:var(--field,var(--bg))}
 .dback{position:relative;height:clamp(360px,54vh,540px);overflow:hidden}
 .dback .art svg{transform:scale(1.25);transform-origin:70% 50%}
-.dback::after{content:"";position:absolute;inset:0;z-index:2;pointer-events:none;background:linear-gradient(0deg,var(--bg) 2%,color-mix(in srgb,var(--bg) 38%,transparent) 42%,transparent 78%),linear-gradient(90deg,color-mix(in srgb,var(--bg) 45%,transparent),transparent 55%)}
-[dir=rtl] .dback::after{background:linear-gradient(0deg,var(--bg) 2%,color-mix(in srgb,var(--bg) 38%,transparent) 42%,transparent 78%),linear-gradient(270deg,color-mix(in srgb,var(--bg) 45%,transparent),transparent 55%)}
 .dtop{position:absolute;top:18px;inset-inline-start:32px;z-index:3}
 .dbanner-trailer{position:absolute;top:18px;inset-inline-end:32px;z-index:3;height:48px;padding:0 20px 0 8px;border:1px solid rgba(255,255,255,.28);border-radius:999px;background:color-mix(in srgb,var(--bg) 78%,transparent);color:#fff;font:inherit;font-weight:800;display:inline-flex;align-items:center;gap:11px;cursor:pointer;transition:background var(--t),transform var(--t),border-color var(--t)}
 [dir=rtl] .dbanner-trailer{padding:0 8px 0 20px}
@@ -1222,8 +1220,6 @@ img.deferred-art{background:transparent}
 .dback .empty-hero .art-ph b,.season-banner .empty-hero .art-ph b{display:-webkit-box}
 .dback .empty-hero .art-ph small,.season-banner .empty-hero .art-ph small{display:block}
 .dback .art img{object-position:center 22%}
-.dback::after{background:linear-gradient(0deg,var(--bg) 1%,color-mix(in srgb,var(--bg) 32%,transparent) 38%,transparent 72%),linear-gradient(90deg,color-mix(in srgb,var(--bg) 50%,transparent),transparent 58%)}
-[dir=rtl] .dback::after{background:linear-gradient(0deg,var(--bg) 1%,color-mix(in srgb,var(--bg) 32%,transparent) 38%,transparent 72%),linear-gradient(270deg,color-mix(in srgb,var(--bg) 50%,transparent),transparent 58%)}
 .dmain{grid-template-columns:232px minmax(0,1fr);gap:clamp(28px,3.4vw,44px);padding:0 40px;margin-top:-216px;max-width:1440px;align-items:start}
 .dposter{max-width:232px;border-radius:16px}
 .dinfo{gap:12px;padding-top:8px;max-width:980px}
@@ -1301,11 +1297,9 @@ img.deferred-art{background:transparent}
    Play. Season page gets the same panel treatment. ---- */
 .dback{height:clamp(440px,64vh,660px)}
 .dback .art img{object-position:center 18%}
-.dback::after{background:linear-gradient(0deg,var(--bg) 0%,color-mix(in srgb,var(--bg) 55%,transparent) 34%,color-mix(in srgb,var(--bg) 8%,transparent) 68%,color-mix(in srgb,var(--bg) 35%,transparent) 100%),linear-gradient(90deg,color-mix(in srgb,var(--bg) 55%,transparent),transparent 55%)}
-[dir=rtl] .dback::after{background:linear-gradient(0deg,var(--bg) 0%,color-mix(in srgb,var(--bg) 55%,transparent) 34%,color-mix(in srgb,var(--bg) 8%,transparent) 68%,color-mix(in srgb,var(--bg) 35%,transparent) 100%),linear-gradient(270deg,color-mix(in srgb,var(--bg) 55%,transparent),transparent 55%)}
 .dbanner-trailer{top:34%;inset-inline-end:48px}
 .dmain{width:min(1380px,calc(100% - 64px));margin:-208px auto 0;padding:30px;grid-template-columns:210px minmax(0,1fr);gap:34px;background:linear-gradient(180deg,#19191d,var(--bg2) 46%);border:1px solid rgba(255,255,255,.09);border-radius:24px;box-shadow:0 34px 80px rgba(0,0,0,.55);align-items:start}
-.dposter{max-width:210px;margin-top:0;border-radius:16px;border-color:rgba(255,255,255,.14);box-shadow:0 22px 48px rgba(0,0,0,.55)}
+.dposter{max-width:210px;margin-top:0;border-radius:16px;border:0;box-shadow:0 22px 48px rgba(0,0,0,.55)}
 .dinfo{gap:13px;padding-top:2px;max-width:none}
 .dinfo .tagrow{gap:8px;letter-spacing:.1em}
 .dinfo .tagrow>span{border:1px solid rgba(255,255,255,.14);border-radius:99px;padding:3px 11px;color:var(--text)}
@@ -1339,8 +1333,6 @@ img.deferred-art{background:transparent}
    tab bar box), title as the work's own logo artwork, compact
    arrow sections for dubbing/subtitles, verified dubs only. */
 .dback{height:clamp(480px,72vh,760px)}
-.dback::after{background:linear-gradient(0deg,var(--bg) 0%,color-mix(in srgb,var(--bg) 72%,transparent) 26%,color-mix(in srgb,var(--bg) 18%,transparent) 58%,color-mix(in srgb,var(--bg) 32%,transparent) 100%),linear-gradient(90deg,color-mix(in srgb,var(--bg) 62%,transparent),transparent 58%)}
-[dir=rtl] .dback::after{background:linear-gradient(0deg,var(--bg) 0%,color-mix(in srgb,var(--bg) 72%,transparent) 26%,color-mix(in srgb,var(--bg) 18%,transparent) 58%,color-mix(in srgb,var(--bg) 32%,transparent) 100%),linear-gradient(270deg,color-mix(in srgb,var(--bg) 62%,transparent),transparent 58%)}
 .dmain{width:min(1380px,calc(100% - 80px));margin:-300px auto 0;padding:0;background:none;border:0;border-radius:0;box-shadow:none}
 .dposter{box-shadow:0 24px 54px rgba(0,0,0,.6)}
 .dinfo{text-shadow:0 2px 14px rgba(0,0,0,.55)}
@@ -1669,8 +1661,6 @@ html[data-theme-kind="light"] .ni.on{background:rgba(185,45,64,.13)}
      stayed red under Midnight/Dracula/Cyberpunk accents.
    - Derived-part page never painted its own banner.
    Player-on-video whites stay white on purpose. */
-.dback::after{background:linear-gradient(0deg,var(--bg) 0%,color-mix(in srgb,var(--bg) 72%,transparent) 26%,color-mix(in srgb,var(--bg) 18%,transparent) 58%,color-mix(in srgb,var(--bg) 32%,transparent) 100%),linear-gradient(90deg,color-mix(in srgb,var(--bg) 58%,transparent),transparent 55%)}
-[dir=rtl] .dback::after{background:linear-gradient(0deg,var(--bg) 0%,color-mix(in srgb,var(--bg) 72%,transparent) 26%,color-mix(in srgb,var(--bg) 18%,transparent) 58%,color-mix(in srgb,var(--bg) 32%,transparent) 100%),linear-gradient(270deg,color-mix(in srgb,var(--bg) 58%,transparent),transparent 55%)}
 .chip.on{background:color-mix(in srgb,var(--red) 16%,transparent);border-color:color-mix(in srgb,var(--red) 55%,transparent);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--red) 35%,transparent)}
 .ni.on{background:linear-gradient(90deg,color-mix(in srgb,var(--red) 17%,transparent),color-mix(in srgb,var(--red) 4%,transparent))}
 .dback::before{background:radial-gradient(ellipse at 78% 30%,color-mix(in srgb,var(--red) 10%,transparent),transparent 62%)}
@@ -2776,6 +2766,11 @@ body.density-compact{--card-w:144px;--vpx:24px}
 .story-src{display:block;margin-bottom:6px;color:var(--muted);font-size:12px;font-weight:600}
 .chip-sub{opacity:.65;font-size:11px;font-weight:500;margin-inline-start:6px}
 .ep-ph{background:linear-gradient(155deg,var(--ph1,#2B3138),var(--ph2,#171A1F) 72%);display:grid;place-items:center;color:rgba(242,238,238,.45)}
+/* An episode card with no still says what it knows: the number, then the
+   title. Same neutral tone as before, bottom-aligned like a caption. */
+.epc-th .ep-ph{display:flex;flex-direction:column;justify-content:flex-end;align-items:flex-start;gap:3px;padding:12px 14px;text-align:start}
+.epc-th .ep-ph b{font-size:22px;font-weight:800;letter-spacing:-.02em;color:rgba(242,238,238,.92)}
+.epc-th .ep-ph small{font-size:11.5px;line-height:1.25;color:rgba(242,238,238,.56);display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
 .ep-ph-ic{display:grid;place-items:center}
 .ep-ph-ic svg{width:26px;height:26px}
 .pl.error .pl-start{opacity:.92}
@@ -3284,7 +3279,20 @@ body::after{
    My List. The brand mark is a glyph inside it, not a filled rectangle in a
    second colour: the row has one filled control (Play) and everything else
    is outline, which is the rule the whole page follows. */
-.dinfo .acts .ext-card{background:none;border:1px solid var(--line);box-shadow:none}
+.dinfo .acts .ext-card{background:linear-gradient(180deg, rgba(14,14,17,.80), rgba(9,9,11,.72));
+  border:1px solid rgba(255,255,255,.14);box-shadow:none}
+/* The source pill carries a plate: with no fill the score sat on bright
+   key art and its value faded out mid-number, which reads as a clipped
+   value. The row keeps one filled control (Play); this is the quiet
+   ground the number needs to be legible, not a second primary. */
+.dinfo .acts .ext-card .ext-score{color:var(--text)}
+.dinfo .acts .ext-card .ext-score small{color:var(--soft)}
+/* The source pill sizes to its content: a long score, or a long MAL value
+   beside it, is never clipped by a fixed min-width at some window width. */
+.dinfo .acts .ext-card{flex:0 0 auto;width:max-content;max-width:100%;white-space:nowrap}
+.dinfo .acts .ext-card .ext-top,.dinfo .acts .ext-card .ext-score,
+.dinfo .acts .ext-card .imdb-badge,.dinfo .acts .ext-card .mal-badge,
+.dinfo .acts .ext-card .ext-score small{flex:none;white-space:nowrap}
 .dinfo .acts .ext-card:hover{background:rgba(255,255,255,.05);border-color:rgba(255,255,255,.24)}
 .dinfo .acts .ext-card .ext-top .imdb-badge,
 .dinfo .acts .ext-card .ext-top .mal-badge{background:none;color:var(--muted);
@@ -3364,13 +3372,9 @@ body::after{
    pass, so the layer costs no paint effect. It is a sibling of .dback-in,
    never a child: that wrapper carries a transform, and a mask under a
    transformed ancestor is at the compositor's mercy. */
-.dback-soft{position:absolute;inset:0;z-index:3;pointer-events:none;
-  background-size:cover;background-position:center 20%;background-repeat:no-repeat;
-  -webkit-mask-image:linear-gradient(180deg,rgba(0,0,0,0) 58%,rgba(0,0,0,.32) 74%,rgba(0,0,0,.68) 86%,rgba(0,0,0,0) 97%);
-  mask-image:linear-gradient(180deg,rgba(0,0,0,0) 58%,rgba(0,0,0,.32) 74%,rgba(0,0,0,.68) 86%,rgba(0,0,0,0) 97%)}
 /* No wash across the foot any more: the defocus carries the transition and
    the content block carries its own ground (see .dinfo::before). */
-.dback::after{z-index:4;background:linear-gradient(0deg,color-mix(in srgb,var(--bg) 26%,transparent) 0%,transparent 26%)}
+.dback::after{content:"";position:absolute;inset:0;z-index:4;pointer-events:none;background:linear-gradient(0deg,color-mix(in srgb,var(--bg) 26%,transparent) 0%,transparent 26%)}
 /* The block's ground is local and radial: anchored to the block, sized to
    the block, and gone before it reaches the middle of the hero. It is not
    a scrim across the picture - the defocus runs underneath it, and this
@@ -3382,11 +3386,20 @@ body::after{
    title, the facts and the actions, which is the plate's arrangement. */
 .dmain{position:relative;isolation:isolate}
 .dmain::before{content:"";position:absolute;z-index:-1;pointer-events:none;
-  inset:-26px -80px -26px -46px;
+  inset-block:-26px;inset-inline-end:-80px;inset-inline-start:-46px;
   /* Radii in pixels, fitted inside the box: a percentage radius reaches
      past the box's own top and leaves a hard edge there, which is the
      seam that showed as a line across the banner. */
   background:radial-gradient(ellipse 820px 280px at 26% 50%,
+    color-mix(in srgb,var(--bg) 95%,transparent) 0%,
+    color-mix(in srgb,var(--bg) 84%,transparent) 34%,
+    color-mix(in srgb,var(--bg) 42%,transparent) 64%,
+    color-mix(in srgb,var(--bg) 10%,transparent) 86%,
+    transparent 100%)}
+/* The ground's centre is pinned to the inline-start side of the block: in
+   RTL the text moves to the right and the ellipse stayed on the left, which
+   left the whole Arabic text column on bare artwork. */
+[dir=rtl] .dmain::before{background:radial-gradient(ellipse 820px 280px at 74% 50%,
     color-mix(in srgb,var(--bg) 95%,transparent) 0%,
     color-mix(in srgb,var(--bg) 84%,transparent) 34%,
     color-mix(in srgb,var(--bg) 42%,transparent) 64%,
@@ -3442,14 +3455,18 @@ body:has(.dwrap) #top .sbar{background:var(--card);border-color:var(--line)}
 /* The banner is the page: it runs past the first screen so the content
    block can sit inside it and the About panel can start at the fold with
    the picture still behind it. */
-.dwrap .dback{height:clamp(520px,110vh,940px)}
-.dwrap .dmain{margin-top:-680px}
-.about-panel{position:relative;z-index:2;max-width:1480px;margin:290px auto 0;padding:22px 26px 18px;
+.dwrap{--banner-h:clamp(420px,62vw,940px)}
+.dwrap .dback{height:var(--banner-h)}
+.dwrap .dmain{margin-top:calc(119px - var(--banner-h))}
+@media(max-width:720px){.dwrap{--banner-h:clamp(300px,86vw,430px)}}
+.about-panel{position:relative;z-index:5;max-width:1480px;margin:290px auto 0;padding:22px 26px 18px;
   /* A surface, not a wash. At 90% the synopsis sat on the red artwork and
      the type went dim; the field at 96% is the surface the text is measured
      against, and the art still reads through the edge. */
-  background:color-mix(in srgb,var(--field,var(--bg)) 96%,transparent);
-  border:1px solid rgba(255,255,255,.10);border-radius:18px}
+  background:color-mix(in srgb,var(--field,var(--bg)) 98%,transparent);
+  /* No edge: a 1px light border on a 96% panel draws the hard line the
+     owner saw across the artwork. The surface's own tone separates it. */
+  border:0;border-radius:18px}
 @media(max-width:900px){.about-panel{margin-top:40px}}
 .about-panel .d-overview{max-width:78ch;margin:0;border:0;background:none;border-radius:0;padding:0;
   font-size:15px;line-height:1.62;color:var(--soft)}
@@ -3514,6 +3531,10 @@ body:has(.dwrap) #top .sbar{background:var(--card);border-color:var(--line)}
 /* The About panel overlaps the hero's foot, so the glass has the picture
    behind it and not the flat field. */
 .about-panel{margin-top:180px}
+/* The About panel is pinned to the hero's foot by pinAboutPanel(): the hero
+   is 62vw tall, so its bottom edge is the same at every window height and
+   the panel's top lands 121px above it - the plate's own overlap - whatever
+   the content block above it measures. */
 
 /* Related works is one rail: the cards are the row's own size, so it sits
    on the same baseline as More like this instead of stacking three narrow
@@ -3549,3 +3570,21 @@ body:has(.dwrap) #top .sbar{background:var(--card);border-color:var(--line)}
   -webkit-line-clamp:none;
   overflow:visible;
 }
+
+/* The text column carries its own ground. The block's radial is a look; it
+   is not a guarantee, and it was covering the left of the block while the
+   facts line ran out over a bright suit on the right. This is the guarantee,
+   written in logical properties so it mirrors with the direction. */
+.dinfo{position:relative;isolation:isolate}
+.dinfo::before{content:"";position:absolute;z-index:-1;pointer-events:none;
+  inset-block:-26px;inset-inline:-34px;
+  background:radial-gradient(ellipse 96% 120% at 28% 50%,
+    color-mix(in srgb,var(--field,var(--bg)) 94%,transparent) 0%,
+    color-mix(in srgb,var(--field,var(--bg)) 88%,transparent) 48%,
+    color-mix(in srgb,var(--field,var(--bg)) 62%,transparent) 72%,
+    transparent 100%)}
+[dir=rtl] .dinfo::before{background:radial-gradient(ellipse 96% 120% at 72% 50%,
+    color-mix(in srgb,var(--field,var(--bg)) 94%,transparent) 0%,
+    color-mix(in srgb,var(--field,var(--bg)) 88%,transparent) 48%,
+    color-mix(in srgb,var(--field,var(--bg)) 62%,transparent) 72%,
+    transparent 100%)}
