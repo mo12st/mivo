@@ -3107,7 +3107,7 @@ function confirmDlg(title, body, ok, cb) {
 function shortcuts() {
   const row = (l, k) => `<span>${l}</span><kbd>${k}</kbd>`;
   modal(`<h3>${t("keysTitle")}</h3><p>${t("keysBody")}</p><dl class="shl">
-    ${row(t("kSearch"),"Ctrl K")}${row(t("kSidebar"),"Ctrl B")}${row(t("kBack"),"Esc")}
+    ${row(t("kSearch"),"Ctrl K")}${row(t("kBack"),"Esc")}
     ${row(t("kPlay"),"Space / K")}${row(`${t("kSeek")} · ${t("secondsUnit")(settings.seekStep)}`,"← → / J L")}${row(t("kVolume"),"↑ ↓")}${row(t("kMute"),"M")}${row(t("kFull"),"F")}
     ${row(t("kSkip"),"S")}${row(t("kNextEp"),"N")}${row(t("kPrevEp"),"Shift N")}${row(t("kBookmark"),"B")}${row(t("kSpeed"),"[ ]")}${row(t("kPip"),"P")}${row(t("kPanel"),"?")}
     </dl><div class="ma"><button class="btn p" data-a="close">${t("gotIt")}</button></div>`);
