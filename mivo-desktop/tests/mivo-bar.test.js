@@ -251,3 +251,25 @@ test("the four above-text things are images, and every asset is whole", () => {
   assert.match(bar, /mp\.commandv\("overlay-remove", tostring\(b\.id\)\)/);
   assert.match(bar, /if state\.blits and next\(state\.blits\) then\s*clear_blits\(\)/);
 });
+
+test("stats and sleep read mpv and need nothing from the app", () => {
+  // Stats: three sections of four 24 px rows, values right aligned and
+  // LTR-isolated so a mixed run cannot scramble, red only where a number is
+  // a fault.
+  assert.match(bar, /stats = 420,/);
+  assert.match(bar, /section\("VIDEO"/);
+  assert.match(bar, /section\("AUDIO"/);
+  assert.match(bar, /section\("PLAYBACK"/);
+  assert.match(bar, /kind = "section", h = 24 \+ 4 \* 24/);
+  assert.match(bar, /r\.warn and RED or PANEL_VALUE/);
+  assert.match(bar, /mp\.observe_property\("frame-drop-count"/);
+  assert.match(bar, /mp\.observe_property\("hwdec-current"/);
+  // Sleep: six rows, a bar-owned timer, and the footer that counts down.
+  assert.match(bar, /\{ "45 minutes", 45 \}, \{ "1 hour", 60 \}, \{ "End of episode", -1 \}/);
+  assert.match(bar, /kind = "footer", h = PANEL\.row, label = "STOPS IN"/);
+  assert.match(bar, /warn = state\.sleep_at ~= nil/);
+  assert.match(bar, /state\.sleep_timer = mp\.add_timeout\(minutes \* 60/);
+  assert.match(bar, /mp\.add_periodic_timer\(1, function\(\)/);
+  assert.match(bar, /state\.sleep_eof = true/);
+  assert.match(bar, /return sleep_rows\(\), "SLEEP"/);
+});

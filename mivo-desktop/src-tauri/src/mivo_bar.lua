@@ -112,6 +112,9 @@ local state = {
     boost = false,
     rtl = false,
     blits = {},
+    stat = {},
+    sleep_at = nil,
+    sleep_eof = false,
 }
 
 local osd = mp.create_osd_overlay("ass-events")
@@ -636,7 +639,7 @@ local ICON = "&H73EEEEF2"
 -- Panel frames: the sheet's own sizes, one per panel.
 local PANEL_W = {
     subs = 308, audio = 308, quality = 308, more = 356,
-    speed = 308, chapters = 308, loop = 308, sleep = 308, stats = 308, all = 308,
+    speed = 308, chapters = 308, loop = 308, sleep = 308, stats = 420, all = 308,
 }
 
 local LANGS = {
@@ -800,29 +803,70 @@ local function loop_rows()
     }
 end
 
-local SLEEPS = { { "Off", 0 }, { "15 min", 15 }, { "30 min", 30 }, { "60 min", 60 } }
+-- Six rows, and "End of episode" stops at eof rather than after a count.
+local SLEEPS = { { "Off", 0 }, { "15 minutes", 15 }, { "30 minutes", 30 },
+    { "45 minutes", 45 }, { "1 hour", 60 }, { "End of episode", -1 } }
+
+local function sleep_clear()
+    if state.sleep_timer then
+        state.sleep_timer:kill()
+        state.sleep_timer = nil
+    end
+    state.sleep_min = nil
+    state.sleep_at = nil
+    state.sleep_eof = false
+end
+
 local function sleep_rows()
     local rows = {}
     for _, s in ipairs(SLEEPS) do
         local minutes = s[2]
-        rows[#rows + 1] = row(s[1], nil, (state.sleep_min or 0) == minutes, function()
-            state.sleep_min = minutes > 0 and minutes or nil
-            if state.sleep_timer then
-                state.sleep_timer:kill()
-                state.sleep_timer = nil
-            end
+        rows[#rows + 1] = row(s[1], nil, (state.sleep_min or 0) == minutes
+            or (minutes == -1 and state.sleep_eof), function()
+            sleep_clear()
             if minutes > 0 then
+                state.sleep_min = minutes
+                state.sleep_at = mp.get_time() + minutes * 60
                 state.sleep_timer = mp.add_timeout(minutes * 60, function()
                     mp.set_property("pause", true)
-                    state.sleep_min = nil
-                    state.sleep_timer = nil
+                    sleep_clear()
                     show()
                     render()
                 end)
+            elseif minutes == -1 then
+                state.sleep_eof = true
+                mp.set_property("keep-open", "yes")
             end
         end)
     end
+    rows[#rows + 1] = { kind = "footer", h = PANEL.row, label = "STOPS IN",
+        value = state.sleep_at and ltr(fmt_time(math.max(0, state.sleep_at - mp.get_time()), false))
+            or (state.sleep_eof and "EOF" or "OFF"),
+        warn = state.sleep_at ~= nil }
     return rows
+end
+
+-- The readout reads mpv's own properties; nothing here needs the app.
+local function stat_rows()
+    local function v(k)
+        local x = state.stat and state.stat[k]
+        if x == nil or x == "" then return "-" end
+        return tostring(x)
+    end
+    local function section(label, rows_)
+        return { kind = "section", h = 24 + 4 * 24, label = label, rows = rows_ }
+    end
+    return {
+        section("VIDEO", { { "Codec", v("vcodec") }, { "Resolution", v("resolution") },
+            { "Frame rate", v("fps") }, { "Bitrate", v("vbitrate") } }),
+        { kind = "divider", h = PANEL.divider },
+        section("AUDIO", { { "Codec", v("acodec") }, { "Channels", v("channels") },
+            { "Sample rate", v("samplerate") }, { "Delay", v("adelay") } }),
+        { kind = "divider", h = PANEL.divider },
+        section("PLAYBACK", { { "Dropped frames", v("drops"), warn = (tonumber(state.stat and state.stat.drops) or 0) > 0 },
+            { "Decoder", v("decoder") }, { "Cache", v("cache") },
+            { "Container", v("container") } }),
+    }
 end
 
 local function stats_rows()
@@ -978,8 +1022,8 @@ local function panel_items(M)
     if p == "speed" then return list_items(speed_rows()), "SPEED" end
     if p == "chapters" then return list_items(chapter_rows()), "CHAPTERS" end
     if p == "loop" then return list_items(loop_rows()), "LOOP" end
-    if p == "sleep" then return list_items(sleep_rows()), "SLEEP TIMER" end
-    if p == "stats" then return list_items(stats_rows()), "STATS" end
+    if p == "sleep" then return sleep_rows(), "SLEEP" end
+    if p == "stats" then return stat_rows(), "STATS" end
     if p == "all" then return list_items(all_rows()), all_header() end
     return {}, ""
 end
@@ -1225,6 +1269,23 @@ local function draw_panel(M)
                 cy = cy + 15 * s
             end
             chip_row(out, hits, P, P.body_x + 10 * s, cy, it.chips, "chip" .. n, PANEL.chips * s, ih)
+        elseif it.kind == "section" then
+            out[#out + 1] = label(P.body_x + 10 * s, y + 9 * s, 9 * s, F_TEXT_BLACK, 800,
+                PANEL_LABEL, OPAQUE, string.format("%.2f", 1.62 * s), it.label)
+            local ry = y + 24 * s
+            for _, r in ipairs(it.rows) do
+                out[#out + 1] = label(P.body_x + 10 * s, ry + (24 * s - 11 * s * 1.3) / 2,
+                    11 * s, F_TEXT, 600, PANEL_DIM, OPAQUE, "0", r[1])
+                out[#out + 1] = label_right(P.body_x + P.body_w - 10 * s, ry + (24 * s - 11.5 * s * 1.3) / 2,
+                    11.5 * s, F_TEXT_BOLD, 700, r.warn and RED or PANEL_VALUE, OPAQUE,
+                    string.format("%.2f", 0.02 * 11.5 * s), ltr(r[2]))
+                ry = ry + 24 * s
+            end
+        elseif it.kind == "footer" then
+            out[#out + 1] = label(P.body_x + 10 * s, y + (PANEL.row * s - 11 * s * 1.3) / 2,
+                11 * s, F_TEXT_BOLD, 700, PANEL_DIM, OPAQUE, string.format("%.2f", 0.66 * s), it.label)
+            out[#out + 1] = label_right(P.body_x + P.body_w - 10 * s, y + (PANEL.row * s - 12 * s * 1.3) / 2,
+                12 * s, F_TEXT_BLACK, 800, it.warn and RED or PANEL_DIM, OPAQUE, "0", it.value)
         elseif it.kind == "cells" then
             local cols = 2
             local cell_w = (P.body_w - PANEL.cell_gap * s) / cols
@@ -1872,6 +1933,55 @@ mp.observe_property("loop-playlist", "string", function(_, v)
     state.loop_playlist = v or "no"
     request_render()
 end)
+-- The stats readout: mpv's own properties, formatted once, drawn as text.
+local function stat_set(key, value)
+    state.stat[key] = value
+    request_render()
+end
+mp.observe_property("video-codec", "string", function(_, v) stat_set("vcodec", v) end)
+mp.observe_property("audio-codec", "string", function(_, v) stat_set("acodec", v) end)
+mp.observe_property("width", "number", function(_, v)
+    state.stat.w = v
+    if state.stat.w and state.stat.h then
+        stat_set("resolution", string.format("%d \195\151 %d", state.stat.w, state.stat.h))
+    end
+end)
+mp.observe_property("height", "number", function(_, v)
+    state.stat.h = v
+    if state.stat.w and state.stat.h then
+        stat_set("resolution", string.format("%d \195\151 %d", state.stat.w, state.stat.h))
+    end
+end)
+mp.observe_property("estimated-vf-fps", "number", function(_, v)
+    if v and v > 0 then stat_set("fps", string.format("%.3f", v)) end
+end)
+mp.observe_property("video-bitrate", "number", function(_, v)
+    if v and v > 0 then stat_set("vbitrate", string.format("%.1f Mbps", v / 1000000)) end
+end)
+mp.observe_property("audio-params/channel-count", "number", function(_, v)
+    stat_set("channels", v and tostring(v) or nil)
+end)
+mp.observe_property("audio-params/samplerate", "number", function(_, v)
+    if v and v > 0 then stat_set("samplerate", string.format("%.1f kHz", v / 1000)) end
+end)
+mp.observe_property("frame-drop-count", "number", function(_, v)
+    stat_set("drops", v and tostring(v) or "0")
+end)
+mp.observe_property("hwdec-current", "string", function(_, v) stat_set("decoder", v) end)
+mp.observe_property("demuxer-cache-duration", "number", function(_, v)
+    stat_set("cache", v and string.format("%.1f s", v) or nil)
+end)
+mp.observe_property("file-format", "string", function(_, v) stat_set("container", v) end)
+mp.observe_property("audio-delay", "number", function(_, v)
+    stat_set("adelay", ltr(string.format("%+.0f ms", (v or 0) * 1000)))
+end)
+-- A running sleep timer counts down in the panel.
+mp.add_periodic_timer(1, function()
+    if state.sleep_at and state.visible and state.panel == "sleep" then
+        render()
+    end
+end)
+
 mp.observe_property("audio-normalize-downmix", "bool", function(_, v)
     state.boost = v and true or false
     request_render()
