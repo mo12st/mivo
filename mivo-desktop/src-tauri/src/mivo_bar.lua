@@ -1087,6 +1087,12 @@ local function arm_proof()
         return
     end
     proof_armed = true
+    -- Park the playhead mid-file so the shot shows the bar in a real state:
+    -- progress fill, buffered portion and the chapter ticks all visible.
+    local dur = mp.get_property_number("duration") or 0
+    if dur > 20 then
+        mp.commandv("seek", string.format("%.3f", dur * 0.5), "absolute")
+    end
     mp.add_timeout(proof_delay, function()
         local ok, size = take_proof_shot()
         mp.log("info", string.format("mivo bar proof shot=%s ok=%s bytes=%s",
