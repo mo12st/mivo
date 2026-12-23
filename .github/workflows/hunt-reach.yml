@@ -79,10 +79,14 @@ jobs:
               local name="${row%%|*}" url="${row#*|}"
               total=$((total+1))
               local code bytes secs stats
+              # || true: a host that does not resolve exits curl 6, and
+              # under -e that would end the probe at the first dead family
+              # instead of recording it as 000.
               stats=$(curl -s -o /tmp/body.html \
-                -w '%{http_code} %{size_download} %{time_total}' --max-time 25 \
+                -w '%{http_code} %{size_download} %{time_total}' \
+                --connect-timeout 10 --max-time 25 \
                 -A "$UA" -H 'Accept: text/html,application/xhtml+xml' \
-                -H 'Accept-Language: en-US,en;q=0.9' "$url" 2>/dev/null)
+                -H 'Accept-Language: en-US,en;q=0.9' "$url" 2>/dev/null || true)
               # A connection that never opened prints nothing: 000 is the
               # honest code for that, not an empty field.
               # if, not &&: the runner runs this with -e, where a
