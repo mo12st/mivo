@@ -857,7 +857,7 @@ local function blit_rgba(key, path, sw, sh, x, y, w, h)
     local id = cur and cur.id or nil
     if not id then
         blit_seq = blit_seq + 1
-        id = 640 + blit_seq
+        id = blit_seq
     end
     mp.commandv("overlay-add", tostring(id), tostring(round(x)), tostring(round(y)),
         path, "0", "bgra", tostring(sw), tostring(sh), tostring(sw * 4),
@@ -881,7 +881,7 @@ local function blit(name, x, y, w, h)
     local id = cur and cur.id or nil
     if not id then
         blit_seq = blit_seq + 1
-        id = 640 + blit_seq
+        id = blit_seq
     end
     mp.commandv("overlay-add", tostring(id), tostring(round(x)), tostring(round(y)),
         script_dir() .. "/mivo-" .. name .. ".rgba", "0", "bgra",

@@ -490,3 +490,12 @@ test("the null-audio proof knob cannot reach a shipped build", () => {
   assert.match(wf, /run: npm run build/);
   assert.match(wf, /cargo build --release --features devtools-port/);
 });
+
+test("overlay ids stay inside the range mpv accepts", () => {
+  // mpv rejects any overlay id outside its own small table with
+  // "overlay-add: invalid id", which is how the still and every icon stayed
+  // invisible even after the format was fixed.
+  assert.match(bar, /local blit_seq = 0/);
+  assert.match(bar, /id = blit_seq/);
+  assert.doesNotMatch(bar, /id = 640 \+ blit_seq/);
+});
