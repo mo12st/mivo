@@ -7512,6 +7512,10 @@ async function vDetails(id, mediaType, gen = null) {
           ? ORCH.mergeEpisodeLists(prev.episodes, item.episodes || [])
           : (item.episodes?.length ? item.episodes : prev.episodes);
       if (!item.overview && prev?.overview) item.overview = prev.overview;
+      // The page reads the name the card read. The provider's meta name
+      // becomes an alternate instead of replacing it, so a work is not
+      // titled one way in the list and another way on its own page.
+      if (ORCH?.preferCatalogueLabel) item = ORCH.preferCatalogueLabel(item, prev);
     } catch { /* cached */ }
   }
   if (stale()) return ""; // a newer navigation owns the page

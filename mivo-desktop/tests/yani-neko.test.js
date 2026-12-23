@@ -82,3 +82,32 @@ test("the mini keeps its own entry and its own count", () => {
     "the mini is a separate work with its own page");
   assert.equal(mini.episodes.length, 22);
 });
+
+test("the page reads the name the card read", () => {
+  // Cinemeta's search index calls tt46984178 "Yani Neko Mini-Anime"
+  // and its meta record calls it "Chainsmoker Cat Mini Anime". The
+  // page used to show the second and the card the first, so the work
+  // had two names in two places and only one of them found it.
+  const card = { id: "tt46984178", title: "Yani Neko Mini-Anime",
+    alt_titles: ["Yani Neko Mini"] };
+  const det = { id: "tt46984178", title: "Chainsmoker Cat Mini Anime",
+    media_type: "series", episodes: [] };
+  const merged = O.preferCatalogueLabel({ ...card, ...det }, card);
+  assert.equal(merged.title, "Yani Neko Mini-Anime", "the card's label wins");
+  assert.ok(merged.alt_titles.includes("Chainsmoker Cat Mini Anime"),
+    "and the provider's meta name is kept as an alternate");
+  assert.ok(merged.alt_titles.includes("Yani Neko Mini"));
+  assert.ok(!merged.alt_titles.includes("Yani Neko Mini-Anime"),
+    "the title is not repeated as an alternate");
+});
+
+test("a deep link with no card keeps the provider's name", () => {
+  const det = { id: "tt46984178", title: "Chainsmoker Cat Mini Anime" };
+  assert.equal(O.preferCatalogueLabel({ ...det }, null).title,
+    "Chainsmoker Cat Mini Anime");
+  assert.equal(O.preferCatalogueLabel({ ...det }, { title: "  " }).title,
+    "Chainsmoker Cat Mini Anime");
+  const same = O.preferCatalogueLabel({ ...det }, { title: "chainsmoker cat mini anime" });
+  assert.equal(same.title, "Chainsmoker Cat Mini Anime", "same name, no rewrite");
+  assert.equal(same.alt_titles, undefined);
+});

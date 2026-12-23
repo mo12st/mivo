@@ -113,6 +113,24 @@
   }
 
   // Attach the names this row was missing, keeping the title it shows.
+  // The card he clicked is the label the work answers to in the
+  // catalogue; the details payload carries the provider's own meta name
+  // and used to overwrite it, so a work read one way in the list and
+  // another way on its own page (Cinemeta's search index says "Yani
+  // Neko Mini-Anime", its meta record says "Chainsmoker Cat Mini
+  // Anime"). The page reads the label that was clicked, and the meta
+  // name stays as an alternate so nothing is lost.
+  function preferCatalogueLabel(item, card) {
+    const want = String(card?.title || "").trim();
+    const have = String(item?.title || "").trim();
+    if (!item || !want || !have) return item;
+    if (want.toLowerCase() === have.toLowerCase()) return item;
+    item.alt_titles = [...new Set([...(Array.isArray(item.alt_titles) ? item.alt_titles : []),
+      have].map((n) => String(n || "").trim())
+      .filter((n) => n && n.toLowerCase() !== want.toLowerCase()))];
+    item.title = want;
+    return item;
+  }
   function withAltTitles(item, names) {
     if (!item) return item;
     const have = new Set(workTitles(item));
@@ -7690,7 +7708,7 @@
   }
 
   return { canonicalMediaId, canonicalEpisodeId, dedupeMedia,
-    workTitles, sameSearchWork, withAltTitles,
+    workTitles, sameSearchWork, withAltTitles, preferCatalogueLabel,
     BRAND_MEMORY_VERSION, BRAND_TOKENS, BRAND_HOSTS,
     brandSlug, brandTokensIn, brandHostToken, streamIdentity,
     brandMemoryRecord, brandSignal, recordBrandVerdict, pruneBrandMemory,
