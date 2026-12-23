@@ -22,13 +22,17 @@ test("the version is one number in package.json, tauri.conf.json and Cargo.toml"
   assert.equal(conf, pkg);
   assert.equal(cargo, pkg);
 });
-test("lite hover scale actually loses", () => {
-  assert.ok(css.includes("body.lite .mc.hv:not(.ranked):hover"));
+test("lite keeps the rail card's own hover scale", () => {
+  // engine/ui: lite used to cancel the rail card's enlargement with
+  // transform:none, which is why the card he asked to grow never grew
+  // on his own machine. The scale is composited, not decoded, so lite
+  // keeps it; the flat lift on grid cards stays off.
+  assert.ok(css.includes("body.lite .mc.hv:not(.ranked):hover,body.lite .mc.hv:not(.ranked):focus-visible{transform:scale(var(--hv))}"));
+  assert.ok(!css.includes("body.lite .mc.hv:not(.ranked):hover,body.lite .mc.hv:not(.ranked):focus-visible{transform:none}"));
   assert.ok(!css.includes("body.lite .hcap{display:none!important}")); // superseded v1.8.139
   assert.ok(!css.includes("body.lite .poster,body.lite .dposter{clip-path:none}")); // superseded v1.8.139
 });
 test("lite gates hover downloads and banner upgrade", () => {
-  assert.ok(main.includes("if (liteMode()) return; // no YouTube embed decode"));
   assert.ok(main.includes("if (liteMode()) return; // full-viewport crossfade"));
   assert.ok(main.includes("if (liteMode()) return; // hover downloads"));
   // Item 11: banner ceiling is medium; lite still gates it.

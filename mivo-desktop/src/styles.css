@@ -2589,9 +2589,12 @@ body.reduce .car,body.reduce .cast{scroll-behavior:auto}
 body.lite .mc:hover,body.lite .char-card:hover,
 body.lite .mc:hover .poster,body.lite .mc:focus-visible .poster,
 body.lite .poster:hover,body.lite .tc:hover .poster{transform:none;box-shadow:none}
-body.lite .mc.hv:not(.ranked):hover,body.lite .mc.hv:not(.ranked):focus-visible{transform:none}
-body.lite .mc.hv:not(.ranked):hover > .cap,body.lite .mc.hv:not(.ranked):focus-visible > .cap{visibility:visible}
-body.lite .mc.hv:not(.ranked):hover > .hcap,body.lite .mc.hv:not(.ranked):focus-visible > .hcap{display:none}
+/* engine/ui: the rail card's 1.6 enlargement and its caption band are
+   his own request and were being cancelled here on every lite machine,
+   his included, so the card never grew for him. A scale is composited,
+   not decoded: lite keeps it. The flat lift on grid cards above stays
+   off, which is what the original lite rule was protecting. */
+body.lite .mc.hv:not(.ranked):hover,body.lite .mc.hv:not(.ranked):focus-visible{transform:scale(var(--hv))}
 body.lite .er .tx p.spo{filter:none!important;opacity:.35}
 body.lite .er:hover .tx p.spo,body.lite .er:focus-within .tx p.spo{opacity:1}
 body.lite .vin{animation:none}
