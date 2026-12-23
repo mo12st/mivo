@@ -2868,10 +2868,10 @@ body{line-height:var(--lh-body)}
    button. The label stays ivory, the hover goes to the pressed red. */
 .btn.p,
 .spot-hero .acts .btn.p,
-.dinfo .acts .btn.p{background:var(--red);color:#fff;box-shadow:none}
+.dinfo .acts .btn.p{background:var(--red2);color:#fff;box-shadow:none}
 .btn.p:hover,
 .spot-hero .acts .btn.p:hover,
-.dinfo .acts .btn.p:hover{background:var(--red2);color:#fff}
+.dinfo .acts .btn.p:hover{background:color-mix(in srgb,var(--red2) 84%,#000);color:#fff}
 
 /* Design system v1, brand — the wordmark is artwork, not text.
    The approved mark is Bricolage ExtraBold outlined, lowercase, -3% tracking,
