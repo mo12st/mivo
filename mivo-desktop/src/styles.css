@@ -2876,3 +2876,10 @@ img.wordmark{width:96px;height:auto;display:block;object-fit:contain;
    Without this the RTL flex row put the gem on the outside ("mivo gem"),
    which is a different lockup from the approved one. */
 [dir=rtl] .brand,[dir=rtl] .welcome-gem{direction:ltr}
+
+/* Design system v1 — rail headings are headings, not an index.
+   The Concept C layer prefixed every rail title with a counted chip
+   ("01", "02" ...) and the system rejects "headings clipped by index
+   numbers". The chip and the flex gap that made room for it go. */
+.rail .rh h2{display:block}
+.rail .rh h2::before{content:none;display:none}
