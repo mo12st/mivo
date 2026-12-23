@@ -22,6 +22,8 @@ const ORCH = window.MivoOrchestrator || null;
 const RULES = window.MivoPlaybackRules || null;
 // MIVO PULSE predictive source intelligence (src/pulse.js).
 const PULSE = window.MivoPulse || null;
+// One hunt's timeline, measured from the press (src/hunt-timeline.js).
+const HUNT = window.MivoHuntTimeline || null;
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -105,6 +107,42 @@ const yieldMain = () => new Promise((r) => setTimeout(r, 0));
 // frame with the largest gap named. Last 20 kept locally so the
 // bottleneck is measured on his machine, not claimed.
 let lastTtff = null;
+// HUNT TIMELINE (v1.8.184): his target is a film that finds a source AND
+// starts inside one second, so discovery is measured from the press, not
+// from whenever the hunt happened to start. One timeline per cold play,
+// fed by the run for that work only, written to the play-log ring at the
+// first frame. Measurement never blocks playback.
+let huntTimeline = null, huntTimelineKey = null;
+function beginHuntTimeline(item, episode) {
+  huntTimeline = HUNT?.createHuntTimeline
+    ? HUNT.createHuntTimeline(() => performance.now()) : null;
+  huntTimelineKey = item ? workKey(item, episode) : null;
+  huntTimeline?.mark("play");
+  // A prefetch may already be hunting this title. Its start is before the
+  // press and the timeline says so (negative click->hunt) instead of
+  // pretending discovery began at the click.
+  const warm = huntTimelineKey
+    ? (inflightCandidates.get(huntTimelineKey)?.run
+      || candidateCache.get(huntTimelineKey)?.run) : null;
+  if (warm?.startedAt)
+    huntTimeline?.mark("huntStart",
+      performance.now() - Math.max(0, Date.now() - warm.startedAt));
+  return huntTimeline;
+}
+// Only the run for the title on screen feeds this timeline: background
+// hunts for other titles are not part of his second.
+const huntTl = (run) => (huntTimeline && run && run.key === huntTimelineKey
+  ? huntTimeline : null);
+// Candidates already in hand at the press: the hunt did not spend his
+// second, so the marks land at the click and the report says so.
+function markCandidatesInHand(tl, list) {
+  if (!tl) return;
+  for (const c of list || []) {
+    tl.mark("firstCandidate");
+    if (cleanlinessOfCand(c) === "clean") tl.mark("firstClean");
+  }
+  tl.mark("pick");
+}
 function newPlayTiming(source) {
   const timing = ORCH?.createPlaybackTiming
     ? ORCH.createPlaybackTiming(() => performance.now()) : null;
@@ -130,6 +168,23 @@ function finishPlayTiming(timing, ctx = null) {
     providerHost: timing.providerHost || "",
     rebuffers: timing.rebuffers || 0,
     rebufferMs: Math.round(timing.rebufferMs || 0), at: Date.now() };
+  if (timing.huntTimeline) {
+    const hunt = timing.huntTimeline.report();
+    lastTtff.hunt = hunt;
+    phaseLog(timing.huntTimeline.line());
+    // The summary names the slowest family and what a clean-in-hand pick
+    // waited on; these lines say which families those were, so a real
+    // hunt can be read without guessing.
+    for (const f of hunt.families.slice()
+      .sort((a, b) => (b.ms || 0) - (a.ms || 0)).slice(0, 5))
+      phaseLog(`hunt-family name=${f.name}`
+        + ` ms=${f.ms == null ? "?" : Math.round(f.ms)}`
+        + ` streams=${f.streams} state=${f.state}`);
+    if (hunt.runningAtFirstClean.length)
+      phaseLog("hunt-wait firstClean->pick="
+        + `${hunt.cleanToPickMs == null ? "?" : Math.round(hunt.cleanToPickMs)}ms`
+        + ` on=${hunt.runningAtFirstClean.join(",")}`);
+  }
   const verdict = RULES?.firstFrameVerdict
     ? RULES.firstFrameVerdict(0, r.total) : null;
   phaseLog(`ttff total=${r.total}ms`
@@ -12930,6 +12985,7 @@ function startReadiness(item, episode) {
 
 async function collectCandidatesInner(item, episode, run, opts = {}) {
   activeCandidateRuns.set(run.key, run);
+  huntTl(run)?.mark("huntStart");
   // Playfix: resolve TMDB id in parallel with provider search so
   // the Vidrift embed job never waits on the lookup serially.
   const tmdbWarm = tmdbIdFor(item).catch(() => null);
@@ -12972,6 +13028,13 @@ async function collectCandidatesInner(item, episode, run, opts = {}) {
     }
     outIndex.set(identity, out.length);
     out.push(c);
+    {
+      const tl = huntTl(run);
+      if (tl) {
+        tl.mark("firstCandidate");
+        if (cleanlinessOfCand(c) === "clean") tl.mark("firstClean");
+      }
+    }
     if (!run.firstStreamAt) { run.firstStreamAt = Date.now();
       run.firstStreamPerf = performance.now();
       if (readinessCtx?.key === run.key)
@@ -13001,6 +13064,18 @@ async function collectCandidatesInner(item, episode, run, opts = {}) {
         if (run.firstProviderPerf == null)
           run.firstProviderPerf = performance.now();
         run.timing?.mark("firstProvider");
+      }
+    }
+    // One hook for every family: setStatus is the single funnel each
+    // provider and extension reports through, so the timeline cannot miss
+    // a family or count one twice.
+    {
+      const tl = huntTl(run);
+      if (tl) {
+        if (state === "searching") tl.familyStart(key);
+        else if (state === "found" || state === "no-links"
+          || state === "no-results" || state === "failed")
+          tl.familyEnd(key, { streams: extra.count || 0, state });
       }
     }
     run.status.set(key, { name, state, ...extra });
@@ -13991,7 +14066,10 @@ async function collectCandidatesInner(item, episode, run, opts = {}) {
       ? ORCH.huntShouldStop({ ...commitState,
           huntElapsedMs: Date.now() - t0,
           elapsedMs: Date.now() - firstAt })
-      : (out.length && Date.now() - firstAt >= 40)) break;
+      : (out.length && Date.now() - firstAt >= 40)) {
+      huntTl(run)?.mark("pick");
+      break;
+    }
     // Sleep until the next candidate lands (pushOut wakes us) or
     // a short tick for progress/grace bookkeeping.
     await new Promise((r) => {
@@ -14413,6 +14491,7 @@ async function autoPlayInner(item, episode = null, opts = {}) {
   const gen = ++autoPlayGen;
   const token = beginPlaySession(item, episode);
   const timing = newPlayTiming("cold");
+  if (timing) timing.huntTimeline = beginHuntTimeline(item, episode);
   const session = newPlaySession(item, episode);
   recordPlaybackMetric("session");
   ensureHls().catch(() => {}); // warm the engine while servers hunt
@@ -14446,6 +14525,7 @@ async function autoPlayInner(item, episode = null, opts = {}) {
     playCtx = { item, episode, mode, token, timing,
       candidates: rankCandidates(live, rememberedSource(item, episode), { item, episode }), idx: 0,
       session, sourceRun: inflight.run };
+    markCandidatesInHand(timing?.huntTimeline, live);
     playCandidate(0, { ...opts, mode, internal: !!opts.internal });
     return;
   }
@@ -14465,6 +14545,7 @@ async function autoPlayInner(item, episode = null, opts = {}) {
     playCtx = { item, episode, mode, token, timing, session,
       candidates: rankCandidates(cachedUsable, rememberedSource(item, episode), { item, episode }),
       idx: 0, sourceRun: cached.run };
+    markCandidatesInHand(timing?.huntTimeline, cachedUsable);
     playCandidate(0, { ...opts, mode, internal: !!opts.internal });
     // Stale signed URLs may still work, but refresh in parallel;
     // publishTimer swaps in fresh candidates, and if the stale
