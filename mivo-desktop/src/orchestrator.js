@@ -2065,6 +2065,30 @@
           return -Infinity;
       }
     }
+    // Card-level year identity (his Ranma ½ frame, 2026-12-24): the
+    // remake gate inside titleMatchScore reads ONE got at a time and
+    // the caller takes the max across title and slug, so a card titled
+    // "Ranma 1/2" whose url says ranma-2024-2559 scored a perfect 13
+    // for the 1989 series - and the remake played. Year is evidence
+    // about the CARD, not about one string, so it is judged once on
+    // every got together: when the card names any year and none of
+    // them is within 15 years of the wanted year, it is a different
+    // work and it is rejected, not demoted. A card naming no year
+    // stays eligible; that is a gap in the provider's data, not a
+    // claim about which work it is.
+    const wantYear = parseInt(opts.year, 10) || 0;
+    if (wantYear) {
+      const cardYears = [];
+      for (const g of gots) {
+        for (const m of String(g).matchAll(/\b(19|20)\d{2}\b/g)) {
+          const y = +m[0];
+          if (y >= 1950 && y <= 2100) cardYears.push(y);
+        }
+      }
+      if (cardYears.length
+          && !cardYears.some((y) => Math.abs(y - wantYear) <= 15))
+        return -Infinity;
+    }
     // Native-script identity (v1.8.134 Fool Night): a CJK want
     // title appearing verbatim in the result is an exact match;
     // normTitle would strip it to nothing and reject the right
@@ -3343,6 +3367,25 @@
       // undefined = no audio preference (legacy policy);
       // null = preference set, no dub candidate yet.
       dubCleanliness: dubPref ? bestOf(dubRows) : undefined };
+  }
+  // Bounded post-frame enumeration (his "some anime show everything,
+  // others show one quality and no dub"): the panel can only list what
+  // pages the hunt opened, and the hunt commits at the first clean
+  // stream. One extra page per provider, bounded by the lane that
+  // actually plans them, is opened AFTER the first frame - never in
+  // front of it.
+  function enumPassPlan(pages, opts = {}) {
+    const maxProviders = Math.max(1, Math.min(8,
+      Number(opts.maxProviders) || 8));
+    const best = new Map();
+    for (const p of Array.isArray(pages) ? pages : []) {
+      if (!p || !p.provider || !p.url || p.opened) continue;
+      const cur = best.get(p.provider);
+      if (!cur || (p.score || 0) > (cur.score || 0)) best.set(p.provider, p);
+    }
+    return [...best.values()]
+      .sort((a, b) => (b.score || 0) - (a.score || 0))
+      .slice(0, maxProviders);
   }
   function huntShouldStop({ count = 0, dubReady = true,
       elapsedMs = 0, bestCleanliness = "clean",
@@ -5857,8 +5900,35 @@
         : w.replace(/^([^\p{L}]*)(\p{L})/u, (m, pre, c) => pre + c.toUpperCase()))
       .join(" ");
   };
+  // A part/arc name says so: it carries the marker word, or it is
+  // shouted the way Cinemeta files one ("STEEL BALL RUN"). An ordinary
+  // episode title is not a work's name, and naming a season page after
+  // one turned Blue Box S2 ("Déjà Vu") into a "derived work" he read as
+  // broken. Catalogue and TVMaze season names never pass through here.
+  const PART_NAME_MARKER =
+    /\b(?:part|arc|saga|chapter|cour|hen|season)\b|篇|章|編|シーズン/i;
+  function looksLikePartName(text) {
+    const t = String(text || "").trim();
+    if (!t) return false;
+    if (PART_NAME_MARKER.test(t)) return true;
+    return !/\p{Ll}/u.test(t); // shouted: no lowercase letter at all
+  }
+  // A stored or learned season name is usable unless it is nothing but
+  // that season's own first episode title. That is how a name learned
+  // from "Déjà Vu" keeps being used on a machine that already has it.
+  function seasonNameUsable(name, firstEpisodeTitle) {
+    const n = String(name || "").trim();
+    if (!n) return false;
+    const norm = (x) => String(x || "").toLowerCase()
+      .replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+    if (firstEpisodeTitle && norm(n) === norm(firstEpisodeTitle))
+      return looksLikePartName(n);
+    return true;
+  }
   // A season's first episode names the part when it is a real title and
-  // not the series' own name repeated back.
+  // not the series' own name repeated. Whether that name may be USED is
+  // a separate question (looksLikePartName): "Stone Ocean" is a part,
+  // "Déjà Vu" is an episode that happens to be first.
   function partNameFromEpisode(title, seriesTitle) {
     const t = String(title || "").trim();
     if (!t || GENERIC_EPISODE_TITLE.test(t)) return null;
@@ -7919,7 +7989,8 @@
     autoSubtitleLang, dubKindFromEmbedUrl, cinemetaEpisodeRows,
     normalizeHistoryId, normalizeEpisodeLabel, historyKeyOf, dedupeHistory,
     mergeEpisodeLists, carryStoredEpisodes, seasonAiringCounts,
-    partNameFromEpisode, tvmazePartAccepted, titleCaseShouting,
+    partNameFromEpisode, tvmazePartAccepted, titleCaseShouting, enumPassPlan,
+    looksLikePartName, seasonNameUsable,
     mergeEpisodeLists,
     episodeShapeLine, assignUnnumberedSeasons, unassignedBulkLine,
     isFinishedProgress, shouldStoreResume, RESUME_MIN_SEC, FINISHED_TAIL_SEC, FINISHED_RATIO,

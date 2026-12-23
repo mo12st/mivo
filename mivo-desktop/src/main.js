@@ -7361,6 +7361,22 @@ function episodesSectionHtml(item, seasons) {
 // season's own air window; the accepted name is written into the season
 // index so the heading, the cards and the part's identity all agree.
 const partNameTried = new Set();
+// Drop a season name that turned out to be an ordinary episode title.
+// Written once per page visit at most, and only when there is a name to
+// drop, so a stale value cannot be carried forward.
+function forgetSeasonName(item, season) {
+  try {
+    const key = item?.id + "|S" + season;
+    if (!item?.id || partNameTried.has("forget|" + key)) return;
+    partNameTried.add("forget|" + key);
+    const idx = store("mivo-season-index", {});
+    const row = (idx[item.id]?.seasons || []).find((x) => x.season === season);
+    if (!row || !row.name) return;
+    row.name = null;
+    row.learnedFrom = null;
+    localStorage.setItem("mivo-season-index", JSON.stringify(idx));
+  } catch { /* best-effort: the page still renders without the name */ }
+}
 async function learnPartName(item, season, name, eps) {
   const key = item?.id + "|S" + season;
   if (!name || !item?.id || partNameTried.has(key)) return;
@@ -7372,10 +7388,15 @@ async function learnPartName(item, season, name, eps) {
       show?.name && nameEq(show.name, name)
       && ORCH?.tvmazePartAccepted?.(show, eps));
     if (!hit) return;
+    // Provenance: a name learned from an episode is marked as such, so a
+    // later reading can tell it from a real TVMaze season name and drop
+    // it when it turns out to be an ordinary episode title.
+    if (ORCH?.seasonNameUsable && !ORCH.seasonNameUsable(hit.name, name)) return;
     const idx = store("mivo-season-index", {});
     const row = (idx[item.id]?.seasons || []).find((x) => x.season === season);
     if (!row || row.name) return;
     row.name = hit.name;
+    row.learnedFrom = "episode";
     try { localStorage.setItem("mivo-season-index", JSON.stringify(idx)); } catch { /* quota */ }
     if (view === "season" && seasonPage?.id === item.id && seasonPage?.season === season) render();
   } catch { /* the episode's own title still stands as the name */ }
@@ -7413,10 +7434,29 @@ function vSeasonPage() {
   // season's own first episode carries it (his Steel Ball Run season 6,
   // where Cinemeta calls E1 "STEEL BALL RUN"). Generic first-episode
   // titles keep the "Series · Season N" fallback.
-  const partName = meta?.name
-    || (ORCH?.partNameFromEpisode
-      ? ORCH.partNameFromEpisode(st.eps[0]?.name, item.title) : null);
-  if (!meta?.name && partName) learnPartName(item, season, partName, st.eps);
+  // A stored name that is nothing but this season's own first episode
+  // title is an episode title (Blue Box S2 "Déjà Vu"), not a work's
+  // name: stop using it here and drop it, so a machine that already
+  // learned the bad value heals instead of repeating it.
+  const firstEpName = st.eps[0]?.name || null;
+  const storedNameUsable = meta?.name && (!ORCH?.seasonNameUsable
+    || ORCH.seasonNameUsable(meta.name, firstEpName));
+  if (meta?.name && !storedNameUsable) forgetSeasonName(item, season);
+  const epPartName = ORCH?.partNameFromEpisode
+    ? ORCH.partNameFromEpisode(st.eps[0]?.name, item.title) : null;
+  // A first-episode title names the part on its own only when it reads
+  // like a part name (shouted, or carrying the marker word). "Déjà Vu"
+  // is Blue Box's second-season opener, not the name of a work, and
+  // naming the page after it presented an ordinary sequel as a derived
+  // work. A catalogue/TVMaze season name is evidence and always stands.
+  // Trust is judged on the episode title as the source wrote it
+  // ("STEEL BALL RUN"), not on the title-cased form the page displays.
+  const trustedEpPart = epPartName
+    && (!ORCH?.looksLikePartName || ORCH.looksLikePartName(firstEpName))
+    ? epPartName : null;
+  const partName = (storedNameUsable ? meta.name : null) || trustedEpPart;
+  if (!storedNameUsable && partName)
+    learnPartName(item, season, partName, st.eps);
   const nums = seasons.filter((n) => n > 0);
   const prevSeason = nums.filter((n) => n < season).at(-1) ?? null;
   const sequelLine = season > 0 && prevSeason !== null
@@ -10575,7 +10615,7 @@ function settingsSection(sec, version, platform, nativeDllStatus = null) {
           ["watch", t("modeWatch")], ["fullscreen", t("modeFullscreen")]]),
         "cinematic watch page fullscreen"),
       sRow(t("defQuality"), "", sSelect("quality",
-        [["auto", t("auto")], ["2160", "2160p"], ["1080", "1080p"], ["720", "720p"], ["480", "480p"]])),
+        [["auto", t("auto")], ["2160", "2160p"], ["1440", "1440p"], ["1080", "1080p"], ["720", "720p"], ["480", "480p"]])),
       sRow(t("audio"), "", sSelect("dubLang",
         [["original", t("dubOriginal")], ...LANGS.map(l=>[l[0],langName(l[0])])])),
       sRow(t("subtitles"), "", sSelect("subLang",
@@ -11006,6 +11046,31 @@ let playCtx = null;
 // it is active and a stream already exists, background discovery
 // pauses instead of competing with the first segment.
 let firstFrameGateUntil = 0;
+// Every scored search card the hunt saw, per work, with the ones it
+// actually opened marked. The post-frame enumeration pass opens one more
+// per provider from here - the panel can only list what pages were
+// opened, and the hunt commits at the first clean stream.
+const huntPageBook = new Map(); // workKey -> [{provider,url,title,score,opened}]
+function recordHuntPages(key, provider, scored, picks) {
+  if (!key || !provider || !Array.isArray(scored)) return;
+  const openedUrls = new Set((picks || []).map((p) => p?.r?.url).filter(Boolean));
+  const list = huntPageBook.get(key) || [];
+  for (const x of scored.slice(0, 6)) {
+    const url = x?.r?.url;
+    if (!url) continue;
+    const row = { provider, url, title: x.r.title || "",
+      score: Number(x.score) || 0, opened: openedUrls.has(url) };
+    const at = list.findIndex((r) => r.url === url);
+    if (at >= 0) list[at] = { ...list[at], ...row };
+    else list.push(row);
+  }
+  huntPageBook.set(key, list.slice(0, 60));
+}
+// What the post-frame pass is doing, for the panel to say it instead of
+// shrugging: how many pages it asked for, how many answered, what it
+// added, and when it finished.
+let enumState = { key: null, running: false, asked: 0, answered: 0,
+  found: 0, done: false, ms: 0 };
 // Session generations (orchestrator.js): each Play begins a token
 // with the full work+episode identity; async hunts/retry results
 // must still be current before touching the player.
@@ -12269,7 +12334,10 @@ function huntDubs(item, episode, opts = {}) {
   const existing = dubHunts.get(key);
   if (existing) return existing.promise;
   const lang = opts.lang || (settings.dubLang !== "original" ? settings.dubLang : "ar");
+  // asked/answered are the dub pass's receipt: a "no dub" line that never
+  // says what was asked is a shrug (rule 3).
   const run = { startedAt: Date.now(), abandoned: false, found: 0, lang,
+    asked: 0, answered: 0,
     queries: ORCH?.dubQueries
       ? ORCH.dubQueries({ title: item.title, lang })
       : [`${item.title} مدبلج`] };
@@ -12360,9 +12428,11 @@ function huntDubs(item, episode, opts = {}) {
         await cushionWait();
         if (over()) break;
         let results = null;
+        run.asked += 1;
         try { results = await withTimeout(invoke("provider_search",
           { provider: prov.internalName, query: q }),
           Math.min(9000, Math.max(4000, settings.sourceTimeoutSec * 1200))); } catch { /* none */ }
+        if ((results || []).length) run.answered += 1;
         const picks = (visibleCandidates(results || [])).map((r) => ({
           r, score: ORCH?.resultMatchScore
             ? ORCH.resultMatchScore([item.title, ...dubAltTitles], [r.title,
@@ -12490,6 +12560,60 @@ function adoptCandidateList(list) {
   // the fresh winner into its attempt.
   playCtx.staleEntry = false;
   return list;
+}
+// One bounded page per provider, opened only AFTER the first frame is on
+// screen. The panel can only list what pages the hunt opened, and the
+// hunt commits at the first clean stream - that is why one anime showed
+// every quality and another showed one. This pass never touches the
+// playing stream: new candidates merge into the same list the player
+// already uses, so a quality or a dub appears without a restart.
+async function enumerateAfterFrame(item, episode, token) {
+  if (!invoke || !item) return;
+  const key = workKey(item, episode);
+  if (enumState.key === key && (enumState.running || enumState.done)) return;
+  if (playCtx && token != null && playCtx.token !== token) return;
+  const pages = huntPageBook.get(key) || [];
+  const plan = ORCH?.enumPassPlan
+    ? ORCH.enumPassPlan(pages, { maxProviders: isLikelyAnime(item) ? 8 : 3 })
+    : [];
+  enumState = { key, running: true, asked: plan.length, answered: 0,
+    found: 0, done: false, ms: 0 };
+  const t0 = Date.now();
+  if (plan.length) refreshAudioPanel?.();
+  for (const page of plan) {
+    if (playCtx && token != null && playCtx.token !== token) break;
+    page.opened = true;
+    const pt0 = Date.now();
+    let links = null;
+    try {
+      links = await withTimeout(invoke("provider_links",
+        { provider: page.provider, url: page.url,
+          season: huntSeasonOf(item, episode),
+          episode: episode?.episode ?? null, altEpisode: null }),
+        Math.min(9000, Math.max(5000, settings.sourceTimeoutSec * 2200)));
+    } catch { links = null; }
+    const direct = (links || []).filter((l) => l && l.kind !== "embed");
+    if ((links || []).length) enumState.answered += 1;
+    if (direct.length) {
+      const cands = direct.map((l) => directCandidate(l, { native: true,
+        label: page.provider, source: page.provider, title: item.title,
+        order: 3 }));
+      enumState.found += cands.length;
+      const run = activeCandidateRuns.get(key) || lastSourceRun;
+      const merged = publishRunCandidates(run, cands);
+      if (merged?.length) adoptCandidateList(merged);
+    }
+    phaseLog(`enum-page provider=${page.provider}`
+      + ` links=${(links || []).length} direct=${direct.length}`
+      + ` ms=${Date.now() - pt0}`);
+    refreshAudioPanel?.();
+  }
+  enumState.running = false;
+  enumState.done = true;
+  enumState.ms = Date.now() - t0;
+  phaseLog(`enum-pass asked=${enumState.asked} answered=${enumState.answered}`
+    + ` found=${enumState.found} ms=${enumState.ms}`);
+  refreshAudioPanel?.();
 }
 function publishDubs(item, episode, dubs) {
   const key = workKey(item, episode);
@@ -13950,6 +14074,17 @@ async function collectCandidatesInner(item, episode, run, opts = {}) {
             episodeName: episode?.name || null,
             ...huntTargetOf(item, episode) })
       : want.filter((w) => norm(r.title).includes(w)).length * 3;
+    // A rejection that says nothing is a shrug (rule 3): name the card
+    // and the year that made it a different work, so a miss on a
+    // shared title can be read instead of guessed at.
+    if (score === -Infinity) {
+      const gotYears = gotTitles.join(" ")
+        .match(/\b(19|20)\d{2}\b/g) || [];
+      if (gotYears.length && item.year)
+        logEvent(`cand-reject host=${String(r.url || "")
+          .replace(/^https?:\/\//, "").split("/")[0]} reason=year-mismatch`
+          + ` got=${gotYears.join(",")} wanted=${item.year}`);
+    }
     return { r, score };
   }).filter((x) => x.score >= 4).sort((a, b) => b.score - a.score);
 
@@ -14216,7 +14351,9 @@ async function collectCandidatesInner(item, episode, run, opts = {}) {
       const useResults = async (results) => {
         if (!results || run.abandoned || seenPages.size >= 5) return;
         responded = true;
-        const picks = pickResults(scoreResults(results), seenPages);
+        const scoredCards = scoreResults(results);
+        const picks = pickResults(scoredCards, seenPages);
+        recordHuntPages(workKey(item, episode), prov.name, scoredCards, picks);
         if (picks.length) matched = true;
         // season/episode ride along (v1.7.3): anime search lands
         // on a series index page with no player — Rust follows
@@ -14478,7 +14615,10 @@ async function collectCandidatesInner(item, episode, run, opts = {}) {
             savePluginDomain(ext.internalName,
               { d: moved, c: "redirect", v: ext.version ?? null, t: Date.now() });
           }
-          const picks = pickResults(scoreResults(results), seenPages);
+          const scoredCards = scoreResults(results);
+          const picks = pickResults(scoredCards, seenPages);
+          recordHuntPages(workKey(item, episode), ext.internalName || ext.name,
+            scoredCards, picks);
           if (picks.length) matched = true;
           // Picked pages in parallel, same as curated providers:
           // the fastest page wins, not the slowest.
@@ -17792,6 +17932,12 @@ function renderVideoPlayer(item, url, opts = {}) {
     seekExtensionMs = 0;
     firstFrameGateUntil = 0; // discovery may enrich behind playback
     hasPlayed = true;
+    // The frame is on screen: only now does the enumeration pass ask the
+    // providers the hunt did not open. Nothing is added in front of it.
+    try {
+      enumerateAfterFrame(playCtx?.item, playCtx?.episode, playCtx?.token)
+        .catch(() => {});
+    } catch { /* the pass never breaks playback */ }
     if (rebufferAt && opts.timing) {
       opts.timing.rebufferMs += Date.now() - rebufferAt;
       rebufferAt = 0;
@@ -19181,8 +19327,18 @@ function renderVideoPlayer(item, url, opts = {}) {
           ? `<button data-quality="${o.quality}" class="${selected === String(o.quality) ? "on" : ""}">${o.quality}p · ${esc(meta)}${selected === String(o.quality) ? ic("check") : ""}</button>`
           : `<button class="asopt ${selected === String(o.quality) ? "on" : ""}" data-quality="${o.quality}"><span>${o.quality}p</span><small>${esc(meta)}</small>${selected === String(o.quality) ? ic("check") : ""}</button>`;
       }).join("");
+      // A short list is a claim, and a claim needs a receipt: how many
+      // sources were asked and how many answered. "Only quality found so
+      // far" said nothing about whether anything had been asked.
+      const enumNote = () => {
+        if (enumState.running)
+          return t("qualityAsking")(enumState.asked, enumState.answered);
+        if (enumState.done && enumState.asked)
+          return t("qualityAskedAll")(enumState.asked, enumState.answered);
+        return searching ? t("qualitySearching") : t("qualityOnly");
+      };
       const note = options.length < 2
-        ? `<p class="src-note">${searching ? t("qualitySearching") : t("qualityOnly")}</p>` : "";
+        ? `<p class="src-note">${enumNote()}</p>` : "";
       return auto + rows + note;
     };
     const chooseQuality = (value) => {
@@ -19243,7 +19399,11 @@ function renderVideoPlayer(item, url, opts = {}) {
     if (!playCtx?.item) return Promise.resolve([]);
     dubPass = { running: true, found: 0 };
     dubPass.promise = huntDubs(playCtx.item, playCtx.episode, { force })
-      .then((dubs) => { dubPass = { running: false, found: (dubs || []).length }; })
+      .then((dubs) => {
+        const run = dubHunts.get(workKey(playCtx?.item, playCtx?.episode))?.run;
+        dubPass = { running: false, found: (dubs || []).length,
+          asked: run?.asked || 0, answered: run?.answered || 0 };
+      })
       .catch(() => { dubPass = { running: false, found: 0 }; })
       // v1.8.51: a paint inside .finally that throws turns into an
       // unhandled rejection ("rejection: TypeError: Cannot set
@@ -19331,7 +19491,9 @@ function renderVideoPlayer(item, url, opts = {}) {
       })()
       + (dubPass && !dubPass.running && !dubPass.found
         && !(opts.arabicAudio && opts.arabicAudio.length)
-        ? `<p class="src-note">${t("dubNone")}</p>` : "")
+        ? `<p class="src-note">${dubPass.asked
+            ? t("dubAskedNone")(dubPass.asked, dubPass.answered || 0)
+            : t("dubNone")}</p>` : "")
       + (audioKind(currentCandidate() || {}) !== "original"
         ? `<p class="src-note dub-note">${t("playingDub")(
             langName(audioKind(currentCandidate() || {})))}</p>` : "")

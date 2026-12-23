@@ -2645,7 +2645,10 @@ fn is_ad_url(url: &str) -> bool {
 }
 
 fn quality_of_url(url: &str) -> Option<String> {
-    for q in ["2160", "1080", "720", "480", "360"] {
+    // 1440 is a real row when a provider names it (his 2K question,
+    // 2026-12-24): the old list had no 1440, so such a url produced no
+    // quality at all and the row could not exist.
+    for q in ["2160", "1440", "1080", "720", "480", "360"] {
         if url.contains(q) {
             return Some(format!("{q}p"));
         }
