@@ -90,6 +90,39 @@
     return `${base}:S${s}E${e}`;
   }
 
+  // ---------- one work under two names, in search ----------
+  // The same work arrives from two sources under different titles:
+  // Cinemeta lists the Chainsmoker Cat entry while AniList lists that
+  // same series as Yani Neko. A search that adds both makes a duplicate;
+  // a search that keeps only the catalogue row loses the name the person
+  // typed. So the names merge onto the row that already exists.
+  function workTitles(item) {
+    const out = [item?.title, item?.romajiTitle, item?.nativeTitle]
+      .concat(item?.alt_titles || [], item?.synonyms || []);
+    return [...new Set(out.map((t) => normTitle(t)).filter(Boolean))];
+  }
+
+  function sameSearchWork(a, b) {
+    if (!a || !b) return false;
+    if ((a.media_type || "") !== (b.media_type || "")) return false;
+    const ya = String(a.year || "").slice(0, 4);
+    const yb = String(b.year || "").slice(0, 4);
+    if (ya && yb && ya !== yb) return false;
+    const ta = new Set(workTitles(a));
+    return workTitles(b).some((t) => ta.has(t));
+  }
+
+  // Attach the names this row was missing, keeping the title it shows.
+  function withAltTitles(item, names) {
+    if (!item) return item;
+    const have = new Set(workTitles(item));
+    const add = (names || []).map((n) => (typeof n === "string" ? n.trim() : ""))
+      .filter((n) => n && !have.has(normTitle(n)));
+    if (!add.length) return item;
+    item.alt_titles = [...new Set([...(item.alt_titles || []), ...add])];
+    return item;
+  }
+
   // ---------- unified catalog: dedupe + metadata merge ----------
   const richness = (i) => ["poster", "backdrop", "overview", "rating",
     "year", "runtime", "genres", "cast", "episodes"]
@@ -5744,9 +5777,33 @@
     let moved = 0;
     const looseAtStart = loose.length;
     const tally = new Map(); // `${rule}:${season}` -> count
+    // A loose list longer than every numbered season, sharing numbers
+    // with one, is not a straggler set: it is a second list filed under
+    // the same entry. Yani Neko's Cinemeta entry keeps the 24 mini
+    // episodes in season 0 and the 12 television episodes in season 1;
+    // chaining the minis in wrote a mini title on every episode card of
+    // the series. Those rows stay where the source put them (specials),
+    // and the work's own season keeps its own names.
+    const biggestSeason = Math.max(0, ...[...has.values()].map((set) => set.size));
+    const named = new Map(numbered.map((e) => [`${+e.season}:${+e.episode}`,
+      String(e?.name || "").trim().toLowerCase()]));
+    let overlap = 0;
+    let differing = 0;
+    for (const e of loose) {
+      for (const sv of seasons) {
+        if (!has.get(sv).has(+e.episode)) continue;
+        overlap++;
+        const mine = String(e?.name || "").trim().toLowerCase();
+        const theirs = named.get(`${sv}:${+e.episode}`) || "";
+        if (mine && theirs && mine !== theirs) differing++;
+        break;
+      }
+    }
+    const separateList = seasons.length > 0 && loose.length > biggestSeason
+      && differing >= 2 && differing * 2 > overlap;
     // 1) adjacency: an episode that sits next to a known number in
     // exactly one season belongs to that season.
-    for (let pass = 0; pass < 8 && loose.length; pass++) {
+    for (let pass = 0; pass < 8 && !separateList && loose.length; pass++) {
       const still = [];
       for (const e of loose) {
         const n = +e.episode;
@@ -5772,7 +5829,7 @@
     // placed: a flat season that adjacency half-fixed is still a merge
     // failure, and must not be left half-hidden.
     const smallMinority = looseAtStart * 3 < list.length;
-    if (loose.length && seasons.length && !smallMinority) {
+    if (!separateList && loose.length && seasons.length && !smallMinority) {
       const counts = new Map(seasons.map((sv) => [sv, has.get(sv).size]));
       const target = Number(opts.currentSeason) >= 1 && counts.has(+opts.currentSeason)
         ? +opts.currentSeason
@@ -7633,6 +7690,7 @@
   }
 
   return { canonicalMediaId, canonicalEpisodeId, dedupeMedia,
+    workTitles, sameSearchWork, withAltTitles,
     BRAND_MEMORY_VERSION, BRAND_TOKENS, BRAND_HOSTS,
     brandSlug, brandTokensIn, brandHostToken, streamIdentity,
     brandMemoryRecord, brandSignal, recordBrandVerdict, pruneBrandMemory,

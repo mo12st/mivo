@@ -1,0 +1,84 @@
+// "Yani Neko": searching the name returned the mini-anime and never the
+// television series, and every one of the series' twelve episode cards
+// carried a mini title. Two causes, both covered here.
+//
+// 1. The series is filed in Cinemeta as "Chainsmoker Cat" (tt39551330)
+//    and in AniList as "Yani Neko" (207141). One work, two names: the
+//    names merge onto the row that is already there, no second entry.
+// 2. Its Cinemeta entry keeps 24 mini episodes in season 0 and the 12
+//    real episodes in season 1. Season inference chained the minis into
+//    season 1 and the merge wrote a mini title onto every real row.
+const test = require("node:test");
+const assert = require("node:assert");
+const O = require("../src/orchestrator.js");
+
+const miniNames = Array.from({ length: 24 }, (_, i) => `"Yani Neko" Mini Anime #${i + 1}`);
+const realNames = [
+  "I'm Yani Neko, Nya", "Meet My Juniors, Nya", "I'm More Straight Than Funny, Nya",
+  "Freaks All Around Me, Nya", "Nya Nya Nya Nya Nya", "A Cat's Life, Nya",
+  "Smoke Break, Nya", "Two Faces, Nya", "The Long Way Home, Nya",
+  "Nothing But Trouble, Nya", "One More Puff, Nya", "Still Yani Neko, Nya",
+];
+
+const yaniVideos = () => [
+  ...miniNames.map((name, i) => ({ season: 0, episode: i + 1, name })),
+  ...realNames.map((name, i) => ({ season: 1, episode: i + 1, name })),
+];
+
+test("a second list filed beside a numbered season stays specials", () => {
+  const r = O.assignUnnumberedSeasons(yaniVideos());
+  const s0 = r.episodes.filter((e) => +e.season === 0);
+  const s1 = r.episodes.filter((e) => +e.season === 1);
+  assert.equal(r.episodes.length, 36, "no row is dropped");
+  assert.equal(s0.length, 24, "the minis stay where the source filed them");
+  assert.equal(s1.length, 12, "the series keeps its own twelve");
+  assert.equal(r.moved, 0, "nothing was chained into the numbered season");
+  assert.deepEqual(s1.map((e) => e.name).sort(), [...realNames].sort());
+  assert.ok(s0.every((e) => /Mini Anime #\d+$/.test(e.name)));
+});
+
+test("the series page shows twelve rows whose names are the series'", () => {
+  const item = { id: "tt39551330", title: "Chainsmoker Cat",
+    episodes: O.normalizeEpisodes(yaniVideos()) };
+  const assigned = O.assignUnnumberedSeasons(item.episodes);
+  const rows = O.cinemetaEpisodeRows(assigned.episodes,
+    { ...item, episodes: assigned.episodes });
+  assert.equal(rows.length, 12, "twelve episode rows");
+  assert.deepEqual(rows.map((r) => r.name).sort(), [...realNames].sort());
+  assert.ok(!rows.some((r) => /Mini Anime/.test(r.name || "")),
+    "no mini title on a series row");
+});
+
+test("the row builder never emits a season-0 row", () => {
+  const rows = O.cinemetaEpisodeRows([
+    { season: 0, episode: 1, name: '"Yani Neko" Mini Anime #1' },
+    { season: 1, episode: 1, name: "I'm Yani Neko, Nya" },
+  ], { id: "tt39551330" });
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0].name, "I'm Yani Neko, Nya");
+});
+
+test("the series under its other name is one work, not two", () => {
+  const series = { id: "tt39551330", title: "Chainsmoker Cat", alt_titles: [] };
+  const anilist = { id: "anilist:207141", title: "Yani Neko",
+    romajiTitle: "Yani Neko", nativeTitle: "ヤニねこ" };
+  assert.equal(O.sameSearchWork(series, anilist), false,
+    "different names are not the same work on names alone");
+  const merged = O.withAltTitles(series,
+    [anilist.title, anilist.romajiTitle, anilist.nativeTitle]);
+  assert.ok(merged.alt_titles.includes("Yani Neko"));
+  assert.ok(merged.alt_titles.includes("ヤニねこ"));
+  assert.equal(merged.title, "Chainsmoker Cat", "the catalogue title stays");
+  assert.equal(O.sameSearchWork(merged, anilist), true,
+    "and the merged row answers to the typed name");
+});
+
+test("the mini keeps its own entry and its own count", () => {
+  const mini = { id: "tt46984178", title: "Yani Neko Mini-Anime",
+    episodes: O.normalizeEpisodes(Array.from({ length: 22 },
+      (_, i) => ({ season: 1, episode: i + 1, name: "" }))) };
+  const series = { id: "tt39551330", title: "Chainsmoker Cat" };
+  assert.equal(O.sameSearchWork(mini, series), false,
+    "the mini is a separate work with its own page");
+  assert.equal(mini.episodes.length, 22);
+});

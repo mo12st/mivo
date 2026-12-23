@@ -734,12 +734,17 @@ const normAr = (s) => String(s || "").toLowerCase()
   .replace(/[إأآ]/g, "ا").replace(/ة/g, "ه").replace(/ى/g, "ي")
   .replace(/ؤ/g, "و").replace(/ئ/g, "ي").trim();
 const titleMatches = (i, q) => {
+  // A work answers to every name it is known by: the one the catalogue
+  // shows and the alternates merged in from the other source.
+  const alts = Array.isArray(i.alt_titles) ? i.alt_titles : [];
   if (ORCH?.arabicTitleMatches)
     return ORCH.arabicTitleMatches(q, i.title)
-      || (i.ar_title && ORCH.arabicTitleMatches(q, i.ar_title));
+      || (i.ar_title && ORCH.arabicTitleMatches(q, i.ar_title))
+      || alts.some((n) => ORCH.arabicTitleMatches(q, n));
   const nq = normAr(q);
   return normAr(i.title).includes(nq)
-    || (i.ar_title && normAr(i.ar_title).includes(nq));
+    || (i.ar_title && normAr(i.ar_title).includes(nq))
+    || alts.some((n) => normAr(n).includes(nq));
 };
 // Item 9: search variants used to run strictly serially — variant
 // after variant, movie then series inside each, every fetch with
@@ -854,10 +859,29 @@ async function catalogSearch({ query }) {
     for (const { score, item } of entries)
       if (!best.has(item.id) || score > best.get(item.id).score)
         best.set(item.id, { score, item });
-  const strong = [...best.values()].some((x) => x.score >= qtokens.length * 10 + 15);
+  // An exact title is what proves the catalogue has this work. A
+  // prefixed one ("Yani Neko Mini-Anime" for the query "Yani Neko") is a
+  // match, not the work, and it must not stop the AniList lookup that
+  // carries the series itself.
+  const strong = [...best.values()].some((x) => x.score >= qtokens.length * 10 + 15 + 12);
   if (!strong) {
     for (const item of await anilistSearchJS(q)) {
       if (best.has(item.id)) continue;
+      // The same work under another name (Cinemeta's "Chainsmoker Cat"
+      // is AniList's "Yani Neko") is one work: the names merge onto the
+      // row that is already there, so the query's own name finds it
+      // without a second entry appearing beside it.
+      const twin = [...best.values()].find((x) => ORCH?.sameSearchWork
+        && ORCH.sameSearchWork(x.item, item));
+      if (twin) {
+        twin.item = ORCH.withAltTitles(twin.item,
+          [item.title, item.romajiTitle, item.nativeTitle]);
+        // The row now answers to the name that was typed, so it ranks as
+        // that match: above a prefixed title, below an exact one. Left
+        // at its own title's score it would sink under unrelated rows.
+        twin.score = Math.max(twin.score, qtokens.length * 10 + 15 + 10);
+        continue;
+      }
       // Romaji query matches AniList titles literally; rank just
       // below an equal catalog hit, above partial catalog matches.
       best.set(item.id, { score: qtokens.length * 10 + 14, item });
