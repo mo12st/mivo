@@ -524,3 +524,42 @@ test("the error card's buttons are the only things it can press", () => {
   // The app owns why it stopped and the two actions.
   assert.match(bar, /mp\.register_script_message\("error"/);
 });
+
+test("every Arabic string in the bar says what it is meant to say", () => {
+  // Shaping being right says nothing about the words. Decode each escaped run
+  // back to text and read it, so a bad translation fails here instead of
+  // shipping as a correct-looking row of joined glyphs.
+  // A run may sit inside a string with spaces around it, so pull the escapes
+  // out of every quoted literal rather than requiring a bare run.
+  const runs = [];
+  for (const m of bar.matchAll(/"((?:[^"\\]|\\.)*)"/g)) {
+    if (/\\\d{1,3}/.test(m[1])) runs.push(m[1]);
+  }
+  assert.ok(runs.length >= 6, `expected the bar's Arabic strings, found ${runs.length}`);
+  const decode = (run) => {
+    const bytes = [];
+    for (const m of run.matchAll(/\\(\d{1,3})/g)) bytes.push(Number(m[1]));
+    return Buffer.from(bytes).toString("utf8");
+  };
+  const decoded = runs.map(decode);
+  for (const text of decoded) {
+    assert.ok(text.length > 0, "an escaped run decoded to nothing");
+    assert.ok(!text.includes("\uFFFD"), `an escaped run is not valid UTF-8: ${text}`);
+  }
+  const wanted = [
+    "\u0627\u0644\u062d\u0644\u0642\u0629 \u0627\u0644\u062a\u0627\u0644\u064a\u0629",
+    "\u0627\u0644\u062d\u0644\u0642\u0629 \u0627\u0644\u0633\u0627\u0628\u0642\u0629",
+    "\u062a\u0648\u0642\u0641 \u0627\u0644\u062a\u0634\u063a\u064a\u0644",
+    "\u0644\u0645 \u064a\u0636\u064a\u0639 \u0634\u064a\u0621. \u062a\u0648\u0642\u0641 \u0627\u0644\u0628\u062b",
+    "\u0639\u0646\u062f",
+    "\u0625\u0639\u0627\u062f\u0629 \u0627\u0644\u0645\u062d\u0627\u0648\u0644\u0629",
+    "\u0627\u0644\u0631\u062c\u0648\u0639 \u0644\u0644\u062a\u0641\u0627\u0635\u064a\u0644",
+    "\u062c\u0627\u0631\u064d \u0627\u0644\u062a\u062d\u0645\u064a\u0644",
+  ];
+  for (const text of wanted) {
+    assert.ok(decoded.includes(text), `the bar is missing the string: ${text}`);
+  }
+  // The two facts the error card has to carry, in both languages.
+  assert.match(bar, /Nothing was lost\. The stream stopped/);
+  assert.ok(decoded.includes("\u0639\u0646\u062f"), "the Arabic body has no timestamp word");
+});

@@ -2368,7 +2368,17 @@ local function draw_error_card(M)
     out[#out + 1] = line(title, cy, ERR.title * s, F_TEXT_BOLD, 700, IVORY)
     cy = cy + ERR.title * s * 1.3 + ERR.title_gap * s
 
-    local body = e.body or ""
+    -- Two facts, as the sheet asks: nothing was lost, and when it stopped.
+    -- The app owns the timestamp; without one the sentence stands alone.
+    local stopped = e.time or e.stopped_at
+    local body = e.body
+    if not body or body == "" then
+        if rtl then
+            body = "\217\132\217\133\32\217\138\216\182\217\138\216\185\32\216\180\217\138\216\161\46\32\216\170\217\136\217\130\217\129\32\216\167\217\132\216\168\216\171" .. (stopped and (" \216\185\217\134\216\175 " .. tostring(stopped)) or "") .. "."
+        else
+            body = "Nothing was lost. The stream stopped" .. (stopped and (" at " .. tostring(stopped)) or "") .. "."
+        end
+    end
     if body and body ~= "" then
         local body_w = B.w - pad * 2
         for _, l in ipairs(wrap_lines(body, ERR.body * s, body_w, 2)) do
@@ -3288,10 +3298,7 @@ local function arm_proof()
             next_fn()
             return
         end
-        state.error = {
-            title = "Playback stopped",
-            body = "Nothing was lost. The stream stopped at 12:41.",
-        }
+        state.error = { time = "12:41" }
         show()
         render()
         mp.add_timeout(0.6, function()
@@ -3302,10 +3309,7 @@ local function arm_proof()
             if proof_arabic then
                 local was = state.rtl
                 state.rtl = true
-                state.error = {
-                    title = "\216\170\217\136\217\130\217\129 \216\167\217\132\216\170\216\180\216\186\217\138\217\132",
-                    body = "\217\132\217\205\217\143 \217\138\216\182\217\138\216\185 \216\180\216\161",
-                }
+                state.error = { time = "12:41" }
                 render()
                 local ar = proof_shot:gsub("%.png$", "") .. "-error-ar.png"
                 local n = shot_to(ar)
