@@ -23,7 +23,7 @@ const main = read("src/main.js");
 const css = read("src/styles.css");
 const artwork = read("src/artwork.js");
 const cardFn = main.slice(main.indexOf("function card(i, matchPct, o = {})"),
-  main.indexOf("// Scene bookmark card"));
+  main.indexOf("// The wide card:"));
 
 test("the card has one media slot and exactly three round controls", () => {
   assert.match(main, /<div class="poster"><div class="media">\$\{art\(i\)\}<\/div>/);

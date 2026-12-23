@@ -261,8 +261,11 @@ test("7: Settings has a direct top-bar entry, not avatar-only", () => {
 });
 
 test("8: hero thumb is labelled with the title; count badge explained", () => {
+  // F direction (approved 2026-12-23): the five thumbnails across the
+  // bottom of the hero became five dots. The intent stands - the control
+  // names the work it switches to - so it is asserted on the dot.
   assert.ok(main.includes(
-    '<span class="spot-thumb-t" dir="auto">${esc(displayTitle(i))}</span>'));
+    'class="spot-dot${k === spIdx ? " on" : ""}" aria-label="${esc(displayTitle(i))}"'));
   assert.ok(!main.includes('spot-thumb-t" aria-hidden="true">${String(k + 1)'),
     "no unexplained 02 badge");
   assert.ok(css.includes(

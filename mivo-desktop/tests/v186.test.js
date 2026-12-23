@@ -40,7 +40,13 @@ test("shell follows theme; no hardcoded black frame in layer", () => {
 test("his corrections preserved: pill, posters, no sidebar revival", () => {
   assert.doesNotMatch(layer, /#side\{[^}]*width:var\(--sw\)/);
   assert.match(css, /\.mc \.poster\{aspect-ratio:2\/3\}/);
-  assert.doesNotMatch(layer, /landscape|aspect-ratio:16\/9/);
+  assert.doesNotMatch(layer, /landscape/);
+  // F direction: the wide card is a 16:9 surface on purpose, and it is the
+  // only 16:9 rule allowed in this layer. A landscape poster is still a
+  // regression.
+  const wide = layer.split("\n").filter((l) => l.includes("aspect-ratio:16/9"));
+  assert.deepEqual(wide, [".mc.wide .poster.wide-p{width:var(--card-w-wide);aspect-ratio:16/9;position:relative;"]);
+  assert.ok(layer.includes(".mc .poster{aspect-ratio:2/3;border-radius:10px}"));
 });
 
 test("one control/popover family + small-window + reduced motion", () => {

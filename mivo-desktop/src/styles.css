@@ -3028,6 +3028,11 @@ body::after{
   font:800 40px/1 var(--font-head);color:#fff;letter-spacing:-.03em;
   text-shadow:0 3px 14px rgba(0,0,0,.75)}
 .mc.wide .match-bdg{position:absolute;z-index:2;top:8px;inset-inline-end:8px}
+/* The match chip is information, not decoration: in a row of posters it
+   was a saturated green pill at 11.5px/800 and it out-shouted the
+   artwork it sat on. Same number, quiet weight. */
+.mc .match-bdg,.mc.wide .match-bdg{background:rgba(10,10,12,.62);color:rgba(242,238,238,.76);
+  font-size:10.5px;font-weight:600;letter-spacing:0;padding:2px 7px;border-radius:6px}
 .mc.wide .pbar{position:absolute;z-index:2;inset-inline:0;bottom:0;height:3px;border-radius:0;margin:0}
 .mc.wide .po{inset:0;z-index:3}
 
@@ -3040,11 +3045,21 @@ body::after{
   height:clamp(470px,66vh,660px)}
 .spot-hero .slide .spot-img{inset-inline-start:0;bottom:0}
 .spot-hero .shade{inset-inline-start:0;bottom:0;z-index:2;background:
-  linear-gradient(0deg, rgba(8,8,10,.96) 0%, rgba(8,8,10,.62) 20%, rgba(8,8,10,0) 52%),
+  linear-gradient(0deg, var(--bg) 0%, color-mix(in srgb, var(--bg) 86%, transparent) 10%, color-mix(in srgb, var(--bg) 40%, transparent) 30%, rgba(8,8,10,0) 58%),
   linear-gradient(90deg, rgba(8,8,10,.9) 0%, rgba(8,8,10,.58) 28%, rgba(8,8,10,0) 58%)}
 [dir="rtl"] .spot-hero .shade{background:
-  linear-gradient(0deg, rgba(8,8,10,.96) 0%, rgba(8,8,10,.62) 20%, rgba(8,8,10,0) 52%),
+  linear-gradient(0deg, var(--bg) 0%, color-mix(in srgb, var(--bg) 86%, transparent) 10%, color-mix(in srgb, var(--bg) 40%, transparent) 30%, rgba(8,8,10,0) 58%),
   linear-gradient(270deg, rgba(8,8,10,.9) 0%, rgba(8,8,10,.58) 28%, rgba(8,8,10,0) 58%)}
+/* The picture has to end in the page, not on a line: the hero's own foot
+   dissolves into the ground colour so the first rail reads as the next
+   thing down rather than as something pasted under a cropped image. */
+.spot-hero{margin-bottom:-2px;border:0;box-shadow:none;background:transparent}
+.spot.spot-hero{border:0;box-shadow:none;background:transparent}
+/* Dissolve the picture itself, not a coloured veil over it: a mask lets
+   whatever is behind show through, so the hero ends in the page no matter
+   what the page's own ground is doing at that height. */
+.spot-hero .slide .spot-img{-webkit-mask-image:linear-gradient(180deg,#000 58%,rgba(0,0,0,.72) 82%,transparent 100%);
+  mask-image:linear-gradient(180deg,#000 58%,rgba(0,0,0,.72) 82%,transparent 100%)}
 .spot-hero .sc{position:absolute;inset-inline-start:56px;bottom:56px;top:auto;
   width:min(660px,62%);padding:0;display:block;justify-content:flex-start;gap:0;pointer-events:none}
 .spot-hero .sc .acts .btn{pointer-events:auto}

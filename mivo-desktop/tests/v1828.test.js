@@ -23,7 +23,11 @@ test("the version is one number in package.json, tauri.conf.json and Cargo.toml"
 });
 
 test("aspect-ratio 16/9 restored; nothing keeps a 37.5% band", () => {
-  assert.equal((css.match(/aspect-ratio:16\/9/g) || []).length, 12);
+  // 13 since the F direction: the wide card is a deliberate 16:9 surface
+  // (Continue Watching, the ranked row, the episode row) and it is the
+  // only new one. Every other occurrence is the one this test was written
+  // to protect.
+  assert.equal((css.match(/aspect-ratio:16\/9/g) || []).length, 13);
   // v1.8.60: the trailer no longer sits in a 16:9 band across the
   // poster - it is cover-cropped into the card's own media box, so no
   // rule may keep that 37.5% strip.

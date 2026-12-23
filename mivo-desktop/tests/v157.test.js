@@ -14,7 +14,11 @@ test("nav pill carries browsing sections, nothing dropped", () => {
     main.indexOf("function renderTop()"));
   // v1.6.9: History/Taste/Downloads/Extensions/Settings moved to
   // the profile menu; the pill itself is browsing-only.
-  assert.ok(side.includes("NAV.map(item)"));
+  // F direction: the sections are words in the top bar, so the item
+  // template moved out of renderSide and renderSide now only refreshes
+  // the items inside the nav that renderTop builds.
+  assert.ok(side.includes("NAV.map(navItem)"));
+  assert.ok(main.includes("const navItem = ([k]) =>"));
   assert.ok(!side.includes("prof-side"), "profile left the sidebar");
   assert.ok(!side.includes("brand"), "brand left the sidebar");
   for (const k of ["home","discover","movies","tv","anime","animation",

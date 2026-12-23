@@ -12,11 +12,13 @@ const css = read("src/styles.css");
 const i18n = read("src/i18n.js");
 
 test("nav pill shows its label once, not label + tooltip", () => {
-  const renderSide = main.slice(main.indexOf("function renderSide()"),
-    main.indexOf("function renderTop()"));
-  assert.ok(!renderSide.includes("data-tip"),
+  // F direction: the item template moved out of renderSide, so the
+  // assertion follows it. A nav word still carries its label once.
+  const navItem = main.slice(main.indexOf("const navItem = ([k]) =>"),
+    main.indexOf("const navHtml = () =>"));
+  assert.ok(!navItem.includes("data-tip"),
     "nav button must not carry a tooltip duplicating its inline label");
-  assert.ok(renderSide.includes('class="lbl"'));
+  assert.ok(navItem.includes('class="lbl"'));
   assert.ok(css.includes("#side .ni .lbl{white-space:nowrap}"));
 });
 
