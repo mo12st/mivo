@@ -80,6 +80,11 @@ try {
   try {
     $w = $bmp.Width; $h = $bmp.Height
     Log "capture ${w}x${h}"
+    # A video-only screenshot is the fixture's own 640x360. The window shot
+    # is the OSD area, so a small capture means the OSD was not in it.
+    if ($w -lt 800 -or $h -lt 500) {
+      throw "capture is ${w}x${h}: that is the picture, not the window with the bar"
+    }
     $report = Get-Content "$shot.json" -Raw | ConvertFrom-Json
     $barTop = [int]$report.bar_top
     $barHeight = [int]$report.bar_height

@@ -157,8 +157,11 @@ async function main() {
   if (!(report.duration > 0)) problems.push("no duration: the file did not load");
   if (!(report.time_pos > 0)) problems.push("the clock never moved");
   if (!(report.overlay_bytes > 0)) problems.push("the overlay had no content: the bar drew nothing");
-  const shotResult = String(report.shot_result || "");
-  if (!shotResult.includes("mivo-bar")) problems.push(`screenshot failed: ${shotResult}`);
+  // "window" is the mode that carries the OSD, so it is the only one that
+  // can show a bar at all. mpv returns nothing useful from the command, so
+  // the file itself is the evidence.
+  if (report.shot_mode !== "window") problems.push(`screenshot mode is ${report.shot_mode}, not window: no OSD in it`);
+  if (!(report.shot_bytes > 1000)) problems.push(`screenshot is empty or missing (${report.shot_bytes} bytes)`);
   if (!existsSync(shot)) problems.push(`no screenshot at ${shot}`);
   if (problems.length) {
     console.error(`[bar-proof] FAIL: ${problems.join("; ")}`);

@@ -448,15 +448,32 @@ local function write_report(path, fields)
     return true
 end
 
+local function file_size(path)
+    local f = io.open(path, "rb")
+    if not f then
+        return 0
+    end
+    local size = f:seek("end") or 0
+    f:close()
+    return size
+end
+
 local function take_proof_shot()
     state.visible = true
     render()
     local shot = proof_shot
+    -- "window" is the only mode that carries the OSD, which is where the
+    -- bar lives; it is scaled to the window, not to the video.
     local mode = "window"
-    local result = mp.command_native({ "screenshot-to-file", shot, mode })
-    if not result then
+    mp.command_native({ "screenshot-to-file", shot, mode })
+    local size = file_size(shot)
+    if size <= 0 then
+        -- Fall back to the picture alone rather than leaving nothing, and
+        -- record which mode produced the file so the proof can tell them
+        -- apart.
         mode = "subtitles"
-        result = mp.command_native({ "screenshot-to-file", shot, mode })
+        mp.command_native({ "screenshot-to-file", shot, mode })
+        size = file_size(shot)
     end
     local L = layout()
     local ok = write_report(shot .. ".json", {
@@ -471,11 +488,11 @@ local function take_proof_shot()
         duration = state.duration,
         paused = state.pause,
         shot_mode = mode,
-        shot_result = tostring(result),
+        shot_bytes = size,
         overlay_bytes = #(osd.data or ""),
         script = "mivo_bar.lua",
     })
-    return ok, result
+    return ok, size
 end
 
 -- ------------------------------------------------------------- mpv wiring

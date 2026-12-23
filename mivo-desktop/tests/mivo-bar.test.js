@@ -74,7 +74,11 @@ test("the screenshot proof is opt-in through the environment", () => {
   assert.match(bar, /local function arm_proof\(\)[\s\S]*if not proof_shot or proof_armed then/);
   assert.match(bar, /mp\.register_event\("file-loaded"[\s\S]*arm_proof\(\)/);
   assert.match(bar, /screenshot-to-file/);
-  assert.match(bar, /"window"/);
+  assert.match(bar, /local mode = "window"/);
+  // The window shot is checked on disk and only then trusted; a fallback
+  // that overwrote it would silently drop the OSD.
+  assert.match(bar, /local size = file_size\(shot\)/);
+  assert.match(bar, /if size <= 0 then/);
   // A normal play never writes a file: the proof path is behind the guard.
   assert.match(bar, /if not proof_shot or proof_armed then\s*return\s*end/);
 });
