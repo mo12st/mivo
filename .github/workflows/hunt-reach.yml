@@ -1,0 +1,104 @@
+name: Hunt reachability (datacenter probe)
+
+# A datacenter IP is exactly what these sites block, so before any timing
+# harness is built on a runner this asks one question: from this runner,
+# today, does each family answer at all?
+#
+# No build, no app, no artifacts, nothing written. A family that refuses is
+# a fact about the network the runner sits on, not about Mivo, and the point
+# of this job is to keep a meaningless number out of a report.
+#
+# Read it as: answered 200 of total. If most refuse, a timing harness on a
+# runner would measure a 403, and the real measurement stays on his machine.
+on:
+  workflow_dispatch:
+    inputs:
+      title:
+        description: "Title used for the search query"
+        default: "dune part two"
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  reach:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Which families answer from this runner
+        shell: bash
+        env:
+          TITLE: ${{ inputs.title }}
+        run: |
+          set -uo pipefail
+          UA='Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36'
+          Q="$(printf '%s' "$TITLE" | jq -sRr @uri)"
+          echo "runner ip: $(curl -s --max-time 10 https://api.ipify.org || echo unknown)"
+          echo "query: $TITLE"
+
+          # Curated providers: the same base + search template the app uses
+          # (mivo-desktop/src-tauri/src/lib.rs, PROVIDERS).
+          search=(
+            "HiAnime|https://hianime.fm/search?keyword=${Q}"
+            "AnimeGG|https://www.animegg.org/search?q=${Q}"
+            "GogoAnime|https://gogoanime.by/?keyword=${Q}"
+            "Reanime|https://reanime.cz/search?q=${Q}"
+            "SFlix|https://sflix2.me/search/${Q}"
+            "AniWatch|https://aniwatch.cx/search?q=${Q}"
+            "Miruro|https://miruro.to/search?q=${Q}"
+            "Anikoto|https://anikoto.cz/search?keyword=${Q}"
+            "HydraHD|https://hydrahd.app/index.php?menu=search&query=${Q}"
+            "SuperStream|https://www.showbox.media/search?q=${Q}"
+          )
+
+          # Embed families, keyed the way the app keys them. Dune: Part Two
+          # (tmdb 693134, imdb tt15239678) is only the probe's subject.
+          TMDB=693134
+          IMDB=tt15239678
+          embed=(
+            "vidrift|https://embed.vidrift.net/embed/movie/${TMDB}"
+            "vidsrc.to|https://vidsrc.to/embed/movie/${TMDB}"
+            "vidsrc.sh|https://vidsrc.sh/embed/movie?imdb=${IMDB}"
+            "2embed|https://www.2embed.cc/embed/${TMDB}"
+            "multiembed|https://multiembed.mov/?video_id=${TMDB}&tmdb=1"
+            "vidsrc.pk|https://embed.vidsrc.pk/movies/${IMDB}"
+            "vidsrc.cc|https://vidsrc.cc/v2/embed/movie/${TMDB}"
+            "vidsrc.xyz|https://vidsrc.xyz/embed/movie?imdb=${IMDB}"
+            "smashy|https://player.smashy.stream/movie/${TMDB}"
+          )
+
+          probe() {
+            local label="$1"; shift
+            local rows=("$@")
+            local ok=0 total=0
+            echo
+            echo "== $label"
+            echo "family|status|bytes|seconds|watch-links|stream-hints"
+            for row in "${rows[@]}"; do
+              local name="${row%%|*}" url="${row#*|}"
+              total=$((total+1))
+              local code bytes secs stats
+              stats=$(curl -s -o /tmp/body.html \
+                -w '%{http_code} %{size_download} %{time_total}' --max-time 25 \
+                -A "$UA" -H 'Accept: text/html,application/xhtml+xml' \
+                -H 'Accept-Language: en-US,en;q=0.9' "$url" 2>/dev/null)
+              # A connection that never opened prints nothing: 000 is the
+              # honest code for that, not an empty field.
+              [ -z "$stats" ] && stats="000 0 0"
+              read -r code bytes secs <<<"$stats"
+              local links hints
+              links=$(grep -o 'href="[^"]*watch[^"]*"' /tmp/body.html 2>/dev/null | wc -l)
+              hints=$(grep -oE 'm3u8|\.mp4' /tmp/body.html 2>/dev/null | wc -l)
+              [ "$code" = "200" ] && ok=$((ok+1))
+              echo "$name|$code|$bytes|$secs|$links|$hints"
+            done
+            echo "$label answered 200: $ok of $total"
+          }
+
+          probe "curated" "${search[@]}"
+          probe "embed" "${embed[@]}"
+
+          # One line for the decision, so nobody has to add up a table.
+          echo
+          echo "A 403 or a challenge page is the runner being refused, not the app failing."
