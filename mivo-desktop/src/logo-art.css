@@ -1,0 +1,47 @@
+/* The title slot: a work's own wordmark, or its title set in our type in
+   the same box. Both paths fill the same height and the same optical
+   area, so a page never jumps between a work with a mark and one
+   without, and neither reads as unfinished.
+
+   Nothing here is wired into a view yet: the details page is under
+   review, so this ships with the asset pipeline and its preview. */
+.wmark-box {
+  display: flex;
+  align-items: center;
+  min-height: 92px;   /* the design slot; assets are stored at 256 tall */
+  max-width: 384px;
+}
+.wmark {
+  display: block;
+  max-height: 92px;
+  max-width: 384px;
+  width: auto;
+  height: auto;
+}
+/* A wordmark that either sits under 70 mean luminance or carries under
+   3:1 contrast against #101012 disappears on this ground. The ingest
+   stores both numbers and flags the ones that need lifting; this is what
+   the page does with the flag: a hairline white halo that lifts the mark
+   off the ground without recolouring it. */
+.wmark[data-lift="1"] {
+  filter: drop-shadow(0 0 1px rgba(255, 255, 255, .65))
+          drop-shadow(0 0 2px rgba(255, 255, 255, .35));
+}
+/* The fallback is a title, not a placeholder: same box, same optical
+   size, our heading face, broken where a line would break. */
+.wmark-type {
+  font-family: var(--font-head);
+  font-weight: 800;
+  font-size: 34px;
+  line-height: 1.02;
+  letter-spacing: -.025em;
+  color: var(--text);
+  max-width: 384px;
+  text-wrap: balance;
+}
+.wmark-type b { font-weight: inherit; }
+.wmark-type[data-lines="2"] {
+  display: flex;
+  flex-direction: column;
+  font-size: 29px;
+}

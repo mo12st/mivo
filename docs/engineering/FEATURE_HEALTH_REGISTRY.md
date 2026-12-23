@@ -17,6 +17,28 @@ Desktop code: `mivo-desktop/src/` (vanilla JS: `main.js` UI/wiring,
 Tests: `mivo-desktop/tests/*.test.js` (Node `--test`, 152 files at
 v1.8.109; 1251 tests green at v1.8.128) + Rust `cargo test`, both gated by `prebuild` in CI.
 
+## Title wordmarks (English)
+
+- Files: `mivo-desktop/scripts/ingest-logos.py`,
+  `mivo-desktop/src/logo-art.js`, `mivo-desktop/src/logo-art.css`,
+  `mivo-desktop/assets/logos/` (index + PNGs),
+  `mivo-desktop/scripts/logo-preview.mjs`
+- Dependencies: metahub (`images.metahub.space`), keyed on the IMDb id,
+  no key; no runtime network call.
+- Expected: one trimmed PNG per work (height 256, width <= 768, alpha
+  kept) with width, height, aspect, mean opaque luminance, dominant
+  colour and contrast against the ground in the index; marks that would
+  vanish (dark by luminance or under 3:1 contrast) flagged for lifting; a
+  work with no wordmark renders its title in the same box.
+- Coverage: 139 of 140 works ingested 2026-12-23, 15.5 MB total; 30 of
+  139 need lifting; the only miss is tt46984178.
+- Tests: `mivo-desktop/tests/logo-art.test.js` (6).
+- Status: pipeline Verified (ingest, index, resolver, rendered preview
+  inspected). Painting on the details page UNKNOWN and deliberately not
+  wired: the title treatment is under design review.
+- Caveat: metahub has no published terms; the marks belong to the rights
+  holders. See `docs/engineering/CATALOGUE_DATA_CONTRACTS.md` section 6.
+
 ---
 
 ## Application startup / boot
@@ -31,6 +53,52 @@ v1.8.109; 1251 tests green at v1.8.128) + Rust `cargo test`, both gated by `preb
 - Verification: owner-PC launch + crash.log tail; CI build success
 - Status: PARTIAL — launches on owner PC through v1.8.109; no automated
   startup smoke test (UNKNOWN in CI)
+
+## Catalogue production companies
+- Files: `src/companies.js` (pure parser + rail rule), `src/main.js`
+  (`enrichCompanies`, cache, the three call sites), `src/catalog-normalize.js`
+  (`companies: []` on every item), `src/orchestrator.js` (`dedupeMedia`
+  unions companies), `src/i18n.js` (rail label, en + ar)
+- Dependencies: Wikidata Query Service (P272 by IMDb id, 40 ids per
+  request), English Wikipedia `action=parse` section 0 (infobox
+  `studio` for films, `company` for television), AniList studios for
+  anime, `mivo-companies-cache` (disposable cache, 262144B cap)
+- Expected: every catalogue item carries `companies: []` from
+  normalisation; the field fills in after the rail paints, never
+  blocking it; a company with three titles can form a rail; a title
+  with no company shows none rather than an invented one. Each company
+  carries `{name, id, slug, logo, initials}` in `companyRefs`: the id
+  is its Wikidata Q-id, the slug is derived from the name, the logo is
+  a Commons thumbnail from P154, and `initials` is what a tile shows
+  when there is no logo
+- Coverage: `tests/companies.test.js` (28 tests: infobox shapes,
+  template/ref/comment artefacts, the Q-id and sentence rejections,
+  Wikidata bindings, article links, entity ids, slug, initials, the
+  logo query and URL, the rail threshold and grouping, wiring, cache
+  classification)
+- Risks: Wikidata P272 has mistakes (a person listed as a studio is
+  filtered by P31=Q5, a distributor listed beside the producer is
+  not); Wikipedia infoboxes are hand-written, so a malformed field is
+  rejected rather than repaired; a title with neither source shows
+  nothing; resolving a company by its displayed name is ambiguous
+  ("Netflix" answers four entities), so ids come only from P272 or
+  from the article the infobox linked; logos are P154 only — the
+  Wikipedia lead image was measured and rejected (58 requests, 15
+  thumbnails, and among them people's portraits), so a company with
+  no P154 logo falls back to initials, not to a photo
+- Measured 2026-12-23 on 132 live titles across eight catalogue
+  pages: Wikidata answered 76.5% (films 84.6%, series 61.7%); the
+  infobox fallback answered the remaining 31, taking the sample to
+  132/132. 183 distinct companies, 48 on two or more titles, 17 on
+  three or more. Of those 17, 13 carry a P154 logo; of the 48 on two
+  or more, 34 do. A live re-run of the shipped parser over 60 of
+  those articles parsed 59; the miss is a 2026 anime with no company
+  field in its infobox yet
+- Verification: `npm test`; live parser run against the real articles
+  (not part of the suite). UI truth is the owner's frame — no rail is
+  drawn until the design pass lands
+- Status: PARTIAL — data verified against live sources; the rail is
+  not in the app yet
 
 ## Home page and recommendations
 - Files: `src/main.js`, `src/similar.js`, `src/catalog-snapshot.js`

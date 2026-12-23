@@ -90,6 +90,57 @@
     return `${base}:S${s}E${e}`;
   }
 
+  // ---------- one work under two names, in search ----------
+  // The same work arrives from two sources under different titles:
+  // Cinemeta lists the Chainsmoker Cat entry while AniList lists that
+  // same series as Yani Neko. A search that adds both makes a duplicate;
+  // a search that keeps only the catalogue row loses the name the person
+  // typed. So the names merge onto the row that already exists.
+  function workTitles(item) {
+    const out = [item?.title, item?.romajiTitle, item?.nativeTitle]
+      .concat(item?.alt_titles || [], item?.synonyms || []);
+    return [...new Set(out.map((t) => normTitle(t)).filter(Boolean))];
+  }
+
+  function sameSearchWork(a, b) {
+    if (!a || !b) return false;
+    if ((a.media_type || "") !== (b.media_type || "")) return false;
+    const ya = String(a.year || "").slice(0, 4);
+    const yb = String(b.year || "").slice(0, 4);
+    if (ya && yb && ya !== yb) return false;
+    const ta = new Set(workTitles(a));
+    return workTitles(b).some((t) => ta.has(t));
+  }
+
+  // Attach the names this row was missing, keeping the title it shows.
+  // The card he clicked is the label the work answers to in the
+  // catalogue; the details payload carries the provider's own meta name
+  // and used to overwrite it, so a work read one way in the list and
+  // another way on its own page (Cinemeta's search index says "Yani
+  // Neko Mini-Anime", its meta record says "Chainsmoker Cat Mini
+  // Anime"). The page reads the label that was clicked, and the meta
+  // name stays as an alternate so nothing is lost.
+  function preferCatalogueLabel(item, card) {
+    const want = String(card?.title || "").trim();
+    const have = String(item?.title || "").trim();
+    if (!item || !want || !have) return item;
+    if (want.toLowerCase() === have.toLowerCase()) return item;
+    item.alt_titles = [...new Set([...(Array.isArray(item.alt_titles) ? item.alt_titles : []),
+      have].map((n) => String(n || "").trim())
+      .filter((n) => n && n.toLowerCase() !== want.toLowerCase()))];
+    item.title = want;
+    return item;
+  }
+  function withAltTitles(item, names) {
+    if (!item) return item;
+    const have = new Set(workTitles(item));
+    const add = (names || []).map((n) => (typeof n === "string" ? n.trim() : ""))
+      .filter((n) => n && !have.has(normTitle(n)));
+    if (!add.length) return item;
+    item.alt_titles = [...new Set([...(item.alt_titles || []), ...add])];
+    return item;
+  }
+
   // ---------- unified catalog: dedupe + metadata merge ----------
   const richness = (i) => ["poster", "backdrop", "overview", "rating",
     "year", "runtime", "genres", "cast", "episodes"]
@@ -121,7 +172,7 @@
       merged.adult = !!(prev.adult || item.adult
         || isAdultContent(prev) || isAdultContent(item));
       merged.isAdult = !!(prev.isAdult || item.isAdult || merged.adult);
-      for (const k of ["genres", "tags", "keywords", "categories"]) {
+      for (const k of ["genres", "tags", "keywords", "categories", "companies"]) {
         const vals = [...(prev[k] || []), ...(item[k] || [])]
           .filter((x) => typeof x === "string" && x.trim());
         if (vals.length) merged[k] = [...new Set(vals)];
@@ -5577,6 +5628,22 @@
     return { total: eps.length, missingArt, genericNames, missingOverview,
       needed: eps.length > 0 && (missingArt > 0 || genericNames > 0) };
   }
+  // A source that describes more episodes than the work has is not
+  // describing this work. Cinemeta's entry for the Yani Neko series
+  // keeps the mini's 24 specials beside the series' own 12 episodes,
+  // and those specials carry the mini's titles; merged onto the series
+  // they named every episode after the mini. A list that runs past the
+  // work's own count is rejected whole rather than trimmed, because the
+  // rows that would survive are exactly the ones that collide.
+  function rowsForWork(rows, item = {}) {
+    const list = Array.isArray(rows) ? rows : [];
+    const total = +(item?.episodesTotal || 0)
+      || (Array.isArray(item?.episodes) ? item.episodes.length : 0);
+    if (!(total > 0) || !list.length) return list;
+    let max = 0;
+    for (const r of list) max = Math.max(max, +r?.episode || 0);
+    return max > total ? [] : list;
+  }
   function mergeEpisodeMetadata(episodes, rows, item = {}) {
     const eps = (Array.isArray(episodes) ? episodes : []).map((e) => ({ ...e }));
     const byKey = new Map();
@@ -5591,12 +5658,54 @@
     const counts = new Map();
     for (const e of eps)
       if (e.thumbnail_url) counts.set(e.thumbnail_url, (counts.get(e.thumbnail_url) || 0) + 1);
+    // Names the sources actually carry, per episode, so a stored name
+    // that every source contradicts can be corrected: a work stored
+    // while its titles were wrong kept them forever, because a name
+    // that is not generic was never replaced.
+    const normName = (n) => String(n || "").trim().toLowerCase().replace(/\s+/g, " ");
+    // Which sources offered a different name for this episode. Counted
+    // by source, not by wording: two sources agreeing with each other
+    // and disagreeing with what we hold is the evidence a stored name
+    // is stale; one source alone is not.
+    const offered = new Map();
+    for (const r of rows || []) {
+      const episode = +r?.episode || 0;
+      if (episode < 1 || !r?.name || genericEpisodeName(r.name, episode)) continue;
+      const key = (+r.season || 0) + ":" + episode;
+      const byName = offered.get(key) || new Map();
+      const name = normName(r.name);
+      const srcs = byName.get(name) || new Set();
+      srcs.add(r._src || "unknown");
+      byName.set(name, srcs);
+      offered.set(key, byName);
+    }
     let changed = 0;
+    // Audit trail for the log: a name we hold that the sources do not
+    // agree with. Disputed names that were corrected are counted; the
+    // ones left alone are kept with what was offered, so a wrong title
+    // is a line in the log before it is a surprise on his screen.
+    let renamed = 0;
+    const disputed = [];
     for (const e of eps) {
       const r = byKey.get((+e.season || 0) + ":" + (+e.episode || 0));
       if (!r) continue;
       const before = JSON.stringify(e);
       if (r.name && genericEpisodeName(e.name, e.episode)) e.name = r.name;
+      else if (r.name) {
+        // Two or more sources disagree with the name we hold: it is
+        // stale, and the row's own name replaces it. One source alone
+        // never rewrites a name, so a single odd list cannot do this.
+        const byName = offered.get((+e.season || 0) + ":" + (+e.episode || 0));
+        if (byName && !byName.has(normName(e.name))) {
+          const srcs = new Set();
+          for (const set of byName.values()) for (const src of set) srcs.add(src);
+          const offeredName = [...byName.keys()][0] || "";
+          if (srcs.size >= 2) { e.name = r.name; renamed++; }
+          else if (disputed.length < 5) disputed.push({ season: +e.season || 0,
+            episode: +e.episode || 0, held: e.name, offered: offeredName,
+            sources: srcs.size });
+        }
+      }
       const ownThumb = e.thumbnail_url && e.thumbnail_url !== item.poster_url
         && e.thumbnail_url !== item.backdrop_url
         && (counts.get(e.thumbnail_url) || 0) < 3;
@@ -5607,7 +5716,7 @@
       if (r.runtime && !e.runtime) e.runtime = r.runtime;
       if (JSON.stringify(e) !== before) changed++;
     }
-    return { episodes: eps, changed };
+    return { episodes: eps, changed, renamed, disputed };
   }
   // Union of two episode lists, keyed by season+episode. A details
   // fetch may hold more rows than the copy we kept, and the copy we
@@ -5744,9 +5853,33 @@
     let moved = 0;
     const looseAtStart = loose.length;
     const tally = new Map(); // `${rule}:${season}` -> count
+    // A loose list longer than every numbered season, sharing numbers
+    // with one, is not a straggler set: it is a second list filed under
+    // the same entry. Yani Neko's Cinemeta entry keeps the 24 mini
+    // episodes in season 0 and the 12 television episodes in season 1;
+    // chaining the minis in wrote a mini title on every episode card of
+    // the series. Those rows stay where the source put them (specials),
+    // and the work's own season keeps its own names.
+    const biggestSeason = Math.max(0, ...[...has.values()].map((set) => set.size));
+    const named = new Map(numbered.map((e) => [`${+e.season}:${+e.episode}`,
+      String(e?.name || "").trim().toLowerCase()]));
+    let overlap = 0;
+    let differing = 0;
+    for (const e of loose) {
+      for (const sv of seasons) {
+        if (!has.get(sv).has(+e.episode)) continue;
+        overlap++;
+        const mine = String(e?.name || "").trim().toLowerCase();
+        const theirs = named.get(`${sv}:${+e.episode}`) || "";
+        if (mine && theirs && mine !== theirs) differing++;
+        break;
+      }
+    }
+    const separateList = seasons.length > 0 && loose.length > biggestSeason
+      && differing >= 2 && differing * 2 > overlap;
     // 1) adjacency: an episode that sits next to a known number in
     // exactly one season belongs to that season.
-    for (let pass = 0; pass < 8 && loose.length; pass++) {
+    for (let pass = 0; pass < 8 && !separateList && loose.length; pass++) {
       const still = [];
       for (const e of loose) {
         const n = +e.episode;
@@ -5772,7 +5905,7 @@
     // placed: a flat season that adjacency half-fixed is still a merge
     // failure, and must not be left half-hidden.
     const smallMinority = looseAtStart * 3 < list.length;
-    if (loose.length && seasons.length && !smallMinority) {
+    if (!separateList && loose.length && seasons.length && !smallMinority) {
       const counts = new Map(seasons.map((sv) => [sv, has.get(sv).size]));
       const target = Number(opts.currentSeason) >= 1 && counts.has(+opts.currentSeason)
         ? +opts.currentSeason
@@ -7633,6 +7766,7 @@
   }
 
   return { canonicalMediaId, canonicalEpisodeId, dedupeMedia,
+    workTitles, sameSearchWork, withAltTitles, preferCatalogueLabel,
     BRAND_MEMORY_VERSION, BRAND_TOKENS, BRAND_HOSTS,
     brandSlug, brandTokensIn, brandHostToken, streamIdentity,
     brandMemoryRecord, brandSignal, recordBrandVerdict, pruneBrandMemory,
@@ -7706,6 +7840,7 @@
     heroScore, selectHeroes, mergePagedItems, filterSeasonCatalog, overviewPlan, qualityOptions,
     artUpgradeUrl, isStripBanner,
     genericEpisodeName, streamingEpisodeRow, episodeArtNeeds, mergeEpisodeMetadata,
+    rowsForWork,
     normalizeTrackLanguages, formatErrorDiagnostic, formatLogLine, safeLogUrl,
     classifyExtractFailure,
     createDedupedTaskPool, PLAYBACK_METRICS_VERSION,

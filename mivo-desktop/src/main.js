@@ -319,6 +319,211 @@ const _pageCache = ORCH?.createBoundedCache
   ? ORCH.createBoundedCache({ max: 80, ttlMs: 15 * 60 * 1000 }) : new Map();
 const _detailsCache = ORCH?.createBoundedCache
   ? ORCH.createBoundedCache({ max: 160, ttlMs: 30 * 60 * 1000 }) : new Map();
+
+// ---------- production companies ----------
+// The catalogue feed carries no company field (checked against live
+// Cinemeta meta: cast, director, writer, genres, country and nothing
+// else), so companies come from Wikidata P272 by IMDb id, one request
+// per 40 titles, with the English Wikipedia infobox as the fallback for
+// the titles Wikidata has none for. Measured 2026-12-23 on 132 live
+// titles across eight catalogue pages: Wikidata answered 76.5% (films
+// 84.6%, series 61.7%) and the infobox answered the rest.
+//
+// Each company then gets an identity and a logo: the Q-id from P272, or
+// the article the infobox linked resolved through Wikidata's sitelinks
+// (a label lookup is ambiguous - "Netflix" answers four entities), and
+// the logo from P154 on Commons. Measured on the same sample: 13 of the
+// 17 companies that would earn a tile have a P154 logo, 34 of the 48 on
+// two or more titles. A company with no logo carries its initials so a
+// tile is never a blank square.
+//
+// Nothing here waits on a render: an item gains its companies when the
+// answer lands, and the answer is cached.
+const COMPANIES = window.MivoCompanies || null;
+const COMPANIES_CACHE = "mivo-companies-cache";
+const COMPANIES_TTL = 30 * 86400000;
+const COMPANIES_MISS_TTL = 7 * 86400000;
+const COMPANIES_INFLIGHT = new Set();
+const companiesLang = () => (["ar", "eg"].includes(settings.lang) ? "ar" : "en");
+const companiesTitleKey = (id, lang) => "t|v2|" + lang + "|" + id;
+const companyRefKey = (name) => "c|v1|" + String(name || "").trim().toLowerCase();
+
+function companyRef(name, id, logo) {
+  return { name, id: id || null, slug: COMPANIES.companySlug(name),
+    logo: logo || null, initials: COMPANIES.companyInitials(name) };
+}
+
+function companiesCacheSave(cache) {
+  const keys = Object.keys(cache);
+  if (keys.length > 900) for (const k of keys.slice(0, keys.length - 900)) delete cache[k];
+  safeSet(COMPANIES_CACHE, cache);
+}
+
+async function companiesViaWikidata(ids, lang) {
+  const out = { companies: {}, companyIds: {}, articles: {} };
+  const batch = COMPANIES.WIKIDATA_BATCH;
+  for (let i = 0; i < ids.length; i += batch) {
+    const chunk = ids.slice(i, i + batch);
+    const query = COMPANIES.wikidataQuery(chunk, lang);
+    if (!query) continue;
+    try {
+      const data = await fetchJsonLogged(
+        "https://query.wikidata.org/sparql?format=json&query=" + encodeURIComponent(query),
+        "companies wikidata " + chunk.length, 12000);
+      const part = COMPANIES.parseWikidata(data);
+      Object.assign(out.companies, part.companies);
+      Object.assign(out.companyIds, part.companyIds);
+      Object.assign(out.articles, part.articles);
+    } catch (e) { phaseLog("companies wikidata failed " + chunk.length + " " + (e?.name || e)); }
+  }
+  return out;
+}
+
+async function companiesViaWikipedia(article) {
+  try {
+    const data = await fetchJsonLogged(COMPANIES.wikipediaUrl(article),
+      "companies wiki " + article, 8000);
+    return COMPANIES.companiesFromInfobox(COMPANIES.wikitextOf(data));
+  } catch { return null; }
+}
+
+// Article titles -> Q-ids, 50 at a time. The article a person linked is
+// exact; matching the displayed name is not.
+async function companyIdsForArticles(articles) {
+  const out = {};
+  const unique = [...new Set((articles || []).filter(Boolean))];
+  for (let i = 0; i < unique.length; i += COMPANIES.ENTITIES_BATCH) {
+    const chunk = unique.slice(i, i + COMPANIES.ENTITIES_BATCH);
+    const url = COMPANIES.wikipediaIdsUrl(chunk);
+    if (!url) continue;
+    try {
+      const data = await fetchJsonLogged(url, "company ids " + chunk.length, 9000);
+      Object.assign(out, COMPANIES.parseWikipediaIds(data));
+    } catch { phaseLog("company ids failed " + chunk.length); }
+  }
+  return out;
+}
+
+// Logos by Q-id, 60 at a time, from Wikidata P154 (a Commons file).
+async function companyLogos(qids) {
+  const out = {};
+  const unique = [...new Set((qids || []).filter(Boolean))];
+  for (let i = 0; i < unique.length; i += 60) {
+    const chunk = unique.slice(i, i + 60);
+    const query = COMPANIES.logoQuery(chunk);
+    if (!query) continue;
+    try {
+      const data = await fetchJsonLogged(
+        "https://query.wikidata.org/sparql?format=json&query=" + encodeURIComponent(query),
+        "company logos " + chunk.length, 12000);
+      Object.assign(out, COMPANIES.parseLogoBindings(data));
+    } catch { phaseLog("company logos failed " + chunk.length); }
+  }
+  return out;
+}
+
+// Attach companies, their ids and their logos to items in place.
+// Returns how many titles ended up with at least one company. Safe to
+// call for the same items twice: an id already in flight is skipped and
+// a cached answer is instant.
+async function enrichCompanies(items) {
+  if (!COMPANIES) return 0;
+  const list = (items || []).filter((i) => i && /^tt\d+$/.test(String(i.id || "")));
+  if (!list.length) return 0;
+  const lang = companiesLang();
+  const cache = { ...store(COMPANIES_CACHE, {}) };
+  const fresh = (e) => e && Date.now() - (e.at || 0)
+    < ((e.entries && e.entries.length) ? COMPANIES_TTL : COMPANIES_MISS_TTL);
+
+  // 1. titles -> company names (Wikidata, then Wikipedia for the misses)
+  const need = list.filter((i) => !fresh(cache[companiesTitleKey(i.id, lang)])
+    && !COMPANIES_INFLIGHT.has(companiesTitleKey(i.id, lang)));
+  if (need.length) {
+    for (const item of need) COMPANIES_INFLIGHT.add(companiesTitleKey(item.id, lang));
+    try {
+      const wd = await companiesViaWikidata(need.map((i) => i.id), lang);
+      const toWiki = [];
+      for (const item of need) {
+        const names = wd.companies[item.id] || [];
+        const ids = wd.companyIds[item.id] || [];
+        if (names.length) {
+          cache[companiesTitleKey(item.id, lang)] = { at: Date.now(),
+            entries: names.map((name, k) => ({ name, id: ids[k] || null, article: null })) };
+        } else if (wd.articles[item.id]) {
+          toWiki.push(item);
+        } else {
+          cache[companiesTitleKey(item.id, lang)] = { at: Date.now(), entries: [] };
+        }
+      }
+      // Three at a time: a rail of misses must not open two dozen
+      // requests on the owner's line at once.
+      let cursor = 0;
+      const worker = async () => {
+        while (cursor < toWiki.length) {
+          const item = toWiki[cursor++];
+          const hit = await companiesViaWikipedia(wd.articles[item.id]);
+          const entries = hit ? hit.names.map((name) => ({ name, id: null,
+            article: (hit.articles && hit.articles[name]) || null })) : [];
+          cache[companiesTitleKey(item.id, lang)] = { at: Date.now(), entries };
+        }
+      };
+      await Promise.all([worker(), worker(), worker()]);
+    } finally {
+      for (const item of need) COMPANIES_INFLIGHT.delete(companiesTitleKey(item.id, lang));
+    }
+  }
+
+  // 2. companies -> Q-id and logo, resolved once per company and shared
+  // across every title that names it.
+  const entries = [];
+  for (const item of list) {
+    const hit = cache[companiesTitleKey(item.id, lang)];
+    for (const e of (hit && hit.entries) || []) entries.push(e);
+  }
+  const stale = (name) => {
+    const c = cache[companyRefKey(name)];
+    return !c || Date.now() - (c.at || 0) >= COMPANIES_TTL;
+  };
+  const todo = entries.filter((e) => stale(e.name));
+  if (todo.length) {
+    const byName = new Map();
+    for (const e of todo) if (!byName.has(e.name)) byName.set(e.name, e);
+    const articles = [...byName.values()].filter((e) => !e.id && e.article).map((e) => e.article);
+    const resolved = articles.length ? await companyIdsForArticles(articles) : {};
+    const qids = [];
+    for (const e of byName.values()) {
+      const id = e.id || resolved[e.article] || null;
+      if (id) qids.push(id);
+    }
+    const logos = qids.length ? await companyLogos(qids) : {};
+    for (const e of byName.values()) {
+      const id = e.id || resolved[e.article] || null;
+      const file = id ? logos[id] : null;
+      cache[companyRefKey(e.name)] = { at: Date.now(), id,
+        logo: file ? COMPANIES.logoUrl(file) : null };
+    }
+  }
+
+  // 3. put the names, ids and logos on the items
+  let changed = 0;
+  for (const item of list) {
+    const hit = cache[companiesTitleKey(item.id, lang)];
+    const refs = ((hit && hit.entries) || []).map((e) => {
+      const c = cache[companyRefKey(e.name)] || {};
+      return companyRef(e.name, c.id, c.logo);
+    });
+    item.companies = refs.map((r) => r.name);
+    item.companyRefs = refs;
+    if (refs.length) changed++;
+  }
+  companiesCacheSave(cache);
+  // The rail's design belongs elsewhere; this only announces that the
+  // items now carry their companies.
+  try {
+    document.dispatchEvent(new CustomEvent("mivo:companies", { detail: { items: list } }));
+  } catch { /* no document (tests, node) */ }
+  return changed;
+}
 async function catalogPage(args, noFallback, signal = null) {
   const url = catalogUrl(args);
   // Cache stays raw so toggling the content filter applies instantly
@@ -332,6 +537,7 @@ async function catalogPage(args, noFallback, signal = null) {
     const data = await fetchJsonLogged(url, `page ${args.mediaType}/${args.genre || args.search || "top"}/${args.skip || 0}`, 6000, signal);
     const items = (data.metas || []).map(cinemetaItem).filter((i) => i?.poster_url);
     _pageCache.set(url, items);
+    enrichCompanies(items);
     return args.raw ? items : filterContent(items);
   } catch (e) {
     if (!invoke || noFallback || signal?.aborted) throw e;
@@ -365,6 +571,7 @@ async function catalogDetails({ id, mediaType }) {
       }
       if (ORCH?.episodeShapeLine) phaseLog(ORCH.episodeShapeLine(item));
       _detailsCache.set(key, item);
+      enrichCompanies([item]);
       try { recordSeasonIndex(item); } catch { /* index is best-effort */ }
       return item;
     } catch (e) { if (!invoke) throw e; phaseLog("fetch details rust-fallback"); }
@@ -379,6 +586,7 @@ async function catalogDetails({ id, mediaType }) {
     if (bulk) phaseLog(bulk);
   }
   if (ORCH?.episodeShapeLine && item) phaseLog(ORCH.episodeShapeLine(item));
+  if (item) enrichCompanies([item]);
   return item;
 }
 async function catalogHome(onRail) {
@@ -419,6 +627,8 @@ async function catalogHome(onRail) {
   const hero = rails.flatMap((r) => filterContent(r.items))
     .find((i) => i.backdrop_url && i.overview) || null;
   phaseLog(`fetch home done rails=${rails.length}`);
+  // Companies arrive after the rails paint, never before them.
+  enrichCompanies(rails.flatMap((r) => r.items));
   return { hero, rails, failedRails };
 }
 
@@ -467,6 +677,9 @@ function anilistItem(m) {
     nativeTitle: m.title?.native || null, romajiTitle: m.title?.romaji || null,
     tags: (m.tags || []).filter((x) => x?.name).sort((a, b) => (b.rank || 0) - (a.rank || 0)).slice(0, 12).map((x) => x.name),
     studio: m.studios?.nodes?.[0]?.name || null,
+    // AniList's studio IS the production company for anime, so an
+    // anime title needs no Wikidata round trip to have one.
+    companies: (m.studios?.nodes || []).map((x) => x?.name).filter(Boolean).slice(0, 3),
     source: m.source ? m.source.replace(/_/g, " ") : null,
     startDate: m.startDate?.year ? [m.startDate.year, m.startDate.month, m.startDate.day].filter(Boolean).join("-") : null,
     trending: m.trending || null, favourites: m.favourites || null,
@@ -521,12 +734,17 @@ const normAr = (s) => String(s || "").toLowerCase()
   .replace(/[إأآ]/g, "ا").replace(/ة/g, "ه").replace(/ى/g, "ي")
   .replace(/ؤ/g, "و").replace(/ئ/g, "ي").trim();
 const titleMatches = (i, q) => {
+  // A work answers to every name it is known by: the one the catalogue
+  // shows and the alternates merged in from the other source.
+  const alts = Array.isArray(i.alt_titles) ? i.alt_titles : [];
   if (ORCH?.arabicTitleMatches)
     return ORCH.arabicTitleMatches(q, i.title)
-      || (i.ar_title && ORCH.arabicTitleMatches(q, i.ar_title));
+      || (i.ar_title && ORCH.arabicTitleMatches(q, i.ar_title))
+      || alts.some((n) => ORCH.arabicTitleMatches(q, n));
   const nq = normAr(q);
   return normAr(i.title).includes(nq)
-    || (i.ar_title && normAr(i.ar_title).includes(nq));
+    || (i.ar_title && normAr(i.ar_title).includes(nq))
+    || alts.some((n) => normAr(n).includes(nq));
 };
 // Item 9: search variants used to run strictly serially — variant
 // after variant, movie then series inside each, every fetch with
@@ -641,10 +859,29 @@ async function catalogSearch({ query }) {
     for (const { score, item } of entries)
       if (!best.has(item.id) || score > best.get(item.id).score)
         best.set(item.id, { score, item });
-  const strong = [...best.values()].some((x) => x.score >= qtokens.length * 10 + 15);
+  // An exact title is what proves the catalogue has this work. A
+  // prefixed one ("Yani Neko Mini-Anime" for the query "Yani Neko") is a
+  // match, not the work, and it must not stop the AniList lookup that
+  // carries the series itself.
+  const strong = [...best.values()].some((x) => x.score >= qtokens.length * 10 + 15 + 12);
   if (!strong) {
     for (const item of await anilistSearchJS(q)) {
       if (best.has(item.id)) continue;
+      // The same work under another name (Cinemeta's "Chainsmoker Cat"
+      // is AniList's "Yani Neko") is one work: the names merge onto the
+      // row that is already there, so the query's own name finds it
+      // without a second entry appearing beside it.
+      const twin = [...best.values()].find((x) => ORCH?.sameSearchWork
+        && ORCH.sameSearchWork(x.item, item));
+      if (twin) {
+        twin.item = ORCH.withAltTitles(twin.item,
+          [item.title, item.romajiTitle, item.nativeTitle]);
+        // The row now answers to the name that was typed, so it ranks as
+        // that match: above a prefixed title, below an exact one. Left
+        // at its own title's score it would sink under unrelated rows.
+        twin.score = Math.max(twin.score, qtokens.length * 10 + 15 + 10);
+        continue;
+      }
       // Romaji query matches AniList titles literally; rank just
       // below an equal catalog hit, above partial catalog matches.
       best.set(item.id, { score: qtokens.length * 10 + 14, item });
@@ -5340,7 +5577,9 @@ async function loadEpisodeArt(item = currentItem) {
   if (!ORCH.episodeArtNeeds(item.episodes, item).needed) return;
   // v3 (v1.8.38): v2 rows can carry Part 1 titles/stills on
   // Part 2 episodes; never replay them.
-  const key = "v3|" + normHistId(item.id) + "|" + item.episodes.length + "|"
+  // v4: v3 rows were written before the season-inference fix and can
+  // carry another work's titles (the mini's on the Yani Neko series).
+  const key = "v4|" + normHistId(item.id) + "|" + item.episodes.length + "|"
     + [...new Set(item.episodes.map((e) => e.season))].join(",");
   if (episodeArtTried.has(key)) return;
   episodeArtTried.add(key);
@@ -5355,8 +5594,15 @@ async function loadEpisodeArt(item = currentItem) {
     // Merge priority: Cinemeta < TVMaze < Jikan < AniList, so an
     // AniList streaming thumbnail/title wins while the others
     // fill aired/score/summary/still gaps it does not carry.
-    rows = [settled[3], settled[2], settled[1], settled[0]]
-      .flatMap((r) => r.status === "fulfilled" ? r.value : []);
+    // Each source is filtered on its own: a list describing more
+    // episodes than this work has is not this work's list, and it must
+    // not reach the merge or the cache.
+    rows = [["cinemeta", settled[3]], ["tvmaze", settled[2]],
+      ["jikan", settled[1]], ["anilist", settled[0]]]
+      .flatMap(([src, r]) => r.status === "fulfilled"
+        ? (ORCH?.rowsForWork ? ORCH.rowsForWork(r.value, item) : r.value)
+          .map((row) => ({ ...row, _src: src }))
+        : []);
     if (rows.length) {
       const next = { ...cache, [key]: { at: Date.now(), rows } };
       const keys = Object.keys(next);
@@ -5367,6 +5613,16 @@ async function loadEpisodeArt(item = currentItem) {
   }
   if (!rows?.length) { episodeArtTried.delete(key); return; }
   const merged = ORCH.mergeEpisodeMetadata(item.episodes, rows, item);
+  // A stored title no source agrees with is a line in the log, not a
+  // notice on the screen: the next wrong name is visible here before
+  // it is visible on his page.
+  if (merged.renamed || merged.disputed?.length) {
+    const ex = merged.disputed?.[0];
+    phaseLog(`ep-name-audit ${item.id} disputed=${merged.disputed?.length || 0}`
+      + ` corrected=${merged.renamed || 0}`
+      + (ex ? ` first=S${ex.season}E${ex.episode} held=${JSON.stringify(ex.held)}`
+        + ` offered=${JSON.stringify(ex.offered)} sources=${ex.sources}` : ""));
+  }
   if (!merged.changed) {
     syncEpisodeCountHeader(item, view === "watch" ? (watchCtx?.season ?? selSeason) : selSeason);
     return;
@@ -5442,7 +5698,7 @@ function closeTrailerModal() {
 // once it is listening; anything else (no event in seven seconds, or
 // an error code) means it will not play here, so say that and offer
 // the one path that does work: the browser.
-function watchTrailerHandshake(box, frame, item, gen) {
+function watchTrailerHandshake(box, frame, item, gen, youtubeId = null) {
   let done = false;
   const settle = (ok, why) => {
     if (done || gen !== trailerModalGen) return;
@@ -5456,10 +5712,10 @@ function watchTrailerHandshake(box, frame, item, gen) {
     panel.innerHTML = `<p>${esc(t("trailerBlocked"))}</p>
       <div style="display:flex;gap:10px;flex-wrap:wrap">
       <button class="btn p" data-a="trailer-external"
-        data-url="https://www.youtube.com/watch?v=${esc(item.trailer_youtube_id)}">${esc(t("openOnYouTube"))}</button>
+        data-url="https://www.youtube.com/watch?v=${esc(youtubeId || item.trailer_youtube_id)}">${esc(t("openOnYouTube"))}</button>
       <button class="btn s" data-a="trailer-play">${t("retry")}</button></div>`;
     if (document.body.contains(box)) box.appendChild(panel);
-    phaseLog(`trailer-embed blocked why=${why} id=${item.trailer_youtube_id}`);
+    phaseLog(`trailer-embed blocked why=${why} id=${youtubeId || item.trailer_youtube_id}`);
   };
   const onMsg = (e) => {
     let d = e.data;
@@ -5494,7 +5750,8 @@ async function playTrailerInModal() {
   box.querySelector(".trplay")?.remove();
   box.querySelector(".trerror")?.remove();
   box.querySelector("iframe, video")?.remove();
-  if (!media?.url && item.trailer_youtube_id) {
+  const ytId = media?.youtubeId || (!media?.url ? item.trailer_youtube_id : null);
+  if (ytId) {
     // v1.8.150: the embed can answer with YouTube's own "Sign In to
     // confirm you're not a bot" page, which looks like a player and
     // tells the app nothing. The JS-API handshake (enablejsapi=1 plus
@@ -5503,7 +5760,7 @@ async function playTrailerInModal() {
     // means the trailer is not playing and the window says so
     // instead of leaving him staring at a Google sign-in.
     const embed = ORCH?.youtubeTrailerEmbedUrl
-      ? ORCH.youtubeTrailerEmbedUrl(item.trailer_youtube_id,
+      ? ORCH.youtubeTrailerEmbedUrl(ytId,
         { api: true, origin: location.origin }) : null;
     if (embed) {
       const frame = document.createElement("iframe");
@@ -5514,7 +5771,7 @@ async function playTrailerInModal() {
       frame.allowFullscreen = true;
       frame.referrerPolicy = "strict-origin-when-cross-origin";
       box.appendChild(frame);
-      watchTrailerHandshake(box, frame, item, gen);
+      watchTrailerHandshake(box, frame, item, gen, ytId);
       return;
     }
   }
@@ -5900,6 +6157,101 @@ async function malLookup(item) {
   return data;
 }
 
+// ---------- openings and endings from vetted YouTube channels ----------
+// The rule the owner set: a trustworthy source, not any upload. The
+// channel list and the acceptance rule live in op-ed-channels.js as
+// data; this only searches, asks YouTube who published each result
+// (oEmbed), and applies that rule. Measured 2026-12-23 on 16 popular
+// anime: an opening on a vetted channel for 10 (62%) with one query
+// phrase, and endings only once the search asks two or three ways
+// ("ending", "ending 1", "ED"), which is why every kind runs its
+// phrasings in turn rather than one shallow query. A title with nothing
+// on the list gets nothing: no fallback, no similarity ranking.
+const THEMES = window.MivoThemes || null;
+const THEME_PHRASINGS = {
+  OP: ["{t} opening", "{t} opening 1", "{t} OP", "{t} オープニング"],
+  ED: ["{t} ending", "{t} ending 1", "{t} ED", "{t} エンディング"],
+};
+
+async function youtubeSearchIds(query, limit = 8) {
+  if (!invoke) return [];
+  // The webview cannot read youtube.com cross-origin; page_text fetches
+  // it through Rust, the same path the season-trailer finder uses.
+  const html = await invoke("page_text", {
+    url: "https://www.youtube.com/results?search_query=" + encodeURIComponent(query) });
+  const ids = [];
+  for (const chunk of String(html || "").split('"videoId":"').slice(1)) {
+    const id = chunk.split('"')[0];
+    if (/^[A-Za-z0-9_-]{11}$/.test(id) && !ids.includes(id)) ids.push(id);
+    if (ids.length >= limit) break;
+  }
+  return ids;
+}
+
+async function youtubeOembed(id) {
+  if (!invoke) return null;
+  try {
+    const raw = await invoke("page_text", { url:
+      "https://www.youtube.com/oembed?format=json&url="
+      + encodeURIComponent("https://www.youtube.com/watch?v=" + id) });
+    return JSON.parse(raw);
+  } catch { return null; }
+}
+
+// The work's own channel, as the metadata source declares it: AniList
+// lists a work's YouTube link when it has one (Yani Neko ->
+// youtube.com/@yanineko_anime). That is a checkable binding, so the
+// work's own uploads count as trusted without being on the publisher
+// list - and a channel that merely looks official still does not.
+async function workYouTubeChannel(item) {
+  if (!ORCH) return null;
+  const m = String(item.id || "").match(/^anilist:(\d+)$/);
+  const arg = m ? `id:${m[1]}` : (item.mal_id ? `idMal:${+item.mal_id}` : null);
+  if (!arg) return null;
+  const d = await anilistRaw(`query{Media(${arg},type:ANIME){externalLinks{site url}}}`, {}, "work channel");
+  const link = ((d?.Media?.externalLinks) || [])
+    .find((l) => /youtube\.com|youtu\.be/i.test(String(l?.url || "")));
+  return link ? link.url : null;
+}
+
+async function themesViaYouTube(item) {
+  if (!THEMES || !invoke) return [];
+  // A season page passes the season's own names only: a later season
+  // with no opening of its own shows nothing rather than borrowing the
+  // series' (the owner's call, 2026-12-23).
+  const names = [item.title, item.romajiTitle, item.nativeTitle].filter(Boolean);
+  const workChannel = await workYouTubeChannel(item).catch(() => null);
+  if (workChannel) phaseLog(`themes work channel ${workChannel}`);
+  const out = [];
+  for (const type of ["OP", "ED"]) {
+    let found = null;
+    for (const phrasing of THEME_PHRASINGS[type]) {
+      const query = phrasing.replace("{t}", item.title);
+      let ids = [];
+      try { ids = await youtubeSearchIds(query); } catch { ids = []; }
+      for (const id of ids) {
+        const meta = await youtubeOembed(id);
+        if (!meta) continue;
+        const verdict = THEMES.looksLikeTheme({ videoTitle: meta.title,
+          channelRef: meta.author_url, workNames: names,
+          workChannelRef: workChannel });
+        if (verdict.ok) { found = { id, meta, channel: verdict.channel.name }; break; }
+        // Every rejection is named, so "why is this opening not here"
+        // is a log line rather than an investigation.
+        phaseLog(`theme rejected ${type} ${id} ${verdict.reason} ${String(meta.title || "").slice(0, 60)}`);
+      }
+      if (found) break;
+    }
+    if (!found) continue;
+    out.push({ type, sequence: out.filter((t) => t.type === type).length + 1,
+      song: found.meta.title || null, artists: found.channel,
+      channel: found.channel, videoId: found.id, url: null,
+      version: null, episodes: null, resolution: null, source: "youtube" });
+  }
+  if (out.length) phaseLog(`themes youtube op=${out.filter((t) => t.type === "OP").length} ed=${out.filter((t) => t.type === "ED").length}`);
+  return out;
+}
+
 // ---------- official anime openings & endings (v1.4.8) ----------
 // AnimeThemes holds the anime's actual OP/ED sequences (creditless
 // where available). Looked up by the exact MAL entry (season-aware
@@ -5955,7 +6307,11 @@ async function loadAnimeThemes() {
         { season: seasonPage.season, episode: 1 });
     } catch { /* series entry fallback below */ }
   }
-  const themes = await animeThemesFor(item, malId).catch(() => []);
+  let themes = await animeThemesFor(item, malId).catch(() => []);
+  // AnimeThemes holds the creditless sequence as a video file, which is
+  // the better card when it answers; it was returning 503 on 2026-12-23,
+  // so the vetted-channel path is what actually fills this section.
+  if (!themes.length) themes = await themesViaYouTube(item).catch(() => []);
   if (currentItem?.id !== item.id || view !== viewAt) return;
   const sec = document.getElementById("sec-tr");
   if (!sec) return;
@@ -6150,7 +6506,12 @@ const castCardsHtml = (list, item) => { CAST_LISTS.set(normHistId(item.id), list
   return `<div class="cm" data-a="char-open" data-idx="${idx}" data-name="${esc(actor || character)}" data-character="${esc(character)}" data-id="${esc(item.id)}" tabindex="0" role="button" title="${esc(sub ? main + " — " + sub : main)}"><div class="cav" ${!c.photo && actor ? `data-cast-name="${esc(actor)}"` : ""} style="background:linear-gradient(135deg,#28282D,#202024)">${c.photo ? `<img src="${esc(c.photo)}" alt="" loading="lazy">` : ""}${esc(initials)}</div><b>${esc(main)}</b>${subHtml}${c.role ? `<span class="cm-role">${esc(c.role)}</span>` : ""}<button class="char-heart ${inFavChars(actor || character, item.id) ? "on" : ""}" data-a="char-fav" data-name="${esc(actor || character)}" data-character="${esc(character)}" data-id="${esc(item.id)}" aria-label="${t("favCharacters")}" aria-pressed="${inFavChars(actor || character, item.id)}">${ic("heart")}</button></div>`;
 }).join(""); };
 async function charactersViaAniList(item) {
-  const fields = "characters(sort:ROLE,perPage:25){edges{role node{id name{full native} image{large} description(asHtml:false) age gender dateOfBirth{year month day} bloodType favourites} voiceActors(language:JAPANESE){name{full} image{large}}}}";
+  // Both voice tracks in one request: AniList carries the Japanese
+  // (sub) and English (dub) actor for the same character, and asking
+  // for only one of them is why an anime cast card could name the sub
+  // actor and not the dub one. Measured on Attack on Titan: 25
+  // characters, 25 with a sub actor, 24 with a dub actor.
+  const fields = "characters(sort:ROLE,perPage:25){edges{role node{id name{full native} image{large} description(asHtml:false) age gender dateOfBirth{year month day} bloodType favourites} sub: voiceActors(language:JAPANESE){name{full} image{large}} dub: voiceActors(language:ENGLISH){name{full} image{large}}}}";
   let arg = null;
   const m = String(item.id).match(/^anilist:(\d+)$/);
   if (m) arg = `id:${m[1]}`;
@@ -6176,8 +6537,10 @@ async function charactersViaAniList(item) {
   const malId = d?.data?.Media?.idMal || item.mal_id || null;
   return (d?.data?.Media?.characters?.edges || []).map((e) => ({ _malId: malId, _anilistCharId: e.node?.id || null,
     character: e.node?.name?.full || null,
-    actor: e.voiceActors?.[0]?.name?.full || null,
-    photo: e.node?.image?.large || e.voiceActors?.[0]?.image?.large || null,
+    actor: e.sub?.[0]?.name?.full || null,
+    photo: e.node?.image?.large || e.sub?.[0]?.image?.large || null,
+    dubActor: e.dub?.[0]?.name?.full || null,
+    dubPhoto: e.dub?.[0]?.image?.large || null,
     role: e.role ? e.role.charAt(0) + e.role.slice(1).toLowerCase() : null,
     bio: cleanBio(e.node?.description), bioSource: "anilist",
     age: ORCH?.sanitizeCharacterAge
@@ -7168,6 +7531,10 @@ async function vDetails(id, mediaType, gen = null) {
           ? ORCH.mergeEpisodeLists(prev.episodes, item.episodes || [])
           : (item.episodes?.length ? item.episodes : prev.episodes);
       if (!item.overview && prev?.overview) item.overview = prev.overview;
+      // The page reads the name the card read. The provider's meta name
+      // becomes an alternate instead of replacing it, so a work is not
+      // titled one way in the list and another way on its own page.
+      if (ORCH?.preferCatalogueLabel) item = ORCH.preferCatalogueLabel(item, prev);
     } catch { /* cached */ }
   }
   if (stale()) return ""; // a newer navigation owns the page
@@ -19910,7 +20277,7 @@ document.addEventListener("click", async (e) => {
       const th = detailsThemes.itemId === currentItem?.id
         ? detailsThemes.themes[+el.dataset.i] : null;
       if (!th || !currentItem) return;
-      openTrailerModal(currentItem, { url: th.url,
+      openTrailerModal(currentItem, { url: th.url, youtubeId: th.videoId || null,
         label: themeLabel(th),
         title: `${themeLabel(th)}${th.version ? " v" + th.version : ""} · ${currentItem.title}`,
         subtitle: [th.song, th.artists,
