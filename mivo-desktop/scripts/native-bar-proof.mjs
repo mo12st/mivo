@@ -194,6 +194,15 @@ async function main() {
     problems.push("the up-next card drew with no copy: the app message never reached the bar");
   }
   if (!existsSync(shot)) problems.push(`no screenshot at ${shot}`);
+  if (process.env.MIVO_BAR_PROOF_ERROR) {
+    const frames = ["-error.png"];
+    if (process.env.MIVO_BAR_PROOF_ARABIC) frames.push("-error-ar.png");
+    for (const suffix of frames) {
+      const p = shot.replace(/\.png$/, suffix);
+      if (!existsSync(p)) problems.push(`no error card frame at ${p}`);
+      else if (statSync(p).size <= 1000) problems.push(`the error card frame is empty (${p})`);
+    }
+  }
   if (process.env.MIVO_BAR_PROOF_ARABIC) {
     for (const suffix of ["-arabic.png", "-buffering-ar.png"]) {
       const p = shot.replace(/\.png$/, suffix);

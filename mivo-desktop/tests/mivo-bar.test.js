@@ -505,3 +505,22 @@ test("the proof holds the last frame so its last shot has a picture", () => {
   // how the final shot came back as an empty video output.
   assert.match(bar, /mp\.set_property\("keep-open", "yes"\)/);
 });
+
+test("the error card carries the sheet's numbers", () => {
+  assert.match(bar, /local ERR = \{/);
+  assert.match(bar, /w = 400, h = 236, top = 269, radius = 18, pad = 24/);
+  assert.match(bar, /local VEIL = 0x75/);
+  assert.match(bar, /local ERR_BG = "&H1A101012"/);
+  // The bar stays live under the veil, so the card draws above it.
+  assert.match(bar, /if state\.error then\n        for _, line in ipairs\(draw_error_veil\(metrics\(\)\)\) do/);
+  assert.match(bar, /if state\.error then\n        for _, line in ipairs\(draw_error_card\(metrics\(\)\)\) do/);
+});
+
+test("the error card's buttons are the only things it can press", () => {
+  // A card over a live bar must not let a click fall through to the track.
+  assert.match(bar, /if state\.error and state\.error_hits then\n        for _, h in ipairs\(state\.error_hits\) do/);
+  assert.match(bar, /id == "error_retry" then\n            mp\.commandv\("script-message", "mivo-retry"\)/);
+  assert.match(bar, /id == "error_ghost" then\n            mp\.commandv\("script-message", "mivo-back"\)/);
+  // The app owns why it stopped and the two actions.
+  assert.match(bar, /mp\.register_script_message\("error"/);
+});

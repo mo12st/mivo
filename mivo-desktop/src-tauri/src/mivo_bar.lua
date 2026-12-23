@@ -284,6 +284,8 @@ local state = {
     buffering = false,
     episodes = {},
     hover_ep = nil,
+    error = nil,
+    error_hits = nil,
     buffer_phase = 0,
     sleep_at = nil,
     sleep_eof = false,
@@ -2258,6 +2260,150 @@ local function draw_bar()
     return table.concat(out, "\n")
 end
 
+-- ---------------------------------------------------------------- error
+-- States spec section 5. Card 400 x 236 centred horizontally with its top at
+-- 269 on the sheet's frame, a 46% veil over the picture, and the bar left
+-- live underneath so the viewer can still scrub or leave.
+local ERR = {
+    w = 400, h = 236, top = 269, radius = 18, pad = 24,
+    plate = 44, plate_radius = 12, plate_gap = 16,
+    title = 17, title_gap = 8, body = 13, body_gap = 20, body_line = 1.5,
+    btn_h = 36, btn_radius = 10, btn_gap = 10, btn_pad = 17, btn_label = 12.5,
+}
+local ERR_BG = "&H1A101012"        -- rgba(16,16,18,.9)
+local ERR_BD = "&HE6FFFFFF"        -- rgba(255,255,255,.1)
+local ERR_PLATE = "&HE05244F0"     -- rgba(240,68,82,.12)
+local ERR_BODY = "&H66EEEEF2"      -- rgba(242,238,238,.6)
+local ERR_GHOST = "&HEEFFFFFF"     -- rgba(255,255,255,.07)
+local ERR_GHOST_BD = "&HDCFFFFFF"  -- rgba(255,255,255,.14)
+local VEIL = 0x75                  -- 46% black
+
+local function wrap_lines(text, size, max_w, max_lines)
+    local lines = {}
+    local line = ""
+    for word in tostring(text or ""):gmatch("%S+") do
+        local try = (line == "") and word or (line .. " " .. word)
+        if text_width(try, size) <= max_w or line == "" then
+            line = try
+        else
+            lines[#lines + 1] = line
+            line = word
+            if #lines == max_lines then
+                break
+            end
+        end
+    end
+    if line ~= "" and #lines < max_lines then
+        lines[#lines + 1] = line
+    end
+    return lines
+end
+
+local function error_box(M)
+    local s = M.s
+    local w = ERR.w * s
+    local x = M.left + math.floor((M.fw - w) / 2)
+    local y = state.oy + math.floor(ERR.top * s)
+    return { x = x, y = y, w = w, h = ERR.h * s, s = s }
+end
+
+local function draw_error_veil(M)
+    return { fill("&H00000000", VEIL, rect_path(M.left, state.oy, M.fw, M.fh)) }
+end
+
+local function draw_error_card(M)
+    local e = state.error
+    local B = error_box(M)
+    local s = B.s
+    local out = {}
+    local hits = {}
+
+    local sh = { { 3, 0xE8 }, { 6, 0xEF }, { 9, 0xF4 }, { 12, 0xF8 } }
+    for _, l in ipairs(sh) do
+        local grow = l[1] * s
+        out[#out + 1] = fill(BLACK, l[2],
+            rr_path(B.x - grow, B.y + grow, B.w + grow * 2, B.h + grow * 2, ERR.radius * s + grow))
+    end
+    out[#out + 1] = fill(ERR_BG, OPAQUE, rr_path(B.x, B.y, B.w, B.h, ERR.radius * s))
+    out[#out + 1] = stroke(ERR_BD, OPAQUE, math.max(1, round(s)), rr_path(B.x, B.y, B.w, B.h, ERR.radius * s))
+
+    local rtl = state.rtl
+    local pad = ERR.pad * s
+    local plate_x = rtl and (B.x + B.w - pad - ERR.plate * s) or (B.x + pad)
+    local plate_y = B.y + pad
+    out[#out + 1] = fill(ERR_PLATE, OPAQUE, rr_path(plate_x, plate_y, ERR.plate * s, ERR.plate * s, ERR.plate_radius * s))
+    -- The alert triangle: an outlined equilateral with its stem and dot, drawn
+    -- as shapes so no font has to carry it.
+    local tcx = plate_x + ERR.plate * s / 2
+    local tcy = plate_y + ERR.plate * s / 2
+    local tr = 11 * s
+    local tri = {
+        { tcx, tcy - tr },
+        { tcx + tr * 0.92, tcy + tr * 0.72 },
+        { tcx - tr * 0.92, tcy + tr * 0.72 },
+    }
+    out[#out + 1] = fill(RED, OPAQUE, poly_path(tri))
+    out[#out + 1] = fill(ERR_BG, OPAQUE, poly_path({
+        { tcx, tcy - tr * 0.52 },
+        { tcx + tr * 0.46, tcy + tr * 0.38 },
+        { tcx - tr * 0.46, tcy + tr * 0.38 },
+    }))
+    out[#out + 1] = fill(RED, OPAQUE, rect_path(tcx - 1 * s, tcy - tr * 0.22, math.max(1, 2 * s), tr * 0.42))
+    out[#out + 1] = fill(RED, OPAQUE, circle_path(tcx, tcy + tr * 0.26, math.max(1, 1.4 * s)))
+
+    local text_x = rtl and (B.x + B.w - pad) or (B.x + pad)
+    local function line(text, ty, size, font, weight, color, track)
+        font = font_for(text, font)
+        if has_arabic(text) then
+            track = "0"
+        end
+        if rtl then
+            return label_right(text_x, ty, size, font, weight, color, OPAQUE, track or "0", text)
+        end
+        return label(text_x, ty, size, font, weight, color, OPAQUE, track or "0", text)
+    end
+
+    local cy = plate_y + ERR.plate * s + ERR.plate_gap * s
+    local title = e.title or (rtl and "\216\170\217\136\217\130\217\129\32\216\167\217\132\216\170\216\180\216\186\217\138\217\132" or "Playback stopped")
+    out[#out + 1] = line(title, cy, ERR.title * s, F_TEXT_BOLD, 700, IVORY)
+    cy = cy + ERR.title * s * 1.3 + ERR.title_gap * s
+
+    local body = e.body or ""
+    if body and body ~= "" then
+        local body_w = B.w - pad * 2
+        for _, l in ipairs(wrap_lines(body, ERR.body * s, body_w, 2)) do
+            out[#out + 1] = line(l, cy, ERR.body * s, F_TEXT, 500, ERR_BODY)
+            cy = cy + ERR.body * s * ERR.body_line
+        end
+        cy = cy + ERR.body_gap * s
+    end
+
+    -- Buttons, primary first in reading order.
+    local bh = ERR.btn_h * s
+    local primary = e.primary or (rtl and "\216\165\216\185\216\167\216\175\216\169\32\216\167\217\132\217\133\216\173\216\167\217\136\217\132\216\169" or "Try again")
+    local ghost = e.ghost or (rtl and "\216\167\217\132\216\177\216\172\217\136\216\185\32\217\132\217\132\216\170\217\129\216\167\216\181\217\138\217\132" or "Back to details")
+    local pw = text_width(primary, ERR.btn_label * s) + ERR.btn_pad * 2 * s
+    local gw = text_width(ghost, ERR.btn_label * s) + ERR.btn_pad * 2 * s
+    local by = B.y + B.h - pad - bh
+    local px
+    if rtl then
+        px = B.x + B.w - pad - pw
+    else
+        px = B.x + pad
+    end
+    out[#out + 1] = fill(RED2, OPAQUE, rr_path(px, by, pw, bh, ERR.btn_radius * s))
+    out[#out + 1] = label_mid(px + pw / 2, by + (bh - ERR.btn_label * s * 1.3) / 2, ERR.btn_label * s, font_for(primary, F_TEXT_BOLD), 700, WHITE, OPAQUE, "0", primary)
+    hits[#hits + 1] = { x = px, y = by, w = pw, h = bh, key = "error_retry" }
+    local gx = rtl and (px - ERR.btn_gap * s - gw) or (px + pw + ERR.btn_gap * s)
+    out[#out + 1] = fill(ERR_GHOST, OPAQUE, rr_path(gx, by, gw, bh, ERR.btn_radius * s))
+    out[#out + 1] = stroke(ERR_GHOST_BD, OPAQUE, math.max(1, round(s)), rr_path(gx, by, gw, bh, ERR.btn_radius * s))
+    out[#out + 1] = label_mid(gx + gw / 2, by + (bh - ERR.btn_label * s * 1.3) / 2, ERR.btn_label * s, font_for(ghost, F_TEXT_BOLD), 700, IVORY, OPAQUE, "0", ghost)
+    hits[#hits + 1] = { x = gx, y = by, w = gw, h = bh, key = "error_ghost" }
+
+    state.error_hits = hits
+    return out
+end
+
 -- ------------------------------------------------------------- buffering
 -- States spec section 4: a pill 140 x 44 centred horizontally with its top at
 -- 44% of the frame height, because a bare ring disappears into a bright shot.
@@ -2332,8 +2478,20 @@ local function render()
         return
     end
     local parts = {}
+    -- The veil goes under the bar: the sheet keeps the bar live so the viewer
+    -- can still scrub or leave while the card is up.
+    if state.error then
+        for _, line in ipairs(draw_error_veil(metrics())) do
+            parts[#parts + 1] = line
+        end
+    end
     if state.visible then
         parts[#parts + 1] = draw_bar()
+    end
+    if state.error then
+        for _, line in ipairs(draw_error_card(metrics())) do
+            parts[#parts + 1] = line
+        end
     end
     -- The pill is not part of the bar: it shows whether or not the bar is up.
     if state.buffering then
@@ -2390,6 +2548,7 @@ local proof_episodes = os.getenv("MIVO_BAR_PROOF_EPISODES")
 local proof_hover = os.getenv("MIVO_BAR_PROOF_HOVER")
 local proof_still = os.getenv("MIVO_BAR_PROOF_STILL")
 local proof_arabic = os.getenv("MIVO_BAR_PROOF_ARABIC")
+local proof_error = os.getenv("MIVO_BAR_PROOF_ERROR")
 
 if proof_shot then
     local f = io.open(proof_shot .. ".loaded", "w")
@@ -2761,6 +2920,24 @@ mp.register_script_message("panel", function(name)
     end
 end)
 
+-- The app owns why playback stopped and what the buttons do:
+--   script-message-to mivo_bar error {"open":true,"title":"..","body":".."}
+-- and the bar draws the card and reports the two presses back.
+mp.register_script_message("error", function(json)
+    local v = decode(json)
+    if type(v) ~= "table" then
+        return
+    end
+    if v.open == false then
+        state.error = nil
+        state.error_hits = nil
+    else
+        state.error = v
+        show()
+    end
+    render()
+end)
+
 -- The app owns the next episode: it sends the copy, and the bar draws the
 -- card and owns the countdown and the progress line.
 mp.register_script_message("upnext", function(json)
@@ -2807,6 +2984,14 @@ local function hit_test(px, py)
     if px >= t.x - 4 and px <= t.x + t.w + 4
         and math.abs(py - Y(M, t.y + t.h / 2)) <= math.max(8, t.h) then
         return "track", M
+    end
+    -- The card's own buttons come first: they sit over everything else.
+    if state.error and state.error_hits then
+        for _, h in ipairs(state.error_hits) do
+            if inside(h) then
+                return h.key, M
+            end
+        end
     end
     if inside(M.play_box) then return "play", M end
     if inside(M.back_box) then return "back", M end
@@ -2956,6 +3141,10 @@ mp.set_key_bindings({
             go_episode("next")
         elseif id == "prev" then
             go_episode("prev")
+        elseif id == "error_retry" then
+            mp.commandv("script-message", "mivo-retry")
+        elseif id == "error_ghost" then
+            mp.commandv("script-message", "mivo-back")
         elseif id == "fs" then
             mp.commandv("cycle", "fullscreen")
         elseif id == "more" then
@@ -3094,6 +3283,42 @@ local function arm_proof()
     -- Arabic proof frames: the card's eyebrow, the pill's label and the
     -- panel headers are the three places the bar draws Arabic, and a composite
     -- is the only place that can show whether it is shaped.
+    local function shoot_error(next_fn)
+        if not proof_error then
+            next_fn()
+            return
+        end
+        state.error = {
+            title = "Playback stopped",
+            body = "Nothing was lost. The stream stopped at 12:41.",
+        }
+        show()
+        render()
+        mp.add_timeout(0.6, function()
+            local path = proof_shot:gsub("%.png$", "") .. "-error.png"
+            local size = shot_to(path)
+            mp.log("info", string.format("mivo bar proof error=%s bytes=%s",
+                tostring(path), tostring(size)))
+            if proof_arabic then
+                local was = state.rtl
+                state.rtl = true
+                state.error = {
+                    title = "\216\170\217\136\217\130\217\129 \216\167\217\132\216\170\216\180\216\186\217\138\217\132",
+                    body = "\217\132\217\205\217\143 \217\138\216\182\217\138\216\185 \216\180\216\161",
+                }
+                render()
+                local ar = proof_shot:gsub("%.png$", "") .. "-error-ar.png"
+                local n = shot_to(ar)
+                mp.log("info", string.format("mivo bar proof error ar=%s bytes=%s",
+                    tostring(ar), tostring(n)))
+                state.rtl = was
+            end
+            state.error = nil
+            render()
+            next_fn()
+        end)
+    end
+
     local function shoot_arabic(next_fn)
         if not proof_arabic then
             next_fn()
@@ -3161,10 +3386,10 @@ local function arm_proof()
                 mp.log("info", string.format("mivo bar proof buffering=%s bytes=%s",
                     tostring(path), tostring(size)))
                 state.buffering = false
-                shoot_hover()
+                shoot_error(shoot_hover)
             end)
         else
-            shoot_hover()
+            shoot_error(shoot_hover)
         end
     end)
 end
