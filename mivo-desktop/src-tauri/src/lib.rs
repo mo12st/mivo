@@ -9,6 +9,9 @@
 //! No source/provider name is ever sent to the frontend surface.
 
 mod downloads;
+// The native player, feature-flagged from the renderer and off by
+// default. Windows-only: it embeds libmpv into a child window.
+mod mpv_window;
 // NOTE: no `mod settings` (v0.6.9). The Rust settings commands were
 // deregistered entirely: settings_get killed v0.6.5 at 16.7s and
 // settings_set is the prime suspect for v0.6.6 dying in Settings
@@ -9180,7 +9183,7 @@ pub fn run() {
             log_line("boot", "setup done");
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![app_log, boot_args, save_brand_evidence, export_brand_evidence, render_heartbeat, set_gpu_pref, get_home, get_catalog_page, search_titles, get_details, get_manifest, get_streams, provider_search, provider_links, provider_search_ext, provider_links_ext, fetch_plugin_bytes, provider_specs, extract_stream, register_stream_session, probe_stream_size, find_season_trailer, mal_details, fetch_repository, fetch_mega_repositories, cast_photos, search_subtitles, download_subtitle, search_subtitles_free, download_subtitle_free, download_subtitle_url, search_subtitles_wyzie, download_subtitle_wyzie, download_subtitle_subf2m, google_sign_in, google_refresh, google_token_store, google_token_delete, google_drive_load, google_drive_save, open_external, app_info, check_update, download_update, install_update, downloads::download_start, downloads::download_list, downloads::download_pause, downloads::download_resume, downloads::download_cancel, downloads::download_delete, downloads::download_get_dir, downloads::download_set_dir, downloads::download_open_dir, page_text])
+        .invoke_handler(tauri::generate_handler![app_log, boot_args, save_brand_evidence, export_brand_evidence, render_heartbeat, set_gpu_pref, get_home, get_catalog_page, search_titles, get_details, get_manifest, get_streams, provider_search, provider_links, provider_search_ext, provider_links_ext, fetch_plugin_bytes, provider_specs, extract_stream, register_stream_session, probe_stream_size, find_season_trailer, mal_details, fetch_repository, fetch_mega_repositories, cast_photos, search_subtitles, download_subtitle, search_subtitles_free, download_subtitle_free, download_subtitle_url, search_subtitles_wyzie, download_subtitle_wyzie, download_subtitle_subf2m, google_sign_in, google_refresh, google_token_store, google_token_delete, google_drive_load, google_drive_save, open_external, app_info, check_update, download_update, install_update, downloads::download_start, downloads::download_list, downloads::download_pause, downloads::download_resume, downloads::download_cancel, downloads::download_delete, downloads::download_get_dir, downloads::download_set_dir, downloads::download_open_dir, page_text, mpv_window::mpv_play, mpv_window::mpv_stop, mpv_window::mpv_place, mpv_window::mpv_status])
         .build(tauri::generate_context!());
     let app = match app {
         Ok(app) => app,
