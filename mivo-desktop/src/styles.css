@@ -3495,6 +3495,24 @@ body:has(.dwrap) #top .sbar{background:var(--card);border-color:var(--line)}
 #sec-tr .tc .cap .t-kind{font-size:11px;margin-bottom:2px}
 @media(max-width:720px){#sec-tr .car{grid-template-columns:1fr}#sec-tr .tc{grid-template-columns:112px minmax(0,1fr)}}
 
+/* Related works uses the page's width instead of stacking three narrow
+   groups down the left edge: the posters sit on one grid that fills the
+   block, and each group keeps its heading above its own stretch. */
+.rel-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));
+  gap:18px;align-items:start}
+.rel-grid .rel-card{max-width:none}
+@media(min-width:900px){.rel-grid{grid-template-columns:repeat(auto-fill,minmax(190px,1fr))}}
+/* The About panel overlaps the hero's foot, so the glass has the picture
+   behind it and not the flat field. */
+.about-panel{margin-top:180px}
+
+/* Related works is one rail: the cards are the row's own size, so it sits
+   on the same baseline as More like this instead of stacking three narrow
+   groups down the left edge. */
+.rel-rail{display:flex;gap:16px;overflow-x:auto;overflow-y:hidden;padding-bottom:6px;scrollbar-width:thin}
+.rel-rail .rel-card{flex:none;width:154px}
+.rel-rail .rel-tx small{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+
 /* The one glass exception (owner's call, 2026-12-23). The global rule
    above switches off every backdrop-filter, blur and shadow for the
    Core 2 Duo target, and it stays as it is. This is the single surface

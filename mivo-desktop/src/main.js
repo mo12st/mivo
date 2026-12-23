@@ -26,7 +26,13 @@ const PULSE = window.MivoPulse || null;
 const HUNT = window.MivoHuntTimeline || null;
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
-const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+// Names and titles arrive from providers with their own HTML entities
+// already in them ("Jun&apos;ya Enoki", "Fast &amp; Furious"), so a value
+// is decoded once before it is escaped for the page. Escaping without
+// decoding painted the entity on screen as text.
+const deent = (s) => String(s ?? "").replace(/&(amp|lt|gt|quot|apos|#39|#x27|nbsp);/gi,
+  (m, k) => ({ amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", "#39": "'", "#x27": "'", nbsp: " " }[k.toLowerCase()] ?? m));
+const esc = (s) => deent(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 // hls.js 1.5.13 is bundled locally (src/hls.min.js, Apache-2.0,
 // see hls.LICENSE.txt) and loaded lazily: playback must not depend
 // on a CDN being reachable, and it must never sit in the boot path.
@@ -6445,11 +6451,16 @@ async function loadAnimeThemes() {
         { season: seasonPage.season, episode: 1 });
     } catch { /* series entry fallback below */ }
   }
-  let themes = await animeThemesFor(item, malId).catch(() => []);
+  // Bounded: a lookup that never answers must not leave the block saying
+  // "Loading openings & endings" forever. If nothing arrives inside the
+  // window the block falls back to its trailers, or goes away.
+  const within = (p, ms) => Promise.race([p.catch(() => []),
+    new Promise((res) => setTimeout(() => res([]), ms))]);
+  let themes = await within(animeThemesFor(item, malId), 3500);
   // AnimeThemes holds the creditless sequence as a video file, which is
   // the better card when it answers; it was returning 503 on 2026-12-23,
   // so the vetted-channel path is what actually fills this section.
-  if (!themes.length) themes = await themesViaYouTube(item).catch(() => []);
+  if (!themes.length) themes = await within(themesViaYouTube(item), 3500);
   if (currentItem?.id !== item.id || view !== viewAt) return;
   const sec = document.getElementById("sec-tr");
   if (!sec) return;
@@ -7569,9 +7580,14 @@ const relatedHtml = (rawList) => {
   const list = hideNotInt(filterContent(rawList));
   const groups = ORCH?.groupRelatedWorks ? ORCH.groupRelatedWorks(list)
     : [{ group: "versions", items: list }];
+  // One rail, on the same baseline as every other row on the page. The
+  // three groups used to stack as narrow grids down the left edge, which
+  // read as a spreadsheet column with the right half of the page empty;
+  // the grouping is still in the data (the badge on each card names the
+  // relation), it just does not decide the layout any more.
+  const rail = groups.flatMap((g) => g.items);
   return `<p class="src-note rel-count">${t("relWorksCount")(list.length)}</p>`
-    + groups.map((g) => `<h4 class="rel-group-h">${t(REL_GROUP_LABEL[g.group] || "relGroupVersions")}</h4>
-      <div class="rel-grid">${g.items.map(relatedCardHtml).join("")}</div>`).join("");
+    + `<div class="car rel-rail">${rail.map(relatedCardHtml).join("")}</div>`;
 };
 async function loadRelated() {
   const item = currentItem;

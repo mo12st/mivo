@@ -145,9 +145,11 @@ test("the section is anime-only and removes itself when nothing is found", () =>
   const main = fs.readFileSync(path.join(__dirname, "..", "src", "main.js"), "utf8");
   assert.match(main, /if \(!item \|\| !allowedContent\(item\) \|\| !isLikelyAnime\(item\)/);
   assert.match(main, /sec\.remove\(\);/);
-  // No similarity fallback: the only sources are the two lookups.
-  assert.match(main, /let themes = await animeThemesFor\(item, malId\)/);
-  assert.match(main, /if \(!themes\.length\) themes = await themesViaYouTube\(item\)/);
+  // No similarity fallback: the only sources are the two lookups, and each
+  // is bounded - a lookup that never answers must not leave the block
+  // saying "Loading openings & endings" for the life of the page.
+  assert.match(main, /let themes = await within\(animeThemesFor\(item, malId\), \d+\)/);
+  assert.match(main, /if \(!themes\.length\) themes = await within\(themesViaYouTube\(item\), \d+\)/);
 });
 
 test("the module is loaded before main.js", () => {
