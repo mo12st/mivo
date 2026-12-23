@@ -31,18 +31,24 @@ test("lite has no layout containment or universal transitions", () => {
   assert.ok(!css.includes("body.lite .spot-hero{height:clamp(300px"));
   assert.ok(!css.includes("body.lite .poster,body.lite .dposter{clip-path:none}"));
 });
-test("hovered lite card keeps its caption visible", () => {
-  assert.ok(css.includes("body.lite .mc.hv:not(.ranked):hover > .cap"));
-  assert.ok(css.includes("visibility:visible"));
-  assert.ok(css.includes("body.lite .mc.hv:not(.ranked):hover,body.lite .mc.hv:not(.ranked):focus-visible{transform:none}"));
+test("hovered lite rail card grows and keeps its caption band", () => {
+  // engine/ui: the blank hovered card this test was written against
+  // (cap hidden + no hcap) must never return. Lite now shows the same
+  // caption band the non-lite card shows, under the 1.6 enlargement.
+  assert.ok(css.includes("body.lite .mc.hv:not(.ranked):hover,body.lite .mc.hv:not(.ranked):focus-visible{transform:scale(var(--hv))}"));
+  assert.ok(!css.includes("body.lite .mc.hv:not(.ranked):hover > .cap,body.lite .mc.hv:not(.ranked):focus-visible > .cap{visibility:visible}"));
+  assert.ok(!css.includes("body.lite .mc.hv:not(.ranked):hover > .hcap"));
 });
 test("sound pack idle-loads, never on click path", () => {
   assert.ok(main.includes("function scheduleUiSounds()"));
   assert.ok(main.includes("requestIdleCallback"));
   assert.ok(!main.includes("function uiCue(kind, force) {\n  ensureUiSounds();"));
 });
-test("invisible lite wins stay: trailer/ambient/art gates", () => {
-  assert.ok(main.includes("if (liteMode()) return; // no YouTube embed decode"));
+test("invisible lite wins stay: ambient and art gates", () => {
+  // engine/ui: the trailer gate left this set on purpose - the in-card
+  // trailer is his own request and lite now bounds its cost with a
+  // slower dwell instead of refusing it. The invisible wins stay.
+  assert.ok(!main.includes("if (liteMode()) return; // no YouTube embed decode"));
   assert.ok(main.includes("if (liteMode()) return; // full-viewport crossfade"));
   assert.ok(main.includes("if (liteMode()) return; // hover downloads"));
 });
