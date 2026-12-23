@@ -207,7 +207,7 @@ kbd{font:600 11px Manrope,sans-serif;background:rgba(255,255,255,.07);border-rad
 .es h3{margin:0;color:var(--text);font-size:18px}
 .es p{margin:0 0 10px;max-width:38ch}
 /* details */
-.dwrap{margin:calc(-1*var(--vpy)) calc(-1*var(--vpx)) 0;overflow-x:clip}
+.dwrap{margin:calc(-1*var(--vpy)) calc(-1*var(--vpx)) 0;overflow-x:clip;background:var(--field,var(--bg))}
 .dback{position:relative;height:clamp(360px,54vh,540px);overflow:hidden}
 .dback .art svg{transform:scale(1.25);transform-origin:70% 50%}
 .dback::after{content:"";position:absolute;inset:0;z-index:2;pointer-events:none;background:linear-gradient(0deg,var(--bg) 2%,color-mix(in srgb,var(--bg) 38%,transparent) 42%,transparent 78%),linear-gradient(90deg,color-mix(in srgb,var(--bg) 45%,transparent),transparent 55%)}
@@ -3427,6 +3427,72 @@ body:has(.dwrap) #top .sbar{background:var(--card);border-color:var(--line)}
    line, at caption size and weight. */
 .tc .cap .t-kind{display:block;font-size:12.5px;font-weight:700;letter-spacing:.04em;
   text-transform:uppercase;color:var(--muted)}
+
+/* The About panel: one panel carrying the synopsis, the credits line and
+   the cast line, overlapping the hero's foot so the glass has the picture
+   behind it instead of a flat ground. The panel holds the border, the
+   radius and the ground; the single glass carve-out stays on .d-overview
+   inside it, which is the surface the guard pins. */
+/* The banner is the page: it runs past the first screen so the content
+   block can sit inside it and the About panel can start at the fold with
+   the picture still behind it. */
+.dwrap .dback{height:clamp(520px,110vh,940px)}
+.dwrap .dmain{margin-top:calc(-1 * (110vh - 210px))}
+.about-panel{position:relative;z-index:2;max-width:1400px;margin:290px auto 0;padding:22px 26px 18px;
+  background:color-mix(in srgb,var(--field,var(--bg)) 90%,transparent);
+  border:1px solid rgba(255,255,255,.10);border-radius:18px}
+.about-panel .d-overview{max-width:78ch;margin:0;border:0;background:none;border-radius:0;padding:0;
+  font-size:15px;line-height:1.62;color:var(--soft)}
+/* The credits line: one line under the synopsis, small and quiet, the way
+   the plate carries production facts without a table. */
+.credits-line{display:flex;flex-wrap:wrap;gap:6px 18px;margin-top:14px;font-size:12.5px;color:var(--muted)}
+.credits-line .credit{display:flex;gap:6px;align-items:baseline}
+.credits-line .credit small{font-size:11px;letter-spacing:.06em;text-transform:uppercase;opacity:.75}
+.credits-line .credit b{font-weight:600;color:var(--soft)}
+/* The cast is a line, not a column: name, "as", voice actor, chevron. */
+.cast-line{display:flex;flex-wrap:wrap;overflow:visible;gap:8px 10px;margin-top:16px}
+.cast-item{display:inline-flex;align-items:center;gap:7px;height:34px;padding:0 8px 0 12px;border-radius:9px;
+  border:1px solid var(--line);background:color-mix(in srgb,var(--bg) 45%,transparent);color:var(--text);font-size:13px}
+.cast-item:hover{border-color:rgba(255,255,255,.24)}
+.cast-item b{font-weight:700}
+.cast-item .cast-as{color:var(--muted);font-size:12px}
+.cast-item .cast-va{color:var(--soft);font-size:12.5px}
+.cast-item svg{width:14px;height:14px;color:var(--muted)}
+
+/* The plate's blocks: Episodes and Trailers are panels with their own
+   heading line, a hairline edge and the page's field showing through. */
+.sec-panel{margin-top:56px;padding:18px 20px 20px;border:1px solid rgba(255,255,255,.09);
+  border-radius:16px;background:color-mix(in srgb,var(--field,var(--bg)) 62%,transparent)}
+.sec-panel > .rh{display:flex;align-items:center;justify-content:space-between;gap:16px;margin-bottom:14px}
+.sec-panel > .rh h3{margin:0;font-size:17px;font-weight:800}
+.sec-panel > .rh .ra{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+/* The About panel's heading, and the synopsis set in two columns at width
+   so the block fills the page instead of running as one narrow ribbon. */
+.about-h{margin:0 0 12px;font-size:13px;font-weight:800;letter-spacing:.08em;
+  text-transform:uppercase;color:var(--muted)}
+@media(min-width:900px){
+  .about-panel .d-overview{columns:2;column-gap:40px;max-width:none}
+}
+/* The cast line: three entries, each a row that opens the character panel.
+   At width they sit in one line under the credits; narrow, they stack. */
+.cast-line{display:flex;flex-wrap:wrap;gap:6px 28px;margin-top:18px;
+  border-top:1px solid rgba(255,255,255,.08);padding-top:14px}
+.cast-item{display:inline-flex;align-items:center;gap:7px;height:32px;padding:0 8px 0 0;
+  border:0;background:none;color:var(--text);font-size:13.5px}
+.cast-item b{font-weight:700}
+.cast-item .cast-as{color:var(--muted);font-size:12px}
+.cast-item .cast-va{color:var(--soft);font-size:12.5px}
+.cast-item svg{width:13px;height:13px;color:var(--muted)}
+.cast-item:hover b{color:var(--red)}
+/* Trailers read as a secondary row: three cards, thumb left, what it is on
+   the right, so the row never competes with the episode stills above it. */
+#sec-tr .car{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px;overflow:visible}
+#sec-tr .tc{display:grid;grid-template-columns:132px minmax(0,1fr);gap:12px;align-items:center;width:auto}
+#sec-tr .tc .poster{border-radius:10px}
+#sec-tr .tc .cap{margin:0}
+#sec-tr .tc .cap b{font-size:14px}
+#sec-tr .tc .cap .t-kind{font-size:11px;margin-bottom:2px}
+@media(max-width:720px){#sec-tr .car{grid-template-columns:1fr}#sec-tr .tc{grid-template-columns:112px minmax(0,1fr)}}
 
 /* The one glass exception (owner's call, 2026-12-23). The global rule
    above switches off every backdrop-filter, blur and shadow for the

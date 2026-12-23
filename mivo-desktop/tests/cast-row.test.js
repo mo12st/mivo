@@ -25,8 +25,11 @@ test(".cast is the flex row that lays the cards out", () => {
 test("every cast container carries the class that lays it out", () => {
   const tags = main.match(/<div[^>]*id="cast-list"[^>]*>/g) || [];
   assert.ok(tags.length >= 2, "details page and season page both render one");
+  // The class may carry a second layout class after it (the About panel's
+  // cast line is `.cast cast-line`), but .cast has to be on the container:
+  // that is the thing this guard exists to protect.
   for (const tag of tags)
-    assert.match(tag, /class="cast"/, `cast container without .cast: ${tag}`);
+    assert.match(tag, /class="cast(?:\s|")/, `cast container without .cast: ${tag}`);
 });
 
 test("the season page's cast section is a .cast row", () => {

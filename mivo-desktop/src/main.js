@@ -6639,6 +6639,20 @@ async function loadMalBox() {
 // character names, ever.
 const CAST_LISTS = new Map();
 const cleanBio = (v) => String(v || "").replace(/~![\s\S]*?!~/g, "").replace(/<[^>]+>/g, " ").replace(/[_*`#]/g, "").replace(/\s+/g, " ").trim().slice(0, 1200) || null;
+// The plate's cast is a line, not a column: each item is the name, "as",
+// the voice actor and a chevron, and it opens the same character panel the
+// cards opened. It lives inside the About panel, under the credits.
+const castLineHtml = (item, list) => {
+  const rows = (list?.length ? list : (item.cast || []).map((actor) => ({ actor })))
+    .slice(0, 6);
+  if (!rows.length) return `<div class="cast cast-line" id="cast-list"><span class="src-note">${t("loadingCharacters")}</span></div>`;
+  return `<div class="cast cast-line" id="cast-list">${rows.map((c, idx) => {
+    const actor = c.actor || "", character = c.character || "";
+    const name = character || actor;
+    return `<button class="cast-item" data-a="char-open" data-idx="${idx}" data-name="${esc(actor || character)}" data-character="${esc(character)}" data-id="${esc(item.id)}" title="${esc(name + (actor && character ? " — " + t("castAs") + " " + actor : ""))}">
+      <b>${esc(name)}</b>${actor && character ? `<span class="cast-as">${t("castAs")}</span><span class="cast-va">${esc(actor)}</span>` : ""}${ic("chevR")}</button>`;
+  }).join("")}</div>`;
+};
 const castCardsHtml = (list, item) => { CAST_LISTS.set(normHistId(item.id), list); return list.map((c, idx) => {
   const actor = c.actor || "", character = c.character || "";
   const main = character || actor;
@@ -6911,7 +6925,7 @@ async function loadCharacters() {
   }
   if (!["details", "season"].includes(view) || currentItem?.id !== item.id) return;
   const el = document.getElementById("cast-list");
-  if (el) { el.innerHTML = castCardsHtml(list, item); loadCastPhotos(); syncCastChrome(); }
+  if (el) { el.innerHTML = castLineHtml(item, list).replace(/^<div class="cast cast-line" id="cast-list">|<\/div>$/g, ""); syncCastChrome(); }
 }
 
 // ---------- seasons inside the work, derived parts beside it ----------
@@ -7240,11 +7254,16 @@ function syncSeasonArrows() {
 // is no seasons-layout option anywhere; a named part with its own
 // identity additionally gets a derived catalog entry/page.
 function episodesSectionHtml(item, seasons) {
-  return `<div class="sec" id="sec-ep"><h3>${t("episodes")}
-    <span style="display:flex;gap:6px;align-items:center"><span class="src-note ep-count">${t("episodesCount")(episodeCountFor(item, selSeason))}</span>
-    <button class="btn g sm" data-a="dl-season">${ic("download")}${t("dlSeasonBtn")}</button>
-    <button class="btn g sm" data-a="epsort">${ic("rows")}${epDesc ? t("newestFirst") : t("oldestFirst")}</button></span></h3>
-    ${seasonSelectorHtml(item, seasons, selSeason)}
+  // The plate's episodes block: one panel, one heading, and everything the
+  // block can do sitting on that heading's own line - the season selector,
+  // the sort, the season download and a Show more that opens the season
+  // page. The row underneath is episodes and nothing else.
+  return `<div class="sec sec-panel" id="sec-ep">
+    <div class="rh"><h3>${t("episodes")}</h3>
+    <div class="ra">${seasonSelectorHtml(item, seasons, selSeason)}
+    <button class="btn g sm" data-a="dl-season" aria-label="${esc(t("dlSeasonBtn"))}" title="${esc(t("dlSeasonBtn"))}">${ic("download")}</button>
+    <button class="btn g sm" data-a="epsort">${ic("rows")}${epDesc ? t("newestFirst") : t("oldestFirst")}</button>
+    <button class="btn g sm" data-a="season-page" data-k="${selSeason ?? ""}">${t("seeAll")} ${ic("chevR")}</button></div></div>
     <div id="episodes">${episodesHtml(item, selSeason)}</div></div>`;
 }
 // Derived part page: the named part is a derived work with
@@ -7377,7 +7396,7 @@ function vSeasonPage() {
       <button class="btn g sm" data-a="epsort">${ic("rows")}${epDesc ? t("newestFirst") : t("oldestFirst")}</button></span></h3>
       ${seasonSelectorHtml(item, seasons, season)}
       <div id="episodes">${episodesHtml(item, season)}</div></div>
-    ${(hasTrailers(item) || isLikelyAnime(item)) ? `<div class="sec" id="sec-tr"><h3>${t("trailersExtras")}</h3>
+    ${(hasTrailers(item) || isLikelyAnime(item)) ? `<div class="sec sec-panel" id="sec-tr"><div class="rh"><h3>${t("trailers")}</h3><div class="ra"><button class="btn g sm" data-a="trailers-all">${t("seeAll")} ${ic("chevR")}</button></div></div>
       <div class="car">${trailerCardsHtml(item)}${isLikelyAnime(item) ? `<span class="src-note" id="themes-loading">${t("loadingThemes")}</span>` : ""}</div></div>` : ""}
     <div class="sec" id="sec-cast"><h3>${t("castCrew")}</h3>
       <div class="cast" id="cast-list"><span class="src-note">${t("loadingCharacters")}</span></div></div>
@@ -7661,6 +7680,66 @@ function resolveImdbId(item) {
 }
 function resolveImdbForArt(item) { resolveImdbId(item); }
 let detailsPlayTarget = null, seasonPlayTarget = null;
+// The field the work stands on is derived from its own key art: the
+// picture's average colour, taken to a deep, low-chroma tone the page can
+// sit on without the art losing anything. That is the plate's rule - the
+// field belongs to the work, not to the app - and the brand red stays the
+// only accent on the action. A picture that cannot be read (no CORS, no
+// canvas) leaves the app's own ground in place rather than inventing one.
+const FIELD_CACHE = new Map();
+function applyFieldFromArt(item) {
+  const url = item?.backdrop_url || item?.poster_url;
+  if (!url) return;
+  const cached = FIELD_CACHE.get(url);
+  if (cached) { document.documentElement.style.setProperty("--field", cached); return; }
+  const img = new Image();
+  img.crossOrigin = "anonymous";
+  img.decoding = "async";
+  img.onload = () => {
+    try {
+      const n = 24, c = document.createElement("canvas");
+      c.width = n; c.height = n;
+      const g = c.getContext("2d", { willReadFrequently: true });
+      g.drawImage(img, 0, 0, n, n);
+      const d = g.getImageData(0, 0, n, n).data;
+      let r = 0, gr = 0, b = 0, w = 0;
+      for (let i = 0; i < d.length; i += 4) {
+        const a = d[i + 3] / 255; if (a < 0.5) continue;
+        const lum = (0.2126 * d[i] + 0.7152 * d[i + 1] + 0.0722 * d[i + 2]) / 255;
+        const k = a * (lum > 0.12 && lum < 0.9 ? 1 : 0.25);
+        r += d[i] * k; gr += d[i + 1] * k; b += d[i + 2] * k; w += k;
+      }
+      if (!w) return;
+      const hex = fieldTone(r / w, gr / w, b / w);
+      FIELD_CACHE.set(url, hex);
+      if (view === "details" || view === "season")
+        document.documentElement.style.setProperty("--field", hex);
+    } catch { /* tainted canvas or no 2d context: the app's ground stands */ }
+  };
+  img.src = url;
+}
+// A field tone: the picture's hue, a little of its chroma, and a luminance
+// low enough that white text on it clears 12:1 without a scrim.
+function fieldTone(r, gr, b) {
+  const R = r / 255, G = gr / 255, B = b / 255;
+  const max = Math.max(R, G, B), min = Math.min(R, G, B), dlt = max - min;
+  const l0 = (max + min) / 2;
+  const sat0 = dlt === 0 ? 0 : dlt / (1 - Math.abs(2 * l0 - 1));
+  let h = 0;
+  if (dlt) {
+    if (max === R) h = ((G - B) / dlt) % 6;
+    else if (max === G) h = (B - R) / dlt + 2;
+    else h = (R - G) / dlt + 4;
+  }
+  h = (h * 60 + 360) % 360;
+  const sat = Math.min(0.52, sat0 * 0.62), lum = 0.105;
+  const c = (1 - Math.abs(2 * lum - 1)) * sat, x = c * (1 - Math.abs((h / 60) % 2 - 1)), m = lum - c / 2;
+  const seg = Math.floor(h / 60) % 6;
+  const rgb = [[c, x, 0], [x, c, 0], [0, c, x], [0, x, c], [x, 0, c], [c, 0, x]][seg];
+  return "#" + rgb.map((v) => Math.round(Math.min(1, Math.max(0, v + m)) * 255)
+    .toString(16).padStart(2, "0")).join("");
+}
+
 async function vDetails(id, mediaType, gen = null) {
   const stale = () => gen != null && gen !== renderGen;
   if (selSeasonFor !== id) { selSeason = null; selSeasonFor = id; }
@@ -7705,6 +7784,7 @@ async function vDetails(id, mediaType, gen = null) {
     return Empty("shield", t("contentFiltered"), t("contentFilteredBody"),
       `<button class="btn p sm" data-a="nav" data-to="home">${t("home")}</button>`);
   currentItem = item;
+  applyFieldFromArt(item);
   recordSeasonIndex(item);
   // Hunt for servers in the background while the user reads Details;
   // by the time they press Play the candidates are usually cached.
@@ -7769,12 +7849,6 @@ async function vDetails(id, mediaType, gen = null) {
       ${item.genres?.length ? `<div class="gen-line">${item.genres.map((g) => `<button data-a="dgenre" data-g="${esc(g)}">${esc(genreLabel(g))}</button>`).join("<i aria-hidden=\"true\">·</i>")}</div>` : ""}
       ${detailsTitleHtml(item)}
       ${factsLineHtml(item)}
-      ${credits ? `<div class="credits-line">${credits}</div>` : ""}
-      ${(() => { const ov = ORCH?.overviewPlan ? ORCH.overviewPlan(item.overview || "") : { text: item.overview || "", collapsed: item.overview || "", needsToggle: false };
-        if (!ov.text) return "";
-        const srcNote = isArUi() && !hasArabicScript(ov.text)
-          ? `<small class="story-src">${esc(t("storySourceEnglish"))}</small>` : "";
-        return `<p class="d-overview" dir="auto" data-full="${esc(ov.text)}" data-short="${esc(ov.collapsed)}">${esc(ov.collapsed)}</p>${srcNote}${ov.needsToggle ? `<button class="btn g sm overview-toggle" data-a="overview-toggle" aria-expanded="false">${t("readMore")}</button>` : ""}`; })()}
       <div class="acts">
         <button class="btn p lg" data-a="watch" data-prep="1" data-id="${esc(id)}"${playEp}>${ic("play")}${playLabel}</button>
         <div class="act-wrap">
@@ -7798,10 +7872,19 @@ async function vDetails(id, mediaType, gen = null) {
       </div>
       ${inProg ? `<div class="dprog">${progressBar(inProg, "wide")}<small>${t("resume")}${inProg.label ? " · " + esc(inProg.label) : ""} · ${fmtTime(inProg.pos)}${inProg.dur ? " / " + fmtTime(inProg.dur) + " · " + t("timeLeft")(fmtTime(Math.max(0, inProg.dur - inProg.pos))) : ""}</small></div>` : ""}
       </div></div>
+    <section class="about-panel" aria-label="${esc(t("about"))}">
+      <h4 class="about-h">${t("about")}</h4>
+      ${(() => { const ov = ORCH?.overviewPlan ? ORCH.overviewPlan(item.overview || "") : { text: item.overview || "", collapsed: item.overview || "", needsToggle: false };
+        if (!ov.text) return "";
+        const srcNote = isArUi() && !hasArabicScript(ov.text)
+          ? `<small class="story-src">${esc(t("storySourceEnglish"))}</small>` : "";
+        return `<p class="d-overview" dir="auto" data-full="${esc(ov.text)}" data-short="${esc(ov.collapsed)}">${esc(ov.collapsed)}</p>${srcNote}${ov.needsToggle ? `<button class="btn g sm overview-toggle" data-a="overview-toggle" aria-expanded="false">${t("readMore")}</button>` : ""}`; })()}
+      ${credits ? `<div class="credits-line">${credits}</div>` : ""}
+      ${castLineHtml(item)}
+    </section>
     <div class="dbody">
       ${seasons.length ? episodesSectionHtml(item, seasons) : ""}
-      ${(item.cast?.length || /^tt\d+$/.test(id) || String(id).startsWith("anilist:")) ? `<div class="sec" id="sec-cast"><div class="rh"><div><h3>${t("castCrew")}</h3></div><div class="ra"><button class="btn g sm" data-a="cast-all" data-id="${esc(id)}">${t("seeAll")}</button><button class="ib" data-a="car" data-d="-1" aria-label="Previous"><span class="flip">${ic("chevL")}</span></button><button class="ib" data-a="car" data-d="1" aria-label="Next"><span class="flip">${ic("chevR")}</span></button></div></div><div class="cast" id="cast-list">${item.cast?.length ? castCardsHtml(item.cast.map((actor) => ({ actor })), item) : `<span class="src-note">${t("loadingCharacters")}</span>`}</div></div>` : ""}
-      ${(hasTrailers(item) || isLikelyAnime(item)) ? `<div class="sec" id="sec-tr"><h3>${t("trailersExtras")}</h3>
+      ${(hasTrailers(item) || isLikelyAnime(item)) ? `<div class="sec sec-panel" id="sec-tr"><div class="rh"><h3>${t("trailers")}</h3><div class="ra"><button class="btn g sm" data-a="trailers-all">${t("seeAll")} ${ic("chevR")}</button></div></div>
         <div class="car">${trailerCardsHtml(item)}${isLikelyAnime(item) ? `<span class="src-note" id="themes-loading">${t("loadingThemes")}</span>` : ""}</div></div>` : ""}
       ${relatedSectionHtml(item)}
       ${itemBookmarks.length ? `<div class="sec" id="sec-bm"><h3>${t("bookmarks")}</h3>${bookmarksHtml(itemBookmarks)}</div>` : ""}
