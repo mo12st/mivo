@@ -5642,7 +5642,29 @@
     if (!(total > 0) || !list.length) return list;
     let max = 0;
     for (const r of list) max = Math.max(max, +r?.episode || 0);
-    return max > total ? [] : list;
+    if (max <= total) return list;
+    // A source that runs past the work's own count is filing something
+    // else beside it: Cinemeta keeps the Yani Neko specials (24 rows in
+    // season 0) next to the series' own twelve (season 1). Rejecting the
+    // list whole kept the mini's titles out and threw the stills away
+    // with them, which is how a row of episodes ends up with empty
+    // plates. The list is now cut by season instead: a row survives when
+    // the work has that season, so the specials stay out and the art
+    // stays in.
+    // What the work itself holds, season by season: a row survives when the
+    // work has that season and an episode with that number in it. A row past
+    // the work's count in a season it does hold is not this work's row
+    // either, which is the chained-specials case.
+    const counts = new Map();
+    for (const e of (Array.isArray(item?.episodes) ? item.episodes : [])) {
+      const season = +e?.season || 0, ep = +e?.episode || 0;
+      if (ep > (counts.get(season) || 0)) counts.set(season, ep);
+    }
+    if (!counts.size) return [];
+    return list.filter((r) => {
+      const season = +r?.season || 0, ep = +r?.episode || 0;
+      return counts.has(season) && ep >= 1 && ep <= counts.get(season);
+    });
   }
   function mergeEpisodeMetadata(episodes, rows, item = {}) {
     const eps = (Array.isArray(episodes) ? episodes : []).map((e) => ({ ...e }));

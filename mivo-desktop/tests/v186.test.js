@@ -48,7 +48,7 @@ test("his corrections preserved: pill, posters, no sidebar revival", () => {
   const wide = layer.split("\n").filter((l) => l.includes("aspect-ratio:16/9"));
   assert.deepEqual(wide, [
     ".mc.wide .poster.wide-p{width:var(--card-w-wide);aspect-ratio:16/9;position:relative;",
-    ".epc-th{position:relative;aspect-ratio:16/9;border-radius:10px;overflow:hidden;background:#17171b;",
+    ".epc-th{position:relative;aspect-ratio:16/9;border-radius:10px;overflow:hidden;background:var(--card);",
   ]);
   assert.ok(layer.includes(".mc .poster{aspect-ratio:2/3;border-radius:10px}"));
 });

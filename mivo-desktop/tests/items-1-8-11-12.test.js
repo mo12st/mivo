@@ -79,7 +79,8 @@ test("1: Arabic-name field only counts with Arabic script", () => {
   assert.ok(main.includes('[t("tags"), item.tags?.map(tagLabel).join(", "), null, null, null, true]'));
   assert.ok(main.includes('[t("sourceMaterial"), sourceValueLabel(item.source)]'));
   assert.ok(main.includes('[[t("format"), formatValueLabel(item.format)]]'));
-  assert.ok(main.includes('[t("arabicTitle"), hasArabicScript(item.ar_title) ? item.ar_title : null]'));
+  assert.ok(main.includes('[t("arabicTitle"), isArUi() && hasArabicScript(item.ar_title) ? item.ar_title : null]'),
+    "the Arabic name renders in the Arabic interface only, never beside the English one");
   assert.ok(main.includes('t("storySourceEnglish")'));
   assert.equal(I18N.t("ar", "story"), "القصة");
   assert.match(I18N.t("ar", "storySourceEnglish"), /بالإنجليزية من المصدر/);

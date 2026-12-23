@@ -7725,7 +7725,7 @@ async function vDetails(id, mediaType, gen = null) {
     ...(item.season && item.seasonYear ? [[t("seasonalAnime"), seasonLabel(item.season, item.seasonYear)]] : []),
     ...(item.format ? [[t("format"), formatValueLabel(item.format)]] : []),
     ...(item.episodesTotal ? [[t("episodes"), t("episodesCount")(item.episodesTotal)]] : []),
-    [t("arabicTitle"), hasArabicScript(item.ar_title) ? item.ar_title : null],
+    [t("arabicTitle"), isArUi() && hasArabicScript(item.ar_title) ? item.ar_title : null],
     [t("studio"), item.studio, item.studio ? [item.studio] : null, "studio-works"], [t("sourceMaterial"), sourceValueLabel(item.source)],
     [t("tags"), item.tags?.map(tagLabel).join(", "), null, null, null, true],
     [t("popularity"), item.popularity ? Number(item.popularity).toLocaleString() : null],

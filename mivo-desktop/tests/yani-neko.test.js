@@ -126,8 +126,27 @@ const miniRows = (n = 24) => Array.from({ length: n }, (_, i) => ({
 
 test("a list longer than the work is not this work's list", () => {
   const item = anilistItem();
-  assert.equal(O.rowsForWork(miniRows(24), item).length, 0,
-    "24 mini rows for a 12-episode work are rejected whole");
+  // The list is cut by season rather than rejected whole (2026-12-23): the
+  // whole-list rejection kept the mini's titles out and threw the stills
+  // away with them, so a row of episodes could show empty plates.
+  const chained = O.rowsForWork(miniRows(24), item);
+  assert.equal(chained.length, 12,
+    "a 24-row list filed in the work's own season is cut to the work's twelve");
+  assert.ok(chained.every((r) => +r.episode <= 12), "no row past the work's count survives");
+  // The real filing: Cinemeta keeps the specials in season 0 and the
+  // series' own twelve in season 1. The specials must stay out, and the
+  // work's own rows must arrive with their art.
+  const realFiling = [
+    ...Array.from({ length: 24 }, (_, i) => ({ season: 0, episode: i + 1,
+      name: `"Yani Neko" Mini Anime #${i + 1}`, thumbnail_url: null, _src: "cinemeta" })),
+    ...Array.from({ length: 12 }, (_, i) => ({ season: 1, episode: i + 1,
+      name: null, thumbnail_url: "https://img.example/w185/ep" + (i + 1) + ".jpg", _src: "cinemeta" })),
+  ];
+  const kept = O.rowsForWork(realFiling, item);
+  assert.equal(kept.length, 12, "the specials are not this work's rows");
+  assert.ok(kept.every((r) => +r.season === 1), "nothing from the specials' season survives");
+  assert.ok(kept.every((r) => !/Mini Anime/.test(r.name || "")), "no mini title survives");
+  assert.ok(kept.every((r) => /w185\/ep\d+\.jpg$/.test(r.thumbnail_url || "")), "the stills survive");
   const own = Array.from({ length: 12 }, (_, i) => ({ season: 1, episode: i + 1, name: `t${i + 1}` }));
   assert.equal(O.rowsForWork(own, item).length, 12, "the work's own 12 rows pass");
   assert.equal(O.rowsForWork(miniRows(24), { episodes: [] }).length, 24,
