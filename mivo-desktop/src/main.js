@@ -2253,13 +2253,16 @@ function closeProfMenu() {
   const m = $("#prof-menu"); if (m) m.hidden = true;
   $(".prof-top")?.setAttribute("aria-expanded", "false");
 }
+// The sections are words, not icons (F direction, approved 2026-12-23):
+// the plates put Home Discover Movies TV Anime Animation Library as a row
+// of text next to the wordmark, because a label is what the person is
+// actually reading, and a row of glyphs made every section a guess.
+const navItem = ([k]) =>
+  `<button class="ni ${view === k ? "on" : ""}" data-a="nav" data-to="${k}" aria-label="${esc(t(k))}"${view === k ? ' aria-current="page"' : ""}><span class="lbl">${t(k)}</span></button>`;
+const navHtml = () => `<nav id="side" class="nav" aria-label="Mivo">${NAV.map(navItem).join("")}</nav>`;
 function renderSide() {
-  // v1.5.7 (his neon mockup): no sidebar — one floating icon pill
-  // centred at the top, the active section expanded with its label.
-  // Brand/back live top-start, search + profile top-end (renderTop).
-  const item = ([k, i]) =>
-    `<button class="ni ${view === k ? "on" : ""}" data-a="nav" data-to="${k}" aria-label="${esc(t(k))}"${view === k ? ' aria-current="page"' : ""}>${ic(i)}<span class="lbl">${t(k)}</span></button>`;
-  $("#side").innerHTML = `<nav class="nav" aria-label="Mivo">${NAV.map(item).join("")}</nav>`;
+  const el = $("#side");
+  if (el) el.innerHTML = NAV.map(navItem).join("");
   $("#app").classList.toggle("collapsed", settings.collapsed);
   syncDlBadge();
 }
@@ -2275,6 +2278,7 @@ function renderTop() {
   $("#top").innerHTML = `
     <div class="brand" aria-label="Mivo"><img class="brand-gem" src="logo-${accentKey()}.png" alt=""><img class="wordmark" src="logo-wordmark.svg" alt="Mivo" width="96" height="34"></div>
     ${navStack.length || view !== "home" ? `<button class="ib" data-a="back" aria-label="${t("back")}" title="${t("back")}"><span class="flip">${ic("chevL")}</span></button>` : ""}
+    ${navHtml()}
     <div class="sp" style="flex:1"></div>
     <div class="sbar">${ic("search")}<input id="tsearch" value="${esc(CATALOG_VIEWS.includes(view) ? D.q : "")}" placeholder="${esc(t("searchPh"))}" autocomplete="off" aria-label="${t("discover")}"><kbd>Ctrl K</kbd>
       <div class="suggest" id="tsuggest" hidden></div></div>
@@ -2949,6 +2953,13 @@ function card(i, matchPct, o = {}) {
   if (se && prog?.label
       && !normEpLabel(prog.label).startsWith(`S${se.season} `)) prog = null;
   const seAttr = se ? ` data-season="${se.season}"` : "";
+  // Two card types, and only two (F direction, approved 2026-12-23):
+  // a portrait poster with the title under it, the default everywhere,
+  // and a wide card that survives in exactly three places because the
+  // width does work there - Continue Watching (the progress bar needs
+  // the run), the ranked row (the numeral lives in the picture) and the
+  // episode row. A fourth caller is a mistake, not a variant.
+  if (o.wide) return wideCard(i, { ...o, seAttr, matchPct, prog });
   // Normal portrait posters everywhere (user verdict on the
   // v1.7.4 wide backdrop cards: wants the normal posters).
   return `<div class="mc${o.rank ? " ranked" : ""}${o.inRail ? " hv" : ""}" tabindex="0" role="button" aria-label="${esc(["ar","eg"].includes(settings.lang) && i.ar_title ? i.ar_title : i.title)}" data-a="open" data-id="${esc(i.id)}" data-type="${esc(i.media_type)}"${seAttr}>
@@ -2958,6 +2969,25 @@ function card(i, matchPct, o = {}) {
       ? `${t("resume")}${prog.label ? " · " + esc(prog.label) : ""} · ${fmtTime(prog.pos)}${prog.dur ? " · " + t("timeLeft")(fmtTime(Math.max(0, prog.dur - prog.pos))) : ""}`
       : se ? [i.year, t("season")(se.season), se.count ? t("episodesCount")(se.count) : ""].filter(Boolean).map(esc).join(" · ")
       : [i.year, kindLabel(i)].filter(Boolean).map(esc).join(" · ")}</span></div>${o.inRail ? hoverCaption(i) : ""}</div>`;
+}
+// The wide card: a 16:9 still with the work's name on it, the rank
+// numeral inside the picture when the row is ranked, and the progress
+// run along the bottom edge when the row continues something. It has no
+// caption underneath - the picture is the caption - which is exactly why
+// it is not the default: a rail of these tells you less than a rail of
+// posters does.
+function wideCard(i, o = {}) {
+  const title = ["ar", "eg"].includes(settings.lang) && i.ar_title ? i.ar_title : i.title;
+  const match = o.matchPct ? `<span class="match-bdg">${t("matchPct")(o.matchPct)}</span>` : "";
+  return `<div class="mc wide${o.rank ? " ranked" : ""}${o.inRail ? " hv" : ""}" tabindex="0" role="button" aria-label="${esc(title)}" data-a="open" data-id="${esc(i.id)}" data-type="${esc(i.media_type)}"${o.seAttr || ""}>
+    <div class="poster wide-p"><div class="media">${art(i, true)}</div>
+      <span class="wide-shade" aria-hidden="true"></span>
+      ${o.rank ? `<span class="rank-num" aria-hidden="true">${o.rank}</span>` : ""}
+      ${match}
+      <b class="wide-t" dir="auto" title="${esc(title)}">${esc(title)}</b>
+      <div class="po"><div class="cbtns"><button class="cbtn" data-a="open" data-id="${esc(i.id)}" data-type="${esc(i.media_type)}"${o.seAttr || ""} aria-label="${t("moreDetails")}" title="${t("moreDetails")}">${ic("chevD")}</button><button class="cbtn${inList(i.id) ? " on" : ""}" data-a="wl" data-id="${esc(i.id)}" aria-pressed="${inList(i.id)}" aria-label="${inList(i.id) ? t("inLib") : t("addLib")}" title="${inList(i.id) ? t("inLib") : t("addLib")}">${ic(inList(i.id) ? "check" : "plus")}</button><button class="cbtn play" data-a="watch" data-id="${esc(i.id)}" aria-label="${t("watchNow")}" title="${t("watchNow")}">${ic("play")}</button></div></div>
+      ${progressBar(o.prog)}
+    </div></div>`;
 }
 // Scene bookmark card (Library + Details): frame, moment, note.
 function bookmarkCard(b) {
@@ -3943,7 +3973,7 @@ function vHome() {
   // image-only): logo artwork or big title, meta, overview and big
   // Watch / Details / Library buttons. Clicking the image itself
   // still opens details; dots switch slides.
-  const html = spot.length ? `<section class="spot spot-hero" id="spot" aria-roledescription="carousel">${spot.map((i, k) => `<div class="slide${k === spIdx ? " on" : ""}" aria-hidden="${k !== spIdx}"><button class="spot-img" data-a="open" data-id="${esc(i.id)}" data-type="${esc(i.media_type)}" aria-label="${esc(i.title)}" tabindex="${k === spIdx ? 0 : -1}">${art(i, true, k === spIdx, k !== spIdx)}</button><div class="shade"></div><div class="sc"><div class="tagrow"><span class="tag">${t("featured")}</span><span class="kind-tag">${kindLabel(i)}</span></div>${titleLogoHtml(i, k === spIdx)}${meta(i)}${i.overview ? `<p dir="auto">${esc(i.overview)}</p>` : ""}<div class="acts"><button class="btn p lg" data-a="watch" data-id="${esc(i.id)}">${ic("play")}${t("watchNow")}</button><button class="btn s lg" data-a="open" data-id="${esc(i.id)}" data-type="${esc(i.media_type)}">${ic("info")}${t("moreDetails")}</button><button class="btn s lg icon-only ${inList(i.id) ? "on" : ""}" data-a="wl" data-id="${esc(i.id)}" aria-pressed="${inList(i.id)}" aria-label="${inList(i.id) ? t("inLib") : t("addLib")}" title="${inList(i.id) ? t("inLib") : t("addLib")}">${ic(inList(i.id) ? "check" : "plus")}</button></div></div></div>`).join("")}${spot.length > 1 ? `<div class="spot-thumbs">${spot.map((i, k) => `<button data-a="spot" data-i="${k}" class="spot-thumb${k === spIdx ? " on" : ""}" aria-label="${esc(displayTitle(i))}" title="${esc(displayTitle(i))}"${k === spIdx ? ' aria-current="true"' : ""}><span class="spot-thumb-t" dir="auto">${esc(displayTitle(i))}</span><span class="spot-thumb-bar"><i></i></span></button>`).join("")}</div>` : ""}</section>` : "";
+  const html = spot.length ? `<section class="spot spot-hero" id="spot" aria-roledescription="carousel">${spot.map((i, k) => `<div class="slide${k === spIdx ? " on" : ""}" aria-hidden="${k !== spIdx}"><button class="spot-img" data-a="open" data-id="${esc(i.id)}" data-type="${esc(i.media_type)}" aria-label="${esc(i.title)}" tabindex="${k === spIdx ? 0 : -1}">${art(i, true, k === spIdx, k !== spIdx)}</button><div class="shade"></div><div class="sc"><div class="hero-block">${titleLogoHtml(i, k === spIdx)}${meta(i)}<div class="acts"><button class="btn p lg" data-a="watch" data-id="${esc(i.id)}">${ic("play")}${t("play")}</button><button class="btn s lg" data-a="open" data-id="${esc(i.id)}" data-type="${esc(i.media_type)}">${ic("info")}${t("moreDetails")}</button></div></div></div></div>`).join("")}${spot.length > 1 ? `<div class="spot-dots" role="tablist" aria-label="${esc(t("featured"))}">${spot.map((i, k) => `<button data-a="spot" data-i="${k}" role="tab" class="spot-dot${k === spIdx ? " on" : ""}" aria-label="${esc(displayTitle(i))}" title="${esc(displayTitle(i))}" aria-selected="${k === spIdx}"></button>`).join("")}</div>` : ""}</section>` : "";
   // Personalized rows (affinity/picks/because/wrapped) are NOT built
   // in first paint: v0.6.0 defers them to idle time, chunked with
   // yields, into #home-personal. They were the heaviest synchronous
@@ -3970,7 +4000,7 @@ function vHome() {
     if (out) { railCount++; budget -= cap; }
     return out;
   };
-  const contRail = add(t("contWatch"), hist, { noExpand: true });
+  const contRail = add(t("contWatch"), hist, { noExpand: true, wide: true });
   // One title per screen: the hero works do not repeat in the
   // discovery rails below (Continue Watching above may still
   // resume one — that is a different job, not a duplicate).
@@ -3980,7 +4010,7 @@ function vHome() {
     + `<div id="home-season"></div>`
     + `<div id="home-trending-anime"></div>`
     + add(t("myList"), myList(), { all: "library", rail: "mylist" })
-    + add(t("topRatedRail"), byRating, { all: "discover", ranked: true, cap: 10 })
+    + add(t("topRatedRail"), byRating, { all: "discover", ranked: true, cap: 10, wide: true })
     + add(t("popMovies"), railItems("Trending Movies"), { all: "movies" })
     + add(t("popTv"), railItems("Trending Series"), { all: "tv" })
     + add(t("animeColl"), railItems("Anime").filter((i) => isAnime(i)), { all: "anime" })

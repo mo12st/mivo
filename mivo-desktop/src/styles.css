@@ -2980,3 +2980,112 @@ body::after{
    looking at into 560px.
    ========================================================================== */
 .dback{height:clamp(260px,100vh - 400px,660px)}
+
+/* ==========================================================================
+   F DIRECTION — the card system and the hero (approved 2026-12-23)
+   --------------------------------------------------------------------------
+   The owner approved the F plates in both languages and the plates are the
+   spec. This block is the part of them that is a rule rather than a picture:
+
+   1. Two card types, no third. A portrait poster 152x228 with the title
+      under it in the app's own face, one size for every title, is the
+      default everywhere. A wide card exists only where the width does
+      work: Continue Watching (the progress run), the ranked row (the
+      numeral lives in the picture) and the episode row.
+   2. A rail of posters reads as a shelf, so its captions are one line and
+      carry the name only. The year and the kind live on the card's own
+      page; under a poster they were a second line of small print that
+      broke the shelf into ragged rows.
+   3. The hero announces a work with its own mark. The logo is an image:
+      height and max width, never a font size, never recoloured, never
+      tracked. It carries its own colour, so it gets a soft scrim behind
+      the block rather than a filter over the art.
+   ========================================================================== */
+:root{--card-w:152px;--card-gap:12px;--card-w-wide:240px}
+.rail-car,.car{gap:var(--card-gap)}
+.mc{width:var(--card-w)}
+.mc .poster{aspect-ratio:2/3;border-radius:10px}
+.cap{padding:8px 2px 0}
+.mc .cap b{font-size:13px;font-weight:600;line-height:1.4;letter-spacing:0;
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-height:0;padding-bottom:0;
+  display:block;-webkit-line-clamp:unset}
+/* In a rail the caption is the name, nothing else. */
+.rail .mc .cap span,.sec .mc .cap span{display:none}
+
+/* The wide card. */
+.mc.wide{width:var(--card-w-wide)}
+.mc.wide.ranked{display:block;width:var(--card-w-wide);grid-template-columns:none}
+.mc.wide .poster.wide-p{width:var(--card-w-wide);aspect-ratio:16/9;position:relative;
+  border-radius:10px;overflow:hidden;background:#17171b}
+.mc.wide .poster.wide-p .media,.mc.wide .poster.wide-p .art,
+.mc.wide .poster.wide-p .art img{width:100%;height:100%;object-fit:cover;display:block}
+.mc.wide .wide-shade{position:absolute;inset:0;z-index:1;pointer-events:none;
+  background:linear-gradient(to top, rgba(8,8,10,.88) 0%, rgba(8,8,10,.55) 26%, rgba(8,8,10,0) 58%)}
+.mc.wide .wide-t{position:absolute;z-index:2;inset-inline:12px;bottom:10px;
+  font-size:13px;font-weight:700;line-height:1.3;color:var(--text);
+  text-shadow:0 1px 8px rgba(0,0,0,.85);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.mc.wide .rank-num{position:absolute;z-index:2;top:2px;inset-inline-start:10px;
+  font:800 40px/1 var(--font-head);color:#fff;letter-spacing:-.03em;
+  text-shadow:0 3px 14px rgba(0,0,0,.75)}
+.mc.wide .match-bdg{position:absolute;z-index:2;top:8px;inset-inline-end:8px}
+.mc.wide .pbar{position:absolute;z-index:2;inset-inline:0;bottom:0;height:3px;border-radius:0;margin:0}
+.mc.wide .po{inset:0;z-index:3}
+
+/* Hero: the plate's hero is one full-bleed picture with the work's own
+   mark bottom-left, the facts under it, two actions, and a soft scrim
+   that follows the block instead of a panel that cuts the art in half.
+   The scrim is not decoration: a logo carries its own colour, and
+   Inception's red on a teal city measured 2.50:1 with nothing behind it. */
+.spot-hero{margin:-96px calc(-1*var(--vpx)) 0;border-radius:0;box-shadow:none;
+  height:clamp(470px,66vh,660px)}
+.spot-hero .slide .spot-img{inset-inline-start:0;bottom:0}
+.spot-hero .shade{inset-inline-start:0;bottom:0;z-index:2;background:
+  linear-gradient(0deg, rgba(8,8,10,.96) 0%, rgba(8,8,10,.62) 20%, rgba(8,8,10,0) 52%),
+  linear-gradient(90deg, rgba(8,8,10,.9) 0%, rgba(8,8,10,.58) 28%, rgba(8,8,10,0) 58%)}
+[dir="rtl"] .spot-hero .shade{background:
+  linear-gradient(0deg, rgba(8,8,10,.96) 0%, rgba(8,8,10,.62) 20%, rgba(8,8,10,0) 52%),
+  linear-gradient(270deg, rgba(8,8,10,.9) 0%, rgba(8,8,10,.58) 28%, rgba(8,8,10,0) 58%)}
+.spot-hero .sc{position:absolute;inset-inline-start:56px;bottom:56px;top:auto;
+  width:min(660px,62%);padding:0;display:block;justify-content:flex-start;gap:0;pointer-events:none}
+.spot-hero .sc .acts .btn{pointer-events:auto}
+.hero-block{position:relative;display:flex;flex-direction:column;align-items:flex-start;gap:14px;
+  max-width:min(660px,100%)}
+.hero-block .meta{margin:0;font-size:13.5px;max-width:100%}
+.hero-block .acts{margin-top:8px;display:flex;gap:10px}
+.hero-block .btn.lg{height:44px;padding-inline:24px;border-radius:11px;font-size:14px}
+.spot-logo{max-width:min(380px,100%);max-height:64px;width:auto;height:auto;
+  object-fit:contain;object-position:left bottom;filter:drop-shadow(0 4px 18px rgba(0,0,0,.55))}
+[dir="rtl"] .spot-logo{object-position:right bottom}
+/* The carousel's own control: five heroes used to be five 168px thumbs
+   across the bottom of the picture, which was a second rail sitting on
+   the first. A dot says the same thing in 40px. */
+.spot-thumbs{display:none}
+.spot-dots{position:absolute;z-index:5;inset-inline-start:56px;bottom:24px;display:flex;gap:8px}
+.spot-dot{width:18px;height:3px;border-radius:99px;border:0;padding:0;cursor:pointer;
+  background:rgba(255,255,255,.28);transition:background var(--t),width var(--t)}
+.spot-dot:hover{background:rgba(255,255,255,.5)}
+.spot-dot.on{width:30px;background:var(--red)}
+.spot-dot:focus-visible{outline:2px solid var(--red);outline-offset:3px}
+
+/* The top bar is one row: wordmark, sections as words, then the things
+   that are tools (search, control centre, profile) at the end. The pill
+   that floated over the content is gone - a section list is not an
+   overlay, and it covered the hero it was floating on. */
+#top{gap:20px;padding-inline:36px}
+#top .brand{order:0}
+#side{position:static;top:auto;bottom:auto;inset-inline:auto;transform:none;
+  width:auto;height:auto;padding:0;margin:0;border:0;border-radius:0;
+  background:none;box-shadow:none;display:block;flex:none;z-index:auto}
+#side .nav{display:flex;flex-direction:row;align-items:center;gap:2px}
+#side .ni{width:auto;height:34px;padding:0 11px;border-radius:8px;border:0;
+  background:none;color:var(--muted);font:600 13.5px/1 var(--font-body);
+  display:inline-flex;align-items:center;gap:0;white-space:nowrap}
+#side .ni .lbl{display:inline;font:inherit}
+#side .ni:hover,#side .ni:focus-visible{width:auto;padding:0 11px;
+  background:rgba(255,255,255,.06);color:var(--text)}
+#side .ni.on{width:auto;padding:0 11px;background:none;color:var(--text);
+  font-weight:700;box-shadow:none;border:0}
+#side .ni.on::before{display:none}
+#side .ni.on svg{color:var(--text)}
+@media(max-width:1240px){#top .wordmark{display:none}#side .ni{padding:0 8px;font-size:13px}}
+@media(max-width:1100px){#side .ni{padding:0 7px;font-size:12.5px}}
