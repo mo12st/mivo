@@ -87,3 +87,36 @@ test("no audio row is capped: the panel maps every row", () => {
   assert.equal(/rows\.slice\(/.test(body), false, "the audio list must not be sliced");
   assert.match(body, /rows\.map\(\(r\) =>/);
 });
+
+test("a missing rendition never fails the stream, and only a real failure marks the row", () => {
+  // The guard sits before the generic recovery, which would see the 404
+  // and fail the whole candidate over.
+  const err = main.indexOf('hls.on(window.Hls.Events.ERROR');
+  const guard = main.indexOf('/audioTrack/i.test(String(data?.details || ""))');
+  const generic = main.indexOf("const decision = ORCH?.decideHlsRecovery", err);
+  assert.ok(err > 0 && guard > err && generic > guard,
+    "the audio-track guard must run before the generic recovery");
+  const body = main.slice(guard, generic);
+  assert.match(body, /hls\.audioTrack = back/, "it must revert to the last track that worked");
+  assert.match(body, /audio-track-fail index=/);
+  assert.match(body, /return;/, "and it must not fall through to failover");
+  // Nothing is pre-marked: the set only grows from a real failure.
+  assert.equal(/audioTrackFailed\.add\([^)]*\)\s*;?\s*\/\/ (guess|assume)/.test(main), false);
+  const add = main.indexOf("audioTrackFailed.add(");
+  assert.ok(add > guard, "the mark is added inside the failure path only");
+  // And it clears when a switch lands.
+  assert.match(main, /audioTrackFailed\.delete\(k\)/);
+  assert.match(main, /AUDIO_TRACK_SWITCHED/);
+});
+
+test("a row that cannot be selected does not look like a button", () => {
+  const at = main.indexOf('if (r.origin === "file")');
+  assert.ok(at > 0, "file rows must render as information, not a button");
+  const body = main.slice(at, at + 200);
+  assert.match(body, /asopt static/);
+  assert.match(body, /aria-disabled="true"/);
+  // And the dead mark is only rendered from the failed set.
+  assert.match(main, /audioTrackFailed\.has\(audioTrackKey\(wk, r\.index\)\)/);
+  assert.ok(i18n.includes('audioTrackDead:"not on this CDN"'));
+  assert.ok(i18n.includes('audioTrackDead:"مش متاح على السيرفر ده"'));
+});
