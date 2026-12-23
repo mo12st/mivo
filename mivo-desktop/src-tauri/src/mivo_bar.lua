@@ -404,6 +404,16 @@ end
 local proof_shot = os.getenv("MIVO_BAR_PROOF_SHOT")
 local proof_delay = tonumber(os.getenv("MIVO_BAR_PROOF_DELAY") or "6") or 6
 
+-- Proof runs leave a marker the moment the script is up, so a missing
+-- report can be told apart from a script that never loaded.
+if proof_shot then
+    local f = io.open(proof_shot .. ".loaded", "w")
+    if f then
+        f:write("mivo_bar.lua loaded, mpv=" .. tostring(mp.get_property("mpv-version")) .. "\n")
+        f:close()
+    end
+end
+
 local function jstr(v)
     local s = tostring(v)
     s = s:gsub("\\", "\\\\")

@@ -281,9 +281,23 @@ pub fn mpv_play(
         // Mivo's own bar replaces mpv's OSC: same overlay, Mivo's controls.
         opt("osc", "no");
         if native_controls {
+            // libmpv sets load-scripts=no by default (scripts are usually an
+            // application feature), and that switch also covers --script. The
+            // bar is a script, so it has to be asked for.
+            opt("load-scripts", "yes");
             match write_bar_script() {
-                Some(path) => { opt("script", &path); }
-                None => { /* no script, no bar: the picture still plays */ }
+                Some(path) => {
+                    if std::env::var("MIVO_MPV_LOG").is_ok() {
+                        eprintln!("mivo-bar: script={} exists={}", path,
+                            std::path::Path::new(&path).is_file());
+                    }
+                    opt("script", &path);
+                }
+                None => {
+                    if std::env::var("MIVO_MPV_LOG").is_ok() {
+                        eprintln!("mivo-bar: could not write the bar script");
+                    }
+                }
             }
         }
         if !headers.is_empty() {

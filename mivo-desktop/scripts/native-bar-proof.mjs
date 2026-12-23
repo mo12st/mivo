@@ -139,7 +139,14 @@ async function main() {
     }
     await sleep(1000);
   }
-  if (!report) throw new Error(`the bar wrote no report at ${reportPath} within 150s`);
+  if (!report) {
+    const marker = `${shot}.loaded`;
+    if (existsSync(marker)) {
+      throw new Error(`the bar script loaded but wrote no report at ${reportPath} within 150s`
+        + ` (marker: ${readFileSync(marker, "utf8").trim()})`);
+    }
+    throw new Error(`the bar script never loaded: no ${marker} and no report within 150s`);
+  }
   log(`report ${JSON.stringify(report)}`);
 
   const problems = [];
