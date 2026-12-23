@@ -80,7 +80,11 @@ test("item8: episode tile shows E-number without still", () => {
   // Item 2 (local batch): the E-number tile repeated the row
   // title on the same red gradient; neutral varied placeholder
   // with no number replaces it.
-  assert.ok(main.includes('class="art ep-ph"'));
+  // Changed deliberately (2026-12-24): the empty tile is a plate carrying
+  // the episode number and title, not a bare glyph; it still is not a red
+  // gradient and still does not repeat the title as "Show · E5".
+  assert.ok(main.includes('class="art-ph ep-ph"'), "the plate is the empty state");
+  assert.ok(main.includes("<b>E${e.episode}</b>"), "the plate names the number");
   assert.ok(!main.includes(": `E${e.episode}`,"));
   assert.ok(!main.includes("generic ? `${item.title} · E${e.episode}`"));
 });

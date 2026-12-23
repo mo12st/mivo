@@ -19,15 +19,15 @@ test("the defocus layer is a sibling of the parallax wrapper, not a child", () =
     "the soft layer sits beside .dback-in inside the banner");
 });
 
-test("the defocus layer is one named selector and it uses no filter", () => {
-  const rule = css.match(/\.dback-soft\{[^}]*\}/);
-  assert.ok(rule, ".dback-soft exists");
-  assert.match(rule[0], /pointer-events:none/, "it cannot swallow clicks");
-  assert.ok(!/filter:/.test(rule[0]), "no filter on the defocus layer");
-  assert.ok(!/backdrop-filter/.test(rule[0]), "no backdrop-filter on the defocus layer");
-  assert.match(rule[0], /mask-image:linear-gradient/, "the ramp is a mask");
-  // exactly one rule defines it
-  assert.equal((css.match(/\.dback-soft\{/g) || []).length, 1);
+// Rewritten deliberately (2026-12-24): the layer this guarded is gone. It
+// painted the provider's 480px backdrop under the medium one, which on some
+// titles is a different photograph, so its mask drew a hard line across the
+// hero. The rule now is that the layer does not exist at all - no dead CSS
+// for the next agent to reason about.
+test("the defocus layer is gone, and no filter took its place", () => {
+  assert.equal((css.match(/\.dback-soft\{/g) || []).length, 0,
+    "no .dback-soft rule is left behind");
+  assert.ok(!/\.dback-soft/.test(main), "nothing renders it");
 });
 
 // Rewritten deliberately (2026-12-24). This guard used to require the foot

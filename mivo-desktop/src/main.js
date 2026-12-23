@@ -5550,6 +5550,17 @@ function episodesHtml(item, season, currentEp = null) {
   const epThumb = (e) => (e.thumbnail_url
     && e.thumbnail_url !== item.backdrop_url && e.thumbnail_url !== item.poster_url
     && (thumbCount.get(e.thumbnail_url) || 0) < 3) ? e.thumbnail_url : null;
+  // The card's empty state carries what the card DOES know - the episode
+  // number and its title - on the placeholder tone, instead of a glyph in a
+  // void: a season with no art is then a row that reads E1..E12 rather than
+  // a row of grey boxes that look like failed loads.
+  const epPlate = (e) => {
+    const [g1, g2] = epPhGrad
+      ? epPhGrad(`${item.title}:${e.season}:${e.episode}`)
+      : ["#2B3138", "#171A1F"];
+    const nm = e.name && !/^episode\s*\d+$/i.test(String(e.name).trim()) ? e.name : "";
+    return `<div class="art-ph ep-ph" style="--ph1:${g1};--ph2:${g2}" aria-hidden="true"><b>E${e.episode}</b>${nm ? `<small dir="auto">${esc(nm)}</small>` : ""}</div>`;
+  };
   const epArt = (e, idx = 99) => { const raw = epThumb(e);
     // Cinemeta stills redirect to TMDB w780 (~59KB each); w185 is
     // ~6KB and paints instantly in the 196px row, w342 upgrades
@@ -5558,15 +5569,7 @@ function episodesHtml(item, season, currentEp = null) {
     const thBig = th && th.includes("/w185.") ? th.replace("/w185.", "/w342.") : null;
     // No fallback to series art (that is the duplicate); without an
     // own still, a distinct designed placeholder per episode.
-    if (!th) {
-      // Item 2: no real still -> neutral varied placeholder with
-      // no number on it (the row title already names the episode
-      // once); never the same red gradient down the whole list.
-      const [g1, g2] = epPhGrad
-        ? epPhGrad(`${item.title}:${e.season}:${e.episode}`)
-        : ["#2B3138", "#171A1F"];
-      return `<div class="art ep-ph" style="--ph1:${g1};--ph2:${g2}" aria-hidden="true"><span class="ep-ph-ic">${ic("film")}</span></div>`;
-    }
+    if (!th) return `<div class="art">${epPlate(e)}</div>`;
     // The card's base layer is the designed empty state, not the poster
     // placeholder: the still paints over it when it loads, and when the
     // URL 404s (Cinemeta hands out episode stills that do not exist for
@@ -5576,8 +5579,7 @@ function episodesHtml(item, season, currentEp = null) {
       year: null, genres: [],
       backdrop_url: th, poster_url: null, logo_url: null },
       true, false, false, idx < 8, thBig);
-    return html.replace(/<div class="art-ph"[^>]*>[\s\S]*?<\/div>/,
-      `<div class="art-ph ep-ph" aria-hidden="true"><span class="ep-ph-ic">${ic("film")}</span></div>`); };
+    return html.replace(/<div class="art-ph"[^>]*>[\s\S]*?<\/div>/, epPlate(e)); };
   return `<div class="car ep-car">${eps.map((e, epIdx) => {
     const label = `S${e.season} E${e.episode}`;
     const isWatched = seen.has(label);
@@ -7977,9 +7979,9 @@ async function vDetails(id, mediaType, gen = null) {
     <div class="dback${ORCH?.isStripBanner?.(item.backdrop_url) ? " dback-strip" : ""}"><div class="dback-in">${bannerArt(item)}</div>${softFootHtml(item)}</div>
     <div class="dmain"><div class="dside"><div class="dposter">${art(item, false, true)}</div></div>
       <div class="dinfo">
-      ${item.genres?.length ? `<div class="gen-line">${item.genres.map((g) => `<button data-a="dgenre" data-g="${esc(g)}">${esc(genreLabel(g))}</button>`).join("<i aria-hidden=\"true\">·</i>")}</div>` : ""}
       ${detailsTitleHtml(item)}
       ${factsLineHtml(item)}
+      ${item.genres?.length ? `<div class="gen-line">${item.genres.map((g) => `<button data-a="dgenre" data-g="${esc(g)}">${esc(genreLabel(g))}</button>`).join("<i aria-hidden=\"true\">·</i>")}</div>` : ""}
       <div class="acts">
         <button class="btn p lg" data-a="watch" data-prep="1" data-id="${esc(id)}"${playEp}>${ic("play")}${playLabel}</button>
         <div class="act-wrap">

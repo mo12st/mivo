@@ -120,8 +120,12 @@ test("2: generic episode name localizes, number named once", () => {
   assert.ok(html.includes("الحلقة 5"));
   assert.ok(!html.includes("Episode 5"), "no English generic name");
   assert.ok(!html.includes('class="en"'), "no duplicate number column");
-  assert.ok(!html.includes(">E5<") && !html.includes("S1 · E5"),
-    "no E-number tile / SxEx repeat");
+  // Changed deliberately (2026-12-24): the empty plate now carries the
+  // episode number and title, so a season with no art reads E1..E12 instead
+  // of a row of grey boxes. The rule that still holds is that the row does
+  // not repeat the season/episode a third time under the title.
+  assert.ok(html.includes(">E5<"), "the empty plate names the episode number");
+  assert.ok(!html.includes("S1 · E5"), "no SxEx repeat under the title");
   assert.equal((html.match(/الحلقة 5/g) || []).length >= 1, true);
   // Neutral varied placeholders, not the same red gradient.
   const grads = [...html.matchAll(/--ph1:(#[0-9A-Fa-f]{6})/g)].map((m) => m[1]);
