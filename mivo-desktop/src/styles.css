@@ -220,7 +220,7 @@ kbd{font:600 11px Manrope,sans-serif;background:rgba(255,255,255,.07);border-rad
 .dbanner-trailer-ic{width:34px;height:34px;border-radius:50%;background:var(--red);display:grid;place-items:center;flex:none}
 .dbanner-trailer-ic svg{width:17px;height:17px;margin-inline-start:2px}
 @media(max-width:720px){.dbanner-trailer{top:14px;inset-inline-end:16px;height:44px;padding-inline-end:16px}.dtop{top:14px;inset-inline-start:16px}}
-.dmain{display:grid;grid-template-columns:clamp(190px,19vw,240px) minmax(0,1fr);gap:clamp(24px,3vw,40px);padding:0 32px;margin:-240px auto 0;max-width:1480px;width:100%;position:relative;z-index:3;align-items:end}
+.dmain{display:grid;grid-template-columns:clamp(190px,19vw,240px) minmax(0,1fr);gap:clamp(24px,3vw,40px);padding:0 var(--vpx);margin:-240px auto 0;max-width:1480px;width:100%;position:relative;z-index:3;align-items:end}
 .dposter{position:relative;width:100%;max-width:240px;aspect-ratio:2/3;border-radius:14px;overflow:hidden;flex:none;box-shadow:0 24px 60px rgba(0,0,0,.6);border:1px solid var(--line)}
 .dinfo{flex:1;min-width:0;display:flex;flex-direction:column;gap:14px;padding-bottom:6px}
 .dinfo h1{margin:0;font-size:clamp(30px,3.6vw,46px);font-weight:800;line-height:1.05;letter-spacing:-.025em;text-wrap:balance}
@@ -258,7 +258,7 @@ button.ext-card{cursor:pointer}
 .ext-card.mal .ext-bar i{background:#6ea0ff}
 .ext-sub{color:var(--muted);font-size:12.5px;font-weight:600;line-height:1.45}
 .mal-acts{display:flex;gap:8px;flex-wrap:wrap;margin-top:2px}
-.dbody{padding:10px 32px 0;max-width:1480px;margin-inline:auto;width:100%}
+.dbody{padding:10px var(--vpx) 0;max-width:1480px;margin-inline:auto;width:100%}
 .sec{margin-top:44px}
 .sec>h3{margin:0 0 16px;font-size:18px;font-weight:800;display:flex;align-items:center;justify-content:space-between;gap:12px}
 .kv{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:18px 28px;background:var(--bg2);border-radius:16px;padding:22px 24px}
@@ -3438,9 +3438,10 @@ body:has(.dwrap) #top .sbar{background:var(--card);border-color:var(--line)}
    the picture still behind it. */
 .dwrap .dback{height:clamp(520px,110vh,940px)}
 .dwrap .dmain{margin-top:-680px}
-.about-panel{position:relative;z-index:2;max-width:1400px;margin:290px auto 0;padding:22px 26px 18px;
+.about-panel{position:relative;z-index:2;max-width:1480px;margin:290px auto 0;padding:22px 26px 18px;
   background:color-mix(in srgb,var(--field,var(--bg)) 90%,transparent);
   border:1px solid rgba(255,255,255,.10);border-radius:18px}
+@media(max-width:900px){.about-panel{margin-top:40px}}
 .about-panel .d-overview{max-width:78ch;margin:0;border:0;background:none;border-radius:0;padding:0;
   font-size:15px;line-height:1.62;color:var(--soft)}
 /* The credits line: one line under the synopsis, small and quiet, the way
