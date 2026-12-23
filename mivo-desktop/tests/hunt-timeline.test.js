@@ -10,6 +10,7 @@ const { test } = require("node:test");
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
+const vm = require("node:vm");
 
 require("../src/hunt-timeline.js");
 const HUNT = globalThis.MivoHuntTimeline;
@@ -216,4 +217,81 @@ test("the module is loaded before main.js", () => {
   const at = index.indexOf('src="hunt-timeline.js"');
   assert.ok(at > 0, "index.html does not load hunt-timeline.js");
   assert.ok(at < index.indexOf('src="main.js"'));
+});
+
+// ---- a play that fails must still leave a number ----------------------
+
+function sliceBetween(startMarker, endMarker) {
+  const a = main.indexOf(startMarker);
+  assert.ok(a > 0, `gone from main.js: ${startMarker}`);
+  const b = main.indexOf(endMarker, a);
+  assert.ok(b > a, `gone from main.js: ${endMarker}`);
+  return main.slice(a, b);
+}
+
+const GIVEUP = "function reportHuntGiveUp(";
+const giveUpSrc = () => sliceBetween(GIVEUP, "\nfunction finishPlayTiming(");
+
+function giveUp({ timeline, alreadyReported = false }) {
+  const logs = [];
+  const ctx = {
+    huntTimeline: timeline,
+    huntTimelineReported: alreadyReported,
+    lastTtff: null,
+    phaseLog: (line) => logs.push(String(line)),
+    String, Math, Object, Number, JSON,
+  };
+  vm.runInNewContext(giveUpSrc() + "\nreportHuntGiveUp('failReasonNoSource');",
+    vm.createContext(ctx), { timeout: 2000 });
+  return { logs, ctx };
+}
+
+test("a play that finds nothing writes the timeline with its reason", () => {
+  const now = clock();
+  const tl = HUNT.createHuntTimeline(now);
+  tl.mark("play");
+  now.set(140);
+  tl.mark("huntStart");
+  tl.familyStart("cur:alpha");
+  now.set(900);
+  tl.familyEnd("cur:alpha", { streams: 0, state: "failed" });
+  tl.familyStart("cur:beta");            // still running when it gave up
+  now.set(1200);
+  const { logs, ctx } = giveUp({ timeline: tl });
+  // One give-up line plus the slowest families, including the one still
+  // running when the play gave up: that is the family it was waiting on.
+  assert.equal(logs.length, 3, logs.join(" | "));
+  assert.match(logs[0], /^hunt-giveup /);
+  assert.match(logs[0], /outcome=no-frame/);
+  assert.match(logs[0], /reason=failReasonNoSource/);
+  assert.match(logs[0], /reached=play,huntStart/,
+    "the stages it actually reached must be named");
+  assert.match(logs[0], /familiesRunning=1/);
+  assert.match(logs[1], /^hunt-family name=cur:alpha ms=760 streams=0 state=failed/);
+  assert.match(logs[2], /^hunt-family name=cur:beta ms=\? streams=0 state=running/);
+  assert.equal(ctx.huntTimelineReported, true);
+  assert.equal(ctx.lastTtff.huntOutcome, "failReasonNoSource");
+  assert.ok(ctx.lastTtff.hunt, "the report must ride on the ttff record too");
+});
+
+test("the give-up line is written once, and never after a first frame", () => {
+  const now = clock();
+  const tl = HUNT.createHuntTimeline(now);
+  tl.mark("play");
+  const first = giveUp({ timeline: tl });
+  assert.equal(first.logs.length, 1);
+  const again = giveUp({ timeline: tl, alreadyReported: true });
+  assert.equal(again.logs.length, 0, "a reported play must not log twice");
+  const none = giveUp({ timeline: null });
+  assert.equal(none.logs.length, 0, "no timeline, no line");
+});
+
+test("the failure screen is where the give-up line is written", () => {
+  assert.ok(main.includes("reportHuntGiveUp(reasonKey || \"no-frame\");"),
+    "paintPlayerFail must write the give-up line: it is the one funnel");
+  assert.ok(main.includes("huntTimelineReported = true;"),
+    "the first-frame report must mark the play as reported");
+  assert.ok(main.includes("let huntTimelineReported = false;"));
+  assert.ok(main.includes("huntTimelineReported = false;"),
+    "each play starts unreported");
 });

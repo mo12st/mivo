@@ -113,10 +113,15 @@ let lastTtff = null;
 // fed by the run for that work only, written to the play-log ring at the
 // first frame. Measurement never blocks playback.
 let huntTimeline = null, huntTimelineKey = null;
+// One line per play, whichever way it ends: at the first frame, or when the
+// play gives up. Without the second, a film that finds nothing left no
+// number at all - the case most worth measuring produced nothing.
+let huntTimelineReported = false;
 function beginHuntTimeline(item, episode) {
   huntTimeline = HUNT?.createHuntTimeline
     ? HUNT.createHuntTimeline(() => performance.now()) : null;
   huntTimelineKey = item ? workKey(item, episode) : null;
+  huntTimelineReported = false;
   huntTimeline?.mark("play");
   // A prefetch may already be hunting this title. Its start is before the
   // press and the timeline says so (negative click->hunt) instead of
@@ -156,6 +161,30 @@ function newPlayTiming(source) {
   }
   return timing;
 }
+// A play that ends without a frame writes the same timeline with the reason
+// and the stage it stopped at. Measurement only: it never changes what the
+// screen does, and it never blocks the failure.
+function reportHuntGiveUp(reason = "no-frame") {
+  const tl = huntTimeline;
+  if (!tl || huntTimelineReported) return false;
+  huntTimelineReported = true;
+  try {
+    const hunt = tl.report();
+    lastTtff = { ...(lastTtff || {}), hunt, huntOutcome: String(reason) };
+    const stages = ["play", "huntStart", "firstCandidate", "firstClean", "pick"]
+      .filter((k) => hunt.marks[k] != null).join(",");
+    phaseLog(tl.line().replace("hunt-timeline", "hunt-giveup")
+      + ` outcome=no-frame reason=${String(reason)}`
+      + ` reached=${stages || "none"}`
+      + ` familiesRunning=${hunt.stillRunning}`);
+    for (const f of hunt.families.slice()
+      .sort((a, b) => (b.ms || 0) - (a.ms || 0)).slice(0, 5))
+      phaseLog(`hunt-family name=${f.name}`
+        + ` ms=${f.ms == null ? "?" : Math.round(f.ms)}`
+        + ` streams=${f.streams} state=${f.state}`);
+  } catch { /* a measurement never blocks a failure */ }
+  return true;
+}
 function finishPlayTiming(timing, ctx = null) {
   if (!timing || timing.reported) return;
   timing.reported = true;
@@ -169,6 +198,7 @@ function finishPlayTiming(timing, ctx = null) {
     rebuffers: timing.rebuffers || 0,
     rebufferMs: Math.round(timing.rebufferMs || 0), at: Date.now() };
   if (timing.huntTimeline) {
+    huntTimelineReported = true;
     const hunt = timing.huntTimeline.report();
     lastTtff.hunt = hunt;
     phaseLog(timing.huntTimeline.line());
@@ -16034,6 +16064,9 @@ function paintPlayerFail(item, episode, reasonKey = "failReasonStream", diag = n
     + (diag ? ` fail_origin=${diag.origin || "unknown"} fail_code=${diag.code || "-"}` : "")
     + (diag && diag.candidates != null ? ` candidates=${diag.candidates}` : ""),
     { work: item?.id, ep: episode ? `S${episode.season}E${episode.episode}` : "-", reason: "could-not-play" });
+  // The failure screen is the one funnel every give-up passes through
+  // (openQuietFail included), so the give-up line is written here.
+  reportHuntGiveUp(reasonKey || "no-frame");
   playerFailState = Date.now(); // v1.8.83 (D1): this is not playback
   const el = $("#player");
   if (!el || !el.classList.contains("show")) return false;
