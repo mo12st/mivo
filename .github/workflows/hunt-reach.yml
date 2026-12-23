@@ -85,12 +85,14 @@ jobs:
                 -H 'Accept-Language: en-US,en;q=0.9' "$url" 2>/dev/null)
               # A connection that never opened prints nothing: 000 is the
               # honest code for that, not an empty field.
-              [ -z "$stats" ] && stats="000 0 0"
+              # if, not &&: the runner runs this with -e, where a
+              # false test on the left of && ends the script.
+              if [ -z "$stats" ]; then stats="000 0 0"; fi
               read -r code bytes secs <<<"$stats"
               local links hints
               links=$(grep -o 'href="[^"]*watch[^"]*"' /tmp/body.html 2>/dev/null | wc -l)
               hints=$(grep -oE 'm3u8|\.mp4' /tmp/body.html 2>/dev/null | wc -l)
-              [ "$code" = "200" ] && ok=$((ok+1))
+              if [ "$code" = "200" ]; then ok=$((ok+1)); fi
               echo "$name|$code|$bytes|$secs|$links|$hints"
             done
             echo "$label answered 200: $ok of $total"
