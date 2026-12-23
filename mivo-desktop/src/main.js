@@ -14494,6 +14494,17 @@ function episodeForPlay(item, episode) {
   const want = h ? parseEpLabel(h.item.episode_label) : null;
   return ORCH?.laneEpisode ? ORCH.laneEpisode(item, episode, { want }) : null;
 }
+// Where a press came from. The one-second target is reachable only for a
+// title whose details page was open long enough to hunt in the background,
+// so which press this is decides whether the number even applies. Logged,
+// never used to decide anything yet.
+function playEntryPoint() {
+  try {
+    if (document.querySelector(".det,.details,#details")) return "details";
+    if (document.querySelector("#player.show")) return "player";
+    return "card";
+  } catch { return "unknown"; }
+}
 async function autoPlayInner(item, episode = null, opts = {}) {
   closeTrailerModal(); closeModal();
   warmReset(); // a new play starts the one hairline over; a switch never does
@@ -15061,7 +15072,7 @@ function playCandidate(idx, extra = {}) {
   // error line.
   if (idx === 0 && playCtx) {
     const c0 = playCtx.candidates?.[0];
-    phaseLog(`play-start candidates=${playCtx.candidates?.length || 0}`
+    phaseLog(`play-start entry=${extra?.entry || "unknown"} candidates=${playCtx.candidates?.length || 0}`
       + ` first=${c0?.source || c0?.label || "?"} kind=${c0?.kind || "?"}`
       + ` hls=${c0?.hls ? "yes" : "no"}`);
     // The order itself (v1.8.148): his 16:28 log had a provider with
@@ -19427,7 +19438,7 @@ document.addEventListener("click", async (e) => {
           view === "watch" ? { mode: "watch" } : {});
       }
       const ep = parseEpLabel(item.episode_label);
-      autoPlay(item, ep);
+      autoPlay(item, ep, { entry: playEntryPoint() });
     },
     dscroll: () => document.getElementById(el.dataset.t)?.scrollIntoView({ behavior: reducedMotion() ? "auto" : "smooth", block: "start" }),
     epsort: () => { epDesc = !epDesc; const box = $("#episodes"); if (box && currentItem) box.innerHTML = episodesHtml(currentItem, selSeason, view === "watch" ? watchCtx?.episode : null); el.innerHTML = ic("rows") + (epDesc ? t("newestFirst") : t("oldestFirst")); },
