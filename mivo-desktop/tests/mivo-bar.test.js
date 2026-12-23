@@ -314,8 +314,14 @@ test("the up-next card draws what the app sends and owns the countdown", () => {
   // numbers at tier C (spec 12): 153 tall, not 191, and 272 wide, not 340.
   assert.match(bar, /kind = "thumb", h = \(CH and CH\.thumb_h\) or 191/);
   assert.match(bar, /kind = "cardbody", h = \(CH and CH\.body_h\) or 120,/);
-  assert.match(bar, /PANEL\.tier_c_card = \{\n    w = 272, radius = 14, header = 0, close = 0,\n    pad_top = 0, pad_side = 12, thumb_h = 153, body_h = 112,/);
-  assert.match(bar, /if tier == "C" and \(panel == "upnext" or panel == "preview"\) then\n        return PANEL\.tier_c_card/);
+  assert.match(bar, /PANEL\.tier_c_card = \{\n    w = 272, radius = 14, header = 0, close = 0,\n    pad_top = 0, pad_v = 0, pad_side = 12, thumb_h = 153, body_h = 112,/);
+  // Both tiers: a card has no header row at all (spec 3 gives 331 = 191 + 140,
+  // which is 36 less than a card carrying one), and tier C has its own numbers.
+  assert.match(bar, /if panel == "upnext" or panel == "preview" then\n        if tier == "C" then\n            return PANEL\.tier_c_card\n        end\n        return PANEL\.card_a/);
+  assert.match(bar, /PANEL\.card_a = \{\n    w = 340, radius = 16, header = 0, close = 24,\n    pad_top = 0, pad_v = 10, pad_side = 10, thumb_h = 191, body_h = 120,/);
+  // The chrome is read before the height uses it, or a card inherits the
+  // sheet's padding and its header and comes out 56 px too tall.
+  assert.match(bar, /local CH = PANEL\.chrome_for\(M\.tier, state\.panel\)\n    -- Panels are fixed pixels/);
   assert.match(bar, /local btn_w = it\.button and \(text_width\(it\.button, 11\.5 \* s\)/);
   assert.match(bar, /go_episode\("next"\)\n            state\.panel = nil/);
   assert.match(bar, /local py = P\.y \+ P\.h - 2 \* s/);
@@ -426,9 +432,10 @@ test("the hover preview is the up-next card, not a second card", () => {
   assert.match(bar, /local function preview_items\(\)/);
   assert.match(bar, /upnext = 340, preview = 340/);
   assert.match(bar, /if p == "preview" then return preview_items\(\) end/);
-  // No close button on a card the mouse is holding open, and none on a card
-  // whose chrome has no header row at all.
-  assert.match(bar, /if state\.panel ~= "preview" and header_h > 0 then/);
+  // No close button on a card the mouse is holding open. A card with no header
+  // row still gets its X, in the still's top corner.
+  assert.match(bar, /if state\.panel ~= "preview" and close_sz > 0 then/);
+  assert.match(bar, /or \(P\.y \+ PANEL\.close_inset \* s\)/);
 });
 
 test("the pair mirrors in Arabic and the copy is isolated", () => {

@@ -1027,7 +1027,16 @@ PANEL.tier_c_more = {
 -- and a 30 px row, which is 112.
 PANEL.tier_c_card = {
     w = 272, radius = 14, header = 0, close = 0,
-    pad_top = 0, pad_side = 12, thumb_h = 153, body_h = 112,
+    pad_top = 0, pad_v = 0, pad_side = 12, thumb_h = 153, body_h = 112,
+}
+
+-- Spec 3: the same card at tier A is 340 wide with a 191 still and a 140 body,
+-- 331 in all. Its body is 120 with the sheet's 10 px pad above and below it,
+-- and it has no header row either, which is why the design's 331 is 36 less
+-- than a card carrying one.
+PANEL.card_a = {
+    w = 340, radius = 16, header = 0, close = 24,
+    pad_top = 0, pad_v = 10, pad_side = 10, thumb_h = 191, body_h = 120,
 }
 
 -- Which chrome this panel is drawn with: the tier C sheet and the tier C card
@@ -1037,8 +1046,11 @@ PANEL.chrome_for = function(tier, panel)
     if tier == "C" and panel == "more" then
         return PANEL.tier_c_more
     end
-    if tier == "C" and (panel == "upnext" or panel == "preview") then
-        return PANEL.tier_c_card
+    if panel == "upnext" or panel == "preview" then
+        if tier == "C" then
+            return PANEL.tier_c_card
+        end
+        return PANEL.card_a
     end
     return nil
 end
@@ -1593,12 +1605,16 @@ end
 
 local function panel_metrics(M)
     local items, header = panel_items(M)
+    -- The chrome has to be known before the height uses it: a card's header is
+    -- zero and its padding lives inside its body, so the sheet's 10 px frame
+    -- padding would be 56 px of empty card under the body.
+    local CH = PANEL.chrome_for(M.tier, state.panel)
     -- Panels are fixed pixels at every width (panels spec 7.4): the bar
     -- scales at tier A, the panels never do.
     local s = 1
     local header_h = ((CH and CH.header) or PANEL.header) * s
         + ((state.panel == "more" and not CH) and 8 or 0) * s
-    local h = ((CH and CH.pad) or PANEL.pad) * 2 * s + header_h
+    local h = ((CH and CH.pad_v) or PANEL.pad) * 2 * s + header_h
     -- A chip group's height is its real line count (9.4): two lines at most,
     -- and one line more per line when its More sizes row has been opened.
     for i, it in ipairs(items) do
@@ -1616,7 +1632,6 @@ local function panel_metrics(M)
     for _, it in ipairs(items) do
         h = h + (it.h or PANEL.row) * s
     end
-    local CH = PANEL.chrome_for(M.tier, state.panel)
     local w = ((CH and CH.w) or PANEL_W[state.panel] or 308) * s
     local x
     if state.rtl then
@@ -1784,12 +1799,21 @@ local function draw_panel(M)
     -- A preview is not dismissable: there is nothing to close, and a close
     -- button would be a control that only hides a card the mouse is holding
     -- open anyway.
+    -- The close sits in the header when the panel has one, and in the still's
+    -- top corner when it does not: the design's card has no header row, and a
+    -- card the viewer cannot dismiss would be worse than an X on the artwork.
     local close_sz = ((CH and CH.close) or PANEL.close) * s
     local close_x = state.rtl and (P.x + PANEL.close_inset * s)
         or (P.x + P.w - PANEL.close_inset * s - close_sz)
-    local close = { x = close_x, y = head_y + (header_h - PANEL.close * s) / 2,
-        w = PANEL.close * s, h = PANEL.close * s }
-    if state.panel ~= "preview" and header_h > 0 then
+    local close_y = header_h > 0 and (head_y + (header_h - close_sz) / 2)
+        or (P.y + PANEL.close_inset * s)
+    local close = { x = close_x, y = close_y, w = close_sz, h = close_sz }
+    if state.panel ~= "preview" and close_sz > 0 then
+        if header_h <= 0 then
+            -- Over artwork the X needs its own darkness to read.
+            out[#out + 1] = fill(BLACK, 0x66,
+                rr_path(close.x - 3 * s, close.y - 3 * s, close.w + 6 * s, close.h + 6 * s, 8 * s))
+        end
         if state.hover_panel == "close" then
             out[#out + 1] = fill(PANEL_HOVER, OPAQUE, rr_path(close.x, close.y, close.w, close.h, 8 * s))
         end
