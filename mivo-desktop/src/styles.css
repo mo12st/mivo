@@ -2796,3 +2796,55 @@ body.density-compact{--card-w:144px;--vpx:24px}
 .dlr-err-line{margin:8px 2px 0;color:#ff8a94;font-size:13px;font-weight:600}
 .dlr-err-line[hidden]{display:none}
 .dl-size-ok{color:#5fd08c!important;display:block;margin-top:4px}
+
+/* ==========================================================================
+   MIVO DESIGN SYSTEM v1 (Dec 2026) — type and space
+   --------------------------------------------------------------------------
+   Source: the designer's system, pages 3-5. Sizes do the ranking; colour only
+   shifts ivory -> soft -> muted. The token layer already existed (v1.8.6);
+   three later layers then re-stated the same surfaces with off-system values
+   (page title 32, card title 13.5/650 then 14/650, card meta 11px UPPERCASE
+   with .06em tracking). This block makes the tokens the single source again
+   and puts the three surfaces back on them. Nothing here invents a value: the
+   numbers are the system's.
+   ========================================================================== */
+:root{
+  /* type */
+  --fs-display:clamp(44px,4.4vw,56px);
+  --fs-page:28px;
+  --fs-section:20px;
+  --fs-body:14px;
+  --fs-card:14.5px;
+  --fs-meta:12px;
+  --fs-caption:12px;
+  --track-display:-.02em;
+  --track-page:-.02em;
+  --track-section:-.01em;
+  --lh-body:1.5;
+  --lh-card:1.35;
+  /* space: 4px base; page padding 32, 24 under 1500, 16 under 860 */
+  --pad-page:32px;
+  --section-top:38px;
+  --heading-gap:14px;
+  --gap-card:16px;
+  /* one page gutter for everything that reads it (rails, headers, view) */
+  --vpx:var(--pad-page);
+}
+@media(max-width:1499px){:root{--pad-page:24px}}
+@media(max-width:860px){:root{--pad-page:16px}}
+
+body{line-height:var(--lh-body)}
+/* one type rhythm: page / section / card / meta */
+.ph h1{font-size:var(--fs-page);font-weight:800;letter-spacing:var(--track-page)}
+.rh h2,.rail .rh h2{font-size:var(--fs-section);font-weight:800;letter-spacing:var(--track-section)}
+.rh{margin-block:var(--section-top) var(--heading-gap)}
+.mc .cap b{font-size:var(--fs-card);font-weight:700;line-height:var(--lh-card);letter-spacing:0}
+.mc .cap span{font-size:var(--fs-meta);font-weight:600;letter-spacing:0;text-transform:none}
+.car{gap:var(--gap-card)}
+
+/* Arabic is a direction, not a translation: Cairo, no tracking, a little more
+   line, never uppercase. Latin titles keep their own direction via dir="auto". */
+[dir=rtl] body{font-family:Cairo,Manrope,system-ui,sans-serif;line-height:calc(var(--lh-body) + .1)}
+[dir=rtl] .ph h1,[dir=rtl] .rh h2,[dir=rtl] .rail .rh h2,
+[dir=rtl] .mc .cap b,[dir=rtl] .mc .cap span,
+[dir=rtl] .story-h,[dir=rtl] .tagrow{letter-spacing:0;text-transform:none}
