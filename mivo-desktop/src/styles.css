@@ -3437,7 +3437,7 @@ body:has(.dwrap) #top .sbar{background:var(--card);border-color:var(--line)}
    block can sit inside it and the About panel can start at the fold with
    the picture still behind it. */
 .dwrap .dback{height:clamp(520px,110vh,940px)}
-.dwrap .dmain{margin-top:calc(-1 * (110vh - 210px))}
+.dwrap .dmain{margin-top:-680px}
 .about-panel{position:relative;z-index:2;max-width:1400px;margin:290px auto 0;padding:22px 26px 18px;
   background:color-mix(in srgb,var(--field,var(--bg)) 90%,transparent);
   border:1px solid rgba(255,255,255,.10);border-radius:18px}
