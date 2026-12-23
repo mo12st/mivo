@@ -323,6 +323,18 @@ pub fn mpv_play(
         opt("gpu-api", "d3d11"); // his machine has a driver; d3d11 is the safe one
         opt("hwdec", "auto-safe");
         opt("keep-open", "no");
+        // Proof-only, and it cannot exist in a shipped build: the whole block
+        // is compiled only with the `devtools-port` feature, which the
+        // installer build does not enable (see the Windows workflow: the
+        // bundle comes from `npm run build`, the proof exe from a separate
+        // `cargo build --features devtools-port`). The picture proof needs a
+        // picture, not sound, and a runner without an audio endpoint kills
+        // playback before the bar can be shot. The audio gate keeps its own
+        // run with real audio, and any shot taken this way says so.
+        #[cfg(feature = "devtools-port")]
+        if std::env::var("MIVO_PROOF_NULL_AUDIO").is_ok() {
+            opt("ao", "null");
+        }
         opt("input-vo-keyboard", if native_controls { "yes" } else { "no" }); // only when the native video has focus
         opt("input-default-bindings", if native_controls { "yes" } else { "no" });
         opt("input-cursor", if native_controls { "yes" } else { "no" }); // the bar needs pointer events

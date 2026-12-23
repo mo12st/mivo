@@ -463,3 +463,17 @@ test("the card can carry a real still, in raw RGBA", () => {
   assert.match(mjs, /MIVO_BAR_PROOF_STILL/);
   assert.match(mjs, /Buffer\.alloc\(w \* h \* 4\)/);
 });
+
+test("the null-audio proof knob cannot reach a shipped build", () => {
+  // The picture proof must not depend on the runner's sound card, but a
+  // proof-only knob is exactly what becomes a product knob later. It is
+  // compiled in only with devtools-port, which the installer build does not
+  // enable, and the audio gate keeps its own run with real audio.
+  assert.match(mpv, /#\[cfg\(feature = "devtools-port"\)\]\n        if std::env::var\("MIVO_PROOF_NULL_AUDIO"\)\.is_ok\(\) \{\n            opt\("ao", "null"\);/);
+  const ps1 = fs.readFileSync(path.join(__dirname, "..", "scripts", "native-bar-proof.ps1"), "utf8");
+  assert.match(ps1, /\$env:MIVO_PROOF_NULL_AUDIO = "1"/);
+  const wf = fs.readFileSync(path.join(__dirname, "..", "..", ".github", "workflows", "mivo-desktop-windows.yml"), "utf8");
+  // The installer is built without the feature, the proof exe with it.
+  assert.match(wf, /run: npm run build/);
+  assert.match(wf, /cargo build --release --features devtools-port/);
+});

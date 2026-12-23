@@ -69,6 +69,9 @@ $env:MIVO_BAR_PROOF_BUFFERING = "1"
 $env:MIVO_BAR_PROOF_STILL = (Join-Path $outFull "still.rgba")
 $env:MIVO_BAR_PROOF_EPISODES = '{"prev":{"title":"The Weirdo on Maple Street","meta":"S1 E1 - 47 min"},"next":{"title":"Holly, Jolly","meta":"S1 E3 - 51 min"}}'
 $env:MIVO_BAR_PROOF_HOVER = "next"
+# The picture proof needs a picture, not sound. This only reaches the app
+# through the devtools-port build; the installer does not carry it.
+$env:MIVO_PROOF_NULL_AUDIO = "1"
 $env:MIVO_MPV_LOG = "1"
 $env:MIVO_TEST_MEDIA_URL = $MediaUrl
 
