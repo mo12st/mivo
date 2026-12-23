@@ -97,6 +97,13 @@ pub struct DownloadRecord {
     pub downloaded_bytes: u64,
     #[serde(default)]
     pub total_bytes: Option<u64>,
+    /// Validators captured on the first byte of a fresh download. They are
+    /// what makes a resume safe: if the file behind the URL changed, the
+    /// partial is discarded instead of appended to.
+    #[serde(default)]
+    pub etag: Option<String>,
+    #[serde(default)]
+    pub last_modified: Option<String>,
     #[serde(default)]
     pub speed_bps: u64,
     #[serde(default)]
@@ -715,6 +722,9 @@ async fn run_file(app: &tauri::AppHandle, rec: &DownloadRecord, ctrl: &AtomicU8)
         referer_owned.as_deref(), &rec.headers, rec.session_id.as_deref());
     if have > 0 {
         req = req.header("Range", format!("bytes={have}-"));
+        if let Some(v) = resume_validator(rec) {
+            req = req.header(reqwest::header::IF_RANGE, v);
+        }
     }
     let mut resp = match controlled(ctrl, req.send()).await {
         Ok(Ok(r)) => r,
@@ -730,6 +740,19 @@ async fn run_file(app: &tauri::AppHandle, rec: &DownloadRecord, ctrl: &AtomicU8)
     }
     if status != 200 && status != 206 {
         return Outcome::Failed(format!("Server responded with {status}"));
+    }
+    let resp_etag = resp.headers().get(reqwest::header::ETAG)
+        .and_then(|v| v.to_str().ok()).map(str::to_string);
+    let resp_last_modified = resp.headers().get(reqwest::header::LAST_MODIFIED)
+        .and_then(|v| v.to_str().ok()).map(str::to_string);
+    if have > 0 && validator_changed(rec, resp_etag.as_deref(), resp_last_modified.as_deref()) {
+        // Not the file the partial came from: start over rather than append.
+        have = 0;
+    } else if have == 0 && (resp_etag.is_some() || resp_last_modified.is_some()) {
+        update_record(&rec.id, |r| {
+            r.etag = resp_etag.clone();
+            r.last_modified = resp_last_modified.clone();
+        });
     }
     let ctype = resp
         .headers()
@@ -1941,6 +1964,8 @@ pub fn download_start(
         dir_path: dir.to_string_lossy().to_string(),
         downloaded_bytes: 0,
         total_bytes: None,
+        etag: None,
+        last_modified: None,
         speed_bps: 0,
         eta_secs: None,
         segments_done: 0,
@@ -2345,9 +2370,80 @@ pub fn serve_local(
     (status, headers, buf)
 }
 
+/// The validator to send as If-Range: ETag first, Last-Modified second.
+fn resume_validator(rec: &DownloadRecord) -> Option<String> {
+    rec.etag.clone().filter(|s| !s.is_empty())
+        .or_else(|| rec.last_modified.clone().filter(|s| !s.is_empty()))
+}
+
+/// True when the response proves the file changed under us. A response with
+/// no validator at all cannot prove anything, so it is not a change.
+fn validator_changed(rec: &DownloadRecord, etag: Option<&str>,
+                     last_modified: Option<&str>) -> bool {
+    let Some(stored) = resume_validator(rec) else { return false };
+    let now = etag.filter(|s| !s.is_empty()).map(str::to_string)
+        .or_else(|| last_modified.filter(|s| !s.is_empty()).map(str::to_string));
+    matches!(now, Some(n) if n != stored)
+}
+
 #[cfg(test)]
 mod lifecycle_tests {
     use super::*;
+
+    fn record_with_validator(etag: Option<&str>, last_modified: Option<&str>) -> DownloadRecord {
+        DownloadRecord {
+            id: "dl-test".to_string(),
+            item_id: "tt-test".to_string(),
+            media_type: "movie".to_string(),
+            title: "Test".to_string(),
+            episode_label: None,
+            season: None,
+            episode: None,
+            episode_name: None,
+            poster_url: None,
+            poster_file: None,
+            adult: false,
+            quality: None,
+            status: "downloading".to_string(),
+            kind: "file".to_string(),
+            source_url: "https://example.test/video.mp4".to_string(),
+            referer: None,
+            headers: Default::default(),
+            session_id: None,
+            source: None,
+            sources: Vec::new(),
+            file_path: "C:/tmp/video.mp4".to_string(),
+            dir_path: "C:/tmp".to_string(),
+            downloaded_bytes: 0,
+            total_bytes: None,
+            etag: etag.map(str::to_string),
+            last_modified: last_modified.map(str::to_string),
+            speed_bps: 0,
+            eta_secs: None,
+            segments_done: 0,
+            segments_total: 0,
+            error: None,
+            created_at: 0,
+            updated_at: 0,
+        }
+    }
+
+    #[test]
+    fn a_changed_validator_discards_the_partial() {
+        let mut rec = record_with_validator(Some("\"v1\""), None);
+        assert!(!validator_changed(&rec, Some("\"v1\""), None));
+        assert!(validator_changed(&rec, Some("\"v2\""), None));
+        // No validator on the response proves nothing.
+        assert!(!validator_changed(&rec, None, None));
+        // Last-Modified is the fallback when there is no ETag.
+        rec.etag = None;
+        rec.last_modified = Some("Wed, 23 Dec 2026 10:00:00 GMT".into());
+        assert!(validator_changed(&rec, None, Some("Thu, 24 Dec 2026 10:00:00 GMT")));
+        assert!(!validator_changed(&rec, None, Some("Wed, 23 Dec 2026 10:00:00 GMT")));
+        // A record with no validator never claims a change.
+        let bare = record_with_validator(None, None);
+        assert!(!validator_changed(&bare, Some("\"x\""), None));
+    }
 
     #[test]
     fn pause_cancel_only_while_active() {
