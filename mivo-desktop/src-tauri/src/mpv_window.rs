@@ -280,26 +280,11 @@ pub fn mpv_play(
         opt("input-cursor", if native_controls { "yes" } else { "no" }); // the bar needs pointer events
         // Mivo's own bar replaces mpv's OSC: same overlay, Mivo's controls.
         opt("osc", "no");
-        if native_controls {
-            // libmpv sets load-scripts=no by default (scripts are usually an
-            // application feature), and that switch also covers --script. The
-            // bar is a script, so it has to be asked for.
-            opt("load-scripts", "yes");
-            match write_bar_script() {
-                Some(path) => {
-                    if std::env::var("MIVO_MPV_LOG").is_ok() {
-                        eprintln!("mivo-bar: script={} exists={}", path,
-                            std::path::Path::new(&path).is_file());
-                    }
-                    opt("script", &path);
-                }
-                None => {
-                    if std::env::var("MIVO_MPV_LOG").is_ok() {
-                        eprintln!("mivo-bar: could not write the bar script");
-                    }
-                }
-            }
-        }
+        // The bar is attached with the load-script command after init, not
+        // with the --script option. The option was accepted under libmpv and
+        // then loaded nothing: mpv went from "Waiting for scripts" straight
+        // to "Done loading scripts" with the bar already on disk, twice.
+        let bar_script = if native_controls { write_bar_script() } else { None };
         if !headers.is_empty() {
             // mpv wants one comma-separated field list. Values are
             // whatever the play path already sends upstream.
@@ -314,6 +299,18 @@ pub fn mpv_play(
             (api.terminate_destroy)(handle);
             win::DestroyWindow(container);
             return Err(format!("mpv_initialize failed (rc={init_rc})"));
+        }
+        // The script must be attached before the file is loaded, so it sees
+        // file-loaded. A rejected command is not fatal: the picture plays,
+        // it just has no bar.
+        if let Some(path) = bar_script.as_ref() {
+            let cmd = cs("load-script");
+            let arg = cs(path);
+            let args = [cmd.as_ptr(), arg.as_ptr(), ptr::null()];
+            let rc = (api.command)(handle, args.as_ptr());
+            if std::env::var("MIVO_MPV_LOG").is_ok() {
+                eprintln!("mivo-bar: load-script rc={rc} path={path}");
+            }
         }
         // Pass the URL as a distinct argument. mpv_command_string parses
         // quoting; URLs with query parameters should not need escaping.

@@ -15,7 +15,11 @@ test("the native player draws Mivo's bar instead of mpv's OSC", () => {
   // The bar is compiled in and handed to mpv as a script, so a build can
   // never ship the player without the file it expects.
   assert.match(mpv, /const MIVO_BAR_LUA: &str = include_str!\("mivo_bar\.lua"\)/);
-  assert.match(mpv, /if native_controls \{[\s\S]*write_bar_script\(\)[\s\S]*opt\("script", &path\)/);
+  // Attached with the command, after init: the --script option is accepted
+  // by libmpv and loads nothing.
+  assert.match(mpv, /let bar_script = if native_controls \{ write_bar_script\(\) \} else \{ None \}/);
+  assert.match(mpv, /cs\("load-script"\)/);
+  assert.doesNotMatch(mpv, /opt\("script",/);
   // Pointer events are what the bar's hover and clicks read.
   assert.match(mpv, /opt\("input-cursor", if native_controls \{ "yes" \} else \{ "no" \}\)/);
 });
@@ -67,11 +71,12 @@ test("clicks are forced so mpv's default binding cannot fire twice", () => {
 
 test("the screenshot proof is opt-in through the environment", () => {
   assert.match(bar, /local proof_shot = os\.getenv\("MIVO_BAR_PROOF_SHOT"\)/);
-  assert.match(bar, /if proof_shot then\s*mp\.add_timeout/);
+  assert.match(bar, /local function arm_proof\(\)[\s\S]*if not proof_shot or proof_armed then/);
+  assert.match(bar, /mp\.register_event\("file-loaded"[\s\S]*arm_proof\(\)/);
   assert.match(bar, /screenshot-to-file/);
   assert.match(bar, /"window"/);
   // A normal play never writes a file: the proof path is behind the guard.
-  assert.match(bar, /mp\.register_event\("file-loaded"[\s\S]*if proof_shot then/);
+  assert.match(bar, /if not proof_shot or proof_armed then\s*return\s*end/);
 });
 
 test("the settings row still names the bar the user sees", () => {

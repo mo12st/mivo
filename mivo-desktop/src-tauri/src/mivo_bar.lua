@@ -656,16 +656,33 @@ mp.add_periodic_timer(0.5, function()
     end
 end)
 
+-- One shot per file, whether the event arrives or the file was already
+-- playing when the script attached.
+local proof_armed = false
+local function arm_proof()
+    if not proof_shot or proof_armed then
+        return
+    end
+    proof_armed = true
+    mp.add_timeout(proof_delay, function()
+        local ok, result = take_proof_shot()
+        mp.log("info", string.format("mivo bar proof shot=%s ok=%s result=%s",
+            tostring(proof_shot), tostring(ok), tostring(result)))
+    end)
+end
+
 mp.register_event("file-loaded", function()
     show()
-    if proof_shot then
-        mp.add_timeout(proof_delay, function()
-            local ok, result = take_proof_shot()
-            mp.log("info", string.format("mivo bar proof shot=%s ok=%s result=%s",
-                tostring(proof_shot), tostring(ok), tostring(result)))
-        end)
-    end
+    arm_proof()
 end)
+
+-- Attached to a handle that is already playing: no file-loaded will come.
+if (mp.get_property_number("duration") or 0) > 0 then
+    mp.add_timeout(0.5, function()
+        show()
+        arm_proof()
+    end)
+end
 
 mp.register_event("shutdown", function()
     osd:remove()
