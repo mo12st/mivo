@@ -189,6 +189,11 @@ async function main() {
   if (report.shot_mode !== "window") problems.push(`screenshot mode is ${report.shot_mode}, not window: no OSD in it`);
   if (!(report.shot_bytes > 1000)) problems.push(`screenshot is empty or missing (${report.shot_bytes} bytes)`);
   if (report.json_selftest !== "ok") problems.push(`the bar cannot read messages from the app (json_selftest=${report.json_selftest})`);
+  // A proof that asks for a tier must have drawn that tier: a window size the
+  // app ignored would otherwise pass as evidence of a layout it never drew.
+  if (process.env.MIVO_BAR_PROOF_TIER && report.tier !== process.env.MIVO_BAR_PROOF_TIER) {
+    problems.push(`this run drew tier ${report.tier}, not ${process.env.MIVO_BAR_PROOF_TIER}: the window size did not pick the tier`);
+  }
   const wantedPanels = (process.env.MIVO_BAR_PROOF_PANELS || "").split(",").map((s) => s.trim()).filter(Boolean);
   if (wantedPanels.includes("upnext") && !report.upnext_title) {
     problems.push("the up-next card drew with no copy: the app message never reached the bar");

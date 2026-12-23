@@ -11,7 +11,11 @@ param(
   [Parameter(Mandatory = $true)][string]$ExePath,
   [Parameter(Mandatory = $true)][string]$MediaUrl,
   [string]$OutDir = "mivo-desktop/ci-shots/native-bar",
-  [int]$TimeoutSeconds = 240
+  [int]$TimeoutSeconds = 240,
+  # Tier C is a window width, not a mode the app can switch mid-run: the tier
+  # is picked at launch from the window size, so proving it means a second run
+  # at a narrow window rather than another frame from the wide one.
+  [switch]$TierC
 )
 
 $ErrorActionPreference = "Stop"
@@ -88,6 +92,21 @@ $env:MIVO_BAR_PROOF_ERROR = "1"
 $env:MIVO_PROOF_NULL_AUDIO = "1"
 $env:MIVO_MPV_LOG = "1"
 $env:MIVO_TEST_MEDIA_URL = $MediaUrl
+
+if ($TierC) {
+  # 900 is under the 960 tier boundary, so this run draws the narrow cluster
+  # and the 78px bar. Only the frames that are about tiers are kept: the
+  # caption, Arabic, error and buffering frames already have their proof at
+  # tier A and re-shooting them here would only add time.
+  $env:MIVO_WINDOW_SIZE = "900x600"
+  $env:MIVO_BAR_PROOF_PANELS = "more,upnext"
+  $env:MIVO_BAR_PROOF_TIER = "C"
+  foreach ($drop in @("MIVO_BAR_PROOF_CAPTION", "MIVO_BAR_PROOF_ARABIC",
+                      "MIVO_BAR_PROOF_ERROR", "MIVO_BAR_PROOF_BUFFERING")) {
+    Remove-Item "Env:$drop" -ErrorAction SilentlyContinue
+  }
+  Log "tier C pass: window $env:MIVO_WINDOW_SIZE panels $env:MIVO_BAR_PROOF_PANELS"
+}
 
 $stdout = Join-Path $outFull "app.stdout.log"
 $stderr = Join-Path $outFull "app.stderr.log"
