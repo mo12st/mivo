@@ -3437,14 +3437,14 @@ body:has(.dwrap) #top .sbar{background:var(--card);border-color:var(--line)}
    being an exception. */
 :root{--glass-blur:14px}
 .d-overview{
-  /* Editorial text inside the block, not a card inside a card: no border,
-     no radius, no box padding. The field is a soft wash under the words so
-     they stay legible over the art, and the one glass carve-out still
-     applies here, because this is still the page's single surface. */
-  background:color-mix(in srgb,var(--bg) 42%,transparent);
-  border:0;
-  border-radius:0;
-  padding:8px 0;
+  /* The owner's explicit ask: the glass description. This is the page's
+     single glass surface and the only selector allowed past the app-wide
+     reset (see the carve-out guard). The characters and the credits move
+     inside this panel, so it carries the block rather than a paragraph. */
+  background:color-mix(in srgb,var(--bg) 55%,transparent);
+  border:1px solid rgba(255,255,255,.10);
+  border-radius:14px;
+  padding:14px 18px;
   backdrop-filter:blur(var(--glass-blur)) saturate(1.1)!important;
   -webkit-backdrop-filter:blur(var(--glass-blur)) saturate(1.1)!important;
   /* The panel is a box now, so it holds whole lines: clamping inside a
