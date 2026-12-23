@@ -2888,6 +2888,13 @@ local function shot_to(path)
     state.fad_in = 0
     state.fad_out = 0
     render()
+    -- Force one full overlay update before the capture. A panel that has just
+    -- appeared can be captured while mpv still holds the previous OSD surface,
+    -- and the band that has not been repainted shows the video instead: the
+    -- picture is then not the string, which is what the English text-fitting
+    -- frame showed while its own dump was correct.
+    osd.data = nil
+    render()
     -- A frame that does not draw is a string that did not draw: keep the exact
     -- overlay beside the shot so the next reader can see what libass was given
     -- rather than guess at it.
