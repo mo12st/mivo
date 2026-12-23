@@ -6421,8 +6421,8 @@ const trailerCardsHtml = (item) => {
     return `<button class="tc trailer-card" data-a="trailer-card" data-yt="${esc(tr.id)}"
     aria-label="${esc(item.title + " — " + label)}" title="${esc(item.title + " — " + label)}">
     <span class="poster"><img src="https://i.ytimg.com/vi/${encodeURIComponent(tr.id)}/hqdefault.jpg" alt="" loading="lazy">
-    <span class="theme-bdg">${esc(label)}</span>
-    <span class="tplay"><i>${ic("play")}</i></span></span></button>`;
+    <span class="tplay"><i>${ic("play")}</i></span></span>
+    <span class="cap"><b class="t-kind">${esc(label)}</b></span></button>`;
   }).join("");
 };
 const hasTrailers = (item) => !!(item?.trailers?.length || item?.trailer_youtube_id);
