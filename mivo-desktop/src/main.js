@@ -7894,7 +7894,11 @@ async function vDetails(id, mediaType, gen = null) {
         if (!ov.text) return "";
         const srcNote = isArUi() && !hasArabicScript(ov.text)
           ? `<small class="story-src">${esc(t("storySourceEnglish"))}</small>` : "";
-        return `<p class="d-overview" dir="auto" data-full="${esc(ov.text)}" data-short="${esc(ov.collapsed)}">${esc(ov.collapsed)}</p>${srcNote}${ov.needsToggle ? `<button class="btn g sm overview-toggle" data-a="overview-toggle" aria-expanded="false">${t("readMore")}</button>` : ""}`; })()}
+        // Two columns only when both of them carry real text: a short
+        // synopsis split in two leaves one word stranded in the second
+        // column, which is what the owner saw.
+        const twoCol = String(ov.text || "").length > 240 ? " two-col" : "";
+        return `<p class="d-overview${twoCol}" dir="auto" data-full="${esc(ov.text)}" data-short="${esc(ov.collapsed)}">${esc(ov.collapsed)}</p>${srcNote}${ov.needsToggle ? `<button class="btn g sm overview-toggle" data-a="overview-toggle" aria-expanded="false">${t("readMore")}</button>` : ""}`; })()}
       ${credits ? `<div class="credits-line">${credits}</div>` : ""}
       ${castLineHtml(item)}
     </section>

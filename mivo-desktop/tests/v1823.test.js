@@ -48,7 +48,10 @@ test("runtime and genres speak the UI language", () => {
   // is the mark, the facts and two actions. The overview still renders,
   // on the details page, which is what the next line asserts.
   assert.ok(!main.includes('<p dir="auto">${esc(i.overview)}</p>'));
-  assert.ok(main.includes('class="d-overview" dir="auto"'));
+  // The paragraph may carry a layout class (two columns only when both
+  // carry real text), so the assertion is on the paragraph and its
+  // direction, not on an exact attribute string.
+  assert.match(main, /<p class="d-overview\$\{twoCol\}" dir="auto"/);
 });
 
 test("rail failure is visible and retryable; skeleton has rails", () => {

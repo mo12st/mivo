@@ -3439,7 +3439,10 @@ body:has(.dwrap) #top .sbar{background:var(--card);border-color:var(--line)}
 .dwrap .dback{height:clamp(520px,110vh,940px)}
 .dwrap .dmain{margin-top:-680px}
 .about-panel{position:relative;z-index:2;max-width:1480px;margin:290px auto 0;padding:22px 26px 18px;
-  background:color-mix(in srgb,var(--field,var(--bg)) 90%,transparent);
+  /* A surface, not a wash. At 90% the synopsis sat on the red artwork and
+     the type went dim; the field at 96% is the surface the text is measured
+     against, and the art still reads through the edge. */
+  background:color-mix(in srgb,var(--field,var(--bg)) 96%,transparent);
   border:1px solid rgba(255,255,255,.10);border-radius:18px}
 @media(max-width:900px){.about-panel{margin-top:40px}}
 .about-panel .d-overview{max-width:78ch;margin:0;border:0;background:none;border-radius:0;padding:0;
@@ -3472,7 +3475,7 @@ body:has(.dwrap) #top .sbar{background:var(--card);border-color:var(--line)}
 .about-h{margin:0 0 12px;font-size:13px;font-weight:800;letter-spacing:.08em;
   text-transform:uppercase;color:var(--muted)}
 @media(min-width:900px){
-  .about-panel .d-overview{columns:2;column-gap:40px;max-width:none}
+  .about-panel .d-overview.two-col{columns:2;column-gap:44px;max-width:none}
 }
 /* The cast line: three entries, each a row that opens the character panel.
    At width they sit in one line under the credits; narrow, they stack. */
