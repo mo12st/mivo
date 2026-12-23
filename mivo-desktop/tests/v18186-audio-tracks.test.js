@@ -72,10 +72,22 @@ test("the panel reads the stream's own declaration when the player has none", ()
     "both audio and subtitle renditions are kept");
   assert.ok(/applyManifestTracks\(cand, probe\);/.test(main),
     "and the pre-play probe calls it");
-  assert.ok(/data-a="audiomore"/.test(main) && /moreAudioLangs/.test(main),
-    "the tail folds behind one row that says how many it holds");
-  assert.ok(/RULES\?\.audioTrackOrder/.test(main),
-    "the ordering is the tested rule, not an inline copy");
+  // The decision changed: the panel lists every track, so this asserts
+  // the rows themselves, not the fold that used to hide them. Fifteen
+  // declared tracks are fifteen rows, and the row count is the rule's
+  // output rather than a number written in the panel.
+  const fifteen = Array.from({ length: 15 },
+    (_, i) => ({ name: `Track ${i + 1}`, lang: i === 3 ? "ar-EG" : "en" }));
+  const built = R.audioRows({ hlsTracks: fifteen, audioLangs: [],
+    candidates: [], dubKindOf: () => "original" });
+  assert.equal(built.length, fifteen.length,
+    "fifteen declared tracks are fifteen rows - no slice, no count limit");
+  assert.equal(built.filter((r) => r.form === "eg").length, 1,
+    "an Arabic row says which Arabic it is where the stream says so");
+  assert.ok(/const rows = ORCH\?\.audioRows[\s\S]{0,40}ORCH\.audioRows\(\{/.test(main),
+    "the panel's rows are the rule's output, not an inline copy");
+  assert.ok(!/AUDIO_ROWS/.test(main),
+    "and nothing in the panel caps how many rows it draws");
 });
 
 test("the probe returns what the manifest declares", () => {
