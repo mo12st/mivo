@@ -9813,7 +9813,7 @@ function settingsSection(sec, version, platform, nativeDllStatus = null) {
         sToggle("nativeEngine", t("nativeEngine")), "libmpv native engine") : "",
       platform === "windows" && settings.nativeEngine
         ? sRow(t("nativeControls"), t("nativeControlsBody"),
-          sToggle("nativeControls", t("nativeControls")), "mpv osc on-screen controller") : "",
+          sToggle("nativeControls", t("nativeControls")), "mivo player bar over the native video") : "",
       sRow(t("fullscreenOnPlay"), t("fullscreenOnPlayBody"), sToggle("fullscreenOnPlay", t("fullscreenOnPlay"))),
       sRow(t("seekStep"), t("seekStepBody"), sSlider("seekStep", 5, 60, 5, "s")),
       sRow(t("volumeStep"), "", sSlider("volumeStep", 5, 25, 5, "pct")),

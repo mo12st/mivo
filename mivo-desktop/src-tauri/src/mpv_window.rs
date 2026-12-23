@@ -128,6 +128,25 @@ fn dll_candidates() -> Vec<String> {
     out
 }
 
+/// Mivo's own player bar, compiled into the binary. mpv loads it as a
+/// Lua script and draws it over the picture through its own OSD overlay:
+/// no second window, no compositing, no new dependency, and the same
+/// script on every machine.
+#[cfg(target_os = "windows")]
+const MIVO_BAR_LUA: &str = include_str!("mivo_bar.lua");
+
+/// mpv reads scripts from a file, so the compiled-in bar is written out
+/// once per play under the temp directory. Forward slashes because the
+/// path is handed to mpv as an option string.
+#[cfg(target_os = "windows")]
+fn write_bar_script() -> Option<String> {
+    let dir = std::env::temp_dir().join("mivo-bar");
+    std::fs::create_dir_all(&dir).ok()?;
+    let path = dir.join("mivo_bar.lua");
+    std::fs::write(&path, MIVO_BAR_LUA).ok()?;
+    Some(path.to_string_lossy().replace('\\', "/"))
+}
+
 #[cfg(target_os = "windows")]
 #[tauri::command]
 pub fn mpv_dll_path() -> Option<String> {
@@ -246,14 +265,27 @@ pub fn mpv_play(
         };
         opt("config", "no");
         opt("terminal", "no");
+        // Diagnostics for a proof run: mpv's own log on stdout, off unless
+        // something asks for it.
+        if std::env::var("MIVO_MPV_LOG").is_ok() {
+            opt("terminal", "yes");
+            opt("msg-level", "all=v");
+        }
         opt("vo", "gpu-next");
         opt("gpu-api", "d3d11"); // his machine has a driver; d3d11 is the safe one
         opt("hwdec", "auto-safe");
         opt("keep-open", "no");
         opt("input-vo-keyboard", if native_controls { "yes" } else { "no" }); // only when the native video has focus
         opt("input-default-bindings", if native_controls { "yes" } else { "no" });
-        opt("input-cursor", if native_controls { "yes" } else { "no" }); // OSC needs VO pointer events
-        opt("osc", if native_controls { "yes" } else { "no" }); // Mivo controls may replace OSC later
+        opt("input-cursor", if native_controls { "yes" } else { "no" }); // the bar needs pointer events
+        // Mivo's own bar replaces mpv's OSC: same overlay, Mivo's controls.
+        opt("osc", "no");
+        if native_controls {
+            match write_bar_script() {
+                Some(path) => { opt("script", &path); }
+                None => { /* no script, no bar: the picture still plays */ }
+            }
+        }
         if !headers.is_empty() {
             // mpv wants one comma-separated field list. Values are
             // whatever the play path already sends upstream.

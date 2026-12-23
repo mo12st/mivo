@@ -1,0 +1,166 @@
+# Mivo bar over the native mpv picture: one real run, one real screenshot.
+#
+# The app launches with libmpv beside it, the harness invokes the app's own
+# native play command through CDP, and the bar script inside mpv saves the
+# window (picture + bar) itself. This script then reads that PNG back and
+# checks the pixels: Mivo's red must be in the bar, the picture must not be
+# flat, and the bar's bed must be dark. Nothing is drawn or faked: if a
+# check fails the step fails.
+
+param(
+  [Parameter(Mandatory = $true)][string]$ExePath,
+  [Parameter(Mandatory = $true)][string]$MediaUrl,
+  [string]$OutDir = "mivo-desktop/ci-shots/native-bar",
+  [int]$TimeoutSeconds = 240
+)
+
+$ErrorActionPreference = "Stop"
+Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+Add-Type @"
+using System;
+using System.Runtime.InteropServices;
+public class BarProofWin {
+  [StructLayout(LayoutKind.Sequential)] public struct RECT { public int Left, Top, Right, Bottom; }
+  [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out RECT r);
+  [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
+}
+"@
+
+New-Item -ItemType Directory -Force -Path $OutDir | Out-Null
+$outFull = (Resolve-Path $OutDir).Path
+$shot = Join-Path $outFull "mivo-bar.png"
+$log = Join-Path $outFull "native-bar-proof.log"
+
+function Log([string]$m) {
+  $line = "$([DateTime]::UtcNow.ToString('o')) $m"
+  Write-Host $line
+  Add-Content -Path $log -Value $line
+}
+
+if (-not (Test-Path $ExePath)) { throw "app executable missing: $ExePath" }
+$exeDir = Split-Path -Parent $ExePath
+$dll = Join-Path $exeDir "libmpv-2.dll"
+if (-not (Test-Path $dll)) { throw "libmpv-2.dll is not beside the app: the native player cannot start" }
+Log "app=$ExePath libmpv=$dll media=$MediaUrl"
+
+$env:MIVO_CDP_PORT = "9222"
+$env:MIVO_BAR_PROOF_SHOT = $shot
+$env:MIVO_BAR_PROOF_DELAY = "8"
+$env:MIVO_MPV_LOG = "1"
+$env:MIVO_TEST_MEDIA_URL = $MediaUrl
+
+$stdout = Join-Path $outFull "app.stdout.log"
+$stderr = Join-Path $outFull "app.stderr.log"
+$process = Start-Process -FilePath $ExePath -PassThru `
+  -RedirectStandardOutput $stdout -RedirectStandardError $stderr
+$failed = $false
+try {
+  $deadline = (Get-Date).AddSeconds($TimeoutSeconds)
+  while ((Get-Date) -lt $deadline) {
+    $process.Refresh()
+    if ($process.HasExited) {
+      Log "app exited early with code $($process.ExitCode)"
+      if (Test-Path $stderr) { Get-Content $stderr -Tail 80 | ForEach-Object { Log "stderr: $_" } }
+      throw "the app exited before the proof could run"
+    }
+    if ($process.MainWindowHandle -ne 0) { break }
+    Start-Sleep -Milliseconds 500
+  }
+  if ($process.MainWindowHandle -eq 0) { throw "the app never opened a window" }
+  Log "window handle $($process.MainWindowHandle)"
+
+  # Drive the app's own native play command and wait for the bar's artifacts.
+  node mivo-desktop/scripts/native-bar-proof.mjs 9222 $OutDir $MediaUrl | ForEach-Object { Log $_ }
+  if ($LASTEXITCODE -ne 0) { throw "the bar proof harness failed with $LASTEXITCODE" }
+
+  if (-not (Test-Path $shot)) { throw "no screenshot at $shot" }
+
+  # ---- pixels, read from the real capture -----------------------------
+  $bmp = [System.Drawing.Bitmap]::FromFile($shot)
+  try {
+    $w = $bmp.Width; $h = $bmp.Height
+    Log "capture ${w}x${h}"
+    $report = Get-Content "$shot.json" -Raw | ConvertFrom-Json
+    $barTop = [int]$report.bar_top
+    $barHeight = [int]$report.bar_height
+    Log "bar top=$barTop height=$barHeight"
+
+    # 1. Mivo red in the bar: the play disc and the played part of the track.
+    $red = 0
+    $stepX = [Math]::Max(1, [int]($w / 400))
+    $stepY = [Math]::Max(1, [int]($barHeight / 60))
+    for ($x = 0; $x -lt $w; $x += $stepX) {
+      for ($y = [Math]::Max(0, $barTop); $y -lt $h; $y += $stepY) {
+        $c = $bmp.GetPixel($x, $y)
+        if ($c.R -ge 205 -and $c.R -le 255 -and $c.G -ge 40 -and $c.G -le 105 -and $c.B -ge 50 -and $c.B -le 120) {
+          $red++
+        }
+      }
+    }
+    Log "mivo-red samples in the bar=$red"
+
+    # 2. The picture above the bar must be a picture, not a flat fill.
+    $colours = @{}
+    $picBottom = [Math]::Max(1, $barTop - [int]($barHeight * 0.6))
+    for ($x = 0; $x -lt $w; $x += [Math]::Max(1, [int]($w / 40))) {
+      for ($y = 0; $y -lt $picBottom; $y += [Math]::Max(1, [int]($picBottom / 24))) {
+        $colours[$bmp.GetPixel($x, $y).ToArgb()] = $true
+      }
+    }
+    Log "distinct colours in the picture area=$($colours.Keys.Count)"
+
+    # 3. The bar's bed is dark, so the controls have contrast.
+    $sum = 0; $n = 0
+    for ($x = 4; $x -lt $w; $x += [Math]::Max(1, [int]($w / 60))) {
+      for ($y = [Math]::Max(0, $h - [int]($barHeight * 0.35)); $y -lt $h; $y += 2) {
+        $c = $bmp.GetPixel($x, $y)
+        $sum += ($c.R + $c.G + $c.B) / 3
+        $n++
+      }
+    }
+    $mean = if ($n -gt 0) { [Math]::Round($sum / $n, 1) } else { 255 }
+    Log "bar bed mean luminance=$mean"
+
+    $problems = @()
+    if ($red -lt 40) { $problems += "no Mivo red in the bar ($red samples)" }
+    if ($colours.Keys.Count -lt 12) { $problems += "the picture area is flat ($($colours.Keys.Count) colours)" }
+    if ($mean -gt 110) { $problems += "the bar bed is too bright (mean $mean)" }
+    if ($problems.Count -gt 0) {
+      throw "pixel checks failed: $($problems -join '; ')"
+    }
+    Log "PASS: Mivo red in the bar ($red samples), $($colours.Keys.Count) colours in the picture, bar bed mean $mean"
+  } finally {
+    $bmp.Dispose()
+  }
+
+  # ---- the app window as the desktop sees it (a record, not the proof) --
+  try {
+    [void][BarProofWin]::SetForegroundWindow($process.MainWindowHandle)
+    Start-Sleep -Seconds 2
+    $r = New-Object BarProofWin+RECT
+    if ([BarProofWin]::GetWindowRect($process.MainWindowHandle, [ref]$r)) {
+      $ww = $r.Right - $r.Left; $wh = $r.Bottom - $r.Top
+      if ($ww -gt 0 -and $wh -gt 0) {
+        $screen = New-Object System.Drawing.Bitmap $ww, $wh
+        $g = [System.Drawing.Graphics]::FromImage($screen)
+        $g.CopyFromScreen($r.Left, $r.Top, 0, 0, (New-Object System.Drawing.Size $ww, $wh))
+        $screen.Save((Join-Path $outFull "app-window.png"), [System.Drawing.Imaging.ImageFormat]::Png)
+        $g.Dispose(); $screen.Dispose()
+        Log "app window capture ${ww}x${wh} -> app-window.png (record only)"
+      }
+    }
+  } catch {
+    Log "app window capture skipped: $($_.Exception.Message)"
+  }
+} catch {
+  $failed = $true
+  Log "FAIL: $($_.Exception.Message)"
+  if (Test-Path $stdout) { Get-Content $stdout -Tail 120 | ForEach-Object { Log "app: $_" } }
+  if (Test-Path $stderr) { Get-Content $stderr -Tail 120 | ForEach-Object { Log "app-err: $_" } }
+} finally {
+  if ($process -and -not $process.HasExited) {
+    try { $process.Kill() } catch { }
+  }
+}
+if ($failed) { exit 1 }
+Log "native bar proof complete"

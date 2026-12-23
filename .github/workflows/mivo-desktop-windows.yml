@@ -338,3 +338,69 @@ jobs:
             mivo-desktop/ci-shots/audio-*/audio-panel.png
             mivo-desktop/ci-shots/download-gate-*.json
           if-no-files-found: warn
+
+  # Does Mivo's own bar draw over the native mpv picture? This is its own
+  # job and a real gate: the app plays a local fixture through libmpv, the
+  # bar script saves the mpv window from inside mpv, and the pixels are
+  # read back from that PNG. A red run here means the bar did not appear.
+  native-bar-proof:
+    needs: build-windows
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: mivo-app-exe
+          path: probe-exe
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Fetch and verify libmpv (archive, then DLL)
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $url = "https://github.com/shinchiro/mpv-winbuild-cmake/releases/download/20261210/mpv-dev-x86_64-20261210-git-afd386480c.7z"
+          $archive = "mpv-dev.7z"
+          Invoke-WebRequest -Uri $url -OutFile $archive
+          $wantArchive = "9f7cb0c52e4e1297aa5ab2e33fe59273b81646a8d93b9361042d8d4c875d3af5"
+          $gotArchive = (Get-FileHash $archive -Algorithm SHA256).Hash.ToLower()
+          if ($gotArchive -ne $wantArchive) { throw "archive sha256 $gotArchive != $wantArchive" }
+          7z x $archive -o"libmpv" -y | Out-Null
+          $dll = Get-ChildItem -Recurse -Filter libmpv-2.dll "libmpv" | Select-Object -First 1
+          if (-not $dll) { throw "libmpv-2.dll not found in the archive" }
+          $wantDll = "0cdea144d82472c0fa7b74e6184d30cbea123d2bcad9f4f8dec9bded4fccb62a"
+          $gotDll = (Get-FileHash $dll.FullName -Algorithm SHA256).Hash.ToLower()
+          if ($gotDll -ne $wantDll) { throw "dll sha256 $gotDll != $wantDll" }
+          Copy-Item $dll.FullName "probe-exe/libmpv-2.dll"
+          "libmpv ready: $($dll.FullName)"
+
+      - name: Mivo bar over the native picture (screenshot proof)
+        shell: pwsh
+        run: |
+          $exe = Get-ChildItem "probe-exe/*.exe" | Select-Object -First 1
+          if (-not $exe) { Write-Error "no exe artifact"; exit 1 }
+          $server = Start-Process node -ArgumentList "mivo-desktop/scripts/serve-media.mjs","8731","mivo-desktop/tests/media" `
+            -PassThru -WindowStyle Hidden
+          Start-Sleep -Seconds 3
+          try {
+            & mivo-desktop/scripts/native-bar-proof.ps1 `
+              -ExePath $exe.FullName `
+              -MediaUrl "http://127.0.0.1:8731/odyssey-pilot.mkv" `
+              -OutDir "mivo-desktop/ci-shots/native-bar"
+            $code = $LASTEXITCODE
+          } finally {
+            if (-not $server.HasExited) { $server.Kill() }
+          }
+          if ($code -ne 0) { Write-Host "NATIVE BAR PROOF FAILED ($code)"; exit $code }
+          Write-Host "NATIVE BAR PROOF PASSED"
+
+      - name: Upload native bar proof
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: mivo-native-bar-proof
+          path: mivo-desktop/ci-shots/native-bar/**
+          if-no-files-found: warn

@@ -38,7 +38,7 @@ test("enabled native setting reports whether libmpv was found in the loader sear
   assert.match(mpv, /opt\("input-vo-keyboard", if native_controls \{ "yes" \} else \{ "no" \}\)/);
   assert.match(mpv, /opt\("input-default-bindings", if native_controls \{ "yes" \} else \{ "no" \}\)/);
   assert.match(mpv, /opt\("input-cursor", if native_controls \{ "yes" \} else \{ "no" \}\)/);
-  assert.match(mpv, /opt\("osc", if native_controls \{ "yes" \} else \{ "no" \}\)/);
+  assert.match(mpv, /opt\("osc", "no"\)/);
   assert.match(mpv, /pub fn mpv_dll_path\(\) -> Option<String>/);
   assert.match(mpv, /dll_candidates\(\)\.into_iter\(\)/);
   assert.match(mpv, /std::path::Path::new\(path\)\.is_file\(\)/);

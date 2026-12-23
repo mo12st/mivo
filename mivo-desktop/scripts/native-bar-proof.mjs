@@ -1,0 +1,166 @@
+// Native bar proof: does Mivo's own bar draw over the native mpv picture?
+//
+// This drives the same Tauri command the app calls on a native play
+// (`mpv_play`) through CDP, then waits for the artifacts the bar script
+// writes from inside mpv: the mpv window screenshot (picture + bar) and
+// its JSON report. A pass means mpv really rendered both, not that a
+// command returned.
+//
+// Usage: node scripts/native-bar-proof.mjs <port> <outDir> <mediaUrl>
+
+import { readFileSync, existsSync, mkdirSync } from "node:fs";
+import { resolve } from "node:path";
+
+const port = Number(process.argv[2] || 9222);
+const outDir = process.argv[3] || "ci-shots";
+const mediaUrl = process.argv[4] || process.env.MIVO_TEST_MEDIA_URL || "";
+const shot = process.env.MIVO_BAR_PROOF_SHOT || resolve(outDir, "mivo-bar.png");
+const reportPath = `${shot}.json`;
+
+mkdirSync(outDir, { recursive: true });
+const log = (m) => console.log(`[bar-proof] ${m}`);
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+if (!mediaUrl) {
+  console.error("[bar-proof] no media url: pass it as the third argument");
+  process.exit(2);
+}
+
+const APP_URL = "tauri.localhost";
+
+async function waitForTarget(deadlineMs = 180000) {
+  const until = Date.now() + deadlineMs;
+  let last = [];
+  while (Date.now() < until) {
+    try {
+      const res = await fetch(`http://127.0.0.1:${port}/json/list`);
+      if (res.ok) {
+        last = await res.json();
+        const page = last.find((t) => t.type === "page"
+          && t.webSocketDebuggerUrl && String(t.url || "").includes(APP_URL));
+        if (page) return page;
+      }
+    } catch { /* not listening yet */ }
+    await sleep(1000);
+  }
+  const seen = last.map((t) => `${t.type}:${t.url}`).join(", ") || "none";
+  throw new Error(`no ${APP_URL} page target on port ${port} (targets: ${seen})`);
+}
+
+function client(ws) {
+  let id = 0;
+  const pending = new Map();
+  ws.addEventListener("message", (ev) => {
+    let msg;
+    try { msg = JSON.parse(ev.data); } catch { return; }
+    if (msg.id && pending.has(msg.id)) {
+      const { resolve, reject } = pending.get(msg.id);
+      pending.delete(msg.id);
+      if (msg.error) reject(new Error(msg.error.message || "cdp error"));
+      else resolve(msg.result);
+    }
+  });
+  return (method, params = {}) => new Promise((resolve, reject) => {
+    const myId = ++id;
+    pending.set(myId, { resolve, reject });
+    ws.send(JSON.stringify({ id: myId, method, params }));
+    setTimeout(() => {
+      if (pending.has(myId)) {
+        pending.delete(myId);
+        reject(new Error(`${method} timed out`));
+      }
+    }, 30000);
+  });
+}
+
+async function main() {
+  const target = await waitForTarget();
+  log(`target url=${target.url}`);
+  const ws = new WebSocket(target.webSocketDebuggerUrl);
+  await new Promise((res, rej) => {
+    ws.addEventListener("open", res, { once: true });
+    ws.addEventListener("error", () => rej(new Error("websocket error")), { once: true });
+    setTimeout(() => rej(new Error("websocket open timed out")), 15000);
+  });
+  const send = client(ws);
+  await send("Runtime.enable");
+  const evalJs = async (expression) => {
+    const r = await send("Runtime.evaluate", { expression, returnByValue: true, awaitPromise: true });
+    if (r.exceptionDetails) throw new Error(r.exceptionDetails.text || "eval failed");
+    return r.result?.value;
+  };
+
+  // The app's page must be there before anything is invoked on it.
+  const until = Date.now() + 30000;
+  let where = null;
+  while (Date.now() < until) {
+    where = await evalJs("location.href");
+    if (String(where || "").includes(APP_URL)) break;
+    await sleep(500);
+  }
+  if (!String(where || "").includes(APP_URL)) throw new Error(`page is ${where}, not the app`);
+
+  const view = await evalJs("({w: window.innerWidth, h: window.innerHeight})");
+  log(`view ${view.w}x${view.h}`);
+  if (!view || view.w < 600 || view.h < 400) throw new Error(`window too small: ${JSON.stringify(view)}`);
+
+  const hasInvoke = await evalJs("!!(window.__TAURI__ && (window.__TAURI__.core || window.__TAURI__).invoke)");
+  if (!hasInvoke) throw new Error("window.__TAURI__.invoke is missing: cannot reach the native player");
+
+  // The same command the app's own native path calls, with the same shape.
+  const invoked = await evalJs(`(async () => {
+    const invoke = window.__TAURI__.core ? window.__TAURI__.core.invoke : window.__TAURI__.invoke;
+    try {
+      const r = await invoke("mpv_play", {
+        url: ${JSON.stringify(mediaUrl)},
+        headers: [],
+        nativeControls: true,
+        x: 0, y: 0,
+        w: ${Math.round(view.w)}, h: ${Math.round(view.h)},
+      });
+      return { ok: true, result: String(r) };
+    } catch (e) {
+      return { ok: false, error: String((e && e.message) || e) };
+    }
+  })()`);
+  log(`mpv_play ${JSON.stringify(invoked)}`);
+  if (!invoked?.ok) throw new Error(`mpv_play refused: ${invoked?.error}`);
+
+  // The bar script writes the screenshot from inside mpv once the file is
+  // loaded, so the artifacts appearing is the proof that it ran.
+  const deadline = Date.now() + 150000;
+  let report = null;
+  while (Date.now() < deadline) {
+    if (existsSync(reportPath)) {
+      try {
+        report = JSON.parse(readFileSync(reportPath, "utf8"));
+        break;
+      } catch { /* still being written */ }
+    }
+    await sleep(1000);
+  }
+  if (!report) throw new Error(`the bar wrote no report at ${reportPath} within 150s`);
+  log(`report ${JSON.stringify(report)}`);
+
+  const problems = [];
+  if (report.script !== "mivo_bar.lua") problems.push(`report is not from the bar (script=${report.script})`);
+  if (!(report.osd_width > 0) || !(report.osd_height > 0)) problems.push("the bar never learned the OSD size");
+  if (!(report.bar_height > 0)) problems.push("the bar reported no height");
+  if (!(report.video_height > 0)) problems.push("no decoded video height: nothing was playing");
+  if (!(report.duration > 0)) problems.push("no duration: the file did not load");
+  if (!(report.time_pos > 0)) problems.push("the clock never moved");
+  if (!(report.overlay_bytes > 0)) problems.push("the overlay had no content: the bar drew nothing");
+  const shotResult = String(report.shot_result || "");
+  if (!shotResult.includes("mivo-bar")) problems.push(`screenshot failed: ${shotResult}`);
+  if (!existsSync(shot)) problems.push(`no screenshot at ${shot}`);
+  if (problems.length) {
+    console.error(`[bar-proof] FAIL: ${problems.join("; ")}`);
+    process.exit(1);
+  }
+  log(`PASS: bar drew ${report.overlay_bytes} bytes over a ${report.video_height}p picture at ${report.time_pos}s`);
+}
+
+main().catch((e) => {
+  console.error(`[bar-proof] FAIL: ${e.message}`);
+  process.exit(1);
+});
