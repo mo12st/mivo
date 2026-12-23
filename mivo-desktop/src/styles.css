@@ -3411,6 +3411,16 @@ body::after{
 body:has(.dwrap) #top{background:var(--bg);border-bottom:1px solid var(--line)}
 body:has(.dwrap) #top .sbar{background:var(--card);border-color:var(--line)}
 
+/* Rhythm between the sections that carry the page. 44px between blocks is
+   the gap of a list of panels; with the panels gone the page needs air
+   between the things it is made of, not padding inside them. */
+.dbody > .sec{margin-top:64px}
+.dbody > .sec:first-child{margin-top:34px}
+/* One featured trailer, the rest supporting it: the first card is the
+   work's own trailer and gets the width to be watched, the openings and
+   endings follow at the row's own size. */
+#sec-tr .car .tc:first-child{width:min(460px,86vw)}
+
 /* The one glass exception (owner's call, 2026-12-23). The global rule
    above switches off every backdrop-filter, blur and shadow for the
    Core 2 Duo target, and it stays as it is. This is the single surface
