@@ -9,6 +9,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 const main = fs.readFileSync(path.join(__dirname, "../src/main.js"), "utf8");
 const css = fs.readFileSync(path.join(__dirname, "../src/styles.css"), "utf8");
+const { withoutGlass } = require("./glass-exception");
 
 const navDecl = main.slice(main.indexOf("const NAV ="),
   main.indexOf("let profMenuOpen"));
@@ -50,7 +51,7 @@ test("downloads badge survives the move, brand cannot be overlapped", () => {
   assert.ok(main.includes('class="prof-dl"'));
   assert.ok(css.includes(".prof-menu{position:absolute"));
   assert.ok(css.includes(".prof-dl[hidden]{display:none}"));
-  const block = css.slice(css.indexOf("v1.6.9 profile menu"));
+  const block = withoutGlass(css).slice(withoutGlass(css).indexOf("v1.6.9 profile menu"));
   assert.ok(block.includes("#top .brand{position:relative;z-index:2;flex:none}"));
   assert.ok(block.includes("@media(max-width:1240px){#top .wordmark{display:none}}"));
   assert.ok(!/backdrop-filter/.test(block), "no backdrop blur");

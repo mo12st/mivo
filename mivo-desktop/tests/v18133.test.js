@@ -12,19 +12,24 @@ const css = read("src/styles.css");
 const i18n = read("src/i18n.js");
 
 test("nav pill shows its label once, not label + tooltip", () => {
-  const renderSide = main.slice(main.indexOf("function renderSide()"),
-    main.indexOf("function renderTop()"));
-  assert.ok(!renderSide.includes("data-tip"),
+  // F direction: the item template moved out of renderSide, so the
+  // assertion follows it. A nav word still carries its label once.
+  const navItem = main.slice(main.indexOf("const navItem = ([k]) =>"),
+    main.indexOf("const navHtml = () =>"));
+  assert.ok(!navItem.includes("data-tip"),
     "nav button must not carry a tooltip duplicating its inline label");
-  assert.ok(renderSide.includes('class="lbl"'));
+  assert.ok(navItem.includes('class="lbl"'));
   assert.ok(css.includes("#side .ni .lbl{white-space:nowrap}"));
 });
 
 test("details status never renders a raw AniList enum", () => {
   assert.ok(main.includes("const statusLabel = (x) => {"));
   assert.ok(main.includes('NOT_YET_RELEASED: "statusUpcoming"'));
-  assert.ok(main.includes("${esc(statusLabel(item.status))}"),
-    "tagrow uses statusLabel");
+  // F direction: the kind/status tag row left the details header (it
+  // duplicated the facts line). Status still renders through statusLabel,
+  // in the Details table, which is the one place it now appears.
+  assert.ok(main.includes('[t("status"), item.status ? statusLabel(item.status) : null]'),
+    "the Details table renders the status through statusLabel");
   assert.ok(!main.includes("${esc(item.status)}"),
     "no raw status interpolation left");
   assert.ok(main.includes('[t("status"), item.status ? statusLabel(item.status) : null]'));
@@ -41,8 +46,10 @@ test("empty episode season uses episode copy, not anime-season copy", () => {
 
 test("cast photos load even when enrichment is not richer", () => {
   const loadCharacters = main.slice(main.indexOf("async function loadCharacters()"),
-    main.indexOf("async function loadCharacters()") + 900);
-  assert.ok(loadCharacters.includes("loadCastPhotos();\n    if (view === \"season\")"));
+    main.indexOf("async function loadCharacters()") + 1800);
+  // The photo lookup still runs before the section is dropped; the
+  // cast chrome sync now sits between them.
+  assert.ok(/loadCastPhotos\(\);\s*syncCastChrome\(\);/.test(loadCharacters));
   assert.ok(main.includes('!c.photo && actor ? `data-cast-name="${esc(actor)}"`'),
     "photo lookup keyed on actor, never fictional character");
   assert.ok(main.includes('el.closest?.(".cav")) el.remove()'),

@@ -1,5 +1,5 @@
 
-:root{--vpy:28px;--vpx:32px;--bg:#101012;--bg2:#151518;--card:#202024;--elev:#28282D;--red:#F04452;--crimson:#761D2C;--red2:#B92D40;--text:#F2EEEE;--muted:#A3A3AB;--soft:#CFCBCC;--line:rgba(255,255,255,.07);--on-accent:#fff;--glow:rgba(240,68,82,.35);--font-head:'Bricolage Grotesque',Manrope,Cairo,system-ui,sans-serif;--font-body:Manrope,Cairo,system-ui,sans-serif;--fs:14px;--r:14px;--sw:236px;--card-w:176px;--ease:cubic-bezier(.2,.7,.2,1);--t:200ms;--scrim-from:90deg;color-scheme:dark}
+:root{--vpy:28px;--vpx:32px;--bg:#0B0D0C;--bg2:#0D100E;--card:#141916;--elev:#202923;--red:#F04452;--crimson:#761D2C;--red2:#B92D40;--text:#F4F5F1;--muted:#A5AEA6;--soft:#C8D0C9;--green:#8EA995;--line:rgba(255,255,255,.07);--on-accent:#fff;--glow:rgba(240,68,82,.35);--font-head:'Bricolage Grotesque',Manrope,Cairo,system-ui,sans-serif;--font-body:Manrope,Cairo,system-ui,sans-serif;--fs:14px;--r:14px;--sw:236px;--card-w:176px;--ease:cubic-bezier(.2,.7,.2,1);--t:200ms;--scrim-from:90deg;color-scheme:dark}
 *{box-sizing:border-box}
 html,body{height:100%}
 body{margin:0;background:transparent;color:var(--text);font:var(--fs)/1.5 var(--font-body);overflow:hidden;-webkit-font-smoothing:antialiased;display:flex;flex-direction:column}
@@ -122,7 +122,7 @@ kbd{font:600 11px Manrope,sans-serif;background:rgba(255,255,255,.07);border-rad
 /* Dark stop on the copy side, taken from --scrim-from (see :root). A blind
    mirrored copy of this rule put the dark stop on the opposite side to the
    copy wherever the copy's own side was set elsewhere. */
-.shade{position:absolute;inset:0;background:linear-gradient(var(--scrim-from),rgba(16,16,18,.94) 0%,rgba(16,16,18,.6) 38%,rgba(16,16,18,0) 74%),linear-gradient(0deg,rgba(16,16,18,.75),rgba(16,16,18,0) 45%)}
+.shade{position:absolute;inset:0;background:linear-gradient(var(--scrim-from),color-mix(in srgb,var(--bg) 94%,transparent) 0%,color-mix(in srgb,var(--bg) 60%,transparent) 38%,color-mix(in srgb,var(--bg) 0%,transparent) 74%),linear-gradient(0deg,color-mix(in srgb,var(--bg) 75%,transparent),color-mix(in srgb,var(--bg) 0%,transparent) 45%)}
 .sc{position:absolute;inset-block:0;inset-inline-start:0;width:min(560px,86%);padding:0 clamp(24px,4vw,52px);display:flex;flex-direction:column;justify-content:center;gap:14px}
 .sc h1{margin:0;font-size:clamp(28px,3.4vw,44px);line-height:1.08;font-weight:800;letter-spacing:-.02em;text-wrap:balance}
 .sc p{margin:0;color:var(--soft);max-width:46ch;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
@@ -132,7 +132,7 @@ kbd{font:600 11px Manrope,sans-serif;background:rgba(255,255,255,.07);border-rad
 .acts.sub{gap:8px;margin-top:10px;align-items:center}
 .acts.sub .sel{height:44px;border-radius:11px;padding:0 14px;font-size:14px;font-weight:700}
 .dinfo .acts.sub .btn,.season-info .acts .btn{font-size:14.5px}
-.dots{position:absolute;z-index:4;bottom:16px;left:50%;transform:translateX(-50%);display:flex;gap:7px;padding:7px 10px;border-radius:999px;background:rgba(16,16,18,.38)}
+.dots{position:absolute;z-index:4;bottom:16px;left:50%;transform:translateX(-50%);display:flex;gap:7px;padding:7px 10px;border-radius:999px;background:color-mix(in srgb,var(--bg) 38%,transparent)}
 .dots button{width:9px;height:9px;border-radius:9px;border:0;background:rgba(255,255,255,.45);padding:0;cursor:pointer;transition:all .3s var(--ease)}
 .dots button:hover{background:rgba(255,255,255,.8)}
 .dots button.on{width:28px;background:var(--red)}
@@ -152,13 +152,13 @@ kbd{font:600 11px Manrope,sans-serif;background:rgba(255,255,255,.07);border-rad
 .po::before{content:"";position:absolute;inset-inline:0;bottom:0;height:34%;background:linear-gradient(0deg,rgba(0,0,0,.66),rgba(0,0,0,0))}
 .mc:hover .po,.mc:focus-visible .po,.mc:focus-within .po{opacity:1}
 .cbtns{position:absolute;inset-inline:0;bottom:12px;display:flex;justify-content:center;gap:8px;pointer-events:none}
-.cbtn{pointer-events:auto;width:24px;height:24px;border-radius:50%;border:0;display:grid;place-items:center;padding:0;background:rgba(16,16,18,.74);color:#fff;cursor:pointer;transition:background-color var(--t),transform var(--t)}
-.cbtn:hover{background:rgba(16,16,18,.95);transform:scale(1.08)}
+.cbtn{pointer-events:auto;width:24px;height:24px;border-radius:50%;border:0;display:grid;place-items:center;padding:0;background:color-mix(in srgb,var(--bg) 74%,transparent);color:#fff;cursor:pointer;transition:background-color var(--t),transform var(--t)}
+.cbtn:hover{background:color-mix(in srgb,var(--bg) 95%,transparent);transform:scale(1.08)}
 .cbtn svg{width:13px;height:13px}
 .cbtn.play{background:#fff;color:#101012}
 .cbtn.play:hover{background:#fff}
 .cbtn.on{background:var(--red);color:#fff}
-.rb{width:34px;height:34px;border-radius:50%;border:0;background:rgba(16,16,18,.7);color:#fff;display:grid;place-items:center;transition:all var(--t)}
+.rb{width:34px;height:34px;border-radius:50%;border:0;background:color-mix(in srgb,var(--bg) 70%,transparent);color:#fff;display:grid;place-items:center;transition:all var(--t)}
 .rb:hover{background:var(--red);transform:scale(1.08)}
 .rb.on{background:var(--red)}
 .rb svg{width:17px;height:17px}
@@ -207,20 +207,20 @@ kbd{font:600 11px Manrope,sans-serif;background:rgba(255,255,255,.07);border-rad
 .es h3{margin:0;color:var(--text);font-size:18px}
 .es p{margin:0 0 10px;max-width:38ch}
 /* details */
-.dwrap{margin:calc(-1*var(--vpy)) calc(-1*var(--vpx)) 0;overflow-x:clip}
+.dwrap{margin:calc(-1*var(--vpy)) calc(-1*var(--vpx)) 0;overflow-x:clip;background:var(--field,var(--bg))}
 .dback{position:relative;height:clamp(360px,54vh,540px);overflow:hidden}
 .dback .art svg{transform:scale(1.25);transform-origin:70% 50%}
-.dback::after{content:"";position:absolute;inset:0;z-index:2;pointer-events:none;background:linear-gradient(0deg,var(--bg) 2%,rgba(16,16,18,.38) 42%,transparent 78%),linear-gradient(90deg,rgba(16,16,18,.45),transparent 55%)}
-[dir=rtl] .dback::after{background:linear-gradient(0deg,var(--bg) 2%,rgba(16,16,18,.38) 42%,transparent 78%),linear-gradient(270deg,rgba(16,16,18,.45),transparent 55%)}
+.dback::after{content:"";position:absolute;inset:0;z-index:2;pointer-events:none;background:linear-gradient(0deg,var(--bg) 2%,color-mix(in srgb,var(--bg) 38%,transparent) 42%,transparent 78%),linear-gradient(90deg,color-mix(in srgb,var(--bg) 45%,transparent),transparent 55%)}
+[dir=rtl] .dback::after{background:linear-gradient(0deg,var(--bg) 2%,color-mix(in srgb,var(--bg) 38%,transparent) 42%,transparent 78%),linear-gradient(270deg,color-mix(in srgb,var(--bg) 45%,transparent),transparent 55%)}
 .dtop{position:absolute;top:18px;inset-inline-start:32px;z-index:3}
-.dbanner-trailer{position:absolute;top:18px;inset-inline-end:32px;z-index:3;height:48px;padding:0 20px 0 8px;border:1px solid rgba(255,255,255,.28);border-radius:999px;background:rgba(16,16,18,.78);color:#fff;font:inherit;font-weight:800;display:inline-flex;align-items:center;gap:11px;cursor:pointer;transition:background var(--t),transform var(--t),border-color var(--t)}
+.dbanner-trailer{position:absolute;top:18px;inset-inline-end:32px;z-index:3;height:48px;padding:0 20px 0 8px;border:1px solid rgba(255,255,255,.28);border-radius:999px;background:color-mix(in srgb,var(--bg) 78%,transparent);color:#fff;font:inherit;font-weight:800;display:inline-flex;align-items:center;gap:11px;cursor:pointer;transition:background var(--t),transform var(--t),border-color var(--t)}
 [dir=rtl] .dbanner-trailer{padding:0 8px 0 20px}
 .dbanner-trailer:hover{background:rgba(32,32,36,.94);border-color:rgba(255,255,255,.48);transform:translateY(-1px)}
 .dbanner-trailer:focus-visible{outline:2px solid var(--red);outline-offset:3px}
 .dbanner-trailer-ic{width:34px;height:34px;border-radius:50%;background:var(--red);display:grid;place-items:center;flex:none}
 .dbanner-trailer-ic svg{width:17px;height:17px;margin-inline-start:2px}
 @media(max-width:720px){.dbanner-trailer{top:14px;inset-inline-end:16px;height:44px;padding-inline-end:16px}.dtop{top:14px;inset-inline-start:16px}}
-.dmain{display:grid;grid-template-columns:clamp(190px,19vw,240px) minmax(0,1fr);gap:clamp(24px,3vw,40px);padding:0 32px;margin:-240px auto 0;max-width:1480px;width:100%;position:relative;z-index:3;align-items:end}
+.dmain{display:grid;grid-template-columns:clamp(190px,19vw,240px) minmax(0,1fr);gap:clamp(24px,3vw,40px);padding:0 var(--vpx);margin:-240px auto 0;max-width:1480px;width:100%;position:relative;z-index:3;align-items:end}
 .dposter{position:relative;width:100%;max-width:240px;aspect-ratio:2/3;border-radius:14px;overflow:hidden;flex:none;box-shadow:0 24px 60px rgba(0,0,0,.6);border:1px solid var(--line)}
 .dinfo{flex:1;min-width:0;display:flex;flex-direction:column;gap:14px;padding-bottom:6px}
 .dinfo h1{margin:0;font-size:clamp(30px,3.6vw,46px);font-weight:800;line-height:1.05;letter-spacing:-.025em;text-wrap:balance}
@@ -258,7 +258,7 @@ button.ext-card{cursor:pointer}
 .ext-card.mal .ext-bar i{background:#6ea0ff}
 .ext-sub{color:var(--muted);font-size:12.5px;font-weight:600;line-height:1.45}
 .mal-acts{display:flex;gap:8px;flex-wrap:wrap;margin-top:2px}
-.dbody{padding:10px 32px 0;max-width:1480px;margin-inline:auto;width:100%}
+.dbody{padding:10px var(--vpx) 0;max-width:1480px;margin-inline:auto;width:100%}
 .sec{margin-top:44px}
 .sec>h3{margin:0 0 16px;font-size:18px;font-weight:800;display:flex;align-items:center;justify-content:space-between;gap:12px}
 .kv{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:18px 28px;background:var(--bg2);border-radius:16px;padding:22px 24px}
@@ -313,7 +313,7 @@ button.ext-card{cursor:pointer}
 /* extensions */
 .feat{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:16px}
 .fc{position:relative;border-radius:16px;padding:22px;overflow:hidden;min-height:170px;display:flex;flex-direction:column;gap:8px;justify-content:flex-end;background:linear-gradient(150deg,var(--b),var(--a) 75%)}
-.fc::before{content:"";position:absolute;inset:0;background:linear-gradient(0deg,rgba(16,16,18,.7),rgba(16,16,18,.1))}
+.fc::before{content:"";position:absolute;inset:0;background:linear-gradient(0deg,color-mix(in srgb,var(--bg) 70%,transparent),color-mix(in srgb,var(--bg) 10%,transparent))}
 .fc>*{position:relative}
 .fc h3{margin:0;font-size:19px}
 .fc p{margin:0;color:var(--soft);font-size:13px;max-width:36ch}
@@ -485,7 +485,7 @@ html[data-theme-kind="light"] .pl-srcbtn{background:rgba(250,248,245,.85);color:
 .eic2 svg{width:30px;height:30px}
 .ecode{font:600 12px ui-monospace,Consolas,monospace;color:#8e8a8b;background:rgba(255,255,255,.05);padding:4px 10px;border-radius:7px}
 @media(max-width:1100px){.set{grid-template-columns:1fr}.snav{position:static;flex-direction:row;overflow-x:auto}.snav button{flex:none}.dmain{grid-template-columns:170px minmax(0,1fr);margin-top:-170px}.dposter{max-width:170px}}
-@media(max-width:720px){:root{--vpy:20px;--vpx:16px}#view{padding-bottom:56px}.dmain,.dbody{padding-inline:16px}.dmain{grid-template-columns:1fr;margin-top:-150px}.dposter{max-width:150px}#top{padding-inline:12px;gap:8px}.sbar kbd{display:none}.sc{width:100%}.spot .shade{background:linear-gradient(0deg,rgba(16,16,18,.95),rgba(16,16,18,.3))}.eps{grid-template-columns:1fr}.ec .th{width:112px}.sr{flex-direction:column;align-items:flex-start;gap:12px}.crumb{display:none}.pl .ctl{padding-inline:14px}.fl{width:100%}}
+@media(max-width:720px){:root{--vpy:20px;--vpx:16px}#view{padding-bottom:56px}.dmain,.dbody{padding-inline:16px}.dmain{grid-template-columns:1fr;margin-top:-150px}.dposter{max-width:150px}#top{padding-inline:12px;gap:8px}.sbar kbd{display:none}.sc{width:100%}.spot .shade{background:linear-gradient(0deg,color-mix(in srgb,var(--bg) 95%,transparent),color-mix(in srgb,var(--bg) 30%,transparent))}.eps{grid-template-columns:1fr}.ec .th{width:112px}.sr{flex-direction:column;align-items:flex-start;gap:12px}.crumb{display:none}.pl .ctl{padding-inline:14px}.fl{width:100%}}
 
 /* real-app additions */
 .slide .art img{transform:translateX(6%) scale(1.05);transition:transform 8s linear,opacity .3s ease}
@@ -586,7 +586,7 @@ html[data-theme-kind="light"] .pl-srcbtn{background:rgba(250,248,245,.85);color:
 .tc .poster img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;display:block}
 .tc:hover .poster,.tc:focus-visible .poster{transform:translateY(-4px) scale(1.03);box-shadow:0 18px 38px rgba(0,0,0,.55)}
 .tc .tplay{position:absolute;inset:0;display:grid;place-items:center;background:linear-gradient(0deg,rgba(0,0,0,.55),transparent 55%)}
-.tc .tplay i{width:46px;height:46px;border-radius:50%;background:rgba(16,16,18,.72);border:1px solid rgba(255,255,255,.35);display:grid;place-items:center;color:#fff}
+.tc .tplay i{width:46px;height:46px;border-radius:50%;background:color-mix(in srgb,var(--bg) 72%,transparent);border:1px solid rgba(255,255,255,.35);display:grid;place-items:center;color:#fff}
 .tc .tplay svg{width:18px;height:18px;margin-inline-start:3px}
 .tc .cap{display:block;margin-top:10px;min-width:0}
 .tc .cap b{display:block;font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -668,7 +668,7 @@ html[data-theme-kind="light"] .pl-srcbtn{background:rgba(250,248,245,.85);color:
 .dprog{margin-top:14px;max-width:520px}
 .dprog small{display:block;margin-top:6px;color:var(--muted);font-weight:600}
 .er .th .pbar,.row .th .pbar{z-index:2}
-.skipbtn{position:absolute;inset-inline-end:28px;bottom:118px;z-index:8;height:44px;padding:0 22px;border-radius:10px;border:1px solid rgba(255,255,255,.55);background:rgba(16,16,18,.72);color:#fff;font-weight:800;font-size:14px;backdrop-filter:blur(6px);transition:background var(--t),transform var(--t);animation:rise .25s var(--ease)}
+.skipbtn{position:absolute;inset-inline-end:28px;bottom:118px;z-index:8;height:44px;padding:0 22px;border-radius:10px;border:1px solid rgba(255,255,255,.55);background:color-mix(in srgb,var(--bg) 72%,transparent);color:#fff;font-weight:800;font-size:14px;backdrop-filter:blur(6px);transition:background var(--t),transform var(--t);animation:rise .25s var(--ease)}
 .skipbtn:hover{background:var(--red);border-color:var(--red)}
 .skipbtn[hidden]{display:none}
 .nextup{position:absolute;inset-inline-end:28px;bottom:118px;z-index:9;display:flex;gap:14px;align-items:center;max-width:min(480px,92vw);background:rgba(18,18,21,.94);border:1px solid var(--line);border-radius:16px;padding:14px;box-shadow:0 24px 60px rgba(0,0,0,.65);animation:rise .3s var(--ease)}
@@ -679,7 +679,7 @@ html[data-theme-kind="light"] .pl-srcbtn{background:rgba(250,248,245,.85);color:
 .nextup .nu-tx b{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .nextup .nu-tx span{color:var(--muted);font-weight:700;font-size:13px;font-variant-numeric:tabular-nums}
 .nextup .nu-acts{display:flex;flex-direction:column;gap:8px;flex:none}
-.seekflash{position:absolute;top:50%;transform:translateY(-50%);z-index:8;background:rgba(16,16,18,.65);border-radius:999px;padding:14px 22px;font-weight:800;font-size:17px;pointer-events:none;animation:fade .15s}
+.seekflash{position:absolute;top:50%;transform:translateY(-50%);z-index:8;background:color-mix(in srgb,var(--bg) 65%,transparent);border-radius:999px;padding:14px 22px;font-weight:800;font-size:17px;pointer-events:none;animation:fade .15s}
 .seekflash.left{left:12%}.seekflash.right{right:12%}
 .seekflash[hidden]{display:none}
 .pl .pmenu.smenu{bottom:104px;inset-inline-end:118px;z-index:30;min-width:170px}
@@ -701,7 +701,7 @@ html[data-theme-kind="light"] .pl-srcbtn{background:rgba(250,248,245,.85);color:
 @media(max-width:720px){.skipbtn{inset-inline-end:14px;bottom:104px}.nextup{inset-inline-end:14px;bottom:104px}.nextup img{display:none}}
 
 /* ---------- personalization: match badges, Taste DNA, Wrapped ---------- */
-.match-bdg{position:absolute;top:10px;inset-inline-start:10px;z-index:3;background:rgba(16,16,18,.82);color:#5fd08c;font-size:11.5px;font-weight:800;padding:3px 9px;border-radius:99px;letter-spacing:.02em;pointer-events:none}
+.match-bdg{position:absolute;top:10px;inset-inline-start:10px;z-index:3;background:color-mix(in srgb,var(--bg) 82%,transparent);color:#5fd08c;font-size:11.5px;font-weight:800;padding:3px 9px;border-radius:99px;letter-spacing:.02em;pointer-events:none}
 .match-pill{color:#5fd08c!important;border:1px solid rgba(95,208,140,.45);border-radius:99px;padding:2px 11px}
 .rh .rsub{display:block;color:var(--muted);font-size:12.5px;font-weight:600;margin-top:2px}
 .wrap-card{display:flex;align-items:center;gap:20px;margin-top:38px;padding:24px 26px;border-radius:18px;border:1px solid var(--line);background:linear-gradient(120deg,rgba(118,29,44,.55),rgba(32,32,36,.9) 55%,var(--bg2));animation:rise .35s var(--ease)}
@@ -848,11 +848,11 @@ body.density-compact .grp{margin-bottom:12px}
 
 /* Watched / Not Interested / Favorite Characters / Anime rows */
 .po .top{gap:6px}
-.watched-bdg{position:absolute;top:8px;inset-inline-start:8px;z-index:2;display:inline-flex;gap:4px;align-items:center;background:rgba(16,16,18,.82);color:#fff;font-size:11px;font-weight:800;padding:3px 8px;border-radius:999px}
+.watched-bdg{position:absolute;top:8px;inset-inline-start:8px;z-index:2;display:inline-flex;gap:4px;align-items:center;background:color-mix(in srgb,var(--bg) 82%,transparent);color:#fff;font-size:11px;font-weight:800;padding:3px 8px;border-radius:999px}
 .watched-bdg svg{width:12px;height:12px}
 .btn.s.on{background:var(--red);color:#fff;border-color:transparent}
 .cm{position:relative;cursor:pointer}
-.char-heart{width:30px;height:30px;border-radius:50%;border:1px solid var(--line);background:rgba(16,16,18,.75);color:#fff;display:grid;place-items:center;transition:all var(--t);flex:none}
+.char-heart{width:30px;height:30px;border-radius:50%;border:1px solid var(--line);background:color-mix(in srgb,var(--bg) 75%,transparent);color:#fff;display:grid;place-items:center;transition:all var(--t);flex:none}
 .char-heart svg{width:15px;height:15px}
 .char-heart:hover{transform:scale(1.1)}
 .char-heart.on{background:var(--red);border-color:transparent}
@@ -1015,7 +1015,7 @@ img.deferred-art{background:transparent}
 .rel-card:hover{transform:translateY(-2px)}
 .rel-th{position:relative;display:block;aspect-ratio:2/3;border-radius:12px;overflow:hidden;background:var(--card)}
 .rel-th img{width:100%;height:100%;object-fit:cover;display:block}
-.rel-bdg{position:absolute;top:8px;inset-inline-start:8px;background:rgba(16,16,18,.85);color:var(--text);font-size:11px;font-weight:800;padding:3px 8px;border-radius:99px;border:1px solid rgba(240,68,82,.55)}
+.rel-bdg{position:absolute;top:8px;inset-inline-start:8px;background:color-mix(in srgb,var(--bg) 85%,transparent);color:var(--text);font-size:11px;font-weight:800;padding:3px 8px;border-radius:99px;border:1px solid rgba(240,68,82,.55)}
 .rel-tx{display:flex;flex-direction:column;gap:2px;margin-top:8px}
 .rel-tx small{color:var(--muted)}
 .rel-tag{border-color:rgba(240,68,82,.55)!important;color:var(--text)!important}
@@ -1124,7 +1124,7 @@ img.deferred-art{background:transparent}
 .dbanner-trailer{top:50%;transform:translateY(-72%);inset-inline-end:44px;height:auto;padding:0;border:0;background:none;flex-direction:column;gap:10px}
 [dir=rtl] .dbanner-trailer{padding:0}
 .dbanner-trailer:hover{background:none;border-color:transparent;transform:translateY(-72%) scale(1.04)}
-.dbanner-trailer-ic{width:76px;height:76px;background:rgba(16,16,18,.55);border:1.5px solid rgba(255,255,255,.65);color:#fff;transition:background var(--t),border-color var(--t)}
+.dbanner-trailer-ic{width:76px;height:76px;background:color-mix(in srgb,var(--bg) 55%,transparent);border:1.5px solid rgba(255,255,255,.65);color:#fff;transition:background var(--t),border-color var(--t)}
 .dbanner-trailer:hover .dbanner-trailer-ic{background:rgba(240,68,82,.85);border-color:rgba(255,255,255,.9)}
 .dbanner-trailer-ic svg{width:30px;height:30px;margin-inline-start:4px}
 .dbanner-trailer-lbl{font-size:13.5px;font-weight:700;color:#fff;text-shadow:0 2px 10px rgba(0,0,0,.8)}
@@ -1216,8 +1216,8 @@ img.deferred-art{background:transparent}
 .dback .empty-hero .art-ph b,.season-banner .empty-hero .art-ph b{display:-webkit-box}
 .dback .empty-hero .art-ph small,.season-banner .empty-hero .art-ph small{display:block}
 .dback .art img{object-position:center 22%}
-.dback::after{background:linear-gradient(0deg,var(--bg) 1%,rgba(16,16,18,.32) 38%,transparent 72%),linear-gradient(90deg,rgba(16,16,18,.5),transparent 58%)}
-[dir=rtl] .dback::after{background:linear-gradient(0deg,var(--bg) 1%,rgba(16,16,18,.32) 38%,transparent 72%),linear-gradient(270deg,rgba(16,16,18,.5),transparent 58%)}
+.dback::after{background:linear-gradient(0deg,var(--bg) 1%,color-mix(in srgb,var(--bg) 32%,transparent) 38%,transparent 72%),linear-gradient(90deg,color-mix(in srgb,var(--bg) 50%,transparent),transparent 58%)}
+[dir=rtl] .dback::after{background:linear-gradient(0deg,var(--bg) 1%,color-mix(in srgb,var(--bg) 32%,transparent) 38%,transparent 72%),linear-gradient(270deg,color-mix(in srgb,var(--bg) 50%,transparent),transparent 58%)}
 .dmain{grid-template-columns:232px minmax(0,1fr);gap:clamp(28px,3.4vw,44px);padding:0 40px;margin-top:-216px;max-width:1440px;align-items:start}
 .dposter{max-width:232px;border-radius:16px}
 .dinfo{gap:12px;padding-top:8px;max-width:980px}
@@ -1245,7 +1245,7 @@ img.deferred-art{background:transparent}
 .wordmark .wm-i{position:relative;color:var(--text)}
 .wordmark .wm-i::after{content:"";position:absolute;top:.08em;left:50%;transform:translateX(-50%);width:.17em;height:.17em;border-radius:50%;background:var(--red)}
 .collapsed .wordmark{display:none}
-#side{background:linear-gradient(180deg,#17171b,var(--bg2) 220px)}
+#side{background:linear-gradient(180deg,var(--card),var(--bg2) 220px)}
 .ni{border-radius:11px}
 .ni.on{background:linear-gradient(90deg,rgba(240,68,82,.2),rgba(240,68,82,.03))}
 [dir=rtl] .ni.on{background:linear-gradient(270deg,rgba(240,68,82,.2),rgba(240,68,82,.03))}
@@ -1295,8 +1295,8 @@ img.deferred-art{background:transparent}
    Play. Season page gets the same panel treatment. ---- */
 .dback{height:clamp(440px,64vh,660px)}
 .dback .art img{object-position:center 18%}
-.dback::after{background:linear-gradient(0deg,var(--bg) 0%,rgba(16,16,18,.55) 34%,rgba(16,16,18,.08) 68%,rgba(16,16,18,.35) 100%),linear-gradient(90deg,rgba(16,16,18,.55),transparent 55%)}
-[dir=rtl] .dback::after{background:linear-gradient(0deg,var(--bg) 0%,rgba(16,16,18,.55) 34%,rgba(16,16,18,.08) 68%,rgba(16,16,18,.35) 100%),linear-gradient(270deg,rgba(16,16,18,.55),transparent 55%)}
+.dback::after{background:linear-gradient(0deg,var(--bg) 0%,color-mix(in srgb,var(--bg) 55%,transparent) 34%,color-mix(in srgb,var(--bg) 8%,transparent) 68%,color-mix(in srgb,var(--bg) 35%,transparent) 100%),linear-gradient(90deg,color-mix(in srgb,var(--bg) 55%,transparent),transparent 55%)}
+[dir=rtl] .dback::after{background:linear-gradient(0deg,var(--bg) 0%,color-mix(in srgb,var(--bg) 55%,transparent) 34%,color-mix(in srgb,var(--bg) 8%,transparent) 68%,color-mix(in srgb,var(--bg) 35%,transparent) 100%),linear-gradient(270deg,color-mix(in srgb,var(--bg) 55%,transparent),transparent 55%)}
 .dbanner-trailer{top:34%;inset-inline-end:48px}
 .dmain{width:min(1380px,calc(100% - 64px));margin:-208px auto 0;padding:30px;grid-template-columns:210px minmax(0,1fr);gap:34px;background:linear-gradient(180deg,#19191d,var(--bg2) 46%);border:1px solid rgba(255,255,255,.09);border-radius:24px;box-shadow:0 34px 80px rgba(0,0,0,.55);align-items:start}
 .dposter{max-width:210px;margin-top:0;border-radius:16px;border-color:rgba(255,255,255,.14);box-shadow:0 22px 48px rgba(0,0,0,.55)}
@@ -1333,8 +1333,8 @@ img.deferred-art{background:transparent}
    tab bar box), title as the work's own logo artwork, compact
    arrow sections for dubbing/subtitles, verified dubs only. */
 .dback{height:clamp(480px,72vh,760px)}
-.dback::after{background:linear-gradient(0deg,var(--bg) 0%,rgba(16,16,18,.72) 26%,rgba(16,16,18,.18) 58%,rgba(16,16,18,.32) 100%),linear-gradient(90deg,rgba(16,16,18,.62),transparent 58%)}
-[dir=rtl] .dback::after{background:linear-gradient(0deg,var(--bg) 0%,rgba(16,16,18,.72) 26%,rgba(16,16,18,.18) 58%,rgba(16,16,18,.32) 100%),linear-gradient(270deg,rgba(16,16,18,.62),transparent 58%)}
+.dback::after{background:linear-gradient(0deg,var(--bg) 0%,color-mix(in srgb,var(--bg) 72%,transparent) 26%,color-mix(in srgb,var(--bg) 18%,transparent) 58%,color-mix(in srgb,var(--bg) 32%,transparent) 100%),linear-gradient(90deg,color-mix(in srgb,var(--bg) 62%,transparent),transparent 58%)}
+[dir=rtl] .dback::after{background:linear-gradient(0deg,var(--bg) 0%,color-mix(in srgb,var(--bg) 72%,transparent) 26%,color-mix(in srgb,var(--bg) 18%,transparent) 58%,color-mix(in srgb,var(--bg) 32%,transparent) 100%),linear-gradient(270deg,color-mix(in srgb,var(--bg) 62%,transparent),transparent 58%)}
 .dmain{width:min(1380px,calc(100% - 80px));margin:-300px auto 0;padding:0;background:none;border:0;border-radius:0;box-shadow:none}
 .dposter{box-shadow:0 24px 54px rgba(0,0,0,.6)}
 .dinfo{text-shadow:0 2px 14px rgba(0,0,0,.55)}
@@ -1424,8 +1424,8 @@ body{background:#08080a}
 .col{position:relative;border:1px solid var(--line);border-radius:18px;overflow:hidden;background-color:transparent}
 #top{position:absolute;top:0;inset-inline:0;z-index:30;height:68px;padding-inline:20px;border-bottom:0;background:linear-gradient(180deg,rgba(8,8,10,.55),transparent);pointer-events:none}
 #top>*{pointer-events:auto}
-#top .sbar{position:relative;left:auto;transform:none;width:min(460px,38vw);flex:none;height:44px;border-radius:99px;background:rgba(16,16,18,.62);border:1px solid rgba(255,255,255,.14);margin-inline-start:6px}
-#top .sbar:hover,#top .sbar:focus-within{background:rgba(16,16,18,.85)}
+#top .sbar{position:relative;left:auto;transform:none;width:min(460px,38vw);flex:none;height:44px;border-radius:99px;background:color-mix(in srgb,var(--bg) 62%,transparent);border:1px solid rgba(255,255,255,.14);margin-inline-start:6px}
+#top .sbar:hover,#top .sbar:focus-within{background:color-mix(in srgb,var(--bg) 85%,transparent)}
 #view{padding-top:96px}
 .brand{height:44px;margin-bottom:22px;padding-inline:8px;gap:12px}
 .brand-gem{width:34px;height:34px}
@@ -1450,13 +1450,13 @@ body{background:#08080a}
 .spot-hero .sc p{-webkit-line-clamp:2;font-size:16px;max-width:52ch}
 .tagrow{gap:9px}
 .tag{border-radius:99px;padding:4px 13px;letter-spacing:.1em}
-.rank-bdg{display:inline-flex;align-items:center;gap:6px;background:rgba(16,16,18,.55);border:1px solid rgba(255,255,255,.16);color:var(--text);border-radius:99px;padding:4px 12px;text-transform:none;letter-spacing:.02em}
+.rank-bdg{display:inline-flex;align-items:center;gap:6px;background:color-mix(in srgb,var(--bg) 55%,transparent);border:1px solid rgba(255,255,255,.16);color:var(--text);border-radius:99px;padding:4px 12px;text-transform:none;letter-spacing:.02em}
 .rank-bdg svg{width:13px;height:13px;color:var(--red)}
 .kind-tag{letter-spacing:.14em}
 .spot-hero .acts{gap:12px;margin-top:10px}
 .spot-hero .acts .btn.lg{height:50px;border-radius:99px;padding:0 27px;font-size:15.5px;pointer-events:auto}
-.spot-hero .acts .btn.s{background:rgba(16,16,18,.5);border:1px solid rgba(255,255,255,.22)}
-.spot-hero .acts .btn.s:hover{background:rgba(16,16,18,.78)}
+.spot-hero .acts .btn.s{background:color-mix(in srgb,var(--bg) 50%,transparent);border:1px solid rgba(255,255,255,.22)}
+.spot-hero .acts .btn.s:hover{background:color-mix(in srgb,var(--bg) 78%,transparent)}
 .spot-hero .acts .btn.icon-only{width:50px;padding:0;border-radius:50%}
 .spot-hero .acts .btn.icon-only.on{background:var(--red);border-color:var(--red);color:#fff}
 .spot-count{position:absolute;z-index:4;bottom:42px;inset-inline-start:44px;display:flex;align-items:center;gap:14px;font-size:15px;font-weight:700;text-shadow:0 2px 10px rgba(0,0,0,.8)}
@@ -2980,3 +2980,566 @@ body::after{
    looking at into 560px.
    ========================================================================== */
 .dback{height:clamp(260px,100vh - 400px,660px)}
+
+/* ==========================================================================
+   F DIRECTION — the card system and the hero (approved 2026-12-23)
+   --------------------------------------------------------------------------
+   The owner approved the F plates in both languages and the plates are the
+   spec. This block is the part of them that is a rule rather than a picture:
+
+   1. Two card types, no third. A portrait poster 152x228 with the title
+      under it in the app's own face, one size for every title, is the
+      default everywhere. A wide card exists only where the width does
+      work: Continue Watching (the progress run), the ranked row (the
+      numeral lives in the picture) and the episode row.
+   2. A rail of posters reads as a shelf, so its captions are one line and
+      carry the name only. The year and the kind live on the card's own
+      page; under a poster they were a second line of small print that
+      broke the shelf into ragged rows.
+   3. The hero announces a work with its own mark. The logo is an image:
+      height and max width, never a font size, never recoloured, never
+      tracked. It carries its own colour, so it gets a soft scrim behind
+      the block rather than a filter over the art.
+   ========================================================================== */
+:root{--card-w:152px;--card-gap:12px;--card-w-wide:240px}
+.rail-car,.car{gap:var(--card-gap)}
+.mc{width:var(--card-w)}
+.mc .poster{aspect-ratio:2/3;border-radius:10px}
+.cap{padding:8px 2px 0}
+.mc .cap b{font-size:13px;font-weight:600;line-height:1.4;letter-spacing:0;
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-height:0;padding-bottom:0;
+  display:block;-webkit-line-clamp:unset}
+/* In a rail the caption is the name, nothing else. */
+.rail .mc .cap span,.sec .mc .cap span{display:none}
+
+/* The wide card. */
+.mc.wide{width:var(--card-w-wide)}
+.mc.wide.ranked{display:block;width:var(--card-w-wide);grid-template-columns:none}
+.mc.wide .poster.wide-p{width:var(--card-w-wide);aspect-ratio:16/9;position:relative;
+  border-radius:10px;overflow:hidden;background:var(--card)}
+.mc.wide .poster.wide-p .media,.mc.wide .poster.wide-p .art,
+.mc.wide .poster.wide-p .art img{width:100%;height:100%;object-fit:cover;display:block}
+.mc.wide .wide-shade{position:absolute;inset:0;z-index:1;pointer-events:none;
+  background:linear-gradient(to top, rgba(8,8,10,.88) 0%, rgba(8,8,10,.55) 26%, rgba(8,8,10,0) 58%)}
+.mc.wide .wide-t{position:absolute;z-index:2;inset-inline:12px;bottom:10px;
+  font-size:13px;font-weight:700;line-height:1.3;color:var(--text);
+  text-shadow:0 1px 8px rgba(0,0,0,.85);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.mc.wide .rank-num{position:absolute;z-index:2;top:2px;inset-inline-start:10px;
+  font:800 40px/1 var(--font-head);color:#fff;letter-spacing:-.03em;
+  text-shadow:0 3px 14px rgba(0,0,0,.75)}
+.mc.wide .match-bdg{position:absolute;z-index:2;top:8px;inset-inline-end:8px}
+/* The match chip is information, not decoration: in a row of posters it
+   was a saturated green pill at 11.5px/800 and it out-shouted the
+   artwork it sat on. Same number, quiet weight. */
+.mc .match-bdg,.mc.wide .match-bdg{background:rgba(10,10,12,.62);color:rgba(242,238,238,.76);
+  font-size:10.5px;font-weight:600;letter-spacing:0;padding:2px 7px;border-radius:6px}
+.mc.wide .pbar{position:absolute;z-index:2;inset-inline:0;bottom:0;height:3px;border-radius:0;margin:0}
+.mc.wide .po{inset:0;z-index:3}
+
+/* Hero: the plate's hero is one full-bleed picture with the work's own
+   mark bottom-left, the facts under it, two actions, and a soft scrim
+   that follows the block instead of a panel that cuts the art in half.
+   The scrim is not decoration: a logo carries its own colour, and
+   Inception's red on a teal city measured 2.50:1 with nothing behind it. */
+.spot-hero{margin:-96px calc(-1*var(--vpx)) 0;border-radius:0;box-shadow:none;
+  height:clamp(470px,66vh,660px)}
+.spot-hero .slide .spot-img{inset-inline-start:0;bottom:0}
+.spot-hero .shade{inset-inline-start:0;bottom:0;z-index:2;background:
+  linear-gradient(0deg, var(--bg) 0%, color-mix(in srgb, var(--bg) 86%, transparent) 10%, color-mix(in srgb, var(--bg) 40%, transparent) 30%, rgba(8,8,10,0) 58%),
+  linear-gradient(90deg, rgba(8,8,10,.9) 0%, rgba(8,8,10,.58) 28%, rgba(8,8,10,0) 58%)}
+[dir="rtl"] .spot-hero .shade{background:
+  linear-gradient(0deg, var(--bg) 0%, color-mix(in srgb, var(--bg) 86%, transparent) 10%, color-mix(in srgb, var(--bg) 40%, transparent) 30%, rgba(8,8,10,0) 58%),
+  linear-gradient(270deg, rgba(8,8,10,.9) 0%, rgba(8,8,10,.58) 28%, rgba(8,8,10,0) 58%)}
+/* The picture has to end in the page, not on a line: the hero's own foot
+   dissolves into the ground colour so the first rail reads as the next
+   thing down rather than as something pasted under a cropped image. */
+.spot-hero{margin-bottom:-2px;border:0;box-shadow:none;background:transparent}
+.spot.spot-hero{border:0;box-shadow:none;background:transparent}
+/* Dissolve the picture itself, not a coloured veil over it: a mask lets
+   whatever is behind show through, so the hero ends in the page no matter
+   what the page's own ground is doing at that height. */
+.spot-hero .slide .spot-img{-webkit-mask-image:linear-gradient(180deg,#000 58%,rgba(0,0,0,.72) 82%,transparent 100%);
+  mask-image:linear-gradient(180deg,#000 58%,rgba(0,0,0,.72) 82%,transparent 100%)}
+.spot-hero .sc{position:absolute;inset-inline-start:56px;bottom:56px;top:auto;
+  width:min(660px,62%);padding:0;display:block;justify-content:flex-start;gap:0;pointer-events:none}
+.spot-hero .sc .acts .btn{pointer-events:auto}
+.hero-block{position:relative;display:flex;flex-direction:column;align-items:flex-start;gap:14px;
+  max-width:min(660px,100%)}
+.hero-block .meta{margin:0;font-size:13.5px;max-width:100%}
+.hero-block .acts{margin-top:8px;display:flex;gap:10px}
+.hero-block .btn.lg{height:44px;padding-inline:24px;border-radius:11px;font-size:14px}
+.spot-logo{max-width:min(380px,100%);max-height:64px;width:auto;height:auto;
+  object-fit:contain;object-position:left bottom;filter:drop-shadow(0 4px 18px rgba(0,0,0,.55))}
+[dir="rtl"] .spot-logo{object-position:right bottom}
+/* The carousel's own control: five heroes used to be five 168px thumbs
+   across the bottom of the picture, which was a second rail sitting on
+   the first. A dot says the same thing in 40px. */
+.spot-thumbs{display:none}
+.spot-dots{position:absolute;z-index:5;inset-inline-start:56px;bottom:24px;display:flex;gap:8px}
+.spot-dot{width:18px;height:3px;border-radius:99px;border:0;padding:0;cursor:pointer;
+  background:rgba(255,255,255,.28);transition:background var(--t),width var(--t)}
+.spot-dot:hover{background:rgba(255,255,255,.5)}
+.spot-dot.on{width:30px;background:var(--red)}
+.spot-dot:focus-visible{outline:2px solid var(--red);outline-offset:3px}
+
+/* The top bar is one row: wordmark, sections as words, then the things
+   that are tools (search, control centre, profile) at the end. The pill
+   that floated over the content is gone - a section list is not an
+   overlay, and it covered the hero it was floating on. */
+#top{gap:20px;padding-inline:36px}
+#top .brand{order:0}
+#side{position:static;top:auto;bottom:auto;inset-inline:auto;transform:none;
+  width:auto;height:auto;padding:0;margin:0;border:0;border-radius:0;
+  background:none;box-shadow:none;display:block;flex:none;z-index:auto}
+#side .nav{display:flex;flex-direction:row;align-items:center;gap:2px}
+#side .ni{width:auto;height:34px;padding:0 11px;border-radius:8px;border:0;
+  background:none;color:var(--muted);font:600 13.5px/1 var(--font-body);
+  display:inline-flex;align-items:center;gap:0;white-space:nowrap}
+#side .ni .lbl{display:inline;font:inherit}
+#side .ni:hover,#side .ni:focus-visible{width:auto;padding:0 11px;
+  background:rgba(255,255,255,.06);color:var(--text)}
+#side .ni.on{width:auto;padding:0 11px;background:none;color:var(--text);
+  font-weight:700;box-shadow:none;border:0}
+#side .ni.on::before{display:none}
+#side .ni.on svg{color:var(--text)}
+@media(max-width:1240px){#top .wordmark{display:none}#side .ni{padding:0 8px;font-size:13px}}
+@media(max-width:1100px){#side .ni{padding:0 7px;font-size:12.5px}}
+
+/* ==========================================================================
+   DETAILS — the plate's header, and a section rhythm
+   --------------------------------------------------------------------------
+   The page had accumulated a block per note: a kind pill, a match pill, a
+   native-title line, a facts line, a country line, genre chips, a STORY
+   heading, a director/writer block, two action rows and an external-rating
+   row. Each was defensible alone and together they read as dense.
+
+   What survives is the plate's order: genres, the work's mark, one facts
+   line, the overview, one action row. The kind, the country, the language
+   and the director/writer credits were not deleted - they are already
+   listed in the Details section further down the page, which is the one
+   place a reader looks for them.
+
+   Rhythm, not padding: one measure above a section heading, one below it,
+   and one consistent gap between sections, so the page reads as sections
+   rather than as a stack of blocks that each stretch to the full width.
+   ========================================================================== */
+.dinfo{max-width:820px}
+.gen-line{display:flex;flex-wrap:wrap;align-items:center;gap:9px;
+  font-size:12.5px;font-weight:600;color:var(--muted);margin:0 0 12px}
+.gen-line button{background:none;border:0;padding:0;color:inherit;font:inherit;cursor:pointer}
+.gen-line button:hover,.gen-line button:focus-visible{color:var(--text);text-decoration:underline}
+.gen-line i{font-style:normal;opacity:.34}
+.facts-line{display:flex;flex-wrap:wrap;align-items:center;gap:10px;
+  margin-top:14px;font-size:13px;color:var(--muted);font-variant-numeric:tabular-nums}
+.facts-line .fact.match{color:var(--text);font-weight:700}
+.facts-line .fact.imdb{color:var(--text);font-weight:600}
+.facts-line i{font-style:normal;opacity:.32}
+.d-overview{margin:14px 0 0;max-width:62ch;font-size:14.5px;line-height:1.62;color:var(--soft);
+  display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.dinfo .acts{margin-top:22px;display:flex;flex-wrap:wrap;gap:10px}
+.dinfo .acts .btn.lg{height:46px;padding-inline:24px;border-radius:11px}
+
+/* Section rhythm. One gap, used everywhere, so no section is more
+   important than another by accident of margin. */
+.dbody .sec,.dbody>div>.sec{margin-top:46px}
+.dbody .sec>h3,.dbody .rh h3{font-size:12px;font-weight:700;letter-spacing:.1em;
+  text-transform:uppercase;color:var(--muted);margin:0 0 16px}
+.dbody .sec>h3+.kv,.dbody .sec>h3+.car{margin-top:2px}
+.dbody{padding-top:8px}
+
+/* The rating section: the owner's own score, then the state controls that
+   used to sit in a second action row under the buttons. A row of ten is a
+   scale you can read at a glance; a select would have been smaller and
+   said less. */
+.rate-row{display:flex;flex-wrap:wrap;align-items:center;gap:14px}
+.stars{display:flex;gap:4px}
+.star{width:30px;height:30px;border-radius:8px;border:1px solid var(--line);
+  background:rgba(255,255,255,.03);color:var(--muted);font:600 11.5px/1 var(--font-body);
+  display:grid;place-items:center;cursor:pointer;transition:background var(--t),color var(--t),border-color var(--t)}
+.star:hover{border-color:color-mix(in srgb, var(--red) 55%, transparent);color:var(--text)}
+.star.on{background:var(--red);border-color:var(--red);color:#fff}
+.star:focus-visible{outline:2px solid var(--red);outline-offset:2px}
+.rate-val{font-size:12.5px;color:var(--muted);min-width:84px}
+
+/* The episode row: wide cards running sideways, one still per episode,
+   the number and the name on one line with the runtime at the far end,
+   and the description under it reserved to two lines so every card's
+   text starts on the same baseline however long its title is. The
+   episode you are on is the one with the red edge. */
+.ep-car{display:flex;gap:14px;overflow-x:auto;padding-bottom:6px;scroll-snap-type:x mandatory}
+.epc{flex:none;width:288px;display:block;height:auto;padding:0;background:none;
+  scroll-snap-align:start;cursor:pointer;outline:0}
+.epc:hover{background:none}
+/* .epc also carries .er for the next-episode tint, and .er is a row:
+   without this the card laid its parts out sideways and the still
+   collapsed to a sliver beside the title. */
+.epc{--epc-w:288px;width:var(--epc-w)}
+.epc-th{width:100%;height:calc(var(--epc-w) * 9 / 16);aspect-ratio:auto}
+.epc-th{position:relative;aspect-ratio:16/9;border-radius:10px;overflow:hidden;background:var(--card);
+  border:1px solid transparent;transition:border-color var(--t),transform var(--t)}
+.epc-th .art,.epc-th .art img{width:100%;height:100%;object-fit:cover;display:block}
+.epc.cur .epc-th{border-color:var(--red)}
+.epc:hover .epc-th{transform:translateY(-2px)}
+.epc-line{display:flex;align-items:baseline;gap:10px;margin-top:10px;font-size:13px;line-height:1.35}
+.epc-line b{flex:1;min-width:0;font-weight:600;color:var(--text);display:-webkit-box;
+  -webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;min-height:2.7em}
+.epc-n{color:var(--muted);font-weight:700;margin-inline-end:6px}
+.epc-rt{flex:none;color:var(--muted);font-size:12px;font-variant-numeric:tabular-nums}
+.epc-desc{margin:6px 0 0;font-size:12.5px;line-height:1.5;color:var(--muted);
+  display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.epc-pill{position:absolute;top:8px;inset-inline-start:8px;z-index:2}
+.epc .ea{display:flex;gap:4px;margin-top:6px;opacity:0;transition:opacity var(--t)}
+.epc:hover .ea,.epc:focus-within .ea{opacity:1}
+
+/* Five actions, one hierarchy: Play is the only filled button. The other
+   four are outline, and the two that open something carry the state they
+   would otherwise hide - the rating shows its number, the list shows which
+   list the work is in. */
+.act-wrap{position:relative;display:inline-flex}
+.act-pop{position:absolute;z-index:60;top:calc(100% + 8px);inset-inline-start:0;min-width:210px;
+  padding:10px;border-radius:12px;border:1px solid var(--line);background:var(--elev);
+  box-shadow:0 18px 40px rgba(0,0,0,.55)}
+.act-pop[hidden]{display:none}
+.act-pop-h{font-size:11px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;
+  color:var(--muted);padding:4px 6px 8px}
+.act-pop button[role="menuitemradio"]{display:flex;align-items:center;justify-content:space-between;
+  gap:12px;width:100%;padding:9px 10px;border:0;border-radius:8px;background:none;
+  color:var(--text);font:600 13px/1.2 var(--font-body);cursor:pointer;text-align:start}
+.act-pop button[role="menuitemradio"]:hover{background:rgba(255,255,255,.06)}
+.act-pop button[role="menuitemradio"][aria-checked="true"]{color:var(--red)}
+.act-pop .stars{padding:2px 4px 4px}
+.dstate{margin-top:14px;font-size:12.5px;color:var(--muted);display:flex;gap:10px;align-items:center}
+/* The IMDb and MAL cards are buttons in the row now, so they read as
+   actions rather than as two more panels under them. */
+.dinfo .acts .ext-card{width:auto;min-width:0;height:46px;padding:0 14px;border-radius:11px;
+  display:inline-flex;align-items:center;gap:9px;background:none;border:1px solid var(--line)}
+/* A source button reads "IMDb 8.3", not a panel: the badge and the score
+   stay, the bar and the two-line caption go. A source with no score behind
+   it is not rendered at all - [hidden] has to win over the flex display
+   this rule sets, or the button shows an empty box. */
+.dinfo .acts .ext-card[hidden],.dinfo .acts .ext-card.is-empty{display:none!important}
+.dinfo .acts .ext-card .ext-top{display:inline-flex}
+.dinfo .acts .ext-card .ext-sub{display:none}
+.dinfo .acts .ext-card .ext-score{font-size:13px;font-weight:700;color:var(--text)}
+.dinfo .acts .ext-card .ext-score small{font-size:11px;font-weight:600;color:var(--muted)}
+.dinfo .acts .ext-card .ext-bar,.dinfo .acts .ext-card .ext-bar i{display:none!important}
+.dinfo .acts .ext-card .mal-acts{display:none}
+.dinfo .acts .ext-card::before,.dinfo .acts .ext-card::after{display:none!important}
+
+/* ==========================================================================
+   GLASS — the secondary controls that sit over artwork
+   --------------------------------------------------------------------------
+   Approved for three places and no others: the details action row, the
+   hero's secondary action, and the card's hover controls. Play stays the
+   one filled control in both rows, so the hierarchy is still one primary
+   and four beside it.
+
+   The catch with glass is that the control no longer owns its contrast,
+   because what is behind it shows through. So this is not a tint: it is a
+   ground that darkens whatever is under it plus a hairline that gives the
+   edge a shape. The ground is 0.68 alpha over var(--bg), which composites a
+   pure white frame - the worst case the catalogue can put behind a button -
+   down to #58585B, and #F2EEEE on that measures 6.3:1. At 0.55 alpha the
+   same white frame gave 3.9:1, which is why it is not 0.55. Both numbers
+   are arithmetic on the composite, not a sample of a bright frame: the
+   catalogue's brightest title has not been measured yet, and until it is
+   this is the floor the treatment is designed to.
+
+   No blurred backdrop on purpose: the app targets a Core 2 Duo, the repo
+   already forbids that property for the same reason, and the cost here is
+   a frame budget the player needs.
+   ========================================================================== */
+.glass,.dinfo .acts .btn.s,.dinfo .acts .ext-card,.hero-block .btn.s,.cbtn{
+  background:linear-gradient(180deg, rgba(14,14,17,.72), rgba(9,9,11,.64));
+  border:1px solid rgba(255,255,255,.16);
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.07), 0 6px 18px rgba(0,0,0,.34);
+  color:var(--text);
+}
+.glass:hover,.dinfo .acts .btn.s:hover,.dinfo .acts .ext-card:hover,
+.hero-block .btn.s:hover,.cbtn:hover{
+  background:linear-gradient(180deg, rgba(20,20,24,.82), rgba(12,12,15,.74));
+  border-color:rgba(255,255,255,.26);
+}
+.glass.on,.dinfo .acts .btn.s.on{background:linear-gradient(180deg, color-mix(in srgb, var(--red) 24%, transparent), color-mix(in srgb, var(--red) 14%, transparent));
+  border-color:color-mix(in srgb, var(--red) 55%, transparent)}
+.cbtn{background:linear-gradient(180deg, rgba(14,14,17,.72), rgba(9,9,11,.64))}
+/* The strip under the actions is a fact, not an alarm: it never takes the
+   danger colour for "no source yet", because a title without a source is
+   a normal state and Play will search again. */
+.ready-strip{color:var(--muted);font-size:12px}
+.ready-strip .ready-dot{background:rgba(255,255,255,.28)}
+.ready-strip .ready-dot.on{background:var(--red)}
+.ready-strip b{font-weight:600;color:var(--soft)}
+
+/* A source button with no score behind it shows the source and nothing
+   else - never an ellipsis, which reads as a value that failed to load. */
+.dinfo .acts .ext-card .ext-score .ext-none{display:none}
+/* A source button in the action row is the same outline pill as Rate and
+   My List. The brand mark is a glyph inside it, not a filled rectangle in a
+   second colour: the row has one filled control (Play) and everything else
+   is outline, which is the rule the whole page follows. */
+.dinfo .acts .ext-card{background:none;border:1px solid var(--line);box-shadow:none}
+.dinfo .acts .ext-card:hover{background:rgba(255,255,255,.05);border-color:rgba(255,255,255,.24)}
+.dinfo .acts .ext-card .ext-top .imdb-badge,
+.dinfo .acts .ext-card .ext-top .mal-badge{background:none;color:var(--muted);
+  font-size:11px;font-weight:800;letter-spacing:.02em;padding:0}
+
+/* The preparation state is told once, in the strip under the actions. The
+   dot on the button's edge repeated it where it read as a rendering
+   artifact, so the indicator is gone and the logic that drives it stays
+   (the button still carries .prep-ready for anything that needs it). */
+.btn[data-prep]::after{content:none!important;display:none!important}
+
+/* "Read more" belongs under the paragraph it opens, on the text's own
+   left edge, not centred in the column. */
+.dinfo .overview-toggle{align-self:flex-start;margin:8px 0 0}
+
+/* The source pill is the same object as Rate and My List: same height, same
+   padding, same type size. It carries the mark it is known by (the star and
+   the word), because a button the owner asked for by name should look like a
+   button and not like a label that got left in the row. */
+.dinfo .acts .ext-card{height:46px;min-height:46px;padding:0 22px;border-radius:11px;
+  font-size:14px;font-weight:700;gap:9px;align-items:center}
+.dinfo .acts .ext-card .ext-top{display:inline-flex;align-items:center;gap:8px}
+.dinfo .acts .ext-card .ext-top svg{width:15px;height:15px;color:var(--text)}
+.dinfo .acts .ext-card .ext-top .imdb-badge,
+.dinfo .acts .ext-card .ext-top .mal-badge{font-size:14px;font-weight:800;letter-spacing:0;color:var(--text)}
+.dinfo .acts .ext-card .ext-score{font-size:13px;font-weight:600;color:var(--muted)}
+
+/* Arabic mirrors the details header too. A Latin title keeps its own
+   left-to-right reading - it is a name, not a sentence - but the block it
+   sits in belongs on the right edge with every other block on the page. */
+[dir="rtl"] .dinfo h1,[dir="rtl"] .dinfo .d-overview,
+[dir="rtl"] .dinfo .facts-line,[dir="rtl"] .dinfo .gen-line{text-align:right}
+[dir="rtl"] .dinfo h1{direction:rtl}
+[dir="rtl"] .dinfo .d-overview{direction:ltr;max-width:100%}
+[dir="rtl"] .dinfo .acts{justify-content:flex-start}
+.kv .kv-wide{grid-column:1/-1}
+
+/* Chrome follows the row: no "See all" and no arrows over a list that
+   fits. See syncCastChrome. */
+#sec-cast.no-more [data-a="cast-all"],
+#sec-cast.no-more [data-a="car"]{display:none}
+
+/* Motion: one gesture, everywhere. A card's art lifts 4px and grows 3% on
+   one easing and one duration, and nothing else on the card moves. Before
+   this the poster lifted 5px and grew 3.5% in one rule while the card
+   lifted 3px in another, the trailer card lifted 4px and grew 3%, the
+   episode still lifted 2px, the cast card lifted 4px and grew nothing -
+   five versions of the same idea, three of them on the same element.
+   Transform only: the app already switches off every shadow and filter
+   globally, so a lift cannot be sold with a cast shadow here. */
+:root{--lift:-4px;--grow:1.03;--lift-t:180ms}
+.mc:hover,.mc:focus-visible,.char-card:hover,.ec:hover,.ex:hover,.rel-card:hover{transform:none}
+.poster:hover{transform:none}
+.mc .poster,.tc .poster,.epc-th,.rel-card .poster{
+  transition:transform var(--lift-t) var(--ease),box-shadow var(--lift-t) var(--ease)}
+/* Rail cards peek instead: they scale as a whole and show their caption
+   panel, which is their own gesture and must not be doubled by a lift on
+   the poster inside them. */
+.mc:not(.hv):hover .poster,.mc:not(.hv):focus-visible .poster,
+.tc:hover .poster,.tc:focus-visible .poster,
+.epc:hover .epc-th,.epc:focus-visible .epc-th,
+.rel-card:hover .poster{
+  transform:translateY(var(--lift)) scale(var(--grow))}
+.cm:hover,.cm:focus-visible{transform:translateY(var(--lift))}
+@media (prefers-reduced-motion:reduce){
+  .mc:hover .poster,.mc:focus-visible .poster,
+  .tc:hover .poster,.tc:focus-visible .poster,
+  .epc:hover .epc-th,.epc:focus-visible .epc-th,
+  .rel-card:hover .poster,.cm:hover,.cm:focus-visible{transform:none}
+}
+
+/* The banner's foot defocuses into the page. The layer is the same picture
+   at the same crop, drawn from the 480px backdrop: at the banner's width it
+   is soft where the sharp art above it is not, and the mask ramps it in so
+   the art dissolves into its own defocus rather than stopping on a line or
+   fading to a flat colour. The softness is resolution, not a compositing
+   pass, so the layer costs no paint effect. It is a sibling of .dback-in,
+   never a child: that wrapper carries a transform, and a mask under a
+   transformed ancestor is at the compositor's mercy. */
+.dback-soft{position:absolute;inset:0;z-index:3;pointer-events:none;
+  background-size:cover;background-position:center 20%;background-repeat:no-repeat;
+  -webkit-mask-image:linear-gradient(180deg,rgba(0,0,0,0) 58%,rgba(0,0,0,.32) 74%,rgba(0,0,0,.68) 86%,rgba(0,0,0,0) 97%);
+  mask-image:linear-gradient(180deg,rgba(0,0,0,0) 58%,rgba(0,0,0,.32) 74%,rgba(0,0,0,.68) 86%,rgba(0,0,0,0) 97%)}
+/* No wash across the foot any more: the defocus carries the transition and
+   the content block carries its own ground (see .dinfo::before). */
+.dback::after{z-index:4;background:linear-gradient(0deg,color-mix(in srgb,var(--bg) 26%,transparent) 0%,transparent 26%)}
+/* The block's ground is local and radial: anchored to the block, sized to
+   the block, and gone before it reaches the middle of the hero. It is not
+   a scrim across the picture - the defocus runs underneath it, and this
+   only holds the wordmark and the facts line off the art. */
+/* The ground belongs to the whole content block, not to the text column.
+   It used to sit on .dinfo alone, which left the poster outside it: a card
+   hanging off the block's edge, reading as debris on the new full-bleed
+   banner. On the block, the poster sits inside the same ground as the
+   title, the facts and the actions, which is the plate's arrangement. */
+.dmain{position:relative;isolation:isolate}
+.dmain::before{content:"";position:absolute;z-index:-1;pointer-events:none;
+  inset:-26px -80px -26px -46px;
+  /* Radii in pixels, fitted inside the box: a percentage radius reaches
+     past the box's own top and leaves a hard edge there, which is the
+     seam that showed as a line across the banner. */
+  background:radial-gradient(ellipse 820px 280px at 26% 50%,
+    color-mix(in srgb,var(--bg) 95%,transparent) 0%,
+    color-mix(in srgb,var(--bg) 84%,transparent) 34%,
+    color-mix(in srgb,var(--bg) 42%,transparent) 64%,
+    color-mix(in srgb,var(--bg) 10%,transparent) 86%,
+    transparent 100%)}
+
+/* The banner is the page, not a card on it. It used to sit inset by one
+   gutter with a 1px border and a 6px radius, which drew a rectangle around
+   the picture: a hard edge down both sides and a line across the foot
+   wherever the art was brighter than the ground. With the inset, the
+   border and the radius gone, there is no edge for the picture to stop on;
+   the foot dissolves through the defocus layer and the block's own ground,
+   which is the merge the owner asked for. Scoped to the details wrapper so
+   the season page keeps its own banner. */
+.dwrap .dback{margin:0;border:0;border-radius:0}
+
+/* The strip over a full-bleed banner holds its own ground. The top bar is
+   absolutely placed over the content, which was harmless while the banner
+   was a card starting below it; with the banner running to the window's
+   edge the nav, the search field and the avatar were sitting on artwork and
+   legible by luck. The ground is solid and it is the page's own colour, not
+   a fade over the picture (a gradient over the art is what was rejected
+   twice on the banner): with a solid ground there is nothing under the
+   strip to fight, so the numbers are the palette's numbers for every frame
+   - primary text #F4F5F1 on #0B0D0C is 17.8:1, secondary #A5AEA6 is 8.55:1.
+   Scoped to the details wrapper so the home spotlight keeps its cinematic
+   transparent bar. */
+body:has(.dwrap) #top{background:var(--bg);border-bottom:1px solid var(--line)}
+body:has(.dwrap) #top .sbar{background:var(--card);border-color:var(--line)}
+
+/* Rhythm between the sections that carry the page. 44px between blocks is
+   the gap of a list of panels; with the panels gone the page needs air
+   between the things it is made of, not padding inside them. */
+.dbody > .sec{margin-top:64px}
+.dbody > .sec:first-child{margin-top:34px}
+/* One featured trailer, the rest supporting it: the first card is the
+   work's own trailer and gets the width to be watched, the openings and
+   endings follow at the row's own size. */
+#sec-tr .car .tc:first-child{width:min(460px,86vw)}
+
+/* A trailer's kind is a caption, not a sticker on the picture. The badge
+   sat on the thumbnail's top corner, where it covered the frame it was
+   describing; it now sits under the picture in the card's own caption
+   line, at caption size and weight. */
+.tc .cap .t-kind{display:block;font-size:12.5px;font-weight:700;letter-spacing:.04em;
+  text-transform:uppercase;color:var(--muted)}
+
+/* The About panel: one panel carrying the synopsis, the credits line and
+   the cast line, overlapping the hero's foot so the glass has the picture
+   behind it instead of a flat ground. The panel holds the border, the
+   radius and the ground; the single glass carve-out stays on .d-overview
+   inside it, which is the surface the guard pins. */
+/* The banner is the page: it runs past the first screen so the content
+   block can sit inside it and the About panel can start at the fold with
+   the picture still behind it. */
+.dwrap .dback{height:clamp(520px,110vh,940px)}
+.dwrap .dmain{margin-top:-680px}
+.about-panel{position:relative;z-index:2;max-width:1480px;margin:290px auto 0;padding:22px 26px 18px;
+  /* A surface, not a wash. At 90% the synopsis sat on the red artwork and
+     the type went dim; the field at 96% is the surface the text is measured
+     against, and the art still reads through the edge. */
+  background:color-mix(in srgb,var(--field,var(--bg)) 96%,transparent);
+  border:1px solid rgba(255,255,255,.10);border-radius:18px}
+@media(max-width:900px){.about-panel{margin-top:40px}}
+.about-panel .d-overview{max-width:78ch;margin:0;border:0;background:none;border-radius:0;padding:0;
+  font-size:15px;line-height:1.62;color:var(--soft)}
+/* The credits line: one line under the synopsis, small and quiet, the way
+   the plate carries production facts without a table. */
+.credits-line{display:flex;flex-wrap:wrap;gap:6px 18px;margin-top:14px;font-size:12.5px;color:var(--muted)}
+.credits-line .credit{display:flex;gap:6px;align-items:baseline}
+.credits-line .credit small{font-size:11px;letter-spacing:.06em;text-transform:uppercase;opacity:.75}
+.credits-line .credit b{font-weight:600;color:var(--soft)}
+/* The cast is a line, not a column: name, "as", voice actor, chevron. */
+.cast-line{display:flex;flex-wrap:wrap;overflow:visible;gap:8px 10px;margin-top:16px}
+.cast-item{display:inline-flex;align-items:center;gap:7px;height:34px;padding:0 8px 0 12px;border-radius:9px;
+  border:1px solid var(--line);background:color-mix(in srgb,var(--bg) 45%,transparent);color:var(--text);font-size:13px}
+.cast-item:hover{border-color:rgba(255,255,255,.24)}
+.cast-item b{font-weight:700}
+.cast-item .cast-as{color:var(--muted);font-size:12px}
+.cast-item .cast-va{color:var(--soft);font-size:12.5px}
+.cast-item svg{width:14px;height:14px;color:var(--muted)}
+
+/* The plate's blocks: Episodes and Trailers are panels with their own
+   heading line, a hairline edge and the page's field showing through. */
+.sec-panel{margin-top:56px;padding:18px 20px 20px;border:1px solid rgba(255,255,255,.09);
+  border-radius:16px;background:color-mix(in srgb,var(--field,var(--bg)) 62%,transparent)}
+.sec-panel > .rh{display:flex;align-items:center;justify-content:space-between;gap:16px;margin-bottom:14px}
+.sec-panel > .rh h3{margin:0;font-size:17px;font-weight:800}
+.sec-panel > .rh .ra{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+/* The About panel's heading, and the synopsis set in two columns at width
+   so the block fills the page instead of running as one narrow ribbon. */
+.about-h{margin:0 0 12px;font-size:13px;font-weight:800;letter-spacing:.08em;
+  text-transform:uppercase;color:var(--muted)}
+@media(min-width:900px){
+  .about-panel .d-overview.two-col{columns:2;column-gap:44px;max-width:none}
+}
+/* The cast line: three entries, each a row that opens the character panel.
+   At width they sit in one line under the credits; narrow, they stack. */
+.cast-line{display:flex;flex-wrap:wrap;gap:6px 28px;margin-top:18px;
+  border-top:1px solid rgba(255,255,255,.08);padding-top:14px}
+.cast-item{display:inline-flex;align-items:center;gap:7px;height:32px;padding:0 8px 0 0;
+  border:0;background:none;color:var(--text);font-size:13.5px}
+.cast-item b{font-weight:700}
+.cast-item .cast-as{color:var(--muted);font-size:12px}
+.cast-item .cast-va{color:var(--soft);font-size:12.5px}
+.cast-item svg{width:13px;height:13px;color:var(--muted)}
+.cast-item:hover b{color:var(--red)}
+/* Trailers read as a secondary row: three cards, thumb left, what it is on
+   the right, so the row never competes with the episode stills above it. */
+#sec-tr .car{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px;overflow:visible}
+#sec-tr .tc{display:grid;grid-template-columns:132px minmax(0,1fr);gap:12px;align-items:center;width:auto}
+#sec-tr .tc .poster{border-radius:10px}
+#sec-tr .tc .cap{margin:0}
+#sec-tr .tc .cap b{font-size:14px}
+#sec-tr .tc .cap .t-kind{font-size:11px;margin-bottom:2px}
+@media(max-width:720px){#sec-tr .car{grid-template-columns:1fr}#sec-tr .tc{grid-template-columns:112px minmax(0,1fr)}}
+
+/* Related works uses the page's width instead of stacking three narrow
+   groups down the left edge: the posters sit on one grid that fills the
+   block, and each group keeps its heading above its own stretch. */
+.rel-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));
+  gap:18px;align-items:start}
+.rel-grid .rel-card{max-width:none}
+@media(min-width:900px){.rel-grid{grid-template-columns:repeat(auto-fill,minmax(190px,1fr))}}
+/* The About panel overlaps the hero's foot, so the glass has the picture
+   behind it and not the flat field. */
+.about-panel{margin-top:180px}
+
+/* Related works is one rail: the cards are the row's own size, so it sits
+   on the same baseline as More like this instead of stacking three narrow
+   groups down the left edge. */
+.rel-rail{display:flex;gap:16px;overflow-x:auto;overflow-y:hidden;padding-bottom:6px;scrollbar-width:thin}
+.rel-rail .rel-card{flex:none;width:154px}
+.rel-rail .rel-tx small{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+
+/* The one glass exception (owner's call, 2026-12-23). The global rule
+   above switches off every backdrop-filter, blur and shadow for the
+   Core 2 Duo target, and it stays as it is. This is the single surface
+   allowed past it: the details description panel, one per page, one
+   layer, no repetition. Nothing else may opt out - if a second selector
+   ever needs !important on backdrop-filter, the exception has stopped
+   being an exception. */
+:root{--glass-blur:14px}
+.d-overview{
+  /* The owner's explicit ask: the glass description. This is the page's
+     single glass surface and the only selector allowed past the app-wide
+     reset (see the carve-out guard). The characters and the credits move
+     inside this panel, so it carries the block rather than a paragraph. */
+  background:color-mix(in srgb,var(--bg) 55%,transparent);
+  border:1px solid rgba(255,255,255,.10);
+  border-radius:14px;
+  padding:14px 18px;
+  backdrop-filter:blur(var(--glass-blur)) saturate(1.1)!important;
+  -webkit-backdrop-filter:blur(var(--glass-blur)) saturate(1.1)!important;
+  /* The panel is a box now, so it holds whole lines: clamping inside a
+     padded surface cut the next line through its glyphs at the panel's
+     edge. The collapsed text is already a summary; Read more opens the
+     rest. */
+  display:block;
+  -webkit-line-clamp:none;
+  overflow:visible;
+}

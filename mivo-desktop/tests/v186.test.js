@@ -6,7 +6,8 @@ const path = require("node:path");
 const read = (f) => fs.readFileSync(path.join(__dirname, "..", f), "utf8")
   .replace(/\r\n/g, "\n");
 const css = read("src/styles.css");
-const layer = css.slice(css.indexOf("*/", css.indexOf("v1.8.6 product-wide design system")) + 2);
+const { withoutGlass } = require("./glass-exception");
+const layer = withoutGlass(css).slice(withoutGlass(css).indexOf("*/", withoutGlass(css).indexOf("v1.8.6 product-wide design system")) + 2);
 
 test("semantic tokens derive from the active theme", () => {
   for (const t of ["--surface:", "--surface-card:", "--surface-pop:",
@@ -40,7 +41,16 @@ test("shell follows theme; no hardcoded black frame in layer", () => {
 test("his corrections preserved: pill, posters, no sidebar revival", () => {
   assert.doesNotMatch(layer, /#side\{[^}]*width:var\(--sw\)/);
   assert.match(css, /\.mc \.poster\{aspect-ratio:2\/3\}/);
-  assert.doesNotMatch(layer, /landscape|aspect-ratio:16\/9/);
+  assert.doesNotMatch(layer, /landscape/);
+  // F direction: the wide card is a 16:9 surface on purpose, and it is the
+  // only 16:9 rule allowed in this layer. A landscape poster is still a
+  // regression.
+  const wide = layer.split("\n").filter((l) => l.includes("aspect-ratio:16/9"));
+  assert.deepEqual(wide, [
+    ".mc.wide .poster.wide-p{width:var(--card-w-wide);aspect-ratio:16/9;position:relative;",
+    ".epc-th{position:relative;aspect-ratio:16/9;border-radius:10px;overflow:hidden;background:var(--card);",
+  ]);
+  assert.ok(layer.includes(".mc .poster{aspect-ratio:2/3;border-radius:10px}"));
 });
 
 test("one control/popover family + small-window + reduced motion", () => {

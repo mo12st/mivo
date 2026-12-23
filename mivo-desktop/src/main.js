@@ -26,7 +26,13 @@ const PULSE = window.MivoPulse || null;
 const HUNT = window.MivoHuntTimeline || null;
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
-const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+// Names and titles arrive from providers with their own HTML entities
+// already in them ("Jun&apos;ya Enoki", "Fast &amp; Furious"), so a value
+// is decoded once before it is escaped for the page. Escaping without
+// decoding painted the entity on screen as text.
+const deent = (s) => String(s ?? "").replace(/&(amp|lt|gt|quot|apos|#39|#x27|nbsp);/gi,
+  (m, k) => ({ amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", "#39": "'", "#x27": "'", nbsp: " " }[k.toLowerCase()] ?? m));
+const esc = (s) => deent(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 // hls.js 1.5.13 is bundled locally (src/hls.min.js, Apache-2.0,
 // see hls.LICENSE.txt) and loaded lazily: playback must not depend
 // on a CDN being reachable, and it must never sit in the boot path.
@@ -2545,13 +2551,54 @@ function closeProfMenu() {
   const m = $("#prof-menu"); if (m) m.hidden = true;
   $(".prof-top")?.setAttribute("aria-expanded", "false");
 }
+// The sections are words, not icons (F direction, approved 2026-12-23):
+// the plates put Home Discover Movies TV Anime Animation Library as a row
+// of text next to the wordmark, because a label is what the person is
+// actually reading, and a row of glyphs made every section a guess.
+const navItem = ([k]) =>
+  `<button class="ni ${view === k ? "on" : ""}" data-a="nav" data-to="${k}" aria-label="${esc(t(k))}"${view === k ? ' aria-current="page"' : ""}><span class="lbl">${t(k)}</span></button>`;
+const navHtml = () => `<nav id="side" class="nav" aria-label="Mivo">${NAV.map(navItem).join("")}</nav>`;
+// The owner's own score for a work, kept locally like every other list in
+// the app. 1..10, absent when unrated - never a zero standing in for "no
+// opinion".
+// The three lists a work can sit in. One membership, not three independent
+// switches: a work is in favourites OR want-to-watch OR watching, and the
+// button that opens the menu says which without being opened.
+const LIST_DEFS = [
+  ["favs", "favorite", "mivo-favs"],
+  ["watch", "watchingNow", "mivo-watching"],
+  ["want", "wantToWatch", "mivo-mylist"],
+  ["seen", "watchedList", "mivo-watched"],
+];
+const listHas = (key, id) => store(key, []).some((x) => normHistId(x?.id) === normHistId(id));
+const listMembership = (id) => {
+  const hit = LIST_DEFS.find(([, , key]) => listHas(key, id));
+  return hit ? hit[0] : null;
+};
+const setMembership = (id, which) => {
+  const item = byId(id) || currentItem;
+  if (!item) return;
+  const keep = which && which !== listMembership(id) ? which : null;
+  for (const [k, , key] of LIST_DEFS) {
+    const list = store(key, []);
+    const without = list.filter((x) => normHistId(x?.id) !== normHistId(id));
+    const next = k === keep ? [slimItem(item), ...without] : without;
+    try { localStorage.setItem(key, JSON.stringify(next)); } catch { /* quota */ }
+  }
+};
+const myRating = (id) => {
+  const all = store("mivo-ratings", {}) || {};
+  const v = Number(all[normHistId(id)]);
+  return v >= 1 && v <= 10 ? v : 0;
+};
+const setMyRating = (id, v) => {
+  const all = { ...(store("mivo-ratings", {}) || {}) };
+  if (v) all[normHistId(id)] = v; else delete all[normHistId(id)];
+  try { localStorage.setItem("mivo-ratings", JSON.stringify(all)); } catch { /* quota */ }
+};
 function renderSide() {
-  // v1.5.7 (his neon mockup): no sidebar — one floating icon pill
-  // centred at the top, the active section expanded with its label.
-  // Brand/back live top-start, search + profile top-end (renderTop).
-  const item = ([k, i]) =>
-    `<button class="ni ${view === k ? "on" : ""}" data-a="nav" data-to="${k}" aria-label="${esc(t(k))}"${view === k ? ' aria-current="page"' : ""}>${ic(i)}<span class="lbl">${t(k)}</span></button>`;
-  $("#side").innerHTML = `<nav class="nav" aria-label="Mivo">${NAV.map(item).join("")}</nav>`;
+  const el = $("#side");
+  if (el) el.innerHTML = NAV.map(navItem).join("");
   $("#app").classList.toggle("collapsed", settings.collapsed);
   syncDlBadge();
 }
@@ -2567,6 +2614,7 @@ function renderTop() {
   $("#top").innerHTML = `
     <div class="brand" aria-label="Mivo"><img class="brand-gem" src="logo-${accentKey()}.png" alt=""><img class="wordmark" src="logo-wordmark.svg" alt="Mivo" width="96" height="34"></div>
     ${navStack.length || view !== "home" ? `<button class="ib" data-a="back" aria-label="${t("back")}" title="${t("back")}"><span class="flip">${ic("chevL")}</span></button>` : ""}
+    ${navHtml()}
     <div class="sp" style="flex:1"></div>
     <div class="sbar">${ic("search")}<input id="tsearch" value="${esc(CATALOG_VIEWS.includes(view) ? D.q : "")}" placeholder="${esc(t("searchPh"))}" autocomplete="off" aria-label="${t("discover")}"><kbd>Ctrl K</kbd>
       <div class="suggest" id="tsuggest" hidden></div></div>
@@ -3054,6 +3102,20 @@ const bannerArt = (i) => {
   // 963KB-1.01MB on two titles).
   return `<div class="art banner-art">${ph}${img(big, "banner-big", [small, ...rest])}</div>`;
 }
+// The foot of the banner defocuses into the page. The layer is the SAME
+// picture at the same crop, drawn from the 480px backdrop: at the banner's
+// width it is soft where the sharp art above it is not, and the mask ramps
+// it in so the art dissolves into its own defocus rather than stopping on a
+// line. It is a sibling of .dback-in, not a child: the parallax wrapper
+// carries a transform, and a mask under a transformed ancestor is at the
+// compositor's mercy. No filter, no backdrop-filter, no extra picture.
+const softFootHtml = (i) => {
+  const cands = artCandidates(i, true);
+  const small = cands.find((u) => /\/background\/small\//.test(u));
+  const big = cands.find((u) => /\/background\/(medium|large)\//.test(u));
+  if (!small || !big || small === big) return "";
+  return `<div class="dback-soft" aria-hidden="true" style="background-image:url('${esc(small)}')"></div>`;
+};
 function startBannerBig(fromEl) {
   if (liteMode()) return; // no backdrop repaint in lite
   const big = fromEl?.closest?.(".banner-art")?.querySelector?.("img.banner-big[data-src]");
@@ -3241,6 +3303,13 @@ function card(i, matchPct, o = {}) {
   if (se && prog?.label
       && !normEpLabel(prog.label).startsWith(`S${se.season} `)) prog = null;
   const seAttr = se ? ` data-season="${se.season}"` : "";
+  // Two card types, and only two (F direction, approved 2026-12-23):
+  // a portrait poster with the title under it, the default everywhere,
+  // and a wide card that survives in exactly three places because the
+  // width does work there - Continue Watching (the progress bar needs
+  // the run), the ranked row (the numeral lives in the picture) and the
+  // episode row. A fourth caller is a mistake, not a variant.
+  if (o.wide) return wideCard(i, { ...o, seAttr, matchPct, prog });
   // Normal portrait posters everywhere (user verdict on the
   // v1.7.4 wide backdrop cards: wants the normal posters).
   return `<div class="mc${o.rank ? " ranked" : ""}${o.inRail ? " hv" : ""}" tabindex="0" role="button" aria-label="${esc(["ar","eg"].includes(settings.lang) && i.ar_title ? i.ar_title : i.title)}" data-a="open" data-id="${esc(i.id)}" data-type="${esc(i.media_type)}"${seAttr}>
@@ -3250,6 +3319,25 @@ function card(i, matchPct, o = {}) {
       ? `${t("resume")}${prog.label ? " · " + esc(prog.label) : ""} · ${fmtTime(prog.pos)}${prog.dur ? " · " + t("timeLeft")(fmtTime(Math.max(0, prog.dur - prog.pos))) : ""}`
       : se ? [i.year, t("season")(se.season), se.count ? t("episodesCount")(se.count) : ""].filter(Boolean).map(esc).join(" · ")
       : [i.year, kindLabel(i)].filter(Boolean).map(esc).join(" · ")}</span></div>${o.inRail ? hoverCaption(i) : ""}</div>`;
+}
+// The wide card: a 16:9 still with the work's name on it, the rank
+// numeral inside the picture when the row is ranked, and the progress
+// run along the bottom edge when the row continues something. It has no
+// caption underneath - the picture is the caption - which is exactly why
+// it is not the default: a rail of these tells you less than a rail of
+// posters does.
+function wideCard(i, o = {}) {
+  const title = ["ar", "eg"].includes(settings.lang) && i.ar_title ? i.ar_title : i.title;
+  const match = o.matchPct ? `<span class="match-bdg">${t("matchPct")(o.matchPct)}</span>` : "";
+  return `<div class="mc wide${o.rank ? " ranked" : ""}${o.inRail ? " hv" : ""}" tabindex="0" role="button" aria-label="${esc(title)}" data-a="open" data-id="${esc(i.id)}" data-type="${esc(i.media_type)}"${o.seAttr || ""}>
+    <div class="poster wide-p"><div class="media">${art(i, true)}</div>
+      <span class="wide-shade" aria-hidden="true"></span>
+      ${o.rank ? `<span class="rank-num" aria-hidden="true">${o.rank}</span>` : ""}
+      ${match}
+      <b class="wide-t" dir="auto" title="${esc(title)}">${esc(title)}</b>
+      <div class="po"><div class="cbtns"><button class="cbtn" data-a="open" data-id="${esc(i.id)}" data-type="${esc(i.media_type)}"${o.seAttr || ""} aria-label="${t("moreDetails")}" title="${t("moreDetails")}">${ic("chevD")}</button><button class="cbtn${inList(i.id) ? " on" : ""}" data-a="wl" data-id="${esc(i.id)}" aria-pressed="${inList(i.id)}" aria-label="${inList(i.id) ? t("inLib") : t("addLib")}" title="${inList(i.id) ? t("inLib") : t("addLib")}">${ic(inList(i.id) ? "check" : "plus")}</button><button class="cbtn play" data-a="watch" data-id="${esc(i.id)}" aria-label="${t("watchNow")}" title="${t("watchNow")}">${ic("play")}</button></div></div>
+      ${progressBar(o.prog)}
+    </div></div>`;
 }
 // Scene bookmark card (Library + Details): frame, moment, note.
 function bookmarkCard(b) {
@@ -4235,7 +4323,7 @@ function vHome() {
   // image-only): logo artwork or big title, meta, overview and big
   // Watch / Details / Library buttons. Clicking the image itself
   // still opens details; dots switch slides.
-  const html = spot.length ? `<section class="spot spot-hero" id="spot" aria-roledescription="carousel">${spot.map((i, k) => `<div class="slide${k === spIdx ? " on" : ""}" aria-hidden="${k !== spIdx}"><button class="spot-img" data-a="open" data-id="${esc(i.id)}" data-type="${esc(i.media_type)}" aria-label="${esc(i.title)}" tabindex="${k === spIdx ? 0 : -1}">${art(i, true, k === spIdx, k !== spIdx)}</button><div class="shade"></div><div class="sc"><div class="tagrow"><span class="tag">${t("featured")}</span><span class="kind-tag">${kindLabel(i)}</span></div>${titleLogoHtml(i, k === spIdx)}${meta(i)}${i.overview ? `<p dir="auto">${esc(i.overview)}</p>` : ""}<div class="acts"><button class="btn p lg" data-a="watch" data-id="${esc(i.id)}">${ic("play")}${t("watchNow")}</button><button class="btn s lg" data-a="open" data-id="${esc(i.id)}" data-type="${esc(i.media_type)}">${ic("info")}${t("moreDetails")}</button><button class="btn s lg icon-only ${inList(i.id) ? "on" : ""}" data-a="wl" data-id="${esc(i.id)}" aria-pressed="${inList(i.id)}" aria-label="${inList(i.id) ? t("inLib") : t("addLib")}" title="${inList(i.id) ? t("inLib") : t("addLib")}">${ic(inList(i.id) ? "check" : "plus")}</button></div></div></div>`).join("")}${spot.length > 1 ? `<div class="spot-thumbs">${spot.map((i, k) => `<button data-a="spot" data-i="${k}" class="spot-thumb${k === spIdx ? " on" : ""}" aria-label="${esc(displayTitle(i))}" title="${esc(displayTitle(i))}"${k === spIdx ? ' aria-current="true"' : ""}><span class="spot-thumb-t" dir="auto">${esc(displayTitle(i))}</span><span class="spot-thumb-bar"><i></i></span></button>`).join("")}</div>` : ""}</section>` : "";
+  const html = spot.length ? `<section class="spot spot-hero" id="spot" aria-roledescription="carousel">${spot.map((i, k) => `<div class="slide${k === spIdx ? " on" : ""}" aria-hidden="${k !== spIdx}"><button class="spot-img" data-a="open" data-id="${esc(i.id)}" data-type="${esc(i.media_type)}" aria-label="${esc(i.title)}" tabindex="${k === spIdx ? 0 : -1}">${art(i, true, k === spIdx, k !== spIdx)}</button><div class="shade"></div><div class="sc"><div class="hero-block">${titleLogoHtml(i, k === spIdx)}${meta(i)}<div class="acts"><button class="btn p lg" data-a="watch" data-id="${esc(i.id)}">${ic("play")}${t("play")}</button><button class="btn s lg" data-a="open" data-id="${esc(i.id)}" data-type="${esc(i.media_type)}">${ic("info")}${t("moreDetails")}</button></div></div></div></div>`).join("")}${spot.length > 1 ? `<div class="spot-dots" role="tablist" aria-label="${esc(t("featured"))}">${spot.map((i, k) => `<button data-a="spot" data-i="${k}" role="tab" class="spot-dot${k === spIdx ? " on" : ""}" aria-label="${esc(displayTitle(i))}" title="${esc(displayTitle(i))}" aria-selected="${k === spIdx}"></button>`).join("")}</div>` : ""}</section>` : "";
   // Personalized rows (affinity/picks/because/wrapped) are NOT built
   // in first paint: v0.6.0 defers them to idle time, chunked with
   // yields, into #home-personal. They were the heaviest synchronous
@@ -4262,7 +4350,7 @@ function vHome() {
     if (out) { railCount++; budget -= cap; }
     return out;
   };
-  const contRail = add(t("contWatch"), hist, { noExpand: true });
+  const contRail = add(t("contWatch"), hist, { noExpand: true, wide: true });
   // One title per screen: the hero works do not repeat in the
   // discovery rails below (Continue Watching above may still
   // resume one — that is a different job, not a duplicate).
@@ -4272,7 +4360,7 @@ function vHome() {
     + `<div id="home-season"></div>`
     + `<div id="home-trending-anime"></div>`
     + add(t("myList"), myList(), { all: "library", rail: "mylist" })
-    + add(t("topRatedRail"), byRating, { all: "discover", ranked: true, cap: 10 })
+    + add(t("topRatedRail"), byRating, { all: "discover", ranked: true, cap: 10, wide: true })
     + add(t("popMovies"), railItems("Trending Movies"), { all: "movies" })
     + add(t("popTv"), railItems("Trending Series"), { all: "tv" })
     + add(t("animeColl"), railItems("Anime").filter((i) => isAnime(i)), { all: "anime" })
@@ -5417,6 +5505,14 @@ const nextEpisode = (item) => {
   return eps[0] || null;
 };
 function episodesHtml(item, season, currentEp = null) {
+  // The plate writes a runtime as "1h 16m". Rows carry "48 min" or a bare
+  // number depending on the source, so it is normalised in one place.
+  const epRuntimeLabel = (e) => {
+    const m = String(e?.runtime || "").match(/(\d+)/);
+    if (!m) return "";
+    const mins = Number(m[1]);
+    return ORCH?.runtimeLabelFor ? ORCH.runtimeLabelFor(mins, settings.lang) : `${mins} min`;
+  };
   // Compare numerically: a payload carrying season "1" against a tab
   // carrying 1 matched nothing, so every tab read "0 episodes" while
   // the payload held the whole season (Jujutsu Kaisen: Cinemeta returns
@@ -5465,7 +5561,7 @@ function episodesHtml(item, season, currentEp = null) {
       year: null, genres: [],
       backdrop_url: th, poster_url: null, logo_url: null },
       true, false, false, idx < 8, thBig); };
-  return `<div class="ep-list">${eps.map((e, epIdx) => {
+  return `<div class="car ep-car">${eps.map((e, epIdx) => {
     const label = `S${e.season} E${e.episode}`;
     const isWatched = seen.has(label);
     const isCur = !!currentEp && currentEp.season === e.season && currentEp.episode === e.episode;
@@ -5492,13 +5588,15 @@ function episodesHtml(item, season, currentEp = null) {
         : `${t("season")(e.season)} · ${t("episodeN")(e.episode)}`,
       e.released ? fmtDate(e.released) : null, e.runtime || null]
       .filter(Boolean).join(" · ");
-    return `<div class="er ${isNext ? "nx" : ""} ${isCur ? "cur" : ""} ${isWatched ? "seen" : ""}" tabindex="0" role="button" data-a="episode" data-season="${e.season}" data-ep="${e.episode}"${isCur ? ' aria-current="true"' : ""} aria-label="${esc(epTitle)}">
-      <span class="th">${epArt(e, epIdx)}<span class="pl2">${ic("play")}</span>${progressBar(progressFor(item, e))}</span>
-      <span class="tx"><span class="eh"><b dir="auto">${esc(epTitle)}</b>${+e.rating > 0 ? `<span class="rt3">★ ${esc(e.rating)}</span>` : ""}</span>
-      ${epMeta ? `<small>${esc(epMeta)}</small>` : ""}
-      ${e.overview ? `<p class="${settings.spoilers && !isWatched ? "spo" : ""}">${esc(e.overview)}</p>` : ""}</span>
-      <span class="ea">${pill}<button class="ib epfav ${favEp ? "on" : ""}" data-a="ep-fav" data-season="${e.season}" data-ep="${e.episode}" aria-pressed="${favEp}" aria-label="${favEp ? t("unfavEpisode") : t("favEpisode")}" title="${favEp ? t("unfavEpisode") : t("favEpisode")}">${ic("heart")}</button><button class="ib epw ${isWatched ? "on" : ""}" data-a="ep-watched" data-season="${e.season}" data-ep="${e.episode}" aria-pressed="${isWatched}" aria-label="${isWatched ? t("unmarkEpWatched") : t("markEpWatched")}" title="${isWatched ? t("unmarkEpWatched") : t("markEpWatched")}">${ic(isWatched ? "check" : "eye")}</button><button class="ib" data-a="epdl" data-season="${e.season}" data-ep="${e.episode}" aria-label="${t("downloadEp")}" title="${t("downloadEp")}">${ic("download")}</button></span>
-    </div>`;
+    // The episode row is the third and last place a wide card is allowed
+    // (F direction): a 16:9 still is the only shape that shows the frame,
+    // and the row runs sideways so a season is one gesture.
+    return `<article class="epc er ${isNext ? "nx" : ""} ${isCur ? "cur" : ""} ${isWatched ? "seen" : ""}" tabindex="0" role="button" data-a="episode" data-season="${e.season}" data-ep="${e.episode}"${isCur ? ' aria-current="true"' : ""} aria-label="${esc(epMeta ? epTitle + " · " + epMeta : epTitle)}">
+      <div class="epc-th">${epArt(e, epIdx)}<span class="pl2">${ic("play")}</span>${progressBar(progressFor(item, e))}${pill ? `<span class="epc-pill">${pill}</span>` : ""}</div>
+      <div class="epc-line"><b dir="auto"><span class="epc-n" aria-hidden="true">${e.episode}</span>${esc(epTitle)}</b>${epRuntimeLabel(e) ? `<span class="epc-rt">${esc(epRuntimeLabel(e))}</span>` : ""}</div>
+      ${e.overview ? `<p class="epc-desc${settings.spoilers && !isWatched ? " spo" : ""}" dir="auto">${esc(e.overview)}</p>` : ""}
+      <span class="ea">${favEp !== undefined ? `<button class="ib epfav ${favEp ? "on" : ""}" data-a="ep-fav" data-season="${e.season}" data-ep="${e.episode}" aria-pressed="${favEp}" aria-label="${favEp ? t("unfavEpisode") : t("favEpisode")}" title="${favEp ? t("unfavEpisode") : t("favEpisode")}">${ic("heart")}</button>` : ""}<button class="ib epw ${isWatched ? "on" : ""}" data-a="ep-watched" data-season="${e.season}" data-ep="${e.episode}" aria-pressed="${isWatched}" aria-label="${isWatched ? t("unmarkEpWatched") : t("markEpWatched")}" title="${isWatched ? t("unmarkEpWatched") : t("markEpWatched")}">${ic(isWatched ? "check" : "eye")}</button><button class="ib" data-a="epdl" data-season="${e.season}" data-ep="${e.episode}" aria-label="${t("downloadEp")}" title="${t("downloadEp")}">${ic("download")}</button></span>
+    </article>`;
   }).join("")}</div>`;
 }
 // Episode art/metadata enrichment (v1.8.12): AniList rows are
@@ -5995,7 +6093,7 @@ const imdbCardHtml = (item) => {
   const id = imdbIdOf(item), score = imdbRatingOf(item);
   return `<button class="ext-card imdb" data-a="ext-open" data-url="${esc(imdbUrlOf(item))}"
     title="${esc(id ? t("imdbOpen") : t("imdbSearch"))}">
-    <span class="ext-top"><span class="imdb-badge">IMDb</span></span>
+    <span class="ext-top">${ic("star", "f")}<span class="imdb-badge">IMDb</span></span>
     <span class="ext-score" id="imdb-score">${score != null ? extScoreHtml(score)
       : id ? `<span class="ext-none">…</span>` : extScoreHtml(null)}</span>
     <span class="ext-bar"><i id="imdb-bar" style="width:${score != null ? Math.round(score * 10) : 0}%"></i></span>
@@ -6003,6 +6101,35 @@ const imdbCardHtml = (item) => {
   </button>`;
 };
 const extRatingsHtml = (item) => `<div class="ext-row">${imdbCardHtml(item)}${isLikelyAnime(item) ? malBoxHtml(item) : ""}</div>`;
+// One facts line under the title: match, IMDb, year, seasons, kind. A field
+// with no answer is ABSENT, never a dash and never a zero - the line gets
+// shorter and the title still reads. This is the rule the owner set for the
+// details page, and it is why nothing here renders a placeholder.
+const factsLineHtml = (item) => {
+  const parts = [];
+  const seen = historyList().some((h) => normHistId(h.item.id) === normHistId(item.id));
+  const m = seen ? null : matchFor(item, affinity());
+  if (m?.pct) parts.push(`<span class="fact match">${t("matchPct")(m.pct)}</span>`);
+  const imdb = imdbRatingOf(item);
+  if (imdb != null) parts.push(`<span class="fact imdb"><bdi dir="ltr">IMDb ${Number(imdb).toFixed(1)}</bdi></span>`);
+  const y = String(item.year || "").match(/\d{4}/)?.[0];
+  if (y) parts.push(`<span class="fact">${esc(y)}</span>`);
+  const seasons = [...new Set((item.episodes || []).map((e) => e.season))].filter((n) => n > 0);
+  // Specials are a separate list, not episodes of the work: counting them
+  // said "36 episodes" for a 12-episode series that files 24 specials.
+  const epCount = (item.episodes || []).filter((e) => +e.season >= 1).length
+    || item.episodesTotal || 0;
+  // One line of facts, not a shape description: beside an episode count a
+  // season count says the same thing twice, so it is only used when there
+  // is no episode count to speak for the shape of the work.
+  if (epCount) parts.push(`<span class="fact">${esc(t("episodesCount")(epCount))}</span>`);
+  else if (seasons.length) parts.push(`<span class="fact">${esc(t("seasonsCount")(seasons.length))}</span>`);
+  const rt = runtimeLabel(item);
+  if (rt) parts.push(`<span class="fact">${esc(rt)}</span>`);
+  const kind = kindLabel(item);
+  if (kind) parts.push(`<span class="fact">${esc(kind)}</span>`);
+  return parts.length ? `<div class="facts-line">${parts.join('<i aria-hidden="true">·</i>')}</div>` : "";
+};
 async function loadImdbRating() {
   const item = currentItem, el = document.getElementById("imdb-score");
   if (!item || !el || imdbRatingOf(item) != null) return;
@@ -6343,6 +6470,33 @@ async function animeThemesFor(item, malIdOverride = null) {
 }
 const themeLabel = (th) => th.type === "OP"
   ? t("officialOpening")(th.sequence) : t("officialEnding")(th.sequence);
+// Every work the provider knows carries its trailers (the data contract
+// measures 12 of 12 films and 12 of 12 series with at least one), so the
+// section is not an anime extra: it is the work's trailers, plus the
+// openings and endings when the work is anime and they exist.
+const trailerCardsHtml = (item) => {
+  const list = (item.trailers?.length ? item.trailers
+    : item.trailer_youtube_id ? [{ id: item.trailer_youtube_id, type: "Trailer" }] : [])
+    .filter((x) => x && x.id);
+  // The badge carries the type the provider gave and nothing else. Three
+  // trailers of one type are three cards whose pictures differ; numbering
+  // them "Trailer 1..3" put a badge on the first card that said 1 while
+  // the picture under it read "Official Trailer 3".
+  // No caption. The provider carries only an id and a type - its trailer
+  // streams repeat the work's own title for every trailer - so a caption
+  // could only repeat the page's own heading three times. The badge says
+  // what kind of trailer it is, the picture says which one, and the name
+  // the person needs is already the name of the page.
+  return list.map((tr) => {
+    const label = tr.type || t("trailer");
+    return `<button class="tc trailer-card" data-a="trailer-card" data-yt="${esc(tr.id)}"
+    aria-label="${esc(item.title + " — " + label)}" title="${esc(item.title + " — " + label)}">
+    <span class="poster"><img src="https://i.ytimg.com/vi/${encodeURIComponent(tr.id)}/hqdefault.jpg" alt="" loading="lazy">
+    <span class="tplay"><i>${ic("play")}</i></span></span>
+    <span class="cap"><b class="t-kind">${esc(label)}</b></span></button>`;
+  }).join("");
+};
+const hasTrailers = (item) => !!(item?.trailers?.length || item?.trailer_youtube_id);
 function themeCardsHtml(item, themes) {
   return themes.map((th, i) => `<button class="tc theme-card" data-a="theme-play" data-i="${i}">
     <span class="poster">${art(item, true)}
@@ -6362,11 +6516,16 @@ async function loadAnimeThemes() {
         { season: seasonPage.season, episode: 1 });
     } catch { /* series entry fallback below */ }
   }
-  let themes = await animeThemesFor(item, malId).catch(() => []);
+  // Bounded: a lookup that never answers must not leave the block saying
+  // "Loading openings & endings" forever. If nothing arrives inside the
+  // window the block falls back to its trailers, or goes away.
+  const within = (p, ms) => Promise.race([p.catch(() => []),
+    new Promise((res) => setTimeout(() => res([]), ms))]);
+  let themes = await within(animeThemesFor(item, malId), 3500);
   // AnimeThemes holds the creditless sequence as a video file, which is
   // the better card when it answers; it was returning 503 on 2026-12-23,
   // so the vetted-channel path is what actually fills this section.
-  if (!themes.length) themes = await themesViaYouTube(item).catch(() => []);
+  if (!themes.length) themes = await within(themesViaYouTube(item), 3500);
   if (currentItem?.id !== item.id || view !== viewAt) return;
   const sec = document.getElementById("sec-tr");
   if (!sec) return;
@@ -6473,7 +6632,11 @@ const malFmt = (n) => n == null ? null
   : n >= 1e6 ? (n / 1e6).toFixed(1).replace(/\.0$/, "") + "M"
   : n >= 1e3 ? (n / 1e3).toFixed(1).replace(/\.0$/, "") + "K" : String(n);
 function malBoxHtml(item) {
-  return `<div class="ext-card mal" id="mal-box" role="button" tabindex="0"
+  // Hidden until a score exists: the owner asked for a MAL button only
+  // where there is something behind it, and the MAL source is currently
+  // down, so in practice this stays hidden rather than opening a page of
+  // nothing.
+  return `<div class="ext-card mal is-empty" id="mal-box" role="button" tabindex="0"
     data-a="ext-open" data-url="${esc(malSearchUrl(item.title))}"
     title="${esc(t("malOpen"))}">
     <span class="ext-top"><span class="mal-badge">MAL</span></span>
@@ -6485,7 +6648,8 @@ function malBoxHtml(item) {
 function malPaint(item, d) {
   const box = document.getElementById("mal-box");
   if (!box || !["details", "season"].includes(view) || currentItem?.id !== item.id) return;
-  if (!d) {
+  if (!d || d.score == null) {
+    box.classList.add("is-empty");
     box.dataset.url = malSearchUrl(item.title);
     box.title = t("malSearch");
     box.innerHTML = `<span class="ext-top"><span class="mal-badge">MAL</span></span>
@@ -6502,6 +6666,7 @@ function malPaint(item, d) {
      d.season && d.year ? `${d.season} ${d.year}` : d.year].filter(Boolean).join(" · ") || null,
     d.anilistScore ? `${t("anilistScore")} ${d.anilistScore}%` : null,
   ].filter(Boolean);
+  box.classList.remove("is-empty");
   box.dataset.url = d.url;
   box.title = [t("malOpen"),
     d.score != null ? `${t("malScore")} ${d.score.toFixed(2)}/10` : t("malScoreNa"),
@@ -6550,6 +6715,20 @@ async function loadMalBox() {
 // character names, ever.
 const CAST_LISTS = new Map();
 const cleanBio = (v) => String(v || "").replace(/~![\s\S]*?!~/g, "").replace(/<[^>]+>/g, " ").replace(/[_*`#]/g, "").replace(/\s+/g, " ").trim().slice(0, 1200) || null;
+// The plate's cast is a line, not a column: each item is the name, "as",
+// the voice actor and a chevron, and it opens the same character panel the
+// cards opened. It lives inside the About panel, under the credits.
+const castLineHtml = (item, list) => {
+  const rows = (list?.length ? list : (item.cast || []).map((actor) => ({ actor })))
+    .slice(0, 6);
+  if (!rows.length) return `<div class="cast cast-line" id="cast-list"><span class="src-note">${t("loadingCharacters")}</span></div>`;
+  return `<div class="cast cast-line" id="cast-list">${rows.map((c, idx) => {
+    const actor = c.actor || "", character = c.character || "";
+    const name = character || actor;
+    return `<button class="cast-item" data-a="char-open" data-idx="${idx}" data-name="${esc(actor || character)}" data-character="${esc(character)}" data-id="${esc(item.id)}" title="${esc(name + (actor && character ? " — " + t("castAs") + " " + actor : ""))}">
+      <b>${esc(name)}</b>${actor && character ? `<span class="cast-as">${t("castAs")}</span><span class="cast-va">${esc(actor)}</span>` : ""}${ic("chevR")}</button>`;
+  }).join("")}</div>`;
+};
 const castCardsHtml = (list, item) => { CAST_LISTS.set(normHistId(item.id), list); return list.map((c, idx) => {
   const actor = c.actor || "", character = c.character || "";
   const main = character || actor;
@@ -6786,6 +6965,19 @@ async function charactersFor(item) {
   }
   return merged;
 }
+// The cast row shows what the source actually sent. A row holding one
+// name that still offers "See all" and two arrows promises a list that
+// does not exist - the row said one thing and the chrome another. The
+// chrome now follows the row: it is there only when the row holds more
+// than it can show.
+function syncCastChrome() {
+  const sec = document.getElementById("sec-cast");
+  if (!sec) return;
+  const row = sec.querySelector(".cast");
+  if (!row) return;
+  const overflows = row.scrollWidth > row.clientWidth + 2;
+  sec.classList.toggle("no-more", !overflows);
+}
 async function loadCharacters() {
   const item = currentItem;
   const box = document.getElementById("cast-list");
@@ -6799,12 +6991,17 @@ async function loadCharacters() {
     // initials-only cast in his video was this early return
     // skipping the photo lookup entirely.
     loadCastPhotos();
-    if (view === "season") document.getElementById("sec-cast")?.remove();
+    syncCastChrome();
+    // Nothing came back and nothing was held: there are no cards to show,
+    // so the section goes, heading and all. A heading sitting over
+    // "Loading characters..." forever is a promise the page cannot keep.
+    const held = document.getElementById("cast-list");
+    if (!held || !held.querySelector(".cm")) document.getElementById("sec-cast")?.remove();
     return;
   }
   if (!["details", "season"].includes(view) || currentItem?.id !== item.id) return;
   const el = document.getElementById("cast-list");
-  if (el) { el.innerHTML = castCardsHtml(list, item); loadCastPhotos(); }
+  if (el) { el.innerHTML = castLineHtml(item, list).replace(/^<div class="cast cast-line" id="cast-list">|<\/div>$/g, ""); syncCastChrome(); }
 }
 
 // ---------- seasons inside the work, derived parts beside it ----------
@@ -7133,11 +7330,16 @@ function syncSeasonArrows() {
 // is no seasons-layout option anywhere; a named part with its own
 // identity additionally gets a derived catalog entry/page.
 function episodesSectionHtml(item, seasons) {
-  return `<div class="sec" id="sec-ep"><h3>${t("episodes")}
-    <span style="display:flex;gap:6px;align-items:center"><span class="src-note ep-count">${t("episodesCount")(episodeCountFor(item, selSeason))}</span>
-    <button class="btn g sm" data-a="dl-season">${ic("download")}${t("dlSeasonBtn")}</button>
-    <button class="btn g sm" data-a="epsort">${ic("rows")}${epDesc ? t("newestFirst") : t("oldestFirst")}</button></span></h3>
-    ${seasonSelectorHtml(item, seasons, selSeason)}
+  // The plate's episodes block: one panel, one heading, and everything the
+  // block can do sitting on that heading's own line - the season selector,
+  // the sort, the season download and a Show more that opens the season
+  // page. The row underneath is episodes and nothing else.
+  return `<div class="sec sec-panel" id="sec-ep">
+    <div class="rh"><h3>${t("episodes")}</h3>
+    <div class="ra">${seasonSelectorHtml(item, seasons, selSeason)}
+    <button class="btn g sm" data-a="dl-season" aria-label="${esc(t("dlSeasonBtn"))}" title="${esc(t("dlSeasonBtn"))}">${ic("download")}</button>
+    <button class="btn g sm" data-a="epsort">${ic("rows")}${epDesc ? t("newestFirst") : t("oldestFirst")}</button>
+    <button class="btn g sm" data-a="season-page" data-k="${selSeason ?? ""}">${t("seeAll")} ${ic("chevR")}</button></div></div>
     <div id="episodes">${episodesHtml(item, selSeason)}</div></div>`;
 }
 // Derived part page: the named part is a derived work with
@@ -7270,8 +7472,8 @@ function vSeasonPage() {
       <button class="btn g sm" data-a="epsort">${ic("rows")}${epDesc ? t("newestFirst") : t("oldestFirst")}</button></span></h3>
       ${seasonSelectorHtml(item, seasons, season)}
       <div id="episodes">${episodesHtml(item, season)}</div></div>
-    ${isLikelyAnime(item) ? `<div class="sec" id="sec-tr"><h3>${t("trailersExtras")}</h3>
-      <div class="car"><span class="src-note" id="themes-loading">${t("loadingThemes")}</span></div></div>` : ""}
+    ${(hasTrailers(item) || isLikelyAnime(item)) ? `<div class="sec sec-panel" id="sec-tr"><div class="rh"><h3>${t("trailers")}</h3><div class="ra"><button class="btn g sm" data-a="trailers-all">${t("seeAll")} ${ic("chevR")}</button></div></div>
+      <div class="car">${trailerCardsHtml(item)}${isLikelyAnime(item) ? `<span class="src-note" id="themes-loading">${t("loadingThemes")}</span>` : ""}</div></div>` : ""}
     <div class="sec" id="sec-cast"><h3>${t("castCrew")}</h3>
       <div class="cast" id="cast-list"><span class="src-note">${t("loadingCharacters")}</span></div></div>
     ${otherSeasons.length ? `<div class="sec" id="sec-seasons"><h3>${t("seasons")}</h3>
@@ -7443,9 +7645,14 @@ const relatedHtml = (rawList) => {
   const list = hideNotInt(filterContent(rawList));
   const groups = ORCH?.groupRelatedWorks ? ORCH.groupRelatedWorks(list)
     : [{ group: "versions", items: list }];
+  // One rail, on the same baseline as every other row on the page. The
+  // three groups used to stack as narrow grids down the left edge, which
+  // read as a spreadsheet column with the right half of the page empty;
+  // the grouping is still in the data (the badge on each card names the
+  // relation), it just does not decide the layout any more.
+  const rail = groups.flatMap((g) => g.items);
   return `<p class="src-note rel-count">${t("relWorksCount")(list.length)}</p>`
-    + groups.map((g) => `<h4 class="rel-group-h">${t(REL_GROUP_LABEL[g.group] || "relGroupVersions")}</h4>
-      <div class="rel-grid">${g.items.map(relatedCardHtml).join("")}</div>`).join("");
+    + `<div class="car rel-rail">${rail.map(relatedCardHtml).join("")}</div>`;
 };
 async function loadRelated() {
   const item = currentItem;
@@ -7554,6 +7761,66 @@ function resolveImdbId(item) {
 }
 function resolveImdbForArt(item) { resolveImdbId(item); }
 let detailsPlayTarget = null, seasonPlayTarget = null;
+// The field the work stands on is derived from its own key art: the
+// picture's average colour, taken to a deep, low-chroma tone the page can
+// sit on without the art losing anything. That is the plate's rule - the
+// field belongs to the work, not to the app - and the brand red stays the
+// only accent on the action. A picture that cannot be read (no CORS, no
+// canvas) leaves the app's own ground in place rather than inventing one.
+const FIELD_CACHE = new Map();
+function applyFieldFromArt(item) {
+  const url = item?.backdrop_url || item?.poster_url;
+  if (!url) return;
+  const cached = FIELD_CACHE.get(url);
+  if (cached) { document.documentElement.style.setProperty("--field", cached); return; }
+  const img = new Image();
+  img.crossOrigin = "anonymous";
+  img.decoding = "async";
+  img.onload = () => {
+    try {
+      const n = 24, c = document.createElement("canvas");
+      c.width = n; c.height = n;
+      const g = c.getContext("2d", { willReadFrequently: true });
+      g.drawImage(img, 0, 0, n, n);
+      const d = g.getImageData(0, 0, n, n).data;
+      let r = 0, gr = 0, b = 0, w = 0;
+      for (let i = 0; i < d.length; i += 4) {
+        const a = d[i + 3] / 255; if (a < 0.5) continue;
+        const lum = (0.2126 * d[i] + 0.7152 * d[i + 1] + 0.0722 * d[i + 2]) / 255;
+        const k = a * (lum > 0.12 && lum < 0.9 ? 1 : 0.25);
+        r += d[i] * k; gr += d[i + 1] * k; b += d[i + 2] * k; w += k;
+      }
+      if (!w) return;
+      const hex = fieldTone(r / w, gr / w, b / w);
+      FIELD_CACHE.set(url, hex);
+      if (view === "details" || view === "season")
+        document.documentElement.style.setProperty("--field", hex);
+    } catch { /* tainted canvas or no 2d context: the app's ground stands */ }
+  };
+  img.src = url;
+}
+// A field tone: the picture's hue, a little of its chroma, and a luminance
+// low enough that white text on it clears 12:1 without a scrim.
+function fieldTone(r, gr, b) {
+  const R = r / 255, G = gr / 255, B = b / 255;
+  const max = Math.max(R, G, B), min = Math.min(R, G, B), dlt = max - min;
+  const l0 = (max + min) / 2;
+  const sat0 = dlt === 0 ? 0 : dlt / (1 - Math.abs(2 * l0 - 1));
+  let h = 0;
+  if (dlt) {
+    if (max === R) h = ((G - B) / dlt) % 6;
+    else if (max === G) h = (B - R) / dlt + 2;
+    else h = (R - G) / dlt + 4;
+  }
+  h = (h * 60 + 360) % 360;
+  const sat = Math.min(0.52, sat0 * 0.62), lum = 0.105;
+  const c = (1 - Math.abs(2 * lum - 1)) * sat, x = c * (1 - Math.abs((h / 60) % 2 - 1)), m = lum - c / 2;
+  const seg = Math.floor(h / 60) % 6;
+  const rgb = [[c, x, 0], [x, c, 0], [0, c, x], [0, x, c], [x, 0, c], [c, 0, x]][seg];
+  return "#" + rgb.map((v) => Math.round(Math.min(1, Math.max(0, v + m)) * 255)
+    .toString(16).padStart(2, "0")).join("");
+}
+
 async function vDetails(id, mediaType, gen = null) {
   const stale = () => gen != null && gen !== renderGen;
   if (selSeasonFor !== id) { selSeason = null; selSeasonFor = id; }
@@ -7598,6 +7865,7 @@ async function vDetails(id, mediaType, gen = null) {
     return Empty("shield", t("contentFiltered"), t("contentFilteredBody"),
       `<button class="btn p sm" data-a="nav" data-to="home">${t("home")}</button>`);
   currentItem = item;
+  applyFieldFromArt(item);
   recordSeasonIndex(item);
   // Hunt for servers in the background while the user reads Details;
   // by the time they press Play the candidates are usually cached.
@@ -7618,10 +7886,9 @@ async function vDetails(id, mediaType, gen = null) {
     ...(item.season && item.seasonYear ? [[t("seasonalAnime"), seasonLabel(item.season, item.seasonYear)]] : []),
     ...(item.format ? [[t("format"), formatValueLabel(item.format)]] : []),
     ...(item.episodesTotal ? [[t("episodes"), t("episodesCount")(item.episodesTotal)]] : []),
-    [t("arabicTitle"), hasArabicScript(item.ar_title) ? item.ar_title : null],
-    [t("nativeTitle"), item.nativeTitle], [t("romajiTitle"), item.romajiTitle !== item.title ? item.romajiTitle : null],
+    [t("arabicTitle"), isArUi() && hasArabicScript(item.ar_title) ? item.ar_title : null],
     [t("studio"), item.studio, item.studio ? [item.studio] : null, "studio-works"], [t("sourceMaterial"), sourceValueLabel(item.source)],
-    [t("tags"), item.tags?.map(tagLabel).join(", ")],
+    [t("tags"), item.tags?.map(tagLabel).join(", "), null, null, null, true],
     [t("popularity"), item.popularity ? Number(item.popularity).toLocaleString() : null],
     [t("released"), item.released ? fmtDate(item.released) : null], [t("awards"), item.awards]]
     .filter(([, v]) => v);
@@ -7644,7 +7911,7 @@ async function vDetails(id, mediaType, gen = null) {
   const itemBookmarks = bookmarksFor(item);
   const tabs = [["sec-ov", t("overview")],
     ...(seasons.length ? [["sec-ep", t("episodes")]] : []),
-    ...(isLikelyAnime(item) ? [["sec-tr", t("trailersExtras")]] : []),
+    ...((hasTrailers(item) || isLikelyAnime(item)) ? [["sec-tr", t("trailersExtras")]] : []),
     ...((item.cast?.length || /^tt\d+$/.test(id) || String(id).startsWith("anilist:")) ? [["sec-cast", t("castCrew")]] : []),
     ...(relatedPossible(item) ? [["sec-related", t("relatedWorks")]] : []),
     ...(itemBookmarks.length ? [["sec-bm", t("bookmarks")]] : []),
@@ -7657,42 +7924,53 @@ async function vDetails(id, mediaType, gen = null) {
     .filter(([, v]) => v?.length)
     .map(([k, v, act]) => `<div class="credit"><small>${k}</small><b>${nameLinks(v, act)}</b></div>`).join("");
   return `<div class="vin dwrap">
-    <div class="dback${ORCH?.isStripBanner?.(item.backdrop_url) ? " dback-strip" : ""}"><div class="dback-in">${bannerArt(item)}</div>${item.trailer_youtube_id ? `<button class="dbanner-trailer" data-a="trailer" data-id="${esc(id)}" aria-label="${t("playTrailer")}"><span class="dbanner-trailer-ic">${ic("play")}</span><span class="dbanner-trailer-lbl">${t("playTrailer")}</span></button>` : ""}</div>
+    <div class="dback${ORCH?.isStripBanner?.(item.backdrop_url) ? " dback-strip" : ""}"><div class="dback-in">${bannerArt(item)}</div>${softFootHtml(item)}</div>
     <div class="dmain"><div class="dside"><div class="dposter">${art(item, false, true)}</div></div>
-      <div class="dinfo"><div class="tagrow"><span>${kindLabel(item)}</span>${item._relationKind ? `<span class="rel-tag">${esc(relationLabel(item._relationKind))} · ${t("independentWork")}</span>` : ""}${item.status ? `<span>${esc(statusLabel(item.status))}</span>` : ""}${(() => {
-        const m = historyList().some((h) => normHistId(h.item.id) === normHistId(item.id))
-          ? null : matchFor(item, affinity());
-        return m ? `<span class="match-pill">${t("matchPct")(m.pct)}</span>` : "";
-      })()}</div>
+      <div class="dinfo">
+      ${item.genres?.length ? `<div class="gen-line">${item.genres.map((g) => `<button data-a="dgenre" data-g="${esc(g)}">${esc(genreLabel(g))}</button>`).join("<i aria-hidden=\"true\">·</i>")}</div>` : ""}
       ${detailsTitleHtml(item)}
-      ${item.nativeTitle && item.nativeTitle !== item.title ? `<div class="meta"><span>${esc(item.nativeTitle)}</span>${item.romajiTitle && item.romajiTitle !== item.title ? `<span>${esc(item.romajiTitle)}</span>` : ""}</div>` : ""}
-      ${meta(item)}
-      ${item.country || item.language ? `<div class="meta">${item.country ? `<span>${esc(countryLabel(item.country))}</span>` : ""}${item.language ? `<span>${esc(languageLabel(item.language))}</span>` : ""}</div>` : ""}
-      ${item.genres?.length ? `<div class="gen">${item.genres.map((g) => `<button data-a="dgenre" data-g="${esc(g)}">${esc(genreLabel(g))}</button>`).join("")}</div>` : ""}
+      ${factsLineHtml(item)}
+      <div class="acts">
+        <button class="btn p lg" data-a="watch" data-prep="1" data-id="${esc(id)}"${playEp}>${ic("play")}${playLabel}</button>
+        <div class="act-wrap">
+          <button class="btn s lg act-rate" data-a="rate-open" aria-expanded="false" aria-haspopup="true">${ic("star")}${myRating(id) ? `<bdi dir="ltr">${myRating(id)} / 10</bdi>` : t("rate")}</button>
+          <div class="ctx act-pop rate-pop" role="menu" hidden>
+            <div class="act-pop-h">${t("yourRating")}</div>
+            <div class="stars" role="radiogroup" aria-label="${esc(t("yourRating"))}">
+              ${[1,2,3,4,5,6,7,8,9,10].map((n) => `<button class="star${myRating(id) >= n ? " on" : ""}" role="radio" aria-checked="${myRating(id) === n}" data-a="rate" data-v="${n}" data-id="${esc(id)}" aria-label="${n} / 10"><bdi dir="ltr">${n}</bdi></button>`).join("")}
+            </div>
+          </div>
+        </div>
+        <div class="act-wrap">
+          <button class="btn s lg act-list${listMembership(id) ? " on" : ""}" data-a="list-open" aria-expanded="false" aria-haspopup="true">${ic(listMembership(id) ? "check" : "plus")}${listMembership(id) ? esc(LIST_DEFS.find(([k]) => k === listMembership(id))[1] && t(LIST_DEFS.find(([k]) => k === listMembership(id))[1])) : t("myList")}</button>
+          <div class="ctx act-pop list-pop" role="menu" hidden>
+            <div class="act-pop-h">${t("myList")}</div>
+            ${LIST_DEFS.map(([k, label]) => `<button role="menuitemradio" aria-checked="${listMembership(id) === k}" data-a="list-set" data-id="${esc(id)}" data-k="${k}"><span>${t(label)}</span>${listMembership(id) === k ? ic("check") : ""}</button>`).join("")}
+          </div>
+        </div>
+        ${imdbCardHtml(item)}
+        ${isLikelyAnime(item) ? malBoxHtml(item) : ""}
+      </div>
+      ${inProg ? `<div class="dprog">${progressBar(inProg, "wide")}<small>${t("resume")}${inProg.label ? " · " + esc(inProg.label) : ""} · ${fmtTime(inProg.pos)}${inProg.dur ? " / " + fmtTime(inProg.dur) + " · " + t("timeLeft")(fmtTime(Math.max(0, inProg.dur - inProg.pos))) : ""}</small></div>` : ""}
+      </div></div>
+    <section class="about-panel" aria-label="${esc(t("about"))}">
+      <h4 class="about-h">${t("about")}</h4>
       ${(() => { const ov = ORCH?.overviewPlan ? ORCH.overviewPlan(item.overview || "") : { text: item.overview || "", collapsed: item.overview || "", needsToggle: false };
         if (!ov.text) return "";
         const srcNote = isArUi() && !hasArabicScript(ov.text)
           ? `<small class="story-src">${esc(t("storySourceEnglish"))}</small>` : "";
-        return `<div class="story-block"><h4 class="story-h">${esc(t("story"))}</h4>${srcNote}<p class="d-overview" dir="auto" data-full="${esc(ov.text)}" data-short="${esc(ov.collapsed)}">${esc(ov.collapsed)}</p>${ov.needsToggle ? `<button class="btn g sm overview-toggle" data-a="overview-toggle" aria-expanded="false">${t("readMore")}</button>` : ""}</div>`; })()}
-      ${credits ? `<div class="credits">${credits}</div>` : ""}
-      <div class="acts"><button class="btn p lg" data-a="watch" data-prep="1" data-id="${esc(id)}"${playEp}>${ic("play")}${playLabel}</button>
-      <button class="btn s lg" data-a="dl" data-id="${esc(id)}"${playEp}>${ic("download")}${nx ? t("downloadEp") : t("download")}</button></div>
-      <div class="acts sub">
-      ${statusSelectHtml(item)}
-      <button class="btn s ${inFavs(id) ? "on" : ""}" data-a="fav" data-id="${esc(id)}" aria-pressed="${inFavs(id)}">${ic("heart")}${t("favorite")}</button>
-      ${extRatingsHtml(item)}
-      </div>
-      ${readinessHtml(item, detailsPlayTarget)}
-      ${inProg ? `<div class="dprog">${progressBar(inProg, "wide")}<small>${t("resume")}${inProg.label ? " · " + esc(inProg.label) : ""} · ${fmtTime(inProg.pos)}${inProg.dur ? " / " + fmtTime(inProg.dur) + " · " + t("timeLeft")(fmtTime(Math.max(0, inProg.dur - inProg.pos))) : ""}</small></div>` : ""}
-      </div></div>
+        // Two columns only when both of them carry real text: a short
+        // synopsis split in two leaves one word stranded in the second
+        // column, which is what the owner saw.
+        const twoCol = String(ov.text || "").length > 240 ? " two-col" : "";
+        return `<p class="d-overview${twoCol}" dir="auto" data-full="${esc(ov.text)}" data-short="${esc(ov.collapsed)}">${esc(ov.collapsed)}</p>${srcNote}${ov.needsToggle ? `<button class="btn g sm overview-toggle" data-a="overview-toggle" aria-expanded="false">${t("readMore")}</button>` : ""}`; })()}
+      ${credits ? `<div class="credits-line">${credits}</div>` : ""}
+      ${castLineHtml(item)}
+    </section>
     <div class="dbody">
-      <div class="dtabs">${tabs.map(([k, l], i) =>
-        `<button class="${i ? "" : "on"}" data-a="dscroll" data-t="${k}">${l}</button>`).join("")}</div>
-      <div class="sec" id="sec-ov"><h3>${t("details")}</h3><div class="kv">${kv.map(([k, v, names, act, html]) => `<div><small>${k}</small><b dir="auto">${names?.length && act ? nameLinks(names, act) : html ? v : esc(v)}</b></div>`).join("")}</div></div>
       ${seasons.length ? episodesSectionHtml(item, seasons) : ""}
-      ${isLikelyAnime(item) ? `<div class="sec" id="sec-tr"><h3>${t("trailersExtras")}</h3>
-        <div class="car"><span class="src-note" id="themes-loading">${t("loadingThemes")}</span></div></div>` : ""}
-      ${(item.cast?.length || /^tt\d+$/.test(id) || String(id).startsWith("anilist:")) ? `<div class="sec" id="sec-cast"><div class="rh"><div><h3>${t("castCrew")}</h3></div><div class="ra"><button class="btn g sm" data-a="cast-all" data-id="${esc(id)}">${t("seeAll")}</button><button class="ib" data-a="car" data-d="-1" aria-label="Previous"><span class="flip">${ic("chevL")}</span></button><button class="ib" data-a="car" data-d="1" aria-label="Next"><span class="flip">${ic("chevR")}</span></button></div></div><div class="cast" id="cast-list">${item.cast?.length ? castCardsHtml(item.cast.map((actor) => ({ actor })), item) : `<span class="src-note">${t("loadingCharacters")}</span>`}</div></div>` : ""}
+      ${(hasTrailers(item) || isLikelyAnime(item)) ? `<div class="sec sec-panel" id="sec-tr"><div class="rh"><h3>${t("trailers")}</h3><div class="ra"><button class="btn g sm" data-a="trailers-all">${t("seeAll")} ${ic("chevR")}</button></div></div>
+        <div class="car">${trailerCardsHtml(item)}${isLikelyAnime(item) ? `<span class="src-note" id="themes-loading">${t("loadingThemes")}</span>` : ""}</div></div>` : ""}
       ${relatedSectionHtml(item)}
       ${itemBookmarks.length ? `<div class="sec" id="sec-bm"><h3>${t("bookmarks")}</h3>${bookmarksHtml(itemBookmarks)}</div>` : ""}
       ${rel.length ? `<div class="sec" id="sec-rel" style="margin-top:20px">${Carousel(t("moreLike"), rel)}</div>` : ""}
@@ -19767,7 +20045,7 @@ async function render() {
   v.scrollTop = targetScroll;
   if (targetScroll) requestAnimationFrame(() => { v.scrollTop = targetScroll; });
   v.onscroll = null;
-  if (view === "details") { setupSpy(); loadCastPhotos(); loadMalBox(); loadImdbRating(); loadCharacters(); loadRelated(); loadAnimeThemes(); loadEpisodeArt(currentItem); startReadiness(currentItem, detailsPlayTarget); }
+  if (view === "details") { setupSpy(); requestAnimationFrame(syncCastChrome); loadCastPhotos(); loadMalBox(); loadImdbRating(); loadCharacters(); loadRelated(); loadAnimeThemes(); loadEpisodeArt(currentItem); startReadiness(currentItem, detailsPlayTarget); }
   if (view === "season") { loadRelated(); loadMalBox(); loadImdbRating(); loadSeasonExtras(); loadAnimeThemes(); loadEpisodeArt(currentItem); startReadiness(currentItem, seasonPlayTarget); }
   if (view === "works") loadWorks();
   if (view === "library" || view === "profile") loadCastPhotos();
@@ -19897,6 +20175,40 @@ document.addEventListener("click", async (e) => {
     "welcome-lang": () => { settings.lang = el.dataset.v; saveSettings();
       applyLang(); renderSide(); renderTop(); render(); showWelcome(); },
     "welcome-guest": () => { settings.onboarded = true; saveSettings(); closeModal(); },
+    "rate-open": () => {
+      const pop = el.parentElement.querySelector(".rate-pop");
+      const open = pop.hidden;
+      $$(".act-pop").forEach((p) => { p.hidden = true; });
+      $$(".act-rate,.act-list").forEach((b2) => b2.setAttribute("aria-expanded", "false"));
+      pop.hidden = !open;
+      el.setAttribute("aria-expanded", String(open));
+    },
+    "list-open": () => {
+      const pop = el.parentElement.querySelector(".list-pop");
+      const open = pop.hidden;
+      $$(".act-pop").forEach((p) => { p.hidden = true; });
+      $$(".act-rate,.act-list").forEach((b2) => b2.setAttribute("aria-expanded", "false"));
+      pop.hidden = !open;
+      el.setAttribute("aria-expanded", String(open));
+    },
+    "list-set": () => {
+      const id = el.dataset.id, k = el.dataset.k;
+      setMembership(id, k);
+      render();
+    },
+    rate: () => {
+      const id = el.dataset.id, v = Number(el.dataset.v) || 0;
+      // Pressing the score you already gave clears it: a rating you cannot
+      // take back is a rating people avoid giving.
+      setMyRating(id, myRating(id) === v ? 0 : v);
+      $$(".star", el.parentElement).forEach((b) => {
+        const n = Number(b.dataset.v);
+        b.classList.toggle("on", myRating(id) >= n);
+        b.setAttribute("aria-checked", String(myRating(id) === n));
+      });
+      const btn = document.querySelector(".act-rate");
+      if (btn) btn.innerHTML = ic("star") + (myRating(id) ? `<bdi dir="ltr">${myRating(id)} / 10</bdi>` : t("rate"));
+    },
     "welcome-replay": () => showWelcome(),
     "home-retry": () => { homeFailedRails = 0; render(); refreshHome(); },
     "anime-retry": () => { animeRowsCache = null; animeDiscCache = null;
@@ -20417,6 +20729,8 @@ document.addEventListener("click", async (e) => {
         thumb: currentItem.backdrop_url || currentItem.poster_url || null },
         { autoplay: true });
     },
+    "trailer-card": () => { if (currentItem && el.dataset.yt)
+      openTrailerModal({ ...currentItem, trailer_youtube_id: el.dataset.yt }, null, { autoplay: true }); },
     "season-trailer": () => { if (currentItem && el.dataset.yt)
       openTrailerModal({ ...currentItem,
         title: `${currentItem.title} · ${t("season")(seasonPage?.season ?? selSeason ?? "")}`,

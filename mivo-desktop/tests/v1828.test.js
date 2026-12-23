@@ -23,7 +23,15 @@ test("the version is one number in package.json, tauri.conf.json and Cargo.toml"
 });
 
 test("aspect-ratio 16/9 restored; nothing keeps a 37.5% band", () => {
-  assert.equal((css.match(/aspect-ratio:16\/9/g) || []).length, 12);
+  // 14 since the F direction. The two new 16:9 surfaces are named here
+  // rather than left to the count, because a number nobody can read is how
+  // this guard went red with nothing to say: the wide card and the episode
+  // still are the only additions, and the twelve that predate the
+  // direction are the ones this test was written to protect.
+  for (const sel of [".mc.wide .poster.wide-p{", ".epc-th{"])
+    assert.ok(css.split("\n").some((l) => l.includes(sel) && l.includes("aspect-ratio:16/9")), sel);
+  assert.equal((css.match(/aspect-ratio:16\/9/g) || []).length, 14,
+    "a third 16:9 surface arrived without being named here");
   // v1.8.60: the trailer no longer sits in a 16:9 band across the
   // poster - it is cover-cropped into the card's own media box, so no
   // rule may keep that 37.5% strip.

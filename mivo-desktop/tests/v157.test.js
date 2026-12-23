@@ -8,13 +8,18 @@ const path = require("node:path");
 const main = fs.readFileSync(path.join(__dirname, "..", "src", "main.js"), "utf8");
 const css = fs.readFileSync(path.join(__dirname, "..", "src", "styles.css"), "utf8");
 const html = fs.readFileSync(path.join(__dirname, "..", "src", "index.html"), "utf8");
+const { withoutGlass } = require("./glass-exception");
 
 test("nav pill carries browsing sections, nothing dropped", () => {
   const side = main.slice(main.indexOf("function renderSide()"),
     main.indexOf("function renderTop()"));
   // v1.6.9: History/Taste/Downloads/Extensions/Settings moved to
   // the profile menu; the pill itself is browsing-only.
-  assert.ok(side.includes("NAV.map(item)"));
+  // F direction: the sections are words in the top bar, so the item
+  // template moved out of renderSide and renderSide now only refreshes
+  // the items inside the nav that renderTop builds.
+  assert.ok(side.includes("NAV.map(navItem)"));
+  assert.ok(main.includes("const navItem = ([k]) =>"));
   assert.ok(!side.includes("prof-side"), "profile left the sidebar");
   assert.ok(!side.includes("brand"), "brand left the sidebar");
   for (const k of ["home","discover","movies","tv","anime","animation",
@@ -33,7 +38,7 @@ test("top bar: brand + back start, search + profile end", () => {
 });
 
 test("neon shell CSS: centred pill, expanded active, full-bleed hero", () => {
-  const block = css.slice(css.indexOf("v1.5.7 — neon mockup"));
+  const block = withoutGlass(css).slice(withoutGlass(css).indexOf("v1.5.7 — neon mockup"));
   assert.ok(block.includes("#side{position:absolute;top:13px;left:50%"));
   assert.ok(block.includes("#side .ni.on .lbl{display:inline}"));
   assert.ok(block.includes(".collapsed #side .ni.on .lbl{display:none}"));

@@ -44,8 +44,14 @@ test("runtime and genres speak the UI language", () => {
   assert.strictEqual(ORCH.runtimeLabelFor(null, "en"), null);
   assert.ok(main.includes("i.genres.slice(0,3).map(genreLabel)"));
   assert.ok(main.includes('[t("runtime"), runtimeLabel(item)]'));
-  assert.ok(main.includes('<p dir="auto">${esc(i.overview)}</p>'));
-  assert.ok(main.includes('class="d-overview" dir="auto"'));
+  // F direction: the hero's synopsis paragraph is gone - the plate's hero
+  // is the mark, the facts and two actions. The overview still renders,
+  // on the details page, which is what the next line asserts.
+  assert.ok(!main.includes('<p dir="auto">${esc(i.overview)}</p>'));
+  // The paragraph may carry a layout class (two columns only when both
+  // carry real text), so the assertion is on the paragraph and its
+  // direction, not on an exact attribute string.
+  assert.match(main, /<p class="d-overview\$\{twoCol\}" dir="auto"/);
 });
 
 test("rail failure is visible and retryable; skeleton has rails", () => {
@@ -97,7 +103,10 @@ test("downloads: open folder is internal-only, queue + disk shown", () => {
 
 test("landmarks, skip link, announcements, offline banner", () => {
   assert.ok(html.includes('class="skip-link" href="#view"'));
-  assert.ok(html.includes('<aside id="side" aria-label="Sections">'));
+  // F direction: the sections are a nav landmark in the top bar rather
+  // than a floating aside. The landmark itself is what matters.
+  assert.ok(main.includes('nav id="side" class="nav" aria-label="Mivo"'));
+  assert.ok(!html.includes('<aside id="side"'));
   assert.ok(html.includes('<main id="view" tabindex="-1"'));
   assert.ok(html.includes('id="sr-live"'));
   assert.ok(html.includes('id="offline-bar"'));
