@@ -10041,8 +10041,7 @@ async function openSources(item, episode = null) {
   modal(`<h3>${t("chooseSource")}</h3><p>${titleLine}</p>
     <p class="src-note src-overview" id="src-overview" role="status"></p>
     <div id="src-body">
-    ${settings.streamUrl ? `<div class="src-group"><h4>${t("customStreamRow")}</h4>
-      <button class="stream" data-a="stream-custom">${ic("play")}<span class="stx"><b dir="ltr">${esc(settings.streamUrl)}</b></span></button></div>` : ""}
+    ${customStreamGroupHtml(settings.streamUrl, t("customStreamRow"))}
     ${providers.map((x) => `<div class="src-group" id="prov-${esc(x.internalName)}"><h4>${esc(x.name)}</h4>
       <p class="src-note">${t("loadingStreams")}</p></div>`).join("")}
     ${enabled.length ? enabled.map((x) => `<div class="src-group" id="src-${esc(x.id)}"><h4>${esc(x.name)}</h4>
@@ -15742,6 +15741,18 @@ function failNext(opts, reason = "unknown") {
   }
   return false;
 }
+// The configured stream is the one source he set up himself, so the
+// candidate sheet offers it in every state - including all-servers-failed,
+// where that sheet is the only thing on screen and nothing else is left to
+// play. It used to live only in the Sources modal, so the sheet he actually
+// lands on when everything fails was the one place it was missing.
+// Pure on purpose: a test (and the no-Arabic probe) renders the row without
+// running a hunt.
+function customStreamGroupHtml(streamUrl, label) {
+  if (!streamUrl) return "";
+  return `<div class="src-group" id="src-custom"><h4>${esc(label)}</h4>
+      <button class="stream" data-a="stream-custom">${ic("play")}<span class="stx"><b dir="ltr">${esc(streamUrl)}</b></span></button></div>`;
+}
 function openCandidateSheet() {
   if (!playCtx || !allowedContent(playCtx.item)) return;
   modalItem = playCtx.item;
@@ -15783,7 +15794,7 @@ function openCandidateSheet() {
   modal(`<h3>${t("sources")}</h3><p>${esc(playCtx.item.title)}${playCtx.episode ? ` · S${playCtx.episode.season} E${playCtx.episode.episode}` : ""}</p>
     ${entries.length ? `<p class="src-note" style="margin:-12px 0 12px">${esc(t("srcSummary")(tried, entries.length, foundSrc, noDom))}${searching ? `<br>${esc(t("srcStillSearching"))}` : ""}</p>` : ""}
     ${playCtx.session ? `<p class="src-note" style="margin:-6px 0 12px">${esc(playCtx.session.mediaId)} · ${t("diagAttempts")(playCtx.session.attempts, playCtx.session.policy.maxAttempts)}${playCtx.candidates[playCtx.idx] ? ` · ${esc(playCtx.candidates[playCtx.idx].container || playCtx.candidates[playCtx.idx].kind)}${qNum(playCtx.candidates[playCtx.idx]) ? ` · ${qNum(playCtx.candidates[playCtx.idx])}p` : ""} · ${esc(audioKind(playCtx.candidates[playCtx.idx]))}` : ""}</p>` : ""}
-    <div id="src-body">${playCtx.candidates
+    <div id="src-body">${customStreamGroupHtml(settings.streamUrl, t("customStreamRow"))}${playCtx.candidates
       .map((c, i) => [c, i])
       .filter(([c]) => visibleCandidates([c]).length)
       .map(([c, i]) => `
@@ -15792,7 +15803,7 @@ function openCandidateSheet() {
       ${qNum(c) ? `<span class="qbadge">${qNum(c)}p</span>` : ""}</button>`).join("")}
     ${entries.length ? `<details ${wasOpen ? "open" : ""} style="margin-top:14px"><summary class="src-note" style="cursor:pointer">${esc(t("srcSummary")(tried, entries.length, foundSrc, noDom))}</summary>
       <div style="margin-top:10px">${statusRows}</div></details>` : ""}</div>
-    ${!playCtx.candidates.length && !entries.length
+    ${!playCtx.candidates.length && !entries.length && !settings.streamUrl
       ? `<p class="src-note">${esc(t("noSourcesBody"))}</p>` : ""}
     <div class="src-actions"><button class="btn p" data-a="pretry">${ic("refresh")}${esc(t("retry"))}</button><button class="btn g" data-a="close">${t("cancel")}</button></div>`, true);
   const m = $(".modal"); if (m && scroll) m.scrollTop = scroll;
@@ -19446,8 +19457,17 @@ document.addEventListener("click", async (e) => {
         await prepareAddonCandidate(st, st.source || st.name));
     },
     "stream-custom": () => {
-      if (!sourcesCtx) return;
-      const { item, episode } = sourcesCtx;
+      // Two sheets offer this row: the Sources modal, which sets
+      // sourcesCtx, and the candidate sheet, which has no hunt context of
+      // its own (openCandidateSheet never sets one). Reading only
+      // sourcesCtx left the row dead in the second sheet. Read whichever
+      // context drew the row, and let the candidate sheet win when both
+      // name the same item (it is the sheet on screen).
+      const ctx = sourcesCtx && sourcesCtx.item === playCtx?.item ? sourcesCtx
+        : playCtx?.item ? { item: playCtx.item, episode: playCtx.episode || null }
+        : sourcesCtx;
+      if (!ctx || !settings.streamUrl) return;
+      const { item, episode } = ctx;
       closeModal();
       playManualCandidate(item, episode,
         { url: settings.streamUrl, kind: "direct",
