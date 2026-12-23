@@ -5577,7 +5577,9 @@ async function loadEpisodeArt(item = currentItem) {
   if (!ORCH.episodeArtNeeds(item.episodes, item).needed) return;
   // v3 (v1.8.38): v2 rows can carry Part 1 titles/stills on
   // Part 2 episodes; never replay them.
-  const key = "v3|" + normHistId(item.id) + "|" + item.episodes.length + "|"
+  // v4: v3 rows were written before the season-inference fix and can
+  // carry another work's titles (the mini's on the Yani Neko series).
+  const key = "v4|" + normHistId(item.id) + "|" + item.episodes.length + "|"
     + [...new Set(item.episodes.map((e) => e.season))].join(",");
   if (episodeArtTried.has(key)) return;
   episodeArtTried.add(key);
@@ -5592,8 +5594,15 @@ async function loadEpisodeArt(item = currentItem) {
     // Merge priority: Cinemeta < TVMaze < Jikan < AniList, so an
     // AniList streaming thumbnail/title wins while the others
     // fill aired/score/summary/still gaps it does not carry.
-    rows = [settled[3], settled[2], settled[1], settled[0]]
-      .flatMap((r) => r.status === "fulfilled" ? r.value : []);
+    // Each source is filtered on its own: a list describing more
+    // episodes than this work has is not this work's list, and it must
+    // not reach the merge or the cache.
+    rows = [["cinemeta", settled[3]], ["tvmaze", settled[2]],
+      ["jikan", settled[1]], ["anilist", settled[0]]]
+      .flatMap(([src, r]) => r.status === "fulfilled"
+        ? (ORCH?.rowsForWork ? ORCH.rowsForWork(r.value, item) : r.value)
+          .map((row) => ({ ...row, _src: src }))
+        : []);
     if (rows.length) {
       const next = { ...cache, [key]: { at: Date.now(), rows } };
       const keys = Object.keys(next);

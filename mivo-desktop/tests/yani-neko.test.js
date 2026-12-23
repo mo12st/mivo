@@ -111,3 +111,50 @@ test("a deep link with no card keeps the provider's name", () => {
   assert.equal(same.title, "Chainsmoker Cat Mini Anime", "same name, no rewrite");
   assert.equal(same.alt_titles, undefined);
 });
+
+// The AniList page for anilist:207141 showed the mini's titles on all
+// twelve rows while the catalogue page showed the right ones. Every
+// live source carried the series' own names, so the wrong ones came
+// from rows already stored: the 7-day episode-art cache written before
+// the season fix, and the merge rule that never replaced a name.
+const anilistItem = () => ({ id: "anilist:207141", media_type: "series",
+  episodesTotal: 12, episodes: Array.from({ length: 12 }, (_, i) => ({
+    season: 1, episode: i + 1, name: "Episode " + (i + 1),
+    overview: null, thumbnail_url: null, released: null, rating: null })) });
+const miniRows = (n = 24) => Array.from({ length: n }, (_, i) => ({
+  season: 1, episode: i + 1, name: `"Yani Neko" Mini Anime #${i + 1}`, _src: "cinemeta" }));
+
+test("a list longer than the work is not this work's list", () => {
+  const item = anilistItem();
+  assert.equal(O.rowsForWork(miniRows(24), item).length, 0,
+    "24 mini rows for a 12-episode work are rejected whole");
+  const own = Array.from({ length: 12 }, (_, i) => ({ season: 1, episode: i + 1, name: `t${i + 1}` }));
+  assert.equal(O.rowsForWork(own, item).length, 12, "the work's own 12 rows pass");
+  assert.equal(O.rowsForWork(miniRows(24), { episodes: [] }).length, 24,
+    "with no count to compare against, nothing is dropped");
+});
+
+test("a stored name two sources contradict is corrected, one source is not", () => {
+  const stale = anilistItem();
+  for (const e of stale.episodes) e.name = `"Yani Neko" Mini Anime #${e.episode}`;
+  const one = Array.from({ length: 12 }, (_, i) => ({ season: 1, episode: i + 1,
+    name: `Real ${i + 1}`, _src: "cinemeta" }));
+  const two = [...one, ...Array.from({ length: 12 }, (_, i) => ({ season: 1,
+    episode: i + 1, name: `Wording ${i + 1}`, _src: "tvmaze" }))];
+  const a = O.mergeEpisodeMetadata(stale.episodes, one, stale);
+  assert.equal(a.episodes[0].name, '"Yani Neko" Mini Anime #1',
+    "one source alone never rewrites a stored name");
+  const b = O.mergeEpisodeMetadata(stale.episodes, two, stale);
+  assert.equal(b.episodes[0].name, "Wording 1", "two sources that disagree correct it");
+  assert.ok(!b.episodes.some((e) => /Mini Anime/.test(e.name || "")));
+});
+
+test("the AniList page ends with the series' own twelve names", () => {
+  const item = anilistItem();
+  const rows = [...O.rowsForWork(miniRows(24), item),
+    ...Array.from({ length: 12 }, (_, i) => ({ season: 1, episode: i + 1,
+      name: realNames[i], _src: "tvmaze" }))];
+  const merged = O.mergeEpisodeMetadata(item.episodes, rows, item);
+  assert.equal(merged.episodes.length, 12);
+  assert.deepEqual(merged.episodes.map((e) => e.name), realNames);
+});

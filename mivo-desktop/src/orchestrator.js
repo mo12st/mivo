@@ -5628,6 +5628,22 @@
     return { total: eps.length, missingArt, genericNames, missingOverview,
       needed: eps.length > 0 && (missingArt > 0 || genericNames > 0) };
   }
+  // A source that describes more episodes than the work has is not
+  // describing this work. Cinemeta's entry for the Yani Neko series
+  // keeps the mini's 24 specials beside the series' own 12 episodes,
+  // and those specials carry the mini's titles; merged onto the series
+  // they named every episode after the mini. A list that runs past the
+  // work's own count is rejected whole rather than trimmed, because the
+  // rows that would survive are exactly the ones that collide.
+  function rowsForWork(rows, item = {}) {
+    const list = Array.isArray(rows) ? rows : [];
+    const total = +(item?.episodesTotal || 0)
+      || (Array.isArray(item?.episodes) ? item.episodes.length : 0);
+    if (!(total > 0) || !list.length) return list;
+    let max = 0;
+    for (const r of list) max = Math.max(max, +r?.episode || 0);
+    return max > total ? [] : list;
+  }
   function mergeEpisodeMetadata(episodes, rows, item = {}) {
     const eps = (Array.isArray(episodes) ? episodes : []).map((e) => ({ ...e }));
     const byKey = new Map();
@@ -5642,12 +5658,44 @@
     const counts = new Map();
     for (const e of eps)
       if (e.thumbnail_url) counts.set(e.thumbnail_url, (counts.get(e.thumbnail_url) || 0) + 1);
+    // Names the sources actually carry, per episode, so a stored name
+    // that every source contradicts can be corrected: a work stored
+    // while its titles were wrong kept them forever, because a name
+    // that is not generic was never replaced.
+    const normName = (n) => String(n || "").trim().toLowerCase().replace(/\s+/g, " ");
+    // Which sources offered a different name for this episode. Counted
+    // by source, not by wording: two sources agreeing with each other
+    // and disagreeing with what we hold is the evidence a stored name
+    // is stale; one source alone is not.
+    const offered = new Map();
+    for (const r of rows || []) {
+      const episode = +r?.episode || 0;
+      if (episode < 1 || !r?.name || genericEpisodeName(r.name, episode)) continue;
+      const key = (+r.season || 0) + ":" + episode;
+      const byName = offered.get(key) || new Map();
+      const name = normName(r.name);
+      const srcs = byName.get(name) || new Set();
+      srcs.add(r._src || "unknown");
+      byName.set(name, srcs);
+      offered.set(key, byName);
+    }
     let changed = 0;
     for (const e of eps) {
       const r = byKey.get((+e.season || 0) + ":" + (+e.episode || 0));
       if (!r) continue;
       const before = JSON.stringify(e);
       if (r.name && genericEpisodeName(e.name, e.episode)) e.name = r.name;
+      else if (r.name) {
+        // Two or more sources disagree with the name we hold: it is
+        // stale, and the row's own name replaces it. One source alone
+        // never rewrites a name, so a single odd list cannot do this.
+        const byName = offered.get((+e.season || 0) + ":" + (+e.episode || 0));
+        if (byName && !byName.has(normName(e.name))) {
+          const srcs = new Set();
+          for (const set of byName.values()) for (const src of set) srcs.add(src);
+          if (srcs.size >= 2) e.name = r.name;
+        }
+      }
       const ownThumb = e.thumbnail_url && e.thumbnail_url !== item.poster_url
         && e.thumbnail_url !== item.backdrop_url
         && (counts.get(e.thumbnail_url) || 0) < 3;
@@ -7782,6 +7830,7 @@
     heroScore, selectHeroes, mergePagedItems, filterSeasonCatalog, overviewPlan, qualityOptions,
     artUpgradeUrl, isStripBanner,
     genericEpisodeName, streamingEpisodeRow, episodeArtNeeds, mergeEpisodeMetadata,
+    rowsForWork,
     normalizeTrackLanguages, formatErrorDiagnostic, formatLogLine, safeLogUrl,
     classifyExtractFailure,
     createDedupedTaskPool, PLAYBACK_METRICS_VERSION,
