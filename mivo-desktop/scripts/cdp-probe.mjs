@@ -281,13 +281,14 @@ async function huntTiming(send, outDir) {
   let lines = [], frame = null, lastBeat = 0;
   while (Date.now() < until) {
     lines = await evalJs(`(window.__mivoPhaseRing || [])
-      .filter((l) => /hunt-timeline|hunt-family|hunt-wait|ttff total/.test(l))`);
-    if (lines && lines.some((l) => l.includes("hunt-timeline"))) break;
+      .filter((l) => /hunt-timeline|hunt-giveup|hunt-family|hunt-wait|ttff total/.test(l))`);
+    if (lines && lines.some((l) => l.includes("hunt-timeline")
+      || l.includes("hunt-giveup"))) break;
     frame = await videoState();
     if (frame && frame.ready >= 2 && frame.t > 0.2) {
       await sleep(2000);
       lines = await evalJs(`(window.__mivoPhaseRing || [])
-        .filter((l) => /hunt-timeline|hunt-family|hunt-wait/.test(l))`);
+        .filter((l) => /hunt-timeline|hunt-giveup|hunt-family|hunt-wait/.test(l))`);
       if (lines && lines.some((l) => l.includes("hunt-timeline"))) break;
     }
     if (Date.now() - lastBeat > 15000) {
@@ -297,7 +298,9 @@ async function huntTiming(send, outDir) {
     await sleep(2000);
   }
   for (const l of lines || []) label(l.replace(/^\S+\s+/, ""));
-  if (!lines || !lines.some((l) => l.includes("hunt-timeline"))) {
+  const measured = (lines || []).some((l) =>
+    l.includes("hunt-timeline") || l.includes("hunt-giveup"));
+  if (!measured) {
     const sheet = await evalJs(`(() => {
       const b = document.querySelector('[data-a="psources"]');
       if (!b) return "no sources control on screen";
