@@ -452,7 +452,7 @@ test("the Arabic face follows the string, not the bar's language", () => {
   assert.match(bar, /font = font_for\(text, font\)/);
   assert.match(bar, /local header_font = font_for\(P\.header, F_TEXT_BLACK\)/);
   // Bidi controls are not letters: an isolated Latin run stays Latin.
-  assert.match(bar, /local control = \(cp == 0x200E or cp == 0x200F/);
+  assert.match(bar, /cp == 0x200E or cp == 0x200F or \(cp >= 0x202A and cp <= 0x202E\)/);
 });
 
 test("Arabic widths come from the Arabic font, not a guess", () => {
@@ -460,7 +460,7 @@ test("Arabic widths come from the Arabic font, not a guess", () => {
   // it out of its own pill.
   assert.match(bar, /local ARABIC_PACKED = "/);
   assert.match(bar, /local function arabic_adv\(cp\)/);
-  assert.match(bar, /adv = TXT\.extra\[cp\] or arabic_adv\(cp\) or 560/);
+  assert.match(bar, /adv = ADV\[ch\] or TXT\.extra\[cp\] or arabic_adv\(cp\) or 560/);
   assert.match(bar, /local function utf8_cp\(ch\)/);
 });
 
@@ -562,4 +562,39 @@ test("every Arabic string in the bar says what it is meant to say", () => {
   // The two facts the error card has to carry, in both languages.
   assert.match(bar, /Nothing was lost\. The stream stopped/);
   assert.ok(decoded.includes("\u0639\u0646\u062f"), "the Arabic body has no timestamp word");
+});
+
+test("Arabic is the Arabic blocks, not every codepoint above U+0600", () => {
+  // An en dash sits above 0x600 and is not Arabic: treating it as Arabic sent
+  // "S\u2013XL" to the Arabic face and dropped the tracking it needs.
+  const fn = bar.slice(bar.indexOf("local function has_arabic"), bar.indexOf("local function font_for"));
+  assert.doesNotMatch(fn, /cp >= 0x600\b(?!\s*and)/);
+  assert.match(fn, /cp >= 0x0600 and cp <= 0x06FF/);
+  assert.match(fn, /cp >= 0xFB50 and cp <= 0xFDFF/);
+});
+
+test("a Latin value in an Arabic panel is isolated, and a bidi control has no width", () => {
+  // Without an isolate a resolution comes back reversed; with a guessed width
+  // the isolate would also widen the cell it sits in.
+  assert.match(bar, /local function value_text\(text\)/);
+  assert.match(bar, /return isolate\(text\)/);
+  assert.match(bar, /value_text\(it\.meta\)/);
+  assert.match(bar, /value_text\(it\.value\)/);
+  assert.match(bar, /value_text\(ltr\(r\[2\]\)\)/);
+  assert.match(bar, /cp == 0x200E or cp == 0x200F or \(cp >= 0x202A and cp <= 0x202E\)/);
+  assert.match(bar, /adv = 0/);
+});
+
+test("Arabic mirrors the panel: chips from the right, label right and value left", () => {
+  // The chip order and its line breaks stay logical; only the row mirrors.
+  assert.match(bar, /local function chip_x\(logical_x, w\)/);
+  assert.match(bar, /return x0 \+ PANEL\.chip_w_total \* s - \(logical_x - x0\) - w/);
+  assert.match(bar, /PANEL\.draw_chip\(out, hits, p\.c, chip_x\(p\.x, p\.w\)/);
+  assert.match(bar, /mx = chip_x\(mx, more_w\)/);
+  // The slider group's label sits at the right in Arabic and its value at the
+  // left, the mirror of the English pair.
+  const group = bar.slice(bar.indexOf('elseif it.kind == "slidergroup"'), bar.indexOf('elseif it.kind == "chipgroup"'));
+  assert.match(group, /if state.rtl then/);
+  assert.match(group, /label_right\(P\.body_x \+ P\.body_w - 10 \* s/);
+  assert.match(group, /value_text\(it\.value\)/);
 });

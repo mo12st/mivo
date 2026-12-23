@@ -733,9 +733,12 @@ local function text_width(text, size)
     local total = 0
     for _, ch in ipairs(utf8_chars(text)) do
         local cp = utf8_cp(ch)
-        local adv = ADV[ch]
-        if not adv then
-            adv = TXT.extra[cp] or arabic_adv(cp) or 560
+        local adv
+        if cp == 0x200E or cp == 0x200F or (cp >= 0x202A and cp <= 0x202E)
+            or (cp >= 0x2066 and cp <= 0x2069) then
+            adv = 0
+        else
+            adv = ADV[ch] or TXT.extra[cp] or arabic_adv(cp) or 560
         end
         total = total + adv
     end
@@ -773,9 +776,12 @@ local function has_arabic(text)
         local cp = utf8_cp(ch)
         -- Bidi controls are not letters: an isolated Latin run carries LRI and
         -- PDI and is still Latin.
-        local control = (cp == 0x200E or cp == 0x200F or (cp >= 0x202A and cp <= 0x202E)
-            or (cp >= 0x2066 and cp <= 0x2069))
-        if not control and cp >= 0x600 then
+        -- The Arabic blocks only. A bare "above U+0600" test also catches every
+        -- typographic punctuation mark, and an en dash in "S\226\128\147XL" then
+        -- sent a Latin range to the Arabic face and dropped its tracking.
+        if (cp >= 0x0600 and cp <= 0x06FF) or (cp >= 0x0750 and cp <= 0x077F)
+            or (cp >= 0x08A0 and cp <= 0x08FF) or (cp >= 0xFB50 and cp <= 0xFDFF)
+            or (cp >= 0xFE70 and cp <= 0xFEFF) then
             return true
         end
     end
@@ -784,6 +790,16 @@ end
 
 local function font_for(text, latin)
     return has_arabic(text) and F_ARABIC or latin
+end
+
+-- 9.2 A value inside an Arabic panel is a Latin run (a resolution, a size,
+-- a speed) and every mixed run scrambles without an isolate: 3840 x 2160 came
+-- back as 2160 x 3840. Arabic values are left alone.
+local function value_text(text)
+    if not state.rtl or type(text) ~= "string" or text == "" or has_arabic(text) then
+        return text
+    end
+    return isolate(text)
 end
 
 -- The four things the sheet keeps as images, because they sit above all
@@ -1560,8 +1576,8 @@ PANEL.draw_chip = function(out, hits, c, x, y, chip_h, s, key)
     if state.hover_panel == key then
         out[#out + 1] = fill(PANEL_HOVER, OPAQUE, rr_path(x, y, w, chip_h, 9 * s))
     end
-    out[#out + 1] = label_mid(x + w / 2, y + chip_h / 2, 12 * s, F_TEXT_BOLD, 700,
-        IVORY, OPAQUE, "0", c.label)
+    out[#out + 1] = label_mid(x + w / 2, y + chip_h / 2, 12 * s,
+        font_for(c.label, F_TEXT_BOLD), 700, IVORY, OPAQUE, "0", c.label)
     hits[#hits + 1] = { x = x, y = y, w = w, h = chip_h, key = key, act = c.act }
 end
 
@@ -1748,7 +1764,8 @@ local function draw_panel(M)
                 if state.rtl then
                     -- Mirrored: the value takes the cell the label left free.
                     out[#out + 1] = label(P.body_x + PANEL.row_pad * s + check_w,
-                        text_y + 1.5 * s, 11 * s, mface, 700, mcolour, OPAQUE, mtrack, it.meta)
+                        text_y + 1.5 * s, 11 * s, mface, 700, mcolour, OPAQUE, mtrack,
+                        value_text(it.meta))
                 else
                     out[#out + 1] = label_right(P.body_x + P.body_w - PANEL.row_pad * s - check_w,
                         text_y + 1.5 * s, 11 * s, mface, 700, mcolour, OPAQUE, mtrack, it.meta)
@@ -1771,10 +1788,23 @@ local function draw_panel(M)
                 rect_path(P.body_x + 8 * s, y + 7 * s, P.body_w - 16 * s, math.max(1, s)))
         elseif it.kind == "slidergroup" then
             local gy = y + PANEL.group_top * s + PANEL.label_top * s
-            out[#out + 1] = label(P.body_x + 10 * s, gy + (PANEL.label_line * s - 11 * s * 1.3) / 2,
-                11 * s, F_TEXT_BLACK, 800, PANEL_LABEL, OPAQUE, string.format("%.2f", 1.54 * s), it.label)
-            out[#out + 1] = label_right(P.body_x + P.body_w - 10 * s, gy + (PANEL.label_line * s - 11.5 * s * 1.3) / 2,
-                11.5 * s, F_TEXT_BLACK, 800, PANEL_VALUE, OPAQUE, "0", it.value)
+            local gface = font_for(it.label, F_TEXT_BLACK)
+            local gtrack = has_arabic(it.label) and "0" or string.format("%.2f", 1.54 * s)
+            if state.rtl then
+                out[#out + 1] = label_right(P.body_x + P.body_w - 10 * s,
+                    gy + (PANEL.label_line * s - 11 * s * 1.3) / 2,
+                    11 * s, gface, 800, PANEL_LABEL, OPAQUE, gtrack, it.label)
+                out[#out + 1] = label(P.body_x + 10 * s,
+                    gy + (PANEL.label_line * s - 11.5 * s * 1.3) / 2,
+                    11.5 * s, font_for(it.value, F_TEXT_BLACK), 800, PANEL_VALUE, OPAQUE, "0",
+                    value_text(it.value))
+            else
+                out[#out + 1] = label(P.body_x + 10 * s, gy + (PANEL.label_line * s - 11 * s * 1.3) / 2,
+                    11 * s, gface, 800, PANEL_LABEL, OPAQUE, gtrack, it.label)
+                out[#out + 1] = label_right(P.body_x + P.body_w - 10 * s,
+                    gy + (PANEL.label_line * s - 11.5 * s * 1.3) / 2,
+                    11.5 * s, font_for(it.value, F_TEXT_BLACK), 800, PANEL_VALUE, OPAQUE, "0", it.value)
+            end
             local ty = gy + PANEL.label_line * s + PANEL.label_top * s + (PANEL.slider * s - 3 * s) / 2
             local track_x = P.body_x + 10 * s
             local track_w = P.body_w - 20 * s
@@ -1843,31 +1873,42 @@ local function draw_panel(M)
             local placed, overflow = PANEL.chip_place(it.chips, s, P.body_x + 10 * s,
                 PANEL.chip_w_total * s, reserve, expanded and math.huge or 2)
             local step = (PANEL.chips + PANEL.chip_gap) * s
+            local x0 = P.body_x + 10 * s
+            -- Arabic reads from the right: the chips keep their order and
+            -- their line breaks, and the row is mirrored inside the group.
+            local function chip_x(logical_x, w)
+                if state.rtl then
+                    return x0 + PANEL.chip_w_total * s - (logical_x - x0) - w
+                end
+                return logical_x
+            end
             for i, p in ipairs(placed) do
-                PANEL.draw_chip(out, hits, p.c, p.x, cy + (p.line - 1) * step, PANEL.chips * s, s,
-                    ckey .. "_" .. i)
+                PANEL.draw_chip(out, hits, p.c, chip_x(p.x, p.w),
+                    cy + (p.line - 1) * step, PANEL.chips * s, s, ckey .. "_" .. i)
             end
             if overflow and not expanded then
                 local last = placed[#placed]
-                local mx, my = P.body_x + 10 * s, cy + step
+                local mx, my = x0, cy + step
                 if last and last.line == 2 then
                     mx = last.x + last.w + PANEL.chip_gap * s
                 end
+                mx = chip_x(mx, more_w)
                 PANEL.draw_chip(out, hits, { label = PANEL.more_label, act = function()
                     state.more_chips = state.more_chips or {}
                     state.more_chips[ckey] = true
                 end }, mx, my, PANEL.chips * s, s, ckey .. "_more")
             end
         elseif it.kind == "section" then
-            out[#out + 1] = label(P.body_x + 10 * s, y + 9 * s, 9 * s, F_TEXT_BLACK, 800,
-                PANEL_LABEL, OPAQUE, string.format("%.2f", 1.62 * s), it.label)
+            out[#out + 1] = label(P.body_x + 10 * s, y + 9 * s, 9 * s,
+                font_for(it.label, F_TEXT_BLACK), 800, PANEL_LABEL, OPAQUE,
+                has_arabic(it.label) and "0" or string.format("%.2f", 1.62 * s), it.label)
             local ry = y + 24 * s
             for _, r in ipairs(it.rows) do
                 out[#out + 1] = label(P.body_x + 10 * s, ry + (24 * s - 11 * s * 1.3) / 2,
                     11 * s, F_TEXT, 600, PANEL_DIM, OPAQUE, "0", r[1])
                 out[#out + 1] = label_right(P.body_x + P.body_w - 10 * s, ry + (24 * s - 11.5 * s * 1.3) / 2,
-                    11.5 * s, F_TEXT_BOLD, 700, r.warn and RED or PANEL_VALUE, OPAQUE,
-                    string.format("%.2f", 0.02 * 11.5 * s), ltr(r[2]))
+                    11.5 * s, font_for(r[2], F_TEXT_BOLD), 700, r.warn and RED or PANEL_VALUE, OPAQUE,
+                    string.format("%.2f", 0.02 * 11.5 * s), value_text(ltr(r[2])))
                 ry = ry + 24 * s
             end
         elseif it.kind == "footer" then
@@ -1911,7 +1952,7 @@ local function draw_panel(M)
             end
             if it.eyebrow and #it.eyebrow > 0 then
                 out[#out + 1] = line_left(bx, cy, 9 * s, F_TEXT_BLACK, 800, RED,
-                    string.format("%.2f", 1.62 * s), it.eyebrow)
+                    has_arabic(it.eyebrow) and "0" or string.format("%.2f", 1.62 * s), it.eyebrow)
                 cy = cy + 9 * s + 7 * s
             end
             if it.title and #it.title > 0 then
