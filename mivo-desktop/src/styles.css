@@ -1299,7 +1299,7 @@ img.deferred-art{background:transparent}
 [dir=rtl] .dback::after{background:linear-gradient(0deg,var(--bg) 0%,color-mix(in srgb,var(--bg) 55%,transparent) 34%,color-mix(in srgb,var(--bg) 8%,transparent) 68%,color-mix(in srgb,var(--bg) 35%,transparent) 100%),linear-gradient(270deg,color-mix(in srgb,var(--bg) 55%,transparent),transparent 55%)}
 .dbanner-trailer{top:34%;inset-inline-end:48px}
 .dmain{width:min(1380px,calc(100% - 64px));margin:-208px auto 0;padding:30px;grid-template-columns:210px minmax(0,1fr);gap:34px;background:linear-gradient(180deg,#19191d,var(--bg2) 46%);border:1px solid rgba(255,255,255,.09);border-radius:24px;box-shadow:0 34px 80px rgba(0,0,0,.55);align-items:start}
-.dposter{max-width:210px;margin-top:0;border-radius:16px;border-color:rgba(255,255,255,.14);box-shadow:0 22px 48px rgba(0,0,0,.55)}
+.dposter{max-width:210px;margin-top:0;border-radius:16px;border:0;box-shadow:0 22px 48px rgba(0,0,0,.55)}
 .dinfo{gap:13px;padding-top:2px;max-width:none}
 .dinfo .tagrow{gap:8px;letter-spacing:.1em}
 .dinfo .tagrow>span{border:1px solid rgba(255,255,255,.14);border-radius:99px;padding:3px 11px;color:var(--text)}
@@ -3279,6 +3279,12 @@ body::after{
    second colour: the row has one filled control (Play) and everything else
    is outline, which is the rule the whole page follows. */
 .dinfo .acts .ext-card{background:none;border:1px solid var(--line);box-shadow:none}
+/* The source pill sizes to its content: a long score, or a long MAL value
+   beside it, is never clipped by a fixed min-width at some window width. */
+.dinfo .acts .ext-card{flex:0 0 auto;width:max-content;max-width:100%;white-space:nowrap}
+.dinfo .acts .ext-card .ext-top,.dinfo .acts .ext-card .ext-score,
+.dinfo .acts .ext-card .imdb-badge,.dinfo .acts .ext-card .mal-badge,
+.dinfo .acts .ext-card .ext-score small{flex:none;white-space:nowrap}
 .dinfo .acts .ext-card:hover{background:rgba(255,255,255,.05);border-color:rgba(255,255,255,.24)}
 .dinfo .acts .ext-card .ext-top .imdb-badge,
 .dinfo .acts .ext-card .ext-top .mal-badge{background:none;color:var(--muted);
@@ -3436,8 +3442,10 @@ body:has(.dwrap) #top .sbar{background:var(--card);border-color:var(--line)}
 /* The banner is the page: it runs past the first screen so the content
    block can sit inside it and the About panel can start at the fold with
    the picture still behind it. */
-.dwrap .dback{height:clamp(520px,110vh,940px)}
-.dwrap .dmain{margin-top:-680px}
+.dwrap{--banner-h:clamp(420px,62vw,940px)}
+.dwrap .dback{height:var(--banner-h)}
+.dwrap .dmain{margin-top:calc(119px - var(--banner-h))}
+@media(max-width:720px){.dwrap{--banner-h:clamp(300px,86vw,430px)}}
 .about-panel{position:relative;z-index:2;max-width:1480px;margin:290px auto 0;padding:22px 26px 18px;
   /* A surface, not a wash. At 90% the synopsis sat on the red artwork and
      the type went dim; the field at 96% is the surface the text is measured
@@ -3508,6 +3516,10 @@ body:has(.dwrap) #top .sbar{background:var(--card);border-color:var(--line)}
 /* The About panel overlaps the hero's foot, so the glass has the picture
    behind it and not the flat field. */
 .about-panel{margin-top:180px}
+/* The About panel is pinned to the hero's foot by pinAboutPanel(): the hero
+   is 62vw tall, so its bottom edge is the same at every window height and
+   the panel's top lands 121px above it - the plate's own overlap - whatever
+   the content block above it measures. */
 
 /* Related works is one rail: the cards are the row's own size, so it sits
    on the same baseline as More like this instead of stacking three narrow

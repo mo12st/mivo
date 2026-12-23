@@ -5564,10 +5564,17 @@ function episodesHtml(item, season, currentEp = null) {
         : ["#2B3138", "#171A1F"];
       return `<div class="art ep-ph" style="--ph1:${g1};--ph2:${g2}" aria-hidden="true"><span class="ep-ph-ic">${ic("film")}</span></div>`;
     }
-    return art({ id: "", title: e.name || item.title,
+    // The card's base layer is the designed empty state, not the poster
+    // placeholder: the still paints over it when it loads, and when the
+    // URL 404s (Cinemeta hands out episode stills that do not exist for
+    // some seasons) the card shows the neutral episode plate with the
+    // film glyph - never a coloured gradient that looks like a failure.
+    const html = art({ id: "", title: e.name || item.title,
       year: null, genres: [],
       backdrop_url: th, poster_url: null, logo_url: null },
-      true, false, false, idx < 8, thBig); };
+      true, false, false, idx < 8, thBig);
+    return html.replace(/<div class="art-ph"[^>]*>[\s\S]*?<\/div>/,
+      `<div class="art-ph ep-ph" aria-hidden="true"><span class="ep-ph-ic">${ic("film")}</span></div>`); };
   return `<div class="car ep-car">${eps.map((e, epIdx) => {
     const label = `S${e.season} E${e.episode}`;
     const isWatched = seen.has(label);
@@ -7828,6 +7835,25 @@ function fieldTone(r, gr, b) {
     .toString(16).padStart(2, "0")).join("");
 }
 
+// The About panel sits at the hero's foot by construction. The hero is
+// 62vw tall, so its bottom edge no longer moves with the window; this
+// measures the content block above the panel and puts the panel's top
+// 121px above that edge - the plate's overlap - instead of leaving a
+// fixed 180px margin that only landed on the foot at one window size.
+function pinAboutPanel() {
+  const wrap = document.querySelector(".dwrap");
+  const panel = wrap?.querySelector(".about-panel");
+  const hero = wrap?.querySelector(".dback");
+  if (!wrap || !panel || !hero) return;
+  if (window.innerWidth <= 900) { panel.style.marginTop = ""; return; }
+  const heroH = hero.getBoundingClientRect().height;
+  if (!heroH) return;
+  panel.style.marginTop = "0px";
+  const natural = panel.getBoundingClientRect().top - wrap.getBoundingClientRect().top;
+  // Never let the pin push the panel up over the title block: a long
+  // title can make the content block taller than the hero's foot.
+  panel.style.marginTop = `${Math.max(24, Math.round(heroH - 121 - natural))}px`;
+}
 async function vDetails(id, mediaType, gen = null) {
   const stale = () => gen != null && gen !== renderGen;
   if (selSeasonFor !== id) { selSeason = null; selSeasonFor = id; }
@@ -20209,7 +20235,7 @@ async function render() {
   v.scrollTop = targetScroll;
   if (targetScroll) requestAnimationFrame(() => { v.scrollTop = targetScroll; });
   v.onscroll = null;
-  if (view === "details") { setupSpy(); requestAnimationFrame(syncCastChrome); loadCastPhotos(); loadMalBox(); loadImdbRating(); loadCharacters(); loadRelated(); loadAnimeThemes(); loadEpisodeArt(currentItem); startReadiness(currentItem, detailsPlayTarget); }
+  if (view === "details") { setupSpy(); requestAnimationFrame(syncCastChrome); requestAnimationFrame(pinAboutPanel); loadCastPhotos(); loadMalBox(); loadImdbRating(); loadCharacters(); loadRelated(); loadAnimeThemes(); loadEpisodeArt(currentItem); startReadiness(currentItem, detailsPlayTarget); }
   if (view === "season") { loadRelated(); loadMalBox(); loadImdbRating(); loadSeasonExtras(); loadAnimeThemes(); loadEpisodeArt(currentItem); startReadiness(currentItem, seasonPlayTarget); }
   if (view === "works") loadWorks();
   if (view === "library" || view === "profile") loadCastPhotos();
