@@ -2908,6 +2908,18 @@ img.wordmark{width:96px;height:auto;display:block;object-fit:contain;
    "دوّر على فيلم أو مسلسل…"). Measured in the real top bar at 1600x900:
    field content 179px, placeholders 169/170/159px. */
 @media(min-width:1241px){#top .sbar{width:300px}}
+/* The search field and the centred nav pill collided. The pill is centred on the
+   viewport and the field is anchored right, so below about 1323px the field's
+   left edge ran under the pill: measured 43px of overlap at 1280 in English and
+   49px in Arabic, and the two only just touched at 1366. The field now takes a
+   ceiling it can never exceed, which is the room left between the pill's right
+   edge and the icon cluster, so the collision cannot happen at any width
+   instead of being pushed past a breakpoint. The Ctrl K hint is dropped while
+   the field is narrowed, which is what keeps the placeholder from clipping
+   again: 240px of field holds 184px of content, and the placeholders measure
+   169/170/159. */
+#top .sbar{max-width:calc(50vw - 400px)}
+@media(max-width:1379px){#top .sbar kbd{display:none}}
 
 /* engine/ui — the Arabic eyebrow in the player's next-up card.
    The Latin eyebrow is 11px uppercase with .08em tracking and 2px of flex
