@@ -244,7 +244,11 @@ test("the four above-text things are images, and every asset is whole", () => {
   assert.match(bar, /local function script_dir\(\)/);
   assert.match(bar, /mp\.get_property\("fonts-dir"\)/);
   assert.match(bar, /"overlay-add", tostring\(id\), tostring\(round\(x\)\), tostring\(round\(y\)\)/);
-  assert.match(bar, /"0", "rgba",/);
+  // mpv's overlay-add accepts exactly one format: premultiplied BGRA. "rgba"
+  // is rejected at runtime with "unsupported OSD format", which is how every
+  // icon blit had been failing silently while the ASS fallbacks covered it.
+  assert.match(bar, /"0", "bgra",/);
+  assert.doesNotMatch(bar, /"0", "rgba",/);
   assert.match(bar, /tostring\(size \* 4\),/);
   // A missing or unwritable directory falls back to the drawn glyphs rather
   // than painting nothing.
@@ -334,6 +338,13 @@ test("the countdown cannot move the Play next button", () => {
   // to overlap it.
   assert.match(bar, /local cd_w = text_width\(it\.countdown, 10 \* s\)/);
   assert.match(bar, /if btn_w \+ 8 \* s \+ cd_w <= bw then/);
+});
+
+test("the decoder sits above every use of it", () => {
+  // A Lua local is only visible after its own line. take_proof_shot's
+  // self-test called json_decode from above its definition and the proof died
+  // on "attempt to call global 'json_decode'".
+  assert.ok(bar.indexOf("local function json_decode") < bar.indexOf("local function take_proof_shot"));
 });
 
 test("the bar reads app messages with its own decoder, not mp.utils", () => {
@@ -456,7 +467,9 @@ test("Arabic widths come from the Arabic font, not a guess", () => {
 test("the card can carry a real still, in raw RGBA", () => {
   // overlay-add takes pixels, so the app hands over RGBA and its size.
   assert.match(bar, /local function blit_rgba\(key, path, sw, sh, x, y, w, h\)/);
-  assert.match(bar, /blit_rgba\("thumb", it\.path, it\.path_w, it\.path_h, P\.x, P\.y, P\.w, ih\)/);
+  // The plate's blit belongs at the item's own top, not the card's.
+  assert.match(bar, /blit_rgba\("thumb", it\.path, it\.path_w, it\.path_h, P\.x, y, P\.w, ih\)/);
+
   assert.match(bar, /path_w = u\.thumb_w, path_h = u\.thumb_h/);
   assert.match(bar, /path_w = e\.thumb_w, path_h = e\.thumb_h/);
   const mjs = fs.readFileSync(path.join(__dirname, "..", "scripts", "native-bar-proof.mjs"), "utf8");

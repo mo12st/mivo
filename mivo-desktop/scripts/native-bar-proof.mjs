@@ -27,9 +27,14 @@ if (process.env.MIVO_BAR_PROOF_STILL) {
     for (let x = 0; x < w; x++) {
       const i = (y * w + x) * 4;
       const band = y > 96 && y < 128;
-      buf[i] = band ? 250 : Math.round(20 + (x / w) * 90);
-      buf[i + 1] = band ? 210 : Math.round(40 + (y / h) * 70);
-      buf[i + 2] = band ? 90 : 120;
+      // mpv's overlay-add takes premultiplied BGRA and nothing else, so the
+      // proof writes the same order the app has to.
+      const r = band ? 250 : Math.round(20 + (x / w) * 90);
+      const g = band ? 210 : Math.round(40 + (y / h) * 70);
+      const b = band ? 90 : 120;
+      buf[i] = b;
+      buf[i + 1] = g;
+      buf[i + 2] = r;
       buf[i + 3] = 255;
     }
   }
