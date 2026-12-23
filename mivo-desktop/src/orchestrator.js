@@ -4961,6 +4961,25 @@
     deferred.push(...guessed.slice(guessedCap));
     return { run, resting, deferred };
   }
+  // v1.8.183 (sources engine): an empty first hunt is not the end of the
+  // sources. planExtensionHunt parks every domain that failed recently as
+  // resting, so the first hunt asks only the sources that are not resting:
+  // his Odyssey film run planned 3 providers and 6 extensions against 73
+  // resting, and the two sources that did carry the film (Pencurimovie,
+  // Filmo) were reached only by the deep pass, after he pressed Retry by
+  // hand. The deep pass releases resting and deferred sources, so this
+  // decides when a play that ended with nothing runs it once by itself.
+  // Never from inside the deep pass (that would loop), never for a
+  // background prefetch (browsing must not stack hunts), and never while
+  // this work's own hunt is still answering (its tail may still land).
+  function deepRescueNeeded(opts = {}) {
+    if (!opts.invoke) return false;
+    if (opts.deep) return false;
+    if (opts.background) return false;
+    if (Number(opts.candidates) > 0) return false;
+    if (opts.pending) return false;
+    return true;
+  }
 
   // ---------- unified repository manager (v1.8.20) ----------
   // One canonical registry model for every repository index:
@@ -7694,7 +7713,7 @@
     recordDirectMp4, directMp4Count,
     pluginHostCandidates, pickPluginDomain, zipDirectory, zipEntryBytes,
     pluginDomainFromArchive,
-    recordDomainHealth, domainResting, planExtensionHunt,
+    recordDomainHealth, domainResting, planExtensionHunt, deepRescueNeeded,
     normalizeRepoUrl, normalizeRepositoryIndex, mergeRepositoryRefresh,
     repositoryBackoffMs, repositoryHealth, aggregateExtensions,
     THEMES, THEME_FONTS, themeById, validateTheme,

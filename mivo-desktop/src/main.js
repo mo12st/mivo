@@ -14689,10 +14689,32 @@ async function autoPlayInner(item, episode = null, opts = {}) {
     // still running. The shell says it in one quiet line and the
     // Sources button is right there for when he wants to choose.
     const ended = quietHuntEnd(t("allSourcesFailed"));
+    // v1.8.183 (sources engine): the first hunt asks only the sources
+    // that are not resting (planExtensionHunt), and for a film the ones
+    // that carry it are often among the resting ones - his Odyssey run
+    // planned 3 providers and 6 extensions against 73 resting, and the
+    // deep pass found Pencurimovie and Filmo only after he pressed
+    // Retry by hand. One deep pass now runs here by itself; the fail
+    // shell below plays its first candidate if one lands while it is
+    // still on screen, so the wait costs nothing when the title really
+    // has no source.
+    const rescue = ORCH?.deepRescueNeeded
+      ? ORCH.deepRescueNeeded({ invoke: !!invoke, deep: !!opts.deep,
+          background: !!opts.background, candidates: candidates.length,
+          pending: huntPending() })
+      : false;
+    if (rescue) {
+      const line = `deep-rescue start work=${item?.id}`
+        + ` ep=${episode ? `S${episode.season}E${episode.episode}` : "-"}`;
+      phaseLog(line);
+      try { logEvent(line); } catch { /* diagnostics never throw */ }
+      collectCandidates(item, episode, { playToken: token, deep: true })
+        .catch(() => []);
+    }
     // v1.8.159: the shell is not final while this work's hunt is still
     // running. A candidate that lands while it is on screen plays.
     lateCandidateResume({ item, episode, gen, token, timing, session,
-      mode: playerMode || mode });
+      mode: playerMode || mode, expectRun: rescue });
     return ended;
   }
   // The user may have switched mode during the hunt; that wins.
@@ -15463,14 +15485,23 @@ function playCandidate(idx, extra = {}) {
 // played them. Two waits close that gap: the retry keeps listening
 // until its own hunt settles, and a fail shell that is still on screen
 // plays the first candidate that lands for its work.
-async function awaitLateCandidates(item, episode, known, maxMs) {
+async function awaitLateCandidates(item, episode, known, maxMs, opts = {}) {
   const key = workKey(item, episode);
   const deadline = Date.now() + Math.max(0, maxMs || 0);
   const seen = new Set(known || []);
   let fresh = [];
+  // v1.8.183: a rescue deep pass is started by the caller just before
+  // this runs, and its run object only exists once the hunt has reached
+  // its own bookkeeping - so when a run is expected, wait for it rather
+  // than reading "no run yet" as "nothing is coming".
+  const readyBy = opts.expectRun ? Date.now() + 3000 : 0;
   while (Date.now() < deadline) {
     const run = activeCandidateRuns.get(key) || inflightCandidates.get(key)?.run;
-    if (!run || run.abandoned || !run.waitForCandidates) break;
+    if (!run || run.abandoned || !run.waitForCandidates) {
+      if (Date.now() >= readyBy) break;
+      await new Promise((r) => setTimeout(r, 100));
+      continue;
+    }
     const left = Math.max(1500, Math.min(8000, deadline - Date.now()));
     fresh = await run.waitForCandidates(seen, left);
     fresh = visibleCandidates(fresh || []);
@@ -15487,7 +15518,7 @@ function lateCandidateResume(args) {
   void (async () => {
     const known = new Set((playCtx?.candidates || []).map((c) => c.url));
     const late = await awaitLateCandidates(item, episode, known,
-      args.maxWaitMs || 24000);
+      args.maxWaitMs || 24000, { expectRun: !!args.expectRun });
     if (!late.length || !mine()) return;
     // Only while this work's failure screen is the one on screen: he
     // may have closed the player or opened another title.
