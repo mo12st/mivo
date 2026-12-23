@@ -217,3 +217,37 @@ test("a signed run is pinned left to right, so Arabic keeps the minus first", ()
   assert.match(bar, /esc\(ltr\("-" \.\. fmt_time\(remain, hours\)\)\)/);
   assert.match(bar, /group_slider\("Delay", ltr\(string\.format\("%\+\.1f s"/);
 });
+
+test("the four above-text things are images, and every asset is whole", () => {
+  // The sheet keeps the check, the X, the slider knob and the More icons as
+  // images because they sit above all text; mpv composites overlay-add above
+  // the ASS layer, which is exactly why the panel frame cannot be one.
+  assert.match(bar, /local ASSETS = \{/);
+  const sizes = { check: 15, x_dim: 14, x_ivory: 14, knob: 14,
+    i_speed: 17, i_list: 17, i_speaker: 17, i_caption: 17,
+    i_screen: 17, i_bars: 17, i_loop: 17, i_moon: 17 };
+  for (const [name, px] of Object.entries(sizes)) {
+    const m = bar.match(new RegExp('    ' + name + ' = "([A-Za-z0-9+/=]+)"'));
+    assert.ok(m, name + " has an asset");
+    // Raw RGBA, so a decoded asset is exactly w*h*4 bytes. A truncated
+    // string would decode short and blit as a torn image.
+    const bytes = Buffer.from(m[1], "base64").length;
+    assert.equal(bytes, px * px * 4, name + " decodes to " + px + "x" + px + " RGBA");
+  }
+  // Written beside the script, then blitted as raw rgba with its own stride.
+  assert.match(bar, /local function b64decode\(s\)/);
+  assert.match(bar, /local function script_dir\(\)/);
+  assert.match(bar, /mp\.get_property\("fonts-dir"\)/);
+  assert.match(bar, /"overlay-add", tostring\(id\), tostring\(round\(x\)\), tostring\(round\(y\)\)/);
+  assert.match(bar, /"0", "rgba",/);
+  assert.match(bar, /tostring\(size \* 4\),/);
+  // A missing or unwritable directory falls back to the drawn glyphs rather
+  // than painting nothing.
+  assert.match(bar, /if not ensure_assets\(\) then/);
+  assert.match(bar, /if not blit\("check"/);
+  assert.match(bar, /if not blit\(xname/);
+  assert.match(bar, /if not blit\("knob"/);
+  // And they are taken down when the panel closes.
+  assert.match(bar, /mp\.commandv\("overlay-remove", tostring\(b\.id\)\)/);
+  assert.match(bar, /if state\.blits and next\(state\.blits\) then\s*clear_blits\(\)/);
+});
