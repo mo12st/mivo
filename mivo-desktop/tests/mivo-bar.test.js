@@ -598,20 +598,3 @@ test("Arabic mirrors the panel: chips from the right, label right and value left
   assert.match(group, /label_right\(P\.body_x \+ P\.body_w - 10 \* s/);
   assert.match(group, /value_text\(it\.value\)/);
 });
-
-test("an open panel pushes the caption block away, and closing it puts the block back", () => {
-  // Spec 6: 600 px on the leading side. This libmpv has no sub-margin-x, so the
-  // handle is the ASS style override, and it is written from the one place
-  // every panel change passes through.
-  assert.match(bar, /local CAPTION_INSET = 600/);
-  assert.match(bar, /return "MarginL=" \.\. CAPTION_INSET \.\. ",Alignment=3"/);
-  assert.match(bar, /return "MarginR=" \.\. CAPTION_INSET/);
-  assert.match(bar, /mp\.set_property\("sub-ass-style-overrides", want\)/);
-  // The value is compared before it is written and it is empty with no panel,
-  // so a caption cannot keep the inset after the panel is gone, whichever way
-  // the panel was closed.
-  assert.match(bar, /if state\.caption_inset == want then/);
-  assert.match(bar, /if not state\.panel then\n\s*return ""/);
-  const render = bar.slice(bar.indexOf("local function render()"), bar.indexOf("local function render()") + 200);
-  assert.match(render, /sync_caption_inset\(\)/);
-});

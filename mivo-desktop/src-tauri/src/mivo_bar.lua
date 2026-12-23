@@ -2684,36 +2684,7 @@ local function draw_buffering(M)
     return out
 end
 
--- Spec 6: a panel or card on the leading side pushes the subtitle block away,
--- 600 px, right inset in English and left inset with right alignment in
--- Arabic. This build of libmpv has no sub-margin-x and no sub-align-x (read
--- out of the DLL the proof pins), so the only handle on where the block sits
--- is the ASS style override. It is written from the one place every panel
--- change passes through and only when the value changes, so a caption cannot
--- keep the inset after the panel is gone, whichever way the panel was closed.
-local CAPTION_INSET = 600
-
-local function caption_inset_want()
-    if not state.panel then
-        return ""
-    end
-    if state.rtl then
-        return "MarginL=" .. CAPTION_INSET .. ",Alignment=3"
-    end
-    return "MarginR=" .. CAPTION_INSET
-end
-
-local function sync_caption_inset()
-    local want = caption_inset_want()
-    if state.caption_inset == want then
-        return
-    end
-    state.caption_inset = want
-    mp.set_property("sub-ass-style-overrides", want)
-end
-
 local function render()
-    sync_caption_inset()
     if state.fw <= 0 or state.fh <= 0 then
         return
     end
