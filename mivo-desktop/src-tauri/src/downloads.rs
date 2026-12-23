@@ -97,6 +97,16 @@ pub struct DownloadRecord {
     pub downloaded_bytes: u64,
     #[serde(default)]
     pub total_bytes: Option<u64>,
+    /// Validators captured on the first byte of a fresh download. They are
+    /// what makes a resume safe: if the file behind the URL changed, the
+    /// partial is discarded instead of appended to.
+    #[serde(default)]
+    pub etag: Option<String>,
+    #[serde(default)]
+    pub last_modified: Option<String>,
+    /// The listing's declared size, kept for the completion verdict.
+    #[serde(default)]
+    pub declared_bytes: Option<u64>,
     #[serde(default)]
     pub speed_bps: u64,
     #[serde(default)]
@@ -157,6 +167,10 @@ pub struct DownloadRequest {
     /// download instead of returning it unchanged.
     #[serde(default)]
     pub force: bool,
+    /// The size the listing showed the person before they pressed download.
+    /// Optional: older frontends and HLS sources carry none.
+    #[serde(default)]
+    pub size_bytes: Option<u64>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -507,6 +521,15 @@ fn dir_size(dir: &Path) -> u64 {
     total
 }
 
+const WINDOWS_DEVICE_NAMES: [&str; 22] = [
+    "CON", "PRN", "AUX", "NUL",
+    "COM1", "COM2", "COM3", "COM4", "COM5", "COM6", "COM7", "COM8", "COM9",
+    "LPT1", "LPT2", "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8", "LPT9",
+];
+
+/// A folder name Windows can actually create. Device names are reserved with
+/// or without an extension, and a trailing dot or space is dropped by Win32,
+/// so "NUL" would silently become a device handle instead of a directory.
 fn sanitize(name: &str) -> String {
     let cleaned: String = name
         .chars()
@@ -521,10 +544,11 @@ fn sanitize(name: &str) -> String {
     let cleaned = cleaned.split_whitespace().collect::<Vec<_>>().join(" ");
     let truncated: String = cleaned.chars().take(60).collect();
     let trimmed = truncated.trim().trim_end_matches('.').trim().to_string();
-    if trimmed.is_empty() {
-        "Download".to_string()
+    let stem = if trimmed.is_empty() { "Download".to_string() } else { trimmed };
+    if WINDOWS_DEVICE_NAMES.contains(&stem.to_uppercase().as_str()) {
+        format!("{stem} file")
     } else {
-        trimmed
+        stem
     }
 }
 
@@ -715,6 +739,9 @@ async fn run_file(app: &tauri::AppHandle, rec: &DownloadRecord, ctrl: &AtomicU8)
         referer_owned.as_deref(), &rec.headers, rec.session_id.as_deref());
     if have > 0 {
         req = req.header("Range", format!("bytes={have}-"));
+        if let Some(v) = resume_validator(rec) {
+            req = req.header(reqwest::header::IF_RANGE, v);
+        }
     }
     let mut resp = match controlled(ctrl, req.send()).await {
         Ok(Ok(r)) => r,
@@ -730,6 +757,19 @@ async fn run_file(app: &tauri::AppHandle, rec: &DownloadRecord, ctrl: &AtomicU8)
     }
     if status != 200 && status != 206 {
         return Outcome::Failed(format!("Server responded with {status}"));
+    }
+    let resp_etag = resp.headers().get(reqwest::header::ETAG)
+        .and_then(|v| v.to_str().ok()).map(str::to_string);
+    let resp_last_modified = resp.headers().get(reqwest::header::LAST_MODIFIED)
+        .and_then(|v| v.to_str().ok()).map(str::to_string);
+    if have > 0 && validator_changed(rec, resp_etag.as_deref(), resp_last_modified.as_deref()) {
+        // Not the file the partial came from: start over rather than append.
+        have = 0;
+    } else if have == 0 && (resp_etag.is_some() || resp_last_modified.is_some()) {
+        update_record(&rec.id, |r| {
+            r.etag = resp_etag.clone();
+            r.last_modified = resp_last_modified.clone();
+        });
     }
     let ctype = resp
         .headers()
@@ -1566,6 +1606,18 @@ fn finish(app: &tauri::AppHandle, id: &str, outcome: Outcome) {
         r.eta_secs = None;
         match &outcome {
             Outcome::Completed => {
+                let size = dir_size(Path::new(&r.dir_path));
+                if let Some(short) = completion_shortfall(r.declared_bytes, size) {
+                    r.status = "failed".to_string();
+                    r.error = Some(format!(
+                        "The download ended {short} bytes short of the {} bytes the listing \
+                         declared. Retry to resume.",
+                        r.declared_bytes.unwrap_or(0)));
+                    r.speed_bps = 0;
+                    r.eta_secs = None;
+                    r.downloaded_bytes = size;
+                    return; // keep the partial: Retry resumes it
+                }
                 r.status = "completed".to_string();
                 r.error = None;
                 // Signed URLs/headers/referer have no life after
@@ -1941,6 +1993,9 @@ pub fn download_start(
         dir_path: dir.to_string_lossy().to_string(),
         downloaded_bytes: 0,
         total_bytes: None,
+        declared_bytes: request.size_bytes,
+        etag: None,
+        last_modified: None,
         speed_bps: 0,
         eta_secs: None,
         segments_done: 0,
@@ -2345,9 +2400,118 @@ pub fn serve_local(
     (status, headers, buf)
 }
 
+/// The validator to send as If-Range: ETag first, Last-Modified second.
+fn resume_validator(rec: &DownloadRecord) -> Option<String> {
+    rec.etag.clone().filter(|s| !s.is_empty())
+        .or_else(|| rec.last_modified.clone().filter(|s| !s.is_empty()))
+}
+
+/// True when the response proves the file changed under us. A response with
+/// no validator at all cannot prove anything, so it is not a change.
+fn validator_changed(rec: &DownloadRecord, etag: Option<&str>,
+                     last_modified: Option<&str>) -> bool {
+    let Some(stored) = resume_validator(rec) else { return false };
+    let now = etag.filter(|s| !s.is_empty()).map(str::to_string)
+        .or_else(|| last_modified.filter(|s| !s.is_empty()).map(str::to_string));
+    matches!(now, Some(n) if n != stored)
+}
+
+/// Bytes short of the declared size, when the shortfall is beyond the same
+/// tolerance the frontend uses (2%, at least 8 MB). None means "not short".
+fn completion_shortfall(declared: Option<u64>, actual: u64) -> Option<u64> {
+    let d = declared?;
+    if d == 0 { return None; }
+    let tol = std::cmp::max(8 * 1024 * 1024, (d as f64 * 0.02) as u64);
+    if actual + tol < d { Some(d.saturating_sub(actual)) } else { None }
+}
+
 #[cfg(test)]
 mod lifecycle_tests {
     use super::*;
+
+    #[test]
+    fn windows_device_names_are_not_used_as_folder_names() {
+        for name in ["CON", "con", "NUL", "COM1", "lpt9", "AUX"] {
+            let got = sanitize(name);
+            assert!(!WINDOWS_DEVICE_NAMES.contains(&got.to_uppercase().as_str()),
+                "{name} sanitized to a reserved device name: {got}");
+        }
+        assert_eq!(sanitize("NUL"), "NUL file");
+        // Ordinary names are untouched.
+        assert_eq!(sanitize("Blue Box S02"), "Blue Box S02");
+        // The existing rules still hold.
+        assert_eq!(sanitize("  ...  "), "Download");
+        assert_eq!(sanitize("a/b\\c:d"), "a b c d");
+        assert_eq!(sanitize(&"x".repeat(200)).len(), 60);
+    }
+
+    #[test]
+    fn a_short_file_is_not_complete() {
+        let d = 5_000_000_000u64;          // 5 GB declared
+        assert_eq!(completion_shortfall(Some(d), d), None);
+        assert_eq!(completion_shortfall(Some(d), d - 4_000_000), None); // within tolerance
+        assert_eq!(completion_shortfall(Some(d), d - 900_000_000), Some(900_000_000));
+        assert_eq!(completion_shortfall(None, 1), None);   // nothing declared
+        assert_eq!(completion_shortfall(Some(0), 0), None);
+        // A bigger-than-declared file is not a shortfall.
+        assert_eq!(completion_shortfall(Some(d), d + 1_000_000), None);
+    }
+
+    fn record_with_validator(etag: Option<&str>, last_modified: Option<&str>) -> DownloadRecord {
+        DownloadRecord {
+            id: "dl-test".to_string(),
+            item_id: "tt-test".to_string(),
+            media_type: "movie".to_string(),
+            title: "Test".to_string(),
+            episode_label: None,
+            season: None,
+            episode: None,
+            episode_name: None,
+            poster_url: None,
+            poster_file: None,
+            adult: false,
+            quality: None,
+            status: "downloading".to_string(),
+            kind: "file".to_string(),
+            source_url: "https://example.test/video.mp4".to_string(),
+            referer: None,
+            headers: Default::default(),
+            session_id: None,
+            source: None,
+            sources: Vec::new(),
+            file_path: "C:/tmp/video.mp4".to_string(),
+            dir_path: "C:/tmp".to_string(),
+            downloaded_bytes: 0,
+            total_bytes: None,
+            declared_bytes: None,
+            etag: etag.map(str::to_string),
+            last_modified: last_modified.map(str::to_string),
+            speed_bps: 0,
+            eta_secs: None,
+            segments_done: 0,
+            segments_total: 0,
+            error: None,
+            created_at: 0,
+            updated_at: 0,
+        }
+    }
+
+    #[test]
+    fn a_changed_validator_discards_the_partial() {
+        let mut rec = record_with_validator(Some("\"v1\""), None);
+        assert!(!validator_changed(&rec, Some("\"v1\""), None));
+        assert!(validator_changed(&rec, Some("\"v2\""), None));
+        // No validator on the response proves nothing.
+        assert!(!validator_changed(&rec, None, None));
+        // Last-Modified is the fallback when there is no ETag.
+        rec.etag = None;
+        rec.last_modified = Some("Wed, 23 Dec 2026 10:00:00 GMT".into());
+        assert!(validator_changed(&rec, None, Some("Thu, 24 Dec 2026 10:00:00 GMT")));
+        assert!(!validator_changed(&rec, None, Some("Wed, 23 Dec 2026 10:00:00 GMT")));
+        // A record with no validator never claims a change.
+        let bare = record_with_validator(None, None);
+        assert!(!validator_changed(&bare, Some("\"x\""), None));
+    }
 
     #[test]
     fn pause_cancel_only_while_active() {
