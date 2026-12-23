@@ -3659,7 +3659,10 @@ local function arm_proof()
                 step(i + 1)
             end)
         end
-        step(1)
+        -- sub-add fires a sid change, and a sid change drops the stored number
+        -- on purpose. Shoot only after it has landed, or the first shot races
+        -- the clear and proves nothing.
+        mp.add_timeout(1.0, function() step(1) end)
     end
 
     -- Arabic proof frames: the card's eyebrow, the pill's label and the
