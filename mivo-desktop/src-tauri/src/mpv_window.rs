@@ -216,6 +216,7 @@ pub fn mpv_play(
     window: tauri::WebviewWindow,
     url: String,
     headers: Vec<(String, String)>,
+    native_controls: bool,
     x: i32, y: i32, w: i32, h: i32,
 ) -> Result<String, String> {
     let mut guard = slot().lock().map_err(|_| "native player lock poisoned".to_string())?;
@@ -249,8 +250,10 @@ pub fn mpv_play(
         opt("gpu-api", "d3d11"); // his machine has a driver; d3d11 is the safe one
         opt("hwdec", "auto-safe");
         opt("keep-open", "no");
-        opt("input-vo-keyboard", "no"); // the app keeps the keyboard
-        opt("osc", "no"); // no mpv chrome over the app's own controls
+        opt("input-vo-keyboard", if native_controls { "yes" } else { "no" }); // only when the native video has focus
+        opt("input-default-bindings", if native_controls { "yes" } else { "no" });
+        opt("input-cursor", if native_controls { "yes" } else { "no" }); // OSC needs VO pointer events
+        opt("osc", if native_controls { "yes" } else { "no" }); // Mivo controls may replace OSC later
         if !headers.is_empty() {
             // mpv wants one comma-separated field list. Values are
             // whatever the play path already sends upstream.
@@ -343,7 +346,7 @@ pub fn mpv_status() -> String {
 // the same everywhere. They are never registered on a Windows build.
 #[cfg(not(target_os = "windows"))]
 #[tauri::command]
-pub fn mpv_play(_u: String, _headers: Vec<(String, String)>, _x: i32, _y: i32, _w: i32, _height: i32)
+pub fn mpv_play(_u: String, _headers: Vec<(String, String)>, _native_controls: bool, _x: i32, _y: i32, _w: i32, _height: i32)
     -> Result<String, String> {
     Err("the native player is Windows-only".to_string())
 }

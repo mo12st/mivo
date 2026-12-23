@@ -17,11 +17,14 @@ const toggleHandler = main.slice(
 
 test("native engine setting defaults off and uses the existing persistent toggle", () => {
   assert.match(main, /nativeEngine: false/);
-  assert.match(main, /player: \["fullscreenOnPlay", "nativeEngine"/);
+  assert.match(main, /nativeControls: true/);
+  assert.match(main, /player: \["fullscreenOnPlay", "nativeEngine", "nativeControls"/);
   assert.match(playerSection, /sToggle\("nativeEngine", t\("nativeEngine"\)\)/);
+  assert.match(playerSection, /settings\.nativeEngine[\s\S]*sToggle\("nativeControls"/);
   assert.match(toggleHandler, /settings\[k\] = !settings\[k\]/);
   assert.match(toggleHandler, /saveSettings\(\)/);
-  assert.match(toggleHandler, /if \(k === "nativeEngine"\) render\(\)/);
+  assert.match(toggleHandler, /if \(k === "nativeEngine" \|\| k === "nativeControls"\) render\(\)/);
+  assert.match(main, /url, headers, nativeControls: !!settings\.nativeControls/);
   assert.match(main, /if \(settings\.nativeEngine && nativePlayAttempt\(url, opts, attachHtml5\)\)/);
   assert.match(main, /\} else attachHtml5\(\);/);
 });
@@ -31,6 +34,11 @@ test("enabled native setting reports whether libmpv was found in the loader sear
   assert.match(main, /await invoke\("mpv_dll_path"\)/);
   assert.match(playerSection, /nativeEngineMissing/);
   assert.match(playerSection, /nativeEngineFound/);
+  assert.match(mpv, /pub fn mpv_play\([\s\S]*native_controls: bool/);
+  assert.match(mpv, /opt\("input-vo-keyboard", if native_controls \{ "yes" \} else \{ "no" \}\)/);
+  assert.match(mpv, /opt\("input-default-bindings", if native_controls \{ "yes" \} else \{ "no" \}\)/);
+  assert.match(mpv, /opt\("input-cursor", if native_controls \{ "yes" \} else \{ "no" \}\)/);
+  assert.match(mpv, /opt\("osc", if native_controls \{ "yes" \} else \{ "no" \}\)/);
   assert.match(mpv, /pub fn mpv_dll_path\(\) -> Option<String>/);
   assert.match(mpv, /dll_candidates\(\)\.into_iter\(\)/);
   assert.match(mpv, /std::path::Path::new\(path\)\.is_file\(\)/);

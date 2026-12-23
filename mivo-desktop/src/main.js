@@ -652,7 +652,7 @@ const SETTINGS_DEFAULTS = { version: 1, lang: "en", startup: "home", collapsed: 
   quality: "auto", dubLang: "original", subLang: "ar",
   autoplayNext: true, skipIntro: true, playbackRate: 1, audio8d: false,
   audio8dIntensity: 70, showServerDubs: false, defaultVolume: 100, rememberVolume: true,
-  fullscreenOnPlay: true, nativeEngine: false, seekStep: 10, volumeStep: 10, controlsHideSec: 3,
+  fullscreenOnPlay: true, nativeEngine: false, nativeControls: true, seekStep: 10, volumeStep: 10, controlsHideSec: 3,
   doubleClickSeek: true, subStyle: { size: 100, color: "#F2EEEE", bg: 72, line: -4, delay: 0 },
   smartDownloads: false, deleteWatched: false, downloadQuality: "auto", gamepad: true,
   historyEnabled: true, resumeEnabled: true, historyLimit: 100, sourceTimeoutSec: 6,
@@ -9105,7 +9105,7 @@ const SECTION_KEYS = {
   playback: ["episodeOpenMode",
     "quality", "dubLang", "subLang", "autoplayNext", "skipIntro",
     "playbackRate", "audio8d", "audio8dIntensity", "showServerDubs", "defaultVolume", "rememberVolume"],
-  player: ["fullscreenOnPlay", "nativeEngine", "seekStep", "volumeStep", "controlsHideSec",
+  player: ["fullscreenOnPlay", "nativeEngine", "nativeControls", "seekStep", "volumeStep", "controlsHideSec",
     "doubleClickSeek", "subStyle"],
   downloads: ["smartDownloads", "deleteWatched", "downloadQuality"],
   keyboard: ["seekStep", "volumeStep", "gamepad"],
@@ -9811,6 +9811,9 @@ function settingsSection(sec, version, platform, nativeDllStatus = null) {
     groups = sGroup([
       platform === "windows" ? sRow(t("nativeEngine"), nativeEngineDesc,
         sToggle("nativeEngine", t("nativeEngine")), "libmpv native engine") : "",
+      platform === "windows" && settings.nativeEngine
+        ? sRow(t("nativeControls"), t("nativeControlsBody"),
+          sToggle("nativeControls", t("nativeControls")), "mpv osc on-screen controller") : "",
       sRow(t("fullscreenOnPlay"), t("fullscreenOnPlayBody"), sToggle("fullscreenOnPlay", t("fullscreenOnPlay"))),
       sRow(t("seekStep"), t("seekStepBody"), sSlider("seekStep", 5, 60, 5, "s")),
       sRow(t("volumeStep"), "", sSlider("volumeStep", 5, 25, 5, "pct")),
@@ -16161,7 +16164,7 @@ function nativePlayAttempt(url, opts, fallbackHtml5) {
       .map(([k, v]) => [k, String(v)]);
     const playback = currentPlayback;
     const pending = invoke("mpv_play", {
-      url, headers,
+      url, headers, nativeControls: !!settings.nativeControls,
       x: Math.round(r.left), y: Math.round(r.top),
       w: Math.max(1, Math.round(r.width)), h: Math.max(1, Math.round(r.height)),
     });
@@ -20036,7 +20039,7 @@ document.addEventListener("click", async (e) => {
         invoke?.("set_gpu_pref", { enabled: !!settings[k] }).catch(() => {});
         toast(t("gpuRestart"));
       }
-      if (k === "nativeEngine") render();
+      if (k === "nativeEngine" || k === "nativeControls") render();
     },
     "theme-apply": () => {
       settings.theme = el.dataset.v; themePreviewId = null;
