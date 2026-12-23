@@ -112,8 +112,15 @@ test("the hunt wires the tier, the breaker and the outcome recording", () => {
 
 test("the two source fixes that the tier depends on are in the table", () => {
   const rs = fs.readFileSync(path.join(__dirname, "../src-tauri/src/lib.rs"), "utf8");
-  assert.ok(/internal: "GogoAnime"[\s\S]{0,200}search: &\["\/\?keyword=\{q\}", "\/\?s=\{q\}"\]/.test(rs),
-    "GogoAnime searches by keyword first");
+  // v1.8.185: the order reversed on 2026-12-24, measured. /?keyword={q}
+  // now answers with the site's own front page and /?s={q} with the real
+  // results, so the shape that answers today goes first. Both shapes stay
+  // listed, and a page that declares itself canonical to the site root is
+  // rejected as a search result rather than parsed.
+  assert.ok(/internal: "GogoAnime"[\s\S]{0,200}search: &\["\/\?s=\{q\}", "\/\?keyword=\{q\}"\]/.test(rs),
+    "GogoAnime searches by the shape that answers today first");
+  assert.ok(/fn search_page_is_home\(html: &str\) -> bool/.test(rs),
+    "a template that answers with the home page is a failure, not rows");
   assert.ok(!rs.includes('internal: "MyCimaProvider"'),
     "v1.8.107: Arabic sources removed entirely, not last resort");
 });

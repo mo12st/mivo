@@ -3362,6 +3362,36 @@ mp.register_script_message("lang", function(code)
     request_render()
 end)
 
+-- The app's audio panel lists every rendition the manifest declares, but
+-- only mpv can switch between them, and mpv's track ids are its own, not
+-- the manifest's. The app sends `script-message-to mivo_bar audiotrack
+-- <lang>|<name>`; this picks the track by language, then by exact title,
+-- and answers with what it actually did so the panel stops guessing.
+mp.register_script_message("audiotrack", function(arg)
+    local code, name = tostring(arg or ""):match("^([^|]*)|?(.*)$")
+    code = tostring(code or ""):lower():sub(1, 2)
+    name = tostring(name or ""):lower()
+    if code == "" and name == "" then return end
+    local pick, matches = nil, 0
+    for _, tr in ipairs(state.tracks.audio or {}) do
+        local lang = tostring(tr.lang or ""):lower():sub(1, 2)
+        local title = tostring(tr.title or ""):lower()
+        if (code ~= "" and lang == code) or (name ~= "" and title == name) then
+            matches = matches + 1
+            if pick == nil then pick = tr end
+        end
+    end
+    if pick == nil then
+        mp.commandv("script-message", "mivo-audio", "none " .. code)
+        return
+    end
+    mp.set_property("aid", tostring(pick.id))
+    -- The count travels back: two tracks in the same language means the
+    -- panel picked the first one, and that is said rather than hidden.
+    mp.commandv("script-message", "mivo-audio",
+        tostring(pick.id) .. " " .. code .. " " .. tostring(matches))
+end)
+
 -- Hit testing reads the same metrics the drawing does.
 local function hit_test(px, py)
     local M = metrics()

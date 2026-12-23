@@ -1625,8 +1625,15 @@ const PROVIDERS: &[ProviderSpec] = &[
     // anchors, none for the searched title); /?keyword={q} returns the
     // real rows, so the keyword shape goes first and the old one stays
     // as the fallback.
+    // v1.8.185 REVERSED, measured 2026-12-24: the site now answers
+    // /?keyword={q} with its own front page (147KB, zero occurrences of
+    // the query, 52 unrelated series) and /?s={q} with the real results
+    // ("You searched for …"). The keyword shape stays last and
+    // generic_search now refuses a page that declares itself canonical
+    // to the site root, so a moved site degrades to the working shape
+    // instead of to twelve wrong titles.
     ProviderSpec { kind: ProviderKind::Generic, internal: "GogoAnime", name: "GogoAnime", language: "en",
-        base: "https://gogoanime.by", mirrors: &[], search: &["/?keyword={q}", "/?s={q}"], watch: &["/watch/", ""], verified: true },
+        base: "https://gogoanime.by", mirrors: &[], search: &["/?s={q}", "/?keyword={q}"], watch: &["/watch/", ""], verified: true },
     ProviderSpec { kind: ProviderKind::Generic, internal: "Reanime", name: "Reanime", language: "en",
         base: "https://reanime.cz", mirrors: &[], search: &["/search?q={q}"], watch: &[""], verified: true },
     // v1.8.39 add-source pass: current domains from maintained
@@ -1720,6 +1727,56 @@ static BROWSER_FETCH_HOSTS: Mutex<Option<std::collections::HashSet<String>>> =
     Mutex::new(None);
 static BROWSER_FETCH_SEQ: Mutex<Option<u64>> = Mutex::new(None);
 
+// v1.8.185: one slot, shared fairly. Two faults fixed here, both
+// measured on the 2026-12-24 provider inventory:
+//  - a contender used to be told "busy" instantly, so on a film hunt
+//    (three challenged hosts) only the host that won the race could
+//    ever use the mechanism; the other two were refused and could not
+//    answer even when the render would have worked. They now queue.
+//  - the slot was cleared on the happy path only, so any early return
+//    or dropped future left it busy for the rest of the session.
+const BROWSER_SLOT_WAIT_MS: u64 = 12_000;
+/// One render, bounded. Was 14_000, longer than the hunt's own 6-7s
+/// search budget, so a challenged host spent its whole budget in a
+/// window the front end had already abandoned.
+const BROWSER_RENDER_MS: u64 = 8_000;
+
+/// Holds the browser slot; releases it however the fetch ends.
+struct BrowserSlot;
+impl Drop for BrowserSlot {
+    fn drop(&mut self) {
+        *BROWSER_FETCH_BUSY.lock().unwrap() = Some(false);
+    }
+}
+
+async fn acquire_browser_slot(wait_ms: u64) -> Result<BrowserSlot, String> {
+    let deadline = std::time::Instant::now() + Duration::from_millis(wait_ms);
+    loop {
+        {
+            let mut busy = BROWSER_FETCH_BUSY.lock().unwrap();
+            if !busy.unwrap_or(false) {
+                *busy = Some(true);
+                return Ok(BrowserSlot);
+            }
+        }
+        if std::time::Instant::now() >= deadline {
+            return Err("browser fetch busy".to_string());
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+}
+
+fn browser_host_tried(host: &str) -> bool {
+    let hosts = BROWSER_FETCH_HOSTS.lock().unwrap();
+    hosts.as_ref().map(|s| s.contains(host)).unwrap_or(false)
+}
+
+fn mark_browser_host_tried(host: &str) -> bool {
+    let mut hosts = BROWSER_FETCH_HOSTS.lock().unwrap();
+    let set = hosts.get_or_insert_with(std::collections::HashSet::new);
+    set.insert(host.to_string())
+}
+
 /// The interstitial, not a dead host. Kept narrow on purpose: a real
 /// page that merely mentions Cloudflare must not be re-fetched.
 fn challenge_page(body: &str) -> bool {
@@ -1754,28 +1811,27 @@ fn host_key_of(url: &str) -> String {
 }
 
 /// One hidden webview, one host, one attempt per session. Returns the
-/// rendered DOM once the challenge has cleared.
+/// rendered DOM once the challenge has cleared. Waiters queue for the
+/// single slot (BROWSER_SLOT_WAIT_MS) instead of being refused, and the
+/// slot is released by a guard so it can never stay busy.
 async fn browser_fetch_html(url: &str, timeout_ms: u64) -> Result<String, String> {
     let app = APP_HANDLE.get().cloned()
         .ok_or_else(|| "browser fetch unavailable".to_string())?;
     if !is_public_http_url(url) {
         return Err("Refused non-public URL".to_string());
     }
-    {
-        let mut busy = BROWSER_FETCH_BUSY.lock().unwrap();
-        if busy.unwrap_or(false) {
-            return Err("browser fetch busy".to_string());
-        }
-        let host = host_key_of(url);
-        let mut hosts = BROWSER_FETCH_HOSTS.lock().unwrap();
-        let set = hosts.get_or_insert_with(std::collections::HashSet::new);
-        if !set.insert(host) {
-            return Err("browser fetch already tried".to_string());
-        }
-        *busy = Some(true);
+    let host = host_key_of(url);
+    // Checked before the wait so a host already tried this session
+    // never holds the slot, and again after it so two waiters on the
+    // same host cannot both render it.
+    if browser_host_tried(&host) {
+        return Err("browser fetch already tried".to_string());
+    }
+    let _slot = acquire_browser_slot(BROWSER_SLOT_WAIT_MS).await?;
+    if !mark_browser_host_tried(&host) {
+        return Err("browser fetch already tried".to_string());
     }
     let out = browser_fetch_inner(&app, url, timeout_ms).await;
-    *BROWSER_FETCH_BUSY.lock().unwrap() = Some(false);
     match &out {
         Ok(html) => log_line("browser-fetch", &format!(
             "ok host={} bytes={}", host_key_of(url), html.len())),
@@ -2065,7 +2121,7 @@ async fn fetch_page_ctx(url: &str, referer: Option<&str>,
                 // v1.8.159: a 200 that is the challenge page is not the
                 // page. Render it once in the hidden webview.
                 if challenge_page(&body) {
-                    if let Ok(html) = browser_fetch_html(url, 14000).await {
+                    if let Ok(html) = browser_fetch_html(url, BROWSER_RENDER_MS).await {
                         return Ok(html);
                     }
                 }
@@ -2081,7 +2137,7 @@ async fn fetch_page_ctx(url: &str, referer: Option<&str>,
                 // 403/503/429 from a page fetch is as likely a gate as a
                 // dead host; one hidden webview decides which.
                 if matches!(status, 403 | 429 | 503) {
-                    if let Ok(html) = browser_fetch_html(url, 14000).await {
+                    if let Ok(html) = browser_fetch_html(url, BROWSER_RENDER_MS).await {
                         return Ok(html);
                     }
                 }
@@ -2108,6 +2164,14 @@ struct SizeProbe {
     bytes: Option<u64>,
     duration: Option<f64>,
     variants: Vec<SizeVariant>,
+    // v1.8.186: what the master playlist itself declares. The panel can
+    // only show the audio and subtitle choices a stream really carries
+    // if something reads them before a player exists; measured
+    // 2026-12-24, Anikoto's master declares fifteen audio tracks
+    // (Japanese, English, Arabic, Hindi, Tamil, Telugu, ...) and 60+
+    // subtitle tracks, and the panel showed none of it.
+    audio: Vec<MediaRendition>,
+    subs: Vec<MediaRendition>,
     // v1.8.27: definitive probe classification. A JSON/HTML error
     // page used to return empty evidence, preparation called it
     // "inconclusive" and Play burned an attempt on it (his Dec 16
@@ -2122,6 +2186,7 @@ impl SizeProbe {
     fn classified(category: &str, status: Option<u16>,
         mime: Option<String>) -> Self {
         SizeProbe { bytes: None, duration: None, variants: Vec::new(),
+            audio: Vec::new(), subs: Vec::new(),
             category: Some(category.to_string()), status, mime }
     }
 }
@@ -2129,6 +2194,57 @@ impl SizeProbe {
 struct SizeVariant {
     height: Option<u64>,
     bandwidth: Option<u64>,
+}
+
+/// One EXT-X-MEDIA rendition: an audio track or a subtitle track the
+/// playlist declares, by the names the player will offer.
+#[derive(serde::Serialize)]
+struct MediaRendition {
+    lang: String,
+    name: String,
+    default: bool,
+}
+
+/// Attribute value in one manifest line (TYPE=AUDIO,NAME="Japanese").
+fn rendition_attr(line: &str, key: &str) -> Option<String> {
+    let needle = format!("{key}=");
+    let at = line.find(&needle)?;
+    let rest = &line[at + needle.len()..];
+    let rest = rest.strip_prefix('"').unwrap_or(rest);
+    let end = rest.find('"').or_else(|| rest.find(','))
+        .unwrap_or(rest.len());
+    let v = rest[..end].trim().to_string();
+    if v.is_empty() { None } else { Some(v) }
+}
+
+/// The audio and subtitle renditions a master playlist declares, in
+/// declaration order, deduped by name+language.
+fn media_renditions(body: &str) -> (Vec<MediaRendition>, Vec<MediaRendition>) {
+    let mut audio: Vec<MediaRendition> = Vec::new();
+    let mut subs: Vec<MediaRendition> = Vec::new();
+    for line in body.lines() {
+        if !line.starts_with("#EXT-X-MEDIA:") {
+            continue;
+        }
+        let kind = rendition_attr(line, "TYPE")
+            .unwrap_or_default().to_ascii_uppercase();
+        if kind != "AUDIO" && kind != "SUBTITLES" {
+            continue;
+        }
+        let name = rendition_attr(line, "NAME").unwrap_or_default();
+        let lang = rendition_attr(line, "LANGUAGE").unwrap_or_default();
+        if name.is_empty() && lang.is_empty() {
+            continue;
+        }
+        let default = rendition_attr(line, "DEFAULT")
+            .map(|v| v.eq_ignore_ascii_case("YES")).unwrap_or(false);
+        let item = MediaRendition { lang, name, default };
+        let list = if kind == "AUDIO" { &mut audio } else { &mut subs };
+        if !list.iter().any(|x| x.name == item.name && x.lang == item.lang) {
+            list.push(item);
+        }
+    }
+    (audio, subs)
 }
 #[tauri::command]
 async fn probe_stream_size(url: String, referer: Option<String>,
@@ -2193,12 +2309,15 @@ async fn probe_stream_size(url: String, referer: Option<String>,
                 if duration > 0.0 { break; }
             }
         }
+        let (audio, subs) = media_renditions(&body);
         let _ = &best;
         let ok = !variants.is_empty() || duration > 0.0;
         return Ok(SizeProbe {
             bytes: None,
             duration: if duration > 0.0 { Some(duration) } else { None },
             variants,
+            audio,
+            subs,
             category: if ok { Some("ok".to_string()) } else { None },
             status: None, mime: None,
         });
@@ -2276,6 +2395,7 @@ async fn probe_stream_size(url: String, referer: Option<String>,
         || head.starts_with(&[0x1A, 0x45, 0xDF, 0xA3])
         || head.starts_with(b"OggS") || head.starts_with(b"#EXTM3U");
     Ok(SizeProbe { bytes, duration: None, variants: Vec::new(),
+        audio: Vec::new(), subs: Vec::new(),
         category: if media_magic || bytes.is_some() {
             Some("ok".to_string()) } else { None },
         status: Some(status), mime: mime_opt })
@@ -2499,6 +2619,38 @@ fn canonical_host(html: &str) -> Option<String> {
     None
 }
 
+/// Path the page declares as its canonical URL, trimmed, lowercased.
+/// "https://site/" and "/" both give "" (the root); a canonical that
+/// carries a query is not the root even when its path is empty.
+fn canonical_path(html: &str) -> Option<String> {
+    let head: String = html.chars().take(60_000).collect();
+    for marker in ["rel=\"canonical\"", "rel='canonical'"] {
+        let lower = head.to_ascii_lowercase();
+        let Some(at) = lower.find(marker) else { continue };
+        let tag_start = head[..at].rfind('<')?;
+        let tag_end = head[at..].find('>').map(|i| at + i)?;
+        let tag = &head[tag_start..tag_end];
+        let Some(href) = attr_of(tag, "href") else { continue };
+        let rest = href.trim();
+        let after_scheme = rest.split("://").nth(1).unwrap_or(rest);
+        let after_host = after_scheme.splitn(2, '/').nth(1).unwrap_or("");
+        return Some(after_host.trim_matches('/').to_ascii_lowercase());
+    }
+    None
+}
+
+/// A search template that answers with the site's own front page is not
+/// a search result. Measured 2026-12-24: gogoanime.by /?keyword={q}
+/// returns the homepage (147KB, zero occurrences of the query, 52
+/// unrelated series) and the engine turned that into twelve "results"
+/// for every title asked. The page says so itself: its canonical link
+/// points at the site root. A canonical that names any real path is a
+/// search page and passes.
+fn search_page_is_home(html: &str) -> bool {
+    matches!(canonical_path(html).as_deref(),
+        Some("") | Some("index.php") | Some("index.html"))
+}
+
 fn parse_results(html: &str, base: &str, internal: &str, query: &str) -> Vec<ProviderResult> {
     // v1.8.54: the page's own canonical host wins over the spec base when
     // they differ, so a site that moved to a subdomain or another TLD
@@ -2595,11 +2747,20 @@ async fn generic_search(
             // page never shows up here.
             match fetch_page_ctx(&url, Some("http://tauri.localhost/"), Some(&internal)).await {
                 Ok(html) => {
-                    let results = parse_results(&html, &base, &internal, &query);
-                    if results.is_empty() {
-                        Err("No results on search page".to_string())
+                    // A template that answers with the site's own front
+                    // page is not a search (see search_page_is_home).
+                    // Failing the template instead of parsing it lets the
+                    // next shape run rather than returning the front
+                    // page's unrelated rows as results.
+                    if search_page_is_home(&html) {
+                        Err("Search page is the site home".to_string())
                     } else {
-                        Ok(results)
+                        let results = parse_results(&html, &base, &internal, &query);
+                        if results.is_empty() {
+                            Err("No results on search page".to_string())
+                        } else {
+                            Ok(results)
+                        }
                     }
                 }
                 Err(e) => Err(e),
@@ -3312,6 +3473,16 @@ fn resolve_embed<'a>(
         let Ok(body) = fetch_page_ctx(url, referer, Some(internal)).await else {
             return out;
         };
+        // v1.8.185: MegaPlay (every Anikoto server) renders a player with
+        // no stream in it; the URL lives behind its own getSources API in
+        // an AES blob. Asked here, before the generic miner, because the
+        // page has nothing for the miner to find.
+        if host_of(url).contains("megaplay") {
+            let found = megaplay_streams(&body, url, internal).await;
+            if !found.is_empty() {
+                return found;
+            }
+        }
         // Referer this page declares for its stream wins over the
         // embed page URL everywhere below (wrong-referer HTML
         // manifest, 2026-12-21).
@@ -4437,6 +4608,122 @@ fn zoko_streams(html: &str, page_url: &str, internal: &str) -> Vec<ProviderStrea
                 });
             }
         }
+    }
+    out
+}
+
+// ---------- MegaPlay sources (v1.8.185) ----------
+// Every server Anikoto lists (3 sub, 3 dub) resolves to a
+// megaplay.buzz/stream/... embed, and that page contains no media at
+// all: its player asks stream/getSources?id= for the source and the
+// answer carries the HLS URL only inside an AES-256-CBC "enc" blob.
+// Measured 2026-12-24: Anikoto's chain found six servers and the
+// extractor returned zero streams, because the page the miner reads has
+// nothing in it. Decrypting the blob yields a master playlist with three
+// qualities (1080p/720p/480p) and fifteen audio tracks including Arabic.
+const MEGAPLAY_ENC_KEY: &str = "i?LMTAx0Q6,:}50U";
+const MEGAPLAY_ENC_IV: &str = "W0;27ToaUpl_P%'c";
+
+/// The site pads its key and IV with zero bytes to 32 and 16.
+fn megaplay_key_iv() -> ([u8; 32], [u8; 16]) {
+    let mut key = [0u8; 32];
+    let mut iv = [0u8; 16];
+    let kb = MEGAPLAY_ENC_KEY.as_bytes();
+    let ib = MEGAPLAY_ENC_IV.as_bytes();
+    let kl = kb.len().min(32);
+    key[..kl].copy_from_slice(&kb[..kl]);
+    let il = ib.len().min(16);
+    iv[..il].copy_from_slice(&ib[..il]);
+    (key, iv)
+}
+
+/// base64url (no padding) -> AES-256-CBC -> PKCS7 -> the JSON text the
+/// player itself parses ({"file":"https://…/master.m3u8"}).
+fn megaplay_decrypt(enc: &str) -> Option<String> {
+    use base64::Engine;
+    use cbc::cipher::{block_padding::Pkcs7, BlockDecryptMut, KeyIvInit};
+    let mut buf = base64::engine::general_purpose::URL_SAFE_NO_PAD
+        .decode(enc.trim()).ok()?;
+    let (key, iv) = megaplay_key_iv();
+    let plain = cbc::Decryptor::<aes::Aes256>::new(&key.into(), &iv.into())
+        .decrypt_padded_mut::<Pkcs7>(&mut buf).ok()?;
+    String::from_utf8(plain.to_vec()).ok()
+}
+
+/// The player element's data-id is what getSources wants.
+fn megaplay_embed_id(html: &str) -> Option<String> {
+    let lower = html.to_ascii_lowercase();
+    let at = lower.find("data-id=")?;
+    let mut end = (at + 200).min(html.len());
+    while end > at && !html.is_char_boundary(end) {
+        end -= 1;
+    }
+    let id = attr_of(&html[at..end], "data-id")?;
+    if !id.is_empty() && id.chars().all(|c| c.is_ascii_digit()) {
+        Some(id)
+    } else {
+        None
+    }
+}
+
+async fn megaplay_streams(html: &str, page_url: &str, internal: &str)
+    -> Vec<ProviderStream>
+{
+    let mut out: Vec<ProviderStream> = Vec::new();
+    if !host_of(page_url).contains("megaplay") {
+        return out;
+    }
+    let Some(id) = megaplay_embed_id(html) else { return out };
+    let origin = origin_of(page_url);
+    let Some(body) = fetch_xhr(
+        &format!("{origin}/stream/getSources?id={id}"),
+        page_url, internal).await else { return out };
+    let mut urls: Vec<String> = Vec::new();
+    // Encrypted shape: {"enc":"<base64url>"}.
+    if let Some(at) = body.find("\"enc\"") {
+        let rest = &body[at + 5..];
+        if let Some(q) = rest.find('"') {
+            let after = &rest[q + 1..];
+            if let Some(end) = after.find('"') {
+                let enc = after[..end].replace("\\/", "/");
+                if let Some(text) = megaplay_decrypt(&enc) {
+                    if let Some(file) = json_string_value(&text, "file") {
+                        urls.push(file.replace("\\/", "/"));
+                    }
+                }
+            }
+        }
+    }
+    // Plain shape, if the site ever answers without enc. "file" is
+    // skipped here on purpose: the same body lists subtitle tracks that
+    // each carry a "file" key.
+    if urls.is_empty() {
+        for key in ["url", "src", "stream"] {
+            if let Some(v) = json_string_value(&body, key) {
+                if v.contains(".m3u8") || v.contains(".mp4") {
+                    urls.push(v);
+                }
+            }
+        }
+    }
+    for u in urls {
+        if !u.starts_with("http") {
+            continue;
+        }
+        if out.iter().any(|x: &ProviderStream| x.url == u) {
+            continue;
+        }
+        out.push(ProviderStream {
+            provider: internal.to_string(),
+            name: "Direct".to_string(),
+            quality: quality_of_url(&u),
+            url: u,
+            kind: "direct".to_string(),
+            referer: Some(page_url.to_string()),
+            headers: Default::default(),
+            session_id: session_id_for_provider(internal),
+            audio_lang: None,
+        });
     }
     out
 }
@@ -9837,6 +10124,32 @@ mod tests {
     }
 
     #[test]
+    fn the_master_playlist_declares_its_audio_and_subtitle_renditions() {
+        // Trimmed from the real Anikoto/MegaPlay master, 2026-12-24.
+        let body = concat!(
+            "#EXTM3U\n",
+            "#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID=\"aac\",NAME=\"Japanese\",DEFAULT=YES,AUTOSELECT=YES,LANGUAGE=\"ja\",CHANNELS=\"2\",URI=\"audio/ja/index.m3u8\"\n",
+            "#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID=\"aac\",NAME=\"English\",DEFAULT=NO,AUTOSELECT=NO,LANGUAGE=\"en\",CHANNELS=\"2\",URI=\"audio/en/index.m3u8\"\n",
+            "#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID=\"aac\",NAME=\"Arabic\",DEFAULT=NO,AUTOSELECT=NO,LANGUAGE=\"ar\",CHANNELS=\"2\",URI=\"audio/ar/index.m3u8\"\n",
+            "#EXT-X-MEDIA:TYPE=SUBTITLES,GROUP-ID=\"subs\",NAME=\"English\",DEFAULT=NO,LANGUAGE=\"en\",URI=\"subs/en.m3u8\"\n",
+            "#EXT-X-MEDIA:TYPE=SUBTITLES,GROUP-ID=\"subs\",NAME=\"Arabic\",DEFAULT=NO,LANGUAGE=\"ar\",URI=\"subs/ar.m3u8\"\n",
+            "#EXT-X-STREAM-INF:BANDWIDTH=5500000,RESOLUTION=1920x1080,CODECS=\"avc1.4d401f,mp4a.40.2\",AUDIO=\"aac\",NAME=\"1080p\"\n",
+            "index-f1.m3u8\n");
+        let (audio, subs) = media_renditions(body);
+        assert_eq!(audio.len(), 3);
+        assert_eq!(subs.len(), 2);
+        assert_eq!(audio[0].name, "Japanese");
+        assert_eq!(audio[0].lang, "ja");
+        assert!(audio[0].default);
+        assert!(!audio[1].default);
+        assert_eq!(audio[2].lang, "ar");
+        assert_eq!(subs[1].name, "Arabic");
+        // A playlist with no renditions yields none, not a fake original.
+        let (a2, s2) = media_renditions("#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=1\nv.m3u8\n");
+        assert!(a2.is_empty() && s2.is_empty());
+    }
+
+    #[test]
     fn html_is_never_an_hls_playlist() {
         // Wrong-referer CDN answer: 200 text/html for a .m3u8 URL.
         assert_eq!(manifest_reject_category(
@@ -10048,6 +10361,62 @@ mod tests {
         assert!(out[0].url.contains("master.m3u8"));
         assert_eq!(out[0].kind, "direct");
         assert!(zoko_streams("<html>none</html>", "https://x/", "y").is_empty());
+    }
+
+    #[test]
+    fn megaplay_enc_decrypts_to_the_hls_url() {
+        // Real payload captured 2026-12-24 from
+        // megaplay.buzz/stream/getSources?id=180144 (Anikoto, Blue Box S2
+        // E1). If the site rotates the key this fails, which is the point.
+        let enc = "wdeBruh3qqn_i5wUNnyaPeszCWOSwpWUeahtm-fVxGYBCkJuF0tRf8c8ynQtox-5AeuwgB3JwlEgIRTdWBUu1caoMRO0eOh2DralLjjONlAnXGg8o7GnNfVxnqTU7f-rprSPiKAtraM7m_IPxMCx4hMkPhU7o8KpzoSMOpyQoR8";
+        let text = megaplay_decrypt(enc).expect("enc must decrypt");
+        assert_eq!(
+            json_string_value(&text, "file").as_deref(),
+            Some("https://fetch1.nexabloom.top/anime/6defda14c531dd74b2bab5102478163a/7d6e269bf47e005fe9bf0acfd171a8d1/master.m3u8"));
+        // Garbage must not panic.
+        assert!(megaplay_decrypt("not-base64!!").is_none());
+    }
+
+    #[test]
+    fn megaplay_embed_id_comes_from_the_player_element() {
+        let html = "<div id=\"megaplay-player\" data-id=\"180144\"></div>";
+        assert_eq!(megaplay_embed_id(html).as_deref(), Some("180144"));
+        assert!(megaplay_embed_id("<html>none</html>").is_none());
+    }
+
+    #[test]
+    fn a_search_template_that_answers_with_the_home_page_is_a_failure() {
+        // The gogoanime.by /?keyword={q} answer, 2026-12-24: its own
+        // canonical names the site root.
+        let home = r#"<html><head><link rel="canonical" href="https://gogoanime.by/" />
+            <title>Gogoanime | Watch Anime with English Sub and Dub Online Free</title>
+            </head><body><a href="/series/one-piece-1/">One Piece</a>
+            <a href="/series/dandadan-2nd-season-2-2nd/">Dandadan</a></body></html>"#;
+        assert!(search_page_is_home(home));
+        // The real search page has no canonical at all, and a canonical
+        // that names a path is a search page too.
+        let results = r#"<html><head><title>You searched for blue box - Gogoanime</title>
+            </head><body><a href="/category/blue-box-season-2/">Blue Box Season 2</a></body></html>"#;
+        assert!(!search_page_is_home(results));
+        let paged = r#"<html><head><link rel="canonical" href="https://site/?s=blue+box" />
+            </head><body></body></html>"#;
+        assert!(!search_page_is_home(paged));
+        assert_eq!(canonical_path(home).as_deref(), Some(""));
+        // And the provider asks the shape that answers today first.
+        let gogo = spec_of("GogoAnime").expect("gogo");
+        assert_eq!(gogo.search[0], "/?s={q}");
+    }
+
+    #[test]
+    fn the_browser_slot_is_released_however_the_fetch_ends() {
+        *BROWSER_FETCH_BUSY.lock().unwrap() = Some(true);
+        {
+            let _slot = BrowserSlot;
+            assert!(BROWSER_FETCH_BUSY.lock().unwrap().unwrap());
+        }
+        assert!(!BROWSER_FETCH_BUSY.lock().unwrap().unwrap());
+        assert!(BROWSER_RENDER_MS < 14_000);
+        assert!(BROWSER_SLOT_WAIT_MS >= BROWSER_RENDER_MS);
     }
 
     #[test]

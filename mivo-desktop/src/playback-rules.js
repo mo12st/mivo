@@ -350,9 +350,28 @@
     return "off";
   }
 
+  // ---- rule 6 support: the audio list a stream really declares ----
+  // v1.8.186. A master playlist can carry fifteen audio renditions
+  // (Anikoto's does: Japanese, English, Arabic, Hindi, Tamil, Telugu,
+  // ...). Listing them in manifest order buries the one the user came
+  // for, so: Arabic first, then the playlist's own default track, then
+  // the rest in declaration order, deduped by index. Pure, so the
+  // ordering is tested instead of grepped for.
+  function audioTrackOrder(tracks) {
+    const rows = (Array.isArray(tracks) ? tracks : [])
+      .map((tr, i) => ({ tr: tr || {}, i }));
+    const isArabic = (x) => String(x.tr.lang || x.tr.name || "")
+      .toLowerCase().startsWith("ar");
+    const ordered = rows.filter(isArabic)
+      .concat(rows.filter((x) => x.tr.default && !isArabic(x)))
+      .concat(rows.filter((x) => !isArabic(x) && !x.tr.default));
+    const seen = new Set();
+    return ordered.filter((x) => !seen.has(x.i) && seen.add(x.i));
+  }
+
   return { FIRST_FRAME_CEILING_MS, probeBudgetMs, firstFrameVerdict,
     loadingPlan, backdropFor, watchPinRect, pinChanged,
     normalizeLangCode, orderedSubHits, mergeSubHits, subtitleOptions,
     subtitleGroups, dubOptions, pickDubCandidate,
-    cleanUpgradeTarget, applySubtitleSelection };
+    cleanUpgradeTarget, applySubtitleSelection, audioTrackOrder };
 });

@@ -9169,6 +9169,20 @@ const estBytesFor = (q, mins) => {
   const mbps = { 2160: 16, 1440: 10, 1080: 6, 720: 3.5, 576: 2.4, 480: 1.8, 360: 1, 240: 0.6 }[q] || 3;
   return mins ? mbps * 1e6 / 8 * mins * 60 : 0;
 };
+// v1.8.186: a master playlist states what it carries (EXT-X-MEDIA
+// audio and subtitle renditions). probe_stream_size already fetches
+// that playlist, so the declaration rides back with the size and the
+// candidate keeps it; the panel then lists languages a player has not
+// been asked to enumerate yet, which is the only way the native player
+// can show them at all.
+function applyManifestTracks(cand, probe) {
+  if (!cand || !probe) return cand;
+  if (Array.isArray(probe.audio) && probe.audio.length && !cand.audioTracks)
+    cand.audioTracks = probe.audio;
+  if (Array.isArray(probe.subs) && probe.subs.length && !cand.subtitleTracks)
+    cand.subtitleTracks = probe.subs;
+  return cand;
+}
 async function probeCandidateSize(c, q, mins) {
   const { url, referer, headers, sessionId } = candidateRaw(c);
   // Addon titles often carry the real size in text.
@@ -13631,6 +13645,7 @@ async function validatePrepared(item, episode) {
       url: cand.rawUrl || cand.url, referer: cand.referer || null,
       sessionId: cand.sessionId || null,
       headers: cand.headers || null }), 6000, null).catch(() => null);
+    applyManifestTracks(cand, probe);
     if (!ORCH.preparationAccepts(preparations.get(key), key, gen)
         || readinessCtx?.key !== key) return; // stale: page/episode moved
     const identity = expectedRuntimeFor(item, episode);
@@ -17092,6 +17107,10 @@ async function extractDirect(url, provider) {
 // the sources it may switch to and where it is. The bar sends its picks
 // back with script-message, which mpv_window.rs forwards as a Tauri event.
 let nativeSession = null;
+// v1.8.187: which audio language the bar last switched mpv to. mpv's ids
+// are its own, so the panel tracks the language it asked for and the bar
+// confirms, instead of pretending it can read mpv's track list.
+let nativeAudioLang = "";
 // The current player's next-episode action, so the bar's More sheet can
 // advance without knowing anything about the queue.
 let barNextEpisode = null;
@@ -17132,6 +17151,15 @@ function nativeOnBarMessage(payload) {
     nativeSwitchQuality(id, at);
   } else if (name === "mivo-next") {
     if (typeof barNextEpisode === "function") barNextEpisode();
+  } else if (name === "mivo-audio") {
+    // The bar answers every request: "<mpv id> <lang>" or "none <lang>".
+    const [id, code, matches] = String(arg).split(/\s+/);
+    nativeAudioLang = id === "none" ? "" : (code || "");
+    if (id === "none")
+      logEvent(`native-audio switch=miss lang=${code || "-"}`);
+    else if (Number(matches) > 1)
+      logEvent(`native-audio switch=first-of-${matches} lang=${code || "-"} id=${id}`);
+    try { refreshAudioPanel?.(); } catch { /* panel closed */ }
   }
 }
 
@@ -19294,13 +19322,21 @@ function renderVideoPlayer(item, url, opts = {}) {
     // redundant — one English option only, one selection.
     // Server dub rows return only if he enables them in
     // Settings (showServerDubs, persisted, default off).
-    const hlsMulti = typeof hls !== "undefined"
-      && hls?.audioTracks?.length > 1;
+    // v1.8.186: the audio list comes from the player when it has one
+    // (hls.audioTracks) and from the manifest's own declaration when it
+    // does not (cand.audioTracks, filled by the stream probe). The
+    // native player exposes no hls object at all, so before this the
+    // panel had no languages to show even when the stream carried
+    // fifteen of them.
+    const hlsTracks = (typeof hls !== "undefined" && hls?.audioTracks?.length)
+      ? hls.audioTracks
+      : (currentCandidate()?.audioTracks || []);
+    const hlsMulti = hlsTracks.length > 1;
     const lang2 = (x) => {
       const code = ORCH?.audioLangCode ? ORCH.audioLangCode(x) : x;
       return String(code || "").toLowerCase().slice(0, 2);
     };
-    const hlsLangs = hlsMulti ? new Set(hls.audioTracks.map((tr) =>
+    const hlsLangs = hlsMulti ? new Set(hlsTracks.map((tr) =>
       lang2(tr.lang || tr.name || ""))) : new Set();
     const kinds = [...(found.has("original") ? ["original"] : []),
         ...[...found.keys()].filter((k) => k !== "original")]
@@ -19316,12 +19352,34 @@ function renderVideoPlayer(item, url, opts = {}) {
     if (typeof hls !== "undefined" && hls?.audioTracks)
       phaseLog(`audio-panel audioTracks=${hls.audioTracks.length}`
         + ` hlsSubTracks=${hls?.subtitleTracks?.length || 0}`
+        + ` declaredAudio=${hlsTracks.length}`
         + ` serverKinds=${found.size}`);
-    const tracks = hlsMulti
-      ? hls.audioTracks.map((tr, i) => `<button class="asopt ${hls.audioTrack === i ? "on" : ""}" data-atrack="${i}"
-          data-alang="${esc(String(tr.lang || "").toLowerCase())}" data-aname="${esc(tr.name || tr.lang || ("Audio " + (i + 1)))}">
-          <span>${esc(tr.name || tr.lang || ("Audio " + (i + 1)))}</span><small>HLS</small>
-          ${hls.audioTrack === i ? ic("check") : ""}</button>`).join("") : "";
+    // Arabic first (it is what he opens this panel for), then the
+    // playlist's own default track, then the rest in manifest order.
+    // Fifteen rows at once is a list nobody reads, so the tail folds
+    // behind one row that says how many it holds.
+    const audioOrder = RULES?.audioTrackOrder
+      ? RULES.audioTrackOrder(hlsTracks)
+      : hlsTracks.map((tr, i) => ({ tr, i }));
+    const AUDIO_ROWS = 4;
+    const shownAudio = audioShowAll ? audioOrder : audioOrder.slice(0, AUDIO_ROWS);
+    // Which row is the live one: hls.js tells us directly; the native
+    // player is known by the language the bar last confirmed.
+    const trackOn = (i, tr) => hls?.audioTrack === i
+      || (!hls && !!nativeAudioLang
+        && lang2(tr.lang || tr.name || "") === nativeAudioLang);
+    const tracks = shownAudio.map(({ tr, i }) => {
+      const label = tr.name || tr.lang || ("Audio " + (i + 1));
+      const on = trackOn(i, tr);
+      return `<button class="asopt ${on ? "on" : ""}" data-atrack="${i}"
+          data-alang="${esc(String(tr.lang || "").toLowerCase())}" data-aname="${esc(label)}">
+          <span>${esc(label)}</span><small>${esc(String(tr.lang || "").toUpperCase()) || "HLS"}</small>
+          ${on ? ic("check") : ""}</button>`;
+    }).join("")
+      + (audioOrder.length > AUDIO_ROWS
+        ? `<button class="asopt" data-a="audiomore"><span>${t("moreAudioLangs")}</span>`
+          + `<small>${audioShowAll ? t("showLess") : "+" + (audioOrder.length - AUDIO_ROWS)}</small></button>`
+        : "");
     const audioHtml = tracks + kinds.map((kind) => {
       const n = found.get(kind) || 0;
       const tag = kind === cur || !n ? "" : t("dubFoundTag")(n);
@@ -19380,11 +19438,21 @@ function renderVideoPlayer(item, url, opts = {}) {
       box.querySelectorAll("[data-dub]").forEach((b) => b.onclick = () => chooseDub(b.dataset.dub));
       const dsearch = box.querySelector('[data-a="dubsearch"]');
       if (dsearch) dsearch.onclick = () => startDubPass(true);
+      const amore = box.querySelector('[data-a="audiomore"]');
+      if (amore) amore.onclick = () => { audioShowAll = !audioShowAll; paintAudio(); };
       box.querySelectorAll("[data-atrack]").forEach((b) => b.onclick = () => {
         // v1.8.181: a rendition switch is a real engine audio switch.
         const idx = parseInt(b.dataset.atrack, 10);
-        if (!engine?.selectAudio(idx))
-          try { hls.audioTrack = idx; } catch { /* best-effort */ }
+        if (!engine?.selectAudio(idx)) {
+          // v1.8.187: under the native player there is no hls object to
+          // set and mpv owns the track list, so the bar switches by
+          // language and answers with what it did.
+          if (nativeSession)
+            nativeTellBar("audiotrack",
+              (b.dataset.alang || "") + "|" + (b.dataset.aname || ""));
+          else
+            try { hls.audioTrack = idx; } catch { /* best-effort */ }
+        }
         paintAudio();
       });
     }
@@ -19406,6 +19474,7 @@ function renderVideoPlayer(item, url, opts = {}) {
   // Grouped by language in the panel, each track its own row.
   let loadedSubKey = null;
   let subShowAll = new Set();  // languages whose fold is open (stack)
+  let audioShowAll = false;    // the audio tail behind "more languages"
   const streamSubTracks = () => (playCtx?.candidates
       || opts.candidates || [])
     .flatMap((c) => Array.isArray(c?.subtitles) ? c.subtitles
