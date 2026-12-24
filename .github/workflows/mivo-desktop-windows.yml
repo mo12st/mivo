@@ -323,7 +323,11 @@ jobs:
                 $code = $LASTEXITCODE
               } finally {
                 if (-not $p.HasExited) { $p.Kill() }
-                Start-Sleep -Seconds 3
+                # The next case needs the devtools port. Wait for it to be
+                # quiet instead of sleeping three seconds: a fixed sleep let
+                # case 3 measure case 2's app (run 51647371569).
+                & mivo-desktop/scripts/wait-port-free.ps1 -Port 9222 -Seconds 45
+                if ($LASTEXITCODE -ne 0) { $failed += "$($c.dir) (devtools port never freed)" }
               }
               if ($code -ne 0) { $failed += $c.dir }
             }
@@ -357,7 +361,8 @@ jobs:
                 $code = $LASTEXITCODE
               } finally {
                 if (-not $p.HasExited) { $p.Kill() }
-                Start-Sleep -Seconds 3
+                & mivo-desktop/scripts/wait-port-free.ps1 -Port 9222 -Seconds 45
+                if ($LASTEXITCODE -ne 0) { Write-Host "play gate attempt $attempt: the devtools port never went quiet" }
               }
               if ($code -eq 0) { break }
               Write-Host "play gate attempt $attempt failed with $code"
@@ -396,7 +401,8 @@ jobs:
               return $code
             } finally {
               if (-not $p.HasExited) { $p.Kill() }
-              Start-Sleep -Seconds 3
+              & mivo-desktop/scripts/wait-port-free.ps1 -Port 9222 -Seconds 45
+              if ($LASTEXITCODE -ne 0) { Write-Host "download gate phase $name: the devtools port never went quiet" }
             }
           }
           try {
