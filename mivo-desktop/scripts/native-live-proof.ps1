@@ -547,6 +547,20 @@ Remove-Item $crashLog -ErrorAction SilentlyContinue
 # sat below the screen (play at screen y=810) and OS clicks landed
 # nowhere. Size the proof window to fit the display it is clicked on.
 $env:MIVO_WINDOW_SIZE = "960x640"
+# State the fixture's real length in this pass's own log and refuse to
+# start a measurement it can outlast. A fixture ending mid-pass produces
+# a red line that looks like the app's fault; that has already cost a run.
+$fixturePlaylist = (Invoke-WebRequest -Uri ($proofStream -replace "master\.m3u8$", "stream_video.m3u8") `
+  -Headers @{ Referer = $proofReferer } -UseBasicParsing -TimeoutSec 5).Content
+$fixtureSeconds = 0.0
+foreach ($m in [regex]::Matches($fixturePlaylist, "(?m)^#EXTINF:([0-9.]+),")) {
+  $fixtureSeconds += [double]$m.Groups[1].Value
+}
+$clickBudgetSeconds = 90
+Log "geometry: fixture duration=$([math]::Round($fixtureSeconds, 1))s click-pass-budget=${clickBudgetSeconds}s"
+if ($fixtureSeconds -lt $clickBudgetSeconds) {
+  throw "geometry: fixture lasts $([math]::Round($fixtureSeconds, 1))s, shorter than the ${clickBudgetSeconds}s click-pass budget; refusing to start a measurement it can outlast"
+}
 $geo = Start-App -exe $probeLocal -exeArgs "--proof-stream=$proofStream --proof-referer=$proofReferer" -tag "geometry" -cdpPort "9222"
 [void][NativeWin]::SetForegroundWindow($geo.MainWindowHandle)
 Log "geometry: window $($geo.MainWindowHandle), waiting for mpv to draw a picture"
