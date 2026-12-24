@@ -475,12 +475,15 @@ unsafe fn make_container(parent: Hwnd, x: i32, y: i32, w: i32, h: i32) -> Hwnd {
     };
     let _ = win::RegisterClassW(&class);
     // WS_POPUP | WS_VISIBLE | WS_CLIPCHILDREN with the main window as
-    // owner, and WS_EX_TOOLWINDOW so it never takes a taskbar button.
+    // owner, WS_EX_TOOLWINDOW so it never takes a taskbar button, and
+    // WS_EX_NOACTIVATE so clicking the picture never steals keyboard
+    // focus from the app: mouse messages still reach the window (the
+    // bar is pointer-driven), activation does not.
     // A WS_CHILD here is painted under WebView2's composition surface
     // and never seen; an owned top-level window is above its owner.
     // x/y arrive as client coordinates and are converted by the caller.
     let hwnd = win::CreateWindowExW(
-        0x0000_0080, class_name.as_ptr(), ptr::null(),
+        0x0000_0080 | 0x0800_0000, class_name.as_ptr(), ptr::null(),
         0x8000_0000 | 0x1000_0000 | 0x0200_0000,
         x, y, w, h, parent, 0, instance, ptr::null_mut());
     if hwnd != 0 {
@@ -892,6 +895,13 @@ pub fn mpv_place(x: i32, y: i32, w: i32, h: i32) -> Result<(), String> {
     let guard = slot().lock().map_err(|_| "native player lock poisoned".to_string())?;
     let Some(session) = guard.as_ref() else { return Err("nothing playing".to_string()) };
     unsafe {
+        if w <= 0 || h <= 0 {
+            // A dialog is up: HTML drawn under a top-level window is
+            // invisible, so the picture hides until it closes.
+            win::ShowWindow(session.container, 0); // SW_HIDE
+            return Ok(());
+        }
+        win::ShowWindow(session.container, 8); // SW_SHOWNA
         // SWP_NOZORDER | SWP_NOACTIVATE: never steal focus from the app.
         // Owned windows keep their z-order above the owner by themselves.
         let (sx, sy) = to_screen(session.owner, x, y);

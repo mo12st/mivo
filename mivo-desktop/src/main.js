@@ -3532,6 +3532,12 @@ let modalReturnFocus = null;
 let modalItem = null; // content a modal is about (adult-filter close)
 function modal(html, wide = false) {
   closeModal(true);
+  // A dialog is HTML under the top-level video window: hide the
+  // picture while it is up, or the dialog is drawn where nobody sees it.
+  if (currentPlayback?.native) {
+    const inv = window.__TAURI__?.core?.invoke || window.__TAURI__?.invoke;
+    inv?.("mpv_place", { x: 0, y: 0, w: 0, h: 0 }).catch(() => {});
+  }
   uiCue("open");
   modalReturnFocus = document.activeElement;
   const s = document.createElement("div");
@@ -3564,6 +3570,7 @@ const closeModal = (keepFocus = false) => {
   modalItem = null;
   if (!keepFocus) uiCue("close");
   m.remove();
+  if (currentPlayback?.native) nativeSyncRect(true);
   // Hand focus back to whatever opened the dialog (unless a new
   // modal is replacing this one, which sets its own target).
   if (!keepFocus && modalReturnFocus?.isConnected) modalReturnFocus.focus?.({ preventScroll: true });
@@ -17601,12 +17608,29 @@ let nativeRect = null;
 // resize, a move or a fullscreen toggle has to move it. The state event
 // is the free clock for the layout check; a window move changes no
 // client rect, so it forces the sync past the cache below.
+function nativeVideoRect() {
+  const el = $("#player");
+  if (!el) return null;
+  const r = el.getBoundingClientRect();
+  // The HTML header (back + title) lives inside the player rect, and a
+  // top-level video window over the whole rect would cover it. The
+  // picture starts below the header; the mpv bar owns the bottom.
+  const top = el.querySelector(".top")?.getBoundingClientRect();
+  const inset = top ? Math.max(0, Math.round(top.bottom - r.top)) : 0;
+  return { x: Math.round(r.left), y: Math.round(r.top) + inset,
+    w: Math.max(1, Math.round(r.width)),
+    h: Math.max(1, Math.round(r.height) - inset) };
+}
 function nativeSyncRect(force = false) {
   if (!currentPlayback?.native) return;
   const invoke = window.__TAURI__?.core?.invoke || window.__TAURI__?.invoke;
-  const el = $("#player");
-  if (!invoke || !el) return;
-  const r = el.getBoundingClientRect();
+  if (!invoke) return;
+  if ($("#modal")) {
+    invoke("mpv_place", { x: 0, y: 0, w: 0, h: 0 }).catch(() => {});
+    return;
+  }
+  const r = nativeVideoRect();
+  if (!r) return;
   const x = Math.round(r.left), y = Math.round(r.top);
   const w = Math.max(1, Math.round(r.width)), h = Math.max(1, Math.round(r.height));
   if (!force && nativeRect && Math.abs(nativeRect.x - x) < 2 && Math.abs(nativeRect.y - y) < 2
@@ -17671,7 +17695,7 @@ function nativePlayAttempt(url, opts, fallbackHtml5) {
     const invoke = window.__TAURI__?.core?.invoke || window.__TAURI__?.invoke;
     if (!invoke || !url) return false;
     const el = $("#player") || document.body;
-    const r = el.getBoundingClientRect();
+    const r = nativeVideoRect() || el.getBoundingClientRect();
     const headers = Object.entries(opts?.headers || {})
       .filter(([k, v]) => k && v != null)
       .map(([k, v]) => [k, String(v)]);
@@ -17688,15 +17712,15 @@ function nativePlayAttempt(url, opts, fallbackHtml5) {
       url, headers, nativeControls: !!settings.nativeControls,
       // A title resumes where it was left; 0 means from the start.
       start: Number(opts?.start) || 0,
-      x: Math.round(r.left), y: Math.round(r.top),
-      w: Math.max(1, Math.round(r.width)), h: Math.max(1, Math.round(r.height)),
+      x: Math.round(r.x ?? r.left), y: Math.round(r.y ?? r.top),
+      w: Math.max(1, Math.round(r.w ?? r.width)), h: Math.max(1, Math.round(r.h ?? r.height)),
       options: nativePlayOptions(opts),
     });
     if (playback) playback.native = true;
     logEvent(`native-play-issued host=${hostOfUrl(url)}`);
     pending.then(() => {
       logEvent(`native-play host=${hostOfUrl(url)}`
-        + ` rect=${Math.round(r.width)}x${Math.round(r.height)}`
+        + ` rect=${Math.round(r.w ?? r.width)}x${Math.round(r.h ?? r.height)}`
         + ` hls=${currentPlayback?.hls ? 1 : 0}`);
       // The bar cannot see the app's sources, so it is told what they are;
       // the pick comes back as mivo-quality.
