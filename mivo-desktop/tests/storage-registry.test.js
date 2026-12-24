@@ -3,9 +3,13 @@ const assert = require("node:assert/strict");
 const R = require("../src/storage-registry.js");
 const S = require("../src/storage.js");
 
-test("registry covers the pinned 69-key inventory with owners", () => {
-  assert.equal(R.REGISTRY.length, 69);
-  assert.deepEqual(R.validateRegistry(), { ok: true, errors: [], count: 69 });
+test("registry covers the pinned 72-key inventory with owners", () => {
+  // 69 at the first pin, plus the three list keys a scan of src found
+  // undeclared: mivo-mylist, mivo-ratings, mivo-watching. The count is
+  // pinned so adding a key is a decision someone makes, not a number
+  // that drifts.
+  assert.equal(R.REGISTRY.length, 72);
+  assert.deepEqual(R.validateRegistry(), { ok: true, errors: [], count: 72 });
   assert.ok(R.REGISTRY.every((entry) => entry.owner && entry.kind && entry.sync && entry.retention));
 });
 
