@@ -52,6 +52,21 @@ jobs:
         working-directory: mivo-desktop
         run: npm install
 
+      # The suite existed and CI never ran it, so a test could fail on main
+      # without anyone seeing it. This is the step that makes the registry
+      # test (an undeclared storage key fails here) and the rest of the
+      # suite an actual gate.
+      - name: Unit tests
+        working-directory: mivo-desktop
+        run: npm test
+
+      # The behavioural harness was unit-tested and run by nothing, so a play
+      # or identity defect could still ship green. This runs real functions and
+      # real identity comparisons on the Windows runner and fails the job.
+      - name: Behavioural gate (real logic, not source text)
+        working-directory: mivo-desktop
+        run: node scripts/behavioral-gate.mjs "$env:RUNNER_TEMP/behavioural-gate"
+
       # The installer carries the native player. libmpv-2.dll is 123 MB and
       # is not in git, so the pinned build is fetched and both hashes are
       # checked before the bundle is built: a missing or wrong DLL fails the
