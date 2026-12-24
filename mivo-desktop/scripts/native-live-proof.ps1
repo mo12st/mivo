@@ -193,7 +193,18 @@ $until = (Get-Date).AddSeconds(30)
 while ((Get-Date) -lt $until -and -not (Test-Path $portFile)) { Start-Sleep -Milliseconds 250 }
 if (-not (Test-Path $portFile)) { throw "proof stream server never wrote its port" }
 $streamPort = (Get-Content $portFile -Raw).Trim()
-$proofStream = "http://127.0.0.1:$streamPort/master.m3u8"
+# The proxy's SSRF guard rightly refuses loopback/private upstreams, so a
+# controlled stream on 127.0.0.1 can never pass through it (run
+# 51621569339: bad stream url, 502 by design). A public-looking name
+# bound to this machine in hosts passes the guard's text check, resolves
+# locally only here, and the server still 403s without the Referer, so
+# the request is still forced through the proxy.
+$hostsFile = Join-Path $env:SystemRoot "System32\drivers\etc\hosts"
+if (-not (Select-String -Path $hostsFile -Pattern "proof\.mivo\.test" -Quiet)) {
+  Add-Content -Path $hostsFile -Value "127.0.0.1 proof.mivo.test"
+}
+Log "mechanism: hosts entry proof.mivo.test -> 127.0.0.1"
+$proofStream = "http://proof.mivo.test:$streamPort/master.m3u8"
 Log "mechanism: controlled stream $proofStream (403 without referer)"
 try {
   Invoke-WebRequest -Uri $proofStream -UseBasicParsing -TimeoutSec 5 | Out-Null
@@ -224,7 +235,7 @@ if (Test-Path $crashLog) {
   $mplaying = @($mlog | Where-Object { $_ -match 'mpv:' -and $_ -match 'Playing:' })
   $mvideo = @($mlog | Where-Object { $_ -match 'mpv:' -and $_ -match '\(\+\) Video' })
   $merrored = @($mlog | Where-Object { $_ -match 'mpv stopped on error' })
-  $mdoor = @($mlog | Where-Object { $_ -match 'loopback in kind=stream' })
+  $mdoor = @($mlog | Where-Object { $_ -match 'loopback\] in kind=stream' })
   $mbound = @($mlog | Where-Object { $_ -match 'loopback\] listening port=' })
   Log "mechanism: mpv Playing: lines=$($mplaying.Count) video-track lines=$($mvideo.Count) mpv-errors=$($merrored.Count) loopback-stream-requests=$($mdoor.Count) listener-bound=$($mbound.Count)"
   $mplaying | Select-Object -Last 2 | ForEach-Object { Log "mechanism log: $_" }
@@ -267,7 +278,7 @@ if (Test-Path $crashLog) {
   $playing = @($log | Where-Object { $_ -match 'mpv:' -and $_ -match 'Playing:' })
   $video = @($log | Where-Object { $_ -match 'mpv:' -and $_ -match '\(\+\) Video' })
   $errored = @($log | Where-Object { $_ -match 'mpv stopped on error' })
-  $door = @($log | Where-Object { $_ -match 'loopback in kind=stream' })
+  $door = @($log | Where-Object { $_ -match 'loopback\] in kind=stream' })
   $bound = @($log | Where-Object { $_ -match 'loopback\] listening port=' })
   Log "native: mpv Playing: lines=$($playing.Count) video-track lines=$($video.Count) mpv-errors=$($errored.Count) loopback-stream-requests=$($door.Count) listener-bound=$($bound.Count)"
   $playing | Select-Object -Last 2 | ForEach-Object { Log "native log: $_" }
@@ -309,6 +320,16 @@ try {
 }
 Log "mechanism-html5: harness exit=$mcode"
 if ($mcode -ne 0) { $failed += "mechanism-html5: no video clock moved through the loopback door" }
+if (Test-Path $crashLog) {
+  Copy-Item $crashLog (Join-Path $outFull "crash.log.mechanism-html5") -Force
+  $mhlog = Get-Content $crashLog
+  $mhdoor = @($mhlog | Where-Object { $_ -match 'loopback\] in kind=stream' })
+  Log "mechanism-html5: loopback-stream-requests=$($mhdoor.Count)"
+  $mhdoor | Select-Object -First 3 | ForEach-Object { Log "mechanism-html5 log: $_" }
+  if ($mhdoor.Count -lt 2) { $failed += "mechanism-html5: playlist children did not come back through the loopback door (requests=$($mhdoor.Count))" }
+} else {
+  $failed += "mechanism-html5: no crash.log was written at $crashLog"
+}
 try { Stop-Process -Id $server.Id -Force -ErrorAction SilentlyContinue } catch { }
 Remove-Item $crashLog -ErrorAction SilentlyContinue
 

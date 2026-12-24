@@ -129,8 +129,18 @@ async function main() {
   // Which door the picture came through. The whole point of this pass is
   // that it is the loopback socket and not the custom scheme, so it is
   // measured rather than assumed.
-  const door = /^http:\/\/127\.0\.0\.1:\d+\//.test(String(last?.src || ""))
-    ? "loopback" : (last?.src ? "other" : "none");
+  // HLS through hls.js plays from a MediaSource blob, so currentSrc can
+  // never show the loopback door for an HLS stream (run 51621569339:
+  // door=other, src=blob:...). The door for HLS is read from the ring:
+  // stream-base said loopback and hls.js attached, so its XHRs went to
+  // the socket. The runner script also counts the Rust loopback lines
+  // for this pass, which is the harder evidence.
+  const src = String(last?.src || "");
+  const ringDoor = lines.some((l) => /stream-base door=loopback/.test(l))
+    && lines.some((l) => /hls-attach/.test(l));
+  const door = /^http:\/\/127\.0\.0\.1:\d+\//.test(src)
+    ? "loopback"
+    : (src.startsWith("blob:") && ringDoor ? "loopback" : (src ? "other" : "none"));
   log(`ok=${ok} door=${door} video=${JSON.stringify(last)}`);
   // The discriminator pair, in one place: the preflight probe fetches the
   // stream from Rust without going through the proxy, so "prepared" there
