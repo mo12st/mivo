@@ -103,6 +103,84 @@ jobs:
           "frame-sw $($bmp.Width)x$($bmp.Height) -> png" | Tee-Object -FilePath pilot-verify.txt -Append
           $bmp.Dispose()
 
+      - name: Track gate (the right track really plays)
+        working-directory: mivo-desktop/pilot-mpv
+        run: |
+          $ErrorActionPreference = "Stop"
+          $PSNativeCommandUseErrorActionPreference = $false
+          $env:MIVO_LIBMPV = Join-Path $PWD "libmpv-2.dll"
+          $env:PILOT_OUT = Join-Path $PWD "out"
+          $media = Join-Path $PWD "..\tests\media\odyssey-pilot.mkv"
+          ./target/release/mivo-mpv-pilot.exe --tracks $media
+          $code = $LASTEXITCODE
+          if (-not (Test-Path out/tracks.json)) { throw "tracks.json was not written (exit $code)" }
+          $j = Get-Content out/tracks.json -Raw | ConvertFrom-Json
+          if ($code -ne 0) { throw "the track gate exited $code" }
+          if (-not $j.ok) { throw "the track gate reported not ok" }
+          $eng = $j.audio[0]
+          $ara = $j.audio[1]
+          "track gate: eng $($eng.measured_hz) Hz over $($eng.slices) slices, ara $($ara.measured_hz) Hz over $($ara.slices) slices" |
+            Tee-Object -FilePath pilot-verify.txt -Append
+          if ([math]::Abs([int]$eng.measured_hz - 440) -gt 18) { throw "the english track measured $($eng.measured_hz) Hz, expected 440" }
+          if ([math]::Abs([int]$ara.measured_hz - 880) -gt 35) { throw "the arabic track measured $($ara.measured_hz) Hz, expected 880" }
+          if ($j.switches.Count -ne 2) { throw "expected two switch runs, got $($j.switches.Count)" }
+          foreach ($s in $j.switches) {
+            if (-not $s.ok) { throw "the switch $($s.name) did not land on the right track in both halves" }
+            if ([int]$s.from_aid -eq 1 -and [int]$s.to_aid -ne 2) { throw "the forward switch did not ask for track 2" }
+            if ([int]$s.from_aid -eq 2 -and [int]$s.to_aid -ne 1) { throw "the reverse switch did not ask for track 1" }
+            if ([int]$s.before_hz -eq [int]$s.after_hz) { throw "the switch $($s.name) asserts one frequency twice" }
+            "track gate: switch $($s.name) asked at $($s.requested_pos)s, the sound changed at $($s.measured_pos)s (lag $($s.lag)s), $($s.before.Count) slices before at $($s.before_hz) Hz, $($s.after.Count) after at $($s.after_hz) Hz" |
+              Tee-Object -FilePath pilot-verify.txt -Append
+          }
+          if ([int]$j.subs.control_pixels -ne 0) { throw "the control frame is not stable: $($j.subs.control_pixels) px" }
+          if (-not $j.subs.ok) { throw "the subtitle track was not drawn" }
+          "track gate: subs differ in $($j.subs.diff_pixels) px with $($j.subs.diff_in_bottom) in the bottom band" |
+            Tee-Object -FilePath pilot-verify.txt -Append
+
+      - name: Track gate failure lines (a track that is absent, a decoder that is missing)
+        working-directory: mivo-desktop/pilot-mpv
+        run: |
+          $ErrorActionPreference = "Continue"
+          $PSNativeCommandUseErrorActionPreference = $false
+          $env:MIVO_LIBMPV = Join-Path $PWD "libmpv-2.dll"
+          $env:PILOT_OUT = Join-Path $PWD "out"
+          $media = Join-Path $PWD "..\tests\media\odyssey-pilot.mkv"
+
+          $absent = & ./target/release/mivo-mpv-pilot.exe --tracks-absent $media 2>&1
+          $absentExit = $LASTEXITCODE
+          $absentText = ($absent | Out-String)
+          Write-Host $absentText
+          "absent-track exit=$absentExit" | Tee-Object -FilePath pilot-verify.txt -Append
+          if ($absentExit -ne 3) { throw "the absent-track run exited $absentExit, expected 3" }
+          $absentLines = @($absent | Where-Object { $_ -match "track gate:" })
+          if ($absentLines.Count -ne 1) { throw "expected exactly one 'track gate:' line, got $($absentLines.Count)" }
+          if ($absentLines[0] -notmatch "requested audio track 99 is not in this file") {
+            throw "the line does not name the absent track: $($absentLines[0])"
+          }
+          if ($absentLines[0] -notmatch "so nothing was played") {
+            throw "the line does not say that nothing was played: $($absentLines[0])"
+          }
+          "absent-track line: $($absentLines[0])" | Tee-Object -FilePath pilot-verify.txt -Append
+
+          $nodec = & ./target/release/mivo-mpv-pilot.exe --tracks-nodecoder $media 2>&1
+          $nodecExit = $LASTEXITCODE
+          $nodecText = ($nodec | Out-String)
+          Write-Host $nodecText
+          "decoder-unavailable exit=$nodecExit" | Tee-Object -FilePath pilot-verify.txt -Append
+          if ($nodecExit -ne 3) { throw "the decoder-unavailable run exited $nodecExit, expected 3" }
+          $nodecLines = @($nodec | Where-Object { $_ -match "track gate:" })
+          if ($nodecLines.Count -ne 1) { throw "expected exactly one 'track gate:' line, got $($nodecLines.Count)" }
+          if ($nodecLines[0] -notmatch "produced 0 samples: ") {
+            throw "the line does not name the cause: $($nodecLines[0])"
+          }
+          if ($nodecLines[0] -notmatch "audio track 1") {
+            throw "the line does not name the track: $($nodecLines[0])"
+          }
+          "decoder line: $($nodecLines[0])" | Tee-Object -FilePath pilot-verify.txt -Append
+          # Both runs are supposed to exit 3, so the step must not inherit
+          # that as its own exit code: every assertion above has already run.
+          exit 0
+
       - name: What the runner cannot prove, stated beside the result
         if: always()
         run: |
@@ -111,7 +189,12 @@ jobs:
             "no hardware decode: hwdec is off in this job",
             "the runner CPU has AVX2, so the non-AVX2 path is untested",
             "local fixture only: no network, no provider, no CDN",
-            "unsigned binary fetched without the mark of the web: SmartScreen untested"
+            "unsigned binary fetched without the mark of the web: SmartScreen untested",
+            "track gate: the WAV proves what libmpv decoded, not what a speaker plays",
+            "track gate: covers the codecs in odyssey-pilot.mkv (AAC, ASS), nothing else",
+            "track gate: the switch runs through a named pipe drained at 1x audio time, so it proves the switch lands on the right track on a real-time sink, not that a hardware audio device behaves the same",
+            "track gate: the ao may lead the drain by up to the pipe buffer (about 0.2s of audio); the switch guard is 0.75s and is sized around that",
+            "track gate: the lag between the switch request and the change in the drained sound (about 3.4s here) is this harness's pipeline depth, not the app's switch latency: the instrument proves the switch lands, it does not time it"
           ) | Tee-Object -FilePath pilot-limits.txt
 
       - name: Upload pilot artifacts

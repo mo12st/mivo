@@ -29,6 +29,9 @@ It exists to answer three questions with evidence rather than opinion:
     mivo-mpv-pilot --decode-only <file>
     mivo-mpv-pilot --render-sw <file> [--seconds N] [--size 640x360]
     mivo-mpv-pilot --embed <file> [--seconds N]
+    mivo-mpv-pilot --tracks <file>
+    mivo-mpv-pilot --tracks-absent <file>    # exits 3, expected
+    mivo-mpv-pilot --tracks-nodecoder <file> # exits 3, expected
     mivo-mpv-pilot --render <file>      # exits 3, see below
 
 `--decode-only` sets `vo=null ao=null`, loads the file, waits for
@@ -53,6 +56,46 @@ way. It renders for `--seconds`, then writes `render-sw.json` and
 single colour. The JSON carries the number of frames rendered, the
 number of distinct colours and the mean luminance, so a black frame is
 a stated fact in the log rather than something a person has to notice.
+
+`--tracks` is the track gate. It answers the question a person asks when a
+film comes up in the wrong language: not which track is selected, but which
+track came out. Each audio track is played into a WAV through `ao=pcm`, and
+the dominant frequency of every half-second slice is measured (Goertzel).
+The fixture's two AAC tracks are titled 440 Hz and 880 Hz, so a slice that
+measures 880 Hz when track 2 was asked for is evidence that the Arabic
+track is what played. It then switches track mid-playback, in one
+continuous WAV, in both directions (English to Arabic and Arabic to
+English), and judges it by where the drained sound actually changes track:
+the audio must start on the first track, end on the second, change exactly
+once, and never change before the switch was requested. The lag between the
+request and the change is measured and printed, not assumed away.
+
+The switch runs go through a named pipe drained at one second of audio per
+second, because ao=pcm on a file is an untimed output: it takes the whole
+stream before wall time exists, so a switch "at three seconds" would have no
+moment to happen at. The pipe blocks the ao the way a speaker does, which
+gives the player a clock that runs in real time. The drain is exactly 1x, in
+one tenth of a second chunks. For subtitles it renders the same frame
+twice, once with the ASS track and once without, and counts changed pixels:
+`sub-text` non-empty only proves a string exists, a pixel diff in the
+bottom band proves the line was drawn. Two independent no-subtitle captures
+are the control and must be identical. The gate writes `tracks.json`,
+`track-eng.wav`, `track-ara.wav`, `track-switch.wav` and three BMPs.
+
+`--tracks-absent` asks for audio track 99, which the fixture does not have.
+It prints one line naming the requested track and saying nothing was
+played, then proves nothing was played by asserting the WAV has zero
+samples: a silent fallback to the default track is the failure this exists
+to catch. It exits 3 because the run is expected to fail, and the workflow
+asserts both the exit code and the line.
+
+`--tracks-nodecoder` forces a track that cannot produce sound. It tries two
+ways, because libmpv accepts `ad=no` and then ignores it: first no audio
+decoder at all, then an audio output path that cannot be opened. Whichever
+one actually produces zero samples is reported, and the line has to name the
+track and the cause, then exit 3. What is not exercised: a codec this
+libmpv build genuinely cannot decode. The fixture is AAC, this build decodes
+AAC, and every way of asking for a missing decoder was accepted and ignored.
 
 `--render` (the D3D11 render API) exits 3 with a message, and the reason
 is worth keeping: a hosted runner has no GPU driver, so D3D11 there is
