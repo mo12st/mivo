@@ -17771,6 +17771,7 @@ try {
 // Without it a film watched natively would leave no trace: Continue Watching
 // would never move and a resume would always start at zero.
 let nativeSink = null;
+let nativePointerHandler = null;
 let nativeRect = null;
 // The native picture is a top-level window owned by the app window, so
 // it does not follow a layout change or a window move by itself: a
@@ -17849,6 +17850,12 @@ function nativeOnState(state) {
 try {
   const ev = window.__TAURI__?.event;
   if (ev?.listen) ev.listen("mivo://mpv-state", (e) => nativeOnState(e.payload));
+  // The picture is a native window: Rust forwards its pointer messages
+  // here. Without this listener clicking the film did nothing at all -
+  // no pause, no wake - however correct the window geometry was.
+  if (ev?.listen) ev.listen("mivo://mpv-pointer", (e) => {
+    try { nativePointerHandler?.(e.payload); } catch { /* pointer only */ }
+  });
   // mpv reports a shader that will not compile as a warning. A preset that is
   // on but drawing nothing is worse than one that is off, so the app says it
   // once, in one line, and the trace carries shader=failed.
@@ -18811,6 +18818,33 @@ function renderVideoPlayer(item, url, opts = {}) {
   };
   el.addEventListener("mousemove", wake);
   wake();
+  // Picture pointer, forwarded from the native window: move wakes the
+  // controls, a click pauses/resumes (delayed so a double click can
+  // seek/fullscreen instead), wheel changes volume. Same meanings as
+  // clicking the HTML5 surface.
+  nativePointerHandler = (p) => {
+    if (!currentPlayback?.native || !document.body.contains(el)) return;
+    wake();
+    if (!p) return;
+    if (p.kind === "up") {
+      clearTimeout(clickTimer);
+      clickTimer = setTimeout(togglePlay, 220);
+    } else if (p.kind === "dblclick") {
+      clearTimeout(clickTimer);
+      const x = Number(p.xFrac) || 0.5;
+      if (!settings.doubleClickSeek) $("#p-fs")?.click();
+      else if (x < 0.4) { jump(-settings.seekStep); flashSeek(`-${settings.seekStep}s`, "left"); }
+      else if (x > 0.6) { jump(settings.seekStep); flashSeek(`+${settings.seekStep}s`, "right"); }
+      else $("#p-fs")?.click();
+    } else if (p.kind === "wheel") {
+      const vol = $("#p-vol");
+      if (vol) {
+        vol.value = String(Math.max(0, Math.min(100,
+          Number(vol.value || 100) + (Number(p.delta) > 0 ? 5 : -5))));
+        vol.dispatchEvent(new Event("input", { bubbles: true }));
+      }
+    }
+  };
   const isHls = !!opts.hls || /\.m3u8(\?|$)/i.test(url)
     || (() => { try { return /\.m3u8/i.test(decodeURIComponent(url)); } catch { return false; } })();
   const attachHls = () => {

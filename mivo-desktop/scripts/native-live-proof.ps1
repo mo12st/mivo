@@ -596,6 +596,8 @@ try {
       $failed += "click-control: the clock stopped after a click outside the picture ($($geoJson.timeText) -> $ctlAfter), so the harness is not clicking where it thinks"
     }
     Log "click: OS click on play at screen $cx,$cy time-before=$ctlAfter"
+    $diag = "play=$($geoJson.play | ConvertTo-Json -Compress) inner=$($geoJson.inner | ConvertTo-Json -Compress) dpr=$($geoJson.dpr) origin=$($origin.Left),$($origin.Top) class=$($geoJson.playerClass) atPlay=$($geoJson.atPlay | ConvertTo-Json -Compress)"
+    Write-Host "::warning title=click-diag::$($diag -replace '%', '%25')"
     [void][NativeWin]::SetForegroundWindow($geo.MainWindowHandle)
     [void][NativeWin]::SetCursorPos($cx, $cy)
     Start-Sleep -Milliseconds 300
