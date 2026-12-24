@@ -77,7 +77,9 @@ test("a cookie gate that still answers 403 tries the webview", () => {
   // outright; it must call browser_fetch_html first.
   const arm = rust.match(/Err\(FetchPageError::CookieGate\) => \{([\s\S]*?)\n            \}/);
   assert.ok(arm, "the final CookieGate arm exists");
-  assert.match(arm[1], /browser_fetch_html\(url, 14000\)/);
+  // The budget is the gate's own constant (8s since the queue landed),
+  // not a number written into the call.
+  assert.match(arm[1], /browser_fetch_html\(url, BROWSER_RENDER_BUDGET_MS\)/);
   assert.match(arm[1], /return Err\("HTTP 403"\.to_string\(\)\)/);
   // The first retry with the captured cookie is untouched.
   assert.match(rust, /Err\(FetchPageError::CookieGate\) if !cookie_retried => \{\s*\n\s*cookie_retried = true;/);

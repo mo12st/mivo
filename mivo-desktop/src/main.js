@@ -11190,6 +11190,14 @@ const qNum = (c) => {
 const effQ = (c) => qNum(c) || 480;
 const isPlayable = (c) => !!c?.url && c.kind === "direct"
   && !(ORCH?.excludedPlaybackSource && ORCH.excludedPlaybackSource(c));
+// Audio renditions that actually failed on this stream, keyed per work
+// and index. A row is marked only after its own rendition failed once
+// (never pre-marked from a guess), and the mark clears when a later tap
+// on it succeeds. A missing rendition must never be able to fail the
+// stream: the player reverts to the last track that worked.
+const audioTrackFailed = new Set();
+let audioTrackBefore = 0;
+const audioTrackKey = (work, index) => `${work || "-"}|${index}`;
 // v1.8.79: the single reading of the quality setting. "" and null mean
 // Auto, exactly as the label has always shown; before this the start-level
 // cap compared the raw value and took the pinned path for those.
@@ -18726,6 +18734,22 @@ function renderVideoPlayer(item, url, opts = {}) {
         + ` msg=${String(data?.error?.message || data?.response?.text || "-").replace(/\s+/g, " ").slice(0, 90)}`
         + ` url=${hostOfUrl(data?.frag?.url || data?.url || data?.response?.url || "")}`);
       if (!data?.fatal || !document.body.contains(video)) return;
+      // A rendition the CDN does not serve is a missing ROW, not a dead
+      // stream: revert to the track that worked, keep playing, and mark
+      // that row. This sits before the generic recovery, which would
+      // otherwise see the 404 and fail the whole candidate over.
+      if (/audioTrack/i.test(String(data?.details || ""))) {
+        const want = typeof hls?.audioTrack === "number" ? hls.audioTrack : null;
+        const back = audioTrackBefore || 0;
+        try { hls.audioTrack = back; } catch { /* gone */ }
+        if (want != null)
+          audioTrackFailed.add(audioTrackKey(workKey(playCtx?.item, playCtx?.episode), want));
+        phaseLog(`audio-track-fail index=${want ?? "-"} reverted=${back}`
+          + ` status=${data?.response?.code ?? "-"}`
+          + ` details=${data?.details || "?"}`);
+        refreshAudioPanel?.();
+        return;
+      }
       const decision = ORCH?.decideHlsRecovery
         ? ORCH.decideHlsRecovery(data, hlsRecovery)
         : { action: "failover" };
@@ -18756,6 +18780,17 @@ function renderVideoPlayer(item, url, opts = {}) {
     });
     // Multi-audio HLS: the dub is an audio rendition of THIS
     // stream — surface it in the panel, no server switch needed.
+    hls.on(window.Hls.Events.AUDIO_TRACK_SWITCHED, (_e, d) => {
+      // A switch that landed proves that rendition is served: clear its
+      // mark, so a panel that once said "not on this CDN" stops saying
+      // it once the CDN carries it.
+      const idx = Number(d?.id);
+      if (Number.isFinite(idx)) {
+        audioTrackBefore = idx;
+        const k = audioTrackKey(workKey(playCtx?.item, playCtx?.episode), idx);
+        if (audioTrackFailed.delete(k)) refreshAudioPanel?.();
+      }
+    });
     hls.on(window.Hls.Events.AUDIO_TRACKS_UPDATED, () => {
       // v1.8.181: look for Arabic audio whatever the preference is.
       // dubLang defaults to "original", so before this the app never
@@ -19681,18 +19716,71 @@ function renderVideoPlayer(item, url, opts = {}) {
       phaseLog(`audio-panel audioTracks=${hls.audioTracks.length}`
         + ` hlsSubTracks=${hls?.subtitleTracks?.length || 0}`
         + ` serverKinds=${found.size}`);
-    const tracks = hlsMulti
-      ? hls.audioTracks.map((tr, i) => `<button class="asopt ${hls.audioTrack === i ? "on" : ""}" data-atrack="${i}"
-          data-alang="${esc(String(tr.lang || "").toLowerCase())}" data-aname="${esc(tr.name || tr.lang || ("Audio " + (i + 1)))}">
-          <span>${esc(tr.name || tr.lang || ("Audio " + (i + 1)))}</span><small>HLS</small>
-          ${hls.audioTrack === i ? ic("check") : ""}</button>`).join("") : "";
-    const audioHtml = tracks + kinds.map((kind) => {
-      const n = found.get(kind) || 0;
-      const tag = kind === cur || !n ? "" : t("dubFoundTag")(n);
-      return `<button class="asopt ${kind === cur ? "on" : ""}" data-dub="${kind}">
-        <span>${dubLabel(kind)}</span>${tag ? `<small>${tag}</small>` : ""}
-        ${kind === cur ? ic("check") : ""}</button>`;
+    // Every audio track the stream carries is a row (his 2026-12-24
+    // rule: every dub, not a curated few): the manifest's own
+    // renditions, the file's track languages, and the server dubs the
+    // hunt found. Nothing is folded away, an Arabic row says which
+    // Arabic it is where the stream says so, and a dub from a site is
+    // named by that site.
+    const rows = RULES?.audioRows ? RULES.audioRows({
+      hlsTracks: (typeof hls !== "undefined" && hls?.audioTracks) || [],
+      audioLangs: Array.isArray(currentCandidate()?.audioLangs)
+        ? currentCandidate().audioLangs : [],
+      candidates: playCtx?.candidates || opts.candidates || [],
+      dubKindOf: (c) => audioKind(c),
+    }) : [];
+    const formTag = (r) => r.form === "eg" ? t("formEgyptian")
+      : r.form === "fusha" ? t("formFusha") : "";
+    // One name per row: the language (both scripts, as langName gives it),
+    // then the Arabic form, then a name or a site only when it adds
+    // something. "English \u00b7 English" was a defect he would call broken,
+    // and he would be right.
+    const rowLabel = (r) => RULES?.audioRowLabel
+      ? RULES.audioRowLabel({
+        base: r.origin === "server" ? dubLabel(r.lang) : langName(r.lang),
+        form: formTag(r),
+        name: r.origin === "hls" ? r.name : "",
+        site: r.origin === "server" ? r.site : "",
+      })
+      : [r.origin === "server" ? dubLabel(r.lang) : langName(r.lang),
+        formTag(r)].filter(Boolean).join(" \u00b7 ");
+    const wk = workKey(playCtx?.item, playCtx?.episode);
+    const audioHtml = rows.map((r) => {
+      const on = r.origin === "hls" ? hls?.audioTrack === r.index
+        : r.origin === "server" ? r.lang === cur : false;
+      // A row the CDN does not serve is marked only after its own
+      // rendition failed once; it stays listed, because listing every
+      // track is the rule, and it stays tappable so a later tap can
+      // clear the mark.
+      const dead = r.origin === "hls"
+        && audioTrackFailed.has(audioTrackKey(wk, r.index));
+      const tag = r.origin === "hls" ? "HLS"
+        : r.origin === "file" ? t("audioInFile") : "";
+      const n = r.origin === "server" ? (found.get(r.lang) || 0) : 0;
+      const note = dead ? t("audioTrackDead")
+        : tag || (n > 1 ? t("dubFoundTag")(n) : "");
+      const label = `<span>${esc(rowLabel(r))}</span>`
+        + (note ? `<small>${esc(note)}</small>` : "")
+        + (on ? ic("check") : "");
+      // A track the file carries but the manifest did not name cannot be
+      // selected, so it does not look like a button (his rule: a row that
+      // looks tappable and does nothing is a lie in a quieter register).
+      if (r.origin === "file")
+        return `<div class="asopt static" aria-disabled="true">${label}</div>`;
+      // The native bar switches by language and name (main.js reads
+      // dataset.alang / dataset.aname when it sends audiotrack), so the
+      // row has to carry the code and the name the stream itself
+      // reports - not the display label, which is already translated.
+      const attr = r.origin === "hls"
+        ? `data-atrack="${r.index}" data-alang="${esc(String(r.lang || "").toLowerCase())}"`
+          + ` data-aname="${esc(r.name || "")}"`
+        : `data-dub="${esc(r.lang)}"`;
+      return `<button class="asopt ${on ? "on" : ""}${dead ? " dead" : ""}" ${attr}>${label}</button>`;
     }).join("")
+      + (cur === "original" || found.has("original")
+        ? `<button class="asopt ${cur === "original" ? "on" : ""}" data-dub="original">
+            <span>${dubLabel("original")}</span>${cur === "original" ? ic("check") : ""}</button>`
+        : "")
       + (kinds.length === 1 && !hlsMulti && !dubPass?.running
         ? `<button class="asopt" data-a="dubsearch"><span>${t("dubSearch")}</span><small>${t("dubSearchHint")}</small></button>`
         : "")
@@ -19747,8 +19835,18 @@ function renderVideoPlayer(item, url, opts = {}) {
       box.querySelectorAll("[data-atrack]").forEach((b) => b.onclick = () => {
         // v1.8.181: a rendition switch is a real engine audio switch.
         const idx = parseInt(b.dataset.atrack, 10);
-        if (!engine?.selectAudio(idx))
-          try { hls.audioTrack = idx; } catch { /* best-effort */ }
+        if (!engine?.selectAudio(idx)) {
+          // v1.8.187: under the native player there is no hls object to
+          // set and mpv owns the track list, so the bar switches by
+          // language and answers with what it did.
+          // What to go back to if this rendition turns out to be missing.
+          audioTrackBefore = typeof hls?.audioTrack === "number" ? hls.audioTrack : 0;
+          if (nativeSession)
+            nativeTellBar("audiotrack",
+              (b.dataset.alang || "") + "|" + (b.dataset.aname || ""));
+          else
+            try { hls.audioTrack = idx; } catch { /* best-effort */ }
+        }
         paintAudio();
       });
     }
@@ -19837,14 +19935,18 @@ function renderVideoPlayer(item, url, opts = {}) {
           // Every track is listed (rule 2); a long language folds
           // behind one "more" row instead of thirty rows of
           // scrolling (stack), and the fold opens in place.
-          const showAll = subShowAll.has(g.lang);
-          const shown = showAll ? g.options : g.options.slice(0, 3);
-          return `<details class="as-subgroup" ${g.lang === settings.subLang ? "open" : ""}>
+          // Every track is listed and the group is OPEN by default (his
+          // 2026-12-24 rule: a long list is the point, a short list that
+          // hides what exists is the bug). The fold stays only as an
+          // explicit collapse the viewer chooses.
+          const shown = g.options;
+          const forcedTag = (o) => o.forced
+            ? `<small>${esc(t("subForced"))}</small>` : "";
+          return `<details class="as-subgroup" open>
               <summary><span>${esc(langShort(g.lang))}</span>
               <small>${g.options.length}</small></summary>
-              ${shown.map(optBtn).join("")}${g.options.length > shown.length
-                ? `<button class="asopt submore" data-submore="${esc(g.lang)}">
-                    <span>${t("subMore")(g.options.length - shown.length)}</span></button>` : ""}</details>`;
+              ${shown.map((o) => optBtn(o).replace("</span>",
+                `</span>${forcedTag(o)}`)).join("")}</details>`;
         }).join("")
       // He asked for Arabic twice and the list held none: say that
       // in the panel instead of showing a list that quietly has no
