@@ -7446,6 +7446,13 @@ pub(crate) fn parse_range(range: &str, total: usize) -> Option<(usize, usize)> {
     Some((start, end))
 }
 
+/// How long the proxy waits for upstream response HEADERS. The player's
+/// startup floor is 7s (orchestrator stallTimeoutMs), so waiting 15s meant a
+/// slow or hung CDN could only ever be reported as a player stall with no
+/// status at all: the app had a 15-second opinion and a 7-second opinion and
+/// nobody had put them next to each other. Body and segment reads keep the
+/// longer window; this is only the wait for an answer to start.
+const UPSTREAM_HEADERS_WAIT: Duration = Duration::from_millis(4500);
 const MAX_PLAYLIST_BODY: usize = 4 * 1024 * 1024;
 const MAX_SEGMENT_BODY: usize = 64 * 1024 * 1024;
 // v1.8.45: a mid-file read is where SEEKING lives. At 1 MB the
@@ -7746,11 +7753,29 @@ AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36")
         if let Some(r) = upstream_range.as_deref() {
             req = req.header("Range", r);
         }
-        let resp = tokio::time::timeout(Duration::from_secs(15),
-            req.send()).await
-            .map_err(|_| format!("stream response timed out after {}ms",
-                t0.elapsed().as_millis()))?
-            .map_err(|e| format!("{e} after {}ms", t0.elapsed().as_millis()))?;
+        // The answer has to arrive before the player's own patience runs
+        // out, or the player reports a stall and the proxy's explanation
+        // lands after the app has moved on. A 504 is something the player
+        // can attribute and fall through from.
+        let resp = match tokio::time::timeout(UPSTREAM_HEADERS_WAIT,
+            req.send()).await {
+            Ok(Ok(r)) => r,
+            Ok(Err(e)) => return Err(format!("{e} after {}ms",
+                t0.elapsed().as_millis())),
+            Err(_) => {
+                log_line("proxy", &format!(
+                    "proxy-fail host={} err=no-upstream-headers status=504 \
+                     wait_ms={} elapsed_ms={}",
+                    host_of(&current), UPSTREAM_HEADERS_WAIT.as_millis(),
+                    t0.elapsed().as_millis()));
+                return Ok((504, vec![
+                    ("Content-Type".to_string(), "text/plain".to_string()),
+                    ("Access-Control-Allow-Origin".to_string(), "*".to_string()),
+                    ("X-Mivo-Failure".to_string(),
+                     "upstream-headers-timeout".to_string()),
+                ], b"upstream did not answer in time".to_vec()));
+            }
+        };
         capture_set_cookies_for_session_id(session_id,
             resp.url().as_str(), resp.headers());
         if matches!(resp.status().as_u16(), 301 | 302 | 303 | 307 | 308) {
