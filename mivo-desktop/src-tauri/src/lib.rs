@@ -10864,6 +10864,15 @@ mod subf2m_match_tests {
         best.map(|(_, s)| s)
     }
 
+    // The count the search page states for a result: every language, not
+    // Arabic. Read from the candidate table, which is where the page's own
+    // number lives.
+    fn stated_count(f: &Fixture, slug: &str) -> usize {
+        f.cands.iter().find(|(s, _, _)| *s == slug).map(|(_, _, n)| *n).unwrap_or(0)
+    }
+
+    // The Arabic files that same page answered: a different fact, from a
+    // different field.
     fn arabic_files(f: &Fixture, slug: &str) -> usize {
         f.arabic.iter().find(|(s, _)| *s == slug).map(|(_, n)| *n).unwrap_or(0)
     }
@@ -10888,17 +10897,36 @@ mod subf2m_match_tests {
         }
     }
 
+    // The parser reads the page as the results it lists: one candidate per
+    // result, with the name, the year and the count the page prints. The
+    // count here is the page's own total, which is the candidate field.
     #[test]
     fn the_search_page_reads_as_its_results() {
         let f = &FIXTURES[4];
+        let slug = "attack-on-titan-the-movie-the-last-attack-2024";
         let cands = subf2m_candidates(&html_of(f));
         assert_eq!(cands.len(), f.cands.len(), "one candidate per result");
-        let film = cands.iter()
-            .find(|c| c.slug == "attack-on-titan-the-movie-the-last-attack-2024")
+        let film = cands.iter().find(|c| c.slug == slug)
             .expect("the 2024 film is one of the results");
-        assert_eq!(film.year, Some(2024));
-        assert_eq!(film.count, 3);
-        assert_eq!(film.name, "Attack on Titan the Movie: The Last Attack (2024)");
+        assert_eq!(film.name, "Attack on Titan the Movie: The Last Attack (2024)",
+            "the name the page prints");
+        assert_eq!(film.year, Some(2024), "the year the page prints");
+        assert_eq!(film.count, stated_count(f, slug), "the count the page states");
+    }
+
+    // The page states its total across every language, and the Arabic field
+    // is what the walk has to judge by. For this page they disagree, which is
+    // why they are two fields and two tests: its total looks fat and its
+    // Arabic page is thin.
+    #[test]
+    fn the_arabic_count_is_judged_apart_from_the_stated_total() {
+        let f = &FIXTURES[4];
+        let slug = "attack-on-titan-the-movie-the-last-attack-2024";
+        let stated = stated_count(f, slug);
+        let arabic = arabic_files(f, slug);
+        assert!(arabic < stated, "this page holds fewer Arabic files than its stated total");
+        assert!(subf2m_should_try_alt(arabic), "a thin Arabic page is a reason to ask again");
+        assert!(!subf2m_should_try_alt(stated), "the stated total alone would have looked fat");
     }
 
     // The acceptance table. Before: what the shipped matcher picked for each
