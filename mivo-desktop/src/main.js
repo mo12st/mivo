@@ -691,6 +691,12 @@ function anilistItem(m) {
     // AniList's studio IS the production company for anime, so an
     // anime title needs no Wikidata round trip to have one.
     companies: (m.studios?.nodes || []).map((x) => x?.name).filter(Boolean).slice(0, 3),
+    companyRefs: (m.studios?.nodes || []).filter((x) => x?.name).slice(0, 3).map((x) => ({
+      name: x.name, id: null,
+      slug: COMPANIES?.companySlug?.(x.name) || x.name.toLowerCase(),
+      logo: null,
+      initials: COMPANIES?.companyInitials?.(x.name) || x.name.slice(0, 2).toUpperCase(),
+    })),
     source: m.source ? m.source.replace(/_/g, " ") : null,
     startDate: m.startDate?.year ? [m.startDate.year, m.startDate.month, m.startDate.day].filter(Boolean).join("-") : null,
     trending: m.trending || null, favourites: m.favourites || null,
@@ -1449,6 +1455,20 @@ const continueWatching = (limit = 100) => {
 };
 const inList = (id) => idSet(myList()).has(normHistId(id));
 const inFavs = (id) => idSet(favs()).has(normHistId(id));
+function removeFromSaved(id) {
+  let ok = true;
+  for (const key of ["mivo-list", "mivo-mylist", "mivo-watching"]) {
+    const next = store(key, []).filter((i) =>
+      normHistId(i?.id) !== normHistId(id));
+    if (!safeSet(key, next)) ok = false;
+  }
+  return ok;
+}
+function toggleSavedList(item) {
+  if (inList(item.id)) return removeFromSaved(item.id) ? false : null;
+  return safeSet("mivo-list", [slimItem(item), ...store("mivo-list", [])])
+    ? true : null;
+}
 function toggleStore(key, item) {
   const list = store(key, []);
   const has = list.some((i) => i.id === item.id);
@@ -1574,7 +1594,7 @@ function touchWatch(item, episode, pos, dur, done) {
       const stored = watchedStored();
       stored.unshift({ item: slimItem(item), at: Date.now(), auto: true });
       try { localStorage.setItem("mivo-watched", JSON.stringify(stored)); } catch { /* quota */ }
-      try { localStorage.setItem("mivo-list", JSON.stringify(myList().filter((i) => normHistId(i.id) !== normHistId(item.id)))); } catch { /* quota */ }
+      removeFromSaved(item.id);
       watchedCache.refs = null;
       syncToggleButtons("watched", item.id, true);
     } }
@@ -2759,7 +2779,7 @@ function renderTop() {
     if (e.key === "Enter") {
       if (sugIdx >= 0 && rows[sugIdx]) { rows[sugIdx].click(); return; }
       box.hidden = true;
-      pushNav(); D.cat = "all"; D.q = inp.value.trim(); D.genres.clear(); D.year = "any"; D.rating = 0; D.aGenre = ""; resetExplore(); go("discover", { push: false });
+      pushNav(); D.cat = "all"; D.q = inp.value.trim(); D.genres.clear(); D.decade = "any"; D.year = "any"; D.rating = 0; D.aGenre = ""; resetExplore(); go("discover", { push: false });
     }
   });
 }
@@ -3252,10 +3272,10 @@ const detailsTitleHtml = (i) => {
 };
 const titleLogoHtml = (i, active = true) => {
   const cands = logoCandidates(i);
-  if (!cands.length) return `<h1 class="title-fx">${esc(i.title)}</h1>`;
+  if (!cands.length) return `<h1 class="title-fx" dir="auto">${esc(displayTitle(i))}</h1>`;
   const [first, ...rest] = cands;
   const known = artKnown.has(first);
-  return `<img class="dlogo spot-logo${known ? " ok" : ""}" loading="${active ? "eager" : "lazy"}" decoding="async" fetchpriority="${active ? "high" : "low"}" src="${esc(first)}" alt="${esc(i.title)}" data-fallbacks="${esc(JSON.stringify(rest))}"><h1 class="logo-fallback title-fx"${known ? " hidden" : ""}>${esc(i.title)}</h1>`;
+  return `<img class="dlogo spot-logo${known ? " ok" : ""}" loading="${active ? "eager" : "lazy"}" decoding="async" fetchpriority="${active ? "high" : "low"}" src="${esc(first)}" alt="${esc(displayTitle(i))}" data-fallbacks="${esc(JSON.stringify(rest))}"><h1 class="logo-fallback title-fx"${known ? " hidden" : ""}>${esc(displayTitle(i))}</h1>`;
 };
 // Hover actions for any poster/thumb anywhere (related cards,
 // list rows, history, recommendations): play + add-to-list appear
@@ -5017,14 +5037,15 @@ function setWorkStatus(item, status) {
   if (["planning", "watching", "hold"].includes(status)) {
     if (inWatched(item.id)) { toggleWatched(item);
       syncToggleButtons("watched", item.id, false); }
-    if (!inList(item.id)) { toggleStore("mivo-list", item);
+    if (!inList(item.id)) { toggleSavedList(item);
       syncToggleButtons("wl", item.id, true); }
   } else if (status === "completed") {
     if (!inWatched(item.id)) { toggleWatched(item);
       syncToggleButtons("watched", item.id, true); }
+    removeFromSaved(item.id);
     syncToggleButtons("wl", item.id, false);
   } else { // dropped / no status: off My List, not Watched
-    if (inList(item.id)) { toggleStore("mivo-list", item);
+    if (inList(item.id)) { toggleSavedList(item);
       syncToggleButtons("wl", item.id, false); }
     if (inWatched(item.id)) { toggleWatched(item);
       syncToggleButtons("watched", item.id, false); }
@@ -5376,6 +5397,45 @@ function animeHubInner() {
 function vAnimeHome() {
   return `<div class="vin vin-anime"><div class="hub" id="anime-hub">${animeHubInner()}</div></div>`;
 }
+
+function discoverLandingHtml(genres, visibleAll) {
+  if (D.q.trim()) return "";
+  const pool = hideNotInt(visibleAll).filter((i) =>
+    (D.cat === "anime" ? isAnime(i) : D.cat === "animation" ? isAnimation(i)
+      : D.cat === "movie" ? i.media_type === "movie"
+      : D.cat === "tv" ? i.media_type === "series" : true));
+  const rep = (pred) => pool.filter((i) => pred(i) && (i.backdrop_url || i.poster_url))
+    .sort((a, b) => (ratingNum(b) - ratingNum(a))
+      || ((b.popularity || 0) - (a.popularity || 0)))[0] || null;
+  const selected = [...D.genres][0] || "";
+  const heroItem = rep((i) => !selected || (i.genres || []).includes(selected));
+  if (!heroItem) return "";
+  const heroTitle = selected ? genreLabel(selected) : t("discover");
+  const loaded = pool.filter((i) =>
+    (!selected || (i.genres || []).includes(selected))
+    && (D.decade === "any" || (yearNum(i) >= +D.decade && yearNum(i) < +D.decade + 10))).length;
+  const order = ["Action","Adventure","Animation","Comedy","Crime","Drama","Horror","Sci-Fi","Thriller","Romance","Family"];
+  const genreTiles = [...order.filter((g) => genres.includes(g)),
+    ...genres.filter((g) => !order.includes(g))].slice(0, 12)
+    .map((g) => ({ g, item: rep((i) => (i.genres || []).includes(g)) }))
+    .filter((x) => x.item);
+  const decadeTiles = [2020, 2010, 2000, 1990, 1980]
+    .map((d) => ({ d, item: rep((i) => yearNum(i) >= d && yearNum(i) < d + 10) }))
+    .filter((x) => x.item);
+  const tile = (label, item, action, value, on) => `<button class="cat-tile${on ? " on" : ""}" data-a="${action}" data-v="${esc(value)}" aria-pressed="${!!on}">
+    ${art(item, true)}<span>${esc(label)}</span></button>`;
+  return `<section class="genre-hero">
+      <button class="genre-hero-art" data-a="open" data-id="${esc(heroItem.id)}" data-type="${esc(heroItem.media_type)}" aria-label="${esc(displayTitle(heroItem))}">${art(heroItem, true, true)}</button>
+      <div class="genre-hero-shade"></div>
+      <div class="genre-hero-copy"><h1>${esc(heroTitle)}</h1>
+        <p>${esc(t("loadedTitles")(loaded))}</p>
+        <button class="btn p lg" data-a="browse-results">${esc(t("browse"))}</button></div>
+    </section>
+    ${genreTiles.length ? `<section class="cat-rail"><h2>${esc(t("genres"))}</h2><div class="cat-row">
+      ${genreTiles.map(({ g, item }) => tile(genreLabel(g), item, "genre-tile", g, D.genres.has(g))).join("")}</div></section>` : ""}
+    ${decadeTiles.length ? `<section class="cat-rail"><h2>${esc(t("decades"))}</h2><div class="cat-row">
+      ${decadeTiles.map(({ d, item }) => tile(`${d}s`, item, "decade-tile", d, String(D.decade) === String(d))).join("")}</div></section>` : ""}`;
+}
 function vDiscover() {
   // Title follows the selected category tab (D.cat), never a page
   // preset: previously vDiscover("anime") forced D.cat back to
@@ -5389,7 +5449,7 @@ function vDiscover() {
     .filter((g) => allowedContent({ genres: [g] })).sort();
   const years = [...new Set(visibleAll.map(yearNum).filter(Boolean))].sort((a, b) => b - a).slice(0, 6);
   const catBtn = (k, l) => `<button class="${D.cat === k ? "on" : ""}" data-a="cat" data-k="${k}">${l}</button>`;
-  return `<div class="vin"><div class="ph"><div><h1>${title}</h1><p>${sub}</p></div>${view === "anime" ? `<button class="btn s sm" data-a="anime-browse" data-v="0">${ic("home")}${esc(t("animeHome"))}</button>` : ""}</div>
+  return `<div class="vin vin-discover">${discoverLandingHtml(genres, visibleAll)}<div class="ph discover-tools"><div><h1>${title}</h1><p>${sub}</p></div>${view === "anime" ? `<button class="btn s sm" data-a="anime-browse" data-v="0">${ic("home")}${esc(t("animeHome"))}</button>` : ""}</div>
   <div class="tabs">${catBtn("all", t("all"))}${catBtn("movie", t("movies"))}${catBtn("tv", t("tv"))}${catBtn("anime", t("anime"))}${catBtn("animation", t("animation"))}</div>
   <div class="fp"><div class="fr"><span class="fl">${t("genre")}</span><div class="ch">${genres.map((g) =>
     `<button class="chip ${D.genres.has(g) ? "on" : ""}" data-a="genre" data-g="${esc(g)}">${esc(genreLabel(g))}</button>`).join("")}</div></div>
@@ -5594,7 +5654,7 @@ function episodesHtml(item, season, currentEp = null) {
   // The plate writes a runtime as "1h 16m". Rows carry "48 min" or a bare
   // number depending on the source, so it is normalised in one place.
   const epRuntimeLabel = (e) => {
-    const m = String(e?.runtime || "").match(/(\d+)/);
+    const m = String(e?.runtime || item.runtime || "").match(/(\d+)/);
     if (!m) return "";
     const mins = Number(m[1]);
     return ORCH?.runtimeLabelFor ? ORCH.runtimeLabelFor(mins, settings.lang) : `${mins} min`;
@@ -6241,6 +6301,7 @@ const factsLineHtml = (item) => {
   else if (seasons.length) parts.push(`<span class="fact">${esc(t("seasonsCount")(seasons.length))}</span>`);
   const rt = runtimeLabel(item);
   if (rt) parts.push(`<span class="fact">${esc(rt)}</span>`);
+  if (item.age_rating) parts.push(`<span class="fact age">${esc(item.age_rating)}</span>`);
   const kind = kindLabel(item);
   if (kind) parts.push(`<span class="fact">${esc(kind)}</span>`);
   return parts.length ? `<div class="facts-line">${parts.join('<i aria-hidden="true">·</i>')}</div>` : "";
@@ -6619,8 +6680,8 @@ const trailerCardsHtml = (item) => {
 const hasTrailers = (item) => !!(item?.trailers?.length || item?.trailer_youtube_id);
 function themeCardsHtml(item, themes) {
   return themes.map((th, i) => `<button class="tc theme-card" data-a="theme-play" data-i="${i}">
-    <span class="poster">${art(item, true)}
-    <span class="theme-bdg">${th.type}${th.sequence}${th.version ? " v" + th.version : ""}</span>
+    <span class="poster">${th.videoId ? `<img src="https://i.ytimg.com/vi/${encodeURIComponent(th.videoId)}/hqdefault.jpg" alt="" loading="lazy">` : art(item, true)}
+    <span class="theme-bdg">${th.type === "OP" ? "OPENING" : "ENDING"}${th.nc ? " · CREDITLESS" : ""}</span>
     <span class="tplay"><i>${ic("play")}</i></span></span>
     <span class="cap"><b>${esc(themeLabel(th))}${th.version ? " v" + th.version : ""}</b>
     <span>${esc([th.song, th.artists].filter(Boolean).join(" — ") || item.title)}</span></span></button>`).join("");
@@ -6859,6 +6920,23 @@ const castCardsHtml = (list, item) => { CAST_LISTS.set(normHistId(item.id), list
     ? `<span class="cm-actor">${c.voice ? t("voiceBy") : t("playedBy")} <button class="name-link" data-a="person-works" data-name="${esc(actor)}" title="${esc(t("allWorks")(actor))}">${esc(actor)}</button></span>` : "";
   return `<div class="cm" data-a="char-open" data-idx="${idx}" data-name="${esc(actor || character)}" data-character="${esc(character)}" data-id="${esc(item.id)}" tabindex="0" role="button" title="${esc(sub ? main + " — " + sub : main)}"><div class="cav" ${!c.photo && actor ? `data-cast-name="${esc(actor)}"` : ""} style="background:linear-gradient(135deg,#28282D,#202024)">${c.photo ? `<img src="${esc(c.photo)}" alt="" loading="lazy">` : ""}${esc(initials)}</div><b>${esc(main)}</b>${subHtml}${c.role ? `<span class="cm-role">${esc(c.role)}</span>` : ""}<button class="char-heart ${inFavChars(actor || character, item.id) ? "on" : ""}" data-a="char-fav" data-name="${esc(actor || character)}" data-character="${esc(character)}" data-id="${esc(item.id)}" aria-label="${t("favCharacters")}" aria-pressed="${inFavChars(actor || character, item.id)}">${ic("heart")}</button></div>`;
 }).join(""); };
+
+const characterCardsHtml = (item, list) => {
+  const rows = (list || []).filter((c) => c.character || c.actor).slice(0, 3);
+  if (!rows.length) return "";
+  CAST_LISTS.set(normHistId(item.id), list);
+  return `<section class="sec characters-sec" id="sec-characters">
+    <div class="rh"><h3>${esc(t("characters"))}</h3>
+    ${list.length > 3 ? `<button class="btn g sm" data-a="cast-all">${esc(t("seeAll"))} ${ic("chevR")}</button>` : ""}</div>
+    <div class="character-cards">${rows.map((c) => {
+      const idx = list.indexOf(c);
+      const name = c.character || c.actor;
+      const bio = cleanBio(c.bio);
+      return `<article class="character-card" tabindex="0" role="button" data-a="char-open" data-idx="${idx}" data-name="${esc(c.actor || c.character)}" data-character="${esc(c.character || "")}" data-id="${esc(item.id)}">
+        <b>${esc(name)}</b>${c.actor && c.character ? `<small>${esc(c.actor)}</small>` : ""}
+        ${bio ? `<p>${esc(bio)}</p>` : ""}<span class="character-chev">${ic("chevR")}</span></article>`;
+    }).join("")}</div></section>`;
+};
 async function charactersViaAniList(item) {
   // Both voice tracks in one request: AniList carries the Japanese
   // (sub) and English (dub) actor for the same character, and asking
@@ -7122,6 +7200,8 @@ async function loadCharacters() {
   if (!["details", "season"].includes(view) || currentItem?.id !== item.id) return;
   const el = document.getElementById("cast-list");
   if (el) { el.innerHTML = castLineHtml(item, list).replace(/^<div class="cast cast-line" id="cast-list">|<\/div>$/g, ""); syncCastChrome(); }
+  const slot = document.getElementById("characters-slot");
+  if (slot) slot.innerHTML = characterCardsHtml(item, list);
 }
 
 // ---------- seasons inside the work, derived parts beside it ----------
@@ -7457,6 +7537,7 @@ function episodesSectionHtml(item, seasons) {
   return `<div class="sec sec-panel" id="sec-ep">
     <div class="rh"><h3>${t("episodes")}</h3>
     <div class="ra">${seasonSelectorHtml(item, seasons, selSeason)}
+    <span class="ep-count">${esc(t("episodesCount")((item.episodes || []).filter((e) => +e.season === +selSeason).length))}</span>
     <button class="btn g sm" data-a="dl-season" aria-label="${esc(t("dlSeasonBtn"))}" title="${esc(t("dlSeasonBtn"))}">${ic("download")}</button>
     <button class="btn g sm" data-a="epsort">${ic("rows")}${epDesc ? t("newestFirst") : t("oldestFirst")}</button>
     <button class="btn g sm" data-a="season-page" data-k="${selSeason ?? ""}">${t("seeAll")} ${ic("chevR")}</button></div></div>
@@ -7992,7 +8073,7 @@ function watchEpisodeStills() {
 function companiesHtml(item) {
   const refs = (item?.companyRefs || []).filter((c) => c && c.name);
   if (!refs.length) return "";
-  const tiles = refs.map((c) => `<button class="co-tile" data-a="studio-works" data-name="${esc(c.name)}" title="${esc(c.name)}">
+  const tiles = refs.map((c) => `<button class="co-tile" data-a="studio-works" data-name="${esc(c.name)}" data-qid="${esc(c.id || "")}" data-logo="${esc(c.logo || "")}" title="${esc(c.name)}">
       <span class="co-plate"><b dir="auto">${esc(c.initials || "")}</b>${c.logo
         ? `<img src="${esc(c.logo)}" alt="" loading="lazy" decoding="async">` : ""}</span>
       <span class="co-name" dir="auto">${esc(c.name)}</span>
@@ -8120,9 +8201,12 @@ async function vDetails(id, mediaType, gen = null) {
     <div class="dback${ORCH?.isStripBanner?.(item.backdrop_url) ? " dback-strip" : ""}"><div class="dback-in">${bannerArt(item)}</div>${softFootHtml(item)}</div>
     <div class="dmain"><div class="dside"><div class="dposter">${art(item, false, true)}</div></div>
       <div class="dinfo">
+      ${(item.genres?.length || item.tags?.length) ? `<div class="gen-line">${[
+        ...(item.genres || []).map((g) => `<button data-a="dgenre" data-g="${esc(g)}">${esc(genreLabel(g))}</button>`),
+        ...(item.tags || []).filter((x) => !(item.genres || []).includes(x)).slice(0, 3)
+          .map((x) => `<span>${esc(tagLabel(x))}</span>`)].join("<i aria-hidden=\"true\">·</i>")}</div>` : ""}
       ${detailsTitleHtml(item)}
       ${factsLineHtml(item)}
-      ${item.genres?.length ? `<div class="gen-line">${item.genres.map((g) => `<button data-a="dgenre" data-g="${esc(g)}">${esc(genreLabel(g))}</button>`).join("<i aria-hidden=\"true\">·</i>")}</div>` : ""}
       <div class="acts">
         <button class="btn p lg" data-a="watch" data-prep="1" data-id="${esc(id)}"${playEp}>${ic("play")}${playLabel}</button>
         <div class="act-wrap">
@@ -8156,11 +8240,14 @@ async function vDetails(id, mediaType, gen = null) {
         // synopsis split in two leaves one word stranded in the second
         // column, which is what the owner saw.
         const twoCol = String(ov.text || "").length > 240 ? " two-col" : "";
-        return `<p class="d-overview${twoCol}" dir="auto" data-full="${esc(ov.text)}" data-short="${esc(ov.collapsed)}">${esc(ov.collapsed)}</p>${srcNote}${ov.needsToggle ? `<button class="btn g sm overview-toggle" data-a="overview-toggle" aria-expanded="false">${t("readMore")}</button>` : ""}`; })()}
+        const lead = ov.collapsed.match(/^(.+?[.!?])\s+([\s\S]+)$/);
+        const ovHtml = lead ? `<strong>${esc(lead[1])}</strong> ${esc(lead[2])}` : esc(ov.collapsed);
+        return `<p class="d-overview${twoCol}" dir="auto" data-full="${esc(ov.text)}" data-short="${esc(ov.collapsed)}">${ovHtml}</p>${srcNote}${ov.needsToggle ? `<button class="btn g sm overview-toggle" data-a="overview-toggle" aria-expanded="false">${t("readMore")}</button>` : ""}`; })()}
       ${credits ? `<div class="credits-line">${credits}</div>` : ""}
       ${castLineHtml(item)}
     </section>
     <div class="dbody">
+      <div id="characters-slot"></div>
       ${seasons.length ? episodesSectionHtml(item, seasons) : ""}
       ${(hasTrailers(item) || isLikelyAnime(item)) ? `<div class="sec sec-panel" id="sec-tr"><div class="rh"><h3>${t("trailers")}</h3><div class="ra"><button class="btn g sm" data-a="trailers-all">${t("seeAll")} ${ic("chevR")}</button></div></div>
         <div class="car">${trailerCardsHtml(item)}${isLikelyAnime(item) ? `<span class="src-note" id="themes-loading">${t("loadingThemes")}</span>` : ""}</div></div>` : ""}
@@ -8300,12 +8387,29 @@ function localWorksFor(kind, name) {
   const out = [];
   for (const i of itemIndex().values()) {
     if (!allowedContent(i)) continue;
-    const hit = kind === "studio" ? nameEq(i.studio, name)
+    const hit = kind === "studio" ? (nameEq(i.studio, name)
+        || (i.companies || []).some((n) => nameEq(n, name))
+        || (i.companyRefs || []).some((c) => nameEq(c.name, name)))
       : [...(i.cast || []), ...(i.directors || []), ...(i.writers || [])]
           .some((n) => nameEq(n, name));
     if (hit) out.push(i);
   }
   return out;
+}
+
+async function companyWorksViaWikidata(qid) {
+  const query = COMPANIES?.companyWorksQuery?.(qid, S.lang);
+  if (!query) return [];
+  const url = "https://query.wikidata.org/sparql?format=json&query="
+    + encodeURIComponent(query);
+  const d = await malFetchJson(url);
+  return (COMPANIES.parseCompanyWorks(d) || []).map((x) => ({
+    id: x.id, title: x.title, year: x.year, media_type: x.media_type,
+    kind: x.media_type === "series" ? "Series" : "Movie",
+    poster_url: `https://images.metahub.space/poster/medium/${x.id}/img`,
+    backdrop_url: `https://images.metahub.space/background/medium/${x.id}/img`,
+    genres: [], cast: [], companies: [], companyRefs: [],
+  }));
 }
 async function studioWorksViaAniList(name) {
   const d = await anilistRaw(
@@ -8380,6 +8484,10 @@ async function loadWorks() {
   if (ctx.kind === "studio") {
     try { found = await studioWorksViaAniList(ctx.name); }
     catch { failed = true; }
+    if (ctx.qid) {
+      try { found.push(...await companyWorksViaWikidata(ctx.qid)); }
+      catch { failed = true; }
+    }
   } else {
     try { found = [...await personWorksViaAniList(ctx.name)]; }
     catch { failed = true; }
@@ -8400,13 +8508,13 @@ async function loadWorks() {
   ctx.alternatives = alternatives;
   if (view === "works") render();
 }
-function openWorks(kind, name, qid) {
+function openWorks(kind, name, qid, logo) {
   if (!name) return;
   closeModal(); closeTrailerModal();
   if (!(view === "works" && worksCtx?.kind === kind && worksCtx?.name === name
         && (worksCtx?.qid || null) === (qid || null)))
     pushNav();
-  worksCtx = { kind, name, qid: qid || null, items: null, failed: false, alternatives: [] };
+  worksCtx = { kind, name, qid: qid || null, logo: logo || null, showAll: false, items: null, failed: false, alternatives: [] };
   view = "works";
   pendingScrollRestore = 0;
   render();
@@ -8416,10 +8524,28 @@ function vWorks() {
   const visibleItems = ctx?.items ? hideNotInt(filterContent(ctx.items)) : null;
   if (!ctx) return Empty("alert", t("noMatch"), t("noMatchBody"),
     `<button class="btn p sm" data-a="nav" data-to="home">${t("home")}</button>`);
-  const head = `<div class="works-head">
-    <small>${ctx.kind === "studio" ? t("studio") : t("castCrew")}</small>
-    <h1>${esc(ctx.kind === "studio" ? t("worksByStudio")(ctx.name) : t("worksByPerson")(ctx.name))}</h1>
-    <p>${ctx.kind === "studio" ? t("studioWorksSub") : t("personWorksSub")}${visibleItems ? ` · ${t("worksCount")(visibleItems.length)}` : ""}</p></div>`;
+  const movies = (visibleItems || []).filter((i) => i.media_type !== "series");
+  const series = (visibleItems || []).filter((i) => i.media_type === "series");
+  const heroItem = [...(visibleItems || [])]
+    .filter((i) => i.backdrop_url || i.poster_url)
+    .sort((a, b) => (b.rating || 0) - (a.rating || 0))[0];
+  const counts = visibleItems ? [
+    t("worksCount")(visibleItems.length),
+    movies.length ? `${movies.length} ${t("movies")}` : "",
+    series.length ? `${series.length} ${t("tvShows")}` : "",
+  ].filter(Boolean).join(" · ") : "";
+  const head = ctx.kind === "studio"
+    ? `<section class="works-hero">${heroItem ? `<div class="works-hero-art">${art(heroItem, true)}</div>` : ""}
+      <div class="works-hero-shade"></div><div class="works-hero-in">
+      ${ctx.logo ? `<span class="works-logo"><img src="${esc(ctx.logo)}" alt="${esc(ctx.name)}"></span>`
+        : `<h1>${esc(ctx.name)}</h1>`}
+      ${counts ? `<p>${esc(counts)}</p>` : ""}
+      ${visibleItems?.length ? `<button class="btn s" data-a="works-show-all" aria-expanded="${!!ctx.showAll}">${esc(t("showAll"))}</button>` : ""}
+      </div></section>`
+    : `<div class="works-head">
+    <small>${t("castCrew")}</small>
+    <h1>${esc(t("worksByPerson")(ctx.name))}</h1>
+    <p>${t("personWorksSub")}${visibleItems ? ` · ${t("worksCount")(visibleItems.length)}` : ""}</p></div>`;
   // A failed public fetch is never rendered as "no other works": the
   // catalogue part is kept and the page says the list may be short,
   // with a retry. An ambiguous name offers the people it could mean
@@ -8439,7 +8565,13 @@ function vWorks() {
   if (!visibleItems.length)
     return `<div class="vin">${head}${notes}${Empty("search", t("worksEmpty"), t("worksEmptyBody"),
       `<button class="btn p sm" data-a="nav" data-to="discover">${t("discoverTitles")}</button>`)}</div>`;
-  return `<div class="vin">${head}${notes}${Grid(visibleItems)}</div>`;
+  if (ctx.kind === "studio" && !ctx.showAll) {
+    const rail = (label, items) => items.length
+      ? `<section class="sec"><div class="rh"><h3>${esc(label)}</h3></div>${Rail(items.slice(0, 24))}</section>` : "";
+    return `<div class="vin vin-works">${head}${notes}
+      ${rail(t("movies"), movies)}${rail(t("tvShows"), series)}</div>`;
+  }
+  return `<div class="vin${ctx.kind === "studio" ? " vin-works" : ""}">${head}${notes}${Grid(visibleItems)}</div>`;
 }
 
 // ---------- profile (Google account + local lists/stats) ----------
@@ -8532,17 +8664,10 @@ function vLibrary() {
     // then your saved titles as one scannable poster grid, then
     // favorites. The rest lives behind its tab — overview used to
     // stack every list as a rail, duplicating the tabs below it.
-    const summary = [["continue", t("contWatch")], ["watchlist", t("watchlist")],
-      ["favorites", t("favorites")], ["watched", t("watchedList")]]
-      .filter(([k]) => counts[k])
-      .map(([k, l]) => `<button class="lib-sum" data-a="lib" data-k="${k}"><b>${counts[k]}</b><span>${l}</span></button>`).join("");
-    const saved = filterContent(list);
-    body = (summary ? `<div class="lib-summary">${summary}</div>` : "")
-      + Carousel(t("contWatch"), cont, { noExpand: true })
-      + (saved.length ? `<section class="rail"><div class="rh"><div><h2>${t("watchlist")}</h2></div>
-          <div class="ra">${saved.length > 12 ? `<button class="btn g sm explore" data-a="lib" data-k="watchlist">${t("seeAll")} <span class="flip">${ic("chevR")}</span></button>` : ""}</div></div>
-          ${Grid(saved.slice(0, 12), "watchlist")}</section>` : "")
-      + Carousel(t("favorites"), filterContent(favList), { rail: "favorites", cap: 10 })
+    const saved = uniqItems(filterContent([...list, ...favList]));
+    const wall = saved.length ? saved : filterContent(watched);
+    body = wall.length ? `<div class="lib-wall">${Grid(wall, "library-wall")}</div>` : "";
+    body += Carousel(t("contWatch"), cont, { noExpand: true, wide: true })
       + (favEpsAll.length ? `<div class="rh"><h2>${t("favEpisodes")}</h2></div>${favEpisodesHtml(favEpsAll)}` : "");
     if (!body) {
       // Empty library is a starting point, not a dead end: real
@@ -8578,10 +8703,17 @@ function vLibrary() {
     body = `<div style="margin-top:24px">${items.length ? Grid(items, libTab, libTab === "watched" || libTab === "notint")
       : Empty(msg[0], msg[1], msg[2], `<button class="btn p sm" data-a="nav" data-to="discover">${t("discoverTitles")}</button>`)}</div>`;
   }
-  return `<div class="vin vin-library"><div class="ph"><div><h1>${t("library")}</h1><p>${t("libSub")}</p></div>
-    <div style="display:flex;gap:8px"><button class="btn s sm" data-a="nav" data-to="taste">${ic("dna")}${t("tasteDna")}</button>
+  const savedCount = uniqItems(filterContent([...list, ...favList])).length;
+  const inProgress = cont.filter((i) => {
+    const pr = latestProgress(i);
+    return pr && pr.pos > 0 && (!pr.dur || pr.pos < pr.dur * 0.95) && !inWatched(i.id);
+  }).length;
+  return `<div class="vin vin-library"><div class="ph lib-head"><div><h1>${t("library")}</h1>
+    <p class="lib-counts"><b>${savedCount}</b> ${esc(t("savedCount")("").trim())} · <b>${inProgress}</b> ${esc(t("inProgressCount")("").trim())} · <b>${counts.watched}</b> ${esc(t("watchedCount")("").trim())}</p></div>
+    <div class="lib-head-acts"><button class="btn s sm" data-a="nav" data-to="taste">${ic("dna")}${t("tasteDna")}</button>
     <button class="btn s sm" data-a="nav" data-to="wrapped">${ic("spark")}${t("wrapped")}</button></div></div>
-    <div class="tabs" role="tablist" aria-label="${esc(t("library"))}">${tabs.map(([k, l]) => `<button role="tab" aria-selected="${libTab === k}" class="${libTab === k ? "on" : ""}" data-a="lib" data-k="${k}">${l}${counts[k] ? `<small>${counts[k]}</small>` : ""}</button>`).join("")}</div>${body}</div>`;
+    ${body}
+    <div class="tabs lib-tabs" role="tablist" aria-label="${esc(t("library"))}">${tabs.map(([k, l]) => `<button role="tab" aria-selected="${libTab === k}" class="${libTab === k ? "on" : ""}" data-a="lib" data-k="${k}">${l}${counts[k] ? `<small>${counts[k]}</small>` : ""}</button>`).join("")}</div></div>`;
 }
 
 function vHistory() {
@@ -10067,10 +10199,10 @@ async function downloadAndInstallUpdate() {
     try { unlisten?.(); } catch { /* gone */ }
   }
 }
-function updateRow() {
+function updateRow(version = "", platform = "") {
   const u = updateState, info = u.info;
   const checking = u.status === "checking";
-  let desc = t("updatesBody");
+  let desc = version ? `MIVO ${version}${platform ? " · " + platform[0].toUpperCase() + platform.slice(1) : ""}` : t("updatesBody");
   if (checking) desc = t("checkingUpdates");
   else if (u.status === "error") desc = t("updateFail");
   else if (info) desc = `${info.update_available && !info.download_url
@@ -10351,7 +10483,7 @@ const libraryPayload = () => {
 // an empty library) instead of leaving account A's lists visible
 // to -- and syncable into -- account B. The first Google account
 // claims the pre-existing anonymous library once, with a backup.
-const LIBRARY_KEYS = ["mivo-list", "mivo-favs", "mivo-watched",
+const LIBRARY_KEYS = ["mivo-list", "mivo-mylist", "mivo-watching", "mivo-favs", "mivo-watched",
   "mivo-not-interested", "mivo-fav-characters", "mivo-fav-episodes",
   "mivo-history", "mivo-bookmarks", "mivo-progress", "mivo-watchlog",
   "mivo-ep-watched", "mivo-anime-library", "mivo-work-status",
@@ -10697,12 +10829,12 @@ async function vSettings() {
   const shown = searching ? SET_SECTIONS.map(([k]) => k) : [setSec];
   const body = shown.map((sec) => settingsSection(sec, version, platform, nativeDllStatus, nativeShaderStatus))
     .filter(Boolean).join("");
-  return `<div class="vin"><div class="ph"><div><h1>${t("settings")}</h1></div>
+  return `<div class="vin vin-settings"><div class="ph set-head"><div><h1>${t("settings")}</h1></div></div>
+    <div class="set"><nav class="snav">${SET_SECTIONS.map(([k, i, label]) =>
+      `<button class="${setSec === k && !searching ? "on" : ""}" data-a="sec" data-k="${k}">${ic(i)}<span>${t(label)}</span></button>`).join("")}
       <div class="sbar set-search">${ic("search")}
         <input id="set-q" type="search" placeholder="${esc(t("setSearchPh"))}"
-          value="${esc(setQ)}" autocomplete="off" aria-label="${esc(t("setSearchPh"))}"></div></div>
-    <div class="set"><nav class="snav">${SET_SECTIONS.map(([k, i, label]) =>
-      `<button class="${setSec === k && !searching ? "on" : ""}" data-a="sec" data-k="${k}">${ic(i)}${t(label)}</button>`).join("")}</nav>
+          value="${esc(setQ)}" autocomplete="off" aria-label="${esc(t("setSearchPh"))}"></div></nav>
     <div class="spn">${body || `<div class="pnl">${Empty("search", t("setNoMatch"), "")}</div>`}
     <input type="file" id="set-import-file" accept="application/json,.json" hidden></div></div></div>`;
 }
@@ -10718,7 +10850,7 @@ function settingsSection(sec, version, platform, nativeDllStatus = null, shaders
         [["home", t("home")], ["discover", t("discover")], ["library", t("library")]])),
       sRow(t("sidebarCollapsed"), t("sidebarCollapsedBody"), sToggle("collapsed", t("sidebarCollapsed"))),
       sRow(t("spoilerBlur"), t("spoilersBody"), sToggle("spoilers", t("spoilerBlur"))),
-    ]) + sGroup([updateRow()]);
+    ]) + sGroup([updateRow(version, platform)]);
   } else if (sec === "appearance") {
     const swatches = `<span class="accent-row">${Object.keys(ACCENTS).map((k) =>
       `<button class="accent-sw gem ${accentKey() === k ? "on" : ""}" data-a="set-seg"
@@ -11037,7 +11169,7 @@ function settingsSection(sec, version, platform, nativeDllStatus = null, shaders
         <small>${version ? `${t("version")} ${esc(version)}` : ""}</small></div></div></div>
       ${platform ? sRow(t("platform"), esc(platform), "") : ""}
       ${sRow(t("configVersion"), `v${settings.version} · ${t("localOnly")}`, "")}
-      ${sRow(t("about"), t("gpl"), "")}${updateRow()}</div>` : "";
+      ${sRow(t("about"), t("gpl"), "")}${updateRow(version, platform)}</div>` : "";
   }
   if (!groups) return "";
   const restore = SECTION_KEYS[sec].length
@@ -14509,6 +14641,9 @@ async function collectCandidatesInner(item, episode, run, opts = {}) {
     setStatus(`cur:${prov.internalName}`, prov.name, "queued");
     let finishHunt = () => {};
     jobs.push((async () => {
+      phaseLog(`hunt-provider provider=${prov.internalName} state=queued idx=${provIdx}`,
+        { provider: prov.internalName, reason: "queued",
+          work: item?.id, ep: episode ? `S${episode.season}E${episode.episode}` : "-" });
       await laneGate(provIdx, seriesPin ? 3 : 5, seriesPin ? 1800 : 3500); // v1.8.133 pin + backups: a full pinned server must not strand the episode // v1.8.110 regression restore: anime lane 3 + 6s tail (v1.8.109) made anime open slow; verified sources waited behind unverified core
       setStatus(`cur:${prov.internalName}`, prov.name, "searching");
       // v1.8.82: one provider's own time, split into its two requests.
@@ -15105,7 +15240,15 @@ async function collectCandidatesInner(item, episode, run, opts = {}) {
   // Race: start as soon as a direct stream appears instead of
   // waiting for every plugin/extractor. The rest keep searching
   // and extracting in the background.
-  phaseLog(`hunt-plan providers=${providers.length} ext=${extQueue.length}`
+  // Names, not only a count: run 51615771358 hunted n=8 in 815ms and
+  // Miruro (first in plan), Anikoto and GogoAnime left zero log lines,
+  // so the log could not say whether they were planned, queued behind
+  // the lane gate, or settled empty. The plan names them and each job
+  // logs state=queued before its lane wait; the settle line
+  // (hunt-provider ... state=found/no-links/no-results/failed) closes it.
+  phaseLog(`hunt-plan providers=${providers.length}`
+    + ` names=${providers.map((p) => p.internalName).join(",")}`
+    + ` ext=${extQueue.length}`
     + ` guessed=${extQueue.filter((x) => x.guessed).length}`
     + ` resting=${extPlan.resting.length} deferred=${extPlan.deferred.length}`
     + ` fgQueries=${queries.length} bgQueries=${queryPlan.background.length}`
@@ -17515,6 +17658,18 @@ function nativePlayOptions(opts) {
   };
 }
 
+// Transport from the app's own control row to mpv. The row is the
+// controls on the native path now that the picture window stops above
+// it; mpv's bar is off there.
+function nativeCommand(name, arg) {
+  try {
+    const invoke = window.__TAURI__?.core?.invoke || window.__TAURI__?.invoke;
+    if (!invoke) return;
+    invoke("mpv_command", { name, arg: String(arg ?? "") })
+      .catch((e) => logEvent(`native-command-failed ${name} ${String(e?.message || e).slice(0, 80)}`));
+  } catch { /* a dead button must say so in the log, not throw */ }
+}
+
 function nativeTellBar(name, arg) {
   try {
     const invoke = window.__TAURI__?.core?.invoke || window.__TAURI__?.invoke;
@@ -17621,16 +17776,30 @@ function nativeVideoRect() {
   // picture starts below the header; the mpv bar owns the bottom.
   const top = el.querySelector(".top")?.getBoundingClientRect();
   const inset = top ? Math.max(0, Math.round(top.bottom - r.top)) : 0;
+  // The picture ends above the control strip. 1.8.189 ran the window to
+  // the bottom of the player, so it sat over the HTML controls and
+  // every click in that rectangle died on the video window - the
+  // picture played and nothing responded. The timeline is the top of
+  // the strip that must stay clickable.
+  const tl = el.querySelector("#p-tl")?.getBoundingClientRect()
+    || el.querySelector(".ctl")?.getBoundingClientRect();
+  const bottom = tl ? Math.max(0, Math.round(r.top + r.height - tl.top)) : 0;
   return { x: Math.round(r.left), y: Math.round(r.top) + inset,
     w: Math.max(1, Math.round(r.width)),
-    h: Math.max(1, Math.round(r.height) - inset) };
+    h: Math.max(1, Math.round(r.height) - inset - bottom) };
 }
 function nativeSyncRect(force = false) {
   if (!currentPlayback?.native) return;
   const invoke = window.__TAURI__?.core?.invoke || window.__TAURI__?.invoke;
   if (!invoke) return;
-  if ($("#modal")) {
+  // A dialog or a player panel (audio/subs, quality, more) is HTML the
+  // picture window would cover; hide the picture while one is open so
+  // its rows can be clicked, same as the modal rule.
+  const panelOpen = ["#p-aspanel", "#p-qmenu", "#p-moremenu", "#p-smenu"]
+    .some((sel) => { const n = $(sel); return n && !n.hidden; });
+  if ($("#modal") || panelOpen) {
     invoke("mpv_place", { x: 0, y: 0, w: 0, h: 0 }).catch(() => {});
+    nativeRect = null;
     return;
   }
   const r = nativeVideoRect();
@@ -17717,10 +17886,10 @@ function nativePlayAttempt(url, opts, fallbackHtml5) {
       candidates: Array.isArray(opts?.candidates) ? opts.candidates : [],
     };
     const pending = invoke("mpv_play", {
-      // Forced on: the HTML control row is hidden on the native path,
-      // so mpv's bar is the only bottom controls there are. Letting the
-      // setting turn it off would leave a player with no controls.
-      url, headers, nativeControls: true,
+      // Off: the app's own control row is the controls, in the strip
+      // the picture window no longer covers. mpv's bar inside the
+      // picture would be a second, competing row.
+      url, headers, nativeControls: false,
       // A title resumes where it was left; 0 means from the start.
       start: Number(opts?.start) || 0,
       x: Math.round(r.x ?? r.left), y: Math.round(r.y ?? r.top),
@@ -17728,9 +17897,8 @@ function nativePlayAttempt(url, opts, fallbackHtml5) {
       options: nativePlayOptions(opts),
     });
     if (playback) playback.native = true;
-    // The app's own bottom control row is dead on the native path by
-    // design: mpv's bar is the controls there, and the HTML row would
-    // sit under the video window. Hide it rather than leave it covered.
+    // native-on marks the path for styling/state only; the control row
+    // stays visible and clickable below the picture window.
     document.querySelector("#player")?.classList.add("native-on");
     logEvent(`native-play-issued host=${hostOfUrl(url)}`);
     pending.then(() => {
@@ -17979,8 +18147,11 @@ function renderVideoPlayer(item, url, opts = {}) {
     : { cors: audio8dCorsClean, retryWithoutCorsOnError: false };
   if (corsPlan.cors) video.crossOrigin = "anonymous";
   engine?.setRate(opts.rate || settings.playbackRate || 1);
-  const togglePlay = () => { engine ? (engine.paused() ? engine.play() : engine.pause())
-    : (video.paused ? video.play().catch(() => {}) : video.pause()); };
+  const togglePlay = () => {
+    if (currentPlayback?.native) { nativeCommand("pause"); return; }
+    engine ? (engine.paused() ? engine.play() : engine.pause())
+      : (video.paused ? video.play().catch(() => {}) : video.pause());
+  };
   playBtn.onclick = togglePlay;
   let clickTimer = null;
   const flashSeek = (label, side) => {
@@ -18515,11 +18686,13 @@ function renderVideoPlayer(item, url, opts = {}) {
   // Debounced seeking: rapid clicks / arrow keys / scrub drags
   // coalesce into ONE real seek, so the stream buffers once.
   let seekTimer = null, seekTarget = null, scrubbing = false;
+  const durNow = () => currentPlayback?.native ? nativeDur : (video.duration || 0);
+  const posNow = () => currentPlayback?.native ? nativePos : (video.currentTime || 0);
   const paintSeek = (p) => {
     fill.style.width = p * 100 + "%"; kn.style.left = p * 100 + "%";
     tip.style.left = p * 100 + "%";
-    tip.textContent = fmtTime(p * (video.duration || 0));
-    timeEl.textContent = `${fmtTime(p * (video.duration || 0))} / ${fmtTime(video.duration)}`;
+    tip.textContent = fmtTime(p * durNow());
+    timeEl.textContent = `${fmtTime(p * durNow())} / ${fmtTime(durNow())}`;
   };
   const scheduleSeek = (t, delay = 180) => {
     const ranges = [];
@@ -18527,13 +18700,15 @@ function renderVideoPlayer(item, url, opts = {}) {
       ranges.push({ start: video.seekable.start(i), end: video.seekable.end(i) }); }
     catch { /* no seekable info yet */ }
     seekTarget = ORCH?.clampSeekTarget
-      ? ORCH.clampSeekTarget(t, video.duration, ranges)
-      : Math.min(Math.max(0, t), Math.max(0, (video.duration || t + 1) - 0.5));
-    if (Number.isFinite(video.duration) && video.duration > 0)
-      paintSeek(seekTarget / video.duration);
+      ? ORCH.clampSeekTarget(t, durNow(), ranges)
+      : Math.min(Math.max(0, t), Math.max(0, (durNow() || t + 1) - 0.5));
+    if (Number.isFinite(durNow()) && durNow() > 0)
+      paintSeek(seekTarget / durNow());
     clearTimeout(seekTimer);
     seekTimer = setTimeout(() => {
-      if (seekTarget != null && Math.abs(video.currentTime - seekTarget) > 0.4) {
+      if (seekTarget != null && currentPlayback?.native) {
+        nativeCommand("seek", seekTarget.toFixed(3));
+      } else if (seekTarget != null && Math.abs(video.currentTime - seekTarget) > 0.4) {
         learnFromSeek(video.currentTime, seekTarget);
         const ranges = [];
         try { for (let i = 0; i < video.buffered.length; i++)
@@ -18555,22 +18730,22 @@ function renderVideoPlayer(item, url, opts = {}) {
   tl.addEventListener("pointerdown", (e) => {
     scrubbing = true; tl.classList.add("scrub");
     tl.setPointerCapture?.(e.pointerId);
-    scheduleSeek(posOf(e) * (video.duration || 0), 400);
+    scheduleSeek(posOf(e) * durNow(), 400);
   });
   tl.addEventListener("pointermove", (e) => {
     const p = posOf(e);
     tip.style.left = p * 100 + "%";
-    tip.textContent = fmtTime(p * (video.duration || 0));
-    if (scrubbing) scheduleSeek(p * (video.duration || 0), 400);
+    tip.textContent = fmtTime(p * durNow());
+    if (scrubbing) scheduleSeek(p * durNow(), 400);
   });
   const endScrub = (e) => {
     if (!scrubbing) return;
     scrubbing = false; tl.classList.remove("scrub");
-    scheduleSeek(posOf(e) * (video.duration || 0), 0);
+    scheduleSeek(posOf(e) * durNow(), 0);
   };
   tl.addEventListener("pointerup", endScrub);
   tl.addEventListener("pointercancel", endScrub);
-  const jump = (d) => scheduleSeek((seekTarget ?? video.currentTime) + d, 220);
+  const jump = (d) => scheduleSeek((seekTarget ?? posNow()) + d, 220);
   $("#p-back10").onclick = () => jump(-settings.seekStep);
   $("#p-fwd10").onclick = () => jump(settings.seekStep);
   const volBtn = $("#p-mute"), vol = $("#p-vol");
@@ -18584,10 +18759,18 @@ function renderVideoPlayer(item, url, opts = {}) {
     }
   };
   volBtn.onclick = () => {
+    if (currentPlayback?.native) { nativeCommand("mute"); return; }
     if (engine) engine.setMuted(!engine.muted()); else video.muted = !video.muted;
     syncVol();
   };
   vol.oninput = () => {
+    if (currentPlayback?.native) {
+      nativeCommand("volume", vol.value);
+      if (settings.rememberVolume) {
+        settings.defaultVolume = Number(vol.value); saveSettings();
+      }
+      return;
+    }
     if (engine) { engine.setVolume(vol.value / 100); engine.setMuted(false); }
     else { video.volume = vol.value / 100; video.muted = false; }
     syncVol(); rememberVol();
@@ -18600,7 +18783,7 @@ function renderVideoPlayer(item, url, opts = {}) {
   const wake = () => {
     el.classList.remove("idle");
     clearTimeout(idleTimer);
-    idleTimer = setTimeout(() => { if (!video.paused) el.classList.add("idle"); }, (settings.controlsHideSec || 3) * 1000);
+    idleTimer = setTimeout(() => { if (currentPlayback?.native ? !nativePaused : !video.paused) el.classList.add("idle"); }, (settings.controlsHideSec || 3) * 1000);
   };
   el.addEventListener("mousemove", wake);
   wake();
@@ -19359,8 +19542,22 @@ function renderVideoPlayer(item, url, opts = {}) {
   // real playhead advance only (a seek is not watching). A film that stops
   // on an error says so; a film that reaches its end runs the same
   // autoplay-next path the HTML5 "ended" event runs.
-  let nativePos = 0, nativeDur = 0, nativeSavedAt = -1;
+  let nativePos = 0, nativeDur = 0, nativeSavedAt = -1, nativePaused = false;
   nativeSink = (state) => {
+    // One line per pause change, naming the state it changed to: the
+    // click gate reads this instead of inferring from pixels.
+    if (!!state?.paused !== nativePaused)
+      logEvent(`native-pause state=${state.paused ? "paused" : "playing"} at=${(Number(state?.time) || 0).toFixed(1)}`);
+    nativePaused = !!state?.paused;
+    // The app row is the controls, so mpv's clock paints it: play icon,
+    // timeline fill and the time readout, same shapes HTML5 paints.
+    playBtn.innerHTML = ic(nativePaused ? "play" : "pause");
+    el.classList.toggle("on", !nativePaused);
+    if (nativeDur > 0 && seekTarget == null) {
+      const p = Math.min(1, Math.max(0, (Number(state?.time) || 0) / nativeDur));
+      fill.style.width = p * 100 + "%"; kn.style.left = p * 100 + "%";
+    }
+    timeEl.textContent = `${fmtTime(Number(state?.time) || 0)} / ${fmtTime(nativeDur)}`;
     const time = Number(state?.time) || 0;
     const dur = Number(state?.dur) || 0;
     if (dur > 0) nativeDur = dur;
@@ -19581,7 +19778,8 @@ function renderVideoPlayer(item, url, opts = {}) {
   }
   function setRate(r) {
     settings.playbackRate = r; saveSettings();
-    if (engine) engine.setRate(r); else video.playbackRate = r;
+    if (currentPlayback?.native) nativeCommand("speed", r);
+    else if (engine) engine.setRate(r); else video.playbackRate = r;
     paintSpeed();
   }
   paintSpeed();
@@ -21024,7 +21222,7 @@ document.addEventListener("click", async (e) => {
     },
     sidebar: () => { settings.collapsed = !settings.collapsed; saveSettings(); renderSide(); },
     back: () => goBack(),
-    "studio-works": () => openWorks("studio", el.dataset.name),
+    "studio-works": () => openWorks("studio", el.dataset.name, el.dataset.qid || null, el.dataset.logo || null),
     "person-works": () => openWorks("person", el.dataset.name),
     keys: () => shortcuts(),
     close: () => closeModal(),
@@ -21070,6 +21268,7 @@ document.addEventListener("click", async (e) => {
     "anime-retry": () => { animeRowsCache = null; animeDiscCache = null;
       animeSeasonState.items = []; animeSeasonState.page = 0;
       render(); loadAnimeDiscovery(); loadSeasonalAnime(); loadAnimeRows(); },
+    "works-show-all": () => { if (worksCtx) { worksCtx.showAll = !worksCtx.showAll; render(); } },
     "works-retry": () => { if (!worksCtx) return;
       worksCtx.items = null; worksCtx.failed = false; worksCtx.alternatives = [];
       render(); loadWorks(); },
@@ -21409,7 +21608,7 @@ document.addEventListener("click", async (e) => {
     wl: () => {
       e.stopPropagation();
       if (!item) return;
-      const added = toggleStore("mivo-list", item);
+      const added = toggleSavedList(item);
       if (added === null) return;
       toast(added ? t("addedLib") : t("removedLib"), "bookmark");
       syncToggleButtons("wl", item.id, added);
@@ -21470,6 +21669,10 @@ document.addEventListener("click", async (e) => {
     "char-open": () => openCharModal(el.dataset.name, id, el.dataset.character || null, +el.dataset.idx),
     "cast-all": () => { const it = byId(id) || currentItem; const list = CAST_LISTS.get(normHistId(id)) || [];
       if (it && list.length) modal(`<div class="char-all"><h3>${t("castCrew")} · ${esc(it.title)}</h3><div class="cast-grid">${castCardsHtml(list, it)}</div></div>`, true); },
+    "trailers-all": () => { const sec = document.getElementById("sec-tr");
+      if (sec) { const open = sec.classList.toggle("all-open");
+        el.setAttribute("aria-expanded", String(open));
+        sec.scrollIntoView({ block: "start" }); } },
     "anime-ep": () => {
       e.stopPropagation();
       const it = ANIME_EP_ITEMS.get(normHistId(id)) || byId(id);
@@ -21490,8 +21693,16 @@ document.addEventListener("click", async (e) => {
       resetExplore(); render(); loadMore();
     },
     genre: () => { const g = el.dataset.g; D.genres.has(g) ? D.genres.delete(g) : D.genres.add(g); el.classList.toggle("on"); resetExplore(); paintResults(); loadMore(); },
+    "genre-tile": () => { const g = el.dataset.v;
+      if (D.genres.has(g) && D.genres.size === 1) D.genres.clear();
+      else { D.genres.clear(); D.genres.add(g); }
+      resetExplore(); render().then(() => loadMore()); },
+    "decade-tile": () => { D.decade = String(D.decade) === el.dataset.v ? "any" : el.dataset.v;
+      resetExplore(); render().then(() => loadMore()); },
+    "browse-results": () => document.getElementById("results")
+      ?.scrollIntoView({ behavior: reducedMotion() ? "auto" : "smooth", block: "start" }),
     view: () => { D.mode = el.dataset.k; render(); },
-    reset: () => { D.q = ""; D.genres.clear(); D.year = "any"; D.rating = 0; D.sort = "pop";
+    reset: () => { D.q = ""; D.genres.clear(); D.decade = "any"; D.year = "any"; D.rating = 0; D.sort = "pop";
       D.aGenre = ""; D.aFormat = D.aStatus = D.aSeason = D.aStudio = D.aEps = "any";
       resetExplore(); render(); loadMore(); },
     "anime-genre": () => { D.aGenre = el.dataset.g || ""; render().then(() => loadAnimeGenre(D.aGenre)); },

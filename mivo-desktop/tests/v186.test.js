@@ -42,13 +42,14 @@ test("his corrections preserved: pill, posters, no sidebar revival", () => {
   assert.doesNotMatch(layer, /#side\{[^}]*width:var\(--sw\)/);
   assert.match(css, /\.mc \.poster\{aspect-ratio:2\/3\}/);
   assert.doesNotMatch(layer, /landscape/);
-  // F direction: the wide card is a 16:9 surface on purpose, and it is the
-  // only 16:9 rule allowed in this layer. A landscape poster is still a
-  // regression.
+  // F direction + owner plate: wide Continue, episode still, and the
+  // genre/decade category tile are the named 16:9 surfaces. A landscape
+  // poster is still a regression.
   const wide = layer.split("\n").filter((l) => l.includes("aspect-ratio:16/9"));
   assert.deepEqual(wide, [
     ".mc.wide .poster.wide-p{width:var(--card-w-wide);aspect-ratio:16/9;position:relative;",
     ".epc-th{position:relative;aspect-ratio:16/9;border-radius:10px;overflow:hidden;background:var(--card);",
+    ".cat-tile{position:relative;aspect-ratio:16/9;padding:0;border:1px solid rgba(255,255,255,.1);border-radius:16px;overflow:hidden;background:var(--card);color:#fff;cursor:pointer;scroll-snap-align:start;text-align:start}",
   ]);
   assert.ok(layer.includes(".mc .poster{aspect-ratio:2/3;border-radius:10px}"));
 });

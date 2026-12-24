@@ -150,8 +150,12 @@ test("the screenshot proof is opt-in through the environment", () => {
   assert.match(bar, /if not proof_shot or proof_armed then\s*return\s*end/);
 });
 
-test("the bar is forced on and no dead toggle names it in settings", () => {
-  assert.match(main, /url, headers, nativeControls: true/);
+test("the bar is off on the native path and no dead toggle names it in settings", () => {
+  // 1.8.189 on his machine: picture played, no click landed - the video
+  // window covered the HTML row and the bar was the only row, inside
+  // the picture. Now the window stops above the app row, the row is
+  // the controls, and the bar stays off so there is one row, not two.
+  assert.match(main, /url, headers, nativeControls: false/);
   assert.doesNotMatch(main, /sToggle\("nativeControls"/);
 });
 

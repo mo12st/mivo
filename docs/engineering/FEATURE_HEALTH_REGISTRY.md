@@ -71,7 +71,12 @@ v1.8.109; 1251 tests green at v1.8.128) + Rust `cargo test`, both gated by `preb
   is its Wikidata Q-id, the slug is derived from the name, the logo is
   a Commons thumbnail from P154, and `initials` is what a tile shows
   when there is no logo
-- Coverage: `tests/companies.test.js` (28 tests: infobox shapes,
+- Company page (2026-12-24 plate): exact Q-id reverse P272 works list,
+  merged with local catalogue copies; counts and Movies/TV split are
+  computed only from returned items, hero art/logo from real item/company
+  data, Show all opens the full grid. No Q-id means no reverse guess.
+- Coverage: `tests/companies.test.js`, `tests/plate-direction.test.js`
+  (infobox shapes,
   template/ref/comment artefacts, the Q-id and sentence rejections,
   Wikidata bindings, article links, entity ids, slug, initials, the
   logo query and URL, the rail threshold and grouping, wiring, cache
@@ -97,8 +102,8 @@ v1.8.109; 1251 tests green at v1.8.128) + Rust `cargo test`, both gated by `preb
 - Verification: `npm test`; live parser run against the real articles
   (not part of the suite). UI truth is the owner's frame — no rail is
   drawn until the design pass lands
-- Status: PARTIAL — data verified against live sources; the rail is
-  not in the app yet
+- Status: PARTIAL — data verified against live sources; company page
+  implemented 2026-12-24, Windows frame/device verdict pending
 
 ## Home page and recommendations
 - Files: `src/main.js`, `src/similar.js`, `src/catalog-snapshot.js`
@@ -340,7 +345,8 @@ v1.8.109; 1251 tests green at v1.8.128) + Rust `cargo test`, both gated by `preb
 - Files: `src/main.js`, `src/i18n.js`, `src/ui-sounds.js`
 - Dependencies: localStorage only (never Rust settings sync)
 - Expected: 12-section Settings Center, every control real, 10 themes,
-  gem colour selectable, UI sounds toggle, welcome replay
+  gem colour selectable, UI sounds toggle, welcome replay; owner plate
+  layout is black, huge title, left text sections, hairline rows
 - Coverage: i18n.test.js, v-series
 - Risks: fake controls, settings write loss, light-theme contrast
 - Verification: owner Settings walkthrough; tests

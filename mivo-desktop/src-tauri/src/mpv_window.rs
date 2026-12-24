@@ -815,7 +815,22 @@ pub fn mpv_play(
                         match name.as_str() {
                             "time-pos" => state.time = as_double(),
                             "duration" => state.dur = as_double(),
-                            "pause" => { state.paused = as_flag(); immediate = true; }
+                            "pause" => {
+                                let now = as_flag();
+                                if now != state.paused {
+                                    // One line naming the state it
+                                    // changed to; the click gate reads
+                                    // this instead of inferring from
+                                    // pixels. Here, not in mivo_bar.lua:
+                                    // the bar script is not loaded when
+                                    // the app row is the controls.
+                                    crate::log_line("native-pause",
+                                        &format!("state={} at={:.1}",
+                                            if now { "paused" } else { "playing" },
+                                            state.time));
+                                }
+                                state.paused = now; immediate = true;
+                            }
                             "eof-reached" => { state.eof = as_flag(); immediate = true; }
                             "width" => { state.w = as_int(); immediate = true; }
                             "height" => { state.h = as_int(); immediate = true; }
@@ -910,6 +925,41 @@ pub fn mpv_place(x: i32, y: i32, w: i32, h: i32) -> Result<(), String> {
     Ok(())
 }
 
+/// One transport command from the app's own control row. The video window
+/// covers only the picture now (1.8.189 covered the controls and every
+/// click died on it), so the HTML row is the controls and it drives mpv
+/// through this allowlist - never an arbitrary command string.
+#[cfg(target_os = "windows")]
+#[tauri::command]
+pub fn mpv_command(name: String, arg: String) -> Result<String, String> {
+    let parts: Vec<&str> = match name.as_str() {
+        "pause" => vec!["cycle", "pause"],
+        "seek" => vec!["seek", arg.as_str(), "absolute"],
+        "seek-rel" => vec!["seek", arg.as_str(), "relative"],
+        "volume" => vec!["set", "volume", arg.as_str()],
+        "mute" => vec!["cycle", "mute"],
+        "speed" => vec!["set", "speed", arg.as_str()],
+        _ => return Err(format!("unknown native command {name}")),
+    };
+    if matches!(name.as_str(), "seek" | "seek-rel" | "volume" | "speed")
+        && arg.parse::<f64>().is_err()
+    {
+        return Err(format!("native command {name} needs a number, got {arg}"));
+    }
+    let guard = slot().lock().map_err(|_| "native player lock poisoned".to_string())?;
+    let Some(session) = guard.as_ref() else { return Err("nothing playing".to_string()) };
+    let api = session.api;
+    let owned: Vec<_> = parts.iter().map(|p| cs(p)).collect();
+    let mut args: Vec<*const std::ffi::c_char> =
+        owned.iter().map(|c| c.as_ptr()).collect();
+    args.push(ptr::null());
+    let rc = unsafe { (api.command)(session.handle, args.as_ptr()) };
+    if rc < 0 {
+        return Err(format!("mpv refused {name} (rc={rc})"));
+    }
+    Ok("sent".to_string())
+}
+
 /// Send one `script-message-to mivo_bar` line, which is how the app hands the
 /// bar data it owns: the quality list, the UI language, a panel to open.
 #[cfg(target_os = "windows")]
@@ -959,6 +1009,12 @@ pub fn mpv_stop() -> Result<String, String> {
 pub fn mpv_place(_x: i32, _y: i32, _w: i32, _h: i32) -> Result<(), String> {
     Err("the native player is Windows-only".to_string())
 }
+#[cfg(not(target_os = "windows"))]
+#[tauri::command]
+pub fn mpv_command(_name: String, _arg: String) -> Result<String, String> {
+    Err("the native player is Windows-only".to_string())
+}
+
 #[cfg(not(target_os = "windows"))]
 #[tauri::command]
 pub fn mpv_send(_name: String, _arg: String) -> Result<String, String> {

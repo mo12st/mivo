@@ -392,6 +392,50 @@
       + encodeURIComponent(String(file).replace(/ /g, "_")) + "?width=240";
   }
 
+
+  // Reverse lookup for a company page: every work Wikidata credits to
+  // this exact Q-id through P272. The Q-id is required — resolving a
+  // company from its display name is ambiguous, so no Q-id means no
+  // reverse list rather than a guessed one.
+  function companyWorksQuery(qid, lang) {
+    if (!/^Q\d+$/.test(String(qid || ""))) return null;
+    const languages = lang === "ar" ? "ar,en" : "en,ar";
+    return "SELECT ?work ?workLabel ?imdb ?type ?date WHERE {"
+      + ` ?work wdt:P272 wd:${qid} .`
+      + " OPTIONAL { ?work wdt:P345 ?imdb . }"
+      + " OPTIONAL { ?work wdt:P31 ?type . }"
+      + " OPTIONAL { ?work wdt:P577 ?date . }"
+      + ` SERVICE wikibase:label { bd:serviceParam wikibase:language "${languages}". }`
+      + " } LIMIT 400";
+  }
+
+  const SERIES_TYPES = new Set(["Q5398426", "Q15416", "Q1259759",
+    "Q3464665", "Q581714"]);
+  const FILM_TYPES = new Set(["Q11424", "Q24856", "Q1261214",
+    "Q20650540", "Q29168811"]);
+  function parseCompanyWorks(json) {
+    const byKey = new Map();
+    for (const b of json?.results?.bindings || []) {
+      const label = b?.workLabel?.value;
+      if (!label || /^Q\d+$/.test(label)) continue;
+      const imdb = /^tt\d+$/.test(b?.imdb?.value || "") ? b.imdb.value : null;
+      const workQid = String(b?.work?.value || "").split("/").pop();
+      const key = imdb || workQid || label.toLowerCase();
+      const type = String(b?.type?.value || "").split("/").pop();
+      const year = String(b?.date?.value || "").match(/^(\d{4})/)?.[1] || null;
+      const cur = byKey.get(key) || { id: imdb, title: label, year,
+        media_type: null, _workQid: /^Q\d+$/.test(workQid) ? workQid : null };
+      if (SERIES_TYPES.has(type)) cur.media_type = "series";
+      else if (FILM_TYPES.has(type) && !cur.media_type) cur.media_type = "movie";
+      if (!cur.year && year) cur.year = year;
+      byKey.set(key, cur);
+    }
+    return [...byKey.values()]
+      .filter((x) => x.id && x.media_type)
+      .sort((a, b) => String(b.year || "").localeCompare(String(a.year || ""))
+        || a.title.localeCompare(b.title));
+  }
+
   // ---------- rails ----------
   // A rail is only a rail when the same company stands behind more than
   // a couple of titles: two is a coincidence, three is a row. Measured
@@ -430,5 +474,6 @@
     companiesFromInfobox, linkTargets, companySlug, companyInitials,
     wikidataQuery, parseWikidata, wikipediaUrl, wikitextOf,
     wikipediaIdsUrl, parseWikipediaIds, logoQuery, parseLogoBindings, logoUrl,
+    companyWorksQuery, parseCompanyWorks,
     companyRails };
 });

@@ -40,9 +40,11 @@ test("rows page from the edges and cards expand with real info", () => {
 });
 
 test("library leads with resume + saved grid, counts, suggestions", () => {
-  assert.ok(main.includes('Carousel(t("contWatch"), cont, { noExpand: true })'));
-  assert.ok(main.includes('Grid(saved.slice(0, 12), "watchlist")'));
-  assert.ok(main.includes('class="lib-summary"'));
+  // Owner plate 2026-12-24: poster wall first, wide Continue rail,
+  // one counts line; tabs and suggestions remain reachable.
+  assert.ok(main.includes('Carousel(t("contWatch"), cont, { noExpand: true, wide: true })'));
+  assert.ok(main.includes('Grid(wall, "library-wall")'));
+  assert.ok(main.includes('class="lib-counts"'));
   assert.ok(main.includes("${counts[k] ? `<small>${counts[k]}</small>` : \"\"}"));
   assert.ok(main.includes('Carousel(t("libSuggestions"), sugg'));
 });

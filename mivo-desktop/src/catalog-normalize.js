@@ -48,7 +48,8 @@
         name: _str(e.name) || ("Episode " + episode),
         overview: _str(e.overview) || _str(e.description),
         thumbnail_url: _str(e.thumbnail),
-        released: _str(e.released) || _str(e.firstAired), rating: _rating(e.rating) };
+        released: _str(e.released) || _str(e.firstAired), rating: _rating(e.rating),
+        runtime: _str(e.runtime) || (Number(e.runtime) > 0 ? String(e.runtime) : null) };
     });
     // One row per season+episode in release order (v1.8.38):
     // catalog videos can repeat an episode or arrive scrambled.
