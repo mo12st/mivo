@@ -190,7 +190,8 @@ jobs:
             "track gate: the WAV proves what libmpv decoded, not what a speaker plays",
             "track gate: covers the codecs in odyssey-pilot.mkv (AAC, ASS), nothing else",
             "track gate: the switch runs through a named pipe drained at 1x audio time, so it proves the switch lands on the right track on a real-time sink, not that a hardware audio device behaves the same",
-            "track gate: the ao may lead the drain by up to the pipe buffer (about 0.2s of audio); the switch guard is 0.75s and is sized around that"
+            "track gate: the ao may lead the drain by up to the pipe buffer (about 0.2s of audio); the switch guard is 0.75s and is sized around that",
+            "track gate: the lag between the switch request and the change in the drained sound (about 3.4s here) is this harness's pipeline depth, not the app's switch latency: the instrument proves the switch lands, it does not time it"
           ) | Tee-Object -FilePath pilot-limits.txt
 
       - name: Upload pilot artifacts

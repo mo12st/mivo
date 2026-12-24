@@ -686,7 +686,7 @@ fn gate(file: &str, dll: &str) -> i32 {
             );
         }
         switch_json.push(format!(
-            "{{\"name\":\"{}\",\"from_aid\":\"{}\",\"to_aid\":\"{}\",\"before_hz\":{},\"after_hz\":{},\"requested_pos\":{:.2},\"measured_pos\":{:.2},\"lag\":{:+.2},\"before\":{},\"after\":{},\"ok\":{}}}",
+            "{{\"name\":\"{}\",\"from_aid\":\"{}\",\"to_aid\":\"{}\",\"before_hz\":{},\"after_hz\":{},\"requested_pos\":{:.2},\"measured_pos\":{:.2},\"lag\":{:.2},\"before\":{},\"after\":{},\"ok\":{}}}",
             label,
             from_aid,
             to_aid,

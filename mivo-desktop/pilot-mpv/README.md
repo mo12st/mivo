@@ -64,8 +64,18 @@ the dominant frequency of every half-second slice is measured (Goertzel).
 The fixture's two AAC tracks are titled 440 Hz and 880 Hz, so a slice that
 measures 880 Hz when track 2 was asked for is evidence that the Arabic
 track is what played. It then switches track mid-playback, in one
-continuous WAV, and requires the slices before the switch to be 440 Hz and
-the slices after it to be 880 Hz. For subtitles it renders the same frame
+continuous WAV, in both directions (English to Arabic and Arabic to
+English), and judges it by where the drained sound actually changes track:
+the audio must start on the first track, end on the second, change exactly
+once, and never change before the switch was requested. The lag between the
+request and the change is measured and printed, not assumed away.
+
+The switch runs go through a named pipe drained at one second of audio per
+second, because ao=pcm on a file is an untimed output: it takes the whole
+stream before wall time exists, so a switch "at three seconds" would have no
+moment to happen at. The pipe blocks the ao the way a speaker does, which
+gives the player a clock that runs in real time. The drain is exactly 1x, in
+one tenth of a second chunks. For subtitles it renders the same frame
 twice, once with the ASS track and once without, and counts changed pixels:
 `sub-text` non-empty only proves a string exists, a pixel diff in the
 bottom band proves the line was drawn. Two independent no-subtitle captures
