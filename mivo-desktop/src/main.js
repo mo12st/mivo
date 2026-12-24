@@ -1277,6 +1277,10 @@ const CATALOG_VIEWS = ["discover", "movies", "tv", "anime", "animation"];
 
 let home = null, allItems = [], view = "home", currentItem = null, spIdx = 0, spTimer = null;
 let homeFailedRails = 0;
+// Where the painted home came from (network | cache | snapshot), and whether a
+// refresh has since failed. A snapshot paint is a saved copy, not live data,
+// and the user has to be told which they are looking at.
+let homeSource = null, homeStale = false, homeInFlight = false;
 let lastAnnouncedView = "", focusMainOnRender = false, navDir = "fwd"; // v1.8.23: failed home rails are visible + retryable, never silently skipped
 let libTab = "overview", setSec = "general", selSeason = null, epDesc = false, gAdv = false;
 let selSeasonFor = null; // selSeason belongs to one title only
@@ -4420,8 +4424,24 @@ function vHome() {
   const lazy = LAZY_RAILS.slice(0, 6).map((r) => `<section class="rail lazy-rail" data-title="${esc(r.title)}" data-type="${r.type}" data-genre="${esc(r.genre)}">
         <div class="rh"><h2>${esc(railTitle(r.title))}</h2></div></section>`).join("");
   phaseLog(`home core build ${Math.round(performance.now() - t0)}ms rails=${railCount} personal=${hasSignals ? "deferred" : "none"}`);
-  const railNotice = homeFailedRails > 0
-    ? `<div class="rail-notice" role="status">${ic("alert")}<span>${esc(t("railFailed")(homeFailedRails))}</span><button class="btn s sm" data-a="home-retry">${ic("refresh")}${esc(t("retry"))}</button></div>` : "";
+  // A failed refresh over a snapshot or cache paint is not "one section could
+  // not load": nothing loaded, and what is on screen is an old copy. Say which
+  // copy and when it was saved, in the same inline place and shape as the retry
+  // line. A partial failure keeps the count, which is a real section count.
+  const savedLabel = () => {
+    const at = window.__MIVO_HOME_SNAPSHOT?.savedAt;
+    const d = at ? new Date(at + "T00:00:00") : null;
+    return d && !isNaN(d) ? d.toLocaleDateString(uiLocale(), { day: "numeric", month: "long" }) : "";
+  };
+  const staleLine = homeStale && (homeSource === "snapshot" || homeSource === "cache")
+    ? `<div class="rail-notice" role="status">${ic("alert")}<span>${esc(t("snapshotNotice")(homeSource === "snapshot" ? savedLabel() : ""))}</span><button class="btn s sm" data-a="home-retry">${ic("refresh")}${esc(t("retry"))}</button></div>` : "";
+  // In flight over a saved copy: the page is complete but not live, and saying
+  // so is the whole difference between a page that loaded and one that is
+  // waiting. Quiet, no retry, same place.
+  const loadingLine = !staleLine && homeInFlight && homeSource && homeSource !== "network"
+    ? `<div class="rail-notice" role="status">${ic("refresh")}<span>${esc(t("catLoading"))}</span></div>` : "";
+  const railNotice = staleLine || loadingLine || (homeFailedRails > 0
+    ? `<div class="rail-notice" role="status">${ic("alert")}<span>${esc(t("railFailed")(homeFailedRails))}</span><button class="btn s sm" data-a="home-retry">${ic("refresh")}${esc(t("retry"))}</button></div>` : "");
   return html + railNotice + body + egyptRails + lazy;
 }
 // Chunked personalized fill: each sync phase is timed and separated
@@ -17683,7 +17703,7 @@ function renderVideoPlayer(item, url, opts = {}) {
     <button class="skipbtn" id="p-skip" hidden></button>
     <div class="nextup" id="p-nextup" hidden></div>
     <div class="top"><button class="pib" data-a="pclose" aria-label="${t("back")}"><span class="flip">${ic("chevL")}</span></button>
-      <div><h4>${esc(item.title)}${item.episode_label ? " · " + esc(item.episode_label) : ""}</h4><small>${kindLabel(item)}${item.year ? " · " + esc(item.year) : ""} <span class="qbadge" id="p-qbadge">${opts.candidates?.[opts.candIdx] && qNum(opts.candidates[opts.candIdx]) ? qNum(opts.candidates[opts.candIdx]) + "p" : ""}</span></small></div>
+      <div><h4>${esc(item.title)}${item.episode_label ? " · " + esc(item.episode_label) : ""}</h4><small>${kindLabel(item)}${item.year ? " · " + esc(item.year) : ""}${opts.candidates?.[opts.candIdx] && qNum(opts.candidates[opts.candIdx]) ? ` <span class="qbadge" id="p-qbadge">${qNum(opts.candidates[opts.candIdx])}p</span>` : ""}</small></div>
     </div>
     <div class="ctl">
       <div class="tl" id="p-tl"><div class="tb"><div class="buf" id="p-buf"></div><div class="fl2" id="p-fill"></div>
@@ -17945,8 +17965,23 @@ function renderVideoPlayer(item, url, opts = {}) {
     video.requestVideoFrameCallback(markFirstFrame);
   else video.addEventListener("playing", markFirstFrame, { once: true });
   video.addEventListener("loadedmetadata", () => {
-    const badge = $("#p-qbadge");
-    if (badge && video.videoHeight) badge.textContent = video.videoHeight + "p";
+    // The badge is only in the DOM when a quality was known at paint; the
+    // first frame is where a real height arrives, so it creates the chip
+    // then rather than leaving an empty red pill in the meta line.
+    if (video.videoHeight) {
+      let badge = $("#p-qbadge");
+      if (!badge) {
+        const line = $("#player .top small");
+        if (line) {
+          badge = document.createElement("span");
+          badge.className = "qbadge";
+          badge.id = "p-qbadge";
+          line.appendChild(document.createTextNode(" "));
+          line.appendChild(badge);
+        }
+      }
+      if (badge) badge.textContent = video.videoHeight + "p";
+    }
     if (opts.startAt && Math.abs(video.currentTime - opts.startAt) > 1)
       video.currentTime = ORCH?.clampSeekTarget
         ? ORCH.clampSeekTarget(opts.startAt, video.duration, [])
@@ -22183,7 +22218,7 @@ let refreshHomeInflight = null;
 async function refreshHome() {
   if (refreshHomeInflight) return refreshHomeInflight;
   refreshHomeInflight = refreshHomeInner()
-    .finally(() => { refreshHomeInflight = null; });
+    .finally(() => { refreshHomeInflight = null; homeInFlight = false; });
   return refreshHomeInflight;
 }
 async function refreshHomeInner() {
@@ -22209,6 +22244,7 @@ async function refreshHomeInner() {
     });
     home = fresh; allItems = home.rails.flatMap((r) => r.items);
     homeFailedRails = fresh.failedRails || 0;
+    homeSource = "network"; homeStale = false;
     if (view === "home" && hadRails
         && railSig(home) === beforeSig
         && homeFailedRails === beforeFailed)
@@ -22220,6 +22256,7 @@ async function refreshHomeInner() {
     phaseLog("network refresh done failedRails=" + homeFailedRails);
   } catch (e) {
     homeFailedRails = Math.max(homeFailedRails, 1);
+    homeStale = homeSource === "snapshot" || homeSource === "cache";
     if (view === "home" && hadRails)
       queueBackgroundHomeRepaint("catalog-refresh-failed");
     else if (view === "home") render();
@@ -22242,6 +22279,8 @@ async function load() {
     if (offline?.rails?.length) {
       home = offline; allItems = home.rails.flatMap((r) => r.items);
       view = ["home", "discover", "library"].includes(settings.startup) ? settings.startup : "home";
+      homeSource = cached?.rails?.length ? "cache" : "snapshot";
+      homeInFlight = true;
       renderLog((cached?.rails?.length?"home cache":"home snapshot")+" render rails="+home.rails.length);
       await phase("load offline render", () => render()); rendered=true; await yieldMain();
     }
