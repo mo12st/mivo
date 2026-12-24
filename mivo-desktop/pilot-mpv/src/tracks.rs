@@ -900,6 +900,11 @@ fn fixture_tracks(file: &str, dll: &str) -> Vec<Track> {
         Err(_) => Vec::new(),
     };
     unsafe { (mpv.terminate_destroy)(mpv.handle) };
+    // A list can come back with entries whose fields are all empty when the
+    // properties are not readable yet. An entry with no id names nothing, so
+    // it is not a usable answer.
+    let mut tracks = tracks;
+    tracks.retain(|t| !t.id.is_empty());
     tracks
 }
 
@@ -931,8 +936,10 @@ fn nodecoder(file: &str, dll: &str) -> i32 {
             .unwrap_or(0);
         match played {
             Ok(p) => {
-                if !p.tracks.is_empty() {
-                    known = p.tracks.clone();
+                let usable: Vec<Track> =
+                    p.tracks.iter().filter(|t| !t.id.is_empty()).cloned().collect();
+                if !usable.is_empty() {
+                    known = usable;
                 }
                 // The id is always named. If the file's names are not
                 // available at that moment, say so rather than print an
