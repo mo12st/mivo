@@ -195,7 +195,8 @@ kbd{font:600 11px Manrope,sans-serif;background:rgba(255,255,255,.07);border-rad
 .fp{display:flex;flex-direction:column;gap:14px;margin:18px 0 22px}
 .fr{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
 .fr .ch{display:flex;gap:8px;overflow-x:auto;scrollbar-width:none;flex:1;min-width:200px;padding-block:2px}
-.fl{color:var(--muted);font-size:12px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;width:64px;flex:none}
+.fl{color:var(--muted);font-size:12px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;
+  width:max-content;max-width:96px;margin-inline-end:10px;flex:none}
 .rc{color:var(--muted);font-weight:600;font-size:13px;margin-bottom:16px}
 .lrow{display:flex;gap:18px;align-items:center;padding:12px;border-radius:14px;cursor:pointer;transition:background var(--t)}
 .lrow:hover{background:var(--bg2)}
