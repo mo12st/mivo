@@ -3657,7 +3657,12 @@ body:has(.dwrap) #top .sbar{background:var(--card);border-color:var(--line)}
   border:1px solid rgba(255,255,255,.08);transition:border-color var(--t),transform var(--t)}
 .co-plate img{position:absolute;inset:0;margin:auto;max-width:74%;max-height:60%;object-fit:contain}
 .co-plate b{font-size:22px;font-weight:800;color:var(--soft);letter-spacing:0}
-.co-name{font-size:12.5px;font-weight:600;color:var(--soft);white-space:nowrap;overflow:hidden;
-  text-overflow:ellipsis;max-width:100%}
+/* The name reserves two lines and stays there: a company that loses its last
+   word ("Telecom Animation …") is worse than a tile with a second line of air,
+   and a fixed height keeps every tile in the row on the same baseline. */
+.co-name{font-size:12.5px;font-weight:600;color:var(--soft);line-height:1.35;
+  display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;
+  min-height:2.7em;max-width:100%}
+[dir=rtl] .co-name{line-height:1.45;min-height:2.9em}
 .co-tile:hover .co-plate{border-color:rgba(255,255,255,.26);transform:translateY(-2px)}
 .co-tile:focus-visible .co-plate{border-color:var(--red)}
