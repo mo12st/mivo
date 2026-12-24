@@ -17665,7 +17665,7 @@ function renderVideoPlayer(item, url, opts = {}) {
     <button class="skipbtn" id="p-skip" hidden></button>
     <div class="nextup" id="p-nextup" hidden></div>
     <div class="top"><button class="pib" data-a="pclose" aria-label="${t("back")}"><span class="flip">${ic("chevL")}</span></button>
-      <div><h4>${esc(item.title)}${item.episode_label ? " · " + esc(item.episode_label) : ""}</h4><small>${kindLabel(item)}${item.year ? " · " + esc(item.year) : ""} <span class="qbadge" id="p-qbadge">${opts.candidates?.[opts.candIdx] && qNum(opts.candidates[opts.candIdx]) ? qNum(opts.candidates[opts.candIdx]) + "p" : ""}</span></small></div>
+      <div><h4>${esc(item.title)}${item.episode_label ? " · " + esc(item.episode_label) : ""}</h4><small>${kindLabel(item)}${item.year ? " · " + esc(item.year) : ""}${opts.candidates?.[opts.candIdx] && qNum(opts.candidates[opts.candIdx]) ? ` <span class="qbadge" id="p-qbadge">${qNum(opts.candidates[opts.candIdx])}p</span>` : ""}</small></div>
     </div>
     <div class="ctl">
       <div class="tl" id="p-tl"><div class="tb"><div class="buf" id="p-buf"></div><div class="fl2" id="p-fill"></div>
@@ -17927,8 +17927,23 @@ function renderVideoPlayer(item, url, opts = {}) {
     video.requestVideoFrameCallback(markFirstFrame);
   else video.addEventListener("playing", markFirstFrame, { once: true });
   video.addEventListener("loadedmetadata", () => {
-    const badge = $("#p-qbadge");
-    if (badge && video.videoHeight) badge.textContent = video.videoHeight + "p";
+    // The badge is only in the DOM when a quality was known at paint; the
+    // first frame is where a real height arrives, so it creates the chip
+    // then rather than leaving an empty red pill in the meta line.
+    if (video.videoHeight) {
+      let badge = $("#p-qbadge");
+      if (!badge) {
+        const line = $("#player .top small");
+        if (line) {
+          badge = document.createElement("span");
+          badge.className = "qbadge";
+          badge.id = "p-qbadge";
+          line.appendChild(document.createTextNode(" "));
+          line.appendChild(badge);
+        }
+      }
+      if (badge) badge.textContent = video.videoHeight + "p";
+    }
     if (opts.startAt && Math.abs(video.currentTime - opts.startAt) > 1)
       video.currentTime = ORCH?.clampSeekTarget
         ? ORCH.clampSeekTarget(opts.startAt, video.duration, [])

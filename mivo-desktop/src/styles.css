@@ -492,7 +492,14 @@ html[data-theme-kind="light"] .pl-srcbtn{background:rgba(250,248,245,.85);color:
 .eic2{width:68px;height:68px;border-radius:50%;background:rgba(240,68,82,.15);color:var(--red);display:grid;place-items:center}
 .eic2 svg{width:30px;height:30px}
 .ecode{font:600 12px ui-monospace,Consolas,monospace;color:#8e8a8b;background:rgba(255,255,255,.05);padding:4px 10px;border-radius:7px}
-@media(max-width:1100px){.set{grid-template-columns:1fr}.snav{position:static;flex-direction:row;overflow-x:auto}.snav button{flex:none}.dmain{grid-template-columns:170px minmax(0,1fr);margin-top:-170px}.dposter{max-width:170px}}
+/* The settings strip becomes a row under 1100. It used to be a horizontal
+   scroller with no affordance: at 900 the last tab clipped mid-word and
+   overflowed the viewport by 63px English and 118px Arabic, and nothing said
+   it could be scrolled. A wrapped row fits, so there is nothing to hint at. */
+@media(max-width:1100px){.set{grid-template-columns:1fr}
+  .snav{position:static;flex-direction:row;flex-wrap:wrap;gap:6px;overflow:visible}
+  .snav button{flex:0 0 auto;max-width:100%}
+  .dmain{grid-template-columns:170px minmax(0,1fr);margin-top:-170px}.dposter{max-width:170px}}
 @media(max-width:720px){:root{--vpy:20px;--vpx:16px}#view{padding-bottom:56px}.dmain,.dbody{padding-inline:16px}.dmain{grid-template-columns:1fr;margin-top:-150px}.dposter{max-width:150px}#top{padding-inline:12px;gap:8px}.sbar kbd{display:none}.sc{width:100%}.spot .shade{background:linear-gradient(0deg,color-mix(in srgb,var(--bg) 95%,transparent),color-mix(in srgb,var(--bg) 30%,transparent))}.eps{grid-template-columns:1fr}.ec .th{width:112px}.sr{flex-direction:column;align-items:flex-start;gap:12px}.crumb{display:none}.pl .ctl{padding-inline:14px}.fl{width:100%}}
 
 /* real-app additions */
@@ -538,6 +545,10 @@ html[data-theme-kind="light"] .pl-srcbtn{background:rgba(250,248,245,.85);color:
 .stream .stx b{display:block;font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .stream .stx small{color:var(--muted);display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .qbadge{flex:none;background:var(--red);color:#fff;font-weight:800;font-size:11px;border-radius:6px;padding:2px 7px;direction:ltr;unicode-bidi:isolate}
+/* A chip with no value is not a chip: it painted as a red blob in the player's
+   meta line before the first frame, because the background paints and the text
+   does not. Empty means absent, in both the markup and the style. */
+.qbadge:empty,.pbadge:empty,.tag:empty,.ep-bdg:empty,.theme-bdg:empty{display:none}
 .tbadge{flex:none;background:rgba(255,255,255,.12);font-weight:700;font-size:11px;border-radius:6px;padding:2px 7px}
 .src-note{color:var(--muted);font-size:13px}
 .src-overview{margin:-8px 0 4px;font-variant-numeric:tabular-nums}
