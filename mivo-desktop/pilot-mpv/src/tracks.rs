@@ -248,11 +248,15 @@ fn play_to_wav(
                 if trace.len() < 80 {
                     trace.push((started.elapsed().as_millis(), pos, written));
                 }
-                let crossed = pos.map(|p| p >= SWITCH_AT).unwrap_or(false) || written >= SWITCH_AT;
+                // Driven by how much audio has actually been captured, not
+                // by the player's clock: the sink is the ground truth for
+                // what the measurement will see, and a slow load can put the
+                // clock well past three seconds before this loop even starts.
+                let crossed = written >= SWITCH_AT;
                 if crossed {
                     set_prop_string(mpv, "aid", target)?;
                     switched = true;
-                    switch_pos = Some(pos.unwrap_or(written));
+                    switch_pos = Some(written);
                 }
             }
         }
@@ -890,7 +894,11 @@ fn nodecoder(file: &str, dll: &str) -> i32 {
     let out = out_dir();
     let wav = out.join("track-nodecoder.wav");
     let mpv = open(dll);
-    let played = play_to_wav(&mpv, file, "1", &wav, None, &[("ad", "no")], 30);
+    // A decoder name that does not exist: the demuxer still reads the track
+    // and only the decoder is missing, which is the shape of an exotic codec
+    // on a real film. `ad=no` was accepted by libmpv and then ignored, and
+    // the track decoded anyway, so the line was never exercised.
+    let played = play_to_wav(&mpv, file, "1", &wav, None, &[("ad", "mivo_no_such_decoder")], 30);
     unsafe { (mpv.terminate_destroy)(mpv.handle) };
 
     let samples = fs::read(&wav)
