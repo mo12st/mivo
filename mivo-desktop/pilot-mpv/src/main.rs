@@ -14,6 +14,11 @@
 // Modes:
 //   --decode-only <file>          vo=null ao=null, decode to EOF, report
 //   --embed <file> [--seconds N]  HWND embedding, vo=gpu-next d3d11
+//   --render-sw <file>            software render API, writes a frame
+//   --tracks <file>               the track gate: both audio tracks, a live
+//                                 switch, and the subtitle drawn not selected
+//   --tracks-absent <file>        a requested track the file does not have
+//   --tracks-nodecoder <file>     a track whose decoder cannot be opened
 //   --render <file>               NOT IMPLEMENTED in this commit
 //
 // Every mode writes <outdir>/<mode>.json and exits non-zero on failure.
@@ -30,7 +35,9 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+mod analysis;
 mod render_sw;
+mod tracks;
 
 type Handle = *mut c_void;
 type Hwnd = isize;
@@ -309,7 +316,7 @@ fn main() {
     let mode = args.get(1).cloned().unwrap_or_default();
     let file = args.get(2).cloned().unwrap_or_default();
     if file.is_empty() {
-        eprintln!("usage: mivo-mpv-pilot <--decode-only|--embed|--render> <file> [--seconds N]");
+        eprintln!("usage: mivo-mpv-pilot <--decode-only|--embed|--render-sw|--render|--tracks|--tracks-absent|--tracks-nodecoder> <file> [--seconds N]");
         std::process::exit(64);
     }
     if mode == "--render" {
@@ -326,6 +333,12 @@ fn main() {
     }
 
     let dll = env::var("MIVO_LIBMPV").unwrap_or_else(|_| "libmpv-2.dll".to_string());
+    // The track gate opens its own libmpv instance per measurement, so one
+    // failure cannot hide behind another. It is dispatched before the
+    // single instance the other modes share.
+    if mode == "--tracks" || mode == "--tracks-absent" || mode == "--tracks-nodecoder" {
+        std::process::exit(tracks::run(&mode, &file, &dll));
+    }
     let started = Instant::now();
     unsafe {
         let mpv = load_mpv(&dll);

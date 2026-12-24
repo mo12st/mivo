@@ -29,6 +29,9 @@ It exists to answer three questions with evidence rather than opinion:
     mivo-mpv-pilot --decode-only <file>
     mivo-mpv-pilot --render-sw <file> [--seconds N] [--size 640x360]
     mivo-mpv-pilot --embed <file> [--seconds N]
+    mivo-mpv-pilot --tracks <file>
+    mivo-mpv-pilot --tracks-absent <file>    # exits 3, expected
+    mivo-mpv-pilot --tracks-nodecoder <file> # exits 3, expected
     mivo-mpv-pilot --render <file>      # exits 3, see below
 
 `--decode-only` sets `vo=null ao=null`, loads the file, waits for
@@ -53,6 +56,33 @@ way. It renders for `--seconds`, then writes `render-sw.json` and
 single colour. The JSON carries the number of frames rendered, the
 number of distinct colours and the mean luminance, so a black frame is
 a stated fact in the log rather than something a person has to notice.
+
+`--tracks` is the track gate. It answers the question a person asks when a
+film comes up in the wrong language: not which track is selected, but which
+track came out. Each audio track is played into a WAV through `ao=pcm`, and
+the dominant frequency of every half-second slice is measured (Goertzel).
+The fixture's two AAC tracks are titled 440 Hz and 880 Hz, so a slice that
+measures 880 Hz when track 2 was asked for is evidence that the Arabic
+track is what played. It then switches track mid-playback, in one
+continuous WAV, and requires the slices before the switch to be 440 Hz and
+the slices after it to be 880 Hz. For subtitles it renders the same frame
+twice, once with the ASS track and once without, and counts changed pixels:
+`sub-text` non-empty only proves a string exists, a pixel diff in the
+bottom band proves the line was drawn. Two independent no-subtitle captures
+are the control and must be identical. The gate writes `tracks.json`,
+`track-eng.wav`, `track-ara.wav`, `track-switch.wav` and three BMPs.
+
+`--tracks-absent` asks for audio track 99, which the fixture does not have.
+It prints one line naming the requested track and saying nothing was
+played, then proves nothing was played by asserting the WAV has zero
+samples: a silent fallback to the default track is the failure this exists
+to catch. It exits 3 because the run is expected to fail, and the workflow
+asserts both the exit code and the line.
+
+`--tracks-nodecoder` forces the other decode failure with `--ad=no`: the
+demuxer still reads the track and only the decoder is missing, which is the
+same shape as an exotic codec on a real film. It must print one line naming
+the track and the cause, and exit 3.
 
 `--render` (the D3D11 render API) exits 3 with a message, and the reason
 is worth keeping: a hosted runner has no GPU driver, so D3D11 there is
