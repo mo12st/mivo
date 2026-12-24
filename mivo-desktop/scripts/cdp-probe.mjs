@@ -20,7 +20,7 @@ mkdirSync(outDir, { recursive: true });
 
 const log = (m) => {
   console.log(`[cdp] ${m}`);
-  if (/video state|ttff ring|PLAY GATE|frame already|no sources|opening a title|player opened/.test(m))
+  if (/video state|ttff ring|PLAY GATE|frame already|no sources|opening a title|player opened|AUDIO|DOWNLOAD|SETTINGS|CDP DID/.test(m))
     console.log(`::warning title=cdp-play::${String(m).replace(/%/g, "%25").slice(0, 400)}`);
 };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));

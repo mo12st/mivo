@@ -542,6 +542,10 @@ Copy-Item $probe $probeLocal -Force
 Remove-Item $crashLog -ErrorAction SilentlyContinue
 # No bar-proof shot in this pass: that hook pauses playback, which made
 # the click assertion below measure a paused player and call it dead.
+# The runner display is shorter than the default window: the control row
+# sat below the screen (play at screen y=810) and OS clicks landed
+# nowhere. Size the proof window to fit the display it is clicked on.
+$env:MIVO_WINDOW_SIZE = "960x640"
 $geo = Start-App -exe $probeLocal -exeArgs "--proof-stream=$proofStream --proof-referer=$proofReferer" -tag "geometry" -cdpPort "9222"
 [void][NativeWin]::SetForegroundWindow($geo.MainWindowHandle)
 Log "geometry: window $($geo.MainWindowHandle), waiting for mpv to draw a picture"
