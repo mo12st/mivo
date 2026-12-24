@@ -149,15 +149,22 @@ fn wav_bytes_per_second(path: &Path) -> Option<f64> {
     Some(rate * channels * bits / 8.0)
 }
 
+/// The WAV format is forced to s16 mono 44.1 kHz, so how much audio has
+/// been written can be read even while the header still carries its
+/// placeholder sizes: ao_pcm does not fill the header in until the file is
+/// closed, and a switch driven by a placeholder header never fires.
+const FORCED_BYTES_PER_SECOND: f64 = 44100.0 * 2.0;
+
 fn written_seconds(path: &Path) -> f64 {
     let len = match fs::metadata(path) {
         Ok(m) => m.len() as f64,
         Err(_) => return 0.0,
     };
-    match wav_bytes_per_second(path) {
-        Some(bps) if bps > 0.0 => ((len - 44.0).max(0.0)) / bps,
-        _ => 0.0,
-    }
+    let bps = match wav_bytes_per_second(path) {
+        Some(v) if v > 0.0 => v,
+        _ => FORCED_BYTES_PER_SECOND,
+    };
+    ((len - 44.0).max(0.0)) / bps
 }
 
 struct Playback {
@@ -189,6 +196,11 @@ fn play_to_wav(
     set_opt(mpv, "ao", "pcm")?;
     set_opt(mpv, "ao-pcm-file", &wav.to_string_lossy())?;
     set_opt(mpv, "ao-pcm-waveheader", "yes")?;
+    // Force the dump format so bytes-on-disk can be read as seconds even
+    // before ao_pcm writes its final header.
+    set_opt(mpv, "audio-format", "s16")?;
+    set_opt(mpv, "audio-channels", "mono")?;
+    set_opt(mpv, "audio-samplerate", "44100")?;
     // No `audio=yes`: libmpv rejects that option name (rc=-7) and audio is
     // on by default. Track selection is `aid`, which is what matters here.
     set_opt(mpv, "aid", aid)?;
@@ -201,7 +213,21 @@ fn play_to_wav(
     let mut switched = false;
     let mut switch_pos: Option<f64> = None;
     let mut timed_out = false;
+    let mut trace: Vec<(u128, Option<f64>, f64)> = Vec::new();
+    let started = Instant::now();
+    // ao=pcm is an untimed output: it accepts samples as fast as the decoder
+    // produces them, so a 20 second file can be written in one burst and a
+    // switch asked for "at three seconds" would land at the end. Pacing the
+    // player with pause, one short burst at a time, keeps the decoder from
+    // running ahead of the moment the switch is asked for.
+    let paced = switch_to.is_some();
+    if paced {
+        set_prop_string(mpv, "pause", "yes")?;
+    }
     let deadline = Instant::now() + Duration::from_secs(deadline_secs);
+    if paced {
+        set_prop_string(mpv, "pause", "no")?;
+    }
     loop {
         unsafe {
             let ev = mpv.wait(0.002);
@@ -217,11 +243,20 @@ fn play_to_wav(
             if !switched {
                 let pos = prop_f64(mpv, "time-pos");
                 let written = written_seconds(wav);
+                if trace.len() < 80 {
+                    trace.push((started.elapsed().as_millis(), pos, written));
+                }
                 let crossed = pos.map(|p| p >= SWITCH_AT).unwrap_or(false) || written >= SWITCH_AT;
                 if crossed {
                     set_prop_string(mpv, "aid", target)?;
                     switched = true;
                     switch_pos = Some(pos.unwrap_or(written));
+                }
+                if paced && !switched {
+                    // Stop the decoder again until the next poll, so the
+                    // burst stays short and the switch stays near three
+                    // decoded seconds rather than at the end of the file.
+                    set_prop_string(mpv, "pause", "yes")?;
                 }
             }
         }
@@ -229,6 +264,14 @@ fn play_to_wav(
             timed_out = true;
             break;
         }
+    }
+    if !trace.is_empty() {
+        println!(
+            "[tracks] switch poll trace: {} samples, last pos={:?} written={:.2}s",
+            trace.len(),
+            trace.last().map(|t| t.1),
+            trace.last().map(|t| t.2).unwrap_or(0.0)
+        );
     }
     Ok(Playback { seconds: written_seconds(wav), switch_pos, switched, timed_out, tracks })
 }
