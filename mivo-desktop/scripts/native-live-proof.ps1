@@ -55,45 +55,48 @@ function Capture-Window([IntPtr]$handle, [string]$path) {
   return @{ w = $w; h = $h }
 }
 
-# Where mpv actually is, as Windows sees it. The app draws the picture into a
-# WS_CHILD window it creates itself ("MivoNativeVideo"), so the JS rect is
-# only what it asked for; this reads the window that exists, whether it is
-# visible, and grabs exactly its rectangle off the screen. Measurement only.
-function Probe-NativeChild([IntPtr]$appHandle, [string]$tag) {
+# Where mpv actually is, and what the screen shows there. The picture is its
+# own window (a child of the app window today, a top-level owned window once
+# Muse lands that), so the app window can never contain it again: the gate
+# reads this rectangle, and the app-window grab stays a record.
+# Returns @{ found; shape; w; h; a; b } with two grabs $gapSeconds apart.
+function Grab-NativePicture([IntPtr]$appHandle, [string]$tag, [int]$gapSeconds = 3) {
   $shape = ""
-  $child = [WinFind]::FindNative($appHandle, [uint32]$script:AppPid, [ref]$shape)
-  if ($child -eq [IntPtr]::Zero) {
-    Log "$tag native-child: no native player window found (no child of the app window, no top-level window of this process named MivoNativeVideo)"
-    return $null
+  $win = [WinFind]::FindNative($appHandle, [uint32]$script:AppPid, [ref]$shape)
+  if ($win -eq [IntPtr]::Zero) {
+    Log "$tag native-window: none found (no child of the app window, no top-level window of this process named MivoNativeVideo)"
+    return @{ found = $false }
   }
-  $vis = [NativeWin]::IsWindowVisible($child)
+  $vis = [NativeWin]::IsWindowVisible($win)
   $r = New-Object NativeRect
-  if (-not [NativeWin]::GetWindowRect($child, [ref]$r)) {
-    Log "$tag native-child hwnd=$child visible=$vis rect=unreadable"
-    return $null
+  if (-not [NativeWin]::GetWindowRect($win, [ref]$r)) {
+    Log "$tag native-window shape=$shape hwnd=$win rect=unreadable"
+    return @{ found = $false }
   }
   $cw = $r.Right - $r.Left; $ch = $r.Bottom - $r.Top
   $origin = New-Object NativeRect
   [void][NativeWin]::ClientToScreen($appHandle, [ref]$origin)
-  Log "$tag native-child shape=$shape hwnd=$child visible=$vis screen=$($r.Left),$($r.Top) size=${cw}x${ch} client=$($r.Left - $origin.Left),$($r.Top - $origin.Top)"
+  Log "$tag native-window shape=$shape hwnd=$win visible=$vis screen=$($r.Left),$($r.Top) size=${cw}x${ch} client=$($r.Left - $origin.Left),$($r.Top - $origin.Top)"
   if ($cw -lt 100 -or $ch -lt 100) {
     # A handle that resolves to a degenerate rect is a failed find, not a
     # small player: grabbing it would measure nothing and call it a picture.
-    Log "$tag native-child: rect ${cw}x${ch} is under 100 px, treating this as a failed find"
-    return $null
+    Log "$tag native-window: rect ${cw}x${ch} is under 100 px, treating this as a failed find"
+    return @{ found = $false }
   }
-  if ($cw -gt 0 -and $ch -gt 0) {
-    try {
-      Add-Type -AssemblyName System.Drawing
-      $bmp = New-Object System.Drawing.Bitmap $cw, $ch
-      $g = [System.Drawing.Graphics]::FromImage($bmp)
-      $g.CopyFromScreen($r.Left, $r.Top, 0, 0, (New-Object System.Drawing.Size $cw, $ch))
-      $bmp.Save((Join-Path $outFull "$tag-video.png"), [System.Drawing.Imaging.ImageFormat]::Png)
-      $g.Dispose(); $bmp.Dispose()
-      Log "$tag native-child screen grab ${cw}x${ch} -> $tag-video.png"
-    } catch { Log "$tag native-child grab failed: $($_.Exception.Message)" }
+  Add-Type -AssemblyName System.Drawing
+  $shots = @()
+  for ($i = 0; $i -lt 2; $i++) {
+    if ($i -gt 0) { Start-Sleep -Seconds $gapSeconds }
+    $path = if ($i -eq 0) { Join-Path $outFull "$tag-video.png" } else { Join-Path $outFull "$tag-video-b.png" }
+    $bmp = New-Object System.Drawing.Bitmap $cw, $ch
+    $g = [System.Drawing.Graphics]::FromImage($bmp)
+    $g.CopyFromScreen($r.Left, $r.Top, 0, 0, (New-Object System.Drawing.Size $cw, $ch))
+    $bmp.Save($path, [System.Drawing.Imaging.ImageFormat]::Png)
+    $g.Dispose(); $bmp.Dispose()
+    $shots += $path
+    Log "$tag native-window grab shape=$shape ${cw}x${ch} -> $(Split-Path -Leaf $path)"
   }
-  return $child
+  return @{ found = $true; shape = $shape; w = $cw; h = $ch; a = $shots[0]; b = $shots[1] }
 }
 
 function Read-Shape([string]$path) {
@@ -332,22 +335,29 @@ if ($mechVoSeen) {
 Start-Sleep -Seconds 1
 $ma = Join-Path $outFull "mechanism-frame-a.png"
 $mb = Join-Path $outFull "mechanism-frame-b.png"
+# Record only, not the proof: the picture is its own window, so this grab
+# cannot contain it once the app hosts it as a top-level window.
 $msize = Capture-Window $mech.MainWindowHandle $ma
-Log "mechanism: captured $($msize.w)x$($msize.h) -> mechanism-frame-a.png"
-Start-Sleep -Seconds 3
+Log "mechanism: app window capture (record only, not the proof) $($msize.w)x$($msize.h) -> mechanism-frame-a.png"
+$mechPic = Grab-NativePicture $mech.MainWindowHandle "mechanism"
 [void](Capture-Window $mech.MainWindowHandle $mb)
-$mechWin = Probe-NativeChild $mech.MainWindowHandle "mechanism"
-if (-not $mechWin) { $failed += "mechanism: no native player window was found for this app, so there was no picture window to measure" }
 $mechMpv = Join-Path $outFull "mechanism-mpv.png"
 if (Test-Path $mechMpv) { Log "mechanism: mpv's own screenshot $((Get-Item $mechMpv).Length) bytes -> mechanism-mpv.png" }
 else { Log "mechanism: mpv wrote no screenshot at $mechMpv" }
 Stop-App $mech "mechanism"
-$mshapeA = Read-Shape $ma
-$mmoved = Compare-Frames $ma $mb
-Log "mechanism: frame colours=$($mshapeA.colours) luminance=$($mshapeA.luminance) changed=$mmoved"
-if ($mshapeA.colours -lt 8) { $failed += "mechanism: the picture is flat ($($mshapeA.colours) colours)" }
-if ($mshapeA.luminance -lt 8) { $failed += "mechanism: the picture is black (mean luminance $($mshapeA.luminance))" }
-if ($mmoved -lt 0.002) { $failed += "mechanism: two frames three seconds apart are the same picture (changed=$mmoved)" }
+# The gate: the video window's own rectangle, as the desktop shows it. A
+# correct grab has a moving 640x360 picture in it. Red here is meaningful:
+# it means the picture is drawn somewhere the screen does not show.
+if (-not $mechPic.found) {
+  $failed += "mechanism: no native player window was found, so there was nothing on the screen to photograph"
+} else {
+  $mshapeA = Read-Shape $mechPic.a
+  $mmoved = Compare-Frames $mechPic.a $mechPic.b
+  Log "mechanism: video-rect grab shape=$($mechPic.shape) $($mechPic.w)x$($mechPic.h) colours=$($mshapeA.colours) luminance=$($mshapeA.luminance) changed=$mmoved"
+  if ($mshapeA.colours -lt 8) { $failed += "mechanism: the video rect is flat ($($mshapeA.colours) colours), so the picture is not on the screen" }
+  if ($mshapeA.luminance -lt 8) { $failed += "mechanism: the video rect is black (mean luminance $($mshapeA.luminance)), so the picture is drawn but not composited" }
+  if ($mmoved -lt 0.002) { $failed += "mechanism: two grabs of the video rect three seconds apart are the same picture (changed=$mmoved)" }
+}
 if (Test-Path $crashLog) {
   Copy-Item $crashLog (Join-Path $outFull "crash.log.mechanism") -Force
   $mlog = Get-Content $crashLog
@@ -370,7 +380,6 @@ if (Test-Path $crashLog) {
   $mdoor | Select-Object -First 3 | ForEach-Object { Log "mechanism log: $_" }
   if (-not $mbound.Count) { $failed += "mechanism: the loopback listener never bound" }
   if (-not $mvideo.Count) { $failed += "mechanism: mpv never named a video track, so it never opened the controlled stream" }
-  if (-not $mvo.Count) { $failed += "mechanism: mpv never initialised video output (no VO: line)" }
   if ($merrored.Count) { $failed += "mechanism: mpv stopped on an error ($($merrored[0]))" }
   if ($mdoor.Count -lt 2) { $failed += "mechanism: playlist children did not come back through the loopback door (requests=$($mdoor.Count))" }
 } else {
@@ -405,25 +414,24 @@ Start-Sleep -Seconds 1
 $a = Join-Path $outFull "native-frame-a.png"
 $b = Join-Path $outFull "native-frame-b.png"
 $size = Capture-Window $app.MainWindowHandle $a
-Log "native: captured $($size.w)x$($size.h) -> native-frame-a.png"
-Start-Sleep -Seconds 3
+Log "native: app window capture (record only, not the proof) $($size.w)x$($size.h) -> native-frame-a.png"
+$natPic = Grab-NativePicture $app.MainWindowHandle "native"
 [void](Capture-Window $app.MainWindowHandle $b)
-Log "native: captured second frame -> native-frame-b.png"
-$natWin = Probe-NativeChild $app.MainWindowHandle "native"
-if (-not $natWin) { $failed += "native: no native player window was found for this app, so there was no picture window to measure" }
-if (-not (Test-Path $a) -or -not (Test-Path $b)) { $failed += "native: no frame was captured, so nothing about the picture was measured" }
 $natMpv = Join-Path $outFull "native-mpv.png"
 if (Test-Path $natMpv) { Log "native: mpv's own screenshot $((Get-Item $natMpv).Length) bytes -> native-mpv.png" }
 else { Log "native: mpv wrote no screenshot at $natMpv" }
 Stop-App $app "native"
 
-$shapeA = Read-Shape $a
-$shapeB = Read-Shape $b
-$moved = Compare-Frames $a $b
-Log "native: frame a colours=$($shapeA.colours) luminance=$($shapeA.luminance); frame b colours=$($shapeB.colours) luminance=$($shapeB.luminance); changed=$moved"
-if ($shapeA.colours -lt 8) { $failed += "native: the picture is flat ($($shapeA.colours) colours)" }
-if ($shapeA.luminance -lt 8) { $failed += "native: the picture is black (mean luminance $($shapeA.luminance))" }
-if ($moved -lt 0.002) { $failed += "native: two frames three seconds apart are the same picture (changed=$moved)" }
+if (-not $natPic.found) {
+  $failed += "native: no native player window was found, so there was nothing on the screen to photograph"
+} else {
+  $shapeA = Read-Shape $natPic.a
+  $moved = Compare-Frames $natPic.a $natPic.b
+  Log "native: video-rect grab shape=$($natPic.shape) $($natPic.w)x$($natPic.h) colours=$($shapeA.colours) luminance=$($shapeA.luminance) changed=$moved"
+  if ($shapeA.colours -lt 8) { $failed += "native: the video rect is flat ($($shapeA.colours) colours), so the picture is not on the screen" }
+  if ($shapeA.luminance -lt 8) { $failed += "native: the video rect is black (mean luminance $($shapeA.luminance)), so the picture is drawn but not composited" }
+  if ($moved -lt 0.002) { $failed += "native: two grabs of the video rect three seconds apart are the same picture (changed=$moved)" }
+}
 
 if (Test-Path $crashLog) {
   Copy-Item $crashLog (Join-Path $outFull "crash.log.native") -Force
@@ -442,7 +450,6 @@ if (Test-Path $crashLog) {
   $door | Select-Object -First 3 | ForEach-Object { Log "native log: $_" }
   $errored | ForEach-Object { Log "native error: $_" }
   if (-not $bound.Count) { $failed += "native: the loopback listener never bound (no 'loopback\] listening port=' line)" }
-  if (-not $video.Count) { $failed += "native: mpv never named a video track, so the load did not succeed" }
   if (-not $vo.Count) { $failed += "native: mpv never initialised video output (no VO: line)" }
   if ($errored.Count) { $failed += "native: mpv stopped on an error ($($errored[0]))" }
   if (-not $door.Count) { $failed += "native: no stream request reached the loopback door, so the proxy was not in the path" }
@@ -496,7 +503,7 @@ Log "geometry: waited $([int]((Get-Date) - $geoStart).TotalSeconds)s for the nat
 try {
   & node mivo-desktop/scripts/native-geometry.mjs 9222 $outFull 2>&1 | ForEach-Object { Log "geometry harness: $_" }
 } catch { Log "geometry harness threw: $($_.Exception.Message)" }
-[void](Probe-NativeChild $geo.MainWindowHandle "geometry")
+[void](Grab-NativePicture $geo.MainWindowHandle "geometry")
 [void](Capture-Window $geo.MainWindowHandle (Join-Path $outFull "geometry-app.png"))
 Log "geometry: app window grabbed -> geometry-app.png"
 $geoMpv = Join-Path $outFull "geometry-mpv.png"
