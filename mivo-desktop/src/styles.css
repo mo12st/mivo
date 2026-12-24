@@ -3626,3 +3626,20 @@ body:has(.dwrap) #top .sbar{background:var(--card);border-color:var(--line)}
    a badge inside an Arabic meta line never reorders or stretches. */
 .imdb-badge,.mal-badge,.brand,img.wordmark,.rank-num,.sc-hours b{
   direction:ltr;unicode-bidi:isolate}
+
+/* ==========================================================================
+   ARABIC TYPE, continued: line and digits
+   --------------------------------------------------------------------------
+   Cairo at --fs-card needs a little more line than Manrope: diacritics and
+   descenders crowd at 1.35. The two-line reservation on every card title is
+   measured in that line, so it moves with it - a caption that reserves 2.7em
+   under a 1.45 line pushes the row and the poster baseline moves.
+   Digits stay Latin (the locale is ar-EG-u-nu-latn), so every numeric run is
+   tabular and bidi-isolated: a number inside an Arabic sentence must not
+   reorder with it.
+   ========================================================================== */
+[dir=rtl]{--lh-card:1.45}
+[dir=rtl] .mc .cap b{min-height:2.9em}
+[dir=rtl] .epc-line b{min-height:2.9em}
+.epc-n,.epc-rt,.er .rt3,.facts-line,.cast-va,.cast-as,.credit b{
+  font-variant-numeric:tabular-nums;unicode-bidi:isolate}
