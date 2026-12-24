@@ -177,6 +177,9 @@ jobs:
             throw "the line does not name the track: $($nodecLines[0])"
           }
           "decoder line: $($nodecLines[0])" | Tee-Object -FilePath pilot-verify.txt -Append
+          # Both runs are supposed to exit 3, so the step must not inherit
+          # that as its own exit code: every assertion above has already run.
+          exit 0
 
       - name: What the runner cannot prove, stated beside the result
         if: always()
