@@ -17633,6 +17633,10 @@ function nativeSyncRect(force = false) {
   if (!r) return;
   const x = Math.round(r.x), y = Math.round(r.y);
   const w = Math.max(1, Math.round(r.w)), h = Math.max(1, Math.round(r.h));
+  if (![x, y, w, h].every(Number.isFinite)) {
+    phaseLog(`native-sync fail reason=non-finite-rect x=${x} y=${y} w=${w} h=${h}`);
+    return;
+  }
   if (!force && nativeRect && Math.abs(nativeRect.x - x) < 2 && Math.abs(nativeRect.y - y) < 2
       && Math.abs(nativeRect.w - w) < 2 && Math.abs(nativeRect.h - h) < 2) return;
   nativeRect = { x, y, w, h };
@@ -17717,6 +17721,10 @@ function nativePlayAttempt(url, opts, fallbackHtml5) {
       options: nativePlayOptions(opts),
     });
     if (playback) playback.native = true;
+    // The app's own bottom control row is dead on the native path by
+    // design: mpv's bar is the controls there, and the HTML row would
+    // sit under the video window. Hide it rather than leave it covered.
+    document.querySelector("#player")?.classList.add("native-on");
     logEvent(`native-play-issued host=${hostOfUrl(url)}`);
     pending.then(() => {
       logEvent(`native-play host=${hostOfUrl(url)}`
@@ -17735,6 +17743,7 @@ function nativePlayAttempt(url, opts, fallbackHtml5) {
       }
     }).catch((e) => {
       if (playback) playback.native = false;
+      document.querySelector("#player")?.classList.remove("native-on");
       const reason = String((e && e.message) || e);
       logEvent(`native-play-failed ${reason.slice(0, 160)}`);
       try { toast(nativeFailureLine(reason), "alert"); } catch { /* boot */ }

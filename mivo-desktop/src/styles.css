@@ -3678,3 +3678,7 @@ body:has(.dwrap) #top .sbar{background:var(--card);border-color:var(--line)}
 [dir=rtl] .co-name{line-height:1.45;min-height:2.9em}
 .co-tile:hover .co-plate{border-color:rgba(255,255,255,.26);transform:translateY(-2px)}
 .co-tile:focus-visible .co-plate{border-color:var(--red)}
+
+/* Native path: mpv's bar is the bottom controls; the HTML row would sit
+   under the top-level video window, so it is not drawn at all. */
+.pl.native-on .ctl{display:none}

@@ -229,3 +229,17 @@ test("the HTML5 proof pass cannot be silently re-migrated to native", () => {
   assert.match(main, /native-play-issued host=/);
   assert.match(main, /player-attach fail reason=video-not-in-document/);
 });
+
+test("native sync sends finite numbers from the video rect shape", () => {
+  // nativeVideoRect returns {x,y,w,h}; reading left/top/width/height
+  // out of it would send NaN to mpv_place and every sync would vanish.
+  const sync = main.slice(main.indexOf("function nativeSyncRect"),
+    main.indexOf("function nativeOnState"));
+  assert.match(sync, /Math\.round\(r\.x\)/);
+  assert.match(sync, /Math\.round\(r\.y\)/);
+  assert.match(sync, /Math\.round\(r\.w\)/);
+  assert.match(sync, /Math\.round\(r\.h\)/);
+  assert.doesNotMatch(sync, /r\.(left|top|width|height)/);
+  assert.match(sync, /every\(Number\.isFinite\)/);
+  assert.match(main, /classList\.add\("native-on"\)/);
+});
