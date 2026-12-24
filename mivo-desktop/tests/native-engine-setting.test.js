@@ -140,6 +140,34 @@ test("the native picture follows the player rectangle on resize and fullscreen",
   assert.match(main, /function closePlayer\(keepFs = false, opts = \{\}\) \{\n  nativeSink = null;\n  nativeRect = null;/);
 });
 
+test("nativeSyncRect sends finite integers below the header, executed not grepped", () => {
+  // nativeVideoRect returns {x,y,w,h}; reading .left/.top/.width/.height
+  // off it sent NaN to mpv_place, Tauri serialised that as null, Rust
+  // rejected it and the catch swallowed it, so every sync silently did
+  // nothing while the text tests above stayed green. Run the real
+  // functions against a stubbed player rect and read what invoke got.
+  const slice = main.slice(
+    main.indexOf("let nativeRect = null;"),
+    main.indexOf("// What mpv is really drawing"),
+  );
+  const calls = [];
+  const el = {
+    getBoundingClientRect: () => ({ left: 0, top: 0, width: 974, height: 778 }),
+    querySelector: () => ({ getBoundingClientRect: () => ({ top: 0, bottom: 82 }) }),
+  };
+  const $ = (sel) => (sel === "#player" ? el : null);
+  const window = { __TAURI__: { core: { invoke: (cmd, args) => { calls.push([cmd, args]); return Promise.resolve(); } } } };
+  const nativeSyncRect = new Function("$", "window", "currentPlayback",
+    `${slice}\nreturn nativeSyncRect;`)($, window, { native: true });
+  nativeSyncRect(true);
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0][0], "mpv_place");
+  assert.deepEqual(calls[0][1], { x: 0, y: 82, w: 974, h: 696 });
+  for (const value of Object.values(calls[0][1])) {
+    assert.ok(Number.isInteger(value), `mpv_place argument is not a finite integer: ${value}`);
+  }
+});
+
 test("enabled native setting reports whether libmpv was found in the loader search paths", () => {
   assert.match(main, /if \(settings\.nativeEngine && platform === "windows"\)/);
   assert.match(main, /await invoke\("mpv_dll_path"\)/);

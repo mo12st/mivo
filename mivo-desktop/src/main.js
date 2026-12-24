@@ -17631,8 +17631,8 @@ function nativeSyncRect(force = false) {
   }
   const r = nativeVideoRect();
   if (!r) return;
-  const x = Math.round(r.left), y = Math.round(r.top);
-  const w = Math.max(1, Math.round(r.width)), h = Math.max(1, Math.round(r.height));
+  const x = Math.round(r.x), y = Math.round(r.y);
+  const w = Math.max(1, Math.round(r.w)), h = Math.max(1, Math.round(r.h));
   if (!force && nativeRect && Math.abs(nativeRect.x - x) < 2 && Math.abs(nativeRect.y - y) < 2
       && Math.abs(nativeRect.w - w) < 2 && Math.abs(nativeRect.h - h) < 2) return;
   nativeRect = { x, y, w, h };
