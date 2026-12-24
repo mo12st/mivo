@@ -11979,6 +11979,10 @@ async function proofFromArgs() {
   if (!flag) return;
   const [type, id, se, ep] = String(flag).slice(8).split(":");
   if (!id) { logEvent("proof-args reason=no-id"); return; }
+  // A proof run names its own title and has nobody in front of it: the
+  // welcome screen would swallow the launch and the runner would measure a
+  // modal instead of a film. Inert without the flag.
+  if (!settings.onboarded) { settings.onboarded = true; saveSettings(); }
   const mediaType = type === "series" ? "series" : "movie";
   const d = await catalogDetails({ id, mediaType }).catch(() => null);
   if (!d) { logEvent(`proof-args reason=no-details id=${id}`); return; }
@@ -21943,7 +21947,17 @@ if (!settings.accentMigrated) { settings.accent = "crimson"; settings.accentMigr
         .filter((l) => { const k = String(l).slice(25);
           if (seen.has(k)) return false; seen.add(k); return true; })
         .join("\n") || "(empty)";
-      try { await navigator.clipboard.writeText(text); toast(t("logsCopied"), "copy"); }
+      // The Rust half. proxy-in/up/body/fail and mpv's own lines go to
+      // crash.log, which neither ring above ever sees, so a paste used to
+      // arrive with no evidence about what the proxy fetched and no reason
+      // from mpv. One paste, both halves, or the next report is blind too.
+      let rust = "";
+      try { rust = String(await invoke("crash_log_tail", { lines: 400 }) || ""); }
+      catch { /* an older build has no such command */ }
+      const merged = rust
+        ? `${text}\n---- crash.log (last 400 lines) ----\n${rust}`
+        : text;
+      try { await navigator.clipboard.writeText(merged); toast(t("logsCopied"), "copy"); }
       catch { toast(t("copyFail"), "alert"); }
     },
     "set-check-ep": () => checkNewEpisodes(true),

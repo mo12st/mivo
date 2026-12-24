@@ -7703,6 +7703,9 @@ pub(crate) async fn proxy_fetch_h(
     if !is_public_http_url(stream) {
         return Err("bad stream url".to_string());
     }
+    // Every line below is timed: "the player stalled" is not a diagnosis,
+    // and the elapsed time separates a dead host from a refusal.
+    let t0 = std::time::Instant::now();
     let mut current = stream.to_string();
     let upstream_range = proxy_request_range(stream, range.as_deref());
     let mut hops = 0usize;
@@ -7745,8 +7748,9 @@ AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36")
         }
         let resp = tokio::time::timeout(Duration::from_secs(15),
             req.send()).await
-            .map_err(|_| "stream response timed out".to_string())?
-            .map_err(|e| e.to_string())?;
+            .map_err(|_| format!("stream response timed out after {}ms",
+                t0.elapsed().as_millis()))?
+            .map_err(|e| format!("{e} after {}ms", t0.elapsed().as_millis()))?;
         capture_set_cookies_for_session_id(session_id,
             resp.url().as_str(), resp.headers());
         if matches!(resp.status().as_u16(), 301 | 302 | 303 | 307 | 308) {
@@ -7781,6 +7785,17 @@ AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36")
         .and_then(|v| v.to_str().ok())
         .map(|v| v.to_string());
     let total_len = resp.content_length().map(|n| n as usize);
+    // Every upstream answer, in one line: host, status, the length it
+    // declared, whether a range was asked for, and how long it took. His
+    // 24 Dec paste had five stalled plays and not one line about what the
+    // proxy actually got back.
+    log_line("proxy", &format!(
+        "proxy-up host={} status={status} content-type={} len={} range={} elapsed_ms={}",
+        host_of(stream),
+        if content_type.is_empty() { "-" } else { content_type.as_str() },
+        total_len.map(|n| n.to_string()).unwrap_or_else(|| "-".to_string()),
+        if range.is_some() { "yes" } else { "no" },
+        t0.elapsed().as_millis()));
     // Path only: a signed query mentioning .m3u8 must not turn a
     // media file into a playlist (or vice versa).
     let stream_path = stream.split(['?', '#']).next().unwrap_or(stream)
@@ -7921,6 +7936,12 @@ AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36")
         }
         bytes.extend_from_slice(&chunk);
     }
+    // What actually arrived: a 200 with 4 KB of HTML and a 200 with a
+    // segment look identical to the player, and only one of them can play.
+    log_line("proxy", &format!(
+        "proxy-body host={} status={status} bytes={} truncated={} elapsed_ms={}",
+        host_of(stream), bytes.len(), if truncated { "yes" } else { "no" },
+        t0.elapsed().as_millis()));
     // HTML/JSON/binary for a .m3u8 URL is never a playlist, however
     // the path or Content-Type labels it: fail honestly here with
     // a full log line instead of manifestParsingError in hls.js.
@@ -8907,6 +8928,22 @@ pub(crate) fn strip_url_query(message: &str) -> String {
     out
 }
 
+/// The Copy logs button merges the two JS rings, so a paste from the owner
+/// has never contained a single Rust line: every proxy and native decision
+/// lives in crash.log and was invisible in the one artifact he can send.
+/// This hands the same file back, so one paste carries both halves.
+#[tauri::command]
+fn crash_log_tail(lines: usize) -> String {
+    let want = lines.clamp(1, 2000);
+    let text = match std::fs::read_to_string(crash_log_path()) {
+        Ok(t) => t,
+        Err(_) => return String::new(),
+    };
+    let all: Vec<&str> = text.lines().collect();
+    let start = all.len().saturating_sub(want);
+    all[start..].join("\n")
+}
+
 /// Frontend breadcrumbs / JS errors land in the same crash.log, so a
 /// frontend boot failure is distinguishable from a native exit.
 #[tauri::command]
@@ -9745,7 +9782,7 @@ pub fn run() {
             log_line("boot", "setup done");
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![app_log, boot_args, save_brand_evidence, export_brand_evidence, render_heartbeat, set_gpu_pref, get_home, get_catalog_page, search_titles, get_details, get_manifest, get_streams, provider_search, provider_links, provider_search_ext, provider_links_ext, fetch_plugin_bytes, provider_specs, extract_stream, register_stream_session, probe_stream_size, find_season_trailer, mal_details, fetch_repository, fetch_mega_repositories, cast_photos, search_subtitles, download_subtitle, search_subtitles_free, download_subtitle_free, download_subtitle_url, search_subtitles_wyzie, download_subtitle_wyzie, download_subtitle_subf2m, google_sign_in, google_refresh, google_token_store, google_token_delete, subtitle_key_store, subtitle_key_load, subtitle_key_delete, google_drive_load, google_drive_save, open_external, app_info, check_update, download_update, install_update, downloads::download_start, downloads::download_list, downloads::download_pause, downloads::download_resume, downloads::download_cancel, downloads::download_delete, downloads::download_get_dir, downloads::download_set_dir, downloads::download_open_dir, page_text, mpv_window::mpv_play, mpv_window::mpv_stop, mpv_window::mpv_place, mpv_window::mpv_send, mpv_window::mpv_status, mpv_window::mpv_dll_path, subs_pick::subs_load_file, frame_export::frame_image_bytes, frame_export::frame_write, mpv_window::mpv_shader_presets])
+        .invoke_handler(tauri::generate_handler![app_log, crash_log_tail, boot_args, save_brand_evidence, export_brand_evidence, render_heartbeat, set_gpu_pref, get_home, get_catalog_page, search_titles, get_details, get_manifest, get_streams, provider_search, provider_links, provider_search_ext, provider_links_ext, fetch_plugin_bytes, provider_specs, extract_stream, register_stream_session, probe_stream_size, find_season_trailer, mal_details, fetch_repository, fetch_mega_repositories, cast_photos, search_subtitles, download_subtitle, search_subtitles_free, download_subtitle_free, download_subtitle_url, search_subtitles_wyzie, download_subtitle_wyzie, download_subtitle_subf2m, google_sign_in, google_refresh, google_token_store, google_token_delete, subtitle_key_store, subtitle_key_load, subtitle_key_delete, google_drive_load, google_drive_save, open_external, app_info, check_update, download_update, install_update, downloads::download_start, downloads::download_list, downloads::download_pause, downloads::download_resume, downloads::download_cancel, downloads::download_delete, downloads::download_get_dir, downloads::download_set_dir, downloads::download_open_dir, page_text, mpv_window::mpv_play, mpv_window::mpv_stop, mpv_window::mpv_place, mpv_window::mpv_send, mpv_window::mpv_status, mpv_window::mpv_dll_path, subs_pick::subs_load_file, frame_export::frame_image_bytes, frame_export::frame_write, mpv_window::mpv_shader_presets])
         .build(tauri::generate_context!());
     let app = match app {
         Ok(app) => app,
