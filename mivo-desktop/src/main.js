@@ -978,7 +978,17 @@ const LANGS=[
 ["kk","Kazakh","Қазақша","kazakh|қазақша"],["uz","Uzbek","Oʻzbek","uzbek|oʻzbek|ozbek"],
 ["ca","Catalan","Català","catalan|català"],["eu","Basque","Euskara","basque|euskara"],
 ["gl","Galician","Galego","galician|galego"],["is","Icelandic","Íslenska","icelandic|íslenska"]];
-const langName=(c)=>{const l=LANGS.find(x=>x[0]===c);return l?(["ar","eg"].includes(settings.lang)?l[2]:`${l[1]} · ${l[2]}`):c;};
+// A language whose English name and native name are the same word must be
+// said once: langName('en') used to return "English · English", and that
+// duplicate lived inside the base string where the label rule could not see
+// it. Arabic keeps both scripts because they are genuinely different.
+const looksMachineName=(v)=>{const s=String(v||"").trim();
+  return !!s && /^[\x20-\x7e]+$/.test(s) && /[0-9_-]/.test(s)
+    && !/[()]/.test(s);};
+const langName=(c)=>{const l=LANGS.find(x=>x[0]===c);
+  if(!l) return c;
+  const uiAr=["ar","eg"].includes(settings.lang);
+  return RULES?.langLabel?RULES.langLabel(l[1],l[2],uiAr):(uiAr?l[2]:`${l[1]} · ${l[2]}`);};
 const langShort=(c)=>{const l=LANGS.find(x=>x[0]===c);return l?(["ar","eg"].includes(settings.lang)?l[2]:l[1]):c;};
 const SETTINGS_DEFAULTS = { version: 1, lang: "en", startup: "home", collapsed: false, onboarded: false,
   spoilers: true, spoilerBlurRestored: false, accent: "crimson", accentMigrated: false, accentCustom: false,
@@ -11227,6 +11237,10 @@ const isPlayable = (c) => !!c?.url && c.kind === "direct"
 // on it succeeds. A missing rendition must never be able to fail the
 // stream: the player reverts to the last track that worked.
 const audioTrackFailed = new Set();
+// Where playback was when the user tapped a rendition. A switch that fails
+// must put the old track back AND the user's place with it: reverting the
+// track alone left the element paused at 0, which reads as "the app broke".
+let audioSwitchRestore = null;
 let audioTrackBefore = 0;
 const audioTrackKey = (work, index) => `${work || "-"}|${index}`;
 // v1.8.79: the single reading of the quality setting. "" and null mean
@@ -12467,6 +12481,7 @@ function huntDubs(item, episode, opts = {}) {
   if (existing) return existing.promise;
   const lang = opts.lang || (settings.dubLang !== "original" ? settings.dubLang : "ar");
   const run = { startedAt: Date.now(), abandoned: false, found: 0, lang,
+    filmStates: { media: 0, empty: 0, wall: 0, dead: 0, unknown: 0 },
     queries: ORCH?.dubQueries
       ? ORCH.dubQueries({ title: item.title, lang })
       : [`${item.title} مدبلج`] };
@@ -14205,6 +14220,9 @@ async function collectCandidatesInner(item, episode, run, opts = {}) {
     const state = ORCH?.filmSourceState
       ? ORCH.filmSourceState(info)
       : ((Number(info?.streams) || 0) > 0 ? "media" : "unknown");
+    // The end of the hunt has to be able to say which of the states it
+    // ended in; the failure card reads these counts.
+    if (run.filmStates) run.filmStates[state] = (run.filmStates[state] || 0) + 1;
     const policy = ORCH?.filmSourcePolicy
       ? ORCH.filmSourcePolicy(state) : { penalizeHost: state === "dead" };
     try {
@@ -16924,7 +16942,7 @@ function openCandidateSheet() {
   const countState = (st) => entries.filter((e) => e.state === st).length;
   const deadLine = t("srcDead")(countState("failed"),
     countState("resting"), countState("deferred"), noDom,
-    countState("no-results"));
+    countState("no-results"), countState("blocked"));
   // Neutral labels only: no source/provider names or domains on
   // the app surface (Extensions diagnostics is the management
   // exception; this candidate sheet is not).
@@ -17128,7 +17146,7 @@ function paintPlayerFail(item, episode, reasonKey = "failReasonStream", diag = n
   // more.
   const card = (typeof window !== "undefined" && window.MivoFailCard) || null;
   const failKey = reasonKey === "failReasonStream" && card
-    ? card.reasonKeyFor(diag)
+    ? (card.huntReasonKey?.(run?.filmStates) || card.reasonKeyFor(diag))
     : reasonKey;
   box.innerHTML = card
     ? card.boxHtml({
@@ -18775,8 +18793,21 @@ function renderVideoPlayer(item, url, opts = {}) {
         try { hls.audioTrack = back; } catch { /* gone */ }
         if (want != null)
           audioTrackFailed.add(audioTrackKey(workKey(playCtx?.item, playCtx?.episode), want));
+        // A failed switch keeps the old rendition AND the position: the
+        // element was left paused at 0 by the failed load, which looks
+        // exactly like the app dying on a tap.
+        const restore = RULES?.audioRestorePlan
+          ? RULES.audioRestorePlan(audioSwitchRestore, Date.now())
+          : (audioSwitchRestore && Date.now() - audioSwitchRestore.at < 15000
+            ? audioSwitchRestore : null);
+        audioSwitchRestore = null;
+        if (restore) {
+          try { video.currentTime = restore.pos; } catch { /* best-effort */ }
+          if (restore.play) { try { video.play().catch(() => {}); } catch { /* gone */ } }
+        }
         phaseLog(`audio-track-fail index=${want ?? "-"} reverted=${back}`
           + ` status=${data?.response?.code ?? "-"}`
+          + ` restored=${restore ? Math.round(restore.pos * 10) / 10 : "-"}`
           + ` details=${data?.details || "?"}`);
         refreshAudioPanel?.();
         return;
@@ -19808,7 +19839,11 @@ function renderVideoPlayer(item, url, opts = {}) {
         : `data-dub="${esc(r.lang)}"`;
       return `<button class="asopt ${on ? "on" : ""}${dead ? " dead" : ""}" ${attr}>${label}</button>`;
     }).join("")
-      + (cur === "original" || found.has("original")
+      // Under HLS multi the track rows own every language, including the
+      // original, so a server "Original audio" row here would put a second
+      // check on screen and label the section with something that is not
+      // playing. The kinds filter above already knew this; this row did not.
+      + (!hlsMulti && (cur === "original" || found.has("original"))
         ? `<button class="asopt ${cur === "original" ? "on" : ""}" data-dub="original">
             <span>${dubLabel("original")}</span>${cur === "original" ? ic("check") : ""}</button>`
         : "")
@@ -19853,8 +19888,18 @@ function renderVideoPlayer(item, url, opts = {}) {
         ? `<p class="src-note">${t("searchingDub")}</p>` : "")
       + (searching && !pendingDub
         ? `<p class="src-note">${t("dubChecking")}</p>` : "");
+    // The header names what is playing. With HLS tracks the playing
+    // rendition is hls.audioTrack, not the server dub, and "Original
+    // audio" beside a checked English row is two answers to one question.
     const acur = $("#p-audio-cur");
-    if (acur) acur.textContent = dubLabel(cur);
+    if (acur) {
+      const tr = hlsMulti && typeof hls?.audioTrack === "number"
+        ? hls.audioTracks?.[hls.audioTrack] : null;
+      acur.textContent = tr
+        ? (tr.name && !looksMachineName(tr.name)
+          ? tr.name : langName(tr.lang || ""))
+        : dubLabel(cur);
+    }
     // Signature guard (v1.8.122): see paintQuality — the 2s panel
     // timer must not rebuild rows under the user's click.
     if (box.__sig !== audioHtml) {
@@ -19870,8 +19915,14 @@ function renderVideoPlayer(item, url, opts = {}) {
           // v1.8.187: under the native player there is no hls object to
           // set and mpv owns the track list, so the bar switches by
           // language and answers with what it did.
-          // What to go back to if this rendition turns out to be missing.
+          // What to go back to if this rendition turns out to be missing,
+          // and where playback was so the switch cannot cost his place.
           audioTrackBefore = typeof hls?.audioTrack === "number" ? hls.audioTrack : 0;
+          audioSwitchRestore = {
+            pos: Number.isFinite(video?.currentTime) ? video.currentTime : 0,
+            play: !!video && !video.paused,
+            at: Date.now(),
+          };
           if (nativeSession)
             nativeTellBar("audiotrack",
               (b.dataset.alang || "") + "|" + (b.dataset.aname || ""));

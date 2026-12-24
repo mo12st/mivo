@@ -258,11 +258,44 @@
   // both just "Arabic".
   const AR_EGYPTIAN = /^ar-(eg|egp)$/;
   const AR_FUSHA = /^ar-(sa|001|xa|arb|eg-|jo|ae|kw|qa|bh|om|ye|iq|sy|lb|ps|ma|dz|tn|ly|sd)$/;
+  // A language label says the language once. langName() used to return
+  // "English · English" for a language whose English and native names are
+  // the same word, and that duplicate lived inside the base string where
+  // the row rule could not see it.
+  function langLabel(name, native, uiIsArabic) {
+    const n = String(name == null ? "" : name).trim();
+    const nat = String(native == null ? "" : native).trim();
+    if (uiIsArabic) return nat || n;
+    if (!nat || nat.toLowerCase() === n.toLowerCase()) return n;
+    return `${n} · ${nat}`;
+  }
+
+  // Where playback goes back to when a rendition switch fails. A failed
+  // switch used to revert the track and leave the element paused at 0; the
+  // old rendition and the old position are one answer.
+  function audioRestorePlan(saved, now, withinMs = 15000) {
+    if (!saved || !Number.isFinite(saved.at)) return null;
+    if (now - saved.at > withinMs) return null;
+    const pos = Number.isFinite(saved.pos) ? Math.max(0, saved.pos) : 0;
+    return { pos, play: !!saved.play };
+  }
+
   // One row names the thing once. langName() already carries both scripts
   // ("Arabic · العربية"), so appending the rendition name blindly produced
   // "English · English" and "Arabic · العربية · Arabic" - the same word
   // twice and then a third time, which reads as broken. A part is kept
   // only when it says something the parts before it do not.
+  // A rendition name that is a machine identifier ("audio_1", "track-2",
+  // "eng_0") is not a name a person reads; it is an id the CDN used. Such a
+  // name is dropped and the row keeps the language.
+  function looksMachineName(v) {
+    const s = String(v == null ? "" : v).trim();
+    if (!s) return false;
+    if (!/^[\x20-\x7e]+$/.test(s)) return false;   // non-Latin: a real name
+    if (/[()]/.test(s)) return false;                // "English (US)"
+    return /[0-9_-]/.test(s);
+  }
+
   function audioRowLabel({ base = "", form = "", name = "", site = "" } = {}) {
     const parts = [];
     const push = (v) => {
@@ -275,7 +308,7 @@
     };
     push(base);
     push(form);
-    push(name);
+    if (!looksMachineName(name)) push(name);
     push(site);
     return parts.join(" \u00b7 ");
   }
@@ -439,7 +472,8 @@
   return { FIRST_FRAME_CEILING_MS, probeBudgetMs, firstFrameVerdict,
     loadingPlan, backdropFor, watchPinRect, pinChanged,
     normalizeLangCode, orderedSubHits, mergeSubHits, subtitleOptions,
-    audioRows, audioRowLabel, arabicForm, isArabicLang,
+    audioRows, audioRowLabel, looksMachineName, langLabel, audioRestorePlan,
+    arabicForm, isArabicLang,
     subtitleGroups, dubOptions, pickDubCandidate,
     cleanUpgradeTarget, applySubtitleSelection };
 });
