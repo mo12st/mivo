@@ -40,7 +40,7 @@ test("wrong-work rejection is stream-scoped, not provider-wide", () => {
   const main = read("src/main.js");
   assert.ok(main.includes("STREAM_SCOPED_REJECTIONS"));
   assert.ok(main.includes('set.add(`id:${identity}`)'));
-  assert.ok(main.includes("markProviderRejected(ctx.item, ctx.episode, gateCand, verdict.category)"));
+  assert.ok(main.includes("markProviderRejected(ctx.item, ctx.episode, cand, verdict.category)"));
   assert.ok(main.includes("markProviderRejected(playCtx.item, playCtx.episode, dead, category)"));
 });
 

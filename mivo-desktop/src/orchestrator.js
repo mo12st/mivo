@@ -2396,6 +2396,10 @@
         "unsupported-container", "unsupported-codec", "expired-url",
         "http-error"].includes(category))
       return { state: "invalid", category, verifiedQuality: 0,
+        status: Number(probe?.status) || null,
+        mime: String(probe?.mime || "") || null,
+        firstBytes: String(probe?.firstBytes || "") || null,
+        segmentOk: typeof probe?.segmentOk === "boolean" ? probe.segmentOk : null,
         duration: null, bytes: null };
     const variants = Array.isArray(probe?.variants) ? probe.variants : [];
     const heights = variants.map((v) => Number(v?.height) || 0)
@@ -2440,10 +2444,23 @@
     }
     const hls = !!candidate?.hls
       || /\.m3u8(\?|$)/i.test(candidate?.rawUrl || candidate?.url || "");
-    const validated = category === "ok" || (hls
-      ? (variants.length > 0 || duration > 0)
-      : bytes >= 256 * 1024);
+    // A manifest that answered is not a verdict: the current Rust probe
+    // also range-reads the first segment and reports segmentOk. When that
+    // field is present it decides, so a pretty playlist whose first segment
+    // is a refusal/HTML page can never be stamped prepared. (Fixtures from
+    // the old probe shape omit it and keep their old meaning.)
+    const segmentOk = typeof probe?.segmentOk === "boolean"
+      ? probe.segmentOk : null;
+    const validated = segmentOk === false ? false
+      : category === "ok" || (hls
+        ? (segmentOk === true || variants.length > 0 || duration > 0)
+        : bytes >= 256 * 1024);
     return { state: validated ? "validated" : "inconclusive",
+      category: category || (validated ? "ok" : "inconclusive"),
+      status: Number(probe?.status) || null,
+      mime: String(probe?.mime || "") || null,
+      firstBytes: String(probe?.firstBytes || "") || null,
+      segmentOk,
       verifiedQuality, verifiedBitrate, duration: duration || null,
       bytes: bytes || null };
   }
@@ -2483,6 +2500,48 @@
       return c;
     }
     return null;
+  }
+  // Background validation behind a live play. Candidate 0 (or whichever
+  // candidate is actually playing) is never probed and never waited for:
+  // the plan starts after it, owns at most four probes, and skips anything
+  // already prepared, already failed, expired, or undecodable here.
+  function validationPlan(candidates, opts = {}) {
+    const list = candidates || [];
+    const playing = Number.isInteger(opts.playingIndex) ? opts.playingIndex : 0;
+    const attempted = opts.attemptedIds || new Set();
+    const max = Math.max(0, Math.min(4, opts.maxProbes ?? 4));
+    const now = opts.now ?? Date.now();
+    const plan = [];
+    for (let i = playing + 1; i < list.length && plan.length < max; i++) {
+      const c = list[i];
+      if (!c?.url || c.validationState === "prepared" || c.failureCategory)
+        continue;
+      const id = opts.idOf ? opts.idOf(c) : (c.sourceId || c.id || c.url);
+      if (attempted.has(id)) continue;
+      if (c.container === "dash" || /\.mpd(\?|$)/i.test(c.rawUrl || c.url))
+        continue;
+      const exp = Number(c.expiresAt) || streamUrlExpiry(c.rawUrl || c.url);
+      if (exp && exp <= now) continue;
+      plan.push({ index: i, candidate: c, id });
+    }
+    return plan;
+  }
+  // A validator may reorder only the untried tail. The playing candidate
+  // and everything already tried keep their exact slots, so a verdict can
+  // never switch a live stream; it only decides who is first if the live
+  // one has already failed. Stable within each verdict class.
+  function reorderUntriedTail(candidates, opts = {}) {
+    const list = [...(candidates || [])];
+    const current = Number.isInteger(opts.currentIndex) ? opts.currentIndex : 0;
+    const tried = opts.triedIndices || new Set();
+    const rank = (c) => c?.validationState === "prepared" ? 0
+      : c?.failureCategory ? 2 : 1;
+    const tail = list.map((c, i) => ({ c, i }))
+      .filter(({ i }) => i > current && !tried.has(i));
+    const sorted = [...tail].sort((a, b) =>
+      rank(a.c) - rank(b.c) || a.i - b.i);
+    tail.forEach(({ i }, n) => { list[i] = sorted[n].c; });
+    return list;
   }
   // Stale-result guard: a preparation result lands only while its
   // exact identity+generation is still the live one.
@@ -7944,7 +8003,7 @@
     mmrRerank, interleaveByHost,
     configFingerprint, discoveryCacheKey, summarizeReadiness, nextEpisodeOf, nextEpisodeTarget,
     preparationIdentity, probeVerdict, preparationPhase,
-    pickValidationCandidate, preparationAccepts,
+    pickValidationCandidate, validationPlan, reorderUntriedTail, preparationAccepts,
     createFullscreenSequencer, createPlaybackSessions,
     createLazyScriptLoader, scrubGoogleAccount, accountNamespaceId,
     libraryNamespacePlan, createBoundedCache, createSingleFlight,

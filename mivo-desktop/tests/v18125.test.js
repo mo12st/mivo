@@ -26,10 +26,10 @@ test("miruro sub and dub fetch in parallel", () => {
   assert.match(lib, /audio=dub/);
 });
 
-test("verified-clean HLS skips serial probe", () => {
+test("no candidate waits on a serial probe, clean or not", () => {
   const main = read("src/main.js");
-  assert.match(main, /probeSkipClean/);
-  assert.match(main, /!probeSkipClean/);
+  assert.ok(!main.includes("probeSkipClean"));
+  assert.match(main, /void validateBehindPlay\(playCtx\);/);
 });
 
 test("HLS tracks own original row; no redundant dub hunt", () => {

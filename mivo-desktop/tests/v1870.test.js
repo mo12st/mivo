@@ -17,36 +17,25 @@ const path = require("node:path");
 const main = fs.readFileSync(path.join(__dirname, "..", "src/main.js"), "utf8")
   .replace(/\r\n/g, "\n");
 
-const gateAt = () => {
-  // two invalid branches exist: preparation (validatePrepared) and the
-  // play-time probe gate. The runaway is the play-time one.
-  const marker = main.indexOf("attempt-spent=0");
-  assert.ok(marker > 0, "play-time probe gate not found");
-  const start = main.lastIndexOf('if (verdict.state === "invalid") {', marker);
-  assert.ok(start > 0);
-  return start;
-};
-
-test("a probe rejection spends the last-resort turn", () => {
-  const gate = main.slice(gateAt(), gateAt() + 2200);
-  assert.match(gate, /ctx\.lastResortFailed = ctx\.lastResortOffer\.provKey;/,
-    "the gate rejects without spending the turn, which re-arms the offer");
-  assert.match(gate, /play-last-resort-spent/);
-  // the spend has to happen before the candidate is abandoned, or the
-  // next playCandidate call sees an unspent turn
-  const spend = gate.indexOf("ctx.lastResortFailed");
-  const next = gate.indexOf("playCandidate(idx + 1");
-  assert.ok(spend > 0 && (next < 0 || spend < next),
-    "the turn is spent after the next candidate is tried");
+test("a last-resort candidate plays at once and its failure spends the turn", () => {
+  // Validation no longer gates the start, so there is no probe rejection
+  // that can re-offer the same turn without an attempt: the candidate
+  // reaches the player, and failNext settles the offer on failure.
+  assert.ok(!main.includes("attempt-spent=0"));
+  assert.ok(main.includes("void validateBehindPlay(playCtx);"));
+  const fail = main.slice(main.indexOf("function failNext("),
+    main.indexOf("function failNext(") + 6000);
+  assert.match(fail, /playCtx\.lastResortFailed = playCtx\.lastResortOffer\.provKey;/);
+  assert.match(fail, /play-last-resort-failed/);
 });
 
-test("the spend covers every invalid category, not a chosen few", () => {
-  // no category allowlist: any verdict the picker would simply pick
-  // again spends the turn. An inconclusive verdict does not come
-  // through this branch at all - it proceeds to the player.
-  const gate = main.slice(gateAt(), gateAt() + 2200);
-  assert.doesNotMatch(gate, /verdict\.category ===/,
-    "a category filter here would let the other terminal ones loop again");
+test("background invalid verdicts cover every category, not a chosen few", () => {
+  const v = main.slice(main.indexOf("async function validateBehindPlay(ctx)"),
+    main.indexOf("function playCandidate(idx"));
+  assert.match(v, /verdict\.state === "invalid"/);
+  assert.doesNotMatch(v, /verdict\.category ===/,
+    "a category filter here would let terminal tail candidates loop again");
+  assert.match(v, /markProviderRejected\(ctx\.item, ctx\.episode, cand, verdict\.category\);/);
 });
 
 test("a second offer inside five seconds is a loop, not a retry", () => {

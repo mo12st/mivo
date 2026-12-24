@@ -109,27 +109,21 @@ test("three preparations may probe at once, and a slot has a bound", () => {
 test("the probe-reject line prints the integer the guard tests", () => {
   const i = main.indexOf("probe-reject provider=");
   assert.ok(i > 0, "no probe-reject line");
-  const line = main.slice(i, i + 400);
+  const line = main.slice(i, i + 500);
   assert.ok(line.includes("actual=${Math.round(verdict.durationDetail.actualSec)}s"), line);
   assert.ok(!line.includes("actual=${verdict.durationDetail.actualSec}s"), line);
 });
 
 test("a single-candidate play plays or fails, never neither", () => {
-  // v1.8.88: the last-resort OFFER belongs to the call that has not probed
-  // yet, and the probe gate's re-entry owns playing. Before this, a play
-  // with one candidate in hand offered, the gate re-entered with
-  // probePassed, the re-entry met its own live offer, joined it and
-  // returned - so both calls returned and the shell sat there with no
-  // frame, no fail state and no timeout.
-  assert.ok(main.includes("if (others === 0 && !extra.probePassed && !extra.manual) {"),
-    "the offer block still runs on the gate's re-entry");
-  assert.ok(main.includes("} else if (!extra.manual && !extra.probePassed && providerRejected(stamped)) {"),
-    "a probe-passed candidate can still be skipped as rejected");
-  assert.ok(main.includes("} else if (!extra.manual && !extra.probePassed && playCtx.triedProviders?.has(provKey)) {"),
-    "a probe-passed candidate can still be skipped as already tried");
-  // the gate re-enters with probePassed, so the player path is reached
-  assert.ok(main.includes("playCandidate(idx, { ...extra, probePassed: true });"));
-  // the join that swallowed the re-entry is inside the guarded block
+  // Validation never gates the start: no probe re-entry can meet its own
+  // live last-resort offer and join it. The one candidate goes straight
+  // to openPlayer; the validator behind it has an empty tail and returns.
+  assert.ok(main.includes("if (others === 0 && !extra.probePassed && !extra.manual) {"));
+  assert.ok(!main.includes("playCandidate(idx, { ...extra, probePassed: true });"),
+    "the serial probe re-entry is gone");
+  const open = main.indexOf("Promise.resolve(openPlayer(playCtx.item");
+  const validator = main.indexOf("void validateBehindPlay(playCtx);");
+  assert.ok(open > 0 && validator > open);
   const guard = main.indexOf("if (others === 0 && !extra.probePassed && !extra.manual) {");
   const join = main.indexOf("action=join");
   const player = main.indexOf('const switching = $("#p-video")');

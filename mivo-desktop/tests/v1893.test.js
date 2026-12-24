@@ -94,8 +94,8 @@ test("player audit: prefetch timing, switch state, terminal, scope", () => {
   assert.ok(main.includes("window.__mivoFailOnce = failOnce"));
   assert.ok(!main.includes("failOnce({ fragment: true })")
     || main.includes("__mivoFailOnce({ fragment: true })"));
-  // 7. probe gate respects a closed session.
-  assert.ok(main.includes("!playSessionCurrent(ctx.token)) { // closed/moved on"));
+  // 7. background validator respects a closed session.
+  assert.ok(main.includes("if (playCtx !== ctx || !playSessionCurrent(ctx.token)) return;"));
   // embed fail path uses opts.episode, not an undefined name.
   assert.ok(main.includes("openQuietFail(item, opts.episode, opts.mode)"));
 });

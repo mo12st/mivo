@@ -47,7 +47,7 @@ test("a probe-rejected provider is never re-entered", () => {
   assert.match(main, /function markProviderRejected\(item, episode, cand, category\)/);
   assert.match(main, /logEvent\(`play-skip provider=\$\{provKey\} reason=probe-rejected/);
   // Fed from both places that reach a verdict.
-  assert.match(main, /markProviderRejected\(ctx\.item, ctx\.episode, gateCand, verdict\.category\);/);
+  assert.match(main, /markProviderRejected\(ctx\.item, ctx\.episode, cand, verdict\.category\);/);
   assert.match(main, /if \(playCtx\) markProviderRejected\(playCtx\.item, playCtx\.episode, cand, verdict\.category\);/);
 });
 

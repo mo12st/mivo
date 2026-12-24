@@ -54,8 +54,8 @@ function driveLoneInconclusiveCandidate() {
         onTimer: (ms, fn) => { if (typeof fn === 'function') setImmediate(fn); },
     });
 
-    // Count the re-entry that carries probePassed: on the fixed path the gate
-    // hands the candidate to the player, and that call is the proof it did.
+    // Validation never gates the start: there must be no probe re-entry
+    // at all, and the lone playing candidate is never probed.
     const reentries = [];
     const realPlayCandidate = context.playCandidate;
     context.playCandidate = function wrapped(idx, extra = {}) {
@@ -82,10 +82,10 @@ test('a lone inconclusive candidate is tried instead of refused', async () => {
     try {
         await settle();
         assert.equal(run.accepted, true, 'the play entry accepted the candidate');
-        assert.ok(run.calls.probes.length > 0,
-            'the probe gate ran at all (invoke was reachable and the gate was entered)');
-        assert.equal(run.reentries.length, 1,
-            'the probe gate handed the candidate to the player exactly once '
+        assert.equal(run.calls.probes.length, 0,
+            'the playing candidate was probed before it could start');
+        assert.equal(run.reentries.length, 0,
+            'a serial probe re-entry delayed the start '
             + `(saw ${run.reentries.length})`);
     } finally {
         run.cleanup();

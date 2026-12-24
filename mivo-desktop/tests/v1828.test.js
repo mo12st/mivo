@@ -41,12 +41,12 @@ test("aspect-ratio 16/9 restored; nothing keeps a 37.5% band", () => {
     assert.ok(css.split("\n").some((l) => l.includes(sel) && l.includes("aspect-ratio:16/9")), sel);
 });
 
-test("probe mime gate rejects before claim, spends no attempt", () => {
-  const gate = main.indexOf("probe-reject provider=");
-  const claim = main.indexOf("playCtx.session.claim(c");
-  assert.ok(gate > 0 && claim > gate, "gate runs before session claim");
-  assert.ok(main.includes("attempt-spent=0"));
-  assert.ok(main.includes('gateCand.validationState !== "prepared"'));
+test("validation runs behind the claim and spends no attempt", () => {
+  const open = main.indexOf("Promise.resolve(openPlayer(playCtx.item");
+  const validator = main.indexOf("void validateBehindPlay(playCtx);");
+  assert.ok(open > 0 && validator > open, "validator runs behind the live attempt");
+  assert.ok(!main.includes("attempt-spent=0"));
+  assert.ok(main.includes("async function validateBehindPlay(ctx)"));
   // definitive non-media verdicts are invalid, empty is not
   assert.equal(ORCH.probeVerdict({ category: "invalid-response" }, {}).state, "invalid");
   assert.equal(ORCH.probeVerdict({ category: "html-response" }, {}).state, "invalid");

@@ -110,10 +110,10 @@ test("the duplicate path returns before anything can terminate the work", () => 
 
 test("an offer is recorded live and settled by every ending", () => {
   assert.match(main, /lastResortOffers\.set\(provKey, \{ at: Date\.now\(\), live: true,/);
-  // the probe gate rejection
-  const gate = main.slice(main.indexOf("play-last-resort-spent"), main.indexOf("play-last-resort-spent") + 400);
-  assert.ok(gate.length > 0);
-  // every ending clears live: failure, gate rejection, and a real first frame
+  // validation behind play cannot settle or re-arm the offer
+  assert.ok(main.includes("void validateBehindPlay(playCtx);"));
+  assert.ok(!main.includes("attempt-spent=0"));
+  // every ending clears live: failure and a real first frame
   const clears = main.split("if (rec) rec.live = false;").length - 1;
   assert.ok(clears >= 2, `only ${clears} failure paths settle the offer`);
   assert.match(main, /function markLastResortOfferSettled\(cand\)/);

@@ -2201,6 +2201,7 @@ async fn fetch_page_ctx(url: &str, referer: Option<&str>,
 // and for HLS the variant list (height + bandwidth) plus duration,
 // so the dialog can show quality + honest size before downloading.
 #[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
 struct SizeProbe {
     bytes: Option<u64>,
     duration: Option<f64>,
@@ -2214,12 +2215,18 @@ struct SizeProbe {
     category: Option<String>,
     status: Option<u16>,
     mime: Option<String>,
+    // Diagnostics for probe-verdict: what the first bytes actually were,
+    // and for HLS whether a first-segment range came back as media. A
+    // manifest alone is not a verdict.
+    first_bytes: Option<String>,
+    segment_ok: Option<bool>,
 }
 impl SizeProbe {
     fn classified(category: &str, status: Option<u16>,
         mime: Option<String>) -> Self {
         SizeProbe { bytes: None, duration: None, variants: Vec::new(),
-            category: Some(category.to_string()), status, mime }
+            category: Some(category.to_string()), status, mime,
+            first_bytes: None, segment_ok: None }
     }
 }
 #[derive(serde::Serialize)]
@@ -2227,25 +2234,138 @@ struct SizeVariant {
     height: Option<u64>,
     bandwidth: Option<u64>,
 }
+
+fn first_bytes_category(head: &[u8]) -> &'static str {
+    if head.is_empty() { return "empty"; }
+    if (head.len() >= 12 && &head[4..8] == b"ftyp")
+        || head.starts_with(&[0x1A, 0x45, 0xDF, 0xA3])
+        || head.starts_with(b"OggS") || head.first() == Some(&0x47)
+        || head.starts_with(b"ID3") {
+        return "media";
+    }
+    if head.starts_with(b"#EXTM3U") { return "manifest"; }
+    match classify_proxy_body(head) {
+        Some("html-response") => "html",
+        Some("invalid-response") => "json-or-empty",
+        Some("unsupported-manifest") => "unsupported-manifest",
+        Some(_) => "non-media",
+        // Encrypted/opaque segment bytes have no magic to name; they are
+        // still bytes, and the status/mime beside them carry the rest.
+        None => "bytes",
+    }
+}
+fn first_segment_uri(playlist: &str) -> Option<String> {
+    let mut after_extinf = false;
+    let mut first_uri: Option<String> = None;
+    for raw in playlist.lines() {
+        let line = raw.trim();
+        if line.is_empty() { continue; }
+        if line.starts_with("#EXTINF") { after_extinf = true; continue; }
+        if line.starts_with('#') { continue; }
+        if after_extinf { return Some(line.to_string()); }
+        if first_uri.is_none() { first_uri = Some(line.to_string()); }
+    }
+    first_uri
+}
+struct ProbeAnswer {
+    status: u16,
+    mime: Option<String>,
+    body: Vec<u8>,
+    final_url: String,
+}
+async fn probe_get(client: &reqwest::Client, url: &str,
+    referer: Option<&str>, session_id: Option<&str>,
+    headers: &std::collections::BTreeMap<String, String>,
+    range: Option<&str>, max_bytes: usize)
+    -> Result<ProbeAnswer, String> {
+    if !is_public_http_url(url) {
+        return Err("non-public probe url".to_string());
+    }
+    let mut req = client.get(url);
+    if let Some(r) = range { req = req.header("Range", r); }
+    for (name, value) in sanitize_stream_headers(headers) {
+        req = req.header(name.as_str(), value.as_str());
+    }
+    req = apply_session_id_to_request(req, session_id, url);
+    if let Some(r) = referer {
+        req = req.header("Referer", r);
+        let origin = r.split('/').take(3).collect::<Vec<_>>().join("/");
+        if origin.starts_with("http") {
+            req = req.header("Origin", origin);
+        }
+    }
+    let mut resp = tokio::time::timeout(Duration::from_millis(4500), req.send())
+        .await.map_err(|_| "probe headers timed out".to_string())?
+        .map_err(|e| error_chain(&e))?;
+    capture_set_cookies_for_session_id(session_id,
+        resp.url().as_str(), resp.headers());
+    let status = resp.status().as_u16();
+    let mime = resp.headers().get(reqwest::header::CONTENT_TYPE)
+        .and_then(|v| v.to_str().ok())
+        .map(|v| v.split(';').next().unwrap_or("").trim().to_lowercase())
+        .filter(|v| !v.is_empty());
+    let final_url = resp.url().to_string();
+    let mut body: Vec<u8> = Vec::new();
+    while body.len() < max_bytes {
+        match resp.chunk().await {
+            Ok(Some(chunk)) => {
+                let keep = (max_bytes - body.len()).min(chunk.len());
+                body.extend_from_slice(&chunk[..keep]);
+            }
+            _ => break,
+        }
+    }
+    Ok(ProbeAnswer { status, mime, body, final_url })
+}
+fn probe_http_category(status: u16) -> &'static str {
+    match status {
+        401 | 403 => "missing-session",
+        410 => "expired-url",
+        _ => "http-error",
+    }
+}
 #[tauri::command]
 async fn probe_stream_size(url: String, referer: Option<String>,
     session_id: Option<String>,
     headers: Option<std::collections::BTreeMap<String, String>>)
     -> Result<SizeProbe, String> {
-    let provider = session_id.as_deref()
-        .and_then(provider_for_session_id);
     let client = provider_client()?;
     let is_hls = url.to_lowercase().contains(".m3u8");
+    let stream_headers = headers.clone().unwrap_or_default();
     if is_hls {
-        let body = fetch_page_ctx(&url, referer.as_deref(), provider.as_deref()).await?;
+        // Manifest + first segment, with the candidate's own headers and
+        // session on every hop. A playlist that answers while its first
+        // segment refuses is not prepared, however pretty the variants look.
+        let manifest = match probe_get(&client, &url, referer.as_deref(),
+            session_id.as_deref(), &stream_headers, None, 1024 * 1024).await {
+            Ok(a) => a,
+            Err(_) => return Ok(SizeProbe {
+                bytes: None, duration: None, variants: Vec::new(),
+                category: Some("segment-unavailable".to_string()),
+                status: None, mime: None,
+                first_bytes: Some("transport".to_string()),
+                segment_ok: Some(false) }),
+        };
+        if !(200..300).contains(&manifest.status) {
+            let mut out = SizeProbe::classified(
+                probe_http_category(manifest.status),
+                Some(manifest.status), manifest.mime.clone());
+            out.first_bytes = Some(first_bytes_category(&manifest.body).to_string());
+            out.segment_ok = Some(false);
+            return Ok(out);
+        }
+        let body = String::from_utf8_lossy(&manifest.body).into_owned();
         if !body.trim_start_matches('\u{feff}').trim_start()
             .starts_with("#EXTM3U") {
             let cat = classify_proxy_body(body.as_bytes())
                 .unwrap_or("unsupported-manifest");
-            return Ok(SizeProbe::classified(cat, None, None));
+            let mut out = SizeProbe::classified(cat,
+                Some(manifest.status), manifest.mime.clone());
+            out.first_bytes = Some(first_bytes_category(&manifest.body).to_string());
+            out.segment_ok = Some(false);
+            return Ok(out);
         }
         let mut variants = Vec::new();
-        let mut best: Option<(u64, String)> = None;
         let mut variant_urls: Vec<(u64, String)> = Vec::new();
         let lines: Vec<&str> = body.lines().collect();
         for (i, line) in lines.iter().enumerate() {
@@ -2256,49 +2376,99 @@ async fn probe_stream_size(url: String, referer: Option<String>,
                     .and_then(|v| v.split(',').next())
                     .and_then(|v| v.split('x').nth(1)).and_then(|v| v.trim().parse::<u64>().ok());
                 variants.push(SizeVariant { height, bandwidth: bw });
-                if let (Some(b), Some(next)) = (bw, lines.get(i + 1)) {
-                    if let Some(abs) = absolutize(&url, next.trim()) {
-                        variant_urls.push((b, abs.clone()));
-                        if best.as_ref().map(|(bb, _)| b > *bb)
-                            .unwrap_or(true) {
-                            best = Some((b, abs));
-                        }
+                if let Some(next) = lines.get(i + 1) {
+                    if let Some(abs) = absolutize(&manifest.final_url, next.trim()) {
+                        variant_urls.push((bw.unwrap_or(0), abs));
                     }
                 }
             }
         }
-        // Duration from a variant media playlist (or this playlist
-        // itself when it is already a media playlist). v1.8.95:
-        // try variants highest->lowest until an EXTINF sum exists;
-        // best-variant fetch failure used to leave duration None
-        // while variants validated the candidate, skipping the
-        // wrong-work gate (1663s stream for a 7980s film).
-        let mut duration = 0f64;
         let sum_extinf = |media: &str| -> f64 {
             media.lines().filter_map(|line| line.strip_prefix("#EXTINF:"))
                 .filter_map(|rest| rest.split(',').next().unwrap_or("")
                     .trim().parse::<f64>().ok()).sum()
         };
-        if variant_urls.is_empty() {
-            duration = sum_extinf(&body);
-        } else {
+        // Media playlist: this one, or the highest variant that answers
+        // with a segment. Duration still comes from EXTINF sums, trying
+        // variants highest->lowest (v1.8.95 wrong-work gate).
+        let mut duration = 0f64;
+        let mut media_body = body.clone();
+        let mut media_url = manifest.final_url.clone();
+        if !variant_urls.is_empty() {
             variant_urls.sort_by(|a, b| b.0.cmp(&a.0));
+            let mut found = false;
             for (_, u) in variant_urls.iter().take(4) {
-                let media = fetch_page_ctx(u, referer.as_deref(),
-                    provider.as_deref()).await.unwrap_or_default();
-                duration = sum_extinf(&media);
-                if duration > 0.0 { break; }
+                if let Ok(media) = probe_get(&client, u, referer.as_deref(),
+                    session_id.as_deref(), &stream_headers, None,
+                    1024 * 1024).await {
+                    if !(200..300).contains(&media.status) { continue; }
+                    let text = String::from_utf8_lossy(&media.body).into_owned();
+                    if !text.trim_start().starts_with("#EXTM3U") { continue; }
+                    duration = sum_extinf(&text);
+                    media_body = text;
+                    media_url = media.final_url.clone();
+                    found = true;
+                    if duration > 0.0 { break; }
+                }
+            }
+            if !found {
+                return Ok(SizeProbe {
+                    bytes: None, duration: None, variants,
+                    category: Some("segment-unavailable".to_string()),
+                    status: Some(manifest.status), mime: manifest.mime.clone(),
+                    first_bytes: Some("manifest".to_string()),
+                    segment_ok: Some(false) });
+            }
+        } else {
+            duration = sum_extinf(&body);
+        }
+        let segment = first_segment_uri(&media_body)
+            .and_then(|uri| absolutize(&media_url, &uri));
+        let Some(segment_url) = segment else {
+            return Ok(SizeProbe {
+                bytes: None,
+                duration: if duration > 0.0 { Some(duration) } else { None },
+                variants,
+                category: Some("unsupported-manifest".to_string()),
+                status: Some(manifest.status), mime: manifest.mime.clone(),
+                first_bytes: Some("manifest".to_string()),
+                segment_ok: Some(false) });
+        };
+        // The verdict: a bounded range of the first segment itself.
+        match probe_get(&client, &segment_url, referer.as_deref(),
+            session_id.as_deref(), &stream_headers,
+            Some("bytes=0-2047"), 2048).await {
+            Ok(seg) => {
+                let first = first_bytes_category(&seg.body);
+                let bad = classify_proxy_body(&seg.body);
+                let segment_ok = (200..300).contains(&seg.status)
+                    && !seg.body.is_empty() && bad.is_none();
+                let category = if segment_ok { "ok".to_string() }
+                    else if !(200..300).contains(&seg.status) {
+                        probe_http_category(seg.status).to_string()
+                    } else if let Some(cat) = bad {
+                        cat.to_string()
+                    } else { "segment-unavailable".to_string() };
+                return Ok(SizeProbe {
+                    bytes: None,
+                    duration: if duration > 0.0 { Some(duration) } else { None },
+                    variants,
+                    category: Some(category),
+                    status: Some(seg.status), mime: seg.mime.clone(),
+                    first_bytes: Some(first.to_string()),
+                    segment_ok: Some(segment_ok) });
+            }
+            Err(_) => {
+                return Ok(SizeProbe {
+                    bytes: None,
+                    duration: if duration > 0.0 { Some(duration) } else { None },
+                    variants,
+                    category: Some("segment-unavailable".to_string()),
+                    status: Some(manifest.status), mime: manifest.mime.clone(),
+                    first_bytes: Some("transport".to_string()),
+                    segment_ok: Some(false) });
             }
         }
-        let _ = &best;
-        let ok = !variants.is_empty() || duration > 0.0;
-        return Ok(SizeProbe {
-            bytes: None,
-            duration: if duration > 0.0 { Some(duration) } else { None },
-            variants,
-            category: if ok { Some("ok".to_string()) } else { None },
-            status: None, mime: None,
-        });
     }
     let mut req = client.get(&url).header("Range", "bytes=0-2047");
     for (name, value) in sanitize_stream_headers(
@@ -2375,7 +2545,9 @@ async fn probe_stream_size(url: String, referer: Option<String>,
     Ok(SizeProbe { bytes, duration: None, variants: Vec::new(),
         category: if media_magic || bytes.is_some() {
             Some("ok".to_string()) } else { None },
-        status: Some(status), mime: mime_opt })
+        status: Some(status), mime: mime_opt,
+        first_bytes: Some(first_bytes_category(&head).to_string()),
+        segment_ok: None })
 }
 
 pub(crate) fn host_of(url: &str) -> String {
@@ -5055,7 +5227,13 @@ fn miruro_streams(html: &str, internal: &str) -> Vec<ProviderStream> {
                 let Some(end) = html[url_start..].find('"') else { break };
                 let url = html[url_start..url_start + end].to_string();
                 pos = url_start + end;
-                if !url.starts_with("http") || !seen.insert(url.clone()) {
+                // Media shape before direct classification: any http URL
+                // in the payload is not a stream until its path names a
+                // media container and is not an API endpoint.
+                if !url.starts_with("http")
+                    || direct_media_kind(&url).is_none()
+                    || looks_like_api_endpoint(&url)
+                    || !seen.insert(url.clone()) {
                     continue;
                 }
                 let referer = grab("Referer")
@@ -11551,4 +11729,24 @@ mod subf2m_romaji_tests {
         assert_eq!(subf2m_slug_season(&["show", "season", "2018"]), None);
         assert_eq!(subf2m_slug_season(&["show", "2019"]), None);
     }
+    #[test]
+    fn probe_verdict_needs_the_first_segment_not_the_manifest() {
+        let media = "#EXTM3U\n#EXT-X-KEY:METHOD=AES-128,URI=\"key.bin\"\n#EXTINF:4,\nseg1.ts\n#EXTINF:4,\nseg2.ts\n";
+        assert_eq!(first_segment_uri(media).as_deref(), Some("seg1.ts"));
+        assert_eq!(first_bytes_category(&[0x47, 0x40, 0x11]), "media");
+        assert_eq!(first_bytes_category(b"<html>no</html>"), "html");
+        assert_eq!(first_bytes_category(b"{\"error\":1}"), "json-or-empty");
+        assert_eq!(first_bytes_category(b""), "empty");
+        assert_eq!(first_bytes_category(b"#EXTM3U\n#EXTINF:4,"), "manifest");
+    }
+
+    #[test]
+    fn miruro_payload_urls_must_look_like_media_before_direct() {
+        let html = "tracks:[{track:\"ssub\",providers:[{servers:[{headers:{Referer:\"https://miruro.to/\"},streams:[{url:\"https://cdn.example/api/watch?token=1\"}]},{headers:{Referer:\"https://miruro.to/\"},streams:[{url:\"https://cdn.example/v.m3u8?token=1\"}]}]}]}]";
+        let out = miruro_streams(html, "Miruro");
+        assert_eq!(out.len(), 1);
+        assert!(out[0].url.contains(".m3u8"));
+        assert_eq!(out[0].kind, "direct");
+    }
+
 }

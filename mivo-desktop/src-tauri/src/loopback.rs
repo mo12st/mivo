@@ -180,18 +180,7 @@ fn serve(mut stream: TcpStream) {
     let method = parts.next().unwrap_or("");
     let target = parts.next().unwrap_or("");
     let head_only = method == "HEAD";
-    if method == "OPTIONS" {
-        // A byte-range playlist fetch from the webview is a cross-origin
-        // request carrying Range, which the browser preflights.
-        let mut h = text_headers();
-        h.push(("Access-Control-Allow-Origin".to_string(), "*".to_string()));
-        h.push(("Access-Control-Allow-Methods".to_string(), "GET, HEAD, OPTIONS".to_string()));
-        h.push(("Access-Control-Allow-Headers".to_string(), "range, origin, accept".to_string()));
-        h.push(("Access-Control-Max-Age".to_string(), "600".to_string()));
-        write_response(&mut stream, 204, &h, b"", false);
-        return;
-    }
-    if !(method == "GET" || head_only) {
+    if !(method == "GET" || head_only || method == "OPTIONS") {
         write_response(&mut stream, 405, &text_headers(), b"method", false);
         return;
     }
@@ -215,6 +204,17 @@ fn serve(mut stream: TcpStream) {
         return;
     }
 
+    if method == "OPTIONS" {
+        // A byte-range playlist fetch from the webview is a cross-origin
+        // request carrying Range, which the browser preflights.
+        let mut h = text_headers();
+        h.push(("Access-Control-Allow-Origin".to_string(), "*".to_string()));
+        h.push(("Access-Control-Allow-Methods".to_string(), "GET, HEAD, OPTIONS".to_string()));
+        h.push(("Access-Control-Allow-Headers".to_string(), "range, origin, accept".to_string()));
+        h.push(("Access-Control-Max-Age".to_string(), "600".to_string()));
+        write_response(&mut stream, 204, &h, b"", false);
+        return;
+    }
     let stream_url = crate::query_param(query, "u").unwrap_or_default();
     let referer = crate::query_param(query, "r").unwrap_or_default();
     let stream_headers = crate::parse_proxy_headers(
@@ -338,6 +338,9 @@ fn write_response(stream: &mut TcpStream, status: u16, headers: &[(String, Strin
     if !saw_type {
         out.push_str("Content-Type: application/octet-stream\r\n");
     }
+    if !headers.iter().any(|(k, _)| k.eq_ignore_ascii_case("access-control-allow-origin")) {
+        out.push_str("Access-Control-Allow-Origin: *\r\n");
+    }
     out.push_str(&format!("Content-Length: {}\r\n", body.len()));
     out.push_str("Accept-Ranges: bytes\r\n");
     // The body is complete in memory, so there is nothing to reuse the
@@ -365,15 +368,16 @@ mod tests {
         let token = base.rsplit('/').next().unwrap().to_string();
         assert_eq!(token.len(), 32, "token is 128 bits of hex");
 
-        let send = |target: &str| -> String {
+        let send_method = |method: &str, target: &str| -> String {
             let mut s = TcpStream::connect(&host_port).expect("connect");
             let _ = s.set_read_timeout(Some(Duration::from_secs(5)));
-            let req = format!("GET {target} HTTP/1.1\r\nHost: {host_port}\r\n\r\n");
+            let req = format!("{method} {target} HTTP/1.1\r\nHost: {host_port}\r\nOrigin: http://tauri.localhost\r\nAccess-Control-Request-Method: GET\r\nAccess-Control-Request-Headers: range\r\n\r\n");
             s.write_all(req.as_bytes()).expect("write");
             let mut buf = Vec::new();
             let _ = s.read_to_end(&mut buf);
             String::from_utf8_lossy(&buf).into_owned()
         };
+        let send = |target: &str| -> String { send_method("GET", target) };
 
         // No token: refused, and refused before any query is parsed. The
         // query here names a stream, and the answer must still be 403 with
@@ -394,6 +398,15 @@ mod tests {
         let locked = send("/?f=nope&file=x");
         assert!(locked.starts_with("HTTP/1.1 403"),
             "the local-file branch answered without the token: {locked}");
+        let preflight_no_token = send_method("OPTIONS", "/?u=https://cdn.example/v.m3u8");
+        assert!(preflight_no_token.starts_with("HTTP/1.1 403"),
+            "preflight without token was not refused: {preflight_no_token}");
+        let preflight = send_method("OPTIONS",
+            &format!("/{token}/?u=https://cdn.example/v.m3u8"));
+        assert!(preflight.starts_with("HTTP/1.1 204"),
+            "preflight with token failed: {preflight}");
+        assert!(preflight.contains("Access-Control-Allow-Origin: *"));
+        assert!(preflight.contains("Access-Control-Allow-Headers: range"));
         let allowed = send(&format!("/{token}/?f=nope&file=x"));
         assert!(!allowed.starts_with("HTTP/1.1 403"),
             "the real token was refused: {allowed}");

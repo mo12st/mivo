@@ -108,12 +108,12 @@ function Start-App([string]$exe, [string]$exeArgs, [string]$tag, [string]$cdpPor
     if ($p.HasExited) {
       Log "$tag exited early code=$($p.ExitCode)"
       if (Test-Path $stderr) { Get-Content $stderr -Tail 40 | ForEach-Object { Log "$tag stderr: $_" } }
-      throw "$tag: the app exited before the proof could run"
+      throw "${tag}: the app exited before the proof could run"
     }
     if ($p.MainWindowHandle -ne 0) { return $p }
     Start-Sleep -Milliseconds 500
   }
-  throw "$tag: the app never opened a window"
+  throw "${tag}: the app never opened a window"
 }
 
 function Stop-App($p, [string]$tag) {

@@ -2307,6 +2307,13 @@ const playerUrl = (u) => {
   if (!streamBase || !s.startsWith(scheme)) return s;
   return streamBase + s.slice(scheme.length);
 };
+// Asked at once, not after home load settles: a Play pressed during load
+// must not fall back to the scheme merely because boot was still busy.
+// A failed bind answers null and the scheme remains the fallback.
+const streamBaseReady = invoke
+  ? invoke("stream_base").then((v) => { streamBase = v || null; })
+      .catch(() => { streamBase = null; })
+  : Promise.resolve();
 // Extracted streams sit behind CDN Referer/CORS checks: play them
 // through the Rust mivo-stream proxy, which replays the Referer and
 // rewrites HLS playlists. Just the video, in Mivo's own player.
@@ -13895,6 +13902,14 @@ async function validatePrepared(item, episode) {
     if (!ORCH.preparationAccepts(preparations.get(key), key, gen)
         || readinessCtx?.key !== key) return; // the measure took time
     const verdict = ORCH.probeVerdict(measured, cand, identity);
+    phaseLog(`probe-verdict provider=${cand.source || cand.label || "?"}`
+      + ` host=${hostOfUrl(cand.rawUrl || cand.url)}`
+      + ` status=${verdict.status ?? measured?.status ?? "-"}`
+      + ` mime=${verdict.mime || measured?.mime || "-"}`
+      + ` first-bytes=${verdict.firstBytes || measured?.firstBytes || "-"}`
+      + ` segment=${verdict.segmentOk == null ? "-" : verdict.segmentOk ? "ok" : "fail"}`
+      + ` state=${verdict.state || "?"} category=${verdict.category || "-"}`
+      + ` probe=${prep.attempted.size}/3 ms=${Date.now() - probeT0}`);
     if (verdict.state === "validated") {
       cand.validationState = "prepared";
       if (verdict.verifiedQuality) {
@@ -16098,6 +16113,89 @@ function playManualCandidate(item, episode, candidate, extra = {}) {
   playCandidate(0, { ...extra, manual: true, internal: false });
   return true;
 }
+// One validator behind a live play. It never probes the playing candidate,
+// never delays it, stops after four probes, and only reorders the untried
+// tail: a validated candidate becomes first tiebreak after the current one
+// has already failed, and a live stream is never switched by a verdict.
+async function validateBehindPlay(ctx) {
+  if (!invoke || !ctx || ctx.validatorRunning) return;
+  if (!ORCH?.validationPlan || !ORCH?.probeVerdict) return;
+  ctx.validatorRunning = true;
+  if (!ctx.validatorAttempted) ctx.validatorAttempted = new Set();
+  // One slot owner per work: a preparation probe already in flight for
+  // this title finishes first instead of two validators racing it.
+  {
+    const key = workKey(ctx.item, ctx.episode);
+    const until = Date.now() + 5000;
+    while (prepProbeSlots.has(key) && Date.now() < until
+        && playCtx === ctx && playSessionCurrent(ctx.token))
+      await new Promise((r) => setTimeout(r, 200));
+  }
+  try {
+    while ((ctx.validatorProbes || 0) < 4) {
+      if (playCtx !== ctx || !playSessionCurrent(ctx.token)) return;
+      const plan = ORCH.validationPlan(ctx.candidates, {
+        playingIndex: ctx.idx,
+        attemptedIds: ctx.validatorAttempted,
+        maxProbes: 4 - (ctx.validatorProbes || 0),
+        idOf: (c) => ORCH.sourceIdentity(c) });
+      if (!plan.length) return;
+      const { candidate: cand, index } = plan[0];
+      ctx.validatorAttempted.add(ORCH.sourceIdentity(cand));
+      ctx.validatorProbes = (ctx.validatorProbes || 0) + 1;
+      const probeNo = ctx.validatorProbes;
+      const t0 = Date.now();
+      const probe = await withTimeout(invoke("probe_stream_size", {
+        url: cand.rawUrl || cand.url, referer: cand.referer || null,
+        sessionId: cand.sessionId || null,
+        headers: cand.headers || null }), 6000, null).catch(() => null);
+      if (playCtx !== ctx || !playSessionCurrent(ctx.token)) return;
+      const identity = expectedRuntimeFor(ctx.item, ctx.episode);
+      const measured = probe
+        ? await measureMissingDuration(cand, probe, identity) : probe;
+      if (playCtx !== ctx || !playSessionCurrent(ctx.token)) return;
+      const verdict = ORCH.probeVerdict(measured, cand, identity);
+      if (probe && Number(probe.bytes) > 0)
+        cand.sizeBytes = Number(probe.bytes);
+      phaseLog(`probe-verdict provider=${cand.source || cand.label || "?"}`
+        + ` host=${hostOfUrl(cand.rawUrl || cand.url)}`
+        + ` status=${verdict.status ?? probe?.status ?? "-"}`
+        + ` mime=${verdict.mime || probe?.mime || "-"}`
+        + ` first-bytes=${verdict.firstBytes || probe?.firstBytes || "-"}`
+        + ` segment=${verdict.segmentOk == null ? "-" : verdict.segmentOk ? "ok" : "fail"}`
+        + ` state=${verdict.state || "?"} category=${verdict.category || "-"}`
+        + ` index=${index} probe=${probeNo}/4 ms=${Date.now() - t0}`);
+      if (verdict.state === "validated") {
+        cand.validationState = "prepared";
+        if (verdict.verifiedQuality) {
+          cand.verifiedQuality = verdict.verifiedQuality;
+          cand.qualityVerified = true;
+        }
+      } else if (verdict.state === "invalid") {
+        markCandidateFailed(cand, verdict.category);
+        markProviderRejected(ctx.item, ctx.episode, cand, verdict.category);
+        if (verdict.durationDetail)
+          phaseLog(`probe-reject provider=${cand.source || cand.label || "?"}`
+            + ` category=${verdict.category}`
+            + ` side=${verdict.durationDetail.side}`
+            + ` expected=${verdict.durationDetail.expectedSec}s`
+            + ` actual=${Math.round(verdict.durationDetail.actualSec)}s`
+            + ` allowed=${verdict.durationDetail.allowedSec}s`);
+      }
+      if (ORCH.reorderUntriedTail) {
+        ctx.candidates = ORCH.reorderUntriedTail(ctx.candidates, {
+          currentIndex: ctx.idx,
+          triedIndices: ctx.triedIndices || new Set([ctx.idx]) });
+        phaseLog(`validator-reorder current=${ctx.idx}`
+          + ` next=${ctx.candidates[ctx.idx + 1]?.source
+            || ctx.candidates[ctx.idx + 1]?.label || "-"}`
+          + ` nextPrepared=${ctx.candidates[ctx.idx + 1]?.validationState === "prepared" ? "yes" : "no"}`);
+      }
+    }
+  } finally {
+    ctx.validatorRunning = false;
+  }
+}
 function playCandidate(idx, extra = {}) {
   // Entry evidence: a play that stops before the player leaves no other
   // trace, and that is how a candidate in hand produced no frame and no
@@ -16453,152 +16551,18 @@ function playCandidate(idx, extra = {}) {
       }
     }
   }
-  // v1.8.28 probe mime gate: a candidate whose endpoint answers
-  // JSON/HTML (Aniworld/MyCima in his log) is rejected BEFORE it
-  // is offered to the player and spends NO attempt. Bounded
-  // 1.5s; only a definitive non-media verdict rejects —
-  // inconclusive/timeout proceeds exactly as before, and a
-  // prepared (already validated) candidate skips the gate.
-  const gateCand = playCtx.candidates[idx];
-  // Verified-clean HLS (Vidrift/Miruro host evidence) skips the
-  // serial probe (v1.8.125): the probe re-fetched the manifest
-  // hls.js then fetched again, 200-800ms on every cold play.
-  const probeSkipClean = cleanlinessOfCand(gateCand) === "clean"
-    && /\.m3u8(\?|$)/i.test(String(gateCand.rawUrl || gateCand.url || ""));
-  if (invoke && ORCH?.probeVerdict && !extra.probePassed
-      && !probeSkipClean
-      && gateCand.validationState !== "prepared"
-      && !gateCand.failureCategory) {
-    const ctx = playCtx;
-    // Rule 3 (3s press -> first frame): the gate spends only what
-    // is left of the ceiling. A hunt that already ate the budget
-    // leaves a short probe; inconclusive proceeds as before, so
-    // the gate can never be the reason the ceiling is missed.
-    const elapsed = ctx.timing?.clickAt
-      ? performance.now() - ctx.timing.clickAt : 0;
-    const probeMs = RULES?.probeBudgetMs
-      ? RULES.probeBudgetMs(elapsed) : 1500;
-    if (probeMs <= 0) {
-      // Ceiling already spent: no probe, proceed inconclusive.
-      playCandidate(idx, { ...extra, probePassed: true });
-      return;
-    }
-    withTimeout(invoke("probe_stream_size", {
-      url: gateCand.rawUrl || gateCand.url,
-      referer: gateCand.referer || null,
-      sessionId: gateCand.sessionId || null,
-      headers: gateCand.headers || null }), probeMs, null)
-      .catch(() => null)
-      .then((probe) => {
-        if (playCtx !== ctx
-            || !playSessionCurrent(ctx.token)) { // closed/moved on
-          phaseLog(`probe-dropped reason=session-moved ctxSame=${playCtx === ctx}`
-            + ` tokenCurrent=${playSessionCurrent(ctx.token)}`);
-          return;
-        }
-        // The gate already paid for this probe, so keep what it measured:
-        // a download of this same candidate then knows the declared size
-        // for free instead of paying for a second probe.
-        if (probe && Number(probe.bytes) > 0)
-          gateCand.sizeBytes = Number(probe.bytes);
-        const verdict = ORCH.probeVerdict(probe, gateCand,
-          expectedRuntimeFor(ctx.item, ctx.episode));
-        phaseLog(`probe-verdict provider=${gateCand.source || gateCand.label || "?"}`
-          + ` state=${verdict.state || "?"} category=${verdict.category || "-"}`
-          + ` host=${hostOfUrl(gateCand.rawUrl || gateCand.url)}`
-          + ` ms=${probeMs}`);
-        if (verdict.state === "invalid") {
-          markCandidateFailed(gateCand, verdict.category);
-          markProviderRejected(ctx.item, ctx.episode, gateCand, verdict.category);
-          // v1.8.71: THE RUNAWAY. His log re-offered Pencurimovie's
-          // last-resort turn ~18 times between 01:39:04 and 01:42:01:
-          // offer, probe-reject invalid-response attempt-spent=0,
-          // offer again. The turn was only spent by failOnce, and this
-          // gate rejects without ever reaching it, so the loop was open.
-          //
-          // Every terminal category spends the turn here, and nothing
-          // in this gate is category-filtered - a category added later
-          // cannot loop by being left out of a list:
-          //   invalid-response, html-response, unsupported-manifest,
-          //   unsupported-container, unsupported-codec, unsupported-format,
-          //   expired-url, http-error, wrong-work, trailer.
-          // None of them is retryable: an inconclusive verdict does not
-          // come through this branch at all, it proceeds to the player.
-          if (ctx.lastResortOffer
-              && providerKeyOf(gateCand) === ctx.lastResortOffer.provKey) {
-            ctx.lastResortFailed = ctx.lastResortOffer.provKey;
-            // v1.8.82: the failure outlives this ctx.
-            lastResortOfferedFor(workKey(ctx.item, ctx.episode)).failed =
-              ctx.lastResortOffer.provKey;
-            // v1.8.73: the offer is over, so a later offer for this
-            // provider is a repeat after a failure, not a duplicate.
-            const rec = ctx.lastResortOffers?.get?.(ctx.lastResortOffer.provKey);
-            if (rec) rec.live = false;
-            logEvent(`play-last-resort-spent`
-              + ` provider=${ctx.lastResortOffer.provKey}`
-              + ` category=${verdict.category} via=probe-gate`);
-          }
-          phaseLog(`probe-reject provider=${gateCand.source || gateCand.label || "?"}`
-            + ` category=${verdict.category} attempt-spent=0`
-            + (verdict.durationDetail
-              ? ` side=${verdict.durationDetail.side}`
-                + ` expected=${verdict.durationDetail.expectedSec}s`
-                + ` actual=${Math.round(verdict.durationDetail.actualSec)}s`
-                + ` allowed=${verdict.durationDetail.allowedSec}s`
-              : ""));
-              playCandidate(idx + 1, extra);
-          return;
-        }
-        if (verdict.state === "validated")
-          gateCand.validationState = "prepared";
-        // v1.8.151: an inconclusive probe used to be enough to commit.
-        // With one candidate that is a dead stream and "Opening…" on
-        // screen for as long as the app is left open (his Violet
-        // Evergarden run: candidates=1, probe-verdict inconclusive,
-        // probePassed=true, then nothing for two minutes). If there is
-        // no other candidate to fall back to, refuse the commit and
-        // fail honestly, so the player says so and offers the retry.
-        if (verdict.state !== "validated") {
-          const others = (ctx.candidates || [])
-            .filter((c, i) => i !== idx && !providerRejected(c)).length;
-          if (others === 0) {
-            // v1.8.153: refusing was too blunt - it cost him a title
-            // (Jujutsu Kaisen, one candidate, inconclusive). An
-            // inconclusive stream now gets one bounded attempt with a
-            // watchdog, and if no frame arrives the normal failure
-            // screen says so and offers the retry. Never silent, never
-            // an open-ended "Opening…".
-            phaseLog(`probe-inconclusive-try provider=`
-              + `${gateCand.source || gateCand.label || "?"} idx=${idx}`
-              + ` candidates=${(ctx.candidates || []).length} budget=9000ms`);
-            // `after` lives inside renderVideoPlayer and is not in
-            // scope here (that ReferenceError is what shipped in
-            // 1.8.153 and killed the very path it was written for).
-            // setTimeout, held on the attempt context, cleared the
-            // moment that context moves on.
-            const timer = setTimeout(() => {
-              if (playCtx !== ctx || ctx.probeTryTimer !== timer) return;
-              ctx.probeTryTimer = null;
-              const v = $("#p-video");
-              if (v && v.readyState >= 2 && v.currentTime > 0) return;
-              phaseLog(`probe-inconclusive-timeout provider=`
-                + `${gateCand.source || gateCand.label || "?"} idx=${idx}`);
-              failNext({ candidates: ctx.candidates, candIdx: idx },
-                "probe-inconclusive-timeout");
-            }, 9000);
-            if (ctx.probeTryTimer) clearTimeout(ctx.probeTryTimer);
-            ctx.probeTryTimer = timer;
-          }
-        }
-        playCandidate(idx, { ...extra, probePassed: true });
-      });
-    return;
-  }
+  // Validation never gates the start. The candidate in hand goes to the
+  // player now; validateBehindPlay probes only the untried tail behind it
+  // (from idx+1, at most four, one at a time) and may reorder that tail.
+  // The old serial probe gate made every start wait on a probe verdict and
+  // queued probes against the play timeout.
   phaseLog(`play-enter index=${idx} probePassed=${!!extra.probePassed}`
     + ` host=${hostOfUrl(playCtx.candidates[idx]?.url)}`);
   const switching = $("#p-video") && playCtx.idx !== idx && !extra.noSeamless;
   const sw = switching ? { ...captureSwitchState(), ...extra } : extra;
   playCtx.idx = idx;
+  if (!playCtx.triedIndices) playCtx.triedIndices = new Set();
+  playCtx.triedIndices.add(idx);
   const c = playCtx.candidates[idx];
   // v1.8.74: a branded filename or a known branded CDN is real
   // evidence about THIS stream, so it is remembered the first time it
@@ -16664,6 +16628,8 @@ function playCandidate(idx, extra = {}) {
     internal: extra.internal !== false }))
     .catch((err) => { errorDiagnostic("openPlayer", err);
       failNext({}, "open-player-error"); });
+  // Behind the live attempt, never in front of it.
+  void validateBehindPlay(playCtx);
 }
 // v1.8.159: a hunt that answers late is still an answer. His Odyssey
 // run, 2026-12-22: the first press planned 3 providers and 6 links
@@ -16928,6 +16894,20 @@ function failNext(opts, reason = "unknown") {
   // v1.8.53: the next attempt goes to a provider that has not been
   // tried yet, anywhere in the list - not merely to the next index,
   // which is how TopCinema came back around.
+  // A candidate the background validator proved (manifest + first
+  // segment) is the first tiebreak once the current one has failed.
+  // It never switches a live stream; this is the first moment it may play.
+  const validatedNext = (playCtx?.candidates || []).findIndex((c, i) =>
+    i !== opts?.candIdx && c?.validationState === "prepared"
+    && !c?.failureCategory && !playCtx?.triedIndices?.has(i)
+    && !providerRejected(c));
+  if (validatedNext >= 0) {
+    phaseLog(`failover-validated index=${validatedNext}`
+      + ` provider=${playCtx.candidates[validatedNext]?.source
+        || playCtx.candidates[validatedNext]?.label || "?"}`);
+    playCandidate(validatedNext);
+    return true;
+  }
   const untried = firstUntriedIdx();
   if (untried >= 0 && untried !== opts?.candIdx) {
     playCandidate(untried);
@@ -22546,8 +22526,7 @@ afterPaint(async () => {
     // Which door the players use. Answered once, before any play: a failed
     // bind leaves the custom scheme as the only door, and the app says so.
     bootStep("stream-base", async () => {
-      try { streamBase = (await invoke("stream_base")) || null; }
-      catch { streamBase = null; }
+      await streamBaseReady;
       phaseLog(`stream-base door=${streamBase ? "loopback" : "scheme"}`);
     });
     bootStep("welcome", () => {

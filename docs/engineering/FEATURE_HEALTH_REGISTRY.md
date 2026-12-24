@@ -215,18 +215,25 @@ v1.8.109; 1251 tests green at v1.8.128) + Rust `cargo test`, both gated by `preb
 
 ## Video playback
 - Files: `src/main.js`, `src/playback-rules.js`, `src/hls.min.js`
-- Dependencies: hls.js, proxy (`mivo-stream.localhost`), bandwidth seed
+- Dependencies: hls.js, proxy (loopback `127.0.0.1` token door for both
+  players, `mivo-stream.localhost` scheme as bind-failure fallback), bandwidth seed
 - Expected: six rules — clean picture, all subtitle tracks, ≤3s to
   first moving frame, one calm loading screen, backdrop tied to player,
   real clean dub only; fullscreen start; bottom-bar controls; quality
   picker always visible
 - Coverage: six-rules.test.js, start-deadline.test.js, behavioural,
-  brand-audit, hardsub
+  brand-audit, hardsub, validation-behind-play.test.js (candidate 0 starts
+  immediately; one validator probes index 1.. at most 4, manifest + first
+  segment range, reorders untried tail only), Rust loopback token/CORS/
+  playlist-base tests
 - Risks: TTFF 5–27s in owner logs, rebuffers on weak line, wrong
   work/season, candidate poisoning by one verdict (fixed v1.8.109)
 - Verification: owner mid-playback frame + `ttff` log lines ONLY
 - Status: FAILING speed rule in latest owner logs; clean anime proven,
-  clean movie playback not yet proven on owner PC
+  clean movie playback not yet proven on owner PC. Loopback/validator
+  branch (2026-12-24) is UNVERIFIED on Windows: native-live-proof run
+  51607405045 failed in PowerShell before the app launched, so no real
+  provider stream, frame, or load-success log exists yet
 
 ## Native player (libmpv) and Mivo's bar
 - Files: `src-tauri/src/mpv_window.rs`, `src-tauri/src/mivo_bar.lua`,

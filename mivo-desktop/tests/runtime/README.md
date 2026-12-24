@@ -14,7 +14,7 @@ nothing conclusive — the shape the v1.8.153 "bounded attempt" was written for 
 and asserts that:
 
 1. the renderer evaluates to the end and the play entry is reachable;
-2. the probe gate runs, and hands the candidate to the player exactly once;
+2. validation does not gate the start: the lone candidate is tried with no probe of itself and no probe re-entry;
 3. the play path raises no unhandled rejection.
 
 Run it with the file path (a directory argument is treated as a module by
