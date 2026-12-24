@@ -75,8 +75,10 @@ function Compare-Frames([string]$a, [string]$b) {
     for ($y = 0; $y -lt $ba.Height; $y += 4) {
       for ($x = 0; $x -lt $ba.Width; $x += 4) {
         $ca = $ba.GetPixel($x, $y); $cb = $bb.GetPixel($x, $y)
-        if ([math]::Abs($ca.R - $cb.R) -gt 8 -or [math]::Abs($ca.G - $cb.G) -gt 8
-            -or [math]::Abs($ca.B - $cb.B) -gt 8) { $diff++ }
+        $dr = [math]::Abs($ca.R - $cb.R)
+        $dg = [math]::Abs($ca.G - $cb.G)
+        $db = [math]::Abs($ca.B - $cb.B)
+        if ($dr -gt 8 -or $dg -gt 8 -or $db -gt 8) { $diff++ }
         $n++
       }
     }
@@ -94,11 +96,11 @@ public class NativeWin {
 }
 "@
 
-function Start-App([string]$exe, [string]$args, [string]$tag, [string]$cdpPort) {
+function Start-App([string]$exe, [string]$exeArgs, [string]$tag, [string]$cdpPort) {
   $stdout = Join-Path $outFull "$tag.stdout.log"
   $stderr = Join-Path $outFull "$tag.stderr.log"
   if ($cdpPort) { $env:MIVO_CDP_PORT = $cdpPort } else { Remove-Item Env:MIVO_CDP_PORT -ErrorAction SilentlyContinue }
-  $p = Start-Process -FilePath $exe -ArgumentList $args -PassThru `
+  $p = Start-Process -FilePath $exe -ArgumentList $exeArgs -PassThru `
     -RedirectStandardOutput $stdout -RedirectStandardError $stderr
   $until = (Get-Date).AddSeconds(120)
   while ((Get-Date) -lt $until) {
@@ -170,7 +172,7 @@ $crashLog = Join-Path $env:APPDATA "Mivo\crash.log"
 Remove-Item $crashLog -ErrorAction SilentlyContinue
 
 # ---- 3. the native pass, on the installed app --------------------------
-$app = Start-App -exe $installed.FullName -args "--proof=$TitleArg" -tag "native"
+$app = Start-App -exe $installed.FullName -exeArgs "--proof=$TitleArg" -tag "native"
 Log "native: window $($app.MainWindowHandle), playing $TitleArg for $PlaySeconds s"
 [void][NativeWin]::SetForegroundWindow($app.MainWindowHandle)
 Start-Sleep -Seconds $PlaySeconds
@@ -225,7 +227,7 @@ if (-not (Test-Path $probe)) { throw "probe exe not found: $probe" }
 # code without the devtools port; this pass needs the port to change a setting.
 $probeLocal = Join-Path $installDir "mivo-desktop-probe.exe"
 Copy-Item $probe $probeLocal -Force
-$html = Start-App -exe $probeLocal -args "--proof=$TitleArg" -tag "html5" -cdpPort "9222"
+$html = Start-App -exe $probeLocal -exeArgs "--proof=$TitleArg" -tag "html5" -cdpPort "9222"
 Log "html5: window $($html.MainWindowHandle), driving the setting over CDP"
 $code = 1
 try {
