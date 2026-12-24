@@ -128,6 +128,13 @@ async function main() {
   const door = /^http:\/\/127\.0\.0\.1:\d+\//.test(String(last?.src || ""))
     ? "loopback" : (last?.src ? "other" : "none");
   log(`ok=${ok} door=${door} video=${JSON.stringify(last)}`);
+  // The discriminator pair, in one place: the preflight probe fetches the
+  // stream from Rust without going through the proxy, so "prepared" there
+  // plus a stall here means the streams are fine and the proxy is the fault,
+  // and a probe failure means the stream was never playable.
+  const probes = lines.filter((l) => /prep-probe|prep-ready|probe-verdict|probe_stream|probe /.test(l));
+  log(`probe lines=${probes.length} prepared=${lines.filter((l) => /prep-ready|prepared/.test(l)).length}`);
+  for (const l of probes.slice(-8)) log(`probe ${String(l).replace(/^\S+\s+/, "")}`);
   for (const l of lines.filter((l) => /open-player|hls-attach|proxy|extract-fail|media-guard|native/.test(l)).slice(-25)) {
     log(`ring ${l.replace(/^\S+\s+/, "")}`);
   }
