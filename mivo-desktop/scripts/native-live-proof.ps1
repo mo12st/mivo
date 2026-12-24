@@ -529,10 +529,56 @@ if (-not $clickPic.found) {
       if (-not $ctlAfter -or $ctlAfter -eq $geoJson.timeText) {
         $failed += "click-control: the clock stopped after a click outside the picture ($($geoJson.timeText) -> $ctlAfter), so the harness is not clicking where it thinks"
       }
+      # Wake the control row before clicking it (seq222). The row fades
+      # out under .pl.idle.on (and .pl.warming) with opacity:0 and
+      # pointer-events:none, and the control case above plus its
+      # geometry read take longer than the 3 s idle timer, so the play
+      # click landed on a row that was not accepting pointers and no
+      # mpv_command was ever sent. Move the real cursor across the row
+      # strip (the webview area below the picture window, so the app
+      # sees mousemove activity), then wait until geometry says the row
+      # is visible AND pointer-accepting before any OS click. The
+      # control case stays provisional - unproven until the play click
+      # actually pauses - because a click that lands nowhere leaves the
+      # clock running exactly like a click in the header does.
+      Log "click-control: provisional only, unproven until the play click pauses"
+      function Move-RealCursor($x, $y) {
+        [void][NativeWin]::SetForegroundWindow($mechClick.MainWindowHandle)
+        foreach ($dx in @(140, 70, 0, 70, 0)) {
+          [void][NativeWin]::SetCursorPos(($x + $dx), $y)
+          [NativeWin]::mouse_event(0x0001, 0, 0, 0, [IntPtr]::Zero)
+          Start-Sleep -Milliseconds 70
+        }
+      }
+      $woke = $false
+      $wakeGeo = $null
+      $wakeCeiling = (Get-Date).AddSeconds(30)
+      while ((Get-Date) -lt $wakeCeiling -and -not $woke) {
+        Move-RealCursor $cx $cy
+        Start-Sleep -Milliseconds 450
+        & node mivo-desktop/scripts/native-geometry.mjs 9222 $outFull 2>&1 | ForEach-Object { Log "click-wake harness: $_" }
+        try { $wakeGeo = Get-Content (Join-Path $outFull "geometry.json") -Raw | ConvertFrom-Json } catch { $wakeGeo = $null }
+        if ($wakeGeo) {
+          Log "click-wake: ctl=$($wakeGeo.ctlDisplay) opacity=$($wakeGeo.ctlOpacity) pointer-events=$($wakeGeo.ctlPointerEvents) classes=$($wakeGeo.playerClass)"
+          if ($wakeGeo.ctlDisplay -ne "none" -and [double]$wakeGeo.ctlOpacity -ge 0.99 -and $wakeGeo.ctlPointerEvents -ne "none" -and $wakeGeo.play -and $wakeGeo.play.w -gt 0 -and $wakeGeo.play.h -gt 0) {
+            $woke = $true
+          }
+        }
+        if (-not $woke) { Start-Sleep -Milliseconds 500 }
+      }
+      if (-not $woke) {
+        $failed += "click: the control row never became visible and pointer-accepting within 30 s of real cursor movement (ctl=$($wakeGeo.ctlDisplay) opacity=$($wakeGeo.ctlOpacity) pointer-events=$($wakeGeo.ctlPointerEvents) classes=$($wakeGeo.playerClass)), so no play click was sent and the control case is unproven"
+      } else {
+      # Recompute the button centre from the woken geometry, refresh
+      # the idle timer with one more real move, and click immediately -
+      # no geometry read between the wake and the click, or the row
+      # fades again under the 3 s timer.
+      $cx = $origin.Left + [int](($wakeGeo.play.x + $wakeGeo.play.w / 2) * $wakeGeo.dpr)
+      $cy = $origin.Top + [int](($wakeGeo.play.y + $wakeGeo.play.h / 2) * $wakeGeo.dpr)
       Log "click: OS click on play at screen $cx,$cy time-before=$ctlAfter"
-      [void][NativeWin]::SetForegroundWindow($mechClick.MainWindowHandle)
+      Move-RealCursor $cx $cy
       [void][NativeWin]::SetCursorPos($cx, $cy)
-      Start-Sleep -Milliseconds 300
+      Start-Sleep -Milliseconds 150
       [NativeWin]::mouse_event(0x0002, 0, 0, 0, [IntPtr]::Zero)
       Start-Sleep -Milliseconds 80
       [NativeWin]::mouse_event(0x0004, 0, 0, 0, [IntPtr]::Zero)
@@ -544,7 +590,7 @@ if (-not $clickPic.found) {
       $after2 = (Get-Content (Join-Path $outFull "geometry.json") -Raw | ConvertFrom-Json).timeText
       Log "click: time after click=$after1 two-seconds-later=$after2"
       if (-not $after1 -or $after1 -ne $after2) {
-        $failed += "click: the clock kept moving after an OS click on play ($after1 -> $after2), so the button is covered or dead"
+        $failed += "click: the clock kept moving after an OS click on play ($after1 -> $after2), so the button is covered or dead and the control case is unproven"
       }
       $pauseLines = @()
       if (Test-Path $crashLog) {
@@ -552,7 +598,8 @@ if (-not $clickPic.found) {
       }
       Log "click: native-pause paused lines=$($pauseLines.Count)"
       if (-not $pauseLines.Count) {
-        $failed += "click: no 'native-pause state=paused' line in crash.log, so paused cannot be told from dead"
+        $failed += "click: no 'native-pause state=paused' line in crash.log, so paused cannot be told from dead and the control case is unproven"
+      }
       }
     }
   } catch { $failed += "click: assertion threw: $($_.Exception.Message)" }

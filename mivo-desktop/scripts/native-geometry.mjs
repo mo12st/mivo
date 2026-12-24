@@ -76,6 +76,16 @@ const snapshot = `(() => {
     timeText: document.querySelector('#p-time')?.textContent || null,
     ctlDisplay: (() => { const c = document.querySelector('#player .ctl');
       return c ? getComputedStyle(c).display : null; })(),
+    // Whether the row can actually be clicked right now (seq222): the
+    // click pass clicked a faded row - display:block but opacity 0 and
+    // pointer-events:none under .pl.idle.on / .pl.warming - and the OS
+    // click landed on a row that was not accepting pointers. The gate
+    // wakes the row and waits on these two fields before clicking.
+    ctlOpacity: (() => { const c = document.querySelector('#player .ctl');
+      return c ? Number(getComputedStyle(c).opacity) : null; })(),
+    ctlPointerEvents: (() => { const c = document.querySelector('#player .ctl');
+      return c ? getComputedStyle(c).pointerEvents : null; })(),
+    playerClass: el ? String(el.className || '') : null,
     // The failure card as the gate must assert it (seq214): a node with
     // id pl-fail, a non-zero rect, and non-empty text. A box that says
     // nothing is barely better than the black window it replaces.
@@ -152,7 +162,7 @@ async function main() {
   log(`hash=${snap.hash || "(none)"} title=${JSON.stringify(snap.title)}`);
   log(`player=${JSON.stringify(snap.player)} dpr=${snap.dpr} inner=${snap.inner.w}x${snap.inner.h}`);
   log(`video=${JSON.stringify(snap.video)}`);
-  log(`play=${JSON.stringify(snap.play)} time=${JSON.stringify(snap.timeText)} ctl=${snap.ctlDisplay}`);
+  log(`play=${JSON.stringify(snap.play)} time=${JSON.stringify(snap.timeText)} ctl=${snap.ctlDisplay} ctlOpacity=${snap.ctlOpacity} ctlPointerEvents=${snap.ctlPointerEvents} classes=${JSON.stringify(snap.playerClass)}`);
   log(`fail=${JSON.stringify(snap.fail)}`);
   for (const l of snap.ring.slice(-8)) log(`ring ${l.replace(/^\S+\s+/, "")}`);
   ws.close();

@@ -268,7 +268,11 @@ v1.8.109; 1251 tests green at v1.8.128) + Rust `cargo test`, both gated by `preb
   click assertion lives in the mechanism pass - local fixture playing and
   moving, control click first, then play click pauses - not after the
   provider half where the failure screen leaves nothing to click,
-  seq213); CI job
+  seq213; seq222 run 51671643697 clicked a faded row, so the gate now
+  moves the real cursor and waits for ctl opacity/pointer-events
+  accepting before the OS play click, control unproven until play
+  pauses, and the first native frame reveals the player so .warming
+  no longer hides the row); CI job
   `native-bar-proof` plays a local fixture and reads the bar's own pixels
   back; the `build-windows` job now also runs `native-install-proof.ps1`,
   which installs that run's NSIS setup silently, asserts both DLLs beside

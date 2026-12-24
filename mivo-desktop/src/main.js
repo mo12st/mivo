@@ -19438,6 +19438,13 @@ function renderVideoPlayer(item, url, opts = {}) {
     if (!!state?.paused !== nativePaused)
       logEvent(`native-pause state=${state.paused ? "paused" : "playing"} at=${(Number(state?.time) || 0).toFixed(1)}`);
     nativePaused = !!state?.paused;
+    // First native frame ends the wait, exactly as HTML5 canplay does.
+    // Without this the player keeps .warming forever and
+    // .pl.warming .ctl{opacity:0;pointer-events:none} leaves the app row
+    // invisible and unclickable under a moving picture (seq222: classes
+    // "pl show warming ... native-on on note-on idle", ctl opacity=0).
+    if (!revealed && !state?.error && (Number(state?.time) || 0) > 0)
+      setState("ready");
     // The app row is the controls, so mpv's clock paints it: play icon,
     // timeline fill and the time readout, same shapes HTML5 paints.
     playBtn.innerHTML = ic(nativePaused ? "play" : "pause");

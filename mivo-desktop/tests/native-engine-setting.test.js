@@ -332,10 +332,44 @@ test("the OS click assertion lives in the mechanism pass, before the provider", 
   assert.match(clickBlock, /mouse_event\(0x0002/);
   assert.match(clickBlock, /click: the clock kept moving after an OS click on play/);
   assert.match(clickBlock, /native-pause state=paused/);
+  // Seq222: the row had faded out (ctl=block, opacity=0,
+  // .pl.idle.on .ctl{opacity:0;pointer-events:none}) and the OS click
+  // landed on a row not accepting pointers. The gate must move the
+  // real cursor, wait for opacity/pointer-events accepting, and only
+  // then click; the control case is unproven until play pauses.
+  assert.match(clickBlock, /function Move-RealCursor/);
+  assert.match(clickBlock, /mouse_event\(0x0001/);
+  assert.match(clickBlock, /click-wake: ctl=/);
+  assert.match(clickBlock, /\[double\]\$wakeGeo\.ctlOpacity -ge 0\.99/);
+  assert.match(clickBlock, /\$wakeGeo\.ctlPointerEvents -ne "none"/);
+  assert.ok(clickBlock.indexOf("click-wake: ctl=") <
+    clickBlock.indexOf("click: OS click on play"),
+    "the row is woken and proven accepting before the play click");
+  assert.match(clickBlock, /unproven until the play click pauses/);
+  assert.match(clickBlock, /the control row never became visible and pointer-accepting/);
+  const geoScript = read("scripts/native-geometry.mjs");
+  assert.match(geoScript, /ctlOpacity:/);
+  assert.match(geoScript, /ctlPointerEvents:/);
+  assert.match(geoScript, /playerClass:/);
   // A failure screen here is named as one, not as a hidden control row.
   assert.match(clickBlock, /mechanism-click: the fixture landed on the failure screen/);
   // The geometry pass keeps measuring; it no longer asserts clicks.
   const geometryBlock = proof.slice(geometry, mechHtml);
   assert.doesNotMatch(geometryBlock, /click-control: OS click/);
   assert.doesNotMatch(geometryBlock, /click: OS click on play/);
+});
+
+test("first native frame reveals the player, so the row is not warming-hidden", () => {
+  // Seq222 classes: "pl show warming ... native-on on note-on idle".
+  // reveal() only ran on HTML5 canplay/playing, so a native film kept
+  // .warming and .pl.warming .ctl{opacity:0;pointer-events:none} hid
+  // the app row under a moving picture - waking idle alone could
+  // never make it accept a click.
+  const sink = main.slice(main.indexOf("nativeSink = (state) => {"),
+    main.indexOf("let lastPlayPos"));
+  assert.match(sink, /if \(!revealed && !state\?\.error && \(Number\(state\?\.time\) \|\| 0\) > 0\)\s*setState\("ready"\);/);
+  const reveal = main.slice(main.indexOf("const reveal = () => {"),
+    main.indexOf("let noteTimer"));
+  assert.match(reveal, /el\.classList\.remove\("warming"\)/);
+  assert.match(reveal, /el\.classList\.remove\("note-on"\)/);
 });
