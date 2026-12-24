@@ -189,7 +189,8 @@ fn play_to_wav(
     set_opt(mpv, "ao", "pcm")?;
     set_opt(mpv, "ao-pcm-file", &wav.to_string_lossy())?;
     set_opt(mpv, "ao-pcm-waveheader", "yes")?;
-    set_opt(mpv, "audio", "yes")?;
+    // No `audio=yes`: libmpv rejects that option name (rc=-7) and audio is
+    // on by default. Track selection is `aid`, which is what matters here.
     set_opt(mpv, "aid", aid)?;
     for (k, v) in extra {
         set_opt(mpv, k, v)?;
@@ -651,9 +652,6 @@ fn absent(file: &str, dll: &str) -> i32 {
     }
     if setup.is_ok() {
         setup = set_opt(&mpv, "pause", "yes");
-    }
-    if setup.is_ok() {
-        setup = set_opt(&mpv, "audio", "yes");
     }
     if setup.is_ok() {
         setup = set_opt(&mpv, "ao", "pcm");
