@@ -181,8 +181,17 @@ public class NativeWin {
   [DllImport("user32.dll")] public static extern bool ClientToScreen(IntPtr h, ref NativeRect p);
   [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
   [DllImport("user32.dll")] public static extern void mouse_event(uint flags, uint dx, uint dy, uint data, IntPtr extra);
+  [DllImport("user32.dll")] public static extern int GetSystemMetrics(int index);
 }
 "@
+
+function Move-Cursor([int]$x, [int]$y) {
+  $sw = [NativeWin]::GetSystemMetrics(0); $sh = [NativeWin]::GetSystemMetrics(1)
+  if ($sw -le 1) { $sw = 1920 }; if ($sh -le 1) { $sh = 1080 }
+  $nx = [uint32]([math]::Max(0, [math]::Min(65535, [math]::Round($x * 65535 / ($sw - 1)))))
+  $ny = [uint32]([math]::Max(0, [math]::Min(65535, [math]::Round($y * 65535 / ($sh - 1)))))
+  [NativeWin]::mouse_event(0x8001, $nx, $ny, 0, [IntPtr]::Zero)
+}
 
 Add-Type @"
 using System;
@@ -625,7 +634,7 @@ try {
       [void][NativeWin]::SetForegroundWindow($geo.MainWindowHandle)
       foreach ($dx in @(140, 70, 0, 70, 0)) {
         [void][NativeWin]::SetCursorPos(($cx + $dx), $cy)
-        [NativeWin]::mouse_event(0x0001, 0, 0, 0, [IntPtr]::Zero)
+        Move-Cursor ($cx + $dx) $cy
         Start-Sleep -Milliseconds 80
       }
       & node mivo-desktop/scripts/native-geometry.mjs 9222 $outFull 2>&1 | ForEach-Object { Log "click-wake harness: $_" }
@@ -646,7 +655,7 @@ try {
     Write-Host "::warning title=click-diag::$($diag -replace '%', '%25')"
     [void][NativeWin]::SetForegroundWindow($geo.MainWindowHandle)
     [void][NativeWin]::SetCursorPos($cx, $cy)
-    [NativeWin]::mouse_event(0x0001, 0, 0, 0, [IntPtr]::Zero)
+    Move-Cursor $cx $cy
     Start-Sleep -Milliseconds 300
     [NativeWin]::mouse_event(0x0002, 0, 0, 0, [IntPtr]::Zero)
     Start-Sleep -Milliseconds 80
@@ -676,7 +685,7 @@ try {
       # not reliably delivered as mousemove on the runner.
       foreach ($dx in @(90, 45, 0)) {
         [void][NativeWin]::SetCursorPos(($x + $dx), $y)
-        [NativeWin]::mouse_event(0x0001, 0, 0, 0, [IntPtr]::Zero)
+        Move-Cursor ($x + $dx) $y
         Start-Sleep -Milliseconds 80
       }
       Start-Sleep -Milliseconds 300
@@ -741,7 +750,7 @@ try {
       [void][NativeWin]::SetForegroundWindow($geo.MainWindowHandle)
       foreach ($dx in @(-160, -80, 0, 80, 0)) {
         [void][NativeWin]::SetCursorPos(($px + $dx), $py)
-        [NativeWin]::mouse_event(0x0001, 0, 0, 0, [IntPtr]::Zero)
+        Move-Cursor ($px + $dx) $py
         Start-Sleep -Milliseconds 120
       }
       Start-Sleep -Milliseconds 600
@@ -754,7 +763,7 @@ try {
         [void][NativeWin]::SetForegroundWindow($geo.MainWindowHandle)
         foreach ($dx in @(80, 40, 0)) {
           [void][NativeWin]::SetCursorPos(($x + $dx), $y)
-          [NativeWin]::mouse_event(0x0001, 0, 0, 0, [IntPtr]::Zero)
+          Move-Cursor ($x + $dx) $y
           Start-Sleep -Milliseconds 80
         }
         Start-Sleep -Milliseconds 200
@@ -767,11 +776,15 @@ try {
         return (Get-Content (Join-Path $outFull "geometry.json") -Raw | ConvertFrom-Json)
       }
       $fsJson = DblClick-At $px $py
-      Log "dblclick: fullscreen=$($fsJson.fullscreen)"
-      if (-not $fsJson.fullscreen) { $failed += "dblclick: centre double-click did not enter fullscreen" }
-      $fsJson2 = DblClick-At $px $py
-      Log "dblclick-exit: fullscreen=$($fsJson2.fullscreen)"
-      if ($fsJson2.fullscreen) { $failed += "dblclick: second centre double-click did not exit fullscreen" }
+      $fsOn = $fsJson.fullscreen -or $fsJson.windowFullscreen
+      Log "dblclick: fullscreen=$($fsJson.fullscreen) windowFullscreen=$($fsJson.windowFullscreen)"
+      if (-not $fsOn) { $failed += "dblclick: centre double-click did not enter fullscreen" }
+      $fsCx = [int](($fsJson.inner.w * $fsJson.dpr) / 2)
+      $fsCy = [int](($fsJson.inner.h * $fsJson.dpr) / 2)
+      $fsJson2 = DblClick-At $fsCx $fsCy
+      $fsOff = -not ($fsJson2.fullscreen -or $fsJson2.windowFullscreen)
+      Log "dblclick-exit: fullscreen=$($fsJson2.fullscreen) windowFullscreen=$($fsJson2.windowFullscreen)"
+      if (-not $fsOff) { $failed += "dblclick: second centre double-click did not exit fullscreen" }
       # Audio/subs panel opens above the picture (picture hidden), closes back.
       $panelJson = Get-Content (Join-Path $outFull "geometry.json") -Raw | ConvertFrom-Json
       if ($panelJson.audiosubs) {

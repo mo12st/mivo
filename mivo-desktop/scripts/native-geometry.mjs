@@ -10,11 +10,13 @@
 // child window's real rect and visibility from Windows beside this.
 //
 // Usage: node scripts/native-geometry.mjs <port> <outDir>
-import { writeFileSync, mkdirSync } from "node:fs";
+import { writeFileSync, mkdirSync, rmSync } from "node:fs";
 
 const port = Number(process.argv[2] || 9222);
 const outDir = process.argv[3] || "proof-out";
 mkdirSync(outDir, { recursive: true });
+// Never let a failed read be judged from the previous snapshot.
+rmSync(`${outDir}/geometry.json`, { force: true });
 
 const log = (m) => console.log(`[geometry] ${m}`);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -91,6 +93,7 @@ const snapshot = `(() => {
         ctlOpacity: cs?.opacity, ctlPointer: cs?.pointerEvents }; })(),
     idle: !!el?.classList.contains('idle'),
     fullscreen: !!document.fullscreenElement,
+    windowFullscreen: window.innerWidth >= screen.width - 2 && window.innerHeight >= screen.height - 2,
     panels: Object.fromEntries(['#p-aspanel','#p-qmenu','#p-moremenu','#p-smenu']
       .map((sel) => [sel, !!document.querySelector(sel)?.hidden])),
     audiosubs: (() => { const b=document.querySelector('#p-audiosubs');
@@ -133,11 +136,12 @@ async function main() {
     const expectFail = process.env.MIVO_GEOMETRY_EXPECT === "fail";
     const clock = Number(String(snap?.timeText || "").split("/")[0].split(":").reduce((a, n) => a * 60 + (Number(n) || 0), 0));
     if (snap?.player && snap.player.w > 1 && snap.player.h > 1
-        && (expectFail ? (snap.fail && snap.fail.w > 1 && snap.fail.h > 1 && snap.fail.text)
-                       : (snap.play && clock > 0))) break;
+        && (process.env.MIVO_GEOMETRY_FAST === "1"
+          || (expectFail ? (snap.fail && snap.fail.w > 1 && snap.fail.h > 1 && snap.fail.text)
+                       : (snap.play && clock > 0)))) break;
     await sleep(1000);
   }
-  if (!snap) { log("no snapshot: the page never answered"); process.exit(0); }
+  if (!snap) { log("no snapshot: the page never answered"); process.exit(1); }
 
   // What is inside #player, element by element, with the rect it occupies.
   // The picture is its own window now, so this dump beside the screen grab

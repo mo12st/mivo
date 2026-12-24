@@ -57,6 +57,7 @@ mod win {
         pub fn GetClientRect(h: Hwnd, rect: *mut Rect) -> c_int;
         pub fn EnumChildWindows(h: Hwnd, cb: Option<unsafe extern "system" fn(Hwnd, isize) -> c_int>, lp: isize) -> c_int;
         pub fn SetCursor(cursor: isize) -> isize;
+        pub fn GetClassNameW(h: Hwnd, name: *mut u16, max: c_int) -> c_int;
         pub fn LoadCursorW(instance: isize, name: *const u16) -> isize;
     }
     #[link(name = "comctl32")]
@@ -87,7 +88,7 @@ mod win {
         if m == 0x0210 { // WM_PARENTNOTIFY
             EnumChildWindows(h, Some(super::subclass_child), 0);
         }
-        if super::forward_pointer(h, m, w, l) { return 0; }
+        if super::forward_pointer(h, m, w, l) { return if m == 0x0020 { 1 } else { 0 }; }
         DefWindowProcW(h, m, w, l)
     }
 }
@@ -535,22 +536,31 @@ unsafe fn forward_pointer(h: Hwnd, m: u32, w: usize, l: isize) -> bool {
         x_frac: (x / (rect.right-rect.left).max(1) as f64).clamp(0.0,1.0),
         y_frac: (y / (rect.bottom-rect.top).max(1) as f64).clamp(0.0,1.0),
         delta: if kind=="wheel" { ((w>>16)&0xffff) as i16 as i32 } else { 0 } };
-    if let Ok(guard) = pointer_sink().lock() {
-        if let Some(window) = guard.as_ref() {
-            use tauri::Emitter;
-            let _ = window.emit("mivo://mpv-pointer", payload);
-        }
+    let window = pointer_sink().lock().ok().and_then(|g| g.clone());
+    if let Some(window) = window {
+        use tauri::Emitter;
+        let _ = window.emit("mivo://mpv-pointer", payload);
     }
     true
 }
 #[cfg(target_os="windows")]
 unsafe extern "system" fn child_subclass(h:Hwnd,m:u32,w:usize,l:isize,_id:usize,_data:usize)->isize {
-    if forward_pointer(h,m,w,l) { return 0; }
+    if forward_pointer(h,m,w,l) { return if m == 0x0020 { 1 } else { 0 }; }
     win::DefSubclassProc(h,m,w,l)
 }
 #[cfg(target_os="windows")]
+static SUBCLASSED_CHILD: std::sync::atomic::AtomicIsize =
+    std::sync::atomic::AtomicIsize::new(0);
 unsafe extern "system" fn subclass_child(h:Hwnd,_lp:isize)->c_int {
-    win::SetWindowSubclass(h, Some(child_subclass), 0x4d49564f, 0);
+    if SUBCLASSED_CHILD.load(Ordering::SeqCst) == h { return 1; }
+    let rc = win::SetWindowSubclass(h, Some(child_subclass), 0x4d49564f, 0);
+    let mut name = [0u16; 128];
+    let n = win::GetClassNameW(h, name.as_mut_ptr(), name.len() as c_int);
+    let class = if n > 0 { String::from_utf16_lossy(&name[..n as usize]) }
+        else { "?".to_string() };
+    crate::log_line("mpv-pointer",
+        &format!("subclass child hwnd={h} class={class} rc={rc}"));
+    if rc != 0 { SUBCLASSED_CHILD.store(h, Ordering::SeqCst); }
     1
 }
 #[cfg(target_os="windows")]
@@ -866,6 +876,8 @@ pub fn mpv_play(
         let stop_thread = stop.clone();
         let thread_handle = SendMpvHandle(handle);
         let events_to = window.clone();
+        let subclass_container = container;
+        let forward_pointer_enabled = !native_controls;
         let thread = std::thread::spawn(move || {
             let handle = thread_handle.into_raw();
             // The thread that owns the handle also destroys it: mpv is
@@ -886,7 +898,18 @@ pub fn mpv_play(
             // One play's budget for mpv's own lines, see
             // MPV_LOG_LINES_PER_PLAY.
             let mut mpv_log_lines = 0usize;
+            let subclass_started = std::time::Instant::now();
+            let mut last_subclass_try = subclass_started
+                - std::time::Duration::from_secs(5);
             loop {
+                // mpv may create its VO child after loadfile and without
+                // WM_PARENTNOTIFY; keep looking briefly instead of once.
+                if forward_pointer_enabled
+                    && subclass_started.elapsed() < std::time::Duration::from_secs(15)
+                    && last_subclass_try.elapsed() >= std::time::Duration::from_millis(500) {
+                    last_subclass_try = std::time::Instant::now();
+                    subclass_children(subclass_container);
+                }
                 if stop_thread.load(Ordering::SeqCst) {
                     break;
                 }
@@ -1055,10 +1078,17 @@ pub fn mpv_play(
 #[cfg(target_os = "windows")]
 #[tauri::command]
 pub fn mpv_stop() -> Result<String, String> {
-    if let Ok(mut sink) = pointer_sink().lock() { *sink = None; }
     POINTER_IDLE.store(false, Ordering::SeqCst);
-    let mut guard = slot().lock().map_err(|_| "native player lock poisoned".to_string())?;
-    let Some(mut session) = guard.take() else { return Ok("idle".to_string()) };
+    SUBCLASSED_CHILD.store(0, Ordering::SeqCst);
+    let mut session = {
+        let mut guard = slot().lock().map_err(|_| "native player lock poisoned".to_string())?;
+        let Some(session) = guard.take() else {
+            if let Ok(mut sink) = pointer_sink().lock() { *sink = None; }
+            return Ok("idle".to_string());
+        };
+        session
+    };
+    if let Ok(mut sink) = pointer_sink().lock() { *sink = None; }
     session.stop.store(true, Ordering::SeqCst);
     if let Some(t) = session.thread.take() {
         let _ = t.join();

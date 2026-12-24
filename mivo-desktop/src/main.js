@@ -17200,6 +17200,31 @@ const tauriWin = () => window.__TAURI__?.window?.getCurrentWindow?.();
 // serialized through the orchestrator sequencer so a slow enter
 // can never land after a close's exit.
 let fsByPlayer = false;
+let nativeWindowFs = false;
+// A forwarded native double-click is not a user gesture inside the
+// WebView document, so requestFullscreen() rejects it. The native
+// picture path therefore toggles the Tauri window itself; the HTML
+// button keeps element fullscreen on a real in-document click.
+async function toggleNativeWindowFullscreen() {
+  try {
+    if (document.fullscreenElement) {
+      await document.exitFullscreen();
+      nativeWindowFs = false; fsByPlayer = false;
+    } else {
+      const win = tauriWin();
+      if (!win?.setFullscreen) throw new Error("no window fullscreen bridge");
+      const on = !nativeWindowFs;
+      await win.setFullscreen(on);
+      nativeWindowFs = on; fsByPlayer = on;
+    }
+    phaseLog(`diag-native-fullscreen on=${nativeWindowFs || !!document.fullscreenElement}`);
+    nativeSyncRect(true);
+    requestAnimationFrame(() => nativeSyncRect(true));
+    setTimeout(() => nativeSyncRect(true), 300);
+  } catch (e) {
+    phaseLog(`diag-native-fullscreen failed ${String(e?.message || e).slice(0, 120)}`);
+  }
+}
 const fsSequencer = ORCH?.createFullscreenSequencer
   ? ORCH.createFullscreenSequencer(async (on) => {
       const el = $("#player");
@@ -17433,7 +17458,8 @@ function closePlayer(keepFs = false, opts = {}) {
   // back to the document body so navigating away cannot destroy it.
   if (el.parentElement !== document.body) document.body.appendChild(el);
   clearWatchRect();
-  if (!keepFs && (fsByPlayer || document.fullscreenElement))
+  if (!keepFs && nativeWindowFs) toggleNativeWindowFullscreen();
+  else if (!keepFs && (fsByPlayer || document.fullscreenElement))
     setPlayerFullscreen(false);
   if (!keepFs) {
     autoPlayGen++;
@@ -18225,7 +18251,7 @@ function renderVideoPlayer(item, url, opts = {}) {
   };
   video.onclick = () => {
     clearTimeout(clickTimer);
-    clickTimer = setTimeout(togglePlay, 220);
+    clickTimer = setTimeout(togglePlay, 360);
   };
   video.ondblclick = (e) => {
     clearTimeout(clickTimer);
@@ -18866,8 +18892,9 @@ function renderVideoPlayer(item, url, opts = {}) {
     setPlayerFullscreen(!document.fullscreenElement);
   };
   const wake = () => {
+    if (el.classList.contains("idle"))
+      invoke("mpv_cursor", { idle: false }).catch(() => {});
     el.classList.remove("idle");
-    invoke("mpv_cursor", { idle: false }).catch(() => {});
     clearTimeout(idleTimer);
     idleTimer = setTimeout(() => {
       const panelOpen = ["#p-aspanel", "#p-qmenu", "#p-smenu", "#p-moremenu", "#p-nextup"]
@@ -18890,6 +18917,7 @@ function renderVideoPlayer(item, url, opts = {}) {
     if (!currentPlayback?.native || !document.body.contains(el)) return;
     wake();
     if (!p) return;
+    if (p.kind === "up" && Date.now() < (nativePointerHandler.suppressUpUntil || 0)) return;
     if (p.kind === "up") {
       // mpv's child window class may not carry CS_DBLCLKS, so a double
       // click can arrive as two ups and never as dblclick: detect it here.
@@ -18901,17 +18929,19 @@ function renderVideoPlayer(item, url, opts = {}) {
       } else {
         nativePointerHandler.lastUp = now;
         clearTimeout(clickTimer);
-        clickTimer = setTimeout(togglePlay, 220);
+        clickTimer = setTimeout(togglePlay, 360);
         return;
       }
     }
     if (p.kind === "dblclick") {
       clearTimeout(clickTimer);
+      nativePointerHandler.lastUp = 0;
+      nativePointerHandler.suppressUpUntil = Date.now() + 450;
       const x = Number(p.xFrac) || 0.5;
-      if (!settings.doubleClickSeek) $("#p-fs")?.click();
+      if (!settings.doubleClickSeek) toggleNativeWindowFullscreen();
       else if (x < 0.4) { jump(-settings.seekStep); flashSeek(`-${settings.seekStep}s`, "left"); }
       else if (x > 0.6) { jump(settings.seekStep); flashSeek(`+${settings.seekStep}s`, "right"); }
-      else $("#p-fs")?.click();
+      else toggleNativeWindowFullscreen();
     } else if (p.kind === "wheel") {
       const vol = $("#p-vol");
       if (vol) {
@@ -22692,6 +22722,7 @@ document.addEventListener("keydown", (e) => {
       .some((sel) => { const n = document.querySelector(sel);
         if (n && !n.hidden) { n.hidden = true; return true; } return false; })) {}
     else if (document.fullscreenElement) setPlayerFullscreen(false);
+    else if (nativeWindowFs) toggleNativeWindowFullscreen();
     else backFromPlayer();
     return;
   }

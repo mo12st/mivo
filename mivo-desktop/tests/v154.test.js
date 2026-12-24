@@ -38,8 +38,11 @@ test("fullscreen belongs to the episode element, not the app window", () => {
   assert.equal(orch.playerFullscreenPlan("cinematic", true), "element");
   assert.equal(orch.playerFullscreenPlan("cinematic", false), "none");
   assert.equal(orch.playerFullscreenPlan("watch", true), "none");
-  // No native-window fullscreen anywhere in the player paths.
-  assert.doesNotMatch(main, /setWindowFullscreen|win\.setFullscreen/);
+  // Element fullscreen is the normal path. Window fullscreen exists
+  // only for a forwarded native-picture double-click, which is not a
+  // WebView user gesture and cannot call requestFullscreen.
+  assert.match(main, /async function toggleNativeWindowFullscreen/);
+  assert.equal((main.match(/win\.setFullscreen/g) || []).length, 1);
   assert.match(main, /el\.requestFullscreen\(\)/);
   assert.match(main, /setPlayerFullscreen\(!document\.fullscreenElement\)/);
   assert.match(css, /\.pl:fullscreen\{[^}]*width:100%!important/);
