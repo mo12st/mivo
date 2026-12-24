@@ -888,6 +888,22 @@ fn absent(file: &str, dll: &str) -> i32 {
     code
 }
 
+/// The audio tracks in the file, read from a load that plays nothing. The
+/// track list is gone once playback ends, and the attempt whose audio output
+/// cannot open has no list of its own, so the name is fetched on its own.
+fn fixture_tracks(file: &str, dll: &str) -> Vec<Track> {
+    let mpv = open(dll);
+    let _ = set_opt(&mpv, "vo", "null");
+    let _ = set_opt(&mpv, "aid", "no");
+    let _ = set_prop_string(&mpv, "pause", "yes");
+    let tracks = match load_and_wait(&mpv, file, 30) {
+        Ok(()) => track_list(&mpv),
+        Err(_) => Vec::new(),
+    };
+    unsafe { (mpv.terminate_destroy)(mpv.handle) };
+    tracks
+}
+
 /// A track that cannot be made to produce sound. Two attempts, because
 /// libmpv accepted `ad=no` and then ignored it: the first asks for no audio
 /// decoder at all, the second points the audio output at a path that cannot
@@ -904,9 +920,7 @@ fn nodecoder(file: &str, dll: &str) -> i32 {
         ),
     ];
     let mut produced: Vec<String> = Vec::new();
-    // The attempt whose output cannot open has no track list of its own, so
-    // the name comes from whichever attempt did load the file.
-    let mut known: Vec<Track> = Vec::new();
+    let mut known: Vec<Track> = fixture_tracks(file, dll);
     for (label, extra, wav) in attempts.iter() {
         let mpv = open(dll);
         let played = play_to_wav(&mpv, file, "1", wav, None, extra, 30);
