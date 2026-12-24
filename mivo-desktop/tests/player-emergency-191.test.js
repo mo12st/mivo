@@ -77,6 +77,7 @@ test("native progress confirms playback and native error fails over", () => {
     "audioKind", "recordServer", "playT0", "wrongWorkCheck",
     "stopNativePlayback", "failOnce", "onPlaybackEnded", "nativeSink",
     "nativePos", "nativeDur", "nativeSavedAt", "nativePaused",
+    "premiumTick", "premiumEnded", "syncVol", "vol", "document", "window",
     `let _hasPlayed = hasPlayed, _stallTimer = stallTimer,
        _stallDeadline = stallDeadline, _gate = firstFrameGateUntil,
        _recorded = playRecorded, _sink = nativeSink,
@@ -112,7 +113,9 @@ test("native progress confirms playback and native error fails over", () => {
     () => "clean", () => "original", () => calls.push(["record"]),
     Date.now(), () => {}, () => calls.push(["stop"]),
     (r) => { calls.push(["failOnce", r]); return false; },
-    () => {}, null, 0, 0, -1, false);
+    () => {}, null, 0, 0, -1, false,
+    () => {}, () => false, () => {}, { value: 100 },
+    { activeElement: null }, {});
   made.sink({ time: 2, dur: 3600, paused: false });
   assert.equal(made.state().hasPlayed, true);
   assert.equal(made.state().stallDeadline, 0,

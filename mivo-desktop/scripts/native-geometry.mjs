@@ -89,6 +89,16 @@ const snapshot = `(() => {
       const cs = ctl ? getComputedStyle(ctl) : null;
       return { hit: hit ? (hit.id || hit.className || hit.tagName) : null,
         ctlOpacity: cs?.opacity, ctlPointer: cs?.pointerEvents }; })(),
+    idle: !!el?.classList.contains('idle'),
+    fullscreen: !!document.fullscreenElement,
+    panels: Object.fromEntries(['#p-aspanel','#p-qmenu','#p-moremenu','#p-smenu']
+      .map((sel) => [sel, !!document.querySelector(sel)?.hidden])),
+    audiosubs: (() => { const b=document.querySelector('#p-audiosubs');
+      if(!b) return null; const r=b.getBoundingClientRect();
+      return {x:Math.round(r.x),y:Math.round(r.y),w:Math.round(r.width),h:Math.round(r.height)}; })(),
+    vol: document.querySelector('#p-vol')?.value || null,
+    speed: document.querySelector('#p-speedlabel')?.textContent || null,
+    nativeRows: document.querySelectorAll('[data-naudio],[data-nsub]').length,
     dpr: window.devicePixelRatio || 1,
     inner: { w: window.innerWidth, h: window.innerHeight },
     ring: (window.__mivoPhaseRing || []).slice(-14).map(String),

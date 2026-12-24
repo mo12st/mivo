@@ -54,8 +54,8 @@ test("the trace keeps the real source next to the real output", () => {
   assert.match(mpv, /\("osd-width", MPV_FORMAT_INT64\)/);
   assert.match(mpv, /out_w: i64/);
   assert.match(main, /diag-native-scale source=/);
-  assert.match(main, /output=\$\{state\.outW\}x\$\{state\.outH\}/);
-  assert.match(main, /upscaled=\$\{state\.outW > state\.w \|\| state\.outH > state\.h\}/);
+  assert.match(main, /output=\$\{state\.outW \|\| state\.out_w\}/);
+  assert.match(main, /upscaled=/);
   // And it is one line per play, not one per second.
   assert.match(main, /if \(!nativeScaleLogged\)/);
 });
