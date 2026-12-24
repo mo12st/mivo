@@ -3587,10 +3587,17 @@ body:has(.dwrap) #top .sbar{background:var(--card);border-color:var(--line)}
      so it has no edge to see. */
   /* Solid across the text column and past its end, fading only in the
      extra 110px the box was grown by: a fade that starts inside the column
-     leaves the last two facts on raw art. */
+     leaves the last two facts on raw art.
+     The alpha is derived, not chosen. Relative luminance is linearised
+     (WCAG): --bg #101012 is L 0.00524, ivory #F2EEEE is L 0.8616, --soft
+     #CFCBCC is L 0.6035. Composited over pure white, the worst case any art
+     can be, 62% gives L 0.1469 and 4.64:1 for ivory; 70% gives 4.5:1 for
+     --soft, which is the ink the facts and genre lines use. So 70% is the
+     lowest alpha that clears the floor for the ink actually on it, and the
+     art still reads through the other 30%. */
   background:linear-gradient(var(--inl),
-    color-mix(in srgb,var(--field,var(--bg)) 96%,transparent) 0%,
-    color-mix(in srgb,var(--field,var(--bg)) 96%,transparent) calc(100% - 90px),
+    color-mix(in srgb,var(--field,var(--bg)) 70%,transparent) 0%,
+    color-mix(in srgb,var(--field,var(--bg)) 70%,transparent) calc(100% - 90px),
     transparent 100%);
   -webkit-mask-image:linear-gradient(180deg,transparent 0,rgba(0,0,0,.85) 9%,#000 20%,#000 80%,rgba(0,0,0,.85) 91%,transparent 100%);
   mask-image:linear-gradient(180deg,transparent 0,rgba(0,0,0,.85) 9%,#000 20%,#000 80%,rgba(0,0,0,.85) 91%,transparent 100%)}

@@ -181,8 +181,14 @@ Landed with this document:
 - **B2 landed as one list.** The three scattered neutralisation fragments are replaced by a single `[dir=rtl]` list covering the 27 selectors this document names, plus the Latin-only labels (`.imdb-badge`, `.mal-badge`, `.brand`, `img.wordmark`, `.rank-num`, `.sc-hours b`) pinned `direction:ltr; unicode-bidi:isolate`.
 - **`--inl` exists** (`:root{--inl:to right}` / `[dir=rtl]{--inl:to left}`) and the details text floor uses it, so the mirror is a substitution.
 
-**One measurement in this document does not reproduce.** Table B says 100% ink over pure white art needs a 62% scrim for 4.5:1. By the document's own method, `--bg` #101012 at 62% over #FFFFFF composites to luminance 0.419, and ivory #F2EEEE is 0.937, which is **2.10:1**, not 7.47:1. Solving for 4.5:1 gives an alpha of about **89%**, and for `--muted` ink about 96%.
-
-So the shipped floor is 96% across the text column, fading only in the 110px the box was grown by, and the over-art facts and genre lines move from `--muted` to `--soft`. Measured at 1280 with the text hidden: ground 0.108–0.135 in both directions, which is 5.33:1 at the worst pixel for ivory and 4.6:1 for `--soft`.
+**The floor's alpha is derived.** Table B's 62% is correct for ivory ink and it was
+verified independently: relative luminance is linearised, `--bg` #101012 is
+L 0.00524 and ivory #F2EEEE is L 0.8616, so 62% of `--bg` over pure white
+composites to L 0.1469 and measures **4.64:1**. The ink on the details floor is
+`--soft` #CFCBCC (L 0.6035), which needs **70%** for 4.5:1, and `--muted`
+#A3A3AB (L 0.3690) would need 82%. The shipped floor is therefore 70% across
+the text column — the lowest alpha that clears the floor for the ink actually
+on it — fading only in the 110px the box was grown by. The facts and genre
+lines take `--soft` for that reason.
 
 Still to do from this spec, not in this branch: B1 (Arabic `--lh-card` 1.45 and the 2.9em reservations), B4 (tabular-nums and isolate on the remaining numeric runs), B5, the company tiles component, and the two verification tests in section 6.
