@@ -19722,7 +19722,7 @@ function renderVideoPlayer(item, url, opts = {}) {
     // hunt found. Nothing is folded away, an Arabic row says which
     // Arabic it is where the stream says so, and a dub from a site is
     // named by that site.
-    const rows = ORCH?.audioRows ? ORCH.audioRows({
+    const rows = RULES?.audioRows ? RULES.audioRows({
       hlsTracks: (typeof hls !== "undefined" && hls?.audioTracks) || [],
       audioLangs: Array.isArray(currentCandidate()?.audioLangs)
         ? currentCandidate().audioLangs : [],

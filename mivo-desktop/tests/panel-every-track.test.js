@@ -14,6 +14,7 @@ const path = require("node:path");
 
 const root = path.join(__dirname, "..");
 const RULES = require(path.join(root, "src", "playback-rules.js"));
+const ORCH = require(path.join(root, "src", "orchestrator.js"));
 const main = fs.readFileSync(path.join(root, "src", "main.js"), "utf8")
   .replace(/\r\n/g, "\n");
 const i18n = fs.readFileSync(path.join(root, "src", "i18n.js"), "utf8")
@@ -70,7 +71,23 @@ test("sixty-plus subtitle tracks all survive, Arabic first, forced marked", () =
 });
 
 test("the panel renders the rows it is given, with the form and the site", () => {
-  assert.match(main, /ORCH\.audioRows\(\{/);
+  // The old assertion here matched the string "ORCH.audioRows" in the
+  // source, which pinned the wrong object in place: audioRows lives in
+  // playback-rules and ORCH never had it, so the panel rendered nothing
+  // while the suite stayed green. Assert the binding instead: the object
+  // main.js names for the rows is the object that actually owns it, and
+  // it returns rows for a real fixture.
+  const binding = main.match(/const rows = (\w+)\?\.audioRows \? \1\.audioRows\(\{/);
+  assert.ok(binding, "the rows expression reads one named object, twice");
+  const owner = { RULES: RULES, ORCH: ORCH }[binding[1]];
+  assert.ok(owner, `main.js names ${binding[1]} for the rows`);
+  assert.equal(typeof owner.audioRows, "function",
+    `${binding[1]} is the object that owns audioRows`);
+  const two = owner.audioRows({ hlsTracks: [
+    { name: "English", lang: "en" }, { name: "Arabic", lang: "ar" }],
+    audioLangs: [], candidates: [], dubKindOf: () => "original" });
+  assert.equal(two.length, 2, "two declared tracks are two rows");
+  assert.equal(two.filter((r) => r.lang === "ar").length, 1);
   assert.match(main, /formEgyptian/);
   assert.match(main, /formFusha/);
   assert.match(main, /r\.origin === "server" && r\.site/);
@@ -81,7 +98,7 @@ test("the panel renders the rows it is given, with the form and the site", () =>
 });
 
 test("no audio row is capped: the panel maps every row", () => {
-  const at = main.indexOf("const rows = ORCH?.audioRows");
+  const at = main.indexOf("const rows = RULES?.audioRows");
   assert.ok(at > 0, "the panel lost the audio rows");
   const body = main.slice(at, at + 1600);
   assert.equal(/rows\.slice\(/.test(body), false, "the audio list must not be sliced");
