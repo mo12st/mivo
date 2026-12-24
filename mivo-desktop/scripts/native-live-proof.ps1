@@ -338,11 +338,12 @@ try {
 } catch {
   Log "mechanism: direct fetch without referer refused as designed ($($_.Exception.Message))"
 }
-# mpv's own screenshot, written by the bar script from inside mpv, is the
-# only picture that proves what mpv drew. Artifact only; it gates nothing.
-$env:MIVO_BAR_PROOF_SHOT = Join-Path $outFull "mechanism-mpv.png"
+# NOT asking for mpv's own screenshot here on purpose. The bar's proof hook
+# sets keep-open, seeks to the middle and PAUSES the file (mivo_bar.lua
+# arm_proof), so a pass that asks for a shot can never show a moving
+# picture. This pass gates on motion, so it does not ask; the geometry pass
+# does, because it only needs an artifact.
 $mech = Start-App -exe $installed.FullName -exeArgs "--proof-stream=$proofStream --proof-referer=$proofReferer" -tag "mechanism"
-Remove-Item Env:MIVO_BAR_PROOF_SHOT -ErrorAction SilentlyContinue
 [void][NativeWin]::SetForegroundWindow($mech.MainWindowHandle)
 Log "mechanism: window $($mech.MainWindowHandle), waiting for mpv to initialise video output"
 # Not a sleep: the pass depends on mpv reaching video output, so it waits for
@@ -375,7 +376,7 @@ $mechPic = Grab-NativePicture $mech.MainWindowHandle "mechanism"
 [void](Capture-Window $mech.MainWindowHandle $mb)
 $mechMpv = Join-Path $outFull "mechanism-mpv.png"
 if (Test-Path $mechMpv) { Log "mechanism: mpv's own screenshot $((Get-Item $mechMpv).Length) bytes -> mechanism-mpv.png" }
-else { Log "mechanism: mpv wrote no screenshot at $mechMpv" }
+else { Log "mechanism: no mpv screenshot, not requested: the proof hook pauses playback and this pass gates on motion" }
 Stop-App $mech "mechanism"
 # The gate: the video window's own rectangle, as the desktop shows it. A
 # correct grab has a moving 640x360 picture in it. Red here is meaningful:
@@ -439,9 +440,9 @@ if (Test-Path $crashLog) {
 Remove-Item $crashLog -ErrorAction SilentlyContinue
 
 # ---- 3. the native pass, real provider --------------------------------
-$env:MIVO_BAR_PROOF_SHOT = Join-Path $outFull "native-mpv.png"
+# Same reason as the mechanism pass: the proof hook pauses, and this pass
+# gates on motion.
 $app = Start-App -exe $installed.FullName -exeArgs "--proof=$TitleArg" -tag "native"
-Remove-Item Env:MIVO_BAR_PROOF_SHOT -ErrorAction SilentlyContinue
 [void][NativeWin]::SetForegroundWindow($app.MainWindowHandle)
 Log "native: window $($app.MainWindowHandle), playing $TitleArg, waiting for mpv to name a video track (ceiling $PlaySeconds s)"
 # Same shape as the mechanism pass: wait for the event the pass depends on,
@@ -470,7 +471,7 @@ $natPic = Grab-NativePicture $app.MainWindowHandle "native"
 [void](Capture-Window $app.MainWindowHandle $b)
 $natMpv = Join-Path $outFull "native-mpv.png"
 if (Test-Path $natMpv) { Log "native: mpv's own screenshot $((Get-Item $natMpv).Length) bytes -> native-mpv.png" }
-else { Log "native: mpv wrote no screenshot at $natMpv" }
+else { Log "native: no mpv screenshot, not requested: the proof hook pauses playback and this pass gates on motion" }
 Stop-App $app "native"
 
 if (-not $natPic.found) {
