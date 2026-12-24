@@ -6496,6 +6496,10 @@ async fn search_subtitles_free(
     // The facts the catalogue holds about the item, so the subtitle search
     // can tell the series from a season, an arc or a film of the same name.
     year: Option<i64>,
+    // The other names the app already holds for the item, romaji first. No
+    // table of names lives here: these come from the AniList identity step
+    // the watch page already runs.
+    alt_titles: Option<Vec<String>>,
 ) -> Result<Vec<SubtitleHit>, String> {
     let numeric = imdb_id.trim().trim_start_matches("tt").to_string();
     if numeric.is_empty() || !numeric.chars().all(|c| c.is_ascii_digit()) {
@@ -6595,8 +6599,10 @@ async fn search_subtitles_free(
     // happens to carry.
     if out.is_empty() {
         if let Some(name) = title.as_deref() {
-            out = subf2m_language(
+            let alts = alt_titles.unwrap_or_default();
+            out = subf2m_best(
                 name,
+                &alts,
                 &language,
                 year.map(|y| y as i32),
                 season,
@@ -6823,9 +6829,17 @@ fn subf2m_season_word(t: &str) -> Option<i64> {
 fn subf2m_slug_season(tokens: &[&str]) -> Option<i64> {
     for (i, t) in tokens.iter().enumerate() {
         if *t != "season" { continue; }
-        let Some(next) = tokens.get(i + 1) else { return None };
-        if let Some(n) = subf2m_season_word(next) { return Some(n); }
-        return next.parse::<i64>().ok();
+        // "season-3" names a season. "season-2018" names the year, and the
+        // number in it must not be read as a season: Attack on Titan's third
+        // season is filed as ...-third-season-2018, and reading that as
+        // season 2018 is what kept the 154-file page out of the walk.
+        if let Some(n) = tokens.get(i + 1).and_then(|x| subf2m_season_word(x)) {
+            return Some(n);
+        }
+        if let Some(n) = tokens.get(i + 1).and_then(|x| x.parse::<i64>().ok()) {
+            if (1..=40).contains(&n) { return Some(n); }
+        }
+        break;
     }
     tokens.iter().find_map(|t| subf2m_season_word(t))
 }
@@ -6882,8 +6896,41 @@ fn subf2m_rank(
 // answers with files, and an empty Arabic page must not end the search: the
 // page it used to stop on for Demon Slayer holds none while the series page
 // holds a hundred.
-fn subf2m_walk(ranked: &[Subf2mCandidate]) -> Vec<Subf2mCandidate> {
-    ranked.iter().filter(|c| c.count > 0).take(4).cloned().collect()
+fn subf2m_walk(ranked: &[Subf2mCandidate], limit: usize) -> Vec<Subf2mCandidate> {
+    ranked.iter().filter(|c| c.count > 0).take(limit).cloned().collect()
+}
+
+// A page that answered with six files or more is worth stopping at. Fewer
+// than that and the name is probably wrong rather than the supply missing,
+// which is the case the item's other names exist for.
+fn subf2m_should_try_alt(hits: usize) -> bool { hits < 6 }
+
+// The names the app already holds for an item, tried in order: the title it
+// shows first, then the romaji and native names it got from AniList. Arabic
+// uploaders file anime under the romaji name far more often than the English
+// one (Tensei Shitara Slime Datta Ken: 91 files, its English name: 1), so a
+// thin answer from the first name is a reason to ask again, and a fat one is
+// not (My Hero Academia: 47 under the English name, 3 under the romaji).
+async fn subf2m_best(
+    primary: &str,
+    alts: &[String],
+    language: &str,
+    year: Option<i32>,
+    season: Option<i64>,
+    episodic: bool,
+) -> Vec<SubtitleHit> {
+    let mut best = subf2m_language(primary, language, year, season, episodic, 4).await;
+    if !subf2m_should_try_alt(best.len()) { return best; }
+    let mut seen: Vec<String> = vec![primary.trim().to_lowercase()];
+    for alt in alts.iter().take(2) {
+        let name = alt.trim();
+        let key = name.to_lowercase();
+        if name.chars().count() < 2 || seen.contains(&key) { continue; }
+        seen.push(key);
+        let got = subf2m_language(name, language, year, season, episodic, 2).await;
+        if got.len() > best.len() { best = got; }
+    }
+    best
 }
 
 async fn subf2m_arabic(
@@ -6892,7 +6939,7 @@ async fn subf2m_arabic(
     season: Option<i64>,
     episodic: bool,
 ) -> Vec<SubtitleHit> {
-    subf2m_language(title, "ar", year, season, episodic).await
+    subf2m_language(title, "ar", year, season, episodic, 4).await
 }
 
 async fn subf2m_language(
@@ -6901,6 +6948,7 @@ async fn subf2m_language(
     year: Option<i32>,
     season: Option<i64>,
     episodic: bool,
+    walk_limit: usize,
 ) -> Vec<SubtitleHit> {
     let name = title.trim();
     if name.chars().count() < 2 { return Vec::new(); }
@@ -6916,7 +6964,7 @@ async fn subf2m_language(
     let ranked = subf2m_rank(&cands, name, year, season, episodic);
     let Some(slug_lang) = subf2m_lang(language) else { return Vec::new() };
     let mut out: Vec<SubtitleHit> = Vec::new();
-    for cand in subf2m_walk(&ranked) {
+    for cand in subf2m_walk(&ranked, walk_limit) {
         let slug = cand.slug.clone();
         let list_url = format!("https://subf2m.co/subtitles/{slug}/{slug_lang}");
         let list = match c.get(&list_url).header("User-Agent", SUBF2M_UA)
@@ -10817,7 +10865,7 @@ mod subf2m_match_tests {
     fn fixed_pick(f: &Fixture) -> Option<String> {
         let cands = subf2m_candidates(&html_of(f));
         let ranked = subf2m_rank(&cands, f.title, f.year, f.season, f.episodic);
-        for cand in subf2m_walk(&ranked) {
+        for cand in subf2m_walk(&ranked, walk_limit) {
             if arabic_files(f, &cand.slug) > 0 { return Some(cand.slug); }
         }
         None
@@ -10927,7 +10975,7 @@ mod subf2m_match_tests {
         ];
         let ranked = subf2m_rank(&cands, "Some Show", Some(2019), Some(1), true);
         assert_eq!(ranked[0].slug, "some-show-2019", "the series page still ranks first");
-        let walk = subf2m_walk(&ranked);
+        let walk = subf2m_walk(&ranked, 4);
         assert_eq!(walk[0].slug, "some-show-season-1",
             "the walk skips the page the site itself says holds nothing");
     }
@@ -10955,5 +11003,366 @@ mod subf2m_match_tests {
         ];
         let ranked = subf2m_rank(&cands, "Some Show", Some(2019), Some(2), true);
         assert_eq!(ranked[0].slug, "some-show-season-2-2019");
+    }
+}
+
+#[cfg(test)]
+mod subf2m_romaji_tests {
+    use super::*;
+
+    // The same night's answers, for two names of each title: the one the
+    // catalogue shows and the romaji one the AniList identity step supplies.
+    struct Query {
+        name: &'static str,
+        year: Option<i32>,
+        season: Option<i64>,
+        cands: &'static [(&'static str, &'static str, usize)],
+        arabic: &'static [(&'static str, usize)],
+    }
+
+    const QUERIES: [Query; 8] = [
+        Query {
+            name: "Attack on Titan",
+            year: Some(2013),
+            season: Some(3),
+            cands: &[
+            ("attack-on-titan-the-movie-the-last-attack-2024", "Attack on Titan the Movie: The Last Attack (2024)", 15),
+            ("attack-on-titan-2013", "Attack On Titan (2013)", 0),
+            ("attack-on-titan", "Attack on Titan (2022)", 7),
+            ("attack-on-titan-fourth-season", "Shingeki no Kyojin: The Final Season (Attack on Titan The Final Season) (2020)", 2),
+            ("attack-on-titan-completion-2013-23-english-dubbed-subtitles", "Attack On Titan Completion 2013-23 English Dubbed Subtitles (2013)", 1),
+            ("attack-on-titan-requiem-2025-1-season-0", "Attack on Titan: Requiem - Others (2025)", 1),
+            ("attack-on-titan-smoke-signal-of-fight-back", "Attack on Titan: Smoke Signal of Fight Back (2015)", 0),
+            ("attack-on-titan-crimson-bow-and-arrow", "Attack on Titan: Crimson Bow and Arrow (2014)", 3),
+            ("attack-on-titan-live-avtion-2adiboyheckin", "Attack on Titan live avtion 2(adiboy.heck.in) (2015)", 0),
+            ("attack-on-titan-part-2-end-of-the-world", "Shingeki no Kyojin Movie Part 2 (Attack on Titan II: End of the World) (2015)", 47),
+            ],
+            arabic: &[
+            ("attack-on-titan-the-movie-the-last-attack-2024", 3),
+            ("attack-on-titan-2013", 0),
+            ("attack-on-titan", 0),
+            ("attack-on-titan-fourth-season", 1),
+            ("attack-on-titan-completion-2013-23-english-dubbed-subtitles", 0),
+            ("attack-on-titan-requiem-2025-1-season-0", 1),
+            ("attack-on-titan-smoke-signal-of-fight-back", 0),
+            ("attack-on-titan-crimson-bow-and-arrow", 1),
+            ("attack-on-titan-live-avtion-2adiboyheckin", 0),
+            ("attack-on-titan-part-2-end-of-the-world", 4),
+            ],
+        },
+        Query {
+            name: "Shingeki no Kyojin",
+            year: Some(2013),
+            season: Some(3),
+            cands: &[
+            ("shingeki-no-kyojin-kuinaki-sentaku", "Shingeki no Kyojin: Kuinaki Sentaku (2014)", 28),
+            ("shingeki-no-kyojin-attack-on-titan-third-season-2018", "Shingeki no Kyojin Season 3 (Attack on Titan Season 3) (2018)", 396),
+            ("shingeki-no-kyojin-movie-3-kakusei-no-houkou", "Shingeki no Kyojin Movie 3 Kakusei no Houkou (2018)", 2),
+            ("shingeki-no-kyojin-attack-on-titan-fourth-season", "Shingeki no Kyojin: The Final Season (Attack on Titan The Final Season) (2020)", 408),
+            ("shingeki-no-kyojin-the-final-season-part-2-attack-on-titan-the-final-season-part-2", "Shingeki no Kyojin: The Final Season Part 2 (Attack on Titan The Final Season Part 2) (2022)", 362),
+            ("attack-on-titan-fourth-season", "Shingeki no Kyojin: The Final Season (Attack on Titan The Final Season) (2020)", 2),
+            ("shingeki-no-kyojin-attack-on-titan-hangeki-no-noroshi", "Shingeki no Kyojin - Hangeki no Noroshi (Attack on Titan: Counter Rockets) (2015)", 4),
+            ("shingeki-no-kyojin-movie-2-jiyuu-no-tsubasa", "Shingeki no Kyojin Movie 2: Jiyuu no Tsubasa (2015)", 0),
+            ("shingeki-no-kyojin-attack-on-titan-2015", "Shingeki no Kyojin Movie Part 1 (Attack on Titan: The Movie) (2015)", 49),
+            ("shingeki-no-kyojin-season-3-specials-attack-on-titan-season-3-specials", "Shingeki no Kyojin Season 3 Specials (Attack on Titan Season 3 Specials)", 2),
+            ],
+            arabic: &[
+            ("shingeki-no-kyojin-kuinaki-sentaku", 8),
+            ("shingeki-no-kyojin-attack-on-titan-third-season-2018", 154),
+            ("shingeki-no-kyojin-movie-3-kakusei-no-houkou", 2),
+            ("shingeki-no-kyojin-attack-on-titan-fourth-season", 75),
+            ("shingeki-no-kyojin-the-final-season-part-2-attack-on-titan-the-final-season-part-2", 62),
+            ("attack-on-titan-fourth-season", 1),
+            ("shingeki-no-kyojin-attack-on-titan-hangeki-no-noroshi", 0),
+            ("shingeki-no-kyojin-movie-2-jiyuu-no-tsubasa", 0),
+            ("shingeki-no-kyojin-attack-on-titan-2015", 4),
+            ("shingeki-no-kyojin-season-3-specials-attack-on-titan-season-3-specials", 0),
+            ],
+        },
+        Query {
+            name: "My Hero Academia",
+            year: Some(2016),
+            season: Some(1),
+            cands: &[
+            ("my-hero-academia-vigilantes-season-2", "My Hero Academia: Vigilantes - Season 2 (2025)", 17),
+            ("my-hero-academia-youre-next-2024", "My Hero Academia: You&#39;re Next (2024)", 10),
+            ("my-hero-academia-vigilantes-season-1-2025", "My Hero Academia: Vigilantes - Season 1 (2025)", 69),
+            ("my-hero-academia-heroes-rising", "Boku no Hero Academia the Movie 2: Heroes:Rising (My Hero Academia: Heroes Rising) (2019)", 34),
+            ("boku-no-hiro-akademia-season-8", "My Hero Academia - Season 8 (2016)", 61),
+            ("boku-no-hero-academia-my-hero-academia", "Boku no Hero Academia (My Hero Academia) (2016)", 0),
+            ("boku-no-hero-academia-tv-2016", "Boku no Hero Academia (My Hero Academia) - First Season (2016)", 112),
+            ("boku-no-hero-academia-yuuei-heroes-battle-my-hero-academia-ua-heroes-battle", "Boku no Hero Academia: Yuuei Heroes Battle (My Hero Academia: UA Heroes Battle) (2023)", 8),
+            ("boku-no-hero-academia-the-movie-futari-no-hero-my-hero-academia-the-movie-two-heroes", "Boku no Hero Academia The Movie: Futari no Hero (My Hero Academia The Movie: Two Heroes) (2018)", 44),
+            ("boku-no-hero-academia-all-might-rising-the-animation", "Boku no Hero Academia the Movie: Futari no Hero Specials (My Hero Academia: All Might Rising) (2019)", 13),
+            ],
+            arabic: &[
+            ("my-hero-academia-vigilantes-season-2", 1),
+            ("my-hero-academia-youre-next-2024", 1),
+            ("my-hero-academia-vigilantes-season-1-2025", 16),
+            ("my-hero-academia-heroes-rising", 4),
+            ("boku-no-hiro-akademia-season-8", 12),
+            ("boku-no-hero-academia-my-hero-academia", 0),
+            ("boku-no-hero-academia-tv-2016", 47),
+            ("boku-no-hero-academia-yuuei-heroes-battle-my-hero-academia-ua-heroes-battle", 4),
+            ("boku-no-hero-academia-the-movie-futari-no-hero-my-hero-academia-the-movie-two-heroes", 11),
+            ("boku-no-hero-academia-all-might-rising-the-animation", 7),
+            ],
+        },
+        Query {
+            name: "Boku no Hero Academia",
+            year: Some(2016),
+            season: Some(1),
+            cands: &[
+            ("boku-no-hero-academia-fifth-season", "Boku no Hero Academia - Fifth Season (2021)", 245),
+            ("boku-no-hero-academia-5th-season-ona", "Boku no hero Academia 5th Season (ONA) (2022)", 6),
+            ("boku-no-hero-academia-seventh-season", "Boku no Hero Academia - Seventh Season (2024)", 79),
+            ("boku-no-hero-academia-sixth-season", "Boku no Hero Academia - Sixth Season (2022)", 383),
+            ("boku-no-hero-academia-hlb", "Boku no Hero Academia HLB (2022)", 5),
+            ("boku-no-hero-academia-the-movie-futari-no-hero-my-hero-academia-the-movie-two-heroes", "Boku no Hero Academia The Movie: Futari no Hero (My Hero Academia The Movie: Two Heroes) (2018)", 44),
+            ("boku-no-hero-academia-2nd-season-2017", "Boku no Hero Academia - Second Season (2017)", 126),
+            ("boku-no-hero-academia-memories", "Boku no Hero Academia: Memories (2024)", 6),
+            ("boku-no-hero-academia-my-hero-academia", "Boku no Hero Academia (My Hero Academia) (2016)", 0),
+            ("boku-no-hero-academia-ova1-save-rescue-training", "Boku no Hero Academia: Sukue! Kyuujo Kunren! (2016)", 12),
+            ],
+            arabic: &[
+            ("boku-no-hero-academia-fifth-season", 135),
+            ("boku-no-hero-academia-5th-season-ona", 4),
+            ("boku-no-hero-academia-seventh-season", 24),
+            ("boku-no-hero-academia-sixth-season", 76),
+            ("boku-no-hero-academia-hlb", 1),
+            ("boku-no-hero-academia-the-movie-futari-no-hero-my-hero-academia-the-movie-two-heroes", 11),
+            ("boku-no-hero-academia-2nd-season-2017", 84),
+            ("boku-no-hero-academia-memories", 6),
+            ("boku-no-hero-academia-my-hero-academia", 0),
+            ("boku-no-hero-academia-ova1-save-rescue-training", 3),
+            ],
+        },
+        Query {
+            name: "That Time I Got Reincarnated as a Slime",
+            year: Some(2018),
+            season: Some(1),
+            cands: &[
+            ("that-time-i-got-reincarnated-as-a-slime-season-4", "That Time I Got Reincarnated as a Slime - Season 4 (2018)", 106),
+            ("that-time-i-got-reincarnated-as-a-slime-the-movie-tears-of-the-azure-sea-2026", "That Time I Got Reincarnated as a Slime the Movie: Tears of the Azure Sea (2026) (2026)", 6),
+            ("tensei-shitara-slime-datta-ken-2nd-season-that-time-i-got-reincarnated-as-a-slime-season-2", "Tensei shitara Slime Datta Ken 2nd Season (That Time I Got Reincarnated as a Slime Season 2) (2021)", 68),
+            ("tensei-shitara-slime-datta-ken-ova", "Tensei shitara Slime Datta Ken OAD (That Time I Got Reincarnated as a Slime OAD) (2019)", 8),
+            ("tensei-shitara-slime-datta-ken", "Tensei shitara Slime Datta Ken (That Time I Got Reincarnated as a Slime) (2018)", 159),
+            ("tensei-shitara-slime-datta-ken-3rd-season-that-time-i-got-reincarnated-as-a-slime-season-3", "Tensei shitara Slime Datta Ken 3rd Season (That Time I Got Reincarnated as a Slime Season 3) (2024)", 86),
+            ("tensei-shitara-slime-datta-ken-coleus-no-yume-that-time-i-got-reincarnated-as-a-slime-coleus-dream", "Tensei shitara Slime Datta Ken: Coleus no Yume (That Time I Got Reincarnated as a Slime: Coleus&amp;#39; Dream) (2023)", 14),
+            ("tensura-nikki-tensei-shitara-slime-datta-ken-the-slime-diaries-that-time-i-got-reincarnated-as-a-slime", "Tensura Nikki: Tensei shitara Slime Datta Ken (The Slime Diaries: That Time I Got Reincarnated as a Slime) (2021)", 49),
+            ("tensei-shitara-slime-datta-ken-2nd-season-part-2", "Tensei shitara Slime Datta Ken 2nd Season Part 2 (That Time I Got Reincarnated as a Slime Season 2 Part 2) (2021)", 73),
+            ("tensei-shitara-slime-datta-ken-movie-guren-no-kizuna-hen-that-time-i-got-reincarnated-as-a-slime-the-movie-scarlet-bond", "Tensei shitara Slime Datta Ken Movie: Guren no Kizuna-hen (That Time I Got Reincarnated as a Slime: The Movie - Scarlet Bond) (2022)", 26),
+            ],
+            arabic: &[
+            ("that-time-i-got-reincarnated-as-a-slime-season-4", 1),
+            ("that-time-i-got-reincarnated-as-a-slime-the-movie-tears-of-the-azure-sea-2026", 0),
+            ("tensei-shitara-slime-datta-ken-2nd-season-that-time-i-got-reincarnated-as-a-slime-season-2", 20),
+            ("tensei-shitara-slime-datta-ken-ova", 2),
+            ("tensei-shitara-slime-datta-ken", 91),
+            ("tensei-shitara-slime-datta-ken-3rd-season-that-time-i-got-reincarnated-as-a-slime-season-3", 10),
+            ("tensei-shitara-slime-datta-ken-coleus-no-yume-that-time-i-got-reincarnated-as-a-slime-coleus-dream", 8),
+            ("tensura-nikki-tensei-shitara-slime-datta-ken-the-slime-diaries-that-time-i-got-reincarnated-as-a-slime", 14),
+            ("tensei-shitara-slime-datta-ken-2nd-season-part-2", 34),
+            ("tensei-shitara-slime-datta-ken-movie-guren-no-kizuna-hen-that-time-i-got-reincarnated-as-a-slime-the-movie-scarlet-bond", 6),
+            ],
+        },
+        Query {
+            name: "Tensei Shitara Slime Datta Ken",
+            year: Some(2018),
+            season: Some(1),
+            cands: &[
+            ("tensei-shitara-slime-datta-ken", "Tensei shitara Slime Datta Ken (That Time I Got Reincarnated as a Slime) (2018)", 159),
+            ("tensei-shitara-slime-datta-ken-2nd-season-that-time-i-got-reincarnated-as-a-slime-season-2", "Tensei shitara Slime Datta Ken 2nd Season (That Time I Got Reincarnated as a Slime Season 2) (2021)", 68),
+            ("tensei-shitara-slime-datta-ken-coleus-no-yume-that-time-i-got-reincarnated-as-a-slime-coleus-dream", "Tensei shitara Slime Datta Ken: Coleus no Yume (That Time I Got Reincarnated as a Slime: Coleus&amp;#39; Dream) (2023)", 14),
+            ("tensei-shitara-slime-datta-ken-2024", "Tensei Shitara Slime Datta Ken (2024) (2024)", 2),
+            ("tensei-shitara-slime-datta-ken-movie-guren-no-kizuna-hen-that-time-i-got-reincarnated-as-a-slime-the-movie-scarlet-bond", "Tensei shitara Slime Datta Ken Movie: Guren no Kizuna-hen (That Time I Got Reincarnated as a Slime: The Movie - Scarlet Bond) (2022)", 26),
+            ("tensei-shitara-slime-datta-ken-2nd-season-part-2", "Tensei shitara Slime Datta Ken 2nd Season Part 2 (That Time I Got Reincarnated as a Slime Season 2 Part 2) (2021)", 73),
+            ("tensei-shitara-slime-datta-ken-ova", "Tensei shitara Slime Datta Ken OAD (That Time I Got Reincarnated as a Slime OAD) (2019)", 8),
+            ("tensei-shitara-slime-datta-ken-season-3", "Tensei shitara Slime Datta Ken Season 3 (2024)", 8),
+            ("tensei-shitara-slime-datta-ken-3rd-season-that-time-i-got-reincarnated-as-a-slime-season-3", "Tensei shitara Slime Datta Ken 3rd Season (That Time I Got Reincarnated as a Slime Season 3) (2024)", 86),
+            ("tensura-nikki-tensei-shitara-slime-datta-ken-the-slime-diaries-that-time-i-got-reincarnated-as-a-slime", "Tensura Nikki: Tensei shitara Slime Datta Ken (The Slime Diaries: That Time I Got Reincarnated as a Slime) (2021)", 49),
+            ],
+            arabic: &[
+            ("tensei-shitara-slime-datta-ken", 91),
+            ("tensei-shitara-slime-datta-ken-2nd-season-that-time-i-got-reincarnated-as-a-slime-season-2", 20),
+            ("tensei-shitara-slime-datta-ken-coleus-no-yume-that-time-i-got-reincarnated-as-a-slime-coleus-dream", 8),
+            ("tensei-shitara-slime-datta-ken-2024", 1),
+            ("tensei-shitara-slime-datta-ken-movie-guren-no-kizuna-hen-that-time-i-got-reincarnated-as-a-slime-the-movie-scarlet-bond", 6),
+            ("tensei-shitara-slime-datta-ken-2nd-season-part-2", 34),
+            ("tensei-shitara-slime-datta-ken-ova", 2),
+            ("tensei-shitara-slime-datta-ken-season-3", 0),
+            ("tensei-shitara-slime-datta-ken-3rd-season-that-time-i-got-reincarnated-as-a-slime-season-3", 10),
+            ("tensura-nikki-tensei-shitara-slime-datta-ken-the-slime-diaries-that-time-i-got-reincarnated-as-a-slime", 14),
+            ],
+        },
+        Query {
+            name: "Kaguya-sama: Love is War",
+            year: Some(2019),
+            season: Some(1),
+            cands: &[
+            ("kaguya-sama-love-is-war", "Kaguya-sama: Love Is War (2019)", 6),
+            ("kaguya-sama-love-is-war-season-2-kaguya-sama-wa-kokurasetai-tensai-tachi-no-renai-zunousen", "Kaguya-sama wa Kokurasetai? Tensai-tachi no Renai Zunousen (Kaguya-sama: Love Is War Season 2) (2020)", 65),
+            ("kaguya-sama-love-is-war-final", "Kaguya-sama: Love Is War - Final (2021)", 4),
+            ("kaguya-sama-love-is-war-mini", "Kaguya-sama: Love is War - Mini (Kaguya-sama wa Kokurasetai: Tensaitachi no Renai Zunosen - Mini) (2021)", 1),
+            ("kaguya-sama-wa-kokurasetai-ultra-romantic-kaguya-sama-love-is-war-ultra-romantic", "Kaguya-sama wa Kokurasetai: Ultra Romantic (Kaguya-sama: Love Is War - Ultra Romantic) (2022)", 89),
+            ("kaguya-sama-wa-kokurasetai-tensai-tachi-no-renai-zunousen", "Kaguya-sama wa Kokurasetai: Tensai-tachi no Renai Zunousen (Kaguya-sama: Love is War) (2019)", 85),
+            ("kaguya-sama-wa-kokurasetai-tensai-tachi-no-renai-zunousen-ova", "Kaguya-sama wa Kokurasetai: Tensai-tachi no Renai Zunousen OVA (2021)", 6),
+            ("kaguya-sama-wa-kokurasetai-first-kiss-wa-owaranai", "Kaguya-sama wa Kokurasetai: First Kiss wa Owaranai (2022)", 36),
+            ("kaguya-sama-wa-kokurasetai-otona-e-no-kaidan-2025", "Kaguya-sama wa Kokurasetai: Otona e no Kaidan (2025) (2025)", 3),
+            ("cosmic-princess-kaguya-2026", "Cosmic Princess Kaguya! (2026) (2026)", 9),
+            ],
+            arabic: &[
+            ("kaguya-sama-love-is-war", 1),
+            ("kaguya-sama-love-is-war-season-2-kaguya-sama-wa-kokurasetai-tensai-tachi-no-renai-zunousen", 37),
+            ("kaguya-sama-love-is-war-final", 0),
+            ("kaguya-sama-love-is-war-mini", 0),
+            ("kaguya-sama-wa-kokurasetai-ultra-romantic-kaguya-sama-love-is-war-ultra-romantic", 39),
+            ("kaguya-sama-wa-kokurasetai-tensai-tachi-no-renai-zunousen", 20),
+            ("kaguya-sama-wa-kokurasetai-tensai-tachi-no-renai-zunousen-ova", 2),
+            ("kaguya-sama-wa-kokurasetai-first-kiss-wa-owaranai", 9),
+            ("kaguya-sama-wa-kokurasetai-otona-e-no-kaidan-2025", 0),
+            ("cosmic-princess-kaguya-2026", 2),
+            ],
+        },
+        Query {
+            name: "Kaguya-sama wa Kokurasetai",
+            year: Some(2019),
+            season: Some(1),
+            cands: &[
+            ("kaguya-sama-love-is-war-season-2-kaguya-sama-wa-kokurasetai-tensai-tachi-no-renai-zunousen", "Kaguya-sama wa Kokurasetai? Tensai-tachi no Renai Zunousen (Kaguya-sama: Love Is War Season 2) (2020)", 65),
+            ("kaguya-sama-wa-kokurasetai-tensai-tachi-no-renai-zunousen", "Kaguya-sama wa Kokurasetai: Tensai-tachi no Renai Zunousen (Kaguya-sama: Love is War) (2019)", 85),
+            ("kaguya-sama-wa-kokurasetai-tensai-tachi-no-renai-zunousen-ova", "Kaguya-sama wa Kokurasetai: Tensai-tachi no Renai Zunousen OVA (2021)", 6),
+            ("kaguya-sama-wa-kokurasetai-ultra-romantic-kaguya-sama-love-is-war-ultra-romantic", "Kaguya-sama wa Kokurasetai: Ultra Romantic (Kaguya-sama: Love Is War - Ultra Romantic) (2022)", 89),
+            ("kaguya-sama-wa-kokurasetai-first-kiss-wa-owaranai", "Kaguya-sama wa Kokurasetai: First Kiss wa Owaranai (2022)", 36),
+            ("kaguya-sama-wa-kokurasetai-otona-e-no-kaidan-2025", "Kaguya-sama wa Kokurasetai: Otona e no Kaidan (2025) (2025)", 3),
+            ("kaguya-sama-love-is-war-mini", "Kaguya-sama: Love is War - Mini (Kaguya-sama wa Kokurasetai: Tensaitachi no Renai Zunosen - Mini) (2021)", 1),
+            ("kaguya-sama-love-is-war", "Kaguya-sama: Love Is War (2019)", 6),
+            ("kaguya-sama-love-is-war-final", "Kaguya-sama: Love Is War - Final (2021)", 4),
+            ("cosmic-princess-kaguya-2026", "Cosmic Princess Kaguya! (2026) (2026)", 9),
+            ],
+            arabic: &[
+            ("kaguya-sama-love-is-war-season-2-kaguya-sama-wa-kokurasetai-tensai-tachi-no-renai-zunousen", 37),
+            ("kaguya-sama-wa-kokurasetai-tensai-tachi-no-renai-zunousen", 20),
+            ("kaguya-sama-wa-kokurasetai-tensai-tachi-no-renai-zunousen-ova", 2),
+            ("kaguya-sama-wa-kokurasetai-ultra-romantic-kaguya-sama-love-is-war-ultra-romantic", 39),
+            ("kaguya-sama-wa-kokurasetai-first-kiss-wa-owaranai", 9),
+            ("kaguya-sama-wa-kokurasetai-otona-e-no-kaidan-2025", 0),
+            ("kaguya-sama-love-is-war-mini", 0),
+            ("kaguya-sama-love-is-war", 1),
+            ("kaguya-sama-love-is-war-final", 0),
+            ("cosmic-princess-kaguya-2026", 2),
+            ],
+        },
+    ];
+
+    fn html_of(q: &Query) -> String {
+        let mut s = String::new();
+        for (slug, name, count) in q.cands {
+            s.push_str(&format!(
+                "<li>\n<div class=\"title\"> <a href=\"/subtitles/{slug}\">{name} </a> </div>\n\
+                 <div class=\"subtle count\"> {count} subtitles </div>\n</li>\n"));
+        }
+        s
+    }
+
+    fn files(q: &Query, slug: &str) -> usize {
+        q.arabic.iter().find(|(s, _)| *s == slug).map(|(_, n)| *n).unwrap_or(0)
+    }
+
+    // Rank and walk one name exactly as the command does.
+    fn pick(q: &Query, limit: usize) -> Option<String> {
+        let cands = subf2m_candidates(&html_of(q));
+        let ranked = subf2m_rank(&cands, q.name, q.year, q.season, true);
+        for cand in subf2m_walk(&ranked, limit) {
+            if files(q, &cand.slug) > 0 { return Some(cand.slug); }
+        }
+        None
+    }
+
+    fn query(name: &str) -> &'static Query {
+        QUERIES.iter().find(|q| q.name == name).expect("in the fixture")
+    }
+
+    // The whole chain: the name the catalogue shows, then the romaji name
+    // when that answer was thin, keeping whichever answered with more.
+    fn resolve(primary: &str, alt: &str) -> Option<(String, usize)> {
+        let a = pick(query(primary), 4);
+        let a_files = a.as_deref().map(|s| files(query(primary), s)).unwrap_or(0);
+        if !subf2m_should_try_alt(a_files) {
+            return a.map(|s| (s, a_files));
+        }
+        let b = pick(query(alt), 2);
+        let b_files = b.as_deref().map(|s| files(query(alt), s)).unwrap_or(0);
+        if b_files > a_files {
+            b.map(|s| (s, b_files))
+        } else {
+            a.map(|s| (s, a_files))
+        }
+    }
+
+    // The acceptance for this change: Attack on Titan, third season, the
+    // English name answers with one file, the romaji name with 154.
+    #[test]
+    fn attack_on_titan_reaches_the_154_file_page() {
+        let en = query("Attack on Titan");
+        assert_eq!(pick(en, 4).as_deref(), Some("attack-on-titan-crimson-bow-and-arrow"));
+        assert_eq!(files(en, "attack-on-titan-crimson-bow-and-arrow"), 1);
+        let ro = query("Shingeki no Kyojin");
+        assert_eq!(pick(ro, 2).as_deref(),
+            Some("shingeki-no-kyojin-attack-on-titan-third-season-2018"));
+        assert_eq!(files(ro, "shingeki-no-kyojin-attack-on-titan-third-season-2018"), 154);
+        assert_eq!(resolve("Attack on Titan", "Shingeki no Kyojin").map(|(s, _)| s).as_deref(),
+            Some("shingeki-no-kyojin-attack-on-titan-third-season-2018"));
+    }
+
+    // Three cold anime, romaji-named, not in the matcher's table.
+    #[test]
+    fn three_cold_romaji_titles() {
+        let cases = [
+            ("My Hero Academia", "Boku no Hero Academia",
+             "boku-no-hero-academia-tv-2016", 47),
+            ("That Time I Got Reincarnated as a Slime", "Tensei Shitara Slime Datta Ken",
+             "tensei-shitara-slime-datta-ken", 91),
+            ("Kaguya-sama: Love is War", "Kaguya-sama wa Kokurasetai",
+             "kaguya-sama-wa-kokurasetai-tensai-tachi-no-renai-zunousen", 20),
+        ];
+        for (en, ro, want, want_files) in cases {
+            let got = resolve(en, ro).expect("a page answers");
+            assert_eq!(got.0, want, "{en}");
+            assert_eq!(got.1, want_files, "{en}");
+        }
+    }
+
+    // The romaji name is not always better, which is why the fat answer from
+    // the first name is kept rather than replaced.
+    #[test]
+    fn a_fat_answer_from_the_first_name_is_kept() {
+        let en = query("My Hero Academia");
+        assert_eq!(pick(en, 4).as_deref(), Some("boku-no-hero-academia-tv-2016"));
+        assert_eq!(files(en, "boku-no-hero-academia-tv-2016"), 47);
+        let ro = query("Boku no Hero Academia");
+        assert_eq!(pick(ro, 2).as_deref(), Some("boku-no-hero-academia-ova1-save-rescue-training"));
+        assert_eq!(files(ro, "boku-no-hero-academia-ova1-save-rescue-training"), 3);
+        assert_eq!(resolve("My Hero Academia", "Boku no Hero Academia").map(|(s, _)| s).as_deref(),
+            Some("boku-no-hero-academia-tv-2016"));
+    }
+
+    #[test]
+    fn a_thin_answer_is_the_only_reason_to_ask_again() {
+        assert!(subf2m_should_try_alt(0));
+        assert!(subf2m_should_try_alt(1));
+        assert!(subf2m_should_try_alt(5));
+        assert!(!subf2m_should_try_alt(6));
+        assert!(!subf2m_should_try_alt(12));
+    }
+
+    // "season-2018" is a year in the slug, not a season: reading it as one is
+    // what kept the 154-file page out of the walk in the first place.
+    #[test]
+    fn a_year_after_the_word_season_is_not_a_season() {
+        assert_eq!(subf2m_slug_season(&["show", "third", "season", "2018"]), Some(3));
+        assert_eq!(subf2m_slug_season(&["show", "season", "3"]), Some(3));
+        assert_eq!(subf2m_slug_season(&["show", "season", "2018"]), None);
+        assert_eq!(subf2m_slug_season(&["show", "2019"]), None);
     }
 }
