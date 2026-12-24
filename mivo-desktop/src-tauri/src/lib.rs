@@ -6892,6 +6892,14 @@ fn subf2m_rank(
     scored.into_iter().map(|(_, _, c)| c).collect()
 }
 
+// How deep the walk asks. The name the catalogue shows gets the deeper walk
+// because it is the name the item is filed under; an alternative name is a
+// second opinion, so it gets a shallower one. These are the contract the
+// tests hold to, and the tests use the same constants rather than the number,
+// so a change to the depth cannot pass by restating itself.
+const SUBF2M_WALK_PRIMARY: usize = 4;
+const SUBF2M_WALK_ALT: usize = 2;
+
 // Rank first, then keep walking. The top page is a guess until the site
 // answers with files, and an empty Arabic page must not end the search: the
 // page it used to stop on for Demon Slayer holds none while the series page
@@ -6919,7 +6927,7 @@ async fn subf2m_best(
     season: Option<i64>,
     episodic: bool,
 ) -> Vec<SubtitleHit> {
-    let mut best = subf2m_language(primary, language, year, season, episodic, 4).await;
+    let mut best = subf2m_language(primary, language, year, season, episodic, SUBF2M_WALK_PRIMARY).await;
     if !subf2m_should_try_alt(best.len()) { return best; }
     let mut seen: Vec<String> = vec![primary.trim().to_lowercase()];
     for alt in alts.iter().take(2) {
@@ -6927,7 +6935,7 @@ async fn subf2m_best(
         let key = name.to_lowercase();
         if name.chars().count() < 2 || seen.contains(&key) { continue; }
         seen.push(key);
-        let got = subf2m_language(name, language, year, season, episodic, 2).await;
+        let got = subf2m_language(name, language, year, season, episodic, SUBF2M_WALK_ALT).await;
         if got.len() > best.len() { best = got; }
     }
     best
@@ -6939,7 +6947,7 @@ async fn subf2m_arabic(
     season: Option<i64>,
     episodic: bool,
 ) -> Vec<SubtitleHit> {
-    subf2m_language(title, "ar", year, season, episodic, 4).await
+    subf2m_language(title, "ar", year, season, episodic, SUBF2M_WALK_PRIMARY).await
 }
 
 async fn subf2m_language(
@@ -10575,7 +10583,7 @@ mod subf2m_match_tests {
         fixed: Option<&'static str>,
     }
 
-    const FIXTURES: [Fixture; 8] = [
+    static FIXTURES: [Fixture; 8] = [
         Fixture {
             title: "Naruto Shippuden",
             year: Some(2007),
@@ -10865,7 +10873,7 @@ mod subf2m_match_tests {
     fn fixed_pick(f: &Fixture) -> Option<String> {
         let cands = subf2m_candidates(&html_of(f));
         let ranked = subf2m_rank(&cands, f.title, f.year, f.season, f.episodic);
-        for cand in subf2m_walk(&ranked, walk_limit) {
+        for cand in subf2m_walk(&ranked, SUBF2M_WALK_PRIMARY) {
             if arabic_files(f, &cand.slug) > 0 { return Some(cand.slug); }
         }
         None
@@ -10975,7 +10983,7 @@ mod subf2m_match_tests {
         ];
         let ranked = subf2m_rank(&cands, "Some Show", Some(2019), Some(1), true);
         assert_eq!(ranked[0].slug, "some-show-2019", "the series page still ranks first");
-        let walk = subf2m_walk(&ranked, 4);
+        let walk = subf2m_walk(&ranked, SUBF2M_WALK_PRIMARY);
         assert_eq!(walk[0].slug, "some-show-season-1",
             "the walk skips the page the site itself says holds nothing");
     }
@@ -10993,6 +11001,28 @@ mod subf2m_match_tests {
         let series = order.iter().position(|s| *s == "some-show").unwrap();
         assert!(series < order.iter().position(|s| *s == "some-show-the-movie-2024").unwrap());
         assert!(series < order.iter().position(|s| *s == "some-show-season-3").unwrap());
+    }
+
+    // The depth is a contract, so the test proves the number the command
+    // actually walks with: four pages, and a fifth that is only reachable
+    // when the depth itself is raised.
+    #[test]
+    fn the_walk_depth_is_the_one_the_command_uses() {
+        assert_eq!(SUBF2M_WALK_PRIMARY, 4);
+        assert_eq!(SUBF2M_WALK_ALT, 2);
+        let mut cands: Vec<Subf2mCandidate> = Vec::new();
+        for i in 1..=5 {
+            cands.push(cand(
+                &format!("some-show-season-{i}"),
+                &format!("Some Show - Season {i} (2019)"),
+                10,
+            ));
+        }
+        let ranked = subf2m_rank(&cands, "Some Show", Some(2019), Some(1), true);
+        let walk = subf2m_walk(&ranked, SUBF2M_WALK_PRIMARY);
+        assert_eq!(walk.len(), SUBF2M_WALK_PRIMARY, "the walk stops at the named depth");
+        assert_eq!(subf2m_walk(&ranked, SUBF2M_WALK_PRIMARY + 1).len(),
+            SUBF2M_WALK_PRIMARY + 1, "and the depth is what stops it, not the list");
     }
 
     #[test]
@@ -11020,7 +11050,7 @@ mod subf2m_romaji_tests {
         arabic: &'static [(&'static str, usize)],
     }
 
-    const QUERIES: [Query; 8] = [
+    static QUERIES: [Query; 8] = [
         Query {
             name: "Attack on Titan",
             year: Some(2013),
@@ -11286,12 +11316,12 @@ mod subf2m_romaji_tests {
     // The whole chain: the name the catalogue shows, then the romaji name
     // when that answer was thin, keeping whichever answered with more.
     fn resolve(primary: &str, alt: &str) -> Option<(String, usize)> {
-        let a = pick(query(primary), 4);
+        let a = pick(query(primary), SUBF2M_WALK_PRIMARY);
         let a_files = a.as_deref().map(|s| files(query(primary), s)).unwrap_or(0);
         if !subf2m_should_try_alt(a_files) {
             return a.map(|s| (s, a_files));
         }
-        let b = pick(query(alt), 2);
+        let b = pick(query(alt), SUBF2M_WALK_ALT);
         let b_files = b.as_deref().map(|s| files(query(alt), s)).unwrap_or(0);
         if b_files > a_files {
             b.map(|s| (s, b_files))
@@ -11305,10 +11335,11 @@ mod subf2m_romaji_tests {
     #[test]
     fn attack_on_titan_reaches_the_154_file_page() {
         let en = query("Attack on Titan");
-        assert_eq!(pick(en, 4).as_deref(), Some("attack-on-titan-crimson-bow-and-arrow"));
+        assert_eq!(pick(en, SUBF2M_WALK_PRIMARY).as_deref(),
+            Some("attack-on-titan-crimson-bow-and-arrow"));
         assert_eq!(files(en, "attack-on-titan-crimson-bow-and-arrow"), 1);
         let ro = query("Shingeki no Kyojin");
-        assert_eq!(pick(ro, 2).as_deref(),
+        assert_eq!(pick(ro, SUBF2M_WALK_ALT).as_deref(),
             Some("shingeki-no-kyojin-attack-on-titan-third-season-2018"));
         assert_eq!(files(ro, "shingeki-no-kyojin-attack-on-titan-third-season-2018"), 154);
         assert_eq!(resolve("Attack on Titan", "Shingeki no Kyojin").map(|(s, _)| s).as_deref(),
@@ -11338,10 +11369,11 @@ mod subf2m_romaji_tests {
     #[test]
     fn a_fat_answer_from_the_first_name_is_kept() {
         let en = query("My Hero Academia");
-        assert_eq!(pick(en, 4).as_deref(), Some("boku-no-hero-academia-tv-2016"));
+        assert_eq!(pick(en, SUBF2M_WALK_PRIMARY).as_deref(),
+            Some("boku-no-hero-academia-tv-2016"));
         assert_eq!(files(en, "boku-no-hero-academia-tv-2016"), 47);
         let ro = query("Boku no Hero Academia");
-        assert_eq!(pick(ro, 2).as_deref(), Some("boku-no-hero-academia-ova1-save-rescue-training"));
+        assert_eq!(pick(ro, SUBF2M_WALK_ALT).as_deref(), Some("boku-no-hero-academia-ova1-save-rescue-training"));
         assert_eq!(files(ro, "boku-no-hero-academia-ova1-save-rescue-training"), 3);
         assert_eq!(resolve("My Hero Academia", "Boku no Hero Academia").map(|(s, _)| s).as_deref(),
             Some("boku-no-hero-academia-tv-2016"));
