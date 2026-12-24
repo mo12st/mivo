@@ -7927,6 +7927,36 @@ function watchEpisodeStills() {
   });
 }
 
+// Production companies as brand tiles: the same grid the posters use, a 4:3
+// plate with the mark contained rather than cropped (a logo is not a poster),
+// the name on one line under it, and the whole tile opens the studio's works.
+// Nothing renders until the refs arrive, so a title with no company data shows
+// no empty box.
+function companiesHtml(item) {
+  const refs = (item?.companyRefs || []).filter((c) => c && c.name);
+  if (!refs.length) return "";
+  const tiles = refs.map((c) => `<button class="co-tile" data-a="studio-works" data-name="${esc(c.name)}" title="${esc(c.name)}">
+      <span class="co-plate"><b dir="auto">${esc(c.initials || "")}</b>${c.logo
+        ? `<img src="${esc(c.logo)}" alt="" loading="lazy" decoding="async">` : ""}</span>
+      <span class="co-name" dir="auto">${esc(c.name)}</span>
+    </button>`).join("");
+  return `<div class="sec sec-panel" id="sec-co"><div class="rh"><h3>${t("productionCompanies")}</h3></div>
+    <div class="co-grid">${tiles}</div></div>`;
+}
+function fillCompanies() {
+  const slot = document.getElementById("sec-co-slot");
+  if (!slot || slot.dataset.done) return;
+  const html = companiesHtml(currentItem);
+  if (!html) return;
+  slot.dataset.done = "1";
+  slot.innerHTML = html;
+  // A logo that does not load uncovers the initials underneath it. No inline
+  // handler: the frontend forbids them, and this is the same job done here.
+  slot.querySelectorAll(".co-plate img").forEach((img) => {
+    img.addEventListener("error", () => img.remove(), { once: true });
+  });
+}
+
 async function vDetails(id, mediaType, gen = null) {
   const stale = () => gen != null && gen !== renderGen;
   if (selSeasonFor !== id) { selSeason = null; selSeasonFor = id; }
@@ -8079,6 +8109,7 @@ async function vDetails(id, mediaType, gen = null) {
         <div class="car">${trailerCardsHtml(item)}${isLikelyAnime(item) ? `<span class="src-note" id="themes-loading">${t("loadingThemes")}</span>` : ""}</div></div>` : ""}
       ${relatedSectionHtml(item)}
       ${itemBookmarks.length ? `<div class="sec" id="sec-bm"><h3>${t("bookmarks")}</h3>${bookmarksHtml(itemBookmarks)}</div>` : ""}
+      <div id="sec-co-slot"></div>
       ${rel.length ? `<div class="sec" id="sec-rel" style="margin-top:20px">${Carousel(t("moreLike"), rel)}</div>` : ""}
       <div>${Carousel(t("recommended"), rec)}</div>
     </div></div>`;
@@ -20693,7 +20724,7 @@ async function render() {
   v.scrollTop = targetScroll;
   if (targetScroll) requestAnimationFrame(() => { v.scrollTop = targetScroll; });
   v.onscroll = null;
-  if (view === "details") { setupSpy(); requestAnimationFrame(syncCastChrome); requestAnimationFrame(pinAboutPanel); watchEpisodeStills(); setTimeout(watchEpisodeStills, 2000); loadCastPhotos(); loadMalBox(); loadImdbRating(); loadCharacters(); loadRelated(); loadAnimeThemes(); loadEpisodeArt(currentItem); startReadiness(currentItem, detailsPlayTarget); }
+  if (view === "details") { setupSpy(); requestAnimationFrame(syncCastChrome); requestAnimationFrame(pinAboutPanel); watchEpisodeStills(); setTimeout(watchEpisodeStills, 2000); fillCompanies(); enrichCompanies(currentItem ? [currentItem] : []).then(fillCompanies).catch(() => {}); loadCastPhotos(); loadMalBox(); loadImdbRating(); loadCharacters(); loadRelated(); loadAnimeThemes(); loadEpisodeArt(currentItem); startReadiness(currentItem, detailsPlayTarget); }
   if (view === "season") { watchEpisodeStills(); setTimeout(watchEpisodeStills, 2000); loadRelated(); loadMalBox(); loadImdbRating(); loadSeasonExtras(); loadAnimeThemes(); loadEpisodeArt(currentItem); startReadiness(currentItem, seasonPlayTarget); }
   if (view === "works") loadWorks();
   if (view === "library" || view === "profile") loadCastPhotos();

@@ -3,6 +3,10 @@
 *{box-sizing:border-box}
 html,body{height:100%}
 body{margin:0;background:transparent;color:var(--text);font:var(--fs)/1.5 var(--font-body);overflow:hidden;-webkit-font-smoothing:antialiased;display:flex;flex-direction:column}
+/* Direction as a value, not a second rule: every mirror below is a
+   substitution, so no RTL rule exists for a media query to outrank. */
+:root{--inl:to right}
+[dir=rtl]{--inl:to left}
 [dir=rtl] body{font-family:Cairo,Manrope,system-ui,sans-serif}
 /* The scrim angle is the one place direction is decided: 90deg puts the dark
    stop at the left edge, 270deg at the right edge. Every hero scrim reads it,
@@ -191,7 +195,8 @@ kbd{font:600 11px Manrope,sans-serif;background:rgba(255,255,255,.07);border-rad
 .fp{display:flex;flex-direction:column;gap:14px;margin:18px 0 22px}
 .fr{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
 .fr .ch{display:flex;gap:8px;overflow-x:auto;scrollbar-width:none;flex:1;min-width:200px;padding-block:2px}
-.fl{color:var(--muted);font-size:12px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;width:64px;flex:none}
+.fl{color:var(--muted);font-size:12px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;
+  width:max-content;max-width:96px;margin-inline-end:10px;flex:none}
 .rc{color:var(--muted);font-weight:600;font-size:13px;margin-bottom:16px}
 .lrow{display:flex;gap:18px;align-items:center;padding:12px;border-radius:14px;cursor:pointer;transition:background var(--t)}
 .lrow:hover{background:var(--bg2)}
@@ -211,8 +216,7 @@ kbd{font:600 11px Manrope,sans-serif;background:rgba(255,255,255,.07);border-rad
 .dback{position:relative;height:clamp(360px,54vh,540px);overflow:hidden}
 .dback .art svg{transform:scale(1.25);transform-origin:70% 50%}
 .dtop{position:absolute;top:18px;inset-inline-start:32px;z-index:3}
-.dbanner-trailer{position:absolute;top:18px;inset-inline-end:32px;z-index:3;height:48px;padding:0 20px 0 8px;border:1px solid rgba(255,255,255,.28);border-radius:999px;background:color-mix(in srgb,var(--bg) 78%,transparent);color:#fff;font:inherit;font-weight:800;display:inline-flex;align-items:center;gap:11px;cursor:pointer;transition:background var(--t),transform var(--t),border-color var(--t)}
-[dir=rtl] .dbanner-trailer{padding:0 8px 0 20px}
+.dbanner-trailer{position:absolute;top:18px;inset-inline-end:32px;z-index:3;height:48px;padding-block:0;padding-inline:8px 20px;border:1px solid rgba(255,255,255,.28);border-radius:999px;background:color-mix(in srgb,var(--bg) 78%,transparent);color:#fff;font:inherit;font-weight:800;display:inline-flex;align-items:center;gap:11px;cursor:pointer;transition:background var(--t),transform var(--t),border-color var(--t)}
 .dbanner-trailer:hover{background:rgba(32,32,36,.94);border-color:rgba(255,255,255,.48);transform:translateY(-1px)}
 .dbanner-trailer:focus-visible{outline:2px solid var(--red);outline-offset:3px}
 .dbanner-trailer-ic{width:34px;height:34px;border-radius:50%;background:var(--red);display:grid;place-items:center;flex:none}
@@ -749,7 +753,6 @@ html[data-theme-kind="light"] .pl-srcbtn{background:rgba(250,248,245,.85);color:
 .mini-row .tx small{color:var(--muted);font-weight:600}
 /* details polish: parallax backdrop + genre chips as filters */
 .dback-in{position:absolute;inset:-16% 0;will-change:transform}
-[dir=rtl] .tagrow,[dir=rtl] .sc-month{letter-spacing:0}
 .dback-in .art,.dback-in .art-ph{height:100%}
 .gen button{background:rgba(255,255,255,.08);border:0;border-radius:99px;padding:4px 13px;font-size:12px;font-weight:700;color:var(--text);transition:background var(--t),transform var(--t) var(--ease)}
 .gen button:hover{background:rgba(240,68,82,.28);transform:translateY(-1px)}
@@ -1126,7 +1129,6 @@ img.deferred-art{background:transparent}
    and the banner/poster overlap is calmer so the page reads as one
    composition. */
 .dbanner-trailer{top:50%;transform:translateY(-72%);inset-inline-end:44px;height:auto;padding:0;border:0;background:none;flex-direction:column;gap:10px}
-[dir=rtl] .dbanner-trailer{padding:0}
 .dbanner-trailer:hover{background:none;border-color:transparent;transform:translateY(-72%) scale(1.04)}
 .dbanner-trailer-ic{width:76px;height:76px;background:color-mix(in srgb,var(--bg) 55%,transparent);border:1.5px solid rgba(255,255,255,.65);color:#fff;transition:background var(--t),border-color var(--t)}
 .dbanner-trailer:hover .dbanner-trailer-ic{background:rgba(240,68,82,.85);border-color:rgba(255,255,255,.9)}
@@ -2436,7 +2438,6 @@ h1.title-fx{background:linear-gradient(180deg,var(--text) 52%,color-mix(in srgb,
 
 /* P2: Arabic headings keep their joins — Latin tracking cuts them */
 [dir=rtl] h1,[dir=rtl] h2,[dir=rtl] h3,[dir=rtl] h4,
-[dir=rtl] .sc h1,[dir=rtl] .dinfo h1,[dir=rtl] .ph h1,[dir=rtl] .rh h2{letter-spacing:0}
 
 /* Ambient tint (PS5 layer): two stacked washes behind the content
    crossfade opacity only. Colour comes from the focused work's
@@ -2859,7 +2860,6 @@ body{line-height:var(--lh-body)}
 [dir=rtl] body{font-family:Cairo,Manrope,system-ui,sans-serif;line-height:calc(var(--lh-body) + .1)}
 [dir=rtl] .ph h1,[dir=rtl] .rh h2,[dir=rtl] .rail .rh h2,
 [dir=rtl] .mc .cap b,[dir=rtl] .mc .cap span,
-[dir=rtl] .story-h,[dir=rtl] .tagrow{letter-spacing:0;text-transform:none}
 
 /* Design system v1, components — one primary, and it is red.
    "Vivid Red marks the thing you can act on now: the primary button ..."
@@ -3126,12 +3126,15 @@ body::after{
    ========================================================================== */
 .dinfo{max-width:820px}
 .gen-line{display:flex;flex-wrap:wrap;align-items:center;gap:9px;
-  font-size:12.5px;font-weight:600;color:var(--muted);margin:0 0 12px}
+  font-size:12.5px;font-weight:600;color:var(--soft);margin:0 0 12px}
 .gen-line button{background:none;border:0;padding:0;color:inherit;font:inherit;cursor:pointer}
 .gen-line button:hover,.gen-line button:focus-visible{color:var(--text);text-decoration:underline}
 .gen-line i{font-style:normal;opacity:.34}
 .facts-line{display:flex;flex-wrap:wrap;align-items:center;gap:10px;
-  margin-top:14px;font-size:13px;color:var(--muted);font-variant-numeric:tabular-nums}
+  /* Over the hero's floor this is 4.4:1 at --muted and 4.6:1 at --soft at the
+     worst pixel, so small text that sits over art takes --soft. On a flat
+     surface --muted would be fine; the floor is what makes it not. */
+  margin-top:14px;font-size:13px;color:var(--soft);font-variant-numeric:tabular-nums}
 .facts-line .fact.match{color:var(--text);font-weight:700}
 .facts-line .fact.imdb{color:var(--text);font-weight:600}
 .facts-line i{font-style:normal;opacity:.32}
@@ -3577,14 +3580,89 @@ body:has(.dwrap) #top .sbar{background:var(--card);border-color:var(--line)}
    written in logical properties so it mirrors with the direction. */
 .dinfo{position:relative;isolation:isolate}
 .dinfo::before{content:"";position:absolute;z-index:-1;pointer-events:none;
-  inset-block:-26px;inset-inline:-34px;
-  background:radial-gradient(ellipse 96% 120% at 28% 50%,
-    color-mix(in srgb,var(--field,var(--bg)) 94%,transparent) 0%,
-    color-mix(in srgb,var(--field,var(--bg)) 88%,transparent) 48%,
-    color-mix(in srgb,var(--field,var(--bg)) 62%,transparent) 72%,
-    transparent 100%)}
-[dir=rtl] .dinfo::before{background:radial-gradient(ellipse 96% 120% at 72% 50%,
-    color-mix(in srgb,var(--field,var(--bg)) 94%,transparent) 0%,
-    color-mix(in srgb,var(--field,var(--bg)) 88%,transparent) 48%,
-    color-mix(in srgb,var(--field,var(--bg)) 62%,transparent) 72%,
-    transparent 100%)}
+  inset-block:-30px;inset-inline:-36px;inset-inline-end:-110px;
+  /* A band that follows the text column, not a point: a radial anchored
+     anywhere fades out before the far end of a long facts line, and which
+     end that is depends on the writing direction. The floor holds 96% across
+     the column and fades only outside it, feathered vertically by the mask
+     so it has no edge to see. */
+  /* Solid across the text column and past its end, fading only in the
+     extra 110px the box was grown by: a fade that starts inside the column
+     leaves the last two facts on raw art.
+     The alpha is derived, not chosen. Relative luminance is linearised
+     (WCAG): --bg #101012 is L 0.00524, ivory #F2EEEE is L 0.8616, --soft
+     #CFCBCC is L 0.6035. Composited over pure white, the worst case any art
+     can be, 62% gives L 0.1469 and 4.64:1 for ivory; 70% gives 4.5:1 for
+     --soft, which is the ink the facts and genre lines use. So 70% is the
+     lowest alpha that clears the floor for the ink actually on it, and the
+     art still reads through the other 30%. */
+  background:linear-gradient(var(--inl),
+    color-mix(in srgb,var(--field,var(--bg)) 70%,transparent) 0%,
+    color-mix(in srgb,var(--field,var(--bg)) 70%,transparent) calc(100% - 90px),
+    transparent 100%);
+  -webkit-mask-image:linear-gradient(180deg,transparent 0,rgba(0,0,0,.85) 9%,#000 20%,#000 80%,rgba(0,0,0,.85) 91%,transparent 100%);
+  mask-image:linear-gradient(180deg,transparent 0,rgba(0,0,0,.85) 9%,#000 20%,#000 80%,rgba(0,0,0,.85) 91%,transparent 100%)}
+
+/* ==========================================================================
+   ARABIC TYPE: tracking and uppercase are Latin-script devices
+   --------------------------------------------------------------------------
+   In Arabic they either do nothing or distort the joins, so every rule that
+   sets letter-spacing or text-transform on Arabic-bearing text is neutralised
+   here, in one list. It replaces three fragments that each covered a handful
+   of selectors and left the rest tracked and uppercased. Latin-only labels
+   keep their tracking and are marked .latin instead (next rule).
+   ========================================================================== */
+[dir=rtl] .art-ph small,[dir=rtl] .sugg h6,[dir=rtl] .pmenu h6,[dir=rtl] .fl,
+[dir=rtl] .kv small,[dir=rtl] .pbadge,[dir=rtl] .credit small,[dir=rtl] .trv .lbl2,
+[dir=rtl] .aspanel label,[dir=rtl] .aspanel details summary,[dir=rtl] .nextup .nu-tx small,
+[dir=rtl] .watch-credits small,[dir=rtl] .cm-role,[dir=rtl] .char-facts small,
+[dir=rtl] .works-head small,[dir=rtl] .theme-kind,[dir=rtl] .hub-next h3,
+[dir=rtl] .hub-lbl,[dir=rtl] .spot-thumb-t,[dir=rtl] .spot-thumb-t::before,
+[dir=rtl] .sec>h3::before,[dir=rtl] .snav button::before,[dir=rtl] .tag,
+[dir=rtl] .kind-tag,[dir=rtl] .dinfo .tagrow,[dir=rtl] .spot-hero .tag,
+[dir=rtl] .sc-month,[dir=rtl] .tagrow,[dir=rtl] .story-h,
+[dir=rtl] .sc h1,[dir=rtl] .dinfo h1,[dir=rtl] .ph h1,[dir=rtl] .rh h2,
+[dir=rtl] .rh h3,[dir=rtl] .sec-panel>.rh h3{
+  letter-spacing:0;text-transform:none}
+/* Latin-only labels stay LTR and keep their tracking, in both directions, so
+   a badge inside an Arabic meta line never reorders or stretches. */
+.imdb-badge,.mal-badge,.brand,img.wordmark,.rank-num,.sc-hours b{
+  direction:ltr;unicode-bidi:isolate}
+
+/* ==========================================================================
+   ARABIC TYPE, continued: line and digits
+   --------------------------------------------------------------------------
+   Cairo at --fs-card needs a little more line than Manrope: diacritics and
+   descenders crowd at 1.35. The two-line reservation on every card title is
+   measured in that line, so it moves with it - a caption that reserves 2.7em
+   under a 1.45 line pushes the row and the poster baseline moves.
+   Digits stay Latin (the locale is ar-EG-u-nu-latn), so every numeric run is
+   tabular and bidi-isolated: a number inside an Arabic sentence must not
+   reorder with it.
+   ========================================================================== */
+[dir=rtl]{--lh-card:1.45}
+[dir=rtl] .mc .cap b{min-height:2.9em}
+[dir=rtl] .epc-line b{min-height:2.9em}
+.epc-n,.epc-rt,.er .rt3,.facts-line,.cast-va,.cast-as,.credit b{
+  font-variant-numeric:tabular-nums;unicode-bidi:isolate}
+
+/* Production companies: brand tiles on the poster grid. A logo is contained,
+   never cropped, because a wordmark cut at the edge is unreadable; the name
+   sits on one line under the plate and the whole tile is the button. */
+.co-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:16px}
+.co-tile{display:flex;flex-direction:column;gap:8px;min-width:0;background:none;border:0;padding:0;
+  color:inherit;font:inherit;text-align:start;cursor:pointer}
+.co-plate{position:relative;aspect-ratio:4/3;border-radius:12px;overflow:hidden;display:grid;place-items:center;
+  background:color-mix(in srgb,var(--field,var(--bg)) 70%,transparent);
+  border:1px solid rgba(255,255,255,.08);transition:border-color var(--t),transform var(--t)}
+.co-plate img{position:absolute;inset:0;margin:auto;max-width:74%;max-height:60%;object-fit:contain}
+.co-plate b{font-size:22px;font-weight:800;color:var(--soft);letter-spacing:0}
+/* The name reserves two lines and stays there: a company that loses its last
+   word ("Telecom Animation …") is worse than a tile with a second line of air,
+   and a fixed height keeps every tile in the row on the same baseline. */
+.co-name{font-size:12.5px;font-weight:600;color:var(--soft);line-height:1.35;
+  display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;
+  min-height:2.7em;max-width:100%}
+[dir=rtl] .co-name{line-height:1.45;min-height:2.9em}
+.co-tile:hover .co-plate{border-color:rgba(255,255,255,.26);transform:translateY(-2px)}
+.co-tile:focus-visible .co-plate{border-color:var(--red)}
