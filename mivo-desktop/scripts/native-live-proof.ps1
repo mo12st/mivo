@@ -56,11 +56,26 @@ function Capture-Window([IntPtr]$handle, [string]$path) {
 }
 
 # Where mpv actually is, and what the screen shows there. The picture is its
-# own window (a child of the app window today, a top-level owned window once
-# Muse lands that), so the app window can never contain it again: the gate
-# reads this rectangle, and the app-window grab stays a record.
-# Returns @{ found; shape; w; h; a; b } with two grabs $gapSeconds apart.
-function Grab-NativePicture([IntPtr]$appHandle, [string]$tag, [int]$gapSeconds = 3) {
+# own window (a child of the app window, or a top-level owned window), so the
+# app window can never contain it: the gate reads this rectangle, and the
+# app-window grab stays a record.
+#
+# The wait is on the thing being measured. The gate needs a picture that is
+# MOVING, so this polls the rectangle until two grabs a fraction of a second
+# apart differ, then takes the pair it will judge. Waiting for "video output
+# exists" was the same mistake as a fixed sleep: run 51638285740 waited for
+# VO: and photographed the fixture after it had already reached its end, so
+# the pair was identical and the gate blamed the compositor.
+function Save-Rect([int]$x, [int]$y, [int]$w, [int]$h, [string]$path) {
+  Add-Type -AssemblyName System.Drawing
+  $bmp = New-Object System.Drawing.Bitmap $w, $h
+  $g = [System.Drawing.Graphics]::FromImage($bmp)
+  $g.CopyFromScreen($x, $y, 0, 0, (New-Object System.Drawing.Size $w, $h))
+  $bmp.Save($path, [System.Drawing.Imaging.ImageFormat]::Png)
+  $g.Dispose(); $bmp.Dispose()
+}
+
+function Grab-NativePicture([IntPtr]$appHandle, [string]$tag, [int]$ceilingSeconds = 60) {
   $shape = ""
   $win = [WinFind]::FindNative($appHandle, [uint32]$script:AppPid, [ref]$shape)
   if ($win -eq [IntPtr]::Zero) {
@@ -83,20 +98,37 @@ function Grab-NativePicture([IntPtr]$appHandle, [string]$tag, [int]$gapSeconds =
     Log "$tag native-window: rect ${cw}x${ch} is under 100 px, treating this as a failed find"
     return @{ found = $false }
   }
-  Add-Type -AssemblyName System.Drawing
-  $shots = @()
-  for ($i = 0; $i -lt 2; $i++) {
-    if ($i -gt 0) { Start-Sleep -Seconds $gapSeconds }
-    $path = if ($i -eq 0) { Join-Path $outFull "$tag-video.png" } else { Join-Path $outFull "$tag-video-b.png" }
-    $bmp = New-Object System.Drawing.Bitmap $cw, $ch
-    $g = [System.Drawing.Graphics]::FromImage($bmp)
-    $g.CopyFromScreen($r.Left, $r.Top, 0, 0, (New-Object System.Drawing.Size $cw, $ch))
-    $bmp.Save($path, [System.Drawing.Imaging.ImageFormat]::Png)
-    $g.Dispose(); $bmp.Dispose()
-    $shots += $path
-    Log "$tag native-window grab shape=$shape ${cw}x${ch} -> $(Split-Path -Leaf $path)"
+  $a = Join-Path $outFull "$tag-video.png"
+  $b = Join-Path $outFull "$tag-video-b.png"
+  $probeA = Join-Path $outFull "$tag-motion-a.png"
+  $probeB = Join-Path $outFull "$tag-motion-b.png"
+  $motionSeen = $false
+  $moved = 0.0
+  $deadline = (Get-Date).AddSeconds($ceilingSeconds)
+  while ((Get-Date) -lt $deadline) {
+    Save-Rect $r.Left $r.Top $cw $ch $probeA
+    Start-Sleep -Milliseconds 400
+    Save-Rect $r.Left $r.Top $cw $ch $probeB
+    $moved = Compare-Frames $probeA $probeB
+    if ($moved -ge 0.002) { $motionSeen = $true; break }
   }
-  return @{ found = $true; shape = $shape; w = $cw; h = $ch; a = $shots[0]; b = $shots[1] }
+  Log "$tag native-window motion=$motionSeen probe-changed=$moved shape=$shape"
+  $pairMoved = 0.0
+  if ($motionSeen) {
+    Save-Rect $r.Left $r.Top $cw $ch $a
+    Start-Sleep -Milliseconds 700
+    Save-Rect $r.Left $r.Top $cw $ch $b
+    $pairMoved = Compare-Frames $a $b
+    Log "$tag native-window pair-changed=$pairMoved -> $(Split-Path -Leaf $a) and $(Split-Path -Leaf $b)"
+  } else {
+    # No motion: keep the still as the artifact so the report can show what
+    # was on the screen, and let the caller name which failure this is.
+    Save-Rect $r.Left $r.Top $cw $ch $a
+    Copy-Item $a $b -Force
+  }
+  $shapeA = Read-Shape $a
+  return @{ found = $true; shape = $shape; w = $cw; h = $ch; a = $a; b = $b
+    motion = $motionSeen; moved = $pairMoved; colours = $shapeA.colours; luminance = $shapeA.luminance }
 }
 
 function Read-Shape([string]$path) {
@@ -350,13 +382,19 @@ Stop-App $mech "mechanism"
 # it means the picture is drawn somewhere the screen does not show.
 if (-not $mechPic.found) {
   $failed += "mechanism: no native player window was found, so there was nothing on the screen to photograph"
+} elseif (-not $mechPic.motion) {
+  # Two different failures, two different lines: a rect with no picture in
+  # it, and a rect whose picture had already stopped when it was sampled.
+  if ($mechPic.colours -lt 8 -or $mechPic.luminance -lt 8) {
+    $failed += "mechanism: the video rect holds no picture (colours=$($mechPic.colours) luminance=$($mechPic.luminance)): it is not on the screen"
+  } else {
+    $failed += "mechanism: the clip ended before it could be sampled: the video rect shows a still picture (colours=$($mechPic.colours) luminance=$($mechPic.luminance)) and no motion in the wait"
+  }
 } else {
-  $mshapeA = Read-Shape $mechPic.a
-  $mmoved = Compare-Frames $mechPic.a $mechPic.b
-  Log "mechanism: video-rect grab shape=$($mechPic.shape) $($mechPic.w)x$($mechPic.h) colours=$($mshapeA.colours) luminance=$($mshapeA.luminance) changed=$mmoved"
-  if ($mshapeA.colours -lt 8) { $failed += "mechanism: the video rect is flat ($($mshapeA.colours) colours), so the picture is not on the screen" }
-  if ($mshapeA.luminance -lt 8) { $failed += "mechanism: the video rect is black (mean luminance $($mshapeA.luminance)), so the picture is drawn but not composited" }
-  if ($mmoved -lt 0.002) { $failed += "mechanism: two grabs of the video rect three seconds apart are the same picture (changed=$mmoved)" }
+  Log "mechanism: video-rect grab shape=$($mechPic.shape) $($mechPic.w)x$($mechPic.h) colours=$($mechPic.colours) luminance=$($mechPic.luminance) changed=$($mechPic.moved)"
+  if ($mechPic.colours -lt 8) { $failed += "mechanism: the video rect is flat ($($mechPic.colours) colours), so the picture is not on the screen" }
+  if ($mechPic.luminance -lt 8) { $failed += "mechanism: the video rect is black (mean luminance $($mechPic.luminance)), so the picture is drawn but not composited" }
+  if ($mechPic.moved -lt 0.002) { $failed += "mechanism: the picture stopped between the two grabs (changed=$($mechPic.moved))" }
   # The bar: mpv draws Mivo's bar inside the picture and its own report says
   # where. Without a bar inside the picture, the only controls left are the
   # app's HTML ones, which sit inside this same rect and cannot be on screen.
@@ -437,13 +475,17 @@ Stop-App $app "native"
 
 if (-not $natPic.found) {
   $failed += "native: no native player window was found, so there was nothing on the screen to photograph"
+} elseif (-not $natPic.motion) {
+  if ($natPic.colours -lt 8 -or $natPic.luminance -lt 8) {
+    $failed += "native: the video rect holds no picture (colours=$($natPic.colours) luminance=$($natPic.luminance)): it is not on the screen"
+  } else {
+    $failed += "native: the clip ended before it could be sampled: the video rect shows a still picture (colours=$($natPic.colours) luminance=$($natPic.luminance)) and no motion in the wait"
+  }
 } else {
-  $shapeA = Read-Shape $natPic.a
-  $moved = Compare-Frames $natPic.a $natPic.b
-  Log "native: video-rect grab shape=$($natPic.shape) $($natPic.w)x$($natPic.h) colours=$($shapeA.colours) luminance=$($shapeA.luminance) changed=$moved"
-  if ($shapeA.colours -lt 8) { $failed += "native: the video rect is flat ($($shapeA.colours) colours), so the picture is not on the screen" }
-  if ($shapeA.luminance -lt 8) { $failed += "native: the video rect is black (mean luminance $($shapeA.luminance)), so the picture is drawn but not composited" }
-  if ($moved -lt 0.002) { $failed += "native: two grabs of the video rect three seconds apart are the same picture (changed=$moved)" }
+  Log "native: video-rect grab shape=$($natPic.shape) $($natPic.w)x$($natPic.h) colours=$($natPic.colours) luminance=$($natPic.luminance) changed=$($natPic.moved)"
+  if ($natPic.colours -lt 8) { $failed += "native: the video rect is flat ($($natPic.colours) colours), so the picture is not on the screen" }
+  if ($natPic.luminance -lt 8) { $failed += "native: the video rect is black (mean luminance $($natPic.luminance)), so the picture is drawn but not composited" }
+  if ($natPic.moved -lt 0.002) { $failed += "native: the picture stopped between the two grabs (changed=$($natPic.moved))" }
 }
 
 if (Test-Path $crashLog) {
