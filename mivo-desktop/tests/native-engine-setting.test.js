@@ -219,7 +219,7 @@ test("a title resumes where it was left", () => {
   assert.match(mpv, /const MPV_FORMAT_DOUBLE: c_int = 5;/);
   assert.match(mpv, /let key = cs\("start"\);/);
   assert.match(mpv, /\(api\.set_property\)\(handle, key\.as_ptr\(\), MPV_FORMAT_DOUBLE,/);
-  assert.match(main, /start: Number\(opts\?\.start\) \|\| 0,/);
+  assert.match(main, /start: Number\(opts\?\.startAt \?\? opts\?\.start\) \|\| 0,/);
 });
 
 test("the HTML5 proof pass cannot be silently re-migrated to native", () => {

@@ -16113,9 +16113,14 @@ function captureSwitchState() {
       freeze = c.toDataURL("image/jpeg", 0.72);
     }
   } catch { /* tainted canvas: crossfade without a freeze frame */ }
-  return { seamless: true, freeze, startAt: v.currentTime || 0,
-    paused: v.paused, volume: v.volume, muted: v.muted,
-    rate: v.playbackRate || 1 };
+  const nat = currentPlayback?.native;
+  return { seamless: true, freeze,
+    startAt: nat ? (nativeState?.time || 0) : (v.currentTime || 0),
+    paused: nat ? !!nativeState?.paused : v.paused,
+    volume: nat ? Math.min(1, (nativeState?.volume ?? 100) / 100) : v.volume,
+    muted: nat ? !!nativeState?.mute : v.muted,
+    rate: nat ? (nativeState?.speed || settings.playbackRate || 1)
+      : (v.playbackRate || 1) };
 }
 // Terminal playback failure, recorded once per Play session:
 // every candidate exhausted (and the fresh hunt, if any, too).
@@ -17331,6 +17336,9 @@ function paintPlayerFail(item, episode, reasonKey = "failReasonStream", diag = n
   const el = $("#player");
   if (!el || !el.classList.contains("show")) return false;
   el.classList.remove("warming", "idle");
+  for (const sel of ["#p-aspanel", "#p-qmenu", "#p-smenu", "#p-moremenu", "#p-skip", "#p-nextup"]) {
+    const n = el.querySelector?.(sel); if (n) n.hidden = true;
+  }
   el.classList.add("error", "on");
   $("#find-note")?.setAttribute("hidden", "");
   // Item 5: the backdrop stays visible behind the failure.
@@ -17942,7 +17950,7 @@ function nativePlayAttempt(url, opts, fallbackHtml5) {
       // picture would be a second, competing row.
       url, headers, nativeControls: false,
       // A title resumes where it was left; 0 means from the start.
-      start: Number(opts?.start) || 0,
+      start: Number(opts?.startAt ?? opts?.start) || 0,
       x: Math.round(r.x ?? r.left), y: Math.round(r.y ?? r.top),
       w: Math.max(1, Math.round(r.w ?? r.width)), h: Math.max(1, Math.round(r.h ?? r.height)),
       options: nativePlayOptions(opts),
@@ -18482,7 +18490,7 @@ function renderVideoPlayer(item, url, opts = {}) {
     // slow-but-alive attempts died at the first deadline and
     // then emitted `playing` as stale events.
     if (resetBaseline || stallAt < 0 || (hasPlayed && !stallDeadline)) {
-      stallAt = video.currentTime;
+      stallAt = currentPlayback?.native ? (nativeState?.time || 0) : video.currentTime;
       stallBufferedAt = bufferedEnd();
     }
     // Absolute deadline (v1.8.3): waiting/stalled before the
@@ -18861,9 +18869,18 @@ function renderVideoPlayer(item, url, opts = {}) {
     el.classList.remove("idle");
     invoke("mpv_cursor", { idle: false }).catch(() => {});
     clearTimeout(idleTimer);
-    idleTimer = setTimeout(() => { if (currentPlayback?.native ? !nativePaused : !video.paused) el.classList.add("idle"); }, (settings.controlsHideSec || 3) * 1000);
+    idleTimer = setTimeout(() => {
+      const panelOpen = ["#p-aspanel", "#p-qmenu", "#p-smenu", "#p-moremenu", "#p-nextup"]
+        .some((sel) => { const n = $(sel); return n && !n.hidden; });
+      if (!panelOpen && (currentPlayback?.native ? !nativePaused : !video.paused)) {
+        el.classList.add("idle");
+        invoke("mpv_cursor", { idle: true }).catch(() => {});
+      }
+    }, (settings.controlsHideSec || 3) * 1000);
   };
   el.addEventListener("mousemove", wake);
+  el.addEventListener("pointerdown", wake);
+  el.addEventListener("focusin", wake);
   wake();
   // Picture pointer, forwarded from the native window: move wakes the
   // controls, a click pauses/resumes (delayed so a double click can
@@ -19658,8 +19675,23 @@ function renderVideoPlayer(item, url, opts = {}) {
   nativeSink = (state) => {
     // One line per pause change, naming the state it changed to: the
     // click gate reads this instead of inferring from pixels.
-    if (!!state?.paused !== nativePaused)
+    if (!!state?.paused !== nativePaused) {
       logEvent(`native-pause state=${state.paused ? "paused" : "playing"} at=${(Number(state?.time) || 0).toFixed(1)}`);
+      if (!state.paused && hasPlayed) { stallDeadline = 0; armStall("playback", true); }
+      if (state.paused) wake();
+    }
+    // Mid-playback freeze: no progress for 12s while unpaused = failover.
+    if (hasPlayed && !state?.paused && !state?.buffering && !state?.error && !state?.eof) {
+      if (Math.abs((Number(state?.time) || 0) - (window.__mivoNativeFreezePos ?? -1)) > 0.5) {
+        window.__mivoNativeFreezePos = Number(state?.time) || 0;
+        window.__mivoNativeFreezeAt = Date.now();
+      } else if (Date.now() - (window.__mivoNativeFreezeAt || Date.now()) > 12000) {
+        window.__mivoNativeFreezeAt = Date.now();
+        stopNativePlayback();
+        if (!failOnce({ stall: true, stage: "native-freeze" })) setState("error");
+        return;
+      }
+    }
     nativePaused = !!state?.paused;
     // The app row is the controls, so mpv's clock paints it: play icon,
     // timeline fill and the time readout, same shapes HTML5 paints.
@@ -19748,6 +19780,7 @@ function renderVideoPlayer(item, url, opts = {}) {
       nativeSink = null;
       stopNativePlayback();
       if (nativePos > 0) saveProgress(item, ep, nativePos, nativeDur);
+      playCtx?.session?.complete("ended");
       if (!premiumEnded()) onPlaybackEnded(item, opts);
     }
   };
@@ -20932,7 +20965,7 @@ function renderVideoPlayer(item, url, opts = {}) {
     startDubHunt();
   }
   $("#p-audiosubs").onclick = () => {
-    asPanel.hidden = !asPanel.hidden; qMenu.hidden = true; $("#p-smenu").hidden = true; wake();
+    asPanel.hidden = !asPanel.hidden; qMenu.hidden = true; $("#p-smenu").hidden = true; $("#p-moremenu").hidden = true; wake();
     if (!asPanel.hidden) { paintAudio(); paintSubs(); paintQuality(); applyCueStyle(); }
   };
   // Late background candidates change what's really available.
@@ -22643,6 +22676,9 @@ document.addEventListener("keydown", (e) => {
     e.preventDefault();
     if ($("#trl")) closeTrailerModal();
     else if ($("#modal")) closeModal();
+    else if (["#p-aspanel", "#p-qmenu", "#p-smenu", "#p-moremenu"]
+      .some((sel) => { const n = document.querySelector(sel);
+        if (n && !n.hidden) { n.hidden = true; return true; } return false; })) {}
     else if (document.fullscreenElement) setPlayerFullscreen(false);
     else backFromPlayer();
     return;
