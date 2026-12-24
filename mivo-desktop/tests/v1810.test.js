@@ -31,7 +31,12 @@ test("headers survive provider -> candidate -> proxy -> segments", () => {
   assert.ok(main.includes("behaviorHints?.proxyHeaders?.request"));
   assert.ok(main.includes("&h=${encodeURIComponent(JSON.stringify(clean))}"));
   assert.ok(rust.includes("proxy_fetch_h(&stream, &referer, range,"));
-  assert.ok(rust.includes("rewrite_playlist_h(&text, stream, referer,"));
+  // The rewrite is handed the front door the request arrived on, so a
+  // playlist's variants, keys and segments come back to that same door. It
+  // used to be a hardcoded custom-scheme URL, which is why mpv played the
+  // master and stopped on the first variant.
+  assert.ok(rust.includes("rewrite_playlist_b(&text, stream, referer,"));
+  assert.ok(rust.includes("stream_headers, session_id, base)"));
   const c = ORCH.normalizeSource({ url: "https://cdn.example/v.m3u8",
     kind: "direct", headers: { Origin: "https://a.example" } }, "p");
   assert.strictEqual(c.headers.Origin, "https://a.example");
