@@ -1,0 +1,268 @@
+# The native player against a real provider stream, on the installed app.
+#
+# The standard this script enforces, in the order it can fail:
+#   1. mivo-stream.localhost does not resolve on this machine (stated fact,
+#      measured here, not read off the code).
+#   2. An installer installs, and the installed Mivo.exe launches.
+#   3. It plays a title through its own hunt - no configured stream, so the
+#      stream carries a referer, so the proxy is in the path - with the
+#      native engine on, which is the default.
+#   4. mpv's own log, now written into crash.log, says the load succeeded:
+#      a Playing: line, a video track, and no "mpv stopped on error".
+#   5. The proxy line says the request arrived on the loopback door.
+#   6. The window is not flat and changes between two captures three seconds
+#      apart: a decoded, presented, moving picture.
+#   7. The same title with the native engine off reaches a video frame, so
+#      the HTML5 path is measured rather than assumed.
+#
+# If the provider refuses this machine, the script says so and stops. A local
+# file is never substituted for the provider stream.
+param(
+  [Parameter(Mandatory = $true)][string]$InstallerPath,
+  [Parameter(Mandatory = $true)][string]$ProbeExePath,
+  [string]$OutDir = "mivo-desktop/ci-shots/native-live",
+  [string]$TitleArg = "series:tt2560140:1:1",
+  [int]$PlaySeconds = 75
+)
+
+$ErrorActionPreference = "Stop"
+$outFull = (New-Item -ItemType Directory -Force -Path $OutDir).FullName
+$proofFile = Join-Path $outFull "native-live-proof.txt"
+function Log([string]$m) {
+  $line = "$(Get-Date -Format 'HH:mm:ss') $m"
+  Write-Host $line
+  Add-Content -Path $proofFile -Value $line
+}
+
+function Capture-Window([IntPtr]$handle, [string]$path) {
+  Add-Type -AssemblyName System.Drawing
+  $r = New-Object NativeRect
+  if (-not [NativeWin]::GetWindowRect($handle, [ref]$r)) { throw "GetWindowRect failed" }
+  $w = $r.Right - $r.Left; $h = $r.Bottom - $r.Top
+  if ($w -le 0 -or $h -le 0) { throw "window rect is ${w}x${h}" }
+  $bmp = New-Object System.Drawing.Bitmap $w, $h
+  $g = [System.Drawing.Graphics]::FromImage($bmp)
+  $g.CopyFromScreen($r.Left, $r.Top, 0, 0, (New-Object System.Drawing.Size $w, $h))
+  $bmp.Save($path, [System.Drawing.Imaging.ImageFormat]::Png)
+  $g.Dispose(); $bmp.Dispose()
+  return @{ w = $w; h = $h }
+}
+
+function Read-Shape([string]$path) {
+  $bmp = [System.Drawing.Bitmap]::FromFile($path)
+  try {
+    $colours = @{}
+    $lum = 0.0
+    $n = 0
+    for ($y = 0; $y -lt $bmp.Height; $y += 4) {
+      for ($x = 0; $x -lt $bmp.Width; $x += 4) {
+        $c = $bmp.GetPixel($x, $y)
+        $colours[$c.ToArgb()] = $true
+        $lum += (0.2126 * $c.R + 0.7152 * $c.G + 0.0722 * $c.B)
+        $n++
+      }
+    }
+    return @{ colours = $colours.Keys.Count; luminance = [math]::Round($lum / [math]::Max(1, $n), 1) }
+  } finally { $bmp.Dispose() }
+}
+
+function Compare-Frames([string]$a, [string]$b) {
+  $ba = [System.Drawing.Bitmap]::FromFile($a)
+  $bb = [System.Drawing.Bitmap]::FromFile($b)
+  try {
+    if ($ba.Width -ne $bb.Width -or $ba.Height -ne $bb.Height) { return 1.0 }
+    $diff = 0; $n = 0
+    for ($y = 0; $y -lt $ba.Height; $y += 4) {
+      for ($x = 0; $x -lt $ba.Width; $x += 4) {
+        $ca = $ba.GetPixel($x, $y); $cb = $bb.GetPixel($x, $y)
+        if ([math]::Abs($ca.R - $cb.R) -gt 8 -or [math]::Abs($ca.G - $cb.G) -gt 8
+            -or [math]::Abs($ca.B - $cb.B) -gt 8) { $diff++ }
+        $n++
+      }
+    }
+    return [math]::Round($diff / [math]::Max(1, $n), 4)
+  } finally { $ba.Dispose(); $bb.Dispose() }
+}
+
+Add-Type @"
+using System;
+using System.Runtime.InteropServices;
+public struct NativeRect { public int Left, Top, Right, Bottom; }
+public class NativeWin {
+  [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, ref NativeRect r);
+  [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
+}
+"@
+
+function Start-App([string]$exe, [string]$args, [string]$tag, [string]$cdpPort) {
+  $stdout = Join-Path $outFull "$tag.stdout.log"
+  $stderr = Join-Path $outFull "$tag.stderr.log"
+  if ($cdpPort) { $env:MIVO_CDP_PORT = $cdpPort } else { Remove-Item Env:MIVO_CDP_PORT -ErrorAction SilentlyContinue }
+  $p = Start-Process -FilePath $exe -ArgumentList $args -PassThru `
+    -RedirectStandardOutput $stdout -RedirectStandardError $stderr
+  $until = (Get-Date).AddSeconds(120)
+  while ((Get-Date) -lt $until) {
+    $p.Refresh()
+    if ($p.HasExited) {
+      Log "$tag exited early code=$($p.ExitCode)"
+      if (Test-Path $stderr) { Get-Content $stderr -Tail 40 | ForEach-Object { Log "$tag stderr: $_" } }
+      throw "$tag: the app exited before the proof could run"
+    }
+    if ($p.MainWindowHandle -ne 0) { return $p }
+    Start-Sleep -Milliseconds 500
+  }
+  throw "$tag: the app never opened a window"
+}
+
+function Stop-App($p, [string]$tag) {
+  Log "$tag stopping"
+  try { & taskkill /PID $p.Id /T /F 2>&1 | ForEach-Object { Log "$tag taskkill: $_" } } catch { }
+  $until = (Get-Date).AddSeconds(20)
+  while (-not $p.HasExited -and (Get-Date) -lt $until) { Start-Sleep -Milliseconds 250; $p.Refresh() }
+  Log "$tag exited=$($p.HasExited)"
+}
+
+$failed = @()
+
+# ---- 1. the mechanism, as a measured fact ------------------------------
+$dns = $null
+try { $dns = Resolve-DnsName -Name "mivo-stream.localhost" -ErrorAction Stop } catch { $dns = $null }
+if ($dns) {
+  Log "mivo-stream.localhost RESOLVED on this runner: $(($dns | ForEach-Object { $_.IPAddress }) -join ',')"
+  $failed += "mivo-stream.localhost resolved, so this run does not reproduce his case"
+} else {
+  Log "mivo-stream.localhost does not resolve on this runner (Resolve-DnsName: no record)"
+}
+$nslookup = (& nslookup mivo-stream.localhost 2>&1 | Out-String)
+Log "nslookup: $(($nslookup -split "`n" | Where-Object { $_ -match 'can.t find|NXDOMAIN|Non-existent' } | Select-Object -First 1))"
+
+# ---- 2. install, and find what the installer delivered -----------------
+if (-not (Test-Path $InstallerPath)) { throw "installer not found: $InstallerPath" }
+Log "installer $((Get-Item $InstallerPath).Name) bytes=$((Get-Item $InstallerPath).Length)"
+$install = Start-Process -FilePath $InstallerPath -ArgumentList "/S" -Wait -PassThru
+Log "silent install exit=$($install.ExitCode)"
+
+$roots = @(
+  (Join-Path $env:LOCALAPPDATA "Mivo"),
+  (Join-Path $env:LOCALAPPDATA "Programs\Mivo"),
+  (Join-Path $env:ProgramFiles "Mivo"),
+  (Join-Path ${env:ProgramFiles(x86)} "Mivo")
+) | Where-Object { $_ }
+$installed = $null
+$until = (Get-Date).AddSeconds(120)
+while ((Get-Date) -lt $until -and -not $installed) {
+  foreach ($root in $roots) {
+    if (-not (Test-Path $root)) { continue }
+    $found = Get-ChildItem -Path $root -Filter "mivo*.exe" -Recurse -ErrorAction SilentlyContinue |
+      Where-Object { $_.Name -notmatch 'uninstall|setup' } | Select-Object -First 1
+    if ($found) { $installed = $found; break }
+  }
+  if (-not $installed) { Start-Sleep -Seconds 3 }
+}
+if (-not $installed) { throw "no mivo*.exe appeared under: $($roots -join ' | ')" }
+$installDir = Split-Path -Parent $installed.FullName
+Log "installed exe=$($installed.FullName) bytes=$($installed.Length)"
+$dll = Join-Path $installDir "libmpv-2.dll"
+Log "libmpv beside the exe: $(Test-Path $dll)"
+if (-not (Test-Path $dll)) { $failed += "the installer did not put libmpv-2.dll beside Mivo.exe" }
+
+$crashLog = Join-Path $env:APPDATA "Mivo\crash.log"
+Remove-Item $crashLog -ErrorAction SilentlyContinue
+
+# ---- 3. the native pass, on the installed app --------------------------
+$app = Start-App -exe $installed.FullName -args "--proof=$TitleArg" -tag "native"
+Log "native: window $($app.MainWindowHandle), playing $TitleArg for $PlaySeconds s"
+[void][NativeWin]::SetForegroundWindow($app.MainWindowHandle)
+Start-Sleep -Seconds $PlaySeconds
+$a = Join-Path $outFull "native-frame-a.png"
+$b = Join-Path $outFull "native-frame-b.png"
+$size = Capture-Window $app.MainWindowHandle $a
+Log "native: captured $($size.w)x$($size.h) -> native-frame-a.png"
+Start-Sleep -Seconds 3
+[void](Capture-Window $app.MainWindowHandle $b)
+Log "native: captured second frame -> native-frame-b.png"
+Stop-App $app "native"
+
+$shapeA = Read-Shape $a
+$shapeB = Read-Shape $b
+$moved = Compare-Frames $a $b
+Log "native: frame a colours=$($shapeA.colours) luminance=$($shapeA.luminance); frame b colours=$($shapeB.colours) luminance=$($shapeB.luminance); changed=$moved"
+if ($shapeA.colours -lt 8) { $failed += "native: the picture is flat ($($shapeA.colours) colours)" }
+if ($shapeA.luminance -lt 8) { $failed += "native: the picture is black (mean luminance $($shapeA.luminance))" }
+if ($moved -lt 0.002) { $failed += "native: two frames three seconds apart are the same picture (changed=$moved)" }
+
+if (Test-Path $crashLog) {
+  Copy-Item $crashLog (Join-Path $outFull "crash.log.native") -Force
+  $log = Get-Content $crashLog
+  $playing = @($log | Where-Object { $_ -match 'mpv:' -and $_ -match 'Playing:' })
+  $video = @($log | Where-Object { $_ -match 'mpv:' -and $_ -match '\(\+\) Video' })
+  $errored = @($log | Where-Object { $_ -match 'mpv stopped on error' })
+  $door = @($log | Where-Object { $_ -match 'loopback in kind=stream' })
+  $bound = @($log | Where-Object { $_ -match 'loopback listening port=' })
+  Log "native: mpv Playing: lines=$($playing.Count) video-track lines=$($video.Count) mpv-errors=$($errored.Count) loopback-stream-requests=$($door.Count) listener-bound=$($bound.Count)"
+  $playing | Select-Object -Last 2 | ForEach-Object { Log "native log: $_" }
+  $door | Select-Object -First 3 | ForEach-Object { Log "native log: $_" }
+  $errored | ForEach-Object { Log "native error: $_" }
+  if (-not $bound.Count) { $failed += "native: the loopback listener never bound (no 'loopback listening port=' line)" }
+  if (-not $playing.Count) { $failed += "native: mpv never logged a Playing: line, so the load did not succeed" }
+  if (-not $video.Count) { $failed += "native: mpv never reported a video track" }
+  if ($errored.Count) { $failed += "native: mpv stopped on an error ($($errored[0]))" }
+  if (-not $door.Count) { $failed += "native: no stream request reached the loopback door, so the proxy was not in the path" }
+  $refused = @($log | Where-Object { $_ -match 'proxy-fail|extract-fail|403' })
+  if ($refused.Count) {
+    $refused | Select-Object -First 5 | ForEach-Object { Log "native refusal: $_" }
+    $failed += "native: the provider or CDN refused this runner ($($refused.Count) lines); the proof stops here rather than substituting a fixture"
+  }
+} else {
+  $failed += "native: no crash.log was written at $crashLog"
+}
+
+# ---- 4. the HTML5 pass, same title, engine off -------------------------
+$probe = $ProbeExePath
+if (-not (Test-Path $probe)) { throw "probe exe not found: $probe" }
+# Run the debug-port build from the installed directory so it sits beside the
+# installer's own libmpv-2.dll and resources. The installer's exe is the same
+# code without the devtools port; this pass needs the port to change a setting.
+$probeLocal = Join-Path $installDir "mivo-desktop-probe.exe"
+Copy-Item $probe $probeLocal -Force
+$html = Start-App -exe $probeLocal -args "--proof=$TitleArg" -tag "html5" -cdpPort "9222"
+Log "html5: window $($html.MainWindowHandle), driving the setting over CDP"
+$code = 1
+try {
+  & node mivo-desktop/scripts/native-live-proof.mjs 9222 $outFull 2>&1 | ForEach-Object { Log "html5 harness: $_" }
+  $code = $LASTEXITCODE
+} finally {
+  Stop-App $html "html5"
+}
+Log "html5: harness exit=$code"
+$shot = Join-Path $outFull "player-html5.png"
+if (Test-Path $shot) {
+  $shape = Read-Shape $shot
+  Log "html5: player capture colours=$($shape.colours) luminance=$($shape.luminance)"
+  if ($shape.colours -lt 8 -or $shape.luminance -lt 8) {
+    $failed += "html5: the player frame is flat ($($shape.colours) colours, luminance $($shape.luminance))"
+  }
+} else {
+  $failed += "html5: no player screenshot was written"
+}
+if ($code -ne 0) { $failed += "html5: no video clock moved within the wait, so HTML5 did not play this title" }
+
+if (Test-Path $crashLog) { Copy-Item $crashLog (Join-Path $outFull "crash.log.final") -Force }
+
+# ---- 5. the verdict ----------------------------------------------------
+Log "---- what this run cannot prove ----"
+@(
+  "one title, one provider: a second provider could behave differently",
+  "the HTML5 pass runs the devtools-port build from the installed directory, not the installer's exe",
+  "a datacenter IP: a CDN may answer this runner differently from his line",
+  "one machine: no display scaling, no old GPU, no codec he might hit",
+  "the picture is captured from the desktop, so it proves what was drawn, not what a speaker played"
+) | ForEach-Object { Log "limit: $_" }
+
+if ($failed.Count) {
+  Log "NATIVE LIVE PROOF FAILED"
+  $failed | ForEach-Object { Log "fail: $_" }
+  exit 1
+}
+Log "NATIVE LIVE PROOF PASSED: installed app, real stream through the loopback door, moving picture, mpv's own load line, HTML5 frame"
+exit 0
