@@ -40,6 +40,13 @@ function Capture-Window([IntPtr]$handle, [string]$path) {
   if (-not [NativeWin]::GetWindowRect($handle, [ref]$r)) { throw "GetWindowRect failed" }
   $w = $r.Right - $r.Left; $h = $r.Bottom - $r.Top
   if ($w -le 0 -or $h -le 0) { throw "window rect is ${w}x${h}" }
+  # A rect this small is a failed identification, not a small player: a grab
+  # of it would measure nothing and be reported as a picture (run
+  # 51631898844 photographed a 16x16 window).
+  if ($w -lt 100 -or $h -lt 100) {
+    Log "capture refused: window rect ${w}x${h} is under 100 px"
+    return @{ w = $w; h = $h; refused = $true }
+  }
   $bmp = New-Object System.Drawing.Bitmap $w, $h
   $g = [System.Drawing.Graphics]::FromImage($bmp)
   $g.CopyFromScreen($r.Left, $r.Top, 0, 0, (New-Object System.Drawing.Size $w, $h))
@@ -53,9 +60,10 @@ function Capture-Window([IntPtr]$handle, [string]$path) {
 # only what it asked for; this reads the window that exists, whether it is
 # visible, and grabs exactly its rectangle off the screen. Measurement only.
 function Probe-NativeChild([IntPtr]$appHandle, [string]$tag) {
-  $child = [NativeWin]::FindWindowEx($appHandle, [IntPtr]::Zero, "MivoNativeVideo", $null)
+  $shape = ""
+  $child = [WinFind]::FindNative($appHandle, [uint32]$script:AppPid, [ref]$shape)
   if ($child -eq [IntPtr]::Zero) {
-    Log "$tag native-child: no MivoNativeVideo window under the app window"
+    Log "$tag native-child: no native player window found (no child of the app window, no top-level window of this process named MivoNativeVideo)"
     return $null
   }
   $vis = [NativeWin]::IsWindowVisible($child)
@@ -67,7 +75,13 @@ function Probe-NativeChild([IntPtr]$appHandle, [string]$tag) {
   $cw = $r.Right - $r.Left; $ch = $r.Bottom - $r.Top
   $origin = New-Object NativeRect
   [void][NativeWin]::ClientToScreen($appHandle, [ref]$origin)
-  Log "$tag native-child hwnd=$child visible=$vis screen=$($r.Left),$($r.Top) size=${cw}x${ch} client=$($r.Left - $origin.Left),$($r.Top - $origin.Top)"
+  Log "$tag native-child shape=$shape hwnd=$child visible=$vis screen=$($r.Left),$($r.Top) size=${cw}x${ch} client=$($r.Left - $origin.Left),$($r.Top - $origin.Top)"
+  if ($cw -lt 100 -or $ch -lt 100) {
+    # A handle that resolves to a degenerate rect is a failed find, not a
+    # small player: grabbing it would measure nothing and call it a picture.
+    Log "$tag native-child: rect ${cw}x${ch} is under 100 px, treating this as a failed find"
+    return $null
+  }
   if ($cw -gt 0 -and $ch -gt 0) {
     try {
       Add-Type -AssemblyName System.Drawing
@@ -133,12 +147,52 @@ public class NativeWin {
 }
 "@
 
+Add-Type @"
+using System;
+using System.Text;
+using System.Runtime.InteropServices;
+public class WinFind {
+  [DllImport("user32.dll")] public static extern IntPtr FindWindowEx(IntPtr parent, IntPtr after, string cls, string win);
+  [DllImport("user32.dll")] public static extern bool EnumWindows(EnumProc cb, IntPtr p);
+  [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
+  [DllImport("user32.dll", CharSet=CharSet.Unicode)] public static extern int GetClassName(IntPtr h, StringBuilder sb, int max);
+  [DllImport("user32.dll", CharSet=CharSet.Unicode)] public static extern int GetWindowText(IntPtr h, StringBuilder sb, int max);
+  [DllImport("user32.dll")] public static extern IntPtr GetWindow(IntPtr h, uint cmd);
+  public delegate bool EnumProc(IntPtr h, IntPtr p);
+  // The native picture is a child of the app window today. Muse is changing
+  // how it is hosted, so this looks for both shapes and says which it found:
+  // a child of the app window first, then a top-level window owned by the
+  // app's process that names itself as ours.
+  public static IntPtr FindNative(IntPtr appHwnd, uint pid, out string shape) {
+    shape = "";
+    IntPtr child = FindWindowEx(appHwnd, IntPtr.Zero, "MivoNativeVideo", null);
+    if (child != IntPtr.Zero) { shape = "child-of-app"; return child; }
+    IntPtr found = IntPtr.Zero;
+    EnumWindows(delegate(IntPtr h, IntPtr p) {
+      uint wpid; GetWindowThreadProcessId(h, out wpid);
+      if (wpid != pid) return true;
+      var cls = new StringBuilder(256); GetClassName(h, cls, 256);
+      var title = new StringBuilder(256); GetWindowText(h, title, 256);
+      bool ours = cls.ToString() == "MivoNativeVideo" || title.ToString().IndexOf("Mivo Native", StringComparison.OrdinalIgnoreCase) >= 0;
+      if (!ours) return true;
+      found = h; return false;
+    }, IntPtr.Zero);
+    if (found != IntPtr.Zero) {
+      shape = GetWindow(found, 4) != IntPtr.Zero ? "owned-top-level" : "top-level";
+      return found;
+    }
+    return IntPtr.Zero;
+  }
+}
+"@
+
 function Start-App([string]$exe, [string]$exeArgs, [string]$tag, [string]$cdpPort) {
   $stdout = Join-Path $outFull "$tag.stdout.log"
   $stderr = Join-Path $outFull "$tag.stderr.log"
   if ($cdpPort) { $env:MIVO_CDP_PORT = $cdpPort } else { Remove-Item Env:MIVO_CDP_PORT -ErrorAction SilentlyContinue }
   $p = Start-Process -FilePath $exe -ArgumentList $exeArgs -PassThru `
     -RedirectStandardOutput $stdout -RedirectStandardError $stderr
+  $script:AppPid = [uint32]$p.Id
   $until = (Get-Date).AddSeconds(120)
   while ((Get-Date) -lt $until) {
     $p.Refresh()
@@ -282,7 +336,8 @@ $msize = Capture-Window $mech.MainWindowHandle $ma
 Log "mechanism: captured $($msize.w)x$($msize.h) -> mechanism-frame-a.png"
 Start-Sleep -Seconds 3
 [void](Capture-Window $mech.MainWindowHandle $mb)
-[void](Probe-NativeChild $mech.MainWindowHandle "mechanism")
+$mechWin = Probe-NativeChild $mech.MainWindowHandle "mechanism"
+if (-not $mechWin) { $failed += "mechanism: no native player window was found for this app, so there was no picture window to measure" }
 $mechMpv = Join-Path $outFull "mechanism-mpv.png"
 if (Test-Path $mechMpv) { Log "mechanism: mpv's own screenshot $((Get-Item $mechMpv).Length) bytes -> mechanism-mpv.png" }
 else { Log "mechanism: mpv wrote no screenshot at $mechMpv" }
@@ -354,7 +409,9 @@ Log "native: captured $($size.w)x$($size.h) -> native-frame-a.png"
 Start-Sleep -Seconds 3
 [void](Capture-Window $app.MainWindowHandle $b)
 Log "native: captured second frame -> native-frame-b.png"
-[void](Probe-NativeChild $app.MainWindowHandle "native")
+$natWin = Probe-NativeChild $app.MainWindowHandle "native"
+if (-not $natWin) { $failed += "native: no native player window was found for this app, so there was no picture window to measure" }
+if (-not (Test-Path $a) -or -not (Test-Path $b)) { $failed += "native: no frame was captured, so nothing about the picture was measured" }
 $natMpv = Join-Path $outFull "native-mpv.png"
 if (Test-Path $natMpv) { Log "native: mpv's own screenshot $((Get-Item $natMpv).Length) bytes -> native-mpv.png" }
 else { Log "native: mpv wrote no screenshot at $natMpv" }
@@ -430,7 +487,9 @@ $geoStart = Get-Date
 $geoCeiling = $geoStart.AddSeconds(60)
 $geoShot = Join-Path $outFull "geometry-mpv.png"
 while ((Get-Date) -lt $geoCeiling) {
-  if (Test-Path $geoShot) { break }
+  $shapeNow = ""
+  $win = [WinFind]::FindNative($geo.MainWindowHandle, [uint32]$script:AppPid, [ref]$shapeNow)
+  if ($win -ne [IntPtr]::Zero -and (Test-Path $geoShot)) { break }
   Start-Sleep -Milliseconds 500
 }
 Log "geometry: waited $([int]((Get-Date) - $geoStart).TotalSeconds)s for the native window and mpv's screenshot"
