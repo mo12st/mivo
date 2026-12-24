@@ -163,6 +163,7 @@ pub fn dominant_hz(samples: &[f64], sample_rate: u32, lo: u32, hi: u32, step: u3
     best_hz
 }
 
+#[derive(Clone, Debug)]
 pub struct Slice {
     pub start: f64,
     pub hz: u32,

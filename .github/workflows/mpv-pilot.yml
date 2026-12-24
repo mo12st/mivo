@@ -128,6 +128,12 @@ jobs:
           if (-not $j.subs.ok) { throw "the subtitle track was not drawn" }
           "track gate: switch at $($j.switch.switch_pos)s, subs differ in $($j.subs.diff_pixels) px with $($j.subs.diff_in_bottom) in the bottom band" |
             Tee-Object -FilePath pilot-verify.txt -Append
+          # The unpaced switch is recorded, not gated: it lands wherever the
+          # decoder happens to be, so it can legitimately land late, and a
+          # test that proves the harder claim only sometimes teaches everyone
+          # to rerun until green.
+          "track gate: unpaced switch landed at $($j.switch_unpaced.switch_pos)s, before $($j.switch_unpaced.before.Count) slices, after $($j.switch_unpaced.after.Count) slices, both halves right: $($j.switch_unpaced.ok)" |
+            Tee-Object -FilePath pilot-verify.txt -Append
 
       - name: Track gate failure lines (a track that is absent, a decoder that is missing)
         working-directory: mivo-desktop/pilot-mpv
@@ -180,7 +186,9 @@ jobs:
             "local fixture only: no network, no provider, no CDN",
             "unsigned binary fetched without the mark of the web: SmartScreen untested",
             "track gate: the WAV proves what libmpv decoded, not what a speaker plays",
-            "track gate: covers the codecs in odyssey-pilot.mkv (AAC, ASS), nothing else"
+            "track gate: covers the codecs in odyssey-pilot.mkv (AAC, ASS), nothing else",
+            "track gate: the gated switch is paced with pause, so it proves the switch lands on the right track, not that switching while the decoder is mid-burst is glitch-free",
+            "track gate: the unpaced switch is recorded beside the result and is not a gate"
           ) | Tee-Object -FilePath pilot-limits.txt
 
       - name: Upload pilot artifacts

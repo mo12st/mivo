@@ -187,6 +187,7 @@ fn play_to_wav(
     aid: &str,
     wav: &Path,
     switch_to: Option<&str>,
+    paced_switch: bool,
     extra: &[(&str, &str)],
     deadline_secs: u64,
 ) -> Result<Playback, String> {
@@ -207,6 +208,16 @@ fn play_to_wav(
     for (k, v) in extra {
         set_opt(mpv, k, v)?;
     }
+    // ao=pcm is an untimed output: it accepts samples as fast as the decoder
+    // produces them, so a 20 second file is written in one burst and a
+    // switch asked for "at three seconds" lands at the end. The switch run is
+    // therefore paused before the file is even opened, and then stepped one
+    // short burst per poll, so the decoder cannot run ahead of the moment the
+    // switch is asked for.
+    let paced = paced_switch && switch_to.is_some();
+    if paced {
+        set_prop_string(mpv, "pause", "yes")?;
+    }
     load_and_wait(mpv, file, 30)?;
     let tracks = track_list(mpv);
 
@@ -215,20 +226,11 @@ fn play_to_wav(
     let mut timed_out = false;
     let mut trace: Vec<(u128, Option<f64>, f64)> = Vec::new();
     let started = Instant::now();
-    // ao=pcm is an untimed output: it accepts samples as fast as the decoder
-    // produces them, so a 20 second file can be written in one burst and a
-    // switch asked for "at three seconds" would land at the end. Pacing the
-    // player with pause, one short burst at a time, keeps the decoder from
-    // running ahead of the moment the switch is asked for.
-    let paced = switch_to.is_some();
-    if paced {
-        set_prop_string(mpv, "pause", "yes")?;
-    }
     let deadline = Instant::now() + Duration::from_secs(deadline_secs);
-    if paced {
-        set_prop_string(mpv, "pause", "no")?;
-    }
     loop {
+        if paced && !switched {
+            set_prop_string(mpv, "pause", "no")?;
+        }
         unsafe {
             let ev = mpv.wait(0.002);
             if !ev.is_null() {
@@ -365,6 +367,103 @@ fn capture_frame(
     }
 }
 
+struct SwitchResult {
+    switch_pos: f64,
+    before: Vec<analysis::Slice>,
+    after: Vec<analysis::Slice>,
+    ok: bool,
+    failures: Vec<String>,
+}
+
+/// Judge a switch run: the slices fully before the recorded switch position
+/// must be the first track and the slices fully after it the second. Both
+/// halves are asserted; a run whose second half is missing fails, because a
+/// switch that only ever proves the first track proves nothing.
+fn judge_switch(wav: &Path, played: Result<Playback, String>) -> SwitchResult {
+    let mut out = SwitchResult {
+        switch_pos: 0.0,
+        before: Vec::new(),
+        after: Vec::new(),
+        ok: false,
+        failures: Vec::new(),
+    };
+    let p = match played {
+        Ok(p) => p,
+        Err(e) => {
+            out.failures.push(format!("switch playback failed: {}", e));
+            return out;
+        }
+    };
+    if !p.switched {
+        out.failures.push(format!(
+            "the switch was never issued: playback ended at {:.2}s{}",
+            p.seconds,
+            if p.timed_out { " (timed out)" } else { "" }
+        ));
+        return out;
+    }
+    let pos = match p.switch_pos {
+        Some(v) => v,
+        None => {
+            out.failures.push("the switch was issued but no position was recorded".to_string());
+            return out;
+        }
+    };
+    out.switch_pos = pos;
+    let bytes = match fs::read(wav) {
+        Ok(b) => b,
+        Err(e) => {
+            out.failures.push(format!("switch wav missing: {}", e));
+            return out;
+        }
+    };
+    let parsed = match analysis::parse_wav(&bytes) {
+        Ok(w) => w,
+        Err(e) => {
+            out.failures.push(format!("switch wav parse failed: {}", e));
+            return out;
+        }
+    };
+    let all = analysis::slices(&parsed.samples, parsed.sample_rate, WINDOW);
+    out.before = all
+        .iter()
+        .filter(|s| s.start + WINDOW <= pos - SWITCH_GUARD)
+        .cloned()
+        .collect();
+    out.after = all.iter().filter(|s| s.start >= pos + SWITCH_GUARD).cloned().collect();
+    out.ok = out.before.len() >= MIN_SLICES && out.after.len() >= MIN_SLICES;
+    if !out.ok {
+        out.failures.push(format!(
+            "switch at {:.2}s left {} slices before and {} after, need {} each",
+            pos,
+            out.before.len(),
+            out.after.len(),
+            MIN_SLICES
+        ));
+    }
+    for sl in &out.before {
+        if !analysis::near(sl.hz, 440, TOL_PCT) {
+            out.ok = false;
+            out.failures.push(format!(
+                "before the switch, slice at {:.1}s measured {} Hz, expected 440 Hz",
+                sl.start, sl.hz
+            ));
+            break;
+        }
+    }
+    for sl in &out.after {
+        if !analysis::near(sl.hz, 880, TOL_PCT) {
+            out.ok = false;
+            out.failures.push(format!(
+                "after the switch, slice at {:.1}s measured {} Hz, expected 880 Hz",
+                sl.start, sl.hz
+            ));
+            break;
+        }
+    }
+    out
+}
+
 fn json_slices(slices: &[analysis::Slice]) -> String {
     let mut s = String::from("[");
     for (i, sl) in slices.iter().enumerate() {
@@ -408,7 +507,7 @@ fn gate(file: &str, dll: &str) -> i32 {
         if version.is_empty() {
             version = prop(&mpv, "mpv-version").unwrap_or_default();
         }
-        let played = play_to_wav(&mpv, file, aid, &wav, None, &[], 180);
+        let played = play_to_wav(&mpv, file, aid, &wav, None, false, &[], 180);
         unsafe { (mpv.terminate_destroy)(mpv.handle) };
 
         let mut measured = 0u32;
@@ -493,86 +592,36 @@ fn gate(file: &str, dll: &str) -> i32 {
     }
 
     // The switch: English for the first three decoded seconds, then Arabic,
-    // in one continuous WAV.
+    // in one continuous WAV. It runs twice: paced, which is the gate, and
+    // unpaced, which is recorded because an unpaced switch lands wherever
+    // the decoder happens to be when the command arrives.
     let wav = out.join("track-switch.wav");
     let mpv = open(dll);
-    let played = play_to_wav(&mpv, file, "1", &wav, Some("2"), &[], 180);
+    let played = play_to_wav(&mpv, file, "1", &wav, Some("2"), true, &[], 180);
     unsafe { (mpv.terminate_destroy)(mpv.handle) };
-    let mut before: Vec<analysis::Slice> = Vec::new();
-    let mut after: Vec<analysis::Slice> = Vec::new();
-    let mut switch_pos = 0.0f64;
-    let mut switch_ok = false;
-    match played {
-        Ok(p) => {
-            if !p.switched {
-                failures.push(format!(
-                    "the switch was never issued: playback ended at {:.2}s{}",
-                    p.seconds,
-                    if p.timed_out { " (timed out)" } else { "" }
-                ));
-            } else if let Some(pos) = p.switch_pos {
-                switch_pos = pos;
-                match fs::read(&wav) {
-                    Ok(bytes) => match analysis::parse_wav(&bytes) {
-                        Ok(w) => {
-                            let all = analysis::slices(&w.samples, w.sample_rate, WINDOW);
-                            before = all
-                                .iter()
-                                .filter(|s| s.start + WINDOW <= pos - SWITCH_GUARD)
-                                .map(|s| analysis::Slice { start: s.start, hz: s.hz, rms: s.rms })
-                                .collect();
-                            after = all
-                                .iter()
-                                .filter(|s| s.start >= pos + SWITCH_GUARD)
-                                .map(|s| analysis::Slice { start: s.start, hz: s.hz, rms: s.rms })
-                                .collect();
-                            switch_ok = before.len() >= MIN_SLICES && after.len() >= MIN_SLICES;
-                            if !switch_ok {
-                                failures.push(format!(
-                                    "switch at {:.2}s left {} slices before and {} after, need {} each",
-                                    pos,
-                                    before.len(),
-                                    after.len(),
-                                    MIN_SLICES
-                                ));
-                            }
-                            for sl in &before {
-                                if !analysis::near(sl.hz, 440, TOL_PCT) {
-                                    switch_ok = false;
-                                    failures.push(format!(
-                                        "before the switch, slice at {:.1}s measured {} Hz, expected 440 Hz",
-                                        sl.start, sl.hz
-                                    ));
-                                    break;
-                                }
-                            }
-                            for sl in &after {
-                                if !analysis::near(sl.hz, 880, TOL_PCT) {
-                                    switch_ok = false;
-                                    failures.push(format!(
-                                        "after the switch, slice at {:.1}s measured {} Hz, expected 880 Hz",
-                                        sl.start, sl.hz
-                                    ));
-                                    break;
-                                }
-                            }
-                        }
-                        Err(e) => failures.push(format!("switch wav parse failed: {}", e)),
-                    },
-                    Err(e) => failures.push(format!("switch wav missing: {}", e)),
-                }
-            }
-        }
-        Err(e) => failures.push(format!("switch playback failed: {}", e)),
-    }
-    if switch_ok {
+    let paced = judge_switch(&wav, played);
+    failures.extend(paced.failures.iter().cloned());
+    if paced.ok {
         println!(
             "[tracks] switch at {:.2}s: {} slices before all 440 Hz, {} slices after all 880 Hz",
-            switch_pos,
-            before.len(),
-            after.len()
+            paced.switch_pos,
+            paced.before.len(),
+            paced.after.len()
         );
     }
+
+    let wav_unpaced = out.join("track-switch-unpaced.wav");
+    let mpv = open(dll);
+    let played = play_to_wav(&mpv, file, "1", &wav_unpaced, Some("2"), false, &[], 180);
+    unsafe { (mpv.terminate_destroy)(mpv.handle) };
+    let unpaced = judge_switch(&wav_unpaced, played);
+    println!(
+        "[tracks] unpaced switch, recorded not gated: landed at {:.2}s, {} slices before all 440 Hz, {} after all 880 Hz, ok={}",
+        unpaced.switch_pos,
+        unpaced.before.len(),
+        unpaced.after.len(),
+        unpaced.ok
+    );
 
     // The subtitle: drawn, or merely selected.
     let (w, h) = (640i32, 360i32);
@@ -638,15 +687,19 @@ fn gate(file: &str, dll: &str) -> i32 {
 
     let elapsed = started.elapsed().as_millis();
     let body = format!(
-        "{{\n  \"mode\": \"tracks\",\n  \"file\": \"{}\",\n  \"mpv_version\": \"{}\",\n  \"audio\": [{}],\n  \"switch\": {{\"requested_at\": {:.1}, \"switch_pos\": {:.2}, \"before\": {}, \"after\": {}, \"ok\": {}}},\n  \"subs\": {{\"at\": {:.1}, \"sub_text\": \"{}\", \"diff_pixels\": {}, \"diff_in_bottom\": {}, \"control_pixels\": {}, \"frames\": [\"{}\", \"{}\", \"{}\"], \"ok\": {}}},\n  \"failures\": [{}],\n  \"ok\": {},\n  \"elapsed_ms\": {}\n}}\n",
+        "{{\n  \"mode\": \"tracks\",\n  \"file\": \"{}\",\n  \"mpv_version\": \"{}\",\n  \"audio\": [{}],\n  \"switch\": {{\"requested_at\": {:.1}, \"switch_pos\": {:.2}, \"before\": {}, \"after\": {}, \"ok\": {}}},\n  \"switch_unpaced\": {{\"switch_pos\": {:.2}, \"before\": {}, \"after\": {}, \"ok\": {}, \"gated\": false}},\n  \"subs\": {{\"at\": {:.1}, \"sub_text\": \"{}\", \"diff_pixels\": {}, \"diff_in_bottom\": {}, \"control_pixels\": {}, \"frames\": [\"{}\", \"{}\", \"{}\"], \"ok\": {}}},\n  \"failures\": [{}],\n  \"ok\": {},\n  \"elapsed_ms\": {}\n}}\n",
         json_escape(file),
         json_escape(&version),
         audio_json.join(","),
         SWITCH_AT,
-        switch_pos,
-        json_slices(&before),
-        json_slices(&after),
-        switch_ok,
+        paced.switch_pos,
+        json_slices(&paced.before),
+        json_slices(&paced.after),
+        paced.ok,
+        unpaced.switch_pos,
+        json_slices(&unpaced.before),
+        json_slices(&unpaced.after),
+        unpaced.ok,
         SUBS_AT,
         json_escape(&sub_text),
         diff_pixels,
@@ -767,7 +820,7 @@ fn nodecoder(file: &str, dll: &str) -> i32 {
     let out = out_dir();
     let wav = out.join("track-nodecoder.wav");
     let mpv = open(dll);
-    let played = play_to_wav(&mpv, file, "1", &wav, None, &[("ad", "no")], 30);
+    let played = play_to_wav(&mpv, file, "1", &wav, None, false, &[("ad", "no")], 30);
     unsafe { (mpv.terminate_destroy)(mpv.handle) };
 
     let samples = fs::read(&wav)
