@@ -12002,6 +12002,9 @@ async function proofFromArgs() {
     // in the path, playlist children rewritten to the same door. It
     // proves the chain, never a provider's willingness to serve.
     if (!settings.onboarded) { settings.onboarded = true; saveSettings(); }
+    // The welcome modal opens at boot, before this runs, and sits over
+    // the player: run 51626132110 captured it instead of the picture.
+    try { closeModal(); } catch { /* no modal */ }
     const streamUrl = String(streamFlag).slice(15);
     const refFlag = args.find((a) => String(a).startsWith("--proof-referer="));
     const referer = refFlag ? String(refFlag).slice(16) : null;
@@ -12019,6 +12022,7 @@ async function proofFromArgs() {
   // welcome screen would swallow the launch and the runner would measure a
   // modal instead of a film. Inert without the flag.
   if (!settings.onboarded) { settings.onboarded = true; saveSettings(); }
+  try { closeModal(); } catch { /* no modal */ }
   const mediaType = type === "series" ? "series" : "movie";
   const d = await catalogDetails({ id, mediaType }).catch(() => null);
   if (!d) { logEvent(`proof-args reason=no-details id=${id}`); return; }
