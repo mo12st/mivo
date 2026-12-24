@@ -894,8 +894,7 @@ fn absent(file: &str, dll: &str) -> i32 {
 fn fixture_tracks(file: &str, dll: &str) -> Vec<Track> {
     let mpv = open(dll);
     let _ = set_opt(&mpv, "vo", "null");
-    let _ = set_opt(&mpv, "aid", "no");
-    let _ = set_prop_string(&mpv, "pause", "yes");
+    let _ = set_opt(&mpv, "vid", "no");
     let tracks = match load_and_wait(&mpv, file, 30) {
         Ok(()) => track_list(&mpv),
         Err(_) => Vec::new(),
@@ -935,10 +934,16 @@ fn nodecoder(file: &str, dll: &str) -> i32 {
                 if !p.tracks.is_empty() {
                     known = p.tracks.clone();
                 }
-                let first = known.first();
-                let (id, lang, title) = match first {
+                // The id is always named. If the file's names are not
+                // available at that moment, say so rather than print an
+                // empty track.
+                let (id, lang, title) = match known.first() {
                     Some(t) => (t.id.clone(), t.lang.clone(), t.title.clone()),
-                    None => ("1".to_string(), String::new(), String::new()),
+                    None => (
+                        "1".to_string(),
+                        "language unknown".to_string(),
+                        "name unavailable".to_string(),
+                    ),
                 };
                 println!("[tracks] attempt '{}': {} samples", label, samples);
                 if samples == 0 {
