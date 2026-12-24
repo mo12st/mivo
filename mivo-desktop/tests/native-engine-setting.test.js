@@ -180,3 +180,15 @@ test("a title resumes where it was left", () => {
   assert.match(mpv, /\(api\.set_property\)\(handle, key\.as_ptr\(\), MPV_FORMAT_DOUBLE,/);
   assert.match(main, /start: Number\(opts\?\.start\) \|\| 0,/);
 });
+
+test("the HTML5 proof pass cannot be silently re-migrated to native", () => {
+  // Run 51615771358: the harness wrote nativeEngine=false without the
+  // migration marker, boot turned it back on, and the HTML5 pass measured
+  // mpv again - ready=0, no attach line, no explanation in the log.
+  const harness = read("scripts/native-live-proof.mjs");
+  assert.match(harness, /s\.nativeEngine = false;\n(?:.*\n)*?\s*s\.nativeMigrated = true;/);
+  // And the app now names both doors when they are taken, so a silent
+  // no-attach cannot hide again.
+  assert.match(main, /native-play-issued host=/);
+  assert.match(main, /player-attach fail reason=video-not-in-document/);
+});

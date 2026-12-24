@@ -94,6 +94,10 @@ async function main() {
     s.onboarded = true;
     delete s.streamUrl;
     s.nativeEngine = false;
+    // Without the marker the boot migration (nativeMigrated) turns the
+    // native engine straight back on after the reload, and this pass
+    // silently measures mpv a second time instead of HTML5.
+    s.nativeMigrated = true;
     localStorage.setItem('mivo-settings', JSON.stringify(s));
     return { was };
   })()`);

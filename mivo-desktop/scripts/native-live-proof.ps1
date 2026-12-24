@@ -15,8 +15,8 @@
 #   7. The same title with the native engine off reaches a video frame, so
 #      the HTML5 path is measured rather than assumed.
 #
-# If the provider refuses this machine, the script says so and stops. A local
-# file is never substituted for the provider stream.
+# The gate is the mechanism (controlled stream through the proxy); the
+# real-provider passes are reported in full and never substituted.
 param(
   [Parameter(Mandatory = $true)][string]$InstallerPath,
   [Parameter(Mandatory = $true)][string]$ProbeExePath,
@@ -125,6 +125,7 @@ function Stop-App($p, [string]$tag) {
 }
 
 $failed = @()
+$reported = @()
 
 # ---- 1. the mechanism, as a measured fact ------------------------------
 $dns = $null
@@ -171,7 +172,74 @@ if (-not (Test-Path $dll)) { $failed += "the installer did not put libmpv-2.dll 
 $crashLog = Join-Path $env:APPDATA "Mivo\crash.log"
 Remove-Item $crashLog -ErrorAction SilentlyContinue
 
-# ---- 3. the native pass, on the installed app --------------------------
+
+# ---- 2b. the mechanism pass: controlled stream, through the proxy -----
+# A real provider refusing a datacenter IP proves nothing about the app,
+# and a provider accepting one proves it only by luck. So the gate is the
+# mechanism: a stream under our control that 403s without its Referer,
+# played by the installed app through the proxy and the loopback door.
+# The real-provider passes below still run and still gate: the
+# mechanism pass is additional evidence, never a substitute.
+$proofReferer = "https://proof.invalid/watch"
+$portFile = Join-Path $outFull "proof-stream.port"
+Remove-Item $portFile -ErrorAction SilentlyContinue
+$serverOut = Join-Path $outFull "proof-stream-server.log"
+$server = Start-Process -FilePath "node" -PassThru -RedirectStandardOutput $serverOut -ArgumentList @(
+  "mivo-desktop/scripts/proof-stream-server.mjs",
+  "mivo-desktop/tests/media/hls-ar-two",
+  $portFile,
+  $proofReferer)
+$until = (Get-Date).AddSeconds(30)
+while ((Get-Date) -lt $until -and -not (Test-Path $portFile)) { Start-Sleep -Milliseconds 250 }
+if (-not (Test-Path $portFile)) { throw "proof stream server never wrote its port" }
+$streamPort = (Get-Content $portFile -Raw).Trim()
+$proofStream = "http://127.0.0.1:$streamPort/master.m3u8"
+Log "mechanism: controlled stream $proofStream (403 without referer)"
+try {
+  Invoke-WebRequest -Uri $proofStream -UseBasicParsing -TimeoutSec 5 | Out-Null
+  $failed += "mechanism: controlled stream answered without a referer, so it does not prove the proxy path"
+} catch {
+  Log "mechanism: direct fetch without referer refused as designed ($($_.Exception.Message))"
+}
+$mech = Start-App -exe $installed.FullName -exeArgs "--proof-stream=$proofStream --proof-referer=$proofReferer" -tag "mechanism"
+Log "mechanism: window $($mech.MainWindowHandle), playing controlled stream for 25 s"
+[void][NativeWin]::SetForegroundWindow($mech.MainWindowHandle)
+Start-Sleep -Seconds 25
+$ma = Join-Path $outFull "mechanism-frame-a.png"
+$mb = Join-Path $outFull "mechanism-frame-b.png"
+$msize = Capture-Window $mech.MainWindowHandle $ma
+Log "mechanism: captured $($msize.w)x$($msize.h) -> mechanism-frame-a.png"
+Start-Sleep -Seconds 3
+[void](Capture-Window $mech.MainWindowHandle $mb)
+Stop-App $mech "mechanism"
+$mshapeA = Read-Shape $ma
+$mmoved = Compare-Frames $ma $mb
+Log "mechanism: frame colours=$($mshapeA.colours) luminance=$($mshapeA.luminance) changed=$mmoved"
+if ($mshapeA.colours -lt 8) { $failed += "mechanism: the picture is flat ($($mshapeA.colours) colours)" }
+if ($mshapeA.luminance -lt 8) { $failed += "mechanism: the picture is black (mean luminance $($mshapeA.luminance))" }
+if ($mmoved -lt 0.002) { $failed += "mechanism: two frames three seconds apart are the same picture (changed=$mmoved)" }
+if (Test-Path $crashLog) {
+  Copy-Item $crashLog (Join-Path $outFull "crash.log.mechanism") -Force
+  $mlog = Get-Content $crashLog
+  $mplaying = @($mlog | Where-Object { $_ -match 'mpv:' -and $_ -match 'Playing:' })
+  $mvideo = @($mlog | Where-Object { $_ -match 'mpv:' -and $_ -match '\(\+\) Video' })
+  $merrored = @($mlog | Where-Object { $_ -match 'mpv stopped on error' })
+  $mdoor = @($mlog | Where-Object { $_ -match 'loopback in kind=stream' })
+  $mbound = @($mlog | Where-Object { $_ -match 'loopback\] listening port=' })
+  Log "mechanism: mpv Playing: lines=$($mplaying.Count) video-track lines=$($mvideo.Count) mpv-errors=$($merrored.Count) loopback-stream-requests=$($mdoor.Count) listener-bound=$($mbound.Count)"
+  $mplaying | Select-Object -Last 2 | ForEach-Object { Log "mechanism log: $_" }
+  $mdoor | Select-Object -First 3 | ForEach-Object { Log "mechanism log: $_" }
+  if (-not $mbound.Count) { $failed += "mechanism: the loopback listener never bound" }
+  if (-not $mplaying.Count) { $failed += "mechanism: mpv never logged a Playing: line" }
+  if (-not $mvideo.Count) { $failed += "mechanism: mpv never reported a video track" }
+  if ($merrored.Count) { $failed += "mechanism: mpv stopped on an error ($($merrored[0]))" }
+  if ($mdoor.Count -lt 2) { $failed += "mechanism: playlist children did not come back through the loopback door (requests=$($mdoor.Count))" }
+} else {
+  $failed += "mechanism: no crash.log was written at $crashLog"
+}
+Remove-Item $crashLog -ErrorAction SilentlyContinue
+
+# ---- 3. the native pass, real provider --------------------------------
 $app = Start-App -exe $installed.FullName -exeArgs "--proof=$TitleArg" -tag "native"
 Log "native: window $($app.MainWindowHandle), playing $TitleArg for $PlaySeconds s"
 [void][NativeWin]::SetForegroundWindow($app.MainWindowHandle)
@@ -200,12 +268,12 @@ if (Test-Path $crashLog) {
   $video = @($log | Where-Object { $_ -match 'mpv:' -and $_ -match '\(\+\) Video' })
   $errored = @($log | Where-Object { $_ -match 'mpv stopped on error' })
   $door = @($log | Where-Object { $_ -match 'loopback in kind=stream' })
-  $bound = @($log | Where-Object { $_ -match 'loopback listening port=' })
+  $bound = @($log | Where-Object { $_ -match 'loopback\] listening port=' })
   Log "native: mpv Playing: lines=$($playing.Count) video-track lines=$($video.Count) mpv-errors=$($errored.Count) loopback-stream-requests=$($door.Count) listener-bound=$($bound.Count)"
   $playing | Select-Object -Last 2 | ForEach-Object { Log "native log: $_" }
   $door | Select-Object -First 3 | ForEach-Object { Log "native log: $_" }
   $errored | ForEach-Object { Log "native error: $_" }
-  if (-not $bound.Count) { $failed += "native: the loopback listener never bound (no 'loopback listening port=' line)" }
+  if (-not $bound.Count) { $failed += "native: the loopback listener never bound (no 'loopback\] listening port=' line)" }
   if (-not $playing.Count) { $failed += "native: mpv never logged a Playing: line, so the load did not succeed" }
   if (-not $video.Count) { $failed += "native: mpv never reported a video track" }
   if ($errored.Count) { $failed += "native: mpv stopped on an error ($($errored[0]))" }
@@ -227,6 +295,23 @@ if (-not (Test-Path $probe)) { throw "probe exe not found: $probe" }
 # code without the devtools port; this pass needs the port to change a setting.
 $probeLocal = Join-Path $installDir "mivo-desktop-probe.exe"
 Copy-Item $probe $probeLocal -Force
+
+# HTML5 mechanism pass first: same controlled stream, engine off. This is
+# the gate for the HTML5 door; the real title below still gates too.
+$mechHtml = Start-App -exe $probeLocal -exeArgs "--proof-stream=$proofStream --proof-referer=$proofReferer" -tag "mechanism-html5" -cdpPort "9222"
+Log "mechanism-html5: window $($mechHtml.MainWindowHandle), driving the setting over CDP"
+$mcode = 1
+try {
+  & node mivo-desktop/scripts/native-live-proof.mjs 9222 $outFull 2>&1 | ForEach-Object { Log "mechanism-html5 harness: $_" }
+  $mcode = $LASTEXITCODE
+} finally {
+  Stop-App $mechHtml "mechanism-html5"
+}
+Log "mechanism-html5: harness exit=$mcode"
+if ($mcode -ne 0) { $failed += "mechanism-html5: no video clock moved through the loopback door" }
+try { Stop-Process -Id $server.Id -Force -ErrorAction SilentlyContinue } catch { }
+Remove-Item $crashLog -ErrorAction SilentlyContinue
+
 $html = Start-App -exe $probeLocal -exeArgs "--proof=$TitleArg" -tag "html5" -cdpPort "9222"
 Log "html5: window $($html.MainWindowHandle), driving the setting over CDP"
 $code = 1
@@ -261,10 +346,14 @@ Log "---- what this run cannot prove ----"
   "the picture is captured from the desktop, so it proves what was drawn, not what a speaker played"
 ) | ForEach-Object { Log "limit: $_" }
 
+if ($reported.Count) {
+  Log "real-provider reality on this runner:"
+  $reported | ForEach-Object { Log "reality: $_" }
+}
 if ($failed.Count) {
   Log "NATIVE LIVE PROOF FAILED"
   $failed | ForEach-Object { Log "fail: $_" }
   exit 1
 }
-Log "NATIVE LIVE PROOF PASSED: installed app, real stream through the loopback door, moving picture, mpv's own load line, HTML5 frame"
+Log "NATIVE LIVE PROOF PASSED: installed app, controlled stream through the proxy and loopback door, moving picture, mpv's own load line, HTML5 clock through loopback, and the real provider stream played"
 exit 0

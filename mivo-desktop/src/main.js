@@ -11995,6 +11995,22 @@ async function proofFromArgs() {
   if (!invoke) return;
   let args = [];
   try { args = await invoke("boot_args") || []; } catch { return; }
+  const streamFlag = args.find((a) => String(a).startsWith("--proof-stream="));
+  if (streamFlag) {
+    // Mechanism proof: a stream under the runner's control, but routed
+    // exactly like a provider stream - referer attached, so the proxy is
+    // in the path, playlist children rewritten to the same door. It
+    // proves the chain, never a provider's willingness to serve.
+    if (!settings.onboarded) { settings.onboarded = true; saveSettings(); }
+    const streamUrl = String(streamFlag).slice(15);
+    const refFlag = args.find((a) => String(a).startsWith("--proof-referer="));
+    const referer = refFlag ? String(refFlag).slice(16) : null;
+    logEvent(`proof-stream start host=${hostOfUrl(streamUrl)} referer=${referer ? "yes" : "no"} nativeEngine=${settings.nativeEngine}`);
+    setTimeout(() => openPlayer(
+      { id: "__test__", title: "Proof stream", media_type: "movie" },
+      { streamUrl: proxyStreamUrl(streamUrl, referer, null, null), hls: true }), 1500);
+    return;
+  }
   const flag = args.find((a) => String(a).startsWith("--proof="));
   if (!flag) return;
   const [type, id, se, ep] = String(flag).slice(8).split(":");
@@ -17666,6 +17682,7 @@ function nativePlayAttempt(url, opts, fallbackHtml5) {
       options: nativePlayOptions(opts),
     });
     if (playback) playback.native = true;
+    logEvent(`native-play-issued host=${hostOfUrl(url)}`);
     pending.then(() => {
       logEvent(`native-play host=${hostOfUrl(url)}`
         + ` rect=${Math.round(r.width)}x${Math.round(r.height)}`
@@ -19071,7 +19088,11 @@ function renderVideoPlayer(item, url, opts = {}) {
     });
   };
   const attachHtml5 = () => {
-    if (!document.body.contains(video)) return;
+    if (!document.body.contains(video)) {
+      phaseLog(`player-attach fail reason=video-not-in-document host=${hostOfUrl(url)}`);
+      if (!failOnce("video-not-in-document")) setState("error");
+      return;
+    }
     if (isHls && window.Hls?.isSupported()) attachHls();
     else if (isHls) {
       // Cold engine: shell is already up; attach the moment the
