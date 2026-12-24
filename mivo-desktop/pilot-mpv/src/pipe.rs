@@ -31,6 +31,8 @@ const ERROR_PIPE_CONNECTED: u32 = 535;
 // fixed number of bytes and the drain rate can be exact.
 pub const BYTES_PER_SECOND: u64 = 44100 * 2;
 
+static COUNTER: AtomicU64 = AtomicU64::new(0);
+
 #[link(name = "kernel32")]
 extern "system" {
     fn CreateNamedPipeW(
@@ -74,7 +76,11 @@ pub struct Sink {
 /// The reader thread is not joined: the process exits when the gate is done,
 /// and a blocked ReadFile must not be able to hang the run.
 pub fn open(wav: PathBuf) -> Result<Sink, String> {
-    let pipe_path = format!("\\\\.\\pipe\\mivo-track-{}", std::process::id());
+    // One pipe per run: the gate opens two sinks in one process, and a name
+    // reused while the first is still closing makes the second ao fail to
+    // open and play nothing at all.
+    let n = COUNTER.fetch_add(1, Ordering::SeqCst);
+    let pipe_path = format!("\\\\.\\pipe\\mivo-track-{}-{}", std::process::id(), n);
     let name = wide(&pipe_path);
     // A small buffer on purpose: it is the lead the ao is allowed to get
     // ahead of the sound, and the switch guard is sized around it.
@@ -120,9 +126,23 @@ pub fn open(wav: PathBuf) -> Result<Sink, String> {
         }
         worker_connected.store(1, Ordering::SeqCst);
         let mut out = out;
-        // Placeholder sizes: the parser reads to the end of the file rather
-        // than trusting a header that is only written at close.
-        let _ = out.write_all(&[0u8; 44]);
+        // A real RIFF header with placeholder sizes: the parser reads to the
+        // end of the file rather than trusting a size only known at close,
+        // but it still wants a WAV in front of the samples.
+        let mut header = Vec::with_capacity(44);
+        header.extend_from_slice(b"RIFF");
+        header.extend_from_slice(&u32::MAX.to_le_bytes());
+        header.extend_from_slice(b"WAVEfmt ");
+        header.extend_from_slice(&16u32.to_le_bytes());
+        header.extend_from_slice(&1u16.to_le_bytes()); // PCM
+        header.extend_from_slice(&1u16.to_le_bytes()); // mono
+        header.extend_from_slice(&44100u32.to_le_bytes());
+        header.extend_from_slice(&(BYTES_PER_SECOND as u32).to_le_bytes());
+        header.extend_from_slice(&2u16.to_le_bytes()); // block align
+        header.extend_from_slice(&16u16.to_le_bytes()); // bits per sample
+        header.extend_from_slice(b"data");
+        header.extend_from_slice(&u32::MAX.to_le_bytes());
+        let _ = out.write_all(&header);
         let chunk = (BYTES_PER_SECOND / 10) as u32; // one tenth of a second
         let mut buf = vec![0u8; chunk as usize];
         loop {
