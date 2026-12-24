@@ -6493,6 +6493,9 @@ async fn search_subtitles_free(
     // imdb id at all, so when the id search comes back empty this is the
     // one query that can still find it.
     title: Option<String>,
+    // The facts the catalogue holds about the item, so the subtitle search
+    // can tell the series from a season, an arc or a film of the same name.
+    year: Option<i64>,
 ) -> Result<Vec<SubtitleHit>, String> {
     let numeric = imdb_id.trim().trim_start_matches("tt").to_string();
     if numeric.is_empty() || !numeric.chars().all(|c| c.is_ascii_digit()) {
@@ -6592,7 +6595,13 @@ async fn search_subtitles_free(
     // happens to carry.
     if out.is_empty() {
         if let Some(name) = title.as_deref() {
-            out = subf2m_language(name, &language).await;
+            out = subf2m_language(
+                name,
+                &language,
+                year.map(|y| y as i32),
+                season,
+                season.is_some() || episode.is_some(),
+            ).await;
         }
     }
     out.sort_by(|a, b| b.downloads.cmp(&a.downloads));
@@ -6718,11 +6727,181 @@ fn subf2m_lang(code: &str) -> Option<&'static str> {
     })
 }
 
-async fn subf2m_arabic(title: &str) -> Vec<SubtitleHit> {
-    subf2m_language(title, "ar").await
+// ---- subf2m: which title page a search result really is -------------------
+// The search page names every near miss with its year and how many
+// subtitles that page holds. Reading those facts, not only the slug, is what
+// lets the matcher rank the series above a season, an arc or a film, and
+// skip a page the site itself says is empty.
+#[derive(Debug, Clone, PartialEq)]
+struct Subf2mCandidate {
+    slug: String,
+    name: String,
+    year: Option<i32>,
+    count: usize,
 }
 
-async fn subf2m_language(title: &str, language: &str) -> Vec<SubtitleHit> {
+// Words that name something other than the work itself: a music video, a
+// compilation, a film cut out of a series. For an episode item every one of
+// them is a weaker candidate than the series page.
+const SUBF2M_NOISE: [&str; 22] = [
+    "movie", "film", "ova", "oad", "special", "specials", "arc", "recap",
+    "compilation", "opening", "ending", "amv", "ost", "soundtrack",
+    "trailer", "teaser", "dubbed", "cover", "lyrics", "full", "pv", "cm",
+];
+
+// The year the search page prints after a title: the last "(1999)" it shows.
+fn subf2m_name_year(name: &str) -> Option<i32> {
+    let ch: Vec<char> = name.chars().collect();
+    let mut found = None;
+    for i in 0..ch.len() {
+        if ch[i] != '(' || i + 5 >= ch.len() || ch[i + 5] != ')' { continue; }
+        let digits: String = ch[i + 1..i + 5].iter().collect();
+        if !digits.chars().all(|c| c.is_ascii_digit()) { continue; }
+        if let Ok(y) = digits.parse::<i32>() {
+            if (1900..=2100).contains(&y) { found = Some(y); }
+        }
+    }
+    found
+}
+
+// One entry per result: the slug it links to, the name it prints, the year
+// in that name and the subtitle count the page states.
+fn subf2m_candidates(html: &str) -> Vec<Subf2mCandidate> {
+    let mut out: Vec<Subf2mCandidate> = Vec::new();
+    let mut rest = html;
+    loop {
+        let Some(i) = rest.find("<div class=\"title\">") else { break };
+        let tail = &rest[i..];
+        let Some(a) = tail.find("/subtitles/") else { break };
+        let after = &tail[a + "/subtitles/".len()..];
+        let Some(q) = after.find('"') else { break };
+        let slug = after[..q].trim_matches('/').to_string();
+        let Some(gt) = after[q..].find('>') else { break };
+        let name_start = q + gt + 1;
+        let Some(lt) = after[name_start..].find("</a>") else { break };
+        let name = html_unescape(after[name_start..name_start + lt].trim());
+        let rest2 = &after[name_start + lt..];
+        let count = match rest2.find("subtle count") {
+            Some(c) => {
+                let tail2 = &rest2[c..];
+                match tail2.find('>') {
+                    Some(g) => {
+                        let digits: String = tail2[g + 1..].trim_start()
+                            .chars().take_while(|ch| ch.is_ascii_digit()).collect();
+                        digits.parse::<usize>().unwrap_or(0)
+                    }
+                    None => 0,
+                }
+            }
+            None => 0,
+        };
+        if !slug.is_empty() && !slug.contains('/') && !out.iter().any(|c| c.slug == slug) {
+            let year = subf2m_name_year(&name);
+            out.push(Subf2mCandidate { slug, name, year, count });
+        }
+        rest = rest2;
+    }
+    out
+}
+
+fn subf2m_season_word(t: &str) -> Option<i64> {
+    match t {
+        "first" | "1st" => Some(1),
+        "second" | "2nd" => Some(2),
+        "third" | "3rd" => Some(3),
+        "fourth" | "4th" => Some(4),
+        "fifth" | "5th" => Some(5),
+        _ => {
+            let rest = t.strip_prefix('s')?;
+            if rest.is_empty() || rest.len() > 2 { return None; }
+            let n = rest.parse::<i64>().ok()?;
+            if (1..=40).contains(&n) { Some(n) } else { None }
+        }
+    }
+}
+
+fn subf2m_slug_season(tokens: &[&str]) -> Option<i64> {
+    for (i, t) in tokens.iter().enumerate() {
+        if *t != "season" { continue; }
+        let Some(next) = tokens.get(i + 1) else { return None };
+        if let Some(n) = subf2m_season_word(next) { return Some(n); }
+        return next.parse::<i64>().ok();
+    }
+    tokens.iter().find_map(|t| subf2m_season_word(t))
+}
+
+// Rank the pages the search returned. Two terms that only ever add: how much
+// of the title the slug carries, and how much of the slug the title is, so a
+// long page that merely repeats the name cannot outrank the name itself.
+// Then the facts the catalogue holds: a year or a season that disagrees, a
+// narrower scope (a season, an arc, a film) and a slug that names something
+// other than the work all pull it down.
+fn subf2m_rank(
+    cands: &[Subf2mCandidate],
+    title: &str,
+    year: Option<i32>,
+    season: Option<i64>,
+    episodic: bool,
+) -> Vec<Subf2mCandidate> {
+    let words: Vec<String> = title.to_lowercase()
+        .split(|ch: char| !ch.is_alphanumeric())
+        .filter(|w| w.chars().count() > 2)
+        .map(|w| w.to_string())
+        .collect();
+    if words.is_empty() { return Vec::new(); }
+    let n_title = words.len() as i32;
+    let mut scored: Vec<(i32, usize, Subf2mCandidate)> = Vec::new();
+    for (idx, c) in cands.iter().enumerate() {
+        let slug = c.slug.to_lowercase();
+        let matched = words.iter().filter(|w| slug.contains(w.as_str())).count() as i32;
+        if matched == 0 { continue; }
+        let tokens: Vec<&str> = slug.split('-').filter(|t| !t.is_empty()).collect();
+        let n_slug = tokens.len().max(1) as i32;
+        let mut s = 100 * matched / n_title + 100 * matched / n_slug;
+        if let (Some(want), Some(have)) = (year, c.year) {
+            s += if want == have { 60 } else { -40 };
+        }
+        match subf2m_slug_season(&tokens) {
+            Some(ss) => s += if Some(ss) == season { 40 } else { -60 },
+            None => {
+                if tokens.iter().any(|t| *t == "season") && season.is_some() { s -= 60; }
+            }
+        }
+        if tokens.iter().any(|t| *t == "part" || *t == "cour") { s -= 40; }
+        if episodic {
+            let noise = tokens.iter().filter(|t| SUBF2M_NOISE.contains(t)).count() as i32;
+            s -= 90 * noise;
+        }
+        scored.push((s, idx, c.clone()));
+    }
+    scored.sort_by(|a, b| b.0.cmp(&a.0).then(a.1.cmp(&b.1)));
+    scored.into_iter().map(|(_, _, c)| c).collect()
+}
+
+// Rank first, then keep walking. The top page is a guess until the site
+// answers with files, and an empty Arabic page must not end the search: the
+// page it used to stop on for Demon Slayer holds none while the series page
+// holds a hundred.
+fn subf2m_walk(ranked: &[Subf2mCandidate]) -> Vec<Subf2mCandidate> {
+    ranked.iter().filter(|c| c.count > 0).take(4).cloned().collect()
+}
+
+async fn subf2m_arabic(
+    title: &str,
+    year: Option<i32>,
+    season: Option<i64>,
+    episodic: bool,
+) -> Vec<SubtitleHit> {
+    subf2m_language(title, "ar", year, season, episodic).await
+}
+
+async fn subf2m_language(
+    title: &str,
+    language: &str,
+    year: Option<i32>,
+    season: Option<i64>,
+    episodic: bool,
+) -> Vec<SubtitleHit> {
     let name = title.trim();
     if name.chars().count() < 2 { return Vec::new(); }
     let c = match client() { Ok(c) => c, Err(_) => return Vec::new() };
@@ -6733,46 +6912,40 @@ async fn subf2m_language(title: &str, language: &str) -> Vec<SubtitleHit> {
         Ok(r) if r.status().is_success() => r.text().await.unwrap_or_default(),
         _ => return Vec::new(),
     };
-    // Score every title page by how many of the name's words its slug
-    // carries: the search page lists near-misses first, and an Arabic
-    // file for the wrong film is worse than none at all.
-    let words: Vec<String> = name.to_lowercase()
-        .split(|ch: char| !ch.is_alphanumeric())
-        .filter(|w| w.chars().count() > 2).map(|w| w.to_string()).collect();
-    let mut best: Option<(usize, String)> = None;
-    for href in hrefs_under(&html, "/subtitles/") {
-        let slug = href.trim_start_matches("/subtitles/").to_string();
-        if slug.is_empty() || slug.contains('/') { continue; }
-        let score = words.iter().filter(|w| slug.contains(w.as_str())).count();
-        if score > 0 && best.as_ref().map(|(b, _)| score > *b).unwrap_or(true) {
-            best = Some((score, slug));
-        }
-    }
-    let (_, slug) = match best { Some(b) => b, None => return Vec::new() };
+    let cands = subf2m_candidates(&html);
+    let ranked = subf2m_rank(&cands, name, year, season, episodic);
     let Some(slug_lang) = subf2m_lang(language) else { return Vec::new() };
-    let list_url = format!("https://subf2m.co/subtitles/{slug}/{slug_lang}");
-    let list = match c.get(&list_url).header("User-Agent", SUBF2M_UA)
-        .timeout(Duration::from_secs(12)).send().await {
-        Ok(r) if r.status().is_success() => r.text().await.unwrap_or_default(),
-        _ => return Vec::new(),
-    };
-    let prefix = format!("/subtitles/{slug}/{slug_lang}/");
-    let label = slug.replace('-', " ");
     let mut out: Vec<SubtitleHit> = Vec::new();
-    for href in hrefs_under(&list, &prefix) {
-        let id = href.trim_start_matches(prefix.as_str()).to_string();
-        if id.is_empty() || !id.chars().all(|ch| ch.is_ascii_digit()) { continue; }
-        out.push(SubtitleHit {
-            source: Some("subf2m".to_string()),
-            file_id: 0,
-            language: language.to_string(),
-            release: Some(label.clone()),
-            downloads: 0,
-            download_url: Some(format!(
-                "https://subf2m.co/subtitles/{slug}/{slug_lang}/{id}/download")),
-            encoding: None,
-        });
-        if out.len() >= 12 { break; }
+    for cand in subf2m_walk(&ranked) {
+        let slug = cand.slug.clone();
+        let list_url = format!("https://subf2m.co/subtitles/{slug}/{slug_lang}");
+        let list = match c.get(&list_url).header("User-Agent", SUBF2M_UA)
+            .timeout(Duration::from_secs(12)).send().await {
+            Ok(r) if r.status().is_success() => r.text().await.unwrap_or_default(),
+            _ => continue,
+        };
+        let prefix = format!("/subtitles/{slug}/{slug_lang}/");
+        let label = if cand.name.is_empty() {
+            slug.replace('-', " ")
+        } else {
+            cand.name.clone()
+        };
+        for href in hrefs_under(&list, &prefix) {
+            let id = href.trim_start_matches(prefix.as_str()).to_string();
+            if id.is_empty() || !id.chars().all(|ch| ch.is_ascii_digit()) { continue; }
+            out.push(SubtitleHit {
+                source: Some("subf2m".to_string()),
+                file_id: 0,
+                language: language.to_string(),
+                release: Some(label.clone()),
+                downloads: 0,
+                download_url: Some(format!(
+                    "https://subf2m.co/subtitles/{slug}/{slug_lang}/{id}/download")),
+                encoding: None,
+            });
+            if out.len() >= 12 { break; }
+        }
+        if !out.is_empty() { break; }
     }
     out
 }
@@ -10333,5 +10506,454 @@ mod tests {
         let text = decode_subtitle_text(&raw, Some("ISO-8859-6"));
         assert!(text.chars().any(|c| ('\u{0600}'..='\u{06ff}')
             .contains(&c)), "{text}");
+    }
+}
+
+#[cfg(test)]
+mod subf2m_match_tests {
+    use super::*;
+
+    // What subf2m actually answered on the night of 24 Dec: every result the
+    // search page listed for each title, the count it stated for that page,
+    // and how many Arabic files the page itself held when asked.
+    struct Fixture {
+        title: &'static str,
+        year: Option<i32>,
+        season: Option<i64>,
+        episodic: bool,
+        cands: &'static [(&'static str, &'static str, usize)],
+        arabic: &'static [(&'static str, usize)],
+        legacy: Option<&'static str>,
+        fixed: Option<&'static str>,
+    }
+
+    const FIXTURES: [Fixture; 8] = [
+        Fixture {
+            title: "Naruto Shippuden",
+            year: Some(2007),
+            season: Some(1),
+            episodic: true,
+            cands: &[
+            ("naruto-shippuden", "Naruto Shippuden (2007)", 2016),
+            ("naruto-shippuden-movie-4-the-lost-tower", "Naruto Shippuden Movie 4 - The Lost Tower (2009)", 17),
+            ("naruto-shippuden-the-movie-bonds-2008", "Naruto Shippuden: The Movie - Bonds (2008)", 4),
+            ("naruto-shippuden-ova-hashirama-senju-vs-madara-uchiha", "Naruto Shippuden: OVA Hashirama Senju vs Madara Uchiha (2012)", 1),
+            ("naruto-shippden-the-movie", "Naruto Shippûden: The Movie (2007)", 1),
+            ("naruto-shippuden-384-a-heart-filled-with-comrades-2014-1", "Naruto Shippuden 384 A Heart Filled With Comrades (2014)", 0),
+            ("naruto-shippuden-384-a-heart-filled-with-comrades-2014", "Naruto Shippuden 384 A Heart Filled With Comrades (2014)", 0),
+            ("naruto-shippuden-dance-of-war-live-action-short-film", "Naruto Shippuden - Dance of War (Live Action Short Film) (2015)", 1),
+            ("naruto-shippuden-384-a-heart-filled-with-comrades", "Naruto Shippuden 384 A Heart Filled With Comrades (2014)", 0),
+            ("naruto-shippuden-movie-5-blood-prison", "Naruto Shippuuden: Movie 5 - Blood Prison (2011)", 28),
+            ],
+            arabic: &[
+            ("naruto-shippuden", 857),
+            ("naruto-shippuden-movie-4-the-lost-tower", 3),
+            ("naruto-shippuden-the-movie-bonds-2008", 0),
+            ("naruto-shippuden-ova-hashirama-senju-vs-madara-uchiha", 0),
+            ("naruto-shippden-the-movie", 0),
+            ("naruto-shippuden-384-a-heart-filled-with-comrades-2014-1", 0),
+            ("naruto-shippuden-384-a-heart-filled-with-comrades-2014", 0),
+            ("naruto-shippuden-dance-of-war-live-action-short-film", 1),
+            ("naruto-shippuden-384-a-heart-filled-with-comrades", 0),
+            ("naruto-shippuden-movie-5-blood-prison", 3),
+            ],
+            legacy: Some("naruto-shippuden"),
+            fixed: Some("naruto-shippuden"),
+        },
+        Fixture {
+            title: "Spy x Family",
+            year: Some(2022),
+            season: Some(1),
+            episodic: true,
+            cands: &[
+            ("spy-x-family", "SPY x FAMILY (2022)", 405),
+            ("spy-x-family-season-2", "Spy x Family Season 2 (2023)", 174),
+            ("spy-x-family-code-white-2023", "Spy x Family Code: White (2023) (2023)", 19),
+            ("spy-x-family-part-2", "SPY x FAMILY Part 2 (2022)", 248),
+            ("spy-x-family-season-3", "SPY x FAMILY - Season 3 (2022)", 93),
+            ("spy-second-season", "SPY - Second Season (2012)", 10),
+            ("spy-kids-armageddon", "Spy Kids: Armageddon (2023)", 88),
+            ("spy-first-season", "Spy - First Season (2011)", 18),
+            ("spy-2015", "Spy (2011)", 0),
+            ("spy-2023", "Spy (2023)", 11),
+            ],
+            arabic: &[
+            ("spy-x-family", 94),
+            ("spy-x-family-season-2", 40),
+            ("spy-x-family-code-white-2023", 2),
+            ("spy-x-family-part-2", 59),
+            ("spy-x-family-season-3", 0),
+            ("spy-second-season", 1),
+            ("spy-kids-armageddon", 4),
+            ("spy-first-season", 8),
+            ("spy-2015", 0),
+            ("spy-2023", 3),
+            ],
+            legacy: Some("spy-x-family"),
+            fixed: Some("spy-x-family"),
+        },
+        Fixture {
+            title: "One Piece",
+            year: Some(1999),
+            season: Some(1),
+            episodic: true,
+            cands: &[
+            ("one-piece-complete-series-wan-piisu-one-piece", "One Piece (1999)", 3631),
+            ("one-piece-first-season", "One Piece - First Season (2023)", 160),
+            ("one-piece-season-2", "ONE PIECE - Season 2 (2023)", 25),
+            ("one-piece-episode-of-luffy", "One Piece: Episode of Luffy - Hand Island no Bouken (2012)", 6),
+            ("one-piece-the-movie-9-episode-of-chopper-bloom-in-the-winter-miracle-sakura-episodo-obu-choppa-fuyu-ni-saku-kiseki-no-sakura", "One Piece Movie 9: Episode of Chopper Plus - Fuyu ni Saku, Kiseki no Sakura (2007)", 17),
+            ("one-piece-the-movie-6baron-omatsuri-and-the-secret-island-omatsuri-danshaku-to-himitsu-no-shima", "One Piece Movie 6: Omatsuri Danshaku to Himitsu no Shima (2005)", 13),
+            ("one-piece-movie-13-gold", "One Piece Film Gold (2016)", 45),
+            ("one-piece-3d-gekisou-trap-coaster", "One Piece 3D: Gekisou! Trap Coaster (2011)", 2),
+            ("one-piece-the-movie-3-choppers-kingdom-on-the-island-of-strange-animals-chinjou-shima-no-chopper-oukoku", "One Piece Movie 3: Chinjuu-jima no Chopper Oukoku (2002)", 18),
+            ("one-piece-promotion-reflection", "One Piece: Promotion Reflection (2010)", 1),
+            ],
+            arabic: &[
+            ("one-piece-complete-series-wan-piisu-one-piece", 1977),
+            ("one-piece-first-season", 6),
+            ("one-piece-season-2", 0),
+            ("one-piece-episode-of-luffy", 3),
+            ("one-piece-the-movie-9-episode-of-chopper-bloom-in-the-winter-miracle-sakura-episodo-obu-choppa-fuyu-ni-saku-kiseki-no-sakura", 5),
+            ("one-piece-the-movie-6baron-omatsuri-and-the-secret-island-omatsuri-danshaku-to-himitsu-no-shima", 3),
+            ("one-piece-movie-13-gold", 10),
+            ("one-piece-3d-gekisou-trap-coaster", 1),
+            ("one-piece-the-movie-3-choppers-kingdom-on-the-island-of-strange-animals-chinjou-shima-no-chopper-oukoku", 3),
+            ("one-piece-promotion-reflection", 0),
+            ],
+            legacy: Some("one-piece-complete-series-wan-piisu-one-piece"),
+            fixed: Some("one-piece-complete-series-wan-piisu-one-piece"),
+        },
+        Fixture {
+            title: "Jujutsu Kaisen",
+            year: Some(2020),
+            season: Some(1),
+            episodic: true,
+            cands: &[
+            ("jujutsu-kaisen-season-3", "Jujutsu Kaisen - Season 3 (2020)", 122),
+            ("jujutsu-kaisen", "Jujutsu Kaisen (2020)", 228),
+            ("jujutsu-kaisen-season-0", "Jujutsu Kaisen - Others (2020)", 0),
+            ("jujutsu-kaisen-first-season", "Jujutsu Kaisen - First Season (2020)", 122),
+            ("jujutsu-kaisen-second-season", "Jujutsu Kaisen - Second Season (2023)", 502),
+            ("jujutsu-kaisen-0", "Jujutsu Kaisen 0: The Movie (Gekijouban Jujutsu Kaisen 0 / 劇場版 呪術廻戦 0) (2021)", 81),
+            ("jujutsu-kaisen-execution-shibuya-incident-x-the-culling-game-begins-2025", "JUJUTSU KAISEN: Execution -Shibuya Incident x The Culling Game Begins- (2025) (2025)", 2),
+            ("jujutsu-kaisen-hidden-inventory-premature-death-the-movie-2025", "JUJUTSU KAISEN: Hidden Inventory / Premature Death - The Movie (2025) (2025)", 11),
+            ],
+            arabic: &[
+            ("jujutsu-kaisen-season-3", 7),
+            ("jujutsu-kaisen", 85),
+            ("jujutsu-kaisen-season-0", 0),
+            ("jujutsu-kaisen-first-season", 64),
+            ("jujutsu-kaisen-second-season", 108),
+            ("jujutsu-kaisen-0", 12),
+            ("jujutsu-kaisen-execution-shibuya-incident-x-the-culling-game-begins-2025", 0),
+            ("jujutsu-kaisen-hidden-inventory-premature-death-the-movie-2025", 1),
+            ],
+            legacy: Some("jujutsu-kaisen-season-3"),
+            fixed: Some("jujutsu-kaisen"),
+        },
+        Fixture {
+            title: "Attack on Titan",
+            year: Some(2013),
+            season: Some(1),
+            episodic: true,
+            cands: &[
+            ("attack-on-titan-the-movie-the-last-attack-2024", "Attack on Titan the Movie: The Last Attack (2024)", 15),
+            ("attack-on-titan-2013", "Attack On Titan (2013)", 0),
+            ("attack-on-titan", "Attack on Titan (2022)", 7),
+            ("attack-on-titan-fourth-season", "Shingeki no Kyojin: The Final Season (Attack on Titan The Final Season) (2020)", 2),
+            ("attack-on-titan-completion-2013-23-english-dubbed-subtitles", "Attack On Titan Completion 2013-23 English Dubbed Subtitles (2013)", 1),
+            ("attack-on-titan-requiem-2025-1-season-0", "Attack on Titan: Requiem - Others (2025)", 1),
+            ("attack-on-titan-smoke-signal-of-fight-back", "Attack on Titan: Smoke Signal of Fight Back (2015)", 0),
+            ("attack-on-titan-crimson-bow-and-arrow", "Attack on Titan: Crimson Bow and Arrow (2014)", 3),
+            ("attack-on-titan-live-avtion-2adiboyheckin", "Attack on Titan live avtion 2(adiboy.heck.in) (2015)", 0),
+            ("attack-on-titan-part-2-end-of-the-world", "Shingeki no Kyojin Movie Part 2 (Attack on Titan II: End of the World) (2015)", 47),
+            ],
+            arabic: &[
+            ("attack-on-titan-the-movie-the-last-attack-2024", 3),
+            ("attack-on-titan-2013", 0),
+            ("attack-on-titan", 0),
+            ("attack-on-titan-fourth-season", 1),
+            ("attack-on-titan-completion-2013-23-english-dubbed-subtitles", 0),
+            ("attack-on-titan-requiem-2025-1-season-0", 1),
+            ("attack-on-titan-smoke-signal-of-fight-back", 0),
+            ("attack-on-titan-crimson-bow-and-arrow", 1),
+            ("attack-on-titan-live-avtion-2adiboyheckin", 0),
+            ("attack-on-titan-part-2-end-of-the-world", 4),
+            ],
+            legacy: Some("attack-on-titan-the-movie-the-last-attack-2024"),
+            fixed: Some("attack-on-titan-crimson-bow-and-arrow"),
+        },
+        Fixture {
+            title: "Demon Slayer: Kimetsu no Yaiba",
+            year: Some(2019),
+            season: Some(1),
+            episodic: true,
+            cands: &[
+            ("gekijo-ban-kimetsu-no-yaiba-mugen-jo-hen-2025", "Demon Slayer: Kimetsu no Yaiba Infinity Castle (2025) (2025)", 81),
+            ("demon-slayer-kimetsu-no-yaiba-the-hashira-meeting-arc-2020", "Demon Slayer: Kimetsu no Yaiba - The Hashira Meeting Arc (2020) (2020)", 1),
+            ("demon-slayer-kimetsu-no-yaiba-opening-full-gurenge-cover-by-shironeko-lisa", "Demon Slayer: Kimetsu no Yaiba Opening Full - Gurenge | Cover by ShiroNeko【鬼滅の刃 / LiSA 紅蓮華 】 (2019)", 3),
+            ("demon-slayer-kimetsu-no-yaiba-2019-opening-full", "Demon Slayer (Kimetsu no Yaiba) 2019 Opening Full (2019)", 1),
+            ("demon-slayer-kimetsu-no-yaiba-tsuzumi-mansion-arc-2022", "Demon Slayer: Kimetsu no Yaiba - Tsuzumi Mansion Arc (2022)", 1),
+            ("demon-slayer-to-the-hashira-training-kimetsu-no-yaiba-hashira-geiko-hen", "Demon Slayer : To the Hashira Training (Kimetsu no Yaiba - Hashira Geiko Hen) (2024)", 3),
+            ("demon-slayer-the-movie-mugen-train", "Kimetsu no Yaiba Movie: Mugen Ressha-hen (Demon Slayer the Movie: Mugen Train) (2020)", 99),
+            ("kimetsu-no-yaiba", "Kimetsu no Yaiba (Demon Slayer) (2019)", 349),
+            ("kimetsu-no-yaiba-katanakaji-no-sato-hen-demon-slayer-swordsmith-village-arc", "Kimetsu no Yaiba: Katanakaji no Sato-hen (Demon Slayer: Swordsmith Village Arc) (2023)", 267),
+            ("kimetsu-no-yaiba-yuukaku-hen-demon-slayer-entertainment-district-arc", "Kimetsu no Yaiba: Yuukaku-hen (Demon Slayer: Entertainment District Arc) (2021)", 365),
+            ],
+            arabic: &[
+            ("gekijo-ban-kimetsu-no-yaiba-mugen-jo-hen-2025", 19),
+            ("demon-slayer-kimetsu-no-yaiba-the-hashira-meeting-arc-2020", 0),
+            ("demon-slayer-kimetsu-no-yaiba-opening-full-gurenge-cover-by-shironeko-lisa", 0),
+            ("demon-slayer-kimetsu-no-yaiba-2019-opening-full", 0),
+            ("demon-slayer-kimetsu-no-yaiba-tsuzumi-mansion-arc-2022", 0),
+            ("demon-slayer-to-the-hashira-training-kimetsu-no-yaiba-hashira-geiko-hen", 1),
+            ("demon-slayer-the-movie-mugen-train", 12),
+            ("kimetsu-no-yaiba", 100),
+            ("kimetsu-no-yaiba-katanakaji-no-sato-hen-demon-slayer-swordsmith-village-arc", 49),
+            ("kimetsu-no-yaiba-yuukaku-hen-demon-slayer-entertainment-district-arc", 111),
+            ],
+            legacy: Some("demon-slayer-kimetsu-no-yaiba-the-hashira-meeting-arc-2020"),
+            fixed: Some("kimetsu-no-yaiba"),
+        },
+        Fixture {
+            title: "Kaiju No. 8",
+            year: Some(2024),
+            season: Some(1),
+            episodic: true,
+            cands: &[
+            ("kaiju-no-8-season-2", "Kaiju No. 8 - Season 2 (2024)", 102),
+            ("kaiju-no-8-hoshinas-day-off-season-0-2025", "Kaiju No. 8: Hoshina&#39;s Day Off - Extras (Complete Series) (2025)", 2),
+            ("kaiju-no-8-mission-recon-2025", "Kaiju No. 8: Mission Recon (2025)", 4),
+            ("kaijuu-8-gou-kaiju-no-8", "Kaijuu 8-gou (Kaiju No. 8) (2024)", 102),
+            ("the-war-of-the-gargantuas", "The War of the Gargantuas (Furankenshutain no kaijû: Sanda tai Gaira) (1966)", 2),
+            ("children-of-the-sea", "Kaijuu no Kodomo (Children of the Sea) (2019)", 24),
+            ("son-of-godzilla-kaijt-no-kessen-gojira-no-musuko", "Son of Godzilla (Kaijûtô no kessen: Gojira no musuko) (1967)", 7),
+            ("kaiju-girl-caramelise-season-1-2026", "KAIJU GIRL CARAMELISE - Season 1 (2026)", 28),
+            ("kaij-daisens", "Kaijû daisensô (1965)", 8),
+            ("kaiju-club", "Kaiju Club (2017)", 1),
+            ],
+            arabic: &[
+            ("kaiju-no-8-season-2", 10),
+            ("kaiju-no-8-hoshinas-day-off-season-0-2025", 0),
+            ("kaiju-no-8-mission-recon-2025", 1),
+            ("kaijuu-8-gou-kaiju-no-8", 16),
+            ("the-war-of-the-gargantuas", 0),
+            ("children-of-the-sea", 6),
+            ("son-of-godzilla-kaijt-no-kessen-gojira-no-musuko", 1),
+            ("kaiju-girl-caramelise-season-1-2026", 1),
+            ("kaij-daisens", 3),
+            ("kaiju-club", 0),
+            ],
+            legacy: Some("kaiju-no-8-season-2"),
+            fixed: Some("kaijuu-8-gou-kaiju-no-8"),
+        },
+        Fixture {
+            title: "Oshi no Ko",
+            year: Some(2023),
+            season: Some(1),
+            episodic: true,
+            cands: &[
+            ("oshi-no-ko-the-final-act-2024", "Oshi no Ko: The Final Act (2024)", 7),
+            ("oshi-no-ko-my-star", "Oshi no Ko (My Star / [推しの子]) (2023)", 164),
+            ("oshi-no-ko-season-3", "【OSHI NO KO】 - Season 3 (2023)", 38),
+            ("oshinoko-2024-season-1-2024", "Oshinoko (推しの子) - Season 1 (2024)", 6),
+            ("my-fair-prince-prince-of-push-oshi-no-ojisama", "My Fair Prince (Prince of Push / Oshi no Ojisama / 推しの王子様) (2021)", 27),
+            ("watashi-no-oshi-wa-akuyaku-reijou-im-in-love-with-the-villainess", "Watashi no Oshi wa Akuyaku Reijou. (I&#39;m in Love with the Villainess) (2023)", 35),
+            ("oshi-ga-budoukan-ittekuretara-shinu", "Oshi ga Budoukan Ittekuretara Shinu (2020)", 13),
+            ("oshi-is-fully-in-bloom-2024", "Oshi Is Fully in Bloom (2024) (2024)", 1),
+            ("mute-samurai-oshi-samurai", "Mute Samurai (Oshi Samurai) (1973)", 1),
+            ],
+            arabic: &[
+            ("oshi-no-ko-the-final-act-2024", 1),
+            ("oshi-no-ko-my-star", 29),
+            ("oshi-no-ko-season-3", 0),
+            ("oshinoko-2024-season-1-2024", 1),
+            ("my-fair-prince-prince-of-push-oshi-no-ojisama", 7),
+            ("watashi-no-oshi-wa-akuyaku-reijou-im-in-love-with-the-villainess", 6),
+            ("oshi-ga-budoukan-ittekuretara-shinu", 9),
+            ("oshi-is-fully-in-bloom-2024", 0),
+            ("mute-samurai-oshi-samurai", 0),
+            ],
+            legacy: Some("oshi-no-ko-the-final-act-2024"),
+            fixed: Some("oshi-no-ko-my-star"),
+        },
+    ];
+
+    fn html_of(f: &Fixture) -> String {
+        let mut s = String::new();
+        for (slug, name, count) in f.cands {
+            s.push_str(&format!(
+                "<li>\n<div class=\"title\"> <a href=\"/subtitles/{slug}\">{name} </a> </div>\n\
+                 <div class=\"subtle count\"> {count} subtitles </div>\n</li>\n"));
+        }
+        s
+    }
+
+    // The matcher as it shipped: the highest word count wins, and the one
+    // page it lands on is the only one it ever asks for.
+    fn legacy_pick(html: &str, title: &str) -> Option<String> {
+        let words: Vec<String> = title.to_lowercase()
+            .split(|ch: char| !ch.is_alphanumeric())
+            .filter(|w| w.chars().count() > 2).map(|w| w.to_string()).collect();
+        let mut best: Option<(usize, String)> = None;
+        for href in hrefs_under(html, "/subtitles/") {
+            let slug = href.trim_start_matches("/subtitles/").to_string();
+            if slug.is_empty() || slug.contains('/') { continue; }
+            let score = words.iter().filter(|w| slug.contains(w.as_str())).count();
+            if score > 0 && best.as_ref().map(|(b, _)| score > *b).unwrap_or(true) {
+                best = Some((score, slug));
+            }
+        }
+        best.map(|(_, s)| s)
+    }
+
+    fn arabic_files(f: &Fixture, slug: &str) -> usize {
+        f.arabic.iter().find(|(s, _)| *s == slug).map(|(_, n)| *n).unwrap_or(0)
+    }
+
+    // Rank, then walk until a page answers with files, exactly as the
+    // command does; only the network is replaced by the recorded counts.
+    fn fixed_pick(f: &Fixture) -> Option<String> {
+        let cands = subf2m_candidates(&html_of(f));
+        let ranked = subf2m_rank(&cands, f.title, f.year, f.season, f.episodic);
+        for cand in subf2m_walk(&ranked) {
+            if arabic_files(f, &cand.slug) > 0 { return Some(cand.slug); }
+        }
+        None
+    }
+
+    fn cand(slug: &str, name: &str, count: usize) -> Subf2mCandidate {
+        Subf2mCandidate {
+            slug: slug.to_string(),
+            name: name.to_string(),
+            year: subf2m_name_year(name),
+            count,
+        }
+    }
+
+    #[test]
+    fn the_search_page_reads_as_its_results() {
+        let f = &FIXTURES[4];
+        let cands = subf2m_candidates(&html_of(f));
+        assert_eq!(cands.len(), f.cands.len(), "one candidate per result");
+        let film = cands.iter()
+            .find(|c| c.slug == "attack-on-titan-the-movie-the-last-attack-2024")
+            .expect("the 2024 film is one of the results");
+        assert_eq!(film.year, Some(2024));
+        assert_eq!(film.count, 3);
+        assert_eq!(film.name, "Attack on Titan the Movie: The Last Attack (2024)");
+    }
+
+    // The acceptance table. Before: what the shipped matcher picked for each
+    // title. After: what the fixed one picks.
+    #[test]
+    fn the_six_titles_before_and_after() {
+        let expected = [
+            ("Naruto Shippuden", "naruto-shippuden", "naruto-shippuden"),
+            ("Spy x Family", "spy-x-family", "spy-x-family"),
+            ("One Piece", "one-piece-complete-series-wan-piisu-one-piece",
+             "one-piece-complete-series-wan-piisu-one-piece"),
+            ("Jujutsu Kaisen", "jujutsu-kaisen-season-3", "jujutsu-kaisen"),
+            ("Attack on Titan", "attack-on-titan-the-movie-the-last-attack-2024",
+             "attack-on-titan-crimson-bow-and-arrow"),
+            ("Demon Slayer: Kimetsu no Yaiba",
+             "demon-slayer-kimetsu-no-yaiba-the-hashira-meeting-arc-2020",
+             "kimetsu-no-yaiba"),
+        ];
+        for (title, before, after) in expected {
+            let f = FIXTURES.iter().find(|f| f.title == title).expect("in the table");
+            assert_eq!(legacy_pick(&html_of(f), f.title).as_deref(), Some(before),
+                "{title}: the old matcher's page");
+            assert_eq!(fixed_pick(f).as_deref(), Some(after), "{title}: the fixed matcher's page");
+            assert!(arabic_files(f, after) > 0, "{title}: the page it lands on holds Arabic files");
+        }
+    }
+
+    #[test]
+    fn the_three_that_were_right_keep_their_counts() {
+        let want = [("Naruto Shippuden", 857), ("Spy x Family", 94),
+                    ("One Piece", 1977)];
+        for (title, files) in want {
+            let f = FIXTURES.iter().find(|f| f.title == title).unwrap();
+            assert_eq!(arabic_files(f, f.fixed.unwrap()), files, "{title}");
+        }
+    }
+
+    #[test]
+    fn the_three_that_were_wrong_lose_their_page() {
+        let f = FIXTURES.iter().find(|f| f.title == "Jujutsu Kaisen").unwrap();
+        assert_eq!(arabic_files(f, "jujutsu-kaisen-season-3"), 7);
+        assert_eq!(arabic_files(f, "jujutsu-kaisen"), 85);
+        let f = FIXTURES.iter()
+            .find(|f| f.title == "Demon Slayer: Kimetsu no Yaiba").unwrap();
+        assert_eq!(arabic_files(f, "demon-slayer-kimetsu-no-yaiba-the-hashira-meeting-arc-2020"), 0);
+        assert_eq!(arabic_files(f, "kimetsu-no-yaiba"), 100);
+    }
+
+    // Attack on Titan is the one title the fix cannot give the series page:
+    // both pages that are the series answered 0 Arabic files, so no ranking
+    // reaches them. What the fix does is take the 2024 film out of the top
+    // spot instead of presenting it as the match.
+    #[test]
+    fn attack_on_titan_series_pages_hold_no_arabic() {
+        let f = FIXTURES.iter().find(|f| f.title == "Attack on Titan").unwrap();
+        assert_eq!(arabic_files(f, "attack-on-titan"), 0);
+        assert_eq!(arabic_files(f, "attack-on-titan-2013"), 0);
+        let picked = fixed_pick(f).expect("some page answers");
+        assert_ne!(picked, "attack-on-titan-the-movie-the-last-attack-2024");
+        assert!(arabic_files(f, &picked) > 0);
+    }
+
+    // Two titles that are not in the table, run cold through the same code.
+    #[test]
+    fn two_cold_titles() {
+        for (title, before, after) in [
+            ("Kaiju No. 8", "kaiju-no-8-season-2", "kaijuu-8-gou-kaiju-no-8"),
+            ("Oshi no Ko", "oshi-no-ko-the-final-act-2024", "oshi-no-ko-my-star"),
+        ] {
+            let f = FIXTURES.iter().find(|f| f.title == title).unwrap();
+            assert_eq!(legacy_pick(&html_of(f), f.title).as_deref(), Some(before), "{title}: before");
+            assert_eq!(fixed_pick(f).as_deref(), Some(after), "{title}: after");
+            assert!(arabic_files(f, after) > 0, "{title}: files on the page it picks");
+        }
+    }
+
+    #[test]
+    fn an_empty_page_does_not_end_the_search() {
+        let cands = vec![
+            cand("some-show-2019", "Some Show (2019)", 0),
+            cand("some-show-season-1", "Some Show - Season 1 (2022)", 40),
+        ];
+        let ranked = subf2m_rank(&cands, "Some Show", Some(2019), Some(1), true);
+        assert_eq!(ranked[0].slug, "some-show-2019", "the series page still ranks first");
+        let walk = subf2m_walk(&ranked);
+        assert_eq!(walk[0].slug, "some-show-season-1",
+            "the walk skips the page the site itself says holds nothing");
+    }
+
+    #[test]
+    fn a_film_or_a_season_does_not_outrank_the_series() {
+        let cands = vec![
+            cand("some-show-the-movie-2024", "Some Show: The Movie (2024)", 30),
+            cand("some-show-season-3", "Some Show - Season 3 (2022)", 50),
+            cand("some-show", "Some Show (2019)", 5),
+        ];
+        let ranked = subf2m_rank(&cands, "Some Show", Some(2019), Some(1), true);
+        let order: Vec<&str> = ranked.iter().map(|c| c.slug.as_str()).collect();
+        assert_eq!(order[0], "some-show", "the series page leads");
+        let series = order.iter().position(|s| *s == "some-show").unwrap();
+        assert!(series < order.iter().position(|s| *s == "some-show-the-movie-2024").unwrap());
+        assert!(series < order.iter().position(|s| *s == "some-show-season-3").unwrap());
+    }
+
+    #[test]
+    fn a_matching_year_still_beats_a_near_miss() {
+        let cands = vec![
+            cand("some-show-season-2-2023", "Some Show - Season 2 (2023)", 20),
+            cand("some-show-season-2-2019", "Some Show - Season 2 (2019)", 20),
+        ];
+        let ranked = subf2m_rank(&cands, "Some Show", Some(2019), Some(2), true);
+        assert_eq!(ranked[0].slug, "some-show-season-2-2019");
     }
 }

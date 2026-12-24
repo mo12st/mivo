@@ -13401,6 +13401,9 @@ function discoverSubtitles(item, episode, onUpdate, opts = {}) {
           // language with no hit, never an error to explain.
           const subArgs = { imdbId: subImdbId, season: episode?.season ?? null,
             episode: episode?.episode ?? null, language: lang,
+            // The year the catalogue holds, so a search result carrying a
+            // different one cannot outrank the item itself.
+            year: Number(item?.year) || null,
             // The keyless source searches by id first and, when that
             // finds nothing, by this name: an anime's Arabic file is
             // rarely attached to the same id as its English one.
