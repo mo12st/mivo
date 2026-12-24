@@ -129,7 +129,7 @@ jobs:
             if ([int]$s.from_aid -eq 1 -and [int]$s.to_aid -ne 2) { throw "the forward switch did not ask for track 2" }
             if ([int]$s.from_aid -eq 2 -and [int]$s.to_aid -ne 1) { throw "the reverse switch did not ask for track 1" }
             if ([int]$s.before_hz -eq [int]$s.after_hz) { throw "the switch $($s.name) asserts one frequency twice" }
-            "track gate: switch $($s.name) at $($s.switch_pos)s, $($s.before.Count) slices before at $($s.before_hz) Hz, $($s.after.Count) after at $($s.after_hz) Hz" |
+            "track gate: switch $($s.name) asked at $($s.requested_pos)s, the sound changed at $($s.measured_pos)s (lag $($s.lag)s), $($s.before.Count) slices before at $($s.before_hz) Hz, $($s.after.Count) after at $($s.after_hz) Hz" |
               Tee-Object -FilePath pilot-verify.txt -Append
           }
           if ([int]$j.subs.control_pixels -ne 0) { throw "the control frame is not stable: $($j.subs.control_pixels) px" }

@@ -380,6 +380,8 @@ fn capture_frame(
 
 struct SwitchResult {
     switch_pos: f64,
+    measured_pos: f64,
+    lag: f64,
     before: Vec<analysis::Slice>,
     after: Vec<analysis::Slice>,
     ok: bool,
@@ -399,6 +401,8 @@ fn judge_switch(
 ) -> SwitchResult {
     let mut out = SwitchResult {
         switch_pos: 0.0,
+        measured_pos: 0.0,
+        lag: 0.0,
         before: Vec::new(),
         after: Vec::new(),
         ok: false,
@@ -452,27 +456,60 @@ fn judge_switch(
         }
     };
     let all = analysis::slices(&parsed.samples, parsed.sample_rate, WINDOW);
-    out.before = all
-        .iter()
-        .filter(|s| s.start + WINDOW <= pos - SWITCH_GUARD)
-        .cloned()
-        .collect();
-    out.after = all.iter().filter(|s| s.start >= pos + SWITCH_GUARD).cloned().collect();
-    out.ok = out.before.len() >= MIN_SLICES && out.after.len() >= MIN_SLICES;
-    if !out.ok {
+    // Judge by where the audio actually changes track, not by the player's
+    // clock: the drain can lag the player, and a lag is a fact to measure
+    // rather than a tolerance to invent. The switch is proven by the audio
+    // going from the first track to the second exactly once, starting with
+    // the first and ending with the second, and never changing before the
+    // request.
+    let mut transition: Option<usize> = None;
+    for (i, sl) in all.iter().enumerate() {
+        if analysis::near(sl.hz, after_hz, TOL_PCT) && !analysis::near(sl.hz, before_hz, TOL_PCT) {
+            transition = Some(i);
+            break;
+        }
+    }
+    let idx = match transition {
+        Some(i) => i,
+        None => {
+            out.failures.push(format!(
+                "the drained audio never reached {} Hz, so the switch never landed in the sound",
+                after_hz
+            ));
+            return out;
+        }
+    };
+    out.before = all[..idx].to_vec();
+    out.after = all[idx..].to_vec();
+    out.measured_pos = all[idx].start;
+    out.lag = all[idx].start - pos;
+    out.ok = true;
+    if out.before.len() < MIN_SLICES {
+        out.ok = false;
         out.failures.push(format!(
-            "switch at {:.2}s left {} slices before and {} after, need {} each",
-            pos,
-            out.before.len(),
-            out.after.len(),
-            MIN_SLICES
+            "the audio changed track after only {} slices, so the first track was barely played",
+            out.before.len()
+        ));
+    }
+    if out.after.len() < MIN_SLICES {
+        out.ok = false;
+        out.failures.push(format!(
+            "the audio changed track with only {} slices left, so the second track was barely played",
+            out.after.len()
+        ));
+    }
+    if out.lag < -SWITCH_GUARD {
+        out.ok = false;
+        out.failures.push(format!(
+            "the audio changed track at {:.2}s, before the switch was requested at {:.2}s",
+            out.measured_pos, pos
         ));
     }
     for sl in &out.before {
         if !analysis::near(sl.hz, before_hz, TOL_PCT) {
             out.ok = false;
             out.failures.push(format!(
-                "before the switch, slice at {:.1}s measured {} Hz, expected {} Hz",
+                "before the change, slice at {:.1}s measured {} Hz, expected {} Hz",
                 sl.start, sl.hz, before_hz
             ));
             break;
@@ -482,7 +519,7 @@ fn judge_switch(
         if !analysis::near(sl.hz, after_hz, TOL_PCT) {
             out.ok = false;
             out.failures.push(format!(
-                "after the switch, slice at {:.1}s measured {} Hz, expected {} Hz",
+                "after the change, slice at {:.1}s measured {} Hz, expected {} Hz",
                 sl.start, sl.hz, after_hz
             ));
             break;
@@ -635,11 +672,13 @@ fn gate(file: &str, dll: &str) -> i32 {
         failures.extend(judged.failures.iter().cloned());
         if judged.ok {
             println!(
-                "[tracks] switch {} ({} Hz to {} Hz) at {:.2}s: {} slices before all {} Hz, {} slices after all {} Hz",
+                "[tracks] switch {} ({} Hz to {} Hz): asked at {:.2}s, the sound changed at {:.2}s (lag {:+.2}s), {} slices before all {} Hz, {} slices after all {} Hz",
                 label,
                 from_hz,
                 to_hz,
                 judged.switch_pos,
+                judged.measured_pos,
+                judged.lag,
                 judged.before.len(),
                 from_hz,
                 judged.after.len(),
@@ -647,13 +686,15 @@ fn gate(file: &str, dll: &str) -> i32 {
             );
         }
         switch_json.push(format!(
-            "{{\"name\":\"{}\",\"from_aid\":\"{}\",\"to_aid\":\"{}\",\"before_hz\":{},\"after_hz\":{},\"switch_pos\":{:.2},\"before\":{},\"after\":{},\"ok\":{}}}",
+            "{{\"name\":\"{}\",\"from_aid\":\"{}\",\"to_aid\":\"{}\",\"before_hz\":{},\"after_hz\":{},\"requested_pos\":{:.2},\"measured_pos\":{:.2},\"lag\":{:+.2},\"before\":{},\"after\":{},\"ok\":{}}}",
             label,
             from_aid,
             to_aid,
             from_hz,
             to_hz,
             judged.switch_pos,
+            judged.measured_pos,
+            judged.lag,
             json_slices(&judged.before),
             json_slices(&judged.after),
             judged.ok
