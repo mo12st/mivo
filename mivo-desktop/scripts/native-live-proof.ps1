@@ -316,7 +316,8 @@ $server = Start-Process -FilePath "node" -PassThru -RedirectStandardOutput $serv
   "mivo-desktop/scripts/proof-stream-server.mjs",
   "mivo-desktop/tests/media/hls-ar-two",
   $portFile,
-  $proofReferer)
+  $proofReferer,
+  "6")
 $until = (Get-Date).AddSeconds(30)
 while ((Get-Date) -lt $until -and -not (Test-Path $portFile)) { Start-Sleep -Milliseconds 250 }
 if (-not (Test-Path $portFile)) { throw "proof stream server never wrote its port" }
@@ -599,11 +600,39 @@ try {
     if (-not $ctlAfter -or $ctlAfter -eq $geoJson.timeText) {
       $failed += "click-control: the clock stopped after a click outside the picture ($($geoJson.timeText) -> $ctlAfter), so the harness is not clicking where it thinks"
     }
+    # The control case and its geometry reads outlast the idle timer, so
+    # the row can be opacity:0 / pointer-events:none by now. A real cursor
+    # sweep across the row is the user action that wakes it; wait until
+    # geometry says the row accepts pointers before the OS click, instead
+    # of clicking a faded row and calling the button dead.
+    $wakeGeo = $null
+    $wakeCeiling = (Get-Date).AddSeconds(15)
+    while ((Get-Date) -lt $wakeCeiling) {
+      [void][NativeWin]::SetForegroundWindow($geo.MainWindowHandle)
+      foreach ($dx in @(140, 70, 0, 70, 0)) {
+        [void][NativeWin]::SetCursorPos(($cx + $dx), $cy)
+        [NativeWin]::mouse_event(0x0001, 0, 0, 0, [IntPtr]::Zero)
+        Start-Sleep -Milliseconds 80
+      }
+      & node mivo-desktop/scripts/native-geometry.mjs 9222 $outFull 2>&1 | ForEach-Object { Log "click-wake harness: $_" }
+      $wakeGeo = Get-Content (Join-Path $outFull "geometry.json") -Raw | ConvertFrom-Json
+      Log "click-wake: idle=$($wakeGeo.idle) atPlay=$($wakeGeo.atPlay | ConvertTo-Json -Compress) time=$($wakeGeo.timeText)"
+      if (-not $wakeGeo.idle -and $wakeGeo.atPlay -and
+          [double]$wakeGeo.atPlay.ctlOpacity -gt 0.9 -and
+          $wakeGeo.atPlay.ctlPointer -ne "none") { break }
+    }
+    if (-not $wakeGeo -or $wakeGeo.idle -or -not $wakeGeo.atPlay -or
+        [double]$wakeGeo.atPlay.ctlOpacity -le 0.9 -or
+        $wakeGeo.atPlay.ctlPointer -eq "none") {
+      $failed += "click-wake: the control row never became pointer-accepting after a real cursor sweep (idle=$($wakeGeo.idle) atPlay=$($wakeGeo.atPlay | ConvertTo-Json -Compress))"
+    }
+    $ctlAfter = $wakeGeo.timeText
     Log "click: OS click on play at screen $cx,$cy time-before=$ctlAfter"
-    $diag = "play=$($geoJson.play | ConvertTo-Json -Compress) inner=$($geoJson.inner | ConvertTo-Json -Compress) dpr=$($geoJson.dpr) origin=$($origin.Left),$($origin.Top) class=$($geoJson.playerClass) atPlay=$($geoJson.atPlay | ConvertTo-Json -Compress)"
+    $diag = "play=$($geoJson.play | ConvertTo-Json -Compress) inner=$($geoJson.inner | ConvertTo-Json -Compress) dpr=$($geoJson.dpr) origin=$($origin.Left),$($origin.Top) class=$($geoJson.playerClass) atPlay=$($wakeGeo.atPlay | ConvertTo-Json -Compress)"
     Write-Host "::warning title=click-diag::$($diag -replace '%', '%25')"
     [void][NativeWin]::SetForegroundWindow($geo.MainWindowHandle)
     [void][NativeWin]::SetCursorPos($cx, $cy)
+    [NativeWin]::mouse_event(0x0001, 0, 0, 0, [IntPtr]::Zero)
     Start-Sleep -Milliseconds 300
     [NativeWin]::mouse_event(0x0002, 0, 0, 0, [IntPtr]::Zero)
     Start-Sleep -Milliseconds 80
@@ -628,7 +657,14 @@ try {
     }
     function Click-At([int]$x, [int]$y) {
       [void][NativeWin]::SetForegroundWindow($geo.MainWindowHandle)
-      [void][NativeWin]::SetCursorPos($x, $y)
+      # Arrive like a hand, not a teleport: the idle row and the forwarded
+      # picture pointer both wake on movement, and SetCursorPos alone was
+      # not reliably delivered as mousemove on the runner.
+      foreach ($dx in @(90, 45, 0)) {
+        [void][NativeWin]::SetCursorPos(($x + $dx), $y)
+        [NativeWin]::mouse_event(0x0001, 0, 0, 0, [IntPtr]::Zero)
+        Start-Sleep -Milliseconds 80
+      }
       Start-Sleep -Milliseconds 300
       [NativeWin]::mouse_event(0x0002, 0, 0, 0, [IntPtr]::Zero)
       Start-Sleep -Milliseconds 80
@@ -674,7 +710,26 @@ try {
         $failed += "click-picture-resume: clicking the picture again did not resume ($picResumed1 -> $picResumed2)"
       }
       # Hover over the picture must wake the HTML row (forwarded move).
-      [void][NativeWin]::SetCursorPos($px, $py)
+      # First prove the row actually went idle; waking an awake row would
+      # pass without any forwarded pointer reaching the app.
+      $idleGeo = $null
+      $idleCeiling = (Get-Date).AddSeconds(10)
+      while ((Get-Date) -lt $idleCeiling) {
+        Start-Sleep -Seconds 1
+        & node mivo-desktop/scripts/native-geometry.mjs 9222 $outFull 2>&1 | ForEach-Object { Log "hover-idle harness: $_" }
+        $idleGeo = Get-Content (Join-Path $outFull "geometry.json") -Raw | ConvertFrom-Json
+        if ($idleGeo.idle) { break }
+      }
+      Log "hover-idle: idle=$($idleGeo.idle) class=$($idleGeo.playerClass)"
+      if (-not $idleGeo.idle) { $failed += "hover: controls never went idle, so hover wake was not measured" }
+      # Sweep across the picture with real move events; a teleport to the
+      # centre proved nothing about forwarded hover on the runner.
+      [void][NativeWin]::SetForegroundWindow($geo.MainWindowHandle)
+      foreach ($dx in @(-160, -80, 0, 80, 0)) {
+        [void][NativeWin]::SetCursorPos(($px + $dx), $py)
+        [NativeWin]::mouse_event(0x0001, 0, 0, 0, [IntPtr]::Zero)
+        Start-Sleep -Milliseconds 120
+      }
       Start-Sleep -Milliseconds 600
       & node mivo-desktop/scripts/native-geometry.mjs 9222 $outFull 2>&1 | ForEach-Object { Log "hover harness: $_" }
       $hoverJson = Get-Content (Join-Path $outFull "geometry.json") -Raw | ConvertFrom-Json
@@ -683,7 +738,12 @@ try {
       # Double-click centre toggles fullscreen, second exits.
       function DblClick-At([int]$x, [int]$y) {
         [void][NativeWin]::SetForegroundWindow($geo.MainWindowHandle)
-        [void][NativeWin]::SetCursorPos($x, $y); Start-Sleep -Milliseconds 200
+        foreach ($dx in @(80, 40, 0)) {
+          [void][NativeWin]::SetCursorPos(($x + $dx), $y)
+          [NativeWin]::mouse_event(0x0001, 0, 0, 0, [IntPtr]::Zero)
+          Start-Sleep -Milliseconds 80
+        }
+        Start-Sleep -Milliseconds 200
         foreach ($i in 1..2) {
           [NativeWin]::mouse_event(0x0002,0,0,0,[IntPtr]::Zero); Start-Sleep -Milliseconds 60
           [NativeWin]::mouse_event(0x0004,0,0,0,[IntPtr]::Zero); Start-Sleep -Milliseconds 120
