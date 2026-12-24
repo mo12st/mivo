@@ -33,7 +33,7 @@ test("a missing stage does not invent a gap", () => {
 });
 
 test("each provider's time is split into search and page", () => {
-  const i = main.indexOf("phaseLog(`hunt-provider provider=");
+  const i = main.indexOf("searchMs=${searchMs}"); // settle line; the queued line comes first now
   assert.ok(i > 0, "no per-provider hunt line");
   const fn = main.slice(i - 200, i + 1200);
   assert.ok(fn.includes("searchMs=${searchMs}"), fn);

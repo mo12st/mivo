@@ -152,3 +152,14 @@ test("the version is one number in package.json, tauri.conf.json and Cargo.toml"
   assert.equal(conf, pkg);
   assert.equal(cargo, pkg);
 });
+
+test("every planned provider leaves a trace before its lane wait", () => {
+  // Run 51615771358: hunt n=8 in 815ms, Miruro/Anikoto/GogoAnime zero
+  // log lines - a provider returning zero (or never settling) left no
+  // trace, so the log could not distinguish planned/queued/empty.
+  assert.match(main, /hunt-plan providers=\$\{providers\.length\}`\n\s+\+ ` names=\$\{providers\.map\(\(p\) => p\.internalName\)\.join\(","\)\}/);
+  const queued = main.indexOf("state=queued idx=${provIdx}");
+  const lane = main.indexOf("await laneGate(provIdx");
+  assert.ok(queued > 0 && lane > queued,
+    "queued line must precede the lane wait it explains");
+});

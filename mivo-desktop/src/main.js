@@ -14509,6 +14509,9 @@ async function collectCandidatesInner(item, episode, run, opts = {}) {
     setStatus(`cur:${prov.internalName}`, prov.name, "queued");
     let finishHunt = () => {};
     jobs.push((async () => {
+      phaseLog(`hunt-provider provider=${prov.internalName} state=queued idx=${provIdx}`,
+        { provider: prov.internalName, reason: "queued",
+          work: item?.id, ep: episode ? `S${episode.season}E${episode.episode}` : "-" });
       await laneGate(provIdx, seriesPin ? 3 : 5, seriesPin ? 1800 : 3500); // v1.8.133 pin + backups: a full pinned server must not strand the episode // v1.8.110 regression restore: anime lane 3 + 6s tail (v1.8.109) made anime open slow; verified sources waited behind unverified core
       setStatus(`cur:${prov.internalName}`, prov.name, "searching");
       // v1.8.82: one provider's own time, split into its two requests.
@@ -15105,7 +15108,15 @@ async function collectCandidatesInner(item, episode, run, opts = {}) {
   // Race: start as soon as a direct stream appears instead of
   // waiting for every plugin/extractor. The rest keep searching
   // and extracting in the background.
-  phaseLog(`hunt-plan providers=${providers.length} ext=${extQueue.length}`
+  // Names, not only a count: run 51615771358 hunted n=8 in 815ms and
+  // Miruro (first in plan), Anikoto and GogoAnime left zero log lines,
+  // so the log could not say whether they were planned, queued behind
+  // the lane gate, or settled empty. The plan names them and each job
+  // logs state=queued before its lane wait; the settle line
+  // (hunt-provider ... state=found/no-links/no-results/failed) closes it.
+  phaseLog(`hunt-plan providers=${providers.length}`
+    + ` names=${providers.map((p) => p.internalName).join(",")}`
+    + ` ext=${extQueue.length}`
     + ` guessed=${extQueue.filter((x) => x.guessed).length}`
     + ` resting=${extPlan.resting.length} deferred=${extPlan.deferred.length}`
     + ` fgQueries=${queries.length} bgQueries=${queryPlan.background.length}`
@@ -17515,6 +17526,18 @@ function nativePlayOptions(opts) {
   };
 }
 
+// Transport from the app's own control row to mpv. The row is the
+// controls on the native path now that the picture window stops above
+// it; mpv's bar is off there.
+function nativeCommand(name, arg) {
+  try {
+    const invoke = window.__TAURI__?.core?.invoke || window.__TAURI__?.invoke;
+    if (!invoke) return;
+    invoke("mpv_command", { name, arg: String(arg ?? "") })
+      .catch((e) => logEvent(`native-command-failed ${name} ${String(e?.message || e).slice(0, 80)}`));
+  } catch { /* a dead button must say so in the log, not throw */ }
+}
+
 function nativeTellBar(name, arg) {
   try {
     const invoke = window.__TAURI__?.core?.invoke || window.__TAURI__?.invoke;
@@ -17621,16 +17644,30 @@ function nativeVideoRect() {
   // picture starts below the header; the mpv bar owns the bottom.
   const top = el.querySelector(".top")?.getBoundingClientRect();
   const inset = top ? Math.max(0, Math.round(top.bottom - r.top)) : 0;
+  // The picture ends above the control strip. 1.8.189 ran the window to
+  // the bottom of the player, so it sat over the HTML controls and
+  // every click in that rectangle died on the video window - the
+  // picture played and nothing responded. The timeline is the top of
+  // the strip that must stay clickable.
+  const tl = el.querySelector("#p-tl")?.getBoundingClientRect()
+    || el.querySelector(".ctl")?.getBoundingClientRect();
+  const bottom = tl ? Math.max(0, Math.round(r.top + r.height - tl.top)) : 0;
   return { x: Math.round(r.left), y: Math.round(r.top) + inset,
     w: Math.max(1, Math.round(r.width)),
-    h: Math.max(1, Math.round(r.height) - inset) };
+    h: Math.max(1, Math.round(r.height) - inset - bottom) };
 }
 function nativeSyncRect(force = false) {
   if (!currentPlayback?.native) return;
   const invoke = window.__TAURI__?.core?.invoke || window.__TAURI__?.invoke;
   if (!invoke) return;
-  if ($("#modal")) {
+  // A dialog or a player panel (audio/subs, quality, more) is HTML the
+  // picture window would cover; hide the picture while one is open so
+  // its rows can be clicked, same as the modal rule.
+  const panelOpen = ["#p-aspanel", "#p-qmenu", "#p-moremenu", "#p-smenu"]
+    .some((sel) => { const n = $(sel); return n && !n.hidden; });
+  if ($("#modal") || panelOpen) {
     invoke("mpv_place", { x: 0, y: 0, w: 0, h: 0 }).catch(() => {});
+    nativeRect = null;
     return;
   }
   const r = nativeVideoRect();
@@ -17717,10 +17754,10 @@ function nativePlayAttempt(url, opts, fallbackHtml5) {
       candidates: Array.isArray(opts?.candidates) ? opts.candidates : [],
     };
     const pending = invoke("mpv_play", {
-      // Forced on: the HTML control row is hidden on the native path,
-      // so mpv's bar is the only bottom controls there are. Letting the
-      // setting turn it off would leave a player with no controls.
-      url, headers, nativeControls: true,
+      // Off: the app's own control row is the controls, in the strip
+      // the picture window no longer covers. mpv's bar inside the
+      // picture would be a second, competing row.
+      url, headers, nativeControls: false,
       // A title resumes where it was left; 0 means from the start.
       start: Number(opts?.start) || 0,
       x: Math.round(r.x ?? r.left), y: Math.round(r.y ?? r.top),
@@ -17728,9 +17765,8 @@ function nativePlayAttempt(url, opts, fallbackHtml5) {
       options: nativePlayOptions(opts),
     });
     if (playback) playback.native = true;
-    // The app's own bottom control row is dead on the native path by
-    // design: mpv's bar is the controls there, and the HTML row would
-    // sit under the video window. Hide it rather than leave it covered.
+    // native-on marks the path for styling/state only; the control row
+    // stays visible and clickable below the picture window.
     document.querySelector("#player")?.classList.add("native-on");
     logEvent(`native-play-issued host=${hostOfUrl(url)}`);
     pending.then(() => {
@@ -17979,8 +18015,11 @@ function renderVideoPlayer(item, url, opts = {}) {
     : { cors: audio8dCorsClean, retryWithoutCorsOnError: false };
   if (corsPlan.cors) video.crossOrigin = "anonymous";
   engine?.setRate(opts.rate || settings.playbackRate || 1);
-  const togglePlay = () => { engine ? (engine.paused() ? engine.play() : engine.pause())
-    : (video.paused ? video.play().catch(() => {}) : video.pause()); };
+  const togglePlay = () => {
+    if (currentPlayback?.native) { nativeCommand("pause"); return; }
+    engine ? (engine.paused() ? engine.play() : engine.pause())
+      : (video.paused ? video.play().catch(() => {}) : video.pause());
+  };
   playBtn.onclick = togglePlay;
   let clickTimer = null;
   const flashSeek = (label, side) => {
@@ -18515,11 +18554,13 @@ function renderVideoPlayer(item, url, opts = {}) {
   // Debounced seeking: rapid clicks / arrow keys / scrub drags
   // coalesce into ONE real seek, so the stream buffers once.
   let seekTimer = null, seekTarget = null, scrubbing = false;
+  const durNow = () => currentPlayback?.native ? nativeDur : (video.duration || 0);
+  const posNow = () => currentPlayback?.native ? nativePos : (video.currentTime || 0);
   const paintSeek = (p) => {
     fill.style.width = p * 100 + "%"; kn.style.left = p * 100 + "%";
     tip.style.left = p * 100 + "%";
-    tip.textContent = fmtTime(p * (video.duration || 0));
-    timeEl.textContent = `${fmtTime(p * (video.duration || 0))} / ${fmtTime(video.duration)}`;
+    tip.textContent = fmtTime(p * durNow());
+    timeEl.textContent = `${fmtTime(p * durNow())} / ${fmtTime(durNow())}`;
   };
   const scheduleSeek = (t, delay = 180) => {
     const ranges = [];
@@ -18527,13 +18568,15 @@ function renderVideoPlayer(item, url, opts = {}) {
       ranges.push({ start: video.seekable.start(i), end: video.seekable.end(i) }); }
     catch { /* no seekable info yet */ }
     seekTarget = ORCH?.clampSeekTarget
-      ? ORCH.clampSeekTarget(t, video.duration, ranges)
-      : Math.min(Math.max(0, t), Math.max(0, (video.duration || t + 1) - 0.5));
-    if (Number.isFinite(video.duration) && video.duration > 0)
-      paintSeek(seekTarget / video.duration);
+      ? ORCH.clampSeekTarget(t, durNow(), ranges)
+      : Math.min(Math.max(0, t), Math.max(0, (durNow() || t + 1) - 0.5));
+    if (Number.isFinite(durNow()) && durNow() > 0)
+      paintSeek(seekTarget / durNow());
     clearTimeout(seekTimer);
     seekTimer = setTimeout(() => {
-      if (seekTarget != null && Math.abs(video.currentTime - seekTarget) > 0.4) {
+      if (seekTarget != null && currentPlayback?.native) {
+        nativeCommand("seek", seekTarget.toFixed(3));
+      } else if (seekTarget != null && Math.abs(video.currentTime - seekTarget) > 0.4) {
         learnFromSeek(video.currentTime, seekTarget);
         const ranges = [];
         try { for (let i = 0; i < video.buffered.length; i++)
@@ -18555,22 +18598,22 @@ function renderVideoPlayer(item, url, opts = {}) {
   tl.addEventListener("pointerdown", (e) => {
     scrubbing = true; tl.classList.add("scrub");
     tl.setPointerCapture?.(e.pointerId);
-    scheduleSeek(posOf(e) * (video.duration || 0), 400);
+    scheduleSeek(posOf(e) * durNow(), 400);
   });
   tl.addEventListener("pointermove", (e) => {
     const p = posOf(e);
     tip.style.left = p * 100 + "%";
-    tip.textContent = fmtTime(p * (video.duration || 0));
-    if (scrubbing) scheduleSeek(p * (video.duration || 0), 400);
+    tip.textContent = fmtTime(p * durNow());
+    if (scrubbing) scheduleSeek(p * durNow(), 400);
   });
   const endScrub = (e) => {
     if (!scrubbing) return;
     scrubbing = false; tl.classList.remove("scrub");
-    scheduleSeek(posOf(e) * (video.duration || 0), 0);
+    scheduleSeek(posOf(e) * durNow(), 0);
   };
   tl.addEventListener("pointerup", endScrub);
   tl.addEventListener("pointercancel", endScrub);
-  const jump = (d) => scheduleSeek((seekTarget ?? video.currentTime) + d, 220);
+  const jump = (d) => scheduleSeek((seekTarget ?? posNow()) + d, 220);
   $("#p-back10").onclick = () => jump(-settings.seekStep);
   $("#p-fwd10").onclick = () => jump(settings.seekStep);
   const volBtn = $("#p-mute"), vol = $("#p-vol");
@@ -18584,10 +18627,18 @@ function renderVideoPlayer(item, url, opts = {}) {
     }
   };
   volBtn.onclick = () => {
+    if (currentPlayback?.native) { nativeCommand("mute"); return; }
     if (engine) engine.setMuted(!engine.muted()); else video.muted = !video.muted;
     syncVol();
   };
   vol.oninput = () => {
+    if (currentPlayback?.native) {
+      nativeCommand("volume", vol.value);
+      if (settings.rememberVolume) {
+        settings.defaultVolume = Number(vol.value); saveSettings();
+      }
+      return;
+    }
     if (engine) { engine.setVolume(vol.value / 100); engine.setMuted(false); }
     else { video.volume = vol.value / 100; video.muted = false; }
     syncVol(); rememberVol();
@@ -18600,7 +18651,7 @@ function renderVideoPlayer(item, url, opts = {}) {
   const wake = () => {
     el.classList.remove("idle");
     clearTimeout(idleTimer);
-    idleTimer = setTimeout(() => { if (!video.paused) el.classList.add("idle"); }, (settings.controlsHideSec || 3) * 1000);
+    idleTimer = setTimeout(() => { if (currentPlayback?.native ? !nativePaused : !video.paused) el.classList.add("idle"); }, (settings.controlsHideSec || 3) * 1000);
   };
   el.addEventListener("mousemove", wake);
   wake();
@@ -19359,8 +19410,20 @@ function renderVideoPlayer(item, url, opts = {}) {
   // real playhead advance only (a seek is not watching). A film that stops
   // on an error says so; a film that reaches its end runs the same
   // autoplay-next path the HTML5 "ended" event runs.
-  let nativePos = 0, nativeDur = 0, nativeSavedAt = -1;
+  let nativePos = 0, nativeDur = 0, nativeSavedAt = -1, nativePaused = false;
   nativeSink = (state) => {
+    if (!!state?.paused !== nativePaused)
+      logEvent(`native-pause state=${state.paused ? "paused" : "playing"} at=${(Number(state?.time) || 0).toFixed(1)}`);
+    nativePaused = !!state?.paused;
+    // The app row is the controls, so mpv's clock paints it: play icon,
+    // timeline fill and the time readout, same shapes HTML5 paints.
+    playBtn.innerHTML = ic(nativePaused ? "play" : "pause");
+    el.classList.toggle("on", !nativePaused);
+    if (nativeDur > 0 && seekTarget == null) {
+      const p = Math.min(1, Math.max(0, (Number(state?.time) || 0) / nativeDur));
+      fill.style.width = p * 100 + "%"; kn.style.left = p * 100 + "%";
+    }
+    timeEl.textContent = `${fmtTime(Number(state?.time) || 0)} / ${fmtTime(nativeDur)}`;
     const time = Number(state?.time) || 0;
     const dur = Number(state?.dur) || 0;
     if (dur > 0) nativeDur = dur;
@@ -19581,7 +19644,8 @@ function renderVideoPlayer(item, url, opts = {}) {
   }
   function setRate(r) {
     settings.playbackRate = r; saveSettings();
-    if (engine) engine.setRate(r); else video.playbackRate = r;
+    if (currentPlayback?.native) nativeCommand("speed", r);
+    else if (engine) engine.setRate(r); else video.playbackRate = r;
     paintSpeed();
   }
   paintSpeed();
