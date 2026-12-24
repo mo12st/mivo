@@ -8928,6 +8928,14 @@ pub(crate) fn strip_url_query(message: &str) -> String {
     out
 }
 
+/// The front door the players should use. None when the loopback socket
+/// did not bind, and then the webview keeps the custom scheme, which is
+/// exactly the behaviour every build before this one had.
+#[tauri::command]
+fn stream_base() -> Option<String> {
+    loopback::base()
+}
+
 /// The Copy logs button merges the two JS rings, so a paste from the owner
 /// has never contained a single Rust line: every proxy and native decision
 /// lives in crash.log and was invisible in the one artifact he can send.
@@ -9782,7 +9790,7 @@ pub fn run() {
             log_line("boot", "setup done");
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![app_log, crash_log_tail, boot_args, save_brand_evidence, export_brand_evidence, render_heartbeat, set_gpu_pref, get_home, get_catalog_page, search_titles, get_details, get_manifest, get_streams, provider_search, provider_links, provider_search_ext, provider_links_ext, fetch_plugin_bytes, provider_specs, extract_stream, register_stream_session, probe_stream_size, find_season_trailer, mal_details, fetch_repository, fetch_mega_repositories, cast_photos, search_subtitles, download_subtitle, search_subtitles_free, download_subtitle_free, download_subtitle_url, search_subtitles_wyzie, download_subtitle_wyzie, download_subtitle_subf2m, google_sign_in, google_refresh, google_token_store, google_token_delete, subtitle_key_store, subtitle_key_load, subtitle_key_delete, google_drive_load, google_drive_save, open_external, app_info, check_update, download_update, install_update, downloads::download_start, downloads::download_list, downloads::download_pause, downloads::download_resume, downloads::download_cancel, downloads::download_delete, downloads::download_get_dir, downloads::download_set_dir, downloads::download_open_dir, page_text, mpv_window::mpv_play, mpv_window::mpv_stop, mpv_window::mpv_place, mpv_window::mpv_send, mpv_window::mpv_status, mpv_window::mpv_dll_path, subs_pick::subs_load_file, frame_export::frame_image_bytes, frame_export::frame_write, mpv_window::mpv_shader_presets])
+        .invoke_handler(tauri::generate_handler![app_log, crash_log_tail, stream_base, boot_args, save_brand_evidence, export_brand_evidence, render_heartbeat, set_gpu_pref, get_home, get_catalog_page, search_titles, get_details, get_manifest, get_streams, provider_search, provider_links, provider_search_ext, provider_links_ext, fetch_plugin_bytes, provider_specs, extract_stream, register_stream_session, probe_stream_size, find_season_trailer, mal_details, fetch_repository, fetch_mega_repositories, cast_photos, search_subtitles, download_subtitle, search_subtitles_free, download_subtitle_free, download_subtitle_url, search_subtitles_wyzie, download_subtitle_wyzie, download_subtitle_subf2m, google_sign_in, google_refresh, google_token_store, google_token_delete, subtitle_key_store, subtitle_key_load, subtitle_key_delete, google_drive_load, google_drive_save, open_external, app_info, check_update, download_update, install_update, downloads::download_start, downloads::download_list, downloads::download_pause, downloads::download_resume, downloads::download_cancel, downloads::download_delete, downloads::download_get_dir, downloads::download_set_dir, downloads::download_open_dir, page_text, mpv_window::mpv_play, mpv_window::mpv_stop, mpv_window::mpv_place, mpv_window::mpv_send, mpv_window::mpv_status, mpv_window::mpv_dll_path, subs_pick::subs_load_file, frame_export::frame_image_bytes, frame_export::frame_write, mpv_window::mpv_shader_presets])
         .build(tauri::generate_context!());
     let app = match app {
         Ok(app) => app,

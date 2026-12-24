@@ -2294,6 +2294,19 @@ async function tmdbIdFor(item) {
   }
   return remember(null);
 }
+// The player's front door. The proxy answers on a real loopback socket as
+// well as on the custom scheme, and the socket is the default: both players
+// expect a real HTTP origin (status codes, Range, CORS) and the scheme only
+// exists inside WebView2. The scheme stays the fallback, which is what a
+// failed bind leaves behind, and it is what every URL in the app's own data
+// still says, so attribution and candidate identity do not move.
+let streamBase = null;
+const playerUrl = (u) => {
+  const s = String(u || "");
+  const scheme = "http://mivo-stream.localhost";
+  if (!streamBase || !s.startsWith(scheme)) return s;
+  return streamBase + s.slice(scheme.length);
+};
 // Extracted streams sit behind CDN Referer/CORS checks: play them
 // through the Rust mivo-stream proxy, which replays the Referer and
 // rewrites HLS playlists. Just the video, in Mivo's own player.
@@ -18688,7 +18701,7 @@ function renderVideoPlayer(item, url, opts = {}) {
     hls.on(window.Hls.Events.LEVEL_UPDATED, retuneHlsTimeouts);
     hls.on(window.Hls.Events.FRAG_CHANGED, retuneHlsTimeouts);
     opts.hlsStage = "manifest";
-    hls.loadSource(url);
+    hls.loadSource(playerUrl(url));
     hls.attachMedia(video);
     // Subtitle selection is Mivo's, never the manifest's: a
     // DEFAULT=YES rendition auto-showing behind the panel both
@@ -19085,8 +19098,8 @@ function renderVideoPlayer(item, url, opts = {}) {
         if (!failOnce("hls-engine-load-failed")) setState("error");
       });
     } else {
-      phaseLog(`player-attach direct host=${hostOfUrl(url)}`);
-      video.src = url;
+      phaseLog(`player-attach direct host=${hostOfUrl(url)} door=${streamBase ? "loopback" : "scheme"}`);
+      video.src = playerUrl(url);
       // Use the same metadata/canplay retry as the default HTML5 path.
       const startPlay = () => {
         if (opts.paused || !document.body.contains(video)) return;
@@ -22530,6 +22543,13 @@ afterPaint(async () => {
   }));
   Promise.resolve(loadDone).catch(() => {}).then(async () => {
     await yieldMain();
+    // Which door the players use. Answered once, before any play: a failed
+    // bind leaves the custom scheme as the only door, and the app says so.
+    bootStep("stream-base", async () => {
+      try { streamBase = (await invoke("stream_base")) || null; }
+      catch { streamBase = null; }
+      phaseLog(`stream-base door=${streamBase ? "loopback" : "scheme"}`);
+    });
     bootStep("welcome", () => {
       const show = ORCH?.shouldShowWelcome
         ? ORCH.shouldShowWelcome({ hadSettings: hadSettingsRaw,

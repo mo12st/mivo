@@ -104,7 +104,8 @@ async function main() {
   const videoState = () => evalJs(`(() => {
     const v = document.querySelector('#p-video') || document.querySelector('#player video');
     return v ? { ready: v.readyState, t: v.currentTime, paused: v.paused,
-      w: v.videoWidth, err: v.error ? v.error.code : null } : null;
+      w: v.videoWidth, err: v.error ? v.error.code : null,
+      src: String(v.currentSrc || v.src || "") } : null;
   })()`).catch(() => null);
   const ring = () => evalJs("(window.__mivoPhaseRing || []).map(String)").catch(() => []);
 
@@ -121,12 +122,17 @@ async function main() {
   const shot = await send("Page.captureScreenshot", { format: "png" });
   if (shot?.data) writeFileSync(`${outDir}/player-html5.png`, Buffer.from(shot.data, "base64"));
 
-  log(`ok=${ok} video=${JSON.stringify(last)}`);
+  // Which door the picture came through. The whole point of this pass is
+  // that it is the loopback socket and not the custom scheme, so it is
+  // measured rather than assumed.
+  const door = /^http:\/\/127\.0\.0\.1:\d+\//.test(String(last?.src || ""))
+    ? "loopback" : (last?.src ? "other" : "none");
+  log(`ok=${ok} door=${door} video=${JSON.stringify(last)}`);
   for (const l of lines.filter((l) => /open-player|hls-attach|proxy|extract-fail|media-guard|native/.test(l)).slice(-25)) {
     log(`ring ${l.replace(/^\S+\s+/, "")}`);
   }
   writeFileSync(`${outDir}/proof-html5.json`, JSON.stringify({
-    ok, video: last, ring: lines, at: new Date().toISOString() }, null, 2));
+    ok, door, video: last, ring: lines, at: new Date().toISOString() }, null, 2));
   ws.close();
   process.exit(ok ? 0 : 2);
 }

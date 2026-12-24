@@ -89,6 +89,13 @@ fn bind() -> Option<String> {
     }
 }
 
+/// The base the app should hand a player, or None when the socket did not
+/// open. The webview asks for it at boot and uses it for both players; the
+/// custom scheme stays the fallback, which is what a failed bind leaves.
+pub fn base() -> Option<String> {
+    BASE.get().and_then(|b| b.clone())
+}
+
 /// 128 bits from the OS-seeded generator. Guessing it is not a threat model
 /// this port has to survive; being unguessable at all is.
 fn new_token() -> String {
@@ -173,6 +180,17 @@ fn serve(mut stream: TcpStream) {
     let method = parts.next().unwrap_or("");
     let target = parts.next().unwrap_or("");
     let head_only = method == "HEAD";
+    if method == "OPTIONS" {
+        // A byte-range playlist fetch from the webview is a cross-origin
+        // request carrying Range, which the browser preflights.
+        let mut h = text_headers();
+        h.push(("Access-Control-Allow-Origin".to_string(), "*".to_string()));
+        h.push(("Access-Control-Allow-Methods".to_string(), "GET, HEAD, OPTIONS".to_string()));
+        h.push(("Access-Control-Allow-Headers".to_string(), "range, origin, accept".to_string()));
+        h.push(("Access-Control-Max-Age".to_string(), "600".to_string()));
+        write_response(&mut stream, 204, &h, b"", false);
+        return;
+    }
     if !(method == "GET" || head_only) {
         write_response(&mut stream, 405, &text_headers(), b"method", false);
         return;
