@@ -357,6 +357,19 @@ if (-not $mechPic.found) {
   if ($mshapeA.colours -lt 8) { $failed += "mechanism: the video rect is flat ($($mshapeA.colours) colours), so the picture is not on the screen" }
   if ($mshapeA.luminance -lt 8) { $failed += "mechanism: the video rect is black (mean luminance $($mshapeA.luminance)), so the picture is drawn but not composited" }
   if ($mmoved -lt 0.002) { $failed += "mechanism: two grabs of the video rect three seconds apart are the same picture (changed=$mmoved)" }
+  # The bar: mpv draws Mivo's bar inside the picture and its own report says
+  # where. Without a bar inside the picture, the only controls left are the
+  # app's HTML ones, which sit inside this same rect and cannot be on screen.
+  $mechReport = "$mechMpv.json"
+  if (Test-Path $mechReport) {
+    try {
+      $rep = Get-Content $mechReport -Raw | ConvertFrom-Json
+      Log "mechanism: mpv bar bar_top=$($rep.bar_top) bar_height=$($rep.bar_height) tier=$($rep.tier) time=$($rep.time_pos)/$($rep.duration)"
+      if (-not ($rep.bar_height -gt 0)) { $failed += "mechanism: mpv reports no bar inside the picture (bar_height=$($rep.bar_height))" }
+    } catch { Log "mechanism: mpv report unreadable, so the bar was not measured" }
+  } else {
+    Log "mechanism: no mpv report beside its screenshot, so the bar was not measured"
+  }
 }
 if (Test-Path $crashLog) {
   Copy-Item $crashLog (Join-Path $outFull "crash.log.mechanism") -Force

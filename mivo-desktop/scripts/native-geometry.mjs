@@ -105,6 +105,31 @@ async function main() {
   }
   if (!snap) { log("no snapshot: the page never answered"); process.exit(0); }
 
+  // What is inside #player, element by element, with the rect it occupies.
+  // The picture is its own window now, so this dump beside the screen grab
+  // is what says which of the app's own elements the window covers.
+  const dom = await evalJs(`(() => {
+    const root = document.querySelector('#player');
+    if (!root) return [];
+    const out = [];
+    const walk = (el, depth) => {
+      if (out.length > 120) return;
+      const r = el.getBoundingClientRect();
+      const cs = getComputedStyle(el);
+      out.push({ d: depth, tag: el.tagName.toLowerCase(), id: el.id || "",
+        cls: String(el.className || "").slice(0, 60),
+        x: Math.round(r.x), y: Math.round(r.y), w: Math.round(r.width), h: Math.round(r.height),
+        display: cs.display, visibility: cs.visibility, opacity: cs.opacity, hidden: el.hidden === true });
+      for (const c of el.children) walk(c, depth + 1);
+    };
+    walk(root, 0);
+    return out;
+  })()`).catch(() => []);
+  writeFileSync(`${outDir}/dom.json`, JSON.stringify(dom, null, 2));
+  for (const e of dom.filter((e) => e.d <= 1).slice(0, 20)) {
+    log(`dom ${"  ".repeat(e.d)}${e.tag}${e.id ? "#" + e.id : ""}${e.cls ? "." + e.cls.split(" ")[0] : ""} ${e.x},${e.y} ${e.w}x${e.h} display=${e.display} opacity=${e.opacity}${e.hidden ? " hidden" : ""}`);
+  }
+
   writeFileSync(`${outDir}/geometry.json`, JSON.stringify(snap, null, 2));
   log(`href=${snap.href}`);
   log(`hash=${snap.hash || "(none)"} title=${JSON.stringify(snap.title)}`);
