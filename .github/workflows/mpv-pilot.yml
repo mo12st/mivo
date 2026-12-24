@@ -123,16 +123,18 @@ jobs:
             Tee-Object -FilePath pilot-verify.txt -Append
           if ([math]::Abs([int]$eng.measured_hz - 440) -gt 18) { throw "the english track measured $($eng.measured_hz) Hz, expected 440" }
           if ([math]::Abs([int]$ara.measured_hz - 880) -gt 35) { throw "the arabic track measured $($ara.measured_hz) Hz, expected 880" }
-          if (-not $j.switch.ok) { throw "the switch did not land on the right track in both halves" }
+          if ($j.switches.Count -ne 2) { throw "expected two switch runs, got $($j.switches.Count)" }
+          foreach ($s in $j.switches) {
+            if (-not $s.ok) { throw "the switch $($s.name) did not land on the right track in both halves" }
+            if ([int]$s.from_aid -eq 1 -and [int]$s.to_aid -ne 2) { throw "the forward switch did not ask for track 2" }
+            if ([int]$s.from_aid -eq 2 -and [int]$s.to_aid -ne 1) { throw "the reverse switch did not ask for track 1" }
+            if ([int]$s.before_hz -eq [int]$s.after_hz) { throw "the switch $($s.name) asserts one frequency twice" }
+            "track gate: switch $($s.name) at $($s.switch_pos)s, $($s.before.Count) slices before at $($s.before_hz) Hz, $($s.after.Count) after at $($s.after_hz) Hz" |
+              Tee-Object -FilePath pilot-verify.txt -Append
+          }
           if ([int]$j.subs.control_pixels -ne 0) { throw "the control frame is not stable: $($j.subs.control_pixels) px" }
           if (-not $j.subs.ok) { throw "the subtitle track was not drawn" }
-          "track gate: switch at $($j.switch.switch_pos)s, subs differ in $($j.subs.diff_pixels) px with $($j.subs.diff_in_bottom) in the bottom band" |
-            Tee-Object -FilePath pilot-verify.txt -Append
-          # The unpaced switch is recorded, not gated: it lands wherever the
-          # decoder happens to be, so it can legitimately land late, and a
-          # test that proves the harder claim only sometimes teaches everyone
-          # to rerun until green.
-          "track gate: unpaced switch landed at $($j.switch_unpaced.switch_pos)s, before $($j.switch_unpaced.before.Count) slices, after $($j.switch_unpaced.after.Count) slices, both halves right: $($j.switch_unpaced.ok)" |
+          "track gate: subs differ in $($j.subs.diff_pixels) px with $($j.subs.diff_in_bottom) in the bottom band" |
             Tee-Object -FilePath pilot-verify.txt -Append
 
       - name: Track gate failure lines (a track that is absent, a decoder that is missing)
@@ -187,8 +189,8 @@ jobs:
             "unsigned binary fetched without the mark of the web: SmartScreen untested",
             "track gate: the WAV proves what libmpv decoded, not what a speaker plays",
             "track gate: covers the codecs in odyssey-pilot.mkv (AAC, ASS), nothing else",
-            "track gate: the gated switch is paced with pause, so it proves the switch lands on the right track, not that switching while the decoder is mid-burst is glitch-free",
-            "track gate: the unpaced switch is recorded beside the result and is not a gate"
+            "track gate: the switch runs through a named pipe drained at 1x audio time, so it proves the switch lands on the right track on a real-time sink, not that a hardware audio device behaves the same",
+            "track gate: the ao may lead the drain by up to the pipe buffer (about 0.2s of audio); the switch guard is 0.75s and is sized around that"
           ) | Tee-Object -FilePath pilot-limits.txt
 
       - name: Upload pilot artifacts

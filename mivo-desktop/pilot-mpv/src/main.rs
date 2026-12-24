@@ -36,6 +36,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 mod analysis;
+mod pipe;
 mod render_sw;
 mod tracks;
 
