@@ -888,7 +888,11 @@ async function settingsGate(send, outDir) {
 
   // Every row he was told the section covers, plus the ones that were already
   // there and must not have been lost in the rebuild.
-  const want = ["nativeEngine", "nativeControls", "nativeHwdec", "nativeNormalize",
+  // nativeControls is deliberately absent: Muse removed the row and the
+  // setting when the bar became the only control surface on the native
+  // path (run 8d0fd1cba -> 2c8281867), and a probe that still demands the
+  // row would fail this job for a change that was asked for.
+  const want = ["nativeEngine", "nativeHwdec", "nativeNormalize",
     "upscaleQuality", "shaderPreset",
     "playbackRate", "autoplayNext", "resumeEnabled", "skipIntro", "fullscreenOnPlay",
     "controlsHideSec", "seekStep", "volumeStep", "doubleClickSeek", "defaultVolume",
