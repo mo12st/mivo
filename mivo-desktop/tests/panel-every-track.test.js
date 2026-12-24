@@ -90,7 +90,9 @@ test("the panel renders the rows it is given, with the form and the site", () =>
   assert.equal(two.filter((r) => r.lang === "ar").length, 1);
   assert.match(main, /formEgyptian/);
   assert.match(main, /formFusha/);
-  assert.match(main, /r\.origin === "server" && r\.site/);
+  // The site is passed to the rule that composes the label; the rule
+  // itself is asserted to keep it in the test below.
+  assert.match(main, /site: r\.origin === "server" \? r\.site : ""/);
   assert.ok(i18n.includes('formEgyptian:"Egyptian"'));
   assert.ok(i18n.includes('formEgyptian:"مصري"'));
   assert.ok(i18n.includes('formFusha:"فصحى"'));
@@ -150,4 +152,27 @@ test("the audio chain under the panel is proven by the pilot, not here", () => {
   assert.match(pilot, /880/);
   assert.match(pilot, /english-to-arabic/);
   assert.match(pilot, /arabic-to-english/);
+});
+
+test("a row names the thing once: no language said twice", () => {
+  const base = "Arabic \u00b7 \u0627\u0644\u0639\u0631\u0628\u064a\u0629";
+  assert.equal(RULES.audioRowLabel({ base, name: "Arabic" }), base);
+  assert.equal(RULES.audioRowLabel({ base: "English \u00b7 \u0627\u0644\u0625\u0646\u062c\u0644\u064a\u0632\u064a\u0629", name: "English" }),
+    "English \u00b7 \u0627\u0644\u0625\u0646\u062c\u0644\u064a\u0632\u064a\u0629");
+  assert.equal(RULES.audioRowLabel({ base, form: "Fusha", name: "\u0627\u0644\u0639\u0631\u0628\u064a\u0629" }),
+    "Arabic \u00b7 \u0627\u0644\u0639\u0631\u0628\u064a\u0629 \u00b7 Fusha");
+  assert.equal(RULES.audioRowLabel({ base: "Arabic", site: "akwam" }), "Arabic \u00b7 akwam");
+  assert.equal(RULES.audioRowLabel({ base: "Arabic", site: "Arabic" }), "Arabic");
+});
+
+test("each rendition row carries the stream's own code and name for the bar", () => {
+  const at = main.indexOf('const attr = r.origin === "hls"');
+  assert.ok(at > 0);
+  const body = main.slice(at, at + 460);
+  assert.match(body, /data-alang=/);
+  assert.match(body, /data-aname=/);
+  assert.match(body, /r\.lang \|\| ""\)\.toLowerCase\(\)/);
+  assert.match(body, /esc\(r\.name \|\| ""\)/);
+  assert.equal(/data-aname="\$\{esc\(rowLabel/.test(body), false,
+    "the name attribute carries the stream's name, not the display label");
 });

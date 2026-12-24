@@ -19731,17 +19731,19 @@ function renderVideoPlayer(item, url, opts = {}) {
     }) : [];
     const formTag = (r) => r.form === "eg" ? t("formEgyptian")
       : r.form === "fusha" ? t("formFusha") : "";
-    const rowLabel = (r) => {
-      const base = r.origin === "server" ? dubLabel(r.lang) : langName(r.lang);
-      const bits = [base];
-      const f = formTag(r);
-      if (f) bits.push(f);
-      if (r.origin === "server" && r.site) bits.push(r.site);
-      else if (r.origin === "hls" && r.name
-          && r.name.toLowerCase() !== String(r.lang).toLowerCase())
-        bits.push(r.name);
-      return bits.join(" · ");
-    };
+    // One name per row: the language (both scripts, as langName gives it),
+    // then the Arabic form, then a name or a site only when it adds
+    // something. "English \u00b7 English" was a defect he would call broken,
+    // and he would be right.
+    const rowLabel = (r) => RULES?.audioRowLabel
+      ? RULES.audioRowLabel({
+        base: r.origin === "server" ? dubLabel(r.lang) : langName(r.lang),
+        form: formTag(r),
+        name: r.origin === "hls" ? r.name : "",
+        site: r.origin === "server" ? r.site : "",
+      })
+      : [r.origin === "server" ? dubLabel(r.lang) : langName(r.lang),
+        formTag(r)].filter(Boolean).join(" \u00b7 ");
     const wk = workKey(playCtx?.item, playCtx?.episode);
     const audioHtml = rows.map((r) => {
       const on = r.origin === "hls" ? hls?.audioTrack === r.index
@@ -19765,7 +19767,13 @@ function renderVideoPlayer(item, url, opts = {}) {
       // looks tappable and does nothing is a lie in a quieter register).
       if (r.origin === "file")
         return `<div class="asopt static" aria-disabled="true">${label}</div>`;
-      const attr = r.origin === "hls" ? `data-atrack="${r.index}"`
+      // The native bar switches by language and name (main.js reads
+      // dataset.alang / dataset.aname when it sends audiotrack), so the
+      // row has to carry the code and the name the stream itself
+      // reports - not the display label, which is already translated.
+      const attr = r.origin === "hls"
+        ? `data-atrack="${r.index}" data-alang="${esc(String(r.lang || "").toLowerCase())}"`
+          + ` data-aname="${esc(r.name || "")}"`
         : `data-dub="${esc(r.lang)}"`;
       return `<button class="asopt ${on ? "on" : ""}${dead ? " dead" : ""}" ${attr}>${label}</button>`;
     }).join("")
