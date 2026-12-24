@@ -233,16 +233,25 @@ if (Test-Path $crashLog) {
   Copy-Item $crashLog (Join-Path $outFull "crash.log.mechanism") -Force
   $mlog = Get-Content $crashLog
   $mplaying = @($mlog | Where-Object { $_ -match 'mpv:' -and $_ -match 'Playing:' })
-  $mvideo = @($mlog | Where-Object { $_ -match 'mpv:' -and $_ -match '\(\+\) Video' })
+  # mpv's own load proof. This build does not print a Playing: banner at
+  # all (run 51626132110 has 30 mpv lines and none of them is one), and it
+  # names the track as "Video  --vid=1 (h264 ... 640x360 25 fps)" rather
+  # than the older "(+) Video". Both patterns stay ASCII on purpose:
+  # Windows PowerShell reads this file without a BOM, so a literal bullet
+  # cannot be relied on here.
+  $mvideo = @($mlog | Where-Object { $_ -match 'mpv:' -and $_ -match 'Video\s+--vid=' })
+  $mvo = @($mlog | Where-Object { $_ -match 'VO: \[' })
   $merrored = @($mlog | Where-Object { $_ -match 'mpv stopped on error' })
   $mdoor = @($mlog | Where-Object { $_ -match 'loopback\] in kind=stream' })
   $mbound = @($mlog | Where-Object { $_ -match 'loopback\] listening port=' })
-  Log "mechanism: mpv Playing: lines=$($mplaying.Count) video-track lines=$($mvideo.Count) mpv-errors=$($merrored.Count) loopback-stream-requests=$($mdoor.Count) listener-bound=$($mbound.Count)"
+  Log "mechanism: mpv Playing: lines=$($mplaying.Count) video-track lines=$($mvideo.Count) vo lines=$($mvo.Count) mpv-errors=$($merrored.Count) loopback-stream-requests=$($mdoor.Count) listener-bound=$($mbound.Count)"
   $mplaying | Select-Object -Last 2 | ForEach-Object { Log "mechanism log: $_" }
+  $mvideo | Select-Object -First 2 | ForEach-Object { Log "mechanism track: $_" }
+  $mvo | Select-Object -First 1 | ForEach-Object { Log "mechanism vo: $_" }
   $mdoor | Select-Object -First 3 | ForEach-Object { Log "mechanism log: $_" }
   if (-not $mbound.Count) { $failed += "mechanism: the loopback listener never bound" }
-  if (-not $mplaying.Count) { $failed += "mechanism: mpv never logged a Playing: line" }
-  if (-not $mvideo.Count) { $failed += "mechanism: mpv never reported a video track" }
+  if (-not $mvideo.Count) { $failed += "mechanism: mpv never named a video track, so it never opened the controlled stream" }
+  if (-not $mvo.Count) { $failed += "mechanism: mpv never initialised video output (no VO: line)" }
   if ($merrored.Count) { $failed += "mechanism: mpv stopped on an error ($($merrored[0]))" }
   if ($mdoor.Count -lt 2) { $failed += "mechanism: playlist children did not come back through the loopback door (requests=$($mdoor.Count))" }
 } else {
@@ -276,17 +285,21 @@ if (Test-Path $crashLog) {
   Copy-Item $crashLog (Join-Path $outFull "crash.log.native") -Force
   $log = Get-Content $crashLog
   $playing = @($log | Where-Object { $_ -match 'mpv:' -and $_ -match 'Playing:' })
-  $video = @($log | Where-Object { $_ -match 'mpv:' -and $_ -match '\(\+\) Video' })
+  # Same two lines the mechanism pass gates on; see the note there.
+  $video = @($log | Where-Object { $_ -match 'mpv:' -and $_ -match 'Video\s+--vid=' })
+  $vo = @($log | Where-Object { $_ -match 'VO: \[' })
   $errored = @($log | Where-Object { $_ -match 'mpv stopped on error' })
   $door = @($log | Where-Object { $_ -match 'loopback\] in kind=stream' })
   $bound = @($log | Where-Object { $_ -match 'loopback\] listening port=' })
-  Log "native: mpv Playing: lines=$($playing.Count) video-track lines=$($video.Count) mpv-errors=$($errored.Count) loopback-stream-requests=$($door.Count) listener-bound=$($bound.Count)"
+  Log "native: mpv Playing: lines=$($playing.Count) video-track lines=$($video.Count) vo lines=$($vo.Count) mpv-errors=$($errored.Count) loopback-stream-requests=$($door.Count) listener-bound=$($bound.Count)"
   $playing | Select-Object -Last 2 | ForEach-Object { Log "native log: $_" }
+  $video | Select-Object -First 2 | ForEach-Object { Log "native track: $_" }
+  $vo | Select-Object -First 1 | ForEach-Object { Log "native vo: $_" }
   $door | Select-Object -First 3 | ForEach-Object { Log "native log: $_" }
   $errored | ForEach-Object { Log "native error: $_" }
   if (-not $bound.Count) { $failed += "native: the loopback listener never bound (no 'loopback\] listening port=' line)" }
-  if (-not $playing.Count) { $failed += "native: mpv never logged a Playing: line, so the load did not succeed" }
-  if (-not $video.Count) { $failed += "native: mpv never reported a video track" }
+  if (-not $video.Count) { $failed += "native: mpv never named a video track, so the load did not succeed" }
+  if (-not $vo.Count) { $failed += "native: mpv never initialised video output (no VO: line)" }
   if ($errored.Count) { $failed += "native: mpv stopped on an error ($($errored[0]))" }
   if (-not $door.Count) { $failed += "native: no stream request reached the loopback door, so the proxy was not in the path" }
   $refused = @($log | Where-Object { $_ -match 'proxy-fail|extract-fail|403' })
@@ -299,6 +312,10 @@ if (Test-Path $crashLog) {
 }
 
 # ---- 4. the HTML5 pass, same title, engine off -------------------------
+# Each pass gets its own log. Without this the native pass's loopback lines
+# were still in crash.log when the mechanism-html5 pass copied it, so its
+# door count included two requests that pass never made (run 51626132110).
+Remove-Item $crashLog -ErrorAction SilentlyContinue
 $probe = $ProbeExePath
 if (-not (Test-Path $probe)) { throw "probe exe not found: $probe" }
 # Run the debug-port build from the installed directory so it sits beside the
