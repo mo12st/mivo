@@ -18891,9 +18891,21 @@ function renderVideoPlayer(item, url, opts = {}) {
     wake();
     if (!p) return;
     if (p.kind === "up") {
-      clearTimeout(clickTimer);
-      clickTimer = setTimeout(togglePlay, 220);
-    } else if (p.kind === "dblclick") {
+      // mpv's child window class may not carry CS_DBLCLKS, so a double
+      // click can arrive as two ups and never as dblclick: detect it here.
+      const now = Date.now();
+      if (now - (nativePointerHandler.lastUp || 0) < 350) {
+        nativePointerHandler.lastUp = 0;
+        clearTimeout(clickTimer);
+        p = { ...p, kind: "dblclick" };
+      } else {
+        nativePointerHandler.lastUp = now;
+        clearTimeout(clickTimer);
+        clickTimer = setTimeout(togglePlay, 220);
+        return;
+      }
+    }
+    if (p.kind === "dblclick") {
       clearTimeout(clickTimer);
       const x = Number(p.xFrac) || 0.5;
       if (!settings.doubleClickSeek) $("#p-fs")?.click();
