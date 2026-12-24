@@ -10114,7 +10114,7 @@ const SECTION_KEYS = {
     "accent", "accentCustom", "density", "reducedMotion", "spotlightRotate", "uiSounds", "gpuAccel"],
   playback: ["episodeOpenMode",
     "quality", "audio8d", "audio8dIntensity", "showServerDubs"],
-  player: ["fullscreenOnPlay", "nativeEngine", "nativeControls", "nativeHwdec", "nativeNormalize",
+  player: ["fullscreenOnPlay", "nativeEngine", "nativeHwdec", "nativeNormalize",
     "upscaleQuality", "shaderPreset",
     "seekStep", "volumeStep", "controlsHideSec", "doubleClickSeek", "subStyle",
     "dubLang", "subLang", "autoplayNext", "skipIntro", "playbackRate",
@@ -10831,8 +10831,6 @@ function settingsSection(sec, version, platform, nativeDllStatus = null, shaders
     groups = sGroup([
       windows ? sRow(t("nativeEngine"), nativeEngineDesc,
         sToggle("nativeEngine", t("nativeEngine")), "libmpv native engine") : "",
-      nativeOn ? sRow(t("nativeControls"), t("nativeControlsBody"),
-        sToggle("nativeControls", t("nativeControls")), "mivo player bar over the native video") : "",
       nativeOn ? sRow(t("nativeHwdec"), t("nativeHwdecBody"), sSelect("nativeHwdec",
         [["auto", t("nativeHwdecAuto")], ["off", t("nativeHwdecOff")]]),
         "hardware decoding gpu native player only") : "",
@@ -17242,7 +17240,6 @@ function stopNativePlayback() {
   const playback = currentPlayback;
   if (!playback?.native) return Promise.resolve();
   playback.native = false;
-  document.querySelector("#player")?.classList.remove("native-on");
   // The HTML control row comes back the moment native playback ends,
   // whichever path ended it; native-on must not outlive the picture.
   document.querySelector("#player")?.classList.remove("native-on");
@@ -21888,7 +21885,7 @@ document.addEventListener("click", async (e) => {
         invoke?.("set_gpu_pref", { enabled: !!settings[k] }).catch(() => {});
         toast(t("gpuRestart"));
       }
-      if (k === "nativeEngine" || k === "nativeControls") render();
+      if (k === "nativeEngine") render();
     },
     "theme-apply": () => {
       settings.theme = el.dataset.v; themePreviewId = null;

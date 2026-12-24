@@ -150,9 +150,9 @@ test("the screenshot proof is opt-in through the environment", () => {
   assert.match(bar, /if not proof_shot or proof_armed then\s*return\s*end/);
 });
 
-test("the settings row still names the bar the user sees", () => {
-  assert.match(main, /nativeControls: true/);
-  assert.match(main, /sToggle\("nativeControls"/);
+test("the bar is forced on and no dead toggle names it in settings", () => {
+  assert.match(main, /url, headers, nativeControls: true/);
+  assert.doesNotMatch(main, /sToggle\("nativeControls"/);
 });
 
 test("the panels carry the panels-spec numbers, and every row acts", () => {

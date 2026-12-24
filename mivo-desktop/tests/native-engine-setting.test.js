@@ -26,13 +26,14 @@ const toggleHandler = main.slice(
 
 test("the native engine is on by default and keeps the existing persistent toggle", () => {
   assert.match(main, /nativeEngine: true/);
-  assert.match(main, /nativeControls: true/);
-  assert.match(main, /player: \["fullscreenOnPlay", "nativeEngine", "nativeControls"/);
+  assert.match(main, /player: \["fullscreenOnPlay", "nativeEngine", "nativeHwdec"/);
   assert.match(playerSection, /sToggle\("nativeEngine", t\("nativeEngine"\)\)/);
-  assert.match(playerSection, /settings\.nativeEngine[\s\S]*sToggle\("nativeControls"/);
+  // The bar is forced on the native path, so its toggle is gone from
+  // the UI: a switch that changes nothing is a dead control.
+  assert.doesNotMatch(playerSection, /sToggle\("nativeControls"/);
   assert.match(toggleHandler, /settings\[k\] = !settings\[k\]/);
   assert.match(toggleHandler, /saveSettings\(\)/);
-  assert.match(toggleHandler, /if \(k === "nativeEngine" \|\| k === "nativeControls"\) render\(\)/);
+  assert.match(toggleHandler, /if \(k === "nativeEngine"\) render\(\)/);
   assert.match(main, /url, headers, nativeControls: true/);
   assert.match(main, /if \(settings\.nativeEngine && nativePlayAttempt\(url, opts, attachHtml5AfterNative\)\)/);
   // The fallback must not leave a black rectangle: if the HTML5 path cannot
