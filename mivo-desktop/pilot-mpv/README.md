@@ -89,10 +89,13 @@ samples: a silent fallback to the default track is the failure this exists
 to catch. It exits 3 because the run is expected to fail, and the workflow
 asserts both the exit code and the line.
 
-`--tracks-nodecoder` forces the other decode failure with `--ad=no`: the
-demuxer still reads the track and only the decoder is missing, which is the
-same shape as an exotic codec on a real film. It must print one line naming
-the track and the cause, and exit 3.
+`--tracks-nodecoder` forces a track that cannot produce sound. It tries two
+ways, because libmpv accepts `ad=no` and then ignores it: first no audio
+decoder at all, then an audio output path that cannot be opened. Whichever
+one actually produces zero samples is reported, and the line has to name the
+track and the cause, then exit 3. What is not exercised: a codec this
+libmpv build genuinely cannot decode. The fixture is AAC, this build decodes
+AAC, and every way of asking for a missing decoder was accepted and ignored.
 
 `--render` (the D3D11 render API) exits 3 with a message, and the reason
 is worth keeping: a hosted runner has no GPU driver, so D3D11 there is

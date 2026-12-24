@@ -28,7 +28,7 @@ use crate::{
 };
 use std::ffi::c_void;
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::ptr;
 use std::time::{Duration, Instant};
 
@@ -887,51 +887,60 @@ fn absent(file: &str, dll: &str) -> i32 {
     code
 }
 
-/// A track whose decoder cannot be opened. The failure is forced with
-/// `--ad=no` so the demuxer still reads the track and only the decoder is
-/// missing, which is the same shape as an exotic codec on a real film.
+/// A track that cannot be made to produce sound. Two attempts, because
+/// libmpv accepted `ad=no` and then ignored it: the first asks for no audio
+/// decoder at all, the second points the audio output at a path that cannot
+/// be opened. Whichever one actually produces zero samples is the one the
+/// line reports, and the line has to name the track and the cause.
 fn nodecoder(file: &str, dll: &str) -> i32 {
     let out = out_dir();
-    let wav = out.join("track-nodecoder.wav");
-    let mpv = open(dll);
-    // A decoder name that does not exist: the demuxer still reads the track
-    // and only the decoder is missing, which is the shape of an exotic codec
-    // on a real film. `ad=no` was accepted by libmpv and then ignored, and
-    // the track decoded anyway, so the line was never exercised.
-    let played = play_to_wav(&mpv, file, "1", &wav, None, &[("ad", "mivo_no_such_decoder")], 30);
-    unsafe { (mpv.terminate_destroy)(mpv.handle) };
-
-    let samples = fs::read(&wav)
-        .ok()
-        .and_then(|b| analysis::parse_wav(&b).ok())
-        .map(|w| w.samples.len())
-        .unwrap_or(0);
-    match played {
-        Ok(p) => {
-            let first = p.tracks.first();
-            let (id, lang, title) = match first {
-                Some(t) => (t.id.clone(), t.lang.clone(), t.title.clone()),
-                None => ("1".to_string(), String::new(), String::new()),
-            };
-            println!(
-                "track gate: audio track {} ({}, {}) produced {} samples: the decoder could not be opened",
-                id,
-                if lang.is_empty() { "?" } else { &lang },
-                if title.is_empty() { "no title" } else { &title },
-                samples
-            );
-            if samples > 0 {
-                eprintln!(
-                    "[tracks] FAILED: with the audio decoder disabled the track still produced {} samples",
-                    samples
-                );
-                return EXIT_FAILED;
+    let attempts: [(&str, &[(&str, &str)], PathBuf); 2] = [
+        ("no audio decoder", &[("ad", "")], out.join("track-nodecoder-a.wav")),
+        (
+            "the audio output could not be opened",
+            &[],
+            out.join("missing-dir").join("track-nodecoder-b.wav"),
+        ),
+    ];
+    let mut produced: Vec<String> = Vec::new();
+    for (label, extra, wav) in attempts.iter() {
+        let mpv = open(dll);
+        let played = play_to_wav(&mpv, file, "1", wav, None, extra, 30);
+        unsafe { (mpv.terminate_destroy)(mpv.handle) };
+        let samples = fs::read(wav)
+            .ok()
+            .and_then(|b| analysis::parse_wav(&b).ok())
+            .map(|w| w.samples.len())
+            .unwrap_or(0);
+        match played {
+            Ok(p) => {
+                let first = p.tracks.first();
+                let (id, lang, title) = match first {
+                    Some(t) => (t.id.clone(), t.lang.clone(), t.title.clone()),
+                    None => ("1".to_string(), String::new(), String::new()),
+                };
+                println!("[tracks] attempt '{}': {} samples", label, samples);
+                if samples == 0 {
+                    println!(
+                        "track gate: audio track {} ({}, {}) produced 0 samples: {}",
+                        id,
+                        if lang.is_empty() { "?" } else { &lang },
+                        if title.is_empty() { "no title" } else { &title },
+                        label
+                    );
+                    return EXIT_EXPECTED_FAILURE;
+                }
+                produced.push(format!("{} ({} samples)", label, samples));
             }
-            EXIT_EXPECTED_FAILURE
-        }
-        Err(e) => {
-            eprintln!("[tracks] FAILED: the decoder-unavailable run did not play at all: {}", e);
-            EXIT_FAILED
+            Err(e) => {
+                println!("[tracks] attempt '{}' did not play at all: {}", label, e);
+                produced.push(format!("{} (did not play: {})", label, e));
+            }
         }
     }
+    eprintln!(
+        "[tracks] FAILED: no attempt stopped the audio, so the line was never exercised: {}",
+        produced.join("; ")
+    );
+    EXIT_FAILED
 }

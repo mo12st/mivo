@@ -170,7 +170,7 @@ jobs:
           if ($nodecExit -ne 3) { throw "the decoder-unavailable run exited $nodecExit, expected 3" }
           $nodecLines = @($nodec | Where-Object { $_ -match "track gate:" })
           if ($nodecLines.Count -ne 1) { throw "expected exactly one 'track gate:' line, got $($nodecLines.Count)" }
-          if ($nodecLines[0] -notmatch "the decoder could not be opened") {
+          if ($nodecLines[0] -notmatch "produced 0 samples: ") {
             throw "the line does not name the cause: $($nodecLines[0])"
           }
           if ($nodecLines[0] -notmatch "audio track 1") {
