@@ -10,6 +10,7 @@
 
 mod downloads;
 mod frame_export;
+mod loopback;
 mod subs_pick;
 // The native player: the default player, still switchable off in Settings.
 // Windows-only: it embeds libmpv into a child window.
@@ -7271,14 +7272,26 @@ fn decode_subtitle_text(raw: &[u8], encoding: Option<&str>) -> String {
 // for mp4 seeking, and rewrites HLS playlists so segments, variant
 // playlists and keys also come through the proxy.
 
+/// The webview's front door: a Tauri custom scheme, which exists only
+/// inside WebView2 and cannot be resolved by anything else on the machine.
+const SCHEME_BASE: &str = "http://mivo-stream.localhost";
+
 fn proxy_url(stream: &str, referer: &str) -> String {
     proxy_url_h(stream, referer, &Default::default(), None)
 }
 fn proxy_url_h(stream: &str, referer: &str,
     headers: &std::collections::BTreeMap<String, String>,
     session_id: Option<&str>) -> String {
+    proxy_url_b(stream, referer, headers, session_id, SCHEME_BASE)
+}
+/// The same URL against a named front door. A playlist served through the
+/// loopback listener must name the loopback in its children: the base is a
+/// parameter and not a constant for exactly that reason.
+fn proxy_url_b(stream: &str, referer: &str,
+    headers: &std::collections::BTreeMap<String, String>,
+    session_id: Option<&str>, base: &str) -> String {
     let mut out = format!(
-        "http://mivo-stream.localhost/?u={}&r={}",
+        "{base}/?u={}&r={}",
         url_encode(stream), url_encode(referer));
     let clean = sanitize_stream_headers(headers);
     if !clean.is_empty() {
@@ -7300,6 +7313,11 @@ fn rewrite_playlist(text: &str, playlist_url: &str, referer: &str) -> String {
 fn rewrite_playlist_h(text: &str, playlist_url: &str, referer: &str,
     headers: &std::collections::BTreeMap<String, String>,
     session_id: Option<&str>) -> String {
+    rewrite_playlist_b(text, playlist_url, referer, headers, session_id, SCHEME_BASE)
+}
+fn rewrite_playlist_b(text: &str, playlist_url: &str, referer: &str,
+    headers: &std::collections::BTreeMap<String, String>,
+    session_id: Option<&str>, base: &str) -> String {
     let mut out = String::with_capacity(text.len() + 1024);
     // Buffer #EXTINF so ad segments (ad-host/preroll URLs) can be
     // dropped together with their duration line.
@@ -7322,7 +7340,7 @@ fn rewrite_playlist_h(text: &str, playlist_url: &str, referer: &str,
                         Some(j) => {
                             let uri = &after[..j];
                             if let Some(abs) = absolutize(playlist_url, uri) {
-                                rebuilt.push_str(&proxy_url_h(&abs, referer, headers, session_id));
+                                rebuilt.push_str(&proxy_url_b(&abs, referer, headers, session_id, base));
                             } else {
                                 rebuilt.push_str(uri);
                             }
@@ -7356,7 +7374,7 @@ fn rewrite_playlist_h(text: &str, playlist_url: &str, referer: &str,
             out.push('\n');
         }
         match abs {
-            Some(abs) => out.push_str(&proxy_url_h(&abs, referer, headers, session_id)),
+            Some(abs) => out.push_str(&proxy_url_b(&abs, referer, headers, session_id, base)),
             None => out.push_str(trimmed),
         }
         out.push('\n');
@@ -7667,14 +7685,18 @@ async fn proxy_fetch(
     referer: &str,
     range: Option<String>,
 ) -> Result<(u16, Vec<(String, String)>, Vec<u8>), String> {
-    proxy_fetch_h(stream, referer, range, &Default::default(), None).await
+    proxy_fetch_h(stream, referer, range, &Default::default(), None, SCHEME_BASE).await
 }
-async fn proxy_fetch_h(
+/// `base` is the front door this request arrived on, and every URL the reply
+/// contains names it again. The custom scheme and the loopback listener are
+/// the same handler with different bases.
+pub(crate) async fn proxy_fetch_h(
     stream: &str,
     referer: &str,
     range: Option<String>,
     stream_headers: &std::collections::BTreeMap<String, String>,
     session_id: Option<&str>,
+    base: &str,
 ) -> Result<(u16, Vec<(String, String)>, Vec<u8>), String> {
     // Stream URLs come from providers, not the user: public hosts
     // only (no loopback/private SSRF through the local protocol).
@@ -7932,8 +7954,8 @@ AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36")
     let is_playlist = manifest_reject_category(&bytes).is_none();
     if is_playlist && status < 400 {
         let text = String::from_utf8_lossy(&bytes);
-        let rewritten = rewrite_playlist_h(&text, stream, referer,
-            stream_headers, session_id);
+        let rewritten = rewrite_playlist_b(&text, stream, referer,
+            stream_headers, session_id, base);
         headers.push((
             "Content-Type".to_string(),
             "application/vnd.apple.mpegurl".to_string(),
@@ -9637,7 +9659,7 @@ pub fn run() {
                         if referer.is_empty() { "no" } else { "yes" },
                         if session_id.is_some() { "yes" } else { "no" }));
                     match proxy_fetch_h(&stream, &referer, range,
-                        &stream_headers, session_id.as_deref()).await {
+                        &stream_headers, session_id.as_deref(), SCHEME_BASE).await {
                     Ok(x) => x,
                     Err(e) => {
                         // The failure text carries the signed URL;
@@ -9700,6 +9722,10 @@ pub fn run() {
                     std::io::Error::new(std::io::ErrorKind::Other, e)
                 })?;
             }
+            // The native player reaches this proxy through a real socket.
+            // A failure here leaves the custom scheme as the only front
+            // door, which is today's behaviour, not a boot failure.
+            loopback::start();
             log_line("boot", "main window on screen; deferring downloads init");
             spawn_render_watchdog(handle.clone());
             spawn_process_ticker();

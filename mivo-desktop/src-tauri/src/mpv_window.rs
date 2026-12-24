@@ -490,6 +490,11 @@ pub fn mpv_play(
     x: i32, y: i32, w: i32, h: i32,
     options: Option<NativeOptions>,
 ) -> Result<String, String> {
+    // libmpv is not the webview: a Tauri custom scheme exists only inside
+    // WebView2, and mpv asks the OS to resolve that name, which fails, and
+    // the play stops with -13. The same proxy is served on a loopback socket
+    // for exactly this caller; if it did not bind, the URL is left alone.
+    let url = crate::loopback::for_mpv(&url);
     let mut guard = slot().lock().map_err(|_| "native player lock poisoned".to_string())?;
     if guard.is_some() {
         return Err("native player already playing; stop it first".to_string());
@@ -745,7 +750,7 @@ pub fn mpv_play(
                                     .to_string_lossy().into_owned() };
                             let line: String = text.chars().take(600).collect();
                             crate::log_line(&format!("mpv:{level}"),
-                                &crate::strip_url_query(&line));
+                                &crate::loopback::redact(&crate::strip_url_query(&line)));
                             if mpv_log_lines == MPV_LOG_LINES_PER_PLAY {
                                 crate::log_line("mpv",
                                     "log line budget reached for this play; further mpv lines are dropped");
