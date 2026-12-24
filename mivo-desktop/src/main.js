@@ -17596,10 +17596,12 @@ try {
 // would never move and a resume would always start at zero.
 let nativeSink = null;
 let nativeRect = null;
-// The native picture is a child window, so it does not follow a layout
-// change by itself: a resize or a fullscreen toggle has to move it. The
-// state event is the free clock for that check.
-function nativeSyncRect() {
+// The native picture is a top-level window owned by the app window, so
+// it does not follow a layout change or a window move by itself: a
+// resize, a move or a fullscreen toggle has to move it. The state event
+// is the free clock for the layout check; a window move changes no
+// client rect, so it forces the sync past the cache below.
+function nativeSyncRect(force = false) {
   if (!currentPlayback?.native) return;
   const invoke = window.__TAURI__?.core?.invoke || window.__TAURI__?.invoke;
   const el = $("#player");
@@ -17607,7 +17609,7 @@ function nativeSyncRect() {
   const r = el.getBoundingClientRect();
   const x = Math.round(r.left), y = Math.round(r.top);
   const w = Math.max(1, Math.round(r.width)), h = Math.max(1, Math.round(r.height));
-  if (nativeRect && Math.abs(nativeRect.x - x) < 2 && Math.abs(nativeRect.y - y) < 2
+  if (!force && nativeRect && Math.abs(nativeRect.x - x) < 2 && Math.abs(nativeRect.y - y) < 2
       && Math.abs(nativeRect.w - w) < 2 && Math.abs(nativeRect.h - h) < 2) return;
   nativeRect = { x, y, w, h };
   invoke("mpv_place", { x, y, w, h }).catch(() => { /* the rect catches up next tick */ });
@@ -17647,8 +17649,13 @@ try {
 } catch { /* no bridge, no state */ }
 // A fullscreen toggle moves the player rectangle between two state events,
 // so the picture would lag a second behind it. Move it on the event itself.
-document.addEventListener("fullscreenchange", () => nativeSyncRect());
-window.addEventListener("resize", () => nativeSyncRect());
+document.addEventListener("fullscreenchange", () => nativeSyncRect(true));
+window.addEventListener("resize", () => nativeSyncRect(true));
+try {
+  const win = window.__TAURI__?.window?.getCurrentWindow?.();
+  win?.onMoved?.(() => nativeSyncRect(true));
+  win?.onResized?.(() => nativeSyncRect(true));
+} catch { /* no bridge, the state clock still syncs layout */ }
 // A failed native start is never silent: he is about to watch a different
 // player, and the line says which one and why.
 function nativeFailureLine(reason) {

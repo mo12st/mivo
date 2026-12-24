@@ -1,5 +1,14 @@
-//! The native player: libmpv draws into a child window of the main window,
-//! and the WebView keeps the rest of the app. It is the default player.
+//! The native player: libmpv draws into a top-level window owned by the
+//! main window, positioned over the player rectangle, and the WebView
+//! keeps the rest of the app. It is the default player.
+//!
+//! It was a child window first, and that cannot work: WebView2 composites
+//! with DirectComposition above every GDI child HWND, so mpv decoded and
+//! drew a correct picture that never reached the screen (measured
+//! 2026-12-24, run 51631898844: mpv screenshot full of picture, desktop
+//! capture of the same rect black). An owned top-level window sits above
+//! its owner in z-order and hides with it on minimise, which is the
+//! hosting shape that can actually be seen.
 //!
 //! NEVER COMPILED on anything but CI. Written without a Windows host.
 //!
@@ -44,7 +53,10 @@ mod win {
         pub fn ShowWindow(h: Hwnd, cmd: c_int) -> c_int;
         pub fn DefWindowProcW(h: Hwnd, msg: u32, wp: usize, lp: isize) -> isize;
         pub fn RegisterClassW(class: *const WndClassW) -> u16;
+        pub fn ClientToScreen(h: Hwnd, point: *mut Point) -> c_int;
     }
+    #[repr(C)]
+    pub struct Point { pub x: c_int, pub y: c_int }
     #[repr(C)]
     pub struct WndClassW {
         pub style: u32,
@@ -215,6 +227,9 @@ struct Session {
     handle: Handle,
     api: Api,
     container: Hwnd,
+    /// The main window: owner of the video window, and the origin the
+    /// client rectangle JS sends is converted from.
+    owner: Hwnd,
     stop: std::sync::Arc<AtomicBool>,
     thread: Option<std::thread::JoinHandle<()>>,
 }
@@ -459,15 +474,31 @@ unsafe fn make_container(parent: Hwnd, x: i32, y: i32, w: i32, h: i32) -> Hwnd {
         class_name: class_name.as_ptr(),
     };
     let _ = win::RegisterClassW(&class);
-    // WS_CHILD | WS_VISIBLE | WS_CLIPCHILDREN, clipped to the player rect
-    // so the rest of the WebView stays visible and interactive.
+    // WS_POPUP | WS_VISIBLE | WS_CLIPCHILDREN with the main window as
+    // owner, and WS_EX_TOOLWINDOW so it never takes a taskbar button.
+    // A WS_CHILD here is painted under WebView2's composition surface
+    // and never seen; an owned top-level window is above its owner.
+    // x/y arrive as client coordinates and are converted by the caller.
     let hwnd = win::CreateWindowExW(
-        0, class_name.as_ptr(), ptr::null(), 0x4000_0000 | 0x1000_0000 | 0x0200_0000,
+        0x0000_0080, class_name.as_ptr(), ptr::null(),
+        0x8000_0000 | 0x1000_0000 | 0x0200_0000,
         x, y, w, h, parent, 0, instance, ptr::null_mut());
     if hwnd != 0 {
         win::ShowWindow(hwnd, 5); // SW_SHOW
     }
     hwnd
+}
+
+/// Client rect (what JS measures) to screen rect (what a top-level
+/// window is positioned by).
+#[cfg(target_os = "windows")]
+unsafe fn to_screen(owner: Hwnd, x: i32, y: i32) -> (i32, i32) {
+    let mut point = win::Point { x, y };
+    if win::ClientToScreen(owner, &mut point) != 0 {
+        (point.x, point.y)
+    } else {
+        (x, y)
+    }
 }
 
 #[cfg(target_os = "windows")]
@@ -476,9 +507,10 @@ fn mpv_parent_hwnd(window: &tauri::WebviewWindow) -> Result<i64, String> {
     Ok(hwnd.0 as isize as i64)
 }
 
-/// Play a URL in a child window of the app window. `x/y/w/h` are the
-/// player rectangle in the window's client coordinates, which is what
-/// makes this usable tonight: only that rectangle is covered.
+/// Play a URL in a top-level window owned by the app window. `x/y/w/h`
+/// are the player rectangle in the window's client coordinates; they are
+/// converted to screen coordinates here, and only that rectangle is
+/// covered.
 #[cfg(target_os = "windows")]
 #[tauri::command]
 pub fn mpv_play(
@@ -502,7 +534,8 @@ pub fn mpv_play(
     let parent = mpv_parent_hwnd(&window)?;
     unsafe {
         let (handle, api) = load_api()?;
-        let container = make_container(parent as Hwnd, x, y, w, h);
+        let (sx, sy) = to_screen(parent as Hwnd, x, y);
+        let container = make_container(parent as Hwnd, sx, sy, w, h);
         if container == 0 {
             (api.terminate_destroy)(handle);
             return Err("could not create the video window".to_string());
@@ -834,7 +867,7 @@ pub fn mpv_play(
             }
             (api.terminate_destroy)(handle);
         });
-        *guard = Some(Session { handle, api, container, stop, thread: Some(thread) });
+        *guard = Some(Session { handle, api, container, owner: parent as Hwnd, stop, thread: Some(thread) });
         Ok("playing".to_string())
     }
 }
@@ -860,7 +893,9 @@ pub fn mpv_place(x: i32, y: i32, w: i32, h: i32) -> Result<(), String> {
     let Some(session) = guard.as_ref() else { return Err("nothing playing".to_string()) };
     unsafe {
         // SWP_NOZORDER | SWP_NOACTIVATE: never steal focus from the app.
-        win::SetWindowPos(session.container, 0, x, y, w, h, 0x0004 | 0x0010);
+        // Owned windows keep their z-order above the owner by themselves.
+        let (sx, sy) = to_screen(session.owner, x, y);
+        win::SetWindowPos(session.container, 0, sx, sy, w, h, 0x0004 | 0x0010);
     }
     Ok(())
 }

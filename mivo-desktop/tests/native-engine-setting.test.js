@@ -125,7 +125,16 @@ test("mpv reports its own clock back, so resume and watched marks survive", () =
 });
 
 test("the native picture follows the player rectangle on resize and fullscreen", () => {
-  assert.match(main, /function nativeSyncRect\(\)/);
+  assert.match(main, /function nativeSyncRect\(force = false\)/);
+  // A window move changes no client rect, so it must force the sync:
+  // the picture is a top-level owned window, not a child that follows.
+  assert.match(main, /win\?\.onMoved\?\.\(\(\) => nativeSyncRect\(true\)\)/);
+  assert.match(main, /win\?\.onResized\?\.\(\(\) => nativeSyncRect\(true\)\)/);
+  // And the hosting itself: WS_POPUP owned, never WS_CHILD, which
+  // WebView2 composites over (run 51631898844).
+  assert.match(mpv, /0x8000_0000 \| 0x1000_0000 \| 0x0200_0000/);
+  assert.doesNotMatch(mpv, /0x4000_0000 \| 0x1000_0000/);
+  assert.match(mpv, /ClientToScreen/);
   assert.match(main, /invoke\("mpv_place", \{ x, y, w, h \}\)/);
   assert.match(main, /nativeRect = null;\n    nativeScale = null;\n    nativeScaleLogged = false;\n    nativeSession = \{/);
   assert.match(main, /function closePlayer\(keepFs = false, opts = \{\}\) \{\n  nativeSink = null;\n  nativeRect = null;/);
