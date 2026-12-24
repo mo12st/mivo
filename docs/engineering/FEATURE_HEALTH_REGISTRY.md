@@ -264,7 +264,11 @@ v1.8.109; 1251 tests green at v1.8.128) + Rust `cargo test`, both gated by `preb
   it falls back to HTML5 — it never falls back silently.
 - Coverage: `mivo-bar.test.js` (wiring and control map),
   `native-engine-setting.test.js` (default on, the one-time migration, the
-  failure line, the DLL search order, the state events); CI job
+  failure line, the DLL search order, the state events, and that the OS
+  click assertion lives in the mechanism pass - local fixture playing and
+  moving, control click first, then play click pauses - not after the
+  provider half where the failure screen leaves nothing to click,
+  seq213); CI job
   `native-bar-proof` plays a local fixture and reads the bar's own pixels
   back; the `build-windows` job now also runs `native-install-proof.ps1`,
   which installs that run's NSIS setup silently, asserts both DLLs beside

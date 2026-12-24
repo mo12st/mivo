@@ -298,3 +298,44 @@ test("the app row drives mpv and stays clickable below the picture", () => {
   assert.match(mpv, /"pause" => vec!\["cycle", "pause"\]/);
   assert.match(mpv, /unknown native command/);
 });
+
+test("the OS click assertion lives in the mechanism pass, before the provider", () => {
+  // Seq213: after the provider half the runner is always on the failure
+  // screen (ctl=none, play rect 0,0,0,0), so a click assertion there can
+  // never click anything. It belongs where the local fixture is known to
+  // be playing and moving, with its control case, and the geometry pass
+  // (paused by the bar-proof hook) must not carry it any more.
+  const proof = read("scripts/native-live-proof.ps1");
+  const mechanism = proof.indexOf("# ---- 2b. the mechanism pass");
+  const click = proof.indexOf("# ---- 2c. the mechanism click pass");
+  const failCard = proof.indexOf("# ---- 2d. the failure card");
+  const provider = proof.indexOf("# ---- 3. the native pass, real provider");
+  const geometry = proof.indexOf("# ---- 3b. where the picture is");
+  const mechHtml = proof.indexOf('"mechanism-html5"');
+  assert.ok(mechanism > 0 && click > mechanism,
+    "click pass must sit in the mechanism section");
+  assert.ok(click < provider,
+    "click assertion must run before the provider half");
+  assert.ok(failCard > click && failCard < provider,
+    "failure-card pass follows the click pass, still before the provider");
+  const clickBlock = proof.slice(click, failCard);
+  // Local fixture, motion proven before any click is trusted.
+  assert.match(clickBlock, /--proof-stream=\$proofStream/);
+  assert.ok(clickBlock.indexOf("Grab-NativePicture") <
+    clickBlock.indexOf("click-control: OS click"),
+    "motion is proven before the control click");
+  assert.match(clickBlock, /mechanism-click: the local fixture is not moving/);
+  // Control case first, then the play click, both real OS clicks.
+  assert.ok(clickBlock.indexOf("click-control: OS click outside picture") <
+    clickBlock.indexOf("click: OS click on play"),
+    "control case runs before the play click");
+  assert.match(clickBlock, /mouse_event\(0x0002/);
+  assert.match(clickBlock, /click: the clock kept moving after an OS click on play/);
+  assert.match(clickBlock, /native-pause state=paused/);
+  // A failure screen here is named as one, not as a hidden control row.
+  assert.match(clickBlock, /mechanism-click: the fixture landed on the failure screen/);
+  // The geometry pass keeps measuring; it no longer asserts clicks.
+  const geometryBlock = proof.slice(geometry, mechHtml);
+  assert.doesNotMatch(geometryBlock, /click-control: OS click/);
+  assert.doesNotMatch(geometryBlock, /click: OS click on play/);
+});
