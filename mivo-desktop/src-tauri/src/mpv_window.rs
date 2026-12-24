@@ -83,6 +83,11 @@ const MPV_EVENT_PROPERTY_CHANGE: c_int = 22;
 /// playing to the end.
 const MPV_END_FILE_REASON_EOF: c_int = 0;
 const MPV_END_FILE_REASON_ERROR: c_int = 4;
+/// How many of mpv's own log lines one play may write. Info level covers
+/// the whole load (the URL, the tracks it found, what ffmpeg said when it
+/// could not), which is where a failure's reason lives; the budget keeps a
+/// long film from filling crash.log with demuxer chatter.
+const MPV_LOG_LINES_PER_PLAY: usize = 400;
 
 /// What mpv reports about its own clock, so the app can keep the resume
 /// point and the watched mark without a <video> element to read.
@@ -627,10 +632,11 @@ pub fn mpv_play(
             opt("http-header-fields", &joined);
         }
         drop(opt);
-        // Warnings only, and only to us: a shader that fails to compile says
-        // so here, and the app turns that into one line instead of leaving a
-        // preset looking active while it draws nothing.
-        let _ = (api.request_log_messages)(handle, cs("warn").as_ptr());
+        // mpv's own log, not only warnings. A GUI build has no console, so
+        // a failure mpv explains and the app can only number ("mpv stopped
+        // on error -13") is unreadable unless the explanation is written
+        // down. The shader check below still reads the same lines.
+        let _ = (api.request_log_messages)(handle, cs("info").as_ptr());
         let init_rc = (api.initialize)(handle);
         if init_rc < 0 {
             (api.terminate_destroy)(handle);
@@ -710,6 +716,9 @@ pub fn mpv_play(
             let mut last_state = std::time::Instant::now()
                 - std::time::Duration::from_secs(5);
             let mut ended = false;
+            // One play's budget for mpv's own lines, see
+            // MPV_LOG_LINES_PER_PLAY.
+            let mut mpv_log_lines = 0usize;
             loop {
                 if stop_thread.load(Ordering::SeqCst) {
                     break;
@@ -726,6 +735,22 @@ pub fn mpv_play(
                     if !msg.text.is_null() {
                         let text = std::ffi::CStr::from_ptr(msg.text)
                             .to_string_lossy().into_owned();
+                        // The reason a load failed is in here and nowhere
+                        // else: mpv reports -13 as a number and explains it
+                        // in its log. Signed URLs are cut at '?' first.
+                        if mpv_log_lines < MPV_LOG_LINES_PER_PLAY {
+                            mpv_log_lines += 1;
+                            let level = if msg.level.is_null() { "info".to_string() }
+                                else { std::ffi::CStr::from_ptr(msg.level)
+                                    .to_string_lossy().into_owned() };
+                            let line: String = text.chars().take(600).collect();
+                            crate::log_line(&format!("mpv:{level}"),
+                                &crate::strip_url_query(&line));
+                            if mpv_log_lines == MPV_LOG_LINES_PER_PLAY {
+                                crate::log_line("mpv",
+                                    "log line budget reached for this play; further mpv lines are dropped");
+                            }
+                        }
                         let lower = text.to_ascii_lowercase();
                         let shader_problem = lower.contains("shader")
                             && (lower.contains("error") || lower.contains("fail")

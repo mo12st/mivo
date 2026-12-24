@@ -8870,18 +8870,28 @@ async fn export_brand_evidence(app: tauri::AppHandle, dest: String,
     Ok(out.to_string_lossy().to_string())
 }
 
+/// Signed query strings never reach crash.log. A provider URL carries its
+/// token in the query, and mpv echoes the URL it was given, so every line
+/// that may quote a URL is cut at '?' up to the next whitespace, quote or
+/// ')'. Shared by the JS breadcrumbs and the native player's own log so
+/// there is one rule, not two.
+pub(crate) fn strip_url_query(message: &str) -> String {
+    let mut out = message.to_string();
+    while let Some(q) = out.find('?') {
+        let end = out[q..].find(|c: char| c.is_whitespace() || c == '"' || c == ')')
+            .map(|i| q + i).unwrap_or(out.len());
+        out.replace_range(q..end, "");
+    }
+    out
+}
+
 /// Frontend breadcrumbs / JS errors land in the same crash.log, so a
 /// frontend boot failure is distinguishable from a native exit.
 #[tauri::command]
 async fn app_log(level: String, message: String) {
     let level: String = level.chars().take(16).collect();
-    let mut message: String = message.chars().take(4000).collect();
-    // Strip URL query/fragment: signed params never reach crash.log.
-    while let Some(q) = message.find('?') {
-        let end = message[q..].find(|c: char| c.is_whitespace() || c == '"' || c == ')')
-            .map(|i| q + i).unwrap_or(message.len());
-        message.replace_range(q..end, "");
-    }
+    let message: String = strip_url_query(&message.chars().take(4000).collect::<String>());
+    let mut message = message;
     if message.trim().is_empty() {
         message = "empty-event message=\"empty-event\" provider=- host=- status=- code=- reason=empty-message work=- ep=- ms=-".into();
     } else {
@@ -9810,6 +9820,26 @@ pub fn run() {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_signed_url_never_reaches_the_log() {
+        // mpv echoes the URL it was given, and a provider URL carries its
+        // token in the query. The host stays, the query does not.
+        let line = "Playing: https://cdn.example/v.m3u8?token=secret&exp=1 failed";
+        let out = super::strip_url_query(line);
+        assert!(!out.contains("token=secret"), "query survived: {out}");
+        assert!(!out.contains("exp=1"), "query survived: {out}");
+        assert!(out.contains("https://cdn.example/v.m3u8"), "host lost: {out}");
+        assert!(out.contains("failed"), "the rest of the line was cut: {out}");
+    }
+
+    #[test]
+    fn a_line_without_a_url_keeps_its_punctuation() {
+        let line = "cplayer: could not open the file (error -13)";
+        assert_eq!(super::strip_url_query(line), line);
+        // A bare '?' at the end of a sentence is not a query either.
+        assert_eq!(super::strip_url_query("what now? "), "what now ");
+    }
+
     #[test]
     fn the_render_slot_is_waited_for_but_never_forever() {
         // Free slot: taken at once, no waiting.
