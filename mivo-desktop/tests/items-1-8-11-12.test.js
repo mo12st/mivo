@@ -212,13 +212,14 @@ function loadFail() {
   globalThis.window = { MivoFailCard: require("../src/fail-card.js") };
   const fn = new Function("$", "document", "diagPlay", "diagWork",
     "playerStill", "t", "esc", "ic", "playerFailState", "reportHuntGiveUp",
+    "stopNativePlayback", "playCtx",
     extract("function paintPlayerFail(", "// A failure before the player")
     + "; return paintPlayerFail;")(
     $, document, () => {}, () => "work", () => "https://x/back.jpg",
     (k) => I18N.t("ar", k), esc, ic, failState,
     // The hunt timeline's give-up line is written from this funnel; it is
     // measured elsewhere and is not this test's subject.
-    () => false);
+    () => false, () => {}, null);
   return { fn, player };
 }
 

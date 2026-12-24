@@ -274,8 +274,8 @@ test("native-on is removed on close and on every fallback, not only the play cat
   assert.match(fallback, removal, "attachHtml5AfterNative must remove native-on");
   const sink = main.slice(main.indexOf("nativeSink = (state) => {"),
     main.indexOf("let lastPlayPos"));
-  assert.equal((sink.match(/classList\.remove\("native-on"\)/g) || []).length, 2,
-    "nativeSink error and eof branches must both remove native-on");
+  assert.ok((sink.match(/stopNativePlayback\(\)/g) || []).length >= 2,
+    "nativeSink error and eof branches must both stop native playback (which removes native-on)");
 });
 
 test("the app row drives mpv and stays clickable below the picture", () => {

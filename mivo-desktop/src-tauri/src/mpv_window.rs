@@ -458,7 +458,7 @@ unsafe fn load_api() -> Result<(Handle, Api), String> {
 }
 
 #[cfg(target_os = "windows")]
-unsafe fn make_container(parent: Hwnd, x: i32, y: i32, w: i32, h: i32) -> Hwnd {
+unsafe fn make_container(parent: Hwnd, x: i32, y: i32, w: i32, h: i32, click_through: bool) -> Hwnd {
     let instance = win::GetModuleHandleW(ptr::null());
     let class_name = wide("MivoNativeVideo");
     let class = win::WndClassW {
@@ -482,8 +482,15 @@ unsafe fn make_container(parent: Hwnd, x: i32, y: i32, w: i32, h: i32) -> Hwnd {
     // A WS_CHILD here is painted under WebView2's composition surface
     // and never seen; an owned top-level window is above its owner.
     // x/y arrive as client coordinates and are converted by the caller.
+    // When the app row owns the controls, WS_EX_TRANSPARENT passes mouse
+    // hit-testing through the picture to the app beneath it: clicking the
+    // film pauses/wakes controls exactly like the HTML5 surface. The mpv
+    // bar path keeps its own hit-testing because its controls are drawn
+    // inside this window.
+    let ex_style = 0x0000_0080 | 0x0800_0000
+        | if click_through { 0x0000_0020 } else { 0 };
     let hwnd = win::CreateWindowExW(
-        0x0000_0080 | 0x0800_0000, class_name.as_ptr(), ptr::null(),
+        ex_style, class_name.as_ptr(), ptr::null(),
         0x8000_0000 | 0x1000_0000 | 0x0200_0000,
         x, y, w, h, parent, 0, instance, ptr::null_mut());
     if hwnd != 0 {
@@ -538,7 +545,7 @@ pub fn mpv_play(
     unsafe {
         let (handle, api) = load_api()?;
         let (sx, sy) = to_screen(parent as Hwnd, x, y);
-        let container = make_container(parent as Hwnd, sx, sy, w, h);
+        let container = make_container(parent as Hwnd, sx, sy, w, h, !native_controls);
         if container == 0 {
             (api.terminate_destroy)(handle);
             return Err("could not create the video window".to_string());
