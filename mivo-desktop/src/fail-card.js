@@ -33,6 +33,8 @@
     "failReasonStalled",
     "failReasonNetwork",
     "failReasonWrongWork",
+    "failReasonBlocked",
+    "failReasonNothingFound",
   ];
 
   // Which sentence, from the failure attribution the app already writes to
@@ -55,6 +57,19 @@
     if (code === "stall-timeout" || code === "no-frames") return "failReasonStalled";
     if (code === "network") return "failReasonNetwork";
     return "failReasonStream";
+  }
+
+  // The end of the hunt, in the same three states the lane uses: every
+  // source refusing with a wall is not the same failure as every source
+  // answering with nothing, and neither is the same as a source that is
+  // dead. A wall says the sites refused and that it will be tried again;
+  // an empty result says nothing was found; anything else stays generic.
+  function huntReasonKey(states) {
+    const n = (k) => Number((states && states[k]) || 0);
+    if (n("media") > 0) return null;
+    if (n("wall") > 0 && n("wall") >= n("empty") + n("dead")) return "failReasonBlocked";
+    if (n("empty") > 0 && n("wall") === 0) return "failReasonNothingFound";
+    return null;
   }
 
   function boxHtml(opts) {
@@ -82,5 +97,5 @@
     </div>`;
   }
 
-  return { KEYS, reasonKeyFor, boxHtml, ICONS };
+  return { KEYS, reasonKeyFor, huntReasonKey, boxHtml, ICONS };
 });
