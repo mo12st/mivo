@@ -3558,6 +3558,96 @@ body:has(.dwrap) #top .sbar{background:var(--card);border-color:var(--line)}
 .rel-rail .rel-card{flex:none;width:154px}
 .rel-rail .rel-tx small{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 
+/* Owner plate direction (2026-12-24): cinematic text navigation and
+   full-bleed artwork, with the existing real controls preserved.
+   Transform/opacity only; no blur or glass layers for the Core 2 Duo. */
+#top{gap:18px;padding-inline:40px;background:linear-gradient(180deg,rgba(0,0,0,.72),transparent);border-bottom:0}
+#top .brand-gem{display:none}
+#top .wordmark{font-size:18px;font-weight:900;letter-spacing:.18em}
+#side .ni{font-size:14px;padding:0 10px;color:rgba(242,238,238,.72)}
+#side .ni.on{color:#fff}
+#side .ni.on::after{content:"";position:absolute;inset-inline:10px;bottom:2px;height:2px;background:var(--red);border-radius:2px}
+#side .ni{position:relative}
+@media(max-width:1240px){#top{padding-inline:24px;gap:10px}#top .wordmark{display:block;font-size:15px}#side .ni{padding:0 7px;font-size:13px}}
+@media(max-width:1100px){#side .ni{padding:0 5px;font-size:12px}#top .wordmark{letter-spacing:.1em}}
+
+.vin-discover{padding-top:0}
+.genre-hero{position:relative;height:clamp(430px,58vh,620px);margin:-96px calc(-1*var(--vpx)) 34px;overflow:hidden;background:#09090b}
+.genre-hero-art{position:absolute;inset:0;width:100%;height:100%;padding:0;border:0;background:none;cursor:pointer}
+.genre-hero-art .art,.genre-hero-art .art img{width:100%;height:100%;object-fit:cover;object-position:center 24%}
+.genre-hero-shade{position:absolute;inset:0;pointer-events:none;background:linear-gradient(90deg,rgba(0,0,0,.78),rgba(0,0,0,.28) 52%,rgba(0,0,0,.08)),linear-gradient(0deg,var(--bg),transparent 38%)}
+[dir=rtl] .genre-hero-shade{background:linear-gradient(-90deg,rgba(0,0,0,.78),rgba(0,0,0,.28) 52%,rgba(0,0,0,.08)),linear-gradient(0deg,var(--bg),transparent 38%)}
+.genre-hero-copy{position:absolute;z-index:2;inset-inline-start:44px;bottom:58px;max-width:min(680px,82%)}
+.genre-hero-copy h1{margin:0;font-size:clamp(56px,7vw,104px);line-height:.95;font-weight:900;letter-spacing:-.035em;text-shadow:0 5px 28px rgba(0,0,0,.65)}
+.genre-hero-copy p{margin:14px 0 20px;color:rgba(242,238,238,.82);font-size:15px;font-weight:650}
+.genre-hero-copy .btn.p{border-radius:99px;padding-inline:30px;background:var(--red);color:#fff}
+.cat-rail{margin:0 0 34px}
+.cat-rail h2{margin:0 0 16px;font-size:24px;font-weight:850;letter-spacing:-.02em}
+.cat-row{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(250px,31%);gap:16px;overflow-x:auto;padding-bottom:8px;scroll-snap-type:x proximity}
+.cat-tile{position:relative;aspect-ratio:16/9;padding:0;border:1px solid rgba(255,255,255,.1);border-radius:16px;overflow:hidden;background:var(--card);color:#fff;cursor:pointer;scroll-snap-align:start;text-align:start}
+.cat-tile .art,.cat-tile .art img{width:100%;height:100%;object-fit:cover}
+.cat-tile::after{content:"";position:absolute;inset:0;background:linear-gradient(0deg,rgba(0,0,0,.72),transparent 58%)}
+.cat-tile span{position:absolute;z-index:1;inset-inline-start:18px;bottom:15px;font-size:20px;font-weight:850;text-shadow:0 2px 12px rgba(0,0,0,.8)}
+.cat-tile.on{outline:2px solid var(--red);outline-offset:-2px}
+.cat-tile:hover{transform:translateY(-2px)}
+.discover-tools{margin-top:8px}
+.discover-tools h1{font-size:30px}
+
+.lib-head{align-items:flex-end;margin:18px 0 26px}
+.lib-head h1,.set-head h1{margin:0;font-size:clamp(48px,5.4vw,76px);line-height:1;font-weight:900;letter-spacing:-.035em}
+.lib-counts{margin:14px 0 0;color:var(--muted);font-size:15px}
+.lib-counts b{color:var(--text);font-variant-numeric:tabular-nums}
+.lib-head-acts{display:flex;gap:8px;flex-wrap:wrap}
+.lib-wall .grid{grid-template-columns:repeat(auto-fill,minmax(138px,1fr));gap:22px 16px}
+.lib-tabs{margin-top:38px;flex-wrap:wrap}
+
+.vin-settings{margin-inline:calc(-1*var(--vpx));padding:26px var(--vpx) 70px;background:#050506;min-height:calc(100vh - 70px)}
+.set-head{margin:8px 0 38px}
+.vin-settings .set{grid-template-columns:230px minmax(0,1fr);gap:56px;max-width:1180px}
+.vin-settings .snav{border:0;padding:0;gap:4px}
+.vin-settings .snav button{height:42px;padding:0 4px;border-radius:0;color:var(--muted);font-size:15px}
+.vin-settings .snav button svg{display:none}
+.vin-settings .snav button:hover{background:none;color:var(--text)}
+.vin-settings .snav button.on{background:none;color:#fff;box-shadow:none!important;font-weight:800}
+.vin-settings .snav button.on::after{content:"";margin-inline-start:auto;width:22px;height:2px;background:var(--red)}
+.vin-settings .set-search{margin:24px 0 0;width:100%}
+.vin-settings .set-sec>h2{font-size:15px;letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
+.vin-settings .sr{padding:20px 0;border-bottom:1px solid rgba(255,255,255,.09);border-radius:0;background:none}
+.vin-settings .sr select,.vin-settings .sel{background:transparent;border:0;color:var(--text);font-weight:700;max-width:260px}
+.vin-settings .toggle.on{background:var(--red)}
+.vin-settings .btn{border-radius:99px}
+@media(max-width:900px){.vin-settings .set{grid-template-columns:1fr;gap:24px}.vin-settings .snav{flex-direction:row;flex-wrap:wrap}.vin-settings .snav button{padding-inline:8px}.vin-settings .set-search{flex-basis:100%}}
+
+.works-hero{position:relative;height:clamp(420px,56vh,600px);margin:-96px calc(-1*var(--vpx)) 34px;overflow:hidden;background:#09090b}
+.works-hero-art,.works-hero-art .art,.works-hero-art .art img{width:100%;height:100%;object-fit:cover;object-position:center 24%}
+.works-hero-shade{position:absolute;inset:0;background:linear-gradient(90deg,rgba(0,0,0,.8),rgba(0,0,0,.25) 58%,transparent),linear-gradient(0deg,var(--bg),transparent 40%)}
+[dir=rtl] .works-hero-shade{background:linear-gradient(-90deg,rgba(0,0,0,.8),rgba(0,0,0,.25) 58%,transparent),linear-gradient(0deg,var(--bg),transparent 40%)}
+.works-hero-in{position:absolute;z-index:2;inset-inline-start:44px;bottom:54px;display:flex;flex-direction:column;align-items:flex-start;gap:16px;max-width:min(700px,84%)}
+.works-hero-in h1{margin:0;font-size:clamp(48px,6vw,88px);line-height:1;font-weight:900;letter-spacing:-.03em;text-shadow:0 5px 28px rgba(0,0,0,.65)}
+.works-hero-in p{margin:0;color:rgba(242,238,238,.86);font-weight:700}
+.works-logo{display:grid;place-items:center;min-width:min(360px,78vw);min-height:112px;padding:24px 34px;border-radius:18px;background:rgba(8,8,10,.72);border:1px solid rgba(255,255,255,.14)}
+.works-logo img{max-width:300px;max-height:92px;object-fit:contain}
+.works-hero-in .btn{border-radius:99px}
+
+.characters-sec .rh{align-items:center}
+.character-cards{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px}
+.character-card{position:relative;min-height:190px;padding:24px 52px 24px 24px;border:1px solid rgba(255,255,255,.09);border-radius:18px;background:var(--card);cursor:pointer}
+[dir=rtl] .character-card{padding:24px 24px 24px 52px}
+.character-card b{display:block;font-size:19px;line-height:1.25}
+.character-card small{display:block;margin-top:5px;color:var(--muted);font-weight:650}
+.character-card p{margin:16px 0 0;color:var(--soft);line-height:1.55;display:-webkit-box;-webkit-line-clamp:4;-webkit-box-orient:vertical;overflow:hidden}
+.character-chev{position:absolute;inset-inline-end:18px;top:24px;color:var(--muted)}
+.character-card:hover{border-color:rgba(255,255,255,.22)}
+@media(max-width:1100px){.character-cards{grid-template-columns:1fr}.character-card{min-height:0}}
+.d-overview strong{color:var(--text)}
+.ep-count{color:var(--muted);font-size:13px;font-weight:700;white-space:nowrap}
+#sec-tr.all-open .car{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));overflow:visible}
+.theme-bdg{letter-spacing:.08em}
+
+.spot-hero .acts .btn.p{background:var(--red);color:#fff;box-shadow:none}
+.spot-hero .acts .btn.p svg{color:#fff}
+.spot-hero .acts .btn.s{background:rgba(10,10,12,.48);border:1px solid rgba(255,255,255,.24);color:#fff}
+
 /* The one glass exception (owner's call, 2026-12-23). The global rule
    above switches off every backdrop-filter, blur and shadow for the
    Core 2 Duo target, and it stays as it is. This is the single surface
@@ -3679,6 +3769,6 @@ body:has(.dwrap) #top .sbar{background:var(--card);border-color:var(--line)}
 .co-tile:hover .co-plate{border-color:rgba(255,255,255,.26);transform:translateY(-2px)}
 .co-tile:focus-visible .co-plate{border-color:var(--red)}
 
-/* Native path: mpv's bar is the bottom controls; the HTML row would sit
-   under the top-level video window, so it is not drawn at all. */
-.pl.native-on .ctl{display:none}
+/* Native path: the picture window stops above the control strip, so
+   the HTML row is drawn and clickable there (1.8.189 hid it and the
+   window covered it; the picture played and no click landed). */

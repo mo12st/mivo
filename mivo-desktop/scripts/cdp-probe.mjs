@@ -442,10 +442,21 @@ async function playGate(send, outDir) {
     // native path has its own gates (native-bar-proof, native-default-proof)
     // where libmpv is beside the exe and the bar's own pixels are read.
     s.nativeEngine = false;
+    // Explicit choice, with its marker: without nativeMigrated the boot
+    // migration turns the native engine back on at reload and these
+    // HTML5 gates silently measure mpv (run 51615771358, same defect
+    // fixed in native-live-proof.mjs; this harness had it too).
+    s.nativeMigrated = true;
     s.streamUrl = ${JSON.stringify(mediaUrl)};
     localStorage.setItem('mivo-settings', JSON.stringify(s));
     ${isAudioCase ? `for (const k of Object.keys(localStorage))
-      if (k !== 'mivo-settings' && k.startsWith('mivo-')) localStorage.removeItem(k);` : ''}
+      // Both key families: playback memory lives under mivo.* dot keys
+      // (mivo.workingSource.v2, mivo.candidateCache.v7, mivo.seriesPin.v1,
+      // mivo.serverMemory.v2), so clearing only mivo-* left the previous
+      // case's remembered source alive and the third audio case replayed
+      // hls-ar-two instead of its own fixture.
+      if (k !== 'mivo-settings' && (k.startsWith('mivo-') || k.startsWith('mivo.')))
+        localStorage.removeItem(k);` : ''}
     return true;
   })()`);
   log(`settings written: onboarded=true streamUrl=${mediaUrl}`);

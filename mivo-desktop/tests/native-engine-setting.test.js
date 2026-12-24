@@ -34,7 +34,7 @@ test("the native engine is on by default and keeps the existing persistent toggl
   assert.match(toggleHandler, /settings\[k\] = !settings\[k\]/);
   assert.match(toggleHandler, /saveSettings\(\)/);
   assert.match(toggleHandler, /if \(k === "nativeEngine"\) render\(\)/);
-  assert.match(main, /url, headers, nativeControls: true/);
+  assert.match(main, /url, headers, nativeControls: false/);
   assert.match(main, /if \(settings\.nativeEngine && nativePlayAttempt\(url, opts, attachHtml5AfterNative\)\)/);
   // The fallback must not leave a black rectangle: if the HTML5 path cannot
   // play either, the error card says so.
@@ -154,7 +154,9 @@ test("nativeSyncRect sends finite integers below the header, executed not greppe
   const calls = [];
   const el = {
     getBoundingClientRect: () => ({ left: 0, top: 0, width: 974, height: 778 }),
-    querySelector: () => ({ getBoundingClientRect: () => ({ top: 0, bottom: 82 }) }),
+    querySelector: (sel) => sel === ".top"
+      ? { getBoundingClientRect: () => ({ top: 0, bottom: 82 }) }
+      : { getBoundingClientRect: () => ({ top: 700, bottom: 778 }) },
   };
   const $ = (sel) => (sel === "#player" ? el : null);
   const window = { __TAURI__: { core: { invoke: (cmd, args) => { calls.push([cmd, args]); return Promise.resolve(); } } } };
@@ -163,7 +165,7 @@ test("nativeSyncRect sends finite integers below the header, executed not greppe
   nativeSyncRect(true);
   assert.equal(calls.length, 1);
   assert.equal(calls[0][0], "mpv_place");
-  assert.deepEqual(calls[0][1], { x: 0, y: 82, w: 974, h: 696 });
+  assert.deepEqual(calls[0][1], { x: 0, y: 82, w: 974, h: 618 }); // below header, above the control strip
   for (const value of Object.values(calls[0][1])) {
     assert.ok(Number.isInteger(value), `mpv_place argument is not a finite integer: ${value}`);
   }
@@ -225,6 +227,17 @@ test("the HTML5 proof pass cannot be silently re-migrated to native", () => {
   // mpv again - ready=0, no attach line, no explanation in the log.
   const harness = read("scripts/native-live-proof.mjs");
   assert.match(harness, /s\.nativeEngine = false;\n(?:.*\n)*?\s*s\.nativeMigrated = true;/);
+  // The cdp audio gates write the same explicit off and had the same
+  // missing marker; every harness that turns the engine off must say
+  // the choice was made, or boot migration undoes it at reload.
+  const cdp = read("scripts/cdp-probe.mjs");
+  assert.match(cdp, /s\.nativeEngine = false;\n(?:.*\n)*?\s*s\.nativeMigrated = true;/);
+  // And the audio cases must clear playback memory between cases:
+  // it lives under mivo.* dot keys, not mivo-*, so clearing only the
+  // dash family left the remembered source of the previous case alive
+  // and the third case replayed hls-ar-two instead of its fixture.
+  assert.match(cdp, /k\.startsWith\('mivo-'\) \|\| k\.startsWith\('mivo\.'\)/);
+  assert.match(main, /"mivo\.workingSource\.v2"/);
   // And the app now names both doors when they are taken, so a silent
   // no-attach cannot hide again.
   assert.match(main, /native-play-issued host=/);
@@ -263,4 +276,25 @@ test("native-on is removed on close and on every fallback, not only the play cat
     main.indexOf("let lastPlayPos"));
   assert.equal((sink.match(/classList\.remove\("native-on"\)/g) || []).length, 2,
     "nativeSink error and eof branches must both remove native-on");
+});
+
+test("the app row drives mpv and stays clickable below the picture", () => {
+  // His 1.8.189 verdict: picture works, nothing responds to a click.
+  // The window must stop above the timeline, the row must not be
+  // hidden, and its buttons must reach mpv, not the idle <video>.
+  assert.match(main, /querySelector\("#p-tl"\)/);
+  const css = read("src/styles.css");
+  assert.doesNotMatch(css, /\.pl\.native-on \.ctl\{display:none\}/);
+  assert.match(main, /if \(currentPlayback\?\.native\) \{ nativeCommand\("pause"\); return; \}/);
+  assert.match(main, /nativeCommand\("seek", seekTarget\.toFixed\(3\)\)/);
+  assert.match(main, /nativeCommand\("volume", vol\.value\)/);
+  assert.match(main, /nativeCommand\("mute"\)/);
+  assert.match(main, /nativeCommand\("speed", r\)/);
+  assert.match(main, /invoke\("mpv_command", \{ name, arg: String\(arg \?\? ""\) \}\)/);
+  // Panels hide the picture so their rows can be clicked.
+  assert.match(main, /"#p-aspanel", "#p-qmenu", "#p-moremenu", "#p-smenu"/);
+  // Rust allowlist, registered, with the non-Windows stub.
+  assert.match(mpv, /pub fn mpv_command\(name: String, arg: String\)/);
+  assert.match(mpv, /"pause" => vec!\["cycle", "pause"\]/);
+  assert.match(mpv, /unknown native command/);
 });

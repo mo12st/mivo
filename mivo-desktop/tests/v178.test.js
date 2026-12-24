@@ -30,7 +30,7 @@ test("home/library/profile rails use normal posters, wider caps", () => {
   // F direction: Continue Watching is one of the three places a wide
   // card is allowed, because the progress run needs the width.
   assert.ok(main.includes('add(t("contWatch"), hist, { noExpand: true, wide: true })'));
-  assert.ok(main.includes('Carousel(t("contWatch"), cont, { noExpand: true })'));
+  assert.ok(main.includes('Carousel(t("contWatch"), cont, { noExpand: true, wide: true })'));
   // v1.8.139: Egyptian rails pass the same name+year+art contract
   // and no-duplicate filter as every other Home rail (egM/egS).
   assert.ok(main.includes('Carousel(t("egyptianMovies"), egM, { all: "movies", cap: 10 })'));
