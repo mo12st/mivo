@@ -150,6 +150,9 @@ async function main() {
 
 main().catch((e) => {
   log(`CDP DID NOT REACH THE APP: ${e.message}`);
+  // The annotation is the one failure line readable without artifact
+  // access; name the actual gate failure, not just exit code 1.
+  console.log(`::error title=cdp-probe::${String(e.message).replace(/%/g, "%25").replace(/\r/g, "%0D").replace(/\n/g, "%0A")}`);
   try {
     writeFileSync(`${outDir}/cdp-probe.json`,
       JSON.stringify({ reached: false, error: e.message, at: new Date().toISOString() }, null, 2));
