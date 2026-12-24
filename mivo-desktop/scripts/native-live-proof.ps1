@@ -540,9 +540,9 @@ Copy-Item $probe $probeLocal -Force
 # stream. It answers one question and asserts nothing: is the picture drawn
 # somewhere the screen grab cannot see it, or is there no picture at all?
 Remove-Item $crashLog -ErrorAction SilentlyContinue
-$env:MIVO_BAR_PROOF_SHOT = Join-Path $outFull "geometry-mpv.png"
+# No bar-proof shot in this pass: that hook pauses playback, which made
+# the click assertion below measure a paused player and call it dead.
 $geo = Start-App -exe $probeLocal -exeArgs "--proof-stream=$proofStream --proof-referer=$proofReferer" -tag "geometry" -cdpPort "9222"
-Remove-Item Env:MIVO_BAR_PROOF_SHOT -ErrorAction SilentlyContinue
 [void][NativeWin]::SetForegroundWindow($geo.MainWindowHandle)
 Log "geometry: window $($geo.MainWindowHandle), waiting for mpv to draw a picture"
 # Waits for the two things this pass measures: mpv's own window and mpv's own
@@ -554,10 +554,11 @@ $geoShot = Join-Path $outFull "geometry-mpv.png"
 while ((Get-Date) -lt $geoCeiling) {
   $shapeNow = ""
   $win = [WinFind]::FindNative($geo.MainWindowHandle, [uint32]$script:AppPid, [ref]$shapeNow)
-  if ($win -ne [IntPtr]::Zero -and (Test-Path $geoShot)) { break }
+  $voSeen = (Test-Path $crashLog) -and (Select-String -Path $crashLog -Pattern 'VO: \[' -Quiet -ErrorAction SilentlyContinue)
+  if ($win -ne [IntPtr]::Zero -and $voSeen) { break }
   Start-Sleep -Milliseconds 500
 }
-Log "geometry: waited $([int]((Get-Date) - $geoStart).TotalSeconds)s for the native window and mpv's screenshot"
+Log "geometry: waited $([int]((Get-Date) - $geoStart).TotalSeconds)s for the native window and video output"
 try {
   & node mivo-desktop/scripts/native-geometry.mjs 9222 $outFull 2>&1 | ForEach-Object { Log "geometry harness: $_" }
 } catch { Log "geometry harness threw: $($_.Exception.Message)" }
@@ -619,6 +620,54 @@ try {
     if (-not $pauseLines.Count) {
       $failed += "click: no 'native-pause state=paused' line in crash.log, so paused cannot be told from dead"
     }
+    function Click-At([int]$x, [int]$y) {
+      [void][NativeWin]::SetForegroundWindow($geo.MainWindowHandle)
+      [void][NativeWin]::SetCursorPos($x, $y)
+      Start-Sleep -Milliseconds 300
+      [NativeWin]::mouse_event(0x0002, 0, 0, 0, [IntPtr]::Zero)
+      Start-Sleep -Milliseconds 80
+      [NativeWin]::mouse_event(0x0004, 0, 0, 0, [IntPtr]::Zero)
+      Start-Sleep -Seconds 2
+      & node mivo-desktop/scripts/native-geometry.mjs 9222 $outFull 2>&1 | ForEach-Object { Log "click harness: $_" }
+      return (Get-Content (Join-Path $outFull "geometry.json") -Raw | ConvertFrom-Json).timeText
+    }
+    # Resume from the same button: pause alone could be a dead player.
+    $resumed1 = Click-At $cx $cy
+    Start-Sleep -Seconds 2
+    & node mivo-desktop/scripts/native-geometry.mjs 9222 $outFull 2>&1 | ForEach-Object { Log "click harness: $_" }
+    $resumed2 = (Get-Content (Join-Path $outFull "geometry.json") -Raw | ConvertFrom-Json).timeText
+    Log "click-resume: time=$resumed1 two-seconds-later=$resumed2"
+    if (-not $resumed2 -or $resumed1 -eq $resumed2) {
+      $failed += "click-resume: the clock did not move after a second OS click on play ($resumed1 -> $resumed2)"
+    }
+    # The picture itself: click-through must reach the app surface and
+    # toggle pause, then resume. This is the click he makes on a film.
+    $shapePic = ""
+    $picWin = [WinFind]::FindNative($geo.MainWindowHandle, [uint32]$script:AppPid, [ref]$shapePic)
+    if ($picWin -eq [IntPtr]::Zero) {
+      $failed += "click-picture: native window vanished before the picture click"
+    } else {
+      $pr = New-Object NativeRect
+      [void][NativeWin]::GetWindowRect($picWin, [ref]$pr)
+      $px = [int](($pr.Left + $pr.Right) / 2); $py = [int](($pr.Top + $pr.Bottom) / 2)
+      Log "click-picture: OS click at picture centre $px,$py shape=$shapePic"
+      $picPaused1 = Click-At $px $py
+      Start-Sleep -Seconds 2
+      & node mivo-desktop/scripts/native-geometry.mjs 9222 $outFull 2>&1 | ForEach-Object { Log "click harness: $_" }
+      $picPaused2 = (Get-Content (Join-Path $outFull "geometry.json") -Raw | ConvertFrom-Json).timeText
+      Log "click-picture: time=$picPaused1 two-seconds-later=$picPaused2"
+      if (-not $picPaused1 -or $picPaused1 -ne $picPaused2) {
+        $failed += "click-picture: clicking the picture did not pause ($picPaused1 -> $picPaused2), so hit-testing still stops at the native window"
+      }
+      $picResumed1 = Click-At $px $py
+      Start-Sleep -Seconds 2
+      & node mivo-desktop/scripts/native-geometry.mjs 9222 $outFull 2>&1 | ForEach-Object { Log "click harness: $_" }
+      $picResumed2 = (Get-Content (Join-Path $outFull "geometry.json") -Raw | ConvertFrom-Json).timeText
+      Log "click-picture-resume: time=$picResumed1 two-seconds-later=$picResumed2"
+      if (-not $picResumed2 -or $picResumed1 -eq $picResumed2) {
+        $failed += "click-picture-resume: clicking the picture again did not resume ($picResumed1 -> $picResumed2)"
+      }
+    }
   }
 } catch { $failed += "click: assertion threw: $($_.Exception.Message)" }
 [void](Grab-NativePicture $geo.MainWindowHandle "geometry")
@@ -629,6 +678,39 @@ if (Test-Path $geoMpv) { Log "geometry: mpv's own screenshot $((Get-Item $geoMpv
 else { Log "geometry: mpv wrote no screenshot at $geoMpv" }
 if (Test-Path $crashLog) { Copy-Item $crashLog (Join-Path $outFull "crash.log.geometry") -Force }
 Stop-App $geo "geometry"
+Remove-Item $crashLog -ErrorAction SilentlyContinue
+
+# Failure-card pass: the controlled stream with a wrong referer 403s, mpv
+# dies, and the app must paint a visible failure card - not a black window
+# with a toast. This is the paintPlayerFail path that threw in 1.8.190.
+Remove-Item $crashLog -ErrorAction SilentlyContinue
+$failApp = Start-App -exe $probeLocal -exeArgs "--proof-stream=$proofStream --proof-referer=https://wrong.invalid/watch" -tag "failure-card" -cdpPort "9222"
+[void][NativeWin]::SetForegroundWindow($failApp.MainWindowHandle)
+$env:MIVO_GEOMETRY_EXPECT = "fail"
+try {
+  & node mivo-desktop/scripts/native-geometry.mjs 9222 $outFull 2>&1 | ForEach-Object { Log "failure-card harness: $_" }
+} catch { Log "failure-card harness threw: $($_.Exception.Message)" }
+Remove-Item Env:MIVO_GEOMETRY_EXPECT -ErrorAction SilentlyContinue
+try {
+  $failJson = Get-Content (Join-Path $outFull "geometry.json") -Raw | ConvertFrom-Json
+  Log "failure-card: fail=$($failJson.fail | ConvertTo-Json -Compress)"
+  if (-not $failJson.fail -or -not $failJson.fail.text -or $failJson.fail.w -lt 50 -or $failJson.fail.h -lt 20) {
+    $failed += "failure-card: no visible #pl-fail with text after the stream died (fail=$($failJson.fail | ConvertTo-Json -Compress))"
+  }
+  $shapeFail = ""
+  $failWin = [WinFind]::FindNative($failApp.MainWindowHandle, [uint32]$script:AppPid, [ref]$shapeFail)
+  $failVisible = $false
+  if ($failWin -ne [IntPtr]::Zero) {
+    $fr = New-Object NativeRect
+    [void][NativeWin]::GetWindowRect($failWin, [ref]$fr)
+    $failVisible = [NativeWin]::IsWindowVisible($failWin) -and ($fr.Right - $fr.Left) -gt 100 -and ($fr.Bottom - $fr.Top) -gt 100
+  }
+  Log "failure-card: native window still covering=$failVisible shape=$shapeFail"
+  if ($failVisible) { $failed += "failure-card: the dead native window still covers the failure card" }
+} catch { $failed += "failure-card: assertion threw: $($_.Exception.Message)" }
+[void](Capture-Window $failApp.MainWindowHandle (Join-Path $outFull "failure-card-app.png"))
+if (Test-Path $crashLog) { Copy-Item $crashLog (Join-Path $outFull "crash.log.failure-card") -Force }
+Stop-App $failApp "failure-card"
 Remove-Item $crashLog -ErrorAction SilentlyContinue
 
 # HTML5 mechanism pass first: same controlled stream, engine off. This is

@@ -64,7 +64,7 @@ test("the rejection is logged with its numbers, on all three paths", () => {
   const main = read("src/main.js");
   assert.match(main, /wrong-work side=\$\{detail \? detail\.side/);
   assert.match(main, /expected=\$\{detail \? detail\.expectedSec/);
-  assert.match(main, /actual=\$\{Math\.round\(video\.duration\)\}s/);
+  assert.match(main, /actual=\$\{Math\.round\(durationSec\)\}s/);
   assert.match(main, /allowed=\$\{detail \? detail\.allowedSec/);
   // probe rejection and preparation rejection carry the same fields
   assert.equal((main.match(/verdict\.durationDetail\.side/g) || []).length, 2);

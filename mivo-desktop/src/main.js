@@ -12997,6 +12997,7 @@ function collectCandidates(item, episode, opts = {}) {
     seq: ++candidateRunSeq, cacheGen: candidateCacheGen,
     background: !!opts.background, abandoned: false,
     claimedToken: opts.playToken || null, timing: opts.timing || null,
+    filmStates: { media: 0, empty: 0, wall: 0, dead: 0, unknown: 0 },
     startedAt: Date.now(), onProgress: opts.onProgress || null,
     // v1.8.85 (D13): the same instants on the timing clock, so a prefetch
     // hit can report when its discovery really happened instead of
@@ -16139,7 +16140,8 @@ function recordTerminalFailure(ctx) {
   // shape as the wait - the still stays, one line, two quiet actions.
   // No alarm toast over a video he is no longer watching.
   if (ctx === playCtx) paintPlayerFail(ctx.item, ctx.episode, "failReasonStream",
-    ctx.lastFailedAttempt || null);
+    { ...(ctx.lastFailedAttempt || {}),
+      filmStates: ctx.sourceRun?.filmStates || null });
   // Kill the dead player so no late event can resurrect the
   // session visually or in diagnostics.
   if (ctx === playCtx && playerCleanup) {
@@ -17321,6 +17323,10 @@ function paintPlayerFail(item, episode, reasonKey = "failReasonStream", diag = n
   // The failure screen is the one funnel every give-up passes through
   // (openQuietFail included), so the give-up line is written here.
   reportHuntGiveUp(reasonKey || "no-frame");
+  // A dead native picture is a top-level window over this shell. It must
+  // leave before the card is painted, or the failure is a black rectangle
+  // with the reason hidden underneath it.
+  try { stopNativePlayback(); } catch { /* the card still paints */ }
   playerFailState = Date.now(); // v1.8.83 (D1): this is not playback
   const el = $("#player");
   if (!el || !el.classList.contains("show")) return false;
@@ -17349,8 +17355,9 @@ function paintPlayerFail(item, episode, reasonKey = "failReasonStream", diag = n
   // genuinely distinguishes them. The card may say less than the log, never
   // more.
   const card = (typeof window !== "undefined" && window.MivoFailCard) || null;
+  const filmStates = diag?.filmStates || null;
   const failKey = reasonKey === "failReasonStream" && card
-    ? (card.huntReasonKey?.(run?.filmStates) || card.reasonKeyFor(diag))
+    ? (card.huntReasonKey?.(filmStates) || card.reasonKeyFor(diag))
     : reasonKey;
   box.innerHTML = card
     ? card.boxHtml({
@@ -17389,6 +17396,9 @@ function stopNativePlayback() {
   const invoke = window.__TAURI__?.core?.invoke || window.__TAURI__?.invoke;
   if (!invoke) return Promise.resolve();
   try {
+    // Hide synchronously in intent before the stop joins the event thread:
+    // a failure card or dialog must never wait under a dead picture.
+    Promise.resolve(invoke("mpv_place", { x: 0, y: 0, w: 0, h: 0 })).catch(() => {});
     return Promise.resolve(invoke("mpv_stop")).catch((e) => {
       logEvent(`native-stop-failed ${String((e && e.message) || e).slice(0, 120)}`);
     });
@@ -18109,7 +18119,8 @@ function renderVideoPlayer(item, url, opts = {}) {
     // guards it with failOnce), so it is the terminal state: say it here,
     // in the player's own frame, instead of leaving a still and a spinner.
     if (s === "error") paintPlayerFail(item, opts.episode || null, "failReasonStream",
-      playCtx?.lastFailedAttempt || null);
+      { ...(playCtx?.lastFailedAttempt || {}),
+        filmStates: playCtx?.sourceRun?.filmStates || null });
   };
   setState("loading");
   // A source switch warms in the same frame: hairline back where it was,
@@ -18345,16 +18356,16 @@ function renderVideoPlayer(item, url, opts = {}) {
   // directly (no candidate session) is theirs to judge and is
   // never second-guessed.
   let wrongWorkChecked = false;
-  const wrongWorkCheck = () => {
+  const wrongWorkCheck = (durationSec = video.duration) => {
     if (wrongWorkChecked) return;
     if (!opts.candidates || opts.candIdx == null) return;
-    if (!Number.isFinite(video.duration) || video.duration <= 60) return;
+    if (!Number.isFinite(durationSec) || durationSec <= 60) return;
     const identity = expectedRuntimeFor(item, opts.episode);
     // v1.8.66: the log line carries the numbers (side, expected,
     // actual, allowance), so the next report can show either a
     // rejection with its arithmetic or a pass, never silence.
     const detail = ORCH?.durationMismatchDetail
-      ? ORCH.durationMismatchDetail(identity.expectedMin, video.duration, identity)
+      ? ORCH.durationMismatchDetail(identity.expectedMin, durationSec, identity)
       : null;
     const bad = detail || (ORCH?.durationMismatch
       && ORCH.durationMismatch(identity.expectedMin,
@@ -18369,7 +18380,7 @@ function renderVideoPlayer(item, url, opts = {}) {
       // produced `allowed`.
       logEvent(`wrong-work side=${detail ? detail.side : "?"}`
         + ` expected=${detail ? detail.expectedSec : "?"}s`
-        + ` actual=${Math.round(video.duration)}s`
+        + ` actual=${Math.round(durationSec)}s`
         + ` allowed=${detail ? detail.allowedSec : "?"}s`
         + ` rule=${detail && detail.side === "short" ? "0.55x" : "long-side"}`
         + ` src=${identity.exactRuntime ? "episode" : "item"}`
@@ -18379,8 +18390,9 @@ function renderVideoPlayer(item, url, opts = {}) {
         + ` provider=${cand?.source || cand?.label || "?"}`);
       wrongWorkChecked = true;
       markCandidateFailed(opts.candidates[opts.candIdx], "wrong-work");
+      if (currentPlayback?.native) stopNativePlayback();
       failOnce("wrong-work");
-    } else if (video.duration > 60) wrongWorkChecked = true;
+    } else if (durationSec > 60) wrongWorkChecked = true;
   };
   // HLS duration often arrives after loadedmetadata (Infinity/NaN
   // first), so re-check on durationchange/playing too.
@@ -18443,6 +18455,18 @@ function renderVideoPlayer(item, url, opts = {}) {
           ? Date.now() + stallMs(phase) : stallDeadline);
     stallTimer = setTimeout(() => {
       if (stallFired || video.ended || !document.body.contains(video)) return;
+      if (currentPlayback?.native) {
+        if (nativePaused || opts.paused) return;
+        if (nativePos > Math.max(0, stallAt) + 0.5) {
+          stallDeadline = 0; armStall("playback", true); return;
+        }
+        // No mpv clock progress by the same deadline HTML5 gets: this
+        // candidate is dead, so fail over instead of sitting black.
+        stallFired = true;
+        stopNativePlayback();
+        if (!failOnce({ stall: true, stage: "native" })) setState("error");
+        return;
+      }
       // v1.8.88: before the first frame a paused element is not the user
       // pausing, it is a stream that never started. This guard returned on
       // `paused` at every phase, so a dead manifest left the element paused
@@ -19560,7 +19584,7 @@ function renderVideoPlayer(item, url, opts = {}) {
     timeEl.textContent = `${fmtTime(Number(state?.time) || 0)} / ${fmtTime(nativeDur)}`;
     const time = Number(state?.time) || 0;
     const dur = Number(state?.dur) || 0;
-    if (dur > 0) nativeDur = dur;
+    if (dur > 0) { nativeDur = dur; wrongWorkCheck(dur); }
     if (time > 0) {
       if (!state?.paused) {
         const delta = time - nativePos;
@@ -19572,17 +19596,61 @@ function renderVideoPlayer(item, url, opts = {}) {
         saveProgress(item, ep, time, nativeDur);
       }
     }
+    if (time > 0 && !state?.paused && !state?.error) {
+      // mpv's clock is this attempt's first-frame/progress evidence. The
+      // HTML5 watchdog below watches an empty <video>; without this it
+      // killed a moving native picture at the startup deadline.
+      if (!hasPlayed) {
+        hasPlayed = true;
+        clearTimeout(stallTimer);
+        stallDeadline = 0;
+        firstFrameGateUntil = 0;
+        setState("ready");
+        if (!playRecorded && opts.candidates?.[opts.candIdx]
+            && attemptIsLive(opts)) {
+          playRecorded = true;
+          const win = opts.candidates[opts.candIdx];
+          rememberSource(item, opts.episode, url,
+            win.source || win.label || "", candidateRaw(win).url, win);
+          clearSourceRejection(win.source || win.label);
+          recordExtensionWin(win.source || win.label);
+          if (playCtx && opts.token && playCtx.token === opts.token) {
+            const recovered = (playCtx.session?.failovers || 0) > 0;
+            playCtx.session?.confirmPlaying(time,
+              opts.timing?.report?.().total ?? (Date.now() - playT0),
+              opts.attemptId);
+            if (!playCtx.confirmedRecorded) {
+              playCtx.confirmedRecorded = true;
+              recordPlaybackMetric("confirmed", { recovered,
+                ttffMs: opts.timing?.report?.().total ?? (Date.now() - playT0) });
+            }
+          }
+          diagPlay(`diag-play result=first-frame ${diagWork(playCtx?.item, playCtx?.episode)}`
+            + ` clickToFrameMs=${opts.timing?.report?.().total ?? (Date.now() - playT0)}`
+            + ` height=${win.quality || "?"} engine=native`
+            + ` cleanliness=${cleanlinessOfCand(win)} audio=${audioKind(win)}`,
+            { provider: win.source || win.label || "-", url: win.url,
+              work: playCtx?.item?.id,
+              ep: playCtx?.episode ? `S${playCtx.episode.season}E${playCtx.episode.episode}` : "-",
+              ms: opts.timing?.report?.().total ?? (Date.now() - playT0) });
+          recordServer(win, "play-ok", Date.now() - playT0);
+        }
+      }
+    }
     if (state?.error) {
       const reason = String(state.error);
       logEvent(`native-playback-error ${reason.slice(0, 160)}`);
       nativeSink = null;
-      document.querySelector("#player")?.classList.remove("native-on");
-      try { toast(nativeFailureLine(reason), "alert"); } catch { /* closing */ }
+      stopNativePlayback();
+      // A native death is an attempt failure, not a toast over a black
+      // window: fail over exactly like an HTML5/HLS death, and paint the
+      // card when no candidate is left.
+      if (!failOnce({ message: reason, stage: "native" })) setState("error");
       return;
     }
     if (state?.eof) {
       nativeSink = null;
-      document.querySelector("#player")?.classList.remove("native-on");
+      stopNativePlayback();
       if (nativePos > 0) saveProgress(item, ep, nativePos, nativeDur);
       onPlaybackEnded(item, opts);
     }

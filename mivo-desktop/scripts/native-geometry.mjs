@@ -74,6 +74,11 @@ const snapshot = `(() => {
       return { x: Math.round(r.x), y: Math.round(r.y),
                w: Math.round(r.width), h: Math.round(r.height) }; })(),
     timeText: document.querySelector('#p-time')?.textContent || null,
+    fail: (() => { const f = document.querySelector('#pl-fail');
+      if (!f) return null; const r = f.getBoundingClientRect();
+      return { text: String(f.innerText || f.textContent || '').replace(/\s+/g, ' ').trim().slice(0, 240),
+        x: Math.round(r.x), y: Math.round(r.y), w: Math.round(r.width), h: Math.round(r.height),
+        display: getComputedStyle(f).display, visibility: getComputedStyle(f).visibility }; })(),
     ctlDisplay: (() => { const c = document.querySelector('#player .ctl');
       return c ? getComputedStyle(c).display : null; })(),
     dpr: window.devicePixelRatio || 1,
@@ -107,7 +112,11 @@ async function main() {
     snap = await evalJs(snapshot).catch(() => null);
     // Wait until the player route is up and asking for a rect, or the time
     // runs out: a snapshot of the home page answers a different question.
-    if (snap?.player && snap.player.w > 1 && snap.player.h > 1) break;
+    const expectFail = process.env.MIVO_GEOMETRY_EXPECT === "fail";
+    const clock = Number(String(snap?.timeText || "").split("/")[0].split(":").reduce((a, n) => a * 60 + (Number(n) || 0), 0));
+    if (snap?.player && snap.player.w > 1 && snap.player.h > 1
+        && (expectFail ? (snap.fail && snap.fail.w > 1 && snap.fail.h > 1 && snap.fail.text)
+                       : (snap.play && clock > 0))) break;
     await sleep(1000);
   }
   if (!snap) { log("no snapshot: the page never answered"); process.exit(0); }
@@ -143,6 +152,7 @@ async function main() {
   log(`player=${JSON.stringify(snap.player)} dpr=${snap.dpr} inner=${snap.inner.w}x${snap.inner.h}`);
   log(`video=${JSON.stringify(snap.video)}`);
   log(`play=${JSON.stringify(snap.play)} time=${JSON.stringify(snap.timeText)} ctl=${snap.ctlDisplay}`);
+  log(`fail=${JSON.stringify(snap.fail)}`);
   for (const l of snap.ring.slice(-8)) log(`ring ${l.replace(/^\S+\s+/, "")}`);
   ws.close();
   process.exit(0);
