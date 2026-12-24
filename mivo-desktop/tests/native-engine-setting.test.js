@@ -33,7 +33,7 @@ test("the native engine is on by default and keeps the existing persistent toggl
   assert.match(toggleHandler, /settings\[k\] = !settings\[k\]/);
   assert.match(toggleHandler, /saveSettings\(\)/);
   assert.match(toggleHandler, /if \(k === "nativeEngine" \|\| k === "nativeControls"\) render\(\)/);
-  assert.match(main, /url, headers, nativeControls: !!settings\.nativeControls/);
+  assert.match(main, /url, headers, nativeControls: true/);
   assert.match(main, /if \(settings\.nativeEngine && nativePlayAttempt\(url, opts, attachHtml5AfterNative\)\)/);
   // The fallback must not leave a black rectangle: if the HTML5 path cannot
   // play either, the error card says so.
@@ -242,4 +242,24 @@ test("native sync sends finite numbers from the video rect shape", () => {
   assert.doesNotMatch(sync, /r\.(left|top|width|height)/);
   assert.match(sync, /every\(Number\.isFinite\)/);
   assert.match(main, /classList\.add\("native-on"\)/);
+});
+
+test("native-on is removed on close and on every fallback, not only the play catch", () => {
+  // The class hides the HTML control row. Removing it only where
+  // mpv_play rejects leaves it on after a native film closes or mpv
+  // stops mid-play, and the next HTML5 film has no control row.
+  const removal = /classList\.remove\("native-on"\)/;
+  const stop = main.slice(main.indexOf("function stopNativePlayback"),
+    main.indexOf("function closePlayer"));
+  assert.match(stop, removal, "stopNativePlayback must remove native-on");
+  const close = main.slice(main.indexOf("function closePlayer"),
+    main.indexOf("async function openPlayer"));
+  assert.match(close, removal, "closePlayer must remove native-on explicitly");
+  const fallback = main.slice(main.indexOf("const attachHtml5AfterNative"),
+    main.indexOf("if (settings.nativeEngine && nativePlayAttempt"));
+  assert.match(fallback, removal, "attachHtml5AfterNative must remove native-on");
+  const sink = main.slice(main.indexOf("nativeSink = (state) => {"),
+    main.indexOf("let lastPlayPos"));
+  assert.equal((sink.match(/classList\.remove\("native-on"\)/g) || []).length, 2,
+    "nativeSink error and eof branches must both remove native-on");
 });

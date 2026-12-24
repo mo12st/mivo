@@ -17242,6 +17242,10 @@ function stopNativePlayback() {
   const playback = currentPlayback;
   if (!playback?.native) return Promise.resolve();
   playback.native = false;
+  document.querySelector("#player")?.classList.remove("native-on");
+  // The HTML control row comes back the moment native playback ends,
+  // whichever path ended it; native-on must not outlive the picture.
+  document.querySelector("#player")?.classList.remove("native-on");
   const invoke = window.__TAURI__?.core?.invoke || window.__TAURI__?.invoke;
   if (!invoke) return Promise.resolve();
   try {
@@ -17257,12 +17261,15 @@ function stopNativePlayback() {
 function closePlayer(keepFs = false, opts = {}) {
   nativeSink = null;
   nativeRect = null;
+  document.querySelector("#player")?.classList.remove("native-on");
   if (!keepFs && currentPlayback?.native) stopNativePlayback();
   firstFrameGateUntil = 0;
   if (playerCleanup) {
     try { playerCleanup(); } catch { /* teardown continues */ }
     playerCleanup = null;
   }
+  // className reset also drops native-on, so the next HTML5 player
+  // gets its control row back.
   const el = $("#player"); el.className = "pl"; el.innerHTML = "";
   // v1.8.75: the player may be sitting inside the watch slot; hand it
   // back to the document body so navigating away cannot destroy it.
@@ -17713,7 +17720,10 @@ function nativePlayAttempt(url, opts, fallbackHtml5) {
       candidates: Array.isArray(opts?.candidates) ? opts.candidates : [],
     };
     const pending = invoke("mpv_play", {
-      url, headers, nativeControls: !!settings.nativeControls,
+      // Forced on: the HTML control row is hidden on the native path,
+      // so mpv's bar is the only bottom controls there are. Letting the
+      // setting turn it off would leave a player with no controls.
+      url, headers, nativeControls: true,
       // A title resumes where it was left; 0 means from the start.
       start: Number(opts?.start) || 0,
       x: Math.round(r.x ?? r.left), y: Math.round(r.y ?? r.top),
@@ -19187,6 +19197,7 @@ function renderVideoPlayer(item, url, opts = {}) {
   // and then the error card says what happened instead of the frame staying
   // black with nothing to read.
   const attachHtml5AfterNative = () => {
+    document.querySelector("#player")?.classList.remove("native-on");
     attachHtml5();
     setTimeout(() => {
       const v = $("#p-video");
@@ -19371,11 +19382,13 @@ function renderVideoPlayer(item, url, opts = {}) {
       const reason = String(state.error);
       logEvent(`native-playback-error ${reason.slice(0, 160)}`);
       nativeSink = null;
+      document.querySelector("#player")?.classList.remove("native-on");
       try { toast(nativeFailureLine(reason), "alert"); } catch { /* closing */ }
       return;
     }
     if (state?.eof) {
       nativeSink = null;
+      document.querySelector("#player")?.classList.remove("native-on");
       if (nativePos > 0) saveProgress(item, ep, nativePos, nativeDur);
       onPlaybackEnded(item, opts);
     }
