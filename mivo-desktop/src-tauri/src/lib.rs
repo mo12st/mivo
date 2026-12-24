@@ -1715,7 +1715,66 @@ fn provider_client_manual() -> Result<reqwest::Client, String> {
 // answers the challenge and then asks for an account, this returns
 // what it got and the extractor finds no stream. No sign-in, no
 // paywall, no stored credential.
+/// One render slot for the whole app: a Cloudflare challenge is rendered
+/// by one hidden window at a time, and a caller that finds the slot busy
+/// waits for it instead of failing on the spot. The wait is bounded, so a
+/// queue can never turn into a hang.
+const BROWSER_SLOT_WAIT_MS: u64 = 12_000;
+/// How long a challenge gets to clear. Chosen against his one-second
+/// start target, not against the queue: a host that needs fourteen
+/// seconds to render was never going to meet a one second start, so the
+/// budget belongs short and the fall-through belongs fast (a source that
+/// answers with no media is already classified and dropped in one page
+/// fetch). The queue's job is to make a challenged host rare, not to be
+/// bought with a longer budget.
+const BROWSER_RENDER_BUDGET_MS: u64 = 8_000;
 static BROWSER_FETCH_BUSY: Mutex<Option<bool>> = Mutex::new(None);
+
+/// What a caller does about the render slot. Pure, so the rule can be
+/// tested without a window or a runtime.
+#[derive(Debug, PartialEq)]
+enum SlotDecision { Acquired, Wait, GiveUp }
+
+fn slot_decision(busy: bool, waited_ms: u64) -> SlotDecision {
+    if !busy {
+        SlotDecision::Acquired
+    } else if waited_ms >= BROWSER_SLOT_WAIT_MS {
+        SlotDecision::GiveUp
+    } else {
+        SlotDecision::Wait
+    }
+}
+
+/// Holds the render slot for as long as it lives and gives it back on
+/// drop, so an early return or a panic on the way out cannot leave the
+/// slot stuck busy for the rest of the app run.
+struct BrowserSlot;
+
+impl Drop for BrowserSlot {
+    fn drop(&mut self) {
+        *BROWSER_FETCH_BUSY.lock().unwrap() = Some(false);
+    }
+}
+
+/// Wait for the single render slot, up to BROWSER_SLOT_WAIT_MS.
+async fn acquire_browser_slot() -> Option<BrowserSlot> {
+    let start = std::time::Instant::now();
+    loop {
+        {
+            let mut busy = BROWSER_FETCH_BUSY.lock().unwrap();
+            let waited = start.elapsed().as_millis() as u64;
+            match slot_decision(busy.unwrap_or(false), waited) {
+                SlotDecision::Acquired => {
+                    *busy = Some(true);
+                    return Some(BrowserSlot);
+                }
+                SlotDecision::GiveUp => return None,
+                SlotDecision::Wait => { /* drop the lock before sleeping */ }
+            }
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+    }
+}
 /// One webview attempt per host, but not for the rest of the app run:
 /// a host that spent its shot at 21:04 and failed must be able to try
 /// again at 21:20 without him restarting the app. Without this, every
@@ -1784,21 +1843,27 @@ async fn browser_fetch_html(url: &str, timeout_ms: u64) -> Result<String, String
     if !is_public_http_url(url) {
         return Err("Refused non-public URL".to_string());
     }
+    // The host gate comes first: a host that already spent its attempt
+    // must not take the render slot away from a host that still has one.
+    let host = host_key_of(url);
     {
-        let mut busy = BROWSER_FETCH_BUSY.lock().unwrap();
-        if busy.unwrap_or(false) {
-            return Err("browser fetch busy".to_string());
-        }
-        let host = host_key_of(url);
         let mut hosts = BROWSER_FETCH_HOSTS.lock().unwrap();
         let map = hosts.get_or_insert_with(std::collections::HashMap::new);
         if !host_attempt_allowed(map, &host, std::time::Instant::now()) {
             return Err("browser fetch already tried".to_string());
         }
-        *busy = Some(true);
     }
+    // One render at a time, and a caller waits for the slot instead of
+    // losing its attempt to whoever happened to be rendering.
+    let _slot = match acquire_browser_slot().await {
+        Some(slot) => slot,
+        None => {
+            log_line("browser-slot", &format!("gaveup host={} waited_ms={}",
+                    host, BROWSER_SLOT_WAIT_MS));
+            return Err("browser slot busy".to_string());
+        }
+    };
     let out = browser_fetch_inner(&app, url, timeout_ms).await;
-    *BROWSER_FETCH_BUSY.lock().unwrap() = Some(false);
     match &out {
         Ok(html) => log_line("browser-fetch", &format!(
             "ok host={} bytes={}", host_key_of(url), html.len())),
@@ -2088,7 +2153,7 @@ async fn fetch_page_ctx(url: &str, referer: Option<&str>,
                 // v1.8.159: a 200 that is the challenge page is not the
                 // page. Render it once in the hidden webview.
                 if challenge_page(&body) {
-                    if let Ok(html) = browser_fetch_html(url, 14000).await {
+                    if let Ok(html) = browser_fetch_html(url, BROWSER_RENDER_BUDGET_MS).await {
                         return Ok(html);
                     }
                 }
@@ -2103,7 +2168,7 @@ async fn fetch_page_ctx(url: &str, referer: Option<&str>,
                 // webview exists for, so try it before declaring a
                 // wall: skipping it here benched cookie-gated hosts
                 // that a real browser passes.
-                if let Ok(html) = browser_fetch_html(url, 14000).await {
+                if let Ok(html) = browser_fetch_html(url, BROWSER_RENDER_BUDGET_MS).await {
                     return Ok(html);
                 }
                 return Err("HTTP 403".to_string());
@@ -2112,7 +2177,7 @@ async fn fetch_page_ctx(url: &str, referer: Option<&str>,
                 // 403/503/429 from a page fetch is as likely a gate as a
                 // dead host; one hidden webview decides which.
                 if matches!(status, 403 | 429 | 503) {
-                    if let Ok(html) = browser_fetch_html(url, 14000).await {
+                    if let Ok(html) = browser_fetch_html(url, BROWSER_RENDER_BUDGET_MS).await {
                         return Ok(html);
                     }
                 }
@@ -9516,6 +9581,27 @@ pub fn run() {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn the_render_slot_is_waited_for_but_never_forever() {
+        // Free slot: taken at once, no waiting.
+        assert_eq!(super::slot_decision(false, 0), super::SlotDecision::Acquired);
+        // Busy: wait, right up to the limit.
+        assert_eq!(super::slot_decision(true, 0), super::SlotDecision::Wait);
+        assert_eq!(super::slot_decision(true, 11_999), super::SlotDecision::Wait);
+        // At the limit the attempt is given up rather than held.
+        assert_eq!(super::slot_decision(true, 12_000), super::SlotDecision::GiveUp);
+        assert_eq!(super::BROWSER_SLOT_WAIT_MS, 12_000);
+    }
+
+    #[test]
+    fn the_render_budget_is_short_and_the_slot_waits_past_it() {
+        // The budget is decided against the one-second start target, not
+        // against the queue; the wait is longer than one render so a
+        // caller can outlast the render ahead of it.
+        assert_eq!(super::BROWSER_RENDER_BUDGET_MS, 8_000);
+        assert!(super::BROWSER_SLOT_WAIT_MS > super::BROWSER_RENDER_BUDGET_MS);
+    }
+
     #[test]
     fn a_walled_host_gets_its_webview_shot_back_after_ten_minutes() {
         let mut hosts = std::collections::HashMap::new();

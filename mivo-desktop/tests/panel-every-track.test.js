@@ -120,3 +120,17 @@ test("a row that cannot be selected does not look like a button", () => {
   assert.ok(i18n.includes('audioTrackDead:"not on this CDN"'));
   assert.ok(i18n.includes('audioTrackDead:"مش متاح على السيرفر ده"'));
 });
+
+// The panel's claim is the list: every track named, nothing folded. The
+// audio chain underneath it is not this test's claim, and it does not need
+// to be rebuilt here - the pilot proves it by measurement, in both
+// directions, from the decoded output (440 Hz English, 880 Hz Arabic, and
+// the switch back). This test only checks that the proof still exists, so
+// the panel can point at it instead of asserting the same thing twice.
+test("the audio chain under the panel is proven by the pilot, not here", () => {
+  const pilot = fs.readFileSync(path.join(__dirname, "..", "pilot-mpv",
+    "src", "tracks.rs"), "utf8");
+  assert.match(pilot, /880/);
+  assert.match(pilot, /english-to-arabic/);
+  assert.match(pilot, /arabic-to-english/);
+});

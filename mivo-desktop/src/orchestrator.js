@@ -2936,7 +2936,13 @@
   // afterwards), so that attempt alone gets a ceiling past the webview
   // budget plus a margin. A fast host still answers in its own time:
   // this is a ceiling, not a wait.
-  const WEBVIEW_BUDGET_MS = 14000;
+  // The render budget is 8s in lib.rs (BROWSER_RENDER_BUDGET_MS), decided
+  // against his one-second start target rather than against the queue: a
+  // host that needs fourteen seconds to render was never going to meet a
+  // one-second start, so the budget is short and the fall-through is fast.
+  // The search budget still has to cover one whole render plus a margin,
+  // or the rescue lands after the provider was counted failed.
+  const WEBVIEW_BUDGET_MS = 8000;
   const WEBVIEW_MARGIN_MS = 4000;
   function searchBudgetMs(opts = {}) {
     const num = (v, d) => (Number.isFinite(Number(v)) ? Number(v) : d);
