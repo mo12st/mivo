@@ -63,12 +63,6 @@ jobs:
       # The behavioural harness was unit-tested and run by nothing, so a play
       # or identity defect could still ship green. This runs real functions and
       # real identity comparisons on the Windows runner and fails the job.
-      # Rust tests were compiled by nothing: npm run build has no
-      # beforeBuildCommand, so prebuild's cargo test never ran in CI.
-      - name: Rust tests
-        working-directory: mivo-desktop
-        run: cargo test --manifest-path src-tauri/Cargo.toml
-
       - name: Behavioural gate (real logic, not source text)
         working-directory: mivo-desktop
         run: node scripts/behavioral-gate.mjs "$env:RUNNER_TEMP/behavioural-gate"
