@@ -66,7 +66,7 @@ test("a probe slot held too long is released, not waited on forever", () => {
   const fn = main.slice(i - 900, i + 200);
   assert.match(fn, /if \(held >= PREP_PROBE_BOUND_MS\) \{/);
   assert.match(fn, /prepProbeSlots\.delete\(k\);/);
-  assert.match(main, /const PREP_PROBE_BOUND_MS = 4000;/);
+  assert.match(main, /const PREP_PROBE_BOUND_MS = 7000;/);
   assert.match(main, /const PREP_PROBE_MAX = 3;/);
 });
 

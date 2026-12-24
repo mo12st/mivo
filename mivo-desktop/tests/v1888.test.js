@@ -97,7 +97,7 @@ test("three preparations may probe at once, and a slot has a bound", () => {
   assert.ok(i > 0, "no probe slot map");
   const fn = main.slice(i, i + 800);
   assert.ok(main.includes("const PREP_PROBE_MAX = 3;"), "cap is not three");
-  assert.ok(main.includes("const PREP_PROBE_BOUND_MS = 4000;"), "no 4000ms bound");
+  assert.ok(main.includes("const PREP_PROBE_BOUND_MS = 7000;"), "no 7000ms bound");
   assert.ok(fn.includes("if (prepProbeSlots.size >= PREP_PROBE_MAX) return false;"), fn);
   assert.ok(fn.includes("if (prepProbeSlots.has(key)) return false;"), fn);
   assert.ok(fn.includes("prepProbeSlots.delete(k);"), fn);

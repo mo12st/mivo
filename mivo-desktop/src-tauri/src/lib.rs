@@ -2276,12 +2276,23 @@ struct ProbeAnswer {
 async fn probe_get(client: &reqwest::Client, url: &str,
     referer: Option<&str>, session_id: Option<&str>,
     headers: &std::collections::BTreeMap<String, String>,
-    range: Option<&str>, max_bytes: usize)
+    range: Option<&str>, max_bytes: usize, budget_ms: u64)
     -> Result<ProbeAnswer, String> {
     if !is_public_http_url(url) {
         return Err("non-public probe url".to_string());
     }
-    let mut req = client.get(url);
+    if budget_ms == 0 {
+        return Err("probe budget exhausted".to_string());
+    }
+    // Same browser-shaped egress as the proxy: a probe that reads as a
+    // script can be refused by a CDN that would have played fine, and
+    // then the verdict condemns a working candidate.
+    let mut req = client.get(url)
+        .header("Accept", "*/*")
+        .header("Accept-Language", "ar-EG,ar;q=0.9,en-US;q=0.8,en;q=0.7")
+        .header("Sec-Fetch-Dest", "video")
+        .header("Sec-Fetch-Mode", "no-cors")
+        .header("Sec-Fetch-Site", "cross-site");
     if let Some(r) = range { req = req.header("Range", r); }
     for (name, value) in sanitize_stream_headers(headers) {
         req = req.header(name.as_str(), value.as_str());
@@ -2294,7 +2305,8 @@ async fn probe_get(client: &reqwest::Client, url: &str,
             req = req.header("Origin", origin);
         }
     }
-    let mut resp = tokio::time::timeout(Duration::from_millis(4500), req.send())
+    let mut resp = tokio::time::timeout(
+        Duration::from_millis(budget_ms.min(4500)), req.send())
         .await.map_err(|_| "probe headers timed out".to_string())?
         .map_err(|e| error_chain(&e))?;
     capture_set_cookies_for_session_id(session_id,
@@ -2333,11 +2345,19 @@ async fn probe_stream_size(url: String, referer: Option<String>,
     let is_hls = url.to_lowercase().contains(".m3u8");
     let stream_headers = headers.clone().unwrap_or_default();
     if is_hls {
+        // One overall budget for manifest + variant + segment: the JS
+        // wrappers give up at 6s, so six sequential 4.5s hops would
+        // abandon probes that keep holding connections behind playback.
+        let probe_t0 = std::time::Instant::now();
+        let budget_left = |t0: std::time::Instant| -> u64 {
+            5000u64.saturating_sub(t0.elapsed().as_millis() as u64)
+        };
         // Manifest + first segment, with the candidate's own headers and
         // session on every hop. A playlist that answers while its first
         // segment refuses is not prepared, however pretty the variants look.
         let manifest = match probe_get(&client, &url, referer.as_deref(),
-            session_id.as_deref(), &stream_headers, None, 1024 * 1024).await {
+            session_id.as_deref(), &stream_headers, None, 1024 * 1024,
+            budget_left(probe_t0)).await {
             Ok(a) => a,
             Err(_) => return Ok(SizeProbe {
                 bytes: None, duration: None, variants: Vec::new(),
@@ -2400,7 +2420,7 @@ async fn probe_stream_size(url: String, referer: Option<String>,
             for (_, u) in variant_urls.iter().take(4) {
                 if let Ok(media) = probe_get(&client, u, referer.as_deref(),
                     session_id.as_deref(), &stream_headers, None,
-                    1024 * 1024).await {
+                    1024 * 1024, budget_left(probe_t0)).await {
                     if !(200..300).contains(&media.status) { continue; }
                     let text = String::from_utf8_lossy(&media.body).into_owned();
                     if !text.trim_start().starts_with("#EXTM3U") { continue; }
@@ -2437,7 +2457,7 @@ async fn probe_stream_size(url: String, referer: Option<String>,
         // The verdict: a bounded range of the first segment itself.
         match probe_get(&client, &segment_url, referer.as_deref(),
             session_id.as_deref(), &stream_headers,
-            Some("bytes=0-2047"), 2048).await {
+            Some("bytes=0-2047"), 2048, budget_left(probe_t0)).await {
             Ok(seg) => {
                 let first = first_bytes_category(&seg.body);
                 let bad = classify_proxy_body(&seg.body);
@@ -2539,9 +2559,10 @@ async fn probe_stream_size(url: String, referer: Option<String>,
             return Ok(SizeProbe::classified(cat, Some(status), mime_opt));
         }
     }
-    let media_magic = head.len() >= 12 && &head[4..8] == b"ftyp"
-        || head.starts_with(&[0x1A, 0x45, 0xDF, 0xA3])
-        || head.starts_with(b"OggS") || head.starts_with(b"#EXTM3U");
+    // Chunked direct streams have no Content-Length to measure; the
+    // first bytes are the evidence (ftyp/EBML/Ogg/TS sync/manifest).
+    let media_magic = first_bytes_category(&head) == "media"
+        || head.starts_with(b"#EXTM3U");
     Ok(SizeProbe { bytes, duration: None, variants: Vec::new(),
         category: if media_magic || bytes.is_some() {
             Some("ok".to_string()) } else { None },
@@ -5227,11 +5248,13 @@ fn miruro_streams(html: &str, internal: &str) -> Vec<ProviderStream> {
                 let Some(end) = html[url_start..].find('"') else { break };
                 let url = html[url_start..url_start + end].to_string();
                 pos = url_start + end;
-                // Media shape before direct classification: any http URL
-                // in the payload is not a stream until its path names a
-                // media container and is not an API endpoint.
+                // An API endpoint is not a stream, but an extensionless
+                // URL is not proof of one either: Miruro was candidate 0
+                // in both owner runs and no log shows its stream path, so
+                // dropping every extensionless URL could delete the
+                // provider that actually serves him. Keep it and let the
+                // probe (mime + first bytes + first segment) judge.
                 if !url.starts_with("http")
-                    || direct_media_kind(&url).is_none()
                     || looks_like_api_endpoint(&url)
                     || !seen.insert(url.clone()) {
                     continue;
@@ -11741,12 +11764,12 @@ mod subf2m_romaji_tests {
     }
 
     #[test]
-    fn miruro_payload_urls_must_look_like_media_before_direct() {
-        let html = "tracks:[{track:\"ssub\",providers:[{servers:[{headers:{Referer:\"https://miruro.to/\"},streams:[{url:\"https://cdn.example/api/watch?token=1\"}]},{headers:{Referer:\"https://miruro.to/\"},streams:[{url:\"https://cdn.example/v.m3u8?token=1\"}]}]}]}]";
+    fn miruro_api_urls_drop_but_extensionless_streams_survive() {
+        let html = "tracks:[{track:\"ssub\",providers:[{servers:[{headers:{Referer:\"https://miruro.to/\"},streams:[{url:\"https://a.example/api/watch?token=1\"}]},{headers:{Referer:\"https://miruro.to/\"},streams:[{url:\"https://b.example/v.m3u8?token=1\"}]},{headers:{Referer:\"https://miruro.to/\"},streams:[{url:\"https://c.example/stream/abc123?token=1\"}]}]}]}]";
         let out = miruro_streams(html, "Miruro");
-        assert_eq!(out.len(), 1);
-        assert!(out[0].url.contains(".m3u8"));
-        assert_eq!(out[0].kind, "direct");
+        assert_eq!(out.len(), 2, "api dropped, m3u8 + extensionless kept");
+        assert!(out.iter().all(|st| st.kind == "direct"));
+        assert!(!out.iter().any(|st| st.url.contains("/api/")));
     }
 
 }

@@ -12787,7 +12787,7 @@ let prepGen = 0;
 // is reclaimed by whoever asks next.
 const prepProbeSlots = new Map(); // work key -> takenAt (ms)
 const PREP_PROBE_MAX = 3;
-const PREP_PROBE_BOUND_MS = 4000;
+const PREP_PROBE_BOUND_MS = 7000;
 function prepProbeTake(key) {
   const now = Date.now();
   for (const [k, at] of [...prepProbeSlots]) {
@@ -13728,7 +13728,7 @@ const rejectedFor = (key) => rejectedProviders.get(key) || null;
 const STREAM_SCOPED_REJECTIONS = new Set(["wrong-work", "trailer",
   "invalid-response", "html-response", "unsupported-format",
   "unsupported-manifest", "unsupported-container",
-  "unsupported-codec"]);
+  "unsupported-codec", "http-error", "segment-unavailable"]);
 function markProviderRejected(item, episode, cand, category) {
   if (!cand) return;
   const key = workKey(item, episode);
@@ -13923,6 +13923,10 @@ async function validatePrepared(item, episode) {
         + ` discovered=${pool.length} quality=${verdict.verifiedQuality || 0}`
         + ` bitrate=${Math.round((verdict.verifiedBitrate || 0) / 1000)}kbps`
         + ` ep=${prep.identity.season ?? "-"}x${prep.identity.episode ?? "-"}`);
+    } else if (verdict.state === "segment-failed") {
+      cand.validationState = "segment-failed";
+      logEvent(`prep-segment-failed provider=${cand.source || cand.label || "?"}`
+        + ` category=${verdict.category} attempt=${prep.attempted.size}/3`);
     } else if (verdict.state === "invalid") {
       markCandidateFailed(cand, verdict.category);
       if (playCtx) markProviderRejected(playCtx.item, playCtx.episode, cand, verdict.category);
@@ -16122,15 +16126,7 @@ async function validateBehindPlay(ctx) {
   if (!ORCH?.validationPlan || !ORCH?.probeVerdict) return;
   ctx.validatorRunning = true;
   if (!ctx.validatorAttempted) ctx.validatorAttempted = new Set();
-  // One slot owner per work: a preparation probe already in flight for
-  // this title finishes first instead of two validators racing it.
-  {
-    const key = workKey(ctx.item, ctx.episode);
-    const until = Date.now() + 5000;
-    while (prepProbeSlots.has(key) && Date.now() < until
-        && playCtx === ctx && playSessionCurrent(ctx.token))
-      await new Promise((r) => setTimeout(r, 200));
-  }
+  const slotKey = workKey(ctx.item, ctx.episode);
   try {
     while ((ctx.validatorProbes || 0) < 4) {
       if (playCtx !== ctx || !playSessionCurrent(ctx.token)) return;
@@ -16145,14 +16141,27 @@ async function validateBehindPlay(ctx) {
       ctx.validatorProbes = (ctx.validatorProbes || 0) + 1;
       const probeNo = ctx.validatorProbes;
       const t0 = Date.now();
-      const probe = await withTimeout(invoke("probe_stream_size", {
-        url: cand.rawUrl || cand.url, referer: cand.referer || null,
-        sessionId: cand.sessionId || null,
-        headers: cand.headers || null }), 6000, null).catch(() => null);
-      if (playCtx !== ctx || !playSessionCurrent(ctx.token)) return;
+      // One slot owner per work, same slot preparation uses: the
+      // validator waits its turn instead of racing a prep probe on the
+      // same title behind the live stream.
+      while (!prepProbeTake(slotKey)) {
+        if (playCtx !== ctx || !playSessionCurrent(ctx.token)) return;
+        await new Promise((r) => setTimeout(r, 200));
+      }
+      let probe = null;
+      let measured = null;
       const identity = expectedRuntimeFor(ctx.item, ctx.episode);
-      const measured = probe
-        ? await measureMissingDuration(cand, probe, identity) : probe;
+      try {
+        probe = await withTimeout(invoke("probe_stream_size", {
+          url: cand.rawUrl || cand.url, referer: cand.referer || null,
+          sessionId: cand.sessionId || null,
+          headers: cand.headers || null }), 6000, null).catch(() => null);
+        measured = probe
+          ? await measureMissingDuration(cand, probe, identity) : probe;
+      } finally {
+        prepProbeRelease(slotKey);
+      }
+      if (playCtx !== ctx || !playSessionCurrent(ctx.token)) return;
       if (playCtx !== ctx || !playSessionCurrent(ctx.token)) return;
       const verdict = ORCH.probeVerdict(measured, cand, identity);
       if (probe && Number(probe.bytes) > 0)
@@ -16171,6 +16180,8 @@ async function validateBehindPlay(ctx) {
           cand.verifiedQuality = verdict.verifiedQuality;
           cand.qualityVerified = true;
         }
+      } else if (verdict.state === "segment-failed") {
+        cand.validationState = "segment-failed";
       } else if (verdict.state === "invalid") {
         markCandidateFailed(cand, verdict.category);
         markProviderRejected(ctx.item, ctx.episode, cand, verdict.category);

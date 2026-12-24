@@ -51,7 +51,8 @@ test("HLS verdict needs manifest plus first segment, not manifest alone", () => 
     category: "segment-unavailable", segmentOk: false,
     variants: [{ height: 1080 }], duration: 5400,
     status: 403, mime: "text/html", firstBytes: "html" }, c, {});
-  assert.notEqual(manifestOnly.state, "validated");
+  assert.equal(manifestOnly.state, "segment-failed",
+    "a refused first segment is a measured failure, not inconclusive");
   assert.equal(manifestOnly.status, 403);
   assert.equal(manifestOnly.mime, "text/html");
   assert.equal(manifestOnly.firstBytes, "html");
@@ -79,4 +80,19 @@ test("play starts candidate 0 before the background validator runs", () => {
     "probe-verdict carries host/status/mime/first-bytes/segment");
   assert.ok(!main.includes("probe-inconclusive-try"),
     "the serial probe gate no longer delays the start");
+});
+
+test("segment-failed sinks below unprobed and is not re-probed", () => {
+  const list = [cand(0),
+    cand(1, { validationState: "segment-failed" }),
+    cand(2),
+    cand(3, { validationState: "prepared" })];
+  const out = ORCH.reorderUntriedTail(list, {
+    currentIndex: 0, triedIndices: new Set([0]) });
+  assert.deepEqual(out.map((c) => c.source), ["p0", "p3", "p2", "p1"],
+    "prepared first, unprobed next, segment-failed last fallback");
+  const plan = ORCH.validationPlan(list, { playingIndex: 0,
+    idOf: (c) => c.source });
+  assert.deepEqual(plan.map((x) => x.index), [2],
+    "segment-failed and prepared are not probed again");
 });

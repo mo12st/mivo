@@ -2455,7 +2455,12 @@
       : category === "ok" || (hls
         ? (segmentOk === true || variants.length > 0 || duration > 0)
         : bytes >= 256 * 1024);
-    return { state: validated ? "validated" : "inconclusive",
+    // A manifest whose first segment refused is a measured failure, not
+    // "inconclusive": it earns no prepared stamp and sinks below every
+    // unprobed candidate in the untried tail. It is not deleted either -
+    // a transport refusal can heal, and it remains the last fallback.
+    return { state: segmentOk === false ? "segment-failed"
+        : validated ? "validated" : "inconclusive",
       category: category || (validated ? "ok" : "inconclusive"),
       status: Number(probe?.status) || null,
       mime: String(probe?.mime || "") || null,
@@ -2514,7 +2519,8 @@
     const plan = [];
     for (let i = playing + 1; i < list.length && plan.length < max; i++) {
       const c = list[i];
-      if (!c?.url || c.validationState === "prepared" || c.failureCategory)
+      if (!c?.url || c.validationState === "prepared"
+          || c.validationState === "segment-failed" || c.failureCategory)
         continue;
       const id = opts.idOf ? opts.idOf(c) : (c.sourceId || c.id || c.url);
       if (attempted.has(id)) continue;
@@ -2535,7 +2541,8 @@
     const current = Number.isInteger(opts.currentIndex) ? opts.currentIndex : 0;
     const tried = opts.triedIndices || new Set();
     const rank = (c) => c?.validationState === "prepared" ? 0
-      : c?.failureCategory ? 2 : 1;
+      : c?.failureCategory ? 3
+      : c?.validationState === "segment-failed" ? 2 : 1;
     const tail = list.map((c, i) => ({ c, i }))
       .filter(({ i }) => i > current && !tried.has(i));
     const sorted = [...tail].sort((a, b) =>

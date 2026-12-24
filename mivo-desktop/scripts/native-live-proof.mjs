@@ -141,7 +141,7 @@ async function main() {
   writeFileSync(`${outDir}/proof-html5.json`, JSON.stringify({
     ok, door, video: last, ring: lines, at: new Date().toISOString() }, null, 2));
   ws.close();
-  process.exit(ok ? 0 : 2);
+  process.exit(ok && door === "loopback" ? 0 : 2);
 }
 
 main().catch((e) => {
