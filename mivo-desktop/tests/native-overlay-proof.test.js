@@ -13,3 +13,18 @@ test("native HWND overlay proof is devtools-only and captured by the Windows run
   assert.match(workflow, /native-overlay-proof\.ps1/);
   assert.match(workflow, /name: mivo-native-overlay-proof/);
 });
+
+test("workflow PowerShell has no bare $var: references", () => {
+  // Seq222: cdp-probe passed the audio gate for the first time and
+  // then died in the play gate on a PowerShell parse error -
+  // "$attempt:" is not a valid variable reference, it needs
+  // "${attempt}:". That line had never run because the audio gate
+  // always failed ahead of it. Scoped references ($env:, $script:)
+  // are valid PowerShell and stay.
+  assert.match(workflow, /play gate attempt \$\{attempt\}:/);
+  const bare = [...workflow.matchAll(/\$([A-Za-z_][A-Za-z0-9_]*):/g)]
+    .map((m) => m[1])
+    .filter((name) => !["env", "script", "global", "local", "private"].includes(name));
+  assert.deepEqual(bare, [],
+    `bare $var: in workflow PowerShell is a parse error: ${bare.join(", ")}`);
+});

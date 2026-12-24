@@ -362,7 +362,7 @@ jobs:
               } finally {
                 if (-not $p.HasExited) { $p.Kill() }
                 & mivo-desktop/scripts/wait-port-free.ps1 -Port 9222 -Seconds 45
-                if ($LASTEXITCODE -ne 0) { Write-Host "play gate attempt $attempt: the devtools port never went quiet" }
+                if ($LASTEXITCODE -ne 0) { Write-Host "play gate attempt ${attempt}: the devtools port never went quiet" }
               }
               if ($code -eq 0) { break }
               Write-Host "play gate attempt $attempt failed with $code"
@@ -402,7 +402,7 @@ jobs:
             } finally {
               if (-not $p.HasExited) { $p.Kill() }
               & mivo-desktop/scripts/wait-port-free.ps1 -Port 9222 -Seconds 45
-              if ($LASTEXITCODE -ne 0) { Write-Host "download gate phase $name: the devtools port never went quiet" }
+              if ($LASTEXITCODE -ne 0) { Write-Host "download gate phase ${name}: the devtools port never went quiet" }
             }
           }
           try {
