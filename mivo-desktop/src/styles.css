@@ -2447,8 +2447,11 @@ h1.title-fx{background:linear-gradient(180deg,var(--text) 52%,color-mix(in srgb,
 #top .sbar{background:color-mix(in srgb,var(--bg2) 72%,transparent)}
 #top .sbar:hover,#top .sbar:focus-within{background:color-mix(in srgb,var(--bg2) 88%,transparent)}
 
-/* P2: Arabic headings keep their joins — Latin tracking cuts them */
-[dir=rtl] h1,[dir=rtl] h2,[dir=rtl] h3,[dir=rtl] h4,
+/* P2: Arabic headings keep their joins — Latin tracking cuts them.
+   This rule must stay a complete rule: an unterminated selector list here
+   runs on into the ambient-tint block below and gives every Arabic heading
+   position:absolute,inset:0,opacity:0 — invisible, at the size of the page. */
+[dir=rtl] h1,[dir=rtl] h2,[dir=rtl] h3,[dir=rtl] h4{letter-spacing:0}
 
 /* Ambient tint (PS5 layer): two stacked washes behind the content
    crossfade opacity only. Colour comes from the focused work's
@@ -2869,8 +2872,6 @@ body{line-height:var(--lh-body)}
 /* Arabic is a direction, not a translation: Cairo, no tracking, a little more
    line, never uppercase. Latin titles keep their own direction via dir="auto". */
 [dir=rtl] body{font-family:Cairo,Manrope,system-ui,sans-serif;line-height:calc(var(--lh-body) + .1)}
-[dir=rtl] .ph h1,[dir=rtl] .rh h2,[dir=rtl] .rail .rh h2,
-[dir=rtl] .mc .cap b,[dir=rtl] .mc .cap span,
 
 /* Design system v1, components — one primary, and it is red.
    "Vivid Red marks the thing you can act on now: the primary button ..."
