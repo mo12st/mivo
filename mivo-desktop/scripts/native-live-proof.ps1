@@ -779,7 +779,11 @@ if ($reported.Count) {
 }
 if ($failed.Count) {
   Log "NATIVE LIVE PROOF FAILED"
-  $failed | ForEach-Object { Log "fail: $_" }
+  $failed | ForEach-Object {
+    Log "fail: $_"
+    $msg = ($_ -replace '%', '%25') -replace "`r", '%0D' -replace "`n", '%0A'
+    Write-Host "::error title=native-live-proof::$msg"
+  }
   exit 1
 }
 Log "NATIVE LIVE PROOF PASSED: installed app, controlled stream through the proxy and loopback door, moving picture, mpv's own load line, HTML5 clock through loopback, and the real provider stream played"
