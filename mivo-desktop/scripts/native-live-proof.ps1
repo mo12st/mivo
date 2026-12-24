@@ -179,6 +179,8 @@ public class NativeWin {
   [DllImport("user32.dll")] public static extern IntPtr FindWindowEx(IntPtr parent, IntPtr after, string cls, string win);
   [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr h);
   [DllImport("user32.dll")] public static extern bool ClientToScreen(IntPtr h, ref NativeRect p);
+  [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
+  [DllImport("user32.dll")] public static extern void mouse_event(uint flags, uint dx, uint dy, uint data, IntPtr extra);
 }
 "@
 
@@ -559,6 +561,66 @@ Log "geometry: waited $([int]((Get-Date) - $geoStart).TotalSeconds)s for the nat
 try {
   & node mivo-desktop/scripts/native-geometry.mjs 9222 $outFull 2>&1 | ForEach-Object { Log "geometry harness: $_" }
 } catch { Log "geometry harness threw: $($_.Exception.Message)" }
+# The click assertion every earlier gate lacked: 1.8.189 proved pixels
+# and reached his machine with a picture no click could touch. A real
+# OS click on the play button (not CDP input, which bypasses window
+# hit-testing) must pause the clock the app row paints.
+try {
+  $geoJson = Get-Content (Join-Path $outFull "geometry.json") -Raw | ConvertFrom-Json
+  if (-not $geoJson.play) { $failed += "click: no play button rect in geometry.json" }
+  elseif ($geoJson.ctlDisplay -eq "none") { $failed += "click: the control row is display:none on the native path" }
+  else {
+    $origin = New-Object NativeRect
+    [void][NativeWin]::ClientToScreen($geo.MainWindowHandle, [ref]$origin)
+    $cx = $origin.Left + [int](($geoJson.play.x + $geoJson.play.w / 2) * $geoJson.dpr)
+    $cy = $origin.Top + [int](($geoJson.play.y + $geoJson.play.h / 2) * $geoJson.dpr)
+    # Control case first: a real click outside the picture rect (the
+    # empty right end of the header strip) must change nothing - the
+    # clock keeps moving. Without it a stopped clock could be a dead
+    # player, and a pass would prove only that some click happened.
+    $ctlX = $origin.Left + [int](($geoJson.inner.w - 24) * $geoJson.dpr)
+    $ctlY = $origin.Top + [int](24 * $geoJson.dpr)
+    Log "click-control: OS click outside picture at screen $ctlX,$ctlY time-before=$($geoJson.timeText)"
+    [void][NativeWin]::SetForegroundWindow($geo.MainWindowHandle)
+    [void][NativeWin]::SetCursorPos($ctlX, $ctlY)
+    Start-Sleep -Milliseconds 300
+    [NativeWin]::mouse_event(0x0002, 0, 0, 0, [IntPtr]::Zero)
+    Start-Sleep -Milliseconds 80
+    [NativeWin]::mouse_event(0x0004, 0, 0, 0, [IntPtr]::Zero)
+    Start-Sleep -Seconds 2
+    & node mivo-desktop/scripts/native-geometry.mjs 9222 $outFull 2>&1 | ForEach-Object { Log "click-control harness: $_" }
+    $ctlAfter = (Get-Content (Join-Path $outFull "geometry.json") -Raw | ConvertFrom-Json).timeText
+    Log "click-control: time after=$ctlAfter"
+    if (-not $ctlAfter -or $ctlAfter -eq $geoJson.timeText) {
+      $failed += "click-control: the clock stopped after a click outside the picture ($($geoJson.timeText) -> $ctlAfter), so the harness is not clicking where it thinks"
+    }
+    Log "click: OS click on play at screen $cx,$cy time-before=$ctlAfter"
+    [void][NativeWin]::SetForegroundWindow($geo.MainWindowHandle)
+    [void][NativeWin]::SetCursorPos($cx, $cy)
+    Start-Sleep -Milliseconds 300
+    [NativeWin]::mouse_event(0x0002, 0, 0, 0, [IntPtr]::Zero)
+    Start-Sleep -Milliseconds 80
+    [NativeWin]::mouse_event(0x0004, 0, 0, 0, [IntPtr]::Zero)
+    Start-Sleep -Seconds 2
+    & node mivo-desktop/scripts/native-geometry.mjs 9222 $outFull 2>&1 | ForEach-Object { Log "click harness: $_" }
+    $after1 = (Get-Content (Join-Path $outFull "geometry.json") -Raw | ConvertFrom-Json).timeText
+    Start-Sleep -Seconds 2
+    & node mivo-desktop/scripts/native-geometry.mjs 9222 $outFull 2>&1 | ForEach-Object { Log "click harness: $_" }
+    $after2 = (Get-Content (Join-Path $outFull "geometry.json") -Raw | ConvertFrom-Json).timeText
+    Log "click: time after click=$after1 two-seconds-later=$after2"
+    if (-not $after1 -or $after1 -ne $after2) {
+      $failed += "click: the clock kept moving after an OS click on play ($after1 -> $after2), so the button is covered or dead"
+    }
+    $pauseLines = @()
+    if (Test-Path $crashLog) {
+      $pauseLines = @(Get-Content $crashLog | Where-Object { $_ -match 'native-pause state=paused' })
+    }
+    Log "click: native-pause paused lines=$($pauseLines.Count)"
+    if (-not $pauseLines.Count) {
+      $failed += "click: no 'native-pause state=paused' line in crash.log, so paused cannot be told from dead"
+    }
+  }
+} catch { $failed += "click: assertion threw: $($_.Exception.Message)" }
 [void](Grab-NativePicture $geo.MainWindowHandle "geometry")
 [void](Capture-Window $geo.MainWindowHandle (Join-Path $outFull "geometry-app.png"))
 Log "geometry: app window grabbed -> geometry-app.png"

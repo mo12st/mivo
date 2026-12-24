@@ -69,6 +69,13 @@ const snapshot = `(() => {
     video: v ? { ready: v.readyState, t: v.currentTime, paused: v.paused,
                  w: v.videoWidth, src: String(v.currentSrc || v.src || '').slice(0, 120) } : null,
     title: hdr ? String(hdr.textContent || '').slice(0, 80) : null,
+    play: (() => { const b = document.querySelector('#p-play');
+      if (!b) return null; const r = b.getBoundingClientRect();
+      return { x: Math.round(r.x), y: Math.round(r.y),
+               w: Math.round(r.width), h: Math.round(r.height) }; })(),
+    timeText: document.querySelector('#p-time')?.textContent || null,
+    ctlDisplay: (() => { const c = document.querySelector('#player .ctl');
+      return c ? getComputedStyle(c).display : null; })(),
     dpr: window.devicePixelRatio || 1,
     inner: { w: window.innerWidth, h: window.innerHeight },
     ring: (window.__mivoPhaseRing || []).slice(-14).map(String),
@@ -135,6 +142,7 @@ async function main() {
   log(`hash=${snap.hash || "(none)"} title=${JSON.stringify(snap.title)}`);
   log(`player=${JSON.stringify(snap.player)} dpr=${snap.dpr} inner=${snap.inner.w}x${snap.inner.h}`);
   log(`video=${JSON.stringify(snap.video)}`);
+  log(`play=${JSON.stringify(snap.play)} time=${JSON.stringify(snap.timeText)} ctl=${snap.ctlDisplay}`);
   for (const l of snap.ring.slice(-8)) log(`ring ${l.replace(/^\S+\s+/, "")}`);
   ws.close();
   process.exit(0);
