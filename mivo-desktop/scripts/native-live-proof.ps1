@@ -254,9 +254,28 @@ try {
 $env:MIVO_BAR_PROOF_SHOT = Join-Path $outFull "mechanism-mpv.png"
 $mech = Start-App -exe $installed.FullName -exeArgs "--proof-stream=$proofStream --proof-referer=$proofReferer" -tag "mechanism"
 Remove-Item Env:MIVO_BAR_PROOF_SHOT -ErrorAction SilentlyContinue
-Log "mechanism: window $($mech.MainWindowHandle), playing controlled stream for 25 s"
 [void][NativeWin]::SetForegroundWindow($mech.MainWindowHandle)
-Start-Sleep -Seconds 25
+Log "mechanism: window $($mech.MainWindowHandle), waiting for mpv to initialise video output"
+# Not a sleep: the pass depends on mpv reaching video output, so it waits for
+# the line that says so. The app took 21.6 s to the first request in one run
+# and 25.1 s in the next, so any fixed wait either straddles it or wastes the
+# run. A ceiling of 60 s turns a stall into a named failure.
+$mechStart = Get-Date
+$mechVoSeen = $false
+$mechCeiling = $mechStart.AddSeconds(60)
+while ((Get-Date) -lt $mechCeiling) {
+  if ((Test-Path $crashLog) -and (Select-String -Path $crashLog -Pattern 'VO: \[' -Quiet -ErrorAction SilentlyContinue)) {
+    $mechVoSeen = $true; break
+  }
+  Start-Sleep -Milliseconds 500
+}
+if ($mechVoSeen) {
+  Log "mechanism: video output initialised $([int]((Get-Date) - $mechStart).TotalSeconds)s after the window appeared"
+} else {
+  Log "mechanism: no VO: line within 60 s of the window appearing"
+  $failed += "mechanism: the controlled stream never reached video output within 60 s of launch (no VO: line in crash.log)"
+}
+Start-Sleep -Seconds 1
 $ma = Join-Path $outFull "mechanism-frame-a.png"
 $mb = Join-Path $outFull "mechanism-frame-b.png"
 $msize = Capture-Window $mech.MainWindowHandle $ma
@@ -308,9 +327,26 @@ Remove-Item $crashLog -ErrorAction SilentlyContinue
 $env:MIVO_BAR_PROOF_SHOT = Join-Path $outFull "native-mpv.png"
 $app = Start-App -exe $installed.FullName -exeArgs "--proof=$TitleArg" -tag "native"
 Remove-Item Env:MIVO_BAR_PROOF_SHOT -ErrorAction SilentlyContinue
-Log "native: window $($app.MainWindowHandle), playing $TitleArg for $PlaySeconds s"
 [void][NativeWin]::SetForegroundWindow($app.MainWindowHandle)
-Start-Sleep -Seconds $PlaySeconds
+Log "native: window $($app.MainWindowHandle), playing $TitleArg, waiting for mpv to name a video track (ceiling $PlaySeconds s)"
+# Same shape as the mechanism pass: wait for the event the pass depends on,
+# with the play window as the ceiling, and say so when it is not reached.
+$nativeStart = Get-Date
+$nativeTrackSeen = $false
+$nativeCeiling = $nativeStart.AddSeconds($PlaySeconds)
+while ((Get-Date) -lt $nativeCeiling) {
+  if ((Test-Path $crashLog) -and (Select-String -Path $crashLog -Pattern 'Video\s+--vid=' -Quiet -ErrorAction SilentlyContinue)) {
+    $nativeTrackSeen = $true; break
+  }
+  Start-Sleep -Milliseconds 500
+}
+if ($nativeTrackSeen) {
+  Log "native: mpv named a video track $([int]((Get-Date) - $nativeStart).TotalSeconds)s after the window appeared"
+} else {
+  Log "native: mpv named no video track within $PlaySeconds s"
+  $failed += "native: mpv named no video track within $PlaySeconds s of launch, so there was nothing to photograph"
+}
+Start-Sleep -Seconds 1
 $a = Join-Path $outFull "native-frame-a.png"
 $b = Join-Path $outFull "native-frame-b.png"
 $size = Capture-Window $app.MainWindowHandle $a
@@ -386,8 +422,18 @@ $env:MIVO_BAR_PROOF_SHOT = Join-Path $outFull "geometry-mpv.png"
 $geo = Start-App -exe $probeLocal -exeArgs "--proof-stream=$proofStream --proof-referer=$proofReferer" -tag "geometry" -cdpPort "9222"
 Remove-Item Env:MIVO_BAR_PROOF_SHOT -ErrorAction SilentlyContinue
 [void][NativeWin]::SetForegroundWindow($geo.MainWindowHandle)
-Log "geometry: window $($geo.MainWindowHandle), letting the proof stream play"
-Start-Sleep -Seconds 22
+Log "geometry: window $($geo.MainWindowHandle), waiting for mpv to draw a picture"
+# Waits for the two things this pass measures: mpv's own window and mpv's own
+# screenshot. mpv writes that screenshot when it has a picture, so its
+# existence is the signal; the ceiling makes a stall a named line.
+$geoStart = Get-Date
+$geoCeiling = $geoStart.AddSeconds(60)
+$geoShot = Join-Path $outFull "geometry-mpv.png"
+while ((Get-Date) -lt $geoCeiling) {
+  if (Test-Path $geoShot) { break }
+  Start-Sleep -Milliseconds 500
+}
+Log "geometry: waited $([int]((Get-Date) - $geoStart).TotalSeconds)s for the native window and mpv's screenshot"
 try {
   & node mivo-desktop/scripts/native-geometry.mjs 9222 $outFull 2>&1 | ForEach-Object { Log "geometry harness: $_" }
 } catch { Log "geometry harness threw: $($_.Exception.Message)" }
