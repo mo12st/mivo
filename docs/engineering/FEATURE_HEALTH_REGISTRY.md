@@ -291,6 +291,13 @@ v1.8.109; 1251 tests green at v1.8.128) + Rust `cargo test`, both gated by `preb
 - Status: PARTIAL — delivery and drawing proven in CI, including the loader
   import; on the owner's PC the first run failed on that missing import and
   the fix (shipping vulkan-1.dll) has not been seen there yet
+- Stage 1 (2026-12-25, UNVERIFIED on Windows/device): HTML row owns
+  controls; Rust forwards pointer from container + mpv child (no
+  WS_EX_TRANSPARENT), state carries volume/mute/speed/aid/sid/buffering/
+  tracks, commands aid/sid/sub-add validated, DPR/viewport rect, panels
+  hide picture immediately, switch carries native position/state. Proof
+  scripts assert OS hover/click/dblclick-fullscreen/panel; no merge,
+  release or installer without owner's direct word.
 
 ## Audio and subtitles
 - Files: `src/main.js`, `src/orchestrator.js`

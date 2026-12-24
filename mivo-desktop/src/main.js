@@ -17653,7 +17653,10 @@ function nativePlayOptions(opts) {
     : (["fast", "balanced", "best"].includes(settings.upscaleQuality)
       ? settings.upscaleQuality : "balanced");
   return {
-    speed: Number(settings.playbackRate) || 1,
+    speed: Number(opts?.rate || settings.playbackRate) || 1,
+    volume: Math.round(100 * (opts?.volume != null ? opts.volume
+      : Math.min(1, Math.max(0, (settings.defaultVolume ?? 100) / 100)))),
+    mute: !!opts?.muted,
     alang: settings.dubLang || "original",
     slang: settings.subLang || "off",
     subSize: Number(st.size) || 100,
@@ -17681,6 +17684,8 @@ function nativeCommand(name, arg) {
 }
 
 function nativeTellBar(name, arg) {
+  // HTML row owns controls; mivo_bar.lua is not loaded on this path.
+  return;
   try {
     const invoke = window.__TAURI__?.core?.invoke || window.__TAURI__?.invoke;
     if (!invoke) return;
@@ -17771,6 +17776,7 @@ try {
 // Without it a film watched natively would leave no trace: Continue Watching
 // would never move and a resume would always start at zero.
 let nativeSink = null;
+let nativeState = null;
 let nativePointerHandler = null;
 let nativeRect = null;
 // The native picture is a top-level window owned by the app window, so
@@ -17794,10 +17800,23 @@ function nativeVideoRect() {
   // the strip that must stay clickable.
   const tl = el.querySelector("#p-tl")?.getBoundingClientRect()
     || el.querySelector(".ctl")?.getBoundingClientRect();
-  const bottom = tl ? Math.max(0, Math.round(r.top + r.height - tl.top)) : 0;
-  return { x: Math.round(r.left), y: Math.round(r.top) + inset,
-    w: Math.max(1, Math.round(r.width)),
-    h: Math.max(1, Math.round(r.height) - inset - bottom) };
+  let bottom = tl ? Math.max(0, Math.round(r.top + r.height - tl.top)) : 0;
+  // Skip/Next-Up are HTML above the strip; reserve their band so the
+  // native window cannot cover the buttons while they are shown.
+  for (const sel of ["#p-skip", "#p-nextup"]) {
+    const n = el.querySelector(sel);
+    if (n && !n.hidden)
+      bottom = Math.max(bottom, Math.round(r.top + r.height - n.getBoundingClientRect().top) + 8);
+  }
+  const dpr = window.devicePixelRatio || 1;
+  const left = Math.max(0, r.left), topEdge = Math.max(0, r.top + inset);
+  const right = Math.min(window.innerWidth, r.left + r.width);
+  const bottomEdge = Math.min(window.innerHeight, r.top + r.height - bottom);
+  if (right - left < 2 || bottomEdge - topEdge < 2)
+    return { x: 0, y: 0, w: 0, h: 0 };
+  return { x: Math.round(left * dpr), y: Math.round(topEdge * dpr),
+    w: Math.max(1, Math.round((right - left) * dpr)),
+    h: Math.max(1, Math.round((bottomEdge - topEdge) * dpr)) };
 }
 function nativeSyncRect(force = false) {
   if (!currentPlayback?.native) return;
@@ -17814,7 +17833,10 @@ function nativeSyncRect(force = false) {
     return;
   }
   const r = nativeVideoRect();
-  if (!r) return;
+  if (!r || r.w <= 0 || r.h <= 0) {
+    invoke("mpv_place", { x: 0, y: 0, w: 0, h: 0 }).catch(() => {});
+    nativeRect = null; return;
+  }
   const x = Math.round(r.x), y = Math.round(r.y);
   const w = Math.max(1, Math.round(r.w)), h = Math.max(1, Math.round(r.h));
   if (![x, y, w, h].every(Number.isFinite)) {
@@ -17833,16 +17855,17 @@ let nativeScale = null;
 let nativeScaleLogged = false;
 function nativeOnState(state) {
   if (!currentPlayback?.native) return;
+  nativeState = state;
   nativeSyncRect();
-  if (state && state.outW > 0 && state.w > 0) {
-    nativeScale = { w: state.w, h: state.h, outW: state.outW, outH: state.outH };
+  if (state && (state.outW || state.out_w) > 0 && state.w > 0) {
+    nativeScale = { w: state.w, h: state.h, outW: state.outW || state.out_w, outH: state.outH || state.out_h };
     if (!nativeScaleLogged) {
       nativeScaleLogged = true;
       logEvent(`diag-native-scale source=${state.w}x${state.h}`
-        + ` output=${state.outW}x${state.outH}`
+        + ` output=${state.outW || state.out_w}x${state.outH || state.out_h}`
         + ` upscale=${nativePlayOptions().upscale}`
         + ` shader=${nativeShaderChoice()}`
-        + ` upscaled=${state.outW > state.w || state.outH > state.h}`);
+        + ` upscaled=${(state.outW || state.out_w) > state.w || (state.outH || state.out_h) > state.h}`);
     }
   }
   try { nativeSink?.(state); } catch { /* a save must never kill playback */ }
@@ -17867,8 +17890,19 @@ try {
 } catch { /* no bridge, no state */ }
 // A fullscreen toggle moves the player rectangle between two state events,
 // so the picture would lag a second behind it. Move it on the event itself.
-document.addEventListener("fullscreenchange", () => nativeSyncRect(true));
+document.addEventListener("fullscreenchange", () => {
+  nativeSyncRect(true);
+  requestAnimationFrame(() => nativeSyncRect(true));
+  setTimeout(() => nativeSyncRect(true), 300);
+});
 window.addEventListener("resize", () => nativeSyncRect(true));
+let nativeScrollRaf = 0;
+window.addEventListener("scroll", () => {
+  if (nativeScrollRaf) return;
+  nativeScrollRaf = requestAnimationFrame(() => {
+    nativeScrollRaf = 0; nativeSyncRect(true);
+  });
+}, { passive: true, capture: true });
 try {
   const win = window.__TAURI__?.window?.getCurrentWindow?.();
   win?.onMoved?.(() => nativeSyncRect(true));
@@ -18780,23 +18814,35 @@ function renderVideoPlayer(item, url, opts = {}) {
   $("#p-back10").onclick = () => jump(-settings.seekStep);
   $("#p-fwd10").onclick = () => jump(settings.seekStep);
   const volBtn = $("#p-mute"), vol = $("#p-vol");
-  const syncVol = () => { volBtn.innerHTML = ic(engine ? (engine.muted() || engine.volume() === 0)
-    : (video.muted || video.volume === 0) ? "mute" : "vol"); };
-  vol.value = Math.round((engine ? engine.volume() : video.volume) * 100); syncVol();
+  const syncVol = () => {
+    const muted = currentPlayback?.native ? !!nativeState?.mute
+      : engine ? (engine.muted() || engine.volume() === 0)
+      : (video.muted || video.volume === 0);
+    volBtn.innerHTML = ic(muted ? "mute" : "vol");
+  };
+  vol.value = Math.round((opts.volume != null ? opts.volume
+    : engine ? engine.volume() : video.volume) * 100); syncVol();
   const rememberVol = () => {
     if (settings.rememberVolume) {
-      settings.defaultVolume = Math.round(video.volume * 100);
+      settings.defaultVolume = Math.round((currentPlayback?.native
+        ? (nativeState?.volume ?? vol.value) : video.volume * 100));
       saveSettings();
     }
   };
   volBtn.onclick = () => {
-    if (currentPlayback?.native) { nativeCommand("mute"); return; }
+    if (currentPlayback?.native) {
+      const next = !(nativeState?.mute);
+      if (nativeState) nativeState.mute = next;
+      nativeCommand("mute", next ? "yes" : "no"); syncVol(); return;
+    }
     if (engine) engine.setMuted(!engine.muted()); else video.muted = !video.muted;
     syncVol();
   };
   vol.oninput = () => {
     if (currentPlayback?.native) {
+      if (nativeState) { nativeState.volume = Number(vol.value); nativeState.mute = false; }
       nativeCommand("volume", vol.value);
+      nativeCommand("mute", "no"); syncVol();
       if (settings.rememberVolume) {
         settings.defaultVolume = Number(vol.value); saveSettings();
       }
@@ -18813,6 +18859,7 @@ function renderVideoPlayer(item, url, opts = {}) {
   };
   const wake = () => {
     el.classList.remove("idle");
+    invoke("mpv_cursor", { idle: false }).catch(() => {});
     clearTimeout(idleTimer);
     idleTimer = setTimeout(() => { if (currentPlayback?.native ? !nativePaused : !video.paused) el.classList.add("idle"); }, (settings.controlsHideSec || 3) * 1000);
   };
@@ -19577,10 +19624,14 @@ function renderVideoPlayer(item, url, opts = {}) {
       if (done || gen !== switchGen
           || !document.body.contains(video)) return;
       done = true;
+      const nat = currentPlayback?.native;
       playCandidate(idx, { ...extra, manual: true,
-        startAt: seekTarget ?? video.currentTime, paused: video.paused,
-        volume: video.volume, muted: video.muted,
-        rate: video.playbackRate || 1 });
+        startAt: seekTarget ?? (nat ? (nativeState?.time || 0) : video.currentTime),
+        paused: nat ? !!nativeState?.paused : video.paused,
+        volume: nat ? Math.min(1, (nativeState?.volume ?? 100) / 100) : video.volume,
+        muted: nat ? !!nativeState?.mute : video.muted,
+        rate: nat ? (nativeState?.speed || settings.playbackRate || 1)
+          : (video.playbackRate || 1) });
     };
     // Current stream keeps playing while the next buffers; switch
     // the moment it can play (2.5s cap), never a spinner.
@@ -19592,7 +19643,10 @@ function renderVideoPlayer(item, url, opts = {}) {
   // speed, PiP, scene bookmarks, subtitle styling ----
   const ep = opts.episode || parseEpLabel(item.episode_label);
   savePos = () => {
-    if (video.currentTime > 0)
+    if (currentPlayback?.native) {
+      if (nativeState?.time > 0)
+        saveProgress(item, ep, nativeState.time, nativeState.dur || 0);
+    } else if (video.currentTime > 0)
       saveProgress(item, ep, video.currentTime, video.duration || 0);
   };
   // The native path has no <video>, so mpv's own clock feeds the same two
@@ -19630,11 +19684,12 @@ function renderVideoPlayer(item, url, opts = {}) {
         saveProgress(item, ep, time, nativeDur);
       }
     }
+    if (state?.w > 0 && dur > 0 && !state?.error) setState("ready");
     if (time > 0 && !state?.paused && !state?.error) {
       // mpv's clock is this attempt's first-frame/progress evidence. The
       // HTML5 watchdog below watches an empty <video>; without this it
       // killed a moving native picture at the startup deadline.
-      if (!hasPlayed) {
+      if (!hasPlayed && !state.paused) {
         hasPlayed = true;
         clearTimeout(stallTimer);
         stallDeadline = 0;
@@ -19671,6 +19726,13 @@ function renderVideoPlayer(item, url, opts = {}) {
         }
       }
     }
+    if (state?.buffering && hasPlayed && !state.paused) setState("loading");
+    else if (hasPlayed) setState("ready");
+    window.__mivoEnsureSkipSegs?.();
+    premiumTick();
+    syncVol();
+    if (state?.volume != null && document.activeElement !== vol)
+      vol.value = Math.round(state.volume);
     if (state?.error) {
       const reason = String(state.error);
       logEvent(`native-playback-error ${reason.slice(0, 160)}`);
@@ -19686,7 +19748,7 @@ function renderVideoPlayer(item, url, opts = {}) {
       nativeSink = null;
       stopNativePlayback();
       if (nativePos > 0) saveProgress(item, ep, nativePos, nativeDur);
-      onPlaybackEnded(item, opts);
+      if (!premiumEnded()) onPlaybackEnded(item, opts);
     }
   };
   let lastPlayPos = video.currentTime || 0;
@@ -19717,8 +19779,8 @@ function renderVideoPlayer(item, url, opts = {}) {
     : type === "ed" || type === "mixed-ed" ? t("skipEnding") : t("skipIntro");
   function paintSkip() {
     if (!skipBtn) return;
-    const now = video.currentTime;
-    if (settings.skipIntro === false || !ep || video.ended) {
+    const now = posNow();
+    if (settings.skipIntro === false || !ep || (durNow() > 0 && now >= durNow() - 0.5)) {
       skipBtn.hidden = true; return;
     }
     const seg = skipSegs.find((x) => now >= x.start && now < x.end - 1)
@@ -19738,15 +19800,16 @@ function renderVideoPlayer(item, url, opts = {}) {
   // land mid-intro, the next timeupdate paints the button.
   const ensureSkipSegs = () => {
     if (skipSegsAsked || settings.skipIntro === false || !ep
-        || !(video.duration > 60)) return;
+        || !(durNow() > 60)) return;
     skipSegsAsked = true;
-    fetchSkipSegments(item, ep, video.duration)
+    fetchSkipSegments(item, ep, durNow())
       .then((segs) => { skipSegs = segs; paintSkip(); })
       .catch(() => { /* no segments: no button */ });
   };
   video.addEventListener("loadedmetadata", ensureSkipSegs);
   video.addEventListener("durationchange", ensureSkipSegs);
   ensureSkipSegs();
+  window.__mivoEnsureSkipSegs = ensureSkipSegs;
   skipBtn.onclick = () => {
     suppressLearn = true; // the skip jump itself must not "learn" a segment
     scheduleSeek(skipTarget, 0);
@@ -19841,7 +19904,7 @@ function renderVideoPlayer(item, url, opts = {}) {
     nextDeadline = Date.now() + 5000;
     clearInterval(nextTimer);
     nextTimer = setInterval(() => {
-      if (video.paused && !video.ended) { nextDeadline += 200; return; }
+      if ((currentPlayback?.native ? nativePaused : video.paused) && posNow() < durNow() - 0.5) { nextDeadline += 200; return; }
       const left = Math.ceil((nextDeadline - Date.now()) / 1000);
       const c = $("#p-next-count");
       if (c) c.textContent = t("nextEpIn")(Math.max(0, left));
@@ -19859,8 +19922,9 @@ function renderVideoPlayer(item, url, opts = {}) {
   };
   premiumTick = () => {
     paintSkip();
+    const dur = durNow(), pos = posNow();
     if (settings.autoplayNext !== false && nextInfo && !nextCancelled && !nextShown
-        && video.duration > 60 && video.duration - video.currentTime <= 30)
+        && dur > 60 && dur - pos <= 30)
       showNextUp();
   };
 
@@ -19870,9 +19934,9 @@ function renderVideoPlayer(item, url, opts = {}) {
   const rateLabel = (r) => (r === 1 ? "1×" : r.toFixed(2).replace(/0$/, "") + "×");
   function paintSpeed() {
     if (!sMenu || !speedLabel) return; // player closed under us
-    speedLabel.textContent = rateLabel(video.playbackRate || 1);
+    speedLabel.textContent = rateLabel(currentPlayback?.native ? (nativeState?.speed || settings.playbackRate || 1) : (video.playbackRate || 1));
     sMenu.innerHTML = `<h6>${t("playbackSpeed")}</h6>` + RATES.map((r) =>
-      `<button data-rate="${r}" class="${r === video.playbackRate ? "on" : ""}">${rateLabel(r)}${r === video.playbackRate ? ic("check") : ""}</button>`).join("");
+      `<button data-rate="${r}" class="${r === (currentPlayback?.native ? (nativeState?.speed || settings.playbackRate || 1) : video.playbackRate) ? "on" : ""}">${rateLabel(r)}${r === (currentPlayback?.native ? (nativeState?.speed || settings.playbackRate || 1) : video.playbackRate) ? ic("check") : ""}</button>`).join("");
     sMenu.querySelectorAll("[data-rate]").forEach((b) => b.onclick = () => {
       setRate(parseFloat(b.dataset.rate));
       sMenu.hidden = true; wake();
@@ -20002,7 +20066,10 @@ function renderVideoPlayer(item, url, opts = {}) {
   $("#ss-size").oninput = (e) => subSet({ size: +e.target.value });
   $("#ss-bg").oninput = (e) => subSet({ bg: +e.target.value });
   $("#ss-line").oninput = (e) => subSet({ line: +e.target.value });
-  $("#ss-delay").oninput = (e) => subSet({ delay: +e.target.value });
+  $("#ss-delay").oninput = (e) => {
+    subSet({ delay: +e.target.value });
+    if (currentPlayback?.native) nativeCommand("sub-delay", e.target.value);
+  };
   $("#ss-color").oninput = (e) => subSet({ color: e.target.value });
   document.querySelectorAll("[data-sscolor]").forEach((b) =>
     b.onclick = () => { $("#ss-color").value = b.dataset.sscolor; subSet({ color: b.dataset.sscolor }); });
@@ -20058,9 +20125,9 @@ function renderVideoPlayer(item, url, opts = {}) {
     const cands = playCtx?.candidates || opts.candidates || [];
     const options = ORCH?.qualityOptions
       ? ORCH.qualityOptions({ candidates: cands,
-          levels: hls?.levels || [], currentHeight: video.videoHeight })
+          levels: hls?.levels || [], currentHeight: currentPlayback?.native ? nativeState?.h : video.videoHeight })
       : [];
-    const curQ = video.videoHeight || qNum(currentCandidate());
+    const curQ = (currentPlayback?.native ? nativeState?.h : video.videoHeight) || qNum(currentCandidate());
     const searching = !!(playCtx?.sourceRun && !playCtx.sourceRun.done);
     const selected = isAutoQuality() ? "auto" : String(settings.quality);
     const label = selected === "auto"
@@ -20233,7 +20300,15 @@ function renderVideoPlayer(item, url, opts = {}) {
       : [r.origin === "server" ? dubLabel(r.lang) : langName(r.lang),
         formTag(r)].filter(Boolean).join(" \u00b7 ");
     const wk = workKey(playCtx?.item, playCtx?.episode);
-    const audioHtml = rows.map((r) => {
+    const nativeAudio = currentPlayback?.native
+      ? (nativeState?.tracks || []).filter((tr) => tr.kind === "audio") : [];
+    const nativeAudioHtml = nativeAudio.map((tr) => {
+      const on = String(nativeState?.aid) === String(tr.id) || tr.selected;
+      const label = tr.title && !looksMachineName(tr.title) ? tr.title
+        : langName(tr.lang || "") || tr.codec || ("Track " + tr.id);
+      return `<button class="asopt ${on ? "on" : ""}" data-naudio="${tr.id}"><span>${esc(label)}</span><small>${esc([tr.lang, tr.codec].filter(Boolean).join(" · "))}</small>${on ? ic("check") : ""}</button>`;
+    }).join("");
+    const audioHtml = nativeAudioHtml + rows.map((r) => {
       const on = r.origin === "hls" ? hls?.audioTrack === r.index
         : r.origin === "server" ? r.lang === cur : false;
       // A row the CDN does not serve is marked only after its own
@@ -20331,6 +20406,11 @@ function renderVideoPlayer(item, url, opts = {}) {
     if (box.__sig !== audioHtml) {
       box.__sig = audioHtml;
       box.innerHTML = audioHtml;
+      box.querySelectorAll("[data-naudio]").forEach((b) => b.onclick = () => {
+        nativeCommand("aid", b.dataset.naudio);
+        if (nativeState) nativeState.aid = b.dataset.naudio;
+        box.__sig = null; paintAudio();
+      });
       box.querySelectorAll("[data-dub]").forEach((b) => b.onclick = () => chooseDub(b.dataset.dub));
       const dsearch = box.querySelector('[data-a="dubsearch"]');
       if (dsearch) dsearch.onclick = () => startDubPass(true);
@@ -20349,9 +20429,13 @@ function renderVideoPlayer(item, url, opts = {}) {
             play: !!video && !video.paused,
             at: Date.now(),
           };
-          if (nativeSession)
-            nativeTellBar("audiotrack",
-              (b.dataset.alang || "") + "|" + (b.dataset.aname || ""));
+          if (currentPlayback?.native) {
+            const tr = (nativeState?.tracks || []).find((x) => x.kind === "audio"
+              && String(x.lang || "").toLowerCase().startsWith(
+                String(b.dataset.alang || "").slice(0, 2)));
+            if (tr) nativeCommand("aid", String(tr.id));
+            else toast(t("audioTrackDead"), "alert");
+          }
           else
             try { hls.audioTrack = idx; } catch { /* best-effort */ }
         }
@@ -20435,9 +20519,18 @@ function renderVideoPlayer(item, url, opts = {}) {
         <span>${esc(label)}</span>${tag ? `<small>${esc(tag)}</small>` : ""}
         ${on ? ic("check") : ""}</button>`;
     };
+    const nativeSubs = currentPlayback?.native
+      ? (nativeState?.tracks || []).filter((tr) => tr.kind === "sub") : [];
+    const nativeSubHtml = nativeSubs.map((tr) => {
+      const on = String(nativeState?.sid) === String(tr.id) || tr.selected;
+      const label = tr.title && !looksMachineName(tr.title) ? tr.title
+        : langName(tr.lang || "") || tr.codec || ("Track " + tr.id);
+      return `<button class="asopt ${on ? "on" : ""}" data-nsub="${tr.id}"><span>${esc(label)}</span><small>${esc([tr.lang, tr.codec].filter(Boolean).join(" · "))}</small>${on ? ic("check") : ""}</button>`;
+    }).join("");
     box.innerHTML =
-      `<button class="asopt ${cur === "off" ? "on" : ""}" data-sub="off">
+      `<button class="asopt ${cur === "off" && String(nativeState?.sid || "no") === "no" ? "on" : ""}" data-sub="off">
         <span>${t("subOff")}</span>${cur === "off" ? ic("check") : ""}</button>`
+      + nativeSubHtml
       + groups.map((g) => {
           if (g.options.length === 1) return optBtn(g.options[0]);
           // Every track is listed (rule 2); a long language folds
@@ -20473,6 +20566,11 @@ function renderVideoPlayer(item, url, opts = {}) {
           : "");
     box.querySelectorAll("[data-sub]").forEach((b) =>
       b.onclick = () => chooseSub(b.dataset.sub));
+    box.querySelectorAll("[data-nsub]").forEach((b) => b.onclick = () => {
+      nativeCommand("sid", b.dataset.nsub);
+      if (nativeState) nativeState.sid = b.dataset.nsub;
+      loadedSubLang = "native"; paintSubs();
+    });
     box.querySelectorAll("[data-submore]").forEach((b) => b.onclick = () => {
       subShowAll.add(b.dataset.submore); paintSubs();
     });
@@ -20504,6 +20602,14 @@ function renderVideoPlayer(item, url, opts = {}) {
   }
   // Native cues sit above the control bar, never under it.
   const addSubTrack = (vtt, lang = settings.subLang) => {
+    if (currentPlayback?.native) {
+      loadedSubLang = lang;
+      lastSubtitle = { key: workKey(item, opts.episode), vtt, lang };
+      invoke("subs_load_file", { name: "subtitle-" + lang + ".vtt", text: vtt })
+        .then((path) => nativeCommand("sub-add", path))
+        .catch(() => toast(t("subFail"), "alert"));
+      paintSubs(); return;
+    }
     // A file track replaces any in-stream HLS subtitle rendition:
     // both showing at once is the double-subtitle defect.
     try { if (hls) hls.subtitleTrack = -1; } catch { /* engine gone */ }
@@ -20600,6 +20706,13 @@ function renderVideoPlayer(item, url, opts = {}) {
   }
   function chooseSubOption(o) {
     settings.subLang = o.lang; saveSettings();
+    if (o.origin === "hls" && currentPlayback?.native) {
+      const tr = (nativeState?.tracks || []).find((x) => x.kind === "sub"
+        && String(x.lang || "").toLowerCase().startsWith(String(o.lang || "").slice(0, 2)));
+      if (tr) { nativeCommand("sid", String(tr.id)); loadedSubLang = o.lang; loadedSubKey = o.key; }
+      else toast(t("subFail"), "alert");
+      paintSubs(); return;
+    }
     if (o.origin === "hls") {
       subLoadGen++; subLoadingLang = null; subLoadingKey = null;
       loadedSubLang = o.lang; loadedSubKey = o.key;
@@ -20622,6 +20735,10 @@ function renderVideoPlayer(item, url, opts = {}) {
     settings.subLang = lang; saveSettings();
     subLoadGen++; subLoadingLang = null; subLoadingKey = null; // cancel any in-flight load
     if (lang === "off") {
+      if (currentPlayback?.native) {
+        nativeCommand("sid", "no");
+        if (nativeState) nativeState.sid = "no";
+      }
       loadedSubLang = null; loadedSubKey = null;
       if (RULES?.applySubtitleSelection)
         RULES.applySubtitleSelection(
@@ -20831,9 +20948,9 @@ function renderVideoPlayer(item, url, opts = {}) {
     else if (k === "ArrowUp" || k === "ArrowDown") {
       e.preventDefault();
       const step = (settings.volumeStep || 10) / 100;
-      video.volume = Math.min(1, Math.max(0, video.volume + (k === "ArrowUp" ? step : -step)));
-      video.muted = video.volume === 0;
-      vol.value = video.volume * 100; syncVol(); rememberVol();
+      const cur = currentPlayback?.native ? (nativeState?.volume ?? 100) / 100 : video.volume;
+      const next = Math.min(1, Math.max(0, cur + (k === "ArrowUp" ? step : -step)));
+      vol.value = next * 100; vol.dispatchEvent(new Event("input"));
     }
     else if (lk === "m") volBtn.click();
     else if (lk === "f") $("#p-fs").click();
@@ -20844,7 +20961,7 @@ function renderVideoPlayer(item, url, opts = {}) {
     else if (lk === "p") premiumKeys?.pip();
     else if (k === "[") premiumKeys?.rate(-1);
     else if (k === "]") premiumKeys?.rate(1);
-    else if (/^[0-9]$/.test(k) && video.duration) scheduleSeek(video.duration * (+k) / 10, 0);
+    else if (/^[0-9]$/.test(k) && durNow()) scheduleSeek(durNow() * (+k) / 10, 0);
     else if (k === "Escape") {
       // Owned by the global Escape handler (item 6); handling
       // it here too closed the player twice / navigated twice.
@@ -20875,16 +20992,16 @@ function renderVideoPlayer(item, url, opts = {}) {
         edge(5, () => jump(settings.seekStep));
         edge(14, () => jump(-settings.seekStep));
         edge(15, () => jump(settings.seekStep));
-        edge(12, () => { video.volume = Math.min(1, video.volume + (settings.volumeStep || 10) / 100); vol.value = video.volume * 100; syncVol(); rememberVol(); });
-        edge(13, () => { video.volume = Math.max(0, video.volume - (settings.volumeStep || 10) / 100); vol.value = video.volume * 100; syncVol(); rememberVol(); });
+        edge(12, () => { vol.value = Math.min(100, Number(vol.value) + (settings.volumeStep || 10)); vol.dispatchEvent(new Event("input")); });
+        edge(13, () => { vol.value = Math.max(0, Number(vol.value) - (settings.volumeStep || 10)); vol.dispatchEvent(new Event("input")); });
         const now = Date.now();
         if (now - stickAt > 350) {
           const lx = pad.axes[0] || 0, ry = pad.axes[3] || 0;
           if (Math.abs(lx) > 0.6) { jump(Math.sign(lx) * settings.seekStep); stickAt = now; wake(); }
           else if (Math.abs(ry) > 0.6) {
-            video.volume = Math.min(1, Math.max(0,
-              video.volume - Math.sign(ry) * (settings.volumeStep || 10) / 100));
-            vol.value = video.volume * 100; syncVol(); rememberVol(); stickAt = now; wake();
+            vol.value = Math.min(100, Math.max(0,
+              Number(vol.value) - Math.sign(ry) * (settings.volumeStep || 10)));
+            vol.dispatchEvent(new Event("input")); stickAt = now; wake();
           }
         }
       }
@@ -20892,7 +21009,15 @@ function renderVideoPlayer(item, url, opts = {}) {
     };
     pollPad();
   }
+  const panelObserver = new MutationObserver(() => nativeSyncRect(true));
+  for (const sel of ["#p-aspanel", "#p-qmenu", "#p-moremenu", "#p-smenu"]) {
+    const node = $(sel);
+    if (node) panelObserver.observe(node, { attributes: true, attributeFilter: ["hidden"] });
+  }
   playerCleanup = () => {
+    panelObserver.disconnect();
+    nativePointerHandler = null;
+    invoke("mpv_cursor", { idle: false }).catch(() => {});
     // Diagnostics must never break teardown (v1.8.17): this called
     // a logger that never existed, and because it threw first,
     // HLS destroy + video pause below never ran (ghost audio).
@@ -22518,6 +22643,7 @@ document.addEventListener("keydown", (e) => {
     e.preventDefault();
     if ($("#trl")) closeTrailerModal();
     else if ($("#modal")) closeModal();
+    else if (document.fullscreenElement) setPlayerFullscreen(false);
     else backFromPlayer();
     return;
   }

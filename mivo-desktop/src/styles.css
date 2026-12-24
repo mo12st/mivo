@@ -698,7 +698,7 @@ html[data-theme-kind="light"] .pl-srcbtn{background:rgba(250,248,245,.85);color:
 .nextup .nu-tx b{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .nextup .nu-tx span{color:var(--muted);font-weight:700;font-size:13px;font-variant-numeric:tabular-nums}
 .nextup .nu-acts{display:flex;flex-direction:column;gap:8px;flex:none}
-.seekflash{position:absolute;top:50%;transform:translateY(-50%);z-index:8;background:color-mix(in srgb,var(--bg) 65%,transparent);border-radius:999px;padding:14px 22px;font-weight:800;font-size:17px;pointer-events:none;animation:fade .15s}
+.seekflash{position:absolute;bottom:118px;transform:none;z-index:8;background:color-mix(in srgb,var(--bg) 65%,transparent);border-radius:999px;padding:14px 22px;font-weight:800;font-size:17px;pointer-events:none;animation:fade .15s}
 .seekflash.left{left:12%}.seekflash.right{right:12%}
 .seekflash[hidden]{display:none}
 .pl .pmenu.smenu{bottom:104px;inset-inline-end:118px;z-index:30;min-width:170px}

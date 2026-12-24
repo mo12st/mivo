@@ -669,6 +669,42 @@ try {
       if (-not $picResumed2 -or $picResumed1 -eq $picResumed2) {
         $failed += "click-picture-resume: clicking the picture again did not resume ($picResumed1 -> $picResumed2)"
       }
+      # Hover over the picture must wake the HTML row (forwarded move).
+      [void][NativeWin]::SetCursorPos($px, $py)
+      Start-Sleep -Milliseconds 600
+      & node mivo-desktop/scripts/native-geometry.mjs 9222 $outFull 2>&1 | ForEach-Object { Log "hover harness: $_" }
+      $hoverJson = Get-Content (Join-Path $outFull "geometry.json") -Raw | ConvertFrom-Json
+      Log "hover: idle=$($hoverJson.idle) class=$($hoverJson.playerClass)"
+      if ($hoverJson.idle) { $failed += "hover: picture hover did not wake controls" }
+      # Double-click centre toggles fullscreen, second exits.
+      function DblClick-At([int]$x, [int]$y) {
+        [void][NativeWin]::SetForegroundWindow($geo.MainWindowHandle)
+        [void][NativeWin]::SetCursorPos($x, $y); Start-Sleep -Milliseconds 200
+        foreach ($i in 1..2) {
+          [NativeWin]::mouse_event(0x0002,0,0,0,[IntPtr]::Zero); Start-Sleep -Milliseconds 60
+          [NativeWin]::mouse_event(0x0004,0,0,0,[IntPtr]::Zero); Start-Sleep -Milliseconds 120
+        }
+        Start-Sleep -Seconds 1
+        & node mivo-desktop/scripts/native-geometry.mjs 9222 $outFull 2>&1 | ForEach-Object { Log "dblclick harness: $_" }
+        return (Get-Content (Join-Path $outFull "geometry.json") -Raw | ConvertFrom-Json)
+      }
+      $fsJson = DblClick-At $px $py
+      Log "dblclick: fullscreen=$($fsJson.fullscreen)"
+      if (-not $fsJson.fullscreen) { $failed += "dblclick: centre double-click did not enter fullscreen" }
+      $fsJson2 = DblClick-At $px $py
+      Log "dblclick-exit: fullscreen=$($fsJson2.fullscreen)"
+      if ($fsJson2.fullscreen) { $failed += "dblclick: second centre double-click did not exit fullscreen" }
+      # Audio/subs panel opens above the picture (picture hidden), closes back.
+      $panelJson = Get-Content (Join-Path $outFull "geometry.json") -Raw | ConvertFrom-Json
+      if ($panelJson.audiosubs) {
+        $ax = $origin.Left + [int](($panelJson.audiosubs.x + $panelJson.audiosubs.w/2) * $panelJson.dpr)
+        $ay = $origin.Top + [int](($panelJson.audiosubs.y + $panelJson.audiosubs.h/2) * $panelJson.dpr)
+        [void](Click-At $ax $ay)
+        $openJson = Get-Content (Join-Path $outFull "geometry.json") -Raw | ConvertFrom-Json
+        Log "panel: aspanel-hidden=$($openJson.panels.'#p-aspanel') nativeRows=$($openJson.nativeRows)"
+        if ($openJson.panels.'#p-aspanel') { $failed += "panel: audio/subs panel did not open" }
+        [void](Click-At $ax $ay)
+      }
     }
   }
 } catch { $failed += "click: assertion threw: $($_.Exception.Message)" }

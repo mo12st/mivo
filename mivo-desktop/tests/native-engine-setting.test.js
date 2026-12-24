@@ -156,10 +156,11 @@ test("nativeSyncRect sends finite integers below the header, executed not greppe
     getBoundingClientRect: () => ({ left: 0, top: 0, width: 974, height: 778 }),
     querySelector: (sel) => sel === ".top"
       ? { getBoundingClientRect: () => ({ top: 0, bottom: 82 }) }
-      : { getBoundingClientRect: () => ({ top: 700, bottom: 778 }) },
+      : { hidden: true, getBoundingClientRect: () => ({ top: 700, bottom: 778 }) },
   };
   const $ = (sel) => (sel === "#player" ? el : null);
-  const window = { __TAURI__: { core: { invoke: (cmd, args) => { calls.push([cmd, args]); return Promise.resolve(); } } } };
+  const window = { innerWidth: 974, innerHeight: 778, devicePixelRatio: 1,
+    __TAURI__: { core: { invoke: (cmd, args) => { calls.push([cmd, args]); return Promise.resolve(); } } } };
   const nativeSyncRect = new Function("$", "window", "currentPlayback",
     `${slice}\nreturn nativeSyncRect;`)($, window, { native: true });
   nativeSyncRect(true);
@@ -288,13 +289,13 @@ test("the app row drives mpv and stays clickable below the picture", () => {
   assert.match(main, /if \(currentPlayback\?\.native\) \{ nativeCommand\("pause"\); return; \}/);
   assert.match(main, /nativeCommand\("seek", seekTarget\.toFixed\(3\)\)/);
   assert.match(main, /nativeCommand\("volume", vol\.value\)/);
-  assert.match(main, /nativeCommand\("mute"\)/);
+  assert.match(main, /nativeCommand\("mute", next \? "yes" : "no"\)/);
   assert.match(main, /nativeCommand\("speed", r\)/);
   assert.match(main, /invoke\("mpv_command", \{ name, arg: String\(arg \?\? ""\) \}\)/);
   // Panels hide the picture so their rows can be clicked.
   assert.match(main, /"#p-aspanel", "#p-qmenu", "#p-moremenu", "#p-smenu"/);
   // Rust allowlist, registered, with the non-Windows stub.
   assert.match(mpv, /pub fn mpv_command\(name: String, arg: String\)/);
-  assert.match(mpv, /"pause" => vec!\["cycle", "pause"\]/);
+  assert.match(mpv, /"pause" => vec!\["cycle"\.into\(\), "pause"\.into\(\)\]/);
   assert.match(mpv, /unknown native command/);
 });

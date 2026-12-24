@@ -102,7 +102,7 @@ test("the panel renders the rows it is given, with the form and the site", () =>
 test("no audio row is capped: the panel maps every row", () => {
   const at = main.indexOf("const rows = RULES?.audioRows");
   assert.ok(at > 0, "the panel lost the audio rows");
-  const body = main.slice(at, at + 1600);
+  const body = main.slice(at, at + 3200);
   assert.equal(/rows\.slice\(/.test(body), false, "the audio list must not be sliced");
   assert.match(body, /rows\.map\(\(r\) =>/);
 });
