@@ -3620,7 +3620,8 @@ body:has(.dwrap) #top .sbar{background:var(--card);border-color:var(--line)}
 [dir=rtl] .sec>h3::before,[dir=rtl] .snav button::before,[dir=rtl] .tag,
 [dir=rtl] .kind-tag,[dir=rtl] .dinfo .tagrow,[dir=rtl] .spot-hero .tag,
 [dir=rtl] .sc-month,[dir=rtl] .tagrow,[dir=rtl] .story-h,
-[dir=rtl] .sc h1,[dir=rtl] .dinfo h1,[dir=rtl] .ph h1,[dir=rtl] .rh h2{
+[dir=rtl] .sc h1,[dir=rtl] .dinfo h1,[dir=rtl] .ph h1,[dir=rtl] .rh h2,
+[dir=rtl] .rh h3,[dir=rtl] .sec-panel>.rh h3{
   letter-spacing:0;text-transform:none}
 /* Latin-only labels stay LTR and keep their tracking, in both directions, so
    a badge inside an Arabic meta line never reorders or stretches. */
@@ -3643,3 +3644,19 @@ body:has(.dwrap) #top .sbar{background:var(--card);border-color:var(--line)}
 [dir=rtl] .epc-line b{min-height:2.9em}
 .epc-n,.epc-rt,.er .rt3,.facts-line,.cast-va,.cast-as,.credit b{
   font-variant-numeric:tabular-nums;unicode-bidi:isolate}
+
+/* Production companies: brand tiles on the poster grid. A logo is contained,
+   never cropped, because a wordmark cut at the edge is unreadable; the name
+   sits on one line under the plate and the whole tile is the button. */
+.co-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:16px}
+.co-tile{display:flex;flex-direction:column;gap:8px;min-width:0;background:none;border:0;padding:0;
+  color:inherit;font:inherit;text-align:start;cursor:pointer}
+.co-plate{position:relative;aspect-ratio:4/3;border-radius:12px;overflow:hidden;display:grid;place-items:center;
+  background:color-mix(in srgb,var(--field,var(--bg)) 70%,transparent);
+  border:1px solid rgba(255,255,255,.08);transition:border-color var(--t),transform var(--t)}
+.co-plate img{position:absolute;inset:0;margin:auto;max-width:74%;max-height:60%;object-fit:contain}
+.co-plate b{font-size:22px;font-weight:800;color:var(--soft);letter-spacing:0}
+.co-name{font-size:12.5px;font-weight:600;color:var(--soft);white-space:nowrap;overflow:hidden;
+  text-overflow:ellipsis;max-width:100%}
+.co-tile:hover .co-plate{border-color:rgba(255,255,255,.26);transform:translateY(-2px)}
+.co-tile:focus-visible .co-plate{border-color:var(--red)}
