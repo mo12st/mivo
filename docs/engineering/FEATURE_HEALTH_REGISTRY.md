@@ -222,7 +222,13 @@ v1.8.109; 1251 tests green at v1.8.128) + Rust `cargo test`, both gated by `preb
   real clean dub only; fullscreen start; bottom-bar controls; quality
   picker always visible
 - Coverage: six-rules.test.js, start-deadline.test.js, behavioural,
-  brand-audit, hardsub, validation-behind-play.test.js (candidate 0 starts
+  brand-audit, hardsub, fail-card.test.js (paintPlayerFail executed: a
+  stream failure paints a visible pl-fail card carrying its reason; the
+  undefined-`run` ReferenceError that black-screened every failure,
+  seq213-214, is the regression it holds), native-live-proof fail-card
+  pass (forced 404 fixture; gate asserts pl-fail non-zero rect +
+  non-empty text from the geometry dump's text field),
+  validation-behind-play.test.js (candidate 0 starts
   immediately; one validator probes index 1.. at most 4, manifest + first
   segment range, reorders untried tail only), Rust loopback token/CORS/
   playlist-base tests
@@ -233,7 +239,9 @@ v1.8.109; 1251 tests green at v1.8.128) + Rust `cargo test`, both gated by `preb
   clean movie playback not yet proven on owner PC. Loopback/validator
   branch (2026-12-24) is UNVERIFIED on Windows: native-live-proof run
   51607405045 failed in PowerShell before the app launched, so no real
-  provider stream, frame, or load-success log exists yet
+  provider stream, frame, or load-success log exists yet. Failure-card
+  fix (2026-12-24, seq213-214) is local JS-green only until the Windows
+  gate's fail-card pass and an owner frame show the card
 
 ## Native player (libmpv) and Mivo's bar
 - Files: `src-tauri/src/mpv_window.rs`, `src-tauri/src/mivo_bar.lua`,

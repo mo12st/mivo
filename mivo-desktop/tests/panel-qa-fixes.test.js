@@ -95,6 +95,10 @@ test("a wall, an empty hunt and a dead hunt say three different things", () => {
   assert.ok(CARD.KEYS.includes("failReasonBlocked"));
   assert.ok(CARD.KEYS.includes("failReasonNothingFound"));
   // The card is fed the hunt's counts, and the sheet counts walls as walls.
-  assert.match(main, /card\.huntReasonKey\?\.\(run\?\.filmStates\)/);
+  // The counts reach the card through diag / this work's source run.
+  // A bare `run?.filmStates` here threw ReferenceError and the failure
+  // card never painted (seq213-214); fail-card.test.js runs the function.
+  assert.match(main, /card\.huntReasonKey\?\.\(filmStates\)/);
+  assert.doesNotMatch(main, /huntReasonKey\?\.\(run\?\.filmStates\)/);
   assert.match(main, /countState\("no-results"\), countState\("blocked"\)\)/);
 });

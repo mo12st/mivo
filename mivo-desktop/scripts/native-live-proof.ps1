@@ -300,6 +300,17 @@ if (-not (Test-Path $dll)) { $failed += "the installer did not put libmpv-2.dll 
 $crashLog = Join-Path $env:APPDATA "Mivo\crash.log"
 Remove-Item $crashLog -ErrorAction SilentlyContinue
 
+# The debug-port build, run from the installed directory so it sits beside
+# the installer's own libmpv-2.dll and resources. The installer's exe is
+# the same code without the devtools port; the CDP passes in the mechanism
+# section below need the port to read rects, the clock and the fail card,
+# and they run before the provider half so its failure screen cannot be
+# what they measure.
+$probe = $ProbeExePath
+if (-not (Test-Path $probe)) { throw "probe exe not found: $probe" }
+$probeLocal = Join-Path $installDir "mivo-desktop-probe.exe"
+Copy-Item $probe $probeLocal -Force
+
 
 # ---- 2b. the mechanism pass: controlled stream, through the proxy -----
 # A real provider refusing a datacenter IP proves nothing about the app,
@@ -441,6 +452,65 @@ if (Test-Path $crashLog) {
 }
 Remove-Item $crashLog -ErrorAction SilentlyContinue
 
+# ---- 2c. the failure card: a failure he can read -----------------------
+# paintPlayerFail threw ReferenceError (run is not defined) before its box
+# was appended, so every stream failure was a black window with no card
+# and no reason (seq213-214). This pass forces that failure itself - the
+# controlled server 404s a playlist that does not exist, through the same
+# proxy door - and asserts what he needs: a node with id pl-fail, a
+# non-zero rect, and non-empty text carrying the reason. It runs in the
+# mechanism section, before the provider half, so the failure measured
+# here is the one this pass caused and no other.
+$failStream = $proofStream -replace 'master\.m3u8$', 'missing.m3u8'
+Remove-Item $crashLog -ErrorAction SilentlyContinue
+$failApp = Start-App -exe $probeLocal -exeArgs "--proof-stream=$failStream --proof-referer=$proofReferer" -tag "fail-card" -cdpPort "9222"
+[void][NativeWin]::SetForegroundWindow($failApp.MainWindowHandle)
+Log "fail-card: window $($failApp.MainWindowHandle), controlled stream $failStream (404 by design), waiting for the pl-fail card"
+$failNode = $null
+$failCeiling = (Get-Date).AddSeconds(120)
+while ((Get-Date) -lt $failCeiling -and -not $failNode) {
+  try {
+    & node mivo-desktop/scripts/native-geometry.mjs 9222 $outFull 2>&1 | ForEach-Object { Log "fail-card harness: $_" }
+  } catch { Log "fail-card harness threw: $($_.Exception.Message)" }
+  $domPath = Join-Path $outFull "dom.json"
+  if (Test-Path $domPath) {
+    try {
+      $domNodes = Get-Content $domPath -Raw | ConvertFrom-Json
+      $failNode = @($domNodes | Where-Object { $_.id -eq "pl-fail" }) | Select-Object -First 1
+    } catch { Log "fail-card: dom.json unreadable: $($_.Exception.Message)" }
+  }
+  if (-not $failNode) { Start-Sleep -Seconds 3 }
+}
+if (Test-Path (Join-Path $outFull "dom.json")) {
+  Copy-Item (Join-Path $outFull "dom.json") (Join-Path $outFull "fail-dom.json") -Force
+}
+if (Test-Path (Join-Path $outFull "geometry.json")) {
+  Copy-Item (Join-Path $outFull "geometry.json") (Join-Path $outFull "fail-geometry.json") -Force
+}
+if (-not $failNode) {
+  $failed += "fail-card: no pl-fail node appeared within 120 s of a forced stream failure, so the failure is still invisible"
+} elseif ($failNode.w -le 0 -or $failNode.h -le 0) {
+  $failed += "fail-card: pl-fail rect is $($failNode.w)x$($failNode.h), so the card is on no screen he can see"
+} elseif ([string]::IsNullOrWhiteSpace([string]$failNode.text)) {
+  $failed += "fail-card: pl-fail has a rect but no text, so the card says nothing"
+} else {
+  Log "fail-card: pl-fail rect=$($failNode.x),$($failNode.y) $($failNode.w)x$($failNode.h) text=$($failNode.text)"
+}
+[void](Capture-Window $failApp.MainWindowHandle (Join-Path $outFull "fail-card.png"))
+Log "fail-card: app window grabbed -> fail-card.png"
+if (Test-Path $crashLog) {
+  Copy-Item $crashLog (Join-Path $outFull "crash.log.fail-card") -Force
+  $failLog = Get-Content $crashLog
+  $runUndef = @($failLog | Where-Object { $_ -match 'run is not defined' })
+  if ($runUndef.Count) {
+    $failed += "fail-card: crash.log still carries 'run is not defined' ($($runUndef[0]))"
+  }
+} else {
+  $failed += "fail-card: no crash.log was written at $crashLog"
+}
+Stop-App $failApp "fail-card"
+Remove-Item $crashLog -ErrorAction SilentlyContinue
+
 # ---- 3. the native pass, real provider --------------------------------
 # Same reason as the mechanism pass: the proof hook pauses, and this pass
 # gates on motion.
@@ -525,13 +595,6 @@ if (Test-Path $crashLog) {
 # were still in crash.log when the mechanism-html5 pass copied it, so its
 # door count included two requests that pass never made (run 51626132110).
 Remove-Item $crashLog -ErrorAction SilentlyContinue
-$probe = $ProbeExePath
-if (-not (Test-Path $probe)) { throw "probe exe not found: $probe" }
-# Run the debug-port build from the installed directory so it sits beside the
-# installer's own libmpv-2.dll and resources. The installer's exe is the same
-# code without the devtools port; this pass needs the port to change a setting.
-$probeLocal = Join-Path $installDir "mivo-desktop-probe.exe"
-Copy-Item $probe $probeLocal -Force
 
 # ---- 3b. where the picture is: measured, never gated --------------------
 # The route and #player's rect can only be read over CDP, and the installer

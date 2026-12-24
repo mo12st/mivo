@@ -106,3 +106,92 @@ test("the app routes the card through the one template", () => {
   assert.match(main, /\? card\.boxHtml\(\{/);
   assert.match(html, /<script src="fail-card\.js"><\/script>/);
 });
+
+// The card that never appeared: paintPlayerFail read `run?.filmStates`
+// where no `run` exists in that scope, so a stream failure threw
+// ReferenceError before the box was appended and he got a black window
+// with no card and no reason (Pachat seq213-214). This runs the shipped
+// function, not a grep of it: on the old code the failReasonStream call
+// below throws and no box is ever appended.
+function loadPaintPlayerFail(card) {
+  const player = {
+    classList: { _s: new Set(["show", "warming", "native-on"]),
+      add(...c) { c.forEach((x) => this._s.add(x)); },
+      remove(...c) { c.forEach((x) => this._s.delete(x)); },
+      contains(c) { return this._s.has(c); } },
+    children: [],
+    prepend(x) { this.children.unshift(x); },
+    appendChild(x) { this.children.push(x); },
+    querySelector(sel) {
+      return this.children.find((c) =>
+        sel === ".pl-start" ? c.className === "pl-start"
+        : c.id === "pl-fail") || null;
+    },
+  };
+  const $ = (sel) => sel === "#player" ? player
+    : sel === "#pl-fail" ? player.querySelector("#pl-fail")
+    : sel === "#find-note" ? { setAttribute() {} } : null;
+  const document = { createElement: () => ({
+    id: "", className: "", innerHTML: "", style: {}, attrs: {},
+    setAttribute(k, v) { this.attrs[k] = v; },
+    querySelector: () => ({ focus() {} }),
+  }) };
+  globalThis.window = { MivoFailCard: card };
+  const src = main.slice(main.indexOf("function paintPlayerFail("),
+    main.indexOf("// A failure before the player"));
+  const fn = new Function("$", "document", "diagPlay", "diagWork",
+    "playerStill", "t", "esc", "ic", "playerFailState", "reportHuntGiveUp",
+    `${src}\nreturn paintPlayerFail;`)(
+    $, document, () => {}, () => "work", () => "",
+    (k) => I18N.STR.en[k] || k, (s) => String(s), () => "", null, () => false);
+  return { fn, player };
+}
+
+test("a stream failure paints a visible card carrying its reason", () => {
+  const { fn, player } = loadPaintPlayerFail(F);
+  assert.equal(fn({ id: "tt1", title: "Film" }, null, "failReasonStream",
+    { origin: "cdn", code: "unknown",
+      filmStates: { media: 0, empty: 0, wall: 6, dead: 1, unknown: 0 } }), true);
+  const box = player.children.find((c) => c.id === "pl-fail");
+  assert.ok(box, "the pl-fail box is appended, not thrown away");
+  assert.match(box.innerHTML, /Could not play this title right now\./);
+  assert.match(box.innerHTML,
+    /The sites refused the request\. Mivo will try again in a few minutes\./,
+    "the hunt's own counts name the reason on the card");
+  assert.match(box.innerHTML, /data-a="pretry"/);
+  assert.ok(player.classList.contains("error"));
+  assert.ok(!player.classList.contains("native-on"),
+    "the native picture must not cover the failure card");
+});
+
+test("a card-module failure still paints the generic card, never black", () => {
+  const broken = { ...F,
+    huntReasonKey() { throw new Error("boom"); },
+    reasonKeyFor() { throw new Error("boom"); } };
+  const { fn, player } = loadPaintPlayerFail(broken);
+  assert.equal(fn({ id: "tt1", title: "Film" }, null, "failReasonStream",
+    { origin: "cdn", code: "unknown" }), true);
+  const box = player.children.find((c) => c.id === "pl-fail");
+  assert.ok(box, "the pl-fail box is appended even when reason picking throws");
+  assert.match(box.innerHTML,
+    /The stream that was found could not be played\./);
+});
+
+test("the geometry dump carries node text and the gate asserts the card", () => {
+  // Instinct seq214: a box that says nothing is barely better than
+  // nothing, so the dump records text beside id/class/rect and the
+  // native-live gate requires a pl-fail node with a non-zero rect and
+  // non-empty text from a failure it forces itself.
+  const geometry = fs.readFileSync(
+    path.join(__dirname, "../scripts/native-geometry.mjs"), "utf8");
+  assert.match(geometry, /text: String\(el\.textContent \|\| ""\)/);
+  assert.match(geometry, /fail: \(\(\) => \{ const b = document\.querySelector\('#pl-fail'\)/);
+  const proof = fs.readFileSync(
+    path.join(__dirname, "../scripts/native-live-proof.ps1"), "utf8");
+  assert.match(proof, /fail-card: pl-fail rect=/);
+  assert.match(proof, /\$failNode\.w -le 0 -or \$failNode\.h -le 0/);
+  assert.match(proof, /\[string\]::IsNullOrWhiteSpace\(\[string\]\$failNode\.text\)/);
+  assert.match(proof, /missing\.m3u8/);
+  assert.doesNotMatch(main, /huntReasonKey\?\.\(run\?\.filmStates\)/,
+    "the undefined-run expression must not come back");
+});

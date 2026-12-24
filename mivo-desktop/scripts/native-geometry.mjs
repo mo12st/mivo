@@ -76,6 +76,15 @@ const snapshot = `(() => {
     timeText: document.querySelector('#p-time')?.textContent || null,
     ctlDisplay: (() => { const c = document.querySelector('#player .ctl');
       return c ? getComputedStyle(c).display : null; })(),
+    // The failure card as the gate must assert it (seq214): a node with
+    // id pl-fail, a non-zero rect, and non-empty text. A box that says
+    // nothing is barely better than the black window it replaces.
+    fail: (() => { const b = document.querySelector('#pl-fail');
+      if (!b) return null; const r = b.getBoundingClientRect();
+      return { x: Math.round(r.x), y: Math.round(r.y),
+               w: Math.round(r.width), h: Math.round(r.height),
+               text: String(b.textContent || '').replace(/\\s+/g, ' ')
+                 .trim().slice(0, 240) }; })(),
     dpr: window.devicePixelRatio || 1,
     inner: { w: window.innerWidth, h: window.innerHeight },
     ring: (window.__mivoPhaseRing || []).slice(-14).map(String),
@@ -126,6 +135,7 @@ async function main() {
       out.push({ d: depth, tag: el.tagName.toLowerCase(), id: el.id || "",
         cls: String(el.className || "").slice(0, 60),
         x: Math.round(r.x), y: Math.round(r.y), w: Math.round(r.width), h: Math.round(r.height),
+        text: String(el.textContent || "").replace(/\\s+/g, " ").trim().slice(0, 240),
         display: cs.display, visibility: cs.visibility, opacity: cs.opacity, hidden: el.hidden === true });
       for (const c of el.children) walk(c, depth + 1);
     };
@@ -143,6 +153,7 @@ async function main() {
   log(`player=${JSON.stringify(snap.player)} dpr=${snap.dpr} inner=${snap.inner.w}x${snap.inner.h}`);
   log(`video=${JSON.stringify(snap.video)}`);
   log(`play=${JSON.stringify(snap.play)} time=${JSON.stringify(snap.timeText)} ctl=${snap.ctlDisplay}`);
+  log(`fail=${JSON.stringify(snap.fail)}`);
   for (const l of snap.ring.slice(-8)) log(`ring ${l.replace(/^\S+\s+/, "")}`);
   ws.close();
   process.exit(0);

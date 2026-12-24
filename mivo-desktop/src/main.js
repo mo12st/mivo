@@ -12862,6 +12862,7 @@ function collectCandidates(item, episode, opts = {}) {
     return existing.promise;
   }
   const run = { key, itemId: item.id, episode, status: new Map(), done: false,
+    filmStates: { media: 0, empty: 0, wall: 0, dead: 0, unknown: 0 },
     seq: ++candidateRunSeq, cacheGen: candidateCacheGen,
     background: !!opts.background, abandoned: false,
     claimedToken: opts.playToken || null, timing: opts.timing || null,
@@ -14311,7 +14312,9 @@ async function collectCandidatesInner(item, episode, run, opts = {}) {
       : ((Number(info?.streams) || 0) > 0 ? "media" : "unknown");
     // The end of the hunt has to be able to say which of the states it
     // ended in; the failure card reads these counts.
-    if (run.filmStates) run.filmStates[state] = (run.filmStates[state] || 0) + 1;
+    if (!run.filmStates)
+      run.filmStates = { media: 0, empty: 0, wall: 0, dead: 0, unknown: 0 };
+    run.filmStates[state] = (run.filmStates[state] || 0) + 1;
     const policy = ORCH?.filmSourcePolicy
       ? ORCH.filmSourcePolicy(state) : { penalizeHost: state === "dead" };
     try {
@@ -16007,7 +16010,8 @@ function recordTerminalFailure(ctx) {
   // shape as the wait - the still stays, one line, two quiet actions.
   // No alarm toast over a video he is no longer watching.
   if (ctx === playCtx) paintPlayerFail(ctx.item, ctx.episode, "failReasonStream",
-    ctx.lastFailedAttempt || null);
+    { ...(ctx.lastFailedAttempt || {}),
+      filmStates: ctx.sourceRun?.filmStates || null });
   // Kill the dead player so no late event can resurrect the
   // session visually or in diagnostics.
   if (ctx === playCtx && playerCleanup) {
@@ -17192,7 +17196,7 @@ function paintPlayerFail(item, episode, reasonKey = "failReasonStream", diag = n
   playerFailState = Date.now(); // v1.8.83 (D1): this is not playback
   const el = $("#player");
   if (!el || !el.classList.contains("show")) return false;
-  el.classList.remove("warming", "idle");
+  el.classList.remove("warming", "idle", "native-on");
   el.classList.add("error", "on");
   $("#find-note")?.setAttribute("hidden", "");
   // Item 5: the backdrop stays visible behind the failure.
@@ -17217,21 +17221,39 @@ function paintPlayerFail(item, episode, reasonKey = "failReasonStream", diag = n
   // genuinely distinguishes them. The card may say less than the log, never
   // more.
   const card = (typeof window !== "undefined" && window.MivoFailCard) || null;
-  const failKey = reasonKey === "failReasonStream" && card
-    ? (card.huntReasonKey?.(run?.filmStates) || card.reasonKeyFor(diag))
-    : reasonKey;
-  box.innerHTML = card
-    ? card.boxHtml({
-        reasonKey: failKey, t, esc, testStream: item?.id === "__test__",
-      })
-    : `<span class="pl-fail-ic">${ic("alert")}</span>
+  // The hunt counts arrive in diag, handed over by the caller that owns
+  // the run. Reading a bare `run` here threw ReferenceError before the
+  // box was appended, so a stream failure was a black window with no
+  // card and no reason (seq213-214); reaching for a play context this
+  // screen may not have is the same class of bug, so it does neither.
+  const filmStates = diag?.filmStates || null;
+  let failKey = reasonKey;
+  if (reasonKey === "failReasonStream" && card) {
+    try {
+      failKey = card.huntReasonKey?.(filmStates)
+        || card.reasonKeyFor(diag) || reasonKey;
+    } catch { failKey = reasonKey; }
+  }
+  // Nothing in here may throw before appendChild: a failure screen that
+  // fails is the black window he reported all night. The template is the
+  // card's; if it ever throws, the plain markup below still says why.
+  try {
+    box.innerHTML = card
+      ? card.boxHtml({
+          reasonKey: failKey, t, esc, testStream: item?.id === "__test__",
+        })
+      : "";
+  } catch { box.innerHTML = ""; }
+  if (!box.innerHTML) {
+    box.innerHTML = `<span class="pl-fail-ic">${ic("alert")}</span>
     <p>${esc(t("allSourcesFailed"))}</p>
-    <small class="pl-fail-reason">${esc(t(reasonKey))}</small>
+    <small class="pl-fail-reason">${esc(t(failKey))}</small>
     <div class="pl-fail-acts">
       <button class="btn p" data-a="pretry">${ic("refresh")}${esc(t("retry"))}</button>
       <button class="btn s" data-a="psources">${ic("layers")}${esc(t("sources"))}</button>
       <button class="btn s" data-a="pclose">${esc(t("back"))}</button>
     </div>`;
+  }
   el.appendChild(box);
   box.querySelector("[data-a='pretry'],[data-a='psettings']")
     ?.focus({ preventScroll: true });
@@ -17977,7 +17999,8 @@ function renderVideoPlayer(item, url, opts = {}) {
     // guards it with failOnce), so it is the terminal state: say it here,
     // in the player's own frame, instead of leaving a still and a spinner.
     if (s === "error") paintPlayerFail(item, opts.episode || null, "failReasonStream",
-      playCtx?.lastFailedAttempt || null);
+      { ...(playCtx?.lastFailedAttempt || {}),
+        filmStates: playCtx?.sourceRun?.filmStates || null });
   };
   setState("loading");
   // A source switch warms in the same frame: hairline back where it was,
