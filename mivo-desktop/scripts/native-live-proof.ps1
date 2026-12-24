@@ -48,6 +48,40 @@ function Capture-Window([IntPtr]$handle, [string]$path) {
   return @{ w = $w; h = $h }
 }
 
+# Where mpv actually is, as Windows sees it. The app draws the picture into a
+# WS_CHILD window it creates itself ("MivoNativeVideo"), so the JS rect is
+# only what it asked for; this reads the window that exists, whether it is
+# visible, and grabs exactly its rectangle off the screen. Measurement only.
+function Probe-NativeChild([IntPtr]$appHandle, [string]$tag) {
+  $child = [NativeWin]::FindWindowEx($appHandle, [IntPtr]::Zero, "MivoNativeVideo", $null)
+  if ($child -eq [IntPtr]::Zero) {
+    Log "$tag native-child: no MivoNativeVideo window under the app window"
+    return $null
+  }
+  $vis = [NativeWin]::IsWindowVisible($child)
+  $r = New-Object NativeRect
+  if (-not [NativeWin]::GetWindowRect($child, [ref]$r)) {
+    Log "$tag native-child hwnd=$child visible=$vis rect=unreadable"
+    return $null
+  }
+  $cw = $r.Right - $r.Left; $ch = $r.Bottom - $r.Top
+  $origin = New-Object NativeRect
+  [void][NativeWin]::ClientToScreen($appHandle, [ref]$origin)
+  Log "$tag native-child hwnd=$child visible=$vis screen=$($r.Left),$($r.Top) size=${cw}x${ch} client=$($r.Left - $origin.Left),$($r.Top - $origin.Top)"
+  if ($cw -gt 0 -and $ch -gt 0) {
+    try {
+      Add-Type -AssemblyName System.Drawing
+      $bmp = New-Object System.Drawing.Bitmap $cw, $ch
+      $g = [System.Drawing.Graphics]::FromImage($bmp)
+      $g.CopyFromScreen($r.Left, $r.Top, 0, 0, (New-Object System.Drawing.Size $cw, $ch))
+      $bmp.Save((Join-Path $outFull "$tag-video.png"), [System.Drawing.Imaging.ImageFormat]::Png)
+      $g.Dispose(); $bmp.Dispose()
+      Log "$tag native-child screen grab ${cw}x${ch} -> $tag-video.png"
+    } catch { Log "$tag native-child grab failed: $($_.Exception.Message)" }
+  }
+  return $child
+}
+
 function Read-Shape([string]$path) {
   $bmp = [System.Drawing.Bitmap]::FromFile($path)
   try {
@@ -93,6 +127,9 @@ public struct NativeRect { public int Left, Top, Right, Bottom; }
 public class NativeWin {
   [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, ref NativeRect r);
   [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
+  [DllImport("user32.dll")] public static extern IntPtr FindWindowEx(IntPtr parent, IntPtr after, string cls, string win);
+  [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr h);
+  [DllImport("user32.dll")] public static extern bool ClientToScreen(IntPtr h, ref NativeRect p);
 }
 "@
 
@@ -212,7 +249,11 @@ try {
 } catch {
   Log "mechanism: direct fetch without referer refused as designed ($($_.Exception.Message))"
 }
+# mpv's own screenshot, written by the bar script from inside mpv, is the
+# only picture that proves what mpv drew. Artifact only; it gates nothing.
+$env:MIVO_BAR_PROOF_SHOT = Join-Path $outFull "mechanism-mpv.png"
 $mech = Start-App -exe $installed.FullName -exeArgs "--proof-stream=$proofStream --proof-referer=$proofReferer" -tag "mechanism"
+Remove-Item Env:MIVO_BAR_PROOF_SHOT -ErrorAction SilentlyContinue
 Log "mechanism: window $($mech.MainWindowHandle), playing controlled stream for 25 s"
 [void][NativeWin]::SetForegroundWindow($mech.MainWindowHandle)
 Start-Sleep -Seconds 25
@@ -222,6 +263,10 @@ $msize = Capture-Window $mech.MainWindowHandle $ma
 Log "mechanism: captured $($msize.w)x$($msize.h) -> mechanism-frame-a.png"
 Start-Sleep -Seconds 3
 [void](Capture-Window $mech.MainWindowHandle $mb)
+[void](Probe-NativeChild $mech.MainWindowHandle "mechanism")
+$mechMpv = Join-Path $outFull "mechanism-mpv.png"
+if (Test-Path $mechMpv) { Log "mechanism: mpv's own screenshot $((Get-Item $mechMpv).Length) bytes -> mechanism-mpv.png" }
+else { Log "mechanism: mpv wrote no screenshot at $mechMpv" }
 Stop-App $mech "mechanism"
 $mshapeA = Read-Shape $ma
 $mmoved = Compare-Frames $ma $mb
@@ -260,7 +305,9 @@ if (Test-Path $crashLog) {
 Remove-Item $crashLog -ErrorAction SilentlyContinue
 
 # ---- 3. the native pass, real provider --------------------------------
+$env:MIVO_BAR_PROOF_SHOT = Join-Path $outFull "native-mpv.png"
 $app = Start-App -exe $installed.FullName -exeArgs "--proof=$TitleArg" -tag "native"
+Remove-Item Env:MIVO_BAR_PROOF_SHOT -ErrorAction SilentlyContinue
 Log "native: window $($app.MainWindowHandle), playing $TitleArg for $PlaySeconds s"
 [void][NativeWin]::SetForegroundWindow($app.MainWindowHandle)
 Start-Sleep -Seconds $PlaySeconds
@@ -271,6 +318,10 @@ Log "native: captured $($size.w)x$($size.h) -> native-frame-a.png"
 Start-Sleep -Seconds 3
 [void](Capture-Window $app.MainWindowHandle $b)
 Log "native: captured second frame -> native-frame-b.png"
+[void](Probe-NativeChild $app.MainWindowHandle "native")
+$natMpv = Join-Path $outFull "native-mpv.png"
+if (Test-Path $natMpv) { Log "native: mpv's own screenshot $((Get-Item $natMpv).Length) bytes -> native-mpv.png" }
+else { Log "native: mpv wrote no screenshot at $natMpv" }
 Stop-App $app "native"
 
 $shapeA = Read-Shape $a
@@ -323,6 +374,32 @@ if (-not (Test-Path $probe)) { throw "probe exe not found: $probe" }
 # code without the devtools port; this pass needs the port to change a setting.
 $probeLocal = Join-Path $installDir "mivo-desktop-probe.exe"
 Copy-Item $probe $probeLocal -Force
+
+# ---- 3b. where the picture is: measured, never gated --------------------
+# The route and #player's rect can only be read over CDP, and the installer
+# build has no port, so this pass runs the devtools-port build from the
+# installed directory: same source, native engine on, same controlled
+# stream. It answers one question and asserts nothing: is the picture drawn
+# somewhere the screen grab cannot see it, or is there no picture at all?
+Remove-Item $crashLog -ErrorAction SilentlyContinue
+$env:MIVO_BAR_PROOF_SHOT = Join-Path $outFull "geometry-mpv.png"
+$geo = Start-App -exe $probeLocal -exeArgs "--proof-stream=$proofStream --proof-referer=$proofReferer" -tag "geometry" -cdpPort "9222"
+Remove-Item Env:MIVO_BAR_PROOF_SHOT -ErrorAction SilentlyContinue
+[void][NativeWin]::SetForegroundWindow($geo.MainWindowHandle)
+Log "geometry: window $($geo.MainWindowHandle), letting the proof stream play"
+Start-Sleep -Seconds 22
+try {
+  & node mivo-desktop/scripts/native-geometry.mjs 9222 $outFull 2>&1 | ForEach-Object { Log "geometry harness: $_" }
+} catch { Log "geometry harness threw: $($_.Exception.Message)" }
+[void](Probe-NativeChild $geo.MainWindowHandle "geometry")
+[void](Capture-Window $geo.MainWindowHandle (Join-Path $outFull "geometry-app.png"))
+Log "geometry: app window grabbed -> geometry-app.png"
+$geoMpv = Join-Path $outFull "geometry-mpv.png"
+if (Test-Path $geoMpv) { Log "geometry: mpv's own screenshot $((Get-Item $geoMpv).Length) bytes -> geometry-mpv.png" }
+else { Log "geometry: mpv wrote no screenshot at $geoMpv" }
+if (Test-Path $crashLog) { Copy-Item $crashLog (Join-Path $outFull "crash.log.geometry") -Force }
+Stop-App $geo "geometry"
+Remove-Item $crashLog -ErrorAction SilentlyContinue
 
 # HTML5 mechanism pass first: same controlled stream, engine off. This is
 # the gate for the HTML5 door; the real title below still gates too.
