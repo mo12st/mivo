@@ -180,8 +180,11 @@ test("a card-module failure still paints the generic card, never black", () => {
 test("the geometry dump carries node text and the gate asserts the card", () => {
   // Instinct seq214: a box that says nothing is barely better than
   // nothing, so the dump records text beside id/class/rect and the
-  // native-live gate requires a pl-fail node with a non-zero rect and
-  // non-empty text from a failure it forces itself.
+  // native-live gate requires a pl-fail card with a non-zero rect and
+  // non-empty text from a failure it forces itself. Seq222: the gate
+  // searched dom.json for the node, but that walk stops at 120 nodes
+  // and the card appended last fell past the cap while on screen; the
+  // gate now reads the dump's fail field, which carried the text.
   const geometry = fs.readFileSync(
     path.join(__dirname, "../scripts/native-geometry.mjs"), "utf8");
   assert.match(geometry, /text: String\(el\.textContent \|\| ""\)/);
@@ -192,6 +195,9 @@ test("the geometry dump carries node text and the gate asserts the card", () => 
   assert.match(proof, /\$failNode\.w -le 0 -or \$failNode\.h -le 0/);
   assert.match(proof, /\[string\]::IsNullOrWhiteSpace\(\[string\]\$failNode\.text\)/);
   assert.match(proof, /missing\.m3u8/);
+  assert.match(proof, /\$failNode = \$failGeo\.fail/);
+  assert.doesNotMatch(proof, /Where-Object \{ \$_\.id -eq "pl-fail" \}/,
+    "the gate must not search the capped dom walk for the card");
   assert.doesNotMatch(main, /huntReasonKey\?\.\(run\?\.filmStates\)/,
     "the undefined-run expression must not come back");
 });

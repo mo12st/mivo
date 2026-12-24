@@ -625,8 +625,14 @@ Remove-Item $crashLog -ErrorAction SilentlyContinue
 # was appended, so every stream failure was a black window with no card
 # and no reason (seq213-214). This pass forces that failure itself - the
 # controlled server 404s a playlist that does not exist, through the same
-# proxy door - and asserts what he needs: a node with id pl-fail, a
-# non-zero rect, and non-empty text carrying the reason. It runs in the
+# proxy door - and asserts what he needs: the geometry dump's fail
+# field (the pl-fail card's rect and text, read directly by
+# native-geometry.mjs), a non-zero rect, and non-empty text carrying
+# the reason. It does NOT search dom.json for the node: that walk
+# stops at 120 nodes and the card, appended last, fell past the cap
+# in run 51671643697 while sitting on screen with its reason in the
+# fail field all along (seq222). fail-dom.json is still copied as
+# evidence. It runs in the
 # mechanism section, before the provider half, so the failure measured
 # here is the one this pass caused and no other.
 $failStream = $proofStream -replace 'master\.m3u8$', 'missing.m3u8'
@@ -640,12 +646,12 @@ while ((Get-Date) -lt $failCeiling -and -not $failNode) {
   try {
     & node mivo-desktop/scripts/native-geometry.mjs 9222 $outFull 2>&1 | ForEach-Object { Log "fail-card harness: $_" }
   } catch { Log "fail-card harness threw: $($_.Exception.Message)" }
-  $domPath = Join-Path $outFull "dom.json"
-  if (Test-Path $domPath) {
+  $geoPath = Join-Path $outFull "geometry.json"
+  if (Test-Path $geoPath) {
     try {
-      $domNodes = Get-Content $domPath -Raw | ConvertFrom-Json
-      $failNode = @($domNodes | Where-Object { $_.id -eq "pl-fail" }) | Select-Object -First 1
-    } catch { Log "fail-card: dom.json unreadable: $($_.Exception.Message)" }
+      $failGeo = Get-Content $geoPath -Raw | ConvertFrom-Json
+      $failNode = $failGeo.fail
+    } catch { Log "fail-card: geometry.json unreadable: $($_.Exception.Message)" }
   }
   if (-not $failNode) { Start-Sleep -Seconds 3 }
 }
@@ -656,7 +662,7 @@ if (Test-Path (Join-Path $outFull "geometry.json")) {
   Copy-Item (Join-Path $outFull "geometry.json") (Join-Path $outFull "fail-geometry.json") -Force
 }
 if (-not $failNode) {
-  $failed += "fail-card: no pl-fail node appeared within 120 s of a forced stream failure, so the failure is still invisible"
+  $failed += "fail-card: no fail field appeared in geometry.json within 120 s of a forced stream failure, so the failure is still invisible"
 } elseif ($failNode.w -le 0 -or $failNode.h -le 0) {
   $failed += "fail-card: pl-fail rect is $($failNode.w)x$($failNode.h), so the card is on no screen he can see"
 } elseif ([string]::IsNullOrWhiteSpace([string]$failNode.text)) {

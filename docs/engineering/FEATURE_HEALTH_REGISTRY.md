@@ -227,7 +227,8 @@ v1.8.109; 1251 tests green at v1.8.128) + Rust `cargo test`, both gated by `preb
   undefined-`run` ReferenceError that black-screened every failure,
   seq213-214, is the regression it holds), native-live-proof fail-card
   pass (forced 404 fixture; gate asserts pl-fail non-zero rect +
-  non-empty text from the geometry dump's text field),
+  non-empty text from the geometry dump's fail field, not the
+  120-node-capped dom walk the card fell past in seq222),
   validation-behind-play.test.js (candidate 0 starts
   immediately; one validator probes index 1.. at most 4, manifest + first
   segment range, reorders untried tail only), Rust loopback token/CORS/
