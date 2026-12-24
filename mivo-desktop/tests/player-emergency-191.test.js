@@ -133,9 +133,12 @@ test("main hunt run records film source states", () => {
   assert.match(collect, /filmStates: \{ media: 0, empty: 0, wall: 0, dead: 0, unknown: 0 \}/);
 });
 
-test("picture click-through is only for the app-controls path", () => {
+test("picture pointer messages reach a JS handler", () => {
   const rust = fs.readFileSync(path.join(__dirname,
     "../src-tauri/src/mpv_window.rs"), "utf8");
-  assert.match(rust, /make_container\(parent as Hwnd, sx, sy, w, h, !native_controls\)/);
-  assert.match(rust, /if click_through \{ 0x0000_0020 \}/);
+  assert.match(rust, /forward_pointer/);
+  assert.match(main, /ev\.listen\("mivo:\/\/mpv-pointer"/);
+  assert.match(main, /nativePointerHandler = \(p\) => \{/);
+  assert.ok(!/0x0000_0020/.test(rust),
+    "WS_EX_TRANSPARENT would stop pointer messages arriving");
 });

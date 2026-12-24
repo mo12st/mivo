@@ -54,7 +54,18 @@ mod win {
         pub fn DefWindowProcW(h: Hwnd, msg: u32, wp: usize, lp: isize) -> isize;
         pub fn RegisterClassW(class: *const WndClassW) -> u16;
         pub fn ClientToScreen(h: Hwnd, point: *mut Point) -> c_int;
+        pub fn GetClientRect(h: Hwnd, rect: *mut Rect) -> c_int;
+        pub fn EnumChildWindows(h: Hwnd, cb: Option<unsafe extern "system" fn(Hwnd, isize) -> c_int>, lp: isize) -> c_int;
+        pub fn SetCursor(cursor: isize) -> isize;
+        pub fn LoadCursorW(instance: isize, name: *const u16) -> isize;
     }
+    #[link(name = "comctl32")]
+    extern "system" {
+        pub fn SetWindowSubclass(h: Hwnd, proc_: Option<unsafe extern "system" fn(Hwnd,u32,usize,isize,usize,usize)->isize>, id: usize, data: usize) -> c_int;
+        pub fn RemoveWindowSubclass(h: Hwnd, proc_: Option<unsafe extern "system" fn(Hwnd,u32,usize,isize,usize,usize)->isize>, id: usize) -> c_int;
+        pub fn DefSubclassProc(h: Hwnd, m: u32, w: usize, l: isize) -> isize;
+    }
+    #[repr(C)] pub struct Rect { pub left:c_int, pub top:c_int, pub right:c_int, pub bottom:c_int }
     #[repr(C)]
     pub struct Point { pub x: c_int, pub y: c_int }
     #[repr(C)]
@@ -71,6 +82,12 @@ mod win {
         pub class_name: *const u16,
     }
     pub unsafe extern "system" fn wnd_proc(h: Hwnd, m: u32, w: usize, l: isize) -> isize {
+        // mpv creates its presentation child after loadfile; subclass it
+        // as soon as Windows tells us it exists.
+        if m == 0x0210 { // WM_PARENTNOTIFY
+            EnumChildWindows(h, Some(super::subclass_child), 0);
+        }
+        if super::forward_pointer(h, m, w, l) { return 0; }
         DefWindowProcW(h, m, w, l)
     }
 }
@@ -86,6 +103,7 @@ struct MpvEvent {
 const MPV_FORMAT_INT64: c_int = 4;
 const MPV_FORMAT_DOUBLE: c_int = 5;
 const MPV_FORMAT_FLAG: c_int = 3;
+const MPV_FORMAT_STRING: c_int = 1;
 const MPV_EVENT_SHUTDOWN: c_int = 1;
 const MPV_EVENT_LOG_MESSAGE: c_int = 2;
 const MPV_EVENT_END_FILE: c_int = 7;
@@ -103,7 +121,12 @@ const MPV_LOG_LINES_PER_PLAY: usize = 400;
 
 /// What mpv reports about its own clock, so the app can keep the resume
 /// point and the watched mark without a <video> element to read.
+#[derive(Clone, serde::Serialize, Default)]
+#[serde(rename_all = "camelCase")]
+struct MpvTrack { id: i64, kind: String, lang: String, title: String,
+    codec: String, selected: bool, external: bool }
 #[derive(Clone, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
 struct MpvState {
     time: f64,
     dur: f64,
@@ -117,6 +140,9 @@ struct MpvState {
     h: i64,
     out_w: i64,
     out_h: i64,
+    volume: f64, mute: bool, speed: f64,
+    aid: String, sid: String, buffering: bool, cache_time: f64,
+    tracks: Vec<MpvTrack>,
 }
 
 #[repr(C)]
@@ -151,6 +177,8 @@ struct MpvEventEndFile {
 #[serde(rename_all = "camelCase", default)]
 pub struct NativeOptions {
     pub speed: f64,
+    pub volume: f64,
+    pub mute: bool,
     pub alang: String,
     pub slang: String,
     pub sub_size: f64,
@@ -176,6 +204,8 @@ impl Default for NativeOptions {
     fn default() -> Self {
         NativeOptions {
             speed: 1.0,
+            volume: 100.0,
+            mute: false,
             alang: String::new(),
             slang: String::new(),
             sub_size: 100.0,
@@ -215,6 +245,8 @@ struct Api {
     request_log_messages: unsafe extern "C" fn(Handle, *const c_char) -> c_int,
     wait_event: unsafe extern "C" fn(Handle, f64) -> *mut MpvEvent,
     terminate_destroy: unsafe extern "C" fn(Handle),
+    get_property_string: unsafe extern "C" fn(Handle, *const c_char) -> *mut c_char,
+    free: unsafe extern "C" fn(*mut c_void),
 }
 
 struct SendMpvHandle(Handle);
@@ -449,6 +481,8 @@ unsafe fn load_api() -> Result<(Handle, Api), String> {
         request_log_messages: transmute(get("mpv_request_log_messages")?),
         wait_event: transmute(get("mpv_wait_event")?),
         terminate_destroy: transmute(get("mpv_terminate_destroy")?),
+        get_property_string: transmute(get("mpv_get_property_string")?),
+        free: transmute(get("mpv_free")?),
     };
     let handle = (api.create)();
     if handle.is_null() {
@@ -457,12 +491,79 @@ unsafe fn load_api() -> Result<(Handle, Api), String> {
     Ok((handle, api))
 }
 
+
+#[cfg(target_os = "windows")]
+static POINTER_SINK: OnceLock<Mutex<Option<tauri::WebviewWindow>>> = OnceLock::new();
+#[cfg(target_os = "windows")]
+static POINTER_IDLE: AtomicBool = AtomicBool::new(false);
+#[cfg(target_os = "windows")]
+static LAST_MOVE_MS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+#[cfg(target_os = "windows")]
+#[derive(Clone, serde::Serialize)]
+#[serde(rename_all="camelCase")]
+struct MpvPointer { kind: String, x_frac: f64, y_frac: f64, delta: i32 }
+#[cfg(target_os="windows")]
+fn pointer_sink() -> &'static Mutex<Option<tauri::WebviewWindow>> {
+    POINTER_SINK.get_or_init(|| Mutex::new(None))
+}
+#[cfg(target_os="windows")]
+unsafe fn forward_pointer(h: Hwnd, m: u32, w: usize, l: isize) -> bool {
+    // WM_MOUSEMOVE, LBUTTONDOWN/UP, RBUTTONDOWN, MOUSEWHEEL, LBUTTONDBLCLK
+    let kind = match m {
+        0x0200 => "move", 0x0201 => "down", 0x0202 => "up",
+        0x0204 => "rightdown", 0x020A => "wheel", 0x0203 => "dblclick",
+        0x0020 => { // WM_SETCURSOR
+            if POINTER_IDLE.load(Ordering::SeqCst) {
+                win::SetCursor(0); return true;
+            }
+            return false;
+        }
+        _ => return false,
+    };
+    if kind == "move" {
+        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_millis() as u64).unwrap_or(0);
+        let last = LAST_MOVE_MS.load(Ordering::SeqCst);
+        if now.saturating_sub(last) < 50 { return true; }
+        LAST_MOVE_MS.store(now, Ordering::SeqCst);
+    }
+    let mut rect = win::Rect { left:0, top:0, right:1, bottom:1 };
+    win::GetClientRect(h, &mut rect);
+    let x = (l & 0xffff) as i16 as f64;
+    let y = ((l >> 16) & 0xffff) as i16 as f64;
+    let payload = MpvPointer { kind: kind.to_string(),
+        x_frac: (x / (rect.right-rect.left).max(1) as f64).clamp(0.0,1.0),
+        y_frac: (y / (rect.bottom-rect.top).max(1) as f64).clamp(0.0,1.0),
+        delta: if kind=="wheel" { ((w>>16)&0xffff) as i16 as i32 } else { 0 } };
+    if let Ok(guard) = pointer_sink().lock() {
+        if let Some(window) = guard.as_ref() {
+            use tauri::Emitter;
+            let _ = window.emit("mivo://mpv-pointer", payload);
+        }
+    }
+    true
+}
+#[cfg(target_os="windows")]
+unsafe extern "system" fn child_subclass(h:Hwnd,m:u32,w:usize,l:isize,_id:usize,_data:usize)->isize {
+    if forward_pointer(h,m,w,l) { return 0; }
+    win::DefSubclassProc(h,m,w,l)
+}
+#[cfg(target_os="windows")]
+unsafe extern "system" fn subclass_child(h:Hwnd,_lp:isize)->c_int {
+    win::SetWindowSubclass(h, Some(child_subclass), 0x4d49564f, 0);
+    1
+}
+#[cfg(target_os="windows")]
+unsafe fn subclass_children(container:Hwnd) {
+    win::EnumChildWindows(container, Some(subclass_child), 0);
+}
+
 #[cfg(target_os = "windows")]
 unsafe fn make_container(parent: Hwnd, x: i32, y: i32, w: i32, h: i32, click_through: bool) -> Hwnd {
     let instance = win::GetModuleHandleW(ptr::null());
     let class_name = wide("MivoNativeVideo");
     let class = win::WndClassW {
-        style: 0x0002 | 0x0001,
+        style: 0x0002 | 0x0001 | 0x0008, // + CS_DBLCLKS
         wnd_proc: Some(win::wnd_proc),
         cls_extra: 0,
         wnd_extra: 0,
@@ -482,13 +583,12 @@ unsafe fn make_container(parent: Hwnd, x: i32, y: i32, w: i32, h: i32, click_thr
     // A WS_CHILD here is painted under WebView2's composition surface
     // and never seen; an owned top-level window is above its owner.
     // x/y arrive as client coordinates and are converted by the caller.
-    // When the app row owns the controls, WS_EX_TRANSPARENT passes mouse
-    // hit-testing through the picture to the app beneath it: clicking the
-    // film pauses/wakes controls exactly like the HTML5 surface. The mpv
-    // bar path keeps its own hit-testing because its controls are drawn
-    // inside this window.
-    let ex_style = 0x0000_0080 | 0x0800_0000
-        | if click_through { 0x0000_0020 } else { 0 };
+    // HTML-row path: pointer messages on the container and mpv's child
+    // are forwarded to the webview (forward_pointer). WS_EX_TRANSPARENT
+    // was not a mechanism: it needs WS_EX_LAYERED and would not cover
+    // mpv's child HWND anyway.
+    let _ = click_through;
+    let ex_style = 0x0000_0080 | 0x0800_0000;
     let hwnd = win::CreateWindowExW(
         ex_style, class_name.as_ptr(), ptr::null(),
         0x8000_0000 | 0x1000_0000 | 0x0200_0000,
@@ -542,6 +642,9 @@ pub fn mpv_play(
         return Err("native player already playing; stop it first".to_string());
     }
     let parent = mpv_parent_hwnd(&window)?;
+    if !native_controls {
+        if let Ok(mut sink) = pointer_sink().lock() { *sink = Some(window.clone()); }
+    }
     unsafe {
         let (handle, api) = load_api()?;
         let (sx, sy) = to_screen(parent as Hwnd, x, y);
@@ -582,6 +685,10 @@ pub fn mpv_play(
         if nopt.speed.is_finite() && (nopt.speed - 1.0).abs() > 0.001 {
             opt("speed", &format!("{:.2}", nopt.speed.clamp(0.25, 4.0)));
         }
+        if nopt.volume.is_finite() {
+            opt("volume", &format!("{:.0}", nopt.volume.clamp(0.0, 100.0)));
+        }
+        if nopt.mute { opt("mute", "yes"); }
         // "original" and "off" are the app's words for "no preference", not
         // language codes: only a two-letter code reaches mpv.
         let language = |raw: &str| -> Option<String> {
@@ -703,6 +810,14 @@ pub fn mpv_play(
             ("height", MPV_FORMAT_INT64),
             ("osd-width", MPV_FORMAT_INT64),
             ("osd-height", MPV_FORMAT_INT64),
+            ("volume", MPV_FORMAT_DOUBLE),
+            ("mute", MPV_FORMAT_FLAG),
+            ("speed", MPV_FORMAT_DOUBLE),
+            ("aid", MPV_FORMAT_STRING),
+            ("sid", MPV_FORMAT_STRING),
+            ("paused-for-cache", MPV_FORMAT_FLAG),
+            ("demuxer-cache-time", MPV_FORMAT_DOUBLE),
+            ("track-list/count", MPV_FORMAT_INT64),
         ] {
             let key = cs(name);
             let rc = (api.observe_property)(handle, 0, key.as_ptr(), format);
@@ -746,6 +861,7 @@ pub fn mpv_play(
             win::DestroyWindow(container);
             return Err(format!("mpv refused the URL (rc={rc})"));
         }
+        if !native_controls { subclass_children(container); }
         let stop = std::sync::Arc::new(AtomicBool::new(false));
         let stop_thread = stop.clone();
         let thread_handle = SendMpvHandle(handle);
@@ -758,6 +874,9 @@ pub fn mpv_play(
             let mut state = MpvState {
                 time: 0.0, dur: 0.0, paused: false, eof: false, error: String::new(),
                 w: 0, h: 0, out_w: 0, out_h: 0,
+                volume: 100.0, mute: false, speed: 1.0,
+                aid: String::new(), sid: String::new(),
+                buffering: false, cache_time: 0.0, tracks: Vec::new(),
             };
             // One state event a second is enough for a resume point, and
             // far below the rate mpv changes time-pos at.
@@ -843,6 +962,42 @@ pub fn mpv_play(
                             "height" => { state.h = as_int(); immediate = true; }
                             "osd-width" => { state.out_w = as_int(); immediate = true; }
                             "osd-height" => { state.out_h = as_int(); immediate = true; }
+                            "volume" => { state.volume = as_double(); immediate = true; }
+                            "mute" => { state.mute = as_flag(); immediate = true; }
+                            "speed" => { state.speed = as_double(); immediate = true; }
+                            "paused-for-cache" => { state.buffering = as_flag(); immediate = true; }
+                            "demuxer-cache-time" => { state.cache_time = as_double(); }
+                            "aid" | "sid" => {
+                                let raw = *(prop.data as *const *const c_char);
+                                let value = if raw.is_null() { String::new() }
+                                    else { std::ffi::CStr::from_ptr(raw).to_string_lossy().into_owned() };
+                                if name == "aid" { state.aid = value; } else { state.sid = value; }
+                                immediate = true;
+                            }
+                            "track-list/count" => {
+                                let count = as_int().clamp(0, 64);
+                                let mut tracks = Vec::new();
+                                for i in 0..count {
+                                    let get = |field: &str| -> String {
+                                        let key = cs(&format!("track-list/{i}/{field}"));
+                                        let raw = (api.get_property_string)(handle, key.as_ptr());
+                                        if raw.is_null() { return String::new(); }
+                                        let value = std::ffi::CStr::from_ptr(raw)
+                                            .to_string_lossy().into_owned();
+                                        (api.free)(raw as *mut c_void);
+                                        value
+                                    };
+                                    tracks.push(MpvTrack {
+                                        id: get("id").parse().unwrap_or(0),
+                                        kind: get("type"), lang: get("lang"),
+                                        title: get("title"), codec: get("codec"),
+                                        selected: get("selected") == "yes",
+                                        external: get("external") == "yes",
+                                    });
+                                }
+                                state.tracks = tracks;
+                                immediate = true;
+                            }
                             _ => {}
                         }
                         if immediate || last_state.elapsed().as_millis() >= 900 {
@@ -900,6 +1055,8 @@ pub fn mpv_play(
 #[cfg(target_os = "windows")]
 #[tauri::command]
 pub fn mpv_stop() -> Result<String, String> {
+    if let Ok(mut sink) = pointer_sink().lock() { *sink = None; }
+    POINTER_IDLE.store(false, Ordering::SeqCst);
     let mut guard = slot().lock().map_err(|_| "native player lock poisoned".to_string())?;
     let Some(mut session) = guard.take() else { return Ok("idle".to_string()) };
     session.stop.store(true, Ordering::SeqCst);
@@ -932,6 +1089,13 @@ pub fn mpv_place(x: i32, y: i32, w: i32, h: i32) -> Result<(), String> {
     Ok(())
 }
 
+#[cfg(target_os="windows")]
+#[tauri::command]
+pub fn mpv_cursor(idle: bool) { POINTER_IDLE.store(idle, Ordering::SeqCst); }
+#[cfg(not(target_os="windows"))]
+#[tauri::command]
+pub fn mpv_cursor(_idle: bool) {}
+
 /// One transport command from the app's own control row. The video window
 /// covers only the picture now (1.8.189 covered the controls and every
 /// click died on it), so the HTML row is the controls and it drives mpv
@@ -939,31 +1103,49 @@ pub fn mpv_place(x: i32, y: i32, w: i32, h: i32) -> Result<(), String> {
 #[cfg(target_os = "windows")]
 #[tauri::command]
 pub fn mpv_command(name: String, arg: String) -> Result<String, String> {
-    let parts: Vec<&str> = match name.as_str() {
-        "pause" => vec!["cycle", "pause"],
-        "seek" => vec!["seek", arg.as_str(), "absolute"],
-        "seek-rel" => vec!["seek", arg.as_str(), "relative"],
-        "volume" => vec!["set", "volume", arg.as_str()],
-        "mute" => vec!["cycle", "mute"],
-        "speed" => vec!["set", "speed", arg.as_str()],
+    let numeric = |lo: f64, hi: f64| -> Result<String, String> {
+        let v: f64 = arg.parse().map_err(|_| format!("native command {name} needs a number"))?;
+        if !v.is_finite() || v < lo || v > hi {
+            return Err(format!("native command {name} out of range {lo}..{hi}"));
+        }
+        Ok(arg.clone())
+    };
+    let track = |arg: &str| -> Result<String, String> {
+        if arg == "no" { return Ok(arg.to_string()); }
+        let v: i64 = arg.parse().map_err(|_| "track id must be no or a positive integer".to_string())?;
+        if v <= 0 || v > 10000 { return Err("track id out of range".to_string()); }
+        Ok(arg.to_string())
+    };
+    let owned_parts: Vec<String> = match name.as_str() {
+        "pause" => vec!["cycle".into(), "pause".into()],
+        "seek" => vec!["seek".into(), numeric(0.0, 86400.0)?, "absolute".into()],
+        "seek-rel" => vec!["seek".into(), numeric(-3600.0, 3600.0)?, "relative".into()],
+        "volume" => vec!["set".into(), "volume".into(), numeric(0.0, 100.0)?],
+        "mute" => if arg == "yes" || arg == "no" {
+            vec!["set".into(), "mute".into(), arg.clone()]
+        } else { vec!["cycle".into(), "mute".into()] },
+        "speed" => vec!["set".into(), "speed".into(), numeric(0.25, 4.0)?],
+        "aid" => vec!["set".into(), "aid".into(), track(&arg)?],
+        "sid" => vec!["set".into(), "sid".into(), track(&arg)?],
+        "sub-delay" => vec!["set".into(), "sub-delay".into(), numeric(-30.0, 30.0)?],
+        "audio-delay" => vec!["set".into(), "audio-delay".into(), numeric(-30.0, 30.0)?],
+        "sub-add" | "audio-add" => {
+            let ok = (arg.starts_with("https://") || arg.starts_with("http://")
+                || (!arg.contains("://") && !arg.contains('\n') && !arg.contains('\r')))
+                && arg.len() < 4096;
+            if !ok { return Err("subtitle/audio source refused".to_string()); }
+            vec![name.clone(), arg.clone(), "select".into()]
+        }
         _ => return Err(format!("unknown native command {name}")),
     };
-    if matches!(name.as_str(), "seek" | "seek-rel" | "volume" | "speed")
-        && arg.parse::<f64>().is_err()
-    {
-        return Err(format!("native command {name} needs a number, got {arg}"));
-    }
     let guard = slot().lock().map_err(|_| "native player lock poisoned".to_string())?;
     let Some(session) = guard.as_ref() else { return Err("nothing playing".to_string()) };
     let api = session.api;
-    let owned: Vec<_> = parts.iter().map(|p| cs(p)).collect();
-    let mut args: Vec<*const std::ffi::c_char> =
-        owned.iter().map(|c| c.as_ptr()).collect();
+    let owned: Vec<_> = owned_parts.iter().map(|p| cs(p)).collect();
+    let mut args: Vec<*const std::ffi::c_char> = owned.iter().map(|c| c.as_ptr()).collect();
     args.push(ptr::null());
     let rc = unsafe { (api.command)(session.handle, args.as_ptr()) };
-    if rc < 0 {
-        return Err(format!("mpv refused {name} (rc={rc})"));
-    }
+    if rc < 0 { return Err(format!("mpv refused {name} (rc={rc})")); }
     Ok("sent".to_string())
 }
 

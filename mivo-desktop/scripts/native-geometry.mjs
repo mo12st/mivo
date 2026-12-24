@@ -81,6 +81,14 @@ const snapshot = `(() => {
         display: getComputedStyle(f).display, visibility: getComputedStyle(f).visibility }; })(),
     ctlDisplay: (() => { const c = document.querySelector('#player .ctl');
       return c ? getComputedStyle(c).display : null; })(),
+    playerClass: el ? el.className : null,
+    atPlay: (() => { const b = document.querySelector('#p-play');
+      if (!b) return null; const r = b.getBoundingClientRect();
+      const hit = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
+      const ctl = document.querySelector('#player .ctl');
+      const cs = ctl ? getComputedStyle(ctl) : null;
+      return { hit: hit ? (hit.id || hit.className || hit.tagName) : null,
+        ctlOpacity: cs?.opacity, ctlPointer: cs?.pointerEvents }; })(),
     dpr: window.devicePixelRatio || 1,
     inner: { w: window.innerWidth, h: window.innerHeight },
     ring: (window.__mivoPhaseRing || []).slice(-14).map(String),
