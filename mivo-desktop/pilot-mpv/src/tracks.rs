@@ -45,6 +45,7 @@ const MIN_SLICES: usize = 2; // slices required on each side of the switch
 const MIN_SUB_PIXELS: usize = 300; // changed pixels a drawn subtitle must produce
 const SUB_BAND_PCT: usize = 70; // share of them that must be in the bottom band
 
+#[derive(Clone)]
 pub struct Track {
     pub id: String,
     pub lang: String,
@@ -903,6 +904,9 @@ fn nodecoder(file: &str, dll: &str) -> i32 {
         ),
     ];
     let mut produced: Vec<String> = Vec::new();
+    // The attempt whose output cannot open has no track list of its own, so
+    // the name comes from whichever attempt did load the file.
+    let mut known: Vec<Track> = Vec::new();
     for (label, extra, wav) in attempts.iter() {
         let mpv = open(dll);
         let played = play_to_wav(&mpv, file, "1", wav, None, extra, 30);
@@ -914,7 +918,10 @@ fn nodecoder(file: &str, dll: &str) -> i32 {
             .unwrap_or(0);
         match played {
             Ok(p) => {
-                let first = p.tracks.first();
+                if !p.tracks.is_empty() {
+                    known = p.tracks.clone();
+                }
+                let first = known.first();
                 let (id, lang, title) = match first {
                     Some(t) => (t.id.clone(), t.lang.clone(), t.title.clone()),
                     None => ("1".to_string(), String::new(), String::new()),
