@@ -16912,7 +16912,7 @@ function lateCandidateResume(args) {
     playCandidate(0, { mode: lateMode });
   })().catch(() => {});
 }
-function failNext(opts, reason = "unknown") {
+function failNext(opts, reason = "unknown", stallDiag = "") {
   // Stale player events (an old element/HLS instance firing after
   // a switch or episode change) must never fail the CURRENT
   // candidate: the failing opts must still be the live attempt.
@@ -16971,8 +16971,7 @@ function failNext(opts, reason = "unknown") {
       + ` category=${category} provider=${failedCand?.source || failedCand?.label || "?"}`
       + ` host=${hostOfUrl(failedCand?.url)}`
       + ` candidates=${playCtx?.candidates?.length ?? "-"} idx=${opts?.candIdx ?? "-"}`
-      + (typeof reason === "object" && reason?.stallDiag
-        ? ` stall ${reason.stallDiag}` : ""));
+      + (stallDiag ? ` stall ${stallDiag}` : ""));
   } catch { /* the failure path never dies of its own logging */ }
   if (playCtx?.lastFailedAttempt) {
     playCtx.lastFailedAttempt.origin = attrib.origin;
@@ -18621,10 +18620,14 @@ function renderVideoPlayer(item, url, opts = {}) {
   const failOnce = (reason = "unknown") => {
     if (failureHandled) return true;
     failureHandled = true;
+    // The stall verdict rides beside the category: converting the
+    // reason object to a category string dropped it, so the
+    // fail-attrib suffix guarded on a string and never printed.
     return failNext(opts, ORCH?.failureReasonCategory
       ? ORCH.failureReasonCategory(
           typeof reason === "object" ? reason : { message: reason })
-      : reason);
+      : reason,
+      typeof reason === "object" ? reason?.stallDiag : "");
   };
   window.__mivoFailOnce = failOnce;
   // Wrong-work guard: his screenshot played 10:53 of an

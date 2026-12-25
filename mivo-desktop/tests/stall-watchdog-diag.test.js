@@ -29,9 +29,23 @@ test("every stall verdict names its input and clock state", () => {
 });
 
 test("the fields ride the fail-attrib line the stall already writes", () => {
-  assert.ok(main.includes("reason?.stallDiag")
-    && main.includes("` stall ${reason.stallDiag}`"),
+  assert.ok(main.includes("` stall ${stallDiag}`"),
     "fail-attrib does not append the stall verdict");
+});
+
+test("failOnce forwards the verdict past the category conversion", () => {
+  // Regression: the verdict was read off `reason` inside failNext,
+  // but failOnce had already converted the reason object to a
+  // category string, so the guard was always false and the suffix
+  // never printed on Windows.
+  assert.ok(main.includes(
+    'function failNext(opts, reason = "unknown", stallDiag = "")'),
+    "failNext does not take the verdict beside the reason");
+  assert.ok(main.includes(
+    'typeof reason === "object" ? reason?.stallDiag : ""'),
+    "failOnce drops the verdict when converting to a category");
+  assert.ok(!main.includes("reason?.stallDiag\n        ? ` stall"),
+    "the always-false guard is back");
 });
 
 test("progress is tracked from both clocks, separately", () => {
