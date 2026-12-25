@@ -91,6 +91,28 @@ const snapshot = `(() => {
       const cs = ctl ? getComputedStyle(ctl) : null;
       return { hit: hit ? (hit.id || hit.className || hit.tagName) : null,
         ctlOpacity: cs?.opacity, ctlPointer: cs?.pointerEvents }; })(),
+    // The panel click's DOM verdict, measured where the click lands:
+    // what elementFromPoint returns at the audiosubs centre, the stack
+    // under it, and whether the toggle itself carries a handler. A
+    // rect alone cannot tell an overlay from a dead handler.
+    atAudiosubs: (() => { const b = document.querySelector('#p-audiosubs');
+      if (!b) return null; const r = b.getBoundingClientRect();
+      const cx = r.x + r.width / 2, cy = r.y + r.height / 2;
+      const describe = (e) => { if (!e) return null;
+        const cs = getComputedStyle(e);
+        return { tag: e.tagName.toLowerCase(), id: e.id || '',
+          cls: String(e.className?.baseVal ?? e.className ?? '').slice(0, 60),
+          pointer: cs.pointerEvents, z: cs.zIndex, pos: cs.position,
+          opacity: cs.opacity }; };
+      const hit = document.elementFromPoint(cx, cy);
+      const ctl = document.querySelector('#player .ctl');
+      const cs = ctl ? getComputedStyle(ctl) : null;
+      return { cx: Math.round(cx), cy: Math.round(cy),
+        hit: describe(hit), hitIsToggle: hit === b,
+        hitInsideToggle: !!hit && b.contains(hit),
+        toggleOnclick: typeof b.onclick,
+        ctlOpacity: cs?.opacity, ctlPointer: cs?.pointerEvents,
+        stack: document.elementsFromPoint(cx, cy).slice(0, 6).map(describe) }; })(),
     idle: !!el?.classList.contains('idle'),
     fullscreen: !!document.fullscreenElement,
     windowFullscreen: window.innerWidth >= screen.width - 2 && window.innerHeight >= screen.height - 2,
@@ -211,6 +233,7 @@ async function main() {
   log(`video=${JSON.stringify(snap.video)}`);
   log(`play=${JSON.stringify(snap.play)} time=${JSON.stringify(snap.timeText)} ctl=${snap.ctlDisplay}`);
   log(`picture=${JSON.stringify(snap.picture)} timeline=${JSON.stringify(snap.timeline)} audiosubs=${JSON.stringify(snap.audiosubs)}`);
+  log(`atAudiosubs=${JSON.stringify(snap.atAudiosubs)} class=${snap.playerClass} idle=${snap.idle}`);
   log(`fail=${JSON.stringify(snap.fail)}`);
   for (const l of snap.ring.slice(-8)) log(`ring ${l.replace(/^\S+\s+/, "")}`);
   ws.close();

@@ -1032,7 +1032,7 @@ try {
         $panelWin = [NativeWin]::WindowFromPoint($panelPoint)
         $panelPid = [uint32]0
         [void][NativeWin]::GetWindowThreadProcessId($panelWin, [ref]$panelPid)
-        Log "panel: OS click at screen $ax,$ay origin=$($panelOrigin.Left),$($panelOrigin.Top) window-from-point=$panelWin pid=$panelPid app-pid=$($script:AppPid) idle=$($panelJson.idle)"
+        Log "panel: OS click at screen $ax,$ay origin=$($panelOrigin.Left),$($panelOrigin.Top) window-from-point=$panelWin pid=$panelPid app-pid=$($script:AppPid) idle=$($panelJson.idle) atAudiosubs=$($panelJson.atAudiosubs | ConvertTo-Json -Compress -Depth 4) class=$($panelJson.playerClass)"
         # The point belongs to a WebView2 descendant of the app, not
         # the app pid itself; anything foreign means the click would
         # land on another program.

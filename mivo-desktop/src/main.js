@@ -19132,6 +19132,24 @@ function renderVideoPlayer(item, url, opts = {}) {
   };
   el.addEventListener("mousemove", wake);
   el.addEventListener("pointerdown", wake);
+  // Diagnostic only: a control-row click that produces no toggle line
+  // must still name what it hit. pointerdown and click can land on
+  // different nodes when the row wakes between them (idle row is
+  // pointer-events:none, so the down hits under it and the click
+  // fires on the common ancestor, never the button); logging both
+  // targets separates that from an overlay or a dead handler.
+  for (const kind of ["pointerdown", "click"])
+    el.addEventListener(kind, (e) => {
+      const t = e.target;
+      const ctlRect = el.querySelector(".ctl")?.getBoundingClientRect();
+      if (!t?.closest?.(".ctl")
+          && !(ctlRect && e.clientY >= ctlRect.top)) return;
+      phaseLog(`diag-ctl-pointer kind=${kind}`
+        + ` target=${t.id || String(t.className?.baseVal ?? t.className ?? t.tagName).slice(0, 40)}`
+        + ` closest=${t.closest("button")?.id || "-"}`
+        + ` idle=${el.classList.contains("idle")}`
+        + ` warming=${el.classList.contains("warming")}`);
+    }, true);
   el.addEventListener("focusin", wake);
   wake();
   // Picture pointer, forwarded from the native window: move wakes the
