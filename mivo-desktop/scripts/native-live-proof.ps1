@@ -848,6 +848,15 @@ try {
       $pauseLines = @(Get-Content $crashLog | Where-Object { $_ -match 'native-pause state=paused' })
     }
     Log "click: native-pause paused lines=$($pauseLines.Count)"
+    # Evidence only (2026-12-25): run 51808735731 had a play-button click
+    # that produced a pointerdown and no click event at all, and the run
+    # log could not say where the up landed or which node replaced it.
+    # Print the page's own control-strip pointer lines for this click so
+    # the next red carries the down, the up, the cancel and the click
+    # with their targets. Nothing here feeds a verdict.
+    if (Test-Path $crashLog) {
+      Get-Content $crashLog | Where-Object { $_ -match 'diag-ctl-pointer' } | Select-Object -Last 6 | ForEach-Object { Log "click-probe: $_" }
+    }
     if (-not $pauseLines.Count) {
       $failed += "click: no 'native-pause state=paused' line in crash.log, so paused cannot be told from dead"
     }
