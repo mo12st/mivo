@@ -594,18 +594,36 @@
   // before it starts is skipped, and desired() always reflects the
   // newest request synchronously (close paths read it).
   function createFullscreenSequencer(apply) {
-    let seq = 0, desiredState = false, chain = Promise.resolve();
+    let seq = 0, desiredState = false, pending = 0;
+    let chain = Promise.resolve();
     return {
       desired: () => desiredState,
+      // True while a transition is queued or applying. Toggle
+      // paths read desired() only then; with nothing pending, the
+      // landed state is the truth and desired may be stale (an
+      // opening requestFullscreen rejected for lack of a gesture
+      // left desired=true over a windowed player, and the first
+      // double-click then "exited" instead of entering).
+      pending: () => pending > 0,
+      // Reconcile desired with the landed state after a failed
+      // apply, without queueing a new transition.
+      sync(actual) { desiredState = !!actual; },
       set(on) {
         desiredState = !!on;
+        const want = !!on;
         const my = ++seq;
+        pending++;
         chain = chain.then(async () => {
-          if (my !== seq) return; // superseded before starting
-          try { await apply(desiredState); } catch { /* keep windowed */ }
+          try {
+            if (my !== seq) return; // superseded before starting
+            // Apply THIS request, not whatever desiredState has
+            // become since: reading it late logged on=false for a
+            // transition that entered fullscreen.
+            await apply(want);
+          } catch { /* apply reconciles desired itself */ }
           // A newer request arrived while applying: its queued op
           // runs next and wins; nothing stale is re-applied here.
-        });
+        }).finally(() => { pending--; });
         return chain;
       },
     };

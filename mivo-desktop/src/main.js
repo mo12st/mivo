@@ -17255,6 +17255,13 @@ async function applyPlayerFullscreen(on) {
       phaseLog(`diag-native-fullscreen on=${on}`);
     } catch (e) {
       phaseLog(`diag-native-fullscreen failed ${String(e?.message || e).slice(0, 120)}`);
+      // Desired must not claim a state that never landed, or the
+      // next toggle inverts against it.
+      try {
+        nativeWindowFs = !!(await tauriWin()?.isFullscreen?.());
+      } catch { /* keep last landed state */ }
+      fsSequencer?.sync(nativeWindowFs);
+      fsByPlayer = nativeWindowFs;
     }
     nativeSyncRect(true);
     requestAnimationFrame(() => nativeSyncRect(true));
@@ -17262,17 +17269,27 @@ async function applyPlayerFullscreen(on) {
     return;
   }
   const el = $("#player");
-  if (on) {
-    // preparePlayerMode runs before the player is shown; a
-    // display:none element cannot enter fullscreen, so wait
-    // briefly for .show (the Play click's activation lasts).
-    for (let k = 0; k < 20 && !el.classList.contains("show"); k++)
-      await new Promise((r) => setTimeout(r, 50));
-    if (el.classList.contains("show")
-        && document.fullscreenElement !== el)
-      await el.requestFullscreen();
-  } else if (document.fullscreenElement) {
-    await document.exitFullscreen();
+  try {
+    if (on) {
+      // preparePlayerMode runs before the player is shown; a
+      // display:none element cannot enter fullscreen, so wait
+      // briefly for .show (the Play click's activation lasts).
+      for (let k = 0; k < 20 && !el.classList.contains("show"); k++)
+        await new Promise((r) => setTimeout(r, 50));
+      if (el.classList.contains("show")
+          && document.fullscreenElement !== el)
+        await el.requestFullscreen();
+    } else if (document.fullscreenElement) {
+      await document.exitFullscreen();
+    }
+  } catch (e) {
+    // A rejected request (no user gesture on a proof launch)
+    // must reconcile desired with the landed state: leaving
+    // desired=true over a windowed player inverted the first
+    // double-click into an exit (run 51780273590).
+    phaseLog(`diag-fullscreen failed ${String(e?.message || e).slice(0, 120)}`);
+    fsSequencer?.sync(!!document.fullscreenElement);
+    fsByPlayer = !!document.fullscreenElement;
   }
 }
 const fsSequencer = ORCH?.createFullscreenSequencer
@@ -17284,12 +17301,14 @@ function setPlayerFullscreen(on) {
   return applyPlayerFullscreen(!!on).catch(() => {});
 }
 function toggleNativeWindowFullscreen() {
-  // Toggle against the sequencer's desired state, not the landed
-  // one: two fast double-clicks must enter then exit, even while
-  // the first transition is still in flight.
-  const desired = fsSequencer ? fsSequencer.desired()
-    : nativeWindowFs || !!document.fullscreenElement;
-  return setPlayerFullscreen(!desired);
+  // Toggle against the sequencer's desired state only while a
+  // transition is in flight (two fast double-clicks must enter
+  // then exit). With nothing pending, the landed state is the
+  // truth: desired can be stale after a rejected opening
+  // request, and toggling against it inverts enter/exit.
+  const landed = nativeWindowFs || !!document.fullscreenElement;
+  const base = fsSequencer?.pending() ? fsSequencer.desired() : landed;
+  return setPlayerFullscreen(!base);
 }
 // Escape / browser exit and watch-slot geometry stay in sync: on
 // exit the embedded player snaps back to its slot rect.

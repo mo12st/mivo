@@ -97,6 +97,39 @@ test("fullscreen sequencer: apply failure does not wedge the chain", async () =>
   assert.deepEqual(applied, [false]);
 });
 
+test("fullscreen sequencer: pending and sync reconcile a failed enter", async () => {
+  const applied = [];
+  const seq = O.createFullscreenSequencer(async (on) => {
+    await new Promise((r) => setTimeout(r, 10));
+    applied.push(on);
+    if (on) seq.sync(false); // request rejected: never landed
+  });
+  assert.equal(seq.pending(), false);
+  const p = seq.set(true);
+  assert.equal(seq.pending(), true);
+  assert.equal(seq.desired(), true);
+  await p;
+  assert.equal(seq.pending(), false);
+  // Desired reconciled to the landed windowed state, so the next
+  // toggle enters instead of inverting into an exit.
+  assert.equal(seq.desired(), false);
+  await seq.set(!seq.desired());
+  assert.deepEqual(applied, [true, true]);
+});
+
+test("fullscreen sequencer: each op applies its own request", async () => {
+  const applied = [];
+  const seq = O.createFullscreenSequencer(async (on) => {
+    await new Promise((r) => setTimeout(r, 10));
+    applied.push(on);
+  });
+  const p1 = seq.set(true);
+  await new Promise((r) => setTimeout(r, 2)); // first op in flight
+  const p2 = seq.set(false);
+  await Promise.all([p1, p2]);
+  assert.deepEqual(applied, [true, false]);
+});
+
 // ---- targeted reliability: playback session generations ----
 test("episode switch during fresh hunt invalidates the old session", async () => {
   const sessions = O.createPlaybackSessions();
