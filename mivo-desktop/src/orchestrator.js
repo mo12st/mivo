@@ -4404,6 +4404,60 @@
     mode === "fullscreen" || (mode === "cinematic" && fsOnPlay !== false)
       ? "element" : "none";
 
+  // Native EOF verdict. mpv reports end-of-file for a truncated
+  // stream exactly as it does for a finished film, so EOF alone is
+  // not completion: with a known duration, ending before 90% of it
+  // is an early death and must fail over, never mark watched or
+  // advance to the next episode. An EOF before anything played is
+  // a death too, whatever the duration says. Unknown duration
+  // (live, or metadata never arrived) keeps the old reading.
+  const nativeEofVerdict = ({ pos, dur, hasPlayed } = {}) => {
+    const p = Number(pos) || 0, d = Number(dur) || 0;
+    if (!hasPlayed) return "early";
+    if (d > 0 && p < d * 0.9) return "early";
+    return "complete";
+  };
+
+  // Which native track row carries the check. mpv's aid/sid is the
+  // authority once known ("no" = none selected, a number = that
+  // track); the track-list `selected` flag is a snapshot from when
+  // the list was rebuilt and goes stale after a switch, so OR-ing
+  // the two marked two rows at once. The flag is only the fallback
+  // while aid/sid has not been reported yet.
+  const nativeTrackSelected = (track, selectedId) => {
+    const sid = selectedId == null ? "" : String(selectedId);
+    if (sid === "no") return false;
+    if (/^\d+$/.test(sid)) return String(track?.id) === sid;
+    return !!track?.selected;
+  };
+
+  // The picture rectangle while a player panel is open. Hiding the
+  // whole native picture for a 320px side panel threw away the
+  // film to show a menu; instead the picture keeps the larger side
+  // of the panel (panels anchor to the inline end, so that is
+  // normally the start side) and the panel sits beside it. Returns
+  // null when what would remain is too small to be a picture
+  // (watch-mode slot, panel nearly full width) — the caller hides
+  // the picture then, as before. Rects are plain {x,y,w,h} in one
+  // coordinate space; panels that do not overlap change nothing.
+  const panelShrunkRect = (rect, panels) => {
+    if (!rect || !(rect.w > 0) || !(rect.h > 0)) return null;
+    let { x, y, w, h } = rect;
+    for (const panel of panels || []) {
+      if (!panel || !(panel.w > 0) || !(panel.h > 0)) continue;
+      const overlaps = panel.x < x + w && panel.x + panel.w > x
+        && panel.y < y + h && panel.y + panel.h > y;
+      if (!overlaps) continue;
+      const leftW = panel.x - x;
+      const rightW = (x + w) - (panel.x + panel.w);
+      if (Math.max(leftW, rightW) < Math.max(240, rect.w * 0.35))
+        return null;
+      if (leftW >= rightW) w = leftW;
+      else { x = panel.x + panel.w; w = rightW; }
+    }
+    return { x, y, w, h };
+  };
+
   // v1.5.9 runtime diagnostics: the log must say WHY a source was
   // abandoned (the two "Switching to another server" toasts in his
   // log carried no reason at all), without ever leaking a signed
@@ -8050,6 +8104,7 @@
     providerReliability, planServerTiers, serverMemoryDiagnostics,
     arabicTokens, arabicTitleMatches, arabicQueryVariants,
     formatLabel, playerFullscreenPlan,
+    nativeEofVerdict, nativeTrackSelected, panelShrunkRect,
     failureReasonCategory, failureAttribution, sourceAttemptLine, hlsFailureStage, formatPenalty,
     classifyStreamResponse, validateHlsPlaylist, validateDashManifest,
     sanitizeStreamHeaders, headerContextKey, validSessionId,

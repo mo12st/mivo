@@ -24,8 +24,10 @@ test("Stage1 native rect is physical pixels and viewport-clipped", () => {
 });
 
 test("Stage1 forwarded pointer, panels, tracks and switch state are wired", () => {
-  assert.match(rust, /SetWindowSubclass/);
-  assert.match(rust, /WM_PARENTNOTIFY|0x0210/);
+  // The subclass of mpv's child never installed (cross-thread, run
+  // 51694500853); picture pointer comes from the WH_MOUSE_LL hook.
+  assert.match(rust, /SetWindowsHookExW\(14/);
+  assert.ok(!/SetWindowSubclass/.test(rust), "futile subclass is gone");
   assert.ok(!/0x0000_0020/.test(rust), "no WS_EX_TRANSPARENT");
   assert.match(rust, /"aid" =>/);
   assert.match(rust, /"sid" =>/);
@@ -37,6 +39,6 @@ test("Stage1 forwarded pointer, panels, tracks and switch state are wired", () =
   assert.match(main, /data-nsub/);
   assert.match(main, /nativeCommand\("sub-add", path\)/);
   assert.match(main, /startAt: seekTarget \?\? \(nat \? \(nativeState\?\.time/);
-  assert.match(main, /document\.fullscreenElement\) setPlayerFullscreen\(false\)/);
+  assert.match(main, /document\.fullscreenElement \|\| nativeWindowFs\)\s*\n\s*setPlayerFullscreen\(false\)/);
   assert.match(main, /state\?\.w > 0 && dur > 0/);
 });

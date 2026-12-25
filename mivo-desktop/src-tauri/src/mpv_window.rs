@@ -40,6 +40,8 @@ mod win {
         pub fn LoadLibraryW(name: *const u16) -> Handle;
         pub fn GetProcAddress(module: Handle, name: *const c_char) -> *mut c_void;
         pub fn GetModuleHandleW(name: *const u16) -> isize;
+        pub fn GetCurrentThreadId() -> u32;
+        pub fn GetLastError() -> u32;
     }
     #[link(name = "user32")]
     extern "system" {
@@ -54,20 +56,33 @@ mod win {
         pub fn DefWindowProcW(h: Hwnd, msg: u32, wp: usize, lp: isize) -> isize;
         pub fn RegisterClassW(class: *const WndClassW) -> u16;
         pub fn ClientToScreen(h: Hwnd, point: *mut Point) -> c_int;
-        pub fn GetClientRect(h: Hwnd, rect: *mut Rect) -> c_int;
-        pub fn EnumChildWindows(h: Hwnd, cb: Option<unsafe extern "system" fn(Hwnd, isize) -> c_int>, lp: isize) -> c_int;
         pub fn SetCursor(cursor: isize) -> isize;
-        pub fn GetClassNameW(h: Hwnd, name: *mut u16, max: c_int) -> c_int;
         pub fn LoadCursorW(instance: isize, name: *const u16) -> isize;
+        pub fn SetWindowsHookExW(id: c_int,
+            proc_: Option<unsafe extern "system" fn(c_int, usize, isize) -> isize>,
+            module: isize, thread: u32) -> isize;
+        pub fn UnhookWindowsHookEx(hook: isize) -> c_int;
+        pub fn CallNextHookEx(hook: isize, code: c_int, w: usize, l: isize) -> isize;
+        pub fn GetMessageW(msg: *mut Msg, h: Hwnd, min: u32, max: u32) -> c_int;
+        pub fn PostThreadMessageW(thread: u32, msg: u32, w: usize, l: isize) -> c_int;
+        pub fn WindowFromPoint(point: Point) -> Hwnd;
+        pub fn GetParent(h: Hwnd) -> Hwnd;
     }
-    #[link(name = "comctl32")]
-    extern "system" {
-        pub fn SetWindowSubclass(h: Hwnd, proc_: Option<unsafe extern "system" fn(Hwnd,u32,usize,isize,usize,usize)->isize>, id: usize, data: usize) -> c_int;
-        pub fn RemoveWindowSubclass(h: Hwnd, proc_: Option<unsafe extern "system" fn(Hwnd,u32,usize,isize,usize,usize)->isize>, id: usize) -> c_int;
-        pub fn DefSubclassProc(h: Hwnd, m: u32, w: usize, l: isize) -> isize;
-    }
-    #[repr(C)] pub struct Rect { pub left:c_int, pub top:c_int, pub right:c_int, pub bottom:c_int }
     #[repr(C)]
+    pub struct Msg {
+        pub hwnd: Hwnd, pub message: u32, pub w_param: usize,
+        pub l_param: isize, pub time: u32, pub pt: Point, pub private: u32,
+    }
+    /// MSLLHOOKSTRUCT: screen point, wheel delta in the high word of
+    /// mouse_data, flags (LLMHF_INJECTED is deliberately not filtered:
+    /// the proof harness and accessibility tools inject real clicks).
+    #[repr(C)]
+    pub struct MsllHook {
+        pub pt: Point, pub mouse_data: u32, pub flags: u32,
+        pub time: u32, pub extra: usize,
+    }
+    #[repr(C)]
+    #[derive(Clone, Copy)]
     pub struct Point { pub x: c_int, pub y: c_int }
     #[repr(C)]
     pub struct WndClassW {
@@ -83,12 +98,15 @@ mod win {
         pub class_name: *const u16,
     }
     pub unsafe extern "system" fn wnd_proc(h: Hwnd, m: u32, w: usize, l: isize) -> isize {
-        // mpv creates its presentation child after loadfile; subclass it
-        // as soon as Windows tells us it exists.
-        if m == 0x0210 { // WM_PARENTNOTIFY
-            EnumChildWindows(h, Some(super::subclass_child), 0);
-        }
-        if super::forward_pointer(h, m, w, l) { return if m == 0x0020 { 1 } else { 0 }; }
+        // Pointer activity over the picture reaches the app through the
+        // WH_MOUSE_LL hook (mouse_hook_proc below), never from here:
+        // mpv's presentation child covers this container and owns its
+        // own thread, so neither this proc nor a subclass of the child
+        // ever sees the mouse (measured run 51694500853: subclass rc=0
+        // on every retry). One source only, or a click would arrive
+        // twice and read as a double-click. This proc keeps just the
+        // idle-cursor answer for the container's own edges.
+        if super::forward_pointer(h, m, w, l) { return 1; }
         DefWindowProcW(h, m, w, l)
     }
 }
@@ -265,6 +283,10 @@ struct Session {
     owner: Hwnd,
     stop: std::sync::Arc<AtomicBool>,
     thread: Option<std::thread::JoinHandle<()>>,
+    /// The WH_MOUSE_LL thread (HTML-row controls only) and its id, so
+    /// stop can post WM_QUIT and join it. None in native-bar mode.
+    hook_thread: Option<std::thread::JoinHandle<()>>,
+    hook_tid: u32,
 }
 
 unsafe impl Send for Session {}
@@ -498,8 +520,6 @@ static POINTER_SINK: OnceLock<Mutex<Option<tauri::WebviewWindow>>> = OnceLock::n
 #[cfg(target_os = "windows")]
 static POINTER_IDLE: AtomicBool = AtomicBool::new(false);
 #[cfg(target_os = "windows")]
-static LAST_MOVE_MS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-#[cfg(target_os = "windows")]
 #[derive(Clone, serde::Serialize)]
 #[serde(rename_all="camelCase")]
 struct MpvPointer { kind: String, x_frac: f64, y_frac: f64, delta: i32 }
@@ -508,64 +528,485 @@ fn pointer_sink() -> &'static Mutex<Option<tauri::WebviewWindow>> {
     POINTER_SINK.get_or_init(|| Mutex::new(None))
 }
 #[cfg(target_os="windows")]
-unsafe fn forward_pointer(h: Hwnd, m: u32, w: usize, l: isize) -> bool {
-    // WM_MOUSEMOVE, LBUTTONDOWN/UP, RBUTTONDOWN, MOUSEWHEEL, LBUTTONDBLCLK
-    let kind = match m {
-        0x0200 => "move", 0x0201 => "down", 0x0202 => "up",
-        0x0204 => "rightdown", 0x020A => "wheel", 0x0203 => "dblclick",
-        0x0020 => { // WM_SETCURSOR
-            if POINTER_IDLE.load(Ordering::SeqCst) {
-                win::SetCursor(0); return true;
-            }
-            return false;
-        }
-        _ => return false,
-    };
-    if kind == "move" {
-        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)
-            .map(|d| d.as_millis() as u64).unwrap_or(0);
-        let last = LAST_MOVE_MS.load(Ordering::SeqCst);
-        if now.saturating_sub(last) < 50 { return true; }
-        LAST_MOVE_MS.store(now, Ordering::SeqCst);
+unsafe fn forward_pointer(_h: Hwnd, m: u32, _w: usize, _l: isize) -> bool {
+    // WM_SETCURSOR only: hide the cursor over the picture while the
+    // controls are idle. Mouse activity itself is the hook's job.
+    if m == 0x0020 && POINTER_IDLE.load(Ordering::SeqCst) {
+        win::SetCursor(0);
+        return true;
     }
-    let mut rect = win::Rect { left:0, top:0, right:1, bottom:1 };
-    win::GetClientRect(h, &mut rect);
-    let x = (l & 0xffff) as i16 as f64;
-    let y = ((l >> 16) & 0xffff) as i16 as f64;
-    let payload = MpvPointer { kind: kind.to_string(),
-        x_frac: (x / (rect.right-rect.left).max(1) as f64).clamp(0.0,1.0),
-        y_frac: (y / (rect.bottom-rect.top).max(1) as f64).clamp(0.0,1.0),
-        delta: if kind=="wheel" { ((w>>16)&0xffff) as i16 as i32 } else { 0 } };
+    false
+}
+
+/// The picture rectangle in screen coordinates, cached in atomics so
+/// the hook proc filters with plain loads: no syscall, no allocation
+/// before an event is known to be ours. mpv_place keeps it current
+/// (resize, fullscreen, scroll, window move all re-place); a hidden
+/// picture (dialog up) is an empty rectangle. The rectangle alone
+/// is NOT the gate: it is a screen area, and another app (or Mivo
+/// minimised, or a dialog) can sit over that area while the hook —
+/// system-wide by necessity — still sees the clicks. The proc
+/// therefore also asks WindowFromPoint whether the picture window
+/// is really the topmost window at the point (picture_is_topmost).
+#[cfg(target_os = "windows")]
+static HOOK_RECT: [std::sync::atomic::AtomicI32; 4] = [
+    std::sync::atomic::AtomicI32::new(0), std::sync::atomic::AtomicI32::new(0),
+    std::sync::atomic::AtomicI32::new(0), std::sync::atomic::AtomicI32::new(0),
+];
+#[cfg(target_os = "windows")]
+static HOOK_ACTIVE: AtomicBool = AtomicBool::new(false);
+/// Install failed, timed out, or the hook thread died: controls
+/// fail open. mpv_cursor refuses to idle-hide while this is set,
+/// and JS keeps the row up on the hook-failed event.
+#[cfg(target_os = "windows")]
+static HOOK_FAILED: AtomicBool = AtomicBool::new(false);
+/// The container window the picture lives in, for the topmost
+/// check. 0 when no hook is armed.
+#[cfg(target_os = "windows")]
+static HOOK_CONTAINER: std::sync::atomic::AtomicI64 =
+    std::sync::atomic::AtomicI64::new(0);
+/// One generation per start_mouse_hook. The proc slot is gen % 4,
+/// so a hook that installs late (after its start timed out and a
+/// new play armed a new hook) is gated off by its slot even though
+/// HOOK_ACTIVE is true again for the new play — two live hooks
+/// would double every click into a double-click. Four slots make
+/// the collision need four starts while one thread is still stuck
+/// before installing; the reaper quits it long before that.
+#[cfg(target_os = "windows")]
+static HOOK_GENERATION: std::sync::atomic::AtomicU64 =
+    std::sync::atomic::AtomicU64::new(0);
+/// Last forwarded move, as MSLLHOOKSTRUCT.time + 1 (0 = none yet).
+/// The message's own tick, not the wall clock: SystemTime can step
+/// backwards (NTP, manual change) and freeze the throttle, and
+/// reading it is a syscall the proc does not need. u32 tick wraps
+/// every ~49 days; wrapping_sub keeps the comparison right.
+#[cfg(target_os = "windows")]
+static LAST_MOVE_TICK: std::sync::atomic::AtomicU64 =
+    std::sync::atomic::AtomicU64::new(0);
+#[cfg(target_os = "windows")]
+fn set_hook_rect(left: i32, top: i32, w: i32, h: i32) {
+    HOOK_RECT[0].store(left, Ordering::SeqCst);
+    HOOK_RECT[1].store(top, Ordering::SeqCst);
+    HOOK_RECT[2].store(left + w.max(0), Ordering::SeqCst);
+    HOOK_RECT[3].store(top + h.max(0), Ordering::SeqCst);
+}
+/// Diagnostic only: how many pointer events the hook has emitted this
+/// play, per kind (move, down, up, rightdown, wheel). Nothing in the
+/// player reads these; the proof harness reads the throttled log lines
+/// deliver_pointer writes from them to tell "the hook never fired" from
+/// "the hook fired and the page ignored it" — the two failures look
+/// identical from a clock that did not stop. Counters are plain atomic
+/// adds; logging is throttled in deliver_pointer, off the hook thread.
+#[cfg(target_os = "windows")]
+static POINTER_EMITS: [std::sync::atomic::AtomicU64; 5] = [
+    std::sync::atomic::AtomicU64::new(0), std::sync::atomic::AtomicU64::new(0),
+    std::sync::atomic::AtomicU64::new(0), std::sync::atomic::AtomicU64::new(0),
+    std::sync::atomic::AtomicU64::new(0),
+];
+/// Events the bounded queue refused (full) this play. Diagnostic.
+#[cfg(target_os = "windows")]
+static POINTER_DROPPED: std::sync::atomic::AtomicU64 =
+    std::sync::atomic::AtomicU64::new(0);
+#[cfg(target_os = "windows")]
+fn pointer_kind_index(kind: &str) -> Option<usize> {
+    match kind {
+        "move" => Some(0), "down" => Some(1), "up" => Some(2),
+        "rightdown" => Some(3), "wheel" => Some(4),
+        _ => None,
+    }
+}
+#[cfg(target_os = "windows")]
+fn reset_pointer_emits() {
+    for counter in POINTER_EMITS.iter() {
+        counter.store(0, Ordering::Relaxed);
+    }
+    POINTER_DROPPED.store(0, Ordering::Relaxed);
+}
+/// One pointer event on its way to the page. Copy, no allocation:
+/// the hook proc builds it on the stack and try_sends it.
+#[cfg(target_os = "windows")]
+#[derive(Clone, Copy)]
+struct PointerEvent {
+    kind: &'static str, x_frac: f64, y_frac: f64, delta: i32,
+}
+/// The emit path, off the hook thread. Tauri's emit and the log
+/// file are both unbounded-latency work; doing either inside the
+/// low-level proc risks exceeding LowLevelHooksTimeout, after
+/// which Windows silently removes the hook and the controls can
+/// never wake again — with no failure signal anywhere. So the
+/// proc only try_sends into this bounded queue and a dedicated
+/// emitter thread counts, logs and emits. The queue is sized far
+/// beyond the throttled move rate; a full queue drops (counted),
+/// it never blocks the proc.
+#[cfg(target_os = "windows")]
+static POINTER_QUEUE: OnceLock<
+    std::sync::mpsc::SyncSender<PointerEvent>> = OnceLock::new();
+#[cfg(target_os = "windows")]
+fn pointer_queue() -> &'static std::sync::mpsc::SyncSender<PointerEvent> {
+    POINTER_QUEUE.get_or_init(|| {
+        let (tx, rx) = std::sync::mpsc::sync_channel::<PointerEvent>(256);
+        // If the emitter cannot spawn, rx drops with the closure
+        // and every try_send reports Disconnected, which the send
+        // paths below turn into fail-open + direct delivery.
+        let _ = std::thread::Builder::new()
+            .name("mivo-pointer-emit".to_string())
+            .spawn(move || {
+                while let Ok(event) = rx.recv() {
+                    // One bad emit must not kill the only path
+                    // picture clicks have to the page.
+                    let _ = std::panic::catch_unwind(
+                        std::panic::AssertUnwindSafe(
+                            || deliver_pointer(event)));
+                }
+            });
+        tx
+    })
+}
+/// Count, log (throttled) and emit one event. Runs on the emitter
+/// thread, or directly from a non-hook caller when the queue
+/// refused the event — never inside the hook proc on the normal
+/// path.
+#[cfg(target_os = "windows")]
+fn deliver_pointer(event: PointerEvent) {
+    let PointerEvent { kind, x_frac, y_frac, delta } = event;
+    // Count first, log throttled: a click (down/up) is rare and is the
+    // event the harness judges, so each one logs; moves and wheel are
+    // counted and logged only on the first emit and every hundredth,
+    // so a hand sweeping the picture cannot flood crash.log.
+    // Fractions only, never screen coordinates.
+    if let Some(index) = pointer_kind_index(kind) {
+        let kind_count = POINTER_EMITS[index]
+            .fetch_add(1, Ordering::Relaxed) + 1;
+        let total: u64 = POINTER_EMITS.iter()
+            .map(|counter| counter.load(Ordering::Relaxed)).sum();
+        if kind == "down" || kind == "up" || total == 1 || total % 100 == 0 {
+            crate::log_line("mpv-pointer", &format!(
+                "emit kind={kind} count={total} kindCount={kind_count} \
+                 xFrac={:.3} yFrac={:.3}",
+                x_frac.clamp(0.0, 1.0), y_frac.clamp(0.0, 1.0)));
+        }
+    }
     let window = pointer_sink().lock().ok().and_then(|g| g.clone());
     if let Some(window) = window {
         use tauri::Emitter;
-        let _ = window.emit("mivo://mpv-pointer", payload);
+        let _ = window.emit("mivo://mpv-pointer", MpvPointer {
+            kind: kind.to_string(),
+            x_frac: x_frac.clamp(0.0, 1.0),
+            y_frac: y_frac.clamp(0.0, 1.0),
+            delta,
+        });
     }
-    true
 }
-#[cfg(target_os="windows")]
-unsafe extern "system" fn child_subclass(h:Hwnd,m:u32,w:usize,l:isize,_id:usize,_data:usize)->isize {
-    if forward_pointer(h,m,w,l) { return if m == 0x0020 { 1 } else { 0 }; }
-    win::DefSubclassProc(h,m,w,l)
+/// The hook proc's send: try_send only, never a lock, never IO.
+/// A full queue drops the event (counted). A disconnected queue
+/// means the emitter thread is gone; fail open once and deliver
+/// the hook-failed event directly — that one synchronous emit is
+/// the price of the page ever learning the hook is dead.
+#[cfg(target_os = "windows")]
+fn queue_pointer(kind: &'static str, x_frac: f64, y_frac: f64, delta: i32) {
+    let event = PointerEvent { kind, x_frac, y_frac, delta };
+    match pointer_queue().try_send(event) {
+        Ok(()) => {}
+        Err(std::sync::mpsc::TrySendError::Full(_)) => {
+            POINTER_DROPPED.fetch_add(1, Ordering::Relaxed);
+        }
+        Err(std::sync::mpsc::TrySendError::Disconnected(_)) => {
+            if !HOOK_FAILED.swap(true, Ordering::SeqCst) {
+                POINTER_IDLE.store(false, Ordering::SeqCst);
+                deliver_pointer(PointerEvent {
+                    kind: "hook-failed", x_frac: 0.5, y_frac: 0.5,
+                    delta: 0,
+                });
+            }
+        }
+    }
 }
-#[cfg(target_os="windows")]
-static SUBCLASSED_CHILD: std::sync::atomic::AtomicIsize =
-    std::sync::atomic::AtomicIsize::new(0);
-unsafe extern "system" fn subclass_child(h:Hwnd,_lp:isize)->c_int {
-    if SUBCLASSED_CHILD.load(Ordering::SeqCst) == h { return 1; }
-    let rc = win::SetWindowSubclass(h, Some(child_subclass), 0x4d49564f, 0);
-    let mut name = [0u16; 128];
-    let n = win::GetClassNameW(h, name.as_mut_ptr(), name.len() as c_int);
-    let class = if n > 0 { String::from_utf16_lossy(&name[..n as usize]) }
-        else { "?".to_string() };
-    crate::log_line("mpv-pointer",
-        &format!("subclass child hwnd={h} class={class} rc={rc}"));
-    if rc != 0 { SUBCLASSED_CHILD.store(h, Ordering::SeqCst); }
-    1
+/// Send from outside the hook (install failure, timeout, thread
+/// death). The event must not be dropped — it is the fail-open
+/// signal — so a refused queue falls back to direct delivery;
+/// the caller is not on a hook deadline.
+#[cfg(target_os = "windows")]
+fn emit_pointer(kind: &'static str, x_frac: f64, y_frac: f64, delta: i32) {
+    let event = PointerEvent { kind, x_frac, y_frac, delta };
+    if pointer_queue().try_send(event).is_err() {
+        deliver_pointer(event);
+    }
 }
-#[cfg(target_os="windows")]
-unsafe fn subclass_children(container:Hwnd) {
-    win::EnumChildWindows(container, Some(subclass_child), 0);
+/// Is the picture really the window under this screen point?
+/// WindowFromPoint names the topmost window there; the click is
+/// ours only if walking its parent/owner chain reaches the
+/// container (mpv's presentation child is inside it, or owned by
+/// it). Another app over the rect, Mivo minimised (the owned
+/// container hides with it), or Mivo's own dialog/panel on top
+/// all name some other window and the event is not forwarded —
+/// rectangle-only filtering let all of those pause the film.
+/// A handful of syscalls, only for events already inside the
+/// rect (moves already throttled), on the hook thread.
+#[cfg(target_os = "windows")]
+unsafe fn picture_is_topmost(x: i32, y: i32) -> bool {
+    let container = HOOK_CONTAINER.load(Ordering::Relaxed) as Hwnd;
+    if container == 0 {
+        return false;
+    }
+    let mut hit = win::WindowFromPoint(win::Point { x, y });
+    for _ in 0..16 {
+        if hit == 0 {
+            return false;
+        }
+        if hit == container {
+            return true;
+        }
+        hit = win::GetParent(hit);
+    }
+    false
+}
+/// WH_MOUSE_LL proc body, one slot per generation (see
+/// HOOK_GENERATION). Runs on the hook thread for every mouse event
+/// in the system while a native play with HTML controls is up, so
+/// the filter is the cheapest possible: code, active flag, slot,
+/// message kind, cached-rect test, move throttle, topmost test,
+/// and only then a try_send. It never swallows an event (always
+/// CallNextHookEx) and never logs a coordinate. A double-click
+/// arrives as two up events, exactly as it did from the child
+/// window; JS already synthesises dblclick from that, so the
+/// meanings downstream are unchanged.
+#[cfg(target_os = "windows")]
+unsafe fn mouse_hook_proc_slot<const SLOT: u64>(
+    code: c_int, w: usize, l: isize) -> isize {
+    if code >= 0 && HOOK_ACTIVE.load(Ordering::Relaxed)
+        && HOOK_GENERATION.load(Ordering::Relaxed) % 4 == SLOT {
+        let kind = match w as u32 {
+            0x0200 => Some("move"),      // WM_MOUSEMOVE
+            0x0201 => Some("down"),      // WM_LBUTTONDOWN
+            0x0202 => Some("up"),        // WM_LBUTTONUP
+            0x0204 => Some("rightdown"), // WM_RBUTTONDOWN
+            0x020A => Some("wheel"),     // WM_MOUSEWHEEL
+            _ => None,
+        };
+        if let (Some(kind), true) = (kind, l != 0) {
+            let info = &*(l as *const win::MsllHook);
+            let left = HOOK_RECT[0].load(Ordering::Relaxed);
+            let top = HOOK_RECT[1].load(Ordering::Relaxed);
+            let right = HOOK_RECT[2].load(Ordering::Relaxed);
+            let bottom = HOOK_RECT[3].load(Ordering::Relaxed);
+            // Rect first: moves outside the picture (the common
+            // case, system-wide) must not consume the throttle
+            // slot a move inside it needs to wake the controls.
+            if info.pt.x >= left && info.pt.x < right
+                && info.pt.y >= top && info.pt.y < bottom {
+                let mut forward = true;
+                if kind == "move" {
+                    let last = LAST_MOVE_TICK.load(Ordering::Relaxed);
+                    if last != 0
+                        && info.time.wrapping_sub((last - 1) as u32) < 50 {
+                        forward = false;
+                    } else {
+                        LAST_MOVE_TICK.store(
+                            info.time as u64 + 1, Ordering::Relaxed);
+                    }
+                }
+                if forward && picture_is_topmost(info.pt.x, info.pt.y) {
+                    queue_pointer(kind,
+                        (info.pt.x - left) as f64 / (right - left).max(1) as f64,
+                        (info.pt.y - top) as f64 / (bottom - top).max(1) as f64,
+                        if kind == "wheel" {
+                            ((info.mouse_data >> 16) & 0xffff) as i16 as i32
+                        } else { 0 });
+                }
+            }
+        }
+    }
+    win::CallNextHookEx(0, code, w, l)
+}
+#[cfg(target_os = "windows")]
+unsafe extern "system" fn mouse_hook_proc_0(
+    code: c_int, w: usize, l: isize) -> isize {
+    mouse_hook_proc_slot::<0>(code, w, l)
+}
+#[cfg(target_os = "windows")]
+unsafe extern "system" fn mouse_hook_proc_1(
+    code: c_int, w: usize, l: isize) -> isize {
+    mouse_hook_proc_slot::<1>(code, w, l)
+}
+#[cfg(target_os = "windows")]
+unsafe extern "system" fn mouse_hook_proc_2(
+    code: c_int, w: usize, l: isize) -> isize {
+    mouse_hook_proc_slot::<2>(code, w, l)
+}
+#[cfg(target_os = "windows")]
+unsafe extern "system" fn mouse_hook_proc_3(
+    code: c_int, w: usize, l: isize) -> isize {
+    mouse_hook_proc_slot::<3>(code, w, l)
+}
+#[cfg(target_os = "windows")]
+fn hook_proc_for(
+    generation: u64,
+) -> Option<unsafe extern "system" fn(c_int, usize, isize) -> isize> {
+    match generation % 4 {
+        0 => Some(mouse_hook_proc_0),
+        1 => Some(mouse_hook_proc_1),
+        2 => Some(mouse_hook_proc_2),
+        _ => Some(mouse_hook_proc_3),
+    }
+}
+/// Install the hook on a dedicated thread with its own message loop:
+/// WH_MOUSE_LL callbacks are delivered to the installing thread, and
+/// a thread that does not pump messages gets its hook removed. The
+/// mpv event thread and the Tauri command thread are both the wrong
+/// home for it. Returns the thread to join at stop and its id for
+/// the WM_QUIT post (0 when there is nothing to post to). Every
+/// failure — install refused, install timed out, thread died
+/// mid-play — fails open the same way: HOOK_FAILED, idle cursor
+/// released, and a hook-failed pointer event JS turns into "never
+/// idle-hide this play", with the reason in the log.
+#[cfg(target_os = "windows")]
+fn start_mouse_hook(container: Hwnd, sx: i32, sy: i32, w: i32, h: i32)
+    -> (Option<std::thread::JoinHandle<()>>, u32) {
+    let generation = HOOK_GENERATION.fetch_add(1, Ordering::SeqCst) + 1;
+    HOOK_CONTAINER.store(container as i64, Ordering::SeqCst);
+    set_hook_rect(sx, sy, w, h);
+    reset_pointer_emits();
+    LAST_MOVE_TICK.store(0, Ordering::SeqCst);
+    HOOK_FAILED.store(false, Ordering::SeqCst);
+    HOOK_ACTIVE.store(true, Ordering::SeqCst);
+    // (tid, installed, error, pumping): pumping says the thread is
+    // in its message loop and a WM_QUIT post is safe and needed;
+    // not pumping means it already unhooked and is exiting, and
+    // posting to its id could hit a recycled thread.
+    let (tx, rx) = std::sync::mpsc::channel::<(u32, bool, u32, bool)>();
+    let thread = std::thread::spawn(move || unsafe {
+        let tid = win::GetCurrentThreadId();
+        // WH_MOUSE_LL = 14; dwThreadId 0 = system-wide, filtered to
+        // the picture rect and topmost window in the proc.
+        let hook = win::SetWindowsHookExW(14, hook_proc_for(generation),
+            win::GetModuleHandleW(ptr::null()), 0);
+        if hook == 0 {
+            let err = win::GetLastError();
+            let _ = tx.send((tid, false, err, false));
+            return;
+        }
+        if HOOK_GENERATION.load(Ordering::SeqCst) != generation
+            || !HOOK_ACTIVE.load(Ordering::SeqCst) {
+            // Installed after its start already timed out (or a
+            // stop raced it): unhook at once instead of pumping a
+            // second, stale hook beside the next play's.
+            win::UnhookWindowsHookEx(hook);
+            let _ = tx.send((tid, true, 0, false));
+            return;
+        }
+        let _ = tx.send((tid, true, 0, true));
+        let mut msg = win::Msg { hwnd: 0, message: 0, w_param: 0,
+            l_param: 0, time: 0, pt: win::Point { x: 0, y: 0 },
+            private: 0 };
+        // GetMessageW returns 0 on WM_QUIT (posted by mpv_stop), -1
+        // on error; either ends the loop and unhooks below.
+        while win::GetMessageW(&mut msg, 0, 0, 0) > 0 {}
+        win::UnhookWindowsHookEx(hook);
+        if HOOK_GENERATION.load(Ordering::SeqCst) == generation
+            && HOOK_ACTIVE.load(Ordering::SeqCst) {
+            // The loop ended while this play still wanted the hook:
+            // GetMessage error, or Windows removed it and the loop
+            // drained. Stop and timeout both clear HOOK_ACTIVE
+            // first, so reaching here armed means death — fail
+            // open instead of leaving controls that can never wake.
+            HOOK_ACTIVE.store(false, Ordering::SeqCst);
+            HOOK_FAILED.store(true, Ordering::SeqCst);
+            POINTER_IDLE.store(false, Ordering::SeqCst);
+            crate::log_line("mpv-pointer",
+                "mouse hook thread exited unexpectedly; controls fail open, picture clicks will not pause");
+            emit_pointer("hook-failed", 0.5, 0.5, 0);
+        }
+    });
+    match rx.recv_timeout(std::time::Duration::from_millis(1000)) {
+        Ok((tid, true, _, true)) => {
+            crate::log_line("mpv-pointer",
+                "mouse hook installed WH_MOUSE_LL (picture rect + topmost filter, fail-open on error)");
+            (Some(thread), tid)
+        }
+        Ok((tid, false, err, _)) => {
+            HOOK_ACTIVE.store(false, Ordering::SeqCst);
+            HOOK_FAILED.store(true, Ordering::SeqCst);
+            HOOK_CONTAINER.store(0, Ordering::SeqCst);
+            POINTER_IDLE.store(false, Ordering::SeqCst);
+            crate::log_line("mpv-pointer", &format!(
+                "mouse hook FAILED to install (GetLastError={err}); controls fail open, picture clicks will not pause"));
+            emit_pointer("hook-failed", 0.5, 0.5, 0);
+            // The thread sent its report and exited; tid 0 so stop
+            // never posts WM_QUIT to a possibly-recycled thread id.
+            let _ = tid;
+            (Some(thread), 0)
+        }
+        Ok((_, true, _, false)) => {
+            // Installed into a generation that was already gone
+            // and unhooked itself; this play has no hook.
+            HOOK_ACTIVE.store(false, Ordering::SeqCst);
+            HOOK_FAILED.store(true, Ordering::SeqCst);
+            HOOK_CONTAINER.store(0, Ordering::SeqCst);
+            POINTER_IDLE.store(false, Ordering::SeqCst);
+            crate::log_line("mpv-pointer",
+                "mouse hook installed late into a superseded generation; controls fail open");
+            emit_pointer("hook-failed", 0.5, 0.5, 0);
+            (Some(thread), 0)
+        }
+        Err(_) => {
+            // The thread may still install late. Gate it off now —
+            // ACTIVE false, empty rect, no container — so its proc
+            // forwards nothing, and its slot keeps it gated even
+            // after the next play re-arms HOOK_ACTIVE. Reap it when
+            // it reports: a late hook left pumping would double
+            // every pointer event on the next play.
+            HOOK_ACTIVE.store(false, Ordering::SeqCst);
+            HOOK_FAILED.store(true, Ordering::SeqCst);
+            HOOK_CONTAINER.store(0, Ordering::SeqCst);
+            set_hook_rect(0, 0, 0, 0);
+            POINTER_IDLE.store(false, Ordering::SeqCst);
+            crate::log_line("mpv-pointer",
+                "mouse hook install timed out after 1000ms; controls fail open");
+            emit_pointer("hook-failed", 0.5, 0.5, 0);
+            std::thread::spawn(move || {
+                if let Ok((tid, _, _, pumping)) = rx.recv() {
+                    if pumping {
+                        unsafe { win::PostThreadMessageW(tid, 0x0012, 0, 0); }
+                    }
+                }
+                let _ = thread.join();
+            });
+            (None, 0)
+        }
+    }
+}
+/// Stop the hook thread: gate the proc off first, then WM_QUIT, then
+/// join so the unhook has happened before the container is destroyed.
+/// tid 0 means nothing to post to (install failed and the thread
+/// exited, or it timed out and a reaper owns it); the gate above
+/// already silences the proc, and dropping the handle of an exited
+/// thread is not a leak.
+#[cfg(target_os = "windows")]
+fn stop_mouse_hook(thread: Option<std::thread::JoinHandle<()>>, tid: u32) {
+    HOOK_ACTIVE.store(false, Ordering::SeqCst);
+    HOOK_FAILED.store(false, Ordering::SeqCst);
+    HOOK_CONTAINER.store(0, Ordering::SeqCst);
+    set_hook_rect(0, 0, 0, 0);
+    // Diagnostic summary, outside the hook: the whole play's emit
+    // counts in one line, so a log whose throttled lines were rotated
+    // away still says whether the picture pointer ever fired.
+    let counts: Vec<u64> = POINTER_EMITS.iter()
+        .map(|counter| counter.load(Ordering::Relaxed)).collect();
+    let dropped = POINTER_DROPPED.load(Ordering::Relaxed);
+    if counts.iter().sum::<u64>() > 0 || dropped > 0 {
+        crate::log_line("mpv-pointer", &format!(
+            "emit-summary total={} move={} down={} up={} rightdown={} wheel={} dropped={}",
+            counts.iter().sum::<u64>(),
+            counts[0], counts[1], counts[2], counts[3], counts[4],
+            dropped));
+        reset_pointer_emits();
+    }
+    if tid != 0 {
+        unsafe { win::PostThreadMessageW(tid, 0x0012, 0, 0); } // WM_QUIT
+        if let Some(t) = thread {
+            let _ = t.join();
+        }
+    }
 }
 
 #[cfg(target_os = "windows")]
@@ -593,9 +1034,11 @@ unsafe fn make_container(parent: Hwnd, x: i32, y: i32, w: i32, h: i32, click_thr
     // A WS_CHILD here is painted under WebView2's composition surface
     // and never seen; an owned top-level window is above its owner.
     // x/y arrive as client coordinates and are converted by the caller.
-    // HTML-row path: pointer messages on the container and mpv's child
-    // are forwarded to the webview (forward_pointer). WS_EX_TRANSPARENT
-    // was not a mechanism: it needs WS_EX_LAYERED and would not cover
+    // HTML-row path: pointer activity over the picture is forwarded
+    // to the webview by the WH_MOUSE_LL hook (mouse_hook_proc), since
+    // mpv's child covers this container from its own thread and can
+    // be neither subclassed nor seen from here. WS_EX_TRANSPARENT was
+    // not a mechanism: it needs WS_EX_LAYERED and would not cover
     // mpv's child HWND anyway.
     let _ = click_through;
     let ex_style = 0x0000_0080 | 0x0800_0000;
@@ -871,13 +1314,10 @@ pub fn mpv_play(
             win::DestroyWindow(container);
             return Err(format!("mpv refused the URL (rc={rc})"));
         }
-        if !native_controls { subclass_children(container); }
         let stop = std::sync::Arc::new(AtomicBool::new(false));
         let stop_thread = stop.clone();
         let thread_handle = SendMpvHandle(handle);
         let events_to = window.clone();
-        let subclass_container = container;
-        let forward_pointer_enabled = !native_controls;
         let thread = std::thread::spawn(move || {
             let handle = thread_handle.into_raw();
             // The thread that owns the handle also destroys it: mpv is
@@ -898,18 +1338,7 @@ pub fn mpv_play(
             // One play's budget for mpv's own lines, see
             // MPV_LOG_LINES_PER_PLAY.
             let mut mpv_log_lines = 0usize;
-            let subclass_started = std::time::Instant::now();
-            let mut last_subclass_try = subclass_started
-                - std::time::Duration::from_secs(5);
             loop {
-                // mpv may create its VO child after loadfile and without
-                // WM_PARENTNOTIFY; keep looking briefly instead of once.
-                if forward_pointer_enabled
-                    && subclass_started.elapsed() < std::time::Duration::from_secs(15)
-                    && last_subclass_try.elapsed() >= std::time::Duration::from_millis(500) {
-                    last_subclass_try = std::time::Instant::now();
-                    subclass_children(subclass_container);
-                }
                 if stop_thread.load(Ordering::SeqCst) {
                     break;
                 }
@@ -994,6 +1423,20 @@ pub fn mpv_play(
                                 let raw = *(prop.data as *const *const c_char);
                                 let value = if raw.is_null() { String::new() }
                                     else { std::ffi::CStr::from_ptr(raw).to_string_lossy().into_owned() };
+                                // Keep the track-list snapshot coherent
+                                // with aid/sid: `selected` was read when
+                                // the list was built, so after a switch
+                                // it still named the old track and the
+                                // panel checked two rows. JS treats
+                                // aid/sid as authoritative; this keeps
+                                // every other reader honest too.
+                                let kind = if name == "aid" { "audio" } else { "sub" };
+                                for track in state.tracks.iter_mut() {
+                                    if track.kind == kind {
+                                        track.selected =
+                                            track.id.to_string() == value;
+                                    }
+                                }
                                 if name == "aid" { state.aid = value; } else { state.sid = value; }
                                 immediate = true;
                             }
@@ -1070,7 +1513,15 @@ pub fn mpv_play(
             }
             (api.terminate_destroy)(handle);
         });
-        *guard = Some(Session { handle, api, container, owner: parent as Hwnd, stop, thread: Some(thread) });
+        // HTML-row controls need picture pointer activity, and the
+        // hook is the only mechanism that can see it (see wnd_proc).
+        // Native-bar mode keeps mpv's own input and installs nothing.
+        let (hook_thread, hook_tid) = if native_controls {
+            (None, 0)
+        } else {
+            start_mouse_hook(container, sx, sy, w, h)
+        };
+        *guard = Some(Session { handle, api, container, owner: parent as Hwnd, stop, thread: Some(thread), hook_thread, hook_tid });
         Ok("playing".to_string())
     }
 }
@@ -1079,16 +1530,17 @@ pub fn mpv_play(
 #[tauri::command]
 pub fn mpv_stop() -> Result<String, String> {
     POINTER_IDLE.store(false, Ordering::SeqCst);
-    SUBCLASSED_CHILD.store(0, Ordering::SeqCst);
     let mut session = {
         let mut guard = slot().lock().map_err(|_| "native player lock poisoned".to_string())?;
         let Some(session) = guard.take() else {
             if let Ok(mut sink) = pointer_sink().lock() { *sink = None; }
+            stop_mouse_hook(None, 0); // gate off, belt and braces
             return Ok("idle".to_string());
         };
         session
     };
     if let Ok(mut sink) = pointer_sink().lock() { *sink = None; }
+    stop_mouse_hook(session.hook_thread.take(), session.hook_tid);
     session.stop.store(true, Ordering::SeqCst);
     if let Some(t) = session.thread.take() {
         let _ = t.join();
@@ -1106,7 +1558,10 @@ pub fn mpv_place(x: i32, y: i32, w: i32, h: i32) -> Result<(), String> {
     unsafe {
         if w <= 0 || h <= 0 {
             // A dialog is up: HTML drawn under a top-level window is
-            // invisible, so the picture hides until it closes.
+            // invisible, so the picture hides until it closes. The
+            // hook rect empties with it, so clicks on the dialog are
+            // never read as picture clicks.
+            set_hook_rect(0, 0, 0, 0);
             win::ShowWindow(session.container, 0); // SW_HIDE
             return Ok(());
         }
@@ -1114,6 +1569,7 @@ pub fn mpv_place(x: i32, y: i32, w: i32, h: i32) -> Result<(), String> {
         // SWP_NOZORDER | SWP_NOACTIVATE: never steal focus from the app.
         // Owned windows keep their z-order above the owner by themselves.
         let (sx, sy) = to_screen(session.owner, x, y);
+        set_hook_rect(sx, sy, w, h);
         win::SetWindowPos(session.container, 0, sx, sy, w, h, 0x0004 | 0x0010);
     }
     Ok(())
@@ -1121,7 +1577,13 @@ pub fn mpv_place(x: i32, y: i32, w: i32, h: i32) -> Result<(), String> {
 
 #[cfg(target_os="windows")]
 #[tauri::command]
-pub fn mpv_cursor(idle: bool) { POINTER_IDLE.store(idle, Ordering::SeqCst); }
+pub fn mpv_cursor(idle: bool) {
+    // Fail open: with no working hook there is no way to wake the
+    // controls from the picture, so the cursor (and, in JS, the row)
+    // must never idle-hide.
+    POINTER_IDLE.store(idle && !HOOK_FAILED.load(Ordering::SeqCst),
+        Ordering::SeqCst);
+}
 #[cfg(not(target_os="windows"))]
 #[tauri::command]
 pub fn mpv_cursor(_idle: bool) {}

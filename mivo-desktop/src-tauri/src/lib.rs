@@ -9517,7 +9517,16 @@ fn present_main_window(window: &tauri::WebviewWindow, reason: &str) {
     // Restore the user's last position/size (any monitor) when it
     // still lands on a connected screen; only fall through to
     // primary-monitor centering when there is nothing sane saved.
-    if reason != "existing" {
+    // An explicit proof size wins over the saved geometry: the runner
+    // display is shorter than the saved window, which put the control
+    // row below the screen where no OS click could reach it.
+    let proof_size = std::env::var("MIVO_WINDOW_SIZE").ok().and_then(|raw| {
+        let mut it = raw.split(['x', 'X']);
+        let w = it.next()?.trim().parse::<u32>().ok()?;
+        let h = it.next()?.trim().parse::<u32>().ok()?;
+        if w >= 640 && h >= 400 { Some((w, h)) } else { None }
+    });
+    if reason != "existing" && proof_size.is_none() {
         if let Some(g) = load_window_geom() {
             let on_screen = window.available_monitors().unwrap_or_default()
                 .iter().any(|m| {
@@ -9543,11 +9552,14 @@ fn present_main_window(window: &tauri::WebviewWindow, reason: &str) {
         let ms = monitor.size();
         let mp = monitor.position();
         // Target 1280x800 logical, clamped to 92% of the monitor.
-        let want_w = ((1100.0 * scale) as u32).min((ms.width as f64 * 0.92) as u32).max(640);
-        let want_h = ((700.0 * scale) as u32).min((ms.height as f64 * 0.92) as u32).max(480);
+        let (want_w, want_h) = match proof_size {
+            Some((w, h)) => (w, h),
+            None => (((1100.0 * scale) as u32).min((ms.width as f64 * 0.92) as u32).max(640),
+                     ((700.0 * scale) as u32).min((ms.height as f64 * 0.92) as u32).max(480)),
+        };
         let cur = window.outer_size().unwrap_or(tauri::PhysicalSize { width: want_w, height: want_h });
         // Resize only when clearly wrong (tiny, or bigger than screen).
-        let (w, h) = if cur.width < 640 || cur.height < 480
+        let (w, h) = if proof_size.is_some() || cur.width < 640 || cur.height < 480
             || cur.width > ms.width || cur.height > ms.height {
             let _ = window.set_size(tauri::PhysicalSize { width: want_w, height: want_h });
             (want_w, want_h)

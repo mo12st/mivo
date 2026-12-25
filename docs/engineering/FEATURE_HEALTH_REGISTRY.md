@@ -286,6 +286,46 @@ v1.8.109; 1251 tests green at v1.8.128) + Rust `cargo test`, both gated by `preb
   it plays the best source available at the best scaler. The real source and
   the real output are both kept and logged once per play as
   `diag-native-scale source=WxH output=WxH upscale=<profile> upscaled=<bool>`
+- Pointer (HTML-row controls): picture mouse activity reaches the app
+  through a WH_MOUSE_LL hook on a dedicated message-pumping thread,
+  filtered to the picture rect AND to the picture being the topmost
+  window at the point (WindowFromPoint parent/owner chain reaching
+  the container), feeding `mivo://mpv-pointer` through a bounded
+  queue and an emitter thread so the proc itself never logs or
+  emits; the earlier SetWindowSubclass of mpv's child never
+  installed (cross-thread, run 51694500853) and is removed. Hook
+  install failure, install timeout and hook-thread death all fail
+  open: controls never idle-hide that play. A generation slot per
+  start keeps a late-installing timed-out hook from double-firing
+  beside the next play's. Diagnostics (never behaviour):
+  throttled emit counter/log in Rust (`mpv-pointer emit kind=...`,
+  summary at stop), received counter in JS, pause lines naming their
+  source (play-button/picture-click/keyboard/gamepad/external), and
+  panel-toggle lines. The live-proof harness asserts inside/outside
+  picture-rect clicks, button centres outside the container in screen
+  px, container == picture rect within 2px initially, pre-panel, and
+  after a real window move/resize/restore, container bottom at or
+  above the timeline top, panel point pid = app or WebView2
+  descendant, and one verdict line per stage (click, panel,
+  double-click fullscreen, hover, geometry); each pass snapshots its
+  own crash.log after stopping. Verdict arithmetic lives in
+  `scripts/native-proof-assertions.mjs`, executed by the harness and
+  tested behaviourally. Coverage: `player-mouse-hook.test.js`,
+  `player-proof-harness.test.js`, `player-review-fixes.test.js`.
+  Status: UNVERIFIED on Windows — needs CI click/panel/double-click
+  proof and an owner-PC frame/log
+- Review fixes (2026-12-25, UNVERIFIED on Windows/device): native
+  fullscreen is one window mechanism (double-click, button, F,
+  gamepad) serialized through the fullscreen sequencer; a player
+  panel shrinks the picture to its larger side instead of hiding
+  it whole (modal still hides), and a picture click dismisses an
+  open panel without pausing; the rect cache records only
+  confirmed `mpv_place` results and retries failures; EOF before
+  90% of a known duration (or before anything played) fails over
+  instead of completing; aid/sid is authoritative for track
+  checks; stale native state / hook-failure reset per attempt.
+  Pure decisions in `orchestrator.js` (`nativeEofVerdict`,
+  `nativeTrackSelected`, `panelShrunkRect`), tested behaviourally
 - Verification: CI `native-install-proof` and `native-bar-proof` artifacts
   (frames + JSON); owner-PC frame still required for the final look
 - Status: PARTIAL — delivery and drawing proven in CI, including the loader

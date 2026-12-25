@@ -99,6 +99,42 @@ const snapshot = `(() => {
     audiosubs: (() => { const b=document.querySelector('#p-audiosubs');
       if(!b) return null; const r=b.getBoundingClientRect();
       return {x:Math.round(r.x),y:Math.round(r.y),w:Math.round(r.width),h:Math.round(r.height)}; })(),
+    // The picture rect the page asks Rust for, recomputed the same way
+    // nativeVideoRect() in main.js computes it: player rect minus the
+    // header band on top and the control strip (timeline top) below,
+    // reserving Skip/Next-Up while shown, clipped to the viewport.
+    // CSS pixels, one decimal: the harness scales by dpr and compares
+    // against the native container window's screen rect (<=2px).
+    picture: (() => {
+      if (!el) return null;
+      const r = el.getBoundingClientRect();
+      const top = el.querySelector('.top')?.getBoundingClientRect();
+      const inset = top ? Math.max(0, Math.round(top.bottom - r.top)) : 0;
+      const tl = el.querySelector('#p-tl')?.getBoundingClientRect()
+        || el.querySelector('.ctl')?.getBoundingClientRect();
+      let bottom = tl ? Math.max(0, Math.round(r.top + r.height - tl.top)) : 0;
+      for (const sel of ['#p-skip', '#p-nextup']) {
+        const n = el.querySelector(sel);
+        if (n && !n.hidden)
+          bottom = Math.max(bottom,
+            Math.round(r.top + r.height - n.getBoundingClientRect().top) + 8);
+      }
+      const left = Math.max(0, r.left), topEdge = Math.max(0, r.top + inset);
+      const right = Math.min(window.innerWidth, r.left + r.width);
+      const bottomEdge = Math.min(window.innerHeight, r.top + r.height - bottom);
+      if (right - left < 2 || bottomEdge - topEdge < 2) return null;
+      const one = (v) => Math.round(v * 10) / 10;
+      return { x: one(left), y: one(topEdge),
+               w: one(right - left), h: one(bottomEdge - topEdge) };
+    })(),
+    timeline: (() => { const t = document.querySelector('#p-tl');
+      if (!t) return null; const r = t.getBoundingClientRect();
+      const one = (v) => Math.round(v * 10) / 10;
+      return { x: one(r.x), y: one(r.y), w: one(r.width), h: one(r.height) }; })(),
+    ctl: (() => { const c = document.querySelector('#player .ctl');
+      if (!c) return null; const r = c.getBoundingClientRect();
+      return { x: Math.round(r.x), y: Math.round(r.y),
+               w: Math.round(r.width), h: Math.round(r.height) }; })(),
     vol: document.querySelector('#p-vol')?.value || null,
     speed: document.querySelector('#p-speedlabel')?.textContent || null,
     nativeRows: document.querySelectorAll('[data-naudio],[data-nsub]').length,
@@ -174,6 +210,7 @@ async function main() {
   log(`player=${JSON.stringify(snap.player)} dpr=${snap.dpr} inner=${snap.inner.w}x${snap.inner.h}`);
   log(`video=${JSON.stringify(snap.video)}`);
   log(`play=${JSON.stringify(snap.play)} time=${JSON.stringify(snap.timeText)} ctl=${snap.ctlDisplay}`);
+  log(`picture=${JSON.stringify(snap.picture)} timeline=${JSON.stringify(snap.timeline)} audiosubs=${JSON.stringify(snap.audiosubs)}`);
   log(`fail=${JSON.stringify(snap.fail)}`);
   for (const l of snap.ring.slice(-8)) log(`ring ${l.replace(/^\S+\s+/, "")}`);
   ws.close();

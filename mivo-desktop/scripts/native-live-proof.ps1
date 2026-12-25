@@ -173,6 +173,7 @@ Add-Type @"
 using System;
 using System.Runtime.InteropServices;
 public struct NativeRect { public int Left, Top, Right, Bottom; }
+public struct NativePoint { public int X, Y; }
 public class NativeWin {
   [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, ref NativeRect r);
   [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
@@ -182,6 +183,9 @@ public class NativeWin {
   [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
   [DllImport("user32.dll")] public static extern void mouse_event(uint flags, uint dx, uint dy, uint data, IntPtr extra);
   [DllImport("user32.dll")] public static extern int GetSystemMetrics(int index);
+  [DllImport("user32.dll")] public static extern IntPtr WindowFromPoint(NativePoint p);
+  [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
+  [DllImport("user32.dll")] public static extern bool SetWindowPos(IntPtr h, IntPtr after, int x, int y, int cx, int cy, uint flags);
 }
 "@
 
@@ -231,6 +235,105 @@ public class WinFind {
   }
 }
 "@
+
+# One verdict line per measured stage, so a run's log answers
+# click/panel/double-click/fullscreen as verdicts, not as a pile of
+# failures to reconstruct. A stage passes when it added no failure.
+$script:verdicts = @()
+function Verdict([string]$name, [int]$failedBefore) {
+  $added = $script:failed.Count - $failedBefore
+  $line = "verdict $name=$(if ($added -eq 0) { 'PASS' } else { 'FAIL' }) new-failures=$added"
+  Log $line
+  $script:verdicts += $line
+  return ($added -eq 0)
+}
+
+# The hook's throttled emit counter, read back from crash.log through
+# the same parser the JS suite tests. Diagnostic only: it tells
+# "the hook never fired" from "the page ignored it".
+function Get-EmitCounts {
+  $json = & node mivo-desktop/scripts/native-proof-assertions.mjs emit $crashLog
+  if (-not $json) { return [pscustomobject]@{ total = 0; move = 0; down = 0; up = 0; rightdown = 0; wheel = 0 } }
+  return ($json | ConvertFrom-Json)
+}
+
+function Count-LogLines([string]$pattern) {
+  if (-not (Test-Path $crashLog)) { return 0 }
+  return @(Get-Content $crashLog | Where-Object { $_ -match $pattern }).Count
+}
+
+function Read-Geometry([string]$tag) {
+  & node mivo-desktop/scripts/native-geometry.mjs 9222 $outFull 2>&1 |
+    ForEach-Object { Log "$tag harness: $_" }
+  return (Get-Content (Join-Path $outFull "geometry.json") -Raw | ConvertFrom-Json)
+}
+
+# The permanent rect invariants, judged by native-proof-assertions.mjs
+# (the arithmetic the JS suite tests): container == picture rect
+# within 2px on every edge, container bottom at or above the timeline
+# top, play/audio-subs button centres outside the container in screen
+# pixels, picture centre inside it.
+function Assert-GeometryRects([string]$tag, $geoJson, [IntPtr]$appHandle) {
+  $shape = ""
+  $win = [WinFind]::FindNative($appHandle, [uint32]$script:AppPid, [ref]$shape)
+  if ($win -eq [IntPtr]::Zero) {
+    $script:failed += "geometry-rects-$tag`: no native container window to measure"
+    Log "geometry-rects-$tag`: container=missing"
+    return
+  }
+  $cr = New-Object NativeRect
+  [void][NativeWin]::GetWindowRect($win, [ref]$cr)
+  $origin = New-Object NativeRect
+  [void][NativeWin]::ClientToScreen($appHandle, [ref]$origin)
+  $payload = [ordered]@{
+    container = @{ left = $cr.Left; top = $cr.Top; right = $cr.Right; bottom = $cr.Bottom }
+    picture = $geoJson.picture
+    timeline = $geoJson.timeline
+    play = $geoJson.play
+    audiosubs = $geoJson.audiosubs
+    origin = @{ x = $origin.Left; y = $origin.Top }
+    dpr = $geoJson.dpr
+    tolerance = 2
+  }
+  $payloadFile = Join-Path $outFull "geometry-assert-$tag.json"
+  $payload | ConvertTo-Json -Depth 5 | Set-Content -Path $payloadFile
+  $out = & node mivo-desktop/scripts/native-proof-assertions.mjs geometry $payloadFile
+  $code = $LASTEXITCODE
+  $out | ForEach-Object { Log "geometry-rects-$tag`: $_" }
+  Log "geometry-rects-$tag`: container=$($cr.Left),$($cr.Top)-$($cr.Right),$($cr.Bottom) shape=$shape visible=$([NativeWin]::IsWindowVisible($win))"
+  if ($code -ne 0) {
+    $script:failed += "geometry-rects-$tag`: container/picture/button rect invariants failed (see geometry-assert-$tag.json)"
+  }
+}
+
+# WindowFromPoint over the HTML row lands on a WebView2 window: its
+# process is a descendant of the app, not the app pid. Walk the parent
+# chain and let the tested pid verdict accept app-or-descendant only.
+function Assert-PointPid([string]$tag, [uint32]$pointPid) {
+  $chain = @()
+  try {
+    $current = $pointPid
+    for ($i = 0; $i -lt 8; $i++) {
+      $proc = Get-CimInstance Win32_Process -Filter "ProcessId=$current" -ErrorAction Stop
+      if (-not $proc) { break }
+      $parent = [uint32]$proc.ParentProcessId
+      if ($parent -eq 0 -or $chain -contains $parent) { break }
+      $chain += $parent
+      $current = $parent
+    }
+  } catch {
+    Log "$tag pid-chain unreadable: $($_.Exception.Message)"
+  }
+  $payload = [ordered]@{ pid = $pointPid; appPid = [uint32]$script:AppPid; chain = @($chain) }
+  $payloadFile = Join-Path $outFull "pid-assert-$tag.json"
+  $payload | ConvertTo-Json -Depth 3 | Set-Content -Path $payloadFile
+  $out = & node mivo-desktop/scripts/native-proof-assertions.mjs pid $payloadFile
+  $code = $LASTEXITCODE
+  $out | ForEach-Object { Log "$tag pid: $_" }
+  if ($code -ne 0) {
+    $script:failed += "$tag`: window-from-point pid=$pointPid is neither the app nor a WebView2 descendant of it (chain $($chain -join '>'))"
+  }
+}
 
 function Start-App([string]$exe, [string]$exeArgs, [string]$tag, [string]$cdpPort) {
   $stdout = Join-Path $outFull "$tag.stdout.log"
@@ -566,7 +669,7 @@ $env:MIVO_WINDOW_SIZE = "960x640"
 # A measurement that cannot be read is its own named failure and the
 # click/fail-card passes still run: one reading bug must not suppress
 # the evidence this pass exists to produce.
-$clickBudgetSeconds = 90
+$clickBudgetSeconds = 110
 $fixtureSeconds = $null
 try {
   $fixtureRaw = (Invoke-WebRequest -Uri ($proofStream -replace "master\.m3u8$", "stream_video.m3u8") `
@@ -633,31 +736,53 @@ try {
     [void][NativeWin]::ClientToScreen($geo.MainWindowHandle, [ref]$origin)
     $cx = $origin.Left + [int](($geoJson.play.x + $geoJson.play.w / 2) * $geoJson.dpr)
     $cy = $origin.Top + [int](($geoJson.play.y + $geoJson.play.h / 2) * $geoJson.dpr)
+    # Permanent rect invariants before any click: the container is the
+    # picture rect (<=2px), its bottom stays above the timeline, and
+    # the button centres are outside it in screen pixels.
+    $rectsBefore = $failed.Count
+    Assert-GeometryRects "initial" $geoJson $geo.MainWindowHandle
+    [void](Verdict "geometry-rects-initial" $rectsBefore)
     # Control case first: a real click outside the picture rect (the
     # empty right end of the header strip) must change nothing - the
     # clock keeps moving. Without it a stopped clock could be a dead
     # player, and a pass would prove only that some click happened.
     $ctlX = $origin.Left + [int](($geoJson.inner.w - 24) * $geoJson.dpr)
     $ctlY = $origin.Top + [int](24 * $geoJson.dpr)
+    $outsideBefore = $failed.Count
     Log "click-control: OS click outside picture at screen $ctlX,$ctlY time-before=$($geoJson.timeText)"
     [void][NativeWin]::SetForegroundWindow($geo.MainWindowHandle)
     [void][NativeWin]::SetCursorPos($ctlX, $ctlY)
-    Start-Sleep -Milliseconds 300
+    # Settle first: the transit to this point may cross the picture and
+    # emit moves; the snapshot after settling is what the click itself
+    # must not change. Outside the picture rect the hook forwards
+    # nothing, so down/up emits and pause lines must not move.
+    Start-Sleep -Milliseconds 600
+    $emitBeforeOutside = Get-EmitCounts
+    $pauseBeforeOutside = Count-LogLines 'native-pause state='
     [NativeWin]::mouse_event(0x0002, 0, 0, 0, [IntPtr]::Zero)
     Start-Sleep -Milliseconds 80
     [NativeWin]::mouse_event(0x0004, 0, 0, 0, [IntPtr]::Zero)
     Start-Sleep -Seconds 2
     & node mivo-desktop/scripts/native-geometry.mjs 9222 $outFull 2>&1 | ForEach-Object { Log "click-control harness: $_" }
     $ctlAfter = (Get-Content (Join-Path $outFull "geometry.json") -Raw | ConvertFrom-Json).timeText
-    Log "click-control: time after=$ctlAfter"
+    $emitAfterOutside = Get-EmitCounts
+    Log "click-control: time after=$ctlAfter emit down $($emitBeforeOutside.down)->$($emitAfterOutside.down) up $($emitBeforeOutside.up)->$($emitAfterOutside.up)"
     if (-not $ctlAfter -or $ctlAfter -eq $geoJson.timeText) {
       $failed += "click-control: the clock stopped after a click outside the picture ($($geoJson.timeText) -> $ctlAfter), so the harness is not clicking where it thinks"
     }
+    if ($emitAfterOutside.down -ne $emitBeforeOutside.down -or $emitAfterOutside.up -ne $emitBeforeOutside.up) {
+      $failed += "click-control: a click outside the picture rect was forwarded as a picture click (emit down $($emitBeforeOutside.down)->$($emitAfterOutside.down) up $($emitBeforeOutside.up)->$($emitAfterOutside.up))"
+    }
+    if ((Count-LogLines 'native-pause state=') -ne $pauseBeforeOutside) {
+      $failed += "click-control: a click outside the picture changed the pause state"
+    }
+    [void](Verdict "click-outside-picture" $outsideBefore)
     # The control case and its geometry reads outlast the idle timer, so
     # the row can be opacity:0 / pointer-events:none by now. A real cursor
     # sweep across the row is the user action that wakes it; wait until
     # geometry says the row accepts pointers before the OS click, instead
     # of clicking a faded row and calling the button dead.
+    $wakeBefore = $failed.Count
     $wakeGeo = $null
     $wakeCeiling = (Get-Date).AddSeconds(15)
     while ((Get-Date) -lt $wakeCeiling) {
@@ -679,10 +804,28 @@ try {
         $wakeGeo.atPlay.ctlPointer -eq "none") {
       $failed += "click-wake: the control row never became pointer-accepting after a real cursor sweep (idle=$($wakeGeo.idle) atPlay=$($wakeGeo.atPlay | ConvertTo-Json -Compress))"
     }
+    [void](Verdict "click-wake" $wakeBefore)
     $ctlAfter = $wakeGeo.timeText
-    Log "click: OS click on play at screen $cx,$cy time-before=$ctlAfter"
-    $diag = "play=$($geoJson.play | ConvertTo-Json -Compress) inner=$($geoJson.inner | ConvertTo-Json -Compress) dpr=$($geoJson.dpr) origin=$($origin.Left),$($origin.Top) class=$($geoJson.playerClass) atPlay=$($wakeGeo.atPlay | ConvertTo-Json -Compress)"
+    # Layout can move while the wake sweep runs; click the rect geometry
+    # just measured, not the one from before the control case.
+    if ($wakeGeo.play) {
+      $cx = $origin.Left + [int](($wakeGeo.play.x + $wakeGeo.play.w / 2) * $wakeGeo.dpr)
+      $cy = $origin.Top + [int](($wakeGeo.play.y + $wakeGeo.play.h / 2) * $wakeGeo.dpr)
+    }
+    $point = New-Object NativePoint; $point.X = $cx; $point.Y = $cy
+    $pointWin = [NativeWin]::WindowFromPoint($point)
+    $pointPid = [uint32]0
+    [void][NativeWin]::GetWindowThreadProcessId($pointWin, [ref]$pointPid)
+    $clickBefore = $failed.Count
+    Log "click: OS click on play at screen $cx,$cy time-before=$ctlAfter window-from-point=$pointWin pid=$pointPid app-pid=$($script:AppPid)"
+    Assert-PointPid "click" $pointPid
+    $diag = "play=$($wakeGeo.play | ConvertTo-Json -Compress) inner=$($wakeGeo.inner | ConvertTo-Json -Compress) dpr=$($wakeGeo.dpr) origin=$($origin.Left),$($origin.Top) class=$($wakeGeo.playerClass) atPlay=$($wakeGeo.atPlay | ConvertTo-Json -Compress) pointWin=$pointWin pointPid=$pointPid appPid=$($script:AppPid)"
     Write-Host "::warning title=click-diag::$($diag -replace '%', '%25')"
+    # The button sits below the picture, so this click must pause via
+    # the page (source=play-button) and must not be forwarded by the
+    # picture hook at all.
+    $emitBeforeClick = Get-EmitCounts
+    $pauseSourceBeforeClick = Count-LogLines 'native-pause state=paused .*source=play-button'
     [void][NativeWin]::SetForegroundWindow($geo.MainWindowHandle)
     [void][NativeWin]::SetCursorPos($cx, $cy)
     Move-Cursor $cx $cy
@@ -708,6 +851,15 @@ try {
     if (-not $pauseLines.Count) {
       $failed += "click: no 'native-pause state=paused' line in crash.log, so paused cannot be told from dead"
     }
+    $emitAfterClick = Get-EmitCounts
+    Log "click: pause-source play-button lines $pauseSourceBeforeClick->$(Count-LogLines 'native-pause state=paused .*source=play-button') emit down $($emitBeforeClick.down)->$($emitAfterClick.down) up $($emitBeforeClick.up)->$($emitAfterClick.up)"
+    if ((Count-LogLines 'native-pause state=paused .*source=play-button') -le $pauseSourceBeforeClick) {
+      $failed += "click: no 'native-pause state=paused ... source=play-button' line, so the pause cannot be attributed to the HTML button"
+    }
+    if ($emitAfterClick.down -ne $emitBeforeClick.down -or $emitAfterClick.up -ne $emitBeforeClick.up) {
+      $failed += "click: the play-button click was also forwarded by the picture hook (emit down $($emitBeforeClick.down)->$($emitAfterClick.down) up $($emitBeforeClick.up)->$($emitAfterClick.up)), so the button centre is inside the picture rect"
+    }
+    [void](Verdict "click-play-button" $clickBefore)
     function Click-At([int]$x, [int]$y) {
       [void][NativeWin]::SetForegroundWindow($geo.MainWindowHandle)
       # Arrive like a hand, not a teleport: the idle row and the forwarded
@@ -727,14 +879,20 @@ try {
       return (Get-Content (Join-Path $outFull "geometry.json") -Raw | ConvertFrom-Json).timeText
     }
     # Resume from the same button: pause alone could be a dead player.
+    $resumeBefore = $failed.Count
+    $resumeSourceBefore = Count-LogLines 'native-pause state=playing .*source=play-button'
     $resumed1 = Click-At $cx $cy
     Start-Sleep -Seconds 2
     & node mivo-desktop/scripts/native-geometry.mjs 9222 $outFull 2>&1 | ForEach-Object { Log "click harness: $_" }
     $resumed2 = (Get-Content (Join-Path $outFull "geometry.json") -Raw | ConvertFrom-Json).timeText
-    Log "click-resume: time=$resumed1 two-seconds-later=$resumed2"
+    Log "click-resume: time=$resumed1 two-seconds-later=$resumed2 pause-source play-button playing lines $resumeSourceBefore->$(Count-LogLines 'native-pause state=playing .*source=play-button')"
     if (-not $resumed2 -or $resumed1 -eq $resumed2) {
       $failed += "click-resume: the clock did not move after a second OS click on play ($resumed1 -> $resumed2)"
     }
+    if ((Count-LogLines 'native-pause state=playing .*source=play-button') -le $resumeSourceBefore) {
+      $failed += "click-resume: no 'native-pause state=playing ... source=play-button' line, so the resume cannot be attributed to the HTML button"
+    }
+    [void](Verdict "click-resume" $resumeBefore)
     # The picture itself: click-through must reach the app surface and
     # toggle pause, then resume. This is the click he makes on a film.
     $shapePic = ""
@@ -745,26 +903,47 @@ try {
       $pr = New-Object NativeRect
       [void][NativeWin]::GetWindowRect($picWin, [ref]$pr)
       $px = [int](($pr.Left + $pr.Right) / 2); $py = [int](($pr.Top + $pr.Bottom) / 2)
-      Log "click-picture: OS click at picture centre $px,$py shape=$shapePic"
+      # Inside the picture rect the hook must forward the click: emit
+      # down/up counts rise, the page receives it, and the pause line
+      # names picture-click as its source.
+      $picBefore = $failed.Count
+      $emitBeforePic = Get-EmitCounts
+      $picSourceBefore = Count-LogLines 'native-pause state=paused .*source=picture-click'
+      Log "click-picture: OS click at picture centre $px,$py shape=$shapePic emit down=$($emitBeforePic.down) up=$($emitBeforePic.up)"
       $picPaused1 = Click-At $px $py
       Start-Sleep -Seconds 2
       & node mivo-desktop/scripts/native-geometry.mjs 9222 $outFull 2>&1 | ForEach-Object { Log "click harness: $_" }
       $picPaused2 = (Get-Content (Join-Path $outFull "geometry.json") -Raw | ConvertFrom-Json).timeText
-      Log "click-picture: time=$picPaused1 two-seconds-later=$picPaused2"
+      $emitAfterPic = Get-EmitCounts
+      Log "click-picture: time=$picPaused1 two-seconds-later=$picPaused2 emit down $($emitBeforePic.down)->$($emitAfterPic.down) up $($emitBeforePic.up)->$($emitAfterPic.up) pause-source picture-click lines $picSourceBefore->$(Count-LogLines 'native-pause state=paused .*source=picture-click')"
       if (-not $picPaused1 -or $picPaused1 -ne $picPaused2) {
         $failed += "click-picture: clicking the picture did not pause ($picPaused1 -> $picPaused2), so hit-testing still stops at the native window"
       }
+      if ($emitAfterPic.down -le $emitBeforePic.down -or $emitAfterPic.up -le $emitBeforePic.up) {
+        $failed += "click-picture: the hook emitted no down/up for a click inside the picture rect (down $($emitBeforePic.down)->$($emitAfterPic.down) up $($emitBeforePic.up)->$($emitAfterPic.up))"
+      }
+      if ((Count-LogLines 'native-pause state=paused .*source=picture-click') -le $picSourceBefore) {
+        $failed += "click-picture: no 'native-pause state=paused ... source=picture-click' line, so the pause cannot be attributed to the forwarded picture click"
+      }
+      [void](Verdict "click-picture" $picBefore)
+      $picResumeBefore = $failed.Count
+      $picResumeSourceBefore = Count-LogLines 'native-pause state=playing .*source=picture-click'
       $picResumed1 = Click-At $px $py
       Start-Sleep -Seconds 2
       & node mivo-desktop/scripts/native-geometry.mjs 9222 $outFull 2>&1 | ForEach-Object { Log "click harness: $_" }
       $picResumed2 = (Get-Content (Join-Path $outFull "geometry.json") -Raw | ConvertFrom-Json).timeText
-      Log "click-picture-resume: time=$picResumed1 two-seconds-later=$picResumed2"
+      Log "click-picture-resume: time=$picResumed1 two-seconds-later=$picResumed2 pause-source picture-click playing lines $picResumeSourceBefore->$(Count-LogLines 'native-pause state=playing .*source=picture-click')"
       if (-not $picResumed2 -or $picResumed1 -eq $picResumed2) {
         $failed += "click-picture-resume: clicking the picture again did not resume ($picResumed1 -> $picResumed2)"
       }
+      if ((Count-LogLines 'native-pause state=playing .*source=picture-click') -le $picResumeSourceBefore) {
+        $failed += "click-picture-resume: no 'native-pause state=playing ... source=picture-click' line, so the resume cannot be attributed to the forwarded picture click"
+      }
+      [void](Verdict "click-picture-resume" $picResumeBefore)
       # Hover over the picture must wake the HTML row (forwarded move).
       # First prove the row actually went idle; waking an awake row would
       # pass without any forwarded pointer reaching the app.
+      $hoverBefore = $failed.Count
       $idleGeo = $null
       $idleCeiling = (Get-Date).AddSeconds(10)
       while ((Get-Date) -lt $idleCeiling) {
@@ -777,6 +956,7 @@ try {
       if (-not $idleGeo.idle) { $failed += "hover: controls never went idle, so hover wake was not measured" }
       # Sweep across the picture with real move events; a teleport to the
       # centre proved nothing about forwarded hover on the runner.
+      $receivedMoveBefore = Count-LogLines 'diag-native-pointer received kind=move'
       [void][NativeWin]::SetForegroundWindow($geo.MainWindowHandle)
       foreach ($dx in @(-160, -80, 0, 80, 0)) {
         [void][NativeWin]::SetCursorPos(($px + $dx), $py)
@@ -786,8 +966,12 @@ try {
       Start-Sleep -Milliseconds 600
       & node mivo-desktop/scripts/native-geometry.mjs 9222 $outFull 2>&1 | ForEach-Object { Log "hover harness: $_" }
       $hoverJson = Get-Content (Join-Path $outFull "geometry.json") -Raw | ConvertFrom-Json
-      Log "hover: idle=$($hoverJson.idle) class=$($hoverJson.playerClass)"
+      Log "hover: idle=$($hoverJson.idle) class=$($hoverJson.playerClass) received-move lines $receivedMoveBefore->$(Count-LogLines 'diag-native-pointer received kind=move')"
       if ($hoverJson.idle) { $failed += "hover: picture hover did not wake controls" }
+      if ((Count-LogLines 'diag-native-pointer received kind=move') -le $receivedMoveBefore) {
+        $failed += "hover: no forwarded move reached the page during the picture sweep (diag-native-pointer received kind=move did not increase)"
+      }
+      [void](Verdict "hover" $hoverBefore)
       # Double-click centre toggles fullscreen, second exits.
       function DblClick-At([int]$x, [int]$y) {
         [void][NativeWin]::SetForegroundWindow($geo.MainWindowHandle)
@@ -805,38 +989,133 @@ try {
         & node mivo-desktop/scripts/native-geometry.mjs 9222 $outFull 2>&1 | ForEach-Object { Log "dblclick harness: $_" }
         return (Get-Content (Join-Path $outFull "geometry.json") -Raw | ConvertFrom-Json)
       }
+      $dblBefore = $failed.Count
+      $fsOnLinesBefore = Count-LogLines 'diag-native-fullscreen on=true'
+      $fsOffLinesBefore = Count-LogLines 'diag-native-fullscreen on=false'
       $fsJson = DblClick-At $px $py
       $fsOn = $fsJson.fullscreen -or $fsJson.windowFullscreen
-      Log "dblclick: fullscreen=$($fsJson.fullscreen) windowFullscreen=$($fsJson.windowFullscreen)"
+      Log "dblclick: fullscreen=$($fsJson.fullscreen) windowFullscreen=$($fsJson.windowFullscreen) diag on=true lines $fsOnLinesBefore->$(Count-LogLines 'diag-native-fullscreen on=true')"
       if (-not $fsOn) { $failed += "dblclick: centre double-click did not enter fullscreen" }
+      if ((Count-LogLines 'diag-native-fullscreen on=true') -le $fsOnLinesBefore) {
+        $failed += "dblclick: no 'diag-native-fullscreen on=true' line, so entering fullscreen cannot be attributed to the forwarded double-click"
+      }
       $fsCx = [int](($fsJson.inner.w * $fsJson.dpr) / 2)
       $fsCy = [int](($fsJson.inner.h * $fsJson.dpr) / 2)
       $fsJson2 = DblClick-At $fsCx $fsCy
       $fsOff = -not ($fsJson2.fullscreen -or $fsJson2.windowFullscreen)
-      Log "dblclick-exit: fullscreen=$($fsJson2.fullscreen) windowFullscreen=$($fsJson2.windowFullscreen)"
+      Log "dblclick-exit: fullscreen=$($fsJson2.fullscreen) windowFullscreen=$($fsJson2.windowFullscreen) diag on=false lines $fsOffLinesBefore->$(Count-LogLines 'diag-native-fullscreen on=false')"
       if (-not $fsOff) { $failed += "dblclick: second centre double-click did not exit fullscreen" }
-      # Audio/subs panel opens above the picture (picture hidden), closes back.
+      if ((Count-LogLines 'diag-native-fullscreen on=false') -le $fsOffLinesBefore) {
+        $failed += "dblclick: no 'diag-native-fullscreen on=false' line, so exiting fullscreen cannot be attributed to the forwarded double-click"
+      }
+      [void](Verdict "dblclick-fullscreen" $dblBefore)
+      # Audio/subs panel opens beside the picture (picture shrunk to
+      # the panel's larger side, not hidden whole), closes back.
+      # Fullscreen exit can move the window, so origin and button rect are
+      # measured again here instead of reusing pre-fullscreen coordinates.
+      $panelBefore = $failed.Count
+      & node mivo-desktop/scripts/native-geometry.mjs 9222 $outFull 2>&1 | ForEach-Object { Log "panel harness: $_" }
       $panelJson = Get-Content (Join-Path $outFull "geometry.json") -Raw | ConvertFrom-Json
+      # Fresh rect invariants at the post-fullscreen geometry, so the
+      # panel button centre is proven outside the container at the
+      # coordinates about to be clicked, not the pre-fullscreen ones.
+      # The container re-places on the state clock after fullscreen
+      # exit; give it a beat so a transient lag is not judged as drift.
+      Start-Sleep -Milliseconds 1000
+      Assert-GeometryRects "pre-panel" $panelJson $geo.MainWindowHandle
       if ($panelJson.audiosubs) {
-        $ax = $origin.Left + [int](($panelJson.audiosubs.x + $panelJson.audiosubs.w/2) * $panelJson.dpr)
-        $ay = $origin.Top + [int](($panelJson.audiosubs.y + $panelJson.audiosubs.h/2) * $panelJson.dpr)
+        $panelOrigin = New-Object NativeRect
+        [void][NativeWin]::ClientToScreen($geo.MainWindowHandle, [ref]$panelOrigin)
+        $ax = $panelOrigin.Left + [int](($panelJson.audiosubs.x + $panelJson.audiosubs.w/2) * $panelJson.dpr)
+        $ay = $panelOrigin.Top + [int](($panelJson.audiosubs.y + $panelJson.audiosubs.h/2) * $panelJson.dpr)
+        $panelPoint = New-Object NativePoint; $panelPoint.X = $ax; $panelPoint.Y = $ay
+        $panelWin = [NativeWin]::WindowFromPoint($panelPoint)
+        $panelPid = [uint32]0
+        [void][NativeWin]::GetWindowThreadProcessId($panelWin, [ref]$panelPid)
+        Log "panel: OS click at screen $ax,$ay origin=$($panelOrigin.Left),$($panelOrigin.Top) window-from-point=$panelWin pid=$panelPid app-pid=$($script:AppPid) idle=$($panelJson.idle)"
+        # The point belongs to a WebView2 descendant of the app, not
+        # the app pid itself; anything foreign means the click would
+        # land on another program.
+        Assert-PointPid "panel" $panelPid
+        $panelOpenLinesBefore = Count-LogLines 'diag-panel-toggle panel=aspanel open=true'
+        $panelCloseLinesBefore = Count-LogLines 'diag-panel-toggle panel=aspanel open=false'
         [void](Click-At $ax $ay)
         $openJson = Get-Content (Join-Path $outFull "geometry.json") -Raw | ConvertFrom-Json
-        Log "panel: aspanel-hidden=$($openJson.panels.'#p-aspanel') nativeRows=$($openJson.nativeRows)"
+        Log "panel: aspanel-hidden=$($openJson.panels.'#p-aspanel') nativeRows=$($openJson.nativeRows) toggle open=true lines $panelOpenLinesBefore->$(Count-LogLines 'diag-panel-toggle panel=aspanel open=true')"
         if ($openJson.panels.'#p-aspanel') { $failed += "panel: audio/subs panel did not open" }
+        if ((Count-LogLines 'diag-panel-toggle panel=aspanel open=true') -le $panelOpenLinesBefore) {
+          $failed += "panel: no 'diag-panel-toggle panel=aspanel open=true' line, so the click cannot be shown to have reached the button"
+        }
         [void](Click-At $ax $ay)
-      }
+        $closedJson = Get-Content (Join-Path $outFull "geometry.json") -Raw | ConvertFrom-Json
+        Log "panel-close: aspanel-hidden=$($closedJson.panels.'#p-aspanel') toggle open=false lines $panelCloseLinesBefore->$(Count-LogLines 'diag-panel-toggle panel=aspanel open=false')"
+        if (-not $closedJson.panels.'#p-aspanel') { $failed += "panel: audio/subs panel did not close" }
+        if ((Count-LogLines 'diag-panel-toggle panel=aspanel open=false') -le $panelCloseLinesBefore) {
+          $failed += "panel: no 'diag-panel-toggle panel=aspanel open=false' line, so the closing click cannot be shown to have reached the button"
+        }
+      } else { $failed += "panel: no audio/subs button rect in geometry.json" }
+      [void](Verdict "panel" $panelBefore)
     }
   }
 } catch { $failed += "click: assertion threw: $($_.Exception.Message)" }
+# Move and resize the app window for real and re-judge the rect
+# invariants at each shape: the container is a top-level window, so it
+# only follows the picture if the re-place path works. Independent of
+# the click stages above, and the window is always restored.
+$moveResizeBefore = $failed.Count
+$appRect = New-Object NativeRect
+try {
+  [void][NativeWin]::GetWindowRect($geo.MainWindowHandle, [ref]$appRect)
+  $appW = $appRect.Right - $appRect.Left; $appH = $appRect.Bottom - $appRect.Top
+  $screenW = [NativeWin]::GetSystemMetrics(0); $screenH = [NativeWin]::GetSystemMetrics(1)
+  $moveDx = if ($appRect.Right + 48 -le $screenW) { 48 } else { -48 }
+  $moveDy = if ($appRect.Bottom + 32 -le $screenH) { 32 } else { -32 }
+  Log "geometry-move: app window $($appRect.Left),$($appRect.Top) ${appW}x${appH}, moving by $moveDx,$moveDy"
+  # SWP_NOZORDER (0x0004) | SWP_NOACTIVATE (0x0010)
+  [void][NativeWin]::SetWindowPos($geo.MainWindowHandle, [IntPtr]::Zero,
+    ($appRect.Left + $moveDx), ($appRect.Top + $moveDy), $appW, $appH, 0x0014)
+  Start-Sleep -Milliseconds 1500
+  $movedJson = Read-Geometry "geometry-move"
+  Assert-GeometryRects "after-move" $movedJson $geo.MainWindowHandle
+  $resizedW = [math]::Max(640, $appW - 96); $resizedH = [math]::Max(480, $appH - 64)
+  Log "geometry-resize: app window to ${resizedW}x${resizedH}"
+  [void][NativeWin]::SetWindowPos($geo.MainWindowHandle, [IntPtr]::Zero,
+    ($appRect.Left + $moveDx), ($appRect.Top + $moveDy), $resizedW, $resizedH, 0x0014)
+  Start-Sleep -Milliseconds 1500
+  $resizedJson = Read-Geometry "geometry-resize"
+  Assert-GeometryRects "after-resize" $resizedJson $geo.MainWindowHandle
+} catch {
+  $failed += "geometry-move-resize: assertion threw: $($_.Exception.Message)"
+} finally {
+  if ($appRect.Right -gt $appRect.Left) {
+    [void][NativeWin]::SetWindowPos($geo.MainWindowHandle, [IntPtr]::Zero,
+      $appRect.Left, $appRect.Top,
+      ($appRect.Right - $appRect.Left), ($appRect.Bottom - $appRect.Top), 0x0014)
+    Start-Sleep -Milliseconds 1500
+    try {
+      $restoredJson = Read-Geometry "geometry-restore"
+      Assert-GeometryRects "after-restore" $restoredJson $geo.MainWindowHandle
+    } catch {
+      $failed += "geometry-restore: assertion threw: $($_.Exception.Message)"
+    }
+  }
+}
+[void](Verdict "geometry-move-resize" $moveResizeBefore)
 [void](Grab-NativePicture $geo.MainWindowHandle "geometry")
 [void](Capture-Window $geo.MainWindowHandle (Join-Path $outFull "geometry-app.png"))
 Log "geometry: app window grabbed -> geometry-app.png"
 $geoMpv = Join-Path $outFull "geometry-mpv.png"
 if (Test-Path $geoMpv) { Log "geometry: mpv's own screenshot $((Get-Item $geoMpv).Length) bytes -> geometry-mpv.png" }
 else { Log "geometry: mpv wrote no screenshot at $geoMpv" }
-if (Test-Path $crashLog) { Copy-Item $crashLog (Join-Path $outFull "crash.log.geometry") -Force }
+# Snapshot after the stop, not before: copying while the app lives
+# loses the tail of this pass's log (emit summary included) and can
+# catch a half-written line. geometry.json is snapshotted too, since
+# the failure-card pass overwrites it.
 Stop-App $geo "geometry"
+if (Test-Path $crashLog) { Copy-Item $crashLog (Join-Path $outFull "crash.log.geometry") -Force }
+if (Test-Path (Join-Path $outFull "geometry.json")) {
+  Copy-Item (Join-Path $outFull "geometry.json") (Join-Path $outFull "geometry-pass.json") -Force
+}
 Remove-Item $crashLog -ErrorAction SilentlyContinue
 
 # Failure-card pass: the controlled stream with a wrong referer 403s, mpv
@@ -868,8 +1147,13 @@ try {
   if ($failVisible) { $failed += "failure-card: the dead native window still covers the failure card" }
 } catch { $failed += "failure-card: assertion threw: $($_.Exception.Message)" }
 [void](Capture-Window $failApp.MainWindowHandle (Join-Path $outFull "failure-card-app.png"))
-if (Test-Path $crashLog) { Copy-Item $crashLog (Join-Path $outFull "crash.log.failure-card") -Force }
+# Same snapshot rule as the geometry pass: stop first, then copy, so
+# this pass's log is complete and never mixed with the next pass's.
 Stop-App $failApp "failure-card"
+if (Test-Path $crashLog) { Copy-Item $crashLog (Join-Path $outFull "crash.log.failure-card") -Force }
+if (Test-Path (Join-Path $outFull "geometry.json")) {
+  Copy-Item (Join-Path $outFull "geometry.json") (Join-Path $outFull "failure-card-geometry.json") -Force
+}
 Remove-Item $crashLog -ErrorAction SilentlyContinue
 
 # HTML5 mechanism pass first: same controlled stream, engine off. This is
@@ -932,6 +1216,10 @@ Log "---- what this run cannot prove ----"
   "the picture is captured from the desktop, so it proves what was drawn, not what a speaker played"
 ) | ForEach-Object { Log "limit: $_" }
 
+if ($script:verdicts.Count) {
+  Log "stage verdicts:"
+  $script:verdicts | ForEach-Object { Log "  $_" }
+}
 if ($reported.Count) {
   Log "real-provider reality on this runner:"
   $reported | ForEach-Object { Log "reality: $_" }

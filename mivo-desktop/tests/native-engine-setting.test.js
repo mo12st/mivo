@@ -136,8 +136,8 @@ test("the native picture follows the player rectangle on resize and fullscreen",
   assert.match(mpv, /0x8000_0000 \| 0x1000_0000 \| 0x0200_0000/);
   assert.doesNotMatch(mpv, /0x4000_0000 \| 0x1000_0000/);
   assert.match(mpv, /ClientToScreen/);
-  assert.match(main, /invoke\("mpv_place", \{ x, y, w, h \}\)/);
-  assert.match(main, /nativeRect = null;\n    nativeScale = null;\n    nativeScaleLogged = false;\n    nativeSession = \{/);
+  assert.match(main, /invoke\("mpv_place", rect\)/);
+  assert.match(main, /nativeRect = null;\n    nativeRectPending = null;[\s\S]{0,600}nativeSession = \{/);
   assert.match(main, /function closePlayer\(keepFs = false, opts = \{\}\) \{\n  nativeSink = null;\n  nativeRect = null;/);
 });
 
@@ -286,7 +286,10 @@ test("the app row drives mpv and stays clickable below the picture", () => {
   assert.match(main, /querySelector\("#p-tl"\)/);
   const css = read("src/styles.css");
   assert.doesNotMatch(css, /\.pl\.native-on \.ctl\{display:none\}/);
-  assert.match(main, /if \(currentPlayback\?\.native\) \{ nativeCommand\("pause"\); return; \}/);
+  // Native toggle records who asked (pause-source diag) and still
+  // routes to mpv, never to the idle <video>.
+  assert.match(main, /if \(currentPlayback\?\.native\) \{\s*nativePauseIntent = \{ source, at: Date\.now\(\) \};/);
+  assert.match(main, /nativeCommand\("pause"\);\s*return;/);
   assert.match(main, /nativeCommand\("seek", seekTarget\.toFixed\(3\)\)/);
   assert.match(main, /nativeCommand\("volume", vol\.value\)/);
   assert.match(main, /nativeCommand\("mute", next \? "yes" : "no"\)/);

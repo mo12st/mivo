@@ -97,6 +97,33 @@ const phaseLog = (msg, fields) => {
   } catch { /* the ring never blocks a log line */ }
   appLog("phase", msg, fields);
 };
+// Diagnostic only: which control asked for the last native pause
+// toggle, so a pause line in crash.log names its source (the HTML play
+// button, a forwarded picture click, keyboard, gamepad) instead of
+// leaving the harness to infer it from timing. An intent older than
+// the window, or none at all (mpv's own bar, end of file), is
+// "external" — never attributed to a control that did not ask.
+const pauseSourceFor = (intent, now) => (
+  intent?.source && intent.source !== "unknown"
+    && Number.isFinite(intent.at) && now >= intent.at
+    && now - intent.at <= 5000
+    ? intent.source : "external");
+// Diagnostic only: every player panel toggle logs its resulting state,
+// so the proof harness can tell "the click never reached the button"
+// from "the button toggled and the panel did not paint".
+const diagPanelToggle = (panel, open) => {
+  phaseLog(`diag-panel-toggle panel=${panel} open=${!!open}`);
+};
+// Diagnostic only: forwarded picture pointer events the page actually
+// received, counted per kind. Clicks log each time (rare, and the
+// event the harness judges); moves log at most once per two seconds
+// and wheel every twentieth, so a sweep cannot flood crash.log.
+const shouldLogPointerReceived = (kind, count, now, lastMoveLogAt) => {
+  if (kind === "down" || kind === "up" || kind === "rightdown") return true;
+  if (kind === "move") return now - (lastMoveLogAt || 0) >= 2000;
+  if (kind === "wheel") return count % 20 === 1;
+  return false;
+};
 // Host only, never the signed URL: every player line names where it was
 // pointing without putting a token in the log.
 const hostOfUrl = (u) => {
@@ -15429,8 +15456,8 @@ function applyWindowForMode(mode) {
     : (mode === "fullscreen" || settings.fullscreenOnPlay !== false)
       ? "element" : "none";
   if (plan === "element") setPlayerFullscreen(true);
-  else if (document.fullscreenElement)
-    document.exitFullscreen?.().catch(() => {});
+  else if (document.fullscreenElement || nativeWindowFs || fsByPlayer)
+    setPlayerFullscreen(false);
 }
 function clearWatchRect() {
   lastWatchPin = null;
@@ -17201,58 +17228,76 @@ const tauriWin = () => window.__TAURI__?.window?.getCurrentWindow?.();
 // can never land after a close's exit.
 let fsByPlayer = false;
 let nativeWindowFs = false;
-// A forwarded native double-click is not a user gesture inside the
-// WebView document, so requestFullscreen() rejects it. The native
-// picture path therefore toggles the Tauri window itself; the HTML
-// button keeps element fullscreen on a real in-document click.
-async function toggleNativeWindowFullscreen() {
-  try {
-    if (document.fullscreenElement) {
-      await document.exitFullscreen();
-      nativeWindowFs = false; fsByPlayer = false;
-    } else {
+// One fullscreen mechanism per engine, one sequencer for both.
+// HTML5 keeps element fullscreen (the episode alone, v1.5.4). The
+// native picture is a top-level window over the element, and a
+// forwarded double-click is not a user gesture inside the WebView
+// document, so requestFullscreen() rejects it: native therefore
+// toggles the Tauri window itself — from the double-click, the
+// button, F and the gamepad alike. Two mechanisms fighting (button
+// entering element fullscreen over a window-fullscreen picture,
+// the next double-click exiting the element instead of the
+// window) was the defect; now every native toggle lands here, and
+// the sequencer serializes enter/exit so a slow transition can
+// never land after a newer one. Opening still enters element
+// fullscreen before the engine is known — a native failure falls
+// back to HTML5 inside it, and the first native toggle exits the
+// element into the window mechanism.
+async function applyPlayerFullscreen(on) {
+  if (currentPlayback?.native || nativeWindowFs) {
+    try {
+      if (document.fullscreenElement)
+        await document.exitFullscreen();
       const win = tauriWin();
       if (!win?.setFullscreen) throw new Error("no window fullscreen bridge");
-      const on = !nativeWindowFs;
       await win.setFullscreen(on);
-      nativeWindowFs = on; fsByPlayer = on;
+      nativeWindowFs = on;
+      phaseLog(`diag-native-fullscreen on=${on}`);
+    } catch (e) {
+      phaseLog(`diag-native-fullscreen failed ${String(e?.message || e).slice(0, 120)}`);
     }
-    phaseLog(`diag-native-fullscreen on=${nativeWindowFs || !!document.fullscreenElement}`);
     nativeSyncRect(true);
     requestAnimationFrame(() => nativeSyncRect(true));
     setTimeout(() => nativeSyncRect(true), 300);
-  } catch (e) {
-    phaseLog(`diag-native-fullscreen failed ${String(e?.message || e).slice(0, 120)}`);
+    return;
+  }
+  const el = $("#player");
+  if (on) {
+    // preparePlayerMode runs before the player is shown; a
+    // display:none element cannot enter fullscreen, so wait
+    // briefly for .show (the Play click's activation lasts).
+    for (let k = 0; k < 20 && !el.classList.contains("show"); k++)
+      await new Promise((r) => setTimeout(r, 50));
+    if (el.classList.contains("show")
+        && document.fullscreenElement !== el)
+      await el.requestFullscreen();
+  } else if (document.fullscreenElement) {
+    await document.exitFullscreen();
   }
 }
 const fsSequencer = ORCH?.createFullscreenSequencer
-  ? ORCH.createFullscreenSequencer(async (on) => {
-      const el = $("#player");
-      if (on) {
-        // preparePlayerMode runs before the player is shown; a
-        // display:none element cannot enter fullscreen, so wait
-        // briefly for .show (the Play click's activation lasts).
-        for (let k = 0; k < 20 && !el.classList.contains("show"); k++)
-          await new Promise((r) => setTimeout(r, 50));
-        if (el.classList.contains("show")
-            && document.fullscreenElement !== el)
-          await el.requestFullscreen();
-      } else if (document.fullscreenElement) {
-        await document.exitFullscreen();
-      }
-    })
+  ? ORCH.createFullscreenSequencer(applyPlayerFullscreen)
   : null;
 function setPlayerFullscreen(on) {
   fsByPlayer = !!on; // desired state, synchronous for close paths
   if (fsSequencer) return fsSequencer.set(on);
-  const el = $("#player");
-  return on ? (el.requestFullscreen?.().catch(() => {}) || Promise.resolve())
-    : (document.exitFullscreen?.().catch(() => {}) || Promise.resolve());
+  return applyPlayerFullscreen(!!on).catch(() => {});
+}
+function toggleNativeWindowFullscreen() {
+  // Toggle against the sequencer's desired state, not the landed
+  // one: two fast double-clicks must enter then exit, even while
+  // the first transition is still in flight.
+  const desired = fsSequencer ? fsSequencer.desired()
+    : nativeWindowFs || !!document.fullscreenElement;
+  return setPlayerFullscreen(!desired);
 }
 // Escape / browser exit and watch-slot geometry stay in sync: on
 // exit the embedded player snaps back to its slot rect.
 document.addEventListener("fullscreenchange", () => {
-  fsByPlayer = !!document.fullscreenElement;
+  // Element exit while the native window is fullscreen (the toggle
+  // leaving the element for the window mechanism) is not the
+  // player leaving fullscreen.
+  fsByPlayer = nativeWindowFs || !!document.fullscreenElement;
   if (document.fullscreenElement) {
     // Chromium reserves Escape to leave fullscreen and may
     // never deliver the keydown; the Keyboard Lock API hands
@@ -17423,6 +17468,11 @@ function stopNativePlayback() {
   const playback = currentPlayback;
   if (!playback?.native) return Promise.resolve();
   playback.native = false;
+  // Fail-open was for the native picture; whatever plays next
+  // (HTML5 fallback, next candidate) starts with idle-hide armed.
+  // nativeState deliberately survives the stop: failover reads
+  // its clock for the resume point, and the next attempt resets it.
+  nativePointerHookFailed = false;
   // The HTML control row comes back the moment native playback ends,
   // whichever path ended it; native-on must not outlive the picture.
   document.querySelector("#player")?.classList.remove("native-on");
@@ -17444,6 +17494,10 @@ function stopNativePlayback() {
 function closePlayer(keepFs = false, opts = {}) {
   nativeSink = null;
   nativeRect = null;
+  nativeRectPending = null;
+  nativeRectSeq++;
+  nativeState = null;
+  nativePointerHookFailed = false;
   document.querySelector("#player")?.classList.remove("native-on");
   if (!keepFs && currentPlayback?.native) stopNativePlayback();
   firstFrameGateUntil = 0;
@@ -17458,8 +17512,7 @@ function closePlayer(keepFs = false, opts = {}) {
   // back to the document body so navigating away cannot destroy it.
   if (el.parentElement !== document.body) document.body.appendChild(el);
   clearWatchRect();
-  if (!keepFs && nativeWindowFs) toggleNativeWindowFullscreen();
-  else if (!keepFs && (fsByPlayer || document.fullscreenElement))
+  if (!keepFs && (nativeWindowFs || fsByPlayer || document.fullscreenElement))
     setPlayerFullscreen(false);
   if (!keepFs) {
     autoPlayGen++;
@@ -17813,6 +17866,13 @@ let nativeSink = null;
 let nativeState = null;
 let nativePointerHandler = null;
 let nativeRect = null;
+let nativeRectPending = null; // { rect, seq } awaiting mpv_place
+let nativeRectSeq = 0;
+// Fail-open state for the mouse hook, module-level so a native
+// failure falling back to HTML5 (or a stop) can clear it: a stale
+// true kept the HTML5 control row up forever after one hook
+// failure. Reset at every native attempt and every stop.
+let nativePointerHookFailed = false;
 // The native picture is a top-level window owned by the app window, so
 // it does not follow a layout change or a window move by itself: a
 // resize, a move or a fullscreen toggle has to move it. The state event
@@ -17856,31 +17916,65 @@ function nativeSyncRect(force = false) {
   if (!currentPlayback?.native) return;
   const invoke = window.__TAURI__?.core?.invoke || window.__TAURI__?.invoke;
   if (!invoke) return;
-  // A dialog or a player panel (audio/subs, quality, more) is HTML the
-  // picture window would cover; hide the picture while one is open so
-  // its rows can be clicked, same as the modal rule.
-  const panelOpen = ["#p-aspanel", "#p-qmenu", "#p-moremenu", "#p-smenu"]
-    .some((sel) => { const n = $(sel); return n && !n.hidden; });
-  if ($("#modal") || panelOpen) {
-    invoke("mpv_place", { x: 0, y: 0, w: 0, h: 0 }).catch(() => {});
+  // The cache records only what mpv_place CONFIRMED. Caching the
+  // rect before the invoke settled meant one rejected place (a
+  // race with stop, a poisoned lock) left the picture at the old
+  // rect forever: every later sync compared equal and skipped.
+  // Now a failure clears the cache and the next sync — the state
+  // clock ticks about once a second — retries. The sequence keeps
+  // a slow older place from overwriting a newer one's cache.
+  const place = (rect) => {
+    const seq = ++nativeRectSeq;
+    nativeRectPending = { rect, seq };
+    Promise.resolve(invoke("mpv_place", rect)).then(() => {
+      if (seq !== nativeRectSeq) return;
+      nativeRectPending = null;
+      nativeRect = rect.w > 0 && rect.h > 0 ? rect : null;
+    }).catch(() => {
+      if (seq !== nativeRectSeq) return;
+      nativeRectPending = null;
+      nativeRect = null; // unconfirmed: retry on the next sync
+    });
+  };
+  const hide = () => {
+    if (!force && nativeRect === null && nativeRectPending?.rect.w === 0)
+      return;
     nativeRect = null;
-    return;
-  }
+    place({ x: 0, y: 0, w: 0, h: 0 });
+  };
+  // A modal is HTML the picture window would cover; hide the
+  // picture while one is open, same as before. A player panel
+  // (audio/subs, quality, more) anchors to the inline end, so the
+  // picture shrinks to the larger side of it and stays visible
+  // beside the panel instead of vanishing whole; only when too
+  // little would remain does it hide.
+  if ($("#modal")) { hide(); return; }
   const r = nativeVideoRect();
-  if (!r || r.w <= 0 || r.h <= 0) {
-    invoke("mpv_place", { x: 0, y: 0, w: 0, h: 0 }).catch(() => {});
-    nativeRect = null; return;
-  }
-  const x = Math.round(r.x), y = Math.round(r.y);
-  const w = Math.max(1, Math.round(r.w)), h = Math.max(1, Math.round(r.h));
-  if (![x, y, w, h].every(Number.isFinite)) {
-    phaseLog(`native-sync fail reason=non-finite-rect x=${x} y=${y} w=${w} h=${h}`);
+  if (!r || r.w <= 0 || r.h <= 0) { hide(); return; }
+  let rect = { x: Math.round(r.x), y: Math.round(r.y),
+    w: Math.max(1, Math.round(r.w)), h: Math.max(1, Math.round(r.h)) };
+  if (![rect.x, rect.y, rect.w, rect.h].every(Number.isFinite)) {
+    phaseLog(`native-sync fail reason=non-finite-rect x=${rect.x} y=${rect.y} w=${rect.w} h=${rect.h}`);
     return;
   }
-  if (!force && nativeRect && Math.abs(nativeRect.x - x) < 2 && Math.abs(nativeRect.y - y) < 2
-      && Math.abs(nativeRect.w - w) < 2 && Math.abs(nativeRect.h - h) < 2) return;
-  nativeRect = { x, y, w, h };
-  invoke("mpv_place", { x, y, w, h }).catch(() => { /* the rect catches up next tick */ });
+  const dpr = window.devicePixelRatio || 1;
+  const panels = ["#p-aspanel", "#p-qmenu", "#p-moremenu", "#p-smenu"]
+    .map((sel) => $(sel)).filter((n) => n && !n.hidden)
+    .map((n) => { const p = n.getBoundingClientRect();
+      return { x: Math.round(p.left * dpr), y: Math.round(p.top * dpr),
+        w: Math.round(p.width * dpr), h: Math.round(p.height * dpr) }; });
+  if (panels.length) {
+    const shrunk = ORCH?.panelShrunkRect
+      ? ORCH.panelShrunkRect(rect, panels) : null;
+    if (!shrunk) { hide(); return; }
+    rect = shrunk;
+  }
+  const same = (a) => a && Math.abs(a.x - rect.x) < 2
+    && Math.abs(a.y - rect.y) < 2 && Math.abs(a.w - rect.w) < 2
+    && Math.abs(a.h - rect.h) < 2;
+  if (!force && (same(nativeRect) || same(nativeRectPending?.rect)))
+    return;
+  place(rect);
 }
 // What mpv is really drawing, kept so the readout and the log can never say
 // more than the picture does: the source size and the output size differ
@@ -17963,6 +18057,13 @@ function nativePlayAttempt(url, opts, fallbackHtml5) {
       .map(([k, v]) => [k, String(v)]);
     const playback = currentPlayback;
     nativeRect = null;
+    nativeRectPending = null;
+    nativeRectSeq++;
+    // A new attempt starts with no state: the previous title's
+    // clock/tracks must never paint this one's row or panel while
+    // mpv loads. Hook fail-open is per attempt for the same reason.
+    nativeState = null;
+    nativePointerHookFailed = false;
     nativeScale = null;
     nativeScaleLogged = false;
     nativeSession = {
@@ -18003,6 +18104,7 @@ function nativePlayAttempt(url, opts, fallbackHtml5) {
       }
     }).catch((e) => {
       if (playback) playback.native = false;
+      nativePointerHookFailed = false;
       document.querySelector("#player")?.classList.remove("native-on");
       const reason = String((e && e.message) || e);
       logEvent(`native-play-failed ${reason.slice(0, 160)}`);
@@ -18233,12 +18335,30 @@ function renderVideoPlayer(item, url, opts = {}) {
     : { cors: audio8dCorsClean, retryWithoutCorsOnError: false };
   if (corsPlan.cors) video.crossOrigin = "anonymous";
   engine?.setRate(opts.rate || settings.playbackRate || 1);
-  const togglePlay = () => {
-    if (currentPlayback?.native) { nativeCommand("pause"); return; }
+  // The last native pause intent and who asked for it; nativeSink
+  // stamps it onto the pause-state line (see pauseSourceFor).
+  let nativePauseIntent = { source: "unknown", at: 0 };
+  const togglePlay = (source = "unknown") => {
+    if (currentPlayback?.native) {
+      nativePauseIntent = { source, at: Date.now() };
+      phaseLog(`diag-native-pause-intent source=${source}`);
+      nativeCommand("pause");
+      return;
+    }
     engine ? (engine.paused() ? engine.play() : engine.pause())
       : (video.paused ? video.play().catch(() => {}) : video.pause());
   };
-  playBtn.onclick = togglePlay;
+  playBtn.onclick = () => togglePlay("play-button");
+  // One dismiss for every player panel; returns whether any was
+  // open, so a picture click can close instead of pause.
+  const closePlayerPanels = () => {
+    let closed = false;
+    for (const sel of ["#p-aspanel", "#p-qmenu", "#p-smenu", "#p-moremenu"]) {
+      const n = $(sel);
+      if (n && !n.hidden) { n.hidden = true; closed = true; }
+    }
+    return closed;
+  };
   let clickTimer = null;
   const flashSeek = (label, side) => {
     const f = $("#p-seekflash");
@@ -18251,7 +18371,10 @@ function renderVideoPlayer(item, url, opts = {}) {
   };
   video.onclick = () => {
     clearTimeout(clickTimer);
-    clickTimer = setTimeout(togglePlay, 360);
+    // Same dismiss rule as the native picture: a click outside an
+    // open panel closes it, it does not also pause.
+    if (closePlayerPanels()) return;
+    clickTimer = setTimeout(() => togglePlay("video-click"), 360);
   };
   video.ondblclick = (e) => {
     clearTimeout(clickTimer);
@@ -18887,10 +19010,21 @@ function renderVideoPlayer(item, url, opts = {}) {
     syncVol(); rememberVol();
   };
   $("#p-fs").onclick = () => {
-    // The episode alone goes fullscreen (the #player element),
-    // never the whole app window (v1.5.4).
-    setPlayerFullscreen(!document.fullscreenElement);
+    // HTML5: the episode alone goes fullscreen (the #player
+    // element), never the whole app window (v1.5.4). Native: the
+    // picture is a top-level window, so the window mechanism is
+    // the only one that moves it — same toggle as the forwarded
+    // double-click, serialized through the same sequencer. F and
+    // gamepad Y click this button, so they inherit the branch.
+    if (currentPlayback?.native || nativeWindowFs)
+      toggleNativeWindowFullscreen();
+    else setPlayerFullscreen(!document.fullscreenElement);
   };
+  // Fail open: if the native mouse hook could not install, nothing
+  // over the picture can wake the controls, so they must never
+  // idle-hide this play. Rust says so with a hook-failed pointer
+  // event and refuses the idle cursor on its side too. The flag is
+  // module-level (nativePointerHookFailed) so stop/fallback clear it.
   const wake = () => {
     if (el.classList.contains("idle"))
       invoke("mpv_cursor", { idle: false }).catch(() => {});
@@ -18899,7 +19033,8 @@ function renderVideoPlayer(item, url, opts = {}) {
     idleTimer = setTimeout(() => {
       const panelOpen = ["#p-aspanel", "#p-qmenu", "#p-smenu", "#p-moremenu", "#p-nextup"]
         .some((sel) => { const n = $(sel); return n && !n.hidden; });
-      if (!panelOpen && (currentPlayback?.native ? !nativePaused : !video.paused)) {
+      if (!panelOpen && !nativePointerHookFailed
+          && (currentPlayback?.native ? !nativePaused : !video.paused)) {
         el.classList.add("idle");
         invoke("mpv_cursor", { idle: true }).catch(() => {});
       }
@@ -18913,14 +19048,44 @@ function renderVideoPlayer(item, url, opts = {}) {
   // controls, a click pauses/resumes (delayed so a double click can
   // seek/fullscreen instead), wheel changes volume. Same meanings as
   // clicking the HTML5 surface.
+  const pointerReceived = { move: 0, down: 0, up: 0, rightdown: 0, wheel: 0 };
+  let pointerMoveLoggedAt = 0;
   nativePointerHandler = (p) => {
     if (!currentPlayback?.native || !document.body.contains(el)) return;
+    if (p?.kind === "hook-failed") {
+      nativePointerHookFailed = true;
+      wake();
+      logEvent("diag-native-pointer hook=failed controls=fail-open");
+      phaseLog("diag-native-pointer hook=failed controls=fail-open");
+      return;
+    }
     wake();
     if (!p) return;
+    // Diagnostic only (see shouldLogPointerReceived): proof the emit
+    // reached the page, counted per kind, throttled in the log.
+    if (p.kind in pointerReceived) {
+      const count = ++pointerReceived[p.kind];
+      const now = Date.now();
+      if (shouldLogPointerReceived(p.kind, count, now, pointerMoveLoggedAt)) {
+        if (p.kind === "move") pointerMoveLoggedAt = now;
+        phaseLog(`diag-native-pointer received kind=${p.kind} count=${count}`);
+      }
+    }
+    // A click on the picture while a panel is open dismisses the
+    // panel and does nothing else — pausing as well made closing a
+    // menu cost the playback state. The suppress window eats the
+    // second up of a double-click so it cannot fullscreen either.
+    if (p.kind === "up" && closePlayerPanels()) {
+      clearTimeout(clickTimer);
+      nativePointerHandler.lastUp = 0;
+      nativePointerHandler.suppressUpUntil = Date.now() + 450;
+      nativeSyncRect(true);
+      return;
+    }
     if (p.kind === "up" && Date.now() < (nativePointerHandler.suppressUpUntil || 0)) return;
     if (p.kind === "up") {
-      // mpv's child window class may not carry CS_DBLCLKS, so a double
-      // click can arrive as two ups and never as dblclick: detect it here.
+      // The low-level mouse hook reports raw input, so a double click
+      // arrives as two ups and never as dblclick: detect it here.
       const now = Date.now();
       if (now - (nativePointerHandler.lastUp || 0) < 350) {
         nativePointerHandler.lastUp = 0;
@@ -18929,7 +19094,7 @@ function renderVideoPlayer(item, url, opts = {}) {
       } else {
         nativePointerHandler.lastUp = now;
         clearTimeout(clickTimer);
-        clickTimer = setTimeout(togglePlay, 360);
+        clickTimer = setTimeout(() => togglePlay("picture-click"), 360);
         return;
       }
     }
@@ -19585,12 +19750,14 @@ function renderVideoPlayer(item, url, opts = {}) {
   const asPanel = $("#p-aspanel");
   const moreMenu = $("#p-moremenu");
   $("#p-more").onclick = () => { moreMenu.hidden = !moreMenu.hidden;
-    qMenu.hidden = true; $("#p-smenu").hidden = true; asPanel.hidden = true; wake(); };
+    qMenu.hidden = true; $("#p-smenu").hidden = true; asPanel.hidden = true; wake();
+    diagPanelToggle("moremenu", !moreMenu.hidden); };
   const toggleQualityMenu = () => {
     paintQuality();
     qMenu.hidden = !qMenu.hidden;
     asPanel.hidden = true; $("#p-smenu").hidden = true;
     moreMenu.hidden = true; wake();
+    diagPanelToggle("qmenu", !qMenu.hidden);
   };
   if (qualityBtn) qualityBtn.onclick = toggleQualityMenu;
   const qualityBarBtn = $("#p-qualitybar");
@@ -19718,7 +19885,9 @@ function renderVideoPlayer(item, url, opts = {}) {
     // One line per pause change, naming the state it changed to: the
     // click gate reads this instead of inferring from pixels.
     if (!!state?.paused !== nativePaused) {
-      logEvent(`native-pause state=${state.paused ? "paused" : "playing"} at=${(Number(state?.time) || 0).toFixed(1)}`);
+      // phaseLog, not logEvent: this line has to reach crash.log,
+      // where the click gate reads it with its source attached.
+      phaseLog(`native-pause state=${state.paused ? "paused" : "playing"} at=${(Number(state?.time) || 0).toFixed(1)} source=${pauseSourceFor(nativePauseIntent, Date.now())}`);
       if (!state.paused && hasPlayed) { stallDeadline = 0; armStall("playback", true); }
       if (state.paused) wake();
     }
@@ -19822,6 +19991,22 @@ function renderVideoPlayer(item, url, opts = {}) {
       nativeSink = null;
       stopNativePlayback();
       if (nativePos > 0) saveProgress(item, ep, nativePos, nativeDur);
+      // EOF is not completion: a truncated stream ends exactly
+      // like a finished film. Before 90% of a known duration (or
+      // before anything played) it is a death — fail over to the
+      // next source at the resume point instead of marking the
+      // work watched and advancing the episode.
+      const verdict = ORCH?.nativeEofVerdict
+        ? ORCH.nativeEofVerdict({ pos: Math.max(nativePos, time),
+            dur: nativeDur, hasPlayed })
+        : "complete";
+      if (verdict === "early") {
+        logEvent(`native-eof-early pos=${Math.round(Math.max(nativePos, time))}`
+          + ` dur=${Math.round(nativeDur)}`);
+        if (!failOnce({ message: "native-eof-early", stage: "native-eof" }))
+          setState("error");
+        return;
+      }
       playCtx?.session?.complete("ended");
       if (!premiumEnded()) onPlaybackEnded(item, opts);
     }
@@ -20027,6 +20212,7 @@ function renderVideoPlayer(item, url, opts = {}) {
   $("#p-speed").onclick = () => {
     sMenu.hidden = !sMenu.hidden;
     qMenu.hidden = true; asPanel.hidden = true; $("#p-moremenu").hidden = true; wake();
+    diagPanelToggle("smenu", !sMenu.hidden);
   };
 
   // Picture-in-Picture: native video PiP, Document PiP fallback.
@@ -20378,7 +20564,11 @@ function renderVideoPlayer(item, url, opts = {}) {
     const nativeAudio = currentPlayback?.native
       ? (nativeState?.tracks || []).filter((tr) => tr.kind === "audio") : [];
     const nativeAudioHtml = nativeAudio.map((tr) => {
-      const on = String(nativeState?.aid) === String(tr.id) || tr.selected;
+      // aid is authoritative once known; the track-list selected
+      // flag is a stale snapshot after a switch (double check).
+      const on = ORCH?.nativeTrackSelected
+        ? ORCH.nativeTrackSelected(tr, nativeState?.aid)
+        : String(nativeState?.aid) === String(tr.id);
       const label = tr.title && !looksMachineName(tr.title) ? tr.title
         : langName(tr.lang || "") || tr.codec || ("Track " + tr.id);
       return `<button class="asopt ${on ? "on" : ""}" data-naudio="${tr.id}"><span>${esc(label)}</span><small>${esc([tr.lang, tr.codec].filter(Boolean).join(" · "))}</small>${on ? ic("check") : ""}</button>`;
@@ -20597,14 +20787,22 @@ function renderVideoPlayer(item, url, opts = {}) {
     const nativeSubs = currentPlayback?.native
       ? (nativeState?.tracks || []).filter((tr) => tr.kind === "sub") : [];
     const nativeSubHtml = nativeSubs.map((tr) => {
-      const on = String(nativeState?.sid) === String(tr.id) || tr.selected;
+      const on = ORCH?.nativeTrackSelected
+        ? ORCH.nativeTrackSelected(tr, nativeState?.sid)
+        : String(nativeState?.sid) === String(tr.id);
       const label = tr.title && !looksMachineName(tr.title) ? tr.title
         : langName(tr.lang || "") || tr.codec || ("Track " + tr.id);
       return `<button class="asopt ${on ? "on" : ""}" data-nsub="${tr.id}"><span>${esc(label)}</span><small>${esc([tr.lang, tr.codec].filter(Boolean).join(" · "))}</small>${on ? ic("check") : ""}</button>`;
     }).join("");
+    // "Off" is on only when no native track is: sid "no", or sid
+    // not yet reported and no track-list row selected. Treating an
+    // unknown sid as "no" checked Off beside the playing track.
+    const subOffOn = cur === "off" && (!currentPlayback?.native
+      || String(nativeState?.sid || "") === "no"
+      || (!nativeState?.sid && !nativeSubs.some((tr) => tr.selected)));
     box.innerHTML =
-      `<button class="asopt ${cur === "off" && String(nativeState?.sid || "no") === "no" ? "on" : ""}" data-sub="off">
-        <span>${t("subOff")}</span>${cur === "off" ? ic("check") : ""}</button>`
+      `<button class="asopt ${subOffOn ? "on" : ""}" data-sub="off">
+        <span>${t("subOff")}</span>${subOffOn ? ic("check") : ""}</button>`
       + nativeSubHtml
       + groups.map((g) => {
           if (g.options.length === 1) return optBtn(g.options[0]);
@@ -21008,6 +21206,7 @@ function renderVideoPlayer(item, url, opts = {}) {
   }
   $("#p-audiosubs").onclick = () => {
     asPanel.hidden = !asPanel.hidden; qMenu.hidden = true; $("#p-smenu").hidden = true; $("#p-moremenu").hidden = true; wake();
+    diagPanelToggle("aspanel", !asPanel.hidden);
     if (!asPanel.hidden) { paintAudio(); paintSubs(); paintQuality(); applyCueStyle(); }
   };
   // Late background candidates change what's really available.
@@ -21017,7 +21216,7 @@ function renderVideoPlayer(item, url, opts = {}) {
     if (watchPageFocus()) return;
     if ($("#modal") || $("#trl")) return; // Escape: global handler
     const k = e.key, lk = k.toLowerCase();
-    if (k === " " || lk === "k") { e.preventDefault(); togglePlay(); }
+    if (k === " " || lk === "k") { e.preventDefault(); togglePlay("keyboard"); }
     else if (k === "ArrowRight" || lk === "l") jump(settings.seekStep);
     else if (k === "ArrowLeft" || lk === "j") jump(-settings.seekStep);
     else if (k === "ArrowUp" || k === "ArrowDown") {
@@ -21060,7 +21259,7 @@ function renderVideoPlayer(item, url, opts = {}) {
           if (pressed(i) && !prev.has(i)) { fn(); wake(); }
           pressed(i) ? prev.add(i) : prev.delete(i);
         };
-        edge(0, togglePlay);
+        edge(0, () => togglePlay("gamepad"));
         edge(1, () => backFromPlayer());
         edge(3, () => $("#p-fs")?.click());
         edge(4, () => jump(-settings.seekStep));
@@ -22721,8 +22920,8 @@ document.addEventListener("keydown", (e) => {
     else if (["#p-aspanel", "#p-qmenu", "#p-smenu", "#p-moremenu"]
       .some((sel) => { const n = document.querySelector(sel);
         if (n && !n.hidden) { n.hidden = true; return true; } return false; })) {}
-    else if (document.fullscreenElement) setPlayerFullscreen(false);
-    else if (nativeWindowFs) toggleNativeWindowFullscreen();
+    else if (document.fullscreenElement || nativeWindowFs)
+      setPlayerFullscreen(false);
     else backFromPlayer();
     return;
   }
