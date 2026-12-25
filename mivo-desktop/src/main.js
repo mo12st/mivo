@@ -11514,7 +11514,7 @@ const withLateAnswer = async (p, ms, onLate) => {
   return e.value;
 };
 const candidateCache = new Map();
-const workKey = (item, episode) => `${item.id}:${episode ? episode.season + "x" + episode.episode : "movie"}`;
+const workKey = (item, episode) => `${item?.id ?? "-"}:${episode ? episode.season + "x" + episode.episode : "movie"}`;
 // One publish choke-point for hunt results. A hunt's tail keeps
 // publishing after its foreground return, from its own local list;
 // the old unconditional whole-list replace resurrected candidates
@@ -18553,6 +18553,25 @@ function renderVideoPlayer(item, url, opts = {}) {
   // record only what the verdict line prints; no threshold, deadline or
   // failover decision reads them.
   let stallArmedAt = 0, stallArmPhase = "-", stallArmTimeoutMs = 0;
+  // A backwards clock jump is a timestamp discontinuity (segment
+  // discontinuity, provider timeline reset, ad break), not a stall:
+  // mpv logged "Invalid video timestamp: 23.96 -> 0.00" and the
+  // watchdog read pos=0 against baseline=14.68 as a dead stream and
+  // tore the picture down. Re-baseline instead, capped so a stream
+  // that loops resets forever still fails: 3 in any 60s window.
+  let stallRebaselines = [];
+  const stallRebaseline = (input, pos) => {
+    const now = Date.now();
+    stallRebaselines = stallRebaselines.filter((at) => now - at < 60000);
+    if (stallRebaselines.length >= 3) return false;
+    stallRebaselines.push(now);
+    phaseLog(`diag-stall-rebaseline input=${input}`
+      + ` pos=${Number(pos).toFixed(2)} baseline=${(Number(stallAt) || 0).toFixed(2)}`
+      + ` count=${stallRebaselines.length}`);
+    stallDeadline = 0;
+    armStall("playback", true);
+    return true;
+  };
   let lastClockAdvanceAt = 0, lastClockAdvancePos = -1;
   let lastClockInput = "-", lastNativeStateAt = 0;
   let lastNativeBuffering = false;
@@ -18571,26 +18590,22 @@ function renderVideoPlayer(item, url, opts = {}) {
       const pos = native ? (Number(nativeState?.time) || 0)
         : (video.currentTime || 0);
       const ago = (at) => at ? now - at : -1;
-      return `input=${input} phase=${stallArmPhase}`
+      // paused/optsPaused first, right after input: the log caps the
+      // line and the fields that answer "was it paused" were exactly
+      // the ones truncated away (run 51792888035).
+      return `input=${input}`
+        + ` paused=${native ? nativePaused : video.paused}`
+        + ` optsPaused=${!!opts.paused}`
+        + ` phase=${stallArmPhase}`
         + ` pos=${pos.toFixed(2)} baseline=${(Number(stallAt) || 0).toFixed(2)}`
         + ` advanced=${(pos - (Number(stallAt) || 0)).toFixed(2)}`
         + ` armedAgoMs=${ago(stallArmedAt)} timeoutMs=${stallArmTimeoutMs}`
         + ` lastAdvanceAgoMs=${ago(lastClockAdvanceAt)}`
-        + ` lastAdvancePos=${lastClockAdvancePos.toFixed(2)}`
-        + ` lastAdvanceInput=${lastClockInput}`
-        + ` lastNativeStateAgoMs=${ago(lastNativeStateAt)}`
-        + ` mediaProgressAgoMs=${ago(lastMediaProgressAt)}`
-        + ` mediaProgressPos=${lastMediaProgressPos.toFixed(2)}`
-        + ` paused=${native ? nativePaused : video.paused}`
-        + ` optsPaused=${!!opts.paused}`
         + ` seeking=${native ? seekTarget != null
             : (video.seeking || seekTarget != null)}`
-        + ` seekTarget=${seekTarget ?? "-"}`
         + ` buffering=${native ? lastNativeBuffering
             : video.readyState < 3}`
-        + ` readyState=${video.readyState} hasPlayed=${hasPlayed}`
-        + ` freezePos=${Number(window.__mivoNativeFreezePos ?? -1).toFixed(2)}`
-        + ` freezeAgoMs=${ago(window.__mivoNativeFreezeAt || 0)}`;
+        + ` hasPlayed=${hasPlayed} rebaselines=${stallRebaselines.length}`;
     } catch { return `input=${input} diagError=1`; }
   };
   const attemptT0 = Date.now();
@@ -18746,6 +18761,8 @@ function renderVideoPlayer(item, url, opts = {}) {
         if (nativePos > Math.max(0, stallAt) + 0.5) {
           stallDeadline = 0; armStall("playback", true); return;
         }
+        if (nativePos < stallAt - 0.5
+            && stallRebaseline("native-arm", nativePos)) return;
         // No mpv clock progress by the same deadline HTML5 gets: this
         // candidate is dead, so fail over instead of sitting black.
         stallFired = true;
@@ -18776,6 +18793,8 @@ function renderVideoPlayer(item, url, opts = {}) {
         // It is advancing: fresh playback-phase deadline.
         stallDeadline = 0; armStall("playback", true); return;
       }
+      if (video.currentTime < stallAt - 0.5
+          && stallRebaseline("html5-arm", video.currentTime)) return;
       // Buffered range grew while the playhead sat at 0: the line
       // is slow, not dead (v1.8.24). Bounded extension, hard cap.
       const ext = ORCH?.stallProgressDeadline
@@ -19870,6 +19889,19 @@ function renderVideoPlayer(item, url, opts = {}) {
   if (qualityBtn) qualityBtn.onclick = toggleQualityMenu;
   const qualityBarBtn = $("#p-qualitybar");
   if (qualityBarBtn) qualityBarBtn.onclick = toggleQualityMenu;
+  // Wired here with the other panel toggles, not after the paints at
+  // the end of the function: a paint throw (paintAudio died on
+  // workKey with no playCtx, run 51792888035) aborted the render
+  // before the late wiring and left this button with onclick null
+  // while play, wired early, kept working.
+  $("#p-audiosubs").onclick = () => {
+    asPanel.hidden = !asPanel.hidden; qMenu.hidden = true; $("#p-smenu").hidden = true; $("#p-moremenu").hidden = true; wake();
+    diagPanelToggle("aspanel", !asPanel.hidden);
+    if (!asPanel.hidden) {
+      try { paintAudio(); paintSubs(); paintQuality(); applyCueStyle(); }
+      catch { /* the toggle stands even if a paint dies */ }
+    }
+  };
   // ---- seamless switching: preload the next candidate in a hidden
   // video element so switching (next server / dub / quality) starts
   // buffered at the same timestamp, crossfading over the freeze
@@ -20672,7 +20704,7 @@ function renderVideoPlayer(item, url, opts = {}) {
       })
       : [r.origin === "server" ? dubLabel(r.lang) : langName(r.lang),
         formTag(r)].filter(Boolean).join(" \u00b7 ");
-    const wk = workKey(playCtx?.item, playCtx?.episode);
+    const wk = workKey(playCtx?.item || item, playCtx?.episode || opts.episode);
     const nativeAudio = currentPlayback?.native
       ? (nativeState?.tracks || []).filter((tr) => tr.kind === "audio") : [];
     const nativeAudioHtml = nativeAudio.map((tr) => {
@@ -21307,7 +21339,10 @@ function renderVideoPlayer(item, url, opts = {}) {
   paint8d();
   video.addEventListener("play", () => applyAudio8dToPlayer());
   if (settings.audio8d) applyAudio8dToPlayer();
-  paintAudio(); paintSubs(); paintQuality();
+  for (const paint of [paintAudio, paintSubs, paintQuality]) {
+    try { paint(); }
+    catch (e) { phaseLog(`diag-paint-failed ${paint.name} ${String(e?.message || e).slice(0, 80)}`); }
+  }
   video.addEventListener("loadedmetadata", paintQuality);
   // Preference set but current audio isn't it: hunt silently and
   // switch seamlessly when a dub server appears.
@@ -21316,11 +21351,6 @@ function renderVideoPlayer(item, url, opts = {}) {
     paintAudio();
     startDubHunt();
   }
-  $("#p-audiosubs").onclick = () => {
-    asPanel.hidden = !asPanel.hidden; qMenu.hidden = true; $("#p-smenu").hidden = true; $("#p-moremenu").hidden = true; wake();
-    diagPanelToggle("aspanel", !asPanel.hidden);
-    if (!asPanel.hidden) { paintAudio(); paintSubs(); paintQuality(); applyCueStyle(); }
-  };
   // Late background candidates change what's really available.
   asTimer = setInterval(() => { if (!asPanel.hidden || !qMenu.hidden) { paintAudio(); paintQuality(); } }, 2000);
   const onKey = (e) => {

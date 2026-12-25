@@ -18,13 +18,15 @@ test("every stall verdict names its input and clock state", () => {
       `${input} verdict carries no diagnostic`);
   const diag = main.slice(main.indexOf("const stallDiag = (input) => {"),
     main.indexOf("const attemptT0 = Date.now();"));
-  for (const field of ["input=${input}", "phase=${stallArmPhase}",
+  // Trimmed 2026-12-25: the full field list overflowed the log cap
+  // and paused/optsPaused were truncated away, so the line now keeps
+  // only what fits, paused first after input.
+  for (const field of ["input=${input}", "paused=", "optsPaused=",
+      "phase=${stallArmPhase}",
       "pos=${pos.toFixed(2)}", "baseline=", "advanced=",
       "armedAgoMs=", "timeoutMs=${stallArmTimeoutMs}",
-      "lastAdvanceAgoMs=", "lastAdvancePos=", "lastAdvanceInput=",
-      "lastNativeStateAgoMs=", "mediaProgressAgoMs=",
-      "paused=", "optsPaused=", "seeking=", "seekTarget=",
-      "buffering=", "hasPlayed=", "freezePos=", "freezeAgoMs="])
+      "lastAdvanceAgoMs=", "seeking=", "buffering=", "hasPlayed=",
+      "rebaselines="])
     assert.ok(diag.includes(field), `stallDiag is missing ${field}`);
 });
 
