@@ -67,6 +67,8 @@ mod win {
         pub fn PostThreadMessageW(thread: u32, msg: u32, w: usize, l: isize) -> c_int;
         pub fn WindowFromPoint(point: Point) -> Hwnd;
         pub fn GetParent(h: Hwnd) -> Hwnd;
+        pub fn IsIconic(h: Hwnd) -> c_int;
+        pub fn IsWindowVisible(h: Hwnd) -> c_int;
     }
     #[repr(C)]
     pub struct Msg {
@@ -590,6 +592,81 @@ fn set_hook_rect(left: i32, top: i32, w: i32, h: i32) {
     HOOK_RECT[2].store(left + w.max(0), Ordering::SeqCst);
     HOOK_RECT[3].store(top + h.max(0), Ordering::SeqCst);
 }
+/// The last client rect JS placed the picture at (x, y, w, h).
+/// w <= 0 means JS hid it (dialog/panel) and nothing may reshow
+/// it. The event thread re-places the container from this rect
+/// when the owner window moves: an owned top-level window does
+/// not follow its owner, and JS onMoved alone left the picture
+/// behind (run 51780273590: container=missing after a move).
+#[cfg(target_os = "windows")]
+static PLACED_RECT: [std::sync::atomic::AtomicI32; 4] = [
+    std::sync::atomic::AtomicI32::new(0), std::sync::atomic::AtomicI32::new(0),
+    std::sync::atomic::AtomicI32::new(0), std::sync::atomic::AtomicI32::new(0),
+];
+#[cfg(target_os = "windows")]
+fn set_placed_rect(x: i32, y: i32, w: i32, h: i32) {
+    PLACED_RECT[0].store(x, Ordering::SeqCst);
+    PLACED_RECT[1].store(y, Ordering::SeqCst);
+    PLACED_RECT[2].store(w, Ordering::SeqCst);
+    PLACED_RECT[3].store(h, Ordering::SeqCst);
+}
+/// Last screen origin the container was placed at, shared by the
+/// synchronous window-event path and the event-thread tick.
+#[cfg(target_os = "windows")]
+static FOLLOW_ORIGIN: [std::sync::atomic::AtomicI32; 2] = [
+    std::sync::atomic::AtomicI32::new(0),
+    std::sync::atomic::AtomicI32::new(0),
+];
+#[cfg(target_os = "windows")]
+static FOLLOW_SET: AtomicBool = AtomicBool::new(false);
+/// Re-place the container at the placed client rect if the owner
+/// has moved since the last placement. Called synchronously from
+/// the app's own window Moved/Resized events (WM_MOVE/WM_SIZE on
+/// our window, our thread — no cross-thread subclass, which
+/// Windows refuses) so a drag does not trail, and again on the
+/// mpv event thread's 100 ms tick as the safety net for anything
+/// the messages miss. A no-op when nothing moved, when JS hid
+/// the picture, or while the owner is minimised (the owned
+/// window hides with it and the restore move re-places it).
+#[cfg(target_os = "windows")]
+unsafe fn follow_owner(container: Hwnd, owner: Hwnd) {
+    let x = PLACED_RECT[0].load(Ordering::SeqCst);
+    let y = PLACED_RECT[1].load(Ordering::SeqCst);
+    let w = PLACED_RECT[2].load(Ordering::SeqCst);
+    let h = PLACED_RECT[3].load(Ordering::SeqCst);
+    if w <= 0 || h <= 0 || container == 0 || owner == 0 { return; }
+    if win::IsIconic(owner) != 0 { return; }
+    let origin = to_screen(owner, x, y);
+    let last = if FOLLOW_SET.load(Ordering::SeqCst) {
+        Some((FOLLOW_ORIGIN[0].load(Ordering::SeqCst),
+              FOLLOW_ORIGIN[1].load(Ordering::SeqCst)))
+    } else { None };
+    if last == Some(origin)
+        && win::IsWindowVisible(container) != 0 { return; }
+    let moved = last.is_some() && last != Some(origin);
+    FOLLOW_ORIGIN[0].store(origin.0, Ordering::SeqCst);
+    FOLLOW_ORIGIN[1].store(origin.1, Ordering::SeqCst);
+    FOLLOW_SET.store(true, Ordering::SeqCst);
+    win::ShowWindow(container, 8); // SW_SHOWNA
+    set_hook_rect(origin.0, origin.1, w, h);
+    win::SetWindowPos(container, 0, origin.0, origin.1, w, h,
+        0x0004 | 0x0010); // SWP_NOZORDER | SWP_NOACTIVATE
+    if moved {
+        crate::log_line("mpv-pointer", &format!(
+            "container-follow x={} y={} w={w} h={h}", origin.0, origin.1));
+    }
+}
+/// Synchronous follow for the app window's Moved/Resized events.
+#[cfg(target_os = "windows")]
+pub fn follow_owner_now() {
+    if let Ok(guard) = slot().try_lock() {
+        if let Some(session) = guard.as_ref() {
+            unsafe { follow_owner(session.container, session.owner); }
+        }
+    }
+}
+#[cfg(not(target_os = "windows"))]
+pub fn follow_owner_now() {}
 /// Diagnostic only: how many pointer events the hook has emitted this
 /// play, per kind (move, down, up, rightdown, wheel). Nothing in the
 /// player reads these; the proof harness reads the throttled log lines
@@ -1101,6 +1178,7 @@ pub fn mpv_play(
     unsafe {
         let (handle, api) = load_api()?;
         let (sx, sy) = to_screen(parent as Hwnd, x, y);
+        set_placed_rect(x, y, w, h);
         let container = make_container(parent as Hwnd, sx, sy, w, h, !native_controls);
         if container == 0 {
             (api.terminate_destroy)(handle);
@@ -1318,6 +1396,8 @@ pub fn mpv_play(
         let stop_thread = stop.clone();
         let thread_handle = SendMpvHandle(handle);
         let events_to = window.clone();
+        let follow_container = container;
+        let follow_owner_hwnd = parent as Hwnd;
         let thread = std::thread::spawn(move || {
             let handle = thread_handle.into_raw();
             // The thread that owns the handle also destroys it: mpv is
@@ -1343,6 +1423,11 @@ pub fn mpv_play(
                     break;
                 }
                 let ev = (api.wait_event)(handle, 0.1);
+                // The container follows its owner from here, on
+                // the 100 ms tick, whether or not JS heard the
+                // move: dragging the app window must not strand
+                // or lose the picture.
+                follow_owner(follow_container, follow_owner_hwnd);
                 if ev.is_null() {
                     continue;
                 }
@@ -1530,6 +1615,7 @@ pub fn mpv_play(
 #[tauri::command]
 pub fn mpv_stop() -> Result<String, String> {
     POINTER_IDLE.store(false, Ordering::SeqCst);
+    set_placed_rect(0, 0, 0, 0);
     let mut session = {
         let mut guard = slot().lock().map_err(|_| "native player lock poisoned".to_string())?;
         let Some(session) = guard.take() else {
@@ -1561,6 +1647,7 @@ pub fn mpv_place(x: i32, y: i32, w: i32, h: i32) -> Result<(), String> {
             // invisible, so the picture hides until it closes. The
             // hook rect empties with it, so clicks on the dialog are
             // never read as picture clicks.
+            set_placed_rect(0, 0, 0, 0);
             set_hook_rect(0, 0, 0, 0);
             win::ShowWindow(session.container, 0); // SW_HIDE
             return Ok(());
@@ -1569,6 +1656,7 @@ pub fn mpv_place(x: i32, y: i32, w: i32, h: i32) -> Result<(), String> {
         // SWP_NOZORDER | SWP_NOACTIVATE: never steal focus from the app.
         // Owned windows keep their z-order above the owner by themselves.
         let (sx, sy) = to_screen(session.owner, x, y);
+        set_placed_rect(x, y, w, h);
         set_hook_rect(sx, sy, w, h);
         win::SetWindowPos(session.container, 0, sx, sy, w, h, 0x0004 | 0x0010);
     }

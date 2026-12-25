@@ -1071,9 +1071,32 @@ try {
   $moveDx = if ($appRect.Right + 48 -le $screenW) { 48 } else { -48 }
   $moveDy = if ($appRect.Bottom + 32 -le $screenH) { 32 } else { -32 }
   Log "geometry-move: app window $($appRect.Left),$($appRect.Top) ${appW}x${appH}, moving by $moveDx,$moveDy"
-  # SWP_NOZORDER (0x0004) | SWP_NOACTIVATE (0x0010)
-  [void][NativeWin]::SetWindowPos($geo.MainWindowHandle, [IntPtr]::Zero,
-    ($appRect.Left + $moveDx), ($appRect.Top + $moveDy), $appW, $appH, 0x0014)
+  # Drag in steps and sample the container delta mid-drag: the
+  # settled assertion below cannot see a trail, and a picture
+  # lagging the window by the full move is the defect. Samples
+  # log the delta they saw; the settled rect is what is judged.
+  $preMoveJson = Get-Content (Join-Path $outFull "geometry.json") -Raw | ConvertFrom-Json
+  foreach ($step in 1..4) {
+    $stepX = $appRect.Left + [int]($moveDx * $step / 4)
+    $stepY = $appRect.Top + [int]($moveDy * $step / 4)
+    # SWP_NOZORDER (0x0004) | SWP_NOACTIVATE (0x0010)
+    [void][NativeWin]::SetWindowPos($geo.MainWindowHandle, [IntPtr]::Zero,
+      $stepX, $stepY, $appW, $appH, 0x0014)
+    Start-Sleep -Milliseconds 60
+    $dragShape = ""
+    $dragWin = [WinFind]::FindNative($geo.MainWindowHandle, [uint32]$script:AppPid, [ref]$dragShape)
+    if ($dragWin -eq [IntPtr]::Zero) {
+      Log "geometry-drag step=$step container=missing"
+    } else {
+      $dragRect = New-Object NativeRect
+      [void][NativeWin]::GetWindowRect($dragWin, [ref]$dragRect)
+      $dragOrigin = New-Object NativeRect
+      [void][NativeWin]::ClientToScreen($geo.MainWindowHandle, [ref]$dragOrigin)
+      $expectLeft = $dragOrigin.Left + [int]($preMoveJson.picture.x * $preMoveJson.dpr)
+      $expectTop = $dragOrigin.Top + [int]($preMoveJson.picture.y * $preMoveJson.dpr)
+      Log "geometry-drag step=$step container=$($dragRect.Left),$($dragRect.Top) expected=$expectLeft,$expectTop delta=$($dragRect.Left - $expectLeft),$($dragRect.Top - $expectTop)"
+    }
+  }
   Start-Sleep -Milliseconds 1500
   $movedJson = Read-Geometry "geometry-move"
   Assert-GeometryRects "after-move" $movedJson $geo.MainWindowHandle

@@ -272,6 +272,18 @@ test("harness judges rects after move, resize, and restore", () => {
     "the tested arithmetic judges the measured rects");
 });
 
+test("container follows its owner from the event thread", () => {
+  assert.match(rust, /fn follow_owner\(container: Hwnd, owner: Hwnd/);
+  assert.match(rust, /follow_owner\(follow_container, follow_owner_hwnd\);/);
+  assert.match(rust, /pub fn follow_owner_now\(\)/);
+  assert.match(ps1, /geometry-drag step=/,
+    "mid-drag container delta is sampled, not only the settled rect");
+  assert.match(rust, /set_placed_rect\(x, y, w, h\)/);
+  assert.match(rust, /container-follow x=/);
+  assert.match(rust, /IsIconic\(owner\)/,
+    "minimised owner does not re-place into the void");
+});
+
 test("each pass snapshots its own crash.log after stopping", () => {
   const geoStop = ps1.indexOf('Stop-App $geo "geometry"');
   const geoCopy = ps1.indexOf('"crash.log.geometry"');

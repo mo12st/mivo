@@ -10142,6 +10142,13 @@ pub fn run() {
                 log_line("window", &format!("close requested ({label})"))
             }
             tauri::WindowEvent::Moved(_) | tauri::WindowEvent::Resized(_) => {
+                // The native picture is an owned top-level window:
+                // re-place it synchronously with the move/resize
+                // (WM_MOVE/WM_SIZE on our own window) so a drag
+                // does not trail; the mpv thread's tick is the net.
+                if label == "main" {
+                    mpv_window::follow_owner_now();
+                }
                 // Throttled geometry save so a crash/power cut does
                 // not lose the user's window placement.
                 static LAST_GEOM_SAVE: Mutex<Option<std::time::Instant>> = Mutex::new(None);
