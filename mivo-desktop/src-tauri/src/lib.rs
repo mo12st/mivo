@@ -2289,20 +2289,28 @@ async fn probe_get(client: &reqwest::Client, url: &str,
     // then the verdict condemns a working candidate.
     let mut req = client.get(url)
         .header("Accept", "*/*")
-        .header("Accept-Language", "ar-EG,ar;q=0.9,en-US;q=0.8,en;q=0.7")
         .header("Sec-Fetch-Dest", "video")
         .header("Sec-Fetch-Mode", "no-cors")
         .header("Sec-Fetch-Site", "cross-site");
     if let Some(r) = range { req = req.header("Range", r); }
-    for (name, value) in sanitize_stream_headers(headers) {
+    let declared = sanitize_stream_headers(headers);
+    if !declared.contains_key("Accept-Language") {
+        req = req.header("Accept-Language",
+            "ar-EG,ar;q=0.9,en-US;q=0.8,en;q=0.7");
+    }
+    for (name, value) in &declared {
         req = req.header(name.as_str(), value.as_str());
     }
     req = apply_session_id_to_request(req, session_id, url);
     if let Some(r) = referer {
         req = req.header("Referer", r);
-        let origin = r.split('/').take(3).collect::<Vec<_>>().join("/");
-        if origin.starts_with("http") {
-            req = req.header("Origin", origin);
+        // Declared Origin wins: reqwest appends, so deriving one
+        // here too would send two and the CDN reads the wrong one.
+        if !declared.contains_key("Origin") {
+            let origin = r.split('/').take(3).collect::<Vec<_>>().join("/");
+            if origin.starts_with("http") {
+                req = req.header("Origin", origin);
+            }
         }
     }
     let mut resp = tokio::time::timeout(
@@ -2491,16 +2499,18 @@ async fn probe_stream_size(url: String, referer: Option<String>,
         }
     }
     let mut req = client.get(&url).header("Range", "bytes=0-2047");
-    for (name, value) in sanitize_stream_headers(
-        &headers.unwrap_or_default()) {
+    let declared = sanitize_stream_headers(&headers.unwrap_or_default());
+    for (name, value) in &declared {
         req = req.header(name.as_str(), value.as_str());
     }
     req = apply_session_id_to_request(req, session_id.as_deref(), &url);
     if let Some(r) = &referer {
         req = req.header("Referer", r);
-        let origin = r.split('/').take(3).collect::<Vec<_>>().join("/");
-        if origin.starts_with("http") {
-            req = req.header("Origin", origin);
+        if !declared.contains_key("Origin") {
+            let origin = r.split('/').take(3).collect::<Vec<_>>().join("/");
+            if origin.starts_with("http") {
+                req = req.header("Origin", origin);
+            }
         }
     }
     let resp = req.send().await.map_err(|e| e.to_string())?;
@@ -7761,7 +7771,8 @@ fn proxy_request_range(stream: &str, range: Option<&str>) -> Option<String> {
 // refuses a playable file. Sniff magic bytes (extension as
 // fallback for mid-file range slices) and only override a
 // generic/missing upstream type — a real video/* type wins.
-fn sniff_media_type(bytes: &[u8], stream: &str) -> Option<&'static str> {
+/// Media magic only, no extension: the bytes themselves.
+fn sniff_media_magic(bytes: &[u8]) -> Option<&'static str> {
     if bytes.len() >= 12 && &bytes[4..8] == b"ftyp" {
         return Some(if &bytes[8..11] == b"qt " {
             "video/quicktime"
@@ -7775,9 +7786,18 @@ fn sniff_media_type(bytes: &[u8], stream: &str) -> Option<&'static str> {
     if bytes.starts_with(b"OggS") {
         return Some("video/ogg");
     }
+    // MPEG-TS: sync byte at every 188-byte packet boundary. Some
+    // CDNs serve these segments as image/jpeg from a .jpg path;
+    // the header and the extension both lie, the bytes do not.
     if bytes.len() > 376 && bytes[0] == 0x47 && bytes[188] == 0x47
         && bytes[376] == 0x47 {
         return Some("video/mp2t");
+    }
+    None
+}
+fn sniff_media_type(bytes: &[u8], stream: &str) -> Option<&'static str> {
+    if let Some(magic) = sniff_media_magic(bytes) {
+        return Some(magic);
     }
     let path = stream.split(['?', '#']).next().unwrap_or(stream)
         .to_lowercase();
@@ -7880,6 +7900,14 @@ fn effective_media_type<'a>(upstream: &'a str, bytes: &[u8],
             "application/json"
         });
     }
+    // Media magic beats a lying non-video type (image/jpeg on an
+    // MPEG-TS segment): only a real video/playlist type from
+    // upstream outranks the bytes.
+    if !ct.starts_with("video/") && !ct.contains("mpegurl") {
+        if let Some(magic) = sniff_media_magic(bytes) {
+            return Some(magic);
+        }
+    }
     if generic {
         if let Some(sniffed) = sniff_media_type(bytes, stream) {
             return Some(sniffed);
@@ -7917,6 +7945,7 @@ pub(crate) async fn proxy_fetch_h(
     let mut current = stream.to_string();
     let upstream_range = proxy_request_range(stream, range.as_deref());
     let mut hops = 0usize;
+    let declared = sanitize_stream_headers(stream_headers);
     let mut resp = loop {
         let mut req = proxy_client()
             .get(&current)
@@ -7926,26 +7955,37 @@ pub(crate) async fn proxy_fetch_h(
             // browser Accept reads as a script; these are the headers
             // a Chrome media request sends, and they are free and
             // local - nothing here changes the network path.
-            .header("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) \
-AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36")
             .header("Accept", "*/*")
-            .header("Accept-Language", "ar-EG,ar;q=0.9,en-US;q=0.8,en;q=0.7")
             .header("Sec-Fetch-Dest", "video")
             .header("Sec-Fetch-Mode", "no-cors")
             .header("Sec-Fetch-Site", "cross-site")
             .header("Sec-CH-UA", "\"Chromium\";v=\"120\", \"Google Chrome\";v=\"120\"")
             .header("Sec-CH-UA-Mobile", "?0")
             .header("Sec-CH-UA-Platform", "\"Windows\"");
+        // Defaults only where the stream declared nothing:
+        // reqwest's header() APPENDS, so setting a default and
+        // then the declared value sends both, and a CDN that
+        // checks Origin (Miruro/ultracloud) reads the wrong one
+        // and 403s. One header, the declared one.
+        if !declared.contains_key("User-Agent") {
+            req = req.header("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) \
+AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36");
+        }
+        if !declared.contains_key("Accept-Language") {
+            req = req.header("Accept-Language",
+                "ar-EG,ar;q=0.9,en-US;q=0.8,en;q=0.7");
+        }
         if !referer.is_empty() && is_public_http_url(referer) {
             req = req.header("Referer", referer);
-            // Origin matching the referer page, as a browser would send.
-            let scheme = if referer.starts_with("http://") { "http" } else { "https" };
-            req = req.header("Origin", format!("{scheme}://{}", host_of(referer)));
+            if !declared.contains_key("Origin") {
+                // Origin matching the referer page, as a browser
+                // would send -- only when the page declared none.
+                let scheme = if referer.starts_with("http://") { "http" } else { "https" };
+                req = req.header("Origin",
+                    format!("{scheme}://{}", host_of(referer)));
+            }
         }
-        // Explicit per-stream context (allowlisted in Rust): an
-        // Origin/User-Agent the extractor/add-on declared wins over
-        // the referer-derived defaults above.
-        for (name, value) in sanitize_stream_headers(stream_headers) {
+        for (name, value) in &declared {
             req = req.header(name.as_str(), value.as_str());
         }
         // Session jar: cookies/secret headers replay only where
@@ -10470,6 +10510,13 @@ mod tests {
         // A real upstream video type always wins over sniffing.
         assert_eq!(effective_media_type("video/webm", mp4,
             "https://cdn.example/v.mp4"), Some("video/webm"));
+        // MPEG-TS served as image/jpeg from a .jpg path: header
+        // and extension lie, sync bytes at 188 boundaries decide.
+        let mut ts = vec![0u8; 564];
+        ts[0] = 0x47; ts[1] = 0x40; ts[188] = 0x47; ts[376] = 0x47;
+        assert_eq!(effective_media_type("image/jpeg", &ts,
+            "https://cdn.example/seg1.jpg"), Some("video/mp2t"));
+        assert_eq!(sniff_media_magic(&ts), Some("video/mp2t"));
         // Mid-file range slice: extension fallback.
         assert_eq!(effective_media_type("application/octet-stream",
             &[1, 2, 3], "https://cdn.example/movie.mkv?sig=x"),

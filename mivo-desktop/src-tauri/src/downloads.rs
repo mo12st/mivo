@@ -610,16 +610,24 @@ fn request_ctx(
     headers: &std::collections::BTreeMap<String, String>,
     session_id: Option<&str>,
 ) -> reqwest::RequestBuilder {
+    let declared = crate::sanitize_stream_headers(headers);
     let mut req = client
         .get(url)
-        .header("Accept", "*/*")
-        .header("Accept-Language", "ar,en;q=0.8");
+        .header("Accept", "*/*");
+    if !declared.contains_key("Accept-Language") {
+        req = req.header("Accept-Language", "ar,en;q=0.8");
+    }
     if let Some(r) = referer.filter(|r| !r.is_empty()) {
         req = req.header("Referer", r);
-        let scheme = if r.starts_with("http://") { "http" } else { "https" };
-        req = req.header("Origin", format!("{scheme}://{}", crate::host_of(r)));
+        // Declared Origin wins: reqwest appends, so deriving one
+        // too sends both and a CDN checking Origin 403s.
+        if !declared.contains_key("Origin") {
+            let scheme = if r.starts_with("http://") { "http" } else { "https" };
+            req = req.header("Origin",
+                format!("{scheme}://{}", crate::host_of(r)));
+        }
     }
-    for (name, value) in crate::sanitize_stream_headers(headers) {
+    for (name, value) in &declared {
         req = req.header(name.as_str(), value.as_str());
     }
     crate::apply_session_id_to_request(req, session_id, url)
