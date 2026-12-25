@@ -60,10 +60,16 @@
    */
   function createStore(io) {
     const cache = new Map();
+    // Writes that could not land yet (quota). Declared before
+    // store() so reads see them: a queued toggle that reads back
+    // as the old value looks un-applied and gets toggled again.
+    const pending = new Map();
 
     function store(k, d) {
-      let raw = null;
-      try { raw = io.getItem(k); } catch { return d; }
+      let raw = pending.has(k) ? pending.get(k) : null;
+      if (raw == null) {
+        try { raw = io.getItem(k); } catch { return d; }
+      }
       if (raw == null) { cache.delete(k); return d; }
       const hit = cache.get(k);
       if (hit && hit.raw === raw) return hit.value;
@@ -112,13 +118,13 @@
       if (freed) io.log(`storage prune freed ${freed}B of disposable cache`);
       return freed;
     }
-    // A write that could not be stored is kept here, in memory, and retried
-    // by flushPending(). Dropping it silently is how a toggle looks applied
-    // and is gone after a restart; the value stays until it lands or the
-    // session ends.
-    const pending = new Map();
+    // A write that could not be stored stays in pending, retried
+    // by flushPending() and visible to store() until it lands.
     function safeSet(key, value) {
-      const raw = JSON.stringify(value);
+      let raw;
+      try { raw = JSON.stringify(value); }
+      catch { io.onWriteFailed(key, { reason: "unserializable" }); return false; }
+      if (raw == null) { io.onWriteFailed(key, { reason: "unserializable" }); return false; }
       // A disposable cache larger than its cap is dropped, never
       // allowed to evict user data by filling the quota.
       if (isCacheKey(key) && raw.length > CACHE_CAPS[key]) {

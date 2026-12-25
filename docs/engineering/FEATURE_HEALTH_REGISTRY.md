@@ -161,7 +161,10 @@ v1.8.109; 1251 tests green at v1.8.128) + Rust `cargo test`, both gated by `preb
 - Expected: each derived part/season is its own work (own poster,
   trailer, description, episodes, page); season selector navigates to
   that season's own page; episode lists complete with stills/titles
-- Coverage: season-episodes-*.test.js, season-part-name.test.js
+- Coverage: season-episodes-*.test.js, season-part-name.test.js,
+  episode-identity.test.js (E0/fractional/specials kept, same-number
+  parts distinct, dated chronology, laneEpisode never opens S0
+  when S1 exists; 2026-12-25, Windows/device UNVERIFIED)
 - Risks: wrong-part playback (JoJo Stone Ocean/Steel Ball Run cases),
   empty episode lists, parent poster/status inheritance (fixed
   v1.8.109), OVA single-episode empty
@@ -369,7 +372,10 @@ v1.8.109; 1251 tests green at v1.8.128) + Rust `cargo test`, both gated by `preb
 - Dependencies: localStorage, Drive appdata sync, Google sign-in
 - Expected: My List/Watched/Not Interested/Favorite Characters real;
   adding never refreshes/jumps; account isolation by Google `sub`
-- Coverage: library-sync.test.js, v-series
+- Coverage: library-sync.test.js, v-series,
+  tests/runtime/library-membership.test.mjs (LIB-A01 removal keeps
+  Want/Watching, LIB-A02 seen {item,at} shape, LIB-A03 one episode
+  never auto-watches the series; 2026-12-25, device UNVERIFIED)
 - Risks: Drive consent missing (`drive-consent-needed` in logs),
   cross-account leakage
 - Verification: owner sign-in + sync proof — still owed
@@ -382,7 +388,9 @@ v1.8.109; 1251 tests green at v1.8.128) + Rust `cargo test`, both gated by `preb
 - Expected: safe writes with pruning of disposable caches, user data
   never pruned, stale-while-revalidate candidates, downloads to
   `Videos\Mivo` with pause/resume
-- Coverage: storage.test.js, server-memory.test.js
+- Coverage: storage.test.js (incl. pending writes visible to reads,
+  unserializable reported not thrown; SYS-A02, 2026-12-25),
+  server-memory.test.js
 - Risks: quota exhaustion, WebView data loss = library loss, signed
   URLs persisted
 - Verification: tests + owner storage-full absence in logs

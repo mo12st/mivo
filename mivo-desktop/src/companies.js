@@ -406,7 +406,9 @@
       + " OPTIONAL { ?work wdt:P31 ?type . }"
       + " OPTIONAL { ?work wdt:P577 ?date . }"
       + ` SERVICE wikibase:label { bd:serviceParam wikibase:language "${languages}". }`
-      + " } LIMIT 400";
+      // Deterministic truncation: newest first, never an
+      // arbitrary 400 of a larger catalogue (SYS-A04).
+      + " } ORDER BY DESC(?date) LIMIT 400";
   }
 
   const SERIES_TYPES = new Set(["Q5398426", "Q15416", "Q1259759",

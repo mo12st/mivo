@@ -1697,13 +1697,29 @@
       .filter(Boolean).length;
     for (const e of episodes || []) {
       const season = +e?.season, episode = +e?.episode;
-      if (!Number.isFinite(season) || !(episode >= 1)) continue;
-      const key = season + ":" + episode;
+      // E0 prologues, fractional recaps (5.5) and season-0
+      // specials are real rows; dropping episode<1 erased them
+      // (EP-A02). Negative/non-finite stays junk.
+      if (!Number.isFinite(season) || season < 0
+          || !Number.isFinite(episode) || episode < 0) continue;
+      // Same-number parts are distinct works rows, not duplicates.
+      const key = season + ":" + episode + ":" + (e.part ?? "");
       const prev = byKey.get(key);
       if (!prev || rich(e) > rich(prev)) byKey.set(key, e);
     }
-    return [...byKey.values()]
-      .sort((a, b) => a.season - b.season || a.episode - b.episode);
+    const dateOf = (e) => {
+      const t = Date.parse(e.released || e.air_date || "");
+      return Number.isFinite(t) ? t : null;
+    };
+    return [...byKey.values()].sort((a, b) => {
+      // Release chronology when both rows are dated (a special
+      // that aired after S1 belongs after S1, EP-A01); numbering
+      // is the fallback, never the override.
+      const da = dateOf(a), db = dateOf(b);
+      if (da != null && db != null && da !== db) return da - db;
+      return a.season - b.season || a.episode - b.episode
+        || ((a.part || 0) - (b.part || 0));
+    });
   }
   // What a stored list/history entry may keep (v1.8.38): the
   // card identity, never the full details payload. History
@@ -6754,7 +6770,11 @@
     const want = opts.want || null;
     const hit = want && eps.find((e) => +e.season === want.season
       && +e.episode === want.episode);
-    const pick = hit || eps.slice().sort((a, b) =>
+    // Play opens the work, not its special: season-0/E0 rows are
+    // only the pick when no regular episode exists (EP-A04).
+    const regular = eps.filter((e) => +e.season >= 1 && +e.episode >= 1);
+    const pool = regular.length ? regular : eps;
+    const pick = hit || pool.slice().sort((a, b) =>
       ((+a.season || 0) - (+b.season || 0))
       || ((+a.episode || 0) - (+b.episode || 0)))[0];
     return { ...pick, label: `S${pick.season} E${pick.episode}` };

@@ -90,3 +90,17 @@ test("a successful write returns true", () => {
   assert.equal(st.safeSet("mivo-list", [{ id: "tt1" }]), true);
   assert.equal(io.data.get("mivo-list"), '[{"id":"tt1"}]');
 });
+
+test("a pending write is visible to reads before it lands (SYS-A02)", () => {
+  const io = fakeIo({ "mivo-list": JSON.stringify([{ id: "old" }]) }, { failWrites: true });
+  const st = S.createStore(io);
+  assert.equal(st.safeSet("mivo-list", [{ id: "new" }]), false);
+  assert.deepEqual(st.store("mivo-list", []), [{ id: "new" }],
+    "read must see the queued value, not the stale stored one");
+});
+
+test("safeSet reports unserializable values instead of throwing (SYS-A02)", () => {
+  const st = S.createStore(fakeIo());
+  const circular = {}; circular.self = circular;
+  assert.equal(st.safeSet("mivo-list", circular), false);
+});
