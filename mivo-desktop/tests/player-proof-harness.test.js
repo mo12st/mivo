@@ -4,6 +4,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 const { execFileSync } = require("node:child_process");
 const os = require("node:os");
+const { pathToFileURL } = require("node:url");
 
 const root = path.join(__dirname, "..");
 const read = (rel) => fs.readFileSync(path.join(root, rel), "utf8")
@@ -16,8 +17,8 @@ const geometry = read("scripts/native-geometry.mjs");
 // The harness verdict arithmetic lives in a module the runner executes
 // through its CLI, so these tests exercise the shipped logic itself,
 // not a copy of it.
-const assertions = () => import(
-  path.join(root, "scripts", "native-proof-assertions.mjs"));
+const assertions = () => import(pathToFileURL(
+  path.join(root, "scripts", "native-proof-assertions.mjs")).href);
 
 // A 960x640 window at client origin 100,50, dpr 1: header to y=80,
 // picture 0,80..960,540, timeline top 540, buttons below it.
