@@ -1483,13 +1483,12 @@ const continueWatching = (limit = 100) => {
 const inList = (id) => idSet(myList()).has(normHistId(id));
 const inFavs = (id) => idSet(favs()).has(normHistId(id));
 function removeFromSaved(id) {
-  let ok = true;
-  for (const key of ["mivo-list", "mivo-mylist", "mivo-watching"]) {
-    const next = store(key, []).filter((i) =>
-      normHistId(i?.id) !== normHistId(id));
-    if (!safeSet(key, next)) ok = false;
-  }
-  return ok;
+  // My List only. mivo-mylist is Want-to-Watch and mivo-watching
+  // is Watching — separate memberships the owner set on purpose;
+  // clearing them here was silent data loss (LIB-A01).
+  const next = store("mivo-list", []).filter((i) =>
+    normHistId(i?.id) !== normHistId(id));
+  return safeSet("mivo-list", next);
 }
 function toggleSavedList(item) {
   if (inList(item.id)) return removeFromSaved(item.id) ? false : null;
@@ -1517,7 +1516,11 @@ function watchedList() {
   const byNorm = new Map();
   for (const e of watchedStored()) if (e?.item?.id)
     byNorm.set(normHistId(e.item.id), e);
-  const doneIds = new Set(watchLog().filter((e) => e.done && e.id)
+  // Auto-watched from the log is for finished works, not finished
+  // episodes: an entry with an episode label proves that episode,
+  // never the whole series (LIB-A03).
+  const doneIds = new Set(watchLog()
+    .filter((e) => e.done && e.id && !normEpLabel(e.ep))
     .map((e) => normHistId(e.id)));
   if (doneIds.size) for (const h of historyList()) {
     const k = normHistId(h.item.id);
@@ -1617,7 +1620,16 @@ function touchWatch(item, episode, pos, dur, done) {
   if (dur > 0) e.dur = Math.floor(dur);
   if (done) { e.done = true; if (e.dur > e.pos) e.pos = e.dur;
     // Finished in the player -> Watched list (auto), off My List.
-    if (!inWatched(item.id)) {
+    // A series is only finished when its last known episode is:
+    // one done episode must not mark the whole work watched or
+    // pull it out of My List (LIB-A03). Unknown episode list =
+    // not proven last, so no auto-watched for episodic works.
+    const eps = Array.isArray(item.episodes) ? item.episodes : [];
+    const workDone = !episode || (eps.length > 0 && episode.season != null
+      && !eps.some((x) => (x.season || 0) > episode.season
+        || ((x.season || 0) === episode.season
+          && (x.episode || 0) > episode.episode)));
+    if (workDone && !inWatched(item.id)) {
       const stored = watchedStored();
       stored.unshift({ item: slimItem(item), at: Date.now(), auto: true });
       try { localStorage.setItem("mivo-watched", JSON.stringify(stored)); } catch { /* quota */ }
@@ -2677,7 +2689,11 @@ const LIST_DEFS = [
   ["want", "wantToWatch", "mivo-mylist"],
   ["seen", "watchedList", "mivo-watched"],
 ];
-const listHas = (key, id) => store(key, []).some((x) => normHistId(x?.id) === normHistId(id));
+// Watched entries are {item, at}; the other lists store the item
+// itself. One reader for both shapes, or membership and
+// watchedList() disagree about the same title (LIB-A02).
+const listEntryId = (x) => x?.item?.id ?? x?.id;
+const listHas = (key, id) => store(key, []).some((x) => normHistId(listEntryId(x)) === normHistId(id));
 const listMembership = (id) => {
   const hit = LIST_DEFS.find(([, , key]) => listHas(key, id));
   return hit ? hit[0] : null;
@@ -2688,8 +2704,9 @@ const setMembership = (id, which) => {
   const keep = which && which !== listMembership(id) ? which : null;
   for (const [k, , key] of LIST_DEFS) {
     const list = store(key, []);
-    const without = list.filter((x) => normHistId(x?.id) !== normHistId(id));
-    const next = k === keep ? [slimItem(item), ...without] : without;
+    const without = list.filter((x) => normHistId(listEntryId(x)) !== normHistId(id));
+    const entry = k === "seen" ? { item: slimItem(item), at: Date.now() } : slimItem(item);
+    const next = k === keep ? [entry, ...without] : without;
     try { localStorage.setItem(key, JSON.stringify(next)); } catch { /* quota */ }
   }
 };
@@ -18122,7 +18139,10 @@ function nativePlayAttempt(url, opts, fallbackHtml5) {
     // stays visible and clickable below the picture window.
     document.querySelector("#player")?.classList.add("native-on");
     logEvent(`native-play-issued host=${hostOfUrl(url)}`);
+    const session = nativeSession;
+    const stale = () => currentPlayback !== playback || nativeSession !== session;
     pending.then(() => {
+      if (stale()) { logEvent(`native-play-stale host=${hostOfUrl(url)}`); return; }
       logEvent(`native-play host=${hostOfUrl(url)}`
         + ` rect=${Math.round(r.w ?? r.width)}x${Math.round(r.h ?? r.height)}`
         + ` hls=${currentPlayback?.hls ? 1 : 0}`);
@@ -18138,6 +18158,9 @@ function nativePlayAttempt(url, opts, fallbackHtml5) {
         }));
       }
     }).catch((e) => {
+      // A superseded attempt's rejection must not fall back over
+      // the newer title now playing (SYS-A01).
+      if (stale()) { logEvent(`native-play-stale-failed host=${hostOfUrl(url)}`); return; }
       if (playback) playback.native = false;
       nativePointerHookFailed = false;
       document.querySelector("#player")?.classList.remove("native-on");
@@ -19162,17 +19185,29 @@ function renderVideoPlayer(item, url, opts = {}) {
   // pointer-events:none, so the down hits under it and the click
   // fires on the common ancestor, never the button); logging both
   // targets separates that from an overlay or a dead handler.
-  for (const kind of ["pointerdown", "click"])
+  // Swallowed-click hunt (run 51808735731): a pointerdown with no
+  // click line. down/up/cancel/click with target identity separates
+  // a cancel, a retargeted up, and a click on a common ancestor.
+  let ctlDown = null;
+  for (const kind of ["pointerdown", "pointerup", "pointercancel", "click"])
     el.addEventListener(kind, (e) => {
       const t = e.target;
       const ctlRect = el.querySelector(".ctl")?.getBoundingClientRect();
-      if (!t?.closest?.(".ctl")
-          && !(ctlRect && e.clientY >= ctlRect.top)) return;
+      const inStrip = !!(ctlRect && e.clientY >= ctlRect.top);
+      if (!t?.closest?.(".ctl") && !inStrip) return;
+      const name = (n) => n?.id
+        || String(n?.className?.baseVal ?? n?.className ?? n?.tagName ?? "-").slice(0, 40);
+      if (kind === "pointerdown") ctlDown = { target: t, at: Date.now() };
       phaseLog(`diag-ctl-pointer kind=${kind}`
-        + ` target=${t.id || String(t.className?.baseVal ?? t.className ?? t.tagName).slice(0, 40)}`
-        + ` closest=${t.closest("button")?.id || "-"}`
+        + ` target=${name(t)}`
+        + ` button=${t.closest?.("button")?.id || "-"}`
+        + ` inStrip=${inStrip}`
+        + ` msSinceDown=${ctlDown ? Date.now() - ctlDown.at : -1}`
+        + ` downTarget=${ctlDown ? name(ctlDown.target) : "-"}`
+        + ` sameNode=${ctlDown ? t === ctlDown.target : false}`
         + ` idle=${el.classList.contains("idle")}`
         + ` warming=${el.classList.contains("warming")}`);
+      if (kind === "click" || kind === "pointercancel") ctlDown = null;
     }, true);
   el.addEventListener("focusin", wake);
   wake();
@@ -20499,7 +20534,12 @@ function renderVideoPlayer(item, url, opts = {}) {
     bookmark: addBookmark,
     pip: togglePip,
     rate: (d) => {
-      const i = RATES.indexOf(video.playbackRate);
+      // Native speed lives in mpv state; the dead <video> always
+      // reads 1, so [ ] stepped from 1x forever (PLY-A09).
+      const cur = currentPlayback?.native
+        ? (nativeState?.speed || settings.playbackRate || 1)
+        : video.playbackRate;
+      const i = RATES.indexOf(cur);
       const ni = Math.min(RATES.length - 1, Math.max(0, (i < 0 ? 2 : i) + d));
       setRate(RATES[ni]);
       toast(`${t("playbackSpeed")}: ${rateLabel(RATES[ni])}`, "gauge");

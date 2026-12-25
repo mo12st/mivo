@@ -52,9 +52,11 @@ test("episode runtime survives catalogue normalization", () => {
   assert.equal(item.episodes[0].runtime, "48");
 });
 
-test("saved-list reads and removals cover every historical key", () => {
+test("saved-list removal touches My List only, never Want/Watching", () => {
   const main = read("src/main.js");
-  assert.match(main, /for \(const key of \["mivo-list", "mivo-mylist", "mivo-watching"\]\)/);
+  // LIB-A01: clearing mivo-mylist/mivo-watching here was data loss.
+  // Behavioral proof: tests/runtime/library-membership.test.mjs.
+  assert.doesNotMatch(main, /for \(const key of \["mivo-list", "mivo-mylist", "mivo-watching"\]\)/);
   assert.match(main, /function removeFromSaved\(id\)/);
   assert.match(main, /const added = toggleSavedList\(item\)/);
   assert.match(main, /"mivo-list", "mivo-mylist", "mivo-watching", "mivo-favs"/);
