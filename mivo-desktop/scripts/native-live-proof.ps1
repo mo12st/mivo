@@ -559,16 +559,46 @@ $env:MIVO_WINDOW_SIZE = "960x640"
 # State the fixture's real length in this pass's own log and refuse to
 # start a measurement it can outlast. A fixture ending mid-pass produces
 # a red line that looks like the app's fault; that has already cost a run.
-$fixturePlaylist = (Invoke-WebRequest -Uri ($proofStream -replace "master\.m3u8$", "stream_video.m3u8") `
-  -Headers @{ Referer = $proofReferer } -UseBasicParsing -TimeoutSec 5).Content
-$fixtureSeconds = 0.0
-foreach ($m in [regex]::Matches($fixturePlaylist, "(?m)^#EXTINF:([0-9.]+),")) {
-  $fixtureSeconds += [double]$m.Groups[1].Value
-}
+# Invoke-WebRequest hands back byte[] for content types it does not
+# recognise as text (HLS among them); a regex over that matches the string
+# "System.Byte[]" and measures a 144 s fixture as 0 s (run 51688654977).
+# Decode first, assert it is a playlist, and only then count durations.
+# A measurement that cannot be read is its own named failure and the
+# click/fail-card passes still run: one reading bug must not suppress
+# the evidence this pass exists to produce.
 $clickBudgetSeconds = 90
-Log "geometry: fixture duration=$([math]::Round($fixtureSeconds, 1))s click-pass-budget=${clickBudgetSeconds}s"
-if ($fixtureSeconds -lt $clickBudgetSeconds) {
-  throw "geometry: fixture lasts $([math]::Round($fixtureSeconds, 1))s, shorter than the ${clickBudgetSeconds}s click-pass budget; refusing to start a measurement it can outlast"
+$fixtureSeconds = $null
+try {
+  $fixtureRaw = (Invoke-WebRequest -Uri ($proofStream -replace "master\.m3u8$", "stream_video.m3u8") `
+    -Headers @{ Referer = $proofReferer } -UseBasicParsing -TimeoutSec 5).Content
+  if ($fixtureRaw -is [byte[]]) {
+    $fixtureText = [System.Text.Encoding]::UTF8.GetString($fixtureRaw)
+  } elseif ($fixtureRaw -is [string]) {
+    $fixtureText = $fixtureRaw
+  } else {
+    $fixtureType = if ($null -eq $fixtureRaw) { "null" } else { $fixtureRaw.GetType().FullName }
+    throw "playlist reader returned $fixtureType, not text"
+  }
+  if (-not $fixtureText.StartsWith("#EXTM3U")) {
+    throw "playlist body does not start with #EXTM3U"
+  }
+  $fixtureSeconds = 0.0
+  foreach ($m in [regex]::Matches($fixtureText, "(?m)^#EXTINF:([0-9.]+),")) {
+    $fixtureSeconds += [double]$m.Groups[1].Value
+  }
+  if ($fixtureSeconds -le 0) {
+    throw "playlist parsed as text but carries no #EXTINF durations"
+  }
+} catch {
+  $fixtureSeconds = $null
+  $failed += "geometry: fixture duration could not be measured ($($_.Exception.Message)); click and fail-card passes still run, but this run cannot prove the fixture outlasts them"
+  Log "geometry: fixture duration=unmeasured click-pass-budget=${clickBudgetSeconds}s ($($_.Exception.Message))"
+}
+if ($null -ne $fixtureSeconds) {
+  Log "geometry: fixture duration=$([math]::Round($fixtureSeconds, 1))s click-pass-budget=${clickBudgetSeconds}s"
+  if ($fixtureSeconds -lt $clickBudgetSeconds) {
+    throw "geometry: fixture lasts $([math]::Round($fixtureSeconds, 1))s, shorter than the ${clickBudgetSeconds}s click-pass budget; refusing to start a measurement it can outlast"
+  }
 }
 $geo = Start-App -exe $probeLocal -exeArgs "--proof-stream=$proofStream --proof-referer=$proofReferer" -tag "geometry" -cdpPort "9222"
 [void][NativeWin]::SetForegroundWindow($geo.MainWindowHandle)
