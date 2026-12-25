@@ -2303,7 +2303,9 @@ async fn probe_get(client: &reqwest::Client, url: &str,
     }
     req = apply_session_id_to_request(req, session_id, url);
     if let Some(r) = referer {
-        req = req.header("Referer", r);
+        if !declared.contains_key("Referer") {
+            req = req.header("Referer", r);
+        }
         // Declared Origin wins: reqwest appends, so deriving one
         // here too would send two and the CDN reads the wrong one.
         if !declared.contains_key("Origin") {
@@ -2505,7 +2507,9 @@ async fn probe_stream_size(url: String, referer: Option<String>,
     }
     req = apply_session_id_to_request(req, session_id.as_deref(), &url);
     if let Some(r) = &referer {
-        req = req.header("Referer", r);
+        if !declared.contains_key("Referer") {
+            req = req.header("Referer", r);
+        }
         if !declared.contains_key("Origin") {
             let origin = r.split('/').take(3).collect::<Vec<_>>().join("/");
             if origin.starts_with("http") {
@@ -7976,7 +7980,9 @@ AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36");
                 "ar-EG,ar;q=0.9,en-US;q=0.8,en;q=0.7");
         }
         if !referer.is_empty() && is_public_http_url(referer) {
-            req = req.header("Referer", referer);
+            if !declared.contains_key("Referer") {
+                req = req.header("Referer", referer);
+            }
             if !declared.contains_key("Origin") {
                 // Origin matching the referer page, as a browser
                 // would send -- only when the page declared none.

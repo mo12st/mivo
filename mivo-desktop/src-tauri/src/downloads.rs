@@ -618,7 +618,9 @@ fn request_ctx(
         req = req.header("Accept-Language", "ar,en;q=0.8");
     }
     if let Some(r) = referer.filter(|r| !r.is_empty()) {
-        req = req.header("Referer", r);
+        if !declared.contains_key("Referer") {
+            req = req.header("Referer", r);
+        }
         // Declared Origin wins: reqwest appends, so deriving one
         // too sends both and a CDN checking Origin 403s.
         if !declared.contains_key("Origin") {
