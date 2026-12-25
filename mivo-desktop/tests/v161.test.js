@@ -22,7 +22,10 @@ test("boot paint probe matches the chrome that exists", () => {
   assert.match(main, /navHtml = \(\) => `<nav id="side" class="nav"/);
   assert.match(main, /\$\("#side"\)/);
   assert.match(main, /<div class="brand" aria-label="Mivo">/);
-  assert.match(main, /querySelector\("#side \.nav"\)/);
+  assert.match(main, /querySelector\("#top #side\.nav"\)/);
+  // "#side .nav" (descendant) can never match <nav id="side" class="nav">:
+  // it raised the startup-error overlay on every boot.
+  assert.doesNotMatch(main, /querySelector\("#side \.nav"\)/);
   assert.match(main, /querySelector\("#top \.brand"\)/);
   assert.doesNotMatch(main, /querySelector\("#side \.brand"\)/);
   assert.doesNotMatch(main, /first paint produced no sidebar/);

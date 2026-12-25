@@ -23491,8 +23491,13 @@ bootStep("paint", () => { renderSide(); renderTop(); skeleton(); paintOfflineBar
 // launch and raised the full-screen boot-error overlay over a
 // healthy app (his 2026-12-16 log: "first paint produced no
 // sidebar", then three Reload clicks, then close — "مش راضي يفتح").
-// Probe the chrome that actually exists now.
-if (!document.querySelector("#side .nav") || !document.querySelector("#top .brand")) {
+// Probe the chrome that actually exists now. The nav IS #side
+// (<nav id="side" class="nav">, navHtml), so the selector is
+// "#side.nav" — "#side .nav" asks for a .nav descendant of #side,
+// which never exists, and raised the full-screen startup-error
+// overlay on every boot until load() finished (forever on a slow
+// machine, and again on every Reload).
+if (!document.querySelector("#top #side.nav") || !document.querySelector("#top .brand")) {
   // Paint step failed or produced nothing: keep the dark boot shell
   // visible and surface the error instead of a blank window.
   window.__mivoBootError?.("first paint produced no navigation chrome");
