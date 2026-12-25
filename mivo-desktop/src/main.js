@@ -16970,7 +16970,9 @@ function failNext(opts, reason = "unknown") {
     phaseLog(`fail-attrib origin=${attrib.origin} code=${attrib.code}`
       + ` category=${category} provider=${failedCand?.source || failedCand?.label || "?"}`
       + ` host=${hostOfUrl(failedCand?.url)}`
-      + ` candidates=${playCtx?.candidates?.length ?? "-"} idx=${opts?.candIdx ?? "-"}`);
+      + ` candidates=${playCtx?.candidates?.length ?? "-"} idx=${opts?.candIdx ?? "-"}`
+      + (typeof reason === "object" && reason?.stallDiag
+        ? ` stall ${reason.stallDiag}` : ""));
   } catch { /* the failure path never dies of its own logging */ }
   if (playCtx?.lastFailedAttempt) {
     playCtx.lastFailedAttempt.origin = attrib.origin;
@@ -18543,13 +18545,67 @@ function renderVideoPlayer(item, url, opts = {}) {
   let stallTimer = null, stallAt = -1, stallFired = false;
   let seekExtensionMs = 0;
   let stallDeadline = 0, stallBufferedAt = 0;
-  let lastMediaProgressAt = 0;
+  let lastMediaProgressAt = 0, lastMediaProgressPos = -1;
+  // Stall-watchdog verdict fields (2026-12-25): the geometry pass lost
+  // its picture at ~+62s in four runs to a stall-timeout whose log line
+  // named neither the clock nor the input that declared it, so a dead
+  // clock and a watchdog reading its own pause looked identical. These
+  // record only what the verdict line prints; no threshold, deadline or
+  // failover decision reads them.
+  let stallArmedAt = 0, stallArmPhase = "-", stallArmTimeoutMs = 0;
+  let lastClockAdvanceAt = 0, lastClockAdvancePos = -1;
+  let lastClockInput = "-", lastNativeStateAt = 0;
+  let lastNativeBuffering = false;
+  const noteClockAdvance = (input, pos) => {
+    const p = Number(pos) || 0;
+    if (Math.abs(p - lastClockAdvancePos) > 0.05) {
+      lastClockAdvancePos = p;
+      lastClockAdvanceAt = Date.now();
+      lastClockInput = input;
+    }
+  };
+  const stallDiag = (input) => {
+    try {
+      const now = Date.now();
+      const native = !!currentPlayback?.native;
+      const pos = native ? (Number(nativeState?.time) || 0)
+        : (video.currentTime || 0);
+      const ago = (at) => at ? now - at : -1;
+      return `input=${input} phase=${stallArmPhase}`
+        + ` pos=${pos.toFixed(2)} baseline=${(Number(stallAt) || 0).toFixed(2)}`
+        + ` advanced=${(pos - (Number(stallAt) || 0)).toFixed(2)}`
+        + ` armedAgoMs=${ago(stallArmedAt)} timeoutMs=${stallArmTimeoutMs}`
+        + ` lastAdvanceAgoMs=${ago(lastClockAdvanceAt)}`
+        + ` lastAdvancePos=${lastClockAdvancePos.toFixed(2)}`
+        + ` lastAdvanceInput=${lastClockInput}`
+        + ` lastNativeStateAgoMs=${ago(lastNativeStateAt)}`
+        + ` mediaProgressAgoMs=${ago(lastMediaProgressAt)}`
+        + ` mediaProgressPos=${lastMediaProgressPos.toFixed(2)}`
+        + ` paused=${native ? nativePaused : video.paused}`
+        + ` optsPaused=${!!opts.paused}`
+        + ` seeking=${native ? seekTarget != null
+            : (video.seeking || seekTarget != null)}`
+        + ` seekTarget=${seekTarget ?? "-"}`
+        + ` buffering=${native ? lastNativeBuffering
+            : video.readyState < 3}`
+        + ` readyState=${video.readyState} hasPlayed=${hasPlayed}`
+        + ` freezePos=${Number(window.__mivoNativeFreezePos ?? -1).toFixed(2)}`
+        + ` freezeAgoMs=${ago(window.__mivoNativeFreezeAt || 0)}`;
+    } catch { return `input=${input} diagError=1`; }
+  };
   const attemptT0 = Date.now();
   for (const ev of ["progress", "loadedmetadata", "loadeddata",
       "canplay", "playing"])
     video.addEventListener(ev, () => {
-      if (attemptIsLive(opts)) lastMediaProgressAt = Date.now();
+      if (attemptIsLive(opts)) {
+        lastMediaProgressAt = Date.now();
+        lastMediaProgressPos = video.currentTime || 0;
+      }
     });
+  video.addEventListener("timeupdate", () => {
+    if (attemptIsLive(opts))
+      noteClockAdvance("html5-timeupdate", video.currentTime);
+  });
   const bufferedEnd = () => {
     try {
       let end = 0;
@@ -18674,11 +18730,15 @@ function renderVideoPlayer(item, url, opts = {}) {
     // first playing event keep the ORIGINAL startup deadline
     // instead of granting a fresh timeout each time -- that
     // re-arm loop is what left a dead server on Loading...
+    stallArmedAt = Date.now();
+    stallArmPhase = phase;
+    stallArmTimeoutMs = stallMs(phase);
     stallDeadline = ORCH?.stallDeadlineMs
-      ? ORCH.stallDeadlineMs({ now: Date.now(), timeoutMs: stallMs(phase),
+      ? ORCH.stallDeadlineMs({ now: Date.now(),
+          timeoutMs: stallArmTimeoutMs,
           existingDeadline: stallDeadline, hasPlayed })
       : (hasPlayed || !stallDeadline
-          ? Date.now() + stallMs(phase) : stallDeadline);
+          ? Date.now() + stallArmTimeoutMs : stallDeadline);
     stallTimer = setTimeout(() => {
       if (stallFired || video.ended || !document.body.contains(video)) return;
       if (currentPlayback?.native) {
@@ -18690,7 +18750,8 @@ function renderVideoPlayer(item, url, opts = {}) {
         // candidate is dead, so fail over instead of sitting black.
         stallFired = true;
         stopNativePlayback();
-        if (!failOnce({ stall: true, stage: "native" })) setState("error");
+        if (!failOnce({ stall: true, stage: "native",
+            stallDiag: stallDiag("native-arm") })) setState("error");
         return;
       }
       // v1.8.88: before the first frame a paused element is not the user
@@ -18730,7 +18791,8 @@ function renderVideoPlayer(item, url, opts = {}) {
       if (opts.candidates?.[opts.candIdx] && attemptIsLive(opts))
         recordServer(opts.candidates[opts.candIdx], "stall");
       if (!failOnce({ stall: true,
-          stage: opts.hlsStage || "startup" })) setState("error");
+          stage: opts.hlsStage || "startup",
+          stallDiag: stallDiag("html5-arm") })) setState("error");
     }, Math.max(50, stallDeadline - Date.now()));
   };
   let hasPlayed = false, rebufferAt = 0;
@@ -19910,6 +19972,9 @@ function renderVideoPlayer(item, url, opts = {}) {
   // autoplay-next path the HTML5 "ended" event runs.
   let nativePos = 0, nativeDur = 0, nativeSavedAt = -1, nativePaused = false;
   nativeSink = (state) => {
+    lastNativeStateAt = Date.now();
+    lastNativeBuffering = !!state?.buffering;
+    noteClockAdvance("native-state", state?.time);
     // One line per pause change, naming the state it changed to: the
     // click gate reads this instead of inferring from pixels.
     if (!!state?.paused !== nativePaused) {
@@ -19927,7 +19992,8 @@ function renderVideoPlayer(item, url, opts = {}) {
       } else if (Date.now() - (window.__mivoNativeFreezeAt || Date.now()) > 12000) {
         window.__mivoNativeFreezeAt = Date.now();
         stopNativePlayback();
-        if (!failOnce({ stall: true, stage: "native-freeze" })) setState("error");
+        if (!failOnce({ stall: true, stage: "native-freeze",
+            stallDiag: stallDiag("native-freeze") })) setState("error");
         return;
       }
     }
